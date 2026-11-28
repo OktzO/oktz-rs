@@ -20,7 +20,7 @@ Tanggal: 2026-11-28
 User valid bila:
 
 - `lid:<digit>` dengan 10–20 digit, atau
-- 1–15 digit ASCII, tidak diawali `120` (pola ID grup), dan
+- nomor 1–15 digit ASCII, tidak diawali `120`, dengan suffix `:<device>`/`.<agent>` digit opsional, dan
 - value berupa object JSON.
 
 Grup valid bila:

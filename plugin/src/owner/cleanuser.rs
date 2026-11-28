@@ -2,14 +2,38 @@
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
+fn angka(t: &str) -> bool {
+    !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit())
+}
+
 fn kunci_user_valid(key: &str) -> bool {
-    if let Some(lid) = key.strip_prefix("lid:") {
-        return (10..=20).contains(&lid.len()) && lid.bytes().all(|b| b.is_ascii_digit());
+    let lid = key.starts_with("lid:");
+    let sisa = key.strip_prefix("lid:").unwrap_or(key);
+
+    let (nomor, ekor) = match sisa.split_once(':') {
+        Some((n, e)) => (n, Some(e)),
+        None => (sisa, None),
+    };
+    let (nomor, agen) = match nomor.split_once('.') {
+        Some((n, a)) => (n, Some(a)),
+        None => (nomor, None),
+    };
+
+    let mut suffix_ok = agen.is_none_or(angka);
+    if let Some(e) = ekor {
+        match e.split_once('.') {
+            Some((dev, a)) => suffix_ok = suffix_ok && angka(dev) && angka(a),
+            None => suffix_ok = suffix_ok && angka(e),
+        }
     }
-    !key.is_empty()
-        && key.len() <= 15
-        && key.bytes().all(|b| b.is_ascii_digit())
-        && !key.starts_with("120")
+    if !suffix_ok || !angka(nomor) {
+        return false;
+    }
+    if lid {
+        (10..=20).contains(&nomor.len())
+    } else {
+        nomor.len() <= 15 && !nomor.starts_with("120")
+    }
 }
 
 fn kunci_grup_valid(key: &str) -> bool {
@@ -94,8 +118,15 @@ mod tests {
     fn kunci_user_valid_hanya_nomor_dan_lid() {
         assert!(kunci_user_valid("628123456789"));
         assert!(kunci_user_valid("lid:123456789012345"));
+        assert!(kunci_user_valid("628123456789:5"), "suffix device = key sah");
+        assert!(kunci_user_valid("lid:123456789012345:16"));
+        assert!(kunci_user_valid("628123456789.0"), "suffix agent = key sah");
+        assert!(kunci_user_valid("628123456789:5.0"));
+        assert!(!kunci_user_valid("628123456789:5."));
+        assert!(!kunci_user_valid("628123456789:5x"));
         assert!(!kunci_user_valid("628123456789@s.whatsapp.net"));
-        assert!(!kunci_user_valid("628123456789:5"));
+        assert!(!kunci_user_valid("628123456789:"));
+        assert!(!kunci_user_valid("628:5:6"));
         assert!(!kunci_user_valid("unknown"));
         assert!(!kunci_user_valid("120363123456789"));
         assert!(!kunci_user_valid("62812abc"));
