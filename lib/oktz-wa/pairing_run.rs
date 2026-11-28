@@ -19,7 +19,6 @@ use serde_json::{Value, json};
 use whatsapp_rust::prelude::{Bot, Client, Event, EventKind, SqliteStore};
 use whatsapp_rust::types::events::LoggedOut;
 
-use crate::bot::companion_client_profile;
 use crate::pairing::{
     self, CloseAction, FALSE_LOGOUT_GRACE_MS, FALSE_LOGOUT_RETRIES, LogoutTrust,
     normalize_pairing_number,
@@ -728,9 +727,6 @@ where
         })
         .build()
         .await?;
-    bot.client()
-        .set_client_profile(companion_client_profile())
-        .await;
     Ok((bot.spawn(), guard))
 }
 
@@ -941,9 +937,6 @@ pub async fn pair_code_flow(db_path: &str, phone: &str, hold_secs: u64) -> anyho
         .build()
         .await?;
 
-    bot.client()
-        .set_client_profile(companion_client_profile())
-        .await;
     let handle = bot.spawn();
     let client = handle.client();
 
@@ -1075,9 +1068,6 @@ pub async fn pair_qr_flow(db_path: &str, hold_secs: u64) -> anyhow::Result<Value
         .build()
         .await?;
 
-    bot.client()
-        .set_client_profile(companion_client_profile())
-        .await;
     let handle = bot.spawn();
     let client = handle.client();
     if let Err(e) = client.wait_for_socket(SOCKET_TIMEOUT).await {
