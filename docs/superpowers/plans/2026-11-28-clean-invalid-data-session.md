@@ -321,7 +321,6 @@ git commit -m "feat(plugin): cleanuser hapus entri user/grup invalid"
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct PruneReport {
     pub msg_secrets: u64,
-    pub tc_tokens: u64,
     pub sent_messages: u64,
     pub pending_inbound: u64,
 }
@@ -348,7 +347,6 @@ async fn prune_hanya_baris_kedaluwarsa() {
     let conn = db.connect().unwrap();
     for sql in [
         "CREATE TABLE msg_secrets (chat TEXT, sender TEXT, msg_id TEXT, secret BLOB, created_at INTEGER, expires_at INTEGER, message_ts INTEGER)",
-        "CREATE TABLE tc_tokens (jid TEXT, token BLOB, token_timestamp INTEGER, sender_timestamp INTEGER, updated_at INTEGER)",
         "CREATE TABLE sent_messages (chat_jid TEXT, message_id TEXT, payload BLOB, created_at INTEGER)",
         "CREATE TABLE pending_inbound_messages (chat TEXT, sender TEXT, id TEXT, message BLOB, inserted_at INTEGER)",
     ] {
@@ -356,12 +354,6 @@ async fn prune_hanya_baris_kedaluwarsa() {
     }
     conn.execute(
         "INSERT INTO msg_secrets VALUES ('c','s','1',x'00',0,100,0), ('c','s','2',x'00',0,0,0)",
-        (),
-    )
-    .await
-    .unwrap();
-    conn.execute(
-        "INSERT INTO tc_tokens VALUES ('a',x'00',100,NULL,0), ('b',x'00',999999,NULL,0)",
         (),
     )
     .await
@@ -387,7 +379,6 @@ async fn prune_hanya_baris_kedaluwarsa() {
         r,
         PruneReport {
             msg_secrets: 1,
-            tc_tokens: 1,
             sent_messages: 1,
             pending_inbound: 1,
         }
@@ -416,11 +407,8 @@ Use `libsql::Builder::new_local(db_path)`, `db.connect()`, then:
 ```sql
 PRAGMA busy_timeout = 3000
 DELETE FROM msg_secrets WHERE expires_at != 0 AND expires_at <= ?1
-DELETE FROM tc_tokens
-  WHERE (token = X'' OR token_timestamp < ?2)
-    AND (sender_timestamp IS NULL OR sender_timestamp < ?2)
-DELETE FROM sent_messages WHERE created_at < ?3
-DELETE FROM pending_inbound_messages WHERE inserted_at < ?3
+DELETE FROM sent_messages WHERE created_at < ?2
+DELETE FROM pending_inbound_messages WHERE inserted_at < ?2
 ```
 
 with `?1 = now_secs`, `?2 = now_secs - 30 * 86_400`, `?3 = now_secs - 7 * 86_400`.
@@ -518,7 +506,6 @@ In `clearsessiondb`, add report lines:
 
 ```text
 ┃ 🗃️ msg_secrets: *{n}*
-┃ 🗃️ tc_tokens: *{n}*
 ┃ 🗃️ sent_messages: *{n}*
 ┃ 🗃️ pending_inbound: *{n}*
 ```

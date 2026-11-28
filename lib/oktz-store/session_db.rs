@@ -7,13 +7,11 @@
 use oktz_core::error::{Error, Result};
 
 const HARI: i64 = 86_400;
-const TC_TTL: i64 = 30 * HARI;
 const SENT_TTL: i64 = 7 * HARI;
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct PruneReport {
     pub msg_secrets: u64,
-    pub tc_tokens: u64,
     pub sent_messages: u64,
     pub pending_inbound: u64,
 }
@@ -43,7 +41,6 @@ pub async fn prune_expired(db_path: &str, now_secs: i64) -> Result<Option<PruneR
         .await
         .map_err(|e| Error::Config(format!("session_db busy_timeout: {e}")))?;
 
-    let tc_cutoff = now_secs.saturating_sub(TC_TTL);
     let sent_cutoff = now_secs.saturating_sub(SENT_TTL);
 
     let msg_secrets = hapus(
@@ -51,15 +48,6 @@ pub async fn prune_expired(db_path: &str, now_secs: i64) -> Result<Option<PruneR
         "DELETE FROM msg_secrets WHERE expires_at != 0 AND expires_at <= ?1",
         now_secs,
         "msg_secrets",
-    )
-    .await?;
-    let tc_tokens = hapus(
-        &conn,
-        "DELETE FROM tc_tokens \
-         WHERE (token = X'' OR token_timestamp < ?1) \
-           AND (sender_timestamp IS NULL OR sender_timestamp < ?1)",
-        tc_cutoff,
-        "tc_tokens",
     )
     .await?;
     let sent_messages = hapus(
@@ -79,7 +67,6 @@ pub async fn prune_expired(db_path: &str, now_secs: i64) -> Result<Option<PruneR
 
     Ok(Some(PruneReport {
         msg_secrets,
-        tc_tokens,
         sent_messages,
         pending_inbound,
     }))
@@ -108,7 +95,6 @@ mod tests {
         let conn = db.connect().unwrap();
         for sql in [
             "CREATE TABLE msg_secrets (chat TEXT, sender TEXT, msg_id TEXT, secret BLOB, created_at INTEGER, expires_at INTEGER, message_ts INTEGER)",
-            "CREATE TABLE tc_tokens (jid TEXT, token BLOB, token_timestamp INTEGER, sender_timestamp INTEGER, updated_at INTEGER)",
             "CREATE TABLE sent_messages (chat_jid TEXT, message_id TEXT, payload BLOB, created_at INTEGER)",
             "CREATE TABLE pending_inbound_messages (chat TEXT, sender TEXT, id TEXT, message BLOB, inserted_at INTEGER)",
         ] {
@@ -116,12 +102,6 @@ mod tests {
         }
         conn.execute(
             "INSERT INTO msg_secrets VALUES ('c','s','1',x'00',0,100,0), ('c','s','2',x'00',0,0,0)",
-            (),
-        )
-        .await
-        .unwrap();
-        conn.execute(
-            "INSERT INTO tc_tokens VALUES ('a',x'00',100,NULL,0), ('b',x'00',1700000000,NULL,0)",
             (),
         )
         .await
@@ -150,7 +130,6 @@ mod tests {
             r,
             PruneReport {
                 msg_secrets: 1,
-                tc_tokens: 1,
                 sent_messages: 1,
                 pending_inbound: 1,
             }

@@ -143,7 +143,6 @@ pub fn clearsessiondb(ctx: Ctx) -> Reply {
     match prune {
         Ok(r) => {
             laporan.push(format!("┃ 🗃️ msg_secrets: *{}*", r.msg_secrets));
-            laporan.push(format!("┃ 🗃️ tc_tokens: *{}*", r.tc_tokens));
             laporan.push(format!("┃ 🗃️ sent_messages: *{}*", r.sent_messages));
             laporan.push(format!("┃ 🗃️ pending_inbound: *{}*", r.pending_inbound));
         }
