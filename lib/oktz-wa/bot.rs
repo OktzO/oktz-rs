@@ -547,6 +547,15 @@ fn jid(s: &str) -> Result<Jid> {
         .map_err(|e| anyhow::anyhow!("JID {s}: {e}"))
 }
 
+/// Identitas companion saat handshake. Sejak update WA Nov 2026, server tidak
+/// lagi mengirim isi view once ke companion web-class; `SMB_ANDROID` + `webInfo`
+/// mempertahankan fanout, dengan `companion_platform_id` tetap CHROME.
+pub(crate) fn companion_client_profile() -> wacore::client_profile::ClientProfile {
+    let mut profile = wacore::client_profile::ClientProfile::smb_android("13");
+    profile.include_web_info = true;
+    profile
+}
+
 pub async fn build_device(c: &creds::Creds) -> Result<whatsapp_rust::wacore::store::Device> {
     use wacore_libsignal::core::curve::{KeyPair, PrivateKey, PublicKey};
     // onigis/Baileys menyimpan public key Curve25519 sebagai 32 byte POLOS.
@@ -1064,6 +1073,16 @@ mod tests {
             resolve_creds_path(Some("/a/creds.json"), Some("/b/creds.json")),
             Some(PathBuf::from("/a/creds.json"))
         );
+    }
+
+    #[test]
+    fn companion_profile_meminta_view_once_dari_server() {
+        let p = companion_client_profile();
+        assert_eq!(
+            p.user_agent_platform,
+            whatsapp_rust::prelude::wa::client_payload::user_agent::Platform::SMB_ANDROID
+        );
+        assert!(p.include_web_info);
     }
 
     // ---------- snapshot session → Turso (ganti mirror per-baris) ----------
