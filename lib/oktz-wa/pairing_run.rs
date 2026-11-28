@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 use whatsapp_rust::prelude::{Bot, Client, Event, EventKind, SqliteStore};
 use whatsapp_rust::types::events::LoggedOut;
 
-use crate::bot::companion_client_profile;
+use crate::bot::{akun_bisnis, companion_client_profile};
 use crate::pairing::{
     self, CloseAction, FALSE_LOGOUT_GRACE_MS, FALSE_LOGOUT_RETRIES, LogoutTrust,
     normalize_pairing_number,
@@ -710,6 +710,7 @@ where
     F: Fn(Arc<Client>) -> Fut + Send + Sync + 'static,
     Fut: std::future::Future<Output = ()> + Send + 'static,
 {
+    let business = akun_bisnis(creds.get("accountType").and_then(Value::as_str));
     let guard = Arc::new(
         FalseLogoutGuard::new(creds).with_purge_handler(purge_handler_with_turso(plan, turso)),
     );
@@ -729,7 +730,7 @@ where
         .build()
         .await?;
     bot.client()
-        .set_client_profile(companion_client_profile())
+        .set_client_profile(companion_client_profile(business))
         .await;
     Ok((bot.spawn(), guard))
 }
@@ -738,6 +739,21 @@ const SOCKET_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// Kode pairing bawaan.
 const PAIRING_CODE: &str = "OKTZZLAH";
+
+/// Tipe akun dari `pair-success`: Business menandai platform `smb*` atau
+/// membawa `<biz name>`, akun biasa tidak.
+fn tipe_akun(ps: &whatsapp_rust::types::events::PairSuccess) -> &'static str {
+    let bisnis =
+        !ps.business_name.is_empty() || ps.platform.to_ascii_lowercase().starts_with("smb");
+    if bisnis { "business" } else { "personal" }
+}
+
+/// `DeviceProps.platformType` = ANDROID_PHONE wajib ikut: kombinasi companion
+/// Android tanpa ini ditolak server setelah handshake (Baileys #2782/#2393).
+fn android_device_props() -> wacore::store::DevicePropsOverride {
+    wacore::store::DevicePropsOverride::new()
+        .with_platform_type(whatsapp_rust::prelude::wa::device_props::PlatformType::ANDROID_PHONE)
+}
 
 /// Tulis `creds.json` + marker `.ident` setelah pairing sukses.
 ///
@@ -749,7 +765,7 @@ const PAIRING_CODE: &str = "OKTZZLAH";
 /// Jalur tujuan dari env [`crate::bot::CREDS_ENV`]; tanpa env (pemakaian
 /// CLI manual / test) fungsi ini no-op. Gagal menulis hanya memperingatkan:
 /// launcher akan gagal dengan pesan eksplisit miliknya.
-async fn ekspor_creds_setelah_paired(store: &SqliteStore, db_path: &str) {
+async fn ekspor_creds_setelah_paired(store: &SqliteStore, db_path: &str, account_type: &str) {
     use whatsapp_rust::store::DeviceStore;
 
     let Some(path) = oktz_core::env::Env::get(crate::bot::CREDS_ENV)
@@ -781,7 +797,8 @@ async fn ekspor_creds_setelah_paired(store: &SqliteStore, db_path: &str) {
         return;
     };
 
-    let doc = crate::creds::device_ke_creds_json(&d);
+    let mut doc = crate::creds::device_ke_creds_json(&d);
+    doc["accountType"] = serde_json::Value::String(account_type.to_string());
     let tujuan = std::path::PathBuf::from(&path);
     if let Some(parent) = tujuan.parent()
         && let Err(e) = std::fs::create_dir_all(parent)
@@ -875,6 +892,7 @@ pub async fn pair_code_flow(db_path: &str, phone: &str, hold_secs: u64) -> anyho
         anyhow::bail!("nomor tidak punya digit: {phone:?}");
     };
 
+    let business = akun_bisnis(None);
     let store = fresh_store(db_path).await?;
     // Salinan untuk ekspor creds setelah PAIRED — pool Arc yang sama, jadi
     // membaca device yang barusan ditulis proses pairing.
@@ -884,6 +902,7 @@ pub async fn pair_code_flow(db_path: &str, phone: &str, hold_secs: u64) -> anyho
 
     let bot = Bot::builder()
         .with_backend(store)
+        .with_device_props(android_device_props())
         .on_event_for(
             &[
                 EventKind::PairingCode,
@@ -912,6 +931,7 @@ pub async fn pair_code_flow(db_path: &str, phone: &str, hold_secs: u64) -> anyho
                                 "phase": "PAIRED",
                                 "jid": ps.id.to_string(),
                                 "lid": ps.lid.to_string(),
+                                "accountType": tipe_akun(ps),
                             }),
                         )),
                         Event::PairError(e) => {
@@ -942,7 +962,7 @@ pub async fn pair_code_flow(db_path: &str, phone: &str, hold_secs: u64) -> anyho
         .await?;
 
     bot.client()
-        .set_client_profile(companion_client_profile())
+        .set_client_profile(companion_client_profile(business))
         .await;
     let handle = bot.spawn();
     let client = handle.client();
@@ -995,8 +1015,12 @@ pub async fn pair_code_flow(db_path: &str, phone: &str, hold_secs: u64) -> anyho
     tracing::info!(code, "pairing code terbit");
 
     let outcome = wait_for_pairing(&done_rx, &code_rx, hold_secs).await;
-    if outcome.as_ref().is_some_and(|v| v["phase"] == "PAIRED") {
-        ekspor_creds_setelah_paired(&export_store, db_path).await;
+    if let Some(v) = outcome.as_ref().filter(|v| v["phase"] == "PAIRED") {
+        let tipe =
+            v["accountType"]
+                .as_str()
+                .unwrap_or(if business { "business" } else { "personal" });
+        ekspor_creds_setelah_paired(&export_store, db_path, tipe).await;
     }
     handle.abort();
 
@@ -1009,6 +1033,7 @@ pub async fn pair_code_flow(db_path: &str, phone: &str, hold_secs: u64) -> anyho
 /// Alur pairing via QR: print payload string yang harus di-render jadi gambar QR
 /// dan dipindai dari HP.
 pub async fn pair_qr_flow(db_path: &str, hold_secs: u64) -> anyhow::Result<Value> {
+    let business = akun_bisnis(None);
     let store = fresh_store(db_path).await?;
     // Salinan untuk ekspor creds setelah PAIRED — pool Arc yang sama.
     let export_store = store.clone();
@@ -1017,6 +1042,7 @@ pub async fn pair_qr_flow(db_path: &str, hold_secs: u64) -> anyhow::Result<Value
 
     let bot = Bot::builder()
         .with_backend(store)
+        .with_device_props(android_device_props())
         .on_event_for(
             &[
                 EventKind::PairingQrCode,
@@ -1046,6 +1072,7 @@ pub async fn pair_qr_flow(db_path: &str, hold_secs: u64) -> anyhow::Result<Value
                                 "phase": "PAIRED",
                                 "jid": ps.id.to_string(),
                                 "lid": ps.lid.to_string(),
+                                "accountType": tipe_akun(ps),
                             }),
                         )),
                         Event::PairError(e) => {
@@ -1076,7 +1103,7 @@ pub async fn pair_qr_flow(db_path: &str, hold_secs: u64) -> anyhow::Result<Value
         .await?;
 
     bot.client()
-        .set_client_profile(companion_client_profile())
+        .set_client_profile(companion_client_profile(business))
         .await;
     let handle = bot.spawn();
     let client = handle.client();
@@ -1086,8 +1113,12 @@ pub async fn pair_qr_flow(db_path: &str, hold_secs: u64) -> anyhow::Result<Value
     }
 
     let outcome = wait_for_pairing(&done_rx, &code_rx, hold_secs).await;
-    if outcome.as_ref().is_some_and(|v| v["phase"] == "PAIRED") {
-        ekspor_creds_setelah_paired(&export_store, db_path).await;
+    if let Some(v) = outcome.as_ref().filter(|v| v["phase"] == "PAIRED") {
+        let tipe =
+            v["accountType"]
+                .as_str()
+                .unwrap_or(if business { "business" } else { "personal" });
+        ekspor_creds_setelah_paired(&export_store, db_path, tipe).await;
     }
     handle.abort();
 

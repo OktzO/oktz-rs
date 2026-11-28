@@ -547,12 +547,39 @@ fn jid(s: &str) -> Result<Jid> {
         .map_err(|e| anyhow::anyhow!("JID {s}: {e}"))
 }
 
+pub(crate) const AKUN_ENV: &str = "OKTZ_WA_ACCOUNT";
+
 /// Identitas companion saat handshake. Sejak update WA Nov 2026, server tidak
-/// lagi mengirim isi view once ke companion web-class; companion phone-class
-/// (`ANDROID`) tetap dapat fanout-nya. `SMB_ANDROID` hanya untuk akun Business —
-/// di akun biasa ditolak `<failure reason="401">` setelah handshake.
-pub(crate) fn companion_client_profile() -> wacore::client_profile::ClientProfile {
-    wacore::client_profile::ClientProfile::android("13")
+/// lagi mengirim isi view once ke companion web-class. Akun Business butuh
+/// `SMB_ANDROID` + `webInfo` (Baileys #2782); akun biasa butuh `ANDROID` tanpa
+/// `webInfo` (Baileys #2930). `companion_platform_id` tetap CHROME di keduanya.
+pub(crate) fn companion_client_profile(business: bool) -> wacore::client_profile::ClientProfile {
+    if business {
+        let mut profile = wacore::client_profile::ClientProfile::smb_android("13");
+        profile.include_web_info = true;
+        profile
+    } else {
+        wacore::client_profile::ClientProfile::android("13")
+    }
+}
+
+/// Default Business (companion SMB); `OKTZ_WA_ACCOUNT=personal` untuk akun biasa.
+/// Nilai `accountType` hasil pairing menang atas env supaya pairing ulang tidak
+/// perlu env lagi.
+pub(crate) fn akun_bisnis(account_type: Option<&str>) -> bool {
+    match account_type
+        .map(|s| s.trim().to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("business" | "bisnis") => true,
+        Some("personal" | "consumer" | "biasa") => false,
+        _ => !matches!(
+            oktz_core::env::Env::get(AKUN_ENV)
+                .map(|v| v.trim().to_ascii_lowercase())
+                .as_deref(),
+            Some("personal" | "consumer" | "biasa")
+        ),
+    }
 }
 
 pub async fn build_device(c: &creds::Creds) -> Result<whatsapp_rust::wacore::store::Device> {
@@ -1075,13 +1102,31 @@ mod tests {
     }
 
     #[test]
-    fn companion_profile_adalah_android_konsumen() {
-        let p = companion_client_profile();
+    fn profil_business_memakai_smb_android_dan_webinfo() {
+        let p = companion_client_profile(true);
+        assert_eq!(
+            p.user_agent_platform,
+            whatsapp_rust::prelude::wa::client_payload::user_agent::Platform::SMB_ANDROID
+        );
+        assert!(p.include_web_info);
+    }
+
+    #[test]
+    fn profil_personal_memakai_android_tanpa_webinfo() {
+        let p = companion_client_profile(false);
         assert_eq!(
             p.user_agent_platform,
             whatsapp_rust::prelude::wa::client_payload::user_agent::Platform::ANDROID
         );
-        assert!(!p.include_web_info, "Android konsumen tidak pakai webInfo");
+        assert!(!p.include_web_info);
+    }
+
+    #[test]
+    fn account_type_eksplisit_menang_atas_default() {
+        assert!(akun_bisnis(Some("business")));
+        assert!(akun_bisnis(Some("Bisnis")));
+        assert!(!akun_bisnis(Some("personal")));
+        assert!(!akun_bisnis(Some("biasa")));
     }
 
     // ---------- snapshot session → Turso (ganti mirror per-baris) ----------

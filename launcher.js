@@ -144,7 +144,7 @@ const ASET = process.env.OKTZ_ASET || ASET_STATIS;
 //           penanda `oktz bot online` untuk deteksi Running panel.
 // v0.2.116 — log per-pesan `pesan inbound diproses` & `gate anti grup` turun ke
 //           level debug (default `info` bersih); lihat lagi dengan `OKTZ_LOG=debug`.
-export const VERSI_BIN = "v0.2.122";
+export const VERSI_BIN = "v0.2.123";
 export function sha256(data) {
   return createHash("sha256").update(data).digest("hex");
 }
