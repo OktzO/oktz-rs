@@ -5281,7 +5281,7 @@ impl Pipeline {
                 || settings.antilink.as_deref() == Some("on")
                 || settings.antitagsw.as_deref() == Some("on");
             if anti_on {
-                tracing::info!(
+                tracing::debug!(
                     chat = %caller.chat,
                     sender = %caller.sender,
                     metadata_available = env.metadata_available,
@@ -5743,7 +5743,7 @@ impl Pipeline {
                 let _permit = permit;
                 match this.process(&m, now_ms()).await {
                     Ok(o) => {
-                        tracing::info!(id = %m.info.id, chat = %m.info.source.chat, sender = %m.info.source.sender, outcome = ?o, "pesan inbound diproses")
+                        tracing::debug!(id = %m.info.id, chat = %m.info.source.chat, sender = %m.info.source.sender, outcome = ?o, "pesan inbound diproses")
                     }
                     Err(e) => {
                         tracing::error!(error = %e, id = %m.info.id, "pipeline gagal memproses pesan");
