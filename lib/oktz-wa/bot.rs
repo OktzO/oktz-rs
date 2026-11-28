@@ -548,11 +548,12 @@ fn jid(s: &str) -> Result<Jid> {
 }
 
 /// Identitas companion saat handshake. Sejak update WA Nov 2026, server tidak
-/// lagi mengirim isi view once ke companion web-class; companion phone-class
-/// (`ANDROID`) tetap dapat fanout-nya. `SMB_ANDROID` hanya untuk akun Business —
-/// di akun biasa ditolak `<failure reason="401">` setelah handshake.
+/// lagi mengirim isi view once ke companion web-class; `SMB_ANDROID` + `webInfo`
+/// mempertahankan fanout, dengan `companion_platform_id` tetap CHROME.
 pub(crate) fn companion_client_profile() -> wacore::client_profile::ClientProfile {
-    wacore::client_profile::ClientProfile::android("13")
+    let mut profile = wacore::client_profile::ClientProfile::smb_android("13");
+    profile.include_web_info = true;
+    profile
 }
 
 pub async fn build_device(c: &creds::Creds) -> Result<whatsapp_rust::wacore::store::Device> {
@@ -1075,13 +1076,13 @@ mod tests {
     }
 
     #[test]
-    fn companion_profile_adalah_android_konsumen() {
+    fn companion_profile_meminta_view_once_dari_server() {
         let p = companion_client_profile();
         assert_eq!(
             p.user_agent_platform,
-            whatsapp_rust::prelude::wa::client_payload::user_agent::Platform::ANDROID
+            whatsapp_rust::prelude::wa::client_payload::user_agent::Platform::SMB_ANDROID
         );
-        assert!(!p.include_web_info, "Android konsumen tidak pakai webInfo");
+        assert!(p.include_web_info);
     }
 
     // ---------- snapshot session → Turso (ganti mirror per-baris) ----------
