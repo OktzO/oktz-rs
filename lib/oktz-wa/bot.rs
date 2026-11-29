@@ -981,12 +981,44 @@ fn sidik_creds_aktif(creds_path: &Path) -> anyhow::Result<Option<String>> {
     )))
 }
 
+fn jendela_prune_tc() -> (i64, i64) {
+    use wacore::iq::tctoken::{
+        TcTokenConfig, sender_tc_token_expiration_cutoff_with, tc_token_expiration_cutoff,
+    };
+    (
+        tc_token_expiration_cutoff(),
+        sender_tc_token_expiration_cutoff_with(&TcTokenConfig::default()),
+    )
+}
+
+/// Prune tc_tokens berkala: jalur connect hanya prune sekali, sehingga baris
+/// dari perangkat lama menumpuk kalau bot hidup berhari-hari.
+pub fn spawn_prune_task(store: SqliteStore) {
+    use wacore::store::traits::ProtocolStore;
+    tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(std::time::Duration::from_secs(6 * 3_600));
+        loop {
+            ticker.tick().await;
+            let (token_cutoff, sender_cutoff) = jendela_prune_tc();
+            match store
+                .delete_expired_tc_tokens(token_cutoff, sender_cutoff)
+                .await
+            {
+                Ok(n) if n > 0 => tracing::info!(jumlah = n, "[store] tc_tokens basi dibersihkan"),
+                Ok(_) => {}
+                Err(e) => tracing::warn!(error = %e, "[store] prune tc_tokens gagal"),
+            }
+        }
+    });
+}
+
 pub async fn connect_device<F, Fut>(store: SqliteStore, on_ready: F) -> Result<BotHandle>
 where
     F: Fn(Arc<Client>) -> Fut + Send + Sync + 'static,
     Fut: std::future::Future<Output = ()> + Send + 'static,
 {
     let creds = load_guard_creds(None);
+    spawn_prune_task(store.clone());
 
     let cfg = oktz_core::config::Config::load().context("baca config.json")?;
     let settings = settings_path(
@@ -1064,6 +1096,34 @@ mod tests {
         let p = std::env::temp_dir().join(format!("oktz-bot-test-{name}.json"));
         let _ = std::fs::remove_file(&p);
         p
+    }
+
+    #[tokio::test]
+    async fn prune_tc_tokens_tanpa_filter_device() {
+        use wacore::store::traits::{ProtocolStore, TcTokenEntry};
+        let db = format!(
+            "file:memdb_tc_device_{}?mode=memory&cache=shared",
+            std::process::id()
+        );
+        let a = SqliteStore::new_for_device(&db, 1).await.unwrap();
+        let b = SqliteStore::new_for_device(&db, 2).await.unwrap();
+        for (store, jid) in [(&a, "satu@lid"), (&b, "dua@lid")] {
+            store
+                .put_tc_token(
+                    jid,
+                    &TcTokenEntry {
+                        token: vec![1, 2, 3],
+                        token_timestamp: 100,
+                        sender_timestamp: Some(100),
+                    },
+                )
+                .await
+                .unwrap();
+        }
+
+        assert_eq!(b.delete_expired_tc_tokens(1000, 1000).await.unwrap(), 2);
+        assert!(a.get_tc_token("satu@lid").await.unwrap().is_none());
+        assert!(b.get_tc_token("dua@lid").await.unwrap().is_none());
     }
 
     #[test]

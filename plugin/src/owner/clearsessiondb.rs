@@ -104,7 +104,7 @@ fn turso_bersih() -> Result<Option<(usize, bool)>, String> {
             rt.block_on(async move {
                 let t = oktz_store::turso::TursoStore::bare(url, token);
                 let conn = t.connect().await.map_err(|e| e.to_string())?;
-                t.clear_session_backups(&conn)
+                t.clear_session_backups(&conn, crate::common::now_ms())
                     .await
                     .map_err(|e| e.to_string())
                     .map(Some)

@@ -344,14 +344,29 @@ impl TursoStore {
         Ok(out)
     }
 
-    /// Bersihkan snapshot basi: semua scope KECUALI `main` + isi tabel legacy
+    /// Bersihkan snapshot basi: scope non-`main` + isi tabel legacy
     /// `session_creds`/`session_keys`. `main` (sesi aktif) TIDAK disentuh.
+    /// Backup `purged-<ms>` yang lebih muda dari 24 jam dipertahankan karena
+    /// masih jadi satu-satunya jalur pulih manual.
     /// `(jumlah backup terhapus, legacy ada isinya)`.
-    pub async fn clear_session_backups(&self, conn: &libsql::Connection) -> Result<(usize, bool)> {
+    pub async fn clear_session_backups(
+        &self,
+        conn: &libsql::Connection,
+        now_ms: i64,
+    ) -> Result<(usize, bool)> {
+        let batas = now_ms - 24 * 3_600_000;
         let mut removed = 0usize;
         for scope in self.list_session_scopes(conn).await? {
             if scope == "main" || scope.starts_with("main:") {
                 continue;
+            }
+            if let Some(ms) = scope
+                .strip_prefix("purged-")
+                .and_then(|s| s.parse::<i64>().ok())
+            {
+                if ms >= batas {
+                    continue;
+                }
             }
             if self.delete_session_state(conn, &scope).await? {
                 removed += 1;
@@ -578,7 +593,10 @@ mod tests {
         .await
         .unwrap();
 
-        let (backups, legacy) = store.clear_session_backups(&conn).await.unwrap();
+        let (backups, legacy) = store
+            .clear_session_backups(&conn, 2_000_000_000_000)
+            .await
+            .unwrap();
         assert_eq!(backups, 2, "dua scope purged-* terhapus");
         assert!(legacy, "tabel legacy dibersihkan");
 
@@ -597,7 +615,10 @@ mod tests {
         );
 
         // Kedua kali = no-op.
-        let (b2, l2) = store.clear_session_backups(&conn).await.unwrap();
+        let (b2, l2) = store
+            .clear_session_backups(&conn, 2_000_000_000_000)
+            .await
+            .unwrap();
         assert_eq!((b2, l2), (0, false));
         assert!(
             store
@@ -605,6 +626,52 @@ mod tests {
                 .await
                 .unwrap()
                 .is_some()
+        );
+    }
+
+    #[tokio::test]
+    async fn backup_purged_lebih_muda_dari_24_jam_tidak_dihapus() {
+        let (store, conn) = mem().await;
+        let now = 1_800_000_000_000i64;
+        store
+            .put_session_state(&conn, "main", "c", "d", "i")
+            .await
+            .unwrap();
+        store
+            .put_session_state(&conn, "purged-barusan", "c1", "d1", "i1")
+            .await
+            .unwrap();
+        store
+            .put_session_state(&conn, &format!("purged-{}", now - 60_000), "c2", "d2", "i2")
+            .await
+            .unwrap();
+        store
+            .put_session_state(
+                &conn,
+                &format!("purged-{}", now - 25 * 3_600_000),
+                "c3",
+                "d3",
+                "i3",
+            )
+            .await
+            .unwrap();
+
+        let (removed, _) = store.clear_session_backups(&conn, now).await.unwrap();
+        assert_eq!(removed, 2, "backup lebih tua dari 24 jam ikut terhapus");
+        assert!(
+            store
+                .get_session_state(&conn, &format!("purged-{}", now - 60_000))
+                .await
+                .unwrap()
+                .is_some(),
+            "backup 1 menit lalu harus bertahan untuk recovery manual"
+        );
+        assert!(
+            store
+                .get_session_state(&conn, "purged-barusan")
+                .await
+                .unwrap()
+                .is_none()
         );
     }
 

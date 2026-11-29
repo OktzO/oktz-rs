@@ -3197,15 +3197,15 @@ impl ProtocolStore for SqliteStore {
 
     async fn delete_expired_tc_tokens(&self, token_cutoff: i64, sender_cutoff: i64) -> Result<u32> {
         let pool = self.pool.clone();
-        let device_id = self.device_id;
         tokio::task::spawn_blocking(move || -> Result<u32> {
             let mut conn = pool
                 .get()
                 .map_err(|e| StoreError::Connection(Box::new(e)))?;
+            // Jangan filter device_id: baris lama dari device lain tetap
+            // menempatkan RAM/disk dan tidak dipakai sesi aktif mana pun.
             // Remove a row only when its received token is expired-or-absent AND
-            // its sender bucket is expired-or-absent, so recent sender state
-            // survives an expired received token (and vice versa). A null
-            // sender_timestamp counts as stale.
+            // its sender bucket is expired-or-absent. A null sender_timestamp
+            // counts as stale.
             let deleted = diesel::delete(
                 tc_tokens::table
                     .filter(
@@ -3217,8 +3217,7 @@ impl ProtocolStore for SqliteStore {
                         tc_tokens::sender_timestamp
                             .is_null()
                             .or(tc_tokens::sender_timestamp.lt(sender_cutoff)),
-                    )
-                    .filter(tc_tokens::device_id.eq(device_id)),
+                    ),
             )
             .execute(&mut conn)
             .map_err(|e| StoreError::Database(Box::new(e)))?;
