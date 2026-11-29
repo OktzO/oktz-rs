@@ -6,9 +6,15 @@
 //! tokio selama timeout; kalau class B jadi terlalu berat, naikkan ke reqwest
 //! async + ubah `HandlerFn` jadi future.
 
+use std::net::{IpAddr, ToSocketAddrs};
 use std::sync::Arc;
+use std::sync::mpsc;
+use std::thread;
 
 use serde_json::Value;
+use ureq::config::Config;
+use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
+use ureq::unversioned::transport::{DefaultConnector, NextTimeout};
 
 use crate::registry::{HttpBody, HttpCall, HttpError, HttpGet, HttpResponse};
 
@@ -22,7 +28,147 @@ type PartMultipart = (String, Option<String>, Option<String>, Vec<u8>);
 const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 
 const TIMEOUT_SECS: u64 = 20;
+const MAX_REDIRECT: u32 = 5;
+const MAX_RESOLVED_ADDRS: usize = 16;
 pub const MAX_BODY: usize = 25 * 1024 * 1024;
+
+fn config_aman() -> Config {
+    ureq::Agent::config_builder()
+        .timeout_global(Some(std::time::Duration::from_secs(TIMEOUT_SECS)))
+        .http_status_as_error(false)
+        .max_redirects(MAX_REDIRECT)
+        .max_redirects_will_error(true)
+        .build()
+}
+
+fn agent_aman(timeout_ms: Option<u64>) -> ureq::Agent {
+    let cfg = match timeout_ms {
+        Some(ms) => ureq::Agent::config_builder()
+            .timeout_global(Some(std::time::Duration::from_millis(ms)))
+            .http_status_as_error(false)
+            .max_redirects(MAX_REDIRECT)
+            .max_redirects_will_error(true)
+            .build(),
+        None => config_aman(),
+    };
+    ureq::Agent::with_parts(cfg, DefaultConnector::default(), ResolverPublik)
+}
+
+fn alamat_publik(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v) => {
+            let o = v.octets();
+            !(v.is_unspecified()
+                || v.is_loopback()
+                || v.is_private()
+                || v.is_link_local()
+                || v.is_multicast()
+                || v.is_broadcast()
+                || v.is_documentation()
+                || o[0] >= 240
+                || (o[0] == 100 && (o[1] & 0xc0) == 64))
+        }
+        IpAddr::V6(v) => {
+            if let Some(v4) = v.to_ipv4_mapped() {
+                return alamat_publik(IpAddr::V4(v4));
+            }
+            !(v.is_unspecified()
+                || v.is_loopback()
+                || v.is_unicast_link_local()
+                || v.is_multicast()
+                || v.is_unique_local())
+        }
+    }
+}
+
+fn skema_diizinkan(url: &str) -> Result<(), HttpError> {
+    let skema_awal = url.split_once("://").map_or("", |(s, _)| s);
+    if !skema_awal.eq_ignore_ascii_case("http") && !skema_awal.eq_ignore_ascii_case("https") {
+        return Err(HttpError {
+            message: format!("skema {skema_awal} tidak diizinkan"),
+        });
+    }
+    let uri: ureq::http::Uri = url.parse().map_err(|_| HttpError {
+        message: "URL tidak valid".into(),
+    })?;
+    let Some(skema) = uri.scheme() else {
+        return Err(HttpError {
+            message: "URL tanpa skema".into(),
+        });
+    };
+    if skema != &ureq::http::uri::Scheme::HTTP && skema != &ureq::http::uri::Scheme::HTTPS {
+        return Err(HttpError {
+            message: format!("skema {skema} tidak diizinkan"),
+        });
+    }
+    if uri.authority().is_none() {
+        return Err(HttpError {
+            message: "URL tanpa host".into(),
+        });
+    }
+    Ok(())
+}
+
+#[derive(Debug, Default)]
+struct ResolverPublik;
+
+impl Resolver for ResolverPublik {
+    fn resolve(
+        &self,
+        uri: &ureq::http::Uri,
+        config: &Config,
+        timeout: NextTimeout,
+    ) -> Result<ResolvedSocketAddrs, ureq::Error> {
+        let scheme = uri
+            .scheme()
+            .ok_or_else(|| ureq::Error::BadUri("URL tanpa skema".into()))?;
+        if scheme != &ureq::http::uri::Scheme::HTTP && scheme != &ureq::http::uri::Scheme::HTTPS {
+            return Err(ureq::Error::BadUri(format!(
+                "skema {scheme} tidak diizinkan"
+            )));
+        }
+        let authority = uri
+            .authority()
+            .ok_or_else(|| ureq::Error::BadUri("URL tanpa host".into()))?;
+        let addr = DefaultResolver::host_and_port(scheme, authority)
+            .ok_or_else(|| ureq::Error::BadUri("URL tanpa port".into()))?;
+        let iter = if timeout.after.is_not_happening() {
+            addr.to_socket_addrs()
+                .map_err(|_| ureq::Error::HostNotFound)?
+        } else {
+            let (tx, rx) = mpsc::sync_channel(1);
+            thread::spawn(move || {
+                tx.send(addr.to_socket_addrs()).ok();
+            });
+            match rx.recv_timeout(*timeout.after) {
+                Ok(Ok(v)) => v,
+                Ok(Err(_)) | Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    return Err(ureq::Error::HostNotFound);
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    return Err(ureq::Error::Timeout(timeout.reason));
+                }
+            }
+        };
+        let mut hasil = self.empty();
+        for alamat in config
+            .ip_family()
+            .keep_wanted(iter)
+            .take(MAX_RESOLVED_ADDRS)
+        {
+            if alamat_publik(alamat.ip()) {
+                hasil.push(alamat);
+            }
+        }
+        if hasil.is_empty() {
+            Err(ureq::Error::BadUri(
+                "alamat pribadi atau bukan publik dilarang".into(),
+            ))
+        } else {
+            Ok(hasil)
+        }
+    }
+}
 
 #[derive(Debug)]
 pub struct UreqHttp {
@@ -37,10 +183,17 @@ impl Default for UreqHttp {
 
 impl UreqHttp {
     pub fn new() -> Self {
+        Self {
+            agent: agent_aman(None),
+        }
+    }
+
+    /// Server loopback dipakai test HTTP di crate ini; produksi selalu lewat
+    /// [`Self::new`] yang memblokir alamat pribadi.
+    #[cfg(test)]
+    pub(crate) fn baru_uji() -> Self {
         let config = ureq::Agent::config_builder()
             .timeout_global(Some(std::time::Duration::from_secs(TIMEOUT_SECS)))
-            // `axios` menolak 4xx/5xx dan plugin menangkapnya di `catch`.
-            // Status >= 400 jadi `Err` supaya alur plugin yang sama.
             .http_status_as_error(false)
             .build();
         Self {
@@ -94,6 +247,7 @@ impl UreqHttp {
     /// Satu jalur kirim untuk [`HttpGet::call`], generik atas jenis body
     /// supaya permintaan tanpa body (GET/HEAD) tidak mengirim `Content-Length: 0`.
     fn send(&self, req: &HttpCall, body: impl ureq::AsSendBody) -> Result<HttpResponse, HttpError> {
+        skema_diizinkan(&req.url)?;
         let mut permintaan = ureq::http::Request::builder()
             .method(req.method.as_str())
             .uri(req.url.as_str());
@@ -133,11 +287,7 @@ impl UreqHttp {
             message: format!("permintaan HTTP tidak valid: {e}"),
         })?;
         let agent = if let Some(ms) = req.timeout_ms {
-            let cfg = ureq::Agent::config_builder()
-                .timeout_global(Some(std::time::Duration::from_millis(ms)))
-                .http_status_as_error(false)
-                .build();
-            cfg.into()
+            agent_aman(Some(ms))
         } else {
             self.agent.clone()
         };
@@ -346,7 +496,7 @@ mod tests {
     #[test]
     fn call_mengirim_header_kustom_dan_body_json() {
         let (alamat, handle) = server_sekali("{\"ok\":true}");
-        let http = UreqHttp::new();
+        let http = UreqHttp::baru_uji();
         let res = http
             .call(
                 &HttpCall::post(format!("{alamat}/api"))
@@ -370,7 +520,7 @@ mod tests {
     #[test]
     fn call_menghormati_ua_pemanggil_dan_metode_put() {
         let (alamat, handle) = server_sekali("{}");
-        let http = UreqHttp::new();
+        let http = UreqHttp::baru_uji();
         http.call(
             &HttpCall::put(format!("{alamat}/x"))
                 .header("User-Agent", "klien-lain/1.0")
@@ -391,7 +541,7 @@ mod tests {
     #[test]
     fn call_tanpa_body_tidak_mengirim_content_length() {
         let (alamat, handle) = server_sekali("{}");
-        let http = UreqHttp::new();
+        let http = UreqHttp::baru_uji();
         http.call(&HttpCall::get(format!("{alamat}/y"))).unwrap();
         let req = handle.join().unwrap();
         let lower = req.to_lowercase();
@@ -402,7 +552,7 @@ mod tests {
     #[test]
     fn call_multipart_mengirim_nama_berkas_dan_field_biasa() {
         let (alamat, handle) = server_sekali("{\"ok\":1}");
-        let http = UreqHttp::new();
+        let http = UreqHttp::baru_uji();
         http.call(&HttpCall::post(format!("{alamat}/upload")).multipart(vec![
             MultipartPart::file("file", "foto.jpg", vec![1u8, 2, 3, 4]).with_mimetype("image/jpeg"),
             MultipartPart::field("type", "13"),
@@ -421,17 +571,64 @@ mod tests {
     }
 
     #[test]
+    fn alamat_pribadi_dan_khusus_ditolak() {
+        for s in [
+            "127.0.0.1",
+            "0.0.0.0",
+            "10.1.2.3",
+            "172.16.0.1",
+            "192.168.1.1",
+            "169.254.169.254",
+            "100.64.0.1",
+            "224.0.0.1",
+            "255.255.255.255",
+            "::1",
+            "fc00::1",
+            "fe80::1",
+            "::ffff:127.0.0.1",
+        ] {
+            assert!(!alamat_publik(s.parse().unwrap()), "{s} harus ditolak");
+        }
+        for s in ["1.1.1.1", "8.8.8.8", "2606:4700:4700::1111"] {
+            assert!(alamat_publik(s.parse().unwrap()), "{s} harus diizinkan");
+        }
+    }
+
+    #[test]
+    fn skema_asing_ditolak_sebelum_request_dibuat() {
+        let http = UreqHttp::new();
+        for url in ["file:///etc/passwd", "ftp://example.com/a", "gopher://x/1"] {
+            let e = http.get(url).unwrap_err();
+            assert!(e.message.contains("skema"), "{url}: {}", e.message);
+        }
+    }
+
+    #[test]
+    fn host_loopback_ditolak_oleh_resolver() {
+        let http = UreqHttp::new();
+        let e = http.get("http://127.0.0.1:1/rahasia").unwrap_err();
+        assert!(e.message.contains("pribadi"), "{}", e.message);
+    }
+
+    #[test]
+    fn redirect_dibatasi_dan_wajib_error() {
+        let cfg = config_aman();
+        assert_eq!(cfg.max_redirects(), 5);
+        assert!(cfg.max_redirects_will_error());
+    }
+
+    #[test]
     fn status_5xx_jadi_error_kecuali_diminta_seperti_validate_status() {
         // `axios` melempar untuk 5xx; itulah perilaku bawaan.
         let (alamat, handle) = server_kode("{\"pesan\":\"rusak\"}", 500);
-        let http = UreqHttp::new();
+        let http = UreqHttp::baru_uji();
         let salah = http.call(&HttpCall::post(format!("{alamat}/a")));
         assert_eq!(salah.unwrap_err().message, "HTTP 500");
         handle.join().unwrap();
 
         // `validateStatus: () => true` di 5 scraper JS tetap membaca body-nya.
         let (alamat, handle) = server_kode("{\"pesan\":\"rusak\"}", 500);
-        let http = UreqHttp::new();
+        let http = UreqHttp::baru_uji();
         let res = http
             .call(&HttpCall::post(format!("{alamat}/b")).terima_semua_status())
             .unwrap();
