@@ -5744,6 +5744,7 @@ impl Pipeline {
         // plugin, unduh media), bukan CPU, jadi 4× vCPU dengan lantai 8 dan
         // plafon 32 — 1 vCPU tetap 8, cukup paralel tanpa thrash.
         let sem = StdArc::new(tokio::sync::Semaphore::new(paralel_maks()));
+        let pending = StdArc::new(tokio::sync::Semaphore::new(Self::INGEST_CAPACITY));
         let mut tails: HashMap<String, tokio::task::JoinHandle<()>> = HashMap::new();
         while let Ok(m) = rx.recv().await {
             let chat = m.info.source.chat.to_string();
@@ -5753,17 +5754,22 @@ impl Pipeline {
             // panjang. Handle chat ini sudah di-`remove` di atas, jadi urutan
             // per-chat tetap utuh.
             tails.retain(|_, h| !h.is_finished());
-            // Semaphore lokal tidak pernah ditutup; `else` cuma jaring supaya
-            // tidak ada `unwrap()` di jalur produksi.
-            let Ok(permit) = sem.clone().acquire_owned().await else {
+            // Slot pending membatasi task yang menunggu antrean per-chat tanpa
+            // memakan permit proses — kalau tidak, satu chat lambat menyedot
+            // semua permit dan chat lain ikut mandek.
+            let Ok(slot) = pending.clone().acquire_owned().await else {
                 break;
             };
             let this = self.clone();
+            let sem = sem.clone();
             let h = tokio::spawn(async move {
+                let _slot = slot;
                 if let Some(p) = prev {
                     let _ = p.await;
                 }
-                let _permit = permit;
+                let Ok(_permit) = sem.acquire_owned().await else {
+                    return;
+                };
                 match this.process(&m, now_ms()).await {
                     Ok(o) => {
                         tracing::debug!(id = %m.info.id, chat = %m.info.source.chat, sender = %m.info.source.sender, outcome = ?o, "pesan inbound diproses")
@@ -12886,6 +12892,72 @@ mod tests {
         }
         let user = p.ctx.user_entry(MEMBER);
         assert_eq!(user.get("exp").and_then(Value::as_i64), Some(30));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn chat_lain_tidak_terkunci_oleh_rantai_pesan_chat_lambat() {
+        let (tx, rx) = whatsapp_rust::async_channel::bounded(256);
+        const CHAT_A: &str = "628111@s.whatsapp.net";
+        const CHAT_B: &str = "628222@s.whatsapp.net";
+        let lepas = Arc::new(std::sync::atomic::AtomicBool::new(false));
+
+        let gerbang = Arc::clone(&lepas);
+        let entry: &'static PluginEntry = Box::leak(Box::new(PluginEntry {
+            meta: oktz_plugin_api::meta::PluginMeta {
+                name: "lambat".into(),
+                category: "fun".into(),
+                ..Default::default()
+            },
+            handler: Arc::new(move |c: Ctx| {
+                if c.chat == CHAT_A {
+                    tokio::task::block_in_place(|| {
+                        let batas =
+                            std::time::Instant::now() + std::time::Duration::from_millis(400);
+                        while !gerbang.load(std::sync::atomic::Ordering::SeqCst)
+                            && std::time::Instant::now() < batas
+                        {
+                            std::thread::sleep(std::time::Duration::from_millis(2));
+                        }
+                    });
+                }
+                Reply::text(format!("selesai:{}", c.chat))
+            }),
+        }));
+        let lookup: PluginLookup = Arc::new(move |_| Some(entry));
+        let ctx = StoreContext::new(store_with("adil", "{}"));
+        let sender = Arc::new(RecordingSender::default());
+        let p = Arc::new(
+            Pipeline::new(ctx, sender.clone(), BOT, ParseOptions::default())
+                .with_plugin_lookup(lookup),
+        );
+        let task = tokio::spawn(Arc::clone(&p).run(rx));
+
+        for _ in 0..(paralel_maks() + 2) {
+            tx.send(inbound_n(".lambat", CHAT_A, CHAT_A, false))
+                .await
+                .unwrap();
+        }
+        tx.send(inbound_n(".lambat", CHAT_B, CHAT_B, false))
+            .await
+            .unwrap();
+
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_millis(600);
+        let mut b_selesai = false;
+        while tokio::time::Instant::now() < deadline {
+            if sender
+                .texts()
+                .iter()
+                .any(|t| t.contains(&format!("selesai:{CHAT_B}")))
+            {
+                b_selesai = true;
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        lepas.store(true, std::sync::atomic::Ordering::SeqCst);
+        drop(tx);
+        task.abort();
+        assert!(b_selesai, "chat B menunggu rantai chat A yang lambat");
     }
 
     /// `levelupNotif` default (tidak ada) → notifikasi level-up terkirim.
