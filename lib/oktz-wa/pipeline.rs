@@ -6340,11 +6340,18 @@ impl Pipeline {
             tracing::warn!(grup = %u.id, tipe, "welcome/goodbye tipe tidak dikenal; pakai tipe 1");
         }
 
+        // Metadata gagal TIDAK menggagalkan sapaan: JS `groupMetadata` juga
+        // dibungkus `try/catch` dan lanjut dengan info apa adanya. Tanpa ini,
+        // satu kegagalan jaringan membatalkan welcome/goodbye seluruh grup
+        // dan yang terlihat cuma error di log.
         let id = u.id.clone();
-        let meta = self
-            .sock_block(move |s| s.metadata_grup(&id))
-            .await
-            .map_err(|e| PipelineError::Other(format!("metadata grup {}: {e}", u.id)))?;
+        let meta = match self.sock_block(move |s| s.metadata_grup(&id)).await {
+            Ok(meta) => meta,
+            Err(e) => {
+                tracing::warn!(error = %e, grup = %u.id, "metadata grup gagal; sapaan dikirim dengan info minimal");
+                Value::Null
+            }
+        };
         let peserta_meta = meta.get("participants").cloned().unwrap_or(Value::Null);
         let jumlah = peserta_meta.as_array().map(Vec::len).unwrap_or(0);
         let nama_grup = meta
@@ -6410,52 +6417,55 @@ impl Pipeline {
             };
 
             // FOTO PROFIL peserta (`welcome.js:136-140`, `goodbye.js:157-161`):
-            // PP kosong/gagal → asset LOKAL `pp-kosong` (`config.assets`)
-            // supaya kartu tetap bergambar — gambar pp-kosong dipakai sebagai
-            // ppUrl default. Tanpa asset → kartu/teks tanpa
-            // gambar.
-            let id = jid.clone();
-            let sumber = match self
-                .sock_block(move |s| s.foto_profil(&id, "image"))
-                .await
-                .ok()
-                .flatten()
-                .filter(|url| !url.is_empty())
-            {
-                Some(url) => Some(MediaSource::Url {
-                    url,
-                    mimetype: Some("image/jpeg".to_string()),
-                }),
-                None => self
+            // PP dulu; kalau kosong/gagal kirim, pakai asset LOKAL `pp-kosong`
+            // supaya sapaan tetap bergambar (konsep ourin: ppUrl default).
+            // Hanya tipe bergambar yang perlu PP; tipe teks tidak memanggil
+            // jaringan sama sekali.
+            let sumber_pp: Vec<MediaSource> = if tipe == 2 || tipe == 7 {
+                let id = jid.clone();
+                let pp_url = self
+                    .sock_block(move |s| s.foto_profil(&id, "image"))
+                    .await
+                    .ok()
+                    .flatten()
+                    .filter(|url| !url.is_empty())
+                    .map(|url| MediaSource::Url {
+                        url,
+                        mimetype: Some("image/jpeg".to_string()),
+                    });
+                // Path literal dipakai kalau `config.assets` tak memuat
+                // kuncinya. Keberadaan berkas TIDAK dicek di sini: loader
+                // berkas pipeline (atau `Berkas` virtual) yang memutuskan;
+                // kalau hilang, `send_media` gagal dan loop mencoba kandidat
+                // berikut → teks.
+                let pp_kosong_jalur = self
                     .plugin_src
                     .config
                     .assets
                     .get("pp-kosong")
-                    .map(|p| MediaSource::path(p.to_string())),
+                    .unwrap_or("./assets/image/pp-kosong.jpeg");
+                // Kandidat gambar: PP peserta dulu, lalu pp-kosong.
+                [pp_url, Some(MediaSource::path(pp_kosong_jalur))]
+                    .into_iter()
+                    .flatten()
+                    .collect()
+            } else {
+                Vec::new()
             };
 
             // Tipe 2 = gambar + caption (`welcome.js:152-231`, `goodbye.js:173-252`).
             if tipe == 2 {
-                if let Some(sumber) = &sumber {
-                    let caption = if masuk {
-                        format!("👋 Welcome *@{nomor}*") // welcome.js:188
-                    } else {
-                        format!("👋 *Sayonara* *@{nomor}*") // goodbye.js:60
-                    };
-                    let mut ci = context_info(std::slice::from_ref(&jid), None);
-                    ci.is_forwarded = Some(true);
-                    ci.forwarding_score = Some(9);
-                    ci.forwarded_newsletter_message_info =
-                        MessageField::some(wa::context_info::ForwardedNewsletterMessageInfo {
-                            newsletter_jid: Some(self.plugin_src.config.saluran.id.clone()),
-                            newsletter_name: Some(self.plugin_src.config.saluran.name.clone()),
-                            server_message_id: Some(127),
-                            ..Default::default()
-                        });
+                let caption = if masuk {
+                    format!("👋 Welcome *@{nomor}*") // welcome.js:188
+                } else {
+                    format!("👋 *Sayonara* *@{nomor}*") // goodbye.js:60
+                };
+                let mut terkirim = false;
+                for sumber in sumber_pp.clone() {
                     let pending = PendingMedia {
                         kind: MediaKind::Image,
-                        source: sumber.clone(),
-                        caption,
+                        source: sumber,
+                        caption: caption.clone(),
                         mentions: vec![jid.clone()],
                         quote: None,
                         gif_playback: false,
@@ -6469,11 +6479,20 @@ impl Pipeline {
                         width: None,
                         height: None,
                     };
-                    if let Err(e) = self.sender.send_media(&u.id, pending).await {
-                        tracing::warn!(error = %e, grup = %u.id, "kartu welcome gagal; jatuh ke teks");
-                    } else {
-                        continue;
+                    match self.sender.send_media(&u.id, pending).await {
+                        Ok(()) => {
+                            terkirim = true;
+                            break;
+                        }
+                        Err(e) => tracing::warn!(
+                            error = %e,
+                            grup = %u.id,
+                            "kartu welcome gagal; coba gambar berikut"
+                        ),
                     }
+                }
+                if terkirim {
+                    continue;
                 }
             }
 
@@ -6513,51 +6532,63 @@ impl Pipeline {
                         127,
                     );
                 kartu.fallback_teks = Some(teks.clone());
-                let header = sumber.map(|source| PendingMedia {
-                    kind: MediaKind::Image,
-                    source,
-                    caption: String::new(),
-                    mentions: Vec::new(),
-                    quote: None,
-                    gif_playback: false,
-                    ptt: false,
-                    file_name: None,
-                    jpeg_thumbnail: None,
-                    file_length: None,
-                    preview: None,
-                    sticker: None,
-                    sticker_pack: None,
-                    width: None,
-                    height: None,
-                });
+                let mut terkirim = false;
+                for sumber in sumber_pp.clone() {
+                    let header = Some(PendingMedia {
+                        kind: MediaKind::Image,
+                        source: sumber,
+                        caption: String::new(),
+                        mentions: Vec::new(),
+                        quote: None,
+                        gif_playback: false,
+                        ptt: false,
+                        file_name: None,
+                        jpeg_thumbnail: None,
+                        file_length: None,
+                        preview: None,
+                        sticker: None,
+                        sticker_pack: None,
+                        width: None,
+                        height: None,
+                    });
+                    match self
+                        .sender
+                        .send_card(&u.id, kartu.clone(), header, None, vec![biz_node()])
+                        .await
+                    {
+                        Ok(()) => {
+                            terkirim = true;
+                            break;
+                        }
+                        Err(e) => tracing::warn!(
+                            error = %e,
+                            grup = %u.id,
+                            "header kartu welcome gagal; coba gambar berikut"
+                        ),
+                    }
+                }
                 // JS: upload PP gagal → kartu TANPA media tetap terkirim
-                // (`welcome.js:301-311` catch → media null). Kirim ulang
-                // tanpa gambar, kalau kartunya sendiri gagal → senyap
-                // (catch luar, `welcome.js:372-374`).
-                if let Err(e) = self
-                    .sender
-                    .send_card(&u.id, kartu.clone(), header, None, vec![biz_node()])
-                    .await
-                {
-                    tracing::warn!(error = %e, grup = %u.id, "header kartu welcome gagal; kirim tanpa gambar");
-                    if let Err(e2) = self
+                // (`welcome.js:301-311` catch → media null). Kartu yang gagal
+                // total → senyap (catch luar, `welcome.js:372-374`).
+                if !terkirim
+                    && let Err(e) = self
                         .sender
                         .send_card(&u.id, kartu, None, None, vec![biz_node()])
                         .await
-                    {
-                        tracing::warn!(error = %e2, grup = %u.id, "kartu welcome gagal");
-                        continue;
-                    }
+                {
+                    tracing::warn!(error = %e, grup = %u.id, "kartu welcome gagal");
+                    continue;
                 }
                 continue;
             }
 
             let rendered = render_reply(&Reply::text(teks), &target)?;
-            if let Some(r) = rendered {
-                self.sender
-                    .send(&u.id, r.message, r.extra_nodes)
-                    .await
-                    .map_err(|e| PipelineError::Other(format!("gagal kirim sapaan: {e}")))?;
+            if let Some(r) = rendered
+                && let Err(e) = self.sender.send(&u.id, r.message, r.extra_nodes).await
+            {
+                // Satu peserta gagal kirim tidak boleh membatalkan sapaan
+                // peserta lain di event yang sama.
+                tracing::warn!(error = %e, grup = %u.id, "gagal kirim sapaan teks");
             }
         }
         Ok(())
@@ -11563,6 +11594,36 @@ mod tests {
         assert_eq!(media.len(), 1, "{media:?}");
         assert!(media[0].1.caption.contains("Sayonara"), "{media:?}");
         assert_eq!(media[0].1.mentions, vec![MEMBER.to_string()]);
+    }
+
+    #[tokio::test]
+    async fn metadata_grup_gagal_tetap_mengirim_sapaan() {
+        // Sock TANPA metadata: dulu `metadata_grup` error menggagalkan seluruh
+        // handler → tidak ada welcome. Sekarang sapaan tetap dikirim dengan
+        // info minimal, dan PP gagal → fallback `pp-kosong`.
+        let ctx = StoreContext::new(store_with(
+            "grup-meta-gagal",
+            r#"{"groups": {"120363@g.us": {"welcome": true}}, "settings": {"welcomeType": 2}}"#,
+        ));
+        let sender = Arc::new(RecordingSender::default());
+        let sock = Arc::new(SockUji {
+            meta: None,
+            ..Default::default()
+        });
+        let mut cfg = oktz_core::config::Runtime::default();
+        cfg.assets
+            .0
+            .insert("pp-kosong".into(), "./assets/image/pp-kosong.jpeg".into());
+        let p = Arc::new(
+            Pipeline::new(ctx, sender.clone(), BOT, ParseOptions::default())
+                .with_sock(sock)
+                .with_config(cfg),
+        );
+        p.tangani_update_grup(&update_grup(AksiGrup::Add, MEMBER))
+            .await
+            .expect("metadata gagal tidak boleh membatalkan sapaan");
+        let media = sender.media.lock().unwrap().clone();
+        assert_eq!(media.len(), 1, "sapaan tetap bergambar: {media:?}");
     }
 
     #[tokio::test]
