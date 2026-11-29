@@ -4,6 +4,10 @@
 const PANJANG_MAKS: usize = 160;
 const TOPENG: &str = "[redacted]";
 
+pub fn redaksi_kode(_kode: &str) -> String {
+    TOPENG.to_string()
+}
+
 pub fn redaksi_log(isi: &str) -> String {
     let mut hasil = String::with_capacity(isi.len().min(PANJANG_MAKS * 2));
     let mut it = isi.chars().peekable();
@@ -65,6 +69,15 @@ mod tests {
             assert!(!out.contains("1234 5678"), "{out}");
             assert!(!out.contains("ABCD12EF"), "{out}");
             assert!(!out.contains("sk-abc123xyz"), "{out}");
+        }
+    }
+
+    #[test]
+    fn kode_pairing_tanpa_digit_tetap_disensor() {
+        for kode in ["ABCDEFGH", "1234 5678", "HJKLMNPQ"] {
+            let out = redaksi_kode(kode);
+            assert!(!out.contains(kode), "{kode} → {out}");
+            assert_eq!(out, TOPENG);
         }
     }
 

@@ -160,7 +160,7 @@ pub fn baris_masuk_redaksi(
     format_masuk(
         ts,
         tipe,
-        nama,
+        &crate::observability::redaksi_log(nama),
         &crate::observability::redaksi_log(id),
         is_reply,
         &crate::observability::redaksi_log(isi),
@@ -193,6 +193,7 @@ fn format_status(
     alasan: Option<&str>,
     aktif: bool,
 ) -> String {
+    let tujuan = crate::observability::redaksi_log(tujuan);
     let jam = warnai(aktif, &format!("[{}]", jam(ts)), |s| {
         s.bright_black().to_string()
     });
@@ -210,7 +211,8 @@ fn format_status(
     };
     let sisa = warnai(aktif, &sisa, |s| s.bright_black().to_string());
     let alasan = alasan
-        .map(|a| format!(" · {}", warnai(aktif, a, |s| s.bright_black().to_string())))
+        .map(crate::observability::redaksi_log)
+        .map(|a| format!(" · {}", warnai(aktif, &a, |s| s.bright_black().to_string())))
         .unwrap_or_default();
     format!("{jam} {branch} {mark} {sisa}{alasan}")
 }
@@ -263,6 +265,12 @@ mod tests {
             "kode 1234 5678",
         );
         assert!(!out.contains("1234 5678"), "{out}");
+        assert!(!out.contains("6281234567890"), "{out}");
+    }
+
+    #[test]
+    fn baris_status_menyembunyikan_nomor_tujuan() {
+        let out = baris_status(contoh_ts(), true, "6281234567890", 12.5, None);
         assert!(!out.contains("6281234567890"), "{out}");
     }
 

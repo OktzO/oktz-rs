@@ -5376,8 +5376,8 @@ impl Pipeline {
                     if let Err(e) = self.ctx.apply(&mutations, now_ms) {
                         tracing::error!(
                             error = %e,
-                            chat = %caller.chat,
-                            sender = %caller.sender,
+                            chat = %crate::observability::redaksi_log(&caller.chat),
+                            sender = %crate::observability::redaksi_log(&caller.sender),
                             mutations = mutations.len(),
                             "gagal menyimpan mutasi answer handler; balasan tidak dikirim"
                         );
@@ -5772,10 +5772,10 @@ impl Pipeline {
                 };
                 match this.process(&m, now_ms()).await {
                     Ok(o) => {
-                        tracing::debug!(id = %m.info.id, chat = %m.info.source.chat, sender = %m.info.source.sender, outcome = ?o, "pesan inbound diproses")
+                        tracing::debug!(id = %crate::observability::redaksi_log(&m.info.id), chat = %crate::observability::redaksi_log(&m.info.source.chat.to_string()), sender = %crate::observability::redaksi_log(&m.info.source.sender.to_string()), outcome = ?o, "pesan inbound diproses")
                     }
                     Err(e) => {
-                        tracing::error!(error = %e, id = %m.info.id, "pipeline gagal memproses pesan");
+                        tracing::error!(error = %e, id = %crate::observability::redaksi_log(&m.info.id), "pipeline gagal memproses pesan");
                         this.kirim_pesan_error(&m, &e).await;
                     }
                 }

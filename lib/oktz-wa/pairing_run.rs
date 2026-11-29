@@ -985,7 +985,7 @@ pub async fn pair_code_flow(db_path: &str, phone: &str, hold_secs: u64) -> anyho
             }
         }
     };
-    tracing::info!(code = %crate::observability::redaksi_log(&code), "pairing code terbit");
+    tracing::info!(code = %crate::observability::redaksi_kode(&code), "pairing code terbit");
 
     let outcome = wait_for_pairing(&done_rx, &code_rx, hold_secs).await;
     if outcome.as_ref().is_some_and(|v| v["phase"] == "PAIRED") {
