@@ -152,7 +152,7 @@ const ASET = process.env.OKTZ_ASET || ASET_STATIS;
 //           snapshot Turso, guard SSRF ureq (proxy env dinonaktifkan), restore
 //           artefak rollback aman, exp anti lost-update, redaksi data sensitif,
 //           patch advisory tokio/ureq/rustls, `.play2` hanya premium ke atas.
-export const VERSI_BIN = "v0.2.131";
+export const VERSI_BIN = "v0.2.132";
 export function sha256(data) {
   return createHash("sha256").update(data).digest("hex");
 }
