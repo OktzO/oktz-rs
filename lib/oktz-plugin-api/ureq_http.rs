@@ -6,7 +6,7 @@
 //! tokio selama timeout; kalau class B jadi terlalu berat, naikkan ke reqwest
 //! async + ubah `HandlerFn` jadi future.
 
-use std::net::{IpAddr, ToSocketAddrs};
+use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
 use std::sync::Arc;
 use std::sync::mpsc;
 use std::thread;
@@ -78,9 +78,19 @@ fn alamat_publik(ip: IpAddr) -> bool {
                 || v.is_loopback()
                 || v.is_unicast_link_local()
                 || v.is_multicast()
-                || v.is_unique_local())
+                || v.is_unique_local()
+                || (0xfec0..=0xfeff).contains(&v.segments()[0])
+                || (v.segments()[0] == 0x2001 && v.segments()[1] == 0x0db8)
+                || (v.segments()[0] == 0x0064 && v.segments()[1] == 0xff9b))
         }
     }
+}
+
+fn alamat_publik_terbatas(alamat: impl Iterator<Item = SocketAddr>) -> Vec<SocketAddr> {
+    alamat
+        .filter(|a| alamat_publik(a.ip()))
+        .take(MAX_RESOLVED_ADDRS)
+        .collect()
 }
 
 fn skema_diizinkan(url: &str) -> Result<(), HttpError> {
@@ -153,14 +163,8 @@ impl Resolver for ResolverPublik {
             }
         };
         let mut hasil = self.empty();
-        for alamat in config
-            .ip_family()
-            .keep_wanted(iter)
-            .take(MAX_RESOLVED_ADDRS)
-        {
-            if alamat_publik(alamat.ip()) {
-                hasil.push(alamat);
-            }
+        for alamat in alamat_publik_terbatas(config.ip_family().keep_wanted(iter)) {
+            hasil.push(alamat);
         }
         if hasil.is_empty() {
             Err(ureq::Error::BadUri(
@@ -589,12 +593,25 @@ mod tests {
             "fc00::1",
             "fe80::1",
             "::ffff:127.0.0.1",
+            "fec0::1",
+            "2001:db8::1",
+            "64:ff9b::a00:1",
         ] {
             assert!(!alamat_publik(s.parse().unwrap()), "{s} harus ditolak");
         }
         for s in ["1.1.1.1", "8.8.8.8", "2606:4700:4700::1111"] {
             assert!(alamat_publik(s.parse().unwrap()), "{s} harus diizinkan");
         }
+    }
+
+    #[test]
+    fn filter_alamat_publik_sebelum_batasi_jumlah() {
+        let mut alamat: Vec<std::net::SocketAddr> = (0..20)
+            .map(|i| format!("10.0.0.{i}:80").parse().unwrap())
+            .collect();
+        alamat.push("1.1.1.1:443".parse().unwrap());
+        let hasil = alamat_publik_terbatas(alamat.into_iter());
+        assert_eq!(hasil, vec!["1.1.1.1:443".parse::<std::net::SocketAddr>().unwrap()]);
     }
 
     #[test]
