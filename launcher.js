@@ -606,6 +606,15 @@ export async function pasangFfmpeg(
   fetchImpl = fetch,
   dir = path.join(AKAR, "bin")
 ) {
+  const ffprobe = path.join(dir, "ffprobe");
+  if (!ASET_FFMPEG.some(([, nama]) => nama === "ffprobe") && existsSync(ffprobe)) {
+    try {
+      rmSync(ffprobe, { force: true });
+      console.log("[launcher] ffprobe lama dibuang (tidak dipakai)");
+    } catch (e) {
+      console.error(`[launcher] gagal membuang ffprobe lama: ${e.message}`);
+    }
+  }
   const sisa = ASET_FFMPEG.filter(([, nama]) => !binerTerpasang(path.join(dir, nama)));
   if (sisa.length === 0) return;
   const t = tag || TAG_TERBARU || VERSI_BIN;

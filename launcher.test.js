@@ -219,6 +219,21 @@ test("pasangFfmpeg pasang ulang biner terpotong dan buang yang rusak", async () 
   }
 });
 
+test("pasangFfmpeg membuang ffprobe lama walaupun ffmpeg sudah terpasang", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "oktz-ff-"));
+  try {
+    writeFileSync(path.join(dir, "ffmpeg"), Buffer.alloc(2 << 20, 7));
+    writeFileSync(path.join(dir, "ffprobe"), Buffer.alloc(80 << 20, 9));
+    const f = fetchPalsu({});
+    await pasangFfmpeg(null, f, dir);
+    assert.equal(f.panggil.length, 0, "ffmpeg valid tidak perlu diunduh ulang");
+    assert.equal(existsSync(path.join(dir, "ffprobe")), false, "ffprobe stale harus dibuang");
+    assert.equal(existsSync(path.join(dir, "ffmpeg")), true, "ffmpeg aktif tidak tersentuh");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("pasangFfmpeg lanjut tanpa crash walau unduh gagal", async () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "oktz-ff-"));
   try {
