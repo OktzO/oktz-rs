@@ -2,12 +2,13 @@
 
 use oktz_plugin_api::{
     Ctx, EXIF_EMOJIS, HttpCall, IncomingKind, MediaSource, QuotedKind, Reply, StickerOpsi,
-    gambar_ke_stiker_webp, plugin, tempel_metadata_stiker, video_ke_stiker_webp,
+    gambar_ke_stiker_webp, plugin, tempel_metadata_stiker, video_ke_stiker_webp_durasi,
 };
 
 use crate::sticker::sticker::metadata;
 
 const MAKS_ANIMASI: usize = 1_000_000;
+const DURASI_ANIMASI: u32 = 25;
 const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36";
 
 fn kartu_bantuan(prefix: &str) -> String {
@@ -65,12 +66,12 @@ fn webp_beranimasi(data: &[u8]) -> bool {
 /// tanpa perlu; rung berikutnya hanya dipakai kalau byte masih di atas
 /// [`MAKS_ANIMASI`].
 const TANGGA_WEBP: [(u32, u32, u32, u32); 6] = [
-    (512, 60, 12, 6),
-    (512, 45, 12, 6),
-    (448, 45, 10, 5),
-    (384, 45, 10, 5),
-    (320, 40, 10, 4),
-    (256, 35, 8, 4),
+    (512, 60, 12, DURASI_ANIMASI),
+    (512, 45, 12, DURASI_ANIMASI),
+    (448, 45, 10, DURASI_ANIMASI),
+    (384, 45, 10, DURASI_ANIMASI),
+    (320, 40, 10, DURASI_ANIMASI),
+    (256, 35, 8, DURASI_ANIMASI),
 ];
 
 /// Turunkan ukuran WebP animasi sampai di bawah [`MAKS_ANIMASI`]. Tangga mulai
@@ -195,7 +196,7 @@ fn unduh_audio(ctx: &Ctx, url: &str) -> Option<Vec<u8>> {
 fn siapkan_stiker(ctx: &Ctx, data: &[u8], kind: &QuotedKind) -> Result<(Vec<u8>, bool), String> {
     let (webp, animasi) = match kind {
         QuotedKind::Video => (
-            video_ke_stiker_webp(data, &[]).or_else(|video| {
+            video_ke_stiker_webp_durasi(data, &[], DURASI_ANIMASI).or_else(|video| {
                 gambar_ke_stiker_webp(data, &[])
                     .map_err(|gambar| format!("video: {video}; gambar: {gambar}"))
             })?,
@@ -203,7 +204,7 @@ fn siapkan_stiker(ctx: &Ctx, data: &[u8], kind: &QuotedKind) -> Result<(Vec<u8>,
         ),
         QuotedKind::Image => (
             gambar_ke_stiker_webp(data, &[]).or_else(|gambar| {
-                video_ke_stiker_webp(data, &[])
+                video_ke_stiker_webp_durasi(data, &[], DURASI_ANIMASI)
                     .map_err(|video| format!("gambar: {gambar}; video: {video}"))
             })?,
             false,
@@ -390,6 +391,14 @@ mod tests {
         for (size, quality, fps, _) in TANGGA_WEBP {
             assert!(size <= 512, "rung tidak boleh > 512: {size}");
             assert!(quality > 0 && fps > 0);
+        }
+    }
+
+    #[test]
+    fn kompres_tidak_memotong_durasi_animasi() {
+        assert_eq!(DURASI_ANIMASI, 25);
+        for (_, _, _, detik) in TANGGA_WEBP {
+            assert_eq!(detik, DURASI_ANIMASI);
         }
     }
 }

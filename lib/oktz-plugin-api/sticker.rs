@@ -233,6 +233,14 @@ pub fn gambar_ke_stiker_webp(data: &[u8], opsi: &[OpsiS]) -> Result<Vec<u8>, Str
 }
 
 pub fn video_ke_stiker_webp(data: &[u8], opsi: &[OpsiS]) -> Result<Vec<u8>, String> {
+    video_ke_stiker_webp_durasi(data, opsi, 6)
+}
+
+pub fn video_ke_stiker_webp_durasi(
+    data: &[u8],
+    opsi: &[OpsiS],
+    detik: u32,
+) -> Result<Vec<u8>, String> {
     if is_webp(data) {
         return Ok(data.to_vec());
     }
@@ -250,7 +258,7 @@ pub fn video_ke_stiker_webp(data: &[u8], opsi: &[OpsiS]) -> Result<Vec<u8>, Stri
     }
     let vf = format!("{prefix}{STICKER_WEBP_VF}");
 
-    match webp_dari_video(data, &vf) {
+    match webp_dari_video(data, &vf, detik) {
         Ok(webp) => Ok(webp),
         // Video WhatsApp sering membawa `color_space`/`color_primaries` =
         // `reserved`; ffmpeg 7 menolaknya di negosiasi filter graph dan TIDAK
@@ -259,19 +267,20 @@ pub fn video_ke_stiker_webp(data: &[u8], opsi: &[OpsiS]) -> Result<Vec<u8>, Stri
         // konversi ulang.
         Err(e) if e.contains("Invalid color range") || e.contains("Invalid color space") => {
             let diperbaiki = perbaiki_metadata_warna(data)?;
-            webp_dari_video(&diperbaiki, &vf)
+            webp_dari_video(&diperbaiki, &vf, detik)
                 .map_err(|e2| format!("konversi video ke WebP gagal: {e2}"))
         }
         Err(e) => Err(format!("konversi video ke WebP gagal: {e}")),
     }
 }
 
-fn webp_dari_video(data: &[u8], vf: &str) -> Result<Vec<u8>, String> {
+fn webp_dari_video(data: &[u8], vf: &str, detik: u32) -> Result<Vec<u8>, String> {
     // Output HARUS ke berkas, bukan `pipe:1`: muxer webp ffmpeg menulis
     // RIFF size = 0 dan VP8X tanpa bit ANIM kalau output non-seekable —
     // WA menolak hasilnya. Bot JS menulis ke file temp juga
     // (`videoToWebp`, `socket.js:226`).
     let keluar = nama_unik("oktz-stiker", "webp");
+    let t = detik.to_string();
     let args = vec![
         "-hide_banner",
         "-y",
@@ -280,13 +289,15 @@ fn webp_dari_video(data: &[u8], vf: &str) -> Result<Vec<u8>, String> {
         "-i",
         "pipe:0",
         "-t",
-        "6",
+        t.as_str(),
         "-vf",
         vf,
         "-c:v",
         "libwebp",
         "-q:v",
         "50",
+        "-loop",
+        "0",
         "-an",
         "-f",
         "webp",
