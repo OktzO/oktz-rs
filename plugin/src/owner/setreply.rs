@@ -58,6 +58,13 @@ const VARIANTS: &[(&str, i64, &str, &str, &str)] = &[
         "💳",
     ),
     ("v11", 11, "PREVIEW", "Link preview", "🌀"),
+    (
+        "v12",
+        12,
+        "ORDER OFFICIAL",
+        "Order message dengan participant akun resmi WhatsApp",
+        "📦",
+    ),
 ];
 
 /// `VARIANTS[key]` — pencarian persis, bukan case-insensitive.
@@ -101,7 +108,7 @@ fn daftar(prefix: &str, current: &Value) -> String {
         ));
     }
     body.push_str(&format!(
-        "> Ketik `{prefix}setreply v<N>` untuk memilih (N = 1–11)."
+        "> Ketik `{prefix}setreply v<N>` untuk memilih (N = 1–12)."
     ));
     body
 }
@@ -111,7 +118,7 @@ fn daftar(prefix: &str, current: &Value) -> String {
     alias = ["replyvariant", "replystyle"],
     category = "owner",
     description = "Mengatur variant tampilan reply",
-    usage = ".setreply <v1-v11>",
+    usage = ".setreply <v1-v12>",
     example = ".setreply v5",
     cooldown = 3,
     energi = 0,
@@ -128,7 +135,7 @@ pub fn setreply(ctx: Ctx) -> Reply {
 
     if !variant.is_empty() {
         let Some((_, id, nama, desc, emoji)) = cari(&variant) else {
-            return Reply::text("❌ *VARIANT TIDAK VALID*\n\nGunakan: *v1* s/d *v11*");
+            return Reply::text("❌ *VARIANT TIDAK VALID*\n\nGunakan: *v1* s/d *v12*");
         };
         return Reply::text(format!(
             "✅ *REPLY VARIANT DIUBAH*\n\n{emoji} *V{id} — {nama}*\n_{desc}_"
@@ -191,7 +198,7 @@ mod tests {
         assert_eq!(p.meta.alias, ["replyvariant", "replystyle"]);
         assert_eq!(p.meta.category, "owner");
         assert_eq!(p.meta.description, "Mengatur variant tampilan reply");
-        assert_eq!(p.meta.usage, ".setreply <v1-v11>");
+        assert_eq!(p.meta.usage, ".setreply <v1-v12>");
         assert_eq!(p.meta.example, ".setreply v5");
         assert_eq!(p.meta.cooldown, 3);
         assert_eq!(p.meta.energi, 0);
@@ -247,14 +254,14 @@ mod tests {
     }
 
     #[test]
-    fn v11_kenal_sebagai_varian_terakhir() {
-        let r = run("v11", Value::Null);
+    fn v12_order_official_dikenal_sebagai_varian_terakhir() {
+        let r = run("v12", Value::Null);
         assert!(
-            text_of(&r).contains("🌀 *V11 — PREVIEW*"),
+            text_of(&r).contains("📦 *V12 — ORDER OFFICIAL*"),
             "{}",
             text_of(&r)
         );
-        assert_eq!(variant_tersimpan(&r), Some(serde_json::json!(11)));
+        assert_eq!(variant_tersimpan(&r), Some(serde_json::json!(12)));
     }
 
     #[test]
@@ -263,25 +270,25 @@ mod tests {
         let r = run("V5", Value::Null);
         assert_eq!(
             text_of(&r),
-            "❌ *VARIANT TIDAK VALID*\n\nGunakan: *v1* s/d *v11*"
+            "❌ *VARIANT TIDAK VALID*\n\nGunakan: *v1* s/d *v12*"
         );
         assert!(variant_tersimpan(&r).is_none());
     }
 
     #[test]
     fn variant_tidak_dikenal_ditolak() {
-        for teks in ["v12", "v0", "abc", "v5 extra", " v5"] {
+        for teks in ["v13", "v0", "abc", "v5 extra", " v5"] {
             let r = run(teks, Value::Null);
             assert_eq!(
                 text_of(&r),
-                "❌ *VARIANT TIDAK VALID*\n\nGunakan: *v1* s/d *v11*",
+                "❌ *VARIANT TIDAK VALID*\n\nGunakan: *v1* s/d *v12*",
                 "{teks:?}"
             );
         }
     }
 
     #[test]
-    fn tanpa_teks_menampilkan_daftar_sebelas_varian() {
+    fn tanpa_teks_menampilkan_daftar_dua_belas_varian() {
         let r = run("", Value::Null);
         let body = text_of(&r);
         assert!(body.contains("💬📨 *REPLY VARIANT*"), "{body}");
@@ -291,8 +298,8 @@ mod tests {
         );
         assert_eq!(
             body.matches("\n   ").count(),
-            11,
-            "harus 11 baris tombol: {body}"
+            12,
+            "harus 12 baris tombol: {body}"
         );
         for (_, _, nama, ..) in VARIANTS {
             assert!(body.contains(*nama), "nama varian {nama} tidak ada: {body}");

@@ -23,6 +23,7 @@
 //! | 9 `Order` | `orderMessage` | pemicu (pesan asli) | srt/foto | — |
 //! | 10 `Payment` | `requestPaymentMessage` | pemicu (di catatan) | — | — |
 //! | 11 `FaviconPreview` | preview + favicon MMS | kontak palsu | srt/foto | 999 |
+//! | 12 `OrderOfficial` | `orderMessage` | pemicu (pesan asli) | srt/foto | — |
 //!
 //! # Dua aturan yang dijaga ketat
 //!
@@ -113,6 +114,8 @@ pub enum ReplyVariant {
     Payment,
     /// 11 — preview link dengan `faviconMMSMetadata`.
     FaviconPreview,
+    /// 12 — `orderMessage` dengan `participant` akun resmi WhatsApp.
+    OrderOfficial,
 }
 
 /// `db.setting("replyVariant") || ... || 1` (`serialize.js:976-984`) — dibaca
@@ -143,6 +146,7 @@ pub fn variant_from(settings: &serde_json::Value) -> ReplyVariant {
         Some(9) => ReplyVariant::Order,
         Some(10) => ReplyVariant::Payment,
         Some(11) => ReplyVariant::FaviconPreview,
+        Some(12) => ReplyVariant::OrderOfficial,
         _ => ReplyVariant::Basic,
     }
 }
@@ -194,6 +198,7 @@ pub fn render(variant: ReplyVariant, input: &VariantInput<'_>) -> Option<Variant
         ReplyVariant::Order => Some(VariantRender::Wire(order(input))),
         ReplyVariant::Payment => Some(VariantRender::Wire(pembayaran(input))),
         ReplyVariant::FaviconPreview => media(favicon(input)),
+        ReplyVariant::OrderOfficial => Some(VariantRender::Wire(order_resmi(input))),
     }
 }
 
@@ -626,6 +631,36 @@ fn order(input: &VariantInput<'_>) -> wa::Message {
     }
 }
 
+/// Varian 12 — `orderMessage` dengan `participant` akun resmi WhatsApp
+/// (`0@s.whatsapp.net`), bukan pengirim pemicu.
+fn order_resmi(input: &VariantInput<'_>) -> wa::Message {
+    let mut ci = context_info(&mentions(input), None);
+    ci.participant = Some("0@s.whatsapp.net".into());
+    ci.quoted_message = MessageField::some(match &input.target.trigger_message {
+        Some(m) => (**m).clone(),
+        None => wa::Message::text(&input.target.text),
+    });
+
+    wa::Message {
+        order_message: MessageField::some(wa::message::OrderMessage {
+            order_id: Some("WXX".into()),
+            thumbnail: Some(thumbnail(input, "foto", FOTO)),
+            item_count: Some(1),
+            status: Some(OrderStatus::Inquiry),
+            surface: Some(OrderSurface::Catalog),
+            message: Some(input.text.to_string()),
+            order_title: Some("CONTOL".into()),
+            token: Some("SDsdafma".into()),
+            total_amount1000: Some(0),
+            total_currency_code: Some("IDR".into()),
+            message_version: Some(1),
+            context_info: MessageField::some(ci),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+}
+
 /// Tanda tangan lama yang dipakai `main.rs --kind order9`: varian 9 tanpa
 /// pemicu, thumbnail dari pipeline pemanggil.
 pub fn render_variant_9(text: &str, target: &ReplyTarget, thumbnail: Option<&[u8]>) -> Rendered {
@@ -969,7 +1004,6 @@ mod tests {
             json!({"replyVariant": " "}),
             json!({"replyVariant": null}),
             json!({"replyVariant": 2.5}),
-            json!({"replyVariant": 12}),
             json!({"replyVariant": -3}),
         ] {
             assert_eq!(variant_from(&nilai), ReplyVariant::Basic, "{nilai}");
@@ -995,18 +1029,22 @@ mod tests {
             variant_from(&json!({ "replyVariant": " 11 " })),
             ReplyVariant::FaviconPreview
         );
-        // String angka di luar 2..11 tetap Basic.
+        // String angka di luar 2..12 tetap Basic.
         for nilai in [
             json!({"replyVariant": "0"}),
             json!({"replyVariant": "1"}),
-            json!({"replyVariant": "12"}),
+            json!({"replyVariant": "13"}),
         ] {
             assert_eq!(variant_from(&nilai), ReplyVariant::Basic, "{nilai}");
         }
+        assert_eq!(
+            variant_from(&json!({ "replyVariant": "12" })),
+            ReplyVariant::OrderOfficial
+        );
     }
 
     #[test]
-    fn variant_only_numbers_2_through_11_dispatch_custom() {
+    fn variant_only_numbers_2_through_12_dispatch_custom() {
         let harapan = [
             (2, ReplyVariant::DocumentContact),
             (3, ReplyVariant::GifVideo),
@@ -1018,6 +1056,7 @@ mod tests {
             (9, ReplyVariant::Order),
             (10, ReplyVariant::Payment),
             (11, ReplyVariant::FaviconPreview),
+            (12, ReplyVariant::OrderOfficial),
         ];
         for (angka, varian) in harapan {
             let dipilih = variant_from(&json!({ "replyVariant": angka }));
@@ -1376,6 +1415,26 @@ mod tests {
                 .conversation
                 .as_deref(),
             Some("teks terparsing")
+        );
+    }
+
+    #[test]
+    fn variant12_order_official_quotes_official_whatsapp_account() {
+        let (t, c) = (target(), config());
+        let msg = wire(ReplyVariant::OrderOfficial, &input("hai", &t, &c));
+        let order = msg.order_message.as_option().expect("orderMessage");
+        assert_eq!(order.order_id.as_deref(), Some("WXX"));
+        assert_eq!(order.message.as_deref(), Some("hai"));
+        assert_eq!(order.message_version, Some(1));
+        let ci = order.context_info.as_option().expect("contextInfo");
+        assert_eq!(
+            ci.participant.as_deref(),
+            Some("0@s.whatsapp.net"),
+            "participant akun resmi WhatsApp"
+        );
+        assert_eq!(
+            ci.quoted_message.as_option().expect("quotedMessage"),
+            &wa::Message::text("pesan asal")
         );
     }
 

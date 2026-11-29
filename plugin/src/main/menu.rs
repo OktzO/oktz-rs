@@ -1288,6 +1288,14 @@ fn varian_rubby(ctx: &Ctx) -> Reply {
             format!("👑 {}", sc("Owner")),
             format!("{pref}owner"),
         ))
+        .with_params(json!({
+            "limited_time_offer": {
+                "text": "Oktz Bots",
+                "url": "https://oktz.qzz.io",
+                "copy_code": "Oktz",
+                "expiration_time": now_ms() + 1_000_000,
+            }
+        }))
         .with_context(
             CardContext::new()
                 .mention(ctx.sender.clone())
@@ -1499,6 +1507,16 @@ mod tests {
         assert_eq!(kartu.buttons.len(), 2);
         assert_eq!(kartu.buttons[0].name, "single_select");
         assert_eq!(kartu.buttons[1].name, "quick_reply");
+        let params = kartu.params.as_ref().expect("params").nilai();
+        assert_eq!(params["limited_time_offer"]["text"], "Oktz Bots");
+        assert_eq!(params["limited_time_offer"]["url"], "https://oktz.qzz.io");
+        assert_eq!(params["limited_time_offer"]["copy_code"], "Oktz");
+        assert!(
+            params["limited_time_offer"]["expiration_time"]
+                .as_i64()
+                .is_some(),
+            "expiration_time harus angka"
+        );
         // Baris pertama = semua menu (`.menu all`), berikutnya per kategori.
         let rows = kartu.buttons[0].params.nilai()["sections"][0]["rows"]
             .as_array()
