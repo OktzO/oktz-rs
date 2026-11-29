@@ -58,7 +58,10 @@ impl TursoStore {
         if self.url.is_empty() {
             return Err(Error::Config("TURSO_URL kosong".into()));
         }
-        if self.url.starts_with("libsql://") || self.url.starts_with("https://") {
+        if ["libsql://", "https://", "http://"]
+            .iter()
+            .any(|skema| self.url.starts_with(skema))
+        {
             Ok(())
         } else {
             Err(Error::Config(format!(
@@ -70,6 +73,7 @@ impl TursoStore {
 
     /// Koneksi baru. Produksi: remote. Test: koneksi yang disuntik.
     pub async fn connect(&self) -> Result<libsql::Connection> {
+        self.validate()?;
         match &self.conn {
             Some(conn) => Ok(conn.clone()),
             None => {
@@ -483,6 +487,18 @@ mod tests {
         };
         assert!(s.validate().is_ok());
         assert!(s.is_configured());
+    }
+
+    #[tokio::test]
+    async fn connect_menolak_url_tak_valid_sebelum_build() {
+        let s = TursoStore::bare(":::".into(), "t".into());
+        assert!(s.connect().await.is_err());
+    }
+
+    #[tokio::test]
+    async fn validate_accepts_http() {
+        let s = TursoStore::bare("http://127.0.0.1:8080".into(), "t".into());
+        assert!(s.validate().is_ok());
     }
 
     #[tokio::test]
