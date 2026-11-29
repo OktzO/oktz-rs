@@ -1278,9 +1278,7 @@ fn varian_rubby(ctx: &Ctx) -> Reply {
     )
     .icon("DEFAULT");
 
-    let header = CardHeader::new()
-        .title(nama_bot.clone())
-        .subtitle(bot.info.website.clone());
+    let header = CardHeader::new().subtitle(bot.info.website.clone());
     let mut reply = Reply::interactive(format!("{nama_bot} in here"))
         .with_footer(footer)
         .with_button_card(InteractiveButton::select(&list))
@@ -1533,12 +1531,12 @@ mod tests {
             .unwrap();
         assert_eq!(rows[0]["id"], ".menu all");
         assert!(rows.iter().any(|r| r["id"] == ".menu main"));
-        // Header memuat nama bot.
+        // Header memuat subtitle website, tanpa judul "Oktz Bot" berdiri sendiri.
         let header = kartu
             .header
             .as_ref()
             .expect("varian rubby harus punya header");
-        assert_eq!(header.title.as_deref(), Some("Oktz Bot"));
+        assert!(header.title.is_none());
         assert_eq!(header.subtitle.as_deref(), Some("https://oktzz.xyz"));
     }
 
