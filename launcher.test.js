@@ -358,6 +358,8 @@ test("patutTimpaDb menolak snapshot remote yang lebih tua dari db lokal", () => 
   assert.equal(patutTimpaDb("2000", 1000), true, "remote lebih baru → restore");
   assert.equal(patutTimpaDb("500", 1000), false, "lokal lebih baru → jangan timpa");
   assert.equal(patutTimpaDb("bukan-angka", 1000), true, "updated_at rusak → fallback aman");
+  assert.equal(patutTimpaDb(null, 1000), true, "updated_at null → fallback aman");
+  assert.equal(patutTimpaDb(undefined, 1000), true, "updated_at undefined → fallback aman");
 });
 
 test("tulisAtomik mengganti berkas tanpa menyisakan berkas sementara", () => {

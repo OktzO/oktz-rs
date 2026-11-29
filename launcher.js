@@ -376,6 +376,7 @@ export function restoreTursoDiizinkan({ credsSiap, markerLogout, tursoAktif }) {
  * `updated_at` Turso dan mtime lokal sama-sama epoch milliseconds.
  */
 export function patutTimpaDb(updatedAt, mtimeLokalMs) {
+  if (updatedAt === null || updatedAt === undefined || updatedAt === "") return true;
   const remote = Number(updatedAt);
   if (!Number.isFinite(remote)) return true;
   if (mtimeLokalMs === null || mtimeLokalMs === undefined) return true;
