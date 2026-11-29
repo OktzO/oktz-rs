@@ -38,6 +38,7 @@ fn config_aman() -> Config {
         .http_status_as_error(false)
         .max_redirects(MAX_REDIRECT)
         .max_redirects_will_error(true)
+        .proxy(None)
         .build()
 }
 
@@ -48,6 +49,7 @@ fn agent_aman(timeout_ms: Option<u64>) -> ureq::Agent {
             .http_status_as_error(false)
             .max_redirects(MAX_REDIRECT)
             .max_redirects_will_error(true)
+            .proxy(None)
             .build(),
         None => config_aman(),
     };
@@ -195,6 +197,7 @@ impl UreqHttp {
         let config = ureq::Agent::config_builder()
             .timeout_global(Some(std::time::Duration::from_secs(TIMEOUT_SECS)))
             .http_status_as_error(false)
+            .proxy(None)
             .build();
         Self {
             agent: config.into(),
@@ -615,6 +618,24 @@ mod tests {
         let cfg = config_aman();
         assert_eq!(cfg.max_redirects(), 5);
         assert!(cfg.max_redirects_will_error());
+    }
+
+    #[test]
+    fn proxy_dari_env_tidak_dipakai() {
+        for kunci in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"] {
+            unsafe { std::env::set_var(kunci, "http://127.0.0.1:9") };
+        }
+        let cfg = config_aman();
+        for kunci in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"] {
+            unsafe { std::env::remove_var(kunci) };
+        }
+        assert!(
+            cfg.proxy().is_none(),
+            "proxy env harus dimatikan supaya resolver SSRF tetap dipanggil"
+        );
+        let http = UreqHttp::new();
+        let e = http.get("http://169.254.169.254/latest/meta-data/").unwrap_err();
+        assert!(e.message.contains("pribadi"), "{}", e.message);
     }
 
     #[test]
