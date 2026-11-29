@@ -1,10 +1,11 @@
-//! Plugin baru (tidak ada padanannya di `versi awal/plugins/`) — menggantikan
+//! Edit gambar dengan prompt lewat `oktz_scraper::seaart::live3d` (api-faa).
 //!
 //! `Keterbatasan:` versi awal bereaksi `🕕` lalu `✅`/`❌`; `Reply::with_reaction` hanya satu
 //! emoji, jadi hanya reaksi penutup yang dibawa.
 
 use oktz_plugin_api::{Ctx, IncomingKind, MediaSource, Reply, plugin};
-use oktz_scraper::unggah::{gambar, mime_gambar};
+use oktz_scraper::seaart::live3d;
+use oktz_scraper::unggah::mime_gambar;
 
 const GAGAL: &str = "🍀 *Waduhh, sepertinya ini ada kendala*\n\
                      Silahkan coba lagi nanti, dimohon jangan spam";
@@ -13,11 +14,12 @@ const GAGAL: &str = "🍀 *Waduhh, sepertinya ini ada kendala*\n\
     name = "nanobanana",
     alias = [],
     category = "ai",
-    description = "Edit gambar dengan AI Nano Banana",
+    description = "Edit gambar dengan AI menggunakan prompt",
     usage = ".nanobanana <prompt>",
-    example = ".nanobanana ubah bajunya jadi merah",
+    example = ".nanobanana make it anime style",
     cooldown = 30,
     energi = 1,
+    is_enabled = true,
     is_group = false,
     is_private = false,
     is_owner = false,
@@ -28,12 +30,13 @@ const GAGAL: &str = "🍀 *Waduhh, sepertinya ini ada kendala*\n\
 pub fn nanobanana(ctx: Ctx) -> Reply {
     let prompt = ctx.args.join(" ");
     if prompt.trim().is_empty() {
-        return Reply::text(
-            "🍌 *NANO BANANA*\n\n\
-             > Edit gambar dengan AI sesuai prompt\n\n\
-             `Contoh: .nanobanana ubah bajunya jadi merah`\n\n\
+        return Reply::text(format!(
+            "🍌 *RIMURU BANANA SUPER*\n\n\
+             > Edit gambar dengan AI\n\n\
+             `Contoh: {}nanobanana make it anime style`\n\n\
              > Reply atau kirim gambar dengan caption",
-        );
+            ctx.prefix
+        ));
     }
 
     let is_image =
@@ -43,28 +46,16 @@ pub fn nanobanana(ctx: Ctx) -> Reply {
         return Reply::text("🍌 *ɴᴀɴᴏ ʙᴀɴᴀɴᴀ*\n\n> Reply atau kirim gambar dengan caption");
     }
 
-    let buffer = if ctx.is_media_kind(IncomingKind::Image) {
-        match ctx.download_media() {
-            Ok(b) => b,
-            Err(_) => {
-                return Reply::text("❌ *ɢᴀɢᴀʟ*\n\n> Gagal mengunduh gambar").with_reaction("❌");
-            }
-        }
+    let hasil_unduh = if ctx.is_media_kind(IncomingKind::Image) {
+        ctx.download_media()
     } else {
-        match ctx.download_quoted_media() {
-            Ok(b) => b,
-            Err(_) => {
-                return Reply::text("❌ *ɢᴀɢᴀʟ*\n\n> Gagal mengunduh gambar").with_reaction("❌");
-            }
-        }
+        ctx.download_quoted_media()
+    };
+    let Ok(buffer) = hasil_unduh else {
+        return Reply::text("❌ *ɢᴀɢᴀʟ*\n\n> Gagal mengunduh gambar").with_reaction("❌");
     };
 
-    // Unggah dulu: `/ai-image/nanobanana` hanya menerima URL, bukan byte.
-    let Ok(url) = gambar(ctx.http.as_ref(), &buffer) else {
-        return Reply::text(GAGAL).with_reaction("❌");
-    };
-
-    match oktz_scraper::rinn::nanobanana(ctx.http.as_ref(), &url, &prompt) {
+    match live3d(ctx.http.as_ref(), &buffer, &prompt) {
         Ok(hasil) => {
             let mime = mime_gambar(&hasil);
             Reply::image(MediaSource::bytes(hasil).with_mimetype(mime), String::new())
@@ -79,50 +70,52 @@ mod tests {
     use super::*;
     use oktz_plugin_api::{
         HttpBody, HttpError, HttpGet, HttpResponse, MediaError, MediaFetch, MediaOrigin,
+        QuotedKind, QuotedMessage,
     };
     use std::sync::{Arc, Mutex};
 
     #[derive(Debug, Default)]
     struct HttpStub {
         seen: Mutex<Vec<String>>,
-        responses: Mutex<Vec<String>>,
-        hit: Mutex<usize>,
+        balasan: Mutex<Vec<(u16, String)>>,
+        hitung: Mutex<usize>,
     }
 
     impl HttpStub {
-        fn ordered(responses: Vec<&str>) -> Arc<HttpStub> {
+        fn urutan(daftar: Vec<(u16, &str)>) -> Arc<HttpStub> {
             Arc::new(HttpStub {
                 seen: Mutex::new(Vec::new()),
-                responses: Mutex::new(responses.into_iter().map(|s| s.to_string()).collect()),
-                hit: Mutex::new(0),
+                balasan: Mutex::new(
+                    daftar
+                        .into_iter()
+                        .map(|(s, t)| (s, t.to_string()))
+                        .collect(),
+                ),
+                hitung: Mutex::new(0),
             })
         }
+
         fn offline() -> Arc<HttpStub> {
-            Arc::new(HttpStub {
-                seen: Mutex::new(Vec::new()),
-                responses: Mutex::new(Vec::new()),
-                hit: Mutex::new(0),
-            })
+            Self::urutan(Vec::new())
         }
     }
 
     impl HttpGet for HttpStub {
         fn call(&self, req: &oktz_plugin_api::HttpCall) -> Result<HttpResponse, HttpError> {
             self.seen.lock().unwrap().push(req.url.clone());
-            let mut hit = self.hit.lock().unwrap();
-            let i = *hit;
-            *hit += 1;
-            let responses = self.responses.lock().unwrap();
-            if i >= responses.len() {
-                return Err(oktz_plugin_api::HttpError {
+            let mut hitung = self.hitung.lock().unwrap();
+            let balasan = self.balasan.lock().unwrap();
+            let i = *hitung;
+            *hitung += 1;
+            let Some((status, teks)) = balasan.get(i).cloned() else {
+                return Err(HttpError {
                     message: "offline".into(),
                 });
-            }
-            let body = responses.get(i).cloned().unwrap_or_default();
+            };
             Ok(HttpResponse {
-                status: 200,
+                status,
                 body: HttpBody::Bytes {
-                    data: Arc::from(body.into_bytes()),
+                    data: Arc::from(teks.into_bytes()),
                     mimetype: None,
                 },
                 headers: Vec::new(),
@@ -171,13 +164,25 @@ mod tests {
         quoted: bool,
         text: &str,
     ) -> Reply {
+        run_dengan_prefix(".", http, media, media_fail, quoted, text)
+    }
+
+    fn run_dengan_prefix(
+        prefix: &str,
+        http: Arc<HttpStub>,
+        media: Option<Vec<u8>>,
+        media_fail: bool,
+        quoted: bool,
+        text: &str,
+    ) -> Reply {
         let args: Vec<String> = text
             .split_whitespace()
             .skip(1)
-            .map(|s| s.to_string())
+            .map(str::to_string)
             .collect();
         let ctx = Ctx {
             text: text.to_string(),
+            prefix: prefix.into(),
             args,
             sender: "628111@s.whatsapp.net".into(),
             chat: "628111@s.whatsapp.net".into(),
@@ -194,12 +199,12 @@ mod tests {
                 fail: media_fail,
             }),
             quoted: if quoted {
-                Some(oktz_plugin_api::QuotedMessage {
+                Some(QuotedMessage {
                     id: "q1".into(),
                     sender: "628999@s.whatsapp.net".into(),
                     chat: "628111@s.whatsapp.net".into(),
                     text: String::new(),
-                    kind: oktz_plugin_api::QuotedKind::Image,
+                    kind: QuotedKind::Image,
                     mimetype: None,
                     file_name: None,
                     from_me: false,
@@ -211,6 +216,17 @@ mod tests {
             ..Default::default()
         };
         nanobanana(ctx)
+    }
+
+    fn alur_live3d(gambar: &'static str) -> Vec<(u16, &'static str)> {
+        vec![
+            (200, r#"{"show_url":"https://pixhost.example/show/1"}"#),
+            (
+                200,
+                "<div class=\"image-img\" src=\"https://cdn.example/img.jpg\"></div>",
+            ),
+            (200, gambar),
+        ]
     }
 
     fn body(r: &Reply) -> String {
@@ -240,11 +256,15 @@ mod tests {
         assert_eq!(p.meta.name, "nanobanana");
         assert!(p.meta.alias.is_empty());
         assert_eq!(p.meta.category, "ai");
-        assert_eq!(p.meta.description, "Edit gambar dengan AI Nano Banana");
+        assert_eq!(
+            p.meta.description,
+            "Edit gambar dengan AI menggunakan prompt"
+        );
         assert_eq!(p.meta.usage, ".nanobanana <prompt>");
-        assert_eq!(p.meta.example, ".nanobanana ubah bajunya jadi merah");
+        assert_eq!(p.meta.example, ".nanobanana make it anime style");
         assert_eq!(p.meta.cooldown, 30);
         assert_eq!(p.meta.energi, 1);
+        assert!(p.meta.is_enabled);
         assert!(!p.meta.is_group && !p.meta.is_private && !p.meta.is_owner);
         assert!(!p.meta.is_premium && !p.meta.is_admin && !p.meta.is_bot_admin);
     }
@@ -254,11 +274,18 @@ mod tests {
         let r = run(HttpStub::offline(), None, false, false, ".nanobanana");
         assert_eq!(
             body(&r),
-            "🍌 *NANO BANANA*\n\n> Edit gambar dengan AI sesuai prompt\n\n\
-             `Contoh: .nanobanana ubah bajunya jadi merah`\n\n\
+            "🍌 *RIMURU BANANA SUPER*\n\n\
+             > Edit gambar dengan AI\n\n\
+             `Contoh: .nanobanana make it anime style`\n\n\
              > Reply atau kirim gambar dengan caption"
         );
         assert_eq!(reaksi(&r), None);
+    }
+
+    #[test]
+    fn bantuan_memakai_prefix_dari_ctx() {
+        let r = run_dengan_prefix("/", HttpStub::offline(), None, false, false, "/nanobanana");
+        assert!(body(&r).contains("`Contoh: /nanobanana make it anime style`"));
     }
 
     #[test]
@@ -268,7 +295,7 @@ mod tests {
             None,
             false,
             false,
-            ".nanobanana ubah merah",
+            ".nanobanana make it anime style",
         );
         assert_eq!(
             body(&r),
@@ -278,39 +305,34 @@ mod tests {
     }
 
     #[test]
-    fn sukses_kirim_gambar_byte() {
-        let http = HttpStub::ordered(vec![
-            r#"{"files":[{"url":"https://uguu.example/x.jpg"}]}"#,
-            "PNGDATA",
-        ]);
+    fn sukses_kirim_gambar_byte_dari_api_faa() {
+        let http = HttpStub::urutan(alur_live3d("GAMBAR"));
         let r = run(
             http.clone(),
             Some(vec![9, 8, 7]),
             false,
             false,
-            ".nanobanana ubah merah",
+            ".nanobanana make it anime style",
         );
-        // "PNGDATA" bukan signature PNG asli, jadi sniff jatuh ke JPEG.
         assert_eq!(
             bytes_gambar(&r),
-            (b"PNGDATA".to_vec(), Some("image/jpeg".into()))
+            (b"GAMBAR".to_vec(), Some("image/jpeg".into()))
         );
         assert_eq!(reaksi(&r), Some("✅".into()));
-        // Urutan request: unggah (uguu) dulu, baru nanobanana.
         let seen = http.seen.lock().unwrap().clone();
-        assert_eq!(seen.len(), 2);
-        assert!(seen[0].contains("uguu.se"), "{}", seen[0]);
-        assert!(seen[1].contains("/ai-image/notegpt-nano"), "{}", seen[1]);
-        assert!(seen[1].contains("prompt=ubah%20merah"), "{}", seen[1]);
+        assert_eq!(seen.len(), 3);
+        assert_eq!(seen[0], "https://api.pixhost.to/images");
+        assert_eq!(seen[1], "https://pixhost.example/show/1");
+        assert_eq!(
+            seen[2],
+            "https://api-faa.my.id/faa/nano-banana?url=https%3A%2F%2Fcdn.example%2Fimg.jpg&prompt=make%20it%20anime%20style"
+        );
     }
 
     #[test]
     fn quoted_dipakai_kalau_tidak_ada_media_trigger() {
-        let http = HttpStub::ordered(vec![
-            r#"{"files":[{"url":"https://uguu.example/x.jpg"}]}"#,
-            "GAMBAR",
-        ]);
-        let r = run(http.clone(), None, false, true, ".nanobanana ubah merah");
+        let http = HttpStub::urutan(alur_live3d("GAMBAR"));
+        let r = run(http, None, false, true, ".nanobanana make it anime style");
         assert_eq!(bytes_gambar(&r).0, b"GAMBAR");
         assert_eq!(reaksi(&r), Some("✅".into()));
     }
@@ -329,28 +351,9 @@ mod tests {
     }
 
     #[test]
-    fn unggah_gagal_kembalikan_pesan_kendala() {
-        // Stub offline: uguu + kappa dua-duanya gagal -> unggah gagal.
+    fn live3d_gagal_kembalikan_pesan_kendala() {
         let r = run(
             HttpStub::offline(),
-            Some(vec![1, 2, 3]),
-            false,
-            false,
-            ".nanobanana ubah merah",
-        );
-        assert_eq!(body(&r), GAGAL);
-        assert_eq!(reaksi(&r), Some("❌".into()));
-    }
-
-    #[test]
-    fn nanobanana_gagal_kembalikan_pesan_kendala() {
-        // Unggah sukses, tapi nanobanana membalas body kosong -> error.
-        let http = HttpStub::ordered(vec![
-            r#"{"files":[{"url":"https://uguu.example/x.jpg"}]}"#,
-            "",
-        ]);
-        let r = run(
-            http,
             Some(vec![1, 2, 3]),
             false,
             false,

@@ -70,7 +70,7 @@ mod tests {
     const ME: &str = "628111@s.whatsapp.net";
 
     /// Balasan berurutan per `call` (pola sama dengan test `bananagen.rs`);
-    /// lima balasan cukup untuk seluruh rangkaian `seaart::live3d`.
+    /// tiga balasan cukup untuk seluruh rangkaian `seaart::live3d`.
     #[derive(Debug, Default)]
     struct Stub {
         balasan: Mutex<Vec<String>>,
@@ -201,10 +201,8 @@ mod tests {
     #[test]
     fn jalur_berhasil_mengirim_gambar_hasil_live3d() {
         let http = Stub::urutan(vec![
-            r#"{"result":{"url":"https://unggah.example/x","object_name":"obj/1"}}"#,
-            "",
-            r#"{"result":{"url":"https://signed.example/x.jpg"}}"#,
-            r#"{"status":true,"data":{"result_url":"https://hasil.example/y.png"}}"#,
+            r#"{"show_url":"https://pixhost.example/show/1"}"#,
+            r#"<div class="image-img" src="https://cdn.example/img.jpg"></div>"#,
             "GAMBAR",
         ]);
         let r = toblack(ctx_media(

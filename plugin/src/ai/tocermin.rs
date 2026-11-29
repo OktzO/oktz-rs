@@ -172,9 +172,9 @@ mod tests {
         ));
         assert_eq!(reaksi(&r), ["🕕", "✅"]);
         assert!(r.has_media());
-        assert_eq!(http.terlihat().len(), 5);
+        assert_eq!(http.terlihat().len(), 3);
         // Prompt ikut terkirim di URL provider.
-        let url = &http.terlihat()[3];
+        let url = &http.terlihat()[2];
         assert!(url.contains("mirror"), "url={url}");
     }
 

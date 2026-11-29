@@ -89,7 +89,7 @@ mod tests {
     const ME: &str = "628111@s.whatsapp.net";
 
     /// Balasan berurutan per `call` (pola sama dengan test `bananagen.rs`);
-    /// lima balasan cukup untuk seluruh rangkaian `seaart::live3d`.
+    /// tiga balasan cukup untuk seluruh rangkaian `seaart::live3d`.
     #[derive(Debug, Default)]
     struct Stub {
         balasan: Mutex<Vec<String>>,

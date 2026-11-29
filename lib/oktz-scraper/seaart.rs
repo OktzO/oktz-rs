@@ -1,67 +1,39 @@
-//! `src/scraper/seaart.js` — unggah gambar ke `api.imgupscaler.ai`, sunting
-//! lewat nanobanana (`kyzznekoo.zone.id`), dan pembuat gambar flux
-//! (`api.yuulabs.web.id`).
+//! `src/scraper/seaart.js` — unggah gambar lewat `node-upload-images`
+//! (`pixhost.to`), sunting lewat `api-faa.my.id/faa/nano-banana`, dan pembuat
+//! gambar flux (`api.yuulabs.web.id`).
 //!
-//! `seaart.js` mengimpor `config.js` tapi tidak memakai satu pun isinya
-//! (nilai `config.APIkey` maupun env tidak pernah dirujuk di file itu), jadi
-//! tidak ada kunci yang perlu jadi argumen tambahan.
+//! `seaart.js` mengimpor `config.js` dan `OBS_KEY`, tapi keduanya tidak dipakai
+//! di file itu — tidak ada kunci yang perlu jadi argumen tambahan.
 //!
 //! Yang ikut disalin dari JS:
 //! - `live3d` di JS mengembalikan `{ image: Buffer }`; di Rust balikannya byte
 //!   gambar mentah (`Vec<u8>`) karena `serde_json::Value` tidak bisa membawa
 //!   buffer dan pemanggil JS memakai `.image` langsung sebagai media.
-//! - Pesan `Gagal mengedit gambar menggunakan nanobanana.` dan jatuhan
-//!   `data?.message || data?.error || "Gagal membuat gambar"` huruf per huruf.
-//! - `form.append("object_name", object_name)` di `form-data` meng-`String()`-kan
-//!   nilai non-string; nilai yang benar-benar hilang jadi `"undefined"`.
-//! - `timeout: 120000` di axios tidak ditiru (batas mesin, bukan tampilan);
-//!   `UreqHttp` memakai timeout global 20 detik per permintaan.
+//! - `uploadBuf` memakai `ImageUploadService("pixhost.to")` dari
+//!   `node-upload-images`: POST `api.pixhost.to/images`, lalu GET `show_url`
+//!   dan mengambil `src` dari `class="image-img"`.
+//! - `live3d` tidak memeriksa `status`/JSON: `responseType: "arraybuffer"`
+//!   dijadikan byte mentah apa adanya.
+//! - Jatuhan pesan `data?.message || data?.error || "Gagal membuat gambar"`
+//!   huruf per huruf untuk `fluxImage`.
 //!
 //! Argumen yang perlu diisi plugin: `prompt` di JS punya nilai bawaan
-//! (`"ubah warna rambut jadi biru"`) dan `ratio` bawaan `"1:1"`; Rust tidak
-//! punya argumen bawaan, jadi pemanggil yang mengirim nilai bawaannya.
+//! (`"Make this person the skin is very black, but skin tone still natural"`)
+//! dan `ratio` bawaan `"1:1"`; Rust tidak punya argumen bawaan, jadi pemanggil
+//! yang mengirim nilai bawaannya.
 
 use oktz_plugin_api::{HttpCall, HttpError, HttpGet, MultipartPart};
+use regex::Regex;
 use serde_json::{Value, json};
+use std::sync::LazyLock;
 
 use crate::common::{encode_uri_component, truthy};
 
-/// UA `hdrs` (`seaart.js:9`). BEDA dari UA request `live3d` (`seaart.js:57`,
-/// Chrome/150) yang ditulis inline di sana — jangan disamakan.
-const UA: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36";
+/// UA `this.headers` (`pixhostTO.ts` / `genericImageUploadService.ts`).
+const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/110.0.0.0 Safari/537.36";
 
-/// `hdrs` (`seaart.js:8-19`).
-fn header_dasar(req: HttpCall) -> HttpCall {
-    req.header("User-Agent", UA)
-        .header("Accept", "*/*")
-        .header("Accept-Language", "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7")
-        .header("Origin", "https://imgupscaler.ai")
-        .header("Referer", "https://imgupscaler.ai/")
-        .header(
-            "sec-ch-ua",
-            "\"Chromium\";v=\"137\", \"Not/A)Brand\";v=\"24\"",
-        )
-        .header("sec-ch-ua-mobile", "?0")
-        .header("sec-ch-ua-platform", "\"Linux\"")
-        .header("sec-fetch-dest", "empty")
-        .header("sec-fetch-mode", "cors")
-}
-
-/// `randomUUID()` dari `crypto` — UUID v4 huruf kecil.
-fn uuid_v4() -> String {
-    let mut b: [u8; 16] = rand::random();
-    b[6] = (b[6] & 0x0f) | 0x40; // versi 4
-    b[8] = (b[8] & 0x3f) | 0x80; // varian RFC 4122
-    let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();
-    format!(
-        "{}-{}-{}-{}-{}",
-        &hex[0..8],
-        &hex[8..12],
-        &hex[12..16],
-        &hex[16..20],
-        &hex[20..32]
-    )
-}
+static DIRECT_LINK: LazyLock<Result<Regex, regex::Error>> =
+    LazyLock::new(|| Regex::new(r#"class="image-img" src="(.+?)""#));
 
 /// `String(v)` untuk nilai JSON (`form-data` meng-`String()`-kan nilai yang
 /// bukan string/buffer/stream).
@@ -89,91 +61,51 @@ fn pesan_galat(data: &Value) -> String {
     "Gagal membuat gambar".to_string()
 }
 
-/// `uploadBuf(buf)` (`seaart.js:23-45`) → `signed.result.url`.
+/// `uploadBuf(buf)` (`seaart.js:23-33`) → `directLink` dari `pixhost.to`.
 fn upload_buf(http: &dyn HttpGet, buf: &[u8]) -> Result<String, HttpError> {
-    // `const ext = "jpg"`; `form1.append("file_name", `${randomUUID()}.${ext}`)`.
-    let nama = format!("{}.jpg", uuid_v4());
     let res = http.call(
-        &header_dasar(HttpCall::post(
-            "https://api.imgupscaler.ai/api/common/upload/upload-image",
-        ))
-        .header("sec-fetch-site", "same-site")
-        .multipart(vec![MultipartPart::field("file_name", nama)]),
+        &HttpCall::post("https://api.pixhost.to/images")
+            .header("User-Agent", UA)
+            .header("x-requested-with", "XMLHttpRequest")
+            .multipart(vec![
+                MultipartPart::field("content_type", "0"),
+                MultipartPart::file("img", "img.jpg", buf.to_vec()).with_mimetype("image/jpeg"),
+            ]),
     )?;
-    let reg = res.json().ok_or_else(|| HttpError {
-        message: "respons upload-image bukan JSON".to_string(),
-    })?;
-    // `const { url: uploadUrl, object_name } = reg.result;` — di JS `result`
-    // yang hilang melempar TypeError; di sini jadi `Err`.
-    let url_unggah = reg
-        .get("result")
-        .and_then(|r| r.get("url"))
+    let data = res.json().unwrap_or(Value::Null);
+    let show_url = data
+        .get("show_url")
         .and_then(Value::as_str)
+        .filter(|url| !url.is_empty())
         .ok_or_else(|| HttpError {
-            message: "respons upload-image tanpa result.url".to_string(),
+            message: "respons pixhost tanpa show_url".to_string(),
         })?;
-    let object_name = reg
-        .get("result")
-        .and_then(|r| r.get("object_name"))
-        .map(teks_js)
-        .unwrap_or_else(|| "-".to_string());
 
-    // `axios.put(uploadUrl, buf, { headers: { "Content-Type": "image/jpeg" } })`
-    http.call(&HttpCall::put(url_unggah).raw(buf.to_vec(), "image/jpeg"))?;
-
-    let res = http.call(
-        &header_dasar(HttpCall::post(
-            "https://api.imgupscaler.ai/api/common/upload/sign-object",
-        ))
-        .header("sec-fetch-site", "same-site")
-        .multipart(vec![MultipartPart::field("object_name", object_name)]),
-    )?;
-    let signed = res.json().ok_or_else(|| HttpError {
-        message: "respons sign-object bukan JSON".to_string(),
+    // `getUploadedImageDirectUrl` — regex `imageDirectLinkRx` dari `pixhostTO.ts`.
+    let halaman = http.call(&HttpCall::get(show_url).header("User-Agent", UA))?;
+    let pola = DIRECT_LINK.as_ref().map_err(|e| HttpError {
+        message: e.to_string(),
     })?;
-    signed
-        .get("result")
-        .and_then(|r| r.get("url"))
-        .and_then(Value::as_str)
-        .map(str::to_string)
+    pola.captures(&halaman.text())
+        .and_then(|c| c.get(1))
+        .map(|m| m.as_str().to_string())
         .ok_or_else(|| HttpError {
-            message: "respons sign-object tanpa result.url".to_string(),
+            message: format!("Direct link to image not found in page body: {show_url}"),
         })
 }
 
-/// `live3d(imageBuffer, prompt = "ubah warna rambut jadi biru")`
-/// (`seaart.js:47-70`) — balikan byte gambar, lihat catatan di atas.
+/// `live3d(imageBuffer, prompt)` (`seaart.js:36-50`) — byte gambar dari
+/// `api-faa.my.id`, tanpa memeriksa `status` seperti di JS.
 pub fn live3d(http: &dyn HttpGet, image_buffer: &[u8], prompt: &str) -> Result<Vec<u8>, HttpError> {
     let img_url = upload_buf(http, image_buffer)?;
 
     let alamat = format!(
-        "https://kyzznekoo.zone.id/api/img/v2/nanobanana?url={}&prompt={}",
+        "https://api-faa.my.id/faa/nano-banana?url={}&prompt={}",
         encode_uri_component(&img_url),
         encode_uri_component(prompt)
     );
-    let res = http.call(
-        &HttpCall::get(alamat)
-            .header(
-                "User-Agent",
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36",
-            )
-            .header("Content-Type", "application/json"),
-    )?;
-
-    // Body yang bukan JSON membuat `data` jadi string di axios; `data?.status`
-    // tetap falsy dan berakhir di pesan galat yang sama.
-    let data = res.json().unwrap_or(Value::Null);
-    let kandidat = data.get("data").and_then(|d| d.get("result_url"));
-    if !data.get("status").map(truthy).unwrap_or(false) || !kandidat.map(truthy).unwrap_or(false) {
-        return Err(HttpError {
-            message: "Gagal mengedit gambar menggunakan nanobanana.".to_string(),
-        });
-    }
-    let url_hasil = kandidat.and_then(Value::as_str).unwrap_or_default();
-
-    // `axios.get(data.data.result_url, { responseType: "arraybuffer" })`
-    let gambar = http.call(&HttpCall::get(url_hasil))?;
-    Ok(gambar.body.bytes().to_vec())
+    let res = http.call(&HttpCall::get(alamat).with_timeout(120_000))?;
+    Ok(res.body.bytes().to_vec())
 }
 
 /// `fluxImage(message, ratio = "1:1")` (`seaart.js:72-91`) → `data.result`.
@@ -202,7 +134,7 @@ pub fn flux_image(http: &dyn HttpGet, message: &str, ratio: &str) -> Result<Valu
 #[cfg(test)]
 mod tests {
     use super::*;
-    use oktz_plugin_api::{HttpBody, HttpCall, HttpResponse};
+    use oktz_plugin_api::{HttpBody, HttpCall, HttpMethod, HttpResponse};
     use std::sync::Mutex;
 
     /// Stub `HttpGet` tanpa jaringan: mencatat permintaan dan membalas
@@ -266,128 +198,93 @@ mod tests {
             .map(|(_, v)| v.clone())
     }
 
-    fn uuid_berpola(s: &str) -> bool {
-        let re = regex::Regex::new(
-            r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
-        )
-        .unwrap();
-        re.is_match(s)
-    }
-
-    fn alur_unggah() -> Vec<(u16, String)> {
+    fn alur_pixhost(gambar: &str) -> Vec<(u16, String)> {
         vec![
             (
                 200,
-                r#"{"result":{"url":"https://unggah.example/x","object_name":"obj/1"}}"#
-                    .to_string(),
+                r#"{"show_url":"https://pixhost.example/show/1"}"#.to_string(),
             ),
-            (200, String::new()),
             (
                 200,
-                r#"{"result":{"url":"https://signed.example/x.jpg"}}"#.to_string(),
+                "<html><div class=\"image-img\" src=\"https://cdn.example/img.jpg\"></div></html>"
+                    .to_string(),
             ),
+            (200, gambar.to_string()),
         ]
     }
 
     #[test]
-    fn live3d_mengunggah_menandatangani_lalu_mengambil_gambar() {
-        let mut balasan = alur_unggah();
-        balasan.push((
-            200,
-            r#"{"status":true,"data":{"result_url":"https://hasil.example/y.png"}}"#.to_string(),
-        ));
-        balasan.push((200, "GAMBAR".to_string()));
-        let http = StubHttp::new(balasan);
+    fn live3d_mengunggah_ke_pixhost_lalu_memanggil_api_faa() {
+        let http = StubHttp::new(alur_pixhost("GAMBAR"));
 
         let gambar = live3d(&http, &[1u8, 2, 3], "ubah warna rambut jadi biru").unwrap();
         assert_eq!(gambar, b"GAMBAR".to_vec());
 
         let p = http.permintaan.lock().unwrap();
-        assert_eq!(p.len(), 5);
+        assert_eq!(p.len(), 3);
 
-        // 1. upload-image: multipart `file_name` = `<uuid>.jpg`.
+        // 1. `uploadFromBinary`: multipart `content_type=0` + `img` = `img.jpg`.
+        assert_eq!(p[0].method, HttpMethod::Post);
+        assert_eq!(p[0].url, "https://api.pixhost.to/images");
         assert_eq!(
-            p[0].url,
-            "https://api.imgupscaler.ai/api/common/upload/upload-image"
-        );
-        let Some(HttpBody::Multipart(parts)) = &p[0].body else {
-            panic!("body bukan multipart");
-        };
-        assert_eq!(parts.len(), 1);
-        assert_eq!(parts[0].name, "file_name");
-        assert_eq!(parts[0].file_name, None);
-        let nama = String::from_utf8(parts[0].body.bytes().to_vec()).unwrap();
-        assert!(nama.ends_with(".jpg"), "nama berkas aneh: {nama}");
-        assert!(
-            uuid_berpola(&nama[..nama.len() - 4]),
-            "bukan UUID v4: {nama}"
-        );
-        assert_eq!(
-            cari_header(&p[0], "sec-fetch-site"),
-            Some("same-site".to_string())
-        );
-        assert_eq!(
-            cari_header(&p[0], "origin"),
-            Some("https://imgupscaler.ai".to_string())
+            cari_header(&p[0], "x-requested-with"),
+            Some("XMLHttpRequest".to_string())
         );
         assert!(
             cari_header(&p[0], "user-agent")
                 .unwrap()
-                .contains("Chrome/137")
+                .contains("Chrome/110")
         );
-
-        // 2. PUT byte gambar mentah dengan content-type image/jpeg.
-        assert_eq!(p[1].method, oktz_plugin_api::HttpMethod::Put);
-        assert_eq!(p[1].url, "https://unggah.example/x");
-        let Some(HttpBody::Bytes { data, mimetype }) = &p[1].body else {
-            panic!("body PUT bukan byte");
-        };
-        assert_eq!(data.as_ref(), &[1u8, 2, 3][..]);
-        assert_eq!(mimetype.as_deref(), Some("image/jpeg"));
-
-        // 3. sign-object: multipart `object_name`.
-        assert_eq!(
-            p[2].url,
-            "https://api.imgupscaler.ai/api/common/upload/sign-object"
-        );
-        let Some(HttpBody::Multipart(parts)) = &p[2].body else {
+        let Some(HttpBody::Multipart(parts)) = &p[0].body else {
             panic!("body bukan multipart");
         };
-        assert_eq!(parts[0].name, "object_name");
-        assert_eq!(parts[0].body.bytes(), &b"obj/1"[..]);
+        assert_eq!(parts.len(), 2);
+        assert_eq!(parts[0].name, "content_type");
+        assert_eq!(parts[0].body.bytes(), &b"0"[..]);
+        assert_eq!(parts[1].name, "img");
+        assert_eq!(parts[1].file_name.as_deref(), Some("img.jpg"));
+        assert_eq!(parts[1].mimetype.as_deref(), Some("image/jpeg"));
+        assert_eq!(parts[1].body.bytes(), &[1u8, 2, 3][..]);
 
-        // 4. nanobanana: url & prompt di-encode `encodeURIComponent`.
-        assert_eq!(
-            p[3].url,
-            "https://kyzznekoo.zone.id/api/img/v2/nanobanana?url=https%3A%2F%2Fsigned.example%2Fx.jpg&prompt=ubah%20warna%20rambut%20jadi%20biru"
-        );
-        assert_eq!(
-            cari_header(&p[3], "content-type"),
-            Some("application/json".to_string())
+        // 2. `getUploadedImageDirectUrl`: GET `show_url`, teks HTML diparsing.
+        assert_eq!(p[1].url, "https://pixhost.example/show/1");
+        assert!(
+            cari_header(&p[1], "user-agent")
+                .unwrap()
+                .contains("Chrome/110")
         );
 
-        // 5. GET gambar hasil tanpa header kustom.
-        assert_eq!(p[4].url, "https://hasil.example/y.png");
-        assert_eq!(p[4].headers.len(), 0);
+        // 3. `live3d`: byte mentah dari api-faa, url & prompt di-encode.
+        assert_eq!(
+            p[2].url,
+            "https://api-faa.my.id/faa/nano-banana?url=https%3A%2F%2Fcdn.example%2Fimg.jpg&prompt=ubah%20warna%20rambut%20jadi%20biru"
+        );
+        assert_eq!(p[2].timeout_ms, Some(120_000));
     }
 
     #[test]
-    fn live3d_galat_nanobanana_memakai_pesan_js() {
-        let mut balasan = alur_unggah();
-        balasan.push((200, r#"{"status":false}"#.to_string()));
-        let http = StubHttp::new(balasan);
-
+    fn live3d_gagal_tanpa_show_url() {
+        let http = StubHttp::new(vec![(200, r#"{"show_url":""}"#.to_string())]);
         let err = live3d(&http, &[1u8], "ubah").unwrap_err();
-        assert_eq!(err.message, "Gagal mengedit gambar menggunakan nanobanana.");
-        // Percobaan berhenti sebelum mengunduh gambar hasil.
-        assert_eq!(http.permintaan.lock().unwrap().len(), 4);
+        assert_eq!(err.message, "respons pixhost tanpa show_url");
+        assert_eq!(http.permintaan.lock().unwrap().len(), 1);
     }
 
     #[test]
-    fn upload_gagal_tanpa_result_url_jadi_error() {
-        let http = StubHttp::new(vec![(200, r#"{"result":{}}"#.to_string())]);
+    fn live3d_gagal_tanpa_tautan_langsung_di_halaman() {
+        let http = StubHttp::new(vec![
+            (
+                200,
+                r#"{"show_url":"https://pixhost.example/show/1"}"#.to_string(),
+            ),
+            (200, "<html>tidak ada gambar</html>".to_string()),
+        ]);
         let err = live3d(&http, &[1u8], "ubah").unwrap_err();
-        assert_eq!(err.message, "respons upload-image tanpa result.url");
+        assert_eq!(
+            err.message,
+            "Direct link to image not found in page body: https://pixhost.example/show/1"
+        );
+        assert_eq!(http.permintaan.lock().unwrap().len(), 2);
     }
 
     #[test]

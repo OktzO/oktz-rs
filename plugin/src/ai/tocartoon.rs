@@ -77,7 +77,7 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     /// Stub `HttpGet` berurutan `(status, body)`; `call` ditimpa karena
-    /// `live3d` memakai `HttpCall` (PUT byte mentah + multipart). Habis =
+    /// `live3d` memakai `HttpCall` (multipart + GET). Habis =
     /// balasan terakhir dipakai lagi; daftar kosong = offline.
     #[derive(Debug, Default)]
     struct StubHttp {
@@ -210,20 +210,15 @@ mod tests {
         } else {
             None
         };
-        // `live3d` menempuh 5 langkah: upload, PUT byte, sign, nanobanana, ambil gambar.
+        // `live3d` menempuh 3 langkah: unggah pixhost, halaman show_url, api-faa.
         let http = if live3d_fail {
             StubHttp::offline()
         } else {
             StubHttp::urutan(vec![
+                (200, r#"{"show_url":"https://pixhost.example/show/1"}"#),
                 (
                     200,
-                    r#"{"result":{"url":"https://u/x","object_name":"o/1"}}"#,
-                ),
-                (200, ""),
-                (200, r#"{"result":{"url":"https://s/x.jpg"}}"#),
-                (
-                    200,
-                    r#"{"status":true,"data":{"result_url":"https://h/y.png"}}"#,
+                    r#"<div class="image-img" src="https://cdn.example/img.jpg"></div>"#,
                 ),
                 (200, "CARTOON"),
             ])

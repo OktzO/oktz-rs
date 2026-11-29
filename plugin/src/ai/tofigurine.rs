@@ -304,17 +304,15 @@ mod tests {
 
     #[test]
     fn jalur_berhasil_mengirim_gambar_byte_dan_reaksi_check() {
-        // `live3d`: upload, PUT byte, sign, nanobanana, ambil gambar.
+        // `live3d`: unggah pixhost, halaman show_url, byte api-faa.
         let http = StubHttp::urutan(vec![
             (
                 200,
-                br#"{"result":{"url":"https://u/x","object_name":"o/1"}}"#.to_vec(),
+                br#"{"show_url":"https://pixhost.example/show/1"}"#.to_vec(),
             ),
-            (200, Vec::new()),
-            (200, br#"{"result":{"url":"https://s/x.jpg"}}"#.to_vec()),
             (
                 200,
-                br#"{"status":true,"data":{"result_url":"https://h/y.png"}}"#.to_vec(),
+                br#"<div class="image-img" src="https://cdn.example/img.jpg"></div>"#.to_vec(),
             ),
             (200, vec![7, 8, 9]),
         ]);
@@ -344,13 +342,11 @@ mod tests {
         let http = StubHttp::urutan(vec![
             (
                 200,
-                br#"{"result":{"url":"https://u/x","object_name":"o/1"}}"#.to_vec(),
+                br#"{"show_url":"https://pixhost.example/show/1"}"#.to_vec(),
             ),
-            (200, Vec::new()),
-            (200, br#"{"result":{"url":"https://s/x.jpg"}}"#.to_vec()),
             (
                 200,
-                br#"{"status":true,"data":{"result_url":"https://h/y.png"}}"#.to_vec(),
+                br#"<div class="image-img" src="https://cdn.example/img.jpg"></div>"#.to_vec(),
             ),
             (200, vec![5, 6]),
         ]);

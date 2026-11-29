@@ -168,7 +168,7 @@ mod tests {
             MediaSource::Bytes { data, .. } => assert_eq!(&*data, GAMBAR),
             lain => panic!("harus byte, dapat {lain:?}"),
         }
-        assert_eq!(http.terlihat().len(), 5);
+        assert_eq!(http.terlihat().len(), 3);
     }
 
     #[test]

@@ -89,7 +89,7 @@ mod tests {
     }
 
     impl HttpGet for HttpStub {
-        /// `live3d` memakai `HttpCall` (PUT byte mentah + multipart), jadi
+        /// `live3d` memakai `HttpCall` (multipart + GET), jadi
         /// `call` diarahkan ke balasan berurutan yang sama seperti `get`.
         fn call(&self, req: &oktz_plugin_api::HttpCall) -> Result<HttpResponse, HttpError> {
             self.get(&req.url)
@@ -103,6 +103,11 @@ mod tests {
             drop(h);
             drop(b);
             let (status, teks) = self.balasan.lock().unwrap()[i].clone();
+            if !(200..300).contains(&status) {
+                return Err(HttpError {
+                    message: format!("HTTP {status}"),
+                });
+            }
             Ok(HttpResponse {
                 status,
                 body: HttpBody::Bytes {
@@ -231,15 +236,10 @@ mod tests {
     #[test]
     fn berhasil_ubah_ke_manga() {
         let http = HttpStub::urutan(vec![
+            (200, r#"{"show_url":"https://pixhost.example/show/1"}"#),
             (
                 200,
-                r#"{"result":{"url":"https://u/x","object_name":"o/1"}}"#,
-            ),
-            (200, ""),
-            (200, r#"{"result":{"url":"https://s/x.jpg"}}"#),
-            (
-                200,
-                r#"{"status":true,"data":{"result_url":"https://h/y.png"}}"#,
+                r#"<div class="image-img" src="https://cdn.example/img.jpg"></div>"#,
             ),
             (200, "MANGA"),
         ]);
@@ -254,15 +254,15 @@ mod tests {
     #[test]
     fn gagal_provider() {
         let http = HttpStub::urutan(vec![
+            (200, r#"{"show_url":"https://pixhost.example/show/1"}"#),
             (
                 200,
-                r#"{"result":{"url":"https://u/x","object_name":"o/1"}}"#,
+                r#"<div class="image-img" src="https://cdn.example/img.jpg"></div>"#,
             ),
-            (200, ""),
-            (200, r#"{"result":{"url":"https://s/x.jpg"}}"#),
-            (200, r#"{"status":false}"#),
+            (500, "provider mati"),
         ]);
-        let r = run(http, Ok(b"IMG".to_vec()));
+        let r = run(http.clone(), Ok(b"IMG".to_vec()));
+        assert_eq!(http.seen.lock().unwrap().len(), 3);
         // `te(prefix, command, pushName)`.
         assert_eq!(
             r.without_mutations().text_body().unwrap(),

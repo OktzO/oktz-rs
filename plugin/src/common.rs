@@ -8,16 +8,16 @@ macro_rules! data_plugin {
     ($fn_name:ident, $name:literal, $alias:expr, $desc:literal, $usage:literal,
      $example:literal, $data:expr) => {
         #[plugin(
-                                    name = $name,
-                                    alias = $alias,
-                                    category = "fun",
-                                    description = $desc,
-                                    usage = $usage,
-                                    example = $example,
-                                    cooldown = 3,
-                                    energi = 0,
-                                    is_private = false
-                                )]
+                                                            name = $name,
+                                                            alias = $alias,
+                                                            category = "fun",
+                                                            description = $desc,
+                                                            usage = $usage,
+                                                            example = $example,
+                                                            cooldown = 3,
+                                                            energi = 0,
+                                                            is_private = false
+                                                        )]
         pub fn $fn_name(_ctx: Ctx) -> Reply {
             data_reply(&$data)
         }
@@ -30,16 +30,16 @@ macro_rules! tanya_plugin {
     ($fn_name:ident, $name:literal, $alias:expr, $desc:literal, $usage:literal,
      $example:literal, $answers:ident, $help:expr) => {
         #[plugin(
-                                    name = $name,
-                                    alias = $alias,
-                                    category = "fun",
-                                    description = $desc,
-                                    usage = $usage,
-                                    example = $example,
-                                    cooldown = 3,
-                                    energi = 0,
-                                    is_private = false
-                                )]
+                                                            name = $name,
+                                                            alias = $alias,
+                                                            category = "fun",
+                                                            description = $desc,
+                                                            usage = $usage,
+                                                            example = $example,
+                                                            cooldown = 3,
+                                                            energi = 0,
+                                                            is_private = false
+                                                        )]
         pub fn $fn_name(ctx: Ctx) -> Reply {
             tanya_reply(&ctx, &$answers, $help)
         }
@@ -5193,13 +5193,11 @@ pub(crate) mod uji {
         }
     }
 
-    /// Lima balasan `live3d` (unggah, PUT, tanda tangan, provider, gambar).
+    /// Tiga balasan `live3d` (unggah pixhost, halaman show_url, byte api-faa).
     pub(crate) fn alur_live3d(gambar: &[u8]) -> Vec<String> {
         vec![
-            r#"{"result":{"url":"https://unggah.example/x","object_name":"obj/1"}}"#.to_string(),
-            String::new(),
-            r#"{"result":{"url":"https://signed.example/x.jpg"}}"#.to_string(),
-            r#"{"status":true,"data":{"result_url":"https://hasil.example/y.png"}}"#.to_string(),
+            r#"{"show_url":"https://pixhost.example/show/1"}"#.to_string(),
+            r#"<div class="image-img" src="https://cdn.example/img.jpg"></div>"#.to_string(),
             String::from_utf8_lossy(gambar).into_owned(),
         ]
     }
