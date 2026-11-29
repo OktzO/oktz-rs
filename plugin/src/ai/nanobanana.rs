@@ -23,7 +23,7 @@ const GAGAL: &str = "🍀 *Waduhh, sepertinya ini ada kendala*\n\
     is_group = false,
     is_private = false,
     is_owner = false,
-    is_premium = false,
+    is_premium = true,
     is_admin = false,
     is_bot_admin = false
 )]
@@ -266,7 +266,7 @@ mod tests {
         assert_eq!(p.meta.energi, 1);
         assert!(p.meta.is_enabled);
         assert!(!p.meta.is_group && !p.meta.is_private && !p.meta.is_owner);
-        assert!(!p.meta.is_premium && !p.meta.is_admin && !p.meta.is_bot_admin);
+        assert!(p.meta.is_premium && !p.meta.is_admin && !p.meta.is_bot_admin);
     }
 
     #[test]

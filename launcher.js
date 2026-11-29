@@ -154,7 +154,8 @@ const ASET = process.env.OKTZ_ASET || ASET_STATIS;
 //           patch advisory tokio/ureq/rustls, `.play2` hanya premium ke atas.
 // v0.2.133 — `.nanobanana` pakai api-faa (unggah pixhost.to) + prompt bebas;
 //           `seaart::live3d` mengikuti API baru untuk semua plugin `to*`.
-export const VERSI_BIN = "v0.2.133";
+// v0.2.134 — `.nanobanana` hanya untuk premium/partner/owner.
+export const VERSI_BIN = "v0.2.134";
 export function sha256(data) {
   return createHash("sha256").update(data).digest("hex");
 }
