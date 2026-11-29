@@ -483,6 +483,14 @@ fn pasang_env_runtime(creds: &str, settings: Option<&str>) {
     }
 }
 
+fn format_metrik(awal_kb: u64, rss_kb: u64, allocated_byte: usize) -> String {
+    format!(
+        "rss {rss_kb} kB (+{} kB) · allocated {} kB",
+        rss_kb.saturating_sub(awal_kb),
+        allocated_byte / 1024
+    )
+}
+
 async fn run(
     creds: &str,
     settings: Option<&str>,
@@ -498,6 +506,19 @@ async fn run(
     if let Some(p) = settings {
         tracing::info!(path = %p, "settings dari argumen");
     }
+
+    let awal_rss = oktz_wa::rss::current_kb();
+    let metrik = tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(std::time::Duration::from_secs(60));
+        loop {
+            ticker.tick().await;
+            let allocated = tikv_jemalloc_ctl::stats::allocated::read().unwrap_or(0);
+            tracing::info!(
+                "{}",
+                format_metrik(awal_rss, oktz_wa::rss::current_kb(), allocated)
+            );
+        }
+    });
 
     let handle = oktz_wa::connect_device(store, |client| async move {
         // ponytail: fase JSON diganti gaya UI baru; launcher tidak mem-parse
@@ -526,14 +547,19 @@ async fn run(
             _ = tunggu_sinyal() => {}
         }
     }
+    let allocated = tikv_jemalloc_ctl::stats::allocated::read().unwrap_or(0);
     ui::sistem(
         "launcher",
         ui::KUNING,
         &format!(
-            "selesai · rss {}",
-            ui::f("", &format!("{} kB", oktz_wa::rss::current_kb()))
+            "selesai · {}",
+            ui::f(
+                "",
+                &format_metrik(awal_rss, oktz_wa::rss::current_kb(), allocated)
+            )
         ),
     );
+    metrik.abort();
     handle.shutdown().await;
     Ok(())
 }
@@ -700,6 +726,14 @@ mod tests {
     /// (bot::CREDS_ENV) dan pipeline (bot::SETTINGS_ENV) membacanya lewat env.
     /// Tanpa pemasangan ini, restart biasa tidak pernah menulis snapshot Turso
     /// dan restore selalu menemukan `session_state` kosong.
+    #[test]
+    fn metrik_memori_menampilkan_tren_dan_allocated() {
+        let s = format_metrik(90_000, 95_000, 42 * 1024);
+        assert!(s.contains("rss 95000 kB"), "{s}");
+        assert!(s.contains("+5000 kB"), "{s}");
+        assert!(s.contains("allocated 42 kB"), "{s}");
+    }
+
     #[test]
     fn pasang_env_runtime_meneruskan_creds_dan_settings() {
         let kunci = [oktz_wa::bot::CREDS_ENV, oktz_wa::bot::SETTINGS_ENV];

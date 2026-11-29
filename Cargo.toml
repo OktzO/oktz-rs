@@ -50,7 +50,7 @@ tokio = { version = "1.53", features = ["rt-multi-thread", "macros", "time", "si
 # (simbol `malloc_conf` di main.rs), bukan mallctl runtime — decay runtime
 # hanya berlaku untuk arena baru.
 tikv-jemallocator = { version = "0.7", features = ["override_allocator_on_supported_platforms"] }
-tikv-jemalloc-ctl = "0.7"
+tikv-jemalloc-ctl = { version = "0.7", features = ["stats"] }
 
 # panic=unwind (bukan abort) supaya catch_unwind per plugin handler bisa
 # menahan error plugin tanpa mematikan bot — syarat tests/handler-error-visibility.

@@ -12,6 +12,7 @@ pub mod cards;
 pub mod creds;
 pub mod grup_event;
 pub mod media_fetch;
+pub mod observability;
 pub mod pairing;
 pub mod pairing_run;
 pub mod pesan_grup;

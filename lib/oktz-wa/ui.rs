@@ -148,6 +148,26 @@ pub fn baris_masuk(
     format_masuk(ts, tipe, nama, id, is_reply, isi, warna_aktif())
 }
 
+/// Versi untuk stdout/panel: nomor, kode, dan isi panjang disaring dulu.
+pub fn baris_masuk_redaksi(
+    ts: DateTime<Utc>,
+    tipe: TipeChat,
+    nama: &str,
+    id: &str,
+    is_reply: bool,
+    isi: &str,
+) -> String {
+    format_masuk(
+        ts,
+        tipe,
+        nama,
+        &crate::observability::redaksi_log(id),
+        is_reply,
+        &crate::observability::redaksi_log(isi),
+        warna_aktif(),
+    )
+}
+
 /// Rail pesan masuk. `chat` = tipe chat; `isi` = body (atau "NoCmd").
 pub fn pesan_masuk(
     ts: DateTime<Utc>,
@@ -160,7 +180,7 @@ pub fn pesan_masuk(
     if !boleh_tampil() {
         return;
     }
-    println!("{}", baris_masuk(ts, tipe, nama, id, is_reply, isi));
+    println!("{}", baris_masuk_redaksi(ts, tipe, nama, id, is_reply, isi));
 }
 
 /// Baris status kirim: `[jam] ↳ ✓ Terkirim → X · ms` / `↳ ✕ Gagal → X · alasan`.
@@ -230,6 +250,20 @@ mod tests {
         DateTime::parse_from_rfc3339("2026-11-16T02:41:05Z")
             .unwrap()
             .into()
+    }
+
+    #[test]
+    fn baris_log_menyembunyikan_kode_dan_nomor() {
+        let out = baris_masuk_redaksi(
+            contoh_ts(),
+            TipeChat::Private,
+            "oktz",
+            "6281234567890",
+            false,
+            "kode 1234 5678",
+        );
+        assert!(!out.contains("1234 5678"), "{out}");
+        assert!(!out.contains("6281234567890"), "{out}");
     }
 
     #[test]
