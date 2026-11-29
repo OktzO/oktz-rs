@@ -9841,7 +9841,7 @@ mod tests {
 
     #[test]
     fn mutex_racun_tidak_menggugurkan_fill() {
-        use std::panic::{catch_unwind, AssertUnwindSafe};
+        use std::panic::{AssertUnwindSafe, catch_unwind};
         let src = plugin_src_with("{}");
         let rosters = Arc::clone(&src.rosters);
         let _ = catch_unwind(AssertUnwindSafe(|| {
@@ -9862,7 +9862,7 @@ mod tests {
 
     #[tokio::test]
     async fn mutex_racun_tidak_menggugurkan_roster_of() {
-        use std::panic::{catch_unwind, AssertUnwindSafe};
+        use std::panic::{AssertUnwindSafe, catch_unwind};
         let (p, _s) = pipeline_with("{}", Identity::default());
         let rosters = Arc::clone(&p.plugin_src.rosters);
         let _ = catch_unwind(AssertUnwindSafe(|| {
