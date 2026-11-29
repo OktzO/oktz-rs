@@ -1424,10 +1424,8 @@ mod tests {
         std::fs::write(dir.join("wa").join("oktz-run.db"), "db").unwrap();
         let wiring = wiring_from(&dir.join("settings.json"), Vec::<String>::new(), "bot").unwrap();
         let store = oktz_store::turso::TursoStore::bare(":::".into(), "token".into());
-        *wiring
-            .turso
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = Some((store, std::time::Duration::from_secs(1)));
+        *wiring.turso.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some((store, std::time::Duration::from_secs(1)));
 
         assert!(wiring.ambil_tulisan_disk_session());
         assert!(!wiring.ambil_tulisan_disk_session());
@@ -1450,22 +1448,30 @@ mod tests {
         std::fs::write(dir.join("settings.json"), "{}").unwrap();
         std::fs::write(dir.join("wa").join("oktz-run.db"), "db").unwrap();
         let wiring = wiring_from(&dir.join("settings.json"), Vec::<String>::new(), "bot").unwrap();
-        let db = libsql::Builder::new_local(":memory:").build().await.unwrap();
+        let db = libsql::Builder::new_local(":memory:")
+            .build()
+            .await
+            .unwrap();
         let conn = db.connect().unwrap();
-        conn.authorizer(Some(std::sync::Arc::new(|ctx: &libsql::AuthContext<'_>| {
-            if matches!(ctx.action, libsql::AuthAction::CreateTable { .. }) {
-                libsql::Authorization::Deny
-            } else {
-                libsql::Authorization::Allow
-            }
-        })))
+        conn.authorizer(Some(std::sync::Arc::new(
+            |ctx: &libsql::AuthContext<'_>| {
+                if matches!(ctx.action, libsql::AuthAction::CreateTable { .. }) {
+                    libsql::Authorization::Deny
+                } else {
+                    libsql::Authorization::Allow
+                }
+            },
+        )))
         .unwrap();
         let store = oktz_store::turso::TursoStore::with_conn(conn);
-        assert!(store.ensure_tables(&store.connect().await.unwrap()).await.is_err());
-        *wiring
-            .turso
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = Some((store, std::time::Duration::from_secs(1)));
+        assert!(
+            store
+                .ensure_tables(&store.connect().await.unwrap())
+                .await
+                .is_err()
+        );
+        *wiring.turso.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some((store, std::time::Duration::from_secs(1)));
 
         assert!(wiring.ambil_tulisan_disk_session());
         assert!(!wiring.ambil_tulisan_disk_session());

@@ -634,7 +634,9 @@ mod tests {
             "proxy env harus dimatikan supaya resolver SSRF tetap dipanggil"
         );
         let http = UreqHttp::new();
-        let e = http.get("http://169.254.169.254/latest/meta-data/").unwrap_err();
+        let e = http
+            .get("http://169.254.169.254/latest/meta-data/")
+            .unwrap_err();
         assert!(e.message.contains("pribadi"), "{}", e.message);
     }
 

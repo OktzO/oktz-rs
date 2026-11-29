@@ -5860,30 +5860,25 @@ impl Pipeline {
         // churn alokasi sebesar store untuk tiap pesan. Tunda di buffer,
         // `flush_exp` menuliskannya sekali; tulisnya write-behind 15 dtk.
         let user = self.ctx.user_entry(&caller.sender);
-        let old_exp = self.exp_terkini(&caller.sender);
-        if old_exp == -1 {
-            return;
-        }
-        let new_exp = (old_exp + EXP_PER_MESSAGE).clamp(0, MAX_EXP);
-
         let calculate_level = |exp: i64| exp.div_euclid(EXP_PER_LEVEL) + 1;
-        let old_level = calculate_level(old_exp);
-        let new_level = calculate_level(new_exp);
-
-        {
+        let (old_exp, old_level, new_level) = {
             let mut g = self.exp_pending.lock().unwrap_or_else(|e| e.into_inner());
+            let old_exp = self.exp_dari_buffer(&g, &caller.sender);
+            if old_exp == -1 {
+                return;
+            }
+            let new_exp = (old_exp + EXP_PER_MESSAGE).clamp(0, MAX_EXP);
+            let old_level = calculate_level(old_exp);
+            let new_level = calculate_level(new_exp);
             g.insert(caller.sender.clone(), (new_exp, old_level, new_level));
-        }
+            (old_exp, old_level, new_level)
+        };
         if new_level > old_level {
             self.kirim_notif_levelup(m, caller, &user, new_level).await;
         }
     }
 
-    /// Nilai exp yang menjadi dasar penambahan berikutnya. Lock buffer dipegang
-    /// saat membaca store supaya flush yang sedang menulis tidak bisa menyisip
-    /// di antara baca dan pakai (data race yang menghilangkan +15).
-    fn exp_terkini(&self, jid: &str) -> i64 {
-        let g = self.exp_pending.lock().unwrap_or_else(|e| e.into_inner());
+    fn exp_dari_buffer(&self, g: &HashMap<String, (i64, i64, i64)>, jid: &str) -> i64 {
         match g.get(jid) {
             Some(&(exp, _, _)) => exp,
             None => self
@@ -5893,6 +5888,11 @@ impl Pipeline {
                 .and_then(Value::as_i64)
                 .unwrap_or(0),
         }
+    }
+
+    fn exp_terkini(&self, jid: &str) -> i64 {
+        let g = self.exp_pending.lock().unwrap_or_else(|e| e.into_inner());
+        self.exp_dari_buffer(&g, jid)
     }
 
     /// Task berkala: tulis exp tertunda ke store. Idle-aware: berhenti setelah
@@ -12930,6 +12930,35 @@ mod tests {
         }
         let user = p.ctx.user_entry(MEMBER);
         assert_eq!(user.get("exp").and_then(Value::as_i64), Some(30));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn exp_parallel_tidak_menghilangkan_tambahan() {
+        let (p, _s) = pipeline_exp("{}");
+        let mut tasks = Vec::new();
+        for _ in 0..8 {
+            let p = Arc::clone(&p);
+            tasks.push(tokio::spawn(async move {
+                let caller = Caller {
+                    sender: MEMBER.to_string(),
+                    chat: MEMBER.to_string(),
+                    ..Default::default()
+                };
+                let m = inbound_n("halo", MEMBER, MEMBER, false);
+                for _ in 0..100 {
+                    p.tambah_exp_pesan(&m, &caller, "halo").await;
+                }
+            }));
+        }
+        for t in tasks {
+            t.await.unwrap();
+        }
+        p.flush_exp(2_000).await;
+        assert_eq!(
+            p.ctx.user_entry(MEMBER).get("exp").and_then(Value::as_i64),
+            Some(8 * 100 * 15),
+            "semua +15 harus tercatat"
+        );
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
