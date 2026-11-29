@@ -45,7 +45,7 @@ pub mod sticker;
 pub use sticker::{
     EXIF_EMOJIS, OpsiS, STICKER_WEBP_VF, StickerOpsi, buat_kunci_media, gambar_ke_stiker_webp,
     nama_unik, opsi_s, tempel_metadata_stiker, tulis_berkas_sementara, video_ke_stiker_webp,
-    video_ke_stiker_webp_durasi,
+    video_ke_stiker_webp_durasi, video_ke_stiker_webp_filter,
 };
 
 // Plugin butuh menyusun `Runtime` sendiri di test (untuk menguji jalur

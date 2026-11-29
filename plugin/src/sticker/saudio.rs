@@ -3,6 +3,7 @@
 use oktz_plugin_api::{
     Ctx, EXIF_EMOJIS, HttpCall, IncomingKind, MediaSource, QuotedKind, Reply, StickerOpsi,
     gambar_ke_stiker_webp, plugin, tempel_metadata_stiker, video_ke_stiker_webp_durasi,
+    video_ke_stiker_webp_filter,
 };
 
 use crate::sticker::sticker::metadata;
@@ -83,57 +84,34 @@ const TANGGA_WEBP: [(u32, u32, u32, u32); 12] = [
     (256, 20, 6, 1),
 ];
 
-/// Turunkan ukuran WebP animasi sampai di bawah [`MAKS_ANIMASI`]. Tangga mulai
-/// dari kanvas penuh 512 (bukan langsung 384) supaya sticker sound tidak
-/// mengecil tanpa perlu; rung pertama yang muat dipakai.
-fn kompres_webp(data: &[u8]) -> Result<Vec<u8>, String> {
+// ffmpeg 7 meng-encode WebP animasi tetapi tidak bisa mendekodenya
+// ("image data not found"), jadi WebP animasi yang sudah jadi tidak boleh
+// dikirim ulang ke ffmpeg. Video dikompres ulang dari sumber aslinya.
+fn perlu_kompres_video(kind: &QuotedKind, animasi: bool) -> bool {
+    animasi && matches!(kind, QuotedKind::Video)
+}
+
+fn filter_kompres(kanvas: u32, fps: u32) -> String {
+    format!(
+        "fps={fps},scale={kanvas}:{kanvas}:force_original_aspect_ratio=decrease,\
+         pad={kanvas}:{kanvas}:(ow-iw)/2:(oh-ih)/2:color=0x00000000,setsar=1"
+    )
+}
+
+/// Turunkan ukuran WebP animasi sampai di bawah [`MAKS_ANIMASI`] dengan encode
+/// ulang dari video asli. Rung pertama yang muat dipakai.
+fn kompres_video(data: &[u8]) -> Result<Vec<u8>, String> {
     let mut galat = String::from("tidak ada rung yang dicoba");
     for (size, quality, fps, detik) in TANGGA_WEBP {
-        let keluar = oktz_plugin_api::nama_unik("oktz-saudio", "webp");
-        let Some(path) = keluar.to_str() else {
-            continue;
-        };
-        let filter = format!(
-            "fps={fps},scale={size}:{size}:force_original_aspect_ratio=decrease,\
-             pad={size}:{size}:(ow-iw)/2:(oh-ih)/2:color=white@0.0,setsar=1"
-        );
-        let q = quality.to_string();
-        let t = detik.to_string();
-        let args = vec![
-            "-hide_banner",
-            "-y",
-            "-loglevel",
-            "error",
-            "-i",
-            "pipe:0",
-            "-vf",
-            filter.as_str(),
-            "-vcodec",
-            "libwebp",
-            "-loop",
-            "0",
-            "-t",
-            t.as_str(),
-            "-preset",
-            "default",
-            "-quality",
-            q.as_str(),
-            "-an",
-            "-vsync",
-            "0",
-            path,
-        ];
-        let hasil = oktz_plugin_api::ffmpeg::jalankan_dengan_masukan(&args, data)
-            .and_then(|_| std::fs::read(&keluar).map_err(|e| e.to_string()));
-        let _ = std::fs::remove_file(&keluar);
-        match hasil {
+        let vf = filter_kompres(size, fps);
+        match oktz_plugin_api::video_ke_stiker_webp_filter(data, &vf, quality, detik) {
+            Ok(bytes) if !bytes.is_empty() && bytes.len() <= MAKS_ANIMASI => return Ok(bytes),
             Ok(bytes) if bytes.is_empty() => galat = "hasil kompres kosong".to_string(),
-            Ok(bytes) if bytes.len() <= MAKS_ANIMASI => return Ok(bytes),
             Ok(bytes) => galat = format!("masih {} KB", bytes.len() / 1024),
             Err(e) => galat = e,
         }
     }
-    Err(format!("kompres webp gagal: {galat}"))
+    Err(format!("kompres video gagal: {galat}"))
 }
 
 /// Pass-1 dan pass-2 encode Opus.
@@ -219,8 +197,8 @@ fn siapkan_stiker(ctx: &Ctx, data: &[u8], kind: &QuotedKind) -> Result<(Vec<u8>,
     let (packname, author) = metadata(ctx, None, None);
     let webp = tempel_metadata_stiker(&webp, &packname, &author, &EXIF_EMOJIS).unwrap_or(webp);
     let animasi = animasi || webp_beranimasi(&webp);
-    if animasi && webp.len() > MAKS_ANIMASI {
-        let kecil = kompres_webp(&webp)?;
+    if webp.len() > MAKS_ANIMASI && perlu_kompres_video(kind, animasi) {
+        let kecil = kompres_video(data)?;
         let kecil =
             tempel_metadata_stiker(&kecil, &packname, &author, &EXIF_EMOJIS).unwrap_or(kecil);
         if kecil.len() > MAKS_ANIMASI {
@@ -420,6 +398,31 @@ mod tests {
         assert!(
             terakhir.3 <= 2 && terakhir.0 <= 256,
             "rung terakhir harus cukup kecil untuk menjamin WebP < 1 MB"
+        );
+    }
+
+    #[test]
+    fn webp_animasi_dari_video_dikompres_ulang_dari_sumber_video() {
+        assert!(perlu_kompres_video(&QuotedKind::Video, true));
+    }
+
+    #[test]
+    fn webp_animasi_dari_stiker_tidak_dikompres_ulang_dengan_ffmpeg() {
+        assert!(!perlu_kompres_video(&QuotedKind::Sticker, true));
+        assert!(!perlu_kompres_video(&QuotedKind::Image, true));
+    }
+
+    #[test]
+    fn video_statis_tidak_perlu_kompres_ulang() {
+        assert!(!perlu_kompres_video(&QuotedKind::Video, false));
+    }
+
+    #[test]
+    fn filter_kompres_memakai_kanvas_dan_fps_dari_tangga() {
+        assert_eq!(
+            filter_kompres(256, 8),
+            "fps=8,scale=256:256:force_original_aspect_ratio=decrease,\
+             pad=256:256:(ow-iw)/2:(oh-ih)/2:color=0x00000000,setsar=1"
         );
     }
 }

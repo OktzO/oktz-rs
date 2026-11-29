@@ -257,8 +257,31 @@ pub fn video_ke_stiker_webp_durasi(
         }
     }
     let vf = format!("{prefix}{STICKER_WEBP_VF}");
+    video_ke_stiker_webp_dengan_filter(data, &vf, detik, 50)
+}
 
-    match webp_dari_video(data, &vf, detik) {
+/// Konversi video ke WebP dengan filter, kualitas, dan durasi tertentu.
+///
+/// Dipakai untuk mengecilkan sticker animasi dari sumber videonya: ffmpeg 7
+/// bisa meng-encode WebP animasi tetapi tidak bisa mendekodenya, jadi
+/// mengompres WebP animasi yang sudah jadi selalu gagal.
+pub fn video_ke_stiker_webp_filter(
+    data: &[u8],
+    vf: &str,
+    quality: u32,
+    detik: u32,
+) -> Result<Vec<u8>, String> {
+    video_ke_stiker_webp_dengan_filter(data, vf, detik, quality)
+}
+
+fn video_ke_stiker_webp_dengan_filter(
+    data: &[u8],
+    vf: &str,
+    detik: u32,
+    quality: u32,
+) -> Result<Vec<u8>, String> {
+    let q = quality.to_string();
+    match webp_dari_video(data, vf, detik, &q) {
         Ok(webp) => Ok(webp),
         // Video WhatsApp sering membawa `color_space`/`color_primaries` =
         // `reserved`; ffmpeg 7 menolaknya di negosiasi filter graph dan TIDAK
@@ -267,21 +290,20 @@ pub fn video_ke_stiker_webp_durasi(
         // konversi ulang.
         Err(e) if e.contains("Invalid color range") || e.contains("Invalid color space") => {
             let diperbaiki = perbaiki_metadata_warna(data)?;
-            webp_dari_video(&diperbaiki, &vf, detik)
+            webp_dari_video(&diperbaiki, vf, detik, &q)
                 .map_err(|e2| format!("konversi video ke WebP gagal: {e2}"))
         }
         Err(e) => Err(format!("konversi video ke WebP gagal: {e}")),
     }
 }
 
-fn webp_dari_video(data: &[u8], vf: &str, detik: u32) -> Result<Vec<u8>, String> {
-    // Output HARUS ke berkas, bukan `pipe:1`: muxer webp ffmpeg menulis
-    // RIFF size = 0 dan VP8X tanpa bit ANIM kalau output non-seekable —
-    // WA menolak hasilnya. Bot JS menulis ke file temp juga
-    // (`videoToWebp`, `socket.js:226`).
-    let keluar = nama_unik("oktz-stiker", "webp");
-    let t = detik.to_string();
-    let args = vec![
+fn argumen_webp_dari_video<'a>(
+    vf: &'a str,
+    t: &'a str,
+    q: &'a str,
+    keluar: &'a str,
+) -> Vec<&'a str> {
+    vec![
         "-hide_banner",
         "-y",
         "-loglevel",
@@ -289,20 +311,30 @@ fn webp_dari_video(data: &[u8], vf: &str, detik: u32) -> Result<Vec<u8>, String>
         "-i",
         "pipe:0",
         "-t",
-        t.as_str(),
+        t,
         "-vf",
         vf,
         "-c:v",
         "libwebp",
         "-q:v",
-        "50",
+        q,
         "-loop",
         "0",
         "-an",
         "-f",
         "webp",
-        keluar.to_str().unwrap_or("out.webp"),
-    ];
+        keluar,
+    ]
+}
+
+fn webp_dari_video(data: &[u8], vf: &str, detik: u32, q: &str) -> Result<Vec<u8>, String> {
+    // Output HARUS ke berkas, bukan `pipe:1`: muxer webp ffmpeg menulis
+    // RIFF size = 0 dan VP8X tanpa bit ANIM kalau output non-seekable —
+    // WA menolak hasilnya. Bot JS menulis ke file temp juga
+    // (`videoToWebp`, `socket.js:226`).
+    let keluar = nama_unik("oktz-stiker", "webp");
+    let t = detik.to_string();
+    let args = argumen_webp_dari_video(vf, &t, q, keluar.to_str().unwrap_or("out.webp"));
     let hasil = crate::ffmpeg::jalankan_dengan_masukan(&args, data).and_then(|_| {
         std::fs::read(&keluar).map_err(|e| format!("gagal baca webp sementara: {e}"))
     });
@@ -769,5 +801,22 @@ mod tests {
             vp8x[0], 0x1A,
             "VP8X ffmpeg 0x12 | EXIF 0x08 — `exif.js:188`"
         );
+    }
+
+    #[test]
+    fn argumen_webp_dari_video_memakai_filter_dan_quality_yang_diberikan() {
+        let args = argumen_webp_dari_video("fps=8", "3", "25", "keluar.webp");
+        let vf = args
+            .iter()
+            .position(|a| *a == "-vf")
+            .map(|i| args[i + 1])
+            .expect("argumen harus punya -vf");
+        let q = args
+            .iter()
+            .position(|a| *a == "-q:v")
+            .map(|i| args[i + 1])
+            .expect("argumen harus punya -q:v");
+        assert_eq!(vf, "fps=8");
+        assert_eq!(q, "25");
     }
 }
