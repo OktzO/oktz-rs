@@ -484,6 +484,7 @@ impl Reply {
             if context.quote_trigger {
                 kartu.quote = true;
             }
+            kartu.quote_order = context.quote_order;
             if let Some(q) = &context.quote
                 && let CardQuote::Text(t) = q.as_ref()
             {
@@ -3097,6 +3098,8 @@ pub struct CardContext {
     /// Berbeda dengan `quote` yang eksplisit: kalau ini aktif, pipeline yang
     /// mengisi `quotedMessage` dari pemicunya.
     pub quote_trigger: bool,
+    /// `true` = kutip `orderMessage` akun resmi WhatsApp.
+    pub quote_order: bool,
 }
 
 impl CardContext {
@@ -3132,6 +3135,12 @@ impl CardContext {
     /// Kutip pesan yang memicu perintah — `quoted: m` di JS.
     pub fn quote_trigger(mut self) -> Self {
         self.quote_trigger = true;
+        self
+    }
+
+    /// Kutip `orderMessage` akun resmi WhatsApp.
+    pub fn quote_order(mut self) -> Self {
+        self.quote_order = true;
         self
     }
 }

@@ -410,6 +410,9 @@ pub struct Kartu {
     /// `contextInfo.quotedMessage` — teks yang dikutip. JS `menucat.js:290`
     /// mengutip `conversation` berisi nama bot, bukan pesan pemicu.
     pub quote_teks: Option<String>,
+    /// `true` = kartu mengutip `orderMessage` dari akun resmi WhatsApp
+    /// (`0@s.whatsapp.net`). Dipakai menu Rubby.
+    pub quote_order: bool,
     /// `contextInfo.forwardedNewsletterMessageInfo` — badge saluran
     /// (`saluranCtx()`).
     pub newsletter: Option<crate::registry::NewsletterInfo>,
@@ -482,6 +485,12 @@ impl Kartu {
     /// Kartu mengutip teks tertentu (JS `quotedMessage: { conversation }`).
     pub fn quote_teks(mut self, teks: impl Into<String>) -> Self {
         self.quote_teks = Some(teks.into());
+        self
+    }
+
+    /// Kartu mengutip `orderMessage` dari akun resmi WhatsApp.
+    pub fn quote_order(mut self) -> Self {
+        self.quote_order = true;
         self
     }
 

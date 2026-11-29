@@ -1290,17 +1290,19 @@ fn varian_rubby(ctx: &Ctx) -> Reply {
         ))
         .with_params(json!({
             "limited_time_offer": {
-                "text": "Oktz Bots",
-                "url": "https://oktz.qzz.io",
-                "copy_code": "Oktz",
+                "text": oktz_core::env::Env::get_or("OKTZ_LTO_TEXT", "Oktz Bots"),
+                "url": oktz_core::env::Env::get_or(
+                    "OKTZ_LTO_URL",
+                    "https://oktz.qzz.io",
+                ),
+                "copy_code": format!(
+                    "Kode {} | {nama_bot}",
+                    oktz_core::env::Env::get_or("OKTZ_LTO_CODE", "Oktz")
+                ),
                 "expiration_time": now_ms() + 1_000_000,
             }
         }))
-        .with_context(
-            CardContext::new()
-                .mention(ctx.sender.clone())
-                .quote_trigger(),
-        );
+        .with_context(CardContext::new().mention(ctx.sender.clone()).quote_order());
     if let Some(aset) = ctx.config().assets.get("foto")
         && ctx.berkas().ada(aset)
     {
@@ -1507,10 +1509,18 @@ mod tests {
         assert_eq!(kartu.buttons.len(), 2);
         assert_eq!(kartu.buttons[0].name, "single_select");
         assert_eq!(kartu.buttons[1].name, "quick_reply");
+        assert!(
+            kartu.quote_order,
+            "menu Rubby selalu mengutip orderMessage akun resmi"
+        );
+        assert!(!kartu.quote, "tidak mengutip pesan pemicu");
         let params = kartu.params.as_ref().expect("params").nilai();
         assert_eq!(params["limited_time_offer"]["text"], "Oktz Bots");
         assert_eq!(params["limited_time_offer"]["url"], "https://oktz.qzz.io");
-        assert_eq!(params["limited_time_offer"]["copy_code"], "Oktz");
+        assert_eq!(
+            params["limited_time_offer"]["copy_code"],
+            "Kode Oktz | Oktz Bot"
+        );
         assert!(
             params["limited_time_offer"]["expiration_time"]
                 .as_i64()

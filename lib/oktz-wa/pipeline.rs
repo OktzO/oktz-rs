@@ -71,6 +71,7 @@ use whatsapp_rust::wacore_binary::Node;
 use whatsapp_rust::waproto::buffa::MessageField;
 use whatsapp_rust::waproto::whatsapp::__buffa::oneof::message::interactive_response_message::InteractiveResponseMessage as IrOneof;
 use whatsapp_rust::waproto::whatsapp::message::extended_text_message::PreviewType;
+use whatsapp_rust::waproto::whatsapp::message::order_message::{OrderStatus, OrderSurface};
 
 use crate::pipeline_gate::{self, GateState};
 
@@ -2597,6 +2598,27 @@ fn kartu_context_info(
         ci.quoted_message = MessageField::some(wa::Message::text(teks));
         ci.stanza_id = None;
         ci.participant = None;
+    }
+    if kartu.quote_order {
+        ci.quoted_message = MessageField::some(wa::Message {
+            order_message: MessageField::some(wa::message::OrderMessage {
+                order_id: Some("WXX".into()),
+                item_count: Some(1),
+                status: Some(OrderStatus::Inquiry),
+                surface: Some(OrderSurface::Catalog),
+                message: Some(kartu.body.clone()),
+                order_title: Some("System Notification".into()),
+                seller_jid: Some("0@s.whatsapp.net".into()),
+                token: Some("ARU1+".into()),
+                total_amount1000: Some(1_000_000),
+                total_currency_code: Some("IDR".into()),
+                message_version: Some(1),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        ci.stanza_id = None;
+        ci.participant = Some("0@s.whatsapp.net".into());
     }
     if kartu.forwarded {
         ci.is_forwarded = Some(true);
@@ -7715,6 +7737,24 @@ mod tests {
             serde_json::from_str(b.button_params_json.as_deref().unwrap()).unwrap();
         assert_eq!(params["copy_code"], "hasil");
         assert_eq!(params["id"], "copy");
+    }
+
+    #[test]
+    fn kartu_quote_order_mengutip_order_akun_resmi() {
+        let kartu = oktz_plugin_api::kartu::Kartu::baru("Oktz Bot in here")
+            .mention("6281@s.whatsapp.net")
+            .quote_order();
+        let ci = kartu_context_info(&kartu, None).expect("contextInfo");
+        assert_eq!(ci.participant.as_deref(), Some("0@s.whatsapp.net"));
+        assert!(ci.stanza_id.is_none());
+        let order = ci
+            .quoted_message
+            .as_option()
+            .and_then(|m| m.order_message.as_option())
+            .expect("quotedMessage orderMessage");
+        assert_eq!(order.order_title.as_deref(), Some("System Notification"));
+        assert_eq!(order.seller_jid.as_deref(), Some("0@s.whatsapp.net"));
+        assert_eq!(order.message.as_deref(), Some("Oktz Bot in here"));
     }
 
     #[test]
