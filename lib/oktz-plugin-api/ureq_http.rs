@@ -611,7 +611,10 @@ mod tests {
             .collect();
         alamat.push("1.1.1.1:443".parse().unwrap());
         let hasil = alamat_publik_terbatas(alamat.into_iter());
-        assert_eq!(hasil, vec!["1.1.1.1:443".parse::<std::net::SocketAddr>().unwrap()]);
+        assert_eq!(
+            hasil,
+            vec!["1.1.1.1:443".parse::<std::net::SocketAddr>().unwrap()]
+        );
     }
 
     #[test]
