@@ -84,19 +84,15 @@ impl RateLimiter {
 
     /// Port `MemoryStorage.incrby(key, 1, durationSec)` → `(value, msBeforeNext)`.
     fn incr(&mut self, key: &str, now_ms: i64) -> (i64, i64) {
-        let live = self
-            .entries
-            .get(key)
-            .is_some_and(|e| e.expires_at_ms.saturating_sub(now_ms) > 0);
-        if live {
-            let entry = self.entries.get_mut(key).expect("dicek hidup");
+        if let Some(entry) = self.entries.get_mut(key)
+            && entry.expires_at_ms.saturating_sub(now_ms) > 0
+        {
             entry.value += 1;
-            (entry.value, entry.expires_at_ms.saturating_sub(now_ms))
-        } else {
-            // Entri hilang atau basi → jendela baru mulai dari 1.
-            let ms = self.set(key, 1, self.duration_ms, now_ms);
-            (1, ms)
+            return (entry.value, entry.expires_at_ms.saturating_sub(now_ms));
         }
+        // Entri hilang atau basi → jendela baru mulai dari 1.
+        let ms = self.set(key, 1, self.duration_ms, now_ms);
+        (1, ms)
     }
 
     fn ms_before_next(&self, key: &str, now_ms: i64) -> i64 {

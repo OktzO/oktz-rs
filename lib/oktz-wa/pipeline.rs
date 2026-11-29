@@ -3949,7 +3949,7 @@ impl PluginCtxSource {
         let mut roster = self
             .rosters
             .lock()
-            .expect("roster cache")
+            .unwrap_or_else(|e| e.into_inner())
             .get(&c.chat)
             .unwrap_or_default();
         // `db.getUser(p.jid)` per peserta — di JS tiap plugin yang mengiterasi
@@ -4002,7 +4002,7 @@ impl PluginCtxSource {
         let album = self
             .recent_media
             .lock()
-            .unwrap()
+            .unwrap_or_else(|e| e.into_inner())
             .get(&c.chat)
             .cloned()
             .unwrap_or_default();
@@ -5042,7 +5042,7 @@ impl Pipeline {
             .plugin_src
             .rosters
             .lock()
-            .expect("roster cache")
+            .unwrap_or_else(|e| e.into_inner())
             .get(chat)
         {
             return r;
@@ -5060,7 +5060,7 @@ impl Pipeline {
             self.plugin_src
                 .rosters
                 .lock()
-                .expect("roster cache")
+                .unwrap_or_else(|e| e.into_inner())
                 .put(chat, roster.clone());
         }
         roster
@@ -9836,6 +9836,44 @@ mod tests {
                 .get("120363@g.us")
                 .is_none(),
             "roster basi harus dibuang"
+        );
+    }
+
+    #[test]
+    fn mutex_racun_tidak_menggugurkan_fill() {
+        use std::panic::{catch_unwind, AssertUnwindSafe};
+        let src = plugin_src_with("{}");
+        let rosters = Arc::clone(&src.rosters);
+        let _ = catch_unwind(AssertUnwindSafe(|| {
+            let _g = rosters.lock().unwrap();
+            panic!("racun uji");
+        }));
+        let media = Arc::clone(&src.recent_media);
+        let _ = catch_unwind(AssertUnwindSafe(|| {
+            let _g = media.lock().unwrap();
+            panic!("racun uji");
+        }));
+        let mut c = Ctx::default();
+        assert!(
+            catch_unwind(AssertUnwindSafe(|| src.fill(&mut c))).is_ok(),
+            "fill tidak boleh panic pada mutex poisoned"
+        );
+    }
+
+    #[tokio::test]
+    async fn mutex_racun_tidak_menggugurkan_roster_of() {
+        use std::panic::{catch_unwind, AssertUnwindSafe};
+        let (p, _s) = pipeline_with("{}", Identity::default());
+        let rosters = Arc::clone(&p.plugin_src.rosters);
+        let _ = catch_unwind(AssertUnwindSafe(|| {
+            let _g = rosters.lock().unwrap();
+            panic!("racun uji");
+        }));
+        let p2 = Arc::clone(&p);
+        let h = tokio::spawn(async move { p2.roster_of(GROUP, true).await });
+        assert!(
+            h.await.is_ok(),
+            "roster_of tidak boleh panic pada mutex poisoned"
         );
     }
 
