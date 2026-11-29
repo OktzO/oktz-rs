@@ -145,7 +145,14 @@ const ASET = process.env.OKTZ_ASET || ASET_STATIS;
 //           penanda `oktz bot online` untuk deteksi Running panel.
 // v0.2.116 — log per-pesan `pesan inbound diproses` & `gate anti grup` turun ke
 //           level debug (default `info` bersih); lihat lagi dengan `OKTZ_LOG=debug`.
-export const VERSI_BIN = "v0.2.129";
+// v0.2.130 — welcome/goodbye: metadata gagal tidak membatalkan sapaan; gambar
+//           fallback PP peserta → `pp-kosong` (retry kalau PP gagal kirim);
+//           kegagalan kirim satu peserta tidak menghentikan peserta lain.
+// v0.2.131 — audit RAM/safety: durabilitas write-behind session + retry
+//           snapshot Turso, guard SSRF ureq (proxy env dinonaktifkan), restore
+//           artefak rollback aman, exp anti lost-update, redaksi data sensitif,
+//           patch advisory tokio/ureq/rustls, `.play2` hanya premium ke atas.
+export const VERSI_BIN = "v0.2.131";
 export function sha256(data) {
   return createHash("sha256").update(data).digest("hex");
 }
