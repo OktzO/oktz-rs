@@ -1091,6 +1091,7 @@ mod tests {
     use oktz_router::RouterContext;
 
     static SEQ_TEST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    static ENV_CREDS_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
     fn tmpfile(name: &str) -> PathBuf {
         let p = std::env::temp_dir().join(format!("oktz-bot-test-{name}.json"));
@@ -1138,6 +1139,7 @@ mod tests {
 
     #[tokio::test]
     async fn snapshot_session_copies_db_creds_ident_when_marker_matches() {
+        let _env = ENV_CREDS_LOCK.lock().await;
         use diesel::RunQueryDsl;
 
         let dir = std::env::temp_dir().join(format!(
@@ -1232,6 +1234,7 @@ mod tests {
 
     #[tokio::test]
     async fn snapshot_skip_kalau_db_hilang_dan_tidak_membuat_db_kosong() {
+        let _env = ENV_CREDS_LOCK.lock().await;
         // Sesi sudah di-purge: creds+marker masih, db sudah dipindah. Snapshot
         // tidak boleh membuat db kosong lalu menimpanya ke Turso.
         let dir = std::env::temp_dir().join(format!(
@@ -1285,6 +1288,7 @@ mod tests {
 
     #[tokio::test]
     async fn snapshot_session_skips_when_marker_mismatch_or_missing() {
+        let _env = ENV_CREDS_LOCK.lock().await;
         let dir = std::env::temp_dir().join(format!(
             "oktz-snapshot-skip-{}",
             SEQ_TEST.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
@@ -1461,13 +1465,13 @@ mod tests {
         assert!(!pairing::is_authenticated(&c));
     }
 
-    #[test]
-    fn production_path_reads_creds_from_env() {
+    #[tokio::test]
+    async fn production_path_reads_creds_from_env() {
+        let _env = ENV_CREDS_LOCK.lock().await;
         // `connect_device` memanggil `load_guard_creds(None)`, jadi cabang env
         // adalah satu-satunya yang dipakai jalur produksi. Diuji lewat env
         // sungguhan (bukan helper murni) supaya nama env-nya ikut terkunci —
         // kalau `CREDS_ENV` salah ketik, tes ini yang menangkapnya.
-        // Aman: tidak ada tes lain di workspace yang menyentuh var ini.
         let p = tmpfile("creds-env");
         std::fs::write(
             &p,
