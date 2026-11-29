@@ -5854,15 +5854,7 @@ impl Pipeline {
         // churn alokasi sebesar store untuk tiap pesan. Tunda di buffer,
         // `flush_exp` menuliskannya sekali; tulisnya write-behind 15 dtk.
         let user = self.ctx.user_entry(&caller.sender);
-        let old_exp = {
-            let g = self.exp_pending.lock().unwrap_or_else(|e| e.into_inner());
-            match g.get(&caller.sender) {
-                // Sudah tertunda: numpuk di atas nilai buffer, bukan nilai store
-                // yang basi (store belum ditulis sejak flush terakhir).
-                Some(&(exp, _, _)) => exp,
-                None => user.get("exp").and_then(Value::as_i64).unwrap_or(0),
-            }
-        };
+        let old_exp = self.exp_terkini(&caller.sender);
         if old_exp == -1 {
             return;
         }
@@ -5878,6 +5870,22 @@ impl Pipeline {
         }
         if new_level > old_level {
             self.kirim_notif_levelup(m, caller, &user, new_level).await;
+        }
+    }
+
+    /// Nilai exp yang menjadi dasar penambahan berikutnya. Lock buffer dipegang
+    /// saat membaca store supaya flush yang sedang menulis tidak bisa menyisip
+    /// di antara baca dan pakai (data race yang menghilangkan +15).
+    fn exp_terkini(&self, jid: &str) -> i64 {
+        let g = self.exp_pending.lock().unwrap_or_else(|e| e.into_inner());
+        match g.get(jid) {
+            Some(&(exp, _, _)) => exp,
+            None => self
+                .ctx
+                .user_entry(jid)
+                .get("exp")
+                .and_then(Value::as_i64)
+                .unwrap_or(0),
         }
     }
 
@@ -5910,13 +5918,11 @@ impl Pipeline {
 
     /// Tulis semua exp tertunda ke store. Dipanggil dari task berkala.
     pub async fn flush_exp(&self, now_ms: i64) {
-        let tertunda: Vec<(String, i64)> = {
-            let mut g = self.exp_pending.lock().unwrap_or_else(|e| e.into_inner());
-            if g.is_empty() {
-                return;
-            }
-            g.drain().map(|(jid, (exp, _, _))| (jid, exp)).collect()
-        };
+        let mut g = self.exp_pending.lock().unwrap_or_else(|e| e.into_inner());
+        if g.is_empty() {
+            return;
+        }
+        let tertunda: Vec<(String, i64)> = g.drain().map(|(jid, (exp, _, _))| (jid, exp)).collect();
         let mutations: Vec<oktz_plugin_api::Mutation> = tertunda
             .into_iter()
             .map(|(jid, exp)| oktz_plugin_api::Mutation::SetUser {
@@ -5932,7 +5938,6 @@ impl Pipeline {
                 }
                 _ => unreachable!("semua mutasi berasal dari loop di atas"),
             }) {
-                let mut g = self.exp_pending.lock().unwrap_or_else(|e| e.into_inner());
                 g.entry(jid).or_insert((exp, 0, 0));
             }
         }
@@ -12849,6 +12854,38 @@ mod tests {
 
         let user = p.ctx.user_entry(MEMBER);
         assert_eq!(user.get("exp").and_then(Value::as_i64), Some(-1));
+    }
+
+    #[tokio::test]
+    async fn exp_terkini_memakai_store_terbaru_saat_buffer_kosong() {
+        let (p, _s) = pipeline_exp(r#"{"users": {"628111": {"exp": 115}}}"#);
+        assert_eq!(
+            p.exp_terkini(MEMBER),
+            115,
+            "baca store, bukan snapshot basi"
+        );
+        p.exp_pending
+            .lock()
+            .unwrap()
+            .insert(MEMBER.to_string(), (200, 1, 2));
+        assert_eq!(p.exp_terkini(MEMBER), 200, "buffer tertunda lebih utama");
+    }
+
+    #[tokio::test]
+    async fn exp_dua_siklus_flush_tidak_menghilangkan_tambahan() {
+        let (p, _s) = pipeline_exp("{}");
+        let caller = Caller {
+            sender: MEMBER.to_string(),
+            chat: MEMBER.to_string(),
+            ..Default::default()
+        };
+        let m = inbound_n("halo", MEMBER, MEMBER, false);
+        for i in 0..2 {
+            p.tambah_exp_pesan(&m, &caller, "halo").await;
+            p.flush_exp(1_000 + i).await;
+        }
+        let user = p.ctx.user_entry(MEMBER);
+        assert_eq!(user.get("exp").and_then(Value::as_i64), Some(30));
     }
 
     /// `levelupNotif` default (tidak ada) → notifikasi level-up terkirim.
