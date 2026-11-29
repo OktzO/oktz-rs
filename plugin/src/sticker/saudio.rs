@@ -64,21 +64,29 @@ fn webp_beranimasi(data: &[u8]) -> bool {
 /// Tangga `(kanvas, quality, fps, detik)` kompres sound sticker. Rung pertama
 /// WAJIB 512 (kanvas penuh, sama seperti `.s`) supaya sticker tidak mengecil
 /// tanpa perlu; rung berikutnya hanya dipakai kalau byte masih di atas
-/// [`MAKS_ANIMASI`].
-const TANGGA_WEBP: [(u32, u32, u32, u32); 6] = [
+/// [`MAKS_ANIMASI`]. Enam rung awal menurunkan kanvas/kualitas dengan durasi
+/// penuh; sisanya menurunkan durasi sampai pasti muat, seperti bot JS
+/// (`duration -= 1` sampai WebP ≤ 1 MB). Tanpa ekor ini WebP 25 detik bisa
+/// tetap 1,2 MB dan WA menolak download stiker animasi.
+const TANGGA_WEBP: [(u32, u32, u32, u32); 12] = [
     (512, 60, 12, DURASI_ANIMASI),
     (512, 45, 12, DURASI_ANIMASI),
     (448, 45, 10, DURASI_ANIMASI),
     (384, 45, 10, DURASI_ANIMASI),
     (320, 40, 10, DURASI_ANIMASI),
     (256, 35, 8, DURASI_ANIMASI),
+    (256, 35, 8, 18),
+    (256, 30, 8, 12),
+    (256, 30, 8, 8),
+    (256, 25, 6, 5),
+    (256, 25, 6, 3),
+    (256, 20, 6, 1),
 ];
 
 /// Turunkan ukuran WebP animasi sampai di bawah [`MAKS_ANIMASI`]. Tangga mulai
 /// dari kanvas penuh 512 (bukan langsung 384) supaya sticker sound tidak
 /// mengecil tanpa perlu; rung pertama yang muat dipakai.
 fn kompres_webp(data: &[u8]) -> Result<Vec<u8>, String> {
-    let mut terakhir: Option<Vec<u8>> = None;
     let mut galat = String::from("tidak ada rung yang dicoba");
     for (size, quality, fps, detik) in TANGGA_WEBP {
         let keluar = oktz_plugin_api::nama_unik("oktz-saudio", "webp");
@@ -120,16 +128,12 @@ fn kompres_webp(data: &[u8]) -> Result<Vec<u8>, String> {
         let _ = std::fs::remove_file(&keluar);
         match hasil {
             Ok(bytes) if bytes.is_empty() => galat = "hasil kompres kosong".to_string(),
-            Ok(bytes) => {
-                if bytes.len() <= MAKS_ANIMASI {
-                    return Ok(bytes);
-                }
-                terakhir = Some(bytes);
-            }
+            Ok(bytes) if bytes.len() <= MAKS_ANIMASI => return Ok(bytes),
+            Ok(bytes) => galat = format!("masih {} KB", bytes.len() / 1024),
             Err(e) => galat = e,
         }
     }
-    terakhir.ok_or_else(|| format!("kompres webp gagal: {galat}"))
+    Err(format!("kompres webp gagal: {galat}"))
 }
 
 /// Pass-1 dan pass-2 encode Opus.
@@ -216,9 +220,15 @@ fn siapkan_stiker(ctx: &Ctx, data: &[u8], kind: &QuotedKind) -> Result<(Vec<u8>,
     let webp = tempel_metadata_stiker(&webp, &packname, &author, &EXIF_EMOJIS).unwrap_or(webp);
     let animasi = animasi || webp_beranimasi(&webp);
     if animasi && webp.len() > MAKS_ANIMASI {
-        let kecil = kompres_webp(&webp).unwrap_or(webp);
+        let kecil = kompres_webp(&webp)?;
         let kecil =
             tempel_metadata_stiker(&kecil, &packname, &author, &EXIF_EMOJIS).unwrap_or(kecil);
+        if kecil.len() > MAKS_ANIMASI {
+            return Err(format!(
+                "animasi masih terlalu besar ({} KB) setelah dikompres",
+                kecil.len() / 1024
+            ));
+        }
         return Ok((kecil, animasi));
     }
     Ok((webp, animasi))
@@ -395,10 +405,21 @@ mod tests {
     }
 
     #[test]
-    fn kompres_tidak_memotong_durasi_animasi() {
-        assert_eq!(DURASI_ANIMASI, 25);
+    fn kompres_punya_tangga_penyusut_durasi() {
+        assert_eq!(
+            TANGGA_WEBP[0].3, DURASI_ANIMASI,
+            "rung pertama tetap 25 detik"
+        );
+        let mut sebelumnya = u32::MAX;
         for (_, _, _, detik) in TANGGA_WEBP {
-            assert_eq!(detik, DURASI_ANIMASI);
+            assert!(detik > 0);
+            assert!(detik <= sebelumnya, "durasi tangga harus menurun");
+            sebelumnya = detik;
         }
+        let terakhir = TANGGA_WEBP.last().expect("tangga tidak kosong");
+        assert!(
+            terakhir.3 <= 2 && terakhir.0 <= 256,
+            "rung terakhir harus cukup kecil untuk menjamin WebP < 1 MB"
+        );
     }
 }
