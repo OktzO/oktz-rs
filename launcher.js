@@ -506,7 +506,7 @@ function bacaPenanda() {
 
 function simpanBinary(data) {
   mkdirSync(path.dirname(BIN), { recursive: true });
-  writeFileSync(BIN, data, { mode: 0o755 });
+  tulisAtomik(BIN, data, { mode: 0o755 });
   console.log(`[launcher] tersimpan ${BIN} (${data.length} byte)`);
 }
 
@@ -549,7 +549,7 @@ async function siapkanBinary() {
         continue;
       }
       simpanBinary(hasil.data);
-      if (BIN_UNDUHAN && hasil.tag) writeFileSync(PENANDA, `${hasil.tag}\n`);
+      if (BIN_UNDUHAN && hasil.tag) tulisAtomik(PENANDA, `${hasil.tag}\n`);
       return;
     }
     throw new Error("tidak ada aset binary di GitHub Release");
@@ -620,7 +620,7 @@ export async function pasangFfmpeg(
       // Checksum dari aset `.sha256` rilis (nama tanpa .gz, isi sudah
       // gunzip); cek gagal = pasang tetap (log saja).
       const sah = await verifikasiChecksum(aset.replace(/\.gz$/, ""), t, biner, fetchImpl);
-      writeFileSync(path.join(dir, nama), biner, { mode: 0o755 });
+      tulisAtomik(path.join(dir, nama), biner, { mode: 0o755 });
       console.log(
         `[launcher] ${nama} terpasang dari rilis${sah ? "" : " (checksum tidak terverifikasi)"}`
       );

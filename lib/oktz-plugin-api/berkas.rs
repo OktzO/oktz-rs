@@ -125,6 +125,22 @@ impl BerkasNyata {
     }
 }
 
+fn tulis_atomik(target: &Path, isi: &[u8]) -> std::io::Result<()> {
+    let unik = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let tmp = target.with_extension(format!("tmp-{}-{unik}", std::process::id()));
+    std::fs::write(&tmp, isi)?;
+    match std::fs::rename(&tmp, target) {
+        Ok(()) => Ok(()),
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp);
+            Err(e)
+        }
+    }
+}
+
 impl Berkas for BerkasNyata {
     fn ada(&self, jalur: &str) -> bool {
         match self.gabung(jalur) {
@@ -148,7 +164,7 @@ impl Berkas for BerkasNyata {
         if let Some(induk) = target.parent() {
             let _ = std::fs::create_dir_all(induk);
         }
-        std::fs::write(&target, isi).map_err(|e| format!("tulis {jalur} gagal: {e}"))
+        tulis_atomik(&target, isi).map_err(|e| format!("tulis {jalur} gagal: {e}"))
     }
 
     fn tulis_teks(&self, jalur: &str, isi: &str) -> Result<(), String> {
@@ -367,6 +383,24 @@ mod tests {
         ));
         std::fs::create_dir_all(&root).unwrap();
         (BerkasNyata::baru(&root), root)
+    }
+
+    #[test]
+    fn tulis_atomik_tidak_menyisakan_temp_dan_gagal_tanpa_merusak_target() {
+        let (b, root) = nyata_sementara();
+        b.tulis_teks("a.txt", "lama").unwrap();
+        b.tulis_teks("a.txt", "baru").unwrap();
+        assert_eq!(b.baca_teks("a.txt").unwrap(), "baru");
+
+        let target = root.join("folder");
+        std::fs::create_dir_all(&target).unwrap();
+        assert!(tulis_atomik(&target, b"isi").is_err());
+        let sisa: Vec<_> = std::fs::read_dir(&root)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(sisa.len(), 2, "temp gagal harus dibersihkan: {sisa:?}");
+        assert!(target.is_dir(), "target lama tidak boleh rusak");
     }
 
     #[test]
