@@ -2603,6 +2603,7 @@ fn kartu_context_info(
         ci.quoted_message = MessageField::some(wa::Message {
             order_message: MessageField::some(wa::message::OrderMessage {
                 order_id: Some("WXX".into()),
+                thumbnail: reply_variant::order_thumbnail(),
                 item_count: Some(1),
                 status: Some(OrderStatus::Inquiry),
                 surface: Some(OrderSurface::Catalog),

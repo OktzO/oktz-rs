@@ -865,6 +865,20 @@ fn srt_dir(root: &Path) -> PathBuf {
 /// permanen mengunci satu file seumur proses, cache TTL membuat gambar
 /// statis 30 menit — keduanya bikin tiap balasan tidak berganti gambar.
 pub fn thumbnail_bytes(root: &Path) -> Option<Vec<u8>> {
+    let bytes = baca_shuffle(root)?;
+    Some(match oktz_plugin_api::gambar::sharp(&bytes) {
+        Ok(g) => g.ubah_ukuran(300, 300).ke_jpeg(80).unwrap_or(bytes),
+        Err(_) => bytes,
+    })
+}
+
+/// Byte JPEG 300×300 untuk `jpegThumbnail` kutipan `orderMessage` menu Rubby
+/// (bentuk sama dengan thumbnail varian 5), dari folder shuffle cwd.
+pub fn order_thumbnail() -> Option<Vec<u8>> {
+    thumbnail_bytes(&std::env::current_dir().unwrap_or_default())
+}
+
+fn baca_shuffle(root: &Path) -> Option<Vec<u8>> {
     let dir = srt_dir(root);
     if let Ok(entries) = std::fs::read_dir(&dir) {
         let mut files: Vec<PathBuf> = entries
