@@ -458,6 +458,7 @@ impl PipelineWiring {
                 if let Err(e) = store.ensure_tables(&conn).await {
                     tracing::warn!(error = %e, "[turso] ensure_tables gagal saat flush");
                     self.ctx.mark_dirty_turso();
+                    self.kembalikan_tulisan_disk_session();
                     return;
                 }
                 if kotor && let Err(e) = self.ctx.flush_turso(&store, &conn).await {
@@ -478,6 +479,7 @@ impl PipelineWiring {
             Err(e) => {
                 tracing::warn!(error = %e, "[turso] koneksi flush gagal; dicoba lagi nanti");
                 self.ctx.mark_dirty_turso();
+                self.kembalikan_tulisan_disk_session();
             }
         }
     }
@@ -1407,6 +1409,71 @@ mod tests {
         assert!(
             wiring.ambil_tulisan_disk_session(),
             "snapshot gagal harus diulang"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn flush_connect_gagal_menandai_sesi_kotor_lagi() {
+        let dir = std::env::temp_dir().join(format!(
+            "oktz-retry-connect-{}",
+            SEQ_TEST.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(dir.join("wa")).unwrap();
+        std::fs::write(dir.join("settings.json"), "{}").unwrap();
+        std::fs::write(dir.join("wa").join("oktz-run.db"), "db").unwrap();
+        let wiring = wiring_from(&dir.join("settings.json"), Vec::<String>::new(), "bot").unwrap();
+        let store = oktz_store::turso::TursoStore::bare(":::".into(), "token".into());
+        *wiring
+            .turso
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some((store, std::time::Duration::from_secs(1)));
+
+        assert!(wiring.ambil_tulisan_disk_session());
+        assert!(!wiring.ambil_tulisan_disk_session());
+        wiring.ctx.mark_dirty_turso();
+        wiring.flush_once_turso().await;
+        assert!(
+            wiring.ambil_tulisan_disk_session(),
+            "koneksi gagal harus mengulang snapshot"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn flush_ensure_gagal_menandai_sesi_kotor_lagi() {
+        let dir = std::env::temp_dir().join(format!(
+            "oktz-retry-ensure-{}",
+            SEQ_TEST.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(dir.join("wa")).unwrap();
+        std::fs::write(dir.join("settings.json"), "{}").unwrap();
+        std::fs::write(dir.join("wa").join("oktz-run.db"), "db").unwrap();
+        let wiring = wiring_from(&dir.join("settings.json"), Vec::<String>::new(), "bot").unwrap();
+        let db = libsql::Builder::new_local(":memory:").build().await.unwrap();
+        let conn = db.connect().unwrap();
+        conn.authorizer(Some(std::sync::Arc::new(|ctx: &libsql::AuthContext<'_>| {
+            if matches!(ctx.action, libsql::AuthAction::CreateTable { .. }) {
+                libsql::Authorization::Deny
+            } else {
+                libsql::Authorization::Allow
+            }
+        })))
+        .unwrap();
+        let store = oktz_store::turso::TursoStore::with_conn(conn);
+        assert!(store.ensure_tables(&store.connect().await.unwrap()).await.is_err());
+        *wiring
+            .turso
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some((store, std::time::Duration::from_secs(1)));
+
+        assert!(wiring.ambil_tulisan_disk_session());
+        assert!(!wiring.ambil_tulisan_disk_session());
+        wiring.ctx.mark_dirty_turso();
+        wiring.flush_once_turso().await;
+        assert!(
+            wiring.ambil_tulisan_disk_session(),
+            "ensure_tables gagal harus mengulang snapshot"
         );
         std::fs::remove_dir_all(&dir).ok();
     }
