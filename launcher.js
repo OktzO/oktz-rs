@@ -21,6 +21,7 @@ import {
   constants,
   existsSync,
   mkdirSync,
+  copyFileSync,
   readFileSync,
   realpathSync,
   renameSync,
@@ -397,6 +398,61 @@ export function tulisAtomik(tujuan, isi, opsi = {}) {
   }
 }
 
+let SEQ_CADANGAN = 0;
+
+/**
+ * Tulis artefak restore dengan cadangan: gagal di tengah memulihkan hanya
+ * berkas yang sudah disentuh, dan tidak pernah menyentuh db yang dilewati.
+ */
+export function tulisArtefakPulihkan({
+  credsPath,
+  credsRaw,
+  dbPath,
+  dbBytes,
+  markerPath,
+  ident,
+  timpaDb,
+  tulis = tulisAtomik,
+}) {
+  const target = [];
+  if (dbBytes && timpaDb) target.push([dbPath, dbBytes]);
+  target.push([credsPath, credsRaw]);
+  if (dbBytes && ident && timpaDb) target.push([markerPath, ident]);
+
+  const cadangan = [];
+  const diterapkan = [];
+  try {
+    mkdirSync(path.dirname(credsPath), { recursive: true });
+    mkdirSync(path.dirname(dbPath), { recursive: true });
+    for (const [tujuan, isi] of target) {
+      if (existsSync(tujuan)) {
+        const cad = `${tujuan}.cadangan-${process.pid}-${SEQ_CADANGAN++}`;
+        copyFileSync(tujuan, cad);
+        cadangan.push([tujuan, cad]);
+      }
+      tulis(tujuan, isi, { mode: 0o600 });
+      diterapkan.push(tujuan);
+    }
+  } catch (e) {
+    for (const tujuan of diterapkan.reverse()) {
+      try {
+        rmSync(tujuan, { force: true });
+      } catch {}
+    }
+    for (const [tujuan, cad] of cadangan.reverse()) {
+      try {
+        renameSync(cad, tujuan);
+      } catch {}
+    }
+    throw e;
+  }
+  for (const [, cad] of cadangan) {
+    try {
+      rmSync(cad, { force: true });
+    } catch {}
+  }
+}
+
 /** Path db sesi: `OKTZ_DB_DIR` (relatif `akar`) atau `database/wa/oktz-run.db`. */
 export function pathDbSession(akar) {
   return path.join(
@@ -409,9 +465,9 @@ export function pathDbSession(akar) {
  * Pulihkan sesi dari Turso: snapshot utuh `session_state` scope `main` —
  * creds.json + db SQLite (gzip+base64) + marker `.ident`.
  *
- * Urutan tulis wajib: db → creds → marker. Gagal di tengah = hapus semua,
- * jangan setengah-setengah (setengah creds tanpa db membuat bot jalan dengan
- * ratchet kosong → Bad Mac).
+ * Urutan tulis wajib: db → creds → marker. Gagal di tengah memulihkan hanya
+ * berkas yang sudah ditimpa (setengah creds tanpa db membuat bot jalan dengan
+ * ratchet kosong → Bad Mac). Db lokal yang sengaja dilewati tidak dihapus.
  *
  * @returns {Promise<string|null>} null = sukses; throw = gagal total.
  */
@@ -457,22 +513,17 @@ async function pulihkanTurso(creds, turso) {
   } catch {}
   const timpaDb = patutTimpaDb(updatedAt, mtimeDbLokal);
 
-  const bersihkan = () => {
-    for (const p of [creds, dbPath, markerPath]) {
-      try {
-        rmSync(p, { force: true });
-      } catch {}
-    }
-  };
-
   try {
-    mkdirSync(path.dirname(creds), { recursive: true });
-    mkdirSync(path.dirname(dbPath), { recursive: true });
-    if (dbBytes && timpaDb) tulisAtomik(dbPath, dbBytes, { mode: 0o600 });
-    tulisAtomik(creds, credsRaw, { mode: 0o600 });
-    if (dbBytes && ident && timpaDb) tulisAtomik(markerPath, ident, { mode: 0o600 });
+    tulisArtefakPulihkan({
+      credsPath: creds,
+      credsRaw,
+      dbPath,
+      dbBytes,
+      markerPath,
+      ident,
+      timpaDb,
+    });
   } catch (e) {
-    bersihkan();
     throw new Error(`tulis artefak sesi gagal: ${e.message}`);
   }
   return null;

@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import * as launcher from "./launcher.js";
 import {
   existsSync,
   mkdtempSync,
@@ -242,6 +243,110 @@ test("pasangFfmpeg lanjut tanpa crash walau unduh gagal", async () => {
     };
     await pasangFfmpeg("v9.9.9", f, dir);
     assert.equal(existsSync(path.join(dir, "ffmpeg")), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("restore gagal di creds tidak menghapus db lokal yang dilewati", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "oktz-restore-skip-"));
+  try {
+    const creds = path.join(dir, "creds.json");
+    const dbPath = path.join(dir, "oktz-run.db");
+    const marker = `${dbPath}.ident`;
+    writeFileSync(creds, "creds-lama");
+    writeFileSync(dbPath, "db-lokal");
+    writeFileSync(marker, "ident-lama");
+    const tulis = (tujuan, isi, opsi) => {
+      if (tujuan === creds) throw new Error("disk penuh");
+      tulisAtomik(tujuan, isi, opsi);
+    };
+    assert.throws(
+      () =>
+        launcher.tulisArtefakPulihkan({
+          credsPath: creds,
+          credsRaw: "creds-baru",
+          dbPath,
+          dbBytes: Buffer.from("db-baru"),
+          markerPath: marker,
+          ident: "ident-baru",
+          timpaDb: false,
+          tulis,
+        }),
+      /disk penuh/
+    );
+    assert.equal(readFileSync(dbPath, "utf8"), "db-lokal");
+    assert.equal(readFileSync(marker, "utf8"), "ident-lama");
+    assert.equal(readFileSync(creds, "utf8"), "creds-lama");
+    assert.deepEqual(readdirSync(dir).sort(), [
+      "creds.json",
+      "oktz-run.db",
+      "oktz-run.db.ident",
+    ]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("restore gagal di tengah memulihkan artefak yang sudah ditimpa", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "oktz-restore-rollback-"));
+  try {
+    const creds = path.join(dir, "creds.json");
+    const dbPath = path.join(dir, "oktz-run.db");
+    const marker = `${dbPath}.ident`;
+    writeFileSync(creds, "creds-lama");
+    writeFileSync(dbPath, "db-lokal");
+    writeFileSync(marker, "ident-lama");
+    const tulis = (tujuan, isi, opsi) => {
+      if (tujuan === creds) throw new Error("disk penuh");
+      tulisAtomik(tujuan, isi, opsi);
+    };
+    assert.throws(
+      () =>
+        launcher.tulisArtefakPulihkan({
+          credsPath: creds,
+          credsRaw: "creds-baru",
+          dbPath,
+          dbBytes: Buffer.from("db-baru"),
+          markerPath: marker,
+          ident: "ident-baru",
+          timpaDb: true,
+          tulis,
+        }),
+      /disk penuh/
+    );
+    assert.equal(readFileSync(dbPath, "utf8"), "db-lokal");
+    assert.equal(readFileSync(marker, "utf8"), "ident-lama");
+    assert.equal(readFileSync(creds, "utf8"), "creds-lama");
+    assert.deepEqual(readdirSync(dir).sort(), [
+      "creds.json",
+      "oktz-run.db",
+      "oktz-run.db.ident",
+    ]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("restore berhasil menimpa hanya artefak yang ditentukan", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "oktz-restore-ok-"));
+  try {
+    const creds = path.join(dir, "creds.json");
+    const dbPath = path.join(dir, "oktz-run.db");
+    const marker = `${dbPath}.ident`;
+    writeFileSync(dbPath, "db-lokal");
+    launcher.tulisArtefakPulihkan({
+      credsPath: creds,
+      credsRaw: "creds-baru",
+      dbPath,
+      dbBytes: Buffer.from("db-baru"),
+      markerPath: marker,
+      ident: "ident-baru",
+      timpaDb: false,
+    });
+    assert.equal(readFileSync(creds, "utf8"), "creds-baru");
+    assert.equal(readFileSync(dbPath, "utf8"), "db-lokal");
+    assert.equal(existsSync(marker), false);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
