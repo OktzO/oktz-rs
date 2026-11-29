@@ -7,6 +7,7 @@ import { spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -20,7 +21,9 @@ import {
   ambilAset,
   ambilVersiTerbaru,
   pasangFfmpeg,
+  patutTimpaDb,
   tagDariUrl,
+  tulisAtomik,
   urlAset,
   versiCocok,
 } from "./launcher.js";
@@ -224,6 +227,31 @@ test("pasangFfmpeg lanjut tanpa crash walau unduh gagal", async () => {
     };
     await pasangFfmpeg("v9.9.9", f, dir);
     assert.equal(existsSync(path.join(dir, "ffmpeg")), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("patutTimpaDb menolak snapshot remote yang lebih tua dari db lokal", () => {
+  assert.equal(patutTimpaDb("1000", null), true, "tanpa db lokal → restore");
+  assert.equal(patutTimpaDb("1000", 1000), true, "waktu sama → restore");
+  assert.equal(patutTimpaDb("2000", 1000), true, "remote lebih baru → restore");
+  assert.equal(patutTimpaDb("500", 1000), false, "lokal lebih baru → jangan timpa");
+  assert.equal(patutTimpaDb("bukan-angka", 1000), true, "updated_at rusak → fallback aman");
+});
+
+test("tulisAtomik mengganti berkas tanpa menyisakan berkas sementara", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "oktz-atomik-"));
+  try {
+    const target = path.join(dir, "creds.json");
+    writeFileSync(target, "lama");
+    tulisAtomik(target, "baru", { mode: 0o600 });
+    assert.equal(readFileSync(target, "utf8"), "baru");
+    assert.deepEqual(
+      readdirSync(dir).filter((n) => n !== "creds.json"),
+      [],
+      "temp harus hilang setelah rename"
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

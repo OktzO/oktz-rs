@@ -472,6 +472,7 @@ impl PipelineWiring {
                     && let Err(e) = snapshot_session_to_turso(&store, &conn, &db_path).await
                 {
                     tracing::warn!(error = %e, "[turso] snapshot session gagal; dicoba lagi nanti");
+                    self.kembalikan_tulisan_disk_session();
                 }
             }
             Err(e) => {
@@ -479,6 +480,13 @@ impl PipelineWiring {
                 self.ctx.mark_dirty_turso();
             }
         }
+    }
+
+    fn kembalikan_tulisan_disk_session(&self) {
+        *self
+            .session_mtime_terakhir
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = None;
     }
 
     /// Mtime db session berubah sejak cek terakhir? Simpan mtime terakhir
@@ -1312,6 +1320,31 @@ mod tests {
             wiring.session_db_path(),
             Some(dir.join("wa").join("oktz-run.db"))
         );
+    }
+
+    #[test]
+    fn snapshot_gagal_menandai_sesi_kotor_lagi() {
+        let dir = std::env::temp_dir().join(format!(
+            "oktz-retry-{}",
+            SEQ_TEST.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("wa")).unwrap();
+        std::fs::write(dir.join("settings.json"), "{}").unwrap();
+        std::fs::write(dir.join("wa").join("oktz-run.db"), "db").unwrap();
+        let wiring = wiring_from(&dir.join("settings.json"), Vec::<String>::new(), "bot").unwrap();
+
+        assert!(
+            wiring.ambil_tulisan_disk_session(),
+            "tulisan pertama terdeteksi"
+        );
+        assert!(!wiring.ambil_tulisan_disk_session(), "mtime sudah tercatat");
+        wiring.kembalikan_tulisan_disk_session();
+        assert!(
+            wiring.ambil_tulisan_disk_session(),
+            "snapshot gagal harus diulang"
+        );
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

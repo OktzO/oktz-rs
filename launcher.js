@@ -370,6 +370,33 @@ export function restoreTursoDiizinkan({ credsSiap, markerLogout, tursoAktif }) {
   return Boolean(tursoAktif);
 }
 
+/**
+ * Snapshot remote hanya boleh menimpa db lokal kalau tidak lebih tua.
+ * `updated_at` Turso dan mtime lokal sama-sama epoch milliseconds.
+ */
+export function patutTimpaDb(updatedAt, mtimeLokalMs) {
+  const remote = Number(updatedAt);
+  if (!Number.isFinite(remote)) return true;
+  if (mtimeLokalMs === null || mtimeLokalMs === undefined) return true;
+  const lokal = Number(mtimeLokalMs);
+  if (!Number.isFinite(lokal)) return true;
+  return remote >= lokal;
+}
+
+/** Tulis berkas lewat temp unik lalu rename: kill di tengah tidak menyisakan file terpotong. */
+export function tulisAtomik(tujuan, isi, opsi = {}) {
+  const tmp = `${tujuan}.${process.pid}.${Math.random().toString(16).slice(2)}.tmp`;
+  try {
+    writeFileSync(tmp, isi, opsi);
+    renameSync(tmp, tujuan);
+  } catch (e) {
+    try {
+      rmSync(tmp, { force: true });
+    } catch {}
+    throw e;
+  }
+}
+
 /** Path db sesi: `OKTZ_DB_DIR` (relatif `akar`) atau `database/wa/oktz-run.db`. */
 export function pathDbSession(akar) {
   return path.join(
@@ -393,12 +420,12 @@ async function pulihkanTurso(creds, turso) {
   const rows = await tursoQuery(
     endpoint,
     turso.token,
-    "SELECT creds, db, ident FROM session_state WHERE scope = ?",
+    "SELECT creds, db, ident, updated_at FROM session_state WHERE scope = ?",
     ["main"]
   );
   if (rows.length === 0) throw new Error("session_state kosong (scope main)");
 
-  const { creds: credsRaw, db: dbB64, ident } = rows[0];
+  const { creds: credsRaw, db: dbB64, ident, updated_at: updatedAt } = rows[0];
   let c;
   try {
     c = JSON.parse(credsRaw);
@@ -424,6 +451,11 @@ async function pulihkanTurso(creds, turso) {
   // OKTZ_DB_DIR atau database/wa/oktz-run.db (src/main.rs::run).
   const dbPath = pathDbSession(AKAR);
   const markerPath = pathMarker(dbPath);
+  let mtimeDbLokal = null;
+  try {
+    mtimeDbLokal = statSync(dbPath).mtimeMs;
+  } catch {}
+  const timpaDb = patutTimpaDb(updatedAt, mtimeDbLokal);
 
   const bersihkan = () => {
     for (const p of [creds, dbPath, markerPath]) {
@@ -436,9 +468,9 @@ async function pulihkanTurso(creds, turso) {
   try {
     mkdirSync(path.dirname(creds), { recursive: true });
     mkdirSync(path.dirname(dbPath), { recursive: true });
-    if (dbBytes) writeFileSync(dbPath, dbBytes, { mode: 0o600 });
-    writeFileSync(creds, credsRaw, { mode: 0o600 });
-    if (dbBytes && ident) writeFileSync(markerPath, ident, { mode: 0o600 });
+    if (dbBytes && timpaDb) tulisAtomik(dbPath, dbBytes, { mode: 0o600 });
+    tulisAtomik(creds, credsRaw, { mode: 0o600 });
+    if (dbBytes && ident && timpaDb) tulisAtomik(markerPath, ident, { mode: 0o600 });
   } catch (e) {
     bersihkan();
     throw new Error(`tulis artefak sesi gagal: ${e.message}`);
