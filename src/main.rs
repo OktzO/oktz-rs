@@ -727,6 +727,37 @@ mod tests {
     /// Tanpa pemasangan ini, restart biasa tidak pernah menulis snapshot Turso
     /// dan restore selalu menemukan `session_state` kosong.
     #[test]
+    fn play2_ditolak_untuk_user_biasa() {
+        use oktz_router::permission::{Caller, DenyReason, PermissionInput, UserState, check};
+        let p = oktz_plugin_api::find("play2").unwrap();
+        let input = PermissionInput {
+            meta: &p.meta,
+            now_ms: 0,
+            capprem: None,
+            group: None,
+        };
+        let user = UserState::default();
+        let biasa = Caller {
+            command: "play2".into(),
+            ..Default::default()
+        };
+        assert_eq!(check(&biasa, &user, &input), Err(DenyReason::PremiumOnly));
+
+        for caller in [
+            Caller {
+                is_premium: true,
+                ..biasa.clone()
+            },
+            Caller {
+                is_owner: true,
+                ..biasa
+            },
+        ] {
+            assert!(check(&caller, &user, &input).is_ok());
+        }
+    }
+
+    #[test]
     fn metrik_memori_menampilkan_tren_dan_allocated() {
         let s = format_metrik(90_000, 95_000, 42 * 1024);
         assert!(s.contains("rss 95000 kB"), "{s}");

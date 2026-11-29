@@ -1299,7 +1299,7 @@ fn proses(ctx: &Ctx, text: &str, kompres: Kompresor) -> Result<Reply, String> {
     is_group = false,
     is_private = false,
     is_owner = false,
-    is_premium = false,
+    is_premium = true,
     is_admin = false,
     is_bot_admin = false
 )]
@@ -1547,7 +1547,7 @@ mod tests {
         assert_eq!(p.meta.cooldown, 15);
         assert_eq!(p.meta.energi, 1);
         assert!(!p.meta.is_group && !p.meta.is_private);
-        assert!(!p.meta.is_owner && !p.meta.is_premium);
+        assert!(!p.meta.is_owner && p.meta.is_premium);
     }
 
     #[test]
