@@ -18,5 +18,7 @@
   "sys.nsfw_disabled": "🔞 Fitur NSFW belum aktif di grup ini! Admin, ketik *.nsfw on* dulu ya (｡•ˇ‸ˇ•｡)",
   "sys.partner_only": "🤝 *Partner Only!* Fitur ini cuma buat partner bot. Yare yare... (￣ω￣)",
   "sys.error_template": "☢ Ehhh~ command `{prefix}{command}` lagi ada kendala, {pushName}\nB-bukan karena kamu salah kok... coba lagi nanti ya (˃̣̣̥ᯅ˂̣̣̥)\n\n_Jika masalah berlanjut, hubungi owner bot_",
-  "sys.test_id_only": "hanya indonesia"
+  "sys.test_id_only": "hanya indonesia",
+  "sys.afk": "💤 *ʙᴏᴛ sᴇᴅᴀɴɢ ᴀꜰᴋ*\n\n╭┈┈⬡「 📋 *ɪɴꜰᴏ* 」\n┃ 📝 ᴀʟᴀsᴀɴ: `{reason}`\n┃ ⏱️ sᴇᴊᴀᴋ: `{durasi}` yang lalu\n╰┈┈⬡\n\n> Bot tidak bisa menerima perintah saat ini\n> Mohon tunggu sampai owner mengaktifkan kembali",
+  "sys.only_group": "🔒 *Akses Ditolak*\n\nMaaf, saat ini bot kami hanya bisa diakses dan digunakan secara eksklusif di Grup Utama (*{name}*).\n\nSilakan bergabung ke grup utama kami melalui tautan berikut:\n🔗 {link}\n\nSetelah bergabung, Anda bebas menggunakan semua fitur bot. Terima kasih!"
 }

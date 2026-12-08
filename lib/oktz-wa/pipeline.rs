@@ -3250,39 +3250,39 @@ pub(crate) fn text_message(
 /// `middleware.js:167-171`. Alasan dan durasi datang dari `DenyMode::Afk`
 /// — teks tanpa keduanya bukan kalimat yang sama dengan yang produksi.
 pub fn afk_text(reason: &str, elapsed_ms: i64) -> String {
-    format!(
-        "💤 *ʙᴏᴛ sᴇᴅᴀɴɢ ᴀꜰᴋ*\n\n\
-╭┈┈⬡「 📋 *ɪɴꜰᴏ* 」\n\
-┃ 📝 ᴀʟᴀsᴀɴ: `{reason}`\n\
-┃ ⏱️ sᴇᴊᴀᴋ: `{}` yang lalu\n\
-╰┈┈⬡\n\n\
-> Bot tidak bisa menerima perintah saat ini\n\
-> Mohon tunggu sampai owner mengaktifkan kembali",
-        oktz_router::mode::format_afk_duration(elapsed_ms)
-    )
+    afk_text_lang(oktz_core::i18n::DEFAULT_LANG, reason, elapsed_ms)
+}
+
+pub fn afk_text_lang(lang: &str, reason: &str, elapsed_ms: i64) -> String {
+    let durasi = oktz_router::mode::format_afk_duration(elapsed_ms);
+    let tpl = oktz_core::i18n::text(lang, oktz_core::i18n::keys::SYS_AFK);
+    oktz_core::i18n::fill(&tpl, &[("reason", reason), ("durasi", &durasi)])
 }
 
 /// `middleware.js:182-186`.
 pub fn only_this_group_text(name: &str, link: &str) -> String {
-    format!(
-        "🔒 *Akses Ditolak*\n\n\
-Maaf, saat ini bot kami hanya bisa diakses dan digunakan secara eksklusif di Grup Utama (*{name}*).\n\n\
-Silakan bergabung ke grup utama kami melalui tautan berikut:\n\
-🔗 {link}\n\n\
-Setelah bergabung, Anda bebas menggunakan semua fitur bot. Terima kasih!"
-    )
+    only_this_group_text_lang(oktz_core::i18n::DEFAULT_LANG, name, link)
+}
+
+pub fn only_this_group_text_lang(lang: &str, name: &str, link: &str) -> String {
+    let tpl = oktz_core::i18n::text(lang, oktz_core::i18n::keys::SYS_ONLY_GROUP);
+    oktz_core::i18n::fill(&tpl, &[("name", name), ("link", link)])
 }
 
 /// `Decision` → balasan yang dikirim.
 pub fn decision_to_reply(d: &Decision) -> Reply {
+    decision_to_reply_lang(d, oktz_core::i18n::DEFAULT_LANG)
+}
+
+pub fn decision_to_reply_lang(d: &Decision, lang: &str) -> Reply {
     match d {
         Decision::Handled(r) => r.clone(),
         Decision::DeniedPermission(msg) | Decision::DeniedGroupMode(msg) => Reply::text(msg),
         Decision::DeniedMode(DenyMode::Afk { reason, elapsed_ms }) => {
-            Reply::text(afk_text(reason, *elapsed_ms))
+            Reply::text(afk_text_lang(lang, reason, *elapsed_ms))
         }
         Decision::DeniedMode(DenyMode::OnlyThisGroup { name, link }) => {
-            Reply::text(only_this_group_text(name, link))
+            Reply::text(only_this_group_text_lang(lang, name, link))
         }
         // `middleware.js:200-202` self-group dan `middleware.js:177-178` onlyGc/
         // onlyPc menolak tanpa pesan; `DenyMode::Silent` juga tidak membawa teks.
@@ -3726,11 +3726,6 @@ pub fn extract_body(m: &wa::Message) -> Option<String> {
 // =============================================================================
 // 7. Pipeline
 // =============================================================================
-
-/// `config.messages?.energiExceeded || "⚡ Energi habis!"` (`handler.js:1879`).
-/// Tidak datang dari store, jadi constant — `config.messages` tidak ada di
-/// `oktz_core::Config`.
-const ENERGI_EXCEEDED: &str = "⚡ Energi habis!";
 
 /// `MessageKey` untuk pesan inbound — port `MessageContext::message_key`
 /// (`whatsapp-rust/src/bot.rs:172-182`).
@@ -5835,7 +5830,11 @@ impl Pipeline {
                 self.gates
                     .charge_energi(&caller, meta, &energi, &self.cap_energi_overrides());
             if !energy.allowed {
-                let reply = Reply::text(ENERGI_EXCEEDED);
+                let teks = oktz_core::i18n::text(
+                    &self.ctx.lang_for(&caller.chat),
+                    oktz_core::i18n::keys::SYS_ENERGI_DENIED,
+                );
+                let reply = Reply::text(&*teks);
                 let target = reply_target(m, &caller.sender);
                 if let Some(rendered) = self.render_with_reply_variant(&reply, &target)? {
                     self.deliver(&caller.chat, rendered).await?;
@@ -5868,7 +5867,7 @@ impl Pipeline {
             // Baca+reset tanda panik plugin — jendela antar route sempit,
             // salah label ✕ hanya kosmetik (lihat ponytail di PLUGIN_GAGAL).
             let plugin_gagal = PLUGIN_GAGAL.swap(false, std::sync::atomic::Ordering::Relaxed);
-            let reply = decision_to_reply(&decision);
+            let reply = decision_to_reply_lang(&decision, &self.ctx.lang_for(&caller.chat));
 
             // --- Tulis mutasi SEBELUM balasan dikirim --------------------
             // Plugin JS melakukan `db.save()` lalu `m.reply(...)`, jadi
@@ -6036,18 +6035,20 @@ impl Pipeline {
         } else {
             caller.push_name.clone()
         };
-        let tpl = {
-            let t = self.plugin_src.config.error_template.as_str();
-            if t.is_empty() {
-                "☢ Ehhh~ command `{prefix}{command}` lagi ada kendala, {pushName}\nB-bukan karena kamu salah kok... coba lagi nanti ya (˃̣̣̥ᯅ˂̣̣̥)\n\n_Jika masalah berlanjut, hubungi owner bot_"
-            } else {
-                t
-            }
+        let lang = self.ctx.lang_for(&caller.chat);
+        let tpl = if self.plugin_src.config.error_template.is_empty() {
+            oktz_core::i18n::text(&lang, oktz_core::i18n::keys::SYS_ERROR_TEMPLATE)
+        } else {
+            std::sync::Arc::from(self.plugin_src.config.error_template.as_str())
         };
-        let text = tpl
-            .replace("{prefix}", &prefix)
-            .replace("{command}", &command)
-            .replace("{pushName}", &push_name);
+        let text = oktz_core::i18n::fill(
+            &tpl,
+            &[
+                ("prefix", &prefix),
+                ("command", &command),
+                ("pushName", &push_name),
+            ],
+        );
         let reply = Reply::text(text);
         let target = reply_target(m, &caller.sender);
         match self.render_with_reply_variant(&reply, &target) {
@@ -7634,6 +7635,32 @@ mod tests {
                 .iter()
                 .any(|t| t.contains("kendala") || t.contains("error")),
             "pesan error template harus terkirim, dapat: {texts:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn error_template_uses_the_group_language() {
+        let s = Arc::new(RecordingSender::default());
+        let plugin = TestPlugin::with_reply(Reply::TextQuotedPrevious { text: "x".into() });
+        let p = Arc::new(
+            Pipeline::new(
+                StoreContext::new(store_with(
+                    "err-template-en",
+                    r#"{"groups": {"120363@g.us": {"lang": "en"}}}"#,
+                )),
+                s.clone(),
+                BOT,
+                ParseOptions::default(),
+            )
+            .with_identity(Identity::default())
+            .with_plugin_lookup(plugin.lookup()),
+        );
+        let m = inbound(".apa", MEMBER, "120363@g.us", true, "ERREN");
+        run_one_for_test(&p, m).await;
+        let texts = s.texts();
+        assert!(
+            texts.iter().any(|t| t.contains("hit a problem")),
+            "harus teks Inggris, dapat: {texts:?}"
         );
     }
 
@@ -11294,6 +11321,23 @@ mod tests {
     // --- Gate 5: energi -----------------------------------------------
 
     #[tokio::test]
+    async fn energy_denied_message_uses_the_group_language() {
+        let plug = TestPlugin::new(0, 0, false);
+        let (p, s) = dm(
+            &plug,
+            r#"{"groups": {"120363@g.us": {"lang": "en"}}, "settings": {"capenergi": {"gatetest": 5}}}"#,
+            poor(),
+        );
+        let m = inbound(".gatetest halo", MEMBER, "120363@g.us", true, "ENGEN");
+        assert_eq!(p.process(&m, 1_000).await.unwrap(), Outcome::EnergiDenied);
+        assert!(
+            s.texts().iter().any(|t| t.contains("Out of energy")),
+            "harus teks Inggris, dapat {:?}",
+            s.texts()
+        );
+    }
+
+    #[tokio::test]
     async fn insufficient_energi_is_denied_and_not_charged() {
         // `capenergi` memberi `.gatetest` biaya 5; tier default 1 → kurang.
         let plug = TestPlugin::new(0, 0, false);
@@ -11310,7 +11354,7 @@ mod tests {
         assert_eq!(plug.calls(), 0, "plugin TIDAK boleh jalan tanpa energi");
         assert_eq!(
             s.texts(),
-            vec![format!("{MEMBER}: {ENERGI_EXCEEDED}")],
+            vec![format!("{MEMBER}: ⚡ Energi habis!")],
             "user diberi tahu, dan tidak ada balasan plugin"
         );
         // Saldo tetap 1: gate menolak SEBELUM memotong (`handler.js:1879-1880`

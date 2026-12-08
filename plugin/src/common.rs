@@ -938,38 +938,40 @@ pub(crate) fn scrub_nama_berkas(nama: &str) -> String {
 /// Keterbatasan: fallback ini tsundere, beda dari template versi awal (lihat catatan
 /// `oktz_core::config::Messages`).
 pub(crate) fn error_template(ctx: &oktz_plugin_api::Ctx) -> String {
-    let tpl = ctx.config().error_template.as_str();
-    let tpl = if tpl.is_empty() {
-        "☢ Ehhh~ command `{prefix}{command}` lagi ada kendala, {pushName}\n\
-         B-bukan karena kamu salah kok... coba lagi nanti ya (˃̣̣̥ᯅ˂̣̣̥)\n\n\
-         _Jika masalah berlanjut, hubungi owner bot_"
+    let tpl = if ctx.config().error_template.is_empty() {
+        ctx.tr(oktz_core::i18n::keys::SYS_ERROR_TEMPLATE)
     } else {
-        tpl
+        std::sync::Arc::from(ctx.config().error_template.as_str())
     };
 
-    tpl.replace(
-        "{prefix}",
-        if ctx.prefix.is_empty() {
-            "."
-        } else {
-            &ctx.prefix
-        },
-    )
-    .replace(
-        "{command}",
-        if ctx.command.is_empty() {
-            "?"
-        } else {
-            &ctx.command
-        },
-    )
-    .replace(
-        "{pushName}",
-        if ctx.push_name.is_empty() {
-            "User"
-        } else {
-            &ctx.push_name
-        },
+    oktz_core::i18n::fill(
+        &tpl,
+        &[
+            (
+                "prefix",
+                if ctx.prefix.is_empty() {
+                    "."
+                } else {
+                    &ctx.prefix
+                },
+            ),
+            (
+                "command",
+                if ctx.command.is_empty() {
+                    "?"
+                } else {
+                    &ctx.command
+                },
+            ),
+            (
+                "pushName",
+                if ctx.push_name.is_empty() {
+                    "User"
+                } else {
+                    &ctx.push_name
+                },
+            ),
+        ],
     )
 }
 

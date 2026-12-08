@@ -17,5 +17,7 @@
   "sys.rpg_disabled": "⚔️ RPG is disabled by this group's admin! Ask them to enable it (¬⤙¬ )",
   "sys.nsfw_disabled": "🔞 NSFW is not enabled in this group! Admin, type *.nsfw on* first (｡•ˇ‸ˇ•｡)",
   "sys.partner_only": "🤝 *Partner Only!* This feature is for bot partners only. Yare yare... (￣ω￣)",
-  "sys.error_template": "☢ Ehhh~ command `{prefix}{command}` hit a problem, {pushName}\nI-it's not your fault... try again later (˃̣̣̥ᯅ˂̣̣̥)\n\n_If it keeps happening, contact the bot owner_"
+  "sys.error_template": "☢ Ehhh~ command `{prefix}{command}` hit a problem, {pushName}\nI-it's not your fault... try again later (˃̣̣̥ᯅ˂̣̣̥)\n\n_If it keeps happening, contact the bot owner_",
+  "sys.afk": "💤 *ʙᴏᴛ ɪꜱ ᴀꜰᴋ*\n\n╭┈┈⬡「 📋 *ɪɴꜰᴏ* 」\n┃ 📝 ʀᴇᴀꜱᴏɴ: `{reason}`\n┃ ⏱️ ꜱɪɴᴄᴇ: `{durasi}` ago\n╰┈┈⬡\n\n> The bot cannot accept commands right now\n> Please wait until the owner enables it again",
+  "sys.only_group": "🔒 *Access Denied*\n\nSorry, the bot is currently available exclusively in our Main Group (*{name}*).\n\nPlease join our main group via the link below:\n🔗 {link}\n\nOnce you join, you can use all bot features. Thank you!"
 }

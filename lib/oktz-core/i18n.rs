@@ -23,6 +23,8 @@ pub mod keys {
     pub const SYS_NSFW_DISABLED: &str = "sys.nsfw_disabled";
     pub const SYS_PARTNER_ONLY: &str = "sys.partner_only";
     pub const SYS_ERROR_TEMPLATE: &str = "sys.error_template";
+    pub const SYS_AFK: &str = "sys.afk";
+    pub const SYS_ONLY_GROUP: &str = "sys.only_group";
 }
 
 pub const DEFAULT_LANG: &str = "id";

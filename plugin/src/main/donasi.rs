@@ -240,6 +240,7 @@ mod tests {
             digitalocean: Default::default(),
             api_keys: Default::default(),
             error_template: String::new(),
+            ..Default::default()
         }
     }
 

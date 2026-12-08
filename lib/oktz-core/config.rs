@@ -372,11 +372,9 @@ impl Runtime {
                 name: Env::get_or("SALURAN_NAME", &saluran_defaults.name),
                 link: Env::get_or("SALURAN_LINK", &saluran_defaults.link),
             },
-            // Nilai `config.js:153` apa adanya, kecuali env override.
-            error_template: Env::get_or(
-                "ERROR_TEMPLATE",
-                "☢ Ehhh~ command `{prefix}{command}` lagi ada kendala, {pushName}\nB-bukan karena kamu salah kok... coba lagi nanti ya (˃̣̣̥ᯅ˂̣̣̥)\n\n_Jika masalah berlanjut, hubungi owner bot_",
-            ),
+            // Kosong = pipeline/plugin memakai `sys.error_template` dari
+            // katalog bahasa aktif.
+            error_template: Env::get_or("ERROR_TEMPLATE", ""),
             digitalocean: DigitalOcean {
                 token: Env::get_or("DIGITALOCEAN_TOKEN", ""),
                 region: d("sgp1"),
