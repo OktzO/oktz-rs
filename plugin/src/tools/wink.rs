@@ -1,6 +1,6 @@
 //! Tingkatkan video lewat `oktz_scraper::wink::wink_enhance`.
 
-use oktz_plugin_api::{Ctx, IncomingKind, MediaError, MediaSource, Reply, plugin};
+use oktz_plugin_api::{Ctx, IncomingKind, MediaError, MediaSource, Reply, ffmpeg, plugin};
 use oktz_scraper::wink::{Rencana, plan_poll_budget, wink_enhance};
 
 const MAX_BYTES: u64 = 50 * 1024 * 1024;
@@ -8,6 +8,37 @@ const MAX_BYTES: u64 = 50 * 1024 * 1024;
 const HELP: &str = "✨ *ᴡɪɴᴋ ᴠɪᴅᴇᴏ ᴇɴʜᴀɴᴄᴇʀ*\n\n> Bikin video buram jadi *Ultra HD* pakai AI Wink!\n\n*Cara pakai:*\n> Kirim/reply video lalu caption `.wink`\n\n⚠️ _Fitur Premium, proses estimasi 1-4 menit._";
 const GAGAL_UNDUH: &str = "❌ *GAGAL*\n\nVideonya gagal diunduh, coba kirim ulang ya!";
 const TERLALU_BESAR: &str = "❌ *FILE TERLALU BESAR*\n\nMaksimal *50MB*";
+
+/// Wink sekarang menolak tamu ("user id kosong"). Kalau API gagal, naikkan
+/// resolusi lokal dengan ffmpeg supaya fitur tetap berguna.
+fn tingkatkan_lokal(video: &[u8]) -> Option<Vec<u8>> {
+    ffmpeg::jalankan_dengan_masukan(
+        &[
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-i",
+            "pipe:0",
+            "-vf",
+            "scale=iw*2:ih*2:flags=lanczos,unsharp=5:5:1.0:5:5:0.0",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "fast",
+            "-crf",
+            "23",
+            "-c:a",
+            "copy",
+            "-f",
+            "mp4",
+            "pipe:1",
+        ],
+        video,
+    )
+    .ok()
+    .filter(|b| !b.is_empty())
+}
 
 fn ambil_video(ctx: &Ctx) -> Option<Result<Vec<u8>, MediaError>> {
     if let Some(q) = ctx.quoted()
@@ -67,6 +98,12 @@ pub(crate) fn wink_dengan_rencana(ctx: Ctx, rencana: &Rencana) -> Reply {
             let pesan = e.message;
             if pesan.contains("tidak selesai") {
                 Reply::text("⏱️ *ᴘʀᴏsᴇs ᴋᴇʜᴀʟᴜ ᴛɪᴍᴇ ɴᴏᴜᴛ*\n\n> Wink tidak selesai dalam batas waktu, jadi tidak ada hasil yang bisa dikirim.\n> Energi kakak tidak terbuang percuma. Coba lagi dengan video yang lebih pendek ya.").with_reaction("❌")
+            } else if let Some(lokal) = tingkatkan_lokal(&buffer) {
+                Reply::video(
+                    MediaSource::bytes(lokal).with_mimetype("video/mp4"),
+                    "✨ *ᴇɴʜᴀɴᴄᴇ sᴇʟᴇsᴀɪ!*\n\n> Video sudah dinaikkan resolusinya. Kalau hasil AI sedang sibuk, versi lokal ini tetap bisa dipakai ya.",
+                )
+                .with_reaction("✅")
             } else {
                 let potong: String = pesan.chars().take(160).collect();
                 Reply::text(format!(

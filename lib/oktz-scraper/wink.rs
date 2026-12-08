@@ -221,6 +221,18 @@ fn uuid_v4() -> String {
     )
 }
 
+/// Penanda tamu `_sm`/`gnum` yang diterima API. UUID biasa membuat
+/// `delivery` gagal dengan "user id kosong"; pola 15-15-8-6-15 hex ini yang
+/// dipakai situs Wink.
+fn guest_id() -> String {
+    let mut rng = rand::rng();
+    let mut hex = |n: usize| -> String {
+        let bytes: Vec<u8> = (0..n).map(|_| rng.random()).collect();
+        bytes.iter().map(|b| format!("{b:02x}")).collect::<String>()[..n].to_string()
+    };
+    format!("{}-{}-{}-{}-{}", hex(15), hex(15), hex(8), hex(6), hex(15))
+}
+
 /// `makeTrace()` (`wink.js:93-95`).
 fn make_trace() -> String {
     let mut rng = rand::rng();
@@ -535,7 +547,7 @@ pub fn wait_transcode(
             .map(js_str)
             .find(|s| !s.is_empty())
             .unwrap_or_default();
-        let transcoded = [
+        let eksplisit = [
             &data["video_transcoded"],
             &data["transcoded_video"],
             &data["transcoded_url"],
@@ -546,8 +558,17 @@ pub fn wait_transcode(
         .find(|s| !s.is_empty())
         .unwrap_or_default();
 
+        // API baru hanya mengisi `video` dan `status: 2` saat transcode selesai.
+        let dari_status =
+            eksplisit.is_empty() && data.get("status").and_then(Value::as_i64) == Some(2);
+        let transcoded = if dari_status {
+            video.clone()
+        } else {
+            eksplisit
+        };
+
         if is_usable_url(&transcoded) && transcoded != fallback_source_url {
-            let sumber = if video.is_empty() {
+            let sumber = if dari_status || video.is_empty() {
                 fallback_source_url.to_string()
             } else {
                 video
@@ -728,7 +749,7 @@ pub fn wink_enhance(
     }
     let bawaan = format!("wink-{}", uuid_v4());
     let nama = safe_temp_name(nama_berkas.unwrap_or(&bawaan));
-    let gnum = uuid_v4();
+    let gnum = guest_id();
     // `path.parse(filePath).name` — `safe_temp_name` selalu berakhiran `.mp4`.
     let stem = nama[..nama.len() - 4].to_string();
     let task_name = format!("Enhancer-Ultra HD-{stem}");
@@ -893,6 +914,37 @@ mod tests {
         assert_eq!(safe_temp_name("video.MP4"), "video.mp4");
         let panjang = safe_temp_name(&"x".repeat(200));
         assert_eq!(panjang.chars().count(), 84, "dipotong 80 + `.mp4`");
+    }
+
+    #[test]
+    fn guest_id_berpola_15_15_8_6_15() {
+        let g = guest_id();
+        let bagian: Vec<&str> = g.split('-').collect();
+        assert_eq!(bagian.len(), 5);
+        let panjang = [15, 15, 8, 6, 15];
+        for (b, n) in bagian.iter().zip(panjang) {
+            assert_eq!(b.len(), n);
+            assert!(b.bytes().all(|c| c.is_ascii_hexdigit()));
+        }
+    }
+
+    #[test]
+    fn transcode_api_baru_selesai_dengan_status_dua_dan_field_video() {
+        let http = Stub::baru(&[(
+            "video_trans_query",
+            200,
+            r#"{"code":0,"data":{"status":2,"video":"https://cdn/ultra.mp4"}}"#,
+        )]);
+        let hasil = wait_transcode(
+            http.as_ref(),
+            "G",
+            "T1",
+            "https://cdn/asli.mp4",
+            &tanpa_jeda(),
+        )
+        .unwrap();
+        assert_eq!(hasil["video_transcoded"], "https://cdn/ultra.mp4");
+        assert_eq!(hasil["source_url"], "https://cdn/asli.mp4");
     }
 
     #[test]

@@ -6,14 +6,13 @@
 
 use oktz_plugin_api::registry::{IncomingKind, MultipartPart};
 use oktz_plugin_api::{Ctx, EXIF_EMOJIS, HttpCall, MediaSource, Reply, StickerOpsi, plugin};
-use serde_json::Value;
 
 use crate::tools::phisingataubukan::encode_uri_component;
 
 /// Kartu pakai saat tidak ada gambar.
 pub(crate) fn pakai(prefix: &str, command: &str) -> String {
     format!(
-        "😂 *ᴍᴇᴍᴇ sᴛɪᴄᴋᴇʀ*\n\n> Reply atau kirim gambar/sticker dengan caption\n\n`Contoh: {prefix}{command} Top|Bottom`"
+        "😂 *ᴍᴇᴍᴇ sᴛɪᴄᴋᴇʀ*\n\n> Reply atau kirim gambar/sticker/video dengan caption\n\n`Contoh: {prefix}{command} Top|Bottom`"
     )
 }
 
@@ -52,23 +51,66 @@ pub(crate) fn url_meme(top: &str, bottom: &str, background: &str) -> String {
     )
 }
 
-/// Unggah ke Telegraph; balikannya `src` absolut.
-pub(crate) fn url_telegraph(body: &Value) -> Option<String> {
-    let src = body
-        .get(0)
-        .and_then(|v| v.get("src"))
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())?;
-    Some(format!("https://telegra.ph{src}"))
+fn ada_media(ctx: &Ctx) -> bool {
+    ctx.is_media_kind(IncomingKind::Image)
+        || ctx.is_media_kind(IncomingKind::Sticker)
+        || ctx.is_media_kind(IncomingKind::Video)
+        || ctx
+            .quoted()
+            .is_some_and(|q| q.kind.is_image() || q.kind.is_sticker() || q.kind.is_video())
 }
 
-/// Konversi gambar ke PNG — padanan `.png()` sharp. Kalau gagal, byte asli
-/// dipakai apa adanya.
+/// Unggah ke Nekohime; Telegraph sudah menolak upload (`400 Unknown error`).
+fn unggah_gambar(ctx: &Ctx, png: Vec<u8>) -> Option<String> {
+    let res = ctx
+        .http
+        .call(
+            &HttpCall::post("https://cdn.nekohime.site/upload").multipart(vec![
+                MultipartPart::file("file", "meme.png", png).with_mimetype("image/png"),
+            ]),
+        )
+        .ok()?;
+    let body = res.json()?;
+    let files = body.get("files")?;
+    let url = if files.is_array() {
+        files.get(0)?.get("url")
+    } else {
+        files.get("url")
+    }?;
+    let url = url.as_str().filter(|s| !s.is_empty())?;
+    Some(url.to_string())
+}
+
+/// Konversi gambar/video ke PNG. Sticker animasi dan video butuh frame
+/// pertama lewat ffmpeg; kalau keduanya gagal, byte asli dipakai apa adanya.
 fn ke_png(media: &[u8]) -> Vec<u8> {
-    match oktz_plugin_api::gambar::sharp(media) {
-        Ok(gambar) => gambar.ke_png().unwrap_or_else(|_| media.to_vec()),
-        Err(_) => media.to_vec(),
+    if let Ok(gambar) = oktz_plugin_api::gambar::sharp(media)
+        && let Ok(png) = gambar.ke_png()
+    {
+        return png;
     }
+    oktz_plugin_api::ffmpeg::jalankan_dengan_masukan(
+        &[
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-i",
+            "pipe:0",
+            "-frames:v",
+            "1",
+            "-vf",
+            "scale=512:512:force_original_aspect_ratio=decrease",
+            "-f",
+            "image2pipe",
+            "-vcodec",
+            "png",
+            "pipe:1",
+        ],
+        media,
+    )
+    .ok()
+    .filter(|b| !b.is_empty())
+    .unwrap_or_else(|| media.to_vec())
 }
 
 #[plugin(
@@ -88,13 +130,7 @@ fn ke_png(media: &[u8]) -> Vec<u8> {
     is_bot_admin = false
 )]
 pub fn smeme(ctx: Ctx) -> Reply {
-    // Guard gambar/sticker.
-    let ada_gambar = ctx.is_media_kind(IncomingKind::Image)
-        || ctx.is_media_kind(IncomingKind::Sticker)
-        || ctx
-            .quoted()
-            .is_some_and(|q| q.kind.is_image() || q.kind.is_sticker());
-    if !ada_gambar {
+    if !ada_media(&ctx) {
         return Reply::text(pakai(&ctx.prefix, &ctx.command));
     }
 
@@ -123,18 +159,7 @@ pub fn smeme(ctx: Ctx) -> Reply {
         return Reply::text(GAGAL_UNDUH).with_reaction("❌");
     };
 
-    // Unggah ke Telegraph.
-    let png = ke_png(&media);
-    let Ok(res) = ctx
-        .http
-        .call(&HttpCall::post("https://telegra.ph/upload").multipart(vec![
-            MultipartPart::file("file", "meme.png", png).with_mimetype("image/png"),
-        ]))
-    else {
-        return Reply::text(GAGAL_UPLOAD).with_reaction("❌");
-    };
-    let body = res.json().unwrap_or(Value::Null);
-    let Some(background) = url_telegraph(&body) else {
+    let Some(background) = unggah_gambar(&ctx, ke_png(&media)) else {
         return Reply::text(GAGAL_UPLOAD).with_reaction("❌");
     };
 
@@ -179,6 +204,7 @@ mod tests {
         HttpBody, HttpError, HttpGet, HttpResponse, IncomingMedia, MediaError, MediaFetch,
         MediaOrigin,
     };
+    use serde_json::Value;
     use std::sync::{Arc, Mutex};
 
     const ME: &str = "628111@s.whatsapp.net";
@@ -238,11 +264,14 @@ mod tests {
                     message: "offline".into(),
                 });
             }
-            if req.url.contains("telegra.ph") {
+            if req.url.contains("nekohime.site") {
                 return Ok(HttpResponse {
                     status: 200,
                     body: HttpBody::Bytes {
-                        data: Arc::from(br#"[{"src":"/file/abc.jpg"}]"#.to_vec()),
+                        data: Arc::from(
+                            br#"{"files":[{"url":"https://cdn.nekohime.site/file/abc.png"}]}"#
+                                .to_vec(),
+                        ),
                         mimetype: None,
                     },
                     headers: vec![],
@@ -295,7 +324,7 @@ mod tests {
     fn output_sama_dengan_js() {
         assert_eq!(
             pakai(".", "smeme"),
-            "😂 *ᴍᴇᴍᴇ sᴛɪᴄᴋᴇʀ*\n\n> Reply atau kirim gambar/sticker dengan caption\n\n`Contoh: .smeme Top|Bottom`"
+            "😂 *ᴍᴇᴍᴇ sᴛɪᴄᴋᴇʀ*\n\n> Reply atau kirim gambar/sticker/video dengan caption\n\n`Contoh: .smeme Top|Bottom`"
         );
         assert_eq!(
             format_salah(".", "smeme"),
@@ -355,6 +384,28 @@ mod tests {
     }
 
     #[test]
+    fn video_dan_sticker_diterima_sebagai_media() {
+        let mut video = ctx_of(Stub::baru(), false, &["a|b"]);
+        video.media = Some(IncomingMedia {
+            kind: IncomingKind::Video,
+            mimetype: Some("video/mp4".into()),
+            file_name: None,
+            caption: String::new(),
+        });
+        assert!(ada_media(&video));
+
+        let mut stiker = ctx_of(Stub::baru(), false, &["a|b"]);
+        stiker.media = Some(IncomingMedia {
+            kind: IncomingKind::Sticker,
+            mimetype: Some("image/webp".into()),
+            file_name: None,
+            caption: String::new(),
+        });
+        assert!(ada_media(&stiker));
+        assert!(!ada_media(&ctx_of(Stub::baru(), false, &["a|b"])));
+    }
+
+    #[test]
     fn format_tanpa_pipes_menampilkan_pesan_format() {
         let r = smeme(ctx_of(Stub::baru(), true, &["niat"]));
         assert_eq!(teks(&r), format_salah(".", "smeme"));
@@ -410,13 +461,14 @@ mod tests {
                 unimplemented!()
             }
             fn call(&self, req: &HttpCall) -> Result<HttpResponse, HttpError> {
-                // POST = upload Telegraph; GET memegen bisa "membawa"
-                // telegra.ph di query background — bedakan per method.
-                if req.url.starts_with("https://telegra.ph") {
+                if req.url.starts_with("https://cdn.nekohime.site") {
                     return Ok(HttpResponse {
                         status: 200,
                         body: HttpBody::Bytes {
-                            data: Arc::from(br#"[{"src":"/file/abc.jpg"}]"#.to_vec()),
+                            data: Arc::from(
+                                br#"{"files":[{"url":"https://cdn.nekohime.site/file/abc.png"}]}"#
+                                    .to_vec(),
+                            ),
                             mimetype: None,
                         },
                         headers: vec![],
