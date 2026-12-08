@@ -1560,6 +1560,25 @@ impl Ctx {
         f(entry);
     }
 
+    /// Hapus satu field dari objek JSON di bawah `key` secara atomik.
+    /// Jika objek menjadi kosong (atau bukan objek), key wadah ikut dihapus
+    /// supaya tidak menyisakan `{}` atau `null` menggantung di RAM.
+    pub fn session_remove_field(&self, key: &str, field: &str) -> Option<Value> {
+        let mut guard = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
+        let (removed, remove_container) = match guard.get_mut(key) {
+            Some(Value::Object(map)) => {
+                let removed = map.remove(field);
+                (removed, map.is_empty())
+            }
+            Some(_) => (None, true),
+            None => return None,
+        };
+        if remove_container {
+            guard.remove(key);
+        }
+        removed
+    }
+
     /// Nomor saja dari jid (`628123@s.whatsapp.net` → `628123`), untuk seed
     /// acak plugin `cek*` yang hanya butuh angka.
     pub fn sender_number(&self) -> &str {
@@ -1762,16 +1781,59 @@ pub fn run_answer_handlers(ctx: &Ctx) -> Option<Reply> {
 /// utuh, bukan cuma [`Mutex`] biasa.
 pub type SessionStore = Arc<std::sync::Mutex<HashMap<String, Value>>>;
 
-const MAKS_SESI: usize = 10_000;
+const MAKS_SESI: usize = 4_096;
+const AFK_NOTIFY_TTL_MS: i64 = 3_600_000;
+const KUNCI_WADAH_TERLINDUNGI: [&str; 4] = [
+    "gameSessions",
+    "absensi",
+    "tictactoeGames",
+    "suitGames",
+];
 
 fn batasi_sesi(g: &mut HashMap<String, Value>) {
     if g.len() < MAKS_SESI {
         return;
     }
-    let buang = g.len().saturating_sub(MAKS_SESI) + 1;
-    let kunci: Vec<String> = g.keys().take(buang).cloned().collect();
-    for k in kunci {
-        g.remove(&k);
+    // 1. Bersihkan notifikasi AFK kedaluwarsa lebih dulu.
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64);
+    g.retain(|k, v| {
+        if k.starts_with("afk_notify:")
+            && let Some(ts) = v.as_i64()
+        {
+            return now_ms.saturating_sub(ts) < AFK_NOTIFY_TTL_MS;
+        }
+        true
+    });
+    // 2. Jika masih penuh, prioritaskan buang tombstone `Value::Null` seperlunya.
+    if g.len() >= MAKS_SESI {
+        let buang = g.len().saturating_sub(MAKS_SESI) + 1;
+        let kunci_null: Vec<String> = g
+            .iter()
+            .filter(|(k, v)| v.is_null() && !KUNCI_WADAH_TERLINDUNGI.contains(&k.as_str()))
+            .take(buang)
+            .map(|(k, _)| k.clone())
+            .collect();
+        for k in kunci_null {
+            g.remove(&k);
+        }
+    }
+    // 3. Jika masih penuh, buang key non-wadah agar game aktif tidak terhapus massal.
+    if g.len() >= MAKS_SESI {
+        let buang = g.len().saturating_sub(MAKS_SESI) + 1;
+        let kunci: Vec<String> = g
+            .keys()
+            .filter(|k| !KUNCI_WADAH_TERLINDUNGI.contains(&k.as_str()))
+            .take(buang)
+            .cloned()
+            .collect();
+        for k in kunci {
+            g.remove(&k);
+        }
+    }
+    if g.capacity() > MAKS_SESI * 2 && g.len() < MAKS_SESI / 2 {
+        g.shrink_to_fit();
     }
 }
 

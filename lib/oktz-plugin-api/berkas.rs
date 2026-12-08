@@ -125,13 +125,23 @@ impl BerkasNyata {
     }
 }
 
+static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 fn tulis_atomik(target: &Path, isi: &[u8]) -> std::io::Result<()> {
-    let unik = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
-    let tmp = target.with_extension(format!("tmp-{}-{unik}", std::process::id()));
-    std::fs::write(&tmp, isi)?;
+    let seq = TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let nama_asal = target
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("berkas");
+    let nama_tmp = format!(".{nama_asal}.tmp-{}-{seq}", std::process::id());
+    let tmp = match target.parent() {
+        Some(induk) if !induk.as_os_str().is_empty() => induk.join(nama_tmp),
+        _ => PathBuf::from(nama_tmp),
+    };
+    if let Err(e) = std::fs::write(&tmp, isi) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
     match std::fs::rename(&tmp, target) {
         Ok(()) => Ok(()),
         Err(e) => {

@@ -6073,6 +6073,9 @@ impl DeviceStore for SqliteStore {
                             .execute(conn)?;
                     }
                 }
+                // Release unused SQLite page-cache / scratch heap pages back to
+                // the process allocator (jemalloc) on long-lived connections.
+                let _ = diesel::sql_query("PRAGMA shrink_memory;").execute(conn);
                 Ok(())
             })
         })

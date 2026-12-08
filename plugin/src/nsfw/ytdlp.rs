@@ -187,10 +187,15 @@ fn jalankan_ke_berkas(
 
 #[cfg(unix)]
 fn hentikan(anak: &mut std::process::Child) {
-    // SAFETY: child dibuat dengan process_group(0), jadi -pid menunjuk grup
-    // proses milik child itu sendiri.
-    unsafe {
-        libc::kill(-(anak.id() as libc::pid_t), libc::SIGKILL);
+    // SAFETY: child dibuat dengan process_group(0). Guard `pid > 0` menjamin
+    // `-pid` selalu negatif valid (< -1 atau == -pid), sehingga tidak pernah
+    // mengirim SIGKILL ke grup proses bot sendiri (0) atau semua proses user (-1).
+    if let Ok(pid) = libc::pid_t::try_from(anak.id())
+        && pid > 0
+    {
+        unsafe {
+            libc::kill(-pid, libc::SIGKILL);
+        }
     }
     let _ = anak.kill();
     let _ = anak.wait();

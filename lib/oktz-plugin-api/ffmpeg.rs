@@ -171,23 +171,110 @@ fn parse_durasi_ffmpeg(teks: &str) -> Option<f64> {
     Some(jam * 3600.0 + menit * 60.0 + detik)
 }
 
+const FFMPEG_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+const MAX_FFMPEG_STDOUT: u64 = 50 * 1024 * 1024;
+const MAX_FFMPEG_STDERR: u64 = 1024 * 1024;
+
+fn baca_terbatas<R: std::io::Read>(mut sumber: R, batas: u64) -> (Vec<u8>, bool) {
+    use std::io::Read as _;
+    let mut buf = Vec::new();
+    let _ = sumber.by_ref().take(batas.saturating_add(1)).read_to_end(&mut buf);
+    let melebihi = (buf.len() as u64) > batas;
+    if melebihi {
+        buf.truncate(batas as usize);
+    }
+    (buf, melebihi)
+}
+
+fn tunggu_terbatas(
+    mut anak: std::process::Child,
+    masukan: Option<&[u8]>,
+    ambil_stdout: bool,
+) -> Result<Vec<u8>, String> {
+    let stdin = anak.stdin.take();
+    let stdout = anak.stdout.take();
+    let stderr = anak.stderr.take();
+
+    std::thread::scope(|s| {
+        let penulis = match (masukan, stdin) {
+            (Some(bytes), Some(mut pipe)) => Some(s.spawn(move || {
+                let _ = pipe.write_all(bytes);
+            })),
+            _ => None,
+        };
+
+        let pembaca_out = stdout.map(|out| {
+            s.spawn(move || {
+                if ambil_stdout {
+                    baca_terbatas(out, MAX_FFMPEG_STDOUT)
+                } else {
+                    (Vec::new(), false)
+                }
+            })
+        });
+        let pembaca_err = stderr.map(|err| s.spawn(move || baca_terbatas(err, MAX_FFMPEG_STDERR)));
+
+        let mulai = std::time::Instant::now();
+        let mut timeout = false;
+        let status = loop {
+            match anak.try_wait() {
+                Ok(Some(st)) => break Ok(st),
+                Ok(None) => {
+                    if mulai.elapsed() >= FFMPEG_TIMEOUT {
+                        timeout = true;
+                        let _ = anak.kill();
+                        let _ = anak.wait();
+                        break Err("ffmpeg timeout (melebihi 60 detik)".to_string());
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                Err(e) => {
+                    let _ = anak.kill();
+                    let _ = anak.wait();
+                    break Err(format!("gagal menunggu ffmpeg: {e}"));
+                }
+            }
+        };
+
+        if let Some(t) = penulis {
+            let _ = t.join();
+        }
+        let (out_bytes, out_melebihi) = pembaca_out
+            .and_then(|t| t.join().ok())
+            .unwrap_or_default();
+        let (err_bytes, _) = pembaca_err
+            .and_then(|t| t.join().ok())
+            .unwrap_or_default();
+
+        if timeout {
+            return Err("ffmpeg timeout (melebihi 60 detik)".to_string());
+        }
+        let st = status?;
+        if out_melebihi {
+            return Err("keluaran ffmpeg melebihi batas 50 MiB".to_string());
+        }
+        if st.success() {
+            Ok(out_bytes)
+        } else {
+            Err(String::from_utf8_lossy(&err_bytes).into_owned())
+        }
+    })
+}
+
 /// Jalankan ffmpeg dengan argumen mentah, kembalikan stdout biner.
 /// `Err` memuat stderr supaya bisa ditampilkan seperti JS.
 pub fn jalankan(argumen: &[&str]) -> Result<Vec<u8>, String> {
     let _permit = ffmpeg_acquire();
     let biner = jalur_ffmpeg().unwrap_or_else(|| PathBuf::from("ffmpeg"));
-    let keluaran = Command::new(&biner)
+    let anak = Command::new(&biner)
         .args(argumen)
+        .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
-        .output()
+        .spawn()
         .map_err(|e| format!("gagal menjalankan ffmpeg: {e}"))?;
 
-    if keluaran.status.success() {
-        Ok(keluaran.stdout)
-    } else {
-        Err(String::from_utf8_lossy(&keluaran.stderr).to_string())
-    }
+    tunggu_terbatas(anak, None, true)
 }
 
 /// Sama seperti `jalankan`, tapi stdin diisi `masukan` (ffmpeg baca dari `pipe:0`).
@@ -199,7 +286,7 @@ pub fn jalankan(argumen: &[&str]) -> Result<Vec<u8>, String> {
 pub fn jalankan_dengan_masukan(argumen: &[&str], masukan: &[u8]) -> Result<Vec<u8>, String> {
     let _permit = ffmpeg_acquire();
     let biner = jalur_ffmpeg().unwrap_or_else(|| PathBuf::from("ffmpeg"));
-    let mut anak = Command::new(&biner)
+    let anak = Command::new(&biner)
         .args(argumen)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
@@ -207,30 +294,7 @@ pub fn jalankan_dengan_masukan(argumen: &[&str], masukan: &[u8]) -> Result<Vec<u
         .spawn()
         .map_err(|e| format!("gagal menjalankan ffmpeg: {e}"))?;
 
-    let mut stdin = anak
-        .stdin
-        .take()
-        .ok_or_else(|| "tidak bisa membuka stdin ffmpeg".to_string())?;
-
-    // `wait_with_output` menutup stdout/stderr sampai habis; penulis stdin
-    // berjalan bersamaan supaya ffmpeg tidak tertahan di salah satu ujung.
-    let keluaran = std::thread::scope(move |s| {
-        let penulis = s.spawn(move || {
-            // Broken pipe = ffmpeg sudah berhenti; stderr yang menentukan hasil.
-            let _ = stdin.write_all(masukan);
-            drop(stdin);
-        });
-        let hasil = anak.wait_with_output();
-        penulis.join().ok();
-        hasil
-    })
-    .map_err(|e| format!("gagal menunggu ffmpeg: {e}"))?;
-
-    if keluaran.status.success() {
-        Ok(keluaran.stdout)
-    } else {
-        Err(String::from_utf8_lossy(&keluaran.stderr).to_string())
-    }
+    tunggu_terbatas(anak, Some(masukan), true)
 }
 
 /// `-y -i <masuk> ...` dengan keluaran ditulis ke `keluar` (berkas terakhir
@@ -238,18 +302,15 @@ pub fn jalankan_dengan_masukan(argumen: &[&str], masukan: &[u8]) -> Result<Vec<u
 pub fn jalankan_ke_berkas(argumen: &[&str]) -> Result<(), String> {
     let _permit = ffmpeg_acquire();
     let biner = jalur_ffmpeg().unwrap_or_else(|| PathBuf::from("ffmpeg"));
-    let keluaran = Command::new(&biner)
+    let anak = Command::new(&biner)
         .args(argumen)
+        .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped())
-        .output()
+        .spawn()
         .map_err(|e| format!("gagal menjalankan ffmpeg: {e}"))?;
 
-    if keluaran.status.success() {
-        Ok(())
-    } else {
-        Err(String::from_utf8_lossy(&keluaran.stderr).to_string())
-    }
+    tunggu_terbatas(anak, None, false).map(|_| ())
 }
 
 /// Cari `nama` biner di semua direktori `PATH`.

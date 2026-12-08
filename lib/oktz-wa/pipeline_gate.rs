@@ -132,13 +132,30 @@ impl GateState {
     /// `lastMessageTime.set(key, now)` — dipanggil HANYA saat rantai grup
     /// lolos, supaya pesan yang dibuang tidak memperlambat pesan berikutnya.
     pub fn record_message(&self, key: &str, now_ms: i64) {
+        const SLOWMODE_RETAIN_MS: i64 = 3_600_000;
+        const SLOWMODE_MAX_KEYS: usize = 4_096;
         let mut data = self.lock();
-        // Slowmode delay (detik) jauh di bawah 7 hari, jadi entri >7 hari
-        // tidak pernah memengaruhi gate — aman dibuang agar map tidak tumbuh
-        // tanpa batas untuk chat/sender yang sudah tidak aktif.
-        data.last_message_ms
-            .retain(|_, v| now_ms - *v < 86_400_000 * 7);
+        // Delay slowmode hitungan detik/menit; entri >1 jam tidak relevan lagi.
+        if data.last_message_ms.len() >= 256 {
+            data.last_message_ms
+                .retain(|_, v| now_ms - *v < SLOWMODE_RETAIN_MS);
+        }
+        if !data.last_message_ms.contains_key(key) && data.last_message_ms.len() >= SLOWMODE_MAX_KEYS
+        {
+            let mut urut: Vec<(String, i64)> = data
+                .last_message_ms
+                .iter()
+                .map(|(k, v)| (k.clone(), *v))
+                .collect();
+            urut.sort_unstable_by_key(|(_, v)| *v);
+            for (k, _) in urut.into_iter().take(512) {
+                data.last_message_ms.remove(&k);
+            }
+        }
         data.last_message_ms.insert(key.to_string(), now_ms);
+        if data.last_message_ms.capacity() > 4 * data.last_message_ms.len().max(64) {
+            data.last_message_ms.shrink_to_fit();
+        }
     }
 }
 

@@ -752,6 +752,73 @@ where
     .await
 }
 
+/// Konfigurasi cache sesi grup/kontak/Signal terukur untuk uptime panjang.
+///
+/// Default SDK dirancang untuk klien desktop umum (`lid_pn_cache = u64::MAX`,
+/// `device_registry = 20_000`, `session_locks = 10_000`, `signal_cache = 2_000`
+/// per tabel, `msg_secrets` 30-90 hari) yang membuat RSS merangkak naik di bot
+/// ber-uptime tinggi — terlebih saat multi-jadibot aktif.
+///
+/// Semua cache ini tetap lossless terhadap SQLite: `get_lid_for_phone` dan
+/// `SignalStoreCache` otomatis memuat ulang dari SQLite bila entri sudah ter-evict.
+pub(crate) fn build_bot_cache_config(
+    signal_cache_max_entries: Option<usize>,
+) -> whatsapp_rust::CacheConfig {
+    use std::num::NonZeroUsize;
+    use std::time::Duration;
+    use whatsapp_rust::{AppStateDownloadConfig, CacheConfig, CacheEntryConfig};
+
+    let is_jadibot = signal_cache_max_entries.is_some();
+    let mut cache = CacheConfig::default()
+        .with_recent_messages(CacheEntryConfig::new(Some(Duration::from_secs(300)), 16))
+        .with_group_cache(CacheEntryConfig::new(
+            Some(Duration::from_secs(900)),
+            if is_jadibot { 64 } else { 128 },
+        ))
+        .with_device_registry_cache(CacheEntryConfig::new(
+            Some(Duration::from_secs(1800)),
+            if is_jadibot { 1_024 } else { 2_048 },
+        ))
+        .with_lid_pn_cache(CacheEntryConfig::new(
+            None,
+            if is_jadibot { 4_096 } else { 16_384 },
+        ));
+    cache.sender_key_devices_cache = CacheEntryConfig::new(
+        Some(Duration::from_secs(1800)),
+        if is_jadibot { 128 } else { 256 },
+    );
+    cache.session_locks_capacity = if is_jadibot { 1_024 } else { 2_048 };
+    cache.chat_lanes_capacity = if is_jadibot { 512 } else { 1_024 };
+    cache.group_devices_memo_capacity = if is_jadibot { 64 } else { 128 };
+    cache.dm_devices_memo_capacity = if is_jadibot { 128 } else { 256 };
+    cache.resend_rate_limiter_capacity = if is_jadibot { 256 } else { 512 };
+    cache.app_state_downloads = AppStateDownloadConfig::new(
+        if is_jadibot {
+            8 * 1024 * 1024
+        } else {
+            16 * 1024 * 1024
+        },
+        NonZeroUsize::new(2).expect("dua bukan nol"),
+    );
+    cache.sent_message_ttl_secs = 3_600;
+    cache.msg_secret_retention = whatsapp_rust::cache_config::MsgSecretRetention {
+        text: Duration::from_secs(3 * 86_400),
+        poll_event: Duration::from_secs(14 * 86_400),
+        bot: Duration::from_secs(3 * 86_400),
+    };
+    cache.seed_msg_secrets_from_history = false;
+    cache.signal_cache_max_entries = signal_cache_max_entries.or(Some(512));
+    cache
+}
+
+/// Tutup `BotHandle` secara terukur agar websocket, task internal, dan pool
+/// SQLite langsung dilepas dari RAM alih-alih menggantung setelah `abort()`.
+pub(crate) async fn tutup_handle_terbatas(handle: whatsapp_rust::prelude::BotHandle) {
+    let released = handle.client().store_release();
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(5), handle.shutdown()).await;
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(5), released.wait()).await;
+}
+
 #[allow(clippy::too_many_arguments)]
 pub async fn connect_device_guarded_with_turso_gated<F, Fut>(
     store: SqliteStore,
@@ -771,10 +838,8 @@ where
         FalseLogoutGuard::new(creds)
             .with_purge_handler(purge_handler_gated(plan, turso, siap, on_trusted)),
     );
-    let mut cache = whatsapp_rust::CacheConfig::default().with_recent_messages(
-        whatsapp_rust::CacheEntryConfig::new(Some(std::time::Duration::from_secs(300)), 16),
-    );
-    cache.signal_cache_max_entries = signal_cache_max_entries;
+    let mut cache = build_bot_cache_config(signal_cache_max_entries);
+    cache.signal_cache_max_entries = Some(signal_cache_max_entries.unwrap_or(512));
     let bot = with_logout_guard(Bot::builder(), Arc::clone(&guard))
         .with_device_props(crate::bot::device_props())
         .with_backend(store)
@@ -1016,7 +1081,7 @@ pub async fn pair_code_session(
 
     // Socket harus siap (belum login) sebelum IQ pairing dikirim.
     if let Err(e) = client.wait_for_socket_ready(SOCKET_TIMEOUT).await {
-        handle.abort();
+        tutup_handle_terbatas(handle).await;
         anyhow::bail!("socket tidak siap dalam {}s: {e}", SOCKET_TIMEOUT.as_secs());
     }
 
@@ -1033,7 +1098,7 @@ pub async fn pair_code_session(
     let code = match client.pair_with_code(opts).await {
         Ok(code) => code,
         Err(e) => {
-            handle.abort();
+            tutup_handle_terbatas(handle).await;
             anyhow::bail!("pair_with_code gagal: {e}");
         }
     };
@@ -1114,7 +1179,7 @@ pub async fn pair_code_flow(db_path: &str, phone: &str, hold_secs: u64) -> anyho
             Err(e) => tracing::warn!(error = %e, "gagal membuka store untuk ekspor creds"),
         }
     }
-    handle.abort();
+    tutup_handle_terbatas(handle).await;
 
     match outcome {
         Some(v) => Ok(v),
@@ -1195,7 +1260,7 @@ pub async fn pair_qr_flow(db_path: &str, hold_secs: u64) -> anyhow::Result<Value
     let handle = bot.spawn();
     let client = handle.client();
     if let Err(e) = client.wait_for_socket_ready(SOCKET_TIMEOUT).await {
-        handle.abort();
+        tutup_handle_terbatas(handle).await;
         anyhow::bail!("socket tidak siap dalam {}s: {e}", SOCKET_TIMEOUT.as_secs());
     }
 
@@ -1203,7 +1268,7 @@ pub async fn pair_qr_flow(db_path: &str, hold_secs: u64) -> anyhow::Result<Value
     if outcome.as_ref().is_some_and(|v| v["phase"] == "PAIRED") {
         ekspor_creds_ke(&params_cli(db_path), &export_store).await;
     }
-    handle.abort();
+    tutup_handle_terbatas(handle).await;
 
     match outcome {
         Some(v) => Ok(v),
@@ -1985,5 +2050,18 @@ mod tests {
             "env kosong harus jatuh ke store yang dicatat, bukan jadi path kosong"
         );
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn bot_cache_config_bounds_group_contact_and_signal_caches() {
+        let main_cfg = build_bot_cache_config(None);
+        let jb_cfg = build_bot_cache_config(Some(256));
+        assert_eq!(main_cfg.signal_cache_max_entries, Some(512));
+        assert_eq!(jb_cfg.signal_cache_max_entries, Some(256));
+        assert!(main_cfg.group_cache.capacity > 0);
+        assert!(main_cfg.lid_pn_cache.capacity > 0);
+        assert!(main_cfg.device_registry_cache.capacity > 0);
+        assert!(jb_cfg.group_cache.capacity < main_cfg.group_cache.capacity);
+        assert!(!main_cfg.seed_msg_secrets_from_history);
     }
 }

@@ -7,7 +7,10 @@
 use oktz_core::error::{Error, Result};
 
 const HARI: i64 = 86_400;
-const SENT_TTL: i64 = 7 * HARI;
+/// Selaras dengan TTL retry receipt `whatsapp-rust` (2 jam).
+const SENT_TTL: i64 = 7_200;
+/// Pesan inbound tertunda yang tidak terproses >24 jam dianggap basi.
+const PENDING_INBOUND_TTL: i64 = HARI;
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct PruneReport {
@@ -42,6 +45,7 @@ pub async fn prune_expired(db_path: &str, now_secs: i64) -> Result<Option<PruneR
         .map_err(|e| Error::Config(format!("session_db busy_timeout: {e}")))?;
 
     let sent_cutoff = now_secs.saturating_sub(SENT_TTL);
+    let pending_cutoff = now_secs.saturating_sub(PENDING_INBOUND_TTL);
 
     let msg_secrets = hapus(
         &conn,
@@ -60,10 +64,11 @@ pub async fn prune_expired(db_path: &str, now_secs: i64) -> Result<Option<PruneR
     let pending_inbound = hapus(
         &conn,
         "DELETE FROM pending_inbound_messages WHERE inserted_at < ?1",
-        sent_cutoff,
+        pending_cutoff,
         "pending_inbound_messages",
     )
     .await?;
+    let _ = conn.execute_batch("PRAGMA shrink_memory").await;
 
     Ok(Some(PruneReport {
         msg_secrets,

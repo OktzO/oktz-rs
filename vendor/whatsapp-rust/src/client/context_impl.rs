@@ -80,7 +80,14 @@ impl SendContextResolver for Client {
     }
 
     async fn get_lid_for_phone(&self, phone_user: &str) -> Option<wacore_binary::CompactString> {
-        self.lid_pn_cache.get_current_lid(phone_user).await
+        if let Some(lid) = self.lid_pn_cache.get_current_lid(phone_user).await {
+            return Some(lid);
+        }
+        self.get_lid_pn_entry_by_user(phone_user, false)
+            .await
+            .ok()
+            .flatten()
+            .map(|entry| wacore_binary::CompactString::from(entry.lid.as_ref()))
     }
 
     fn on_local_identity_change(&self, jid: &Jid) {

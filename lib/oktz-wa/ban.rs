@@ -6,15 +6,20 @@
 //! - reach-out timelock (`463`) → hanya chat yang sudah pernah mengirim ke bot
 //!   yang boleh dibalas. Kontak dingin ditahan.
 
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
+
+/// Batas jumlah chat unik yang dicatat untuk guard reach-out (`463`).
+/// Tanpa batas, setiap chat unik yang pernah masuk bertahan di RAM selamanya.
+const MAX_SEEN_CHATS: usize = 8_192;
 
 #[derive(Default)]
 struct Inner {
     banned_until: Option<Instant>,
     restricted: bool,
     seen: HashSet<String>,
+    seen_order: VecDeque<String>,
 }
 
 #[derive(Default)]
@@ -42,7 +47,21 @@ impl BanState {
     }
 
     pub fn note_inbound(&self, chat: &str) {
-        lock(&self.inner).seen.insert(chat.to_string());
+        let mut inner = lock(&self.inner);
+        if inner.seen.contains(chat) {
+            return;
+        }
+        while inner.seen.len() >= MAX_SEEN_CHATS {
+            if let Some(oldest) = inner.seen_order.pop_front() {
+                inner.seen.remove(&oldest);
+            } else {
+                inner.seen.clear();
+                break;
+            }
+        }
+        let owned = chat.to_string();
+        inner.seen_order.push_back(owned.clone());
+        inner.seen.insert(owned);
     }
 
     pub fn temporary_ban_active(&self, now: Instant) -> bool {
@@ -116,5 +135,16 @@ mod tests {
         b.on_reachout(Some(true));
         b.on_reachout(None);
         assert!(b.restricted());
+    }
+
+    #[test]
+    fn seen_chats_is_strictly_bounded() {
+        let ban = BanState::new();
+        for i in 0..(MAX_SEEN_CHATS + 500) {
+            ban.note_inbound(&format!("628{i}@s.whatsapp.net"));
+        }
+        let g = ban.inner.lock().unwrap_or_else(|e| e.into_inner());
+        assert!(g.seen.len() <= MAX_SEEN_CHATS);
+        assert_eq!(g.seen.len(), g.seen_order.len());
     }
 }

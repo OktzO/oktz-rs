@@ -474,12 +474,25 @@ impl StoreContext {
         t: &oktz_store::turso::TursoStore,
         conn: &libsql::Connection,
     ) -> oktz_core::error::Result<()> {
-        let store = self.read();
-        let root = store.all();
-        // Satu row per store level-atas — `users`, `groups`, `settings`, dst.
-        if let Some(obj) = root.as_object() {
-            for (key, value) in obj {
-                t.put_store(conn, key, value).await?;
+        // Ambil daftar key dulu lalu baca satu per satu agar `Arc<JsonStore>`
+        // TIDAK dipegang melintasi `.await` jaringan (kalau dipegang, `apply()`
+        // gagal `Arc::get_mut` dan terpaksa membaca+parse ulang seluruh file
+        // settings.json dari disk di bawah write lock).
+        let keys: Vec<String> = {
+            let store = self.read();
+            store
+                .all()
+                .as_object()
+                .map(|obj| obj.keys().cloned().collect())
+                .unwrap_or_default()
+        };
+        for key in keys {
+            let value = {
+                let store = self.read();
+                store.get(&key).cloned()
+            };
+            if let Some(value) = value {
+                t.put_store(conn, &key, &value).await?;
             }
         }
         Ok(())
@@ -3940,6 +3953,8 @@ impl RosterCache {
     /// tanpa phash (`features/groups.rs:690`), jadi cache menyeimbangkan antara
     /// biaya jaringan dan staleness.
     const DEFAULT_TTL: std::time::Duration = std::time::Duration::from_secs(300);
+    /// Batas atas jumlah grup di cache roster agar grup besar tidak menumpuk RAM.
+    const MAX_ENTRIES: usize = 128;
 
     fn get(&self, chat: &str) -> Option<GroupRoster> {
         let (at, r) = self.map.get(chat)?;
@@ -3950,12 +3965,33 @@ impl RosterCache {
         // Entri kedaluwarsa dibuang saat insert berikutnya, supaya map tidak
         // tumbuh tanpa batas untuk grup yang sudah tidak aktif.
         self.map.retain(|_, (at, _)| at.elapsed() < self.ttl);
+        while !self.map.contains_key(chat) && self.map.len() >= Self::MAX_ENTRIES {
+            let oldest = self
+                .map
+                .iter()
+                .min_by_key(|(_, (at, _))| *at)
+                .map(|(k, _)| k.clone());
+            match oldest {
+                Some(k) => {
+                    self.map.remove(&k);
+                }
+                None => break,
+            }
+        }
         self.map.insert(chat.to_string(), (Instant::now(), roster));
+        if self.map.capacity() > 4 * self.map.len().max(32) {
+            self.map.shrink_to_fit();
+        }
     }
 
     /// Buang satu grup — roster grup itu berubah.
     fn invalidate(&mut self, chat: &str) {
         self.map.remove(chat);
+    }
+
+    fn clear(&mut self) {
+        self.map.clear();
+        self.map.shrink_to_fit();
     }
 }
 
@@ -4016,32 +4052,47 @@ fn jid_user_string(jid: &str) -> String {
 impl PluginCtxSource {
     /// Tambah pasangan LID→PN ke cache, tulis file hanya kalau ada yang baru.
     fn simpan_peta_lid(&self, pasangan: Vec<(String, String)>) {
-        let mut guard = self.lid_cache.lock().unwrap_or_else(|e| e.into_inner());
-        let map = guard.get_or_insert_with(|| {
-            let path = format!("{}/lid-cache.json", db_dir());
-            self.berkas
-                .baca_teks(&path)
-                .ok()
-                .and_then(|t| serde_json::from_str::<HashMap<String, String>>(&t).ok())
-                .unwrap_or_default()
-        });
-        let mut baru = false;
-        for (lid, pn) in pasangan {
-            if lid.is_empty() || pn.is_empty() || lid == pn {
-                continue;
-            }
-            if map.get(&lid) != Some(&pn) {
-                map.insert(lid, pn);
-                baru = true;
-            }
-        }
-        if !baru {
+        if pasangan.is_empty() {
             return;
         }
-        if map.len() > 10_000 {
-            map.clear();
-        }
-        if let Ok(teks) = serde_json::to_string(&*map) {
+        let teks_tulis = {
+            let mut guard = self.lid_cache.lock().unwrap_or_else(|e| e.into_inner());
+            let map = guard.get_or_insert_with(|| {
+                let path = format!("{}/lid-cache.json", db_dir());
+                self.berkas
+                    .baca_teks(&path)
+                    .ok()
+                    .and_then(|t| serde_json::from_str::<HashMap<String, String>>(&t).ok())
+                    .unwrap_or_default()
+            });
+            let mut baru = false;
+            for (lid, pn) in pasangan {
+                if lid.is_empty() || pn.is_empty() || lid == pn {
+                    continue;
+                }
+                if map.get(&lid) != Some(&pn) {
+                    map.insert(lid, pn);
+                    baru = true;
+                }
+            }
+            if !baru {
+                return;
+            }
+            const MAX_LID_CACHE: usize = 8_192;
+            if map.len() > MAX_LID_CACHE {
+                let buang: Vec<String> = map
+                    .keys()
+                    .take(map.len() - MAX_LID_CACHE / 2)
+                    .cloned()
+                    .collect();
+                for k in buang {
+                    map.remove(&k);
+                }
+                map.shrink_to_fit();
+            }
+            serde_json::to_string(&*map).ok()
+        };
+        if let Some(teks) = teks_tulis {
             let _ = self
                 .berkas
                 .tulis_teks(&format!("{}/lid-cache.json", db_dir()), &teks);
@@ -4323,6 +4374,8 @@ pub struct Pipeline {
     /// Exp per-pesan tertunda: jid → (exp_baru, level_lama, level_baru).
     /// Ditulis ke store oleh [`Pipeline::flush_exp`], bukan per pesan.
     exp_pending: Mutex<HashMap<String, (i64, i64, i64)>>,
+    /// Sinyal bangun untuk `run_exp_flush` saat ada EXP baru masuk setelah idle.
+    exp_notify: Arc<tokio::sync::Notify>,
 }
 
 fn id_inherited(
@@ -4411,6 +4464,7 @@ impl Pipeline {
             last_send_chat: Mutex::new(HashMap::new()),
             ban: Arc::new(crate::ban::BanState::new()),
             exp_pending: Mutex::new(HashMap::new()),
+            exp_notify: Arc::new(tokio::sync::Notify::new()),
         }
     }
 
@@ -5036,8 +5090,19 @@ impl Pipeline {
                 .last_send_chat
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
-            if per.len() > 2048 {
+            if per.len() >= 2048 {
                 per.retain(|_, t| now.duration_since(*t) < std::time::Duration::from_secs(60));
+                if per.len() >= 2048 {
+                    let mut urut: Vec<(String, std::time::Instant)> =
+                        per.iter().map(|(k, t)| (k.clone(), *t)).collect();
+                    urut.sort_unstable_by_key(|(_, t)| *t);
+                    for (k, _) in urut.into_iter().take(256) {
+                        per.remove(&k);
+                    }
+                }
+                if per.capacity() > 4 * per.len().max(64) {
+                    per.shrink_to_fit();
+                }
             }
             let seed = jitter_seed(chat, now);
             if let Some(t) = per.get(chat) {
@@ -5511,8 +5576,19 @@ impl Pipeline {
             // selamanya (leak lambat di bot berumur panjang). Prune saat
             // membesar: buang entri yang chat-nya tak mengirim >7 hari — nilai
             // hilang hanya berarti "tanpa timer", sama seperti default.
-            if timers.len() > 4096 {
+            if timers.len() >= 4096 {
                 timers.retain(|_, (_, terlihat)| now - *terlihat < 86_400_000 * 7);
+                if timers.len() >= 4096 {
+                    let mut urut: Vec<(String, i64)> =
+                        timers.iter().map(|(k, (_, t))| (k.clone(), *t)).collect();
+                    urut.sort_unstable_by_key(|(_, t)| *t);
+                    for (k, _) in urut.into_iter().take(512) {
+                        timers.remove(&k);
+                    }
+                }
+                if timers.capacity() > 4 * timers.len().max(64) {
+                    timers.shrink_to_fit();
+                }
             }
             match m.ephemeral_expiration {
                 Some(exp) => {
@@ -6096,6 +6172,9 @@ impl Pipeline {
             // panjang. Handle chat ini sudah di-`remove` di atas, jadi urutan
             // per-chat tetap utuh.
             tails.retain(|_, h| !h.is_finished());
+            if tails.capacity() > 4 * tails.len().max(64) {
+                tails.shrink_to_fit();
+            }
             // Slot pending membatasi task yang menunggu antrean per-chat tanpa
             // memakan permit proses — kalau tidak, satu chat lambat menyedot
             // semua permit dan chat lain ikut mandek.
@@ -6151,6 +6230,58 @@ impl Pipeline {
         }
         for t in tasks {
             let _ = t.await;
+        }
+        // Flush sisa EXP tertunda sebelum membersihkan cache memori.
+        self.flush_exp(now_ms()).await;
+        // Lepas seluruh cache RAM per-koneksi (penting terutama saat jadibot berhenti).
+        self.plugin_src
+            .rosters
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
+        {
+            let mut m = self
+                .plugin_src
+                .recent_media
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            m.clear();
+            m.shrink_to_fit();
+        }
+        {
+            let mut m = self
+                .plugin_src
+                .recent_media_data
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            m.clear();
+            m.shrink_to_fit();
+        }
+        {
+            let mut m = self
+                .plugin_src
+                .lid_cache
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            *m = None;
+        }
+        {
+            let mut m = self.wrapped.lock().unwrap_or_else(|e| e.into_inner());
+            m.map.clear();
+            m.map.shrink_to_fit();
+        }
+        {
+            let mut d = self.dedup.lock().unwrap_or_else(|e| e.into_inner());
+            d.entries.clear();
+            d.entries.shrink_to_fit();
+        }
+        {
+            let mut c = self
+                .last_send_chat
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            c.clear();
+            c.shrink_to_fit();
         }
     }
 
@@ -6245,7 +6376,10 @@ impl Pipeline {
             let new_exp = (old_exp + EXP_PER_MESSAGE).clamp(0, MAX_EXP);
             let old_level = calculate_level(old_exp);
             let new_level = calculate_level(new_exp);
-            g.insert(caller.sender.clone(), (new_exp, old_level, new_level));
+            if g.contains_key(&caller.sender) || g.len() < Self::EXP_PENDING_MAX {
+                g.insert(caller.sender.clone(), (new_exp, old_level, new_level));
+                self.exp_notify.notify_one();
+            }
             (old_level, new_level)
         };
         if new_level > old_level {
@@ -6277,15 +6411,17 @@ impl Pipeline {
         }
     }
 
+    #[cfg(test)]
     fn exp_terkini(&self, jid: &str) -> i64 {
         let g = self.exp_pending.lock().unwrap_or_else(|e| e.into_inner());
         self.exp_dari_buffer(&g, jid)
     }
 
-    /// Task berkala: tulis exp tertunda ke store. Idle-aware: berhenti setelah
-    /// `idle_ticks` berturut-turut tanpa exp tertunda (antrean kosong), tak
-    /// menyisakan timer jalan selamanya; tick berikutnya dengan pesan baru
-    /// memunculkannya lagi lewat `attach`.
+    /// Task berkala: tulis exp tertunda ke store. Idle-aware tanpa berhenti
+    /// permanen: setelah `idle_ticks` berturut-turut kosong, task parkir pada
+    /// `exp_notify.notified()` (nol wakeup timer) lalu langsung aktif kembali
+    /// begitu pesan baru menambah EXP — mencegah `exp_pending` menumpuk selamanya
+    /// setelah bot sempat sepi 2 menit.
     async fn run_exp_flush(self: Arc<Self>, idle_ticks: u32) {
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(30));
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -6300,7 +6436,18 @@ impl Pipeline {
             {
                 idle += 1;
                 if idle >= idle_ticks {
-                    return;
+                    // Daftarkan waiter sebelum re-check agar tidak kehilangan notify.
+                    let notified = self.exp_notify.notified();
+                    if self
+                        .exp_pending
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .is_empty()
+                    {
+                        notified.await;
+                    }
+                    idle = 0;
+                    interval.reset();
                 }
                 continue;
             }

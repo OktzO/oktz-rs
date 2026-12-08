@@ -369,6 +369,7 @@ pub struct PipelineWiring {
     turso_boot: Mutex<Option<tokio::task::JoinHandle<()>>>,
     jadibot: Mutex<Option<Arc<crate::jadibot::JadibotManager>>>,
     jadibot_guard: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    jadibot_restore: Mutex<Option<tokio::task::JoinHandle<()>>>,
     dihentikan: AtomicBool,
     /// Mtime db session yang terakhir ter-snapshot ke Turso.
     session_mtime_terakhir: Mutex<Option<u128>>,
@@ -468,6 +469,7 @@ pub fn wiring_from_shared(
         turso_boot: Mutex::new(None),
         jadibot: Mutex::new(None),
         jadibot_guard: Mutex::new(None),
+        jadibot_restore: Mutex::new(None),
         dihentikan: AtomicBool::new(false),
         session_mtime_terakhir: Mutex::new(None),
         session_scope: "main".to_string(),
@@ -517,15 +519,25 @@ impl PipelineWiring {
         let h = tokio::spawn(async move { penjaga.jaga_memori().await });
         *self.jadibot_guard.lock().unwrap_or_else(|e| e.into_inner()) = Some(h);
         let pemulih = Arc::clone(&manager);
-        tokio::spawn(async move {
+        let h_restore = tokio::spawn(async move {
             tokio::time::sleep(std::time::Duration::from_secs(5)).await;
             pemulih.pulihkan_semua().await;
         });
+        *self.jadibot_restore.lock().unwrap_or_else(|e| e.into_inner()) = Some(h_restore);
         manager
     }
 
     pub async fn hentikan(&self) {
         self.dihentikan.store(true, Ordering::Release);
+        let pemulih = self
+            .jadibot_restore
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        if let Some(h) = pemulih {
+            h.abort();
+            let _ = h.await;
+        }
         let penjaga = self
             .jadibot_guard
             .lock()
@@ -964,7 +976,10 @@ pub async fn build_device(c: &creds::Creds) -> Result<whatsapp_rust::wacore::sto
 /// berasal dari creds lain, dan memakainya bersama creds baru membuat sinyal
 /// tidak nyambung.
 fn sesi_lama_boleh_dipakai(db_ada: bool, marker: Option<&str>, sidik: &str) -> bool {
-    db_ada && marker.is_some_and(|m| m.trim() == sidik)
+    db_ada
+        && marker.is_some_and(|m| {
+            m.trim() == sidik || normalisasi_sidik(m) == normalisasi_sidik(sidik)
+        })
 }
 
 /// Buka store sqlite, simpan device, lalu siap connect.
@@ -1243,12 +1258,15 @@ pub async fn snapshot_session_to_turso_with(
             let mut c =
                 diesel::sqlite::SqliteConnection::establish(db_str).context("buka db session")?;
             let _ = std::fs::remove_file(&tmp_blocking);
-            diesel::sql_query(format!("VACUUM INTO '{tmp_str}'"))
-                .execute(&mut c)
-                .context("VACUUM INTO")?;
+            let escaped = tmp_str.replace('\'', "''");
+            if let Err(e) = diesel::sql_query(format!("VACUUM INTO '{escaped}'")).execute(&mut c) {
+                let _ = std::fs::remove_file(&tmp_blocking);
+                return Err(e).context("VACUUM INTO");
+            }
         }
-        let raw = std::fs::read(&tmp_blocking)?;
+        let raw = std::fs::read(&tmp_blocking);
         let _ = std::fs::remove_file(&tmp_blocking);
+        let raw = raw?;
         Ok(oktz_store::gzip_b64(&raw)?)
     })
     .await
@@ -1268,6 +1286,22 @@ pub async fn snapshot_session_to_turso_with(
     Ok(true)
 }
 
+/// Normalisasi sidik identitas (`reg_id:hex_pub`) agar perbandingan marker
+/// `.ident` cocok untuk key 32-byte polos (format `prepare_store`/`ekspor_creds_ke`)
+/// maupun key 33-byte ber-prefix `0x05` (format legacy/libsignal).
+fn normalisasi_sidik(s: &str) -> String {
+    let trimmed = s.trim();
+    let Some((reg, hex)) = trimmed.split_once(':') else {
+        return trimmed.to_string();
+    };
+    let hex_norm = if hex.len() == 66 && hex.starts_with("05") {
+        &hex[2..]
+    } else {
+        hex
+    };
+    format!("{reg}:{hex_norm}")
+}
+
 /// Sidik creds aktif HANYA kalau cocok dengan isi marker `<db>.ident`.
 /// `None` = creds tak terbaca / marker hilang/beda (sesi sudah di-purge atau
 /// creds sudah dirotasi) → jangan sentuh Turso.
@@ -1279,7 +1313,8 @@ fn sidik_aktif_dengan_marker(creds_path: &Path, db_path: &Path) -> anyhow::Resul
     let Ok(marker_isi) = std::fs::read_to_string(&marker) else {
         return Ok(None);
     };
-    Ok((marker_isi.trim() == sidik).then_some(sidik))
+    let cocok = marker_isi.trim() == sidik || normalisasi_sidik(&marker_isi) == normalisasi_sidik(&sidik);
+    Ok(cocok.then_some(sidik))
 }
 
 /// Sidik identitas dari creds.json aktif — sama dengan yang dihitung
@@ -1349,7 +1384,7 @@ pub fn spawn_prune_task(
     store: SqliteStore,
     db_path: Option<PathBuf>,
 ) -> tokio::task::JoinHandle<()> {
-    use wacore::store::traits::ProtocolStore;
+    use wacore::store::traits::{DeviceStore, ProtocolStore};
     tokio::spawn(async move {
         let mut ticker = tokio::time::interval(std::time::Duration::from_secs(600));
         loop {
@@ -1371,8 +1406,28 @@ pub fn spawn_prune_task(
                     Err(e) => tracing::warn!(error = %e, db = %path, "[sesi] prune gagal"),
                 }
             }
+            // Jalankan maintenance SQLite pada pool aktif (`PRAGMA optimize`,
+            // `wal_checkpoint(TRUNCATE)`, `PRAGMA shrink_memory`) agar halaman
+            // cache SQLite koneksi hidup ikut dilepas kembali ke jemalloc.
+            if let Err(e) = store.maintenance().await {
+                tracing::warn!(error = %e, "[store] maintenance berkala gagal");
+            }
         }
     })
+}
+
+/// Jalur produksi dengan kepemilikan [`OpsPenutup`] agar task prune berkala
+/// tetap hidup selama uptime bot dan dihentikan rapi saat shutdown.
+pub async fn connect_device_managed<F, Fut>(
+    store: SqliteStore,
+    on_ready: F,
+) -> Result<(BotHandle, OpsPenutup)>
+where
+    F: Fn(Arc<Client>) -> Fut + Send + Sync + 'static,
+    Fut: std::future::Future<Output = ()> + Send + 'static,
+{
+    let params = ConnectionParams::from_env().context("rakit param koneksi utama")?;
+    connect_device_with_params(&params, store, on_ready).await
 }
 
 pub async fn connect_device<F, Fut>(store: SqliteStore, on_ready: F) -> Result<BotHandle>
@@ -1380,8 +1435,10 @@ where
     F: Fn(Arc<Client>) -> Fut + Send + Sync + 'static,
     Fut: std::future::Future<Output = ()> + Send + 'static,
 {
-    let params = ConnectionParams::from_env().context("rakit param koneksi utama")?;
-    let (handle, _ops) = connect_device_with_params(&params, store, on_ready).await?;
+    let (handle, mut ops) = connect_device_managed(store, on_ready).await?;
+    // Caller lama tidak menahan `OpsPenutup`; lepaskan JoinHandle prune agar
+    // tidak langsung ter-abort saat `ops` di-drop di akhir fungsi ini.
+    let _ = ops.prune.take();
     Ok(handle)
 }
 
@@ -2363,5 +2420,15 @@ mod tests {
         assert!(w.turso_task.lock().unwrap().is_none());
         assert!(w.turso.lock().unwrap().is_none());
         std::fs::remove_file(&p).ok();
+    }
+
+    #[test]
+    fn sesi_lama_tetap_cocok_antara_kunci_32_byte_dan_33_byte_prefiks_05() {
+        let hex32 = "aa".repeat(32);
+        let sidik32 = format!("42:{hex32}");
+        let sidik33 = format!("42:05{hex32}");
+        assert!(sesi_lama_boleh_dipakai(true, Some(&sidik32), &sidik33));
+        assert!(sesi_lama_boleh_dipakai(true, Some(&sidik33), &sidik32));
+        assert!(!sesi_lama_boleh_dipakai(true, Some("42:bb"), &sidik32));
     }
 }

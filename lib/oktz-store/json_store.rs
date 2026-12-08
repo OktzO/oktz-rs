@@ -33,8 +33,9 @@ impl JsonStore {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let path = path.as_ref().to_path_buf();
         if path.exists() {
-            let raw = std::fs::read_to_string(&path)?;
-            let data: Value = serde_json::from_str(&raw).map_err(Error::from)?;
+            let file = std::fs::File::open(&path)?;
+            let reader = std::io::BufReader::new(file);
+            let data: Value = serde_json::from_reader(reader).map_err(Error::from)?;
             Ok(Self { path, data })
         } else {
             Ok(Self {
@@ -139,8 +140,14 @@ impl JsonStore {
         let tmp = self
             .path
             .with_extension(format!("{}-{seq}.tmp", std::process::id()));
-        std::fs::write(&tmp, body)?;
-        std::fs::rename(&tmp, &self.path)?;
+        if let Err(e) = std::fs::write(&tmp, body) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e.into());
+        }
+        if let Err(e) = std::fs::rename(&tmp, &self.path) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e.into());
+        }
         Ok(())
     }
 

@@ -128,9 +128,15 @@ pub fn toaudio(ctx: Ctx) -> Reply {
     let temp_dir = "temp";
     let _ = ctx.berkas().buat_folder(temp_dir);
     let ts = crate::common::now_ms();
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let unik = format!(
+        "{ts}_{}_{}",
+        std::process::id(),
+        SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    );
     let ext = if sumber.video { "mp4" } else { "ogg" };
-    let input_path = format!("{temp_dir}/input_{ts}.{ext}");
-    let output_path = format!("{temp_dir}/audio_{ts}.mp3");
+    let input_path = format!("{temp_dir}/input_{unik}.{ext}");
+    let output_path = format!("{temp_dir}/audio_{unik}.mp3");
 
     if ctx.berkas().tulis(&input_path, &buffer).is_err() {
         return Reply::sequence(vec![
@@ -140,7 +146,6 @@ pub fn toaudio(ctx: Ctx) -> Reply {
     }
 
     let ffmpeg_args = [
-        "ffmpeg",
         "-y",
         "-i",
         &input_path,
@@ -156,6 +161,7 @@ pub fn toaudio(ctx: Ctx) -> Reply {
 
     if oktz_plugin_api::ffmpeg::jalankan_ke_berkas(&ffmpeg_args).is_err() {
         let _ = ctx.berkas().hapus(&input_path);
+        let _ = ctx.berkas().hapus(&output_path);
         return Reply::sequence(vec![
             Reply::text(memproses()),
             Reply::text(konversi_gagal()),
@@ -164,6 +170,7 @@ pub fn toaudio(ctx: Ctx) -> Reply {
 
     if !ctx.berkas().ada(&output_path) {
         let _ = ctx.berkas().hapus(&input_path);
+        let _ = ctx.berkas().hapus(&output_path);
         return Reply::sequence(vec![
             Reply::text(memproses()),
             Reply::text(konversi_gagal()),

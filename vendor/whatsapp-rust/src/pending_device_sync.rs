@@ -66,6 +66,6 @@ impl PendingDeviceSync {
     }
 
     pub(crate) fn clear(&self) {
-        self.lock().clear();
+        let _ = std::mem::take(&mut *self.lock());
     }
 }

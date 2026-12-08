@@ -208,6 +208,8 @@ impl<'a> Presence<'a> {
 /// wider than its queue only blocks on it.
 const RESUBSCRIBE_WINDOW: usize = 8;
 
+const MAX_PRESENCE_SUBSCRIPTIONS: usize = 512;
+
 impl Client {
     fn lock_presence_subscriptions(
         &self,
@@ -218,7 +220,18 @@ impl Client {
     }
 
     pub(crate) fn track_presence_subscription(&self, jid: Jid) {
-        self.lock_presence_subscriptions().insert(jid);
+        let mut subs = self.lock_presence_subscriptions();
+        if !subs.contains(&jid)
+            && subs.len() >= MAX_PRESENCE_SUBSCRIPTIONS
+            && let Some(evict) = subs.iter().next().cloned()
+        {
+            subs.remove(&evict);
+        }
+        subs.insert(jid);
+    }
+
+    pub(crate) fn clear_presence_subscriptions(&self) {
+        let _ = std::mem::take(&mut *self.lock_presence_subscriptions());
     }
 
     pub(crate) fn untrack_presence_subscription(&self, jid: &Jid) {

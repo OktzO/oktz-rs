@@ -255,7 +255,7 @@ pub fn ai(ctx: Ctx) -> Reply {
             // Sesi basi (cookie Gemini kedaluwarsa) bikin 400: buang lalu coba
             // sekali lagi tanpa resume, sebelum jatuh ke provider cadangan.
             if session_id.is_some() {
-                ctx.session_set(&kunci, Value::Null);
+                ctx.session_take(&kunci);
                 let tanpa_sesi = json!({
                     "message": text.clone(),
                     "instruction": SYSTEM_PROMPT,

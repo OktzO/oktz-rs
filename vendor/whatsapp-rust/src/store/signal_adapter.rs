@@ -163,7 +163,8 @@ impl wacore::send::SessionFailureHook for SessionFailureHookAdapter {
                 return;
             }
             this.0.cache.delete_session(&address).await;
-            if let Err(e) = this.0.persistence_manager.flush().await {
+            let backend = this.0.persistence_manager.backend();
+            if let Err(e) = this.0.cache.flush(backend.as_ref()).await {
                 log::warn!(
                     "deleting failed session {} failed to persist: {e}",
                     address.as_str()

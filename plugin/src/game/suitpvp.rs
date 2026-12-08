@@ -109,25 +109,66 @@ pub fn suitpvp(ctx: Ctx) -> Reply {
         return Reply::text(TARGET_BUSY);
     }
 
-    let room_id = format!("suit_{now}");
     let chat = ctx.chat.clone();
     let p = ctx.sender.clone();
     ctx.session_update(GAMES_KEY, |sessions| {
-        let entry = sessions
-            .as_object_mut()
-            .expect("suitGames selalu objek")
-            .entry(room_id.clone())
-            .or_insert(Value::Null);
-        *entry = serde_json::json!({
-            "id": room_id,
-            "chat": chat,
-            "p": p,
-            "p2": target,
-            "status": "waiting",
-            "pilih": Value::Null,
-            "pilih2": Value::Null,
-            "createdAt": now,
+        if !sessions.is_object() {
+            *sessions = serde_json::json!({});
+        }
+        let Some(map) = sessions.as_object_mut() else {
+            return;
+        };
+        // Bersihkan kamar yang sudah jauh lewat TTL agar map `suitGames` tidak tumbuh tanpa batas.
+        // (`room_of` tetap memakai `TIMEOUT_MS` 90 detik untuk keputusan blokir pemain.)
+        const WAITING_GC_TTL_MS: i64 = 10 * 60 * 1000;
+        const PLAYING_TTL_MS: i64 = 30 * 60 * 1000;
+        const MAX_ROOMS: usize = 256;
+        map.retain(|_, room| {
+            let created = room.get("createdAt").and_then(Value::as_i64).unwrap_or(0);
+            let status = room.get("status").and_then(Value::as_str).unwrap_or("waiting");
+            let ttl = if status == "waiting" {
+                WAITING_GC_TTL_MS
+            } else {
+                PLAYING_TTL_MS
+            };
+            now.saturating_sub(created) <= ttl
         });
+        if map.len() >= MAX_ROOMS {
+            let mut urut: Vec<(String, i64)> = map
+                .iter()
+                .map(|(k, v)| {
+                    (
+                        k.clone(),
+                        v.get("createdAt").and_then(Value::as_i64).unwrap_or(0),
+                    )
+                })
+                .collect();
+            urut.sort_by_key(|(_, t)| *t);
+            let buang = map.len() + 1 - MAX_ROOMS;
+            for (k, _) in urut.into_iter().take(buang) {
+                map.remove(&k);
+            }
+        }
+        let base_id = format!("suit_{now}");
+        let mut room_id = base_id.clone();
+        let mut suffix = 1usize;
+        while map.contains_key(&room_id) {
+            room_id = format!("{base_id}-{suffix}");
+            suffix += 1;
+        }
+        map.insert(
+            room_id.clone(),
+            serde_json::json!({
+                "id": room_id,
+                "chat": chat,
+                "p": p,
+                "p2": target,
+                "status": "waiting",
+                "pilih": Value::Null,
+                "pilih2": Value::Null,
+                "createdAt": now,
+            }),
+        );
     });
 
     Reply::Text {
@@ -345,5 +386,21 @@ mod tests {
         let now = crate::common::now_ms();
         let games = serde_json::json!({ "suit_1": room(SENDER, OTHER, now - TIMEOUT_MS + 5_000) });
         assert_eq!(text_of(&run(ctx_with(games))), BUSY);
+    }
+
+    #[test]
+    fn first_call_on_empty_session_store_does_not_panic() {
+        let ctx = Ctx {
+            prefix: ".".into(),
+            command: "suit".into(),
+            sender: SENDER.into(),
+            chat: CHAT.into(),
+            is_group: true,
+            mentioned: vec![OTHER.into()],
+            ..Default::default()
+        };
+        let r = run(ctx.clone());
+        assert!(text_of(&r).starts_with("Kamu menantang"), "{}", text_of(&r));
+        assert!(ctx.session_get(GAMES_KEY).and_then(|v| v.as_object().map(|m| m.len())) == Some(1));
     }
 }

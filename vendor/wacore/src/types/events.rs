@@ -735,6 +735,24 @@ impl CoreEventBus {
         !self.snapshot().handlers.is_empty()
     }
 
+    /// Drop all registered event handlers and clear aggregate interest bits.
+    /// Called on terminal client shutdown so detached raw handlers cannot pin
+    /// `Arc<Client>` cycles in memory.
+    pub fn clear(&self) {
+        let mut guard = self
+            .inner
+            .handlers
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let empty = Arc::new(HandlerSnapshot {
+            handlers: Vec::new(),
+        });
+        let retired = std::mem::replace(&mut *guard, Arc::clone(&empty));
+        self.inner.store_aggregate(&empty);
+        drop(guard);
+        drop(retired);
+    }
+
     /// Retained handler-table slots. Closure captures and retired snapshots held by an in-flight
     /// dispatch are intentionally outside this estimate.
     pub fn memory_stats(&self) -> crate::stats::CollectionStats {

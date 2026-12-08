@@ -16,7 +16,7 @@ tracing.workspace = true
 # Gzip snapshot db (session_state). Sudah di tree (png/ureq), tanpa crate baru.
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 base64 = "0.22"
-tokio = { version = "1.53", features = ["rt", "macros"] }
+tokio = { version = "1.53", features = ["rt", "macros", "sync"] }
 # `remote` = pure HTTP (Hrana) tanpa C; `hrana` butuh untuk `remote`.
 # Tanpa `default` (replication/sync/tls) supaya dependency tree tetap ramping —
 # mirror Turso kita cuma butuh execute/query remote.

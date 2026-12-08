@@ -2047,6 +2047,8 @@ impl Client {
         let message_secrets = self.msg_secret_buffer.flush().await;
         #[cfg(feature = "client-lifecycle")]
         self.shutdown_lifecycle().await;
+        self.clear_presence_subscriptions();
+        self.core.event_bus.clear();
         ShutdownReport {
             inbound,
             outbound,
@@ -2694,20 +2696,36 @@ impl Client {
         if self.is_socket_ready() {
             return Ok(());
         }
-        rt_timeout(&*self.runtime, timeout, async {
+        if self.is_permanently_stopped() {
+            return Err(ConnectError::Shutdown);
+        }
+        let shutdown_signal = self.shutdown_notifier.subscribe();
+        let shutdown = wacore::runtime::wait_for_shutdown(&shutdown_signal);
+        let wait_ready = async {
             loop {
                 let changed = self.socket_ready_notifier.listen();
                 if self.is_socket_ready() {
-                    return;
+                    return Ok(());
+                }
+                if self.is_permanently_stopped() {
+                    return Err(ConnectError::Shutdown);
                 }
                 changed.await;
             }
-        })
-        .await
-        .map_err(|_| ConnectError::Timeout {
-            stage: ConnectStage::Socket,
-            timeout,
-        })
+        };
+        let raced = async {
+            futures::pin_mut!(shutdown, wait_ready);
+            match futures::future::select(wait_ready, shutdown).await {
+                futures::future::Either::Left((res, _)) => res,
+                futures::future::Either::Right((_, _)) => Err(ConnectError::Shutdown),
+            }
+        };
+        rt_timeout(&*self.runtime, timeout, raced)
+            .await
+            .map_err(|_| ConnectError::Timeout {
+                stage: ConnectStage::Socket,
+                timeout,
+            })?
     }
 
     /// A usable socket, not proof of authentication or critical sync readiness.
@@ -2728,20 +2746,36 @@ impl Client {
         if self.is_session_ready() {
             return Ok(());
         }
-        rt_timeout(&*self.runtime, timeout, async {
+        if self.is_permanently_stopped() {
+            return Err(ConnectError::Shutdown);
+        }
+        let shutdown_signal = self.shutdown_notifier.subscribe();
+        let shutdown = wacore::runtime::wait_for_shutdown(&shutdown_signal);
+        let wait_ready = async {
             loop {
                 let changed = self.connected_notifier.listen();
                 if self.is_session_ready() {
-                    return;
+                    return Ok(());
+                }
+                if self.is_permanently_stopped() {
+                    return Err(ConnectError::Shutdown);
                 }
                 changed.await;
             }
-        })
-        .await
-        .map_err(|_| ConnectError::Timeout {
-            stage: ConnectStage::Ready,
-            timeout,
-        })
+        };
+        let raced = async {
+            futures::pin_mut!(shutdown, wait_ready);
+            match futures::future::select(wait_ready, shutdown).await {
+                futures::future::Either::Left((res, _)) => res,
+                futures::future::Either::Right((_, _)) => Err(ConnectError::Shutdown),
+            }
+        };
+        rt_timeout(&*self.runtime, timeout, raced)
+            .await
+            .map_err(|_| ConnectError::Timeout {
+                stage: ConnectStage::Ready,
+                timeout,
+            })?
     }
 
     pub fn is_session_ready(&self) -> bool {

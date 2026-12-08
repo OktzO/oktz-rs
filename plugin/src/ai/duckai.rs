@@ -346,6 +346,10 @@ fn sloppy() -> rquickjs::context::EvalOptions {
     o
 }
 
+const QUICKJS_MEM_LIMIT: usize = 16 * 1024 * 1024;
+const QUICKJS_STACK_LIMIT: usize = 512 * 1024;
+const QUICKJS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
+
 struct ChallengeRuntime {
     rt: rquickjs::Runtime,
 }
@@ -353,15 +357,20 @@ struct ChallengeRuntime {
 impl ChallengeRuntime {
     fn baru() -> Option<Self> {
         let rt = rquickjs::Runtime::new().ok()?;
+        rt.set_memory_limit(QUICKJS_MEM_LIMIT);
+        rt.set_max_stack_size(QUICKJS_STACK_LIMIT);
         Some(Self { rt })
     }
 
     fn jalankan(&self, js: &str) -> Option<Value> {
+        let mulai = std::time::Instant::now();
+        self.rt
+            .set_interrupt_handler(Some(Box::new(move || mulai.elapsed() >= QUICKJS_TIMEOUT)));
         let isi = js
             .trim_start_matches("(async function(){")
             .trim_end_matches("})()");
         let ctx = rquickjs::Context::full(&self.rt).ok()?;
-        ctx.with(|c| {
+        let out = ctx.with(|c| {
             let siap = c
                 .eval_with_options::<(), _>(SHIM.replace("__UA__", UA), sloppy())
                 .and_then(|()| {
@@ -372,28 +381,22 @@ impl ChallengeRuntime {
                         sloppy(),
                     )
                 });
-            while c.execute_pending_job() {}
+            while mulai.elapsed() < QUICKJS_TIMEOUT && c.execute_pending_job() {}
             let teks: String = siap
                 .ok()
                 .and_then(|()| c.eval("typeof __out === 'undefined' ? '' : __out").ok())
                 .unwrap_or_default();
             serde_json::from_str(&teks).ok()
-        })
+        });
+        self.rt.set_interrupt_handler(None);
+        out
     }
 }
 
-thread_local! {
-    static RUNTIME: std::cell::RefCell<Option<ChallengeRuntime>> = const { std::cell::RefCell::new(None) };
-}
-
+/// Jalankan challenge JS di `ChallengeRuntime` sementara lalu langsung bebaskan
+/// seluruh heap C QuickJS begitu selesai (tidak dipin di `thread_local!` selamanya).
 fn jalankan_challenge(js: &str) -> Option<Value> {
-    RUNTIME.with(|slot| {
-        let mut penampung = slot.borrow_mut();
-        if penampung.is_none() {
-            *penampung = ChallengeRuntime::baru();
-        }
-        penampung.as_ref()?.jalankan(js)
-    })
+    ChallengeRuntime::baru()?.jalankan(js)
 }
 
 fn ambil_blob(http: &dyn HttpGet) -> Option<String> {

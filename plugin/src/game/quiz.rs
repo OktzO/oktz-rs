@@ -51,6 +51,7 @@ fn thumb_foto(ctx: &Ctx) -> Option<MediaSource> {
 
 pub(crate) struct QuizGame {
     pub name: &'static str,
+    #[allow(dead_code)]
     pub alias: &'static [&'static str],
     pub emoji: &'static str,
     pub title: &'static str,
@@ -352,7 +353,7 @@ pub(crate) fn handler(cfg: &QuizGame, ctx: Ctx) -> Reply {
                     thumb_foto(&ctx),
                 );
             }
-            ctx.session_take(SESSIONS_KEY);
+            ctx.session_remove_field(SESSIONS_KEY, &ctx.chat);
         }
     }
 
@@ -384,10 +385,16 @@ pub(crate) fn handler(cfg: &QuizGame, ctx: Ctx) -> Reply {
             "endTime": now + cfg.timeout_ms,
             "attempts": 0,
         });
-        let mut sessions = ctx.session_get(SESSIONS_KEY).unwrap_or(json!({}));
-        sessions[&ctx.chat] = session;
-        crate::common::rapikan_sesi_game(&mut sessions);
-        ctx.session_set(SESSIONS_KEY, sessions);
+        let chat = ctx.chat.clone();
+        ctx.session_update(SESSIONS_KEY, |sessions| {
+            if !sessions.is_object() {
+                *sessions = json!({});
+            }
+            if let Some(map) = sessions.as_object_mut() {
+                map.insert(chat, session);
+            }
+            crate::common::rapikan_sesi_game(sessions);
+        });
     };
 
     if cfg.has_image {
@@ -439,7 +446,7 @@ pub(crate) fn answer(cfg: &QuizGame, ctx: &Ctx) -> Option<Reply> {
     // pada pesan berikutnya di chat yang sama, sesi kedaluwarsa dibuang
     // SEKALI dengan teks waktu habis.
     if remaining_time(end_time, now) <= 0 {
-        ctx.session_take(SESSIONS_KEY);
+        ctx.session_remove_field(SESSIONS_KEY, &ctx.chat);
         let text = format!(
             "{}\n\nJawaban: *{answer}*\n\n_Gak ada yang bisa jawab nih~_",
             pick_str(TIMEOUT_MESSAGES)
@@ -449,7 +456,7 @@ pub(crate) fn answer(cfg: &QuizGame, ctx: &Ctx) -> Option<Reply> {
 
     // `isSurrender` — TIDAK butuh reply pesan game.
     if is_surrender(&user_answer) {
-        ctx.session_take(SESSIONS_KEY);
+        ctx.session_remove_field(SESSIONS_KEY, &ctx.chat);
         let text = format!(
             "{}\n\nJawaban: *{answer}*\n\n_@{} menyerah_",
             pick_str(SURRENDER_MESSAGES),
@@ -480,7 +487,7 @@ pub(crate) fn answer(cfg: &QuizGame, ctx: &Ctx) -> Option<Reply> {
 
     match result.status {
         Status::Correct => {
-            ctx.session_take(SESSIONS_KEY);
+            ctx.session_remove_field(SESSIONS_KEY, &ctx.chat);
 
             let (mut limit, mut koin, mut exp) = random_reward();
             let mut bonus_text = String::new();
@@ -572,10 +579,15 @@ pub(crate) fn answer(cfg: &QuizGame, ctx: &Ctx) -> Option<Reply> {
         Status::Wrong => {
             if remaining_time(end_time, now) > 0 && attempts < 10 {
                 let hint = progressive_hint(&answer, attempts);
-                let mut sessions = ctx.session_get(SESSIONS_KEY).unwrap_or(json!({}));
-                sessions[&ctx.chat]["attempts"] = json!(attempts);
-                crate::common::rapikan_sesi_game(&mut sessions);
-                ctx.session_set(SESSIONS_KEY, sessions);
+                let chat = ctx.chat.clone();
+                ctx.session_update(SESSIONS_KEY, |sessions| {
+                    if let Some(sesi_chat) = sessions.get_mut(&chat)
+                        && let Some(obj) = sesi_chat.as_object_mut()
+                    {
+                        obj.insert("attempts".into(), json!(attempts));
+                    }
+                    crate::common::rapikan_sesi_game(sessions);
+                });
                 return Some(
                     Reply::text(format!(
                         "❌ Belum bener! Hint: *{hint}*\n_Sisa: *{}*_",
@@ -823,6 +835,29 @@ mod tests {
             .to_string();
         assert!(t.contains("Jawaban: *kucing*"), "{t}");
         assert!(ctx.session_get(SESSIONS_KEY).is_none());
+    }
+
+    #[test]
+    fn hapus_sesi_satu_grup_tidak_menghapus_grup_lain() {
+        let ctx_a = ctx_jawab("nyerah");
+        set_sesi(&ctx_a, now_ms() + 60_000);
+        // Tambahkan sesi grup lain di store yang sama.
+        ctx_a.session_update(SESSIONS_KEY, |s| {
+            s["grup_b@g.us"] = json!({
+                "chatId": "grup_b@g.us",
+                "gameType": CFG_TEKS.name,
+                "question": { "soal": "S2", "jawaban": "anjing" },
+                "startTime": now_ms(),
+                "endTime": now_ms() + 60_000,
+                "attempts": 0,
+            });
+        });
+        assert!(answer(&CFG_TEKS, &ctx_a).is_some());
+        let sisa = ctx_a
+            .session_get(SESSIONS_KEY)
+            .expect("sesi grup lain harus tetap ada");
+        assert!(sisa.get(&ctx_a.chat).is_none());
+        assert!(sisa.get("grup_b@g.us").is_some());
     }
 
     #[test]

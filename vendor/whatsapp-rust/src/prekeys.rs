@@ -1499,12 +1499,23 @@ impl Client {
                     let delay = delay_a.min(MAX_DELAY_SECS);
                     log::warn!("Pre-key upload failed, retrying in {}s: {:?}", delay, e);
 
-                    self.runtime
-                        .sleep(std::time::Duration::from_secs(delay))
-                        .await;
+                    let shutdown_sig = self.shutdown_notifier.subscribe();
+                    let conn_sig = self.connection_shutdown_signal();
+                    let shutdown = wacore::runtime::wait_for_shutdown(&shutdown_sig);
+                    let conn_shutdown = wacore::runtime::wait_for_shutdown(&conn_sig);
+                    let sleep = self.runtime.sleep(std::time::Duration::from_secs(delay));
+                    futures::pin_mut!(shutdown, conn_shutdown, sleep);
+                    let interrupted = matches!(
+                        futures::future::select(
+                            sleep,
+                            futures::future::select(shutdown, conn_shutdown),
+                        )
+                        .await,
+                        futures::future::Either::Right(_)
+                    );
 
-                    // Bail if disconnected during retry wait
-                    if !self.is_logged_in() {
+                    // Bail if disconnected or shutting down during retry wait
+                    if interrupted || self.is_shutting_down() || !self.is_logged_in() {
                         wacore::telemetry::prekey_upload("fail");
                         return Err(PreKeyUploadError::new(
                             PreKeyUploadErrorKind::ConnectionLost,

@@ -32,32 +32,23 @@ impl CleanupReport {
 
 const HARI: i64 = 86_400;
 const REGISTRY_FRESH: i64 = 7 * HARI;
-const BASE_TTL: i64 = 7 * HARI;
-const CHILD_TTL: i64 = 30 * HARI;
+/// `sent_messages` hanya dibutuhkan untuk retry receipt (selaras TTL 2 jam).
+const SENT_TTL: i64 = 7_200;
+/// `pending_inbound_messages` >24 jam dianggap usang.
+const PENDING_TTL: i64 = HARI;
+/// `base_keys` adalah kunci sekali pakai saat handshake sesi (2 jam cukup).
+const BASE_TTL: i64 = 7_200;
+/// `sender_key_devices` dan `device_registry` yang tidak aktif >14 hari dibersihkan.
+const CHILD_TTL: i64 = 14 * HARI;
 
 pub async fn bersihkan(db_path: &str, now_secs: i64) -> Result<CleanupReport> {
     if !std::path::Path::new(db_path).exists() {
         return Ok(CleanupReport::default());
     }
-    let dasar = match oktz_store::session_db::prune_expired(db_path, now_secs).await? {
-        Some(r) => CleanupReport {
-            msg_secrets: r.msg_secrets,
-            sent_messages: r.sent_messages,
-            pending_inbound: r.pending_inbound,
-            ..Default::default()
-        },
-        None => return Ok(CleanupReport::default()),
-    };
     let path = db_path.to_string();
-    let lanjut = tokio::task::spawn_blocking(move || bersihkan_lanjutan(&path, now_secs))
+    tokio::task::spawn_blocking(move || bersihkan_lanjutan(&path, now_secs))
         .await
-        .map_err(|e| oktz_core::error::Error::Config(format!("session_cleanup join: {e}")))??;
-    Ok(CleanupReport {
-        msg_secrets: dasar.msg_secrets + lanjut.msg_secrets,
-        sent_messages: dasar.sent_messages + lanjut.sent_messages,
-        pending_inbound: dasar.pending_inbound + lanjut.pending_inbound,
-        ..lanjut
-    })
+        .map_err(|e| oktz_core::error::Error::Config(format!("session_cleanup join: {e}")))?
 }
 
 fn bersihkan_lanjutan(db_path: &str, now: i64) -> Result<CleanupReport> {
@@ -97,7 +88,41 @@ fn bersihkan_lanjutan(db_path: &str, now: i64) -> Result<CleanupReport> {
         .execute(&mut conn)
         .map_err(|e| oktz_core::error::Error::Config(format!("session_cleanup busy: {e}")))?;
 
-    let mut out = CleanupReport::default();
+    // Tabel ephemeral/sekali-pakai dibersihkan di koneksi Diesel yang sama
+    // (menghindari membuka engine libsql lokal kedua setiap siklus prune).
+    let mut out = CleanupReport {
+        msg_secrets: diesel::sql_query(
+            "DELETE FROM msg_secrets WHERE expires_at != 0 AND expires_at <= ?1",
+        )
+        .bind::<diesel::sql_types::BigInt, _>(now)
+        .execute(&mut conn)
+        .unwrap_or(0) as u64,
+        sent_messages: diesel::sql_query("DELETE FROM sent_messages WHERE created_at < ?1")
+            .bind::<diesel::sql_types::BigInt, _>(now.saturating_sub(SENT_TTL))
+            .execute(&mut conn)
+            .unwrap_or(0) as u64,
+        pending_inbound: diesel::sql_query(
+            "DELETE FROM pending_inbound_messages WHERE inserted_at < ?1",
+        )
+        .bind::<diesel::sql_types::BigInt, _>(now.saturating_sub(PENDING_TTL))
+        .execute(&mut conn)
+        .unwrap_or(0) as u64,
+        ..Default::default()
+    };
+
+    // Buang prekey sekali-pakai yang tidak terunggah (yatim akibat gagal upload
+    // sebelum watermark first_unupload_pre_key_id maju). Prekey valid yang sudah
+    // terunggah (`uploaded = 1`) TIDAK disentuh agar pkmsg masuk tetap aman.
+    let prekey_yatim = diesel::sql_query(
+        "DELETE FROM prekeys WHERE uploaded = 0 AND EXISTS (\
+            SELECT 1 FROM device d WHERE d.id = prekeys.device_id \
+            AND d.first_unupload_pre_key_id > 0 \
+            AND prekeys.id < d.first_unupload_pre_key_id\
+        )",
+    )
+    .execute(&mut conn)
+    .unwrap_or(0) as u64;
+    out.prekey_rusak += prekey_yatim;
 
     let prekeys: Vec<PrekeyRow> = diesel::sql_query("SELECT id, device_id, key FROM prekeys")
         .load(&mut conn)
@@ -190,6 +215,16 @@ fn bersihkan_lanjutan(db_path: &str, now: i64) -> Result<CleanupReport> {
         .bind::<Integer, _>((now.saturating_sub(BASE_TTL)) as i32)
         .execute(&mut conn)
         .unwrap_or(0) as u64;
+    // Metadata grup yang tidak aktif >14 hari dibersihkan (akan di-fetch ulang
+    // otomatis jika grup aktif kembali).
+    let _ = diesel::sql_query("DELETE FROM group_metadata WHERE updated_at < ?1")
+        .bind::<diesel::sql_types::BigInt, _>(now.saturating_sub(CHILD_TTL))
+        .execute(&mut conn);
+
+    // Kembalikan halaman WAL dan page-cache SQLite ke OS/allocator setelah prune.
+    let _ = diesel::sql_query("PRAGMA wal_checkpoint(TRUNCATE)").execute(&mut conn);
+    let _ = diesel::sql_query("PRAGMA incremental_vacuum(256)").execute(&mut conn);
+    let _ = diesel::sql_query("PRAGMA shrink_memory").execute(&mut conn);
     Ok(out)
 }
 
@@ -400,5 +435,65 @@ mod tests {
         let r = bersihkan(&db, 1_700_000_000).await.unwrap();
         assert_eq!(r.identity_rusak, 1);
         assert_eq!(r.sesi_kosong, 1);
+    }
+
+    #[tokio::test]
+    async fn prekey_yatim_tidak_terunggah_dan_metadata_grup_basi_dibersihkan() {
+        let db = db_uji();
+        buat_tabel(&db);
+        exec(
+            &db,
+            "CREATE TABLE IF NOT EXISTS device (id INTEGER PRIMARY KEY, first_unupload_pre_key_id INTEGER)",
+        );
+        exec(
+            &db,
+            "CREATE TABLE IF NOT EXISTS group_metadata (group_jid TEXT, device_id INTEGER, updated_at INTEGER)",
+        );
+        exec(
+            &db,
+            "INSERT INTO device (id, first_unupload_pre_key_id) VALUES (1, 10)",
+        );
+        let valid = prekey_valid_bytes();
+        // id=5 uploaded=0 (< 10) -> yatim, harus dihapus.
+        tulis_prekey(&db, 5, &valid);
+        // id=12 uploaded=0 (>= 10) -> masih antri upload, tidak boleh dihapus.
+        tulis_prekey(&db, 12, &valid);
+        // id=6 uploaded=1 (< 10) -> sudah diunggah ke server, harus tetap utuh.
+        {
+            use diesel::sql_types::Binary;
+            diesel::sql_query(
+                "INSERT INTO prekeys (id, key, uploaded, device_id) VALUES (6, ?1, 1, 1)",
+            )
+            .bind::<Binary, _>(&valid)
+            .execute(&mut conn(&db))
+            .unwrap();
+        }
+        let now = 1_700_000_000i64;
+        exec(
+            &db,
+            &format!(
+                "INSERT INTO group_metadata (group_jid, device_id, updated_at) VALUES ('lama@g.us', 1, {}), ('baru@g.us', 1, {})",
+                now - 20 * 86_400,
+                now - 60,
+            ),
+        );
+
+        let r = bersihkan(&db, now).await.unwrap();
+        assert_eq!(r.prekey_rusak, 1);
+        assert!(!baca_prekey_ada(&db, 5), "prekey yatim harus dihapus");
+        assert!(baca_prekey_ada(&db, 6), "prekey uploaded=1 tetap utuh");
+        assert!(baca_prekey_ada(&db, 12), "prekey >= first_unupload tetap utuh");
+
+        #[derive(diesel::QueryableByName)]
+        struct GrupBaris {
+            #[diesel(sql_type = diesel::sql_types::Text)]
+            group_jid: String,
+        }
+        let sisa_grup: Vec<GrupBaris> =
+            diesel::sql_query("SELECT group_jid FROM group_metadata")
+                .load(&mut conn(&db))
+                .unwrap();
+        assert_eq!(sisa_grup.len(), 1);
+        assert_eq!(sisa_grup[0].group_jid, "baru@g.us");
     }
 }

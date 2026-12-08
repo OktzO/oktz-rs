@@ -175,8 +175,8 @@ pub fn family100(ctx: Ctx) -> Reply {
             return Reply::text(in_progress(&session, remaining));
         }
         // Lewat waktu. Di versi awal `setSessionTimer` yang memanggil `endSession`;
-        // tanpa timer, sesi dibuang di sini.
-        ctx.session_take(SESSIONS_KEY);
+        // tanpa timer, sesi chat ini dibuang tanpa menghapus grup lain.
+        ctx.session_remove_field(SESSIONS_KEY, &ctx.chat);
     }
 
     let Some(question) = random_question() else {
@@ -337,8 +337,8 @@ pub fn family100_answer(ctx: &Ctx) -> Option<Reply> {
     let end_time = sesi.get("endTime").and_then(Value::as_i64).unwrap_or(0);
     if remaining_time(end_time, now) <= 0 {
         // versi awal `setSessionTimer` mengirim kartu waktu habis; tanpa timer, sesi
-        // basi dibuang di sini dan jawaban tidak dianggap milik game.
-        ctx.session_take(SESSIONS_KEY);
+        // basi chat ini dibuang di sini dan jawaban tidak dianggap milik game.
+        ctx.session_remove_field(SESSIONS_KEY, &ctx.chat);
         return None;
     }
 
@@ -349,7 +349,7 @@ pub fn family100_answer(ctx: &Ctx) -> Option<Reply> {
     let quoting = ctx.quoted().is_some_and(|q| q.from_me);
 
     if is_surrender(&user_answer) {
-        ctx.session_take(SESSIONS_KEY);
+        ctx.session_remove_field(SESSIONS_KEY, &ctx.chat);
         let sisa: Vec<String> = jawaban
             .iter()
             .filter(|j| !answered.iter().any(|a| a.eq_ignore_ascii_case(j)))
@@ -435,7 +435,7 @@ pub fn family100_answer(ctx: &Ctx) -> Option<Reply> {
     };
 
     if answered.len() == total {
-        ctx.session_take(SESSIONS_KEY);
+        ctx.session_remove_field(SESSIONS_KEY, &ctx.chat);
         let mut by: Vec<(String, String)> = sesi
             .get("answeredBy")
             .and_then(Value::as_object)

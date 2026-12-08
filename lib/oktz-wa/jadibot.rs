@@ -761,14 +761,14 @@ impl JadibotManager {
                 Ok(code)
             }
             Ok(crate::pairing_run::PairEvent::Failed(detail)) => {
-                handle.abort();
+                let _ = crate::bridge::blokir(crate::pairing_run::tutup_handle_terbatas(handle));
                 self.lepas_reservation(owner, number, generation);
                 let _ = std::fs::remove_dir_all(path_jadibot(owner, number));
                 tracing::warn!(detail, number, "pairing jadibot ditolak WhatsApp");
                 Err(Penolakan::GagalPairing(detail))
             }
             Ok(crate::pairing_run::PairEvent::Paired { .. }) => {
-                handle.abort();
+                let _ = crate::bridge::blokir(crate::pairing_run::tutup_handle_terbatas(handle));
                 self.lepas_reservation(owner, number, generation);
                 let _ = std::fs::remove_dir_all(path_jadibot(owner, number));
                 Err(Penolakan::GagalPairing(
@@ -776,7 +776,7 @@ impl JadibotManager {
                 ))
             }
             Err(e) => {
-                handle.abort();
+                let _ = crate::bridge::blokir(crate::pairing_run::tutup_handle_terbatas(handle));
                 self.lepas_reservation(owner, number, generation);
                 let _ = std::fs::remove_dir_all(path_jadibot(owner, number));
                 tracing::warn!(error = %e, number, "kode pairing jadibot tidak terbit");
@@ -841,6 +841,23 @@ impl JadibotManager {
         ada |= ada_reservasi || sesi.is_some();
         if let Some(sesi) = sesi {
             tutup_sesi(owner, number, sesi.client, sesi.handle, sesi.ops, logout).await;
+        }
+        {
+            let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            if st.aktif.capacity() > 16 && st.aktif.len() * 4 < st.aktif.capacity() {
+                st.aktif.shrink_to_fit();
+            }
+            if st.reservasi.capacity() > 16 && st.reservasi.len() * 4 < st.reservasi.capacity() {
+                st.reservasi.shrink_to_fit();
+            }
+            if st.kunci_nomor.capacity() > 16
+                && st.kunci_nomor.len() * 4 < st.kunci_nomor.capacity()
+            {
+                st.kunci_nomor.shrink_to_fit();
+            }
+            if st.pairing.capacity() > 16 && st.pairing.len() * 4 < st.pairing.capacity() {
+                st.pairing.shrink_to_fit();
+            }
         }
 
         let dir = path_jadibot(owner, number);
@@ -970,6 +987,14 @@ impl JadibotManager {
         let batas_kb = batas_mb as u64 * 1024;
         loop {
             tokio::time::sleep(Duration::from_secs(60)).await;
+            {
+                let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                let now = Instant::now();
+                st.reservasi
+                    .retain(|_, (mulai, _)| now.duration_since(*mulai) < RESERVATION_TTL);
+                st.kunci_nomor
+                    .retain(|_, (mulai, _)| now.duration_since(*mulai) < RESERVATION_TTL);
+            }
             if crate::rss::current_kb() <= batas_kb {
                 continue;
             }
@@ -1200,7 +1225,7 @@ async fn selesaikan_pairing(
     use anyhow::Context;
 
     if let Some(h) = handle {
-        h.abort();
+        crate::pairing_run::tutup_handle_terbatas(h).await;
     }
     if !pairing_aktif(inti, owner, number, generation) {
         return Ok(());
@@ -1407,7 +1432,7 @@ async fn gagal_pairing(
     notif: &Notif,
 ) {
     if let Some(h) = handle {
-        h.abort();
+        crate::pairing_run::tutup_handle_terbatas(h).await;
     }
     let dibatalkan = {
         let mut st = inti.state.lock().unwrap_or_else(|e| e.into_inner());

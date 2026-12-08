@@ -16,6 +16,9 @@ pub struct TursoStore {
     /// Koneksi yang sudah jadi (test `:memory:`); produksi `None` —
     /// `connect()` membangun dari `url` + `auth_token`.
     conn: Option<libsql::Connection>,
+    /// Database remote di-cache sekali agar HTTP/TLS pool dipakai ulang
+    /// (tidak membangun ulang hyper + rustls + CA bundle setiap 15 detik).
+    remote_db: std::sync::Arc<tokio::sync::OnceCell<libsql::Database>>,
 }
 
 impl TursoStore {
@@ -26,6 +29,7 @@ impl TursoStore {
             url,
             auth_token,
             conn: None,
+            remote_db: std::sync::Arc::new(tokio::sync::OnceCell::new()),
         })
     }
 
@@ -35,6 +39,7 @@ impl TursoStore {
             url: String::new(),
             auth_token: String::new(),
             conn: Some(conn),
+            remote_db: std::sync::Arc::new(tokio::sync::OnceCell::new()),
         }
     }
 
@@ -44,6 +49,7 @@ impl TursoStore {
             url,
             auth_token,
             conn: None,
+            remote_db: std::sync::Arc::new(tokio::sync::OnceCell::new()),
         }
     }
 
@@ -71,16 +77,21 @@ impl TursoStore {
         }
     }
 
-    /// Koneksi baru. Produksi: remote. Test: koneksi yang disuntik.
+    /// Koneksi baru. Produksi: remote (reuses cached `Database`/HTTP pool). Test: koneksi yang disuntik.
     pub async fn connect(&self) -> Result<libsql::Connection> {
         self.validate()?;
         match &self.conn {
             Some(conn) => Ok(conn.clone()),
             None => {
-                let db = libsql::Builder::new_remote(self.url.clone(), self.auth_token.clone())
-                    .build()
-                    .await
-                    .map_err(|e| Error::Config(format!("koneksi Turso gagal: {e}")))?;
+                let db = self
+                    .remote_db
+                    .get_or_try_init(|| async {
+                        libsql::Builder::new_remote(self.url.clone(), self.auth_token.clone())
+                            .build()
+                            .await
+                            .map_err(|e| Error::Config(format!("koneksi Turso gagal: {e}")))
+                    })
+                    .await?;
                 db.connect()
                     .map_err(|e| Error::Config(format!("buka koneksi Turso gagal: {e}")))
             }
@@ -367,10 +378,9 @@ impl TursoStore {
             if let Some(ms) = scope
                 .strip_prefix("purged-")
                 .and_then(|s| s.parse::<i64>().ok())
+                && ms >= batas
             {
-                if ms >= batas {
-                    continue;
-                }
+                continue;
             }
             if self.delete_session_state(conn, &scope).await? {
                 removed += 1;
@@ -413,6 +423,10 @@ pub fn gzip_b64(data: &[u8]) -> Result<String> {
     Ok(base64::engine::general_purpose::STANDARD.encode(gz))
 }
 
+/// Batas ukuran hasil dekompresi snapshot DB (256 MiB) untuk mencegah OOM dari
+/// blob rusak atau gzip bomb.
+const MAX_GUNZIP_BYTES: u64 = 256 * 1024 * 1024;
+
 /// Kebalikan [`gzip_b64`].
 pub fn gunzip_b64(b64: &str) -> Result<Vec<u8>> {
     use base64::Engine;
@@ -423,8 +437,15 @@ pub fn gunzip_b64(b64: &str) -> Result<Vec<u8>> {
         .map_err(|e| Error::Config(format!("base64: {e}")))?;
     let mut out = Vec::new();
     GzDecoder::new(gz.as_slice())
+        .take(MAX_GUNZIP_BYTES + 1)
         .read_to_end(&mut out)
         .map_err(|e| Error::Config(format!("gunzip: {e}")))?;
+    if out.len() as u64 > MAX_GUNZIP_BYTES {
+        return Err(Error::Config(format!(
+            "gunzip melebihi batas {} MiB",
+            MAX_GUNZIP_BYTES / (1024 * 1024)
+        )));
+    }
     Ok(out)
 }
 
@@ -438,6 +459,7 @@ impl Clone for TursoStore {
             url: self.url.clone(),
             auth_token: self.auth_token.clone(),
             conn: self.conn.clone(),
+            remote_db: std::sync::Arc::clone(&self.remote_db),
         }
     }
 }
@@ -459,32 +481,20 @@ mod tests {
 
     #[tokio::test]
     async fn validate_rejects_empty_url() {
-        let s = TursoStore {
-            url: String::new(),
-            auth_token: "t".into(),
-            conn: None,
-        };
+        let s = TursoStore::bare(String::new(), "t".into());
         assert!(s.validate().is_err());
         assert!(!s.is_configured());
     }
 
     #[tokio::test]
     async fn validate_rejects_unknown_scheme() {
-        let s = TursoStore {
-            url: "postgres://x".into(),
-            auth_token: "t".into(),
-            conn: None,
-        };
+        let s = TursoStore::bare("postgres://x".into(), "t".into());
         assert!(s.validate().is_err());
     }
 
     #[tokio::test]
     async fn validate_accepts_libsql() {
-        let s = TursoStore {
-            url: "libsql://db.example.turso.io".into(),
-            auth_token: "t".into(),
-            conn: None,
-        };
+        let s = TursoStore::bare("libsql://db.example.turso.io".into(), "t".into());
         assert!(s.validate().is_ok());
         assert!(s.is_configured());
     }

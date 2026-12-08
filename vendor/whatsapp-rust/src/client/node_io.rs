@@ -2133,7 +2133,18 @@ impl Client {
         let critical_sync_timeout_handle = timeout_rt.spawn(Box::pin(async move {
             #[cfg(feature = "bench-harness")]
             let _startup_task = timeout_startup;
-            timeout_client.runtime.sleep(Duration::from_secs(CRITICAL_SYNC_TIMEOUT_SECS)).await;
+            let conn_sig = timeout_client.connection_shutdown_signal();
+            let conn_shutdown = wacore::runtime::wait_for_shutdown(&conn_sig);
+            let sleep = timeout_client
+                .runtime
+                .sleep(Duration::from_secs(CRITICAL_SYNC_TIMEOUT_SECS));
+            futures::pin_mut!(conn_shutdown, sleep);
+            if matches!(
+                futures::future::select(sleep, conn_shutdown).await,
+                futures::future::Either::Right(_)
+            ) {
+                return;
+            }
             // Check generation — if connection was replaced, this timeout is stale
             if timeout_client.connection_generation.load(Ordering::SeqCst)
                 != timeout_generation
@@ -2174,10 +2185,16 @@ impl Client {
                 target: "Client/AppState",
                 "Waiting up to {KEY_SHARE_GRACE_SECS}s for the auto-shared app state key..."
             );
+            let conn_sig = self.connection_shutdown_signal();
+            let conn_shutdown = wacore::runtime::wait_for_shutdown(&conn_sig);
+            let wait_key = async {
+                futures::pin_mut!(key_share_listener, conn_shutdown);
+                let _ = futures::future::select(key_share_listener, conn_shutdown).await;
+            };
             let _ = rt_timeout(
                 &*self.runtime,
                 Duration::from_secs(KEY_SHARE_GRACE_SECS),
-                key_share_listener,
+                wait_key,
             )
             .await;
 

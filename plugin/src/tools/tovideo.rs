@@ -1,9 +1,10 @@
 //! Mengubah sticker animasi menjadi video MP4.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 
-const TMP_IN: &str = "tmp/tovideo_in.webp";
-const TMP_OUT: &str = "tmp/tovideo_out.mp4";
+static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 fn is_animated_webp(buffer: &[u8]) -> bool {
     buffer.len() >= 50
@@ -72,15 +73,21 @@ pub fn tovideo(ctx: Ctx) -> Reply {
         }
     }
 
-    // Sticker animasi → WebP → MP4 lewat ffmpeg.
-    if let Err(e) = ctx.berkas().tulis(TMP_IN, &buffer) {
+    // Sticker animasi → WebP → MP4 lewat ffmpeg dengan nama berkas sementara unik
+    // supaya panggilan paralel tidak saling menimpa, dan selalu dibersihkan di akhir.
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let pid = std::process::id();
+    let tmp_in = format!("tmp/tovideo_in_{pid}_{seq}.webp");
+    let tmp_out = format!("tmp/tovideo_out_{pid}_{seq}.mp4");
+    let _ = ctx.berkas().buat_folder("tmp");
+    if let Err(e) = ctx.berkas().tulis(&tmp_in, &buffer) {
         return Reply::text(format!("❌ *ɢᴀɢᴀʟ*\n\n> {e}"));
     }
 
     let hasil = oktz_plugin_api::ffmpeg::jalankan_ke_berkas(&[
         "-y",
         "-i",
-        TMP_IN,
+        &tmp_in,
         "-movflags",
         "faststart",
         "-pix_fmt",
@@ -94,14 +101,15 @@ pub fn tovideo(ctx: Ctx) -> Reply {
         "-crf",
         "23",
         "-an",
-        TMP_OUT,
+        &tmp_out,
     ]);
 
-    let mp4 = match &hasil {
-        Ok(()) => match ctx.berkas().baca(TMP_OUT) {
-            Ok(b) => b,
-            Err(e) => return Reply::text(format!("❌ *ɢᴀɢᴀʟ*\n\n> {e}")),
-        },
+    let mp4 = hasil.and_then(|()| ctx.berkas().baca(&tmp_out));
+    let _ = ctx.berkas().hapus(&tmp_in);
+    let _ = ctx.berkas().hapus(&tmp_out);
+
+    let mp4 = match mp4 {
+        Ok(b) => b,
         Err(e) => return Reply::text(format!("❌ *ɢᴀɢᴀʟ*\n\n> FFmpeg: {e}")),
     };
 

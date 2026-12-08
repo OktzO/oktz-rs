@@ -221,21 +221,13 @@ fn effective_cap(cache: &Cache) -> usize {
 }
 
 fn get(code: &str) -> Option<Arc<Catalog>> {
-    let bump = || {
-        cache()
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .seq
-            .fetch_add(1, Ordering::Relaxed)
-    };
-    if let Some(entry) = cache()
-        .read()
-        .unwrap_or_else(|e| e.into_inner())
-        .entries
-        .get(code)
     {
-        entry.used.store(bump(), Ordering::Relaxed);
-        return Some(entry.cat.clone());
+        let r = cache().read().unwrap_or_else(|e| e.into_inner());
+        if let Some(entry) = r.entries.get(code) {
+            let tick = r.seq.fetch_add(1, Ordering::Relaxed);
+            entry.used.store(tick, Ordering::Relaxed);
+            return Some(entry.cat.clone());
+        }
     }
 
     let mut w = cache().write().unwrap_or_else(|e| e.into_inner());
@@ -423,5 +415,28 @@ mod tests {
         assert_eq!(fill("Sisa: {sisa}", &[("sisa", "50")]), "Sisa: 50");
         assert_eq!(fill("contoh {\"a\":1}", &[]), "contoh {\"a\":1}");
         assert_eq!(fill("{tidak_dikenal}", &[]), "{tidak_dikenal}");
+    }
+
+    #[test]
+    fn concurrent_read_and_write_does_not_deadlock() {
+        let _g = serial();
+        let _ = text("id", keys::SYS_OWNER_ONLY);
+        let handles: Vec<_> = (0..4)
+            .map(|i| {
+                std::thread::spawn(move || {
+                    for _ in 0..200 {
+                        if i == 0 {
+                            set_capacity(2);
+                        } else {
+                            let _ = text("id", keys::SYS_OWNER_ONLY);
+                        }
+                    }
+                })
+            })
+            .collect();
+        for h in handles {
+            h.join().expect("thread tidak boleh panik atau deadlock");
+        }
+        set_capacity(0);
     }
 }

@@ -145,18 +145,30 @@ fn bangun_runtime(cores: usize) -> std::io::Result<tokio::runtime::Runtime> {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Wajib dipanggil SEBELUM `bangun_runtime` & `atur_jemalloc` (ketika proses
+    // masih benar-benar single-threaded): memodifikasi `std::env` setelah
+    // thread worker Tokio / background_thread jemalloc aktif adalah UB di POSIX.
+    oktz_core::env::Env::load_dotenv();
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(|s| s.as_str()) == Some("run") {
+        let creds = args
+            .get(2)
+            .map(|s| s.as_str())
+            .unwrap_or("../storage/session/creds.json");
+        let settings = args.get(3).map(|s| s.as_str());
+        pasang_env_runtime(creds, settings);
+    }
+
     let cores = jumlah_core();
     let runtime = bangun_runtime(cores)?;
     tracing::debug!(cores, "runtime tokio dibangun");
-    runtime.block_on(async_main())
+    runtime.block_on(async_main(args))
 }
 
-async fn async_main() -> Result<(), Box<dyn std::error::Error>> {
-    oktz_core::env::Env::load_dotenv();
+async fn async_main(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
     oktz_core::logging::init("info");
     atur_jemalloc();
 
-    let args: Vec<String> = std::env::args().collect();
     let mode = args.get(1).map(|s| s.as_str()).unwrap_or("boot");
 
     // `oktz plugins` — inventaris registry tanpa membuka store/sesi. Dipakai
@@ -497,6 +509,13 @@ fn format_metrik(awal_kb: u64, rss_kb: u64, allocated_byte: usize) -> String {
     )
 }
 
+/// Baca `stats.allocated` jemalloc setelah memajukan `epoch` agar angka selalu
+/// segar (tanpa `epoch::advance()`, jemalloc mengembalikan snapshot statis boot).
+fn jemalloc_allocated_bytes() -> usize {
+    let _ = tikv_jemalloc_ctl::epoch::advance();
+    tikv_jemalloc_ctl::stats::allocated::read().unwrap_or(0)
+}
+
 async fn run(
     creds: &str,
     settings: Option<&str>,
@@ -508,7 +527,6 @@ async fn run(
     ))?;
     let store = oktz_wa::prepare_store(creds, &db).await?;
 
-    pasang_env_runtime(creds, settings);
     if let Some(p) = settings {
         tracing::info!(path = %p, "settings dari argumen");
     }
@@ -518,7 +536,7 @@ async fn run(
         let mut ticker = tokio::time::interval(std::time::Duration::from_secs(60));
         loop {
             ticker.tick().await;
-            let allocated = tikv_jemalloc_ctl::stats::allocated::read().unwrap_or(0);
+            let allocated = jemalloc_allocated_bytes();
             tracing::info!(
                 "{}",
                 format_metrik(awal_rss, oktz_wa::rss::current_kb(), allocated)
@@ -526,7 +544,9 @@ async fn run(
         }
     });
 
-    let handle = oktz_wa::connect_device(store, |client| async move {
+    // Tahan `ops` (`OpsPenutup`) sampai shutdown agar task prune sesi berkala
+    // (`spawn_prune_task`) tetap hidup selama uptime bot dan ikut dibersihkan rapi.
+    let (handle, ops) = oktz_wa::connect_device_managed(store, |client| async move {
         // ponytail: fase JSON diganti gaya UI baru; launcher tidak mem-parse
         // stdout (pairing selesai dideteksi dari creds.json, exit code saja)
         ui::sistem(
@@ -553,7 +573,7 @@ async fn run(
             _ = tunggu_sinyal() => {}
         }
     }
-    let allocated = tikv_jemalloc_ctl::stats::allocated::read().unwrap_or(0);
+    let allocated = jemalloc_allocated_bytes();
     ui::sistem(
         "launcher",
         ui::KUNING,
@@ -566,6 +586,7 @@ async fn run(
         ),
     );
     metrik.abort();
+    ops.hentikan().await;
     let _ = handle.shutdown().await;
     Ok(())
 }

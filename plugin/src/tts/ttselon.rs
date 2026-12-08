@@ -32,19 +32,21 @@ const TEMP_DIR: &str = "temp";
 /// Prefix berkas temp.
 const TEMP_PREFIX: &str = "tts_";
 
+static TEMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// `ctx.berkas()` + ffmpeg: tulis WAV, konversi ke Opus/OGG, baca, bersihkan.
 fn konversi_ke_opus(
     berkas: &dyn oktz_plugin_api::berkas::Berkas,
     wav: &[u8],
 ) -> Result<Vec<u8>, String> {
-    let nama = format!(
-        "{TEMP_PREFIX}{}.wav",
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_millis())
-    );
-    let wav_path = format!("{TEMP_DIR}/{nama}");
-    let opus_path = format!("{TEMP_DIR}/{}.ogg", nama.trim_end_matches(".wav"));
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis());
+    let seq = TEMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let pid = std::process::id();
+    let dasar = format!("{TEMP_PREFIX}{ts}_{pid}_{seq}");
+    let wav_path = format!("{TEMP_DIR}/{dasar}.wav");
+    let opus_path = format!("{TEMP_DIR}/{dasar}.ogg");
 
     berkas.buat_folder(TEMP_DIR)?;
     berkas.tulis(&wav_path, wav)?;
@@ -61,15 +63,15 @@ fn konversi_ke_opus(
         "on",
         "-compression_level",
         "10",
-        "-y",
         &opus_path,
     ]);
 
-    // Bersihkan berkas temp baik sukses maupun gagal.
+    // Baca hasil SEBELUM menghapus berkas sementara; selalu hapus kedua berkas
+    // baik sukses maupun gagal.
+    let data = hasil.and_then(|()| berkas.baca(&opus_path));
     let _ = berkas.hapus(&wav_path);
     let _ = berkas.hapus(&opus_path);
-
-    hasil.and_then(|_| berkas.baca(&opus_path))
+    data
 }
 
 /// Cari suara Elon Musk dari array `result`.

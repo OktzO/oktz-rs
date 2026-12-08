@@ -421,6 +421,7 @@ enum PrekeyProbe {
     Needed,
     Durable,
     Deferred,
+    Orphaned,
 }
 
 struct FlushRecords<Encoded, Record: ?Sized> {
@@ -3140,7 +3141,7 @@ impl SignalStoreCache {
                 *probe = if durable {
                     PrekeyProbe::Durable
                 } else {
-                    PrekeyProbe::Deferred
+                    PrekeyProbe::Orphaned
                 };
             }
         }
@@ -3151,14 +3152,16 @@ impl SignalStoreCache {
         // its private key has already been destroyed.
         let mut state = self.lock_sessions().await;
         let mut deletable = Vec::new();
+        let mut orphaned = Vec::new();
         for (id, address, probe) in prekeys {
-            let durable = match state.prekey_probe(&state.removed_prekeys, id, &address) {
-                PrekeyProbe::Durable => true,
-                PrekeyProbe::Deferred => false,
-                PrekeyProbe::Needed => probe == PrekeyProbe::Durable,
-            };
-            if durable {
-                deletable.push(id);
+            match state.prekey_probe(&state.removed_prekeys, id, &address) {
+                PrekeyProbe::Durable => deletable.push(id),
+                PrekeyProbe::Deferred | PrekeyProbe::Orphaned => {}
+                PrekeyProbe::Needed => match probe {
+                    PrekeyProbe::Durable => deletable.push(id),
+                    PrekeyProbe::Orphaned => orphaned.push(id),
+                    PrekeyProbe::Needed | PrekeyProbe::Deferred => {}
+                },
             }
         }
         if !deletable.is_empty() {
@@ -3166,6 +3169,12 @@ impl SignalStoreCache {
             for id in deletable {
                 state.removed_prekeys.remove(&id);
             }
+        }
+        for id in orphaned {
+            state.removed_prekeys.remove(&id);
+        }
+        if state.removed_prekeys.is_empty() && state.removed_prekeys.capacity() > 32 {
+            state.removed_prekeys.shrink_to_fit();
         }
         Ok(())
     }

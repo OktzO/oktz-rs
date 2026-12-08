@@ -103,10 +103,20 @@ impl RateLimiter {
 
     /// Satu operasi = satu titik. `now_ms` masuk sebagai parameter supaya test deterministik.
     pub fn consume(&mut self, key: &str, now_ms: i64) -> Result<ConsumeOk, ConsumeErr> {
+        const MAX_ENTRIES: usize = 16_384;
         // Entri kedaluwarsa dibuang supaya map tidak tumbuh tanpa batas untuk
         // key yang sudah tidak aktif. `incr` sudah memperlakukan entri basi
         // seperti tidak ada, jadi prune tidak mengubah perilaku.
         self.entries.retain(|_, e| e.expires_at_ms > now_ms);
+        if !self.entries.contains_key(key) && self.entries.len() >= MAX_ENTRIES {
+            let buang: Vec<String> = self.entries.keys().take(1_024).cloned().collect();
+            for k in buang {
+                self.entries.remove(&k);
+            }
+        }
+        if self.entries.capacity() > 4 * self.entries.len().max(64) {
+            self.entries.shrink_to_fit();
+        }
         let (consumed, _ms_before_next) = self.incr(key, now_ms);
         if consumed > i64::from(self.points) {
             // `blockDuration > 0 && consumedPoints <= points + pointsToConsume`
@@ -327,7 +337,22 @@ impl CooldownStore for InMemoryCooldowns {
 
 impl InMemoryCooldowns {
     pub fn prune_expired(&mut self, now_ms: i64) {
+        const MAX_COOLDOWNS: usize = 16_384;
         self.map.retain(|_, end| *end > now_ms);
+        if self.map.len() > MAX_COOLDOWNS {
+            let buang: Vec<(String, String)> = self
+                .map
+                .keys()
+                .take(self.map.len() - MAX_COOLDOWNS / 2)
+                .cloned()
+                .collect();
+            for k in buang {
+                self.map.remove(&k);
+            }
+        }
+        if self.map.capacity() > 4 * self.map.len().max(64) {
+            self.map.shrink_to_fit();
+        }
     }
 }
 
@@ -405,10 +430,17 @@ impl EnergiBalance for InMemoryEnergi {
     }
 
     fn set_energy(&mut self, user: &str, value: i64) {
-        self.map.insert(user.to_string(), value);
-        if self.map.len() > 50_000 {
-            self.map.clear();
+        const MAX_USERS: usize = 8_192;
+        if !self.map.contains_key(user) && self.map.len() >= MAX_USERS {
+            // Buang sebagian entri lama daripada mengosongkan seluruh saldo
+            // 50.000 user sekaligus dan menyusutkan alokasi bucket map.
+            let buang: Vec<String> = self.map.keys().take(1_024).cloned().collect();
+            for k in buang {
+                self.map.remove(&k);
+            }
+            self.map.shrink_to_fit();
         }
+        self.map.insert(user.to_string(), value);
     }
 }
 

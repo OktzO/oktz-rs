@@ -332,15 +332,19 @@ impl UreqHttp {
                 _ => {}
             }
         }
-        let permintaan = permintaan.body(body).map_err(|e| HttpError {
+        let mut permintaan = permintaan.body(body).map_err(|e| HttpError {
             message: format!("permintaan HTTP tidak valid: {e}"),
         })?;
-        let agent = if let Some(ms) = req.timeout_ms {
-            agent_aman(Some(ms))
-        } else {
-            self.agent.clone()
-        };
-        let res = agent.run(permintaan).map_err(to_err)?;
+        // Gunakan kembali `self.agent` beserta connection pool & TLS root store
+        // daripada membangun `Agent` baru setiap kali `timeout_ms` disetel.
+        if let Some(ms) = req.timeout_ms {
+            permintaan = self
+                .agent
+                .configure_request(permintaan)
+                .timeout_global(Some(std::time::Duration::from_millis(ms)))
+                .build();
+        }
+        let res = self.agent.run(permintaan).map_err(to_err)?;
         Self::collect(res)
     }
 }

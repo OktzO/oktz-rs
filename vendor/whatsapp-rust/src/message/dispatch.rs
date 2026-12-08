@@ -534,7 +534,7 @@ impl Client {
         self: &Arc<Self>,
     ) -> async_channel::Sender<(Arc<MessageInfo>, crate::flush_scope::FlushGuard)> {
         let (tx, rx) =
-            async_channel::unbounded::<(Arc<MessageInfo>, crate::flush_scope::FlushGuard)>();
+            async_channel::bounded::<(Arc<MessageInfo>, crate::flush_scope::FlushGuard)>(1024);
         let client = Arc::downgrade(self);
         self.runtime
             .spawn(Box::pin(async move {

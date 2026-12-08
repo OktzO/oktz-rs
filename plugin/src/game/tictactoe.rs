@@ -143,6 +143,32 @@ enum Decision {
     Created,
 }
 
+const MAX_ROOMS: usize = 256;
+const PRUNE_THRESHOLD: usize = 64;
+
+fn prune_rooms(rooms: &mut Map<String, Value>, now: i64) {
+    if rooms.len() < PRUNE_THRESHOLD {
+        return;
+    }
+    rooms.retain(|_, r| !is_expired(r, now));
+    if rooms.len() >= MAX_ROOMS {
+        let mut urut: Vec<(String, i64)> = rooms
+            .iter()
+            .map(|(k, v)| {
+                (
+                    k.clone(),
+                    v.get("createdAt").and_then(Value::as_i64).unwrap_or(0),
+                )
+            })
+            .collect();
+        urut.sort_by_key(|(_, t)| *t);
+        let buang = rooms.len() + 1 - MAX_ROOMS;
+        for (k, _) in urut.into_iter().take(buang) {
+            rooms.remove(&k);
+        }
+    }
+}
+
 fn decide(
     rooms: &mut Map<String, Value>,
     room_name: &str,
@@ -150,6 +176,8 @@ fn decide(
     chat: &str,
     now: i64,
 ) -> Decision {
+    prune_rooms(rooms, now);
+
     if rooms.values().any(|r| is_active_for(r, sender, now)) {
         return Decision::Busy;
     }

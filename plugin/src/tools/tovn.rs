@@ -75,10 +75,16 @@ pub fn tovn(ctx: Ctx) -> Reply {
     let timestamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis());
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let unik = format!(
+        "{timestamp}_{}_{}",
+        std::process::id(),
+        SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    );
 
     let ext = if source_is_video { "mp4" } else { "mp3" };
-    let input_path = format!("{temp_dir}/input_{timestamp}.{ext}");
-    let output_path = format!("{temp_dir}/vn_{timestamp}.ogg");
+    let input_path = format!("{temp_dir}/input_{unik}.{ext}");
+    let output_path = format!("{temp_dir}/vn_{unik}.ogg");
 
     // Tulis input ke berkas temp.
     if ctx.berkas().tulis(&input_path, &buffer).is_err() {
@@ -86,7 +92,6 @@ pub fn tovn(ctx: Ctx) -> Reply {
     }
 
     let ffmpeg_args = [
-        "ffmpeg",
         "-y",
         "-i",
         &input_path,
@@ -108,6 +113,7 @@ pub fn tovn(ctx: Ctx) -> Reply {
         Ok(()) => {}
         Err(_) => {
             let _ = ctx.berkas().hapus(&input_path);
+            let _ = ctx.berkas().hapus(&output_path);
             return Reply::text(
                 "❌ *ᴋᴏɴᴠᴇʀsɪ ɢᴀɢᴀʟ*\n\n\
                  > Gagal mengkonversi ke voice note.\n\
@@ -119,6 +125,7 @@ pub fn tovn(ctx: Ctx) -> Reply {
     let vn_exists = ctx.berkas().ada(&output_path);
     if !vn_exists {
         let _ = ctx.berkas().hapus(&input_path);
+        let _ = ctx.berkas().hapus(&output_path);
         return Reply::text(
             "❌ *ᴋᴏɴᴠᴇʀsɪ ɢᴀɢᴀʟ*\n\n\
              > Gagal mengkonversi ke voice note.\n             > Pastikan ffmpeg terinstall dengan benar.",
