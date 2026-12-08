@@ -9,35 +9,40 @@ const HELP: &str = "✨ *ᴡɪɴᴋ ᴠɪᴅᴇᴏ ᴇɴʜᴀɴᴄᴇʀ*\n\n> Bi
 const GAGAL_UNDUH: &str = "❌ *GAGAL*\n\nVideonya gagal diunduh, coba kirim ulang ya!";
 const TERLALU_BESAR: &str = "❌ *FILE TERLALU BESAR*\n\nMaksimal *50MB*";
 
+/// MP4 ke `pipe:1` wajib fragmented (`empty_moov`); tanpa itu muxer menolak
+/// output non-seekable dan fallback selalu gagal.
+const ARGUMEN_LOKAL: [&str; 23] = [
+    "-hide_banner",
+    "-loglevel",
+    "error",
+    "-y",
+    "-i",
+    "pipe:0",
+    "-vf",
+    "scale=iw*2:ih*2:flags=lanczos,unsharp=5:5:1.0:5:5:0.0",
+    "-c:v",
+    "libx264",
+    "-preset",
+    "fast",
+    "-crf",
+    "23",
+    "-pix_fmt",
+    "yuv420p",
+    "-c:a",
+    "aac",
+    "-movflags",
+    "frag_keyframe+empty_moov",
+    "-f",
+    "mp4",
+    "pipe:1",
+];
+
 /// Wink sekarang menolak tamu ("user id kosong"). Kalau API gagal, naikkan
 /// resolusi lokal dengan ffmpeg supaya fitur tetap berguna.
 fn tingkatkan_lokal(video: &[u8]) -> Option<Vec<u8>> {
-    ffmpeg::jalankan_dengan_masukan(
-        &[
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-y",
-            "-i",
-            "pipe:0",
-            "-vf",
-            "scale=iw*2:ih*2:flags=lanczos,unsharp=5:5:1.0:5:5:0.0",
-            "-c:v",
-            "libx264",
-            "-preset",
-            "fast",
-            "-crf",
-            "23",
-            "-c:a",
-            "copy",
-            "-f",
-            "mp4",
-            "pipe:1",
-        ],
-        video,
-    )
-    .ok()
-    .filter(|b| !b.is_empty())
+    ffmpeg::jalankan_dengan_masukan(&ARGUMEN_LOKAL, video)
+        .ok()
+        .filter(|b| !b.is_empty())
 }
 
 fn ambil_video(ctx: &Ctx) -> Option<Result<Vec<u8>, MediaError>> {
@@ -316,6 +321,13 @@ mod tests {
         }
         let seen = http.seen.lock().unwrap().clone();
         assert_eq!(seen.len(), 8);
+    }
+
+    #[test]
+    fn fallback_menulis_mp4_fragmented_ke_pipe() {
+        let args = ARGUMEN_LOKAL.join(" ");
+        assert!(args.contains("frag_keyframe+empty_moov"), "{args}");
+        assert!(args.ends_with("mp4 pipe:1"), "{args}");
     }
 
     #[test]
