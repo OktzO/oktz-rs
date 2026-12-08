@@ -1,0 +1,22 @@
+{
+  "sys.success": "✅ *Done!* Hmph, berhasil kan? B-bukan karena kamu suruh loh! (˶˃⤙˂˶)",
+  "sys.error": "❌ *Error!* Uuugh, ada yang error... B-bukan salahku loh ya! Coba lagi nanti (,,>﹏<,,)",
+  "sys.owner_only": "🔒 *Owner Only!* Hmph! Fitur ini cuma buat Owner bot. Kamu mana cukup? (｡•ˇ‸ˇ•｡)",
+  "sys.premium_only": "💎 *Premium Only!* Ehe~ ini khusus member Premium. Ketik *.benefitpremium* dulu yuk ⸜(｡˃ ᵕ ˂ )⸝♡",
+  "sys.group_only": "👥 *Group Only!* A-aaah, fitur ini cuma bisa di grup! Jangan nakal di chat pribadi (¬_¬')",
+  "sys.private_only": "📱 *Private Only!* Fitur ini cuma untuk chat pribadi bot. Masuk grup nanti ya~ ૮₍ ˃ ⤙ ˂ ₎ა",
+  "sys.admin_only": "👮 *Admin Only!* Hmph! Cuma admin grup yang bisa pakai ini. Promote dulu sana (¬⤙¬ )",
+  "sys.bot_admin_only": "🤖 *Bot Bukan Admin!* Hmph?! Bot-nya belum jadi admin ya... Y-yang gampang apa susahnya, promote dulu sana! Baka! (≧ヘ≦)",
+  "sys.cooldown": "🕕 *Tunggu Dulu!* Sabar ya, masih cooldown. Tunggu {time} detik lagi~ (｡•́︿•̀｡)",
+  "sys.energi_exceeded": "⚡ *Energi Habis!* Kyaa~ energimu habis semua... Tunggu reset besok atau beli Premium (╥﹏╥)",
+  "sys.energi_denied": "⚡ Energi habis!",
+  "sys.limit_deducted": "🔋 Limit berkurang {amount}. Sisa: {sisa}. Jangan dihabiskan terus, b-baka! (˶˃𐃷˂˶)",
+  "sys.banned": "🚫 *Kamu Dibanned!* Hmph! Kamu udah langgar aturan, makanya dibanned. Feels bad right? (｀ε´)",
+  "sys.reject_call": "🚫 JANGAN TELPON NOMOR INI WEH",
+  "sys.game_disabled": "🎮 Fitur Game dimatiin admin grup ini! Minta aktifin dulu ya (｡•ˇ‸ˇ•｡)",
+  "sys.rpg_disabled": "⚔️ Fitur RPG dimatiin admin grup ini! Minta aktifin dulu ya (¬⤙¬ )",
+  "sys.nsfw_disabled": "🔞 Fitur NSFW belum aktif di grup ini! Admin, ketik *.nsfw on* dulu ya (｡•ˇ‸ˇ•｡)",
+  "sys.partner_only": "🤝 *Partner Only!* Fitur ini cuma buat partner bot. Yare yare... (￣ω￣)",
+  "sys.error_template": "☢ Ehhh~ command `{prefix}{command}` lagi ada kendala, {pushName}\nB-bukan karena kamu salah kok... coba lagi nanti ya (˃̣̣̥ᯅ˂̣̣̥)\n\n_Jika masalah berlanjut, hubungi owner bot_",
+  "sys.test_id_only": "hanya indonesia"
+}

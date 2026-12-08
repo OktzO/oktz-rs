@@ -1,0 +1,21 @@
+{
+  "sys.success": "✅ *Done!* Hmph, it worked, didn't it? N-not because you asked! (˶˃⤙˂˶)",
+  "sys.error": "❌ *Error!* Uuugh, something broke... I-it's not my fault! Try again later (,,>﹏<,,)",
+  "sys.owner_only": "🔒 *Owner Only!* Hmph! This feature is for the bot owner only. You're nowhere near it. (｡•ˇ‸ˇ•｡)",
+  "sys.premium_only": "💎 *Premium Only!* Ehe~ this is for Premium members. Type *.benefitpremium* first, okay? ⸜(｡˃ ᵕ ˂ )⸝♡",
+  "sys.group_only": "👥 *Group Only!* A-aaah, this only works in groups! Don't get naughty in private chat (¬_¬')",
+  "sys.private_only": "📱 *Private Only!* This feature is only for the bot's private chat. Join a group later~ ૮₍ ˃ ⤙ ˂ ₎ა",
+  "sys.admin_only": "👮 *Admin Only!* Hmph! Only group admins can use this. Go promote yourself (¬⤙¬ )",
+  "sys.bot_admin_only": "🤖 *Bot Is Not Admin!* Hmph?! The bot isn't an admin yet... W-whatever, just promote it! Baka! (≧ヘ≦)",
+  "sys.cooldown": "🕕 *Hold On!* Be patient, still cooling down. Wait {time} more seconds~ (｡•́︿•̀｡)",
+  "sys.energi_exceeded": "⚡ *Out of Energy!* Kyaa~ you're all out... Wait for tomorrow's reset or buy Premium (╥﹏╥)",
+  "sys.energi_denied": "⚡ Out of energy!",
+  "sys.limit_deducted": "🔋 Limit reduced by {amount}. Remaining: {sisa}. Don't burn it all, b-baka! (˶˃𐃷˂˶)",
+  "sys.banned": "🚫 *You Are Banned!* Hmph! You broke the rules, so you got banned. Feels bad right? (｀ε´)",
+  "sys.reject_call": "🚫 DO NOT CALL THIS NUMBER",
+  "sys.game_disabled": "🎮 Games are disabled by this group's admin! Ask them to enable it (｡•ˇ‸ˇ•｡)",
+  "sys.rpg_disabled": "⚔️ RPG is disabled by this group's admin! Ask them to enable it (¬⤙¬ )",
+  "sys.nsfw_disabled": "🔞 NSFW is not enabled in this group! Admin, type *.nsfw on* first (｡•ˇ‸ˇ•｡)",
+  "sys.partner_only": "🤝 *Partner Only!* This feature is for bot partners only. Yare yare... (￣ω￣)",
+  "sys.error_template": "☢ Ehhh~ command `{prefix}{command}` hit a problem, {pushName}\nI-it's not your fault... try again later (˃̣̣̥ᯅ˂̣̣̥)\n\n_If it keeps happening, contact the bot owner_"
+}
