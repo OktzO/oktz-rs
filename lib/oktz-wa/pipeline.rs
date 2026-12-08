@@ -944,6 +944,18 @@ impl RouterContext for StoreContext {
     fn uptime_secs(&self) -> u64 {
         self.started.elapsed().as_secs()
     }
+
+    /// `groups[chat].lang`, fallback bahasa default proses.
+    fn lang_for(&self, chat: &str) -> String {
+        self.read()
+            .get("groups")
+            .and_then(|g| g.get(chat))
+            .and_then(|g| g.get("lang"))
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.trim().is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(oktz_core::i18n::default_lang)
+    }
 }
 
 impl StoreContext {

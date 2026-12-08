@@ -26,6 +26,7 @@ pub use gates::{
 pub use mode::{BotMode, DenyMode, GroupBotMode, GroupOverrides, ModeSettings};
 pub use permission::{AccessGrant, Caller, DenyReason, GroupState, PermissionInput, UserState};
 
+use oktz_core::config::Messages;
 use oktz_plugin_api::{Ctx, PluginEntry, Reply, all_answer_handlers};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -91,6 +92,10 @@ pub trait RouterContext {
     fn group_overrides(&self, chat: &str) -> Option<GroupOverrides>;
     fn capprem(&self, name: &str) -> Option<bool>;
     fn uptime_secs(&self) -> u64;
+    /// Bahasa untuk balasan sistem di chat ini. Default `id`.
+    fn lang_for(&self, _chat: &str) -> String {
+        oktz_core::i18n::DEFAULT_LANG.to_string()
+    }
 }
 
 /// Config parse + dispatch.
@@ -153,7 +158,8 @@ impl<'a, C: RouterContext> Router<'a, C> {
             },
         };
         if let Err(reason) = permission::check(caller, &user, &input) {
-            return Decision::DeniedPermission(reason.message().to_string());
+            let messages = Messages::for_lang(&self.ctx.lang_for(&caller.chat));
+            return Decision::DeniedPermission(reason.message_with(&messages));
         }
 
         // 4. botMode per-grup (handler.js:1709). Non-group: skip.
@@ -280,6 +286,7 @@ mod tests {
         user: UserState,
         group: Option<GroupState>,
         mode: ModeSettings,
+        lang: String,
     }
 
     impl RouterContext for Stub {
@@ -304,6 +311,9 @@ mod tests {
         fn uptime_secs(&self) -> u64 {
             42
         }
+        fn lang_for(&self, _c: &str) -> String {
+            self.lang.clone()
+        }
     }
 
     fn stub() -> Stub {
@@ -314,6 +324,7 @@ mod tests {
                 mode: "public".into(),
                 ..Default::default()
             },
+            lang: "id".into(),
         }
     }
 
@@ -519,6 +530,32 @@ mod tests {
         // `middleware.js:57` — fallback cuma aktif kalau config kosong.
         assert!(
             matches!(&d, Decision::DeniedPermission(msg) if msg == "🔒 *Owner Only!* Hmph! Fitur ini cuma buat Owner bot. Kamu mana cukup? (｡•ˇ‸ˇ•｡)")
+        );
+    }
+
+    #[tokio::test]
+    async fn deny_text_uses_the_group_language() {
+        let s = Stub {
+            lang: "en".into(),
+            ..stub()
+        };
+        let r = Router::new(&s, ParseOptions::default(), 1000);
+        let mut c = caller();
+        let owner_only: &'static PluginEntry = {
+            let m = PluginMeta {
+                name: "secret".into(),
+                is_owner: true,
+                ..Default::default()
+            };
+            Box::leak(Box::new(PluginEntry {
+                meta: m,
+                handler: Arc::new(|_| Reply::text("x")),
+            }))
+        };
+        let d = r.route(&mut c, ".secret", |_| Some(owner_only)).await;
+        assert!(
+            matches!(&d, Decision::DeniedPermission(msg) if msg.contains("bot owner")),
+            "harus teks Inggris, dapat {d:?}"
         );
     }
 
