@@ -103,6 +103,12 @@ fn is_known(code: &str) -> bool {
         || valid_code(code) && lang_dir().join(format!("{code}.json")).is_file()
 }
 
+/// `true` kalau kode bahasa punya katalog (embedded atau file).
+pub fn is_available(code: &str) -> bool {
+    let c = code.trim().to_ascii_lowercase();
+    valid_code(&c) && is_known(&c)
+}
+
 /// `""`/kode tak dikenal/bahasa tanpa katalog → `id`.
 pub fn normalize_lang(raw: &str) -> String {
     let code = raw.trim().to_ascii_lowercase();

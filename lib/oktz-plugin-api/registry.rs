@@ -1424,6 +1424,26 @@ impl Ctx {
         &self.config
     }
 
+    /// Bahasa efektif untuk chat ini: `lang` grup → `lang` config → `id`.
+    pub fn lang(&self) -> String {
+        if let Some(group) = self
+            .group_field("lang")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            && oktz_core::i18n::is_available(group)
+        {
+            return group.to_ascii_lowercase();
+        }
+        oktz_core::i18n::normalize_lang(&self.config.lang)
+    }
+
+    /// Teks katalog untuk bahasa chat ini. `Arc` yang sama dikembalikan untuk
+    /// key yang sama, jadi tidak ada salinan string di jalur balasan.
+    pub fn tr(&self, key: &'static str) -> std::sync::Arc<str> {
+        oktz_core::i18n::text(&self.lang(), key)
+    }
+
     /// `sock` JS: cek nomor, foto profil, operasi grup.
     pub fn sock(&self) -> &dyn crate::sock::Sock {
         self.sock.as_ref()
@@ -3299,5 +3319,47 @@ impl CardContext {
     pub fn quote_order(mut self) -> Self {
         self.quote_order = true;
         self
+    }
+}
+
+#[cfg(test)]
+mod i18n_tests {
+    use super::*;
+    use std::sync::Arc;
+
+    #[test]
+    fn lang_prefers_group_then_config_then_default() {
+        let mut c = Ctx::default();
+        assert_eq!(c.lang(), "id");
+        let mut cfg = (*c.config).clone();
+        cfg.lang = "en".into();
+        c.config = Arc::new(cfg);
+        assert_eq!(c.lang(), "en");
+        c.group_data = serde_json::json!({"lang": "id"});
+        assert_eq!(c.lang(), "id");
+        c.group_data = serde_json::json!({"lang": null});
+        assert_eq!(c.lang(), "en");
+    }
+
+    #[test]
+    fn unknown_group_lang_falls_back_to_config() {
+        let mut c = Ctx::default();
+        let mut cfg = (*c.config).clone();
+        cfg.lang = "en".into();
+        c.config = Arc::new(cfg);
+        c.group_data = serde_json::json!({"lang": "zz"});
+        assert_eq!(c.lang(), "en");
+    }
+
+    #[test]
+    fn tr_returns_catalog_text_without_copying_the_string() {
+        let mut c = Ctx::default();
+        let mut cfg = (*c.config).clone();
+        cfg.lang = "en".into();
+        c.config = Arc::new(cfg);
+        let a = c.tr(oktz_core::i18n::keys::SYS_OWNER_ONLY);
+        let b = c.tr(oktz_core::i18n::keys::SYS_OWNER_ONLY);
+        assert!(Arc::ptr_eq(&a, &b), "lookup tidak boleh menyalin teks");
+        assert!(a.contains("Owner Only"));
     }
 }
