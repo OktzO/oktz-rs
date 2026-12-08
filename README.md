@@ -59,6 +59,23 @@ ratchet di `database/wa/oktz-run.db`. Dua direktori itu harus persisten.
 Sinyal stop panel diteruskan launcher ke binary; exit code binary = exit code
 launcher.
 
+## Bahasa (i18n)
+
+Teks sistem berasal dari katalog per bahasa: `locales/id.json` dan
+`locales/en.json` sudah di dalam binary. `OKTZ_LANG` menentukan bahasa default
+saat startup; admin grup bisa menggantinya untuk satu grup dengan
+`.lang en` / `.lang id` / `.lang reset`, dan `.lang` tanpa argumen menampilkan
+bahasa aktif beserta daftar kode.
+
+Bahasa selain `id`/`en` cukup ditambahkan sebagai `locales/<kode>.json` (format
+`{"key": "teks"}`) lalu taruh di panel. `OKTZ_LOCALE_DIR` bisa menunjuk folder
+lain. Katalog dibaca malas dengan cache LRU (`OKTZ_I18N_CACHE`, default 4);
+bahasa default tidak pernah diusir dari cache. Kalau file bahasa hilang atau
+JSON-nya rusak, bot tetap jalan dengan fallback `en` lalu `id` — bukan crash.
+
+Terjemahan yang belum ada otomatis memakai teks Indonesia, jadi bahasa baru
+boleh diisi bertahap.
+
 ## .env
 
 Semua config lewat `.env` (salin dari `.env.example`), dibaca binary Rust dan

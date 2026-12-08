@@ -35,11 +35,12 @@ pub fn lang(ctx: Ctx) -> Reply {
     if pilihan == "reset" {
         let bawaan = oktz_core::i18n::default_lang();
         let teks = ctx.tr(keys::SYS_LANG_RESET);
-        return Reply::text(oktz_core::i18n::fill(&teks, &[("code", &bawaan)]))
-            .with_mutation(Mutation::SetGroup {
+        return Reply::text(oktz_core::i18n::fill(&teks, &[("code", &bawaan)])).with_mutation(
+            Mutation::SetGroup {
                 jid: ctx.chat.clone(),
                 data: serde_json::json!({ "lang": null }),
-            });
+            },
+        );
     }
 
     if !oktz_core::i18n::is_available(&pilihan) {
