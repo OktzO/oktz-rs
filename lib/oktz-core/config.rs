@@ -959,8 +959,8 @@ impl Config {
         if !self.error_template.is_empty() {
             rt.error_template = self.error_template.clone();
         }
-        rt.lang = self.lang.clone();
-        rt.messages = self.messages.clone().merge(Messages::for_lang(&self.lang));
+        rt.lang = crate::i18n::normalize_lang(&self.lang);
+        rt.messages = self.messages.clone().merge(Messages::for_lang(&rt.lang));
         rt
     }
 }
@@ -1246,6 +1246,13 @@ mod tests {
         let rt = cfg.runtime();
         assert_eq!(rt.messages.owner_only, "X");
         assert_eq!(rt.messages.premium_only, Messages::default().premium_only);
+    }
+
+    #[test]
+    fn runtime_normalizes_empty_lang_to_id() {
+        let rt = Config::default().runtime();
+        assert_eq!(rt.lang, "id");
+        assert_eq!(rt.messages.owner_only, Messages::default().owner_only);
     }
 
     #[test]

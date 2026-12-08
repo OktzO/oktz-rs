@@ -48,7 +48,8 @@ pub fn normalize_lang(raw: &str) -> String;    // "" / tak dikenal → "id"
 pub fn default_lang() -> String;               // normalize_lang(OKTZ_LANG)
 pub fn lang_dir() -> std::path::PathBuf;       // OKTZ_LOCALE_DIR | "./locales"
 pub fn set_capacity(n: usize);                 // 0 = pakai bawaan min(4, jml bahasa)
-pub fn is_available(code: &str) -> bool;       // punya katalog
+pub fn is_available(code: &str) -> bool;       // file katalog ada
+pub fn is_loadable(code: &str) -> bool;        // katalog bisa diparse
 pub fn text(lang: &str, key: &'static str) -> Arc<str>;  // fallback requested → en → id → key
 pub fn fill(template: &str, vars: &[(&str, &str)]) -> String;
 #[cfg(test)] pub fn cached_langs() -> Vec<String>;

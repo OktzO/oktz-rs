@@ -102,7 +102,9 @@ melihat teks yang sama persis.
 - Miss = parse 50–200 KB → 1–3 ms, lalu masuk cache. Evict = drop `Arc`.
 - Baca: `Ctx::tr` = satu `RwLock::read` + `HashMap::get` + clone `Arc` (bump
   refcount). Tanpa salin string; nilai yang sama selalu `Arc` yang sama.
-- File rusak: warn sekali, tidak dimasukkan cache, fallback `en` → `id`.
+- File rusak: warn sekali, ditandai gagal di cache (tidak di-parse ulang tiap
+  pesan), fallback `en` → `id`. Key yang tidak ada di semua katalog juga hanya
+  di-warn sekali.
 - `available()` dihitung saat startup dan di-refresh saat `.lang` dipanggil,
   jadi operator bisa menaruh file bahasa baru tanpa restart.
 
@@ -117,8 +119,9 @@ tidak pernah evict.
 
 - `.lang` → bahasa aktif + daftar kode tersedia (dari `available()`, bukan
   hardcode).
-- `.lang <code>` → validasi kode ada di daftar; tulis
-  `Mutation::SetGroup { lang }`.
+- `.lang <code>` → validasi kode ada di daftar dan katalognya bisa diparse
+  (`is_loadable`, bukan sekadar file ada); tulis `Mutation::SetGroup { lang }`.
+  File rusak ditolak supaya tidak dipilih lalu di-parse ulang tiap pesan.
 - `.lang reset` → hapus key, jatuh ke default config.
 - Balasan konfirmasi memakai bahasa baru (resolve `lang` sekali di awal
   handler).

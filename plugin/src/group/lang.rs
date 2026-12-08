@@ -43,7 +43,7 @@ pub fn lang(ctx: Ctx) -> Reply {
         );
     }
 
-    if !oktz_core::i18n::is_available(&pilihan) {
+    if !oktz_core::i18n::is_loadable(&pilihan) {
         let teks = ctx.tr(keys::SYS_LANG_INVALID);
         return Reply::text(oktz_core::i18n::fill(
             &teks,

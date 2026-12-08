@@ -1,7 +1,7 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, OnceLock, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 pub mod keys {
     pub const SYS_SUCCESS: &str = "sys.success";
@@ -53,6 +53,7 @@ struct Cache {
     cap: usize,
     seq: AtomicU64,
     entries: HashMap<String, Entry>,
+    failed: HashSet<String>,
 }
 
 fn cache() -> &'static RwLock<Cache> {
@@ -62,6 +63,7 @@ fn cache() -> &'static RwLock<Cache> {
             cap: 0,
             seq: AtomicU64::new(0),
             entries: HashMap::new(),
+            failed: HashSet::new(),
         })
     })
 }
@@ -113,6 +115,19 @@ fn is_known(code: &str) -> bool {
 pub fn is_available(code: &str) -> bool {
     let c = code.trim().to_ascii_lowercase();
     valid_code(&c) && is_known(&c)
+}
+
+/// Kode yang file/nilai katalognya benar-benar bisa diparse. Dipakai `.lang`
+/// supaya file rusak tidak bisa dipilih.
+pub fn is_loadable(code: &str) -> bool {
+    let code = code.trim().to_ascii_lowercase();
+    if !valid_code(&code) {
+        return false;
+    }
+    if EMBEDDED.iter().any(|(c, _)| *c == code) {
+        return true;
+    }
+    load(&code).is_some()
 }
 
 /// `""`/kode tak dikenal/bahasa tanpa katalog → `id`.
@@ -229,7 +244,13 @@ fn get(code: &str) -> Option<Arc<Catalog>> {
         entry.used.store(tick, Ordering::Relaxed);
         return Some(entry.cat.clone());
     }
-    let cat = load(code)?;
+    if w.failed.contains(code) {
+        return None;
+    }
+    let Some(cat) = load(code) else {
+        w.failed.insert(code.to_string());
+        return None;
+    };
     let tick = w.seq.fetch_add(1, Ordering::Relaxed);
     w.entries.insert(
         code.to_string(),
@@ -272,8 +293,17 @@ pub fn text(lang: &str, key: &'static str) -> Arc<str> {
             return value.clone();
         }
     }
-    tracing::warn!(key, "kunci i18n tidak ada di katalog mana pun");
+    warn_missing_key(key);
     Arc::from(key)
+}
+
+fn warn_missing_key(key: &'static str) {
+    static SEEN: OnceLock<Mutex<HashSet<&'static str>>> = OnceLock::new();
+    let seen = SEEN.get_or_init(|| Mutex::new(HashSet::new()));
+    let mut seen = seen.lock().unwrap_or_else(|e| e.into_inner());
+    if seen.insert(key) {
+        tracing::warn!(key, "kunci i18n tidak ada di katalog mana pun");
+    }
 }
 
 /// Ganti `{nama}` yang ada di `vars`; placeholder tak dikenal dibiarkan.
@@ -375,6 +405,16 @@ mod tests {
         let cached = cached_langs();
         assert!(cached.contains(&"id".to_string()));
         assert!(!cached.contains(&"en".to_string()));
+        set_capacity(0);
+    }
+
+    #[test]
+    fn loadable_rejects_missing_file_and_unknown_code() {
+        let _g = serial();
+        assert!(is_loadable("id"));
+        assert!(is_loadable("en"));
+        assert!(!is_loadable("zz"));
+        assert!(!is_loadable("../etc/passwd"));
     }
 
     #[test]
