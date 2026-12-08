@@ -262,6 +262,10 @@ pub struct Runtime {
     pub api_keys: ApiKeys,
     /// \x60config.errorTemplate\x60 — dipakai \x60common::error_template\x60.
     pub error_template: String,
+    /// Bahasa aktif (`OKTZ_LANG`), sudah dinormalisasi ke kode katalog.
+    pub lang: String,
+    /// Pesan sistem hasil merge katalog bahasa + override operator.
+    pub messages: Messages,
 }
 
 impl Default for Runtime {
@@ -307,6 +311,8 @@ impl Default for Runtime {
             saluran: Saluran::default(),
             digitalocean: DigitalOcean::default(),
             error_template: String::new(),
+            lang: String::new(),
+            messages: Messages::default(),
             api_keys: ApiKeys {
                 neoxr: String::new(),
                 fgsi: String::new(),
@@ -378,6 +384,8 @@ impl Runtime {
                 owner_panels: daftar_env("DIGITALOCEAN_OWNER_PANELS"),
             },
             api_keys: ApiKeys::default(),
+            lang: crate::i18n::normalize_lang(&Env::get_or("OKTZ_LANG", crate::i18n::DEFAULT_LANG)),
+            messages: Messages::default(),
         }
     }
 }
@@ -495,59 +503,131 @@ pub struct Messages {
 
 impl Default for Messages {
     fn default() -> Self {
+        Self::for_lang(crate::i18n::DEFAULT_LANG)
+    }
+}
+
+impl Messages {
+    /// Nilai katalog `sys.*` untuk satu bahasa. `id` menghasilkan teks yang
+    /// sama persis dengan `config.js`; bahasa lain diterjemahkan.
+    pub fn for_lang(lang: &str) -> Self {
+        let t = |key: &'static str| crate::i18n::text(lang, key).to_string();
+        use crate::i18n::keys as k;
         Self {
-            success: d("✅ *Done!* Hmph, berhasil kan? B-bukan karena kamu suruh loh! (˶˃⤙˂˶)"),
-            error: d(
-                "❌ *Error!* Uuugh, ada yang error... B-bukan salahku loh ya! Coba lagi nanti (,,>﹏<,,)",
-            ),
-            owner_only: d(
-                "🔒 *Owner Only!* Hmph! Fitur ini cuma buat Owner bot. Kamu mana cukup? (｡•ˇ‸ˇ•｡)",
-            ),
-            premium_only: d(
-                "💎 *Premium Only!* Ehe~ ini khusus member Premium. Ketik *.benefitpremium* dulu yuk ⸜(｡˃ ᵕ ˂ )⸝♡",
-            ),
-            group_only: d(
-                "👥 *Group Only!* A-aaah, fitur ini cuma bisa di grup! Jangan nakal di chat pribadi (¬_¬')",
-            ),
-            private_only: d(
-                "📱 *Private Only!* Fitur ini cuma untuk chat pribadi bot. Masuk grup nanti ya~ ૮₍ ˃ ⤙ ˂ ₎ა",
-            ),
-            admin_only: d(
-                "👮 *Admin Only!* Hmph! Cuma admin grup yang bisa pakai ini. Promote dulu sana (¬⤙¬ )",
-            ),
-            bot_admin_only: d(
-                "🤖 *Bot Bukan Admin!* Hmph?! Bot-nya belum jadi admin ya... Y-yang gampang apa susahnya, promote dulu sana! Baka! (≧ヘ≦)",
-            ),
-            cooldown: d(
-                "🕕 *Tunggu Dulu!* Sabar ya, masih cooldown. Tunggu %time% detik lagi~ (｡•́︿•̀｡)",
-            ),
-            energi_exceeded: d(
-                "⚡ *Energi Habis!* Kyaa~ energimu habis semua... Tunggu reset besok atau beli Premium (╥﹏╥)",
-            ),
-            limit_deducted: d(
-                "🔋 Limit berkurang {amount}. Sisa: {sisa}. Jangan dihabiskan terus, b-baka! (˶˃𐃷˂˶)",
-            ),
-            banned: d(
-                "🚫 *Kamu Dibanned!* Hmph! Kamu udah langgar aturan, makanya dibanned. Feels bad right? (｀ε´)",
-            ),
-            reject_call: d("🚫 JANGAN TELPON NOMOR INI WEH"),
-            game_disabled: d(
-                "🎮 Fitur Game dimatiin admin grup ini! Minta aktifin dulu ya (｡•ˇ‸ˇ•｡)",
-            ),
-            rpg_disabled: d("⚔️ Fitur RPG dimatiin admin grup ini! Minta aktifin dulu ya (¬⤙¬ )"),
-            nsfw_disabled: d(
-                "🔞 Fitur NSFW belum aktif di grup ini! Admin, ketik *.nsfw on* dulu ya (｡•ˇ‸ˇ•｡)",
-            ),
-            partner_only: d(
-                "🤝 *Partner Only!* Fitur ini cuma buat partner bot. Yare yare... (￣ω￣)",
-            ),
+            success: t(k::SYS_SUCCESS),
+            error: t(k::SYS_ERROR),
+            owner_only: t(k::SYS_OWNER_ONLY),
+            premium_only: t(k::SYS_PREMIUM_ONLY),
+            group_only: t(k::SYS_GROUP_ONLY),
+            private_only: t(k::SYS_PRIVATE_ONLY),
+            admin_only: t(k::SYS_ADMIN_ONLY),
+            bot_admin_only: t(k::SYS_BOT_ADMIN_ONLY),
+            cooldown: t(k::SYS_COOLDOWN),
+            energi_exceeded: t(k::SYS_ENERGI_EXCEEDED),
+            limit_deducted: t(k::SYS_LIMIT_DEDUCTED),
+            banned: t(k::SYS_BANNED),
+            reject_call: t(k::SYS_REJECT_CALL),
+            game_disabled: t(k::SYS_GAME_DISABLED),
+            rpg_disabled: t(k::SYS_RPG_DISABLED),
+            nsfw_disabled: t(k::SYS_NSFW_DISABLED),
+            partner_only: t(k::SYS_PARTNER_ONLY),
         }
+    }
+}
+
+/// Override operator dari `config.json`/`OKTZ_MESSAGES_JSON`; field yang tidak
+/// diisi jatuh ke katalog bahasa aktif.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct MessagesOverride {
+    pub success: Option<String>,
+    pub error: Option<String>,
+    pub owner_only: Option<String>,
+    pub premium_only: Option<String>,
+    pub group_only: Option<String>,
+    pub private_only: Option<String>,
+    pub admin_only: Option<String>,
+    pub bot_admin_only: Option<String>,
+    pub cooldown: Option<String>,
+    pub energi_exceeded: Option<String>,
+    pub limit_deducted: Option<String>,
+    pub banned: Option<String>,
+    pub reject_call: Option<String>,
+    pub game_disabled: Option<String>,
+    pub rpg_disabled: Option<String>,
+    pub nsfw_disabled: Option<String>,
+    pub partner_only: Option<String>,
+}
+
+impl MessagesOverride {
+    fn from_value(root: &Value) -> Result<Self> {
+        if root.is_null() {
+            return Ok(Self::default());
+        }
+        let m = root
+            .as_object()
+            .ok_or_else(|| Error::Config("messages harus objek".into()))?;
+        let pick = |camel: &str, snake: &str| -> Result<Option<String>> {
+            match m.get(camel).or_else(|| m.get(snake)) {
+                None | Some(Value::Null) => Ok(None),
+                Some(Value::String(s)) if s.is_empty() => Ok(None),
+                Some(Value::String(s)) => Ok(Some(s.clone())),
+                Some(_) => Err(Error::Config(format!("messages.{camel} harus teks"))),
+            }
+        };
+        Ok(Self {
+            success: pick("success", "success")?,
+            error: pick("error", "error")?,
+            owner_only: pick("ownerOnly", "owner_only")?,
+            premium_only: pick("premiumOnly", "premium_only")?,
+            group_only: pick("groupOnly", "group_only")?,
+            private_only: pick("privateOnly", "private_only")?,
+            admin_only: pick("adminOnly", "admin_only")?,
+            bot_admin_only: pick("botAdminOnly", "bot_admin_only")?,
+            cooldown: pick("cooldown", "cooldown")?,
+            energi_exceeded: pick("energiExceeded", "energi_exceeded")?,
+            limit_deducted: pick("limitDeducted", "limit_deducted")?,
+            banned: pick("banned", "banned")?,
+            reject_call: pick("rejectCall", "reject_call")?,
+            game_disabled: pick("gameDisabled", "game_disabled")?,
+            rpg_disabled: pick("rpgDisabled", "rpg_disabled")?,
+            nsfw_disabled: pick("nsfwDisabled", "nsfw_disabled")?,
+            partner_only: pick("partnerOnly", "partner_only")?,
+        })
+    }
+
+    pub fn merge(self, base: Messages) -> Messages {
+        macro_rules! merge {
+            ($($f:ident),* $(,)?) => {
+                Messages { $($f: self.$f.unwrap_or(base.$f),)* }
+            };
+        }
+        merge!(
+            success,
+            error,
+            owner_only,
+            premium_only,
+            group_only,
+            private_only,
+            admin_only,
+            bot_admin_only,
+            cooldown,
+            energi_exceeded,
+            limit_deducted,
+            banned,
+            reject_call,
+            game_disabled,
+            rpg_disabled,
+            nsfw_disabled,
+            partner_only,
+        )
     }
 }
 
 impl Messages {
     pub fn cooldown_text(&self, secs: u64) -> String {
-        self.cooldown.replace("%time%", &secs.to_string())
+        let detik = secs.to_string();
+        let teks = crate::i18n::fill(&self.cooldown, &[("time", detik.as_str())]);
+        teks.replace("%time%", &detik)
     }
 }
 
@@ -592,7 +672,11 @@ pub struct Config {
     pub database: Database,
     pub energi: Energi,
     pub turso: Turso,
-    pub messages: Messages,
+    pub messages: MessagesOverride,
+    /// Bahasa default bot (`OKTZ_LANG`); `id` kalau kosong/tak dikenal.
+    pub lang: String,
+    /// Kapasitas cache katalog bahasa; `0` = otomatis.
+    pub i18n_cache: usize,
     pub bot: BotInfo,
     pub saluran: Saluran,
     /// `config.js` `errorTemplate` — template pesan galat `src/lib/error.js`.
@@ -697,8 +781,13 @@ impl Config {
                 enabled: env_bool("TURSO_ENABLED", Env::get("TURSO_URL").is_some()),
             },
             messages: Env::get("OKTZ_MESSAGES_JSON")
-                .and_then(|s| serde_json::from_str(&s).ok())
+                .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+                .and_then(|v| MessagesOverride::from_value(&v).ok())
                 .unwrap_or_default(),
+            lang: crate::i18n::normalize_lang(&Env::get_or("OKTZ_LANG", crate::i18n::DEFAULT_LANG)),
+            i18n_cache: Env::get("OKTZ_I18N_CACHE")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0),
             bot: BotInfo {
                 name: Env::get_or("BOT_NAME", &bot_defaults.name),
                 version: Env::get_or("BOT_VERSION", &bot_defaults.version),
@@ -745,6 +834,7 @@ impl Config {
         if cfg.owner_numbers.is_empty() {
             cfg.owner_numbers = Owner::default().number;
         }
+        crate::i18n::set_capacity(cfg.i18n_cache);
         Ok(cfg)
     }
 
@@ -780,6 +870,9 @@ impl Config {
         if let Some(m) = objek(root, "sticker")? {
             set_teks(m, "packname", "sticker", &mut self.sticker.packname)?;
             set_teks(m, "author", "sticker", &mut self.sticker.author)?;
+        }
+        if let Some(v) = root.get("messages") {
+            self.messages = MessagesOverride::from_value(v)?;
         }
         if let Some(m) = objek(root, "saluran")? {
             set_teks(m, "id", "saluran", &mut self.saluran.id)?;
@@ -868,6 +961,8 @@ impl Config {
         if !self.error_template.is_empty() {
             rt.error_template = self.error_template.clone();
         }
+        rt.lang = self.lang.clone();
+        rt.messages = self.messages.clone().merge(Messages::for_lang(&self.lang));
         rt
     }
 }
@@ -1129,5 +1224,50 @@ mod tests {
         assert_eq!(BotInfo::default().website, "https://oktzz.xyz");
         assert_eq!(BotInfo::default().name, "Oktz Bot");
         assert_eq!(BotInfo::default().version, "3.3.1");
+    }
+
+    #[test]
+    fn runtime_carries_lang_and_resolved_messages() {
+        let cfg = Config {
+            lang: "id".into(),
+            ..Config::default()
+        };
+        let rt = cfg.runtime();
+        assert_eq!(rt.lang, "id");
+        assert_eq!(rt.messages.owner_only, Messages::default().owner_only);
+    }
+
+    #[test]
+    fn partial_messages_override_keeps_catalog_defaults() {
+        let mut cfg = Config {
+            lang: "id".into(),
+            ..Config::default()
+        };
+        cfg.apply_file(&serde_json::json!({"messages": {"ownerOnly": "X"}}))
+            .unwrap();
+        let rt = cfg.runtime();
+        assert_eq!(rt.messages.owner_only, "X");
+        assert_eq!(rt.messages.premium_only, Messages::default().premium_only);
+    }
+
+    #[test]
+    fn messages_for_lang_en_is_english_and_id_is_unchanged() {
+        assert_ne!(
+            Messages::for_lang("en").owner_only,
+            Messages::default().owner_only
+        );
+        assert_eq!(
+            Messages::default().owner_only,
+            Messages::for_lang("id").owner_only
+        );
+    }
+
+    #[test]
+    fn cooldown_still_accepts_legacy_percent_time_override() {
+        let mut cfg = Config::default();
+        cfg.apply_file(&serde_json::json!({"messages": {"cooldown": "tunggu %time%"}}))
+            .unwrap();
+        let m = cfg.runtime().messages;
+        assert_eq!(m.cooldown_text(7), "tunggu 7");
     }
 }
