@@ -27,6 +27,7 @@ pub mod autoreply;
 pub mod autosticker;
 pub mod banchat;
 pub mod botmode;
+pub mod lang;
 pub mod cekabsen;
 pub mod cekidgc;
 pub mod cekonline;

@@ -25,6 +25,10 @@ pub mod keys {
     pub const SYS_ERROR_TEMPLATE: &str = "sys.error_template";
     pub const SYS_AFK: &str = "sys.afk";
     pub const SYS_ONLY_GROUP: &str = "sys.only_group";
+    pub const SYS_LANG_STATUS: &str = "sys.lang_status";
+    pub const SYS_LANG_SET: &str = "sys.lang_set";
+    pub const SYS_LANG_INVALID: &str = "sys.lang_invalid";
+    pub const SYS_LANG_RESET: &str = "sys.lang_reset";
 }
 
 pub const DEFAULT_LANG: &str = "id";
