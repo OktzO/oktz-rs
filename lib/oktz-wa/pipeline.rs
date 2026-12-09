@@ -4560,6 +4560,11 @@ impl Pipeline {
     /// Setelan kuota auto-work (`config.autoWork`, `handler.js:382-408`).
     pub fn with_auto_work_settings(mut self, settings: AutoWorkSettings) -> Self {
         self.auto_work_settings = settings;
+        self.auto_work_limiter = Mutex::new(RateLimiter::new(
+            settings.points,
+            (settings.duration_secs as i64) * 1000,
+            0,
+        ));
         self
     }
 

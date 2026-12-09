@@ -185,6 +185,8 @@ pub struct AutoWorkSettings {
     pub cost: i64,
     pub energi_enabled: bool,
     pub default_energi: i64,
+    pub points: u32,
+    pub duration_secs: u64,
 }
 
 impl Default for AutoWorkSettings {
@@ -195,6 +197,8 @@ impl Default for AutoWorkSettings {
             cost: 1,
             energi_enabled: true,
             default_energi: 99_999,
+            points: 10,
+            duration_secs: 60,
         }
     }
 }

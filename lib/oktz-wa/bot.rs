@@ -6,6 +6,7 @@ use anyhow::{Context, Result};
 use oktz_plugin_api::UreqHttp;
 use oktz_plugin_api::berkas::BerkasNyata;
 use oktz_router::ParseOptions;
+use oktz_router::gates::{AutoWorkSettings, EnergiSettings};
 use oktz_store::json_store::JsonStore;
 use serde_json::Value;
 use whatsapp_rust::prelude::*;
@@ -345,6 +346,44 @@ pub fn bot_id_from(creds: &serde_json::Value) -> String {
         .to_string()
 }
 
+/// Setelan gate yang datang dari `config.json`, bukan dari plugin runtime.
+#[derive(Clone, Copy)]
+pub(crate) struct LimitSettings {
+    pub energi: EnergiSettings,
+    pub anti_spam: bool,
+    pub auto_work: AutoWorkSettings,
+}
+
+impl Default for LimitSettings {
+    fn default() -> Self {
+        Self {
+            energi: EnergiSettings::default(),
+            anti_spam: true,
+            auto_work: AutoWorkSettings::default(),
+        }
+    }
+}
+
+pub(crate) fn limit_settings_from(cfg: &oktz_core::config::Config) -> LimitSettings {
+    LimitSettings {
+        energi: EnergiSettings {
+            enabled: cfg.energi.enabled,
+            owner: cfg.energi.owner,
+            premium: cfg.energi.premium,
+            default: cfg.energi.default,
+        },
+        anti_spam: cfg.features.anti_spam,
+        auto_work: AutoWorkSettings {
+            enabled: cfg.auto_work.enabled,
+            cost: cfg.auto_work.energi,
+            energi_enabled: cfg.energi.enabled,
+            default_energi: cfg.energi.default,
+            points: cfg.auto_work.points,
+            duration_secs: cfg.auto_work.duration_secs,
+        },
+    }
+}
+
 /// Segala yang dibutuhkan pipeline yang TIDAK butuh `Arc<Client>`.
 ///
 /// Dipisah supaya semua yang mahal (baca file settings) selesai SEBELUM
@@ -358,6 +397,7 @@ pub struct PipelineWiring {
     bot_id: String,
     /// `config.js` runtime untuk `ctx.config()`.
     config: oktz_core::config::Runtime,
+    limits: LimitSettings,
     /// `db.data.owner` untuk `.owner`.
     db_owners: Vec<String>,
     /// Pipeline yang sudah menempel ke bus. Disimpan supaya reconnect
@@ -456,6 +496,7 @@ pub fn wiring_from_shared(
         identity: load_identity(settings, owners),
         bot_id: bot_id.into(),
         config,
+        limits: LimitSettings::default(),
         db_owners: owner_entries(
             settings
                 .parent()
@@ -523,7 +564,10 @@ impl PipelineWiring {
             tokio::time::sleep(std::time::Duration::from_secs(5)).await;
             pemulih.pulihkan_semua().await;
         });
-        *self.jadibot_restore.lock().unwrap_or_else(|e| e.into_inner()) = Some(h_restore);
+        *self
+            .jadibot_restore
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(h_restore);
         manager
     }
 
@@ -812,6 +856,9 @@ impl PipelineWiring {
                     .with_http(Arc::new(UreqHttp::new()))
                     .with_owner_store(self.db_owners.clone())
                     .with_config(self.config.clone())
+                    .with_energi_settings(self.limits.energi)
+                    .with_anti_spam(self.limits.anti_spam)
+                    .with_auto_work_settings(self.limits.auto_work)
                     // `Ctx.sock` + roster nyata dari klien yang sama.
                     .with_sock(crate::sock_client::SockKlien::baru(client.clone()))
                     // `fs` Nyata berakar ke cwd — launcher sudah men-set cwd ke
@@ -977,9 +1024,8 @@ pub async fn build_device(c: &creds::Creds) -> Result<whatsapp_rust::wacore::sto
 /// tidak nyambung.
 fn sesi_lama_boleh_dipakai(db_ada: bool, marker: Option<&str>, sidik: &str) -> bool {
     db_ada
-        && marker.is_some_and(|m| {
-            m.trim() == sidik || normalisasi_sidik(m) == normalisasi_sidik(sidik)
-        })
+        && marker
+            .is_some_and(|m| m.trim() == sidik || normalisasi_sidik(m) == normalisasi_sidik(sidik))
 }
 
 /// Buka store sqlite, simpan device, lalu siap connect.
@@ -1313,7 +1359,8 @@ fn sidik_aktif_dengan_marker(creds_path: &Path, db_path: &Path) -> anyhow::Resul
     let Ok(marker_isi) = std::fs::read_to_string(&marker) else {
         return Ok(None);
     };
-    let cocok = marker_isi.trim() == sidik || normalisasi_sidik(&marker_isi) == normalisasi_sidik(&sidik);
+    let cocok =
+        marker_isi.trim() == sidik || normalisasi_sidik(&marker_isi) == normalisasi_sidik(&sidik);
     Ok(cocok.then_some(sidik))
 }
 
@@ -1480,6 +1527,7 @@ where
         params.shared_store.as_ref(),
     ) {
         Ok(mut w) => {
+            w.limits = limit_settings_from(&cfg);
             w.session_scope = params.session_scope.clone();
             if !params.creds_path.as_os_str().is_empty() {
                 w.session_creds_path = Some(params.creds_path.clone());
@@ -1556,6 +1604,22 @@ mod tests {
 
     static SEQ_TEST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     static ENV_CREDS_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    #[test]
+    fn limit_settings_memakai_nilai_config() {
+        let mut cfg = oktz_core::config::Config::default();
+        cfg.energi.default = 42;
+        cfg.energi.owner = -1;
+        cfg.features.anti_spam = false;
+        cfg.auto_work.points = 7;
+        cfg.auto_work.duration_secs = 30;
+        let l = limit_settings_from(&cfg);
+        assert_eq!(l.energi.default, 42);
+        assert_eq!(l.energi.owner, -1);
+        assert!(!l.anti_spam);
+        assert_eq!(l.auto_work.points, 7);
+        assert_eq!(l.auto_work.duration_secs, 30);
+    }
 
     #[test]
     fn device_props_menyerupai_wa_web_safari_macos() {

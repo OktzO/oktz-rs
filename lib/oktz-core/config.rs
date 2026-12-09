@@ -451,6 +451,36 @@ impl Default for Energi {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Features {
+    pub anti_spam: bool,
+}
+
+impl Default for Features {
+    fn default() -> Self {
+        Self { anti_spam: true }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AutoWork {
+    pub enabled: bool,
+    pub points: u32,
+    pub duration_secs: u64,
+    pub energi: i64,
+}
+
+impl Default for AutoWork {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            points: 10,
+            duration_secs: 60,
+            energi: 1,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Turso {
     pub url: String,
     pub auth_token: String,
@@ -669,6 +699,8 @@ pub struct Config {
     pub session: Session,
     pub database: Database,
     pub energi: Energi,
+    pub features: Features,
+    pub auto_work: AutoWork,
     pub turso: Turso,
     pub messages: MessagesOverride,
     /// Bahasa default bot (`OKTZ_LANG`); `id` kalau kosong/tak dikenal.
@@ -771,6 +803,15 @@ impl Config {
                 default: env_i64("ENERGI_DEFAULT", energi_defaults.default),
                 premium: env_i64("ENERGI_PREMIUM", energi_defaults.premium),
                 owner: env_i64("ENERGI_OWNER", energi_defaults.owner),
+            },
+            features: Features {
+                anti_spam: env_bool("ANTI_SPAM_ENABLED", true),
+            },
+            auto_work: AutoWork {
+                enabled: env_bool("AUTO_WORK_ENABLED", true),
+                points: env_u32("AUTO_WORK_POINTS", 10),
+                duration_secs: env_u64("AUTO_WORK_DURATION_SEC", 60),
+                energi: env_i64("AUTO_WORK_ENERGI", 1),
             },
             turso: Turso {
                 url: Env::get_or("TURSO_URL", ""),
@@ -927,6 +968,20 @@ impl Config {
             set_i64(m, "premium", "energi", &mut self.energi.premium)?;
             set_i64(m, "owner", "energi", &mut self.energi.owner)?;
         }
+        if let Some(m) = objek(root, "features")? {
+            set_bool(m, "antiSpam", "features", &mut self.features.anti_spam)?;
+        }
+        if let Some(m) = objek(root, "autoWork")? {
+            set_bool(m, "enabled", "autoWork", &mut self.auto_work.enabled)?;
+            set_u32(m, "points", "autoWork", &mut self.auto_work.points)?;
+            set_u64(
+                m,
+                "durationSec",
+                "autoWork",
+                &mut self.auto_work.duration_secs,
+            )?;
+            set_i64(m, "energi", "autoWork", &mut self.auto_work.energi)?;
+        }
         if let Some(m) = objek(root, "apiKeys")? {
             let a = &mut self.api_keys;
             set_teks(m, "neoxr", "apiKeys", &mut a.neoxr)?;
@@ -1063,6 +1118,21 @@ fn daftar_teks(m: &Map<String, Value>, kunci: &str, jalur: &str) -> Result<Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn apply_file_membaca_features_dan_auto_work() {
+        let mut cfg = Config::default();
+        cfg.apply_file(&serde_json::json!({
+            "features": {"antiSpam": false},
+            "autoWork": {"enabled": false, "points": 4, "durationSec": 15, "energi": 2}
+        }))
+        .unwrap();
+        assert!(!cfg.features.anti_spam);
+        assert!(!cfg.auto_work.enabled);
+        assert_eq!(cfg.auto_work.points, 4);
+        assert_eq!(cfg.auto_work.duration_secs, 15);
+        assert_eq!(cfg.auto_work.energi, 2);
+    }
 
     #[test]
     fn runtime_default_kosong_tapi_from_config_berisi_nilai_prodiksi() {
