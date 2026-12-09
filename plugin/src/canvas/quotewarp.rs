@@ -136,10 +136,11 @@ fn parse(input: &str) -> Result<Params, String> {
                 continue;
             };
             let k = k.to_ascii_lowercase();
+            let v_asal = v;
             let v = v.to_ascii_lowercase();
             let (k, v) = (k.as_str(), v.as_str());
             match k {
-                "font" => p.font = v.to_string(),
+                "font" => p.font = v_asal.to_string(),
                 "squeeze" => p.squeeze = f64::from(parse_num(k, v)?.clamp(0.3, 1.0)),
                 "fore" => p.fore = f64::from(parse_num(k, v)?.clamp(0.2, 1.0)),
                 "gap" => p.line_gap = parse_num(k, v)?.clamp(0.6, 1.6),
@@ -519,7 +520,7 @@ fn encode_jpeg(img: RgbaImage) -> Result<Vec<u8>, String> {
 }
 
 fn load_font(ctx: &Ctx, name: &str) -> Result<FontArc, String> {
-    if name == "archivo" {
+    if name.eq_ignore_ascii_case("archivo") {
         return FontArc::try_from_slice(ARCHIVO).map_err(|e| e.to_string());
     }
     if name.is_empty()
@@ -530,7 +531,10 @@ fn load_font(ctx: &Ctx, name: &str) -> Result<FontArc, String> {
         return Err(format!("nama font tidak valid: {name}"));
     }
     for ext in ["ttf", "otf"] {
-        if let Ok(bytes) = ctx.berkas().baca(&format!("fonts/quote/{name}.{ext}")) {
+        if let Ok(bytes) = ctx
+            .berkas()
+            .baca(&format!("assets/fonts/quote/{name}.{ext}"))
+        {
             return FontArc::try_from_vec(bytes).map_err(|_| format!("font {name} rusak"));
         }
     }
@@ -580,18 +584,22 @@ pub fn quotewarp(ctx: Ctx) -> Reply {
         Ok(f) => f,
         Err(e) => return Reply::text(format!("❌ {e}")).with_reaction("❌"),
     };
-    let character = match ambil_gambar(&ctx) {
+    let character_bytes = match ambil_gambar(&ctx) {
         None => None,
         Some(Err(_)) => {
             return Reply::text("❌ Gagal mengunduh gambar karakter").with_reaction("❌");
         }
-        Some(Ok(bytes)) => match decode_character(&bytes) {
+        Some(Ok(bytes)) => Some(bytes),
+    };
+
+    let _guard = RENDER_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let character = match character_bytes {
+        None => None,
+        Some(bytes) => match decode_character(&bytes) {
             Ok(img) => Some(img),
             Err(e) => return Reply::text(format!("❌ {e}")).with_reaction("❌"),
         },
     };
-
-    let _guard = RENDER_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let jpeg = render(&font, &params, character.as_ref()).and_then(encode_jpeg);
     match jpeg {
         Ok(bytes) => Reply::image(MediaSource::bytes(bytes).with_mimetype("image/jpeg"), "")
@@ -699,7 +707,7 @@ mod tests {
         assert_eq!(p.text, "Halo dunia\nbaris dua");
         assert!(close(p.squeeze, 0.6, 1e-6));
         assert_eq!(p.color, [255, 0, 0]);
-        assert_eq!(p.font, "archivo");
+        assert_eq!(p.font, "Archivo");
     }
 
     #[test]
@@ -722,6 +730,16 @@ mod tests {
         let r = quotewarp(ctx("tes --foo=1"));
         assert!(text_of(&r).starts_with("❌ opsi tidak dikenal: foo"));
         assert_eq!(reaction_of(&r), Some("❌"));
+    }
+
+    #[test]
+    fn custom_font_from_berkas_is_loaded() {
+        let c = ctx("Halo --font=Uji");
+        c.berkas()
+            .tulis("assets/fonts/quote/Uji.ttf", ARCHIVO)
+            .unwrap();
+        let r = quotewarp(c);
+        assert_eq!(reaction_of(&r), Some("✅"));
     }
 
     #[test]
@@ -876,6 +894,7 @@ mod tests {
     fn huge_text_is_refused_not_rendered() {
         let r = quotewarp(ctx(&"kata ".repeat(5000)));
         assert_eq!(reaction_of(&r), Some("❌"));
+        assert!(text_of(&r).contains("Teks terlalu panjang"));
     }
 
     #[test]
