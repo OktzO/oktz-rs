@@ -162,12 +162,6 @@ fn fallback(ctx: &Ctx, kanonik: &str, resolusi: Option<u32>) -> Result<String, (
     Err(())
 }
 
-/// `getVideoDownloadUrl` + resolver `resolve("youtube")` —
-/// rantai backend mp4: `youtube-fallback` (SaveTube lokal,
-/// ) → `izuka`. SaveTube
-/// mengembalikan `{url}` polos tanpa ampel, jadi [`normalize`] langsung
-/// membacanya.
-
 fn target_dari(text: &str) -> Result<(Option<u32>, String), ()> {
     let mut target = Some(720);
     let mut sisa: Vec<&str> = Vec::new();
@@ -291,8 +285,8 @@ fn proses(ctx: &Ctx, target: Option<u32>, url: &str, mux: Muxer) -> Result<Reply
     alias = ["youtubemp4", "ytvideo"],
     category = "download",
     description = "Download video YouTube",
-    usage = ".ytmp4 <url>",
-    example = ".ytmp4 https://youtube.com/watch?v=xxx",
+    usage = ".ytmp4 [--hd|--high|--max] <url>",
+    example = ".ytmp4 --hd https://youtube.com/watch?v=xxx",
     cooldown = 20,
     energi = 2,
     is_group = false,
@@ -454,8 +448,11 @@ mod tests {
         assert_eq!(p.meta.alias, ["youtubemp4", "ytvideo"]);
         assert_eq!(p.meta.category, "download");
         assert_eq!(p.meta.description, "Download video YouTube");
-        assert_eq!(p.meta.usage, ".ytmp4 <url>");
-        assert_eq!(p.meta.example, ".ytmp4 https://youtube.com/watch?v=xxx");
+        assert_eq!(p.meta.usage, ".ytmp4 [--hd|--high|--max] <url>");
+        assert_eq!(
+            p.meta.example,
+            ".ytmp4 --hd https://youtube.com/watch?v=xxx"
+        );
         assert_eq!(p.meta.cooldown, 20);
         assert_eq!(p.meta.energi, 2);
         // versi awal tidak menyebut satu pun flag permission.
