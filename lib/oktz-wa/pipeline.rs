@@ -623,6 +623,10 @@ pub fn apply_set_user(users: &mut Value, key: &str, data: &Value, now_ms: i64) {
         }
     }
 
+    // Saldo SEBELUM default `energi` disuntikkan fields loop. Delta energi
+    // harus memakai fallback tier kalau user belum punya record.
+    let base_energi = u.get("energi").and_then(Value::as_i64);
+
     // `data.x ?? existing.x ?? default` — `??` hanya jatuh ke kanan saat
     // kiri `null`/`undefined`, jadi `0` dan `""` TIDAK jadi default.
     // Plugin rpg bergantung pada ini: `koin: 0` harus tersimpan 0.
@@ -753,7 +757,11 @@ pub fn apply_set_user(users: &mut Value, key: &str, data: &Value, now_ms: i64) {
             .get(ENERGI_FALLBACK_KEY)
             .and_then(Value::as_i64)
             .unwrap_or(DEFAULT_USER_LIMIT);
-        let current = u.get("energi").and_then(Value::as_i64).unwrap_or(fallback);
+        let current = data
+            .get("energi")
+            .and_then(Value::as_i64)
+            .or(base_energi)
+            .unwrap_or(fallback);
         let next = if current == UNLIMITED {
             UNLIMITED
         } else {
@@ -12381,6 +12389,34 @@ mod tests {
         );
         assert_eq!(users["628111"]["energi"].as_i64(), Some(195));
         assert!(users["628111"].get("_energiDelta").is_none());
+    }
+
+    #[test]
+    fn energi_delta_user_baru_memakai_fallback_tier() {
+        let mut users = users_with("{}");
+        apply_set_user(
+            &mut users,
+            "628111",
+            &serde_json::json!({"_energiDelta": -5, "_energiFallback": 42}),
+            0,
+        );
+        assert_eq!(users["628111"]["energi"].as_i64(), Some(37));
+        let mut users = users_with("{}");
+        apply_set_user(
+            &mut users,
+            "628222",
+            &serde_json::json!({"_energiDelta": -5, "_energiFallback": 99_999_999}),
+            0,
+        );
+        assert_eq!(users["628222"]["energi"].as_i64(), Some(99_999_994));
+        let mut users = users_with(r#"{"628333":{"energi":-1}}"#);
+        apply_set_user(
+            &mut users,
+            "628333",
+            &serde_json::json!({"_energiDelta": -5, "_energiFallback": 42}),
+            0,
+        );
+        assert_eq!(users["628333"]["energi"].as_i64(), Some(-1));
     }
 
     /// JID LID: key `lid:xxx`, tapi `jid`/`number` jadi `null` dan `lid`
