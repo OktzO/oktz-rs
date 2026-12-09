@@ -1,6 +1,6 @@
 //! Unduh video YouTube.
 
-use oktz_plugin_api::{Ctx, MediaSource as Ms, Reply, plugin};
+use oktz_plugin_api::{Ctx, HttpCall, HttpGet, MediaSource as Ms, Reply, plugin};
 use serde_json::Value;
 
 use super::douyindl::query_encode;
@@ -10,6 +10,9 @@ use super::ytmp3::{
 
 /// `AGGREGATORS.izuka.base` + path.
 pub(crate) const ENDPOINT: &str = "https://my.izuka-api.xyz/api/downloader/ytmp4";
+
+const UA_MEDIA: &str =
+    "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/130 Mobile Safari/537.36";
 
 /// Link hilang.
 pub(crate) fn contoh(prefix: &str) -> String {
@@ -46,6 +49,10 @@ pub(crate) fn normalize(isi: &Value) -> Result<String, ()> {
 /// Bentuk baru izuka `result.data.medias[]`: hanya entri mp4 yang tidak
 /// terkunci dan sudah punya URL, kualitas tertinggi menang.
 fn url_media_izuka(isi: &Value) -> String {
+    url_media_izuka_dengan(isi, None)
+}
+
+fn url_media_izuka_dengan(isi: &Value, target: Option<u32>) -> String {
     let Some(daftar) = isi.pointer("/data/medias").and_then(Value::as_array) else {
         return String::new();
     };
@@ -77,6 +84,9 @@ fn url_media_izuka(isi: &Value) -> String {
             .map(js_to_string)
             .and_then(|raw| crate::common::parse_int(&raw))
             .unwrap_or(0);
+        if target.is_some_and(|t| kualitas > i64::from(t)) {
+            continue;
+        }
         if terpilih.is_none() || kualitas > kualitas_terpilih {
             terpilih = Some(item);
             kualitas_terpilih = kualitas;
@@ -92,7 +102,7 @@ fn url_media_izuka(isi: &Value) -> String {
 
 /// `pastikanBentuk` + `lewatIzuka` digabung: pemeriksaan
 /// bentuk aggregator diletakkan di sini juga karena `izuka` tidak butuh key.
-fn unduh_izuka(ctx: &Ctx, kanonik: &str) -> Result<String, ()> {
+fn unduh_izuka(ctx: &Ctx, kanonik: &str, resolusi: Option<u32>) -> Result<String, ()> {
     let target = format!("{ENDPOINT}?url={}", query_encode(kanonik));
     let respons = ctx.http.get(&target).map_err(|_| ())?;
     let body = respons.json().ok_or(())?;
@@ -100,7 +110,52 @@ fn unduh_izuka(ctx: &Ctx, kanonik: &str) -> Result<String, ()> {
         return Err(());
     }
     let result = body.get("result").filter(|r| r.is_object()).ok_or(())?;
+    let url = url_media_izuka_dengan(result, resolusi);
+    if !url.is_empty() {
+        return Ok(url);
+    }
     normalize(result)
+}
+
+/// Tautan agregator boleh dipakai hanya kalau benar-benar media.
+fn media_valid(http: &dyn HttpGet, url: &str) -> bool {
+    if !is_http_url(url) {
+        return false;
+    }
+    let res = match http.call(
+        &HttpCall::get(url)
+            .header("range", "bytes=0-15")
+            .header("user-agent", UA_MEDIA),
+    ) {
+        Ok(r) => r,
+        Err(_) => return false,
+    };
+    if !(200..300).contains(&res.status) {
+        return false;
+    }
+    let tipe = res
+        .headers
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("content-type"))
+        .map(|(_, v)| v.to_lowercase())
+        .unwrap_or_default();
+    tipe.starts_with("video/") || tipe.starts_with("audio/")
+}
+
+/// Rantai fallback: izuka dulu, lalu SaveTube yang sudah divalidasi.
+fn fallback(ctx: &Ctx, kanonik: &str, resolusi: Option<u32>) -> Result<String, ()> {
+    if let Ok(url) = unduh_izuka(ctx, kanonik, resolusi)
+        && media_valid(ctx.http.as_ref(), &url)
+    {
+        return Ok(url);
+    }
+    if let Ok(v) = oktz_scraper::youtube::get_youtube_direct_url(&*ctx.http, kanonik, Some("360"))
+        && let Some(url) = v.get("url").and_then(Value::as_str)
+        && media_valid(ctx.http.as_ref(), url)
+    {
+        return Ok(url.to_string());
+    }
+    Err(())
 }
 
 /// `getVideoDownloadUrl` + resolver `resolve("youtube")` —
@@ -117,7 +172,7 @@ pub(crate) fn unduh_video(ctx: &Ctx, url: &str) -> Result<String, ()> {
         return Ok(url);
     }
     // 2. `izuka`.
-    unduh_izuka(ctx, &kanonik)
+    unduh_izuka(ctx, &kanonik, None)
 }
 
 #[plugin(
@@ -164,6 +219,7 @@ mod tests {
         /// `savetube`, izuka di `izuka`. `None` = transport error.
         per_backend: Vec<(&'static str, Option<Value>)>,
         seen: Mutex<Vec<String>>,
+        tipe: Option<String>,
     }
 
     impl Stub {
@@ -171,6 +227,7 @@ mod tests {
             Arc::new(Stub {
                 per_backend,
                 seen: Mutex::new(Vec::new()),
+                tipe: None,
             })
         }
         fn body(v: Value) -> Arc<Stub> {
@@ -179,6 +236,13 @@ mod tests {
         }
         fn offline() -> Arc<Stub> {
             Self::per_backend(vec![("", None)])
+        }
+        fn dengan_tipe(per_backend: Vec<(&'static str, Option<Value>)>, tipe: &str) -> Arc<Stub> {
+            Arc::new(Stub {
+                per_backend,
+                seen: Mutex::new(Vec::new()),
+                tipe: Some(tipe.to_string()),
+            })
         }
     }
 
@@ -204,7 +268,11 @@ mod tests {
                     data: Arc::from(text.into_bytes()),
                     mimetype: Some("application/json".into()),
                 },
-                headers: vec![],
+                headers: self
+                    .tipe
+                    .as_ref()
+                    .map(|t| vec![("content-type".to_string(), t.clone())])
+                    .unwrap_or_default(),
             })
         }
         fn post_json(&self, _: &str, _: &Value) -> Result<HttpResponse, HttpError> {
@@ -258,8 +326,8 @@ mod tests {
                 "title": "Video Contoh",
                 "video_normal": [
                     { "ext": "webm", "quality": "720", "url": "https://cdn.example/v.webm" },
-                    { "ext": "mp4", "quality": "360", "url": "https://cdn.example/v-360.mp4" },
-                    { "ext": "mp4", "quality": "1080", "url": "https://cdn.example/v-1080.mp4" }
+                    { "ext": "mp4", "quality": "360", "url": "https://rr1.googlevideo.com/v-360.mp4" },
+                    { "ext": "mp4", "quality": "1080", "url": "https://rr1.googlevideo.com/v-1080.mp4" }
                 ]
             }
         })
@@ -323,8 +391,8 @@ mod tests {
             ..Default::default()
         };
         let kanonik = kanonik("https://youtube.com/watch?v=dQw4w9WgXcQ").unwrap();
-        let url = unduh_izuka(&ctx, &kanonik).unwrap();
-        assert_eq!(url, "https://cdn.example/v-1080.mp4");
+        let url = unduh_izuka(&ctx, &kanonik, None).unwrap();
+        assert_eq!(url, "https://rr1.googlevideo.com/v-1080.mp4");
         let seen = http.seen.lock().unwrap().clone();
         assert_eq!(seen.len(), 1);
         assert!(
@@ -346,7 +414,7 @@ mod tests {
                     "title": "Video Contoh",
                     "medias": [
                         { "quality": "1080p", "format": "1080p [.mp4]", "locked": true, "url": null },
-                        { "quality": "720p", "format": "720p [.mp4]", "locked": false, "url": "https://cdn.example/v-720.mp4" },
+                        { "quality": "720p", "format": "720p [.mp4]", "locked": false, "url": "https://rr1.googlevideo.com/v-720.mp4" },
                         { "quality": "480p", "format": "480p [.mp4]", "locked": false, "url": "https://cdn.example/v-480.mp4" },
                         { "quality": "1080p", "format": "4K (342.00 MB) [.webm]", "locked": false, "url": "https://cdn.example/v.webm" },
                         { "quality": "1080p", "format": "3.29 MB [.m4a]", "locked": false, "url": "https://cdn.example/a.m4a" }
@@ -366,8 +434,8 @@ mod tests {
         };
         let kanonik = kanonik("https://youtube.com/watch?v=dQw4w9WgXcQ").unwrap();
         assert_eq!(
-            unduh_izuka(&ctx, &kanonik).unwrap(),
-            "https://cdn.example/v-720.mp4"
+            unduh_izuka(&ctx, &kanonik, None).unwrap(),
+            "https://rr1.googlevideo.com/v-720.mp4"
         );
     }
 
@@ -444,7 +512,7 @@ mod tests {
                 http: Stub::per_backend(vec![("izuka", Some(body.clone()))]),
                 ..Default::default()
             };
-            let hasil = unduh_izuka(&ctx, "https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+            let hasil = unduh_izuka(&ctx, "https://www.youtube.com/watch?v=dQw4w9WgXcQ", None);
             assert!(hasil.is_err(), "body {body} harus gagal");
         }
     }
@@ -464,13 +532,91 @@ mod tests {
             http: Stub::per_backend(vec![("izuka", None)]),
             ..Default::default()
         };
-        let hasil = unduh_izuka(&ctx, "https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+        let hasil = unduh_izuka(&ctx, "https://www.youtube.com/watch?v=dQw4w9WgXcQ", None);
         assert!(hasil.is_err());
         // Handler-level: ID tanpa 11 karakter gagal tanpa satu pun request,
         // pesan dan reaksinya yang sama.
         let r = run(Stub::offline(), "https://youtube.com/watch?v=xxx");
         assert_eq!(text_of(&r), GAGAL);
         assert_eq!(reaksi(&r), Some("❌"));
+    }
+
+    fn media_body() -> Value {
+        serde_json::json!({
+            "status": true,
+            "result": {"data": {"medias": [
+                {"quality": "360p", "format": "360p [.mp4]", "locked": false,
+                 "url": "https://rr1.googlevideo.com/v-360.mp4"},
+                {"quality": "720p", "format": "720p [.mp4]", "locked": false,
+                 "url": "https://rr1.googlevideo.com/v-720.mp4"},
+                {"quality": "1080p", "format": "1080p [.mp4]", "locked": false,
+                 "url": "https://rr1.googlevideo.com/v-1080.mp4"}
+            ]}}
+        })
+    }
+
+    fn ctx_dari(http: Arc<Stub>) -> Ctx {
+        Ctx {
+            prefix: ".".into(),
+            command: "ytmp4".into(),
+            sender: "628111@s.whatsapp.net".into(),
+            chat: "628111@s.whatsapp.net".into(),
+            text: "https://youtube.com/watch?v=dQw4w9WgXcQ".into(),
+            args: vec!["https://youtube.com/watch?v=dQw4w9WgXcQ".into()],
+            http,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn fallback_izuka_memilih_resolusi_target() {
+        let ctx = ctx_dari(Stub::per_backend(vec![("izuka", Some(media_body()))]));
+        let kanonik = kanonik(&ctx.text).unwrap();
+        assert_eq!(
+            unduh_izuka(&ctx, &kanonik, Some(720)).unwrap(),
+            "https://rr1.googlevideo.com/v-720.mp4"
+        );
+    }
+
+    #[test]
+    fn fallback_izuka_target_di_atas_kapasitas_memilih_terbaik() {
+        let ctx = ctx_dari(Stub::per_backend(vec![("izuka", Some(media_body()))]));
+        let kanonik = kanonik(&ctx.text).unwrap();
+        assert_eq!(
+            unduh_izuka(&ctx, &kanonik, Some(2160)).unwrap(),
+            "https://rr1.googlevideo.com/v-1080.mp4"
+        );
+    }
+
+    #[test]
+    fn media_valid_menerima_video_dan_menolak_html() {
+        let http = Stub::dengan_tipe(vec![("googlevideo", Some(Value::Null))], "video/mp4");
+        assert!(media_valid(
+            http.as_ref(),
+            "https://rr1.googlevideo.com/a.mp4"
+        ));
+        let http = Stub::dengan_tipe(vec![("googlevideo", Some(Value::Null))], "text/html");
+        assert!(!media_valid(
+            http.as_ref(),
+            "https://rr1.googlevideo.com/a.mp4"
+        ));
+    }
+
+    #[test]
+    fn fallback_memakai_izuka_lewat_jalur_utama() {
+        let http = Stub::dengan_tipe(
+            vec![
+                ("izuka", Some(media_body())),
+                ("googlevideo", Some(serde_json::json!({}))),
+            ],
+            "video/mp4",
+        );
+        let ctx = ctx_dari(http);
+        let kanonik = kanonik(&ctx.text).unwrap();
+        assert_eq!(
+            fallback(&ctx, &kanonik, Some(720)).unwrap(),
+            "https://rr1.googlevideo.com/v-720.mp4"
+        );
     }
 
     #[test]
