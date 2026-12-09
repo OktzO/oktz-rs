@@ -1168,13 +1168,14 @@ async fn proses_pairing(
             }
             Ok(crate::pairing_run::PairEvent::Failed(e)) => {
                 tracing::warn!(error = %e, owner, number, "pairing jadibot ditolak WhatsApp");
+                let alasan = format!("pairing gagal: {e}");
                 gagal_pairing(
                     &inti,
                     &owner,
                     &number,
                     handle.take(),
                     generation,
-                    "pairing gagal",
+                    &alasan,
                     &notif,
                 )
                 .await;

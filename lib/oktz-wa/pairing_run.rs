@@ -858,7 +858,7 @@ where
 const SOCKET_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// Kode pairing bawaan.
-const PAIRING_CODE: &str = "OKTZZLAH";
+const PAIRING_CODE: &str = "OKTZMIAW";
 
 /// Satu langkah pairing yang dilaporkan ke pemanggil.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -880,6 +880,10 @@ pub(crate) fn event_ke_pair_event(event: &Event, _phone: &str) -> Option<PairEve
             lid: ps.lid.to_string(),
         }),
         Event::PairError(e) => Some(PairEvent::Failed(e.error.clone())),
+        Event::PairingCodeError(e) => Some(PairEvent::Failed(e.error.clone())),
+        Event::PairingCodeRefresh(_) => Some(PairEvent::Failed(
+            "kode pairing tidak dapat dikonfirmasi; minta kode baru".into(),
+        )),
         _ => None,
     }
 }
@@ -1058,6 +1062,8 @@ pub async fn pair_code_session(
                 EventKind::PairingCode,
                 EventKind::PairSuccess,
                 EventKind::PairError,
+                EventKind::PairingCodeError,
+                EventKind::PairingCodeRefresh,
             ],
             {
                 let tx = tx.clone();
@@ -1142,7 +1148,7 @@ async fn tunggu_pair_event(
     }
 }
 
-/// Alur pairing-by-code CLI: pakai kode `OKTZ_PAIRING_CODE`/`OKTZZLAH`, tunggu
+/// Alur pairing-by-code CLI: pakai kode `OKTZ_PAIRING_CODE`/`OKTZMIAW`, tunggu
 /// konfirmasi dari HP, lalu ekspor creds.
 pub async fn pair_code_flow(db_path: &str, phone: &str, hold_secs: u64) -> anyhow::Result<Value> {
     let Some(phone) = normalize_pairing_number(phone) else {
@@ -1150,7 +1156,9 @@ pub async fn pair_code_flow(db_path: &str, phone: &str, hold_secs: u64) -> anyho
     };
     let params = params_cli(db_path);
     let kode = match std::env::var("OKTZ_PAIRING_CODE") {
-        Ok(c) if c.len() == 8 => c,
+        Ok(c) if c.len() == 8 && c.chars().all(|ch| ch.is_ascii_alphanumeric()) => {
+            c.to_ascii_uppercase()
+        }
         _ => PAIRING_CODE.to_string(),
     };
 
@@ -1182,7 +1190,11 @@ pub async fn pair_code_flow(db_path: &str, phone: &str, hold_secs: u64) -> anyho
     tutup_handle_terbatas(handle).await;
 
     match outcome {
-        Some(v) => Ok(v),
+        Some(v) if v["phase"] == "PAIRED" => Ok(v),
+        Some(v) => anyhow::bail!(
+            "pairing gagal: {}",
+            v["error"].as_str().unwrap_or("kode tidak dikonfirmasi")
+        ),
         None => anyhow::bail!("pairing tidak selesai dalam {hold_secs}s (kode tidak dikonfirmasi)"),
     }
 }
@@ -1511,6 +1523,32 @@ mod tests {
             event_ke_pair_event(&pair_error_event("rate-overlimit"), "6281"),
             Some(PairEvent::Failed("rate-overlimit".into()))
         );
+    }
+
+    #[test]
+    fn event_pairing_code_error_jadi_pair_event_failed() {
+        let e = Event::PairingCodeError(
+            whatsapp_rust::wacore::types::events::PairingCodeError::builder()
+                .error("companion_finish ditolak".to_string())
+                .build(),
+        );
+        assert_eq!(
+            event_ke_pair_event(&e, "6281"),
+            Some(PairEvent::Failed("companion_finish ditolak".into()))
+        );
+    }
+
+    #[test]
+    fn event_pairing_code_refresh_mengakhiri_flow() {
+        let e = Event::PairingCodeRefresh(
+            whatsapp_rust::wacore::types::events::PairingCodeRefresh::builder()
+                .force_manual(false)
+                .build(),
+        );
+        assert!(matches!(
+            event_ke_pair_event(&e, "6281"),
+            Some(PairEvent::Failed(_))
+        ));
     }
 
     #[test]

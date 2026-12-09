@@ -1,5 +1,7 @@
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
+const PREMIUM_ONLY: &str = "💎 *ᴘʀᴇᴍɪᴜᴍ ᴏɴʟʏ!*\n\n> `.infojadibot` hanya untuk pengguna premium.";
+
 #[plugin(
     name = "infojadibot",
     category = "main",
@@ -16,6 +18,9 @@ use oktz_plugin_api::{Ctx, Reply, plugin};
     is_bot_admin = false
 )]
 pub fn infojadibot(ctx: Ctx) -> Reply {
+    if !ctx.is_owner && !ctx.is_premium {
+        return Reply::text(PREMIUM_ONLY);
+    }
     let nomor = crate::common::id_dari_target(&ctx.sender);
     let entri = ctx
         .jadibot()
@@ -64,13 +69,14 @@ mod tests {
 
     const ME: &str = "628111@s.whatsapp.net";
 
-    fn ctx(is_owner: bool, jadibot: Arc<StubJadibot>) -> Ctx {
+    fn ctx(is_owner: bool, is_premium: bool, jadibot: Arc<StubJadibot>) -> Ctx {
         Ctx {
             sender: ME.into(),
             chat: ME.into(),
             prefix: ".".into(),
             command: "infojadibot".into(),
             is_owner,
+            is_premium,
             jadibot,
             ..Default::default()
         }
@@ -95,8 +101,8 @@ mod tests {
     }
 
     #[test]
-    fn non_owner_hanya_melihat_sesi_miliknya() {
-        let r = infojadibot(ctx(false, stub()));
+    fn premium_hanya_melihat_sesi_miliknya() {
+        let r = infojadibot(ctx(false, true, stub()));
         let t = teks(&r);
         assert!(t.contains("628111"));
         assert!(t.contains("628112"));
@@ -108,15 +114,21 @@ mod tests {
 
     #[test]
     fn owner_melihat_semua_dan_total_limit() {
-        let r = infojadibot(ctx(true, stub()));
+        let r = infojadibot(ctx(true, false, stub()));
         let t = teks(&r);
         assert!(t.contains("628222"));
         assert!(t.contains("3/8"), "teks: {t}");
     }
 
     #[test]
+    fn non_premium_ditolak() {
+        let r = infojadibot(ctx(false, false, stub()));
+        assert!(teks(&r).contains("ᴘʀᴇᴍɪᴜᴍ"));
+    }
+
+    #[test]
     fn kosong_memberi_pesan_jelas() {
-        let r = infojadibot(ctx(false, Arc::new(StubJadibot::default())));
+        let r = infojadibot(ctx(false, true, Arc::new(StubJadibot::default())));
         assert!(teks(&r).to_lowercase().contains("belum ada jadibot"));
     }
 }
