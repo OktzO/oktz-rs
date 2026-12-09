@@ -161,12 +161,7 @@ pub fn parse_player(data: &Value, target: Option<u32>) -> Result<Pilihan, HttpEr
     })
 }
 
-/// Ambil response player `ANDROID_VR` untuk `video_id`.
-pub fn resolve(
-    http: &dyn HttpGet,
-    video_id: &str,
-    target: Option<u32>,
-) -> Result<Pilihan, HttpError> {
+fn player(http: &dyn HttpGet, video_id: &str) -> Result<Value, HttpError> {
     let badan = serde_json::json!({
         "context": {"client": {
             "clientName": CLIENT,
@@ -194,12 +189,47 @@ pub fn resolve(
     if !(200..300).contains(&res.status) {
         return Err(galat(&format!("YouTube player HTTP {}", res.status)));
     }
-    parse_player(&res.json().unwrap_or(Value::Null), target)
+    Ok(res.json().unwrap_or(Value::Null))
+}
+
+/// Ambil response player `ANDROID_VR` untuk `video_id`.
+pub fn resolve(
+    http: &dyn HttpGet,
+    video_id: &str,
+    target: Option<u32>,
+) -> Result<Pilihan, HttpError> {
+    parse_player(&player(http, video_id)?, target)
+}
+
+/// Pilih satu format audio langsung, utamakan `audio/mp4`.
+pub fn resolve_audio(http: &dyn HttpGet, video_id: &str) -> Result<Format, HttpError> {
+    let data = player(http, video_id)?;
+    let status = data
+        .pointer("/playabilityStatus/status")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    if status != "OK" {
+        return Err(galat(&format!("YouTube: playabilityStatus {status}")));
+    }
+    let mut calon: Vec<Format> = data
+        .pointer("/streamingData/adaptiveFormats")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(format_dari)
+        .filter(|f| f.mime.starts_with("audio/") && !f.url.is_empty())
+        .collect();
+    calon.sort_by_key(|f| if f.mime.contains("audio/mp4") { 0 } else { 1 });
+    calon
+        .into_iter()
+        .next()
+        .ok_or_else(|| galat("Format audio tidak tersedia"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use oktz_plugin_api::{HttpBody, HttpResponse};
     use serde_json::{Value, json};
 
     fn adaptive(itag: u32, height: u32, mime: &str, len: &str) -> Value {
@@ -298,5 +328,67 @@ mod tests {
         f.as_object_mut().unwrap().remove("contentLength");
         let p = parse_player(&data, Some(1080)).unwrap();
         assert_eq!(p.video.content_length, None);
+    }
+
+    #[derive(Debug)]
+    struct Stub {
+        data: Value,
+    }
+
+    impl HttpGet for Stub {
+        fn get(&self, _: &str) -> Result<HttpResponse, HttpError> {
+            Err(galat("stub tanpa GET"))
+        }
+        fn post_json(&self, _: &str, _: &Value) -> Result<HttpResponse, HttpError> {
+            Ok(HttpResponse {
+                status: 200,
+                body: HttpBody::Bytes {
+                    data: std::sync::Arc::from(self.data.to_string().into_bytes()),
+                    mimetype: Some("application/json".into()),
+                },
+                headers: vec![],
+            })
+        }
+        fn post_form(&self, _: &str, _: &str) -> Result<HttpResponse, HttpError> {
+            Err(galat("stub tanpa post_form"))
+        }
+        fn post_multipart(
+            &self,
+            _: &str,
+            _: &[(&str, HttpBody)],
+        ) -> Result<HttpResponse, HttpError> {
+            Err(galat("stub tanpa multipart"))
+        }
+    }
+
+    #[test]
+    fn audio_mp4_dipilih_dari_adaptive() {
+        let http = Stub { data: fixture() };
+        let f = resolve_audio(&http, "dQw4w9WgXcQ").unwrap();
+        assert_eq!(f.itag, 140);
+        assert!(f.mime.contains("audio/mp4"));
+    }
+
+    #[test]
+    fn tanpa_audio_menjadi_error() {
+        let mut data = fixture();
+        let arr = data["streamingData"]["adaptiveFormats"]
+            .as_array_mut()
+            .unwrap();
+        arr.retain(|f| {
+            f["mimeType"]
+                .as_str()
+                .is_some_and(|m| m.starts_with("video/"))
+        });
+        let http = Stub { data };
+        assert!(resolve_audio(&http, "dQw4w9WgXcQ").is_err());
+    }
+
+    #[test]
+    fn status_bukan_ok_tanpa_audio() {
+        let mut data = fixture();
+        data["playabilityStatus"]["status"] = "LOGIN_REQUIRED".into();
+        let http = Stub { data };
+        assert!(resolve_audio(&http, "dQw4w9WgXcQ").is_err());
     }
 }
