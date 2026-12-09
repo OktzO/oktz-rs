@@ -47,3 +47,4 @@ pub mod kalender;
 pub mod ttqc;
 
 pub mod igpreview;
+pub mod quotewarp;
