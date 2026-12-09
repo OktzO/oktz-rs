@@ -29,13 +29,13 @@
 //! `EnergiBalance` yang menulis `user.cooldowns` / `user.energi`. Titik
 //! sambungnya sudah sempit karena keduanya cuma bicara lewat trait.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard};
 
 use oktz_plugin_api::PluginMeta;
 use oktz_router::gates::{
-    EnergiBalance, EnergiDecision, EnergiSettings, InMemoryCooldowns, InMemoryEnergi,
-    charge_energi, check_cooldown, set_cooldown,
+    CooldownStore, EnergiBalance, EnergiDecision, EnergiSettings, InMemoryCooldowns,
+    InMemoryEnergi, charge_energi, check_cooldown, set_cooldown,
 };
 use serde_json::Value;
 
@@ -65,6 +65,38 @@ struct GateData {
     last_message_ms: HashMap<String, i64>,
     /// `spamTracker` (`plugins/group/antispam.js:93`) — `chat_sender` → state.
     spam: HashMap<String, SpamEntry>,
+    /// Command yang sedang dieksekusi. Mencegah dua chat menjalankan
+    /// `(sender, plugin)` yang sama sebelum cooldown ditulis.
+    in_flight: HashSet<(String, String)>,
+}
+
+pub struct CommandPermit<'a> {
+    gates: &'a GateState,
+    sender: String,
+    key: String,
+    active: bool,
+}
+
+impl CommandPermit<'_> {
+    /// Selesai sukses: tulis cooldown lalu lepaskan in-flight.
+    pub fn finish(mut self, cooldown_secs: u32, now_ms: i64) {
+        if cooldown_secs > 0 {
+            self.gates.finish_in_flight(&self.sender, &self.key);
+            self.gates
+                .set_cooldown_key(&self.sender, &self.key, cooldown_secs, now_ms);
+        } else {
+            self.gates.finish_in_flight(&self.sender, &self.key);
+        }
+        self.active = false;
+    }
+}
+
+impl Drop for CommandPermit<'_> {
+    fn drop(&mut self) {
+        if self.active {
+            self.gates.finish_in_flight(&self.sender, &self.key);
+        }
+    }
 }
 
 impl GateState {
@@ -99,6 +131,49 @@ impl GateState {
         let mut data = self.lock();
         data.cooldowns.prune_expired(now_ms);
         set_cooldown(&mut data.cooldowns, caller, cmd_key, cooldown_secs, now_ms);
+    }
+
+    /// Cek cooldown dan kunci `(sender, plugin)` secara atomik. `None` berarti
+    /// masih cooldown atau command yang sama sedang berjalan.
+    pub fn begin_command(
+        &self,
+        caller: &Caller,
+        cmd_key: &str,
+        cooldown_secs: u32,
+        now_ms: i64,
+    ) -> Option<CommandPermit<'_>> {
+        let mut data = self.lock();
+        data.cooldowns.prune_expired(now_ms);
+        if check_cooldown(&data.cooldowns, caller, cmd_key, cooldown_secs, now_ms).is_some() {
+            return None;
+        }
+        let key = (caller.sender.clone(), cmd_key.to_string());
+        if data.in_flight.contains(&key) {
+            return None;
+        }
+        if data.in_flight.len() >= 1_024 {
+            data.in_flight.clear();
+        }
+        data.in_flight.insert(key.clone());
+        Some(CommandPermit {
+            gates: self,
+            sender: key.0,
+            key: key.1,
+            active: true,
+        })
+    }
+
+    fn finish_in_flight(&self, sender: &str, key: &str) {
+        self.lock()
+            .in_flight
+            .remove(&(sender.to_string(), key.to_string()));
+    }
+
+    fn set_cooldown_key(&self, sender: &str, key: &str, secs: u32, now_ms: i64) {
+        let mut data = self.lock();
+        data.cooldowns.prune_expired(now_ms);
+        let end = now_ms.saturating_add(i64::from(secs) * 1000);
+        data.cooldowns.set_cooldown_end(sender, key, end);
     }
 
     /// Gate energi (`handler.js:1851-1890`) termasuk potongannya.
@@ -521,6 +596,27 @@ mod tests {
         assert_eq!(g.cooldown_remaining(&c, "ping", 5, 6_000), None);
         // Command lain punya cooldown sendiri.
         assert_eq!(g.cooldown_remaining(&c, "tebak", 5, 1_000), None);
+    }
+
+    #[test]
+    fn command_permit_memblokir_pemanggilan_kedua_sampai_selesai() {
+        let g = GateState::new();
+        let c = user();
+        let permit = g
+            .begin_command(&c, "ping", 5, 1_000)
+            .expect("pertama lolos");
+        assert!(g.begin_command(&c, "ping", 5, 1_001).is_none());
+        permit.finish(5, 1_002);
+        assert!(g.begin_command(&c, "ping", 5, 1_003).is_none());
+        assert!(g.begin_command(&c, "ping", 5, 6_003).is_some());
+    }
+
+    #[test]
+    fn command_permit_drop_tidak_meninggalkan_lock() {
+        let g = GateState::new();
+        let c = user();
+        drop(g.begin_command(&c, "ping", 0, 1_000));
+        assert!(g.begin_command(&c, "ping", 0, 1_001).is_some());
     }
 
     #[test]

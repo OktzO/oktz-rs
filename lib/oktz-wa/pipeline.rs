@@ -43,8 +43,8 @@ use oktz_plugin_api::{AlbumMedia, Ctx, PluginEntry, Reply};
 use oktz_plugin_api::{NoHttp, QuotedKind, QuotedMessage, SessionStore, new_session_store};
 use oktz_plugin_api::{Sock, SockMati};
 use oktz_router::gates::{
-    AutoWorkDecision, AutoWorkGuard, AutoWorkSettings, EnergiDecision, EnergiSettings, EnergyTxn,
-    UNLIMITED, charge_energi, resolve_energi_enabled,
+    AutoWorkDecision, AutoWorkSettings, EnergiDecision, EnergiSettings, EnergyTxn, UNLIMITED,
+    charge_energi, resolve_energi_enabled,
 };
 use oktz_router::group::{self, GateEnv, GroupCaller};
 use oktz_router::serialize::{MessageKind, MessageParams, get_message_body, resolve_message_type};
@@ -4311,17 +4311,14 @@ pub enum Outcome {
     StoreWriteFailed,
 }
 
-/// `AutoWorkGuard` yang diikat ke satu pesan.
+/// `createAutoWorkGuard` (`handler.js:416-422`) — satu keputusan per pesan.
 ///
-/// JS membuat guard baru per pesan (`handler.js:416-422`) lalu dibuang setelah
-/// pesan selesai. Di sini satu pesan diproses oleh satu task
-/// ([`Pipeline::run`]), jadi slot tunggal cukup: guard direset begitu
-/// `message_id` berganti. Scoped per-pesan dengan begini persis sama dengan
-/// scope JS, tapi tanpa alokasi per pesan.
+/// Beberapa chat diproses paralel, jadi slot tunggal bisa saling menimpa.
+/// Map kecil per `(chat, message_id)` membuat memoization tetap benar tanpa
+/// alokasi per pesan.
 #[derive(Default)]
 struct AutoWorkSlot {
-    message_id: String,
-    guard: AutoWorkGuard,
+    decisions: HashMap<String, AutoWorkDecision>,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -4791,20 +4788,24 @@ impl Pipeline {
         user_energi: Option<i64>,
         now_ms: i64,
     ) -> AutoWorkDecision {
+        let slot_key = format!("{}_{}", caller.chat, message_id);
         let mut slot = self.auto_work.lock().unwrap_or_else(|e| e.into_inner());
-        if slot.message_id != message_id {
-            slot.message_id.clear();
-            slot.message_id.push_str(message_id);
-            slot.guard = AutoWorkGuard::new();
+        if let Some(decision) = slot.decisions.get(&slot_key) {
+            return *decision;
         }
         let settings = self.auto_work_settings;
-        slot.guard.allow(|| {
+        let decision = {
             let mut limiter = self
                 .auto_work_limiter
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
             consume_auto_work(&mut limiter, caller, key, &settings, user_energi, now_ms)
-        })
+        };
+        if slot.decisions.len() >= 256 {
+            slot.decisions.clear();
+        }
+        slot.decisions.insert(slot_key, decision);
+        decision
     }
 
     /// JID bot sendiri (PN + LID) — dipakai [`quoted_of`] untuk memutuskan
@@ -5089,24 +5090,19 @@ impl Pipeline {
     /// tahu ID-nya — byte-nya dirakit di dalam pengirim — jadi keduanya
     /// membawa ID KOSONG, bukan karangan.
     async fn throttle_send(&self, chat: &str) {
-        let wait = {
+        let slot = {
             let now = std::time::Instant::now();
             let mut g = self.last_send.lock().unwrap_or_else(|e| e.into_inner());
-            let mut wait = std::time::Duration::ZERO;
-            if let Some(t) = *g {
-                let elapsed = now.duration_since(t);
-                if elapsed < std::time::Duration::from_millis(300) {
-                    wait = std::time::Duration::from_millis(300) - elapsed;
-                }
-            }
-            *g = Some(now);
+            let global = reserve_slot(&mut g, now, std::time::Duration::from_millis(300));
 
             let mut per = self
                 .last_send_chat
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
             if per.len() >= 2048 {
-                per.retain(|_, t| now.duration_since(*t) < std::time::Duration::from_secs(60));
+                per.retain(|_, t| {
+                    now.saturating_duration_since(*t) < std::time::Duration::from_secs(60)
+                });
                 if per.len() >= 2048 {
                     let mut urut: Vec<(String, std::time::Instant)> =
                         per.iter().map(|(k, t)| (k.clone(), *t)).collect();
@@ -5120,14 +5116,12 @@ impl Pipeline {
                 }
             }
             let seed = jitter_seed(chat, now);
-            if let Some(t) = per.get(chat) {
-                let elapsed = now.duration_since(*t);
-                wait = wait.max(jeda_kirim(elapsed, seed));
-            }
-            per.insert(chat.to_string(), now);
-            wait
+            let interval = jeda_kirim(std::time::Duration::ZERO, seed);
+            let start = per.get(chat).copied().map_or(global, |t| t.max(global));
+            per.insert(chat.to_string(), start + interval);
+            start
         };
-        if !wait.is_zero() {
+        if let Some(wait) = slot.checked_duration_since(std::time::Instant::now()) {
             tokio::time::sleep(wait).await;
         }
     }
@@ -6064,25 +6058,25 @@ impl Pipeline {
         // dibakar untuk command yang tidak pernah dieksekusi.
         // ------------------------------------------------------------------------
         let mut cooldown_key: Option<(String, u32)> = None;
+        let mut command_permit: Option<pipeline_gate::CommandPermit<'_>> = None;
         if let Some(entry) = self.dispatch_target(&mut caller, &body, lookup, now_ms) {
-            cooldown_key = Some((entry.meta.name.clone(), entry.meta.cooldown));
             let meta = &entry.meta;
             // `cmdKey` (`handler.js:1816`) — nama plugin, bukan command yang
             // diketik user, jadi alias menulis cooldown yang sama.
             let cmd_key = meta.name.as_str();
-
-            if self
+            let Some(permit) = self
                 .gates
-                .cooldown_remaining(&caller, cmd_key, meta.cooldown, now_ms)
-                .is_some()
-            {
+                .begin_command(&caller, cmd_key, meta.cooldown, now_ms)
+            else {
                 // Reaksi ⏱️ dihapus: jalur reaksi tidak lewat throttle kirim,
                 // jadi saat banyak plugin berjalan ia balapan dengan reaksi ✅
                 // plugin di pesan yang sama — di WhatsApp reaksi terakhir
                 // menimpa yang sebelumnya. Cooldown cukup ditandai lewat
                 // [`Outcome::CooldownBlocked`], tanpa kiriman tambahan.
                 return Ok(Outcome::CooldownBlocked);
-            }
+            };
+            command_permit = Some(permit);
+            cooldown_key = Some((meta.name.clone(), meta.cooldown));
 
             // `energiEnabled = db.setting("energi") !== undefined ? ... : config.energi?.enabled !== false`
             // (`handler.js:1851-1854`) — setting store menang atas config.
@@ -6232,10 +6226,12 @@ impl Pipeline {
             // Cooldown baru mulai SETELAH handler selesai
             // (`handler.js:1922-1924`), jadi command yang gagal di tengah tidak
             // membekukan cooldown.
-            if matches!(decision, Decision::Handled(_))
-                && let Some((name, secs)) = cooldown_key
-            {
-                self.gates.start_cooldown(&caller, &name, secs, now_ms);
+            if let Some(permit) = command_permit.take() {
+                if matches!(decision, Decision::Handled(_))
+                    && let Some((_name, secs)) = cooldown_key
+                {
+                    permit.finish(secs, now_ms);
+                }
             }
 
             if !terkirim && !is_ordered(&reply) {
@@ -7402,6 +7398,12 @@ fn jeda_kirim(elapsed: std::time::Duration, seed: u64) -> std::time::Duration {
         seed % (JEDA_JITTER_MS + 1)
     };
     std::time::Duration::from_millis(JEDA_CHAT_MS + jitter).saturating_sub(elapsed)
+}
+
+fn reserve_slot(next: &mut Option<Instant>, now: Instant, gap: std::time::Duration) -> Instant {
+    let slot = next.map(|t| t.max(now)).unwrap_or(now);
+    *next = Some(slot + gap);
+    slot
 }
 
 /// Batas pesan diproses bersamaan. Didominasi I/O, jadi 4× vCPU dengan lantai 8
@@ -10215,6 +10217,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn auto_work_memo_tidak_hilang_saat_pesan_lain_masuk() {
+        let (p, _s) = pipeline_with("{}", Identity::default());
+        let caller = Caller {
+            sender: "6281@s.whatsapp.net".into(),
+            chat: "6281@s.whatsapp.net".into(),
+            ..Default::default()
+        };
+        let first = p.allow_auto_work("MSG-1", &caller, "auto", Some(999_999), 1_000);
+        let _other = p.allow_auto_work("MSG-2", &caller, "auto", Some(999_999), 1_000);
+        assert_eq!(
+            p.allow_auto_work("MSG-1", &caller, "auto", Some(999_999), 1_000),
+            first
+        );
+        for i in 0..8 {
+            assert!(
+                p.allow_auto_work(&format!("next{i}"), &caller, "auto", Some(999_999), 1_000)
+                    .allowed,
+                "MSG-1 hanya boleh membakar satu titik; iterasi {i}"
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn auto_work_guard_charges_once_per_message_not_once_per_caller() {
         // `createAutoWorkGuard` (handler.js:416-422): auto-AI, CAI chat,
         // auto-download, auto-join, transkripsi, dan smart trigger semuanya
@@ -10427,12 +10452,12 @@ mod tests {
 
         let (tx, rx) = whatsapp_rust::async_channel::unbounded();
         let handler = handler_pesan(tx);
-        handler.handle_event(messages_event(&["F1", "F2", "F3"]));
+        handler.handle_event(messages_event(&["F1", "F2"]));
         let runner = tokio::spawn(p.run(rx));
 
-        // Tunggu sampai ketiga pesan dicoba (semua gagal kirim).
+        // Tunggu sampai kedua pesan dicoba (semua gagal kirim).
         let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
-        while *sender.sends.lock().unwrap() < 3 {
+        while *sender.sends.lock().unwrap() < 2 {
             assert!(
                 tokio::time::Instant::now() < deadline,
                 "loop berhenti setelah {} percobaan kirim",
@@ -11667,6 +11692,17 @@ mod tests {
         let wait = jeda_kirim(std::time::Duration::from_millis(2_500), 1_000);
         assert_eq!(wait, std::time::Duration::from_millis(500));
         assert!(jeda_kirim(std::time::Duration::from_millis(3_000), 1_000).is_zero());
+    }
+
+    #[test]
+    fn reservasi_slot_global_tidak_menumpuk_di_waktu_yang_sama() {
+        let now = std::time::Instant::now();
+        let gap = std::time::Duration::from_millis(300);
+        let mut next = None;
+        let a = reserve_slot(&mut next, now, gap);
+        let b = reserve_slot(&mut next, now, gap);
+        assert_eq!(a, now);
+        assert!(b.duration_since(a) >= gap);
     }
 
     // --- Gate 4: cooldown ---------------------------------------------

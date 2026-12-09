@@ -46,6 +46,7 @@ pub struct RateLimiter {
     duration_ms: i64,
     block_ms: i64,
     entries: HashMap<String, Entry>,
+    last_prune_ms: i64,
 }
 
 impl RateLimiter {
@@ -56,6 +57,7 @@ impl RateLimiter {
             duration_ms,
             block_ms,
             entries: HashMap::new(),
+            last_prune_ms: 0,
         }
     }
 
@@ -104,18 +106,20 @@ impl RateLimiter {
     /// Satu operasi = satu titik. `now_ms` masuk sebagai parameter supaya test deterministik.
     pub fn consume(&mut self, key: &str, now_ms: i64) -> Result<ConsumeOk, ConsumeErr> {
         const MAX_ENTRIES: usize = 16_384;
-        // Entri kedaluwarsa dibuang supaya map tidak tumbuh tanpa batas untuk
-        // key yang sudah tidak aktif. `incr` sudah memperlakukan entri basi
-        // seperti tidak ada, jadi prune tidak mengubah perilaku.
-        self.entries.retain(|_, e| e.expires_at_ms > now_ms);
+        // Prune maksimal sekali per detik. `incr` sudah memperlakukan entri
+        // basi seperti tidak ada, jadi prune tidak mengubah perilaku.
+        if self.entries.len() >= 64 && now_ms.saturating_sub(self.last_prune_ms) >= 1_000 {
+            self.entries.retain(|_, e| e.expires_at_ms > now_ms);
+            self.last_prune_ms = now_ms;
+            if self.entries.capacity() > 4 * self.entries.len().max(64) {
+                self.entries.shrink_to_fit();
+            }
+        }
         if !self.entries.contains_key(key) && self.entries.len() >= MAX_ENTRIES {
             let buang: Vec<String> = self.entries.keys().take(1_024).cloned().collect();
             for k in buang {
                 self.entries.remove(&k);
             }
-        }
-        if self.entries.capacity() > 4 * self.entries.len().max(64) {
-            self.entries.shrink_to_fit();
         }
         let (consumed, _ms_before_next) = self.incr(key, now_ms);
         if consumed > i64::from(self.points) {
@@ -762,14 +766,17 @@ mod tests {
     }
 
     #[test]
-    fn rate_limiter_partner_is_not_exempt() {
-        // Partner bebas cooldown tapi TIDAK bebas spam — asimetri yang sama
-        // seperti auto-work. Cegah "menyamar" partner jadi premium.
+    fn rate_limiter_partner_produksi_exempt_karena_premium() {
+        // `load_identity` memasukkan partner ke himpunan premium
+        // (`bot.rs:316-322`), jadi caller partner sungguhan melihat
+        // `is_premium = true` dan bebas spam seperti owner.
+        let mut p = partner();
+        p.is_premium = true;
         let mut rl = RateLimiter::command_global();
-        for _ in 0..8 {
-            assert!(!is_spamming(&mut rl, &partner(), USER, T0, true));
+        for _ in 0..20 {
+            assert!(!is_spamming(&mut rl, &p, USER, T0, true));
         }
-        assert!(is_spamming(&mut rl, &partner(), USER, T0, true));
+        assert_eq!(rl.peek(USER, T0), None);
     }
 
     #[test]
