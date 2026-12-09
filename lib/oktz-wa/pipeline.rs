@@ -5410,6 +5410,105 @@ impl Pipeline {
     /// Kegagalan delete TIDAK membatalkan reply dan tidak menggagalkan
     /// pipeline — di JS `sock.sendMessage` pada gate ini dibungkus `try/catch`
     /// yang menelan error, jadi meniru `?` di sini akan mengubah perilaku.
+    /// Eksekusi aksi antispam grup. Kegagalan I/O hanya dicatat: JS membungkus
+    /// `checkSpam`/`handleSpamAction` dengan `try/catch` dan pesan tetap lanjut.
+    async fn execute_group_spam(
+        &self,
+        action: pipeline_gate::GroupSpamAction,
+        m: &InboundMessage,
+        caller: &Caller,
+        roster: &GroupRoster,
+        key: &str,
+    ) {
+        let nomor = caller.sender.split('@').next().unwrap_or(&caller.sender);
+        match action {
+            pipeline_gate::GroupSpamAction::Warn(level) => {
+                let text = format!(
+                    "⚠️ *TEGURAN SPAM TERDETEKSI*\n\n\
+                     > Peringatan ke-{level} dari maksimal 3 peringatan\n\n\
+                     Halo @{nomor}, tolong jangan melakukan pengiriman pesan berulang-ulang di grup ini secara cepat! Sistem kami mendeteksi aktivitasmu sebagai spam. Mohon hargai kenyamanan member lainnya"
+                );
+                self.send_group_spam_text(&text, m, caller, roster).await;
+            }
+            pipeline_gate::GroupSpamAction::MaxWarn => {
+                let text = format!(
+                    "⚠️ *PERINGATAN SPAM MAKSIMAL*\n\n\
+                     > Teruntuk: @{nomor}\n\n\
+                     Kamu telah mendapatkan 3 kali teguran peringatan karena mengirim pesan spam secara berkelanjutan. Harap segera berhenti melakukan spam atau jajaran admin grup dapat mengambil tindakan tegas terhadap pelanggaran yang dilakukan!"
+                );
+                self.send_group_spam_text(&text, m, caller, roster).await;
+            }
+            pipeline_gate::GroupSpamAction::Kick => {
+                if caller.is_bot_admin {
+                    let text = format!(
+                        "🛑 *SPAMMER DIKELUARKAN*\n\n\
+                         Maaf sekali @{nomor}, kamu akan dikeluarkan secara paksa oleh sistem karena kamu terdeteksi melakukan aksi spam brutal di grup ini!"
+                    );
+                    self.send_group_spam_text(&text, m, caller, roster).await;
+                    let chat = caller.chat.clone();
+                    let sender = caller.sender.clone();
+                    match self
+                        .sock_block(move |s| {
+                            s.ubah_peserta(
+                                &chat,
+                                std::slice::from_ref(&sender),
+                                oktz_plugin_api::AksiPeserta::Keluar,
+                            )
+                        })
+                        .await
+                    {
+                        Ok(_) => self.gates.clear_spam(key),
+                        Err(e) => {
+                            tracing::warn!(error = %e, "antispam: gagal kick peserta");
+                            self.gates.reset_spam_count(key);
+                        }
+                    }
+                } else {
+                    let text = format!(
+                        "⚠️ *SPAM TERDETEKSI*\n\n\
+                         Telah terdeteksi aktivitas spam brutal dari @{nomor}, namun sistem bot sayangnya tidak dapat menendang member tersebut karena bot saat ini tidak memiliki akses sebagai admin grup. Tolong jadikan bot admin agar fitur ini bekerja maksimal"
+                    );
+                    self.send_group_spam_text(&text, m, caller, roster).await;
+                    self.gates.reset_spam_count(key);
+                }
+            }
+            pipeline_gate::GroupSpamAction::Delete => {
+                if caller.is_bot_admin {
+                    if let Err(e) = self
+                        .sender
+                        .delete_message(&caller.chat, m.info.id.as_str(), &caller.sender)
+                        .await
+                    {
+                        tracing::warn!(error = %e, "antispam: gagal hapus pesan");
+                        self.gates.reset_spam_count(key);
+                    }
+                } else {
+                    self.gates.reset_spam_count(key);
+                }
+            }
+        }
+    }
+
+    async fn send_group_spam_text(
+        &self,
+        text: &str,
+        m: &InboundMessage,
+        caller: &Caller,
+        roster: &GroupRoster,
+    ) {
+        let reply = Reply::text(text).with_mentions(vec![roster.mention_jid(&caller.sender)]);
+        let target = reply_target(m, &caller.sender);
+        match render_reply(&reply, &target) {
+            Ok(Some(rendered)) => {
+                if let Err(e) = self.deliver(&caller.chat, rendered).await {
+                    tracing::warn!(error = %e, "antispam: gagal kirim teguran");
+                }
+            }
+            Ok(None) => {}
+            Err(e) => tracing::warn!(error = %e, "antispam: gagal render teguran"),
+        }
+    }
+
     async fn execute_group_decision(
         &self,
         decision: group::Decision,
@@ -5753,7 +5852,19 @@ impl Pipeline {
         // yang membuat `DeleteAndStop` masuk akal: pesan sudah hilang dari
         // grup sebelum plugin pernah melihatnya.
         if caller.is_group {
-            let settings = pipeline_gate::group_settings_from(&self.ctx.group_entry(&caller.chat));
+            let entry = self.ctx.group_entry(&caller.chat);
+            let settings = pipeline_gate::group_settings_from(&entry);
+            let spam_settings = pipeline_gate::group_spam_settings_from(&entry);
+            if pipeline_gate::group_spam_eligible(&caller, &settings) {
+                let spam_key = format!("{}_{}", caller.chat, caller.sender);
+                if let Some(action) =
+                    self.gates
+                        .group_spam_action(&spam_key, &spam_settings, now_ms)
+                {
+                    self.execute_group_spam(action, m, &caller, &roster, &spam_key)
+                        .await;
+                }
+            }
             let env = GateEnv {
                 // `sock.user.id.split(":")[0] + "@s.whatsapp.net"` — bentuk
                 // buggy yang dipakai `handleAntilink*`
@@ -11212,6 +11323,22 @@ mod tests {
     }
 
     // --- Gate 1: rantai group-protection ------------------------------
+
+    #[tokio::test]
+    async fn antispam_grup_mengirim_teguran_setelah_lima_pesan() {
+        let plug = TestPlugin::new(0, 0, false);
+        let store = r#"{"groups":{"120363@g.us":{"antispam":true,"antispamDelay":2000}}}"#;
+        let (p, s) = grp(&plug, store);
+        for i in 0..5 {
+            let m = inbound_n(".gatetest", MEMBER, GROUP, true);
+            p.process(&m, 1_000 + i).await.unwrap();
+        }
+        assert!(
+            s.texts().iter().any(|t| t.contains("TEGURAN SPAM")),
+            "dapat {:?}",
+            s.texts()
+        );
+    }
 
     #[tokio::test]
     async fn blocked_link_in_group_is_deleted_and_the_plugin_never_runs() {

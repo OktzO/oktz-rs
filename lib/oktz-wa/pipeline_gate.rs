@@ -63,6 +63,8 @@ struct GateData {
     /// `lastMessageTime` (`slowmode.js:135`) — `chat_sender` → ms terakhir.
     /// Toda del chain, bukan store: JS juga menyimpannya di memori.
     last_message_ms: HashMap<String, i64>,
+    /// `spamTracker` (`plugins/group/antispam.js:93`) — `chat_sender` → state.
+    spam: HashMap<String, SpamEntry>,
 }
 
 impl GateState {
@@ -161,6 +163,75 @@ impl GateState {
         data.last_message_ms.insert(key.to_string(), now_ms);
         if data.last_message_ms.capacity() > 4 * data.last_message_ms.len().max(64) {
             data.last_message_ms.shrink_to_fit();
+        }
+    }
+
+    pub fn group_spam_action(
+        &self,
+        key: &str,
+        settings: &GroupSpamSettings,
+        now_ms: i64,
+    ) -> Option<GroupSpamAction> {
+        if !settings.enabled {
+            return None;
+        }
+        const SPAM_MAX_KEYS: usize = 1_024;
+        const SPAM_RETAIN_MS: i64 = 600_000;
+        let mut data = self.lock();
+        if data.spam.len() >= SPAM_MAX_KEYS {
+            data.spam
+                .retain(|_, e| now_ms.saturating_sub(e.last_ms) < SPAM_RETAIN_MS);
+            if data.spam.len() >= SPAM_MAX_KEYS {
+                let mut urut: Vec<(String, i64)> = data
+                    .spam
+                    .iter()
+                    .map(|(k, e)| (k.clone(), e.last_ms))
+                    .collect();
+                urut.sort_unstable_by_key(|(_, t)| *t);
+                for (k, _) in urut.into_iter().take(128) {
+                    data.spam.remove(&k);
+                }
+            }
+        }
+        let entry = data.spam.entry(key.to_string()).or_default();
+        let elapsed = now_ms.saturating_sub(entry.last_ms);
+        if entry.last_ms == 0 {
+            entry.count = 1;
+        } else if elapsed < settings.delay_ms {
+            entry.count = entry.count.saturating_add(1);
+        } else if elapsed > settings.delay_ms.saturating_add(1_000) {
+            entry.count = 1;
+        } else {
+            entry.count = entry.count.saturating_sub(1).max(1);
+        }
+        entry.last_ms = now_ms;
+        if entry.count < 5 {
+            return None;
+        }
+        match settings.action.as_str() {
+            "warning" => {
+                entry.warnings = entry.warnings.saturating_add(1);
+                entry.count = 0;
+                if entry.warnings >= 3 {
+                    entry.warnings = 0;
+                    Some(GroupSpamAction::MaxWarn)
+                } else {
+                    Some(GroupSpamAction::Warn(entry.warnings))
+                }
+            }
+            "kick" => Some(GroupSpamAction::Kick),
+            "delete" => Some(GroupSpamAction::Delete),
+            _ => None,
+        }
+    }
+
+    pub fn clear_spam(&self, key: &str) {
+        self.lock().spam.remove(key);
+    }
+
+    pub fn reset_spam_count(&self, key: &str) {
+        if let Some(e) = self.lock().spam.get_mut(key) {
+            e.count = 0;
         }
     }
 }
@@ -287,6 +358,79 @@ pub fn group_settings_from(entry: &Value) -> oktz_router::group::GroupSettings {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroupSpamSettings {
+    pub enabled: bool,
+    pub delay_ms: i64,
+    pub action: String,
+}
+
+impl Default for GroupSpamSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            delay_ms: 2_000,
+            action: "warning".into(),
+        }
+    }
+}
+
+pub fn group_spam_settings_from(entry: &Value) -> GroupSpamSettings {
+    GroupSpamSettings {
+        enabled: entry
+            .get("antispam")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        delay_ms: entry
+            .get("antispamDelay")
+            .and_then(Value::as_i64)
+            .unwrap_or(2_000)
+            .clamp(500, 10_000),
+        action: entry
+            .get("antispamAction")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("warning")
+            .to_string(),
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GroupSpamAction {
+    Warn(u32),
+    MaxWarn,
+    Kick,
+    Delete,
+}
+
+pub fn group_spam_eligible(caller: &Caller, settings: &oktz_router::group::GroupSettings) -> bool {
+    if caller.is_admin || caller.is_owner {
+        return false;
+    }
+    if settings.mute {
+        return false;
+    }
+    if settings.mutegc && !caller.is_partner {
+        return false;
+    }
+    if settings.muted_members.is_empty() {
+        return true;
+    }
+    let strip = |v: &str| v.split('@').next().unwrap_or(v).to_string();
+    let sender = strip(&caller.sender);
+    !settings.muted_members.iter().any(|jid| {
+        let muted = strip(jid);
+        muted == sender || muted.ends_with(&sender) || sender.ends_with(&muted)
+    })
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct SpamEntry {
+    count: u32,
+    last_ms: i64,
+    warnings: u32,
+}
+
 // =============================================================================
 // Roster grup → `GroupEnv.participants`
 // =============================================================================
@@ -377,6 +521,39 @@ mod tests {
         assert_eq!(g.cooldown_remaining(&c, "ping", 5, 6_000), None);
         // Command lain punya cooldown sendiri.
         assert_eq!(g.cooldown_remaining(&c, "tebak", 5, 1_000), None);
+    }
+
+    #[test]
+    fn lima_pesan_cepat_memicu_warning_dan_reset() {
+        let g = GateState::new();
+        let s = GroupSpamSettings {
+            enabled: true,
+            delay_ms: 2_000,
+            action: "warning".into(),
+        };
+        for i in 0..4 {
+            assert!(g.group_spam_action("c_u", &s, 1_000 + i).is_none());
+        }
+        assert_eq!(
+            g.group_spam_action("c_u", &s, 1_004),
+            Some(GroupSpamAction::Warn(1))
+        );
+        assert!(g.group_spam_action("c_u", &s, 1_005).is_none());
+    }
+
+    #[test]
+    fn antispam_disabled_dan_admin_tidak_masuk_gate() {
+        let g = GateState::new();
+        let off = GroupSpamSettings::default();
+        for i in 0..10 {
+            assert!(g.group_spam_action("c_u", &off, 1_000 + i).is_none());
+        }
+        let mut c = user();
+        c.is_admin = true;
+        assert!(!group_spam_eligible(
+            &c,
+            &oktz_router::group::GroupSettings::default()
+        ));
     }
 
     #[test]
