@@ -111,7 +111,7 @@ node --test launcher.test.js   # logika versi rilis launcher
   pengguna, batas global lewat `.setjadibotlimit` atau `JADIBOT_MAX_TOTAL`
   (default 8). Sesi disimpan di scope `main:jadibot:<owner>:<number>` dan
   dibersihkan saat premium habis; `JADIBOT_MEM_GUARD_MB` (default 700, 0 =
-  mati) menghentikan sesi bila RSS lewat. Kode pairing berlaku 5 menit; pairing
+  mati) menghentikan sesi bila RSS lewat. Kode pairing berlaku 3 menit; pairing
   yang gagal connect langsung di-logout otomatis. Balasan `.jadibot` punya
   tombol `Batalkan`, sama dengan `.bataljadibot <nomor>`.
 - Turso menyimpan DB bot (blob JSON per store di tabel `stores`) + snapshot

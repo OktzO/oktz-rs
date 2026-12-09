@@ -30,7 +30,7 @@ fn instruksi(kode: &str) -> String {
          ┃ 3. Pilih \"Tautkan dengan nomor telepon\"\n\
          ┃ 4. Masukkan kode di atas\n\
          ╰┈┈⬡\n\n\
-         > Kode berlaku ±5 menit. Jangan bagikan ke siapa pun."
+         > Kode berlaku ±3 menit. Jangan bagikan ke siapa pun."
     )
 }
 
@@ -91,7 +91,7 @@ pub fn jadibot(ctx: Ctx) -> Reply {
                      ┃ Status : *Terkirim*\n\
                      ╰┈┈⬡\n\n\
                      > Buka WhatsApp di nomor itu, lalu masukkan kode yang diterima.\n\
-                     > Kode berlaku ±5 menit."
+                     > Kode berlaku ±3 menit."
                 ))
                 .with_button_card(InteractiveButton::quick_reply(
                     "Batalkan",
