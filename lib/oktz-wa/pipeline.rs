@@ -5822,18 +5822,7 @@ impl Pipeline {
             return Ok(Outcome::NoBody);
         }
 
-        // --- Gate 2: rate limiter spam (`handler.js:1508`) ------------------
-        // Hanya untuk yang bukan owner/premium — dicek di dalam `is_spamming`.
-        let spam_key = format!("{}_{}", self.bot_id, caller.sender);
-        if is_spamming(
-            &mut self.spam.lock().unwrap_or_else(|e| e.into_inner()),
-            &caller,
-            &spam_key,
-            now_ms,
-            self.anti_spam_enabled,
-        ) {
-            return Ok(Outcome::SpamBlocked);
-        }
+        let parsed = parse_command(&body, &self.parse_opts);
 
         let lookup = |cmd: &str| {
             let real = (self.plugin_lookup)(cmd)?;
@@ -5858,7 +5847,7 @@ impl Pipeline {
         // `ponytail:` kalau nanti sesi game punya store sendiri, pindahkan
         // penjaga ini ke `if session_ada(&caller.chat)` supaya jalur non-game
         // tidak pernah menyentuh rantai ini.
-        if !parse_command(&body, &self.parse_opts).is_command {
+        if !parsed.is_command {
             let router = Router::new(&*self.ctx, self.parse_opts.clone(), now_ms);
             let src = self.plugin_src.clone();
             if let Some(reply) = router
@@ -5923,6 +5912,22 @@ impl Pipeline {
                     );
                 }
                 return Ok(Outcome::Sent);
+            }
+        }
+
+        // --- Gate 2: rate limiter spam (`handler.js:1494-1508`) -------------
+        // JS hanya mencapainya untuk command; answer handler sudah selesai di
+        // atas. Hanya untuk yang bukan owner/premium — dicek di `is_spamming`.
+        if parsed.is_command {
+            let spam_key = format!("{}_{}", self.bot_id, caller.sender);
+            if is_spamming(
+                &mut self.spam.lock().unwrap_or_else(|e| e.into_inner()),
+                &caller,
+                &spam_key,
+                now_ms,
+                self.anti_spam_enabled,
+            ) {
+                return Ok(Outcome::SpamBlocked);
             }
         }
 
@@ -11418,6 +11423,19 @@ mod tests {
     }
 
     // --- Gate 2: rate limiter spam ------------------------------------
+
+    #[tokio::test]
+    async fn pesan_biasa_tidak_membakar_kuota_spam_command() {
+        let plug = TestPlugin::new(0, 0, false);
+        let (p, _s) = dm(&plug, "{}", EnergiSettings::default());
+        for i in 0..12 {
+            let m = inbound_n("halo", MEMBER, MEMBER, false);
+            let _ = p.process(&m, 2_000 + i).await.unwrap();
+        }
+        let m = inbound_n(".gatetest", MEMBER, MEMBER, false);
+        assert_eq!(p.process(&m, 2_020).await.unwrap(), Outcome::Sent);
+        assert_eq!(plug.calls(), 1);
+    }
 
     #[tokio::test]
     async fn spammed_user_is_dropped_and_the_plugin_stops_running() {
