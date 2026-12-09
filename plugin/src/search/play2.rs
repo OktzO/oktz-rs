@@ -5,11 +5,11 @@
 //! WEB_REMIX filter songs) untuk jalur judul; jalur URL tetap
 //! `ytsearch::search`. Pesan "Lagu tidak ditemukan di YT Music"
 //! dipertahankan untuk jalur judul.
-//! - Savetube/ytmp3.ing tidak ditambahkan di sini: unduhan audio memakai
-//! [`oktz_scraper::playytmp3::savetube_download`] →
-//! [`oktz_scraper::playytmp3::ytmp3ing_download`] (jalur sama
-//! `.play`), lalu fallback `crate::download::ytmp3::unduh_audio`
-//! (`ytdl-native → savetube → izuka → nexray`).
+//! - Unduhan audio memakai InnerTube langsung →
+//! [`oktz_scraper::playytmp3::ytmp3ing_download`], lalu fallback
+//! `crate::download::ytmp3::unduh_audio`
+//! (`ytdl-native → izuka → nexray`). Savetube dicopot karena `downloadUrl`-nya
+//! sudah mengarah ke HTML.
 //! - Kartu player HTML dikirim lewat `RichAi` (`Reply::TabelAi`)
 //! section `GenAIaeacdsnwHtmlPrimitive` — sama seperti `sendMusicPlayer`
 //! , submessage teksnya `"${title} - ${artist}"`.
@@ -38,7 +38,7 @@ use oktz_plugin_api::{AiSubMessage, Ctx, HttpCall, MediaSource, Reply, RichAi, p
 use serde_json::json;
 
 use crate::download::douyindl::query_encode;
-use crate::download::ytmp3::{mimetype_for, unduh_audio};
+use crate::download::ytmp3::{mimetype_for, unduh_audio, unduh_langsung};
 
 use super::{ytmusic, ytsearch};
 
@@ -1190,9 +1190,9 @@ fn proses(ctx: &Ctx, text: &str, kompres: Kompresor) -> Result<Reply, String> {
     }
     let synced = normalize_lyrics(synced);
 
-    // Unduhan audio: jalur `.play` dulu (`playytmp3`: savetube → ytmp3.ing),
-    // lalu fallback rantai `unduh_audio`. Alasan tiap tahap dikumpulkan —
-    // "Download gagal" polos tidak memberi tahu tahap mana yang mati.
+    // Unduhan audio: InnerTube langsung dulu, lalu ytmp3.ing, lalu rantai
+    // `unduh_audio`. Alasan tiap tahap dikumpulkan — "Download gagal" polos
+    // tidak memberi tahu tahap mana yang mati.
     let mut sebab: Vec<String> = Vec::new();
     let ambil_url = |v: &serde_json::Value| -> Option<String> {
         v.get("downloadUrl")
@@ -1200,38 +1200,32 @@ fn proses(ctx: &Ctx, text: &str, kompres: Kompresor) -> Result<Reply, String> {
             .filter(|u| !u.is_empty())
             .map(str::to_string)
     };
-    let mut audio_utama =
-        match oktz_scraper::playytmp3::savetube_download(ctx.http.as_ref(), &video.url, "128") {
-            Ok(v) => {
-                let u = ambil_url(&v);
-                if u.is_none() {
-                    sebab.push("savetube: downloadUrl kosong".to_string());
-                }
-                u
-            }
+    let mut asli = match unduh_langsung(ctx, &video.url) {
+        Ok(a) => match unduh_buffer(ctx, &a.url) {
+            Ok(b) => Some(b),
             Err(e) => {
-                sebab.push(format!("savetube: {}", ringkas(&e.message)));
+                sebab.push(format!("audio langsung: {e}"));
                 None
             }
-        };
-    if audio_utama.is_none() {
+        },
+        Err(()) => {
+            sebab.push("audio langsung: tidak tersedia".to_string());
+            None
+        }
+    };
+    if asli.is_none() {
         match oktz_scraper::playytmp3::ytmp3ing_download(ctx.http.as_ref(), &video.url) {
-            Ok(v) => {
-                audio_utama = ambil_url(&v);
-                if audio_utama.is_none() {
-                    sebab.push("ytmp3.ing: downloadUrl kosong".to_string());
-                }
-            }
+            Ok(v) => match ambil_url(&v) {
+                Some(u) => match unduh_buffer(ctx, &u) {
+                    Ok(b) => asli = Some(b),
+                    Err(e) => sebab.push(format!("ytmp3.ing unduh: {e}")),
+                },
+                None => sebab.push("ytmp3.ing: downloadUrl kosong".to_string()),
+            },
             Err(e) => sebab.push(format!("ytmp3.ing: {}", ringkas(&e.message))),
         }
     }
-    let asli = match audio_utama.and_then(|u| match unduh_buffer(ctx, &u) {
-        Ok(b) => Some(b),
-        Err(e) => {
-            sebab.push(format!("unduh buffer: {e}"));
-            None
-        }
-    }) {
+    let asli = match asli {
         Some(b) => b,
         None => {
             let audio = match unduh_audio(ctx, &video.url) {
@@ -1410,7 +1404,7 @@ mod tests {
             })
         }
         fn jawab(&self, url: &str) -> Result<HttpResponse, HttpError> {
-            if url.contains("cdn.example") {
+            if url.contains("cdn.example") || url.contains("googlevideo") {
                 let data = self
                     .audio
                     .as_ref()
@@ -1434,12 +1428,12 @@ mod tests {
                 .ok_or(HttpError {
                     message: format!("URL tak dikenal stub: {url}"),
                 })?;
-            let text = nilai
-                .clone()
-                .ok_or(HttpError {
-                    message: "offline".into(),
-                })?
-                .to_string();
+            let text = match nilai.clone().ok_or(HttpError {
+                message: "offline".into(),
+            })? {
+                Value::String(s) => s,
+                v => v.to_string(),
+            };
             Ok(HttpResponse {
                 status: 200,
                 body: HttpBody::Bytes {
@@ -1466,10 +1460,11 @@ mod tests {
         }
         fn post_multipart(
             &self,
-            _: &str,
+            url: &str,
             _: &[(&str, HttpBody)],
         ) -> Result<HttpResponse, HttpError> {
-            unimplemented!("cuma GET/POST JSON")
+            self.seen.lock().unwrap().push(url.to_string());
+            self.jawab(url)
         }
         fn call(&self, req: &oktz_plugin_api::HttpCall) -> Result<HttpResponse, HttpError> {
             self.seen.lock().unwrap().push(req.url.clone());
@@ -1594,6 +1589,77 @@ mod tests {
         )
     }
 
+    fn player_fixture(status: &str) -> Value {
+        serde_json::json!({
+            "playabilityStatus": {"status": status},
+            "streamingData": {
+                "formats": [],
+                "adaptiveFormats": [{
+                    "itag": 140,
+                    "height": 0,
+                    "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"",
+                    "contentLength": "3449447",
+                    "url": "https://rr1.googlevideo.com/audioplayback?itag=140"
+                }]
+            }
+        })
+    }
+
+    fn stub_audio_langsung(status: &str, ytmp3ing: bool) -> Arc<Stub> {
+        let mut per_url = vec![
+            (
+                "youtubei/v1/search",
+                Some(serde_json::from_str(HASIL).unwrap()),
+            ),
+            ("youtubei/v1/player", Some(player_fixture(status))),
+            (
+                "lrclib.net/api/get",
+                Some(serde_json::from_str(LIRIK).unwrap()),
+            ),
+        ];
+        if ytmp3ing {
+            per_url.push((
+                "ytmp3.ing/audio",
+                Some(serde_json::json!({
+                    "filename": "Lagu Uji",
+                    "url": "aHR0cHM6Ly9jZG4uZXhhbXBsZS9sYWd1Lm1wMw=="
+                })),
+            ));
+            per_url.push((
+                "ytmp3.ing/",
+                Some(Value::String("<input value=\"csrf\">".into())),
+            ));
+        }
+        Stub::baru(per_url, Some(b"ID3data-audio-palsu".to_vec()))
+    }
+
+    #[test]
+    fn audiolangsung_dipakai_lebih_dulu() {
+        let http = stub_audio_langsung("OK", false);
+        let r = run_http(http.clone(), "another love tom odell");
+        let Reply::Sequence(list) = r.without_mutations().tanpa_reaksi() else {
+            panic!("harus sequence, dapat {:?}", r.without_mutations());
+        };
+        assert_eq!(list.len(), 3);
+        let seen = http.seen.lock().unwrap().clone();
+        assert!(seen.iter().any(|u| u.contains("youtubei/v1/player")));
+        assert!(seen.iter().any(|u| u.contains("googlevideo")));
+        assert!(!seen.iter().any(|u| u.contains("savetube")));
+        assert!(!seen.iter().any(|u| u.contains("ytmp3.ing")));
+    }
+
+    #[test]
+    fn audiolangsung_gagal_jatuh_ke_ytmp3ing() {
+        let http = stub_audio_langsung("LOGIN_REQUIRED", true);
+        let r = run_http(http.clone(), "another love tom odell");
+        let Reply::Sequence(list) = r.without_mutations().tanpa_reaksi() else {
+            panic!("harus sequence, dapat {:?}", r.without_mutations());
+        };
+        assert_eq!(list.len(), 3);
+        let seen = http.seen.lock().unwrap().clone();
+        assert!(seen.iter().any(|u| u.contains("ytmp3.ing/audio")));
+    }
+
     #[test]
     fn registers_with_the_js_plugin_config() {
         let p = oktz_plugin_api::find("play2").unwrap();
@@ -1688,9 +1754,8 @@ mod tests {
 
         let seen = http.seen.lock().unwrap().clone();
         assert!(
-            seen.iter()
-                .any(|u| u.contains("media.savetube.vip/api/random-cdn")),
-            "unduhan harus lewat jalur .play dulu: {seen:?}"
+            seen.iter().any(|u| u.contains("youtubei/v1/player")),
+            "unduhan harus mencoba InnerTube dulu: {seen:?}"
         );
         assert!(
             seen.iter().any(|u| u.contains(
