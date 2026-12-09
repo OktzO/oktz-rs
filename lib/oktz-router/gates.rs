@@ -422,6 +422,24 @@ pub trait EnergiBalance {
     fn set_energy(&mut self, user: &str, value: i64);
 }
 
+/// Saldo transient untuk satu charge: caller mengisi `current`, gate menulis
+/// `next` kalau ada potongan.
+#[derive(Debug, Clone, Copy)]
+pub struct EnergyTxn {
+    pub current: Option<i64>,
+    pub next: Option<i64>,
+}
+
+impl EnergiBalance for EnergyTxn {
+    fn energy(&self, _user: &str) -> Option<i64> {
+        self.current
+    }
+
+    fn set_energy(&mut self, _user: &str, value: i64) {
+        self.next = Some(value);
+    }
+}
+
 /// Implementasi in-memory untuk test dan mode single-process.
 #[derive(Debug, Default)]
 pub struct InMemoryEnergi {
@@ -483,7 +501,7 @@ impl Default for EnergiSettings {
 
 impl EnergiSettings {
     /// Tier yang berlaku untuk caller — `handler.js:1871-1877`.
-    fn tier_for(&self, caller: &Caller) -> i64 {
+    pub fn tier_for(&self, caller: &Caller) -> i64 {
         if caller.is_owner || caller.is_partner {
             self.owner
         } else if caller.is_premium {

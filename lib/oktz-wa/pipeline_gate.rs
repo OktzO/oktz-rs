@@ -123,6 +123,11 @@ impl GateState {
         self.lock().energi.energy(user)
     }
 
+    /// Cermin saldo untuk test/observability. Sumber produksi tetap store.
+    pub fn set_energy(&self, user: &str, value: i64) {
+        self.lock().energi.set_energy(user, value);
+    }
+
     /// `lastMessageTime.get(key) || 0` — `0` berarti "tidak pernah", yang
     /// membuat gate slowmode selalu lolos untuk pesan pertama.
     pub fn last_message_ms(&self, key: &str) -> i64 {
@@ -140,7 +145,8 @@ impl GateState {
             data.last_message_ms
                 .retain(|_, v| now_ms - *v < SLOWMODE_RETAIN_MS);
         }
-        if !data.last_message_ms.contains_key(key) && data.last_message_ms.len() >= SLOWMODE_MAX_KEYS
+        if !data.last_message_ms.contains_key(key)
+            && data.last_message_ms.len() >= SLOWMODE_MAX_KEYS
         {
             let mut urut: Vec<(String, i64)> = data
                 .last_message_ms

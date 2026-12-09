@@ -43,7 +43,8 @@ use oktz_plugin_api::{AlbumMedia, Ctx, PluginEntry, Reply};
 use oktz_plugin_api::{NoHttp, QuotedKind, QuotedMessage, SessionStore, new_session_store};
 use oktz_plugin_api::{Sock, SockMati};
 use oktz_router::gates::{
-    AutoWorkDecision, AutoWorkGuard, AutoWorkSettings, EnergiSettings, resolve_energi_enabled,
+    AutoWorkDecision, AutoWorkGuard, AutoWorkSettings, EnergiDecision, EnergiSettings, EnergyTxn,
+    UNLIMITED, charge_energi, resolve_energi_enabled,
 };
 use oktz_router::group::{self, GateEnv, GroupCaller};
 use oktz_router::serialize::{MessageKind, MessageParams, get_message_body, resolve_message_type};
@@ -4323,6 +4324,12 @@ struct AutoWorkSlot {
     guard: AutoWorkGuard,
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+struct EnergyPending {
+    delta: i64,
+    fallback: i64,
+}
+
 pub struct Pipeline {
     ctx: Arc<StoreContext>,
     sender: Arc<dyn MessageSender>,
@@ -4374,6 +4381,8 @@ pub struct Pipeline {
     /// Exp per-pesan tertunda: jid → (exp_baru, level_lama, level_baru).
     /// Ditulis ke store oleh [`Pipeline::flush_exp`], bukan per pesan.
     exp_pending: Mutex<HashMap<String, (i64, i64, i64)>>,
+    /// Delta energi yang belum ditulis ke store. Ikut flush exp.
+    energi_pending: Mutex<HashMap<String, EnergyPending>>,
     /// Sinyal bangun untuk `run_exp_flush` saat ada EXP baru masuk setelah idle.
     exp_notify: Arc<tokio::sync::Notify>,
 }
@@ -4464,6 +4473,7 @@ impl Pipeline {
             last_send_chat: Mutex::new(HashMap::new()),
             ban: Arc::new(crate::ban::BanState::new()),
             exp_pending: Mutex::new(HashMap::new()),
+            energi_pending: Mutex::new(HashMap::new()),
             exp_notify: Arc::new(tokio::sync::Notify::new()),
         }
     }
@@ -5333,6 +5343,64 @@ impl Pipeline {
         self.ctx.energy_overrides()
     }
 
+    fn charge_energi_store(
+        &self,
+        caller: &Caller,
+        meta: &oktz_plugin_api::PluginMeta,
+        settings: &EnergiSettings,
+        overrides: &HashMap<String, i64>,
+    ) -> EnergiDecision {
+        let stored = self
+            .ctx
+            .user_entry(&caller.sender)
+            .get("energi")
+            .and_then(Value::as_i64);
+        let tier = settings.tier_for(caller);
+        let mut pending_map = self
+            .energi_pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let pending = pending_map
+            .get(&caller.sender)
+            .copied()
+            .unwrap_or(EnergyPending {
+                delta: 0,
+                fallback: tier,
+            });
+        let effective = if stored == Some(UNLIMITED) || tier == UNLIMITED {
+            UNLIMITED
+        } else {
+            stored
+                .unwrap_or(pending.fallback)
+                .saturating_add(pending.delta)
+                .max(0)
+        };
+        let mut txn = EnergyTxn {
+            current: Some(effective),
+            next: None,
+        };
+        let decision = charge_energi(&mut txn, caller, meta, settings, overrides);
+        let next = txn.next.unwrap_or(effective);
+        if next != effective {
+            if pending_map.len() >= 4_096 && !pending_map.contains_key(&caller.sender) {
+                if let Some(k) = pending_map.keys().next().cloned() {
+                    pending_map.remove(&k);
+                }
+            }
+            pending_map.insert(
+                caller.sender.clone(),
+                EnergyPending {
+                    delta: pending.delta.saturating_add(next - effective),
+                    fallback: tier,
+                },
+            );
+            drop(pending_map);
+            self.exp_notify.notify_one();
+        }
+        self.gates.set_energy(&caller.sender, next);
+        decision
+    }
+
     /// Eksekusi keputusan rantai group-protection di live path.
     ///
     /// Urutan delete → reply mengikuti JS: `await sock.sendMessage(m.chat,
@@ -5908,8 +5976,7 @@ impl Pipeline {
                 self.energi_settings.enabled,
             );
             let energy =
-                self.gates
-                    .charge_energi(&caller, meta, &energi, &self.cap_energi_overrides());
+                self.charge_energi_store(&caller, meta, &energi, &self.cap_energi_overrides());
             if !energy.allowed {
                 let teks = oktz_core::i18n::text(
                     &self.ctx.lang_for(&caller.chat),
@@ -6433,22 +6500,12 @@ impl Pipeline {
         let mut idle = 0u32;
         loop {
             interval.tick().await;
-            if self
-                .exp_pending
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .is_empty()
-            {
+            if self.flush_kosong() {
                 idle += 1;
                 if idle >= idle_ticks {
                     // Daftarkan waiter sebelum re-check agar tidak kehilangan notify.
                     let notified = self.exp_notify.notified();
-                    if self
-                        .exp_pending
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .is_empty()
-                    {
+                    if self.flush_kosong() {
                         notified.await;
                     }
                     idle = 0;
@@ -6461,29 +6518,77 @@ impl Pipeline {
         }
     }
 
-    /// Tulis semua exp tertunda ke store. Dipanggil dari task berkala.
+    fn flush_kosong(&self) -> bool {
+        self.exp_pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_empty()
+            && self
+                .energi_pending
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .is_empty()
+    }
+
+    /// Tulis semua exp dan delta energi tertunda ke store. Dipanggil dari
+    /// task berkala.
     pub async fn flush_exp(&self, now_ms: i64) {
-        let mut g = self.exp_pending.lock().unwrap_or_else(|e| e.into_inner());
-        if g.is_empty() {
+        let exp_tertunda: Vec<(String, i64)> = {
+            let mut g = self.exp_pending.lock().unwrap_or_else(|e| e.into_inner());
+            g.drain().map(|(jid, (exp, _, _))| (jid, exp)).collect()
+        };
+        let energi_tertunda: Vec<(String, EnergyPending)> = {
+            let mut g = self
+                .energi_pending
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            g.drain().collect()
+        };
+        if exp_tertunda.is_empty() && energi_tertunda.is_empty() {
             return;
         }
-        let tertunda: Vec<(String, i64)> = g.drain().map(|(jid, (exp, _, _))| (jid, exp)).collect();
-        let mutations: Vec<oktz_plugin_api::Mutation> = tertunda
-            .into_iter()
-            .map(|(jid, exp)| oktz_plugin_api::Mutation::SetUser {
-                jid,
+        let mut mutations = Vec::with_capacity(exp_tertunda.len() + energi_tertunda.len());
+        for (jid, exp) in &exp_tertunda {
+            mutations.push(oktz_plugin_api::Mutation::SetUser {
+                jid: jid.clone(),
                 data: serde_json::json!({ "exp": exp }),
-            })
-            .collect();
+            });
+        }
+        for (jid, pending) in &energi_tertunda {
+            let current = self
+                .ctx
+                .user_entry(jid)
+                .get("energi")
+                .and_then(Value::as_i64);
+            let next = match current {
+                Some(UNLIMITED) => UNLIMITED,
+                _ => current
+                    .unwrap_or(pending.fallback)
+                    .saturating_add(pending.delta)
+                    .max(0),
+            };
+            mutations.push(oktz_plugin_api::Mutation::SetUser {
+                jid: jid.clone(),
+                data: serde_json::json!({ "energi": next }),
+            });
+        }
         if let Err(e) = self.ctx.apply(&mutations, now_ms) {
-            tracing::warn!(error = %e, jumlah = mutations.len(), "gagal flush exp per-pesan");
-            for (jid, exp) in mutations.into_iter().map(|m| match m {
-                oktz_plugin_api::Mutation::SetUser { jid, data } => {
-                    (jid, data.get("exp").and_then(Value::as_i64).unwrap_or(0))
-                }
-                _ => unreachable!("semua mutasi berasal dari loop di atas"),
-            }) {
+            tracing::warn!(error = %e, jumlah = mutations.len(), "gagal flush exp/energi per-pesan");
+            let mut g = self.exp_pending.lock().unwrap_or_else(|e| e.into_inner());
+            for (jid, exp) in exp_tertunda {
                 Self::simpan_ulang_exp(&mut g, jid, exp, Self::EXP_PENDING_MAX);
+            }
+            drop(g);
+            let mut g = self
+                .energi_pending
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            for (jid, pending) in energi_tertunda {
+                if let Some(e) = g.get_mut(&jid) {
+                    e.delta = e.delta.saturating_add(pending.delta);
+                } else if g.len() < 4_096 {
+                    g.insert(jid, pending);
+                }
             }
         }
     }
@@ -11471,6 +11576,17 @@ mod tests {
     }
 
     // --- Gate 5: energi -----------------------------------------------
+
+    #[tokio::test]
+    async fn energi_gate_membaca_saldo_user_dari_store() {
+        let plug = TestPlugin::new(0, 5, false);
+        let store = r#"{"users":{"628111":{"energi":5}}}"#;
+        let (p, _s) = dm(&plug, store, EnergiSettings::default());
+        let m = inbound_n(".gatetest", MEMBER, MEMBER, false);
+        assert_eq!(p.process(&m, 1_000).await.unwrap(), Outcome::Sent);
+        p.flush_exp(1_001).await;
+        assert_eq!(p.ctx().user_entry(MEMBER)["energi"].as_i64(), Some(0));
+    }
 
     #[tokio::test]
     async fn energy_denied_message_uses_the_group_language() {
