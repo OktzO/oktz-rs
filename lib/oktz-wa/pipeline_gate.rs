@@ -80,13 +80,8 @@ pub struct CommandPermit<'a> {
 impl CommandPermit<'_> {
     /// Selesai sukses: tulis cooldown lalu lepaskan in-flight.
     pub fn finish(mut self, cooldown_secs: u32, now_ms: i64) {
-        if cooldown_secs > 0 {
-            self.gates.finish_in_flight(&self.sender, &self.key);
-            self.gates
-                .set_cooldown_key(&self.sender, &self.key, cooldown_secs, now_ms);
-        } else {
-            self.gates.finish_in_flight(&self.sender, &self.key);
-        }
+        self.gates
+            .finish_command(&self.sender, &self.key, cooldown_secs, now_ms);
         self.active = false;
     }
 }
@@ -94,7 +89,7 @@ impl CommandPermit<'_> {
 impl Drop for CommandPermit<'_> {
     fn drop(&mut self) {
         if self.active {
-            self.gates.finish_in_flight(&self.sender, &self.key);
+            self.gates.finish_command(&self.sender, &self.key, 0, 0);
         }
     }
 }
@@ -163,17 +158,15 @@ impl GateState {
         })
     }
 
-    fn finish_in_flight(&self, sender: &str, key: &str) {
-        self.lock()
-            .in_flight
-            .remove(&(sender.to_string(), key.to_string()));
-    }
-
-    fn set_cooldown_key(&self, sender: &str, key: &str, secs: u32, now_ms: i64) {
+    fn finish_command(&self, sender: &str, key: &str, secs: u32, now_ms: i64) {
         let mut data = self.lock();
-        data.cooldowns.prune_expired(now_ms);
-        let end = now_ms.saturating_add(i64::from(secs) * 1000);
-        data.cooldowns.set_cooldown_end(sender, key, end);
+        data.in_flight
+            .remove(&(sender.to_string(), key.to_string()));
+        if secs > 0 {
+            data.cooldowns.prune_expired(now_ms);
+            let end = now_ms.saturating_add(i64::from(secs) * 1000);
+            data.cooldowns.set_cooldown_end(sender, key, end);
+        }
     }
 
     /// Gate energi (`handler.js:1851-1890`) termasuk potongannya.

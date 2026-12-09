@@ -614,7 +614,10 @@ pub fn apply_set_user(users: &mut Value, key: &str, data: &Value, now_ms: i64) {
 
     if let Some(d) = data.as_object() {
         for (k, v) in d {
-            if !USER_SET_OVERRIDDEN.contains(&k.as_str()) {
+            if k != ENERGI_DELTA_KEY
+                && k != ENERGI_FALLBACK_KEY
+                && !USER_SET_OVERRIDDEN.contains(&k.as_str())
+            {
                 u.insert(k.clone(), v.clone());
             }
         }
@@ -745,6 +748,20 @@ pub fn apply_set_user(users: &mut Value, key: &str, data: &Value, now_ms: i64) {
         u.insert(k.to_string(), v);
     }
 
+    if let Some(delta) = data.get(ENERGI_DELTA_KEY).and_then(Value::as_i64) {
+        let fallback = data
+            .get(ENERGI_FALLBACK_KEY)
+            .and_then(Value::as_i64)
+            .unwrap_or(DEFAULT_USER_LIMIT);
+        let current = u.get("energi").and_then(Value::as_i64).unwrap_or(fallback);
+        let next = if current == UNLIMITED {
+            UNLIMITED
+        } else {
+            current.saturating_add(delta).max(0)
+        };
+        u.insert("energi".to_string(), Value::from(next));
+    }
+
     if let Some(root) = users.as_object_mut() {
         root.insert(key.to_string(), Value::Object(u.clone()));
     }
@@ -829,6 +846,11 @@ pub fn apply_set_group(groups: &mut Value, jid: &str, data: &Value) {
         root.insert(jid.to_string(), Value::Object(g.clone()));
     }
 }
+
+/// Key internal untuk menerapkan potongan energi secara atomik saat
+/// `apply_set_user` berjalan. Tidak pernah ikut tersimpan ke user.
+const ENERGI_DELTA_KEY: &str = "_energiDelta";
+const ENERGI_FALLBACK_KEY: &str = "_energiFallback";
 
 /// Key yang `setUser` TULIS ULANG dari `data`, jadi tidak boleh disalin
 /// mentah lebih dulu — `USER_SET_OVERRIDDEN` (`database.js:23-28`).
@@ -4568,8 +4590,8 @@ impl Pipeline {
     pub fn with_auto_work_settings(mut self, settings: AutoWorkSettings) -> Self {
         self.auto_work_settings = settings;
         self.auto_work_limiter = Mutex::new(RateLimiter::new(
-            settings.points,
-            (settings.duration_secs as i64) * 1000,
+            settings.points.max(1),
+            (settings.duration_secs.max(1) as i64) * 1000,
             0,
         ));
         self
@@ -5376,10 +5398,11 @@ impl Pipeline {
         let decision = charge_energi(&mut txn, caller, meta, settings, overrides);
         let next = txn.next.unwrap_or(effective);
         if next != effective {
-            if pending_map.len() >= 4_096 && !pending_map.contains_key(&caller.sender) {
-                if let Some(k) = pending_map.keys().next().cloned() {
-                    pending_map.remove(&k);
-                }
+            if pending_map.len() >= 4_096
+                && !pending_map.contains_key(&caller.sender)
+                && let Some(k) = pending_map.keys().next().cloned()
+            {
+                pending_map.remove(&k);
             }
             pending_map.insert(
                 caller.sender.clone(),
@@ -6226,12 +6249,11 @@ impl Pipeline {
             // Cooldown baru mulai SETELAH handler selesai
             // (`handler.js:1922-1924`), jadi command yang gagal di tengah tidak
             // membekukan cooldown.
-            if let Some(permit) = command_permit.take() {
-                if matches!(decision, Decision::Handled(_))
-                    && let Some((_name, secs)) = cooldown_key
-                {
-                    permit.finish(secs, now_ms);
-                }
+            if let Some(permit) = command_permit.take()
+                && matches!(decision, Decision::Handled(_))
+                && let Some((_name, secs)) = cooldown_key
+            {
+                permit.finish(secs, now_ms);
             }
 
             if !terkirim && !is_ordered(&reply) {
@@ -6667,21 +6689,12 @@ impl Pipeline {
             });
         }
         for (jid, pending) in &energi_tertunda {
-            let current = self
-                .ctx
-                .user_entry(jid)
-                .get("energi")
-                .and_then(Value::as_i64);
-            let next = match current {
-                Some(UNLIMITED) => UNLIMITED,
-                _ => current
-                    .unwrap_or(pending.fallback)
-                    .saturating_add(pending.delta)
-                    .max(0),
-            };
             mutations.push(oktz_plugin_api::Mutation::SetUser {
                 jid: jid.clone(),
-                data: serde_json::json!({ "energi": next }),
+                data: serde_json::json!({
+                    ENERGI_DELTA_KEY: pending.delta,
+                    ENERGI_FALLBACK_KEY: pending.fallback,
+                }),
             });
         }
         if let Err(e) = self.ctx.apply(&mutations, now_ms) {
@@ -12347,6 +12360,27 @@ mod tests {
             "balance harus hilang"
         );
         assert!(users["628111"].get("limit").is_none(), "limit harus hilang");
+    }
+
+    #[test]
+    fn energi_delta_diterapkan_di_atas_nilai_store_terbaru() {
+        let mut users = users_with(r#"{"628111":{"energi":100}}"#);
+        apply_set_user(
+            &mut users,
+            "628111",
+            &serde_json::json!({"_energiDelta": -5, "_energiFallback": 99999}),
+            0,
+        );
+        assert_eq!(users["628111"]["energi"].as_i64(), Some(95));
+        apply_set_user(&mut users, "628111", &serde_json::json!({"energi": 200}), 0);
+        apply_set_user(
+            &mut users,
+            "628111",
+            &serde_json::json!({"_energiDelta": -5, "_energiFallback": 99999}),
+            0,
+        );
+        assert_eq!(users["628111"]["energi"].as_i64(), Some(195));
+        assert!(users["628111"].get("_energiDelta").is_none());
     }
 
     /// JID LID: key `lid:xxx`, tapi `jid`/`number` jadi `null` dan `lid`
