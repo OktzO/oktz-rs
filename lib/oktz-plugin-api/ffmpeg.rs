@@ -178,7 +178,10 @@ const MAX_FFMPEG_STDERR: u64 = 1024 * 1024;
 fn baca_terbatas<R: std::io::Read>(mut sumber: R, batas: u64) -> (Vec<u8>, bool) {
     use std::io::Read as _;
     let mut buf = Vec::new();
-    let _ = sumber.by_ref().take(batas.saturating_add(1)).read_to_end(&mut buf);
+    let _ = sumber
+        .by_ref()
+        .take(batas.saturating_add(1))
+        .read_to_end(&mut buf);
     let melebihi = (buf.len() as u64) > batas;
     if melebihi {
         buf.truncate(batas as usize);
@@ -190,6 +193,7 @@ fn tunggu_terbatas(
     mut anak: std::process::Child,
     masukan: Option<&[u8]>,
     ambil_stdout: bool,
+    batas: std::time::Duration,
 ) -> Result<Vec<u8>, String> {
     let stdin = anak.stdin.take();
     let stdout = anak.stdout.take();
@@ -220,11 +224,14 @@ fn tunggu_terbatas(
             match anak.try_wait() {
                 Ok(Some(st)) => break Ok(st),
                 Ok(None) => {
-                    if mulai.elapsed() >= FFMPEG_TIMEOUT {
+                    if mulai.elapsed() >= batas {
                         timeout = true;
                         let _ = anak.kill();
                         let _ = anak.wait();
-                        break Err("ffmpeg timeout (melebihi 60 detik)".to_string());
+                        break Err(format!(
+                            "ffmpeg timeout (melebihi {} detik)",
+                            batas.as_secs()
+                        ));
                     }
                     std::thread::sleep(std::time::Duration::from_millis(10));
                 }
@@ -239,15 +246,14 @@ fn tunggu_terbatas(
         if let Some(t) = penulis {
             let _ = t.join();
         }
-        let (out_bytes, out_melebihi) = pembaca_out
-            .and_then(|t| t.join().ok())
-            .unwrap_or_default();
-        let (err_bytes, _) = pembaca_err
-            .and_then(|t| t.join().ok())
-            .unwrap_or_default();
+        let (out_bytes, out_melebihi) = pembaca_out.and_then(|t| t.join().ok()).unwrap_or_default();
+        let (err_bytes, _) = pembaca_err.and_then(|t| t.join().ok()).unwrap_or_default();
 
         if timeout {
-            return Err("ffmpeg timeout (melebihi 60 detik)".to_string());
+            return Err(format!(
+                "ffmpeg timeout (melebihi {} detik)",
+                batas.as_secs()
+            ));
         }
         let st = status?;
         if out_melebihi {
@@ -274,7 +280,7 @@ pub fn jalankan(argumen: &[&str]) -> Result<Vec<u8>, String> {
         .spawn()
         .map_err(|e| format!("gagal menjalankan ffmpeg: {e}"))?;
 
-    tunggu_terbatas(anak, None, true)
+    tunggu_terbatas(anak, None, true, FFMPEG_TIMEOUT)
 }
 
 /// Sama seperti `jalankan`, tapi stdin diisi `masukan` (ffmpeg baca dari `pipe:0`).
@@ -294,12 +300,20 @@ pub fn jalankan_dengan_masukan(argumen: &[&str], masukan: &[u8]) -> Result<Vec<u
         .spawn()
         .map_err(|e| format!("gagal menjalankan ffmpeg: {e}"))?;
 
-    tunggu_terbatas(anak, Some(masukan), true)
+    tunggu_terbatas(anak, Some(masukan), true, FFMPEG_TIMEOUT)
 }
 
 /// `-y -i <masuk> ...` dengan keluaran ditulis ke `keluar` (berkas terakhir
 /// dalam `argumen`). Mengembalikan `()` saat berhasil, `Err` memuat stderr.
 pub fn jalankan_ke_berkas(argumen: &[&str]) -> Result<(), String> {
+    jalankan_ke_berkas_dengan_batas(argumen, FFMPEG_TIMEOUT)
+}
+
+/// Seperti [`jalankan_ke_berkas`] dengan batas waktu kustom.
+pub fn jalankan_ke_berkas_dengan_batas(
+    argumen: &[&str],
+    batas: std::time::Duration,
+) -> Result<(), String> {
     let _permit = ffmpeg_acquire();
     let biner = jalur_ffmpeg().unwrap_or_else(|| PathBuf::from("ffmpeg"));
     let anak = Command::new(&biner)
@@ -310,7 +324,7 @@ pub fn jalankan_ke_berkas(argumen: &[&str]) -> Result<(), String> {
         .spawn()
         .map_err(|e| format!("gagal menjalankan ffmpeg: {e}"))?;
 
-    tunggu_terbatas(anak, None, false).map(|_| ())
+    tunggu_terbatas(anak, None, false, batas).map(|_| ())
 }
 
 /// Cari `nama` biner di semua direktori `PATH`.
@@ -368,6 +382,26 @@ mod tests {
         unsafe {
             env::remove_var("FFMPEG_PATH");
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn jalankan_ke_berkas_dengan_batas_menghormati_batas_kustom() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let _kunci = ENV_KUNCI.lock().unwrap_or_else(|e| e.into_inner());
+        let (dir, bin, path_asal) = siapkan_env();
+        fs::write(&bin, "#!/bin/sh\nexec sleep 2\n").unwrap();
+        fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).unwrap();
+        // Mutasi env global: hanya aman karena test sinkron di modul ini.
+        unsafe {
+            env::set_var("OTKZ_FFMPEG_PATH", &bin);
+        }
+        let mulai = std::time::Instant::now();
+        let hasil = jalankan_ke_berkas_dengan_batas(&[], std::time::Duration::from_millis(100));
+        assert!(hasil.is_err(), "{hasil:?}");
+        assert!(mulai.elapsed() < std::time::Duration::from_secs(2));
+        bersihkan_env(&dir, &path_asal);
     }
 
     #[test]
