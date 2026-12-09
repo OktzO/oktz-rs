@@ -450,6 +450,8 @@ pub(crate) fn unduh_langsung(ctx: &Ctx, url: &str) -> Result<AudioDownload, ()> 
     })
 }
 
+type BackendMp3 = fn(&dyn HttpGet, &str) -> Result<AudioDownload, ()>;
+
 /// `getAudioDownload` + resolver `resolve("youtube")` —
 /// backend mp3: player InnerTube → `ytdl-native` (lokal) → `izuka` →
 /// `nexray`. Keempatnya jalan paralel thread terpisah, yang pertama sukses
@@ -469,8 +471,7 @@ pub(crate) fn unduh_audio(ctx: &Ctx, url: &str) -> Result<AudioDownload, ()> {
         let _ = tx_langsung.send(unduh_langsung(&ctx_langsung, &url_langsung));
     });
 
-    let backend: [fn(&dyn HttpGet, &str) -> Result<AudioDownload, ()>; 3] =
-        [unduh_ytdl, unduh_izuka, unduh_nexray];
+    let backend: [BackendMp3; 3] = [unduh_ytdl, unduh_izuka, unduh_nexray];
     for f in backend {
         let tx = tx.clone();
         let http = http.clone();
