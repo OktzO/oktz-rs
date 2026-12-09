@@ -4590,8 +4590,8 @@ impl Pipeline {
     pub fn with_auto_work_settings(mut self, settings: AutoWorkSettings) -> Self {
         self.auto_work_settings = settings;
         self.auto_work_limiter = Mutex::new(RateLimiter::new(
-            settings.points.max(1),
-            (settings.duration_secs.max(1) as i64) * 1000,
+            settings.points.clamp(1, 1_000_000),
+            (settings.duration_secs.clamp(1, 86_400) as i64) * 1000,
             0,
         ));
         self
