@@ -463,7 +463,8 @@ pub(crate) fn unduh_audio(ctx: &Ctx, url: &str) -> Result<AudioDownload, ()> {
     let kanonik = kanonik(url)?;
     let http = ctx.http.clone();
     let (tx, rx) = std::sync::mpsc::channel();
-    let total = 4;
+    let backend: [BackendMp3; 3] = [unduh_ytdl, unduh_izuka, unduh_nexray];
+    let total = backend.len() + 1;
     let tx_langsung = tx.clone();
     let ctx_langsung = ctx.clone();
     let url_langsung = url.to_string();
@@ -471,7 +472,6 @@ pub(crate) fn unduh_audio(ctx: &Ctx, url: &str) -> Result<AudioDownload, ()> {
         let _ = tx_langsung.send(unduh_langsung(&ctx_langsung, &url_langsung));
     });
 
-    let backend: [BackendMp3; 3] = [unduh_ytdl, unduh_izuka, unduh_nexray];
     for f in backend {
         let tx = tx.clone();
         let http = http.clone();

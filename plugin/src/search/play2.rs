@@ -598,6 +598,15 @@ fn sudah_opus(data: &[u8]) -> bool {
             .any(|w| w == b"OpusHead")
 }
 
+fn ini_audio(data: &[u8]) -> bool {
+    data.starts_with(b"ID3")
+        || data.starts_with(b"OggS")
+        || data.get(4..8) == Some(b"ftyp")
+        || (data.starts_with(b"RIFF") && data.get(8..12) == Some(b"WAVE"))
+        || data.starts_with(&[0x1a, 0x45, 0xdf, 0xa3])
+        || (data.len() >= 2 && data[0] == 0xff && data[1] & 0xe0 == 0xe0)
+}
+
 /// Ogg/Opus yang sudah muat di kartu tidak perlu di-transcode lagi.
 fn kompresi_audio(data: &[u8], kompres: Kompresor) -> Result<Vec<u8>, String> {
     if sudah_opus(data) && data.len() <= ANGGARAN_AUDIO_KARTU {
@@ -1202,7 +1211,11 @@ fn proses(ctx: &Ctx, text: &str, kompres: Kompresor) -> Result<Reply, String> {
     };
     let mut asli = match unduh_langsung(ctx, &video.url) {
         Ok(a) => match unduh_buffer(ctx, &a.url) {
-            Ok(b) => Some(b),
+            Ok(b) if ini_audio(&b) => Some(b),
+            Ok(_) => {
+                sebab.push("audio langsung: respons bukan audio".to_string());
+                None
+            }
             Err(e) => {
                 sebab.push(format!("audio langsung: {e}"));
                 None
@@ -1234,7 +1247,11 @@ fn proses(ctx: &Ctx, text: &str, kompres: Kompresor) -> Result<Reply, String> {
                     return Err(format!("{DOWNLOAD_GAGAL} [{}]", sebab.join("; ")));
                 }
             };
-            unduh_buffer(ctx, &audio.url)?
+            let b = unduh_buffer(ctx, &audio.url)?;
+            if !ini_audio(&b) {
+                return Err(format!("{DOWNLOAD_GAGAL} [{}]", sebab.join("; ")));
+            }
+            b
         }
     };
     let kompresi = kompresi_audio(&asli, kompres)?;
@@ -1392,6 +1409,8 @@ mod tests {
         per_url: Vec<(&'static str, Option<Value>)>,
         /// Body biner untuk URL audio (bukan JSON).
         audio: Option<Vec<u8>>,
+        /// Respons khusus untuk URL googlevideo: (status, body).
+        audio_respons: Option<(u16, Vec<u8>)>,
         seen: Mutex<Vec<String>>,
     }
 
@@ -1400,11 +1419,36 @@ mod tests {
             Arc::new(Stub {
                 per_url,
                 audio,
+                audio_respons: None,
+                seen: Mutex::new(Vec::new()),
+            })
+        }
+        fn dengan_respons_audio(
+            per_url: Vec<(&'static str, Option<Value>)>,
+            audio: Option<Vec<u8>>,
+            audio_respons: (u16, Vec<u8>),
+        ) -> Arc<Stub> {
+            Arc::new(Stub {
+                per_url,
+                audio,
+                audio_respons: Some(audio_respons),
                 seen: Mutex::new(Vec::new()),
             })
         }
         fn jawab(&self, url: &str) -> Result<HttpResponse, HttpError> {
             if url.contains("cdn.example") || url.contains("googlevideo") {
+                if url.contains("googlevideo")
+                    && let Some((status, isi)) = &self.audio_respons
+                {
+                    return Ok(HttpResponse {
+                        status: *status,
+                        body: HttpBody::Bytes {
+                            data: Arc::from(isi.as_slice()),
+                            mimetype: Some("text/html".into()),
+                        },
+                        headers: vec![],
+                    });
+                }
                 let data = self
                     .audio
                     .as_ref()
@@ -1660,6 +1704,86 @@ mod tests {
         assert!(seen.iter().any(|u| u.contains("ytmp3.ing/audio")));
     }
 
+    fn per_url_ytmp3ing() -> Vec<(&'static str, Option<Value>)> {
+        vec![
+            (
+                "youtubei/v1/search",
+                Some(serde_json::from_str(HASIL).unwrap()),
+            ),
+            ("youtubei/v1/player", Some(player_fixture("OK"))),
+            (
+                "lrclib.net/api/get",
+                Some(serde_json::from_str(LIRIK).unwrap()),
+            ),
+            (
+                "ytmp3.ing/audio",
+                Some(serde_json::json!({
+                    "filename": "Lagu Uji",
+                    "url": "aHR0cHM6Ly9jZG4uZXhhbXBsZS9sYWd1Lm1wMw=="
+                })),
+            ),
+            (
+                "ytmp3.ing/",
+                Some(Value::String("<input value=\"csrf\">".into())),
+            ),
+        ]
+    }
+
+    #[test]
+    fn audiolangsung_html_200_jatuh_ke_ytmp3ing() {
+        let http = Stub::dengan_respons_audio(
+            per_url_ytmp3ing(),
+            Some(b"ID3data-audio-palsu".to_vec()),
+            (200, b"<html>404</html>".to_vec()),
+        );
+        let r = run_http(http.clone(), "another love tom odell");
+        let Reply::Sequence(list) = r.without_mutations().tanpa_reaksi() else {
+            panic!("harus sequence, dapat {:?}", r.without_mutations());
+        };
+        assert_eq!(list.len(), 3);
+        let seen = http.seen.lock().unwrap().clone();
+        assert!(seen.iter().any(|u| u.contains("ytmp3.ing/audio")));
+    }
+
+    #[test]
+    fn audiolangsung_403_jatuh_ke_ytmp3ing() {
+        let http = Stub::dengan_respons_audio(
+            per_url_ytmp3ing(),
+            Some(b"ID3data-audio-palsu".to_vec()),
+            (403, b"Forbidden".to_vec()),
+        );
+        let r = run_http(http.clone(), "another love tom odell");
+        let Reply::Sequence(list) = r.without_mutations().tanpa_reaksi() else {
+            panic!("harus sequence, dapat {:?}", r.without_mutations());
+        };
+        assert_eq!(list.len(), 3);
+        let seen = http.seen.lock().unwrap().clone();
+        assert!(seen.iter().any(|u| u.contains("ytmp3.ing/audio")));
+    }
+
+    #[test]
+    fn audiolangsung_gagal_semua_menyebut_tahap() {
+        let per_url = vec![
+            (
+                "youtubei/v1/search",
+                Some(serde_json::from_str(HASIL).unwrap()),
+            ),
+            ("youtubei/v1/player", Some(player_fixture("OK"))),
+            (
+                "lrclib.net/api/get",
+                Some(serde_json::from_str(LIRIK).unwrap()),
+            ),
+            ("ymcdn", Some(serde_json::json!({"status": false}))),
+            ("izuka", Some(serde_json::json!({"status": false}))),
+            ("nexray", Some(serde_json::json!({"status": false}))),
+        ];
+        let http = Stub::dengan_respons_audio(per_url, None, (200, b"<html>404</html>".to_vec()));
+        let r = run_http(http, "another love tom odell");
+        let teks = text_of(&r);
+        assert!(teks.contains("Download gagal"), "{teks}");
+        assert!(teks.contains("audio langsung"), "{teks}");
+    }
+
     #[test]
     fn registers_with_the_js_plugin_config() {
         let p = oktz_plugin_api::find("play2").unwrap();
@@ -1789,7 +1913,7 @@ mod tests {
                     })),
                 ),
             ],
-            Some(b"audio".to_vec()),
+            Some(b"ID3data-audio-palsu".to_vec()),
         );
         let r = run_http(http, "lagu tanpa lirik");
         let Reply::Sequence(list) = r.without_mutations().tanpa_reaksi() else {
@@ -1836,7 +1960,7 @@ mod tests {
                     })),
                 ),
             ],
-            Some(b"audio".to_vec()),
+            Some(b"ID3data-audio-palsu".to_vec()),
         );
         let r = run_http(http, "lagu polos");
         let Reply::Sequence(list) = r.without_mutations().tanpa_reaksi() else {
