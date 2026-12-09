@@ -80,3 +80,4 @@ pub mod wwchar;
 pub mod youtube;
 pub mod yt;
 pub mod ytdl;
+pub mod ytplayer;
