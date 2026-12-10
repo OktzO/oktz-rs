@@ -91,7 +91,7 @@ fn identitas_ke(i: usize) -> &'static str {
 }
 
 fn boleh_ganti_identity(pesan: &str) -> bool {
-    pesan.contains("601") || pesan.contains("633")
+    pesan.contains("code 601") || pesan.contains("code 633")
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -231,6 +231,7 @@ fn dengan_identitas(call: HttpCall, identitas: &str) -> HttpCall {
     call.header("X-Identity-Id", identitas)
         .header("Referer", REFERER)
         .header("User-Agent", UA)
+        .terima_semua_status()
 }
 
 fn suffix(mime: &str) -> &'static str {
@@ -243,7 +244,7 @@ fn suffix(mime: &str) -> &'static str {
 
 /// Edit `gambar` dengan `prompt`; hasil byte gambar.
 pub fn edit(http: &dyn HttpGet, gambar: &[u8], prompt: &str) -> Result<Vec<u8>, HttpError> {
-    let awal = IDENTITAS_KE.fetch_add(1, Ordering::Relaxed);
+    let awal = IDENTITAS_KE.fetch_add(PERCOBAAN_IDENTITAS, Ordering::Relaxed);
     let mut terakhir = HttpError {
         message: "clotheschange: tidak ada identity".to_string(),
     };
@@ -353,7 +354,12 @@ fn edit_identitas(
         })?;
         match status_history(&value, &creation_id) {
             Hasil::Selesai(url) => {
-                let res = ambil(http, HttpCall::get(url).with_timeout(TIMEOUT_GENERASI_MS))?;
+                let res = ambil(
+                    http,
+                    HttpCall::get(url)
+                        .terima_semua_status()
+                        .with_timeout(TIMEOUT_GENERASI_MS),
+                )?;
                 let bytes = res.body.bytes().to_vec();
                 if bytes.is_empty() {
                     return Err(HttpError {
@@ -522,7 +528,7 @@ mod tests {
             ),
             (
                 200,
-                r#"{"code":0,"data":{"list":[{"creation_id":"c1","list":[{"status":2,"result_url":"https://cdn/out.png"}]}]}}"#,
+                r#"{"code":0,"data":{"list":[{"creation_id":"lain","list":[{"status":2,"result_url":"https://cdn/salah.png"}]},{"creation_id":"c1","list":[{"status":2,"result_url":"https://cdn/out.png"}]}]}}"#,
                 Vec::new(),
             ),
             (200, "GAMBAR", Vec::new()),

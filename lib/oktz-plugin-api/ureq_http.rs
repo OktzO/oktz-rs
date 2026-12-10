@@ -552,6 +552,16 @@ impl HttpGet for UreqHttp {
             message: format!("request h2 tidak valid: {e}"),
         })?;
 
+        let alamat =
+            alamat_publik_terbatas((host, port).to_socket_addrs().map_err(|e| HttpError {
+                message: format!("dns h2 gagal: {e}"),
+            })?)
+            .into_iter()
+            .next()
+            .ok_or_else(|| HttpError {
+                message: "host h2 tidak publik".to_string(),
+            })?;
+
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_io()
             .enable_time()
@@ -562,7 +572,6 @@ impl HttpGet for UreqHttp {
 
         let hasil = rt.block_on(async move {
             tokio::time::timeout(limit, async move {
-                let alamat = format!("{host}:{port}");
                 let tcp = tokio::net::TcpStream::connect(alamat)
                     .await
                     .map_err(|e| HttpError {
@@ -653,6 +662,34 @@ mod tests {
     use crate::registry::MultipartPart;
     use std::io::{Read, Write};
     use std::net::{TcpListener, TcpStream};
+
+    #[test]
+    fn post_h2_tolak_http_dan_host_privat() {
+        let http = UreqHttp::new();
+        let e = http
+            .post_h2(&HttpCall::post("http://example.com/x"))
+            .unwrap_err();
+        assert!(e.message.contains("https"));
+        let e = http
+            .post_h2(&HttpCall::post("https://127.0.0.1/x"))
+            .unwrap_err();
+        assert!(e.message.contains("publik"));
+    }
+
+    #[test]
+    #[ignore]
+    fn post_h2_live_nghttp2() {
+        let http = UreqHttp::new();
+        let res = http
+            .post_h2(
+                &HttpCall::post("https://nghttp2.org/httpbin/post")
+                    .header("content-type", "application/json")
+                    .raw(b"{\"a\":1}".to_vec(), "application/json")
+                    .with_timeout(30_000),
+            )
+            .unwrap();
+        assert_eq!(res.status, 200);
+    }
 
     /// Baca satu permintaan HTTP utuh dari soket: header sampai `\r\n\r\n`,
     /// lalu body sebanyak `content-length`. Satu `read` saja tidak cukup —

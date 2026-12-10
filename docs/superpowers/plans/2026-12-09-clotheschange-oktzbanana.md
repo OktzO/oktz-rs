@@ -58,18 +58,18 @@ Di `clotheschange.rs` tambahkan test:
 ```rust
 #[test]
 fn tanda_tangan_cocok_dengan_contoh_situs() {
-    let secret = hex("00da6620360dd8ef6baca56386eba6f2b097700e1795a443d7ef46993ff7655b");
+    let secret = b"00da6620360dd8ef6baca56386eba6f2b097700e1795a443d7ef46993ff7655b";
     let body = r#"{"app_code":"image_to_image","model_code":"clothes_change_ai","media_urls":["https://cc.stormforce.live/client/upload/x.png"],"user_prompt":"make it blue","output_count":1,"token_type":"free"}"#;
     let (ts, sig) = tanda_tangan(&secret, "POST", "/v6.0/api/creation/request", body, "26b480292c72b05134c2a9b50cd01cae", "1796856418").unwrap();
     assert_eq!(ts, "1796856418");
-    assert_eq!(sig, "44c06c62861f15690656161561b846c8297e888ea4c07218966d3529e730c050");
+    assert_eq!(sig, "58591f5296e8e6d911a7dfbddf8975bb361c66f9fcfc1fd7fcd1c9ece461062d");
 }
 
 #[test]
 fn secret_rsa_oaep_terdekripsi() {
     let enc = BASE64_SECRET_CONTOH;
     let secret = dekripsi_secret(enc).unwrap();
-    assert_eq!(secret, hex("00da6620360dd8ef6baca56386eba6f2b097700e1795a443d7ef46993ff7655b"));
+    assert_eq!(secret, b"00da6620360dd8ef6baca56386eba6f2b097700e1795a443d7ef46993ff7655b".to_vec());
 }
 ```
 
@@ -128,7 +128,7 @@ pub fn edit(http: &dyn HttpGet, gambar: &[u8], prompt: &str) -> Result<Vec<u8>, 
 6. URL final = buang query (`split('?').next()`).
 7. Body create = JSON compact:
    `{"app_code":"image_to_image","model_code":"clothes_change_ai","media_urls":[url],"user_prompt":prompt,"output_count":1,"token_type":"free"}`
-8. Tanda tangani POST `/v6.0/api/creation/request`, kirim body mentah + `Content-Type: application/json`, `X-Identity-Id`, `Referer`, `X-Timestamp`, `X-Signature`.
+8. Tanda tangani POST `/v6.0/api/creation/request`, kirim body mentah + `Content-Type: application/json`, `X-Identity-Id`, `Referer`, `X-Timestamp`, `X-Signature`. Kirim lewat `HttpGet::post_h2` (server menolak HTTP/1.1 dengan `601`).
 9. Ambil `creation_id`.
 10. Poll tiap 3 detik maks 120 detik: GET `/v6.0/api/creation/history?page_no=1&page_size=20`; cari item `creation_id` sama.
     - `task.status == 2` dan `result_url` tidak kosong → lanjut.

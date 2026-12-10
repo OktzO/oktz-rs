@@ -278,7 +278,7 @@ mod tests {
             Some(vec![1, 2, 3]),
             ".oktzbanana ubah merah",
         );
-        assert!(body(&r).contains("kendala") || body(&r).contains("Gagal"));
+        assert!(body(&r).contains("kendala"));
     }
 
     #[test]
