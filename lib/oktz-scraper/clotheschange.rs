@@ -22,6 +22,7 @@ use crate::unggah::mime_gambar;
 
 const BASE: &str = "https://clotheschange.ai";
 const REFERER: &str = "https://clotheschange.ai/ai-photo-editor";
+const UA: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36";
 const TIMEOUT_GENERASI_MS: u64 = 180_000;
 const POLL_MS: u64 = 3_000;
 const POLL_MAKS_MS: u64 = 120_000;
@@ -83,9 +84,14 @@ const IDENTITAS: [&str; 50] = [
 
 static IDENTITAS_KE: AtomicUsize = AtomicUsize::new(0);
 
-fn identitas() -> &'static str {
-    let i = IDENTITAS_KE.fetch_add(1, Ordering::Relaxed) % IDENTITAS.len();
-    IDENTITAS[i]
+const PERCOBAAN_IDENTITAS: usize = 3;
+
+fn identitas_ke(i: usize) -> &'static str {
+    IDENTITAS[i % IDENTITAS.len()]
+}
+
+fn boleh_ganti_identity(pesan: &str) -> bool {
+    pesan.contains("601") || pesan.contains("633")
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -134,7 +140,14 @@ fn tanda_tangan(
 }
 
 fn ambil(http: &dyn HttpGet, req: HttpCall) -> Result<HttpResponse, HttpError> {
-    let res = http.call(&req)?;
+    cek(http.call(&req)?)
+}
+
+fn ambil_h2(http: &dyn HttpGet, req: HttpCall) -> Result<HttpResponse, HttpError> {
+    cek(http.post_h2(&req)?)
+}
+
+fn cek(res: HttpResponse) -> Result<HttpResponse, HttpError> {
     let body = res.text();
     let value = serde_json::from_str::<Value>(&body).ok();
     let code = value
@@ -217,6 +230,7 @@ fn status_history(v: &Value, id: &str) -> Hasil {
 fn dengan_identitas(call: HttpCall, identitas: &str) -> HttpCall {
     call.header("X-Identity-Id", identitas)
         .header("Referer", REFERER)
+        .header("User-Agent", UA)
 }
 
 fn suffix(mime: &str) -> &'static str {
@@ -229,7 +243,30 @@ fn suffix(mime: &str) -> &'static str {
 
 /// Edit `gambar` dengan `prompt`; hasil byte gambar.
 pub fn edit(http: &dyn HttpGet, gambar: &[u8], prompt: &str) -> Result<Vec<u8>, HttpError> {
-    let identitas = identitas();
+    let awal = IDENTITAS_KE.fetch_add(1, Ordering::Relaxed);
+    let mut terakhir = HttpError {
+        message: "clotheschange: tidak ada identity".to_string(),
+    };
+    for n in 0..PERCOBAAN_IDENTITAS {
+        match edit_identitas(http, gambar, prompt, identitas_ke(awal + n)) {
+            Ok(bytes) => return Ok(bytes),
+            Err(e) => {
+                if !boleh_ganti_identity(&e.message) {
+                    return Err(e);
+                }
+                terakhir = e;
+            }
+        }
+    }
+    Err(terakhir)
+}
+
+fn edit_identitas(
+    http: &dyn HttpGet,
+    gambar: &[u8],
+    prompt: &str,
+    identitas: &str,
+) -> Result<Vec<u8>, HttpError> {
     let secret = ambil_secret(http, identitas)?;
     let mime = mime_gambar(gambar);
     let upload_req = dengan_identitas(
@@ -289,7 +326,7 @@ pub fn edit(http: &dyn HttpGet, gambar: &[u8], prompt: &str) -> Result<Vec<u8>, 
         identitas,
     )
     .with_timeout(30_000);
-    let creation_id = ambil(http, create)?
+    let creation_id = ambil_h2(http, create)?
         .json()
         .and_then(|v| {
             v.get("data")
@@ -365,14 +402,17 @@ mod tests {
         b"00da6620360dd8ef6baca56386eba6f2b097700e1795a443d7ef46993ff7655b";
     const SECRET_TERENKRIPSI: &str = "rdG9ZHTdSe179kpFblHmg3ZUHc7pAHN07KToaYVGcZsQ9mXLVzk1xNsw80AvETaDsVtY+Yf/XjqauXJno8+brEQYy3wW3j76/UfcmghUTOoOWcv2Xdsn/Raxp5jOAUDgd5abfFcl1dMMqbrodUizmmkYrz1XwTrbSubirtJ1Ss0tLhCvfudrQunJPvkF+EWyI2wAnKwYn3dvXv1nBOx2QMv9eg99eb89Yrn3OrXydj4k7i5RgRtrJ8cHy5jeUUHQyUiTiUcAUIjjWId7idpAkauJ28Jxom5izMt97phb6pCLPGqbiXZmF7SLYEK5zbMGncprJFm8XOosmI+lBtcT7A==";
 
+    type Balasan = (u16, String, Vec<(String, String)>);
+    type BalasanMasuk<'a> = (u16, &'a str, Vec<(String, String)>);
+
     #[derive(Debug, Default)]
     struct Stub {
-        replies: Mutex<Vec<(u16, String, Vec<(String, String)>)>>,
+        replies: Mutex<Vec<Balasan>>,
         seen: Mutex<Vec<HttpCall>>,
     }
 
     impl Stub {
-        fn baru(replies: Vec<(u16, &str, Vec<(String, String)>)>) -> Arc<Stub> {
+        fn baru(replies: Vec<BalasanMasuk<'_>>) -> Arc<Stub> {
             Arc::new(Stub {
                 replies: Mutex::new(
                     replies
@@ -518,6 +558,54 @@ mod tests {
                 .any(|(k, _)| k.eq_ignore_ascii_case("X-Identity-Id"))
         );
         assert_eq!(seen[5].url, "https://cdn/out.png");
+    }
+
+    #[test]
+    fn ganti_identity_kalau_601() {
+        let secret = vec![("x-next-secret".to_string(), SECRET_TERENKRIPSI.to_string())];
+        let http = Stub::baru(vec![
+            (200, r#"{"code":0,"data":[]}"#, secret.clone()),
+            (
+                200,
+                r#"{"code":0,"data":["https://cdn/up.png"]}"#,
+                Vec::new(),
+            ),
+            (200, r#"{"success":true}"#, Vec::new()),
+            (
+                200,
+                r#"{"code":601,"data":{},"message":"Need Login"}"#,
+                Vec::new(),
+            ),
+            (200, r#"{"code":0,"data":[]}"#, secret),
+            (
+                200,
+                r#"{"code":0,"data":["https://cdn/up2.png"]}"#,
+                Vec::new(),
+            ),
+            (200, r#"{"success":true}"#, Vec::new()),
+            (
+                200,
+                r#"{"code":0,"data":{"creation_id":"c2","status":0}}"#,
+                Vec::new(),
+            ),
+            (
+                200,
+                r#"{"code":0,"data":{"list":[{"creation_id":"c2","list":[{"status":2,"result_url":"https://cdn/out.png"}]}]}}"#,
+                Vec::new(),
+            ),
+            (200, "GAMBAR", Vec::new()),
+        ]);
+        let hasil = edit(http.as_ref(), b"IMG", "ubah").unwrap();
+        assert_eq!(hasil, b"GAMBAR");
+        let seen = http.seen.lock().unwrap();
+        let identitas = |i: usize| {
+            seen[i]
+                .headers
+                .iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case("X-Identity-Id"))
+                .map(|(_, v)| v.clone())
+        };
+        assert_ne!(identitas(3), identitas(7));
     }
 
     #[test]

@@ -1783,12 +1783,8 @@ pub type SessionStore = Arc<std::sync::Mutex<HashMap<String, Value>>>;
 
 const MAKS_SESI: usize = 4_096;
 const AFK_NOTIFY_TTL_MS: i64 = 3_600_000;
-const KUNCI_WADAH_TERLINDUNGI: [&str; 4] = [
-    "gameSessions",
-    "absensi",
-    "tictactoeGames",
-    "suitGames",
-];
+const KUNCI_WADAH_TERLINDUNGI: [&str; 4] =
+    ["gameSessions", "absensi", "tictactoeGames", "suitGames"];
 
 fn batasi_sesi(g: &mut HashMap<String, Value>) {
     if g.len() < MAKS_SESI {
@@ -2121,6 +2117,15 @@ pub trait HttpGet: Send + Sync + std::fmt::Debug {
                 message: format!("metode {} belum didukung klien HTTP ini", m.as_str()),
             }),
         }
+    }
+
+    /// POST lewat HTTP/2. Server yang menolak HTTP/1.1 (mis. bot check
+    /// Cloudflare) hanya bisa dijangkau lewat jalur ini.
+    ///
+    /// Implementasi default merutekan ke [`Self::call`], jadi stub test dan
+    /// [`NoHttp`] tidak perlu berubah.
+    fn post_h2(&self, req: &HttpCall) -> Result<HttpResponse, HttpError> {
+        self.call(req)
     }
 }
 

@@ -11,7 +11,9 @@ use std::sync::Arc;
 use std::sync::mpsc;
 use std::thread;
 
+use bytes::Bytes;
 use serde_json::Value;
+use tokio_rustls::TlsConnector;
 use ureq::config::Config;
 use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
 use ureq::unversioned::transport::{DefaultConnector, NextTimeout};
@@ -475,6 +477,168 @@ impl HttpGet for UreqHttp {
             }
         };
         // `validateStatus: () => true` di axios: scraper tetap membaca body 4xx.
+        if req.terima_semua_status {
+            Ok(res)
+        } else {
+            Self::guard(res)
+        }
+    }
+
+    fn post_h2(&self, req: &HttpCall) -> Result<HttpResponse, HttpError> {
+        let url = url::Url::parse(&req.url).map_err(|e| HttpError {
+            message: format!("url h2 tidak valid: {e}"),
+        })?;
+        if url.scheme() != "https" {
+            return Err(HttpError {
+                message: "h2 hanya mendukung https".to_string(),
+            });
+        }
+        let host = url.host_str().ok_or_else(|| HttpError {
+            message: "url h2 tanpa host".to_string(),
+        })?;
+        let port = url.port_or_known_default().unwrap_or(443);
+        let limit = std::time::Duration::from_millis(req.timeout_ms.unwrap_or(TIMEOUT_SECS * 1000));
+
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let mut config = rustls::ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .map_err(|e| HttpError {
+                message: format!("tls h2 tidak valid: {e}"),
+            })?
+            .with_root_certificates(rustls::RootCertStore::from_iter(
+                webpki_roots::TLS_SERVER_ROOTS.iter().cloned(),
+            ))
+            .with_no_client_auth();
+        config.alpn_protocols = vec![b"h2".to_vec()];
+        let config = Arc::new(config);
+        let server_name =
+            rustls::pki_types::ServerName::try_from(host.to_string()).map_err(|e| HttpError {
+                message: format!("server name h2 tidak valid: {e}"),
+            })?;
+
+        let method = req.method.as_str();
+        let body = match &req.body {
+            None => Bytes::new(),
+            Some(HttpBody::Bytes { data, .. }) => Bytes::copy_from_slice(data),
+            Some(HttpBody::Form(f)) => Bytes::copy_from_slice(f.as_bytes()),
+            Some(HttpBody::Multipart(_)) => {
+                return Err(HttpError {
+                    message: "multipart belum didukung di h2".to_string(),
+                });
+            }
+        };
+        let mut builder = http::Request::builder()
+            .method(method)
+            .uri(&req.url)
+            .header("content-length", body.len());
+        let mut ada_ua = false;
+        let mut ada_tipe = false;
+        for (k, v) in &req.headers {
+            ada_ua |= k.eq_ignore_ascii_case("user-agent");
+            ada_tipe |= k.eq_ignore_ascii_case("content-type");
+            builder = builder.header(k, v);
+        }
+        if !ada_ua {
+            builder = builder.header("user-agent", UA);
+        }
+        if !ada_tipe
+            && let Some(HttpBody::Bytes {
+                mimetype: Some(m), ..
+            }) = req.body.as_ref()
+        {
+            builder = builder.header("content-type", m.as_str());
+        }
+        let request = builder.body(()).map_err(|e| HttpError {
+            message: format!("request h2 tidak valid: {e}"),
+        })?;
+
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_io()
+            .enable_time()
+            .build()
+            .map_err(|e| HttpError {
+                message: format!("runtime h2 gagal: {e}"),
+            })?;
+
+        let hasil = rt.block_on(async move {
+            tokio::time::timeout(limit, async move {
+                let alamat = format!("{host}:{port}");
+                let tcp = tokio::net::TcpStream::connect(alamat)
+                    .await
+                    .map_err(|e| HttpError {
+                        message: format!("koneksi h2 gagal: {e}"),
+                    })?;
+                let tls = TlsConnector::from(config)
+                    .connect(server_name, tcp)
+                    .await
+                    .map_err(|e| HttpError {
+                        message: format!("tls h2 gagal: {e}"),
+                    })?;
+                let (mut send_req, conn) =
+                    h2::client::handshake(tls).await.map_err(|e| HttpError {
+                        message: format!("handshake h2 gagal: {e}"),
+                    })?;
+                tokio::spawn(async move {
+                    let _ = conn.await;
+                });
+
+                let (response, mut send_body) =
+                    send_req
+                        .send_request(request, false)
+                        .map_err(|e| HttpError {
+                            message: format!("kirim h2 gagal: {e}"),
+                        })?;
+                send_body.send_data(body, true).map_err(|e| HttpError {
+                    message: format!("body h2 gagal: {e}"),
+                })?;
+                let response = response.await.map_err(|e| HttpError {
+                    message: format!("balasan h2 gagal: {e}"),
+                })?;
+                let status = response.status().as_u16();
+                let headers = response
+                    .headers()
+                    .iter()
+                    .map(|(k, v)| {
+                        (
+                            k.as_str().to_string(),
+                            String::from_utf8_lossy(v.as_bytes()).to_string(),
+                        )
+                    })
+                    .collect();
+                let mut stream = response.into_body();
+                let mut data = Vec::new();
+                while let Some(chunk) = stream.data().await {
+                    let chunk = chunk.map_err(|e| HttpError {
+                        message: format!("baca body h2 gagal: {e}"),
+                    })?;
+                    if data.len() + chunk.len() > MAX_BODY {
+                        return Err(HttpError {
+                            message: "body h2 melebihi batas".to_string(),
+                        });
+                    }
+                    data.extend_from_slice(&chunk);
+                }
+                Ok::<HttpResponse, HttpError>(HttpResponse {
+                    status,
+                    body: HttpBody::Bytes {
+                        data: Arc::from(data),
+                        mimetype: None,
+                    },
+                    headers,
+                })
+            })
+            .await
+        });
+
+        let res = match hasil {
+            Err(_) => {
+                return Err(HttpError {
+                    message: "h2 timeout".to_string(),
+                });
+            }
+            Ok(Ok(r)) => r,
+            Ok(Err(e)) => return Err(e),
+        };
         if req.terima_semua_status {
             Ok(res)
         } else {
