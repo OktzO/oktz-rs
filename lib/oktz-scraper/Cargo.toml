@@ -16,6 +16,10 @@ oktz-plugin-api = { path = "../oktz-plugin-api" }
 serde_json.workspace = true
 # data URI base64 untuk input Gradio (`input_image_1.url`).
 base64 = "0.22"
+# RSA-OAEP untuk membuka `X-Next-Secret` clotheschange.
+rsa = "0.9"
+sha2 = "0.10"
+hmac = "0.12"
 # `crypto.randomUUID()` / `randomBytes()` / `randomInt()` di JS.
 rand = "0.9"
 # `formatDate` (`tiktokdl.js:35-46`) — waktu unggah video TikTok.

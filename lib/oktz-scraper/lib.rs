@@ -18,6 +18,7 @@
 pub mod aio;
 pub mod btch;
 pub mod claudehaiku;
+pub mod clotheschange;
 pub mod common;
 pub mod dafont;
 pub mod dailymotion;
