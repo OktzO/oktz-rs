@@ -508,11 +508,15 @@ fn unduh_buffer(ctx: &Ctx, url: &str) -> Result<Vec<u8>, String> {
     }
     // Berkas audio bisa >3 MB; default `UreqHttp` 20 detik terlalu ketat
     // panel lambat (gagal → fallback rantai unduh yang juga lambat).
+    // googlevideo men-throttle unduhan tanpa `Range` (1,3 MB >60 dtk);
+    // dengan Range berkas selesai di bawah satu detik. Satu byte lebih
+    // dari batas supaya berkas kebesaran tetap terdeteksi.
     let res = ctx
         .http
         .call(
             &HttpCall::get(url)
                 .header("user-agent", USER_AGENT)
+                .header("range", format!("bytes=0-{}", MAX_ORIGINAL_AUDIO_SIZE))
                 .with_timeout(60_000),
         )
         .map_err(|_| DOWNLOAD_GAGAL.to_string())?;
