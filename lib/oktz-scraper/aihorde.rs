@@ -116,8 +116,13 @@ fn payload(gambar_b64: &str, prompt: &str, lebar: u32, tinggi: u32) -> Value {
     })
 }
 
-fn kirim(http: &dyn HttpGet, req: HttpCall) -> Result<Value, HttpError> {
-    let res = http.call(&req)?;
+/// UA browser: `ureq` bawaan mudah ditolak Cloudflare di depan aihorde.net.
+const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+/// Jeda sebelum mencoba lagi setelah 429.
+const JEDA_429_MS: u64 = 2_000;
+
+fn baca(http: &dyn HttpGet, req: &HttpCall) -> Result<Value, HttpError> {
+    let res = http.call(req)?;
     let body = res.text();
     if res.status >= 400 {
         let pesan = serde_json::from_str::<Value>(&body)
@@ -128,6 +133,18 @@ fn kirim(http: &dyn HttpGet, req: HttpCall) -> Result<Value, HttpError> {
         return Err(galat(format!("AI Horde: {pesan}")));
     }
     Ok(serde_json::from_str(&body).unwrap_or(Value::Null))
+}
+
+/// Kirim dengan UA browser; sekali ulang kalau kena 429 (rate limit).
+fn kirim(http: &dyn HttpGet, req: HttpCall, tidur: &dyn Fn(u64)) -> Result<Value, HttpError> {
+    let req = req.header("user-agent", UA);
+    match baca(http, &req) {
+        Err(e) if e.message.contains("429") => {
+            tidur(JEDA_429_MS);
+            baca(http, &req)
+        }
+        lain => lain,
+    }
 }
 
 /// Satu poll tiap 3 detik, maksimal 40 poll (≈120 detik).
@@ -148,7 +165,11 @@ fn ambil_hasil(
 ) -> Result<Vec<u8>, HttpError> {
     let mut selesai = false;
     for i in 0..batas {
-        let cek = kirim(http, HttpCall::get(format!("{API}/generate/check/{id}")))?;
+        let cek = kirim(
+            http,
+            HttpCall::get(format!("{API}/generate/check/{id}")),
+            tidur,
+        )?;
         if cek.get("faulted").and_then(Value::as_bool) == Some(true) {
             return Err(galat("AI Horde: generasi gagal"));
         }
@@ -164,7 +185,11 @@ fn ambil_hasil(
         return Err(galat("AI Horde: waktu habis"));
     }
 
-    let status = kirim(http, HttpCall::get(format!("{API}/generate/status/{id}")))?;
+    let status = kirim(
+        http,
+        HttpCall::get(format!("{API}/generate/status/{id}")),
+        tidur,
+    )?;
     if status.get("faulted").and_then(Value::as_bool) == Some(true) {
         return Err(galat("AI Horde: generasi gagal"));
     }
@@ -199,6 +224,7 @@ fn img2img_dengan(
             .header("apikey", kunci_api())
             .header("Client-Agent", KLIEN_AGEN)
             .json(&badan),
+        tidur,
     )?;
     let id = res
         .get("id")
@@ -211,10 +237,13 @@ fn img2img_dengan(
     // bukan hanya saat waktu habis: kalau tidak, slot antrean + kudos hangus.
     let hasil = ambil_hasil(http, &id, tidur, batas);
     if hasil.is_err() {
-        let _ = http.call(&HttpCall::new(
-            oktz_plugin_api::HttpMethod::Delete,
-            format!("{API}/generate/status/{id}"),
-        ));
+        let _ = http.call(
+            &HttpCall::new(
+                oktz_plugin_api::HttpMethod::Delete,
+                format!("{API}/generate/status/{id}"),
+            )
+            .header("user-agent", UA),
+        );
     }
     hasil
 }
@@ -399,6 +428,29 @@ mod tests {
             (200, r#"{"generations":[{"img":"YWJj"}]}"#),
         ]);
         assert!(img2img_dengan(&*http, &gambar_uji(), "x", &tanpa_tidur, 3).is_err());
+    }
+
+    #[test]
+    fn retry_sekali_saat_429() {
+        let balasan = format!(r#"{{"generations":[{{"img":"{PNG_B64}"}}]}}"#);
+        let http = Stub::urutan(vec![
+            (429, "{}"),
+            (200, r#"{"id":"abc"}"#),
+            (200, r#"{"done":true}"#),
+            (200, &balasan),
+        ]);
+        let hasil = img2img_dengan(&*http, &gambar_uji(), "anime", &tanpa_tidur, 5).unwrap();
+        assert_eq!(hasil, gambar_uji());
+        let seen = http.seen.lock().unwrap();
+        assert_eq!(seen.len(), 4, "{seen:?}");
+        assert_eq!(seen[0].0, seen[1].0, "retry ke URL yang sama");
+    }
+
+    #[test]
+    fn dua_kali_429_menjadi_error() {
+        let http = Stub::urutan(vec![(429, "{}"), (429, "{}")]);
+        assert!(img2img_dengan(&*http, &gambar_uji(), "x", &tanpa_tidur, 3).is_err());
+        assert_eq!(http.seen.lock().unwrap().len(), 2);
     }
 
     #[test]
