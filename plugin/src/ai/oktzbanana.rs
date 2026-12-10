@@ -4,8 +4,8 @@
 //! pesan dari Space diteruskan apa adanya.
 
 use oktz_plugin_api::{Ctx, IncomingKind, MediaSource, Reply, plugin};
-use oktz_scraper::openmedia::edit;
 use oktz_scraper::unggah::mime_gambar;
+use oktz_scraper::{clotheschange, openmedia};
 
 const GAGAL: &str = "🍀 *Waduhh, sepertinya ini ada kendala*\n\
                      Silahkan coba lagi nanti, dimohon jangan spam";
@@ -55,7 +55,12 @@ pub fn oktzbanana(ctx: Ctx) -> Reply {
         return Reply::text("❌ *ɢᴀɢᴀʟ*\n\n> Gagal mengunduh gambar").with_reaction("❌");
     };
 
-    match edit(ctx.http.as_ref(), &buffer, &prompt) {
+    let hasil = clotheschange::edit(ctx.http.as_ref(), &buffer, &prompt).or_else(|e| {
+        tracing::warn!(error = %e.message, "clotheschange gagal, fallback openmedia");
+        openmedia::edit(ctx.http.as_ref(), &buffer, &prompt)
+    });
+
+    match hasil {
         Ok(hasil) => {
             let mime = mime_gambar(&hasil);
             Reply::image(MediaSource::bytes(hasil).with_mimetype(mime), String::new())
@@ -227,6 +232,7 @@ mod tests {
     #[test]
     fn sukses_kirim_gambar_byte() {
         let http = HttpStub::urutan(vec![
+            (200, r#"{"code":0,"data":[]}"#),
             (200, r#"{"event_id":"ev1"}"#),
             (
                 200,
@@ -240,7 +246,29 @@ mod tests {
             ".oktzbanana make it anime",
         );
         assert_eq!(bytes_gambar(&r), b"GAMBAR");
-        assert_eq!(http.seen.lock().unwrap().len(), 3);
+        assert_eq!(http.seen.lock().unwrap().len(), 4);
+    }
+
+    #[test]
+    fn fallback_ke_hf_kalau_clotheschange_gagal() {
+        let http = HttpStub::urutan(vec![
+            (200, r#"{"code":0,"data":[]}"#),
+            (200, r#"{"event_id":"ev1"}"#),
+            (
+                200,
+                "event: complete\ndata: [{\"url\":\"https://cdn/x.png\"}]\n",
+            ),
+            (200, "GAMBAR"),
+        ]);
+        let r = run(
+            http.clone(),
+            Some(vec![9, 8, 7]),
+            ".oktzbanana make it anime",
+        );
+        assert_eq!(bytes_gambar(&r), b"GAMBAR");
+        let seen = http.seen.lock().unwrap();
+        assert_eq!(seen.len(), 4);
+        assert!(seen[0].contains("/v6.0/api/creation/image/models"));
     }
 
     #[test]
@@ -256,6 +284,7 @@ mod tests {
     #[test]
     fn quoted_dipakai_kalau_tidak_ada_media_trigger() {
         let http = HttpStub::urutan(vec![
+            (200, r#"{"code":0,"data":[]}"#),
             (200, r#"{"event_id":"ev1"}"#),
             (
                 200,
