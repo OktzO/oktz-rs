@@ -1,6 +1,6 @@
 //! AI Horde (`aihorde.net`) image generation API.
 
-use oktz_plugin_api::{HttpCall, HttpError, HttpGet};
+use oktz_plugin_api::{HttpCall, HttpError, HttpGet, HttpResponse};
 use serde_json::{Value, json};
 
 pub const API: &str = "https://aihorde.net/api/v2";
@@ -118,33 +118,57 @@ fn payload(gambar_b64: &str, prompt: &str, lebar: u32, tinggi: u32) -> Value {
 
 /// UA browser: `ureq` bawaan mudah ditolak Cloudflare di depan aihorde.net.
 const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
-/// Jeda sebelum mencoba lagi setelah 429.
+/// Percobaan ulang setelah 429; kunci anonim dipakai bersama semua klien
+/// sehingga batas konkurensi anonim sering penuh sesaat.
+const BATAS_429: u32 = 4;
 const JEDA_429_MS: u64 = 2_000;
+const MAKS_JEDA_429_MS: u64 = 15_000;
 
-fn baca(http: &dyn HttpGet, req: &HttpCall) -> Result<Value, HttpError> {
-    let res = http.call(req)?;
-    let body = res.text();
-    if res.status >= 400 {
-        let pesan = serde_json::from_str::<Value>(&body)
-            .ok()
-            .and_then(|v| v.get("message").and_then(Value::as_str).map(str::to_string))
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| format!("HTTP {}", res.status));
-        return Err(galat(format!("AI Horde: {pesan}")));
+fn pesan_error(res: &HttpResponse) -> String {
+    let nilai = serde_json::from_slice::<Value>(res.body.bytes()).ok();
+    let pesan = nilai
+        .as_ref()
+        .and_then(|v| v.get("message").and_then(Value::as_str))
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("HTTP {}", res.status));
+    let kode = nilai
+        .as_ref()
+        .and_then(|v| v.get("rc").and_then(Value::as_str))
+        .filter(|s| !s.is_empty());
+    match kode {
+        Some(rc) => format!("AI Horde: {pesan} ({rc})"),
+        None => format!("AI Horde: {pesan}"),
     }
-    Ok(serde_json::from_str(&body).unwrap_or(Value::Null))
 }
 
-/// Kirim dengan UA browser; sekali ulang kalau kena 429 (rate limit).
+fn jeda_429(res: &HttpResponse, bawaan: u64) -> u64 {
+    res.headers
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("retry-after"))
+        .and_then(|(_, v)| v.trim().parse::<u64>().ok())
+        .map(|detik| detik.saturating_mul(1_000))
+        .unwrap_or(bawaan)
+        .min(MAKS_JEDA_429_MS)
+}
+
+/// Kirim dengan UA browser; ulangi 429 dengan backoff + `Retry-After`.
 fn kirim(http: &dyn HttpGet, req: HttpCall, tidur: &dyn Fn(u64)) -> Result<Value, HttpError> {
     let req = req.header("user-agent", UA);
-    match baca(http, &req) {
-        Err(e) if e.message.contains("429") => {
-            tidur(JEDA_429_MS);
-            baca(http, &req)
+    let mut jeda = JEDA_429_MS;
+    for percobaan in 1..=BATAS_429 {
+        let res = http.call(&req)?;
+        if res.status < 400 {
+            return Ok(res.json().unwrap_or(Value::Null));
         }
-        lain => lain,
+        let pesan = pesan_error(&res);
+        if res.status != 429 || percobaan == BATAS_429 {
+            return Err(galat(pesan));
+        }
+        tidur(jeda_429(&res, jeda));
+        jeda = jeda.saturating_mul(2).min(MAKS_JEDA_429_MS);
     }
+    Err(galat("AI Horde: terlalu banyak permintaan"))
 }
 
 /// Satu poll tiap 3 detik, maksimal 40 poll (≈120 detik).
@@ -431,10 +455,11 @@ mod tests {
     }
 
     #[test]
-    fn retry_sekali_saat_429() {
+    fn retry_429_berulang_lalu_sukses() {
         let balasan = format!(r#"{{"generations":[{{"img":"{PNG_B64}"}}]}}"#);
         let http = Stub::urutan(vec![
             (429, "{}"),
+            (429, r#"{"message":"Queue full","rc":"TooManyPrompts"}"#),
             (200, r#"{"id":"abc"}"#),
             (200, r#"{"done":true}"#),
             (200, &balasan),
@@ -442,15 +467,33 @@ mod tests {
         let hasil = img2img_dengan(&*http, &gambar_uji(), "anime", &tanpa_tidur, 5).unwrap();
         assert_eq!(hasil, gambar_uji());
         let seen = http.seen.lock().unwrap();
-        assert_eq!(seen.len(), 4, "{seen:?}");
-        assert_eq!(seen[0].0, seen[1].0, "retry ke URL yang sama");
+        assert_eq!(seen.len(), 5, "{seen:?}");
+        assert_eq!(seen[0].0, seen[2].0, "retry ke URL yang sama");
     }
 
     #[test]
-    fn dua_kali_429_menjadi_error() {
-        let http = Stub::urutan(vec![(429, "{}"), (429, "{}")]);
+    fn jeda_429_hormati_retry_after_dan_dibatasi() {
+        let res = |retry: Option<&str>| HttpResponse {
+            status: 429,
+            body: HttpBody::Bytes {
+                data: Arc::from(&b"{}"[..]),
+                mimetype: None,
+            },
+            headers: retry
+                .map(|v| vec![("Retry-After".to_string(), v.to_string())])
+                .unwrap_or_default(),
+        };
+        assert_eq!(jeda_429(&res(None), 2_000), 2_000);
+        assert_eq!(jeda_429(&res(Some("7")), 2_000), 7_000);
+        assert_eq!(jeda_429(&res(Some("9999")), 2_000), MAKS_JEDA_429_MS);
+    }
+
+    #[test]
+    fn batas_429_terlampaui_menjadi_error() {
+        let daftar = (0..BATAS_429).map(|_| (429, "{}")).collect();
+        let http = Stub::urutan(daftar);
         assert!(img2img_dengan(&*http, &gambar_uji(), "x", &tanpa_tidur, 3).is_err());
-        assert_eq!(http.seen.lock().unwrap().len(), 2);
+        assert_eq!(http.seen.lock().unwrap().len(), BATAS_429 as usize);
     }
 
     #[test]
