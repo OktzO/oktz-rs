@@ -1436,6 +1436,21 @@ impl<'a> Groups<'a> {
             .await
     }
 
+    /// Force a network refresh of the send-oriented routing view and replace
+    /// the cached snapshot.
+    ///
+    /// Repair entry point for a group whose cached metadata went stale: a
+    /// server `ack error="400"` on a group send usually means the cached
+    /// participant set or addressing mode no longer matches the group, and
+    /// only a refresh makes the next attempt encode against the real one.
+    pub async fn refresh_routing_info(
+        &self,
+        jid: &Jid,
+    ) -> Result<Arc<GroupRoutingInfo>, GroupError> {
+        self.routing_info_with_freshness(jid, crate::cache::Freshness::Refresh)
+            .await
+    }
+
     /// Routing view of a group using the requested cache freshness policy.
     ///
     /// A refresh leaves the current snapshot readable while the network request

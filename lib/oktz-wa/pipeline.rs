@@ -1485,6 +1485,39 @@ pub(crate) fn terapkan_timer_ephemeral(to: &str, exp: u32, message: &mut wa::Mes
     }
 }
 
+/// Server menolak kiriman grup dengan `ack error="400"` biasanya karena
+/// snapshot metadata grup (peserta/mode addressing) basi. Pesan pribadi tidak
+/// terpengaruh, jadi hanya grup yang di-repair.
+fn perlu_repair_grup(chat: &str, err: &str) -> bool {
+    chat.ends_with("@g.us") && err.contains("code=400")
+}
+
+/// Jalankan `buat` sekali; bila server menolak kiriman grup dengan 400,
+/// segarkan metadata grup lalu jalankan sekali lagi. Media di-upload di luar
+/// helper ini, jadi percobaan ulang hanya mengulang enkripsi + kirim.
+async fn kirim_ulang_grup<T, F, Fut>(
+    client: &Client,
+    chat: &str,
+    mut buat: F,
+) -> Result<T, whatsapp_rust::SendError>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<T, whatsapp_rust::SendError>>,
+{
+    match buat().await {
+        Err(e) if perlu_repair_grup(chat, &e.to_string()) => {
+            let Ok(jid) = chat.parse::<Jid>() else {
+                return Err(e);
+            };
+            if client.groups().refresh_routing_info(&jid).await.is_err() {
+                return Err(e);
+            }
+            buat().await
+        }
+        lain => lain,
+    }
+}
+
 impl ClientSender {
     pub fn new(client: Arc<Client>) -> Self {
         Self {
@@ -1529,10 +1562,11 @@ impl ClientSender {
                     MessageId::new(&id).map_err(|e| format!("message id tidak valid {id}: {e}"))?,
                 );
             }
-            let sent = client
-                .send(SendRequest::new(&jid, message).with_options(opts))
-                .await
-                .map_err(|e| e.to_string())?;
+            let sent = kirim_ulang_grup(&client, &to, || {
+                client.send(SendRequest::new(&jid, message.clone()).with_options(opts.clone()))
+            })
+            .await
+            .map_err(|e| e.to_string())?;
             // `SendResult::message_id` — ID stanza yang benar-benar terbit.
             // Kalau kosong, jangan dikarang: `TextQuotedPrevious` akan gagal
             // eksplisit.
@@ -1574,11 +1608,12 @@ impl MessageSender for ClientSender {
             } else {
                 SendOptions::default().with_extra_stanza_nodes(extra_nodes)
             };
-            client
-                .send(SendRequest::new(&jid, message).with_options(opts))
-                .await
-                .map(|_| ())
-                .map_err(|e| e.to_string())
+            kirim_ulang_grup(&client, &to, || {
+                client.send(SendRequest::new(&jid, message.clone()).with_options(opts.clone()))
+            })
+            .await
+            .map(|_| ())
+            .map_err(|e| e.to_string())
         })
     }
 
@@ -1727,11 +1762,12 @@ impl MessageSender for ClientSender {
                 .map(|(detik, _)| *detik)
                 .unwrap_or(0);
             terapkan_timer_ephemeral(&to, exp, &mut message);
-            client
-                .send(SendRequest::new(&jid, message))
-                .await
-                .map(|_| ())
-                .map_err(|e| e.to_string())
+            kirim_ulang_grup(&client, &to, || {
+                client.send(SendRequest::new(&jid, message.clone()))
+            })
+            .await
+            .map(|_| ())
+            .map_err(|e| e.to_string())
         })
     }
 
@@ -1834,11 +1870,12 @@ impl MessageSender for ClientSender {
                 .map(|(detik, _)| *detik)
                 .unwrap_or(0);
             terapkan_timer_ephemeral(&to, exp, &mut message);
-            client
-                .send(SendRequest::new(&jid, message))
-                .await
-                .map(|_| ())
-                .map_err(|e| e.to_string())
+            kirim_ulang_grup(&client, &to, || {
+                client.send(SendRequest::new(&jid, message.clone()))
+            })
+            .await
+            .map(|_| ())
+            .map_err(|e| e.to_string())
         })
     }
 
@@ -1926,11 +1963,12 @@ impl MessageSender for ClientSender {
             } else {
                 SendOptions::default().with_extra_stanza_nodes(extra_nodes)
             };
-            client
-                .send(SendRequest::new(&jid, message).with_options(opts))
-                .await
-                .map(|_| ())
-                .map_err(|e| e.to_string())
+            kirim_ulang_grup(&client, &to, || {
+                client.send(SendRequest::new(&jid, message.clone()).with_options(opts.clone()))
+            })
+            .await
+            .map(|_| ())
+            .map_err(|e| e.to_string())
         })
     }
 
@@ -14188,6 +14226,18 @@ mod tests {
         let im = inner.interactive_message.as_option().expect("interactive");
         let ctx = im.context_info.as_option().expect("contextInfo kartu");
         assert_eq!(ctx.expiration, Some(604800));
+    }
+
+    #[test]
+    fn repair_grup_hanya_untuk_400_di_grup() {
+        let tolak = "received a server error response: code=400, text=bad-request, class=None, backoff=None";
+        assert!(perlu_repair_grup("120363434588209911@g.us", tolak));
+        assert!(!perlu_repair_grup("628111@s.whatsapp.net", tolak));
+        assert!(!perlu_repair_grup(
+            "120363434588209911@g.us",
+            "received a server error response: code=500"
+        ));
+        assert!(!perlu_repair_grup("120363434588209911@g.us", "timeout"));
     }
 
     #[test]
