@@ -15,6 +15,7 @@
 //!
 //! Daftar modul di bawah ini dikelola orkestrator.
 
+pub mod aihorde;
 pub mod aio;
 pub mod btch;
 pub mod claudehaiku;
