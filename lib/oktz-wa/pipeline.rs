@@ -5663,7 +5663,11 @@ impl Pipeline {
     /// `m.groupMetadata` bisa `undefined` dan plugin tetap jalan
     /// (`plugins/group/tagall.js:28-32`).
     async fn roster_of(&self, chat: &str, is_group: bool) -> GroupRoster {
-        if !is_group {
+        // `is_group` juga true untuk status/broadcast list (`parse_message_info`
+        // menandai semua stanza dari `status@broadcast` sebagai grup), padahal
+        // metadata grup hanya ada untuk chat `@g.us` sungguhan; query ke JID lain
+        // tidak pernah dijawab server dan berakhir IQ timeout.
+        if !is_group || !chat.ends_with("@g.us") {
             return GroupRoster::default();
         }
         if let Some(r) = self
@@ -11244,6 +11248,32 @@ mod tests {
             "R2",
         );
         p.process(&m, 1_000).await.unwrap();
+        assert_eq!(*calls.lock().unwrap(), 0);
+    }
+
+    #[tokio::test]
+    async fn status_broadcast_never_asks_for_a_roster() {
+        // `is_group` juga true untuk status/broadcast, tapi metadata grup tidak
+        // ada untuk JID itu: sumber roster tidak boleh dipanggil (query-nya
+        // selalu berakhir IQ timeout).
+        struct Tripwire(Arc<Mutex<usize>>);
+        impl RosterSource for Tripwire {
+            fn roster(&self, _chat: &str) -> SendBoxRoster<'_> {
+                *self.0.lock().unwrap() += 1;
+                Box::pin(async { Ok(GroupRoster::default()) })
+            }
+        }
+        let calls = Arc::new(Mutex::new(0));
+        let ctx = StoreContext::new(store_with("rostertripstatus", "{}"));
+        let p = Pipeline::new(
+            ctx,
+            Arc::new(RecordingSender::default()),
+            "bot",
+            ParseOptions::default(),
+        )
+        .with_roster_source(Arc::new(Tripwire(calls.clone())));
+        let roster = p.roster_of("status@broadcast", true).await;
+        assert!(roster.is_empty());
         assert_eq!(*calls.lock().unwrap(), 0);
     }
 
