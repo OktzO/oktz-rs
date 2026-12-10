@@ -226,7 +226,10 @@ mod tests {
         vec![
             (200, r#"{"id":"abc"}"#),
             (200, r#"{"done":true}"#),
-            (200, r#"{"generations":[{"img":"R0FNQkFS"}]}"#),
+            (
+                200,
+                r#"{"generations":[{"img":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"}]}"#,
+            ),
         ]
     }
 
@@ -259,7 +262,7 @@ mod tests {
             Some(gambar_uji()),
             ".oktzbanana make it anime",
         );
-        assert_eq!(bytes_gambar(&r), b"GAMBAR");
+        assert_eq!(bytes_gambar(&r), gambar_uji());
         let seen = http.seen.lock().unwrap();
         assert_eq!(seen.len(), 3);
         assert!(seen[0].contains("/generate/async"), "{seen:?}");
@@ -323,6 +326,6 @@ mod tests {
             ..Default::default()
         };
         let r = oktzbanana(ctx);
-        assert_eq!(bytes_gambar(&r), b"GAMBAR");
+        assert_eq!(bytes_gambar(&r), gambar_uji());
     }
 }

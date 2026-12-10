@@ -140,6 +140,47 @@ pub fn img2img(http: &dyn HttpGet, gambar: &[u8], prompt: &str) -> Result<Vec<u8
     img2img_dengan(http, gambar, prompt, &tidur, BATAS_POLL)
 }
 
+fn ambil_hasil(
+    http: &dyn HttpGet,
+    id: &str,
+    tidur: &dyn Fn(u64),
+    batas: u32,
+) -> Result<Vec<u8>, HttpError> {
+    let mut selesai = false;
+    for i in 0..batas {
+        let cek = kirim(http, HttpCall::get(format!("{API}/generate/check/{id}")))?;
+        if cek.get("faulted").and_then(Value::as_bool) == Some(true) {
+            return Err(galat("AI Horde: generasi gagal"));
+        }
+        if cek.get("done").and_then(Value::as_bool) == Some(true) {
+            selesai = true;
+            break;
+        }
+        if i + 1 < batas {
+            tidur(JEDA_POLL_MS);
+        }
+    }
+    if !selesai {
+        return Err(galat("AI Horde: waktu habis"));
+    }
+
+    let status = kirim(http, HttpCall::get(format!("{API}/generate/status/{id}")))?;
+    if status.get("faulted").and_then(Value::as_bool) == Some(true) {
+        return Err(galat("AI Horde: generasi gagal"));
+    }
+    let img = status
+        .pointer("/generations/0/img")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let hasil = base64_deskep(img);
+    if hasil.is_empty() {
+        return Err(galat("AI Horde: hasil gambar kosong"));
+    }
+    oktz_plugin_api::gambar::dimensi(&hasil)
+        .map_err(|e| galat(format!("AI Horde: hasil bukan gambar: {e}")))?;
+    Ok(hasil)
+}
+
 fn img2img_dengan(
     http: &dyn HttpGet,
     gambar: &[u8],
@@ -149,7 +190,7 @@ fn img2img_dengan(
 ) -> Result<Vec<u8>, HttpError> {
     let (lebar, tinggi) = ukuran(gambar)?;
     let webp = oktz_plugin_api::gambar::sharp(gambar)
-        .and_then(|g| g.ke_webp(90))
+        .and_then(|g| g.ubah_ukuran(lebar, tinggi).ke_webp(90))
         .map_err(|e| galat(format!("gambar: {e}")))?;
     let badan = payload(&base64_encode(&webp), prompt, lebar, tinggi);
     let res = kirim(
@@ -166,41 +207,16 @@ fn img2img_dengan(
         .ok_or_else(|| galat("AI Horde: id permintaan kosong"))?
         .to_string();
 
-    let mut selesai = false;
-    for i in 0..batas {
-        let cek = kirim(http, HttpCall::get(format!("{API}/generate/check/{id}")))?;
-        if cek.get("faulted").and_then(Value::as_bool) == Some(true) {
-            return Err(galat("AI Horde: generasi gagal"));
-        }
-        if cek.get("done").and_then(Value::as_bool) == Some(true) {
-            selesai = true;
-            break;
-        }
-        if i + 1 < batas {
-            tidur(JEDA_POLL_MS);
-        }
-    }
-    if !selesai {
+    // Job yang sudah masuk antrean harus dibatalkan pada SEMUA jalur error,
+    // bukan hanya saat waktu habis: kalau tidak, slot antrean + kudos hangus.
+    let hasil = ambil_hasil(http, &id, tidur, batas);
+    if hasil.is_err() {
         let _ = http.call(&HttpCall::new(
             oktz_plugin_api::HttpMethod::Delete,
             format!("{API}/generate/status/{id}"),
         ));
-        return Err(galat("AI Horde: waktu habis"));
     }
-
-    let status = kirim(http, HttpCall::get(format!("{API}/generate/status/{id}")))?;
-    if status.get("faulted").and_then(Value::as_bool) == Some(true) {
-        return Err(galat("AI Horde: generasi gagal"));
-    }
-    let img = status
-        .pointer("/generations/0/img")
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    let hasil = base64_deskep(img);
-    if hasil.is_empty() {
-        return Err(galat("AI Horde: hasil gambar kosong"));
-    }
-    Ok(hasil)
+    hasil
 }
 
 #[cfg(test)]
@@ -325,15 +341,19 @@ mod tests {
 
     fn tanpa_tidur(_: u64) {}
 
+    /// PNG 1×1 yang sama dengan [`gambar_uji`], sebagai base64.
+    const PNG_B64: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC";
+
     #[test]
     fn img2img_mengirim_payload_dan_mengambil_hasil() {
+        let balasan = format!(r#"{{"generations":[{{"img":"{PNG_B64}"}}]}}"#);
         let http = Stub::urutan(vec![
             (200, r#"{"id":"abc"}"#),
             (200, r#"{"done":true}"#),
-            (200, r#"{"generations":[{"img":"R0FNQkFS"}]}"#),
+            (200, &balasan),
         ]);
         let hasil = img2img_dengan(&*http, &gambar_uji(), "anime", &tanpa_tidur, 5).unwrap();
-        assert_eq!(hasil, b"GAMBAR");
+        assert_eq!(hasil, gambar_uji());
         let seen = http.seen.lock().unwrap();
         assert_eq!(seen.len(), 3, "{seen:?}");
         assert!(seen[0].0.contains("/generate/async"), "{}", seen[0].0);
@@ -349,6 +369,48 @@ mod tests {
         assert!(seen[0].2.contains("\"source_image\""));
         assert!(seen[1].0.contains("/generate/check/abc"));
         assert!(seen[2].0.contains("/generate/status/abc"));
+    }
+
+    #[test]
+    fn sumber_disesuaikan_ke_ukuran_param() {
+        let balasan = format!(r#"{{"generations":[{{"img":"{PNG_B64}"}}]}}"#);
+        let http = Stub::urutan(vec![
+            (200, r#"{"id":"abc"}"#),
+            (200, r#"{"done":true}"#),
+            (200, &balasan),
+        ]);
+        img2img_dengan(&*http, &gambar_uji(), "anime", &tanpa_tidur, 5).unwrap();
+        let seen = http.seen.lock().unwrap();
+        let body: Value = serde_json::from_str(&seen[0].2).unwrap();
+        let sumber = base64_deskep(body["source_image"].as_str().unwrap());
+        assert_eq!(
+            oktz_plugin_api::gambar::dimensi(&sumber).unwrap(),
+            (64, 64),
+            "sumber harus ikut ukuran params"
+        );
+    }
+
+    #[test]
+    fn img_bukan_gambar_menjadi_error() {
+        // "YWJj" = b"abc": base64 sah, tapi bukan berkas gambar.
+        let http = Stub::urutan(vec![
+            (200, r#"{"id":"abc"}"#),
+            (200, r#"{"done":true}"#),
+            (200, r#"{"generations":[{"img":"YWJj"}]}"#),
+        ]);
+        assert!(img2img_dengan(&*http, &gambar_uji(), "x", &tanpa_tidur, 3).is_err());
+    }
+
+    #[test]
+    fn gagal_poll_membatalkan() {
+        let http = Stub::urutan(vec![(200, r#"{"id":"abc"}"#), (500, "{}")]);
+        assert!(img2img_dengan(&*http, &gambar_uji(), "x", &tanpa_tidur, 3).is_err());
+        let seen = http.seen.lock().unwrap();
+        assert!(
+            seen.iter()
+                .any(|(m, _, _)| m.starts_with("DELETE") && m.contains("/generate/status/abc")),
+            "{seen:?}"
+        );
     }
 
     #[test]
