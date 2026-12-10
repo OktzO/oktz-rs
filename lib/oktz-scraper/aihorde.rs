@@ -255,10 +255,13 @@ mod tests {
         assert_eq!(p["censor_nsfw"], false);
     }
 
+    /// `(method url, headers, body)` tiap request.
+    type Request = (String, Vec<(String, String)>, String);
+
     #[derive(Debug)]
     struct Stub {
         balasan: Mutex<std::collections::VecDeque<(u16, String)>>,
-        seen: Mutex<Vec<(String, Vec<(String, String)>, String)>>,
+        seen: Mutex<Vec<Request>>,
     }
 
     impl Stub {
@@ -280,7 +283,7 @@ mod tests {
             let body = req
                 .body
                 .as_ref()
-                .map(|b| String::from_utf8_lossy(&b.bytes()).to_string())
+                .map(|b| String::from_utf8_lossy(b.bytes()).to_string())
                 .unwrap_or_default();
             self.seen.lock().unwrap().push((
                 format!("{} {}", req.method.as_str(), req.url),
