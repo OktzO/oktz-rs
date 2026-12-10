@@ -1,14 +1,14 @@
 //! Putar musik dari YouTube.
 //!
-//! Keterbatasan: fallback = `yt-search` + nexray
-//! ([`crate::download::ytmp3::unduh_audio_nexray`]), dipakai hanya bila sistem baru gagal
-//! semua.
+//! Audio: InnerTube langsung → ytmp3.ing → nexray
+//! ([`crate::download::ytmp3::unduh_audio_nexray`]). Bytes diunduh lebih dulu
+//! (dengan `Range`) supaya WA tidak perlu mengambil URL googlevideo sendiri.
 
 #![allow(clippy::too_many_arguments)]
 
-use oktz_plugin_api::{Ctx, MediaSource as Ms, Reply, plugin};
+use oktz_plugin_api::{Ctx, HttpCall, MediaSource as Ms, Reply, plugin};
 
-use crate::download::ytmp3::{AudioDownload, mimetype_for, unduh_audio_nexray};
+use crate::download::ytmp3::{mimetype_for, unduh_audio_nexray, unduh_langsung};
 
 use super::ytsearch;
 
@@ -80,66 +80,108 @@ pub(crate) fn now_playing(
     info
 }
 
-/// Jalur utama: sistem baru (`oktz_scraper::playytmp3`) —
-/// pencarian `results` + savetube → ytmp3ing. Gagal semua → fallback
-/// Fallback: `yt-search` + nexray.
-///
-/// Kartu balik `(info, url, title, thumbnail)` — `thumbnail`
-/// `Reply::preview`.
-fn cari_dan_unduh(
-    ctx: &Ctx,
-    query: &str,
-) -> Result<((String, String, String, String), AudioDownload), ()> {
-    if let Ok(hasil) = oktz_scraper::playytmp3::ytmp3(ctx.http.as_ref(), query, "128") {
-        let video = &hasil.video;
-        let info = now_playing(
-            &video.title,
-            &video.author,
-            &video.duration,
-            0.0,
-            &video.published,
-            &video.id,
-            "",
-            &video.url,
-        );
-        let kartu = (
-            info,
-            video.url.clone(),
-            video.title.clone(),
-            video.thumbnail.clone(),
-        );
-        let audio = AudioDownload {
-            title: video.title.clone(),
-            format: "mp3".to_string(),
-            url: hasil
-                .download
-                .get("downloadUrl")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or_default()
-                .to_string(),
-        };
-        if !audio.url.is_empty() {
-            return Ok((kartu, audio));
-        }
+/// Unduh audio mentah dengan `Range` — googlevideo men-throttle tanpa
+/// header itu (berkas 1,3 MB bisa lebih dari 60 dtk).
+fn unduh_bytes(ctx: &Ctx, url: &str) -> Result<Vec<u8>, ()> {
+    let res = ctx
+        .http
+        .call(
+            &HttpCall::get(url)
+                .header("range", "bytes=0-")
+                .with_timeout(60_000),
+        )
+        .map_err(|_| ())?;
+    if !(200..300).contains(&res.status) {
+        return Err(());
     }
-    // -- Fallback: yt-search + nexray -------
-    let video = ytsearch::search(ctx.http.as_ref(), query)
-        .map_err(|_| ())?
-        .into_iter()
-        .next()
-        .ok_or(())?;
-    let audio = unduh_audio_nexray(ctx, &video.url)?;
-    let info = now_playing(
-        &video.title,
-        &video.author_name,
-        &video.timestamp,
-        video.views as f64,
-        &video.ago,
-        &video.video_id,
-        &video.description,
-        &video.url,
-    );
-    Ok(((info, video.url, video.title, video.thumbnail), audio))
+    let data = res.body.bytes().to_vec();
+    if data.is_empty() {
+        return Err(());
+    }
+    Ok(data)
+}
+
+/// Audio untuk satu video: InnerTube langsung → ytmp3.ing → nexray.
+/// Semuanya diunduh ke memori supaya yang dikirim ke WA adalah bytes,
+/// bukan URL googlevideo yang terikat IP pengunduh.
+fn audio_dari_video(ctx: &Ctx, video_url: &str) -> Result<(Vec<u8>, String), ()> {
+    if let Ok(audio) = unduh_langsung(ctx, video_url)
+        && let Ok(data) = unduh_bytes(ctx, &audio.url)
+    {
+        return Ok((data, mimetype_for(&audio.format).to_string()));
+    }
+    if let Ok(v) = oktz_scraper::playytmp3::ytmp3ing_download(ctx.http.as_ref(), video_url)
+        && let Some(url) = v
+            .get("downloadUrl")
+            .and_then(serde_json::Value::as_str)
+            .filter(|u| !u.is_empty())
+        && let Ok(data) = unduh_bytes(ctx, url)
+    {
+        return Ok((data, "audio/mpeg".to_string()));
+    }
+    let audio = unduh_audio_nexray(ctx, video_url)?;
+    let data = unduh_bytes(ctx, &audio.url)?;
+    Ok((data, mimetype_for(&audio.format).to_string()))
+}
+
+/// `(info, url, title, thumbnail)`.
+type Kartu = (String, String, String, String);
+/// `(audio bytes, mimetype)`.
+type AudioBytes = (Vec<u8>, String);
+
+/// Kartu + audio.
+fn cari_dan_unduh(ctx: &Ctx, query: &str) -> Result<(Kartu, AudioBytes), ()> {
+    let kandidat = match oktz_scraper::playytmp3::youtube_search(ctx.http.as_ref(), query) {
+        Ok(v) if !v.is_empty() => {
+            let video = &v[0];
+            let info = now_playing(
+                &video.title,
+                &video.author,
+                &video.duration,
+                0.0,
+                &video.published,
+                &video.id,
+                "",
+                &video.url,
+            );
+            Some((
+                (
+                    info,
+                    video.url.clone(),
+                    video.title.clone(),
+                    video.thumbnail.clone(),
+                ),
+                video.url.clone(),
+            ))
+        }
+        _ => ytsearch::search(ctx.http.as_ref(), query)
+            .ok()
+            .and_then(|v| v.into_iter().next())
+            .map(|video| {
+                let info = now_playing(
+                    &video.title,
+                    &video.author_name,
+                    &video.timestamp,
+                    video.views as f64,
+                    &video.ago,
+                    &video.video_id,
+                    &video.description,
+                    &video.url,
+                );
+                (
+                    (
+                        info,
+                        video.url.clone(),
+                        video.title.clone(),
+                        video.thumbnail.clone(),
+                    ),
+                    video.url,
+                )
+            }),
+    };
+    let (kartu, url) = kandidat.ok_or(())?;
+    let audio = audio_dari_video(ctx, &url)?;
+    Ok((kartu, audio))
 }
 
 #[plugin(
@@ -171,7 +213,7 @@ pub fn play(ctx: Ctx) -> Reply {
         // Kartu NOW PLAYING (preview-link ber-thumbnail,
         // ), lalu audio, lalu ✅. Reaksi tidak boleh membungkus
         // `Reply::Sequence`, jadi 🕐/✅ jadi elemen urutan (pola `sticker.rs`).
-        Ok((kartu, audio)) => Reply::sequence(vec![
+        Ok((kartu, (data, mimetype))) => Reply::sequence(vec![
             Reply::reaction("🕐"),
             // `if (preview.image)`: thumbnail kosong/falsy
             // = kartu tanpa gambar.
@@ -182,7 +224,7 @@ pub fn play(ctx: Ctx) -> Reply {
                 "YouTube Video",
                 (!kartu.3.is_empty()).then(|| Ms::url(kartu.3)),
             ),
-            Reply::audio(Ms::url(audio.url).with_mimetype(mimetype_for(&audio.format))),
+            Reply::audio(Ms::bytes(data).with_mimetype(mimetype)),
             Reply::reaction("✅"),
         ]),
         // 😭 lalu pesan kegagalan.
@@ -197,12 +239,13 @@ mod tests {
     use serde_json::Value;
     use std::sync::{Arc, Mutex};
 
-    /// Stub HTTP multi-URL: POST pencarian YouTube (lewat `call`), rantai
-    /// backend ytmp3 (`ymcdn` → `izuka` → `nexray`), dicocokkan dari potongan
-    /// URL. `None` = transport error.
+    /// Stub HTTP multi-URL: pencarian YouTube (lewat `call`), player
+    /// InnerTube, rantai backend ytmp3, dicocokkan dari potongan URL.
+    /// `audio` = body biner untuk URL media (`googlevideo`/`cdn.example`).
     #[derive(Debug)]
     struct Stub {
         per_url: Vec<(&'static str, Option<Value>)>,
+        audio: Option<Vec<u8>>,
         seen: Mutex<Vec<String>>,
     }
 
@@ -210,10 +253,34 @@ mod tests {
         fn per_url(per_url: Vec<(&'static str, Option<Value>)>) -> Arc<Stub> {
             Arc::new(Stub {
                 per_url,
+                audio: None,
+                seen: Mutex::new(Vec::new()),
+            })
+        }
+        fn dengan_audio(
+            per_url: Vec<(&'static str, Option<Value>)>,
+            audio: Option<Vec<u8>>,
+        ) -> Arc<Stub> {
+            Arc::new(Stub {
+                per_url,
+                audio,
                 seen: Mutex::new(Vec::new()),
             })
         }
         fn jawab(&self, url: &str) -> Result<HttpResponse, HttpError> {
+            if url.contains("googlevideo") || url.contains("cdn.example") {
+                let data = self.audio.as_ref().ok_or(HttpError {
+                    message: "audio offline".into(),
+                })?;
+                return Ok(HttpResponse {
+                    status: 200,
+                    body: HttpBody::Bytes {
+                        data: Arc::from(data.as_slice()),
+                        mimetype: Some("audio/mpeg".into()),
+                    },
+                    headers: vec![],
+                });
+            }
             let (_, nilai) = self
                 .per_url
                 .iter()
@@ -316,25 +383,34 @@ mod tests {
       ]}}
     ]}}}}]}}"#;
 
-    /// `yt-search` lalu nexray.
+    fn player_fixture(status: &str) -> Value {
+        serde_json::json!({
+            "playabilityStatus": {"status": status},
+            "streamingData": {
+                "formats": [],
+                "adaptiveFormats": [{
+                    "itag": 140,
+                    "height": 0,
+                    "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"",
+                    "contentLength": "3449447",
+                    "url": "https://rr1.googlevideo.com/audioplayback?itag=140"
+                }]
+            }
+        })
+    }
+
+    /// `yt-search` lalu audio langsung InnerTube.
     fn stub_sukses() -> Arc<Stub> {
-        Stub::per_url(vec![
-            (
-                "youtubei/v1/search",
-                Some(serde_json::from_str(HASIL_VIDEO).unwrap()),
-            ),
-            (
-                "nexray",
-                Some(serde_json::json!({
-                    "status": true,
-                    "result": {
-                        "title": "Lagu Uji",
-                        "format": "mp3",
-                        "url": "https://cdn.example/lagu.mp3"
-                    }
-                })),
-            ),
-        ])
+        Stub::dengan_audio(
+            vec![
+                (
+                    "youtubei/v1/search",
+                    Some(serde_json::from_str(HASIL_VIDEO).unwrap()),
+                ),
+                ("youtubei/v1/player", Some(player_fixture("OK"))),
+            ],
+            Some(b"ID3data-audio-palsu".to_vec()),
+        )
     }
 
     #[test]
@@ -418,14 +494,14 @@ mod tests {
             Reply::Audio { media, ptt } => {
                 assert!(!ptt, "JS kirim ptt: false");
                 let m = media.as_ref().expect("audio harus punya sumber");
-                assert_eq!(m.mimetype(), Some("audio/mpeg"));
+                assert_eq!(m.mimetype(), Some("audio/mp4"));
             }
             lain => panic!("harus audio, dapat {lain:?}"),
         }
         assert!(matches!(&list[3], Reply::Reaction { emoji, .. } if emoji == "✅"));
 
-        // Pencarian `yt-search` (video pertama) lalu nexray — tidak ada
-        // jalur YT Music.
+        // Pencarian `yt-search` (video pertama) lalu audio langsung
+        // InnerTube — tidak ada jalur YT Music dan tanpa agregator.
         let seen = http.seen.lock().unwrap().clone();
         assert!(
             seen.iter()
@@ -437,10 +513,53 @@ mod tests {
             "tidak boleh menyentuh YT Music: {seen:?}"
         );
         assert!(
-            seen.iter().any(|u| u.contains(
-                "api.nexray.web.id/api/downloader/ytmp3?url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3Daaaaaaaaaaa"
-            )),
-            "nexray menerima URL kanonik: {seen:?}"
+            seen.iter().any(|u| u.contains("youtubei/v1/player")),
+            "player InnerTube dipakai: {seen:?}"
+        );
+        assert!(
+            seen.iter().any(|u| u.contains("googlevideo")),
+            "audio diunduh dari googlevideo: {seen:?}"
+        );
+        assert!(
+            !seen.iter().any(|u| u.contains("nexray")),
+            "agregator tidak disentuh: {seen:?}"
+        );
+    }
+
+    #[test]
+    fn audio_langsung_gagal_jatuh_ke_nexray() {
+        let http = Stub::dengan_audio(
+            vec![
+                (
+                    "youtubei/v1/search",
+                    Some(serde_json::from_str(HASIL_VIDEO).unwrap()),
+                ),
+                ("youtubei/v1/player", Some(player_fixture("LOGIN_REQUIRED"))),
+                (
+                    "nexray",
+                    Some(serde_json::json!({
+                        "status": true,
+                        "result": {
+                            "title": "Lagu Uji",
+                            "format": "mp3",
+                            "url": "https://cdn.example/lagu.mp3"
+                        }
+                    })),
+                ),
+            ],
+            Some(b"ID3data-audio-palsu".to_vec()),
+        );
+        let r = run_http(http.clone(), "komang");
+        let Reply::Sequence(_) = r.without_mutations() else {
+            panic!("harus sequence, dapat {r:?}");
+        };
+        assert!(
+            http.seen
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|u| u.contains("nexray")),
+            "nexray dipakai saat audio langsung gagal"
         );
     }
 
@@ -458,12 +577,13 @@ mod tests {
 
     #[test]
     fn a_backend_failure_falls_into_the_catch_branch() {
-        // nexray satu-satunya backend `.play`; status false → catch versi awal.
+        // Semua backend `.play` gagal → catch versi awal.
         let http = Stub::per_url(vec![
             (
                 "youtubei/v1/search",
                 Some(serde_json::from_str(HASIL_VIDEO).unwrap()),
             ),
+            ("youtubei/v1/player", Some(player_fixture("LOGIN_REQUIRED"))),
             ("nexray", Some(serde_json::json!({"status": false}))),
         ]);
         let r = run_http(http, "komang");
@@ -472,7 +592,7 @@ mod tests {
     }
 
     #[test]
-    fn query_url_youtube_tetap_lewat_search_dan_nexray() {
+    fn query_url_youtube_tetap_lewat_search_dan_audio_langsung() {
         // `yts(url)` juga mengembalikan video; jalur sama.
         let http = stub_sukses();
         let r = run_http(http.clone(), "https://youtu.be/dQw4w9WgXcQ");
@@ -484,8 +604,8 @@ mod tests {
                 .lock()
                 .unwrap()
                 .iter()
-                .any(|u| u.contains("api.nexray.web.id")),
-            "URL tetap diunduh lewat nexray"
+                .any(|u| u.contains("googlevideo")),
+            "URL tetap diunduh lewat audio langsung"
         );
     }
 
