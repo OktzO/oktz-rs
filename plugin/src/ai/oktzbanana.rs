@@ -1,11 +1,11 @@
-//! Edit gambar dengan Qwen Image Edit 2511 NSFW lewat Gradio Space HF.
+//! Edit gambar dengan AI Horde (`aihorde.net`), fallback `clotheschange`.
 //!
-//! Kuota ZeroGPU dihitung per IP dan di luar kendali plugin; kalau habis,
-//! pesan dari Space diteruskan apa adanya.
+//! AI Horde berbasis API resmi; kalau antrian/generasinya gagal, jalur
+//! clotheschange (Gradio Space HF) tetap dicoba.
 
 use oktz_plugin_api::{Ctx, IncomingKind, MediaSource, Reply, plugin};
 use oktz_scraper::unggah::mime_gambar;
-use oktz_scraper::{clotheschange, openmedia};
+use oktz_scraper::{aihorde, clotheschange};
 
 const GAGAL: &str = "🍀 *Waduhh, sepertinya ini ada kendala*\n\
                      Silahkan coba lagi nanti, dimohon jangan spam";
@@ -14,7 +14,7 @@ const GAGAL: &str = "🍀 *Waduhh, sepertinya ini ada kendala*\n\
     name = "oktzbanana",
     alias = [],
     category = "ai",
-    description = "Edit gambar dengan Qwen Image Edit 2511 NSFW",
+    description = "Edit gambar dengan AI",
     usage = ".oktzbanana <prompt>",
     example = ".oktzbanana make it anime style",
     cooldown = 30,
@@ -32,7 +32,7 @@ pub fn oktzbanana(ctx: Ctx) -> Reply {
     if prompt.trim().is_empty() {
         return Reply::text(format!(
             "🍌 *OKTZ BANANA*\n\n\
-             > Edit gambar dengan Qwen Image Edit 2511 NSFW\n\n\
+             > Edit gambar dengan AI\n\n\
              `Contoh: {}oktzbanana make it anime style`\n\n\
              > Reply atau kirim gambar dengan caption",
             ctx.prefix
@@ -55,10 +55,10 @@ pub fn oktzbanana(ctx: Ctx) -> Reply {
         return Reply::text("❌ *ɢᴀɢᴀʟ*\n\n> Gagal mengunduh gambar").with_reaction("❌");
     };
 
-    let hasil = clotheschange::edit(ctx.http.as_ref(), &buffer, &prompt).or_else(|e| {
-        tracing::warn!(error = %e.message, "clotheschange gagal, fallback openmedia");
-        openmedia::edit(ctx.http.as_ref(), &buffer, &prompt).inspect_err(|e2| {
-            tracing::warn!(error = %e2.message, "openmedia gagal");
+    let hasil = aihorde::img2img(ctx.http.as_ref(), &buffer, &prompt).or_else(|e| {
+        tracing::warn!(error = %e.message, "aihorde gagal, fallback clotheschange");
+        clotheschange::edit(ctx.http.as_ref(), &buffer, &prompt).inspect_err(|e2| {
+            tracing::warn!(error = %e2.message, "clotheschange gagal");
         })
     });
 
@@ -210,6 +210,26 @@ mod tests {
         }
     }
 
+    /// PNG 1×1 merah valid.
+    fn gambar_uji() -> Vec<u8> {
+        vec![
+            0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48,
+            0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00,
+            0x00, 0x90, 0x77, 0x53, 0xde, 0x00, 0x00, 0x00, 0x0c, 0x49, 0x44, 0x41, 0x54, 0x78,
+            0x9c, 0x63, 0xf8, 0xcf, 0xc0, 0x00, 0x00, 0x03, 0x01, 0x01, 0x00, 0xc9, 0xfe, 0x92,
+            0xef, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+        ]
+    }
+
+    /// Urutan AI Horde sukses.
+    fn horde_sukses() -> Vec<(u16, &'static str)> {
+        vec![
+            (200, r#"{"id":"abc"}"#),
+            (200, r#"{"done":true}"#),
+            (200, r#"{"generations":[{"img":"R0FNQkFS"}]}"#),
+        ]
+    }
+
     #[test]
     fn terdaftar_dengan_meta() {
         let p = oktz_plugin_api::find("oktzbanana").unwrap();
@@ -233,44 +253,35 @@ mod tests {
 
     #[test]
     fn sukses_kirim_gambar_byte() {
-        let http = HttpStub::urutan(vec![
-            (200, r#"{"code":0,"data":[]}"#),
-            (200, r#"{"event_id":"ev1"}"#),
-            (
-                200,
-                "event: complete\ndata: [{\"url\":\"https://cdn/x.png\"}]\n",
-            ),
-            (200, "GAMBAR"),
-        ]);
+        let http = HttpStub::urutan(horde_sukses());
         let r = run(
             http.clone(),
-            Some(vec![9, 8, 7]),
-            ".oktzbanana make it anime",
-        );
-        assert_eq!(bytes_gambar(&r), b"GAMBAR");
-        assert_eq!(http.seen.lock().unwrap().len(), 4);
-    }
-
-    #[test]
-    fn fallback_ke_hf_kalau_clotheschange_gagal() {
-        let http = HttpStub::urutan(vec![
-            (200, r#"{"code":0,"data":[]}"#),
-            (200, r#"{"event_id":"ev1"}"#),
-            (
-                200,
-                "event: complete\ndata: [{\"url\":\"https://cdn/x.png\"}]\n",
-            ),
-            (200, "GAMBAR"),
-        ]);
-        let r = run(
-            http.clone(),
-            Some(vec![9, 8, 7]),
+            Some(gambar_uji()),
             ".oktzbanana make it anime",
         );
         assert_eq!(bytes_gambar(&r), b"GAMBAR");
         let seen = http.seen.lock().unwrap();
-        assert_eq!(seen.len(), 4);
-        assert!(seen[0].contains("/v6.0/api/creation/image/models"));
+        assert_eq!(seen.len(), 3);
+        assert!(seen[0].contains("/generate/async"), "{seen:?}");
+    }
+
+    #[test]
+    fn fallback_ke_clotheschange_kalau_horde_gagal() {
+        // Stub clotheschange tidak lengkap: cukup membuktikan jalurnya dicoba
+        // setelah Horde gagal (keberhasilan clotheschange diuji di modulnya).
+        let http = HttpStub::urutan(vec![(500, "{}"), (500, "{}")]);
+        let r = run(
+            http.clone(),
+            Some(gambar_uji()),
+            ".oktzbanana make it anime",
+        );
+        assert!(body(&r).contains("kendala"), "{}", body(&r));
+        let seen = http.seen.lock().unwrap();
+        assert!(
+            seen.iter()
+                .any(|u| u.contains("/v6.0/api/creation/image/models")),
+            "{seen:?}"
+        );
     }
 
     #[test]
@@ -285,15 +296,7 @@ mod tests {
 
     #[test]
     fn quoted_dipakai_kalau_tidak_ada_media_trigger() {
-        let http = HttpStub::urutan(vec![
-            (200, r#"{"code":0,"data":[]}"#),
-            (200, r#"{"event_id":"ev1"}"#),
-            (
-                200,
-                "event: complete\ndata: [{\"url\":\"https://cdn/x.png\"}]\n",
-            ),
-            (200, "GAMBAR"),
-        ]);
+        let http = HttpStub::urutan(horde_sukses());
         let ctx = Ctx {
             text: ".oktzbanana ubah".into(),
             prefix: ".".into(),
@@ -303,7 +306,7 @@ mod tests {
             command: "oktzbanana".into(),
             http,
             media_fetch: Arc::new(MediaStub {
-                bytes: vec![9, 8, 7],
+                bytes: gambar_uji(),
                 fail: false,
             }),
             quoted: Some(QuotedMessage {
