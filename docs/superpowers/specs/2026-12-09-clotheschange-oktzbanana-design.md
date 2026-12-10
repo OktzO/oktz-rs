@@ -28,8 +28,9 @@ utamanya AI Photo Editor `clotheschange.ai`. Provider lama
   5. Poll `GET /v6.0/api/creation/history` tiap 3 detik maks ~120 detik;
      `task.status=2` + `result_url` = sukses, `-1` = gagal.
   6. Download `result_url`, kembalikan byte.
-- Semua request lewat `HttpGet`/`HttpCall` yang sudah ada, tidak ada klien
-  jaringan baru.
+- Semua request lewat `HttpGet`/`HttpCall` yang sudah ada. `POST /creation/request`
+  wajib HTTP/2; `HttpGet` dapat method `post_h2` (default delegate ke `call`,
+  implementasi nyata di `UreqHttp` pakai `h2` + `rustls` + `tokio`).
 - `plugin/src/ai/oktzbanana.rs`: panggil `clotheschange::edit`; pada `Err`
   apapun panggil `openmedia::edit`. Pesan kuota hanya ditampilkan kalau kedua
   provider gagal dan error terakhir menyebut quota.
@@ -40,6 +41,8 @@ utamanya AI Photo Editor `clotheschange.ai`. Provider lama
 
 - Skema signing ini milik situs; perubahan bundle/API bisa merusak provider
   utama. Fallback menjaga `.oktzbanana` tetap berfungsi.
+- Create anonim dibatasi per IP. IP datacenter yang sudah banyak request dapat
+  `601 Need Login`; plugin rotasi identity lalu fallback Qwen.
 - Identity memakai pool 50 ID yang didaftarkan lewat browser asli saat
   implementasi; ID acak ditolak server (`601 Need Login`). Rotasi atomic,
   kuota gratis ~10 gambar/hari per ID.
