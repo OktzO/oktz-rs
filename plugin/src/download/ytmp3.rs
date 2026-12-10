@@ -436,11 +436,16 @@ fn unduh_ytdl(http: &dyn HttpGet, kanonik: &str) -> Result<AudioDownload, ()> {
     normalize(&v)
 }
 
+/// ID video 11 karakter dari URL kanonik `watch?v=<id>`.
+pub(crate) fn id_video(kanonik: &str) -> Result<String, ()> {
+    query_param(kanonik, "v").ok_or(())
+}
+
 /// Backend InnerTube — URL `googlevideo` langsung, tanpa agregator.
 pub(crate) fn unduh_langsung(ctx: &Ctx, url: &str) -> Result<AudioDownload, ()> {
     let kanonik = kanonik(url)?;
-    let format =
-        oktz_scraper::ytplayer::resolve_audio(ctx.http.as_ref(), &kanonik).map_err(|_| ())?;
+    let id = id_video(&kanonik)?;
+    let format = oktz_scraper::ytplayer::resolve_audio(ctx.http.as_ref(), &id).map_err(|_| ())?;
     let bentuk = format_from_mime(Some(&Value::String(format.mime.clone())))
         .unwrap_or_else(|| FORMAT_DEFAULT.to_string());
     Ok(AudioDownload {
@@ -1011,7 +1016,17 @@ mod tests {
     }
 
     #[derive(Debug)]
-    struct StubPlayer;
+    struct StubPlayer {
+        terakhir: std::sync::Mutex<Option<Value>>,
+    }
+
+    impl StubPlayer {
+        fn baru() -> Self {
+            Self {
+                terakhir: std::sync::Mutex::new(None),
+            }
+        }
+    }
 
     fn player_body() -> Value {
         serde_json::json!({
@@ -1035,7 +1050,8 @@ mod tests {
                 message: "stub tanpa GET".into(),
             })
         }
-        fn post_json(&self, _: &str, _: &Value) -> Result<HttpResponse, HttpError> {
+        fn post_json(&self, _: &str, body: &Value) -> Result<HttpResponse, HttpError> {
+            *self.terakhir.lock().unwrap() = Some(body.clone());
             Ok(HttpResponse {
                 status: 200,
                 body: HttpBody::Bytes {
@@ -1069,9 +1085,26 @@ mod tests {
             chat: "628111@s.whatsapp.net".into(),
             text: "https://youtube.com/watch?v=dQw4w9WgXcQ".into(),
             args: vec!["https://youtube.com/watch?v=dQw4w9WgXcQ".into()],
-            http: Arc::new(StubPlayer),
+            http: Arc::new(StubPlayer::baru()),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn unduh_langsung_mengirim_id_video_bukan_url() {
+        let http = Arc::new(StubPlayer::baru());
+        let ctx = Ctx {
+            http: http.clone(),
+            ..ctx_player()
+        };
+        unduh_langsung(&ctx, "https://youtube.com/watch?v=dQw4w9WgXcQ").unwrap();
+        let body = http
+            .terakhir
+            .lock()
+            .unwrap()
+            .clone()
+            .expect("player dipanggil");
+        assert_eq!(body["videoId"], "dQw4w9WgXcQ");
     }
 
     #[test]

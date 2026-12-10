@@ -264,7 +264,8 @@ fn mux_ke_berkas(video: &str, audio: &str, ext: &str) -> Result<String, String> 
 
 fn proses(ctx: &Ctx, target: Option<u32>, url: &str, mux: Muxer) -> Result<Reply, String> {
     let kanonik = kanonik(url).map_err(|_| GAGAL.to_string())?;
-    let pilihan = match oktz_scraper::ytplayer::resolve(ctx.http.as_ref(), &kanonik, target) {
+    let id = super::ytmp3::id_video(&kanonik).map_err(|_| GAGAL.to_string())?;
+    let pilihan = match oktz_scraper::ytplayer::resolve(ctx.http.as_ref(), &id, target) {
         Ok(p) => p,
         Err(_) => {
             let (tautan, tinggi) =
@@ -774,6 +775,7 @@ mod tests {
         izuka: Option<Value>,
         muxed: bool,
         seen: Mutex<Vec<String>>,
+        terakhir: Mutex<Option<Value>>,
     }
 
     impl StubPlayer {
@@ -783,6 +785,7 @@ mod tests {
                 izuka,
                 muxed: false,
                 seen: Mutex::new(Vec::new()),
+                terakhir: Mutex::new(None),
             })
         }
         fn muxed(len: &str) -> Arc<StubPlayer> {
@@ -791,6 +794,7 @@ mod tests {
                 izuka: None,
                 muxed: true,
                 seen: Mutex::new(Vec::new()),
+                terakhir: Mutex::new(None),
             })
         }
     }
@@ -850,13 +854,14 @@ mod tests {
                 headers: vec![("content-type".into(), "video/mp4".into())],
             })
         }
-        fn post_json(&self, url: &str, _: &Value) -> Result<HttpResponse, HttpError> {
+        fn post_json(&self, url: &str, body: &Value) -> Result<HttpResponse, HttpError> {
             self.seen.lock().unwrap().push(url.to_string());
             if !url.contains("youtubei/v1/player") {
                 return Err(HttpError {
                     message: "POST tak dikenal stub player".into(),
                 });
             }
+            *self.terakhir.lock().unwrap() = Some(body.clone());
             let nilai = if self.muxed {
                 player_body_muxed(&self.len)
             } else {
@@ -919,6 +924,27 @@ mod tests {
         assert_eq!(target_dari("--8k https://youtu.be/x").unwrap().0, None);
         assert_eq!(target_dari("https://youtu.be/x").unwrap().0, Some(720));
         assert!(target_dari("--typo https://youtu.be/x").is_err());
+    }
+
+    #[test]
+    fn player_menerima_id_video_bukan_url() {
+        let url = "https://youtube.com/watch?v=dQw4w9WgXcQ";
+        let http = StubPlayer::baru("1000000", None);
+        let ctx = ctx_player(http.clone(), url);
+        proses(
+            &ctx,
+            Some(720),
+            url,
+            |_, _, _| Ok("temp/ytmp4_1.mp4".into()),
+        )
+        .unwrap();
+        let body = http
+            .terakhir
+            .lock()
+            .unwrap()
+            .clone()
+            .expect("player dipanggil");
+        assert_eq!(body["videoId"], "dQw4w9WgXcQ");
     }
 
     #[test]
