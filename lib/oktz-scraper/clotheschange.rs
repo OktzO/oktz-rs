@@ -15,7 +15,7 @@ use rsa::pkcs8::DecodePrivateKey;
 use rsa::{Oaep, RsaPrivateKey};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::unggah::mime_gambar;
@@ -24,8 +24,18 @@ const BASE: &str = "https://clotheschange.ai";
 const REFERER: &str = "https://clotheschange.ai/ai-photo-editor";
 const UA: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36";
 const TIMEOUT_GENERASI_MS: u64 = 180_000;
+#[cfg(not(test))]
 const POLL_MS: u64 = 3_000;
+#[cfg(test)]
+const POLL_MS: u64 = 1;
+#[cfg(not(test))]
+const JEDA_UNDUH_MS: u64 = 1_500;
+#[cfg(test)]
+const JEDA_UNDUH_MS: u64 = 1;
 const POLL_MAKS_MS: u64 = 120_000;
+const GALAT_POLL_MAKS: u32 = 3;
+const PERCOBAAN_UNDUH: usize = 3;
+const PAGE_SIZE_HISTORY: u32 = 50;
 
 const PRIVATE_KEY_DER_B64: &str = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQDCNDgxYbbANun4AsXaB8c12HtEPz9w7dnjGwWrWWXv5ozXc9Wxb86k0ka5I1j5hKftRcDHYGcdXGBcPQFK1ReOsosOsoJPZkSuwYONk39O3CHaRls+Fy93+HKlEafafhGdFOeEMAoMty4matKi7XVuVryh1NyPBAoSwLzGTl31VNkfLlX8+pxG8LMDSH6G78HivdnhGXotGmlXiBXZ3KzYYT6cjJpapQyF7Dzg2k+5vxJ5DOSQFGahz0X6aD2ITVBg9YhtUcv/wOWgbdlz5vKCJhswEGu0q8jcWrKyNnt4j1dg5smzFF7RxN879w/PuByCciFDk/Th55YUnbX3YRcjAgMBAAECggEACRX8sQwYyupmzOSC/DM+oJLLGu4jROB5QApXcWUCg2mpGjrAUIe3cSJTY723H8loj+MiZKbqfBxXzR5KOAWQj2u5XMvWPpUSzo2diYX76qUa7QWQpu7abjBQsM9gJ9/xFAUn2xk3nHuvgZBK4DY1jHQraXOLiXdkv0GG3iJJfBJSI2+KgB3R9sAj8h3jTo0ezPzANwOUkZDwIxhvoaczc8rFP0FAWHcXuCFiu2Y60U3AxObq5Wr+Oq45+zYoxlX0nDOYtwGJWtVzYLwJ8RQIjcUGh9ksZeNfoJkAdK9QF+tmZquA4MqDfK0g5ziBz5mgdvzCcCWXSHik6+iBPxBvjQKBgQDjMcRjGmIUAYCZ47YbcfCmyWLpbUg6vmTpDkl6+fF5rs0U/aQtrD/5NdaBWO6kLRJQZjqcEo2ZJJKwVj3rPr89H0nxAsF9XzBS45zsg4JBQ4eGzAal4YYSadiT+2th3E4AAx95lS/S0zEYEQjXeIs8N8BWYAJjfDx2yiJnkNtvTwKBgQDa06fSUvaJlljCeqIzgrmOObCrJV2zuXKUTrUIffgMfgo+oXfsvVvjzR5/K5wOcV36OQf8O/eEspd3QWH4TCNOuzspqFrCO4cppceBCzlge4/Ymaona/FOazhEVuFpL8ISqRwxPe9SaTNdt1RiN3et78fskmJfgWvxFnVdjGmF7QKBgDSTSb0dV+EFT/tMxNGpFmWiaO9XyMU/Vh7QnZSFzqm4F+FpqNqg59UF7nPUXrVDcN+GKL4BVR9BZWjFLGMKDDtayEOrvZcDti0YWzIoZLYxqGU7RbaRb/NG50WngvwMfUhncJs0OPLyyIOnPYKPdLkkta/HXAYls+BRepC45u7lAoGAMOVidoi7Nfs2Uh585+2p8LHLXDK5QVOK2sDLit468u+m8l+6IFgflENdMSVZdZC3YxYjRqVPpYMSfT9K2OSKbyk/CwvnW8dZaGD2t0r+wyRY/Bk6AB0Kim9C32Jac9qMDwdimU4xj8SaCbLRVDD4uRD/J0l+WcDdkb1m9ERPv/ECgYEAx0dWw6J+XY031bEPW+WQjVKvM4OyxgXbeWPhCWgm+C0P2DB8uPKybPVwmf+8/uijiUkJXLJCfXWAMUaZl/1LfWutjh1nNWQb3rKN2H7GvuOiJ6NLIcA8oUhZoJ34vcVkEeCRRbs3ZMBhGbc9AoruQvFQg5UJ0NMN5gLjnvqVmD0=";
 
@@ -82,17 +92,77 @@ const IDENTITAS: [&str; 50] = [
     "45daab36534d692f97e48ce5730a9e8c",
 ];
 
-static IDENTITAS_KE: AtomicUsize = AtomicUsize::new(0);
-
-const PERCOBAAN_IDENTITAS: usize = 3;
+const PERCOBAAN_IDENTITAS: usize = 8;
+const BATAS_WAKTU_IDENTITAS: Duration = Duration::from_secs(45);
+const COOLDOWN_AWAL: Duration = Duration::from_secs(5 * 60);
+const COOLDOWN_MAKS: Duration = Duration::from_secs(6 * 60 * 60);
 
 fn identitas_ke(i: usize) -> &'static str {
     IDENTITAS[i % IDENTITAS.len()]
 }
 
 fn boleh_ganti_identity(pesan: &str) -> bool {
-    pesan.contains("code 601") || pesan.contains("code 633")
+    let p = pesan.to_ascii_lowercase();
+    p.contains("code 601")
+        || p.contains("code 633")
+        || p.contains("need login")
+        || p.contains("need_login")
 }
+
+#[derive(Clone, Debug, Default)]
+struct StatusIdentity {
+    gagal: u32,
+    cooldown_sampai: Option<Instant>,
+    terakhir_dipakai: u64,
+}
+
+#[derive(Debug)]
+struct PoolIdentity {
+    status: Vec<StatusIdentity>,
+    urutan: u64,
+}
+
+impl PoolIdentity {
+    fn baru() -> Self {
+        Self {
+            status: vec![StatusIdentity::default(); IDENTITAS.len()],
+            urutan: 0,
+        }
+    }
+
+    /// Identity paling lama tidak dipakai yang tidak sedang cooldown.
+    fn pilih(&mut self) -> Option<usize> {
+        let sekarang = Instant::now();
+        let i = self
+            .status
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.cooldown_sampai.is_none_or(|c| c <= sekarang))
+            .min_by_key(|(_, s)| s.terakhir_dipakai)
+            .map(|(i, _)| i)?;
+        self.urutan += 1;
+        self.status[i].terakhir_dipakai = self.urutan;
+        Some(i)
+    }
+
+    fn sukses(&mut self, i: usize) {
+        self.status[i].gagal = 0;
+        self.status[i].cooldown_sampai = None;
+    }
+
+    fn gagal(&mut self, i: usize) {
+        let s = &mut self.status[i];
+        s.gagal = s.gagal.saturating_add(1);
+        s.cooldown_sampai = Some(Instant::now() + jeda_cooldown(s.gagal));
+    }
+}
+
+fn jeda_cooldown(gagal: u32) -> Duration {
+    let pangkat = gagal.saturating_sub(1).min(10);
+    (COOLDOWN_AWAL * 2u32.pow(pangkat)).min(COOLDOWN_MAKS)
+}
+
+static POOL: LazyLock<Mutex<PoolIdentity>> = LazyLock::new(|| Mutex::new(PoolIdentity::baru()));
 
 fn hex(bytes: &[u8]) -> String {
     let mut s = String::with_capacity(bytes.len() * 2);
@@ -139,15 +209,15 @@ fn tanda_tangan(
     Ok((ts.to_string(), hex(&mac.finalize().into_bytes())))
 }
 
-fn ambil(http: &dyn HttpGet, req: HttpCall) -> Result<HttpResponse, HttpError> {
-    cek(http.call(&req)?)
+fn ambil(http: &dyn HttpGet, req: HttpCall, tahap: &str) -> Result<HttpResponse, HttpError> {
+    cek(http.call(&req)?, tahap)
 }
 
-fn ambil_h2(http: &dyn HttpGet, req: HttpCall) -> Result<HttpResponse, HttpError> {
-    cek(http.post_h2(&req)?)
+fn ambil_h2(http: &dyn HttpGet, req: HttpCall, tahap: &str) -> Result<HttpResponse, HttpError> {
+    cek(http.post_h2(&req)?, tahap)
 }
 
-fn cek(res: HttpResponse) -> Result<HttpResponse, HttpError> {
+fn cek(res: HttpResponse, tahap: &str) -> Result<HttpResponse, HttpError> {
     let body = res.text();
     let value = serde_json::from_str::<Value>(&body).ok();
     let code = value
@@ -172,7 +242,7 @@ fn cek(res: HttpResponse) -> Result<HttpResponse, HttpError> {
         });
     let kode = code.map(|c| format!(" code {c}")).unwrap_or_default();
     Err(HttpError {
-        message: format!("clotheschange {}{kode}: {pesan}", res.status),
+        message: format!("clotheschange {tahap} {}{kode}: {pesan}", res.status),
     })
 }
 
@@ -244,17 +314,36 @@ fn suffix(mime: &str) -> &'static str {
 
 /// Edit `gambar` dengan `prompt`; hasil byte gambar.
 pub fn edit(http: &dyn HttpGet, gambar: &[u8], prompt: &str) -> Result<Vec<u8>, HttpError> {
-    let awal = IDENTITAS_KE.fetch_add(PERCOBAAN_IDENTITAS, Ordering::Relaxed);
+    edit_dengan(http, gambar, prompt, &POOL)
+}
+
+fn edit_dengan(
+    http: &dyn HttpGet,
+    gambar: &[u8],
+    prompt: &str,
+    pool: &Mutex<PoolIdentity>,
+) -> Result<Vec<u8>, HttpError> {
+    let mulai = Instant::now();
     let mut terakhir = HttpError {
-        message: "clotheschange: tidak ada identity".to_string(),
+        message: "clotheschange: tidak ada identity tersedia".to_string(),
     };
-    for n in 0..PERCOBAAN_IDENTITAS {
-        match edit_identitas(http, gambar, prompt, identitas_ke(awal + n)) {
-            Ok(bytes) => return Ok(bytes),
+    for _ in 0..PERCOBAAN_IDENTITAS {
+        if mulai.elapsed() >= BATAS_WAKTU_IDENTITAS {
+            break;
+        }
+        let Some(i) = pool.lock().unwrap_or_else(|e| e.into_inner()).pilih() else {
+            break;
+        };
+        match edit_identitas(http, gambar, prompt, identitas_ke(i)) {
+            Ok(bytes) => {
+                pool.lock().unwrap_or_else(|e| e.into_inner()).sukses(i);
+                return Ok(bytes);
+            }
             Err(e) => {
                 if !boleh_ganti_identity(&e.message) {
                     return Err(e);
                 }
+                pool.lock().unwrap_or_else(|e| e.into_inner()).gagal(i);
                 terakhir = e;
             }
         }
@@ -278,7 +367,7 @@ fn edit_identitas(
         identitas,
     )
     .with_timeout(30_000);
-    let upload = ambil(http, upload_req)?
+    let upload = ambil(http, upload_req, "upload")?
         .json()
         .and_then(|v| {
             v.get("data")
@@ -288,14 +377,14 @@ fn edit_identitas(
                 .map(str::to_string)
         })
         .ok_or_else(|| HttpError {
-            message: "clotheschange: upload tidak memberi URL".to_string(),
+            message: "clotheschange upload: tidak memberi URL".to_string(),
         })?;
 
     let put = HttpCall::put(&upload)
         .header("Content-Type", mime)
         .raw(gambar.to_vec(), mime)
         .with_timeout(60_000);
-    ambil(http, put)?;
+    ambil(http, put, "upload")?;
 
     let media_url = upload.split('?').next().unwrap_or(&upload).to_string();
     let data = json!({
@@ -327,7 +416,7 @@ fn edit_identitas(
         identitas,
     )
     .with_timeout(30_000);
-    let creation_id = ambil_h2(http, create)?
+    let creation_id = ambil_h2(http, create, "create")?
         .json()
         .and_then(|v| {
             v.get("data")
@@ -336,40 +425,40 @@ fn edit_identitas(
                 .map(str::to_string)
         })
         .ok_or_else(|| HttpError {
-            message: "clotheschange: creation tidak memberi creation_id".to_string(),
+            message: "clotheschange create: tidak memberi creation_id".to_string(),
         })?;
 
     let mulai = Instant::now();
+    let mut galat_beruntun = 0u32;
     loop {
         let hist_req = dengan_identitas(
             HttpCall::get(format!(
-                "{BASE}/v6.0/api/creation/history?page_no=1&page_size=20"
+                "{BASE}/v6.0/api/creation/history?page_no=1&page_size={PAGE_SIZE_HISTORY}"
             )),
             identitas,
         )
         .with_timeout(30_000);
-        let hist = ambil(http, hist_req)?;
-        let value = hist.json().ok_or_else(|| HttpError {
-            message: "clotheschange: history bukan JSON".to_string(),
-        })?;
-        match status_history(&value, &creation_id) {
-            Hasil::Selesai(url) => {
-                let res = ambil(
-                    http,
-                    HttpCall::get(url)
-                        .terima_semua_status()
-                        .with_timeout(TIMEOUT_GENERASI_MS),
-                )?;
-                let bytes = res.body.bytes().to_vec();
-                if bytes.is_empty() {
-                    return Err(HttpError {
-                        message: "clotheschange: hasil kosong".to_string(),
-                    });
+        match ambil(http, hist_req, "history") {
+            Ok(hist) => {
+                galat_beruntun = 0;
+                let value = hist.json().ok_or_else(|| HttpError {
+                    message: "clotheschange history: bukan JSON".to_string(),
+                })?;
+                match status_history(&value, &creation_id) {
+                    Hasil::Selesai(url) => return unduh_hasil(http, &url),
+                    Hasil::Gagal(pesan) => return Err(HttpError { message: pesan }),
+                    Hasil::Tunggu => {}
                 }
-                return Ok(bytes);
             }
-            Hasil::Gagal(pesan) => return Err(HttpError { message: pesan }),
-            Hasil::Tunggu => {}
+            Err(e) => {
+                if boleh_ganti_identity(&e.message) {
+                    return Err(e);
+                }
+                galat_beruntun += 1;
+                if galat_beruntun >= GALAT_POLL_MAKS {
+                    return Err(e);
+                }
+            }
         }
         if mulai.elapsed() >= Duration::from_millis(POLL_MAKS_MS) {
             return Err(HttpError {
@@ -380,20 +469,47 @@ fn edit_identitas(
     }
 }
 
+fn unduh_hasil(http: &dyn HttpGet, url: &str) -> Result<Vec<u8>, HttpError> {
+    let mut terakhir = HttpError {
+        message: "clotheschange hasil: kosong".to_string(),
+    };
+    for n in 0..PERCOBAAN_UNDUH {
+        match ambil(
+            http,
+            HttpCall::get(url)
+                .terima_semua_status()
+                .with_timeout(TIMEOUT_GENERASI_MS),
+            "hasil",
+        ) {
+            Ok(res) => {
+                let bytes = res.body.bytes().to_vec();
+                if !bytes.is_empty() {
+                    return Ok(bytes);
+                }
+            }
+            Err(e) => terakhir = e,
+        }
+        if n + 1 < PERCOBAAN_UNDUH {
+            std::thread::sleep(Duration::from_millis(JEDA_UNDUH_MS));
+        }
+    }
+    Err(terakhir)
+}
+
 fn ambil_secret(http: &dyn HttpGet, identitas: &str) -> Result<Vec<u8>, HttpError> {
     let req = dengan_identitas(
         HttpCall::get(format!("{BASE}/v6.0/api/creation/image/models")),
         identitas,
     )
     .with_timeout(30_000);
-    let res = ambil(http, req)?;
+    let res = ambil(http, req, "models")?;
     let encrypted = res
         .headers
         .iter()
         .find(|(k, _)| k.eq_ignore_ascii_case("x-next-secret"))
         .map(|(_, v)| v.as_str())
         .ok_or_else(|| HttpError {
-            message: "clotheschange: X-Next-Secret tidak ada".to_string(),
+            message: "clotheschange models: X-Next-Secret tidak ada".to_string(),
         })?;
     dekripsi_secret(encrypted)
 }
@@ -468,6 +584,10 @@ mod tests {
         }
     }
 
+    fn edit_uji(http: &dyn HttpGet, gambar: &[u8], prompt: &str) -> Result<Vec<u8>, HttpError> {
+        edit_dengan(http, gambar, prompt, &Mutex::new(PoolIdentity::baru()))
+    }
+
     #[test]
     fn tanda_tangan_cocok_dengan_contoh_situs() {
         let body = r#"{"app_code":"image_to_image","model_code":"clothes_change_ai","media_urls":["https://cc.stormforce.live/client/upload/x.png"],"user_prompt":"make it blue","output_count":1,"token_type":"free"}"#;
@@ -502,9 +622,10 @@ mod tests {
             r#"{"code":601,"data":{},"message":"Need Login"}"#,
             Vec::new(),
         )]);
-        let e = ambil(http.as_ref(), HttpCall::get("https://x/y")).unwrap_err();
+        let e = ambil(http.as_ref(), HttpCall::get("https://x/y"), "models").unwrap_err();
         assert!(e.message.contains("601"));
         assert!(e.message.contains("Need Login"));
+        assert!(e.message.contains("models"));
     }
 
     #[test]
@@ -534,7 +655,7 @@ mod tests {
             (200, "GAMBAR", Vec::new()),
         ]);
 
-        let hasil = edit(http.as_ref(), b"IMG", "make it blue").unwrap();
+        let hasil = edit_uji(http.as_ref(), b"IMG", "make it blue").unwrap();
         assert_eq!(hasil, b"GAMBAR");
 
         let seen = http.seen.lock().unwrap();
@@ -556,7 +677,11 @@ mod tests {
                 .iter()
                 .any(|(k, _)| k.eq_ignore_ascii_case("X-Signature"))
         );
-        assert!(seen[4].url.contains("/history?page_no=1&page_size=20"));
+        assert!(
+            seen[4]
+                .url
+                .contains(&format!("/history?page_no=1&page_size={PAGE_SIZE_HISTORY}"))
+        );
         assert!(
             seen[4]
                 .headers
@@ -601,7 +726,7 @@ mod tests {
             ),
             (200, "GAMBAR", Vec::new()),
         ]);
-        let hasil = edit(http.as_ref(), b"IMG", "ubah").unwrap();
+        let hasil = edit_uji(http.as_ref(), b"IMG", "ubah").unwrap();
         assert_eq!(hasil, b"GAMBAR");
         let seen = http.seen.lock().unwrap();
         let identitas = |i: usize| {
@@ -624,5 +749,120 @@ mod tests {
             status_history(&v, "c1"),
             Hasil::Gagal(ref m) if m.contains("timeout")
         ));
+    }
+
+    #[test]
+    fn pool_melewati_identity_yang_cooldown() {
+        let mut pool = PoolIdentity::baru();
+        let pertama = pool.pilih().unwrap();
+        pool.gagal(pertama);
+        let kedua = pool.pilih().unwrap();
+        assert_ne!(pertama, kedua);
+    }
+
+    #[test]
+    fn pool_kosong_kalau_semua_identity_cooldown() {
+        let mut pool = PoolIdentity::baru();
+        for _ in 0..IDENTITAS.len() {
+            let i = pool.pilih().unwrap();
+            pool.gagal(i);
+        }
+        assert!(pool.pilih().is_none());
+    }
+
+    #[test]
+    fn sukses_mengembalikan_identity_ke_pool() {
+        let mut pool = PoolIdentity::baru();
+        let i = pool.pilih().unwrap();
+        pool.gagal(i);
+        assert!(pool.status[i].cooldown_sampai.is_some());
+        pool.sukses(i);
+        assert!(pool.status[i].cooldown_sampai.is_none());
+        assert_eq!(pool.status[i].gagal, 0);
+    }
+
+    #[test]
+    fn cooldown_membesar_dan_dibatasi() {
+        assert_eq!(jeda_cooldown(1), COOLDOWN_AWAL);
+        assert_eq!(jeda_cooldown(2), COOLDOWN_AWAL * 2);
+        assert_eq!(jeda_cooldown(100), COOLDOWN_MAKS);
+    }
+
+    #[test]
+    fn hanya_galat_login_yang_mengganti_identity() {
+        assert!(boleh_ganti_identity(
+            "clotheschange models 200 code 601: Need Login"
+        ));
+        assert!(boleh_ganti_identity("clotheschange create 200: Need Login"));
+        assert!(boleh_ganti_identity("task gagal (-1): need_login"));
+        assert!(!boleh_ganti_identity(
+            "clotheschange models: X-Next-Secret tidak ada"
+        ));
+        assert!(!boleh_ganti_identity("clotheschange history 500: rusak"));
+        assert!(!boleh_ganti_identity("openmedia 429: GPU quota"));
+    }
+
+    #[test]
+    fn poll_mengulang_galat_sementara() {
+        let http = Stub::baru(vec![
+            (
+                200,
+                r#"{"code":0,"data":[]}"#,
+                vec![("x-next-secret".into(), SECRET_TERENKRIPSI.into())],
+            ),
+            (
+                200,
+                r#"{"code":0,"data":["https://cdn/up.png"]}"#,
+                Vec::new(),
+            ),
+            (200, r#"{"success":true}"#, Vec::new()),
+            (
+                200,
+                r#"{"code":0,"data":{"creation_id":"c9","status":0}}"#,
+                Vec::new(),
+            ),
+            (500, "rusak", Vec::new()),
+            (
+                200,
+                r#"{"code":0,"data":{"list":[{"creation_id":"c9","list":[{"status":2,"result_url":"https://cdn/out9.png"}]}]}}"#,
+                Vec::new(),
+            ),
+            (200, "GAMBAR", Vec::new()),
+        ]);
+        let hasil = edit_uji(http.as_ref(), b"IMG", "ubah").unwrap();
+        assert_eq!(hasil, b"GAMBAR");
+        assert_eq!(http.seen.lock().unwrap().len(), 7);
+    }
+
+    #[test]
+    fn unduh_hasil_diulang_kalau_kosong() {
+        let http = Stub::baru(vec![
+            (
+                200,
+                r#"{"code":0,"data":[]}"#,
+                vec![("x-next-secret".into(), SECRET_TERENKRIPSI.into())],
+            ),
+            (
+                200,
+                r#"{"code":0,"data":["https://cdn/up.png"]}"#,
+                Vec::new(),
+            ),
+            (200, r#"{"success":true}"#, Vec::new()),
+            (
+                200,
+                r#"{"code":0,"data":{"creation_id":"c7","status":0}}"#,
+                Vec::new(),
+            ),
+            (
+                200,
+                r#"{"code":0,"data":{"list":[{"creation_id":"c7","list":[{"status":2,"result_url":"https://cdn/out7.png"}]}]}}"#,
+                Vec::new(),
+            ),
+            (200, "", Vec::new()),
+            (200, "GAMBAR", Vec::new()),
+        ]);
+        let hasil = edit_uji(http.as_ref(), b"IMG", "ubah").unwrap();
+        assert_eq!(hasil, b"GAMBAR");
+        assert_eq!(http.seen.lock().unwrap().len(), 7);
     }
 }

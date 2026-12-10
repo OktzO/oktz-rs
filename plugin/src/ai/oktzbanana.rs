@@ -57,7 +57,9 @@ pub fn oktzbanana(ctx: Ctx) -> Reply {
 
     let hasil = clotheschange::edit(ctx.http.as_ref(), &buffer, &prompt).or_else(|e| {
         tracing::warn!(error = %e.message, "clotheschange gagal, fallback openmedia");
-        openmedia::edit(ctx.http.as_ref(), &buffer, &prompt)
+        openmedia::edit(ctx.http.as_ref(), &buffer, &prompt).inspect_err(|e2| {
+            tracing::warn!(error = %e2.message, "openmedia gagal");
+        })
     });
 
     match hasil {
