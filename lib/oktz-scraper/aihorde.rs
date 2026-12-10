@@ -1,6 +1,6 @@
 //! AI Horde (`aihorde.net`) image generation API.
 
-use oktz_plugin_api::HttpError;
+use oktz_plugin_api::{HttpCall, HttpError, HttpGet};
 use serde_json::{Value, json};
 
 pub const API: &str = "https://aihorde.net/api/v2";
@@ -116,9 +116,98 @@ fn payload(gambar_b64: &str, prompt: &str, lebar: u32, tinggi: u32) -> Value {
     })
 }
 
+fn kirim(http: &dyn HttpGet, req: HttpCall) -> Result<Value, HttpError> {
+    let res = http.call(&req)?;
+    let body = res.text();
+    if res.status >= 400 {
+        let pesan = serde_json::from_str::<Value>(&body)
+            .ok()
+            .and_then(|v| v.get("message").and_then(Value::as_str).map(str::to_string))
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| format!("HTTP {}", res.status));
+        return Err(galat(format!("AI Horde: {pesan}")));
+    }
+    Ok(serde_json::from_str(&body).unwrap_or(Value::Null))
+}
+
+/// Satu poll tiap 3 detik, maksimal 40 poll (≈120 detik).
+const JEDA_POLL_MS: u64 = 3_000;
+const BATAS_POLL: u32 = 40;
+
+/// Edit `gambar` dengan `prompt` lewat AI Horde img2img.
+pub fn img2img(http: &dyn HttpGet, gambar: &[u8], prompt: &str) -> Result<Vec<u8>, HttpError> {
+    let tidur = |ms: u64| std::thread::sleep(std::time::Duration::from_millis(ms));
+    img2img_dengan(http, gambar, prompt, &tidur, BATAS_POLL)
+}
+
+fn img2img_dengan(
+    http: &dyn HttpGet,
+    gambar: &[u8],
+    prompt: &str,
+    tidur: &dyn Fn(u64),
+    batas: u32,
+) -> Result<Vec<u8>, HttpError> {
+    let (lebar, tinggi) = ukuran(gambar)?;
+    let webp = oktz_plugin_api::gambar::sharp(gambar)
+        .and_then(|g| g.ke_webp(90))
+        .map_err(|e| galat(format!("gambar: {e}")))?;
+    let badan = payload(&base64_encode(&webp), prompt, lebar, tinggi);
+    let res = kirim(
+        http,
+        HttpCall::post(format!("{API}/generate/async"))
+            .header("apikey", kunci_api())
+            .header("Client-Agent", KLIEN_AGEN)
+            .json(&badan),
+    )?;
+    let id = res
+        .get("id")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| galat("AI Horde: id permintaan kosong"))?
+        .to_string();
+
+    let mut selesai = false;
+    for i in 0..batas {
+        let cek = kirim(http, HttpCall::get(format!("{API}/generate/check/{id}")))?;
+        if cek.get("faulted").and_then(Value::as_bool) == Some(true) {
+            return Err(galat("AI Horde: generasi gagal"));
+        }
+        if cek.get("done").and_then(Value::as_bool) == Some(true) {
+            selesai = true;
+            break;
+        }
+        if i + 1 < batas {
+            tidur(JEDA_POLL_MS);
+        }
+    }
+    if !selesai {
+        let _ = http.call(&HttpCall::new(
+            oktz_plugin_api::HttpMethod::Delete,
+            format!("{API}/generate/status/{id}"),
+        ));
+        return Err(galat("AI Horde: waktu habis"));
+    }
+
+    let status = kirim(http, HttpCall::get(format!("{API}/generate/status/{id}")))?;
+    if status.get("faulted").and_then(Value::as_bool) == Some(true) {
+        return Err(galat("AI Horde: generasi gagal"));
+    }
+    let img = status
+        .pointer("/generations/0/img")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let hasil = base64_deskep(img);
+    if hasil.is_empty() {
+        return Err(galat("AI Horde: hasil gambar kosong"));
+    }
+    Ok(hasil)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use oktz_plugin_api::{HttpBody, HttpCall, HttpGet, HttpResponse};
+    use std::sync::{Arc, Mutex};
 
     /// PNG 1×1 merah valid.
     fn gambar_uji() -> Vec<u8> {
@@ -164,5 +253,156 @@ mod tests {
         assert_eq!(p["params"]["denoising_strength"], 0.65);
         assert_eq!(p["nsfw"], true);
         assert_eq!(p["censor_nsfw"], false);
+    }
+
+    #[derive(Debug)]
+    struct Stub {
+        balasan: Mutex<std::collections::VecDeque<(u16, String)>>,
+        seen: Mutex<Vec<(String, Vec<(String, String)>, String)>>,
+    }
+
+    impl Stub {
+        fn urutan(daftar: Vec<(u16, &str)>) -> Arc<Stub> {
+            Arc::new(Stub {
+                balasan: Mutex::new(
+                    daftar
+                        .into_iter()
+                        .map(|(s, t)| (s, t.to_string()))
+                        .collect(),
+                ),
+                seen: Mutex::new(Vec::new()),
+            })
+        }
+    }
+
+    impl HttpGet for Stub {
+        fn call(&self, req: &HttpCall) -> Result<HttpResponse, HttpError> {
+            let body = req
+                .body
+                .as_ref()
+                .map(|b| String::from_utf8_lossy(&b.bytes()).to_string())
+                .unwrap_or_default();
+            self.seen.lock().unwrap().push((
+                format!("{} {}", req.method.as_str(), req.url),
+                req.headers.clone(),
+                body,
+            ));
+            let (status, teks) = self
+                .balasan
+                .lock()
+                .unwrap()
+                .pop_front()
+                .unwrap_or((500, "{}".to_string()));
+            Ok(HttpResponse {
+                status,
+                body: HttpBody::Bytes {
+                    data: Arc::from(teks.into_bytes()),
+                    mimetype: None,
+                },
+                headers: Vec::new(),
+            })
+        }
+        fn get(&self, _: &str) -> Result<HttpResponse, HttpError> {
+            unimplemented!("pakai call")
+        }
+        fn post_json(&self, _: &str, _: &Value) -> Result<HttpResponse, HttpError> {
+            unimplemented!("pakai call")
+        }
+        fn post_form(&self, _: &str, _: &str) -> Result<HttpResponse, HttpError> {
+            unimplemented!("pakai call")
+        }
+        fn post_multipart(
+            &self,
+            _: &str,
+            _: &[(&str, HttpBody)],
+        ) -> Result<HttpResponse, HttpError> {
+            unimplemented!("pakai call")
+        }
+    }
+
+    fn tanpa_tidur(_: u64) {}
+
+    #[test]
+    fn img2img_mengirim_payload_dan_mengambil_hasil() {
+        let http = Stub::urutan(vec![
+            (200, r#"{"id":"abc"}"#),
+            (200, r#"{"done":true}"#),
+            (200, r#"{"generations":[{"img":"R0FNQkFS"}]}"#),
+        ]);
+        let hasil = img2img_dengan(&*http, &gambar_uji(), "anime", &tanpa_tidur, 5).unwrap();
+        assert_eq!(hasil, b"GAMBAR");
+        let seen = http.seen.lock().unwrap();
+        assert_eq!(seen.len(), 3, "{seen:?}");
+        assert!(seen[0].0.contains("/generate/async"), "{}", seen[0].0);
+        assert!(
+            seen[0]
+                .1
+                .iter()
+                .any(|(k, _)| k.eq_ignore_ascii_case("apikey")),
+            "header apikey: {:?}",
+            seen[0].1
+        );
+        assert!(seen[0].2.contains("\"source_processing\":\"img2img\""));
+        assert!(seen[0].2.contains("\"source_image\""));
+        assert!(seen[1].0.contains("/generate/check/abc"));
+        assert!(seen[2].0.contains("/generate/status/abc"));
+    }
+
+    #[test]
+    fn tanpa_id_menjadi_error() {
+        let http = Stub::urutan(vec![(200, "{}")]);
+        assert!(img2img_dengan(&*http, &gambar_uji(), "x", &tanpa_tidur, 3).is_err());
+    }
+
+    #[test]
+    fn faulted_di_check_menjadi_error() {
+        let http = Stub::urutan(vec![(200, r#"{"id":"abc"}"#), (200, r#"{"faulted":true}"#)]);
+        assert!(img2img_dengan(&*http, &gambar_uji(), "x", &tanpa_tidur, 3).is_err());
+    }
+
+    #[test]
+    fn faulted_di_status_menjadi_error() {
+        let http = Stub::urutan(vec![
+            (200, r#"{"id":"abc"}"#),
+            (200, r#"{"done":true}"#),
+            (200, r#"{"faulted":true}"#),
+        ]);
+        assert!(img2img_dengan(&*http, &gambar_uji(), "x", &tanpa_tidur, 3).is_err());
+    }
+
+    #[test]
+    fn hasil_kosong_menjadi_error() {
+        let http = Stub::urutan(vec![
+            (200, r#"{"id":"abc"}"#),
+            (200, r#"{"done":true}"#),
+            (200, r#"{"generations":[{"img":""}]}"#),
+        ]);
+        assert!(img2img_dengan(&*http, &gambar_uji(), "x", &tanpa_tidur, 3).is_err());
+    }
+
+    #[test]
+    fn gambar_bukan_media_menjadi_error_tanpa_jaringan() {
+        let http = Stub::urutan(Vec::new());
+        assert!(img2img_dengan(&*http, b"bukan gambar", "x", &tanpa_tidur, 3).is_err());
+        assert!(
+            http.seen.lock().unwrap().is_empty(),
+            "tidak boleh ada request"
+        );
+    }
+
+    #[test]
+    fn waktu_habis_membatalkan() {
+        let http = Stub::urutan(vec![
+            (200, r#"{"id":"abc"}"#),
+            (200, r#"{"done":false}"#),
+            (200, r#"{"done":false}"#),
+        ]);
+        assert!(img2img_dengan(&*http, &gambar_uji(), "x", &tanpa_tidur, 2).is_err());
+        let seen = http.seen.lock().unwrap();
+        assert!(
+            seen.iter()
+                .any(|(m, _, _)| m.starts_with("DELETE") && m.contains("/generate/status/abc")),
+            "{seen:?}"
+        );
     }
 }
