@@ -94,8 +94,10 @@ const IDENTITAS: [&str; 50] = [
 
 const PERCOBAAN_IDENTITAS: usize = 8;
 const BATAS_WAKTU_IDENTITAS: Duration = Duration::from_secs(45);
-const COOLDOWN_AWAL: Duration = Duration::from_secs(5 * 60);
-const COOLDOWN_MAKS: Duration = Duration::from_secs(6 * 60 * 60);
+/// Saat server menolak dengan 601/need-login, identity diredam. Kuota gratis
+/// pulih harian, jadi jeda tetap (bukan eksponensial) supaya identity dipakai
+/// lagi setelah reset, bukan terparkir berjam-jam.
+const PARK_IDENTITY: Duration = Duration::from_secs(5 * 60);
 
 fn identitas_ke(i: usize) -> &'static str {
     IDENTITAS[i % IDENTITAS.len()]
@@ -111,7 +113,6 @@ fn boleh_ganti_identity(pesan: &str) -> bool {
 
 #[derive(Clone, Debug, Default)]
 struct StatusIdentity {
-    gagal: u32,
     cooldown_sampai: Option<Instant>,
     terakhir_dipakai: u64,
 }
@@ -146,23 +147,42 @@ impl PoolIdentity {
     }
 
     fn sukses(&mut self, i: usize) {
-        self.status[i].gagal = 0;
         self.status[i].cooldown_sampai = None;
     }
 
-    fn gagal(&mut self, i: usize) {
-        let s = &mut self.status[i];
-        s.gagal = s.gagal.saturating_add(1);
-        s.cooldown_sampai = Some(Instant::now() + jeda_cooldown(s.gagal));
+    fn park(&mut self, i: usize, lama: Duration) {
+        self.status[i].cooldown_sampai = Some(Instant::now() + lama);
     }
 }
 
-fn jeda_cooldown(gagal: u32) -> Duration {
-    let pangkat = gagal.saturating_sub(1).min(10);
-    (COOLDOWN_AWAL * 2u32.pow(pangkat)).min(COOLDOWN_MAKS)
-}
-
 static POOL: LazyLock<Mutex<PoolIdentity>> = LazyLock::new(|| Mutex::new(PoolIdentity::baru()));
+
+/// Sisa kuota gratis identity. `Some(lama)` = diredam sampai reset harian
+/// (atau 5 menit kalau server tidak memberi `reset_at`).
+fn jeda_kuota_habis(http: &dyn HttpGet, identitas: &str) -> Option<Duration> {
+    let req = dengan_identitas(
+        HttpCall::get(format!(
+            "{BASE}/v6.0/api/creation/quota/status?app_code=image_to_image&model_code=clothes_change_ai&output_count=1&has_input_images=true"
+        )),
+        identitas,
+    )
+    .with_timeout(15_000);
+    let data = ambil(http, req, "quota").ok()?.json()?.get("data")?.clone();
+    let sisa = data
+        .get("free_remaining")
+        .and_then(Value::as_i64)
+        .unwrap_or(1);
+    let tersedia = data
+        .get("free_available")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    if tersedia && sisa > 0 {
+        return None;
+    }
+    let reset = data.get("reset_at").and_then(Value::as_i64)?;
+    let detik = (reset - chrono::Utc::now().timestamp()).clamp(60, 24 * 60 * 60);
+    Some(Duration::from_secs(detik as u64))
+}
 
 fn hex(bytes: &[u8]) -> String {
     let mut s = String::with_capacity(bytes.len() * 2);
@@ -325,7 +345,7 @@ fn edit_dengan(
 ) -> Result<Vec<u8>, HttpError> {
     let mulai = Instant::now();
     let mut terakhir = HttpError {
-        message: "clotheschange: tidak ada identity tersedia".to_string(),
+        message: "clotheschange: kuota identity habis (tidak ada identity tersedia)".to_string(),
     };
     for _ in 0..PERCOBAAN_IDENTITAS {
         if mulai.elapsed() >= BATAS_WAKTU_IDENTITAS {
@@ -343,10 +363,19 @@ fn edit_dengan(
                 if !boleh_ganti_identity(&e.message) {
                     return Err(e);
                 }
-                pool.lock().unwrap_or_else(|e| e.into_inner()).gagal(i);
+                let jeda = jeda_kuota_habis(http, identitas_ke(i)).unwrap_or(PARK_IDENTITY);
+                pool.lock().unwrap_or_else(|e| e.into_inner()).park(i, jeda);
                 terakhir = e;
             }
         }
+    }
+    if boleh_ganti_identity(&terakhir.message) {
+        return Err(HttpError {
+            message: format!(
+                "clotheschange: kuota identity habis, coba lagi nanti ({})",
+                terakhir.message
+            ),
+        });
     }
     Err(terakhir)
 }
@@ -707,6 +736,14 @@ mod tests {
                 r#"{"code":601,"data":{},"message":"Need Login"}"#,
                 Vec::new(),
             ),
+            (
+                200,
+                &format!(
+                    r#"{{"code":0,"data":{{"free_remaining":0,"reset_at":{}}}}}"#,
+                    chrono::Utc::now().timestamp() + 600
+                ),
+                Vec::new(),
+            ),
             (200, r#"{"code":0,"data":[]}"#, secret),
             (
                 200,
@@ -736,7 +773,27 @@ mod tests {
                 .find(|(k, _)| k.eq_ignore_ascii_case("X-Identity-Id"))
                 .map(|(_, v)| v.clone())
         };
-        assert_ne!(identitas(3), identitas(7));
+        assert_ne!(identitas(3), identitas(8));
+    }
+
+    #[test]
+    fn jeda_kuota_habis_mengikuti_reset() {
+        let reset = chrono::Utc::now().timestamp() + 600;
+        let http = Stub::baru(vec![
+            (
+                200,
+                &format!(r#"{{"code":0,"data":{{"free_remaining":0,"reset_at":{reset}}}}}"#),
+                Vec::new(),
+            ),
+            (
+                200,
+                r#"{"code":0,"data":{"free_remaining":10,"reset_at":0}}"#,
+                Vec::new(),
+            ),
+        ]);
+        let jeda = jeda_kuota_habis(http.as_ref(), "id").unwrap();
+        assert!(jeda.as_secs() > 500 && jeda.as_secs() <= 600);
+        assert!(jeda_kuota_habis(http.as_ref(), "id").is_none());
     }
 
     #[test]
@@ -755,7 +812,7 @@ mod tests {
     fn pool_melewati_identity_yang_cooldown() {
         let mut pool = PoolIdentity::baru();
         let pertama = pool.pilih().unwrap();
-        pool.gagal(pertama);
+        pool.park(pertama, PARK_IDENTITY);
         let kedua = pool.pilih().unwrap();
         assert_ne!(pertama, kedua);
     }
@@ -765,7 +822,7 @@ mod tests {
         let mut pool = PoolIdentity::baru();
         for _ in 0..IDENTITAS.len() {
             let i = pool.pilih().unwrap();
-            pool.gagal(i);
+            pool.park(i, PARK_IDENTITY);
         }
         assert!(pool.pilih().is_none());
     }
@@ -774,18 +831,10 @@ mod tests {
     fn sukses_mengembalikan_identity_ke_pool() {
         let mut pool = PoolIdentity::baru();
         let i = pool.pilih().unwrap();
-        pool.gagal(i);
+        pool.park(i, PARK_IDENTITY);
         assert!(pool.status[i].cooldown_sampai.is_some());
         pool.sukses(i);
         assert!(pool.status[i].cooldown_sampai.is_none());
-        assert_eq!(pool.status[i].gagal, 0);
-    }
-
-    #[test]
-    fn cooldown_membesar_dan_dibatasi() {
-        assert_eq!(jeda_cooldown(1), COOLDOWN_AWAL);
-        assert_eq!(jeda_cooldown(2), COOLDOWN_AWAL * 2);
-        assert_eq!(jeda_cooldown(100), COOLDOWN_MAKS);
     }
 
     #[test]

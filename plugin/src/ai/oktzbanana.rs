@@ -68,7 +68,12 @@ pub fn oktzbanana(ctx: Ctx) -> Reply {
             Reply::image(MediaSource::bytes(hasil).with_mimetype(mime), String::new())
                 .with_reaction("✅")
         }
-        Err(e) if e.message.to_ascii_lowercase().contains("quota") => {
+        Err(e)
+            if {
+                let pesan = e.message.to_ascii_lowercase();
+                pesan.contains("quota") || pesan.contains("kuota")
+            } =>
+        {
             Reply::text(format!("🍌 *KUOTA HABIS*\n\n> {}", e.message)).with_reaction("❌")
         }
         Err(_) => Reply::text(GAGAL).with_reaction("❌"),
