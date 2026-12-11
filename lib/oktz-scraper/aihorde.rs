@@ -1,11 +1,43 @@
 //! AI Horde (`aihorde.net`) image generation API.
 
+use std::sync::Mutex;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
 use oktz_plugin_api::{HttpCall, HttpError, HttpGet, HttpResponse};
 use serde_json::{Value, json};
 
 pub const API: &str = "https://aihorde.net/api/v2";
-pub const KLIEN_AGEN: &str = "oktz-rs:0.1";
+/// Format resmi AI Horde: `nama:versi:kontak`.
+pub const KLIEN_AGEN: &str = "oktz-rs:0.1:https://oktzz.xyz";
 pub const KUNCI_ANONIM: &str = "0000000000";
+
+/// Profil ukuran & langkah untuk menjaga permintaan tetap dalam batas kudos.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ProfilGambar {
+    batas_sisi: u32,
+    steps: u32,
+    shared: bool,
+}
+
+/// Mode 0-kudos (<= 512x512, <= 50 steps, shared=true) untuk kunci anonim atau
+/// akun baru tanpa saldo kudos.
+const PROFIL_HEMAT: ProfilGambar = ProfilGambar {
+    batas_sisi: 512,
+    steps: 25,
+    shared: true,
+};
+
+/// Mode standar untuk kunci pribadi dengan saldo kudos.
+const PROFIL_STANDAR: ProfilGambar = ProfilGambar {
+    batas_sisi: 1024,
+    steps: 30,
+    shared: false,
+};
+
+/// Pacing global antar submit `/generate/async` agar request paralel dari
+/// banyak user WhatsApp tidak menabrak batas burst (`x-ratelimit-limit: 2`).
+static JADWAL_KIRIM: Mutex<Option<Instant>> = Mutex::new(None);
+const JEDA_ANTAR_KIRIM_MS: u64 = 1_100;
 
 fn galat(pesan: impl Into<String>) -> HttpError {
     HttpError {
@@ -28,6 +60,39 @@ pub fn model() -> Option<String> {
         .ok()
         .map(|m| m.trim().to_string())
         .filter(|m| !m.is_empty())
+}
+
+fn adalah_anonim(kunci: &str) -> bool {
+    kunci.trim().is_empty() || kunci.trim() == KUNCI_ANONIM
+}
+
+/// Tunggu giliran submit berikutnya supaya request paralel tidak bentrok burst.
+fn tunggu_giliran_kirim() {
+    let tunggu = {
+        let mut slot = JADWAL_KIRIM.lock().unwrap_or_else(|e| e.into_inner());
+        let sekarang = Instant::now();
+        let jadwal = match *slot {
+            Some(hingga) if hingga > sekarang => hingga,
+            _ => sekarang,
+        };
+        *slot = Some(jadwal + Duration::from_millis(JEDA_ANTAR_KIRIM_MS));
+        jadwal.saturating_duration_since(sekarang)
+    };
+    if !tunggu.is_zero() {
+        std::thread::sleep(tunggu);
+    }
+}
+
+/// Geser jadwal submit global saat server memberi sinyal 429 / `Retry-After`.
+fn catat_jeda_global(ms: u64) {
+    if ms == 0 {
+        return;
+    }
+    let mut slot = JADWAL_KIRIM.lock().unwrap_or_else(|e| e.into_inner());
+    let target = Instant::now() + Duration::from_millis(ms);
+    if slot.is_none_or(|hingga| target > hingga) {
+        *slot = Some(target);
+    }
 }
 
 /// `Buffer.from(...).toString("base64")` — abjad standar dengan padding `=`.
@@ -79,106 +144,283 @@ fn base64_deskep(s: &str) -> Vec<u8> {
     out
 }
 
-/// Sisi gambar dibatasi 1024 dan dibulatkan ke kelipatan 64 (minimal 64) —
-/// ukuran yang diterima worker Stable Diffusion.
-fn ukuran_dari(lebar: u32, tinggi: u32) -> (u32, u32) {
+/// Sisi gambar dibatasi `batas_sisi` dan dibulatkan ke kelipatan 64 (minimal 64)
+/// — ukuran yang diterima worker Stable Diffusion.
+fn ukuran_dari_batas(lebar: u32, tinggi: u32, batas_sisi: u32) -> (u32, u32) {
+    let batas = batas_sisi.max(64);
     let terbesar = lebar.max(tinggi).max(1);
-    let skala = (1024.0 / f64::from(terbesar)).min(1.0);
+    let skala = (f64::from(batas) / f64::from(terbesar)).min(1.0);
     let bulat = |n: u32| {
         let diskala = (f64::from(n) * skala).round() as u32;
-        (((diskala + 32) / 64) * 64).clamp(64, 1024)
+        (((diskala + 32) / 64) * 64).clamp(64, batas)
     };
     (bulat(lebar), bulat(tinggi))
 }
 
-fn ukuran(gambar: &[u8]) -> Result<(u32, u32), HttpError> {
-    let (lebar, tinggi) =
-        oktz_plugin_api::gambar::dimensi(gambar).map_err(|e| galat(format!("gambar: {e}")))?;
-    Ok(ukuran_dari(lebar, tinggi))
+#[cfg(test)]
+fn ukuran_dari(lebar: u32, tinggi: u32) -> (u32, u32) {
+    ukuran_dari_batas(lebar, tinggi, PROFIL_STANDAR.batas_sisi)
 }
 
-fn payload(gambar_b64: &str, prompt: &str, lebar: u32, tinggi: u32) -> Value {
+fn ukuran_dengan_batas(gambar: &[u8], batas_sisi: u32) -> Result<(u32, u32), HttpError> {
+    let (lebar, tinggi) =
+        oktz_plugin_api::gambar::dimensi(gambar).map_err(|e| galat(format!("gambar: {e}")))?;
+    Ok(ukuran_dari_batas(lebar, tinggi, batas_sisi))
+}
+
+#[cfg(test)]
+fn ukuran(gambar: &[u8]) -> Result<(u32, u32), HttpError> {
+    ukuran_dengan_batas(gambar, PROFIL_STANDAR.batas_sisi)
+}
+
+fn payload_dengan_profil(
+    gambar_b64: &str,
+    prompt: &str,
+    lebar: u32,
+    tinggi: u32,
+    profil: ProfilGambar,
+) -> Value {
     json!({
         "prompt": prompt,
         "params": {
             "width": lebar,
             "height": tinggi,
-            "steps": 30,
+            "steps": profil.steps,
             "denoising_strength": 0.65,
             "cfg_scale": 6.5,
             "sampler_name": "k_euler_a",
+            "n": 1,
         },
         "source_image": gambar_b64,
         "source_processing": "img2img",
         "nsfw": true,
         "censor_nsfw": false,
+        "slow_workers": true,
+        "shared": profil.shared,
+        "r2": true,
         "models": model().into_iter().collect::<Vec<_>>(),
     })
 }
 
+#[cfg(test)]
+fn payload(gambar_b64: &str, prompt: &str, lebar: u32, tinggi: u32) -> Value {
+    payload_dengan_profil(gambar_b64, prompt, lebar, tinggi, PROFIL_STANDAR)
+}
+
 /// UA browser: `ureq` bawaan mudah ditolak Cloudflare di depan aihorde.net.
 const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
-/// Percobaan ulang setelah 429; kunci anonim dipakai bersama semua klien
-/// sehingga batas konkurensi anonim sering penuh sesaat.
-const BATAS_429: u32 = 4;
+/// Percobaan ulang setelah 429 / 502-504.
+const BATAS_429: u32 = 5;
+/// Saat pool anonim global penuh (`TooManyPrompts` + "anonymous"), jangan
+/// membuang puluhan detik untuk retry yang hampir pasti gagal.
+const BATAS_429_ANONIM: u32 = 2;
 const JEDA_429_MS: u64 = 2_000;
 const MAKS_JEDA_429_MS: u64 = 15_000;
 
-fn pesan_error(res: &HttpResponse) -> String {
+struct DetailError {
+    pesan: String,
+    rc: Option<String>,
+    pesan_mentah: String,
+}
+
+fn urai_error(res: &HttpResponse) -> DetailError {
     let nilai = serde_json::from_slice::<Value>(res.body.bytes()).ok();
-    let pesan = nilai
+    let pesan_mentah = nilai
         .as_ref()
         .and_then(|v| v.get("message").and_then(Value::as_str))
         .filter(|s| !s.is_empty())
         .map(str::to_string)
         .unwrap_or_else(|| format!("HTTP {}", res.status));
-    let kode = nilai
+    let rc = nilai
         .as_ref()
         .and_then(|v| v.get("rc").and_then(Value::as_str))
-        .filter(|s| !s.is_empty());
-    match kode {
-        Some(rc) => format!("AI Horde: {pesan} ({rc})"),
-        None => format!("AI Horde: {pesan}"),
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let pesan = match rc.as_deref() {
+        Some(kode) => format!("AI Horde: {pesan_mentah} ({kode})"),
+        None => format!("AI Horde: {pesan_mentah}"),
+    };
+    DetailError {
+        pesan,
+        rc,
+        pesan_mentah,
     }
 }
 
-fn jeda_429(res: &HttpResponse, bawaan: u64) -> u64 {
-    res.headers
-        .iter()
-        .find(|(k, _)| k.eq_ignore_ascii_case("retry-after"))
-        .and_then(|(_, v)| v.trim().parse::<u64>().ok())
-        .map(|detik| detik.saturating_mul(1_000))
-        .unwrap_or(bawaan)
-        .min(MAKS_JEDA_429_MS)
+fn adalah_pool_anonim_penuh(detail: &DetailError) -> bool {
+    detail.rc.as_deref() == Some("TooManyPrompts")
+        && detail
+            .pesan_mentah
+            .to_ascii_lowercase()
+            .contains("anonymous")
 }
 
-/// Kirim dengan UA browser; ulangi 429 dengan backoff + `Retry-After`.
-fn kirim(http: &dyn HttpGet, req: HttpCall, tidur: &dyn Fn(u64)) -> Result<Value, HttpError> {
-    let req = req.header("user-agent", UA);
+fn adalah_kudos_upfront(status: u16, detail: &DetailError) -> bool {
+    status == 403 && detail.rc.as_deref() == Some("KudosUpfront")
+}
+
+fn status_sementara(status: u16) -> bool {
+    matches!(status, 429 | 502 | 503 | 504)
+}
+
+fn epoch_sekarang() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn cari_header<'a>(res: &'a HttpResponse, nama: &str) -> Option<&'a str> {
+    res.headers
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case(nama))
+        .map(|(_, v)| v.trim())
+}
+
+/// Hitung jeda retry dari `Retry-After` atau `X-RateLimit-Reset`, lalu ambil
+/// nilai maksimum terhadap exponential backoff `bawaan` agar `Retry-After: 1`
+/// tidak meruntuhkan backoff menjadi 1 detik terus-menerus.
+fn jeda_429_pada(res: &HttpResponse, bawaan: u64, sekarang_epoch: u64) -> u64 {
+    let dari_retry_after = cari_header(res, "retry-after")
+        .and_then(|v| v.parse::<u64>().ok())
+        .map(|detik| detik.saturating_mul(1_000));
+
+    let dari_reset = if cari_header(res, "x-ratelimit-remaining") == Some("0") {
+        cari_header(res, "x-ratelimit-reset")
+            .and_then(|v| v.parse::<u64>().ok())
+            .map(|reset| {
+                reset
+                    .saturating_sub(sekarang_epoch)
+                    .max(1)
+                    .saturating_mul(1_000)
+            })
+    } else {
+        None
+    };
+
+    let dari_header = dari_retry_after.unwrap_or(0).max(dari_reset.unwrap_or(0));
+    bawaan.max(dari_header).min(MAKS_JEDA_429_MS)
+}
+
+fn jeda_429(res: &HttpResponse, bawaan: u64) -> u64 {
+    jeda_429_pada(res, bawaan, epoch_sekarang())
+}
+
+enum HasilKirim {
+    Ok(Value),
+    KudosUpfront(String),
+}
+
+/// Kirim dengan `.terima_semua_status()`, UA browser, dan `Client-Agent`;
+/// ulangi 429 / 502-504 dengan exponential backoff + `Retry-After`.
+fn kirim_rinci(
+    http: &dyn HttpGet,
+    req: HttpCall,
+    tidur: &dyn Fn(u64),
+    anonim: bool,
+    catat_global: bool,
+) -> Result<HasilKirim, HttpError> {
+    let req = req
+        .terima_semua_status()
+        .header("user-agent", UA)
+        .header("Client-Agent", KLIEN_AGEN);
     let mut jeda = JEDA_429_MS;
     for percobaan in 1..=BATAS_429 {
         let res = http.call(&req)?;
         if res.status < 400 {
-            return Ok(res.json().unwrap_or(Value::Null));
+            return Ok(HasilKirim::Ok(res.json().unwrap_or(Value::Null)));
         }
-        let pesan = pesan_error(&res);
-        if res.status != 429 || percobaan == BATAS_429 {
-            return Err(galat(pesan));
+        let detail = urai_error(&res);
+        if adalah_kudos_upfront(res.status, &detail) {
+            return Ok(HasilKirim::KudosUpfront(detail.pesan));
         }
-        tidur(jeda_429(&res, jeda));
+        let pool_anonim = anonim && res.status == 429 && adalah_pool_anonim_penuh(&detail);
+        let batas = if pool_anonim {
+            BATAS_429_ANONIM
+        } else {
+            BATAS_429
+        };
+        if !status_sementara(res.status) || percobaan >= batas {
+            if pool_anonim {
+                return Err(galat(format!(
+                    "{} — pasang OKTZ_HORDE_KEY gratis dari https://aihorde.net/register",
+                    detail.pesan
+                )));
+            }
+            return Err(galat(detail.pesan));
+        }
+        let tunggu = jeda_429(&res, jeda);
+        if catat_global && res.status == 429 {
+            catat_jeda_global(tunggu);
+        }
+        tidur(tunggu);
         jeda = jeda.saturating_mul(2).min(MAKS_JEDA_429_MS);
     }
     Err(galat("AI Horde: terlalu banyak permintaan"))
 }
 
-/// Satu poll tiap 3 detik, maksimal 40 poll (≈120 detik).
-const JEDA_POLL_MS: u64 = 3_000;
+fn kirim(
+    http: &dyn HttpGet,
+    req: HttpCall,
+    tidur: &dyn Fn(u64),
+    anonim: bool,
+    catat_global: bool,
+) -> Result<Value, HttpError> {
+    match kirim_rinci(http, req, tidur, anonim, catat_global)? {
+        HasilKirim::Ok(v) => Ok(v),
+        HasilKirim::KudosUpfront(pesan) => Err(galat(pesan)),
+    }
+}
+
+/// Poll adaptif 3–6 detik, maksimal 40 poll (≈2–4 menit tergantung antrean).
+const JEDA_POLL_MIN_MS: u64 = 3_000;
+const JEDA_POLL_SEDANG_MS: u64 = 5_000;
+const JEDA_POLL_MAKS_MS: u64 = 6_000;
 const BATAS_POLL: u32 = 40;
+
+fn jeda_poll(cek: &Value) -> u64 {
+    match cek.get("wait_time").and_then(Value::as_u64) {
+        Some(t) if t >= 30 => JEDA_POLL_MAKS_MS,
+        Some(t) if t >= 15 => JEDA_POLL_SEDANG_MS,
+        _ => JEDA_POLL_MIN_MS,
+    }
+}
 
 /// Edit `gambar` dengan `prompt` lewat AI Horde img2img.
 pub fn img2img(http: &dyn HttpGet, gambar: &[u8], prompt: &str) -> Result<Vec<u8>, HttpError> {
-    let tidur = |ms: u64| std::thread::sleep(std::time::Duration::from_millis(ms));
-    img2img_dengan(http, gambar, prompt, &tidur, BATAS_POLL)
+    tunggu_giliran_kirim();
+    let kunci = kunci_api();
+    let tidur = |ms: u64| std::thread::sleep(Duration::from_millis(ms));
+    img2img_dengan_kunci(http, gambar, prompt, &kunci, &tidur, BATAS_POLL, true)
+}
+
+fn unduh_atau_deskep(http: &dyn HttpGet, img: &str) -> Result<Vec<u8>, HttpError> {
+    let img = img.trim();
+    if img.is_empty() {
+        return Err(galat("AI Horde: hasil gambar kosong"));
+    }
+    let hasil = if img.starts_with("https://") || img.starts_with("http://") {
+        let res = http.call(
+            &HttpCall::get(img)
+                .terima_semua_status()
+                .header("user-agent", UA),
+        )?;
+        if res.status >= 400 {
+            return Err(galat(format!(
+                "AI Horde: gagal unduh hasil R2 (HTTP {})",
+                res.status
+            )));
+        }
+        res.body.bytes().to_vec()
+    } else {
+        base64_deskep(img)
+    };
+    if hasil.is_empty() {
+        return Err(galat("AI Horde: hasil gambar kosong"));
+    }
+    oktz_plugin_api::gambar::dimensi(&hasil)
+        .map_err(|e| galat(format!("AI Horde: hasil bukan gambar: {e}")))?;
+    Ok(hasil)
 }
 
 fn ambil_hasil(
@@ -186,6 +428,8 @@ fn ambil_hasil(
     id: &str,
     tidur: &dyn Fn(u64),
     batas: u32,
+    anonim: bool,
+    catat_global: bool,
 ) -> Result<Vec<u8>, HttpError> {
     let mut selesai = false;
     for i in 0..batas {
@@ -193,16 +437,21 @@ fn ambil_hasil(
             http,
             HttpCall::get(format!("{API}/generate/check/{id}")),
             tidur,
+            anonim,
+            catat_global,
         )?;
         if cek.get("faulted").and_then(Value::as_bool) == Some(true) {
             return Err(galat("AI Horde: generasi gagal"));
+        }
+        if cek.get("is_possible").and_then(Value::as_bool) == Some(false) {
+            return Err(galat("AI Horde: tidak ada worker yang cocok"));
         }
         if cek.get("done").and_then(Value::as_bool) == Some(true) {
             selesai = true;
             break;
         }
         if i + 1 < batas {
-            tidur(JEDA_POLL_MS);
+            tidur(jeda_poll(&cek));
         }
     }
     if !selesai {
@@ -213,6 +462,8 @@ fn ambil_hasil(
         http,
         HttpCall::get(format!("{API}/generate/status/{id}")),
         tidur,
+        anonim,
+        catat_global,
     )?;
     if status.get("faulted").and_then(Value::as_bool) == Some(true) {
         return Err(galat("AI Horde: generasi gagal"));
@@ -221,35 +472,75 @@ fn ambil_hasil(
         .pointer("/generations/0/img")
         .and_then(Value::as_str)
         .unwrap_or("");
-    let hasil = base64_deskep(img);
-    if hasil.is_empty() {
-        return Err(galat("AI Horde: hasil gambar kosong"));
-    }
-    oktz_plugin_api::gambar::dimensi(&hasil)
-        .map_err(|e| galat(format!("AI Horde: hasil bukan gambar: {e}")))?;
-    Ok(hasil)
+    unduh_atau_deskep(http, img)
 }
 
-fn img2img_dengan(
-    http: &dyn HttpGet,
-    gambar: &[u8],
-    prompt: &str,
-    tidur: &dyn Fn(u64),
-    batas: u32,
-) -> Result<Vec<u8>, HttpError> {
-    let (lebar, tinggi) = ukuran(gambar)?;
+fn siapkan_payload(gambar: &[u8], prompt: &str, profil: ProfilGambar) -> Result<Value, HttpError> {
+    let (lebar, tinggi) = ukuran_dengan_batas(gambar, profil.batas_sisi)?;
     let webp = oktz_plugin_api::gambar::sharp(gambar)
         .and_then(|g| g.ubah_ukuran(lebar, tinggi).ke_webp(90))
         .map_err(|e| galat(format!("gambar: {e}")))?;
-    let badan = payload(&base64_encode(&webp), prompt, lebar, tinggi);
-    let res = kirim(
+    Ok(payload_dengan_profil(
+        &base64_encode(&webp),
+        prompt,
+        lebar,
+        tinggi,
+        profil,
+    ))
+}
+
+fn kirim_job(
+    http: &dyn HttpGet,
+    gambar: &[u8],
+    prompt: &str,
+    kunci: &str,
+    tidur: &dyn Fn(u64),
+    catat_global: bool,
+) -> Result<Value, HttpError> {
+    let anonim = adalah_anonim(kunci);
+    let profil_awal = if anonim { PROFIL_HEMAT } else { PROFIL_STANDAR };
+    let badan = siapkan_payload(gambar, prompt, profil_awal)?;
+    match kirim_rinci(
         http,
         HttpCall::post(format!("{API}/generate/async"))
-            .header("apikey", kunci_api())
-            .header("Client-Agent", KLIEN_AGEN)
+            .header("apikey", kunci)
             .json(&badan),
         tidur,
-    )?;
+        anonim,
+        catat_global,
+    )? {
+        HasilKirim::Ok(v) => Ok(v),
+        HasilKirim::KudosUpfront(pesan) => {
+            if profil_awal == PROFIL_HEMAT {
+                return Err(galat(pesan));
+            }
+            // Akun pribadi baru dengan 0 kudos: turunkan otomatis ke profil
+            // gratis (<=512px, 25 steps, shared=true) lalu coba sekali lagi.
+            let badan_hemat = siapkan_payload(gambar, prompt, PROFIL_HEMAT)?;
+            kirim(
+                http,
+                HttpCall::post(format!("{API}/generate/async"))
+                    .header("apikey", kunci)
+                    .json(&badan_hemat),
+                tidur,
+                anonim,
+                catat_global,
+            )
+        }
+    }
+}
+
+fn img2img_dengan_kunci(
+    http: &dyn HttpGet,
+    gambar: &[u8],
+    prompt: &str,
+    kunci: &str,
+    tidur: &dyn Fn(u64),
+    batas: u32,
+    catat_global: bool,
+) -> Result<Vec<u8>, HttpError> {
+    let anonim = adalah_anonim(kunci);
+    let res = kirim_job(http, gambar, prompt, kunci, tidur, catat_global)?;
     let id = res
         .get("id")
         .and_then(Value::as_str)
@@ -259,17 +550,39 @@ fn img2img_dengan(
 
     // Job yang sudah masuk antrean harus dibatalkan pada SEMUA jalur error,
     // bukan hanya saat waktu habis: kalau tidak, slot antrean + kudos hangus.
-    let hasil = ambil_hasil(http, &id, tidur, batas);
+    let hasil = ambil_hasil(http, &id, tidur, batas, anonim, catat_global);
     if hasil.is_err() {
         let _ = http.call(
             &HttpCall::new(
                 oktz_plugin_api::HttpMethod::Delete,
                 format!("{API}/generate/status/{id}"),
             )
+            .terima_semua_status()
+            .header("apikey", kunci)
+            .header("Client-Agent", KLIEN_AGEN)
             .header("user-agent", UA),
         );
     }
     hasil
+}
+
+#[cfg(test)]
+fn img2img_dengan(
+    http: &dyn HttpGet,
+    gambar: &[u8],
+    prompt: &str,
+    tidur: &dyn Fn(u64),
+    batas: u32,
+) -> Result<Vec<u8>, HttpError> {
+    img2img_dengan_kunci(
+        http,
+        gambar,
+        prompt,
+        "kunci-pribadi-uji",
+        tidur,
+        batas,
+        false,
+    )
 }
 
 #[cfg(test)]
@@ -324,24 +637,30 @@ mod tests {
         assert_eq!(p["censor_nsfw"], false);
     }
 
-    /// `(method url, headers, body)` tiap request.
-    type Request = (String, Vec<(String, String)>, String);
+    /// `(method url, headers, body, terima_semua_status)` tiap request.
+    type Request = (String, Vec<(String, String)>, String, bool);
+    /// `(status, body, headers)` balasan stub.
+    type BalasanStub = (u16, Vec<u8>, Vec<(String, String)>);
 
     #[derive(Debug)]
     struct Stub {
-        balasan: Mutex<std::collections::VecDeque<(u16, String)>>,
+        balasan: Mutex<std::collections::VecDeque<BalasanStub>>,
         seen: Mutex<Vec<Request>>,
     }
 
     impl Stub {
         fn urutan(daftar: Vec<(u16, &str)>) -> Arc<Stub> {
+            Self::urutan_lengkap(
+                daftar
+                    .into_iter()
+                    .map(|(s, t)| (s, t.as_bytes().to_vec(), Vec::new()))
+                    .collect(),
+            )
+        }
+
+        fn urutan_lengkap(daftar: Vec<BalasanStub>) -> Arc<Stub> {
             Arc::new(Stub {
-                balasan: Mutex::new(
-                    daftar
-                        .into_iter()
-                        .map(|(s, t)| (s, t.to_string()))
-                        .collect(),
-                ),
+                balasan: Mutex::new(daftar.into_iter().collect()),
                 seen: Mutex::new(Vec::new()),
             })
         }
@@ -358,20 +677,25 @@ mod tests {
                 format!("{} {}", req.method.as_str(), req.url),
                 req.headers.clone(),
                 body,
+                req.terima_semua_status,
             ));
-            let (status, teks) = self
-                .balasan
-                .lock()
-                .unwrap()
-                .pop_front()
-                .unwrap_or((500, "{}".to_string()));
+            let (status, data, headers) = self.balasan.lock().unwrap().pop_front().unwrap_or((
+                500,
+                b"{}".to_vec(),
+                Vec::new(),
+            ));
+            // Meniru `UreqHttp::guard`: status >= 400 jadi Err kalau lupa
+            // `.terima_semua_status()`.
+            if !req.terima_semua_status && status >= 400 {
+                return Err(galat(format!("HTTP {status}")));
+            }
             Ok(HttpResponse {
                 status,
                 body: HttpBody::Bytes {
-                    data: Arc::from(teks.into_bytes()),
+                    data: Arc::from(data),
                     mimetype: None,
                 },
-                headers: Vec::new(),
+                headers,
             })
         }
         fn get(&self, _: &str) -> Result<HttpResponse, HttpError> {
@@ -409,6 +733,16 @@ mod tests {
         assert_eq!(hasil, gambar_uji());
         let seen = http.seen.lock().unwrap();
         assert_eq!(seen.len(), 3, "{seen:?}");
+        assert!(
+            seen.iter().all(|(_, _, _, semua)| *semua),
+            "semua request harus memakai terima_semua_status"
+        );
+        assert!(
+            seen.iter().all(|(_, h, _, _)| h
+                .iter()
+                .any(|(k, _)| k.eq_ignore_ascii_case("client-agent"))),
+            "semua request Horde harus mengirim Client-Agent"
+        );
         assert!(seen[0].0.contains("/generate/async"), "{}", seen[0].0);
         assert!(
             seen[0]
@@ -420,8 +754,29 @@ mod tests {
         );
         assert!(seen[0].2.contains("\"source_processing\":\"img2img\""));
         assert!(seen[0].2.contains("\"source_image\""));
+        assert!(seen[0].2.contains("\"r2\":true"));
         assert!(seen[1].0.contains("/generate/check/abc"));
         assert!(seen[2].0.contains("/generate/status/abc"));
+    }
+
+    #[test]
+    fn img2img_mengunduh_hasil_url_r2() {
+        let http = Stub::urutan_lengkap(vec![
+            (200, br#"{"id":"abc"}"#.to_vec(), Vec::new()),
+            (200, br#"{"done":true}"#.to_vec(), Vec::new()),
+            (
+                200,
+                br#"{"generations":[{"img":"https://r2.aihorde.net/hasil.png"}]}"#.to_vec(),
+                Vec::new(),
+            ),
+            (200, gambar_uji(), Vec::new()),
+        ]);
+        let hasil = img2img_dengan(&*http, &gambar_uji(), "anime", &tanpa_tidur, 5).unwrap();
+        assert_eq!(hasil, gambar_uji());
+        let seen = http.seen.lock().unwrap();
+        assert_eq!(seen.len(), 4, "{seen:?}");
+        assert_eq!(seen[3].0, "GET https://r2.aihorde.net/hasil.png");
+        assert!(seen[3].3, "unduh R2 harus memakai terima_semua_status");
     }
 
     #[test]
@@ -472,20 +827,111 @@ mod tests {
     }
 
     #[test]
-    fn jeda_429_hormati_retry_after_dan_dibatasi() {
-        let res = |retry: Option<&str>| HttpResponse {
+    fn retry_503_sementara_lalu_sukses() {
+        let balasan = format!(r#"{{"generations":[{{"img":"{PNG_B64}"}}]}}"#);
+        let http = Stub::urutan(vec![
+            (503, "{}"),
+            (200, r#"{"id":"abc"}"#),
+            (200, r#"{"done":true}"#),
+            (200, &balasan),
+        ]);
+        let hasil = img2img_dengan(&*http, &gambar_uji(), "anime", &tanpa_tidur, 5).unwrap();
+        assert_eq!(hasil, gambar_uji());
+    }
+
+    #[test]
+    fn pool_anonim_penuh_berhenti_cepat_dengan_petunjuk_kunci() {
+        let pesan = r#"{"message":"Too many anonymous requests on using the AI Horde currently (702/500).","rc":"TooManyPrompts"}"#;
+        let http = Stub::urutan(vec![(429, pesan), (429, pesan), (429, pesan)]);
+        let err = img2img_dengan_kunci(
+            &*http,
+            &gambar_uji(),
+            "anime",
+            KUNCI_ANONIM,
+            &tanpa_tidur,
+            3,
+            false,
+        )
+        .unwrap_err();
+        assert_eq!(
+            http.seen.lock().unwrap().len(),
+            BATAS_429_ANONIM as usize,
+            "pool anonim penuh tidak boleh retry sampai BATAS_429"
+        );
+        assert!(err.message.contains("OKTZ_HORDE_KEY"), "{}", err.message);
+        assert!(err.message.contains("TooManyPrompts"), "{}", err.message);
+    }
+
+    #[test]
+    fn kudos_upfront_turun_otomatis_ke_profil_hemat() {
+        let balasan = format!(r#"{{"generations":[{{"img":"{PNG_B64}"}}]}}"#);
+        let http = Stub::urutan(vec![
+            (
+                403,
+                r#"{"message":"Need kudos upfront","rc":"KudosUpfront"}"#,
+            ),
+            (200, r#"{"id":"abc"}"#),
+            (200, r#"{"done":true}"#),
+            (200, &balasan),
+        ]);
+        let hasil = img2img_dengan(&*http, &gambar_uji(), "anime", &tanpa_tidur, 5).unwrap();
+        assert_eq!(hasil, gambar_uji());
+        let seen = http.seen.lock().unwrap();
+        assert_eq!(seen.len(), 4, "{seen:?}");
+        let body_awal: Value = serde_json::from_str(&seen[0].2).unwrap();
+        let body_hemat: Value = serde_json::from_str(&seen[1].2).unwrap();
+        assert_eq!(body_awal["params"]["steps"], 30);
+        assert_eq!(body_awal["shared"], false);
+        assert_eq!(body_hemat["params"]["steps"], 25);
+        assert_eq!(body_hemat["shared"], true);
+    }
+
+    #[test]
+    fn jeda_429_hormati_retry_after_dan_tidak_turun_di_bawah_backoff() {
+        let res = |headers: Vec<(&str, &str)>| HttpResponse {
             status: 429,
             body: HttpBody::Bytes {
                 data: Arc::from(&b"{}"[..]),
                 mimetype: None,
             },
-            headers: retry
-                .map(|v| vec![("Retry-After".to_string(), v.to_string())])
-                .unwrap_or_default(),
+            headers: headers
+                .into_iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
         };
-        assert_eq!(jeda_429(&res(None), 2_000), 2_000);
-        assert_eq!(jeda_429(&res(Some("7")), 2_000), 7_000);
-        assert_eq!(jeda_429(&res(Some("9999")), 2_000), MAKS_JEDA_429_MS);
+        assert_eq!(jeda_429_pada(&res(vec![]), 2_000, 1_000), 2_000);
+        // `Retry-After: 1` tidak boleh mengecilkan exponential backoff 4_000ms.
+        assert_eq!(
+            jeda_429_pada(&res(vec![("Retry-After", "1")]), 4_000, 1_000),
+            4_000
+        );
+        assert_eq!(
+            jeda_429_pada(&res(vec![("Retry-After", "7")]), 2_000, 1_000),
+            7_000
+        );
+        assert_eq!(
+            jeda_429_pada(&res(vec![("Retry-After", "9999")]), 2_000, 1_000),
+            MAKS_JEDA_429_MS
+        );
+        assert_eq!(
+            jeda_429_pada(
+                &res(vec![
+                    ("X-RateLimit-Remaining", "0"),
+                    ("X-RateLimit-Reset", "1009"),
+                ]),
+                2_000,
+                1_000,
+            ),
+            9_000
+        );
+    }
+
+    #[test]
+    fn jeda_poll_adaptif_mengikuti_wait_time() {
+        assert_eq!(jeda_poll(&json!({})), JEDA_POLL_MIN_MS);
+        assert_eq!(jeda_poll(&json!({"wait_time": 10})), JEDA_POLL_MIN_MS);
+        assert_eq!(jeda_poll(&json!({"wait_time": 20})), JEDA_POLL_SEDANG_MS);
+        assert_eq!(jeda_poll(&json!({"wait_time": 45})), JEDA_POLL_MAKS_MS);
     }
 
     #[test]
@@ -502,10 +948,26 @@ mod tests {
         assert!(img2img_dengan(&*http, &gambar_uji(), "x", &tanpa_tidur, 3).is_err());
         let seen = http.seen.lock().unwrap();
         assert!(
-            seen.iter()
-                .any(|(m, _, _)| m.starts_with("DELETE") && m.contains("/generate/status/abc")),
+            seen.iter().any(|(m, h, _, semua)| m.starts_with("DELETE")
+                && m.contains("/generate/status/abc")
+                && *semua
+                && h.iter()
+                    .any(|(k, _)| k.eq_ignore_ascii_case("client-agent"))),
             "{seen:?}"
         );
+    }
+
+    #[test]
+    fn is_possible_false_membatalkan_segera() {
+        let http = Stub::urutan(vec![
+            (200, r#"{"id":"abc"}"#),
+            (200, r#"{"done":false,"is_possible":false}"#),
+        ]);
+        let err = img2img_dengan(&*http, &gambar_uji(), "x", &tanpa_tidur, 10).unwrap_err();
+        assert!(err.message.contains("worker"), "{}", err.message);
+        let seen = http.seen.lock().unwrap();
+        assert_eq!(seen.len(), 3, "async + 1 check + DELETE: {seen:?}");
+        assert!(seen[2].0.starts_with("DELETE"));
     }
 
     #[test]
@@ -561,7 +1023,7 @@ mod tests {
         let seen = http.seen.lock().unwrap();
         assert!(
             seen.iter()
-                .any(|(m, _, _)| m.starts_with("DELETE") && m.contains("/generate/status/abc")),
+                .any(|(m, _, _, _)| m.starts_with("DELETE") && m.contains("/generate/status/abc")),
             "{seen:?}"
         );
     }
