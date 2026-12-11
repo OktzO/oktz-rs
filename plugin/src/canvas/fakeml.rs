@@ -425,7 +425,7 @@ pub(crate) fn bantuan(prefix: &str) -> String {
 /// API canvas; `encodeURIComponent` untuk kedua parameter.
 fn api_url(avatar: &str, nickname: &str) -> String {
     format!(
-        "https://api.nexray.web.id/maker/fakelobyml?avatar={}&nickname={}",
+        "https://api.nexray.eu.cc/maker/fakelobyml?avatar={}&nickname={}",
         encode_uri_component(avatar),
         encode_uri_component(nickname)
     )
@@ -1105,7 +1105,7 @@ mod tests {
     fn api_url_mengenkode_avatar_dan_nama() {
         assert_eq!(
             api_url("https://a.example/b.jpg?x=1", "Misaki A"),
-            "https://api.nexray.web.id/maker/fakelobyml?avatar=https%3A%2F%2Fa.example%2Fb.jpg%3Fx%3D1&nickname=Misaki%20A"
+            "https://api.nexray.eu.cc/maker/fakelobyml?avatar=https%3A%2F%2Fa.example%2Fb.jpg%3Fx%3D1&nickname=Misaki%20A"
         );
     }
 }

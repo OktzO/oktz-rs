@@ -1,47 +1,26 @@
-//! Cari artwork di Pixiv lewat `api.neoxr.eu`.
-//!
-//! `Keterbatasan:` `config.APIkey?.neoxr` tidak ada di `Ctx`, jadi kunci dikunci `""` —
-//! pola `search::android1` dan `search::mangatoon`. Query `apikey=` tetap dikirim apa
-//! adanya, sama seperti `|| ''` di versi awal.
+//! Cari artwork di Pixiv lewat endpoint pencarian publik `pixiv.net`.
 //!
 //! `Keterbatasan:` `contextInfo.forwardedNewsletterMessageInfo` + `sock.sendMessage` tidak
-//! ada padanannya di `Reply`; yang dikirim hanya teks caption-nya. `config.saluran` /
-//! `config.bot.name` juga tidak ada di `Ctx`, dan tanpa newsletter info nilainya juga tidak
-//! terpakai.
-//!
-//! `Keterbatasan:` `error.response?.status === 403` tidak bisa dibedakan: `HttpError` hanya
-//! membawa `message`, bukan status. Cabang 403 karena itu tidak terjangkau; teksnya tetap
-//! ditulis sebagai fungsi murni.
+//! ada padanannya di `Reply`; yang dikirim hanya teks caption-nya.
 
 #![allow(clippy::unnecessary_map_or)]
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 use serde_json::Value;
 
-use crate::common::js_truthy;
 use crate::tools::phisingataubukan::encode_uri_component;
 
-/// `config.APIkey?.neoxr || ''`.
-const NEOXR_APIKEY: &str = "";
+const PIXIV_SEARCH: &str = "https://www.pixiv.net/ajax/search/artworks";
 
 /// Guard kata kunci kosong.
 pub(crate) fn butuh_query() -> String {
     "❌ *Masukkan kata kunci pencarian!*\n\n> Contoh: .pixiv rem".to_string()
 }
 
-/// Khusus status 403. Tidak terjangkau tanpa status
-/// `HttpError`.
-#[allow(dead_code)]
-pub(crate) fn api_key_tidak_valid() -> String {
-    "❌ *API Key tidak valid atau limit tercapai*".to_string()
-}
-
-/// Endpoint + kunci.
+/// Endpoint pencarian publik Pixiv.
 pub(crate) fn api_url(query: &str) -> String {
-    format!(
-        "https://api.neoxr.eu/api/pixiv-search?q={}&apikey={NEOXR_APIKEY}",
-        encode_uri_component(query)
-    )
+    let q = encode_uri_component(query);
+    format!("{PIXIV_SEARCH}/{q}?word={q}&order=date_d&mode=all&p=1&s_mode=s_tag&type=all&lang=en")
 }
 
 /// `${value}` di versi awal.
@@ -54,12 +33,22 @@ fn interp(value: Option<&Value>) -> String {
     }
 }
 
-/// `data.data.slice(0, 10)`.
+/// `body.illustManga.data.slice(0, 10)`.
 pub(crate) fn artworks(data: &Value) -> Vec<Value> {
-    data.get("data")
+    data.get("body")
+        .and_then(|b| b.get("illustManga"))
+        .and_then(|m| m.get("data"))
         .and_then(Value::as_array)
         .map(|a| a.iter().take(10).cloned().collect())
         .unwrap_or_default()
+}
+
+/// Halaman artwork; item pencarian hanya membawa `id`.
+fn artwork_url(art: &Value) -> String {
+    match art.get("id").and_then(Value::as_str) {
+        Some(id) => format!("https://www.pixiv.net/artworks/{id}"),
+        None => interp(art.get("url")),
+    }
 }
 
 /// Caption. Label AI dan NSFW menempel ke judul tanpa spasi,
@@ -89,7 +78,7 @@ pub(crate) fn caption(results: &[Value], query: &str) -> String {
             interp(art.get("width")),
             interp(art.get("height")),
             interp(art.get("pageCount")),
-            interp(art.get("url"))
+            artwork_url(art)
         ));
     }
     cap.push_str("> 🎨 Powered by Pixiv");
@@ -117,11 +106,9 @@ fn number_at_least_one(value: Option<&Value>) -> bool {
     n.is_finite() && n > 0.0
 }
 
-/// `!data.status || !data.data || data.data.length === 0`.
+/// `data.error !== false` atau tidak ada artwork.
 pub(crate) fn kosong(data: &Value) -> bool {
-    !js_truthy(data.get("status"))
-        || data.get("data").map_or(true, |d| !js_truthy(Some(d)))
-        || artworks(data).is_empty()
+    data.get("error").and_then(Value::as_bool) != Some(false) || artworks(data).is_empty()
 }
 
 #[plugin(
@@ -299,9 +286,11 @@ mod tests {
     #[test]
     fn a_hit_uses_the_artist_palette_reaction() {
         let http = Stub::with(serde_json::json!({
-            "status": true,
-            "data": [ { "title": "Fanart", "userName": "Seniman", "width": 1000,
-                        "height": 1500, "pageCount": 2, "url": "https://p/1" } ],
+            "error": false,
+            "body": { "illustManga": { "data": [
+                { "id": "1", "title": "Fanart", "userName": "Seniman", "width": 1000,
+                  "height": 1500, "pageCount": 2 },
+            ] } },
         }));
         let r = run(http.clone(), "rem");
         let t = text_of(&r);
@@ -312,27 +301,27 @@ mod tests {
         );
         assert!(
             t.contains(
-                "*1.* Fanart\n   👤 Seniman\n   📐 1000x1500 • 📄 2 page\n   🔗 https://p/1\n\n"
+                "*1.* Fanart\n   👤 Seniman\n   📐 1000x1500 • 📄 2 page\n   🔗 https://www.pixiv.net/artworks/1\n\n"
             ),
             "{t}"
         );
         assert!(t.ends_with("> 🎨 Powered by Pixiv"), "{t}");
         assert_eq!(
             http.seen.lock().unwrap()[0],
-            "https://api.neoxr.eu/api/pixiv-search?q=rem&apikey="
+            "https://www.pixiv.net/ajax/search/artworks/rem?word=rem&order=date_d&mode=all&p=1&s_mode=s_tag&type=all&lang=en"
         );
     }
 
     #[test]
     fn ai_and_nsfw_badges_attach_without_a_space() {
         let body = serde_json::json!({
-            "status": true,
-            "data": [
-                { "title": "AI", "aiType": 2, "xRestrict": 1 },
-                { "title": "AI saja", "aiType": 2, "xRestrict": 0 },
-                { "title": "NSFW saja", "xRestrict": 3 },
-                { "title": "Bersih", "xRestrict": 0 },
-            ],
+            "error": false,
+            "body": { "illustManga": { "data": [
+                { "id": "1", "title": "AI", "aiType": 2, "xRestrict": 1 },
+                { "id": "2", "title": "AI saja", "aiType": 2, "xRestrict": 0 },
+                { "id": "3", "title": "NSFW saja", "xRestrict": 3 },
+                { "id": "4", "title": "Bersih", "xRestrict": 0 },
+            ] } },
         });
         let t = caption(&artworks(&body), "q");
         assert!(t.contains("*1.* AI 🤖 🔞\n"), "{t}");
@@ -344,9 +333,10 @@ mod tests {
     #[test]
     fn only_ten_artworks_are_listed() {
         let data: Vec<Value> = (0..13)
-            .map(|i| serde_json::json!({ "title": format!("Art {i}"), "url": format!("https://p/{i}") }))
+            .map(|i| serde_json::json!({ "id": i.to_string(), "title": format!("Art {i}") }))
             .collect();
-        let body = serde_json::json!({ "status": true, "data": data });
+        let body =
+            serde_json::json!({ "error": false, "body": { "illustManga": { "data": data } } });
         let t = caption(&artworks(&body), "q");
         assert!(t.contains("📊 *ʜᴀsɪʟ:* 10 artwork\n"), "{t}");
         assert!(t.contains("*10.* Art 9\n"), "{t}");
@@ -356,9 +346,9 @@ mod tests {
     #[test]
     fn every_empty_or_broken_shape_reports_no_result() {
         for body in [
-            serde_json::json!({ "status": false, "data": [ { "title": "x" } ] }),
-            serde_json::json!({ "status": true, "data": [] }),
-            serde_json::json!({ "status": true }),
+            serde_json::json!({ "error": true, "message": "Invalid request." }),
+            serde_json::json!({ "error": false, "body": { "illustManga": { "data": [] } } }),
+            serde_json::json!({ "error": false }),
             serde_json::json!({}),
             serde_json::json!(null),
             serde_json::json!("bukan json"),
@@ -385,18 +375,12 @@ mod tests {
     }
 
     #[test]
-    fn the_403_text_exists_even_though_the_branch_is_unreachable() {
-        assert_eq!(
-            api_key_tidak_valid(),
-            "❌ *API Key tidak valid atau limit tercapai*"
-        );
-    }
-
-    #[test]
     fn odd_and_very_long_queries_do_not_panic() {
         for input in ["<b>", "a|b", "🎨", "'\"", "a\u{202e}b", "%zz"] {
             let r = run(
-                Stub::with(serde_json::json!({ "status": true, "data": [] })),
+                Stub::with(
+                    serde_json::json!({ "error": false, "body": { "illustManga": { "data": [] } } }),
+                ),
                 input,
             );
             assert!(text_of(&r).contains("Tidak ditemukan"), "input {input:?}");
@@ -411,7 +395,8 @@ mod tests {
 
     #[test]
     fn missing_artwork_fields_print_a_dash() {
-        let body = serde_json::json!({ "status": true, "data": [ {} ] });
+        let body =
+            serde_json::json!({ "error": false, "body": { "illustManga": { "data": [ {} ] } } });
         let t = caption(&artworks(&body), "q");
         assert!(t.contains("*1.* -\n   👤 -\n   📐 -x-"), "{t}");
     }

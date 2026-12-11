@@ -414,7 +414,7 @@ fn unduh_izuka(http: &dyn HttpGet, kanonik: &str) -> Result<AudioDownload, ()> {
 /// dibuka [`normalize`], jadi di sini cukup status + `result.url`.
 fn unduh_nexray(http: &dyn HttpGet, kanonik: &str) -> Result<AudioDownload, ()> {
     let target = format!(
-        "https://api.nexray.web.id/api/downloader/ytmp3?url={}",
+        "https://api.nexray.eu.cc/downloader/ytmp3?url={}",
         query_encode(kanonik)
     );
     let respons = http
@@ -436,6 +436,28 @@ fn unduh_nexray(http: &dyn HttpGet, kanonik: &str) -> Result<AudioDownload, ()> 
         return Err(());
     }
     normalize(result)
+}
+
+/// SaveTube (`playytmp3::savetube_download`) — `/v2/info` + `/download`
+/// menghasilkan URL mp3 publik `cdn*.savetube.vip`, biasanya < 2 dtk.
+fn unduh_savetube(http: &dyn HttpGet, kanonik: &str) -> Result<AudioDownload, ()> {
+    let v = oktz_scraper::playytmp3::savetube_download(http, kanonik, "128").map_err(|_| ())?;
+    let url = v
+        .get("downloadUrl")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|u| is_http_url(u))
+        .ok_or(())?
+        .to_string();
+    Ok(AudioDownload {
+        title: v
+            .get("title")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
+        format: "mp3".to_string(),
+        url,
+    })
 }
 
 /// Backend `ytdl-native` — scraper lokal `d.ymcdn.org` (`ytdl.rs`).
@@ -467,6 +489,10 @@ pub(crate) fn unduh_langsung(ctx: &Ctx, url: &str) -> Result<AudioDownload, ()> 
 
 type BackendMp3 = fn(&dyn HttpGet, &str) -> Result<AudioDownload, ()>;
 
+fn backend_mp3() -> [BackendMp3; 4] {
+    [unduh_savetube, unduh_ytdl, unduh_izuka, unduh_nexray]
+}
+
 /// `getAudioDownload` + resolver `resolve("youtube")` —
 /// backend mp3: player InnerTube → `ytdl-native` (lokal) → `izuka` →
 /// `nexray`. Keempatnya jalan paralel thread terpisah, yang pertama sukses
@@ -478,7 +504,7 @@ pub(crate) fn unduh_audio(ctx: &Ctx, url: &str) -> Result<AudioDownload, ()> {
     let kanonik = kanonik(url)?;
     let http = ctx.http.clone();
     let (tx, rx) = std::sync::mpsc::channel();
-    let backend: [BackendMp3; 3] = [unduh_ytdl, unduh_izuka, unduh_nexray];
+    let backend = backend_mp3();
     let total = backend.len() + 1;
     let tx_langsung = tx.clone();
     let ctx_langsung = ctx.clone();
@@ -633,6 +659,50 @@ pub(crate) fn unduh_bytes(ctx: &Ctx, url: &str) -> Result<Vec<u8>, ()> {
     (!data.is_empty()).then_some(data).ok_or(())
 }
 
+/// Backend + unduhan bytes dalam satu balapan: backend yang URL-nya benar-benar
+/// bisa diunduh yang menang. Aggregator kadang memberi URL mati/terikat IP,
+/// jadi validasi harus terjadi sebelum hasilnya dipakai.
+pub(crate) fn unduh_audio_bytes(ctx: &Ctx, url: &str) -> Result<(Vec<u8>, String), ()> {
+    let kanonik = kanonik(url)?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let total = backend_mp3().len() + 1;
+
+    let tx_direct = tx.clone();
+    let ctx_direct = ctx.clone();
+    let url_direct = url.to_string();
+    std::thread::spawn(move || {
+        let hasil = unduh_langsung(&ctx_direct, &url_direct)
+            .and_then(|audio| unduh_bytes(&ctx_direct, &audio.url).map(|b| (b, audio.format)));
+        let _ = tx_direct.send(hasil);
+    });
+
+    for f in backend_mp3() {
+        let tx = tx.clone();
+        let ctx = ctx.clone();
+        let kanonik = kanonik.clone();
+        std::thread::spawn(move || {
+            let hasil = f(ctx.http.as_ref(), &kanonik)
+                .and_then(|audio| unduh_bytes(&ctx, &audio.url).map(|b| (b, audio.format)));
+            let _ = tx.send(hasil);
+        });
+    }
+    drop(tx);
+
+    let mut gagal = 0;
+    while let Ok(hasil) = rx.recv() {
+        match hasil {
+            Ok((data, format)) => return Ok((data, mimetype_for(&format))),
+            Err(()) => {
+                gagal += 1;
+                if gagal == total {
+                    break;
+                }
+            }
+        }
+    }
+    Err(())
+}
+
 fn format_dari_magic(data: &[u8]) -> &'static str {
     if data.starts_with(b"ID3") || (data.len() >= 2 && data[0] == 0xff && data[1] & 0xe0 == 0xe0) {
         "mp3"
@@ -719,21 +789,10 @@ pub fn ytmp3(ctx: Ctx) -> Reply {
         return Reply::text(BUKAN_YOUTUBE);
     }
 
-    match unduh_audio(&ctx, url) {
-        Ok(audio) => match unduh_bytes(&ctx, &audio.url) {
-            Ok(data) => Reply::audio(Ms::bytes(data).with_mimetype(mimetype_for(&audio.format)))
-                .with_reaction("✅"),
-            Err(()) => match unduh_audio_ytdlp(url) {
-                Ok((data, format)) => {
-                    Reply::audio(Ms::bytes(data).with_mimetype(mimetype_for(&format)))
-                        .with_reaction("✅")
-                }
-                Err(e) => {
-                    tracing::warn!(url = %audio.url, error = %e, "ytmp3: unduh bytes audio gagal");
-                    Reply::text(GAGAL).with_reaction("❌")
-                }
-            },
-        },
+    match unduh_audio_bytes(&ctx, url) {
+        Ok((data, mimetype)) => {
+            Reply::audio(Ms::bytes(data).with_mimetype(mimetype)).with_reaction("✅")
+        }
         Err(()) => match unduh_audio_ytdlp(url) {
             Ok((data, format)) => {
                 Reply::audio(Ms::bytes(data).with_mimetype(mimetype_for(&format)))
@@ -757,7 +816,7 @@ mod tests {
     struct Stub {
         /// Respons per-backend dicocokkan dari potongan URL: backend `ytdl`
         /// di `d.ymcdn.org`, `izuka` di `my.izuka-api.xyz`, `nexray`
-        /// `api.nexray.web.id`. `None` = transport error.
+        /// `api.nexray.eu.cc`. `None` = transport error.
         per_backend: Vec<(&'static str, Option<Value>)>,
         seen: Mutex<Vec<String>>,
     }
@@ -951,7 +1010,7 @@ mod tests {
         let seen = http.seen.lock().unwrap().clone();
         assert!(
             seen.iter()
-                .any(|u| u.contains("api.nexray.web.id/api/downloader/ytmp3")),
+                .any(|u| u.contains("api.nexray.eu.cc/downloader/ytmp3")),
             "nexray dihubungi: {seen:?}"
         );
     }

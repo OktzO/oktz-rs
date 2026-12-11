@@ -1,17 +1,13 @@
 //! Cari gambar Pinterest dan kirimnya sebagai album.
 //!
-//! `Keterbatasan:` album `albumMessage` + `messageContextInfo.messageSecret` +
-//! `sock.relayMessage` + `sock.waUploadToServer` tidak punya padanan di `Reply`, jadi yang
-//! dikirim adalah fallback versi awal-nya sendiri lewat `Reply::sequence` berisi
-//! `Reply::image` ber-URL. Tiap gambar tetap diunduh dulu dengan header `Referer` dan
-//! ambang 1000 byte, persis versi awal: yang lolos ambanglah yang masuk daftar kirim.
+//! Pencarian memakai route `/search/pinterest` di `apiii-xrina.my.id`; unduhan
+//! gambar tetap memakai header `Referer` dan ambang 1000 byte sebelum masuk daftar kirim.
 
 use oktz_plugin_api::{Ctx, HttpCall, HttpGet, MediaSource, Reply, plugin};
 
-/// Backend `nexray`
-/// (`aggregator.hit("nexrayWeb", "/api/search/pinterest", …)`; base
-///
-pub(crate) const ENDPOINT: &str = "https://api.nexray.web.id/api/search/pinterest";
+/// Backend pencarian Pinterest.
+#[cfg(test)]
+pub(crate) const ENDPOINT: &str = "https://apiii-xrina.my.id/search/pinterest";
 
 /// Kartu pakai.
 pub(crate) fn help(prefix: &str) -> String {
@@ -40,83 +36,9 @@ pub(crate) fn download_request(url: &str) -> HttpCall {
         .with_timeout(15_000)
 }
 
-/// `data?.pins ?? []` → `pin?.image` → `filter(Boolean)` → `slice(0, 10)`
-///
-pub(crate) fn pick_images(pins: &[serde_json::Value]) -> Vec<String> {
-    pins.iter()
-        .filter_map(|p| p.get("image"))
-        .filter_map(|v| v.as_str())
-        .filter(|s| !s.is_empty())
-        .take(10)
-        .map(str::to_string)
-        .collect()
-}
-
-/// `pinCari` — `image || images_url`
-/// yang diawali `https?://`; yang lain dibuang menjadi `None`.
-fn pin_cari(entri: &serde_json::Value) -> Option<serde_json::Value> {
-    fn teks<'a>(v: Option<&'a serde_json::Value>) -> &'a str {
-        v.and_then(serde_json::Value::as_str).unwrap_or("").trim()
-    }
-    let image = teks(entri.get("image"));
-    let image = if image.is_empty() {
-        teks(entri.get("images_url"))
-    } else {
-        image
-    };
-    if !(image.starts_with("http://") || image.starts_with("https://")) {
-        return None;
-    }
-    Some(serde_json::json!({ "image": image }))
-}
-
-/// `normalize` cabang pencarian + `isiAmplop`
-/// (`:160-171`): `status: false` melempar; `result` array
-/// `result.pins` array dipetakan lewat [`pin_cari`]. Bentuk lain (unduhan)
-/// tidak punya `pins`, jadi `Err` — persis `normalize` yang melempar
-/// bentuk tak dikenal.
-pub(crate) fn normalize(body: &serde_json::Value) -> Result<Vec<serde_json::Value>, ()> {
-    if body.get("status").and_then(serde_json::Value::as_bool) != Some(true) {
-        return Err(());
-    }
-    let result = body.get("result").filter(|r| !r.is_null()).ok_or(())?;
-    let daftar = if let Some(a) = result.as_array() {
-        a.clone()
-    } else if let Some(a) = result.get("pins").and_then(serde_json::Value::as_array) {
-        a.clone()
-    } else {
-        return Err(());
-    };
-    Ok(daftar.iter().filter_map(pin_cari).collect())
-}
-
-/// `resolver.resolve("pinterest", { q })` lewat backend `nexray`
-/// : `GET {ENDPOINT}?q=…`. `Err` = melempar,
-/// seperti `normalize` yang melempar sebelum plugin menyentuh hasilnya.
-/// Param di-encode seperti `axios` (`URLSearchParams`): spasi jadi `+`,
-/// byte non-ASCII jadi `%XX` uppercase.
-pub(crate) fn resolve_pinterest(
-    query: &str,
-    http: &dyn HttpGet,
-) -> Result<Vec<serde_json::Value>, ()> {
-    let target = format!("{ENDPOINT}?q={}", encode(query));
-    let body = http.get(&target).ok().and_then(|r| r.json()).ok_or(())?;
-    normalize(&body)
-}
-
-/// `URLSearchParams.set` — sama polanya dengan `search::applemusic::encode`.
-fn encode(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len());
-    for b in raw.as_bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'*' | b'-' | b'.' | b'_' => {
-                out.push(*b as char);
-            }
-            b' ' => out.push('+'),
-            _ => out.push_str(&format!("%{b:02X}")),
-        }
-    }
-    out
+/// `GET {ENDPOINT}?q=…&limit=10` lewat scraper `rinn`.
+pub(crate) fn resolve_pinterest(query: &str, http: &dyn HttpGet) -> Result<Vec<String>, ()> {
+    oktz_scraper::rinn::pinterest(http, query, 10).map_err(|_| ())
 }
 
 #[plugin(
@@ -145,8 +67,7 @@ pub fn pin(ctx: Ctx) -> Reply {
 
     // `await m.react("🕕")` di `:36` sudah jalan sebelum resolver.
     match resolve_pinterest(query, ctx.http.as_ref()) {
-        Ok(pins) => {
-            let results = pick_images(&pins);
+        Ok(results) => {
             if results.is_empty() {
                 return Reply::text(tidak_ditemukan(query)).with_reaction("❌");
             }
@@ -259,7 +180,13 @@ mod tests {
                 .unwrap()
                 .push((req.url.clone(), req.headers.clone()));
             if req.url.starts_with(ENDPOINT) {
-                return self.get(&req.url.clone());
+                return self
+                    .cari
+                    .clone()
+                    .map(|b| resp(&b))
+                    .ok_or_else(|| HttpError {
+                        message: "offline".into(),
+                    });
             }
             if self.gambar_ok {
                 Ok(resp(&"x".repeat(2000)))
@@ -366,12 +293,12 @@ mod tests {
     }
 
     #[test]
-    fn a_search_hits_the_nexray_endpoint_and_sends_the_downloaded_images() {
+    fn a_search_hits_the_backend_and_sends_the_downloaded_images() {
         let http = Stub::new(serde_json::json!({
             "status": true,
-            "result": [
+            "data": [
                 { "image": "https://i.pinimg.com/a.jpg" },
-                { "image": "", "images_url": "https://i.pinimg.com/b.jpg" },
+                { "image": "https://i.pinimg.com/b.jpg" },
                 { "image": "ftp://tidak/http" },
             ]
         }));
@@ -379,7 +306,7 @@ mod tests {
         let seen = http.seen_urls();
         assert_eq!(
             seen[0],
-            "https://api.nexray.web.id/api/search/pinterest?q=Zhao+Lusi"
+            "https://apiii-xrina.my.id/search/pinterest?q=Zhao%20Lusi&limit=10"
         );
         assert_eq!(seen.len(), 3, "1 cari + 2 gambar: {seen:?}");
         // Header Referer ikut terkirim pada unduhan gambar.
@@ -420,7 +347,7 @@ mod tests {
 
     #[test]
     fn an_empty_result_reports_not_found_and_a_dead_download_reports_failure() {
-        let body = serde_json::json!({ "status": true, "result": [] });
+        let body = serde_json::json!({ "status": true, "data": [] });
         let r = run_with(Stub::new(body), "x");
         assert_eq!(text_of(&r), "❌ Tidak ditemukan hasil untuk: x");
         assert_eq!(reaction_of(&r), Some("❌"));
@@ -430,7 +357,7 @@ mod tests {
             cari: Some(
                 serde_json::json!({
                     "status": true,
-                    "result": [{ "image": "https://i.pinimg.com/a.jpg" }]
+                    "data": [{ "image": "https://i.pinimg.com/a.jpg" }]
                 })
                 .to_string(),
             ),
@@ -443,20 +370,24 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_envelope_throws_like_normalize_does() {
+    fn a_failed_envelope_hits_the_error_branch_and_a_missing_list_is_not_found() {
+        let r = run_with(
+            Stub::new(serde_json::json!({ "status": false, "message": "gagal" })),
+            "x",
+        );
+        assert_eq!(
+            text_of(&r),
+            crate::common::error_template_bawaan(".", "pin")
+        );
+        assert_eq!(reaction_of(&r), Some("☢"));
+
         for body in [
-            serde_json::json!({ "status": false, "msg": "gagal" }),
             serde_json::json!({ "status": true }),
-            serde_json::json!({ "status": true, "result": null }),
-            serde_json::json!({ "status": true, "result": { "type": "image" } }),
+            serde_json::json!({ "status": true, "data": null }),
         ] {
-            let r = run_with(Stub::new(body.clone()), "x");
-            assert_eq!(
-                text_of(&r),
-                crate::common::error_template_bawaan(".", "pin"),
-                "{body}"
-            );
-            assert_eq!(reaction_of(&r), Some("☢"), "{body}");
+            let r = run_with(Stub::new(body), "x");
+            assert_eq!(text_of(&r), "❌ Tidak ditemukan hasil untuk: x");
+            assert_eq!(reaction_of(&r), Some("❌"));
         }
     }
 
@@ -478,29 +409,6 @@ mod tests {
             let r = run(input);
             assert!(!text_of(&r).is_empty(), "input {input:?}");
         }
-    }
-
-    #[test]
-    fn pin_urls_are_collected_dropping_blanks_and_capped_at_ten() {
-        let pins: Vec<serde_json::Value> = (0..13)
-            .map(|i| serde_json::json!({ "image": format!("https://i.pinimg.com/{i}.jpg") }))
-            .chain([
-                serde_json::json!({ "image": "" }),
-                serde_json::json!({}),
-                serde_json::json!({ "image": null }),
-            ])
-            .collect();
-        let urls = pick_images(&pins);
-        assert_eq!(urls.len(), 10, "slice(0, 10) sebelum filter kedua");
-        assert_eq!(urls[0], "https://i.pinimg.com/0.jpg");
-        assert_eq!(urls[9], "https://i.pinimg.com/9.jpg");
-    }
-
-    #[test]
-    fn an_empty_or_scalar_pin_list_yields_no_urls() {
-        assert!(pick_images(&[]).is_empty());
-        assert!(pick_images(&[serde_json::json!({})]).is_empty());
-        assert!(pick_images(&[serde_json::json!({ "image": 42 })]).is_empty());
     }
 
     #[test]

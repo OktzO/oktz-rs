@@ -8,7 +8,7 @@
 
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 
-pub(crate) const CECANVIETNAM_URL: &str = "https://api.nexray.web.id/random/cecan/vietnam";
+pub(crate) const CECANVIETNAM_URL: &str = "https://api.nexray.eu.cc/random/cecan/vietnam";
 
 pub(crate) fn cecanvietnam_reply() -> Reply {
     Reply::image(MediaSource::url(CECANVIETNAM_URL), "")

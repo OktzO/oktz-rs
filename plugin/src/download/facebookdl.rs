@@ -4,7 +4,7 @@ use oktz_plugin_api::{Ctx, HttpGet, MediaSource, Reply, plugin};
 use serde_json::Value;
 
 /// Agregator `nexrayWeb`.
-pub(crate) const ENDPOINT: &str = "https://api.nexray.web.id/api/downloader/facebook";
+pub(crate) const ENDPOINT: &str = "https://api.nexray.eu.cc/downloader/facebook";
 
 /// `encodeURIComponent` versi axios untuk `params` — `axios.cjs:1866`.
 /// Berbeda dari `URLSearchParams` (`super::douyindl::query_encode`): axios
@@ -388,7 +388,7 @@ mod tests {
         assert_eq!(
             seen,
             vec![
-                "https://api.nexray.web.id/api/downloader/facebook\
+                "https://api.nexray.eu.cc/downloader/facebook\
                  ?url=https:%2F%2Fwww.facebook.com%2Fwatch%3Fv%3Dxxx"
                     .to_string()
             ]

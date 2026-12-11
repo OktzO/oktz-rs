@@ -8,7 +8,7 @@ use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 
 use crate::tools::phisingataubukan::encode_uri_component;
 
-const MAKER_URL: &str = "https://api.nexray.web.id/maker/balogo?text=";
+const MAKER_URL: &str = "https://api.nexray.eu.cc/maker/balogo?text=";
 
 /// `input.split(/[&,]/).map(s => s.trim()).filter(s => s)`
 /// Pemisah bisa `&` atau `,`, bagian kosong dibuang.
@@ -117,7 +117,7 @@ mod tests {
         assert_eq!(
             r.media_source(),
             Some(&MediaSource::url(
-                "https://api.nexray.web.id/maker/balogo?text=Blue Archive"
+                "https://api.nexray.eu.cc/maker/balogo?text=Blue Archive"
             ))
         );
         assert_eq!(body(&r), "", "caption `null` berarti kosong");
@@ -133,7 +133,7 @@ mod tests {
         assert_eq!(
             r.media_source(),
             Some(&MediaSource::url(
-                "https://api.nexray.web.id/maker/balogo?text=Blue Archive"
+                "https://api.nexray.eu.cc/maker/balogo?text=Blue Archive"
             ))
         );
     }
@@ -145,7 +145,7 @@ mod tests {
         assert_eq!(
             r.media_source(),
             Some(&MediaSource::url(
-                "https://api.nexray.web.id/maker/balogo?text=A B"
+                "https://api.nexray.eu.cc/maker/balogo?text=A B"
             ))
         );
     }
@@ -173,7 +173,7 @@ mod tests {
         // spasi mentah — itulah yang dilihat maker.
         assert_eq!(
             url,
-            "https://api.nexray.web.id/maker/balogo?text=Blue%20Archive Blue%20Archive%20School"
+            "https://api.nexray.eu.cc/maker/balogo?text=Blue%20Archive Blue%20Archive%20School"
         );
     }
 }

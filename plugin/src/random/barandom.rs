@@ -7,7 +7,7 @@
 
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 
-pub(crate) const BARANDOM_URL: &str = "https://api.nexray.web.id/random/ba";
+pub(crate) const BARANDOM_URL: &str = "https://api.nexray.eu.cc/random/ba";
 
 #[plugin(
     name = "barandom",

@@ -4,7 +4,7 @@ use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 use serde_json::Value;
 
 /// `nexrayWeb`.
-pub(crate) const ENDPOINT: &str = "https://api.nexray.web.id/api/downloader/douyin";
+pub(crate) const ENDPOINT: &str = "https://api.nexray.eu.cc/downloader/douyin";
 
 /// `URLSearchParams.set` meng-encode sebagai
 /// `application/x-www-form-urlencoded` — spasi jadi `+`, byte lain jadi `%XX`
@@ -472,7 +472,7 @@ mod tests {
         assert_eq!(seen[1].method, oktz_plugin_api::HttpMethod::Get);
         assert_eq!(
             seen[1].url,
-            "https://api.nexray.web.id/api/downloader/douyin?url=https%3A%2F%2Fv.douyin.com%2Fxxx"
+            "https://api.nexray.eu.cc/downloader/douyin?url=https%3A%2F%2Fv.douyin.com%2Fxxx"
         );
     }
 

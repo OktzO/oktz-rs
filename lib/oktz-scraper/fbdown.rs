@@ -28,7 +28,7 @@ use serde_json::{Map, Value, json};
 
 use crate::common::truthy;
 
-const ENDPOINT: &str = "https://api.nexray.web.id/api/downloader/facebook";
+const ENDPOINT: &str = "https://api.nexray.eu.cc/downloader/facebook";
 
 /// `fbdown(url)` (`fbdown.js:3-19`) — tidak pernah `Err`.
 pub fn fbdown(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
@@ -189,7 +189,7 @@ mod tests {
 
         assert_eq!(
             http.dilihat.lock().unwrap()[0],
-            "https://api.nexray.web.id/api/downloader/facebook\
+            "https://api.nexray.eu.cc/downloader/facebook\
              ?url=https:%2F%2Fwww.facebook.com%2Fwatch%3Fv%3Dxxx"
         );
     }
