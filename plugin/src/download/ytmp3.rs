@@ -966,15 +966,12 @@ mod tests {
             }
             lain => panic!("harus audio, dapat {lain:?}"),
         }
-        // Balapan: ytdl gagal, izuka+nexray sama-sama sukses di stub, jadi
-        // pemenangnya tak tentu — yang pasti pemenang menyentuh URL baku
-        // kanonik.
+        // Balapan: backend yang menang tak tentu; yang pasti ia menerima URL
+        // kanonik (bukan teks mentah user).
         let seen = http.seen.lock().unwrap().clone();
         assert!(
-            seen.iter().any(|u| u.contains(
-                "/api/downloader/ytmp3?url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3DdQw4w9WgXcQ"
-            )),
-            "backend aggregator menerima URL kanonik: {seen:?}"
+            seen.iter().any(|u| u.contains("watch%3Fv%3DdQw4w9WgXcQ")),
+            "backend menerima URL kanonik: {seen:?}"
         );
     }
 
