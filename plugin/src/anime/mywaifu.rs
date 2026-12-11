@@ -87,6 +87,20 @@ pub fn mywaifu(ctx: Ctx) -> Reply {
 
     let is_nsfw = mode == "nsfw";
 
+    if is_nsfw && ctx.is_group {
+        let nsfw_on = ctx
+            .group_field("nsfw")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+        if !nsfw_on && !ctx.is_owner && !ctx.is_premium {
+            return Reply::text(format!(
+                "🔞 *NSFW nonaktif di grup ini*\n\n> Admin premium: `{}nsfw on`",
+                ctx.prefix
+            ))
+            .with_reaction("❌");
+        }
+    }
+
     let Ok(res) = ctx.http.call(&HttpCall::get(api_url(is_nsfw))) else {
         return Reply::text(GAGAL_API).with_reaction("❌");
     };
@@ -198,6 +212,31 @@ mod tests {
         mywaifu(ctx)
     }
 
+    fn run_group(
+        http: Arc<Stub>,
+        args: &[&str],
+        nsfw_on: bool,
+        premium: bool,
+        owner: bool,
+    ) -> Reply {
+        let text = args.join(" ");
+        let ctx = Ctx {
+            text,
+            args: args.iter().map(|s| s.to_string()).collect(),
+            sender: ME.into(),
+            chat: "120363@g.us".into(),
+            prefix: ".".into(),
+            command: "mywaifu".into(),
+            is_group: true,
+            is_premium: premium,
+            is_owner: owner,
+            group_data: serde_json::json!({ "nsfw": nsfw_on }),
+            http,
+            ..Ctx::default()
+        };
+        mywaifu(ctx)
+    }
+
     fn text_of(r: &Reply) -> String {
         r.without_mutations()
             .text_body()
@@ -296,5 +335,34 @@ mod tests {
         let r = run(http.clone(), &["sfw"]);
         assert_eq!(text_of(&r), tidak_ditemukan("sfw"));
         assert_eq!(reaksi(&r), Some("❌"));
+    }
+
+    #[test]
+    fn nsfw_di_grup_tanpa_flag_minta_nsfw_on() {
+        let http = Stub::offline();
+        let r = run_group(http.clone(), &["nsfw"], false, false, false);
+        assert!(text_of(&r).contains(".nsfw on"), "{}", text_of(&r));
+        assert_eq!(reaksi(&r), Some("❌"));
+        assert!(http.panggilan.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn nsfw_di_grup_dengan_flag_atau_premium_tetap_jalan() {
+        let http = Stub::body("[]");
+        let r = run_group(http.clone(), &["nsfw"], true, false, false);
+        assert_eq!(reaksi(&r), Some("❌"));
+        assert_eq!(http.panggilan.lock().unwrap().len(), 1);
+        let http = Stub::body("[]");
+        let r = run_group(http.clone(), &["nsfw"], false, true, false);
+        assert_eq!(reaksi(&r), Some("❌"));
+        assert_eq!(http.panggilan.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn sfw_di_grup_tanpa_flag_tetap_jalan() {
+        let http = Stub::body("[]");
+        let r = run_group(http.clone(), &["sfw"], false, false, false);
+        assert_eq!(reaksi(&r), Some("❌"));
+        assert_eq!(http.panggilan.lock().unwrap().len(), 1);
     }
 }
