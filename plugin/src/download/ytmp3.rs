@@ -441,22 +441,60 @@ fn unduh_nexray(http: &dyn HttpGet, kanonik: &str) -> Result<AudioDownload, ()> 
 /// SaveTube (`playytmp3::savetube_download`) — `/v2/info` + `/download`
 /// menghasilkan URL mp3 publik `cdn*.savetube.vip`, biasanya < 2 dtk.
 fn unduh_savetube(http: &dyn HttpGet, kanonik: &str) -> Result<AudioDownload, ()> {
-    let v = oktz_scraper::playytmp3::savetube_download(http, kanonik, "128").map_err(|_| ())?;
-    let url = v
-        .get("downloadUrl")
+    for _ in 0..2 {
+        let v = match oktz_scraper::playytmp3::savetube_download(http, kanonik, "128") {
+            Ok(v) => v,
+            Err(_) => continue,
+        };
+        let url = v
+            .get("downloadUrl")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|u| is_http_url(u))
+            .ok_or(())?
+            .to_string();
+        if !url_audio_hidup(http, &url) {
+            continue;
+        }
+        return Ok(AudioDownload {
+            title: v
+                .get("title")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+            format: "mp3".to_string(),
+            url,
+        });
+    }
+    Err(())
+}
+
+/// yotomp3.com langsung: `/convert` mengembalikan `filename` publik
+/// (`/download-file/...`). Ini backend yang dipakai izuka di belakang layar,
+/// tetapi di sini tanpa amplop dan tanpa URL mati 123tokyo.
+fn unduh_yotomp3(http: &dyn HttpGet, kanonik: &str) -> Result<AudioDownload, ()> {
+    let respons = http
+        .call(
+            &HttpCall::post("https://yotomp3.com/convert")
+                .header("user-agent", UA_MEDIA)
+                .json(&serde_json::json!({"youtube_input": kanonik}))
+                .with_timeout(90_000),
+        )
+        .map_err(|_| ())?;
+    if !(200..300).contains(&respons.status) {
+        return Err(());
+    }
+    let body = respons.json().ok_or(())?;
+    let nama = body
+        .get("filename")
         .and_then(Value::as_str)
         .map(str::trim)
-        .filter(|u| is_http_url(u))
-        .ok_or(())?
-        .to_string();
+        .filter(|s| !s.is_empty())
+        .ok_or(())?;
     Ok(AudioDownload {
-        title: v
-            .get("title")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_string(),
+        title: String::new(),
         format: "mp3".to_string(),
-        url,
+        url: format!("https://yotomp3.com/download-file/{nama}"),
     })
 }
 
@@ -489,8 +527,14 @@ pub(crate) fn unduh_langsung(ctx: &Ctx, url: &str) -> Result<AudioDownload, ()> 
 
 type BackendMp3 = fn(&dyn HttpGet, &str) -> Result<AudioDownload, ()>;
 
-fn backend_mp3() -> [BackendMp3; 4] {
-    [unduh_savetube, unduh_ytdl, unduh_izuka, unduh_nexray]
+fn backend_mp3() -> [BackendMp3; 5] {
+    [
+        unduh_savetube,
+        unduh_yotomp3,
+        unduh_ytdl,
+        unduh_izuka,
+        unduh_nexray,
+    ]
 }
 
 /// `getAudioDownload` + resolver `resolve("youtube")` —
@@ -643,12 +687,40 @@ fn host_dari(url: &str) -> Option<(String, String)> {
 
 /// URL audio diunduh sendiri: googlevideo/aggregator mengikat URL ke IP
 /// pengunduh, jadi WA tidak bisa mengambilnya dari servernya.
+/// Signature berkas audio yang layak dikirim; URL mati kadang membalas
+/// HTML/teks dengan status 200.
+pub(crate) fn audio_magic(data: &[u8]) -> bool {
+    data.starts_with(b"ID3")
+        || data.starts_with(b"OggS")
+        || data.get(4..8) == Some(b"ftyp")
+        || (data.starts_with(b"RIFF") && data.get(8..12) == Some(b"WAVE"))
+        || data.starts_with(&[0x1a, 0x45, 0xdf, 0xa3])
+        || (data.len() >= 2 && data[0] == 0xff && data[1] & 0xe0 == 0xe0)
+}
+
+const UA_MEDIA: &str =
+    "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/130 Mobile Safari/537.36";
+
+fn url_audio_hidup(http: &dyn HttpGet, url: &str) -> bool {
+    let res = match http.call(
+        &HttpCall::get(url)
+            .header("range", "bytes=0-15")
+            .header("user-agent", UA_MEDIA)
+            .with_timeout(20_000),
+    ) {
+        Ok(r) => r,
+        Err(_) => return false,
+    };
+    (200..300).contains(&res.status) && audio_magic(res.body.bytes())
+}
+
 pub(crate) fn unduh_bytes(ctx: &Ctx, url: &str) -> Result<Vec<u8>, ()> {
     let res = ctx
         .http
         .call(
             &HttpCall::get(url)
                 .header("range", "bytes=0-")
+                .header("user-agent", UA_MEDIA)
                 .with_timeout(120_000),
         )
         .map_err(|_| ())?;
@@ -656,7 +728,10 @@ pub(crate) fn unduh_bytes(ctx: &Ctx, url: &str) -> Result<Vec<u8>, ()> {
         return Err(());
     }
     let data = res.body.bytes().to_vec();
-    (!data.is_empty()).then_some(data).ok_or(())
+    if data.is_empty() || !audio_magic(&data) {
+        return Err(());
+    }
+    Ok(data)
 }
 
 /// Backend + unduhan bytes dalam satu balapan: backend yang URL-nya benar-benar
