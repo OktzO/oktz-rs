@@ -633,6 +633,67 @@ pub(crate) fn unduh_bytes(ctx: &Ctx, url: &str) -> Result<Vec<u8>, ()> {
     (!data.is_empty()).then_some(data).ok_or(())
 }
 
+fn format_dari_magic(data: &[u8]) -> &'static str {
+    if data.starts_with(b"ID3") || (data.len() >= 2 && data[0] == 0xff && data[1] & 0xe0 == 0xe0) {
+        "mp3"
+    } else if data.starts_with(b"OggS") {
+        "opus"
+    } else if data.get(4..8) == Some(b"ftyp") {
+        "m4a"
+    } else if data.starts_with(&[0x1a, 0x45, 0xdf, 0xa3]) {
+        "webm"
+    } else {
+        "m4a"
+    }
+}
+
+/// Backend terakhir: biner `yt-dlp` yang dipasang launcher (`bin/yt-dlp`).
+/// Dipakai saat InnerTube dan semua aggregator gagal.
+pub(crate) fn unduh_audio_ytdlp(url: &str) -> Result<(Vec<u8>, String), String> {
+    let biner = crate::nsfw::ytdlp::jalur_ytdlp()
+        .ok_or_else(|| "yt-dlp tidak tersedia (bin/yt-dlp)".to_string())?;
+    let dir = std::env::temp_dir();
+    let nama = format!(
+        "oktz-yt-audio-{}-{}",
+        std::process::id(),
+        crate::common::now_ms()
+    );
+    let pola = dir.join(format!("{nama}.%(ext)s"));
+    let argumen: Vec<String> = vec![
+        "-f".into(),
+        "bestaudio[ext=m4a]/bestaudio/best".into(),
+        "--no-playlist".into(),
+        "--no-part".into(),
+        "--no-mtime".into(),
+        "--no-cache-dir".into(),
+        "--no-progress".into(),
+        "--socket-timeout".into(),
+        "20".into(),
+        "--retries".into(),
+        "2".into(),
+        "--ignore-config".into(),
+        "--no-warnings".into(),
+        "-o".into(),
+        pola.to_string_lossy().into_owned(),
+        "--".into(),
+        url.into(),
+    ];
+    crate::nsfw::ytdlp::jalankan(&biner, &argumen, std::time::Duration::from_secs(300))?;
+    let entri = std::fs::read_dir(&dir)
+        .map_err(|e| format!("baca temp: {e}"))?
+        .flatten()
+        .find(|e| e.file_name().to_string_lossy().starts_with(&nama))
+        .map(|e| e.path())
+        .ok_or_else(|| "yt-dlp tidak menghasilkan berkas".to_string())?;
+    let data = std::fs::read(&entri).map_err(|e| format!("baca hasil yt-dlp: {e}"))?;
+    let _ = std::fs::remove_file(&entri);
+    if data.is_empty() {
+        return Err("yt-dlp menghasilkan berkas kosong".to_string());
+    }
+    let format = format_dari_magic(&data).to_string();
+    Ok((data, format))
+}
+
 #[plugin(
     name = "ytmp3",
     alias = ["youtubemp3", "ytaudio"],
@@ -662,15 +723,27 @@ pub fn ytmp3(ctx: Ctx) -> Reply {
         Ok(audio) => match unduh_bytes(&ctx, &audio.url) {
             Ok(data) => Reply::audio(Ms::bytes(data).with_mimetype(mimetype_for(&audio.format)))
                 .with_reaction("✅"),
-            Err(()) => {
-                tracing::warn!(url = %audio.url, "ytmp3: unduh bytes audio gagal");
+            Err(()) => match unduh_audio_ytdlp(url) {
+                Ok((data, format)) => {
+                    Reply::audio(Ms::bytes(data).with_mimetype(mimetype_for(&format)))
+                        .with_reaction("✅")
+                }
+                Err(e) => {
+                    tracing::warn!(url = %audio.url, error = %e, "ytmp3: unduh bytes audio gagal");
+                    Reply::text(GAGAL).with_reaction("❌")
+                }
+            },
+        },
+        Err(()) => match unduh_audio_ytdlp(url) {
+            Ok((data, format)) => {
+                Reply::audio(Ms::bytes(data).with_mimetype(mimetype_for(&format)))
+                    .with_reaction("✅")
+            }
+            Err(e) => {
+                tracing::warn!(url, error = %e, "ytmp3: semua backend gagal");
                 Reply::text(GAGAL).with_reaction("❌")
             }
         },
-        Err(()) => {
-            tracing::warn!(url, "ytmp3: semua backend gagal");
-            Reply::text(GAGAL).with_reaction("❌")
-        }
     }
 }
 

@@ -9,9 +9,9 @@
 
 use oktz_plugin_api::{Ctx, HttpCall, MediaSource as Ms, Reply, plugin};
 
-use crate::download::ytmp3::{mimetype_for, unduh_audio, unduh_langsung};
+use crate::download::ytmp3::{mimetype_for, unduh_audio, unduh_audio_ytdlp, unduh_langsung};
 
-use super::ytsearch;
+use super::{ytmusic, ytsearch};
 
 /// Kartu pakai.
 pub(crate) fn help(prefix: &str) -> String {
@@ -120,9 +120,19 @@ fn audio_dari_video(ctx: &Ctx, video_url: &str) -> Result<(Vec<u8>, String), ()>
     {
         return Ok((data, "audio/mpeg".to_string()));
     }
-    let audio = unduh_audio(ctx, video_url)?;
-    let data = unduh_bytes(ctx, &audio.url)?;
-    Ok((data, mimetype_for(&audio.format).to_string()))
+    if let Ok(audio) = unduh_audio(ctx, video_url) {
+        if let Ok(data) = unduh_bytes(ctx, &audio.url) {
+            return Ok((data, mimetype_for(&audio.format).to_string()));
+        }
+    }
+    let (data, format) = match unduh_audio_ytdlp(video_url) {
+        Ok(hasil) => hasil,
+        Err(e) => {
+            tracing::warn!(url = video_url, error = %e, "play: yt-dlp gagal");
+            return Err(());
+        }
+    };
+    Ok((data, mimetype_for(&format).to_string()))
 }
 
 /// `(info, url, title, thumbnail)`.
@@ -132,54 +142,63 @@ type AudioBytes = (Vec<u8>, String);
 
 /// Kartu + audio.
 fn cari_dan_unduh(ctx: &Ctx, query: &str) -> Result<(Kartu, AudioBytes), ()> {
-    let kandidat = match oktz_scraper::playytmp3::youtube_search(ctx.http.as_ref(), query) {
-        Ok(v) if !v.is_empty() => {
-            let video = &v[0];
-            let info = now_playing(
-                &video.title,
-                &video.author,
-                &video.duration,
-                0.0,
-                &video.published,
-                &video.id,
-                "",
-                &video.url,
-            );
-            Some((
-                (
-                    info,
-                    video.url.clone(),
-                    video.title.clone(),
-                    video.thumbnail.clone(),
-                ),
+    let dari_video = |video: ytsearch::Video| {
+        let info = now_playing(
+            &video.title,
+            &video.author_name,
+            &video.timestamp,
+            video.views as f64,
+            &video.ago,
+            &video.video_id,
+            &video.description,
+            &video.url,
+        );
+        (
+            (
+                info,
                 video.url.clone(),
-            ))
-        }
-        _ => ytsearch::search(ctx.http.as_ref(), query)
-            .ok()
-            .and_then(|v| v.into_iter().next())
-            .map(|video| {
-                let info = now_playing(
-                    &video.title,
-                    &video.author_name,
-                    &video.timestamp,
-                    video.views as f64,
-                    &video.ago,
-                    &video.video_id,
-                    &video.description,
-                    &video.url,
-                );
-                (
-                    (
-                        info,
-                        video.url.clone(),
-                        video.title.clone(),
-                        video.thumbnail.clone(),
-                    ),
-                    video.url,
-                )
-            }),
+                video.title.clone(),
+                video.thumbnail.clone(),
+            ),
+            video.url,
+        )
     };
+    let kandidat = ytmusic::search_lagu(ctx.http.as_ref(), query)
+        .ok()
+        .and_then(|v| v.into_iter().next())
+        .map(dari_video)
+        .or_else(|| {
+            oktz_scraper::playytmp3::youtube_search(ctx.http.as_ref(), query)
+                .ok()
+                .and_then(|v| v.into_iter().next())
+                .map(|video| {
+                    let info = now_playing(
+                        &video.title,
+                        &video.author,
+                        &video.duration,
+                        0.0,
+                        &video.published,
+                        &video.id,
+                        "",
+                        &video.url,
+                    );
+                    (
+                        (
+                            info,
+                            video.url.clone(),
+                            video.title.clone(),
+                            video.thumbnail.clone(),
+                        ),
+                        video.url,
+                    )
+                })
+        })
+        .or_else(|| {
+            ytsearch::search(ctx.http.as_ref(), query)
+                .ok()
+                .and_then(|v| v.into_iter().next())
+                .map(dari_video)
+        });
     let (kartu, url) = kandidat.ok_or(())?;
     let audio = audio_dari_video(ctx, &url)?;
     Ok((kartu, audio))
@@ -504,17 +523,18 @@ mod tests {
         }
         assert!(matches!(&list[3], Reply::Reaction { emoji, .. } if emoji == "✅"));
 
-        // Pencarian `yt-search` (video pertama) lalu audio langsung
-        // InnerTube — tidak ada jalur YT Music dan tanpa agregator.
+        // YT Music dicoba lebih dulu; fixture stub bukan bentuk YT Music,
+        // jadi jalur jatuh ke pencarian biasa sampai audio InnerTube.
         let seen = http.seen.lock().unwrap().clone();
         assert!(
             seen.iter()
-                .any(|u| u.contains("www.youtube.com/youtubei/v1/search")),
-            "pencarian yt-search: {seen:?}"
+                .any(|u| u.contains("music.youtube.com/youtubei/v1/search")),
+            "YT Music dicoba lebih dulu: {seen:?}"
         );
         assert!(
-            !seen.iter().any(|u| u.contains("music.youtube.com")),
-            "tidak boleh menyentuh YT Music: {seen:?}"
+            seen.iter()
+                .any(|u| u.contains("www.youtube.com/youtubei/v1/search")),
+            "cadangan pencarian yt-search: {seen:?}"
         );
         assert!(
             seen.iter().any(|u| u.contains("youtubei/v1/player")),
@@ -689,5 +709,16 @@ mod tests {
         let desc = "z".repeat(150);
         let t = now_playing("T", "A", "1:00", 10.0, "baru", "id", &desc, "u");
         assert!(t.contains(&format!("_{desc}_\n")), "{t}");
+    }
+
+    #[test]
+    #[ignore = "uji jaringan YouTube play; set OKTZ_TEST_PLAY_QUERY"]
+    fn live_play_mengambil_audio() {
+        use crate::download::live_test::{assert_media, env_required, live_ctx};
+
+        let q = env_required("OKTZ_TEST_PLAY_QUERY");
+        let (http, ctx) = live_ctx("play", &q, vec![q.clone()]);
+        let reply = (oktz_plugin_api::find("play").unwrap().handler)(ctx);
+        assert_media(&reply, &["audio"], &http);
     }
 }

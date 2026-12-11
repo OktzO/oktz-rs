@@ -35,7 +35,7 @@ fn kind_dari_media(kind: IncomingKind) -> QuotedKind {
     }
 }
 
-fn url_audio(teks: &str) -> Option<&str> {
+pub(crate) fn url_audio(teks: &str) -> Option<&str> {
     teks.split_whitespace().find_map(|k| {
         let mulai = k.find("https://").or_else(|| k.find("http://"))?;
         let url = k[mulai..].trim_matches(|c: char| {
@@ -155,14 +155,14 @@ fn argumen_opus_pass2() -> Vec<&'static str> {
     ]
 }
 
-fn ke_opus(data: &[u8]) -> Result<Vec<u8>, String> {
+pub(crate) fn ke_opus(data: &[u8]) -> Result<Vec<u8>, String> {
     let stereo = oktz_plugin_api::ffmpeg::jalankan_dengan_masukan(&argumen_opus_pass1(), data)
         .map_err(|e| format!("gagal konversi audio ke Opus: {e}"))?;
     oktz_plugin_api::ffmpeg::jalankan_dengan_masukan(&argumen_opus_pass2(), &stereo)
         .map_err(|e| format!("gagal konversi audio ke Opus: {e}"))
 }
 
-fn unduh_audio(ctx: &Ctx, url: &str) -> Option<Vec<u8>> {
+pub(crate) fn unduh_audio(ctx: &Ctx, url: &str) -> Option<Vec<u8>> {
     let res = ctx
         .http
         .call(&HttpCall::get(url).header("User-Agent", USER_AGENT))

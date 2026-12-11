@@ -254,6 +254,57 @@ fn balas_url(
     Ok(Reply::video(Ms::path(berkas), kaption(tinggi, target)))
 }
 
+fn balas_fallback(ctx: &Ctx, kanonik: &str, target: Option<u32>) -> Result<Reply, String> {
+    if let Ok((tautan, tinggi)) = fallback(ctx, kanonik, target) {
+        return balas_url(ctx, &tautan, "mp4", tinggi, target);
+    }
+    let berkas = unduh_lewat_ytdlp(kanonik, target).map_err(|_| GAGAL.to_string())?;
+    Ok(Reply::video(Ms::path(berkas), kaption(None, target)))
+}
+
+fn unduh_lewat_ytdlp(url: &str, target: Option<u32>) -> Result<String, String> {
+    let biner = crate::nsfw::ytdlp::jalur_ytdlp()
+        .ok_or_else(|| "yt-dlp tidak tersedia (bin/yt-dlp)".to_string())?;
+    bersihkan_temp();
+    let _ = std::fs::create_dir_all("temp");
+    let nama = format!(
+        "ytmp4_{}_{}",
+        crate::common::now_ms(),
+        URUTAN.fetch_add(1, Ordering::Relaxed)
+    );
+    let pola = format!("temp/{nama}.%(ext)s");
+    let tinggi = target.unwrap_or(2160);
+    let format = format!("best[height<={tinggi}][ext=mp4]/best[height<={tinggi}]/worst");
+    let argumen: Vec<String> = vec![
+        "-f".into(),
+        format,
+        "--max-filesize".into(),
+        "100M".into(),
+        "--no-playlist".into(),
+        "--no-part".into(),
+        "--no-mtime".into(),
+        "--no-cache-dir".into(),
+        "--no-progress".into(),
+        "--socket-timeout".into(),
+        "20".into(),
+        "--retries".into(),
+        "2".into(),
+        "--ignore-config".into(),
+        "--no-warnings".into(),
+        "-o".into(),
+        pola,
+        "--".into(),
+        url.into(),
+    ];
+    crate::nsfw::ytdlp::jalankan(&biner, &argumen, Duration::from_secs(300))?;
+    std::fs::read_dir("temp")
+        .map_err(|e| format!("baca temp: {e}"))?
+        .flatten()
+        .find(|e| e.file_name().to_string_lossy().starts_with(&nama))
+        .map(|e| e.path().to_string_lossy().into_owned())
+        .ok_or_else(|| "yt-dlp tidak menghasilkan berkas".to_string())
+}
+
 fn target_dari(text: &str) -> Result<(Option<u32>, String), ()> {
     let mut target = Some(720);
     let mut sisa: Vec<&str> = Vec::new();
@@ -337,9 +388,7 @@ fn proses(ctx: &Ctx, target: Option<u32>, url: &str, mux: Muxer) -> Result<Reply
     let pilihan = match oktz_scraper::ytplayer::resolve(ctx.http.as_ref(), &id, target) {
         Ok(p) => p,
         Err(_) => {
-            let (tautan, tinggi) =
-                fallback(ctx, &kanonik, target).map_err(|_| GAGAL.to_string())?;
-            return balas_url(ctx, &tautan, "mp4", tinggi, target);
+            return balas_fallback(ctx, &kanonik, target);
         }
     };
 
@@ -360,8 +409,7 @@ fn proses(ctx: &Ctx, target: Option<u32>, url: &str, mux: Muxer) -> Result<Reply
         );
     }
     let Some(audio) = pilihan.audio else {
-        let (tautan, tinggi) = fallback(ctx, &kanonik, target).map_err(|_| GAGAL.to_string())?;
-        return balas_url(ctx, &tautan, "mp4", tinggi, target);
+        return balas_fallback(ctx, &kanonik, target);
     };
     let ukuran = pilihan.video.content_length.unwrap_or(0) + audio.content_length.unwrap_or(0);
     if ukuran > BATAS_MEDIA {
@@ -378,9 +426,7 @@ fn proses(ctx: &Ctx, target: Option<u32>, url: &str, mux: Muxer) -> Result<Reply
     let berkas = match mux(&pilihan.video.url, &audio.url, ext) {
         Ok(p) => p,
         Err(_) => {
-            let (tautan, tinggi) =
-                fallback(ctx, &kanonik, target).map_err(|_| GAGAL.to_string())?;
-            return balas_url(ctx, &tautan, "mp4", tinggi, target);
+            return balas_fallback(ctx, &kanonik, target);
         }
     };
     let media = Ms::path(berkas);

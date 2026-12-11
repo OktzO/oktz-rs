@@ -104,11 +104,17 @@ pub fn swm(ctx: Ctx) -> Reply {
              > Masukkan packname\n\n\
              *ᴄᴏɴᴛᴏʜ:*\n\
              > `{prefix}swm Foto-AI`\n\
-             > `{prefix}swm Foto-AI|LuckyArchz` _(+ author)_"
+             > `{prefix}swm Foto-AI|LuckyArchz` _(+ author)_\n\
+             > `{prefix}swm Foto-AI https://cdn.example.com/sound.mp3` _(+ audio)_"
         ));
     }
 
-    let (packname, author) = split_input(input);
+    let audio_url = crate::sticker::saudio::url_audio(input).map(str::to_string);
+    let teks_pack = match &audio_url {
+        Some(url) => input.replace(url.as_str(), ""),
+        None => input.to_string(),
+    };
+    let (packname, author) = split_input(teks_pack.trim());
 
     // `m.react('🕕')`, unduh, tempel EXIF, kirim sticker.
     let Ok(bytes) = ctx.download_quoted_media() else {
@@ -124,9 +130,12 @@ pub fn swm(ctx: Ctx) -> Reply {
                 .with_packname(packname)
                 .with_author(author)
                 .with_animated(animasi);
-            if let Ok(audio) = ctx.download_quoted_audio()
-                && !audio.is_empty()
-            {
+            let audio = match &audio_url {
+                Some(url) => crate::sticker::saudio::unduh_audio(&ctx, url),
+                None => ctx.download_quoted_audio().ok().filter(|a| !a.is_empty()),
+            };
+            if let Some(audio) = audio {
+                let audio = crate::sticker::saudio::ke_opus(&audio).unwrap_or(audio);
                 opsi = opsi
                     .with_audio(MediaSource::bytes(audio).with_mimetype("audio/ogg; codecs=opus"));
             }

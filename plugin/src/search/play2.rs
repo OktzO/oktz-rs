@@ -38,7 +38,7 @@ use oktz_plugin_api::{AiSubMessage, Ctx, HttpCall, MediaSource, Reply, RichAi, p
 use serde_json::json;
 
 use crate::download::douyindl::query_encode;
-use crate::download::ytmp3::{mimetype_for, unduh_audio, unduh_langsung};
+use crate::download::ytmp3::{mimetype_for, unduh_audio, unduh_audio_ytdlp, unduh_langsung};
 
 use super::{ytmusic, ytsearch};
 
@@ -1245,20 +1245,32 @@ fn proses(ctx: &Ctx, text: &str, kompres: Kompresor) -> Result<Reply, String> {
             Err(e) => sebab.push(format!("ytmp3.ing: {}", ringkas(&e.message))),
         }
     }
+    let ytdlp = |sebab: &mut Vec<String>| -> Option<Vec<u8>> {
+        match unduh_audio_ytdlp(&video.url) {
+            Ok((b, _)) if ini_audio(&b) => Some(b),
+            Ok(_) => {
+                sebab.push("yt-dlp: respons bukan audio".to_string());
+                None
+            }
+            Err(e) => {
+                sebab.push(format!("yt-dlp: {}", ringkas(&e)));
+                None
+            }
+        }
+    };
     let asli = match asli {
         Some(b) => b,
         None => {
-            let audio = match unduh_audio(ctx, &video.url) {
-                Ok(a) => a,
-                Err(()) => {
+            let dari_rantai = unduh_audio(ctx, &video.url)
+                .ok()
+                .and_then(|a| unduh_buffer(ctx, &a.url).ok())
+                .filter(|b| ini_audio(b));
+            match dari_rantai.or_else(|| ytdlp(&mut sebab)) {
+                Some(b) => b,
+                None => {
                     return Err(format!("{DOWNLOAD_GAGAL} [{}]", sebab.join("; ")));
                 }
-            };
-            let b = unduh_buffer(ctx, &audio.url)?;
-            if !ini_audio(&b) {
-                return Err(format!("{DOWNLOAD_GAGAL} [{}]", sebab.join("; ")));
             }
-            b
         }
     };
     let kompresi = kompresi_audio(&asli, kompres)?;
@@ -2001,10 +2013,14 @@ mod tests {
 
     #[test]
     fn audio_asli_terlalu_besar_ditolak_sebelum_ffmpeg() {
-        // > 25 MB → "Buffer audio bermasalah" (`downloadAudioBuffer`, versi awal:384).
+        // > 25 MB → ditolak sebelum ffmpeg (`downloadAudioBuffer`, versi awal:384).
         let http = stub_dengan_audio(Some(vec![0u8; MAX_ORIGINAL_AUDIO_SIZE + 1]));
         let r = run_http(http, "lagu besar");
-        assert_eq!(text_of(&r), gagal("Buffer audio bermasalah"));
+        let body = text_of(&r);
+        assert!(
+            body.starts_with("❌ Gagal memproses lagu.\n\n> Download gagal"),
+            "{body}"
+        );
         assert_eq!(reaction_of(&r), Some("❌"));
     }
 
