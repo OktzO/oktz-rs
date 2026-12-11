@@ -31,6 +31,8 @@ pub mod pddikti;
 pub mod pin;
 pub mod pinvid;
 pub mod pixiv;
+#[path = "pixivdl.rs"]
+pub mod pixivdl;
 pub mod play;
 pub mod play2;
 pub mod playcall;

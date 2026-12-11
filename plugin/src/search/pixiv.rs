@@ -1,12 +1,13 @@
 //! Cari artwork di Pixiv lewat endpoint pencarian publik `pixiv.net`.
 //!
-//! `Keterbatasan:` `contextInfo.forwardedNewsletterMessageInfo` + `sock.sendMessage` tidak
-//! ada padanannya di `Reply`; yang dikirim hanya teks caption-nya.
+//! Hasil pencarian dikirim sebagai kartu `single_select` 1-10; tiap baris
+//! menjalankan `pixivdl <id>` yang mengunduh gambar aslinya.
 
 #![allow(clippy::unnecessary_map_or)]
 
+use oktz_plugin_api::registry::InteractiveButton;
 use oktz_plugin_api::{Ctx, Reply, plugin};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::tools::phisingataubukan::encode_uri_component;
 
@@ -43,46 +44,54 @@ pub(crate) fn artworks(data: &Value) -> Vec<Value> {
         .unwrap_or_default()
 }
 
-/// Halaman artwork; item pencarian hanya membawa `id`.
-fn artwork_url(art: &Value) -> String {
-    match art.get("id").and_then(Value::as_str) {
-        Some(id) => format!("https://www.pixiv.net/artworks/{id}"),
-        None => interp(art.get("url")),
-    }
-}
+/// Kartu daftar: satu baris per artwork, id-nya command unduhan.
+pub(crate) fn kartu(results: &[Value], query: &str, prefix: &str) -> Reply {
+    let mut body = String::from("🎨 *ᴘɪxɪᴠ sᴇᴀʀᴄʜ*\n");
+    body.push_str(&format!("📝 *ᴋᴜᴇʀʛ:* {query}\n"));
+    body.push_str(&format!("📊 *ʜᴀsɪʟ:* {} artwork\n\n", results.len()));
+    body.push_str("Pilih artwork 1-10 di daftar bawah untuk download gambarnya.");
 
-/// Caption. Label AI dan NSFW menempel ke judul tanpa spasi,
-/// persis seperti di versi awal.
-pub(crate) fn caption(results: &[Value], query: &str) -> String {
-    let mut cap = String::from("🎨 *ᴘɪxɪᴠ sᴇᴀʀᴄʜ*\n");
-    cap.push_str(&format!("📝 *ᴋᴜᴇʀʛ:* {query}\n"));
-    cap.push_str(&format!("📊 *ʜᴀsɪʟ:* {} artwork\n\n", results.len()));
-    for (i, art) in results.iter().enumerate() {
-        let ai_label = if art.get("aiType").and_then(Value::as_i64) == Some(2) {
-            " 🤖"
-        } else {
-            ""
-        };
-        // `xRestrict > 0` memakai OPERATOR ">": string angka ikut dikoersi
-        // (`"1" > 0` = true di versi awal), berbeda dari `===` yang dipakai `aiType`.
-        let nsfw = if number_at_least_one(art.get("xRestrict")) {
-            " 🔞"
-        } else {
-            ""
-        };
-        cap.push_str(&format!(
-            "*{}.* {}{ai_label}{nsfw}\n   👤 {}\n   📐 {}x{} • 📄 {} page\n   🔗 {}\n\n",
-            i + 1,
-            interp(art.get("title")),
-            interp(art.get("userName")),
-            interp(art.get("width")),
-            interp(art.get("height")),
-            interp(art.get("pageCount")),
-            artwork_url(art)
-        ));
-    }
-    cap.push_str("> 🎨 Powered by Pixiv");
-    cap
+    let rows: Vec<Value> = results
+        .iter()
+        .enumerate()
+        .filter_map(|(i, art)| {
+            let id = art.get("id").and_then(Value::as_str)?;
+            let ai_label = if art.get("aiType").and_then(Value::as_i64) == Some(2) {
+                " 🤖"
+            } else {
+                ""
+            };
+            let nsfw = if number_at_least_one(art.get("xRestrict")) {
+                " 🔞"
+            } else {
+                ""
+            };
+            Some(json!({
+                "header": format!("#{} {}", i + 1, interp(art.get("userName"))),
+                "title": format!("{}{ai_label}{nsfw}", interp(art.get("title"))),
+                "description": format!(
+                    "📐 {}x{} • 📄 {} page",
+                    interp(art.get("width")),
+                    interp(art.get("height")),
+                    interp(art.get("pageCount")),
+                ),
+                "id": format!("{prefix}pixivdl {id}"),
+            }))
+        })
+        .collect();
+
+    let params = json!({
+        "title": "Pilih Artwork (1-10)",
+        "sections": [{
+            "title": "Klik salah satu untuk download",
+            "highlight_label": "Artwork",
+            "rows": rows,
+        }],
+    });
+
+    Reply::interactive(body)
+        .with_footer("Powered by Pixiv")
+        .with_button_card(InteractiveButton::new("single_select", params))
 }
 
 /// `n > 0` — `ToNumber` versi awal: string angka ikut, `"abc"` jadi `NaN` (false),
@@ -148,8 +157,7 @@ pub fn pixiv(ctx: Ctx) -> Reply {
 
     let results = artworks(&data);
 
-    // `await m.react("🎨")` di `:63` menggantikan `🔍` sebelum mengirim.
-    Reply::text(caption(&results, &query)).with_reaction("🎨")
+    kartu(&results, &query, &ctx.prefix).with_reaction("🎨")
 }
 
 #[cfg(test)]
@@ -284,7 +292,7 @@ mod tests {
     }
 
     #[test]
-    fn a_hit_uses_the_artist_palette_reaction() {
+    fn a_hit_returns_a_single_select_card_with_ten_rows() {
         let http = Stub::with(serde_json::json!({
             "error": false,
             "body": { "illustManga": { "data": [
@@ -299,13 +307,25 @@ mod tests {
             t.starts_with("🎨 *ᴘɪxɪᴠ sᴇᴀʀᴄʜ*\n📝 *ᴋᴜᴇʀʛ:* rem\n📊 *ʜᴀsɪʟ:* 1 artwork\n\n"),
             "{t}"
         );
-        assert!(
-            t.contains(
-                "*1.* Fanart\n   👤 Seniman\n   📐 1000x1500 • 📄 2 page\n   🔗 https://www.pixiv.net/artworks/1\n\n"
-            ),
-            "{t}"
-        );
-        assert!(t.ends_with("> 🎨 Powered by Pixiv"), "{t}");
+        assert!(t.contains("Pilih artwork 1-10"), "{t}");
+        let mut cur = r.without_mutations();
+        loop {
+            cur = match cur {
+                Reply::Reaction { reply, .. } | Reply::Mutate { reply, .. } => reply,
+                lain => break,
+            };
+        }
+        let Reply::Interactive { kartu } = cur else {
+            panic!("harus kartu interaktif");
+        };
+        let rows = kartu.buttons[0].params["sections"][0]["rows"]
+            .as_array()
+            .unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["header"], "#1 Seniman");
+        assert_eq!(rows[0]["title"], "Fanart");
+        assert_eq!(rows[0]["description"], "📐 1000x1500 • 📄 2 page");
+        assert_eq!(rows[0]["id"], ".pixivdl 1");
         assert_eq!(
             http.seen.lock().unwrap()[0],
             "https://www.pixiv.net/ajax/search/artworks/rem?word=rem&order=date_d&mode=all&p=1&s_mode=s_tag&type=all&lang=en"
@@ -323,11 +343,16 @@ mod tests {
                 { "id": "4", "title": "Bersih", "xRestrict": 0 },
             ] } },
         });
-        let t = caption(&artworks(&body), "q");
-        assert!(t.contains("*1.* AI 🤖 🔞\n"), "{t}");
-        assert!(t.contains("*2.* AI saja 🤖\n"), "{t}");
-        assert!(t.contains("*3.* NSFW saja 🔞\n"), "{t}");
-        assert!(t.contains("*4.* Bersih\n"), "{t}");
+        let Reply::Interactive { kartu } = kartu(&artworks(&body), "q", ".") else {
+            panic!("harus kartu interaktif");
+        };
+        let rows = kartu.buttons[0].params["sections"][0]["rows"]
+            .as_array()
+            .unwrap();
+        assert_eq!(rows[0]["title"], "AI 🤖 🔞");
+        assert_eq!(rows[1]["title"], "AI saja 🤖");
+        assert_eq!(rows[2]["title"], "NSFW saja 🔞");
+        assert_eq!(rows[3]["title"], "Bersih");
     }
 
     #[test]
@@ -337,10 +362,19 @@ mod tests {
             .collect();
         let body =
             serde_json::json!({ "error": false, "body": { "illustManga": { "data": data } } });
-        let t = caption(&artworks(&body), "q");
-        assert!(t.contains("📊 *ʜᴀsɪʟ:* 10 artwork\n"), "{t}");
-        assert!(t.contains("*10.* Art 9\n"), "{t}");
-        assert!(!t.contains("Art 10"), "hasil ke-11 terpotong: {t}");
+        let Reply::Interactive { kartu } = kartu(&artworks(&body), "q", ".") else {
+            panic!("harus kartu interaktif");
+        };
+        assert!(
+            kartu.body.contains("📊 *ʜᴀsɪʟ:* 10 artwork"),
+            "{}",
+            kartu.body
+        );
+        let rows = kartu.buttons[0].params["sections"][0]["rows"]
+            .as_array()
+            .unwrap();
+        assert_eq!(rows.len(), 10);
+        assert_eq!(rows[9]["title"], "Art 9");
     }
 
     #[test]
@@ -395,9 +429,16 @@ mod tests {
 
     #[test]
     fn missing_artwork_fields_print_a_dash() {
-        let body =
-            serde_json::json!({ "error": false, "body": { "illustManga": { "data": [ {} ] } } });
-        let t = caption(&artworks(&body), "q");
-        assert!(t.contains("*1.* -\n   👤 -\n   📐 -x-"), "{t}");
+        let body = serde_json::json!({ "error": false, "body": { "illustManga": { "data": [ { "id": "9" } ] } } });
+        let Reply::Interactive { kartu } = kartu(&artworks(&body), "q", ".") else {
+            panic!("harus kartu interaktif");
+        };
+        let rows = kartu.buttons[0].params["sections"][0]["rows"]
+            .as_array()
+            .unwrap();
+        assert_eq!(rows[0]["header"], "#1 -");
+        assert_eq!(rows[0]["title"], "-");
+        assert_eq!(rows[0]["description"], "📐 -x- • 📄 - page");
+        assert_eq!(rows[0]["id"], ".pixivdl 9");
     }
 }
