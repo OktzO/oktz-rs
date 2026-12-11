@@ -63,7 +63,7 @@ fn gabung(kemono: Vec<Kreator>, paw: Vec<Kreator>) -> Vec<Kreator> {
         }
     }
     let mut hasil: Vec<Kreator> = peta.into_values().collect();
-    hasil.sort_unstable_by(|a, b| b.fav.cmp(&a.fav));
+    hasil.sort_unstable_by_key(|k| std::cmp::Reverse(k.fav));
     hasil
 }
 
@@ -132,7 +132,8 @@ fn daftar_situs(http: &dyn HttpGet, situs: Situs) -> Result<Vec<Kreator>, String
         return Err(format!("HTTP {} dari {situs:?}", res.status));
     }
     let mut hasil = Vec::new();
-    let iter = serde_json::Deserializer::from_slice(res.body.bytes()).into_iter::<serde_json::Value>();
+    let iter =
+        serde_json::Deserializer::from_slice(res.body.bytes()).into_iter::<serde_json::Value>();
     for nilai in iter.flatten() {
         let Some(id) = nilai.get("id").and_then(serde_json::Value::as_str) else {
             continue;
@@ -201,10 +202,7 @@ fn ambil_post(
     let mut batch: Vec<serde_json::Value> = Vec::with_capacity(BATCH * 2);
     let mut o = offset;
     loop {
-        let url = format!(
-            "{}/api/v1/{service}/user/{id}/posts?o={o}",
-            dasar(situs)
-        );
+        let url = format!("{}/api/v1/{service}/user/{id}/posts?o={o}", dasar(situs));
         let res = http
             .call(
                 &HttpCall::get(url)
@@ -224,7 +222,7 @@ fn ambil_post(
             break;
         }
         batch.extend(arr.iter().cloned());
-        if batch.len() >= index + POST_PER_HALAMAN + 1 {
+        if batch.len() > index + POST_PER_HALAMAN {
             break;
         }
         o += BATCH;
@@ -482,6 +480,7 @@ fn konten_post(detail: &serde_json::Value) -> (String, String) {
     (judul, isi)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn kartu_detail(
     prefix: &str,
     situs: Situs,
@@ -552,10 +551,30 @@ fn kartu_detail(
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Perintah {
-    Cari { page: usize, query: String },
-    Post { situs: Situs, service: String, id: String, page: usize },
-    Detail { situs: Situs, service: String, pemilik: String, post: String, mpage: usize },
-    Berkas { situs: Situs, service: String, pemilik: String, post: String, idx: usize },
+    Cari {
+        page: usize,
+        query: String,
+    },
+    Post {
+        situs: Situs,
+        service: String,
+        id: String,
+        page: usize,
+    },
+    Detail {
+        situs: Situs,
+        service: String,
+        pemilik: String,
+        post: String,
+        mpage: usize,
+    },
+    Berkas {
+        situs: Situs,
+        service: String,
+        pemilik: String,
+        post: String,
+        idx: usize,
+    },
 }
 
 fn angka(nilai: &str) -> Result<usize, String> {
@@ -674,13 +693,7 @@ fn bantuan(prefix: &str) -> String {
     )
 }
 
-fn kartu_cari(
-    prefix: &str,
-    query: &str,
-    page: usize,
-    hasil: &[Kreator],
-    ada_next: bool,
-) -> Reply {
+fn kartu_cari(prefix: &str, query: &str, page: usize, hasil: &[Kreator], ada_next: bool) -> Reply {
     let mulai = page.saturating_mul(10) + 1;
     let mut rows: Vec<serde_json::Value> = hasil
         .iter()
@@ -739,7 +752,8 @@ pub fn leaks(ctx: Ctx) -> Reply {
     let perintah = match parse_args(&ctx.args) {
         Ok(p) => p,
         Err(e) => {
-            return Reply::text(format!("❌ *{e}*\n\n{}", bantuan(&ctx.prefix))).with_reaction("❌");
+            return Reply::text(format!("❌ *{e}*\n\n{}", bantuan(&ctx.prefix)))
+                .with_reaction("❌");
         }
     };
     match perintah {
@@ -836,7 +850,9 @@ pub fn leaks(ctx: Ctx) -> Reply {
             match m.jenis {
                 Jenis::Gambar => Reply::image(sumber, m.nama.clone()),
                 Jenis::Video => Reply::video(sumber, m.nama.clone()),
-                Jenis::Dokumen => Reply::document(sumber, m.nama.clone()).with_caption(m.nama.clone()),
+                Jenis::Dokumen => {
+                    Reply::document(sumber, m.nama.clone()).with_caption(m.nama.clone())
+                }
             }
             .with_reaction("📥")
         }
@@ -860,7 +876,10 @@ mod tests {
 
     #[test]
     fn parse_semua_bentuk() {
-        assert!(matches!(parse_args(&[]), Ok(Perintah::Cari { page: 1, .. })));
+        assert!(matches!(
+            parse_args(&[]),
+            Ok(Perintah::Cari { page: 1, .. })
+        ));
         assert!(
             matches!(parse_args(&["mika".into()]), Ok(Perintah::Cari { query, .. }) if query == "mika")
         );
@@ -869,10 +888,25 @@ mod tests {
             Ok(Perintah::Cari { page: 2, query }) if query == "mika art"
         ));
         assert!(matches!(
-            parse_args(&["c".into(), "p".into(), "patreon".into(), "7".into(), "3".into()]),
+            parse_args(&[
+                "c".into(),
+                "p".into(),
+                "patreon".into(),
+                "7".into(),
+                "3".into()
+            ]),
             Ok(Perintah::Post { page: 3, .. })
         ));
-        assert!(parse_args(&["c".into(), "x".into(), "patreon".into(), "7".into(), "1".into()]).is_err());
+        assert!(
+            parse_args(&[
+                "c".into(),
+                "x".into(),
+                "patreon".into(),
+                "7".into(),
+                "1".into()
+            ])
+            .is_err()
+        );
         assert!(parse_args(&["c".into(), "k".into(), "patreon".into(), "7".into()]).is_err());
     }
 
@@ -943,7 +977,10 @@ mod tests {
 
     #[test]
     fn gabung_dedupe_pakai_updated_terbaru() {
-        let hasil = gabung(vec![k(Situs::Kemono, "1", 10)], vec![k(Situs::Paw, "1", 20)]);
+        let hasil = gabung(
+            vec![k(Situs::Kemono, "1", 10)],
+            vec![k(Situs::Paw, "1", 20)],
+        );
         assert_eq!(hasil.len(), 1);
         assert_eq!(hasil[0].situs, Situs::Paw);
     }
@@ -1091,7 +1128,11 @@ mod tests {
     fn berkas_index_lebih_dari_daftar_ditolak() {
         let jawab = serde_json::json!({ "file": { "name": "a.jpg", "temp_url": "https://t2.pawchive.pw/f/a.jpg" } });
         let r = tanpa_reaction(leaks(ctx_http(jawab, "m p patreon 7 9 5")));
-        assert!(r.text_body().unwrap_or_default().contains("tidak ditemukan"));
+        assert!(
+            r.text_body()
+                .unwrap_or_default()
+                .contains("tidak ditemukan")
+        );
     }
 
     #[test]
