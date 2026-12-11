@@ -468,20 +468,6 @@ pub(crate) fn answer(cfg: &QuizGame, ctx: &Ctx) -> Option<Reply> {
         });
     }
 
-    // `isReplyToGame`.
-    let replied = ctx.quoted().is_some_and(|q| {
-        q.from_me || {
-            let message_key = session.get("messageKey");
-            message_key
-                .and_then(|k| k.get("id"))
-                .and_then(Value::as_str)
-                == Some(q.id.as_str())
-        }
-    });
-    if !replied {
-        return None;
-    }
-
     let attempts = session.get("attempts").and_then(Value::as_i64).unwrap_or(0) + 1;
     let result = check_answer_advanced(&answer, &user_answer);
 
@@ -577,26 +563,32 @@ pub(crate) fn answer(cfg: &QuizGame, ctx: &Ctx) -> Option<Reply> {
             )
         }
         Status::Wrong => {
-            if remaining_time(end_time, now) > 0 && attempts < 10 {
-                let hint = progressive_hint(&answer, attempts);
-                let chat = ctx.chat.clone();
-                ctx.session_update(SESSIONS_KEY, |sessions| {
-                    if let Some(sesi_chat) = sessions.get_mut(&chat)
-                        && let Some(obj) = sesi_chat.as_object_mut()
-                    {
-                        obj.insert("attempts".into(), json!(attempts));
-                    }
-                    crate::common::rapikan_sesi_game(sessions);
-                });
+            let hint = progressive_hint(&answer, attempts);
+            if attempts >= 10 {
+                ctx.session_remove_field(SESSIONS_KEY, &ctx.chat);
                 return Some(
                     Reply::text(format!(
-                        "❌ Belum bener! Hint: *{hint}*\n_Sisa: *{}*_",
-                        format_remaining_time(remaining_time(end_time, now))
+                        "❌ Belum bener! Kesempatan habis.\n\nJawaban: *{answer}*"
                     ))
                     .with_reaction("❌"),
                 );
             }
-            None
+            let chat = ctx.chat.clone();
+            ctx.session_update(SESSIONS_KEY, |sessions| {
+                if let Some(sesi_chat) = sessions.get_mut(&chat)
+                    && let Some(obj) = sesi_chat.as_object_mut()
+                {
+                    obj.insert("attempts".into(), json!(attempts));
+                }
+                crate::common::rapikan_sesi_game(sessions);
+            });
+            Some(
+                Reply::text(format!(
+                    "❌ Belum bener! Hint: *{hint}*\n_Sisa: *{}*_",
+                    format_remaining_time(remaining_time(end_time, now))
+                ))
+                .with_reaction("❌"),
+            )
         }
     }
 }
@@ -861,16 +853,58 @@ mod tests {
     }
 
     #[test]
-    fn jawaban_butuh_reply_ke_pesan_bot() {
+    fn jawaban_langsung_tanpa_reply_diproses() {
         let ctx = ctx_jawab("kucing");
         set_sesi(&ctx, now_ms() + 60_000);
+        let r = answer(&CFG_TEKS, &ctx).expect("jawaban langsung harus diproses");
+        let t = r
+            .without_mutations()
+            .text_body()
+            .unwrap_or_default()
+            .to_string();
+        assert!(t.contains("Jawaban: *kucing*"), "{t}");
+    }
+
+    #[test]
+    fn jawaban_salah_tanpa_reply_dapat_hint() {
+        let ctx = ctx_jawab("xyz");
+        set_sesi(&ctx, now_ms() + 60_000);
+        let r = answer(&CFG_TEKS, &ctx).expect("jawaban salah harus dibalas");
+        let t = r
+            .without_mutations()
+            .text_body()
+            .unwrap_or_default()
+            .to_string();
+        assert!(t.contains("Hint:"), "{t}");
+    }
+
+    #[test]
+    fn jawaban_salah_kesepuluh_mengakhiri_sesi() {
+        let ctx = ctx_jawab("xyz");
+        set_sesi(&ctx, now_ms() + 60_000);
+        ctx.session_update(SESSIONS_KEY, |s| {
+            s[&ctx.chat]["attempts"] = json!(9);
+        });
+        let r = answer(&CFG_TEKS, &ctx).expect("percobaan terakhir harus dibalas");
+        let t = r
+            .without_mutations()
+            .text_body()
+            .unwrap_or_default()
+            .to_string();
+        assert!(t.contains("Kesempatan habis"), "{t}");
+        assert!(t.contains("Jawaban: *kucing*"), "{t}");
         assert!(
-            answer(&CFG_TEKS, &ctx).is_none(),
-            "tanpa reply tidak dijawab"
+            ctx.session_get(SESSIONS_KEY).is_none(),
+            "sesi harus berakhir"
         );
-        let mut c2 = ctx.clone();
-        c2.quoted = Some(quote_bot(&c2.chat));
-        assert!(answer(&CFG_TEKS, &c2).is_some(), "reply ke bot dijawab");
+    }
+
+    #[test]
+    fn reply_ke_pesan_bot_tetap_diproses() {
+        let mut ctx = ctx_jawab("kucing");
+        set_sesi(&ctx, now_ms() + 60_000);
+        ctx.quoted = Some(quote_bot(&ctx.chat));
+        assert!(answer(&CFG_TEKS, &ctx).is_some(), "reply ke bot dijawab");
     }
 
     // ----------------------------------------------- unit engine
