@@ -6,12 +6,14 @@
 //! TTL 6 jam; tiap command membaca file itu baris per baris dan tidak
 //! menyimpan daftar di RAM.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use oktz_plugin_api::berkas::Berkas;
 use oktz_plugin_api::registry::InteractiveButton;
-use oktz_plugin_api::{Ctx, HttpCall, HttpGet, Reply, plugin};
+use oktz_plugin_api::{Ctx, HttpCall, HttpGet, MediaSource, Reply, plugin};
+
+use super::safety::{aman, url_media_diizinkan};
 
 const CACHE: &str = "database/cache/leaks.tsv";
 const TTL: u64 = 6 * 3600;
@@ -166,6 +168,386 @@ fn dasar(situs: Situs) -> &'static str {
         Situs::Kemono => "https://kemono.cr",
         Situs::Paw => "https://pawchive.pw",
     }
+}
+
+const POST_PER_HALAMAN: usize = 15;
+const BATCH: usize = 50;
+
+fn posisi_post(page: usize) -> (usize, usize) {
+    let mulai = page.saturating_mul(POST_PER_HALAMAN);
+    ((mulai / BATCH) * BATCH, mulai % BATCH)
+}
+
+fn iris_post(batch: &[serde_json::Value], page: usize) -> (Vec<serde_json::Value>, bool) {
+    let (_, index) = posisi_post(page);
+    let sisa = batch.len().saturating_sub(index);
+    let n = sisa.min(POST_PER_HALAMAN);
+    let hasil = if n == 0 {
+        Vec::new()
+    } else {
+        batch[index..index + n].to_vec()
+    };
+    (hasil, sisa > POST_PER_HALAMAN)
+}
+
+fn ambil_post(
+    http: &dyn HttpGet,
+    situs: Situs,
+    service: &str,
+    id: &str,
+    page: usize,
+) -> Result<Vec<serde_json::Value>, String> {
+    let (offset, index) = posisi_post(page);
+    let mut batch: Vec<serde_json::Value> = Vec::with_capacity(BATCH * 2);
+    let mut o = offset;
+    loop {
+        let url = format!(
+            "{}/api/v1/{service}/user/{id}/posts?o={o}",
+            dasar(situs)
+        );
+        let res = http
+            .call(
+                &HttpCall::get(url)
+                    .header("accept", "text/css")
+                    .with_timeout(45_000),
+            )
+            .map_err(|e| format!("HTTP post: {e:?}"))?;
+        if res.status != 200 {
+            return Err(format!("HTTP {} dari API post", res.status));
+        }
+        let data: serde_json::Value =
+            serde_json::from_slice(res.body.bytes()).map_err(|e| format!("JSON post: {e}"))?;
+        let Some(arr) = data.as_array() else {
+            return Err("respons post bukan array".to_string());
+        };
+        if arr.is_empty() {
+            break;
+        }
+        batch.extend(arr.iter().cloned());
+        if batch.len() >= index + POST_PER_HALAMAN + 1 {
+            break;
+        }
+        o += BATCH;
+    }
+    Ok(batch)
+}
+
+fn tanggal(post: &serde_json::Value) -> String {
+    post.get("published")
+        .and_then(serde_json::Value::as_str)
+        .map(|t| t.replace('T', " ").chars().take(16).collect())
+        .unwrap_or_else(|| "-".to_string())
+}
+
+fn jumlah_file(post: &serde_json::Value) -> usize {
+    let utama = usize::from(
+        post.get("file")
+            .is_some_and(|f| !f.is_null() && f.is_object()),
+    );
+    let lampiran = post
+        .get("attachments")
+        .and_then(serde_json::Value::as_array)
+        .map_or(0, Vec::len);
+    utama + lampiran
+}
+
+fn kartu_post(
+    prefix: &str,
+    situs: Situs,
+    service: &str,
+    id: &str,
+    page: usize,
+    posts: &[serde_json::Value],
+    ada_next: bool,
+) -> Reply {
+    let kode = situs.kode();
+    let mulai = page.saturating_mul(POST_PER_HALAMAN);
+    let mut rows: Vec<serde_json::Value> = posts
+        .iter()
+        .enumerate()
+        .filter_map(|(i, p)| {
+            let post_id = p.get("id").and_then(serde_json::Value::as_str)?;
+            let judul = p
+                .get("title")
+                .and_then(serde_json::Value::as_str)
+                .filter(|t| !t.is_empty())
+                .unwrap_or("(tanpa judul)");
+            let judul: String = judul.chars().take(40).collect();
+            Some(serde_json::json!({
+                "header": format!("#{} {judul}", mulai + i + 1),
+                "title": format!("{} • {} file", tanggal(p), jumlah_file(p)),
+                "description": post_id,
+                "id": format!("{prefix}leaks p {kode} {service} {id} {post_id} 0"),
+            }))
+        })
+        .collect();
+    if ada_next {
+        rows.push(serde_json::json!({
+            "header": "➡️ Next post",
+            "title": format!("Post {} dan seterusnya", mulai + posts.len() + 1),
+            "description": "Halaman berikutnya",
+            "id": format!("{prefix}leaks c {kode} {service} {id} {}", page + 1),
+        }));
+    }
+    let body = format!(
+        "📦 *{service} / {id}*
+         📄 *Halaman:* {}
+
+         Pilih post di daftar bawah.",
+        page + 1
+    );
+    let params = serde_json::json!({
+        "title": format!("Pilih Post ({}-{})", mulai + 1, mulai + posts.len()),
+        "sections": [{ "title": "Klik untuk lihat file", "rows": rows }],
+    });
+    Reply::interactive(body).with_button_card(InteractiveButton::new("single_select", params))
+}
+
+const HOST_MEDIA: &[&str] = &["kemono.cr", "pawchive.pw", "pawchive.st"];
+const FILE_PER_HALAMAN: usize = 8;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Jenis {
+    Gambar,
+    Video,
+    Dokumen,
+}
+
+impl Jenis {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Gambar => "🖼 Gambar",
+            Self::Video => "🎬 Video",
+            Self::Dokumen => "📄 Dokumen",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Media {
+    pub nama: String,
+    pub url: String,
+    pub jenis: Jenis,
+}
+
+fn jenis_dari(nama: &str) -> Jenis {
+    let ext = nama
+        .rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    match ext.as_str() {
+        "jpg" | "jpeg" | "png" | "gif" | "webp" | "bmp" => Jenis::Gambar,
+        "mp4" | "webm" | "mkv" | "mov" => Jenis::Video,
+        _ => Jenis::Dokumen,
+    }
+}
+
+fn strip_html(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut dalam_tag = false;
+    for c in raw.chars() {
+        match c {
+            '<' => dalam_tag = true,
+            '>' => {
+                dalam_tag = false;
+                out.push(' ');
+            }
+            _ if !dalam_tag => out.push(c),
+            _ => {}
+        }
+    }
+    for (dari, ke) in [
+        ("&nbsp;", " "),
+        ("&amp;", "&"),
+        ("&lt;", "<"),
+        ("&gt;", ">"),
+        ("&quot;", "\""),
+        ("&#39;", "'"),
+    ] {
+        out = out.replace(dari, ke);
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn url_media(item: &serde_json::Value, bawaan: &str) -> Option<String> {
+    let url = if let Some(t) = item.get("temp_url").and_then(serde_json::Value::as_str) {
+        t.to_string()
+    } else if let Some(u) = item.get("url").and_then(serde_json::Value::as_str) {
+        u.to_string()
+    } else {
+        let path = item.get("path").and_then(serde_json::Value::as_str)?;
+        let server = item
+            .get("server")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or(bawaan);
+        format!("{server}/data{path}")
+    };
+    url_media_diizinkan(&url, HOST_MEDIA).then_some(url)
+}
+
+fn media_dari(detail: &serde_json::Value, situs: Situs) -> Vec<Media> {
+    let akar = detail.get("post").unwrap_or(detail);
+    let bawaan = match situs {
+        Situs::Kemono => "https://n4.kemono.cr",
+        Situs::Paw => "https://n4.pawchive.pw",
+    };
+    let server_bawaan = detail
+        .get("previews")
+        .and_then(serde_json::Value::as_array)
+        .and_then(|a| a.first())
+        .and_then(|p| p.get("server"))
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or(bawaan);
+    let mut item: Vec<&serde_json::Value> = Vec::new();
+    if let Some(f) = akar.get("file").filter(|f| f.is_object()) {
+        item.push(f);
+    }
+    for kunci in ["attachments", "videos"] {
+        if let Some(arr) = detail
+            .get(kunci)
+            .or_else(|| akar.get(kunci))
+            .and_then(serde_json::Value::as_array)
+        {
+            item.extend(arr.iter());
+        }
+    }
+    let mut sudah = HashSet::new();
+    let mut hasil = Vec::new();
+    for it in item {
+        let nama = it
+            .get("name")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("file");
+        let kunci = it
+            .get("path")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or(nama)
+            .to_string();
+        if !sudah.insert(kunci) {
+            continue;
+        }
+        let Some(url) = url_media(it, server_bawaan) else {
+            continue;
+        };
+        hasil.push(Media {
+            nama: nama.to_string(),
+            jenis: jenis_dari(nama),
+            url,
+        });
+    }
+    hasil
+}
+
+fn ambil_detail(
+    http: &dyn HttpGet,
+    situs: Situs,
+    service: &str,
+    pemilik: &str,
+    post: &str,
+) -> Result<serde_json::Value, String> {
+    let url = format!(
+        "{}/api/v1/{service}/user/{pemilik}/post/{post}",
+        dasar(situs)
+    );
+    let res = http
+        .call(
+            &HttpCall::get(url)
+                .header("accept", "text/css")
+                .with_timeout(45_000),
+        )
+        .map_err(|e| format!("HTTP detail: {e:?}"))?;
+    if res.status != 200 {
+        return Err(format!("HTTP {} dari API detail", res.status));
+    }
+    serde_json::from_slice(res.body.bytes()).map_err(|e| format!("JSON detail: {e}"))
+}
+
+fn inti(detail: &serde_json::Value) -> &serde_json::Value {
+    detail.get("post").unwrap_or(detail)
+}
+
+fn konten_post(detail: &serde_json::Value) -> (String, String) {
+    let akar = inti(detail);
+    let judul = akar
+        .get("title")
+        .and_then(serde_json::Value::as_str)
+        .filter(|t| !t.is_empty())
+        .unwrap_or("(tanpa judul)")
+        .to_string();
+    let isi = akar
+        .get("content")
+        .and_then(serde_json::Value::as_str)
+        .map(strip_html)
+        .unwrap_or_default();
+    (judul, isi)
+}
+
+fn kartu_detail(
+    prefix: &str,
+    situs: Situs,
+    service: &str,
+    pemilik: &str,
+    post: &str,
+    mpage: usize,
+    detail: &serde_json::Value,
+    media: &[Media],
+) -> Reply {
+    let kode = situs.kode();
+    let akar = inti(detail);
+    let (judul, isi) = konten_post(detail);
+    let isi: String = isi.chars().take(800).collect();
+    let mut body = format!("📄 *{judul}*\n🗓 {}\n", tanggal(akar));
+    if !isi.is_empty() {
+        body.push_str(&isi);
+        body.push('\n');
+    }
+    if media.is_empty() {
+        body.push_str("\n⚠️ *Post ini tidak punya file*");
+    } else {
+        body.push_str(&format!(
+            "\n📎 *{} file* — pilih yang mau dikirim.",
+            media.len()
+        ));
+    }
+    let mulai = mpage.saturating_mul(FILE_PER_HALAMAN);
+    let selesai = (mulai + FILE_PER_HALAMAN).min(media.len());
+    let mut rows: Vec<serde_json::Value> = media[mulai..selesai]
+        .iter()
+        .enumerate()
+        .map(|(i, m)| {
+            let nama: String = m.nama.chars().take(40).collect();
+            serde_json::json!({
+                "header": format!("#{} {nama}", mulai + i + 1),
+                "title": m.jenis.label(),
+                "description": "Klik untuk kirim",
+                "id": format!("{prefix}leaks m {kode} {service} {pemilik} {post} {}", mulai + i),
+            })
+        })
+        .collect();
+    if selesai < media.len() {
+        rows.push(serde_json::json!({
+            "header": "➡️ Media lain",
+            "title": format!("File {} dan seterusnya", selesai + 1),
+            "description": "Halaman berikutnya",
+            "id": format!("{prefix}leaks p {kode} {service} {pemilik} {post} {}", mpage + 1),
+        }));
+    }
+    if let Some(next) = akar.get("next").and_then(serde_json::Value::as_str) {
+        rows.push(serde_json::json!({
+            "header": "➡️ Next post",
+            "title": "Post berikutnya",
+            "description": "Lihat post lain",
+            "id": format!("{prefix}leaks p {kode} {service} {pemilik} {next} 0"),
+        }));
+    }
+    if rows.is_empty() {
+        return Reply::text(body);
+    }
+    let params = serde_json::json!({
+        "title": format!("Pilih File ({}-{})", mulai + 1, selesai),
+        "sections": [{ "title": "Klik untuk kirim / download", "rows": rows }],
+    });
+    Reply::interactive(body).with_button_card(InteractiveButton::new("single_select", params))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -375,7 +757,89 @@ pub fn leaks(ctx: Ctx) -> Reply {
             }
             kartu_cari(&ctx.prefix, &query, page, &hasil, ada_next).with_reaction("🔍")
         }
-        _ => Reply::text("❌ *Perintah belum didukung*"),
+        Perintah::Post {
+            situs,
+            service,
+            id,
+            page,
+        } => {
+            let batch = match ambil_post(ctx.http.as_ref(), situs, &service, &id, page) {
+                Ok(b) => b,
+                Err(_) => {
+                    return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
+                }
+            };
+            let (posts, ada_next) = iris_post(&batch, page);
+            if posts.is_empty() {
+                return Reply::text("❌ *Tidak ada post di halaman itu*").with_reaction("❌");
+            }
+            kartu_post(&ctx.prefix, situs, &service, &id, page, &posts, ada_next)
+                .with_reaction("📦")
+        }
+        Perintah::Detail {
+            situs,
+            service,
+            pemilik,
+            post,
+            mpage,
+        } => {
+            let detail = match ambil_detail(ctx.http.as_ref(), situs, &service, &pemilik, &post) {
+                Ok(d) => d,
+                Err(_) => {
+                    return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
+                }
+            };
+            let (judul, isi) = konten_post(&detail);
+            if !aman(&format!("{judul} {isi}")) {
+                return Reply::text("❌ *Post ini tidak bisa dikirim*").with_reaction("❌");
+            }
+            let media = media_dari(&detail, situs);
+            let mpage = if media.is_empty() {
+                0
+            } else {
+                mpage.min((media.len() - 1) / FILE_PER_HALAMAN)
+            };
+            kartu_detail(
+                &ctx.prefix,
+                situs,
+                &service,
+                &pemilik,
+                &post,
+                mpage,
+                &detail,
+                &media,
+            )
+            .with_reaction("📄")
+        }
+        Perintah::Berkas {
+            situs,
+            service,
+            pemilik,
+            post,
+            idx,
+        } => {
+            let detail = match ambil_detail(ctx.http.as_ref(), situs, &service, &pemilik, &post) {
+                Ok(d) => d,
+                Err(_) => {
+                    return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
+                }
+            };
+            let (judul, isi) = konten_post(&detail);
+            if !aman(&format!("{judul} {isi}")) {
+                return Reply::text("❌ *Post ini tidak bisa dikirim*").with_reaction("❌");
+            }
+            let media = media_dari(&detail, situs);
+            let Some(m) = media.get(idx) else {
+                return Reply::text("❌ *File tidak ditemukan*").with_reaction("❌");
+            };
+            let sumber = MediaSource::url(m.url.clone());
+            match m.jenis {
+                Jenis::Gambar => Reply::image(sumber, m.nama.clone()),
+                Jenis::Video => Reply::video(sumber, m.nama.clone()),
+                Jenis::Dokumen => Reply::document(sumber, m.nama.clone()).with_caption(m.nama.clone()),
+            }
+            .with_reaction("📥")
+        }
     }
 }
 
@@ -435,6 +899,49 @@ mod tests {
     }
 
     #[test]
+    fn posisi_15_per_50() {
+        assert_eq!(posisi_post(0), (0, 0));
+        assert_eq!(posisi_post(3), (0, 45));
+        assert_eq!(posisi_post(4), (50, 10));
+    }
+
+    #[test]
+    fn iris_post_halaman_batas() {
+        let batch: Vec<serde_json::Value> = (0..50)
+            .map(|i| serde_json::json!({ "id": i.to_string() }))
+            .collect();
+        let (hal1, next1) = iris_post(&batch, 0);
+        assert_eq!((hal1.len(), next1), (15, true));
+        let (hal4, next4) = iris_post(&batch, 3);
+        assert_eq!((hal4.len(), next4), (5, false));
+    }
+
+    #[test]
+    fn media_pakai_temp_url_dan_whitelist() {
+        let detail = serde_json::json!({
+            "file": { "name": "a.jpg", "path": "/x/a.jpg", "temp_url": "https://t2.pawchive.pw/f/a.jpg?e=1" },
+            "attachments": [
+                { "name": "b.mp4", "path": "/x/b.mp4", "server": "https://n4.pawchive.pw" },
+                { "name": "evil.jpg", "path": "/x/e.jpg", "temp_url": "https://evil.example/e.jpg" }
+            ],
+            "videos": []
+        });
+        let m = media_dari(&detail, Situs::Paw);
+        assert_eq!(m.len(), 2);
+        assert_eq!(m[0].jenis, Jenis::Gambar);
+        assert_eq!(m[1].jenis, Jenis::Video);
+        assert_eq!(m[1].url, "https://n4.pawchive.pw/data/x/b.mp4");
+    }
+
+    #[test]
+    fn strip_html_sederhana() {
+        assert_eq!(
+            strip_html("<p>Halo <strong>dunia</strong></p>\n\n&amp; x"),
+            "Halo dunia & x"
+        );
+    }
+
+    #[test]
     fn gabung_dedupe_pakai_updated_terbaru() {
         let hasil = gabung(vec![k(Situs::Kemono, "1", 10)], vec![k(Situs::Paw, "1", 20)]);
         assert_eq!(hasil.len(), 1);
@@ -466,5 +973,136 @@ mod tests {
         assert!(basi(&data, 101 + TTL));
         assert!(basi("rusak", 0));
         assert!(basi("", 0));
+    }
+
+    #[derive(Debug)]
+    struct StubHttp(serde_json::Value);
+
+    impl HttpGet for StubHttp {
+        fn get(
+            &self,
+            _: &str,
+        ) -> Result<oktz_plugin_api::HttpResponse, oktz_plugin_api::HttpError> {
+            Ok(oktz_plugin_api::HttpResponse {
+                status: 200,
+                body: oktz_plugin_api::HttpBody::Bytes {
+                    data: std::sync::Arc::from(self.0.to_string().into_bytes()),
+                    mimetype: None,
+                },
+                headers: Vec::new(),
+            })
+        }
+        fn post_json(
+            &self,
+            _: &str,
+            _: &serde_json::Value,
+        ) -> Result<oktz_plugin_api::HttpResponse, oktz_plugin_api::HttpError> {
+            unimplemented!("stub GET")
+        }
+        fn post_form(
+            &self,
+            _: &str,
+            _: &str,
+        ) -> Result<oktz_plugin_api::HttpResponse, oktz_plugin_api::HttpError> {
+            unimplemented!("stub GET")
+        }
+        fn post_multipart(
+            &self,
+            _: &str,
+            _: &[(&str, oktz_plugin_api::HttpBody)],
+        ) -> Result<oktz_plugin_api::HttpResponse, oktz_plugin_api::HttpError> {
+            unimplemented!("stub GET")
+        }
+    }
+
+    fn ctx_http(jawab: serde_json::Value, text: &str) -> Ctx {
+        Ctx {
+            prefix: ".".into(),
+            command: "leaks".into(),
+            sender: "628111@s.whatsapp.net".into(),
+            chat: "628111@s.whatsapp.net".into(),
+            text: text.into(),
+            args: text.split_whitespace().map(str::to_string).collect(),
+            http: std::sync::Arc::new(StubHttp(jawab)),
+            ..Default::default()
+        }
+    }
+
+    fn tanpa_reaction(mut r: Reply) -> Reply {
+        loop {
+            r = match r {
+                Reply::Reaction { reply, .. } | Reply::Mutate { reply, .. } => *reply,
+                lain => return lain,
+            };
+        }
+    }
+
+    #[test]
+    fn detail_tanpa_file_tetap_kirim_next_post() {
+        let jawab = serde_json::json!({
+            "post": {
+                "id": "9",
+                "title": "T",
+                "content": "<p>hi</p>",
+                "published": "2026-01-02T03:04:05",
+                "file": null,
+                "next": "8"
+            },
+            "attachments": [],
+            "videos": []
+        });
+        let Reply::Interactive { kartu } =
+            tanpa_reaction(leaks(ctx_http(jawab, "p k patreon 7 9 0")))
+        else {
+            panic!("harus kartu");
+        };
+        assert!(kartu.body.contains("tidak punya file"), "{}", kartu.body);
+        let rows = kartu.buttons[0].params["sections"][0]["rows"]
+            .as_array()
+            .unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["id"], ".leaks p k patreon 7 8 0");
+    }
+
+    #[test]
+    fn berkas_kirim_gambar_dari_temp_url() {
+        let jawab = serde_json::json!({
+            "file": {
+                "name": "a.jpg",
+                "path": "/x/a.jpg",
+                "temp_url": "https://t2.pawchive.pw/f/a.jpg?e=1"
+            },
+            "attachments": [],
+            "videos": []
+        });
+        let Reply::Image { media, caption, .. } =
+            tanpa_reaction(leaks(ctx_http(jawab, "m p patreon 7 9 0")))
+        else {
+            panic!("harus gambar");
+        };
+        assert_eq!(caption, "a.jpg");
+        assert!(matches!(
+            media,
+            Some(MediaSource::Url { url, .. }) if url == "https://t2.pawchive.pw/f/a.jpg?e=1"
+        ));
+    }
+
+    #[test]
+    fn berkas_index_lebih_dari_daftar_ditolak() {
+        let jawab = serde_json::json!({ "file": { "name": "a.jpg", "temp_url": "https://t2.pawchive.pw/f/a.jpg" } });
+        let r = tanpa_reaction(leaks(ctx_http(jawab, "m p patreon 7 9 5")));
+        assert!(r.text_body().unwrap_or_default().contains("tidak ditemukan"));
+    }
+
+    #[test]
+    fn terdaftar_sebagai_plugin_nsfw() {
+        let p = oktz_plugin_api::find("leaks").unwrap();
+        assert_eq!(p.meta.name, "leaks");
+        assert_eq!(p.meta.category, "nsfw");
+        assert_eq!(p.meta.cooldown, 10);
+        assert_eq!(p.meta.energi, 3);
+        assert!(p.meta.is_premium);
+        assert!(!p.meta.is_group && !p.meta.is_private);
+        assert_eq!(p.meta.usage, ".leaks <kreator>");
     }
 }
