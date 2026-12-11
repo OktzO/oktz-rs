@@ -38,7 +38,7 @@ use oktz_plugin_api::{AiSubMessage, Ctx, HttpCall, MediaSource, Reply, RichAi, p
 use serde_json::json;
 
 use crate::download::douyindl::query_encode;
-use crate::download::ytmp3::{mimetype_for, unduh_audio, unduh_audio_ytdlp, unduh_langsung};
+use crate::download::ytmp3::{mimetype_for, unduh_audio_bytes, unduh_audio_ytdlp, unduh_langsung};
 
 use super::{ytmusic, ytsearch};
 
@@ -489,7 +489,7 @@ pub(crate) fn cari_lirik(
     })
 }
 
-/* Audio, unduhan lewat rantai `ytmp3::unduh_audio`. */
+/* Audio, unduhan lewat balapan backend `ytmp3::unduh_audio_bytes`. */
 
 /// Ringkas pesan galat tahap unduhan supaya muat di satu baris balasan.
 fn ringkas(pesan: &str) -> String {
@@ -1261,9 +1261,9 @@ fn proses(ctx: &Ctx, text: &str, kompres: Kompresor) -> Result<Reply, String> {
     let asli = match asli {
         Some(b) => b,
         None => {
-            let dari_rantai = unduh_audio(ctx, &video.url)
+            let dari_rantai = unduh_audio_bytes(ctx, &video.url)
                 .ok()
-                .and_then(|a| unduh_buffer(ctx, &a.url).ok())
+                .map(|(b, _)| b)
                 .filter(|b| ini_audio(b));
             match dari_rantai.or_else(|| ytdlp(&mut sebab)) {
                 Some(b) => b,

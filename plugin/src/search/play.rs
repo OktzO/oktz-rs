@@ -1,15 +1,14 @@
 //! Putar musik dari YouTube.
 //!
-//! Audio: InnerTube langsung → ytmp3.ing → rantai
-//! [`crate::download::ytmp3::unduh_audio`] (ytdl → izuka → nexray). Bytes
-//! diunduh lebih dulu (dengan `Range`) supaya WA tidak perlu mengambil URL
-//! googlevideo sendiri.
+//! Audio: balapan InnerTube langsung + aggregator
+//! ([`crate::download::ytmp3::unduh_audio_bytes`]), lalu `yt-dlp`. Bytes
+//! diunduh di bot supaya WA tidak perlu mengambil URL googlevideo sendiri.
 
 #![allow(clippy::too_many_arguments)]
 
-use oktz_plugin_api::{Ctx, HttpCall, MediaSource as Ms, Reply, plugin};
+use oktz_plugin_api::{Ctx, MediaSource as Ms, Reply, plugin};
 
-use crate::download::ytmp3::{mimetype_for, unduh_audio, unduh_audio_ytdlp, unduh_langsung};
+use crate::download::ytmp3::{mimetype_for, unduh_audio_bytes, unduh_audio_ytdlp};
 
 use super::{ytmusic, ytsearch};
 
@@ -81,49 +80,12 @@ pub(crate) fn now_playing(
     info
 }
 
-/// Unduh audio mentah dengan `Range` — googlevideo men-throttle tanpa
-/// header itu (berkas 1,3 MB bisa lebih dari 60 dtk).
-fn unduh_bytes(ctx: &Ctx, url: &str) -> Result<Vec<u8>, ()> {
-    let res = ctx
-        .http
-        .call(
-            &HttpCall::get(url)
-                .header("range", "bytes=0-")
-                .with_timeout(60_000),
-        )
-        .map_err(|_| ())?;
-    if !(200..300).contains(&res.status) {
-        return Err(());
-    }
-    let data = res.body.bytes().to_vec();
-    if data.is_empty() {
-        return Err(());
-    }
-    Ok(data)
-}
-
-/// Audio untuk satu video: InnerTube langsung → ytmp3.ing → nexray.
-/// Semuanya diunduh ke memori supaya yang dikirim ke WA adalah bytes,
-/// bukan URL googlevideo yang terikat IP pengunduh.
+/// Audio untuk satu video: balapan InnerTube langsung + semua aggregator
+/// (SaveTube, ytdl, izuka, nexray), lalu `yt-dlp` sebagai cadangan terakhir.
+/// Bytes diunduh di dalam balapan supaya URL mati tidak memenangkan hasil.
 fn audio_dari_video(ctx: &Ctx, video_url: &str) -> Result<(Vec<u8>, String), ()> {
-    if let Ok(audio) = unduh_langsung(ctx, video_url)
-        && let Ok(data) = unduh_bytes(ctx, &audio.url)
-    {
-        return Ok((data, mimetype_for(&audio.format).to_string()));
-    }
-    if let Ok(v) = oktz_scraper::playytmp3::ytmp3ing_download(ctx.http.as_ref(), video_url)
-        && let Some(url) = v
-            .get("downloadUrl")
-            .and_then(serde_json::Value::as_str)
-            .filter(|u| !u.is_empty())
-        && let Ok(data) = unduh_bytes(ctx, url)
-    {
-        return Ok((data, "audio/mpeg".to_string()));
-    }
-    if let Ok(audio) = unduh_audio(ctx, video_url) {
-        if let Ok(data) = unduh_bytes(ctx, &audio.url) {
-            return Ok((data, mimetype_for(&audio.format).to_string()));
-        }
+    if let Ok(hasil) = unduh_audio_bytes(ctx, video_url) {
+        return Ok(hasil);
     }
     let (data, format) = match unduh_audio_ytdlp(video_url) {
         Ok(hasil) => hasil,
@@ -543,10 +505,6 @@ mod tests {
         assert!(
             seen.iter().any(|u| u.contains("googlevideo")),
             "audio diunduh dari googlevideo: {seen:?}"
-        );
-        assert!(
-            !seen.iter().any(|u| u.contains("nexray")),
-            "agregator tidak disentuh: {seen:?}"
         );
     }
 
