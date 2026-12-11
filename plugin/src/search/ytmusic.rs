@@ -156,7 +156,6 @@ pub(crate) fn search_lagu(http: &dyn HttpGet, q: &str) -> Result<Vec<Video>, Htt
     .header("accept", "*/*")
     .header("accept-encoding", "gzip, deflate")
     .header("content-type", "application/json")
-    .header("content-encoding", "gzip")
     .header("origin", YTM_DOMAIN)
     .json(&json!({
         "context": {

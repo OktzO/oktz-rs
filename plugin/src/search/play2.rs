@@ -1169,7 +1169,10 @@ fn proses(ctx: &Ctx, text: &str, kompres: Kompresor) -> Result<Reply, String> {
     let videos = if adalah_url {
         cari_video(ctx.http.as_ref(), text).map_err(|_| pesan_kosong.to_string())?
     } else {
-        ytmusic::search_lagu(ctx.http.as_ref(), text).map_err(|_| pesan_kosong.to_string())?
+        match ytmusic::search_lagu(ctx.http.as_ref(), text) {
+            Ok(v) if !v.is_empty() => v,
+            _ => cari_video(ctx.http.as_ref(), text).map_err(|_| pesan_kosong.to_string())?,
+        }
     };
     let video = videos.first().ok_or_else(|| pesan_kosong.to_string())?;
 
@@ -1353,7 +1356,10 @@ fn jalankan(ctx: Ctx, kompres: Kompresor) -> Reply {
     // `await m.react('🎧')` di `:958`; `catch` menggantinya dengan ❌.
     match proses(&ctx, text, kompres) {
         Ok(reply) => reply,
-        Err(message) => Reply::text(gagal(&message)).with_reaction("❌"),
+        Err(message) => {
+            tracing::warn!(query = text, error = %message, "play2: gagal memproses lagu");
+            Reply::text(gagal(&message)).with_reaction("❌")
+        }
     }
 }
 

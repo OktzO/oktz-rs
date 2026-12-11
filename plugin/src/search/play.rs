@@ -1,14 +1,15 @@
 //! Putar musik dari YouTube.
 //!
-//! Audio: InnerTube langsung → ytmp3.ing → nexray
-//! ([`crate::download::ytmp3::unduh_audio_nexray`]). Bytes diunduh lebih dulu
-//! (dengan `Range`) supaya WA tidak perlu mengambil URL googlevideo sendiri.
+//! Audio: InnerTube langsung → ytmp3.ing → rantai
+//! [`crate::download::ytmp3::unduh_audio`] (ytdl → izuka → nexray). Bytes
+//! diunduh lebih dulu (dengan `Range`) supaya WA tidak perlu mengambil URL
+//! googlevideo sendiri.
 
 #![allow(clippy::too_many_arguments)]
 
 use oktz_plugin_api::{Ctx, HttpCall, MediaSource as Ms, Reply, plugin};
 
-use crate::download::ytmp3::{mimetype_for, unduh_audio_nexray, unduh_langsung};
+use crate::download::ytmp3::{mimetype_for, unduh_audio, unduh_langsung};
 
 use super::ytsearch;
 
@@ -119,7 +120,7 @@ fn audio_dari_video(ctx: &Ctx, video_url: &str) -> Result<(Vec<u8>, String), ()>
     {
         return Ok((data, "audio/mpeg".to_string()));
     }
-    let audio = unduh_audio_nexray(ctx, video_url)?;
+    let audio = unduh_audio(ctx, video_url)?;
     let data = unduh_bytes(ctx, &audio.url)?;
     Ok((data, mimetype_for(&audio.format).to_string()))
 }
@@ -228,7 +229,10 @@ pub fn play(ctx: Ctx) -> Reply {
             Reply::reaction("✅"),
         ]),
         // 😭 lalu pesan kegagalan.
-        Err(()) => Reply::text(GAGAL).with_reaction("😭"),
+        Err(()) => {
+            tracing::warn!(query, "play: semua backend audio gagal");
+            Reply::text(GAGAL).with_reaction("😭")
+        }
     }
 }
 

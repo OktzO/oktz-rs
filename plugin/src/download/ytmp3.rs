@@ -1,6 +1,6 @@
 //! Unduh audio YouTube.
 
-use oktz_plugin_api::{Ctx, HttpGet, MediaSource as Ms, Reply, plugin};
+use oktz_plugin_api::{Ctx, HttpCall, HttpGet, MediaSource as Ms, Reply, plugin};
 use serde_json::Value;
 
 use super::douyindl::query_encode;
@@ -388,7 +388,12 @@ fn pola_id(s: &str) -> bool {
 /// bentuk aggregator diletakkan di sini juga karena `izuka` tidak butuh key.
 fn unduh_izuka(http: &dyn HttpGet, kanonik: &str) -> Result<AudioDownload, ()> {
     let target = format!("{ENDPOINT}?url={}", query_encode(kanonik));
-    let respons = http.get(&target).map_err(|_| ())?;
+    let respons = http
+        .call(&oktz_plugin_api::HttpCall::get(&target).with_timeout(60_000))
+        .map_err(|_| ())?;
+    if !(200..300).contains(&respons.status) {
+        return Err(());
+    }
     let body = respons.json().ok_or(())?;
     if body.get("status").and_then(Value::as_bool) != Some(true) {
         return Err(());
@@ -412,7 +417,12 @@ fn unduh_nexray(http: &dyn HttpGet, kanonik: &str) -> Result<AudioDownload, ()> 
         "https://api.nexray.web.id/api/downloader/ytmp3?url={}",
         query_encode(kanonik)
     );
-    let respons = http.get(&target).map_err(|_| ())?;
+    let respons = http
+        .call(&oktz_plugin_api::HttpCall::get(&target).with_timeout(60_000))
+        .map_err(|_| ())?;
+    if !(200..300).contains(&respons.status) {
+        return Err(());
+    }
     let body = respons.json().ok_or(())?;
     if body.get("status").and_then(Value::as_bool) != Some(true) {
         return Err(());
@@ -499,13 +509,6 @@ pub(crate) fn unduh_audio(ctx: &Ctx, url: &str) -> Result<AudioDownload, ()> {
         }
     }
     Err(())
-}
-
-/// `.play` — API persis versi awal: **hanya** nexray, tanpa balapan
-/// backend. Plugin lain (`play2`, `ytmp3`) tetap memakai [`unduh_audio`].
-pub(crate) fn unduh_audio_nexray(ctx: &Ctx, url: &str) -> Result<AudioDownload, ()> {
-    let kanonik = kanonik(url)?;
-    unduh_nexray(ctx.http.as_ref(), &kanonik)
 }
 
 /// Link hilang.
@@ -612,6 +615,24 @@ fn host_dari(url: &str) -> Option<(String, String)> {
     Some((scheme, host.to_lowercase()))
 }
 
+/// URL audio diunduh sendiri: googlevideo/aggregator mengikat URL ke IP
+/// pengunduh, jadi WA tidak bisa mengambilnya dari servernya.
+pub(crate) fn unduh_bytes(ctx: &Ctx, url: &str) -> Result<Vec<u8>, ()> {
+    let res = ctx
+        .http
+        .call(
+            &HttpCall::get(url)
+                .header("range", "bytes=0-")
+                .with_timeout(120_000),
+        )
+        .map_err(|_| ())?;
+    if !(200..300).contains(&res.status) {
+        return Err(());
+    }
+    let data = res.body.bytes().to_vec();
+    (!data.is_empty()).then_some(data).ok_or(())
+}
+
 #[plugin(
     name = "ytmp3",
     alias = ["youtubemp3", "ytaudio"],
@@ -638,12 +659,18 @@ pub fn ytmp3(ctx: Ctx) -> Reply {
     }
 
     match unduh_audio(&ctx, url) {
-        // `sendMedia(..., { type: "audio", mimetype:
-        // mimetypeFor(format), ptt: false })` lalu reaksi ✅. `fileName`
-        // options versi awal tidak berlaku untuk audio.
-        Ok(audio) => Reply::audio(Ms::url(audio.url).with_mimetype(mimetype_for(&audio.format)))
-            .with_reaction("✅"),
-        Err(()) => Reply::text(GAGAL).with_reaction("❌"),
+        Ok(audio) => match unduh_bytes(&ctx, &audio.url) {
+            Ok(data) => Reply::audio(Ms::bytes(data).with_mimetype(mimetype_for(&audio.format)))
+                .with_reaction("✅"),
+            Err(()) => {
+                tracing::warn!(url = %audio.url, "ytmp3: unduh bytes audio gagal");
+                Reply::text(GAGAL).with_reaction("❌")
+            }
+        },
+        Err(()) => {
+            tracing::warn!(url, "ytmp3: semua backend gagal");
+            Reply::text(GAGAL).with_reaction("❌")
+        }
     }
 }
 
@@ -681,6 +708,16 @@ mod tests {
     impl HttpGet for Stub {
         fn get(&self, url: &str) -> Result<HttpResponse, HttpError> {
             self.seen.lock().unwrap().push(url.to_string());
+            if url.contains("cdn.example") || url.starts_with("https://n/") {
+                return Ok(HttpResponse {
+                    status: 200,
+                    body: HttpBody::Bytes {
+                        data: Arc::from(b"ID3audio".as_slice()),
+                        mimetype: Some("audio/mpeg".into()),
+                    },
+                    headers: vec![],
+                });
+            }
             let (_, nilai) = self
                 .per_backend
                 .iter()

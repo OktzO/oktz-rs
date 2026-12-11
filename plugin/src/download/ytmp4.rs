@@ -122,7 +122,13 @@ fn unduh_izuka(
     resolusi: Option<u32>,
 ) -> Result<(String, Option<u32>), ()> {
     let target = format!("{ENDPOINT}?url={}", query_encode(kanonik));
-    let respons = ctx.http.get(&target).map_err(|_| ())?;
+    let respons = ctx
+        .http
+        .call(&oktz_plugin_api::HttpCall::get(&target).with_timeout(60_000))
+        .map_err(|_| ())?;
+    if !(200..300).contains(&respons.status) {
+        return Err(());
+    }
     let body = respons.json().ok_or(())?;
     if body.get("status").and_then(Value::as_bool) != Some(true) {
         return Err(());
@@ -183,6 +189,69 @@ fn kaption(resolusi: Option<u32>, target: Option<u32>) -> String {
         Some(tinggi) => format!("YouTube · {tinggi}p"),
         None => "YouTube".to_string(),
     }
+}
+
+fn unduh_bytes(ctx: &Ctx, url: &str) -> Result<Vec<u8>, ()> {
+    let res = ctx
+        .http
+        .call(
+            &oktz_plugin_api::HttpCall::get(url)
+                .header("range", "bytes=0-")
+                .header("user-agent", UA_MEDIA)
+                .with_timeout(180_000),
+        )
+        .map_err(|_| ())?;
+    if !(200..300).contains(&res.status) {
+        return Err(());
+    }
+    let data = res.body.bytes().to_vec();
+    (!data.is_empty()).then_some(data).ok_or(())
+}
+
+fn unduh_ke_berkas(url: &str, ext: &str) -> Result<String, String> {
+    if oktz_plugin_api::ffmpeg::jalur_ffmpeg().is_none() {
+        return Err("FFmpeg tidak ditemukan.".to_string());
+    }
+    bersihkan_temp();
+    let _ = std::fs::create_dir_all("temp");
+    let keluaran = nama_temp(ext, crate::common::now_ms());
+    let argumen: Vec<&str> = vec![
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-y",
+        "-user_agent",
+        UA_MEDIA,
+        "-i",
+        url,
+        "-c",
+        "copy",
+        &keluaran,
+    ];
+    oktz_plugin_api::ffmpeg::jalankan_ke_berkas_dengan_batas(&argumen, Duration::from_secs(900))?;
+    Ok(keluaran)
+}
+
+fn balas_url(
+    ctx: &Ctx,
+    url: &str,
+    ext: &str,
+    tinggi: Option<u32>,
+    target: Option<u32>,
+) -> Result<Reply, String> {
+    let mime = if ext == "webm" {
+        "video/webm"
+    } else {
+        "video/mp4"
+    };
+    if let Ok(data) = unduh_bytes(ctx, url) {
+        return Ok(Reply::video(
+            Ms::bytes(data).with_mimetype(mime),
+            kaption(tinggi, target),
+        ));
+    }
+    let berkas = unduh_ke_berkas(url, ext).map_err(|_| GAGAL.to_string())?;
+    Ok(Reply::video(Ms::path(berkas), kaption(tinggi, target)))
 }
 
 fn target_dari(text: &str) -> Result<(Option<u32>, String), ()> {
@@ -270,7 +339,7 @@ fn proses(ctx: &Ctx, target: Option<u32>, url: &str, mux: Muxer) -> Result<Reply
         Err(_) => {
             let (tautan, tinggi) =
                 fallback(ctx, &kanonik, target).map_err(|_| GAGAL.to_string())?;
-            return Ok(Reply::video(Ms::url(tautan), kaption(tinggi, target)));
+            return balas_url(ctx, &tautan, "mp4", tinggi, target);
         }
     };
 
@@ -278,14 +347,21 @@ fn proses(ctx: &Ctx, target: Option<u32>, url: &str, mux: Muxer) -> Result<Reply
         if muxed.content_length.is_some_and(|n| n > BATAS_MEDIA) {
             return Err("Video melebihi batas 100 MiB.".to_string());
         }
-        return Ok(Reply::video(
-            Ms::url(muxed.url),
-            kaption(Some(pilihan.height), target),
-        ));
+        return balas_url(
+            ctx,
+            &muxed.url,
+            if muxed.mime.contains("webm") {
+                "webm"
+            } else {
+                "mp4"
+            },
+            Some(pilihan.height),
+            target,
+        );
     }
     let Some(audio) = pilihan.audio else {
         let (tautan, tinggi) = fallback(ctx, &kanonik, target).map_err(|_| GAGAL.to_string())?;
-        return Ok(Reply::video(Ms::url(tautan), kaption(tinggi, target)));
+        return balas_url(ctx, &tautan, "mp4", tinggi, target);
     };
     let ukuran = pilihan.video.content_length.unwrap_or(0) + audio.content_length.unwrap_or(0);
     if ukuran > BATAS_MEDIA {
@@ -304,7 +380,7 @@ fn proses(ctx: &Ctx, target: Option<u32>, url: &str, mux: Muxer) -> Result<Reply
         Err(_) => {
             let (tautan, tinggi) =
                 fallback(ctx, &kanonik, target).map_err(|_| GAGAL.to_string())?;
-            return Ok(Reply::video(Ms::url(tautan), kaption(tinggi, target)));
+            return balas_url(ctx, &tautan, "mp4", tinggi, target);
         }
     };
     let media = Ms::path(berkas);
@@ -347,7 +423,11 @@ pub fn ytmp4(ctx: Ctx) -> Reply {
         return Reply::text(BUKAN_YOUTUBE);
     }
 
-    match proses(&ctx, target, &url, mux_ke_berkas) {
+    let hasil = proses(&ctx, target, &url, mux_ke_berkas);
+    if let Err(pesan) = &hasil {
+        tracing::warn!(url, error = %pesan, "ytmp4: gagal mengunduh video");
+    }
+    match hasil {
         Ok(balasan) => balasan.with_reaction("✅"),
         Err(pesan) if pesan == GAGAL => Reply::text(GAGAL).with_reaction("❌"),
         Err(pesan) => Reply::text(format!("❌ {pesan}")).with_reaction("❌"),

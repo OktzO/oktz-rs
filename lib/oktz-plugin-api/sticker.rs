@@ -411,9 +411,6 @@ fn exif_payload(metadata_json: &[u8]) -> Vec<u8> {
     let len = metadata_json.len() as u32;
     exif[14..18].copy_from_slice(&len.to_le_bytes());
     exif.extend_from_slice(metadata_json);
-    if exif.len() % 2 == 1 {
-        exif.push(0);
-    }
     exif
 }
 
@@ -769,6 +766,21 @@ mod tests {
             .unwrap();
         // `Rubby-MD/lib/exif.js:187` — bit EXIF RFC 0x08; VP8L opaque tanpa alpha.
         assert_eq!(vp8x[0], 0x08);
+    }
+
+    #[test]
+    fn exif_chunk_size_tidak_memuat_pad_di_dalam_payload() {
+        let input = vp8l_riff();
+        let out = tempel_metadata_stiker(&input, "test", "", &["🤖"]).unwrap();
+        let exif = parse_chunks(&out)
+            .unwrap()
+            .into_iter()
+            .find(|(id, _)| id == b"EXIF")
+            .map(|(_, payload)| payload)
+            .unwrap();
+        let len = u32::from_le_bytes([exif[14], exif[15], exif[16], exif[17]]) as usize;
+        assert_eq!(exif.len(), 22 + len, "pad byte harus di luar chunk");
+        serde_json::from_slice::<serde_json::Value>(&exif[22..]).unwrap();
     }
 
     #[test]
