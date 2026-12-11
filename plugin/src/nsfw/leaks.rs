@@ -103,7 +103,11 @@ fn segarkan(http: &dyn HttpGet, berkas: &dyn Berkas) -> Result<(), String> {
     });
     let kemono = kemono.map_err(|_| "thread kemono gagal".to_string())??;
     let paw = paw.map_err(|_| "thread pawchive gagal".to_string())??;
-    let isi = tsv(&gabung(kemono, paw), sekarang());
+    let semua = gabung(kemono, paw);
+    if semua.is_empty() {
+        return Err("daftar kreator kosong".to_string());
+    }
+    let isi = tsv(&semua, sekarang());
     berkas
         .buat_folder("database/cache")
         .map_err(|e| format!("folder cache: {e}"))?;
@@ -119,6 +123,63 @@ fn sekarang() -> u64 {
         .unwrap_or(0)
 }
 
+#[derive(serde::Deserialize)]
+struct KreatorMentah {
+    #[serde(default)]
+    id: Option<String>,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    service: Option<String>,
+    #[serde(default)]
+    favorited: i64,
+    #[serde(default)]
+    updated: i64,
+}
+
+struct DaftarKreator {
+    isi: Vec<Kreator>,
+}
+
+impl<'de> serde::Deserialize<'de> for DaftarKreator {
+    fn deserialize<D>(d: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        struct Urutan(Situs);
+        impl<'de> serde::de::Visitor<'de> for Urutan {
+            type Value = DaftarKreator;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("array kreator")
+            }
+
+            fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+            where
+                A: serde::de::SeqAccess<'de>,
+            {
+                let mut isi = Vec::new();
+                while let Some(raw) = seq.next_element::<KreatorMentah>()? {
+                    let (Some(id), Some(service)) = (raw.id, raw.service) else {
+                        continue;
+                    };
+                    let nama = raw.name.unwrap_or_else(|| id.clone());
+                    isi.push(Kreator {
+                        situs: self.0,
+                        fav: raw.favorited,
+                        updated: raw.updated,
+                        service,
+                        id,
+                        nama,
+                    });
+                }
+                Ok(DaftarKreator { isi })
+            }
+        }
+        d.deserialize_seq(Urutan(Situs::Kemono))
+    }
+}
+
 fn daftar_situs(http: &dyn HttpGet, situs: Situs) -> Result<Vec<Kreator>, String> {
     let url = format!("{}/api/v1/creators", dasar(situs));
     let res = http
@@ -131,37 +192,12 @@ fn daftar_situs(http: &dyn HttpGet, situs: Situs) -> Result<Vec<Kreator>, String
     if res.status != 200 {
         return Err(format!("HTTP {} dari {situs:?}", res.status));
     }
-    let mut hasil = Vec::new();
-    let iter =
-        serde_json::Deserializer::from_slice(res.body.bytes()).into_iter::<serde_json::Value>();
-    for nilai in iter.flatten() {
-        let Some(id) = nilai.get("id").and_then(serde_json::Value::as_str) else {
-            continue;
-        };
-        let Some(service) = nilai.get("service").and_then(serde_json::Value::as_str) else {
-            continue;
-        };
-        let nama = nilai
-            .get("name")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or(id)
-            .to_string();
-        hasil.push(Kreator {
-            situs,
-            fav: nilai
-                .get("favorited")
-                .and_then(serde_json::Value::as_i64)
-                .unwrap_or(0),
-            updated: nilai
-                .get("updated")
-                .and_then(serde_json::Value::as_i64)
-                .unwrap_or(0),
-            service: service.to_string(),
-            id: id.to_string(),
-            nama,
-        });
+    let mut daftar: DaftarKreator = serde_json::from_slice(res.body.bytes())
+        .map_err(|e| format!("JSON kreator {situs:?}: {e}"))?;
+    for k in &mut daftar.isi {
+        k.situs = situs;
     }
-    Ok(hasil)
+    Ok(daftar.isi)
 }
 
 fn dasar(situs: Situs) -> &'static str {
@@ -260,7 +296,17 @@ fn kartu_post(
 ) -> Reply {
     let kode = situs.kode();
     let mulai = page.saturating_mul(POST_PER_HALAMAN);
-    let mut rows: Vec<serde_json::Value> = posts
+    let tampil: Vec<&serde_json::Value> = posts
+        .iter()
+        .filter(|p| {
+            let judul = p
+                .get("title")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default();
+            aman(judul)
+        })
+        .collect();
+    let mut rows: Vec<serde_json::Value> = tampil
         .iter()
         .enumerate()
         .filter_map(|(i, p)| {
@@ -282,20 +328,22 @@ fn kartu_post(
     if ada_next {
         rows.push(serde_json::json!({
             "header": "➡️ Next post",
-            "title": format!("Post {} dan seterusnya", mulai + posts.len() + 1),
+            "title": format!("Post {} dan seterusnya", mulai + tampil.len() + 1),
             "description": "Halaman berikutnya",
             "id": format!("{prefix}leaks c {kode} {service} {id} {}", page + 1),
         }));
     }
     let body = format!(
-        "📦 *{service} / {id}*
-         📄 *Halaman:* {}
-
+        "📦 *{service} / {id}*\n\
+         📄 *Halaman:* {}\n\n\
          Pilih post di daftar bawah.",
         page + 1
     );
+    if rows.is_empty() {
+        return Reply::text("❌ *Tidak ada post yang bisa ditampilkan*");
+    }
     let params = serde_json::json!({
-        "title": format!("Pilih Post ({}-{})", mulai + 1, mulai + posts.len()),
+        "title": format!("Pilih Post ({}-{})", mulai + 1, mulai + tampil.len()),
         "sections": [{ "title": "Klik untuk lihat file", "rows": rows }],
     });
     Reply::interactive(body).with_button_card(InteractiveButton::new("single_select", params))
@@ -594,13 +642,16 @@ fn argumen(args: &[String], i: usize, nama: &str) -> Result<String, String> {
 fn parse_args(args: &[String]) -> Result<Perintah, String> {
     match args.first().map(String::as_str) {
         None => Ok(Perintah::Cari {
-            page: 1,
+            page: 0,
             query: String::new(),
         }),
         Some("s") => {
-            let page = angka(&argumen(args, 1, "halaman")?)?;
+            let halaman = angka(&argumen(args, 1, "halaman")?)?;
             let query = args.get(2..).unwrap_or_default().join(" ");
-            Ok(Perintah::Cari { page, query })
+            Ok(Perintah::Cari {
+                page: halaman.saturating_sub(1),
+                query,
+            })
         }
         Some("c") => Ok(Perintah::Post {
             situs: Situs::dari_kode(&argumen(args, 1, "situs")?)?,
@@ -623,7 +674,7 @@ fn parse_args(args: &[String]) -> Result<Perintah, String> {
             idx: angka(&argumen(args, 5, "index")?)?,
         }),
         Some(_) => Ok(Perintah::Cari {
-            page: 1,
+            page: 0,
             query: args.join(" "),
         }),
     }
@@ -671,14 +722,21 @@ fn cari(cache: &str, query: &str, page: usize) -> (Vec<Kreator>, bool) {
     (hasil, ada_next)
 }
 
+static REFRESH: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn muat_cache(ctx: &Ctx) -> Option<String> {
     let lama = ctx.berkas().baca_teks(CACHE).ok();
     if matches!(&lama, Some(teks) if !basi(teks, sekarang())) {
         return lama;
     }
+    let _kunci = REFRESH.lock().ok()?;
+    let ulang = ctx.berkas().baca_teks(CACHE).ok();
+    if matches!(&ulang, Some(teks) if !basi(teks, sekarang())) {
+        return ulang;
+    }
     match segarkan(ctx.http.as_ref(), ctx.berkas()) {
         Ok(()) => ctx.berkas().baca_teks(CACHE).ok(),
-        Err(_) => lama,
+        Err(_) => ulang.or(lama),
     }
 }
 
@@ -712,7 +770,7 @@ fn kartu_cari(prefix: &str, query: &str, page: usize, hasil: &[Kreator], ada_nex
             "header": "➡️ Halaman berikutnya",
             "title": format!("Kreator {}", mulai + hasil.len()),
             "description": "Lanjut cari",
-            "id": format!("{prefix}leaks s {} {query}", page + 1),
+            "id": format!("{prefix}leaks s {} {query}", page + 2),
         }));
     }
     let body = format!(
@@ -878,14 +936,14 @@ mod tests {
     fn parse_semua_bentuk() {
         assert!(matches!(
             parse_args(&[]),
-            Ok(Perintah::Cari { page: 1, .. })
+            Ok(Perintah::Cari { page: 0, .. })
         ));
         assert!(
             matches!(parse_args(&["mika".into()]), Ok(Perintah::Cari { query, .. }) if query == "mika")
         );
         assert!(matches!(
             parse_args(&["s".into(), "2".into(), "mika".into(), "art".into()]),
-            Ok(Perintah::Cari { page: 2, query }) if query == "mika art"
+            Ok(Perintah::Cari { page: 1, query }) if query == "mika art"
         ));
         assert!(matches!(
             parse_args(&[
@@ -1135,6 +1193,156 @@ mod tests {
         );
     }
 
+    #[derive(Debug)]
+    struct StubRute(Vec<(String, serde_json::Value)>);
+
+    impl HttpGet for StubRute {
+        fn get(
+            &self,
+            url: &str,
+        ) -> Result<oktz_plugin_api::HttpResponse, oktz_plugin_api::HttpError> {
+            let data = self
+                .0
+                .iter()
+                .find(|(pola, _)| url.contains(pola))
+                .map(|(_, v)| v.to_string())
+                .unwrap_or_else(|| "[]".to_string());
+            Ok(oktz_plugin_api::HttpResponse {
+                status: 200,
+                body: oktz_plugin_api::HttpBody::Bytes {
+                    data: std::sync::Arc::from(data.into_bytes()),
+                    mimetype: None,
+                },
+                headers: Vec::new(),
+            })
+        }
+        fn post_json(
+            &self,
+            _: &str,
+            _: &serde_json::Value,
+        ) -> Result<oktz_plugin_api::HttpResponse, oktz_plugin_api::HttpError> {
+            unimplemented!("stub GET")
+        }
+        fn post_form(
+            &self,
+            _: &str,
+            _: &str,
+        ) -> Result<oktz_plugin_api::HttpResponse, oktz_plugin_api::HttpError> {
+            unimplemented!("stub GET")
+        }
+        fn post_multipart(
+            &self,
+            _: &str,
+            _: &[(&str, oktz_plugin_api::HttpBody)],
+        ) -> Result<oktz_plugin_api::HttpResponse, oktz_plugin_api::HttpError> {
+            unimplemented!("stub GET")
+        }
+    }
+
+    fn ctx_cache(cache: &str, text: &str) -> Ctx {
+        let berkas = oktz_plugin_api::berkas::BerkasPalsu::baru();
+        berkas.tulis_teks(CACHE, cache).unwrap();
+        Ctx {
+            prefix: ".".into(),
+            command: "leaks".into(),
+            sender: "628111@s.whatsapp.net".into(),
+            chat: "628111@s.whatsapp.net".into(),
+            text: text.into(),
+            args: text.split_whitespace().map(str::to_string).collect(),
+            berkas: std::sync::Arc::new(berkas),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn daftar_situs_membaca_array_kreator() {
+        let http = StubHttp(serde_json::json!([
+            {"id":"1","name":"A","service":"patreon","favorited":9,"updated":2},
+            {"id":"2","name":"B","service":"gumroad","favorited":1,"updated":3}
+        ]));
+        let hasil = daftar_situs(&http, Situs::Kemono).unwrap();
+        assert_eq!(hasil.len(), 2);
+        assert_eq!(hasil[0].id, "1");
+        assert_eq!(hasil[1].nama, "B");
+    }
+
+    #[test]
+    fn daftar_situs_menolak_bukan_array() {
+        let http = StubHttp(serde_json::json!({"error":"anti-bot"}));
+        assert!(daftar_situs(&http, Situs::Kemono).is_err());
+    }
+
+    #[test]
+    fn segarkan_tolak_kosong_dan_tidak_timpa_cache() {
+        let berkas = oktz_plugin_api::berkas::BerkasPalsu::baru();
+        berkas
+            .tulis_teks(CACHE, "at\t1\nk\t5\tpatreon\t1\tlama\n")
+            .unwrap();
+        let http = StubHttp(serde_json::json!([]));
+        assert!(segarkan(&http, &berkas).is_err());
+        assert!(berkas.baca_teks(CACHE).unwrap().contains("lama"));
+    }
+
+    #[test]
+    fn pencarian_halaman_pertama_mulai_dari_hasil_pertama() {
+        let mut cache = String::from("at\t9999999999\n");
+        for i in 0..12 {
+            cache.push_str(&format!("k\t{}\tpatreon\t{i}\tmika {i}\n", 100 - i));
+        }
+        let Reply::Interactive { kartu } = tanpa_reaction(leaks(ctx_cache(&cache, "mika"))) else {
+            panic!("harus kartu");
+        };
+        let rows = kartu.buttons[0].params["sections"][0]["rows"]
+            .as_array()
+            .unwrap();
+        assert_eq!(rows.len(), 11);
+        assert!(
+            rows[0]["header"].as_str().unwrap().starts_with("1. "),
+            "{}",
+            rows[0]["header"]
+        );
+        assert_eq!(rows[0]["id"], ".leaks c k patreon 0 0");
+        assert_eq!(rows[10]["id"], ".leaks s 2 mika");
+        assert!(kartu.body.contains("Halaman:* 1"), "{}", kartu.body);
+    }
+
+    #[test]
+    fn kartu_post_menyaring_judul_terlarang() {
+        let posts = vec![
+            serde_json::json!({"id":"1","title":"loli pack","published":"2026-01-01T00:00:00"}),
+            serde_json::json!({"id":"2","title":"aman","published":"2026-01-02T00:00:00"}),
+        ];
+        let Reply::Interactive { kartu } =
+            kartu_post(".", Situs::Kemono, "patreon", "7", 0, &posts, false)
+        else {
+            panic!("harus kartu");
+        };
+        let rows = kartu.buttons[0].params["sections"][0]["rows"]
+            .as_array()
+            .unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["header"], "#1 aman");
+    }
+
+    #[test]
+    fn ambil_post_mengambil_batch_kedua_di_batas() {
+        let batch0: Vec<serde_json::Value> = (0..50)
+            .map(|i| serde_json::json!({ "id": i.to_string() }))
+            .collect();
+        let batch1: Vec<serde_json::Value> = (50..61)
+            .map(|i| serde_json::json!({ "id": i.to_string() }))
+            .collect();
+        let http = StubRute(vec![
+            ("o=0".into(), serde_json::json!(batch0)),
+            ("o=50".into(), serde_json::json!(batch1)),
+        ]);
+        let batch = ambil_post(&http, Situs::Kemono, "patreon", "7", 3).unwrap();
+        assert_eq!(batch.len(), 61);
+        let (posts, next) = iris_post(&batch, 3);
+        assert_eq!(posts.len(), 15);
+        assert!(next);
+    }
+
     #[test]
     fn terdaftar_sebagai_plugin_nsfw() {
         let p = oktz_plugin_api::find("leaks").unwrap();
@@ -1145,5 +1353,20 @@ mod tests {
         assert!(p.meta.is_premium);
         assert!(!p.meta.is_group && !p.meta.is_private);
         assert_eq!(p.meta.usage, ".leaks <kreator>");
+    }
+
+    #[test]
+    #[ignore = "jaringan: fetch daftar kreator asli"]
+    fn live_daftar_kreator_terbaca() {
+        let http = oktz_plugin_api::UreqHttp::new();
+        let kemono = daftar_situs(&http, Situs::Kemono).unwrap();
+        let paw = daftar_situs(&http, Situs::Paw).unwrap();
+        assert!(kemono.len() > 1000, "kemono {}", kemono.len());
+        assert!(paw.len() > 1000, "pawchive {}", paw.len());
+        assert!(
+            kemono
+                .iter()
+                .any(|k| !k.nama.is_empty() && !k.service.is_empty())
+        );
     }
 }
