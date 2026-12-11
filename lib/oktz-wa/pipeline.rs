@@ -1716,6 +1716,7 @@ impl MessageSender for ClientSender {
                     .await
                     .map_err(|e| format!("upload media gagal: {e}"))?;
                 let mut pesan = build_media_message(media.kind, upload, &media);
+                let mut ada_audio = false;
                 if media.kind == MediaKind::Sticker
                     && let Some(audio_src) = media.sticker.as_ref().and_then(|o| o.audio.clone())
                 {
@@ -1740,7 +1741,11 @@ impl MessageSender for ClientSender {
                         stiker.audio = Some(wa::message::sticker_message::Audio::AudioMessage(
                             Box::new(audio.audio_message.into_option().unwrap_or_default()),
                         ));
+                        ada_audio = true;
                     }
+                }
+                if ada_audio {
+                    pesan = bungkus_audio_sticker(pesan);
                 }
                 if let Some(len) = dbg_len {
                     let b = whatsapp_rust::waproto::codec::message_to_vec(&pesan);
@@ -2416,6 +2421,16 @@ pub struct PendingPreview {
     /// `true` = varian 11: hasil upload mengisi `faviconMMSMetadata`,
     /// bukan field thumbnail `extendedTextMessage` (`serialize.js:1294-1316`).
     pub favicon: bool,
+}
+
+/// Sound sticker WA wajib dibungkus `audioStickerMessage` (field 134 → 1);
+/// `stickerMessage.audioMessage` di pesan polos diabaikan klien.
+fn bungkus_audio_sticker(pesan: wa::Message) -> wa::Message {
+    let mut dalam = wa::message::FutureProofMessage::default();
+    dalam.message = MessageField::some(pesan);
+    let mut luar = wa::Message::default();
+    luar.audio_sticker_message = MessageField::some(dalam);
+    luar
 }
 
 /// `UploadResponse` → `wa::Message` siap kirim.
@@ -9363,6 +9378,28 @@ mod tests {
             })
             .expect("audioMessage field 26 harus ikut wire");
         assert_eq!(audio.ptt, Some(true));
+    }
+
+    #[test]
+    fn sound_sticker_dibungkus_audio_sticker_message() {
+        let mut audio_msg = wa::message::AudioMessage::default();
+        audio_msg.mimetype = Some("audio/ogg; codecs=opus".into());
+        let mut stiker = wa::message::StickerMessage::default();
+        stiker.audio = Some(wa::message::sticker_message::Audio::AudioMessage(Box::new(
+            audio_msg,
+        )));
+        let mut pesan = wa::Message::default();
+        pesan.sticker_message = MessageField::some(stiker);
+
+        let wire = whatsapp_rust::waproto::codec::message_to_vec(&bungkus_audio_sticker(pesan));
+        let balik = whatsapp_rust::waproto::codec::message_decode(&wire).unwrap();
+        let dalam = balik
+            .audio_sticker_message
+            .as_option()
+            .and_then(|w| w.message.as_option())
+            .expect("field 134 harus membungkus pesan");
+        assert!(dalam.sticker_message.audio.is_some());
+        assert!(balik.get_base_message().sticker_message.is_set());
     }
 
     #[test]
