@@ -187,6 +187,188 @@ fn pesan_html_bukan_teks(data: &Value) -> String {
     }
 }
 
+const X_HOSTS: [&str; 5] = [
+    "twitter.com",
+    "x.com",
+    "fxtwitter.com",
+    "vxtwitter.com",
+    "fixupx.com",
+];
+
+/// ID post dari sembarang link X, termasuk share-link `?s=46`.
+fn tweet_id(url: &str) -> Option<String> {
+    let tanpa_skema = url.trim().split_once("://").map_or(url.trim(), |(_, s)| s);
+    let (host, path) = tanpa_skema.split_once('/')?;
+    let host = host.to_ascii_lowercase();
+    if !X_HOSTS
+        .iter()
+        .any(|d| host == *d || host.ends_with(&format!(".{d}")))
+    {
+        return None;
+    }
+    let (_, sisa) = path
+        .split_once("status/")
+        .or_else(|| path.split_once("statuses/"))?;
+    let id: String = sisa.chars().take_while(char::is_ascii_digit).collect();
+    (!id.is_empty()).then_some(id)
+}
+
+/// Unduh media satu post: syndication dulu, fxtwitter kalau kosong/gagal.
+pub fn x_dl(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
+    let Some(id) = tweet_id(url) else {
+        return Err(HttpError {
+            message: "Link X/Twitter tidak valid".to_string(),
+        });
+    };
+    if let Some(post) = dari_syndication(http, &id) {
+        return Ok(post);
+    }
+    dari_fxtwitter(http, &id)
+}
+
+fn media(tipe: &str, url: &str) -> Value {
+    json!({ "type": tipe, "url": url })
+}
+
+fn post(id: &str, name: &str, author: &str, text: &str, media: Vec<Value>) -> Value {
+    json!({
+        "id": id,
+        "author": author,
+        "name": name,
+        "text": text,
+        "media": media,
+    })
+}
+
+fn dari_syndication(http: &dyn HttpGet, id: &str) -> Option<Value> {
+    let target = format!(
+        "https://cdn.syndication.twimg.com/tweet-result?id={id}&lang=id&token={}",
+        hex_acak(16)
+    );
+    let res = http
+        .call(&HttpCall::get(target).header("user-agent", UA))
+        .ok()?;
+    let data = res.json()?;
+    if data.get("__typename").and_then(Value::as_str) != Some("Tweet") {
+        return None;
+    }
+
+    let mut daftar = Vec::new();
+    for item in data
+        .get("mediaDetails")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+    {
+        match item.get("type").and_then(Value::as_str) {
+            Some("video") | Some("animated_gif") => {
+                let tipe = if item.get("type").and_then(Value::as_str) == Some("animated_gif") {
+                    "gif"
+                } else {
+                    "video"
+                };
+                if let Some(url) = mp4_terbaik(item.get("video_info")) {
+                    daftar.push(media(tipe, &url));
+                }
+            }
+            Some("photo") => {
+                if let Some(url) = item
+                    .get("media_url_https")
+                    .or_else(|| item.get("url"))
+                    .and_then(Value::as_str)
+                {
+                    daftar.push(media("image", url));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let user = data.get("user");
+    Some(post(
+        id,
+        user.and_then(|u| u.get("name"))
+            .and_then(Value::as_str)
+            .unwrap_or(""),
+        user.and_then(|u| u.get("screen_name"))
+            .and_then(Value::as_str)
+            .unwrap_or(""),
+        data.get("text").and_then(Value::as_str).unwrap_or(""),
+        daftar,
+    ))
+}
+
+fn mp4_terbaik(video_info: Option<&Value>) -> Option<String> {
+    video_info?
+        .get("variants")?
+        .as_array()?
+        .iter()
+        .filter(|v| v.get("content_type").and_then(Value::as_str) == Some("video/mp4"))
+        .filter_map(|v| {
+            let url = v.get("url")?.as_str()?.to_string();
+            Some((v.get("bitrate").and_then(Value::as_u64).unwrap_or(0), url))
+        })
+        .max_by_key(|(bitrate, _)| *bitrate)
+        .map(|(_, url)| url)
+}
+
+fn dari_fxtwitter(http: &dyn HttpGet, id: &str) -> Result<Value, HttpError> {
+    let target = format!("https://api.fxtwitter.com/status/{id}");
+    let res = http
+        .call(&HttpCall::get(target).header("user-agent", UA))?;
+    let data = res.json().unwrap_or(Value::Null);
+    let tweet = data.get("tweet").filter(|t| t.is_object());
+    if data.get("code").and_then(Value::as_u64) != Some(200) || tweet.is_none() {
+        return Err(HttpError {
+            message: "Tweet tidak ditemukan atau sudah dihapus".to_string(),
+        });
+    }
+    let tweet = tweet.unwrap_or(&Value::Null);
+    let isi = tweet.get("media");
+
+    let mut daftar = Vec::new();
+    for item in isi
+        .and_then(|m| m.get("videos"))
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+    {
+        let tipe = if item.get("type").and_then(Value::as_str) == Some("gif") {
+            "gif"
+        } else {
+            "video"
+        };
+        if let Some(url) = item.get("url").and_then(Value::as_str) {
+            daftar.push(media(tipe, url));
+        }
+    }
+    for item in isi
+        .and_then(|m| m.get("photos"))
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+    {
+        if let Some(url) = item.get("url").and_then(Value::as_str) {
+            daftar.push(media("image", url));
+        }
+    }
+
+    let author = tweet.get("author");
+    Ok(post(
+        id,
+        author
+            .and_then(|a| a.get("name"))
+            .and_then(Value::as_str)
+            .unwrap_or(""),
+        author
+            .and_then(|a| a.get("screen_name"))
+            .and_then(Value::as_str)
+            .unwrap_or(""),
+        tweet.get("text").and_then(Value::as_str).unwrap_or(""),
+        daftar,
+    ))
+}
+
 /// `generateCfToken()` (`twitter.js:4-12`) — lima bagian dipisah titik.
 fn generate_cf_token() -> String {
     [
@@ -692,5 +874,131 @@ mod tests {
             encode_form("https://x.com/u?s=1&t=2"),
             "https%3A%2F%2Fx.com%2Fu%3Fs%3D1%26t%3D2"
         );
+    }
+
+    #[test]
+    fn tweet_id_menerima_semua_bentuk_link() {
+        for url in [
+            "https://x.com/a/status/123?s=46&t=x",
+            "https://twitter.com/a/statuses/123",
+            "https://mobile.twitter.com/a/status/123/video/1",
+            "https://www.fxtwitter.com/a/status/123",
+        ] {
+            assert_eq!(tweet_id(url), Some("123".to_string()), "{url}");
+        }
+        for url in ["https://example.com/a/status/123", "https://x.com/a", ""] {
+            assert_eq!(tweet_id(url), None, "{url}");
+        }
+    }
+
+    #[test]
+    fn syndication_video_memilih_bitrate_tertinggi() {
+        let http = StubHttp::baru(vec![StubHttp::isi(
+            &json!({
+                "__typename": "Tweet",
+                "text": "halo",
+                "user": { "screen_name": "bob", "name": "Bob" },
+                "mediaDetails": [
+                    {
+                        "type": "video",
+                        "video_info": { "variants": [
+                            { "content_type": "application/x-mpegURL", "url": "https://v/m.m3u8" },
+                            { "content_type": "video/mp4", "bitrate": 256000, "url": "https://v/low.mp4" },
+                            { "content_type": "video/mp4", "bitrate": 2176000, "url": "https://v/high.mp4" }
+                        ]}
+                    },
+                    { "type": "photo", "media_url_https": "https://p/a.jpg" }
+                ]
+            })
+            .to_string(),
+        )]);
+        let hasil = x_dl(&http, "https://x.com/bob/status/123").unwrap();
+        assert_eq!(hasil["id"], "123");
+        assert_eq!(hasil["author"], "bob");
+        assert_eq!(hasil["name"], "Bob");
+        assert_eq!(hasil["text"], "halo");
+        assert_eq!(
+            hasil["media"],
+            json!([
+                { "type": "video", "url": "https://v/high.mp4" },
+                { "type": "image", "url": "https://p/a.jpg" }
+            ])
+        );
+        assert_eq!(http.permintaan.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn syndication_kosong_jatuh_ke_fxtwitter() {
+        let http = StubHttp::baru(vec![
+            StubHttp::isi("{}"),
+            StubHttp::isi(
+                &json!({
+                    "code": 200,
+                    "tweet": {
+                        "text": "t",
+                        "author": { "screen_name": "bob", "name": "Bob" },
+                        "media": {
+                            "videos": [{ "type": "gif", "url": "https://f/g.mp4" }],
+                            "photos": [{ "url": "https://f/a.jpg" }]
+                        }
+                    }
+                })
+                .to_string(),
+            ),
+        ]);
+        let hasil = x_dl(&http, "https://x.com/bob/status/123").unwrap();
+        assert_eq!(
+            hasil["media"],
+            json!([
+                { "type": "gif", "url": "https://f/g.mp4" },
+                { "type": "image", "url": "https://f/a.jpg" }
+            ])
+        );
+        let p = http.permintaan.lock().unwrap();
+        assert_eq!(p.len(), 2);
+        assert_eq!(p[1].url, "https://api.fxtwitter.com/status/123");
+    }
+
+    #[test]
+    fn tanpa_media_tidak_memanggil_fallback() {
+        let http = StubHttp::baru(vec![StubHttp::isi(
+            &json!({
+                "__typename": "Tweet",
+                "text": "cuma teks",
+                "user": { "screen_name": "bob", "name": "Bob" }
+            })
+            .to_string(),
+        )]);
+        let hasil = x_dl(&http, "https://x.com/bob/status/123").unwrap();
+        assert_eq!(hasil["media"], json!([]));
+        assert_eq!(http.permintaan.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn dua_sumber_gagal_mengembalikan_err() {
+        let http = StubHttp::baru(vec![
+            StubHttp::galat("jaringan mati"),
+            StubHttp::isi(r#"{"code":404}"#),
+        ]);
+        assert!(x_dl(&http, "https://x.com/bob/status/123").is_err());
+    }
+
+    #[test]
+    fn animated_gif_jadi_type_gif() {
+        let http = StubHttp::baru(vec![StubHttp::isi(
+            &json!({
+                "__typename": "Tweet",
+                "mediaDetails": [{
+                    "type": "animated_gif",
+                    "video_info": { "variants": [
+                        { "content_type": "video/mp4", "url": "https://v/g.mp4" }
+                    ]}
+                }]
+            })
+            .to_string(),
+        )]);
+        let hasil = x_dl(&http, "https://x.com/bob/status/123").unwrap();
+        assert_eq!(hasil["media"][0]["type"], "gif");
+        assert_eq!(hasil["media"][0]["url"], "https://v/g.mp4");
     }
 }
