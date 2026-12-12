@@ -270,4 +270,15 @@ mod tests {
         let r = run(Stub::offline(), "https://x.com/bob/status/1");
         assert_eq!(reaction_of(&r), Some("❌"));
     }
+
+    #[test]
+    #[ignore = "uji jaringan X; set OKTZ_TEST_TWITTER_URL"]
+    fn live_twitterdl_mengambil_media() {
+        use crate::download::live_test::{assert_media, env_required, live_ctx};
+
+        let url = env_required("OKTZ_TEST_TWITTER_URL");
+        let (http, ctx) = live_ctx("twitterdl", &url, vec![url.clone()]);
+        let reply = (oktz_plugin_api::find("twitterdl").unwrap().handler)(ctx);
+        assert_media(&reply, &["video", "image"], &http);
+    }
 }
