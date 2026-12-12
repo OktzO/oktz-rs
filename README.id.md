@@ -1,25 +1,20 @@
 <div align="center">
 
-<picture>
-  <img src="assets/banner.svg" alt="oktz-rs — Mesin Bot WhatsApp Modular Berbasis Rust" width="100%" />
-</picture>
+# oktz-rs
 
-<br />
-<br />
+**Mesin bot WhatsApp modular berbasis Rust dengan plugin compile-time, dukungan multi-bahasa, dan sinkronisasi sesi Turso.**
 
 <p>
-  <a href="https://github.com/OktzO/oktz-rs/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/OktzO/oktz-rs/ci.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=CI&labelColor=0f172a" alt="Status CI" /></a>
-  <a href="https://github.com/OktzO/oktz-rs/releases/latest"><img src="https://img.shields.io/github/v/release/OktzO/oktz-rs?style=for-the-badge&logo=github&logoColor=white&label=Rilis&labelColor=0f172a&color=0ea5e9" alt="Rilis Terbaru" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/OktzO/oktz-rs?style=for-the-badge&logo=opensourceinitiative&logoColor=white&label=Lisensi&labelColor=0f172a&color=14b8a6" alt="Lisensi" /></a>
-  <a href=".github/workflows/release.yml"><img src="https://img.shields.io/badge/Linux-x86__64%20Statis-475569?style=for-the-badge&logo=linux&logoColor=white&labelColor=0f172a" alt="Platform Linux x86_64 Statis" /></a>
-</p>
-
-<p>
-  <a href="Cargo.toml"><img src="https://img.shields.io/badge/Rust-1.95%2B-ea580c?style=for-the-badge&logo=rust&logoColor=white&labelColor=0f172a" alt="Rust 1.95+" /></a>
-  <a href="package.json"><img src="https://img.shields.io/badge/Node.js-18%2B-16a34a?style=for-the-badge&logo=nodedotjs&logoColor=white&labelColor=0f172a" alt="Node.js 18+" /></a>
-  <a href="lib/oktz-wa"><img src="https://img.shields.io/badge/WhatsApp-Multi--Device-25D366?style=for-the-badge&logo=whatsapp&logoColor=white&labelColor=0f172a" alt="WhatsApp Multi-Device" /></a>
-  <a href="plugin/src"><img src="https://img.shields.io/badge/Plugin-500%2B-8b5cf6?style=for-the-badge&labelColor=0f172a" alt="500+ Plugin" /></a>
-  <a href="locales"><img src="https://img.shields.io/badge/Bahasa-ID%20%7C%20EN-f59e0b?style=for-the-badge&logo=googletranslate&logoColor=white&labelColor=0f172a" alt="Bahasa ID | EN" /></a>
+  <a href="https://github.com/OktzO/oktz-rs/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/OktzO/oktz-rs/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI&labelColor=18181b" alt="Status CI" /></a>
+  <a href="https://github.com/OktzO/oktz-rs/releases/latest"><img src="https://img.shields.io/github/v/release/OktzO/oktz-rs?style=flat&logo=github&logoColor=white&label=rilis&labelColor=18181b&color=0ea5e9" alt="Rilis Terbaru" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/OktzO/oktz-rs?style=flat&logo=opensourceinitiative&logoColor=white&label=lisensi&labelColor=18181b&color=14b8a6" alt="Lisensi" /></a>
+  <a href=".github/workflows/release.yml"><img src="https://img.shields.io/badge/linux-x86__64%20statis-475569?style=flat&logo=linux&logoColor=white&labelColor=18181b" alt="Platform Linux x86_64 Statis" /></a>
+  <br />
+  <a href="Cargo.toml"><img src="https://img.shields.io/badge/rust-1.95%2B-ea580c?style=flat&logo=rust&logoColor=white&labelColor=18181b" alt="Rust 1.95+" /></a>
+  <a href="package.json"><img src="https://img.shields.io/badge/node-18%2B-16a34a?style=flat&logo=nodedotjs&logoColor=white&labelColor=18181b" alt="Node.js 18+" /></a>
+  <a href="lib/oktz-wa"><img src="https://img.shields.io/badge/WhatsApp-multi--device-25D366?style=flat&logo=whatsapp&logoColor=white&labelColor=18181b" alt="WhatsApp Multi-Device" /></a>
+  <a href="plugin/src"><img src="https://img.shields.io/badge/plugin-500%2B-8b5cf6?style=flat&labelColor=18181b" alt="500+ Plugin" /></a>
+  <a href="locales"><img src="https://img.shields.io/badge/bahasa-id%20%7C%20en-f59e0b?style=flat&logo=googletranslate&logoColor=white&labelColor=18181b" alt="Bahasa ID | EN" /></a>
 </p>
 
 <p>
@@ -83,80 +78,50 @@ Repositori ini **tidak menyimpan binary hasil compile**. Saat pertama kali dijal
 
 ## Cara Kerja
 
-Arsitektur `oktz-rs` terbagi rapi menjadi lima lapisan: supervisor bootstrap tanpa dependensi, lapisan transport WhatsApp multi-device, pipeline routing & gate command, mesin plugin statis yang terisolasi, serta lapisan persistensi write-behind yang tersinkronisasi ke Turso.
-
 ```mermaid
-%%{init: {'flowchart': {'nodeSpacing': 55, 'rankSpacing': 55, 'padding': 20, 'curve': 'basis'}}}%%
-flowchart TB
-    subgraph L1["  1 · Bootstrap & Siklus Hidup  "]
-        direction LR
-        LAUNCHER["launcher.js<br/>Supervisor Node 18+ tanpa dependensi<br/>Teruskan sinyal & auto-update"]
-        RELEASE["GitHub Releases<br/>Binary statis x86_64 (+crt-static)<br/>Cek tag via HTTP redirect"]
-        LAUNCHER <-->|"unduh rilis terbaru<br/>ke bin/oktz"| RELEASE
-    end
+%%{init: {'themeVariables': {'fontSize': '16px'}, 'flowchart': {'nodeSpacing': 50, 'rankSpacing': 50, 'padding': 22, 'curve': 'basis'}}}%%
+flowchart TD
+  subgraph IN["Transport"]
+    direction LR
+    WA(["WhatsApp"]) -->|"event multi-device"| WA_CRATE["oktz-wa<br/>klien wacore"]
+  end
 
-    subgraph L2["  2 · Transport WhatsApp  "]
-        direction LR
-        WA(["WhatsApp Multi-Device<br/>Event realtime & media terenkripsi"])
-        WA_CRATE["oktz-wa<br/>Klien wacore hasil patch<br/>I/O media & renderer Reply bertipe"]
-        WA <-->|"protokol<br/>multi-device"| WA_CRATE
-    end
+  subgraph PIPE["Pipeline Routing"]
+    direction LR
+    ROUTER["oktz-router<br/>serialize + parse"] --> CMD["parser command"] --> GATES["izin / cooldown / energi"]
+  end
 
-    subgraph L3["  3 · Pipeline Routing & Gate (oktz-router)  "]
-        direction LR
-        SERIALIZE["Serializer Pesan<br/>Normalisasi teks, kutipan<br/>& mention"]
-        PARSER["Parser Command<br/>Cocokkan prefix, command<br/>& alias plugin"]
-        GATES["Gatekeeper<br/>Owner · Admin · Premium<br/>Cooldown · Energi · Anti-Spam"]
-        SERIALIZE --> PARSER --> GATES
-    end
+  subgraph EXEC["Mesin Plugin"]
+    direction LR
+    REG["registry plugin<br/>linkme statis"] --> PLUGIN["handler plugin<br/>Ctx -> Reply"]
+  end
 
-    subgraph L4["  4 · Mesin Plugin Statis  "]
-        direction LR
-        REG["Registry Compile-Time<br/>Distributed slice linkme<br/>500+ plugin · 34 kategori"]
-        PLUGIN["Handler Plugin Terisolasi<br/>fn(Ctx) -> Reply<br/>catch_unwind + jemalloc"]
-        SERVICES["Layanan Bersama<br/>oktz-core (i18n, config)<br/>oktz-plugin-api · oktz-scraper"]
-        REG --> PLUGIN
-        PLUGIN <--> SERVICES
-    end
+  subgraph DATA["Persistensi"]
+    direction LR
+    STORE[("oktz-store<br/>JSON + SQLite")] <--> TURSO[("snapshot Turso")]
+  end
 
-    subgraph L5["  5 · Persistensi & Sinkronisasi Cloud (oktz-store)  "]
-        direction LR
-        LOCAL[("Penyimpanan Lokal<br/>SQLite ratchet (oktz-run.db)<br/>JSON store & creds.json")]
-        TURSO[("Mirror Cloud Turso<br/>Write-behind blob JSON<br/>Snapshot session_state (gzip)")]
-        LOCAL <-->|"sinkron berkala &<br/>snapshot sesi"| TURSO
-    end
+  WA_CRATE --> ROUTER
+  GATES --> REG
+  PLUGIN -->|"Reply"| WA_CRATE
+  PLUGIN <--> STORE
 
-    LAUNCHER ==>|"jalankan & awasi"| WA_CRATE
-    WA_CRATE ==>|"event masuk"| SERIALIZE
-    GATES ==>|"dispatch"| REG
-    PLUGIN -.->|"Reply bertipe"| WA_CRATE
-    PLUGIN <-->|"state user & grup"| LOCAL
-    LAUNCHER -.->|"pulihkan cold-start"| TURSO
+  classDef primary fill:#0a0a0a,stroke:#ffffff,stroke-width:2px,color:#ffffff
+  classDef node fill:#171717,stroke:#a3a3a3,stroke-width:1.5px,color:#f5f5f5
 
-    classDef boot fill:#0f172a,stroke:#38bdf8,stroke-width:2px,color:#f8fafc
-    classDef wa fill:#052e16,stroke:#22c55e,stroke-width:2px,color:#f0fdf4
-    classDef router fill:#1e1b4b,stroke:#818cf8,stroke-width:2px,color:#eef2ff
-    classDef engine fill:#2e1065,stroke:#a855f7,stroke-width:2px,color:#faf5ff
-    classDef handler fill:#431407,stroke:#fb923c,stroke-width:2.5px,color:#fff7ed
-    classDef store fill:#042f2e,stroke:#2dd4bf,stroke-width:2px,color:#f0fdfa
+  class WA,PLUGIN,TURSO primary
+  class WA_CRATE,ROUTER,CMD,GATES,REG,STORE node
 
-    class LAUNCHER,RELEASE boot
-    class WA,WA_CRATE wa
-    class SERIALIZE,PARSER,GATES router
-    class REG,SERVICES engine
-    class PLUGIN handler
-    class LOCAL,TURSO store
+  style IN fill:transparent,stroke:#737373,stroke-width:1px,stroke-dasharray: 4 4
+  style PIPE fill:transparent,stroke:#737373,stroke-width:1px,stroke-dasharray: 4 4
+  style EXEC fill:transparent,stroke:#737373,stroke-width:1px,stroke-dasharray: 4 4
+  style DATA fill:transparent,stroke:#737373,stroke-width:1px,stroke-dasharray: 4 4
 ```
 
-### Pilar Arsitektur Utama
-
-| Pilar | Cara Kerjanya |
-| --- | --- |
-| **Registry Saat Compile** | `#[plugin]` menghasilkan distributed slice `linkme`—tanpa dynamic loading dan tanpa file manifest eksternal. Binary root mereferensikan crate plugin secara eksplisit (`use_plugin_crates()`) supaya linker tidak membuang slice-nya. |
-| **Satu Kontrak Bertipe** | Setiap plugin memakai satu bentuk signature: `fn(Ctx) -> Reply`. `Reply` adalah model bertipe kuat (teks, kutipan, gambar, video, audio, stiker, kontak, tombol, dll.), sehingga serialisasi pesan sepenuhnya dikelola router dan `oktz-wa`. |
-| **Konteks Eksplisit (`Ctx`)** | Handler tidak menyentuh state global secara liar. Unduh media, baca/tulis field user & grup, mention, config, terjemahan (`ctx.tr`), panggilan HTTP, kontrol jadibot, dan inspeksi pesan kutipan seluruhnya lewat accessor `Ctx`. |
-| **Isolasi & Kontrol Memori** | Dikompilasi dengan `panic = "unwind"` agar `catch_unwind` menahan kegagalan satu plugin tanpa mematikan bot, dipadukan `tikv-jemallocator` (`dirty_decay_ms` / `muzzy_decay_ms` 5 detik + background thread) agar memori bebas dikembalikan ke OS. |
-| **Persistensi Write-Behind** | Store bot berupa blob JSON yang dicerminkan asinkron ke Turso, sedangkan seluruh sesi WhatsApp (`oktz-run.db` + `creds.json` + `.ident`) di-snapshot berkala agar panel bisa pindah mesin tanpa pairing ulang. |
+- **Registry saat compile.** `#[plugin]` menghasilkan distributed slice `linkme`—tidak ada dynamic loading maupun file manifest. Binary root wajib mereferensikan crate plugin (`use_plugin_crates()`), kalau tidak linker membuang slice-nya dan registry menjadi kosong.
+- **Satu bentuk handler.** Setiap plugin adalah `fn(Ctx) -> Reply`; `Reply` adalah model bertipe kuat (teks, kutipan, gambar, video, audio, stiker, kontak, tombol, …), sehingga serialisasi pesan tetap dikelola router dan `oktz-wa`.
+- **State lewat `Ctx`.** Unduh media, baca/tulis field user dan grup, kirim mention, baca config, terjemahkan teks, panggil HTTP, kelola jadibot, dan periksa pesan kutipan lewat accessor eksplisit.
+- **Persistensi write-behind.** Store bot berupa blob JSON yang dicerminkan ke Turso; seluruh sesi (DB SQLite + creds + marker) di-snapshot supaya panel bisa pindah mesin tanpa pairing ulang.
 
 ---
 
@@ -240,7 +205,7 @@ oktz-rs/
 │   └── examples/dump_keys.rs    # Utilitas cetak seluruh key plugin terdaftar
 ├── vendor/                      # wacore, whatsapp-rust, libsql, waproto hasil patch
 ├── locales/                     # Katalog id.json & en.json (tertanam di binary)
-├── assets/                      # Font, gambar, audio, video, banner
+├── assets/                      # Font, gambar, audio, video
 ├── tests/                       # Test integrasi workspace
 ├── docs/
 │   ├── superpowers/specs/       # Dokumen spesifikasi desain fitur

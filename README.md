@@ -1,25 +1,20 @@
 <div align="center">
 
-<picture>
-  <img src="assets/banner.svg" alt="oktz-rs — Modular Rust WhatsApp Bot Engine" width="100%" />
-</picture>
+# oktz-rs
 
-<br />
-<br />
+**Modular Rust WhatsApp bot engine with compile-time plugins, multi-language support, and Turso session sync.**
 
 <p>
-  <a href="https://github.com/OktzO/oktz-rs/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/OktzO/oktz-rs/ci.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=CI&labelColor=0f172a" alt="CI Status" /></a>
-  <a href="https://github.com/OktzO/oktz-rs/releases/latest"><img src="https://img.shields.io/github/v/release/OktzO/oktz-rs?style=for-the-badge&logo=github&logoColor=white&label=Release&labelColor=0f172a&color=0ea5e9" alt="Latest Release" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/OktzO/oktz-rs?style=for-the-badge&logo=opensourceinitiative&logoColor=white&label=License&labelColor=0f172a&color=14b8a6" alt="License" /></a>
-  <a href=".github/workflows/release.yml"><img src="https://img.shields.io/badge/Linux-x86__64%20Static-475569?style=for-the-badge&logo=linux&logoColor=white&labelColor=0f172a" alt="Platform Linux x86_64 Static" /></a>
-</p>
-
-<p>
-  <a href="Cargo.toml"><img src="https://img.shields.io/badge/Rust-1.95%2B-ea580c?style=for-the-badge&logo=rust&logoColor=white&labelColor=0f172a" alt="Rust 1.95+" /></a>
-  <a href="package.json"><img src="https://img.shields.io/badge/Node.js-18%2B-16a34a?style=for-the-badge&logo=nodedotjs&logoColor=white&labelColor=0f172a" alt="Node.js 18+" /></a>
-  <a href="lib/oktz-wa"><img src="https://img.shields.io/badge/WhatsApp-Multi--Device-25D366?style=for-the-badge&logo=whatsapp&logoColor=white&labelColor=0f172a" alt="WhatsApp Multi-Device" /></a>
-  <a href="plugin/src"><img src="https://img.shields.io/badge/Plugins-500%2B-8b5cf6?style=for-the-badge&labelColor=0f172a" alt="500+ Plugins" /></a>
-  <a href="locales"><img src="https://img.shields.io/badge/Locales-ID%20%7C%20EN-f59e0b?style=for-the-badge&logo=googletranslate&logoColor=white&labelColor=0f172a" alt="Locales ID | EN" /></a>
+  <a href="https://github.com/OktzO/oktz-rs/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/OktzO/oktz-rs/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI&labelColor=18181b" alt="CI Status" /></a>
+  <a href="https://github.com/OktzO/oktz-rs/releases/latest"><img src="https://img.shields.io/github/v/release/OktzO/oktz-rs?style=flat&logo=github&logoColor=white&label=release&labelColor=18181b&color=0ea5e9" alt="Latest Release" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/OktzO/oktz-rs?style=flat&logo=opensourceinitiative&logoColor=white&label=license&labelColor=18181b&color=14b8a6" alt="License" /></a>
+  <a href=".github/workflows/release.yml"><img src="https://img.shields.io/badge/linux-x86__64%20static-475569?style=flat&logo=linux&logoColor=white&labelColor=18181b" alt="Platform Linux x86_64 Static" /></a>
+  <br />
+  <a href="Cargo.toml"><img src="https://img.shields.io/badge/rust-1.95%2B-ea580c?style=flat&logo=rust&logoColor=white&labelColor=18181b" alt="Rust 1.95+" /></a>
+  <a href="package.json"><img src="https://img.shields.io/badge/node-18%2B-16a34a?style=flat&logo=nodedotjs&logoColor=white&labelColor=18181b" alt="Node.js 18+" /></a>
+  <a href="lib/oktz-wa"><img src="https://img.shields.io/badge/WhatsApp-multi--device-25D366?style=flat&logo=whatsapp&logoColor=white&labelColor=18181b" alt="WhatsApp Multi-Device" /></a>
+  <a href="plugin/src"><img src="https://img.shields.io/badge/plugins-500%2B-8b5cf6?style=flat&labelColor=18181b" alt="500+ Plugins" /></a>
+  <a href="locales"><img src="https://img.shields.io/badge/locales-id%20%7C%20en-f59e0b?style=flat&logo=googletranslate&logoColor=white&labelColor=18181b" alt="Locales ID | EN" /></a>
 </p>
 
 <p>
@@ -83,80 +78,50 @@ This repository **never commits compiled binaries**. On first boot, the zero-dep
 
 ## How It Works
 
-The architecture splits cleanly into five layers: a zero-dependency bootstrap supervisor, a vendored WhatsApp multi-device transport, a gated command router, a statically linked plugin engine, and a write-behind persistence layer synced to Turso.
-
 ```mermaid
-%%{init: {'flowchart': {'nodeSpacing': 55, 'rankSpacing': 55, 'padding': 20, 'curve': 'basis'}}}%%
-flowchart TB
-    subgraph L1["  1 · Bootstrap & Lifecycle  "]
-        direction LR
-        LAUNCHER["launcher.js<br/>Zero-dep Node 18+ supervisor<br/>Signal forwarding & auto-update"]
-        RELEASE["GitHub Releases<br/>Static x86_64 binary (+crt-static)<br/>Tag resolution via HTTP redirect"]
-        LAUNCHER <-->|"fetch latest tag<br/>into bin/oktz"| RELEASE
-    end
+%%{init: {'themeVariables': {'fontSize': '16px'}, 'flowchart': {'nodeSpacing': 50, 'rankSpacing': 50, 'padding': 22, 'curve': 'basis'}}}%%
+flowchart TD
+  subgraph IN["Transport"]
+    direction LR
+    WA(["WhatsApp"]) -->|"multi-device events"| WA_CRATE["oktz-wa<br/>wacore client"]
+  end
 
-    subgraph L2["  2 · WhatsApp Transport  "]
-        direction LR
-        WA(["WhatsApp Multi-Device<br/>Live events & encrypted media"])
-        WA_CRATE["oktz-wa<br/>Vendored wacore client<br/>Media I/O & typed Reply renderer"]
-        WA <-->|"multi-device<br/>protocol"| WA_CRATE
-    end
+  subgraph PIPE["Routing Pipeline"]
+    direction LR
+    ROUTER["oktz-router<br/>serialize + parse"] --> CMD["command parser"] --> GATES["permission / cooldown / energy"]
+  end
 
-    subgraph L3["  3 · Routing & Gate Pipeline (oktz-router)  "]
-        direction LR
-        SERIALIZE["Message Serializer<br/>Normalizes text, quotes<br/>& mentions"]
-        PARSER["Command Parser<br/>Matches prefix, command<br/>& plugin aliases"]
-        GATES["Gatekeeper<br/>Owner · Admin · Premium<br/>Cooldown · Energy · Anti-Spam"]
-        SERIALIZE --> PARSER --> GATES
-    end
+  subgraph EXEC["Plugin Engine"]
+    direction LR
+    REG["plugin registry<br/>linkme static"] --> PLUGIN["plugin handler<br/>Ctx -> Reply"]
+  end
 
-    subgraph L4["  4 · Static Plugin Engine  "]
-        direction LR
-        REG["Compile-Time Registry<br/>linkme distributed slice<br/>500+ plugins · 34 categories"]
-        PLUGIN["Isolated Plugin Handler<br/>fn(Ctx) -> Reply<br/>catch_unwind + jemalloc"]
-        SERVICES["Shared Services<br/>oktz-core (i18n, config)<br/>oktz-plugin-api · oktz-scraper"]
-        REG --> PLUGIN
-        PLUGIN <--> SERVICES
-    end
+  subgraph DATA["Persistence"]
+    direction LR
+    STORE[("oktz-store<br/>JSON + SQLite")] <--> TURSO[("Turso snapshot")]
+  end
 
-    subgraph L5["  5 · Persistence & Cloud Sync (oktz-store)  "]
-        direction LR
-        LOCAL[("Local Persistence<br/>SQLite ratchet (oktz-run.db)<br/>JSON stores & creds.json")]
-        TURSO[("Turso Cloud Mirror<br/>Write-behind JSON blobs<br/>Gzipped session_state snapshots")]
-        LOCAL <-->|"periodic sync &<br/>session snapshot"| TURSO
-    end
+  WA_CRATE --> ROUTER
+  GATES --> REG
+  PLUGIN -->|"Reply"| WA_CRATE
+  PLUGIN <--> STORE
 
-    LAUNCHER ==>|"spawns & supervises"| WA_CRATE
-    WA_CRATE ==>|"incoming events"| SERIALIZE
-    GATES ==>|"dispatches"| REG
-    PLUGIN -.->|"typed Reply"| WA_CRATE
-    PLUGIN <-->|"user & group state"| LOCAL
-    LAUNCHER -.->|"cold-start restore"| TURSO
+  classDef primary fill:#0a0a0a,stroke:#ffffff,stroke-width:2px,color:#ffffff
+  classDef node fill:#171717,stroke:#a3a3a3,stroke-width:1.5px,color:#f5f5f5
 
-    classDef boot fill:#0f172a,stroke:#38bdf8,stroke-width:2px,color:#f8fafc
-    classDef wa fill:#052e16,stroke:#22c55e,stroke-width:2px,color:#f0fdf4
-    classDef router fill:#1e1b4b,stroke:#818cf8,stroke-width:2px,color:#eef2ff
-    classDef engine fill:#2e1065,stroke:#a855f7,stroke-width:2px,color:#faf5ff
-    classDef handler fill:#431407,stroke:#fb923c,stroke-width:2.5px,color:#fff7ed
-    classDef store fill:#042f2e,stroke:#2dd4bf,stroke-width:2px,color:#f0fdfa
+  class WA,PLUGIN,TURSO primary
+  class WA_CRATE,ROUTER,CMD,GATES,REG,STORE node
 
-    class LAUNCHER,RELEASE boot
-    class WA,WA_CRATE wa
-    class SERIALIZE,PARSER,GATES router
-    class REG,SERVICES engine
-    class PLUGIN handler
-    class LOCAL,TURSO store
+  style IN fill:transparent,stroke:#737373,stroke-width:1px,stroke-dasharray: 4 4
+  style PIPE fill:transparent,stroke:#737373,stroke-width:1px,stroke-dasharray: 4 4
+  style EXEC fill:transparent,stroke:#737373,stroke-width:1px,stroke-dasharray: 4 4
+  style DATA fill:transparent,stroke:#737373,stroke-width:1px,stroke-dasharray: 4 4
 ```
 
-### Core Architectural Pillars
-
-| Pillar | How It Works |
-| --- | --- |
-| **Compile-Time Registry** | `#[plugin]` expands into a `linkme` distributed slice—no dynamic loading and no external manifest files. The root binary explicitly references the plugin crate (`use_plugin_crates()`), preventing the linker from dead-stripping the slice. |
-| **Single Typed Contract** | Every plugin shares one signature: `fn(Ctx) -> Reply`. `Reply` is a strongly typed model (text, quote, image, video, audio, sticker, contacts, buttons, etc.), keeping wire serialization owned strictly by the router and `oktz-wa`. |
-| **Explicit Context (`Ctx`)** | Handlers never reach into globals. Media downloads, user/group fields, mentions, config, translations (`ctx.tr`), HTTP calls, jadibot controls, and quoted message inspection all flow through explicit `Ctx` accessors. |
-| **Isolation & Memory Control** | Built with `panic = "unwind"` so `catch_unwind` isolates a failing plugin without crashing the process, paired with `tikv-jemallocator` (5s `dirty_decay_ms` / `muzzy_decay_ms` + background thread) so freed memory returns to the OS. |
-| **Write-Behind Persistence** | Bot stores are JSON blobs mirrored asynchronously to Turso, while the entire WhatsApp session (`oktz-run.db` + `creds.json` + `.ident`) is periodically snapshotted so panels can migrate hosts without re-pairing. |
+- **Compile-time registry.** `#[plugin]` expands into a `linkme` distributed slice—no dynamic loading and no manifest files. The root binary must reference the plugin crate (`use_plugin_crates()`), or the linker strips the slice and the registry becomes empty.
+- **One handler shape.** Every plugin is `fn(Ctx) -> Reply`; `Reply` is a strongly typed model (text, quote, image, video, audio, sticker, contacts, buttons, …), so wire serialization stays owned by the router and `oktz-wa`.
+- **Shared state via `Ctx`.** Download media, read/write user and group fields, send mentions, read config, translate strings, call HTTP, manage jadibot, and inspect quoted messages through explicit accessors.
+- **Write-behind persistence.** Bot stores are JSON blobs mirrored to Turso; the entire session (SQLite DB + creds + marker) is snapshotted so a panel can migrate machines without re-pairing.
 
 ---
 
@@ -240,7 +205,7 @@ oktz-rs/
 │   └── examples/dump_keys.rs    # Utility to dump all registered plugin keys
 ├── vendor/                      # Patched wacore, whatsapp-rust, libsql, waproto
 ├── locales/                     # Embedded id.json & en.json catalogs
-├── assets/                      # Fonts, images, audio, video, banner
+├── assets/                      # Fonts, images, audio, video
 ├── tests/                       # Workspace integration tests
 ├── docs/
 │   ├── superpowers/specs/       # Feature design specifications
