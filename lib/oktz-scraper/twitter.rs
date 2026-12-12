@@ -196,7 +196,7 @@ const X_HOSTS: [&str; 5] = [
 ];
 
 /// ID post dari sembarang link X, termasuk share-link `?s=46`.
-fn tweet_id(url: &str) -> Option<String> {
+pub fn tweet_id(url: &str) -> Option<String> {
     let tanpa_skema = url.trim().split_once("://").map_or(url.trim(), |(_, s)| s);
     let (host, path) = tanpa_skema.split_once('/')?;
     let host = host.to_ascii_lowercase();
@@ -314,8 +314,7 @@ fn mp4_terbaik(video_info: Option<&Value>) -> Option<String> {
 
 fn dari_fxtwitter(http: &dyn HttpGet, id: &str) -> Result<Value, HttpError> {
     let target = format!("https://api.fxtwitter.com/status/{id}");
-    let res = http
-        .call(&HttpCall::get(target).header("user-agent", UA))?;
+    let res = http.call(&HttpCall::get(target).header("user-agent", UA))?;
     let data = res.json().unwrap_or(Value::Null);
     let tweet = data.get("tweet").filter(|t| t.is_object());
     if data.get("code").and_then(Value::as_u64) != Some(200) || tweet.is_none() {

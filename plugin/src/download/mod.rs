@@ -16,6 +16,7 @@ pub mod snackvideodl;
 pub mod spotifydl;
 pub mod terabox;
 pub mod threaddl;
+pub mod twitterdl;
 pub mod videy;
 pub mod ytmp3;
 pub mod ytmp4;
