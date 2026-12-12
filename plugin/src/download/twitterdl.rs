@@ -19,6 +19,12 @@ fn media_reply(item: &Value, caption: &str) -> Reply {
 fn caption(post: &Value, jumlah: usize) -> String {
     let name = post.get("name").and_then(Value::as_str).unwrap_or("");
     let author = post.get("author").and_then(Value::as_str).unwrap_or("");
+    let nama = if name.is_empty() { "Unknown" } else { name };
+    let handle = if author.is_empty() {
+        String::new()
+    } else {
+        format!(" (@{author})")
+    };
     let teks = post.get("text").and_then(Value::as_str).unwrap_or("");
     let teks = if teks.is_empty() {
         "Tidak ada teks.".to_string()
@@ -29,7 +35,7 @@ fn caption(post: &Value, jumlah: usize) -> String {
     };
     format!(
         "✨ *TWITTER / X DOWNLOADER* ✨\n\n\
-         👤 *Author*: {name} (@{author})\n\
+         👤 *Author*: {nama}{handle}\n\
          📝 *Tweet*: {teks}\n\
          📊 *Jumlah Media*: {jumlah} file"
     )
@@ -261,7 +267,16 @@ mod tests {
     #[test]
     fn media_kosong_dan_dua_sumber_gagal() {
         let r = run(
-            Stub::body(vec![tweet(None, &[])]),
+            Stub::body(vec![
+                tweet(None, &[]),
+                serde_json::json!({
+                    "code": 200,
+                    "tweet": {
+                        "text": "halo dunia",
+                        "author": { "screen_name": "bob", "name": "Bob" }
+                    }
+                }),
+            ]),
             "https://x.com/bob/status/1",
         );
         assert!(text_of(&r).contains("tidak punya"), "{}", text_of(&r));

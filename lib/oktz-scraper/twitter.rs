@@ -195,7 +195,6 @@ const X_HOSTS: [&str; 5] = [
     "fixupx.com",
 ];
 
-/// ID post dari sembarang link X, termasuk share-link `?s=46`.
 pub fn tweet_id(url: &str) -> Option<String> {
     let tanpa_skema = url.trim().split_once("://").map_or(url.trim(), |(_, s)| s);
     let (host, path) = tanpa_skema.split_once('/')?;
@@ -285,6 +284,9 @@ fn dari_syndication(http: &dyn HttpGet, id: &str) -> Option<Value> {
     }
 
     let user = data.get("user");
+    if daftar.is_empty() {
+        return None;
+    }
     Some(post(
         id,
         user.and_then(|u| u.get("name"))
@@ -959,18 +961,30 @@ mod tests {
     }
 
     #[test]
-    fn tanpa_media_tidak_memanggil_fallback() {
-        let http = StubHttp::baru(vec![StubHttp::isi(
-            &json!({
-                "__typename": "Tweet",
-                "text": "cuma teks",
-                "user": { "screen_name": "bob", "name": "Bob" }
-            })
-            .to_string(),
-        )]);
+    fn tanpa_media_tetap_cek_fallback() {
+        let http = StubHttp::baru(vec![
+            StubHttp::isi(
+                &json!({
+                    "__typename": "Tweet",
+                    "text": "cuma teks",
+                    "user": { "screen_name": "bob", "name": "Bob" }
+                })
+                .to_string(),
+            ),
+            StubHttp::isi(
+                &json!({
+                    "code": 200,
+                    "tweet": {
+                        "text": "cuma teks",
+                        "author": { "screen_name": "bob", "name": "Bob" }
+                    }
+                })
+                .to_string(),
+            ),
+        ]);
         let hasil = x_dl(&http, "https://x.com/bob/status/123").unwrap();
         assert_eq!(hasil["media"], json!([]));
-        assert_eq!(http.permintaan.lock().unwrap().len(), 1);
+        assert_eq!(http.permintaan.lock().unwrap().len(), 2);
     }
 
     #[test]
