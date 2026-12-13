@@ -4,40 +4,60 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 pub mod keys {
-    pub const SYS_SUCCESS: &str = "sys.success";
-    pub const SYS_ERROR: &str = "sys.error";
-    pub const SYS_OWNER_ONLY: &str = "sys.owner_only";
-    pub const SYS_PREMIUM_ONLY: &str = "sys.premium_only";
-    pub const SYS_GROUP_ONLY: &str = "sys.group_only";
-    pub const SYS_PRIVATE_ONLY: &str = "sys.private_only";
-    pub const SYS_ADMIN_ONLY: &str = "sys.admin_only";
-    pub const SYS_BOT_ADMIN_ONLY: &str = "sys.bot_admin_only";
-    pub const SYS_COOLDOWN: &str = "sys.cooldown";
-    pub const SYS_ENERGI_EXCEEDED: &str = "sys.energi_exceeded";
-    pub const SYS_ENERGI_DENIED: &str = "sys.energi_denied";
-    pub const SYS_LIMIT_DEDUCTED: &str = "sys.limit_deducted";
-    pub const SYS_BANNED: &str = "sys.banned";
-    pub const SYS_REJECT_CALL: &str = "sys.reject_call";
-    pub const SYS_GAME_DISABLED: &str = "sys.game_disabled";
-    pub const SYS_RPG_DISABLED: &str = "sys.rpg_disabled";
-    pub const SYS_NSFW_DISABLED: &str = "sys.nsfw_disabled";
-    pub const SYS_PARTNER_ONLY: &str = "sys.partner_only";
-    pub const SYS_ERROR_TEMPLATE: &str = "sys.error_template";
-    pub const SYS_AFK: &str = "sys.afk";
-    pub const SYS_ONLY_GROUP: &str = "sys.only_group";
-    pub const SYS_LANG_STATUS: &str = "sys.lang_status";
-    pub const SYS_LANG_SET: &str = "sys.lang_set";
-    pub const SYS_LANG_INVALID: &str = "sys.lang_invalid";
-    pub const SYS_LANG_RESET: &str = "sys.lang_reset";
+    pub mod sys {
+        pub const SYS_SUCCESS: &str = "sys.success";
+        pub const SYS_ERROR: &str = "sys.error";
+        pub const SYS_OWNER_ONLY: &str = "sys.owner_only";
+        pub const SYS_PREMIUM_ONLY: &str = "sys.premium_only";
+        pub const SYS_GROUP_ONLY: &str = "sys.group_only";
+        pub const SYS_PRIVATE_ONLY: &str = "sys.private_only";
+        pub const SYS_ADMIN_ONLY: &str = "sys.admin_only";
+        pub const SYS_BOT_ADMIN_ONLY: &str = "sys.bot_admin_only";
+        pub const SYS_COOLDOWN: &str = "sys.cooldown";
+        pub const SYS_ENERGI_EXCEEDED: &str = "sys.energi_exceeded";
+        pub const SYS_ENERGI_DENIED: &str = "sys.energi_denied";
+        pub const SYS_LIMIT_DEDUCTED: &str = "sys.limit_deducted";
+        pub const SYS_BANNED: &str = "sys.banned";
+        pub const SYS_REJECT_CALL: &str = "sys.reject_call";
+        pub const SYS_GAME_DISABLED: &str = "sys.game_disabled";
+        pub const SYS_RPG_DISABLED: &str = "sys.rpg_disabled";
+        pub const SYS_NSFW_DISABLED: &str = "sys.nsfw_disabled";
+        pub const SYS_PARTNER_ONLY: &str = "sys.partner_only";
+        pub const SYS_ERROR_TEMPLATE: &str = "sys.error_template";
+        pub const SYS_AFK: &str = "sys.afk";
+        pub const SYS_ONLY_GROUP: &str = "sys.only_group";
+        pub const SYS_LANG_STATUS: &str = "sys.lang_status";
+        pub const SYS_LANG_SET: &str = "sys.lang_set";
+        pub const SYS_LANG_INVALID: &str = "sys.lang_invalid";
+        pub const SYS_LANG_RESET: &str = "sys.lang_reset";
+        pub const SYS_PLUGIN_ERROR: &str = "sys.plugin_error";
+    }
+    pub mod log {}
+    pub mod router {}
+    pub mod pipeline {}
+    pub mod menu {}
+
+    pub use sys::*;
 }
 
 pub const DEFAULT_LANG: &str = "id";
 
-/// Hanya `id` dan `en` yang ikut binary. Bahasa lain dibaca dari
-/// [`lang_dir`] saat pertama dipakai, jadi menambah bahasa tidak perlu rilis.
-const EMBEDDED: &[(&str, &str)] = &[
-    ("id", include_str!("../../locales/id.json")),
-    ("en", include_str!("../../locales/en.json")),
+const EMBEDDED_ID: &[(&str, &str)] = &[
+    ("sys", include_str!("../../locales/id/sys.json")),
+    ("log", include_str!("../../locales/id/log.json")),
+    ("router", include_str!("../../locales/id/router.json")),
+    ("pipeline", include_str!("../../locales/id/pipeline.json")),
+    ("menu", include_str!("../../locales/id/menu.json")),
+    ("meta", include_str!("../../locales/id/meta.json")),
+];
+
+const EMBEDDED_EN: &[(&str, &str)] = &[
+    ("sys", include_str!("../../locales/en/sys.json")),
+    ("log", include_str!("../../locales/en/log.json")),
+    ("router", include_str!("../../locales/en/router.json")),
+    ("pipeline", include_str!("../../locales/en/pipeline.json")),
+    ("menu", include_str!("../../locales/en/menu.json")),
+    ("meta", include_str!("../../locales/en/meta.json")),
 ];
 
 struct Catalog {
@@ -75,20 +95,27 @@ pub fn lang_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("./locales"))
 }
 
-/// Kode yang tersedia: embedded + file `*.json` di [`lang_dir`].
+/// Kode yang tersedia: embedded + file `*.json` atau folder `<code>/` di [`lang_dir`].
 pub fn available() -> Vec<String> {
-    let mut codes: Vec<String> = EMBEDDED.iter().map(|(c, _)| (*c).to_string()).collect();
+    let mut codes = vec!["id".to_string(), "en".to_string()];
     if let Ok(rd) = std::fs::read_dir(lang_dir()) {
         for entry in rd.flatten() {
             let path = entry.path();
-            if path.extension().and_then(|s| s.to_str()) != Some("json") {
-                continue;
-            }
-            if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
-                let code = stem.to_ascii_lowercase();
-                if valid_code(&code) {
-                    codes.push(code);
-                }
+            let code = if path.is_dir() {
+                path.file_name()
+                    .and_then(|s| s.to_str())
+                    .map(|s| s.to_ascii_lowercase())
+            } else if path.extension().and_then(|s| s.to_str()) == Some("json") {
+                path.file_stem()
+                    .and_then(|s| s.to_str())
+                    .map(|s| s.to_ascii_lowercase())
+            } else {
+                None
+            };
+            if let Some(code) = code
+                && valid_code(&code)
+            {
+                codes.push(code);
             }
         }
     }
@@ -107,11 +134,15 @@ fn valid_code(code: &str) -> bool {
 }
 
 fn is_known(code: &str) -> bool {
-    EMBEDDED.iter().any(|(c, _)| *c == code)
-        || valid_code(code) && lang_dir().join(format!("{code}.json")).is_file()
+    code == "id"
+        || code == "en"
+        || (valid_code(code) && {
+            let dir = lang_dir().join(code);
+            dir.is_dir() || lang_dir().join(format!("{code}.json")).is_file()
+        })
 }
 
-/// `true` kalau kode bahasa punya katalog (embedded atau file).
+/// `true` kalau kode bahasa punya katalog (embedded atau file/folder).
 pub fn is_available(code: &str) -> bool {
     let c = code.trim().to_ascii_lowercase();
     valid_code(&c) && is_known(&c)
@@ -124,7 +155,7 @@ pub fn is_loadable(code: &str) -> bool {
     if !valid_code(&code) {
         return false;
     }
-    if EMBEDDED.iter().any(|(c, _)| *c == code) {
+    if code == "id" || code == "en" {
         return true;
     }
     load(&code).is_some()
@@ -151,14 +182,7 @@ pub fn set_capacity(n: usize) {
     enforce_cap(&mut w);
 }
 
-fn parse(raw: &str, code: &str) -> Option<Catalog> {
-    let map: HashMap<String, String> = match serde_json::from_str(raw) {
-        Ok(m) => m,
-        Err(e) => {
-            tracing::warn!(lang = code, error = %e, "katalog bahasa rusak; dilewati");
-            return None;
-        }
-    };
+fn parse_map(map: HashMap<String, String>, code: &str) -> Option<Catalog> {
     let reference = (code != DEFAULT_LANG).then(id_reference);
     let mut cat = HashMap::with_capacity(map.len());
     for (key, value) in map {
@@ -177,12 +201,13 @@ fn parse(raw: &str, code: &str) -> Option<Catalog> {
 fn id_reference() -> &'static HashMap<String, String> {
     static ID: OnceLock<HashMap<String, String>> = OnceLock::new();
     ID.get_or_init(|| {
-        let raw = EMBEDDED
-            .iter()
-            .find(|(c, _)| *c == DEFAULT_LANG)
-            .map(|(_, r)| *r)
-            .unwrap_or("{}");
-        serde_json::from_str(raw).unwrap_or_default()
+        let mut map = HashMap::new();
+        for (_, raw) in EMBEDDED_ID {
+            if let Ok(m) = serde_json::from_str::<HashMap<String, String>>(raw) {
+                map.extend(m);
+            }
+        }
+        map
     })
 }
 
@@ -205,11 +230,63 @@ fn placeholders(text: &str) -> Vec<&str> {
 }
 
 fn load(code: &str) -> Option<Arc<Catalog>> {
-    if let Some((_, raw)) = EMBEDDED.iter().find(|(c, _)| *c == code) {
-        return parse(raw, code).map(Arc::new);
+    let mut map = HashMap::new();
+
+    if code == "id" || code == "en" {
+        let embedded = if code == "id" {
+            EMBEDDED_ID
+        } else {
+            EMBEDDED_EN
+        };
+        for (name, raw) in embedded {
+            let m: HashMap<String, String> = match serde_json::from_str(raw) {
+                Ok(m) => m,
+                Err(e) => {
+                    tracing::error!(lang = code, module = name, error = %e, "embedded catalog module corrupt");
+                    continue;
+                }
+            };
+            map.extend(m);
+        }
+        return parse_map(map, code).map(Arc::new);
     }
-    let raw = std::fs::read_to_string(lang_dir().join(format!("{code}.json"))).ok()?;
-    parse(&raw, code).map(Arc::new)
+
+    // External
+    let single_file = lang_dir().join(format!("{code}.json"));
+    if single_file.is_file()
+        && let Ok(raw) = std::fs::read_to_string(single_file)
+        && let Ok(m) = serde_json::from_str::<HashMap<String, String>>(&raw)
+    {
+        map.extend(m);
+    }
+
+    let dir = lang_dir().join(code);
+    if dir.is_dir() {
+        load_dir(&mut map, &dir);
+        let plugins = dir.join("plugins");
+        if plugins.is_dir() {
+            load_dir(&mut map, &plugins);
+        }
+    }
+
+    if map.is_empty() {
+        return None;
+    }
+    parse_map(map, code).map(Arc::new)
+}
+
+fn load_dir(map: &mut HashMap<String, String>, dir: &PathBuf) {
+    if let Ok(rd) = std::fs::read_dir(dir) {
+        for entry in rd.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|s| s.to_str()) == Some("json")
+                && let Ok(raw) = std::fs::read_to_string(&path)
+                && let Ok(m) = serde_json::from_str::<HashMap<String, String>>(&raw)
+            {
+                map.extend(m);
+            }
+        }
+    }
 }
 
 fn effective_cap(cache: &Cache) -> usize {
@@ -277,16 +354,32 @@ fn enforce_cap(w: &mut Cache) {
 
 /// Teks untuk `key` dalam bahasa `lang`. Urutan: `lang` → `en` → `id` → key.
 pub fn text(lang: &str, key: &'static str) -> Arc<str> {
+    if let Some(v) = try_text(lang, key) {
+        return v;
+    }
+    warn_missing_key(key);
+    Arc::from(key)
+}
+
+/// Coba ambil teks tanpa log peringatan jika tidak ada.
+pub fn try_text(lang: &str, key: &str) -> Option<Arc<str>> {
     let code = normalize_lang(lang);
     for candidate in [code.as_str(), "en", DEFAULT_LANG] {
         if let Some(cat) = get(candidate)
             && let Some(value) = cat.map.get(key)
         {
-            return value.clone();
+            return Some(value.clone());
         }
     }
-    warn_missing_key(key);
-    Arc::from(key)
+    None
+}
+
+pub fn log_text(key: &'static str) -> Arc<str> {
+    text("en", key)
+}
+
+pub fn log_fill(key: &'static str, vars: &[(&str, &str)]) -> String {
+    fill(&log_text(key), vars)
 }
 
 fn warn_missing_key(key: &'static str) {
@@ -415,6 +508,86 @@ mod tests {
         assert_eq!(fill("Sisa: {sisa}", &[("sisa", "50")]), "Sisa: 50");
         assert_eq!(fill("contoh {\"a\":1}", &[]), "contoh {\"a\":1}");
         assert_eq!(fill("{tidak_dikenal}", &[]), "{tidak_dikenal}");
+    }
+
+    #[test]
+    fn try_text_returns_none_for_missing_dynamic_key_without_warning() {
+        let _g = serial();
+        assert!(try_text("en", "meta.__tidak_ada__.description").is_none());
+    }
+
+    #[test]
+    fn external_modular_locale_directory_loads_and_merges() {
+        let _g = serial();
+        let tmp = std::env::temp_dir().join(format!("oktz_i18n_test_{}", std::process::id()));
+        let fr = tmp.join("fr");
+        std::fs::create_dir_all(&fr).unwrap();
+        std::fs::write(fr.join("sys.json"), r#"{"sys.success": "Succès"}"#).unwrap();
+        std::fs::write(fr.join("extra.json"), r#"{"extra.val": "Oui"}"#).unwrap();
+
+        let old = std::env::var("OKTZ_LOCALE_DIR");
+        unsafe {
+            std::env::set_var("OKTZ_LOCALE_DIR", tmp.to_str().unwrap());
+        }
+
+        assert!(is_available("fr"));
+        assert!(is_loadable("fr"));
+        assert_eq!(&*text("fr", keys::SYS_SUCCESS), "Succès");
+        assert_eq!(&*text("fr", "extra.val"), "Oui");
+
+        unsafe {
+            match old {
+                Ok(v) => std::env::set_var("OKTZ_LOCALE_DIR", v),
+                Err(_) => std::env::remove_var("OKTZ_LOCALE_DIR"),
+            }
+        }
+        std::fs::remove_dir_all(tmp).ok();
+    }
+
+    #[test]
+    fn id_and_en_embedded_modules_have_no_duplicates_and_full_parity() {
+        // Parse setiap modul id dan en: pastikan tidak ada key ganda antar modul
+        // dalam satu bahasa, setiap key id (kecuali sys.test_id_only) ada di en,
+        // setiap key en ada di id, dan placeholders(&id_val) == placeholders(&en_val).
+
+        let mut id_keys = HashMap::new();
+        for (name, raw) in EMBEDDED_ID {
+            let m: HashMap<String, String> = serde_json::from_str(raw).expect(name);
+            for (k, v) in m {
+                if id_keys.insert(k.clone(), v).is_some() {
+                    panic!("Duplicate key {} in id modules (found in {})", k, name);
+                }
+            }
+        }
+
+        let mut en_keys = HashMap::new();
+        for (name, raw) in EMBEDDED_EN {
+            let m: HashMap<String, String> = serde_json::from_str(raw).expect(name);
+            for (k, v) in m {
+                if en_keys.insert(k.clone(), v).is_some() {
+                    panic!("Duplicate key {} in en modules (found in {})", k, name);
+                }
+            }
+        }
+
+        for (k, id_v) in &id_keys {
+            if k == "sys.test_id_only" {
+                continue;
+            }
+            let en_v = en_keys
+                .get(k)
+                .unwrap_or_else(|| panic!("Key {} missing in en", k));
+            assert_eq!(
+                placeholders(id_v),
+                placeholders(en_v),
+                "Placeholder mismatch in {}",
+                k
+            );
+        }
+
+        for k in en_keys.keys() {
+            assert!(id_keys.contains_key(k), "Key {} missing in id", k);
+        }
     }
 
     #[test]
