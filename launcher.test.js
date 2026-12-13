@@ -101,6 +101,21 @@ test("ambilVersiTerbaru null kalau repo belum punya rilis", async () => {
   assert.equal(await ambilVersiTerbaru(f), null);
 });
 
+test("ambilVersiTerbaru jatuh ke API kalau redirect lambat/gagal", async () => {
+  const f = async (url) => {
+    if (url.includes("api.github.com")) {
+      return {
+        ok: true,
+        status: 200,
+        url,
+        text: async () => '{"tag_name":"v0.4.29"}',
+      };
+    }
+    throw new Error("timeout");
+  };
+  assert.equal(await ambilVersiTerbaru(f), "v0.4.29");
+});
+
 test("ambilAset unduh aset per-tag dan laporkan tag", async () => {
   const f = fetchPalsu({ data: new Uint8Array([7, 8, 9]).buffer });
   const r = await ambilAset("oktz-linux-x64-static", "v0.1.8", f);

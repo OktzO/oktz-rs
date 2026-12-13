@@ -212,21 +212,42 @@ export function urlAset(tag, nama) {
  * Pakai redirect, bukan API: API sering kena rate limit 403 dari IP panel,
  * sedangkan `releases/latest` cuma redirect ke halaman `/tag/<tag>`.
  *
+ * Tanpa tag, `siapkanBinary` menganggap binary di disk masih mutakhir — satu
+ * lookup yang timeout berarti panel tertahan di rilis lama selamanya. Karena
+ * itu timeout-nya longgar dan API resmi dipakai sebagai cadangan.
+ *
  * @param {typeof fetch} fetchImpl
  * @returns {Promise<string|null>} tag, atau null kalau gagal/tidak ada rilis.
  */
 export async function ambilVersiTerbaru(fetchImpl = fetch) {
-  try {
+  const dariHalaman = async () => {
     const r = await fetchImpl(`https://github.com/${REPO}/releases/latest`, {
       redirect: "follow",
       headers: { "user-agent": "oktz-launcher" },
-      signal: AbortSignal.timeout(5_000),
+      signal: AbortSignal.timeout(15_000),
+    });
+    return r.ok ? tagDariUrl(r.url || "") : null;
+  };
+  const dariApi = async () => {
+    const r = await fetchImpl(`https://api.github.com/repos/${REPO}/releases/latest`, {
+      headers: {
+        "user-agent": "oktz-launcher",
+        accept: "application/vnd.github+json",
+      },
+      signal: AbortSignal.timeout(15_000),
     });
     if (!r.ok) return null;
-    return tagDariUrl(r.url || "");
-  } catch {
-    return null;
+    const isi = JSON.parse(await r.text());
+    const tag = typeof isi.tag_name === "string" ? isi.tag_name.trim() : "";
+    return tag || null;
+  };
+  for (const cara of [dariHalaman, dariApi]) {
+    try {
+      const tag = await cara();
+      if (tag) return tag;
+    } catch {}
   }
+  return null;
 }
 
 /**
