@@ -12,6 +12,18 @@ fn ringkas_target(target: &str) -> &str {
     target.rsplit("::").next().unwrap_or(target)
 }
 
+/// Cek warna ANSI mengikuti standar `NO_COLOR` (non-kosong = mati) dan
+/// `FORCE_COLOR`/`CLICOLOR_FORCE` (non-kosong selain `"0"` = paksa nyala).
+fn warna_tracing_aktif(is_tty: bool, no_color: Option<&str>, force_color: Option<&str>) -> bool {
+    if no_color.is_some_and(|v| !v.is_empty()) {
+        return false;
+    }
+    if force_color.is_some_and(|v| !v.is_empty() && v != "0") {
+        return true;
+    }
+    is_tty
+}
+
 /// Formatter ringkas `[jam] [tag] pesan` + field `key=value`. Tag diwarnai per
 /// level (INFO cyan, WARN kuning, ERROR merah), jam redup.
 struct FormatRingkas;
@@ -28,7 +40,15 @@ where
         event: &tracing::Event<'_>,
     ) -> std::fmt::Result {
         let meta = event.metadata();
-        let aktif = std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none();
+        let no_color = std::env::var("NO_COLOR").ok();
+        let force_color = std::env::var("FORCE_COLOR")
+            .ok()
+            .or_else(|| std::env::var("CLICOLOR_FORCE").ok());
+        let aktif = warna_tracing_aktif(
+            std::io::stdout().is_terminal(),
+            no_color.as_deref(),
+            force_color.as_deref(),
+        );
         let jam = format!("[{}]", chrono::Local::now().format("%H:%M:%S"));
         let tag = format!("[{}]", ringkas_target(meta.target()));
         let (jam, tag) = if aktif {
@@ -117,6 +137,17 @@ mod tests {
         );
         assert_eq!(pilih_level(Some(""), None, "info").as_deref(), Some("info"));
         assert_eq!(pilih_level(None, None, "info").as_deref(), Some("info"));
+    }
+
+    #[test]
+    fn warna_hanya_mati_jika_no_color_non_kosong_dan_ikut_force_color() {
+        assert!(warna_tracing_aktif(true, None, None));
+        assert!(warna_tracing_aktif(true, Some(""), None));
+        assert!(!warna_tracing_aktif(true, Some("1"), None));
+        assert!(!warna_tracing_aktif(true, Some("1"), Some("1")));
+        assert!(warna_tracing_aktif(false, None, Some("1")));
+        assert!(!warna_tracing_aktif(false, None, Some("0")));
+        assert!(!warna_tracing_aktif(false, None, None));
     }
 
     #[test]

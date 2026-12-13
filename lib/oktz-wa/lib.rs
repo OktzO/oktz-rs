@@ -39,7 +39,8 @@ pub use pipeline::{
     RosterSource, SendBox, SendBoxRoster, StoreContext, normalize_user_key,
 };
 pub use pipeline_gate::GateState;
-pub use whatsapp_rust::bot::BotHandle;
+pub use whatsapp_rust::RunCompletionReason;
+pub use whatsapp_rust::bot::{BotHandle, BotRunOutcome};
 
 // Re-export untuk konsumen (oktz-bin) supaya tidak perlu depend ke whatsapp-rust langsung.
 pub use whatsapp_rust::prelude::{InboundMessage, MessageInfo};

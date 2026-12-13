@@ -421,6 +421,7 @@ pub struct PipelineWiring {
 pub struct OpsPenutup {
     pub(crate) wiring: Option<Arc<PipelineWiring>>,
     pub(crate) prune: Option<tokio::task::JoinHandle<()>>,
+    pub(crate) guard: Option<Arc<FalseLogoutGuard>>,
 }
 
 impl Drop for OpsPenutup {
@@ -432,6 +433,18 @@ impl Drop for OpsPenutup {
 }
 
 impl OpsPenutup {
+    /// Tunggu penyelesaian handler `Event::LoggedOut` (karantina `creds.json`/db,
+    /// hapus snapshot Turso, tulis `.loggedout`) sebelum proses berhenti.
+    pub async fn tunggu_logout(&self) {
+        if let Some(guard) = &self.guard {
+            let _ = tokio::time::timeout(
+                std::time::Duration::from_secs(15),
+                guard.tunggu_logout(),
+            )
+            .await;
+        }
+    }
+
     pub async fn hentikan(mut self) {
         if let Some(wiring) = self.wiring.take() {
             wiring.hentikan().await;
@@ -1433,7 +1446,10 @@ pub fn spawn_prune_task(
 ) -> tokio::task::JoinHandle<()> {
     use wacore::store::traits::{DeviceStore, ProtocolStore};
     tokio::spawn(async move {
-        let mut ticker = tokio::time::interval(std::time::Duration::from_secs(600));
+        // Tunda tick pertama 10 menit supaya prune/WAL-truncate tidak berebut
+        // kunci SQLite dengan `Bot::builder().build()` dan handshake awal boot.
+        let periode = std::time::Duration::from_secs(600);
+        let mut ticker = tokio::time::interval_at(tokio::time::Instant::now() + periode, periode);
         loop {
             ticker.tick().await;
             let (token_cutoff, sender_cutoff) = jendela_prune_tc();
@@ -1567,13 +1583,14 @@ where
     {
         w.pasang_jadibot_manager(turso_conn.clone());
     }
-    let ops = OpsPenutup {
+    let mut ops = OpsPenutup {
         wiring: wiring.clone(),
         prune: Some(prune),
+        guard: None,
     };
     let siap = Arc::new(AtomicBool::new(!params.tahan_logout_sebelum_siap));
     let siap_ready = Arc::clone(&siap);
-    let (handle, _guard) = pairing_run::connect_device_guarded_with_turso_gated(
+    let (handle, guard) = pairing_run::connect_device_guarded_with_turso_gated(
         store,
         creds,
         PurgePlan::new(
@@ -1593,6 +1610,7 @@ where
         },
     )
     .await?;
+    ops.guard = Some(guard);
     Ok((handle, ops))
 }
 
@@ -1695,6 +1713,7 @@ mod tests {
         let ops = OpsPenutup {
             wiring: None,
             prune: Some(h),
+            guard: None,
         };
         drop(ops);
         tokio::task::yield_now().await;
@@ -2474,6 +2493,7 @@ mod tests {
         OpsPenutup {
             wiring: Some(w.clone()),
             prune: None,
+            guard: None,
         }
         .hentikan()
         .await;

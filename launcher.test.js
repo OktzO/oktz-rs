@@ -481,3 +481,37 @@ test("jedaMundurMs menahan restart loop tanpa menunda exit normal", () => {
   );
   assert.equal(jedaMundurMs(1, null, { OKTZ_RESTART_DELAY_MS: "abc" }), 0);
 });
+
+test("credsSiap menolak creds setengah jadi tanpa me.id atau key wajib", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "oktz-creds-"));
+  try {
+    const p = path.join(dir, "creds.json");
+    // Hanya registered:true tanpa me/key → dulu dianggap siap lalu crash loop di `oktz run`.
+    writeFileSync(p, JSON.stringify({ registered: true }));
+    assert.equal(launcher.credsSiap(p), false);
+
+    // Creds lengkap (format Rust + BufferJSON Baileys) → diterima.
+    writeFileSync(
+      p,
+      JSON.stringify({
+        registered: true,
+        registrationId: 225,
+        me: { id: "6281234567890:1@s.whatsapp.net", name: "Bot" },
+        noiseKey: {
+          public: { type: "Buffer", data: "AAAA" },
+          private: { type: "Buffer", data: "BBBB" },
+        },
+        signedIdentityKey: { public: "AAAA", private: "BBBB" },
+        signedPreKey: {
+          keyPair: { public: "AAAA", private: "BBBB" },
+          signature: "CCCC",
+          keyId: 1,
+        },
+        advSecretKey: "DDDD",
+      })
+    );
+    assert.equal(launcher.credsSiap(p), true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

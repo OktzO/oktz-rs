@@ -301,12 +301,35 @@ function pathCreds() {
     : KANDIDAT_CREDS[0];
 }
 
-/** Sama dengan `looksPaired` di connection.js: registered atau punya account. */
-function credsSiap(p) {
+function adaB64(v) {
+  if (typeof v === "string") return v.trim().length > 0;
+  return v?.type === "Buffer" && typeof v?.data === "string" && v.data.trim().length > 0;
+}
+
+function credsObjekSiap(c) {
+  if (!c || typeof c !== "object") return false;
+  const paired = c.registered === true || Boolean(c.account);
+  if (!paired) return false;
+  return Boolean(
+    typeof c.me?.id === "string" &&
+      c.me.id.trim().length > 0 &&
+      adaB64(c.noiseKey?.public) &&
+      adaB64(c.noiseKey?.private) &&
+      adaB64(c.signedIdentityKey?.public) &&
+      adaB64(c.signedIdentityKey?.private) &&
+      adaB64(c.signedPreKey?.keyPair?.public) &&
+      adaB64(c.signedPreKey?.keyPair?.private) &&
+      adaB64(c.signedPreKey?.signature) &&
+      adaB64(c.advSecretKey) &&
+      Number.isInteger(c.registrationId)
+  );
+}
+
+/** Sama dengan `looksPaired` + syarat minimum `inspect_creds` Rust agar creds rusak/setengah jadi dikarantina. */
+export function credsSiap(p) {
   if (!existsSync(p)) return false;
   try {
-    const c = JSON.parse(readFileSync(p, "utf8"));
-    return c?.registered === true || Boolean(c?.account);
+    return credsObjekSiap(JSON.parse(readFileSync(p, "utf8")));
   } catch {
     return false;
   }
@@ -538,8 +561,8 @@ async function pulihkanTurso(creds, turso) {
   } catch {
     throw new Error("creds Turso bukan JSON");
   }
-  if (!(c?.registered === true || Boolean(c?.account))) {
-    throw new Error("creds Turso belum paired");
+  if (!credsObjekSiap(c)) {
+    throw new Error("creds Turso belum paired atau tidak lengkap");
   }
 
   // db boleh kosong (snapshot lama) → restore creds saja, db di-pairing ulang.

@@ -5,14 +5,16 @@
 //! diikuti karena ini permintaan desain baru owner. Paritas pesan WhatsApp tidak
 //! tersentuh; ini murni console UI.
 //!
-//! Semua cetakan hanya keluar kalau stdout tty (panel/terminal). Ke pipe/CI
-//! otomatis diam + tanpa warna, supaya unit test pipeline yang memanggil
-//! `process()` tidak berisik.
+//! Semua cetakan aktif kalau stdout tty ATAU console produksi diaktifkan
+//! lewat [`aktifkan_log_console`] (dipanggil `oktz run`/`boot` supaya panel
+//! Docker/Pterodactyl non-TTY dan env `NO_COLOR` tetap menampilkan log cmd).
+//! Unit test library tidak memanggilnya, jadi `cargo test` tetap bersih.
 
 use chrono::{DateTime, Local, Utc};
 use owo_colors::{OwoColorize, Style};
 use std::io::IsTerminal;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 // SGR codes untuk jalur `sistem()` gaya lama (dipakai bot.rs) — owo-colors
 // hanya untuk badge pesan & tag tracing.
@@ -36,20 +38,58 @@ pub const RESET: &str = "\x1b[0m";
 pub const PENANDA_ONLINE: &str = "oktz bot online";
 
 static ADA_TTY: OnceLock<bool> = OnceLock::new();
-static PAKSA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static CONSOLE_AKTIF: AtomicBool = AtomicBool::new(false);
+static PAKSA: AtomicBool = AtomicBool::new(false);
+
+/// Aktifkan cetakan log UI console untuk jalur produksi (`oktz run`/`boot`).
+///
+/// Panel container (Pterodactyl/Docker) sering berjalan tanpa PTY (`!is_terminal()`)
+/// atau membawa env `NO_COLOR`; tanpa flag ini semua log pesan/cmd (`pesan_masuk`,
+/// `status_kirim`, `sistem`) diam total.
+pub fn aktifkan_log_console(v: bool) {
+    CONSOLE_AKTIF.store(v, Ordering::Relaxed);
+}
 
 /// Paksa tampil walau bukan tty (demo/unit test); warna ikut menyala.
 pub fn tampil_selalu(v: bool) {
-    PAKSA.store(v, std::sync::atomic::Ordering::Relaxed);
+    PAKSA.store(v, Ordering::Relaxed);
+}
+
+fn stdout_tty() -> bool {
+    *ADA_TTY.get_or_init(|| std::io::stdout().is_terminal())
+}
+
+fn tampil_diizinkan(is_tty: bool, console_aktif: bool, paksa: bool) -> bool {
+    is_tty || console_aktif || paksa
+}
+
+fn warna_diizinkan(
+    is_tty: bool,
+    no_color: Option<&str>,
+    force_color: Option<&str>,
+    paksa: bool,
+) -> bool {
+    if no_color.is_some_and(|v| !v.is_empty()) {
+        return false;
+    }
+    if paksa {
+        return true;
+    }
+    if force_color.is_some_and(|v| !v.is_empty() && v != "0") {
+        return true;
+    }
+    is_tty
 }
 
 fn boleh_tampil() -> bool {
-    *ADA_TTY
-        .get_or_init(|| std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none())
-        || PAKSA.load(std::sync::atomic::Ordering::Relaxed)
+    tampil_diizinkan(
+        stdout_tty(),
+        CONSOLE_AKTIF.load(Ordering::Relaxed),
+        PAKSA.load(Ordering::Relaxed),
+    )
 }
 
-/// Bungkus teks dengan kode warna; tanpa tty balikan polos.
+/// Bungkus teks dengan kode warna; tanpa warna aktif balikan polos.
 pub fn f(warna: &str, s: &str) -> String {
     if warna_aktif() && !warna.is_empty() {
         format!("{warna}{s}{RESET}")
@@ -59,7 +99,16 @@ pub fn f(warna: &str, s: &str) -> String {
 }
 
 fn warna_aktif() -> bool {
-    boleh_tampil() && std::env::var_os("NO_COLOR").is_none()
+    let no_color = std::env::var("NO_COLOR").ok();
+    let force_color = std::env::var("FORCE_COLOR")
+        .ok()
+        .or_else(|| std::env::var("CLICOLOR_FORCE").ok());
+    warna_diizinkan(
+        stdout_tty(),
+        no_color.as_deref(),
+        force_color.as_deref(),
+        PAKSA.load(Ordering::Relaxed),
+    )
 }
 
 pub fn jam(ts: DateTime<Utc>) -> String {
@@ -413,6 +462,25 @@ mod tests {
                 .all(|c| c.is_ascii_alphanumeric() || c == ' '),
             "penanda panel tidak boleh punya karakter regex/escape: {PENANDA_ONLINE:?}"
         );
+    }
+
+    #[test]
+    fn tampil_tetap_aktif_walau_non_tty_dan_no_color_saat_console_dinyalakan() {
+        // Panel Docker/Pterodactyl sering non-TTY atau memasang NO_COLOR=1:
+        // log command tidak boleh hilang, hanya warnanya yang mati.
+        assert!(tampil_diizinkan(false, true, false));
+        assert!(tampil_diizinkan(true, false, false));
+        assert!(!tampil_diizinkan(false, false, false));
+
+        // Warna: NO_COLOR non-kosong mematikan warna, NO_COLOR="" tetap izinkan;
+        // FORCE_COLOR menyalakan warna walau non-TTY.
+        assert!(!warna_diizinkan(true, Some("1"), None, false));
+        assert!(!warna_diizinkan(true, Some("1"), Some("1"), true));
+        assert!(warna_diizinkan(true, Some(""), None, false));
+        assert!(warna_diizinkan(false, None, Some("1"), false));
+        assert!(!warna_diizinkan(false, None, Some("0"), false));
+        assert!(!warna_diizinkan(false, None, None, false));
+        assert!(warna_diizinkan(false, None, None, true));
     }
 
     #[test]

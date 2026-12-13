@@ -317,6 +317,8 @@ async fn async_main(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>>
         };
     }
 
+    ui::aktifkan_log_console(true);
+
     let store_path = PathBuf::from(&cfg.database.path).join("settings.json");
     let mut store = JsonStore::open(&store_path)?;
     // JS: `settings: { file: "settings.json", defaults: defaultSettings }`
@@ -516,16 +518,88 @@ fn jemalloc_allocated_bytes() -> usize {
     tikv_jemalloc_ctl::stats::allocated::read().unwrap_or(0)
 }
 
+/// Hasil dari loop tunggu `run`: berhenti karena sinyal/batas waktu atau
+/// karena task koneksi `BotHandle` berakhir sendiri (mis. 401/409/ban).
+enum AkhirRun {
+    SinyalAtauBatas,
+    BotBerhenti(oktz_wa::BotRunOutcome),
+}
+
+async fn tunggu_run<B, S>(bot: B, sinyal: S, hold_secs: u64) -> AkhirRun
+where
+    B: std::future::Future<Output = oktz_wa::BotRunOutcome>,
+    S: std::future::Future<Output = ()>,
+{
+    tokio::pin!(bot, sinyal);
+    if hold_secs == 0 {
+        tokio::select! {
+            outcome = &mut bot => AkhirRun::BotBerhenti(outcome),
+            _ = &mut sinyal => AkhirRun::SinyalAtauBatas,
+        }
+    } else {
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(hold_secs);
+        tokio::select! {
+            outcome = &mut bot => AkhirRun::BotBerhenti(outcome),
+            _ = tokio::time::sleep_until(deadline) => AkhirRun::SinyalAtauBatas,
+            _ = &mut sinyal => AkhirRun::SinyalAtauBatas,
+        }
+    }
+}
+
+/// Evaluasi hasil keluar `BotHandle`: `Ok(())` bila shutdown normal,
+/// `Err(pesan)` bila koneksi berakhir tak normal agar `oktz` keluar non-zero
+/// dan `launcher.js`/panel bisa restart atau pairing ulang.
+fn hasil_keluar_bot(outcome: &oktz_wa::BotRunOutcome) -> Result<(), String> {
+    match outcome {
+        oktz_wa::BotRunOutcome::Completed(oktz_wa::RunCompletionReason::ShutdownRequested) => {
+            Ok(())
+        }
+        oktz_wa::BotRunOutcome::Completed(
+            oktz_wa::RunCompletionReason::AutoReconnectDisabled {
+                protocol_error,
+                connect_error,
+                connection,
+            },
+        ) => {
+            let mut detail = Vec::new();
+            if let Some(p) = protocol_error {
+                detail.push(format!("protocol={p:?}"));
+            }
+            if let Some(e) = connect_error {
+                detail.push(format!("connect={e}"));
+            }
+            if let Some(c) = connection {
+                detail.push(format!("disconnect={c:?}"));
+            }
+            let sebab = if detail.is_empty() {
+                "auto-reconnect dimatikan".to_string()
+            } else {
+                detail.join(", ")
+            };
+            Err(format!("sesi WhatsApp berhenti ({sebab})"))
+        }
+        oktz_wa::BotRunOutcome::Completed(other) => {
+            Err(format!("sesi WhatsApp berhenti ({other:?})"))
+        }
+        other => Err(format!("sesi WhatsApp berhenti tak terduga ({other:?})")),
+    }
+}
+
 async fn run(
     creds: &str,
     settings: Option<&str>,
     hold_secs: u64,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    // Panel Docker/Pterodactyl sering berjalan non-TTY atau dengan NO_COLOR:
+    // nyalakan log UI console eksplisit supaya log command & status sesi selalu tampil.
+    ui::aktifkan_log_console(true);
+
     let db = db_arg(resolve_db(
         None,
         data_dir(oktz_core::env::Env::get(DB_DIR_ENV).as_deref()).join("oktz-run.db"),
     ))?;
     let store = oktz_wa::prepare_store(creds, &db).await?;
+    ui::sistem("sesi", ui::CYAN, "sesi dimuat · menyambungkan ke WhatsApp...");
 
     if let Some(p) = settings {
         tracing::info!(path = %p, "settings dari argumen");
@@ -546,7 +620,7 @@ async fn run(
 
     // Tahan `ops` (`OpsPenutup`) sampai shutdown agar task prune sesi berkala
     // (`spawn_prune_task`) tetap hidup selama uptime bot dan ikut dibersihkan rapi.
-    let (handle, ops) = oktz_wa::connect_device_managed(store, |client| async move {
+    let (mut handle, ops) = oktz_wa::connect_device_managed(store, |client| async move {
         // ponytail: fase JSON diganti gaya UI baru; launcher tidak mem-parse
         // stdout (pairing selesai dideteksi dari creds.json, exit code saja)
         ui::sistem(
@@ -564,31 +638,56 @@ async fn run(
     })
     .await?;
 
-    if hold_secs == 0 {
-        tunggu_sinyal().await;
-    } else {
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(hold_secs);
-        tokio::select! {
-            _ = tokio::time::sleep_until(deadline) => {}
-            _ = tunggu_sinyal() => {}
+    let akhir = tunggu_run(&mut handle, tunggu_sinyal(), hold_secs).await;
+    let allocated = jemalloc_allocated_bytes();
+    match akhir {
+        AkhirRun::BotBerhenti(outcome) => {
+            // Pastikan purge sesi (karantina creds.json/db + hapus Turso +
+            // penanda .loggedout) dari raw handler Event::LoggedOut selesai
+            // sebelum proses keluar dan panel me-restart launcher.
+            ops.tunggu_logout().await;
+            metrik.abort();
+            ops.hentikan().await;
+            match hasil_keluar_bot(&outcome) {
+                Ok(()) => {
+                    ui::sistem(
+                        "launcher",
+                        ui::KUNING,
+                        &format!(
+                            "selesai · {}",
+                            ui::f(
+                                "",
+                                &format_metrik(awal_rss, oktz_wa::rss::current_kb(), allocated)
+                            )
+                        ),
+                    );
+                    Ok(())
+                }
+                Err(pesan) => {
+                    tracing::error!("{pesan}");
+                    ui::sistem("sesi", ui::MERAH, &pesan);
+                    Err(pesan.into())
+                }
+            }
+        }
+        AkhirRun::SinyalAtauBatas => {
+            ui::sistem(
+                "launcher",
+                ui::KUNING,
+                &format!(
+                    "selesai · {}",
+                    ui::f(
+                        "",
+                        &format_metrik(awal_rss, oktz_wa::rss::current_kb(), allocated)
+                    )
+                ),
+            );
+            metrik.abort();
+            ops.hentikan().await;
+            let _ = handle.shutdown().await;
+            Ok(())
         }
     }
-    let allocated = jemalloc_allocated_bytes();
-    ui::sistem(
-        "launcher",
-        ui::KUNING,
-        &format!(
-            "selesai · {}",
-            ui::f(
-                "",
-                &format_metrik(awal_rss, oktz_wa::rss::current_kb(), allocated)
-            )
-        ),
-    );
-    metrik.abort();
-    ops.hentikan().await;
-    let _ = handle.shutdown().await;
-    Ok(())
 }
 
 /// Smoke produksi: import device, connect, print pesan masuk.
@@ -947,5 +1046,37 @@ mod tests {
         // ingin datanya bertahan bisa memindahkannya lewat env yang sama.
         let db = dev_db(&dev_dir(Some("/tmp/oktz-ci")), "smoke", 7);
         assert_eq!(db, PathBuf::from("/tmp/oktz-ci/oktz-smoke-7.db"));
+    }
+
+    #[tokio::test]
+    async fn tunggu_run_keluar_ketika_bot_berhenti_sendiri() {
+        let out = tunggu_run(
+            async { oktz_wa::BotRunOutcome::Unobserved },
+            std::future::pending(),
+            0,
+        )
+        .await;
+        assert!(
+            matches!(out, AkhirRun::BotBerhenti(oktz_wa::BotRunOutcome::Unobserved)),
+            "bot berhenti sendiri tidak boleh membuat run menggantung di tunggu_sinyal"
+        );
+    }
+
+    #[tokio::test]
+    async fn tunggu_run_keluar_ketika_sinyal_tiba() {
+        let out = tunggu_run(std::future::pending(), async {}, 0).await;
+        assert!(matches!(out, AkhirRun::SinyalAtauBatas));
+    }
+
+    #[test]
+    fn hasil_keluar_bot_bedakan_shutdown_normal_dan_berhenti_error() {
+        assert!(
+            hasil_keluar_bot(&oktz_wa::BotRunOutcome::Completed(
+                oktz_wa::RunCompletionReason::ShutdownRequested
+            ))
+            .is_ok()
+        );
+        let err = hasil_keluar_bot(&oktz_wa::BotRunOutcome::Unobserved).unwrap_err();
+        assert!(err.contains("berhenti"), "{err}");
     }
 }

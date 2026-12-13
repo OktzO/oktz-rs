@@ -12,11 +12,11 @@
 //! Modul ini hanya menjadwalkannya ke event yang benar dari whatsapp-rust.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use serde_json::{Value, json};
-use whatsapp_rust::prelude::{Bot, Client, Event, EventKind, SqliteStore};
+use whatsapp_rust::prelude::{Bot, Client, Event, EventHandler, EventInterest, EventKind, SqliteStore};
 use whatsapp_rust::types::events::LoggedOut;
 
 use crate::bot::ConnectionParams;
@@ -105,6 +105,9 @@ pub struct FalseLogoutGuard {
     creds: std::sync::Mutex<Value>,
     connected_at: AtomicU64,
     retries: AtomicU32,
+    /// Jumlah handler logout yang masih berjalan (purge file/Turso).
+    pending_logout: AtomicUsize,
+    logout_notify: tokio::sync::Notify,
     /// Dipanggil kalau logout dipercaya dan action-nya `PurgeSession`.
     /// Penghapusan folder sesi milik `crate::session`, jadi pemanggil yang
     /// memutuskan — guard hanya melaporkan.
@@ -117,7 +120,32 @@ impl FalseLogoutGuard {
             creds: std::sync::Mutex::new(creds),
             connected_at: AtomicU64::new(0),
             retries: AtomicU32::new(0),
+            pending_logout: AtomicUsize::new(0),
+            logout_notify: tokio::sync::Notify::new(),
             on_purge: None,
+        }
+    }
+
+    fn catat_mulai_logout(&self) {
+        self.pending_logout.fetch_add(1, Ordering::AcqRel);
+    }
+
+    fn catat_selesai_logout(&self) {
+        if self.pending_logout.fetch_sub(1, Ordering::AcqRel) == 1 {
+            self.logout_notify.notify_waiters();
+        }
+    }
+
+    /// Tunggu sampai seluruh penanganan `Event::LoggedOut` yang sudah diterima
+    /// (karantina `creds.json`/db, hapus snapshot Turso, tulis `.loggedout`)
+    /// benar-benar selesai sebelum proses keluar.
+    pub async fn tunggu_logout(&self) {
+        loop {
+            let notified = self.logout_notify.notified();
+            if self.pending_logout.load(Ordering::Acquire) == 0 {
+                return;
+            }
+            notified.await;
         }
     }
 
@@ -648,38 +676,149 @@ fn rearm_after_grace(client: Arc<Client>) {
     });
 }
 
-/// Pasang guard sebagai handler `Connected` + `LoggedOut` pada `BotBuilder`.
+/// Drop guard agar `catat_selesai_logout()` selalu dipanggil meski closure
+/// purge panik (mencegah `tunggu_logout()` macet selamanya).
+struct SelesaiLogoutGuard(Arc<FalseLogoutGuard>);
+
+impl Drop for SelesaiLogoutGuard {
+    fn drop(&mut self) {
+        self.0.catat_selesai_logout();
+    }
+}
+
+/// Raw [`EventHandler`] untuk [`FalseLogoutGuard`] dan diagnostik kegagalan koneksi.
+///
+/// Mengapa raw `with_event_handler`, bukan `on_event_for`:
+/// `Bot::spawn()` menjatuhkan `BotCallbackGuard` begitu `Client::run()` keluar
+/// (termasuk saat 401/516/ConnectFailure), yang langsung menutup antrean
+/// `CallbackEventHandler` dan membatalkan worker-nya sebelum `Event::LoggedOut`
+/// sempat diambil (deterministik di runtime 1-core `current_thread`).
+/// Raw handler menerima event sinkron di `CoreEventBus::dispatch`, menandai
+/// `pending_logout` seketika, lalu menjalankan purge di pool blocking yang
+/// tidak dibatalkan oleh `BotCallbackGuard`.
+pub(crate) struct LogoutGuardHandler {
+    guard: Arc<FalseLogoutGuard>,
+}
+
+impl LogoutGuardHandler {
+    pub(crate) fn new(guard: Arc<FalseLogoutGuard>) -> Self {
+        Self { guard }
+    }
+}
+
+impl EventHandler for LogoutGuardHandler {
+    fn handle_event(&self, event: Arc<Event>) {
+        match &*event {
+            Event::Connected(_) => {
+                self.guard.mark_connected(now_ms());
+            }
+            Event::LoggedOut(info) => {
+                let info = (**info).clone();
+                let guard = Arc::clone(&self.guard);
+                guard.catat_mulai_logout();
+                let kerja = move || {
+                    let _selesai = SelesaiLogoutGuard(Arc::clone(&guard));
+                    let decision = guard.handle_logged_out(&info, now_ms());
+                    tracing::info!(?decision, "logout diproses pairing guard");
+                    match decision {
+                        LogoutDecision::Apply(CloseAction::PurgeSession) => {
+                            crate::ui::sistem(
+                                "sesi",
+                                crate::ui::MERAH,
+                                "sesi ditolak WhatsApp (401/logout) · kredensial dikarantina untuk pairing ulang",
+                            );
+                        }
+                        LogoutDecision::Retry => {
+                            crate::ui::sistem(
+                                "sesi",
+                                crate::ui::KUNING,
+                                "terima 401 dalam jendela grace · sesi dipertahankan untuk sambung ulang",
+                            );
+                        }
+                        _ => {}
+                    }
+                };
+                if let Ok(rt) = tokio::runtime::Handle::try_current() {
+                    rt.spawn_blocking(kerja);
+                } else {
+                    std::thread::spawn(kerja);
+                }
+            }
+            Event::ConnectFailure(info) => {
+                tracing::error!(
+                    reason = ?info.reason,
+                    message = ?info.message,
+                    "koneksi WhatsApp ditolak server"
+                );
+                let detail = info
+                    .message
+                    .as_deref()
+                    .filter(|m| !m.is_empty())
+                    .map(|m| format!(": {m}"))
+                    .unwrap_or_default();
+                crate::ui::sistem(
+                    "sesi",
+                    crate::ui::MERAH,
+                    &format!("koneksi ditolak WhatsApp ({:?}){detail}", info.reason),
+                );
+            }
+            Event::StreamReplaced(_) => {
+                tracing::warn!("sesi digantikan koneksi lain (409 stream replaced)");
+                crate::ui::sistem(
+                    "sesi",
+                    crate::ui::KUNING,
+                    "sesi digantikan koneksi lain (409 stream replaced)",
+                );
+            }
+            Event::ClientOutdated(_) => {
+                tracing::error!("versi klien WhatsApp ditolak server (ClientOutdated)");
+                crate::ui::sistem(
+                    "sesi",
+                    crate::ui::MERAH,
+                    "versi klien WhatsApp kedaluwarsa (ClientOutdated)",
+                );
+            }
+            Event::TemporaryBan(ban) => {
+                tracing::error!(
+                    code = ?ban.code,
+                    expire_secs = ban.expire.as_secs(),
+                    "akun terkena ban sementara saat koneksi"
+                );
+                crate::ui::sistem(
+                    "sesi",
+                    crate::ui::MERAH,
+                    &format!(
+                        "akun terkena ban sementara ({:?}, {}s)",
+                        ban.code,
+                        ban.expire.as_secs()
+                    ),
+                );
+            }
+            _ => {}
+        }
+    }
+
+    fn interest(&self) -> EventInterest {
+        EventInterest::of(&[
+            EventKind::Connected,
+            EventKind::LoggedOut,
+            EventKind::ConnectFailure,
+            EventKind::StreamReplaced,
+            EventKind::ClientOutdated,
+            EventKind::TemporaryBan,
+        ])
+    }
+}
+
+/// Pasang guard sebagai raw handler `Connected` + `LoggedOut` + event kegagalan
+/// koneksi pada `BotBuilder`.
 ///
 /// Panggil sebelum `with_backend` supaya tipe builder tetap generic.
 pub fn with_logout_guard<B, T, H, R>(
     builder: whatsapp_rust::prelude::BotBuilder<B, T, H, R>,
     guard: Arc<FalseLogoutGuard>,
 ) -> whatsapp_rust::prelude::BotBuilder<B, T, H, R> {
-    builder.on_event_for(
-        &[EventKind::Connected, EventKind::LoggedOut],
-        move |event, client| {
-            let fut = match &*event {
-                Event::Connected(_) => {
-                    guard.mark_connected(now_ms());
-                    None
-                }
-                Event::LoggedOut(info) => {
-                    let info = (**info).clone();
-                    let g = Arc::clone(&guard);
-                    Some(async move {
-                        let decision = g.handle(&info, &client, now_ms());
-                        tracing::info!(?decision, "logout diproses pairing guard");
-                    })
-                }
-                _ => None,
-            };
-            async move {
-                if let Some(f) = fut {
-                    f.await;
-                }
-            }
-        },
-    )
+    builder.with_event_handler(LogoutGuardHandler::new(guard))
 }
 // ───────────────────────────── alur pairing CLI ─────────────────────────────
 
@@ -2124,5 +2263,53 @@ mod tests {
         assert!(main_cfg.device_registry_cache.capacity > 0);
         assert!(jb_cfg.group_cache.capacity < main_cfg.group_cache.capacity);
         assert!(!main_cfg.seed_msg_secrets_from_history);
+    }
+
+    #[tokio::test]
+    async fn raw_logout_handler_menjalankan_purge_dan_tunggu_logout_menunggu_selesai() {
+        use whatsapp_rust::types::events::EventHandler as _;
+
+        let purged = Arc::new(AtomicBool::new(false));
+        let purged_cb = Arc::clone(&purged);
+        let guard = Arc::new(FalseLogoutGuard::new(authed()).with_purge_handler(Arc::new(
+            move |action| {
+                assert_eq!(action, CloseAction::PurgeSession);
+                std::thread::sleep(std::time::Duration::from_millis(40));
+                purged_cb.store(true, Ordering::Release);
+            },
+        )));
+        let handler = LogoutGuardHandler::new(Arc::clone(&guard));
+
+        handler.handle_event(Arc::new(Event::LoggedOut(Box::new(stream_error("401")))));
+        guard.tunggu_logout().await;
+        assert!(
+            purged.load(Ordering::Acquire),
+            "purge harus selesai sebelum tunggu_logout kembali"
+        );
+    }
+
+    #[tokio::test]
+    async fn raw_logout_handler_catat_connected_untuk_grace_window() {
+        use whatsapp_rust::types::events::EventHandler as _;
+
+        let purged = Arc::new(AtomicBool::new(false));
+        let purged_cb = Arc::clone(&purged);
+        let guard = Arc::new(FalseLogoutGuard::new(authed()).with_purge_handler(Arc::new(
+            move |_| {
+                purged_cb.store(true, Ordering::Release);
+            },
+        )));
+        let handler = LogoutGuardHandler::new(Arc::clone(&guard));
+
+        handler.handle_event(Arc::new(Event::Connected(
+            whatsapp_rust::wacore::types::events::Connected::builder().build(),
+        )));
+        handler.handle_event(Arc::new(Event::LoggedOut(Box::new(stream_error("401")))));
+        guard.tunggu_logout().await;
+        assert!(
+            !purged.load(Ordering::Acquire),
+            "401 pertama di dalam grace window tidak boleh mem-purge sesi"
+        );
+        assert_eq!(guard.retries(), 1);
     }
 }

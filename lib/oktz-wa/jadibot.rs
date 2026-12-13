@@ -2217,6 +2217,7 @@ mod tests {
         sesi.ops = Some(crate::bot::OpsPenutup {
             wiring: None,
             prune: Some(prune),
+            guard: None,
         });
         m.state
             .lock()
