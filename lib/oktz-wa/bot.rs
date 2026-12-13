@@ -437,11 +437,8 @@ impl OpsPenutup {
     /// hapus snapshot Turso, tulis `.loggedout`) sebelum proses berhenti.
     pub async fn tunggu_logout(&self) {
         if let Some(guard) = &self.guard {
-            let _ = tokio::time::timeout(
-                std::time::Duration::from_secs(15),
-                guard.tunggu_logout(),
-            )
-            .await;
+            let _ = tokio::time::timeout(std::time::Duration::from_secs(15), guard.tunggu_logout())
+                .await;
         }
     }
 

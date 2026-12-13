@@ -938,10 +938,14 @@ pub(crate) fn scrub_nama_berkas(nama: &str) -> String {
 /// Keterbatasan: fallback ini tsundere, beda dari template versi awal (lihat catatan
 /// `oktz_core::config::Messages`).
 pub(crate) fn error_template(ctx: &oktz_plugin_api::Ctx) -> String {
-    let tpl = if ctx.config().error_template.is_empty() {
-        ctx.tr(oktz_core::i18n::keys::SYS_ERROR_TEMPLATE)
+    let config = ctx.config();
+    let lang = ctx.lang();
+    let tpl = if !config.error_template.is_empty()
+        && lang == oktz_core::i18n::normalize_lang(&config.lang)
+    {
+        std::sync::Arc::from(config.error_template.as_str())
     } else {
-        std::sync::Arc::from(ctx.config().error_template.as_str())
+        ctx.tr(oktz_core::i18n::keys::SYS_ERROR_TEMPLATE)
     };
 
     oktz_core::i18n::fill(
@@ -5345,6 +5349,23 @@ mod tests_error_template {
     fn prefix_dan_command_kosong_jadi_titik_dan_tanya() {
         // `te()` versi awal: `prefix || '.'`, `command || '?'`.
         assert!(error_template(&ctx("", "", "")).starts_with("☢ Ehhh~ command `.?` lagi"));
+    }
+
+    #[test]
+    fn group_lang_overrides_global_error_template_when_different() {
+        let mut c = ctx(".", "ping", "Zann");
+        c.config = std::sync::Arc::new(oktz_plugin_api::config::Runtime {
+            lang: "id".into(),
+            error_template: "ERR ID {prefix}{command}".into(),
+            ..Default::default()
+        });
+        c.group_data = serde_json::json!({"lang": "en"});
+        let out = error_template(&c);
+        assert!(
+            !out.starts_with("ERR ID"),
+            "grup EN tidak boleh tertimpa override ID: {out}"
+        );
+        assert!(out.contains("hit a problem"), "{out}");
     }
 }
 

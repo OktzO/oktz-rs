@@ -23,20 +23,6 @@ fn help(prefix: &str) -> String {
 const MISSING_KEY: &str =
     "❌ *API Key belum diset!*\n\n> Isi `APIKEY_CUKI` di file `.env`, lalu restart bot";
 
-/// + `config.errorTemplate`.
-///
-/// `pushName || 'User'` jadi `'User'` karena `m.pushName` tidak ada di `Ctx`;
-/// `prefix || '.'` dan `command || '?'` tetap dihormati karena keduanya ada.
-pub(crate) fn error_template(prefix: &str, command: &str) -> String {
-    let prefix = if prefix.is_empty() { "." } else { prefix };
-    let command = if command.is_empty() { "?" } else { command };
-    format!(
-        "☢ Ehhh~ command `{prefix}{command}` lagi ada kendala, User\n\
-         B-bukan karena kamu salah kok... coba lagi nanti ya (˃̣̣̥ᯅ˂̣̣̥)\n\n\
-         _Jika masalah berlanjut, hubungi owner bot_"
-    )
-}
-
 /// `m.text || m.quoted?.text`.
 pub(crate) fn effective_text(ctx: &Ctx) -> String {
     if !ctx.text.is_empty() {
@@ -99,7 +85,7 @@ pub fn pakustad(ctx: Ctx) -> Reply {
                 .map(str::to_string)
         });
     let Some(image) = image else {
-        return Reply::text(error_template(&ctx.prefix, &ctx.command)).with_reaction("☢");
+        return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     };
 
     // `sock.sendMedia(m.chat, results.url, text, m, { type: 'image' })`.
@@ -138,6 +124,14 @@ mod tests {
 
     fn run(ctx: Ctx) -> Reply {
         (oktz_plugin_api::find("pakustad").unwrap().handler)(ctx)
+    }
+
+    fn error_template(prefix: &str, command: &str) -> String {
+        crate::common::error_template(&Ctx {
+            prefix: prefix.into(),
+            command: command.into(),
+            ..Ctx::default()
+        })
     }
 
     fn text_of(r: &Reply) -> String {

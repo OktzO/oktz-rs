@@ -208,15 +208,13 @@ impl Gambar {
         // agar tidak mengalokasikan salinan penuh RGBA kedua di RAM.
         let hasil = if rasio_sumber > rasio_target {
             // sumber lebih lebar relatif target: potong sisi kiri-kanan.
-            let baru_lebar = ((tinggi_sumber as f32 * rasio_target) as u32)
-                .clamp(1, lebar_sumber);
+            let baru_lebar = ((tinggi_sumber as f32 * rasio_target) as u32).clamp(1, lebar_sumber);
             let x = (lebar_sumber.saturating_sub(baru_lebar)) / 2;
             let view = image::imageops::crop_imm(&self.dinamis, x, 0, baru_lebar, tinggi_sumber);
             image::imageops::resize(&*view, lebar, tinggi, FilterType::Triangle)
         } else {
             // sumber lebih tinggi relatif target: potong atas-bawah.
-            let baru_tinggi = ((lebar_sumber as f32 / rasio_target) as u32)
-                .clamp(1, tinggi_sumber);
+            let baru_tinggi = ((lebar_sumber as f32 / rasio_target) as u32).clamp(1, tinggi_sumber);
             let y = (tinggi_sumber.saturating_sub(baru_tinggi)) / 2;
             let view = image::imageops::crop_imm(&self.dinamis, 0, y, lebar_sumber, baru_tinggi);
             image::imageops::resize(&*view, lebar, tinggi, FilterType::Triangle)

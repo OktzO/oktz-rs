@@ -11,20 +11,6 @@ use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 
 use crate::tools::kalkulatormbg::thousands_id;
 
-/// + `config.errorTemplate`.
-///
-/// `pushName || 'User'` jadi `'User'`; `prefix || '.'` dan `command || '?'`
-/// tetap dihormati karena keduanya ada di `Ctx`.
-pub(crate) fn error_template(prefix: &str, command: &str) -> String {
-    let prefix = if prefix.is_empty() { "." } else { prefix };
-    let command = if command.is_empty() { "?" } else { command };
-    format!(
-        "☢ Ehhh~ command `{prefix}{command}` lagi ada kendala, User\n\
-         B-bukan karena kamu salah kok... coba lagi nanti ya (˃̣̣̥ᯅ˂̣̣̥)\n\n\
-         _Jika masalah berlanjut, hubungi owner bot_"
-    )
-}
-
 /// Cabang `if (!nominal)`.
 pub(crate) fn help(prefix: &str) -> String {
     format!(
@@ -89,7 +75,7 @@ pub fn fakedana(ctx: Ctx) -> Reply {
     let Ok(res) = ctx.http.get(&format!(
         "https://api.nexray.eu.cc/maker/fakedana?nominal={nominal}"
     )) else {
-        return Reply::text(error_template(&ctx.prefix, &ctx.command)).with_reaction("☢");
+        return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     };
 
     // `await m.react("🕕")` lalu `await m.react("✅")` — dua reaksi pada pesan
@@ -161,6 +147,14 @@ mod tests {
             ..Default::default()
         };
         (oktz_plugin_api::find("fakedana").unwrap().handler)(ctx)
+    }
+
+    fn error_template(prefix: &str, command: &str) -> String {
+        crate::common::error_template(&Ctx {
+            prefix: prefix.into(),
+            command: command.into(),
+            ..Ctx::default()
+        })
     }
 
     fn text_of(r: &Reply) -> String {

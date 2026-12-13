@@ -6383,10 +6383,13 @@ impl Pipeline {
             caller.push_name.clone()
         };
         let lang = self.ctx.lang_for(&caller.chat);
-        let tpl = if self.plugin_src.config.error_template.is_empty() {
-            oktz_core::i18n::text(&lang, oktz_core::i18n::keys::SYS_ERROR_TEMPLATE)
+        let config = &self.plugin_src.config;
+        let tpl = if !config.error_template.is_empty()
+            && lang == oktz_core::i18n::normalize_lang(&config.lang)
+        {
+            std::sync::Arc::from(config.error_template.as_str())
         } else {
-            std::sync::Arc::from(self.plugin_src.config.error_template.as_str())
+            oktz_core::i18n::text(&lang, oktz_core::i18n::keys::SYS_ERROR_TEMPLATE)
         };
         let text = oktz_core::i18n::fill(
             &tpl,
@@ -8111,6 +8114,41 @@ mod tests {
         let m = inbound(".apa", MEMBER, "120363@g.us", true, "ERREN");
         run_one_for_test(&p, m).await;
         let texts = s.texts();
+        assert!(
+            texts.iter().any(|t| t.contains("hit a problem")),
+            "harus teks Inggris, dapat: {texts:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn group_lang_overrides_global_error_template_when_different() {
+        let s = Arc::new(RecordingSender::default());
+        let plugin = TestPlugin::with_reply(Reply::TextQuotedPrevious { text: "x".into() });
+        let p = Arc::new(
+            Pipeline::new(
+                StoreContext::new(store_with(
+                    "err-template-override",
+                    r#"{"groups": {"120363@g.us": {"lang": "en"}}, "config": {"lang": "id", "error_template": "ERR ID {prefix}{command}"}}"#,
+                )),
+                s.clone(),
+                BOT,
+                ParseOptions::default(),
+            )
+            .with_config(oktz_core::config::Runtime {
+                lang: "id".into(),
+                error_template: "ERR ID {prefix}{command}".into(),
+                ..Default::default()
+            })
+            .with_identity(Identity::default())
+            .with_plugin_lookup(plugin.lookup()),
+        );
+        let m = inbound(".apa", MEMBER, "120363@g.us", true, "ERR_OVERRIDE");
+        run_one_for_test(&p, m).await;
+        let texts = s.texts();
+        assert!(
+            !texts.iter().any(|t| t.starts_with("ERR ID")),
+            "grup EN tidak boleh tertimpa override ID: {texts:?}"
+        );
         assert!(
             texts.iter().any(|t| t.contains("hit a problem")),
             "harus teks Inggris, dapat: {texts:?}"

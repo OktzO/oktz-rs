@@ -16,7 +16,9 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering}
 use std::sync::{Arc, Mutex, OnceLock};
 
 use serde_json::{Value, json};
-use whatsapp_rust::prelude::{Bot, Client, Event, EventHandler, EventInterest, EventKind, SqliteStore};
+use whatsapp_rust::prelude::{
+    Bot, Client, Event, EventHandler, EventInterest, EventKind, SqliteStore,
+};
 use whatsapp_rust::types::events::LoggedOut;
 
 use crate::bot::ConnectionParams;

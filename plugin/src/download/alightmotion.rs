@@ -53,16 +53,6 @@ fn download_url(body: &Value) -> Option<String> {
 ///
 /// `pushName || 'User'` jadi `'User'` karena `m.pushName` tidak ada di `Ctx`;
 // `prefix || '.'` dan `command || '?'` tetap dihormati.
-fn error_template(prefix: &str, command: &str) -> String {
-    let prefix = if prefix.is_empty() { "." } else { prefix };
-    let command = if command.is_empty() { "?" } else { command };
-    format!(
-        "☢ Ehhh~ command `{prefix}{command}` lagi ada kendala, User\n\
-         B-bukan karena kamu salah kok... coba lagi nanti ya (˃̣̣̥ᯅ˂̣̣̥)\n\n\
-         _Jika masalah berlanjut, hubungi owner bot_"
-    )
-}
-
 #[plugin(
     name = "alightmotiondl",
     alias = ["alightmotion", "amdl"],
@@ -88,7 +78,7 @@ pub fn alightmotion(ctx: Ctx) -> Reply {
             .header("User-Agent", UA)
             .header("Content-Type", CONTENT_TYPE),
     ) else {
-        return Reply::text(error_template(&ctx.prefix, &ctx.command)).with_reaction("☢");
+        return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     };
     let body = res.json().unwrap_or(Value::Null);
     let Some(url) = download_url(&body) else {
@@ -181,6 +171,14 @@ mod tests {
             ..Ctx::default()
         };
         alightmotion(ctx)
+    }
+
+    fn error_template(prefix: &str, command: &str) -> String {
+        crate::common::error_template(&Ctx {
+            prefix: prefix.into(),
+            command: command.into(),
+            ..Ctx::default()
+        })
     }
 
     fn text_of(r: &Reply) -> String {

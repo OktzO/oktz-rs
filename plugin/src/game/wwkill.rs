@@ -32,8 +32,8 @@ pub(crate) fn role_name(key: &str) -> &'static str {
 
 /// `te(prefix, command, pushName)`.
 /// `Ctx` tidak membawa `pushName`, jadi `{pushName}` jadi `User` seperti di versi awal.
-pub(crate) fn error_reply(prefix: &str, command: &str) -> Reply {
-    Reply::text(crate::common::error_template_bawaan(prefix, command))
+pub(crate) fn error_reply(ctx: &Ctx) -> Reply {
+    Reply::text(crate::common::error_template(ctx))
 }
 
 /// Hasil aksi malam: teks balasan + apa yang harus ditulis ke state game.
@@ -255,7 +255,7 @@ pub(crate) fn night_action(ctx: &Ctx, cmd: &str) -> Reply {
                     "❌ Masukkan nomor target! Contoh: `{prefix}{cmd} 2`"
                 )))
             }
-            Err(Refusal::Template) => out = Some(error_reply(prefix, cmd)),
+            Err(Refusal::Template) => out = Some(error_reply(ctx)),
             Err(Refusal::Message(msg)) => out = Some(Reply::text(msg)),
             Ok(plan) => {
                 games.insert(chat, apply(&game, &ctx.sender, &plan));
