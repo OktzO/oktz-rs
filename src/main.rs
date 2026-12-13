@@ -599,11 +599,7 @@ async fn run(
         data_dir(oktz_core::env::Env::get(DB_DIR_ENV).as_deref()).join("oktz-run.db"),
     ))?;
     let store = oktz_wa::prepare_store(creds, &db).await?;
-    ui::sistem(
-        "sesi",
-        ui::CYAN,
-        "sesi dimuat · menyambungkan ke WhatsApp...",
-    );
+    ui::sistem("sesi", ui::CYAN, "sesi dimuat · menyambungkan ke WhatsApp...");
 
     if let Some(p) = settings {
         tracing::info!(path = %p, "settings dari argumen");
@@ -1061,10 +1057,7 @@ mod tests {
         )
         .await;
         assert!(
-            matches!(
-                out,
-                AkhirRun::BotBerhenti(oktz_wa::BotRunOutcome::Unobserved)
-            ),
+            matches!(out, AkhirRun::BotBerhenti(oktz_wa::BotRunOutcome::Unobserved)),
             "bot berhenti sendiri tidak boleh membuat run menggantung di tunggu_sinyal"
         );
     }

@@ -482,19 +482,17 @@ mod tests {
         assert_eq!(r.prekey_rusak, 1);
         assert!(!baca_prekey_ada(&db, 5), "prekey yatim harus dihapus");
         assert!(baca_prekey_ada(&db, 6), "prekey uploaded=1 tetap utuh");
-        assert!(
-            baca_prekey_ada(&db, 12),
-            "prekey >= first_unupload tetap utuh"
-        );
+        assert!(baca_prekey_ada(&db, 12), "prekey >= first_unupload tetap utuh");
 
         #[derive(diesel::QueryableByName)]
         struct GrupBaris {
             #[diesel(sql_type = diesel::sql_types::Text)]
             group_jid: String,
         }
-        let sisa_grup: Vec<GrupBaris> = diesel::sql_query("SELECT group_jid FROM group_metadata")
-            .load(&mut conn(&db))
-            .unwrap();
+        let sisa_grup: Vec<GrupBaris> =
+            diesel::sql_query("SELECT group_jid FROM group_metadata")
+                .load(&mut conn(&db))
+                .unwrap();
         assert_eq!(sisa_grup.len(), 1);
         assert_eq!(sisa_grup[0].group_jid, "baru@g.us");
     }
