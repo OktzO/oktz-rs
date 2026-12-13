@@ -1090,6 +1090,10 @@ if (UTAMA) {
   await pasangFfmpeg();
   await pasangYtDlp();
   if (ARGS.length > 0) {
+    // `pair-code`/`pair-qr` lewat argumen tidak melewati `pairing()`, jadi
+    // `OKTZ_CREDS` tidak pernah diset — tanpa ini `pair_code_flow` tidak bisa
+    // mengekspor creds.json dan hasil pairing hilang saat proses keluar.
+    if (!process.env.OKTZ_CREDS) process.env.OKTZ_CREDS = pathCreds();
     jalankan(ARGS);
   } else {
     await boot();

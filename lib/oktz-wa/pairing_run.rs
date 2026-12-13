@@ -1148,6 +1148,23 @@ async fn tunggu_pair_event(
     }
 }
 
+/// Alasan penolakan pair-code yang WAJIB diterjemahkan jadi pesan operator.
+///
+/// `server` memakai `bad-request` (400) untuk dua hal sekaligus: input yang
+/// benar-benar salah DAN throttle per nomor. Platform di sini sudah dikunci ke
+/// Safari/Mac OS, jadi 400 yang tersisa hampir selalu throttle.
+fn pesan_pairing_ditolak(teks: &str) -> Option<&'static str> {
+    let t = teks.to_ascii_lowercase();
+    let throttle = ["rate-overlimit", "429", "bad-request", "400"]
+        .iter()
+        .any(|k| t.contains(k));
+    throttle.then_some(
+        "kode pairing ditolak WhatsApp (throttle per nomor: rate-overlimit/400). \
+         Tunggu ±1 jam sebelum mencoba lagi — permintaan berturut-turut akan selalu \
+         gagal. Alternatif: pairing via QR (env USE_PAIRING_CODE=false)",
+    )
+}
+
 /// Alur pairing-by-code CLI: pakai kode `OKTZ_PAIRING_CODE`/`OKTZMIAW`, tunggu
 /// konfirmasi dari HP, lalu ekspor creds.
 pub async fn pair_code_flow(db_path: &str, phone: &str, hold_secs: u64) -> anyhow::Result<Value> {
@@ -1165,16 +1182,8 @@ pub async fn pair_code_flow(db_path: &str, phone: &str, hold_secs: u64) -> anyho
     let (rx, handle) = match pair_code_session(&params, &phone, &kode).await {
         Ok(v) => v,
         Err(e) => {
-            // WhatsApp membatasi permintaan kode pairing per nomor. Pesannya
-            // dibikin eksplisit supaya panel tidak terlihat seperti bug.
-            let teks = e.to_string();
-            if teks.contains("rate-overlimit") || teks.contains("429") {
-                anyhow::bail!(
-                    "kode pairing ditolak WhatsApp: rate-overlimit (429). \
-                     Tunggu ±1 jam sebelum mencoba lagi — permintaan berturut-turut \
-                     akan selalu gagal. Alternatif: pairing via QR \
-                     (env USE_PAIRING_CODE=false)"
-                )
+            if let Some(pesan) = pesan_pairing_ditolak(&e.to_string()) {
+                anyhow::bail!("{pesan}");
             }
             return Err(e);
         }
@@ -1523,6 +1532,20 @@ mod tests {
             event_ke_pair_event(&pair_error_event("rate-overlimit"), "6281"),
             Some(PairEvent::Failed("rate-overlimit".into()))
         );
+    }
+
+    #[test]
+    fn penolakan_pair_code_jadi_pesan_tunggu() {
+        for teks in [
+            "rate-overlimit",
+            "RequestFailed: IQ error 429 backoff=30",
+            "bad-request",
+            "server returned 400",
+        ] {
+            let pesan = pesan_pairing_ditolak(teks).unwrap_or_default();
+            assert!(pesan.contains("Tunggu ±1 jam"), "{teks} → {pesan}");
+        }
+        assert_eq!(pesan_pairing_ditolak("socket tidak siap dalam 30s"), None);
     }
 
     #[test]
