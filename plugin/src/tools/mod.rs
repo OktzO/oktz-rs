@@ -66,6 +66,7 @@ pub mod musikapaini;
 pub mod ocr;
 pub mod qrcustom;
 pub mod qwa;
+pub mod swhd;
 pub mod toaudio;
 pub mod tourl;
 pub mod transkrip;
