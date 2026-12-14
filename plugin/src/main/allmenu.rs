@@ -21,6 +21,7 @@
 //! surat berita dari `getContextInfo` tidak ikut pada balasan cadangan
 //! gambar; mention pemicunya tetap dibawa.
 
+use oktz_core::i18n::{fill, keys::menu as mk};
 use oktz_plugin_api::registry::{
     CardContext, CardHeader, CardLocation, CardQuote, InteractiveButton, MediaSource,
 };
@@ -132,15 +133,6 @@ const NAMA_DEV_CADANGAN: &str = "Ell";
 
 /// Versi bot cadangan.
 const VERSI_BOT_CADANGAN: &str = "11.0.0";
-
-/// Footer kartu varian 5.
-const FOOTER_VARIAN_5: &str = "Please select the button in below";
-
-/// Label tombol "balik ke daftar kategori".
-const TOMBOL_DAFTAR_KATEGORI: &str = "📂 Kembali Ke Daftar Kategori";
-
-/// Label tombol "balik ke menu utama".
-const TOMBOL_MENU_UTAMA: &str = "🍅 Kembali Ke Menu Utama";
 
 // --------------------------------------------------------------------------
 // Teks
@@ -320,13 +312,14 @@ fn total_perintah() -> usize {
 // --------------------------------------------------------------------------
 
 /// `getTimeGreeting()`, jam Asia/Jakarta.
-fn sapa() -> &'static str {
-    match crate::common::jakarta_parts(crate::common::now_ms()).3 {
-        4..=9 => "Selamat Pagi 🌅",
-        10..=14 => "Selamat Siang ☀️",
-        15..=17 => "Selamat Sore 🌇",
-        _ => "Selamat Malam 🌙",
-    }
+fn sapa(ctx: &Ctx) -> String {
+    let (kunci, emoji) = match crate::common::jakarta_parts(crate::common::now_ms()).3 {
+        4..=9 => (mk::GREET_MORNING, "🌅"),
+        10..=14 => (mk::GREET_AFTERNOON, "☀️"),
+        15..=17 => (mk::GREET_EVENING, "🌇"),
+        _ => (mk::GREET_NIGHT, "🌙"),
+    };
+    format!("{} {emoji}", ctx.tr(kunci))
 }
 
 /// `botConfig.bot?.name || "Remi AI"`.
@@ -379,13 +372,13 @@ fn waktu_sekarang() -> String {
 }
 
 /// `userRole`.
-fn peran_pengguna(ctx: &Ctx) -> &'static str {
+fn peran_pengguna(ctx: &Ctx) -> String {
     if ctx.is_owner {
-        "Owner"
+        ctx.tr(mk::ROLE_OWNER).to_string()
     } else if ctx.is_premium {
-        "Premium"
+        ctx.tr(mk::ROLE_PREMIUM).to_string()
     } else {
-        "User"
+        ctx.tr(mk::ROLE_USER).to_string()
     }
 }
 
@@ -492,22 +485,61 @@ fn thumbnail(ctx: &Ctx) -> Option<Vec<u8>> {
 /// bracket box per kategori terlihat.
 fn teks_menu(ctx: &Ctx, prefix: &str) -> String {
     let mut txt = String::new();
-    txt.push_str("✦ *Informasi User*\n");
-    txt.push_str(&format!("• Nama   : {}\n", nama_pengguna(ctx)));
-    txt.push_str(&format!("• Status : {}\n", peran_pengguna(ctx)));
-    txt.push_str(&format!("• Limit  : {}\n\n", limit_pengguna(ctx)));
-    txt.push_str("✦ *Informasi Bot*\n");
-    txt.push_str(&format!("• Nama   : {}\n", nama_bot(ctx)));
-    txt.push_str(&format!("• Fitur  : {} fitur\n", total_perintah()));
-    txt.push_str(&format!("• Versi  : {}\n", versi_bot(ctx)));
-    txt.push_str(&format!("• Waktu  : {} WIB\n\n", waktu_sekarang()));
-    txt.push_str("✦ *Kelebihan Bot Ini*\n");
-    txt.push_str("• Fast response\n");
-    txt.push_str("• Stable system\n");
-    txt.push_str("• Multi feature\n");
-    txt.push_str("• User friendly\n\n");
-    txt.push_str("Silakan pilih menu di bawah ini.\n");
-    txt.push_str("Gunakan sesuai kebutuhan dan jangan lupa gunakan dengan bijak.\n\n");
+    txt.push_str(&ctx.tr(mk::ALLMENU_USER_INFO));
+    txt.push('\n');
+    txt.push_str(&fill(
+        &ctx.tr(mk::ALLMENU_USER_NAME),
+        &[("name", &nama_pengguna(ctx))],
+    ));
+    txt.push('\n');
+    txt.push_str(&fill(
+        &ctx.tr(mk::ALLMENU_USER_STATUS),
+        &[("status", &peran_pengguna(ctx))],
+    ));
+    txt.push('\n');
+    txt.push_str(&fill(
+        &ctx.tr(mk::ALLMENU_USER_LIMIT),
+        &[("limit", &limit_pengguna(ctx))],
+    ));
+    txt.push_str("\n\n");
+    txt.push_str(&ctx.tr(mk::ALLMENU_BOT_INFO));
+    txt.push('\n');
+    txt.push_str(&fill(
+        &ctx.tr(mk::ALLMENU_BOT_NAME),
+        &[("name", &nama_bot(ctx))],
+    ));
+    txt.push('\n');
+    txt.push_str(&fill(
+        &ctx.tr(mk::ALLMENU_BOT_FEATURES),
+        &[("count", &total_perintah().to_string())],
+    ));
+    txt.push('\n');
+    txt.push_str(&fill(
+        &ctx.tr(mk::ALLMENU_BOT_VERSION),
+        &[("version", &versi_bot(ctx))],
+    ));
+    txt.push('\n');
+    txt.push_str(&fill(
+        &ctx.tr(mk::ALLMENU_BOT_TIME),
+        &[("time", &waktu_sekarang())],
+    ));
+    txt.push_str("\n\n");
+    txt.push_str(&ctx.tr(mk::ALLMENU_ADVANTAGES));
+    txt.push('\n');
+    for kunci in [
+        mk::ALLMENU_FAST_RESPONSE,
+        mk::ALLMENU_STABLE_SYSTEM,
+        mk::ALLMENU_MULTI_FEATURE,
+        mk::ALLMENU_USER_FRIENDLY,
+    ] {
+        txt.push_str(&ctx.tr(kunci));
+        txt.push('\n');
+    }
+    txt.push('\n');
+    txt.push_str(&ctx.tr(mk::ALLMENU_PICK_MENU));
+    txt.push('\n');
+    txt.push_str(&ctx.tr(mk::ALLMENU_USE_WISELY));
+    txt.push_str("\n\n");
 
     for kategori in kategori_terlihat(ctx) {
         let perintah = plugin_kategori(kategori);
@@ -541,11 +573,13 @@ fn variant_aktif(ctx: &Ctx) -> i64 {
 
 /// Body kartu varian 2.
 fn body_varian_2(ctx: &Ctx) -> String {
-    format!(
-        "> Halo *{}* 👋 Perkenalkan aku *{}*, buatan *{}* Saya siap membantu kebutuhanmu, mulai dari download video, main game, tanya jawab, nyari info/sesuatu, bikin sticker, dan lain-lain.\n\n",
-        nama_pengguna(ctx),
-        nama_bot(ctx),
-        nama_dev(ctx)
+    fill(
+        &ctx.tr(mk::ALLMENU_V2_BODY),
+        &[
+            ("name", &nama_pengguna(ctx)),
+            ("bot", &nama_bot(ctx)),
+            ("dev", &nama_dev(ctx)),
+        ],
     )
 }
 
@@ -559,9 +593,9 @@ fn kartu_varian_2(ctx: &Ctx, txt: &str) -> Option<Reply> {
     }
     let params = serde_json::json!({
         "limited_time_offer": {
-            "text": sapa(),
+            "text": sapa(ctx),
             "url": "Hai",
-            "copy_code": format!("Dibuat oleh {}", nama_dev(ctx)),
+            "copy_code": fill(&ctx.tr(mk::ALLMENU_MADE_BY), &[("dev", &nama_dev(ctx))]),
             "expiration_time": crate::common::now_ms() + 1_000_000,
         }
     });
@@ -578,7 +612,7 @@ fn kartu_varian_2(ctx: &Ctx, txt: &str) -> Option<Reply> {
             .with_context(konteks_varian_2(ctx))
             .with_message_params(params)
             .with_button_card(InteractiveButton::quick_reply(
-                TOMBOL_MENU_UTAMA,
+                ctx.tr(mk::BTN_BACK_MAIN).to_string(),
                 format!("{}menu", ctx.prefix),
             )),
     )
@@ -594,7 +628,7 @@ fn kartu_varian_5(ctx: &Ctx, txt: &str) -> Option<Reply> {
     }
     let params = serde_json::json!({
         "limited_time_offer": {
-            "text": sapa(),
+            "text": sapa(ctx),
             "url": "Hai",
             "expiration_time": crate::common::now_ms() + 10_000,
         },
@@ -624,7 +658,7 @@ fn kartu_varian_5(ctx: &Ctx, txt: &str) -> Option<Reply> {
 
     Some(
         Reply::interactive(txt.to_string())
-            .with_footer(FOOTER_VARIAN_5)
+            .with_footer(ctx.tr(mk::FOOTER_SELECT).to_string())
             .with_header_card(
                 CardHeader::new()
                     .title("")
@@ -637,11 +671,11 @@ fn kartu_varian_5(ctx: &Ctx, txt: &str) -> Option<Reply> {
             // tombol yang tidak berisi aksi.
             .with_button_card(InteractiveButton::empty(""))
             .with_button_card(InteractiveButton::quick_reply(
-                TOMBOL_DAFTAR_KATEGORI,
+                ctx.tr(mk::BTN_BACK_CATEGORIES).to_string(),
                 format!("{}menucat", ctx.prefix),
             ))
             .with_button_card(InteractiveButton::quick_reply(
-                TOMBOL_MENU_UTAMA,
+                ctx.tr(mk::BTN_BACK_MAIN).to_string(),
                 format!("{}menu", ctx.prefix),
             )),
     )
@@ -1005,7 +1039,10 @@ mod tests {
         assert!(footer.contains("╭➤--「MAIN MENU 」"), "{footer}");
         assert_eq!(buttons.len(), 1);
         assert_eq!(buttons[0].name, "quick_reply");
-        assert_eq!(buttons[0].params["display_text"], TOMBOL_MENU_UTAMA);
+        assert_eq!(
+            buttons[0].params["display_text"],
+            "🍅 Kembali Ke Menu Utama"
+        );
         assert_eq!(buttons[0].params["id"], ".menu");
 
         let Reply::Interactive { kartu } = r.without_mutations() else {
@@ -1042,7 +1079,7 @@ mod tests {
         let r = allmenu(ctx(5));
         let (body, footer, buttons) = kartu(&r);
         assert!(body.contains("✦ *Informasi User*"), "{body}");
-        assert_eq!(footer, Some(FOOTER_VARIAN_5));
+        assert_eq!(footer, Some("Please select the button in below"));
         // Slot kosong pertama, lalu daftar kategori, lalu menu utama.
         assert_eq!(buttons.len(), 3);
         assert_eq!(buttons[0].name, "");
@@ -1180,6 +1217,23 @@ mod tests {
                 "nilai non-false tidak mematikan audio"
             );
         }
+    }
+
+    #[test]
+    fn bahasa_inggris_memakai_label_katalog_en() {
+        let mut c = ctx(1);
+        c.group_data = serde_json::json!({ "lang": "en" });
+        let t = teks(&allmenu(c));
+        assert!(t.contains("User Information"), "{t}");
+        assert!(t.contains("Bot Information"), "{t}");
+        assert!(t.contains("Bot Advantages"), "{t}");
+        assert!(!t.contains("Informasi"), "{t}");
+
+        let mut c = ctx(2);
+        c.group_data = serde_json::json!({ "lang": "en" });
+        let r = allmenu(c);
+        let (_, _, buttons) = kartu(&r);
+        assert_eq!(buttons[0].params["display_text"], "🍅 Back to Main Menu");
     }
 
     // - konteks ------------------------------------------------------------

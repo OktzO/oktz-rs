@@ -15,6 +15,7 @@
 //! kedua cabangnya memakai kartu yang sama, supaya satu setting
 //! `menucatVariant` berperilaku sama di mana pun.
 
+use oktz_core::i18n::{fill, keys::menu as mk};
 use oktz_plugin_api::registry::{
     CardContext, CardHeader, CardLocation, CardQuote, InteractiveButton, MediaSource,
 };
@@ -101,28 +102,21 @@ const MODE_EXCLUDE: &[(&str, Option<&[&str]>)] = &[
     ("otp", None),
 ];
 
-/// `weatherCode` — kode cuaca open-meteo ke label.
+/// `weatherCode` — kode cuaca open-meteo ke kunci label.
 const CUACA_KODE: &[(i64, &str)] = &[
-    (0, "☀️ Cerah"),
-    (1, "🌤️ Cerah Berawan"),
-    (2, "⛅ Berawan"),
-    (3, "☁️ Mendung"),
-    (45, "🌫️ Berkabut"),
-    (48, "🌫️ Kabut Tebal"),
-    (51, "🌦️ Gerimis"),
-    (61, "🌧️ Hujan Ringan"),
-    (63, "🌧️ Hujan"),
-    (65, "⛈️ Hujan Lebat"),
-    (80, "🌦️ Hujan Lokal"),
-    (95, "⛈️ Badai Petir"),
+    (0, mk::WEATHER_CLEAR),
+    (1, mk::WEATHER_PARTLY_CLOUDY),
+    (2, mk::WEATHER_CLOUDY),
+    (3, mk::WEATHER_OVERCAST),
+    (45, mk::WEATHER_FOG),
+    (48, mk::WEATHER_THICK_FOG),
+    (51, mk::WEATHER_DRIZZLE),
+    (61, mk::WEATHER_LIGHT_RAIN),
+    (63, mk::WEATHER_RAIN),
+    (65, mk::WEATHER_HEAVY_RAIN),
+    (80, mk::WEATHER_LOCAL_RAIN),
+    (95, mk::WEATHER_THUNDER),
 ];
-
-/// `weatherCode[...] || "🌍 Tidak diketahui"`.
-const CUACA_TIDAK_DIKETAHUI: &str = "🌍 Tidak diketahui";
-
-/// Fallback `weatherMenu` kalau API tidak bisa dihubungi
-///
-const CUACA_TIDAK_TERSEDIA: &str = "Cuaca tidak tersedia";
 
 /// `db.setting("menucatVariant") || config.ui?.menucatVariant || 2`
 /// . `config.ui` tidak ada di `Runtime` Rust, jadi
@@ -131,18 +125,6 @@ const DEFAULT_VARIANT: i64 = 2;
 
 /// Nama setting varian menucat.
 const SETTING_VARIANT: &str = "menucatVariant";
-
-/// Footer kartu varian 2.
-const FOOTER_VARIAN_2: &str = "Pilih tombol dibawah untuk kembali ke menu utama";
-
-/// Footer kartu varian 5.
-const FOOTER_VARIAN_5: &str = "Please select the button in below";
-
-/// Label tombol "balik ke daftar kategori".
-const TOMBOL_DAFTAR_KATEGORI: &str = "📂 Kembali Ke Daftar Kategori";
-
-/// Label tombol "balik ke menu utama".
-const TOMBOL_MENU_UTAMA: &str = "🍅 Kembali Ke Menu Utama";
 
 /// `newsletterJid` cadangan.
 const JID_SALURAN_CADANGAN: &str = "120363400911374213@newsletter";
@@ -352,13 +334,14 @@ fn kategori_terlihat(ctx: &Ctx) -> Vec<&'static str> {
 // --------------------------------------------------------------------------
 
 /// `getTimeGreeting()`, jam Asia/Jakarta.
-fn sapa() -> &'static str {
-    match crate::common::jakarta_parts(crate::common::now_ms()).3 {
-        4..=9 => "Selamat Pagi 🌅",
-        10..=14 => "Selamat Siang ☀️",
-        15..=17 => "Selamat Sore 🌇",
-        _ => "Selamat Malam 🌙",
-    }
+fn sapa(ctx: &Ctx) -> String {
+    let (kunci, emoji) = match crate::common::jakarta_parts(crate::common::now_ms()).3 {
+        4..=9 => (mk::GREET_MORNING, "🌅"),
+        10..=14 => (mk::GREET_AFTERNOON, "☀️"),
+        15..=17 => (mk::GREET_EVENING, "🌇"),
+        _ => (mk::GREET_NIGHT, "🌙"),
+    };
+    format!("{} {emoji}", ctx.tr(kunci))
 }
 
 /// `weatherMenu(city)`.
@@ -366,18 +349,19 @@ fn sapa() -> &'static str {
 /// Kegagalan apa pun (jaringan, JSON, hasil kosong) menghasilkan
 /// `"Cuaca tidak tersedia"` — command tidak pernah gagal karena jaringan.
 fn cuaca(ctx: &Ctx) -> String {
+    let gagal = || ctx.tr(mk::WEATHER_UNAVAILABLE).to_string();
     let Some(lokasi) = geocode(ctx) else {
-        return CUACA_TIDAK_TERSEDIA.to_string();
+        return gagal();
     };
     let (lat, lon, nama) = lokasi;
     let url = format!(
         "https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&current=temperature_2m,weather_code"
     );
     let Ok(res) = ctx.http.get(&url) else {
-        return CUACA_TIDAK_TERSEDIA.to_string();
+        return gagal();
     };
     let Some(sekarang) = res.json().and_then(|json| json.get("current").cloned()) else {
-        return CUACA_TIDAK_TERSEDIA.to_string();
+        return gagal();
     };
     let kode_cuaca = sekarang
         .get("weather_code")
@@ -386,8 +370,8 @@ fn cuaca(ctx: &Ctx) -> String {
     let kondisi = CUACA_KODE
         .iter()
         .find(|(kode, _)| *kode == kode_cuaca)
-        .map(|(_, label)| *label)
-        .unwrap_or(CUACA_TIDAK_DIKETAHUI);
+        .map(|(_, kunci)| ctx.tr(kunci))
+        .unwrap_or_else(|| ctx.tr(mk::WEATHER_UNKNOWN));
     let suhu = sekarang
         .get("temperature_2m")
         .and_then(|nilai| nilai.as_f64())
@@ -508,15 +492,18 @@ fn kartu_varian_2(ctx: &Ctx, teks: &str, dengan_kategori: bool) -> Option<Reply>
     let pengembang = &ctx.config().bot.developer;
     let params = serde_json::json!({
         "limited_time_offer": {
-            "text": sapa(),
+            "text": sapa(ctx),
             "url": "Hai",
-            "copy_code": format!("Dibuat oleh {}", if pengembang.is_empty() { "Owner" } else { pengembang.as_str() }),
+            "copy_code": fill(
+                &ctx.tr(mk::ALLMENU_MADE_BY),
+                &[("dev", if pengembang.is_empty() { "Owner" } else { pengembang.as_str() })],
+            ),
             "expiration_time": crate::common::now_ms() + 1_000_000,
         }
     });
 
     let mut reply = Reply::interactive(teks.to_string())
-        .with_footer(FOOTER_VARIAN_2)
+        .with_footer(ctx.tr(mk::MENUCAT_FOOTER).to_string())
         .with_header_card(
             CardHeader::new()
                 .title("")
@@ -528,12 +515,12 @@ fn kartu_varian_2(ctx: &Ctx, teks: &str, dengan_kategori: bool) -> Option<Reply>
 
     if dengan_kategori {
         reply = reply.with_button_card(InteractiveButton::quick_reply(
-            TOMBOL_DAFTAR_KATEGORI,
+            ctx.tr(mk::BTN_BACK_CATEGORIES).to_string(),
             format!("{}menucat", ctx.prefix),
         ));
     }
     reply = reply.with_button_card(InteractiveButton::quick_reply(
-        TOMBOL_MENU_UTAMA,
+        ctx.tr(mk::BTN_BACK_MAIN).to_string(),
         format!("{}menu", ctx.prefix),
     ));
     Some(reply)
@@ -548,7 +535,7 @@ fn kartu_varian_5(ctx: &Ctx, teks: &str, dengan_kategori: bool) -> Option<Reply>
     }
     let params = serde_json::json!({
         "limited_time_offer": {
-            "text": sapa(),
+            "text": sapa(ctx),
             "url": "Hai",
             "expiration_time": crate::common::now_ms() + 10_000,
         },
@@ -576,7 +563,7 @@ fn kartu_varian_5(ctx: &Ctx, teks: &str, dengan_kategori: bool) -> Option<Reply>
     });
 
     let mut reply = Reply::interactive(teks.to_string())
-        .with_footer(FOOTER_VARIAN_5)
+        .with_footer(ctx.tr(mk::FOOTER_SELECT).to_string())
         .with_header_card(
             CardHeader::new()
                 .title("")
@@ -591,12 +578,12 @@ fn kartu_varian_5(ctx: &Ctx, teks: &str, dengan_kategori: bool) -> Option<Reply>
 
     if dengan_kategori {
         reply = reply.with_button_card(InteractiveButton::quick_reply(
-            TOMBOL_DAFTAR_KATEGORI,
+            ctx.tr(mk::BTN_BACK_CATEGORIES).to_string(),
             format!("{}menucat", ctx.prefix),
         ));
     }
     reply = reply.with_button_card(InteractiveButton::quick_reply(
-        TOMBOL_MENU_UTAMA,
+        ctx.tr(mk::BTN_BACK_MAIN).to_string(),
         format!("{}menu", ctx.prefix),
     ));
     Some(reply)
@@ -647,14 +634,14 @@ fn kirim(ctx: &Ctx, teks: &str, dengan_kategori: bool) -> Reply {
 fn teks_semua_kategori(ctx: &Ctx, prefix: &str) -> String {
     let mut teks = kotak(
         "🤖",
-        "KETERANGAN",
+        &ctx.tr(mk::MENUCAT_LEGEND),
         &[
-            "Ⓞ = Hanya untuk owner".to_string(),
-            "ⓟ = Hanya untuk premium".to_string(),
-            "Ⓛ = Membutuhkan limit".to_string(),
-            "Ⓐ = Hanya untuk admin".to_string(),
-            "Ⓖ = Hanya di dalam grup".to_string(),
-            "Ⓟ = Hanya di private chat".to_string(),
+            ctx.tr(mk::MENUCAT_LEGEND_OWNER).to_string(),
+            ctx.tr(mk::MENUCAT_LEGEND_PREMIUM).to_string(),
+            ctx.tr(mk::MENUCAT_LEGEND_LIMIT).to_string(),
+            ctx.tr(mk::MENUCAT_LEGEND_ADMIN).to_string(),
+            ctx.tr(mk::MENUCAT_LEGEND_GROUP).to_string(),
+            ctx.tr(mk::MENUCAT_LEGEND_PRIVATE).to_string(),
         ],
     );
 
@@ -713,20 +700,19 @@ pub fn menucat(ctx: Ctx) -> Reply {
 
     // Satu kategori.
     let Some(kategori) = cocok_kategori(&argumen) else {
-        return Reply::text(format!(
-            "❌ *KATEGORI TIDAK DITEMUKAN*\n\n> Kategori `{argumen}` tidak ada.\n> Ketik `{prefix}menucat` untuk list kategori."
+        return Reply::text(fill(
+            &ctx.tr(mk::MENUCAT_NOT_FOUND),
+            &[("category", &argumen), ("prefix", &prefix)],
         ));
     };
 
     if kategori == "owner" && !ctx.is_owner {
-        return Reply::text("❌ *AKSES DITOLAK*\n\n> Kategori ini hanya untuk owner.");
+        return Reply::text(ctx.tr(mk::MENUCAT_DENIED).to_string());
     }
 
     let perintah = plugin_kategori(kategori);
     if perintah.is_empty() {
-        return Reply::text(format!(
-            "❌ *KOSONG*\n\n> Kategori `{kategori}` tidak memiliki command."
-        ));
+        return Reply::text(fill(&ctx.tr(mk::MENUCAT_EMPTY), &[("category", kategori)]));
     }
 
     let baris: Vec<String> = perintah
@@ -738,7 +724,10 @@ pub fn menucat(ctx: Ctx) -> Reply {
         &ke_small_caps(kategori),
         &baris,
     );
-    teks.push_str(&format!("Total: `{}` commands", perintah.len()));
+    teks.push_str(&fill(
+        &ctx.tr(mk::MENUCAT_TOTAL),
+        &[("count", &perintah.len().to_string())],
+    ));
     // `caseCommands` tidak ada di registry Rust, jadi bagian
     // `(X plugin + Y case)` tidak pernah ditulis.
 
@@ -979,12 +968,21 @@ mod tests {
         let r = menucat(ctx_dengan_aset(2, &["main"]));
         let (body, footer, buttons) = kartu(&r);
         assert!(body.contains("╭─〔 🏠 `ᴍᴀɪɴ`"), "{body}");
-        assert_eq!(footer, Some(FOOTER_VARIAN_2));
+        assert_eq!(
+            footer,
+            Some("Pilih tombol dibawah untuk kembali ke menu utama")
+        );
         assert_eq!(buttons.len(), 2);
         assert_eq!(buttons[0].name, "quick_reply");
-        assert_eq!(buttons[0].params["display_text"], TOMBOL_DAFTAR_KATEGORI);
+        assert_eq!(
+            buttons[0].params["display_text"],
+            "📂 Kembali Ke Daftar Kategori"
+        );
         assert_eq!(buttons[0].params["id"], ".menucat");
-        assert_eq!(buttons[1].params["display_text"], TOMBOL_MENU_UTAMA);
+        assert_eq!(
+            buttons[1].params["display_text"],
+            "🍅 Kembali Ke Menu Utama"
+        );
         assert_eq!(buttons[1].params["id"], ".menu");
 
         let Reply::Interactive { kartu } = r.without_mutations() else {
@@ -1011,7 +1009,7 @@ mod tests {
     fn varian_lima_membawa_video_tombol_kosong_dan_quote_lokasi() {
         let r = menucat(ctx_dengan_aset(5, &["main"]));
         let (_, footer, buttons) = kartu(&r);
-        assert_eq!(footer, Some(FOOTER_VARIAN_5));
+        assert_eq!(footer, Some("Please select the button in below"));
         // Slot kosong pertama, lalu daftar kategori, lalu menu utama.
         assert_eq!(buttons.len(), 3);
         assert_eq!(buttons[0].name, "");
@@ -1126,6 +1124,23 @@ mod tests {
                 oktz_plugin_api::find(alias).unwrap_or_else(|| panic!("alias {alias} hilang"));
             assert_eq!(found.meta.name, "menucat", "alias {alias} salah resolve");
         }
+    }
+
+    #[test]
+    fn bahasa_inggris_memakai_label_katalog_en() {
+        let mut c = ctx_dengan_aset(2, &["main"]);
+        c.group_data = serde_json::json!({ "lang": "en" });
+        let r = menucat(c);
+        let (_, _, buttons) = kartu(&r);
+        assert_eq!(
+            buttons[0].params["display_text"],
+            "📂 Back to Category List"
+        );
+        assert_eq!(buttons[1].params["display_text"], "🍅 Back to Main Menu");
+
+        let mut c = ctx(&["main"]);
+        c.group_data = serde_json::json!({ "lang": "en" });
+        assert_eq!(cuaca(&c), "Weather unavailable");
     }
 
     #[test]

@@ -994,20 +994,69 @@ pub(crate) fn error_template_bawaan(prefix: &str, command: &str) -> String {
 /// `formatDuration` — jam/hari ke-atas diturunkan
 /// Menit ke-atas, bukan dari detik ke-atas, jadi `1 jam 0 menit` bukan
 /// `60 menit 0 detik`.
-pub(crate) fn format_duration(ms: i64) -> String {
+pub(crate) fn format_duration_lang(lang: &str, ms: i64) -> String {
+    use oktz_core::i18n::keys::router as k;
+    let unit = |one: &'static str, many: &'static str, n: i64| {
+        oktz_core::i18n::text(lang, if n == 1 { one } else { many })
+    };
     let ms = ms.max(0);
     let seconds = ms / 1000;
     let minutes = seconds / 60;
     let hours = minutes / 60;
     let days = hours / 24;
     if days > 0 {
-        format!("{days} hari {} jam", hours % 24)
+        format!(
+            "{} {} {} {}",
+            days,
+            unit(k::UNIT_DAY, k::UNIT_DAYS, days),
+            hours % 24,
+            unit(k::UNIT_HOUR, k::UNIT_HOURS, hours % 24)
+        )
     } else if hours > 0 {
-        format!("{hours} jam {} menit", minutes % 60)
+        format!(
+            "{} {} {} {}",
+            hours,
+            unit(k::UNIT_HOUR, k::UNIT_HOURS, hours),
+            minutes % 60,
+            unit(k::UNIT_MINUTE, k::UNIT_MINUTES, minutes % 60)
+        )
     } else if minutes > 0 {
-        format!("{minutes} menit {} detik", seconds % 60)
+        format!(
+            "{} {} {} {}",
+            minutes,
+            unit(k::UNIT_MINUTE, k::UNIT_MINUTES, minutes),
+            seconds % 60,
+            unit(k::UNIT_SECOND, k::UNIT_SECONDS, seconds % 60)
+        )
     } else {
-        format!("{seconds} detik")
+        format!(
+            "{seconds} {}",
+            unit(k::UNIT_SECOND, k::UNIT_SECONDS, seconds)
+        )
+    }
+}
+
+pub(crate) fn format_duration(ms: i64) -> String {
+    format_duration_lang(oktz_core::i18n::DEFAULT_LANG, ms)
+}
+
+#[allow(dead_code)]
+pub(crate) fn format_duration_ctx(ctx: &Ctx, ms: i64) -> String {
+    format_duration_lang(&ctx.lang(), ms)
+}
+
+#[cfg(test)]
+mod tests_durasi {
+    use super::*;
+
+    #[test]
+    fn format_duration_lang_en() {
+        assert_eq!(format_duration_lang("en", 93_600_000), "1 day 2 hours");
+        assert_eq!(format_duration_lang("en", 11_040_000), "3 hours 4 minutes");
+        assert_eq!(format_duration_lang("en", 306_000), "5 minutes 6 seconds");
+        assert_eq!(format_duration_lang("en", 7_000), "7 seconds");
+        assert_eq!(format_duration_lang("id", 306_000), "5 menit 6 detik");
+        assert_eq!(format_duration(306_000), "5 menit 6 detik");
     }
 }
 
