@@ -272,6 +272,9 @@ pub mod keys {
         pub const WELCOME_BODY: &str = "pipeline.welcome.body";
         pub const WELCOME_DESC: &str = "pipeline.welcome.desc";
         pub const WELCOME_TIPS: &str = "pipeline.welcome.tips";
+        pub const WELCOME_CARD_CAPTION: &str = "pipeline.welcome.card_caption";
+        pub const WELCOME_CARD_QUOTE: &str = "pipeline.welcome.card_quote";
+        pub const WELCOME_CARD_BUTTON: &str = "pipeline.welcome.card_button";
         pub const WELCOME_GREETING: [&str; 7] = [
             "pipeline.welcome.greeting.1",
             "pipeline.welcome.greeting.2",
@@ -296,6 +299,9 @@ pub mod keys {
             "pipeline.welcome.header.4",
         ];
         pub const GOODBYE_BODY: &str = "pipeline.goodbye.body";
+        pub const GOODBYE_CARD_CAPTION: &str = "pipeline.goodbye.card_caption";
+        pub const GOODBYE_CARD_QUOTE: &str = "pipeline.goodbye.card_quote";
+        pub const GOODBYE_CARD_BUTTON: &str = "pipeline.goodbye.card_button";
         pub const GOODBYE_FAREWELL: [&str; 7] = [
             "pipeline.goodbye.farewell.1",
             "pipeline.goodbye.farewell.2",

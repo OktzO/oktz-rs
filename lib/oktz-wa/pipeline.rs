@@ -7492,11 +7492,12 @@ impl Pipeline {
 
             // Tipe 2 = gambar + caption (`welcome.js:152-231`, `goodbye.js:173-252`).
             if tipe == 2 {
-                let caption = if masuk {
-                    format!("👋 Welcome *@{nomor}*") // welcome.js:188
+                let kunci = if masuk {
+                    i18n_pipeline::WELCOME_CARD_CAPTION
                 } else {
-                    format!("👋 *Sayonara* *@{nomor}*") // goodbye.js:60
+                    i18n_pipeline::GOODBYE_CARD_CAPTION
                 };
+                let caption = i18n::fill(&i18n::text(&lang, kunci), &[("user", &nomor)]);
                 let mut terkirim = false;
                 for sumber in sumber_pp.clone() {
                     let pending = PendingMedia {
@@ -7540,12 +7541,16 @@ impl Pipeline {
             // (`context.js:50-62` — score 9 + forwardedNewsletterMessageInfo).
             if tipe == 7 {
                 let (kutipan, tombol_teks, tombol_id) = if masuk {
-                    ("Halo semuanya! 👋", "👋 Halo", "hi") // welcome.js:290-299, 344-349
+                    (
+                        i18n::text(&lang, i18n_pipeline::WELCOME_CARD_QUOTE).to_string(),
+                        i18n::text(&lang, i18n_pipeline::WELCOME_CARD_BUTTON).to_string(),
+                        "hi",
+                    )
                 } else {
                     (
-                        "Selamat tinggal semuanya! 👋",
-                        "👋 Selamat Tinggal",
-                        "bye", // goodbye.js:311-320, 364-369
+                        i18n::text(&lang, i18n_pipeline::GOODBYE_CARD_QUOTE).to_string(),
+                        i18n::text(&lang, i18n_pipeline::GOODBYE_CARD_BUTTON).to_string(),
+                        "bye",
                     )
                 };
                 let mut kartu = oktz_plugin_api::kartu::Kartu::baru(teks.clone())
@@ -13561,6 +13566,45 @@ mod tests {
             .expect("metadata gagal tidak boleh membatalkan sapaan");
         let media = sender.media.lock().unwrap().clone();
         assert_eq!(media.len(), 1, "sapaan tetap bergambar: {media:?}");
+    }
+
+    #[tokio::test]
+    async fn kartu_welcome_goodbye_mengikuti_bahasa_grup() {
+        let meta = meta_grup(json!([{"id": MEMBER, "admin": null}]));
+
+        let (p, sender, _sock) = pipa_grup_aset(
+            "grup-kartu-en-2",
+            r#"{"groups":{"120363@g.us":{"goodbye":true,"lang":"en"}},"settings":{"goodbyeType":2}}"#,
+            meta.clone(),
+        );
+        p.tangani_update_grup(&update_grup(AksiGrup::Remove, MEMBER))
+            .await
+            .unwrap();
+        let media = sender.media.lock().unwrap().clone();
+        assert!(media[0].1.caption.contains("Goodbye"), "{media:?}");
+        assert!(!media[0].1.caption.contains("Sayonara"), "{media:?}");
+
+        let (p, sender, _sock) = pipa_grup_aset(
+            "grup-kartu-en-7",
+            r#"{"groups":{"120363@g.us":{"welcome":true,"goodbye":true,"lang":"en"}},"settings":{"welcomeType":7,"goodbyeType":7}}"#,
+            meta,
+        );
+        p.tangani_update_grup(&update_grup(AksiGrup::Add, MEMBER))
+            .await
+            .unwrap();
+        let masuk = format!("{:?}", sender.sent.lock().unwrap()[0].1);
+        assert!(masuk.contains("Hello everyone!"), "{masuk}");
+        assert!(masuk.contains("👋 Hello"), "{masuk}");
+        assert!(!masuk.contains("Halo semuanya"), "{masuk}");
+
+        p.tangani_update_grup(&update_grup(AksiGrup::Remove, MEMBER))
+            .await
+            .unwrap();
+        let keluar = format!("{:?}", sender.sent.lock().unwrap()[1].1);
+        assert!(keluar.contains("Goodbye everyone!"), "{keluar}");
+        assert!(keluar.contains("👋 Goodbye"), "{keluar}");
+        assert!(!keluar.contains("Selamat tinggal"), "{keluar}");
+        assert!(!keluar.contains("Selamat Tinggal"), "{keluar}");
     }
 
     #[tokio::test]
