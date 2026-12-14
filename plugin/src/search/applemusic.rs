@@ -25,8 +25,7 @@ pub(crate) fn not_found(query: &str) -> String {
     format!("❌ Tidak ditemukan hasil untuk: {query}")
 }
 
-/// `te(prefix, command, pushName)`.
-/// `Ctx` tidak membawa `pushName`, jadi `{pushName}` jadi `User` seperti di versi awal.
+#[cfg(test)]
 pub(crate) fn error_reply(prefix: &str, command: &str) -> String {
     crate::common::error_template_bawaan(prefix, command)
 }
@@ -79,7 +78,7 @@ pub fn applemusic(ctx: Ctx) -> Reply {
     }
 
     let url = format!("{ENDPOINT}?q={}", encode(&query));
-    let error = error_reply(&ctx.prefix, &ctx.command);
+    let error = crate::common::error_template(&ctx);
     let body = match ctx.http.get(&url).ok().and_then(|r| r.json()) {
         Some(v) => v,
         None => return Reply::text(error),

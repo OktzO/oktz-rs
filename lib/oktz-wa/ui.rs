@@ -16,6 +16,8 @@ use std::io::IsTerminal;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use oktz_core::i18n::{self, keys::log};
+
 // SGR codes untuk jalur `sistem()` gaya lama (dipakai bot.rs) — owo-colors
 // hanya untuk badge pesan & tag tracing.
 pub const ABU: &str = "\x1b[90m";
@@ -178,7 +180,10 @@ fn format_masuk(
     let reply = if is_reply {
         format!(
             " {}",
-            warnai(aktif, "[REPLY]", |s| s.yellow().bold().to_string())
+            warnai(aktif, &i18n::log_text(log::REPLY), |s| s
+                .yellow()
+                .bold()
+                .to_string())
         )
     } else {
         String::new()
@@ -242,6 +247,18 @@ fn format_status(
     alasan: Option<&str>,
     aktif: bool,
 ) -> String {
+    format_status_lang(&i18n::default_lang(), ts, ok, tujuan, dur_ms, alasan, aktif)
+}
+
+fn format_status_lang(
+    lang: &str,
+    ts: DateTime<Utc>,
+    ok: bool,
+    tujuan: &str,
+    dur_ms: f64,
+    alasan: Option<&str>,
+    aktif: bool,
+) -> String {
     let tujuan = crate::observability::redaksi_log(tujuan);
     let jam = warnai(aktif, &format!("[{}]", jam(ts)), |s| {
         s.bright_black().to_string()
@@ -250,12 +267,18 @@ fn format_status(
     let (mark, sisa) = if ok {
         (
             warnai(aktif, "✓", |s| s.green().bold().to_string()),
-            format!("Terkirim → {tujuan} · {dur_ms:.1}ms"),
+            i18n::fill(
+                &i18n::text(lang, log::STATUS_SENT),
+                &[("tujuan", &tujuan), ("dur_ms", &format!("{dur_ms:.1}"))],
+            ),
         )
     } else {
         (
             warnai(aktif, "✕", |s| s.red().bold().to_string()),
-            format!("Gagal → {tujuan}"),
+            i18n::fill(
+                &i18n::text(lang, log::STATUS_FAILED),
+                &[("tujuan", &tujuan)],
+            ),
         )
     };
     let sisa = warnai(aktif, &sisa, |s| s.bright_black().to_string());
@@ -301,6 +324,23 @@ mod tests {
         DateTime::parse_from_rfc3339("2026-11-16T02:41:05Z")
             .unwrap()
             .into()
+    }
+
+    #[test]
+    fn baris_status_uses_lang_argument_for_sent_and_failed() {
+        let ok = format_status_lang("en", contoh_ts(), true, "siti", 12.5, None, false);
+        assert!(ok.contains("Sent → siti"), "{ok}");
+        let fail = format_status_lang(
+            "en",
+            contoh_ts(),
+            false,
+            "siti",
+            5.0,
+            Some("timeout"),
+            false,
+        );
+        assert!(fail.contains("Failed → siti"), "{fail}");
+        assert_eq!(PENANDA_ONLINE, "oktz bot online");
     }
 
     #[test]

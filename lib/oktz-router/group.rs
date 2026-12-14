@@ -174,6 +174,8 @@ pub struct GateEnv {
     pub participants: Vec<Participant>,
     /// `Date.now()` untuk gate slowmode.
     pub now_ms: i64,
+    /// Bahasa grup untuk teks balasan gate (`RouterContext::lang_for`).
+    pub lang: String,
 }
 
 /// Hasil satu gate: `None` = tidak trigger,_chain lanjut_.
@@ -401,14 +403,26 @@ fn gate_antilink(input: &GateInput<'_>) -> GateOutcome {
     }
     if !is_bot_admin_check(input.env) {
         // Gate ini replying "bot bukan admin" — berbeda dari Gc/All yang diam.
-        return GateOutcome::Decide(Decision::Reply(NOT_ADMIN.to_string()));
+        return GateOutcome::Decide(Decision::Reply(gp_msg(
+            &input.env.lang,
+            oktz_core::i18n::keys::router::GP_NOT_ADMIN,
+            &[],
+        )));
     }
 
     let kicked = input.settings.antilink_mode.as_deref() == Some("kick");
     let text = if kicked {
-        msg(ANTILINK_KICK, &sender_tag)
+        gp_msg(
+            &input.env.lang,
+            oktz_core::i18n::keys::router::GP_ANTILINK_KICK,
+            &[("user", &sender_tag)],
+        )
     } else {
-        msg(ANTILINK, &sender_tag)
+        gp_msg(
+            &input.env.lang,
+            oktz_core::i18n::keys::router::GP_ANTILINK,
+            &[("user", &sender_tag)],
+        )
     };
     GateOutcome::Decide(if kicked {
         Decision::KickAndReply(text)
@@ -449,9 +463,17 @@ fn gate_antilink_gc(input: &GateInput<'_>) -> GateOutcome {
     }
 
     let kicked = input.settings.antilinkgc_mode.as_deref() == Some("kick");
-    let remove_text = msg(ANTILINK_GC, &sender_tag);
+    let remove_text = gp_msg(
+        &input.env.lang,
+        oktz_core::i18n::keys::router::GP_ANTILINK_GC,
+        &[("user", &sender_tag)],
+    );
     let text = if kicked {
-        msg(ANTILINK_GC_KICK, &sender_tag)
+        gp_msg(
+            &input.env.lang,
+            oktz_core::i18n::keys::router::GP_ANTILINK_GC_KICK,
+            &[("user", &sender_tag)],
+        )
     } else {
         remove_text.clone()
     };
@@ -499,9 +521,17 @@ fn gate_antilink_all(input: &GateInput<'_>) -> GateOutcome {
     }
 
     let kicked = input.settings.antilinkall_mode.as_deref() == Some("kick");
-    let remove_text = msg(ANTILINK_ALL, &sender_tag);
+    let remove_text = gp_msg(
+        &input.env.lang,
+        oktz_core::i18n::keys::router::GP_ANTILINK_ALL,
+        &[("user", &sender_tag)],
+    );
     let text = if kicked {
-        msg(ANTILINK_ALL_KICK, &sender_tag)
+        gp_msg(
+            &input.env.lang,
+            oktz_core::i18n::keys::router::GP_ANTILINK_ALL_KICK,
+            &[("user", &sender_tag)],
+        )
     } else {
         remove_text.clone()
     };
@@ -540,7 +570,11 @@ fn text_protection_action(
         return GateOutcome::Pass;
     }
     if !is_bot_admin_check(input.env) {
-        return GateOutcome::Decide(Decision::Reply(NOT_ADMIN.to_string()));
+        return GateOutcome::Decide(Decision::Reply(gp_msg(
+            &input.env.lang,
+            oktz_core::i18n::keys::router::GP_NOT_ADMIN,
+            &[],
+        )));
     }
     if normalize_protection_mode(mode_raw) == "kick" {
         // Kick gagal → JS membalas pesan remove (:1233-1243, lewat catch).
@@ -578,8 +612,16 @@ fn gate_anti_judol(input: &GateInput<'_>) -> GateOutcome {
     text_protection_action(
         input,
         input.settings.antijudol_mode.as_deref(),
-        msg(ANTIJUDOL, &sender_tag),
-        msg(ANTIJUDOL_KICK, &sender_tag),
+        gp_msg(
+            &input.env.lang,
+            oktz_core::i18n::keys::router::GP_ANTIJUDOL,
+            &[("user", &sender_tag)],
+        ),
+        gp_msg(
+            &input.env.lang,
+            oktz_core::i18n::keys::router::GP_ANTIJUDOL_KICK,
+            &[("user", &sender_tag)],
+        ),
     )
 }
 
@@ -598,8 +640,16 @@ fn gate_anti_phising(input: &GateInput<'_>) -> GateOutcome {
     text_protection_action(
         input,
         input.settings.antiphising_mode.as_deref(),
-        msg(ANTIPHISING, &sender_tag),
-        msg(ANTIPHISING_KICK, &sender_tag),
+        gp_msg(
+            &input.env.lang,
+            oktz_core::i18n::keys::router::GP_ANTIPHISING,
+            &[("user", &sender_tag)],
+        ),
+        gp_msg(
+            &input.env.lang,
+            oktz_core::i18n::keys::router::GP_ANTIPHISING_KICK,
+            &[("user", &sender_tag)],
+        ),
     )
 }
 
@@ -634,8 +684,16 @@ fn gate_anti_custom(input: &GateInput<'_>) -> GateOutcome {
     text_protection_action(
         input,
         mode_raw,
-        msg(ANTICUSTOM, &sender_tag).replace("%rule%", &rule_label),
-        msg(ANTICUSTOM_KICK, &sender_tag).replace("%rule%", &rule_label),
+        gp_msg(
+            &input.env.lang,
+            oktz_core::i18n::keys::router::GP_ANTICUSTOM,
+            &[("user", &sender_tag), ("rule", &rule_label)],
+        ),
+        gp_msg(
+            &input.env.lang,
+            oktz_core::i18n::keys::router::GP_ANTICUSTOM_KICK,
+            &[("user", &sender_tag), ("rule", &rule_label)],
+        ),
     )
 }
 
@@ -693,7 +751,11 @@ fn gate_antitagsw(input: &GateInput<'_>) -> GateOutcome {
         return GateOutcome::Pass;
     }
     if !is_bot_admin_check(input.env) {
-        return GateOutcome::Decide(Decision::Reply(NOT_ADMIN.to_string()));
+        return GateOutcome::Decide(Decision::Reply(gp_msg(
+            &input.env.lang,
+            oktz_core::i18n::keys::router::GP_NOT_ADMIN,
+            &[],
+        )));
     }
     let tag_source = if sender.is_empty() {
         if input.env.bot_number.is_empty() {
@@ -704,9 +766,10 @@ fn gate_antitagsw(input: &GateInput<'_>) -> GateOutcome {
     } else {
         sender
     };
-    GateOutcome::Decide(Decision::DeleteAndReply(msg(
-        ANTITAGSW,
-        &sender_tag(&tag_source),
+    GateOutcome::Decide(Decision::DeleteAndReply(gp_msg(
+        &input.env.lang,
+        oktz_core::i18n::keys::router::GP_ANTITAGSW,
+        &[("user", &sender_tag(&tag_source))],
     )))
 }
 
@@ -750,7 +813,11 @@ fn gate_anti_swgc(input: &GateInput<'_>) -> GateOutcome {
     }
     if !is_bot_admin_check(input.env) {
         // :2111-2117 — balas notAdmin, tanpa revoke.
-        return GateOutcome::Decide(Decision::Reply(NOT_ADMIN.to_string()));
+        return GateOutcome::Decide(Decision::Reply(gp_msg(
+            &input.env.lang,
+            oktz_core::i18n::keys::router::GP_NOT_ADMIN,
+            &[],
+        )));
     }
     // senderTag = (sender || botNumber || "Unknown").split("@")[0] (:2108).
     let tag_source = if sender.is_empty() {
@@ -762,7 +829,11 @@ fn gate_anti_swgc(input: &GateInput<'_>) -> GateOutcome {
     } else {
         sender
     };
-    let text = msg(ANTISWGC, &sender_tag(&tag_source)).replace("%type%", sw_type);
+    let text = gp_msg(
+        &input.env.lang,
+        oktz_core::i18n::keys::router::GP_ANTISWGC,
+        &[("user", &sender_tag(&tag_source)), ("type", sw_type)],
+    );
     GateOutcome::Decide(Decision::DeleteAndReply(text))
 }
 
@@ -794,7 +865,11 @@ fn gate_hidetag(input: &GateInput<'_>) -> GateOutcome {
         return GateOutcome::Pass;
     }
 
-    let text = msg(ANTIHIDETAG, &sender_tag(&c.sender));
+    let text = gp_msg(
+        &input.env.lang,
+        oktz_core::i18n::keys::router::GP_ANTIHIDETAG,
+        &[("user", &sender_tag(&c.sender))],
+    );
     GateOutcome::Decide(Decision::DeleteAndReply(text))
 }
 
@@ -818,7 +893,11 @@ fn gate_antidocument(input: &GateInput<'_>) -> GateOutcome {
         return GateOutcome::Pass;
     }
 
-    let text = msg(ANTIDOCUMENT, &sender_tag(&c.sender));
+    let text = gp_msg(
+        &input.env.lang,
+        oktz_core::i18n::keys::router::GP_ANTIDOCUMENT,
+        &[("user", &sender_tag(&c.sender))],
+    );
     GateOutcome::Decide(Decision::DeleteAndReply(text))
 }
 
@@ -835,7 +914,11 @@ fn gate_antimedia(input: &GateInput<'_>) -> GateOutcome {
     if !(c.is_image || c.is_video || c.is_gif || c.is_audio || c.is_document) {
         return GateOutcome::Pass;
     }
-    let text = msg(ANTIMEDIA, &sender_tag(&c.sender));
+    let text = gp_msg(
+        &input.env.lang,
+        oktz_core::i18n::keys::router::GP_ANTIMEDIA,
+        &[("user", &sender_tag(&c.sender))],
+    );
     GateOutcome::Decide(Decision::DeleteAndReply(text))
 }
 
@@ -852,7 +935,11 @@ fn gate_antisticker(input: &GateInput<'_>) -> GateOutcome {
     if !(c.is_sticker || c.message_type == "stickerMessage") {
         return GateOutcome::Pass;
     }
-    let text = msg(ANTISTICKER, &sender_tag(&c.sender));
+    let text = gp_msg(
+        &input.env.lang,
+        oktz_core::i18n::keys::router::GP_ANTISTICKER,
+        &[("user", &sender_tag(&c.sender))],
+    );
     GateOutcome::Decide(Decision::DeleteAndReply(text))
 }
 
@@ -890,7 +977,11 @@ fn gate_antibot(input: &GateInput<'_>) -> GateOutcome {
     if is_admin_check(&input.env.participants, c.participant.as_deref(), &c.sender) {
         return GateOutcome::Pass;
     }
-    let text = msg(ANTIBOT, &sender_tag(&c.sender));
+    let text = gp_msg(
+        &input.env.lang,
+        oktz_core::i18n::keys::router::GP_ANTIBOT,
+        &[("user", &sender_tag(&c.sender))],
+    );
     GateOutcome::Decide(Decision::KickAndReply(text))
 }
 
@@ -1104,44 +1195,56 @@ impl GroupGuard {
 // Teks default `gpMsg` (group-protection.js:25-53)
 // ---------------------------------------------------------------------------
 
+/// `gpMsg(key, vars)` — template katalog bahasa grup, placeholder
+/// `{user}`/`{rule}`/`{type}` diisi `vars`.
+fn gp_msg(lang: &str, key: &'static str, vars: &[(&str, &str)]) -> String {
+    oktz_core::i18n::fill(&oktz_core::i18n::text(lang, key), vars)
+}
+
+#[cfg(test)]
 pub const NOT_ADMIN: &str = "⚠ Bot bukan admin, tidak bisa menghapus pesan.";
+#[cfg(test)]
 pub const ANTILINK: &str = "⚠ *Antilink* — @%user% mengirim link.\nPesan dihapus.";
+#[cfg(test)]
 pub const ANTILINK_KICK: &str = "⚠ *Antilink* — @%user% di-kick karena mengirim link.";
+#[cfg(test)]
 pub const ANTILINK_GC: &str = "⚠ *Antilink WA* — @%user% mengirim link WA.\nPesan dihapus.";
+#[cfg(test)]
 pub const ANTILINK_GC_KICK: &str = "⚠ *Antilink WA* — @%user% di-kick karena mengirim link WA.";
+#[cfg(test)]
 pub const ANTILINK_ALL: &str = "⚠ *Antilink* — @%user% mengirim link.\nPesan dihapus.";
+#[cfg(test)]
 pub const ANTILINK_ALL_KICK: &str = "⚠ *Antilink* — @%user% di-kick karena mengirim link.";
+#[cfg(test)]
 pub const ANTIHIDETAG: &str = "⚠ *AntiHidetag* — Hidetag dari @%user% dihapus.";
+#[cfg(test)]
 pub const ANTIDOCUMENT: &str = "⚠ *AntiDocument* — Dokumen dari @%user% dihapus.";
-/// `gpMsg("antimedia")` (antimedia.js:23).
+#[cfg(test)]
 pub const ANTIMEDIA: &str = "⚠ *AntiMedia* — Media dari @%user% dihapus.";
-/// `gpMsg("antisticker")` (antisticker.js:23).
+#[cfg(test)]
 pub const ANTISTICKER: &str = "⚠ *AntiSticker* — Sticker dari @%user% dihapus.";
-/// `gpMsg("antibot")` (antibot.js:28).
+#[cfg(test)]
 pub const ANTIBOT: &str = "🤖 *AntiBot* — @%user% terdeteksi sebagai bot dan di-kick.";
-/// `gpMsg("antijudol")` (group-protection.js:38-44).
+#[cfg(test)]
 pub const ANTIJUDOL: &str =
     "⚠ *AntiJudol* — @%user% terdeteksi kirim konten judol.\nPesan dihapus.";
+#[cfg(test)]
 pub const ANTIJUDOL_KICK: &str = "⚠ *AntiJudol* — @%user% di-kick karena kirim konten judol.";
-/// `gpMsg("antiphising")`.
+#[cfg(test)]
 pub const ANTIPHISING: &str =
     "⚠ *AntiPhising* — @%user% terdeteksi kirim konten phising.\nPesan dihapus.";
+#[cfg(test)]
 pub const ANTIPHISING_KICK: &str = "⚠ *AntiPhising* — @%user% di-kick karena kirim konten phising.";
-/// `gpMsg("anticustom")` — `%rule%` diganti nama rule (fallback:
-/// pattern, lalu `"custom-rule"`; group-protection.js:2066-2068).
+#[cfg(test)]
 pub const ANTICUSTOM: &str =
     "⚠ *AntiCustom* — @%user% melanggar rule custom *%rule%*.\nPesan dihapus.";
+#[cfg(test)]
 pub const ANTICUSTOM_KICK: &str =
     "⚠ *AntiCustom* — @%user% di-kick karena melanggar rule custom *%rule%*.";
-/// `gpMsg("antiswgc")` — `%type%` diganti path tipe dari `detectSwGcType`.
+#[cfg(test)]
 pub const ANTISWGC: &str = "⚠ *AntiSWGC* — SW group type *%type%* dari @%user% dihapus.";
-/// `gpMsg("antitagsw")` (group-protection.js:36).
+#[cfg(test)]
 pub const ANTITAGSW: &str = "⚠ *AntiTagSW* — Tag status dari @%user% dihapus.";
-
-/// `gpMsg(key, { user })` — ganti `%user%` dengan nomor tanpa domain.
-fn msg(template: &str, sender_tag: &str) -> String {
-    template.replace("%user%", sender_tag)
-}
 
 /// `m.sender.split("@")[0]`
 fn sender_tag(sender: &str) -> String {
@@ -4515,6 +4618,28 @@ mod tests {
     }
 
     // ---- ORDER: dua gate yang sama-sama match → yang DULU menang ----
+
+    #[test]
+    fn antilink_reply_in_english_when_env_lang_is_en() {
+        let mut c = caller();
+        c.body = "https://spam.com".into();
+        let s = GroupSettings {
+            antilink: Some("on".into()),
+            ..Default::default()
+        };
+        let e = GateEnv {
+            lang: "en".into(),
+            ..env()
+        };
+        let d = run_one(gate_antilink, &c, &s, &e);
+        match d {
+            GateOutcome::Decide(Decision::DeleteAndReply(t)) => {
+                assert!(t.contains("Message deleted."), "harus balas Inggris: {t}");
+                assert!(!t.contains("Pesan dihapus."), "tidak boleh Indonesia: {t}");
+            }
+            other => panic!("harus hapus+balas, dapat {other:?}"),
+        }
+    }
 
     #[test]
     fn order_first_gate_wins_antilink_beats_hidetag() {

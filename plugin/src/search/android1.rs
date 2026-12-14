@@ -63,7 +63,7 @@ pub(crate) fn not_found(text: &str) -> String {
     format!("❌ Tidak ditemukan hasil untuk: `{text}`")
 }
 
-/// `te(prefix, command, pushName)`.
+#[cfg(test)]
 pub(crate) fn error_reply(prefix: &str, command: &str) -> String {
     crate::common::error_template_bawaan(prefix, command)
 }
@@ -114,7 +114,7 @@ pub fn android1(ctx: Ctx) -> Reply {
 
     let Some(resp) = ctx.http.get(&api_url(text)).ok() else {
         // `catch (err)` — ☢ lalu template error.
-        return Reply::text(error_reply(&ctx.prefix, &ctx.command)).with_reaction("☢");
+        return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     };
     // Body yang bukan JSON jadi string di axios; `.status`/`.data` undefined
     // dan guard di bawah jatuh ke cabang "tidak ditemukan".
@@ -133,7 +133,7 @@ pub fn android1(ctx: Ctx) -> Reply {
     // `data.data` string non-kosong lolos guard lalu `apps.forEach` melempar
     // TypeError di versi awal -> `catch` -> ☢.
     let Some(apps) = block.and_then(Value::as_array) else {
-        return Reply::text(error_reply(&ctx.prefix, &ctx.command)).with_reaction("☢");
+        return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     };
     let apps = &apps[..apps.len().min(10)];
 

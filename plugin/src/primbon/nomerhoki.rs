@@ -3,7 +3,7 @@
 use oktz_plugin_api::{Ctx, Reply, plugin};
 use serde_json::Value;
 
-use crate::primbon::artinama::{display, error_reply, payload, truthy};
+use crate::primbon::artinama::{display, payload, truthy};
 
 const ENDPOINT: &str = "https://api.siputzx.my.id/api/primbon/nomorhoki";
 
@@ -93,7 +93,7 @@ pub fn nomerhoki(ctx: Ctx) -> Reply {
     let url = format!("{ENDPOINT}?phoneNumber={nomor}");
     let gagal = Reply::text("❌ *ɢᴀɢᴀʟ*\n\n> Gagal menganalisa nomor").with_reaction("❌");
     let Ok(resp) = ctx.http.get(&url) else {
-        return Reply::text(error_reply(&ctx.prefix, &ctx.command)).with_reaction("☢");
+        return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     };
     let Some(body) = resp.json() else {
         return gagal;
@@ -106,7 +106,7 @@ pub fn nomerhoki(ctx: Ctx) -> Reply {
     // rantai property-nya melewati `undefined`/`null` → sama seperti `catch` versi awal.
     match render(r) {
         Ok(text) => Reply::text(text).with_reaction("✅"),
-        Err(()) => Reply::text(error_reply(&ctx.prefix, &ctx.command)).with_reaction("☢"),
+        Err(()) => Reply::text(crate::common::error_template(&ctx)).with_reaction("☢"),
     }
 }
 

@@ -23,5 +23,6 @@
   "sys.lang_status": "🌐 Current language: *{code}*\nAvailable: {available}",
   "sys.lang_set": "✅ Group language changed to *{code}*",
   "sys.lang_invalid": "❌ Unknown language code: *{code}*\nAvailable: {available}",
-  "sys.lang_reset": "✅ Group language reset to default (*{code}*)"
+  "sys.lang_reset": "✅ Group language reset to default (*{code}*)",
+  "sys.plugin_error": "❌ Plugin error, please try again later."
 }

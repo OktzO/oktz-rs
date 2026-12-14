@@ -28,20 +28,6 @@ fn missing_key_message(command: &str) -> String {
     )
 }
 
-/// + `config.errorTemplate`.
-///
-/// `pushName || 'User'` jadi `'User'` karena `m.pushName` tidak ada di `Ctx`;
-/// `prefix || '.'` dan `command || '?'` tetap dihormati karena keduanya ada.
-pub(crate) fn error_template(prefix: &str, command: &str) -> String {
-    let prefix = if prefix.is_empty() { "." } else { prefix };
-    let command = if command.is_empty() { "?" } else { command };
-    format!(
-        "☢ Ehhh~ command `{prefix}{command}` lagi ada kendala, User\n\
-         B-bukan karena kamu salah kok... coba lagi nanti ya (˃̣̣̥ᯅ˂̣̣̥)\n\n\
-         _Jika masalah berlanjut, hubungi owner bot_"
-    )
-}
-
 #[plugin(
     name = "watercolorfx",
     alias = ["watercolor", "wctext"],
@@ -86,7 +72,7 @@ pub fn watercolortext(ctx: Ctx) -> Reply {
     // `axios.get` melempar untuk status >= 400 maupun error jaringan,
     // keduanya ditangkap `catch` yang sama.
     let Ok(res) = ctx.http.get(&url) else {
-        return Reply::text(error_template(&ctx.prefix, &ctx.command)).with_reaction("☢");
+        return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     };
 
     Reply::image(
@@ -155,6 +141,14 @@ mod tests {
             ..Default::default()
         };
         (oktz_plugin_api::find("watercolorfx").unwrap().handler)(ctx)
+    }
+
+    fn error_template(prefix: &str, command: &str) -> String {
+        crate::common::error_template(&Ctx {
+            prefix: prefix.into(),
+            command: command.into(),
+            ..Ctx::default()
+        })
     }
 
     fn text_of(r: &Reply) -> String {

@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use oktz_core::config::Config;
+use oktz_core::i18n::{self, keys::log as i18n_log};
 use oktz_store::json_store::JsonStore;
 use oktz_wa::MessageBuilderExt;
 use oktz_wa::ui;
@@ -35,12 +36,27 @@ fn atur_jemalloc() {
     // docs jemalloc peringatkan bisa deadlock saat init. Nyalakan lewat mallctl
     // setelah alokator siap.
     if let Err(e) = unsafe { tikv_jemalloc_ctl::raw::write(b"background_thread\0", true) } {
-        tracing::warn!("jemalloc background_thread gagal diset: {}", e);
+        tracing::warn!(
+            "{}",
+            i18n::log_fill(
+                i18n_log::MAIN_JEMALLOC_BG_FAILED,
+                &[("error", &e.to_string())]
+            )
+        );
     }
     match unsafe { tikv_jemalloc_ctl::raw::read::<i64>(b"arenas.dirty_decay_ms\0") } {
         Ok(5000) => {}
-        Ok(v) => tracing::warn!("jemalloc dirty_decay_ms={} (harap 5000)", v),
-        Err(e) => tracing::warn!("jemalloc ctl gagal baca: {}", e),
+        Ok(v) => tracing::warn!(
+            "{}",
+            i18n::log_fill(i18n_log::MAIN_JEMALLOC_DECAY, &[("value", &v.to_string())])
+        ),
+        Err(e) => tracing::warn!(
+            "{}",
+            i18n::log_fill(
+                i18n_log::MAIN_JEMALLOC_CTL_FAILED,
+                &[("error", &e.to_string())]
+            )
+        ),
     }
 }
 
@@ -111,7 +127,7 @@ fn db_arg(path: PathBuf) -> Result<String, std::io::Error> {
         Ok(s) => Ok(s),
         Err(os) => Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
-            format!("path db bukan utf-8: {os:?}"),
+            i18n::log_fill(i18n_log::MAIN_DB_NOT_UTF8, &[("os", &format!("{os:?}"))]),
         )),
     }
 }
@@ -288,8 +304,8 @@ async fn async_main(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>>
                 .map(str::to_string)
                 .unwrap_or_else(|| cfg.session.pairing_number.clone());
             if nomor.is_empty() {
-                eprintln!("pemakaian: oktz pair-code <nomor> [db] [hold_secs]");
-                eprintln!("nomor belum diisi: lewat argumen atau PAIRING_NUMBER di .env");
+                eprintln!("{}", i18n::log_text(i18n_log::MAIN_USAGE_PAIR_CODE));
+                eprintln!("{}", i18n::log_text(i18n_log::MAIN_NUMBER_EMPTY));
                 std::process::exit(2);
             }
             oktz_wa::pairing_run::pair_code_flow(&db, &nomor, hold).await
@@ -330,14 +346,19 @@ async fn async_main(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>>
     if !store_path.exists() {
         store.set("settings", serde_json::json!({ "selfMode": false }))?;
         store.write()?;
-        tracing::info!(path = %store_path.display(), "settings.json disemai default JS");
+        tracing::info!(
+            path = %store_path.display(),
+            "{}",
+            i18n::log_text(i18n_log::MAIN_SETTINGS_DEFAULT)
+        );
     }
     tracing::info!(
         path = %store.path().display(),
         keys = store.all().as_object().map(serde_json::Map::len).unwrap_or(0),
         turso = cfg.turso.enabled,
         owner = cfg.owner_numbers.len(),
-        "store dibuka"
+        "{}",
+        i18n::log_text(i18n_log::MAIN_STORE_OPENED)
     );
 
     // PENTING: crate plugin hanya ter-link kalau dirujuk di sini. Rust
@@ -359,9 +380,9 @@ async fn async_main(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>>
         &format!(
             "{} {} · {} {}",
             plugins.len(),
-            ui::f(ui::ABU, "plugin dimuat"),
+            ui::f(ui::ABU, &i18n::log_text(i18n_log::MAIN_PLUGINS_LOADED)),
             kategori,
-            ui::f(ui::ABU, "kategori")
+            ui::f(ui::ABU, &i18n::log_text(i18n_log::MAIN_CATEGORY))
         ),
     );
     for p in plugins {
@@ -460,16 +481,19 @@ fn creds_for_guard(path: &str) -> serde_json::Value {
 async fn tunggu_sinyal() {
     #[cfg(unix)]
     {
-        let mut term = match tokio::signal::unix::signal(
-            tokio::signal::unix::SignalKind::terminate(),
-        ) {
-            Ok(s) => s,
-            Err(e) => {
-                tracing::warn!(error = %e, "SIGTERM tidak bisa dipasang; hanya Ctrl-C yang aktif");
-                let _ = tokio::signal::ctrl_c().await;
-                return;
-            }
-        };
+        let mut term =
+            match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+                Ok(s) => s,
+                Err(e) => {
+                    tracing::warn!(
+                        error = %e,
+                        "{}",
+                        i18n::log_text(i18n_log::MAIN_SIGTERM_FAILED)
+                    );
+                    let _ = tokio::signal::ctrl_c().await;
+                    return;
+                }
+            };
         tokio::select! {
             _ = tokio::signal::ctrl_c() => {}
             _ = term.recv() => {}
@@ -572,16 +596,23 @@ fn hasil_keluar_bot(outcome: &oktz_wa::BotRunOutcome) -> Result<(), String> {
                 detail.push(format!("disconnect={c:?}"));
             }
             let sebab = if detail.is_empty() {
-                "auto-reconnect dimatikan".to_string()
+                i18n::log_text(i18n_log::MAIN_AUTO_RECONNECT_DISABLED).to_string()
             } else {
                 detail.join(", ")
             };
-            Err(format!("sesi WhatsApp berhenti ({sebab})"))
+            Err(i18n::log_fill(
+                i18n_log::MAIN_WA_STOPPED_SEBAB,
+                &[("sebab", &sebab)],
+            ))
         }
-        oktz_wa::BotRunOutcome::Completed(other) => {
-            Err(format!("sesi WhatsApp berhenti ({other:?})"))
-        }
-        other => Err(format!("sesi WhatsApp berhenti tak terduga ({other:?})")),
+        oktz_wa::BotRunOutcome::Completed(other) => Err(i18n::log_fill(
+            i18n_log::MAIN_WA_STOPPED_OTHER,
+            &[("other", &format!("{other:?}"))],
+        )),
+        other => Err(i18n::log_fill(
+            i18n_log::MAIN_WA_STOPPED_UNEXPECTED,
+            &[("other", &format!("{other:?}"))],
+        )),
     }
 }
 
@@ -599,10 +630,14 @@ async fn run(
         data_dir(oktz_core::env::Env::get(DB_DIR_ENV).as_deref()).join("oktz-run.db"),
     ))?;
     let store = oktz_wa::prepare_store(creds, &db).await?;
-    ui::sistem("sesi", ui::CYAN, "sesi dimuat · menyambungkan ke WhatsApp...");
+    ui::sistem(
+        "sesi",
+        ui::CYAN,
+        &i18n::log_text(i18n_log::MAIN_SESSION_LOADED),
+    );
 
     if let Some(p) = settings {
-        tracing::info!(path = %p, "settings dari argumen");
+        tracing::info!(path = %p, "{}", i18n::log_text(i18n_log::MAIN_SETTINGS_ARG));
     }
 
     let awal_rss = oktz_wa::rss::current_kb();
@@ -626,9 +661,12 @@ async fn run(
         ui::sistem(
             "pairing",
             ui::CYAN_TERANG,
-            &format!(
-                "device tersambung · rss {}",
-                ui::f("", &format!("{} kB", oktz_wa::rss::current_kb()))
+            &i18n::log_fill(
+                i18n_log::MAIN_DEVICE_CONNECTED,
+                &[(
+                    "rss",
+                    &ui::f("", &format!("{} kB", oktz_wa::rss::current_kb())),
+                )],
             ),
         );
         // Baris POLOS tanpa warna/escape: deteksi "Running" panel Pterodactyl
@@ -653,12 +691,15 @@ async fn run(
                     ui::sistem(
                         "launcher",
                         ui::KUNING,
-                        &format!(
-                            "selesai · {}",
-                            ui::f(
-                                "",
-                                &format_metrik(awal_rss, oktz_wa::rss::current_kb(), allocated)
-                            )
+                        &i18n::log_fill(
+                            i18n_log::MAIN_FINISHED,
+                            &[(
+                                "metrik",
+                                &ui::f(
+                                    "",
+                                    &format_metrik(awal_rss, oktz_wa::rss::current_kb(), allocated),
+                                ),
+                            )],
                         ),
                     );
                     Ok(())
@@ -674,12 +715,15 @@ async fn run(
             ui::sistem(
                 "launcher",
                 ui::KUNING,
-                &format!(
-                    "selesai · {}",
-                    ui::f(
-                        "",
-                        &format_metrik(awal_rss, oktz_wa::rss::current_kb(), allocated)
-                    )
+                &i18n::log_fill(
+                    i18n_log::MAIN_FINISHED,
+                    &[(
+                        "metrik",
+                        &ui::f(
+                            "",
+                            &format_metrik(awal_rss, oktz_wa::rss::current_kb(), allocated),
+                        ),
+                    )],
                 ),
             );
             metrik.abort();
@@ -1057,7 +1101,10 @@ mod tests {
         )
         .await;
         assert!(
-            matches!(out, AkhirRun::BotBerhenti(oktz_wa::BotRunOutcome::Unobserved)),
+            matches!(
+                out,
+                AkhirRun::BotBerhenti(oktz_wa::BotRunOutcome::Unobserved)
+            ),
             "bot berhenti sendiri tidak boleh membuat run menggantung di tunggu_sinyal"
         );
     }

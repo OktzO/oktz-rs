@@ -3,7 +3,7 @@
 use oktz_plugin_api::{Ctx, Reply, plugin};
 use serde_json::Value;
 
-use crate::primbon::artinama::{display, error_reply, truthy};
+use crate::primbon::artinama::{display, truthy};
 use crate::tools::phisingataubukan::encode_uri_component;
 
 const ENDPOINT: &str = "https://api.siputzx.my.id/api/primbon/tafsirmimpi";
@@ -71,7 +71,7 @@ pub fn tafsirmimpi(ctx: Ctx) -> Reply {
     let gagal = format!("❌ *ɢᴀɢᴀʟ*\n\n> Tidak ditemukan tafsir untuk: {keyword}");
 
     let Ok(resp) = ctx.http.get(&url) else {
-        return Reply::text(error_reply(&ctx.prefix, &ctx.command)).with_reaction("☢");
+        return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     };
     let Some(body) = resp.json() else {
         return Reply::text(gagal).with_reaction("❌");

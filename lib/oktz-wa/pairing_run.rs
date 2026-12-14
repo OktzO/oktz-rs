@@ -15,8 +15,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use oktz_core::i18n::{self, keys::log as i18n_log};
 use serde_json::{Value, json};
-use whatsapp_rust::prelude::{Bot, Client, Event, EventHandler, EventInterest, EventKind, SqliteStore};
+use whatsapp_rust::prelude::{
+    Bot, Client, Event, EventHandler, EventInterest, EventKind, SqliteStore,
+};
 use whatsapp_rust::types::events::LoggedOut;
 
 use crate::bot::ConnectionParams;
@@ -211,7 +214,8 @@ impl FalseLogoutGuard {
                     status,
                     attempt = n,
                     max = FALSE_LOGOUT_RETRIES,
-                    "401 belum dianggap logout — sesi dipertahankan, reconnect setelah grace"
+                    "{}",
+                    i18n::log_text(i18n_log::PAIRING_401_GRACE)
                 );
                 LogoutDecision::Retry
             }
@@ -509,12 +513,12 @@ pub async fn purge_turso_session_state(
     let conn = match t.connect().await {
         Ok(c) => c,
         Err(e) => {
-            tracing::warn!(error = %e, "[turso] purge session_state: koneksi gagal");
+            tracing::warn!(error = %e, "{}", i18n::log_text(i18n_log::PAIRING_TURSO_PURGE_CONNECT_FAILED));
             return Ok(false);
         }
     };
     if let Err(e) = t.ensure_tables(&conn).await {
-        tracing::warn!(error = %e, "[turso] purge session_state: ensure_tables gagal");
+        tracing::warn!(error = %e, "{}", i18n::log_text(i18n_log::PAIRING_TURSO_PURGE_ENSURE_FAILED));
         return Ok(false);
     }
     let Some(st) = t
@@ -538,7 +542,13 @@ pub async fn purge_turso_session_state(
         .await
         .map_err(anyhow::Error::from)?;
     if deleted {
-        tracing::info!("[turso] session_state 'main' dihapus (backup: purged-{now})");
+        tracing::info!(
+            "{}",
+            i18n::log_fill(
+                i18n_log::PAIRING_TURSO_SESSION_DELETED,
+                &[("now", &now.to_string())]
+            )
+        );
     }
     Ok(deleted)
 }
@@ -572,16 +582,14 @@ pub fn purge_handler_gated(
     Arc::new(move |action| match action {
         CloseAction::PurgeSession => {
             if !siap.load(Ordering::Acquire) {
-                tracing::warn!(
-                    "logout dipercaya sebelum koneksi siap; sesi dipertahankan untuk percobaan berikutnya"
-                );
+                tracing::warn!("{}", i18n::log_text(i18n_log::PAIRING_TRUSTED_BEFORE_READY));
                 return;
             }
             let report = purge_session(&plan, now_ms());
             if report.quarantined_store.is_none() && report.quarantined_creds.is_none() {
                 tracing::warn!(
-                    "logout dipercaya tapi tidak ada artefak sesi yang bisa dipurge — \
-                     set {SESSION_DB_ENV} kalau lokasi store tidak ketahu"
+                    "{}",
+                    i18n::log_fill(i18n_log::PAIRING_NO_ARTIFACTS, &[("env", SESSION_DB_ENV)])
                 );
             }
             tracing::info!(
@@ -590,7 +598,8 @@ pub fn purge_handler_gated(
                 sidecars = report.quarantined_sidecars.len(),
                 creds = ?report.quarantined_creds,
                 errors = report.errors.len(),
-                "sesi di-purge setelah logout dipercaya; pair ulang dibutuhkan"
+                "{}",
+                i18n::log_text(i18n_log::PAIRING_PURGED)
             );
             if let Some(t) = &turso {
                 let now = now_ms();
@@ -600,9 +609,11 @@ pub fn purge_handler_gated(
                 match purge_turso_blocking(t, now) {
                     Ok(true) => {}
                     Ok(false) => {
-                        tracing::info!("[turso] session_state main kosong; tidak ada yang dihapus")
+                        tracing::info!("{}", i18n::log_text(i18n_log::PAIRING_TURSO_PURGE_EMPTY))
                     }
-                    Err(e) => tracing::warn!(error = %e, "[turso] hapus session_state gagal"),
+                    Err(e) => {
+                        tracing::warn!(error = %e, "{}", i18n::log_text(i18n_log::PAIRING_TURSO_PURGE_DELETE_FAILED))
+                    }
                 }
             }
             // Penanda logout: launcher memakainya untuk MENOLAK restore Turso
@@ -610,14 +621,14 @@ pub fn purge_handler_gated(
             if let Some(creds) = plan.creds.as_deref()
                 && let Err(e) = std::fs::write(logout_marker_path(creds), now_ms().to_string())
             {
-                tracing::warn!(error = %e, "gagal menulis penanda logout");
+                tracing::warn!(error = %e, "{}", i18n::log_text(i18n_log::PAIRING_MARKER_FAILED));
             }
             if let Some(cb) = &on_trusted {
                 cb();
             }
         }
         other => {
-            tracing::warn!(?other, "aksi logout tanpa purge — state sesi tidak dihapus");
+            tracing::warn!(?other, "{}", i18n::log_text(i18n_log::PAIRING_NO_PURGE));
         }
     })
 }
@@ -671,7 +682,7 @@ fn rearm_after_grace(client: Arc<Client>) {
     client.set_auto_reconnect(true);
     tokio::spawn(async move {
         tokio::time::sleep(std::time::Duration::from_millis(FALSE_LOGOUT_GRACE_MS)).await;
-        tracing::info!("grace habis — menjalankan ulang supervision loop");
+        tracing::info!("{}", i18n::log_text(i18n_log::PAIRING_GRACE_EXPIRED));
         client.run().await;
     });
 }
@@ -719,20 +730,20 @@ impl EventHandler for LogoutGuardHandler {
                 let kerja = move || {
                     let _selesai = SelesaiLogoutGuard(Arc::clone(&guard));
                     let decision = guard.handle_logged_out(&info, now_ms());
-                    tracing::info!(?decision, "logout diproses pairing guard");
+                    tracing::info!(?decision, "{}", i18n::log_text(i18n_log::PAIRING_PROCESSED));
                     match decision {
                         LogoutDecision::Apply(CloseAction::PurgeSession) => {
                             crate::ui::sistem(
                                 "sesi",
                                 crate::ui::MERAH,
-                                "sesi ditolak WhatsApp (401/logout) · kredensial dikarantina untuk pairing ulang",
+                                &i18n::log_text(i18n_log::PAIRING_REJECTED),
                             );
                         }
                         LogoutDecision::Retry => {
                             crate::ui::sistem(
                                 "sesi",
                                 crate::ui::KUNING,
-                                "terima 401 dalam jendela grace · sesi dipertahankan untuk sambung ulang",
+                                &i18n::log_text(i18n_log::PAIRING_RETRY_GRACE),
                             );
                         }
                         _ => {}
@@ -748,7 +759,8 @@ impl EventHandler for LogoutGuardHandler {
                 tracing::error!(
                     reason = ?info.reason,
                     message = ?info.message,
-                    "koneksi WhatsApp ditolak server"
+                    "{}",
+                    i18n::log_text(i18n_log::PAIRING_CONN_REJECTED)
                 );
                 let detail = info
                     .message
@@ -759,38 +771,47 @@ impl EventHandler for LogoutGuardHandler {
                 crate::ui::sistem(
                     "sesi",
                     crate::ui::MERAH,
-                    &format!("koneksi ditolak WhatsApp ({:?}){detail}", info.reason),
+                    &i18n::log_fill(
+                        i18n_log::PAIRING_CONN_REJECTED_DETAIL,
+                        &[
+                            ("reason", &format!("{:?}", info.reason)),
+                            ("detail", &detail),
+                        ],
+                    ),
                 );
             }
             Event::StreamReplaced(_) => {
-                tracing::warn!("sesi digantikan koneksi lain (409 stream replaced)");
+                tracing::warn!("{}", i18n::log_text(i18n_log::PAIRING_STREAM_REPLACED));
                 crate::ui::sistem(
                     "sesi",
                     crate::ui::KUNING,
-                    "sesi digantikan koneksi lain (409 stream replaced)",
+                    &i18n::log_text(i18n_log::PAIRING_STREAM_REPLACED),
                 );
             }
             Event::ClientOutdated(_) => {
-                tracing::error!("versi klien WhatsApp ditolak server (ClientOutdated)");
+                tracing::error!("{}", i18n::log_text(i18n_log::PAIRING_CLIENT_OUTDATED));
                 crate::ui::sistem(
                     "sesi",
                     crate::ui::MERAH,
-                    "versi klien WhatsApp kedaluwarsa (ClientOutdated)",
+                    &i18n::log_text(i18n_log::PAIRING_CLIENT_OUTDATED_UI),
                 );
             }
             Event::TemporaryBan(ban) => {
                 tracing::error!(
                     code = ?ban.code,
                     expire_secs = ban.expire.as_secs(),
-                    "akun terkena ban sementara saat koneksi"
+                    "{}",
+                    i18n::log_text(i18n_log::PAIRING_TEMP_BAN)
                 );
                 crate::ui::sistem(
                     "sesi",
                     crate::ui::MERAH,
-                    &format!(
-                        "akun terkena ban sementara ({:?}, {}s)",
-                        ban.code,
-                        ban.expire.as_secs()
+                    &i18n::log_fill(
+                        i18n_log::PAIRING_TEMP_BAN_UI,
+                        &[
+                            ("code", &format!("{:?}", ban.code)),
+                            ("expire", &ban.expire.as_secs().to_string()),
+                        ],
                     ),
                 );
             }
@@ -1057,13 +1078,13 @@ pub async fn ekspor_creds_ke(params: &ConnectionParams, store: &SqliteStore) {
             }
             Ok(_) => tokio::time::sleep(std::time::Duration::from_millis(300)).await,
             Err(e) => {
-                tracing::warn!(error = %e, "gagal membaca device dari store");
+                tracing::warn!(error = %e, "{}", i18n::log_text(i18n_log::PAIRING_DEVICE_READ_FAILED));
                 return;
             }
         }
     }
     let Some(d) = device else {
-        tracing::warn!("device belum lengkap di store — creds.json tidak diekspor");
+        tracing::warn!("{}", i18n::log_text(i18n_log::PAIRING_DEVICE_INCOMPLETE));
         return;
     };
 
@@ -1071,19 +1092,19 @@ pub async fn ekspor_creds_ke(params: &ConnectionParams, store: &SqliteStore) {
     if let Some(parent) = tujuan.parent()
         && let Err(e) = std::fs::create_dir_all(parent)
     {
-        tracing::warn!(error = %e, path = %parent.display(), "gagal membuat folder creds");
+        tracing::warn!(error = %e, path = %parent.display(), "{}", i18n::log_text(i18n_log::PAIRING_CREDS_DIR_FAILED));
         return;
     }
     match serde_json::to_string_pretty(&doc) {
         Ok(isi) => {
             if let Err(e) = std::fs::write(tujuan, isi) {
-                tracing::warn!(error = %e, path = %tujuan.display(), "gagal menulis creds.json");
+                tracing::warn!(error = %e, path = %tujuan.display(), "{}", i18n::log_text(i18n_log::PAIRING_CREDS_WRITE_FAILED));
                 return;
             }
-            tracing::info!(path = %tujuan.display(), "creds.json diekspor");
+            tracing::info!(path = %tujuan.display(), "{}", i18n::log_text(i18n_log::PAIRING_CREDS_EXPORTED));
         }
         Err(e) => {
-            tracing::warn!(error = %e, "gagal serialize creds.json");
+            tracing::warn!(error = %e, "{}", i18n::log_text(i18n_log::PAIRING_CREDS_SERIALIZE_FAILED));
             return;
         }
     }
@@ -1097,7 +1118,10 @@ pub async fn ekspor_creds_ke(params: &ConnectionParams, store: &SqliteStore) {
         .unwrap_or_default()
         .to_string();
     let Ok(ident) = crate::creds::b64(&pub_b64) else {
-        tracing::warn!("public key creds tidak terbaca — marker ident tidak ditulis");
+        tracing::warn!(
+            "{}",
+            i18n::log_text(i18n_log::PAIRING_CREDS_PUBKEY_UNREADABLE)
+        );
         return;
     };
     let sidik = format!(
@@ -1107,7 +1131,7 @@ pub async fn ekspor_creds_ke(params: &ConnectionParams, store: &SqliteStore) {
     );
     let marker = params.store_path.with_extension("ident");
     if let Err(e) = std::fs::write(&marker, &sidik) {
-        tracing::warn!(error = %e, path = %marker.display(), "gagal menulis marker ident");
+        tracing::warn!(error = %e, path = %marker.display(), "{}", i18n::log_text(i18n_log::PAIRING_CREDS_IDENT_WRITE_FAILED));
     }
 }
 
@@ -1187,7 +1211,10 @@ pub async fn pair_code_session(
     whatsapp_rust::prelude::BotHandle,
 )> {
     let Some(phone) = normalize_pairing_number(phone) else {
-        anyhow::bail!("nomor tidak punya digit: {phone:?}");
+        anyhow::bail!(i18n::log_fill(
+            i18n_log::PAIRING_NO_DIGITS,
+            &[("phone", &format!("{phone:?}"))]
+        ));
     };
 
     let store = fresh_store(&params.store_path).await?;
@@ -1224,10 +1251,15 @@ pub async fn pair_code_session(
     let handle = bot.spawn();
     let client = handle.client();
 
-    // Socket harus siap (belum login) sebelum IQ pairing dikirim.
     if let Err(e) = client.wait_for_socket_ready(SOCKET_TIMEOUT).await {
         tutup_handle_terbatas(handle).await;
-        anyhow::bail!("socket tidak siap dalam {}s: {e}", SOCKET_TIMEOUT.as_secs());
+        anyhow::bail!(i18n::log_fill(
+            i18n_log::PAIRING_SOCKET_TIMEOUT,
+            &[
+                ("timeout", &SOCKET_TIMEOUT.as_secs().to_string()),
+                ("error", &e.to_string())
+            ]
+        ));
     }
 
     let opts = whatsapp_rust::pair_code::PairCodeOptions {
@@ -1244,10 +1276,13 @@ pub async fn pair_code_session(
         Ok(code) => code,
         Err(e) => {
             tutup_handle_terbatas(handle).await;
-            anyhow::bail!("pair_with_code gagal: {e}");
+            anyhow::bail!(i18n::log_fill(
+                i18n_log::PAIRING_PAIR_CODE_FAILED,
+                &[("error", &e.to_string())]
+            ));
         }
     };
-    tracing::info!(code = %crate::observability::redaksi_kode(&code), "pairing code terbit");
+    tracing::info!(code = %crate::observability::redaksi_kode(&code), "{}", i18n::log_text(i18n_log::PAIRING_PAIR_CODE_ISSUED));
 
     Ok((rx, handle))
 }
@@ -1292,23 +1327,22 @@ async fn tunggu_pair_event(
 /// `server` memakai `bad-request` (400) untuk dua hal sekaligus: input yang
 /// benar-benar salah DAN throttle per nomor. Platform di sini sudah dikunci ke
 /// Safari/Mac OS, jadi 400 yang tersisa hampir selalu throttle.
-fn pesan_pairing_ditolak(teks: &str) -> Option<&'static str> {
+fn pesan_pairing_ditolak(teks: &str) -> Option<String> {
     let t = teks.to_ascii_lowercase();
     let throttle = ["rate-overlimit", "429", "bad-request", "400"]
         .iter()
         .any(|k| t.contains(k));
-    throttle.then_some(
-        "kode pairing ditolak WhatsApp (throttle per nomor: rate-overlimit/400). \
-         Tunggu ±1 jam sebelum mencoba lagi — permintaan berturut-turut akan selalu \
-         gagal. Alternatif: pairing via QR (env USE_PAIRING_CODE=false)",
-    )
+    throttle.then(|| i18n::log_text(i18n_log::PAIRING_THROTTLED).to_string())
 }
 
 /// Alur pairing-by-code CLI: pakai kode `OKTZ_PAIRING_CODE`/`OKTZMIAW`, tunggu
 /// konfirmasi dari HP, lalu ekspor creds.
 pub async fn pair_code_flow(db_path: &str, phone: &str, hold_secs: u64) -> anyhow::Result<Value> {
     let Some(phone) = normalize_pairing_number(phone) else {
-        anyhow::bail!("nomor tidak punya digit: {phone:?}");
+        anyhow::bail!(i18n::log_fill(
+            i18n_log::PAIRING_NO_DIGITS,
+            &[("phone", &format!("{phone:?}"))]
+        ));
     };
     let params = params_cli(db_path);
     let kode = match std::env::var("OKTZ_PAIRING_CODE") {
@@ -1332,18 +1366,27 @@ pub async fn pair_code_flow(db_path: &str, phone: &str, hold_secs: u64) -> anyho
     if outcome.as_ref().is_some_and(|v| v["phase"] == "PAIRED") {
         match SqliteStore::open(params.store_path.to_str().unwrap_or_default()).await {
             Ok(store) => ekspor_creds_ke(&params, &store).await,
-            Err(e) => tracing::warn!(error = %e, "gagal membuka store untuk ekspor creds"),
+            Err(e) => {
+                tracing::warn!(error = %e, "{}", i18n::log_text(i18n_log::PAIRING_CREDS_STORE_OPEN_FAILED))
+            }
         }
     }
     tutup_handle_terbatas(handle).await;
 
     match outcome {
         Some(v) if v["phase"] == "PAIRED" => Ok(v),
-        Some(v) => anyhow::bail!(
-            "pairing gagal: {}",
-            v["error"].as_str().unwrap_or("kode tidak dikonfirmasi")
-        ),
-        None => anyhow::bail!("pairing tidak selesai dalam {hold_secs}s (kode tidak dikonfirmasi)"),
+        Some(v) => {
+            let fallback = i18n::log_text(i18n_log::PAIRING_UNCONFIRMED);
+            let err = v["error"].as_str().unwrap_or(&fallback);
+            anyhow::bail!(i18n::log_fill(
+                i18n_log::PAIRING_FAILED_DETAIL,
+                &[("error", err)],
+            ));
+        }
+        None => anyhow::bail!(i18n::log_fill(
+            i18n_log::PAIRING_TIMEOUT_UNCONFIRMED,
+            &[("secs", &hold_secs.to_string())],
+        )),
     }
 }
 
@@ -1421,7 +1464,13 @@ pub async fn pair_qr_flow(db_path: &str, hold_secs: u64) -> anyhow::Result<Value
     let client = handle.client();
     if let Err(e) = client.wait_for_socket_ready(SOCKET_TIMEOUT).await {
         tutup_handle_terbatas(handle).await;
-        anyhow::bail!("socket tidak siap dalam {}s: {e}", SOCKET_TIMEOUT.as_secs());
+        anyhow::bail!(i18n::log_fill(
+            i18n_log::PAIRING_SOCKET_TIMEOUT,
+            &[
+                ("timeout", &SOCKET_TIMEOUT.as_secs().to_string()),
+                ("error", &e.to_string()),
+            ],
+        ));
     }
 
     let outcome = wait_for_pairing(&done_rx, &code_rx, hold_secs).await;
@@ -1432,7 +1481,10 @@ pub async fn pair_qr_flow(db_path: &str, hold_secs: u64) -> anyhow::Result<Value
 
     match outcome {
         Some(v) => Ok(v),
-        None => anyhow::bail!("pairing QR tidak selesai dalam {hold_secs}s"),
+        None => anyhow::bail!(i18n::log_fill(
+            i18n_log::PAIRING_QR_TIMEOUT,
+            &[("secs", &hold_secs.to_string())],
+        )),
     }
 }
 

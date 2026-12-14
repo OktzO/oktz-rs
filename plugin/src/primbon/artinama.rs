@@ -7,12 +7,6 @@ use crate::tools::phisingataubukan::encode_uri_component;
 
 pub(crate) const ENDPOINT: &str = "https://api.siputzx.my.id/api/primbon/artinama";
 
-/// `te(prefix, command, pushName)`.
-/// `Ctx` tidak membawa `pushName`, jadi `{pushName}` jadi `User` seperti di versi awal.
-pub(crate) fn error_reply(prefix: &str, command: &str) -> String {
-    crate::common::error_template_bawaan(prefix, command)
-}
-
 /// `${v}` — interpolasi string literal versi awal. String lewat apa adanya, angka jadi
 /// digit versi awal-nya, field yang tidak ada jadi `"undefined"` — persis yang dicetak
 /// template literal, bukan string kosong.
@@ -70,7 +64,7 @@ pub fn artinama(ctx: Ctx) -> Reply {
     }
 
     let url = format!("{ENDPOINT}?nama={}", encode_uri_component(&nama));
-    let error = error_reply(&ctx.prefix, &ctx.command);
+    let error = crate::common::error_template(&ctx);
 
     let Ok(resp) = ctx.http.get(&url) else {
         return Reply::text(error).with_reaction("☢");

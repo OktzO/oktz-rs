@@ -15,6 +15,7 @@
 
 use std::collections::BTreeMap;
 
+use oktz_core::i18n::{fill, keys::menu as mk};
 use oktz_plugin_api::registry::{
     CardContext, CardHeader, CardList, CardLocation, CardQuote, CardRow, CardSection,
     InteractiveButton, MediaSource,
@@ -138,13 +139,14 @@ fn stiker_fake(ctx: &Ctx) -> Option<MediaSource> {
 }
 
 /// `getTimeGreeting()`, jam Asia/Jakarta.
-fn sapa() -> &'static str {
-    match jakarta_parts(now_ms()).3 {
-        4..=9 => "Selamat Pagi 🌅",
-        10..=14 => "Selamat Siang ☀️",
-        15..=17 => "Selamat Sore 🌇",
-        _ => "Selamat Malam 🌙",
-    }
+fn sapa(ctx: &Ctx) -> String {
+    let (kunci, emoji) = match jakarta_parts(now_ms()).3 {
+        4..=9 => (mk::GREET_MORNING, "🌅"),
+        10..=14 => (mk::GREET_AFTERNOON, "☀️"),
+        15..=17 => (mk::GREET_EVENING, "🌇"),
+        _ => (mk::GREET_NIGHT, "🌙"),
+    };
+    format!("{} {emoji}", ctx.tr(kunci))
 }
 
 /// `formatUptime`.
@@ -171,28 +173,39 @@ fn uptime(detik: u64) -> String {
 }
 
 /// `runtime(seconds)` — "2 Jam 3 Menit 4 Detik".
-fn runtime(detik: u64) -> String {
-    let hari = detik / 86_400;
-    let menit = (detik % 3600) / 60;
-    let sisa = detik % 60;
-    format!("{hari} Jam {menit} Menit {sisa} Detik")
+fn runtime(ctx: &Ctx, detik: u64) -> String {
+    fill(
+        &ctx.tr(mk::RUNTIME),
+        &[
+            ("hours", &(detik / 86_400).to_string()),
+            ("minutes", &((detik % 3600) / 60).to_string()),
+            ("seconds", &(detik % 60).to_string()),
+        ],
+    )
+}
+
+/// Satuan waktu mengikuti bahasa chat dan bentuk tunggal/jamak.
+fn satuan(ctx: &Ctx, n: u64, one: &'static str, many: &'static str) -> String {
+    let unit = oktz_core::i18n::text(&ctx.lang(), if n == 1 { one } else { many });
+    format!("{n} {unit}")
 }
 
 /// `runtimeStr(seconds)` — "2 hari 3 jam 4 menit".
-fn runtime_pendek(detik: u64) -> String {
+fn runtime_pendek(ctx: &Ctx, detik: u64) -> String {
+    use oktz_core::i18n::keys::router as k;
     let hari = detik / 86_400;
     if hari > 0 {
-        return format!("{hari} hari");
+        return satuan(ctx, hari, k::UNIT_DAY, k::UNIT_DAYS);
     }
     let jam = (detik % 86_400) / 3600;
     if jam > 0 {
-        return format!("{jam} jam");
+        return satuan(ctx, jam, k::UNIT_HOUR, k::UNIT_HOURS);
     }
     let menit = (detik % 3600) / 60;
     if menit > 0 {
-        return format!("{menit} menit");
+        return satuan(ctx, menit, k::UNIT_MINUTE, k::UNIT_MINUTES);
     }
-    format!("{} detik", detik % 60)
+    satuan(ctx, detik % 60, k::UNIT_SECOND, k::UNIT_SECONDS)
 }
 
 /// Kategori yang punya plugin, urut seperti versi awal. `owner` hanya untuk owner.
@@ -291,46 +304,31 @@ fn build_menu_text(ctx: &Ctx) -> String {
         bot.bot.version.as_str()
     };
     let peran = if ctx.is_owner {
-        "Owner"
+        ctx.tr(mk::ROLE_OWNER).to_string()
     } else if ctx.is_premium {
-        "Premium"
+        ctx.tr(mk::ROLE_PREMIUM).to_string()
     } else {
-        "User"
+        ctx.tr(mk::ROLE_USER).to_string()
     };
 
-    let mut t = format!("{}\n\n", sapa());
-    t.push_str(&format!("      {push}\n\n"));
-    t.push_str("Halo Kawan 🌱\n");
-    t.push_str(&format!(
-        "Perkenalkan aku {nama_bot}, buatan {pengembang} Saya siap membantu\n"
+    let mut t = format!("{}\n\n", sapa(ctx));
+    t.push_str(&fill(
+        &ctx.tr(mk::PLAIN_BODY),
+        &[
+            ("push", push),
+            ("bot", nama_bot),
+            ("dev", pengembang),
+            ("role", &peran),
+            ("number", nomor),
+            ("time", &format!("{}:{}", pad2(jam), pad2(menit))),
+            ("version", versi),
+            ("uptime", &uptime(ctx.uptime_secs)),
+        ],
     ));
-    t.push_str("kebutuhanmu, mulai dari download\n");
-    t.push_str("video, main game, tanya jawab, nyari\n");
-    t.push_str("info/sesuatu, bikin sticker, dan lain-lain.\n\n");
-
-    t.push_str("    ᯓ INFO USER\n");
-    t.push_str(&format!("╭   • Nama : {push}\n"));
-    t.push_str(&format!("┆   • Status : {peran}\n"));
-    t.push_str("┆   • Mode : PUBLIC\n");
-    t.push_str(&format!("┆   • Nomor : {nomor}\n"));
-    t.push_str(&format!(
-        "┆   • Waktu : {}:{} WIB\n",
-        pad2(jam),
-        pad2(menit)
-    ));
-    t.push_str("╰➤------------------------------\n");
-
-    t.push_str("    ᯓ INFO BOT\n");
-    t.push_str(&format!("╭  • Name : {nama_bot}\n"));
-    t.push_str(&format!("┆  • Author : {pengembang}\n"));
-    t.push_str(&format!("┆  • Versi : {versi}\n"));
-    t.push_str("┆  • Type script : Multi-Device\n");
-    t.push_str(&format!("┆  • Uptime : {}\n", uptime(ctx.uptime_secs)));
-    t.push_str("╰➤------------------------------\n");
 
     let daftar = kategori(ctx);
     if !daftar.is_empty() {
-        t.push_str(" ✦ DAFTAR MENU ✦\n");
+        t.push_str(&ctx.tr(mk::PLAIN_MENU_HEADER));
         for (i, (cat, _)) in daftar.iter().enumerate() {
             let awalan = if i == 0 { "╭   •" } else { "┆   •" };
             t.push_str(&format!("{awalan} {pref}menucat {cat} {}\n", emoji(cat)));
@@ -344,7 +342,7 @@ fn build_menu_text(ctx: &Ctx) -> String {
 fn kutipan_kontak(ctx: &Ctx) -> CardQuote {
     let nomor = ctx.sender.split('@').next().unwrap_or(&ctx.sender);
     CardQuote::Contact {
-        display_name: format!("🍂 Yth. {}", ctx.push_name),
+        display_name: fill(&ctx.tr(mk::CONTACT_DISPLAY), &[("name", &ctx.push_name)]),
         vcard: format!(
             "BEGIN:VCARD\nVERSION:3.0\nN:XL;ttname,;;;\nFN:ttname\nitem1.TEL;waid={nomor}:{nomor}\nitem1.X-ABLabel:Ponsel\nEND:VCARD"
         ),
@@ -369,21 +367,22 @@ fn thumbnail(ctx: &Ctx, nama: &str) -> Option<Vec<u8>> {
 pub(crate) fn cuaca(ctx: &Ctx, kota: &str) -> String {
     let kode = |c: i64| -> &'static str {
         match c {
-            0 => "☀️ Cerah",
-            1 => "🌤️ Cerah Berawan",
-            2 => "⛅ Berawan",
-            3 => "☁️ Mendung",
-            45 => "🌫️ Berkabut",
-            48 => "🌫️ Kabut Tebal",
-            51 => "🌦️ Gerimis",
-            61 => "🌧️ Hujan Ringan",
-            63 => "🌧️ Hujan",
-            65 => "⛈️ Hujan Lebat",
-            80 => "🌦️ Hujan Lokal",
-            95 => "⛈️ Badai Petir",
-            _ => "🌍 Tidak diketahui",
+            0 => mk::WEATHER_CLEAR,
+            1 => mk::WEATHER_PARTLY_CLOUDY,
+            2 => mk::WEATHER_CLOUDY,
+            3 => mk::WEATHER_OVERCAST,
+            45 => mk::WEATHER_FOG,
+            48 => mk::WEATHER_THICK_FOG,
+            51 => mk::WEATHER_DRIZZLE,
+            61 => mk::WEATHER_LIGHT_RAIN,
+            63 => mk::WEATHER_RAIN,
+            65 => mk::WEATHER_HEAVY_RAIN,
+            80 => mk::WEATHER_LOCAL_RAIN,
+            95 => mk::WEATHER_THUNDER,
+            _ => mk::WEATHER_UNKNOWN,
         }
     };
+    let gagal = || ctx.tr(mk::WEATHER_UNAVAILABLE).to_string();
     let geo = ctx
         .http
         .get(&format!(
@@ -392,24 +391,24 @@ pub(crate) fn cuaca(ctx: &Ctx, kota: &str) -> String {
         ))
         .ok();
     let Some(geo) = geo else {
-        return "Cuaca tidak tersedia".to_string();
+        return gagal();
     };
     let Some(geo) = geo.json() else {
-        return "Cuaca tidak tersedia".to_string();
+        return gagal();
     };
     let Some(loc) = geo
         .get("results")
         .and_then(|r| r.get(0))
         .filter(|l| !l.is_null())
     else {
-        return "Cuaca tidak tersedia".to_string();
+        return gagal();
     };
     let (lat, lon) = match (
         loc.get("latitude").and_then(|v| v.as_f64()),
         loc.get("longitude").and_then(|v| v.as_f64()),
     ) {
         (Some(a), Some(b)) => (a, b),
-        _ => return "Cuaca tidak tersedia".to_string(),
+        _ => return gagal(),
     };
     let forecast = ctx
         .http
@@ -418,13 +417,13 @@ pub(crate) fn cuaca(ctx: &Ctx, kota: &str) -> String {
         ))
         .ok();
     let Some(forecast) = forecast else {
-        return "Cuaca tidak tersedia".to_string();
+        return gagal();
     };
     let Some(forecast) = forecast.json() else {
-        return "Cuaca tidak tersedia".to_string();
+        return gagal();
     };
     let Some(current) = forecast.get("current") else {
-        return "Cuaca tidak tersedia".to_string();
+        return gagal();
     };
     let suhu = current
         .get("temperature_2m")
@@ -436,7 +435,7 @@ pub(crate) fn cuaca(ctx: &Ctx, kota: &str) -> String {
         .and_then(|v| v.as_i64())
         .unwrap_or_default();
     let nama_lokasi = loc.get("name").and_then(|v| v.as_str()).unwrap_or(kota);
-    format!("{} | 🌡️ {suhu}°C\n📍 {nama_lokasi}", kode(code))
+    format!("{} | 🌡️ {suhu}°C\n📍 {nama_lokasi}", ctx.tr(kode(code)))
 }
 
 /// `messageParamsJson` varian 4/5/6.
@@ -515,42 +514,37 @@ fn varian_1(ctx: &Ctx) -> Reply {
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
     let member = if ctx.is_owner {
-        "Bukan, tapi Owner"
+        ctx.tr(mk::MEMBER_OWNER).to_string()
     } else if ctx.is_premium {
-        "Bukan, tapi Premium"
+        ctx.tr(mk::MEMBER_PREMIUM).to_string()
     } else {
-        "Iyapp"
+        ctx.tr(mk::MEMBER_USER).to_string()
+    };
+    let terdaftar = if terdaftar {
+        ctx.tr(mk::REGISTERED_YES).to_string()
+    } else {
+        ctx.tr(mk::REGISTERED_NO).to_string()
     };
 
-    let footer = format!(
-        "Hai @{push} 👋\n            \n🌿 Selamat datang di assistant {}\n\n\
-╭┈┈⫹⫺ *INFORMASI BOT* ⫹⫺┈┈╮\n\
-│ ◈ *Nama Bot* : *{}*\n\
-│ ◈ *Versi* : *{}*  \n\
-│ ◈ *Pengembang* : *{}*  \n\
-│ ◈ *Pustaka*: `foto-baileys`\n\
-╰┈┈┈┈┈┈┈┈\n\n\
-╭┈┈⫹⫺ *INFORMASI PENGGUNA* ⫹⫺┈┈╮\n\
-│ ◈ *Nama* : *{push}*\n\
-│ ◈ *Member?* : *{member}*\n\
-│ ◈ *Level* : *{level}*\n\
-│ ◈ *Exp* : *{exp}* \n\
-│ ◈ *Energi* : *{energy}*\n\
-│ ◈ *Koin* : *{koin}*\n\
-│ ◈ *Register* : *{}*\n\
-│ ◈ *Energi* : *{energy}*\n\
-╰┈┈┈┈┈┈┈┈\n\n\
-Tekan tombol dibawah untuk info lebih lanjut dan untuk memilih kategori\n",
-        bot.bot.name,
-        bot.bot.name,
-        bot.bot.version,
-        bot.bot.developer,
-        if terdaftar { "Sudah" } else { "Belum" },
+    let footer = fill(
+        &ctx.tr(mk::V1_FOOTER),
+        &[
+            ("push", push),
+            ("bot", &bot.bot.name),
+            ("version", &bot.bot.version),
+            ("dev", &bot.bot.developer),
+            ("member", &member),
+            ("level", &level.to_string()),
+            ("exp", &exp.to_string()),
+            ("energy", &energy.to_string()),
+            ("coin", &koin.to_string()),
+            ("registered", &terdaftar),
+        ],
     );
 
     let pref = prefix(ctx);
     let daftar = kategori_perintah(ctx);
-    let baris = CardSection::new("Berikut adalah pilihan nya").rows(
+    let baris = CardSection::new(ctx.tr(mk::V1_SECTION).to_string()).rows(
         daftar
             .iter()
             .map(|(cat, cmds)| {
@@ -558,36 +552,38 @@ Tekan tombol dibawah untuk info lebih lanjut dan untuk memilih kategori\n",
                     format!("{} {}", emoji(cat), mono_upper_bold(cat)),
                     format!("{pref}menucat {cat}"),
                 )
-                .description(format!("Command ini memiliki  ({}) Perintah", cmds.len()))
+                .description(fill(
+                    &ctx.tr(mk::V1_ROW_DESC),
+                    &[("count", &cmds.len().to_string())],
+                ))
             })
             .collect::<Vec<_>>(),
     );
-    let lainnya = CardSection::new("Berikut adalah pilihan nya")
+    let lainnya = CardSection::new(ctx.tr(mk::V1_SECTION).to_string())
+        .row(
+            CardRow::new(ctx.tr(mk::V1_ALL_TITLE).to_string(), format!("{pref}sc"))
+                .description(ctx.tr(mk::V1_ALL_DESC).to_string()),
+        )
+        .row(
+            CardRow::new(ctx.tr(mk::V1_COPY_TITLE).to_string(), format!("{pref}sc"))
+                .description(ctx.tr(mk::V1_COPY_DESC).to_string()),
+        )
         .row(
             CardRow::new(
-                "🍔 Lihat semua menu yang ada di bot ini",
-                format!("{pref}sc"),
+                ctx.tr(mk::V1_OWNER_TITLE).to_string(),
+                format!("{pref}owner"),
             )
-            .description("Silahkan tap lalu kirim"),
-        )
-        .row(
-            CardRow::new("🥰 Kamu mau samaan kayak bot ini?", format!("{pref}sc")).description(
-                "Silahkan tap lalu kirim, nanti bot akan mengirimkan sebuah link download",
-            ),
-        )
-        .row(
-            CardRow::new("🌾 Siapakah owner dari bot ini?", format!("{pref}owner"))
-                .description("Tap dan klik kirim untuk melanjutkan"),
+            .description(ctx.tr(mk::V1_OWNER_DESC).to_string()),
         );
 
     Reply::interactive("")
         .with_footer(footer)
         .with_header(header_foto(ctx))
         .with_button_card(InteractiveButton::select(
-            &CardList::new("🍃 Menu Utama", [baris]).icon("DEFAULT"),
+            &CardList::new(ctx.tr(mk::V1_LIST_MAIN).to_string(), [baris]).icon("DEFAULT"),
         ))
         .with_button_card(InteractiveButton::select(
-            &CardList::new("Selengkapnya", [lainnya]).icon("REVIEW"),
+            &CardList::new(ctx.tr(mk::V1_LIST_MORE).to_string(), [lainnya]).icon("REVIEW"),
         ))
         .with_context(
             CardContext::new()
@@ -615,11 +611,11 @@ fn varian_2(ctx: &Ctx) -> Reply {
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
     let peran = if ctx.is_owner {
-        "🔥 Owner"
+        ctx.tr(mk::ROLE_OWNER_BADGE).to_string()
     } else if ctx.is_premium {
-        "👑 Premium"
+        ctx.tr(mk::ROLE_PREMIUM_BADGE).to_string()
     } else {
-        "😊 User"
+        ctx.tr(mk::ROLE_USER_BADGE).to_string()
     };
 
     let mut daftar = String::new();
@@ -631,30 +627,42 @@ fn varian_2(ctx: &Ctx) -> Reply {
         daftar.push_str("╰─⬣\n\n");
     }
 
+    let terdaftar = if terdaftar {
+        ctx.tr(mk::REGISTERED_YES).to_string()
+    } else {
+        ctx.tr(mk::REGISTERED_NO).to_string()
+    };
     let body = format!(
-        "🥞 *Hello Brother*\n\nWelcome to {}, Our bot will help you\n\n\
-🍅 *BOT INFORMATION*\n> 🤖 *Name*: {}\n> ⚙️ *Version*: {}\n> 👨‍💻 *Developer*: {}\n> 🧩 *Library*: `OnigiS`\n\n\
-🍅 *USER INFORMATION*\n> 🧑 *Name*: {}\n> 🥐 *Role*: {peran}\n> 🧀 *Level*: {level}\n> 🍗 *Exp*: {exp}\n> 🍩 *Energi*: {energy}\n> 🎏 *Koin*: {koin}\n> 🍬 *Register*: {}\n\n{}{daftar}",
-        bot.bot.name,
-        bot.bot.name,
-        bot.bot.version,
-        bot.bot.developer,
-        ctx.push_name,
-        if terdaftar { "Sudah" } else { "Belum" },
+        "{}{}{daftar}",
+        fill(
+            &ctx.tr(mk::V2_BODY),
+            &[
+                ("bot", &bot.bot.name),
+                ("version", &bot.bot.version),
+                ("dev", &bot.bot.developer),
+                ("name", &ctx.push_name),
+                ("role", &peran),
+                ("level", &level.to_string()),
+                ("exp", &exp.to_string()),
+                ("energy", &energy.to_string()),
+                ("coin", &koin.to_string()),
+                ("registered", &terdaftar),
+            ],
+        ),
         readmore(),
     );
 
     let owner = bot.owner.number.first().cloned().unwrap_or_default();
     Reply::interactive(body)
-        .with_footer("Pilih tombol dibawah untuk info lebih lanjut")
+        .with_footer(ctx.tr(mk::V2_FOOTER).to_string())
         .with_header(header_foto(ctx))
         .with_button_card(InteractiveButton::url_merchant(
-            "🍫 Owner Kami",
+            ctx.tr(mk::V2_OWNER_BUTTON).to_string(),
             format!("https://wa.me/{owner}"),
             format!("https://wa.me/{owner}"),
         ))
         .with_button_card(InteractiveButton::quick_reply(
-            "🍛 Dapatkan Script ( Gratis )",
+            ctx.tr(mk::V2_SCRIPT_BUTTON).to_string(),
             format!("{pref}sc"),
         ))
         .with_context(CardContext::new().mention(ctx.sender.clone()))
@@ -679,30 +687,39 @@ fn varian_3(ctx: &Ctx) -> Reply {
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
     let peran = if ctx.is_owner {
-        "🔥 Owner"
+        ctx.tr(mk::ROLE_OWNER_BADGE).to_string()
     } else if ctx.is_premium {
-        "👑 Premium"
+        ctx.tr(mk::ROLE_PREMIUM_BADGE).to_string()
     } else {
-        "😊 User"
+        ctx.tr(mk::ROLE_USER_BADGE).to_string()
+    };
+    let terdaftar = if terdaftar {
+        ctx.tr(mk::REGISTERED_YES).to_string()
+    } else {
+        ctx.tr(mk::REGISTERED_NO).to_string()
     };
 
-    let body = format!(
-        "🥞 *Hello Brother* {}\n\nWelcome to {}, Our bot will help you\n\n\
-🍅 *BOT INFORMATION*\n> 🤖 *Name*: {}\n> ⚙️ *Version*: {}\n> 👨‍💻 *Developer*: {}\n> 🧩 *Library*: `OnigiS`\n\n\
-🍅 *USER INFORMATION*\n> 🧑 *Name*: {}\n> 🥐 *Role*: {peran}\n> 🧀 *Level*: {level}\n> 🍗 *Exp*: {exp}\n> 🍩 *Energi*: {energy}\n> 🎏 *Koin*: {koin}\n> 🍬 *Register*: {}",
-        sapa(),
-        bot.bot.name,
-        bot.bot.name,
-        bot.bot.version,
-        bot.bot.developer,
-        ctx.push_name,
-        if terdaftar { "Sudah" } else { "Belum" },
+    let body = fill(
+        &ctx.tr(mk::V3_BODY),
+        &[
+            ("greet", &sapa(ctx)),
+            ("bot", &bot.bot.name),
+            ("version", &bot.bot.version),
+            ("dev", &bot.bot.developer),
+            ("name", &ctx.push_name),
+            ("role", &peran),
+            ("level", &level.to_string()),
+            ("exp", &exp.to_string()),
+            ("energy", &energy.to_string()),
+            ("coin", &koin.to_string()),
+            ("registered", &terdaftar),
+        ],
     );
 
     let daftar = kategori_perintah(ctx);
-    let baris = CardSection::new(format!(
-        "Berikut adalah pilihan nya ({} kategori)",
-        daftar.len()
+    let baris = CardSection::new(fill(
+        &ctx.tr(mk::V3_SECTION),
+        &[("count", &daftar.len().to_string())],
     ))
     .rows(
         daftar
@@ -712,24 +729,27 @@ fn varian_3(ctx: &Ctx) -> Reply {
                     format!("{} {cat}", emoji(cat)),
                     format!("{pref}menucat {cat}"),
                 )
-                .description(format!("{} command", cmds.len()))
+                .description(fill(
+                    &ctx.tr(mk::V3_ROW_DESC),
+                    &[("count", &cmds.len().to_string())],
+                ))
             })
             .collect::<Vec<_>>(),
     );
 
     let cuaca = cuaca(ctx, "Merangin");
     Reply::interactive(body)
-        .with_footer("🍔 Silahkan pilih dari salah satu tombol di bawah")
+        .with_footer(ctx.tr(mk::V3_FOOTER).to_string())
         .with_header(header_foto_subtitle(ctx, &bot.bot.name))
         .with_button_card(InteractiveButton::select(
-            &CardList::new("🍃 List Menu", [baris]).icon("DEFAULT"),
+            &CardList::new(ctx.tr(mk::V3_LIST_TITLE).to_string(), [baris]).icon("DEFAULT"),
         ))
         .with_button_card(InteractiveButton::quick_reply(
-            "🧀 Owner",
+            ctx.tr(mk::BTN_OWNER).to_string(),
             format!("{pref}owner"),
         ))
         .with_button_card(InteractiveButton::quick_reply(
-            "💐 Allmenu",
+            ctx.tr(mk::BTN_ALLMENU).to_string(),
             format!("{pref}allmenu"),
         ))
         .with_context(
@@ -748,22 +768,20 @@ fn varian_3(ctx: &Ctx) -> Reply {
 fn varian_4(ctx: &Ctx) -> Reply {
     let bot = ctx.config();
     let pref = prefix(ctx);
-    let body = format!(
-        "*{} {}, 𝘔𝘺 𝘯𝘢𝘮𝘦 𝘪𝘴 {}.\n\n\
-  🏔 𝘐 𝘊𝘢𝘯 𝘩𝘦𝘳𝘱 𝘺𝘰𝘶 𝘸𝘪𝘵𝘩 𝘴𝘦𝘷𝘦𝘳𝘢𝘯 𝘵𝘩𝘪𝘯𝘨𝘴 𝘸𝘪𝘵𝘪𝘯 𝘞𝘩𝘢𝘵𝘈𝘱𝘱. 𝘈𝘯𝘥 𝘐 𝘢𝘮 𝘈𝘳𝘮𝘦𝘥 𝘢 *𝘑𝘢𝘷𝘢𝘴𝘤𝘳𝘪𝘱𝘵* 𝘗𝘳𝘰𝘨𝘳𝘢𝘮 𝘈𝘴𝘴𝘦𝘮𝘣𝘭𝘦𝘥 𝘣𝘺 𝘮𝘺 𝘤𝘳𝘦𝘢𝘵𝘰𝘳.\n\n\
-`INFORMATION BOT`\n> 🍛 *Creator*: {}\n> 🥞 *Name*: {}\n> 🥩 *Version*: {}\n> 🍂 *Type*: `Plugin x Cases`\n> 🦴 *Mode*: *🍕 Unlock for everyone*\n\n\
-Enjoy your use brother.",
-        sapa(),
-        ctx.push_name,
-        bot.bot.name,
-        bot.bot.developer,
-        bot.bot.name,
-        bot.bot.version,
+    let body = fill(
+        &ctx.tr(mk::V4_BODY),
+        &[
+            ("greet", &sapa(ctx)),
+            ("name", &ctx.push_name),
+            ("bot", &bot.bot.name),
+            ("dev", &bot.bot.developer),
+            ("version", &bot.bot.version),
+        ],
     );
 
     let daftar = kategori_perintah(ctx);
     let mut tombol = vec![InteractiveButton::url_merchant(
-        "🧀 Visit My Creator",
+        ctx.tr(mk::V4_CREATOR_BUTTON).to_string(),
         format!(
             "https://wa.me/{}",
             bot.owner.number.first().cloned().unwrap_or_default()
@@ -774,24 +792,32 @@ Enjoy your use brother.",
         ),
     )];
     for (cat, cmds) in &daftar {
-        let baris = CardSection::new("Please select the command")
+        let baris = CardSection::new(ctx.tr(mk::V4_SECTION).to_string())
             .highlight_label(bot.bot.name.clone())
             .rows(
                 cmds.iter()
                     .enumerate()
                     .map(|(i, cmd)| {
                         CardRow::new(format!("{} {cmd}", i + 1), format!("{pref}{cmd}"))
-                            .description("Select this command?")
+                            .description(ctx.tr(mk::V4_ROW_DESC).to_string())
                     })
                     .collect::<Vec<_>>(),
             );
         tombol.push(InteractiveButton::select(
-            &CardList::new(format!("{} {cat} Menu", emoji(cat)), [baris]).icon("REVIEW"),
+            &CardList::new(
+                format!(
+                    "{} {}",
+                    emoji(cat),
+                    fill(&ctx.tr(mk::V4_LIST_TITLE), &[("cat", cat)])
+                ),
+                [baris],
+            )
+            .icon("REVIEW"),
         ));
     }
 
     Reply::interactive(body)
-        .with_footer("Please select the button in below")
+        .with_footer(ctx.tr(mk::FOOTER_SELECT).to_string())
         .with_header(header_video(ctx))
         .with_message_params(params_bottom_sheet())
         .with_buttons(tombol)
@@ -815,39 +841,42 @@ fn varian_5(ctx: &Ctx) -> Reply {
     let bot = ctx.config();
     let pref = prefix(ctx);
     let status = if ctx.is_premium {
-        "💎 Premium"
+        ctx.tr(mk::STATUS_PREMIUM_BADGE).to_string()
     } else if ctx.is_owner {
-        "👑 Owner"
+        ctx.tr(mk::STATUS_OWNER_BADGE).to_string()
     } else {
-        "🏷️ Free"
+        ctx.tr(mk::STATUS_FREE_BADGE).to_string()
     };
-    let body = format!(
-        "🍟 Hai *{}* \n                   \n\
-_i am an automated system (WhatsApp bot) that can help to do something search and get data / information only through WhatsApp._\n\n\
-*`乂 I N F O - B O T`*\n┌ ◦ Name : {}\n│ ◦ Author : @{}\n│ ◦ Type Script : Case x Plugins\n│ ◦ Uptime : {}\n└ ◦ Versi : {}\n\n\
-*`乂 I N F O - U S E R`*\n┌ ◦ Nama : {}\n│ ◦ Status : {status}\n│ ◦ Mode : Bisa digunakan semua\n│ ◦ Nomor : @{}\n└ ◦ {}\n",
-        ctx.push_name,
-        bot.bot.name,
-        bot.bot.developer,
-        runtime(ctx.uptime_secs),
-        bot.bot.version,
-        ctx.push_name,
-        ctx.sender.split('@').next().unwrap_or(&ctx.sender),
-        sapa(),
+    let greet = sapa(ctx);
+    let body = fill(
+        &ctx.tr(mk::V5_BODY),
+        &[
+            ("name", &ctx.push_name),
+            ("bot", &bot.bot.name),
+            ("dev", &bot.bot.developer),
+            ("runtime", &runtime(ctx, ctx.uptime_secs)),
+            ("version", &bot.bot.version),
+            ("status", &status),
+            (
+                "number",
+                ctx.sender.split('@').next().unwrap_or(&ctx.sender),
+            ),
+            ("greet", &greet),
+        ],
     );
 
     let cuaca = cuaca(ctx, "Jakarta");
     Reply::interactive(body)
-        .with_footer("Please select the button in below")
+        .with_footer(ctx.tr(mk::FOOTER_SELECT).to_string())
         .with_header(header_video(ctx))
-        .with_message_params(params_offer(sapa()))
+        .with_message_params(params_offer(&greet))
         .with_button_card(InteractiveButton::empty(""))
         .with_button_card(InteractiveButton::quick_reply(
-            "𐔌 Allmenu  𐦯",
+            ctx.tr(mk::BTN_ALLMENU_DECO).to_string(),
             format!("{pref}allmenu"),
         ))
         .with_button_card(InteractiveButton::quick_reply(
-            "𐔌 Peraturan  𐦯",
+            ctx.tr(mk::BTN_RULES_DECO).to_string(),
             format!("{pref}rules"),
         ))
         .with_context(
@@ -877,14 +906,14 @@ fn varian_6(ctx: &Ctx) -> Reply {
             address: Some(cuaca),
             thumbnail: thumbnail(ctx, "foto"),
         }))
-        .with_message_params(params_offer(sapa()))
+        .with_message_params(params_offer(&sapa(ctx)))
         .with_button_card(InteractiveButton::empty(""))
         .with_button_card(InteractiveButton::quick_reply(
-            "𐔌 Allmenu  𐦯",
+            ctx.tr(mk::BTN_ALLMENU_DECO).to_string(),
             format!("{pref}allmenu"),
         ))
         .with_button_card(InteractiveButton::quick_reply(
-            "𐔌 Peraturan  𐦯",
+            ctx.tr(mk::BTN_RULES_DECO).to_string(),
             format!("{pref}rules"),
         ))
         .with_context(
@@ -903,32 +932,57 @@ fn varian_7(ctx: &Ctx) -> Reply {
         .user_field("limit")
         .and_then(|v| v.as_i64())
         .map(|l| l.to_string())
-        .unwrap_or_else(|| "unlimited".to_string());
-    let status = if ctx.is_premium { "premium" } else { "free" };
-    let role = if ctx.is_owner { "owner" } else { "user" };
+        .unwrap_or_else(|| ctx.tr(mk::LIMIT_UNLIMITED).to_string());
+    let status = if ctx.is_premium {
+        ctx.tr(mk::V7_STATUS_PREMIUM)
+    } else {
+        ctx.tr(mk::V7_STATUS_FREE)
+    };
+    let role = if ctx.is_owner {
+        ctx.tr(mk::V7_ROLE_OWNER)
+    } else {
+        ctx.tr(mk::V7_ROLE_USER)
+    };
 
-    let mut body = format!(
-        "Hey, *{}*! ✨\n\nI'm {}, your intelligent assistant powered by {}. Whether you need information, entertainment, or utilities, I'm always ready to help.\n\n",
-        ctx.push_name, bot.bot.name, bot.bot.developer
+    let mut body = fill(
+        &ctx.tr(mk::V7_INTRO),
+        &[
+            ("name", &ctx.push_name),
+            ("bot", &bot.bot.name),
+            ("dev", &bot.bot.developer),
+        ],
     );
-    body.push_str(&format!(
-        "╭╮ `✯ {}`\n││  name : {}\n││  mode : public\n││  prefix : `{pref}`\n││  runtime : {}\n╰╯\n",
-        mono_upper_bold("BOT DETAIL"),
-        bot.bot.name,
-        runtime_pendek(ctx.uptime_secs)
+    body.push_str(&fill(
+        &ctx.tr(mk::V7_BOT_DETAIL),
+        &[
+            ("title", &mono_upper_bold(&ctx.tr(mk::V7_BOT_HEADER))),
+            ("bot", &bot.bot.name),
+            ("prefix", pref),
+            ("runtime", &runtime_pendek(ctx, ctx.uptime_secs)),
+        ],
     ));
-    body.push_str(&format!(
-        "╭╮ `❀ {}`\n││  name : _{}_\n││  status : {status}\n││  role : {role}\n││  energi : {limit}\n╰╯\n",
-        mono_upper_bold("USER DETAIL"),
-        ctx.push_name
+    body.push_str(&fill(
+        &ctx.tr(mk::V7_USER_DETAIL),
+        &[
+            ("title", &mono_upper_bold(&ctx.tr(mk::V7_USER_HEADER))),
+            ("name", &ctx.push_name),
+            ("status", &status),
+            ("role", &role),
+            ("limit", &limit),
+        ],
     ));
     body.push_str(&readmore());
-    body.push_str(&format!("╭╮ `✧ {}`\n", mono_upper_bold("MENU CATEGORY")));
+    body.push_str(&format!(
+        "╭╮ `✧ {}`\n",
+        mono_upper_bold(&ctx.tr(mk::V7_MENU_HEADER))
+    ));
     for (cat, cmds) in kategori_perintah(ctx) {
-        body.push_str(&format!(
-            "││  ▸ {} : {} fitur\n",
-            cat.to_lowercase(),
-            cmds.len()
+        body.push_str(&fill(
+            &ctx.tr(mk::V7_CATEGORY_LINE),
+            &[
+                ("cat", &cat.to_lowercase()),
+                ("count", &cmds.len().to_string()),
+            ],
         ));
     }
     body.push_str("╰╯");
@@ -941,12 +995,10 @@ fn varian_7(ctx: &Ctx) -> Reply {
         konteks = konteks.quote(CardQuote::Sticker { source: stiker });
     }
     let kartu = Reply::interactive(body)
-        .with_footer(format!(
-            "Use: {pref}menucat <category>\n\nIf you have any questions, please contact the owner."
-        ))
+        .with_footer(fill(&ctx.tr(mk::V7_FOOTER), &[("prefix", pref)]))
         .with_header(header_video(ctx))
         .with_button_card(InteractiveButton::url_merchant(
-            "🥐 Contact Owner",
+            ctx.tr(mk::V7_CONTACT_BUTTON).to_string(),
             format!("http://wa.me/{owner}"),
             format!("http://wa.me/{owner}"),
         ))
@@ -967,19 +1019,19 @@ fn varian_8(ctx: &Ctx) -> Reply {
         .and_then(|v| v.as_i64())
         .unwrap_or(1);
     let rank = match level {
-        10..=19 => "⭐ Elite",
-        20..=39 => "🎖️ Master",
-        40..=59 => "💪 Grandmaster",
-        60..=79 => "💜 Epic",
-        80..=99 => "⚔️ Legend",
-        _ => "🛡️ Warrior",
+        10..=19 => ctx.tr(mk::RANK_ELITE),
+        20..=39 => ctx.tr(mk::RANK_MASTER),
+        40..=59 => ctx.tr(mk::RANK_GRANDMASTER),
+        60..=79 => ctx.tr(mk::RANK_EPIC),
+        80..=99 => ctx.tr(mk::RANK_LEGEND),
+        _ => ctx.tr(mk::RANK_WARRIOR),
     };
     let jabatan = if ctx.is_owner {
-        "[ Owner ]"
+        ctx.tr(mk::V8_ROLE_OWNER)
     } else if ctx.is_premium {
-        "[ Premium ]"
+        ctx.tr(mk::V8_ROLE_PREMIUM)
     } else {
-        "[ User ]"
+        ctx.tr(mk::V8_ROLE_USER)
     };
     let koin = ctx.user_field("koin").and_then(|v| v.as_i64()).unwrap_or(0);
     let exp = ctx.user_field("exp").and_then(|v| v.as_i64()).unwrap_or(0);
@@ -988,24 +1040,31 @@ fn varian_8(ctx: &Ctx) -> Reply {
         .and_then(|v| v.as_i64())
         .unwrap_or(0);
 
-    let mut body = format!(
-        "*YOUR STATUS*\n❑ Role: {jabatan}\n❑ Rank: {rank}\n❑ Level: {level}\n❑ Coin: {koin}\n❑ Exp: {exp}\n❑ Energy: unlimited\n\n\
-Hello, my friend *\"{}\"*!\nHow are you today? You're feeling well, right?\n\nYou've been online for *{hari} days*\n\n",
-        ctx.push_name
+    let mut body = fill(
+        &ctx.tr(mk::V8_BODY),
+        &[
+            ("role", &jabatan),
+            ("rank", &rank),
+            ("level", &level.to_string()),
+            ("coin", &koin.to_string()),
+            ("exp", &exp.to_string()),
+            ("name", &ctx.push_name),
+            ("days", &hari.to_string()),
+        ],
     );
     body.push_str(&readmore());
     let peta = [
-        ("info", "INFO BOT"),
-        ("jadibot", "JADI BOT"),
-        ("economy", "EKONOMI"),
-        ("main", "MAIN MENU"),
-        ("owner", "OWNER MENU"),
+        ("info", mk::V8_CAT_INFO),
+        ("jadibot", mk::V8_CAT_JADIBOT),
+        ("economy", mk::V8_CAT_ECONOMY),
+        ("main", mk::V8_CAT_MAIN),
+        ("owner", mk::V8_CAT_OWNER),
     ];
     for (cat, cmds) in kategori_perintah(ctx) {
         let nama = peta
             .iter()
             .find(|(k, _)| *k == cat.to_lowercase())
-            .map_or_else(|| cat.to_uppercase(), |(_, v)| (*v).to_string());
+            .map_or_else(|| cat.to_uppercase(), |(_, key)| ctx.tr(key).to_string());
         body.push_str(&format!("*{nama}*\n"));
         for cmd in cmds {
             body.push_str(&format!("⇨ {pref}{cmd}\n"));
@@ -1171,12 +1230,14 @@ fn varian_rubby(ctx: &Ctx) -> Reply {
     let cats = registry(ctx);
     let total: usize = cats.iter().map(|(_, c)| c.len()).sum();
 
+    let tr = |key: &'static str| sc(&ctx.tr(key));
+
     // Sapaan per jam (`getGreeting`), huruf smallcaps.
     let greeting: String = match jakarta_parts(now_ms()).3 {
-        4..=10 => sc("Selamat Pagi") + " 🌄",
-        11..=14 => sc("Selamat Siang") + " ☀️",
-        15..=17 => sc("Selamat Sore") + " 🌇",
-        _ => sc("Selamat Malam") + " 🌙",
+        4..=10 => format!("{} 🌄", tr(mk::GREET_MORNING)),
+        11..=14 => format!("{} ☀️", tr(mk::GREET_AFTERNOON)),
+        15..=17 => format!("{} 🌇", tr(mk::GREET_EVENING)),
+        _ => format!("{} 🌙", tr(mk::GREET_NIGHT)),
     };
 
     // Pengirim: @nomor kecuali JID LID (pakai pushName).
@@ -1200,24 +1261,24 @@ fn varian_rubby(ctx: &Ctx) -> Reply {
     };
 
     let status = if ctx.is_owner {
-        sc("Owner")
+        tr(mk::RUBBY_OWNER)
     } else if ctx.is_premium {
-        sc("Premium")
+        tr(mk::RUBBY_PREMIUM)
     } else {
-        sc("Free User")
+        tr(mk::RUBBY_FREE_USER)
     };
     let nama_bot = bot.bot.name.clone();
     let galat_uptime = format!(
         "• {} : *{}*\n• {} : {}\n• {} : {}\n• {} : {}\n• {} : {}",
-        sc("Status"),
+        tr(mk::RUBBY_STATUS),
         status,
-        sc("Uptime"),
+        tr(mk::RUBBY_UPTIME),
         uptime(ctx.uptime_secs),
-        sc("Server Uptime"),
+        tr(mk::RUBBY_SERVER_UPTIME),
         server_uptime(ctx.uptime_secs),
-        sc("Mode"),
-        sc("Public"),
-        sc("Prefix"),
+        tr(mk::RUBBY_MODE),
+        tr(mk::RUBBY_PUBLIC),
+        tr(mk::RUBBY_PREFIX),
         pref
     );
 
@@ -1240,13 +1301,17 @@ fn varian_rubby(ctx: &Ctx) -> Reply {
     let footer = if sub == "all" {
         let mut teks = format!(
             "{greeting}, {display} 👋\n{}\n\n{galat_uptime}\n\n",
-            sc("Ini semua fitur")
+            tr(mk::RUBBY_ALL_FEATURES)
         );
         for (cat, cmds) in &menu_kategori {
             teks.push_str(&section(cat, cmds));
             teks.push_str("\n\n");
         }
-        teks.push_str(&format!("{}: {total} {}", sc("Total"), sc("Commands")));
+        teks.push_str(&format!(
+            "{}: {total} {}",
+            tr(mk::RUBBY_TOTAL),
+            tr(mk::RUBBY_COMMANDS)
+        ));
         teks
     } else if let Some((cat, cmds)) = menu_kategori.first() {
         format!(
@@ -1256,47 +1321,51 @@ fn varian_rubby(ctx: &Ctx) -> Reply {
     } else {
         format!(
             "{greeting}, {display} 👋\n{} *{}*!\n\n{galat_uptime}\n\n{}:\n{pref}menu <{}>\n{pref}menu all",
-            sc("Selamat Datang di"),
+            tr(mk::RUBBY_WELCOME),
             sc(&nama_bot),
-            sc("Pilih kategori di tombol bawah, atau ketik"),
-            sc("kategori")
+            tr(mk::RUBBY_CHOOSE),
+            tr(mk::RUBBY_CATEGORY)
         )
     };
 
     // Baris `single_select` — sama dengan versi awal (`categoryRows`).
     let mut rows: Vec<CardRow> = vec![
         CardRow::new(
-            format!("📑 {}", sc("semua menu")),
+            format!("📑 {}", tr(mk::RUBBY_ALL_MENU)),
             format!("{pref}menu all"),
         )
-        .description(sc("tampilkan semua perintah bot")),
+        .description(tr(mk::RUBBY_ALL_MENU_DESC)),
     ];
     for (cat, _cmds) in &cats {
+        let cat = cat.to_lowercase();
         rows.push(
             CardRow::new(
                 format!(
                     "{} {}",
-                    emoji(cat),
-                    sc(&format!("menu {}", cat.to_lowercase()))
+                    emoji(&cat),
+                    sc(&fill(&ctx.tr(mk::RUBBY_MENU_ITEM), &[("cat", &cat)]))
                 ),
-                format!("{pref}menu {}", cat.to_lowercase()),
+                format!("{pref}menu {cat}"),
             )
-            .description(sc(&format!("daftar perintah {}", cat.to_lowercase()))),
+            .description(sc(&fill(
+                &ctx.tr(mk::RUBBY_MENU_ITEM_DESC),
+                &[("cat", &cat)],
+            ))),
         );
     }
 
     let list = CardList::new(
-        sc("daftar menu"),
-        vec![CardSection::new(sc("kategori menu")).rows(rows)],
+        sc(&ctx.tr(mk::RUBBY_LIST_TITLE)),
+        vec![CardSection::new(sc(&ctx.tr(mk::RUBBY_LIST_SECTION))).rows(rows)],
     )
     .icon("DEFAULT");
 
     let header = CardHeader::new().subtitle(bot.info.website.clone());
-    let mut reply = Reply::interactive(format!("{nama_bot} in here"))
+    let mut reply = Reply::interactive(fill(&ctx.tr(mk::RUBBY_BODY), &[("bot", &nama_bot)]))
         .with_footer(footer)
         .with_button_card(InteractiveButton::select(&list))
         .with_button_card(InteractiveButton::quick_reply(
-            format!("👑 {}", sc("Owner")),
+            format!("👑 {}", tr(mk::RUBBY_OWNER)),
             format!("{pref}owner"),
         ))
         .with_params(json!({
@@ -1306,9 +1375,12 @@ fn varian_rubby(ctx: &Ctx) -> Reply {
                     "OKTZ_LTO_URL",
                     "https://oktz.qzz.io",
                 ),
-                "copy_code": format!(
-                    "Kode {} | {nama_bot}",
-                    oktz_core::env::Env::get_or("OKTZ_LTO_CODE", "Oktz")
+                "copy_code": fill(
+                    &ctx.tr(mk::RUBBY_COPY_CODE),
+                    &[
+                        ("code", &oktz_core::env::Env::get_or("OKTZ_LTO_CODE", "Oktz")),
+                        ("bot", &nama_bot),
+                    ],
                 ),
                 "expiration_time": now_ms() + 1_000_000,
             }
@@ -1570,6 +1642,43 @@ mod tests {
         assert!(footer.contains("ꜱᴇʟᴀᴍᴀᴛ"), "{footer}");
         // Tanggal Rubby memakai emoji sendiri, bukan map oktz.
         assert!(footer.contains("🔧"), "{footer}");
+    }
+
+    #[test]
+    fn semua_varian_memakai_bahasa_inggris() {
+        const TEKS_ID: [&str; 10] = [
+            "Selamat Pagi",
+            "Selamat Siang",
+            "Selamat Sore",
+            "Selamat Malam",
+            "Sudah",
+            "Belum",
+            "Peraturan",
+            "Kembali Ke",
+            "Berikut adalah",
+            "Hai @",
+        ];
+        for varian in [99, 1, 2, 3, 4, 5, 6, 7, 8, 16] {
+            let mut c = ctx();
+            c.group_data = json!({ "lang": "en" });
+            c.settings = json!({ "menuVariant": varian });
+            c.args = vec![];
+            let t = format!("{:?}", menu(c).without_mutations());
+            for kata in TEKS_ID {
+                assert!(
+                    !t.contains(kata),
+                    "varian {varian} masih memakai {kata}: {t}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn runtime_memformat_jam_menit_detik_id_dan_en() {
+        let mut c = ctx();
+        assert_eq!(runtime(&c, 90_061), "1 Jam 1 Menit 1 Detik");
+        c.group_data = json!({ "lang": "en" });
+        assert_eq!(runtime(&c, 90_061), "1 Hours 1 Minutes 1 Seconds");
     }
 
     #[test]

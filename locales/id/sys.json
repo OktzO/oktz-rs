@@ -24,5 +24,6 @@
   "sys.lang_status": "🌐 Bahasa aktif: *{code}*\nTersedia: {available}",
   "sys.lang_set": "✅ Bahasa grup diubah ke *{code}*",
   "sys.lang_invalid": "❌ Kode bahasa tidak dikenal: *{code}*\nTersedia: {available}",
-  "sys.lang_reset": "✅ Bahasa grup kembali ke default (*{code}*)"
+  "sys.lang_reset": "✅ Bahasa grup kembali ke default (*{code}*)",
+  "sys.plugin_error": "❌ Plugin error, coba lagi nanti."
 }

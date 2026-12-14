@@ -9,17 +9,6 @@ use oktz_plugin_api::{Ctx, Reply, plugin};
 
 use crate::common::{jid_number, random_index};
 
-/// memakai `config.errorTemplate`.
-/// `m.pushName` tidak ada di `Ctx`, jadi fallback `'User'` yang dipakai.
-#[allow(dead_code)]
-pub(crate) fn error_template(prefix: &str, command: &str) -> String {
-    format!(
-        "☢ Ehhh~ command `{prefix}{command}` lagi ada kendala, User\n\
-         B-bukan karena kamu salah kok... coba lagi nanti ya (˃̣̣̥ᯅ˂̣̣̥)\n\n\
-         _Jika masalah berlanjut, hubungi owner bot_"
-    )
-}
-
 const TRUTHS: [&str; 15] = [
     "Siapa orang terakhir yang kamu chat sebelum pesan ini?",
     "Apa rahasia terbesar yang belum pernah kamu ceritakan pada siapapun di grup ini?",

@@ -216,18 +216,6 @@ pub(crate) fn tanpa_teks(prefix: &str, command: &str) -> String {
 /// Efek tidak ada di peta.
 pub(crate) const EFEK_TAK_ADA: &str = "❌ Efek tidak ditemukan";
 
-/// `te(m.prefix, m.command, m.pushName)` dengan `config.errorTemplate`
-/// . `m.pushName` tidak ada di `Ctx`, jadi fallback `'User'`
-/// yang dipakai — sama seperti `tod.rs`/`wwkill.rs`.
-#[allow(dead_code)]
-pub(crate) fn error_template(prefix: &str, command: &str) -> String {
-    format!(
-        "☢ Ehhh~ command `{prefix}{command}` lagi ada kendala, User\n\
-         B-bukan karena kamu salah kok... coba lagi nanti ya (˃̣̣̥ᯅ˂̣̣̥)\n\n\
-         _Jika masalah berlanjut, hubungi owner bot_"
-    )
-}
-
 /// `initialResponse.headers['set-cookie']?.join('; ')` —
 /// axios menyimpan `set-cookie` sebagai array, jadi semua entri digabung.
 fn cookie_header(headers: &[(String, String)]) -> Option<String> {

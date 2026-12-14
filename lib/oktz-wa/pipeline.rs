@@ -74,6 +74,7 @@ use whatsapp_rust::waproto::whatsapp::message::interactive_response_message::Int
 use whatsapp_rust::waproto::whatsapp::message::order_message::{OrderStatus, OrderSurface};
 
 use crate::pipeline_gate::{self, GateState};
+use oktz_core::i18n::{self, keys::log as i18n_log, keys::pipeline as i18n_pipeline};
 
 // =============================================================================
 // 1. Normalisasi JID — port `getUser` (database.js:529-536)
@@ -352,6 +353,10 @@ pub struct StoreContext {
     started: Instant,
     /// Ada tulisan disk sejak flush Turso terakhir (plan Task 2).
     dirty: Arc<std::sync::atomic::AtomicBool>,
+    /// Bahasa + `config.messages` global (katalog + override operator).
+    /// `OnceLock` karena config dipasang sekali saat boot lewat
+    /// [`StoreContext::set_global_messages`].
+    global_messages: Arc<std::sync::OnceLock<(String, oktz_core::config::Messages)>>,
 }
 
 impl StoreContext {
@@ -362,6 +367,7 @@ impl StoreContext {
             path,
             started: Instant::now(),
             dirty: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            global_messages: Arc::new(std::sync::OnceLock::new()),
         }
     }
 
@@ -370,6 +376,12 @@ impl StoreContext {
         let mut this = Self::new(store);
         this.started = started;
         this
+    }
+
+    /// Bahasa global + `config.messages` (katalog + override operator).
+    /// Dipanggil [`Pipeline::with_config`]; panggilan kedua diabaikan.
+    pub fn set_global_messages(&self, lang: String, messages: oktz_core::config::Messages) {
+        let _ = self.global_messages.set((lang, messages));
     }
 
     fn read(&self) -> Arc<JsonStore> {
@@ -391,14 +403,20 @@ impl StoreContext {
             None => {
                 let mut fresh = JsonStore::open(&self.path).map_err(|e| StoreWriteError {
                     path: self.path.clone(),
-                    detail: format!("buka gagal: {e}"),
+                    detail: i18n::log_fill(
+                        i18n_log::PIPELINE_OPEN_FAILED,
+                        &[("error", &e.to_string())],
+                    ),
                 })?;
                 for m in mutations {
                     apply_mutation(&mut fresh, m, now_ms, self.path.clone())?;
                 }
                 fresh.write().map_err(|e| StoreWriteError {
                     path: self.path.clone(),
-                    detail: format!("tulis gagal: {e}"),
+                    detail: i18n::log_fill(
+                        i18n_log::PIPELINE_WRITE_FAILED,
+                        &[("error", &e.to_string())],
+                    ),
                 })?;
                 *guard = Arc::new(fresh);
                 self.dirty.store(true, std::sync::atomic::Ordering::Release);
@@ -422,7 +440,10 @@ impl StoreContext {
             }
             return Err(StoreWriteError {
                 path: self.path.clone(),
-                detail: format!("tulis gagal: {e}"),
+                detail: i18n::log_fill(
+                    i18n_log::PIPELINE_WRITE_FAILED,
+                    &[("error", &e.to_string())],
+                ),
             });
         }
         self.dirty.store(true, std::sync::atomic::Ordering::Release);
@@ -535,7 +556,10 @@ fn apply_mutation(
                 .get_or_insert_object("users")
                 .map_err(|e| StoreWriteError {
                     path: path.clone(),
-                    detail: format!("setUser({key}) gagal: {e}"),
+                    detail: i18n::log_fill(
+                        i18n_log::PIPELINE_SET_USER_FAILED,
+                        &[("key", key.as_str()), ("error", &e.to_string())],
+                    ),
                 })?;
             apply_set_user(users, &key, data, now_ms);
         }
@@ -547,7 +571,10 @@ fn apply_mutation(
                 .get_or_insert_object("groups")
                 .map_err(|e| StoreWriteError {
                     path: path.clone(),
-                    detail: format!("setGroup({jid}) gagal: {e}"),
+                    detail: i18n::log_fill(
+                        i18n_log::PIPELINE_SET_GROUP_FAILED,
+                        &[("jid", jid.as_str()), ("error", &e.to_string())],
+                    ),
                 })?;
             apply_set_group(groups, jid, data);
         }
@@ -556,7 +583,10 @@ fn apply_mutation(
                 .get_or_insert_object("settings")
                 .map_err(|e| StoreWriteError {
                     path: path.clone(),
-                    detail: format!("setting({key}) gagal: {e}"),
+                    detail: i18n::log_fill(
+                        i18n_log::PIPELINE_SETTING_FAILED,
+                        &[("key", key.as_str()), ("error", &e.to_string())],
+                    ),
                 })?;
             settings[key] = value.clone();
         }
@@ -1000,6 +1030,17 @@ impl RouterContext for StoreContext {
             .map(str::to_string)
             .unwrap_or_else(oktz_core::i18n::default_lang)
     }
+
+    fn global_lang(&self) -> String {
+        self.global_messages
+            .get()
+            .map(|(lang, _)| lang.clone())
+            .unwrap_or_else(oktz_core::i18n::default_lang)
+    }
+
+    fn global_messages(&self) -> Option<&oktz_core::config::Messages> {
+        self.global_messages.get().map(|(_, messages)| messages)
+    }
 }
 
 impl StoreContext {
@@ -1377,15 +1418,13 @@ pub trait MessageSender: Send + Sync {
     /// Default-nya error, BUKAN diam: implementasi yang tidak punya
     /// `Client` (test) akan menolak dengan jelas alih-alih menelan reply.
     fn send_media(&self, _to: &str, _media: PendingMedia) -> SendBox<'_> {
-        Box::pin(async move {
-            Err("pengirim ini tidak mendukung kirim media ( butuh Client )".to_string())
-        })
+        Box::pin(async move { Err(i18n::log_text(i18n_log::PIPELINE_SENDER_NO_MEDIA).to_string()) })
     }
 
     /// Sticker pack (`stickerPackMessage`) — upload ZIP + thumbnail.
     fn send_sticker_pack(&self, _to: &str, _pack: PendingStickerPack) -> SendBox<'_> {
         Box::pin(async move {
-            Err("pengirim ini tidak mendukung kirim sticker pack ( butuh Client )".to_string())
+            Err(i18n::log_text(i18n_log::PIPELINE_SENDER_NO_STICKER_PACK).to_string())
         })
     }
 
@@ -1433,9 +1472,9 @@ pub trait MessageSender: Send + Sync {
         _message_id: &str,
         _original_sender: &str,
     ) -> SendBox<'_> {
-        Box::pin(async move {
-            Err("pengirim ini tidak mendukung hapus pesan ( butuh Client )".to_string())
-        })
+        Box::pin(
+            async move { Err(i18n::log_text(i18n_log::PIPELINE_SENDER_NO_DELETE).to_string()) },
+        )
     }
 
     /// Reaksi ke pesan (`m.react("⏱️")`, `handler.js:1846`).
@@ -1444,9 +1483,7 @@ pub trait MessageSender: Send + Sync {
     /// ke pemanggil — di JS reaksi juga di-`.catch(() => {})`, jadi gagal
     /// bereaksi tidak boleh menggagalkan pipeline.
     fn react(&self, _chat: &str, _target: &wa::MessageKey, _emoji: &str) -> SendBox<'_> {
-        Box::pin(
-            async move { Err("pengirim ini tidak mendukung reaksi ( butuh Client )".to_string()) },
-        )
+        Box::pin(async move { Err(i18n::log_text(i18n_log::PIPELINE_SENDER_NO_REACT).to_string()) })
     }
 }
 
@@ -1540,9 +1577,12 @@ impl ClientSender {
         let to = to.to_string();
         let message_for_result = message.clone();
         Box::pin(async move {
-            let jid: Jid = to
-                .parse()
-                .map_err(|e| format!("JID tidak valid {to}: {e}"))?;
+            let jid: Jid = to.parse::<Jid>().map_err(|e| {
+                i18n::log_fill(
+                    i18n_log::PIPELINE_JID_INVALID,
+                    &[("jid", &to), ("error", &e.to_string())],
+                )
+            })?;
             let mut message = message;
             let exp = self
                 .chat_timers
@@ -1558,9 +1598,12 @@ impl ClientSender {
                 SendOptions::default().with_extra_stanza_nodes(extra_nodes)
             };
             if let Some(id) = message_id {
-                opts = opts.with_message_id(
-                    MessageId::new(&id).map_err(|e| format!("message id tidak valid {id}: {e}"))?,
-                );
+                opts = opts.with_message_id(MessageId::new(&id).map_err(|e| {
+                    i18n::log_fill(
+                        i18n_log::PIPELINE_MSG_ID_INVALID,
+                        &[("id", &id), ("error", &e.to_string())],
+                    )
+                })?);
             }
             let sent = kirim_ulang_grup(&client, &to, || {
                 client.send(SendRequest::new(&jid, message.clone()).with_options(opts.clone()))
@@ -1591,9 +1634,12 @@ impl MessageSender for ClientSender {
         let client = self.client.clone();
         let to = to.to_string();
         Box::pin(async move {
-            let jid: Jid = to
-                .parse()
-                .map_err(|e| format!("JID tidak valid {to}: {e}"))?;
+            let jid: Jid = to.parse::<Jid>().map_err(|e| {
+                i18n::log_fill(
+                    i18n_log::PIPELINE_JID_INVALID,
+                    &[("jid", &to), ("error", &e.to_string())],
+                )
+            })?;
             let mut message = message;
             let exp = self
                 .chat_timers
@@ -1654,16 +1700,19 @@ impl MessageSender for ClientSender {
             } else {
                 pn.or(lid)
             };
-            jid.ok_or_else(|| "client belum punya JID bot (pairing belum selesai)".to_string())
+            jid.ok_or_else(|| i18n::log_text(i18n_log::PIPELINE_NO_JID_BOT).to_string())
         })
     }
     fn send_media(&self, to: &str, media: PendingMedia) -> SendBox<'_> {
         let client = self.client.clone();
         let to = to.to_string();
         Box::pin(async move {
-            let jid: Jid = to
-                .parse()
-                .map_err(|e| format!("JID tidak valid {to}: {e}"))?;
+            let jid: Jid = to.parse::<Jid>().map_err(|e| {
+                i18n::log_fill(
+                    i18n_log::PIPELINE_JID_INVALID,
+                    &[("jid", &to), ("error", &e.to_string())],
+                )
+            })?;
             let message = if let Some(preview) = media.preview {
                 let data = match preview.src.as_ref() {
                     Some(src) => load_media(src).await.map_err(|e| e.to_string())?,
@@ -1714,7 +1763,12 @@ impl MessageSender for ClientSender {
                 let upload = client
                     .upload(data, media.kind.upload_type(), UploadOptions::default())
                     .await
-                    .map_err(|e| format!("upload media gagal: {e}"))?;
+                    .map_err(|e| {
+                        i18n::log_fill(
+                            i18n_log::PIPELINE_UPLOAD_MEDIA_FAILED,
+                            &[("error", &e.to_string())],
+                        )
+                    })?;
                 let mut pesan = build_media_message(media.kind, upload, &media);
                 let mut ada_audio = false;
                 if media.kind == MediaKind::Sticker
@@ -1724,7 +1778,12 @@ impl MessageSender for ClientSender {
                     let audio_up = client
                         .upload(audio_data, MediaType::Audio, UploadOptions::default())
                         .await
-                        .map_err(|e| format!("upload audio stiker gagal: {e}"))?;
+                        .map_err(|e| {
+                            i18n::log_fill(
+                                i18n_log::PIPELINE_UPLOAD_STICKER_AUDIO_FAILED,
+                                &[("error", &e.to_string())],
+                            )
+                        })?;
                     let audio = audio_message(audio_up, {
                         let mut o = AudioOptions::default();
                         o.mimetype = Some(
@@ -1754,7 +1813,13 @@ impl MessageSender for ClientSender {
                         use std::fmt::Write;
                         let _ = write!(hex, "{byte:02x}");
                     }
-                    tracing::info!(target: "oktz_wa::stiker", len, hex, "stiker wire");
+                    tracing::info!(
+                        target: "oktz_wa::stiker",
+                        len,
+                        hex,
+                        "{}",
+                        i18n::log_text(i18n_log::PIPELINE_STIKER_WIRE)
+                    );
                 }
                 pesan
             };
@@ -1781,9 +1846,12 @@ impl MessageSender for ClientSender {
         let client = self.client.clone();
         let to = to.to_string();
         Box::pin(async move {
-            let jid: Jid = to
-                .parse()
-                .map_err(|e| format!("JID tidak valid {to}: {e}"))?;
+            let jid: Jid = to.parse::<Jid>().map_err(|e| {
+                i18n::log_fill(
+                    i18n_log::PIPELINE_JID_INVALID,
+                    &[("jid", &to), ("error", &e.to_string())],
+                )
+            })?;
             let mut sticker_bytes: Vec<Vec<u8>> = Vec::new();
             let mut cover = Vec::new();
             for source in pack.stickers {
@@ -1796,7 +1864,11 @@ impl MessageSender for ClientSender {
                 let bytes = match load_media(&source).await {
                     Ok(b) => b,
                     Err(e) => {
-                        tracing::warn!(error = %e, "sticker pack: satu sticker dilewati");
+                        tracing::warn!(
+                            error = %e,
+                            "{}",
+                            i18n::log_text(i18n_log::PIPELINE_STICKER_SKIP)
+                        );
                         continue;
                     }
                 };
@@ -1809,7 +1881,7 @@ impl MessageSender for ClientSender {
                 sticker_bytes.push(bytes);
             }
             if sticker_bytes.is_empty() {
-                return Err("sticker pack kosong".to_string());
+                return Err(i18n::log_text(i18n_log::PIPELINE_STICKER_PACK_EMPTY).to_string());
             }
             let stickers: Vec<_> = sticker_bytes
                 .iter()
@@ -1831,7 +1903,12 @@ impl MessageSender for ClientSender {
             let zip = whatsapp_rust::wacore::sticker_pack::create_sticker_pack_zip(
                 &pack_id, &stickers, &cover,
             )
-            .map_err(|e| format!("gagal buat ZIP sticker pack: {e}"))?;
+            .map_err(|e| {
+                i18n::log_fill(
+                    i18n_log::PIPELINE_STICKER_PACK_ZIP_FAILED,
+                    &[("error", &e.to_string())],
+                )
+            })?;
             let media_key = oktz_plugin_api::buat_kunci_media();
             let cover_jpeg = oktz_plugin_api::gambar::sharp(&cover)
                 .and_then(|g| g.ke_jpeg(80))
@@ -1844,7 +1921,12 @@ impl MessageSender for ClientSender {
                     UploadOptions::new().with_media_key(media_key),
                 )
                 .await
-                .map_err(|e| format!("upload ZIP sticker pack gagal: {e}"))?;
+                .map_err(|e| {
+                    i18n::log_fill(
+                        i18n_log::PIPELINE_STICKER_PACK_ZIP_UPLOAD_FAILED,
+                        &[("error", &e.to_string())],
+                    )
+                })?;
             let thumb_upload = client
                 .upload(
                     cover_jpeg,
@@ -1852,7 +1934,12 @@ impl MessageSender for ClientSender {
                     UploadOptions::new().with_media_key(media_key),
                 )
                 .await
-                .map_err(|e| format!("upload thumbnail sticker pack gagal: {e}"))?;
+                .map_err(|e| {
+                    i18n::log_fill(
+                        i18n_log::PIPELINE_STICKER_PACK_THUMB_UPLOAD_FAILED,
+                        &[("error", &e.to_string())],
+                    )
+                })?;
             let metadata = whatsapp_rust::wacore::sticker_pack::StickerPackMetadata::new(
                 pack_id,
                 pack.name,
@@ -1865,7 +1952,12 @@ impl MessageSender for ClientSender {
                 &thumb_upload.into(),
                 metadata,
             )
-            .map_err(|e| format!("gagal rakit sticker pack: {e}"))?;
+            .map_err(|e| {
+                i18n::log_fill(
+                    i18n_log::PIPELINE_STICKER_PACK_BUILD_FAILED,
+                    &[("error", &e.to_string())],
+                )
+            })?;
             let mut message = message;
             let exp = self
                 .chat_timers
@@ -1900,9 +1992,12 @@ impl MessageSender for ClientSender {
         let client = self.client.clone();
         let to = to.to_string();
         Box::pin(async move {
-            let jid: Jid = to
-                .parse()
-                .map_err(|e| format!("JID tidak valid {to}: {e}"))?;
+            let jid: Jid = to.parse::<Jid>().map_err(|e| {
+                i18n::log_fill(
+                    i18n_log::PIPELINE_JID_INVALID,
+                    &[("jid", &to), ("error", &e.to_string())],
+                )
+            })?;
             // `listMessage` hanya punya header teks; media header diabaikan.
             let is_list = kartu.list_message;
             let header_media_msg = if is_list {
@@ -1919,13 +2014,23 @@ impl MessageSender for ClientSender {
                             let up = client
                                 .upload(data, MediaType::Video, UploadOptions::default())
                                 .await
-                                .map_err(|e| format!("upload header kartu gagal: {e}"))?;
+                                .map_err(|e| {
+                                    i18n::log_fill(
+                                        i18n_log::PIPELINE_UPLOAD_HEADER_FAILED,
+                                        &[("error", &e.to_string())],
+                                    )
+                                })?;
                             video_message(up, video_options(&media, None, None))
                         } else {
                             let up = client
                                 .upload(data, MediaType::Image, UploadOptions::default())
                                 .await
-                                .map_err(|e| format!("upload header kartu gagal: {e}"))?;
+                                .map_err(|e| {
+                                    i18n::log_fill(
+                                        i18n_log::PIPELINE_UPLOAD_HEADER_FAILED,
+                                        &[("error", &e.to_string())],
+                                    )
+                                })?;
                             let thumb = buat_thumbnail(&data_for_thumb, MediaKind::Image);
                             let mut msg = image_message(up, {
                                 let mut o = ImageOptions::default();
@@ -1989,12 +2094,18 @@ impl MessageSender for ClientSender {
         let message_id = message_id.to_string();
         let original_sender = original_sender.to_string();
         Box::pin(async move {
-            let chat_jid: Jid = chat
-                .parse()
-                .map_err(|e| format!("JID grup tidak valid {chat}: {e}"))?;
-            let sender_jid: Jid = original_sender
-                .parse()
-                .map_err(|e| format!("JID pengirim tidak valid {original_sender}: {e}"))?;
+            let chat_jid: Jid = chat.parse::<Jid>().map_err(|e| {
+                i18n::log_fill(
+                    i18n_log::PIPELINE_JID_GROUP_INVALID,
+                    &[("jid", &chat), ("error", &e.to_string())],
+                )
+            })?;
+            let sender_jid: Jid = original_sender.parse::<Jid>().map_err(|e| {
+                i18n::log_fill(
+                    i18n_log::PIPELINE_JID_SENDER_INVALID,
+                    &[("jid", &original_sender), ("error", &e.to_string())],
+                )
+            })?;
             client
                 .revoke_message_raw(
                     chat_jid,
@@ -2017,9 +2128,12 @@ impl MessageSender for ClientSender {
         let target = target.clone();
         let emoji = emoji.to_string();
         Box::pin(async move {
-            let jid: Jid = chat
-                .parse()
-                .map_err(|e| format!("JID tidak valid {chat}: {e}"))?;
+            let jid: Jid = chat.parse::<Jid>().map_err(|e| {
+                i18n::log_fill(
+                    i18n_log::PIPELINE_JID_INVALID,
+                    &[("jid", &chat), ("error", &e.to_string())],
+                )
+            })?;
             client
                 .send_reaction_raw(jid, target, &emoji)
                 .await
@@ -2049,14 +2163,17 @@ fn agent_media() -> &'static ureq::Agent {
 }
 
 fn unduh_media_dengan(agent: &ureq::Agent, url: &str) -> Result<Vec<u8>, PipelineError> {
-    let resp = agent
-        .get(url)
-        .call()
-        .map_err(|e| PipelineError::Media(format!("gagal fetch media: {e}")))?;
+    let resp = agent.get(url).call().map_err(|e| {
+        PipelineError::Media(i18n::log_fill(
+            i18n_log::PIPELINE_MEDIA_FETCH_FAILED,
+            &[("error", &e.to_string())],
+        ))
+    })?;
     let status = resp.status().as_u16();
     if !(200..300).contains(&status) {
-        return Err(PipelineError::Media(format!(
-            "server menolak fetch media: HTTP {status}"
+        return Err(PipelineError::Media(i18n::log_fill(
+            i18n_log::PIPELINE_MEDIA_FETCH_HTTP,
+            &[("status", &status.to_string())],
         )));
     }
     let mut body = resp.into_body();
@@ -2064,16 +2181,21 @@ fn unduh_media_dengan(agent: &ureq::Agent, url: &str) -> Result<Vec<u8>, Pipelin
         .with_config()
         .limit((BATAS_UNDUHAN_MEDIA + 1) as u64)
         .read_to_vec()
-        .map_err(|e| PipelineError::Media(format!("gagal baca media: {e}")))?;
+        .map_err(|e| {
+            PipelineError::Media(i18n::log_fill(
+                i18n_log::PIPELINE_MEDIA_READ_FAILED,
+                &[("error", &e.to_string())],
+            ))
+        })?;
     if data.is_empty() {
         return Err(PipelineError::Media(
-            "server membalas body kosong".to_string(),
+            i18n::log_text(i18n_log::PIPELINE_MEDIA_EMPTY_BODY).to_string(),
         ));
     }
     if data.len() > BATAS_UNDUHAN_MEDIA {
-        return Err(PipelineError::Media(format!(
-            "unduhan media terlalu besar: {} bytes",
-            data.len()
+        return Err(PipelineError::Media(i18n::log_fill(
+            i18n_log::PIPELINE_MEDIA_DOWNLOAD_TOO_LARGE,
+            &[("len", &data.len().to_string())],
         )));
     }
     Ok(data)
@@ -2088,13 +2210,13 @@ async fn load_media(source: &MediaSource) -> Result<Vec<u8>, PipelineError> {
         MediaSource::Bytes { data, .. } => {
             if data.is_empty() {
                 return Err(PipelineError::Media(
-                    "sumber media bytes kosong".to_string(),
+                    i18n::log_text(i18n_log::PIPELINE_MEDIA_BYTES_EMPTY).to_string(),
                 ));
             }
             if data.len() > BATAS_UNDUHAN_MEDIA {
-                return Err(PipelineError::Media(format!(
-                    "sumber media terlalu besar: {} bytes",
-                    data.len()
+                return Err(PipelineError::Media(i18n::log_fill(
+                    i18n_log::PIPELINE_MEDIA_SOURCE_TOO_LARGE,
+                    &[("len", &data.len().to_string())],
                 )));
             }
             Ok(data.to_vec())
@@ -2107,16 +2229,22 @@ async fn load_media(source: &MediaSource) -> Result<Vec<u8>, PipelineError> {
             if let Ok(meta) = tokio::fs::metadata(p).await
                 && meta.len() > BATAS_UNDUHAN_MEDIA as u64
             {
-                return Err(PipelineError::Media(format!(
-                    "file media terlalu besar: {} bytes",
-                    meta.len()
+                return Err(PipelineError::Media(i18n::log_fill(
+                    i18n_log::PIPELINE_MEDIA_FILE_TOO_LARGE,
+                    &[("len", &meta.len().to_string())],
                 )));
             }
             let data = tokio::fs::read(p).await.map_err(|e| {
-                PipelineError::Media(format!("gagal baca file media `{path}`: {e}"))
+                PipelineError::Media(i18n::log_fill(
+                    i18n_log::PIPELINE_MEDIA_FILE_READ_FAILED,
+                    &[("path", path), ("error", &e.to_string())],
+                ))
             })?;
             if data.is_empty() {
-                return Err(PipelineError::Media(format!("file media `{path}` kosong")));
+                return Err(PipelineError::Media(i18n::log_fill(
+                    i18n_log::PIPELINE_MEDIA_FILE_EMPTY,
+                    &[("path", path)],
+                )));
             }
             Ok(data)
         }
@@ -2124,7 +2252,12 @@ async fn load_media(source: &MediaSource) -> Result<Vec<u8>, PipelineError> {
             let url = url.clone();
             tokio::task::spawn_blocking(move || unduh_media_url(&url))
                 .await
-                .map_err(|e| PipelineError::Media(format!("gagal fetch media: {e}")))?
+                .map_err(|e| {
+                    PipelineError::Media(i18n::log_fill(
+                        i18n_log::PIPELINE_MEDIA_FETCH_FAILED,
+                        &[("error", &e.to_string())],
+                    ))
+                })?
         }
     }
 }
@@ -2638,7 +2771,11 @@ fn thumbnail_gambar(data: &[u8], lebar: u32, kualitas: u8) -> Option<Vec<u8>> {
             g.ubah_ukuran(lebar, tinggi).ke_jpeg(kualitas).ok()
         }
         Err(e) => {
-            tracing::warn!(error = %e, "thumbnail gambar gagal, pakai fallback 1px");
+            tracing::warn!(
+                error = %e,
+                "{}",
+                i18n::log_text(i18n_log::PIPELINE_THUMB_IMAGE_FALLBACK)
+            );
             thumb_fallback()
         }
     }
@@ -2673,7 +2810,10 @@ fn buat_thumbnail(data: &[u8], kind: MediaKind) -> Option<Vec<u8>> {
             match hasil {
                 Some(out) => Some(out),
                 None => {
-                    tracing::warn!("thumbnail video gagal, pakai fallback 1px");
+                    tracing::warn!(
+                        "{}",
+                        i18n::log_text(i18n_log::PIPELINE_THUMB_VIDEO_FALLBACK)
+                    );
                     thumb_fallback()
                 }
             }
@@ -3150,9 +3290,7 @@ pub fn render_reply(
         } => {
             if contacts.is_empty() {
                 return Err(PipelineError::Other(
-                    "Reply::Contacts tanpa vCard; JS akan mengirim kontak kosong lalu \
-                     TextQuotedPrevious mengutip kiriman yang tidak bisa dilihat. Pesan TIDAK dikirim."
-                        .to_string(),
+                    i18n::log_text(i18n_log::PIPELINE_CONTACTS_NO_VCARD).to_string(),
                 ));
             }
             let ci = context_info(&mentions_of(&[]), quote);
@@ -3194,18 +3332,12 @@ pub fn render_reply(
         Reply::TextQuotedPrevious { text } => {
             let previous = target.previous_sent.as_ref().ok_or_else(|| {
                 PipelineError::Other(
-                    "Reply::TextQuotedPrevious butuh pesan yang baru dikirim di balasan ini; \
-                     tidak ada (bukan Reply::Sequence, atau elemen sebelumnya gagal). \
-                     Pesan TIDAK dikirim — mengutip pesan pemicu akan menunjuk pesan yang salah."
-                        .to_string(),
+                    i18n::log_text(i18n_log::PIPELINE_QUOTED_PREV_MISSING).to_string(),
                 )
             })?;
             if previous.message_id.is_empty() {
                 return Err(PipelineError::Other(
-                    "Reply::TextQuotedPrevious butuh ID pesan yang baru dikirim; \
-                     send_with_result melaporkan ID kosong. Pesan TIDAK dikirim — \
-                     kutipan dengan ID kosong menunjuk pesan yang tidak ada."
-                        .to_string(),
+                    i18n::log_text(i18n_log::PIPELINE_QUOTED_PREV_EMPTY_ID).to_string(),
                 ));
             }
             let quote_prev = QuoteSource {
@@ -3351,7 +3483,7 @@ pub fn afk_text(reason: &str, elapsed_ms: i64) -> String {
 }
 
 pub fn afk_text_lang(lang: &str, reason: &str, elapsed_ms: i64) -> String {
-    let durasi = oktz_router::mode::format_afk_duration(elapsed_ms);
+    let durasi = oktz_router::mode::format_afk_duration_lang(lang, elapsed_ms);
     let tpl = oktz_core::i18n::text(lang, oktz_core::i18n::keys::SYS_AFK);
     oktz_core::i18n::fill(&tpl, &[("reason", reason), ("durasi", &durasi)])
 }
@@ -3886,9 +4018,12 @@ impl RosterSource for ClientSender {
         let client = self.client.clone();
         let chat = chat.to_string();
         Box::pin(async move {
-            let jid: Jid = chat
-                .parse()
-                .map_err(|e| format!("JID grup tidak valid {chat}: {e}"))?;
+            let jid: Jid = chat.parse::<Jid>().map_err(|e| {
+                i18n::log_fill(
+                    i18n_log::PIPELINE_JID_GROUP_INVALID,
+                    &[("jid", &chat), ("error", &e.to_string())],
+                )
+            })?;
             let meta = client
                 .groups()
                 .fetch_metadata(&jid)
@@ -4608,6 +4743,8 @@ impl Pipeline {
 
     /// Pasang `config.js` runtime untuk `ctx.config()`.
     pub fn with_config(mut self, config: oktz_core::config::Runtime) -> Self {
+        self.ctx
+            .set_global_messages(config.lang.clone(), config.messages.clone());
         self.plugin_src.config = Arc::new(config);
         self
     }
@@ -4840,7 +4977,11 @@ impl Pipeline {
             }
         }
         if let Err(e) = self.ctx.apply(&mutations, now_ms) {
-            tracing::warn!(error = %e, "gagal menyapu status expired");
+            tracing::warn!(
+                error = %e,
+                "{}",
+                i18n::log_text(i18n_log::PIPELINE_EXPIRED_SWEEP_FAILED)
+            );
             return;
         }
         self.refresh_identity_premium(premium_active, partner_active);
@@ -4851,7 +4992,11 @@ impl Pipeline {
         {
             runtime.spawn(async move {
                 if let Err(e) = manager.cleanup_expired(&untuk_cleanup).await {
-                    tracing::warn!(error = %e, "cleanup jadibot expired gagal");
+                    tracing::warn!(
+                        error = %e,
+                        "{}",
+                        i18n::log_text(i18n_log::PIPELINE_JADIBOT_EXPIRED_FAILED)
+                    );
                 }
             });
         }
@@ -5212,7 +5357,7 @@ impl Pipeline {
     async fn deliver(&self, chat: &str, rendered: Rendered) -> Result<SentMessage, PipelineError> {
         if !self.ban.may_send(chat, std::time::Instant::now()) {
             return Err(PipelineError::Other(
-                "akun dibatasi WhatsApp (402/463); kirim ditahan".into(),
+                i18n::log_text(i18n_log::PIPELINE_ACCOUNT_RESTRICTED).to_string(),
             ));
         }
         self.throttle_send(chat).await;
@@ -5236,14 +5381,21 @@ impl Pipeline {
                 // cadangan supaya user tidak kehilangan menu.
                 match kartu.fallback_teks.clone() {
                     Some(teks) => {
-                        tracing::warn!(error = %e, "kartu gagal dikirim, kirim teks cadangan");
+                        tracing::warn!(
+                            error = %e,
+                            "{}",
+                            i18n::log_text(i18n_log::PIPELINE_CARD_FALLBACK)
+                        );
                         let msg = text_message(&teks, &[], None);
                         let message = msg.clone();
                         self.sender
                             .send(chat, msg, Vec::new())
                             .await
                             .map_err(|e2| {
-                                PipelineError::Other(format!("gagal kirim cadangan: {e2}"))
+                                PipelineError::Other(i18n::log_fill(
+                                    i18n_log::PIPELINE_SEND_FALLBACK_FAILED,
+                                    &[("error", &e2.to_string())],
+                                ))
                             })?;
                         return Ok(SentMessage {
                             message_id: String::new(),
@@ -5251,7 +5403,10 @@ impl Pipeline {
                         });
                     }
                     None => {
-                        return Err(PipelineError::Other(format!("gagal kirim: {e}")));
+                        return Err(PipelineError::Other(i18n::log_fill(
+                            i18n_log::PIPELINE_SEND_FAILED,
+                            &[("error", &e.to_string())],
+                        )));
                     }
                 }
             }
@@ -5264,7 +5419,12 @@ impl Pipeline {
             self.sender
                 .send_sticker_pack(chat, pack)
                 .await
-                .map_err(|e| PipelineError::Other(format!("gagal kirim: {e}")))?;
+                .map_err(|e| {
+                    PipelineError::Other(i18n::log_fill(
+                        i18n_log::PIPELINE_SEND_FAILED,
+                        &[("error", &e.to_string())],
+                    ))
+                })?;
             return Ok(SentMessage {
                 message_id: String::new(),
                 message: wa::Message::default(),
@@ -5283,10 +5443,12 @@ impl Pipeline {
             .and_then(|b| b.bot_response_id.clone());
         match rendered.media {
             Some(pending) => {
-                self.sender
-                    .send_media(chat, pending)
-                    .await
-                    .map_err(|e| PipelineError::Other(format!("gagal kirim: {e}")))?;
+                self.sender.send_media(chat, pending).await.map_err(|e| {
+                    PipelineError::Other(i18n::log_fill(
+                        i18n_log::PIPELINE_SEND_FAILED,
+                        &[("error", &e.to_string())],
+                    ))
+                })?;
                 Ok(SentMessage {
                     message_id: String::new(),
                     message: wa::Message::default(),
@@ -5305,7 +5467,12 @@ impl Pipeline {
                             .await
                     }
                 };
-                sent.map_err(|e| PipelineError::Other(format!("gagal kirim: {e}")))
+                sent.map_err(|e| {
+                    PipelineError::Other(i18n::log_fill(
+                        i18n_log::PIPELINE_SEND_FAILED,
+                        &[("error", &e.to_string())],
+                    ))
+                })
             }
         }
     }
@@ -5346,9 +5513,18 @@ impl Pipeline {
                     reply: inner,
                 } => {
                     if !self.ban.may_send(chat, std::time::Instant::now()) {
-                        tracing::warn!(emoji = %emoji, "akun dibatasi; reaksi ditahan");
+                        tracing::warn!(
+                            emoji = %emoji,
+                            "{}",
+                            i18n::log_text(i18n_log::PIPELINE_REACT_THROTTLED)
+                        );
                     } else if let Err(e) = self.sender.react(chat, key, emoji).await {
-                        tracing::warn!(error = %e, emoji = %emoji, "gagal bereaksi");
+                        tracing::warn!(
+                            error = %e,
+                            emoji = %emoji,
+                            "{}",
+                            i18n::log_text(i18n_log::PIPELINE_REACT_FAILED)
+                        );
                     }
                     self.deliver_reply(chat, inner, target, key).await
                 }
@@ -5410,7 +5586,11 @@ impl Pipeline {
             m
         };
         if let Err(e) = self.sender.send(chat, edit, Vec::new()).await {
-            tracing::warn!(error = %e, "gagal kirim edit susulan kartu");
+            tracing::warn!(
+                error = %e,
+                "{}",
+                i18n::log_text(i18n_log::PIPELINE_CARD_EDIT_FAILED)
+            );
         }
     }
 
@@ -5499,29 +5679,19 @@ impl Pipeline {
         key: &str,
     ) {
         let nomor = caller.sender.split('@').next().unwrap_or(&caller.sender);
+        let lang = self.ctx.lang_for(&caller.chat);
         match action {
             pipeline_gate::GroupSpamAction::Warn(level) => {
-                let text = format!(
-                    "⚠️ *TEGURAN SPAM TERDETEKSI*\n\n\
-                     > Peringatan ke-{level} dari maksimal 3 peringatan\n\n\
-                     Halo @{nomor}, tolong jangan melakukan pengiriman pesan berulang-ulang di grup ini secara cepat! Sistem kami mendeteksi aktivitasmu sebagai spam. Mohon hargai kenyamanan member lainnya"
-                );
+                let text = teks_antispam_warn(&lang, level, nomor);
                 self.send_group_spam_text(&text, m, caller, roster).await;
             }
             pipeline_gate::GroupSpamAction::MaxWarn => {
-                let text = format!(
-                    "⚠️ *PERINGATAN SPAM MAKSIMAL*\n\n\
-                     > Teruntuk: @{nomor}\n\n\
-                     Kamu telah mendapatkan 3 kali teguran peringatan karena mengirim pesan spam secara berkelanjutan. Harap segera berhenti melakukan spam atau jajaran admin grup dapat mengambil tindakan tegas terhadap pelanggaran yang dilakukan!"
-                );
+                let text = teks_antispam_max_warn(&lang, nomor);
                 self.send_group_spam_text(&text, m, caller, roster).await;
             }
             pipeline_gate::GroupSpamAction::Kick => {
                 if caller.is_bot_admin {
-                    let text = format!(
-                        "🛑 *SPAMMER DIKELUARKAN*\n\n\
-                         Maaf sekali @{nomor}, kamu akan dikeluarkan secara paksa oleh sistem karena kamu terdeteksi melakukan aksi spam brutal di grup ini!"
-                    );
+                    let text = teks_antispam_kick(&lang, nomor);
                     self.send_group_spam_text(&text, m, caller, roster).await;
                     let chat = caller.chat.clone();
                     let sender = caller.sender.clone();
@@ -5537,15 +5707,16 @@ impl Pipeline {
                     {
                         Ok(_) => self.gates.clear_spam(key),
                         Err(e) => {
-                            tracing::warn!(error = %e, "antispam: gagal kick peserta");
+                            tracing::warn!(
+                                error = %e,
+                                "{}",
+                                i18n::log_text(i18n_log::PIPELINE_ANTISPAM_KICK_FAILED)
+                            );
                             self.gates.reset_spam_count(key);
                         }
                     }
                 } else {
-                    let text = format!(
-                        "⚠️ *SPAM TERDETEKSI*\n\n\
-                         Telah terdeteksi aktivitas spam brutal dari @{nomor}, namun sistem bot sayangnya tidak dapat menendang member tersebut karena bot saat ini tidak memiliki akses sebagai admin grup. Tolong jadikan bot admin agar fitur ini bekerja maksimal"
-                    );
+                    let text = teks_antispam_not_admin(&lang, nomor);
                     self.send_group_spam_text(&text, m, caller, roster).await;
                     self.gates.reset_spam_count(key);
                 }
@@ -5557,7 +5728,11 @@ impl Pipeline {
                         .delete_message(&caller.chat, m.info.id.as_str(), &caller.sender)
                         .await
                     {
-                        tracing::warn!(error = %e, "antispam: gagal hapus pesan");
+                        tracing::warn!(
+                            error = %e,
+                            "{}",
+                            i18n::log_text(i18n_log::PIPELINE_ANTISPAM_DELETE_FAILED)
+                        );
                         self.gates.reset_spam_count(key);
                     }
                 } else {
@@ -5579,11 +5754,19 @@ impl Pipeline {
         match render_reply(&reply, &target) {
             Ok(Some(rendered)) => {
                 if let Err(e) = self.deliver(&caller.chat, rendered).await {
-                    tracing::warn!(error = %e, "antispam: gagal kirim teguran");
+                    tracing::warn!(
+                        error = %e,
+                        "{}",
+                        i18n::log_text(i18n_log::PIPELINE_ANTISPAM_WARN_SEND_FAILED)
+                    );
                 }
             }
             Ok(None) => {}
-            Err(e) => tracing::warn!(error = %e, "antispam: gagal render teguran"),
+            Err(e) => tracing::warn!(
+                error = %e,
+                "{}",
+                i18n::log_text(i18n_log::PIPELINE_ANTISPAM_WARN_RENDER_FAILED)
+            ),
         }
     }
 
@@ -5611,7 +5794,8 @@ impl Pipeline {
                 error = %e,
                 chat = %caller.chat,
                 id = %m.info.id,
-                "gagal menghapus pesan terlarangan"
+                "{}",
+                i18n::log_text(i18n_log::PIPELINE_FORBIDDEN_DELETE_FAILED)
             );
         }
         // JS: delete → kick → reply. Kegagalan kick juga ditelan supaya pesan
@@ -5642,7 +5826,8 @@ impl Pipeline {
                     error = %e,
                     chat = %caller.chat,
                     peserta = %caller.sender,
-                    "gagal kick peserta"
+                    "{}",
+                    i18n::log_text(i18n_log::PIPELINE_GROUP_KICK_FAILED)
                 );
                 kick_failed = true;
             }
@@ -5697,7 +5882,12 @@ impl Pipeline {
         let roster = match self.roster.roster(chat).await {
             Ok(r) => r,
             Err(e) => {
-                tracing::warn!(error = %e, chat = %chat, "gagal ambil roster grup");
+                tracing::warn!(
+                    error = %e,
+                    chat = %chat,
+                    "{}",
+                    i18n::log_text(i18n_log::PIPELINE_ROSTER_FETCH_FAILED)
+                );
                 GroupRoster::default()
             }
         };
@@ -5962,6 +6152,7 @@ impl Pipeline {
                 bot_admin: roster.is_bot_admin,
                 participants: pipeline_gate::participants_from(&roster),
                 now_ms,
+                lang: self.ctx.lang_for(&caller.chat),
             };
             let gcaller = self.group_caller_of(m, &caller, &body, &roster);
             let slow_key = format!("{}_{}", caller.chat, caller.sender);
@@ -6055,7 +6246,8 @@ impl Pipeline {
                             chat = %crate::observability::redaksi_log(&caller.chat),
                             sender = %crate::observability::redaksi_log(&caller.sender),
                             mutations = mutations.len(),
-                            "gagal menyimpan mutasi answer handler; balasan tidak dikirim"
+                            "{}",
+                            i18n::log_text(i18n_log::PIPELINE_MUTATION_ANSWER_FAILED)
                         );
                         ui::status_kirim(
                             chrono::DateTime::from_timestamp(m.info.timestamp.as_secs(), 0)
@@ -6063,7 +6255,7 @@ impl Pipeline {
                             false,
                             &nama_tampil,
                             ui_t0.elapsed().as_secs_f64() * 1000.0,
-                            Some("simpan data gagal, balasan dibatalkan"),
+                            Some(&i18n::log_text(i18n_log::PIPELINE_STORE_SAVE_FAILED)),
                         );
                         return Ok(Outcome::StoreWriteFailed);
                     }
@@ -6241,7 +6433,8 @@ impl Pipeline {
                         chat = %caller.chat,
                         sender = %caller.sender,
                         mutations = mutations.len(),
-                        "gagal menyimpan mutasi plugin; balasan tidak dikirim"
+                        "{}",
+                        i18n::log_text(i18n_log::PIPELINE_MUTATION_PLUGIN_FAILED)
                     );
                     // ponytail: mutasi gagal + balasan dibatalkan = error, tampil ✕
                     ui::status_kirim(
@@ -6250,7 +6443,7 @@ impl Pipeline {
                         false,
                         &nama_tampil,
                         ui_t0.elapsed().as_secs_f64() * 1000.0,
-                        Some("simpan data gagal, balasan dibatalkan"),
+                        Some(&i18n::log_text(i18n_log::PIPELINE_STORE_SAVE_FAILED)),
                     );
                     return Ok(Outcome::StoreWriteFailed);
                 }
@@ -6383,10 +6576,13 @@ impl Pipeline {
             caller.push_name.clone()
         };
         let lang = self.ctx.lang_for(&caller.chat);
-        let tpl = if self.plugin_src.config.error_template.is_empty() {
-            oktz_core::i18n::text(&lang, oktz_core::i18n::keys::SYS_ERROR_TEMPLATE)
+        let config = &self.plugin_src.config;
+        let tpl = if !config.error_template.is_empty()
+            && lang == oktz_core::i18n::normalize_lang(&config.lang)
+        {
+            std::sync::Arc::from(config.error_template.as_str())
         } else {
-            std::sync::Arc::from(self.plugin_src.config.error_template.as_str())
+            oktz_core::i18n::text(&lang, oktz_core::i18n::keys::SYS_ERROR_TEMPLATE)
         };
         let text = oktz_core::i18n::fill(
             &tpl,
@@ -6401,11 +6597,21 @@ impl Pipeline {
         match self.render_with_reply_variant(&reply, &target) {
             Ok(Some(rendered)) => {
                 if let Err(e2) = self.deliver(&caller.chat, rendered).await {
-                    tracing::error!(error = %e2, cause = %err, "gagal kirim pesan error ke user");
+                    tracing::error!(
+                        error = %e2,
+                        cause = %err,
+                        "{}",
+                        i18n::log_text(i18n_log::PIPELINE_ERROR_SEND_FAILED)
+                    );
                 }
             }
             Ok(None) => {}
-            Err(e2) => tracing::error!(error = %e2, cause = %err, "render pesan error gagal"),
+            Err(e2) => tracing::error!(
+                error = %e2,
+                cause = %err,
+                "{}",
+                i18n::log_text(i18n_log::PIPELINE_ERROR_RENDER_FAILED)
+            ),
         }
     }
 
@@ -6467,7 +6673,12 @@ impl Pipeline {
                         tracing::debug!(id = %crate::observability::redaksi_log(&m.info.id), chat = %crate::observability::redaksi_log(&m.info.source.chat.to_string()), sender = %crate::observability::redaksi_log(&m.info.source.sender.to_string()), outcome = ?o, "pesan inbound diproses")
                     }
                     Err(e) => {
-                        tracing::error!(error = %e, id = %crate::observability::redaksi_log(&m.info.id), "pipeline gagal memproses pesan");
+                        tracing::error!(
+                            error = %e,
+                            id = %crate::observability::redaksi_log(&m.info.id),
+                            "{}",
+                            i18n::log_text(i18n_log::PIPELINE_MSG_FAILED)
+                        );
                         this.kirim_pesan_error(&m, &e).await;
                     }
                 }
@@ -6613,7 +6824,8 @@ impl Pipeline {
                     error = %e,
                     grup = %u.id,
                     aksi = ?u.aksi,
-                    "update peserta grup gagal ditangani"
+                    "{}",
+                    i18n::log_text(i18n_log::PIPELINE_GROUP_UPDATE_FAILED)
                 );
             }
         }
@@ -6763,7 +6975,12 @@ impl Pipeline {
             });
         }
         if let Err(e) = self.ctx.apply(&mutations, now_ms) {
-            tracing::warn!(error = %e, jumlah = mutations.len(), "gagal flush exp/energi per-pesan");
+            tracing::warn!(
+                error = %e,
+                jumlah = mutations.len(),
+                "{}",
+                i18n::log_text(i18n_log::PIPELINE_EXP_FLUSH_FAILED)
+            );
             let mut g = self.exp_pending.lock().unwrap_or_else(|e| e.into_inner());
             for (jid, exp) in exp_tertunda {
                 Self::simpan_ulang_exp(&mut g, jid, exp, Self::EXP_PENDING_MAX);
@@ -6819,7 +7036,11 @@ impl Pipeline {
             }],
             m.info.timestamp.as_millis(),
         ) {
-            tracing::warn!(error = %e, "gagal menulis stat level-up");
+            tracing::warn!(
+                error = %e,
+                "{}",
+                i18n::log_text(i18n_log::PIPELINE_LEVELUP_WRITE_FAILED)
+            );
         }
 
         if user
@@ -6847,16 +7068,17 @@ impl Pipeline {
         } else {
             "🛡️ Warrior"
         };
-        let teks = format!(
-            "🎊 *SELAMAT @{}!*\n\nLevel kamu bertambah 1\n🥗 Level kamu sekarang *{}*\n\nSekarang kamu berada di rank *{}*\n\nMau cek detail level? ketik _{}level_\n\nSering seringlah berinteraksi dengan bot agar level kamu bertambah!",
+        let lang = self.ctx.lang_for(&caller.chat);
+        let teks = teks_levelup(
+            &lang,
             ui::nomor(&caller.sender).trim_start_matches('+'),
             new_level,
             role,
             self.parse_opts
                 .prefixes
                 .first()
-                .cloned()
-                .unwrap_or_else(|| ".".into()),
+                .map(String::as_str)
+                .unwrap_or("."),
         );
         let target = ReplyTarget {
             sender: caller.sender.clone(),
@@ -6876,11 +7098,19 @@ impl Pipeline {
                     .send(&caller.chat, rendered.message, rendered.extra_nodes)
                     .await
                 {
-                    tracing::warn!(error = %e, "gagal kirim notifikasi level-up");
+                    tracing::warn!(
+                        error = %e,
+                        "{}",
+                        i18n::log_text(i18n_log::PIPELINE_LEVELUP_SEND_FAILED)
+                    );
                 }
             }
             Ok(None) => {}
-            Err(e) => tracing::warn!(error = %e, "render notifikasi level-up gagal"),
+            Err(e) => tracing::warn!(
+                error = %e,
+                "{}",
+                i18n::log_text(i18n_log::PIPELINE_LEVELUP_RENDER_FAILED)
+            ),
         }
     }
 
@@ -6907,7 +7137,12 @@ impl Pipeline {
             self.sender
                 .send(chat, r.message, r.extra_nodes)
                 .await
-                .map_err(|e| PipelineError::Other(format!("gagal kirim: {e}")))?;
+                .map_err(|e| {
+                    PipelineError::Other(i18n::log_fill(
+                        i18n_log::PIPELINE_SEND_FAILED,
+                        &[("error", &e.to_string())],
+                    ))
+                })?;
         }
         Ok(())
     }
@@ -6930,8 +7165,9 @@ impl Pipeline {
         let sock = self.plugin_src.sock.clone();
         match tokio::task::spawn_blocking(move || f(&*sock)).await {
             Ok(r) => r,
-            Err(e) => Err(oktz_plugin_api::SockError::baru(format!(
-                "task sock gagal: {e}"
+            Err(e) => Err(oktz_plugin_api::SockError::baru(i18n::log_fill(
+                i18n_log::PIPELINE_SOCK_TASK_FAILED,
+                &[("error", &e.to_string())],
             ))),
         }
     }
@@ -7001,8 +7237,18 @@ impl Pipeline {
         let id = u.id.clone();
         self.sock_block(move |s| s.keluar_grup(&id))
             .await
-            .map_err(|e| PipelineError::Other(format!("keluar grup {} (anticulik): {e}", u.id)))?;
-        tracing::warn!(grup = %u.id, pelaku = %pelaku, "anticulik: bot keluar dari grup");
+            .map_err(|e| {
+                PipelineError::Other(i18n::log_fill(
+                    i18n_log::PIPELINE_LEAVE_GROUP_ANTICULIK_FAILED,
+                    &[("jid", &u.id), ("error", &e.to_string())],
+                ))
+            })?;
+        tracing::warn!(
+            grup = %u.id,
+            pelaku = %pelaku,
+            "{}",
+            i18n::log_text(i18n_log::PIPELINE_ANTICULIK_LEAVE)
+        );
         Ok(true)
     }
 
@@ -7038,19 +7284,16 @@ impl Pipeline {
                 dev.to_string()
             }
         };
-        Some(format!(
-            "⛔ *sᴇᴡᴀʙᴏᴛ*\n\n\
-             > Grup ini tidak terdaftar dalam sistem sewa.\n\
-             > Bot akan meninggalkan grup ini.\n\n\
-             _Hubungi {kontak} untuk sewa bot._"
-        ))
+        let lang = self.ctx.lang_for(&u.id);
+        Some(teks_sewa_ditolak(&lang, &kontak))
     }
 
     /// Salam saat bot baru dimasukkan ke grup (`src/connection.js:1274-1317`).
     async fn salam_bot_bergabung(&self, u: &UpdateGrup) -> Result<(), PipelineError> {
+        let lang = self.ctx.lang_for(&u.id);
         let pelaku = u.pelaku.clone().unwrap_or_default();
         let sebut = if pelaku.is_empty() {
-            "seseorang".to_string()
+            i18n::text(&lang, i18n_pipeline::BOT_JOINED_SOMEONE).to_string()
         } else {
             format!("@{}", grup_event::nomor_jid(&pelaku))
         };
@@ -7059,7 +7302,9 @@ impl Pipeline {
         let nama_grup = meta
             .ok()
             .and_then(|m| m.get("subject").and_then(Value::as_str).map(str::to_string))
-            .unwrap_or_else(|| "grup ini".to_string());
+            .unwrap_or_else(|| {
+                i18n::text(&lang, i18n_pipeline::BOT_JOINED_FALLBACK_GROUP).to_string()
+            });
         let prefix = self
             .parse_opts
             .prefixes
@@ -7082,26 +7327,19 @@ impl Pipeline {
                 n.to_string()
             }
         };
-        let teks = format!(
-            "👋 *ʜᴀɪ, sᴀʟᴀᴍ ᴋᴇɴᴀʟ!*\n\n\
-             Aku *{nama_bot}* 🤖\n\n\
-             Terima kasih sudah mengundang aku ke *{nama_grup}*!\n\
-             Aku diundang oleh {sebut} ✨\n\n\
-             ╭┈┈⬡「 📋 *ɪɴꜰᴏ* 」\n\
-             ┃ 🔧 Developer: *{dev}*\n\
-             ┃ 📢 Prefix: `{prefix}`\n\
-             ┃ 📩 Support: -\n\
-             ╰┈┈⬡\n\n\
-             > Ketik `{prefix}menu` untuk melihat daftar fitur\n\
-             > Ketik `{prefix}help` untuk bantuan"
-        );
+        let teks = teks_bot_bergabung(&lang, &nama_bot, &nama_grup, &sebut, &dev, &prefix);
         self.kirim_teks(
             &u.id,
             &teks,
             (!pelaku.is_empty()).then_some(pelaku.as_str()),
         )
         .await?;
-        tracing::info!(grup = %u.id, nama = %nama_grup, "bot bergabung ke grup");
+        tracing::info!(
+            grup = %u.id,
+            nama = %nama_grup,
+            "{}",
+            i18n::log_text(i18n_log::PIPELINE_GROUP_JOINED)
+        );
         Ok(())
     }
 
@@ -7126,7 +7364,12 @@ impl Pipeline {
             .invalidate(&u.id);
         match u.aksi {
             AksiGrup::Promote | AksiGrup::Demote => {
-                tracing::warn!(grup = %u.id, aksi = ?u.aksi, "banner promote/demote belum ada jalur medianya; dilewati");
+                tracing::warn!(
+                    grup = %u.id,
+                    aksi = ?u.aksi,
+                    "{}",
+                    i18n::log_text(i18n_log::PIPELINE_BANNER_SKIPPED)
+                );
                 return Ok(());
             }
             AksiGrup::Add | AksiGrup::Remove => {}
@@ -7146,9 +7389,16 @@ impl Pipeline {
                 self.sock_block(move |s| s.keluar_grup(&id))
                     .await
                     .map_err(|e| {
-                        PipelineError::Other(format!("keluar grup {} (sewa): {e}", u.id))
+                        PipelineError::Other(i18n::log_fill(
+                            i18n_log::PIPELINE_LEAVE_GROUP_SEWA_FAILED,
+                            &[("jid", &u.id), ("error", &e.to_string())],
+                        ))
                     })?;
-                tracing::warn!(grup = %u.id, "sewa: bot keluar dari grup tak terdaftar");
+                tracing::warn!(
+                    grup = %u.id,
+                    "{}",
+                    i18n::log_text(i18n_log::PIPELINE_SEWA_LEAVE)
+                );
             } else {
                 self.salam_bot_bergabung(u).await?;
             }
@@ -7163,7 +7413,12 @@ impl Pipeline {
                     }],
                     now_ms(),
                 )
-                .map_err(|e| PipelineError::Other(format!("tulis default grup: {e}")))?;
+                .map_err(|e| {
+                    PipelineError::Other(i18n::log_fill(
+                        i18n_log::PIPELINE_WRITE_GROUP_DEFAULT_FAILED,
+                        &[("error", &e.to_string())],
+                    ))
+                })?;
         }
         let grup = self.ctx.group_entry(&u.id);
         let masuk = u.aksi == AksiGrup::Add;
@@ -7182,7 +7437,12 @@ impl Pipeline {
             grup_event::tipe_goodbye(&setting)
         };
         if !(1..=8).contains(&tipe) {
-            tracing::warn!(grup = %u.id, tipe, "welcome/goodbye tipe tidak dikenal; pakai tipe 1");
+            tracing::warn!(
+                grup = %u.id,
+                tipe,
+                "{}",
+                i18n::log_text(i18n_log::PIPELINE_SALAM_TYPE_UNKNOWN)
+            );
         }
 
         // Metadata gagal TIDAK menggagalkan sapaan: JS `groupMetadata` juga
@@ -7193,7 +7453,12 @@ impl Pipeline {
         let meta = match self.sock_block(move |s| s.metadata_grup(&id)).await {
             Ok(meta) => meta,
             Err(e) => {
-                tracing::warn!(error = %e, grup = %u.id, "metadata grup gagal; sapaan dikirim dengan info minimal");
+                tracing::warn!(
+                    error = %e,
+                    grup = %u.id,
+                    "{}",
+                    i18n::log_text(i18n_log::PIPELINE_GROUP_META_FAILED)
+                );
                 Value::Null
             }
         };
@@ -7234,6 +7499,7 @@ impl Pipeline {
         // JS `Math.random()`; di sini jam dinding supaya pilihan tips berganti
         // tiap pesan tanpa crate rng.
         let acak = now_ms() as u64;
+        let lang = self.ctx.lang_for(&u.id);
 
         for p in &u.peserta {
             let jid = grup_event::jid_peserta(p, &peserta_meta);
@@ -7251,9 +7517,9 @@ impl Pipeline {
                 hari: &waktu.hari,
             };
             let teks = if masuk {
-                pesan_grup::welcome(custom.as_deref(), &k, acak)
+                pesan_grup::welcome_lang(&lang, custom.as_deref(), &k, acak)
             } else {
-                pesan_grup::goodbye(custom.as_deref(), &k, acak)
+                pesan_grup::goodbye_lang(&lang, custom.as_deref(), &k, acak)
             };
             let target = ReplyTarget {
                 quote: None,
@@ -7300,11 +7566,12 @@ impl Pipeline {
 
             // Tipe 2 = gambar + caption (`welcome.js:152-231`, `goodbye.js:173-252`).
             if tipe == 2 {
-                let caption = if masuk {
-                    format!("👋 Welcome *@{nomor}*") // welcome.js:188
+                let kunci = if masuk {
+                    i18n_pipeline::WELCOME_CARD_CAPTION
                 } else {
-                    format!("👋 *Sayonara* *@{nomor}*") // goodbye.js:60
+                    i18n_pipeline::GOODBYE_CARD_CAPTION
                 };
+                let caption = i18n::fill(&i18n::text(&lang, kunci), &[("user", &nomor)]);
                 let mut terkirim = false;
                 for sumber in sumber_pp.clone() {
                     let pending = PendingMedia {
@@ -7332,7 +7599,8 @@ impl Pipeline {
                         Err(e) => tracing::warn!(
                             error = %e,
                             grup = %u.id,
-                            "kartu welcome gagal; coba gambar berikut"
+                            "{}",
+                            i18n::log_text(i18n_log::PIPELINE_WELCOME_CARD_RETRY)
                         ),
                     }
                 }
@@ -7347,12 +7615,16 @@ impl Pipeline {
             // (`context.js:50-62` — score 9 + forwardedNewsletterMessageInfo).
             if tipe == 7 {
                 let (kutipan, tombol_teks, tombol_id) = if masuk {
-                    ("Halo semuanya! 👋", "👋 Halo", "hi") // welcome.js:290-299, 344-349
+                    (
+                        i18n::text(&lang, i18n_pipeline::WELCOME_CARD_QUOTE).to_string(),
+                        i18n::text(&lang, i18n_pipeline::WELCOME_CARD_BUTTON).to_string(),
+                        "hi",
+                    )
                 } else {
                     (
-                        "Selamat tinggal semuanya! 👋",
-                        "👋 Selamat Tinggal",
-                        "bye", // goodbye.js:311-320, 364-369
+                        i18n::text(&lang, i18n_pipeline::GOODBYE_CARD_QUOTE).to_string(),
+                        i18n::text(&lang, i18n_pipeline::GOODBYE_CARD_BUTTON).to_string(),
+                        "bye",
                     )
                 };
                 let mut kartu = oktz_plugin_api::kartu::Kartu::baru(teks.clone())
@@ -7408,7 +7680,8 @@ impl Pipeline {
                         Err(e) => tracing::warn!(
                             error = %e,
                             grup = %u.id,
-                            "header kartu welcome gagal; coba gambar berikut"
+                            "{}",
+                            i18n::log_text(i18n_log::PIPELINE_WELCOME_HEADER_RETRY)
                         ),
                     }
                 }
@@ -7421,7 +7694,12 @@ impl Pipeline {
                         .send_card(&u.id, kartu, None, None, Vec::new())
                         .await
                 {
-                    tracing::warn!(error = %e, grup = %u.id, "kartu welcome gagal");
+                    tracing::warn!(
+                        error = %e,
+                        grup = %u.id,
+                        "{}",
+                        i18n::log_text(i18n_log::PIPELINE_WELCOME_CARD_FAILED)
+                    );
                     continue;
                 }
                 continue;
@@ -7433,7 +7711,12 @@ impl Pipeline {
             {
                 // Satu peserta gagal kirim tidak boleh membatalkan sapaan
                 // peserta lain di event yang sama.
-                tracing::warn!(error = %e, grup = %u.id, "gagal kirim sapaan teks");
+                tracing::warn!(
+                    error = %e,
+                    grup = %u.id,
+                    "{}",
+                    i18n::log_text(i18n_log::PIPELINE_SALAM_TEXT_FAILED)
+                );
             }
         }
         Ok(())
@@ -7511,7 +7794,8 @@ impl EventHandler for PipelineHandler {
                 tracing::warn!(
                     code = %ban.code,
                     detik = ban.expire.as_secs(),
-                    "WhatsApp membatasi akun; kirim dihentikan sampai expire"
+                    "{}",
+                    i18n::log_text(i18n_log::PIPELINE_WA_LIMITED)
                 );
                 self.ban
                     .on_temporary_ban(ban.expire, std::time::Instant::now());
@@ -7520,7 +7804,8 @@ impl EventHandler for PipelineHandler {
             Event::ReachoutTimelockUpdate(update) => {
                 tracing::info!(
                     aktif = ?update.state.is_active,
-                    "reach-out timelock WhatsApp berubah"
+                    "{}",
+                    i18n::log_text(i18n_log::PIPELINE_REACHOUT_CHANGED)
                 );
                 self.ban.on_reachout(update.state.is_active);
                 return;
@@ -7534,7 +7819,8 @@ impl EventHandler for PipelineHandler {
                 tracing::warn!(
                     error = %e,
                     queue = Pipeline::INGEST_CAPACITY,
-                    "antrean update grup penuh; event dibuang"
+                    "{}",
+                    i18n::log_text(i18n_log::PIPELINE_GROUP_QUEUE_FULL)
                 );
             }
             return;
@@ -7553,7 +7839,8 @@ impl EventHandler for PipelineHandler {
                     id = %m.info.id,
                     chat = %m.info.source.chat,
                     queue = Pipeline::INGEST_CAPACITY,
-                    "antrean pesan penuh; pesan dibuang"
+                    "{}",
+                    i18n::log_text(i18n_log::PIPELINE_MSG_QUEUE_FULL)
                 );
             }
         }
@@ -7580,6 +7867,75 @@ fn preview_command(body: &str) -> String {
         })
         .filter(|w| !w.is_empty())
         .unwrap_or_else(|| "?".into())
+}
+
+fn teks_antispam_warn(lang: &str, level: u32, nomor: &str) -> String {
+    let level = level.to_string();
+    i18n::fill(
+        &i18n::text(lang, i18n_pipeline::ANTISPAM_WARN),
+        &[("level", &level), ("user", nomor)],
+    )
+}
+
+fn teks_antispam_max_warn(lang: &str, nomor: &str) -> String {
+    i18n::fill(
+        &i18n::text(lang, i18n_pipeline::ANTISPAM_MAX_WARN),
+        &[("user", nomor)],
+    )
+}
+
+fn teks_antispam_kick(lang: &str, nomor: &str) -> String {
+    i18n::fill(
+        &i18n::text(lang, i18n_pipeline::ANTISPAM_KICK),
+        &[("user", nomor)],
+    )
+}
+
+fn teks_antispam_not_admin(lang: &str, nomor: &str) -> String {
+    i18n::fill(
+        &i18n::text(lang, i18n_pipeline::ANTISPAM_NOT_ADMIN),
+        &[("user", nomor)],
+    )
+}
+
+fn teks_levelup(lang: &str, nomor: &str, level: i64, rank: &str, prefix: &str) -> String {
+    let level = level.to_string();
+    i18n::fill(
+        &i18n::text(lang, i18n_pipeline::LEVELUP),
+        &[
+            ("user", nomor),
+            ("level", &level),
+            ("rank", rank),
+            ("prefix", prefix),
+        ],
+    )
+}
+
+fn teks_sewa_ditolak(lang: &str, kontak: &str) -> String {
+    i18n::fill(
+        &i18n::text(lang, i18n_pipeline::SEWA_DENIED),
+        &[("contact", kontak)],
+    )
+}
+
+fn teks_bot_bergabung(
+    lang: &str,
+    bot: &str,
+    grup: &str,
+    pengundang: &str,
+    developer: &str,
+    prefix: &str,
+) -> String {
+    i18n::fill(
+        &i18n::text(lang, i18n_pipeline::BOT_JOINED),
+        &[
+            ("bot", bot),
+            ("group", grup),
+            ("invited_by", pengundang),
+            ("developer", developer),
+            ("prefix", prefix),
+        ],
+    )
 }
 
 #[cfg(test)]
@@ -8111,6 +8467,41 @@ mod tests {
         let m = inbound(".apa", MEMBER, "120363@g.us", true, "ERREN");
         run_one_for_test(&p, m).await;
         let texts = s.texts();
+        assert!(
+            texts.iter().any(|t| t.contains("hit a problem")),
+            "harus teks Inggris, dapat: {texts:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn group_lang_overrides_global_error_template_when_different() {
+        let s = Arc::new(RecordingSender::default());
+        let plugin = TestPlugin::with_reply(Reply::TextQuotedPrevious { text: "x".into() });
+        let p = Arc::new(
+            Pipeline::new(
+                StoreContext::new(store_with(
+                    "err-template-override",
+                    r#"{"groups": {"120363@g.us": {"lang": "en"}}, "config": {"lang": "id", "error_template": "ERR ID {prefix}{command}"}}"#,
+                )),
+                s.clone(),
+                BOT,
+                ParseOptions::default(),
+            )
+            .with_config(oktz_core::config::Runtime {
+                lang: "id".into(),
+                error_template: "ERR ID {prefix}{command}".into(),
+                ..Default::default()
+            })
+            .with_identity(Identity::default())
+            .with_plugin_lookup(plugin.lookup()),
+        );
+        let m = inbound(".apa", MEMBER, "120363@g.us", true, "ERR_OVERRIDE");
+        run_one_for_test(&p, m).await;
+        let texts = s.texts();
+        assert!(
+            !texts.iter().any(|t| t.starts_with("ERR ID")),
+            "grup EN tidak boleh tertimpa override ID: {texts:?}"
+        );
         assert!(
             texts.iter().any(|t| t.contains("hit a problem")),
             "harus teks Inggris, dapat: {texts:?}"
@@ -11492,6 +11883,60 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn antispam_levelup_sewa_and_join_use_group_language() {
+        let plug = TestPlugin::new(0, 0, false);
+        let store =
+            r#"{"groups":{"120363@g.us":{"lang":"en","antispam":true,"antispamDelay":2000}}}"#;
+        let (p, s) = grp(&plug, store);
+        for i in 0..5 {
+            let m = inbound_n(".gatetest", MEMBER, GROUP, true);
+            p.process(&m, 1_000 + i).await.unwrap();
+        }
+        assert!(
+            s.texts().iter().any(|t| t.contains("SPAM WARNING")),
+            "{:?}",
+            s.texts()
+        );
+
+        let m = inbound_n("halo", MEMBER, GROUP, true);
+        let caller = p.caller_of(&m);
+        p.kirim_notif_levelup(&m, &caller, &json!({}), 2).await;
+        assert!(
+            s.texts().iter().any(|t| t.contains("CONGRATS")),
+            "{:?}",
+            s.texts()
+        );
+
+        let (p, _sender, _sock) = pipa_grup(
+            "grup-lang-sewa",
+            r#"{"groups":{"120363@g.us":{"lang":"en"}},"settings":{"sewa":{"enabled":true,"groups":{}}}}"#,
+            meta_grup(json!([{"id": BOT_JID, "admin": null}])),
+        );
+        let mut u = update_grup(AksiGrup::Add, BOT_JID);
+        u.pelaku = Some("628777@s.whatsapp.net".to_string());
+        let sewa = p
+            .sewa_penolakan(&u)
+            .expect("grup tak terdaftar harus ditolak");
+        assert!(sewa.contains("rental system"), "{sewa}");
+
+        let (p, sender, _sock) = pipa_grup(
+            "grup-lang-join",
+            r#"{"groups":{"120363@g.us":{"lang":"en"}}}"#,
+            meta_grup(json!([{"id": BOT_JID, "admin": null}])),
+        );
+        p.salam_bot_bergabung(&u).await.unwrap();
+        let sapaan = sender.texts();
+        assert!(
+            sapaan.iter().any(|t| t.contains("I am *Bot*")),
+            "{sapaan:?}"
+        );
+        assert!(
+            sapaan.iter().all(|t| !t.contains("sᴀʟᴀᴍ ᴋᴇɴᴀʟ")),
+            "{sapaan:?}"
+        );
+    }
+
+    #[tokio::test]
     async fn blocked_link_in_group_is_deleted_and_the_plugin_never_runs() {
         // `antilink: "on"` → `handleAntilink` (handler.js:782) →
         // `DeleteAndReply`: pesan dihapus, peringatan dikirim, chain berhenti
@@ -13195,6 +13640,45 @@ mod tests {
             .expect("metadata gagal tidak boleh membatalkan sapaan");
         let media = sender.media.lock().unwrap().clone();
         assert_eq!(media.len(), 1, "sapaan tetap bergambar: {media:?}");
+    }
+
+    #[tokio::test]
+    async fn kartu_welcome_goodbye_mengikuti_bahasa_grup() {
+        let meta = meta_grup(json!([{"id": MEMBER, "admin": null}]));
+
+        let (p, sender, _sock) = pipa_grup_aset(
+            "grup-kartu-en-2",
+            r#"{"groups":{"120363@g.us":{"goodbye":true,"lang":"en"}},"settings":{"goodbyeType":2}}"#,
+            meta.clone(),
+        );
+        p.tangani_update_grup(&update_grup(AksiGrup::Remove, MEMBER))
+            .await
+            .unwrap();
+        let media = sender.media.lock().unwrap().clone();
+        assert!(media[0].1.caption.contains("Goodbye"), "{media:?}");
+        assert!(!media[0].1.caption.contains("Sayonara"), "{media:?}");
+
+        let (p, sender, _sock) = pipa_grup_aset(
+            "grup-kartu-en-7",
+            r#"{"groups":{"120363@g.us":{"welcome":true,"goodbye":true,"lang":"en"}},"settings":{"welcomeType":7,"goodbyeType":7}}"#,
+            meta,
+        );
+        p.tangani_update_grup(&update_grup(AksiGrup::Add, MEMBER))
+            .await
+            .unwrap();
+        let masuk = format!("{:?}", sender.sent.lock().unwrap()[0].1);
+        assert!(masuk.contains("Hello everyone!"), "{masuk}");
+        assert!(masuk.contains("👋 Hello"), "{masuk}");
+        assert!(!masuk.contains("Halo semuanya"), "{masuk}");
+
+        p.tangani_update_grup(&update_grup(AksiGrup::Remove, MEMBER))
+            .await
+            .unwrap();
+        let keluar = format!("{:?}", sender.sent.lock().unwrap()[1].1);
+        assert!(keluar.contains("Goodbye everyone!"), "{keluar}");
+        assert!(keluar.contains("👋 Goodbye"), "{keluar}");
+        assert!(!keluar.contains("Selamat tinggal"), "{keluar}");
+        assert!(!keluar.contains("Selamat Tinggal"), "{keluar}");
     }
 
     #[tokio::test]

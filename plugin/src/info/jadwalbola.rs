@@ -19,12 +19,6 @@ pub(crate) fn url(api_key: &str) -> String {
     format!("https://api.neoxr.eu/api/bola?apikey={api_key}")
 }
 
-/// `te(prefix, command, pushName)`.
-/// `Ctx` tidak membawa `pushName`, jadi `{pushName}` jadi `User` seperti di versi awal.
-pub(crate) fn error_reply(prefix: &str, command: &str) -> String {
-    crate::common::error_template_bawaan(prefix, command)
-}
-
 /// `LEAGUE_EMOJI` — urutan penting, karena
 /// `Object.entries` dipakai dan yang pertama cocok menang.
 const LEAGUE_EMOJI: [(&str, &str); 9] = [
@@ -187,7 +181,7 @@ pub fn jadwalbola(ctx: Ctx) -> Reply {
 }
 
 fn error_branch(ctx: &Ctx) -> Reply {
-    Reply::text(error_reply(&ctx.prefix, &ctx.command)).with_reaction("☢")
+    Reply::text(crate::common::error_template(ctx)).with_reaction("☢")
 }
 
 #[cfg(test)]
