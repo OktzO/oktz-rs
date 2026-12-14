@@ -2321,7 +2321,7 @@
   "meta.tourl.usage": ".tourl (reply/send media) | .tourl <teks>",
   "meta.tovideo.description": "Convert an animated sticker into an MP4 video",
   "meta.tovideo.example": ".tovideo",
-  "meta.tovideo.usage": ".tovideo (reply/caption sticker animasi)",
+  "meta.tovideo.usage": ".tovideo (reply/caption an animated sticker)",
   "meta.tovn.description": "Convert audio/video into a voice note",
   "meta.tovn.example": ".tovn",
   "meta.tovn.usage": ".tovn (reply/caption audio/video)",
