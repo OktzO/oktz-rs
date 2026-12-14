@@ -3477,6 +3477,20 @@ mod i18n_tests {
     }
 
     #[test]
+    fn meta_tr_resolves_english_catalog_for_known_plugin() {
+        let c = Ctx {
+            group_data: serde_json::json!({"lang": "en"}),
+            ..Ctx::default()
+        };
+        let m = PluginMeta {
+            name: "menu".into(),
+            description: "Menampilkan menu utama bot".into(),
+            ..PluginMeta::default()
+        };
+        assert_eq!(c.meta_description(&m).as_ref(), "Show the bot's main menu");
+    }
+
+    #[test]
     fn meta_tr_borrows_compile_time_text_for_default_lang() {
         let c = Ctx::default();
         let m = PluginMeta {
