@@ -983,6 +983,7 @@ pub(crate) fn error_template(ctx: &oktz_plugin_api::Ctx) -> String {
 ///
 /// Dipakai test dan helper yang belum punya `Ctx`; jalur produksi memakai
 /// [`error_template`] supaya `config.errorTemplate` + `m.pushName` ikut.
+#[cfg(test)]
 pub(crate) fn error_template_bawaan(prefix: &str, command: &str) -> String {
     format!(
         "☢ Ehhh~ command `{prefix}{command}` lagi ada kendala, User\n\

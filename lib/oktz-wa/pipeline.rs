@@ -1418,15 +1418,13 @@ pub trait MessageSender: Send + Sync {
     /// Default-nya error, BUKAN diam: implementasi yang tidak punya
     /// `Client` (test) akan menolak dengan jelas alih-alih menelan reply.
     fn send_media(&self, _to: &str, _media: PendingMedia) -> SendBox<'_> {
-        Box::pin(async move {
-            Err("pengirim ini tidak mendukung kirim media ( butuh Client )".to_string())
-        })
+        Box::pin(async move { Err(i18n::log_text(i18n_log::PIPELINE_SENDER_NO_MEDIA).to_string()) })
     }
 
     /// Sticker pack (`stickerPackMessage`) — upload ZIP + thumbnail.
     fn send_sticker_pack(&self, _to: &str, _pack: PendingStickerPack) -> SendBox<'_> {
         Box::pin(async move {
-            Err("pengirim ini tidak mendukung kirim sticker pack ( butuh Client )".to_string())
+            Err(i18n::log_text(i18n_log::PIPELINE_SENDER_NO_STICKER_PACK).to_string())
         })
     }
 
@@ -1474,9 +1472,9 @@ pub trait MessageSender: Send + Sync {
         _message_id: &str,
         _original_sender: &str,
     ) -> SendBox<'_> {
-        Box::pin(async move {
-            Err("pengirim ini tidak mendukung hapus pesan ( butuh Client )".to_string())
-        })
+        Box::pin(
+            async move { Err(i18n::log_text(i18n_log::PIPELINE_SENDER_NO_DELETE).to_string()) },
+        )
     }
 
     /// Reaksi ke pesan (`m.react("⏱️")`, `handler.js:1846`).
@@ -1485,9 +1483,7 @@ pub trait MessageSender: Send + Sync {
     /// ke pemanggil — di JS reaksi juga di-`.catch(() => {})`, jadi gagal
     /// bereaksi tidak boleh menggagalkan pipeline.
     fn react(&self, _chat: &str, _target: &wa::MessageKey, _emoji: &str) -> SendBox<'_> {
-        Box::pin(
-            async move { Err("pengirim ini tidak mendukung reaksi ( butuh Client )".to_string()) },
-        )
+        Box::pin(async move { Err(i18n::log_text(i18n_log::PIPELINE_SENDER_NO_REACT).to_string()) })
     }
 }
 
@@ -1767,7 +1763,12 @@ impl MessageSender for ClientSender {
                 let upload = client
                     .upload(data, media.kind.upload_type(), UploadOptions::default())
                     .await
-                    .map_err(|e| format!("upload media gagal: {e}"))?;
+                    .map_err(|e| {
+                        i18n::log_fill(
+                            i18n_log::PIPELINE_UPLOAD_MEDIA_FAILED,
+                            &[("error", &e.to_string())],
+                        )
+                    })?;
                 let mut pesan = build_media_message(media.kind, upload, &media);
                 let mut ada_audio = false;
                 if media.kind == MediaKind::Sticker
@@ -1777,7 +1778,12 @@ impl MessageSender for ClientSender {
                     let audio_up = client
                         .upload(audio_data, MediaType::Audio, UploadOptions::default())
                         .await
-                        .map_err(|e| format!("upload audio stiker gagal: {e}"))?;
+                        .map_err(|e| {
+                            i18n::log_fill(
+                                i18n_log::PIPELINE_UPLOAD_STICKER_AUDIO_FAILED,
+                                &[("error", &e.to_string())],
+                            )
+                        })?;
                     let audio = audio_message(audio_up, {
                         let mut o = AudioOptions::default();
                         o.mimetype = Some(
@@ -1875,7 +1881,7 @@ impl MessageSender for ClientSender {
                 sticker_bytes.push(bytes);
             }
             if sticker_bytes.is_empty() {
-                return Err("sticker pack kosong".to_string());
+                return Err(i18n::log_text(i18n_log::PIPELINE_STICKER_PACK_EMPTY).to_string());
             }
             let stickers: Vec<_> = sticker_bytes
                 .iter()
@@ -1897,7 +1903,12 @@ impl MessageSender for ClientSender {
             let zip = whatsapp_rust::wacore::sticker_pack::create_sticker_pack_zip(
                 &pack_id, &stickers, &cover,
             )
-            .map_err(|e| format!("gagal buat ZIP sticker pack: {e}"))?;
+            .map_err(|e| {
+                i18n::log_fill(
+                    i18n_log::PIPELINE_STICKER_PACK_ZIP_FAILED,
+                    &[("error", &e.to_string())],
+                )
+            })?;
             let media_key = oktz_plugin_api::buat_kunci_media();
             let cover_jpeg = oktz_plugin_api::gambar::sharp(&cover)
                 .and_then(|g| g.ke_jpeg(80))
@@ -1910,7 +1921,12 @@ impl MessageSender for ClientSender {
                     UploadOptions::new().with_media_key(media_key),
                 )
                 .await
-                .map_err(|e| format!("upload ZIP sticker pack gagal: {e}"))?;
+                .map_err(|e| {
+                    i18n::log_fill(
+                        i18n_log::PIPELINE_STICKER_PACK_ZIP_UPLOAD_FAILED,
+                        &[("error", &e.to_string())],
+                    )
+                })?;
             let thumb_upload = client
                 .upload(
                     cover_jpeg,
@@ -1918,7 +1934,12 @@ impl MessageSender for ClientSender {
                     UploadOptions::new().with_media_key(media_key),
                 )
                 .await
-                .map_err(|e| format!("upload thumbnail sticker pack gagal: {e}"))?;
+                .map_err(|e| {
+                    i18n::log_fill(
+                        i18n_log::PIPELINE_STICKER_PACK_THUMB_UPLOAD_FAILED,
+                        &[("error", &e.to_string())],
+                    )
+                })?;
             let metadata = whatsapp_rust::wacore::sticker_pack::StickerPackMetadata::new(
                 pack_id,
                 pack.name,
@@ -1931,7 +1952,12 @@ impl MessageSender for ClientSender {
                 &thumb_upload.into(),
                 metadata,
             )
-            .map_err(|e| format!("gagal rakit sticker pack: {e}"))?;
+            .map_err(|e| {
+                i18n::log_fill(
+                    i18n_log::PIPELINE_STICKER_PACK_BUILD_FAILED,
+                    &[("error", &e.to_string())],
+                )
+            })?;
             let mut message = message;
             let exp = self
                 .chat_timers
@@ -2137,14 +2163,17 @@ fn agent_media() -> &'static ureq::Agent {
 }
 
 fn unduh_media_dengan(agent: &ureq::Agent, url: &str) -> Result<Vec<u8>, PipelineError> {
-    let resp = agent
-        .get(url)
-        .call()
-        .map_err(|e| PipelineError::Media(format!("gagal fetch media: {e}")))?;
+    let resp = agent.get(url).call().map_err(|e| {
+        PipelineError::Media(i18n::log_fill(
+            i18n_log::PIPELINE_MEDIA_FETCH_FAILED,
+            &[("error", &e.to_string())],
+        ))
+    })?;
     let status = resp.status().as_u16();
     if !(200..300).contains(&status) {
-        return Err(PipelineError::Media(format!(
-            "server menolak fetch media: HTTP {status}"
+        return Err(PipelineError::Media(i18n::log_fill(
+            i18n_log::PIPELINE_MEDIA_FETCH_HTTP,
+            &[("status", &status.to_string())],
         )));
     }
     let mut body = resp.into_body();
@@ -2152,16 +2181,21 @@ fn unduh_media_dengan(agent: &ureq::Agent, url: &str) -> Result<Vec<u8>, Pipelin
         .with_config()
         .limit((BATAS_UNDUHAN_MEDIA + 1) as u64)
         .read_to_vec()
-        .map_err(|e| PipelineError::Media(format!("gagal baca media: {e}")))?;
+        .map_err(|e| {
+            PipelineError::Media(i18n::log_fill(
+                i18n_log::PIPELINE_MEDIA_READ_FAILED,
+                &[("error", &e.to_string())],
+            ))
+        })?;
     if data.is_empty() {
         return Err(PipelineError::Media(
-            "server membalas body kosong".to_string(),
+            i18n::log_text(i18n_log::PIPELINE_MEDIA_EMPTY_BODY).to_string(),
         ));
     }
     if data.len() > BATAS_UNDUHAN_MEDIA {
-        return Err(PipelineError::Media(format!(
-            "unduhan media terlalu besar: {} bytes",
-            data.len()
+        return Err(PipelineError::Media(i18n::log_fill(
+            i18n_log::PIPELINE_MEDIA_DOWNLOAD_TOO_LARGE,
+            &[("len", &data.len().to_string())],
         )));
     }
     Ok(data)
@@ -2176,13 +2210,13 @@ async fn load_media(source: &MediaSource) -> Result<Vec<u8>, PipelineError> {
         MediaSource::Bytes { data, .. } => {
             if data.is_empty() {
                 return Err(PipelineError::Media(
-                    "sumber media bytes kosong".to_string(),
+                    i18n::log_text(i18n_log::PIPELINE_MEDIA_BYTES_EMPTY).to_string(),
                 ));
             }
             if data.len() > BATAS_UNDUHAN_MEDIA {
-                return Err(PipelineError::Media(format!(
-                    "sumber media terlalu besar: {} bytes",
-                    data.len()
+                return Err(PipelineError::Media(i18n::log_fill(
+                    i18n_log::PIPELINE_MEDIA_SOURCE_TOO_LARGE,
+                    &[("len", &data.len().to_string())],
                 )));
             }
             Ok(data.to_vec())
@@ -2195,16 +2229,22 @@ async fn load_media(source: &MediaSource) -> Result<Vec<u8>, PipelineError> {
             if let Ok(meta) = tokio::fs::metadata(p).await
                 && meta.len() > BATAS_UNDUHAN_MEDIA as u64
             {
-                return Err(PipelineError::Media(format!(
-                    "file media terlalu besar: {} bytes",
-                    meta.len()
+                return Err(PipelineError::Media(i18n::log_fill(
+                    i18n_log::PIPELINE_MEDIA_FILE_TOO_LARGE,
+                    &[("len", &meta.len().to_string())],
                 )));
             }
             let data = tokio::fs::read(p).await.map_err(|e| {
-                PipelineError::Media(format!("gagal baca file media `{path}`: {e}"))
+                PipelineError::Media(i18n::log_fill(
+                    i18n_log::PIPELINE_MEDIA_FILE_READ_FAILED,
+                    &[("path", path), ("error", &e.to_string())],
+                ))
             })?;
             if data.is_empty() {
-                return Err(PipelineError::Media(format!("file media `{path}` kosong")));
+                return Err(PipelineError::Media(i18n::log_fill(
+                    i18n_log::PIPELINE_MEDIA_FILE_EMPTY,
+                    &[("path", path)],
+                )));
             }
             Ok(data)
         }
@@ -2212,7 +2252,12 @@ async fn load_media(source: &MediaSource) -> Result<Vec<u8>, PipelineError> {
             let url = url.clone();
             tokio::task::spawn_blocking(move || unduh_media_url(&url))
                 .await
-                .map_err(|e| PipelineError::Media(format!("gagal fetch media: {e}")))?
+                .map_err(|e| {
+                    PipelineError::Media(i18n::log_fill(
+                        i18n_log::PIPELINE_MEDIA_FETCH_FAILED,
+                        &[("error", &e.to_string())],
+                    ))
+                })?
         }
     }
 }
@@ -3245,9 +3290,7 @@ pub fn render_reply(
         } => {
             if contacts.is_empty() {
                 return Err(PipelineError::Other(
-                    "Reply::Contacts tanpa vCard; JS akan mengirim kontak kosong lalu \
-                     TextQuotedPrevious mengutip kiriman yang tidak bisa dilihat. Pesan TIDAK dikirim."
-                        .to_string(),
+                    i18n::log_text(i18n_log::PIPELINE_CONTACTS_NO_VCARD).to_string(),
                 ));
             }
             let ci = context_info(&mentions_of(&[]), quote);
@@ -3289,18 +3332,12 @@ pub fn render_reply(
         Reply::TextQuotedPrevious { text } => {
             let previous = target.previous_sent.as_ref().ok_or_else(|| {
                 PipelineError::Other(
-                    "Reply::TextQuotedPrevious butuh pesan yang baru dikirim di balasan ini; \
-                     tidak ada (bukan Reply::Sequence, atau elemen sebelumnya gagal). \
-                     Pesan TIDAK dikirim — mengutip pesan pemicu akan menunjuk pesan yang salah."
-                        .to_string(),
+                    i18n::log_text(i18n_log::PIPELINE_QUOTED_PREV_MISSING).to_string(),
                 )
             })?;
             if previous.message_id.is_empty() {
                 return Err(PipelineError::Other(
-                    "Reply::TextQuotedPrevious butuh ID pesan yang baru dikirim; \
-                     send_with_result melaporkan ID kosong. Pesan TIDAK dikirim — \
-                     kutipan dengan ID kosong menunjuk pesan yang tidak ada."
-                        .to_string(),
+                    i18n::log_text(i18n_log::PIPELINE_QUOTED_PREV_EMPTY_ID).to_string(),
                 ));
             }
             let quote_prev = QuoteSource {
@@ -5320,7 +5357,7 @@ impl Pipeline {
     async fn deliver(&self, chat: &str, rendered: Rendered) -> Result<SentMessage, PipelineError> {
         if !self.ban.may_send(chat, std::time::Instant::now()) {
             return Err(PipelineError::Other(
-                "akun dibatasi WhatsApp (402/463); kirim ditahan".into(),
+                i18n::log_text(i18n_log::PIPELINE_ACCOUNT_RESTRICTED).to_string(),
             ));
         }
         self.throttle_send(chat).await;
@@ -5355,7 +5392,10 @@ impl Pipeline {
                             .send(chat, msg, Vec::new())
                             .await
                             .map_err(|e2| {
-                                PipelineError::Other(format!("gagal kirim cadangan: {e2}"))
+                                PipelineError::Other(i18n::log_fill(
+                                    i18n_log::PIPELINE_SEND_FALLBACK_FAILED,
+                                    &[("error", &e2.to_string())],
+                                ))
                             })?;
                         return Ok(SentMessage {
                             message_id: String::new(),
@@ -5363,7 +5403,10 @@ impl Pipeline {
                         });
                     }
                     None => {
-                        return Err(PipelineError::Other(format!("gagal kirim: {e}")));
+                        return Err(PipelineError::Other(i18n::log_fill(
+                            i18n_log::PIPELINE_SEND_FAILED,
+                            &[("error", &e.to_string())],
+                        )));
                     }
                 }
             }
@@ -5376,7 +5419,12 @@ impl Pipeline {
             self.sender
                 .send_sticker_pack(chat, pack)
                 .await
-                .map_err(|e| PipelineError::Other(format!("gagal kirim: {e}")))?;
+                .map_err(|e| {
+                    PipelineError::Other(i18n::log_fill(
+                        i18n_log::PIPELINE_SEND_FAILED,
+                        &[("error", &e.to_string())],
+                    ))
+                })?;
             return Ok(SentMessage {
                 message_id: String::new(),
                 message: wa::Message::default(),
@@ -5395,10 +5443,12 @@ impl Pipeline {
             .and_then(|b| b.bot_response_id.clone());
         match rendered.media {
             Some(pending) => {
-                self.sender
-                    .send_media(chat, pending)
-                    .await
-                    .map_err(|e| PipelineError::Other(format!("gagal kirim: {e}")))?;
+                self.sender.send_media(chat, pending).await.map_err(|e| {
+                    PipelineError::Other(i18n::log_fill(
+                        i18n_log::PIPELINE_SEND_FAILED,
+                        &[("error", &e.to_string())],
+                    ))
+                })?;
                 Ok(SentMessage {
                     message_id: String::new(),
                     message: wa::Message::default(),
@@ -5417,7 +5467,12 @@ impl Pipeline {
                             .await
                     }
                 };
-                sent.map_err(|e| PipelineError::Other(format!("gagal kirim: {e}")))
+                sent.map_err(|e| {
+                    PipelineError::Other(i18n::log_fill(
+                        i18n_log::PIPELINE_SEND_FAILED,
+                        &[("error", &e.to_string())],
+                    ))
+                })
             }
         }
     }
@@ -7082,7 +7137,12 @@ impl Pipeline {
             self.sender
                 .send(chat, r.message, r.extra_nodes)
                 .await
-                .map_err(|e| PipelineError::Other(format!("gagal kirim: {e}")))?;
+                .map_err(|e| {
+                    PipelineError::Other(i18n::log_fill(
+                        i18n_log::PIPELINE_SEND_FAILED,
+                        &[("error", &e.to_string())],
+                    ))
+                })?;
         }
         Ok(())
     }
@@ -7105,8 +7165,9 @@ impl Pipeline {
         let sock = self.plugin_src.sock.clone();
         match tokio::task::spawn_blocking(move || f(&*sock)).await {
             Ok(r) => r,
-            Err(e) => Err(oktz_plugin_api::SockError::baru(format!(
-                "task sock gagal: {e}"
+            Err(e) => Err(oktz_plugin_api::SockError::baru(i18n::log_fill(
+                i18n_log::PIPELINE_SOCK_TASK_FAILED,
+                &[("error", &e.to_string())],
             ))),
         }
     }
@@ -7176,7 +7237,12 @@ impl Pipeline {
         let id = u.id.clone();
         self.sock_block(move |s| s.keluar_grup(&id))
             .await
-            .map_err(|e| PipelineError::Other(format!("keluar grup {} (anticulik): {e}", u.id)))?;
+            .map_err(|e| {
+                PipelineError::Other(i18n::log_fill(
+                    i18n_log::PIPELINE_LEAVE_GROUP_ANTICULIK_FAILED,
+                    &[("jid", &u.id), ("error", &e.to_string())],
+                ))
+            })?;
         tracing::warn!(
             grup = %u.id,
             pelaku = %pelaku,
@@ -7323,7 +7389,10 @@ impl Pipeline {
                 self.sock_block(move |s| s.keluar_grup(&id))
                     .await
                     .map_err(|e| {
-                        PipelineError::Other(format!("keluar grup {} (sewa): {e}", u.id))
+                        PipelineError::Other(i18n::log_fill(
+                            i18n_log::PIPELINE_LEAVE_GROUP_SEWA_FAILED,
+                            &[("jid", &u.id), ("error", &e.to_string())],
+                        ))
                     })?;
                 tracing::warn!(
                     grup = %u.id,
@@ -7344,7 +7413,12 @@ impl Pipeline {
                     }],
                     now_ms(),
                 )
-                .map_err(|e| PipelineError::Other(format!("tulis default grup: {e}")))?;
+                .map_err(|e| {
+                    PipelineError::Other(i18n::log_fill(
+                        i18n_log::PIPELINE_WRITE_GROUP_DEFAULT_FAILED,
+                        &[("error", &e.to_string())],
+                    ))
+                })?;
         }
         let grup = self.ctx.group_entry(&u.id);
         let masuk = u.aksi == AksiGrup::Add;

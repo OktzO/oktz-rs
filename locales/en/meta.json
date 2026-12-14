@@ -1471,7 +1471,7 @@
   "meta.murrotal.usage": ".murrotal <nama surah>",
   "meta.music.description": "Music collection 1-65",
   "meta.music.example": ".music1",
-  "meta.music.usage": ".music1 sampai .music65",
+  "meta.music.usage": ".music1 to .music65",
   "meta.musiccard.description": "Create a cool music card from the image you send",
   "meta.musiccard.example": ".musiccard Rewrite The Stars|James Arthur",
   "meta.musiccard.usage": ".musiccard <judul>|<nama artis>",

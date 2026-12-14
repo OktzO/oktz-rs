@@ -120,7 +120,14 @@ pub mod keys {
         pub const PAIRING_CREDS_IDENT_WRITE_FAILED: &str = "log.pairing.creds_ident_write_failed";
         pub const PAIRING_PAIR_CODE_ISSUED: &str = "log.pairing.pair_code_issued";
         pub const PAIRING_CREDS_STORE_OPEN_FAILED: &str = "log.pairing.creds_store_open_failed";
+        pub const PAIRING_THROTTLED: &str = "log.pairing.throttled";
+        pub const PAIRING_UNCONFIRMED: &str = "log.pairing.unconfirmed";
+        pub const PAIRING_FAILED_DETAIL: &str = "log.pairing.failed_detail";
+        pub const PAIRING_TIMEOUT_UNCONFIRMED: &str = "log.pairing.timeout_unconfirmed";
+        pub const PAIRING_QR_TIMEOUT: &str = "log.pairing.qr_timeout";
         pub const JADIBOT_LOGOUT_TIMEOUT: &str = "log.jadibot.logout_timeout";
+        pub const JADIBOT_SHUTDOWN_TIMEOUT: &str = "log.jadibot.shutdown_timeout";
+        pub const JADIBOT_STORE_RELEASE_TIMEOUT: &str = "log.jadibot.store_release_timeout";
         pub const JADIBOT_RMDIR_FAILED: &str = "log.jadibot.rmdir_failed";
         pub const JADIBOT_TURSO_DELETE_FAILED: &str = "log.jadibot.turso_delete_failed";
         pub const JADIBOT_TURSO_CONN_FAILED: &str = "log.jadibot.turso_conn_failed";
@@ -217,6 +224,43 @@ pub mod keys {
         pub const PIPELINE_UPLOAD_HEADER_FAILED: &str = "log.pipeline.upload_header_failed";
         pub const PIPELINE_JID_GROUP_INVALID: &str = "log.pipeline.jid_group_invalid";
         pub const PIPELINE_JID_SENDER_INVALID: &str = "log.pipeline.jid_sender_invalid";
+        pub const PIPELINE_SENDER_NO_MEDIA: &str = "log.pipeline.sender_no_media";
+        pub const PIPELINE_SENDER_NO_STICKER_PACK: &str = "log.pipeline.sender_no_sticker_pack";
+        pub const PIPELINE_SENDER_NO_DELETE: &str = "log.pipeline.sender_no_delete";
+        pub const PIPELINE_SENDER_NO_REACT: &str = "log.pipeline.sender_no_react";
+        pub const PIPELINE_UPLOAD_MEDIA_FAILED: &str = "log.pipeline.upload_media_failed";
+        pub const PIPELINE_UPLOAD_STICKER_AUDIO_FAILED: &str =
+            "log.pipeline.upload_sticker_audio_failed";
+        pub const PIPELINE_STICKER_PACK_EMPTY: &str = "log.pipeline.sticker_pack_empty";
+        pub const PIPELINE_STICKER_PACK_ZIP_FAILED: &str = "log.pipeline.sticker_pack_zip_failed";
+        pub const PIPELINE_STICKER_PACK_ZIP_UPLOAD_FAILED: &str =
+            "log.pipeline.sticker_pack_zip_upload_failed";
+        pub const PIPELINE_STICKER_PACK_THUMB_UPLOAD_FAILED: &str =
+            "log.pipeline.sticker_pack_thumb_upload_failed";
+        pub const PIPELINE_STICKER_PACK_BUILD_FAILED: &str =
+            "log.pipeline.sticker_pack_build_failed";
+        pub const PIPELINE_MEDIA_FETCH_FAILED: &str = "log.pipeline.media_fetch_failed";
+        pub const PIPELINE_MEDIA_FETCH_HTTP: &str = "log.pipeline.media_fetch_http";
+        pub const PIPELINE_MEDIA_READ_FAILED: &str = "log.pipeline.media_read_failed";
+        pub const PIPELINE_MEDIA_EMPTY_BODY: &str = "log.pipeline.media_empty_body";
+        pub const PIPELINE_MEDIA_DOWNLOAD_TOO_LARGE: &str = "log.pipeline.media_download_too_large";
+        pub const PIPELINE_MEDIA_BYTES_EMPTY: &str = "log.pipeline.media_bytes_empty";
+        pub const PIPELINE_MEDIA_SOURCE_TOO_LARGE: &str = "log.pipeline.media_source_too_large";
+        pub const PIPELINE_MEDIA_FILE_TOO_LARGE: &str = "log.pipeline.media_file_too_large";
+        pub const PIPELINE_MEDIA_FILE_READ_FAILED: &str = "log.pipeline.media_file_read_failed";
+        pub const PIPELINE_MEDIA_FILE_EMPTY: &str = "log.pipeline.media_file_empty";
+        pub const PIPELINE_CONTACTS_NO_VCARD: &str = "log.pipeline.contacts_no_vcard";
+        pub const PIPELINE_QUOTED_PREV_MISSING: &str = "log.pipeline.quoted_prev_missing";
+        pub const PIPELINE_QUOTED_PREV_EMPTY_ID: &str = "log.pipeline.quoted_prev_empty_id";
+        pub const PIPELINE_ACCOUNT_RESTRICTED: &str = "log.pipeline.account_restricted";
+        pub const PIPELINE_SEND_FALLBACK_FAILED: &str = "log.pipeline.send_fallback_failed";
+        pub const PIPELINE_SEND_FAILED: &str = "log.pipeline.send_failed";
+        pub const PIPELINE_SOCK_TASK_FAILED: &str = "log.pipeline.sock_task_failed";
+        pub const PIPELINE_LEAVE_GROUP_ANTICULIK_FAILED: &str =
+            "log.pipeline.leave_group_anticulik_failed";
+        pub const PIPELINE_LEAVE_GROUP_SEWA_FAILED: &str = "log.pipeline.leave_group_sewa_failed";
+        pub const PIPELINE_WRITE_GROUP_DEFAULT_FAILED: &str =
+            "log.pipeline.write_group_default_failed";
         pub const SOCK_JID_INVALID: &str = "log.sock.jid_invalid";
         pub const SOCK_NO_DIGITS: &str = "log.sock.no_digits";
         pub const SOCK_FETCH_META_FAILED: &str = "log.sock.fetch_meta_failed";
@@ -1009,10 +1053,8 @@ mod tests {
     #[test]
     fn id_and_en_embedded_modules_have_no_duplicates_and_full_parity() {
         // Parse setiap modul id dan en: pastikan tidak ada key ganda antar modul
-        // dalam satu bahasa, setiap key id non-`meta.` (kecuali `sys.test_id_only`)
-        // ada di en, setiap key en ada di id, dan placeholders(&id_val) ==
-        // placeholders(&en_val). `meta.*` boleh hanya ada di id karena terjemahan
-        // EN plugin diisi bertahap, tapi key EN yang ada wajib punya padanan id.
+        // dalam satu bahasa, setiap key id (kecuali `sys.test_id_only`) ada di en,
+        // setiap key en ada di id, dan placeholders(&id_val) == placeholders(&en_val).
 
         let mut id_keys = HashMap::new();
         for (name, raw) in EMBEDDED_ID {
@@ -1036,17 +1078,6 @@ mod tests {
 
         for (k, id_v) in &id_keys {
             if k == "sys.test_id_only" {
-                continue;
-            }
-            if k.starts_with("meta.") {
-                if let Some(en_v) = en_keys.get(k) {
-                    assert_eq!(
-                        placeholders(id_v),
-                        placeholders(en_v),
-                        "Placeholder mismatch in {}",
-                        k
-                    );
-                }
                 continue;
             }
             let en_v = en_keys

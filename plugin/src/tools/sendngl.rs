@@ -24,19 +24,13 @@ fn kata_missing(prefix: &str) -> String {
     )
 }
 
-/// + `config.errorTemplate`.
-///
-/// `pushName || 'User'` jadi `'User'` karena `m.pushName` tidak ada di `Ctx`;
-// `prefix || '.'` dan `command || '?'` tetap dihormati. Duplikasi sengaja
-// (lihat catatan di `stalker/discordstalk.rs`).
+#[cfg(test)]
 fn error_template(prefix: &str, command: &str) -> String {
-    let prefix = if prefix.is_empty() { "." } else { prefix };
-    let command = if command.is_empty() { "?" } else { command };
-    format!(
-        "☢ Ehhh~ command `{prefix}{command}` lagi ada kendala, User\n\
-         B-bukan karena kamu salah kok... coba lagi nanti ya (˃̣̣̥ᯅ˂̣̣̥)\n\n\
-         _Jika masalah berlanjut, hubungi owner bot_"
-    )
+    crate::common::error_template(&Ctx {
+        prefix: prefix.into(),
+        command: command.into(),
+        ..Ctx::default()
+    })
 }
 
 /// `sendNgl(link, text, 1)`.
@@ -110,7 +104,7 @@ pub fn sendngl(ctx: Ctx) -> Reply {
             "✅ *DONE*\n\nBerhasil mengirim pesan!\nTarget: {link}\nPesan: {kata}"
         ))
         .with_reaction("✅"),
-        Err(_) => Reply::text(error_template(&ctx.prefix, &ctx.command)).with_reaction("☢"),
+        Err(_) => Reply::text(crate::common::error_template(&ctx)).with_reaction("☢"),
     }
 }
 

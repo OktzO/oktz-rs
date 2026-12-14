@@ -5,7 +5,6 @@
 
 use oktz_plugin_api::{Ctx, EXIF_EMOJIS, MediaSource, Reply, StickerOpsi, plugin};
 
-use crate::search::applemusic::error_reply;
 use crate::sticker::saudio::webp_beranimasi;
 
 /// Kartu cara pakai saat tidak ada pesan yang di-reply.
@@ -143,7 +142,7 @@ pub fn swm(ctx: Ctx) -> Reply {
                 .with_reaction("✅")
         }
         // `catch` → template error + ☢.
-        Err(_) => Reply::text(error_reply(&ctx.prefix, &ctx.command)).with_reaction("☢"),
+        Err(_) => Reply::text(crate::common::error_template(&ctx)).with_reaction("☢"),
     }
 }
 

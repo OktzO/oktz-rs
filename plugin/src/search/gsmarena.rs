@@ -32,8 +32,7 @@ pub(crate) fn not_found(query: &str) -> String {
     format!("📱 HP tidak ditemukan untuk *{query}*")
 }
 
-/// `te(prefix, command, pushName)`.
-/// `Ctx` tidak membawa `pushName`, jadi `{pushName}` jadi `User` seperti di versi awal.
+#[cfg(test)]
 pub(crate) fn error_reply(prefix: &str, command: &str) -> String {
     crate::common::error_template_bawaan(prefix, command)
 }
@@ -313,7 +312,7 @@ pub fn gsmarena(ctx: Ctx) -> Reply {
         return Reply::text(help(&ctx.prefix));
     }
 
-    let error = error_reply(&ctx.prefix, &ctx.command);
+    let error = crate::common::error_template(&ctx);
 
     // `results.php3?sQuickSearch=yes&sName=<query>`.
     let search_url = format!(

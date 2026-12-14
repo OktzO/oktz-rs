@@ -266,44 +266,43 @@ fn ganti_satu(teks: &str, nama: &str, k: &KonteksPesan<'_>, lang: &str) -> Strin
 
 /// Satu placeholder -> nilai pengganti. `nama` sudah pasti lowercase & salah satu
 /// dari daftar di [`ganti_placeholder`]; `None` kalau tidak dikenal.
-fn nilai_placeholder(nama: &str, k: &KonteksPesan<'_>, lang: &str) -> Option<String> {
+fn nilai_placeholder<'a>(
+    nama: &str,
+    k: &'a KonteksPesan<'a>,
+    lang: &str,
+) -> Option<std::borrow::Cow<'a, str>> {
+    use std::borrow::Cow;
     let v = match nama {
-        "user" => format!("@{}", nama_tampilan(k.nomor)),
-        "number" => nama_tampilan(k.nomor).to_string(),
+        "user" => Cow::Owned(format!("@{}", nama_tampilan(k.nomor))),
+        "number" => Cow::Borrowed(nama_tampilan(k.nomor)),
         // `groupName || "Grup"` (welcome.js:23).
-        "group" => {
-            if k.nama_grup.is_empty() {
-                "Grup".to_string()
-            } else {
-                k.nama_grup.to_string()
-            }
-        }
+        "group" => Cow::Borrowed(if k.nama_grup.is_empty() {
+            "Grup"
+        } else {
+            k.nama_grup
+        }),
         // `groupDesc || ""` (welcome.js:24) — tanpa potong 120.
-        "desc" => k.deskripsi.unwrap_or("").to_string(),
+        "desc" => Cow::Borrowed(k.deskripsi.unwrap_or("")),
         // `memberCount?.toString() || "0"` (welcome.js:25).
-        "count" => k.jumlah_member.to_string(),
+        "count" => Cow::Owned(k.jumlah_member.to_string()),
         // `groupOwner || "Admin"` (welcome.js:26).
-        "owner" => {
-            if k.owner_grup.is_empty() {
-                "Admin".to_string()
-            } else {
-                k.owner_grup.to_string()
-            }
-        }
-        "date" => k.tanggal.to_string(),
-        "time" => k.jam.to_string(),
+        "owner" => Cow::Borrowed(if k.owner_grup.is_empty() {
+            "Admin"
+        } else {
+            k.owner_grup
+        }),
+        "date" => Cow::Borrowed(k.tanggal),
+        "time" => Cow::Borrowed(k.jam),
         "day" => hari_lang(lang, k.hari),
         // `config.bot?.name || "Bot"` (welcome.js:30).
-        "bot" => {
-            if k.bot_nama.is_empty() {
-                "Bot".to_string()
-            } else {
-                k.bot_nama.to_string()
-            }
-        }
+        "bot" => Cow::Borrowed(if k.bot_nama.is_empty() {
+            "Bot"
+        } else {
+            k.bot_nama
+        }),
         // Tanpa fallback di JS (welcome.js:31); pemanggil sudah memberi "." kalau
         // kosong (welcome.js:148 `config.command?.prefix || "."`).
-        "prefix" => k.prefix.to_string(),
+        "prefix" => Cow::Borrowed(k.prefix),
         _ => return None,
     };
     Some(v)
@@ -311,7 +310,10 @@ fn nilai_placeholder(nama: &str, k: &KonteksPesan<'_>, lang: &str) -> Option<Str
 
 /// Terjemahkan nama hari Indonesia dari [`KonteksPesan::hari`]; nama tak dikenal
 /// dikembalikan apa adanya.
-fn hari_lang(lang: &str, hari: &str) -> String {
+fn hari_lang<'a>(lang: &str, hari: &'a str) -> std::borrow::Cow<'a, str> {
+    if lang == DEFAULT_LANG {
+        return std::borrow::Cow::Borrowed(hari);
+    }
     let kunci = match hari {
         "Minggu" => kp::DAY_MINGGU,
         "Senin" => kp::DAY_SENIN,
@@ -320,9 +322,9 @@ fn hari_lang(lang: &str, hari: &str) -> String {
         "Kamis" => kp::DAY_KAMIS,
         "Jumat" => kp::DAY_JUMAT,
         "Sabtu" => kp::DAY_SABTU,
-        _ => return hari.to_string(),
+        _ => return std::borrow::Cow::Borrowed(hari),
     };
-    i18n::text(lang, kunci).to_string()
+    std::borrow::Cow::Owned(i18n::text(lang, kunci).to_string())
 }
 
 /// Nomor tampilan: `participant?.split("@")[0] || "User"` (welcome.js:94,
@@ -427,6 +429,27 @@ mod uji {
         assert_eq!(salam_lang("en", 12), "Good Afternoon ☀️");
         assert_eq!(salam_lang("en", 16), "Good Evening 🌇");
         assert_eq!(salam_lang("en", 22), "Good Night 🌙");
+    }
+
+    #[test]
+    fn hari_lang_translates_en_and_short_circuits_id() {
+        assert!(matches!(
+            hari_lang("id", "Senin"),
+            std::borrow::Cow::Borrowed("Senin")
+        ));
+        assert_eq!(welcome_lang("en", Some("{day}"), &K, 0), "Monday");
+        assert_eq!(
+            goodbye_lang(
+                "en",
+                Some("{day}"),
+                &KonteksPesan {
+                    hari: "Minggu",
+                    ..K
+                },
+                0
+            ),
+            "Sunday"
+        );
     }
 
     #[test]

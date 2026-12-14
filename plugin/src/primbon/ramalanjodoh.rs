@@ -3,7 +3,7 @@
 use oktz_plugin_api::{Ctx, Reply, plugin};
 use serde_json::Value;
 
-use crate::primbon::artinama::{display, error_reply, truthy};
+use crate::primbon::artinama::{display, truthy};
 use crate::tools::phisingataubukan::encode_uri_component;
 
 const ENDPOINT: &str = "https://api.siputzx.my.id/api/primbon/ramalanjodoh";
@@ -67,7 +67,7 @@ pub fn ramalanjodoh(ctx: Ctx) -> Reply {
         encode_uri_component(nama2),
     );
     let Ok(resp) = ctx.http.get(&url) else {
-        return Reply::text(error_reply(&ctx.prefix, &ctx.command)).with_reaction("☢");
+        return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     };
 
     // `!data?.status || !data?.data?.result` — cek satu tingkat lebih

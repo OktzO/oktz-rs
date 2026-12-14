@@ -1327,16 +1327,12 @@ async fn tunggu_pair_event(
 /// `server` memakai `bad-request` (400) untuk dua hal sekaligus: input yang
 /// benar-benar salah DAN throttle per nomor. Platform di sini sudah dikunci ke
 /// Safari/Mac OS, jadi 400 yang tersisa hampir selalu throttle.
-fn pesan_pairing_ditolak(teks: &str) -> Option<&'static str> {
+fn pesan_pairing_ditolak(teks: &str) -> Option<String> {
     let t = teks.to_ascii_lowercase();
     let throttle = ["rate-overlimit", "429", "bad-request", "400"]
         .iter()
         .any(|k| t.contains(k));
-    throttle.then_some(
-        "kode pairing ditolak WhatsApp (throttle per nomor: rate-overlimit/400). \
-         Tunggu ±1 jam sebelum mencoba lagi — permintaan berturut-turut akan selalu \
-         gagal. Alternatif: pairing via QR (env USE_PAIRING_CODE=false)",
-    )
+    throttle.then(|| i18n::log_text(i18n_log::PAIRING_THROTTLED).to_string())
 }
 
 /// Alur pairing-by-code CLI: pakai kode `OKTZ_PAIRING_CODE`/`OKTZMIAW`, tunggu
@@ -1379,11 +1375,18 @@ pub async fn pair_code_flow(db_path: &str, phone: &str, hold_secs: u64) -> anyho
 
     match outcome {
         Some(v) if v["phase"] == "PAIRED" => Ok(v),
-        Some(v) => anyhow::bail!(
-            "pairing gagal: {}",
-            v["error"].as_str().unwrap_or("kode tidak dikonfirmasi")
-        ),
-        None => anyhow::bail!("pairing tidak selesai dalam {hold_secs}s (kode tidak dikonfirmasi)"),
+        Some(v) => {
+            let fallback = i18n::log_text(i18n_log::PAIRING_UNCONFIRMED);
+            let err = v["error"].as_str().unwrap_or(&fallback);
+            anyhow::bail!(i18n::log_fill(
+                i18n_log::PAIRING_FAILED_DETAIL,
+                &[("error", err)],
+            ));
+        }
+        None => anyhow::bail!(i18n::log_fill(
+            i18n_log::PAIRING_TIMEOUT_UNCONFIRMED,
+            &[("secs", &hold_secs.to_string())],
+        )),
     }
 }
 
@@ -1461,7 +1464,13 @@ pub async fn pair_qr_flow(db_path: &str, hold_secs: u64) -> anyhow::Result<Value
     let client = handle.client();
     if let Err(e) = client.wait_for_socket_ready(SOCKET_TIMEOUT).await {
         tutup_handle_terbatas(handle).await;
-        anyhow::bail!("socket tidak siap dalam {}s: {e}", SOCKET_TIMEOUT.as_secs());
+        anyhow::bail!(i18n::log_fill(
+            i18n_log::PAIRING_SOCKET_TIMEOUT,
+            &[
+                ("timeout", &SOCKET_TIMEOUT.as_secs().to_string()),
+                ("error", &e.to_string()),
+            ],
+        ));
     }
 
     let outcome = wait_for_pairing(&done_rx, &code_rx, hold_secs).await;
@@ -1472,7 +1481,10 @@ pub async fn pair_qr_flow(db_path: &str, hold_secs: u64) -> anyhow::Result<Value
 
     match outcome {
         Some(v) => Ok(v),
-        None => anyhow::bail!("pairing QR tidak selesai dalam {hold_secs}s"),
+        None => anyhow::bail!(i18n::log_fill(
+            i18n_log::PAIRING_QR_TIMEOUT,
+            &[("secs", &hold_secs.to_string())],
+        )),
     }
 }
 

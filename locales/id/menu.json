@@ -96,7 +96,7 @@
   "menu.rubby.total": "Total",
   "menu.rubby.uptime": "Uptime",
   "menu.rubby.welcome": "Selamat Datang di",
-  "menu.runtime": "{days} Jam {hours} Menit {seconds} Detik",
+  "menu.runtime": "{hours} Jam {minutes} Menit {seconds} Detik",
   "menu.status.free_badge": "🏷️ Free",
   "menu.status.owner_badge": "👑 Owner",
   "menu.status.premium_badge": "💎 Premium",

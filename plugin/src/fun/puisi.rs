@@ -12,7 +12,7 @@
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
 use crate::common::js_truthy;
-use crate::fun::fuckmylife::{error_reply, text_value};
+use crate::fun::fuckmylife::text_value;
 
 /// `config.APIkey?.neoxr || ''`.
 const NEOXR_APIKEY: &str = "";
@@ -70,7 +70,7 @@ pub fn puisi(ctx: Ctx) -> Reply {
 }
 
 fn error_branch(ctx: &Ctx) -> Reply {
-    Reply::text(error_reply(&ctx.prefix, &ctx.command)).with_reaction("☢")
+    Reply::text(crate::common::error_template(ctx)).with_reaction("☢")
 }
 
 #[cfg(test)]

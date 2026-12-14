@@ -177,8 +177,8 @@ fn runtime(ctx: &Ctx, detik: u64) -> String {
     fill(
         &ctx.tr(mk::RUNTIME),
         &[
-            ("days", &(detik / 86_400).to_string()),
-            ("hours", &((detik % 3600) / 60).to_string()),
+            ("hours", &(detik / 86_400).to_string()),
+            ("minutes", &((detik % 3600) / 60).to_string()),
             ("seconds", &(detik % 60).to_string()),
         ],
     )
@@ -1646,7 +1646,7 @@ mod tests {
 
     #[test]
     fn semua_varian_memakai_bahasa_inggris() {
-        const TEKS_ID: [&str; 9] = [
+        const TEKS_ID: [&str; 10] = [
             "Selamat Pagi",
             "Selamat Siang",
             "Selamat Sore",
@@ -1656,6 +1656,7 @@ mod tests {
             "Peraturan",
             "Kembali Ke",
             "Berikut adalah",
+            "Hai @",
         ];
         for varian in [99, 1, 2, 3, 4, 5, 6, 7, 8, 16] {
             let mut c = ctx();
@@ -1670,6 +1671,14 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn runtime_memformat_jam_menit_detik_id_dan_en() {
+        let mut c = ctx();
+        assert_eq!(runtime(&c, 90_061), "1 Jam 1 Menit 1 Detik");
+        c.group_data = json!({ "lang": "en" });
+        assert_eq!(runtime(&c, 90_061), "1 Hours 1 Minutes 1 Seconds");
     }
 
     #[test]

@@ -131,7 +131,7 @@ async fn tutup_sesi(
             owner,
             number,
             "{}",
-            i18n::log_text(i18n_log::JADIBOT_LOGOUT_TIMEOUT)
+            i18n::log_text(i18n_log::JADIBOT_SHUTDOWN_TIMEOUT)
         );
     }
     drop(client);
@@ -144,7 +144,7 @@ async fn tutup_sesi(
             owner,
             number,
             "{}",
-            i18n::log_text(i18n_log::JADIBOT_LOGOUT_TIMEOUT)
+            i18n::log_text(i18n_log::JADIBOT_STORE_RELEASE_TIMEOUT)
         );
     }
 }

@@ -3,7 +3,7 @@
 use oktz_plugin_api::{Ctx, Reply, plugin};
 use serde_json::Value;
 
-use crate::primbon::artinama::{display, error_reply, payload};
+use crate::primbon::artinama::{display, payload};
 
 const ENDPOINT: &str = "https://api.siputzx.my.id/api/primbon/zodiak";
 
@@ -79,7 +79,7 @@ pub fn zodiak(ctx: Ctx) -> Reply {
     let url = format!("{ENDPOINT}?zodiak={zodiac}");
     let gagal = Reply::text("❌ *ɢᴀɢᴀʟ*\n\n> Gagal mendapatkan ramalan").with_reaction("❌");
     let Ok(resp) = ctx.http.get(&url) else {
-        return Reply::text(error_reply(&ctx.prefix, &ctx.command)).with_reaction("☢");
+        return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     };
     let Some(body) = resp.json() else {
         return gagal;

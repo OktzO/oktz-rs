@@ -26,20 +26,13 @@ fn url() -> String {
     format!("https://api.neoxr.eu/api/fml?apikey={NEOXR_APIKEY}")
 }
 
-/// `te(prefix, command, pushName)`.
-///
-/// mengeset `errorTemplate`, jadi template bawaan
-/// praktis tidak pernah terpakai. `||` pada `prefix` dan `command`
-/// tetap ditulis karena `Ctx` mengizinkan keduanya kosong, sedangkan string
-/// non-kosong apa adanya adalah satu-satunya nilai truthy yang mungkin.
-pub(crate) fn error_reply(prefix: &str, command: &str) -> String {
-    let prefix = if prefix.is_empty() { "." } else { prefix };
-    let command = if command.is_empty() { "?" } else { command };
-    format!(
-        "☢ Ehhh~ command `{prefix}{command}` lagi ada kendala, User\n\
-         B-bukan karena kamu salah kok... coba lagi nanti ya (˃̣̣̥ᯅ˂̣̣̥)\n\n\
-         _Jika masalah berlanjut, hubungi owner bot_"
-    )
+#[cfg(test)]
+fn error_reply(prefix: &str, command: &str) -> String {
+    crate::common::error_template(&Ctx {
+        prefix: prefix.into(),
+        command: command.into(),
+        ..Ctx::default()
+    })
 }
 
 /// `data.data.text` — string dipakai apa adanya, nilai lain dirender
