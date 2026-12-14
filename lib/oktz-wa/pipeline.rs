@@ -353,6 +353,10 @@ pub struct StoreContext {
     started: Instant,
     /// Ada tulisan disk sejak flush Turso terakhir (plan Task 2).
     dirty: Arc<std::sync::atomic::AtomicBool>,
+    /// Bahasa + `config.messages` global (katalog + override operator).
+    /// `OnceLock` karena config dipasang sekali saat boot lewat
+    /// [`StoreContext::set_global_messages`].
+    global_messages: Arc<std::sync::OnceLock<(String, oktz_core::config::Messages)>>,
 }
 
 impl StoreContext {
@@ -363,6 +367,7 @@ impl StoreContext {
             path,
             started: Instant::now(),
             dirty: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            global_messages: Arc::new(std::sync::OnceLock::new()),
         }
     }
 
@@ -371,6 +376,12 @@ impl StoreContext {
         let mut this = Self::new(store);
         this.started = started;
         this
+    }
+
+    /// Bahasa global + `config.messages` (katalog + override operator).
+    /// Dipanggil [`Pipeline::with_config`]; panggilan kedua diabaikan.
+    pub fn set_global_messages(&self, lang: String, messages: oktz_core::config::Messages) {
+        let _ = self.global_messages.set((lang, messages));
     }
 
     fn read(&self) -> Arc<JsonStore> {
@@ -1018,6 +1029,17 @@ impl RouterContext for StoreContext {
             .filter(|s| !s.trim().is_empty())
             .map(str::to_string)
             .unwrap_or_else(oktz_core::i18n::default_lang)
+    }
+
+    fn global_lang(&self) -> String {
+        self.global_messages
+            .get()
+            .map(|(lang, _)| lang.clone())
+            .unwrap_or_else(oktz_core::i18n::default_lang)
+    }
+
+    fn global_messages(&self) -> Option<&oktz_core::config::Messages> {
+        self.global_messages.get().map(|(_, messages)| messages)
     }
 }
 
@@ -3424,7 +3446,7 @@ pub fn afk_text(reason: &str, elapsed_ms: i64) -> String {
 }
 
 pub fn afk_text_lang(lang: &str, reason: &str, elapsed_ms: i64) -> String {
-    let durasi = oktz_router::mode::format_afk_duration(elapsed_ms);
+    let durasi = oktz_router::mode::format_afk_duration_lang(lang, elapsed_ms);
     let tpl = oktz_core::i18n::text(lang, oktz_core::i18n::keys::SYS_AFK);
     oktz_core::i18n::fill(&tpl, &[("reason", reason), ("durasi", &durasi)])
 }
@@ -4684,6 +4706,8 @@ impl Pipeline {
 
     /// Pasang `config.js` runtime untuk `ctx.config()`.
     pub fn with_config(mut self, config: oktz_core::config::Runtime) -> Self {
+        self.ctx
+            .set_global_messages(config.lang.clone(), config.messages.clone());
         self.plugin_src.config = Arc::new(config);
         self
     }
@@ -6086,6 +6110,7 @@ impl Pipeline {
                 bot_admin: roster.is_bot_admin,
                 participants: pipeline_gate::participants_from(&roster),
                 now_ms,
+                lang: self.ctx.lang_for(&caller.chat),
             };
             let gcaller = self.group_caller_of(m, &caller, &body, &roster);
             let slow_key = format!("{}_{}", caller.chat, caller.sender);

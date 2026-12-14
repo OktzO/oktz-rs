@@ -84,20 +84,46 @@ pub enum DenyMode {
 
 /// `middleware.js:22-32`. Satu-satunya tempat durasi diformat.
 pub fn format_afk_duration(ms: i64) -> String {
+    format_afk_duration_lang(oktz_core::i18n::DEFAULT_LANG, ms)
+}
+
+pub fn format_afk_duration_lang(lang: &str, ms: i64) -> String {
+    use oktz_core::i18n::keys::router as k;
+    let unit = |one: &'static str, many: &'static str, n: i64| {
+        oktz_core::i18n::text(lang, if n == 1 { one } else { many })
+    };
     let seconds = ms / 1000;
     let minutes = seconds / 60;
     let hours = minutes / 60;
     let days = hours / 24;
     if days > 0 {
-        return format!("{} hari {} jam", days, hours % 24);
+        return format!(
+            "{} {} {} {}",
+            days,
+            unit(k::UNIT_DAY, k::UNIT_DAYS, days),
+            hours % 24,
+            unit(k::UNIT_HOUR, k::UNIT_HOURS, hours % 24)
+        );
     }
     if hours > 0 {
-        return format!("{} jam {} menit", hours, minutes % 60);
+        return format!(
+            "{} {} {} {}",
+            hours,
+            unit(k::UNIT_HOUR, k::UNIT_HOURS, hours),
+            minutes % 60,
+            unit(k::UNIT_MINUTE, k::UNIT_MINUTES, minutes % 60)
+        );
     }
     if minutes > 0 {
-        return format!("{minutes} menit");
+        return format!(
+            "{minutes} {}",
+            unit(k::UNIT_MINUTE, k::UNIT_MINUTES, minutes)
+        );
     }
-    format!("{seconds} detik")
+    format!(
+        "{seconds} {}",
+        unit(k::UNIT_SECOND, k::UNIT_SECONDS, seconds)
+    )
 }
 
 /// Aturan 1-10 `checkMode`, urutan preservasi.
@@ -330,20 +356,33 @@ pub fn group_mode_denied_message(
     prefix: &str,
     command: &str,
 ) -> String {
-    let suggested = suggested_mode(category);
-    let suggested_name = GroupBotMode::parse(suggested).display_name();
-    format!(
-        "🔒 *ᴄᴏᴍᴍᴀɴᴅ ᴛɪᴅᴀᴋ ᴛᴇʀsᴇᴅɪᴀ*\n\n\
-         > Bot sedang dalam mode *{}*\n\
-         > Command `{}{}` tersedia di mode *{}*\n\n\
-         💡 Hubungi admin grup untuk mengganti mode:\n\
-         `{}botmode {}`",
-        mode.display_name(),
+    group_mode_denied_message_lang(
+        oktz_core::i18n::DEFAULT_LANG,
+        mode,
+        category,
         prefix,
         command,
-        suggested_name,
-        prefix,
-        suggested
+    )
+}
+
+pub fn group_mode_denied_message_lang(
+    lang: &str,
+    mode: &GroupBotMode,
+    category: &str,
+    prefix: &str,
+    command: &str,
+) -> String {
+    let suggested = suggested_mode(category);
+    let suggested_name = GroupBotMode::parse(suggested).display_name();
+    oktz_core::i18n::fill(
+        &oktz_core::i18n::text(lang, oktz_core::i18n::keys::router::GROUP_MODE_DENIED),
+        &[
+            ("mode", mode.display_name()),
+            ("prefix", prefix),
+            ("command", command),
+            ("suggested_name", suggested_name),
+            ("suggested", suggested),
+        ],
     )
 }
 
@@ -589,6 +628,24 @@ mod tests {
         let mut c = group_caller();
         c.command = "store".into();
         assert_eq!(group_feature_mode(&c, &m, None, "entah", false), Ok(()));
+    }
+
+    #[test]
+    fn group_mode_denied_message_en_is_english() {
+        let msg = group_mode_denied_message_lang("en", &GroupBotMode::Md, "store", ".", "store");
+        assert!(msg.contains("COMMAND UNAVAILABLE"), "{msg}");
+        assert!(msg.contains("Contact a group admin"), "{msg}");
+    }
+
+    #[test]
+    fn format_afk_duration_en() {
+        assert_eq!(format_afk_duration_lang("en", 93_600_000), "1 day 2 hours");
+        assert_eq!(
+            format_afk_duration_lang("en", 11_040_000),
+            "3 hours 4 minutes"
+        );
+        assert_eq!(format_afk_duration_lang("en", 300_000), "5 minutes");
+        assert_eq!(format_afk_duration_lang("en", 6_000), "6 seconds");
     }
 
     #[test]

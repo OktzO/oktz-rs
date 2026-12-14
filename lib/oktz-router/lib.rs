@@ -96,6 +96,14 @@ pub trait RouterContext {
     fn lang_for(&self, _chat: &str) -> String {
         oktz_core::i18n::DEFAULT_LANG.to_string()
     }
+    /// Bahasa global bot (`OKTZ_LANG`/`config.lang`).
+    fn global_lang(&self) -> String {
+        oktz_core::i18n::default_lang()
+    }
+    /// Pesan sistem global: katalog bahasa global + override operator.
+    fn global_messages(&self) -> Option<&Messages> {
+        None
+    }
 }
 
 /// Config parse + dispatch.
@@ -158,7 +166,13 @@ impl<'a, C: RouterContext> Router<'a, C> {
             },
         };
         if let Err(reason) = permission::check(caller, &user, &input) {
-            let messages = Messages::for_lang(&self.ctx.lang_for(&caller.chat));
+            let lang = oktz_core::i18n::normalize_lang(&self.ctx.lang_for(&caller.chat));
+            let messages = match self.ctx.global_messages() {
+                Some(m) if lang == oktz_core::i18n::normalize_lang(&self.ctx.global_lang()) => {
+                    m.clone()
+                }
+                _ => Messages::for_lang(&lang),
+            };
             return Decision::DeniedPermission(reason.message_with(&messages));
         }
 
@@ -169,7 +183,8 @@ impl<'a, C: RouterContext> Router<'a, C> {
                 .is_err()
             {
                 let gm = mode::GroupBotMode::parse(&bot_mode);
-                let msg = mode::group_mode_denied_message(
+                let msg = mode::group_mode_denied_message_lang(
+                    &self.ctx.lang_for(&caller.chat),
                     &gm,
                     &entry.plugin().meta.category.to_lowercase(),
                     &parsed.prefix,
@@ -180,6 +195,7 @@ impl<'a, C: RouterContext> Router<'a, C> {
         }
 
         let c = self.build_ctx(caller, &parsed);
+        let lang = self.ctx.lang_for(&caller.chat);
         // Handler jalan di thread pool blocking — HTTP/ffmpeg/image tidak
         // menahan worker tokio (ureq timeout 20s, ffmpeg puluhan detik).
         // catch_unwind tetap DI DALAM closure: panik plugin = balasan error,
@@ -195,12 +211,18 @@ impl<'a, C: RouterContext> Router<'a, C> {
                 // ponytail: tanda UI ✓/✕ (oktz-wa/ui.rs) butuh tahu plugin error;
                 // dibaca+direset pipeline tepat setelah route() balik.
                 PLUGIN_GAGAL.store(true, std::sync::atomic::Ordering::Relaxed);
-                Decision::Handled(Reply::text("❌ Plugin error, coba lagi nanti."))
+                Decision::Handled(Reply::text(&*oktz_core::i18n::text(
+                    &lang,
+                    oktz_core::i18n::keys::SYS_PLUGIN_ERROR,
+                )))
             }
             Err(join) => {
                 tracing::error!(error = %join, "spawn_blocking handler gagal jalan");
                 PLUGIN_GAGAL.store(true, std::sync::atomic::Ordering::Relaxed);
-                Decision::Handled(Reply::text("❌ Plugin error, coba lagi nanti."))
+                Decision::Handled(Reply::text(&*oktz_core::i18n::text(
+                    &lang,
+                    oktz_core::i18n::keys::SYS_PLUGIN_ERROR,
+                )))
             }
         }
     }
@@ -287,6 +309,8 @@ mod tests {
         group: Option<GroupState>,
         mode: ModeSettings,
         lang: String,
+        global_lang: Option<String>,
+        global_messages: Option<Messages>,
     }
 
     impl RouterContext for Stub {
@@ -314,6 +338,14 @@ mod tests {
         fn lang_for(&self, _c: &str) -> String {
             self.lang.clone()
         }
+        fn global_lang(&self) -> String {
+            self.global_lang
+                .clone()
+                .unwrap_or_else(oktz_core::i18n::default_lang)
+        }
+        fn global_messages(&self) -> Option<&Messages> {
+            self.global_messages.as_ref()
+        }
     }
 
     fn stub() -> Stub {
@@ -325,6 +357,8 @@ mod tests {
                 ..Default::default()
             },
             lang: "id".into(),
+            global_lang: None,
+            global_messages: None,
         }
     }
 
@@ -556,6 +590,76 @@ mod tests {
         assert!(
             matches!(&d, Decision::DeniedPermission(msg) if msg.contains("bot owner")),
             "harus teks Inggris, dapat {d:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn panic_plugin_uses_group_language_plugin_error() {
+        let s = Stub {
+            lang: "en".into(),
+            ..stub()
+        };
+        let r = Router::new(&s, ParseOptions::default(), 1000);
+        let mut c = caller();
+        let e: &'static PluginEntry = Box::leak(Box::new(PluginEntry {
+            meta: PluginMeta {
+                name: "boom".into(),
+                category: "tools".into(),
+                ..Default::default()
+            },
+            handler: Arc::new(|_| panic!("boom")),
+        }));
+        let d = r.route(&mut c, ".boom", |_| Some(e)).await;
+        assert!(
+            matches!(d, Decision::Handled(ref rep) if rep.text_body().is_some_and(|t| t.contains("Plugin error, please try again later."))),
+            "harus teks Inggris, dapat {d:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn global_messages_override_applies_only_to_matching_global_lang() {
+        let owner_only: &'static PluginEntry = {
+            let m = PluginMeta {
+                name: "secret".into(),
+                is_owner: true,
+                ..Default::default()
+            };
+            Box::leak(Box::new(PluginEntry {
+                meta: m,
+                handler: Arc::new(|_| Reply::text("x")),
+            }))
+        };
+        let custom = || Messages {
+            owner_only: "CUSTOM ID".into(),
+            ..Default::default()
+        };
+
+        let id = Stub {
+            lang: "id".into(),
+            global_lang: Some("id".into()),
+            global_messages: Some(custom()),
+            ..stub()
+        };
+        let d = Router::new(&id, ParseOptions::default(), 1000)
+            .route(&mut caller(), ".secret", |_| Some(owner_only))
+            .await;
+        assert!(
+            matches!(&d, Decision::DeniedPermission(msg) if msg == "CUSTOM ID"),
+            "grup id harus pakai override, dapat {d:?}"
+        );
+
+        let en = Stub {
+            lang: "en".into(),
+            global_lang: Some("id".into()),
+            global_messages: Some(custom()),
+            ..stub()
+        };
+        let d = Router::new(&en, ParseOptions::default(), 1000)
+            .route(&mut caller(), ".secret", |_| Some(owner_only))
+            .await;
+        assert!(
+            matches!(&d, Decision::DeniedPermission(msg) if msg.contains("bot owner")),
+            "grup en tidak boleh tertimpa override id, dapat {d:?}"
         );
     }
 

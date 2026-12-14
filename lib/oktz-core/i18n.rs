@@ -224,7 +224,37 @@ pub mod keys {
         pub const SOCK_NO_CONTACT_STORE: &str = "log.sock.no_contact_store";
         pub const SOCK_BIZ_SERIALIZE_FAILED: &str = "log.sock.biz_serialize_failed";
     }
-    pub mod router {}
+    pub mod router {
+        pub const GP_NOT_ADMIN: &str = "router.gp.not_admin";
+        pub const GP_ANTILINK: &str = "router.gp.antilink";
+        pub const GP_ANTILINK_KICK: &str = "router.gp.antilink_kick";
+        pub const GP_ANTILINK_GC: &str = "router.gp.antilink_gc";
+        pub const GP_ANTILINK_GC_KICK: &str = "router.gp.antilink_gc_kick";
+        pub const GP_ANTILINK_ALL: &str = "router.gp.antilink_all";
+        pub const GP_ANTILINK_ALL_KICK: &str = "router.gp.antilink_all_kick";
+        pub const GP_ANTIHIDETAG: &str = "router.gp.antihidetag";
+        pub const GP_ANTIDOCUMENT: &str = "router.gp.antidocument";
+        pub const GP_ANTIMEDIA: &str = "router.gp.antimedia";
+        pub const GP_ANTISTICKER: &str = "router.gp.antisticker";
+        pub const GP_ANTIBOT: &str = "router.gp.antibot";
+        pub const GP_ANTIJUDOL: &str = "router.gp.antijudol";
+        pub const GP_ANTIJUDOL_KICK: &str = "router.gp.antijudol_kick";
+        pub const GP_ANTIPHISING: &str = "router.gp.antiphising";
+        pub const GP_ANTIPHISING_KICK: &str = "router.gp.antiphising_kick";
+        pub const GP_ANTICUSTOM: &str = "router.gp.anticustom";
+        pub const GP_ANTICUSTOM_KICK: &str = "router.gp.anticustom_kick";
+        pub const GP_ANTISWGC: &str = "router.gp.antiswgc";
+        pub const GP_ANTITAGSW: &str = "router.gp.antitagsw";
+        pub const GROUP_MODE_DENIED: &str = "router.group_mode_denied";
+        pub const UNIT_DAY: &str = "router.unit.day";
+        pub const UNIT_DAYS: &str = "router.unit.days";
+        pub const UNIT_HOUR: &str = "router.unit.hour";
+        pub const UNIT_HOURS: &str = "router.unit.hours";
+        pub const UNIT_MINUTE: &str = "router.unit.minute";
+        pub const UNIT_MINUTES: &str = "router.unit.minutes";
+        pub const UNIT_SECOND: &str = "router.unit.second";
+        pub const UNIT_SECONDS: &str = "router.unit.seconds";
+    }
     pub mod pipeline {}
     pub mod menu {}
 
