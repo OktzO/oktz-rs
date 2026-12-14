@@ -5,6 +5,7 @@
 //! (idiom `main/menu.rs`). Reaksi `🕕`/`✅`/`❌` dibuang: membungkus kartu dengan
 //! `with_reaction` membuat header media tidak pernah di-upload.
 
+use oktz_core::i18n::{fill, keys::menu as mk};
 use oktz_plugin_api::registry::{CardHeader, CardList, CardRow, CardSection, InteractiveButton};
 use oktz_plugin_api::{Ctx, MediaSource, Reply, all_plugins, plugin};
 
@@ -83,15 +84,15 @@ struct Fitur {
     cooldown: u32,
 }
 
-fn semua_fitur() -> Vec<Fitur> {
+fn semua_fitur(ctx: &Ctx) -> Vec<Fitur> {
     all_plugins()
         .iter()
         .map(|p| Fitur {
             name: p.meta.name.clone(),
             alias: p.meta.alias.clone(),
             category: p.meta.category.clone(),
-            description: p.meta.description.clone(),
-            usage: p.meta.usage.clone(),
+            description: ctx.meta_description(&p.meta).into_owned(),
+            usage: ctx.meta_usage(&p.meta).into_owned(),
             is_enabled: p.meta.is_enabled,
             is_premium: p.meta.is_premium,
             is_owner: p.meta.is_owner,
@@ -101,22 +102,16 @@ fn semua_fitur() -> Vec<Fitur> {
 }
 
 /// Kartu pakai saat keyword kosong.
-pub(crate) fn kartu_pakai(prefix: &str) -> String {
-    format!(
-        "🔍 *ᴄᴀʀɪ ꜰɪᴛᴜʀ*\n\n\
-         ╭┈┈⬡「 📋 *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ* 」\n\
-         ┃ `{prefix}carifitur <keyword>`\n\
-         ╰┈┈⬡\n\n\
-         > Contoh:\n\
-         `{prefix}carifitur sticker`\n\
-         `{prefix}carifitur download`\n\
-         `{prefix}carifitur game`"
+pub(crate) fn kartu_pakai(ctx: &Ctx) -> String {
+    fill(
+        &ctx.tr(mk::CARIFITUR_USAGE_CARD),
+        &[("prefix", &ctx.prefix)],
     )
 }
 
 /// Pesan tanpa hasil.
-fn tanpa_hasil(keyword: &str) -> String {
-    format!("🔍 *ʜᴀsɪʟ ᴘᴇɴᴄᴀʀɪᴀɴ*\n\n> Tidak ditemukan fitur dengan keyword `{keyword}`")
+fn tanpa_hasil(ctx: &Ctx, keyword: &str) -> String {
+    fill(&ctx.tr(mk::CARIFITUR_NOT_FOUND), &[("keyword", keyword)])
 }
 
 /// Potongan `slice(0, n)` versi awal dengan elipsis.
@@ -146,10 +141,10 @@ fn potong(teks: &str, n: usize) -> String {
 pub fn carifitur(ctx: Ctx) -> Reply {
     let keyword = ctx.text.trim().to_string();
     if keyword.is_empty() {
-        return Reply::text(kartu_pakai(&ctx.prefix));
+        return Reply::text(kartu_pakai(&ctx));
     }
 
-    let fitur = semua_fitur();
+    let fitur = semua_fitur(&ctx);
     let matches: Vec<(f64, String, &Fitur)> = fitur
         .iter()
         .filter(|p| p.is_enabled)
@@ -189,15 +184,21 @@ pub fn carifitur(ctx: Ctx) -> Reply {
         .collect();
 
     if matches.is_empty() {
-        return Reply::text(tanpa_hasil(&keyword));
+        return Reply::text(tanpa_hasil(&ctx, &keyword));
     }
 
     let mut sorted = matches;
     sorted.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
 
-    let mut text = format!("🔍 *ʜᴀsɪʟ ᴘᴇɴᴄᴀʀɪᴀɴ: \"{keyword}\"*\n");
-    text.push_str(&format!("> Ditemukan *{}* fitur\n", sorted.len()));
-    text.push_str("> Pilih salah satu command di bawah:\n\n");
+    let mut text = fill(
+        &ctx.tr(mk::CARIFITUR_RESULT_TITLE),
+        &[("keyword", &keyword)],
+    );
+    text.push_str(&fill(
+        &ctx.tr(mk::CARIFITUR_FOUND),
+        &[("count", &sorted.len().to_string())],
+    ));
+    text.push_str(&ctx.tr(mk::CARIFITUR_PICK));
 
     let top_matches = sorted.len().min(15);
     let detail = sorted.len().min(5);
@@ -216,18 +217,33 @@ pub fn carifitur(ctx: Ctx) -> Reply {
             p.name,
             badges
         ));
-        text.push_str(&format!("📁 Kategori: `{}`\n", p.category));
-        text.push_str(&format!("📝 {}\n", potong(&p.description, 50)));
+        text.push_str(&fill(
+            &ctx.tr(mk::CARIFITUR_CATEGORY),
+            &[("category", &p.category)],
+        ));
+        text.push_str(&fill(
+            &ctx.tr(mk::CARIFITUR_DESCRIPTION),
+            &[("description", &potong(&p.description, 50))],
+        ));
         if !p.usage.is_empty() {
-            text.push_str(&format!("💡 Usage: `{}`\n", p.usage));
+            text.push_str(&fill(
+                &ctx.tr(mk::CARIFITUR_USAGE_LINE),
+                &[("usage", &p.usage)],
+            ));
         }
         if p.cooldown > 0 {
-            text.push_str(&format!("⏱️ Cooldown: {}s\n", p.cooldown));
+            text.push_str(&fill(
+                &ctx.tr(mk::CARIFITUR_COOLDOWN),
+                &[("cooldown", &p.cooldown.to_string())],
+            ));
         }
         text.push('\n');
     }
     if top_matches > 5 {
-        text.push_str(&format!("_+{} hasil lainnya tersedia_", top_matches - 5));
+        text.push_str(&fill(
+            &ctx.tr(mk::CARIFITUR_MORE),
+            &[("count", &(top_matches - 5).to_string())],
+        ));
     }
 
     // Kartu single_select: 10 hasil teratas.
@@ -241,12 +257,16 @@ pub fn carifitur(ctx: Ctx) -> Reply {
             .description(format!("{} • {}", p.category, potong(&p.description, 40)))
         })
         .collect();
-    let section = CardSection::new(format!("Hasil untuk \"{keyword}\"")).rows(rows);
+    let section = CardSection::new(fill(
+        &ctx.tr(mk::CARIFITUR_SECTION),
+        &[("keyword", &keyword)],
+    ))
+    .rows(rows);
 
     Reply::interactive(text)
         .with_header(CardHeader::new().image(aset_foto(&ctx)))
         .with_button_card(InteractiveButton::select(&CardList::new(
-            "📋 Pilih Command",
+            ctx.tr(mk::CARIFITUR_PICK_COMMAND).to_string(),
             [section],
         )))
 }
@@ -344,12 +364,37 @@ mod tests {
     }
 
     #[test]
+    fn cari_sticker_dalam_bahasa_en_memakai_ui_en() {
+        let mut c = ctx_of("sticker");
+        c.group_data = serde_json::json!({"lang": "en"});
+        let r = carifitur(c);
+        match r.without_mutations() {
+            Reply::Interactive { kartu } => {
+                let body = &kartu.body;
+                assert!(
+                    body.starts_with("🔍 *Search Results: \"sticker\"*"),
+                    "{body}"
+                );
+                assert!(body.contains("📁 Category:"), "{body}");
+                assert!(body.contains("> Found *"), "{body}");
+                assert!(!kartu.buttons.is_empty());
+            }
+            other => panic!("harus Interactive, dapat {other:?}"),
+        }
+
+        let mut kosong = ctx_of("");
+        kosong.group_data = serde_json::json!({"lang": "en"});
+        let t = carifitur(kosong).text_body().unwrap().to_string();
+        assert!(t.contains("> Example:"), "{t}");
+    }
+
+    #[test]
     fn tidak_ada_hasil_pesannya_tepat() {
         // `zzzzqqqq` justru cocok dengan plugin `q` (inclusion dua arah
         // `matchesKeyword`) — persis perilaku versi awal. Keyword simbol harusnya
         // tidak menemukan apa pun.
         let r = carifitur(ctx_of("!!!"));
-        assert_eq!(r.text_body().unwrap(), tanpa_hasil("!!!"));
+        assert_eq!(r.text_body().unwrap(), tanpa_hasil(&ctx_of("!!!"), "!!!"));
         // ...dan inclusion itu memang memproduksi hasil di versi awal juga.
         let q = carifitur(ctx_of("zzzzqqqq"));
         let body = match q.without_mutations() {

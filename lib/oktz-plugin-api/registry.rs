@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
@@ -1442,6 +1443,34 @@ impl Ctx {
     /// key yang sama, jadi tidak ada salinan string di jalur balasan.
     pub fn tr(&self, key: &'static str) -> std::sync::Arc<str> {
         oktz_core::i18n::text(&self.lang(), key)
+    }
+
+    /// `meta.description` versi bahasa chat ini; jatuh ke metadata compile-time
+    /// kalau katalog EN belum punya key-nya.
+    pub fn meta_description<'a>(&self, meta: &'a PluginMeta) -> Cow<'a, str> {
+        self.meta_text(meta, "description", &meta.description)
+    }
+
+    /// `meta.usage` versi bahasa chat ini.
+    pub fn meta_usage<'a>(&self, meta: &'a PluginMeta) -> Cow<'a, str> {
+        self.meta_text(meta, "usage", &meta.usage)
+    }
+
+    /// `meta.example` versi bahasa chat ini.
+    pub fn meta_example<'a>(&self, meta: &'a PluginMeta) -> Cow<'a, str> {
+        self.meta_text(meta, "example", &meta.example)
+    }
+
+    fn meta_text<'a>(&self, meta: &'a PluginMeta, field: &str, teks: &'a str) -> Cow<'a, str> {
+        let lang = self.lang();
+        if lang == "id" {
+            return Cow::Borrowed(teks);
+        }
+        let key = format!("meta.{}.{field}", meta.name);
+        match oktz_core::i18n::try_text(&lang, &key) {
+            Some(translated) => Cow::Owned(translated.to_string()),
+            None => Cow::Borrowed(teks),
+        }
     }
 
     /// `sock` JS: cek nomor, foto profil, operasi grup.
@@ -3428,5 +3457,40 @@ mod i18n_tests {
         let b = c.tr(oktz_core::i18n::keys::SYS_OWNER_ONLY);
         assert!(Arc::ptr_eq(&a, &b), "lookup tidak boleh menyalin teks");
         assert!(a.contains("Owner Only"));
+    }
+
+    #[test]
+    fn meta_tr_returns_translated_en_or_falls_back_to_compile_time_meta() {
+        let mut c = Ctx::default();
+        let mut m = PluginMeta {
+            name: "menu".into(),
+            description: "Teks ID".into(),
+            ..PluginMeta::default()
+        };
+        assert_eq!(c.meta_description(&m).as_ref(), "Teks ID");
+
+        c.group_data = serde_json::json!({"lang": "en"});
+        assert_ne!(c.meta_description(&m).as_ref(), "Teks ID");
+
+        m.name = "__nonexistent_plugin__".into();
+        assert_eq!(c.meta_description(&m).as_ref(), "Teks ID");
+    }
+
+    #[test]
+    fn meta_tr_borrows_compile_time_text_for_default_lang() {
+        let c = Ctx::default();
+        let m = PluginMeta {
+            name: "menu".into(),
+            description: "Deskripsi".into(),
+            usage: "Pemakaian".into(),
+            example: "Contoh".into(),
+            ..PluginMeta::default()
+        };
+        assert!(matches!(
+            c.meta_description(&m),
+            std::borrow::Cow::Borrowed(_)
+        ));
+        assert!(matches!(c.meta_usage(&m), std::borrow::Cow::Borrowed(_)));
+        assert!(matches!(c.meta_example(&m), std::borrow::Cow::Borrowed(_)));
     }
 }

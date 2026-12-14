@@ -485,6 +485,18 @@ pub mod keys {
         pub const MENUCAT_DENIED: &str = "menu.menucat.denied";
         pub const MENUCAT_EMPTY: &str = "menu.menucat.empty";
         pub const MENUCAT_TOTAL: &str = "menu.menucat.total";
+        pub const CARIFITUR_USAGE_CARD: &str = "menu.carifitur.usage_card";
+        pub const CARIFITUR_NOT_FOUND: &str = "menu.carifitur.not_found";
+        pub const CARIFITUR_RESULT_TITLE: &str = "menu.carifitur.result_title";
+        pub const CARIFITUR_FOUND: &str = "menu.carifitur.found";
+        pub const CARIFITUR_PICK: &str = "menu.carifitur.pick";
+        pub const CARIFITUR_CATEGORY: &str = "menu.carifitur.category";
+        pub const CARIFITUR_DESCRIPTION: &str = "menu.carifitur.description";
+        pub const CARIFITUR_USAGE_LINE: &str = "menu.carifitur.usage_line";
+        pub const CARIFITUR_COOLDOWN: &str = "menu.carifitur.cooldown";
+        pub const CARIFITUR_MORE: &str = "menu.carifitur.more";
+        pub const CARIFITUR_SECTION: &str = "menu.carifitur.section";
+        pub const CARIFITUR_PICK_COMMAND: &str = "menu.carifitur.pick_command";
     }
 
     pub use sys::*;
@@ -997,8 +1009,10 @@ mod tests {
     #[test]
     fn id_and_en_embedded_modules_have_no_duplicates_and_full_parity() {
         // Parse setiap modul id dan en: pastikan tidak ada key ganda antar modul
-        // dalam satu bahasa, setiap key id (kecuali sys.test_id_only) ada di en,
-        // setiap key en ada di id, dan placeholders(&id_val) == placeholders(&en_val).
+        // dalam satu bahasa, setiap key id non-`meta.` (kecuali `sys.test_id_only`)
+        // ada di en, setiap key en ada di id, dan placeholders(&id_val) ==
+        // placeholders(&en_val). `meta.*` boleh hanya ada di id karena terjemahan
+        // EN plugin diisi bertahap, tapi key EN yang ada wajib punya padanan id.
 
         let mut id_keys = HashMap::new();
         for (name, raw) in EMBEDDED_ID {
@@ -1022,6 +1036,17 @@ mod tests {
 
         for (k, id_v) in &id_keys {
             if k == "sys.test_id_only" {
+                continue;
+            }
+            if k.starts_with("meta.") {
+                if let Some(en_v) = en_keys.get(k) {
+                    assert_eq!(
+                        placeholders(id_v),
+                        placeholders(en_v),
+                        "Placeholder mismatch in {}",
+                        k
+                    );
+                }
                 continue;
             }
             let en_v = en_keys
