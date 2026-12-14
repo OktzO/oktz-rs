@@ -255,7 +255,78 @@ pub mod keys {
         pub const UNIT_SECOND: &str = "router.unit.second";
         pub const UNIT_SECONDS: &str = "router.unit.seconds";
     }
-    pub mod pipeline {}
+    pub mod pipeline {
+        pub const ANTISPAM_WARN: &str = "pipeline.antispam.warn";
+        pub const ANTISPAM_MAX_WARN: &str = "pipeline.antispam.max_warn";
+        pub const ANTISPAM_KICK: &str = "pipeline.antispam.kick";
+        pub const ANTISPAM_NOT_ADMIN: &str = "pipeline.antispam.not_admin";
+        pub const LEVELUP: &str = "pipeline.levelup";
+        pub const SEWA_DENIED: &str = "pipeline.sewa.denied";
+        pub const BOT_JOINED: &str = "pipeline.bot_joined";
+        pub const BOT_JOINED_SOMEONE: &str = "pipeline.bot_joined.someone";
+        pub const BOT_JOINED_FALLBACK_GROUP: &str = "pipeline.bot_joined.fallback_group";
+        pub const SALAM_PAGI: &str = "pipeline.salam.pagi";
+        pub const SALAM_SIANG: &str = "pipeline.salam.siang";
+        pub const SALAM_SORE: &str = "pipeline.salam.sore";
+        pub const SALAM_MALAM: &str = "pipeline.salam.malam";
+        pub const WELCOME_BODY: &str = "pipeline.welcome.body";
+        pub const WELCOME_DESC: &str = "pipeline.welcome.desc";
+        pub const WELCOME_TIPS: &str = "pipeline.welcome.tips";
+        pub const WELCOME_GREETING: [&str; 7] = [
+            "pipeline.welcome.greeting.1",
+            "pipeline.welcome.greeting.2",
+            "pipeline.welcome.greeting.3",
+            "pipeline.welcome.greeting.4",
+            "pipeline.welcome.greeting.5",
+            "pipeline.welcome.greeting.6",
+            "pipeline.welcome.greeting.7",
+        ];
+        pub const WELCOME_QUOTE: [&str; 6] = [
+            "pipeline.welcome.quote.1",
+            "pipeline.welcome.quote.2",
+            "pipeline.welcome.quote.3",
+            "pipeline.welcome.quote.4",
+            "pipeline.welcome.quote.5",
+            "pipeline.welcome.quote.6",
+        ];
+        pub const WELCOME_HEADER: [&str; 4] = [
+            "pipeline.welcome.header.1",
+            "pipeline.welcome.header.2",
+            "pipeline.welcome.header.3",
+            "pipeline.welcome.header.4",
+        ];
+        pub const GOODBYE_BODY: &str = "pipeline.goodbye.body";
+        pub const GOODBYE_FAREWELL: [&str; 7] = [
+            "pipeline.goodbye.farewell.1",
+            "pipeline.goodbye.farewell.2",
+            "pipeline.goodbye.farewell.3",
+            "pipeline.goodbye.farewell.4",
+            "pipeline.goodbye.farewell.5",
+            "pipeline.goodbye.farewell.6",
+            "pipeline.goodbye.farewell.7",
+        ];
+        pub const GOODBYE_QUOTE: [&str; 6] = [
+            "pipeline.goodbye.quote.1",
+            "pipeline.goodbye.quote.2",
+            "pipeline.goodbye.quote.3",
+            "pipeline.goodbye.quote.4",
+            "pipeline.goodbye.quote.5",
+            "pipeline.goodbye.quote.6",
+        ];
+        pub const GOODBYE_HEADER: [&str; 4] = [
+            "pipeline.goodbye.header.1",
+            "pipeline.goodbye.header.2",
+            "pipeline.goodbye.header.3",
+            "pipeline.goodbye.header.4",
+        ];
+        pub const DAY_MINGGU: &str = "pipeline.day.minggu";
+        pub const DAY_SENIN: &str = "pipeline.day.senin";
+        pub const DAY_SELASA: &str = "pipeline.day.selasa";
+        pub const DAY_RABU: &str = "pipeline.day.rabu";
+        pub const DAY_KAMIS: &str = "pipeline.day.kamis";
+        pub const DAY_JUMAT: &str = "pipeline.day.jumat";
+        pub const DAY_SABTU: &str = "pipeline.day.sabtu";
+    }
     pub mod menu {}
 
     pub use sys::*;

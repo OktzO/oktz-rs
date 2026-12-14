@@ -43,6 +43,8 @@
 //!   diperlakukan istimewa oleh JS; di sini selalu literal. Nomor WA tidak
 //!   mengandung dolar.
 
+use oktz_core::i18n::{self, DEFAULT_LANG, keys::pipeline as kp};
+
 /// Konteks teks untuk satu peserta yang baru masuk/keluar.
 #[derive(Debug, Clone, Copy)]
 pub struct KonteksPesan<'a> {
@@ -65,90 +67,59 @@ pub struct KonteksPesan<'a> {
 }
 
 /// `greetings` welcome.js:58-66.
-const GREETING: [&str; 7] = [
-    "Akhirnya datang juga",
-    "Selamat datang",
-    "Welcome",
-    "Halo",
-    "Hai",
-    "Yokoso~",
-    "Ohayou~",
-];
+const GREETING: [&str; 7] = kp::WELCOME_GREETING;
 
 /// `quotes` welcome.js:67-74.
-const QUOTE_WELCOME: [&str; 6] = [
-    "Jangan jadi silent reader ya!",
-    "Santai aja, anggap rumah sendiri!",
-    "Yuk langsung gas ngobrol!",
-    "Siap-siap rame bareng!",
-    "Jangan malu-malu, kita semua temen!",
-    "Kalau bingung mulai, nyapa aja dulu 😄",
-];
+const QUOTE_WELCOME: [&str; 6] = kp::WELCOME_QUOTE;
 
 /// `emojis` welcome.js:75.
 const EMOJI_WELCOME: [&str; 7] = ["🎐", "🌸", "✨", "💫", "🪸", "🔥", "💖"];
 
 /// `headers` welcome.js:76-89.
-const HEADER_WELCOME: [&str; 4] = [
-    "🎐 Ohayou~ minna-san!\nHari ini kita kedatangan tomodachi baru 🌱\nYuk sambut bareng-bareng~",
-    "🌸 Ohayou minna-san!\nSatu teman baru akhirnya join ✨\nSemoga betah dan langsung nimbrung ya~",
-    "✨ Ohayou~!\nTomodachi baru datang bawa vibes baru 💫\nYoroshiku ne~ mari seru-seruan bareng!",
-    "🪸 Ohayou minna-san!\nGrup ini nambah satu keluarga lagi 🤍\nTanoshii jikan o issho ni sugoso ne~",
-];
+const HEADER_WELCOME: [&str; 4] = kp::WELCOME_HEADER;
 
 /// `farewells` goodbye.js:65-73.
-const FAREWELL: [&str; 7] = [
-    "Sayonara",
-    "Sampai jumpa",
-    "Bye bye",
-    "Dadah",
-    "See you",
-    "Hati-hati",
-    "Oyasumi~",
-];
+const FAREWELL: [&str; 7] = kp::GOODBYE_FAREWELL;
 
 /// `quotes` goodbye.js:74-81.
-const QUOTE_GOODBYE: [&str; 6] = [
-    "Semoga langkahmu selalu dimudahkan ke depannya.",
-    "Terima kasih sudah jadi bagian dari grup ini.",
-    "Semoga kita bisa bertemu lagi di lain waktu.",
-    "Pintu selalu terbuka kalau suatu saat mau kembali.",
-    "Jaga diri baik-baik ya, tomodachi.",
-    "Kenangan di sini bakal tetap ada.",
-];
+const QUOTE_GOODBYE: [&str; 6] = kp::GOODBYE_QUOTE;
 
 /// `emojis` goodbye.js:82.
 const EMOJI_GOODBYE: [&str; 6] = ["🌙", "👋", "🥀", "💫", "😢", "🤍"];
 
 /// `headers` goodbye.js:83-96.
-const HEADER_GOODBYE: [&str; 4] = [
-    "🌙 Oyasumi~ minna-san...\nHari ini satu tomodachi harus berpamitan.\nSemoga perjalanan barunya penuh kebaikan.",
-    "🥀 Minna-san...\nAda perpisahan kecil hari ini.\nTerima kasih sudah pernah berjalan bersama.",
-    "💫 Sayonara~\nBukan akhir, hanya sampai jumpa.\nSemoga hari-harimu selalu hangat.",
-    "🌌 Minna-san...\nSatu bintang berpindah langit malam ini.\nDoakan yang terbaik untuknya ya.",
-];
+const HEADER_GOODBYE: [&str; 4] = kp::GOODBYE_HEADER;
 
 /// Sapaan per jam lokal, meniru `getTimeGreeting` (src/lib/formatter.js:508-515).
 /// Jam di luar 0..23 (data rusak) jatuh ke jalur terakhir, sama seperti JS.
 pub fn salam(jam: u32) -> String {
-    if (4..10).contains(&jam) {
-        "Selamat Pagi 🌅".to_string()
+    salam_lang(DEFAULT_LANG, jam)
+}
+
+pub fn salam_lang(lang: &str, jam: u32) -> String {
+    let kunci = if (4..10).contains(&jam) {
+        kp::SALAM_PAGI
     } else if (10..15).contains(&jam) {
-        "Selamat Siang ☀️".to_string()
+        kp::SALAM_SIANG
     } else if (15..18).contains(&jam) {
-        "Selamat Sore 🌇".to_string()
+        kp::SALAM_SORE
     } else {
-        "Selamat Malam 🌙".to_string()
-    }
+        kp::SALAM_MALAM
+    };
+    i18n::text(lang, kunci).to_string()
 }
 
 /// Pesan welcome lengkap (bentuk teks/type 1), `custom` = groupData.welcomeMsg.
 pub fn welcome(custom: Option<&str>, k: &KonteksPesan<'_>, acak: u64) -> String {
+    welcome_lang(DEFAULT_LANG, custom, k, acak)
+}
+
+pub fn welcome_lang(lang: &str, custom: Option<&str>, k: &KonteksPesan<'_>, acak: u64) -> String {
     // `if (customMsg)` (welcome.js:96): string kosong juga falsy -> template default.
     if let Some(c) = custom
         && !c.is_empty()
     {
-        return ganti_placeholder(c, k);
+        return ganti_placeholder_lang(c, k, lang);
     }
 
     // Urutan undian sama dengan JS (welcome.js:90-93): greeting, quote, emoji, header.
@@ -156,44 +127,60 @@ pub fn welcome(custom: Option<&str>, k: &KonteksPesan<'_>, acak: u64) -> String 
     let quote = pilih(&QUOTE_WELCOME, acak, 1);
     let emoji = pilih(&EMOJI_WELCOME, acak, 2);
     let header = pilih(&HEADER_WELCOME, acak, 3);
-    susun_welcome(greeting, quote, emoji, header, k)
+    susun_welcome(lang, greeting, quote, emoji, header, k)
 }
 
 /// Susun teks default (welcome.js:107-122) dari pilihan yang sudah ditentukan.
 /// Dipisah dari [`welcome`] supaya test bisa mengunci urutan baris dan pemisah
 /// persisnya tanpa ikut mengundi.
 fn susun_welcome(
-    greeting: &str,
-    quote: &str,
+    lang: &str,
+    greeting: &'static str,
+    quote: &'static str,
     emoji: &str,
-    header: &str,
+    header: &'static str,
     k: &KonteksPesan<'_>,
 ) -> String {
     let nama = nama_tampilan(k.nomor);
-    let mut msg = format!(
-        "👋🏻 *WELCOME MEMBER BARU* 👋🏻\n\n{header}\n{emoji} {greeting}, *@{nama}* 💫\n\n📌 *INFO GROUP*\n> 🏠 *Nama* : {}\n> 👥 *Member* : {}\n> 📅 *Tanggal* : {}\n",
-        k.nama_grup, k.jumlah_member, k.tanggal
+    let member = k.jumlah_member.to_string();
+    let mut msg = i18n::fill(
+        &i18n::text(lang, kp::WELCOME_BODY),
+        &[
+            ("header", &i18n::text(lang, header)),
+            ("emoji", emoji),
+            ("greeting", &i18n::text(lang, greeting)),
+            ("user", nama),
+            ("group", k.nama_grup),
+            ("member", &member),
+            ("date", k.tanggal),
+        ],
     );
 
     if let Some(d) = k.deskripsi.filter(|d| !d.is_empty()) {
-        msg.push_str("\n📝 *Deskripsi*\n> ❝ ");
-        msg.push_str(&potong_120(d));
-        msg.push_str(" ❞\n");
+        msg.push_str(&i18n::fill(
+            &i18n::text(lang, kp::WELCOME_DESC),
+            &[("desc", &potong_120(d))],
+        ));
     }
 
-    msg.push_str("\n✨ *Tips Hari Ini*\n> 「 ");
-    msg.push_str(quote);
-    msg.push_str(" 」\n\n🌸 _Yoroshiku ne~ semoga betah ya!_ 🤍");
+    msg.push_str(&i18n::fill(
+        &i18n::text(lang, kp::WELCOME_TIPS),
+        &[("quote", &i18n::text(lang, quote))],
+    ));
     msg
 }
 
 /// Pesan goodbye lengkap (bentuk teks), `custom` = groupData.goodbyeMsg.
 pub fn goodbye(custom: Option<&str>, k: &KonteksPesan<'_>, acak: u64) -> String {
+    goodbye_lang(DEFAULT_LANG, custom, k, acak)
+}
+
+pub fn goodbye_lang(lang: &str, custom: Option<&str>, k: &KonteksPesan<'_>, acak: u64) -> String {
     // `if (customMsg)` (goodbye.js:103): string kosong juga falsy.
     if let Some(c) = custom
         && !c.is_empty()
     {
-        return ganti_placeholder(c, k);
+        return ganti_placeholder_lang(c, k, lang);
     }
 
     // Urutan undian sama dengan JS (goodbye.js:97-100): farewell, quote, emoji, header.
@@ -201,21 +188,32 @@ pub fn goodbye(custom: Option<&str>, k: &KonteksPesan<'_>, acak: u64) -> String 
     let quote = pilih(&QUOTE_GOODBYE, acak, 1);
     let emoji = pilih(&EMOJI_GOODBYE, acak, 2);
     let header = pilih(&HEADER_GOODBYE, acak, 3);
-    susun_goodbye(farewell, quote, emoji, header, k)
+    susun_goodbye(lang, farewell, quote, emoji, header, k)
 }
 
 /// Susun teks default (goodbye.js:114-123) dari pilihan yang sudah ditentukan.
 fn susun_goodbye(
-    farewell: &str,
-    quote: &str,
+    lang: &str,
+    farewell: &'static str,
+    quote: &'static str,
     emoji: &str,
-    header: &str,
+    header: &'static str,
     k: &KonteksPesan<'_>,
 ) -> String {
     let nama = nama_tampilan(k.nomor);
-    format!(
-        "👋🏻 *SAYONARA MEMBER* 👋🏻\n\n{header}\n{emoji} {farewell}, *@{nama}* 🤍\n\n📌 *INFO GROUP*\n> 🏠 *Nama* : {}\n> 👥 *Sisa Member* : {}\n> 📅 *Tanggal* : {}\n\n💌 *Pesan*\n> 「 {quote} 」\n\n🌸 _Sampai jumpa lagi, tomodachi._ 🤍",
-        k.nama_grup, k.jumlah_member, k.tanggal
+    let member = k.jumlah_member.to_string();
+    i18n::fill(
+        &i18n::text(lang, kp::GOODBYE_BODY),
+        &[
+            ("header", &i18n::text(lang, header)),
+            ("emoji", emoji),
+            ("farewell", &i18n::text(lang, farewell)),
+            ("user", nama),
+            ("group", k.nama_grup),
+            ("member", &member),
+            ("date", k.tanggal),
+            ("quote", &i18n::text(lang, quote)),
+        ],
     )
 }
 
@@ -227,17 +225,21 @@ fn susun_goodbye(
 /// dengan pola sesudahnya — mis. nama grup `{desc}` ikut diganti. Urutan pass di
 /// sini persis urutan rantai `.replace` itu.
 pub fn ganti_placeholder(template: &str, k: &KonteksPesan<'_>) -> String {
+    ganti_placeholder_lang(template, k, DEFAULT_LANG)
+}
+
+fn ganti_placeholder_lang(template: &str, k: &KonteksPesan<'_>, lang: &str) -> String {
     let mut out = template.to_string();
     for nama in [
         "user", "number", "group", "desc", "count", "owner", "date", "time", "day", "bot", "prefix",
     ] {
-        out = ganti_satu(&out, nama, k);
+        out = ganti_satu(&out, nama, k, lang);
     }
     out
 }
 
 /// Satu pass `.replace(/{nama}/gi, nilai)`.
-fn ganti_satu(teks: &str, nama: &str, k: &KonteksPesan<'_>) -> String {
+fn ganti_satu(teks: &str, nama: &str, k: &KonteksPesan<'_>, lang: &str) -> String {
     let b = teks.as_bytes();
     let mut out = String::with_capacity(teks.len());
     let mut i = 0usize;
@@ -248,7 +250,7 @@ fn ganti_satu(teks: &str, nama: &str, k: &KonteksPesan<'_>) -> String {
         {
             let kandidat = &teks[i + 1..i + 1 + tutup];
             if kandidat.eq_ignore_ascii_case(nama)
-                && let Some(v) = nilai_placeholder(nama, k)
+                && let Some(v) = nilai_placeholder(nama, k, lang)
             {
                 out.push_str(&v);
                 i += tutup + 2; // lewati '{' + nama + '}'.
@@ -264,7 +266,7 @@ fn ganti_satu(teks: &str, nama: &str, k: &KonteksPesan<'_>) -> String {
 
 /// Satu placeholder -> nilai pengganti. `nama` sudah pasti lowercase & salah satu
 /// dari daftar di [`ganti_placeholder`]; `None` kalau tidak dikenal.
-fn nilai_placeholder(nama: &str, k: &KonteksPesan<'_>) -> Option<String> {
+fn nilai_placeholder(nama: &str, k: &KonteksPesan<'_>, lang: &str) -> Option<String> {
     let v = match nama {
         "user" => format!("@{}", nama_tampilan(k.nomor)),
         "number" => nama_tampilan(k.nomor).to_string(),
@@ -290,7 +292,7 @@ fn nilai_placeholder(nama: &str, k: &KonteksPesan<'_>) -> Option<String> {
         }
         "date" => k.tanggal.to_string(),
         "time" => k.jam.to_string(),
-        "day" => k.hari.to_string(),
+        "day" => hari_lang(lang, k.hari),
         // `config.bot?.name || "Bot"` (welcome.js:30).
         "bot" => {
             if k.bot_nama.is_empty() {
@@ -305,6 +307,22 @@ fn nilai_placeholder(nama: &str, k: &KonteksPesan<'_>) -> Option<String> {
         _ => return None,
     };
     Some(v)
+}
+
+/// Terjemahkan nama hari Indonesia dari [`KonteksPesan::hari`]; nama tak dikenal
+/// dikembalikan apa adanya.
+fn hari_lang(lang: &str, hari: &str) -> String {
+    let kunci = match hari {
+        "Minggu" => kp::DAY_MINGGU,
+        "Senin" => kp::DAY_SENIN,
+        "Selasa" => kp::DAY_SELASA,
+        "Rabu" => kp::DAY_RABU,
+        "Kamis" => kp::DAY_KAMIS,
+        "Jumat" => kp::DAY_JUMAT,
+        "Sabtu" => kp::DAY_SABTU,
+        _ => return hari.to_string(),
+    };
+    i18n::text(lang, kunci).to_string()
 }
 
 /// Nomor tampilan: `participant?.split("@")[0] || "User"` (welcome.js:94,
@@ -387,6 +405,31 @@ mod uji {
     }
 
     #[test]
+    fn welcome_and_goodbye_en_translate_greeting_header_quote_and_labels() {
+        let w = welcome_lang("en", None, &K, 0);
+        let g = goodbye_lang("en", None, &K, 0);
+        for teks in [&w, &g] {
+            for kata in ["Selamat", "Tanggal", "Anggota"] {
+                assert!(!teks.contains(kata), "{kata} masih ada: {teks}");
+            }
+            assert!(teks.contains("GROUP INFO"), "label grup: {teks}");
+            assert!(teks.contains("Date"), "label tanggal: {teks}");
+        }
+        assert!(w.contains("NEW MEMBER WELCOME"), "{w}");
+        assert!(w.contains("Tip"), "{w}");
+        assert!(g.contains("MEMBER SAYONARA"), "{g}");
+        assert!(g.contains("Message"), "{g}");
+    }
+
+    #[test]
+    fn salam_lang_en() {
+        assert_eq!(salam_lang("en", 7), "Good Morning 🌅");
+        assert_eq!(salam_lang("en", 12), "Good Afternoon ☀️");
+        assert_eq!(salam_lang("en", 16), "Good Evening 🌇");
+        assert_eq!(salam_lang("en", 22), "Good Night 🌙");
+    }
+
+    #[test]
     fn placeholder_gi_dan_fallback() {
         let t = "{USER} {User} {number} {group} {desc} {count} {owner} {date} {time} {day} {bot} {prefix} {lain}";
         assert_eq!(
@@ -426,7 +469,14 @@ mod uji {
         // Pilihan contoh: HEADER[1], EMOJI[0], GREETING[3], QUOTE[2].
         let pilih_h = HEADER_WELCOME[1];
         assert_eq!(
-            susun_welcome(GREETING[3], QUOTE_WELCOME[2], EMOJI_WELCOME[0], pilih_h, &K),
+            susun_welcome(
+                "id",
+                GREETING[3],
+                QUOTE_WELCOME[2],
+                EMOJI_WELCOME[0],
+                pilih_h,
+                &K
+            ),
             "👋🏻 *WELCOME MEMBER BARU* 👋🏻\n\n🌸 Ohayou minna-san!\nSatu teman baru akhirnya join ✨\nSemoga betah dan langsung nimbrung ya~\n🎐 Halo, *@6281234567890* 💫\n\n📌 *INFO GROUP*\n> 🏠 *Nama* : Grup Uji\n> 👥 *Member* : 42\n> 📅 *Tanggal* : 19/10/2026\n\n📝 *Deskripsi*\n> ❝ Deskripsi grup ❞\n\n✨ *Tips Hari Ini*\n> 「 Yuk langsung gas ngobrol! 」\n\n🌸 _Yoroshiku ne~ semoga betah ya!_ 🤍"
         );
         let tanpa_desc = KonteksPesan {
@@ -435,6 +485,7 @@ mod uji {
         };
         assert_eq!(
             susun_welcome(
+                "id",
                 GREETING[3],
                 QUOTE_WELCOME[2],
                 EMOJI_WELCOME[0],
@@ -445,6 +496,7 @@ mod uji {
         );
         assert_eq!(
             susun_goodbye(
+                "id",
                 FAREWELL[3],
                 QUOTE_GOODBYE[4],
                 EMOJI_GOODBYE[4],

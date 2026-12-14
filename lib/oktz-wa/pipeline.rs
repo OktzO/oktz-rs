@@ -74,7 +74,7 @@ use whatsapp_rust::waproto::whatsapp::message::interactive_response_message::Int
 use whatsapp_rust::waproto::whatsapp::message::order_message::{OrderStatus, OrderSurface};
 
 use crate::pipeline_gate::{self, GateState};
-use oktz_core::i18n::{self, keys::log as i18n_log};
+use oktz_core::i18n::{self, keys::log as i18n_log, keys::pipeline as i18n_pipeline};
 
 // =============================================================================
 // 1. Normalisasi JID — port `getUser` (database.js:529-536)
@@ -5624,29 +5624,19 @@ impl Pipeline {
         key: &str,
     ) {
         let nomor = caller.sender.split('@').next().unwrap_or(&caller.sender);
+        let lang = self.ctx.lang_for(&caller.chat);
         match action {
             pipeline_gate::GroupSpamAction::Warn(level) => {
-                let text = format!(
-                    "⚠️ *TEGURAN SPAM TERDETEKSI*\n\n\
-                     > Peringatan ke-{level} dari maksimal 3 peringatan\n\n\
-                     Halo @{nomor}, tolong jangan melakukan pengiriman pesan berulang-ulang di grup ini secara cepat! Sistem kami mendeteksi aktivitasmu sebagai spam. Mohon hargai kenyamanan member lainnya"
-                );
+                let text = teks_antispam_warn(&lang, level, nomor);
                 self.send_group_spam_text(&text, m, caller, roster).await;
             }
             pipeline_gate::GroupSpamAction::MaxWarn => {
-                let text = format!(
-                    "⚠️ *PERINGATAN SPAM MAKSIMAL*\n\n\
-                     > Teruntuk: @{nomor}\n\n\
-                     Kamu telah mendapatkan 3 kali teguran peringatan karena mengirim pesan spam secara berkelanjutan. Harap segera berhenti melakukan spam atau jajaran admin grup dapat mengambil tindakan tegas terhadap pelanggaran yang dilakukan!"
-                );
+                let text = teks_antispam_max_warn(&lang, nomor);
                 self.send_group_spam_text(&text, m, caller, roster).await;
             }
             pipeline_gate::GroupSpamAction::Kick => {
                 if caller.is_bot_admin {
-                    let text = format!(
-                        "🛑 *SPAMMER DIKELUARKAN*\n\n\
-                         Maaf sekali @{nomor}, kamu akan dikeluarkan secara paksa oleh sistem karena kamu terdeteksi melakukan aksi spam brutal di grup ini!"
-                    );
+                    let text = teks_antispam_kick(&lang, nomor);
                     self.send_group_spam_text(&text, m, caller, roster).await;
                     let chat = caller.chat.clone();
                     let sender = caller.sender.clone();
@@ -5671,10 +5661,7 @@ impl Pipeline {
                         }
                     }
                 } else {
-                    let text = format!(
-                        "⚠️ *SPAM TERDETEKSI*\n\n\
-                         Telah terdeteksi aktivitas spam brutal dari @{nomor}, namun sistem bot sayangnya tidak dapat menendang member tersebut karena bot saat ini tidak memiliki akses sebagai admin grup. Tolong jadikan bot admin agar fitur ini bekerja maksimal"
-                    );
+                    let text = teks_antispam_not_admin(&lang, nomor);
                     self.send_group_spam_text(&text, m, caller, roster).await;
                     self.gates.reset_spam_count(key);
                 }
@@ -7026,16 +7013,17 @@ impl Pipeline {
         } else {
             "🛡️ Warrior"
         };
-        let teks = format!(
-            "🎊 *SELAMAT @{}!*\n\nLevel kamu bertambah 1\n🥗 Level kamu sekarang *{}*\n\nSekarang kamu berada di rank *{}*\n\nMau cek detail level? ketik _{}level_\n\nSering seringlah berinteraksi dengan bot agar level kamu bertambah!",
+        let lang = self.ctx.lang_for(&caller.chat);
+        let teks = teks_levelup(
+            &lang,
             ui::nomor(&caller.sender).trim_start_matches('+'),
             new_level,
             role,
             self.parse_opts
                 .prefixes
                 .first()
-                .cloned()
-                .unwrap_or_else(|| ".".into()),
+                .map(String::as_str)
+                .unwrap_or("."),
         );
         let target = ReplyTarget {
             sender: caller.sender.clone(),
@@ -7230,19 +7218,16 @@ impl Pipeline {
                 dev.to_string()
             }
         };
-        Some(format!(
-            "⛔ *sᴇᴡᴀʙᴏᴛ*\n\n\
-             > Grup ini tidak terdaftar dalam sistem sewa.\n\
-             > Bot akan meninggalkan grup ini.\n\n\
-             _Hubungi {kontak} untuk sewa bot._"
-        ))
+        let lang = self.ctx.lang_for(&u.id);
+        Some(teks_sewa_ditolak(&lang, &kontak))
     }
 
     /// Salam saat bot baru dimasukkan ke grup (`src/connection.js:1274-1317`).
     async fn salam_bot_bergabung(&self, u: &UpdateGrup) -> Result<(), PipelineError> {
+        let lang = self.ctx.lang_for(&u.id);
         let pelaku = u.pelaku.clone().unwrap_or_default();
         let sebut = if pelaku.is_empty() {
-            "seseorang".to_string()
+            i18n::text(&lang, i18n_pipeline::BOT_JOINED_SOMEONE).to_string()
         } else {
             format!("@{}", grup_event::nomor_jid(&pelaku))
         };
@@ -7251,7 +7236,9 @@ impl Pipeline {
         let nama_grup = meta
             .ok()
             .and_then(|m| m.get("subject").and_then(Value::as_str).map(str::to_string))
-            .unwrap_or_else(|| "grup ini".to_string());
+            .unwrap_or_else(|| {
+                i18n::text(&lang, i18n_pipeline::BOT_JOINED_FALLBACK_GROUP).to_string()
+            });
         let prefix = self
             .parse_opts
             .prefixes
@@ -7274,19 +7261,7 @@ impl Pipeline {
                 n.to_string()
             }
         };
-        let teks = format!(
-            "👋 *ʜᴀɪ, sᴀʟᴀᴍ ᴋᴇɴᴀʟ!*\n\n\
-             Aku *{nama_bot}* 🤖\n\n\
-             Terima kasih sudah mengundang aku ke *{nama_grup}*!\n\
-             Aku diundang oleh {sebut} ✨\n\n\
-             ╭┈┈⬡「 📋 *ɪɴꜰᴏ* 」\n\
-             ┃ 🔧 Developer: *{dev}*\n\
-             ┃ 📢 Prefix: `{prefix}`\n\
-             ┃ 📩 Support: -\n\
-             ╰┈┈⬡\n\n\
-             > Ketik `{prefix}menu` untuk melihat daftar fitur\n\
-             > Ketik `{prefix}help` untuk bantuan"
-        );
+        let teks = teks_bot_bergabung(&lang, &nama_bot, &nama_grup, &sebut, &dev, &prefix);
         self.kirim_teks(
             &u.id,
             &teks,
@@ -7450,6 +7425,7 @@ impl Pipeline {
         // JS `Math.random()`; di sini jam dinding supaya pilihan tips berganti
         // tiap pesan tanpa crate rng.
         let acak = now_ms() as u64;
+        let lang = self.ctx.lang_for(&u.id);
 
         for p in &u.peserta {
             let jid = grup_event::jid_peserta(p, &peserta_meta);
@@ -7467,9 +7443,9 @@ impl Pipeline {
                 hari: &waktu.hari,
             };
             let teks = if masuk {
-                pesan_grup::welcome(custom.as_deref(), &k, acak)
+                pesan_grup::welcome_lang(&lang, custom.as_deref(), &k, acak)
             } else {
-                pesan_grup::goodbye(custom.as_deref(), &k, acak)
+                pesan_grup::goodbye_lang(&lang, custom.as_deref(), &k, acak)
             };
             let target = ReplyTarget {
                 quote: None,
@@ -7812,6 +7788,75 @@ fn preview_command(body: &str) -> String {
         })
         .filter(|w| !w.is_empty())
         .unwrap_or_else(|| "?".into())
+}
+
+fn teks_antispam_warn(lang: &str, level: u32, nomor: &str) -> String {
+    let level = level.to_string();
+    i18n::fill(
+        &i18n::text(lang, i18n_pipeline::ANTISPAM_WARN),
+        &[("level", &level), ("user", nomor)],
+    )
+}
+
+fn teks_antispam_max_warn(lang: &str, nomor: &str) -> String {
+    i18n::fill(
+        &i18n::text(lang, i18n_pipeline::ANTISPAM_MAX_WARN),
+        &[("user", nomor)],
+    )
+}
+
+fn teks_antispam_kick(lang: &str, nomor: &str) -> String {
+    i18n::fill(
+        &i18n::text(lang, i18n_pipeline::ANTISPAM_KICK),
+        &[("user", nomor)],
+    )
+}
+
+fn teks_antispam_not_admin(lang: &str, nomor: &str) -> String {
+    i18n::fill(
+        &i18n::text(lang, i18n_pipeline::ANTISPAM_NOT_ADMIN),
+        &[("user", nomor)],
+    )
+}
+
+fn teks_levelup(lang: &str, nomor: &str, level: i64, rank: &str, prefix: &str) -> String {
+    let level = level.to_string();
+    i18n::fill(
+        &i18n::text(lang, i18n_pipeline::LEVELUP),
+        &[
+            ("user", nomor),
+            ("level", &level),
+            ("rank", rank),
+            ("prefix", prefix),
+        ],
+    )
+}
+
+fn teks_sewa_ditolak(lang: &str, kontak: &str) -> String {
+    i18n::fill(
+        &i18n::text(lang, i18n_pipeline::SEWA_DENIED),
+        &[("contact", kontak)],
+    )
+}
+
+fn teks_bot_bergabung(
+    lang: &str,
+    bot: &str,
+    grup: &str,
+    pengundang: &str,
+    developer: &str,
+    prefix: &str,
+) -> String {
+    i18n::fill(
+        &i18n::text(lang, i18n_pipeline::BOT_JOINED),
+        &[
+            ("bot", bot),
+            ("group", grup),
+            ("invited_by", pengundang),
+            ("developer", developer),
+            ("prefix", prefix),
+        ],
+    )
 }
 
 #[cfg(test)]
@@ -11755,6 +11800,60 @@ mod tests {
             s.texts().iter().any(|t| t.contains("TEGURAN SPAM")),
             "dapat {:?}",
             s.texts()
+        );
+    }
+
+    #[tokio::test]
+    async fn antispam_levelup_sewa_and_join_use_group_language() {
+        let plug = TestPlugin::new(0, 0, false);
+        let store =
+            r#"{"groups":{"120363@g.us":{"lang":"en","antispam":true,"antispamDelay":2000}}}"#;
+        let (p, s) = grp(&plug, store);
+        for i in 0..5 {
+            let m = inbound_n(".gatetest", MEMBER, GROUP, true);
+            p.process(&m, 1_000 + i).await.unwrap();
+        }
+        assert!(
+            s.texts().iter().any(|t| t.contains("SPAM WARNING")),
+            "{:?}",
+            s.texts()
+        );
+
+        let m = inbound_n("halo", MEMBER, GROUP, true);
+        let caller = p.caller_of(&m);
+        p.kirim_notif_levelup(&m, &caller, &json!({}), 2).await;
+        assert!(
+            s.texts().iter().any(|t| t.contains("CONGRATS")),
+            "{:?}",
+            s.texts()
+        );
+
+        let (p, _sender, _sock) = pipa_grup(
+            "grup-lang-sewa",
+            r#"{"groups":{"120363@g.us":{"lang":"en"}},"settings":{"sewa":{"enabled":true,"groups":{}}}}"#,
+            meta_grup(json!([{"id": BOT_JID, "admin": null}])),
+        );
+        let mut u = update_grup(AksiGrup::Add, BOT_JID);
+        u.pelaku = Some("628777@s.whatsapp.net".to_string());
+        let sewa = p
+            .sewa_penolakan(&u)
+            .expect("grup tak terdaftar harus ditolak");
+        assert!(sewa.contains("rental system"), "{sewa}");
+
+        let (p, sender, _sock) = pipa_grup(
+            "grup-lang-join",
+            r#"{"groups":{"120363@g.us":{"lang":"en"}}}"#,
+            meta_grup(json!([{"id": BOT_JID, "admin": null}])),
+        );
+        p.salam_bot_bergabung(&u).await.unwrap();
+        let sapaan = sender.texts();
+        assert!(
+            sapaan.iter().any(|t| t.contains("I am *Bot*")),
+            "{sapaan:?}"
+        );
+        assert!(
+            sapaan.iter().all(|t| !t.contains("sᴀʟᴀᴍ ᴋᴇɴᴀʟ")),
+            "{sapaan:?}"
         );
     }
 
