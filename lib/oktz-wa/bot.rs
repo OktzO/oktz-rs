@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use anyhow::{Context, Result};
+use oktz_core::i18n::{self, keys::log as i18n_log};
 use oktz_plugin_api::UreqHttp;
 use oktz_plugin_api::berkas::BerkasNyata;
 use oktz_router::ParseOptions;
@@ -66,7 +67,8 @@ static KONFIG: OnceLock<oktz_core::config::Config> = OnceLock::new();
 
 impl ConnectionParams {
     pub fn from_env() -> Result<Self> {
-        let cfg = oktz_core::config::Config::load().context("baca config.json")?;
+        let cfg = oktz_core::config::Config::load()
+            .context(i18n::log_text(i18n_log::BOT_CONFIG_READ_FAILED))?;
         let cfg = KONFIG.get_or_init(|| cfg);
 
         let creds_path = resolve_creds_path(None, oktz_core::env::Env::get(CREDS_ENV).as_deref())
@@ -142,7 +144,12 @@ pub fn owner_entries(path: &std::path::Path) -> Vec<String> {
             })
             .unwrap_or_default(),
         Err(e) => {
-            tracing::warn!(path = %path.display(), error = %e, "owner.json tidak bisa dibaca; daftar DB kosong");
+            tracing::warn!(
+                path = %path.display(),
+                error = %e,
+                "{}",
+                i18n::log_text(i18n_log::BOT_OWNER_READ_FAILED)
+            );
             Vec::new()
         }
     }
@@ -437,11 +444,8 @@ impl OpsPenutup {
     /// hapus snapshot Turso, tulis `.loggedout`) sebelum proses berhenti.
     pub async fn tunggu_logout(&self) {
         if let Some(guard) = &self.guard {
-            let _ = tokio::time::timeout(
-                std::time::Duration::from_secs(15),
-                guard.tunggu_logout(),
-            )
-            .await;
+            let _ = tokio::time::timeout(std::time::Duration::from_secs(15), guard.tunggu_logout())
+                .await;
         }
     }
 
@@ -499,8 +503,12 @@ pub fn wiring_from_shared(
     let ctx = match shared {
         Some(ctx) => (**ctx).clone(),
         None => {
-            let store = JsonStore::open(settings)
-                .with_context(|| format!("buka settings store {}", settings.display()))?;
+            let store = JsonStore::open(settings).with_context(|| {
+                i18n::log_fill(
+                    i18n_log::BOT_SETTINGS_OPEN_FAILED,
+                    &[("path", &settings.display().to_string())],
+                )
+            })?;
             StoreContext::new(Arc::new(store))
         }
     };
@@ -636,24 +644,28 @@ impl PipelineWiring {
         match store.connect().await {
             Ok(conn) => {
                 if let Err(e) = store.ensure_tables(&conn).await {
-                    tracing::warn!(error = %e, "[turso] ensure_tables gagal; mirror dimatikan");
+                    tracing::warn!(error = %e, "{}", i18n::log_text(i18n_log::BOT_TURSO_ENSURE_TABLES_FAILED));
                     return;
                 }
                 if let Err(e) = self.boot_sync_turso(&store, &conn).await {
-                    tracing::warn!(error = %e, "[turso] boot sync gagal; lanjut lokal");
+                    tracing::warn!(error = %e, "{}", i18n::log_text(i18n_log::BOT_TURSO_BOOT_SYNC_FAILED));
                 }
                 // Snapshot session pertama (best-effort): db utuh → session_state.
                 if let Some(db_path) = self.session_db_path() {
                     match self.snapshot_session(&store, &conn, &db_path).await {
-                        Ok(true) => tracing::info!("[turso] session_state tersimpan"),
+                        Ok(true) => {
+                            tracing::info!("{}", i18n::log_text(i18n_log::BOT_TURSO_SESSION_STORED))
+                        }
                         Ok(false) => {}
                         Err(e) => {
-                            tracing::warn!(error = %e, "[turso] snapshot session gagal")
+                            tracing::warn!(error = %e, "{}", i18n::log_text(i18n_log::BOT_TURSO_SNAPSHOT_FAILED))
                         }
                     }
                 }
             }
-            Err(e) => tracing::warn!(error = %e, "[turso] koneksi gagal; mirror dimatikan"),
+            Err(e) => {
+                tracing::warn!(error = %e, "{}", i18n::log_text(i18n_log::BOT_TURSO_CONNECT_FAILED))
+            }
         }
     }
 
@@ -716,8 +728,7 @@ impl PipelineWiring {
                         t.put_store(conn, k, v).await?;
                     }
                 }
-                // ponytail: log turso tampil gaya UI baru (ui.rs)
-                ui::sistem("turso", ui::CYAN, "seed data lokal ke store");
+                ui::sistem("turso", ui::CYAN, &i18n::log_text(i18n_log::BOT_TURSO_SEED));
             }
             (true, false) => {
                 // Restore: taruh tiap store dari Turso ke JsonStore + disk.
@@ -735,15 +746,21 @@ impl PipelineWiring {
                 // dan mutasi itu hilang dari disk + snapshot (review I1).
                 let n = self.ctx.restore_all(loads)?;
                 if n > 0 {
-                    // ponytail: log turso tampil gaya UI baru (ui.rs)
                     ui::sistem(
                         "turso",
                         ui::CYAN,
-                        &format!("restore {} store dari turso", ui::f("", &n.to_string())),
+                        &i18n::log_fill(
+                            i18n_log::BOT_TURSO_RESTORE,
+                            &[("n", &ui::f("", &n.to_string()))],
+                        ),
                     );
                 }
             }
-            (true, true) => ui::sistem("turso", ui::CYAN, "lokal & turso terisi; lokal menang"),
+            (true, true) => ui::sistem(
+                "turso",
+                ui::CYAN,
+                &i18n::log_text(i18n_log::BOT_TURSO_MANUAL),
+            ),
             (false, false) => {}
         }
         Ok(())
@@ -791,13 +808,13 @@ impl PipelineWiring {
         match store.connect().await {
             Ok(conn) => {
                 if let Err(e) = store.ensure_tables(&conn).await {
-                    tracing::warn!(error = %e, "[turso] ensure_tables gagal saat flush");
+                    tracing::warn!(error = %e, "{}", i18n::log_text(i18n_log::BOT_TURSO_ENSURE_TABLES_FLUSH_FAILED));
                     self.ctx.mark_dirty_turso();
                     self.kembalikan_tulisan_disk_session();
                     return;
                 }
                 if kotor && let Err(e) = self.ctx.flush_turso(&store, &conn).await {
-                    tracing::warn!(error = %e, "[turso] flush gagal; dicoba lagi siklus berikutnya");
+                    tracing::warn!(error = %e, "{}", i18n::log_text(i18n_log::BOT_TURSO_FLUSH_FAILED));
                     self.ctx.mark_dirty_turso();
                 }
                 // Snapshot session (db utuh) — hanya kalau db berubah sejak
@@ -807,12 +824,12 @@ impl PipelineWiring {
                     && let Some(db_path) = self.session_db_path()
                     && let Err(e) = self.snapshot_session(&store, &conn, &db_path).await
                 {
-                    tracing::warn!(error = %e, "[turso] snapshot session gagal; dicoba lagi nanti");
+                    tracing::warn!(error = %e, "{}", i18n::log_text(i18n_log::BOT_TURSO_SNAPSHOT_RETRY_FAILED));
                     self.kembalikan_tulisan_disk_session();
                 }
             }
             Err(e) => {
-                tracing::warn!(error = %e, "[turso] koneksi flush gagal; dicoba lagi nanti");
+                tracing::warn!(error = %e, "{}", i18n::log_text(i18n_log::BOT_TURSO_CONNECT_FLUSH_FAILED));
                 self.ctx.mark_dirty_turso();
                 self.kembalikan_tulisan_disk_session();
             }
@@ -897,8 +914,12 @@ impl PipelineWiring {
 }
 
 fn jid(s: &str) -> Result<Jid> {
-    s.parse::<Jid>()
-        .map_err(|e| anyhow::anyhow!("JID {s}: {e}"))
+    s.parse::<Jid>().map_err(|e| {
+        anyhow::anyhow!(i18n::log_fill(
+            i18n_log::BOT_JID_ERROR,
+            &[("jid", s), ("error", &e.to_string())]
+        ))
+    })
 }
 
 /// Identitas client yang dikirim ke server: WA Web Safari di macOS, dengan
@@ -1016,16 +1037,10 @@ pub async fn build_device(c: &creds::Creds) -> Result<whatsapp_rust::wacore::sto
             d.account = Some(std::sync::Arc::new(acc));
         }
         Some(_) => {
-            tracing::warn!(
-                "creds.json: `account` ada tapi tidak lengkap (details/accountSignatureKey kosong); \
-                 retry receipt & pkmsg ke perangkat lain akan gagal — pairing ulang"
-            );
+            tracing::warn!("{}", i18n::log_text(i18n_log::BOT_CREDS_ACCOUNT_INCOMPLETE));
         }
         None => {
-            tracing::warn!(
-                "creds.json tanpa `account` (ADVSignedDeviceIdentity): pesan masuk yang butuh \
-                 retry akan hilang. Pairing ulang sesi ini; ekspor Rust baru sudah menyertakan account"
-            );
+            tracing::warn!("{}", i18n::log_text(i18n_log::BOT_CREDS_NO_ACCOUNT));
         }
     }
     Ok(d)
@@ -1074,7 +1089,11 @@ pub async fn prepare_store(creds_path: &str, db_path: &str) -> Result<SqliteStor
     let db_ada = db.exists();
 
     if sesi_lama_boleh_dipakai(db_ada, marker_isi.as_deref(), &sidik) {
-        tracing::info!(db = %db.display(), "db sesi dipakai ulang (sesi ratchet lama dipertahankan)");
+        tracing::info!(
+            db = %db.display(),
+            "{}",
+            i18n::log_text(i18n_log::BOT_DB_REUSED)
+        );
         return Ok(SqliteStore::open(db.to_str().context("path tidak utf8")?).await?);
     }
 
@@ -1092,10 +1111,13 @@ pub async fn prepare_store(creds_path: &str, db_path: &str) -> Result<SqliteStor
         store.save(&device).await?;
     }
 
-    // Marker gagal ditulis bukan alasan gagal start — efeknya hanya db ini
-    // dibangun ulang pada start berikutnya.
     if let Err(e) = std::fs::write(&marker, &sidik) {
-        tracing::warn!(error = %e, path = %marker.display(), "gagal menulis sidik sesi");
+        tracing::warn!(
+            error = %e,
+            path = %marker.display(),
+            "{}",
+            i18n::log_text(i18n_log::BOT_IDENT_WRITE_FAILED)
+        );
     }
     Ok(store)
 }
@@ -1335,7 +1357,7 @@ pub async fn snapshot_session_to_turso_with(
     // logout bisa selesai di antaranya. Tanpa cek ulang, snapshot ini menulis
     // balik sesi yang baru di-purge (zombie). Sidik wajib masih sama.
     if sidik_aktif_dengan_marker(creds_path, db_path)?.as_deref() != Some(sidik.as_str()) {
-        tracing::info!("[turso] sesi berubah saat snapshot; tulis dibatalkan (anti-zombie)");
+        tracing::info!("{}", i18n::log_text(i18n_log::BOT_TURSO_SESSION_CHANGED));
         return Ok(false);
     }
 
@@ -1385,7 +1407,7 @@ fn sidik_creds_aktif(creds_path: &Path) -> anyhow::Result<Option<String>> {
     let (_m, c) = match crate::creds::inspect_creds(&raw) {
         Ok(v) => v,
         Err(e) => {
-            tracing::warn!(error = %e, "creds.json tak terbaca; snapshot session skip");
+            tracing::warn!(error = %e, "{}", i18n::log_text(i18n_log::BOT_TURSO_CREDS_UNREADABLE));
             return Ok(None);
         }
     };
@@ -1457,23 +1479,31 @@ pub fn spawn_prune_task(
                 .delete_expired_tc_tokens(token_cutoff, sender_cutoff)
                 .await
             {
-                Ok(n) if n > 0 => tracing::info!(jumlah = n, "[store] tc_tokens basi dibersihkan"),
+                Ok(n) if n > 0 => tracing::info!(
+                    jumlah = n,
+                    "{}",
+                    i18n::log_text(i18n_log::BOT_STORE_TC_PRUNED)
+                ),
                 Ok(_) => {}
-                Err(e) => tracing::warn!(error = %e, "[store] prune tc_tokens gagal"),
+                Err(e) => {
+                    tracing::warn!(error = %e, "{}", i18n::log_text(i18n_log::BOT_STORE_TC_PRUNE_FAILED))
+                }
             }
             if let Some(path) = &db_path {
                 let path = path.display().to_string();
                 match crate::session_cleanup::bersihkan(&path, now_secs()).await {
                     Ok(r) if r.total() > 0 => tracing::info!("{}", format_log_prune(&path, &r)),
                     Ok(_) => {}
-                    Err(e) => tracing::warn!(error = %e, db = %path, "[sesi] prune gagal"),
+                    Err(e) => {
+                        tracing::warn!(error = %e, db = %path, "{}", i18n::log_text(i18n_log::BOT_SESSION_PRUNE_FAILED))
+                    }
                 }
             }
             // Jalankan maintenance SQLite pada pool aktif (`PRAGMA optimize`,
             // `wal_checkpoint(TRUNCATE)`, `PRAGMA shrink_memory`) agar halaman
             // cache SQLite koneksi hidup ikut dilepas kembali ke jemalloc.
             if let Err(e) = store.maintenance().await {
-                tracing::warn!(error = %e, "[store] maintenance berkala gagal");
+                tracing::warn!(error = %e, "{}", i18n::log_text(i18n_log::BOT_STORE_MAINTENANCE_FAILED));
             }
         }
     })
@@ -1564,13 +1594,14 @@ where
             tracing::error!(
                 error = %e,
                 settings = %params.settings_path.display(),
-                "pipeline pesan tidak aktif; command inbound tidak akan dibalas"
+                "{}",
+                i18n::log_text(i18n_log::BOT_PIPELINE_INACTIVE)
             );
             None
         }
     };
     if wiring.is_some() {
-        tracing::info!(settings = %params.settings_path.display(), "pipeline pesan siap");
+        tracing::info!(settings = %params.settings_path.display(), "{}", i18n::log_text(i18n_log::BOT_PIPELINE_READY));
     }
 
     let purge_turso = if params.purge_turso {

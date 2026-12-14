@@ -32,7 +32,198 @@ pub mod keys {
         pub const SYS_LANG_RESET: &str = "sys.lang_reset";
         pub const SYS_PLUGIN_ERROR: &str = "sys.plugin_error";
     }
-    pub mod log {}
+    pub mod log {
+        pub const REPLY: &str = "log.ui.reply";
+        pub const STATUS_SENT: &str = "log.ui.sent";
+        pub const STATUS_FAILED: &str = "log.ui.failed";
+        pub const MAIN_DB_NOT_UTF8: &str = "log.main.db_not_utf8";
+        pub const MAIN_USAGE_PAIR_CODE: &str = "log.main.usage_pair_code";
+        pub const MAIN_NUMBER_EMPTY: &str = "log.main.number_empty";
+        pub const MAIN_SETTINGS_DEFAULT: &str = "log.main.settings_default";
+        pub const MAIN_STORE_OPENED: &str = "log.main.store_opened";
+        pub const MAIN_PLUGINS_LOADED: &str = "log.main.plugins_loaded";
+        pub const MAIN_CATEGORY: &str = "log.main.category";
+        pub const MAIN_SIGTERM_FAILED: &str = "log.main.sigterm_failed";
+        pub const MAIN_SESSION_LOADED: &str = "log.main.session_loaded";
+        pub const MAIN_SETTINGS_ARG: &str = "log.main.settings_arg";
+        pub const MAIN_DEVICE_CONNECTED: &str = "log.main.device_connected";
+        pub const MAIN_FINISHED: &str = "log.main.finished";
+        pub const MAIN_JEMALLOC_BG_FAILED: &str = "log.main.jemalloc_bg_failed";
+        pub const MAIN_JEMALLOC_DECAY: &str = "log.main.jemalloc_decay";
+        pub const MAIN_JEMALLOC_CTL_FAILED: &str = "log.main.jemalloc_ctl_failed";
+        pub const MAIN_AUTO_RECONNECT_DISABLED: &str = "log.main.auto_reconnect_disabled";
+        pub const MAIN_WA_STOPPED_SEBAB: &str = "log.main.wa_stopped_sebab";
+        pub const MAIN_WA_STOPPED_OTHER: &str = "log.main.wa_stopped_other";
+        pub const MAIN_WA_STOPPED_UNEXPECTED: &str = "log.main.wa_stopped_unexpected";
+        pub const BOT_CONFIG_READ_FAILED: &str = "log.bot.config_read_failed";
+        pub const BOT_OWNER_READ_FAILED: &str = "log.bot.owner_read_failed";
+        pub const BOT_SETTINGS_OPEN_FAILED: &str = "log.bot.settings_open_failed";
+        pub const BOT_TURSO_SEED: &str = "log.bot.turso_seed";
+        pub const BOT_TURSO_RESTORE: &str = "log.bot.turso_restore";
+        pub const BOT_TURSO_MANUAL: &str = "log.bot.turso_manual";
+        pub const BOT_DB_REUSED: &str = "log.bot.db_reused";
+        pub const BOT_IDENT_WRITE_FAILED: &str = "log.bot.ident_write_failed";
+        pub const BOT_TURSO_SESSION_STORED: &str = "log.bot.turso_session_stored";
+        pub const BOT_TURSO_ENSURE_TABLES_FAILED: &str = "log.bot.turso_ensure_tables_failed";
+        pub const BOT_TURSO_BOOT_SYNC_FAILED: &str = "log.bot.turso_boot_sync_failed";
+        pub const BOT_TURSO_SNAPSHOT_FAILED: &str = "log.bot.turso_snapshot_failed";
+        pub const BOT_TURSO_CONNECT_FAILED: &str = "log.bot.turso_connect_failed";
+        pub const BOT_TURSO_ENSURE_TABLES_FLUSH_FAILED: &str =
+            "log.bot.turso_ensure_tables_flush_failed";
+        pub const BOT_TURSO_FLUSH_FAILED: &str = "log.bot.turso_flush_failed";
+        pub const BOT_TURSO_SNAPSHOT_RETRY_FAILED: &str = "log.bot.turso_snapshot_retry_failed";
+        pub const BOT_TURSO_CONNECT_FLUSH_FAILED: &str = "log.bot.turso_connect_flush_failed";
+        pub const BOT_TURSO_SESSION_CHANGED: &str = "log.bot.turso_session_changed";
+        pub const BOT_TURSO_CREDS_UNREADABLE: &str = "log.bot.turso_creds_unreadable";
+        pub const BOT_STORE_TC_PRUNED: &str = "log.bot.store_tc_pruned";
+        pub const BOT_STORE_TC_PRUNE_FAILED: &str = "log.bot.store_tc_prune_failed";
+        pub const BOT_SESSION_PRUNE_FAILED: &str = "log.bot.session_prune_failed";
+        pub const BOT_STORE_MAINTENANCE_FAILED: &str = "log.bot.store_maintenance_failed";
+        pub const BOT_PIPELINE_INACTIVE: &str = "log.bot.pipeline_inactive";
+        pub const BOT_PIPELINE_READY: &str = "log.bot.pipeline_ready";
+        pub const BOT_JID_ERROR: &str = "log.bot.jid_error";
+        pub const BOT_CREDS_ACCOUNT_INCOMPLETE: &str = "log.bot.creds_account_incomplete";
+        pub const BOT_CREDS_NO_ACCOUNT: &str = "log.bot.creds_no_account";
+        pub const PAIRING_401_GRACE: &str = "log.pairing.401_grace";
+        pub const PAIRING_TRUSTED_BEFORE_READY: &str = "log.pairing.trusted_before_ready";
+        pub const PAIRING_NO_ARTIFACTS: &str = "log.pairing.no_artifacts";
+        pub const PAIRING_PURGED: &str = "log.pairing.purged";
+        pub const PAIRING_MARKER_FAILED: &str = "log.pairing.marker_failed";
+        pub const PAIRING_NO_PURGE: &str = "log.pairing.no_purge";
+        pub const PAIRING_GRACE_EXPIRED: &str = "log.pairing.grace_expired";
+        pub const PAIRING_PROCESSED: &str = "log.pairing.processed";
+        pub const PAIRING_REJECTED: &str = "log.pairing.rejected";
+        pub const PAIRING_RETRY_GRACE: &str = "log.pairing.retry_grace";
+        pub const PAIRING_CONN_REJECTED: &str = "log.pairing.conn_rejected";
+        pub const PAIRING_CONN_REJECTED_DETAIL: &str = "log.pairing.conn_rejected_detail";
+        pub const PAIRING_STREAM_REPLACED: &str = "log.pairing.stream_replaced";
+        pub const PAIRING_CLIENT_OUTDATED: &str = "log.pairing.client_outdated";
+        pub const PAIRING_CLIENT_OUTDATED_UI: &str = "log.pairing.client_outdated_ui";
+        pub const PAIRING_TEMP_BAN: &str = "log.pairing.temp_ban";
+        pub const PAIRING_TEMP_BAN_UI: &str = "log.pairing.temp_ban_ui";
+        pub const PAIRING_NO_DIGITS: &str = "log.pairing.no_digits";
+        pub const PAIRING_SOCKET_TIMEOUT: &str = "log.pairing.socket_timeout";
+        pub const PAIRING_PAIR_CODE_FAILED: &str = "log.pairing.pair_code_failed";
+        pub const PAIRING_TURSO_PURGE_CONNECT_FAILED: &str =
+            "log.pairing.turso_purge_connect_failed";
+        pub const PAIRING_TURSO_PURGE_ENSURE_FAILED: &str = "log.pairing.turso_purge_ensure_failed";
+        pub const PAIRING_TURSO_SESSION_DELETED: &str = "log.pairing.turso_session_deleted";
+        pub const PAIRING_TURSO_PURGE_EMPTY: &str = "log.pairing.turso_purge_empty";
+        pub const PAIRING_TURSO_PURGE_DELETE_FAILED: &str = "log.pairing.turso_purge_delete_failed";
+        pub const PAIRING_DEVICE_READ_FAILED: &str = "log.pairing.device_read_failed";
+        pub const PAIRING_DEVICE_INCOMPLETE: &str = "log.pairing.device_incomplete";
+        pub const PAIRING_CREDS_DIR_FAILED: &str = "log.pairing.creds_dir_failed";
+        pub const PAIRING_CREDS_WRITE_FAILED: &str = "log.pairing.creds_write_failed";
+        pub const PAIRING_CREDS_EXPORTED: &str = "log.pairing.creds_exported";
+        pub const PAIRING_CREDS_SERIALIZE_FAILED: &str = "log.pairing.creds_serialize_failed";
+        pub const PAIRING_CREDS_PUBKEY_UNREADABLE: &str = "log.pairing.creds_pubkey_unreadable";
+        pub const PAIRING_CREDS_IDENT_WRITE_FAILED: &str = "log.pairing.creds_ident_write_failed";
+        pub const PAIRING_PAIR_CODE_ISSUED: &str = "log.pairing.pair_code_issued";
+        pub const PAIRING_CREDS_STORE_OPEN_FAILED: &str = "log.pairing.creds_store_open_failed";
+        pub const JADIBOT_LOGOUT_TIMEOUT: &str = "log.jadibot.logout_timeout";
+        pub const JADIBOT_RMDIR_FAILED: &str = "log.jadibot.rmdir_failed";
+        pub const JADIBOT_TURSO_DELETE_FAILED: &str = "log.jadibot.turso_delete_failed";
+        pub const JADIBOT_TURSO_CONN_FAILED: &str = "log.jadibot.turso_conn_failed";
+        pub const JADIBOT_CONN_FAILED_UI: &str = "log.jadibot.conn_failed_ui";
+        pub const JADIBOT_MIGRATION_FAILED: &str = "log.jadibot.migration_failed";
+        pub const JADIBOT_CLEANUP_FAILED: &str = "log.jadibot.cleanup_failed";
+        pub const JADIBOT_SAVE_SESSION_FAILED: &str = "log.jadibot.save_session_failed";
+        pub const JADIBOT_DELETE_SESSION_FAILED: &str = "log.jadibot.delete_session_failed";
+        pub const JADIBOT_MIGRATION_FAILED_ENTRY: &str = "log.jadibot.migration_failed_entry";
+        pub const JADIBOT_NO_CREDS: &str = "log.jadibot.no_creds";
+        pub const JADIBOT_RESTORE_FAILED: &str = "log.jadibot.restore_failed";
+        pub const JADIBOT_NOT_READY: &str = "log.jadibot.not_ready";
+        pub const JADIBOT_RESTORE_GONE: &str = "log.jadibot.restore_gone";
+        pub const JADIBOT_START_FAILED: &str = "log.jadibot.start_failed";
+        pub const JADIBOT_NO_TOKIO: &str = "log.jadibot.no_tokio";
+        pub const JADIBOT_WA_REJECTED: &str = "log.jadibot.wa_rejected";
+        pub const JADIBOT_ALREADY_CONNECTED: &str = "log.jadibot.already_connected";
+        pub const JADIBOT_CODE_NOT_ISSUED: &str = "log.jadibot.code_not_issued";
+        pub const JADIBOT_MEM_GUARD: &str = "log.jadibot.mem_guard";
+        pub const JADIBOT_CLEANUP_FAILED_SCOPE: &str = "log.jadibot.cleanup_failed_scope";
+        pub const JADIBOT_CLEANUP_EXPIRED_FAILED: &str = "log.jadibot.cleanup_expired_failed";
+        pub const JADIBOT_CANCELLED: &str = "log.jadibot.cancelled";
+        pub const JADIBOT_FAILED: &str = "log.jadibot.failed";
+        pub const JADIBOT_FAILED_DETAIL: &str = "log.jadibot.failed_detail";
+        pub const JADIBOT_CODE_EXPIRED: &str = "log.jadibot.code_expired";
+        pub const JADIBOT_PREP_FAILED: &str = "log.jadibot.prep_failed";
+        pub const JADIBOT_TIMEOUT: &str = "log.jadibot.timeout";
+        pub const JADIBOT_DEREG_FAILED: &str = "log.jadibot.dereg_failed";
+        pub const JADIBOT_LOGOUT_UNCONFIRMED: &str = "log.jadibot.logout_unconfirmed";
+        pub const JADIBOT_NOTIF_FAILED: &str = "log.jadibot.notif_failed";
+        pub const JADIBOT_CLEANUP_PAIRING_FAILED: &str = "log.jadibot.cleanup_pairing_failed";
+        pub const JADIBOT_CONN_OPEN_FAILED: &str = "log.jadibot.conn_open_failed";
+        pub const JADIBOT_PAIRING_EXPIRED: &str = "log.jadibot.pairing_expired";
+        pub const JADIBOT_NOTIF_UI: &str = "log.jadibot.notif_ui";
+        pub const JADIBOT_LIMIT_GLOBAL: &str = "log.jadibot.limit_global";
+        pub const JADIBOT_LIMIT_USER: &str = "log.jadibot.limit_user";
+        pub const JADIBOT_NOMOR_BENTROK: &str = "log.jadibot.nomor_bentrok";
+        pub const JADIBOT_PREMIUM_ONLY: &str = "log.jadibot.premium_only";
+        pub const JADIBOT_NOT_READY_PAIR: &str = "log.jadibot.not_ready_pair";
+        pub const JADIBOT_RATE_LIMIT: &str = "log.jadibot.rate_limit";
+        pub const JADIBOT_START_FAILED_DETAIL: &str = "log.jadibot.start_failed_detail";
+        pub const PIPELINE_OPEN_FAILED: &str = "log.pipeline.open_failed";
+        pub const PIPELINE_WRITE_FAILED: &str = "log.pipeline.write_failed";
+        pub const PIPELINE_SET_USER_FAILED: &str = "log.pipeline.set_user_failed";
+        pub const PIPELINE_SET_GROUP_FAILED: &str = "log.pipeline.set_group_failed";
+        pub const PIPELINE_SETTING_FAILED: &str = "log.pipeline.setting_failed";
+        pub const PIPELINE_STIKER_WIRE: &str = "log.pipeline.stiker_wire";
+        pub const PIPELINE_STICKER_SKIP: &str = "log.pipeline.sticker_skip";
+        pub const PIPELINE_THUMB_IMAGE_FALLBACK: &str = "log.pipeline.thumb_image_fallback";
+        pub const PIPELINE_THUMB_VIDEO_FALLBACK: &str = "log.pipeline.thumb_video_fallback";
+        pub const PIPELINE_EXPIRED_SWEEP_FAILED: &str = "log.pipeline.expired_sweep_failed";
+        pub const PIPELINE_JADIBOT_EXPIRED_FAILED: &str = "log.pipeline.jadibot_expired_failed";
+        pub const PIPELINE_CARD_FALLBACK: &str = "log.pipeline.card_fallback";
+        pub const PIPELINE_REACT_THROTTLED: &str = "log.pipeline.react_throttled";
+        pub const PIPELINE_REACT_FAILED: &str = "log.pipeline.react_failed";
+        pub const PIPELINE_CARD_EDIT_FAILED: &str = "log.pipeline.card_edit_failed";
+        pub const PIPELINE_ANTISPAM_KICK_FAILED: &str = "log.pipeline.antispam_kick_failed";
+        pub const PIPELINE_ANTISPAM_DELETE_FAILED: &str = "log.pipeline.antispam_delete_failed";
+        pub const PIPELINE_ANTISPAM_WARN_SEND_FAILED: &str =
+            "log.pipeline.antispam_warn_send_failed";
+        pub const PIPELINE_ANTISPAM_WARN_RENDER_FAILED: &str =
+            "log.pipeline.antispam_warn_render_failed";
+        pub const PIPELINE_FORBIDDEN_DELETE_FAILED: &str = "log.pipeline.forbidden_delete_failed";
+        pub const PIPELINE_GROUP_KICK_FAILED: &str = "log.pipeline.group_kick_failed";
+        pub const PIPELINE_ROSTER_FETCH_FAILED: &str = "log.pipeline.roster_fetch_failed";
+        pub const PIPELINE_MUTATION_ANSWER_FAILED: &str = "log.pipeline.mutation_answer_failed";
+        pub const PIPELINE_MUTATION_PLUGIN_FAILED: &str = "log.pipeline.mutation_plugin_failed";
+        pub const PIPELINE_ERROR_SEND_FAILED: &str = "log.pipeline.error_send_failed";
+        pub const PIPELINE_ERROR_RENDER_FAILED: &str = "log.pipeline.error_render_failed";
+        pub const PIPELINE_MSG_FAILED: &str = "log.pipeline.msg_failed";
+        pub const PIPELINE_GROUP_UPDATE_FAILED: &str = "log.pipeline.group_update_failed";
+        pub const PIPELINE_EXP_FLUSH_FAILED: &str = "log.pipeline.exp_flush_failed";
+        pub const PIPELINE_LEVELUP_WRITE_FAILED: &str = "log.pipeline.levelup_write_failed";
+        pub const PIPELINE_LEVELUP_SEND_FAILED: &str = "log.pipeline.levelup_send_failed";
+        pub const PIPELINE_LEVELUP_RENDER_FAILED: &str = "log.pipeline.levelup_render_failed";
+        pub const PIPELINE_ANTICULIK_LEAVE: &str = "log.pipeline.anticulik_leave";
+        pub const PIPELINE_GROUP_JOINED: &str = "log.pipeline.group_joined";
+        pub const PIPELINE_BANNER_SKIPPED: &str = "log.pipeline.banner_skipped";
+        pub const PIPELINE_SEWA_LEAVE: &str = "log.pipeline.sewa_leave";
+        pub const PIPELINE_SALAM_TYPE_UNKNOWN: &str = "log.pipeline.salam_type_unknown";
+        pub const PIPELINE_GROUP_META_FAILED: &str = "log.pipeline.group_meta_failed";
+        pub const PIPELINE_WELCOME_CARD_RETRY: &str = "log.pipeline.welcome_card_retry";
+        pub const PIPELINE_WELCOME_HEADER_RETRY: &str = "log.pipeline.welcome_header_retry";
+        pub const PIPELINE_WELCOME_CARD_FAILED: &str = "log.pipeline.welcome_card_failed";
+        pub const PIPELINE_SALAM_TEXT_FAILED: &str = "log.pipeline.salam_text_failed";
+        pub const PIPELINE_WA_LIMITED: &str = "log.pipeline.wa_limited";
+        pub const PIPELINE_REACHOUT_CHANGED: &str = "log.pipeline.reachout_changed";
+        pub const PIPELINE_GROUP_QUEUE_FULL: &str = "log.pipeline.group_queue_full";
+        pub const PIPELINE_MSG_QUEUE_FULL: &str = "log.pipeline.msg_queue_full";
+        pub const PIPELINE_STORE_SAVE_FAILED: &str = "log.pipeline.store_save_failed";
+        pub const PIPELINE_JID_INVALID: &str = "log.pipeline.jid_invalid";
+        pub const PIPELINE_MSG_ID_INVALID: &str = "log.pipeline.msg_id_invalid";
+        pub const PIPELINE_NO_JID_BOT: &str = "log.pipeline.no_jid_bot";
+        pub const PIPELINE_UPLOAD_HEADER_FAILED: &str = "log.pipeline.upload_header_failed";
+        pub const PIPELINE_JID_GROUP_INVALID: &str = "log.pipeline.jid_group_invalid";
+        pub const PIPELINE_JID_SENDER_INVALID: &str = "log.pipeline.jid_sender_invalid";
+        pub const SOCK_JID_INVALID: &str = "log.sock.jid_invalid";
+        pub const SOCK_NO_DIGITS: &str = "log.sock.no_digits";
+        pub const SOCK_FETCH_META_FAILED: &str = "log.sock.fetch_meta_failed";
+        pub const SOCK_PRESENCE_UNKNOWN: &str = "log.sock.presence_unknown";
+        pub const SOCK_NO_CONTACT_STORE: &str = "log.sock.no_contact_store";
+        pub const SOCK_BIZ_SERIALIZE_FAILED: &str = "log.sock.biz_serialize_failed";
+    }
     pub mod router {}
     pub mod pipeline {}
     pub mod menu {}
@@ -375,7 +566,7 @@ pub fn try_text(lang: &str, key: &str) -> Option<Arc<str>> {
 }
 
 pub fn log_text(key: &'static str) -> Arc<str> {
-    text("en", key)
+    text(&default_lang(), key)
 }
 
 pub fn log_fill(key: &'static str, vars: &[(&str, &str)]) -> String {

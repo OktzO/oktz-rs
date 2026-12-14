@@ -8,6 +8,8 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
+
+use oktz_core::i18n::{self, keys::log as i18n_log};
 use whatsapp_rust::prelude::{BotHandle, Client};
 
 pub const KODE_TTL: Duration = Duration::from_secs(180);
@@ -94,12 +96,26 @@ async fn tutup_sesi(
         if let Some(client) = client.as_ref() {
             match tokio::time::timeout(Duration::from_secs(10), client.logout()).await {
                 Ok(report) => catat_logout(owner, number, report),
-                Err(_) => tracing::warn!(owner, number, "logout jadibot melewati batas 10 detik"),
+                Err(_) => {
+                    tracing::warn!(
+                        owner,
+                        number,
+                        "{}",
+                        i18n::log_text(i18n_log::JADIBOT_LOGOUT_TIMEOUT)
+                    )
+                }
             }
         } else if let Some(handle) = handle.as_ref() {
             match tokio::time::timeout(Duration::from_secs(10), handle.client().logout()).await {
                 Ok(report) => catat_logout(owner, number, report),
-                Err(_) => tracing::warn!(owner, number, "logout jadibot melewati batas 10 detik"),
+                Err(_) => {
+                    tracing::warn!(
+                        owner,
+                        number,
+                        "{}",
+                        i18n::log_text(i18n_log::JADIBOT_LOGOUT_TIMEOUT)
+                    )
+                }
             }
         }
     }
@@ -111,7 +127,12 @@ async fn tutup_sesi(
             .await
             .is_err()
     {
-        tracing::warn!(owner, number, "shutdown jadibot melewati batas 10 detik");
+        tracing::warn!(
+            owner,
+            number,
+            "{}",
+            i18n::log_text(i18n_log::JADIBOT_LOGOUT_TIMEOUT)
+        );
     }
     drop(client);
     if let Some(released) = released
@@ -119,7 +140,12 @@ async fn tutup_sesi(
             .await
             .is_err()
     {
-        tracing::warn!(owner, number, "store jadibot belum dilepas; lanjut cleanup");
+        tracing::warn!(
+            owner,
+            number,
+            "{}",
+            i18n::log_text(i18n_log::JADIBOT_LOGOUT_TIMEOUT)
+        );
     }
 }
 
@@ -148,18 +174,33 @@ impl Inti {
         if let Err(e) = std::fs::remove_dir_all(&dir)
             && e.kind() != std::io::ErrorKind::NotFound
         {
-            tracing::warn!(error = %e, path = %dir.display(), "gagal hapus folder jadibot");
+            tracing::warn!(
+                error = %e,
+                path = %dir.display(),
+                "{}",
+                i18n::log_text(i18n_log::JADIBOT_RMDIR_FAILED)
+            );
         }
         let scope = scope_jadibot(owner, number);
         if let Some(turso) = &self.turso {
             match turso.connect().await {
                 Ok(conn) => {
                     if let Err(e) = turso.delete_session_state(&conn, &scope).await {
-                        tracing::warn!(error = %e, scope, "[turso] hapus scope jadibot gagal");
+                        tracing::warn!(
+                            error = %e,
+                            scope,
+                            "{}",
+                            i18n::log_text(i18n_log::JADIBOT_TURSO_DELETE_FAILED)
+                        );
                     }
                 }
                 Err(e) => {
-                    tracing::warn!(error = %e, scope, "[turso] koneksi cleanup jadibot gagal")
+                    tracing::warn!(
+                        error = %e,
+                        scope,
+                        "{}",
+                        i18n::log_text(i18n_log::JADIBOT_TURSO_CONN_FAILED)
+                    )
                 }
             }
         }
@@ -181,10 +222,7 @@ impl Inti {
             .await;
         kirim_notif(
             notif,
-            format!(
-                "❌ Pairing nomor {number} sempat terhubung tetapi koneksi awal gagal. \
-                 Perangkat sudah di-logout dan sesi dihapus."
-            ),
+            i18n::log_fill(i18n_log::JADIBOT_CONN_FAILED_UI, &[("number", number)]),
         )
         .await;
     }
@@ -275,7 +313,13 @@ fn siapkan_path_jadibot(owner: &str, number: &str) {
         &path_jadibot_lama(owner, number),
         &path_jadibot(owner, number),
     ) {
-        tracing::warn!(error = %e, owner, number, "gagal migrasi folder jadibot");
+        tracing::warn!(
+            error = %e,
+            owner,
+            number,
+            "{}",
+            i18n::log_text(i18n_log::JADIBOT_MIGRATION_FAILED)
+        );
     }
 }
 
@@ -317,7 +361,12 @@ fn params_jadibot(
             let scope = scope_logout.clone();
             spawn_latar(async move {
                 if let Err(e) = m.cleanup_session_setelah_logout(&scope).await {
-                    tracing::warn!(error = %e, scope, "cleanup jadibot setelah logout gagal");
+                    tracing::warn!(
+                        error = %e,
+                        scope,
+                        "{}",
+                        i18n::log_text(i18n_log::JADIBOT_CLEANUP_FAILED)
+                    );
                 }
             });
         })),
@@ -382,7 +431,12 @@ fn simpan_entri(ctx: &StoreContext, tulis: &Mutex<()>, owner: &str, number: &str
         }],
         sekarang,
     ) {
-        tracing::warn!(error = %e, scope, "gagal menyimpan entri jadibotSessions");
+        tracing::warn!(
+            error = %e,
+            scope,
+            "{}",
+            i18n::log_text(i18n_log::JADIBOT_SAVE_SESSION_FAILED)
+        );
     }
 }
 
@@ -407,7 +461,12 @@ fn hapus_entri(ctx: &StoreContext, tulis: &Mutex<()>, scope: &str) -> bool {
         }],
         crate::bot::now_ms(),
     ) {
-        tracing::warn!(error = %e, scope, "gagal menghapus entri jadibotSessions");
+        tracing::warn!(
+            error = %e,
+            scope,
+            "{}",
+            i18n::log_text(i18n_log::JADIBOT_DELETE_SESSION_FAILED)
+        );
         return false;
     }
     true
@@ -489,13 +548,19 @@ impl JadibotManager {
                     .join("creds.json")
                     .is_file()
                 {
-                    tracing::warn!(owner, number, "migrasi jadibot gagal; entry dipertahankan");
+                    tracing::warn!(
+                        owner,
+                        number,
+                        "{}",
+                        i18n::log_text(i18n_log::JADIBOT_MIGRATION_FAILED_ENTRY)
+                    );
                     continue;
                 }
                 tracing::warn!(
                     owner,
                     number,
-                    "jadibot tanpa creds; entri dan folder dibersihkan"
+                    "{}",
+                    i18n::log_text(i18n_log::JADIBOT_NO_CREDS)
                 );
                 let dir = path_jadibot(&owner, &number);
                 let _ = std::fs::remove_dir_all(&dir);
@@ -503,7 +568,13 @@ impl JadibotManager {
                 continue;
             }
             if let Err(e) = self.pulihkan_satu(&owner, &number).await {
-                tracing::warn!(error = %e, owner, number, "pulihkan jadibot gagal; sesi dipertahankan");
+                tracing::warn!(
+                    error = %e,
+                    owner,
+                    number,
+                    "{}",
+                    i18n::log_text(i18n_log::JADIBOT_RESTORE_FAILED)
+                );
             }
         }
     }
@@ -568,7 +639,7 @@ impl JadibotManager {
                 false,
             )
             .await;
-            anyhow::bail!("koneksi jadibot tidak siap dalam 60 detik");
+            anyhow::bail!(i18n::log_text(i18n_log::JADIBOT_NOT_READY));
         }
 
         let scope = params.session_scope.clone();
@@ -603,7 +674,7 @@ impl JadibotManager {
         };
         if !inserted {
             tutup_sesi(owner, number, None, handle, ops, false).await;
-            anyhow::bail!("reservation restore hilang");
+            anyhow::bail!(i18n::log_text(i18n_log::JADIBOT_RESTORE_GONE));
         }
         simpan_entri(&self.ctx, &self.tulis, owner, number, &scope);
         Ok(())
@@ -710,13 +781,22 @@ impl JadibotManager {
             Ok(Err(e)) => {
                 self.lepas_reservation(owner, number, generation);
                 let detail = e.to_string();
-                tracing::warn!(error = %detail, number, "pairing jadibot gagal dimulai");
+                tracing::warn!(
+                    error = %detail,
+                    number,
+                    "{}",
+                    i18n::log_text(i18n_log::JADIBOT_START_FAILED)
+                );
                 return Err(Penolakan::GagalPairing(detail));
             }
             Err(e) => {
                 self.lepas_reservation(owner, number, generation);
                 let detail = e.to_string();
-                tracing::warn!(error = %detail, "pairing jadibot butuh runtime tokio");
+                tracing::warn!(
+                    error = %detail,
+                    "{}",
+                    i18n::log_text(i18n_log::JADIBOT_NO_TOKIO)
+                );
                 return Err(Penolakan::GagalPairing(detail));
             }
         };
@@ -764,7 +844,12 @@ impl JadibotManager {
                 let _ = crate::bridge::blokir(crate::pairing_run::tutup_handle_terbatas(handle));
                 self.lepas_reservation(owner, number, generation);
                 let _ = std::fs::remove_dir_all(path_jadibot(owner, number));
-                tracing::warn!(detail, number, "pairing jadibot ditolak WhatsApp");
+                tracing::warn!(
+                    detail,
+                    number,
+                    "{}",
+                    i18n::log_text(i18n_log::JADIBOT_WA_REJECTED)
+                );
                 Err(Penolakan::GagalPairing(detail))
             }
             Ok(crate::pairing_run::PairEvent::Paired { .. }) => {
@@ -772,14 +857,19 @@ impl JadibotManager {
                 self.lepas_reservation(owner, number, generation);
                 let _ = std::fs::remove_dir_all(path_jadibot(owner, number));
                 Err(Penolakan::GagalPairing(
-                    "nomor sudah terhubung sebelum kode pairing terbit".into(),
+                    i18n::log_text(i18n_log::JADIBOT_ALREADY_CONNECTED).to_string(),
                 ))
             }
             Err(e) => {
                 let _ = crate::bridge::blokir(crate::pairing_run::tutup_handle_terbatas(handle));
                 self.lepas_reservation(owner, number, generation);
                 let _ = std::fs::remove_dir_all(path_jadibot(owner, number));
-                tracing::warn!(error = %e, number, "kode pairing jadibot tidak terbit");
+                tracing::warn!(
+                    error = %e,
+                    number,
+                    "{}",
+                    i18n::log_text(i18n_log::JADIBOT_CODE_NOT_ISSUED)
+                );
                 Err(Penolakan::GagalPairing(e.to_string()))
             }
         }
@@ -866,7 +956,12 @@ impl JadibotManager {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => {
-                tracing::warn!(error = %e, path = %dir.display(), "gagal hapus folder jadibot")
+                tracing::warn!(
+                    error = %e,
+                    path = %dir.display(),
+                    "{}",
+                    i18n::log_text(i18n_log::JADIBOT_RMDIR_FAILED)
+                )
             }
         }
 
@@ -877,13 +972,15 @@ impl JadibotManager {
                     Err(e) => tracing::warn!(
                         error = %e,
                         scope,
-                        "[turso] hapus scope jadibot gagal; cleanup lokal tetap lanjut"
+                        "{}",
+                        i18n::log_text(i18n_log::JADIBOT_TURSO_DELETE_FAILED)
                     ),
                 },
                 Err(e) => tracing::warn!(
                     error = %e,
                     scope,
-                    "[turso] koneksi cleanup jadibot gagal; cleanup lokal tetap lanjut"
+                    "{}",
+                    i18n::log_text(i18n_log::JADIBOT_TURSO_CONN_FAILED)
                 ),
             }
         }
@@ -949,7 +1046,12 @@ impl JadibotManager {
                 Ok(true) => n += 1,
                 Ok(false) => {}
                 Err(e) => {
-                    tracing::warn!(error = %e, scope, "cleanup sesi jadibot kedaluwarsa gagal")
+                    tracing::warn!(
+                        error = %e,
+                        scope,
+                        "{}",
+                        i18n::log_text(i18n_log::JADIBOT_CLEANUP_EXPIRED_FAILED)
+                    )
                 }
             }
         }
@@ -1004,10 +1106,16 @@ impl JadibotManager {
             tracing::warn!(
                 scope,
                 batas_mb,
-                "RSS jadibot melewati batas; cleanup satu sesi"
+                "{}",
+                i18n::log_text(i18n_log::JADIBOT_MEM_GUARD)
             );
             if let Err(e) = self.cleanup_session(&scope).await {
-                tracing::warn!(error = %e, scope, "cleanup sesi jadibot gagal");
+                tracing::warn!(
+                    error = %e,
+                    scope,
+                    "{}",
+                    i18n::log_text(i18n_log::JADIBOT_CLEANUP_FAILED_SCOPE)
+                );
             }
         }
     }
@@ -1132,7 +1240,7 @@ async fn proses_pairing(
                 &number,
                 handle.take(),
                 generation,
-                "pairing dibatalkan",
+                &i18n::log_text(i18n_log::JADIBOT_CANCELLED),
                 &notif,
             )
             .await;
@@ -1152,14 +1260,14 @@ async fn proses_pairing(
                 )
                 .await
                 {
-                    tracing::warn!(error = %e, owner, number, "koneksi jadibot gagal dibuka");
+                    tracing::warn!(error = %e, owner, number, "{}", i18n::log_text(i18n_log::JADIBOT_CONN_OPEN_FAILED));
                     gagal_pairing(
                         &inti,
                         &owner,
                         &number,
                         handle.take(),
                         generation,
-                        "pairing gagal",
+                        &i18n::log_text(i18n_log::JADIBOT_FAILED),
                         &notif,
                     )
                     .await;
@@ -1167,8 +1275,8 @@ async fn proses_pairing(
                 return;
             }
             Ok(crate::pairing_run::PairEvent::Failed(e)) => {
-                tracing::warn!(error = %e, owner, number, "pairing jadibot ditolak WhatsApp");
-                let alasan = format!("pairing gagal: {e}");
+                tracing::warn!(error = %e, owner, number, "{}", i18n::log_text(i18n_log::JADIBOT_WA_REJECTED));
+                let alasan = i18n::log_fill(i18n_log::JADIBOT_FAILED_DETAIL, &[("error", &e)]);
                 gagal_pairing(
                     &inti,
                     &owner,
@@ -1188,7 +1296,7 @@ async fn proses_pairing(
                     &number,
                     handle.take(),
                     generation,
-                    "pairing gagal",
+                    &i18n::log_text(i18n_log::JADIBOT_FAILED),
                     &notif,
                 )
                 .await;
@@ -1197,14 +1305,19 @@ async fn proses_pairing(
             Err(TryRecvError::Empty) => {}
         }
         if tokio::time::Instant::now() >= deadline {
-            tracing::info!(owner, number, "pairing jadibot kedaluwarsa");
+            tracing::info!(
+                owner,
+                number,
+                "{}",
+                i18n::log_text(i18n_log::JADIBOT_PAIRING_EXPIRED)
+            );
             gagal_pairing(
                 &inti,
                 &owner,
                 &number,
                 handle.take(),
                 generation,
-                "kode pairing kedaluwarsa (3 menit)",
+                &i18n::log_text(i18n_log::JADIBOT_CODE_EXPIRED),
                 &notif,
             )
             .await;
@@ -1281,7 +1394,7 @@ async fn selesaikan_pairing(
     let (handle, ops, siap_rx) = match siap {
         Ok(v) => v,
         Err(e) => {
-            tracing::warn!(error = %e, owner, number, "koneksi jadibot gagal disiapkan");
+            tracing::warn!(error = %e, owner, number, "{}", i18n::log_text(i18n_log::JADIBOT_PREP_FAILED));
             inti.gagal_koneksi(owner, number, generation, None, None, None, notif)
                 .await;
             return Ok(());
@@ -1336,7 +1449,8 @@ async fn selesaikan_pairing(
         tracing::warn!(
             owner,
             number,
-            "koneksi awal jadibot tidak siap dalam batas waktu"
+            "{}",
+            i18n::log_text(i18n_log::JADIBOT_TIMEOUT)
         );
         inti.gagal_koneksi(
             owner,
@@ -1404,10 +1518,10 @@ fn catat_logout(owner: &str, number: &str, report: whatsapp_rust::prelude::Logou
     match report.deregistration {
         whatsapp_rust::prelude::DeregistrationOutcome::Confirmed => {}
         whatsapp_rust::prelude::DeregistrationOutcome::Failed { source } => {
-            tracing::warn!(owner, number, error = %source, "logout jadibot gagal dideregistrasi")
+            tracing::warn!(owner, number, error = %source, "{}", i18n::log_text(i18n_log::JADIBOT_DEREG_FAILED))
         }
         lain => {
-            tracing::warn!(owner, number, outcome = ?lain, "logout jadibot tidak dikonfirmasi")
+            tracing::warn!(owner, number, outcome = ?lain, "{}", i18n::log_text(i18n_log::JADIBOT_LOGOUT_UNCONFIRMED))
         }
     }
 }
@@ -1419,7 +1533,7 @@ async fn kirim_notif(notif: &Notif, teks: String) {
         .await
         .unwrap_or_else(|e| Err(e.to_string()));
     if let Err(e) = hasil {
-        tracing::warn!(error = %e, "gagal kirim notif jadibot");
+        tracing::warn!(error = %e, "{}", i18n::log_text(i18n_log::JADIBOT_NOTIF_FAILED));
     }
 }
 
@@ -1452,9 +1566,16 @@ async fn gagal_pairing(
     if let Err(e) = std::fs::remove_dir_all(&dir)
         && e.kind() != std::io::ErrorKind::NotFound
     {
-        tracing::warn!(error = %e, path = %dir.display(), "gagal hapus artefak pairing jadibot");
+        tracing::warn!(error = %e, path = %dir.display(), "{}", i18n::log_text(i18n_log::JADIBOT_CLEANUP_PAIRING_FAILED));
     }
-    kirim_notif(notif, format!("❌ Jadibot {owner} → {number}: {alasan}")).await;
+    kirim_notif(
+        notif,
+        i18n::log_fill(
+            i18n_log::JADIBOT_NOTIF_UI,
+            &[("owner", owner), ("number", number), ("alasan", alasan)],
+        ),
+    )
+    .await;
 }
 
 #[derive(Debug)]
@@ -1484,20 +1605,20 @@ impl JadibotApi {
 
 pub(crate) fn pesan_penolakan(p: Penolakan) -> String {
     match p {
-        Penolakan::LimitGlobal => "batas total jadibot tercapai".to_string(),
-        Penolakan::LimitPerUser => "batas jadibot per pengguna tercapai".to_string(),
-        Penolakan::NomorBentrok => "nomor sudah dipakai sesi jadibot lain".to_string(),
-        Penolakan::BukanPremium => "fitur jadibot khusus pengguna premium".to_string(),
-        Penolakan::BelumSiap => "bot belum siap untuk pairing".to_string(),
+        Penolakan::LimitGlobal => i18n::log_text(i18n_log::JADIBOT_LIMIT_GLOBAL).to_string(),
+        Penolakan::LimitPerUser => i18n::log_text(i18n_log::JADIBOT_LIMIT_USER).to_string(),
+        Penolakan::NomorBentrok => i18n::log_text(i18n_log::JADIBOT_NOMOR_BENTROK).to_string(),
+        Penolakan::BukanPremium => i18n::log_text(i18n_log::JADIBOT_PREMIUM_ONLY).to_string(),
+        Penolakan::BelumSiap => i18n::log_text(i18n_log::JADIBOT_NOT_READY_PAIR).to_string(),
         Penolakan::GagalPairing(detail) => {
             let lower = detail.to_lowercase();
             if lower.contains("rate-overlimit") || lower.contains("429") {
-                "kode pairing ditolak WhatsApp: rate-overlimit (429). \
-                 Tunggu ±1 jam sebelum mencoba lagi — permintaan berturut-turut \
-                 akan selalu gagal"
-                    .to_string()
+                i18n::log_text(i18n_log::JADIBOT_RATE_LIMIT).to_string()
             } else {
-                format!("gagal memulai pairing: {detail}")
+                i18n::log_fill(
+                    i18n_log::JADIBOT_START_FAILED_DETAIL,
+                    &[("detail", &detail)],
+                )
             }
         }
     }

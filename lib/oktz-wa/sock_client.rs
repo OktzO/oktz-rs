@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 use std::future::Future;
 use std::sync::Arc;
 
+use oktz_core::i18n::{self, keys::log as i18n_log};
 use oktz_plugin_api::{AdaWhatsapp, AksiPeserta, Sock, SockError};
 use serde_json::{Value, json};
 use whatsapp_rust::RevokeType;
@@ -57,9 +58,15 @@ impl SockKlien {
 
 /// JID sudah berbentuk teks; biarkan parser yang memutuskan valid atau tidak.
 fn ke_jid(teks: &str, konteks: &str) -> Result<Jid, SockError> {
-    teks.trim()
-        .parse::<Jid>()
-        .map_err(|e| SockError::baru(format!("{konteks}: jid tidak valid {teks:?}: {e}")))
+    teks.trim().parse::<Jid>().map_err(|e| {
+        SockError::baru(format!(
+            "{konteks}: {}",
+            i18n::log_fill(
+                i18n_log::SOCK_JID_INVALID,
+                &[("jid", &format!("{teks:?}")), ("error", &e.to_string())]
+            )
+        ))
+    })
 }
 
 /// Nomor polos (`628xx`, `+62 8xx`) jadi JID PN; teks ber-JID dibiarkan.
@@ -70,12 +77,24 @@ fn jid_nomor(nomor: &str, konteks: &str) -> Result<Jid, SockError> {
     let digit: String = nomor.chars().filter(char::is_ascii_digit).collect();
     if digit.is_empty() {
         return Err(SockError::baru(format!(
-            "{konteks}: nomor tidak punya digit: {nomor:?}"
+            "{konteks}: {}",
+            i18n::log_fill(
+                i18n_log::SOCK_NO_DIGITS,
+                &[("nomor", &format!("{nomor:?}"))]
+            )
         )));
     }
     format!("{digit}@s.whatsapp.net")
         .parse::<Jid>()
-        .map_err(|e| SockError::baru(format!("{konteks}: jid tidak valid {nomor:?}: {e}")))
+        .map_err(|e| {
+            SockError::baru(format!(
+                "{konteks}: {}",
+                i18n::log_fill(
+                    i18n_log::SOCK_JID_INVALID,
+                    &[("jid", &format!("{nomor:?}")), ("error", &e.to_string())]
+                )
+            ))
+        })
 }
 
 /// `admin` Baileys: `"superadmin"`, `"admin"`, atau `null`.
@@ -225,7 +244,12 @@ impl Sock for SockKlien {
                     out.insert(j.to_string(), metadata_json(&meta));
                 }
                 Err(e) => {
-                    tracing::warn!(error = %e, grup = %j, "gagal fetch metadata grup");
+                    tracing::warn!(
+                        error = %e,
+                        grup = %j,
+                        "{}",
+                        i18n::log_text(i18n_log::SOCK_FETCH_META_FAILED)
+                    );
                 }
             }
         }
@@ -358,7 +382,11 @@ impl Sock for SockKlien {
                 "sendPresenceUpdate",
             ),
             lain => Err(SockError::baru(format!(
-                "sendPresenceUpdate: jenis tidak dikenal: {lain:?}"
+                "sendPresenceUpdate: {}",
+                i18n::log_fill(
+                    i18n_log::SOCK_PRESENCE_UNKNOWN,
+                    &[("kind", &format!("{lain:?}"))]
+                )
             ))),
         }
     }
@@ -385,7 +413,7 @@ impl Sock for SockKlien {
         // `sock.getName` di Baileys membaca toko kontak lokal. Klien Rust tidak
         // menyimpannya, jadi lebih jujur error daripada mengarang nama.
         Err(SockError::baru(
-            "getName: klien Rust tidak menyimpan toko kontak",
+            i18n::log_text(i18n_log::SOCK_NO_CONTACT_STORE).to_string(),
         ))
     }
 
@@ -393,9 +421,12 @@ impl Sock for SockKlien {
         let j = ke_jid(jid, "getBusinessProfile")?;
         let profil = self.jalan(self.client.get_business_profile(&j), "getBusinessProfile")?;
         match profil {
-            Some(p) => serde_json::to_value(&p)
-                .map(Some)
-                .map_err(|e| SockError::baru(format!("getBusinessProfile: serialize: {e}"))),
+            Some(p) => serde_json::to_value(&p).map(Some).map_err(|e| {
+                SockError::baru(i18n::log_fill(
+                    i18n_log::SOCK_BIZ_SERIALIZE_FAILED,
+                    &[("error", &e.to_string())],
+                ))
+            }),
             None => Ok(None),
         }
     }
