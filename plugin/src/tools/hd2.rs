@@ -5,6 +5,8 @@ use oktz_plugin_api::{Ctx, HttpCall, MediaSource, Reply, plugin};
 use serde_json::Value;
 
 const IZUKA: &str = "https://my.izuka-api.xyz/api/tools/imglarger";
+const CEK_PERCOBAAN: usize = 8;
+const CEK_JEDA_MS: u64 = 3_000;
 
 fn cara_pakai(prefix: &str) -> String {
     format!(
@@ -23,6 +25,31 @@ fn gagal_unduh() -> &'static str {
 
 fn gagal_proses() -> &'static str {
     "Maaf, AI gagal memproses gambarmu kali ini. Silakan coba lagi dalam beberapa saat!"
+}
+
+/// `normalize` di JS menolak amplop yang menandai gagal/belum selesai:
+/// `status: false` (izuka) dan `status: "waiting"` (CheckStatus imglarger).
+fn status_boleh_dikirim(bentuk: &Value) -> bool {
+    match bentuk.get("status") {
+        None => true,
+        Some(Value::Bool(b)) => *b,
+        Some(Value::String(s)) => s.trim().eq_ignore_ascii_case("success"),
+        Some(_) => true,
+    }
+}
+
+/// URL hasil harus menunjuk berkas, bukan halaman host. `CheckStatus` imglarger
+/// mengisi `downloadUrls: ["https://photoai.imglarger.com/"]` selama masih
+/// `waiting`; URL itu membalas HTML, jadi dokumen "jpg" yang terkirim tidak
+/// pernah bisa dibuka penerima.
+fn url_berkas(url: &str) -> bool {
+    let sisa = url.split_once("://").map(|(_, s)| s).unwrap_or(url);
+    let tanpa_query = sisa.split(['?', '#']).next().unwrap_or(sisa);
+    let path = tanpa_query
+        .find('/')
+        .map(|i| &tanpa_query[i..])
+        .unwrap_or("");
+    path.len() > 1
 }
 
 /// Kandidat URL hasil — `kandidat()`.
@@ -50,6 +77,9 @@ pub(crate) fn kandidat(isi: &Value, keluar: &mut Vec<String>) {
 
 /// `urlHasil()` — satu level amplop lebih dulu.
 pub(crate) fn url_hasil(bentuk: &Value) -> String {
+    if !status_boleh_dikirim(bentuk) {
+        return String::new();
+    }
     let mut keluar = Vec::new();
     kandidat(bentuk, &mut keluar);
     if let Some(r) = bentuk.get("result") {
@@ -60,14 +90,51 @@ pub(crate) fn url_hasil(bentuk: &Value) -> String {
     }
     for url in keluar {
         let url = url.trim();
-        if url.starts_with("http://") || url.starts_with("https://") {
+        if (url.starts_with("http://") || url.starts_with("https://")) && url_berkas(url) {
             return url.to_string();
         }
     }
     String::new()
 }
 
-/// Backend lokal — `photoai.imglarger.com`.
+/// MIME gambar dari magic number; `None` kalau isinya bukan gambar yang
+/// dikenali. Beda dengan `unggah::mime_gambar` yang jatuh ke JPEG: di sini
+/// tebakan salah berarti media rusak terkirim sebagai gambar.
+pub(crate) fn mime_gambar(data: &[u8]) -> Option<&'static str> {
+    if data.starts_with(&[0x89, b'P', b'N', b'G']) {
+        Some("image/png")
+    } else if data.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some("image/jpeg")
+    } else if data.len() > 11 && &data[0..4] == b"RIFF" && &data[8..12] == b"WEBP" {
+        Some("image/webp")
+    } else if data.starts_with(b"GIF8") {
+        Some("image/gif")
+    } else {
+        None
+    }
+}
+
+/// Hasil API adalah URL host pihak ketiga. Unduh dulu supaya yang dikirim
+/// benar-benar byte gambar: URL yang membalas HTML tetap "terkirim" tapi tidak
+/// bisa dibuka penerima. Kalau unduhan gagal, URL diteruskan apa adanya.
+pub(crate) fn sumber_hasil(ctx: &Ctx, url: &str) -> MediaSource {
+    match ambil_gambar(ctx, url) {
+        Some((data, mime)) => MediaSource::bytes(data).with_mimetype(mime),
+        None => MediaSource::url(url).with_mimetype("image/jpeg"),
+    }
+}
+
+/// Byte gambar dari URL hasil, hanya kalau isinya benar-benar gambar.
+pub(crate) fn ambil_gambar(ctx: &Ctx, url: &str) -> Option<(Vec<u8>, &'static str)> {
+    let res = ctx.http.get(url).ok()?;
+    let data = res.body.bytes().to_vec();
+    let mime = mime_gambar(&data)?;
+    Some((data, mime))
+}
+
+/// Backend lokal — `photoai.imglarger.com`. `CheckStatus` awalnya menjawab
+/// `status: "waiting"`, jadi hasil dibaca ulang sampai selesai seperti
+/// `waitForResult` di JS, bukan sekali lalu percaya `downloadUrls`.
 fn lewat_photoai(ctx: &Ctx, path: &str) -> Option<String> {
     let unggahan = oktz_scraper::hd::upload(ctx.http.as_ref(), path).ok()?;
     let code = unggahan
@@ -78,15 +145,35 @@ fn lewat_photoai(ctx: &Ctx, path: &str) -> Option<String> {
     if code.is_empty() {
         return None;
     }
-    let hasil = oktz_scraper::hd::get(ctx.http.as_ref(), &code).ok()?;
-    let url = url_hasil(&hasil);
-    if url.is_empty() { None } else { Some(url) }
+    for percobaan in 0..CEK_PERCOBAAN {
+        let hasil = oktz_scraper::hd::get(ctx.http.as_ref(), &code).ok()?;
+        let url = url_hasil(&hasil);
+        if !url.is_empty() {
+            return Some(url);
+        }
+        let status = hasil
+            .get("status")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if status == "failed" || status == "error" || percobaan + 1 == CEK_PERCOBAAN {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(CEK_JEDA_MS));
+    }
+    None
 }
 
 /// Backend agregator — `my.izuka-api.xyz`.
-fn lewat_izuka(ctx: &Ctx, gambar: &[u8]) -> Option<String> {
+pub(crate) fn lewat_izuka(ctx: &Ctx, gambar: &[u8]) -> Option<String> {
+    let (nama, mime) = match mime_gambar(gambar) {
+        Some("image/png") => ("image.png", "image/png"),
+        Some("image/webp") => ("image.webp", "image/webp"),
+        Some("image/gif") => ("image.gif", "image/gif"),
+        _ => ("image.jpg", "image/jpeg"),
+    };
     let req = HttpCall::post(IZUKA).multipart(vec![
-        MultipartPart::file("image", "image.jpg", gambar.to_vec()).with_mimetype("image/jpeg"),
+        MultipartPart::file("image", nama, gambar.to_vec()).with_mimetype(mime),
         MultipartPart::field("type", "upscale"),
         MultipartPart::field("scale", "2"),
     ]);
@@ -150,22 +237,18 @@ pub fn hd2(ctx: Ctx) -> Reply {
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     }
 
-    let url = lewat_photoai(&ctx, &path).or_else(|| lewat_izuka(&ctx, &bytes));
+    // Agregator lebih dulu: satu request dan biasanya langsung berisi URL.
+    // Backend lokal butuh render puluhan detik, jadi hanya dipakai kalau
+    // agregator gagal.
+    let url = lewat_izuka(&ctx, &bytes).or_else(|| lewat_photoai(&ctx, &path));
     let _ = ctx.berkas().hapus(&path);
 
     let Some(url) = url else {
         return Reply::text(gagal_proses()).with_reaction("❌");
     };
 
-    // Thumbnail 50×50Quality 30 — tidak bisa dikirim lewat `Reply::Document`.
-    let _ = oktz_plugin_api::gambar::sharp(&bytes)
-        .map(|g| g.ubah_ukuran(50, 50))
-        .and_then(|g| g.ke_jpeg(30));
-
     let nama_berkas = format!("HD_BY_{}.jpg", ctx.config().bot.name);
-    let media = MediaSource::url(url).with_mimetype("image/jpeg");
-
-    Reply::document(media, nama_berkas).with_reaction("✅")
+    Reply::document(sumber_hasil(&ctx, &url), nama_berkas).with_reaction("✅")
 }
 
 #[cfg(test)]
@@ -231,5 +314,41 @@ mod tests {
             "https://x/3.jpg"
         );
         assert_eq!(url_hasil(&json!({ "status": "waiting" })), "");
+    }
+
+    #[test]
+    fn url_hasil_menolak_status_belum_selesai_dan_halaman_host() {
+        // Bentuk nyata CheckStatus imglarger selagi render: status waiting dan
+        // downloadUrls berisi halaman depan host, bukan berkas hasil.
+        assert_eq!(
+            url_hasil(&json!({
+                "status": "waiting",
+                "downloadUrls": ["https://photoai.imglarger.com/"]
+            })),
+            ""
+        );
+        assert_eq!(
+            url_hasil(&json!({
+                "status": "success",
+                "downloadUrls": ["https://photoai.imglarger.com/"]
+            })),
+            ""
+        );
+        assert_eq!(
+            url_hasil(&json!({ "status": false, "result": "https://x/4.jpg" })),
+            ""
+        );
+        assert_eq!(
+            url_hasil(&json!({ "status": "success", "downloadUrls": ["https://x/5.jpg"] })),
+            "https://x/5.jpg"
+        );
+    }
+
+    #[test]
+    fn mime_gambar_hanya_untuk_magic_yang_dikenal() {
+        assert_eq!(mime_gambar(&[0xFF, 0xD8, 0xFF, 0xD9]), Some("image/jpeg"));
+        assert_eq!(mime_gambar(&[0x89, b'P', b'N', b'G', 1]), Some("image/png"));
+        assert_eq!(mime_gambar(b"<html>halaman</html>"), None);
+        assert_eq!(mime_gambar(b""), None);
     }
 }

@@ -1,16 +1,44 @@
 //! Enhance gambar jadi HD.
 //!
 //! `Keterbatasan:` reaksi `🕕` pembuka di versi awal tidak dibawa; `Reply` hanya menyimpan
-//! satu reaksi, jadi yang dikirim `✅`/`❌`. API `ihancer.com` mati, alurnya pindah ke
-//! `rinn::hd` yang menerima URL — jadi gambar diunggah dulu lewat `unggah::gambar`.
+//! satu reaksi, jadi yang dikirim `✅`/`❌`. API `ihancer.com` mati, jadi ada tiga
+//! jalur berurutan: `rinn::hd` (butuh URL, gambar diunggah dulu lewat
+//! `unggah::gambar`), `imglarger` (`get1.imglarger.com`, byte langsung), lalu
+//! `izuka` sebagai cadangan terakhir. Hasil pertama yang benar-benar byte gambar
+//! yang dipakai.
 
 use oktz_plugin_api::{Ctx, IncomingKind, MediaSource, Reply, plugin};
-use oktz_scraper::{rinn, unggah};
+use oktz_scraper::{imglarger, rinn, unggah};
 
 const ERR_UNDUH: &str = "❌ *ɢᴀɢᴀʟ*\n\n> Gagal mengunduh gambar";
 const ERR_API: &str =
     "Maaf, terjadi kesalahan saat memproses gambar dari scraper. Coba lagi nanti ya.";
 const CAPTION: &str = "✅ *BERHASIL*\n\n> Gambar telah berhasil di-upscale dan dijernihkan.";
+
+pub(crate) type HasilGambar = (Vec<u8>, &'static str);
+
+/// Jalur lama: unggah ke host publik, lalu `apiii-xrina` meng-upscale dari URL.
+fn lewat_rinn(ctx: &Ctx, buffer: &[u8]) -> Option<HasilGambar> {
+    let url = unggah::gambar(ctx.http.as_ref(), buffer).ok()?;
+    let data = rinn::hd(ctx.http.as_ref(), &url).ok()?;
+    let mime = crate::tools::hd2::mime_gambar(&data)?;
+    Some((data, mime))
+}
+
+/// `imgupscaler.com` — unggah langsung byte gambar lalu polling hasil.
+pub(crate) fn lewat_imglarger(ctx: &Ctx, buffer: &[u8]) -> Option<HasilGambar> {
+    let hasil = imglarger::process(ctx.http.as_ref(), "image.jpg", buffer).ok()?;
+    let url = crate::tools::hd2::url_hasil(hasil.get("result")?);
+    if url.is_empty() {
+        return None;
+    }
+    crate::tools::hd2::ambil_gambar(ctx, &url)
+}
+
+fn lewat_izuka(ctx: &Ctx, buffer: &[u8]) -> Option<HasilGambar> {
+    let url = crate::tools::hd2::lewat_izuka(ctx, buffer)?;
+    crate::tools::hd2::ambil_gambar(ctx, &url)
+}
 
 pub(crate) fn help(prefix: &str) -> String {
     format!(
@@ -53,14 +81,14 @@ pub fn hd(ctx: Ctx) -> Reply {
         return Reply::text(ERR_UNDUH).with_reaction("❌");
     };
 
-    let hasil = unggah::gambar(ctx.http.as_ref(), &buffer)
-        .and_then(|url| rinn::hd(ctx.http.as_ref(), &url).map_err(|e| e.message));
+    let hasil = lewat_rinn(&ctx, &buffer)
+        .or_else(|| lewat_imglarger(&ctx, &buffer))
+        .or_else(|| lewat_izuka(&ctx, &buffer));
     match hasil {
-        Ok(data) => {
-            let mime = unggah::mime_gambar(&data);
+        Some((data, mime)) => {
             Reply::image(MediaSource::bytes(data).with_mimetype(mime), CAPTION).with_reaction("✅")
         }
-        Err(_) => Reply::text(ERR_API).with_reaction("❌"),
+        None => Reply::text(ERR_API).with_reaction("❌"),
     }
 }
 

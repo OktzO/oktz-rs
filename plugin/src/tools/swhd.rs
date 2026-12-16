@@ -164,6 +164,75 @@ fn is_url(s: &str) -> bool {
     k.starts_with("http://") || k.starts_with("https://")
 }
 
+/// Bentuk isi berkas dari magic number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Bentuk {
+    Gambar,
+    Video,
+    Audio,
+    Dokumen,
+}
+
+/// `(mimetype, bentuk)` kalau isinya dikenali. Dipakai untuk mengoreksi
+/// mimetype pesan yang kosong/salah: mengirim HTML sebagai "video" membuat
+/// media terkirim tetapi tidak pernah bisa diunduh/dibuka penerima.
+fn sniff_media(data: &[u8]) -> Option<(&'static str, Bentuk)> {
+    if data.starts_with(&[0x89, b'P', b'N', b'G']) {
+        Some(("image/png", Bentuk::Gambar))
+    } else if data.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some(("image/jpeg", Bentuk::Gambar))
+    } else if data.len() > 11 && &data[0..4] == b"RIFF" && &data[8..12] == b"WEBP" {
+        Some(("image/webp", Bentuk::Gambar))
+    } else if data.starts_with(b"GIF8") {
+        Some(("image/gif", Bentuk::Gambar))
+    } else if data.len() > 11 && &data[4..8] == b"ftyp" {
+        Some(("video/mp4", Bentuk::Video))
+    } else if data.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) {
+        Some(("video/webm", Bentuk::Video))
+    } else if data.starts_with(b"RIFF") && data.get(8..12) == Some(b"AVI ") {
+        Some(("video/x-msvideo", Bentuk::Video))
+    } else if data.starts_with(b"OggS") {
+        Some(("audio/ogg", Bentuk::Audio))
+    } else if data.starts_with(b"ID3") || data.starts_with(&[0xFF, 0xFB]) {
+        Some(("audio/mpeg", Bentuk::Audio))
+    } else if data.starts_with(b"RIFF") && data.get(8..12) == Some(b"WAVE") {
+        Some(("audio/wav", Bentuk::Audio))
+    } else if data.starts_with(b"%PDF") {
+        Some(("application/pdf", Bentuk::Dokumen))
+    } else {
+        None
+    }
+}
+
+fn jenis_dari_bentuk(b: Bentuk) -> Jenis {
+    match b {
+        Bentuk::Gambar => Jenis::Gambar,
+        Bentuk::Video => Jenis::Video,
+        Bentuk::Audio => Jenis::Audio,
+        Bentuk::Dokumen => Jenis::Dokumen,
+    }
+}
+
+/// Isi yang jelas halaman/teks (HTML, XML, JSON) tidak layak dikirim sebagai
+/// media: pesan sampai tetapi penerima tidak bisa mengunduh/membukanya.
+fn tampak_teks(data: &[u8]) -> bool {
+    let awal = data
+        .iter()
+        .skip_while(|b| b.is_ascii_whitespace())
+        .take(64)
+        .copied()
+        .collect::<Vec<u8>>();
+    let kecil = awal
+        .iter()
+        .map(|b| b.to_ascii_lowercase())
+        .collect::<Vec<u8>>();
+    kecil.starts_with(b"<!doctype")
+        || kecil.starts_with(b"<html")
+        || kecil.starts_with(b"<?xml")
+        || kecil.starts_with(b"{\"")
+        || kecil.starts_with(b"[{")
+}
+
 fn nama_dari_url(url: &str) -> String {
     let tanpa_query = url.split(['?', '#']).next().unwrap_or(url);
     let nama = tanpa_query
@@ -352,6 +421,15 @@ fn gagal(pesan: &str) -> Reply {
     Reply::text(format!("❌ *Gagal convert (SWHD)*\n\n> {detail}")).with_reaction("❌")
 }
 
+fn gagal_link() -> Reply {
+    Reply::text(
+        "❌ *Link bukan media langsung*\n\n\
+         > Link itu mengembalikan halaman/teks, bukan video atau gambar.\n\
+         > Pakai URL file langsung (mis. catbox.moe) atau kirim medianya langsung.",
+    )
+    .with_reaction("❌")
+}
+
 #[plugin(
     name = "swhd",
     alias = ["antikompres"],
@@ -389,8 +467,18 @@ pub fn swhd(ctx: Ctx) -> Reply {
         } else {
             kepala.mime
         };
+        let jenis = jenis_dari_mime(&mime);
+        // Halaman web/JSON bukan media: dikirim sebagai "video" pun tidak akan
+        // pernah bisa diunduh penerima.
+        if jenis == Jenis::Dokumen
+            && (mime.starts_with("text/")
+                || mime == "application/json"
+                || mime == "application/xml")
+        {
+            return gagal_link();
+        }
         return balas(
-            jenis_dari_mime(&mime),
+            jenis,
             MediaSource::url(token_pertama).with_mimetype(&mime),
             caption,
             nama,
@@ -439,7 +527,7 @@ pub fn swhd(ctx: Ctx) -> Reply {
         return gagal("File kosong / gagal diunduh.");
     }
 
-    let mime = match mime_awal.filter(|m| !m.trim().is_empty()) {
+    let mime_awal = match mime_awal.filter(|m| !m.trim().is_empty()) {
         Some(m) => m.to_ascii_lowercase(),
         None => nama_awal
             .as_deref()
@@ -447,7 +535,18 @@ pub fn swhd(ctx: Ctx) -> Reply {
             .map(str::to_string)
             .unwrap_or_else(|| mime_bawaan.to_string()),
     };
-    let jenis = jenis_dari_mime(&mime);
+    // Isi berkas lebih dipercaya daripada mimetype pesan: dokumen video,
+    // caption tanpa mimetype, atau host yang salah label sering mismatch.
+    let (mime, jenis) = match sniff_media(&data) {
+        Some((m, bentuk)) => (m.to_string(), jenis_dari_bentuk(bentuk)),
+        None => {
+            let jenis = jenis_dari_mime(&mime_awal);
+            if tampak_teks(&data) && matches!(jenis, Jenis::Video | Jenis::Gambar) {
+                return gagal("Isi berkas bukan video/gambar (halaman atau teks).");
+            }
+            (mime_awal, jenis)
+        }
+    };
     let ext = ext_dari_mime(&mime);
     let nama = nama_awal
         .filter(|n| !n.is_empty())
@@ -466,13 +565,21 @@ pub fn swhd(ctx: Ctx) -> Reply {
                 Err(_) if mp4 => data.clone(),
                 Err(e) => return gagal(&e),
             };
+            // Transcode selalu menghasilkan MP4: label mime/nama harus ikut
+            // hasil, bukan format asal. Mismatch container vs mimetype membuat
+            // penerima gagal mengunduh/memutar videonya.
+            let (mime_kirim, nama_kirim) = if mp4 {
+                (mime.clone(), nama.clone())
+            } else {
+                ("video/mp4".to_string(), ganti_ext(&nama, ".mp4"))
+            };
             let durasi = ffmpeg::durasi_dari_masukan(&hasil);
             let ukuran = hasil.len() as u64;
             balas(
                 jenis,
-                MediaSource::bytes(hasil).with_mimetype(&mime),
+                MediaSource::bytes(hasil).with_mimetype(&mime_kirim),
                 caption,
-                nama,
+                nama_kirim,
                 ukuran,
                 durasi,
                 paksa_doc,
@@ -499,6 +606,13 @@ fn timestamp_id() -> u128 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis())
+}
+
+fn ganti_ext(nama: &str, ext: &str) -> String {
+    match nama.rsplit_once('.') {
+        Some((dasar, _)) if !dasar.is_empty() => format!("{dasar}{ext}"),
+        _ => format!("{nama}{ext}"),
+    }
 }
 
 #[cfg(test)]
@@ -596,5 +710,48 @@ mod tests {
             Some("abc.mp4".to_string())
         );
         assert_eq!(nama_dari_disposisi("inline"), None);
+    }
+
+    #[test]
+    fn sniff_media_mengenali_isi_bukan_label() {
+        assert_eq!(
+            sniff_media(&[0xFF, 0xD8, 0xFF, 0xD9]),
+            Some(("image/jpeg", Bentuk::Gambar))
+        );
+        assert_eq!(
+            sniff_media(&[0x89, b'P', b'N', b'G', 1]),
+            Some(("image/png", Bentuk::Gambar))
+        );
+        // Kotak `ftyp` mp4 di offset 4.
+        let mut mp4 = vec![0, 0, 0, 0x18];
+        mp4.extend_from_slice(b"ftypisom");
+        assert_eq!(sniff_media(&mp4), Some(("video/mp4", Bentuk::Video)));
+        assert_eq!(
+            sniff_media(b"OggS\x00\x02"),
+            Some(("audio/ogg", Bentuk::Audio))
+        );
+        assert_eq!(
+            sniff_media(b"%PDF-1.7"),
+            Some(("application/pdf", Bentuk::Dokumen))
+        );
+        assert_eq!(sniff_media(b"<!DOCTYPE html><html>"), None);
+        assert_eq!(sniff_media(b""), None);
+    }
+
+    #[test]
+    fn teks_halaman_dikenali_sebagai_bukan_media() {
+        assert!(tampak_teks(b"  <!DOCTYPE html>"));
+        assert!(tampak_teks(b"<html><body>"));
+        assert!(tampak_teks(b"<?xml version=\"1.0\"?>"));
+        assert!(tampak_teks(b"{\"status\":false}"));
+        assert!(!tampak_teks(&[0xFF, 0xD8, 0xFF]));
+        assert!(!tampak_teks(b""));
+    }
+
+    #[test]
+    fn ganti_ext_mengikuti_container_hasil() {
+        assert_eq!(ganti_ext("video.mov", ".mp4"), "video.mp4");
+        assert_eq!(ganti_ext("klip", ".mp4"), "klip.mp4");
+        assert_eq!(ganti_ext("a.b.webm", ".mp4"), "a.b.mp4");
     }
 }

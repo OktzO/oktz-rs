@@ -1,16 +1,26 @@
-//! Tingkatkan video lewat `oktz_scraper::wink::wink_enhance`.
+//! Tingkatkan media: video lewat `oktz_scraper::wink::wink_enhance`, gambar
+//! lewat upscale AI agregator. Kalau AI gagal, ffmpeg lokal menaikkan resolusi
+//! 2x supaya fitur tetap berguna.
 
-use oktz_plugin_api::{Ctx, IncomingKind, MediaError, MediaSource, Reply, ffmpeg, plugin};
+use oktz_plugin_api::{
+    Ctx, IncomingKind, MediaError, MediaSource, QuotedKind, Reply, ffmpeg, plugin,
+};
 use oktz_scraper::wink::{Rencana, plan_poll_budget, wink_enhance};
 
 const MAX_BYTES: u64 = 50 * 1024 * 1024;
 
-const HELP: &str = "✨ *ᴡɪɴᴋ ᴠɪᴅᴇᴏ ᴇɴʜᴀɴᴄᴇʀ*\n\n> Bikin video buram jadi *Ultra HD* pakai AI Wink!\n\n*Cara pakai:*\n> Kirim/reply video lalu caption `.wink`\n\n⚠️ _Fitur Premium, proses estimasi 1-4 menit._";
-const GAGAL_UNDUH: &str = "❌ *GAGAL*\n\nVideonya gagal diunduh, coba kirim ulang ya!";
+const HELP: &str = "✨ *ᴡɪɴᴋ ᴍᴇᴅɪᴀ ᴇɴʜᴀɴᴄᴇʀ*\n\n> Bikin video atau gambar buram jadi *Ultra HD*!\n\n*Cara pakai:*\n> Kirim/reply video atau gambar lalu caption `.wink`\n\n⚠️ _Fitur Premium, proses video bisa 1-4 menit._";
+const GAGAL_UNDUH: &str = "❌ *GAGAL*\n\nMedianya gagal diunduh, coba kirim ulang ya!";
 const TERLALU_BESAR: &str = "❌ *FILE TERLALU BESAR*\n\nMaksimal *50MB*";
+const GAGAL_PROSES: &str =
+    "❌ *ᴡɪɴᴋ ᴇɴʜᴀɴᴄᴇ ɢᴀɢᴀʟ*\n\n> Media tidak bisa diproses sekarang. Coba lagi nanti ya.";
 
 /// MP4 ke `pipe:1` wajib fragmented (`empty_moov`); tanpa itu muxer menolak
 /// output non-seekable dan fallback selalu gagal.
+///
+/// Upscale dibatasi 1920 px dan preset cepat: 2x tanpa batas pada video 1080p
+/// menghasilkan 4K yang melewati timeout ffmpeg 60 detik, jadi fallback-nya
+/// selalu gagal justru saat paling dibutuhkan.
 const ARGUMEN_LOKAL: [&str; 23] = [
     "-hide_banner",
     "-loglevel",
@@ -19,11 +29,11 @@ const ARGUMEN_LOKAL: [&str; 23] = [
     "-i",
     "pipe:0",
     "-vf",
-    "scale=iw*2:ih*2:flags=lanczos,unsharp=5:5:1.0:5:5:0.0",
+    "scale='trunc(min(iw*2,1920)/2)*2':-2:flags=lanczos,unsharp=5:5:1.0:5:5:0.0",
     "-c:v",
     "libx264",
     "-preset",
-    "fast",
+    "veryfast",
     "-crf",
     "23",
     "-pix_fmt",
@@ -37,32 +47,143 @@ const ARGUMEN_LOKAL: [&str; 23] = [
     "pipe:1",
 ];
 
-/// Wink sekarang menolak tamu ("user id kosong"). Kalau API gagal, naikkan
-/// resolusi lokal dengan ffmpeg supaya fitur tetap berguna.
+/// JPEG ke `pipe:1` untuk gambar: upscale 2x + pertajam, dibatasi 4096 px.
+const ARGUMEN_GAMBAR: [&str; 19] = [
+    "-hide_banner",
+    "-loglevel",
+    "error",
+    "-y",
+    "-i",
+    "pipe:0",
+    "-vf",
+    "scale='trunc(min(iw*2,4096)/2)*2':-2:flags=lanczos,unsharp=5:5:1.0:5:5:0.0",
+    "-frames:v",
+    "1",
+    "-c:v",
+    "mjpeg",
+    "-q:v",
+    "2",
+    "-pix_fmt",
+    "yuvj420p",
+    "-f",
+    "image2pipe",
+    "pipe:1",
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum JenisMedia {
+    Gambar,
+    Video,
+}
+
+fn dari_mime(mime: Option<&str>) -> Option<JenisMedia> {
+    let m = mime?.trim().to_ascii_lowercase();
+    if m.starts_with("video/") {
+        Some(JenisMedia::Video)
+    } else if m.starts_with("image/") {
+        Some(JenisMedia::Gambar)
+    } else {
+        None
+    }
+}
+
+fn jenis_incoming(kind: &IncomingKind, mime: Option<&str>) -> Option<JenisMedia> {
+    match kind {
+        IncomingKind::Image => Some(JenisMedia::Gambar),
+        IncomingKind::Video => Some(JenisMedia::Video),
+        // Video/gambar besar sering dikirim sebagai dokumen.
+        IncomingKind::Document => dari_mime(mime),
+        IncomingKind::Audio | IncomingKind::Sticker => None,
+    }
+}
+
+fn jenis_quoted(kind: &QuotedKind, mime: Option<&str>) -> Option<JenisMedia> {
+    match kind {
+        QuotedKind::Image => Some(JenisMedia::Gambar),
+        QuotedKind::Video => Some(JenisMedia::Video),
+        QuotedKind::Document => dari_mime(mime),
+        _ => None,
+    }
+}
+
+fn ambil_media(ctx: &Ctx) -> Option<(JenisMedia, Result<Vec<u8>, MediaError>)> {
+    if let Some(q) = ctx.quoted()
+        && let Some(jenis) = jenis_quoted(&q.kind, q.mimetype.as_deref())
+    {
+        return Some((jenis, ctx.download_quoted_media()));
+    }
+    let m = ctx.media.as_ref()?;
+    let jenis = jenis_incoming(&m.kind, m.mimetype.as_deref())?;
+    Some((jenis, ctx.download_media()))
+}
+
 fn tingkatkan_lokal(video: &[u8]) -> Option<Vec<u8>> {
     ffmpeg::jalankan_dengan_masukan(&ARGUMEN_LOKAL, video)
         .ok()
         .filter(|b| !b.is_empty())
 }
 
-fn ambil_video(ctx: &Ctx) -> Option<Result<Vec<u8>, MediaError>> {
-    if let Some(q) = ctx.quoted()
-        && q.kind.is_video()
-    {
-        return Some(ctx.download_quoted_media());
+fn tingkatkan_gambar_lokal(gambar: &[u8]) -> Option<Vec<u8>> {
+    ffmpeg::jalankan_dengan_masukan(&ARGUMEN_GAMBAR, gambar)
+        .ok()
+        .filter(|b| !b.is_empty())
+}
+
+fn enhance_video(ctx: &Ctx, buffer: &[u8], rencana: &Rencana) -> Reply {
+    match wink_enhance(&*ctx.http, buffer, Some("wink-video.mp4"), rencana) {
+        Ok(url) => Reply::video(
+            MediaSource::url(url),
+            "✨ *ᴡɪɴᴋ ᴇɴʜᴀɴᴄᴇ sᴇʟᴇsᴀɪ!*\n\n> Ini dia hasilnya, udah jadi *Ultra HD* kan? 😍",
+        )
+        .with_reaction("✅"),
+        Err(e) => {
+            let pesan = e.message;
+            if pesan.contains("tidak selesai") {
+                return Reply::text("⏱️ *ᴘʀᴏsᴇs ᴋᴇʜᴀʟᴜ ᴛɪᴍᴇ ɴᴏᴜᴛ*\n\n> Wink tidak selesai dalam batas waktu, jadi tidak ada hasil yang bisa dikirim.\n> Energi kakak tidak terbuang percuma. Coba lagi dengan video yang lebih pendek ya.").with_reaction("❌");
+            }
+            if let Some(lokal) = tingkatkan_lokal(buffer) {
+                return Reply::video(
+                    MediaSource::bytes(lokal).with_mimetype("video/mp4"),
+                    "✨ *ᴇɴʜᴀɴᴄᴇ sᴇʟᴇsᴀɪ!*\n\n> Video sudah dinaikkan resolusinya. Kalau hasil AI sedang sibuk, versi lokal ini tetap bisa dipakai ya.",
+                )
+                .with_reaction("✅");
+            }
+            Reply::text(format!(
+                "❌ *ᴡɪɴᴋ ᴇɴʜᴀɴᴄᴇ ɢᴀɢᴀʟ*\n\n> `{}`\n> Coba lagi nanti ya.",
+                pesan.chars().take(160).collect::<String>()
+            ))
+            .with_reaction("❌")
+        }
     }
-    if ctx.is_media_kind(IncomingKind::Video) {
-        return Some(ctx.download_media());
+}
+
+fn enhance_gambar(ctx: &Ctx, buffer: &[u8]) -> Reply {
+    let hasil = crate::tools::hd2::lewat_izuka(ctx, buffer)
+        .and_then(|url| crate::tools::hd2::ambil_gambar(ctx, &url))
+        .or_else(|| crate::tools::hd::lewat_imglarger(ctx, buffer));
+    if let Some((data, mime)) = hasil {
+        return Reply::image(
+            MediaSource::bytes(data).with_mimetype(mime),
+            "✨ *ᴇɴʜᴀɴᴄᴇ sᴇʟᴇsᴀɪ!*\n\n> Gambar sudah di-upscale dan dipertajam.",
+        )
+        .with_reaction("✅");
     }
-    None
+    if let Some(lokal) = tingkatkan_gambar_lokal(buffer) {
+        return Reply::image(
+            MediaSource::bytes(lokal).with_mimetype("image/jpeg"),
+            "✨ *ᴇɴʜᴀɴᴄᴇ sᴇʟᴇsᴀɪ!*\n\n> Gambar sudah dinaikkan resolusinya 2x.",
+        )
+        .with_reaction("✅");
+    }
+    Reply::text(GAGAL_PROSES).with_reaction("❌")
 }
 
 #[plugin(
     name = "wink",
     alias = ["winkenhance", "winkhd", "wenhance"],
     category = "tools",
-    description = "Meningkatkan kualitas video menjadi Ultra HD dengan Wink AI",
-    usage = ".wink (reply video)",
+    description = "Meningkatkan kualitas video/gambar menjadi Ultra HD dengan Wink AI",
+    usage = ".wink (reply video/gambar)",
     example = ".wink",
     cooldown = 120,
     energi = 3,
@@ -78,9 +199,9 @@ pub fn wink(ctx: Ctx) -> Reply {
 }
 
 /// Sama dengan `wink` tetapi mengizinkan pengujian menentukan `Rencana`
-/// (tanpa jeda polling agar uji tidak menunggu menit-menit).
+/// (tanpa jeda polling agar uji tidak menunggu menit-menitan).
 pub(crate) fn wink_dengan_rencana(ctx: Ctx, rencana: &Rencana) -> Reply {
-    let Some(hasil_unduh) = ambil_video(&ctx) else {
+    let Some((jenis, hasil_unduh)) = ambil_media(&ctx) else {
         return Reply::text(HELP);
     };
     let Ok(buffer) = hasil_unduh else {
@@ -88,35 +209,12 @@ pub(crate) fn wink_dengan_rencana(ctx: Ctx, rencana: &Rencana) -> Reply {
     };
     if buffer.len() as u64 > MAX_BYTES {
         let mb = (buffer.len() as f64) / 1024.0 / 1024.0;
-        return Reply::text(format!("{TERLALU_BESAR}\n\nvideo kamu *{mb:.1}MB*."))
+        return Reply::text(format!("{TERLALU_BESAR}\n\nmedia kamu *{mb:.1}MB*."))
             .with_reaction("❌");
     }
-
-    let hasil = wink_enhance(&*ctx.http, &buffer, Some("wink-video.mp4"), rencana);
-    match hasil {
-        Ok(url) => Reply::video(
-            MediaSource::url(url),
-            "✨ *ᴡɪɴᴋ ᴇɴʜᴀɴᴄᴇ sᴇʟᴇsᴀɪ!*\n\n> Ini dia hasilnya, udah jadi *Ultra HD* kan? 😍",
-        )
-        .with_reaction("✅"),
-        Err(e) => {
-            let pesan = e.message;
-            if pesan.contains("tidak selesai") {
-                Reply::text("⏱️ *ᴘʀᴏsᴇs ᴋᴇʜᴀʟᴜ ᴛɪᴍᴇ ɴᴏᴜᴛ*\n\n> Wink tidak selesai dalam batas waktu, jadi tidak ada hasil yang bisa dikirim.\n> Energi kakak tidak terbuang percuma. Coba lagi dengan video yang lebih pendek ya.").with_reaction("❌")
-            } else if let Some(lokal) = tingkatkan_lokal(&buffer) {
-                Reply::video(
-                    MediaSource::bytes(lokal).with_mimetype("video/mp4"),
-                    "✨ *ᴇɴʜᴀɴᴄᴇ sᴇʟᴇsᴀɪ!*\n\n> Video sudah dinaikkan resolusinya. Kalau hasil AI sedang sibuk, versi lokal ini tetap bisa dipakai ya.",
-                )
-                .with_reaction("✅")
-            } else {
-                let potong: String = pesan.chars().take(160).collect();
-                Reply::text(format!(
-                    "❌ *ᴡɪɴᴋ ᴇɴʜᴀɴᴄᴇ ɢᴀɢᴀʟ*\n\n> `{potong}`\n> Coba lagi nanti ya."
-                ))
-                .with_reaction("❌")
-            }
-        }
+    match jenis {
+        JenisMedia::Video => enhance_video(&ctx, &buffer, rencana),
+        JenisMedia::Gambar => enhance_gambar(&ctx, &buffer),
     }
 }
 
@@ -130,20 +228,15 @@ mod tests {
 
     #[derive(Debug, Default)]
     struct HttpStub {
-        balasan: Mutex<Vec<(u16, String)>>,
+        balasan: Mutex<Vec<(u16, Vec<u8>)>>,
         seen: Mutex<Vec<String>>,
         hitung: Mutex<usize>,
     }
 
     impl HttpStub {
-        fn urutan(daftar: Vec<(u16, &str)>) -> Arc<HttpStub> {
+        fn urutan(daftar: Vec<(u16, &[u8])>) -> Arc<HttpStub> {
             Arc::new(HttpStub {
-                balasan: Mutex::new(
-                    daftar
-                        .into_iter()
-                        .map(|(s, t)| (s, t.to_string()))
-                        .collect(),
-                ),
+                balasan: Mutex::new(daftar.into_iter().map(|(s, t)| (s, t.to_vec())).collect()),
                 seen: Mutex::new(Vec::new()),
                 hitung: Mutex::new(0),
             })
@@ -156,11 +249,11 @@ mod tests {
             let b = self.balasan.lock().unwrap();
             let i = (*h).min(b.len().saturating_sub(1));
             *h += 1;
-            let (status, teks) = b[i].clone();
+            let (status, isi) = b[i].clone();
             HttpResponse {
                 status,
                 body: HttpBody::Bytes {
-                    data: Arc::from(teks.into_bytes()),
+                    data: Arc::from(isi),
                     mimetype: None,
                 },
                 headers: Vec::new(),
@@ -206,6 +299,9 @@ mod tests {
     use oktz_plugin_api::HttpError;
     use serde_json::Value;
 
+    /// PNG 8 byte — cukup untuk `mime_gambar`.
+    const PNG: &[u8] = &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+
     fn tanpa_jeda() -> Rencana {
         Rencana {
             transcode_tries: 1,
@@ -235,6 +331,18 @@ mod tests {
         }
     }
 
+    fn gambar_ctx(http: Arc<HttpStub>, unduh: Result<Vec<u8>, MediaError>) -> Ctx {
+        Ctx {
+            media: Some(IncomingMedia {
+                kind: IncomingKind::Image,
+                mimetype: Some("image/png".into()),
+                file_name: None,
+                caption: String::new(),
+            }),
+            ..video_ctx(http, unduh)
+        }
+    }
+
     fn run(http: Arc<HttpStub>, unduh: Result<Vec<u8>, MediaError>) -> Reply {
         wink_dengan_rencana(video_ctx(http, unduh), &tanpa_jeda())
     }
@@ -252,7 +360,7 @@ mod tests {
     }
 
     #[test]
-    fn tidak_ada_video_tampilkan_bantuan() {
+    fn tidak_ada_media_tampilkan_bantuan() {
         let http = HttpStub::urutan(vec![]);
         let ctx = Ctx {
             text: ".wink".into(),
@@ -269,7 +377,7 @@ mod tests {
             r.without_mutations()
                 .text_body()
                 .unwrap()
-                .contains("ᴡɪɴᴋ ᴠɪᴅᴇᴏ ᴇɴʜᴀɴᴄᴇʀ")
+                .contains("ᴡɪɴᴋ ᴍᴇᴅɪᴀ ᴇɴʜᴀɴᴄᴇʀ")
         );
     }
 
@@ -294,23 +402,23 @@ mod tests {
         let http = HttpStub::urutan(vec![
             (
                 200,
-                r#"{"code":0,"data":{"app":"A","count":3,"sig":"S","sig_time":"T","sig_version":"V","suffix":".mp4","type":"temp"}}"#,
+                br#"{"code":0,"data":{"app":"A","count":3,"sig":"S","sig_time":"T","sig_version":"V","suffix":".mp4","type":"temp"}}"#,
             ),
             (
                 200,
-                r#"[{"qiniu":{"url":"https://upload.qiniu.com/","key":"K","token":"TOK"}}]"#,
+                br#"[{"qiniu":{"url":"https://upload.qiniu.com/","key":"K","token":"TOK"}}]"#,
             ),
-            (200, r#"{"url":"https://cdn/asli.mp4"}"#),
-            (200, r#"{"code":0,"data":{}}"#),
-            (200, r#"{"code":0,"data":{"id":"T1"}}"#),
+            (200, br#"{"url":"https://cdn/asli.mp4"}"#),
+            (200, br#"{"code":0,"data":{}}"#),
+            (200, br#"{"code":0,"data":{"id":"T1"}}"#),
             (
                 200,
-                r#"{"code":0,"data":{"video":"https://cdn/asli.mp4","video_transcoded":"https://cdn/ultra.mp4"}}"#,
+                br#"{"code":0,"data":{"video":"https://cdn/asli.mp4","video_transcoded":"https://cdn/ultra.mp4"}}"#,
             ),
-            (200, r#"{"code":0,"data":{"msg_id":"wpr_1"}}"#),
+            (200, br#"{"code":0,"data":{"msg_id":"wpr_1"}}"#),
             (
                 200,
-                r#"{"code":0,"data":{"item_list":[{"result":{"error_code":0,"media_info_list":[{"media_data":"https://cdn/hasil.mp4"}]}}]}}"#,
+                br#"{"code":0,"data":{"item_list":[{"result":{"error_code":0,"media_info_list":[{"media_data":"https://cdn/hasil.mp4"}]}}]}}"#,
             ),
         ]);
         let r = run(http.clone(), Ok(b"VIDEO".to_vec()));
@@ -324,10 +432,34 @@ mod tests {
     }
 
     #[test]
-    fn fallback_menulis_mp4_fragmented_ke_pipe() {
-        let args = ARGUMEN_LOKAL.join(" ");
-        assert!(args.contains("frag_keyframe+empty_moov"), "{args}");
-        assert!(args.ends_with("mp4 pipe:1"), "{args}");
+    fn gambar_di_upscale_lewat_izuka() {
+        let http = HttpStub::urutan(vec![
+            (200, br#"{"status":true,"result":"https://x/hd.png"}"#),
+            (200, PNG),
+        ]);
+        let r = wink_dengan_rencana(gambar_ctx(http, Ok(b"PNG".to_vec())), &tanpa_jeda());
+        match r.without_mutations().tanpa_reaksi() {
+            Reply::Image { media, .. } => match media {
+                Some(MediaSource::Bytes { data, mimetype }) => {
+                    assert_eq!(&data[..], PNG);
+                    assert_eq!(mimetype.as_deref(), Some("image/png"));
+                }
+                lain => panic!("harus byte gambar, dapat {lain:?}"),
+            },
+            lain => panic!("harus image, dapat {lain:?}"),
+        }
+    }
+
+    #[test]
+    fn fallback_video_dan_gambar_menulis_format_pipe() {
+        let video = ARGUMEN_LOKAL.join(" ");
+        assert!(video.contains("frag_keyframe+empty_moov"), "{video}");
+        assert!(video.contains("min(iw*2,1920)"), "{video}");
+        assert!(video.ends_with("mp4 pipe:1"), "{video}");
+
+        let gambar = ARGUMEN_GAMBAR.join(" ");
+        assert!(gambar.contains("min(iw*2,4096)"), "{gambar}");
+        assert!(gambar.ends_with("image2pipe pipe:1"), "{gambar}");
     }
 
     #[test]
@@ -335,18 +467,18 @@ mod tests {
         let http = HttpStub::urutan(vec![
             (
                 200,
-                r#"{"code":0,"data":{"app":"A","count":3,"sig":"S","sig_time":"T","sig_version":"V","suffix":".mp4","type":"temp"}}"#,
+                br#"{"code":0,"data":{"app":"A","count":3,"sig":"S","sig_time":"T","sig_version":"V","suffix":".mp4","type":"temp"}}"#,
             ),
             (
                 200,
-                r#"[{"qiniu":{"url":"https://upload.qiniu.com/","key":"K","token":"TOK"}}]"#,
+                br#"[{"qiniu":{"url":"https://upload.qiniu.com/","key":"K","token":"TOK"}}]"#,
             ),
-            (200, r#"{"url":"https://cdn/asli.mp4"}"#),
-            (200, r#"{"code":0,"data":{}}"#),
-            (200, r#"{"code":0,"data":{"id":"T1"}}"#),
+            (200, br#"{"url":"https://cdn/asli.mp4"}"#),
+            (200, br#"{"code":0,"data":{}}"#),
+            (200, br#"{"code":0,"data":{"id":"T1"}}"#),
             (
                 200,
-                r#"{"code":0,"data":{"video":"https://cdn/asli.mp4","video_transcoded":"https://cdn/asli.mp4"}}"#,
+                br#"{"code":0,"data":{"video":"https://cdn/asli.mp4","video_transcoded":"https://cdn/asli.mp4"}}"#,
             ),
         ]);
         let r = run(http, Ok(b"VIDEO".to_vec()));

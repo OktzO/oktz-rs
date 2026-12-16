@@ -1,7 +1,7 @@
 //! Memperjelas gambar blur menjadi tajam dengan AI
 
 use oktz_plugin_api::registry::MultipartPart;
-use oktz_plugin_api::{Ctx, HttpCall, MediaSource, Reply, plugin};
+use oktz_plugin_api::{Ctx, HttpCall, Reply, plugin};
 use serde_json::Value;
 
 const IZUKA: &str = "https://my.izuka-api.xyz/api/tools/unblur";
@@ -41,8 +41,14 @@ fn lewat_fgsi(ctx: &Ctx, path: &str, bytes: &[u8], api_key: &str) -> Option<Stri
 
 /// Backend agregator — `my.izuka-api.xyz`.
 fn lewat_izuka(ctx: &Ctx, gambar: &[u8]) -> Option<String> {
+    let (nama, mime) = match crate::tools::hd2::mime_gambar(gambar) {
+        Some("image/png") => ("image.png", "image/png"),
+        Some("image/webp") => ("image.webp", "image/webp"),
+        Some("image/gif") => ("image.gif", "image/gif"),
+        _ => ("image.jpg", "image/jpeg"),
+    };
     let req = HttpCall::post(IZUKA).multipart(vec![
-        MultipartPart::file("image", "image.jpg", gambar.to_vec()).with_mimetype("image/jpeg"),
+        MultipartPart::file("image", nama, gambar.to_vec()).with_mimetype(mime),
     ]);
     let res = ctx.http.call(&req).ok()?;
     if res.status >= 400 {
@@ -104,22 +110,18 @@ pub fn hd3(ctx: Ctx) -> Reply {
     }
 
     let api_key = ctx.config().api_keys.fgsi.clone();
-    let url = lewat_fgsi(&ctx, &path, &bytes, &api_key).or_else(|| lewat_izuka(&ctx, &bytes));
+    // Agregator lebih dulu: satu request dan langsung berisi URL hasil.
+    // Backend fgsi butuh task + polling, jadi hanya dipakai kalau agregator
+    // gagal (host-nya juga sekarang tidak resolves).
+    let url = lewat_izuka(&ctx, &bytes).or_else(|| lewat_fgsi(&ctx, &path, &bytes, &api_key));
     let _ = ctx.berkas().hapus(&path);
 
     let Some(url) = url else {
         return Reply::text(gagal_proses()).with_reaction("❌");
     };
 
-    // Thumbnail 50×50 quality 30 — tidak bisa dikirim lewat `Reply::Document`.
-    let _ = oktz_plugin_api::gambar::sharp(&bytes)
-        .map(|g| g.ubah_ukuran(50, 50))
-        .and_then(|g| g.ke_jpeg(30));
-
     let nama_berkas = format!("UNBLUR_BY_{}.jpg", ctx.config().bot.name);
-    let media = MediaSource::url(url).with_mimetype("image/jpeg");
-
-    Reply::document(media, nama_berkas).with_reaction("✅")
+    Reply::document(crate::tools::hd2::sumber_hasil(&ctx, &url), nama_berkas).with_reaction("✅")
 }
 
 #[cfg(test)]
