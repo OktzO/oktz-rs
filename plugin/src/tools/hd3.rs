@@ -39,6 +39,10 @@ fn lewat_fgsi(ctx: &Ctx, path: &str, bytes: &[u8], api_key: &str) -> Option<Stri
     if url.is_empty() { None } else { Some(url) }
 }
 
+/// Batas waktu route AI: render unblur bisa puluhan detik, jauh di atas
+/// timeout global 20 detik.
+const TIMEOUT_AI_MS: u64 = 90_000;
+
 /// Backend agregator — `my.izuka-api.xyz`.
 fn lewat_izuka(ctx: &Ctx, gambar: &[u8]) -> Option<String> {
     let (nama, mime) = match crate::tools::hd2::mime_gambar(gambar) {
@@ -47,9 +51,11 @@ fn lewat_izuka(ctx: &Ctx, gambar: &[u8]) -> Option<String> {
         Some("image/gif") => ("image.gif", "image/gif"),
         _ => ("image.jpg", "image/jpeg"),
     };
-    let req = HttpCall::post(IZUKA).multipart(vec![
-        MultipartPart::file("image", nama, gambar.to_vec()).with_mimetype(mime),
-    ]);
+    let req = HttpCall::post(IZUKA)
+        .with_timeout(TIMEOUT_AI_MS)
+        .multipart(vec![
+            MultipartPart::file("image", nama, gambar.to_vec()).with_mimetype(mime),
+        ]);
     let res = ctx.http.call(&req).ok()?;
     if res.status >= 400 {
         return None;

@@ -164,6 +164,10 @@ fn lewat_photoai(ctx: &Ctx, path: &str) -> Option<String> {
     None
 }
 
+/// Batas waktu route AI: render gambar 15-40 detik, jauh di atas timeout
+/// global 20 detik, jadi tanpa ini request sehat diputus di tengah.
+const TIMEOUT_AI_MS: u64 = 90_000;
+
 /// Backend agregator — `my.izuka-api.xyz`.
 pub(crate) fn lewat_izuka(ctx: &Ctx, gambar: &[u8]) -> Option<String> {
     let (nama, mime) = match mime_gambar(gambar) {
@@ -172,11 +176,13 @@ pub(crate) fn lewat_izuka(ctx: &Ctx, gambar: &[u8]) -> Option<String> {
         Some("image/gif") => ("image.gif", "image/gif"),
         _ => ("image.jpg", "image/jpeg"),
     };
-    let req = HttpCall::post(IZUKA).multipart(vec![
-        MultipartPart::file("image", nama, gambar.to_vec()).with_mimetype(mime),
-        MultipartPart::field("type", "upscale"),
-        MultipartPart::field("scale", "2"),
-    ]);
+    let req = HttpCall::post(IZUKA)
+        .with_timeout(TIMEOUT_AI_MS)
+        .multipart(vec![
+            MultipartPart::file("image", nama, gambar.to_vec()).with_mimetype(mime),
+            MultipartPart::field("type", "upscale"),
+            MultipartPart::field("scale", "2"),
+        ]);
     let res = ctx.http.call(&req).ok()?;
     if res.status >= 400 {
         return None;

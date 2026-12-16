@@ -36,6 +36,10 @@ const CLIENT_TIMEZONE: &str = "Asia/Jakarta";
 const TASK_TYPE: &str = "11";
 const CONTENT_TYPE: &str = "2";
 
+/// Unggah video ke Qiniu bisa jauh melewati timeout global 20 detik untuk
+/// berkas puluhan MB; tanpa batas sendiri unggahan sehat diputus di tengah.
+const TIMEOUT_UNGGAH_MS: u64 = 120_000;
+
 const UA: &str = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Mobile Safari/537.36";
 const SEC_CH_UA: &str =
     "\"Google Chrome\";v=\"147\", \"Not.A/Brand\";v=\"8\", \"Chromium\";v=\"147\"";
@@ -424,12 +428,15 @@ fn upload_qiniu(
     // `contentType` dari `extToMime` ikut pada part berkas.
     berkas.mimetype = Some(ext_to_mime(nama).to_string());
 
-    let mut call = HttpCall::post(&url).terima_semua_status().multipart(vec![
-        berkas,
-        MultipartPart::field("token", token),
-        MultipartPart::field("key", key.clone()),
-        MultipartPart::field("fname", nama.to_string()),
-    ]);
+    let mut call = HttpCall::post(&url)
+        .terima_semua_status()
+        .with_timeout(TIMEOUT_UNGGAH_MS)
+        .multipart(vec![
+            berkas,
+            MultipartPart::field("token", token),
+            MultipartPart::field("key", key.clone()),
+            MultipartPart::field("fname", nama.to_string()),
+        ]);
     for (k, v) in header_strategy(&format!("{BASE_URL}/")) {
         call = call.header(&k, &v);
     }

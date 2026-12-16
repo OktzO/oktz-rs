@@ -85,10 +85,13 @@ pub fn upload_image(
 ) -> Result<Value, HttpError> {
     let nama = nama_berkas(image_path);
     let res = http.call(
-        &header_dasar(HttpCall::post(format!("{BASE}/api/UpscalerNew/UploadNew"))).multipart(vec![
-            MultipartPart::file("myfile", nama, image.to_vec()).with_mimetype(mime_berkas(nama)),
-            MultipartPart::field("scaleRadio", "2"),
-        ]),
+        &header_dasar(HttpCall::post(format!("{BASE}/api/UpscalerNew/UploadNew")))
+            .with_timeout(60_000)
+            .multipart(vec![
+                MultipartPart::file("myfile", nama, image.to_vec())
+                    .with_mimetype(mime_berkas(nama)),
+                MultipartPart::field("scaleRadio", "2"),
+            ]),
     )?;
     res.json().ok_or_else(|| HttpError {
         message: "respons UploadNew bukan JSON".to_string(),

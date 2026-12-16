@@ -55,6 +55,7 @@ pub fn upload(http: &dyn HttpGet, path: &str) -> Result<Value, HttpError> {
     // content-type pemanggil dibuang untuk body multipart.
     let res = http.call(
         &HttpCall::post(UPLOAD_URL)
+            .with_timeout(60_000)
             .header("accept", "application/json, text/plain, */*")
             .header("accept-language", "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7")
             .header("origin", "https://imglarger.com")
