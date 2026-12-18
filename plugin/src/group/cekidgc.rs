@@ -25,11 +25,12 @@ const TIDAK_DITEMUKAN: &str = "── .✦ ──\n\n> Tidak dapat menemukan inf
 /// Cara pakai, dipakai kalau bukan di grup dan tanpa
 /// input.
 fn cara_pakai(prefix: &str) -> String {
-    format!(
-        "── .✦ 𝗖𝗘𝗞 𝗜𝗗 𝗚𝗥𝗨𝗣 ✦. ── 𝜗ৎ\n\n\
-         > Gunakan di grup atau masukkan link grup\n\n\
-         > `{prefix}cekidgc` — di dalam grup\n\
-         > `{prefix}cekidgc https://chat.whatsapp.com/xxx`"
+    crate::common::i18n_tr_fill(
+        "plugins.cekidgc.k6fc9757399",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

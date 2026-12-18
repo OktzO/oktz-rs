@@ -13,16 +13,14 @@ const MIN_KODE: usize = 20;
 
 /// Teks bantuan.
 pub(crate) fn bantuan(prefix: &str) -> String {
-    format!(
-        "🔗 *Join Grup*\n\n\
-         Bot akan join ke grup berdasarkan link invite yang kamu berikan.\n\n\
-         *PENGGUNAAN:*\n\
-         > *{prefix}join <link>* — Join via link langsung\n\
-         > *{prefix}join* (reply pesan) — Join dari link di pesan yang di-reply\n\n\
-         *CONTOH:*\n\
-         > *{prefix}join https://chat.whatsapp.com/xxx*\n\
-         > Reply pesan berisi link lalu ketik *{prefix}join*\n\n\
-         _Bot akan mendeteksi semua link grup di pesan dan join satu per satu_"
+    crate::common::i18n_tr_fill(
+        "plugins.join.ke16bf18364",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+            ("p3", &format!("{}", prefix)),
+        ],
     )
 }
 

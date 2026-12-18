@@ -42,33 +42,26 @@ fn is_video(ctx: &Ctx) -> bool {
 }
 
 fn pakai(prefix: &str) -> String {
-    format!(
-        "🖼️ *sᴛɪᴄᴋᴇʀ ᴍᴀᴋᴇʀ*\n\n\
-Kirim/reply gambar atau video dengan caption:\n\
-`{prefix}s`\n\n\
-*ᴏᴘsɪ:*\n\
-> `--crop` - Crop jadi kotak\n\
-> `--resize WxH` - Resize ke ukuran\n\
-> `--circle` - Bentuk lingkaran\n\
-> `--rounded` - Sudut melengkung\n\n\
-*ᴄᴏɴᴛᴏʜ:*\n\
-> `{prefix}s --crop`\n\
-> `{prefix}s --resize 256x256`\n\
-> `{prefix}s --circle`\n\
-> `{prefix}s --rounded`\n\n\
-*ᴀʟʙᴜᴍ:*\n\
-> Reply pesan foto/video yang banyak → semua jadi sticker dalam 1 pesan"
+    crate::common::i18n_tr_fill(
+        "plugins.sticker.ke6ad7b794a",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+            ("p3", &format!("{}", prefix)),
+            ("p4", &format!("{}", prefix)),
+        ],
     )
 }
 
 fn gagal_kirim() -> String {
-    "❌ Gagal mendownload media!".to_string()
+    crate::common::i18n_tr("plugins.sticker.gagal_kirim")
 }
 
 fn terlalu_panjang(durasi: f64) -> String {
-    format!(
-        "❌ Video terlalu panjang!\n\n> Durasi: {:.1} detik\n> Maksimal: 10 detik",
-        durasi
+    crate::common::i18n_tr_fill(
+        "plugins.sticker.terlalu_panjang",
+        &[("p0", &format!("{:.1}", durasi))],
     )
 }
 
@@ -465,6 +458,26 @@ mod tests {
         };
         let r = sticker(ctx);
         assert_eq!(r.without_mutations().text_body().unwrap(), pakai("."));
+    }
+
+    #[test]
+    fn usage_card_follows_chat_language() {
+        let ctx = Ctx {
+            prefix: ".".into(),
+            command: "s".into(),
+            group_data: serde_json::json!({"lang": "en"}),
+            ..Ctx::default()
+        };
+        let r = (oktz_plugin_api::find("sticker").unwrap().handler)(ctx);
+        let text = r.without_mutations().text_body().unwrap().to_string();
+        assert!(
+            text.contains("Send/reply an image or video with caption:"),
+            "{text}"
+        );
+        assert!(text.contains("*OPTIONS:*"), "{text}");
+        assert!(text.contains("*EXAMPLE:*"), "{text}");
+        assert!(text.contains("*ALBUM:*"), "{text}");
+        assert!(!text.contains("Kirim/reply"), "{text}");
     }
 
     #[test]

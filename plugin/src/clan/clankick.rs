@@ -9,8 +9,8 @@ use crate::clan::clancreate::{
 use crate::clan::claninvite::target_of;
 use crate::common::jid_number;
 
-pub(crate) fn help() -> &'static str {
-    "👢 *CLAN KICK*\n\nTag atau reply member yang mau dikeluarkan\n\nContoh: *.clankick @user*"
+pub(crate) fn help() -> String {
+    crate::common::i18n_tr("plugins.clankick.ke6b794aca2")
 }
 
 pub(crate) fn kicked(emblem: &str, target_num: &str, name: &str, left: usize) -> String {

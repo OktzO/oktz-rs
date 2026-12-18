@@ -12,11 +12,12 @@ pub(crate) fn is_mediafire_url(url: &str) -> bool {
 
 /// Kartu pakai, delimiter markdown-nya backtick.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*\n\n\
-         > `{prefix}mfdl <url>`\n\n\
-         > Contoh:\n\
-         > `{prefix}mfdl https://www.mediafire.com/file/xxx`"
+    crate::common::i18n_tr_fill(
+        "plugins.mediafiredl.kede6ea5953",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

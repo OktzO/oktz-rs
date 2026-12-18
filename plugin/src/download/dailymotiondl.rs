@@ -7,14 +7,12 @@ use crate::common::scrub_nama_berkas;
 
 /// Kartu pakai.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "🎬 *Dailymotion Downloader*\n\n\
-         Download video dari Dailymotion, otomatis dikonversi ke MP4.\n\n\
-         *PENGGUNAAN:*\n\
-         > *{prefix}dailymotiondl <link>*\n\n\
-         *CONTOH:*\n\
-         > *{prefix}dailymotiondl https://www.dailymotion.com/video/xxx*\n\n\
-         _Proses konversi mungkin agak lama_"
+    crate::common::i18n_tr_fill(
+        "plugins.dailymotiondl.k15bc6efe64",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

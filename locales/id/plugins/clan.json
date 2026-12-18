@@ -42,5 +42,8 @@
   "plugins.clanwar.k1428ba148e": "😔 Konsolasi per member:\n",
   "plugins.clanwar.k761ce75f6b": "🎁 Reward per member:\n",
   "plugins.clanwar.k9cebced7d4": "⚔️ *WAR RESULT*\n\n{p0} *{p1}*  vs  *{p2}* {p3}\n💪 {p4}  vs  {p5}\n{p6}\n\n{p7} *{p8} WINS!*\n\n",
-  "plugins.clanwar.k59f5cb7483": "⚔️ *CLAN WAR*\n\nTantang clan lain untuk berperang!\n\nContoh: *.clanwar clan_123456*\nCek ID: *.clanleaderboard*\n\nSyarat: Minimal 3 member per clan\nCooldown: 1 jam"
+  "plugins.clanwar.k59f5cb7483": "⚔️ *CLAN WAR*\n\nTantang clan lain untuk berperang!\n\nContoh: *.clanwar clan_123456*\nCek ID: *.clanleaderboard*\n\nSyarat: Minimal 3 member per clan\nCooldown: 1 jam",
+  "plugins.claninvite.k335e6872d6": "📨 *CLAN INVITE*\n\nTag atau reply user yang mau diundang\n\nContoh: *.claninvite @user*",
+  "plugins.clanjoin.k1604aa3445": "🏰 *JOIN CLAN*\n\nMasukkan ID clan!\n\nContoh: *.clanjoin clan_123456*\nCek ID: *.clanleaderboard*",
+  "plugins.clankick.ke6b794aca2": "👢 *CLAN KICK*\n\nTag atau reply member yang mau dikeluarkan\n\nContoh: *.clankick @user*"
 }

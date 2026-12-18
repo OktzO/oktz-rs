@@ -13,12 +13,12 @@ use oktz_plugin_api::{Ctx, Reply, plugin};
 // dicatat di `Keterbatasan:` di atas.
 /// Kartu pakai.
 pub(crate) fn pakai(prefix: &str) -> String {
-    format!(
-        "🔍 *ɪɴsᴘᴇᴄᴛ*\n\n\
-         > Cek info grup atau saluran via link\n\n\
-         *ᴄᴏɴᴛᴏʜ:*\n\
-         > `{prefix}inspect https://chat.whatsapp.com/xxx`\n\
-         > `{prefix}inspect https://whatsapp.com/channel/xxx`"
+    crate::common::i18n_tr_fill(
+        "plugins.inspect.k2db9ff69f5",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

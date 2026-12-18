@@ -4,13 +4,11 @@ use oktz_plugin_api::{Ctx, IncomingKind, MediaError, MediaSource, Reply, plugin}
 
 const PROMPT: &str = "Transform this image into Japanese manga style illustration. \nApply black and white manga aesthetics with dramatic shading, speed lines, \nexpressive eyes, and detailed screentones. Keep the original composition \nbut convert it to look like a page from a Japanese manga with bold ink lines, \ndynamic poses, and that distinctive manga art style.";
 
-const HELP: &str =
-    "📖 *ᴛᴏ ᴍᴀɴɢᴀ*\n\n> Kirim/reply gambar untuk diubah ke gaya manga\n\n`{prefix}tomanga`";
 const GAGAL_DOWNLOAD: &str = "❌ Gagal mendownload gambar";
 
 /// Kartu pakai — memakai `${m.prefix}`.
 fn help(prefix: &str) -> String {
-    HELP.replace("{prefix}", prefix)
+    crate::common::i18n_tr_fill("plugins.tomanga.help", &[("p0", prefix)])
 }
 
 /// : sumber unduhan `m.quoted.isMedia` kalau ada, lalu

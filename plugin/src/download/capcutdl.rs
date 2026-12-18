@@ -10,11 +10,12 @@ pub(crate) fn is_capcut_url(url: &str) -> bool {
 
 /// Kartu pakai, delimiter markdown-nya backtick.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*\n\n\
-         > `{prefix}ccdl <url>`\n\n\
-         > Contoh:\n\
-         > `{prefix}ccdl https://www.capcut.com/t/xxx`"
+    crate::common::i18n_tr_fill(
+        "plugins.capcutdl.k1f54fb3708",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

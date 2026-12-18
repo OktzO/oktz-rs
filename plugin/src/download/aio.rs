@@ -4,10 +4,7 @@ use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 use serde_json::Value;
 
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "📥 *ᴀʟʟ ɪɴ ᴏɴᴇ ᴅᴏᴡɴʟᴏᴀᴅᴇʀ*\n\n> Download dari berbagai platform!\n\n╭┈┈⬡「 🌐 *ᴘʟᴀᴛꜰᴏʀᴍ* 」\n┃ • Instagram\n┃ • TikTok\n┃ • Facebook\n┃ • Twitter/X\n┃ • YouTube\n┃ • Pinterest\n┃ • CapCut\n┃ • Threads / Reddit\n╰┈┈┈┈┈┈┈┈⬡\n\n> *Contoh:* {prefix}aio https://instagram.com/p/xxx",
-        prefix = prefix
-    )
+    crate::common::i18n_tr_fill("plugins.aio.k7d0d65f6dc", &[("p0", &format!("{}", prefix))])
 }
 
 const INVALID_URL: &str = "❌ URL tidak valid! Harus dimulai dengan http/https";

@@ -4,12 +4,7 @@ use oktz_plugin_api::{Ctx, Reply, plugin};
 
 /// Teks bantuan, sama persis dengan versi awal.
 fn bantuan() -> String {
-    "🗑️ *ʜᴀᴘᴜs sᴀʟᴜʀᴀɴ*\n\n\
-     > `.hapussaluran <id_saluran>` — Hapus saluran\n\n\
-     📝 Contoh:\n\
-     > `.hapussaluran 120363xxx@newsletter`\n\n\
-     ⚠️ Saluran akan dihapus secara permanen"
-        .to_string()
+    crate::common::i18n_tr("plugins.hapussaluran.k3a1c16b76f")
 }
 
 #[plugin(

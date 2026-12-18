@@ -15,18 +15,12 @@ const API: &str = "https://api.neoxr.eu/api/linesticker";
 
 /// Kartu pakai.
 pub(crate) fn pakai(prefix: &str) -> String {
-    format!(
-        "🎨 *ʟɪɴᴇ sᴛɪᴄᴋᴇʀ ᴘᴀᴄᴋ*\n\n\
-         > Download LINE sticker pack\n\n\
-         ╭┈┈⬡「 📋 *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ* 」\n\
-         ┃ {prefix}linesticker <url>\n\
-         ╰┈┈┈┈┈┈┈┈⬡\n\n\
-         *ᴄᴀʀᴀ ᴅᴀᴘᴀᴛ ᴜʀʟ:*\n\
-         > 1. Buka https://store.line.me\n\
-         > 2. Pilih sticker pack\n\
-         > 3. Copy URL dari browser\n\n\
-         *ᴄᴏɴᴛᴏʜ:*\n\
-         > {prefix}linesticker https://store.line.me/stickershop/product/9801/en"
+    crate::common::i18n_tr_fill(
+        "plugins.linesticker.ke07cb10ff4",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

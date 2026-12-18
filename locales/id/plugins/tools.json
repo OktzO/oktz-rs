@@ -218,5 +218,11 @@
   "plugins.invoicemaker.k8d3e225679": "❌ Total tidak boleh negatif! Gunakan angka positif.",
   "plugins.videotranscribe.k93d609c8d8": "*📝 VIDEO TRANSCRIBE*\n\n`{prefix}video-transcribe <url_video> [bahasa]`\n\nContoh:\n`{prefix}video-transcribe https://youtu.be/... id`",
   "plugins.kalkulatormbg.ke939854342": "Halo kak! Penasaran berapa lama uang kamu bisa nyuplai program Makan Bergizi Gratis se-Indonesia?\n\n*Cara Pakai:*\n👉 `{prefix}kkmbg <nominal uang>`\n\n*Contoh:*\n`.kkmbg 1000000000`",
-  "plugins.ipwho.kdb0e30d3bf": "❌ *ғᴏʀᴍᴀᴛ ᴛɪᴅᴀᴋ ᴠᴀʟɪᴅ*\n\n> Contoh: `8.8.8.8`"
+  "plugins.ipwho.kdb0e30d3bf": "❌ *ғᴏʀᴍᴀᴛ ᴛɪᴅᴀᴋ ᴠᴀʟɪᴅ*\n\n> Contoh: `8.8.8.8`",
+  "plugins.cekidch.k66c9a818a2": "ℹ️ *INFORMASI PENGGUNAAN*\n\nSilakan masukkan link channel WhatsApp yang ingin Anda cek informasinya secara detail.\n\n*CONTOH PENGGUNAAN:*\n• `{p0}cekidch https://whatsapp.com/channel/xxxxx`",
+  "plugins.phisingataubukan.kf5df30b33d": "Halo *{p0}* 👋\n\nSilakan masukkan link URL yang ingin dicek keamanannya.\n\nContoh:\n- `{p1}phisingataubukan https://google.com`",
+  "plugins.qrcustom.kd3dcde0d3f": "⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*\n\n> `{p0}qrcustom <url/text>`\n\n*Contoh:*\n> `{p1}qrcustom https://wa.me/628xxx`\n\n💡 Reply gambar untuk custom logo di tengah QR",
+  "plugins.ssweb.kf29bde1cc4": "📸 *sᴄʀᴇᴇɴsʜᴏᴛ ᴡᴇʙ*\n\n> Screenshot halaman website\n\n> *Contoh:*\n> {p0}ssweb https://google.com\n> {p1}ss https://github.com --mobile",
+  "plugins.swhd.kabd8df1436": "⚠️ *Format Salah*\n\n📌 *Cara Pakai:*\n1. Reply/kirim media → `{p0}{p1} [caption]`\n2. Pakai link → `{p2}{p3} <url> [caption]`\n\n💡 *Tips Anti-Kompres:*\nUpload dulu ke catbox.moe / litterbox / tmpfiles → copy link → kirim ke bot.\nFile bakal dikirim balik tanpa kompresi berlebih.\n\n⚙️ *Flag:*\n• `--doc` di caption → kirim sebagai dokumen (0% kompresi, file asli)\n\n📎 *Contoh:*\n`{p4}{p5} https://files.catbox.moe/abc.mp4`\n`{p6}{p7} https://files.catbox.moe/abc.mp4 --doc`",
+  "plugins.txt2qr.kd82bb12609": "📱 *ᴛᴇxᴛ ᴛᴏ Qʀ*\n\n> Masukkan teks/URL\n\n`Contoh: {p0}txt2qr https://google.com`"
 }

@@ -20,10 +20,12 @@ pub(crate) const ENDPOINT: &str = "https://api.nexray.eu.cc/tools/webphishing";
 const NO_NAME: &str = "User";
 
 pub(crate) fn usage(prefix: &str) -> String {
-    format!(
-        "Halo *{NO_NAME}* 👋\n\n\
-         Silakan masukkan link URL yang ingin dicek keamanannya.\n\n\
-         Contoh:\n- `{prefix}phisingataubukan https://google.com`"
+    crate::common::i18n_tr_fill(
+        "plugins.phisingataubukan.kf5df30b33d",
+        &[
+            ("p0", &format!("{}", NO_NAME)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

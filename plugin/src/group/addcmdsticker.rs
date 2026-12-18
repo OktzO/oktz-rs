@@ -34,20 +34,19 @@ pub(crate) fn registered(ctx: &Ctx) -> Vec<String> {
 
 /// Blok pembuka tetap + kartu "AKTIF" kalau store tidak kosong.
 pub(crate) fn help_text(names: &[String]) -> String {
-    let mut txt = String::from(
-        "🖼️ *sᴛɪᴄᴋᴇʀ ᴛᴏ ᴄᴏᴍᴍᴀɴᴅ*\n\n\
-         > Reply sticker + ketik command yang ingin dijadikan shortcut.\n\n\
-         *Contoh:*\n\
-         > Reply sticker, lalu ketik:\n\
-         > `.addcmdsticker menu`\n\n",
-    );
+    let mut txt = crate::common::i18n_tr("plugins.addcmdsticker.help");
     if !names.is_empty() {
-        txt.push_str("╭┈┈⬡「 📋 *ᴀᴋᴛɪꜰ」\n");
+        txt.push_str(&crate::common::i18n_tr(
+            "plugins.addcmdsticker.active_header",
+        ));
         for cmd in names.iter().take(10) {
             txt.push_str(&format!("┃ 🖼️ → `{cmd}`\n"));
         }
         if names.len() > 10 {
-            txt.push_str(&format!("┃ ... dan {} lainnya\n", names.len() - 10));
+            txt.push_str(&crate::common::i18n_tr_fill(
+                "plugins.addcmdsticker.overflow",
+                &[("p0", &format!("{}", names.len() - 10))],
+            ));
         }
         txt.push_str("╰┈┈┈┈┈┈┈┈⬡");
     }

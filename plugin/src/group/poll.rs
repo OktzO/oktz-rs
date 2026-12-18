@@ -10,16 +10,8 @@ use oktz_plugin_api::{Ctx, Reply, plugin};
 pub(crate) const MAX_OPTIONS: usize = 12;
 pub(crate) const MAX_QUESTION_CHARS: usize = 255;
 
-pub(crate) fn usage() -> &'static str {
-    "⚠️ *ᴠᴀʟɪᴅᴀsɪ ɢᴀɢᴀʟ*\n\n\
-     > Format tidak valid!\n\n\
-     *Format:*\n\
-     > `.poll pertanyaan | opsi1, opsi2`\n\n\
-     *Contoh:*\n\
-     > `.poll Makan siang apa? | Nasi Goreng, Mie Ayam`\n\n\
-     *Opsi tambahan:*\n\
-     > `.poll multi | pertanyaan | opsi1, opsi2, opsi3, dst`\n\
-     > (untuk pilihan ganda)"
+pub(crate) fn usage() -> String {
+    crate::common::i18n_tr("plugins.poll.k30cd935d82")
 }
 
 pub(crate) const BAD_FORMAT: &str =

@@ -14,12 +14,13 @@ use serde_json::Value;
 
 /// Kartu pakai, delimiter markdown-nya backtick.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*\n\n\
-         > `{prefix}githubdl <user> <repo> <branch>`\n\n\
-         > Contoh:\n\
-         > `{prefix}githubdl niceplugin NiceBot main`\n\
-         > `{prefix}githubdl https://github.com/user/repo`"
+    crate::common::i18n_tr_fill(
+        "plugins.githubdl.kc4bb4504d5",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 

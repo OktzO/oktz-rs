@@ -8,10 +8,9 @@ use crate::common::host_dari;
 /// Kartu pakai. Baris contoh dibungkus satu pasang backtick,
 /// sama seperti di versi awal.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "🎬 *ᴠɪᴅᴇʏ ᴅᴏᴡɴʟᴏᴀᴅ*\n\n\
-         > Masukkan URL videy.co\n\n\
-         `Contoh: {prefix}videy https://videy.co/v?id=7ZH1ZRIF`"
+    crate::common::i18n_tr_fill(
+        "plugins.videy.k118fe5942b",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

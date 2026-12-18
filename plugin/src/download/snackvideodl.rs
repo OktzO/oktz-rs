@@ -11,11 +11,12 @@ pub(crate) fn is_snackvideo_url(url: &str) -> bool {
 
 /// Kartu pakai, delimiter markdown-nya backtick.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*\n\n\
-         > `{prefix}svdl <url>`\n\n\
-         > Contoh:\n\
-         > `{prefix}svdl https://www.snackvideo.com/@xxx/video/xxx`"
+    crate::common::i18n_tr_fill(
+        "plugins.snackvideodl.k35df18d495",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

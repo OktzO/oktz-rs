@@ -18,12 +18,12 @@ const CONTENT_TYPE: &str = "application/json";
 
 /// Kartu pakai saat `text` kosong.
 fn help(prefix: &str) -> String {
-    format!(
-        "📥 *ALIGHT MOTION DOWNLOADER*\n\n\
-         Fitur ini membantumu mengunduh project atau preset dari Alight Motion dengan mudah!\n\n\
-         *Cara Penggunaan:*\n\
-         - Ketik *{prefix}amdl <link_alight_motion>*\n\n\
-         *Contoh:* {prefix}amdl https://alight.link/xxxxx"
+    crate::common::i18n_tr_fill(
+        "plugins.alightmotiondl.k16497d0569",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

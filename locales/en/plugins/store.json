@@ -100,5 +100,6 @@
   "plugins.liststok.ka88c98ffe3": "📭 *No products yet.*\n\nAdd products first: `{p0}addproduk` ➕",
   "plugins.liststok.k22e5645c28": "{p0} account",
   "plugins.addlist.k3691e02a64": "🚫 *Access Denied*\n\nTo maintain data security 🛡️, adding information can only be done in *private chat*.\n\nPlease chat bot directly 📱, then type:\n`{PREFIX}addlist <nama>|<isi>`",
-  "plugins.addstok.kbd03865acc": "🚫 *Access Denied*\n\n\n To maintain stock data privacy 🛡️, adding stock can only be done in *private chat*.\n\n\n Please chat bot directly 📱"
+  "plugins.addstok.kbd03865acc": "🚫 *Access Denied*\n\n\n To maintain stock data privacy 🛡️, adding stock can only be done in *private chat*.\n\n\n Please chat bot directly 📱",
+  "plugins.done.k0985c329a7": "✅ *CONFIRM TRANSACTION*\n\n📋 Format: `{p0}done <trx_number>`\n\n📌 *How to use:*\n1️⃣ Reply to the buyer's message (who has paid 💰)\n2️⃣ Type `{p1}done TRX-001`\n\n🤖 The bot will automatically:\n• Send product data to the buyer's number 📤\n• Mark the transaction as complete ✅\n• Send a notification to the buyer 🔔\n\n🧾 *Transaction number* is obtained when the buyer runs `{p2}beli <product_number>`\n\n⚠️ _Make sure you have received proof of payment before confirming_ 📸"
 }

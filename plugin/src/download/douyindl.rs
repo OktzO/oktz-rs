@@ -58,13 +58,12 @@ pub(crate) fn host_douyin(url: &str) -> bool {
 
 /// Kartu penggunaan.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "🎵 *Douyin Downloader*\n\n\
-         Download video atau audio dari Douyin (TikTok China).\n\n\
-         *PENGGUNAAN:*\n\
-         > *{prefix}douyindl <link>*\n\n\
-         *CONTOH:*\n\
-         > *{prefix}douyindl https://v.douyin.com/xxx*"
+    crate::common::i18n_tr_fill(
+        "plugins.douyindl.k2cbe660c21",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

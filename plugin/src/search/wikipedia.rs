@@ -471,7 +471,7 @@ fn encode_uri_component(s: &str) -> String {
 }
 
 fn help(_prefix: &str) -> String {
-    "❌ Masukkan kata kunci pencarian Wikipedia.\n\nContoh: `.wikipedia Indonesia`".to_string()
+    crate::common::i18n_tr("plugins.wikipedia.ka855a939a5")
 }
 
 #[plugin(

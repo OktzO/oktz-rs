@@ -18,12 +18,12 @@ pub(crate) const UA_PINTEREST: &str =
 
 /// Kartu pakai, delimiter markdown-nya backtick.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "📌 *ᴘɪɴᴛᴇʀᴇsᴛ ᴅᴏᴡɴʟᴏᴀᴅ*\n\n\
-         > Download gambar/video dari Pinterest\n\n\
-         *ᴄᴏɴᴛᴏʜ:*\n\
-         > `{prefix}pindl https://pin.it/xxx`\n\
-         > `{prefix}pindl https://pinterest.com/pin/xxx`"
+    crate::common::i18n_tr_fill(
+        "plugins.pindl.kafae9c8d0a",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

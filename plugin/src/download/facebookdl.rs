@@ -33,11 +33,12 @@ pub(crate) fn is_facebook_url(url: &str) -> bool {
 
 /// Kartu pakai, delimiter markdown-nya backtick.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "⚠️ *CARA PAKAI*\n\n\
-         - `{prefix}facebookdl <url>`\n\n\
-         *Contoh:*\n\
-         - `{prefix}fbdown https://www.facebook.com/watch?v=xxx`"
+    crate::common::i18n_tr_fill(
+        "plugins.facebookdl.k80fd93bb66",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

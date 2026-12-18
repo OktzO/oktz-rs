@@ -48,5 +48,10 @@
   "plugins.stickerpack.k70396e9582": "── .✦ ──\n\n> Tidak ada sticker pack untuk: *{p0}* .☘︎ ݁˖",
   "plugins.stickerpack.ka24acd1219": "── .✦ 𝗦𝗧𝗜𝗖𝗞𝗘𝗥 𝗣𝗔𝗖𝗞 ✦. ── 𝜗ৎ\n\nCari dan kirim sticker pack!\n\n╭─〔 Cara Pakai 〕───⬣\n│  ✦ {p0}stickerpack <query>\n╰──────────────⬣\n\n*{p1}stickerpack anime*\n*{p2}stickerpack cat*\n\n.☘︎ ݁˖",
   "plugins.swm.k9e4663f045": "🖼️ *sᴛɪᴄᴋᴇʀ ᴡᴀᴛᴇʀᴍᴀʀᴋ*\n\n> Reply sticker dengan caption:\n> `{p0}swm packname`\n\n*ᴄᴏɴᴛᴏʜ:*\n> `{p1}swm Foto-AI`\n> `{p2}swm Foto-AI|LuckyArchz` _(packname + author)_",
-  "plugins.ttp.k2da418573b": "❌ *Waduh, teksnya mana nih?*\n\nKamu harus memasukkan teks yang ingin dijadikan stiker.\n\nContoh: `.ttp Hai Cantik`"
+  "plugins.ttp.k2da418573b": "❌ *Waduh, teksnya mana nih?*\n\nKamu harus memasukkan teks yang ingin dijadikan stiker.\n\nContoh: `.ttp Hai Cantik`",
+  "plugins.attp2.ke9c63135fa": "⚠️ Harap masukkan teks!\nContoh: `{p0}{p1} Halo semua`",
+  "plugins.linesticker.ke07cb10ff4": "🎨 *ʟɪɴᴇ sᴛɪᴄᴋᴇʀ ᴘᴀᴄᴋ*\n\n> Download LINE sticker pack\n\n╭┈┈⬡「 📋 *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ* 」\n┃ {p0}linesticker <url>\n╰┈┈┈┈┈┈┈┈⬡\n\n*ᴄᴀʀᴀ ᴅᴀᴘᴀᴛ ᴜʀʟ:*\n> 1. Buka https://store.line.me\n> 2. Pilih sticker pack\n> 3. Copy URL dari browser\n\n*ᴄᴏɴᴛᴏʜ:*\n> {p1}linesticker https://store.line.me/stickershop/product/9801/en",
+  "plugins.sticker.ke6ad7b794a": "🖼️ *sᴛɪᴄᴋᴇʀ ᴍᴀᴋᴇʀ*\n\nKirim/reply gambar atau video dengan caption:\n`{p0}s`\n\n*ᴏᴘsɪ:*\n> `--crop` - Crop jadi kotak\n> `--resize WxH` - Resize ke ukuran\n> `--circle` - Bentuk lingkaran\n> `--rounded` - Sudut melengkung\n\n*ᴄᴏɴᴛᴏʜ:*\n> `{p1}s --crop`\n> `{p2}s --resize 256x256`\n> `{p3}s --circle`\n> `{p4}s --rounded`\n\n*ᴀʟʙᴜᴍ:*\n> Reply pesan foto/video yang banyak → semua jadi sticker dalam 1 pesan",
+  "plugins.sticker.gagal_kirim": "❌ Gagal mendownload media!",
+  "plugins.sticker.terlalu_panjang": "❌ Video terlalu panjang!\n\n> Durasi: {p0} detik\n> Maksimal: 10 detik"
 }

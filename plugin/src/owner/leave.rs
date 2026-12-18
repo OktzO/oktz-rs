@@ -35,8 +35,9 @@ fn extract_invite_code(text: &str) -> Option<String> {
 
 /// Kartu pakai.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "🚪 *ʟᴇᴀᴠᴇ ɢʀᴜᴘ*\n\n╭┈┈⬡「 📋 *ᴄᴀʀᴀ ᴘᴀᴋᴜ* 」\n┃ ◦ Di grup: `.leave`\n┃ ◦ Via link: `.leave <link>`\n╰┈┈┈┈┈┈┈┈⬡\n\n`Contoh: {prefix}leave https://chat.whatsapp.com/xxx`"
+    crate::common::i18n_tr_fill(
+        "plugins.leave.kb9458c5443",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

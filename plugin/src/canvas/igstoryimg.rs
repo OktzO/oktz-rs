@@ -33,13 +33,12 @@ pub(crate) const BG_H: u32 = 1600;
 
 /// Kartu pakai saat tidak ada gambar.
 fn pakai(prefix: &str) -> String {
-    format!(
-        "📸 *FITUR IG STORY IMAGE*\n\n\
-         Fitur ini memungkinkan kamu untuk menyulap foto biasamu menjadi tampilan ala Instagram Story yang estetik dan kekinian.\n\n\
-         *CARA PENGGUNAAN:*\n\
-         - Kirimkan gambar langsung dengan caption `{prefix}igstoryimg`\n\
-         - Atau balas (*reply*) pesan gambar yang sudah ada dengan perintah `{prefix}igstoryimg`\n\n\
-         _Bot akan otomatis memasang foto profil dan namamu di dalam gambarnya!_"
+    crate::common::i18n_tr_fill(
+        "plugins.igstoryimg.k4f1d7bd213",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

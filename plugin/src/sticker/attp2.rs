@@ -25,7 +25,13 @@ pub(crate) const WARNA: [&str; 6] = [
 
 /// Kartu pakai / teks kosong.
 pub(crate) fn pakai(prefix: &str, command: &str) -> String {
-    format!("⚠️ Harap masukkan teks!\nContoh: `{prefix}{command} Halo semua`")
+    crate::common::i18n_tr_fill(
+        "plugins.attp2.ke9c63135fa",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", command)),
+        ],
+    )
 }
 
 #[plugin(

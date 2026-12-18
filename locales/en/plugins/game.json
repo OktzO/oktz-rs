@@ -107,5 +107,7 @@
   "plugins.wwkill.kafe7d23889": "🧙 *INVESTIGATION RESULTS*\n\n@{p0}\n{p1}\n\n> Continue helping the Werewolf!",
   "plugins.wwkill.k097e675f00": "🔮 *VISION RESULTS*\n\n@{p0} are:\n{p1} *{p2}*\n\n> Team: {p3}",
   "plugins.wwkill.k1bb44b4739": "🛡️ *TARGET PROTECTED*\n\nProtect: @{p0}\n> Waiting for the night to end...",
-  "plugins.wwkill.kdb0f7c9651": "🐺 *SELECTED TARGET*\n\nTarget: @{p0}\n> Waiting for the night to end..."
+  "plugins.wwkill.kdb0f7c9651": "🐺 *SELECTED TARGET*\n\nTarget: @{p0}\n> Waiting for the night to end...",
+  "plugins.suitpvp.ka2a2d54d74": "✊✌️✋ *sᴜɪᴛ ᴘᴠᴘ*\n\n> Tag the person you want to challenge!\n\n*Example:*\n> `.suit @628xxx`",
+  "plugins.fisht.help": "{p0} *FISHIT GAME*\n_The most complete fishing game system_\n\n*FISHING*\n`.fisht mancing` _Start fishing_\n`.fisht view` _Take catch_\n`.fisht sell` _Sell fish_\n`.fisht fishbook` _Fish collection_\n`.fisht mutbook` _Mutation collection_\n`.fisht top` _Leaderboard_\n\n*PROFILE*\n`.fisht me` _Your profile_\n`.fisht stats` _Detailed stats_\n`.fisht daily` _Daily reward_\n\n*ISLANDS & RODS*\n`.fisht travel` _Island list_\n`.fisht travel <island>` _Travel to island_\n`.fisht shop` _Rod shop_\n`.fisht buy <rod>` _Buy rod_\n`.fisht equip <rod>` _Equip rod_\n`.fisht rods` _Rod collection_\n`.fisht enchant <key>` _Enchant rod_\n`.fisht enchants` _Enchant list_\n`.fisht rodup` _Upgrade rod_\n\n*PRESTIGE*\n`.fisht prestige` _Prestige info_\n`.fisht tokens` _Token store_\n`.fisht upgrade` _Upgrade stats_\n`.fisht gacha` _Gacha_\n`.fisht gacha ticket` _Gacha with ticket_\n\n*JACKPOT*\n`.fisht jackpot` _Jackpot list_\n`.fisht jackpot <tier>` _Play jackpot_\n_Jackpot can give you _Premium_, _Partner_, _Energy_, _Limit_, even _UNLIMITED_!_"
 }

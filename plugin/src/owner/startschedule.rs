@@ -13,21 +13,7 @@ const SCHEDULER: [(&str, &str); 5] = [
 
 /// Teks bantuan.
 pub(crate) fn bantuan() -> String {
-    String::from(
-        "▶️ *sᴛᴀʀᴛ sᴄʜᴇᴅᴜʟᴇʀ*\n\n\
-         *Usage:*\n\
-         `.startschedule <nama>`\n\n\
-         *Available schedulers:*\n\
-         • `limitreset` - Daily Limit Reset\n\
-         • `groupschedule` - Group Schedule\n\
-         • `sewa` - Sewa Checker\n\
-         • `messages` - Scheduled Messages\n\
-         • `sholat` - Sholat Scheduler\n\
-         • `all` - Semua scheduler\n\n\
-         *Example:*\n\
-         `.startschedule sholat`\n\
-         `.startschedule all`",
-    )
+    crate::common::i18n_tr("plugins.startschedule.k7fa1557c6d")
 }
 
 /// Blok "dimulai".

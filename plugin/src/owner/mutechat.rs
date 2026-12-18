@@ -8,11 +8,7 @@
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
 fn help() -> String {
-    "🔇 *ᴍᴜᴛᴇ ᴄʜᴀᴛ*\n\n\
-     > `.mutechat 628xxx` — Mute chat\n\
-     > `.mutechat` (di private chat) — Mute chat ini\n\
-     > `.mutechat buka 628xxx` — Unmute chat"
-        .to_string()
+    crate::common::i18n_tr("plugins.mutechat.kc328005521")
 }
 
 fn digits_only(s: &str) -> String {

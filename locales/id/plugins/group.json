@@ -295,5 +295,11 @@
   "plugins.antidocument.k7a28a78102": "❌ Gunakan `.antidocument on` atau `.antidocument off`",
   "plugins.antiremove.kdaae641a87": "❌ Gunakan `.antiremove on` atau `.antiremove off`",
   "plugins.antijudol.k1ed1f51268": "❌ Metode tidak valid! Gunakan: `kick` atau `remove`",
-  "plugins.antijudol.kffba392be7": "❌ Opsi tidak valid! Gunakan: `on`, `off`, `metode kick`, `metode remove`"
+  "plugins.antijudol.kffba392be7": "❌ Opsi tidak valid! Gunakan: `on`, `off`, `metode kick`, `metode remove`",
+  "plugins.add.ke935224f79": "👥 *ᴀᴅᴅ ᴍᴇᴍʙᴇʀ*\n\n> Cara pakai:\n> 1. Di grup: `{p0}add <nomor>`\n> 2. Multiple: `{p1}add <nomor1> <nomor2> ...`\n> 3. Di private: `{p2}add <nomor> <link_grup>`\n\n> Contoh:\n> `{p3}add 6281234567890`\n> `{p4}add 628123 628456 628789`\n> `{p5}add 628123 https://chat.whatsapp.com/xxx`\n\n> Syarat:\n> - Bot harus admin di grup target\n> - Yang jalankan command harus admin",
+  "plugins.cekidgc.k6fc9757399": "── .✦ 𝗖𝗘𝗞 𝗜𝗗 𝗚𝗥𝗨𝗣 ✦. ── 𝜗ৎ\n\n> Gunakan di grup atau masukkan link grup\n\n> `{p0}cekidgc` — di dalam grup\n> `{p1}cekidgc https://chat.whatsapp.com/xxx`",
+  "plugins.poll.k30cd935d82": "⚠️ *ᴠᴀʟɪᴅᴀsɪ ɢᴀɢᴀʟ*\n\n> Format tidak valid!\n\n*Format:*\n> `.poll pertanyaan | opsi1, opsi2`\n\n*Contoh:*\n> `.poll Makan siang apa? | Nasi Goreng, Mie Ayam`\n\n*Opsi tambahan:*\n> `.poll multi | pertanyaan | opsi1, opsi2, opsi3, dst`\n> (untuk pilihan ganda)",
+  "plugins.addcmdsticker.help": "🖼️ *sᴛɪᴄᴋᴇʀ ᴛᴏ ᴄᴏᴍᴍᴀɴᴅ*\n\n> Reply sticker + ketik command yang ingin dijadikan shortcut.\n\n*Contoh:*\n> Reply sticker, lalu ketik:\n> `.addcmdsticker menu`\n\n",
+  "plugins.addcmdsticker.active_header": "╭┈┈⬡「 📋 *ᴀᴋᴛɪꜰ」\n",
+  "plugins.addcmdsticker.overflow": "┃ ... dan {p0} lainnya\n"
 }

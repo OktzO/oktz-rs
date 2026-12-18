@@ -231,5 +231,8 @@
   "plugins.yts.k54535feade": "😔 *Aduh, sepertinya ada masalah di sistemku.* \n\nTerjadi kesalahan saat mencoba mencari video tersebut di YouTube. Mohon tunggu beberapa saat dan coba lagi nanti ya!",
   "plugins.yts.k9503394097": "⚠️ *Maaf banget, pencarian tidak menemukan hasil apa pun.* \n\nMungkin kata kuncinya terlalu spesifik. Coba gunakan kata kunci lain yang lebih umum ya!",
   "plugins.yts.k87cf800d07": "❌ *Waduh, kata kuncinya kosong!*\n\nKamu harus memasukkan kata kunci judul video yang ingin dicari ya. \n\nContoh penggunaan: `.yts lagu galau indonesia`",
-  "plugins.advance-comparation.k5e4ebafa42": "Ketik nama perangkat yang mau dicari!\nContoh: .bandingkan-device phone samsung s24"
+  "plugins.advance-comparation.k5e4ebafa42": "Ketik nama perangkat yang mau dicari!\nContoh: .bandingkan-device phone samsung s24",
+  "plugins.pin.kf5d97effa6": "🔍 *ᴘɪɴᴛᴇʀᴇsᴛ sᴇᴀʀᴄʜ*\n\n> Contoh:\n`{p0}pin Zhao Lusi`",
+  "plugins.resep.kda51637111": "🍳 *PENCARIAN RESEP*\n\nKetik nama makanan yang mau dicari resepnya.\n*Contoh:* {p0}resep Nasi Goreng",
+  "plugins.wikipedia.ka855a939a5": "❌ Masukkan kata kunci pencarian Wikipedia.\n\nContoh: `.wikipedia Indonesia`"
 }

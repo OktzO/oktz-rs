@@ -120,18 +120,13 @@ pub(crate) fn lokali_pendek(ms: i64) -> String {
 
 /// Kartu pakai saat nomor transaksi kosong.
 pub(crate) fn kartu_pakai(prefix: &str) -> String {
-    format!(
-        "✅ *KONFIRMASI TRANSAKSI*\n\n\
-         📋 Format: `{prefix}done <nomor_trx>`\n\n\
-         📌 *Cara penggunaan:*\n\
-         1️⃣ Reply pesan dari pembeli (yang sudah membayar 💰)\n\
-         2️⃣ Ketik `{prefix}done TRX-001`\n\n\
-         🤖 Bot akan otomatis:\n\
-         • Mengirim data produk ke nomor pembeli 📤\n\
-         • Menandai transaksi sebagai selesai ✅\n\
-         • Mengirim notifikasi ke pembeli 🔔\n\n\
-         🧾 *Nomor transaksi* didapat ketika pembeli melakukan `{prefix}beli <nomor_produk>`\n\n\
-         ⚠️ _Pastikan Anda sudah menerima bukti pembayaran sebelum konfirmasi_ 📸"
+    crate::common::i18n_tr_fill(
+        "plugins.done.k0985c329a7",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 

@@ -51,10 +51,7 @@ fn consume(inv: &mut Map<String, Value>, key: &str) {
 }
 
 fn help() -> Reply {
-    Reply::text(
-        "🎒 *ᴜsᴇ ɪᴛᴇᴍ*\n\n*📋 *ᴜsᴀɢᴇ:*
-\n> > `.use <nama_item>`\n> > Cek inventory: `.inventory`\n",
-    )
+    Reply::text(crate::common::i18n_tr("plugins.use.k6db19ce8b1"))
 }
 
 #[plugin(

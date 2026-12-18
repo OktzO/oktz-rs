@@ -7,14 +7,7 @@ pub(crate) const BUKAN_OWNER: &str = "❌ *Owner Only!*";
 
 /// Teks bantuan.
 pub(crate) fn bantuan() -> String {
-    String::from(
-        "⚙️ *ᴇᴠᴀʟ*\n\n\
-         > Masukkan kode JavaScript!\n\n\
-         *Contoh:*\n\
-         > .$ 1 + 1\n\
-         > .$ m.chat\n\
-         > .$ db.getUser(m.sender)",
-    )
+    crate::common::i18n_tr("plugins.eval.k385e36ec2c")
 }
 
 /// Balasan untuk Versi Rust — `eval` tidak ada di sini.

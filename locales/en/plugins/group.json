@@ -128,7 +128,7 @@
   "plugins.slowmode.kbce592d988": "✅ Slowmode *disabled*",
   "plugins.slowmode.kfa44ed66bc": "✅ ON ({p0}s)",
   "plugins.tagall.k1d24e327f4": "*Message:* {p0}\n\n```━━━ {p1} MEMBER TOTAL ━━━```\n{p2}",
-  "plugins.tam.k78fd49eb07": "📊 *ᴛᴏᴘ ᴀᴄᴛɪᴠᴇ ᴍᴇᴍʙᴇʀ*\n@NL@@- There is no activity data in this group yet",
+  "plugins.tam.k78fd49eb07": "📊 *ᴛᴏᴘ ᴀᴄᴛɪᴠᴇ ᴍᴇᴍʙᴇʀ*\n\n- There is no activity data in this group yet",
   "plugins.topchat.k2dd892ff99": "\n*Total Messages: {p0}*",
   "plugins.topchat.k022660b0e1": "{p0} @{p1} — *{p2}* message\n",
   "plugins.unmute.k9b77f1c07b": "✅ Group *{p0}* has been successfully unmuted by @{p1}\n\nAll members can now send messages.",
@@ -295,5 +295,11 @@
   "plugins.antidocument.k7a28a78102": "❌ Use `.antidocument on` or `.antidocument off`",
   "plugins.antiremove.kdaae641a87": "❌ Use `.antiremove on` or `.antiremove off`",
   "plugins.antijudol.k1ed1f51268": "❌ Invalid method! Use: `kick` or `remove`",
-  "plugins.antijudol.kffba392be7": "❌ Invalid option! Use: `on`, `off`, `metode kick`, `metode remove`"
+  "plugins.antijudol.kffba392be7": "❌ Invalid option! Use: `on`, `off`, `metode kick`, `metode remove`",
+  "plugins.add.ke935224f79": "👥 *ᴀᴅᴅ ᴍᴇᴍʙᴇʀ*\n\n> How to use:\n> 1. In group: `{p0}add <number>`\n> 2. Multiple: `{p1}add <number1> <number2> ...`\n> 3. In private: `{p2}add <number> <group_link>`\n\n> Example:\n> `{p3}add 6281234567890`\n> `{p4}add 628123 628456 628789`\n> `{p5}add 628123 https://chat.whatsapp.com/xxx`\n\n> Requirements:\n> - Bot must be admin in the target group\n> - The command user must be admin",
+  "plugins.cekidgc.k6fc9757399": "── .✦ 𝗖𝗛𝗘𝗖𝗞 𝗚𝗥𝗢𝗨𝗣 𝗜𝗗 ✦. ── 𝜗ৎ\n\n> Use in a group or enter a group link\n\n> `{p0}cekidgc` — inside a group\n> `{p1}cekidgc https://chat.whatsapp.com/xxx`",
+  "plugins.poll.k30cd935d82": "⚠️ *VALIDATION FAILED*\n\n> Invalid format!\n\n*Format:*\n> `.poll question | option1, option2`\n\n*Example:*\n> `.poll What's for lunch? | Fried Rice, Chicken Noodles`\n\n*Additional options:*\n> `.poll multi | question | option1, option2, option3, etc`\n> (for multiple choices)",
+  "plugins.addcmdsticker.help": "🖼️ *sᴛɪᴄᴋᴇʀ ᴛᴏ ᴄᴏᴍᴍᴀɴᴅ*\n\n> Reply sticker + type the command you want to use as a shortcut.\n\n*Example:*\n> Reply sticker, then type:\n> `.addcmdsticker menu`\n\n",
+  "plugins.addcmdsticker.active_header": "╭┈┈⬡「 📋 *ACTIVE」\n",
+  "plugins.addcmdsticker.overflow": "┃ ... and {p0} more\n"
 }

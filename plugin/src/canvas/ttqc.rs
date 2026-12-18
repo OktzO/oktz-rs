@@ -62,10 +62,9 @@ pub(crate) const BUBBLE: (u32, u32) = (520, 30);
 
 /// Kartu pakai saat teks kosong.
 fn pakai(prefix: &str) -> String {
-    format!(
-        "💬 *ᴛɪᴋᴛᴏᴋ ǫᴜᴏᴛᴇ*\n\n\
-         > Masukkan teks atau reply pesan yang ingin dijadikan quote.\n\n\
-         `Contoh: {prefix}ttqc Hallo Dunia`"
+    crate::common::i18n_tr_fill(
+        "plugins.ttqc.k79060b0616",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

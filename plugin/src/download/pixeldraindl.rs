@@ -10,13 +10,12 @@ pub(crate) const ENDPOINT: &str = "https://api.neoxr.eu/api/pixeldrain";
 
 /// Kartu pakai, delimiter markdown-nya backtick.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "📥 *ᴘɪxᴇʟᴅʀᴀɪɴ ᴅᴏᴡɴʟᴏᴀᴅ*\n\n\
-         > Download file dari Pixeldrain\n\n\
-         *Format:*\n\
-         > `{prefix}pixeldraindl <url>`\n\n\
-         *Contoh:*\n\
-         > `{prefix}pixeldraindl https://pixeldrain.com/u/xxxxx`"
+    crate::common::i18n_tr_fill(
+        "plugins.pixeldraindl.k56e24f3321",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

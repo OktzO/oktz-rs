@@ -11,11 +11,7 @@ pub(crate) const ENDPOINT: &str = "https://apiii-xrina.my.id/search/pinterest";
 
 /// Kartu pakai.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "🔍 *ᴘɪɴᴛᴇʀᴇsᴛ sᴇᴀʀᴄʜ*\n\n\
-         > Contoh:\n\
-         `{prefix}pin Zhao Lusi`"
-    )
+    crate::common::i18n_tr_fill("plugins.pin.kf5d97effa6", &[("p0", &format!("{}", prefix))])
 }
 
 /// Resolver menjawab tapi tidak ada pin.

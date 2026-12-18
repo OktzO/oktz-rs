@@ -222,11 +222,9 @@ fn scrape_metadata(ctx: &Ctx, id: &str) -> Metadata {
 }
 
 fn usage(prefix: &str) -> String {
-    format!(
-        "ℹ️ *INFORMASI PENGGUNAAN*\n\n\
-         Silakan masukkan link channel WhatsApp yang ingin Anda cek informasinya secara detail.\n\n\
-         *CONTOH PENGGUNAAN:*\n\
-         • `{prefix}cekidch https://whatsapp.com/channel/xxxxx`"
+    crate::common::i18n_tr_fill(
+        "plugins.cekidch.k66c9a818a2",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

@@ -111,8 +111,9 @@ pub(crate) fn render_detail(recipe: &Value) -> String {
 
 /// Kartu pakai.
 pub(crate) fn pakai(prefix: &str) -> String {
-    format!(
-        "🍳 *PENCARIAN RESEP*\n\nKetik nama makanan yang mau dicari resepnya.\n*Contoh:* {prefix}resep Nasi Goreng"
+    crate::common::i18n_tr_fill(
+        "plugins.resep.kda51637111",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

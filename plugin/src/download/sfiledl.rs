@@ -7,10 +7,12 @@ use crate::common::host_dari;
 
 /// Kartu pakai, delimiter markdown-nya backtick.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "⚠️ *ᴄᴀʀʀᴀ ᴘᴀᴋᴀɪ*\n\n\
-         > `{prefix}sfiledl <url_sfile>`\n\n\
-         > Contoh: `{prefix}sfiledl https://sfile.mobi/xxxxx`"
+    crate::common::i18n_tr_fill(
+        "plugins.sfiledl.k12e8b6a478",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

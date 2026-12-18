@@ -136,7 +136,7 @@
   "plugins.imgtoprompt.k6b7a1728e9": "🎨 *ɪᴍᴀɢᴇ ᴛᴏ ᴘʀᴏᴍᴘᴛ*\n\n```{p0}```\n\n> _Generated at: {p1}_",
   "plugins.imgtoprompt.kf9c721df4e": "❌ *ɢᴀɢᴀʟ*\n\n> {p0}",
   "plugins.invoicemaker.kaff909b084": "🧾 *ɪɴᴠᴏɪᴄᴇ ᴍᴀᴋᴇʀ*\n\n╭┈┈⬡「 📋 *ꜰᴏʀᴍᴀᴛ* 」\n┃ `{p0}invoicemaker <toko>|<invoice>|<tanggal>|<status>|<items>|<total>`\n╰┈┈⬡\n\n╭┈┈⬡「 📝 *ᴘᴀʀᴀᴍᴇᴛᴇʀ* 」\n┃ • shop: Shop name\n┃ • invoice: Invoice number\n┃ • date: Format DD/MM/YYYY\n┃ • status: paid/unpaid\n┃ • items: Name:unit:price (comma separated)\n┃ • total: Total price\n╰┈┈⬡\n\n> Example:\n`{p1}invoicemaker TokoKu|INV001|15/01/2026|paid|Nasi Goreng:1x:15000,Es Teh:2x:6000|21000`",
-  "plugins.ipwho.k6c70db7867": "⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴜɪ*\n\n> `{p0}ipwho <ip>`\n@NL@@> Example:\n> `{p1}ipwho 8.8.8.8`",
+  "plugins.ipwho.k6c70db7867": "⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴜɪ*\n\n> `{p0}ipwho <ip>`\n\n> Example:\n> `{p1}ipwho 8.8.8.8`",
   "plugins.kalkulatormbg.k5d13b7f0b4": "🍽️ *MBG CALCULATOR CALCULATION RESULTS* 🍽️\n\n{p0}",
   "plugins.kalkulatormbg.k4f3c7ea552": "💵 {p0}/year\n",
   "plugins.kalkulatormbg.k7bf1dbd085": "🏆 {p0}\n",
@@ -152,9 +152,9 @@
   "plugins.kalkulatormbg.kdb1efe1eb1": "💰 *Funds :* {p0}\n\n",
   "plugins.kalkulatormbg.kb8d713e5a8": "Rp {p0}",
   "plugins.kalkulatormbg.kc570e92839": "{p0} Silver",
-  "plugins.lookup.k89a60c78db": "⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*\n\n> `{p0}lookup <domain>`\n@NL@@> Example:\n> `{p1}lookup google.com`",
+  "plugins.lookup.k89a60c78db": "⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*\n\n> `{p0}lookup <domain>`\n\n> Example:\n> `{p1}lookup google.com`",
   "plugins.musikapaini.kef2ade976a": "🎵 *ʟᴀɢᴜ ᴅɪᴛᴇᴍᴜᴋᴀɴ!*\n\n╭┈┈⬡「 📋 *ɪɴꜰᴏ* 」\n┃ 🎶 Title: {p0}\n┃ 👤 Artist: {p1}\n┃ 💿 Album: {p2}\n┃ 📅 Release: {p3}\n╰┈┈┈┈┈┈┈┈⬡\n\n",
-  "plugins.musikapaini.kb255bb38cb": "🎵 *ᴍᴜsɪᴋ ᴀᴘᴀ ɪɴɪ?*\n\n> Identify songs from audio\n@NL@@*How to use:*\n> Reply audio with `{p0}musikapaini`\n> Or send audio + caption command",
+  "plugins.musikapaini.kb255bb38cb": "🎵 *ᴍᴜsɪᴋ ᴀᴘᴀ ɪɴɪ?*\n\n> Identify songs from audio\n\n*How to use:*\n> Reply audio with `{p0}musikapaini`\n> Or send audio + caption command",
   "plugins.nikparser.kc0ba2ca73a": "🪪 *ɴɪᴋ ᴘᴀʀꜱᴇʀ*\n\n- *NIK* → `{p0}`\n- *Valid* → ✅ Valid\n- *Date of Birth* → {p1}\n- *Gender* → {p2} {p3}\n- *Province* → {p4}\n- *Regency/City* → Code `{p5}`\n- *District* → Code `{p6}`\n- *Unique Code* → `{p7}`",
   "plugins.nikparser.k56a2f278c4": "🪪 *ɴɪᴋ ᴘᴀʀꜱᴇʀ*\n\n- Parse and validate NIK KTP 🇮🇩\n- Enter 16 digit NIK number\n\n`{p0}nikparser 3517072109020003`",
   "plugins.ocr.k4cc7d272f5": "📖 *ᴏᴄʀ ʀᴇsᴜʟᴛ*\n\n╭┈┈⬡「 📝 *ᴛᴇᴋs* 」\n{p0}\n╰┈┈┈┈┈┈┈┈⬡\n\n> Total: {p1} characters",
@@ -218,5 +218,11 @@
   "plugins.invoicemaker.k8d3e225679": "❌ Total cannot be negative! Use positive numbers.",
   "plugins.videotranscribe.k93d609c8d8": "*📝 VIDEO TRANSCRIBE*\n\n`{prefix}video-transcribe <url_video> [bahasa]`\n\nExample:\n`{prefix}video-transcribe https://youtu.be/... id`",
   "plugins.kalkulatormbg.ke939854342": "Hello sis! Are you curious about how long your money can supply the Free Nutritious Meal program throughout Indonesia?\n\n*How to use:*\n👉 `{prefix}kkmbg <nominal uang>`\n\n*Example:*\n`.kkmbg 1000000000`",
-  "plugins.ipwho.kdb0e30d3bf": "❌ *ғᴏʀᴍᴀᴛ ᴛɪᴅᴀᴋ ᴠᴀʟɪᴅ*\n\n> Example: `8.8.8.8`"
+  "plugins.ipwho.kdb0e30d3bf": "❌ *ғᴏʀᴍᴀᴛ ᴛɪᴅᴀᴋ ᴠᴀʟɪᴅ*\n\n> Example: `8.8.8.8`",
+  "plugins.cekidch.k66c9a818a2": "ℹ️ *USE INFORMATION*\n\nPlease enter the link of the WhatsApp channel for which you want to check information in detail.\n\n*EXAMPLE USE:*\n• `{p0}cekidch https://whatsapp.com/channel/xxxxx`",
+  "plugins.phisingataubukan.kf5df30b33d": "Hello *{p0}* 👋\n\nPlease enter the URL link you want to check for security.\n\nExample:\n- `{p1}phisingataubukan https://google.com`",
+  "plugins.qrcustom.kd3dcde0d3f": "⚠️ *HOW TO USE*\n\n> `{p0}qrcustom <url/text>`\n\n*Example:*\n> `{p1}qrcustom https://wa.me/628xxx`\n\n💡 Reply to an image to set a custom logo in the middle of the QR",
+  "plugins.ssweb.kf29bde1cc4": "📸 *sᴄʀᴇᴇɴsʜᴏᴛ ᴡᴇʙ*\n\n> Screenshot of website page\n\n> *Example:*\n> {p0}ssweb https://google.com\n> {p1}ss https://github.com --mobile",
+  "plugins.swhd.kabd8df1436": "⚠️ *Wrong Format*\n\n📌 *How to Use:*\n1. Reply/send media → `{p0}{p1} [caption]`\n2. Use the link → `{p2}{p3} <url> [caption]`\n\n💡 *Anti-Compress Tips:*\nUpload first to catbox.moe / litterbox / tmpfiles → copy link → send to bot.\nFile will be sent back without excessive compression.\n\n⚙️ *Flag:*\n• `--doc` in caption → send as document (0% compression, original file)\n\n📎 *Example:*\n`{p4}{p5} https://files.catbox.moe/abc.mp4`\n`{p6}{p7} https://files.catbox.moe/abc.mp4 --doc`",
+  "plugins.txt2qr.kd82bb12609": "📱 *ᴛᴇxᴛ ᴛᴏ ǫʀ*\n\n> Enter text/URL\n\n`Example: {p0}txt2qr https://google.com`"
 }

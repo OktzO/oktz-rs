@@ -26,7 +26,13 @@ pub(crate) fn url_tiktok_valid(url: &str) -> bool {
 
 /// Pesan tanpa URL.
 pub(crate) fn bantuan(prefix: &str, command: &str) -> String {
-    format!("📌 Contoh: *{prefix}{command} https://vt.tiktok.com/...*")
+    crate::common::i18n_tr_fill(
+        "plugins.tiktok.kf9e7e7fa26",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", command)),
+        ],
+    )
 }
 
 /// URL bukan TikTok.

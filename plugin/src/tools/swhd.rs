@@ -400,19 +400,18 @@ fn balas(
 }
 
 pub(crate) fn help(prefix: &str, command: &str) -> String {
-    format!(
-        "⚠️ *Format Salah*\n\n\
-         📌 *Cara Pakai:*\n\
-         1. Reply/kirim media → `{prefix}{command} [caption]`\n\
-         2. Pakai link → `{prefix}{command} <url> [caption]`\n\n\
-         💡 *Tips Anti-Kompres:*\n\
-         Upload dulu ke catbox.moe / litterbox / tmpfiles → copy link → kirim ke bot.\n\
-         File bakal dikirim balik tanpa kompresi berlebih.\n\n\
-         ⚙️ *Flag:*\n\
-         • `--doc` di caption → kirim sebagai dokumen (0% kompresi, file asli)\n\n\
-         📎 *Contoh:*\n\
-         `{prefix}{command} https://files.catbox.moe/abc.mp4`\n\
-         `{prefix}{command} https://files.catbox.moe/abc.mp4 --doc`"
+    crate::common::i18n_tr_fill(
+        "plugins.swhd.kabd8df1436",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", command)),
+            ("p2", &format!("{}", prefix)),
+            ("p3", &format!("{}", command)),
+            ("p4", &format!("{}", prefix)),
+            ("p5", &format!("{}", command)),
+            ("p6", &format!("{}", prefix)),
+            ("p7", &format!("{}", command)),
+        ],
     )
 }
 

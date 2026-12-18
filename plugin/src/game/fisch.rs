@@ -1515,13 +1515,7 @@ fn kirim(ctx: &Ctx, text: &str) -> Reply {
 
 /// Bantuan.
 fn bantuan(ctx: &Ctx) -> String {
-    let isi = "*FISHIT GAME*\n_Sistem permainan memancing terlengkap_\n\n\
-*FISHING*\n`.fisht mancing` _Mulai memancing_\n`.fisht view` _Ambil tangkapan_\n`.fisht sell` _Jual ikan_\n`.fisht fishbook` _Koleksi ikan_\n`.fisht mutbook` _Koleksi mutasi_\n`.fisht top` _Leaderboard_\n\n\
-*PROFILE*\n`.fisht me` _Profil kamu_\n`.fisht stats` _Stats detail_\n`.fisht daily` _Daily reward_\n\n\
-*PULAU & ROD*\n`.fisht travel` _Daftar pulau_\n`.fisht travel <pulau>` _Pindah pulau_\n`.fisht shop` _Toko rod_\n`.fisht buy <rod>` _Beli rod_\n`.fisht equip <rod>` _Pasang rod_\n`.fisht rods` _Koleksi rod_\n`.fisht enchant <key>` _Enchant rod_\n`.fisht enchants` _Daftar enchant_\n`.fisht rodup` _Upgrade rod_\n\n\
-*PRESTIGE*\n`.fisht prestige` _Info prestige_\n`.fisht tokens` _Token store_\n`.fisht upgrade` _Upgrade stats_\n`.fisht gacha` _Gacha_\n`.fisht gacha ticket` _Gacha pakai tiket_\n\n\
-*JACKPOT*\n`.fisht jackpot` _Daftar jackpot_\n`.fisht jackpot <tier>` _Main jackpot_\n_Jackpot bisa kasih _Premium_, _Partner_, _Energi_, _Limit_, bahkan _UNLIMITED_!_";
-    format!("{} {isi}", ctx.config().info.website)
+    crate::common::i18n_tr_fill("plugins.fisht.help", &[("p0", &ctx.config().info.website)])
 }
 
 fn money_of(f: &Value) -> f64 {

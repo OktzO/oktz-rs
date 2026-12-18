@@ -64,13 +64,12 @@ pub(crate) const DEFAULT_X: (u32, u32, u32, u32, u32) = (22, 256, 459, 688, 978)
 
 /// Kartu pakai saat tidak ada gambar.
 fn pakai(prefix: &str) -> String {
-    format!(
-        "📸 *FITUR IG STORY POST*\n\n\
-         Sistem ini akan membuat simulasi gambar postingan Instagram Story menggunakan foto yang kamu kirimkan.\n\n\
-         *CARA PENGGUNAAN:*\n\
-         - Kirimkan gambar langsung dengan caption `{prefix}igstory`\n\
-         - Atau balas (*reply*) pesan gambar yang sudah ada dengan perintah `{prefix}igstory`\n\n\
-         _Bot akan otomatis memasukkan nama pengguna, foto profilmu, beserta detail interaksi seperti jumlah suka dan komentar secara acak!_"
+    crate::common::i18n_tr_fill(
+        "plugins.igstory.kaf6971723a",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

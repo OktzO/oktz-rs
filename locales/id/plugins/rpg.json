@@ -368,5 +368,7 @@
   "plugins.quest.k4692b64d18": "✅ Selesai",
   "plugins.sellall.k0bc59189f4": "\n\n> 💵 Total: *Rp {p0}*",
   "plugins.sellall.k46570042d2": "> ... dan {p0} item lainnya\n",
-  "plugins.weekly.k038f3d67ab": "Wah, jatah mingguan kamu udah ludes kak! 😂\n\nTunggu *{p0} hari {p1} jam* lagi ya buat gajian mingguan berikutnya! 🗓️💨"
+  "plugins.weekly.k038f3d67ab": "Wah, jatah mingguan kamu udah ludes kak! 😂\n\nTunggu *{p0} hari {p1} jam* lagi ya buat gajian mingguan berikutnya! 🗓️💨",
+  "plugins.transfer.k25c251968b": "🏦 *BANK SENTRAL RPG* 🏦\n\nLayanan pengiriman Koin & Barang Antar-Player!\n\n*Format Pengiriman:*\n👉 `.transfer money 10000 @user` (Untuk Koin)\n👉 `.transfer potion 5 @user` (Untuk Item)\n",
+  "plugins.use.k6db19ce8b1": "🎒 *ᴜsᴇ ɪᴛᴇᴍ*\n\n*📋 *ᴜsᴀɢᴇ:*\n\n> > `.use <nama_item>`\n> > Cek inventory: `.inventory`\n"
 }

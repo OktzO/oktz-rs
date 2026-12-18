@@ -71,5 +71,6 @@
   "plugins.wastalk.k8d2bcfb79b": "{p0}, {p1} {p2} {p3} pukul {p4}.{p5}",
   "plugins.ytstalk.kf464154648": "📺 *ʏᴏᴜᴛᴜʙᴇ sᴛᴀʟᴋ*\n\n👤 *Nama:* {p0}\n🔗 *Username:* @{p1}\n✅ *Verified:* {p2}\n\n👥 *Subscribers:* {p3}\n🎬 *Total Video:* {p4}\n\n📝 *Deskripsi:*\n{p5}\n\n🔗 {p6}",
   "plugins.ytstalk.ke1a1b52025": "📺 *ʏᴏᴜᴛᴜʙᴇ sᴛᴀʟᴋ*\n\n> Masukkan username YouTube\n\n`Contoh: {p0}ytstalk mrbeast`",
-  "plugins.pintereststalk.k8ccf28e862": "❌ *Waduh, username Pinterest-nya belum dimasukkan!*\n\nKamu harus mengetikkan username Pinterest yang ingin di-stalk. \n\nContoh: `.pintereststalk dims`"
+  "plugins.pintereststalk.k8ccf28e862": "❌ *Waduh, username Pinterest-nya belum dimasukkan!*\n\nKamu harus mengetikkan username Pinterest yang ingin di-stalk. \n\nContoh: `.pintereststalk dims`",
+  "plugins.ffstalk.kc272ee730d": "❌ *Waduh, ID Free Fire-nya belum dimasukkan!*\n\nKamu harus mengetikkan UID pemain Free Fire yang ingin di-stalk. \n\nContoh: `.ffstalk 470699855`"
 }

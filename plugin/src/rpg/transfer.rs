@@ -12,13 +12,7 @@ use crate::rpg::jualan::{jid_name, roster_inventory, roster_row};
 use crate::tools::kalkulatormbg::thousands_id;
 
 pub(crate) fn help() -> String {
-    String::from(
-        "🏦 *BANK SENTRAL RPG* 🏦\n\n\
-         Layanan pengiriman Koin & Barang Antar-Player!\n\n\
-         *Format Pengiriman:*\n\
-         👉 `.transfer money 10000 @user` (Untuk Koin)\n\
-         👉 `.transfer potion 5 @user` (Untuk Item)\n",
-    )
+    crate::common::i18n_tr("plugins.transfer.k25c251968b")
 }
 
 fn done(text: String, target: &str) -> Reply {

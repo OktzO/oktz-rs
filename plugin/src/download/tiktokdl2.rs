@@ -20,11 +20,12 @@ pub(crate) const REFERER_VIDEO: &str = "https://www.tiktok.com/";
 
 /// Kartu pakai; `${m.prefix}` muncul dua kali.
 pub(crate) fn bantuan(prefix: &str) -> String {
-    format!(
-        "╭┈┈⬡「 🎵 *ᴛɪᴋᴛᴏᴋ ᴅᴏᴡɴʟᴏᴀᴅ* 」\n\
-         ┃ ㊗ ᴜsᴀɢᴇ: `{prefix}tiktok2 <url>`\n\
-         ╰┈┈⬡\n\n\
-         > Contoh: {prefix}tiktok2 https://vt.tiktok.com/xxx"
+    crate::common::i18n_tr_fill(
+        "plugins.tiktok2.kbb210326aa",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

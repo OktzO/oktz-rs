@@ -99,23 +99,14 @@ pub(crate) const TEXT_STYLE: TextStyle = TextStyle {
 
 /// Kartu pakai tanpa argumen.
 pub(crate) fn pakai(prefix: &str) -> String {
-    format!(
-        "🎨 *FITUR BUAT QUOTES ANIME*\n\n\
-         Fitur ini akan membantumu merangkai kata-kata mutiara dengan latar belakang karakter anime favorit yang sangat keren!\n\n\
-         *CARA PENGGUNAAN:*\n\
-         - `{prefix}buatquotes <teks>`\n\
-         - `{prefix}buatquotes <id_background> | <teks>`\n\
-         - `{prefix}buatquotes <id_background> | <teks> | <namamu>`\n\n\
-         *DAFTAR BACKGROUND PENDUKUNG (ID 1-8):*\n\
-         - 1: L (Death Note)\n\
-         - 2: Gojo Satoru\n\
-         - 3: Yuji Itadori\n\
-         - 4: Denji (Chainsaw Man)\n\
-         - 5: Thorfinn\n\
-         - 6: Naruto\n\
-         - 7: Light Yagami\n\
-         - 8: Higuruma\n\n\
-         _Contoh: {prefix}buatquotes 2 | Tetaplah hidup walaupun tidak berguna | Maman_"
+    crate::common::i18n_tr_fill(
+        "plugins.buatquotes.kd77cf4d7a8",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+            ("p3", &format!("{}", prefix)),
+        ],
     )
 }
 

@@ -33,7 +33,7 @@
   "plugins.uinstalltema.kcfac6f1e9f": "⚠️ *ᴜɴɪɴsᴛᴀʟʏ ᴛᴇᴍᴀ* not available on Rust port\n\n> `ssh2` is not on `Ctx`, so VPS `{p0}` cannot be touched.\n> Credentials are already stored in session `{p1}`.",
   "plugins.addseller.k9984472236": "\n> ⚡ Auto-downgrade from Owner Panel to Seller",
   "plugins.addseller.kfaeceaa3a2": "\n> _Seller can create server (1gb-10gb v1/v2/v3)_",
-  "plugins.addseller.k634ba33495": "📋 *ᴅᴀꜰᴛᴀʀ sᴇʟʟᴇʀ/ʀᴇsᴇʟʟᴇʀ*\n@NL@@> Total: *{p0}* seller\n\n",
+  "plugins.addseller.k634ba33495": "📋 *ᴅᴀꜰᴛᴀʀ sᴇʟʟᴇʀ/ʀᴇsᴇʟʟᴇʀ*\n\n> Total: *{p0}* seller\n\n",
   "plugins.addseller.kdddc4fc7b7": "📋 *ᴅᴀꜰᴛᴀʀ sᴇʟʟᴇʀ/ʀᴇsᴇʟʟᴇʀ*\n\n> No registered sellers yet.",
   "plugins.cekjeda.kd1842248ad": "> _Owner: use `{p0}jedacreate` for setting_",
   "plugins.cekjeda.ka5cfca55d6": "┃ ◦ Default: *5 minutes*\n",

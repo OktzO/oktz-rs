@@ -4,7 +4,10 @@ use oktz_plugin_api::{Ctx, Reply, plugin};
 
 /// Kartu pakai saat teks kosong.
 pub(crate) fn help(prefix: &str) -> String {
-    format!("📱 *ᴛᴇxᴛ ᴛᴏ Qʀ*\n\n> Masukkan teks/URL\n\n`Contoh: {prefix}txt2qr https://google.com`")
+    crate::common::i18n_tr_fill(
+        "plugins.txt2qr.kd82bb12609",
+        &[("p0", &format!("{}", prefix))],
+    )
 }
 
 #[plugin(

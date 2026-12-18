@@ -7,14 +7,12 @@ use crate::common::scrub_nama_berkas;
 
 /// Kartu pakai.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "📦 *TeraBox Downloader*\n\n\
-         Download video atau file dari TeraBox.\n\n\
-         *PENGGUNAAN:*\n\
-         > *{prefix}terabox <link>*\n\n\
-         *CONTOH:*\n\
-         > *{prefix}terabox https://terabox.com/s/xxx*\n\n\
-         _File dikirim sebagai dokumen, mungkin agak lama_"
+    crate::common::i18n_tr_fill(
+        "plugins.terabox.k7298665c15",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

@@ -48,5 +48,10 @@
   "plugins.swm.k9e4663f045": "🖼️ *sᴛɪᴄᴋᴇʀ ᴡᴀᴛᴇʀᴍᴀʀᴋ*\n\n> Reply sticker with caption:\n> `{p0}swm packname`\n\n*ᴄᴏɴᴛᴏʜ:*\n> `{p1}swm Foto-AI`\n> `{p2}swm Foto-AI|LuckyArchz` _(packname + author)_",
   "plugins.smeme.kd8a5d6bfd6": "😂 *ᴍᴇᴍᴇ sᴛɪᴄᴋᴇʀ*\n\n> Format: top|bottom\n\n`Contoh: {p0}{p1} Ketika|Kamu Lupa`",
   "plugins.smemevid.k06aa10bb5d": "🎬 *ᴍᴇᴮᴇ ᴠɪᴅᴇᴏ*\n\n> Format: top|bottom\n\n`Contoh: {p0}{p1} WIDTH OR HEIGHT|WHY NOT BOTH?`",
-  "plugins.ttp.k2da418573b": "❌ *Wow, where's the text?*\n\n\nYou have to enter the text you want to make into a sticker.\n\n\nExample: `.ttp Hai Cantik`"
+  "plugins.ttp.k2da418573b": "❌ *Wow, where's the text?*\n\n\nYou have to enter the text you want to make into a sticker.\n\n\nExample: `.ttp Hai Cantik`",
+  "plugins.attp2.ke9c63135fa": "⚠️ Please enter text!\nExample: `{p0}{p1} Hello everyone`",
+  "plugins.linesticker.ke07cb10ff4": "🎨 *ʟɪɴᴇ sᴛɪᴄᴋᴇʀ ᴘᴀᴄᴋ*\n\n> Download LINE sticker pack\n\n╭┈┈⬡「 📋 *HOW TO USE* 」\n┃ {p0}linesticker <url>\n╰┈┈┈┈┈┈┈┈⬡\n\n*HOW TO GET URL:*\n> 1. Open https://store.line.me\n> 2. Select sticker pack\n> 3. Copy URL from browser\n\n*EXAMPLE:*\n> {p1}linesticker https://store.line.me/stickershop/product/9801/en",
+  "plugins.sticker.ke6ad7b794a": "🖼️ *sᴛɪᴄᴋᴇʀ ᴍᴀᴋᴇʀ*\n\nSend/reply an image or video with caption:\n`{p0}s`\n\n*OPTIONS:*\n> `--crop` - Crop to square\n> `--resize WxH` - Resize to size\n> `--circle` - Circle shape\n> `--rounded` - Rounded corners\n\n*EXAMPLE:*\n> `{p1}s --crop`\n> `{p2}s --resize 256x256`\n> `{p3}s --circle`\n> `{p4}s --rounded`\n\n*ALBUM:*\n> Reply to a message with many photos/videos → all become stickers in 1 message",
+  "plugins.sticker.gagal_kirim": "❌ Failed to download media!",
+  "plugins.sticker.terlalu_panjang": "❌ Video is too long!\n\n> Duration: {p0} seconds\n> Maximum: 10 seconds"
 }

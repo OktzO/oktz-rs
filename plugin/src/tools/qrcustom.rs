@@ -712,8 +712,12 @@ fn qr_png(data: &[u8]) -> Option<Vec<u8>> {
 
 /// Kartu pakai saat teks kosong.
 pub(crate) fn kartu_pakai(prefix: &str) -> String {
-    format!(
-        "⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*\n\n> `{prefix}qrcustom <url/text>`\n\n*Contoh:*\n> `{prefix}qrcustom https://wa.me/628xxx`\n\n💡 Reply gambar untuk custom logo di tengah QR"
+    crate::common::i18n_tr_fill(
+        "plugins.qrcustom.kd3dcde0d3f",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

@@ -24,12 +24,13 @@ pub(crate) fn is_instagram_url(url: &str) -> bool {
 
 /// Kartu penggunaan.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "📸 *ɪɴsᴛᴀɢʀᴀᴍ ᴅᴏᴡɴʟᴏᴀᴅᴇʀ*\n\n\
-         > `{prefix}igdl <url>`\n\n\
-         *ᴄᴏɴᴛᴏʜ:*\n\
-         > `{prefix}igdl https://www.instagram.com/reel/xxx`\n\
-         > `{prefix}igdl https://www.instagram.com/p/xxx`"
+    crate::common::i18n_tr_fill(
+        "plugins.instagramdl.k6bceb2c235",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 

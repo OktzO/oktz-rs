@@ -35,17 +35,12 @@ const GAGAL_RENDER: &str = "❌ Gagal membuat preview, coba lagi beberapa saat."
 
 /// Teks bantuan —.
 fn help(panggilan: &str) -> String {
-    format!(
-        "*📸 INSTAGRAM PREVIEW CARD MAKER*\n\n\
-         Reply/kirim gambar dengan format:\n\
-         `{panggilan} nama | deskripsi | kata-kata | background(opsional)`\n\n\
-         ✦ *Opsi Background:*\n\
-         • Kosong ➔ Collage grid default\n\
-         • URL gambar ➔ `https://...`\n\
-         • Warna hex ➔ `#1e293b`\n\
-         • `blur` ➔ Blur dari foto utama\n\n\
-         *Contoh:*\n\
-         `{panggilan} kyu manusia biasa | Semangat | tips waras = punya cewe cakep | blur`"
+    crate::common::i18n_tr_fill(
+        "plugins.igpreview.k5db1804a72",
+        &[
+            ("p0", &format!("{}", panggilan)),
+            ("p1", &format!("{}", panggilan)),
+        ],
     )
 }
 

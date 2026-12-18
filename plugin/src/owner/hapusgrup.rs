@@ -4,11 +4,7 @@ use oktz_plugin_api::{Ctx, Reply, plugin};
 
 /// Kartu pakai saat tidak ada argumen dan bukan di grup, atau JID tidak valid.
 fn help() -> String {
-    "🗑️ *ʜᴀᴘᴜs ɢʀᴜᴘ*\n\n\
-     > `.hapusgrup` (di dalam grup) — Keluar dari grup ini\n\
-     > `.hapusgrup <id_grup>` — Keluar dari grup tertentu\n\n\
-     ⚠️ Bot akan keluar dari grup, bukan menghapus grup secara permanen"
-        .to_string()
+    crate::common::i18n_tr("plugins.hapusgrup.kf0892ba410")
 }
 
 /// Membersihkan JID: hanya menyimpan digit, `@`, dan titik (mirip `/[^0-9@.]/g` di versi awal).

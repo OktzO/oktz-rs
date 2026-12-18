@@ -5,13 +5,12 @@ use serde_json::Value;
 
 /// Kartu pakai, delimiter markdown-nya asterisk.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "📕 *RedNote Downloader*\n\n\
-         Download video atau foto dari XiaoHongShu (RedNote).\n\n\
-         *PENGGUNAAN:*\n\
-         > *{prefix}rednotedl <link>*\n\n\
-         *CONTOH:*\n\
-         > *{prefix}rednotedl https://www.xiaohongshu.com/xxx*"
+    crate::common::i18n_tr_fill(
+        "plugins.rednotedl.k031b681f4d",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

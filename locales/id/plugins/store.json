@@ -100,5 +100,6 @@
   "plugins.liststok.ka88c98ffe3": "📭 *Belum ada produk.*\n\nTambahkan produk terlebih dahulu: `{p0}addproduk` ➕",
   "plugins.liststok.k22e5645c28": "{p0} akun",
   "plugins.addlist.k3691e02a64": "🚫 *Akses Ditolak*\n\nUntuk menjaga keamanan data 🛡️, penambahan informasi hanya dapat dilakukan di *private chat*.\n\nSilakan chat bot secara langsung 📱, lalu ketik:\n`{PREFIX}addlist <nama>|<isi>`",
-  "plugins.addstok.kbd03865acc": "🚫 *Akses Ditolak*\n\nUntuk menjaga privasi data stok 🛡️, penambahan stok hanya dapat dilakukan di *private chat*.\n\nSilakan chat bot secara langsung 📱"
+  "plugins.addstok.kbd03865acc": "🚫 *Akses Ditolak*\n\nUntuk menjaga privasi data stok 🛡️, penambahan stok hanya dapat dilakukan di *private chat*.\n\nSilakan chat bot secara langsung 📱",
+  "plugins.done.k0985c329a7": "✅ *KONFIRMASI TRANSAKSI*\n\n📋 Format: `{p0}done <nomor_trx>`\n\n📌 *Cara penggunaan:*\n1️⃣ Reply pesan dari pembeli (yang sudah membayar 💰)\n2️⃣ Ketik `{p1}done TRX-001`\n\n🤖 Bot akan otomatis:\n• Mengirim data produk ke nomor pembeli 📤\n• Menandai transaksi sebagai selesai ✅\n• Mengirim notifikasi ke pembeli 🔔\n\n🧾 *Nomor transaksi* didapat ketika pembeli melakukan `{p2}beli <nomor_produk>`\n\n⚠️ _Pastikan Anda sudah menerima bukti pembayaran sebelum konfirmasi_ 📸"
 }

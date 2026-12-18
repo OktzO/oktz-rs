@@ -8,8 +8,7 @@ use oktz_plugin_api::{Ctx, IncomingKind, QuotedKind, Reply, plugin};
 
 /// Kartu pakai saat bukan gambar.
 pub(crate) fn help() -> String {
-    "🖼️ *ɢᴀɴᴛɪ ʀᴜʟᴇs.ᴊᴘɢ*\n\n> Kirim/reply gambar untuk mengganti\n> File: assets/image/rules.jpeg"
-        .to_string()
+    crate::common::i18n_tr("plugins.ganti-rules.jpg.kda0f228e7c")
 }
 
 /// Cek apakah pemicu atau quoted adalah image, sama urutan dengan versi awal.

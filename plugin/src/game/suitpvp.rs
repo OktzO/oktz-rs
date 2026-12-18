@@ -28,12 +28,7 @@ pub(crate) const TARGET_BUSY: &str = "❌ Orang itu sedang bermain suit dengan o
 
 /// Kartu penggunaan.
 pub(crate) fn usage() -> String {
-    String::from(
-        "✊✌️✋ *sᴜɪᴛ ᴘᴠᴘ*\n\n\
-         > Tag orang yang mau kamu tantang!\n\n\
-         *Contoh:*\n\
-         > `.suit @628xxx`",
-    )
+    crate::common::i18n_tr("plugins.suitpvp.ka2a2d54d74")
 }
 
 /// Teks tantangan.

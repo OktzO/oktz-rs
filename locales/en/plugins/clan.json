@@ -42,5 +42,8 @@
   "plugins.clanwar.k1428ba148e": "😔 Consolation per member:\n",
   "plugins.clanwar.k761ce75f6b": "🎁 Rewards per member:\n",
   "plugins.clanwar.k9cebced7d4": "⚔️ *WAR RESULT*\n\n{p0} *{p1}* vs *{p2}* {p3}\n💪 {p4} vs {p5}\n{p6}\n\n{p7} *{p8} WINS!*\n\n",
-  "plugins.clanwar.k59f5cb7483": "⚔️ *CLAN WAR*\n\n\n Challenge other clans to war!\n\n\n Example: *.clanwar clan_123456*\n\n Check ID: *.clanleaderboard*\n\n\n Requirements: Minimum 3 members per clan\n\n Cooldown: 1 hour"
+  "plugins.clanwar.k59f5cb7483": "⚔️ *CLAN WAR*\n\n\n Challenge other clans to war!\n\n\n Example: *.clanwar clan_123456*\n\n Check ID: *.clanleaderboard*\n\n\n Requirements: Minimum 3 members per clan\n\n Cooldown: 1 hour",
+  "plugins.claninvite.k335e6872d6": "📨 *CLAN INVITE*\n\nTag or reply to the user you want to invite\n\nExample: *.claninvite @user*",
+  "plugins.clanjoin.k1604aa3445": "🏰 *JOIN CLAN*\n\nEnter clan ID!\n\nExample: *.clanjoin clan_123456*\nCheck ID: *.clanleaderboard*",
+  "plugins.clankick.ke6b794aca2": "👢 *CLAN KICK*\n\nTag or reply to the member who wants to be expelled\n\nExample: *.clankick @user*"
 }

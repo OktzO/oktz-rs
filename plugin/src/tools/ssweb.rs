@@ -20,12 +20,12 @@ pub(crate) fn api_url(url: &str, mode: &str) -> String {
 
 /// Kartu pakai.
 pub(crate) fn pakai(prefix: &str) -> String {
-    format!(
-        "📸 *sᴄʀᴇᴇɴsʜᴏᴛ ᴡᴇʙ*\n\n\
-         > Screenshot halaman website\n\n\
-         > *Contoh:*\n\
-         > {prefix}ssweb https://google.com\n\
-         > {prefix}ss https://github.com --mobile"
+    crate::common::i18n_tr_fill(
+        "plugins.ssweb.kf29bde1cc4",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

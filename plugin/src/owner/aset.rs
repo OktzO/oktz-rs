@@ -70,7 +70,16 @@ pub(crate) fn pakai(judul: &str, path: &str) -> String {
 }
 
 pub(crate) fn pakai_media(judul: &str, path: &str, jenis: &str) -> String {
-    format!("{judul}\n\n> Kirim/reply {jenis} untuk mengganti\n> File: {path}")
+    let jenis = match jenis {
+        "gambar" => crate::common::i18n_tr("plugins.aset.media_gambar"),
+        "video" => crate::common::i18n_tr("plugins.aset.media_video"),
+        "audio" => crate::common::i18n_tr("plugins.aset.media_audio"),
+        other => other.to_string(),
+    };
+    crate::common::i18n_tr_fill(
+        "plugins.aset.pakai_media",
+        &[("p0", judul), ("p1", &jenis), ("p2", path)],
+    )
 }
 
 /// `m.isImage || (m.quoted && m.quoted.type === 'imageMessage')`.

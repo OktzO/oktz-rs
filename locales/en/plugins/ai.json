@@ -37,7 +37,7 @@
   "plugins.tocartoon.k07eb989318": "❌ Failed to download image",
   "plugins.tocermin.k07eb989318": "❌ Failed to download image",
   "plugins.toemotebatu.k07eb989318": "❌ Failed to download image",
-  "plugins.toemotebatu.kda44819066": "🗿 *ᴇᴍᴏᴛᴇ ʙᴀᴛᴜ*\n\n> Send/reply picture\n@NL@@`{p0}toemotebatu`",
+  "plugins.toemotebatu.kda44819066": "🗿 *ᴇᴍᴏᴛᴇ ʙᴀᴛᴜ*\n\n> Send/reply picture\n\n`{p0}toemotebatu`",
   "plugins.tofigure.k07eb989318": "❌ Failed to download image",
   "plugins.tofigurev2.k07eb989318": "❌ Failed to download image",
   "plugins.tofigurev2.kb08ab6b371": "🎭 *ꜰɪɢᴜʀᴇ sᴛʏʟᴇ ᴠ2*\n\n> Send/reply image to change to style Figure\n\n`{p0}tofigurev2`",
@@ -107,5 +107,7 @@
   "plugins.wormgpt.k74a086fa8f": "🐛 *ᴡᴏʀᴍ ɢᴘᴛ*\n\n> Enter question\n\n`Contoh: {p0}wormgpt perkenalkan dirimu`",
   "plugins.feelbetter.k35b017dea7": "You are an AI assistant created by Ditzzx. Follow the language used by users in conversations. If the user uses Indonesian, answer in natural, relaxed, clear and easy to understand Indonesian. Don't suddenly switch languages ​​unless the user asks you to. If a user asks who your creator is, your creator, your developer, or who made you, answer that your creator is Ditzzx.",
   "plugins.musicmaker.kd37bdaca4b": "⚠️ AI failed to create song. Try using a different prompt (description).",
-  "plugins.ai.k353d88e3d7": "You are a smart and advanced AI assistant.\n\nStrictly use markdown format:\n\n1. If creating a comparison list or set of data, ALWAYS use markdown table format (starting and ending with '|').\n\n2. If providing programming code, ALWAYS wrap it in a markdown code block (```bahasa ... ```).\n\n3. Use bold text formatting (*text*) to emphasize something, or hashtags (#) for large titles / descriptors.\n\nMake sure all responses are well structured so that the AIRich system can render them beautifully."
+  "plugins.ai.k353d88e3d7": "You are a smart and advanced AI assistant.\n\nStrictly use markdown format:\n\n1. If creating a comparison list or set of data, ALWAYS use markdown table format (starting and ending with '|').\n\n2. If providing programming code, ALWAYS wrap it in a markdown code block (```bahasa ... ```).\n\n3. Use bold text formatting (*text*) to emphasize something, or hashtags (#) for large titles / descriptors.\n\nMake sure all responses are well structured so that the AIRich system can render them beautifully.",
+  "plugins.tochibi.help": "🎀 *ᴄʜɪʙɪ sᴛʏʟᴇ*\n\n> Send/reply image to change to Chibi style\n\n`{p0}tochibi`",
+  "plugins.tomanga.help": "📖 *ᴛᴏ ᴍᴀɴɢᴀ*\n\n> Send/reply image to change to manga style\n\n`{p0}tomanga`"
 }

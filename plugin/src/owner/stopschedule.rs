@@ -23,21 +23,11 @@ pub(crate) const JADWAL: [(&str, &str); 6] = [
 /// Teks bantuan.
 #[cfg(test)]
 pub(crate) fn bantuan(_prefix: &str) -> String {
-    let mut out = String::from(
-        "🛑 *sᴛᴏᴘ sᴄʜᴇᴅᴜʟᴇʀ*\n\n\
-         *Usage:*\n\
-         `.stopschedule <nama>`\n\n\
-         *Available schedulers:*\n",
-    );
+    let mut out = crate::common::i18n_tr("plugins.stopschedule.help_header");
     for (nama, desc) in JADWAL {
         out.push_str(&format!("• `{nama}` - {desc}\n"));
     }
-    out.push_str(
-        "\n\
-         *Example:*\n\
-         `.stopschedule sholat`\n\
-         `.stopschedule all`",
-    );
+    out.push_str(&crate::common::i18n_tr("plugins.stopschedule.help_footer"));
     out
 }
 

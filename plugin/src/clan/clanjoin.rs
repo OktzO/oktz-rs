@@ -8,8 +8,8 @@ use crate::clan::clancreate::{
 };
 use crate::common::jid_number;
 
-pub(crate) fn help() -> &'static str {
-    "🏰 *JOIN CLAN*\n\nMasukkan ID clan!\n\nContoh: *.clanjoin clan_123456*\nCek ID: *.clanleaderboard*"
+pub(crate) fn help() -> String {
+    crate::common::i18n_tr("plugins.clanjoin.k1604aa3445")
 }
 
 pub(crate) fn welcome(

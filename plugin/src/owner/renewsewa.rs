@@ -68,8 +68,13 @@ pub(crate) fn format_duration(s: &str) -> String {
 
 /// Kartu pakai saat argumen kurang.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "📝 *PERPANJANG SEWA*\n\nFormat: *{prefix}renewsewa <link/id> <durasi>*\n\n*FORMAT DURASI:*\n• 30i = 30 menit\n• 12h = 12 jam\n• 7d = 7 hari\n• 1m = 1 bulan\n• 1y = 1 tahun\n• lifetime = Permanent\n\n*CONTOH:*\n• {prefix}renewsewa https://chat.whatsapp.com/xxx 30d\n• {prefix}renewsewa 120363xxx 1m\n\n💡 Durasi ditambahkan ke sisa waktu yang ada, bukan di-reset"
+    crate::common::i18n_tr_fill(
+        "plugins.renewsewa.kcf1145f507",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 

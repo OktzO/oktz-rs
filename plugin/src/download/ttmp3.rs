@@ -20,8 +20,12 @@ const REFERER_VIDEO: &str = "https://www.tiktok.com/";
 
 /// Pesan tanpa URL.
 pub(crate) fn bantuan(prefix: &str) -> String {
-    format!(
-        "╭┈┈⬡「 🎵 *ᴛɪᴋᴛᴏᴋ ᴅᴏᴡɴʟᴏᴀᴅ* 」\n┃ ㊗ ᴜsᴀɢᴇ: `{prefix}ttmp3 <url>`\n╰┈┈⬡\n\n> Contoh: {prefix}ttmp3 https://vt.tiktok.com/xxx"
+    crate::common::i18n_tr_fill(
+        "plugins.ttmp3.k0ef13e54d3",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

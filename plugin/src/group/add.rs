@@ -11,19 +11,16 @@ use oktz_plugin_api::{AksiPeserta, Ctx, Reply, plugin};
 
 /// Kartu pakai saat tidak ada argumen — salinan.
 fn help(prefix: &str) -> String {
-    format!(
-        "👥 *ᴀᴅᴅ ᴍᴇᴍʙᴇʀ*\n\n\
-        > Cara pakai:\n\
-        > 1. Di grup: `{prefix}add <nomor>`\n\
-        > 2. Multiple: `{prefix}add <nomor1> <nomor2> ...`\n\
-        > 3. Di private: `{prefix}add <nomor> <link_grup>`\n\n\
-        > Contoh:\n\
-        > `{prefix}add 6281234567890`\n\
-        > `{prefix}add 628123 628456 628789`\n\
-        > `{prefix}add 628123 https://chat.whatsapp.com/xxx`\n\n\
-        > Syarat:\n\
-        > - Bot harus admin di grup target\n\
-        > - Yang jalankan command harus admin"
+    crate::common::i18n_tr_fill(
+        "plugins.add.ke935224f79",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+            ("p3", &format!("{}", prefix)),
+            ("p4", &format!("{}", prefix)),
+            ("p5", &format!("{}", prefix)),
+        ],
     )
 }
 

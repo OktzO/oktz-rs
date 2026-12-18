@@ -1,6 +1,6 @@
 {
   "plugins.adventure.k83e2552be6": "☠️ *AMBUSED BY MONSTERS!!* ☠️\n\n📍 Location: *{p0}*\n\nOh sis! Your move was discovered, a group of monsters attacked continuously!\n❤️ Reduced HP: *-{p1} HP* (Remaining: {p2})\n\n",
-  "plugins.adventure.kf4c2d3e1bb": "🗡️ *SUCCESSFUL ADVENTURE!!* 🗡️\n\n📍 Location: *{p0}*\n\nWow, that's great, Sis! You managed to defeat the guard monster and found the treasure chest!\n💰 Coins: *+Rp {p1}*\n📈 EXP: *+{p2}*@NL@@\nCome back safely! Continue adventuring later, sis! 🚀✨",
+  "plugins.adventure.kf4c2d3e1bb": "🗡️ *SUCCESSFUL ADVENTURE!!* 🗡️\n\n📍 Location: *{p0}*\n\nWow, that's great, Sis! You managed to defeat the guard monster and found the treasure chest!\n💰 Coins: *+Rp {p1}*\n📈 EXP: *+{p2}*\n\nCome back safely! Continue adventuring later, sis! 🚀✨",
   "plugins.adventure.k3f0f9f78a6": "Packing the backpack and lighting the torch... Entering *{p0}*... ⚔️🗺️\nBe careful, sis, the aura is quite scary!",
   "plugins.adventure.k06a784a12e": "Oh sis, your cellphone is dying! 😭💔\n\nYou need a minimum of *30 HP* to go on an adventure so you don't die on the road.\nNow you only have *{p0} HP* left. Let's heal first! 💉✨",
   "plugins.alchemy.k90b5ae8bcf": "CLLINGGG!! POTION SUCCESSFULLY MADE! 🎉🧪\n\nYou have successfully concocted:\n📦 Item: *{p0}*\n💫 Effect: *{p1}*\n📈 Alchemy EXP: *+{p2}*\n\nDon't drink it all at once if you don't want to get a stomach ache! 😂",
@@ -23,7 +23,7 @@
   "plugins.berladang.k0751373ddc": "GREAT HARVEST SISTER! 🚜🌾\n\nCrazy, your garden is producing a lot today:\n{p0}\n💰 Total Estimated Value: *Rp {p1}*\n📈 Farmer's EXP: *+{p2}*\n⚡ Stamina: *-{p3}*\n\nYou You can sell this harvest at the market using `{p4}sellall`! 🧺✨",
   "plugins.berladang.k67a15a0eb1": "• 🌾 Paddy: *+1* (Est. IDR 100)\n",
   "plugins.berladang.k231879cd3d": "Oh sis, I have gout! 🥵\n\nTo make a hoe you need *{p0} Stamina*, your remaining stamina is *{p1}*.\nEat or rest first, okay? 🛌💤",
-  "plugins.blacksmith.k44b43d0038": "SUCCESSFUL FORGING SISTER! ⚔️🛡️\n\nCrazy, the results are really neat! This is our handmade item:\n🔨 Item: *{p0}*\n📊 Quantity: *+{p1}*\n📈 Crafting EXP: *+{p2}*@NL@@\nReady to use in a fight! 😎🔥",
+  "plugins.blacksmith.k44b43d0038": "SUCCESSFUL FORGING SISTER! ⚔️🛡️\n\nCrazy, the results are really neat! This is our handmade item:\n🔨 Item: *{p0}*\n📊 Quantity: *+{p1}*\n📈 Crafting EXP: *+{p2}*\n\nReady to use in a fight! 😎🔥",
   "plugins.blacksmith.k4d7c0d7d15": "Ting! Ting! Cshhh... 🔥🔨\nForging metal to make *{p0}*... The process will take a little time!",
   "plugins.blacksmith.kbd4dcc0dfe": "Eits, there aren't enough ingredients to forge *{p0}* here! 😭\n\nWeaknesses:\n{p1}\n\nGather it first, then come back here! 🏃💨",
   "plugins.boss.k1be5f38d01": "💀 *YAH... YOU'RE DOWN...* 💔\n\nPower *{p0}* turns out it's still too big for you, bro!\n\n*Decreased Penalty:*\n💸 Coins Dropped: *-Rp {p1}*\n❤️ HP Decreased: *-50 HP*\n\n> 💡 _Tips: Try increasing your level and improving your weapons before challenging him again, sis!_",
@@ -331,8 +331,8 @@
   "plugins.arena.kc56d578142": "\n> 💢 Opponent replies loudly: *-{p0} HP*",
   "plugins.arena.k97c95ce0d7": "> 🔥 You launch a powerful attack: *-{p0} HP*",
   "plugins.bank.kcb07a8192d": "Hello sis! Welcome to Bank RPG! 🏦✨\nWant to check your balance or do you have another need?\n\n💰 Wallet Money: *Rp {p0}*\n💳 Savings Balance: *Rp {p1}*\n\n*Bank Services:* 💁‍♀️\nSavings: `.bank deposit <jumlah>`\nCash withdrawal: `.bank withdraw <jumlah>`\n\n*(Use the word 'all' if you want to save/withdraw everything at once!)* 🚀",
-  "plugins.bank.kd5377ac696": "The money was successfully withdrawn, sis! 🏧💸\n\n✅ Withdrawal: *Rp {p0}*\n💰 Cash: *Rp {p1}*@NL@@\nDon't waste it! 🛍️✨",
-  "plugins.bank.kb8e17bca1d": "Thank you sis for saving at RPG Bank! 🏦💖\n\n✅ Successful deposit: *Rp {p0}*\n💳 Savings Balance: *Rp {p1}*@NL@@\nWe'll keep the money safe! 🔒✨",
+  "plugins.bank.kd5377ac696": "The money was successfully withdrawn, sis! 🏧💸\n\n✅ Withdrawal: *Rp {p0}*\n💰 Cash: *Rp {p1}*\n\nDon't waste it! 🛍️✨",
+  "plugins.bank.kb8e17bca1d": "Thank you sis for saving at RPG Bank! 🏦💖\n\n✅ Successful deposit: *Rp {p0}*\n💳 Savings Balance: *Rp {p1}*\n\nWe'll keep the money safe! 🔒✨",
   "plugins.blacksmith.k81ee300180": "\n💡 *Tips:* You can search for materials via `.mining` or `.hunt` you know!",
   "plugins.blacksmith.k3e05c0ea53": "\n*{p0}*\n📦 Ingredients: {p1}\n📈 EXP: +{p2}\n👉 Type: `.blacksmith {p3}`\n",
   "plugins.boss.k7e90c1b700": "> 👹 Boss goes berserk and repels: *-{p0} HP*",
@@ -368,5 +368,7 @@
   "plugins.quest.k4692b64d18": "✅ Done",
   "plugins.sellall.k0bc59189f4": "\n\n> 💵 Total: *Rp {p0}*",
   "plugins.sellall.k46570042d2": "> ... and {p0} other items\n",
-  "plugins.weekly.k038f3d67ab": "Wow, your weekly quota has run out, sis! 😂\n\nWait *{p0} days {p1} hours* again for your next weekly paycheck! 🗓️💨"
+  "plugins.weekly.k038f3d67ab": "Wow, your weekly quota has run out, sis! 😂\n\nWait *{p0} days {p1} hours* again for your next weekly paycheck! 🗓️💨",
+  "plugins.transfer.k25c251968b": "🏦 *RPG CENTRAL BANK* 🏦\n\nInter-Player Coin & Item delivery service!\n\n*Delivery Format:*\n👉 `.transfer money 10000 @user` (For Coins)\n👉 `.transfer potion 5 @user` (For Items)\n",
+  "plugins.use.k6db19ce8b1": "🎒 *ᴜsᴇ ɪᴛᴇᴍ*\n\n*📋 *ᴜsᴀɢᴇ:*\n\n> > `.use <item_name>`\n> > Check inventory: `.inventory`"
 }

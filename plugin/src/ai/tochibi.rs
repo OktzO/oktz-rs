@@ -4,13 +4,11 @@ use oktz_plugin_api::{Ctx, IncomingKind, MediaError, MediaSource, Reply, plugin}
 
 const PROMPT: &str = "Transform into chibi style, big head and small body proportions, cute expression, big sparkling eyes, smooth shading, soft lighting, highly detailed, high quality";
 
-const HELP: &str =
-    "🎀 *ᴄʜɪʙɪ sᴛʏʟᴇ*\n\n> Kirim/reply gambar untuk diubah ke style Chibi\n\n`{prefix}tochibi`";
 const GAGAL_DOWNLOAD: &str = "❌ Gagal mendownload gambar";
 
 /// Kartu pakai — memakai `${m.prefix}`.
 fn help(prefix: &str) -> String {
-    HELP.replace("{prefix}", prefix)
+    crate::common::i18n_tr_fill("plugins.tochibi.help", &[("p0", prefix)])
 }
 
 /// Unduh gambar dari quoted atau pesan pemicu. `None` = tidak ada gambar sama sekali

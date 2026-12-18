@@ -21,5 +21,6 @@
   "plugins.notiftidur.kdf44d93ee0": "\n> 💡 _Notifications will be sent to this chat every day_",
   "plugins.notiftidur.kdd749a7501": "> 🕐 *{p0}* WIB\n",
   "plugins.notiftidur.kcbb407d9a7": "{p0}\n\n⏰ *{p1}*\n",
-  "plugins.notiftidur.kec1336b8f1": "⏰ *Schedule:* {p0}"
+  "plugins.notiftidur.kec1336b8f1": "⏰ *Schedule:* {p0}",
+  "plugins.inspect.k2db9ff69f5": "🔍 *ɪɴsᴘᴇᴄᴛ*\n\n> Check group or channel info via link\n\n*EXAMPLE:*\n> `{p0}inspect https://chat.whatsapp.com/xxx`\n> `{p1}inspect https://whatsapp.com/channel/xxx`"
 }

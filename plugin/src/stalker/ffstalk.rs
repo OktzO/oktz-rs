@@ -16,10 +16,7 @@ const API: &str = "https://api.nexray.eu.cc/stalker/freefire";
 
 /// `❌ *Waduh, ID Free Fire-nya belum dimasukkan!*...`.
 fn help() -> String {
-    "❌ *Waduh, ID Free Fire-nya belum dimasukkan!*\n\n\
-     Kamu harus mengetikkan UID pemain Free Fire yang ingin di-stalk. \n\n\
-     Contoh: `.ffstalk 470699855`"
-        .to_string()
+    crate::common::i18n_tr("plugins.ffstalk.kc272ee730d")
 }
 
 /// `⚠️ *Pencarian Gagal!*\n\nID *{uid}* tidak ditemukan atau API sedang bermasalah...`.

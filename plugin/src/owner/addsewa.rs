@@ -211,23 +211,13 @@ fn try_join(ctx: &Ctx, invite_code: Option<&String>) -> (bool, String) {
 
 /// Panduan lengkap.
 fn panduan(prefix: &str) -> String {
-    format!(
-        "📝 *TAMBAH SEWA*\n\n\
-         Format: *{prefix}addsewa <link/id> <durasi>*\n\n\
-         *FORMAT DURASI:*\n\
-         • 30i = 30 menit\n\
-         • 12h = 12 jam\n\
-         • 7d = 7 hari\n\
-         • 1m = 1 bulan (30 hari)\n\
-         • 1y = 1 tahun\n\
-         • lifetime = Permanent\n\n\
-         *INPUT GRUP:*\n\
-         • Link: https://chat.whatsapp.com/xxx\n\
-         • ID: 120363xxx@g.us\n\n\
-         *CONTOH:*\n\
-         • {prefix}addsewa https://chat.whatsapp.com/xxx 30d\n\
-         • {prefix}addsewa 120363xxx 1m\n\n\
-         💡 Jika pakai link, bot akan otomatis join ke grup tersebut!"
+    crate::common::i18n_tr_fill(
+        "plugins.addsewa.k0a735289c8",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 

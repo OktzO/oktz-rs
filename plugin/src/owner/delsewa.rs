@@ -8,14 +8,14 @@ const SEWA_KEY: &str = "sewa";
 
 /// Teks bantuan.
 pub(crate) fn bantuan(prefix: &str) -> String {
-    format!(
-        "📝 *HAPUS SEWA*\n\n\
-         Dari private: *{prefix}delsewa <link/id>*\n\
-         Dari grup: ketik *{prefix}delsewa* langsung di grup\n\n\
-         Contoh:\n\
-         • {prefix}delsewa https://chat.whatsapp.com/xxx\n\
-         • {prefix}delsewa 120363xxx\n\n\
-         ⚠️ Jika sewabot aktif, bot akan otomatis keluar dari grup yang dihapus"
+    crate::common::i18n_tr_fill(
+        "plugins.delsewa.k650be5a257",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+            ("p3", &format!("{}", prefix)),
+        ],
     )
 }
 

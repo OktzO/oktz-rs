@@ -35,16 +35,19 @@ pub(crate) struct Aset {
 
 /// Kartu "pakai" — `m.reply(...)` saat bukan media yang benar.
 pub(crate) fn pakai(a: &Aset) -> String {
-    format!(
-        "{} *{}*\n\n> Kirim/reply {} untuk mengganti\n> File: {}",
-        a.emoji_judul,
-        a.judul,
-        if a.jenis == Jenis::Gambar {
-            "gambar"
-        } else {
-            "video"
-        },
-        a.file_tampil
+    let jenis = if a.jenis == Jenis::Gambar {
+        crate::common::i18n_tr("plugins.ganti_gambar.media_gambar")
+    } else {
+        crate::common::i18n_tr("plugins.ganti_gambar.media_video")
+    };
+    crate::common::i18n_tr_fill(
+        "plugins.ganti_gambar.pakai",
+        &[
+            ("p0", a.emoji_judul),
+            ("p1", a.judul),
+            ("p2", &jenis),
+            ("p3", a.file_tampil),
+        ],
     )
 }
 

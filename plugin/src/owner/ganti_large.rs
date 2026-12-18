@@ -10,10 +10,7 @@ pub(crate) const TARGET: [&str; 3] = ["foto.jpeg", "v8.jpeg", "v10.jpeg"];
 
 /// Kartu pakai / penolakan bukan gambar.
 pub(crate) fn pakai() -> String {
-    "🖼️ *ɢᴀɴᴛɪ ʟᴀʀɢᴇ.ᴊᴘɢ*\n\n\
-     > Kirim/reply gambar untuk mengganti kumpulan foto besar (foto.jpeg, v8.jpeg, v10.jpeg) sekaligus.\n\
-     > Pastikan rasio gambar sesuai dengan yang diinginkan."
-        .to_string()
+    crate::common::i18n_tr("plugins.ganti-large.jpg.k019850b34e")
 }
 
 /// `isImage`.

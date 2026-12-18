@@ -71,5 +71,6 @@
   "plugins.wastalk.k8d2bcfb79b": "{p0}, {p1} {p2} {p3} at {p4}.{p5}",
   "plugins.ytstalk.kf464154648": "📺 *ʏᴏᴜᴛᴜʙᴇ sᴛᴀʟᴋ*\n\n👤 *Name:* {p0}\n🔗 *Username:* @{p1}\n✅ *Verified:* {p2}\n\n👥 *Subscribers:* {p3}\n🎬 *Total Videos:* {p4}\n\n📝 *Description:*\n{p5}\n\n🔗 {p6}",
   "plugins.ytstalk.ke1a1b52025": "📺 *ʏᴏᴜᴛᴜʙᴇ sᴛᴀʟᴋ*\n\n> Enter username YouTube\n\n`Contoh: {p0}ytstalk mrbeast`",
-  "plugins.pintereststalk.k8ccf28e862": "❌ *Wow, the Pinterest username hasn't been entered!*\n\nYou have to type the Pinterest username you want to stalk. \n\nExample: `.pintereststalk dims`"
+  "plugins.pintereststalk.k8ccf28e862": "❌ *Wow, the Pinterest username hasn't been entered!*\n\nYou have to type the Pinterest username you want to stalk. \n\nExample: `.pintereststalk dims`",
+  "plugins.ffstalk.kc272ee730d": "❌ *Wow, the Free Fire ID hasn't been entered yet!*\n\nYou have to type in the UID of the Free Fire player you want to stalk. \n\nExample: `.ffstalk 470699855`"
 }

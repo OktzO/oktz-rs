@@ -45,7 +45,7 @@
   "plugins.apkmod.ke930228a4c": "❌ No results found for: `{p0}`",
   "plugins.apkmod.kf0d3dac9c2": "📱 *ᴀᴘᴋ ᴍᴏᴅ sᴇᴀʀᴄʜ*\n\n> Search Premium MOD APK\n\n> Example:\n`{p0}apkmod vpn`",
   "plugins.applemusic.kd16c2c9bbe": "❌ No results found for: {p0}",
-  "plugins.applemusic.k2ca6b16c02": "⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*\n\n> `{p0}applemusic <query>`\n@NL@@> Example:\n> `{p1}applemusic Best Friend`",
+  "plugins.applemusic.k2ca6b16c02": "⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*\n\n> `{p0}applemusic <query>`\n\n> Example:\n> `{p1}applemusic Best Friend`",
   "plugins.bingimage.kd96b81811d": "❌ *No results found for:* {p0}",
   "plugins.bingimage.k8a8cacb726": "❌ *Enter search keywords!*\n\n> Example: {p0}searchimage rem",
   "plugins.carigrup.kccc79e93a1": "📊 Total: *{p0}* groups found\n",
@@ -125,7 +125,7 @@
   "plugins.npm.kb19c02e79d": "> 🔗 {p0}\n",
   "plugins.npm.k3178b3be09": "> 📝 {p0}{p1}\n",
   "plugins.npm.k8579ddc942": "> 📌 v{p0}\n",
-  "plugins.npm.k322f5104aa": "⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*\n\n> `{p0}npm <query>`\n@NL@@> Example:\n> `{p1}npm axios`",
+  "plugins.npm.k322f5104aa": "⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*\n\n> `{p0}npm <query>`\n\n> Example:\n> `{p1}npm axios`",
   "plugins.pap.kf46960d079": "❌ Wow, pap {p0} is empty now. Try again later.",
   "plugins.pap.k19c1a00eb7": "❌ Select one of the available pap types: `cewe`, `cowo`, or `femboy`.\n\nExample: `.pap cewe`",
   "plugins.pddikti.kaebbc43b84": "PDDIKTI HTTP {p0}: {p1}",
@@ -231,5 +231,8 @@
   "plugins.ptvsearch.k159915def2": "╭┈┈⬡「 🎵 *ᴛɪᴋᴛᴏᴋ sᴇᴀʀᴄʜ* 」\n┃\n┃ ㊗ ᴜsᴀɢᴇ: `{p0}ptvsearch <query>`\n┃\n╰┈┈⬡\n\n> `Contoh: {p1}ptvsearch anime`",
   "plugins.ttsearch.k0335ffdf78": "╭┈┈⬡「 🎵 *ᴛɪᴋᴛᴏᴋ sᴇᴀʀᴄʜ* 」\n┃\n㊗ ᴅsᴀɢᴇ: `{p0}ttsearch <query>`\n┃\n╰┈┈⬡\n\n> `Contoh: {p1}ttsearch anime`",
   "plugins.wikipedia.ke05b0eb00b": "{p0}/w/api.php?action=query&list=search&srsearch={p1}&srlimit={p2}&format=json&origin=*",
-  "plugins.advance-comparation.k5e4ebafa42": "Type the name of the device you want to search for!\nExample: .compare-device phone samsung s24"
+  "plugins.advance-comparation.k5e4ebafa42": "Type the name of the device you want to search for!\nExample: .compare-device phone samsung s24",
+  "plugins.pin.kf5d97effa6": "🔍 *ᴘɪɴᴛᴇʀᴇsᴛ sᴇᴀʀᴄʜ*\n\n> Example:\n`{p0}pin Zhao Lusi`",
+  "plugins.resep.kda51637111": "🍳 *RECIPE SEARCH*\n\nType the name of the food you want to search for the recipe for.\n*Example:* {p0}Fried Rice recipe",
+  "plugins.wikipedia.ka855a939a5": "❌ Enter the Wikipedia search keyword.\n\nExample: `.wikipedia Indonesia`"
 }

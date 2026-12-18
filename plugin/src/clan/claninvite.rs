@@ -14,8 +14,8 @@ use crate::clan::clancreate::{
 };
 use crate::common::jid_number;
 
-pub(crate) fn help() -> &'static str {
-    "📨 *CLAN INVITE*\n\nTag atau reply user yang mau diundang\n\nContoh: *.claninvite @user*"
+pub(crate) fn help() -> String {
+    crate::common::i18n_tr("plugins.claninvite.k335e6872d6")
 }
 
 pub(crate) fn full() -> String {

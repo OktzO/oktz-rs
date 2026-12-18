@@ -23,15 +23,12 @@ const VALID_ZODIACS: [&str; 12] = [
 ];
 
 fn help(prefix: &str) -> String {
-    format!(
-        "⭐ *ᴢᴏᴅɪᴀᴋ*\n\n> Masukkan nama zodiak:\n\n{}\n\n`Contoh: {}zodiak aries`",
-        VALID_ZODIACS
-            .iter()
-            .map(|z| format!("• {z}"))
-            .collect::<Vec<_>>()
-            .join("\n"),
-        prefix
-    )
+    let daftar = VALID_ZODIACS
+        .iter()
+        .map(|z| format!("• {z}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    crate::common::i18n_tr_fill("plugins.zodiak.help", &[("p0", &daftar), ("p1", prefix)])
 }
 
 fn render(zodiac: &str, r: &Value) -> String {
