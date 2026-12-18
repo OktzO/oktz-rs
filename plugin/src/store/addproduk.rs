@@ -69,13 +69,7 @@ pub(crate) fn kartu_pakai(prefix: &str) -> String {
 )]
 pub fn addproduk(ctx: Ctx) -> Reply {
     if ctx.is_group {
-        return Reply::text(format!(
-            "🚫 *Akses Ditolak*\n\n\
-             Untuk menjaga privasi dan keamanan data produk 🛡️, penambahan produk hanya dapat dilakukan di *private chat*.\n\n\
-             Silakan chat bot secara langsung 📱, lalu ketik:\n\
-             `{p}addproduk <nama>|<harga>|<tipe>|<stok>|<deskripsi>`",
-            p = ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.addproduk.ka41a60cb2c", &[("p0", &format!("{}", ctx.prefix))]));
     }
 
     let text = ctx.text.trim().to_string();
@@ -191,60 +185,39 @@ pub fn addproduk(ctx: Ctx) -> Reply {
         "Fisik"
     };
 
-    let mut reply = String::from("✅ *PRODUK DITAMBAHKAN*\n\n");
-    reply.push_str(&format!(
-        "🏷️ Nama: *{}*\n",
-        new_product["name"].as_str().unwrap_or("")
-    ));
-    reply.push_str(&format!("💰 Harga: *Rp {}*\n", ribuan(price)));
+    let mut reply = ctx.tr("plugins.addproduk.k8cfdca3999").to_string();
+    reply.push_str(&ctx.tr_fill("plugins.addproduk.kb33ebfc756", &[("p0", &format!("{}", new_product["name"].as_str().unwrap_or("")))]));
+    reply.push_str(&ctx.tr_fill("plugins.addproduk.k1dd41c2cd8", &[("p0", &format!("{}", ribuan(price)))]));
     reply.push_str(&format!("{type_icon} Tipe: *{type_label}*\n"));
-    reply.push_str(&format!(
-        "📊 Stok: *{}*\n",
-        if stock == -1 {
+    reply.push_str(&ctx.tr_fill("plugins.addproduk.kadd324d413", &[("p0", &format!("{}", if stock == -1 {
             "Unlimited ♾️".to_string()
         } else {
             stock.to_string()
-        }
-    ));
+        }))]));
     let desc = new_product["description"].as_str().unwrap_or("");
     if !desc.is_empty() {
-        reply.push_str(&format!("📝 Deskripsi: _{desc}_\n"));
+        reply.push_str(&ctx.tr_fill("plugins.addproduk.k3262934b8f", &[("p0", &format!("{}", desc))]));
     }
     if image_url.is_some() {
-        reply.push_str("🖼️ Thumbnail: ✅ Gambar\n");
+        reply.push_str(&*ctx.tr("plugins.addproduk.kfa33c7532c"));
     }
     if video_url.is_some() {
-        reply.push_str("🎬 Thumbnail: ✅ Video\n");
+        reply.push_str(&*ctx.tr("plugins.addproduk.kbb7522bc03"));
     }
     if let Some(warning) = &upload_warning {
         reply.push_str(&format!("\n{warning}\n"));
     } else if image_url.is_none() && video_url.is_none() {
-        reply.push_str("🖼️ Thumbnail: *tidak ada*\n");
+        reply.push_str(&*ctx.tr("plugins.addproduk.kb95be7c034"));
     }
-    reply.push_str("\n📌 *Langkah Selanjutnya:*\n");
+    reply.push_str(&*ctx.tr("plugins.addproduk.ka27b28ca09"));
     if tipe == "digital" {
-        reply.push_str(&format!(
-            "1️⃣ Tambahkan data akun/key: `{p}addstok {}|<detail>`\n",
-            products.len(),
-            p = ctx.prefix
-        ));
-        reply.push_str(&format!(
-            "2️⃣ Atau import dari file .txt: `{p}addstok {}` (reply file 📄)\n",
-            products.len(),
-            p = ctx.prefix
-        ));
+        reply.push_str(&ctx.tr_fill("plugins.addproduk.k8d0be9c688", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", products.len()))]));
+        reply.push_str(&ctx.tr_fill("plugins.addproduk.k59f0a5aac4", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", products.len()))]));
     } else {
-        reply.push_str(&format!("1️⃣ Stok sudah diatur otomatis ({stock} pcs) 📦\n"));
-        reply.push_str(&format!(
-            "2️⃣ Tambah stok: `{p}editproduk {} stok <jumlah>`\n",
-            products.len(),
-            p = ctx.prefix
-        ));
+        reply.push_str(&ctx.tr_fill("plugins.addproduk.k74bdc46edb", &[("p0", &format!("{}", stock))]));
+        reply.push_str(&ctx.tr_fill("plugins.addproduk.kcc95efd6e3", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", products.len()))]));
     }
-    reply.push_str(&format!(
-        "3️⃣ Lihat produk: `{p}listproduk` 🛍️\n\n_Produk ini akan terlihat oleh pelanggan melalui `{p}listproduk`_ 🎉",
-        p = ctx.prefix
-    ));
+    reply.push_str(&ctx.tr_fill("plugins.addproduk.k6df4a373a3", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.prefix))]));
 
     Reply::text(reply)
         .mutating(vec![Mutation::SetSetting {

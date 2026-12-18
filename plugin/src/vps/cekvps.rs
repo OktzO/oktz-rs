@@ -132,10 +132,7 @@ pub fn cekvps(ctx: Ctx) -> Reply {
     }
     let droplet_id = ctx.text.trim();
     if droplet_id.is_empty() {
-        return Reply::text(format!(
-            "⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*\n\n> `{}cekvps <droplet_id>`",
-            ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.cekvps.kb3a8c9aba2", &[("p0", &format!("{}", ctx.prefix))]));
     }
 
     let url = format!("https://api.digitalocean.com/v2/droplets/{droplet_id}");

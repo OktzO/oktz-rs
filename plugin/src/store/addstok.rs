@@ -109,12 +109,7 @@ fn add_physical(ctx: &Ctx, idx: usize, add: i64) -> Reply {
     next[idx]["stock"] = serde_json::json!(total);
     let with_pipe = ctx.text.contains('|');
     let text = if with_pipe {
-        format!(
-            "📦 *STOK FISIK DITAMBAHKAN*\n\n\
-             🏷️ Produk: *{name}*\n\
-             ➕ Ditambahkan: *{add} pcs*\n\
-             📊 Total stok: *{total} pcs*"
-        )
+        ctx.tr_fill("plugins.addstok.k512685c070", &[("p0", &format!("{}", name)), ("p1", &format!("{}", add)), ("p2", &format!("{}", total))])
     } else {
         physical_added(&ctx.prefix, idx as i64 + 1, name, add, total)
     };
@@ -163,15 +158,7 @@ pub fn addstok(ctx: Ctx) -> Reply {
 
         if is_fisik(&products[idx]) {
             let Some(add) = parse_int(&detail).filter(|n| *n > 0) else {
-                return Reply::text(format!(
-                    "📦 *Produk ini bertipe Fisik*\n\n\
-                     Gunakan format: `{}addstok {} <jumlah>`\n\n\
-                     📝 Contoh: `{}addstok {} 8` — Tambah 8 pcs",
-                    ctx.prefix,
-                    product_no + 1,
-                    ctx.prefix,
-                    product_no + 1
-                ));
+                return Reply::text(ctx.tr_fill("plugins.addstok.kf6eee47491", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", product_no + 1)), ("p2", &format!("{}", ctx.prefix)), ("p3", &format!("{}", product_no + 1))]));
             };
             return add_physical(&ctx, idx, add);
         }
@@ -187,10 +174,7 @@ pub fn addstok(ctx: Ctx) -> Reply {
                 .get("name")
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
-            return Reply::text(format!(
-                "⚠️ *Data stok sudah ada.*\n\n\
-                 Item dengan detail yang sama sudah terdaftar di produk *{name}* 🔑"
-            ));
+            return Reply::text(ctx.tr_fill("plugins.addstok.k8f6c17c651", &[("p0", &format!("{}", name))]));
         }
 
         let mut next = products.to_vec();

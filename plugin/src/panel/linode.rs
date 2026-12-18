@@ -216,10 +216,7 @@ fn kerjakan(ctx: &Ctx, token: &str) -> Result<Reply, ()> {
 /// Cabang create `linode2gb`..`linode16gb`.
 fn buat_linode(ctx: &Ctx, token: &str, spec: &Spec) -> Result<Reply, ()> {
     let Some(label) = ctx.args.first() else {
-        return Ok(Reply::text(format!(
-            "❌ Masukkan label untuk VPS!\n\nContoh: {}{} myserver",
-            ctx.prefix, spec.command
-        )));
+        return Ok(Reply::text(ctx.tr_fill("plugins.linode2gb.k1443020d5c", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", spec.command))])));
     };
     let label = label.clone();
 
@@ -251,7 +248,7 @@ fn buat_linode(ctx: &Ctx, token: &str, spec: &Spec) -> Result<Reply, ()> {
     }
     let linode_id = js_str(data.get("id"));
 
-    let tunggu = Reply::text("🕕 Linode sedang dibuat...");
+    let tunggu = Reply::text(ctx.tr("plugins.linode2gb.k116818fee5").to_string());
     let mut ip = "Pending".to_string();
     for _ in 0..30 {
         let req = headers(
@@ -274,16 +271,7 @@ fn buat_linode(ctx: &Ctx, token: &str, spec: &Spec) -> Result<Reply, ()> {
         std::thread::sleep(std::time::Duration::from_secs(2));
     }
 
-    let msg = format!(
-        "✅ *ʟɪɴᴏᴅᴇ {} ʙᴇʀʜᴀsɪʟ ᴅɪʙᴜᴀᴛ*\n\n\
-         > 🆔 ID: `{linode_id}`\n\
-         > 🏷️ Label: `{label}`\n\
-         > 🌐 IP: `{ip}`\n\
-         > 🔑 Password: `{root_pass}`\n\
-         > 💾 RAM: {}\n\
-         > 📍 Region: ap-south",
-        spec.label, spec.ram,
-    );
+    let msg = ctx.tr_fill("plugins.linode2gb.k55176cafd0", &[("p0", &format!("{}", spec.label)), ("p1", &format!("{}", linode_id)), ("p2", &format!("{}", label)), ("p3", &format!("{}", ip)), ("p4", &format!("{}", root_pass)), ("p5", &format!("{}", spec.ram))]);
 
     // Urutan versi awal: react 🚀 → reply 🕕 → (tunggu) → reply final → react ✅.
     Ok(Reply::sequence(vec![
@@ -312,7 +300,7 @@ fn listlinode(ctx: &Ctx, token: &str) -> Result<Reply, ()> {
         .map(|a| a.is_empty())
         .unwrap_or(true);
     if kosong {
-        return Ok(Reply::text("📋 *ᴅᴀғᴛᴀʀ ʟɪɴᴏᴅᴇ*\n\n> Tidak ada VPS aktif."));
+        return Ok(Reply::text(ctx.tr("plugins.linode2gb.kdbc6076d14").to_string()));
     }
 
     let mut msg = String::from("📋 *ᴅᴀғᴛᴀʀ ʟɪɴᴏᴅᴇ ᴠᴘs*\n\n");
@@ -327,7 +315,7 @@ fn listlinode(ctx: &Ctx, token: &str) -> Result<Reply, ()> {
         msg.push_str(&format!("*{}. {}*\n", i + 1, js_str(l.get("label"))));
         msg.push_str(&format!("> ID: `{}`\n", js_str(l.get("id"))));
         msg.push_str(&format!("> IP: `{}`\n", ipv4_pertama(l)));
-        msg.push_str(&format!("> Status: {}\n\n", js_str(l.get("status"))));
+        msg.push_str(&ctx.tr_fill("plugins.linode2gb.k402ab6f3d1", &[("p0", &format!("{}", js_str(l.get("status"))))]));
     }
     // `m.reply(msg.trim())` — trim sebelum kirim.
     Ok(Reply::sequence(vec![
@@ -357,7 +345,7 @@ fn aksi_id(ctx: &Ctx, token: &str, aksi: &str, emoji: &str, sukses: &str) -> Res
     }
     Ok(Reply::sequence(vec![
         Reply::reaction(emoji),
-        Reply::text(format!("✅ Linode ID `{id}` {sukses}")),
+        Reply::text(ctx.tr_fill("plugins.linode2gb.k07d75f5324", &[("p0", &format!("{}", id)), ("p1", &format!("{}", sukses))])),
         Reply::reaction("✅"),
     ]))
 }
@@ -395,9 +383,7 @@ fn rebuild(ctx: &Ctx, token: &str) -> Result<Reply, ()> {
     }
     Ok(Reply::sequence(vec![
         Reply::reaction("🔧"),
-        Reply::text(format!(
-            "✅ Linode ID `{id}` berhasil di-rebuild!\n\n> 🔑 Password baru: `{root_pass}`\n> 🖼️ Image: {image}"
-        )),
+        Reply::text(ctx.tr_fill("plugins.linode2gb.kffaee56ee4", &[("p0", &format!("{}", id)), ("p1", &format!("{}", root_pass)), ("p2", &format!("{}", image))])),
         Reply::reaction("✅"),
     ]))
 }
@@ -422,7 +408,7 @@ fn delinode(ctx: &Ctx, token: &str) -> Result<Reply, ()> {
     }
     Ok(Reply::sequence(vec![
         Reply::reaction("🗑️"),
-        Reply::text(format!("✅ Linode ID `{id}` berhasil dihapus!")),
+        Reply::text(ctx.tr_fill("plugins.linode2gb.k62221dc130", &[("p0", &format!("{}", id))])),
         Reply::reaction("✅"),
     ]))
 }
@@ -442,11 +428,7 @@ fn saldo(ctx: &Ctx, token: &str) -> Result<Reply, ()> {
         .get("credit_remaining")
         .and_then(Value::as_f64)
         .unwrap_or(0.0);
-    let msg = format!(
-        "💰 *sᴀʟᴅᴏ ᴀᴋᴜɴ ʟɪɴᴏᴅᴇ*\n\n> 💵 Balance: ${:.2}\n> 🎁 Credit: ${:.2}",
-        koin / 100.0,
-        kredit / 100.0
-    );
+    let msg = ctx.tr_fill("plugins.linode2gb.k0f3007a199", &[("p0", &format!("{:.2}", koin / 100.0)), ("p1", &format!("{:.2}", kredit / 100.0))]);
     Ok(Reply::sequence(vec![
         Reply::reaction("💰"),
         Reply::text(msg),
@@ -472,7 +454,7 @@ fn sisalinode(ctx: &Ctx, token: &str) -> Result<Reply, ()> {
         .unwrap_or(0);
     Ok(Reply::sequence(vec![
         Reply::reaction("📊"),
-        Reply::text(format!("📊 *ᴛᴏᴛᴀʟ ʟɪɴᴏᴅᴇ ᴀᴋᴛɪғ*\n\n> {total} VPS")),
+        Reply::text(ctx.tr_fill("plugins.linode2gb.k0990f8d727", &[("p0", &format!("{}", total))])),
         Reply::reaction("✅"),
     ]))
 }
@@ -499,21 +481,7 @@ fn cekvpslinode(ctx: &Ctx, token: &str) -> Result<Reply, ()> {
         let s = js_str(l.get("ipv4"));
         if s.is_empty() { "-".to_string() } else { s }
     };
-    let msg = format!(
-        "🔍 *ᴅᴇᴛᴀɪʟ ʟɪɴᴏᴅᴇ*\n\n\
-         > 🆔 ID: `{}`\n\
-         > 🏷️ Label: `{}`\n\
-         > 📊 Status: {}\n\
-         > 📍 Region: {}\n\
-         > 💾 Type: {}\n\
-         > 🌐 IP: `{}`",
-        js_str(l.get("id")),
-        js_str(l.get("label")),
-        js_str(l.get("status")),
-        js_str(l.get("region")),
-        js_str(l.get("type")),
-        ip,
-    );
+    let msg = ctx.tr_fill("plugins.linode2gb.k627432e8aa", &[("p0", &format!("{}", js_str(l.get("id")))), ("p1", &format!("{}", js_str(l.get("label")))), ("p2", &format!("{}", js_str(l.get("status")))), ("p3", &format!("{}", js_str(l.get("region")))), ("p4", &format!("{}", js_str(l.get("type")))), ("p5", &format!("{}", ip))]);
     Ok(Reply::sequence(vec![
         Reply::reaction("🔍"),
         Reply::text(msg),

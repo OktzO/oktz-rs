@@ -100,7 +100,7 @@ pub fn listvps(ctx: Ctx) -> Reply {
     if droplets.is_empty() {
         return Reply::sequence(vec![
             progres,
-            Reply::text("📋 *ʟɪsᴛ ᴠᴘs*\n\n> Tidak ada VPS yang tersedia."),
+            Reply::text(ctx.tr("plugins.listvps.k2942cfb922").to_string()),
         ]);
     }
 

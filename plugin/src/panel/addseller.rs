@@ -143,9 +143,7 @@ pub fn addseller(ctx: Ctx) -> Reply {
     let Some(target) = target_user else {
         let cmd = ctx.command.as_str();
         let prefix = ctx.prefix.as_str();
-        return Reply::text(format!(
-            "⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*\n\n> `{prefix}{cmd} @user`\n> `{prefix}{cmd} 628xxx`\n> Reply pesan user"
-        ));
+        return Reply::text(ctx.tr_fill("plugins.addseller.k6623ad9df1", &[("p0", &format!("{}", prefix)), ("p1", &format!("{}", cmd)), ("p2", &format!("{}", prefix)), ("p3", &format!("{}", cmd))]));
     };
 
     if is_add {
@@ -179,7 +177,7 @@ fn cmd_list(data: &Value) -> Reply {
 /// `isAdd`.
 fn cmd_add(ctx: &Ctx, data: &Value, target: &str) -> Reply {
     if sudah_seller(data, target) {
-        return Reply::text(format!("❌ `{target}` sudah menjadi seller."));
+        return Reply::text(ctx.tr_fill("plugins.addseller.kb7db76dfac", &[("p0", &format!("{}", target))]));
     }
 
     let mut data = data.clone();
@@ -208,25 +206,16 @@ fn cmd_add(ctx: &Ctx, data: &Value, target: &str) -> Reply {
     }
 
     if !simpan_legacy(ctx, &data) {
-        return Reply::text("❌ Gagal menyimpan ke database");
+        return Reply::text(ctx.tr("plugins.addseller.kc79b135d66").to_string());
     }
 
-    balas_dengan_reaksi(format!(
-        "✅ *sᴇʟʟᴇʀ ᴅɪᴛᴀᴍʙᴀʜᴋᴀɴ*\n\n\
-         ╭┈┈⬡「 📋 *ᴅᴇᴛᴀɪʟ* 」\n\
-         ┃ 📱 ɴᴏᴍᴏʀ: `{target}`\n\
-         ┃ 🏷️ sᴛᴀᴛᴜs: `Seller/Reseller`\n\
-         ┃ 🔓 ᴀᴋsᴇs: `Create Server (1gb-10gb v1-v3)`\n\
-         ┃ 📊 ᴛᴏᴛᴀʟ: `{}` seller\n\
-         ╰┈┈⬡{role_changed}",
-        sellers.len()
-    ))
+    balas_dengan_reaksi(ctx.tr_fill("plugins.addseller.kc649c061ce", &[("p0", &format!("{}", target)), ("p1", &format!("{}", sellers.len())), ("p2", &format!("{}", role_changed))]))
 }
 
 /// `isDel`.
 fn cmd_del(ctx: &Ctx, data: &Value, target: &str) -> Reply {
     if !sudah_seller(data, target) {
-        return Reply::text(format!("❌ `{target}` bukan seller."));
+        return Reply::text(ctx.tr_fill("plugins.addseller.kd57a880c3a", &[("p0", &format!("{}", target))]));
     }
 
     let mut data = data.clone();
@@ -242,13 +231,10 @@ fn cmd_del(ctx: &Ctx, data: &Value, target: &str) -> Reply {
     }
 
     if !simpan_legacy(ctx, &data) {
-        return Reply::text("❌ Gagal menyimpan ke database");
+        return Reply::text(ctx.tr("plugins.addseller.kc79b135d66").to_string());
     }
 
-    balas_dengan_reaksi(format!(
-        "✅ *sᴇʟʟᴇʀ ᴅɪʜᴀᴘᴜs*\n\n> Nomor: `{target}`\n> Total: *{}* seller",
-        sisa.len()
-    ))
+    balas_dengan_reaksi(ctx.tr_fill("plugins.addseller.kd9cba0ad5f", &[("p0", &format!("{}", target)), ("p1", &format!("{}", sisa.len()))]))
 }
 
 #[cfg(test)]

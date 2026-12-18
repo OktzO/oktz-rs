@@ -35,14 +35,11 @@ pub fn delvps(ctx: Ctx) -> Reply {
 
     let droplet_id = ctx.text.trim();
     if droplet_id.is_empty() {
-        return Reply::text(format!(
-            "⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*\n\n> `{}delvps <droplet_id>`\n\n> Gunakan `{}listvps` untuk melihat ID",
-            ctx.prefix, ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.delvps.k548ea36f7f", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.prefix))]));
     }
 
     // `await m.reply('🗑️ *ᴍᴇɴɢʜᴀᴘᴜs ᴠᴘs...*\n\n> ID: `...`')`.
-    let progres = Reply::text(format!("🗑️ *ᴍᴇɴɢʜᴀᴘᴜs ᴠᴘs...*\n\n> ID: `{droplet_id}`"));
+    let progres = Reply::text(ctx.tr_fill("plugins.delvps.k7504ac8aec", &[("p0", &format!("{}", droplet_id))]));
 
     let url = format!("https://api.digitalocean.com/v2/droplets/{droplet_id}");
     let call = oktz_plugin_api::HttpCall::new(oktz_plugin_api::HttpMethod::Delete, url)
@@ -53,7 +50,7 @@ pub fn delvps(ctx: Ctx) -> Reply {
 
     Reply::sequence(vec![
         progres,
-        Reply::text(format!("✅ *ᴠᴘs ʙᴇʀʜᴀsɪʟ ᴅɪʜᴀᴘᴜs*\n\n> ID: `{droplet_id}`"))
+        Reply::text(ctx.tr_fill("plugins.delvps.k847fd0cc8f", &[("p0", &format!("{}", droplet_id))]))
             .with_reaction("✅"),
     ])
 }

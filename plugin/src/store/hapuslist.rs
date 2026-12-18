@@ -61,9 +61,7 @@ pub fn hapuslist(ctx: Ctx) -> Reply {
         .to_string();
 
     // versi awal: `await m.react('✅')` lalu `m.reply(...)`.
-    Reply::text(format!(
-        "🗑️ *INFORMASI DIHAPUS*\n\n🏷️ Nama: *{name}*\n\n⚠️ _Informasi telah dihapus secara permanen dan tidak dapat dikembalikan._"
-    ))
+    Reply::text(ctx.tr_fill("plugins.hapuslist.k6a84fefab6", &[("p0", &format!("{}", name))]))
     .with_reaction("✅")
     .with_mutation(Mutation::SetSetting {
         key: "storeLists".into(),

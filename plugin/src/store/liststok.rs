@@ -56,7 +56,7 @@ pub(crate) fn no_products(prefix: &str) -> String {
 
 /// Daftar indeks produk dengan ikon tipe + jumlah stok.
 pub(crate) fn render_index(ctx: &Ctx, products: &[serde_json::Value]) -> String {
-    let mut txt = String::from("📋 *DAFTAR STOK PRODUK*\n\nPilih produk untuk melihat stok:\n\n");
+    let mut txt = ctx.tr("plugins.liststok.ke66de0d7ff").to_string();
     for (i, p) in products.iter().enumerate() {
         let type_icon = if is_fisik(p) { "📦" } else { "🔑" };
         let name = p.get("name").and_then(|v| v.as_str()).unwrap_or("");
@@ -67,10 +67,7 @@ pub(crate) fn render_index(ctx: &Ctx, products: &[serde_json::Value]) -> String 
             icon(p)
         ));
     }
-    txt.push_str(&format!(
-        "\nKetik `{}liststok <nomor>` untuk melihat detail stok 📊",
-        ctx.prefix
-    ));
+    txt.push_str(&ctx.tr_fill("plugins.liststok.kf5fe5c8634", &[("p0", &format!("{}", ctx.prefix))]));
     txt
 }
 
@@ -84,28 +81,12 @@ pub(crate) fn render_fisik(ctx: &Ctx, p: &serde_json::Value) -> String {
         // bukan `-1`, jadi `undefined + ' pcs'` = "undefined pcs" di versi awal.
         None => "undefined pcs".to_string(),
     };
-    format!(
-        "📦 *STOK: {name}*\n\n\
-         📊 Tipe: *Fisik*\n\
-         📦 Total: *{total}*\n\n\
-         *Kelola stok:*\n\
-         • Tambah: `{n}addstok <nomor> <jumlah>`\n\
-         • Edit: `{n}editproduk <nomor> stok <jumlah>`\n\n\
-         _Stok fisik diatur berdasarkan jumlah, bukan per-item_ 📦"
-    )
+    ctx.tr_fill("plugins.liststok.kc23eeb1b35", &[("p0", &format!("{}", name)), ("p1", &format!("{}", total)), ("p2", &format!("{}", n)), ("p3", &format!("{}", n))])
 }
 
 pub(crate) fn render_empty_items(ctx: &Ctx, p: &serde_json::Value) -> String {
     let name = p.get("name").and_then(|v| v.as_str()).unwrap_or("");
-    format!(
-        "🔑 *Stok: {name}*\n\n\
-         📭 Belum ada stok item yang ditambahkan.\n\n\
-         *Tambah stok:*\n\
-         • Manual: `{p}addstok <nomor>|<detail>`\n\
-         • Import: `{p}addstok <nomor>` (reply file .txt 📄)\n\n\
-         _Stok item bersifat rahasia 🔒 dan hanya dikirim ke pembeli setelah pembayaran dikonfirmasi_",
-        p = ctx.prefix
-    )
+    ctx.tr_fill("plugins.liststok.kb1581b2e71", &[("p0", &format!("{}", name)), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix))])
 }
 
 /// Detail stok digital: maks 30 item, sisanya diringkas.
@@ -115,7 +96,7 @@ pub(crate) fn render_items(
     items: &[serde_json::Value],
 ) -> String {
     let name = p.get("name").and_then(|v| v.as_str()).unwrap_or("");
-    let mut txt = format!("🔑 *STOK: {name}*\n\n📊 Total: *{}* akun\n\n", items.len());
+    let mut txt = ctx.tr_fill("plugins.liststok.kf1eb8d4fdf", &[("p0", &format!("{}", name)), ("p1", &format!("{}", items.len()))]);
     for (i, it) in items.iter().take(30).enumerate() {
         let detail = it.get("detail").and_then(|v| v.as_str()).unwrap_or("");
         let preview: String = detail.replace('\n', " ").chars().take(40).collect();
@@ -126,15 +107,10 @@ pub(crate) fn render_items(
         }
     }
     if items.len() > 30 {
-        txt.push_str(&format!("\n_dan {} item lainnya..._ 📋", items.len() - 30));
+        txt.push_str(&ctx.tr_fill("plugins.liststok.kcdad06d9c6", &[("p0", &format!("{}", items.len() - 30))]));
     }
     let n = ctx.prefix.to_string();
-    txt.push_str(&format!(
-        "\n\n🛠️ *Kelola stok:*\n\
-         🗑️ Hapus: `{n}hapusstok <nomor> <nomor_item>`\n\
-         ✏️ Edit: `{n}editstok <nomor> <nomor_item>|<detail_baru>`\n\
-         ➕ Tambah: `{n}addstok <nomor>|<detail>`"
-    ));
+    txt.push_str(&ctx.tr_fill("plugins.liststok.kcdda4cc348", &[("p0", &format!("{}", n)), ("p1", &format!("{}", n)), ("p2", &format!("{}", n))]));
     txt
 }
 

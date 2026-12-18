@@ -107,14 +107,7 @@ fn kerjakan(ctx: &Ctx, s1: &KonfigServer, s2: &KonfigServer, s3: &KonfigServer) 
     }
 
     let Some(server_id) = rest.first() else {
-        return Reply::text(format!(
-            "⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*\n\n\
-             > `{prefix}delpanel ID` - Hapus server saja\n\
-             > `{prefix}delpanel ID full` - Hapus server + user\n\
-             > `{prefix}delpanel s2 ID` - Dari server 2\n\n\
-             > Lihat ID dengan `{prefix}listserver`",
-            prefix = ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.delpanel.k7251109853", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix)), ("p3", &format!("{}", ctx.prefix))]));
     };
     let server_id = server_id.as_str();
     let option = rest.get(1).map(|s| s.to_ascii_lowercase());
@@ -122,7 +115,7 @@ fn kerjakan(ctx: &Ctx, s1: &KonfigServer, s2: &KonfigServer, s3: &KonfigServer) 
 
     // `if (isNaN(serverId))` — string yang gagal dipaksa jadi angka.
     if server_id.trim().parse::<f64>().is_err() {
-        return Reply::text("❌ Server ID harus berupa angka.");
+        return Reply::text(ctx.tr("plugins.delpanel.k8d5841145d").to_string());
     }
 
     match alur_hapus(ctx, server_cfg, server_id, option.as_deref(), &server_label) {
@@ -216,9 +209,7 @@ fn alur_hapus(
     };
 
     // `await m.reply('🗑️ *ᴍᴇɴɢʜᴀᴘᴜs ᴘᴀɴᴇʟ...*...')`.
-    let tahap_satu = format!(
-        "🗑️ *ᴍᴇɴɢʜᴀᴘᴜs ᴘᴀɴᴇʟ...*\n\n> Server: *{server_label}*\n> Panel: `{nama_server}`\n> Mode: *{mode}*"
-    );
+    let tahap_satu = ctx.tr_fill("plugins.delpanel.k378337fbe2", &[("p0", &format!("{}", server_label)), ("p1", &format!("{}", nama_server)), ("p2", &format!("{}", mode))]);
 
     let req = headers(
         HttpCall::new(
@@ -230,9 +221,7 @@ fn alur_hapus(
     );
     ctx.http.call(&req).map_err(|_| ())?;
 
-    let mut hasil = format!(
-        "✅ *sᴇʀᴠᴇʀ ᴅɪʜᴀᴘᴜs [{server_label}]*\n\n> Nama: `{nama_server}`\n> ID: `{server_id}`"
-    );
+    let mut hasil = ctx.tr_fill("plugins.delpanel.k2891336b37", &[("p0", &format!("{}", server_label)), ("p1", &format!("{}", nama_server)), ("p2", &format!("{}", server_id))]);
 
     if option == Some("full") {
         if let Some(username) = username.filter(|_| !is_user_admin) {
@@ -249,10 +238,10 @@ fn alur_hapus(
                 hasil.push_str(&format!("> Username: `{username}`\n"));
                 hasil.push_str(&format!("> ID: `{user_id}`"));
             } else {
-                hasil.push_str("\n⚠️ User gagal dihapus (mungkin masih punya server lain)");
+                hasil.push_str(&*ctx.tr("plugins.delpanel.kf54b7d9d5d"));
             }
         } else if is_user_admin {
-            hasil.push_str("\n⚠️ User adalah Admin, tidak dihapus");
+            hasil.push_str(&*ctx.tr("plugins.delpanel.k8b8160ea76"));
         }
     }
 

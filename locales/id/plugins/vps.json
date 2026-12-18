@@ -1,1 +1,10 @@
-{}
+{
+  "plugins.cekvps.kb3a8c9aba2": "⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*\n\n> `{p0}cekvps <droplet_id>`",
+  "plugins.delvps.k847fd0cc8f": "✅ *ᴠᴘs ʙᴇʀʜᴀsɪʟ ᴅɪʜᴀᴘᴜs*\n\n> ID: `{p0}`",
+  "plugins.delvps.k7504ac8aec": "🗑️ *ᴍᴇɴɢʜᴀᴘᴜs ᴠᴘs...*\n\n> ID: `{p0}`",
+  "plugins.delvps.k548ea36f7f": "⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*\n\n> `{p0}delvps <droplet_id>`\n\n> Gunakan `{p1}listvps` untuk melihat ID",
+  "plugins.listvps.k2942cfb922": "📋 *ʟɪsᴛ ᴠᴘs*\n\n> Tidak ada VPS yang tersedia.",
+  "plugins.turnon.kd20e711fed": "✅ *ᴀᴋsɪ ʙᴇʀʜᴀsɪʟ*\n\n> {p0} VPS sedang di-{p1}\n> Status: {p2}",
+  "plugins.turnon.k1ae9f1adab": "❌ Aksi tidak dikenali.",
+  "plugins.turnon.k6028d39c1f": "⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*\n\n> `{p0}{p1} <droplet_id>`"
+}

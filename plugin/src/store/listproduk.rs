@@ -85,12 +85,9 @@ pub fn listproduk(ctx: Ctx) -> Reply {
         return Reply::text(EMPTY);
     }
 
-    let mut txt = String::from("🛍️ *DAFTAR PRODUK*\n\n");
-    txt.push_str("Berikut adalah produk yang tersedia saat ini 🎉\n");
-    txt.push_str(&format!(
-        "Untuk pembelian, ketik `{}beli <nomor>`\n\n",
-        ctx.prefix
-    ));
+    let mut txt = ctx.tr("plugins.listproduk.k99c7a3ebf6").to_string();
+    txt.push_str(&*ctx.tr("plugins.listproduk.kabcc43e1ca"));
+    txt.push_str(&ctx.tr_fill("plugins.listproduk.k7a02e08a7b", &[("p0", &format!("{}", ctx.prefix))]));
 
     for (i, p) in products.iter().enumerate() {
         let t = product_type(p);
@@ -110,16 +107,9 @@ pub fn listproduk(ctx: Ctx) -> Reply {
             i + 1,
             p.get("name").and_then(Value::as_str).unwrap_or("-")
         ));
-        txt.push_str(&format!(
-            "   💰 {original}{}\n",
-            format_price(p.get("price").and_then(Value::as_i64).unwrap_or(0))
-        ));
-        txt.push_str(&format!(
-            "   📊 Stok: {} {}\n",
-            stock_display(p),
-            if is_available(p) { "✅" } else { "❌" }
-        ));
-        txt.push_str(&format!("   🏷️ Tipe: {type_label}\n"));
+        txt.push_str(&ctx.tr_fill("plugins.listproduk.k87d0c299ff", &[("p0", &format!("{}", original)), ("p1", &format!("{}", format_price(p.get("price").and_then(Value::as_i64).unwrap_or(0))))]));
+        txt.push_str(&ctx.tr_fill("plugins.listproduk.k9fea149b46", &[("p0", &format!("{}", stock_display(p))), ("p1", &format!("{}", if is_available(p) { "✅" } else { "❌" }))]));
+        txt.push_str(&ctx.tr_fill("plugins.listproduk.k1562891a55", &[("p0", &format!("{}", type_label))]));
         if let Some(d) = p.get("description").and_then(Value::as_str)
             && !d.is_empty()
         {
@@ -127,14 +117,11 @@ pub fn listproduk(ctx: Ctx) -> Reply {
             let body = d.chars().take(60).collect::<String>();
             let ellipsis = if d.chars().count() > 60 { "..." } else { "" };
             let _ = cut;
-            txt.push_str(&format!("   📝 _{body}{ellipsis}_\n"));
+            txt.push_str(&ctx.tr_fill("plugins.listproduk.kc489df4e13", &[("p0", &format!("{}", body)), ("p1", &format!("{}", ellipsis))]));
         }
         txt.push('\n');
     }
-    txt.push_str(&format!(
-        "💡 _Ketik `{}beli <nomor>` untuk memesan produk_",
-        ctx.prefix
-    ));
+    txt.push_str(&ctx.tr_fill("plugins.listproduk.k78b5c53ef7", &[("p0", &format!("{}", ctx.prefix))]));
     Reply::text(txt)
 }
 

@@ -74,12 +74,9 @@ pub fn list(ctx: Ctx) -> Reply {
         };
     }
 
-    let mut txt = String::from("📋 *DAFTAR INFORMASI TOKO*\n\n");
-    txt.push_str("Berikut informasi yang tersedia saat ini 📝\n");
-    txt.push_str(&format!(
-        "Ketik `{}list <nomor>` untuk melihat detail.\n\n",
-        ctx.prefix
-    ));
+    let mut txt = ctx.tr("plugins.list.kc0b52d4e75").to_string();
+    txt.push_str(&*ctx.tr("plugins.list.kd9246b9572"));
+    txt.push_str(&ctx.tr_fill("plugins.list.k6694bb0a31", &[("p0", &format!("{}", ctx.prefix))]));
     for (i, item) in lists.iter().enumerate() {
         txt.push_str(&format!(
             "*{}.* {} *{}*\n",
@@ -89,7 +86,7 @@ pub fn list(ctx: Ctx) -> Reply {
         ));
     }
     txt.push('\n');
-    txt.push_str(&format!("{FOOTER}{}list <nomor>{FOOTER_TAIL}", ctx.prefix));
+    txt.push_str(&ctx.tr_fill("plugins.list.k2c517a2a18", &[("p0", &format!("{}", FOOTER)), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", FOOTER_TAIL))]));
     Reply::text(txt)
 }
 

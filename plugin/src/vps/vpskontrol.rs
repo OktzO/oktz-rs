@@ -133,14 +133,11 @@ fn kontrol(ctx: Ctx, command: &str) -> Reply {
 
     let droplet_id = ctx.text.trim();
     if droplet_id.is_empty() {
-        return Reply::text(format!(
-            "⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*\n\n> `{}{command} <droplet_id>`",
-            ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.turnon.k6028d39c1f", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", command))]));
     }
 
     let Some(aksi) = aksi(command) else {
-        return Reply::text("❌ Aksi tidak dikenali.");
+        return Reply::text(ctx.tr("plugins.turnon.k1ae9f1adab").to_string());
     };
 
     let progres = Reply::text(format!(
@@ -170,10 +167,7 @@ fn kontrol(ctx: Ctx, command: &str) -> Reply {
 
     Reply::sequence(vec![
         progres,
-        Reply::text(format!(
-            "✅ *ᴀᴋsɪ ʙᴇʀʜᴀsɪʟ*\n\n> {} VPS sedang di-{}\n> Status: {}",
-            aksi.emoji, aksi.teks, status
-        ))
+        Reply::text(ctx.tr_fill("plugins.turnon.kd20e711fed", &[("p0", &format!("{}", aksi.emoji)), ("p1", &format!("{}", aksi.teks)), ("p2", &format!("{}", status))]))
         .with_reaction("✅"),
     ])
 }

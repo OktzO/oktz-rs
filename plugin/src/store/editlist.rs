@@ -34,10 +34,7 @@ pub fn editlist(ctx: Ctx) -> Reply {
 
     let lists = ctx.setting_list("storeLists");
     if lists.is_empty() {
-        return Reply::text(format!(
-            "📭 *Belum ada informasi.*\n\nTambahkan informasi terlebih dahulu: `{}addlist` ➕",
-            ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.editlist.kc21a71ef78", &[("p0", &format!("{}", ctx.prefix))]));
     }
 
     let text = ctx.text.trim();
@@ -52,10 +49,7 @@ pub fn editlist(ctx: Ctx) -> Reply {
         .filter(|i| *i >= 0 && (*i as usize) < lists.len())
         .map(|i| i as usize)
     else {
-        return Reply::text(format!(
-            "❌ *Nomor tidak valid.*\n\nRentang: 1-{} 📋",
-            lists.len()
-        ));
+        return Reply::text(ctx.tr_fill("plugins.editlist.k43c0e18885", &[("p0", &format!("{}", lists.len()))]));
     };
 
     let mut item = lists[idx].clone();
@@ -64,13 +58,13 @@ pub fn editlist(ctx: Ctx) -> Reply {
     match field {
         "nama" => {
             if value.chars().count() < 2 {
-                return Reply::text("❌ *Nama terlalu pendek.* Minimal 2 karakter 🏷️");
+                return Reply::text(ctx.tr("plugins.editlist.ke82ccee0ac").to_string());
             }
             obj.insert("name".into(), Value::from(value));
         }
         "isi" => {
             if value.chars().count() < 3 {
-                return Reply::text("❌ *Isi terlalu pendek.* Minimal 3 karakter 📝");
+                return Reply::text(ctx.tr("plugins.editlist.k7ccd9d4055").to_string());
             }
             let content = value.replace(";;", "\n");
             let preview = content
@@ -99,15 +93,12 @@ pub fn editlist(ctx: Ctx) -> Reply {
     let name = item["name"].as_str().unwrap_or("-").to_string();
     lists[idx] = item;
 
-    let mut reply = String::from("✅ *INFORMASI DIPERBARUI*\n\n");
-    reply.push_str(&format!("🏷️ Nama: *{name}*\n"));
+    let mut reply = ctx.tr("plugins.editlist.kca703e9573").to_string();
+    reply.push_str(&ctx.tr_fill("plugins.editlist.kb33ebfc756", &[("p0", &format!("{}", name))]));
     if field == "isi" {
-        reply.push_str(&format!(
-            "📝 Isi:\n{}\n\n",
-            lists[idx]["content"].as_str().unwrap_or("")
-        ));
+        reply.push_str(&ctx.tr_fill("plugins.editlist.k212ac5baa2", &[("p0", &format!("{}", lists[idx]["content"].as_str().unwrap_or("")))]));
     }
-    reply.push_str(&format!("\n👀 _Lihat perubahan: `{}list`_", ctx.prefix));
+    reply.push_str(&ctx.tr_fill("plugins.editlist.kcce5b8f42a", &[("p0", &format!("{}", ctx.prefix))]));
 
     Reply::text(reply).with_mutation(Mutation::SetSetting {
         key: "storeLists".into(),

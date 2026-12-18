@@ -51,11 +51,7 @@ pub fn uninstalltema(ctx: Ctx) -> Reply {
         serde_json::json!({ "vps": ipvps, "pwvps": passwd }),
     );
 
-    Reply::text(format!(
-        "⚠️ *ᴜɴɪɴsᴛᴀʟʏ ᴛᴇᴍᴀ* tidak tersedia di port Rust\n\n\
-         > `ssh2` tidak ada di `Ctx`, jadi VPS `{ipvps}` tidak bisa disentuh.\n\
-         > Kredensial sudah disimpan di session `{SESSION_KEY}`."
-    ))
+    Reply::text(ctx.tr_fill("plugins.uinstalltema.kcfac6f1e9f", &[("p0", &format!("{}", ipvps)), ("p1", &format!("{}", SESSION_KEY))]))
 }
 
 #[cfg(test)]

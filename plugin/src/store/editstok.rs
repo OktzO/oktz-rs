@@ -93,22 +93,12 @@ pub fn editstok(ctx: Ctx) -> Reply {
         .map_or(-1, |n| n - 1);
 
     if product_no < 0 || product_no >= products.len() as i64 {
-        return Reply::text(format!(
-            "❌ *Nomor produk tidak valid.*\n\nRentang: 1-{} 📋",
-            products.len()
-        ));
+        return Reply::text(ctx.tr_fill("plugins.editstok.k23fe19262c", &[("p0", &format!("{}", products.len()))]));
     }
     let product = products[product_no as usize].clone();
 
     if is_fisik(&product) {
-        return Reply::text(format!(
-            "📦 *Produk Fisik*\n\n\
-             Produk fisik tidak memiliki data per-item 🔑\n\
-             Untuk mengubah stok, gunakan:\n\
-             `{}editproduk {} stok <jumlah>`",
-            ctx.prefix,
-            product_no + 1
-        ));
+        return Reply::text(ctx.tr_fill("plugins.editstok.k1c073f141e", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", product_no + 1))]));
     }
 
     let items_len = product
@@ -116,15 +106,11 @@ pub fn editstok(ctx: Ctx) -> Reply {
         .and_then(|v| v.as_array())
         .map_or(0, Vec::len);
     if item_no < 0 || item_no >= items_len as i64 {
-        return Reply::text(format!(
-            "❌ *Nomor item tidak valid.*\n\nRentang: 1-{items_len}\n\n📋 Lihat daftar: `{}liststok {}`",
-            ctx.prefix,
-            product_no + 1
-        ));
+        return Reply::text(ctx.tr_fill("plugins.editstok.k0641839b1a", &[("p0", &format!("{}", items_len)), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", product_no + 1))]));
     }
 
     if new_detail.chars().count() < 3 {
-        return Reply::text("❌ *Detail terlalu pendek.*\n\nMinimal 3 karakter diperlukan 🔑");
+        return Reply::text(ctx.tr("plugins.editstok.ked82026d25").to_string());
     }
 
     let old_detail = product["stockItems"][item_no as usize]
