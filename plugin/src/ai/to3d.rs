@@ -48,19 +48,14 @@ fn unduh_media(ctx: &Ctx) -> Option<Result<Vec<u8>, oktz_plugin_api::MediaError>
 pub fn to3d(ctx: Ctx) -> Reply {
     if !is_image_input(&ctx) {
         // Contoh memakai `${m.prefix}`.
-        return Reply::text(format!(
-            "🎮 *ᴛᴏ 3ᴅ*\n\n\
-             > Kirim/reply gambar untuk diubah ke gaya 3D\n\n\
-             `{prefix}to3d`",
-            prefix = ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.to3d.k083b56c902", &[("p0", &format!("{}", ctx.prefix))]));
     }
 
     let Some(hasil) = unduh_media(&ctx) else {
-        return Reply::text("❌ Gagal mendownload gambar").with_reaction("❌");
+        return Reply::text(ctx.tr("plugins.to3d.k07eb989318").to_string()).with_reaction("❌");
     };
     let Ok(buffer) = hasil else {
-        return Reply::text("❌ Gagal mendownload gambar").with_reaction("❌");
+        return Reply::text(ctx.tr("plugins.to3d.k07eb989318").to_string()).with_reaction("❌");
     };
 
     // Hasil kosong = exception → cabang `catch`.

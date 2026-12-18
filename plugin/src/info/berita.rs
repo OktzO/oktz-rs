@@ -306,10 +306,7 @@ pub fn berita(ctx: Ctx) -> Reply {
         match find_source(&arg) {
             Some(s) => source_slug(s),
             None => {
-                return Reply::text(format!(
-                    "❌ Sumber berita tidak ditemukan.\n> Gunakan: `{}`berita untuk melihat daftar.",
-                    ctx.prefix
-                ));
+                return Reply::text(ctx.tr_fill("plugins.antara.k21629e458c", &[("p0", &format!("{}", ctx.prefix))]));
             }
         }
     } else {
@@ -317,7 +314,7 @@ pub fn berita(ctx: Ctx) -> Reply {
     };
 
     let Some(source) = find_source(source_slug) else {
-        return Reply::text("❌ Sumber berita tidak valid.");
+        return Reply::text(ctx.tr("plugins.antara.k929109024d").to_string());
     };
 
     let articles = match fetch_rss(ctx.http.as_ref(), source.url) {
@@ -328,7 +325,7 @@ pub fn berita(ctx: Ctx) -> Reply {
     };
 
     if articles.is_empty() {
-        return Reply::text("❌ Tidak ada berita ditemukan.");
+        return Reply::text(ctx.tr("plugins.antara.k3772b47faf").to_string());
     }
 
     let mut txt = format!("{} *{}*\n", source.emoji, source.name.to_uppercase());

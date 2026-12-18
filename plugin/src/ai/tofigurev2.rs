@@ -483,10 +483,7 @@ pub fn tofigurev2(ctx: Ctx) -> Reply {
 
     if !is_image {
         // Kartu pakai memakai `${m.prefix}`.
-        return Reply::text(format!(
-            "🎭 *ꜰɪɢᴜʀᴇ sᴛʏʟᴇ ᴠ2*\n\n> Kirim/reply gambar untuk diubah ke style Figure\n\n`{prefix}tofigurev2`",
-            prefix = ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.tofigurev2.kb08ab6b371", &[("p0", &format!("{}", ctx.prefix))]));
     }
 
     // Keterbatasan: reaksi 🕕 hilang — `Reply` hanya membawa
@@ -505,7 +502,7 @@ pub fn tofigurev2(ctx: Ctx) -> Reply {
     // padanan `download()` melempar di versi awal (jalur catch ☢); preseden port repo
     // (toblack/tochibi/toisland) memetakannya ke cabang ❌ ini.
     let Some(Ok(buffer)) = unduhan else {
-        return Reply::text("❌ Gagal mendownload gambar").with_reaction("❌");
+        return Reply::text(ctx.tr("plugins.tofigurev2.k07eb989318").to_string()).with_reaction("❌");
     };
 
     // versi awal `catch` menangkap upload, efek, dan kirim:

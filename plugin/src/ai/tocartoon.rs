@@ -61,7 +61,7 @@ pub fn tocartoon(ctx: Ctx) -> Reply {
     }
 
     let Some(buffer) = unduh_media(&ctx) else {
-        return Reply::text("❌ Gagal mendownload gambar").with_reaction("❌");
+        return Reply::text(ctx.tr("plugins.tocartoon.k07eb989318").to_string()).with_reaction("❌");
     };
 
     match live3d(ctx.http.as_ref(), &buffer, PROMPT) {

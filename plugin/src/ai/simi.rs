@@ -38,12 +38,12 @@ pub fn simi(ctx: Ctx) -> Reply {
     };
 
     if text.is_empty() {
-        return Reply::text("❌ Mau ngobrol apa sama Simi?\n\nContoh: `.simi Halo Simi!`");
+        return Reply::text(ctx.tr("plugins.simi.k67ad1a492c").to_string());
     }
 
     let url = format!("{ENDPOINT}?text={}", encode_uri_component(&text));
     let Ok(res) = ctx.http.get(&url) else {
-        return Reply::text("😔 Simi gagal membalas pesanmu.").with_reaction("☢");
+        return Reply::text(ctx.tr("plugins.simi.k24fe3bfae4").to_string()).with_reaction("☢");
     };
     // `axios` `silentJSONParsing` aktif secara default: body non-JSON tidak
     // melempar, tapi dipakai apa adanya sebagai string. Jadi `data.status`
@@ -52,7 +52,7 @@ pub fn simi(ctx: Ctx) -> Reply {
 
     // `!data.status || !data.result`.
     if !js_truthy(data.get("status")) || !js_truthy(data.get("result")) {
-        return Reply::text("⚠️ Simi lagi ngambek, nggak mau balas.").with_reaction("❌");
+        return Reply::text(ctx.tr("plugins.simi.k7a3bb5dcba").to_string()).with_reaction("❌");
     }
 
     let answer = match data.get("result") {

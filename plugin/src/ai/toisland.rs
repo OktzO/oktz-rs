@@ -59,7 +59,7 @@ pub fn toisland(ctx: Ctx) -> Reply {
         return Reply::sequence(vec![
             jam(),
             Reply::None.with_reaction("❌"),
-            Reply::text("❌ Gagal mendownload gambar"),
+            Reply::text(ctx.tr("plugins.toisland.k07eb989318").to_string()),
         ]);
     };
 

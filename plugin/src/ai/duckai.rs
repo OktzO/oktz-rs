@@ -614,23 +614,18 @@ pub fn duck(ctx: Ctx) -> Reply {
                 } else {
                     pikir.clone()
                 };
-                out.push_str(&format!(
-                    "💭 *Proses Berpikir:*\n{}\n\n",
-                    preview.trim().replace('\n', "\n> ")
-                ));
+                out.push_str(&ctx.tr_fill("plugins.duck.kaa53dcdb14", &[("p0", &format!("{}", preview.trim().replace('\n', "\n> ")))]));
             }
             out.push_str(teks.trim());
             if !sumber.is_empty() {
-                out.push_str("\n\n🌐 *Sumber:*");
+                out.push_str(&*ctx.tr("plugins.duck.k35469d5c41"));
                 for u in &sumber {
                     out.push_str(&format!("\n> {u}"));
                 }
             }
             Reply::text(potong(&out, MAX_LEN)).with_reaction("✅")
         }
-        Hasil::Ditolak(status) => Reply::text(format!(
-            "❌ *Duck.ai menolak* (HTTP {status})\n\n> Challenge kedaluwarsa atau kena limit. Coba lagi nanti."
-        ))
+        Hasil::Ditolak(status) => Reply::text(ctx.tr_fill("plugins.duck.k59b428aef7", &[("p0", &format!("{}", status))]))
         .with_reaction("☢"),
         Hasil::Rusak => Reply::text(crate::common::error_template(&ctx)).with_reaction("☢"),
     }

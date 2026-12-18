@@ -30,20 +30,14 @@ const GAGAL: &str = "🍀 *Waduhh, sepertinya ini ada kendala*\n\
 pub fn oktzbanana(ctx: Ctx) -> Reply {
     let prompt = ctx.args.join(" ");
     if prompt.trim().is_empty() {
-        return Reply::text(format!(
-            "🍌 *OKTZ BANANA*\n\n\
-             > Edit gambar dengan AI\n\n\
-             `Contoh: {}oktzbanana make it anime style`\n\n\
-             > Reply atau kirim gambar dengan caption",
-            ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.oktzbanana.k6505b1f4e4", &[("p0", &format!("{}", ctx.prefix))]));
     }
 
     let is_image =
         ctx.is_media_kind(IncomingKind::Image) || ctx.quoted().is_some_and(|q| q.kind.is_image());
 
     if !is_image {
-        return Reply::text("🍌 *ᴏᴋᴛᴢ ʙᴀɴᴀɴᴀ*\n\n> Reply atau kirim gambar dengan caption");
+        return Reply::text(ctx.tr("plugins.oktzbanana.kf2c2f4fcc1").to_string());
     }
 
     let hasil_unduh = if ctx.is_media_kind(IncomingKind::Image) {
@@ -52,7 +46,7 @@ pub fn oktzbanana(ctx: Ctx) -> Reply {
         ctx.download_quoted_media()
     };
     let Ok(buffer) = hasil_unduh else {
-        return Reply::text("❌ *ɢᴀɢᴀʟ*\n\n> Gagal mengunduh gambar").with_reaction("❌");
+        return Reply::text(ctx.tr("plugins.oktzbanana.k470d0b9da8").to_string()).with_reaction("❌");
     };
 
     let hasil = aihorde::img2img(ctx.http.as_ref(), &buffer, &prompt).or_else(|e| {
@@ -74,7 +68,7 @@ pub fn oktzbanana(ctx: Ctx) -> Reply {
                 pesan.contains("quota") || pesan.contains("kuota")
             } =>
         {
-            Reply::text(format!("🍌 *KUOTA HABIS*\n\n> {}", e.message)).with_reaction("❌")
+            Reply::text(ctx.tr_fill("plugins.oktzbanana.kbcafed0869", &[("p0", &format!("{}", e.message))])).with_reaction("❌")
         }
         Err(_) => Reply::text(GAGAL).with_reaction("❌"),
     }

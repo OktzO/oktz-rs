@@ -1,1 +1,18 @@
-{}
+{
+  "plugins.attp.kf9239101d9": "❌ Text is too long! Maximum 100 characters.",
+  "plugins.bratgreen.k36dfd4db64": "🖼️ *{p0}*\n\n> Enter text\n\n`Contoh: {p1}{p2} Hai semua`",
+  "plugins.bratvid.k5f86d9957e": "🎬 *ʙʀᴀᴛ ᴠɪᴅᴇᴏ ᴠ2*\n\n> Enter text\n\n`Contoh: {p0}bratvid2 hello world`",
+  "plugins.bratvid.k04894eb24a": "⚠️ Please enter the text!\nExample: `{p0}{p1} Halo semuanya`",
+  "plugins.bratvid.ke3a2e12319": "🎬 *ʙʀᴀᴛ ᴀɴɪᴍᴀᴛᴇᴅ*\n\n> Enter text\n\n`Contoh: {p0}{p1} Hai semua`",
+  "plugins.emojimix.k4e156d8060": "❌ Enter at least 2 emojis!\n\nExample: {p0}emojimix 😂🔥",
+  "plugins.saudio.ke439773403": "Failed to process sticker WebP format: {p0}",
+  "plugins.saudio.k97ca06d1bc": "image: {p0}; video: {p1}",
+  "plugins.saudio.kf6e1f02183": "video: {p0}; image: {p1}",
+  "plugins.stickerly.ke8de74d792": "🚪 Stickerly search canceled.",
+  "plugins.stickerly.k1ea64954d0": "🎨 *STICKER.LY SEARCH RESULTS: {p0}*\n\nFound several packs, please choose one:\n\n",
+  "plugins.stickerly.kf2f792095f": "Sorry, no sticker pack for \"{p0}\" was found. Try other keywords.",
+  "plugins.stickerly.k19f74f0934": "⚠️ Please enter the search keyword or URL Sticker.ly!\nExample: `{p0}{p1} anime`",
+  "plugins.stickerly.k125a47d1d1": "❌ There are no stickers in this pack.",
+  "plugins.stickerly.k13fae8cb59": "❌ Failed to retrieve pack details.",
+  "plugins.swm.kd38c80f335": "❌ *ɢᴀɢᴀʟ*\n\n> Reply to sticker messages, not {p0}"
+}

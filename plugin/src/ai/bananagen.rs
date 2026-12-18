@@ -41,21 +41,21 @@ pub fn bananagen(ctx: Ctx) -> Reply {
         || ctx.quoted().is_some_and(|q| q.kind.is_image());
 
     if !is_image {
-        return Reply::text("🍌 *ɴᴀɴᴏ ʙᴀɴᴀɴᴀ*\n\n> Reply atau kirim gambar dengan caption");
+        return Reply::text(ctx.tr("plugins.bananagen.k2562484c93").to_string());
     }
 
     let buffer = if ctx.is_media_kind(oktz_plugin_api::IncomingKind::Image) {
         match ctx.download_media() {
             Ok(b) => b,
             Err(_) => {
-                return Reply::text("❌ *ɢᴀɢᴀʟ*\n\n> Gagal mengunduh gambar").with_reaction("❌");
+                return Reply::text(ctx.tr("plugins.bananagen.k470d0b9da8").to_string()).with_reaction("❌");
             }
         }
     } else {
         match ctx.download_quoted_media() {
             Ok(b) => b,
             Err(_) => {
-                return Reply::text("❌ *ɢᴀɢᴀʟ*\n\n> Gagal mengunduh gambar").with_reaction("❌");
+                return Reply::text(ctx.tr("plugins.bananagen.k470d0b9da8").to_string()).with_reaction("❌");
             }
         }
     };

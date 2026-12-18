@@ -54,7 +54,7 @@ pub fn attp(ctx: Ctx) -> Reply {
 
     // versi awal `text.length` menghitung unit UTF-16; `chars().count()` yang terdekat.
     if text.chars().count() > 100 {
-        return Reply::text("❌ Teks terlalu panjang! Maksimal 100 karakter.");
+        return Reply::text(ctx.tr("plugins.attp.kf9239101d9").to_string());
     }
 
     let api_key = ctx.config().api_keys.neoxr.clone();

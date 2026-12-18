@@ -482,10 +482,7 @@ pub fn toghibli(ctx: Ctx) -> Reply {
 
     if !is_image {
         // Kartu pakai memakai `${m.prefix}`.
-        return Reply::text(format!(
-            "🎨 *ɢʜɪʙʟɪ sᴛʏʟᴇ*\n\n> Kirim/reply gambar untuk diubah ke style Ghibli\n\n`{prefix}toghibli`",
-            prefix = ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.toghibli.kca02ad997b", &[("p0", &format!("{}", ctx.prefix))]));
     }
 
     // Keterbatasan: reaksi 🕕 hilang — `Reply` hanya membawa
@@ -504,7 +501,7 @@ pub fn toghibli(ctx: Ctx) -> Reply {
     // padanan `download()` melempar di versi awal (jalur catch ☢); preseden port repo
     // (toblack/tochibi/toisland) memetakannya ke cabang ❌ ini.
     let Some(Ok(buffer)) = unduhan else {
-        return Reply::text("❌ Gagal mendownload gambar").with_reaction("❌");
+        return Reply::text(ctx.tr("plugins.toghibli.k07eb989318").to_string()).with_reaction("❌");
     };
 
     // versi awal `catch` menangkap upload, efek, dan kirim:

@@ -32,7 +32,7 @@ pub fn howmuchenergy(ctx: Ctx) -> Reply {
             .and_then(|m| m.get(name))
             .and_then(Value::as_i64)
             .unwrap_or_else(|| oktz_plugin_api::find(name).map_or(0, |p| p.meta.energi));
-        format!("✅ *{name}* : {cost} Energi\n")
+        ctx.tr_fill("plugins.howmuchenergy.k4c4a3e7469", &[("p0", &format!("{}", name)), ("p1", &format!("{}", cost))])
     });
     Reply::text(body).with_reaction("✅")
 }

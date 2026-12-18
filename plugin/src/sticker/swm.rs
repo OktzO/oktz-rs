@@ -90,9 +90,7 @@ pub fn swm(ctx: Ctx) -> Reply {
         } else {
             label
         };
-        return Reply::text(format!(
-            "❌ *ɢᴀɢᴀʟ*\n\n> Reply pesan sticker, bukan {label}"
-        ));
+        return Reply::text(ctx.tr_fill("plugins.swm.kd38c80f335", &[("p0", &format!("{}", label))]));
     }
 
     let input = ctx.text.trim();

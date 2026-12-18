@@ -67,7 +67,7 @@ pub fn anime_gen(ctx: Ctx) -> Reply {
     // `f()` mengembalikan `null` untuk status >= 400 maupun error jaringan,
     // jadi `ctx.http.get(..).ok().and_then(|r| r.json())` meniru keduanya.
     let fail = || {
-        Reply::text("❌ *ɢᴀɢᴀʟ*\n\n> Gagal generate gambar. Coba lagi nanti!").with_reaction("❌")
+        Reply::text(ctx.tr("plugins.anime-gen.kf443a8c668").to_string()).with_reaction("❌")
     };
     let Some(data) = ctx.http.get(&url).ok().and_then(|r| r.json()) else {
         return fail();

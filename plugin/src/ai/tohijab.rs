@@ -63,10 +63,10 @@ pub fn tohijab(ctx: Ctx) -> Reply {
     }
 
     let Some(hasil) = unduh_media(&ctx) else {
-        return Reply::text("❌ Gagal mendownload gambar").with_reaction("❌");
+        return Reply::text(ctx.tr("plugins.tohijab.k07eb989318").to_string()).with_reaction("❌");
     };
     let Ok(buffer) = hasil else {
-        return Reply::text("❌ Gagal mendownload gambar").with_reaction("❌");
+        return Reply::text(ctx.tr("plugins.tohijab.k07eb989318").to_string()).with_reaction("❌");
     };
 
     // Upload + efek; kegagalan keduanya masuk `catch`.

@@ -96,7 +96,7 @@ fn unduh_pack(ctx: &Ctx, pack: &str) -> Reply {
     let gagal_ambil = || {
         Reply::sequence(vec![
             mengunduh.clone(),
-            Reply::text("❌ Gagal mengambil detail pack."),
+            Reply::text(ctx.tr("plugins.stickerly.k13fae8cb59").to_string()),
         ])
     };
     // `packInfo.trayResourceUrl.split(...)` di versi awal melempar kalau fieldnya tidak
@@ -140,7 +140,7 @@ fn unduh_pack(ctx: &Ctx, pack: &str) -> Reply {
     if urls.is_empty() {
         return Reply::sequence(vec![
             mengunduh,
-            Reply::text("❌ Tidak ada sticker dalam pack ini."),
+            Reply::text(ctx.tr("plugins.stickerly.k125a47d1d1").to_string()),
         ]);
     }
 
@@ -199,10 +199,7 @@ pub fn stickerly(ctx: Ctx) -> Reply {
     // `if (!text)` — `m.text` sudah ter-trim
     // , sama seperti `Ctx.text` router.
     if teks.is_empty() {
-        return Reply::text(format!(
-            "⚠️ Harap masukkan kata kunci pencarian atau URL Sticker.ly!\nContoh: `{}{} anime`",
-            ctx.prefix, ctx.command
-        ));
+        return Reply::text(ctx.tr_fill("plugins.stickerly.k19f74f0934", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.command))]));
     }
 
     if teks.contains("sticker.ly/s/") {
@@ -214,9 +211,7 @@ pub fn stickerly(ctx: Ctx) -> Reply {
     };
     let data = res.json().unwrap_or(Value::Null);
     let tidak_ditemukan = || {
-        Reply::text(format!(
-            "Maaf, sticker pack untuk \"{teks}\" tidak ditemukan. Coba kata kunci lain."
-        ))
+        Reply::text(ctx.tr_fill("plugins.stickerly.kf2f792095f", &[("p0", &format!("{}", teks))]))
         .with_reaction("❌")
     };
 
@@ -231,10 +226,7 @@ pub fn stickerly(ctx: Ctx) -> Reply {
         return tidak_ditemukan();
     };
 
-    let mut daftar = format!(
-        "🎨 *HASIL PENCARIAN STICKER.LY: {}*\n\nDitemukan beberapa pack, pilih salah satu ya:\n\n",
-        teks.to_uppercase()
-    );
+    let mut daftar = ctx.tr_fill("plugins.stickerly.k1ea64954d0", &[("p0", &format!("{}", teks.to_uppercase()))]);
     let mut sesi = Vec::new();
     for (i, item) in hasil.iter().take(MAX_PENCARIAN).enumerate() {
         daftar.push_str(&format!(
@@ -295,7 +287,7 @@ pub fn stickerly_answer(ctx: &Ctx) -> Option<Reply> {
 
     if teks == "batal" || teks == "cancel" {
         return Some(
-            Reply::text("🚪 Pencarian stickerly dibatalkan.")
+            Reply::text(ctx.tr("plugins.stickerly.ke8de74d792").to_string())
                 .with_mutation(mutasi_sesi(ctx, Value::Null)),
         );
     }

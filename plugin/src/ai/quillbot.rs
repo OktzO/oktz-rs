@@ -58,12 +58,12 @@ pub fn quilbot(ctx: Ctx) -> Reply {
     let url = format!("{ENDPOINT}?text={}", encode_uri_component(&text));
     // memakai pesan sendiri, bukan template error global.
     let Some(body) = ctx.http.get(&url).ok().and_then(|r| r.json()) else {
-        return Reply::text("😔 Terjadi kesalahan saat memproses teks ke Quillbot.")
+        return Reply::text(ctx.tr("plugins.quilbot.kda95fa6877").to_string())
             .with_reaction("☢");
     };
 
     if falsy(body.get("status")) || falsy(body.get("result")) {
-        return Reply::text("⚠️ Quillbot gagal memproses teks.").with_reaction("❌");
+        return Reply::text(ctx.tr("plugins.quilbot.k5591f0dcae").to_string()).with_reaction("❌");
     }
 
     let answer = match body.get("result") {

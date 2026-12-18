@@ -49,7 +49,7 @@ pub fn toblack(ctx: Ctx) -> Reply {
 
     let Some(buffer) = ambil_buffer(&ctx) else {
         // `m.react("❌")` lalu `m.reply` pesan gagal unduh.
-        return Reply::text("❌ Gagal mendownload gambar").with_reaction("❌");
+        return Reply::text(ctx.tr("plugins.toblack.k07eb989318").to_string()).with_reaction("❌");
     };
 
     match oktz_scraper::seaart::live3d(ctx.http.as_ref(), &buffer, PROMPT) {

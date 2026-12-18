@@ -4,10 +4,7 @@ use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 
 fn run(ctx: Ctx, tema: oktz_plugin_api::BratTema, judul: &str, contoh: &str) -> Reply {
     if ctx.text.is_empty() {
-        return Reply::text(format!(
-            "🖼️ *{judul}*\n\n> Masukkan teks\n\n`Contoh: {}{contoh} Hai semua`",
-            ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.bratgreen.k36dfd4db64", &[("p0", &format!("{}", judul)), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", contoh))]));
     }
     let (parsed, blur) = super::brat::parse_brat_args(&ctx.text);
     let png = oktz_plugin_api::render_brat(&parsed, tema, blur).unwrap_or_default();

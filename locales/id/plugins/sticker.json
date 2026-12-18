@@ -1,1 +1,18 @@
-{}
+{
+  "plugins.attp.kf9239101d9": "❌ Teks terlalu panjang! Maksimal 100 karakter.",
+  "plugins.bratgreen.k36dfd4db64": "🖼️ *{p0}*\n\n> Masukkan teks\n\n`Contoh: {p1}{p2} Hai semua`",
+  "plugins.bratvid.k5f86d9957e": "🎬 *ʙʀᴀᴛ ᴠɪᴅᴇᴏ ᴠ2*\n\n> Masukkan teks\n\n`Contoh: {p0}bratvid2 hello world`",
+  "plugins.bratvid.k04894eb24a": "⚠️ Harap masukkan teksnya!\nContoh: `{p0}{p1} Halo semuanya`",
+  "plugins.bratvid.ke3a2e12319": "🎬 *ʙʀᴀᴛ ᴀɴɪᴍᴀᴛᴇᴅ*\n\n> Masukkan teks\n\n`Contoh: {p0}{p1} Hai semua`",
+  "plugins.emojimix.k4e156d8060": "❌ Masukkan minimal 2 emoji!\n\nContoh: {p0}emojimix 😂🔥",
+  "plugins.saudio.ke439773403": "Gagal memproses format WebP stiker: {p0}",
+  "plugins.saudio.k97ca06d1bc": "gambar: {p0}; video: {p1}",
+  "plugins.saudio.kf6e1f02183": "video: {p0}; gambar: {p1}",
+  "plugins.stickerly.ke8de74d792": "🚪 Pencarian stickerly dibatalkan.",
+  "plugins.stickerly.k1ea64954d0": "🎨 *HASIL PENCARIAN STICKER.LY: {p0}*\n\nDitemukan beberapa pack, pilih salah satu ya:\n\n",
+  "plugins.stickerly.kf2f792095f": "Maaf, sticker pack untuk \"{p0}\" tidak ditemukan. Coba kata kunci lain.",
+  "plugins.stickerly.k19f74f0934": "⚠️ Harap masukkan kata kunci pencarian atau URL Sticker.ly!\nContoh: `{p0}{p1} anime`",
+  "plugins.stickerly.k125a47d1d1": "❌ Tidak ada sticker dalam pack ini.",
+  "plugins.stickerly.k13fae8cb59": "❌ Gagal mengambil detail pack.",
+  "plugins.swm.kd38c80f335": "❌ *ɢᴀɢᴀʟ*\n\n> Reply pesan sticker, bukan {p0}"
+}

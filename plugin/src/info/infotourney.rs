@@ -231,12 +231,12 @@ pub fn infotourney(ctx: Ctx) -> Reply {
     let turnamen = match fetch_tournaments(ctx.http.as_ref()) {
         Ok(t) => t,
         Err(_) => {
-            return Reply::text("❌ Tidak ada turnamen yang ditemukan");
+            return Reply::text(ctx.tr("plugins.infotourney.k6a8b6ce15e").to_string());
         }
     };
 
     if turnamen.is_empty() {
-        return Reply::text("❌ Tidak ada turnamen yang ditemukan");
+        return Reply::text(ctx.tr("plugins.infotourney.k6a8b6ce15e").to_string());
     }
 
     let tampil = turnamen.iter().take(5).collect::<Vec<_>>();

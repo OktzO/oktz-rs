@@ -31,20 +31,14 @@ const GAGAL: &str = "🍀 *Waduhh, sepertinya ini ada kendala*\n\
 pub fn nanobanana(ctx: Ctx) -> Reply {
     let prompt = ctx.args.join(" ");
     if prompt.trim().is_empty() {
-        return Reply::text(format!(
-            "🍌 *RIMURU BANANA SUPER*\n\n\
-             > Edit gambar dengan AI\n\n\
-             `Contoh: {}nanobanana make it anime style`\n\n\
-             > Reply atau kirim gambar dengan caption",
-            ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.nanobanana.k4d74c7dbb1", &[("p0", &format!("{}", ctx.prefix))]));
     }
 
     let is_image =
         ctx.is_media_kind(IncomingKind::Image) || ctx.quoted().is_some_and(|q| q.kind.is_image());
 
     if !is_image {
-        return Reply::text("🍌 *ɴᴀɴᴏ ʙᴀɴᴀɴᴀ*\n\n> Reply atau kirim gambar dengan caption");
+        return Reply::text(ctx.tr("plugins.nanobanana.k2562484c93").to_string());
     }
 
     let hasil_unduh = if ctx.is_media_kind(IncomingKind::Image) {
@@ -53,7 +47,7 @@ pub fn nanobanana(ctx: Ctx) -> Reply {
         ctx.download_quoted_media()
     };
     let Ok(buffer) = hasil_unduh else {
-        return Reply::text("❌ *ɢᴀɢᴀʟ*\n\n> Gagal mengunduh gambar").with_reaction("❌");
+        return Reply::text(ctx.tr("plugins.nanobanana.k470d0b9da8").to_string()).with_reaction("❌");
     };
 
     let hasil = live3d(ctx.http.as_ref(), &buffer, &prompt).or_else(|e| {

@@ -65,10 +65,7 @@ pub fn emojimix(ctx: Ctx) -> Reply {
 
     let found = emojis(teks);
     if found.len() < 2 {
-        return Reply::text(format!(
-            "❌ Masukkan minimal 2 emoji!\n\nContoh: {prefix}emojimix 😂🔥",
-            prefix = ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.emojimix.k4e156d8060", &[("p0", &format!("{}", ctx.prefix))]));
     }
 
     let emoji1 = found[0];

@@ -53,7 +53,7 @@ pub fn toanime(ctx: Ctx) -> Reply {
     let Some(buffer) = ambil_buffer(&ctx) else {
         return Reply::sequence(vec![
             Reply::None.with_reaction("❌"),
-            Reply::text("❌ Gagal mendownload gambar"),
+            Reply::text(ctx.tr("plugins.toanime.k07eb989318").to_string()),
         ]);
     };
 

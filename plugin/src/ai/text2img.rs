@@ -44,10 +44,7 @@ fn api_url(api_key: &str, prompt: &str) -> String {
 pub fn text2img(ctx: Ctx) -> Reply {
     let text = ctx.args.join(" ");
     if text.is_empty() {
-        return Reply::text(format!(
-            "📿 *ᴛᴇxᴛ ᴛᴏ ɪᴍᴀɢᴇ*\n\n> Masukkan teks\n\n`Contoh: {}text2img Buat gambar dari teks`",
-            ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.text2img.k9c7312027a", &[("p0", &format!("{}", ctx.prefix))]));
     }
 
     // Reaksi `🕕` terjadi sebelum cek key, jadi ikut.

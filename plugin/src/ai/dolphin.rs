@@ -112,7 +112,7 @@ pub fn dolphin(ctx: Ctx) -> Reply {
 
     let (template, question) = split_template(raw);
     if question.is_empty() {
-        return Reply::text("❌ Masukkan pertanyaan!");
+        return Reply::text(ctx.tr("plugins.dolphin.k1c9c116436").to_string());
     }
 
     match dolphin_ai(&*ctx.http, question, template.unwrap_or("logical")) {

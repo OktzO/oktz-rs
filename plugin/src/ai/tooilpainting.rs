@@ -60,10 +60,10 @@ pub fn tooilpainting(ctx: Ctx) -> Reply {
     }
 
     let Some(hasil) = unduh_media(&ctx) else {
-        return Reply::text("❌ Gagal mendownload gambar").with_reaction("❌");
+        return Reply::text(ctx.tr("plugins.tooilpainting.k07eb989318").to_string()).with_reaction("❌");
     };
     let Ok(buffer) = hasil else {
-        return Reply::text("❌ Gagal mendownload gambar").with_reaction("❌");
+        return Reply::text(ctx.tr("plugins.tooilpainting.k07eb989318").to_string()).with_reaction("❌");
     };
 
     // Hasil kosong = exception → cabang `catch`.

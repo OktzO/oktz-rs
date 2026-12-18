@@ -53,7 +53,7 @@ pub fn tojapanese(ctx: Ctx) -> Reply {
     }
 
     let Some(_buffer) = unduh_media(&ctx) else {
-        return Reply::text("❌ Gagal mendownload gambar");
+        return Reply::text(ctx.tr("plugins.tojapanese.k07eb989318").to_string());
     };
 
     // `uploadImage` + `applyImageEffect('tojapanese'...)` tidak tersedia —
