@@ -65,7 +65,7 @@ pub fn converter(ctx: Ctx) -> Reply {
     }
 
     if !quoted_media && !has_media {
-        return Reply::text("❌ Reply file yang mau diconvert!");
+        return Reply::text(ctx.tr("plugins.converter.k2d04922278").to_string());
     }
 
     // `quoted?.isMedia` menang atas `m.isMedia`.
@@ -113,11 +113,11 @@ pub fn converter(ctx: Ctx) -> Reply {
     };
 
     if let Some(err) = hasil.get("error").and_then(Value::as_str) {
-        return Reply::text(format!("❌ *ɢᴀɢᴀʟ ᴄᴏɴᴠᴇʀᴛ*\n\n> {err}")).with_reaction("❌");
+        return Reply::text(ctx.tr_fill("plugins.converter.k0bdc14dee1", &[("p0", &format!("{}", err))])).with_reaction("❌");
     }
 
     let Some(url) = hasil.get("url").and_then(Value::as_str) else {
-        return Reply::text(format!("❌ *ɢᴀɢᴀʟ ᴄᴏɴᴠᴇʀᴛ*\n\n> {hasil}")).with_reaction("❌");
+        return Reply::text(ctx.tr_fill("plugins.converter.k0bdc14dee1", &[("p0", &format!("{}", hasil))])).with_reaction("❌");
     };
 
     let nama_keluaran = format!("converted_{}.{target_format}", crate::common::now_ms());
@@ -125,7 +125,7 @@ pub fn converter(ctx: Ctx) -> Reply {
 
     Reply::sequence(vec![
         Reply::text("🕕 *ᴍᴇɴɢᴜɴᴅᴜʜ ғɪʟᴇ...*"),
-        Reply::text(format!("🔄 *ᴄᴏɴᴠᴇʀᴛɪɴɢ...*\n\n> {ext} → {target_format}")),
+        Reply::text(ctx.tr_fill("plugins.converter.kc91eb4efa0", &[("p0", &format!("{}", ext)), ("p1", &format!("{}", target_format))])),
         Reply::document(media, nama_keluaran),
     ])
     .with_reaction("✅")

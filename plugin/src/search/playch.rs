@@ -230,7 +230,7 @@ pub fn playch(ctx: Ctx) -> Reply {
     let judul = video.title.clone();
     let gambar = Reply::image(MediaSource::url(video.thumbnail.clone()), info);
     let suara = Reply::voice_note(MediaSource::bytes(opus).with_mimetype("audio/ogg; codecs=opus"));
-    let konfirmasi = Reply::text(format!("✅ *{judul}* berhasil dikirim ke saluran"));
+    let konfirmasi = Reply::text(ctx.tr_fill("plugins.playch.k84068b6e33", &[("p0", &format!("{}", judul))]));
 
     Reply::sequence(vec![gambar, suara, konfirmasi]).with_reaction("✅")
 }

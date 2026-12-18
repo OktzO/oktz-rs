@@ -605,14 +605,14 @@ pub fn bandingkan_hp(ctx: Ctx) -> Reply {
 
     let (phone1, phone2) = (phone1, phone2);
     let (Some(phone1), Some(phone2)) = (phone1.clone(), phone2.clone()) else {
-        let mut err = String::from("❌ *HP TIDAK DITEMUKAN*\n\n");
+        let mut err = ctx.tr("plugins.bandingkan-hp.k2a75247864").to_string();
         if phone1.is_none() {
-            err.push_str(&format!("- *{query1}* tidak ditemukan di database.\n"));
+            err.push_str(&ctx.tr_fill("plugins.bandingkan-hp.k7ad78bb0e5", &[("p0", &format!("{}", query1))]));
         }
         if phone2.is_none() {
-            err.push_str(&format!("- *{query2}* tidak ditemukan di database.\n"));
+            err.push_str(&ctx.tr_fill("plugins.bandingkan-hp.k7ad78bb0e5", &[("p0", &format!("{}", query2))]));
         }
-        err.push_str("\nSilakan coba kata kunci yang berbeda.");
+        err.push_str(&*ctx.tr("plugins.bandingkan-hp.k8cf68d8727"));
         return Reply::text(err).with_reaction("❌");
     };
 
@@ -644,22 +644,22 @@ pub fn bandingkan_hp(ctx: Ctx) -> Reply {
         }
     }
 
-    let mut caption = String::from("⚖️ *PERBANDINGAN SMARTPHONE*\n\n");
-    caption.push_str(&format!("📱 *HP 1:* {}\n", phone1.title));
-    caption.push_str(&format!("📱 *HP 2:* {}\n\n", phone2.title));
+    let mut caption = ctx.tr("plugins.bandingkan-hp.k12ecd93935").to_string();
+    caption.push_str(&ctx.tr_fill("plugins.bandingkan-hp.k2166c30d20", &[("p0", &format!("{}", phone1.title))]));
+    caption.push_str(&ctx.tr_fill("plugins.bandingkan-hp.k28b8707471", &[("p0", &format!("{}", phone2.title))]));
     for sec in &sections {
         caption.push_str(&format!("✨ *{}*\n", sec.section.to_uppercase()));
         for row in &sec.rows {
             let Some(label) = &row.label else {
                 continue;
             };
-            caption.push_str(&format!("🔹 *{label}:*\n"));
+            caption.push_str(&ctx.tr_fill("plugins.bandingkan-hp.kbfbdb62b58", &[("p0", &format!("{}", label))]));
             caption.push_str(&format!("  - *1:* {}\n", row.value1));
             caption.push_str(&format!("  - *2:* {}\n", row.value2));
         }
         caption.push('\n');
     }
-    caption.push_str("🔗 *Sumber:* Carisinyal");
+    caption.push_str(&*ctx.tr("plugins.bandingkan-hp.k6b9d4e49ef"));
 
     let mut balasan = vec![Reply::text(caption)];
     for img in images {

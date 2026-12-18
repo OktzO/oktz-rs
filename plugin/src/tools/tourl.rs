@@ -414,20 +414,17 @@ fn handle_text(ctx: &Ctx, text: &str) -> Reply {
     }
 
     if hasil.is_empty() {
-        return Reply::text(format!(
-            "❌ Aduh kak, paste-nya gagal semua!\n\n> Gagal di server: {}",
-            gagal.join(", ")
-        ))
+        return Reply::text(ctx.tr_fill("plugins.tourl.k4c2ac2d03e", &[("p0", &format!("{}", gagal.join(", ")))]))
         .with_reaction("❌");
     }
 
-    let mut body = String::from("📝 *TEXT UPLOAD BERHASIL!* 📝\n\n");
-    body.push_str("Teks kamu udah di-paste, yuk ambil linknya! ✨\n\n");
+    let mut body = ctx.tr("plugins.tourl.kae68674b4d").to_string();
+    body.push_str(&*ctx.tr("plugins.tourl.k843c7811a1"));
     let mut content = String::new();
     for (i, r) in hasil.iter().enumerate() {
-        content.push_str(&format!("📋 *Server :* {}\n", r.host));
+        content.push_str(&ctx.tr_fill("plugins.tourl.k69264a73bc", &[("p0", &format!("{}", r.host))]));
         content.push_str("⏳ *Expired :* ∞ Permanen\n");
-        content.push_str("🔗 *Link :*\n");
+        content.push_str(&*ctx.tr("plugins.tourl.k5a5126d089"));
         content.push_str(&r.url);
         if i < hasil.len() - 1 {
             content.push_str("\n\n");
@@ -435,10 +432,7 @@ fn handle_text(ctx: &Ctx, text: &str) -> Reply {
     }
     body.push_str(&content);
     if !gagal.is_empty() {
-        body.push_str(&format!(
-            "\n\n⚠️ _Fyi kak, ada yang gagal di server: {}_",
-            gagal.join(", ")
-        ));
+        body.push_str(&ctx.tr_fill("plugins.tourl.kd79e9ccc0b", &[("p0", &format!("{}", gagal.join(", ")))]));
     }
 
     let buttons = hasil
@@ -447,7 +441,7 @@ fn handle_text(ctx: &Ctx, text: &str) -> Reply {
         .enumerate()
         .map(|(i, r)| {
             InteractiveButton::copy(
-                format!("📋 Salin Link {}", r.host),
+                ctx.tr_fill("plugins.tourl.k60b76edd49", &[("p0", &format!("{}", r.host))]),
                 format!("copy_{i}"),
                 r.url.clone(),
             )
@@ -513,7 +507,7 @@ pub fn tourl(ctx: Ctx) -> Reply {
         if !paste_text.is_empty() {
             return handle_text(&ctx, &paste_text);
         }
-        return Reply::text("⚠️ Kak, tolong reply ke file (gambar/video/audio/berkas) ya!");
+        return Reply::text(ctx.tr("plugins.tourl.k59e9017deb").to_string());
     }
 
     let mimetype = ctx
@@ -536,33 +530,22 @@ pub fn tourl(ctx: Ctx) -> Reply {
 /// Jalur media.
 fn kirim_media(ctx: &Ctx, buffer: Vec<u8>, mimetype: String, filename: String) -> Reply {
     if buffer.is_empty() {
-        return Reply::text("❌ Waduh kak, medianya nggak kebaca. Coba kirim ulang deh!");
+        return Reply::text(ctx.tr("plugins.tourl.k119078a994").to_string());
     }
     if buffer.len() > MAX_BYTES {
-        return Reply::text(format!(
-            "❌ *Kak, filenya kelewat besar!*\n\n\
-             > Ukuran: *{}*\n\
-             > Batas: *{}*\n\n\
-             > Kebanyakan host gratisan nggak kuat file segede itu,\
-             jadi percuma dicoba. Compres dulu ya, kak 🙏",
-            format_bytes(buffer.len()),
-            format_bytes(MAX_BYTES)
-        ));
+        return Reply::text(ctx.tr_fill("plugins.tourl.k99b1b4bdf9", &[("p0", &format!("{}", format_bytes(buffer.len()))), ("p1", &format!("{}", format_bytes(MAX_BYTES)))]));
     }
 
     let (hasil, gagal) = unggah_semua(ctx, &buffer, &filename);
     let not_succeeded = gagal.clone();
 
     if hasil.is_empty() {
-        return Reply::text(format!(
-            "❌ Aduh kak, semuanya pada error pas upload!\n\n> Gagal di server: {}",
-            not_succeeded.join(", ")
-        ))
+        return Reply::text(ctx.tr_fill("plugins.tourl.kbe5716dd6e", &[("p0", &format!("{}", not_succeeded.join(", ")))]))
         .with_reaction("❌");
     }
 
-    let mut text = String::from("🚀 *UPLOAD BERHASIL!* 🚀\n\n");
-    text.push_str("Yeay! Media kamu udah berhasil di-upload ke server awan. Silakan pilih linknya dan salin pakai tombol di bawah ya kak! ✨\n\n");
+    let mut text = ctx.tr("plugins.tourl.k32fd63d218").to_string();
+    text.push_str(&*ctx.tr("plugins.tourl.kf155199fed"));
     let mut content = String::new();
     for (i, r) in hasil.iter().enumerate() {
         let status = if r.expires == "Permanent" {
@@ -570,9 +553,9 @@ fn kirim_media(ctx: &Ctx, buffer: Vec<u8>, mimetype: String, filename: String) -
         } else {
             r.expires.clone()
         };
-        content.push_str(&format!("☁️ *Server :* {}\n", r.host));
-        content.push_str(&format!("⏳ *Expired :* {status}\n"));
-        content.push_str("🔗 *Link :*\n");
+        content.push_str(&ctx.tr_fill("plugins.tourl.k7b4449f2b7", &[("p0", &format!("{}", r.host))]));
+        content.push_str(&ctx.tr_fill("plugins.tourl.k1c94f8a769", &[("p0", &format!("{}", status))]));
+        content.push_str(&*ctx.tr("plugins.tourl.k5a5126d089"));
         content.push_str(&r.url);
         if i < hasil.len() - 1 {
             content.push_str("\n\n");
@@ -580,10 +563,7 @@ fn kirim_media(ctx: &Ctx, buffer: Vec<u8>, mimetype: String, filename: String) -
     }
     text.push_str(&content);
     if !not_succeeded.is_empty() {
-        text.push_str(&format!(
-            "\n\n⚠️ _Fyi kak, ada yang gagal di server: {}_",
-            not_succeeded.join(", ")
-        ));
+        text.push_str(&ctx.tr_fill("plugins.tourl.kd79e9ccc0b", &[("p0", &format!("{}", not_succeeded.join(", ")))]));
     }
 
     let buttons = hasil
@@ -592,7 +572,7 @@ fn kirim_media(ctx: &Ctx, buffer: Vec<u8>, mimetype: String, filename: String) -
         .enumerate()
         .map(|(i, r)| {
             InteractiveButton::copy(
-                format!("📋 Salin Link {}", r.host),
+                ctx.tr_fill("plugins.tourl.k60b76edd49", &[("p0", &format!("{}", r.host))]),
                 format!("copy_{i}"),
                 r.url.clone(),
             )

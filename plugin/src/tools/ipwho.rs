@@ -70,7 +70,7 @@ pub fn ipwho(ctx: Ctx) -> Reply {
         .get("success")
         .is_some_and(|v| v.as_bool().unwrap_or(false))
     {
-        return Reply::text(format!("❌ *ɪᴘ ᴛɪᴅᴀᴋ ᴅɪᴛᴇᴍᴜᴋᴀɴ*\n\n> IP {ip} tidak valid"))
+        return Reply::text(ctx.tr_fill("plugins.ipwho.k885f4fa3c6", &[("p0", &format!("{}", ip))]))
             .with_reaction("❌");
     }
 
@@ -83,28 +83,12 @@ pub fn ipwho(ctx: Ctx) -> Reply {
             "❌ No"
         }
     };
-    let caption = format!(
-        "🌐 *ɪᴘ ʟᴏᴏᴋᴜᴘ*\n\n╭┈┈⬡「 📍 *ʟᴏᴋᴀsɪ* 」\n┃ 🔢 IP: {}\n┃ 🌍 Country: {} {}\n┃ 🏙️ City: {}\n┃ 📍 Region: {}\n┃ 🌐 Continent: {}\n┃ 📮 Postal: {}\n┃ ⏰ Timezone: {}\n╰┈┈┈┈┈┈┈┈⬡\n\n╭┈┈⬡「 🔌 *ᴋᴏɴᴇᴋsɪ* 」\n┃ 🏢 ISP: {}\n┃ 🌐 ORG: {}\n┃ 📡 ASN: {}\n╰┈┈┈┈┈┈┈┈⬡\n\n╭┈┈⬡「 🛡️ *sᴇᴄᴜʀɪᴛʏ* 」\n┃ 🔒 VPN: {}\n┃ 🌐 Proxy: {}\n┃ 🤖 Tor: {}\n╰┈┈┈┈┈┈┈┈⬡",
-        data.get("ip").and_then(Value::as_str).unwrap_or(ip),
-        data.get("country").and_then(Value::as_str).unwrap_or("-"),
-        data.get("country_code")
+    let caption = ctx.tr_fill("plugins.ipwho.kc142f7f637", &[("p0", &format!("{}", data.get("ip").and_then(Value::as_str).unwrap_or(ip))), ("p1", &format!("{}", data.get("country").and_then(Value::as_str).unwrap_or("-"))), ("p2", &format!("{}", data.get("country_code")
             .and_then(Value::as_str)
-            .unwrap_or("-"),
-        data.get("city").and_then(Value::as_str).unwrap_or("-"),
-        data.get("region").and_then(Value::as_str).unwrap_or("-"),
-        data.get("continent").and_then(Value::as_str).unwrap_or("-"),
-        data.get("postal").and_then(Value::as_str).unwrap_or("-"),
-        data.get("timezone")
+            .unwrap_or("-"))), ("p3", &format!("{}", data.get("city").and_then(Value::as_str).unwrap_or("-"))), ("p4", &format!("{}", data.get("region").and_then(Value::as_str).unwrap_or("-"))), ("p5", &format!("{}", data.get("continent").and_then(Value::as_str).unwrap_or("-"))), ("p6", &format!("{}", data.get("postal").and_then(Value::as_str).unwrap_or("-"))), ("p7", &format!("{}", data.get("timezone")
             .and_then(|x| x.get("id"))
             .and_then(Value::as_str)
-            .unwrap_or("-"),
-        conn.get("isp").and_then(Value::as_str).unwrap_or("-"),
-        conn.get("org").and_then(Value::as_str).unwrap_or("-"),
-        conn.get("asn").and_then(Value::as_str).unwrap_or("-"),
-        yes(sec.get("vpn").unwrap_or(&serde_json::Value::Null)),
-        yes(sec.get("proxy").unwrap_or(&serde_json::Value::Null)),
-        yes(sec.get("tor").unwrap_or(&serde_json::Value::Null)),
-    );
+            .unwrap_or("-"))), ("p8", &format!("{}", conn.get("isp").and_then(Value::as_str).unwrap_or("-"))), ("p9", &format!("{}", conn.get("org").and_then(Value::as_str).unwrap_or("-"))), ("p10", &format!("{}", conn.get("asn").and_then(Value::as_str).unwrap_or("-"))), ("p11", &format!("{}", yes(sec.get("vpn").unwrap_or(&serde_json::Value::Null)))), ("p12", &format!("{}", yes(sec.get("proxy").unwrap_or(&serde_json::Value::Null)))), ("p13", &format!("{}", yes(sec.get("tor").unwrap_or(&serde_json::Value::Null))))]);
     Reply::text(caption).with_reaction("✅")
 }
 

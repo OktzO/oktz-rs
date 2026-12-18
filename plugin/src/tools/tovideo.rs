@@ -52,11 +52,11 @@ pub fn tovideo(ctx: Ctx) -> Reply {
             message: "tidak ada media di pesan yang di-reply".to_string(),
         }),
     }) else {
-        return Reply::text("❌ *ɢᴀɢᴀʟ*\n\n> Tidak dapat mengunduh sticker.");
+        return Reply::text(ctx.tr("plugins.tovideo.k800abc8fee").to_string());
     };
 
     if buffer.is_empty() {
-        return Reply::text("❌ *ɢᴀɢᴀʟ*\n\n> Tidak dapat mengunduh sticker.");
+        return Reply::text(ctx.tr("plugins.tovideo.k800abc8fee").to_string());
     }
 
     if !is_animated_webp(&buffer) {
@@ -68,7 +68,7 @@ pub fn tovideo(ctx: Ctx) -> Reply {
                 );
             }
             Err(_) => {
-                return Reply::text("❌ *ɢᴀɢᴀʟ*\n\n> Sticker tidak bisa dikonversi.");
+                return Reply::text(ctx.tr("plugins.tovideo.kcf0d0a15c5").to_string());
             }
         }
     }
@@ -110,11 +110,11 @@ pub fn tovideo(ctx: Ctx) -> Reply {
 
     let mp4 = match mp4 {
         Ok(b) => b,
-        Err(e) => return Reply::text(format!("❌ *ɢᴀɢᴀʟ*\n\n> FFmpeg: {e}")),
+        Err(e) => return Reply::text(ctx.tr_fill("plugins.tovideo.ke5622ada48", &[("p0", &format!("{}", e))])),
     };
 
     if mp4.len() < 100 {
-        return Reply::text("❌ *ɢᴀɢᴀʟ*\n\n> Video output kosong");
+        return Reply::text(ctx.tr("plugins.tovideo.k3ae80125e7").to_string());
     }
 
     Reply::video(MediaSource::bytes(mp4), "")

@@ -88,7 +88,7 @@ pub fn tovn(ctx: Ctx) -> Reply {
 
     // Tulis input ke berkas temp.
     if ctx.berkas().tulis(&input_path, &buffer).is_err() {
-        return Reply::text("❌ *ᴇʀʀᴏʀ*\n\n> Gagal menulis berkas input ke temp.");
+        return Reply::text(ctx.tr("plugins.tovn.kc69cc294c0").to_string());
     }
 
     let ffmpeg_args = [
@@ -137,7 +137,7 @@ pub fn tovn(ctx: Ctx) -> Reply {
         Err(_) => {
             let _ = ctx.berkas().hapus(&input_path);
             let _ = ctx.berkas().hapus(&output_path);
-            return Reply::text("❌ *ᴇʀʀᴏʀ*\n\n> Gagal membaca hasil konversi.");
+            return Reply::text(ctx.tr("plugins.tovn.k6bfb1616e0").to_string());
         }
     };
 

@@ -102,7 +102,7 @@ pub fn hdvid(ctx: Ctx) -> Reply {
     };
 
     if buffer.is_empty() {
-        return Reply::text("❌ *GAGAL*\n\nAduh kak, videonya gagal diunduh! Coba kirim ulang ya.")
+        return Reply::text(ctx.tr("plugins.hdvid.kc01d48b7d7").to_string())
             .with_reaction("❌");
     }
 
@@ -135,9 +135,7 @@ pub fn hdvid(ctx: Ctx) -> Reply {
     let result = match ffmpeg::jalankan_dengan_masukan(&argumen, &buffer) {
         Ok(b) => b,
         Err(e) => {
-            return Reply::text(format!(
-                "❌ Maaf kak, proses enhance videonya gagal! 😭\n\nDetail: {e}"
-            ))
+            return Reply::text(ctx.tr_fill("plugins.hdvid.kd4543bad96", &[("p0", &format!("{}", e))]))
             .with_reaction("❌");
         }
     };

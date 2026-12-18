@@ -1,1 +1,8 @@
-{}
+{
+  "plugins.tiktok2.k8eb9abf30c": "📸 *Mengirim {p0} slide...*",
+  "plugins.ttmp3.k9648d46302": "Gagal mengekstrak audio TikTok: {p0}",
+  "plugins.ttmp3.k8edb3a47fa": "❌ *ɢᴀɢᴀʟ ᴍᴇɴɢᴜɴᴅᴜʜ*\n\n> {p0}",
+  "plugins.ttmp3.k3d26fab256": "❌ URL tidak valid. Gunakan link TikTok.",
+  "plugins.ytmp4.k64cf4e3ad0": "❌ {p0}",
+  "plugins.ytmp4.k03feac4f89": "Video ~{p0} MB melebihi batas 100 MiB. Turunkan resolusi."
+}

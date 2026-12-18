@@ -139,7 +139,7 @@ fn enhance_video(ctx: &Ctx, buffer: &[u8], rencana: &Rencana) -> Reply {
         Err(e) => {
             let pesan = e.message;
             if pesan.contains("tidak selesai") {
-                return Reply::text("⏱️ *ᴘʀᴏsᴇs ᴋᴇʜᴀʟᴜ ᴛɪᴍᴇ ɴᴏᴜᴛ*\n\n> Wink tidak selesai dalam batas waktu, jadi tidak ada hasil yang bisa dikirim.\n> Energi kakak tidak terbuang percuma. Coba lagi dengan video yang lebih pendek ya.").with_reaction("❌");
+                return Reply::text(ctx.tr("plugins.wink.k8b3d06a34d").to_string()).with_reaction("❌");
             }
             if let Some(lokal) = tingkatkan_lokal(buffer) {
                 return Reply::video(
@@ -148,10 +148,7 @@ fn enhance_video(ctx: &Ctx, buffer: &[u8], rencana: &Rencana) -> Reply {
                 )
                 .with_reaction("✅");
             }
-            Reply::text(format!(
-                "❌ *ᴡɪɴᴋ ᴇɴʜᴀɴᴄᴇ ɢᴀɢᴀʟ*\n\n> `{}`\n> Coba lagi nanti ya.",
-                pesan.chars().take(160).collect::<String>()
-            ))
+            Reply::text(ctx.tr_fill("plugins.wink.k50f615cd83", &[("p0", &format!("{}", pesan.chars().take(160).collect::<String>()))]))
             .with_reaction("❌")
         }
     }
@@ -209,7 +206,7 @@ pub(crate) fn wink_dengan_rencana(ctx: Ctx, rencana: &Rencana) -> Reply {
     };
     if buffer.len() as u64 > MAX_BYTES {
         let mb = (buffer.len() as f64) / 1024.0 / 1024.0;
-        return Reply::text(format!("{TERLALU_BESAR}\n\nmedia kamu *{mb:.1}MB*."))
+        return Reply::text(ctx.tr_fill("plugins.wink.k0e4693c9c4", &[("p0", &format!("{}", TERLALU_BESAR)), ("p1", &format!("{:.1}", mb))]))
             .with_reaction("❌");
     }
     match jenis {

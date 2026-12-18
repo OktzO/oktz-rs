@@ -82,7 +82,7 @@ pub fn playsoundcloud(ctx: Ctx) -> Reply {
     let query = ctx.args.join(" ");
 
     let Ok(search) = search_sound_cloud(ctx.http.as_ref(), &query) else {
-        return Reply::text("❌ Gagal mencari di SoundCloud");
+        return Reply::text(ctx.tr("plugins.playsoundcloud.k264f2a6117").to_string());
     };
 
     let results = search
@@ -99,7 +99,7 @@ pub fn playsoundcloud(ctx: Ctx) -> Reply {
     let track_url = track.get("url").and_then(|v| v.as_str()).unwrap_or("");
 
     let Ok(download_info) = scdl(ctx.http.as_ref(), track_url) else {
-        return Reply::text("❌ Gagal mengambil unduhan SoundCloud");
+        return Reply::text(ctx.tr("plugins.playsoundcloud.k878e0f6395").to_string());
     };
 
     let content_txt = info_lagu(&download_info);

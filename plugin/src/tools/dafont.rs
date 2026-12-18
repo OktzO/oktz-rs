@@ -85,7 +85,7 @@ pub fn dafont(ctx: Ctx) -> Reply {
     let hasil = match oktz_scraper::dafont::dafont(&*ctx.http, &text) {
         Ok(v) => v,
         Err(e) => {
-            return Reply::text(format!("❌ *DaFont Gagal*\n\n> {}", e.message)).with_reaction("☢");
+            return Reply::text(ctx.tr_fill("plugins.dafont.kb6889ac4d3", &[("p0", &format!("{}", e.message))])).with_reaction("☢");
         }
     };
 
@@ -95,7 +95,7 @@ pub fn dafont(ctx: Ctx) -> Reply {
             .get("error")
             .and_then(Value::as_str)
             .unwrap_or_default();
-        return Reply::text(format!("❌ *DaFont Gagal*\n\n> {error}")).with_reaction("☢");
+        return Reply::text(ctx.tr_fill("plugins.dafont.kb6889ac4d3", &[("p0", &format!("{}", error))])).with_reaction("☢");
     }
 
     let items: Vec<Value> = hasil
@@ -105,20 +105,14 @@ pub fn dafont(ctx: Ctx) -> Reply {
         .unwrap_or_default();
     let count = hasil.get("count").and_then(Value::as_u64).unwrap_or(0);
 
-    let mut txt = format!("🔤 *DaFont — {count} Font Ditemukan*\n\n> Pencarian: *{text}*\n\n");
+    let mut txt = ctx.tr_fill("plugins.dafont.k4a96668f1d", &[("p0", &format!("{}", count)), ("p1", &format!("{}", text))]);
     for (i, v) in items.iter().enumerate() {
         txt.push_str(&format!("*{}.* {}\n", i + 1, teks(v.get("name"))));
-        txt.push_str(&format!("   ├ 👤 Author: {}\n", teks(v.get("author"))));
-        txt.push_str(&format!(
-            "   ├ 📥 Downloads: {}\n",
-            atau_strip(v.get("downloads"))
-        ));
-        txt.push_str(&format!(
-            "   └ 📜 License: {}\n",
-            atau_strip(v.get("license"))
-        ));
+        txt.push_str(&ctx.tr_fill("plugins.dafont.k025d9942a7", &[("p0", &format!("{}", teks(v.get("author"))))]));
+        txt.push_str(&ctx.tr_fill("plugins.dafont.ke9c42f9170", &[("p0", &format!("{}", atau_strip(v.get("downloads"))))]));
+        txt.push_str(&ctx.tr_fill("plugins.dafont.k1be5d4ee50", &[("p0", &format!("{}", atau_strip(v.get("license"))))]));
     }
-    txt.push_str("\n_Reply pesan ini dengan nomor font buat download file-nya_");
+    txt.push_str(&*ctx.tr("plugins.dafont.k0b1632e365"));
 
     // `setSession(m.sender, items)` + `session.chat = m.chat`.
     ctx.session_set(
@@ -150,12 +144,7 @@ pub fn dafont_answer(ctx: &Ctx) -> Option<Reply> {
     let v = &data[index as usize];
 
     let nama = teks(v.get("name"));
-    let detail = format!(
-        "🔤 *{nama}*\n\n> 👤 Author: {}\n> 📥 Downloads: {}\n> 📜 License: {}",
-        teks(v.get("author")),
-        atau_strip(v.get("downloads")),
-        atau_strip(v.get("license"))
-    );
+    let detail = ctx.tr_fill("plugins.dafont.ke55c632221", &[("p0", &format!("{}", nama)), ("p1", &format!("{}", teks(v.get("author")))), ("p2", &format!("{}", atau_strip(v.get("downloads")))), ("p3", &format!("{}", atau_strip(v.get("license"))))]);
 
     let mut balasan = Vec::new();
     // `if (v.preview) sendMedia(image) else m.reply(detail)`.
@@ -176,7 +165,7 @@ pub fn dafont_answer(ctx: &Ctx) -> Option<Reply> {
     {
         balasan.push(Reply::document(
             MediaSource::url(url).with_mimetype("application/zip"),
-            format!("{nama}.zip"),
+            ctx.tr_fill("plugins.dafont.k021eaf008e", &[("p0", &format!("{}", nama))]),
         ));
     }
 

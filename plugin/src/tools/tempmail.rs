@@ -31,17 +31,10 @@ pub fn tempmail(ctx: Ctx) -> Reply {
     if option.is_empty() {
         let saved = ctx.user_field("tempmail").and_then(Value::as_str);
         let aktif = match saved {
-            Some(e) => format!("> Email aktif: *{}*\n", e),
+            Some(e) => ctx.tr_fill("plugins.tempmail.k02bff978b5", &[("p0", &format!("{}", e))]),
             None => "> Belum punya email, ketik *.tempmail create* dulu\n".to_string(),
         };
-        return Reply::text(format!(
-            "📧 *Temp Mail*\n\n\
-             Buat email sementara yang bisa terima pesan — cocok buat daftar akun tanpa kasih email asli.\n\n\
-             *PENGGUNAAN:*\n\
-             > *.tempmail create* — Bikin email baru\n\
-             > *.tempmail inbox* — Cek pesan masuk\n\n{aktif}\
-             _Email ini bersifat sementara, bisa hilang kapan saja_"
-        ));
+        return Reply::text(ctx.tr_fill("plugins.tempmail.k01561faf40", &[("p0", &format!("{}", aktif))]));
     }
 
     if option == "create" {
@@ -52,7 +45,7 @@ pub fn tempmail(ctx: Ctx) -> Reply {
                         .get("error")
                         .and_then(Value::as_str)
                         .unwrap_or("kesalahan tidak diketahui");
-                    return Reply::text(format!("❌ *Gagal Bikin Email*\n\n> {error}"))
+                    return Reply::text(ctx.tr_fill("plugins.tempmail.k3ca77a478d", &[("p0", &format!("{}", error))]))
                         .with_reaction("☢");
                 }
                 let email = res
@@ -69,14 +62,7 @@ pub fn tempmail(ctx: Ctx) -> Reply {
                     user_data = json!({ "tempmail": email.clone() });
                 }
 
-                return Reply::text(format!(
-                    "📧 *Email Sementara Dibuat!*\n\n\
-                     > 📬 Email: *{}*\n\n\
-                     Sekarang kamu bisa pakai email ini buat daftar apa aja.\n\
-                     Cek pesan masuk dengan *.tempmail inbox*\n\n\
-                     _Email ini sementara, jangan dipakai buat hal penting_",
-                    email
-                ))
+                return Reply::text(ctx.tr_fill("plugins.tempmail.kf691ffc5b7", &[("p0", &format!("{}", email))]))
                 .with_reaction("✅")
                 .with_mutation(Mutation::SetUser {
                     jid: ctx.sender.clone(),
@@ -84,7 +70,7 @@ pub fn tempmail(ctx: Ctx) -> Reply {
                 });
             }
             Err(e) => {
-                return Reply::text(format!("❌ *Gagal Bikin Email*\n\n> {}", e.message))
+                return Reply::text(ctx.tr_fill("plugins.tempmail.k3ca77a478d", &[("p0", &format!("{}", e.message))]))
                     .with_reaction("☢");
             }
         }
@@ -108,18 +94,13 @@ pub fn tempmail(ctx: Ctx) -> Reply {
                         .get("error")
                         .and_then(Value::as_str)
                         .unwrap_or("kesalahan tidak diketahui");
-                    return Reply::text(format!("❌ *Gagal Cek Inbox*\n\n> {error}"))
+                    return Reply::text(ctx.tr_fill("plugins.tempmail.k810169eba7", &[("p0", &format!("{}", error))]))
                         .with_reaction("☢");
                 }
 
                 let count = res.get("count").and_then(Value::as_u64).unwrap_or(0);
                 if count == 0 {
-                    return Reply::text(format!(
-                        "📭 *Inbox Kosong*\n\n\
-                         > Email: *{}*\n\n\
-                         Belum ada pesan masuk. Coba cek lagi nanti.",
-                        email
-                    ))
+                    return Reply::text(ctx.tr_fill("plugins.tempmail.k0dcd254316", &[("p0", &format!("{}", email))]))
                     .with_reaction("📭");
                 }
 
@@ -128,11 +109,7 @@ pub fn tempmail(ctx: Ctx) -> Reply {
                     .get("messages")
                     .and_then(Value::as_array)
                     .unwrap_or(&kosong);
-                let mut txt = format!(
-                    "📬 *Inbox — {} Pesan*\n\n\
-                     > Email: *{}*\n\n",
-                    count, email
-                );
+                let mut txt = ctx.tr_fill("plugins.tempmail.k55aacee5da", &[("p0", &format!("{}", count)), ("p1", &format!("{}", email))]);
                 for msg in messages {
                     let from = msg.get("from").and_then(Value::as_str).unwrap_or("-");
                     let subject = msg.get("subject").and_then(Value::as_str).unwrap_or("-");
@@ -149,25 +126,18 @@ pub fn tempmail(ctx: Ctx) -> Reply {
                     } else {
                         body_text
                     };
-                    txt.push_str(&format!(
-                        "*━━━━━━━━━━━━━━━━━━━━*\n\
-                         > 📧 Dari: *{}*\n\
-                         > 📌 Subjek: *{}*\n\
-                         > 🕐 {}\n\
-                         > 📝 {}\n\n",
-                        from, subject, created_at, body_display
-                    ));
+                    txt.push_str(&ctx.tr_fill("plugins.tempmail.k7010498287", &[("p0", &format!("{}", from)), ("p1", &format!("{}", subject)), ("p2", &format!("{}", created_at)), ("p3", &format!("{}", body_display))]));
                 }
                 return Reply::text(txt.trim_end().to_string()).with_reaction("✅");
             }
             Err(e) => {
-                return Reply::text(format!("❌ *Gagal Cek Inbox*\n\n> {}", e.message))
+                return Reply::text(ctx.tr_fill("plugins.tempmail.k810169eba7", &[("p0", &format!("{}", e.message))]))
                     .with_reaction("☢");
             }
         }
     }
 
-    Reply::text("❌ *Opsi Tidak Valid*\n\n> Gunakan *.tempmail create* atau *.tempmail inbox*")
+    Reply::text(ctx.tr("plugins.tempmail.kb33225b418").to_string())
 }
 
 #[cfg(test)]

@@ -103,10 +103,7 @@ pub fn yts(ctx: Ctx) -> Reply {
         latitude: 0.0,
         longitude: 0.0,
         name: first.title.clone(),
-        address: Some(format!(
-            "📺 Channel: {} | ⏱️ Durasi: {}",
-            first.author_name, first.timestamp
-        )),
+        address: Some(ctx.tr_fill("plugins.yts.k62e06168b8", &[("p0", &format!("{}", first.author_name)), ("p1", &format!("{}", first.timestamp))])),
         thumbnail: thumb,
     });
 

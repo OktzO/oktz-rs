@@ -566,16 +566,7 @@ pub fn cjstoesm(ctx: Ctx) -> Reply {
         });
 
     let Some(code) = code else {
-        return Reply::text(format!(
-            "🔄 *ᴄᴊs ᴛᴏ ᴇsᴍ ᴄᴏɴᴠᴇʀᴛᴇʀ*\n\n\
-             > Convert CommonJS ke ES Modules\n\n\
-             > *Cara pakai:*\n\
-             > Reply kode CJS dengan {}cjstoesm\n\n\
-             > *Contoh CJS:*\n\
-             > `const axios = require('axios')`\n\
-             > `module.exports = handler`",
-            ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.cjstoesm.keb6ac37c0c", &[("p0", &format!("{}", ctx.prefix))]));
     };
 
     Reply::text(convert_cjs_to_esm(code))

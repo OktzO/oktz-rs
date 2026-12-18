@@ -151,7 +151,7 @@ pub fn pixiv(ctx: Ctx) -> Reply {
 
     let data = res.json().unwrap_or(Value::Null);
     if kosong(&data) {
-        return Reply::text(format!("❌ *Tidak ditemukan hasil untuk:* {query}"))
+        return Reply::text(ctx.tr_fill("plugins.pixiv.kd96b81811d", &[("p0", &format!("{}", query))]))
             .with_reaction("❌");
     }
 

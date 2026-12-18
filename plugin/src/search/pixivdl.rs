@@ -85,7 +85,7 @@ pub fn pixivdl(ctx: Ctx) -> Reply {
         return Reply::text(butuh_id());
     }
     if !id_valid(id) {
-        return Reply::text("❌ ID artwork tidak valid.");
+        return Reply::text(ctx.tr("plugins.pixivdl.kf8037e5cc4").to_string());
     }
 
     let detail = ctx.http.call(
@@ -99,10 +99,10 @@ pub fn pixivdl(ctx: Ctx) -> Reply {
     };
     let body = detail.json().unwrap_or(Value::Null);
     if body.get("error").and_then(Value::as_bool) != Some(false) {
-        return Reply::text("❌ Artwork tidak ditemukan.").with_reaction("❌");
+        return Reply::text(ctx.tr("plugins.pixivdl.k37f6d9d304").to_string()).with_reaction("❌");
     }
     let Some(image_url) = url_gambar(&body) else {
-        return Reply::text("❌ Gambar tidak ditemukan.").with_reaction("❌");
+        return Reply::text(ctx.tr("plugins.pixivdl.k665901aea6").to_string()).with_reaction("❌");
     };
 
     let gambar = ctx.http.call(
@@ -112,14 +112,14 @@ pub fn pixivdl(ctx: Ctx) -> Reply {
             .with_timeout(30_000),
     );
     let Ok(gambar) = gambar else {
-        return Reply::text("❌ Gagal mengunduh gambar.").with_reaction("❌");
+        return Reply::text(ctx.tr("plugins.pixivdl.k0f1b9ce52b").to_string()).with_reaction("❌");
     };
     if !(200..300).contains(&gambar.status) {
-        return Reply::text("❌ Gagal mengunduh gambar.").with_reaction("❌");
+        return Reply::text(ctx.tr("plugins.pixivdl.k0f1b9ce52b").to_string()).with_reaction("❌");
     }
     let data = gambar.body.bytes().to_vec();
     if data.is_empty() {
-        return Reply::text("❌ Gagal mengunduh gambar.").with_reaction("❌");
+        return Reply::text(ctx.tr("plugins.pixivdl.k0f1b9ce52b").to_string()).with_reaction("❌");
     }
 
     Reply::image(

@@ -173,12 +173,12 @@ pub fn searchthatsong(ctx: Ctx) -> Reply {
     let song = r.get("song").and_then(Value::as_str);
     if song.is_none() {
         // Reaksi ❌ dipasang sebelum balasan.
-        return Reply::text("⚠️ Lagu tidak ditemukan. Coba gunakan lirik yang lebih spesifik.")
+        return Reply::text(ctx.tr("plugins.searchthatsong.kaa479014d3").to_string())
             .with_reaction("❌");
     }
     let song = song.unwrap();
 
-    let mut caption = format!("🎵 *SEARCH THAT SONG* 🎵\n\n*Judul:* {song}\n");
+    let mut caption = ctx.tr_fill("plugins.searchthatsong.kde86317e13", &[("p0", &format!("{}", song))]);
     if let Some(artist) = r.get("artist").and_then(Value::as_str) {
         caption.push_str(&format!("*Artis:* {artist}\n"));
     }

@@ -550,16 +550,7 @@ pub fn esmtocjs(ctx: Ctx) -> Reply {
         });
 
     let Some(code) = code else {
-        return Reply::text(format!(
-            "🔄 *ᴇsᴍ ᴛᴏ ᴄᴊs ᴄᴏɴᴠᴇʀᴛᴇʀ*\n\n\
-             > Convert ES Modules ke CommonJS\n\n\
-             > *Cara pakai:*\n\
-             > Reply kode ESM dengan {}esmtocjs\n\n\
-             > *Contoh ESM:*\n\
-             > `import axios from 'axios'`\n\
-             > `export default function() {{}}`",
-            ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.esmtocjs.k8af347eda5", &[("p0", &format!("{}", ctx.prefix))]));
     };
 
     Reply::text(convert_esm_to_cjs(code))

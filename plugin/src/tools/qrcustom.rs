@@ -750,7 +750,7 @@ pub fn qrcustom(ctx: Ctx) -> Reply {
     }
 
     // Pesan 🕜 dikirim sebelum try.
-    let awal = Reply::text("🕕 *Generating QR code...*");
+    let awal = Reply::text(ctx.tr("plugins.qrcustom.kca8d796123").to_string());
 
     let Some(png) = qr_png(data.as_bytes()) else {
         // Data melebihi kapasitas versi 40-H — versi awal `throw` → catch.

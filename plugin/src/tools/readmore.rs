@@ -35,10 +35,7 @@ pub(crate) fn readmore_body(text: &str) -> String {
 )]
 pub fn readmore(ctx: Ctx) -> Reply {
     if ctx.text.is_empty() {
-        return Reply::text(format!(
-            "{HELP_READMORE}\nContoh: `{}{} Halo|Ini teks tersembunyi`",
-            ctx.prefix, ctx.command
-        ));
+        return Reply::text(ctx.tr_fill("plugins.readmore.k35942cb8ac", &[("p0", &format!("{}", HELP_READMORE)), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.command))]));
     }
     Reply::text(readmore_body(&ctx.text))
 }

@@ -97,7 +97,7 @@ pub fn videotranscribe(ctx: Ctx) -> Reply {
         return Reply::text(usage(&ctx.prefix));
     }
     if !url.starts_with("http://") && !url.starts_with("https://") {
-        return Reply::text("❌ *Gagal:* URL kosong / tidak valid");
+        return Reply::text(ctx.tr("plugins.videotranscribe.ke14c3a2851").to_string());
     }
 
     let body = serde_json::json!({
@@ -107,33 +107,22 @@ pub fn videotranscribe(ctx: Ctx) -> Reply {
     });
 
     let Ok(res) = ctx.http.post_json(ENDPOINT, &body) else {
-        return Reply::text("❌ *Gagal:* Gagal memproses video");
+        return Reply::text(ctx.tr("plugins.videotranscribe.k90caacdeea").to_string());
     };
     let text = res.text();
     let json: Value = match serde_json::from_str(&text) {
         Ok(v) => v,
         Err(_) => {
-            return Reply::text(format!(
-                "❌ *Gagal:* Response bukan JSON: {}",
-                &text[..text.len().min(200)]
-            ));
+            return Reply::text(ctx.tr_fill("plugins.videotranscribe.k7b5fef01eb", &[("p0", &format!("{}", &text[..text.len().min(200)]))]));
         }
     };
 
     let (title, total, transcript) = match clean_result(&json) {
         Ok(t) => t,
-        Err(msg) => return Reply::text(format!("❌ *Gagal:* {msg}")),
+        Err(msg) => return Reply::text(ctx.tr_fill("plugins.videotranscribe.k191a296e31", &[("p0", &format!("{}", msg))])),
     };
 
-    let mut info = format!(
-        "📝 *VIDEO TRANSCRIBE*\n\n\
-         *🎬 Title:* {title}\n\
-         *🗣️ Language:* {}\n\
-         *🔢 Segments:* {total}\n\n\
-         *📜 Transcript:*\n{}",
-        lang.to_uppercase(),
-        transcript
-    );
+    let mut info = ctx.tr_fill("plugins.videotranscribe.k3802424a19", &[("p0", &format!("{}", title)), ("p1", &format!("{}", lang.to_uppercase())), ("p2", &format!("{}", total)), ("p3", &format!("{}", transcript))]);
     if transcript.len() > 2500 {
         info.push_str("... (teks terlalu panjang)");
     }

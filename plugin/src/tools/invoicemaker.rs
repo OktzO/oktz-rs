@@ -142,24 +142,14 @@ pub fn invoicemaker(ctx: Ctx) -> Reply {
         .map(|i| serde_json::json!({ "name": i.nama, "unit": i.unit, "price": i.harga }))
         .collect();
     let items_str = serde_json::to_string(&items_value).unwrap_or_default();
-    let url = format!(
-        "{API_BASE}?store={}&invoice={}&date={}&status={}&image={}&items={}&total={}&apikey={}",
-        encode_uri_component(store),
-        encode_uri_component(invoice),
-        encode_uri_component(date),
-        status.to_lowercase(),
-        encode_uri_component(QR_IMAGE),
-        encode_uri_component(&items_str),
-        total,
-        encode_uri_component(&api_key)
-    );
+    let url = ctx.tr_fill("plugins.invoicemaker.k4af10582f8", &[("p0", &format!("{}", API_BASE)), ("p1", &format!("{}", encode_uri_component(store))), ("p2", &format!("{}", encode_uri_component(invoice))), ("p3", &format!("{}", encode_uri_component(date))), ("p4", &format!("{}", status.to_lowercase())), ("p5", &format!("{}", encode_uri_component(QR_IMAGE))), ("p6", &format!("{}", encode_uri_component(&items_str))), ("p7", &format!("{}", total)), ("p8", &format!("{}", encode_uri_component(&api_key)))]);
 
     let Ok(res) = ctx.http.get(&url) else {
-        return Reply::text("❌ *ɢᴀɢᴀʟ*\n\n> API invoice tidak merespons");
+        return Reply::text(ctx.tr("plugins.invoicemaker.kc69afb7a3c").to_string());
     };
     let data = match res.json() {
         Some(v) => v,
-        None => return Reply::text("❌ *ɢᴀɢᴀʟ*\n\n> Balasan API bukan JSON"),
+        None => return Reply::text(ctx.tr("plugins.invoicemaker.kd5019954b9").to_string()),
     };
 
     if !data
@@ -171,7 +161,7 @@ pub fn invoicemaker(ctx: Ctx) -> Reply {
             .and_then(|v| v.get("url"))
             .is_none()
     {
-        return Reply::text("❌ *ɢᴀɢᴀʟ*\n\n> API tidak mengembalikan data yang valid");
+        return Reply::text(ctx.tr("plugins.invoicemaker.k93b3df3f78").to_string());
     }
 
     let image_url = data["data"]["image"]["url"].as_str().unwrap_or("");
@@ -194,21 +184,11 @@ pub fn invoicemaker(ctx: Ctx) -> Reply {
         .and_then(|v| v.as_str())
         .unwrap_or(status);
 
-    let mut caption = format!(
-        "🧾 *ɪɴᴠᴏɪᴄᴇ ɢᴇɴᴇʀᴀᴛᴇᴅ*\n\n\
-        ╭┈┈⬡「 📋 *ᴅᴇᴛᴀɪʟ* 」\n\
-        ┃ 🏪 Toko: *{store_v}*\n\
-        ┃ 🔢 Invoice: *{invoice_v}*\n\
-        ┃ 📅 Tanggal: *{date_v}*\n\
-        ┃ 📌 Status: *{}*\n\
-        ╰┈┈⬡\n\n\
-        ╭┈┈⬡「 🛒 *ɪᴛᴇᴍs* 」\n",
-        if status_v == "paid" {
+    let mut caption = ctx.tr_fill("plugins.invoicemaker.k41e7e561bd", &[("p0", &format!("{}", store_v)), ("p1", &format!("{}", invoice_v)), ("p2", &format!("{}", date_v)), ("p3", &format!("{}", if status_v == "paid" {
             "✅ LUNAS"
         } else {
             "❌ BELUM LUNAS"
-        }
-    );
+        }))]);
     let items_arr = data_obj
         .get("items")
         .and_then(|v| v.as_array())
@@ -230,7 +210,7 @@ pub fn invoicemaker(ctx: Ctx) -> Reply {
         .get("total")
         .and_then(|v| v.as_i64())
         .unwrap_or(total);
-    caption.push_str(&format!("╰┈┈⬡\n\n> 💰 Total: *Rp{}*", rupiah(total_v)));
+    caption.push_str(&ctx.tr_fill("plugins.invoicemaker.k054a4d6da0", &[("p0", &format!("{}", rupiah(total_v)))]));
 
     Reply::image(MediaSource::url(image_url.to_string()), caption)
 }

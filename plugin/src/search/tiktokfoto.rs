@@ -49,10 +49,7 @@ pub fn tiktokfoto(ctx: Ctx) -> Reply {
     let query = ctx.text.trim();
 
     if query.is_empty() {
-        return Reply::text(format!(
-            "📸 *TIKTOK FOTO SEARCH*\n\n> Contoh:\n`{prefix}tiktokfoto cosplay`",
-            prefix = ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.tiktokfoto.kccb3f7bba5", &[("p0", &format!("{}", ctx.prefix))]));
     }
 
     let api_key = ctx.config().api_keys.cuki.clone();
@@ -68,7 +65,7 @@ pub fn tiktokfoto(ctx: Ctx) -> Reply {
     );
 
     let Ok(res) = ctx.http.get(&url) else {
-        return Reply::text("❌ Gagal terhubung ke API Cuki");
+        return Reply::text(ctx.tr("plugins.tiktokfoto.k098caa8567").to_string());
     };
     let body = res.json().unwrap_or(Value::Null);
 
@@ -81,7 +78,7 @@ pub fn tiktokfoto(ctx: Ctx) -> Reply {
             .get("data")
             .and_then(|d| d.get("message").and_then(Value::as_str))
             .unwrap_or("Foto TikTok tidak ditemukan");
-        return Reply::text(format!("❌ {message}"));
+        return Reply::text(ctx.tr_fill("plugins.tiktokfoto.k64cf4e3ad0", &[("p0", &format!("{}", message))]));
     }
 
     let data = body.get("data").unwrap();
@@ -103,7 +100,7 @@ pub fn tiktokfoto(ctx: Ctx) -> Reply {
         .unwrap_or_default();
 
     if images.is_empty() {
-        return Reply::text(format!("❌ Tidak ditemukan foto TikTok untuk: {query}"));
+        return Reply::text(ctx.tr_fill("plugins.tiktokfoto.k98cb5825a3", &[("p0", &format!("{}", query))]));
     }
 
     let title = trim_text(
@@ -147,19 +144,7 @@ pub fn tiktokfoto(ctx: Ctx) -> Reply {
     );
     let result_query = data.get("query").and_then(Value::as_str).unwrap_or(query);
 
-    let caption = format!(
-        "📸 *TIKTOK FOTO SEARCH*\n\n\
-         🔎 *Query:* {result_query}\n\
-         📌 *Judul:* {title}\n\
-         👤 *Author:* {author}\n\
-         🌍 *Region:* {region}\n\
-         🖼️ *Foto:* {image_count}\n\
-         ❤️ *Like:* {like}\n\
-         💬 *Comment:* {comment}\n\
-         🔁 *Share:* {share}\n\
-         🆔 *ID:* {post_id}\n\n\
-         📝 {description}",
-    );
+    let caption = ctx.tr_fill("plugins.tiktokfoto.kc9c561b5b2", &[("p0", &format!("{}", result_query)), ("p1", &format!("{}", title)), ("p2", &format!("{}", author)), ("p3", &format!("{}", region)), ("p4", &format!("{}", image_count)), ("p5", &format!("{}", like)), ("p6", &format!("{}", comment)), ("p7", &format!("{}", share)), ("p8", &format!("{}", post_id)), ("p9", &format!("{}", description))]);
 
     // Ambil maksimal 10 gambar pertama.
     let image_urls: Vec<String> = images.into_iter().take(10).collect();

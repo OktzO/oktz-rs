@@ -54,7 +54,7 @@ pub fn playtiktok(ctx: Ctx) -> Reply {
     let hasil = match oktz_scraper::tiktoksearch::tiktok_search_video(&*ctx.http, &query) {
         Ok(v) => v,
         Err(_) => {
-            return Reply::text(format!("❌ Tidak ditemukan video untuk: {query}"))
+            return Reply::text(ctx.tr_fill("plugins.playtiktok.k9717e0006b", &[("p0", &format!("{}", query))]))
                 .with_reaction("❌");
         }
     };
@@ -64,7 +64,7 @@ pub fn playtiktok(ctx: Ctx) -> Reply {
     let items = match hasil.as_array() {
         Some(arr) if !arr.is_empty() => arr,
         _ => {
-            return Reply::text(format!("❌ Tidak ditemukan video untuk: {query}"))
+            return Reply::text(ctx.tr_fill("plugins.playtiktok.k9717e0006b", &[("p0", &format!("{}", query))]))
                 .with_reaction("❌");
         }
     };
@@ -93,21 +93,7 @@ pub fn playtiktok(ctx: Ctx) -> Reply {
         .unwrap_or("-");
     let link = video.get("link").and_then(Value::as_str).unwrap_or("");
 
-    let caption = format!(
-        "🎵 *PLAY TIKTOK*\n\n\
-         📌 *Judul:* {title}\n\
-         👤 *Author:* {author}\n\
-         👀 *Views:* {}\n\
-         ❤️ *Likes:* {}\n\
-         💬 *Comments:* {}\n\
-         🔁 *Shares:* {}\n\
-         🎧 *Music:* {music}\n\
-         🔗 *Link:* {link}",
-        format_number(plays),
-        format_number(likes),
-        format_number(comments),
-        format_number(shares)
-    );
+    let caption = ctx.tr_fill("plugins.playtiktok.k2b9dbc22f3", &[("p0", &format!("{}", title)), ("p1", &format!("{}", author)), ("p2", &format!("{}", format_number(plays))), ("p3", &format!("{}", format_number(likes))), ("p4", &format!("{}", format_number(comments))), ("p5", &format!("{}", format_number(shares))), ("p6", &format!("{}", music)), ("p7", &format!("{}", link))]);
 
     Reply::video(MediaSource::url(link), caption).with_reaction("✅")
 }

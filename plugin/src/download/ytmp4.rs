@@ -413,10 +413,7 @@ fn proses(ctx: &Ctx, target: Option<u32>, url: &str, mux: Muxer) -> Result<Reply
     };
     let ukuran = pilihan.video.content_length.unwrap_or(0) + audio.content_length.unwrap_or(0);
     if ukuran > BATAS_MEDIA {
-        return Err(format!(
-            "Video ~{} MB melebihi batas 100 MiB. Turunkan resolusi.",
-            ukuran / (1024 * 1024)
-        ));
+        return Err(ctx.tr_fill("plugins.ytmp4.k03feac4f89", &[("p0", &format!("{}", ukuran / (1024 * 1024)))]));
     }
     let ext = if pilihan.video.mime.contains("mp4") {
         "mp4"
@@ -476,7 +473,7 @@ pub fn ytmp4(ctx: Ctx) -> Reply {
     match hasil {
         Ok(balasan) => balasan.with_reaction("✅"),
         Err(pesan) if pesan == GAGAL => Reply::text(GAGAL).with_reaction("❌"),
-        Err(pesan) => Reply::text(format!("❌ {pesan}")).with_reaction("❌"),
+        Err(pesan) => Reply::text(ctx.tr_fill("plugins.ytmp4.k64cf4e3ad0", &[("p0", &format!("{}", pesan))])).with_reaction("❌"),
     }
 }
 

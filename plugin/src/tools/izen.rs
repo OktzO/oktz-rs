@@ -77,7 +77,7 @@ pub fn izen(ctx: Ctx) -> Reply {
         .and_then(|r| r.get("result"))
         .is_none()
     {
-        return Reply::text("❌ Waduh kak, gagal ngelewatin link-nya nih! Coba link lain ya.");
+        return Reply::text(ctx.tr("plugins.izen.k8d50226b88").to_string());
     }
 
     let result = json
@@ -87,14 +87,7 @@ pub fn izen(ctx: Ctx) -> Reply {
         .and_then(serde_json::Value::as_str)
         .unwrap_or("");
 
-    Reply::text(format!(
-        "✅ *BERHASIL BYPASS LINK!* ✅\n\n\
-         *Link Asli:* \n\
-         🔗 {link}\n\n\
-         *Hasil Bypass:* \n\
-         🚀 {result}\n\n\
-         Semoga ngebantu ya kak! ✨"
-    ))
+    Reply::text(ctx.tr_fill("plugins.izen.k0a726d9078", &[("p0", &format!("{}", link)), ("p1", &format!("{}", result))]))
 }
 
 #[cfg(test)]

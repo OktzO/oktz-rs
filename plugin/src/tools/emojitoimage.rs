@@ -90,7 +90,7 @@ pub fn emojitoimage(ctx: Ctx) -> Reply {
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty());
     if !status_ok || url.is_none() {
-        return Reply::text("❌ *ɢᴀɢᴀʟ*\n\n> Emoji tidak ditemukan atau API error")
+        return Reply::text(ctx.tr("plugins.emojitoimage.ka2aa73491d").to_string())
             .with_reaction("❌");
     }
     let url = url.unwrap();
@@ -107,7 +107,7 @@ pub fn emojitoimage(ctx: Ctx) -> Reply {
         "-".to_string()
     };
     let caption =
-        format!("🖼️ *ᴇᴍᴏᴊɪ ᴛᴏ ɪᴍᴀɢᴇ*\n\n> Emoji: {emoji}\n> Style: {style}\n> Code: {code}");
+        ctx.tr_fill("plugins.emojitoimage.k6326b1c463", &[("p0", &format!("{}", emoji)), ("p1", &format!("{}", style)), ("p2", &format!("{}", code))]);
 
     Reply::image(MediaSource::url(url), caption).with_reaction("✅")
 }

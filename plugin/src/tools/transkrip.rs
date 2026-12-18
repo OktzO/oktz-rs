@@ -162,17 +162,7 @@ pub fn transkrip(ctx: Ctx) -> Reply {
 
     // `(buffer.length / 1024).toFixed(1)`.
     let ukuran = format!("{:.1}", buffer.len() as f64 / 1024.0);
-    let balasan = format!(
-        "🎤 *ᴛʀᴀɴsᴋʀɪᴘ*\n\n\
-         ╭┈┈⬡「 📝 *ʜᴀsɪʟ* 」\n\
-         ┃\n\
-         ┃ {teks}\n\
-         ┃\n\
-         ╰┈┈⬡\n\n\
-         > 🤖 Model: Whisper Large V3\n\
-         > 🌐 Bahasa: Indonesia\n\
-         > 📊 Ukuran: ~{ukuran} KB"
-    );
+    let balasan = ctx.tr_fill("plugins.transkrip.k51402e7556", &[("p0", &format!("{}", teks)), ("p1", &format!("{}", ukuran))]);
 
     Reply::text(balasan).with_reaction("✅")
 }

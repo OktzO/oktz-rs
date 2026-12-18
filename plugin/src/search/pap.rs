@@ -175,7 +175,7 @@ pub fn pap(ctx: Ctx) -> Reply {
         Ok(urls) => match ambil_gambar(ctx.http.as_ref(), &urls) {
             Some(buf) => Reply::image(
                 MediaSource::bytes(buf).with_mimetype("image/jpeg"),
-                format!("📸 *PAP {}*", arg.to_uppercase()),
+                ctx.tr_fill("plugins.pap.ke80185e0e1", &[("p0", &format!("{}", arg.to_uppercase()))]),
             )
             .with_reaction("✅"),
             None => Reply::text(GAMBAR_TIDAK_TERSEDIA).with_reaction("❌"),

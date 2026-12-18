@@ -72,12 +72,7 @@ pub fn spamngl(ctx: Ctx) -> Reply {
         ));
     }
 
-    Reply::text(format!(
-        "✅ *DONE*\n\n\
-         Berhasil mengirim spam NGL Message!\n\
-         Target: {link}\n\
-         Pesan: {kata} ({jumlah}x)"
-    ))
+    Reply::text(ctx.tr_fill("plugins.spamngl.k9c7fe80aad", &[("p0", &format!("{}", link)), ("p1", &format!("{}", kata)), ("p2", &format!("{}", jumlah))]))
 }
 
 #[cfg(test)]

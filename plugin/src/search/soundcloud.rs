@@ -200,9 +200,7 @@ pub fn soundcloud(ctx: Ctx) -> Reply {
         Err(e) => {
             // `❌ Maaf kak, terjadi kesalahan sistem!` +
             // baris `Error: ${e.message}`.
-            return Reply::text(format!(
-                "❌ Maaf kak, terjadi kesalahan sistem!\nError: {e}"
-            ));
+            return Reply::text(ctx.tr_fill("plugins.soundcloud.k1d3c06c5f0", &[("p0", &format!("{}", e))]));
         }
     };
 
@@ -220,12 +218,12 @@ pub fn soundcloud(ctx: Ctx) -> Reply {
     let mut content_txt = String::new();
     let limit = tracks.len().min(5);
     for (i, d) in tracks.iter().enumerate().take(limit) {
-        content_txt.push_str(&format!("🎵 *Title :* {}\n", d.title));
-        content_txt.push_str(&format!("🔗 *Url :* {}\n", d.url));
-        content_txt.push_str(&format!("👁️ *Views :* {}\n", d.plays));
-        content_txt.push_str(&format!("❤️ *Likes :* {}\n", d.likes));
-        content_txt.push_str(&format!("💬 *Comments :* {}\n", d.comments));
-        content_txt.push_str(&format!("🔁 *Reposts :* {}", d.reposts));
+        content_txt.push_str(&ctx.tr_fill("plugins.soundcloud.k7644da1976", &[("p0", &format!("{}", d.title))]));
+        content_txt.push_str(&ctx.tr_fill("plugins.soundcloud.kf0423f5103", &[("p0", &format!("{}", d.url))]));
+        content_txt.push_str(&ctx.tr_fill("plugins.soundcloud.k6eb6c85d13", &[("p0", &format!("{}", d.plays))]));
+        content_txt.push_str(&ctx.tr_fill("plugins.soundcloud.k5b8c824757", &[("p0", &format!("{}", d.likes))]));
+        content_txt.push_str(&ctx.tr_fill("plugins.soundcloud.k4642c4080c", &[("p0", &format!("{}", d.comments))]));
+        content_txt.push_str(&ctx.tr_fill("plugins.soundcloud.k6bda552cf9", &[("p0", &format!("{}", d.reposts))]));
         if i < limit - 1 {
             content_txt.push_str("\n\n");
         }
@@ -248,10 +246,7 @@ pub fn soundcloud(ctx: Ctx) -> Reply {
     txt.push_str(&content_txt);
     txt.push_str("\n\n");
     // Backtick menutup setelah `playsc`.
-    txt.push_str(&format!(
-        "Kalo mau download lagunya, pake fitur `{}playsc` aja kak! 😉",
-        ctx.prefix
-    ));
+    txt.push_str(&ctx.tr_fill("plugins.soundcloud.kf99429716f", &[("p0", &format!("{}", ctx.prefix))]));
 
     let base_url = "https://m.soundcloud.com";
     if let Some(thumb) = thumb {
