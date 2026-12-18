@@ -859,7 +859,7 @@ fn enforce_cap(w: &mut Cache) {
 }
 
 /// Teks untuk `key` dalam bahasa `lang`. Urutan: `lang` → `en` → `id` → key.
-pub fn text(lang: &str, key: &'static str) -> Arc<str> {
+pub fn text(lang: &str, key: &str) -> Arc<str> {
     if let Some(v) = try_text(lang, key) {
         return v;
     }
@@ -888,11 +888,11 @@ pub fn log_fill(key: &'static str, vars: &[(&str, &str)]) -> String {
     fill(&log_text(key), vars)
 }
 
-fn warn_missing_key(key: &'static str) {
-    static SEEN: OnceLock<Mutex<HashSet<&'static str>>> = OnceLock::new();
+fn warn_missing_key(key: &str) {
+    static SEEN: OnceLock<Mutex<HashSet<Box<str>>>> = OnceLock::new();
     let seen = SEEN.get_or_init(|| Mutex::new(HashSet::new()));
     let mut seen = seen.lock().unwrap_or_else(|e| e.into_inner());
-    if seen.insert(key) {
+    if seen.insert(Box::from(key)) {
         tracing::warn!(key, "kunci i18n tidak ada di katalog mana pun");
     }
 }
@@ -962,6 +962,13 @@ mod tests {
     fn unknown_key_returns_key_not_empty() {
         let _g = serial();
         assert_eq!(&*text("id", "sys.__tidak_ada__"), "sys.__tidak_ada__");
+    }
+
+    #[test]
+    fn text_accepts_dynamic_key_and_returns_key_when_missing() {
+        let _g = serial();
+        let key = format!("plugins.__tidak_ada_{}__", 1);
+        assert_eq!(&*text("id", &key), key.as_str());
     }
 
     #[test]

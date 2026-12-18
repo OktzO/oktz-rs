@@ -1441,7 +1441,7 @@ impl Ctx {
 
     /// Teks katalog untuk bahasa chat ini. `Arc` yang sama dikembalikan untuk
     /// key yang sama, jadi tidak ada salinan string di jalur balasan.
-    pub fn tr(&self, key: &'static str) -> std::sync::Arc<str> {
+    pub fn tr(&self, key: &str) -> std::sync::Arc<str> {
         oktz_core::i18n::text(&self.lang(), key)
     }
 
@@ -3457,6 +3457,13 @@ mod i18n_tests {
         let b = c.tr(oktz_core::i18n::keys::SYS_OWNER_ONLY);
         assert!(Arc::ptr_eq(&a, &b), "lookup tidak boleh menyalin teks");
         assert!(a.contains("Owner Only"));
+    }
+
+    #[test]
+    fn tr_accepts_non_static_key() {
+        let c = Ctx::default();
+        let key = String::from("sys.lang_status");
+        assert!(!c.tr(&key).is_empty());
     }
 
     #[test]
