@@ -1,1 +1,4 @@
-{}
+{
+  "plugins.fiturpremium.empty": "📝 *DAFTAR FITUR PREMIUM*\n\nSaat ini belum ada fitur yang terdaftar sebagai fitur premium eksklusif.",
+  "plugins.fiturpremium.filled": "💎 *DAFTAR FITUR PREMIUM*\n\nBerikut adalah seluruh daftar fitur eksklusif yang hanya bisa diakses oleh member berstatus Premium:\n\n{list}\n\n_Untuk berlangganan premium, silakan hubungi owner._"
+}

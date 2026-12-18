@@ -5,6 +5,7 @@
 
 use oktz_plugin_api::{Ctx, Reply, all_plugins, plugin};
 
+#[cfg(test)]
 const EMPTY: &str = "📝 *DAFTAR FITUR PREMIUM*\n\nSaat ini belum ada fitur yang terdaftar sebagai fitur premium eksklusif.";
 
 /// Nama-nama command premium apa adanya (urut registry) — `render`
@@ -17,9 +18,9 @@ pub(crate) fn premium_lines() -> Vec<String> {
         .collect()
 }
 
-pub(crate) fn render(names: &[String]) -> String {
+pub(crate) fn render_lang(lang: &str, names: &[String]) -> String {
     if names.is_empty() {
-        return EMPTY.to_string();
+        return oktz_core::i18n::text(lang, "plugins.fiturpremium.empty").to_string();
     }
     // `premiumFeatures.sort()` terjadi sebelum join, jadi render juga mengurutkan
     // Kalau tidak, urutan registry (yang acak) bocor ke balasan.
@@ -30,9 +31,19 @@ pub(crate) fn render(names: &[String]) -> String {
         .map(|n| format!("- {n}"))
         .collect::<Vec<_>>()
         .join("\n");
-    format!(
-        "💎 *DAFTAR FITUR PREMIUM*\n\nBerikut adalah seluruh daftar fitur eksklusif yang hanya bisa diakses oleh member berstatus Premium:\n\n{list}\n\n_Untuk berlangganan premium, silakan hubungi owner._"
+    oktz_core::i18n::fill(
+        &oktz_core::i18n::text(lang, "plugins.fiturpremium.filled"),
+        &[("list", &list)],
     )
+}
+
+#[cfg(test)]
+pub(crate) fn render(names: &[String]) -> String {
+    render_lang(oktz_core::i18n::DEFAULT_LANG, names)
+}
+
+pub(crate) fn render_ctx(ctx: &Ctx, names: &[String]) -> String {
+    render_lang(&ctx.lang(), names)
 }
 
 #[plugin(
@@ -46,8 +57,8 @@ pub(crate) fn render(names: &[String]) -> String {
     energi = 0,
     is_private = false
 )]
-pub fn fiturpremium(_ctx: Ctx) -> Reply {
-    Reply::text(render(&premium_lines()))
+pub fn fiturpremium(ctx: Ctx) -> Reply {
+    Reply::text(render_ctx(&ctx, &premium_lines()))
 }
 
 #[cfg(test)]
@@ -81,6 +92,20 @@ mod tests {
         assert_eq!(p.meta.cooldown, 5);
         assert_eq!(p.meta.energi, 0);
         assert!(!p.meta.is_private && !p.meta.is_group && p.meta.is_enabled);
+    }
+
+    #[test]
+    fn english_language_uses_english_output() {
+        let ctx = Ctx {
+            group_data: serde_json::json!({"lang": "en"}),
+            ..Default::default()
+        };
+        let out = (oktz_plugin_api::find("fiturpremium").unwrap().handler)(ctx)
+            .text_body()
+            .unwrap()
+            .to_string();
+        assert!(out.contains("PREMIUM FEATURES LIST"), "{out}");
+        assert!(out.contains("To subscribe to premium"), "{out}");
     }
 
     #[test]

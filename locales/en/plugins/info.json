@@ -1,1 +1,4 @@
-{}
+{
+  "plugins.fiturpremium.empty": "📝 *PREMIUM FEATURES LIST*\n\nThere are currently no features registered as exclusive premium features.",
+  "plugins.fiturpremium.filled": "💎 *PREMIUM FEATURES LIST*\n\nThe complete list of exclusive features available only to Premium members:\n\n{list}\n\n_To subscribe to premium, please contact the owner._"
+}
