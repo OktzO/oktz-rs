@@ -1357,7 +1357,7 @@ fn kartu_husbu(
         .collect();
 
     let header = CardHeader::new()
-        .title(format!("🌟 *{} TIER HUSBANDO* 🌟", tier.to_uppercase()))
+        .title(ctx.tr_fill("plugins.gachahusbu.ka610f9cf37", &[("p0", &format!("{}", tier.to_uppercase()))]))
         .subtitle(nama.clone());
     // `sendHusbuMessage:80-90` — header media hanya kalau byte terunduh.
     let header = match h.get("imageUrl").and_then(Value::as_str) {
@@ -1459,10 +1459,7 @@ fn guide(prefix: &str) -> String {
 /// Cabang `husbuku`/`suamiku`.
 fn status_husbu(ctx: &Ctx, user: &Map<String, Value>) -> Reply {
     let Some(h_value) = user.get("husbu").filter(|v| js_truthy(Some(*v))) else {
-        return Reply::text(format!(
-            "⚠️ *Kamu belum memiliki husbu!*\nSilakan ketik *{}gachahusbu* untuk memulainya!",
-            ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.gachahusbu.k91cc51ce93", &[("p0", &format!("{}", ctx.prefix))]));
     };
     let h = map_of(Some(h_value));
     let now = now_ms();
@@ -1475,9 +1472,7 @@ fn status_husbu(ctx: &Ctx, user: &Map<String, Value>) -> Reply {
     };
     let day = hari_pernikahan(&h, now);
     let mood_line = if js_truthy(h.get("married")) {
-        format!(
-            "\n🗓️ *Hari ke-{day}*{}",
-            if day >= 7 {
+        ctx.tr_fill("plugins.gachahusbu.k6252c14c3c", &[("p0", &format!("{}", day)), ("p1", &format!("{}", if day >= 7 {
                 if day >= 100 {
                     " 🏆"
                 } else if day >= 30 {
@@ -1487,37 +1482,18 @@ fn status_husbu(ctx: &Ctx, user: &Map<String, Value>) -> Reply {
                 }
             } else {
                 ""
-            }
-        )
+            }))])
     } else {
         String::new()
     };
-    let mut text = format!(
-        "📸 *STATUS HUSBU KAMU* 📸\n\n\
-         💖 *Nama:* {}\n\
-         💎 *Tier:* {}\n\
-         🎭 *Personality:* {}\n\
-         🌤️ *Mood hari ini:* {}\n\
-         😡 *Anger:* {}\n\
-         💞 *Affection:* {}/100\n\
-         💍 *Status:* {}{mood_line}\n",
-        js_str(h.get("name")),
-        js_str(h.get("tier")),
-        js_str(h.get("personality")),
-        mood_label(&mood),
-        anger_meter(&h),
-        js_str(h.get("affection")),
-        status
-    );
+    let mut text = ctx.tr_fill("plugins.gachahusbu.k395dcffb05", &[("p0", &format!("{}", js_str(h.get("name")))), ("p1", &format!("{}", js_str(h.get("tier")))), ("p2", &format!("{}", js_str(h.get("personality")))), ("p3", &format!("{}", mood_label(&mood))), ("p4", &format!("{}", anger_meter(&h))), ("p5", &format!("{}", js_str(h.get("affection")))), ("p6", &format!("{}", status)), ("p7", &format!("{}", mood_line))]);
     if decay > 0 {
-        text.push_str(&format!(
-            "📉 *Neglect:* Affection turun -{decay} karena kamu jarang interaksi!\n"
-        ));
+        text.push_str(&ctx.tr_fill("plugins.gachahusbu.k5128b5be15", &[("p0", &format!("{}", decay))]));
     }
     if mnum_or(h.get("anger"), 0.0) >= 50.0 {
-        text.push_str("⚠️ *Dia sedang MARAH!* Perbaiki hubungan sebelum affection habis!\n");
+        text.push_str(&*ctx.tr("plugins.gachahusbu.k76df75d3bb"));
     }
-    text.push_str("\nLanjutkan interaksi dengan memilih aksi di bawah!");
+    text.push_str(&*ctx.tr("plugins.gachahusbu.k9227608a6e"));
 
     let mut patch = Map::new();
     patch.insert("husbu".into(), Value::Object(h.clone()));
@@ -1529,7 +1505,7 @@ fn status_husbu(ctx: &Ctx, user: &Map<String, Value>) -> Reply {
 /// Cabang `tinggalinhusbu`.
 fn tinggalin_husbu(ctx: &Ctx, user: &Map<String, Value>) -> Reply {
     let Some(h_value) = user.get("husbu").filter(|v| js_truthy(Some(*v))) else {
-        return Reply::text("⚠️ *Kamu bahkan belum punya husbu!* Cari dulu gih!");
+        return Reply::text(ctx.tr("plugins.gachahusbu.k39771b82ed").to_string());
     };
     let h = map_of(Some(h_value));
     let nama = js_str(h.get("name"));
@@ -1555,14 +1531,7 @@ fn tinggalin_husbu(ctx: &Ctx, user: &Map<String, Value>) -> Reply {
     patch.insert("husbu".into(), Value::Null);
     mutations.push(set_user(&ctx.sender, patch));
 
-    let text = format!(
-        "💔 *KAMU MENCAMPAKKAN {}!*\n\n\
-         Kamu mengembalikan barang-barangnya dan memintanya untuk pergi. \
-         Dia menatapmu dengan mata kecewa yang mendalam, berbalik tanpa sepatah kata pun, \
-         lalu menghilang di tengah hujan.\n\n\
-         Kalian kini resmi berpisah.",
-        nama.to_uppercase()
-    );
+    let text = ctx.tr_fill("plugins.gachahusbu.k2c80299e29", &[("p0", &format!("{}", nama.to_uppercase()))]);
     Reply::text(text).mutating(mutations).with_reaction("💔")
 }
 
@@ -1577,16 +1546,7 @@ fn gacha_husbu(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f6
         };
         return balas(
             &ctx.sender,
-            format!(
-                "⚠️ *Kamu sudah memiliki Husbu!*\n\nNama: *{}*\nTier: *{}*\nAffection: *{}/100*\n\n\
-                 Jangan serakah! Jaga husbu yang kamu miliki sekarang. {} \
-                 Ketik *{}husbuku* untuk berinteraksi dengannya.",
-                js_str(h.get("name")),
-                js_str(h.get("tier")),
-                js_str(h.get("affection")),
-                pesan_status,
-                ctx.prefix
-            ),
+            ctx.tr_fill("plugins.gachahusbu.k2a4359316d", &[("p0", &format!("{}", js_str(h.get("name")))), ("p1", &format!("{}", js_str(h.get("tier")))), ("p2", &format!("{}", js_str(h.get("affection")))), ("p3", &format!("{}", pesan_status)), ("p4", &format!("{}", ctx.prefix))]),
             None,
             Some("😡"),
         );
@@ -1648,19 +1608,7 @@ fn gacha_husbu(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f6
         patch.insert("husbuHistory".into(), history.clone());
     }
 
-    let text = format!(
-        "🎉 *KYAAA! KAMU MENDAPATKAN HUSBANDO BARU!* 🎉\n\n\
-         💖 *Nama:* {}\n🎂 *Usia:* {} tahun\n📏 *Tinggi:* {}\n⚖️ *Berat:* {}\n\
-         💎 *Tier:* {}\n🎭 *Personality:* {}\n💞 *Affection:* {}/100\n\n\
-         Pilih interaksi untuk mulai PDKT. Hati-hati jangan sampai affection habis!",
-        js_str(h.get("name")),
-        js_str(h.get("age")),
-        js_str(h.get("height")),
-        js_str(h.get("weight")),
-        js_str(h.get("tier")),
-        js_str(h.get("personality")),
-        js_str(h.get("affection")),
-    );
+    let text = ctx.tr_fill("plugins.gachahusbu.k464268577d", &[("p0", &format!("{}", js_str(h.get("name")))), ("p1", &format!("{}", js_str(h.get("age")))), ("p2", &format!("{}", js_str(h.get("height")))), ("p3", &format!("{}", js_str(h.get("weight")))), ("p4", &format!("{}", js_str(h.get("tier")))), ("p5", &format!("{}", js_str(h.get("personality")))), ("p6", &format!("{}", js_str(h.get("affection"))))]);
     kartu_husbu(ctx, &h, &text, None)
         .with_mutation(set_user(&ctx.sender, patch))
         .with_reaction("✅")
@@ -1671,10 +1619,7 @@ fn husbu_action(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f
     let Some(h_value) = user.get("husbu").filter(|v| js_truthy(Some(*v))) else {
         return balas(
             &ctx.sender,
-            format!(
-                "Kamu belum memiliki husbu! Ketik *{}gachahusbu* untuk memulai.",
-                ctx.prefix
-            ),
+            ctx.tr_fill("plugins.gachahusbu.k7e13a8f3af", &[("p0", &format!("{}", ctx.prefix))]),
             None,
             Some("❌"),
         );
@@ -1720,11 +1665,7 @@ fn husbu_action(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f
         let drop = (rng() * 30.0).floor() as i64 + 30;
         let affection = mnum_or(h.get("affection"), 50.0);
         h.insert("affection".into(), jnum((affection - drop as f64).max(0.0)));
-        let text = format!(
-            "💢 *HENTIKAN!* Kamu bertindak terlalu agresif saat perasaannya masih samar! *{}* \
-             menepis tanganmu dengan wajah marah dan kecewa.\n💞 *Affection -{drop}*",
-            js_str(h.get("name"))
-        );
+        let text = ctx.tr_fill("plugins.gachahusbu.ke9bcf8c484", &[("p0", &format!("{}", js_str(h.get("name")))), ("p1", &format!("{}", drop))]);
         return balas(&ctx.sender, text, Some(husbu_patch(&h)), Some("💢"));
     }
 
@@ -1784,15 +1725,7 @@ fn husbu_action(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f
         other.insert("name".into(), Value::from(nama.clone()));
         mutations.push(set_user(&jid, other));
 
-        let text = format!(
-            "💍 *KAMU RESMI MENERIMA LAMARAN {}!* 💍\n\n\
-             Sebagai nafkah:\n- ⚡ {} Limit/Energi\n- 💰 {} Koin\n- ✨ {} EXP\n\n\
-             Status `.cekpacar` kini resmi berpasangan!",
-            nama.to_uppercase(),
-            thousands_en(dowry.limit),
-            thousands_en(dowry.koin),
-            thousands_en(dowry.exp),
-        );
+        let text = ctx.tr_fill("plugins.gachahusbu.k3d80a74f42", &[("p0", &format!("{}", nama.to_uppercase())), ("p1", &format!("{}", thousands_en(dowry.limit))), ("p2", &format!("{}", thousands_en(dowry.koin))), ("p3", &format!("{}", thousands_en(dowry.exp)))]);
         return Reply::text(text).mutating(mutations).with_reaction("💍");
     }
 
@@ -1811,7 +1744,7 @@ fn husbu_action(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f
             patch.insert("energi".into(), jnum(v as f64));
         }
         let nama = js_str(h.get("name"));
-        let text = format!("💝 *{nama}* memberimu hadiah!\nKamu mendapat ⚡ {g} Limit/Energi!");
+        let text = ctx.tr_fill("plugins.gachahusbu.kb1a82f942c", &[("p0", &format!("{}", nama)), ("p1", &format!("{}", g))]);
         return balas(&ctx.sender, text, Some(patch), Some("💝"));
     }
 
@@ -1842,10 +1775,7 @@ fn husbu_action(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f
         let mut bonus_koin = 0i64;
         if day == 7 || day == 30 || day == 100 {
             bonus_koin = (day as f64 * 1000.0 * tier_mult).floor() as i64;
-            bonus = format!(
-                "\n🎉 *MILESTONE HARI KE-{day}!* Bonus +{} Koin!",
-                thousands_en(bonus_koin)
-            );
+            bonus = ctx.tr_fill("plugins.gachahusbu.kf7d5a45267", &[("p0", &format!("{}", day)), ("p1", &format!("{}", thousands_en(bonus_koin)))]);
         }
         h.insert("lastClaimDate".into(), Value::from(today));
 
@@ -1864,10 +1794,7 @@ fn husbu_action(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f
         patch.insert("rpg".into(), Value::Object(rpg));
 
         let nama = js_str(h.get("name"));
-        let text = format!(
-            "🎁 *{nama}* memberi hadiah harian!\n💰 +{} Koin\n✨ +{exp} EXP{bonus}",
-            thousands_en(koin)
-        );
+        let text = ctx.tr_fill("plugins.gachahusbu.k2845900aaa", &[("p0", &format!("{}", nama)), ("p1", &format!("{}", thousands_en(koin))), ("p2", &format!("{}", exp)), ("p3", &format!("{}", bonus))]);
         return balas(&ctx.sender, text, Some(patch), Some("🎁"));
     }
 
@@ -1942,17 +1869,11 @@ fn action_engine(
         patch.insert("rpg".into(), Value::Object(rpg));
 
         let aff_line = if eff.change >= 0 {
-            format!("💞 *Affection +{}*", eff.change)
+            ctx.tr_fill("plugins.gachahusbu.kd7d7085f38", &[("p0", &format!("{}", eff.change))])
         } else {
-            format!("💞 *Affection {}*", eff.change)
+            ctx.tr_fill("plugins.gachahusbu.k9527ea4a00", &[("p0", &format!("{}", eff.change))])
         };
-        let text = format!(
-            "{}\n\n{} (Total: {}/100)\n💰 +{koin} Koin\n✨ +{} EXP",
-            result.text,
-            aff_line,
-            fmt_num(new_aff),
-            result.exp
-        );
+        let text = ctx.tr_fill("plugins.gachahusbu.kde6e054cd9", &[("p0", &format!("{}", result.text)), ("p1", &format!("{}", aff_line)), ("p2", &format!("{}", fmt_num(new_aff))), ("p3", &format!("{}", koin)), ("p4", &format!("{}", result.exp))]);
         return balas(&ctx.sender, text, Some(patch), Some("❤️"));
     }
 
@@ -2011,9 +1932,9 @@ fn action_engine(
         let koin_part = if event_koin == 0 {
             String::new()
         } else {
-            format!(" (+{} koin)", thousands_en(event_koin))
+            ctx.tr_fill("plugins.gachahusbu.k3cfb1d0f37", &[("p0", &format!("{}", thousands_en(event_koin)))])
         };
-        event_block = format!("\n\n✨ *EVENT:* {}{aff_part}{koin_part}", ev.text);
+        event_block = ctx.tr_fill("plugins.gachahusbu.k2fb164c904", &[("p0", &format!("{}", ev.text)), ("p1", &format!("{}", aff_part)), ("p2", &format!("{}", koin_part))]);
         event_exp = true;
     }
     let new_aff = new_aff.clamp(0.0, 100.0);
@@ -2031,25 +1952,18 @@ fn action_engine(
     patch.insert("exp".into(), jnum(new_exp as f64));
     patch.insert("rpg".into(), Value::Object(rpg));
 
-    let mut aff_text = format!("💞 *Affection:* {}/100", fmt_num(new_aff));
+    let mut aff_text = ctx.tr_fill("plugins.gachahusbu.kd8e616cec6", &[("p0", &format!("{}", fmt_num(new_aff)))]);
     if eff.change != 0 {
-        aff_text = format!(
-            "💞 *Affection berubah:* {}{} (Total: {}/100)",
-            if eff.change > 0 { "+" } else { "" },
-            eff.change,
-            fmt_num(new_aff)
-        );
+        aff_text = ctx.tr_fill("plugins.gachahusbu.k15f3c817b9", &[("p0", &format!("{}", if eff.change > 0 { "+" } else { "" })), ("p1", &format!("{}", eff.change)), ("p2", &format!("{}", fmt_num(new_aff)))]);
     }
     if new_aff == 100.0 {
         aff_text = "💞 *Affection MAKSIMAL! (100/100)* 🎉\n💍 *Dia akan melamarmu!*".to_string();
     }
     if neg_decay > 0 {
-        aff_text.push_str(&format!(
-            "\n📉 *Neglect: -{neg_decay} aff* (jarang interaksi)"
-        ));
+        aff_text.push_str(&ctx.tr_fill("plugins.gachahusbu.k8e81899eed", &[("p0", &format!("{}", neg_decay))]));
     }
     if eff.angry {
-        aff_text.push_str(&format!("\n😡 *Dia MARAH!* Drain -{} aff", eff.drain));
+        aff_text.push_str(&ctx.tr_fill("plugins.gachahusbu.k9acd2f0a20", &[("p0", &format!("{}", eff.drain))]));
     }
     if !eff.extra.is_empty() {
         aff_text.push('\n');
@@ -2077,25 +1991,16 @@ fn action_engine(
         }
         patch.insert("husbu".into(), Value::Null);
         mutations.push(set_user(&ctx.sender, patch));
-        let text = format!(
-            "💔 *{} MENINGGALKANMU!* 💔\n\n\
-             Karena kasih sayangnya habis (0), dia mengemasi seluruh barang-barangnya dan pergi. \
-             Kamu kehilangan husbumu! *(Ketik {}gachahusbu untuk memulai ulang)*",
-            name.to_uppercase(),
-            ctx.prefix
-        );
+        let text = ctx.tr_fill("plugins.gachahusbu.k85c1c01649", &[("p0", &format!("{}", name.to_uppercase())), ("p1", &format!("{}", ctx.prefix))]);
         return Reply::text(text).mutating(mutations).with_reaction("💔");
     }
 
     let koin_line = if event_koin != 0 {
-        format!("\n💰 +{} Koin", thousands_en(event_koin))
+        ctx.tr_fill("plugins.gachahusbu.k97efab6f58", &[("p0", &format!("{}", thousands_en(event_koin)))])
     } else {
         String::new()
     };
-    let text = format!(
-        "{}{}\n\n{}\n✨ +{} EXP{koin_line}",
-        result.text, event_block, aff_text, result.exp
-    );
+    let text = ctx.tr_fill("plugins.gachahusbu.kcfb7136715", &[("p0", &format!("{}", result.text)), ("p1", &format!("{}", event_block)), ("p2", &format!("{}", aff_text)), ("p3", &format!("{}", result.exp)), ("p4", &format!("{}", koin_line))]);
     let emoji = if new_aff == 100.0 { "💍" } else { "✨" };
     balas(&ctx.sender, text, Some(patch), Some(emoji))
 }

@@ -98,17 +98,7 @@ pub fn breeding(ctx: Ctx) -> Reply {
 
     let Some(target) = target else {
         let p = &ctx.prefix;
-        return Reply::text(format!(
-            "💕 *Peternakan & Kawin Silang* 💕\n\n\
-             Sistem ini ngebolehin peliharaan kamu kawin sama peliharaan player lain!\n\
-             Siapa tau dapet keturunan langka! ✨\n\n\
-             *Cara Pemakaian:*\n\
-             👉 `{p}breeding @user_target`\n\n\
-             *Syarat:* \n\
-             1. Kamu & Target sama-sama punya pet\n\
-             2. Kedua pet minimal Level 5\n\
-             3. Biaya persalinan: *Rp 3.000*"
-        ));
+        return Reply::text(ctx.tr_fill("plugins.breeding.kd91af5a137", &[("p0", &format!("{}", p))]));
     };
 
     if target == ctx.sender {
@@ -118,10 +108,7 @@ pub fn breeding(ctx: Ctx) -> Reply {
     }
 
     let Some(my_pet) = rpg.get("pet").filter(|p| crate::common::js_truthy(Some(p))) else {
-        return Reply::text(format!(
-            "Kamu aja belum punya peliharaan kak! Beli dulu sana di `{}petshop` 😭",
-            ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.breeding.k8369264808", &[("p0", &format!("{}", ctx.prefix))]));
     };
 
     let partner_pet = other_user(&ctx, &target)
@@ -137,24 +124,17 @@ pub fn breeding(ctx: Ctx) -> Reply {
 
     let my_level = or_default(my_pet.get("level").and_then(Value::as_i64), 1);
     if my_level < 5 {
-        return Reply::text(format!(
-            "Pet kamu masih terlalu bocil buat kawin! Minimal *Level 5* kak (Sekarang Level {my_level}). 🐣"
-        ));
+        return Reply::text(ctx.tr_fill("plugins.breeding.kd9c89fa7de", &[("p0", &format!("{}", my_level))]));
     }
 
     let partner_level = or_default(partner_pet.get("level").and_then(Value::as_i64), 1);
     if partner_level < 5 {
-        return Reply::text(format!(
-            "Pet pasanganmu masih terlalu kecil buat dikawinin! Minimal *Level 5* kak (Sekarang Level {partner_level}). 🐣"
-        ));
+        return Reply::text(ctx.tr_fill("plugins.breeding.k0118acbab1", &[("p0", &format!("{}", partner_level))]));
     }
 
     let koin = crate::common::int_field(&ctx, "koin");
     if koin < BREEDING_COST {
-        return Reply::text(format!(
-            "Uang kamu nggak cukup buat bayar dokter hewan kak! Butuh Rp {}. 😭",
-            thousands_en(BREEDING_COST)
-        ));
+        return Reply::text(ctx.tr_fill("plugins.breeding.k042128e177", &[("p0", &format!("{}", thousands_en(BREEDING_COST)))]));
     }
 
     let my_type = my_pet
@@ -194,26 +174,14 @@ pub fn breeding(ctx: Ctx) -> Reply {
     let old_exp = or_default(ctx.user_field("exp").and_then(Value::as_i64), 0);
     let new_exp = apply_exp(&mut rpg, old_exp, exp_reward);
 
-    let mut txt = String::from("AWWW!! ADA KELAHIRAN BARU! 🍼✨\n\n");
+    let mut txt = ctx.tr("plugins.breeding.k35c8b4cd33").to_string();
     if is_rare {
-        txt.push_str("🎉 *LUCKY!! KETURUNAN LANGKA!!* 🎉\n");
+        txt.push_str(&*ctx.tr("plugins.breeding.k27fb351619"));
     }
-    txt.push_str(&format!(
-        "Selamat! Kamu berhasil menetaskan bayi:\n\
-         🐣 Spesies: *{}*\n\n\
-         Dapat EXP *+{exp_reward}*\n\
-         Biaya Bersalin: *Rp -{}*\n\n\
-         *(Bayi peliharaanmu disimpan ke dalam Pet Storage. Total simpananmu: {stored} ekor)*",
-        pet_name(baby).unwrap_or("Baby"),
-        thousands_en(BREEDING_COST)
-    ));
+    txt.push_str(&ctx.tr_fill("plugins.breeding.kf941887c42", &[("p0", &format!("{}", pet_name(baby).unwrap_or("Baby"))), ("p1", &format!("{}", exp_reward)), ("p2", &format!("{}", thousands_en(BREEDING_COST))), ("p3", &format!("{}", stored))]));
 
     // Pesan sebelum jeda `setTimeout(4000)`.
-    let pembicaraan = format!(
-        "Cieee, {} kamu sama {} temenmu lagi berduaan nih... 💕✨\n\
-         Tunggu bentar ya, dokternya lagi meriksa persalinan!",
-        my_label, partner_label
-    );
+    let pembicaraan = ctx.tr_fill("plugins.breeding.kb6b5abfeed", &[("p0", &format!("{}", my_label)), ("p1", &format!("{}", partner_label))]);
 
     Reply::sequence(vec![
         Reply::text(pembicaraan),

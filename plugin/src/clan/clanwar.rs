@@ -266,7 +266,7 @@ pub fn clanwar(ctx: Ctx) -> Reply {
         .and_then(Value::as_str)
         .map(str::to_string);
     let Some(my_clan_id) = my_clan_id else {
-        return Reply::text("❌ Kamu belum punya clan");
+        return Reply::text(ctx.tr("plugins.clanwar.k4ae7ab6a3e").to_string());
     };
 
     // versi awal: `m.text?.trim()` — SELURUH teks, bukan `args[0]`.
@@ -280,24 +280,24 @@ pub fn clanwar(ctx: Ctx) -> Reply {
         .get_key_value(&my_clan_id)
         .map(|(k, v)| (k.clone(), v.clone()))
     else {
-        return Reply::text("❌ Clan kamu tidak ditemukan");
+        return Reply::text(ctx.tr("plugins.clanwar.k394873d2a3").to_string());
     };
     // `enemyKey` bisa sama dengan `myKey`: `target` yang cocok lewat nama
     // `clan.id` (bukan lewat kunci peta) lolos dari cek "war melawan diri
     // sendiri" di versi awal. Kasus itu ditangani di bawah, bukan dicegah.
     let Some((enemy_key, enemy)) = find_clan_entry(&all, &target) else {
-        return Reply::text("❌ Clan lawan tidak ditemukan");
+        return Reply::text(ctx.tr("plugins.clanwar.kf5874ed815").to_string());
     };
     let (enemy_key, enemy) = (enemy_key.clone(), enemy.clone());
 
     if my_clan_id == target {
-        return Reply::text("❌ Tidak bisa war melawan clan sendiri");
+        return Reply::text(ctx.tr("plugins.clanwar.k9f49122390").to_string());
     }
     if members(&my_clan).len() < MIN_MEMBERS {
-        return Reply::text("❌ Clan kamu butuh minimal 3 member");
+        return Reply::text(ctx.tr("plugins.clanwar.k398eaf668f").to_string());
     }
     if members(&enemy).len() < MIN_MEMBERS {
-        return Reply::text("❌ Clan lawan butuh minimal 3 member");
+        return Reply::text(ctx.tr("plugins.clanwar.k71f41a2863").to_string());
     }
 
     let my_power = calculate_power(&ctx, &my_clan);

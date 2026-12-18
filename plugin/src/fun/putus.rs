@@ -47,10 +47,7 @@ pub fn putus(ctx: Ctx) -> Reply {
         .map(str::to_string);
 
     let Some(partner) = partner else {
-        return Reply::text(format!(
-            "{NO_PARTNER}\n\nCari dulu dengan `{}tembak @tag`",
-            ctx.prefix
-        ))
+        return Reply::text(ctx.tr_fill("plugins.putus.k8a589e95d2", &[("p0", &format!("{}", NO_PARTNER)), ("p1", &format!("{}", ctx.prefix))]))
         .with_reaction("❌");
     };
 
@@ -59,11 +56,7 @@ pub fn putus(ctx: Ctx) -> Reply {
         mutations.push(clear_partner(&partner));
     }
 
-    let text = format!(
-        "💔 *PUTUS!*\n\n@{} dan @{} resmi putus !!\n\nSemoga mendapat yang lebih baik! 🙏",
-        jid_number(&ctx.sender),
-        jid_number(&partner)
-    );
+    let text = ctx.tr_fill("plugins.putus.k53fbc909f0", &[("p0", &format!("{}", jid_number(&ctx.sender))), ("p1", &format!("{}", jid_number(&partner)))]);
     Reply::Text {
         text,
         mentions: vec![ctx.sender.clone(), partner],

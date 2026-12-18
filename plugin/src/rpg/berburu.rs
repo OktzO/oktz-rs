@@ -52,11 +52,7 @@ pub fn berburu(ctx: Ctx) -> Reply {
     let stamina = stamina_or_100(&rpg);
 
     if stamina < STAMINA_COST {
-        return Reply::text(format!(
-            "Aduh kak, stamina kamu abis nih! 😭⚡\n\n\
-             Buat berburu butuh *{STAMINA_COST} Stamina*, tapi punya kamu sisa *{stamina}*.\n\
-             Istirahat dulu gih biar seger lagi! 🛌💤"
-        ));
+        return Reply::text(ctx.tr_fill("plugins.berburu.k88d9eb8313", &[("p0", &format!("{}", STAMINA_COST)), ("p1", &format!("{}", stamina))]));
     }
     rpg.insert("stamina".into(), serde_json::json!(stamina - STAMINA_COST));
 
@@ -69,11 +65,7 @@ pub fn berburu(ctx: Ctx) -> Reply {
     if caught.is_empty() {
         return Reply::sequence_text([
             berburu,
-            format!(
-                "Yahh, apes banget hari ini kak! 😭😭\n\n\
-                 Hewannya pada lari semua, nggak dapet apa-apa deh.\n\
-                 Padahal stamina udah kepotong *-{STAMINA_COST}* ⚡. Sabar ya, coba lagi nanti! 🥺🌿"
-            ),
+            ctx.tr_fill("plugins.berburu.k9658875ee5", &[("p0", &format!("{}", STAMINA_COST))]),
         ])
         .with_mutation(Mutation::SetUser {
             jid: ctx.sender.clone(),
@@ -99,17 +91,7 @@ pub fn berburu(ctx: Ctx) -> Reply {
 
     Reply::sequence_text([
         berburu,
-        format!(
-            "CROOT! Kena sasaran kak! 🎯🏹\n\n\
-             Kamu pulang bawa hasil buruan nih:\n\
-             {lines}\n\
-             Hasil buruannya otomatis kejual ya! 🎉\n\
-             💸 Koin: *+Rp {}*\n\
-             📈 EXP: *+{total_exp}*\n\
-             ⚡ Stamina terpakai: *-{STAMINA_COST}*\n\n\
-             Mantap banget, besok-besok berburu lagi ya kak! 🔥🥩",
-            thousands_id(total_money as f64)
-        ),
+        ctx.tr_fill("plugins.berburu.k0b66c3007d", &[("p0", &format!("{}", lines)), ("p1", &format!("{}", thousands_id(total_money as f64))), ("p2", &format!("{}", total_exp)), ("p3", &format!("{}", STAMINA_COST))]),
     ])
     .with_mutation(Mutation::SetUser {
         jid: ctx.sender.clone(),

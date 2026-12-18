@@ -42,7 +42,7 @@ pub fn gaycheck(ctx: Ctx) -> Reply {
     let members = roster_jids(&ctx);
     match build(&members) {
         Some((text, mentions)) => Reply::Text { text, mentions },
-        None => Reply::text("❌ Tidak ada member di grup!"),
+        None => Reply::text(ctx.tr("plugins.gaycheck.k24631ee791").to_string()),
     }
 }
 

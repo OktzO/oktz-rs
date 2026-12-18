@@ -166,12 +166,7 @@ pub fn alchemy(ctx: Ctx) -> Reply {
 
     let short = missing(&inv, materials);
     if !short.is_empty() {
-        return Reply::text(format!(
-            "Eits, bahannya belum cukup buat ngeracik *{name}* nih! 😭\n\n\
-             Kekurangannya:\n{}\n\n\
-             Kumpulin herba dulu deh! 🏃💨",
-            short.join("\n")
-        ));
+        return Reply::text(ctx.tr_fill("plugins.alchemy.k99642bb58a", &[("p0", &format!("{}", name)), ("p1", &format!("{}", short.join("\n")))]));
     }
 
     for (material, needed) in materials {
@@ -192,18 +187,8 @@ pub fn alchemy(ctx: Ctx) -> Reply {
 
     Reply::sequence_text([
         // Pesan sebelum jeda `setTimeout`.
-        format!(
-            "Blubuk blubuk... BZZZZ! 🧪✨\n\
-             Mencampur bahan kimia untuk meracik *{name}*... Awas meledak! 💥"
-        ),
-        format!(
-            "CLLINGGG!! RAMUAN BERHASIL DIBUAT! 🎉🧪\n\n\
-             Kamu berhasil meracik:\n\
-             📦 Item: *{name}*\n\
-             💫 Efek: *{effect}*\n\
-             📈 EXP Alchemy: *+{exp}*\n\n\
-             Jangan diminum sekaligus kalau nggak mau sakit perut! 😂"
-        ),
+        ctx.tr_fill("plugins.alchemy.kd2ce537114", &[("p0", &format!("{}", name))]),
+        ctx.tr_fill("plugins.alchemy.k90b5ae8bcf", &[("p0", &format!("{}", name)), ("p1", &format!("{}", effect)), ("p2", &format!("{}", exp))]),
     ])
     .with_mutation(Mutation::SetUser {
         jid: ctx.sender.clone(),

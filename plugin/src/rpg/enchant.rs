@@ -84,30 +84,23 @@ pub fn enchant(ctx: Ctx) -> Reply {
     };
 
     let Some(&(_, name, stat, bonus, base_cost, rate)) = item(&key) else {
-        return Reply::text(format!(
-            "❌ Item tidak bisa di-enchant!\n\n> Ketik `{}enchant` untuk melihat daftar.",
-            ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.enchant.kf63df707ee", &[("p0", &format!("{}", ctx.prefix))]));
     };
 
     let owned = or_default(inv.get(&key).and_then(Value::as_i64), 0);
     if owned < 1 {
-        return Reply::text(format!("❌ Kamu tidak punya {name}!"));
+        return Reply::text(ctx.tr_fill("plugins.enchant.kfbc59bc508", &[("p0", &format!("{}", name))]));
     }
 
     let level = enchant_level(&rpg, &key);
     if level >= MAX_LEVEL {
-        return Reply::text(format!("❌ {name} sudah level MAX ({MAX_LEVEL})!"));
+        return Reply::text(ctx.tr_fill("plugins.enchant.k5284ffddbe", &[("p0", &format!("{}", name)), ("p1", &format!("{}", MAX_LEVEL))]));
     }
 
     let cost = base_cost * (level + 1);
     let koin = crate::common::int_field(&ctx, "koin");
     if koin < cost {
-        return Reply::text(format!(
-            "❌ *ʙᴀʟᴀɴᴄᴇ ᴋᴜʀᴀɴɢ*\n\n> Butuh: {}\n> Balance: {}",
-            crate::tools::kalkulatormbg::thousands_id(cost as f64),
-            crate::tools::kalkulatormbg::thousands_id(koin as f64)
-        ));
+        return Reply::text(ctx.tr_fill("plugins.enchant.k47cdf681ac", &[("p0", &format!("{}", crate::tools::kalkulatormbg::thousands_id(cost as f64))), ("p1", &format!("{}", crate::tools::kalkulatormbg::thousands_id(koin as f64)))]));
     }
 
     let cost_text = crate::tools::kalkulatormbg::thousands_id(cost as f64);
@@ -128,16 +121,7 @@ pub fn enchant(ctx: Ctx) -> Reply {
         let old_exp = or_default(ctx.user_field("exp").and_then(Value::as_i64), 0);
         let new_exp = apply_exp(&mut rpg, old_exp, SUCCESS_EXP);
 
-        return Reply::text(format!(
-            "🎉 *ᴇɴᴄʜᴀɴᴛ ʙᴇᴄʜᴀsɪʟ!*\n\n*✨ *ʀᴇsᴜʟᴛ:*
-\n\
-             > 📦 Item: *{name}*\n\
-             > 📊 Level: *{level} → {}*\n\
-             > 💪 Bonus: *+{bonus} {stat}*\n\
-             > 💰 Cost: *-{cost_text}*\n\
-             > ✨ EXP: *+{SUCCESS_EXP}*\n",
-            level + 1
-        ))
+        return Reply::text(ctx.tr_fill("plugins.enchant.k1d81be9f66", &[("p0", &format!("{}", name)), ("p1", &format!("{}", level)), ("p2", &format!("{}", level + 1)), ("p3", &format!("{}", bonus)), ("p4", &format!("{}", stat)), ("p5", &format!("{}", cost_text)), ("p6", &format!("{}", SUCCESS_EXP))]))
         .with_reaction("🎉")
         .with_mutation(Mutation::SetUser {
             jid: ctx.sender.clone(),
@@ -145,15 +129,7 @@ pub fn enchant(ctx: Ctx) -> Reply {
         });
     }
 
-    Reply::text(format!(
-        "💔 *ᴇɴᴄʜᴀɴᴛ ɢᴀɢᴀʟ!*\n\n*😢 *ʀᴇsᴜʟᴛ:*
-\n\
-         > 📦 Item: *{name}*\n\
-         > 📊 Level: *{level}* (tidak naik)\n\
-         > 💰 Cost: *-{cost_text}* (hangus)\n\
-         \n\n\
-         💡 *Tips:* Coba lagi! Rate: {rate_now}%"
-    ))
+    Reply::text(ctx.tr_fill("plugins.enchant.k9207da2805", &[("p0", &format!("{}", name)), ("p1", &format!("{}", level)), ("p2", &format!("{}", cost_text)), ("p3", &format!("{}", rate_now))]))
     .with_reaction("💔")
     .with_mutation(Mutation::SetUser {
         jid: ctx.sender.clone(),

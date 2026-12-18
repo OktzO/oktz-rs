@@ -100,18 +100,14 @@ pub fn duel(ctx: Ctx) -> Reply {
         .unwrap_or(1000);
 
     if bet < 1000 {
-        return Reply::text("Taruhan tidak valid! Minimal *Rp 1.000*. Gunakan angka.");
+        return Reply::text(ctx.tr("plugins.duel.k3d352b2f9d").to_string());
     }
 
     let player1 = ctx.user_data.clone();
     let player2 = opponent(&ctx, &target);
 
     if rpg_koin(&player1) < bet {
-        return Reply::text(format!(
-            "Aduh kak, saldo kamu nggak cukup buat pasang taruhan segitu!\n\
-             Koin kamu sekarang: *Rp {}*",
-            format_idr(rpg_koin(&player1))
-        ));
+        return Reply::text(ctx.tr_fill("plugins.duel.k9fa426b10e", &[("p0", &format!("{}", format_idr(rpg_koin(&player1))))]));
     }
 
     if rpg_koin(&player2) < bet {
@@ -130,10 +126,7 @@ pub fn duel(ctx: Ctx) -> Reply {
     }
 
     if rpg_health(&p1_rpg) < 30 {
-        return Reply::text(format!(
-            "Eh tunggu kak! Darah kamu sekarat banget (*{} HP*). Minimal harus punya *30 HP* buat ikut duel. Istirahat dulu yuk! 💉",
-            rpg_health(&p1_rpg)
-        ));
+        return Reply::text(ctx.tr_fill("plugins.duel.kb17c1a4c8e", &[("p0", &format!("{}", rpg_health(&p1_rpg)))]));
     }
 
     let p1_power = rpg_level(&p1_rpg) * 10 + (rand::random::<f64>() * 50.0) as i64;
@@ -162,18 +155,7 @@ pub fn duel(ctx: Ctx) -> Reply {
 
     const EXP_GAIN: i64 = 500;
 
-    let txt = format!(
-        "⚔️ *HASIL DUEL BERDARAH* ⚔️\n\n\
-         🏆 *Pemenang:* @{}\n\
-         💀 *Kalah:* @{} (Mundur dengan luka parah)\n\n\
-         🎁 *Pemenang Berhak Membawa Pulang:*\n\
-         > 💰 Uang Taruhan Lawan: *+Rp {}*\n\
-         > ✨ Bonus EXP Pertarungan: *+{} EXP*",
-        jid_number(&winner_jid),
-        jid_number(&loser_jid),
-        format_idr(bet),
-        EXP_GAIN
-    );
+    let txt = ctx.tr_fill("plugins.duel.k96b857e486", &[("p0", &format!("{}", jid_number(&winner_jid))), ("p1", &format!("{}", jid_number(&loser_jid))), ("p2", &format!("{}", format_idr(bet))), ("p3", &format!("{}", EXP_GAIN))]);
 
     Reply::text(txt)
         .with_mutation(Mutation::SetUser {

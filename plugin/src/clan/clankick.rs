@@ -42,18 +42,18 @@ pub fn clankick(ctx: Ctx) -> Reply {
         .unwrap_or("")
         .to_string();
     if clan_id.is_empty() {
-        return Reply::text("❌ Kamu belum punya clan");
+        return Reply::text(ctx.tr("plugins.clankick.k4ae7ab6a3e").to_string());
     }
 
     let mut all = clans(&ctx);
     let Some(clan) = all.get(&clan_id).cloned() else {
-        return Reply::text("❌ Clan tidak ditemukan");
+        return Reply::text(ctx.tr("plugins.clankick.k8068490108").to_string());
     };
 
     // `clan.leader !== m.sender` — perbandingan string persis, bukan
     // perbandingan nomor; device suffix pada JID tidak dinormalkan.
     if field_str(&clan, "leader") != ctx.sender {
-        return Reply::text("❌ Hanya leader yang bisa kick");
+        return Reply::text(ctx.tr("plugins.clankick.k8d4e19dbe0").to_string());
     }
 
     let Some(target) = target_of(&ctx) else {
@@ -61,12 +61,12 @@ pub fn clankick(ctx: Ctx) -> Reply {
     };
 
     if target == ctx.sender {
-        return Reply::text("❌ Tidak bisa kick diri sendiri");
+        return Reply::text(ctx.tr("plugins.clankick.kd738305a65").to_string());
     }
 
     let list = members(&clan);
     if !list.contains(&target) {
-        return Reply::text("❌ User bukan member clan ini");
+        return Reply::text(ctx.tr("plugins.clankick.k3c880d16ce").to_string());
     }
 
     let kept: Vec<String> = list.into_iter().filter(|m| *m != target).collect();

@@ -84,7 +84,7 @@ pub(crate) fn render(items: &[(&'static str, i64, i64)], total: i64) -> String {
 pub fn sellall(ctx: Ctx) -> Reply {
     let items = sellable(&ctx);
     if items.is_empty() {
-        return Reply::text("❌ *ᴛɪᴅᴀᴋ ᴀᴅᴀ ɪᴛᴇᴍ*\n\n> Tidak ada item yang bisa dijual!");
+        return Reply::text(ctx.tr("plugins.sellall.ka4abf209d2").to_string());
     }
 
     let total: i64 = items.iter().map(|(_, _, e)| e).sum();

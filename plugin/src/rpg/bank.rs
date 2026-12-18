@@ -86,11 +86,7 @@ pub fn bank(ctx: Ctx) -> Reply {
                 );
             };
             if current_balance < amount {
-                return Reply::text(format!(
-                    "Eits, uang *cash* kamu nggak cukup kak! 😭\n\
-                     Di dompet cuma ada *Rp {}* nih. Nyari duit dulu gih! 🏃💨",
-                    thousands_id(current_balance as f64)
-                ));
+                return Reply::text(ctx.tr_fill("plugins.bank.k4faced7141", &[("p0", &format!("{}", thousands_id(current_balance as f64)))]));
             }
             let new_bank = current_bank + amount;
             bank_reply("deposit", amount, current_balance - amount, new_bank).with_mutation(
@@ -107,11 +103,7 @@ pub fn bank(ctx: Ctx) -> Reply {
                 );
             };
             if current_bank < amount {
-                return Reply::text(format!(
-                    "Yahh kak, saldo tabungan kamu nggak cukup! 😭\n\
-                     Di rekening cuma ada *Rp {}* nih. Jangan ngadi-ngadi deh! 🫣",
-                    thousands_id(current_bank as f64)
-                ));
+                return Reply::text(ctx.tr_fill("plugins.bank.k206964937a", &[("p0", &format!("{}", thousands_id(current_bank as f64)))]));
             }
             let new_balance = current_balance + amount;
             bank_reply("withdraw", amount, new_balance, current_bank - amount).with_mutation(

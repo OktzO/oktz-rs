@@ -39,11 +39,7 @@ pub fn work(ctx: Ctx) -> Reply {
     let mut rpg = rpg_map(&ctx);
     let stamina = or_default(rpg_int(&rpg, "stamina"), 100);
     if stamina < STAMINA_COST {
-        return Reply::text(format!(
-            "Hadeh kak, badan kamu udah loyo banget! 🥵💦\n\n\
-             Kerja butuh *{STAMINA_COST} Stamina*, tapi sisa *{stamina}* doang.\n\
-             Istirahat dulu kek, jangan diforsir ntar tepar! 🛌💤"
-        ));
+        return Reply::text(ctx.tr_fill("plugins.work.k7e851ee089", &[("p0", &format!("{}", STAMINA_COST)), ("p1", &format!("{}", stamina))]));
     }
     rpg.insert("stamina".into(), serde_json::json!(stamina - STAMINA_COST));
 
@@ -54,20 +50,11 @@ pub fn work(ctx: Ctx) -> Reply {
     let new_exp = apply_exp(&mut rpg, old_exp, exp_gain);
 
     // Pesan sebelum jeda `setTimeout`.
-    let berangkat = format!("Otw berangkat kerja jadi *{bare}* dulu kak! 🏃💼💨");
+    let berangkat = ctx.tr_fill("plugins.work.k95f153f860", &[("p0", &format!("{}", bare))]);
 
     Reply::sequence_text([
         berangkat,
-        format!(
-            "CIE YANG ABIS KERJA! 💸✨\n\n\
-             Gila, gajinya lumayan banget nih:\n\
-             💼 Profesi: *{label}*\n\
-             💵 Gaji Bersih: *+Rp {}*\n\
-             📈 EXP: *+{exp_gain}*\n\
-             ⚡ Stamina: *-{STAMINA_COST}*\n\n\
-             Kerja keras bagai quda membuahkan hasil kak! Lanjutkan! 🐴🔥",
-            thousands_id(salary as f64)
-        ),
+        ctx.tr_fill("plugins.work.kd2b44606c5", &[("p0", &format!("{}", label)), ("p1", &format!("{}", thousands_id(salary as f64))), ("p2", &format!("{}", exp_gain)), ("p3", &format!("{}", STAMINA_COST))]),
     ])
     .with_mutation(Mutation::SetUser {
         jid: ctx.sender.clone(),

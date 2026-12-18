@@ -27,10 +27,7 @@ pub fn nambalban(ctx: Ctx) -> Reply {
     let mut rpg = rpg_map(&ctx);
     let stamina = coalesce(rpg_int(&rpg, "stamina"), 100);
     if stamina < STAMINA_COST {
-        return Reply::text(format!(
-            "Pompa angin macet, tangan kapalan! 🤕\n\n\
-             Nambal butuh *{STAMINA_COST} Stamina*, sisa stamina kamu *{stamina}*. Minum es teh dulu! 🧊"
-        ));
+        return Reply::text(ctx.tr_fill("plugins.nambalban.k500fe4e8f8", &[("p0", &format!("{}", STAMINA_COST)), ("p1", &format!("{}", stamina))]));
     }
     rpg.insert("stamina".into(), serde_json::json!(stamina - STAMINA_COST));
 
@@ -44,14 +41,7 @@ pub fn nambalban(ctx: Ctx) -> Reply {
             "health".into(),
             serde_json::json!((health - health_loss).max(0)),
         );
-        return Reply::text(format!(
-            "DUAAAAR! BANNYA MELEDAK! 💥😭\n\n\
-             Kamu mompa kerasa kenceng dan ban truk itu meledak di depan muka!\n\
-             💔 HP berkurang: -{health_loss}\n\
-             ⚡ Stamina: -{STAMINA_COST}\n\
-             💵 Pendapatan: 0\n\n\
-             Muka item kena asep ban, apes bener! 💀"
-        ))
+        return Reply::text(ctx.tr_fill("plugins.nambalban.kc63027d1fa", &[("p0", &format!("{}", health_loss)), ("p1", &format!("{}", STAMINA_COST))]))
         .with_reaction("💥")
         .with_mutation(Mutation::SetUser {
             jid: ctx.sender.clone(),
@@ -63,14 +53,7 @@ pub fn nambalban(ctx: Ctx) -> Reply {
     let exp_gain = earning / 25;
     let new_exp = apply_exp(&mut rpg, old_exp, exp_gain);
 
-    Reply::text(format!(
-        "HASIL NAMBAL BAN! 🛠️✨\n\n\
-         💵 Pendapatan: *+Rp {}*\n\
-         📈 EXP: *+{exp_gain}*\n\
-         ⚡ Stamina: -{STAMINA_COST}\n\n\
-         Semoga di jalan nggak bocor lagi tuh orang! 💨",
-        thousands_id(earning as f64)
-    ))
+    Reply::text(ctx.tr_fill("plugins.nambalban.kd49336cdc6", &[("p0", &format!("{}", thousands_id(earning as f64))), ("p1", &format!("{}", exp_gain)), ("p2", &format!("{}", STAMINA_COST))]))
     .with_reaction("✅")
     .with_mutation(Mutation::SetUser {
         jid: ctx.sender.clone(),

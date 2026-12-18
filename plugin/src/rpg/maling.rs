@@ -122,11 +122,7 @@ pub fn maling(ctx: Ctx) -> Reply {
 
     let health = rpg.get("health").and_then(Value::as_i64).unwrap_or(100);
     if health < 40 {
-        return Reply::text(format!(
-            "Napas lu aja udah ngos-ngosan nyuruh nyopet! 🤒\n\
-             Minimal *40 HP* ya bos, darah lu sekarang *{} HP*. Tidur dulu gih!",
-            health
-        ));
+        return Reply::text(ctx.tr_fill("plugins.maling.k4ef55c4325", &[("p0", &format!("{}", health))]));
     }
 
     let outcome = pick_outcome();
@@ -136,15 +132,7 @@ pub fn maling(ctx: Ctx) -> Reply {
         let new_koin = koin + outcome.money;
         user["koin"] = serde_json::json!(new_koin);
 
-        let txt = format!(
-            "OPERASI BERSIH! 🦹‍♂️✨\n\n\
-             {}\n\n\
-             💰 Koin Haram: *+Rp {}*\n\
-             📈 EXP Copet: *+{}*",
-            outcome.msg,
-            format_idr(outcome.money),
-            outcome.exp
-        );
+        let txt = ctx.tr_fill("plugins.maling.ka43cfa7876", &[("p0", &format!("{}", outcome.msg)), ("p1", &format!("{}", format_idr(outcome.money))), ("p2", &format!("{}", outcome.exp))]);
         return Reply::text(txt).with_mutation(Mutation::SetUser {
             jid: ctx.sender.clone(),
             data: serde_json::json!({ "koin": new_koin, "rpg": rpg }),
@@ -160,19 +148,12 @@ pub fn maling(ctx: Ctx) -> Reply {
     rpg["health"] = serde_json::json!(new_health);
     user["rpg"] = rpg.clone();
 
-    let mut txt = format!(
-        "KACAU BALAU!! 🚨🤬\n\n\
-         {}\n\n",
-        outcome.msg
-    );
+    let mut txt = ctx.tr_fill("plugins.maling.kb76dd0d3d2", &[("p0", &format!("{}", outcome.msg))]);
     if outcome.fine > 0 {
-        txt.push_str(&format!(
-            "💸 Duit Damai/Rampasan: *-Rp {}*\n",
-            format_idr(actual_fine)
-        ));
+        txt.push_str(&ctx.tr_fill("plugins.maling.k1ac64ca5f1", &[("p0", &format!("{}", format_idr(actual_fine)))]));
     }
     if outcome.health > 0 {
-        txt.push_str(&format!("🤕 Darah Bercucuran: *-{} HP*", outcome.health));
+        txt.push_str(&ctx.tr_fill("plugins.maling.k39ad26143e", &[("p0", &format!("{}", outcome.health))]));
     }
 
     if new_health <= 0 {

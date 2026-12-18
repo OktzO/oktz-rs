@@ -26,10 +26,7 @@ pub fn freelance(ctx: Ctx) -> Reply {
     // `user.rpg.stamina ?? 100` — `??`, bukan `||`.
     let stamina = coalesce(rpg_int(&rpg, "stamina"), 100);
     if stamina < STAMINA_COST {
-        return Reply::text(format!(
-            "Otak ngebul mikirin error! 🤯\n\n\
-             Freelance butuh *{STAMINA_COST} Stamina*, sisa stamina kamu *{stamina}*. Refreshing dulu woi! 🌿"
-        ));
+        return Reply::text(ctx.tr_fill("plugins.freelance.k42422fb43f", &[("p0", &format!("{}", STAMINA_COST)), ("p1", &format!("{}", stamina))]));
     }
     rpg.insert("stamina".into(), serde_json::json!(stamina - STAMINA_COST));
 
@@ -45,13 +42,7 @@ pub fn freelance(ctx: Ctx) -> Reply {
     if gacha < 0.2 {
         return Reply::sequence_text([
             ngetik,
-            format!(
-                "KLIEN KABUR GAK MAU BAYAR! 📉😡\n\n\
-                 Udah dikerjain begadang 3 hari 3 malem, eh malah di-ghosting!\n\
-                 💵 Bayaran: 0\n\
-                 ⚡ Stamina melayang: -{STAMINA_COST}\n\n\
-                 Apes banget, lain kali harus pake DP! 😭"
-            ),
+            ctx.tr_fill("plugins.freelance.kc311d54ef8", &[("p0", &format!("{}", STAMINA_COST))]),
         ])
         .with_mutation(Mutation::SetUser {
             jid: ctx.sender.clone(),
@@ -68,15 +59,7 @@ pub fn freelance(ctx: Ctx) -> Reply {
 
         return Reply::sequence_text([
             ngetik,
-            format!(
-                "DIBAYAR PAKE DOLLAR OLEH BULE! 💸✨\n\n\
-                 Klien luar negeri puas banget dan ngasih ${payment}!\n\
-                 💵 Bayaran: *+Rp {}*\n\
-                 📈 EXP: *+{exp_gain}*\n\
-                 ⚡ Stamina: -{STAMINA_COST}\n\n\
-                 Uang jajan sultan menanti! 🤑",
-                thousands_id(total as f64)
-            ),
+            ctx.tr_fill("plugins.freelance.kd57dc10d27", &[("p0", &format!("{}", payment)), ("p1", &format!("{}", thousands_id(total as f64))), ("p2", &format!("{}", exp_gain)), ("p3", &format!("{}", STAMINA_COST))]),
         ])
         .with_mutation(Mutation::SetUser {
             jid: ctx.sender.clone(),
@@ -90,14 +73,7 @@ pub fn freelance(ctx: Ctx) -> Reply {
 
     Reply::sequence_text([
         ngetik,
-        format!(
-            "PROJECT SELESAI DAN ACC! 💻✨\n\n\
-             💵 Bayaran Lokal: *+Rp {}*\n\
-             📈 EXP: *+{exp_gain}*\n\
-             ⚡ Stamina: -{STAMINA_COST}\n\n\
-             Lumayan buat beli kopi kapal api! ☕",
-            thousands_id(earning as f64)
-        ),
+        ctx.tr_fill("plugins.freelance.k5617645ec1", &[("p0", &format!("{}", thousands_id(earning as f64))), ("p1", &format!("{}", exp_gain)), ("p2", &format!("{}", STAMINA_COST))]),
     ])
     .with_mutation(Mutation::SetUser {
         jid: ctx.sender.clone(),

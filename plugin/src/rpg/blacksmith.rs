@@ -167,12 +167,7 @@ pub fn blacksmith(ctx: Ctx) -> Reply {
 
     let short = missing(&inv, materials);
     if !short.is_empty() {
-        return Reply::text(format!(
-            "Eits, bahannya belum cukup buat nempa *{name}* nih! 😭\n\n\
-             Kekurangannya:\n{}\n\n\
-             Kumpulin dulu deh, baru balik ke sini! 🏃💨",
-            short.join("\n")
-        ));
+        return Reply::text(ctx.tr_fill("plugins.blacksmith.kbd4dcc0dfe", &[("p0", &format!("{}", name)), ("p1", &format!("{}", short.join("\n")))]));
     }
 
     for (material, needed) in materials {
@@ -193,18 +188,8 @@ pub fn blacksmith(ctx: Ctx) -> Reply {
 
     Reply::sequence_text([
         // Pesan sebelum jeda `setTimeout`.
-        format!(
-            "Ting! Ting! Cshhh... 🔥🔨\n\
-             Menempa logam untuk membuat *{name}*... Prosesnya bakal sedikit makan waktu!"
-        ),
-        format!(
-            "TEMPAAN BERHASIL KAK! ⚔️🛡️\n\n\
-             Gila, hasilnya rapi banget! Ini barang buatan tangan kita:\n\
-             🔨 Item: *{name}*\n\
-             📊 Jumlah: *+{qty}*\n\
-             📈 EXP Crafting: *+{exp}*\n\n\
-             Siap buat dipake berantem nih! 😎🔥"
-        ),
+        ctx.tr_fill("plugins.blacksmith.k4d7c0d7d15", &[("p0", &format!("{}", name))]),
+        ctx.tr_fill("plugins.blacksmith.k44b43d0038", &[("p0", &format!("{}", name)), ("p1", &format!("{}", qty)), ("p2", &format!("{}", exp))]),
     ])
     .with_mutation(Mutation::SetUser {
         jid: ctx.sender.clone(),

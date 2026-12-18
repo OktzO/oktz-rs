@@ -80,11 +80,7 @@ pub fn use_item(ctx: Ctx) -> Reply {
         .and_then(Value::as_i64)
         .unwrap_or(0);
     if count <= 0 {
-        return Reply::text(format!(
-            "❌ *ɪᴛᴇᴍ ᴛɪᴅᴀᴋ ᴀᴅᴀ*\n\n\
-             > Kamu tidak memiliki item *{item_key}*!\n\
-             > Cek inventory: `.inventory`"
-        ));
+        return Reply::text(ctx.tr_fill("plugins.use.k379a59be02", &[("p0", &format!("{}", item_key))]));
     }
 
     let mut rpg = rpg_map(&ctx);
@@ -94,7 +90,7 @@ pub fn use_item(ctx: Ctx) -> Reply {
     let mut exp_gain = 0i64;
     let mut loot: Option<(&str, i64)> = None;
 
-    let full_health = || Reply::text("❤️ *ʜᴇᴀʟᴛʜ ᴘᴇɴᴜʜ*\n\n> Nyawa kamu sudah penuh!");
+    let full_health = || Reply::text(ctx.tr("plugins.use.kd72fd3fca0").to_string());
 
     let msg = match item_key.as_str() {
         "potion" => {
@@ -103,32 +99,23 @@ pub fn use_item(ctx: Ctx) -> Reply {
             }
             s.health = (s.health + 50).min(s.max_health);
             consume(&mut inv, &item_key);
-            format!(
-                "🥤 *ɪᴛᴇᴍ ᴅɪɢᴜɴᴀᴋᴀɴ*\n\n> Kamu meminum *Health Potion*.\n> ❤️ Health sekarang: {}/{}",
-                s.health, s.max_health
-            )
+            ctx.tr_fill("plugins.use.k7ba9977d94", &[("p0", &format!("{}", s.health)), ("p1", &format!("{}", s.max_health))])
         }
         "mpotion" => {
             if s.mana >= s.max_mana {
-                return Reply::text("💧 *ᴍᴀɴᴀ ᴘᴇɴᴜʜ*\n\n> Mana kamu sudah penuh!");
+                return Reply::text(ctx.tr("plugins.use.k7c201503ad").to_string());
             }
             s.mana = (s.mana + 50).min(s.max_mana);
             consume(&mut inv, &item_key);
-            format!(
-                "🧪 *ɪᴛᴇᴍ ᴅɪɢᴜɴᴀᴋᴀɴ*\n\n> Kamu meminum *Mana Potion*.\n> 💧 Mana sekarang: {}/{}",
-                s.mana, s.max_mana
-            )
+            ctx.tr_fill("plugins.use.k7c2c05b552", &[("p0", &format!("{}", s.mana)), ("p1", &format!("{}", s.max_mana))])
         }
         "stamina" => {
             if s.stamina >= s.max_stamina {
-                return Reply::text("⚡ *sᴛᴀᴍɪɴᴀ ᴘᴇɴᴜʜ*\n\n> Stamina kamu sudah penuh!");
+                return Reply::text(ctx.tr("plugins.use.k82037465ef").to_string());
             }
             s.stamina = (s.stamina + 20).min(s.max_stamina);
             consume(&mut inv, &item_key);
-            format!(
-                "⚡ *ɪᴛᴇᴍ ᴅɪɢᴜɴᴀᴋᴀɴ*\n\n> Kamu meminum *Stamina Potion*.\n> ⚡ Stamina sekarang: {}/{}",
-                s.stamina, s.max_stamina
-            )
+            ctx.tr_fill("plugins.use.k33818dcd37", &[("p0", &format!("{}", s.stamina)), ("p1", &format!("{}", s.max_stamina))])
         }
         "herb" => {
             if s.health >= s.max_health {
@@ -136,19 +123,12 @@ pub fn use_item(ctx: Ctx) -> Reply {
             }
             s.health = (s.health + 20).min(s.max_health);
             consume(&mut inv, &item_key);
-            format!(
-                "🌿 *ɪᴛᴇᴍ ᴅɪɢᴜɴᴀᴋᴀɴ*\n\n> Kamu mengunyah *Herba*.\n> ❤️ Health sekarang: {}/{}",
-                s.health, s.max_health
-            )
+            ctx.tr_fill("plugins.use.k9859bdd669", &[("p0", &format!("{}", s.health)), ("p1", &format!("{}", s.max_health))])
         }
         "leather" => {
             s.attack = Some(or_default(s.attack, 10) + 3);
             consume(&mut inv, &item_key);
-            format!(
-                "👞 *ɪᴛᴇᴍ ᴅɪɢᴜɴᴀᴋᴀɴ*\n\n> Kamu memakai *Kulit* sebagai pelindung.\n\
-                 > ⚔️ Attack bertambah: +3 (sekarang: {})",
-                s.attack.unwrap()
-            )
+            ctx.tr_fill("plugins.use.k412ee4b7e7", &[("p0", &format!("{}", s.attack.unwrap()))])
         }
         "mysterybox" => {
             consume(&mut inv, &item_key);
@@ -157,36 +137,22 @@ pub fn use_item(ctx: Ctx) -> Reply {
                 0 => {
                     let amount = roll_excl(1000, 50000);
                     koin_gain = amount;
-                    format!(
-                        "📦 *ᴍʏsᴛᴇʀʏ ʙᴏx ᴅɪʙᴜᴋᴀ!*\n\n> Kamu membuka Mystery Box...\n\
-                     > 💰 Koin: +{}",
-                        thousands_id(amount as f64)
-                    )
+                    ctx.tr_fill("plugins.use.k3de072da94", &[("p0", &format!("{}", thousands_id(amount as f64)))])
                 }
                 1 => {
                     let amount = roll_excl(500, 5000);
                     exp_gain = amount;
-                    format!(
-                        "📦 *ᴍʏsᴛᴇʀʏ ʙᴏx ᴅɪʙᴜᴋᴀ!*\n\n> Kamu membuka Mystery Box...\n\
-                     > ✨ EXP: +{}",
-                        thousands_id(amount as f64)
-                    )
+                    ctx.tr_fill("plugins.use.k34f616fa4e", &[("p0", &format!("{}", thousands_id(amount as f64)))])
                 }
                 2 => {
                     let qty = crate::rpg::jualan::roll_incl(1, 3);
                     loot = Some(("potion", qty));
-                    format!(
-                        "📦 *ᴍʏsᴛᴇʀʏ ʙᴏx ᴅɪʙᴜᴋᴀ!*\n\n> Kamu membuka Mystery Box...\n\
-                     > 🥤 potion: +{qty}"
-                    )
+                    ctx.tr_fill("plugins.use.kcb6980efe5", &[("p0", &format!("{}", qty))])
                 }
                 _ => {
                     let qty = crate::rpg::jualan::roll_incl(1, 2);
                     loot = Some(("diamond", qty));
-                    format!(
-                        "📦 *ᴍʏsᴛᴇʀʏ ʙᴏx ᴅɪʙᴜᴋᴀ!*\n\n> Kamu membuka Mystery Box...\n\
-                     > 💠 diamond: +{qty}"
-                    )
+                    ctx.tr_fill("plugins.use.kbf4f0241af", &[("p0", &format!("{}", qty))])
                 }
             }
         }
@@ -198,52 +164,31 @@ pub fn use_item(ctx: Ctx) -> Reply {
             }
             s.health = (s.health + 40).min(s.max_health);
             consume(&mut inv, &item_key);
-            format!(
-                "🍜 *ɪᴛᴇᴍ ᴅɪɢᴜɴᴀᴋᴀɴ*\n\n> Kamu memakan semangkuk *Ramen Hangat*.\n\
-                 > ❤️ Health memulih: {}/{}",
-                s.health, s.max_health
-            )
+            ctx.tr_fill("plugins.use.k201651998f", &[("p0", &format!("{}", s.health)), ("p1", &format!("{}", s.max_health))])
         }
         "chakra" => {
             if s.stamina >= s.max_stamina {
-                return Reply::text("⚡ *sᴛᴀᴍɪɴᴀ ᴘᴇɴᴜʜ*\n\n> Stamina/Chakra kamu sudah penuh!");
+                return Reply::text(ctx.tr("plugins.use.kc070f7d13c").to_string());
             }
             s.stamina = (s.stamina + 30).min(s.max_stamina);
             consume(&mut inv, &item_key);
-            format!(
-                "🌀 *ɪᴛᴇᴍ ᴅɪɢᴜɴᴀᴋᴀɴ*\n\n> Kamu menyerap *Kepingan Chakra*.\n\
-                 > ⚡ Stamina bertambah: {}/{}",
-                s.stamina, s.max_stamina
-            )
+            ctx.tr_fill("plugins.use.ka688f89626", &[("p0", &format!("{}", s.stamina)), ("p1", &format!("{}", s.max_stamina))])
         }
         "kunai" | "shuriken" => {
             s.attack = Some(or_default(s.attack, 10) + 2);
             consume(&mut inv, &item_key);
-            format!(
-                "🗡️ *ɪᴛᴇᴍ ᴅɪɢᴜɴᴀᴋᴀɴ*\n\n> Kamu melengkapi dirimu dengan *{}*.\n\
-                 > ⚔️ Attack bertambah: +2 (sekarang: {})",
-                item_key.to_uppercase(),
-                s.attack.unwrap()
-            )
+            ctx.tr_fill("plugins.use.k42ce30e9ea", &[("p0", &format!("{}", item_key.to_uppercase())), ("p1", &format!("{}", s.attack.unwrap()))])
         }
         "scroll" => {
             consume(&mut inv, &item_key);
             if crate::common::random_index(2) == 0 {
                 let amount = roll_excl(2000, 10000);
                 koin_gain = amount;
-                format!(
-                    "📜 *sᴄʀᴏʟʟ ᴅɪʙᴀᴄᴀ!*\n\n> Kamu membuka Gulungan Rahasia Ninja...\n\
-                 > 💰 Ryo (Koin): +{}",
-                    thousands_id(amount as f64)
-                )
+                ctx.tr_fill("plugins.use.k80141b7111", &[("p0", &format!("{}", thousands_id(amount as f64)))])
             } else {
                 let amount = roll_excl(1000, 8000);
                 exp_gain = amount;
-                format!(
-                    "📜 *sᴄʀᴏʟʟ ᴅɪʙᴀᴄᴀ!*\n\n> Kamu membuka Gulungan Rahasia Ninja...\n\
-                 > ✨ EXP Ninja: +{}",
-                    thousands_id(amount as f64)
-                )
+                ctx.tr_fill("plugins.use.k106ea1a960", &[("p0", &format!("{}", thousands_id(amount as f64)))])
             }
         }
         "common" | "uncommon" | "mythic" | "legendary" => {
@@ -254,16 +199,10 @@ pub fn use_item(ctx: Ctx) -> Reply {
             let exp = roll_excl(100, if legendary { 5100 } else { 600 });
             koin_gain = money;
             exp_gain = exp;
-            format!(
-                "🎁 *ᴄʀᴀᴛᴇ ᴅɪʙᴜᴋᴀ*\n\n> Kamu membuka *{item_key} Crate*!\n\
-                 > 💰 Money: +Rp {}\n> 🚄 Exp: +{exp}",
-                thousands_id(money as f64)
-            )
+            ctx.tr_fill("plugins.use.k791f10bf58", &[("p0", &format!("{}", item_key)), ("p1", &format!("{}", thousands_id(money as f64))), ("p2", &format!("{}", exp))])
         }
         _ => {
-            return Reply::text(format!(
-                "❌ *ɪᴛᴇᴍ ᴛɪᴅᴀᴋ ᴅᴀᴘᴀᴛ ᴅɪɢᴜɴᴀᴋᴀɴ*\n\n> Item *{item_key}* tidak bisa digunakan langsung."
-            ));
+            return Reply::text(ctx.tr_fill("plugins.use.k815d247bbc", &[("p0", &format!("{}", item_key))]));
         }
     };
 

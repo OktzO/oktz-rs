@@ -53,10 +53,7 @@ pub fn steal(ctx: Ctx) -> Reply {
     let mut rpg = rpg_map(&ctx);
     let stamina = coalesce(rpg_int(&rpg, "stamina"), 100);
     if stamina < STAMINA_COST {
-        return Reply::text(format!(
-            "Hadeh... mau jadi pencuri kok loyo? 😴\n\
-             Butuh *{STAMINA_COST} Stamina* buat nyusup, lu cuma punya *{stamina}*. Istirahat gih!"
-        ));
+        return Reply::text(ctx.tr_fill("plugins.steal.kefcc7f3855", &[("p0", &format!("{}", STAMINA_COST)), ("p1", &format!("{}", stamina))]));
     }
     rpg.insert("stamina".into(), serde_json::json!(stamina - STAMINA_COST));
 
@@ -67,9 +64,7 @@ pub fn steal(ctx: Ctx) -> Reply {
     // `db.save()` di cabang ini: stamina yang sudah dipotong tetap tersimpan
     // walau tidak ada yang bisa dibobol.
     if available.is_empty() {
-        return Reply::text(format!(
-            "Level lu masih bocil (Level {level}). Target paling rendahan aja minimal butuh *Level 3* biar lu nggak mati konyol! 😂"
-        ))
+        return Reply::text(ctx.tr_fill("plugins.steal.k6e9f4da186", &[("p0", &format!("{}", level))]))
         .with_mutation(Mutation::SetUser {
             jid: ctx.sender.clone(),
             data: serde_json::json!({ "rpg": rpg }),
@@ -87,16 +82,7 @@ pub fn steal(ctx: Ctx) -> Reply {
         let health_loss = 10 + difficulty * 5;
         let health = (or_default(rpg_int(&rpg, "health"), 100) - health_loss).max(1);
         rpg.insert("health".into(), serde_json::json!(health));
-        return Reply::text(format!(
-            "SIAAALLLL!! KESANDUNG POT BUNGA!! 💥🚨\n\n\
-             Si *{name}* langsung kebangun dan mukulin lu abis-abisan!\n\n\
-             *Kerugian:* \n\
-             💸 Duit berceceran: *-Rp {}*\n\
-             ❤️ Kena Pukul: *-{health_loss} HP*\n\
-             ⚡ Stamina Buat Kabur: *-{STAMINA_COST}*\n\n\
-             *Tips:* Banyakin stat *Luck* biar langkah kaki lu nggak bersuara bro!",
-            thousands_en(gold_loss)
-        ))
+        return Reply::text(ctx.tr_fill("plugins.steal.k28f2c70893", &[("p0", &format!("{}", name)), ("p1", &format!("{}", thousands_en(gold_loss))), ("p2", &format!("{}", health_loss)), ("p3", &format!("{}", STAMINA_COST))]))
         .with_reaction("💀")
         .with_mutation(Mutation::SetUser {
             jid: ctx.sender.clone(),
@@ -116,20 +102,12 @@ pub fn steal(ctx: Ctx) -> Reply {
         let slot = inv.entry(item.to_string()).or_insert(serde_json::json!(0));
         let have = slot.as_i64().unwrap_or(0);
         *slot = serde_json::json!(have + 1);
-        format!("\n📦 Bonus Jarahan: *{item} x1*")
+        ctx.tr_fill("plugins.steal.k3ce5561c21", &[("p0", &format!("{}", item))])
     } else {
         String::new()
     };
 
-    Reply::text(format!(
-        "NINJA STRIKE BERHASIL! 🥷✨\n\n\
-         Lu berhasil ngejarah rumah *{name}* tanpa ketahuan sama sekali!\n\n\
-         *Hasil Jarahan:* \n\
-         💵 Emas Batangan: *+Rp {}*\n\
-         ✨ EXP Menyusup: *+{exp_reward}*{bonus_text}\n\
-         ⚡ Stamina: *-{STAMINA_COST}*",
-        thousands_en(gold)
-    ))
+    Reply::text(ctx.tr_fill("plugins.steal.kd1807e7b37", &[("p0", &format!("{}", name)), ("p1", &format!("{}", thousands_en(gold))), ("p2", &format!("{}", exp_reward)), ("p3", &format!("{}", bonus_text)), ("p4", &format!("{}", STAMINA_COST))]))
     .with_reaction("💰")
     .with_mutation(Mutation::SetUser {
         jid: ctx.sender.clone(),

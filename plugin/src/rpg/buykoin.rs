@@ -85,7 +85,7 @@ pub fn buykoin(ctx: Ctx) -> Reply {
     };
 
     let Some(amount) = koin_amount(arg, exp) else {
-        return Reply::text("❌ Masukkan jumlah koin yang valid!");
+        return Reply::text(ctx.tr("plugins.buykoin.k384a8ef13b").to_string());
     };
 
     let exp_needed = amount * EXP_PER_KOIN;

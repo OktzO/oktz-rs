@@ -54,41 +54,28 @@ pub fn transfer(ctx: Ctx) -> Reply {
         .or_else(|| ctx.quoted().map(|q| q.sender.clone()));
 
     let Some(target) = target.filter(|t| !t.is_empty()) else {
-        return Reply::text("Alamat paket nggak jelas bos! Tag dulu user yang mau dikirimin! 📦🔍");
+        return Reply::text(ctx.tr("plugins.transfer.k2697e11091").to_string());
     };
     if target == ctx.sender {
-        return Reply::text("Ngapain transfer ke kantong sendiri? Kurang kerjaan lu ya! 😂❌");
+        return Reply::text(ctx.tr("plugins.transfer.k17c473ea59").to_string());
     }
     // `!amount` sudah menutup 0 DAN negatif sekaligus lewat `|| amount <= 0`.
     if amount <= 0 {
-        return Reply::text("Woy bos! Mau kirim angin doang? Jumlahnya harus lebih dari *0*! 🌬️");
+        return Reply::text(ctx.tr("plugins.transfer.k93c2774cd1").to_string());
     }
 
     let koin = int_field(&ctx, "koin");
 
     if matches!(kind.as_str(), "money" | "balance" | "koin") {
         if koin < amount {
-            return Reply::text(format!(
-                "Transaksi DITOLAK! ❌\n\
-                 Saldo ATM lu nggak cukup. Saldo: *Rp {}* | Mau TF: *Rp {}* 💸",
-                thousands_id(koin as f64),
-                thousands_id(amount as f64)
-            ));
+            return Reply::text(ctx.tr_fill("plugins.transfer.k8fb4169aec", &[("p0", &format!("{}", thousands_id(koin as f64))), ("p1", &format!("{}", thousands_id(amount as f64)))]));
         }
         let recipient_koin = roster_row(&ctx, &target)
             .and_then(|u| u.get("koin"))
             .and_then(Value::as_i64)
             .unwrap_or(0);
         return done(
-            format!(
-                "💸 *TRANSFER BERHASIL!* 💸\n\n\
-                 Bank Sentral telah mengirim dana:\n\
-                 💳 Nominal: *Rp {}*\n\
-                 👤 Penerima: @{}\n\n\
-                 > _\"Terima kasih telah menggunakan layanan Bank Bot!\"_ 🏦✨",
-                thousands_id(amount as f64),
-                jid_name(&target)
-            ),
+            ctx.tr_fill("plugins.transfer.kc7ff8fb174", &[("p0", &format!("{}", thousands_id(amount as f64))), ("p1", &format!("{}", jid_name(&target)))]),
             &target,
         )
         .mutating(vec![
@@ -110,10 +97,7 @@ pub fn transfer(ctx: Ctx) -> Reply {
         .and_then(Value::as_i64)
         .unwrap_or(0);
     if have < amount {
-        return Reply::text(format!(
-            "Paket gagal diproses! ❌\n\
-             Barang *{kind}* di gudang lu cuma ada *{have}* pcs. Lu mau ngirim *{amount}* darimana? 📦"
-        ));
+        return Reply::text(ctx.tr_fill("plugins.transfer.k714ae9e198", &[("p0", &format!("{}", kind)), ("p1", &format!("{}", have)), ("p2", &format!("{}", amount))]));
     }
     sender_inv.insert(kind.clone(), serde_json::json!(have - amount));
     let theirs = recipient_inv
@@ -123,14 +107,7 @@ pub fn transfer(ctx: Ctx) -> Reply {
     recipient_inv.insert(kind.clone(), serde_json::json!(theirs + amount));
 
     done(
-        format!(
-            "📦 *PAKET TELAH SAMPAI!* 📦\n\n\
-             Kurir berhasil mengantarkan barang:\n\
-             🎁 Isi Paket: *{kind}* (x{amount})\n\
-             👤 Penerima: @{}\n\n\
-             > _\"Paket Pakeeetttt!!\" - Kurir Bot_ 🛵💨",
-            jid_name(&target)
-        ),
+        ctx.tr_fill("plugins.transfer.kf265c9d3ff", &[("p0", &format!("{}", kind)), ("p1", &format!("{}", amount)), ("p2", &format!("{}", jid_name(&target)))]),
         &target,
     )
     .mutating(vec![

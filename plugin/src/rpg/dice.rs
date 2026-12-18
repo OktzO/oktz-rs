@@ -78,10 +78,7 @@ pub fn dice(ctx: Ctx) -> Reply {
     let user = ctx.user_data.clone();
     let koin = user.get("koin").and_then(Value::as_i64).unwrap_or(0);
     if koin < bet {
-        return Reply::text(format!(
-            "Duit lu kurang bos! Di saku cuma ada *Rp {}*. Jangan ngutang di mari! 😤",
-            format_idr(koin)
-        ));
+        return Reply::text(ctx.tr_fill("plugins.dice.k6dad97e2dc", &[("p0", &format!("{}", format_idr(koin)))]));
     }
 
     let after_bet = koin - bet;
@@ -89,11 +86,7 @@ pub fn dice(ctx: Ctx) -> Reply {
     let emoji = dice_emoji(result);
     let is_win = guess == i64::from(result);
 
-    let mut txt = format!(
-        "*MANGKOK DIBUKA!* 🎲💥\n\n\
-         Tebakan Lu: *{guess}*\n\
-         Mata Dadu: *{result}* {emoji}\n\n"
-    );
+    let mut txt = ctx.tr_fill("plugins.dice.k06ed133688", &[("p0", &format!("{}", guess)), ("p1", &format!("{}", result)), ("p2", &format!("{}", emoji))]);
 
     let mut new_user = user;
     let final_koin = if is_win {
@@ -111,17 +104,9 @@ pub fn dice(ctx: Ctx) -> Reply {
 
     if is_win {
         let winnings = bet * 5;
-        txt.push_str(&format!(
-            "🎉 *GILA LU HOKI BANGET!*\n\
-             💰 Uang Berlipat 5x: *+Rp {}*",
-            format_idr(winnings)
-        ));
+        txt.push_str(&ctx.tr_fill("plugins.dice.k11ead1b6d2", &[("p0", &format!("{}", format_idr(winnings)))]));
     } else {
-        txt.push_str(&format!(
-            "🤣 *HAHAHA MAMPUS LU SALAH!*\n\
-             💸 Duit Lu Ditarik Bandar: *-Rp {}*",
-            format_idr(bet)
-        ));
+        txt.push_str(&ctx.tr_fill("plugins.dice.kf691e68f49", &[("p0", &format!("{}", format_idr(bet)))]));
     }
 
     Reply::text(txt)

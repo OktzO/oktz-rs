@@ -197,16 +197,14 @@ fn target_name(ctx: &Ctx) -> String {
 pub fn cekkhodam(ctx: Ctx) -> Reply {
     let nama = target_name(&ctx);
     let (nama_khodam, arti) = KHODAMS[crate::common::random_index(KHODAMS.len())];
-    let teks = format!(
-        "Halo kak {nama}, Khodam kamu adalah {nama_khodam}, Khodam ini memiliki arti: {arti}"
-    );
+    let teks = ctx.tr_fill("plugins.cekkhodam.k4b68931a0a", &[("p0", &format!("{}", nama)), ("p1", &format!("{}", nama_khodam)), ("p2", &format!("{}", arti))]);
 
     let Ok(res) = ctx.http.get(&tts_url(&teks)) else {
-        return Reply::text("❌ Gagal membuat audio khodam, coba lagi nanti.");
+        return Reply::text(ctx.tr("plugins.cekkhodam.k0997deda9e").to_string());
     };
     let buf = res.body.bytes().to_vec();
     if buf.is_empty() {
-        return Reply::text("❌ Gagal membuat audio khodam, coba lagi nanti.");
+        return Reply::text(ctx.tr("plugins.cekkhodam.k0997deda9e").to_string());
     }
 
     // versi awal tidak memanggil `m.react` sama sekali, jadi

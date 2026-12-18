@@ -120,12 +120,7 @@ pub fn craft(ctx: Ctx) -> Reply {
 
     let short = missing(&inv, materials);
     if !short.is_empty() {
-        return Reply::text(format!(
-            "Eits, bahannya belum cukup buat ngerakit *{name}* nih! 😭\n\n\
-             Kekurangannya:\n{}\n\n\
-             Kumpulin dulu deh, baru balik ke sini! 🏃💨",
-            short.join("\n")
-        ));
+        return Reply::text(ctx.tr_fill("plugins.craft.k2e33d19ce4", &[("p0", &format!("{}", name)), ("p1", &format!("{}", short.join("\n")))]));
     }
 
     for (item, qty) in materials {
@@ -146,24 +141,17 @@ pub fn craft(ctx: Ctx) -> Reply {
         rpg.insert((*stat).to_string(), serde_json::json!(cur + value));
     }
 
-    let mut txt = format!(
-        "YEAYY! BARANGNYA UDAH JADI! 🎉🛠️\n\n\
-         Kamu berhasil merakit:\n\
-         📦 Item: *{name} x{qty}*\n"
-    );
+    let mut txt = ctx.tr_fill("plugins.craft.k560e7cb29e", &[("p0", &format!("{}", name)), ("p1", &format!("{}", qty))]);
     if !bonus.is_empty() {
-        txt.push_str("\n*Status Bonus Aktif:*\n");
+        txt.push_str(&*ctx.tr("plugins.craft.k6f9129c790"));
         for (stat, value) in bonus {
-            txt.push_str(&format!("📈 {}: *+{value}*\n", stat.to_uppercase()));
+            txt.push_str(&ctx.tr_fill("plugins.craft.k5604acabd0", &[("p0", &format!("{}", stat.to_uppercase())), ("p1", &format!("{}", value))]));
         }
     }
 
     Reply::sequence_text([
         // Pesan sebelum jeda `setTimeout`.
-        format!(
-            "Tok tok tok... Krek... 🛠️🔩\n\
-             Sedang serius merakit *{name}*... Bentar lagi jadi!"
-        ),
+        ctx.tr_fill("plugins.craft.k921e7b15e0", &[("p0", &format!("{}", name))]),
         txt,
     ])
     .with_mutation(Mutation::SetUser {

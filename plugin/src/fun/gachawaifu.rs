@@ -1168,7 +1168,7 @@ fn kartu_waifu(
         .collect();
 
     let header = CardHeader::new()
-        .title(format!("🌟 *{} TIER WAIFU* 🌟", tier.to_uppercase()))
+        .title(ctx.tr_fill("plugins.gachawaifu.k95fc5c1cce", &[("p0", &format!("{}", tier.to_uppercase()))]))
         .subtitle(nama.clone());
     // `sendWaifuMessage` versi awal — header media hanya kalau byte terunduh.
     let header = match w.get("imageUrl").and_then(Value::as_str) {
@@ -1922,10 +1922,7 @@ fn dispatch(ctx: &Ctx, rng: &mut dyn FnMut() -> f64) -> Reply {
 fn status_waifu(ctx: &Ctx, user: &Map<String, Value>) -> Reply {
     let waifu_value = user.get("waifu");
     if !js_truthy(waifu_value) {
-        return Reply::text(format!(
-            "⚠️ *Kamu belum memiliki waifu!*\nSilakan ketik *{}gachawaifu* untuk memulainya!",
-            ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.gachawaifu.k8a2530bf55", &[("p0", &format!("{}", ctx.prefix))]));
     }
     let mut w = map_of(waifu_value);
     let now = now_ms();
@@ -1945,41 +1942,23 @@ fn status_waifu(ctx: &Ctx, user: &Map<String, Value>) -> Reply {
         } else {
             ""
         };
-        format!("\n🗓️ *Hari ke-{day}*{badge}")
+        ctx.tr_fill("plugins.gachawaifu.k6252c14c3c", &[("p0", &format!("{}", day)), ("p1", &format!("{}", badge))])
     } else {
         String::new()
     };
 
-    let mut text = format!(
-        "📸 *STATUS WAIFU KAMU* 📸\n\n\
-         💖 *Nama:* {}\n\
-         💎 *Tier:* {}\n\
-         🎭 *Personality:* {}\n\
-         🌤️ *Mood hari ini:* {}\n\
-         😡 *Anger:* {}\n\
-         💞 *Affection:* {}/100\n\
-         💍 *Status:* {}{mood_line}\n",
-        js_str(w.get("name")),
-        js_str(w.get("tier")),
-        js_str(w.get("personality")),
-        mood_label(&mood),
-        anger_meter(&w),
-        js_str(w.get("affection")),
-        if married {
+    let mut text = ctx.tr_fill("plugins.gachawaifu.k8d922d8fea", &[("p0", &format!("{}", js_str(w.get("name")))), ("p1", &format!("{}", js_str(w.get("tier")))), ("p2", &format!("{}", js_str(w.get("personality")))), ("p3", &format!("{}", mood_label(&mood))), ("p4", &format!("{}", anger_meter(&w))), ("p5", &format!("{}", js_str(w.get("affection")))), ("p6", &format!("{}", if married {
             "Telah Menikah 💍"
         } else {
             "Pendekatan 💖"
-        }
-    );
+        })), ("p7", &format!("{}", mood_line))]);
     if decay > 0 {
-        text.push_str(&format!(
-            "📉 *Neglect:* Affection turun -{decay} karena kamu jarang interaksi!\n"
-        ));
+        text.push_str(&ctx.tr_fill("plugins.gachawaifu.k5128b5be15", &[("p0", &format!("{}", decay))]));
     }
     if mnum_or(w.get("anger"), 0.0) >= ANGER_THRESHOLD {
-        text.push_str("⚠️ *Dia sedang MARAH!* Perbaiki hubungan sebelum affection habis!\n");
+        text.push_str(&*ctx.tr("plugins.gachawaifu.k76df75d3bb"));
     }
-    text.push_str("\nLanjutkan interaksi dengan memilih aksi di bawah!");
+    text.push_str(&*ctx.tr("plugins.gachawaifu.k9227608a6e"));
 
     let mut patch = Map::new();
     patch.insert("waifu".into(), Value::Object(w.clone()));
@@ -1992,7 +1971,7 @@ fn status_waifu(ctx: &Ctx, user: &Map<String, Value>) -> Reply {
 fn tinggalin_waifu(ctx: &Ctx, user: &Map<String, Value>) -> Reply {
     let waifu_value = user.get("waifu");
     if !js_truthy(waifu_value) {
-        return Reply::text("⚠️ *Kamu bahkan belum punya waifu!* Halu ya?");
+        return Reply::text(ctx.tr("plugins.gachawaifu.k18a524b42c").to_string());
     }
     let w = map_of(waifu_value);
     let name = mstr(w.get("name")).unwrap_or_default();
@@ -2019,11 +1998,7 @@ fn tinggalin_waifu(ctx: &Ctx, user: &Map<String, Value>) -> Reply {
     patch.insert("waifu".into(), Value::Null);
     mutations.push(set_user(&ctx.sender, patch));
 
-    let text = format!(
-        "💔 *KAMU MEMUTUSKAN UNTUK MENINGGALKAN {}!*\n\n\
-         Kamu mengemas barang-barangmu dan pergi. Dia menangis tersedu-sedu. Kalian kini resmi berpisah.",
-        name.to_uppercase()
-    );
+    let text = ctx.tr_fill("plugins.gachawaifu.k782ba86936", &[("p0", &format!("{}", name.to_uppercase()))]);
     Reply::text(text).mutating(mutations).with_reaction("💔")
 }
 
@@ -2064,15 +2039,7 @@ fn gacha_waifu(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f6
         let w = map_of(user.get("waifu"));
         return balas(
             &ctx.sender,
-            format!(
-                "⚠️ *Kamu sudah memiliki waifu!*\n\
-                 Nama: *{}*\nTier: *{}*\nAffection: *{}/100*\n\n\
-                 Jangan serakah! Ketik *{}waifuku* untuk berinteraksi dengannya.",
-                js_str(w.get("name")),
-                js_str(w.get("tier")),
-                js_str(w.get("affection")),
-                ctx.prefix
-            ),
+            ctx.tr_fill("plugins.gachawaifu.k707a9d0751", &[("p0", &format!("{}", js_str(w.get("name")))), ("p1", &format!("{}", js_str(w.get("tier")))), ("p2", &format!("{}", js_str(w.get("affection")))), ("p3", &format!("{}", ctx.prefix))]),
             None,
             Some("😡"),
         );
@@ -2144,19 +2111,7 @@ fn gacha_waifu(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f6
         patch.insert("waifuHistory".into(), history.clone());
     }
 
-    let text = format!(
-        "🎉 *SELAMAT! KAMU MENDAPATKAN WAIFU BARU!* 🎉\n\n\
-         💖 *Nama:* {}\n🎂 *Usia:* {} tahun\n📏 *Tinggi:* {}\n⚖️ *Berat:* {}\n\
-         💎 *Tier:* {}\n🎭 *Personality:* {}\n💞 *Affection:* {}/100\n\n\
-         Pilih interaksi untuk mulai PDKT. Hati-hati jangan sampai affection habis!",
-        js_str(w.get("name")),
-        js_str(w.get("age")),
-        js_str(w.get("height")),
-        js_str(w.get("weight")),
-        js_str(w.get("tier")),
-        js_str(w.get("personality")),
-        js_str(w.get("affection")),
-    );
+    let text = ctx.tr_fill("plugins.gachawaifu.k020128c4c5", &[("p0", &format!("{}", js_str(w.get("name")))), ("p1", &format!("{}", js_str(w.get("age")))), ("p2", &format!("{}", js_str(w.get("height")))), ("p3", &format!("{}", js_str(w.get("weight")))), ("p4", &format!("{}", js_str(w.get("tier")))), ("p5", &format!("{}", js_str(w.get("personality")))), ("p6", &format!("{}", js_str(w.get("affection"))))]);
     kartu_waifu(ctx, &w, &text, None)
         .with_mutation(set_user(&ctx.sender, patch))
         .with_reaction("✅")
@@ -2174,10 +2129,7 @@ fn waifu_action(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f
     if !js_truthy(user.get("waifu")) {
         return balas(
             &ctx.sender,
-            format!(
-                "Kamu belum memiliki waifu! Ketik *{}gachawaifu* untuk memulai.",
-                ctx.prefix
-            ),
+            ctx.tr_fill("plugins.gachawaifu.kc16fb6c690", &[("p0", &format!("{}", ctx.prefix))]),
             None,
             Some("❌"),
         );
@@ -2223,10 +2175,7 @@ fn waifu_action(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f
         let drop = (rng() * 30.0).floor() as i64 + 30;
         let affection = mnum_or(w.get("affection"), 50.0);
         w.insert("affection".into(), jnum((affection - drop as f64).max(0.0)));
-        let text = format!(
-            "💢 *PLAKK!!* Kamu mencoba bersikap mesum kepada *{}*, tapi kalian belum sedekat itu! Dia menamparmu keras.\n💞 *Affection -{drop}*",
-            js_str(w.get("name"))
-        );
+        let text = ctx.tr_fill("plugins.gachawaifu.k56ca953672", &[("p0", &format!("{}", js_str(w.get("name")))), ("p1", &format!("{}", drop))]);
         return balas(&ctx.sender, text, Some(waifu_patch(&w)), Some("💢"));
     }
 
@@ -2285,14 +2234,7 @@ fn waifu_action(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f
         partner.insert("fun".into(), serde_json::json!({ "pasangan": ctx.sender }));
         partner.insert("name".into(), Value::from(name.clone()));
 
-        let text = format!(
-            "💍 *KAMU RESMI MENIKAH DENGAN {}!* 💍\n\n\
-             Sebagai dowry:\n- ⚡ {limit} Limit/Energi\n- 💰 {} Koin\n- ✨ {} EXP\n\n\
-             Status `.cekpacar` kini resmi berpasangan!",
-            name.to_uppercase(),
-            thousands_en(koin),
-            thousands_en(exp),
-        );
+        let text = ctx.tr_fill("plugins.gachawaifu.kc659a66ef9", &[("p0", &format!("{}", name.to_uppercase())), ("p1", &format!("{}", limit)), ("p2", &format!("{}", thousands_en(koin))), ("p3", &format!("{}", thousands_en(exp)))]);
         return balas(&ctx.sender, text, Some(patch), Some("💍"))
             .with_mutation(set_user(&jid, partner));
     }
@@ -2314,10 +2256,7 @@ fn waifu_action(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f
                 .get_or_insert_with(Map::new)
                 .insert("energi".into(), jnum(new_energi as f64));
         }
-        let text = format!(
-            "💝 *{}* memberimu hadiah!\nKamu mendapat ⚡ {g} Limit/Energi!",
-            js_str(w.get("name"))
-        );
+        let text = ctx.tr_fill("plugins.gachawaifu.kb1a82f942c", &[("p0", &format!("{}", js_str(w.get("name")))), ("p1", &format!("{}", g))]);
         balas(&ctx.sender, text, patch, Some("💝"))
     } else if action == "klaim" {
         if !js_truthy(w.get("married")) {
@@ -2352,10 +2291,7 @@ fn waifu_action(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f
                 cur.insert("koin".into(), jnum(v as f64));
                 new_koin = Some(v);
             }
-            bonus = format!(
-                "\n🎉 *MILESTONE HARI KE-{day}!* Bonus +{} Koin!",
-                thousands_en(b_koin)
-            );
+            bonus = ctx.tr_fill("plugins.gachawaifu.kf7d5a45267", &[("p0", &format!("{}", day)), ("p1", &format!("{}", thousands_en(b_koin)))]);
         }
         w.insert("lastClaimDate".into(), Value::from(today));
         let mut patch = waifu_patch(&w);
@@ -2370,11 +2306,7 @@ fn waifu_action(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f
         patch.insert("exp".into(), jnum(new_exp as f64));
         patch.insert("rpg".into(), Value::Object(rpg));
 
-        let text = format!(
-            "🎁 *{}* memberi hadiah harian!\n💰 +{} Koin\n✨ +{exp} EXP{bonus}",
-            js_str(w.get("name")),
-            thousands_en(koin),
-        );
+        let text = ctx.tr_fill("plugins.gachawaifu.k2845900aaa", &[("p0", &format!("{}", js_str(w.get("name")))), ("p1", &format!("{}", thousands_en(koin))), ("p2", &format!("{}", exp)), ("p3", &format!("{}", bonus))]);
         balas(&ctx.sender, text, Some(patch), Some("🎁"))
     } else {
         action_engine(ctx, user, &mut w, &action, now, rng)
@@ -2452,17 +2384,11 @@ fn action_engine(
         patch.insert("rpg".into(), Value::Object(rpg));
 
         let aff_line = if eff.change >= 0 {
-            format!("💞 *Affection +{}*", eff.change)
+            ctx.tr_fill("plugins.gachawaifu.kd7d7085f38", &[("p0", &format!("{}", eff.change))])
         } else {
-            format!("💞 *Affection {}*", eff.change)
+            ctx.tr_fill("plugins.gachawaifu.k9527ea4a00", &[("p0", &format!("{}", eff.change))])
         };
-        let text = format!(
-            "{}\n\n{} (Total: {}/100)\n💰 +{koin} Koin\n✨ +{} EXP",
-            result.text,
-            aff_line,
-            fmt_num(new_aff),
-            result.exp
-        );
+        let text = ctx.tr_fill("plugins.gachawaifu.kde6e054cd9", &[("p0", &format!("{}", result.text)), ("p1", &format!("{}", aff_line)), ("p2", &format!("{}", fmt_num(new_aff))), ("p3", &format!("{}", koin)), ("p4", &format!("{}", result.exp))]);
         return balas(&ctx.sender, text, Some(patch), Some("❤️"));
     }
 
@@ -2521,9 +2447,9 @@ fn action_engine(
         let koin_part = if event_koin == 0 {
             String::new()
         } else {
-            format!(" (+{} koin)", thousands_en(event_koin))
+            ctx.tr_fill("plugins.gachawaifu.k3cfb1d0f37", &[("p0", &format!("{}", thousands_en(event_koin)))])
         };
-        event_block = format!("\n\n✨ *EVENT:* {}{aff_part}{koin_part}", ev.text);
+        event_block = ctx.tr_fill("plugins.gachawaifu.k2fb164c904", &[("p0", &format!("{}", ev.text)), ("p1", &format!("{}", aff_part)), ("p2", &format!("{}", koin_part))]);
         event_exp = true;
     }
     let new_aff = new_aff.clamp(0.0, 100.0);
@@ -2541,25 +2467,18 @@ fn action_engine(
     patch.insert("exp".into(), jnum(new_exp as f64));
     patch.insert("rpg".into(), Value::Object(rpg));
 
-    let mut aff_text = format!("💞 *Affection:* {}/100", fmt_num(new_aff));
+    let mut aff_text = ctx.tr_fill("plugins.gachawaifu.kd8e616cec6", &[("p0", &format!("{}", fmt_num(new_aff)))]);
     if eff.change != 0 {
-        aff_text = format!(
-            "💞 *Affection berubah:* {}{} (Total: {}/100)",
-            if eff.change > 0 { "+" } else { "" },
-            eff.change,
-            fmt_num(new_aff)
-        );
+        aff_text = ctx.tr_fill("plugins.gachawaifu.k15f3c817b9", &[("p0", &format!("{}", if eff.change > 0 { "+" } else { "" })), ("p1", &format!("{}", eff.change)), ("p2", &format!("{}", fmt_num(new_aff)))]);
     }
     if new_aff == 100.0 {
         aff_text = "💞 *Affection MAKSIMAL! (100/100)* 🎉\n💍 *Nikahi dia sekarang!*".to_string();
     }
     if neg_decay > 0 {
-        aff_text.push_str(&format!(
-            "\n📉 *Neglect: -{neg_decay} aff* (jarang interaksi)"
-        ));
+        aff_text.push_str(&ctx.tr_fill("plugins.gachawaifu.k8e81899eed", &[("p0", &format!("{}", neg_decay))]));
     }
     if eff.angry {
-        aff_text.push_str(&format!("\n😡 *Dia MARAH!* Drain -{} aff", eff.drain));
+        aff_text.push_str(&ctx.tr_fill("plugins.gachawaifu.k9acd2f0a20", &[("p0", &format!("{}", eff.drain))]));
     }
     if !eff.extra.is_empty() {
         aff_text.push('\n');
@@ -2587,25 +2506,16 @@ fn action_engine(
         }
         patch.insert("waifu".into(), Value::Null);
         mutations.push(set_user(&ctx.sender, patch));
-        let text = format!(
-            "💔 *{} MENINGGALKANMU!* 💔\n\n\
-             Karena kasih sayangnya habis (0), dia pergi meninggalkan surat basah air mata. \
-             Kamu kehilangan waifumu! *(Ketik {}gachawaifu untuk memulai ulang)*",
-            name.to_uppercase(),
-            ctx.prefix
-        );
+        let text = ctx.tr_fill("plugins.gachawaifu.ka746994789", &[("p0", &format!("{}", name.to_uppercase())), ("p1", &format!("{}", ctx.prefix))]);
         return Reply::text(text).mutating(mutations).with_reaction("💔");
     }
 
     let koin_line = if event_koin != 0 {
-        format!("\n💰 +{} Koin", thousands_en(event_koin))
+        ctx.tr_fill("plugins.gachawaifu.k97efab6f58", &[("p0", &format!("{}", thousands_en(event_koin)))])
     } else {
         String::new()
     };
-    let text = format!(
-        "{}{}\n\n{}\n✨ +{} EXP{koin_line}",
-        result.text, event_block, aff_text, result.exp
-    );
+    let text = ctx.tr_fill("plugins.gachawaifu.kcfb7136715", &[("p0", &format!("{}", result.text)), ("p1", &format!("{}", event_block)), ("p2", &format!("{}", aff_text)), ("p3", &format!("{}", result.exp)), ("p4", &format!("{}", koin_line))]);
     let emoji = if new_aff == 100.0 { "💍" } else { "✨" };
     balas(&ctx.sender, text, Some(patch), Some(emoji))
 }

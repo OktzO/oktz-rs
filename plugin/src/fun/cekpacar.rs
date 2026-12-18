@@ -73,11 +73,7 @@ pub fn cekpacar(ctx: Ctx) -> Reply {
 
     let Some(partner) = pasangan_of(&ctx, &target) else {
         return Reply::Text {
-            text: format!(
-                "💔 {HEADER}\n\n*{nama}* tidak punya pasangan.\n\
-                 TIP: Cari pasangan dulu dengan `{}tembak @tag`",
-                ctx.prefix
-            ),
+            text: ctx.tr_fill("plugins.cekpacar.ke41f82e755", &[("p0", &format!("{}", HEADER)), ("p1", &format!("{}", nama)), ("p2", &format!("{}", ctx.prefix))]),
             mentions: if is_other { vec![target] } else { Vec::new() },
         }
         .with_reaction(NO_PAIR_REACT);
@@ -87,16 +83,13 @@ pub fn cekpacar(ctx: Ctx) -> Reply {
     let mentions = vec![target.clone(), partner.clone()];
     if pasangan_of(&ctx, &partner).as_deref() == Some(target.as_str()) {
         Reply::Text {
-            text: format!("💕 {HEADER}\n\n*{nama}* sedang pacaran dengan @{partner_num}! 🥳"),
+            text: ctx.tr_fill("plugins.cekpacar.ka34fc7fd00", &[("p0", &format!("{}", HEADER)), ("p1", &format!("{}", nama)), ("p2", &format!("{}", partner_num))]),
             mentions,
         }
         .with_reaction("💕")
     } else {
         Reply::Text {
-            text: format!(
-                "💭 {HEADER}\n\n*{nama}* lagi pdkt sama @{partner_num}\n\
-                 Status: *Digantung* 😅\n\nMenunggu jawaban..."
-            ),
+            text: ctx.tr_fill("plugins.cekpacar.k1056494dfd", &[("p0", &format!("{}", HEADER)), ("p1", &format!("{}", nama)), ("p2", &format!("{}", partner_num))]),
             mentions,
         }
         .with_reaction("💭")

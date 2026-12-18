@@ -168,12 +168,7 @@ pub fn cooking(ctx: Ctx) -> Reply {
 
     let short = missing(&inv, materials);
     if !short.is_empty() {
-        return Reply::text(format!(
-            "Eits, bahan kamu belum lengkap buat masak *{name}*! 😭\n\n\
-             Yang kurang:\n{}\n\n\
-             Cari bahannya dulu gih! 🛒🏃",
-            short.join("\n")
-        ));
+        return Reply::text(ctx.tr_fill("plugins.cooking.k51a5cebd23", &[("p0", &format!("{}", name)), ("p1", &format!("{}", short.join("\n")))]));
     }
 
     for (item, qty) in materials {
@@ -222,18 +217,8 @@ pub fn cooking(ctx: Ctx) -> Reply {
 
     Reply::sequence_text([
         // Pesan sebelum jeda `setTimeout`.
-        format!(
-            "Srengg... Srenggg... 🔥🍳\n\
-             Lagi masak *{name}* nih, wanginya nyebar sekampung! 🤤"
-        ),
-        format!(
-            "TADAA! MASAKAN MATANG! 🍽️✨\n\n\
-             Kamu langsung melahap *{name}* yang enak banget!\n\
-             Efek yang kamu dapet:\n\
-             {effect_text}\n\n\
-             📈 Bonus EXP Masak: *+{exp}*\n\n\
-             Kenyang banget rasanya, siap tempur lagi! 🔥"
-        ),
+        ctx.tr_fill("plugins.cooking.k908983ff8f", &[("p0", &format!("{}", name))]),
+        ctx.tr_fill("plugins.cooking.k0205a64184", &[("p0", &format!("{}", name)), ("p1", &format!("{}", effect_text)), ("p2", &format!("{}", exp))]),
     ])
     .with_mutation(Mutation::SetUser {
         jid: ctx.sender.clone(),

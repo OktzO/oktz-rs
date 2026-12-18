@@ -102,15 +102,7 @@ pub fn pet(ctx: Ctx) -> Reply {
 
     // `if (!user.rpg.pet)` — `null` falsy, jadi pet null sama dengan belum punya.
     let Some(raw_pet) = ctx.user_field("rpg.pet").filter(|v| !v.is_null()).cloned() else {
-        return Reply::text(format!(
-            "Kamu belum punya hewan peliharaan kak! 😭\n\
-             Sedih banget bertualang sendirian...\n\n\
-             *Cara dapetin teman:* \n\
-             🛒 Beli di `{}petshop`\n\
-             💕 Dapat dari `{}breeding`\n\
-             🗡️ Drop rare dari boss!",
-            ctx.prefix, ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.pet.kae45f0dc2a", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.prefix))]));
     };
     let mut pet = raw_pet.as_object().cloned().unwrap_or_default();
 
@@ -122,12 +114,7 @@ pub fn pet(ctx: Ctx) -> Reply {
         .and_then(Value::as_str)
         .and_then(find_pet_type);
     let Some(&(_, species, atk, def, luck, evolve)) = kind else {
-        return Reply::text(format!(
-            "Pet *{}* punya jenis yang tidak dikenal databasenya. 🐾\n\
-             Pergi ke `{}petshop` dan beli ulang teman baru.",
-            pet.get("name").and_then(Value::as_str).unwrap_or("?"),
-            ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.pet.k392161942f", &[("p0", &format!("{}", pet.get("name").and_then(Value::as_str).unwrap_or("?"))), ("p1", &format!("{}", ctx.prefix))]));
     };
     let base = (atk, def, luck);
     let name = pet
@@ -142,14 +129,10 @@ pub fn pet(ctx: Ctx) -> Reply {
     match action.as_deref() {
         Some("feed") => {
             let Some(key) = ctx.args.get(1).map(|a| a.to_lowercase()) else {
-                let mut txt = format!(
-                    "Si {name} lagi ngeliatin kamu sambil jilat bibir... 🤤\nMau dikasih makan apa nih?\n\n*Daftar Makanan di Tasmu:*\n"
-                );
+                let mut txt = ctx.tr_fill("plugins.pet.ke55e1a8568", &[("p0", &format!("{}", name))]);
                 for (key, food, hunger, exp) in FOODS {
                     let have = inv.get(key).and_then(Value::as_i64).unwrap_or(0);
-                    txt += &format!(
-                        "\n*{food}* (Punya: {have}x)\n🍖 Kenyang: +{hunger} | ✨ EXP: +{exp}\n👉 Kasih makan: `.pet feed {key}`\n"
-                    );
+                    txt += &ctx.tr_fill("plugins.pet.k870322d3d7", &[("p0", &format!("{}", food)), ("p1", &format!("{}", have)), ("p2", &format!("{}", hunger)), ("p3", &format!("{}", exp)), ("p4", &format!("{}", key))]);
                 }
                 return Reply::text(txt);
             };
@@ -159,14 +142,10 @@ pub fn pet(ctx: Ctx) -> Reply {
                 );
             };
             if inv.get(key.as_str()).and_then(Value::as_i64).unwrap_or(0) < 1 {
-                return Reply::text(format!(
-                    "Kamu nggak punya *{food}* di tasmu! Belanja dulu sana! 🛒🏃"
-                ));
+                return Reply::text(ctx.tr_fill("plugins.pet.kd3751bf956", &[("p0", &format!("{}", food))]));
             }
             if num(&pet, "hunger") >= 100 {
-                return Reply::text(format!(
-                    "Perut si {name} udah kepenuhan kak! Jangan disiksa disuruh makan terus! 🤢"
-                ));
+                return Reply::text(ctx.tr_fill("plugins.pet.k35c50d51e6", &[("p0", &format!("{}", name))]));
             }
 
             let left = inv.get(key.as_str()).and_then(Value::as_i64).unwrap_or(0) - 1;
@@ -184,12 +163,7 @@ pub fn pet(ctx: Ctx) -> Reply {
             let full = num(&pet, "hunger");
 
             rpg.insert("pet".into(), Value::Object(pet));
-            return Reply::text(format!(
-                "Nyam... nyam... nyam! 🤤🍖\n\n\
-                 Si *{name}* lahap banget makan *{food}* yang kamu kasih!\n\
-                 🍖 Perutnya keisi *+{hunger}* ({full}/100)\n\
-                 ✨ Dapet EXP *+{food_exp}*{msg}"
-            ))
+            return Reply::text(ctx.tr_fill("plugins.pet.k440a0ba4db", &[("p0", &format!("{}", name)), ("p1", &format!("{}", food)), ("p2", &format!("{}", hunger)), ("p3", &format!("{}", full)), ("p4", &format!("{}", food_exp)), ("p5", &format!("{}", msg))]))
             .with_mutation(Mutation::SetUser {
                 jid: ctx.sender.clone(),
                 data: serde_json::json!({ "rpg": rpg, "inventory": inv }),
@@ -197,9 +171,7 @@ pub fn pet(ctx: Ctx) -> Reply {
         }
         Some("train") => {
             if num(&pet, "hunger") < 20 {
-                return Reply::text(format!(
-                    "Tega bener nyuruh latihan pas lagi kelaparan! 😭\nSi {name} perutnya keroncongan tuh, kasih makan dulu!"
-                ));
+                return Reply::text(ctx.tr_fill("plugins.pet.k4e0398142a", &[("p0", &format!("{}", name))]));
             }
             pet.insert(
                 "hunger".into(),
@@ -210,12 +182,7 @@ pub fn pet(ctx: Ctx) -> Reply {
             let msg = level_up(&mut pet, base, "MANTAP!");
             rpg.insert("pet".into(), Value::Object(pet));
 
-            return Reply::text(format!(
-                "Hup! Hup! Hiyah!! 🏃‍♂️💨\n\n\
-                 Si *{name}* latihan fisik keras hari ini!\n\
-                 ✨ EXP Bertambah: *+{gained}*\n\
-                 😰 Rasa Lapar: *-15*\n{msg}"
-            ))
+            return Reply::text(ctx.tr_fill("plugins.pet.k68d870ab4f", &[("p0", &format!("{}", name)), ("p1", &format!("{}", gained)), ("p2", &format!("{}", msg))]))
             .with_mutation(Mutation::SetUser {
                 jid: ctx.sender.clone(),
                 data: serde_json::json!({ "rpg": rpg, "inventory": inv }),
@@ -232,9 +199,7 @@ pub fn pet(ctx: Ctx) -> Reply {
             let old = name.clone();
             pet.insert("name".into(), serde_json::json!(new_name));
             rpg.insert("pet".into(), Value::Object(pet));
-            return Reply::text(format!(
-                "Sipp! Akte kelahiran sudah diubah.\nSekarang panggil dia *{new_name}*! (Sebelumnya: {old}) ✨"
-            ))
+            return Reply::text(ctx.tr_fill("plugins.pet.k8a30d14fbe", &[("p0", &format!("{}", new_name)), ("p1", &format!("{}", old))]))
             .with_mutation(Mutation::SetUser {
                 jid: ctx.sender.clone(),
                 data: serde_json::json!({ "rpg": rpg }),
@@ -242,18 +207,14 @@ pub fn pet(ctx: Ctx) -> Reply {
         }
         Some("evolve") => {
             let Some(next) = evolve else {
-                return Reply::text(format!(
-                    "Batas keturunan si {name} cuma sampai sini kak, dia udah di bentuk sempurnanya! 🌟"
-                ));
+                return Reply::text(ctx.tr_fill("plugins.pet.kcc82f3b57c", &[("p0", &format!("{}", name))]));
             };
             let level = num_or(&pet, "level", 1);
             if level < 10 {
-                return Reply::text(format!(
-                    "Sabar kak, si {name} masih ciut! Minimal *Level 10* baru bisa berevolusi (Sekarang baru level {level}). 🐣"
-                ));
+                return Reply::text(ctx.tr_fill("plugins.pet.kb466b4196e", &[("p0", &format!("{}", name)), ("p1", &format!("{}", level))]));
             }
             let Some(&(_, evolved_name, a, d, l, _)) = find_pet_type(next) else {
-                return Reply::text(format!("Evolusi ke *{next}* belum ada di databasenya."));
+                return Reply::text(ctx.tr_fill("plugins.pet.k225f2cef78", &[("p0", &format!("{}", next))]));
             };
             pet.insert("type".into(), serde_json::json!(next));
             pet.insert(
@@ -263,13 +224,7 @@ pub fn pet(ctx: Ctx) -> Reply {
             pet.insert("level".into(), serde_json::json!(1));
             pet.insert("exp".into(), serde_json::json!(0));
             rpg.insert("pet".into(), Value::Object(pet));
-            return Reply::text(format!(
-                "CLLINGGG!! ✨🌟\n\n\
-                 Si *{name}* tiba-tiba bercahaya terang banget!\n\
-                 Wah, dia udah *berevolusi* jadi *{evolved_name}* yang gagah!\n\n\
-                 Status barunya nge-reset ke awal tapi jadi jauh lebih kuat lho! \
-                 Cek pake `.pet status` ya! 😎🔥"
-            ))
+            return Reply::text(ctx.tr_fill("plugins.pet.k67c518b867", &[("p0", &format!("{}", name)), ("p1", &format!("{}", evolved_name))]))
             .with_mutation(Mutation::SetUser {
                 jid: ctx.sender.clone(),
                 data: serde_json::json!({ "rpg": rpg }),
@@ -290,35 +245,9 @@ pub fn pet(ctx: Ctx) -> Reply {
     };
     let stat = |key: &str, base: i64| num_or(&pet, key, base);
 
-    let mut txt = format!(
-        "🐾 *Buku Identitas Peliharaan* 🐾\n\n\
-         *Profil Si {name}:*\n\
-         • Spesies: *{species}*\n\
-         • Level: *{level}*\n\
-         • EXP: *{} / {}*\n\
-         • Perut: *{hunger}/100* ({hunger_status})\n\n\
-         *Kekuatan Fisik:*\n\
-         ⚔️ Attack: *{}*\n\
-         🛡️ Defense: *{}*\n\
-         🍀 Luck: *{}*\n\n\
-         *Interaksi:*\n\
-         👉 `{}pet feed <makanan>` - Kasih makan\n\
-         👉 `{}pet train` - Latih biar kuat\n\
-         👉 `{}pet rename <nama_baru>` - Ganti nama\n",
-        num(&pet, "exp"),
-        level * 100,
-        stat("attack", atk),
-        stat("defense", def),
-        stat("luck", luck),
-        ctx.prefix,
-        ctx.prefix,
-        ctx.prefix,
-    );
+    let mut txt = ctx.tr_fill("plugins.pet.k899026fbdf", &[("p0", &format!("{}", name)), ("p1", &format!("{}", species)), ("p2", &format!("{}", level)), ("p3", &format!("{}", num(&pet, "exp"))), ("p4", &format!("{}", level * 100)), ("p5", &format!("{}", hunger)), ("p6", &format!("{}", hunger_status)), ("p7", &format!("{}", stat("attack", atk))), ("p8", &format!("{}", stat("defense", def))), ("p9", &format!("{}", stat("luck", luck))), ("p10", &format!("{}", ctx.prefix)), ("p11", &format!("{}", ctx.prefix)), ("p12", &format!("{}", ctx.prefix))]);
     if evolve.is_some() {
-        txt += &format!(
-            "👉 `{}pet evolve` - Berevolusi (Bila cukup syarat)\n",
-            ctx.prefix
-        );
+        txt += &ctx.tr_fill("plugins.pet.kc692d2fa0a", &[("p0", &format!("{}", ctx.prefix))]);
     }
     Reply::text(txt)
 }

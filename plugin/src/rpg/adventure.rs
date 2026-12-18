@@ -40,20 +40,13 @@ pub fn adventure(ctx: Ctx) -> Reply {
     let health = current_health(&rpg);
 
     if health < 30 {
-        return Reply::text(format!(
-            "Aduh kak, HP kamu sekarat nih! 😭💔\n\n\
-             Minimal butuh *30 HP* buat berpetualang biar nggak mati di jalan.\n\
-             Sekarang HP kamu cuma sisa *{health} HP*. Yuk nge-heal dulu! 💉✨"
-        ));
+        return Reply::text(ctx.tr_fill("plugins.adventure.k06a784a12e", &[("p0", &format!("{}", health))]));
     }
 
     let location = LOCATIONS[crate::common::random_index(LOCATIONS.len())];
 
     // Pesan sebelum jeda `setTimeout`.
-    let persiapan = format!(
-        "Mengepak ransel dan menyalakan obor... Memasuki *{location}*... ⚔️🗺️\n\
-         Hati-hati ya kak, auranya lumayan mencekam!"
-    );
+    let persiapan = ctx.tr_fill("plugins.adventure.k3f0f9f78a6", &[("p0", &format!("{}", location))]);
 
     if roll_percent() < WIN_PERCENT {
         let exp_gain = roll_incl(500, 2_499);
@@ -61,16 +54,7 @@ pub fn adventure(ctx: Ctx) -> Reply {
         let old_exp = or_default(ctx.user_field("exp").and_then(Value::as_i64), 0);
         let new_exp = apply_exp(&mut rpg, old_exp, exp_gain);
 
-        let hasil = format!(
-            "🗡️ *PETUALANGAN BERHASIL!!* 🗡️\n\n\
-             📍 Lokasi: *{location}*\n\n\
-             Wah hebat kak! Kamu berhasil ngalahin monster penjaga dan nemuin peti harta karun!\n\
-             💰 Koin: *+Rp {}*\n\
-             📈 EXP: *+{}*\n\n\
-             Kembali dengan selamat! Lanjut petualang lagi nanti ya kak! 🚀✨",
-            thousands_id(money_gain as f64),
-            thousands_id(exp_gain as f64)
-        );
+        let hasil = ctx.tr_fill("plugins.adventure.kf4c2d3e1bb", &[("p0", &format!("{}", location)), ("p1", &format!("{}", thousands_id(money_gain as f64))), ("p2", &format!("{}", thousands_id(exp_gain as f64)))]);
 
         return Reply::sequence_text([persiapan, hasil]).with_mutation(Mutation::SetUser {
             jid: ctx.sender.clone(),
@@ -84,12 +68,7 @@ pub fn adventure(ctx: Ctx) -> Reply {
     let left = (health - health_loss).max(0);
     rpg.insert("health".into(), serde_json::json!(left));
 
-    let mut msg = format!(
-        "☠️ *DISERGAP MONSTER!!* ☠️\n\n\
-         📍 Lokasi: *{location}*\n\n\
-         Aduh kak! Langkah kamu ketahuan, sekelompok monster nyerang bertubi-tubi!\n\
-         ❤️ HP Berkurang: *-{health_loss} HP* (Sisa: {left})\n\n"
-    );
+    let mut msg = ctx.tr_fill("plugins.adventure.k83e2552be6", &[("p0", &format!("{}", location)), ("p1", &format!("{}", health_loss)), ("p2", &format!("{}", left))]);
 
     // `user.exp = Math.floor((user.exp || 0) / 2)` jalan DI LUAR
     // `addExpWithLevelCheck`, jadi tidak ada cek level dan tak pernah naik level.

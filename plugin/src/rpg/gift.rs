@@ -51,7 +51,7 @@ pub fn gift(ctx: Ctx) -> Reply {
     // Cek urutan mengikuti versi awal: jumlah dulu, baru nama item.
     let amount = amount_of(ctx.args.get(1));
     if amount <= 0 {
-        return Reply::text("❌ Jumlah item tidak valid. Gunakan angka positif!");
+        return Reply::text(ctx.tr("plugins.gift.kf92bab3597").to_string());
     }
 
     let Some(item) = crate::common::first_keyword(&ctx) else {
@@ -65,14 +65,12 @@ pub fn gift(ctx: Ctx) -> Reply {
 
     let owned = or_default(inv.get(&item).and_then(Value::as_i64), 0);
     if owned < amount {
-        return Reply::text(format!(
-            "❌ *ɪᴛᴇᴍ ᴛɪᴅᴀᴋ ᴄᴜᴋᴜᴘ*\n\n> Item *{item}* kamu: {owned}\n> Butuh: {amount}"
-        ));
+        return Reply::text(ctx.tr_fill("plugins.gift.kdc3c8a2106", &[("p0", &format!("{}", item)), ("p1", &format!("{}", owned)), ("p2", &format!("{}", amount))]));
     }
 
     let partner = other_user(&ctx, &spouse);
     if partner.is_none() {
-        return Reply::text("❌ *ᴘᴀsᴀɴɢᴀɴ ɴᴏᴛ ꜰᴏᴜɴᴅ*\n\n> Pasangan tidak ditemukan di database!");
+        return Reply::text(ctx.tr("plugins.gift.k44e3901fe3").to_string());
     }
 
     inv.insert(item.clone(), serde_json::json!(owned - amount));
@@ -95,15 +93,7 @@ pub fn gift(ctx: Ctx) -> Reply {
     mutations.extend(partner_mutation);
 
     Reply::Text {
-        text: format!(
-            "🎁 *ɢɪꜰᴛ sᴜᴋsᴇs*\n\n\
-             > 💝 Kamu memberikan {amount}x {item}\n\
-             > 👤 Untuk: @{}\n\
-             > 💕 Love: +{}\n\n\
-             > _So sweet! 💖_",
-            jid_number(&spouse),
-            amount * 10
-        ),
+        text: ctx.tr_fill("plugins.gift.kef2890e85d", &[("p0", &format!("{}", amount)), ("p1", &format!("{}", item)), ("p2", &format!("{}", jid_number(&spouse))), ("p3", &format!("{}", amount * 10))]),
         mentions: vec![spouse],
     }
     .mutating(mutations)

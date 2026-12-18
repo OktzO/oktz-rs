@@ -64,17 +64,13 @@ pub fn coinflip(ctx: Ctx) -> Reply {
     let bet = bet.unwrap_or(0);
 
     if bet < 1000 {
-        return Reply::text("Taruhan receh ditolak! Minimal *Rp 1.000* ya bos! 🪙");
+        return Reply::text(ctx.tr("plugins.coinflip.k413632d24e").to_string());
     }
 
     let koin = user.get("koin").and_then(Value::as_i64).unwrap_or(0);
 
     if koin < bet {
-        return Reply::text(format!(
-            "Mana koin lu? Di kantong sisa *Rp {}* doang, sok mau taruhan *Rp {}*! 😜",
-            format_idr(koin),
-            format_idr(bet)
-        ));
+        return Reply::text(ctx.tr_fill("plugins.coinflip.k4b9b04271c", &[("p0", &format!("{}", format_idr(koin))), ("p1", &format!("{}", format_idr(bet)))]));
     }
 
     let user_choice = if choice == "heads" || choice == "h" {
@@ -103,34 +99,14 @@ pub fn coinflip(ctx: Ctx) -> Reply {
     if is_win {
         let winnings = bet * 2;
         new_user["koin"] = serde_json::json!(remaining_koin + winnings);
-        let txt = format!(
-            "*PLAK!* Bandar menutup koin di tangannya! 👋\n\n\
-             Tebakan Lu: *{}*\n\
-             Koin Menunjukkan: *{}* {}\n\n\
-             🎉 *MANTAP! TEBAKAN LU BENER!*\n\
-             💰 Cuan: *+Rp {}*",
-            user_choice.to_uppercase(),
-            result.to_uppercase(),
-            emoji,
-            format_idr(winnings)
-        );
+        let txt = ctx.tr_fill("plugins.coinflip.k6d20225066", &[("p0", &format!("{}", user_choice.to_uppercase())), ("p1", &format!("{}", result.to_uppercase())), ("p2", &format!("{}", emoji)), ("p3", &format!("{}", format_idr(winnings)))]);
         return Reply::text(txt).with_mutation(Mutation::SetUser {
             jid: ctx.sender.clone(),
             data: serde_json::json!({ "koin": new_user["koin"], "rpg": rpg }),
         });
     }
 
-    let txt = format!(
-        "*PLAK!* Bandar menutup koin di tangannya! 👋\n\n\
-         Tebakan Lu: *{}*\n\
-         Koin Menunjukkan: *{}* {}\n\n\
-         🤣 *HAHAHA! LU SALAH TEBAK!*\n\
-         💸 Koin ditarik bandar: *-Rp {}*",
-        user_choice.to_uppercase(),
-        result.to_uppercase(),
-        emoji,
-        format_idr(bet)
-    );
+    let txt = ctx.tr_fill("plugins.coinflip.k67e37a2ffd", &[("p0", &format!("{}", user_choice.to_uppercase())), ("p1", &format!("{}", result.to_uppercase())), ("p2", &format!("{}", emoji)), ("p3", &format!("{}", format_idr(bet)))]);
     Reply::text(txt).with_mutation(Mutation::SetUser {
         jid: ctx.sender.clone(),
         data: serde_json::json!({ "koin": remaining_koin, "rpg": rpg }),

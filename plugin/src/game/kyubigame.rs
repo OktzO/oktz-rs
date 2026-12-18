@@ -305,7 +305,7 @@ pub fn kyubigame_answer(ctx: &Ctx) -> Option<Reply> {
 
     if matches!(text.as_str(), "batal" | "cancel" | "keluar") {
         return Some(
-            Reply::text("🚪 Kamu berhasil membatalkan misi dan kembali ke desa dengan selamat.")
+            Reply::text(ctx.tr("plugins.kyubigame.kdcbcc3ca50").to_string())
                 .with_mutation(clear_session(ctx)),
         );
     }
@@ -315,16 +315,10 @@ pub fn kyubigame_answer(ctx: &Ctx) -> Option<Reply> {
             use rand::Rng as _;
             let choice = crate::common::parse_int(&text)?;
             let Some(loc) = lokasi(choice) else {
-                return Some(Reply::text(format!(
-                    "❌ *MISI TIDAK VALID*\n\n> Lokasi nomor {choice} tidak ada di peta shinobi."
-                )));
+                return Some(Reply::text(ctx.tr_fill("plugins.kyubigame.k507a4e2145", &[("p0", &format!("{}", choice))])));
             };
             if level < loc.level {
-                return Some(Reply::text(format!(
-                    "🔒 *MISI TERKUNCI*\n\n> Level kamu (*Lv {level}*) belum cukup untuk \
-                     memasuki *{}*.\n> Kamu butuh minimal *Lv {}*.",
-                    loc.nama, loc.level
-                )));
+                return Some(Reply::text(ctx.tr_fill("plugins.kyubigame.k4ef6b156bb", &[("p0", &format!("{}", level)), ("p1", &format!("{}", loc.nama)), ("p2", &format!("{}", loc.level))])));
             }
 
             let stamina = ctx
@@ -332,11 +326,7 @@ pub fn kyubigame_answer(ctx: &Ctx) -> Option<Reply> {
                 .and_then(Value::as_i64)
                 .unwrap_or(100);
             if stamina < 30 {
-                return Some(Reply::text(format!(
-                    "⚡ *CHAKRA/STAMINA TIDAK CUKUP*\n\nKamu butuh setidaknya *30 stamina* \
-                     untuk masuk.\nSisa stamina kamu saat ini hanya *{stamina}*.\n\n\
-                     > 💡 *Tips:* Gunakan perintah `.rest` atau batalkan dulu (ketik `batal`)."
-                )));
+                return Some(Reply::text(ctx.tr_fill("plugins.kyubigame.k59302801b8", &[("p0", &format!("{}", stamina))])));
             }
 
             let monster = loc.monsters[rand::rng().random_range(0..loc.monsters.len())];
@@ -353,15 +343,7 @@ pub fn kyubigame_answer(ctx: &Ctx) -> Option<Reply> {
                 "dropChance": loc.drop_chance,
                 "time": now,
             });
-            let text = format!(
-                "⛩️ *MEMASUKI AREA MISI*\n\nKamu melompat perlahan menyusuri *{}*...\n\
-                 > ⚡ Stamina berkurang *30*\n\n\
-                 Tiba-tiba, seorang *👹 {monster}* melesat dari kegelapan dan menghadang jalanmu!\n\n\
-                 *⚔️ APA YANG INGIN KAMU LAKUKAN?*\n\
-                 > Balas pesan ini dengan `serang` untuk melawan\n\
-                 > Balas pesan ini dengan `lari` untuk mundur (berisiko)",
-                loc.nama
-            );
+            let text = ctx.tr_fill("plugins.kyubigame.kfc743f9094", &[("p0", &format!("{}", loc.nama)), ("p1", &format!("{}", monster))]);
             Some(Reply::text(text).with_mutation(Mutation::SetUser {
                 jid: ctx.sender.clone(),
                 data: json!({
@@ -422,14 +404,9 @@ pub fn kyubigame_answer(ctx: &Ctx) -> Option<Reply> {
                     }
 
                     let mut report = "🎉 *MISI BERHASIL!*\n\n".to_string();
-                    report.push_str(&format!(
-                        "Dengan jutsu mematikan, kamu berhasil mengalahkan *{monster}*!\n\n\
-                         *🎁 HADIAH PENYELESAIAN MISI:*\n\
-                         > ✨ EXP: *+{exp_reward}*\n\
-                         > 💰 Ryo (Koin): *+{ryo}*\n"
-                    ));
+                    report.push_str(&ctx.tr_fill("plugins.kyubigame.k50b5574d4c", &[("p0", &format!("{}", monster)), ("p1", &format!("{}", exp_reward)), ("p2", &format!("{}", ryo))]));
                     if !loot_lines.is_empty() {
-                        report.push_str("\n*📦 BARANG JARAHAN SHINOBI:*\n");
+                        report.push_str(&*ctx.tr("plugins.kyubigame.k35b2e80ce9"));
                         for line in &loot_lines {
                             report.push_str(&format!("> {line}\n"));
                         }
@@ -453,15 +430,7 @@ pub fn kyubigame_answer(ctx: &Ctx) -> Option<Reply> {
                 } else {
                     let ryo_loss = (koin as f64 * 0.15).floor() as i64;
                     let new_health = (health - 40).max(1);
-                    let report = format!(
-                        "💀 *MISI GAGAL!*\n\n\
-                         Kekuatanmu belum sebanding! *{monster}* memukul mundur dirimu dengan telak.\n\
-                         Kamu berhasil menggunakan jutsu substitusi dan merangkak keluar dengan tubuh penuh luka.\n\n\
-                         *💔 KERUGIAN:*\n\
-                         > 💸 Uang jatuh: *-{ryo_loss} Ryo*\n\
-                         > ❤️ Darah berkurang: *-40 HP*\n\n\
-                         > 💡 *Tips:* Naikan levelmu, makan ramen, atau perkuat jutsumu!"
-                    );
+                    let report = ctx.tr_fill("plugins.kyubigame.k6fbaf82af9", &[("p0", &format!("{}", monster)), ("p1", &format!("{}", ryo_loss))]);
                     Some(
                         Reply::text(report)
                             .with_reaction("💀")
@@ -478,22 +447,14 @@ pub fn kyubigame_answer(ctx: &Ctx) -> Option<Reply> {
                 let lolos = rand::rng().random::<f64>() > 0.5;
                 if lolos {
                     return Some(
-                        Reply::text(format!(
-                            "🏃‍♂️ *BERHASIL KABUR!*\n\nKamu melemparkan bom asap dan berlari \
-                             sekuat tenaga. *{monster}* kehilangan jejakmu!\n\
-                             Kamu selamat tanpa cedera, tapi petualangan ini sia-sia."
-                        ))
+                        Reply::text(ctx.tr_fill("plugins.kyubigame.kd6845c806d", &[("p0", &format!("{}", monster))]))
                         .with_reaction("💨")
                         .with_mutation(clear_session(ctx)),
                     );
                 }
                 let new_health = (health - 25).max(1);
                 Some(
-                    Reply::text(format!(
-                        "💥 *GAGAL KABUR!*\n\nKakimu tersandung jebakan ninja! *{monster}* \
-                         mengejarmu dan mendaratkan serangannya di tubuhmu!\n\n\
-                         *💔 KERUGIAN:*\n> ❤️ Darah berkurang: *-25 HP*"
-                    ))
+                    Reply::text(ctx.tr_fill("plugins.kyubigame.k6278cc5696", &[("p0", &format!("{}", monster))]))
                     .with_reaction("🩸")
                     .with_mutation(Mutation::SetUser {
                         jid: ctx.sender.clone(),

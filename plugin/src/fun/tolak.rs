@@ -77,7 +77,7 @@ pub fn tolak(ctx: Ctx) -> Reply {
     };
 
     if shooter_jid == ctx.sender {
-        return Reply::text("❌ *ɢᴀɢᴀʟ*\n\n> Tidak bisa menolak diri sendiri!");
+        return Reply::text(ctx.tr("plugins.tolak.k5e9fa2fddc").to_string());
     }
     // Guard `shooterJid === m.botNumber` dilewati — lihat catatan kepala.
 
@@ -95,7 +95,7 @@ pub fn tolak(ctx: Ctx) -> Reply {
         .and_then(Value::as_str);
     if pasangan != Some(ctx.sender.as_str()) && tembak_target != Some(ctx.sender.as_str()) {
         return Reply::Text {
-            text: format!("❌ *ᴛɪᴅᴀᴋ ᴍᴇɴᴇᴍʙᴀᴋ*\n\n> @{shooter_num} tidak sedang menembakmu"),
+            text: ctx.tr_fill("plugins.tolak.k8a562f0aae", &[("p0", &format!("{}", shooter_num))]),
             mentions: vec![shooter_jid],
         };
     }

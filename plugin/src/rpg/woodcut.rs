@@ -33,10 +33,7 @@ pub fn woodcut(ctx: Ctx) -> Reply {
     let mut rpg = rpg_map(&ctx);
     let stamina = or_default(rpg_int(&rpg, "stamina"), 100);
     if stamina < STAMINA_COST {
-        return Reply::text(format!(
-            "Tangan kamu udah lecet kak megang kapak terus! 🥵🪓\n\n\
-             Nebang butuh *{STAMINA_COST} Stamina*, kamu cuma punya *{stamina}*. Istirahat kek! 🛌💤"
-        ));
+        return Reply::text(ctx.tr_fill("plugins.woodcut.kd1e7ef2c1f", &[("p0", &format!("{}", STAMINA_COST)), ("p1", &format!("{}", stamina))]));
     }
     rpg.insert("stamina".into(), serde_json::json!(stamina - STAMINA_COST));
 
@@ -64,15 +61,11 @@ pub fn woodcut(ctx: Ctx) -> Reply {
     let old_exp = or_default(ctx.user_field("exp").and_then(Value::as_i64), 0);
     let new_exp = apply_exp(&mut rpg, old_exp, exp_gain);
 
-    let mut txt = String::from("POHONNYA TUMBANG! 🪓✨\n\nKamu mungutin barang-barang ini:\n");
+    let mut txt = ctx.tr("plugins.woodcut.k68d6dff6a8").to_string();
     for (name, qty) in &results {
         txt += &format!("• {name}: *+{qty}*\n");
     }
-    txt += &format!(
-        "\n📈 EXP: *+{exp_gain}*\n\
-         ⚡ Stamina: *-{STAMINA_COST}*\n\n\
-         Awas encok kak, kalau capek istirahat (`.heal`) ya! 🥵🍃"
-    );
+    txt += &ctx.tr_fill("plugins.woodcut.kb0b2080336", &[("p0", &format!("{}", exp_gain)), ("p1", &format!("{}", STAMINA_COST))]);
 
     Reply::text(txt)
         .with_reaction("✅")

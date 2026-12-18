@@ -60,7 +60,7 @@ pub fn rob(ctx: Ctx) -> Reply {
         );
     };
     if target == ctx.sender {
-        return Reply::text("Sakit jiwa lu? Masa ngerampok dompet sendiri! 😂❌");
+        return Reply::text(ctx.tr("plugins.rob.k2cf5e56352").to_string());
     }
 
     let Some(victim) = other_user(&ctx, &target) else {
@@ -80,10 +80,7 @@ pub fn rob(ctx: Ctx) -> Reply {
     let health = or_default(rpg_int(&rpg, "health"), 100);
     rpg.insert("health".into(), serde_json::json!(health));
     if health < MIN_ROBBER_HP {
-        return Reply::text(format!(
-            "Woy bos, badan lu tinggal tulang gitu masih nekat ngerampok?! 🤒\n\
-             Minimal *30 HP*, darah lu cuma *{health} HP*. Berobat sana!"
-        ));
+        return Reply::text(ctx.tr_fill("plugins.rob.k6a44b581cf", &[("p0", &format!("{}", health))]));
     }
 
     let robber_koin = int_field(&ctx, "koin");
@@ -94,14 +91,7 @@ pub fn rob(ctx: Ctx) -> Reply {
         let old_exp = or_default(ctx.user_field("exp").and_then(Value::as_i64), 0);
         let new_exp = apply_exp(&mut rpg, old_exp, EXP_GAIN);
         return Reply::text_mention(
-            format!(
-                "MANTAP! TARGET BERHASIL DIPALAK! 🦹‍♂️💰\n\n\
-                 Lu berhasil nakutin si @{number} sampai ngencing di celana!\n\
-                 Uang hasil palakan: *+Rp {}*\n\
-                 Bonus EXP Begal: *+{EXP_GAIN}*\n\n\
-                 *Buru kabur sebelum polis dateng!!!* 🚓💨",
-                thousands_id(stolen as f64)
-            ),
+            ctx.tr_fill("plugins.rob.kac8dc63227", &[("p0", &format!("{}", number)), ("p1", &format!("{}", thousands_id(stolen as f64))), ("p2", &format!("{}", EXP_GAIN))]),
             target.clone(),
         )
         .with_mutation(Mutation::SetUser {
@@ -121,14 +111,7 @@ pub fn rob(ctx: Ctx) -> Reply {
         serde_json::json!((health - HEALTH_LOSS).max(0)),
     );
 
-    Reply::text(format!(
-        "GOBLOK! KETAHUAN WARGA!! 🚨🤬\n\n\
-         Bukannya dapet duit, lu malah ketangkep basah terus *digebukin warga 1 RT*!\n\
-         💸 Duit lu disita RT: *-Rp {}*\n\
-         🤕 Badan Babak Belur: *-{HEALTH_LOSS} HP*\n\n\
-         *MAMPUS LU, makanya jangan main-main di mari!* 🤣",
-        thousands_id(actual_fine as f64)
-    ))
+    Reply::text(ctx.tr_fill("plugins.rob.k0e44dba1d1", &[("p0", &format!("{}", thousands_id(actual_fine as f64))), ("p1", &format!("{}", HEALTH_LOSS))]))
     .with_mutation(Mutation::SetUser {
         jid: ctx.sender.clone(),
         data: serde_json::json!({ "koin": (robber_koin - actual_fine).max(0), "rpg": rpg }),

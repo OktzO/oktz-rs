@@ -87,12 +87,12 @@ pub fn clanmembers(ctx: Ctx) -> Reply {
         .unwrap_or("")
         .to_string();
     if clan_id.is_empty() {
-        return Reply::text("❌ Kamu belum punya clan");
+        return Reply::text(ctx.tr("plugins.clanmembers.k4ae7ab6a3e").to_string());
     }
 
     let all = clans(&ctx);
     let Some(clan) = all.get(&clan_id) else {
-        return Reply::text("❌ Clan tidak ditemukan");
+        return Reply::text(ctx.tr("plugins.clanmembers.k8068490108").to_string());
     };
 
     let leader = field_str(clan, "leader");

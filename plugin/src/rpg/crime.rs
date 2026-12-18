@@ -33,13 +33,7 @@ pub fn crime(ctx: Ctx) -> Reply {
         return Reply::sequence_text([
             // Pesan sebelum jeda `setTimeout`.
             "Memasang alat peretas di ATM seberang jalan... 💣💻".to_string(),
-            format!(
-                "HACKING SUKSES!! 💻💵\n\n\
-                 Mesin ATM ngeluarin duit kayak air turun! Lu langsung kabur bawa koper penuh duit.\n\n\
-                 💰 Hasil Bobol: *+Rp {}*\n\
-                 📈 EXP Kriminal: *+{exp_gain}*",
-                thousands_id(stolen as f64)
-            ),
+            ctx.tr_fill("plugins.crime.k29aa4bf900", &[("p0", &format!("{}", thousands_id(stolen as f64))), ("p1", &format!("{}", exp_gain))]),
         ])
         .with_mutation(Mutation::SetUser {
             jid: ctx.sender.clone(),
@@ -54,14 +48,7 @@ pub fn crime(ctx: Ctx) -> Reply {
     Reply::sequence_text([
         // Pesan sebelum jeda `setTimeout`.
         "Memasang alat peretas di ATM seberang jalan... 💣💻".to_string(),
-        format!(
-            "NGIIING NGIING!! ALARM BUNYI!! 🚨🚓\n\n\
-             Sialan, mesinnya error dan polisi langsung ngepung dari segala arah!\n\
-             Lu dipentung pake tongkat polisi terus dipaksa bayar denda.\n\n\
-             💸 Denda Pidana: *-Rp {}*\n\
-             🤕 Memar Kena Pentung: *-15 HP*",
-            thousands_id(fine as f64)
-        ),
+        ctx.tr_fill("plugins.crime.kb5a0053734", &[("p0", &format!("{}", thousands_id(fine as f64)))]),
     ])
     .with_mutation(Mutation::SetUser {
         jid: ctx.sender.clone(),

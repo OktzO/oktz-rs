@@ -40,7 +40,7 @@ pub fn clanleave(ctx: Ctx) -> Reply {
         .unwrap_or("")
         .to_string();
     if clan_id.is_empty() {
-        return Reply::text("❌ Kamu belum punya clan");
+        return Reply::text(ctx.tr("plugins.clanleave.k4ae7ab6a3e").to_string());
     }
 
     let mut all = clans(&ctx);
@@ -77,7 +77,7 @@ pub fn clanleave(ctx: Ctx) -> Reply {
     }
     all.insert(clan_id, updated);
 
-    Reply::text(format!("👋 Kamu keluar dari *{name}*"))
+    Reply::text(ctx.tr_fill("plugins.clanleave.k9012cf87f8", &[("p0", &format!("{}", name))]))
         .with_mutation(save_clans(all))
         .with_mutation(clear)
 }

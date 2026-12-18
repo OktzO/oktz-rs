@@ -184,23 +184,13 @@ pub fn boss(ctx: Ctx) -> Reply {
 
     if pool.is_empty() {
         let lowest_boss = lowest();
-        return Reply::text(format!(
-            "Aduh kak, level kamu masih terlalu rendah buat ikutan Raid Boss! 😭\n\n\
-             Level kamu sekarang: *{level}*\n\
-             Minimal level yang dibutuhkan: *{}*\n\n\
-             💡 _Tips: Rajin-rajin farming EXP dari `.dungeon`, `.fishing`, atau `.mining` dulu yuk kak!_",
-            lowest_boss.3
-        ));
+        return Reply::text(ctx.tr_fill("plugins.boss.ka8353afb11", &[("p0", &format!("{}", level)), ("p1", &format!("{}", lowest_boss.3))]));
     }
 
     // `user.rpg.stamina ?? 100` — `??`, bukan `||`.
     let stamina = coalesce(rpg_int(&rpg, "stamina"), 100);
     if stamina < STAMINA_COST {
-        return Reply::text(format!(
-            "⚡ Yahh stamina kamu habis kak!\n\n\
-             Butuh *{STAMINA_COST} Stamina* untuk melawan boss.\n\
-             Stamina kamu sisa: *{stamina}*"
-        ));
+        return Reply::text(ctx.tr_fill("plugins.boss.k1aa5729dc8", &[("p0", &format!("{}", STAMINA_COST)), ("p1", &format!("{}", stamina))]));
     }
     rpg.insert("stamina".into(), serde_json::json!(stamina - STAMINA_COST));
 
@@ -212,17 +202,10 @@ pub fn boss(ctx: Ctx) -> Reply {
     let f = fight(user_attack, user_defense, max_hp, chosen);
 
     // Perkenalan boss sebelum jeda `setTimeout`.
-    let intro = format!(
-        "⚠️ *PERINGATAN BAHAYA!* ⚠️\n\n\
-         Aura kegelapan menyelimuti arena... *{}* telah muncul di hadapan kamu!\n\n\
-         ❤️ Darah Boss: *{} HP*\n\
-         ⚔️ Kekuatan: *{} ATK*\n\n\
-         _Siapkan senjatamu kak! Pertarungan dimulai..._",
-        chosen.0, chosen.1, chosen.2
-    );
+    let intro = ctx.tr_fill("plugins.boss.k71fe1a07b4", &[("p0", &format!("{}", chosen.0)), ("p1", &format!("{}", chosen.1)), ("p2", &format!("{}", chosen.2))]);
 
     // Cuplikan pertarungan sebelum jeda kedua.
-    let cuplikan = format!("⚔️ *Sengitnya Pertarungan...*\n\n{}", log_block(&f));
+    let cuplikan = ctx.tr_fill("plugins.boss.kdec80df6e4", &[("p0", &format!("{}", log_block(&f)))]);
 
     if f.boss_hp <= 0 {
         let exp_reward = chosen.4 + crate::common::roll(500) as i64;
@@ -242,23 +225,11 @@ pub fn boss(ctx: Ctx) -> Reply {
         let old_exp = or_default(ctx.user_field("exp").and_then(Value::as_i64), 0);
         let new_exp = apply_exp(&mut rpg, old_exp, exp_reward);
 
-        let mut txt = format!(
-            "🏆 *BOSS BERHASIL DIKALAHKAN!!* 🎉\n\n\
-             Wahh gila, kamu berhasil numbangin monster raksasa *{}* kak!\n\n\
-             *🎁 Harta Karun Boss:*\n\
-             ✨ EXP: *+{}*\n\
-             💰 Koin Emas: *+Rp {}*\n",
-            chosen.0,
-            thousands_en(exp_reward),
-            thousands_en(gold_reward)
-        );
+        let mut txt = ctx.tr_fill("plugins.boss.kd7df27ab11", &[("p0", &format!("{}", chosen.0)), ("p1", &format!("{}", thousands_en(exp_reward))), ("p2", &format!("{}", thousands_en(gold_reward)))]);
         if !dropped.is_empty() {
-            txt.push_str(&format!("📦 Item Loot: *{}*\n", dropped.join(", ")));
+            txt.push_str(&ctx.tr_fill("plugins.boss.kc3beb3669e", &[("p0", &format!("{}", dropped.join(", ")))]));
         }
-        txt.push_str(&format!(
-            "\n> ❤️ Sisa HP Kamu: *{}/{max_hp}*",
-            f.my_hp.max(0)
-        ));
+        txt.push_str(&ctx.tr_fill("plugins.boss.k12b50d1c0d", &[("p0", &format!("{}", f.my_hp.max(0))), ("p1", &format!("{}", max_hp))]));
 
         let mut data = serde_json::json!({ "koin": crate::common::int_field(&ctx, "koin") + gold_reward,
                                "exp": new_exp,
@@ -278,16 +249,7 @@ pub fn boss(ctx: Ctx) -> Reply {
     let left_hp = loss_health(or_default(rpg_int(&rpg, "health"), 100));
     rpg.insert("health".into(), serde_json::json!(left_hp));
 
-    let hasil = format!(
-        "💀 *YAH... KAMU TERPURUK...* 💔\n\n\
-         Tenaga *{}* ternyata masih terlalu besar buat kamu kak!\n\n\
-         *Penalti Kekurangan:*\n\
-         💸 Koin Terjatuh: *-Rp {}*\n\
-         ❤️ HP Berkurang: *-50 HP*\n\n\
-         > 💡 _Tips: Coba tingkatkan level dan perbaiki senjatamu sebelum nantangin dia lagi ya kak!_",
-        chosen.0,
-        thousands_en(gold_loss)
-    );
+    let hasil = ctx.tr_fill("plugins.boss.k1be5f38d01", &[("p0", &format!("{}", chosen.0)), ("p1", &format!("{}", thousands_en(gold_loss)))]);
 
     Reply::sequence_text([intro, cuplikan, hasil]).with_mutation(Mutation::SetUser {
         jid: ctx.sender.clone(),

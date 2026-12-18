@@ -98,9 +98,7 @@ pub fn challenge(ctx: Ctx) -> Reply {
 
     if crate::common::first_keyword(&ctx).as_deref() == Some("claim") {
         if !is_complete {
-            return Reply::text(format!(
-                "❌ Tantangannya belum selesai nih kak!\nProgress kamu baru: *{progress}/{target}*"
-            ));
+            return Reply::text(ctx.tr_fill("plugins.challenge.k712f8e87d1", &[("p0", &format!("{}", progress)), ("p1", &format!("{}", target))]));
         }
         if claimed {
             return Reply::text(
@@ -117,16 +115,7 @@ pub fn challenge(ctx: Ctx) -> Reply {
         let old_exp = or_default(ctx.user_field("exp").and_then(Value::as_i64), 0);
         let new_exp = apply_exp(&mut rpg, old_exp, exp);
 
-        return Reply::text(format!(
-            "🎉 *TANTANGAN HARIAN SELESAI!!* 🎉\n\n\
-             Kerja bagus kak! Ini hadiah dari Guild buat kamu:\n\
-             💰 Koin: *+Rp {}*\n\
-             ✨ EXP: *+{}*\n\
-             \n\n\
-             > _Tantangan baru akan diberikan besok pagi!_",
-            thousands_id(gold as f64),
-            thousands_id(exp as f64)
-        ))
+        return Reply::text(ctx.tr_fill("plugins.challenge.kea5dceedde", &[("p0", &format!("{}", thousands_id(gold as f64))), ("p1", &format!("{}", thousands_id(exp as f64)))]))
         .with_reaction("🎉")
         .with_mutation(Mutation::SetUser {
             jid: ctx.sender.clone(),
@@ -136,35 +125,18 @@ pub fn challenge(ctx: Ctx) -> Reply {
         });
     }
 
-    let mut txt = format!(
-        "📋 *TANTANGAN HARIAN GUILD* 📋\n\n\
-         Selesaikan tugas khusus hari ini untuk dapet uang jajan tambahan kak!\n\n\
-         \n\
-         *Tugas Kamu Hari Ini:*\n\
-         🎯 *{name}*\n\
-         📊 Progress: *{progress}/{target}*\n\
-         Status: {}\n\n\
-         *🎁 Hadiah Tambahan:*\n\
-         💰 Koin: *Rp {}*\n\
-         ✨ EXP: *{}*\n\n",
-        if is_complete {
+    let mut txt = ctx.tr_fill("plugins.challenge.k4de518c5a4", &[("p0", &format!("{}", name)), ("p1", &format!("{}", progress)), ("p2", &format!("{}", target)), ("p3", &format!("{}", if is_complete {
             "✅ *BISA DICLAIM!*"
         } else {
             "⏳ _Sedang dikerjakan..._"
-        },
-        thousands_id(gold as f64),
-        thousands_id(exp as f64)
-    );
+        })), ("p4", &format!("{}", thousands_id(gold as f64))), ("p5", &format!("{}", thousands_id(exp as f64)))]);
 
     if is_complete && !claimed {
-        txt.push_str(&format!(
-            "> 💡 Yuk buruan ketik `{}challenge claim` untuk klaim hadiahnya kak!",
-            ctx.prefix
-        ));
+        txt.push_str(&ctx.tr_fill("plugins.challenge.kb53e8a2b51", &[("p0", &format!("{}", ctx.prefix))]));
     } else if claimed {
-        txt.push_str("> ✅ Kamu hebat! Hadiah sudah diambil. Besok ada misi baru lagi ya!");
+        txt.push_str(&*ctx.tr("plugins.challenge.k0e3302c606"));
     } else {
-        txt.push_str("> Semangat kerjainnya kak! Kalau udah selesai nanti ambil hadiahnya.");
+        txt.push_str(&*ctx.tr("plugins.challenge.k013d6a2240"));
     }
 
     // Challenge baru selalu ditulis,challenge yang masih hari ini juga —

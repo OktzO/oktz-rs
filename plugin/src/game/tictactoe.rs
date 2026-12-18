@@ -273,18 +273,7 @@ pub fn tictactoe(ctx: Ctx) -> Reply {
         Decision::Joined { player_x, player_o } => Reply::Text {
             // `game._currentTurn` masih `false` di room yang baru digabung,
             // jadi `currentTurn` = `playerX`.
-            text: format!(
-                "🎮 *ᴛɪᴄ ᴛᴀᴄ ᴛᴏᴇ*\n\n\
-                 Partner ditemukan!\n\n\
-                 ❌ @{}\n⭕ @{}\n\n{}\n\n\
-                 > Giliran: @{}\n\
-                 > Reply pesan ini dengan angka 1-9\n\
-                 > Ketik *nyerah* untuk menyerah",
-                jid_number(&player_x),
-                jid_number(&player_o),
-                fresh_board(),
-                jid_number(&player_x),
-            ),
+            text: ctx.tr_fill("plugins.tictactoe.k9a648aef70", &[("p0", &format!("{}", jid_number(&player_x))), ("p1", &format!("{}", jid_number(&player_o))), ("p2", &format!("{}", fresh_board())), ("p3", &format!("{}", jid_number(&player_x)))]),
             mentions: vec![player_x, player_o],
         }
         .with_reaction("🎮"),
@@ -376,11 +365,7 @@ pub fn tictactoe_answer(ctx: &Ctx) -> Option<Reply> {
             player_x.clone()
         };
         remove_room();
-        let text = format!(
-            "🏳️ *MENYERAH!*\n\n@{} menyerah!\n@{} menang! +Rp 500",
-            jid_number(&ctx.sender),
-            jid_number(&winner)
-        );
+        let text = ctx.tr_fill("plugins.tictactoe.k4c998ea5d8", &[("p0", &format!("{}", jid_number(&ctx.sender))), ("p1", &format!("{}", jid_number(&winner)))]);
         return Some(
             Reply::Text {
                 text,
@@ -404,7 +389,7 @@ pub fn tictactoe_answer(ctx: &Ctx) -> Option<Reply> {
         .and_then(Value::as_str)
         .unwrap_or(&player_x);
     if current_turn != ctx.sender {
-        return Some(Reply::text("❌ Bukan giliranmu!"));
+        return Some(Reply::text(ctx.tr("plugins.tictactoe.kb359674e85").to_string()));
     }
 
     let mut cells: Vec<Value> = room
@@ -414,7 +399,7 @@ pub fn tictactoe_answer(ctx: &Ctx) -> Option<Reply> {
         .unwrap_or_else(|| fresh_cells().into_iter().map(Value::String).collect());
     let idx = (mv - 1) as usize;
     if matches!(cells[idx].as_str(), Some("X" | "O")) {
-        return Some(Reply::text("❌ Posisi sudah terisi!"));
+        return Some(Reply::text(ctx.tr("plugins.tictactoe.k4441ab96d9").to_string()));
     }
 
     let symbol = if ctx.sender == player_x { "X" } else { "O" };
@@ -438,10 +423,7 @@ pub fn tictactoe_answer(ctx: &Ctx) -> Option<Reply> {
             &player_x
         };
         remove_room();
-        let text = format!(
-            "🎉 *GAME OVER!*\n\n{board}\n\n🏆 @{} menang! +Rp 1.000",
-            jid_number(winner_jid)
-        );
+        let text = ctx.tr_fill("plugins.tictactoe.k57b40417d0", &[("p0", &format!("{}", board)), ("p1", &format!("{}", jid_number(winner_jid)))]);
         return Some(
             Reply::Text {
                 text,
@@ -459,7 +441,7 @@ pub fn tictactoe_answer(ctx: &Ctx) -> Option<Reply> {
         remove_room();
         return Some(
             Reply::Text {
-                text: format!("🤝 *SERI!*\n\n{board}\n\n> Tidak ada pemenang!"),
+                text: ctx.tr_fill("plugins.tictactoe.kf3a69a0458", &[("p0", &format!("{}", board))]),
                 mentions: vec![player_x, player_o],
             }
             .with_reaction("🤝"),
@@ -482,10 +464,7 @@ pub fn tictactoe_answer(ctx: &Ctx) -> Option<Reply> {
 
     Some(
         Reply::Text {
-            text: format!(
-                "🎮 *ᴛɪᴄ ᴛᴀᴄ ᴛᴏᴇ*\n\n{board}\n\n> Giliran: @{}",
-                jid_number(&next)
-            ),
+            text: ctx.tr_fill("plugins.tictactoe.k54602ef548", &[("p0", &format!("{}", board)), ("p1", &format!("{}", jid_number(&next)))]),
             mentions: vec![next],
         }
         .with_reaction("🎮"),

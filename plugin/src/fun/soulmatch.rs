@@ -149,10 +149,7 @@ pub fn soulmatch(ctx: Ctx) -> Reply {
     let nama1 = names.next().unwrap_or("");
     let nama2 = names.next().unwrap_or("");
     if nama1.is_empty() || nama2.is_empty() {
-        return Reply::text(format!(
-            "❌ Masukkan 2 nama dengan format: `{}soulmatch nama1|nama2`",
-            ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.soulmatch.k92480aefc5", &[("p0", &format!("{}", ctx.prefix))]));
     }
 
     let s1 = soul_data(nama1, soul_seed());

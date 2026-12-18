@@ -73,22 +73,20 @@ pub fn quest(ctx: Ctx) -> Reply {
 
     if sub.as_deref() == Some("claim") {
         let Some(id) = ctx.args.get(1) else {
-            return Reply::text("Hmm.. Misi itu nggak ada di daftar kamu kak! 📜❌");
+            return Reply::text(ctx.tr("plugins.quest.k49433a98e4").to_string());
         };
         let Some(entry) = quest_of(user, id) else {
-            return Reply::text("Hmm.. Misi itu nggak ada di daftar kamu kak! 📜❌");
+            return Reply::text(ctx.tr("plugins.quest.k49433a98e4").to_string());
         };
         let Some(&(_, name, _, target, money, exp_reward)) = find_quest(id) else {
-            return Reply::text("ID misinya salah kak! Cek lagi papan bounty ya! 🔍");
+            return Reply::text(ctx.tr("plugins.quest.k11a291ace0").to_string());
         };
         let progress = entry.get("progress").and_then(Value::as_i64).unwrap_or(0);
         if progress < target {
-            return Reply::text(format!(
-                "Misi ini belum selesai kak!\nProgress kamu: *{progress}/{target}* 🏃‍♂️💦"
-            ));
+            return Reply::text(ctx.tr_fill("plugins.quest.k04efd1029e", &[("p0", &format!("{}", progress)), ("p1", &format!("{}", target))]));
         }
         if crate::common::js_truthy(entry.get("claimed")) {
-            return Reply::text("Hadiah misi ini udah kamu ambil kak! 😒");
+            return Reply::text(ctx.tr("plugins.quest.k5ee6cee2be").to_string());
         }
 
         let mut quests = quest_map(user);
@@ -98,15 +96,7 @@ pub fn quest(ctx: Ctx) -> Reply {
         let koin = int_field(&ctx, "koin") + money;
         let old_exp = or_default(ctx.user_field("exp").and_then(Value::as_i64), 0);
 
-        return Reply::text(format!(
-            "💰 *MISI SELESAI!!* 💰\n\n\
-             Kamu berhasil nyelesaiin misi *{name}*!\n\
-             Ini hadiah buat kamu kak:\n\
-             💵 Uang Misi: *+Rp {}*\n\
-             📈 EXP Bonus: *+{exp_reward}*\n\n\
-             > _\"Kerja bagus kak!\" - Resepsionis Guild_ 👩‍💼",
-            thousands_id(money as f64)
-        ))
+        return Reply::text(ctx.tr_fill("plugins.quest.k5130cff9dc", &[("p0", &format!("{}", name)), ("p1", &format!("{}", thousands_id(money as f64))), ("p2", &format!("{}", exp_reward))]))
         .with_mutation(Mutation::SetUser {
             jid: ctx.sender.clone(),
             data: serde_json::json!({
@@ -119,27 +109,20 @@ pub fn quest(ctx: Ctx) -> Reply {
 
     if sub.as_deref() == Some("take") {
         let Some(id) = ctx.args.get(1).cloned() else {
-            return Reply::text("Misi nggak ketemu! Liat daftar lengkapnya di `.quest`");
+            return Reply::text(ctx.tr("plugins.quest.k00e39fe9d2").to_string());
         };
         let Some(&(_, name, desc, _, money, exp_reward)) = find_quest(&id) else {
-            return Reply::text("Misi nggak ketemu! Liat daftar lengkapnya di `.quest`");
+            return Reply::text(ctx.tr("plugins.quest.k00e39fe9d2").to_string());
         };
         if quest_of(user, &id).is_some() {
-            return Reply::text("Kamu udah ngambil misi ini kak! Kerjain dulu yuk! ⚔️");
+            return Reply::text(ctx.tr("plugins.quest.kdf08663a7d").to_string());
         }
         let mut quests = quest_map(user);
         quests.insert(
             id.clone(),
             serde_json::json!({ "progress": 0, "claimed": false, "takenAt": now_ms() }),
         );
-        return Reply::text(format!(
-            "📜 *MISI DIAMBIL!* 📜\n\n\
-             Kamu mengambil satu kertas misi dari Papan Bounty! 📜✨\n\
-             🎯 Target: *{name}* ({desc})\n\
-             🎁 Hadiah: *Rp {}* & *{exp_reward} EXP*\n\n\
-             > _\"Semoga berhasil di perjalanan ya kak!\"_ 💖",
-            thousands_id(money as f64)
-        ))
+        return Reply::text(ctx.tr_fill("plugins.quest.k0f9ee2d425", &[("p0", &format!("{}", name)), ("p1", &format!("{}", desc)), ("p2", &format!("{}", thousands_id(money as f64))), ("p3", &format!("{}", exp_reward))]))
         .with_mutation(Mutation::SetUser {
             jid: ctx.sender.clone(),
             data: serde_json::json!({ "quest": quests }),
@@ -158,19 +141,10 @@ pub fn quest(ctx: Ctx) -> Reply {
             Some(entry) if entry.get("progress").and_then(Value::as_i64).unwrap_or(0) >= target => {
                 "🎁 Siap Claim".to_string()
             }
-            Some(entry) => format!(
-                "🏃 Sedang Dikerjakan ({}/{})",
-                entry.get("progress").and_then(Value::as_i64).unwrap_or(0),
-                target
-            ),
+            Some(entry) => ctx.tr_fill("plugins.quest.k4425f466b0", &[("p0", &format!("{}", entry.get("progress").and_then(Value::as_i64).unwrap_or(0))), ("p1", &format!("{}", target))]),
             None => "📜 Tersedia".to_string(),
         };
-        txt += &format!(
-            "🎯 *{name}*\n   ├ Tugas: {desc}\n   ├ Reward: Rp {} & {exp_reward} EXP\n   \
-             ├ Status: *{status}*\n   └ Ambil: `{}quest take {id}`\n\n",
-            thousands_id(money as f64),
-            ctx.prefix
-        );
+        txt += &ctx.tr_fill("plugins.quest.kab0c0e6ebc", &[("p0", &format!("{}", name)), ("p1", &format!("{}", desc)), ("p2", &format!("{}", thousands_id(money as f64))), ("p3", &format!("{}", exp_reward)), ("p4", &format!("{}", status)), ("p5", &format!("{}", ctx.prefix)), ("p6", &format!("{}", id))]);
     }
     txt += "> 💡 Kalau misi udah selesai, ketik: `.quest claim <id_misi>`";
 

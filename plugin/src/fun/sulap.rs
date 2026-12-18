@@ -106,7 +106,7 @@ pub fn sulap_reply(ctx: &Ctx) -> Option<Reply> {
         // quoted yang punya sender (kasus umum: bukan bot).
         None if !quoted.sender.is_empty() => return None,
         None => {
-            return Some(Reply::text("❌ Mention orangnya dong!"));
+            return Some(Reply::text(ctx.tr("plugins.sulap.ke89323fd25").to_string()));
         }
     };
 
@@ -116,7 +116,7 @@ pub fn sulap_reply(ctx: &Ctx) -> Option<Reply> {
     let sender_number = jid_number(&ctx.sender).to_string();
 
     if target_jid == ctx.sender {
-        return Some(Reply::text("🎭 Tidak bisa menghilangkan diri sendiri!"));
+        return Some(Reply::text(ctx.tr("plugins.sulap.k93d61bc589").to_string()));
     }
 
     // `groupMetadata.participants.find(...)` — roster grup pesan ini.
@@ -126,11 +126,11 @@ pub fn sulap_reply(ctx: &Ctx) -> Option<Reply> {
         .iter()
         .find(|p| p.jid == target_jid || p.jid.contains(&target_number));
     let Some(target) = target else {
-        return Some(Reply::text("👻 Orang itu tidak ada di grup!"));
+        return Some(Reply::text(ctx.tr("plugins.sulap.kbaf8113a72").to_string()));
     };
 
     if target.is_admin {
-        return Some(Reply::text("🛡️ Admin kebal terhadap sihir!"));
+        return Some(Reply::text(ctx.tr("plugins.sulap.kee19b1d2f1").to_string()));
     }
 
     // `sock.groupParticipantsUpdate(m.chat, [targetJid], 'remove')`; kegagalan
@@ -140,15 +140,12 @@ pub fn sulap_reply(ctx: &Ctx) -> Option<Reply> {
         std::slice::from_ref(&target_jid),
         AksiPeserta::Keluar,
     ) {
-        return Some(Reply::text(format!(
-            "😅 Sulapnya gagal...\n\n> {}",
-            e.pesan
-        )));
+        return Some(Reply::text(ctx.tr_fill("plugins.sulap.k3b4e51ec0b", &[("p0", &format!("{}", e.pesan))])));
     }
 
     Some(Reply::sequence(vec![
         Reply::text_mention(
-            format!("🪄 *Bersiaplah @{target_number}...* ✨"),
+            ctx.tr_fill("plugins.sulap.kc43ccaf603", &[("p0", &format!("{}", target_number))]),
             target_jid.clone(),
         ),
         Reply::Text {

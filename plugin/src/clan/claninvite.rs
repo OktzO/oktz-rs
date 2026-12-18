@@ -60,12 +60,12 @@ pub fn claninvite(ctx: Ctx) -> Reply {
         .unwrap_or("")
         .to_string();
     if clan_id.is_empty() {
-        return Reply::text("❌ Kamu belum punya clan");
+        return Reply::text(ctx.tr("plugins.claninvite.k4ae7ab6a3e").to_string());
     }
 
     let mut all = clans(&ctx);
     let Some(clan) = all.get(&clan_id) else {
-        return Reply::text("❌ Clan tidak ditemukan");
+        return Reply::text(ctx.tr("plugins.claninvite.k8068490108").to_string());
     };
 
     let Some(target) = target_of(&ctx) else {
@@ -73,7 +73,7 @@ pub fn claninvite(ctx: Ctx) -> Reply {
     };
 
     if target == ctx.sender {
-        return Reply::text("❌ Tidak bisa invite diri sendiri");
+        return Reply::text(ctx.tr("plugins.claninvite.k8c45405f21").to_string());
     }
 
     let mut list = members(clan);
@@ -86,7 +86,7 @@ pub fn claninvite(ctx: Ctx) -> Reply {
 
     // `if (targetUser?.clanId) return …` — lihat catatan `Keterbatasan:` di atas.
     if all.values().any(|c| members(c).contains(&target)) {
-        return Reply::text("❌ User tersebut sudah punya clan");
+        return Reply::text(ctx.tr("plugins.claninvite.kbcae6c393a").to_string());
     }
 
     list.push(target.clone());

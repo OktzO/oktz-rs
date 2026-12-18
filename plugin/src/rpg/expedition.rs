@@ -133,77 +133,36 @@ pub fn expedition(ctx: Ctx) -> Reply {
         Some("start" | "claim" | "status" | "list")
     );
     match action.as_deref() {
-        _ if !known => Reply::text(format!(
-            "🗺️ *MARKAS EKSPEDISI* 🗺️\n\n\
-                 Kirim rombongan ekspedisi buat nyari barang-barang langka selagi kamu istirahat kak!\n\n\
-                 *Daftar Perintah:*\n\
-                 📜 `{}expedition list` (Cek Area)\n\
-                 🚀 `{}expedition start <area>` (Mulai Ekspedisi)\n\
-                 ⏳ `{}expedition status` (Cek Timer)\n\
-                 💰 `{}expedition claim` (Tarik Hasil)\n\n\
-                 📊 Kapasitas Ekspedisi Kamu: *{}/{} Rombongan*",
-            ctx.prefix,
-            ctx.prefix,
-            ctx.prefix,
-            ctx.prefix,
-            all.len(),
-            max_trips
-        )),
+        _ if !known => Reply::text(ctx.tr_fill("plugins.expedition.k180e834020", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix)), ("p3", &format!("{}", ctx.prefix)), ("p4", &format!("{}", all.len())), ("p5", &format!("{}", max_trips))])),
 
         Some("list") => {
-            let mut txt = String::from("📜 *PETA EKSPLORASI DUNIA* 📜\n\n");
+            let mut txt = ctx.tr("plugins.expedition.kac285ceacb").to_string();
             for (key, name, dur, rewards, exp, min) in EXPEDITIONS {
                 let open = if level >= min { "🔓" } else { "🔒" };
-                txt.push_str(&format!(
-                    "📍 {name} {open}\n\
-                     \x20  ├ ⏳ Waktu: {}\n\
-                     \x20  ├ 🎁 Potensi Loot: {}\n\
-                     \x20  ├ 📈 EXP: {exp} (Min Lv. {min})\n\
-                     \x20  └ 🚀 Kode Area: `{key}`\n\n",
-                    format_time(dur),
-                    rewards.join(", ")
-                ));
+                txt.push_str(&ctx.tr_fill("plugins.expedition.k88b10286d4", &[("p0", &format!("{}", name)), ("p1", &format!("{}", open)), ("p2", &format!("{}", format_time(dur))), ("p3", &format!("{}", rewards.join(", "))), ("p4", &format!("{}", exp)), ("p5", &format!("{}", min)), ("p6", &format!("{}", key))]));
             }
             Reply::text(txt)
         }
 
         Some("start") => {
             if all.len() as i64 >= max_trips {
-                return Reply::text(format!(
-                    "Duh kak, kapasitas ekspedisi kamu udah full! ({}/{})\n\
-                     Tunggu rombongan yang lain balik dulu ya!",
-                    all.len(),
-                    max_trips
-                ));
+                return Reply::text(ctx.tr_fill("plugins.expedition.k2b1101648d", &[("p0", &format!("{}", all.len())), ("p1", &format!("{}", max_trips))]));
             }
             let Some(area) = area else {
-                return Reply::text(format!(
-                    "Pilih area tujuan ekspedisinya kak!\nContoh: `{}expedition start forest`",
-                    ctx.prefix
-                ));
+                return Reply::text(ctx.tr_fill("plugins.expedition.kee156ed94c", &[("p0", &format!("{}", ctx.prefix))]));
             };
             let Some(&(_, name, dur, _, _, min)) = area_info(&area) else {
-                return Reply::text(format!("Maaf kak, area *{area}* nggak ada di peta!"));
+                return Reply::text(ctx.tr_fill("plugins.expedition.k38219ec0fd", &[("p0", &format!("{}", area))]));
             };
             if level < min {
-                return Reply::text(format!(
-                    "Aduh kak, level kamu masih kurang nih. Butuh *Level {min}* buat ekspedisi ke sana!"
-                ));
+                return Reply::text(ctx.tr_fill("plugins.expedition.k551a7f1d67", &[("p0", &format!("{}", min))]));
             }
 
             let mut updated = all;
             updated.push(serde_json::json!({ "type": area, "startedAt": now, "duration": dur }));
             rpg.insert("expeditions".into(), Value::Array(updated));
 
-            Reply::text(format!(
-                "🚀 *EKSPEDISI DIBERANGKATKAN!* 🚀\n\n\
-                 Rombongan ekspedisi kamu sudah berangkat menuju tujuan!\n\
-                 📍 Tujuan: *{name}*\n\
-                 ⏱️ Estimasi Waktu: *{}*\n\n\
-                 > Silakan santai dulu kak, nanti ambil hasilnya pakai perintah `{}expedition claim`!",
-                format_time(dur),
-                ctx.prefix
-            ))
+            Reply::text(ctx.tr_fill("plugins.expedition.k0d1b6243ac", &[("p0", &format!("{}", name)), ("p1", &format!("{}", format_time(dur))), ("p2", &format!("{}", ctx.prefix))]))
             .with_mutation(Mutation::SetUser {
                 jid: ctx.sender.clone(),
                 data: serde_json::json!({ "rpg": rpg }),
@@ -224,13 +183,9 @@ pub fn expedition(ctx: Ctx) -> Reply {
                 let status = if left <= 0 {
                     "✅ SELESAI! (Siap Claim)".to_string()
                 } else {
-                    format!("🕒 Sisa {}", format_time(left))
+                    ctx.tr_fill("plugins.expedition.k3966a3330a", &[("p0", &format!("{}", format_time(left)))])
                 };
-                txt.push_str(&format!(
-                    "🗺️ *Rombongan {}* -> {}\n   └ Status: {status}\n\n",
-                    i + 1,
-                    info.map_or("??", |(_, n, ..)| *n)
-                ));
+                txt.push_str(&ctx.tr_fill("plugins.expedition.kcbab7ae24e", &[("p0", &format!("{}", i + 1)), ("p1", &format!("{}", info.map_or("??", |(_, n, ..)| *n))), ("p2", &format!("{}", status))]));
             }
             Reply::text(txt)
         }
@@ -238,10 +193,7 @@ pub fn expedition(ctx: Ctx) -> Reply {
         _ => {
             let (done, pending) = split(&all, now);
             if done.is_empty() {
-                return Reply::text(format!(
-                    "Belum ada ekspedisi yang selesai kak! Cek dulu pakai `{}expedition status` ya!",
-                    ctx.prefix
-                ));
+                return Reply::text(ctx.tr_fill("plugins.expedition.k2a5b25de55", &[("p0", &format!("{}", ctx.prefix))]));
             }
 
             let mut total_exp = 0;
@@ -266,19 +218,13 @@ pub fn expedition(ctx: Ctx) -> Reply {
             let old_exp = or_default(ctx.user_field("exp").and_then(Value::as_i64), 0);
             let new_exp = apply_exp(&mut rpg, old_exp, total_exp);
 
-            let mut txt = format!(
-                "🎉 *EKSPEDISI SELESAI!* 🎉\n\n\
-                 Rombongan kembali dan membawa hasil dari *{} ekspedisi*!\n\n\
-                 *🎁 HASIL PENCARIAN:*\n\
-                 ✨ EXP: *+{total_exp}*\n",
-                done.len()
-            );
+            let mut txt = ctx.tr_fill("plugins.expedition.kbef067e398", &[("p0", &format!("{}", done.len())), ("p1", &format!("{}", total_exp))]);
             if loot.is_empty() {
                 txt.push_str(
                     "📦 Items: *Aduh sayang sekali, kali ini nggak dapet apa-apa...* 😭\n",
                 );
             } else {
-                txt.push_str("📦 Items:\n");
+                txt.push_str(&*ctx.tr("plugins.expedition.kc96e5bcc10"));
                 for line in &loot {
                     txt.push_str(&format!("  • {line}\n"));
                 }

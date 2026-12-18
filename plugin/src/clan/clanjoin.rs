@@ -52,26 +52,24 @@ pub fn clanjoin(ctx: Ctx) -> Reply {
     }
 
     if crate::common::js_truthy(ctx.user_field("clanId")) {
-        return Reply::text("❌ Kamu sudah punya clan\nKeluar dulu: *.clanleave*");
+        return Reply::text(ctx.tr("plugins.clanjoin.kbd2ca7eee5").to_string());
     }
 
     let mut all = clans(&ctx);
     let Some((id, clan)) = find_clan_entry(&all, &arg) else {
-        return Reply::text("❌ Clan tidak ditemukan");
+        return Reply::text(ctx.tr("plugins.clanjoin.k8068490108").to_string());
     };
     let id = id.clone();
     let clan = clan.clone();
 
     let name = field_str(&clan, "name");
     if !crate::common::js_truthy(clan.get("isOpen")) {
-        return Reply::text(format!("❌ *{name}* sedang tertutup"));
+        return Reply::text(ctx.tr_fill("plugins.clanjoin.k5c56bc5ff7", &[("p0", &format!("{}", name))]));
     }
 
     let mut list = members(&clan);
     if list.len() >= MAX_MEMBERS {
-        return Reply::text(format!(
-            "❌ *{name}* sudah penuh ({MAX_MEMBERS}/{MAX_MEMBERS})"
-        ));
+        return Reply::text(ctx.tr_fill("plugins.clanjoin.kb70bd66e92", &[("p0", &format!("{}", name)), ("p1", &format!("{}", MAX_MEMBERS)), ("p2", &format!("{}", MAX_MEMBERS))]));
     }
 
     let emb = emblem(&clan);

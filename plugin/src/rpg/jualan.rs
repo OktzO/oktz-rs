@@ -172,10 +172,7 @@ pub fn jualan(ctx: Ctx) -> Reply {
     let mut rpg = rpg_map(&ctx);
     let stamina = coalesce(rpg_int(&rpg, "stamina"), 100);
     if stamina < STAMINA_COST {
-        return Reply::text(format!(
-            "Kaki lemes kebanyakan keliling! 🥵\n\n\
-             Jualan butuh *{STAMINA_COST} Stamina*, sisa stamina kamu *{stamina}*. Ngiyup bentar! 🏖️"
-        ));
+        return Reply::text(ctx.tr_fill("plugins.jualan.k074697f7be", &[("p0", &format!("{}", STAMINA_COST)), ("p1", &format!("{}", stamina))]));
     }
     rpg.insert("stamina".into(), serde_json::json!(stamina - STAMINA_COST));
 
@@ -192,14 +189,7 @@ pub fn jualan(ctx: Ctx) -> Reply {
             "Cangcimen cangcimen! Kacang kuaci permen! 🍬\n\
              Nawarin dagangan ke orang lewat... 🗣️"
                 .to_string(),
-            format!(
-                "HUJAN DERAS! DAGANGAN SEPI! 🌧️🥶\n\n\
-                 Nggak ada yang beli dan dagangan kerupukmu melempem semua.\n\
-                 Kerugian Modal: *Rp {}*\n\
-                 ⚡ Stamina: -{STAMINA_COST}\n\n\
-                 Besok harus liat prakiraan cuaca nih! ☂️",
-                thousands_id(rugi as f64)
-            ),
+            ctx.tr_fill("plugins.jualan.k934f1ab2f3", &[("p0", &format!("{}", thousands_id(rugi as f64))), ("p1", &format!("{}", STAMINA_COST))]),
         ])
         .with_mutation(Mutation::SetUser {
             jid: ctx.sender.clone(),
@@ -218,24 +208,9 @@ pub fn jualan(ctx: Ctx) -> Reply {
     // (cabang laku keras) dan (cabang biasa)
     // punya judul, baris omzet, dan penutup yang BERBEDA.
     let txt = if gacha > 0.85 {
-        format!(
-            "ADA BROMTON LEWAT DIBORONG SEMUA! 🚴‍♂️✨\n\n\
-             Rombongan sepeda elit mampir dan ngeborong semua isotonik sama cangcimen!\n\
-             💵 Omzet Mendadak: *+Rp {}*\n\
-             📈 EXP: *+{exp_gain}*\n\
-             ⚡ Stamina: -{STAMINA_COST}\n\n\
-             Bisa langsung pulang gasik ini mah! 🎉",
-            thousands_id(earning as f64)
-        )
+        ctx.tr_fill("plugins.jualan.ke0b090b7a2", &[("p0", &format!("{}", thousands_id(earning as f64))), ("p1", &format!("{}", exp_gain)), ("p2", &format!("{}", STAMINA_COST))])
     } else {
-        format!(
-            "DAGANGAN LAKU STANDAR! 🛒✨\n\n\
-             💵 Omzet: *+Rp {}*\n\
-             📈 EXP: *+{exp_gain}*\n\
-             ⚡ Stamina: -{STAMINA_COST}\n\n\
-             Besok kulakan lagi ah! 🛍️",
-            thousands_id(earning as f64)
-        )
+        ctx.tr_fill("plugins.jualan.k46fde91798", &[("p0", &format!("{}", thousands_id(earning as f64))), ("p1", &format!("{}", exp_gain)), ("p2", &format!("{}", STAMINA_COST))])
     };
 
     Reply::sequence_text([

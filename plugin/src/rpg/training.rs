@@ -64,39 +64,26 @@ pub fn training(ctx: Ctx) -> Reply {
         let mut txt = String::from(
             "🏋️ *ᴛʀᴀɪɴɪɴɢ sʏsᴛᴇᴍ*\n\n> Latihan untuk meningkatkan stats!\n\n*📊 *sᴛᴀᴛs ᴋᴀᴍᴜ:*\n\n",
         );
-        txt += &format!("> ⚔️ Attack: *{}*\n", stat("attack"));
-        txt += &format!("> 🛡️ Defense: *{}*\n", stat("defense"));
-        txt += &format!("> ❤️ Health: *{}*\n", stat("health"));
-        txt += &format!("> 💨 Speed: *{}*\n", stat("speed"));
-        txt += &format!("> 🍀 Luck: *{}*\n", stat("luck"));
+        txt += &ctx.tr_fill("plugins.training.k54c3e757ae", &[("p0", &format!("{}", stat("attack")))]);
+        txt += &ctx.tr_fill("plugins.training.kc2d1dd6d45", &[("p0", &format!("{}", stat("defense")))]);
+        txt += &ctx.tr_fill("plugins.training.k03d30cc447", &[("p0", &format!("{}", stat("health")))]);
+        txt += &ctx.tr_fill("plugins.training.kef5a9f3c6d", &[("p0", &format!("{}", stat("speed")))]);
+        txt += &ctx.tr_fill("plugins.training.k3f6e039730", &[("p0", &format!("{}", stat("luck")))]);
         // Baris stamina tetap `?? 100` — nol tidak di-backfill di sini.
-        txt += &format!(
-            "> ⚡ Stamina: *{}*\n\n\n*🏋️ *ᴛʀᴀɪɴɪɴɢ:*\n\n",
-            coalesce(rpg_int(&rpg, "stamina"), 100)
-        );
+        txt += &ctx.tr_fill("plugins.training.kc02b3f446f", &[("p0", &format!("{}", coalesce(rpg_int(&rpg, "stamina"), 100)))]);
         for (key, name, _, _, _, _, cost) in TRAINING {
-            txt += &format!(
-                "> {name}\n> ⚡ Stamina: {cost}\n> → `{}training {key}`\n> \n",
-                ctx.prefix
-            );
+            txt += &ctx.tr_fill("plugins.training.k6197611d44", &[("p0", &format!("{}", name)), ("p1", &format!("{}", cost)), ("p2", &format!("{}", ctx.prefix)), ("p3", &format!("{}", key))]);
         }
         return Reply::text(txt);
     };
 
     let Some(&(_, name, stat, min, max, exp_gain, cost)) = find_training(&key) else {
-        return Reply::text(format!(
-            "❌ Training tidak ditemukan!\n\n> Ketik `{}training` untuk melihat daftar.",
-            ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.training.k8eefacd94c", &[("p0", &format!("{}", ctx.prefix))]));
     };
 
     let stamina = coalesce(rpg_int(&rpg, "stamina"), 100);
     if stamina < cost {
-        return Reply::text(format!(
-            "⚡ *sᴛᴀᴍɪɴᴀ ᴋᴜʀᴀɴɢ*\n\n> Butuh: {cost}\n> Punya: {stamina}\n\n\
-             💡 Gunakan `{}rest` atau makan makanan",
-            ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.training.ka105d3831b", &[("p0", &format!("{}", cost)), ("p1", &format!("{}", stamina)), ("p2", &format!("{}", ctx.prefix))]));
     }
     rpg.insert("stamina".into(), serde_json::json!(stamina - cost));
 
@@ -108,15 +95,7 @@ pub fn training(ctx: Ctx) -> Reply {
     let old_exp = or_default(ctx.user_field("exp").and_then(Value::as_i64), 0);
     let new_exp = apply_exp(&mut rpg, old_exp, exp_gain);
 
-    Reply::text(format!(
-        "💪 *ᴛʀᴀɪɴɪɴɢ sᴇʟᴇsᴀɪ!*\n\n\
-         *📊 *ʀᴇsᴜʟᴛ:*
-\n\
-         > 🏋️ Training: *{name}*\n\
-         > 📈 {stat}: *{current} → {next}* (+{bonus})\n\
-         > ⚡ Stamina: *-{cost}*\n\
-         > ✨ EXP: *+{exp_gain}*\n"
-    ))
+    Reply::text(ctx.tr_fill("plugins.training.k13ca64f14a", &[("p0", &format!("{}", name)), ("p1", &format!("{}", stat)), ("p2", &format!("{}", current)), ("p3", &format!("{}", next)), ("p4", &format!("{}", bonus)), ("p5", &format!("{}", cost)), ("p6", &format!("{}", exp_gain))]))
     .with_reaction("💪")
     .with_mutation(Mutation::SetUser {
         jid: ctx.sender.clone(),

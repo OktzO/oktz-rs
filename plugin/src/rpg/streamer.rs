@@ -31,10 +31,7 @@ pub fn streamer(ctx: Ctx) -> Reply {
     let mut rpg = rpg_map(&ctx);
     let stamina = coalesce(rpg_int(&rpg, "stamina"), 100);
     if stamina < STAMINA_COST {
-        return Reply::text(format!(
-            "Mata sepet kebanyakan natap layar! 😵\n\n\
-             Streaming butuh *{STAMINA_COST} Stamina*, sisa stamina kamu *{stamina}*. Tidur dulu woi! 🛏️"
-        ));
+        return Reply::text(ctx.tr_fill("plugins.streamer.k79960fe8ab", &[("p0", &format!("{}", STAMINA_COST)), ("p1", &format!("{}", stamina))]));
     }
     rpg.insert("stamina".into(), serde_json::json!(stamina - STAMINA_COST));
 
@@ -43,13 +40,7 @@ pub fn streamer(ctx: Ctx) -> Reply {
     let gacha = math_random();
 
     if gacha < 0.15 {
-        return Reply::text(format!(
-            "AKUN STREAMING KAMU DI-BANNED! 🚫😱\n\n\
-             Ada viewers iseng yang ngereport akun kamu gara-gara afk terlalu lama!\n\
-             Kamu tidak dapet donasi apa-apa dan **terkena penalti larangan streaming selama 5 menit ekstra**!\n\n\
-             ⚡ Stamina tetap berkurang: -{STAMINA_COST}\n\n\
-             Sabar ya bang, coba ajuin banding... 😔"
-        ))
+        return Reply::text(ctx.tr_fill("plugins.streamer.k4078333c76", &[("p0", &format!("{}", STAMINA_COST))]))
         .with_reaction("🚫")
         .with_mutation(Mutation::SetUser {
             jid: ctx.sender.clone(),
@@ -67,22 +58,11 @@ pub fn streamer(ctx: Ctx) -> Reply {
     let exp_gain = total / 30;
     let new_exp = apply_exp(&mut rpg, old_exp, exp_gain);
 
-    let mut txt = format!(
-        "LIVE STREAMING SELESAI! 🎥✨\n\n\
-         💵 Pendapatan Iklan: *+Rp {}*\n",
-        thousands_id(earning as f64)
-    );
+    let mut txt = ctx.tr_fill("plugins.streamer.k508877fe0a", &[("p0", &format!("{}", thousands_id(earning as f64)))]);
     if saweran > 0 {
-        txt += &format!(
-            "🐳 SAWERAN SULTAN: *+Rp {}*\nWah, ada penonton sultan nyawer paus! 🐋🔥\n",
-            thousands_id(saweran as f64)
-        );
+        txt += &ctx.tr_fill("plugins.streamer.k3fe2380202", &[("p0", &format!("{}", thousands_id(saweran as f64)))]);
     }
-    txt += &format!(
-        "📈 EXP: *+{exp_gain}*\n\
-         ⚡ Stamina: -{STAMINA_COST}\n\n\
-         Makasih yang udah nyawer! Lopyu pull! 💖"
-    );
+    txt += &ctx.tr_fill("plugins.streamer.k1214870f27", &[("p0", &format!("{}", exp_gain)), ("p1", &format!("{}", STAMINA_COST))]);
 
     Reply::text(txt)
         .with_reaction("✅")

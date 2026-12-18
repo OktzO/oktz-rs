@@ -39,21 +39,15 @@ pub fn beg(ctx: Ctx) -> Reply {
     let koin = crate::common::int_field(&ctx, "koin");
 
     let text = if money > 0 {
-        let mut t = format!(
-            "🙏 *ɴɢᴇᴍɪs sᴜᴋsᴇs*\n\n> {msg}\n> 💰 Dapat: *+Rp {}*",
-            thousands_id(money as f64)
-        );
+        let mut t = ctx.tr_fill("plugins.beg.kdbe6683aac", &[("p0", &format!("{}", msg)), ("p1", &format!("{}", thousands_id(money as f64)))]);
         if exp > 0 {
-            t.push_str(&format!("\n> 🚄 Exp: *+{exp}*"));
+            t.push_str(&ctx.tr_fill("plugins.beg.k9359f87438", &[("p0", &format!("{}", exp))]));
         }
         t
     } else if money < 0 {
-        format!(
-            "😭 *ɴɢᴇᴍɪs ɢᴀɢᴀʟ*\n\n> {msg}\n> 💸 Lost: *Rp {}*",
-            thousands_id(money.unsigned_abs() as f64)
-        )
+        ctx.tr_fill("plugins.beg.k2444b7b7e9", &[("p0", &format!("{}", msg)), ("p1", &format!("{}", thousands_id(money.unsigned_abs() as f64)))])
     } else {
-        format!("😢 *ɴɢᴇᴍɪs ɢᴀɢᴀʟ*\n\n> {msg}")
+        ctx.tr_fill("plugins.beg.k2ab7bee203", &[("p0", &format!("{}", msg))])
     };
 
     let data = if money > 0 {

@@ -50,11 +50,7 @@ pub fn fishing(ctx: Ctx) -> Reply {
     // `user.rpg.stamina || 100` — `||`, bukan `??`, jadi nol jadi 100.
     let stamina = or_default(rpg_int(&rpg, "stamina"), 100);
     if stamina < STAMINA_COST {
-        return Reply::text(format!(
-            "Aduh kak, stamina kamu abis nih! 😭⚡\n\n\
-             Buat mancing butuh *{STAMINA_COST} Stamina*, tapi punya kamu sisa *{stamina}*.\n\
-             Istirahat dulu gih biar seger lagi! 🛌💤"
-        ));
+        return Reply::text(ctx.tr_fill("plugins.fishing.k920bfaf22b", &[("p0", &format!("{}", STAMINA_COST)), ("p1", &format!("{}", stamina))]));
     }
     rpg.insert("stamina".into(), serde_json::json!(stamina - STAMINA_COST));
 
@@ -66,12 +62,9 @@ pub fn fishing(ctx: Ctx) -> Reply {
     let new_exp = apply_exp(&mut rpg, old_exp, exp_reward);
 
     let catch_line = if item == "trash" {
-        format!(
-            "> {name} 🤢\n\
-             Yahh dapetnya sampah kak... Lumayan lah dapet *+{exp_reward} EXP* pengalaman buang sampah pada tempatnya! 😂\n\n"
-        )
+        ctx.tr_fill("plugins.fishing.k2c898c9f4e", &[("p0", &format!("{}", name)), ("p1", &format!("{}", exp_reward))])
     } else {
-        format!("> *{name}* 🎉✨\nAsik banget! Kamu juga dapet *+{exp_reward} EXP* nih!\n\n")
+        ctx.tr_fill("plugins.fishing.kbbb5c4440d", &[("p0", &format!("{}", name)), ("p1", &format!("{}", exp_reward))])
     };
 
     Reply::sequence_text([
@@ -79,14 +72,7 @@ pub fn fishing(ctx: Ctx) -> Reply {
         "Melempar kail ke air yang tenang... 🌊🎣\n\
          Sssttt, jangan berisik biar ikannya makan umpan! 🤫👀"
             .to_string(),
-        format!(
-            "HAPPP! Kailnya ditarik! 🎣💦\n\n\
-             Wah, kamu berhasil dapetin:\n\
-             {catch_line}\
-             ⚡ Stamina terpakai: *-{STAMINA_COST}*\n\
-             \n\
-             Ikan/sampahnya udah masuk ke tas (`.inv`) ya! Jangan lupa mancing lagi nanti! 💖🌊"
-        ),
+        ctx.tr_fill("plugins.fishing.k666d3cffd3", &[("p0", &format!("{}", catch_line)), ("p1", &format!("{}", STAMINA_COST))]),
     ])
     .with_mutation(Mutation::SetUser {
         jid: ctx.sender.clone(),

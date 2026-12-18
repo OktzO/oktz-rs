@@ -104,22 +104,15 @@ pub fn shop(ctx: Ctx) -> Reply {
     let amount = amount_of(ctx.args.get(2));
 
     let Some(&(_, price, kind, name)) = find_item(&key) else {
-        return Reply::text(format!(
-            "Aduh kak, barang *{}* nggak ada di daftar! 😭❌\nCoba cek lagi list barangnya ketik `.shop` ya.",
-            if raw_key.is_empty() { "itu" } else { &raw_key }
-        ));
+        return Reply::text(ctx.tr_fill("plugins.shop.k0e97cc7cb9", &[("p0", &format!("{}", if raw_key.is_empty() { "itu" } else { &raw_key }))]));
     };
     let buying = action.as_deref() == Some("buy");
 
     if buying && kind != BUYABLE {
-        return Reply::text(format!(
-            "Hayo lho kak, barang *{name}* ini khusus buat dijual, nggak bisa dibeli! 🫣❌"
-        ));
+        return Reply::text(ctx.tr_fill("plugins.shop.k32525f8eb5", &[("p0", &format!("{}", name))]));
     }
     if !buying && kind != SELLABLE {
-        return Reply::text(format!(
-            "Maaf kak, toko kita nggak nerima barang *{name}* ini! Nggak laku dijual lagi soalnya 😂❌"
-        ));
+        return Reply::text(ctx.tr_fill("plugins.shop.kb2cdf6d1e9", &[("p0", &format!("{}", name))]));
     }
 
     let mut inv = inventory_map(&ctx);
@@ -127,25 +120,12 @@ pub fn shop(ctx: Ctx) -> Reply {
     if buying {
         let total = price * amount;
         if koin < total {
-            return Reply::text(format!(
-                "Yahh, koin kamu kurang nih kak buat beli *{amount}x {name}*! 😭😭\n\
-                 Koin kamu: *Rp {}*\n\
-                 Kurang *Rp {}* lagi. Nyari duit dulu gih! 💸🏃💨",
-                thousands_id(koin as f64),
-                thousands_id((total - koin) as f64)
-            ));
+            return Reply::text(ctx.tr_fill("plugins.shop.k8d48e05afb", &[("p0", &format!("{}", amount)), ("p1", &format!("{}", name)), ("p2", &format!("{}", thousands_id(koin as f64))), ("p3", &format!("{}", thousands_id((total - koin) as f64)))]));
         }
         let slot = inv.entry(key.clone()).or_insert(serde_json::json!(0));
         let have = slot.as_i64().unwrap_or(0);
         *slot = serde_json::json!(have + amount);
-        return Reply::text(format!(
-            "MAKASIH BANYAK KAK! 🎉✨\n\n\
-             Kamu berhasil borong:\n\
-             🛒 Item: *{amount}x {name}*\n\
-             💸 Total Bayar: *Rp {}*\n\n\
-             Ditunggu kedatangannya lagi ya! 💖🛍️",
-            thousands_id(total as f64)
-        ))
+        return Reply::text(ctx.tr_fill("plugins.shop.k9a37851f06", &[("p0", &format!("{}", amount)), ("p1", &format!("{}", name)), ("p2", &format!("{}", thousands_id(total as f64)))]))
         .with_mutation(Mutation::SetUser {
             jid: ctx.sender.clone(),
             data: serde_json::json!({ "koin": koin - total, "inventory": inv }),
@@ -154,22 +134,12 @@ pub fn shop(ctx: Ctx) -> Reply {
 
     let stock = inv.get(key.as_str()).and_then(Value::as_i64).unwrap_or(0);
     if stock < amount {
-        return Reply::text(format!(
-            "Loh kak, barangnya kurang nih! 🫣\n\
-             Kamu cuma punya *{stock}x {name}*, masa mau jual *{amount}*? Jangan ngibul dong! 😂❌"
-        ));
+        return Reply::text(ctx.tr_fill("plugins.shop.kc8f28a94cd", &[("p0", &format!("{}", stock)), ("p1", &format!("{}", name)), ("p2", &format!("{}", amount))]));
     }
     let total = price * amount;
     // Tidak ada `delete` di versi awal untuk jalur jual, jadi sisa 0 tetap ditulis.
     inv.insert(key.clone(), serde_json::json!(stock - amount));
-    Reply::text(format!(
-        "CINGG! UANG MASUK! 💰✨\n\n\
-         Kamu berhasil ngejual:\n\
-         📦 Item: *{amount}x {name}*\n\
-         🤑 Total Dapat: *Rp {}*\n\n\
-         Makasih ya udah cuci gudang di sini! 🎉💖",
-        thousands_id(total as f64)
-    ))
+    Reply::text(ctx.tr_fill("plugins.shop.ke46125c38c", &[("p0", &format!("{}", amount)), ("p1", &format!("{}", name)), ("p2", &format!("{}", thousands_id(total as f64)))]))
     .with_mutation(Mutation::SetUser {
         jid: ctx.sender.clone(),
         data: serde_json::json!({ "koin": koin + total, "inventory": inv }),

@@ -22,20 +22,11 @@ pub(crate) fn settings_with(ctx: &Ctx, on: bool) -> serde_json::Value {
 }
 
 pub(crate) fn status_text(ctx: &Ctx) -> String {
-    format!(
-        "🔔 *ʀᴘɢ ʟᴇᴠᴇʟ ᴜᴘ ɴᴏᴛɪꜰ*\n\n\
-         > Status saat ini: *{}*\n\n\
-         *📋 *ᴜsᴀɢᴇ:*\n\n\
-         > > `{}leveluprpg on` - Aktifkan\n\
-         > > `{}leveluprpg off` - Nonaktifkan\n",
-        if current_enabled(ctx) {
+    ctx.tr_fill("plugins.leveluprpg.k7dcf558736", &[("p0", &format!("{}", if current_enabled(ctx) {
             "ON ✅"
         } else {
             "OFF ❌"
-        },
-        ctx.prefix,
-        ctx.prefix
-    )
+        })), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix))])
 }
 
 #[plugin(

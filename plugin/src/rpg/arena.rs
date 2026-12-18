@@ -116,14 +116,7 @@ pub fn arena(ctx: Ctx) -> Reply {
 
     let Some(opponent_jid) = opponent_jid else {
         let p = &ctx.prefix;
-        return Reply::text(format!(
-            "⚔️ *ARENA GLADIATOR* ⚔️\n\n\
-             Ayo tantang teman kamu untuk duel di arena kak!\n\n\
-             *Cara Menantang:*\n\
-             🗡️ `{p}arena @user`\n\
-             🗡️ Atau reply pesan dia dengan `{p}arena`\n\n\
-             > _⚠️ Hati-hati kak, kalau kalah koin kamu bakal berkurang 20%!_"
-        ));
+        return Reply::text(ctx.tr_fill("plugins.arena.k4519dd989d", &[("p0", &format!("{}", p)), ("p1", &format!("{}", p))]));
     };
 
     if opponent_jid == ctx.sender {
@@ -133,7 +126,7 @@ pub fn arena(ctx: Ctx) -> Reply {
     }
 
     let Some(opponent) = other_user(&ctx, &opponent_jid) else {
-        return Reply::text("Lawan yang kamu tag belum terdaftar di database kita nih kak!");
+        return Reply::text(ctx.tr("plugins.arena.kb2026cf6e6").to_string());
     };
     let opp_rpg = opponent
         .get("rpg")
@@ -158,18 +151,7 @@ pub fn arena(ctx: Ctx) -> Reply {
         their_health,
     );
 
-    let mut txt = format!(
-        "⚔️ *HASIL PERTARUNGAN* ⚔️\n\n\
-         *📊 Kondisi Akhir:*\n\
-         🧑 Kamu: *{}/{my_health} HP*\n\
-         👤 Lawan: *{}/{their_health} HP*\n\
-         🔄 Durasi: *{} Ronde*\n\n\
-         📜 *Cuplikan Pertarungan:*\n{}\n\n",
-        my_hp.max(0),
-        their_hp.max(0),
-        log.len(),
-        log_lines(&log)
-    );
+    let mut txt = ctx.tr_fill("plugins.arena.ke3eecbeb0f", &[("p0", &format!("{}", my_hp.max(0))), ("p1", &format!("{}", my_health)), ("p2", &format!("{}", their_hp.max(0))), ("p3", &format!("{}", their_health)), ("p4", &format!("{}", log.len())), ("p5", &format!("{}", log_lines(&log)))]);
 
     if wins(my_hp, their_hp) {
         let exp_reward = 300 + opp_level * 50;
@@ -177,13 +159,7 @@ pub fn arena(ctx: Ctx) -> Reply {
         let old_exp = or_default(ctx.user_field("exp").and_then(Value::as_i64), 0);
         let new_exp = apply_exp(&mut rpg, old_exp, exp_reward);
 
-        txt.push_str(&format!(
-            "🏆 *KEMENANGAN TELAH DIRAIH!* 🎉\n\
-             Wah hebat banget kak! Ini hadiah dari arena:\n\
-             ✨ EXP: *+{exp_reward}*\n\
-             💰 Koin Jarahan: *+Rp {}*",
-            thousands_id(gold_reward as f64)
-        ));
+        txt.push_str(&ctx.tr_fill("plugins.arena.kbd23f66104", &[("p0", &format!("{}", exp_reward)), ("p1", &format!("{}", thousands_id(gold_reward as f64)))]));
 
         return Reply::Text {
             text: txt,
@@ -203,12 +179,7 @@ pub fn arena(ctx: Ctx) -> Reply {
     }
 
     let gold_loss = (my_koin as f64 * 0.2).floor() as i64;
-    txt.push_str(&format!(
-        "💀 *SAYANG SEKALI, KAMU KALAH...* 💔\n\
-         Jangan sedih kak, nanti coba lagi ya!\n\
-         💸 Koin Terjatuh: *-Rp {}*",
-        thousands_id(gold_loss as f64)
-    ));
+    txt.push_str(&ctx.tr_fill("plugins.arena.k16b412bb25", &[("p0", &format!("{}", thousands_id(gold_loss as f64)))]));
 
     Reply::Text {
         text: txt,

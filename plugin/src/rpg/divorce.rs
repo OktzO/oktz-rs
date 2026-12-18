@@ -43,12 +43,7 @@ pub fn divorce(ctx: Ctx) -> Reply {
 
     let koin = crate::common::int_field(&ctx, "koin");
     if koin < DIVORCE_COST {
-        return Reply::text(format!(
-            "Aduh, biaya pengacara buat cerai mahal bos! 😭\n\
-             Butuh *Rp 25.000* buat tanda tangan surat cerai, duit lu cuma *Rp {}*.\n\
-             Tahan dulu aja berantemnya!",
-            crate::tools::kalkulatormbg::thousands_id(koin as f64)
-        ));
+        return Reply::text(ctx.tr_fill("plugins.divorce.k72107fbeb9", &[("p0", &format!("{}", crate::tools::kalkulatormbg::thousands_id(koin as f64)))]));
     }
 
     rpg.insert("spouse".into(), Value::Null);
@@ -76,19 +71,7 @@ pub fn divorce(ctx: Ctx) -> Reply {
     mutations.extend(partner_mutation);
 
     Reply::Text {
-        text: format!(
-            "⛈️ *SIDANG PERCERAIAN SELESAI* ⛈️\n\n\
-             Palu telah diketuk. Dengan berat hati, hubungan antara:\n\
-             💔 @{sender}\n\
-             \x20        -- PUTUS DENGAN --\n\
-             💔 @{spouse}\n\n\
-             😭 *RESMI BERAKHIR! KINI KALIAN KEMBALI JOMBLO!* 😭\n\n\
-             💸 Biaya Pengacara/Sidang: *Rp -{cost}*\n\n\
-             > _\"Sudah sudah... nangisnya di pojokan aja. Life must go on...\" - Hakim Bot_ 🥀🚬",
-            sender = jid_number(&ctx.sender),
-            spouse = jid_number(&spouse),
-            cost = crate::tools::kalkulatormbg::thousands_id(DIVORCE_COST as f64)
-        ),
+        text: ctx.tr_fill("plugins.divorce.k74377b609a", &[("p0", &format!("{}", jid_number(&ctx.sender))), ("p1", &format!("{}", jid_number(&spouse))), ("p2", &format!("{}", crate::tools::kalkulatormbg::thousands_id(DIVORCE_COST as f64)))]),
         mentions: vec![ctx.sender.clone(), spouse],
     }
     .with_reaction("💔")

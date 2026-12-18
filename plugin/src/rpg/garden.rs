@@ -88,21 +88,9 @@ pub fn garden(ctx: Ctx) -> Reply {
         Some("plant" | "harvest" | "status" | "buy")
     );
     if !known {
-        let mut txt = format!(
-            "Halo Juragan Kebun! 👨‍🌾🌻\nPusat informasi kebun pribadimu nih.\n\n\
-             *Menu Kebun:*\n\
-             • `{}garden status` - Cek kondisi kebun\n\
-             • `{}garden buy <tanaman> <jumlah>` - Beli bibit\n\
-             • `{}garden plant <tanaman>` - Tanam bibit di tanah kosong\n\
-             • `{}garden harvest` - Panen semua yang udah matang\n\n\
-             *Daftar Bibit Tersedia:*\n",
-            ctx.prefix, ctx.prefix, ctx.prefix, ctx.prefix
-        );
+        let mut txt = ctx.tr_fill("plugins.garden.k699eaaf943", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix)), ("p3", &format!("{}", ctx.prefix))]);
         for (key, name, grow, _, sell, seed) in CROPS {
-            txt.push_str(&format!(
-                "\n*{name}*\n⏳ Waktu Tumbuh: {}\n💰 Harga Jual: Rp {sell} | 🌱 Harga Bibit: Rp {seed}\n👉 Beli: `.garden buy {key}`\n",
-                format_time(grow)
-            ));
+            txt.push_str(&ctx.tr_fill("plugins.garden.kd3a9d59c75", &[("p0", &format!("{}", name)), ("p1", &format!("{}", format_time(grow))), ("p2", &format!("{}", sell)), ("p3", &format!("{}", seed)), ("p4", &format!("{}", key))]));
         }
         return Reply::text(txt);
     }
@@ -110,18 +98,11 @@ pub fn garden(ctx: Ctx) -> Reply {
     match action.as_deref().unwrap_or_default() {
         "status" => {
             let all = plots(&rpg);
-            let mut txt = format!(
-                "Cek Lahan Kebun... 🚜🌱\n\n*Kapasitas Tanah:* {} dari {} terisi.\n\n",
-                all.len(),
-                max_plots(&rpg)
-            );
+            let mut txt = ctx.tr_fill("plugins.garden.k4c4f4b55c2", &[("p0", &format!("{}", all.len())), ("p1", &format!("{}", max_plots(&rpg)))]);
             if all.is_empty() {
-                txt.push_str(&format!(
-                    "Waduh, kebun kamu masih gersang kak! 🏜️\nBuruan beli bibit terus `{}garden plant <nama>` biar hijau lagi!",
-                    ctx.prefix
-                ));
+                txt.push_str(&ctx.tr_fill("plugins.garden.k4e1cdb3d1a", &[("p0", &format!("{}", ctx.prefix))]));
             } else {
-                txt.push_str("*Daftar Lahan:*\n");
+                txt.push_str(&*ctx.tr("plugins.garden.k1ee43f0c54"));
                 for (i, plot) in all.iter().enumerate() {
                     let key = plot.get("crop").and_then(Value::as_str).unwrap_or_default();
                     let planted = plot.get("plantedAt").and_then(Value::as_i64).unwrap_or(0);
@@ -133,10 +114,7 @@ pub fn garden(ctx: Ctx) -> Reply {
                     } else {
                         format!("Tumbuh dalam ⏳ {}", format_time(left))
                     };
-                    txt.push_str(&format!(
-                        "\n📍 Plot {}: *{name}*\n└ Status: {status}\n",
-                        i + 1
-                    ));
+                    txt.push_str(&ctx.tr_fill("plugins.garden.kb174bc61e6", &[("p0", &format!("{}", i + 1)), ("p1", &format!("{}", name)), ("p2", &format!("{}", status))]));
                 }
             }
             Reply::text(txt)
@@ -144,42 +122,24 @@ pub fn garden(ctx: Ctx) -> Reply {
 
         "buy" => {
             let Some(crop_name) = crop_name else {
-                return Reply::text(format!(
-                    "Hayo, mau beli bibit apaan? Namanya belum ditulis kak! 😂\nContoh: `{}garden buy carrot 5`",
-                    ctx.prefix
-                ));
+                return Reply::text(ctx.tr_fill("plugins.garden.k87265df2ed", &[("p0", &format!("{}", ctx.prefix))]));
             };
             let Some(&(_, name, _, _, _, seed_price)) = crop(&crop_name) else {
-                return Reply::text(format!(
-                    "Bibit itu nggak dijual di toko tani kita kak! ❌\nCek listnya lagi pake `{}garden`",
-                    ctx.prefix
-                ));
+                return Reply::text(ctx.tr_fill("plugins.garden.k032b7dfa1a", &[("p0", &format!("{}", ctx.prefix))]));
             };
 
             let qty = buy_qty(ctx.args.get(2));
             let cost = seed_price * qty;
             let koin = crate::common::int_field(&ctx, "koin");
             if koin < cost {
-                return Reply::text(format!(
-                    "Eits, uang kamu kurang kak! 😭\n\
-                     Total belanjanya Rp {}, tapi koin kamu sisa Rp {}.",
-                    crate::tools::kalkulatormbg::thousands_id(cost as f64),
-                    crate::tools::kalkulatormbg::thousands_id(koin as f64)
-                ));
+                return Reply::text(ctx.tr_fill("plugins.garden.kd2c81a08dd", &[("p0", &format!("{}", crate::tools::kalkulatormbg::thousands_id(cost as f64))), ("p1", &format!("{}", crate::tools::kalkulatormbg::thousands_id(koin as f64)))]));
             }
 
             let key = seed_key(&crop_name);
             let have = or_default(inv.get(&key).and_then(Value::as_i64), 0);
             inv.insert(key, serde_json::json!(have + qty));
 
-            Reply::text(format!(
-                "Makasih udah belanja di Toko Tani! 🛒🌱\n\n\
-                 Kamu beli *{qty}x Bibit {name}*\n\
-                 Total Bayar: *Rp {}*\n\n\
-                 Jangan lupa ditanam ya pake `{}garden plant {crop_name}`!",
-                crate::tools::kalkulatormbg::thousands_id(cost as f64),
-                ctx.prefix
-            ))
+            Reply::text(ctx.tr_fill("plugins.garden.k757d10c0fb", &[("p0", &format!("{}", qty)), ("p1", &format!("{}", name)), ("p2", &format!("{}", crate::tools::kalkulatormbg::thousands_id(cost as f64))), ("p3", &format!("{}", ctx.prefix)), ("p4", &format!("{}", crop_name))]))
             .with_mutation(Mutation::SetUser {
                 jid: ctx.sender.clone(),
                 data: serde_json::json!({ "koin": koin - cost, "inventory": inv }),
@@ -188,13 +148,10 @@ pub fn garden(ctx: Ctx) -> Reply {
 
         "plant" => {
             let Some(crop_name) = crop_name else {
-                return Reply::text(format!(
-                    "Tanah udah siap, tapi bibit apa yang mau ditanam nih? 🌱\nContoh: `{}garden plant carrot`",
-                    ctx.prefix
-                ));
+                return Reply::text(ctx.tr_fill("plugins.garden.k8bc83d5666", &[("p0", &format!("{}", ctx.prefix))]));
             };
             let Some(&(_, name, grow, ..)) = crop(&crop_name) else {
-                return Reply::text("Tanaman itu nggak ada di buku panduan tani kak! ❌");
+                return Reply::text(ctx.tr("plugins.garden.k25d8909e2c").to_string());
             };
 
             let mut all = plots(&rpg);
@@ -208,11 +165,7 @@ pub fn garden(ctx: Ctx) -> Reply {
             let key = seed_key(&crop_name);
             let have = or_default(inv.get(&key).and_then(Value::as_i64), 0);
             if have < 1 {
-                return Reply::text(format!(
-                    "Kamu nggak punya bibit *{name}* nih kak! 😭\n\
-                     Beli dulu gih di `{}garden buy {crop_name}`",
-                    ctx.prefix
-                ));
+                return Reply::text(ctx.tr_fill("plugins.garden.k1dda677728", &[("p0", &format!("{}", name)), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", crop_name))]));
             }
 
             let left = have - 1;
@@ -234,11 +187,7 @@ pub fn garden(ctx: Ctx) -> Reply {
                 .or_insert(serde_json::json!(MAX_PLOTS));
             rpg.insert("garden".into(), Value::Object(garden_obj));
 
-            Reply::text(format!(
-                "Sipp! Bibit *{name}* udah ditanam di tanah! 🌱💦\n\
-                 Jangan lupa disiram (eh, otomatis sih), tinggal tunggu *{}* buat panen ya!",
-                format_time(grow)
-            ))
+            Reply::text(ctx.tr_fill("plugins.garden.k50168832d3", &[("p0", &format!("{}", name)), ("p1", &format!("{}", format_time(grow)))]))
             .with_mutation(Mutation::SetUser {
                 jid: ctx.sender.clone(),
                 data: serde_json::json!({ "inventory": inv, "rpg": rpg }),
@@ -257,11 +206,7 @@ pub fn garden(ctx: Ctx) -> Reply {
                 .collect();
 
             if ready.is_empty() {
-                return Reply::text(format!(
-                    "Hadeh, belum ada yang mateng kak! Sabar dikit napa 😂\n\
-                     Cek waktunya pake `{}garden status`",
-                    ctx.prefix
-                ));
+                return Reply::text(ctx.tr_fill("plugins.garden.kc0251e26a8", &[("p0", &format!("{}", ctx.prefix))]));
             }
 
             let mut total_exp = 0;
@@ -300,14 +245,7 @@ pub fn garden(ctx: Ctx) -> Reply {
             let old_exp = or_default(ctx.user_field("exp").and_then(Value::as_i64), 0);
             let new_exp = apply_exp(&mut rpg, old_exp, total_exp);
 
-            Reply::text(format!(
-                "HOREE! PANEN TIBA! 🚜🌾✨\n\n\
-                 Hasil kerja kerasmu terbayarkan. Ini yang kamu dapet:\n\
-                 {}\n\n\
-                 📈 Bonus EXP Tani: *+{total_exp}*\n\n\
-                 Buruan tanam lagi biar makin tajir! 💸",
-                lines.join("\n")
-            ))
+            Reply::text(ctx.tr_fill("plugins.garden.k875c1f2071", &[("p0", &format!("{}", lines.join("\n"))), ("p1", &format!("{}", total_exp))]))
             .with_reaction("✅")
             .with_mutation(Mutation::SetUser {
                 jid: ctx.sender.clone(),

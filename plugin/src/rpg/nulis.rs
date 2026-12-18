@@ -27,10 +27,7 @@ pub fn cerpen(ctx: Ctx) -> Reply {
     let mut rpg = rpg_map(&ctx);
     let stamina = coalesce(rpg_int(&rpg, "stamina"), 100);
     if stamina < STAMINA_COST {
-        return Reply::text(format!(
-            "Ide buntu, writer block menyerang! 😵‍💫\n\n\
-             Nulis butuh *{STAMINA_COST} Stamina*, sisa stamina kamu *{stamina}*. Cari inspirasi dulu! 💡"
-        ));
+        return Reply::text(ctx.tr_fill("plugins.cerpen.k953d890f48", &[("p0", &format!("{}", STAMINA_COST)), ("p1", &format!("{}", stamina))]));
     }
     rpg.insert("stamina".into(), serde_json::json!(stamina - STAMINA_COST));
 
@@ -40,13 +37,7 @@ pub fn cerpen(ctx: Ctx) -> Reply {
 
     if gacha < 0.15 {
         // Naskah ditolak: stamina tetap hangsus, royalti dan exp nol.
-        return Reply::text(format!(
-            "NASKAH DITOLAK PENERBIT! 🚮🥺\n\n\
-             Alasannya: \"Ceritanya terlalu klise dan pasaran.\"\n\
-             💵 Royalti: 0\n\
-             ⚡ Stamina: -{STAMINA_COST}\n\n\
-             Jangan menyerah, besok nulis lagi! 💪"
-        ))
+        return Reply::text(ctx.tr_fill("plugins.cerpen.kc318d1181c", &[("p0", &format!("{}", STAMINA_COST))]))
         .with_reaction("🚮")
         .with_mutation(Mutation::SetUser {
             jid: ctx.sender.clone(),
@@ -58,15 +49,7 @@ pub fn cerpen(ctx: Ctx) -> Reply {
         let royalti = roll_incl(30000, 89999);
         let exp_gain = royalti / 20;
         let new_exp = apply_exp(&mut rpg, old_exp, exp_gain);
-        return Reply::text(format!(
-            "CERITAMU VIRAL DAN JADI BEST SELLER! 🌟📘\n\n\
-             Banyak yang nangis bombay baca karya kamu, royalti ngalir deres!\n\
-             💵 Royalti: *+Rp {}*\n\
-             📈 EXP: *+{exp_gain}*\n\
-             ⚡ Stamina: -{STAMINA_COST}\n\n\
-             Otw dilirik sutradara buat difilmin! 🎬",
-            thousands_id(royalti as f64)
-        ))
+        return Reply::text(ctx.tr_fill("plugins.cerpen.k6c8811e8f4", &[("p0", &format!("{}", thousands_id(royalti as f64))), ("p1", &format!("{}", exp_gain)), ("p2", &format!("{}", STAMINA_COST))]))
         .with_reaction("🌟")
         .with_mutation(Mutation::SetUser {
             jid: ctx.sender.clone(),
@@ -78,14 +61,7 @@ pub fn cerpen(ctx: Ctx) -> Reply {
     let exp_gain = royalti / 20;
     let new_exp = apply_exp(&mut rpg, old_exp, exp_gain);
 
-    Reply::text(format!(
-        "ROYALTI HASIL NULIS CAIR! 📝✨\n\n\
-         💵 Pendapatan: *+Rp {}*\n\
-         📈 EXP: *+{exp_gain}*\n\
-         ⚡ Stamina: -{STAMINA_COST}\n\n\
-         Semangat berkarya para pujangga! 🎓",
-        thousands_id(royalti as f64)
-    ))
+    Reply::text(ctx.tr_fill("plugins.cerpen.kbd44d8eb6a", &[("p0", &format!("{}", thousands_id(royalti as f64))), ("p1", &format!("{}", exp_gain)), ("p2", &format!("{}", STAMINA_COST))]))
     .with_reaction("✅")
     .with_mutation(Mutation::SetUser {
         jid: ctx.sender.clone(),

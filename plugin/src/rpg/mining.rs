@@ -36,10 +36,7 @@ pub fn mining(ctx: Ctx) -> Reply {
     // `|| 100`: nol dianggap falsy, jadi bar yang habis tetap boleh menambang.
     let stamina = or_default(rpg_int(&rpg, "stamina"), 100);
     if stamina < STAMINA_COST {
-        return Reply::text(format!(
-            "Aduh kak, badan kamu udah remuk duluan! 🥵\n\n\
-             Nambang batu tuh berat, butuh *{STAMINA_COST} Stamina*. Stamina kamu sisa *{stamina}* doang. Istirahat gih! 🛌💤"
-        ));
+        return Reply::text(ctx.tr_fill("plugins.mining.k0e1461393b", &[("p0", &format!("{}", STAMINA_COST)), ("p1", &format!("{}", stamina))]));
     }
     rpg.insert("stamina".into(), serde_json::json!(stamina - STAMINA_COST));
 
@@ -69,15 +66,11 @@ pub fn mining(ctx: Ctx) -> Reply {
     let new_exp = apply_exp(&mut rpg, old_exp, exp_gain);
 
     let mut txt =
-        String::from("CROOT! BATUNYA PECAH KAK! ⛏️✨\n\nKamu berhasil dapetin material ini:\n");
+        ctx.tr("plugins.mining.kdb7012c199").to_string();
     for (name, qty) in &results {
         txt += &format!("• {name}: *+{qty}*\n");
     }
-    txt += &format!(
-        "\n📈 EXP: *+{exp_gain}*\n\
-         ⚡ Stamina: *-{STAMINA_COST}*\n\n\
-         Simpen baik-baik ya kak, nanti bisa dicraft atau dijual! 💎💰"
-    );
+    txt += &ctx.tr_fill("plugins.mining.k604bd7f429", &[("p0", &format!("{}", exp_gain)), ("p1", &format!("{}", STAMINA_COST))]);
 
     Reply::text(txt)
         .with_reaction("✅")

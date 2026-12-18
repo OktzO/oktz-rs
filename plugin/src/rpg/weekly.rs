@@ -73,16 +73,7 @@ pub fn weekly(ctx: Ctx) -> Reply {
     );
     data.insert("rpg".into(), Value::Object(rpg));
 
-    Reply::text(format!(
-        "DORRR! GAJIAN MINGGUAN CAIRRR! 🎉🎊🤑\n\n\
-         Gila, jatah kamu minggu ini gede banget:\n\
-         📈 EXP: *+{}*\n\
-         💰 Koin: *+Rp {}*\n\
-         🛍️ Uncommon Crate: *+{crate_reward}x*\n\n\
-         Duitnya jangan lupa ditabung ya kak di bank (`.bank`)! 🏦💖",
-        thousands_id(exp_reward as f64),
-        thousands_id(money_reward as f64)
-    ))
+    Reply::text(ctx.tr_fill("plugins.weekly.k701db666f4", &[("p0", &format!("{}", thousands_id(exp_reward as f64))), ("p1", &format!("{}", thousands_id(money_reward as f64))), ("p2", &format!("{}", crate_reward))]))
     .with_mutation(Mutation::SetUser {
         jid: ctx.sender.clone(),
         data: Value::Object(data),

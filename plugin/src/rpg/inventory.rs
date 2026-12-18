@@ -89,15 +89,10 @@ pub(crate) fn qty(ctx: &Ctx, key: &str) -> i64 {
     is_private = false
 )]
 pub fn inventory(ctx: Ctx) -> Reply {
-    let mut inv = String::from("🎒 *Isi Tas Kamu Nih Kak!* ✨\n\n");
-    inv.push_str(&format!(
-        "❤️ HP: *{}*\n💸 Koin: *{}*\n📈 EXP: *{}*\n\n",
-        ctx.user_field("rpg.health")
+    let mut inv = ctx.tr("plugins.inventory.kf0bebcf8e5").to_string();
+    inv.push_str(&ctx.tr_fill("plugins.inventory.k8a9447ce26", &[("p0", &format!("{}", ctx.user_field("rpg.health")
             .and_then(Value::as_i64)
-            .unwrap_or(100),
-        thousands_id(int_field(&ctx, "koin") as f64),
-        thousands_id(int_field(&ctx, "exp") as f64),
-    ));
+            .unwrap_or(100))), ("p1", &format!("{}", thousands_id(int_field(&ctx, "koin") as f64))), ("p2", &format!("{}", thousands_id(int_field(&ctx, "exp") as f64)))]));
 
     let mut has_item = false;
     for (cat_name, keys) in CATEGORIES {
@@ -119,10 +114,10 @@ pub fn inventory(ctx: Ctx) -> Reply {
     }
 
     if !has_item {
-        inv.push_str("Loh, tas kamu masih kosong melompong kak! 🕸️\n");
-        inv.push_str("Yuk main command RPG lain buat dapetin item seru! 🚀\n");
+        inv.push_str(&*ctx.tr("plugins.inventory.k6babf311cc"));
+        inv.push_str(&*ctx.tr("plugins.inventory.ke06eb3dbf3"));
     } else {
-        inv.push_str("Ketik *.use <nama item>* buat pake barangnya ya! 🎒💖\n");
+        inv.push_str(&*ctx.tr("plugins.inventory.k77995d1947"));
     }
 
     Reply::text(inv)

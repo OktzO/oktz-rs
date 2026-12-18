@@ -47,11 +47,7 @@ pub fn hourly(ctx: Ctx) -> Reply {
     let last_claim = or_default(rpg.get("lastHourly").and_then(Value::as_i64), 0);
 
     if now - last_claim < COOLDOWN_MS {
-        return Reply::text(format!(
-            "Eits, buru-buru amat kak! 😂\n\n\
-             Jatah jam ini udah kamu ambil, tunggu *{}* lagi ya baru balik ke sini! 🏃💨",
-            ms_to_time(COOLDOWN_MS - (now - last_claim))
-        ));
+        return Reply::text(ctx.tr_fill("plugins.hourly.k80ee4279cb", &[("p0", &format!("{}", ms_to_time(COOLDOWN_MS - (now - last_claim))))]));
     }
 
     let premium = is_premium(&ctx);
@@ -62,15 +58,7 @@ pub fn hourly(ctx: Ctx) -> Reply {
     let old_exp = or_default(ctx.user_field("exp").and_then(Value::as_i64), 0);
     let new_exp = apply_exp(&mut rpg, old_exp, exp_reward);
 
-    Reply::text(format!(
-        "WAKTUNYA GAJIAN JAM-JAMAN! ⏰✨\n\n\
-         Ini dia jatah kamu:\n\
-         💸 Koin: *+Rp {}*\n\
-         📈 EXP: *+{}*\n\n\
-         Balik lagi 1 jam kemudian ya kak! 😘",
-        thousands_id(money_reward as f64),
-        thousands_id(exp_reward as f64)
-    ))
+    Reply::text(ctx.tr_fill("plugins.hourly.k118a7f2124", &[("p0", &format!("{}", thousands_id(money_reward as f64))), ("p1", &format!("{}", thousands_id(exp_reward as f64)))]))
     .with_reaction("⏰")
     .with_mutation(Mutation::SetUser {
         jid: ctx.sender.clone(),

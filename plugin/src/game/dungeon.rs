@@ -294,7 +294,7 @@ pub fn dungeon_answer(ctx: &Ctx) -> Option<Reply> {
 
     if matches!(text.as_str(), "batal" | "cancel" | "keluar") {
         return Some(
-            Reply::text("🚪 Kamu berhasil keluar dari Lobi Dungeon dengan selamat.")
+            Reply::text(ctx.tr("plugins.dungeon.kdbaccb7834").to_string())
                 .with_mutation(clear_session(ctx)),
         );
     }
@@ -304,16 +304,10 @@ pub fn dungeon_answer(ctx: &Ctx) -> Option<Reply> {
             use rand::Rng as _;
             let choice = crate::common::parse_int(&text)?;
             let Some(d) = data(choice) else {
-                return Some(Reply::text(format!(
-                    "❌ *PILIHAN TIDAK VALID*\n\n> Dungeon nomor {choice} tidak ditemukan."
-                )));
+                return Some(Reply::text(ctx.tr_fill("plugins.dungeon.kc2b4cdbea9", &[("p0", &format!("{}", choice))])));
             };
             if level < d.level {
-                return Some(Reply::text(format!(
-                    "🔒 *DUNGEON TERKUNCI*\n\n> Level kamu (*Lv {level}*) belum cukup \
-                     untuk memasuki *{}*.\n> Kamu butuh minimal *Lv {}*.",
-                    d.nama, d.level
-                )));
+                return Some(Reply::text(ctx.tr_fill("plugins.dungeon.kc45f8d8bd5", &[("p0", &format!("{}", level)), ("p1", &format!("{}", d.nama)), ("p2", &format!("{}", d.level))])));
             }
 
             let stamina = ctx
@@ -321,11 +315,7 @@ pub fn dungeon_answer(ctx: &Ctx) -> Option<Reply> {
                 .and_then(Value::as_i64)
                 .unwrap_or(100);
             if stamina < 30 {
-                return Some(Reply::text(format!(
-                    "⚡ *STAMINA TIDAK CUKUP*\n\nKamu butuh setidaknya *30 stamina* \
-                     untuk masuk.\nSisa stamina kamu saat ini hanya *{stamina}*.\n\n\
-                     > 💡 *Tips:* Gunakan perintah `.rest` atau batalkan dulu (ketik `batal`)."
-                )));
+                return Some(Reply::text(ctx.tr_fill("plugins.dungeon.ka64dce179a", &[("p0", &format!("{}", stamina))])));
             }
 
             let monster = d.monsters[rand::rng().random_range(0..d.monsters.len())];
@@ -342,15 +332,7 @@ pub fn dungeon_answer(ctx: &Ctx) -> Option<Reply> {
                 "dropChance": d.drop_chance,
                 "time": now,
             });
-            let text = format!(
-                "🚪 *MEMASUKI DUNGEON*\n\nKamu melangkah perlahan ke dalam *{}*...\n\
-                 > ⚡ Stamina berkurang *30*\n\n\
-                 Tiba-tiba, seekor *👹 {monster}* muncul dari kegelapan dan menghadang jalanmu!\n\n\
-                 *⚔️ APA YANG INGIN KAMU LAKUKAN?*\n\
-                 > Balas pesan ini dengan `serang` untuk melawan\n\
-                 > Balas pesan ini dengan `lari` untuk kabur (berisiko)",
-                d.nama
-            );
+            let text = ctx.tr_fill("plugins.dungeon.ke5fdd8e278", &[("p0", &format!("{}", d.nama)), ("p1", &format!("{}", monster))]);
             Some(Reply::text(text).with_mutation(Mutation::SetUser {
                 jid: ctx.sender.clone(),
                 data: json!({ "rpg": { "stamina": stamina - 30, "dungeon_session": sesi_baru } }),
@@ -409,14 +391,9 @@ pub fn dungeon_answer(ctx: &Ctx) -> Option<Reply> {
                     }
 
                     let mut report = "🎉 *KEMENANGAN GEMILANG!*\n\n".to_string();
-                    report.push_str(&format!(
-                        "Dengan serangan mematikan, kamu berhasil menebas *{monster}*!\n\n\
-                         *🎁 HADIAH YANG DIDAPAT:*\n\
-                         > ✨ EXP: *+{exp_reward}*\n\
-                         > 💰 Koin: *+{gold}*\n"
-                    ));
+                    report.push_str(&ctx.tr_fill("plugins.dungeon.ka07de88bd9", &[("p0", &format!("{}", monster)), ("p1", &format!("{}", exp_reward)), ("p2", &format!("{}", gold))]));
                     if !loot_lines.is_empty() {
-                        report.push_str("\n*📦 BARANG JARAHAN (LOOT):*\n");
+                        report.push_str(&*ctx.tr("plugins.dungeon.k1f84103624"));
                         for line in &loot_lines {
                             report.push_str(&format!("> {line}\n"));
                         }
@@ -440,15 +417,7 @@ pub fn dungeon_answer(ctx: &Ctx) -> Option<Reply> {
                 } else {
                     let gold_loss = (koin as f64 * 0.15).floor() as i64;
                     let new_health = (health - 40).max(1);
-                    let report = format!(
-                        "💀 *KEKALAHAN TRAGIS!*\n\n\
-                         Kekuatanmu belum sebanding! *{monster}* memukul mundur dirimu dengan telak.\n\
-                         Kamu berhasil merangkak keluar dengan tubuh penuh luka.\n\n\
-                         *💔 KERUGIAN:*\n\
-                         > 💸 Uang jatuh: *-{gold_loss} Koin*\n\
-                         > ❤️ Darah berkurang: *-40 HP*\n\n\
-                         > 💡 *Tips:* Naikan levelmu, makan potion, atau perkuat senjata!"
-                    );
+                    let report = ctx.tr_fill("plugins.dungeon.kc146937948", &[("p0", &format!("{}", monster)), ("p1", &format!("{}", gold_loss))]);
                     Some(
                         Reply::text(report)
                             .with_reaction("💀")
@@ -465,22 +434,14 @@ pub fn dungeon_answer(ctx: &Ctx) -> Option<Reply> {
                 let lolos = rand::rng().random::<f64>() > 0.5;
                 if lolos {
                     return Some(
-                        Reply::text(format!(
-                            "🏃‍♂️ *BERHASIL KABUR!*\n\nKamu berbalik dan berlari sekuat \
-                             tenaga. *{monster}* kehilangan jejakmu!\n\
-                             Kamu selamat tanpa cedera, tapi petualangan ini sia-sia."
-                        ))
+                        Reply::text(ctx.tr_fill("plugins.dungeon.k2da0e64670", &[("p0", &format!("{}", monster))]))
                         .with_reaction("💨")
                         .with_mutation(clear_session(ctx)),
                     );
                 }
                 let new_health = (health - 25).max(1);
                 Some(
-                    Reply::text(format!(
-                        "💥 *GAGAL KABUR!*\n\nKakimu tersandung bebatuan! *{monster}* \
-                         mengejarmu dan mendaratkan cakarnya di tubuhmu!\n\n\
-                         *💔 KERUGIAN:*\n> ❤️ Darah berkurang: *-25 HP*"
-                    ))
+                    Reply::text(ctx.tr_fill("plugins.dungeon.k79d24b5158", &[("p0", &format!("{}", monster))]))
                     .with_reaction("🩸")
                     .with_mutation(Mutation::SetUser {
                         jid: ctx.sender.clone(),

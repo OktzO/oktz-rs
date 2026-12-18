@@ -27,10 +27,7 @@ pub fn parkir(ctx: Ctx) -> Reply {
     let mut rpg = rpg_map(&ctx);
     let stamina = coalesce(rpg_int(&rpg, "stamina"), 100);
     if stamina < STAMINA_COST {
-        return Reply::text(format!(
-            "Kaki pegel kebanyakan berdiri! 😫\n\n\
-             Markir butuh *{STAMINA_COST} Stamina*, sisa stamina kamu *{stamina}*. Istirahat dulu di pos! 🏚️"
-        ));
+        return Reply::text(ctx.tr_fill("plugins.parkir.kf6abaa26aa", &[("p0", &format!("{}", STAMINA_COST)), ("p1", &format!("{}", stamina))]));
     }
     rpg.insert("stamina".into(), serde_json::json!(stamina - STAMINA_COST));
 
@@ -40,13 +37,7 @@ pub fn parkir(ctx: Ctx) -> Reply {
 
     if gacha < 0.1 {
         let denda = roll_incl(1000, 5999);
-        return Reply::text(format!(
-            "WADUH ADA RAZIA SATPOL PP! 🚓💨\n\n\
-             Kamu lari terbirit-birit dan duit recehanmu jatuh senilai *Rp {}*!\n\
-             ⚡ Stamina: -{STAMINA_COST}\n\n\
-             Apes banget hari ini! 😭",
-            thousands_id(denda as f64)
-        ))
+        return Reply::text(ctx.tr_fill("plugins.parkir.k4425963957", &[("p0", &format!("{}", thousands_id(denda as f64))), ("p1", &format!("{}", STAMINA_COST))]))
         .with_reaction("🚨")
         .with_mutation(Mutation::SetUser {
             jid: ctx.sender.clone(),
@@ -58,15 +49,7 @@ pub fn parkir(ctx: Ctx) -> Reply {
         let jackpot = roll_incl(20000, 69999);
         let exp_gain = jackpot / 20;
         let new_exp = apply_exp(&mut rpg, old_exp, exp_gain);
-        return Reply::text(format!(
-            "JACKPOT! ADA MOBIL SPORT SULTAN! 🏎️✨\n\n\
-             Pas mau keluar, kaca mobil turun dan sultan ngasih pecahan 100k!\n\
-             💵 Pendapatan: *+Rp {}*\n\
-             📈 EXP: *+{exp_gain}*\n\
-             ⚡ Stamina: -{STAMINA_COST}\n\n\
-             Alhamdulillah rejeki anak soleh! 🙏",
-            thousands_id(jackpot as f64)
-        ))
+        return Reply::text(ctx.tr_fill("plugins.parkir.kc90da06598", &[("p0", &format!("{}", thousands_id(jackpot as f64))), ("p1", &format!("{}", exp_gain)), ("p2", &format!("{}", STAMINA_COST))]))
         .with_reaction("🤑")
         .with_mutation(Mutation::SetUser {
             jid: ctx.sender.clone(),
@@ -78,14 +61,7 @@ pub fn parkir(ctx: Ctx) -> Reply {
     let exp_gain = earning / 20;
     let new_exp = apply_exp(&mut rpg, old_exp, exp_gain);
 
-    Reply::text(format!(
-        "HASIL MARKIR HARI INI! 🅿️✨\n\n\
-         💵 Pendapatan: *+Rp {}*\n\
-         📈 EXP: *+{exp_gain}*\n\
-         ⚡ Stamina: -{STAMINA_COST}\n\n\
-         Receh demi receh lama-lama jadi bukit! 💪",
-        thousands_id(earning as f64)
-    ))
+    Reply::text(ctx.tr_fill("plugins.parkir.k54e1354c07", &[("p0", &format!("{}", thousands_id(earning as f64))), ("p1", &format!("{}", exp_gain)), ("p2", &format!("{}", STAMINA_COST))]))
     .with_reaction("✅")
     .with_mutation(Mutation::SetUser {
         jid: ctx.sender.clone(),

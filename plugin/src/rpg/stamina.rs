@@ -68,31 +68,18 @@ pub fn stamina(ctx: Ctx) -> Reply {
         Some("isi") | Some("restore") | Some("heal")
     ) {
         if current >= max {
-            return Reply::text("⚡ *sᴛᴀᴍɪɴᴀ ᴘᴇɴᴜʜ*\n\n> Stamina kamu sudah penuh!");
+            return Reply::text(ctx.tr("plugins.stamina.k82037465ef").to_string());
         }
 
         let koin = or_default(ctx.user_field("koin").and_then(Value::as_i64), 0);
         if koin < POTION_COST {
-            return Reply::text(format!(
-                "❌ *sᴀʟᴅᴏ ᴛɪᴅᴀᴋ ᴄᴜᴋᴜᴘ*\n\n\
-                 > Biaya: Rp {}\n\
-                 > Saldo: Rp {}",
-                crate::tools::kalkulatormbg::thousands_id(POTION_COST as f64),
-                crate::tools::kalkulatormbg::thousands_id(koin as f64)
-            ));
+            return Reply::text(ctx.tr_fill("plugins.stamina.k481ab70671", &[("p0", &format!("{}", crate::tools::kalkulatormbg::thousands_id(POTION_COST as f64))), ("p1", &format!("{}", crate::tools::kalkulatormbg::thousands_id(koin as f64)))]));
         }
 
         let restored = max - current;
         rpg.insert("stamina".into(), serde_json::json!(max));
 
-        return Reply::text(format!(
-            "⚡ *sᴛᴀᴍɪɴᴀ ᴅɪɪsɪ*\n\n\
-             *💊 *ʀᴇsᴛᴏʀᴇ:*\n\n\
-             > ⚡ Stamina: *+{restored}*\n\
-             > 💵 Biaya: *-Rp {}*\n\
-             > 📊 Sekarang: *{max}/{max}*\n",
-            crate::tools::kalkulatormbg::thousands_id(POTION_COST as f64)
-        ))
+        return Reply::text(ctx.tr_fill("plugins.stamina.kd3b9331a32", &[("p0", &format!("{}", restored)), ("p1", &format!("{}", crate::tools::kalkulatormbg::thousands_id(POTION_COST as f64))), ("p2", &format!("{}", max)), ("p3", &format!("{}", max))]))
         .with_reaction("⚡")
         .with_mutation(Mutation::SetUser {
             jid: ctx.sender.clone(),
@@ -102,17 +89,7 @@ pub fn stamina(ctx: Ctx) -> Reply {
 
     // Cabang status tidak memanggil `db.save()`, jadi tidak ada mutasi —
     // default `?? 100` / `|| 100` di atas cuma hidup selama handler berjalan.
-    Reply::text(format!(
-        "⚡ *sᴛᴀᴍɪɴᴀ sᴛᴀᴛᴜs*\n\n\
-         *📊 *ɪɴꜰᴏ:*\n\n\
-         > ⚡ Stamina: *{current}/{max}*\n\
-         > 📊 [{}]\n\
-         \n\n\
-         > Isi stamina: `{}stamina isi` (Rp 5.000)\n\
-         > Stamina pulih otomatis setiap jam",
-        stamina_bar(current, max),
-        ctx.prefix
-    ))
+    Reply::text(ctx.tr_fill("plugins.stamina.k7c790adc3b", &[("p0", &format!("{}", current)), ("p1", &format!("{}", max)), ("p2", &format!("{}", stamina_bar(current, max))), ("p3", &format!("{}", ctx.prefix))]))
 }
 
 #[cfg(test)]

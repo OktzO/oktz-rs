@@ -73,21 +73,14 @@ pub fn petshop(ctx: Ctx) -> Reply {
              Pilih teman petualanganmu yang lucu-lucu ini!\n\n*Daftar Peliharaan:*\n",
         );
         for (key, name, price, desc) in PETS {
-            txt += &format!(
-                "\n*{name}*\n💰 Harga: Rp {}\n📝 Sifat: {desc}\n👉 Adopsi: `.petshop buy {key}`\n",
-                thousands_en(price)
-            );
+            txt += &ctx.tr_fill("plugins.petshop.k978bf42531", &[("p0", &format!("{}", name)), ("p1", &format!("{}", thousands_en(price))), ("p2", &format!("{}", desc)), ("p3", &format!("{}", key))]);
         }
-        txt += &format!("\n\n💰 *Uang Kamu:* Rp {}", thousands_en(koin));
+        txt += &ctx.tr_fill("plugins.petshop.kcb151099e8", &[("p0", &format!("{}", thousands_en(koin)))]);
         return Reply::text(txt);
     }
 
     let Some(key) = pet_key else {
-        return Reply::text(format!(
-            "Hayo, mau adopsi hewan apa nih? Sebutin jenisnya dong! 😂\n\
-             Contoh: `{}petshop buy cat`",
-            ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.petshop.k808e1922bc", &[("p0", &format!("{}", ctx.prefix))]));
     };
 
     if ctx.user_field("rpg.pet").is_some_and(|p| !p.is_null()) {
@@ -98,20 +91,11 @@ pub fn petshop(ctx: Ctx) -> Reply {
     }
 
     let Some(&(_, name, price, _)) = find_pet(&key) else {
-        return Reply::text(format!(
-            "Maaf kak, hewan jenis itu lagi kosong atau emang nggak dijual di sini! ❌\n\
-             Cek daftarnya lagi pake `{}petshop`",
-            ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.petshop.kf31e810692", &[("p0", &format!("{}", ctx.prefix))]));
     };
 
     if koin < price {
-        return Reply::text(format!(
-            "Aduh uangnya kurang nih buat biaya adopsi kak! 😭\n\
-             Total biayanya Rp {} tapi uang kakak cuma Rp {}",
-            thousands_en(price),
-            thousands_en(koin)
-        ));
+        return Reply::text(ctx.tr_fill("plugins.petshop.kb098494394", &[("p0", &format!("{}", thousands_en(price))), ("p1", &format!("{}", thousands_en(koin)))]));
     }
 
     let mut rpg = rpg_map(&ctx);
@@ -128,15 +112,7 @@ pub fn petshop(ctx: Ctx) -> Reply {
     );
     // `if (!user.inventory) user.inventory = {}` ada di versi awal tapi tak pernah
     // dibaca atau ditulis setelahnya, jadi tidak ikut dibawa ke mutasi.
-    Reply::text(format!(
-        "SELAMAT! 🎉🎉\n\n\
-         Kamu resmi mengadopsi *{name}*!\n\
-         💰 Biaya Adopsi: *Rp -{}*\n\n\
-         Dia udah gak sabar pengen jalan-jalan sama kamu. \
-         Jangan lupa kasih makan dan cek statusnya pakai `{}pet` ya! 🐾✨",
-        thousands_en(price),
-        ctx.prefix
-    ))
+    Reply::text(ctx.tr_fill("plugins.petshop.k1c3326864b", &[("p0", &format!("{}", name)), ("p1", &format!("{}", thousands_en(price))), ("p2", &format!("{}", ctx.prefix))]))
     .with_mutation(Mutation::SetUser {
         jid: ctx.sender.clone(),
         data: serde_json::json!({ "koin": koin - price, "rpg": rpg }),

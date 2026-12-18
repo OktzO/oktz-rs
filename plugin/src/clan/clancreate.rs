@@ -263,7 +263,7 @@ pub fn clancreate(ctx: Ctx) -> Reply {
     // nama clan Latin keduanya sama; nama astral (emoji) dihitung 2 di versi awal
     // 1 di Rust, jadi batas 20 EMU di sini longgar 20 char.
     if clan_name.chars().count() > MAX_CLAN_NAME {
-        return Reply::text(format!("❌ Nama clan maksimal {MAX_CLAN_NAME} karakter"));
+        return Reply::text(ctx.tr_fill("plugins.clancreate.k2aa5eb8616", &[("p0", &format!("{}", MAX_CLAN_NAME))]));
     }
 
     // `/^[a-zA-Z0-9\s]+$/` — `\s` versi awal adalah whitespace Unicode, hampir
@@ -273,11 +273,11 @@ pub fn clancreate(ctx: Ctx) -> Reply {
         .chars()
         .all(|c| c.is_ascii_alphanumeric() || c.is_whitespace())
     {
-        return Reply::text("❌ Nama clan hanya boleh huruf, angka, dan spasi");
+        return Reply::text(ctx.tr("plugins.clancreate.kc7115397c8").to_string());
     }
 
     if crate::common::js_truthy(ctx.user_field("clanId")) {
-        return Reply::text("❌ Kamu sudah punya clan\nKeluar dulu: *.clanleave*");
+        return Reply::text(ctx.tr("plugins.clancreate.kbd2ca7eee5").to_string());
     }
 
     let mut clans = clans(&ctx);
@@ -285,7 +285,7 @@ pub fn clancreate(ctx: Ctx) -> Reply {
         .values()
         .any(|c| field_str(c, "name").eq_ignore_ascii_case(&clan_name));
     if already {
-        return Reply::text(format!("❌ Nama *{clan_name}* sudah dipakai"));
+        return Reply::text(ctx.tr_fill("plugins.clancreate.kab16b4d8a4", &[("p0", &format!("{}", clan_name))]));
     }
 
     let koin = ctx

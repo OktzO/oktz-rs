@@ -61,11 +61,7 @@ pub fn marry(ctx: Ctx) -> Reply {
         .filter(|s| !s.is_empty());
     if let Some(spouse) = spouse {
         return Reply::Text {
-            text: format!(
-                "HEH! Lu kan udah punya pasangan si @{}!\n\
-                 Mau poligami? Di server ini nggak boleh! Cerai dulu gih sana pakai `.divorce` 😡🔪",
-                jid_name(spouse)
-            ),
+            text: ctx.tr_fill("plugins.marry.k70d0979436", &[("p0", &format!("{}", jid_name(spouse)))]),
             mentions: vec![spouse.to_string()],
         };
     }
@@ -77,23 +73,14 @@ pub fn marry(ctx: Ctx) -> Reply {
         .is_some_and(|s| !s.is_empty())
     {
         return Reply::Text {
-            text: format!(
-                "Sakit tak berdarah... 🥀\n@{} ternyata udah nikah sama orang lain!\n\
-                 Langkahmu terhenti di *friendzone*...",
-                jid_name(&target)
-            ),
+            text: ctx.tr_fill("plugins.marry.kb7444dd869", &[("p0", &format!("{}", jid_name(&target)))]),
             mentions: vec![target],
         };
     }
 
     let koin = int_field(&ctx, "koin");
     if koin < MARRIAGE_COST {
-        return Reply::text(format!(
-            "Astaga... miskin kok nekat mau nikah? 🤦‍♂️\n\
-             Biaya KUA dan katering *Rp 50.000*, tapi duit lu cuma *Rp {}*.\n\
-             Kerja keras dulu bang!",
-            thousands_id(koin as f64)
-        ));
+        return Reply::text(ctx.tr_fill("plugins.marry.k52c2e56c7b", &[("p0", &format!("{}", thousands_id(koin as f64)))]));
     }
 
     let now = now_ms();
@@ -104,17 +91,7 @@ pub fn marry(ctx: Ctx) -> Reply {
     partner_rpg.insert("marriedAt".into(), serde_json::json!(now));
 
     Reply::Text {
-        text: format!(
-            "💒 *PENGUMUMAN PERNIKAHAN!!* 💒\n\n\
-             Segenap penghuni server mengucapkan selamat kepada:\n\n\
-             👨‍💼/👰 @{}\n           💖 dengan 💖\n👨‍💼/👰 @{}\n\n\
-             🎉 *MEREKA RESMI MENJADI PASANGAN!* 🎉\n\n\
-             💍 Biaya Resepsi: *Rp -{}*\n\n\
-             > _\"Semoga langgeng sampai akhir hayat server ini!\" - Pendeta Bot_ 🥺💕",
-            jid_name(&ctx.sender),
-            jid_name(&target),
-            thousands_id(MARRIAGE_COST as f64)
-        ),
+        text: ctx.tr_fill("plugins.marry.ka423c41bf1", &[("p0", &format!("{}", jid_name(&ctx.sender))), ("p1", &format!("{}", jid_name(&target))), ("p2", &format!("{}", thousands_id(MARRIAGE_COST as f64)))]),
         mentions: vec![ctx.sender.clone(), target.clone()],
     }
     .with_reaction("💍")
