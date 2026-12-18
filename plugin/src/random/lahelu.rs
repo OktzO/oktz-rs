@@ -37,20 +37,20 @@ pub fn lahelu(ctx: Ctx) -> Reply {
 
     let res = match ctx.http.get(&url) {
         Ok(r) => r,
-        Err(_) => return Reply::text("☢ Terjadi kesalahan saat mengambil data lahelu."),
+        Err(_) => return Reply::text(ctx.tr("plugins.lahelu.kc3cc8ce631").to_string()),
     };
 
     let data = match res.json() {
         Some(v) => v,
         None => {
-            return Reply::text("❌ Gagal mengambil quotes image");
+            return Reply::text(ctx.tr("plugins.lahelu.k07eaa9c09f").to_string());
         }
     };
 
     let arr = match data.get("data").and_then(Value::as_array) {
         Some(a) if !a.is_empty() => a,
         _ => {
-            return Reply::text("❌ Gagal mengambil quotes image");
+            return Reply::text(ctx.tr("plugins.lahelu.k07eaa9c09f").to_string());
         }
     };
 

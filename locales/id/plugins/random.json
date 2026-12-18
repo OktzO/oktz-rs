@@ -1,1 +1,6 @@
-{}
+{
+  "plugins.ppcouple.kbde70a041a": "❌ Gagal mengambil gambar couple",
+  "plugins.lahelu.k07eaa9c09f": "❌ Gagal mengambil quotes image",
+  "plugins.lahelu.kc3cc8ce631": "☢ Terjadi kesalahan saat mengambil data lahelu.",
+  "plugins.quotesimage.k07eaa9c09f": "❌ Gagal mengambil quotes image"
+}

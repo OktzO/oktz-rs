@@ -26,14 +26,14 @@ pub fn quotesimage(ctx: Ctx) -> Reply {
     let res = match ctx.http.get(&url) {
         Ok(r) => r,
         Err(_) => {
-            return Reply::text("❌ Gagal mengambil quotes image");
+            return Reply::text(ctx.tr("plugins.quotesimage.k07eaa9c09f").to_string());
         }
     };
 
     let data = match res.json() {
         Some(v) => v,
         None => {
-            return Reply::text("❌ Gagal mengambil quotes image");
+            return Reply::text(ctx.tr("plugins.quotesimage.k07eaa9c09f").to_string());
         }
     };
 
@@ -44,7 +44,7 @@ pub fn quotesimage(ctx: Ctx) -> Reply {
         .unwrap_or("");
 
     if !status || url_gambar.is_empty() {
-        return Reply::text("❌ Gagal mengambil quotes image");
+        return Reply::text(ctx.tr("plugins.quotesimage.k07eaa9c09f").to_string());
     }
 
     Reply::image(MediaSource::url(url_gambar), "")

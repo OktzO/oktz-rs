@@ -49,11 +49,7 @@ fn render(data: &Value) -> String {
 )]
 pub fn ramalanjodoh(ctx: Ctx) -> Reply {
     if ctx.args.len() < 8 {
-        return Reply::text(format!(
-            "💑 *ʀᴀᴍᴀʟᴀɴ ᴊᴏᴅᴏʜ*\n\n> Format:\nrama1 tgl1 bln1 thn1 nama2 tgl2 bln2 thn2\n\n\
-             `Contoh:\n{}ramalanjodoh putu 16 11 2007 keyla 1 1 2008`",
-            ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.ramalanjodoh.kd1b4d1057e", &[("p0", &format!("{}", ctx.prefix))]));
     }
     let args = &ctx.args[..8];
     let (nama1, nama2) = (&args[0], &args[4]);
@@ -73,13 +69,13 @@ pub fn ramalanjodoh(ctx: Ctx) -> Reply {
     // `!data?.status || !data?.data?.result` — cek satu tingkat lebih
     // dibanding plugin primbon lain.
     let Some(body) = resp.json() else {
-        return Reply::text("❌ *ɢᴀɢᴀʟ*\n\n> Gagal meramal").with_reaction("❌");
+        return Reply::text(ctx.tr("plugins.ramalanjodoh.kf4dcef316b").to_string()).with_reaction("❌");
     };
     let Some(data) = body.get("data").filter(|v| truthy(v)) else {
-        return Reply::text("❌ *ɢᴀɢᴀʟ*\n\n> Gagal meramal").with_reaction("❌");
+        return Reply::text(ctx.tr("plugins.ramalanjodoh.kf4dcef316b").to_string()).with_reaction("❌");
     };
     if !body.get("status").is_some_and(truthy) || !data.get("result").is_some_and(truthy) {
-        return Reply::text("❌ *ɢᴀɢᴀʟ*\n\n> Gagal meramal").with_reaction("❌");
+        return Reply::text(ctx.tr("plugins.ramalanjodoh.kf4dcef316b").to_string()).with_reaction("❌");
     }
 
     Reply::text(render(data)).with_reaction("✅")

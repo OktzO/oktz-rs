@@ -156,10 +156,7 @@ pub fn stalkml(ctx: Ctx) -> Reply {
     let (user_id, server_id) = parse_input(text);
     if user_id.is_empty() || server_id.is_empty() {
         // `${m.prefix}stalkml...` — jangan hardcode `.`.
-        return Reply::text(format!(
-            "❌ *FORMAT SALAH*\n\nPastikan kamu memasukkan ID dan Server yang lengkap.\nContoh: `{}stalkml 1264042367 | 15139`",
-            ctx.prefix
-        )).with_reaction("❌");
+        return Reply::text(ctx.tr_fill("plugins.stalkml.kc2bf0e224c", &[("p0", &format!("{}", ctx.prefix))])).with_reaction("❌");
     }
 
     let url = format!("https://api.isan.eu.org/nickname/ml?id={user_id}&server={server_id}");
@@ -179,17 +176,11 @@ pub fn stalkml(ctx: Ctx) -> Reply {
     {
         let region = get_region(&server_id);
         let nama = json.get("name").and_then(Value::as_str).unwrap_or("-");
-        let caption = format!(
-            "🎮 *MOBILE LEGENDS STALKER* 🎮\n\nPencarian berhasil! Berikut adalah detail akun yang kamu lacak:\n\n👤 *Nickname:* {nama}\n🆔 *User ID:* {uid}\n🌐 *Server ID:* {sid}\n🗺️ *Region:* {region}",
-            nama = nama,
-            uid = user_id,
-            sid = server_id,
-            region = region
-        );
+        let caption = ctx.tr_fill("plugins.stalkml.k10a74d454e", &[("p0", &format!("{}", nama)), ("p1", &format!("{}", user_id)), ("p2", &format!("{}", server_id)), ("p3", &format!("{}", region))]);
         Reply::text(caption).with_reaction("✅")
     } else {
         Reply::text(
-            format!("❌ *AKUN TIDAK DITEMUKAN*\n\nMaaf, sistem tidak dapat menemukan akun dengan ID *{user_id}* dan Server *{server_id}*. Pastikan ID dan Server sudah diketik dengan benar.")
+            ctx.tr_fill("plugins.stalkml.kf27118e2f5", &[("p0", &format!("{}", user_id)), ("p1", &format!("{}", server_id))])
         ).with_reaction("❌")
     }
 }

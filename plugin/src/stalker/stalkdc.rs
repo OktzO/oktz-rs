@@ -230,7 +230,7 @@ fn solve_recaptcha(ctx: &Ctx) -> Result<(String, String), String> {
 
 /// `lookupUser(discordId, token)`.
 fn lookup_user(ctx: &Ctx, id: &str, token: &str) -> Result<Value, String> {
-    let call = HttpCall::post(format!("{BASE}/api/user/lookup"))
+    let call = HttpCall::post(ctx.tr_fill("plugins.stalkdc.kdd4944bd04", &[("p0", &format!("{}", BASE))]))
         .header(
             "content-type",
             "application/x-www-form-urlencoded; charset=UTF-8",
@@ -247,7 +247,7 @@ fn lookup_user(ctx: &Ctx, id: &str, token: &str) -> Result<Value, String> {
     // `typeof res.data !== 'object'` → lempar.
     match r.json() {
         Some(v) if v.is_object() => Ok(v),
-        _ => Err(format!("Response bukan JSON (HTTP {})", r.status)),
+        _ => Err(ctx.tr_fill("plugins.stalkdc.k8193f8c9c7", &[("p0", &format!("{}", r.status))])),
     }
 }
 
@@ -323,15 +323,7 @@ fn caption_sukses(d: &Value) -> String {
 pub fn stalkdc(ctx: Ctx) -> Reply {
     let text = ctx.text.trim();
     if text.is_empty() {
-        return Reply::text(format!(
-            "👾 *DISCORD STALKER* 👾\n\n\
-             Fitur ini membantumu untuk melacak profil pengguna Discord hanya dari ID-nya saja!\n\n\
-             *CARA PENGGUNAAN:*\n\
-             - Ketik `{}stalkdc <ID Discord>`\n\
-             - Contoh: `{}stalkdc 1280009524941426700`\n\n\
-             _Pastikan kamu memasukkan ID berbentuk angka (bukan username ya!)._",
-            ctx.prefix, ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.stalkdc.kf8af8857af", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.prefix))]));
     }
 
     let discord_id: String = text.chars().filter(char::is_ascii_digit).collect();
@@ -357,9 +349,7 @@ pub fn stalkdc(ctx: Ctx) -> Reply {
             .filter(|m| crate::common::js_truthy(Some(m)))
             .map(|m| teks_js(Some(m)))
             .unwrap_or_else(|| "-".to_string());
-        return Reply::text(format!(
-            "❌ *AKUN TIDAK DITEMUKAN*\n\nSistem gagal menemukan akun dengan ID *{discord_id}*. Mungkin ID tersebut salah atau akun telah dihapus.\n\n_Pesan error: {pesan}_"
-        ))
+        return Reply::text(ctx.tr_fill("plugins.stalkdc.kba971c6275", &[("p0", &format!("{}", discord_id)), ("p1", &format!("{}", pesan))]))
         .with_reaction("❌");
     }
 

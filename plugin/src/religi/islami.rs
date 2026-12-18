@@ -170,14 +170,10 @@ pub fn islami(ctx: Ctx) -> Reply {
     // Dua guard versi awal (`!text`) yang tidak butuh jaringan, jadi dicek lebih dulu.
     match command.as_str() {
         "surah" if text.is_empty() => {
-            return Reply::text(format!(
-                "⚠️ Ketik nomor surahnya!\nContoh: `{prefix}surah 1` buat ambil ayat-ayat dari Al-Fatihah"
-            ));
+            return Reply::text(ctx.tr_fill("plugins.islami.kaac6319494", &[("p0", &format!("{}", prefix))]));
         }
         "gislam" if text.is_empty() => {
-            return Reply::text(format!(
-                "❓ Mau cari artikel tentang apa?\nContoh: `{prefix}gislam puasa`"
-            ));
+            return Reply::text(ctx.tr_fill("plugins.islami.k6c57efc744", &[("p0", &format!("{}", prefix))]));
         }
         // Tanpa `default` di switch versi awal: command lain tidak membalas apa pun.
         "asmaulhusna" | "niatsholat" | "niatshalat" | "surah" | "doa" | "berdoa" | "gislam" => {}

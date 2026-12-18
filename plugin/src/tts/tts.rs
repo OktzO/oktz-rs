@@ -22,18 +22,13 @@ pub fn tts(ctx: Ctx) -> Reply {
     let text = ctx.text.trim();
 
     if text.is_empty() {
-        return Reply::text(format!(
-            "🎤 *Google TTS*\n\nGunakan:\n{prefix}tts halo dunia",
-            prefix = ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.tts.k75858e41c0", &[("p0", &format!("{}", ctx.prefix))]));
     }
 
     // versi awal: `fotoApi.nexray.geminiTts(text)` → `t.result` (URL audio), lalu
     // `sock.sendMessage({ audio: { url: t.result }, mimetype: "audio/mpeg" })`.
     // Tidak ada fungsi TTS di konteks Rust.
-    Reply::text(format!(
-        "🎤 *Google TTS*\n\nTeks diterima: *{text}*\nSintesis suara belum tersedia di konteks Rust."
-    ))
+    Reply::text(ctx.tr_fill("plugins.tts.k1a53b8788a", &[("p0", &format!("{}", text))]))
     .with_reaction("✅")
 }
 

@@ -108,14 +108,14 @@ pub fn audioquran(ctx: Ctx) -> Reply {
 
     if mode == "audio" {
         if ctx.args.len() < 3 {
-            return Reply::text("❌ Format salah! Contoh: `.audio-quran audio sudais 1`");
+            return Reply::text(ctx.tr("plugins.audioquran.k19d0503e64").to_string());
         }
         let surah_id_str = ctx.args.last().unwrap();
         let Ok(surah_id) = surah_id_str.parse::<i64>() else {
-            return Reply::text("❌ Format salah! Contoh: `.audio-quran audio sudais 1`");
+            return Reply::text(ctx.tr("plugins.audioquran.k19d0503e64").to_string());
         };
         if !(1..=114).contains(&surah_id) {
-            return Reply::text("❌ Surah harus antara 1-114.");
+            return Reply::text(ctx.tr("plugins.audioquran.kce1748fd5a").to_string());
         }
         let reciter_query = ctx.args[1..ctx.args.len() - 1]
             .join(" ")
@@ -133,7 +133,7 @@ pub fn audioquran(ctx: Ctx) -> Reply {
                 .get("Error")
                 .and_then(Value::as_str)
                 .unwrap_or("kesalahan");
-            return Reply::text(format!("❌ {error}"));
+            return Reply::text(ctx.tr_fill("plugins.audioquran.k64cf4e3ad0", &[("p0", &format!("{}", error))]));
         }
 
         let r = res.get("Result").unwrap();
@@ -153,13 +153,7 @@ pub fn audioquran(ctx: Ctx) -> Reply {
             })
             .unwrap_or("-");
 
-        let caption = format!(
-            "🕌 *AUDIO QURAN*\n\n\
-             *Qari:* {reciter_name}\n\
-             *Moshaf:* {moshaf_name}\n\
-             *Surah:* ke-{surah_id}\n\n\
-             > Sedang mengirim audio...",
-        );
+        let caption = ctx.tr_fill("plugins.audioquran.k3c59b0fb43", &[("p0", &format!("{}", reciter_name)), ("p1", &format!("{}", moshaf_name)), ("p2", &format!("{}", surah_id))]);
 
         Reply::sequence(vec![
             Reply::text(caption),
@@ -177,13 +171,13 @@ pub fn audioquran(ctx: Ctx) -> Reply {
                 .get("Error")
                 .and_then(Value::as_str)
                 .unwrap_or("kesalahan");
-            return Reply::text(format!("❌ {error}"));
+            return Reply::text(ctx.tr_fill("plugins.audioquran.k64cf4e3ad0", &[("p0", &format!("{}", error))]));
         }
 
         let r = res.get("Result").unwrap();
         let message = r.get("message").and_then(Value::as_str).unwrap_or("");
 
-        let mut txt = format!("🕌 *{message}*\n\n");
+        let mut txt = ctx.tr_fill("plugins.audioquran.k89917699ab", &[("p0", &format!("{}", message))]);
 
         if mode == "reciters" {
             let reciters = r
@@ -234,12 +228,10 @@ pub fn audioquran(ctx: Ctx) -> Reply {
                 let id = rd.get("id").and_then(Value::as_i64).unwrap_or(0);
                 let name = rd.get("name").and_then(Value::as_str).unwrap_or("-");
                 let url = rd.get("url").and_then(Value::as_str).unwrap_or("-");
-                txt.push_str(&format!("- #{id} *{name}*\n  Link: {url}\n"));
+                txt.push_str(&ctx.tr_fill("plugins.audioquran.k8ddf29e0e1", &[("p0", &format!("{}", id)), ("p1", &format!("{}", name)), ("p2", &format!("{}", url))]));
             }
         } else {
-            return Reply::text(format!(
-                "❌ Mode \"{mode}\" tidak dikenal. Pakai: reciters | suwar | riwayat | radios | audio"
-            ));
+            return Reply::text(ctx.tr_fill("plugins.audioquran.k5e29759609", &[("p0", &format!("{}", mode))]));
         }
 
         Reply::text(txt)
@@ -397,7 +389,7 @@ fn mp3quran(ctx: &Ctx, input: &Value) -> Result<Value, String> {
             return Ok(serde_json::json!({
                 "Status": false,
                 "Code": 404,
-                "Error": format!("Qari \"{}\" gak ketemu. Suggestion terdekat: {}. Atau mode \"reciters\" buat list lengkap.", reciter_query, suggestions.join(", "))
+                "Error": ctx.tr_fill("plugins.audioquran.ka2162c5e31", &[("p0", &format!("{}", reciter_query)), ("p1", &format!("{}", suggestions.join(", ")))])
             }));
         }
 
@@ -438,7 +430,7 @@ fn mp3quran(ctx: &Ctx, input: &Value) -> Result<Value, String> {
             return Ok(serde_json::json!({
                 "Status": false,
                 "Code": 404,
-                "Error": format!("Qari ketemu ({match_count}× match) tapi surah {surah_id} gak tersedia di moshaf-nya.")
+                "Error": ctx.tr_fill("plugins.audioquran.kcc95f32a4e", &[("p0", &format!("{}", match_count)), ("p1", &format!("{}", surah_id))])
             }));
         }
 
@@ -451,7 +443,7 @@ fn mp3quran(ctx: &Ctx, input: &Value) -> Result<Value, String> {
             "Status": true,
             "Code": 200,
             "Result": {
-                "message": format!("🎵 {} audio surah {surah_id} dari {} qari match \"{reciter_query}\"", audios.len(), matches.len()),
+                "message": ctx.tr_fill("plugins.audioquran.k0ec8c0e611", &[("p0", &format!("{}", audios.len())), ("p1", &format!("{}", surah_id)), ("p2", &format!("{}", matches.len())), ("p3", &format!("{}", reciter_query))]),
                 "matchCount": matches.len(),
                 "audioCount": audios.len(),
                 "firstAudio": first_audio,
@@ -462,7 +454,7 @@ fn mp3quran(ctx: &Ctx, input: &Value) -> Result<Value, String> {
         Ok(serde_json::json!({
             "Status": false,
             "Code": 400,
-            "Error": format!("Unknown mode \"{mode}\". Pakai: reciters | suwar | riwayat | radios | audio")
+            "Error": ctx.tr_fill("plugins.audioquran.k4472196d43", &[("p0", &format!("{}", mode))])
         }))
     }
 }

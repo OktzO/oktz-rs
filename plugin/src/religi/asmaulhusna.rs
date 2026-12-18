@@ -774,7 +774,7 @@ pub fn asmaulhusna(ctx: Ctx) -> Reply {
         // gagal parse. `.parse()` diasumsikan berhasil setelah dicek digits.
         let index: u32 = query.parse().unwrap_or(0);
         if !(1..=99).contains(&index) {
-            return Reply::text("❌ Nomor harus antara 1-99!");
+            return Reply::text(ctx.tr("plugins.asmaulhusna.k70df412078").to_string());
         }
         asmaul_by_index(index)
     } else if query.to_lowercase() == "all" || query.to_lowercase() == "semua" {
@@ -785,6 +785,6 @@ pub fn asmaulhusna(ctx: Ctx) -> Reply {
 
     match name {
         Some(n) => Reply::text(render_asmaul(&n)),
-        None => Reply::text("❌ Nama tidak ditemukan!\n_Coba nomor 1-99 atau nama latin_"),
+        None => Reply::text(ctx.tr("plugins.asmaulhusna.k6710444925").to_string()),
     }
 }

@@ -1,1 +1,24 @@
-{}
+{
+  "plugins.discordstalk.k9a7734a0bc": "❌ User ID *{p0}* not found",
+  "plugins.discordstalk.kc2f5c0c487": "❌ User ID must be a number. Example: 297574907510784000",
+  "plugins.genshinstalk.kdab25300b0": "How about it, are the stats good or not? Let's show off to your friends! 🚀",
+  "plugins.genshinstalk.k660bcb5e0f": "🏆 *ACHIEVEMENTS*\n",
+  "plugins.genshinstalk.kcf1e39826d": "- World Level (WL): {p0}\n",
+  "plugins.genshinstalk.k0bcb4cebf6": "👤 *PLAYER INFO*\n",
+  "plugins.genshinstalk.ke75d2bd3d9": "Hello Travelers! Here is the account information for UID *{p0}*:\\n\\n",
+  "plugins.genshinstalk.k30fb97484d": "🌟 *GENSHIN IMPACT STALK* 🌟\n\n",
+  "plugins.genshinstalk.kbd6d980678": "⚠️ *Search Failed!*\n\nUID *{p0}* not found or profile is private. Make sure the UID you enter is correct.",
+  "plugins.genshinstalk.kb2e42ded1d": "😔 *There was a problem in our system.*\n\nThe system failed to pull data from the Genshin Impact server. Please try again in a few moments.",
+  "plugins.igstalk.kf488735cf2": "❌ Account *@{p0}* not found",
+  "plugins.robloxplayer.k40ffa613a7": "❌ Failed to search for Roblox players.",
+  "plugins.stalkdc.kba971c6275": "❌ *ACCOUNT NOT FOUND*\n\nThe system failed to find an account with ID *{p0}*. Maybe the ID is wrong or the account has been deleted.\n\n_Error message: {p1}_",
+  "plugins.stalkdc.kf8af8857af": "👾 *DISCORD STALKER* 👾\n\nThis feature helps you to track Discord user profiles from their ID only!\n\n*HOW TO USE:*\n- Type `{p0}stalkdc <ID Discord>`\n- Example: `{p1}stalkdc 1280009524941426700`\n\n_Make sure you enter your ID in the form of a number (not your username!)._",
+  "plugins.stalkdc.k8193f8c9c7": "Response is not JSON (HTTP {p0})",
+  "plugins.stalkdc.kdd4944bd04": "{p0}/api/user/lookup",
+  "plugins.stalkml.kf27118e2f5": "❌ *ACCOUNT NOT FOUND*\n\nSorry, the system cannot find the account with ID *{p0}* and Server *{p1}*. Make sure the ID and Server have been typed correctly.",
+  "plugins.stalkml.k10a74d454e": "🎮 *MOBILE LEGENDS STALKER* 🎮\n\nSearch successful! Here are the details of the account you are tracking:\n\n👤 *Nickname:* {p0}\n🆔 *User ID:* {p1}\n🌐 *Server ID:* {p2}\n🗺️ *Region:* {p3}",
+  "plugins.stalkml.kc2bf0e224c": "❌ *WRONG FORMAT*\n\nMake sure you enter the complete ID and Server.\nExample: `{p0}stalkml 1264042367 | 15139`",
+  "plugins.wastalk.k3f63e366dd": "❌ Failed to stalk user.",
+  "plugins.wastalk.k8b9034a52c": "❌ User not exists on WhatsApp",
+  "plugins.ytstalk.k2b4636058a": "❌ Channel *{p0}* not found"
+}

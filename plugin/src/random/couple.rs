@@ -26,7 +26,7 @@ use serde_json::Value;
 )]
 pub fn couple(ctx: Ctx) -> Reply {
     let Ok(res) = ctx.http.get("https://api.deline.web.id/random/ppcouple") else {
-        return Reply::text("❌ Gagal mengambil gambar couple").with_reaction("❌");
+        return Reply::text(ctx.tr("plugins.ppcouple.kbde70a041a").to_string()).with_reaction("❌");
     };
     let data = res.json().unwrap_or(Value::Null);
     let result = data.get("result");
@@ -40,7 +40,7 @@ pub fn couple(ctx: Ctx) -> Reply {
         .unwrap_or("");
 
     if cowo.is_empty() || cewe.is_empty() {
-        return Reply::text("❌ Gagal mengambil gambar couple").with_reaction("❌");
+        return Reply::text(ctx.tr("plugins.ppcouple.kbde70a041a").to_string()).with_reaction("❌");
     }
 
     Reply::sequence(vec![

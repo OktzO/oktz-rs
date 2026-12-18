@@ -250,10 +250,10 @@ pub fn wastalk(ctx: Ctx) -> Reply {
         Ok(list) => {
             let ada = list.first().is_some_and(|a| a.ada);
             if !ada {
-                return Reply::text("❌ User not exists on WhatsApp");
+                return Reply::text(ctx.tr("plugins.wastalk.k8b9034a52c").to_string());
             }
         }
-        Err(_) => return Reply::text("❌ Failed to stalk user."),
+        Err(_) => return Reply::text(ctx.tr("plugins.wastalk.k3f63e366dd").to_string()),
     }
 
     // Foto profil — gagal/None → URL cadangan.

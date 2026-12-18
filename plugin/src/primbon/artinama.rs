@@ -57,32 +57,24 @@ pub(crate) fn payload(body: &Value) -> Option<&Value> {
 pub fn artinama(ctx: Ctx) -> Reply {
     let nama = ctx.args.join(" ");
     if nama.is_empty() {
-        return Reply::text(format!(
-            "📛 *ᴀʀᴛɪ ɴᴀᴍᴀ*\n\n> Masukkan nama\n\n`Contoh: {}artinama putu`",
-            ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.artinama.k1054787719", &[("p0", &format!("{}", ctx.prefix))]));
     }
 
-    let url = format!("{ENDPOINT}?nama={}", encode_uri_component(&nama));
+    let url = ctx.tr_fill("plugins.artinama.kcb68a18d1d", &[("p0", &format!("{}", ENDPOINT)), ("p1", &format!("{}", encode_uri_component(&nama)))]);
     let error = crate::common::error_template(&ctx);
 
     let Ok(resp) = ctx.http.get(&url) else {
         return Reply::text(error).with_reaction("☢");
     };
     let Some(body) = resp.json() else {
-        return Reply::text("❌ *ɢᴀɢᴀʟ*\n\n> Tidak dapat menganalisa nama").with_reaction("❌");
+        return Reply::text(ctx.tr("plugins.artinama.k24a9e0afab").to_string()).with_reaction("❌");
     };
 
     let Some(result) = payload(&body) else {
-        return Reply::text("❌ *ɢᴀɢᴀʟ*\n\n> Tidak dapat menganalisa nama").with_reaction("❌");
+        return Reply::text(ctx.tr("plugins.artinama.k24a9e0afab").to_string()).with_reaction("❌");
     };
 
-    Reply::text(format!(
-        "📛 *ᴀʀᴛɪ ɴᴀᴍᴀ*\n\n> Nama: *{}*\n\n{}\n\n> _{}_",
-        display(result.get("nama")),
-        display(result.get("arti")),
-        display(result.get("catatan")),
-    ))
+    Reply::text(ctx.tr_fill("plugins.artinama.k0b49887b4c", &[("p0", &format!("{}", display(result.get("nama")))), ("p1", &format!("{}", display(result.get("arti")))), ("p2", &format!("{}", display(result.get("catatan"))))]))
     .with_reaction("✅")
 }
 

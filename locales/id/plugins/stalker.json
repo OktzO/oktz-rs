@@ -1,1 +1,24 @@
-{}
+{
+  "plugins.discordstalk.k9a7734a0bc": "❌ User ID *{p0}* tidak ditemukan",
+  "plugins.discordstalk.kc2f5c0c487": "❌ User ID harus berupa angka. Contoh: 297574907510784000",
+  "plugins.genshinstalk.kdab25300b0": "Gimana, statnya bagus nggak? Pamerin ke teman-temanmu yuk! 🚀",
+  "plugins.genshinstalk.k660bcb5e0f": "🏆 *PENCAPAIAN*\n",
+  "plugins.genshinstalk.kcf1e39826d": "  - World Level (WL): {p0}\n",
+  "plugins.genshinstalk.k0bcb4cebf6": "👤 *INFO PEMAIN*\n",
+  "plugins.genshinstalk.ke75d2bd3d9": "Halo Traveler! Ini dia informasi akun untuk UID *{p0}*:\\n\\n",
+  "plugins.genshinstalk.k30fb97484d": "🌟 *GENSHIN IMPACT STALK* 🌟\n\n",
+  "plugins.genshinstalk.kbd6d980678": "⚠️ *Pencarian Gagal!*\n\nUID *{p0}* tidak ditemukan atau profilnya diprivat. Pastikan UID yang kamu masukkan sudah benar ya.",
+  "plugins.genshinstalk.kb2e42ded1d": "😔 *Terjadi masalah di sistem kami.*\n\nSistem gagal menarik data dari server Genshin Impact. Silakan coba beberapa saat lagi ya.",
+  "plugins.igstalk.kf488735cf2": "❌ Akun *@{p0}* tidak ditemukan",
+  "plugins.robloxplayer.k40ffa613a7": "❌ Gagal mencari player Roblox.",
+  "plugins.stalkdc.kba971c6275": "❌ *AKUN TIDAK DITEMUKAN*\n\nSistem gagal menemukan akun dengan ID *{p0}*. Mungkin ID tersebut salah atau akun telah dihapus.\n\n_Pesan error: {p1}_",
+  "plugins.stalkdc.kf8af8857af": "👾 *DISCORD STALKER* 👾\n\nFitur ini membantumu untuk melacak profil pengguna Discord hanya dari ID-nya saja!\n\n*CARA PENGGUNAAN:*\n- Ketik `{p0}stalkdc <ID Discord>`\n- Contoh: `{p1}stalkdc 1280009524941426700`\n\n_Pastikan kamu memasukkan ID berbentuk angka (bukan username ya!)._",
+  "plugins.stalkdc.k8193f8c9c7": "Response bukan JSON (HTTP {p0})",
+  "plugins.stalkdc.kdd4944bd04": "{p0}/api/user/lookup",
+  "plugins.stalkml.kf27118e2f5": "❌ *AKUN TIDAK DITEMUKAN*\n\nMaaf, sistem tidak dapat menemukan akun dengan ID *{p0}* dan Server *{p1}*. Pastikan ID dan Server sudah diketik dengan benar.",
+  "plugins.stalkml.k10a74d454e": "🎮 *MOBILE LEGENDS STALKER* 🎮\n\nPencarian berhasil! Berikut adalah detail akun yang kamu lacak:\n\n👤 *Nickname:* {p0}\n🆔 *User ID:* {p1}\n🌐 *Server ID:* {p2}\n🗺️ *Region:* {p3}",
+  "plugins.stalkml.kc2bf0e224c": "❌ *FORMAT SALAH*\n\nPastikan kamu memasukkan ID dan Server yang lengkap.\nContoh: `{p0}stalkml 1264042367 | 15139`",
+  "plugins.wastalk.k3f63e366dd": "❌ Failed to stalk user.",
+  "plugins.wastalk.k8b9034a52c": "❌ User not exists on WhatsApp",
+  "plugins.ytstalk.k2b4636058a": "❌ Channel *{p0}* tidak ditemukan"
+}

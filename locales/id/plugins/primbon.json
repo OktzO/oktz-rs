@@ -1,1 +1,20 @@
-{}
+{
+  "plugins.artinama.k0b49887b4c": "📛 *ᴀʀᴛɪ ɴᴀᴍᴀ*\n\n> Nama: *{p0}*\n\n{p1}\n\n> _{p2}_",
+  "plugins.artinama.k24a9e0afab": "❌ *ɢᴀɢᴀʟ*\n\n> Tidak dapat menganalisa nama",
+  "plugins.artinama.kcb68a18d1d": "{p0}?nama={p1}",
+  "plugins.artinama.k1054787719": "📛 *ᴀʀᴛɪ ɴᴀᴍᴀ*\n\n> Masukkan nama\n\n`Contoh: {p0}artinama putu`",
+  "plugins.kecocokannamapasangan.k5994037951": "❌ *ɢᴀɢᴀʟ*\n\n> Gagal menganalisa",
+  "plugins.kecocokannamapasangan.kd1517f8eaf": "💕 *ᴋᴇᴄᴏᴄᴏᴋᴀɴ ɴᴀᴍᴀ*\n\n> Format: nama1 nama2\n\n`Contoh: {p0}kecocokannamapasangan putu keyla`",
+  "plugins.nomerhoki.ka215196c85": "❌ *ɢᴀɢᴀʟ*\n\n> Gagal menganalisa nomor",
+  "plugins.nomerhoki.kc78c809174": "{p0}?phoneNumber={p1}",
+  "plugins.nomerhoki.k41c0abe055": "🍀 *ɴᴏᴍᴏʀ ʜᴏᴋɪ*\n\n> Masukkan nomor HP\n\n`Contoh: {p0}nomerhoki 6281234567890`",
+  "plugins.potensipenyakit.k5994037951": "❌ *ɢᴀɢᴀʟ*\n\n> Gagal menganalisa",
+  "plugins.potensipenyakit.kc2672ecaf8": "🏥 *ᴘᴏᴛᴇɴsɪ ᴘᴇɴʏᴀᴋɪᴛ*\n\n> Format: tgl bln thn\n\n`Contoh: {p0}potensipenyakit 12 05 1998`",
+  "plugins.ramalanjodoh.kf4dcef316b": "❌ *ɢᴀɢᴀʟ*\n\n> Gagal meramal",
+  "plugins.ramalanjodoh.kd1b4d1057e": "💑 *ʀᴀᴍᴀʟᴀɴ ᴊᴏᴅᴏʜ*\n\n> Format:\nrama1 tgl1 bln1 thn1 nama2 tgl2 bln2 thn2\n\n`Contoh:\n{p0}ramalanjodoh putu 16 11 2007 keyla 1 1 2008`",
+  "plugins.sifatusahabisnis.k5994037951": "❌ *ɢᴀɢᴀʟ*\n\n> Gagal menganalisa",
+  "plugins.sifatusahabisnis.kf7e524dc37": "💼 *sɪꜰᴀᴛ ᴜsᴀʜᴀ/ʙɪsɴɪs*\n\n> Format: tgl bln thn\n\n`Contoh: {p0}sifatusahabisnis 1 1 2000`",
+  "plugins.tafsirmimpi.k3ebec68557": "❌ *ɢᴀɢᴀʟ*\n\n> Tidak ditemukan tafsir untuk: {p0}",
+  "plugins.tafsirmimpi.k2847e05550": "🌙 *ᴛᴀꜰsɪʀ ᴍɪᴍᴘɪ*\n\n> Masukkan kata kunci mimpi\n\n`Contoh: {p0}tafsirmimpi bertemu`",
+  "plugins.zodiak.kc77c309cdd": "❌ *ɢᴀɢᴀʟ*\n\n> Gagal mendapatkan ramalan"
+}

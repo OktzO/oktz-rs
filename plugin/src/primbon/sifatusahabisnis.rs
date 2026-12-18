@@ -35,11 +35,7 @@ fn render(r: &Value) -> String {
 )]
 pub fn sifatusahabisnis(ctx: Ctx) -> Reply {
     if ctx.args.len() < 3 {
-        return Reply::text(format!(
-            "💼 *sɪꜰᴀᴛ ᴜsᴀʜᴀ/ʙɪsɴɪs*\n\n> Format: tgl bln thn\n\n\
-             `Contoh: {}sifatusahabisnis 1 1 2000`",
-            ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.sifatusahabisnis.kf7e524dc37", &[("p0", &format!("{}", ctx.prefix))]));
     }
     let tgl = &ctx.args[0];
     let bln = &ctx.args[1];
@@ -51,7 +47,7 @@ pub fn sifatusahabisnis(ctx: Ctx) -> Reply {
     };
     let body = resp.json();
     let Some(r) = body.as_ref().and_then(payload) else {
-        return Reply::text("❌ *ɢᴀɢᴀʟ*\n\n> Gagal menganalisa").with_reaction("❌");
+        return Reply::text(ctx.tr("plugins.sifatusahabisnis.k5994037951").to_string()).with_reaction("❌");
     };
 
     Reply::text(render(r)).with_reaction("✅")

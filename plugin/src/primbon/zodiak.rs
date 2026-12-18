@@ -77,7 +77,7 @@ pub fn zodiak(ctx: Ctx) -> Reply {
     };
 
     let url = format!("{ENDPOINT}?zodiak={zodiac}");
-    let gagal = Reply::text("❌ *ɢᴀɢᴀʟ*\n\n> Gagal mendapatkan ramalan").with_reaction("❌");
+    let gagal = Reply::text(ctx.tr("plugins.zodiak.kc77c309cdd").to_string()).with_reaction("❌");
     let Ok(resp) = ctx.http.get(&url) else {
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     };

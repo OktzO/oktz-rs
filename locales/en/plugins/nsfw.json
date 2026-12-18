@@ -1,1 +1,22 @@
-{}
+{
+  "plugins.leaks.k12014a2a63": "❌ *File not found*",
+  "plugins.leaks.k0447f96c13": "❌ *This post cannot be sent*",
+  "plugins.leaks.k99ecfde5ee": "{p0} {p1}",
+  "plugins.leaks.kc02c4dd6fd": "❌ *There are no posts on that page*",
+  "plugins.leaks.kd3adaeae21": "❌ *Creator not found:* {p0}",
+  "plugins.r34vid.k92b3b56847": "HTTP failed: {p0}",
+  "plugins.r34vid.k4af83495d5": "The URL should be the video page rule34video.com",
+  "plugins.r34search.kd44e5e112c": "Use: {p0}r34search <query>\nExample: {p1}r34search azur_lane\n{p2}r34search artist:sakimichan\n{p3}r34search character:asuka_langley_soryu\n{p4}r34search id:12345",
+  "plugins.r34search.ka6d34430f7": "Use: {p0}r34show <id>",
+  "plugins.r34search.k79d4e9ae06": "Found {p0} results for `{p1}`. Select one:",
+  "plugins.r34search.k73dcf9451f": "Results for: {p0}",
+  "plugins.r34search.kb6e8ebe879": "There are no safe results for `{p0}`.",
+  "plugins.r34search.k1a8938dfab": "Invalid query: {p0}",
+  "plugins.r34search.k9eab56c04d": "Post rule34.xxx #{p0} not found / unsafe.",
+  "plugins.r34search.k92b3b56847": "HTTP failed: {p0}",
+  "plugins.nsfw.k01ab5a4c6f": "🔞 *NSFW*\n\n> Status: *{p0}*\n\n> `.nsfw on/off`",
+  "plugins.nsfwdload.kfed0ea8de7": "🔞 *{p0}*",
+  "plugins.nsfwdload.k4930251d61": "The URL must be from {p0}. Send full video URL.",
+  "plugins.nsfwdload.k6df02695d1": "No result. Send video URL directly.",
+  "plugins.nsfwdload.k1172799a21": "Send URL or query.\n{p0}pornhub <url|query>\n{p1}xnxx <url>\n{p2}eporner <url>"
+}

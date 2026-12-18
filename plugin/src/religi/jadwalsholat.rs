@@ -124,32 +124,7 @@ pub fn jadwalsholat(ctx: Ctx) -> Reply {
         .unwrap_or("");
 
     let today = tanggal_lengkap(crate::common::now_ms());
-    let caption = format!(
-        "🕌 *ᴊᴀᴅᴡᴀʟ sʜᴏʟᴀᴛ*\n\
-         ╭┈┈⬡「 📍 *{lokasi}* 」\n\
-         ┃ 📅 {today}\n\
-         ┃ 🗺️ {daerah}\n\
-         ╰┈┈⬡\n\
-         ╭┈┈⬡「 ⏰ *ᴡᴀᴋᴛᴜ sʜᴏʟᴀᴛ* 」\n\
-         ┃ 🌙 ɪᴍsᴀᴋ: `{}`\n\
-         ┃ 🌅 sᴜʙᴜʜ: `{}`\n\
-         ┃ ☀️ ᴛᴇʀʙɪᴛ: `{}`\n\
-         ┃ 🌤️ ᴅʜᴜʜᴀ: `{}`\n\
-         ┃ 🌞 ᴅᴢᴜʜᴜʀ: `{}`\n\
-         ┃ 🌇 ᴀsʜᴀʀ: `{}`\n\
-         ┃ 🌆 ᴍᴀɢʜʀɪʙ: `{}`\n\
-         ┃ 🌃 ɪsʏᴀ: `{}`\n\
-         ╰┈┈⬡\n\
-         > _Sumber: myquran.com | Jangan lupa sholat ya! 🤲_",
-        waktu_val(jadwal, "imsak"),
-        waktu_val(jadwal, "subuh"),
-        waktu_val(jadwal, "terbit"),
-        waktu_val(jadwal, "dhuha"),
-        waktu_val(jadwal, "dzuhur"),
-        waktu_val(jadwal, "ashar"),
-        waktu_val(jadwal, "maghrib"),
-        waktu_val(jadwal, "isya")
-    );
+    let caption = ctx.tr_fill("plugins.jadwalsholat.k3607d4f3d2", &[("p0", &format!("{}", lokasi)), ("p1", &format!("{}", today)), ("p2", &format!("{}", daerah)), ("p3", &format!("{}", waktu_val(jadwal, "imsak"))), ("p4", &format!("{}", waktu_val(jadwal, "subuh"))), ("p5", &format!("{}", waktu_val(jadwal, "terbit"))), ("p6", &format!("{}", waktu_val(jadwal, "dhuha"))), ("p7", &format!("{}", waktu_val(jadwal, "dzuhur"))), ("p8", &format!("{}", waktu_val(jadwal, "ashar"))), ("p9", &format!("{}", waktu_val(jadwal, "maghrib"))), ("p10", &format!("{}", waktu_val(jadwal, "isya")))]);
 
     // Coba unduh audio adzan; kalau gagal, hanya kirim teks.
     let adzan_ok = ctx.http.get(ADZAN_URL).is_ok();

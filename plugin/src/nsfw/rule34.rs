@@ -111,11 +111,11 @@ pub fn r34vid(ctx: Ctx) -> Reply {
         ));
     };
     if !url_halaman_valid(arg) {
-        return Reply::text("URL harus halaman video rule34video.com").with_reaction("❌");
+        return Reply::text(ctx.tr("plugins.r34vid.k4af83495d5").to_string()).with_reaction("❌");
     }
     let res = match ctx.http.get(arg) {
         Ok(r) => r,
-        Err(e) => return galat(&ctx, &format!("HTTP gagal: {e:?}")),
+        Err(e) => return galat(&ctx, &ctx.tr_fill("plugins.r34vid.k92b3b56847", &[("p0", &format!("{:?}", e))])),
     };
     if res.status != 200 {
         return galat(&ctx, &format!("HTTP {}", res.status));

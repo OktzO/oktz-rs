@@ -1,1 +1,4 @@
-{}
+{
+  "plugins.tts.k1a53b8788a": "🎤 *Google TTS*\n\nTeks diterima: *{p0}*\nSintesis suara belum tersedia di konteks Rust.",
+  "plugins.tts.k75858e41c0": "🎤 *Google TTS*\n\nGunakan:\n{p0}tts halo dunia"
+}

@@ -38,7 +38,7 @@ pub fn genshinstalk(ctx: Ctx) -> Reply {
     let Ok(res) = ctx.http.call(
         &HttpCall::get(&url).header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"),
     ) else {
-        return Reply::text("😔 *Terjadi masalah di sistem kami.*\n\nSistem gagal menarik data dari server Genshin Impact. Silakan coba beberapa saat lagi ya.")
+        return Reply::text(ctx.tr("plugins.genshinstalk.kb2e42ded1d").to_string())
             .with_reaction("☢");
     };
 
@@ -46,9 +46,7 @@ pub fn genshinstalk(ctx: Ctx) -> Reply {
     if !crate::common::js_truthy(data.get("status"))
         || !crate::common::js_truthy(data.get("result"))
     {
-        return Reply::text(format!(
-            "⚠️ *Pencarian Gagal!*\n\nUID *{uid}* tidak ditemukan atau profilnya diprivat. Pastikan UID yang kamu masukkan sudah benar ya."
-        ))
+        return Reply::text(ctx.tr_fill("plugins.genshinstalk.kbd6d980678", &[("p0", &format!("{}", uid))]))
         .with_reaction("❌");
     }
 
@@ -92,17 +90,14 @@ pub fn genshinstalk(ctx: Ctx) -> Reply {
     let id_val = result.get("id").and_then(Value::as_str).unwrap_or(&uid);
 
     let mut caption = String::new();
-    caption.push_str("🌟 *GENSHIN IMPACT STALK* 🌟\n\n");
-    caption.push_str(&format!(
-        "Halo Traveler! Ini dia informasi akun untuk UID *{}*:\\n\\n",
-        id_val
-    ));
-    caption.push_str("👤 *INFO PEMAIN*\n");
+    caption.push_str(&*ctx.tr("plugins.genshinstalk.k30fb97484d"));
+    caption.push_str(&ctx.tr_fill("plugins.genshinstalk.ke75d2bd3d9", &[("p0", &format!("{}", id_val))]));
+    caption.push_str(&*ctx.tr("plugins.genshinstalk.k0bcb4cebf6"));
     caption.push_str(&format!("  - Nickname: *{}*\n", nickname));
     caption.push_str(&format!("  - Adventure Rank (AR): {}\n", level));
-    caption.push_str(&format!("  - World Level (WL): {}\n", world_level));
+    caption.push_str(&ctx.tr_fill("plugins.genshinstalk.kcf1e39826d", &[("p0", &format!("{}", world_level))]));
     caption.push_str(&format!("  - Signature: {}\n\n", signature));
-    caption.push_str("🏆 *PENCAPAIAN*\n");
+    caption.push_str(&*ctx.tr("plugins.genshinstalk.k660bcb5e0f"));
     caption.push_str(&format!("  - Total Achievement: {}\n", achievements));
     caption.push_str(&format!("  - Spiral Abyss: {}\n", spiral_abyss));
     if let Some(t) = theater {
@@ -112,7 +107,7 @@ pub fn genshinstalk(ctx: Ctx) -> Reply {
         caption.push_str(&format!("  - Stygian Onslaught: {}\n", s));
     }
     caption.push('\n');
-    caption.push_str("Gimana, statnya bagus nggak? Pamerin ke teman-temanmu yuk! 🚀");
+    caption.push_str(&*ctx.tr("plugins.genshinstalk.kdab25300b0"));
 
     if !image_url.is_empty() {
         Reply::image(MediaSource::url(image_url), caption).with_reaction("✅")

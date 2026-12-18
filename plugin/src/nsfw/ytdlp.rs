@@ -351,10 +351,7 @@ pub fn nsfwdload(ctx: Ctx) -> Reply {
     let arg = match ctx.args.first().map(|s| s.trim()) {
         Some(a) if !a.is_empty() => a,
         _ => {
-            return Reply::text(format!(
-                "Kirim URL atau query.\n{}pornhub <url|query>\n{}xnxx <url>\n{}eporner <url>",
-                ctx.prefix, ctx.prefix, ctx.prefix
-            ));
+            return Reply::text(ctx.tr_fill("plugins.nsfwdload.k1172799a21", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix))]));
         }
     };
     let url = match ctx.command.as_str() {
@@ -378,7 +375,7 @@ pub fn nsfwdload(ctx: Ctx) -> Reply {
                 .filter(|(judul, _)| terlarang(judul).is_none())
                 .collect();
             if hasil.is_empty() {
-                return Reply::text("Tidak ada hasil. Kirim URL video langsung.");
+                return Reply::text(ctx.tr("plugins.nsfwdload.k6df02695d1").to_string());
             }
             let daftar: String = hasil
                 .iter()
@@ -395,7 +392,7 @@ pub fn nsfwdload(ctx: Ctx) -> Reply {
                 "eporner" => "eporner.com",
                 _ => "pornhub.com",
             };
-            return Reply::text(format!("URL harus dari {domain}. Kirim URL video lengkap."))
+            return Reply::text(ctx.tr_fill("plugins.nsfwdload.k4930251d61", &[("p0", &format!("{}", domain))]))
                 .with_reaction("❌");
         }
     };
@@ -404,7 +401,7 @@ pub fn nsfwdload(ctx: Ctx) -> Reply {
             let caption = if judul.is_empty() {
                 "🔞".to_string()
             } else {
-                format!("🔞 *{judul}*")
+                ctx.tr_fill("plugins.nsfwdload.kfed0ea8de7", &[("p0", &format!("{}", judul))])
             };
             Reply::video(MediaSource::bytes(bytes), caption).with_reaction("✅")
         }

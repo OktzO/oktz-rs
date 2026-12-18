@@ -105,7 +105,7 @@ pub fn ytstalk(ctx: Ctx) -> Reply {
         .get("status")
         .is_some_and(crate::common::js_truthy_value);
     let Some(c) = body.get("data").filter(|v| status_ok && !v.is_null()) else {
-        return Reply::text(format!("❌ Channel *{username}* tidak ditemukan")).with_reaction("❌");
+        return Reply::text(ctx.tr_fill("plugins.ytstalk.k2b4636058a", &[("p0", &format!("{}", username))])).with_reaction("❌");
     };
 
     Reply::image(

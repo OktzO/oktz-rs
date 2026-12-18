@@ -104,7 +104,7 @@ pub fn discordstalk(ctx: Ctx) -> Reply {
     }
 
     if !user_id.bytes().all(|b| b.is_ascii_digit()) {
-        return Reply::text("❌ User ID harus berupa angka. Contoh: 297574907510784000");
+        return Reply::text(ctx.tr("plugins.discordstalk.kc2f5c0c487").to_string());
     }
 
     let api_key = ctx.config().api_keys.neoxr.clone();
@@ -120,7 +120,7 @@ pub fn discordstalk(ctx: Ctx) -> Reply {
         .get("data")
         .filter(|v| status_ok && crate::common::js_truthy_value(v))
     else {
-        return Reply::text(format!("❌ User ID *{user_id}* tidak ditemukan")).with_reaction("❌");
+        return Reply::text(ctx.tr_fill("plugins.discordstalk.k9a7734a0bc", &[("p0", &format!("{}", user_id))])).with_reaction("❌");
     };
 
     let caption_text = caption(d);
