@@ -44,16 +44,16 @@ pub(crate) fn render(ctx: &Ctx, target: &crate::common::UserTarget) -> String {
     let is_self = target.jid == ctx.sender;
     let koin_display = format_koin(int_field(ctx, "koin"));
 
-    let mut text = String::from("*〔 💰 KOIN INFO 〕*\n\n");
-    text.push_str(&format!("*〔 👤 User 〕* {}\n", target.name));
-    text.push_str(&format!("*〔 💰 Koin 〕* {koin_display}\n"));
-    text.push_str(&format!("*〔 💎 Status 〕* {}\n", status_of(ctx)));
+    let mut text = ctx.tr("plugins.koin.k490c3350ec").to_string();
+    text.push_str(&ctx.tr_fill("plugins.koin.ka06b8640b2", &[("p0", &format!("{}", target.name))]));
+    text.push_str(&ctx.tr_fill("plugins.koin.k1859c21a3e", &[("p0", &format!("{}", koin_display))]));
+    text.push_str(&ctx.tr_fill("plugins.koin.kbc62c9f7ac", &[("p0", &format!("{}", status_of(ctx)))]));
 
     if is_self {
-        text.push_str("\n*〔 🛒 SHOP 〕*\n");
-        text.push_str("• `.buyenergi <jml>` (1 = 100 koin)\n");
-        text.push_str("• `.buyfitur` (1 = 3000 koin)\n");
-        text.push_str("\n_🎮 Main game untuk dapat koin!_");
+        text.push_str(&*ctx.tr("plugins.koin.k18eca4b304"));
+        text.push_str(&*ctx.tr("plugins.koin.k38194fa504"));
+        text.push_str(&*ctx.tr("plugins.koin.k35b3d36c0e"));
+        text.push_str(&*ctx.tr("plugins.koin.ka0a73e1e13"));
     }
     text
 }

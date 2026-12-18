@@ -155,8 +155,8 @@ fn jadwal_line(existing: Option<&Value>) -> String {
 
 fn info(ctx: &Ctx) -> String {
     let existing = get_notif(ctx, SETTING_KEY);
-    let mut out = String::from("🍽️ *PENGINGAT MAKAN*\n\n");
-    out.push_str(&format!("📌 *Status:* {}\n", status_of(existing.as_ref())));
+    let mut out = ctx.tr("plugins.notifmakan.k6a6f546c94").to_string();
+    out.push_str(&ctx.tr_fill("plugins.notifmakan.kfbd8bfc2a1", &[("p0", &format!("{}", status_of(existing.as_ref())))]));
     out.push_str(&jadwal_line(existing.as_ref()));
     if let Some(menu) = existing
         .as_ref()
@@ -164,18 +164,9 @@ fn info(ctx: &Ctx) -> String {
         .filter(|v| crate::common::js_truthy_value(v))
         .and_then(Value::as_str)
     {
-        out.push_str(&format!("\n🍴 *Menu:* _{menu}_"));
+        out.push_str(&ctx.tr_fill("plugins.notifmakan.kf33fef630d", &[("p0", &format!("{}", menu))]));
     }
-    out.push_str(&format!(
-        "\n\n*📋 Cara Pakai:*\n\
-         > `{}notifmakan on 07.00,12.00,19.00`\n\
-         > `{}notifmakan on 07.00,12.00 Nasi Goreng`\n\
-         > `{}notifmakan edit 08.00,13.00`\n\
-         > `{}notifmakan off`\n\
-         \n> 💡 _Jam bisa pakai titik atau titik dua (07.00 / 07:00)_\n\
-         > 💡 _Bisa multiple jam, pisahkan pakai koma_",
-        ctx.prefix, ctx.prefix, ctx.prefix, ctx.prefix
-    ));
+    out.push_str(&ctx.tr_fill("plugins.notifmakan.k5d8938afca", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix)), ("p3", &format!("{}", ctx.prefix))]));
     out
 }
 
@@ -214,14 +205,10 @@ pub fn notifmakan(ctx: Ctx) -> Reply {
 
     if sub.as_deref() == Some("off") {
         let Some(mut entry) = existing else {
-            return Reply::text("❌ *Belum ada pengingat makan* yang aktif di chat ini");
+            return Reply::text(ctx.tr("plugins.notifmakan.kd4c4ee3592").to_string());
         };
         entry["enabled"] = serde_json::json!(false);
-        return Reply::text(format!(
-            "✅ *Pengingat makan dinonaktifkan* 🔕\n\n\
-             > Ketik `{}notifmakan on` untuk mengaktifkan kembali",
-            ctx.prefix
-        ))
+        return Reply::text(ctx.tr_fill("plugins.notifmakan.kfa9958b85f", &[("p0", &format!("{}", ctx.prefix))]))
         .with_mutation(put_notif(
             &ctx,
             SETTING_KEY,
@@ -269,17 +256,11 @@ pub fn notifmakan(ctx: Ctx) -> Reply {
     }
 
     if sub.as_deref() == Some("edit") && existing.is_none() {
-        return Reply::text(format!(
-            "❌ *Belum ada pengingat makan!*\n\n> Aktifkan dulu: `{}notifmakan on 07.00,12.00,19.00`",
-            ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.notifmakan.kcea1233aba", &[("p0", &format!("{}", ctx.prefix))]));
     }
 
     let Some(input) = jadwal_input else {
-        return Reply::text(format!(
-            "❌ *Masukkan jadwal makan!*\n\n> Contoh: `{}notifmakan on 07.00,12.00,19.00`",
-            ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.notifmakan.k53047f8af3", &[("p0", &format!("{}", ctx.prefix))]));
     };
 
     let jadwal = parse_jadwal(input);
@@ -318,7 +299,7 @@ pub fn notifmakan(ctx: Ctx) -> Reply {
         &menu,
     );
     if !is_edit {
-        reply.push_str("\n\n> 💡 _Notifikasi akan dikirim ke chat ini setiap hari_");
+        reply.push_str(&*ctx.tr("plugins.notifmakan.k0d56234296"));
     }
 
     Reply::text(reply).with_mutation(set_notif_makan(

@@ -44,18 +44,7 @@ pub fn infojadibot(ctx: Ctx) -> Reply {
     }
     teks.push_str(&format!("┃ Sesi   : *{}*\n", entri.len()));
     for i in &entri {
-        teks.push_str(&format!(
-            "┃\n┃ ╭┈┈⬡「 📱 *{}* 」\n\
-             ┃ ┃ Status : {} *{}*\n\
-             ┃ ┃ Aktif  : *{}*\n\
-             ┃ ┃ Scope  : `{}`\n\
-             ┃ ╰┈┈⬡\n",
-            i.number,
-            if i.online { "🟢" } else { "🔴" },
-            if i.online { "online" } else { "offline" },
-            crate::common::format_uptime_detik(i.uptime_secs),
-            i.scope
-        ));
+        teks.push_str(&ctx.tr_fill("plugins.infojadibot.msg_1", &[("p0", &format!("{}", i.number)), ("p1", &format!("{}", if i.online { "🟢" } else { "🔴" })), ("p2", &format!("{}", if i.online { "online" } else { "offline" })), ("p3", &format!("{}", crate::common::format_uptime_detik(i.uptime_secs))), ("p4", &format!("{}", i.scope))]));
     }
     teks.push_str("╰┈┈⬡");
     Reply::text(teks)

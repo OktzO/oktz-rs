@@ -222,7 +222,7 @@ pub fn listdaftar(ctx: Ctx) -> Reply {
     let mut terdaftar = user_terdaftar(&ctx);
 
     if terdaftar.is_empty() {
-        return Reply::text("❌ Belum ada user yang terdaftar!");
+        return Reply::text(ctx.tr("plugins.listdaftar.kfb08eb8e01").to_string());
     }
 
     if !opsi.search.is_empty() {
@@ -241,10 +241,7 @@ pub fn listdaftar(ctx: Ctx) -> Reply {
     }
 
     if terdaftar.is_empty() {
-        return Reply::text(format!(
-            "❌ Tidak ada user yang cocok dengan pencarian: *{}*",
-            opsi.search
-        ));
+        return Reply::text(ctx.tr_fill("plugins.listdaftar.ke74cdd146e", &[("p0", &format!("{}", opsi.search))]));
     }
 
     let total_halaman = terdaftar.len().div_ceil(PAGE_SIZE).max(1);
@@ -253,7 +250,7 @@ pub fn listdaftar(ctx: Ctx) -> Reply {
     let tampil = &terdaftar[mulai..(mulai + PAGE_SIZE).min(terdaftar.len())];
 
     let mut text = String::from("📋 *ᴅᴀꜰᴛᴀʀ ᴜsᴇʀ ᴛᴇʀᴅᴀꜰᴛᴀʀ*\n\n");
-    text.push_str(&format!("> Total hasil: *{}* user\n", terdaftar.len()));
+    text.push_str(&ctx.tr_fill("plugins.listdaftar.ka2e23f81a9", &[("p0", &format!("{}", terdaftar.len()))]));
     text.push_str(&format!("> Halaman: *{}/{}*\n", halaman, total_halaman));
     text.push_str(&format!(
         "> Urut: *{}*\n",
@@ -291,10 +288,7 @@ pub fn listdaftar(ctx: Ctx) -> Reply {
         } else {
             halaman + 1
         };
-        text.push_str(&format!(
-            "\n> Gunakan `{p}listdaftar page {berikut}` untuk halaman lain",
-            p = ctx.prefix
-        ));
+        text.push_str(&ctx.tr_fill("plugins.listdaftar.ka1f32ba89b", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", berikut))]));
     }
 
     // Reply::Text membawa mentions langsung — `with_mentions` hanya untuk kartu.

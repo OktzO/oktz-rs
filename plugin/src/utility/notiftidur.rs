@@ -83,24 +83,7 @@ fn jadwal_block(head: &str, heading: &str, jadwal: &[String], daily_note: bool) 
 
 fn info(ctx: &Ctx) -> String {
     let existing = get_notif(ctx, SETTING_KEY);
-    format!(
-        "🌙 *PENGINGAT TIDUR*\n\n\
-         📌 *Status:* {}\n\
-         {}\n\n\
-         *📋 Cara Pakai:*\n\
-         > `{}notiftidur on 22.00`\n\
-         > `{}notiftidur on 22.00,23.30`\n\
-         > `{}notiftidur edit 23.00`\n\
-         > `{}notiftidur off`\n\
-         \n> 💡 _Jam bisa pakai titik atau titik dua (22.00 / 22:00)_\n\
-         > 💡 _Bisa multiple jam, pisahkan pakai koma_",
-        status_of(existing.as_ref()),
-        jadwal_bold(existing.as_ref()),
-        ctx.prefix,
-        ctx.prefix,
-        ctx.prefix,
-        ctx.prefix
-    )
+    ctx.tr_fill("plugins.notiftidur.k58ae5a7fca", &[("p0", &format!("{}", status_of(existing.as_ref()))), ("p1", &format!("{}", jadwal_bold(existing.as_ref()))), ("p2", &format!("{}", ctx.prefix)), ("p3", &format!("{}", ctx.prefix)), ("p4", &format!("{}", ctx.prefix)), ("p5", &format!("{}", ctx.prefix))])
 }
 
 #[plugin(
@@ -125,14 +108,10 @@ pub fn notiftidur(ctx: Ctx) -> Reply {
 
     if sub.as_deref() == Some("off") {
         let Some(mut entry) = existing else {
-            return Reply::text("❌ *Belum ada pengingat tidur* yang aktif di chat ini");
+            return Reply::text(ctx.tr("plugins.notiftidur.ke9549a683e").to_string());
         };
         entry["enabled"] = serde_json::json!(false);
-        return Reply::text(format!(
-            "✅ *Pengingat tidur dinonaktifkan* 🔕\n\n\
-             > Ketik `{}notiftidur on` untuk mengaktifkan kembali",
-            ctx.prefix
-        ))
+        return Reply::text(ctx.tr_fill("plugins.notiftidur.k7d4813cd0e", &[("p0", &format!("{}", ctx.prefix))]))
         .with_mutation(put_notif(
             &ctx,
             SETTING_KEY,
@@ -144,19 +123,11 @@ pub fn notiftidur(ctx: Ctx) -> Reply {
     let bare = ctx.args.len() == 1;
     if sub.as_deref() == Some("on") && bare {
         if let Some(entry) = existing.clone().filter(|e| js_truthy(e.get("enabled"))) {
-            return Reply::text(format!(
-                "⚠️ *Pengingat tidur sudah aktif!*\n\n⏰ Jadwal: {} WIB\n\n\
-                 > Gunakan `{}notiftidur edit` untuk mengubah jadwal",
-                jadwal_inline(&entry),
-                ctx.prefix
-            ));
+            return Reply::text(ctx.tr_fill("plugins.notiftidur.kd6ec680f24", &[("p0", &format!("{}", jadwal_inline(&entry))), ("p1", &format!("{}", ctx.prefix))]));
         }
         if let Some(mut entry) = existing {
             entry["enabled"] = serde_json::json!(true);
-            let text = format!(
-                "✅ *Pengingat tidur diaktifkan kembali!* 🔔\n\n⏰ Jadwal: {} WIB",
-                jadwal_inline(&entry)
-            );
+            let text = ctx.tr_fill("plugins.notiftidur.k4f90d22194", &[("p0", &format!("{}", jadwal_inline(&entry)))]);
             return Reply::text(text).with_mutation(put_notif(
                 &ctx,
                 SETTING_KEY,
@@ -167,17 +138,11 @@ pub fn notiftidur(ctx: Ctx) -> Reply {
     }
 
     if sub.as_deref() == Some("edit") && existing.is_none() {
-        return Reply::text(format!(
-            "❌ *Belum ada pengingat tidur!*\n\n> Aktifkan dulu: `{}notiftidur on 22.00`",
-            ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.notiftidur.k8aea08b50e", &[("p0", &format!("{}", ctx.prefix))]));
     }
 
     let Some(input) = ctx.args.get(1).map(String::as_str) else {
-        return Reply::text(format!(
-            "❌ *Masukkan jadwal tidur!*\n\n> Contoh: `{}notiftidur on 22.00`",
-            ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.notiftidur.kdd0b377e0b", &[("p0", &format!("{}", ctx.prefix))]));
     };
 
     let jadwal = parse_jadwal(input);

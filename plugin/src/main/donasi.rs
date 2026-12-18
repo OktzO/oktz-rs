@@ -57,28 +57,27 @@ pub fn donasi(ctx: Ctx) -> Reply {
     let payments = &donasi.payment;
     let links = &donasi.links;
     let qris_url = &donasi.qris;
-    let benefits = if donasi.benefits.is_empty() {
-        vec![
-            "Mendukung development",
-            "Server lebih stabil",
-            "Fitur baru lebih cepat",
-            "Priority support",
+    let benefits: Vec<String> = if donasi.benefits.is_empty() {
+        [
+            "plugins.donasi.benefit_dev",
+            "plugins.donasi.benefit_stable",
+            "plugins.donasi.benefit_fast",
+            "plugins.donasi.benefit_priority",
         ]
+        .iter()
+        .map(|k| ctx.tr(k).to_string())
+        .collect()
     } else {
-        donasi
-            .benefits
-            .iter()
-            .map(|s| s.as_str())
-            .collect::<Vec<&str>>()
+        donasi.benefits.clone()
     };
 
-    let mut text = format!("DONASI KE OWNER {bot_name} 🙏\n");
+    let mut text = ctx.tr_fill("plugins.donasi.header", &[("bot", bot_name)]);
 
     if !payments.is_empty() || !links.is_empty() {
-        text.push_str("Pembayaran\n");
+        text.push_str(&ctx.tr("plugins.donasi.payment"));
         for pay in payments {
             let nama = nama_pay(&pay.name);
-            text.push_str(&format!("🏦 *{nama}*\n"));
+            text.push_str(&ctx.tr_fill("plugins.donasi.msg_1", &[("p0", &format!("{}", nama))]));
             text.push_str(&format!("◦ {} (a/n {})\n", pay.number, pay.holder));
         }
         for link in links {
@@ -86,28 +85,31 @@ pub fn donasi(ctx: Ctx) -> Reply {
             text.push_str(&format!("{}\n", link.url));
         }
     } else {
-        text.push_str("╭┈┈⬡「 💳 *ᴘᴀʏᴍᴇɴᴛ* 」\n");
-        text.push_str("┃\n");
-        text.push_str("┃ > Belum dikonfigurasi\n");
-        text.push_str("┃ > Edit config.donasi\n");
-        text.push_str("┃\n");
-        text.push_str("╰┈┈┈┈┈┈┈┈⬡\n\n");
+        for key in [
+            "plugins.donasi.pay_box",
+            "plugins.donasi.pay_empty",
+            "plugins.donasi.pay_edit",
+            "plugins.donasi.pay_sep",
+            "plugins.donasi.pay_end",
+        ] {
+            text.push_str(&ctx.tr(key));
+        }
     }
 
-    text.push_str("🎁 *ʙᴇɴᴇꜰɪᴛ*\n");
+    text.push_str(&ctx.tr("plugins.donasi.benefit_header"));
     for benefit in &benefits {
         text.push_str(&format!("◦ {benefit}\n"));
     }
     text.push('\n');
 
-    text.push_str("_Donasi berapapun sangat berharga_\n");
+    text.push_str(&ctx.tr("plugins.donasi.thanks"));
     let owner_nomor = config
         .owner
         .number
         .first()
         .map(String::as_str)
         .unwrap_or("owner");
-    text.push_str(&format!("Contact: @{owner_nomor}\n"));
+    text.push_str(&ctx.tr_fill("plugins.donasi.contact", &[("owner", owner_nomor)]));
 
     // QRIS image (bytes) sebagai media, teks sebagai caption.
     if !qris_url.is_empty()

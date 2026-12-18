@@ -201,10 +201,10 @@ pub fn profile(ctx: Ctx) -> Reply {
 
     // --- caption ----
     let mut caption = String::new();
-    caption.push_str(&format!("Halo kak @{phone}! 👋\n"));
-    caption.push_str("Ini adalah rincian lengkap dari profil, status, dan seluruh aset yang kakak miliki saat ini di dalam sistem bot:\n\n");
+    caption.push_str(&ctx.tr_fill("plugins.profile.k355c79f2dc", &[("p0", &format!("{}", phone))]));
+    caption.push_str(&*ctx.tr("plugins.profile.k5aabb8cb81"));
 
-    caption.push_str("*〔 👤 INFORMASI PRIBADI 〕*\n");
+    caption.push_str(&*ctx.tr("plugins.profile.ka56a34a4bf"));
     let nama = user
         .get("name")
         .and_then(Value::as_str)
@@ -219,7 +219,7 @@ pub fn profile(ctx: Ctx) -> Reply {
             },
             str::to_string,
         );
-    caption.push_str(&format!("- *Nama Asli:* {nama}\n"));
+    caption.push_str(&ctx.tr_fill("plugins.profile.kfd897a740c", &[("p0", &format!("{}", nama))]));
     if user
         .get("isRegistered")
         .is_some_and(crate::common::js_truthy_value)
@@ -230,9 +230,7 @@ pub fn profile(ctx: Ctx) -> Reply {
             .map(|v| v.to_string())
             .unwrap_or_default();
         let reg_gender = user.get("regGender").and_then(Value::as_str).unwrap_or("");
-        caption.push_str(&format!(
-            "- *Nama Daftar:* {reg_name} ({reg_age} tahun, {reg_gender})\n"
-        ));
+        caption.push_str(&ctx.tr_fill("plugins.profile.kbe7efd9463", &[("p0", &format!("{}", reg_name)), ("p1", &format!("{}", reg_age)), ("p2", &format!("{}", reg_gender))]));
     }
     caption.push_str(&format!(
         "- *Tag / Mention:* @{}\n",
@@ -247,12 +245,12 @@ pub fn profile(ctx: Ctx) -> Reply {
     } else {
         "🆓 Free User"
     };
-    caption.push_str(&format!("- *Status Akun:* {status_akun}\n"));
+    caption.push_str(&ctx.tr_fill("plugins.profile.k9fd4f9e134", &[("p0", &format!("{}", status_akun))]));
     if user
         .get("isBanned")
         .is_some_and(crate::common::js_truthy_value)
     {
-        caption.push_str("- *Banned:* 🚫 Ya (Tidak bisa akses fitur bot)\n");
+        caption.push_str(&*ctx.tr("plugins.profile.k3d2132b27a"));
     }
     if let Some(registered_at) = user.get("registeredAt")
         && crate::common::js_truthy_value(registered_at)
@@ -260,7 +258,7 @@ pub fn profile(ctx: Ctx) -> Reply {
         let ms = date_ke_ms(registered_at);
         if ms != 0 {
             let (y, mo, d, _, _, _) = crate::common::jakarta_parts(ms);
-            caption.push_str(&format!("- *Tanggal Terdaftar:* {d:02}/{mo:02}/{y}\n"));
+            caption.push_str(&ctx.tr_fill("plugins.profile.k5fe4d8b0fc", &[("p0", &format!("{:02}", d)), ("p1", &format!("{:02}", mo)), ("p2", &format!("{}", y))]));
         }
     }
     if let Some(clan) = user.get("clanId").and_then(Value::as_str)
@@ -281,56 +279,32 @@ pub fn profile(ctx: Ctx) -> Reply {
         ));
     }
 
-    caption.push_str("\n*〔 ⚔️ RPG STATS & LEVEL 〕*\n");
+    caption.push_str(&*ctx.tr("plugins.profile.k162d72c2d9"));
     caption.push_str(&format!("- *Role / Pangkat:* {role}\n"));
-    caption.push_str(&format!("- *Level Saat Ini:* {}\n", rpg["level"]));
+    caption.push_str(&ctx.tr_fill("plugins.profile.k22c3b645c2", &[("p0", &format!("{}", rpg["level"]))]));
     caption.push_str(&format!("- *Total Exp:* {} XP\n", format_number(user_exp)));
-    caption.push_str(&format!(
-        "- *Kesehatan (Health):* ❤️ {} / {}\n",
-        rpg["health"], rpg["maxHealth"]
-    ));
-    caption.push_str(&format!(
-        "- *Mana (Magic):* 💧 {} / {}\n",
-        rpg["mana"], rpg["maxMana"]
-    ));
-    caption.push_str(&format!(
-        "- *Stamina:* ⚡ {} / {}\n",
-        rpg["stamina"], rpg["maxStamina"]
-    ));
-    caption.push_str(&format!(
-        "- *Progress Ke Level {}:* \n  {} \n  _{} / {} XP_\n",
-        user_level + 1,
-        level_bar(exp_in_level, exp_needed),
-        format_number(exp_in_level),
-        format_number(exp_needed)
-    ));
+    caption.push_str(&ctx.tr_fill("plugins.profile.ka140f97a98", &[("p0", &format!("{}", rpg["health"])), ("p1", &format!("{}", rpg["maxHealth"]))]));
+    caption.push_str(&ctx.tr_fill("plugins.profile.k4dafc72893", &[("p0", &format!("{}", rpg["mana"])), ("p1", &format!("{}", rpg["maxMana"]))]));
+    caption.push_str(&ctx.tr_fill("plugins.profile.k8bcc5245de", &[("p0", &format!("{}", rpg["stamina"])), ("p1", &format!("{}", rpg["maxStamina"]))]));
+    caption.push_str(&ctx.tr_fill("plugins.profile.k621f25929a", &[("p0", &format!("{}", user_level + 1)), ("p1", &format!("{}", level_bar(exp_in_level, exp_needed))), ("p2", &format!("{}", format_number(exp_in_level))), ("p3", &format!("{}", format_number(exp_needed)))]));
 
-    caption.push_str("\n*〔 💰 ASET & KEUANGAN 〕*\n");
+    caption.push_str(&*ctx.tr("plugins.profile.k7dabf4095f"));
     let koin = user.get("koin").and_then(Value::as_i64).unwrap_or(0);
     let bank = rpg_lama.get("bank").and_then(Value::as_i64).unwrap_or(0);
     let energi = user
         .get("energi")
         .map(|v| v.to_string())
         .unwrap_or_else(|| "-".to_string());
-    caption.push_str(&format!(
-        "- *Koin Tunai:* 🪙 Rp {} _(Digunakan untuk fitur RPG)_\n",
-        format_number(koin)
-    ));
-    caption.push_str(&format!(
-        "- *Uang di Bank:* 🏦 Rp {} _(Aman dari resiko perampokan)_\n",
-        format_number(bank)
-    ));
-    caption.push_str(&format!(
-        "- *Sisa Energi:* ⚡ {} _(Dibutuhkan setiap kali memakai command)_\n",
-        if is_owner_user || is_premium_user {
+    caption.push_str(&ctx.tr_fill("plugins.profile.k30f46f89cf", &[("p0", &format!("{}", format_number(koin)))]));
+    caption.push_str(&ctx.tr_fill("plugins.profile.k9c22b8bfc8", &[("p0", &format!("{}", format_number(bank)))]));
+    caption.push_str(&ctx.tr_fill("plugins.profile.kd7b92d11cf", &[("p0", &format!("{}", if is_owner_user || is_premium_user {
             "∞ Tak Terbatas".to_string()
         } else {
             energi
-        }
-    ));
+        }))]));
 
-    caption.push_str("\n*〔 📱 WHATSAPP INFO 〕*\n");
-    caption.push_str(&format!("- *Nomor:* +{phone}\n"));
+    caption.push_str(&*ctx.tr("plugins.profile.kbc34ea0d63"));
+    caption.push_str(&ctx.tr_fill("plugins.profile.k07802b12f3", &[("p0", &format!("{}", phone))]));
     caption.push_str(&format!(
         "- *Eksistensi WA:* {}\n",
         if exists { "Ya" } else { "Tidak" }
@@ -349,11 +323,11 @@ pub fn profile(ctx: Ctx) -> Reply {
         }
     ));
     // `contactQuery?.isBot` / deviceInfo — safe() gagal → false.
-    caption.push_str("- *Bot WhatsApp:* Bukan\n");
+    caption.push_str(&*ctx.tr("plugins.profile.ke97f02a756"));
     // `m.quoted?.key?.id` / `m.key?.id` tidak diekspos Ctx.
     caption.push_str("- *Device ID:* -\n");
 
-    caption.push_str("\n*〔 ℹ️ BIO & PROFILE 〕*\n");
+    caption.push_str(&*ctx.tr("plugins.profile.k685d6e63bc"));
     caption.push_str(&format!(
         "- *Avatar:* {}\n",
         if pp_url.is_some() { "Ada" } else { "Tidak Ada" }
@@ -361,10 +335,10 @@ pub fn profile(ctx: Ctx) -> Reply {
     caption.push_str("- *Bio:* -\n");
     caption.push_str("- *Bio Set:* -\n");
 
-    caption.push_str("\n*〔 🏢 BUSINESS INFO 〕*\n");
-    caption.push_str("- *Tipe Akun:* WhatsApp Biasa\n");
+    caption.push_str(&*ctx.tr("plugins.profile.k2fe691b868"));
+    caption.push_str(&*ctx.tr("plugins.profile.kf7a180bf63"));
 
-    caption.push_str("\n*〔 🤖 BOT VIEWPOINT 〕*\n");
+    caption.push_str(&*ctx.tr("plugins.profile.k117fd2e3e5"));
     caption.push_str("- *Bot JID:* -\n");
     caption.push_str("- *Bot Platform:* -\n");
     caption.push_str("- *Runtime:* Node -\n");
@@ -376,8 +350,8 @@ pub fn profile(ctx: Ctx) -> Reply {
             .filter(|(_, qty)| qty.as_i64().is_some_and(|q| q > 0))
             .collect();
         if !items.is_empty() {
-            caption.push_str("\n*〔 🎒 ISI INVENTORY 〕*\n");
-            caption.push_str("Barang-barang yang berhasil kakak kumpulkan:\n");
+            caption.push_str(&*ctx.tr("plugins.profile.kc805aaa21e"));
+            caption.push_str(&*ctx.tr("plugins.profile.kb81b3895fe"));
             for (item, qty) in items {
                 let nama_item = format!(
                     "{}{}",
@@ -396,8 +370,8 @@ pub fn profile(ctx: Ctx) -> Reply {
     if let Some(list) = unlocked
         && !list.is_empty()
     {
-        caption.push_str("\n*〔 🔓 FITUR PREMIUM TERBUKA 〕*\n");
-        caption.push_str("Fitur eksklusif yang sudah kakak beli secara permanen:\n");
+        caption.push_str(&*ctx.tr("plugins.profile.k63e34d1fd7"));
+        caption.push_str(&*ctx.tr("plugins.profile.k1d6f038ab9"));
         for f in list {
             caption.push_str(&format!("- *{}*\n", f.as_str().unwrap_or("")));
         }

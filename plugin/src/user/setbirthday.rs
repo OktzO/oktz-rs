@@ -53,17 +53,14 @@ pub fn setbirthday(ctx: Ctx) -> Reply {
     };
 
     let Some((day, month)) = parse_date(input) else {
-        return Reply::text(format!(
-            "❌ Format salah! Gunakan: DD-MM\n\n> Contoh: {}setbirthday 25-12",
-            ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.setbirthday.kcf213143d4", &[("p0", &format!("{}", ctx.prefix))]));
     };
 
     if !(1..=12).contains(&month) {
-        return Reply::text("❌ Bulan tidak valid! (1-12)");
+        return Reply::text(ctx.tr("plugins.setbirthday.k36d8ebb21c").to_string());
     }
     if day < 1 || day > DAYS_IN_MONTH[(month - 1) as usize] {
-        return Reply::text(format!("❌ Tanggal tidak valid untuk bulan {month}!"));
+        return Reply::text(ctx.tr_fill("plugins.setbirthday.k5c5ef9536b", &[("p0", &format!("{}", month))]));
     }
 
     // `day.toString().padStart(2,'0')` — selalu dua digit.
@@ -71,16 +68,7 @@ pub fn setbirthday(ctx: Ctx) -> Reply {
     let month_name = MONTHS_ID[(month - 1) as usize];
 
     Reply::Text {
-        text: format!(
-            "✅ *ʙɪʀᴛʜᴅᴀʏ ᴅɪsɪᴍᴘᴀɴ!*\n\n\
-             ╭┈┈⬡「 🎂 *ᴅᴇᴛᴀɪʟ* 」\n\
-             ┃ 📅 Tanggal: *{day} {month_name}*\n\
-             ┃ 👤 User: @{sender}\n\
-             ╰┈┈⬡\n\n\
-             > Bot akan mengucapkan selamat\n\
-             > ulang tahun di hari spesialmu! 🎉",
-            sender = crate::common::jid_number(&ctx.sender)
-        ),
+        text: ctx.tr_fill("plugins.setbirthday.kfb3aec55c3", &[("p0", &format!("{}", day)), ("p1", &format!("{}", month_name)), ("p2", &format!("{}", crate::common::jid_number(&ctx.sender)))]),
         mentions: vec![ctx.sender.clone()],
     }
     .with_mutation(Mutation::SetUser {

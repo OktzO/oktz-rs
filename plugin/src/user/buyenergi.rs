@@ -35,17 +35,7 @@ fn unlimited_energi(ctx: &Ctx) -> bool {
 
 /// `m.reply(...)` untuk `amount <= 0`.
 fn help(ctx: &Ctx, koin: i64) -> String {
-    format!(
-        "🛒 *ʙᴜʏ ᴇɴᴇʀɢɪ*\n\n\
-         ╭┈┈⬡「 💰 *ɪɴꜰᴏ* 」\n\
-         ┃ 💵 ʜᴀʀɢᴀ: *{PRICE_PER_ENERGI}* koin/energi\n\
-         ┃ 💰 ᴋᴏɪɴ ᴋᴀᴍᴜ: *{}*\n\
-         ╰┈┈⬡\n\n\
-         > Gunakan: `.buyenergi <jumlah>`\n\n\
-         `Contoh: {}buyenergi 10`",
-        format_number(koin),
-        ctx.prefix
-    )
+    ctx.tr_fill("plugins.buyenergi.k017007a150", &[("p0", &format!("{}", PRICE_PER_ENERGI)), ("p1", &format!("{}", format_number(koin))), ("p2", &format!("{}", ctx.prefix))])
 }
 
 /// `m.reply(...)` saat koin kurang.

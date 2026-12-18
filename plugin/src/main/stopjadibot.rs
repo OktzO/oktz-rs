@@ -20,7 +20,7 @@ pub fn stopjadibot(ctx: Ctx) -> Reply {
     let nomor = crate::common::id_dari_target(&ctx.sender);
     let scopes = ctx.jadibot().jadibot_scopes(&nomor);
     if scopes.is_empty() {
-        return Reply::text("ℹ️ Tidak ada jadibot yang perlu dihentikan.");
+        return Reply::text(ctx.tr("plugins.stopjadibot.msg_4").to_string());
     }
 
     let mut berhasil = 0;
@@ -33,18 +33,11 @@ pub fn stopjadibot(ctx: Ctx) -> Reply {
     }
 
     if berhasil == 0 {
-        return Reply::text(format!(
-            "❌ Gagal menghentikan jadibot: {}",
-            gagal.join("; ")
-        ));
+        return Reply::text(ctx.tr_fill("plugins.stopjadibot.msg_1", &[("p0", &format!("{}", gagal.join("; ")))]));
     }
-    let mut teks = format!("✅ {berhasil} sesi jadibot dihentikan dan dihapus.");
+    let mut teks = ctx.tr_fill("plugins.stopjadibot.msg_2", &[("p0", &format!("{}", berhasil))]);
     if !gagal.is_empty() {
-        teks.push_str(&format!(
-            "\n⚠️ {} sesi gagal: {}",
-            gagal.len(),
-            gagal.join("; ")
-        ));
+        teks.push_str(&ctx.tr_fill("plugins.stopjadibot.msg_3", &[("p0", &format!("{}", gagal.len())), ("p1", &format!("{}", gagal.join("; ")))]));
     }
     Reply::text(teks)
 }

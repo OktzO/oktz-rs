@@ -81,31 +81,38 @@ pub fn gacha(ctx: Ctx) -> Reply {
     let mutation = match kind {
         "balance" | "jackpot" => {
             let type_emoji = if kind == "jackpot" { "💎" } else { "💰" };
-            text.push_str(&format!(
-                "*Rarity:* {}\n*Hadiah:* {type_emoji} +{} Koin\n\n",
-                rarity_color(rarity),
-                thousands_en(amount)
+            text.push_str(&ctx.tr_fill(
+                "plugins.gacha.reward_koin",
+                &[
+                    ("rarity", rarity_color(rarity)),
+                    ("emoji", type_emoji),
+                    ("amount", &thousands_en(amount)),
+                ],
             ));
+            text.push_str("\n\n");
             Some(update_koin(&ctx, amount))
         }
         "exp" => {
-            text.push_str(&format!(
-                "*Rarity:* {}\n*Hadiah:* ⭐ +{} EXP\n\n",
-                rarity_color(rarity),
-                thousands_en(amount)
+            text.push_str(&ctx.tr_fill(
+                "plugins.gacha.reward_exp",
+                &[
+                    ("rarity", rarity_color(rarity)),
+                    ("amount", &thousands_en(amount)),
+                ],
             ));
+            text.push_str("\n\n");
             Some(update_exp(&ctx, amount))
         }
         _ => {
-            // Tanpa `case`, `rewardText` dan `typeEmoji` tetap `""`.
-            text.push_str(&format!(
-                "*Rarity:* {}\n*Hadiah:*  \n\n",
-                rarity_color(rarity)
+            text.push_str(&ctx.tr_fill(
+                "plugins.gacha.reward_none",
+                &[("rarity", rarity_color(rarity))],
             ));
+            text.push_str("\n\n");
             None
         }
     };
-    text.push_str("_Cooldown: 5 menit_");
+    text.push_str(&ctx.tr("plugins.gacha.cooldown"));
 
     let reply = Reply::text(text);
     match mutation {

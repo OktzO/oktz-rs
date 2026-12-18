@@ -18,20 +18,18 @@ use oktz_plugin_api::{Ctx, Reply, plugin};
 pub fn bataljadibot(ctx: Ctx) -> Reply {
     let owner = crate::common::id_dari_target(&ctx.sender);
     let Some(target) = ctx.args.first() else {
-        return Reply::text("❌ Contoh: `.bataljadibot 628xxx`");
+        return Reply::text(ctx.tr("plugins.bataljadibot.example").to_string());
     };
     let number = crate::common::id_dari_target(target);
     if number.is_empty() {
-        return Reply::text("❌ Nomor tidak valid.");
+        return Reply::text(ctx.tr("plugins.bataljadibot.invalid").to_string());
     }
     match ctx.jadibot().jadibot_cancel(&owner, &number) {
-        Ok(true) => Reply::text(format!("✅ Pairing jadibot nomor {number} dibatalkan.")),
-        Ok(false) => Reply::text(format!(
-            "ℹ️ Tidak ada pairing jadibot yang menunggu untuk nomor {number}."
-        )),
+        Ok(true) => Reply::text(ctx.tr_fill("plugins.bataljadibot.cancelled", &[("number", &number)])),
+        Ok(false) => Reply::text(ctx.tr_fill("plugins.bataljadibot.none", &[("number", &number)])),
         Err(e) => {
             tracing::warn!(error = %e, "gagal membatalkan pairing jadibot");
-            Reply::text("❌ Gagal membatalkan pairing jadibot. Coba lagi nanti.")
+            Reply::text(ctx.tr("plugins.bataljadibot.failed").to_string())
         }
     }
 }
@@ -89,6 +87,14 @@ mod tests {
         let api = Arc::new(StubJadibot::default());
         let r = bataljadibot(ctx(&[], api));
         assert!(teks(&r).contains("Contoh"));
+    }
+
+    #[test]
+    fn english_output_uses_english_catalog() {
+        let mut c = ctx(&["6282"], Arc::new(StubJadibot::default()));
+        c.group_data = serde_json::json!({"lang": "en"});
+        let r = bataljadibot(c);
+        assert!(teks(&r).contains("cancelled"), "{}", teks(&r));
     }
 
     #[test]

@@ -1,1 +1,18 @@
-{}
+{
+  "plugins.notifmakan.k0d56234296": "\n\n> 💡 _Notifications will be sent to this chat every day_",
+  "plugins.notifmakan.k53047f8af3": "❌ *Enter meal schedule!*\n\n> Example: `{p0}notifmakan on 07.00,12.00,19.00`",
+  "plugins.notifmakan.kcea1233aba": "❌ *No meal reminders yet!*\n\n> Activate first: `{p0}notifmakan on 07.00,12.00,19.00`",
+  "plugins.notifmakan.kfa9958b85f": "✅ *Meal reminders disabled* 🔕\n\n> Type `{p0}notifmakan on` to reactivate",
+  "plugins.notifmakan.kd4c4ee3592": "❌ *There are no meal reminders* active in this chat",
+  "plugins.notifmakan.k5d8938afca": "\n\n*📋 How to use:*\n> `{p0}notifmakan on 07.00,12.00,19.00`\n> `{p1}notifmakan on 07.00,12.00 Nasi Goreng`\n> `{p2}notifmakan edit 08.00,13.00`\n> `{p3}notifmakan off`\n\n> 💡 _The clock can use dots or colons (07.00 / 07:00)_\n> 💡 _You can have multiple hours, separate them using commas_",
+  "plugins.notifmakan.kf33fef630d": "\n🍴 *Menu:* _{p0}_",
+  "plugins.notifmakan.kfbd8bfc2a1": "📌 *Status:* {p0}\n",
+  "plugins.notifmakan.k6a6f546c94": "🍽️ *MEAL REMINDER*\n\n",
+  "plugins.notiftidur.kdd0b377e0b": "❌ *Insert sleep schedule!*\n\n> Example: `{p0}notiftidur on 22.00`",
+  "plugins.notiftidur.k8aea08b50e": "❌ *No sleep reminder yet!*\n\n> Activate first: `{p0}notiftidur on 22.00`",
+  "plugins.notiftidur.k4f90d22194": "✅ *Sleep reminder reactivated!* 🔔\n\n⏰ Schedule: {p0} WIB",
+  "plugins.notiftidur.kd6ec680f24": "⚠️ *Sleep reminder is on!*\n\n⏰ Schedule: {p0} WIB\n\n> Use `{p1}notiftidur edit` to change the schedule",
+  "plugins.notiftidur.k7d4813cd0e": "✅ *Sleep reminder disabled* 🔕\n\n> Type `{p0}notiftidur on` to reactivate",
+  "plugins.notiftidur.ke9549a683e": "❌ *There are no sleep reminders* active in this chat",
+  "plugins.notiftidur.k58ae5a7fca": "🌙 *SLEEP REMINDER*\n\n📌 *Status:* {p0}\n{p1}\n\n*📋 How to Use:*\n> `{p2}notiftidur on 22.00`\n> `{p3}notiftidur on 22.00,23.30`\n> `{p4}notiftidur edit 23.00`\n> `{p5}notiftidur off`\n\n> 💡 _Hours can use dots or colons (22.00 / 22:00)_\n> 💡 _You can use multiple hours, separate them using commas_"
+}

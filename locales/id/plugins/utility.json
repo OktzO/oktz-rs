@@ -1,1 +1,18 @@
-{}
+{
+  "plugins.notifmakan.k0d56234296": "\n\n> 💡 _Notifikasi akan dikirim ke chat ini setiap hari_",
+  "plugins.notifmakan.k53047f8af3": "❌ *Masukkan jadwal makan!*\n\n> Contoh: `{p0}notifmakan on 07.00,12.00,19.00`",
+  "plugins.notifmakan.kcea1233aba": "❌ *Belum ada pengingat makan!*\n\n> Aktifkan dulu: `{p0}notifmakan on 07.00,12.00,19.00`",
+  "plugins.notifmakan.kfa9958b85f": "✅ *Pengingat makan dinonaktifkan* 🔕\n\n> Ketik `{p0}notifmakan on` untuk mengaktifkan kembali",
+  "plugins.notifmakan.kd4c4ee3592": "❌ *Belum ada pengingat makan* yang aktif di chat ini",
+  "plugins.notifmakan.k5d8938afca": "\n\n*📋 Cara Pakai:*\n> `{p0}notifmakan on 07.00,12.00,19.00`\n> `{p1}notifmakan on 07.00,12.00 Nasi Goreng`\n> `{p2}notifmakan edit 08.00,13.00`\n> `{p3}notifmakan off`\n\n> 💡 _Jam bisa pakai titik atau titik dua (07.00 / 07:00)_\n> 💡 _Bisa multiple jam, pisahkan pakai koma_",
+  "plugins.notifmakan.kf33fef630d": "\n🍴 *Menu:* _{p0}_",
+  "plugins.notifmakan.kfbd8bfc2a1": "📌 *Status:* {p0}\n",
+  "plugins.notifmakan.k6a6f546c94": "🍽️ *PENGINGAT MAKAN*\n\n",
+  "plugins.notiftidur.kdd0b377e0b": "❌ *Masukkan jadwal tidur!*\n\n> Contoh: `{p0}notiftidur on 22.00`",
+  "plugins.notiftidur.k8aea08b50e": "❌ *Belum ada pengingat tidur!*\n\n> Aktifkan dulu: `{p0}notiftidur on 22.00`",
+  "plugins.notiftidur.k4f90d22194": "✅ *Pengingat tidur diaktifkan kembali!* 🔔\n\n⏰ Jadwal: {p0} WIB",
+  "plugins.notiftidur.kd6ec680f24": "⚠️ *Pengingat tidur sudah aktif!*\n\n⏰ Jadwal: {p0} WIB\n\n> Gunakan `{p1}notiftidur edit` untuk mengubah jadwal",
+  "plugins.notiftidur.k7d4813cd0e": "✅ *Pengingat tidur dinonaktifkan* 🔕\n\n> Ketik `{p0}notiftidur on` untuk mengaktifkan kembali",
+  "plugins.notiftidur.ke9549a683e": "❌ *Belum ada pengingat tidur* yang aktif di chat ini",
+  "plugins.notiftidur.k58ae5a7fca": "🌙 *PENGINGAT TIDUR*\n\n📌 *Status:* {p0}\n{p1}\n\n*📋 Cara Pakai:*\n> `{p2}notiftidur on 22.00`\n> `{p3}notiftidur on 22.00,23.30`\n> `{p4}notiftidur edit 23.00`\n> `{p5}notiftidur off`\n\n> 💡 _Jam bisa pakai titik atau titik dua (22.00 / 22:00)_\n> 💡 _Bisa multiple jam, pisahkan pakai koma_"
+}

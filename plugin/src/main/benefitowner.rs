@@ -3,37 +3,52 @@ use oktz_plugin_api::{Ctx, Reply, plugin};
 
 /// Badan pesan `benefitowner` — dipisah dari handler supaya cabang daftar
 /// kosong / terisi bisa diuji tanpa mengubah registry.
-pub(crate) fn owner_message(command_list: &[String]) -> String {
+pub(crate) fn owner_message_lang(lang: &str, command_list: &[String]) -> String {
     let total_commands = command_list.len();
+    let tr = |key: &str| oktz_core::i18n::text(lang, key);
 
     let mut message = String::new();
-    message.push_str("👑 *ᴀᴘᴀ ɪᴛᴜ ᴏᴡɴᴇʀ?*\n\n");
-    message.push_str(
-        "Owner adalah *pemilik bot* yang memiliki akses penuh ke semua fitur dan kontrol sistem.\n\n",
-    );
-    message.push_str("╭┈┈⬡「 🔐 *ᴋᴇɪꜱᴛɪᴍᴇᴡᴀᴀɴ ᴏᴡɴᴇʀ* 」\n");
-    message.push_str("┃ ✦ ```Akses semua command tanpa batasan```\n");
-    message.push_str("┃ ✦ ```Limit tidak terbatas (-1)```\n");
-    message.push_str("┃ ✦ ```Bypass semua cooldown```\n");
-    message.push_str("┃ ✦ ```Kontrol penuh sistem bot```\n");
-    message.push_str("┃ ✦ ```Manajemen user & group```\n");
-    message.push_str("┃ ✦ ```Akses panel & server```\n");
-    message.push_str("╰┈┈┈┈┈┈┈┈⬡\n\n");
-    message.push_str("╭┈┈⬡「 ⚙️ *ᴄᴀʀᴀ ᴋᴇʀᴊᴀ* 」\n");
-    message.push_str("┃ `Owner ditambahkan melalui:`\n");
-    message.push_str(&format!("┃ • ```{CONFIG_PREFIX}addowner <nomor>```\n"));
-    message.push_str("┃ • Atau langsung di config.js\n");
-    message.push_str("╰┈┈┈┈┈┈┈┈⬡\n\n");
-    message.push_str("╭┈┈⬡「 📋 *ᴅᴀꜰᴛᴀʀ ᴄᴏᴍᴍᴀɴᴅ ᴏᴡɴᴇʀ* 」\n");
-    message.push_str(&format!("┃ `Total: {total_commands} command`\n"));
-    message.push_str("┃\n");
-    // versi awal: `commandList.map(cmd => `┃ ${cmd}`).join('\n')` — tiap baris
-    // dapat awalan "┃ ", bukan cuma dipisah newline.
+    message.push_str(&tr("plugins.benefitowner.header"));
+    message.push_str(&tr("plugins.benefitowner.intro"));
+    message.push_str(&tr("plugins.benefitowner.priv_header"));
+    for key in [
+        "plugins.benefitowner.priv_all",
+        "plugins.benefitowner.priv_limit",
+        "plugins.benefitowner.priv_cooldown",
+        "plugins.benefitowner.priv_control",
+        "plugins.benefitowner.priv_manage",
+        "plugins.benefitowner.priv_panel",
+    ] {
+        message.push_str(&tr(key));
+    }
+    message.push_str(&tr("plugins.benefitowner.box_end"));
+    message.push_str(&tr("plugins.benefitowner.how_header"));
+    message.push_str(&tr("plugins.benefitowner.how_added"));
+    message.push_str(&oktz_core::i18n::fill(
+        &tr("plugins.benefitowner.how_cmd"),
+        &[("prefix", CONFIG_PREFIX)],
+    ));
+    message.push_str(&tr("plugins.benefitowner.how_config"));
+    message.push_str(&tr("plugins.benefitowner.box_end"));
+    message.push_str(&tr("plugins.benefitowner.list_header"));
+    message.push_str(&format!(
+        "{}",
+        oktz_core::i18n::fill(
+            &tr("plugins.benefitowner.total"),
+            &[("total", &total_commands.to_string())],
+        )
+    ));
+    message.push_str(&tr("plugins.benefitowner.list_sep"));
     let listed: Vec<String> = command_list.iter().map(|c| format!("┃ {c}")).collect();
     message.push_str(&listed.join("\n"));
-    message.push_str("\n╰┈┈┈┈┈┈┈┈⬡\n\n");
-    message.push_str("> Hubungi owner untuk mendapatkan akses!");
+    message.push_str(&tr("plugins.benefitowner.list_end"));
+    message.push_str(&tr("plugins.benefitowner.footer"));
     message
+}
+
+#[cfg(test)]
+pub(crate) fn owner_message(command_list: &[String]) -> String {
+    owner_message_lang(oktz_core::i18n::DEFAULT_LANG, command_list)
 }
 
 #[plugin(
@@ -47,8 +62,9 @@ pub(crate) fn owner_message(command_list: &[String]) -> String {
     energi = 0,
     is_private = false
 )]
-pub fn benefitowner(_ctx: Ctx) -> Reply {
-    Reply::text(owner_message(&registry_command_lines(|m| {
-        m.is_owner && m.is_enabled
-    })))
+pub fn benefitowner(ctx: Ctx) -> Reply {
+    Reply::text(owner_message_lang(
+        &ctx.lang(),
+        &registry_command_lines(|m| m.is_owner && m.is_enabled),
+    ))
 }

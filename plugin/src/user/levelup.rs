@@ -33,17 +33,7 @@ pub(crate) fn disabled() -> &'static str {
 }
 
 pub(crate) fn status_text(ctx: &Ctx) -> String {
-    format!(
-        "🔔 *ʟᴇᴠᴇʟ ᴜᴘ ɴᴏᴛɪꜰ*\n\n\
-         > Status saat ini: *{}*\n\n\
-         ╭┈┈⬡「 📋 *ᴜsᴀɢᴇ* 」\n\
-         ┃ > `{}levelup on` - Aktifkan\n\
-         ┃ > `{}levelup off` - Nonaktifkan\n\
-         ╰┈┈⬡",
-        status_label(ctx),
-        ctx.prefix,
-        ctx.prefix
-    )
+    ctx.tr_fill("plugins.levelup.k131a1b6117", &[("p0", &format!("{}", status_label(ctx))), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix))])
 }
 
 pub(crate) fn status_label(ctx: &Ctx) -> &'static str {

@@ -96,7 +96,7 @@ pub fn birthdaylist(ctx: Ctx) -> Reply {
         mentions.push(b.jid.clone());
     }
     if list.len() > SHOWN {
-        text.push_str(&format!("┃ ... dan {} lainnya\n", list.len() - SHOWN));
+        text.push_str(&ctx.tr_fill("plugins.birthdaylist.k202f69793b", &[("p0", &format!("{}", list.len() - SHOWN))]));
     }
     text.push_str("╰┈┈┈┈┈┈┈┈⬡\n\n> Set birthday: .setbirthday DD-MM");
 

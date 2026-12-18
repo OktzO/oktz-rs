@@ -54,7 +54,7 @@ fn vcard(ctx: &Ctx, number: &str, normal: bool) -> String {
     let nama = owner_name(ctx, number);
     let clean = digits(number);
     let fn_nama = if normal {
-        format!("{nama} (Owner {})", bot_name(ctx))
+        ctx.tr_fill("plugins.owner.msg_1", &[("p0", &format!("{}", nama)), ("p1", &format!("{}", bot_name(ctx)))])
     } else {
         nama
     };
@@ -69,18 +69,7 @@ fn owner_text(ctx: &Ctx, numbers: &[String]) -> String {
         .map(|n| owner_name(ctx, n))
         .collect::<Vec<_>>()
         .join(", ");
-    format!(
-        "👑 *ᴏᴡɴᴇʀ ɪɴꜰᴏʀᴍᴀᴛɪᴏɴ*\n\n\
-╭┈┈⬡「 📋 *ᴅᴇᴛᴀɪʟ* 」\n\
-┃ ㊗ ɴᴀᴍᴀ: *{names}*\n\
-┃ ㊗ ʙᴏᴛ: *{bot}*\n\
-┃ ㊗ sᴛᴀᴛᴜs: *🟢 Online*\n\
-╰┈┈⬡\n\n\
-> _Jika ada pertanyaan atau kendala,_\n\
-> _silakan hubungi owner di atas!_\n\
-> _📞 Contact card di bawah._",
-        bot = bot_name(ctx)
-    )
+    ctx.tr_fill("plugins.owner.msg_2", &[("p0", &format!("{}", names)), ("p1", &format!("{}", bot_name(ctx)))])
 }
 
 fn owner_type_two(ctx: &Ctx) -> bool {

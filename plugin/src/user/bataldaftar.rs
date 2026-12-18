@@ -41,10 +41,7 @@ fn keys_for(ctx: &Ctx) -> Vec<String> {
 pub fn bataldaftar(ctx: Ctx) -> Reply {
     for k in keys_for(&ctx) {
         if !k.is_empty() && ctx.session_take(&k).is_some() {
-            return Reply::text(format!(
-                "✅ Sesi pendaftaran berhasil dibatalkan.\n\n> Mulai lagi dengan: `{}daftar`",
-                ctx.prefix
-            ));
+            return Reply::text(ctx.tr_fill("plugins.bataldaftar.k6f43a58b61", &[("p0", &format!("{}", ctx.prefix))]));
         }
     }
     Reply::text(NONE)

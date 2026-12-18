@@ -1445,6 +1445,10 @@ impl Ctx {
         oktz_core::i18n::text(&self.lang(), key)
     }
 
+    pub fn tr_fill(&self, key: &str, vars: &[(&str, &str)]) -> String {
+        oktz_core::i18n::fill(&self.tr(key), vars)
+    }
+
     /// `meta.description` versi bahasa chat ini; jatuh ke metadata compile-time
     /// kalau katalog EN belum punya key-nya.
     pub fn meta_description<'a>(&self, meta: &'a PluginMeta) -> Cow<'a, str> {
@@ -3457,6 +3461,17 @@ mod i18n_tests {
         let b = c.tr(oktz_core::i18n::keys::SYS_OWNER_ONLY);
         assert!(Arc::ptr_eq(&a, &b), "lookup tidak boleh menyalin teks");
         assert!(a.contains("Owner Only"));
+    }
+
+    #[test]
+    fn tr_fill_substitutes_placeholders() {
+        let c = Ctx::default();
+        let out = c.tr_fill(
+            "sys.lang_status",
+            &[("code", "id"), ("available", "id, en")],
+        );
+        assert!(out.contains("id"));
+        assert!(out.contains("id, en"));
     }
 
     #[test]

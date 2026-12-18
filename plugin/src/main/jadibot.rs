@@ -68,7 +68,7 @@ pub fn jadibot(ctx: Ctx) -> Reply {
         None => owner.clone(),
     };
     if number.is_empty() {
-        return Reply::text("❌ Nomor tidak valid. Contoh: `.jadibot 628xxx`");
+        return Reply::text(ctx.tr("plugins.jadibot.msg_3").to_string());
     }
 
     match ctx
@@ -85,19 +85,12 @@ pub fn jadibot(ctx: Ctx) -> Reply {
         Ok(kode) => {
             let jid = format!("{number}@s.whatsapp.net");
             match ctx.sock().kirim_ke(&jid, &instruksi(&kode)) {
-                Ok(()) => Reply::interactive(format!(
-                    "╭┈┈⬡「 ✅ *ᴋᴏᴅᴇ ᴛᴇʀᴋɪʀɪᴍ* 」\n\
-                     ┃ Nomor : *{number}*\n\
-                     ┃ Status : *Terkirim*\n\
-                     ╰┈┈⬡\n\n\
-                     > Buka WhatsApp di nomor itu, lalu masukkan kode yang diterima.\n\
-                     > Kode berlaku ±3 menit."
-                ))
+                Ok(()) => Reply::interactive(ctx.tr_fill("plugins.jadibot.msg_1", &[("p0", &format!("{}", number))]))
                 .with_button_card(InteractiveButton::quick_reply(
                     "Batalkan",
                     format!("{}bataljadibot {number}", ctx.prefix),
                 )),
-                Err(e) => Reply::interactive(format!("❌ Gagal mengirim kode ke {number}: {e}"))
+                Err(e) => Reply::interactive(ctx.tr_fill("plugins.jadibot.msg_2", &[("p0", &format!("{}", number)), ("p1", &format!("{}", e))]))
                     .with_button_card(InteractiveButton::quick_reply(
                         "Batalkan",
                         format!("{}bataljadibot {number}", ctx.prefix),
