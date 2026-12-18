@@ -566,6 +566,66 @@ const EMBEDDED_EN: &[(&str, &str)] = &[
     ("meta", include_str!("../../locales/en/meta.json")),
 ];
 
+macro_rules! embedded_plugin_locales {
+    ($($name:literal),* $(,)?) => {
+        const EMBEDDED_ID_PLUGINS: &[(&str, &str)] = &[
+            $(($name, include_str!(concat!("../../locales/id/plugins/", $name, ".json")))),*
+        ];
+        const EMBEDDED_EN_PLUGINS: &[(&str, &str)] = &[
+            $(($name, include_str!(concat!("../../locales/en/plugins/", $name, ".json")))),*
+        ];
+    };
+}
+
+embedded_plugin_locales!(
+    "common",
+    "ai",
+    "anime",
+    "asupan",
+    "canvas",
+    "cek",
+    "clan",
+    "download",
+    "ephoto",
+    "fun",
+    "game",
+    "games",
+    "group",
+    "info",
+    "islamic",
+    "jpm",
+    "main",
+    "media",
+    "nsfw",
+    "owner",
+    "panel",
+    "primbon",
+    "pushkontak",
+    "random",
+    "religi",
+    "rpg",
+    "search",
+    "stalker",
+    "sticker",
+    "store",
+    "tools",
+    "tts",
+    "user",
+    "utility",
+    "vps",
+);
+
+fn embedded_modules(
+    code: &str,
+) -> impl Iterator<Item = &'static (&'static str, &'static str)> {
+    let (base, plugins) = if code == "id" {
+        (EMBEDDED_ID, EMBEDDED_ID_PLUGINS)
+    } else {
+        (EMBEDDED_EN, EMBEDDED_EN_PLUGINS)
+    };
+    base.iter().chain(plugins.iter())
+}
+
 struct Catalog {
     map: HashMap<Box<str>, Arc<str>>,
 }
@@ -708,7 +768,7 @@ fn id_reference() -> &'static HashMap<String, String> {
     static ID: OnceLock<HashMap<String, String>> = OnceLock::new();
     ID.get_or_init(|| {
         let mut map = HashMap::new();
-        for (_, raw) in EMBEDDED_ID {
+        for &(_, raw) in embedded_modules("id") {
             if let Ok(m) = serde_json::from_str::<HashMap<String, String>>(raw) {
                 map.extend(m);
             }
@@ -739,12 +799,7 @@ fn load(code: &str) -> Option<Arc<Catalog>> {
     let mut map = HashMap::new();
 
     if code == "id" || code == "en" {
-        let embedded = if code == "id" {
-            EMBEDDED_ID
-        } else {
-            EMBEDDED_EN
-        };
-        for (name, raw) in embedded {
+        for &(name, raw) in embedded_modules(code) {
             let m: HashMap<String, String> = match serde_json::from_str(raw) {
                 Ok(m) => m,
                 Err(e) => {
@@ -972,6 +1027,15 @@ mod tests {
     }
 
     #[test]
+    fn embedded_plugin_modules_are_included_in_parity() {
+        let _g = serial();
+        assert!(EMBEDDED_ID_PLUGINS.iter().any(|(name, _)| *name == "common"));
+        assert!(EMBEDDED_EN_PLUGINS.iter().any(|(name, _)| *name == "common"));
+        assert_eq!(EMBEDDED_ID_PLUGINS.len(), 35);
+        assert_eq!(EMBEDDED_EN_PLUGINS.len(), 35);
+    }
+
+    #[test]
     fn english_falls_back_to_id_for_untranslated_key() {
         let _g = serial();
         assert_eq!(&*text("en", "sys.test_id_only"), "hanya indonesia");
@@ -1064,7 +1128,7 @@ mod tests {
         // setiap key en ada di id, dan placeholders(&id_val) == placeholders(&en_val).
 
         let mut id_keys = HashMap::new();
-        for (name, raw) in EMBEDDED_ID {
+        for &(name, raw) in embedded_modules("id") {
             let m: HashMap<String, String> = serde_json::from_str(raw).expect(name);
             for (k, v) in m {
                 if id_keys.insert(k.clone(), v).is_some() {
@@ -1074,7 +1138,7 @@ mod tests {
         }
 
         let mut en_keys = HashMap::new();
-        for (name, raw) in EMBEDDED_EN {
+        for &(name, raw) in embedded_modules("en") {
             let m: HashMap<String, String> = serde_json::from_str(raw).expect(name);
             for (k, v) in m {
                 if en_keys.insert(k.clone(), v).is_some() {
