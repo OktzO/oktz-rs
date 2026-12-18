@@ -60,7 +60,7 @@ pub fn promote(ctx: Ctx) -> Reply {
         std::slice::from_ref(&p.jid),
         AksiPeserta::Naikkan,
     ) {
-        Ok(()) => Reply::text(format!("✅ @{number} sekarang menjadi admin!")).with_mentions(
+        Ok(()) => Reply::text(ctx.tr_fill("plugins.promote.k124af2d49f", &[("p0", &format!("{}", number))])).with_mentions(
             crate::common::mention_jid(&ctx, &target)
                 .into_iter()
                 .collect(),

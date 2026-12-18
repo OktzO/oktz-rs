@@ -96,7 +96,7 @@ pub fn tam(ctx: Ctx) -> Reply {
 
     if sorted.is_empty() {
         // `m.reply` (mengutip pemicu).
-        return Reply::text("📊 *ᴛᴏᴘ ᴀᴄᴛɪᴠᴇ ᴍᴇᴍʙᴇʀ*\n\n- Belum ada data aktivitas di grup ini");
+        return Reply::text(ctx.tr("plugins.tam.k78fd49eb07").to_string());
     }
 
     let mut text = judul(limit, &chat_name);

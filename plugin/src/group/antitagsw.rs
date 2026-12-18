@@ -33,22 +33,11 @@ pub fn antitagsw(ctx: Ctx) -> Reply {
             .group_field("antitagsw")
             .and_then(Value::as_str)
             .unwrap_or("off");
-        return Reply::text(format!(
-            "📢 *ᴀɴᴛɪᴛᴀɢsᴡ sᴇᴛᴛɪɴɢs*\n\n\
-             > Status: *{}*\n\n\
-             > Fitur ini menghapus pesan tag status\n\
-             > (groupStatusMentionMessage)\n\n\
-             ```━━━ ᴘɪʟɪʜᴀɴ ━━━```\n\
-             > `{}antitagsw on` → Aktifkan\n\
-             > `{}antitagsw off` → Nonaktifkan",
-            if status == "on" {
+        return Reply::text(ctx.tr_fill("plugins.antitagsw.k8939115fc3", &[("p0", &format!("{}", if status == "on" {
                 "✅ Aktif"
             } else {
                 "❌ Nonaktif"
-            },
-            ctx.prefix,
-            ctx.prefix
-        ));
+            })), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix))]));
     }
 
     let write = |message: &str, status: &str| {

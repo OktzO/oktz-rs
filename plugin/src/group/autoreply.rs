@@ -53,20 +53,11 @@ fn custom_replies(ctx: &Ctx) -> Vec<Value> {
 
 /// Informasi mode private saat dipakai di chat pribadi (`:161-170`).
 fn info_private(ctx: &Ctx) -> String {
-    format!(
-        "📱 *SISTEM AUTOREPLY*\n\n\
-         Autoreply Private: *{status}*\n\n\
-         *PERINTAH TERSEDIA:*\n\
-         • *{p}autoreply private on/off* — Toggle private\n\
-         • *{p}autoreply global add/del/list* — Global triggers\n\n\
-         _Catatan: Untuk setting autoreply grup, gunakan perintah ini di dalam grup._",
-        status = if setting_privat(ctx) {
+    ctx.tr_fill("plugins.autoreply.ka49e238133", &[("p0", &format!("{}", if setting_privat(ctx) {
             "✅ AKTIF"
         } else {
             "❌ NONAKTIF"
-        },
-        p = ctx.prefix,
-    )
+        })), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix))])
 }
 
 /// Cabang status grup (`:179-213`).
@@ -76,27 +67,11 @@ fn status_text(
     custom_len: usize,
     efektif: bool,
 ) -> String {
-    let mut text = format!(
-        "🤖 *SISTEM AUTOREPLY GRUP*\n\n\
-         Status Global: *{global}*\n\
-         Status Grup Ini: *{grup}*\n\
-         Status Private: *{privat}*\n\
-         Efektif di Grup: *{efektif}*\n\
-         Total Custom Reply (Grup): *{custom_len}*\n\n\
-         *MANAJEMEN GRUP:*\n\
-         • *{p}autoreply on* — Aktifkan di grup ini\n\
-         • *{p}autoreply off* — Nonaktifkan di grup ini\n\
-         • *{p}autoreply add <trigger>|<reply>* — Tambah custom reply\n\
-         • *{p}autoreply del <trigger>* — Hapus custom reply\n\
-         • *{p}autoreply list* — Lihat semua trigger di grup ini\n\
-         • *{p}autoreply reset* — Hapus SEMUA custom di grup ini\n\n",
-        global = if global_smart(ctx) {
+    let mut text = ctx.tr_fill("plugins.autoreply.k06a76eda38", &[("p0", &format!("{}", if global_smart(ctx) {
             "✅ AKTIF"
         } else {
             "❌ NONAKTIF"
-        },
-        // `groupStatus === undefined` — ketat: `null` tersimpan tetap NONAKTIF.
-        grup = match group_status {
+        })), ("p1", &format!("{}", match group_status {
             None => "DEFAULT".to_string(),
             Some(v) => {
                 if js_truthy(Some(v)) {
@@ -105,34 +80,15 @@ fn status_text(
                     "❌ NONAKTIF".to_string()
                 }
             }
-        },
-        privat = if setting_privat(ctx) {
+        })), ("p2", &format!("{}", if setting_privat(ctx) {
             "✅ AKTIF"
         } else {
             "❌ NONAKTIF"
-        },
-        efektif = if efektif { "✅ AKTIF" } else { "❌ NONAKTIF" },
-        custom_len = custom_len,
-        p = ctx.prefix,
-    );
+        })), ("p3", &format!("{}", if efektif { "✅ AKTIF" } else { "❌ NONAKTIF" })), ("p4", &format!("{}", custom_len)), ("p5", &format!("{}", ctx.prefix)), ("p6", &format!("{}", ctx.prefix)), ("p7", &format!("{}", ctx.prefix)), ("p8", &format!("{}", ctx.prefix)), ("p9", &format!("{}", ctx.prefix)), ("p10", &format!("{}", ctx.prefix))]);
     if ctx.is_owner {
-        text.push_str(&format!(
-            "*MANAJEMEN GLOBAL (OWNER):*\n\
-             • *{p}autoreply global add <trigger>|<reply>*\n\
-             • *{p}autoreply global del <trigger>*\n\
-             • *{p}autoreply global list* — Trigger yang berlaku aktif\n\
-             • *{p}autoreply private on/off* — Toggle bot reply di DM\n\n",
-            p = ctx.prefix,
-        ));
+        text.push_str(&ctx.tr_fill("plugins.autoreply.ka4163f5871", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix)), ("p3", &format!("{}", ctx.prefix))]));
     }
-    text.push_str(&format!(
-        "*CARA PENAMBAHAN GAMBAR:*\n\
-         1. Kirim gambar beserta caption: *{p}autoreply add trigger|reply*\n\
-         2. Atau reply gambar dengan: *{p}autoreply add trigger|reply*\n\n\
-         *DAPAT MENGGUNAKAN PLACEHOLDER:*\n\
-         {{name}} • {{tag}} • {{sender}} • {{botname}} • {{time}} • {{date}}",
-        p = ctx.prefix,
-    ));
+    text.push_str(&ctx.tr_fill("plugins.autoreply.kde39c2b80d", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.prefix))]));
     text
 }
 
@@ -197,22 +153,14 @@ pub fn autoreply(ctx: Ctx) -> Reply {
                 key: "autoreplyPrivate".into(),
                 value: serde_json::json!(false),
             }),
-            _ => Reply::text(format!(
-                "📱 *AUTOREPLY PRIVATE*\n\n\
-                 Status: *{status}*\n\n\
-                 *PERINTAH TERSEDIA:*\n\
-                 • *{p}autoreply private on* — Aktifkan private\n\
-                 • *{p}autoreply private off* — Nonaktifkan private",
-                status = if setting_privat(&ctx) { "✅ AKTIF" } else { "❌ NONAKTIF" },
-                p = ctx.prefix,
-            )),
+            _ => Reply::text(ctx.tr_fill("plugins.autoreply.kfad11fbaf8", &[("p0", &format!("{}", if setting_privat(&ctx) { "✅ AKTIF" } else { "❌ NONAKTIF" })), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix))])),
         };
     }
 
     // --- cabang `global` (`:65-159`) — milik owner -------------------------
     if action.as_deref() == Some("global") {
         if !ctx.is_owner {
-            return Reply::text("❌ *ɢᴀɢᴀʟ*\n\n> Hanya owner yang bisa mengatur global autoreply!");
+            return Reply::text(ctx.tr("plugins.autoreply.kdf017287f6").to_string());
         }
         let sub = ctx.args.get(1).map(|a| a.to_lowercase());
         let mut list = ctx
@@ -224,13 +172,7 @@ pub fn autoreply(ctx: Ctx) -> Reply {
         if sub.as_deref() == Some("add") {
             let body = body_stripped(&ctx);
             let Some(pipe) = body.find('|') else {
-                return Reply::text(format!(
-                    "❌ *ꜰᴏʀᴍᴀᴛ sᴀʟᴀʜ*\n\n\
-                     > Gunakan format: `trigger|reply`\n\n\
-                     > Contoh:\n\
-                     > `{p}autoreply global add halo|Hai {{name}}!`",
-                    p = ctx.prefix,
-                ));
+                return Reply::text(ctx.tr_fill("plugins.autoreply.k4f0c41b34e", &[("p0", &format!("{}", ctx.prefix))]));
             };
             // `indexOf('global add ') + 11` — `-1 + 11 = 10` di versi awal kalau tidak
             // ketemu; tidak ada jalur masuk yang menghasilkannya, tapi
@@ -240,7 +182,7 @@ pub fn autoreply(ctx: Ctx) -> Reply {
             let trigger = body.get(start..pipe).unwrap_or("").trim().to_string();
             let reply = body.get(pipe + 1..).unwrap_or("").to_string();
             if trigger.is_empty() || reply.is_empty() {
-                return Reply::text("❌ *ɢᴀɢᴀʟ*\n\n> Trigger dan reply tidak boleh kosong!");
+                return Reply::text(ctx.tr("plugins.autoreply.k7d930b3095").to_string());
             }
             // Duplikat: hanya `reply` yang diganti, posisi dan nilai trigger
             // lama dipertahankan (`:96`).
@@ -260,13 +202,7 @@ pub fn autoreply(ctx: Ctx) -> Reply {
                 None => list
                     .push(serde_json::json!({ "trigger": trigger.to_lowercase(), "reply": reply })),
             }
-            return Reply::text(format!(
-                "✅ *GLOBAL AUTOREPLY DITAMBAHKAN*\n\n\
-                 • Trigger: *{trigger}*\n\
-                 • Total: *{len}* replies\n\n\
-                 _Aktif di semua grup dan private chat_",
-                len = list.len(),
-            ))
+            return Reply::text(ctx.tr_fill("plugins.autoreply.kbd1c7adc8a", &[("p0", &format!("{}", trigger)), ("p1", &format!("{}", list.len()))]))
             .with_reaction("✅")
             .with_mutation(Mutation::SetSetting {
                 key: "globalCustomReplies".into(),
@@ -277,20 +213,16 @@ pub fn autoreply(ctx: Ctx) -> Reply {
         if matches!(sub.as_deref(), Some("del") | Some("rm")) {
             let trigger = ctx.args[2..].join(" ").to_lowercase().trim().to_string();
             if trigger.is_empty() {
-                return Reply::text("❌ *ɢᴀɢᴀʟ*\n\n> Masukkan trigger yang mau dihapus!");
+                return Reply::text(ctx.tr("plugins.autoreply.k343db16c93").to_string());
             }
             let posisi = list
                 .iter()
                 .position(|r| r.get("trigger").and_then(Value::as_str) == Some(trigger.as_str()));
             let Some(i) = posisi else {
-                return Reply::text(format!(
-                    "❌ *ɢᴀɢᴀʟ*\n\n> Trigger `{trigger}` tidak ditemukan!"
-                ));
+                return Reply::text(ctx.tr_fill("plugins.autoreply.ke3bf431ca4", &[("p0", &format!("{}", trigger))]));
             };
             list.remove(i);
-            return Reply::text(format!(
-                "🗑️ *GLOBAL AUTOREPLY DIHAPUS*\n\nTrigger *{trigger}* berhasil dihapus!"
-            ))
+            return Reply::text(ctx.tr_fill("plugins.autoreply.k1e7569574e", &[("p0", &format!("{}", trigger))]))
             .with_reaction("🗑️")
             .with_mutation(Mutation::SetSetting {
                 key: "globalCustomReplies".into(),
@@ -300,21 +232,9 @@ pub fn autoreply(ctx: Ctx) -> Reply {
 
         if sub.as_deref() == Some("list") || sub.is_none() {
             if list.is_empty() {
-                return Reply::text(format!(
-                    "📋 *GLOBAL AUTOREPLY*\n\n\
-                     Status: *❌ TIDAK ADA DATA*\n\n\
-                     *PERINTAH TERSEDIA:*\n\
-                     • *{p}autoreply global add <trigger>|<reply>*",
-                    p = ctx.prefix,
-                ));
+                return Reply::text(ctx.tr_fill("plugins.autoreply.k123d237519", &[("p0", &format!("{}", ctx.prefix))]));
             }
-            let mut text = format!(
-                "📋 *GLOBAL AUTOREPLY*\n\n\
-                 Total: *{len}* replies\n\
-                 Berlaku di: *Semua Grup & Private Chat*\n\n\
-                 *DAFTAR TRIGGER:*\n",
-                len = list.len(),
-            );
+            let mut text = ctx.tr_fill("plugins.autoreply.k3c2b575d56", &[("p0", &format!("{}", list.len()))]);
             for (i, r) in list.iter().enumerate() {
                 let has_image = if js_truthy(r.get("image")) {
                     "🖼️"
@@ -338,13 +258,7 @@ pub fn autoreply(ctx: Ctx) -> Reply {
             return Reply::text(text.trim().to_string());
         }
 
-        return Reply::text(format!(
-            "📱 *ɢʟᴏʙᴀʟ ᴀᴜᴛᴏʀᴇᴘʟʏ*\n\n\
-             > `{p}autoreply global add trigger|reply`\n\
-             > `{p}autoreply global del trigger`\n\
-             > `{p}autoreply global list`",
-            p = ctx.prefix,
-        ));
+        return Reply::text(ctx.tr_fill("plugins.autoreply.kb68ffef15e", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix))]));
     }
 
     // --- di luar grup: info saja (`:161-170`) ------------------------------
@@ -354,7 +268,7 @@ pub fn autoreply(ctx: Ctx) -> Reply {
 
     // --- sisanya perlu admin grup (`:172-174`) -----------------------------
     if !ctx.roster.is_admin(&ctx.sender) && !ctx.is_owner {
-        return Reply::text("❌ *ɢᴀɢᴀʟ*\n\n> Hanya admin yang bisa mengatur autoreply di grup!");
+        return Reply::text(ctx.tr("plugins.autoreply.k1a893652a7").to_string());
     }
 
     let group_status = ctx.group_field("autoreply");
@@ -378,7 +292,7 @@ pub fn autoreply(ctx: Ctx) -> Reply {
     match action.as_deref() {
         // --- on / off (`:215-225`) ----------------------------------------
         Some("on") => {
-            Reply::text("✅ *ᴀᴜᴛᴏʀᴇᴘʟʏ ᴅɪᴀᴋᴛɪꜰᴋᴀɴ*\n\n> Bot akan merespon otomatis di grup ini")
+            Reply::text(ctx.tr("plugins.autoreply.k3e6b37d55a").to_string())
                 .with_reaction("✅")
                 .with_mutation(Mutation::SetGroup {
                     jid: ctx.chat.clone(),
@@ -405,7 +319,7 @@ pub fn autoreply(ctx: Ctx) -> Reply {
             let start = lower.find("add ").map_or(3, |i| i + 4);
             let trigger = body.get(start..pipe).unwrap_or("").trim().to_string();
             if trigger.is_empty() {
-                return Reply::text("❌ *ɢᴀɢᴀʟ*\n\n> Trigger tidak boleh kosong!");
+                return Reply::text(ctx.tr("plugins.autoreply.k6eede64211").to_string());
             }
             let reply = body.get(pipe + 1..).unwrap_or("").to_string();
 
@@ -441,7 +355,7 @@ pub fn autoreply(ctx: Ctx) -> Reply {
             }
 
             let mut detail =
-                format!("✅ *AUTOREPLY DITAMBAHKAN*\n\n*DETAIL:*\n• Trigger: *{trigger}*\n");
+                ctx.tr_fill("plugins.autoreply.ke108f0f8a5", &[("p0", &format!("{}", trigger))]);
             if !reply.is_empty() {
                 let (potong, lebih) = potong_utf16(&reply, 50);
                 detail.push_str(&format!(
@@ -449,7 +363,7 @@ pub fn autoreply(ctx: Ctx) -> Reply {
                     if lebih { "..." } else { "" }
                 ));
             }
-            detail.push_str(&format!("\nTotal: *{}* replies di grup ini", list.len()));
+            detail.push_str(&ctx.tr_fill("plugins.autoreply.k9e247d0c91", &[("p0", &format!("{}", list.len()))]));
             Reply::text(detail)
                 .with_reaction("✅")
                 .with_mutation(Mutation::SetGroup {
@@ -462,27 +376,19 @@ pub fn autoreply(ctx: Ctx) -> Reply {
         Some("del") | Some("rm") | Some("remove") => {
             let trigger = ctx.args[1..].join(" ").to_lowercase().trim().to_string();
             if trigger.is_empty() {
-                return Reply::text(format!(
-                    "❌ *ɢᴀɢᴀʟ*\n\n> Masukkan trigger yang mau dihapus!\n\n`{p}autoreply del halo`",
-                    p = ctx.prefix,
-                ));
+                return Reply::text(ctx.tr_fill("plugins.autoreply.k9e6707c790", &[("p0", &format!("{}", ctx.prefix))]));
             }
             let mut list = custom_replies(&ctx);
             let posisi = list
                 .iter()
                 .position(|r| r.get("trigger").and_then(Value::as_str) == Some(trigger.as_str()));
             let Some(i) = posisi else {
-                return Reply::text(format!(
-                    "❌ *ɢᴀɢᴀʟ*\n\n> Trigger `{trigger}` tidak ditemukan!"
-                ));
+                return Reply::text(ctx.tr_fill("plugins.autoreply.ke3bf431ca4", &[("p0", &format!("{}", trigger))]));
             };
             // `unlinkSync` pada berkas gambar (`:351-357`) tidak diimplementasikan —
             // di versi awal dibungkus `try/catch` kosong, balasan tidak berubah.
             list.remove(i);
-            Reply::text(format!(
-                "🗑️ *AUTOREPLY DIHAPUS*\n\nTrigger *{trigger}* berhasil dihapus!\nSisa: *{}* replies",
-                list.len()
-            ))
+            Reply::text(ctx.tr_fill("plugins.autoreply.kf038f06969", &[("p0", &format!("{}", trigger)), ("p1", &format!("{}", list.len()))]))
             .with_reaction("🗑️")
             .with_mutation(Mutation::SetGroup {
                 jid: ctx.chat.clone(),
@@ -493,7 +399,7 @@ pub fn autoreply(ctx: Ctx) -> Reply {
         // --- list (`:370-407`) --------------------------------------------
         Some("list") => {
             let list = custom_replies(&ctx);
-            let mut text = String::from("📋 *DAFTAR AUTOREPLY GRUP*\n\n*DEFAULT TRIGGERS:*\n");
+            let mut text = ctx.tr("plugins.autoreply.k4699743895").to_string();
             for (t, r) in DEFAULT_TRIGGERS {
                 text.push_str(&format!("• *{t}*\n  ↳ {r}\n"));
             }
@@ -521,16 +427,16 @@ pub fn autoreply(ctx: Ctx) -> Reply {
                 }
                 text.push('\n');
             } else {
-                text.push_str("*CUSTOM TRIGGERS:*\n_Belum ada custom trigger di grup ini_\n\n");
+                text.push_str(&*ctx.tr("plugins.autoreply.kc0d4da1358"));
             }
-            text.push_str("_Catatan: Default triggers bawaan bot tidak bisa di-edit._");
+            text.push_str(&*ctx.tr("plugins.autoreply.k4797f597e4"));
             Reply::text(text)
         }
 
         // --- reset / clear (`:409-422`) -----------------------------------
         Some("reset") | Some("clear") => {
             // `unlinkSync` per entri (`:411-417`) tidak diimplementasikan.
-            Reply::text("🗑️ *ᴀᴜᴛᴏʀᴇᴘʟʏ ᴅɪʀᴇsᴇᴛ*\n\n> Semua autoreply custom dihapus!")
+            Reply::text(ctx.tr("plugins.autoreply.k7aaa7b71c3").to_string())
                 .with_reaction("🗑️")
                 .with_mutation(Mutation::SetGroup {
                     jid: ctx.chat.clone(),

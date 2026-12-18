@@ -41,10 +41,7 @@ pub fn antisticker(ctx: Ctx) -> Reply {
 
     if action.is_empty() {
         let on = crate::common::js_truthy(ctx.group_field("antisticker"));
-        return Reply::text(format!(
-            "🎭 *AntiSticker*\n\n> Status: *{}*\n\n> `.antisticker on/off`",
-            if on { "✅ ON" } else { "❌ OFF" }
-        ));
+        return Reply::text(ctx.tr_fill("plugins.antisticker.kb93b91c5bd", &[("p0", &format!("{}", if on { "✅ ON" } else { "❌ OFF" }))]));
     }
 
     match action.as_str() {

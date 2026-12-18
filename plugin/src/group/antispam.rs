@@ -92,11 +92,7 @@ pub fn antispam(ctx: Ctx) -> Reply {
         }
         delay_ms = delay_ms.clamp(500, 10_000);
         let seconds = one_decimal_second(delay_ms);
-        return Reply::text(format!(
-            "🛡️ *SENSITIVITAS ANTI SPAM DIPERBARUI*\n\n\
-             > Jeda Maksimal: *{delay_ms} ms* ({seconds} detik)\n\n\
-             Sistem kini akan menganggap pesan sebagai spam jika anggota mengirim beberapa pesan dengan jeda di bawah *{seconds} detik* antar pesannya"
-        ))
+        return Reply::text(ctx.tr_fill("plugins.antispam.k3e71c4d434", &[("p0", &format!("{}", delay_ms)), ("p1", &format!("{}", seconds)), ("p2", &format!("{}", seconds))]))
         .with_mutation(Mutation::SetGroup {
             jid: ctx.chat.clone(),
             data: serde_json::json!({ "antispamDelay": delay_ms }),
@@ -118,10 +114,7 @@ pub fn antispam(ctx: Ctx) -> Reply {
             .group_field("antispam")
             .and_then(serde_json::Value::as_bool);
         if stored == Some(is_enable) {
-            return Reply::text(format!(
-                "✅ Fitur antispam sudah {} di grup ini, tidak ada perubahan yang dibuat",
-                if is_enable { "aktif" } else { "nonaktif" }
-            ));
+            return Reply::text(ctx.tr_fill("plugins.antispam.k58475c2da0", &[("p0", &format!("{}", if is_enable { "aktif" } else { "nonaktif" }))]));
         }
         let status = if is_enable {
             "AKTIF ✅"
@@ -135,11 +128,7 @@ pub fn antispam(ctx: Ctx) -> Reply {
         };
         return write(
             serde_json::json!({ "antispam": is_enable }),
-            format!(
-                "🛡️ *ANTI SPAM DIPERBARUI*\n\n\
-                 > Status: *{status}*\n\n\
-                 Sistem bot kini akan {tighten} setiap aktivitas spam atau flood pesan yang dilakukan oleh member di dalam grup ini"
-            ),
+            ctx.tr_fill("plugins.antispam.k90cca34526", &[("p0", &format!("{}", status)), ("p1", &format!("{}", tighten))]),
         );
     }
 
@@ -151,12 +140,7 @@ pub fn antispam(ctx: Ctx) -> Reply {
     };
     write(
         serde_json::json!({ "antispamAction": &action }),
-        format!(
-            "🛡️ *AKSI ANTI SPAM DIPERBARUI*\n\n\
-             > Metode Hukuman: *{}*\n\n\
-             Sistem bot akan langsung mengambil tindakan berupa *{text_action}* apabila ada member yang terdeteksi melakukan pelanggaran berupa tindakan spam brutal",
-            action.to_uppercase()
-        ),
+        ctx.tr_fill("plugins.antispam.k4a71fa5381", &[("p0", &format!("{}", action.to_uppercase())), ("p1", &format!("{}", text_action))]),
     )
 }
 

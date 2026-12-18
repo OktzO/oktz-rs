@@ -337,7 +337,7 @@ fn save_group_config(ctx: &Ctx, config: Value, text: String) -> Reply {
 
 fn tambah_persona(ctx: &Ctx, full: &str) -> Reply {
     if !ctx.is_owner {
-        return Reply::text("❌ Hanya owner yang bisa menambah persona!");
+        return Reply::text(ctx.tr("plugins.autoai.k4e7239ce85").to_string());
     }
     // `fullArgs.replace(/^tambahpersona\s*/i, "")`
     let rest = strip_leading_ci(full, "tambahpersona")
@@ -354,9 +354,7 @@ fn tambah_persona(ctx: &Ctx, full: &str) -> Reply {
     let instruction = parts[1..].join("|").trim().to_string();
 
     if CHARACTERS.iter().any(|(k, ..)| *k == key.as_str()) {
-        return Reply::text(format!(
-            "❌ Nama \"{key}\" sudah dipakai persona bawaan!\n\n> Pilih nama lain"
-        ));
+        return Reply::text(ctx.tr_fill("plugins.autoai.k38b7c29749", &[("p0", &format!("{}", key))]));
     }
 
     let mut personas = persona_table(ctx);
@@ -371,16 +369,13 @@ fn tambah_persona(ctx: &Ctx, full: &str) -> Reply {
     );
 
     let (shown, long) = clip(&instruction, 80);
-    Reply::text(format!(
-        "✅ *Persona ditambahkan*\n\n> Nama: {raw_name}\n> Key: {key}\n> Logic: {shown}{dots}\n\n> Gunakan: .autoai on --persona={key}",
-        dots = if long { "..." } else { "" },
-    ))
+    Reply::text(ctx.tr_fill("plugins.autoai.k4fc5a230ff", &[("p0", &format!("{}", raw_name)), ("p1", &format!("{}", key)), ("p2", &format!("{}", shown)), ("p3", &format!("{}", if long { "..." } else { "" })), ("p4", &format!("{}", key))]))
     .with_mutation(set_setting(PERSONAS_KEY, Value::Object(personas)))
 }
 
 fn hapus_persona(ctx: &Ctx) -> Reply {
     if !ctx.is_owner {
-        return Reply::text("❌ Hanya owner yang bisa menghapus persona!");
+        return Reply::text(ctx.tr("plugins.autoai.k680365220e").to_string());
     }
     let key = ctx
         .args
@@ -396,11 +391,9 @@ fn hapus_persona(ctx: &Ctx) -> Reply {
     }
     let mut personas = persona_table(ctx);
     if personas.remove(&key).is_none() {
-        return Reply::text(format!(
-            "❌ Persona \"{key}\" tidak ditemukan!\n\n> Ketik .autoai listpersona untuk melihat daftar"
-        ));
+        return Reply::text(ctx.tr_fill("plugins.autoai.k78d27b52e3", &[("p0", &format!("{}", key))]));
     }
-    Reply::text(format!("✅ Persona \"{key}\" berhasil dihapus"))
+    Reply::text(ctx.tr_fill("plugins.autoai.kf462d0aeac", &[("p0", &format!("{}", key))]))
         .with_mutation(set_setting(PERSONAS_KEY, Value::Object(personas)))
 }
 
@@ -408,7 +401,7 @@ fn set_enable_commands(ctx: &Ctx, enable: bool) -> Reply {
     // `!m.isAdmin && !m.isOwner` sudah dijaga gerbang handler.
     let mut config = group_config(ctx);
     if !crate::common::js_truthy(config.get("enabled")) {
-        return Reply::text("❌ AutoAI belum aktif di grup ini!");
+        return Reply::text(ctx.tr("plugins.autoai.kffe23f8507").to_string());
     }
     if crate::common::js_truthy(config.get("enableCommands")) == enable {
         return Reply::text(if enable {
@@ -425,21 +418,9 @@ fn set_enable_commands(ctx: &Ctx, enable: bool) -> Reply {
     }
 
     let text = if enable {
-        format!(
-            "✅ *ᴇɴᴀʙʟᴇ ᴄᴏᴍᴍᴀɴᴅ*\n\n\
-             > User sekarang bisa menggunakan command walau AutoAI aktif\n\
-             > Bot tetap merespon saat di-tag/reply\n\n\
-             _Gunakan {prefix}autoai disablecommand untuk menonaktifkan_",
-            prefix = ctx.prefix
-        )
+        ctx.tr_fill("plugins.autoai.k685a45ef6e", &[("p0", &format!("{}", ctx.prefix))])
     } else {
-        format!(
-            "🔒 *ᴅɪsᴀʙʟᴇ ᴄᴏᴍᴍᴀɴᴅ*\n\n\
-             > Semua command (kecuali owner) diblokir saat AutoAI aktif\n\
-             > Bot hanya merespon saat di-tag atau di-reply\n\n\
-             _Gunakan {prefix}autoai enablecommand untuk mengaktifkan kembali_",
-            prefix = ctx.prefix
-        )
+        ctx.tr_fill("plugins.autoai.k15833bc27d", &[("p0", &format!("{}", ctx.prefix))])
     };
 
     let mut table = autoai_table(ctx);
@@ -471,22 +452,12 @@ fn list_persona(ctx: &Ctx, personas: &Map<String, Value>) -> Reply {
             .join("\n")
     };
 
-    Reply::text(format!(
-        "🤖 *ᴅᴀғᴛᴀʀ ᴘᴇʀsᴏɴᴀ*\n\n\
-         *Bawaan:*\n{built_in}\n\n\
-         *Custom:*\n{custom}\n\n\
-         *Global:* {status}\n\n\
-         > .autoai on --persona=<key>\n\
-         > .autoai tambahpersona nama | logic\n\
-         > .autoai hapuspersona nama\n\
-         > .autoai global on/off",
-        status = global_label(ctx),
-    ))
+    Reply::text(ctx.tr_fill("plugins.autoai.k24ab965963", &[("p0", &format!("{}", built_in)), ("p1", &format!("{}", custom)), ("p2", &format!("{}", global_label(ctx)))]))
 }
 
 fn global_toggle(ctx: &Ctx, full: &str, personas: &Map<String, Value>) -> Reply {
     if !ctx.is_owner {
-        return Reply::text("❌ Hanya owner yang bisa toggle global!");
+        return Reply::text(ctx.tr("plugins.autoai.k553f3e5850").to_string());
     }
     let mode = ctx
         .args
@@ -500,14 +471,11 @@ fn global_toggle(ctx: &Ctx, full: &str, personas: &Map<String, Value>) -> Reply 
     };
 
     if mode != "on" && mode != "off" {
-        return Reply::text(format!(
-            "❌ Format salah!\n\n> .autoai global on/off\n\n> Global saat ini: {}",
-            if crate::common::js_truthy(global.get("enabled")) {
+        return Reply::text(ctx.tr_fill("plugins.autoai.k8bc5d820fa", &[("p0", &format!("{}", if crate::common::js_truthy(global.get("enabled")) {
                 "✅ Aktif"
             } else {
                 "❌ Nonaktif"
-            }
-        ));
+            }))]));
     }
 
     if mode == "off" {
@@ -538,10 +506,7 @@ fn global_toggle(ctx: &Ctx, full: &str, personas: &Map<String, Value>) -> Reply 
                 )
             }
             None => {
-                return Reply::text(format!(
-                    "❌ Karakter tidak valid!\n\n> Tersedia: {}",
-                    key_list(personas)
-                ));
+                return Reply::text(ctx.tr_fill("plugins.autoai.kf209032857", &[("p0", &format!("{}", key_list(personas)))]));
             }
         },
         None => {
@@ -612,21 +577,7 @@ fn help(ctx: &Ctx, personas: &Map<String, Value>) -> Reply {
     if !custom_list.is_empty() {
         txt.push_str(&format!("\n*Karakter custom:*\n{custom_list}\n"));
     }
-    txt.push_str(&format!(
-        "\n*Global:* {status}\n\n\
-         *Response Type:*\n\
-         > text - Reply dengan text biasa\n\
-         > voice - Reply dengan voice note (TTS)\n\n\
-         *Mode AutoAI:*\n\
-         > assistant - Bot bisa jalankan aksi (buka tutup grup, kick, rich message)\n\
-         > onlychat - Bot hanya murni chat santai biasa\n\n\
-         *Contoh:*\n\
-         > .autoai on --persona=furina --type=text\n\
-         > .autoai on --persona=custom --logic=kamu adalah nexa ai\n\
-         > .autoai tambahpersona nexa | kamu adalah nexa ai\n\
-         > .autoai global on --persona=furina",
-        status = global_label(ctx),
-    ));
+    txt.push_str(&ctx.tr_fill("plugins.autoai.k0a149ae71e", &[("p0", &format!("{}", global_label(ctx)))]));
     Reply::text(txt)
 }
 
@@ -638,20 +589,13 @@ fn turn_off(ctx: &Ctx) -> Reply {
     } else {
         ""
     };
-    Reply::text(format!(
-        "🤖 *ᴀᴜᴛᴏ ᴀɪ ᴅɪɴᴏɴᴀᴋᴛɪғᴋᴀɴ*\n\n\
-         > Auto AI untuk grup ini telah dimatikan\n\
-         > Semua command kembali aktif{suffix}"
-    ))
+    Reply::text(ctx.tr_fill("plugins.autoai.k6d1eceed26", &[("p0", &format!("{}", suffix))]))
     .with_mutation(set_setting(AUTOAI_KEY, Value::Object(table)))
 }
 
 fn activate(ctx: &Ctx, flags: &Flags, personas: &Map<String, Value>) -> Reply {
     let Some(char_key) = flags.char_key.clone() else {
-        return Reply::text(format!(
-            "❌ Karakter tidak valid!\n\n> Karakter tersedia: {keys}\n\n> Contoh: .autoai on --persona=furina --type=voice\n> Custom: .autoai on --persona=custom --logic=kamu adalah nexa ai",
-            keys = key_list(personas)
-        ));
+        return Reply::text(ctx.tr_fill("plugins.autoai.k7ac481dbd5", &[("p0", &format!("{}", key_list(personas)))]));
     };
 
     if char_key == "custom" {
@@ -663,10 +607,7 @@ fn activate(ctx: &Ctx, flags: &Flags, personas: &Map<String, Value>) -> Reply {
         let (shown, long) = clip(&logic, 100);
         let text = active_text(
             "┃ 🎭 Karakter: *Custom*\n".to_string(),
-            Some(format!(
-                "┃ 🧠 Logic: {shown}{dots}\n",
-                dots = if long { "..." } else { "" }
-            )),
+            Some(ctx.tr_fill("plugins.autoai.kb2f545e70e", &[("p0", &format!("{}", shown)), ("p1", &format!("{}", if long { "..." } else { "" }))])),
             ctx.sender_number(),
             &flags.response_type,
         );
@@ -678,7 +619,7 @@ fn activate(ctx: &Ctx, flags: &Flags, personas: &Map<String, Value>) -> Reply {
         let name = str_of(persona.get("name"));
         let instruction = str_of(persona.get("instruction"));
         let text = active_text(
-            format!("┃ 🎭 Karakter: *{name}* (custom)\n"),
+            ctx.tr_fill("plugins.autoai.k26d7fa4804", &[("p0", &format!("{}", name))]),
             None,
             ctx.sender_number(),
             &flags.response_type,
@@ -692,14 +633,11 @@ fn activate(ctx: &Ctx, flags: &Flags, personas: &Map<String, Value>) -> Reply {
         .find(|(k, ..)| *k == char_key.as_str())
         .copied()
     else {
-        return Reply::text(format!(
-            "❌ Karakter tidak valid!\n\n> Karakter tersedia: {keys}\n\n> Contoh: .autoai on --persona=furina --type=voice",
-            keys = key_list(personas)
-        ));
+        return Reply::text(ctx.tr_fill("plugins.autoai.k57a2ffd09e", &[("p0", &format!("{}", key_list(personas)))]));
     };
 
     let text = active_text(
-        format!("┃ 🎭 Karakter: *{name}*\n"),
+        ctx.tr_fill("plugins.autoai.k8c24040524", &[("p0", &format!("{}", name))]),
         None,
         ctx.sender_number(),
         &flags.response_type,
@@ -726,11 +664,11 @@ fn activate(ctx: &Ctx, flags: &Flags, personas: &Map<String, Value>) -> Reply {
 )]
 pub fn autoai(ctx: Ctx) -> Reply {
     if !ctx.is_group {
-        return Reply::text("❌ Fitur ini hanya untuk grup!");
+        return Reply::text(ctx.tr("plugins.autoai.kb05716fe4c").to_string());
     }
     // `m.isAdmin` = pengirim admin grup, bukan status admin bot.
     if !ctx.roster.is_admin(&ctx.sender) && !ctx.is_owner {
-        return Reply::text("❌ Hanya admin yang bisa menggunakan fitur ini!");
+        return Reply::text(ctx.tr("plugins.autoai.kf1093560cb").to_string());
     }
 
     let full = ctx.text.clone();

@@ -37,20 +37,7 @@ pub fn autodl(ctx: Ctx) -> Reply {
     let current = crate::common::js_truthy(ctx.group_field("autodl"));
 
     if arg.is_empty() || arg == "status" {
-        return Reply::text(format!(
-            "🔗 *ᴀᴜᴛᴏ ᴅᴏᴡɴʟᴏᴀᴅ*\n\n\
-             > Status: {}\n\n\
-             *Platform Support:*\n\
-             > TikTok, Instagram, Facebook\n\
-             > YouTube, Twitter/X\n\
-             > Telegram, Discord\n\n\
-             *Penggunaan:*\n\
-             > `{}autodl on` - Aktifkan\n\
-             > `{}autodl off` - Nonaktifkan",
-            if current { "✅ Aktif" } else { "❌ Nonaktif" },
-            ctx.prefix,
-            ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.autodl.kd1533142f4", &[("p0", &format!("{}", if current { "✅ Aktif" } else { "❌ Nonaktif" })), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix))]));
     }
 
     let write = |message: &str, on: bool| {

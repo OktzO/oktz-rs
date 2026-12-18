@@ -48,16 +48,7 @@ pub(crate) fn notif_toggle(ctx: &Ctx, t: &NotifToggle) -> Reply {
                 data: serde_json::json!({ t.field: false }),
             },
         ),
-        _ => Reply::text(format!(
-            "{} *{}*\n\n> Status: {}\n\n*Penggunaan:*\n`{}{} on` - Aktifkan\n`{}{} off` - Nonaktifkan",
-            t.emoji,
-            t.title,
-            status_text(enabled),
-            ctx.prefix,
-            ctx.command,
-            ctx.prefix,
-            ctx.command,
-        )),
+        _ => Reply::text(ctx.tr_fill("plugins.notifclosegroup.k8e43c73da6", &[("p0", &format!("{}", t.emoji)), ("p1", &format!("{}", t.title)), ("p2", &format!("{}", status_text(enabled))), ("p3", &format!("{}", ctx.prefix)), ("p4", &format!("{}", ctx.command)), ("p5", &format!("{}", ctx.prefix)), ("p6", &format!("{}", ctx.command))])),
     }
 }
 

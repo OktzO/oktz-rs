@@ -33,26 +33,11 @@ pub fn antiswgc(ctx: Ctx) -> Reply {
             .group_field("antiswgc")
             .and_then(Value::as_str)
             .unwrap_or("off");
-        return Reply::text(format!(
-            "📡 *ᴀɴᴛɪsᴡɢᴄ*\n\n\
-             > Status: *{}*\n\n\
-             > Fitur ini mendeteksi tipe SW group mention seperti:\n\
-             > • groupStatusMentionMessage\n\
-             > • groupMentionedMessage\n\
-             > • statusMentionMessage\n\
-             > • groupStatusMessage\n\
-             > • contextInfo.groupMentions\n\n\
-             > Admin dan pesan dari bot sendiri tidak akan disentuh.\n\n\
-             > `{}antiswgc on`\n\
-             > `{}antiswgc off`",
-            if status == "on" {
+        return Reply::text(ctx.tr_fill("plugins.antiswgc.kf805734ba2", &[("p0", &format!("{}", if status == "on" {
                 "✅ Aktif"
             } else {
                 "❌ Nonaktif"
-            },
-            ctx.prefix,
-            ctx.prefix
-        ));
+            })), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix))]));
     }
 
     let write = |message: &str, status: &str| {

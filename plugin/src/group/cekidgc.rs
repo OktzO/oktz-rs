@@ -217,24 +217,7 @@ pub fn cekidgc(ctx: Ctx) -> Reply {
     };
 
     //
-    let info_text = format!(
-        "── .✦ 𝗚𝗥𝗢𝗨𝗣 𝗜𝗡𝗙𝗢 ✦. ── 𝜗ৎ\n\n\
-         ╭─〔 {group_name} 〕───⬣\n\
-         │  ✦ ɴᴀᴍᴀ        : *{group_name}*\n\
-         │  ✦ ɪᴅ             : `{group_jid}`\n\
-         │  ✦ ᴍᴇᴍʙᴇʀ     : *{member_count}*\n\
-         │  ✦ ᴀᴅᴍɪɴ        : *{admin_count}*\n\
-         │  ✦ ᴏᴡɴᴇʀ       : @{owner}\n\
-         │  ✦ ᴅɪʙᴜᴀᴛ       : *{created_at}*\n\
-         │  ✦ ᴋᴏᴍᴜɴɪᴛᴀs : *{is_community}*\n\
-         │  ✦ ᴇᴅɪᴛ ɪɴꜰᴏ   : *{is_restrict}*\n\
-         │  ✦ ᴀɴɴᴏᴜɴᴄᴇ : *{is_announce}*\n\
-         │  ✦ ᴊᴏɪɴ ᴍᴏᴅᴇ  : *{join_mode}*\n\
-         │  ✦ ᴅᴇsᴋʀɪᴘsɪ  : {desc_preview}\n\
-         ╰──────────────⬣\n\n\
-         .☘︎ ݁˖ © {bot_nama_efektif}",
-        owner = owner_tanpa_server(&group_owner),
-    );
+    let info_text = ctx.tr_fill("plugins.cekidgc.k8efe723fa6", &[("p0", &format!("{}", group_name)), ("p1", &format!("{}", group_name)), ("p2", &format!("{}", group_jid)), ("p3", &format!("{}", member_count)), ("p4", &format!("{}", admin_count)), ("p5", &format!("{}", owner_tanpa_server(&group_owner))), ("p6", &format!("{}", created_at)), ("p7", &format!("{}", is_community)), ("p8", &format!("{}", is_restrict)), ("p9", &format!("{}", is_announce)), ("p10", &format!("{}", join_mode)), ("p11", &format!("{}", desc_preview)), ("p12", &format!("{}", bot_nama_efektif))]);
 
     // Tombol salin ID grup.
     let tombol = InteractiveButton::new(

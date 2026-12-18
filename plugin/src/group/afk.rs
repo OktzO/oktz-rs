@@ -47,14 +47,7 @@ pub fn afk(ctx: Ctx) -> Reply {
     let record = serde_json::json!({ "reason": reason, "since": crate::common::now_ms() });
 
     let reply = Reply::Text {
-        text: format!(
-            "💤 *ᴀꜰᴋ ᴀᴋᴛɪꜰ*\n\n\
-             ```@{} sekarang AFK```\n\
-             🍀 `Alasan:` *{}*\n\n\
-             _Ketik apapun untuk menonaktifkan AFK._",
-            crate::common::jid_number(&ctx.sender),
-            reason
-        ),
+        text: ctx.tr_fill("plugins.afk.k19b757f432", &[("p0", &format!("{}", crate::common::jid_number(&ctx.sender))), ("p1", &format!("{}", reason))]),
         mentions: vec![ctx.sender.clone()],
     };
 
@@ -126,13 +119,7 @@ pub fn afk_answer(ctx: &Ctx) -> Option<Reply> {
             data: serde_json::json!({ "afk": null }),
         });
         urutan.push(Reply::Text {
-            text: format!(
-                "👋 *ᴀꜰᴋ ʙᴇʀᴀᴋʜɪʀ*\n\n\
-                 ```@{} sudah kembali!```\n\
-                 🍀 `Durasi AFK:` *{}*",
-                crate::common::jid_number(&ctx.sender),
-                durasi
-            ),
+            text: ctx.tr_fill("plugins.afk.kf1d6046b18", &[("p0", &format!("{}", crate::common::jid_number(&ctx.sender))), ("p1", &format!("{}", durasi))]),
             mentions: vec![ctx.sender.clone()],
         });
     }
@@ -163,15 +150,7 @@ pub fn afk_answer(ctx: &Ctx) -> Option<Reply> {
                 .and_then(Value::as_str)
                 .unwrap_or(NO_REASON);
             urutan.push(Reply::Text {
-                text: format!(
-                    "💤 *ᴜsᴇʀ ᴀꜰᴋ*\n\n\
-                     ```Hustt, jangan di ganggu!``` `@{}` lagi AFK\n\
-                     🍀 `Alasan:` *{}*\n\
-                     🍀 `Sejak:` *{} yang lalu*",
-                    crate::common::jid_number(jid),
-                    alasan,
-                    durasi
-                ),
+                text: ctx.tr_fill("plugins.afk.k1db0f39a74", &[("p0", &format!("{}", crate::common::jid_number(jid))), ("p1", &format!("{}", alasan)), ("p2", &format!("{}", durasi))]),
                 mentions: vec![jid.clone()],
             });
         }

@@ -26,16 +26,7 @@ pub fn autoforward(ctx: Ctx) -> Reply {
 
     if option.is_empty() {
         let on = crate::common::js_truthy(ctx.group_field("autoforward"));
-        return Reply::text(format!(
-            "🔄 *ᴀᴜᴛᴏ ꜰᴏʀᴡᴀʀᴅ*\n\n\
-             ╭┈┈⬡「 📋 *ɪɴꜰᴏ* 」\n\
-             ┃ ◦ Status: *{}*\n\
-             ╰┈┈⬡\n\n\
-             > Gunakan `{}autoforward on/off`\n\n\
-             _Fitur ini akan meneruskan semua pesan ke grup ini_",
-            if on { "✅ ON" } else { "❌ OFF" },
-            ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.autoforward.k4bba9518fe", &[("p0", &format!("{}", if on { "✅ ON" } else { "❌ OFF" })), ("p1", &format!("{}", ctx.prefix))]));
     }
 
     match option.as_str() {

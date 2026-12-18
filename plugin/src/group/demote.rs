@@ -68,7 +68,7 @@ pub fn demote(ctx: Ctx) -> Reply {
         std::slice::from_ref(&p.jid),
         AksiPeserta::Turunkan,
     ) {
-        Ok(()) => Reply::text(format!("@{number} sekarang bukan admin lagi.")).with_mentions(
+        Ok(()) => Reply::text(ctx.tr_fill("plugins.demote.k0d18db7963", &[("p0", &format!("{}", number))])).with_mentions(
             crate::common::mention_jid(&ctx, &target)
                 .into_iter()
                 .collect(),

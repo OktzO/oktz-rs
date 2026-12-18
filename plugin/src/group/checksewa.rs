@@ -149,7 +149,7 @@ pub fn checksewa(ctx: Ctx) -> Reply {
 
     if !crate::common::js_truthy(table.get("enabled")) {
         let reply =
-            Reply::text("ℹ️ Sistem sewa tidak aktif\n\nBot ini bisa digunakan di semua grup.");
+            Reply::text(ctx.tr("plugins.checksewa.ke7dbc47f65").to_string());
         return with_init(reply, init);
     }
 

@@ -146,25 +146,7 @@ pub fn absen(ctx: Ctx) -> Reply {
         .and_then(Value::as_str)
         .unwrap_or("");
     Reply::Text {
-        text: format!(
-            "✅ *MANTAP, @{} HADIRR*\n\
-             TUJUAN ABSEN: {}\n\
-             ╭┈┈⬡「 📋 INFO LAIN 」\n\
-             ┃ 📅 {}\n\
-             ┃ 👥 Total: {}\n\
-             ├┈┈⬡「 📝 *ᴅᴀғᴛᴀʀ ʜᴀᴅɪʀ* 」\n\
-             {}\n\
-             ╰┈┈┈┈┈┈┈┈⬡\n\n\
-             > _Ketik *{}absen* untuk hadir_\n\
-             > _Ketik *{}cekabsen* untuk melihat daftar_",
-            jid_number(&ctx.sender),
-            keterangan,
-            date_long(now_ms()),
-            peserta.len(),
-            presence_list(&ctx, &peserta),
-            ctx.prefix,
-            ctx.prefix,
-        ),
+        text: ctx.tr_fill("plugins.absen.k161ff5b2da", &[("p0", &format!("{}", jid_number(&ctx.sender))), ("p1", &format!("{}", keterangan)), ("p2", &format!("{}", date_long(now_ms()))), ("p3", &format!("{}", peserta.len())), ("p4", &format!("{}", presence_list(&ctx, &peserta))), ("p5", &format!("{}", ctx.prefix)), ("p6", &format!("{}", ctx.prefix))]),
         mentions: crate::common::mentions_dari(&ctx, &peserta),
     }
 }

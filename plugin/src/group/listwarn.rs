@@ -60,11 +60,11 @@ pub fn listwarn(ctx: Ctx) -> Reply {
         let num = jid_number(target);
         if user_warnings.is_empty() {
             return Reply::Text {
-                text: format!("✅ @{num} {NONE}"),
+                text: ctx.tr_fill("plugins.listwarn.k23680af1c2", &[("p0", &format!("{}", num)), ("p1", &format!("{}", NONE))]),
                 mentions: vec![target.clone()],
             };
         }
-        let mut txt = format!("⚠️ *ᴡᴀʀɴɪɴɢ @{num}*\n\n");
+        let mut txt = ctx.tr_fill("plugins.listwarn.kae4ceaf839", &[("p0", &format!("{}", num))]);
         txt.push_str(&format!("> Total: *{}/{}*\n\n", user_warnings.len(), max));
         for (i, w) in user_warnings.iter().enumerate() {
             txt.push_str(&warning_line(w, i));
@@ -94,10 +94,7 @@ pub fn listwarn(ctx: Ctx) -> Reply {
             std::slice::from_ref(jid),
         ));
     }
-    txt.push_str(&format!(
-        "\n> Ketik `{}listwarn @user` untuk detail",
-        ctx.prefix
-    ));
+    txt.push_str(&ctx.tr_fill("plugins.listwarn.kbc3e51f210", &[("p0", &format!("{}", ctx.prefix))]));
     Reply::Text {
         text: txt,
         mentions,

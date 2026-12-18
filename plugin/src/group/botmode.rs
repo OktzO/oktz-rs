@@ -81,18 +81,7 @@ pub fn botmodegrup(ctx: Ctx) -> Reply {
             mode_list.push_str(&format!("┃ `{}botmode {key}`{marker}\n", ctx.prefix));
             mode_list.push_str(&format!("┃ └ {desc}\n"));
         }
-        return Reply::text(format!(
-            "🔧 *ʙᴏᴛ ᴍᴏᴅᴇ*\n\n\
-             > Mode saat ini: *{}* ({})\n\
-             \n╭─「 📋 *ᴘɪʟɪʜᴀɴ* 」\n\
-             {mode_list}╰───────────────\n\n\
-             *ꜰʟᴀɢ sᴛᴏʀᴇ:*\n\
-             > `{}botmode store` - Manual order\n\n\
-             > _Pengaturan per-grup_",
-            mode_label(current),
-            mode_name(current),
-            ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.botmodegrup.ke6b0f2a356", &[("p0", &format!("{}", mode_label(current))), ("p1", &format!("{}", mode_name(current))), ("p2", &format!("{}", mode_list)), ("p3", &format!("{}", ctx.prefix))]));
     }
 
     if !MODES.iter().any(|(k, ..)| *k == mode) {
@@ -124,30 +113,12 @@ pub fn botmodegrup(ctx: Ctx) -> Reply {
     };
 
     let extra = if mode == "store" {
-        format!(
-            "\n\n📋 *Manual mode*\n\
-             > Admin perlu confirm order manual\n\
-             > Product: `{}` item\n\n\
-             *ᴘᴀɴᴅᴜᴀɴ:*\n\
-             > `{}addprod <kode> <harga> <nama>`\n\
-             > `{}listprod` - Lihat produk",
-            product_count, ctx.prefix, ctx.prefix
-        )
+        ctx.tr_fill("plugins.botmodegrup.kb6fc5c6728", &[("p0", &format!("{}", product_count)), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix))])
     } else {
         String::new()
     };
 
-    Reply::text(format!(
-        "✅ *ᴍᴏᴅᴇ ᴅɪᴜʙᴀʜ*\n\n\
-         > Mode: *{}* ({})\n\
-         > Grup: *{}*\n\
-         {extra}\n\n\
-         > Ketik `{}menu` untuk melihat menu.",
-        mode_label(&mode),
-        mode_name(&mode),
-        crate::common::jid_number(&ctx.chat),
-        ctx.prefix
-    ))
+    Reply::text(ctx.tr_fill("plugins.botmodegrup.ke17ffbc0fb", &[("p0", &format!("{}", mode_label(&mode))), ("p1", &format!("{}", mode_name(&mode))), ("p2", &format!("{}", crate::common::jid_number(&ctx.chat))), ("p3", &format!("{}", extra)), ("p4", &format!("{}", ctx.prefix))]))
     .with_reaction("✅")
     .with_mutation(Mutation::SetGroup {
         jid: ctx.chat.clone(),

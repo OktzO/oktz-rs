@@ -41,10 +41,7 @@ pub fn antimedia(ctx: Ctx) -> Reply {
 
     if action.is_empty() {
         let on = crate::common::js_truthy(ctx.group_field("antimedia"));
-        return Reply::text(format!(
-            "🖼️ *AntiMedia*\n\n> Status: *{}*\n\n> `.antimedia on/off`",
-            if on { "✅ ON" } else { "❌ OFF" }
-        ));
+        return Reply::text(ctx.tr_fill("plugins.antimedia.kd8e5c6609f", &[("p0", &format!("{}", if on { "✅ ON" } else { "❌ OFF" }))]));
     }
 
     match action.as_str() {

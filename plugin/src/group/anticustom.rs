@@ -115,12 +115,7 @@ fn wizard_prompt(first_setup: bool) -> String {
 fn start_wizard(ctx: &Ctx, mode: &str, first_setup: bool) -> Reply {
     let key = session_key(ctx);
     if ctx.session_get(&key).is_some() {
-        return Reply::text(format!(
-            "⚠️ Kamu masih punya sesi AntiCustom yang belum selesai.\n\n\
-             > Balas pertanyaan terakhir bot untuk lanjut\n\
-             > Atau batalkan dengan `{}anticustom cancel`",
-            ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.anticustom.k03d47979db", &[("p0", &format!("{}", ctx.prefix))]));
     }
 
     ctx.session_set(
@@ -183,10 +178,10 @@ pub fn anticustom(ctx: Ctx) -> Reply {
         "add" | "baru" | "new" | "buat" => start_wizard(&ctx, &mode, false),
         "cancel" | "batal" => {
             if ctx.session_get(&session_key(&ctx)).is_none() {
-                return Reply::text("⚠️ Tidak ada sesi AntiCustom yang sedang berjalan.");
+                return Reply::text(ctx.tr("plugins.anticustom.k7fbea56a91").to_string());
             }
             ctx.session_take(&session_key(&ctx));
-            Reply::text("✅ Sesi AntiCustom dibatalkan.")
+            Reply::text(ctx.tr("plugins.anticustom.k62291fd375").to_string())
         }
         "on" => set_group(
             &ctx,
@@ -205,10 +200,7 @@ pub fn anticustom(ctx: Ctx) -> Reply {
                     "❌ Gunakan: `.anticustom metode kick` atau `.anticustom metode remove`",
                 );
             }
-            let text = format!(
-                "✅ *Mode default AntiCustom sekarang {}*",
-                action.to_uppercase()
-            );
+            let text = ctx.tr_fill("plugins.anticustom.kdad02b5f04", &[("p0", &format!("{}", action.to_uppercase()))]);
             set_group(
                 &ctx,
                 serde_json::json!({ "anticustom": "on", "anticustomMode": action }),
@@ -217,7 +209,7 @@ pub fn anticustom(ctx: Ctx) -> Reply {
         }
         "list" => {
             if list.is_empty() {
-                return Reply::text("📋 Belum ada rule AntiCustom di grup ini.");
+                return Reply::text(ctx.tr("plugins.anticustom.k1c80aec548").to_string());
             }
             let body: Vec<String> = list
                 .iter()
@@ -229,7 +221,7 @@ pub fn anticustom(ctx: Ctx) -> Reply {
         "del" | "delete" | "remove" => {
             let name = ctx.args[1..].join(" ").trim().to_lowercase();
             if name.is_empty() {
-                return Reply::text("❌ Format: `.anticustom del <judul>`");
+                return Reply::text(ctx.tr("plugins.anticustom.k4480197fc9").to_string());
             }
             let kept: Vec<Value> = list
                 .iter()
@@ -237,12 +229,12 @@ pub fn anticustom(ctx: Ctx) -> Reply {
                 .cloned()
                 .collect();
             if kept.len() == list.len() {
-                return Reply::text(format!("❌ Rule dengan judul `{name}` tidak ditemukan."));
+                return Reply::text(ctx.tr_fill("plugins.anticustom.kcbb87acecd", &[("p0", &format!("{}", name))]));
             }
             set_group(
                 &ctx,
                 serde_json::json!({ "anticustomRules": kept }),
-                format!("✅ Rule dengan judul `{name}` berhasil dihapus."),
+                ctx.tr_fill("plugins.anticustom.ka6f2b1c441", &[("p0", &format!("{}", name))]),
             )
         }
         _ => Reply::text(

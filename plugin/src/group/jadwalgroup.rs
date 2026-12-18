@@ -70,19 +70,7 @@ fn shown(ctx: &Ctx, field: &str) -> String {
 }
 
 fn status(ctx: &Ctx) -> String {
-    format!(
-        "⏰ *ᴊᴀᴅᴡᴀʟ ɢʀᴜᴘ*\n\n\
-         「 📋 *sᴛᴀᴛᴜs* 」\n\
-         🔓 ᴏᴘᴇɴ: *{}*\n\
-         🔒 ᴄʟᴏsᴇ: *{}*\n\n\
-         *Cara Penggunaan:*\n\
-         `.jadwalgroup open 06:00`\n\
-         `.jadwalgroup close 22:00`\n\
-         `.jadwalgroup hapus open`\n\
-         `.jadwalgroup hapus close`",
-        shown(ctx, "scheduleOpen"),
-        shown(ctx, "scheduleClose")
-    )
+    ctx.tr_fill("plugins.jadwalgroup.k5a39f8e7da", &[("p0", &format!("{}", shown(ctx, "scheduleOpen"))), ("p1", &format!("{}", shown(ctx, "scheduleClose")))])
 }
 
 /// `time` dari `m.args`: `06: 00` digabung, sisanya `args.slice(1).join('')`.
@@ -153,16 +141,7 @@ pub fn jadwalgroup(ctx: Ctx) -> Reply {
         ("scheduleClose", "TUTUP", "🔒", "ditutup")
     };
 
-    Reply::text(format!(
-        "✅ *ᴊᴀᴅᴡᴀʟ ᴅɪsɪᴍᴘᴀɴ*\n\n\
-         ╭┈┈⬡「 ⏰ *sᴇᴛᴛɪɴɢ* 」\n\
-         ┃ ㊗ {emoji} ᴀᴋsɪ: *{action_text}*\n\
-         ┃ ㊗ ⏱️ ᴡᴏᴋᴛᴜ: *{formatted} WIB*\n\
-         ┃ ㊗ 📡 sᴛᴀᴛᴜs: *🟢 Aktif*\n\
-         ╰┈┈⬡\n\n\
-         > _Grup akan otomatis {verb}_\n\
-         > _setiap hari pada jam *{formatted}* WIB._"
-    ))
+    Reply::text(ctx.tr_fill("plugins.jadwalgroup.ka54a1f1618", &[("p0", &format!("{}", emoji)), ("p1", &format!("{}", action_text)), ("p2", &format!("{}", formatted)), ("p3", &format!("{}", verb)), ("p4", &format!("{}", formatted))]))
     .with_mutation(Mutation::SetGroup {
         jid: ctx.chat.clone(),
         data: serde_json::json!({ field: formatted }),

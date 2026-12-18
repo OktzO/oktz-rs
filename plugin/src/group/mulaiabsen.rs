@@ -135,18 +135,7 @@ pub fn mulaiabsen(ctx: Ctx) -> Reply {
     });
 
     Reply::Text {
-        text: format!(
-            "📋 *ABSEN UDAH JALAN NIHH*\n\n\
-             「 📋 *ɪɴғᴏ* 」\n\
-             📝 {keterangan}\n\
-             👑 Dibuat oleh: @{sender}\n\
-             👥 Peserta: 0\n\n\
-             Untuk kamu yang mau ikutan absen, silahkan ketik *{prefix}absen*\
-             Untuk admin yang mau cek absen, silahkan ketik *{prefix}cekabsen*\
-             Untuk admin yang mau hapus absen, silahkan ketik *{prefix}hapusabsen*",
-            sender = jid_number(&ctx.sender),
-            prefix = ctx.prefix,
-        ),
+        text: ctx.tr_fill("plugins.mulaiabsen.ke22a3d1d10", &[("p0", &format!("{}", keterangan)), ("p1", &format!("{}", jid_number(&ctx.sender))), ("p2", &format!("{}", ctx.prefix)), ("p3", &format!("{}", ctx.prefix)), ("p4", &format!("{}", ctx.prefix))]),
         mentions: vec![ctx.sender.clone()],
     }
 }

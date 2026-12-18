@@ -53,24 +53,7 @@ fn overview(ctx: Ctx) -> Reply {
         "✅ AKTIF"
     };
 
-    Reply::text(format!(
-        "🕌 *PENGINGAT WAKTU SHOLAT*\n\n\
-         Status Pengingat (grup ini): *{status_global}*\n\
-         Status Grup: *{status_grup}*\n\
-         Lokasi: *{}*\n\n\
-         *PENGATURAN GRUP:*\n\
-         • *{}notifsholat on* — Aktifkan notif di grup ini\n\
-         • *{}notifsholat off* — Nonaktifkan notif di grup ini\n\n\
-         *CARA KERJA:*\n\
-         1. Mengirimkan mp3 adzan & gambar jadwal saat masuk waktu sholat\n\
-         2. Mengikuti jadwal real-time dari myquran.com\n\
-         3. Owner dapat mengatur ulang dengan perintah *{}autosholat* di grup ini.\n\
-         4. Jika grup merasa terganggu, admin dapat mematikan khusus untuk grup ini.",
-        kota_nama(&ctx),
-        ctx.prefix,
-        ctx.prefix,
-        ctx.prefix,
-    ))
+    Reply::text(ctx.tr_fill("plugins.notifsholat.kc98c73b5eb", &[("p0", &format!("{}", status_global)), ("p1", &format!("{}", status_grup)), ("p2", &format!("{}", kota_nama(&ctx))), ("p3", &format!("{}", ctx.prefix)), ("p4", &format!("{}", ctx.prefix)), ("p5", &format!("{}", ctx.prefix))]))
 }
 
 #[plugin(
@@ -98,12 +81,7 @@ pub fn notifsholat(ctx: Ctx) -> Reply {
     };
 
     if enable {
-        return Reply::text(format!(
-            "✅ *ɴᴏᴛɪꜰ sʜᴏʟᴀᴛ ᴅɪᴀᴋᴛɪꜰᴋᴀɴ*\n\n\
-             > Grup ini akan menerima pengingat waktu sholat\n\
-             > Lokasi: {}",
-            kota_nama(&ctx)
-        ))
+        return Reply::text(ctx.tr_fill("plugins.notifsholat.kc9de9775a9", &[("p0", &format!("{}", kota_nama(&ctx)))]))
         .with_mutation(Mutation::SetGroup {
             jid: ctx.chat.clone(),
             data: serde_json::json!({ "notifSholat": true }),

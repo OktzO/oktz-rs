@@ -88,9 +88,7 @@ pub fn kick(ctx: Ctx) -> Reply {
         .sock()
         .ubah_peserta(&ctx.chat, std::slice::from_ref(&p.jid), AksiPeserta::Keluar)
     {
-        Ok(()) => Reply::text(format!(
-            "✅ @{target_number} telah dikeluarkan dari grup ini."
-        ))
+        Ok(()) => Reply::text(ctx.tr_fill("plugins.kick.k59023e7606", &[("p0", &format!("{}", target_number))]))
         .with_mentions(
             crate::common::mention_jid(&ctx, &target)
                 .into_iter()

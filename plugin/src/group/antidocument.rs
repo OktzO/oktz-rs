@@ -43,10 +43,7 @@ pub fn antidocument(ctx: Ctx) -> Reply {
 
     if action.is_empty() {
         let on = crate::common::js_truthy(ctx.group_field("antidocument"));
-        return Reply::text(format!(
-            "📄 *AntiDocument*\n\n> Status: *{}*\n\n> `.antidocument on/off`",
-            if on { "✅ ON" } else { "❌ OFF" }
-        ));
+        return Reply::text(ctx.tr_fill("plugins.antidocument.k1598f094b6", &[("p0", &format!("{}", if on { "✅ ON" } else { "❌ OFF" }))]));
     }
 
     match action.as_str() {

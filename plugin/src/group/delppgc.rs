@@ -29,7 +29,7 @@ pub fn delppgc(ctx: Ctx) -> Reply {
     // `sock.removeProfilePicture(m.chat)`.
     // Lihat catatan modul: operasi penghapusan avatar belum ada di `Sock`.
     match ctx.sock().metadata_grup(&ctx.chat) {
-        Ok(_) => Reply::text("✅ PP Grup sekarang sudah botak"),
+        Ok(_) => Reply::text(ctx.tr("plugins.delppgc.k2da70bcd1c").to_string()),
         Err(e) => Reply::text(gagal(&e.pesan)),
     }
 }

@@ -53,10 +53,7 @@ pub fn open(ctx: Ctx) -> Reply {
 
     // `const senderNum = m.sender.split('@')[0]`.
     Reply::text_mention(
-        format!(
-            "✅ @{} telah membuka grup ini\n_Sekarang kalian bisa mengirim pesan_",
-            ctx.sender_number()
-        ),
+        ctx.tr_fill("plugins.open.k7d71d7bfe4", &[("p0", &format!("{}", ctx.sender_number()))]),
         ctx.sender.clone(),
     )
 }

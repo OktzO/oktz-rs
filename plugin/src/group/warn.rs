@@ -140,15 +140,10 @@ pub fn warn(ctx: Ctx) -> Reply {
     if ctx.args.first().map(|a| a.to_lowercase()).as_deref() == Some("max") {
         let new_max = ctx.args.get(1).and_then(|a| parse_int(a));
         if !new_max.is_some_and(|n| (1..=20).contains(&n)) {
-            return Reply::text(format!(
-                "❌ *GAGAL*\n\nBatas referensi warning harus berupa angka 1-20.\nContoh: *{}warn max 5*",
-                ctx.prefix
-            ));
+            return Reply::text(ctx.tr_fill("plugins.warn.k4bcee26300", &[("p0", &format!("{}", ctx.prefix))]));
         }
         let n = new_max.unwrap_or_default();
-        return Reply::text(format!(
-            "✅ *BATAS WARNING DIUBAH*\n\nMaksimal warning grup ini telah diupdate menjadi *{n} kali*."
-        ))
+        return Reply::text(ctx.tr_fill("plugins.warn.k28ef3e3c60", &[("p0", &format!("{}", n))]))
         .with_mutation(Mutation::SetGroup {
             jid: ctx.chat.clone(),
             data: serde_json::json!({ "maxWarnings": n }),
@@ -168,7 +163,7 @@ pub fn warn(ctx: Ctx) -> Reply {
     // admin atau superadmin. Roster kosong = metadata tidak terbaca; versi awal
     // menelan errornya lewat catch kosong dan melanjutkan.
     if find_participant(&ctx.roster.participants, &target).is_some_and(|p| p.is_admin) {
-        return Reply::text("❌ Tidak bisa memberikan warning kepada admin grup.");
+        return Reply::text(ctx.tr("plugins.warn.k930e6770b2").to_string());
     }
 
     // Gerbang bot sendiri dilewati — lihat `Keterbatasan:`
@@ -196,15 +191,7 @@ pub fn warn(ctx: Ctx) -> Reply {
 
     let num = crate::common::tampil_jid(&ctx, &target);
     Reply::Text {
-        text: format!(
-            "⚠️ *PERINGATAN DIBERIKAN*\n\n\
-             @{num} telah menerima Surat Peringatan (SP{count})!\n\n\
-             *Rincian:*\n\
-             > Warning ke: *{count}/{max}*\n\
-             > Alasan: *{reason}*\n\n\
-             _{} warning lagi = KICK OTOMATIS_",
-            max - count
-        ),
+        text: ctx.tr_fill("plugins.warn.k5a22bc8e70", &[("p0", &format!("{}", num)), ("p1", &format!("{}", count)), ("p2", &format!("{}", count)), ("p3", &format!("{}", max)), ("p4", &format!("{}", reason)), ("p5", &format!("{}", max - count))]),
         mentions: crate::common::mention_jid(&ctx, &target)
             .into_iter()
             .collect(),

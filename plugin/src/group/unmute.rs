@@ -28,11 +28,7 @@ pub fn unmute(ctx: Ctx) -> Reply {
         return Reply::text(NOT_MUTED);
     }
     Reply::Text {
-        text: format!(
-            "✅ Grup *{}* berhasil di-unmute oleh @{}\n\nSemua member sekarang bisa mengirim pesan.",
-            group_name(&ctx),
-            jid_number(&ctx.sender)
-        ),
+        text: ctx.tr_fill("plugins.unmute.k9b77f1c07b", &[("p0", &format!("{}", group_name(&ctx))), ("p1", &format!("{}", jid_number(&ctx.sender)))]),
         mentions: vec![ctx.sender.clone()],
     }
     .with_mutation(Mutation::SetGroup {

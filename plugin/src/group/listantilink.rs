@@ -34,15 +34,11 @@ pub(crate) fn render(ctx: &Ctx) -> String {
         txt.push_str("╰┈┈┈┈┈┈┈┈⬡\n\n");
     }
 
-    txt.push_str(&format!(
-        "> Default: *{}* link\n> Custom: *{}* link\n\n",
-        DEFAULT_BLOCKED_LINKS.len(),
-        custom.len()
-    ));
+    txt.push_str(&ctx.tr_fill("plugins.listantilink.kae5dd747b9", &[("p0", &format!("{}", DEFAULT_BLOCKED_LINKS.len())), ("p1", &format!("{}", custom.len()))]));
 
     let p = ctx.prefix.as_str();
-    txt.push_str(&format!("`{p}addantilink <link>` untuk tambah\n"));
-    txt.push_str(&format!("`{p}delantilink <link>` untuk hapus"));
+    txt.push_str(&ctx.tr_fill("plugins.listantilink.k09ead1461b", &[("p0", &format!("{}", p))]));
+    txt.push_str(&ctx.tr_fill("plugins.listantilink.k5baa64aed8", &[("p0", &format!("{}", p))]));
     txt
 }
 

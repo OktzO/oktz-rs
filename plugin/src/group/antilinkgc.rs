@@ -52,25 +52,7 @@ pub fn antilinkgc(ctx: Ctx) -> Reply {
             .group_field("antilinkgcMode")
             .and_then(Value::as_str)
             .unwrap_or("remove");
-        return Reply::text(format!(
-            "🔗 *ᴀɴᴛɪʟɪɴᴋ ᴡᴀ*\n\n\
-             ╭┈┈⬡「 📋 *sᴛᴀᴛᴜs* 」\n\
-             ┃ ◦ Status: *{}*\n\
-             ┃ ◦ Mode: *{}*\n\
-             ╰┈┈⬡\n\n\
-             *ᴅᴇᴛᴇᴋsɪ:*\n\
-             > • chat.whatsapp.com (grup)\n\
-             > • wa.me (kontak)\n\
-             > • whatsapp.com/channel (saluran)\n\n\
-             *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ:*\n\
-             > `{p}antilinkgc on` - Aktifkan\n\
-             > `{p}antilinkgc off` - Nonaktifkan\n\
-             > `{p}antilinkgc metode kick` - Mode kick user\n\
-             > `{p}antilinkgc metode remove` - Mode hapus pesan",
-            status.to_uppercase(),
-            mode.to_uppercase(),
-            p = ctx.prefix,
-        ));
+        return Reply::text(ctx.tr_fill("plugins.antilinkgc.k3550a52adb", &[("p0", &format!("{}", status.to_uppercase())), ("p1", &format!("{}", mode.to_uppercase())), ("p2", &format!("{}", ctx.prefix)), ("p3", &format!("{}", ctx.prefix)), ("p4", &format!("{}", ctx.prefix)), ("p5", &format!("{}", ctx.prefix))]));
     }
 
     match option.as_str() {
@@ -90,10 +72,7 @@ pub fn antilinkgc(ctx: Ctx) -> Reply {
         return match method.as_str() {
             "kick" => write(&ctx, MODE_KICK, "on", Some("kick")),
             "remove" | "delete" => write(&ctx, MODE_DELETE, "on", Some("remove")),
-            _ => Reply::text(format!(
-                "❌ Metode tidak valid! Gunakan: `kick` atau `remove`\n\n> Contoh: `{}antilinkgc metode kick`",
-                ctx.prefix
-            )),
+            _ => Reply::text(ctx.tr_fill("plugins.antilinkgc.kaae8709d8b", &[("p0", &format!("{}", ctx.prefix))])),
         };
     }
 

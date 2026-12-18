@@ -108,9 +108,7 @@ pub fn add(ctx: Ctx) -> Reply {
     }
 
     if target_numbers.len() > MAX_TAMBAH {
-        return Reply::text(format!(
-            "❌ *ɢᴀɢᴀʟ*\n\n> Maksimal *{MAX_TAMBAH}* nomor per command.\n> Ulangi sisanya setelah cooldown."
-        ));
+        return Reply::text(ctx.tr_fill("plugins.add.k25f50a34d2", &[("p0", &format!("{}", MAX_TAMBAH))]));
     }
 
     let Some(target_group) = target_group else {
@@ -134,16 +132,12 @@ pub fn add(ctx: Ctx) -> Reply {
 
     // Bot harus admin — padanan cek `botParticipant.admin`.
     if !ctx.roster.is_bot_admin {
-        return Reply::text(format!(
-            "❌ *ɢᴀɢᴀʟ*\n\n> Bot bukan admin di grup *{subject}*!"
-        ));
+        return Reply::text(ctx.tr_fill("plugins.add.k1460a19e7e", &[("p0", &format!("{}", subject))]));
     }
 
     // Di private: pengirim harus admin di grup target.
     if !ctx.is_group && !ctx.roster.is_admin(&ctx.sender) {
-        return Reply::text(format!(
-            "❌ *ɢᴀɢᴀʟ*\n\n> Kamu bukan admin di grup *{subject}*!"
-        ));
+        return Reply::text(ctx.tr_fill("plugins.add.k1de30d91c0", &[("p0", &format!("{}", subject))]));
     }
 
     let mut valid_numbers: Vec<String> = Vec::new();
@@ -166,15 +160,9 @@ pub fn add(ctx: Ctx) -> Reply {
         .ubah_peserta(&target_group, &valid_numbers, AksiPeserta::Tambah)
     {
         Ok(()) => {
-            let mut result_text = format!(
-                "🥗 @{} telah menambahkan member ke grup\n\n",
-                ctx.sender_number()
-            );
+            let mut result_text = ctx.tr_fill("plugins.add.ka80f20e416", &[("p0", &format!("{}", ctx.sender_number()))]);
             if !valid_numbers.is_empty() {
-                result_text.push_str(&format!(
-                    "Ada *{}* member yang berhasil ditambahkan:\n",
-                    valid_numbers.len()
-                ));
+                result_text.push_str(&ctx.tr_fill("plugins.add.k63b78a8909", &[("p0", &format!("{}", valid_numbers.len()))]));
                 for n in &valid_numbers {
                     result_text.push_str(&format!("• @{}\n", n.split('@').next().unwrap_or(n)));
                 }
@@ -194,7 +182,7 @@ pub fn add(ctx: Ctx) -> Reply {
             mentions.push(ctx.sender.clone());
             Reply::text(result_text).with_reaction("✅")
         }
-        Err(_) => Reply::text("❌ *ɢᴀɢᴀʟ*\n\n> Bot tidak memiliki izin untuk menambah member!")
+        Err(_) => Reply::text(ctx.tr("plugins.add.kd4d5f56614").to_string())
             .with_reaction("❌"),
     }
 }

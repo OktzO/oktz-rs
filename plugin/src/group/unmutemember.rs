@@ -63,7 +63,7 @@ pub fn unmutemember(ctx: Ctx) -> Reply {
                 "🔇 *LIST MUTED MEMBERS*\n\n> Tidak ada member yang dimute di grup ini",
             );
         }
-        let mut txt = String::from("🔇 *LIST MUTED MEMBERS*\n\n╭┈┈⬡「 📋 *ᴅᴀꜰᴛᴀʀ* 」\n");
+        let mut txt = ctx.tr("plugins.unmutemember.k48afca2f07").to_string();
         for (i, jid) in list.iter().enumerate() {
             txt.push_str(&format!(
                 "┃ {}. {}\n",

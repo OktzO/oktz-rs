@@ -51,19 +51,7 @@ pub fn antiphising(ctx: Ctx) -> Reply {
             .group_field("antiphisingMode")
             .and_then(Value::as_str)
             .unwrap_or("remove");
-        return Reply::text(format!(
-            "🎣 *ᴀɴᴛɪᴘʜɪsɪɴɢ*\n\n\
-             > Status: *{}*\n\
-             > Mode: *{}*\n\n\
-             > Deteksi pesan phising seperti klik link, verifikasi akun, login palsu, shortener mencurigakan, URL IP, punycode, dan pola sejenis.\n\n\
-             > `{p}antiphising on`\n\
-             > `{p}antiphising off`\n\
-             > `{p}antiphising metode kick`\n\
-             > `{p}antiphising metode remove`",
-            status.to_uppercase(),
-            mode.to_uppercase(),
-            p = ctx.prefix,
-        ));
+        return Reply::text(ctx.tr_fill("plugins.antiphising.k1b44c1bdec", &[("p0", &format!("{}", status.to_uppercase())), ("p1", &format!("{}", mode.to_uppercase())), ("p2", &format!("{}", ctx.prefix)), ("p3", &format!("{}", ctx.prefix)), ("p4", &format!("{}", ctx.prefix)), ("p5", &format!("{}", ctx.prefix))]));
     }
 
     match option.as_str() {

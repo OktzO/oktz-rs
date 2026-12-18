@@ -57,7 +57,7 @@ pub fn close(ctx: Ctx) -> Reply {
 
     // `const senderNum = m.sender.split('@')[0]`.
     Reply::text_mention(
-        format!("✅ @{} telah menutup grup ini", ctx.sender_number()),
+        ctx.tr_fill("plugins.close.kfbc12a1392", &[("p0", &format!("{}", ctx.sender_number()))]),
         ctx.sender.clone(),
     )
 }

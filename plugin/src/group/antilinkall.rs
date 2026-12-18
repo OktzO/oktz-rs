@@ -94,10 +94,7 @@ pub fn antilinkall(ctx: Ctx) -> Reply {
         return match method.as_str() {
             "kick" => write(&ctx, MODE_KICK, "on", Some("kick")),
             "remove" | "delete" => write(&ctx, MODE_DELETE, "on", Some("remove")),
-            _ => Reply::text(format!(
-                "{BAD_METHOD}\n> Contoh: *{}antilinkall metode kick*",
-                ctx.prefix
-            )),
+            _ => Reply::text(ctx.tr_fill("plugins.antilinkall.kbc34eb8d7f", &[("p0", &format!("{}", BAD_METHOD)), ("p1", &format!("{}", ctx.prefix))])),
         };
     }
 

@@ -33,21 +33,7 @@ fn status(ctx: &Ctx) -> String {
         .filter(|s| !s.is_empty())
         .unwrap_or("kick");
 
-    format!(
-        "🛡️ *ᴀɴᴛɪᴛᴏxɪᴄ*\n\n\
-         > Status: *{}*\n\
-         > Kata: *{count}*\n\
-         > Max Warn: *{max_warn}*\n\
-         > Metode: *{method}*\n\n\
-         *Command:*\n\
-         > `.antitoxic on/off`\n\
-         > `.antitoxic warn <1-10>`\n\
-         > `.antitoxic metode kick/delete`\n\
-         > `.addtoxic <kata>`\n\
-         > `.deltoxic <kata>`\n\
-         > `.listtoxic`",
-        if on { "✅ ON" } else { "❌ OFF" }
-    )
+    ctx.tr_fill("plugins.antitoxic.k26dbe6a362", &[("p0", &format!("{}", if on { "✅ ON" } else { "❌ OFF" })), ("p1", &format!("{}", count)), ("p2", &format!("{}", max_warn)), ("p3", &format!("{}", method))])
 }
 
 fn write(ctx: &Ctx, data: serde_json::Value, text: &str) -> Reply {
@@ -93,7 +79,7 @@ pub fn antitoxic(ctx: Ctx) -> Reply {
             write(
                 &ctx,
                 serde_json::json!({ "toxicMaxWarn": count }),
-                &format!("✅ Max peringatan diubah ke *{count}*"),
+                &ctx.tr_fill("plugins.antitoxic.k56dcbc0fa9", &[("p0", &format!("{}", count))]),
             )
             .with_reaction("✅")
         }
@@ -106,7 +92,7 @@ pub fn antitoxic(ctx: Ctx) -> Reply {
             write(
                 &ctx,
                 serde_json::json!({ "toxicMethod": &method }),
-                &format!("✅ Metode diubah ke *{method}*"),
+                &ctx.tr_fill("plugins.antitoxic.k44bc850af1", &[("p0", &format!("{}", method))]),
             )
             .with_reaction("✅")
         }

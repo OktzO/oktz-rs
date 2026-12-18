@@ -56,22 +56,7 @@ pub fn antijudol(ctx: Ctx) -> Reply {
             .group_field("antijudolMode")
             .and_then(Value::as_str)
             .unwrap_or("remove");
-        return Reply::text(format!(
-            "🎰 *ᴀɴᴛɪᴊᴜᴅᴏʟ*\n\n\
-             > Status: *{}*\n\
-             > Mode: *{}*\n\n\
-             > Deteksi konten judol seperti judi, slot, gacor, maxwin, togel, bonus member, link alternatif, dan pola sejenis.\n\n\
-             > `{}antijudol on`\n\
-             > `{}antijudol off`\n\
-             > `{}antijudol metode kick`\n\
-             > `{}antijudol metode remove`",
-            status.to_uppercase(),
-            mode.to_uppercase(),
-            ctx.prefix,
-            ctx.prefix,
-            ctx.prefix,
-            ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.antijudol.k444344bb56", &[("p0", &format!("{}", status.to_uppercase())), ("p1", &format!("{}", mode.to_uppercase())), ("p2", &format!("{}", ctx.prefix)), ("p3", &format!("{}", ctx.prefix)), ("p4", &format!("{}", ctx.prefix)), ("p5", &format!("{}", ctx.prefix))]));
     }
 
     match option.as_str() {

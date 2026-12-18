@@ -50,25 +50,7 @@ pub fn cekabsen(ctx: Ctx) -> Reply {
     }
 
     Reply::Text {
-        text: format!(
-            "📋 *DAFTAR YANG UDAH ABSEN*\n\n\
-             ╭┈┈⬡「 📋 *INFO* 」\n\
-             ┃ 📝 {}\n\
-             ┃ 📅 {}\n\
-             ┃ ⏰ Dimulai: {}\n\
-             ┃ 👑 Dibuat: @{}\n\
-             ├┈┈⬡「 👥 *PESERTA ({})* 」\n\
-             {}\n\
-             ╰┈┈┈┈┈┈┈┈⬡\n\n\
-             Ketik *{}absen* untuk hadir",
-            keterangan,
-            date_long(now_ms()),
-            started,
-            jid_number(created_by),
-            peserta.len(),
-            list,
-            ctx.prefix,
-        ),
+        text: ctx.tr_fill("plugins.cekabsen.k5c37e3bb45", &[("p0", &format!("{}", keterangan)), ("p1", &format!("{}", date_long(now_ms()))), ("p2", &format!("{}", started)), ("p3", &format!("{}", jid_number(created_by))), ("p4", &format!("{}", peserta.len())), ("p5", &format!("{}", list)), ("p6", &format!("{}", ctx.prefix))]),
         mentions,
     }
 }
