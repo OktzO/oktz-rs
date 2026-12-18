@@ -22,16 +22,7 @@ pub(crate) fn current_limit(ctx: &Ctx) -> i64 {
 }
 
 pub(crate) fn usage(ctx: &Ctx) -> String {
-    format!(
-        "📊 *sᴇᴛ ᴅᴇғᴀᴜʟᴛ ʟɪᴍɪᴛ*\n\n\
-         > Limit default saat ini: `{}`\n\n\
-         *Cara pakai:*\n\
-         > `{p}setlimitdefault <jumlah>`\n\n\
-         *Contoh:*\n\
-         > `{p}setlimitdefault 50`",
-        current_limit(ctx),
-        p = ctx.prefix
-    )
+    ctx.tr_fill("plugins.setlimitdefault.k46a38dffa9", &[("p0", &format!("{}", current_limit(ctx))), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix))])
 }
 
 #[plugin(
@@ -61,9 +52,7 @@ pub fn setlimitdefault(ctx: Ctx) -> Reply {
     if !(MIN_LIMIT..=MAX_LIMIT).contains(&new_limit) {
         return Reply::text(RANGE_ERR);
     }
-    Reply::text(format!(
-        "✅ *ʙᴇʀʜᴀsɪʟ*\n\n> Default limit diubah menjadi: `{new_limit}`\n> User baru akan mendapat limit ini"
-    ))
+    Reply::text(ctx.tr_fill("plugins.setlimitdefault.k8a540a92c6", &[("p0", &format!("{}", new_limit))]))
     .with_mutation(Mutation::SetSetting {
         key: "defaultLimit".into(),
         value: serde_json::Value::from(new_limit),

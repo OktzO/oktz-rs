@@ -70,16 +70,16 @@ pub fn arsip(ctx: Ctx) -> Reply {
     if action == "buka" || action == "unarchive" {
         let nomor = ctx.args.get(1).map(|s| digits_only(s)).unwrap_or_default();
         if !nomor.is_empty() {
-            return Reply::text(format!("📂 *ᴀʀsɪᴘ ᴅɪʙᴜᴋᴀ*\n\n> Target: {nomor}")).with_mutation(
+            return Reply::text(ctx.tr_fill("plugins.arsip.kdf713e89d3", &[("p0", &format!("{}", nomor))])).with_mutation(
                 Mutation::SetUser {
-                    jid: format!("{nomor}@s.whatsapp.net"),
+                    jid: ctx.tr_fill("plugins.arsip.k1713078dd5", &[("p0", &format!("{}", nomor))]),
                     data: serde_json::json!({}),
                 },
             );
         }
         if let Some(jid) = ctx.quoted.as_ref().and_then(target_jid_dari_quoted) {
             let target = jid.split('@').next().unwrap_or(&jid);
-            return Reply::text(format!("📂 *ᴀʀsɪᴘ ᴅɪʙᴜᴋᴀ*\n\n> Target: {target}")).with_mutation(
+            return Reply::text(ctx.tr_fill("plugins.arsip.kdf713e89d3", &[("p0", &format!("{}", target))])).with_mutation(
                 Mutation::SetUser {
                     jid,
                     data: serde_json::json!({}),
@@ -88,7 +88,7 @@ pub fn arsip(ctx: Ctx) -> Reply {
         }
         if !ctx.is_group {
             let target = ctx.chat.split('@').next().unwrap_or(&ctx.chat);
-            return Reply::text(format!("📂 *ᴀʀsɪᴘ ᴅɪʙᴜᴋᴀ*\n\n> Target: {target}")).with_mutation(
+            return Reply::text(ctx.tr_fill("plugins.arsip.kdf713e89d3", &[("p0", &format!("{}", target))])).with_mutation(
                 Mutation::SetUser {
                     jid: ctx.chat.clone(),
                     data: serde_json::json!({}),
@@ -127,9 +127,7 @@ pub fn arsip(ctx: Ctx) -> Reply {
     };
 
     let target = jid.split('@').next().unwrap_or(&jid);
-    Reply::text(format!(
-        "📁 *ᴄʜᴀᴛ ᴅɪᴀʀsɪᴘᴋᴀɴ*\n\n> Target: {target}\n> Gunakan `.arsip buka {target}` untuk membuka"
-    ))
+    Reply::text(ctx.tr_fill("plugins.arsip.k9d76a46160", &[("p0", &format!("{}", target)), ("p1", &format!("{}", target))]))
     .with_mutation(Mutation::SetUser {
         jid,
         data: serde_json::json!({}),

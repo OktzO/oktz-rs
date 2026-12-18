@@ -77,12 +77,12 @@ pub fn swgcv2all(ctx: Ctx) -> Reply {
             ctx.download_media()
         };
         if buffer.is_err() || buffer.as_ref().is_ok_and(|b| b.is_empty()) {
-            return Reply::text("❌ Gagal mengunduh media. Silakan coba lagi.");
+            return Reply::text(ctx.tr("plugins.swgcv2all.k4714a34d03").to_string());
         }
         let mime = mime_dari(&ctx);
         if !mime.starts_with("image/") && !mime.starts_with("video/") && !mime.starts_with("audio/")
         {
-            return Reply::text("❌ Format media tidak didukung untuk SW GC.");
+            return Reply::text(ctx.tr("plugins.swgcv2all.k6a015b206e").to_string());
         }
     } else if text.is_empty() {
         return Reply::text(bantuan(&ctx.prefix));
@@ -90,7 +90,7 @@ pub fn swgcv2all(ctx: Ctx) -> Reply {
 
     let total = jumlah_grup(&ctx);
     if total == 0 {
-        return Reply::text("❌ Bot tidak berada di grup manapun.").with_reaction("❌");
+        return Reply::text(ctx.tr("plugins.swgcv2all.kaf3e17db5e").to_string()).with_reaction("❌");
     }
 
     // `groupStatusMessageV2` tidak tersedia — semua grup dihitung gagal.
@@ -98,10 +98,7 @@ pub fn swgcv2all(ctx: Ctx) -> Reply {
     let gagal = total;
 
     Reply::sequence(vec![
-        Reply::text(format!(
-            "⏳ *Memulai Broadcast Status Grup V2 ke {total} Grup...*\n\n\
-             > Proses ini mungkin memakan waktu beberapa saat."
-        ))
+        Reply::text(ctx.tr_fill("plugins.swgcv2all.k358345e0a4", &[("p0", &format!("{}", total))]))
         .with_reaction("🕕"),
         Reply::text(ringkasan(total, sukses, gagal)).with_reaction("✅"),
     ])

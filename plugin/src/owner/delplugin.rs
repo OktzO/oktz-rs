@@ -61,10 +61,7 @@ pub fn delplugin(ctx: Ctx) -> Reply {
     let found = oktz_plugin_api::find(&name);
 
     if found.is_none() {
-        return Reply::text(format!(
-            "Maaf *{}*, plugin dengan nama {name} tidak dapat ditemukan.",
-            push_name(&ctx)
-        ))
+        return Reply::text(ctx.tr_fill("plugins.delplugin.k7c02184bbb", &[("p0", &format!("{}", push_name(&ctx))), ("p1", &format!("{}", name))]))
         .with_reaction("❌");
     }
 

@@ -13,20 +13,11 @@ pub(crate) const ON_MSG: &str = "✅ *ᴄᴍᴅ ᴠɴ ᴀᴋᴛɪꜰ*\n\n> Kirim
 pub(crate) const OFF_MSG: &str = "❌ CMD VN *dinonaktifkan*. Command via text normal.";
 
 pub(crate) fn status_text(ctx: &Ctx) -> String {
-    format!(
-        "🎤 *ᴄᴍᴅ ᴠᴏɪᴄᴇ ɴᴏᴛᴇ*\n\n\
-         > Status: *{}*\n\n\
-         > `{p}cmdvn on` — Command via VN\n\
-         > `{p}cmdvn off` — Command via text (default)\n\n\
-         > Saat ON, kirim VN berisi nama command\n\
-         > Contoh: VN \"menu\" → trigger .menu",
-        if current_enabled(ctx) {
+    ctx.tr_fill("plugins.cmdvn.kf683de55ed", &[("p0", &format!("{}", if current_enabled(ctx) {
             "✅ ON"
         } else {
             "❌ OFF"
-        },
-        p = ctx.prefix
-    )
+        })), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix))])
 }
 
 pub(crate) fn invalid(prefix: &str) -> String {

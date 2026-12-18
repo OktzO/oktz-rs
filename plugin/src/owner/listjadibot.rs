@@ -19,19 +19,12 @@ use oktz_plugin_api::{Ctx, Reply, plugin};
 pub fn listjadibot(ctx: Ctx) -> Reply {
     let info = ctx.jadibot().jadibot_info(None);
     if info.is_empty() {
-        return Reply::text("ℹ️ Belum ada jadibot yang tersimpan.");
+        return Reply::text(ctx.tr("plugins.listjadibot.k70e86cfecf").to_string());
     }
 
-    let mut teks = format!("📋 *DAFTAR JADIBOT* ({})\n", info.len());
+    let mut teks = ctx.tr_fill("plugins.listjadibot.kdb847fe0e6", &[("p0", &format!("{}", info.len()))]);
     for i in &info {
-        teks.push_str(&format!(
-            "\n• *{}* | {} | {} | owner {} | `{}`",
-            i.number,
-            if i.online { "online" } else { "offline" },
-            crate::common::format_uptime_detik(i.uptime_secs),
-            i.owner,
-            i.scope
-        ));
+        teks.push_str(&ctx.tr_fill("plugins.listjadibot.k5c26282124", &[("p0", &format!("{}", i.number)), ("p1", &format!("{}", if i.online { "online" } else { "offline" })), ("p2", &format!("{}", crate::common::format_uptime_detik(i.uptime_secs))), ("p3", &format!("{}", i.owner)), ("p4", &format!("{}", i.scope))]));
     }
     Reply::text(teks)
 }

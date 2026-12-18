@@ -189,25 +189,7 @@ fn status_reply(ctx: &Ctx) -> String {
     let jadwal = jadwal_hari_ini(ctx, &interp(kota.get("id")))
         .unwrap_or_else(|| "- Gagal memuat jadwal dari MyQuran\n".to_string());
 
-    format!(
-        "🕌 **Auto Sholat - Sistem Pengingat Waktu Beribadah**\n\n\
-         Sistem saat ini telah diatur untuk membantu kamu dan para anggota grup mengingat waktu beribadah secara otomatis. Berikut adalah pengaturan yang sedang berjalan:\n\n\
-         - **Status Pengingat**: {status}\n\
-         - **Penutupan Grup Otomatis**: {close}\n\
-         - **Durasi Penutupan**: {duration} menit\n\
-         - **Lokasi Pengingat Saat Ini**: {nama}\n\n\
-         **Jadwal Sholat Hari Ini:**\n\
-         {jadwal}\n\
-         **Panduan Pengaturan Fitur:**\n\
-         - Ketik `{p}autosholat on` untuk mengaktifkan sistem pengingat.\n\
-         - Ketik `{p}autosholat off` untuk mematikan sistem pengingat.\n\
-         - Ketik `{p}autosholat close on` atau `off` untuk menyalakan/mematikan fitur tutup grup otomatis.\n\
-         - Ketik `{p}autosholat duration <angka>` untuk menentukan berapa lama grup akan ditutup (dalam menit).\n\
-         - Ketik `{p}autosholat kota <nama daerah>` untuk menyinkronkan waktu sholat dengan daerah yang kamu pilih.\n\n\
-         _Semua jadwal diambil secara presisi dan langsung dari pusat data MyQuran API._",
-        nama = interp(kota.get("nama")),
-        p = ctx.prefix
-    )
+    ctx.tr_fill("plugins.autosholat.k9ffad39306", &[("p0", &format!("{}", status)), ("p1", &format!("{}", close)), ("p2", &format!("{}", duration)), ("p3", &format!("{}", interp(kota.get("nama")))), ("p4", &format!("{}", jadwal)), ("p5", &format!("{}", ctx.prefix)), ("p6", &format!("{}", ctx.prefix)), ("p7", &format!("{}", ctx.prefix)), ("p8", &format!("{}", ctx.prefix)), ("p9", &format!("{}", ctx.prefix))])
 }
 
 #[plugin(
@@ -235,11 +217,7 @@ pub fn autosholat(ctx: Ctx) -> Reply {
     }
 
     match args.as_deref().unwrap_or_default() {
-        "on" => Reply::text(format!(
-            "✅ **Sistem Pengingat Sholat Berhasil Diaktifkan!**\n\n\
-             Mulai sekarang, aku akan mengirimkan pesan pemberitahuan beserta rekaman audio adzan tepat saat waktu sholat tiba. Seluruh informasi disesuaikan dengan zona waktu di **{}** ya!",
-            interp(kota_for_on(&ctx).get("nama"))
-        ))
+        "on" => Reply::text(ctx.tr_fill("plugins.autosholat.kba05391bf1", &[("p0", &format!("{}", interp(kota_for_on(&ctx).get("nama"))))]))
         .with_reaction("✅")
         .with_mutation(write_setting(&ctx, "autoSholat", serde_json::json!(true))),
 
@@ -263,10 +241,7 @@ pub fn autosholat(ctx: Ctx) -> Reply {
             )
             .with_reaction("🔓")
             .with_mutation(write_setting(&ctx, "autoSholatCloseGroup", serde_json::json!(false))),
-            _ => Reply::text(format!(
-                "Oh, maaf. Formatnya sedikit keliru. Silakan gunakan `{p}autosholat close on` atau `{p}autosholat close off`.",
-                p = ctx.prefix
-            )),
+            _ => Reply::text(ctx.tr_fill("plugins.autosholat.k80db9190ae", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.prefix))])),
         },
 
         "duration" => {
@@ -274,10 +249,7 @@ pub fn autosholat(ctx: Ctx) -> Reply {
             // ditolak, `parseInt` juga berhenti di karakter non-digit pertama.
             let minutes = ctx.args.get(1).and_then(|a| parse_int(a));
             match minutes {
-                Some(d) if (1..=60).contains(&d) => Reply::text(format!(
-                    "⏱️ **Durasi Penutupan Grup Telah Diperbarui!**\n\n\
-                     Nantinya, akses obrolan di grup akan dikunci selama **{d} menit** berturut-turut pada setiap jadwal sholat sebelum kubuka kembali secara otomatis."
-                ))
+                Some(d) if (1..=60).contains(&d) => Reply::text(ctx.tr_fill("plugins.autosholat.kc7f29bb024", &[("p0", &format!("{}", d))]))
                 .with_reaction("⏱️")
                 .with_mutation(write_setting(&ctx, "autoSholatDuration", serde_json::json!(d))),
                 _ => Reply::text(
@@ -292,20 +264,13 @@ pub fn autosholat(ctx: Ctx) -> Reply {
             let tail: &[String] = if ctx.args.len() > 1 { &ctx.args[1..] } else { &[] };
             let nama = tail.join(" ").trim().to_string();
             if nama.is_empty() {
-                return Reply::text(format!(
-                    "Tolong sebutkan nama kotanya juga! Misalnya, `{p}autosholat kota Surabaya`.",
-                    p = ctx.prefix
-                ));
+                return Reply::text(ctx.tr_fill("plugins.autosholat.k749cd5f59c", &[("p0", &format!("{}", ctx.prefix))]));
             }
             match search_kota(&ctx, &nama) {
                 Ok(Some(result)) => {
                     let lokasi = result.get("lokasi").cloned().unwrap_or(Value::Null);
                     let id = result.get("id").cloned().unwrap_or(Value::Null);
-                    Reply::text(format!(
-                        "📍 **Lokasi Pengingat Berhasil Diperbarui!**\n\n\
-                         Seluruh jadwal sholat sekarang telah dikalibrasi ulang untuk menyesuaikan dengan wilayah **{}**.",
-                        interp(result.get("lokasi"))
-                    ))
+                    Reply::text(ctx.tr_fill("plugins.autosholat.k2452e48e86", &[("p0", &format!("{}", interp(result.get("lokasi"))))]))
                     .with_reaction("📍")
                     .with_mutation(write_setting(
                         &ctx,
@@ -313,10 +278,7 @@ pub fn autosholat(ctx: Ctx) -> Reply {
                         serde_json::json!({ "id": id, "nama": lokasi }),
                     ))
                 }
-                Ok(None) => Reply::text(format!(
-                    "Aduh, aku sudah mencari di database MyQuran tapi nama daerah **{}** tidak dapat kutemukan. Coba nama kota yang lain?",
-                    nama
-                )),
+                Ok(None) => Reply::text(ctx.tr_fill("plugins.autosholat.kce8d7b8990", &[("p0", &format!("{}", nama))])),
                 Err(_) => Reply::text(crate::common::error_template(&ctx)),
             }
         }

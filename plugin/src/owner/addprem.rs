@@ -183,7 +183,7 @@ pub fn addprem(ctx: Ctx) -> Reply {
     }
 
     if target_number.len() < 10 || target_number.len() > 15 {
-        return Reply::text("❌ Format nomor tidak valid");
+        return Reply::text(ctx.tr("plugins.addprem.k68d059141c").to_string());
     }
 
     if is_add {
@@ -240,16 +240,11 @@ fn tambah_premium(ctx: &Ctx, target_number: &str) -> Reply {
         user_data["energi"] = Value::from(-1);
     }
 
-    Reply::text(format!(
-        "✅ Berhasil {} premium *{target_number}* selama *{}* (berlaku hingga {})",
-        if sudah_ada {
+    Reply::text(ctx.tr_fill("plugins.addprem.k49338600dc", &[("p0", &format!("{}", if sudah_ada {
             "memperpanjang"
         } else {
             "menambahkan"
-        },
-        durasi.label,
-        expired_label
-    ))
+        })), ("p1", &format!("{}", target_number)), ("p2", &format!("{}", durasi.label)), ("p3", &format!("{}", expired_label))]))
     .with_reaction("💎")
     .mutating(vec![
         Mutation::SetSetting {
@@ -270,15 +265,13 @@ fn hapus_premium(ctx: &Ctx, target_number: &str) -> Reply {
         .iter()
         .any(|v| akses_id(v).as_deref() == Some(target_number))
     {
-        return Reply::text(format!("❌ *{target_number}* bukan premium"));
+        return Reply::text(ctx.tr_fill("plugins.addprem.ke2f82a1e6e", &[("p0", &format!("{}", target_number))]));
     }
     let next: Vec<Value> = daftar
         .into_iter()
         .filter(|v| akses_id(v).as_deref() != Some(target_number))
         .collect();
-    Reply::text(format!(
-        "✅ Berhasil menghapus *{target_number}* dari premium"
-    ))
+    Reply::text(ctx.tr_fill("plugins.addprem.k3766e20132", &[("p0", &format!("{}", target_number))]))
     .with_reaction("✅")
     .mutating(vec![
         Mutation::SetSetting {
@@ -315,7 +308,7 @@ fn daftar_premium(ctx: &Ctx) -> Reply {
     if daftar.is_empty() {
         return Reply::text(DAFTAR_KOSONG);
     }
-    let mut txt = String::from("💎 *DAFTAR PREMIUM*\n\n");
+    let mut txt = ctx.tr("plugins.addprem.k1498639d16").to_string();
     let mut mentions = Vec::new();
     for (i, v) in daftar.iter().enumerate() {
         let number = akses_id(v).unwrap_or_default();
@@ -326,7 +319,7 @@ fn daftar_premium(ctx: &Ctx) -> Reply {
         }
         txt.push('\n');
     }
-    txt.push_str(&format!("\nTotal: *{}* premium", daftar.len()));
+    txt.push_str(&ctx.tr_fill("plugins.addprem.k254fa91aa9", &[("p0", &format!("{}", daftar.len()))]));
     Reply::Text {
         text: txt,
         mentions: mentions.into_iter().filter(|m| !m.is_empty()).collect(),

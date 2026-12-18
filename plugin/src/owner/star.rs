@@ -39,9 +39,9 @@ pub fn star(ctx: Ctx) -> Reply {
         .unwrap_or(false);
 
     if unstar {
-        Reply::text("❌ *Bintang dihapus dari pesan*")
+        Reply::text(ctx.tr("plugins.star.ke41d40be08").to_string())
     } else {
-        Reply::text("⭐ *Pesan ditandai bintang*")
+        Reply::text(ctx.tr("plugins.star.k0e532ecce0").to_string())
     }
 }
 

@@ -39,7 +39,7 @@ pub fn prefix(ctx: Ctx) -> Reply {
         "delprefix" => cmd_hapus_awalan(&ctx, &data),
         "listprefix" => Reply::text(daftar_awalan(&ctx, &data)),
         "resetprefix" => cmd_reset_awalan(&ctx, &data),
-        _ => Reply::text("❌ Command prefix tidak dikenal."),
+        _ => Reply::text(ctx.tr("plugins.addprefix.k0aa8062f0b").to_string()),
     }
 }
 
@@ -98,10 +98,7 @@ fn semua_awalan(_ctx: &Ctx, data: &Value) -> Vec<String> {
 /// Addprefix.
 fn cmd_addprefix(ctx: &Ctx, data: &Value) -> Reply {
     if ctx.args.is_empty() {
-        return Reply::text(format!(
-            "✏️ *ᴀᴅᴅ ᴘʀᴇғɪx*\n\n> Tambah prefix baru untuk bot\n\n*Format:*\n> `{0}addprefix <prefix1> <prefix2> ...`\n\n*Contoh:*\n> `{0}addprefix ! # $ 😚`\n\n*Special:*\n> `{0}addprefix <noprefix>` - Tanpa prefix",
-            ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.addprefix.k35ec401bd2", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix))]));
     }
 
     if ctx
@@ -127,7 +124,7 @@ fn cmd_addprefix(ctx: &Ctx, data: &Value) -> Reply {
         .collect();
 
     if baru.is_empty() {
-        return Reply::text("❌ Tidak ada prefix baru yang valid!");
+        return Reply::text(ctx.tr("plugins.addprefix.ke9358816a2").to_string());
     }
 
     let mut data = data.clone();
@@ -163,10 +160,7 @@ fn cmd_addprefix(ctx: &Ctx, data: &Value) -> Reply {
 /// Setprefix/gantiprefix.
 fn cmd_ganti_awalan(ctx: &Ctx, data: &Value) -> Reply {
     if ctx.args.is_empty() {
-        return Reply::text(format!(
-            "🔄 *ɢᴀɴᴛɪ/sᴇᴛ ᴘʀᴇғɪx*\n\n> Ganti semua prefix dengan yang baru\n\n*Format:*\n> `{0}{1} <prefix1> <prefix2> ...`\n\n*Contoh:*\n> `{0}{1} ! G #`\n\n*Special:*\n> `{0}{1} <noprefix>` - Tanpa prefix saja\n> `{0}{1} . <noprefix>` - Prefix . + noprefix\n\n⚠️ Ini akan menghapus semua prefix lama di database!",
-            ctx.prefix, ctx.command
-        ));
+        return Reply::text(ctx.tr_fill("plugins.addprefix.k18463cf3e9", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.command)), ("p2", &format!("{}", ctx.prefix)), ("p3", &format!("{}", ctx.command)), ("p4", &format!("{}", ctx.prefix)), ("p5", &format!("{}", ctx.command)), ("p6", &format!("{}", ctx.prefix)), ("p7", &format!("{}", ctx.command))]));
     }
 
     let has_noprefix = ctx
@@ -193,13 +187,13 @@ fn cmd_ganti_awalan(ctx: &Ctx, data: &Value) -> Reply {
         reply_text.push_str(&format!("> New prefixes: `{}`\n", baru.join("` `")));
     }
     if has_noprefix {
-        reply_text.push_str("> *Noprefix: Aktif* (bisa ketik command langsung)\n");
+        reply_text.push_str(&*ctx.tr("plugins.addprefix.kafae9b3a03"));
     }
-    reply_text.push_str("\n*Semua prefix aktif:*\n");
+    reply_text.push_str(&*ctx.tr("plugins.addprefix.k78785b86c3"));
     let all = semua_awalan(ctx, &data);
     reply_text.push_str(&format!("> `{}`", all.join("` `")));
     if has_noprefix {
-        reply_text.push_str("\n> + *noprefix* aktif");
+        reply_text.push_str(&*ctx.tr("plugins.addprefix.k3edbae116d"));
     }
     Reply::text(reply_text)
 }
@@ -207,10 +201,7 @@ fn cmd_ganti_awalan(ctx: &Ctx, data: &Value) -> Reply {
 /// Delprefix.
 fn cmd_hapus_awalan(ctx: &Ctx, data: &Value) -> Reply {
     if ctx.args.is_empty() {
-        return Reply::text(format!(
-            "🗑️ *ᴅᴇʟᴇᴛᴇ ᴘʀᴇғɪx*\n\n> Hapus prefix dari database\n\n*Format:*\n> `{0}delprefix <prefix1> <prefix2> ...`\n\n*Contoh:*\n> `{0}delprefix ! $`\n> `{0}delprefix <noprefix>` - Nonaktifkan noprefix",
-            ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.addprefix.k8baea10a6a", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix))]));
     }
 
     if ctx
@@ -255,30 +246,21 @@ fn cmd_hapus_awalan(ctx: &Ctx, data: &Value) -> Reply {
     } else {
         ""
     };
-    Reply::text(format!(
-        "✅ *ᴘʀᴇғɪx ᴅɪʜᴀᴘᴜs*\n\n> Deleted: `{}`\n\n*Semua prefix aktif:*\n> `{}`{}",
-        if deleted.is_empty() {
+    Reply::text(ctx.tr_fill("plugins.addprefix.k17a6996c1d", &[("p0", &format!("{}", if deleted.is_empty() {
             "None".to_string()
         } else {
             deleted.join("` `")
-        },
-        all.join("` `"),
-        noprefix_suffix
-    ))
+        })), ("p1", &format!("{}", all.join("` `"))), ("p2", &format!("{}", noprefix_suffix))]))
 }
 
 /// Listprefix.
 fn daftar_awalan(ctx: &Ctx, data: &Value) -> String {
     let all = semua_awalan(ctx, data);
-    let mut text = format!(
-        "📋 *ʟɪsᴛ ᴘʀᴇғɪx*\n\n╭┈┈⬡「 ⚙️ *ᴄᴏɴғɪɢ* 」\n┃ Default: `{}`\n┃ Noprefix: {}\n╰┈┈┈┈┈┈┈┈⬡\n\n",
-        CONFIG_PREFIX,
-        if noprefix_aktif(data) {
+    let mut text = ctx.tr_fill("plugins.addprefix.k0713235e8e", &[("p0", &format!("{}", CONFIG_PREFIX)), ("p1", &format!("{}", if noprefix_aktif(data) {
             "✅ Aktif"
         } else {
             "❌ Nonaktif"
-        }
-    );
+        }))]);
 
     let db = prefixes_arr(data);
     if !db.is_empty() {
@@ -289,7 +271,7 @@ fn daftar_awalan(ctx: &Ctx, data: &Value) -> String {
         text.push_str("╰┈┈┈┈┈┈┈┈⬡\n\n");
     }
 
-    text.push_str(&format!("*Total prefix aktif:* {}", all.len()));
+    text.push_str(&ctx.tr_fill("plugins.addprefix.kcaf5510f98", &[("p0", &format!("{}", all.len()))]));
     if noprefix_aktif(data) {
         text.push_str(" + noprefix");
     }
@@ -306,10 +288,7 @@ fn cmd_reset_awalan(ctx: &Ctx, data: &Value) -> Reply {
     }
     simpan_awalan(ctx, &data);
 
-    Reply::text(format!(
-        "✅ *ᴘʀᴇғɪx ᴅɪʀᴇsᴇᴛ*\n\n> Semua prefix di database dihapus!\n> Noprefix dinonaktifkan!\n> Hanya tersisa prefix dari config.js\n\n*Prefix aktif:* `{}`",
-        CONFIG_PREFIX
-    ))
+    Reply::text(ctx.tr_fill("plugins.addprefix.k6581d3bfa7", &[("p0", &format!("{}", CONFIG_PREFIX))]))
 }
 
 #[cfg(test)]

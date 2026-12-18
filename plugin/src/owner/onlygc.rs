@@ -15,20 +15,11 @@ pub(crate) fn current_enabled(ctx: &Ctx) -> bool {
 }
 
 pub(crate) fn status_text(ctx: &Ctx) -> String {
-    format!(
-        "🏘️ *Only Group*\n\n\
-         > Status: *{}*\n\n\
-         *PENGGUNAAN:*\n\
-         > *{p}onlygc on* — Bot hanya bisa diakses di grup\n\
-         > *{p}onlygc off* — Bot bisa diakses di mana saja\n\n\
-         _Jika aktif, mode Only Private akan otomatis nonaktif_",
-        if current_enabled(ctx) {
+    ctx.tr_fill("plugins.onlygc.k3a04785696", &[("p0", &format!("{}", if current_enabled(ctx) {
             "Aktif ✅"
         } else {
             "Nonaktif ❌"
-        },
-        p = ctx.prefix
-    )
+        })), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix))])
 }
 
 pub(crate) const ON_MSG: &str =

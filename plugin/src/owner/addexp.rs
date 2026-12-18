@@ -130,11 +130,7 @@ pub fn addexp(ctx: Ctx) -> Reply {
         );
     }
 
-    Reply::text(format!(
-        "✅ Berhasil menambahkan exp *{}* ke *@{}*",
-        format_exp(amount),
-        jid_number(&target)
-    ))
+    Reply::text(ctx.tr_fill("plugins.addexp.kd878cc7e17", &[("p0", &format!("{}", format_exp(amount))), ("p1", &format!("{}", jid_number(&target)))]))
     .with_reaction("✅")
     .with_mutation(Mutation::SetUser {
         jid: ctx.sender.clone(),

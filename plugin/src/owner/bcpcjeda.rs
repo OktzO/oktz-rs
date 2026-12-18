@@ -38,20 +38,7 @@ pub(crate) fn format_delay(ms: i64) -> String {
 }
 
 fn help(ctx: &Ctx, current: i64) -> String {
-    format!(
-        "⏱️ *JEDA BROADCAST PRIVATE*\n\n\
-         Jeda saat ini: *{cur}* ({current}ms)\n\n\
-         *CARA PAKAI:*\n\
-         > `{p}bcpcjeda <angka><satuan>`\n\n\
-         *SATUAN:*\n\
-         • `s` — detik\n• `m` — menit\n• `h` — jam\n• `d` — hari\n\n\
-         *CONTOH:*\n\
-         > `{p}bcpcjeda 5s` → 5 detik\n\
-         > `{p}bcpcjeda 2m` → 2 menit\n\
-         > `{p}bcpcjeda 1h` → 1 jam",
-        cur = format_delay(current),
-        p = ctx.prefix
-    )
+    ctx.tr_fill("plugins.bcpcjeda.kbeee18de7a", &[("p0", &format!("{}", format_delay(current))), ("p1", &format!("{}", current)), ("p2", &format!("{}", ctx.prefix)), ("p3", &format!("{}", ctx.prefix)), ("p4", &format!("{}", ctx.prefix)), ("p5", &format!("{}", ctx.prefix))])
 }
 
 pub(crate) const BAD_FORMAT: &str = "❌ Format salah. Contoh: `5s`, `2m`, `1h`, `1d`";
@@ -93,13 +80,7 @@ pub fn bcpcjeda(ctx: Ctx) -> Reply {
         _ => return Reply::text(BAD_FORMAT),
     };
 
-    Reply::text(format!(
-        "✅ *Jeda broadcast private diubah*\n\n\
-         Sebelumnya: *{}*\n\
-         Sekarang: *{}*",
-        format_delay(current),
-        format_delay(ms)
-    ))
+    Reply::text(ctx.tr_fill("plugins.bcpcjeda.k09e6a42bc3", &[("p0", &format!("{}", format_delay(current))), ("p1", &format!("{}", format_delay(ms)))]))
     .with_mutation(Mutation::SetSetting {
         key: "jedaBcpc".into(),
         value: serde_json::json!(ms),

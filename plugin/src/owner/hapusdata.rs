@@ -118,10 +118,7 @@ pub fn hapusdata(ctx: Ctx) -> Reply {
 
     if args == "ya" || args == "yes" || args == "confirm" {
         if !pending(&ctx) {
-            return Reply::text(format!(
-                "❌ Tidak ada permintaan reset yang aktif.\n\n> Ketik `{}hapusdata` terlebih dahulu",
-                ctx.prefix
-            ));
+            return Reply::text(ctx.tr_fill("plugins.hapusdata.k1038aad469", &[("p0", &format!("{}", ctx.prefix))]));
         }
         ctx.session_take(&pending_key(&ctx));
 
@@ -131,20 +128,14 @@ pub fn hapusdata(ctx: Ctx) -> Reply {
 
         let backup = format!("database/backups/pre-reset-{}", crate::common::now_ms());
 
-        return Reply::text(format!(
-            "🗑️ *ᴅᴀᴛᴀ ᴅɪʀᴇsᴇᴛ*\n\n\
-             > 📁 File direset: *{reset_count}/{total}*\n\
-             > 💾 Backup: `{backup}/`\n\n\
-             Semua data telah dikembalikan ke default.\n\n\
-             > ⚠️ Restart bot untuk memastikan data tersinkronisasi"
-        ))
+        return Reply::text(ctx.tr_fill("plugins.hapusdata.kac8a5ac40d", &[("p0", &format!("{}", reset_count)), ("p1", &format!("{}", total)), ("p2", &format!("{}", backup))]))
         .with_reaction("✅")
         .mutating(mutasi_reset(&ctx));
     }
 
     let tabel = tabel_terlihat(&ctx);
     if tabel.is_empty() {
-        return Reply::text("❌ Tidak ada data database yang ditemukan");
+        return Reply::text(ctx.tr("plugins.hapusdata.k0d4bedf705").to_string());
     }
 
     ctx.session_set(
@@ -154,7 +145,7 @@ pub fn hapusdata(ctx: Ctx) -> Reply {
 
     let mut total_size = 0usize;
     let mut txt = String::from("⚠️ *ᴘᴇʀɪɴɢᴀᴛᴀɴ — ʜᴀᴘᴜs ᴅᴀᴛᴀ*\n\n");
-    txt.push_str("Aksi ini akan menghapus *SEMUA* data berikut:\n\n");
+    txt.push_str(&*ctx.tr("plugins.hapusdata.k992bc0a172"));
     for (label, value) in &tabel {
         let size = ukuran_byte(value);
         total_size += size;
@@ -164,21 +155,15 @@ pub fn hapusdata(ctx: Ctx) -> Reply {
             size as f64 / 1024.0
         ));
     }
-    txt.push_str(&format!(
-        "\n> 📦 Total: *{:.1} KB*\n",
-        total_size as f64 / 1024.0
-    ));
-    txt.push_str("> 💾 Backup otomatis dibuat sebelum reset\n\n");
-    txt.push_str(&format!(
-        "Ketik `{}hapusdata ya` dalam 60 detik untuk melanjutkan.",
-        ctx.prefix
-    ));
+    txt.push_str(&ctx.tr_fill("plugins.hapusdata.k262de0209b", &[("p0", &format!("{:.1}", total_size as f64 / 1024.0))]));
+    txt.push_str(&*ctx.tr("plugins.hapusdata.k043695d531"));
+    txt.push_str(&ctx.tr_fill("plugins.hapusdata.k7a46735329", &[("p0", &format!("{}", ctx.prefix))]));
 
     Reply::interactive(txt)
         .with_buttons(vec![
             InteractiveButton::quick_reply(
                 "✅ Ya, Hapus Semua",
-                format!("{}hapusdata ya", ctx.prefix),
+                ctx.tr_fill("plugins.hapusdata.kf2386fd6c8", &[("p0", &format!("{}", ctx.prefix))]),
             ),
             InteractiveButton::quick_reply("❌ Batalkan", format!("{}menu", ctx.prefix)),
         ])

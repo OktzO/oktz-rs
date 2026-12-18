@@ -190,7 +190,7 @@ pub(crate) fn caption(kategori: &str, berkas: &str, ukuran: usize) -> String {
 )]
 pub fn getplugin(ctx: Ctx) -> Reply {
     if !ctx.is_owner {
-        return Reply::text("❌ *Owner Only!*");
+        return Reply::text(ctx.tr("plugins.getplugin.k813f6db72b").to_string());
     }
 
     // `m.args?.[0]?.trim()`.
@@ -241,7 +241,7 @@ fn kirim_dokumen(ctx: &Ctx, kategori: &str, berkas: &str, jalur: &str) -> Reply 
     let byte = match ctx.berkas().baca(jalur) {
         Ok(b) => b,
         Err(e) => {
-            return Reply::text(format!("❌ Gagal membaca plugin: {e}"));
+            return Reply::text(ctx.tr_fill("plugins.getplugin.kccf3fb2c1f", &[("p0", &format!("{}", e))]));
         }
     };
     Reply::document(

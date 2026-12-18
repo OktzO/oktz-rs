@@ -45,20 +45,11 @@ pub fn autotyping(ctx: Ctx) -> Reply {
     let option = lowered.trim();
 
     if option.is_empty() {
-        return Reply::text(format!(
-            "⌨️ *Auto Typing*\n\n\
-             > Status: *{status}*\n\n\
-             *PENGGUNAAN:*\n\
-             > *{p}autotyping on* — Aktifkan\n\
-             > *{p}autotyping off* — Nonaktifkan\n\n\
-             _Bot akan menampilkan indikator typing saat menerima pesan_",
-            status = if current(&ctx) {
+        return Reply::text(ctx.tr_fill("plugins.autotyping.kbb67881faa", &[("p0", &format!("{}", if current(&ctx) {
                 "Aktif ✅"
             } else {
                 "Nonaktif ❌"
-            },
-            p = ctx.prefix
-        ));
+            })), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix))]));
     }
 
     match option {
@@ -78,10 +69,7 @@ pub fn autotyping(ctx: Ctx) -> Reply {
             key: "autoTyping".into(),
             value: serde_json::json!(false),
         }),
-        _ => Reply::text(format!(
-            "❌ *Opsi Tidak Valid*\n\n> Gunakan *{p}autotyping on* atau *{p}autotyping off*",
-            p = ctx.prefix
-        )),
+        _ => Reply::text(ctx.tr_fill("plugins.autotyping.k408b857a94", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.prefix))])),
     }
 }
 

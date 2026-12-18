@@ -29,17 +29,12 @@ pub fn ganti_foto2(ctx: Ctx) -> Reply {
     }
 
     let Some(buffer) = crate::owner::aset::unduh_media(&ctx) else {
-        return Reply::text("❌ Gagal mendownload gambar");
+        return Reply::text(ctx.tr("plugins.ganti-foto2.jpg.k07eb989318").to_string());
     };
 
     match crate::owner::aset::tulis_aset(&ctx, "foto2", "foto2.jpeg", &buffer) {
-        Ok(new_url) => Reply::text(format!(
-            "✅ *ʙᴇʀʜᴀsɪʟ*\n\n\
-             > Gambar foto2.jpeg telah diganti ke URL baru:\n\
-             > {new_url}\n\
-             > Config telah diupdate secara realtime!"
-        )),
-        Err(e) => Reply::text(format!("❌ Gagal mengupload gambar: {e}")),
+        Ok(new_url) => Reply::text(ctx.tr_fill("plugins.ganti-foto2.jpg.k3055317a0b", &[("p0", &format!("{}", new_url))])),
+        Err(e) => Reply::text(ctx.tr_fill("plugins.ganti-foto2.jpg.k51a6c881a4", &[("p0", &format!("{}", e))])),
     }
 }
 

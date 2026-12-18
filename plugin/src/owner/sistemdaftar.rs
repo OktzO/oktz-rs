@@ -26,29 +26,11 @@ fn statistik() -> (usize, usize, usize, usize) {
 /// Teks status utama.
 fn teks_status(ctx: &Ctx, on: bool) -> String {
     let (total, hari_ini, unreg, sesi) = statistik();
-    format!(
-        "⚙️ *sɪsᴛᴇᴍ ᴅᴀꜰᴛᴀʀ*\n\n\
-         Status: {}\n\n\
-         *Statistik:*\n\
-         > Total registered: *{total}*\n\
-         > Register hari ini: *{hari_ini}*\n\
-         > Unreg hari ini: *{unreg}*\n\
-         > Sesi aktif: *{sesi}*\n\n\
-         *Usage:*\n\
-         > `{}sistemdaftar on` - Wajibkan daftar\n\
-         > `{}sistemdaftar off` - Matikan wajib daftar\n\
-         > `{}sistemdaftar stats` - Lihat statistik\n\n\
-         > Jika ON, user harus `{}daftar` sebelum pakai command",
-        if on {
+    ctx.tr_fill("plugins.sistemdaftar.k9d69f88f10", &[("p0", &format!("{}", if on {
             "✅ ON (Wajib Daftar)"
         } else {
             "❌ OFF"
-        },
-        ctx.prefix,
-        ctx.prefix,
-        ctx.prefix,
-        ctx.prefix
-    )
+        })), ("p1", &format!("{}", total)), ("p2", &format!("{}", hari_ini)), ("p3", &format!("{}", unreg)), ("p4", &format!("{}", sesi)), ("p5", &format!("{}", ctx.prefix)), ("p6", &format!("{}", ctx.prefix)), ("p7", &format!("{}", ctx.prefix)), ("p8", &format!("{}", ctx.prefix))])
 }
 
 /// Teks statistik.
@@ -100,12 +82,7 @@ pub fn sistemdaftar(ctx: Ctx) -> Reply {
     }
 
     if args == "on" || args == "1" || args == "true" {
-        return Reply::text(format!(
-            "✅ *sɪsᴛᴇᴍ ᴅᴀꜰᴛᴀʀ ᴅɪᴀᴋᴛɪꜰᴋᴀɴ!*\n\n\
-             User sekarang wajib daftar sebelum menggunakan command!\n\n\
-             > Command: `{}daftar`",
-            ctx.prefix
-        ))
+        return Reply::text(ctx.tr_fill("plugins.sistemdaftar.k193dd47aa4", &[("p0", &format!("{}", ctx.prefix))]))
         .with_reaction("✅")
         .with_mutation(Mutation::SetSetting {
             key: KEY.to_string(),
@@ -125,7 +102,7 @@ pub fn sistemdaftar(ctx: Ctx) -> Reply {
         });
     }
 
-    Reply::text("❌ Option tidak valid!\n\n> Gunakan: `on`, `off`, atau `stats`")
+    Reply::text(ctx.tr("plugins.sistemdaftar.k687c84aaa7").to_string())
 }
 
 #[cfg(test)]

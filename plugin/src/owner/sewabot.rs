@@ -183,31 +183,13 @@ pub fn sewabot(ctx: Ctx) -> Reply {
     if args == "on" {
         if pending(&ctx).is_some_and(|p| pending_sewabot_on(&p)) {
             return dengan_init(
-                Reply::text(format!(
-                    "🕕 Sudah ada permintaan pending\n\n\
-                     Ketik *{}sewabot confirm* untuk lanjut\n\
-                     Ketik *{}sewabot cancel* untuk batal",
-                    ctx.prefix, ctx.prefix
-                )),
+                Reply::text(ctx.tr_fill("plugins.sewabot.k8f31d10ff8", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.prefix))])),
                 init,
             );
         }
         set_pending(&ctx);
         return dengan_init(
-            Reply::text(format!(
-                "⚠️ *KONFIRMASI AKTIVASI SEWA*\n\n\
-                 Jika diaktifkan:\n\
-                 • ✅ {} grup ter-whitelist tetap aman\n\
-                 • ❌ Semua grup lain akan ditinggalkan!\n\n\
-                 Ketik *{}sewabot confirm* untuk lanjut\n\
-                 Ketik *{}sewabot cancel* untuk batal\n\n\
-                 💡 Pastikan sudah whitelist grup penting dengan:\n\
-                 *{}addsewa <link grup> <durasi>*",
-                grup.len(),
-                ctx.prefix,
-                ctx.prefix,
-                ctx.prefix
-            )),
+            Reply::text(ctx.tr_fill("plugins.sewabot.k749b39dc5c", &[("p0", &format!("{}", grup.len())), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix)), ("p3", &format!("{}", ctx.prefix))])),
             init,
         );
     }
@@ -215,10 +197,7 @@ pub fn sewabot(ctx: Ctx) -> Reply {
     if args == "confirm" || args == "yes" || args == "y" {
         if !pending(&ctx).is_some_and(|p| pending_sewabot_on(&p)) {
             return dengan_init(
-                Reply::text(format!(
-                    "❌ Tidak ada permintaan pending\nKetik *{}sewabot on* dulu",
-                    ctx.prefix
-                )),
+                Reply::text(ctx.tr_fill("plugins.sewabot.k9415a7ee10", &[("p0", &format!("{}", ctx.prefix))])),
                 init,
             );
         }
@@ -236,10 +215,7 @@ pub fn sewabot(ctx: Ctx) -> Reply {
     if args == "leave" {
         if !aktif {
             return dengan_init(
-                Reply::text(format!(
-                    "❌ Aktifkan sewabot dulu dengan *{}sewabot on*",
-                    ctx.prefix
-                )),
+                Reply::text(ctx.tr_fill("plugins.sewabot.k89183c3772", &[("p0", &format!("{}", ctx.prefix))])),
                 init,
             );
         }
@@ -250,25 +226,18 @@ pub fn sewabot(ctx: Ctx) -> Reply {
 
     if args == "cancel" || args == "no" || args == "n" {
         if !pending(&ctx).is_some_and(|p| pending_sewabot_on(&p)) {
-            return dengan_init(Reply::text("❌ Tidak ada permintaan pending"), init);
+            return dengan_init(Reply::text(ctx.tr("plugins.sewabot.k80c72e9f93").to_string()), init);
         }
         ctx.session_take(&pending_key(&ctx));
         return dengan_init(
-            Reply::text(format!(
-                "❌ Aktivasi dibatalkan\nWhitelist grup dulu dengan *{}addsewa*",
-                ctx.prefix
-            ))
+            Reply::text(ctx.tr_fill("plugins.sewabot.kd58001aded", &[("p0", &format!("{}", ctx.prefix))]))
             .with_reaction("❌"),
             init,
         );
     }
 
     dengan_init(
-        Reply::text(format!(
-            "❌ Perintah tidak valid\n\n\
-             Ketik *{}sewabot* untuk melihat panduan lengkap",
-            ctx.prefix
-        )),
+        Reply::text(ctx.tr_fill("plugins.sewabot.k3a82dedacb", &[("p0", &format!("{}", ctx.prefix))])),
         init,
     )
 }

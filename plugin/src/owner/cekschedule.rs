@@ -27,8 +27,8 @@ pub fn cekschedule(ctx: Ctx) -> Reply {
     let sholat_enabled = ctx.setting_bool("autoSholat", false);
 
     let mut text = String::from("📊 *sᴄʜᴇᴅᴜʟᴇʀ sᴛᴀᴛᴜs*\n\n");
-    text.push_str("⚠️ Status scheduler detail tidak tersedia di port Rust\n");
-    text.push_str("   (scheduler.js belum diekspose lewat Ctx API)\n\n");
+    text.push_str(&*ctx.tr("plugins.cekschedule.k4d307596a8"));
+    text.push_str(&*ctx.tr("plugins.cekschedule.ka2e1c4a588"));
 
     let sholat_icon = if sholat_enabled { "✅" } else { "❌" };
     text.push_str(&format!("{} *Sholat Scheduler*\n", sholat_icon));
@@ -36,18 +36,18 @@ pub fn cekschedule(ctx: Ctx) -> Reply {
     text.push_str("   └ Notifikasi waktu sholat (real-time)\n\n");
 
     if sholat_enabled {
-        text.push_str("   └ Lokasi: tidak diketahui (autoSholatKota belum tersedia)\n");
-        text.push_str("   └ Next: tidak tersedia\n\n");
+        text.push_str(&*ctx.tr("plugins.cekschedule.kf3ddcda492"));
+        text.push_str(&*ctx.tr("plugins.cekschedule.kfcf725a30e"));
     }
 
     text.push_str("━━━━━━━━━━━━━━━━━━━\n");
     if sholat_enabled {
-        text.push_str("✅ Aktif: 1\n❌ Nonaktif: 0\n\n");
+        text.push_str(&*ctx.tr("plugins.cekschedule.kb397183910"));
     } else {
-        text.push_str("✅ Aktif: 0\n❌ Nonaktif: 1\n\n");
+        text.push_str(&*ctx.tr("plugins.cekschedule.kc824938ba6"));
     }
-    text.push_str("> Gunakan `.stopschedule <key>` untuk stop\n");
-    text.push_str("> Gunakan `.startschedule <key>` untuk start");
+    text.push_str(&*ctx.tr("plugins.cekschedule.k1cd3562f71"));
+    text.push_str(&*ctx.tr("plugins.cekschedule.k00e535ecad"));
 
     Reply::text(text)
 }

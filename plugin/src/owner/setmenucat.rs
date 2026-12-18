@@ -95,7 +95,7 @@ pub fn setmenucat(ctx: Ctx) -> Reply {
 
     let selected = VARIANTS.iter().find(|v| v.key == key);
     if selected.is_none() {
-        return Reply::text("❌ *VARIANT TIDAK VALID*\n\nGunakan: *v1*, *v2*, *v5*, atau *v6*");
+        return Reply::text(ctx.tr("plugins.setmenucat.kf6ef388c3a").to_string());
     }
 
     // `Keterbatasan:` `db.setting("menucatVariant", selected.id)` + `db.save()`

@@ -135,11 +135,9 @@ pub fn setreply(ctx: Ctx) -> Reply {
 
     if !variant.is_empty() {
         let Some((_, id, nama, desc, emoji)) = cari(&variant) else {
-            return Reply::text("❌ *VARIANT TIDAK VALID*\n\nGunakan: *v1* s/d *v12*");
+            return Reply::text(ctx.tr("plugins.setreply.k55c807a155").to_string());
         };
-        return Reply::text(format!(
-            "✅ *REPLY VARIANT DIUBAH*\n\n{emoji} *V{id} — {nama}*\n_{desc}_"
-        ))
+        return Reply::text(ctx.tr_fill("plugins.setreply.ke0f771088e", &[("p0", &format!("{}", emoji)), ("p1", &format!("{}", id)), ("p2", &format!("{}", nama)), ("p3", &format!("{}", desc))]))
         .with_mutation(Mutation::SetSetting {
             key: "replyVariant".to_string(),
             value: serde_json::json!(id),

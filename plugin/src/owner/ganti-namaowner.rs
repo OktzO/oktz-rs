@@ -80,21 +80,16 @@ fn daftar_owner(ctx: &Ctx) -> String {
         .cloned()
         .unwrap_or_default();
     let mut list = String::from("👤 *ᴏᴡɴᴇʀ ɴᴀᴍᴇ ʟɪsᴛ*\n\n");
-    list.push_str(&format!("👑 Main: *{}* ({nomor_utama})\n", nama_utama(ctx)));
+    list.push_str(&ctx.tr_fill("plugins.ganti-namaowner.k134b57401f", &[("p0", &format!("{}", nama_utama(ctx))), ("p1", &format!("{}", nomor_utama))]));
     let mut ada = false;
     for (nomor, nama) in ctx.setting_entries("ownerNames") {
         ada = true;
-        list.push_str(&format!("👤 {nomor}: *{}*\n", teks(nama)));
+        list.push_str(&ctx.tr_fill("plugins.ganti-namaowner.kbcbab20ca0", &[("p0", &format!("{}", nomor)), ("p1", &format!("{}", teks(nama)))]));
     }
     if !ada {
-        list.push_str("\n> Belum ada nama custom untuk owner tambahan");
+        list.push_str(&*ctx.tr("plugins.ganti-namaowner.kdcd632dab0"));
     }
-    list.push_str(&format!(
-        "\n\n*Penggunaan:*\n\
-         `{p}ganti-namaowner <nomor> <nama>`\n\
-         `{p}ganti-namaowner main <nama>` — ganti nama owner utama",
-        p = ctx.prefix
-    ));
+    list.push_str(&ctx.tr_fill("plugins.ganti-namaowner.k182f9df134", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.prefix))]));
     list
 }
 
@@ -129,12 +124,7 @@ pub fn ganti_namaowner(ctx: Ctx) -> Reply {
             } else {
                 ctx.config().owner.name.clone()
             };
-            return Reply::text(format!(
-                "👤 *ɢᴀɴᴛɪ ɴᴀᴍᴀ ᴏᴡɴᴇʀ ᴜᴛᴀᴍᴀ*\n\n\
-                 > Nama saat ini: *{sekarang}*\n\n\
-                 `{}ganti-namaowner main <nama baru>`",
-                ctx.prefix
-            ));
+            return Reply::text(ctx.tr_fill("plugins.ganti-namaowner.k54fb4fc978", &[("p0", &format!("{}", sekarang)), ("p1", &format!("{}", ctx.prefix))]));
         }
         // Keterbatasan: penulisan tidak punya efek di produksi
         // (`ctx.berkas` = `BerkasPalsu`, `ctx.config` Arc tak termutasi). versi awal
@@ -146,20 +136,11 @@ pub fn ganti_namaowner(ctx: Ctx) -> Reply {
     let nomor: String = pertama.chars().filter(char::is_ascii_digit).collect();
 
     if nomor.len() < 10 {
-        return Reply::text(format!(
-            "❌ *ɢᴀɢᴀʟ*\n\n> Nomor tidak valid\n\n\
-             `{}ganti-namaowner 628xxx NamaOwner`",
-            ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.ganti-namaowner.kc230ab9bfe", &[("p0", &format!("{}", ctx.prefix))]));
     }
 
     if nama_baru.is_empty() {
-        return Reply::text(format!(
-            "👤 *ɴᴀᴍᴀ ᴏᴡɴᴇʀ*\n\n> {nomor}: *{}*\n\n\
-             `{}ganti-namaowner {nomor} <nama baru>`",
-            nama_owner(&ctx, &nomor),
-            ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.ganti-namaowner.kbb13c59b12", &[("p0", &format!("{}", nomor)), ("p1", &format!("{}", nama_owner(&ctx, &nomor))), ("p2", &format!("{}", ctx.prefix)), ("p3", &format!("{}", nomor))]));
     }
 
     // `db.setting("ownerNames") || {}` — nilai bukan objek diperlakukan sebagai
@@ -170,9 +151,7 @@ pub fn ganti_namaowner(ctx: Ctx) -> Reply {
     };
     peta.insert(nomor.clone(), Value::String(nama_baru.clone()));
 
-    Reply::text(format!(
-        "✅ *ʙᴇʀʜᴀsɪʟ*\n\n> Nama owner *{nomor}* diganti ke: *{nama_baru}*"
-    ))
+    Reply::text(ctx.tr_fill("plugins.ganti-namaowner.k2b86800fbf", &[("p0", &format!("{}", nomor)), ("p1", &format!("{}", nama_baru))]))
     .with_mutation(Mutation::SetSetting {
         key: "ownerNames".to_string(),
         value: Value::Object(peta),

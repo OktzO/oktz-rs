@@ -99,7 +99,7 @@ pub fn ban(ctx: Ctx) -> Reply {
 
     let list = ctx.setting_list("bannedUsers").to_vec();
     if already_banned(&list, &number) {
-        return Reply::text(format!("❌ *ɢᴀɢᴀʟ*\n\n> Nomor `{number}` sudah dibanned"));
+        return Reply::text(ctx.tr_fill("plugins.ban.k7f3470a409", &[("p0", &format!("{}", number))]));
     }
 
     let mut next = list;

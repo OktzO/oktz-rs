@@ -11,20 +11,11 @@ pub(crate) fn current_enabled(ctx: &Ctx) -> bool {
 }
 
 pub(crate) fn status_text(ctx: &Ctx) -> String {
-    format!(
-        "💬 *Only Private*\n\n\
-         > Status: *{}*\n\n\
-         *PENGGUNAAN:*\n\
-         > *{p}onlypc on* — Bot hanya bisa diakses di private chat\n\
-         > *{p}onlypc off* — Bot bisa diakses di mana saja\n\n\
-         _Jika aktif, mode Only Group akan otomatis nonaktif_",
-        if current_enabled(ctx) {
+    ctx.tr_fill("plugins.onlypc.k212866c8e6", &[("p0", &format!("{}", if current_enabled(ctx) {
             "Aktif ✅"
         } else {
             "Nonaktif ❌"
-        },
-        p = ctx.prefix
-    )
+        })), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix))])
 }
 
 pub(crate) const ON_MSG: &str = "💬 *Only Private Aktif*\n\n> Bot hanya bisa diakses di private chat\n> Mode Only Group dinonaktifkan";

@@ -208,7 +208,7 @@ pub fn akses(ctx: Ctx) -> Reply {
             match parse_duration(&duration_target) {
                 Some(ms) => Some(now + ms),
                 None => {
-                    return Reply::text("❌ Format durasi salah! Gunakan: 1h, 1d, 30d");
+                    return Reply::text(ctx.tr("plugins.akses.k7dd4051d4e").to_string());
                 }
             }
         };
@@ -222,15 +222,7 @@ pub fn akses(ctx: Ctx) -> Reply {
             next.as_object_mut()
                 .unwrap()
                 .insert("access".to_string(), Value::Array(access));
-            return Reply::text(format!(
-                "✅ *ᴀᴋsᴇs ᴅɪᴘᴇʀʙᴀʀᴜɪ*\n\n\
-                 Command: `{}`\n\
-                 Durasi: *{}*\n\
-                 Target: @{}",
-                command_target,
-                duration_target,
-                target_jid.split('@').next().unwrap_or(target_jid)
-            ))
+            return Reply::text(ctx.tr_fill("plugins.akses.k72eec76102", &[("p0", &format!("{}", command_target)), ("p1", &format!("{}", duration_target)), ("p2", &format!("{}", target_jid.split('@').next().unwrap_or(target_jid)))]))
             .with_mutation(Mutation::SetUser {
                 jid: target_jid.clone(),
                 data: next,
@@ -259,7 +251,7 @@ pub fn akses(ctx: Ctx) -> Reply {
         })
     } else if is_del {
         let Some(target_jid) = target.as_deref() else {
-            return Reply::text("❌ Tag user yang mau dihapus aksesnya!");
+            return Reply::text(ctx.tr("plugins.akses.k4b1c5ab1d1").to_string());
         };
         let user = ctx.user_data.clone();
         let mut access = access_list(&user);
@@ -281,28 +273,21 @@ pub fn akses(ctx: Ctx) -> Reply {
                 next.as_object_mut()
                     .unwrap()
                     .insert("access".to_string(), Value::Array(access));
-                return Reply::text(format!(
-                    "✅ Akses `{}` berhasil dicabut dari @{}",
-                    cmd_name,
-                    target_jid.split('@').next().unwrap_or(target_jid)
-                ))
+                return Reply::text(ctx.tr_fill("plugins.akses.k753fa3b2e0", &[("p0", &format!("{}", cmd_name)), ("p1", &format!("{}", target_jid.split('@').next().unwrap_or(target_jid)))]))
                 .with_mutation(Mutation::SetUser {
                     jid: target_jid.to_string(),
                     data: next,
                 });
             }
-            return Reply::text(format!("❌ User tidak punya akses command `{}`", cmd_name));
+            return Reply::text(ctx.tr_fill("plugins.akses.k048e60baba", &[("p0", &format!("{}", cmd_name))]));
         }
 
         if active.is_empty() {
-            return Reply::text("⚠️ User ini tidak memiliki akses command apapun.");
+            return Reply::text(ctx.tr("plugins.akses.k1afe7c9b55").to_string());
         }
 
-        let mut txt = String::from("🔓 *CABUT AKSES*\n\n");
-        txt.push_str(&format!(
-            "Pilih akses command yang ingin dihapus dari @{}\n\n",
-            target_jid.split('@').next().unwrap_or(target_jid)
-        ));
+        let mut txt = ctx.tr("plugins.akses.k1f81ef9cb6").to_string();
+        txt.push_str(&ctx.tr_fill("plugins.akses.kcf36b5e2cd", &[("p0", &format!("{}", target_jid.split('@').next().unwrap_or(target_jid)))]));
         for acc in &active {
             let cmd_name = acc.get("cmd").and_then(Value::as_str).unwrap_or("-");
             let expired = acc.get("expired").and_then(Value::as_i64);
@@ -314,7 +299,7 @@ pub fn akses(ctx: Ctx) -> Reply {
         }
         Reply::text(txt)
     } else {
-        Reply::text("❌ Perintah tidak dikenali")
+        Reply::text(ctx.tr("plugins.akses.k696dc920be").to_string())
     }
 }
 

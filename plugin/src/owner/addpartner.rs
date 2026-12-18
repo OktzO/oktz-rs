@@ -115,7 +115,7 @@ pub fn addpartner(ctx: Ctx) -> Reply {
                 return Reply::text(EMPTY);
             }
             let now = now_ms();
-            let mut txt = String::from("🤝 *DAFTAR PARTNER*\n\n");
+            let mut txt = ctx.tr("plugins.addpartner.k1f952c19c5").to_string();
             let mut mentions = Vec::new();
             for (i, (id, expired)) in list.iter().enumerate() {
                 if let Some(expired) = expired {
@@ -160,7 +160,7 @@ pub fn addpartner(ctx: Ctx) -> Reply {
                 return Reply::text(NOT_PARTNER);
             }
             Reply::Text {
-                text: format!("✅ Berhasil menghapus @{number} dari partner"),
+                text: ctx.tr_fill("plugins.addpartner.k2fb57a5862", &[("p0", &format!("{}", number))]),
                 mentions: vec![target],
             }
             .mutating(vec![
@@ -208,16 +208,11 @@ pub fn addpartner(ctx: Ctx) -> Reply {
             }));
 
             Reply::Text {
-                text: format!(
-                    "✅ Berhasil {} partner @{} selama *{days} hari*\nExpired: *{}*",
-                    if renewed {
+                text: ctx.tr_fill("plugins.addpartner.kaad6db5c55", &[("p0", &format!("{}", if renewed {
                         "memperpanjang"
                     } else {
                         "menambahkan"
-                    },
-                    number,
-                    expired_label
-                ),
+                    })), ("p1", &format!("{}", number)), ("p2", &format!("{}", days)), ("p3", &format!("{}", expired_label))]),
                 mentions: vec![target],
             }
             .with_mutation(Mutation::SetSetting {

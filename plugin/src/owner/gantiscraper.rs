@@ -150,9 +150,9 @@ pub fn gantiscraper(ctx: Ctx) -> Reply {
     if args.first().is_some_and(|a| a.to_lowercase() == "list") {
         let scrapers = daftar_scraper(&ctx);
         if scrapers.is_empty() {
-            return Reply::text("📂 Folder src/scraper kosong");
+            return Reply::text(ctx.tr("plugins.gantiscraper.k32757f6e37").to_string());
         }
-        let mut text = String::from("📂 *DAFTAR SCRAPER*\n\n╭─〔 *src/scraper* 〕───⬣\n");
+        let mut text = ctx.tr("plugins.gantiscraper.k1b2c835d83").to_string();
         for (i, s) in scrapers.iter().enumerate() {
             let size = ctx
                 .berkas()
@@ -164,11 +164,7 @@ pub fn gantiscraper(ctx: Ctx) -> Reply {
                 size as f64 / 1024.0
             ));
         }
-        text.push_str(&format!(
-            "╰───────⬡\n\nTotal: {} scraper\n\n> Gunakan `{}gantiscraper <nama>` dengan reply code",
-            scrapers.len(),
-            ctx.prefix
-        ));
+        text.push_str(&ctx.tr_fill("plugins.gantiscraper.k5a43a7b49f", &[("p0", &format!("{}", scrapers.len())), ("p1", &format!("{}", ctx.prefix))]));
         return Reply::text(text);
     }
 
@@ -186,16 +182,16 @@ pub fn gantiscraper(ctx: Ctx) -> Reply {
     if unduh_berkas {
         match ctx.download_quoted_media() {
             Ok(bytes) => code = String::from_utf8_lossy(&bytes).to_string(),
-            Err(_) => return Reply::text("❌ *GAGAL*\n\nGagal download file"),
+            Err(_) => return Reply::text(ctx.tr("plugins.gantiscraper.k1bbbc721a9").to_string()),
         }
     }
 
     if code.chars().count() < 30 {
-        return Reply::text("❌ *GAGAL*\n\nCode terlalu pendek atau tidak valid");
+        return Reply::text(ctx.tr("plugins.gantiscraper.kead2246a1b").to_string());
     }
 
     if !punya_export(&code) {
-        return Reply::text("❌ *GAGAL*\n\nCode bukan format scraper yang valid\nHarus ada export");
+        return Reply::text(ctx.tr("plugins.gantiscraper.kcc6e4cf3ec").to_string());
     }
 
     let mut file_name = args.first().cloned();
@@ -204,15 +200,12 @@ pub fn gantiscraper(ctx: Ctx) -> Reply {
     }
 
     let Some(file_name) = file_name else {
-        return Reply::text(format!(
-            "❌ *GAGAL*\n\nTidak bisa mendeteksi nama scraper\nGunakan `{}gantiscraper <namafile>`",
-            ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.gantiscraper.kcad1962794", &[("p0", &format!("{}", ctx.prefix))]));
     };
 
     let file_name = bersihkan_nama(&file_name);
     if file_name.is_empty() {
-        return Reply::text("❌ *GAGAL*\n\nNama file tidak valid");
+        return Reply::text(ctx.tr("plugins.gantiscraper.k8dcec19b90").to_string());
     }
 
     // `fs.mkdirSync(SCRAPER_DIR, { recursive: true })` (`:203-205`).
@@ -234,17 +227,13 @@ pub fn gantiscraper(ctx: Ctx) -> Reply {
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     }
 
-    let mut reply_text = format!(
-        "✅ *SCRAPER {}*\n\n╭─〔 *DETAIL* 〕───⬡\n│ File: `{file_name}.js`\n│ Folder: `src/scraper`\n│ Size: `{} bytes`\n",
-        if existing { "DIGANTI" } else { "DITAMBAH" },
-        code.chars().count()
-    );
+    let mut reply_text = ctx.tr_fill("plugins.gantiscraper.k474e3b8fb6", &[("p0", &format!("{}", if existing { "DIGANTI" } else { "DITAMBAH" })), ("p1", &format!("{}", file_name)), ("p2", &format!("{}", code.chars().count()))]);
     if existing {
         reply_text.push_str(&format!("│ Old Size: `{old_size} bytes`\n"));
     }
     reply_text.push_str("╰───────⬡\n\n");
     if let Some(backup) = backup_rel {
-        reply_text.push_str(&format!("💾 *Backup:*\n`{backup}`\n\n"));
+        reply_text.push_str(&ctx.tr_fill("plugins.gantiscraper.k295b9778bd", &[("p0", &format!("{}", backup))]));
     }
     reply_text.push_str(
         "⚠️ *Hot Reload tidak tersedia di versi Rust.*\n\

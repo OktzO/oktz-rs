@@ -45,12 +45,12 @@ pub fn enableplugin(ctx: Ctx) -> Reply {
     let found = oktz_plugin_api::find(&plugin_name);
 
     if found.is_none() {
-        return Reply::text(format!("❌ Plugin *{plugin_name}* tidak ditemukan!"));
+        return Reply::text(ctx.tr_fill("plugins.enableplugin.k5a36d294da", &[("p0", &format!("{}", plugin_name))]));
     }
 
     // `plugin.config.isEnabled !== false` — semua
     // plugin di registry Rust aktif, jadi cabang ini yang selalu terjadi.
-    Reply::text(format!("⚠️ Plugin *{plugin_name}* sudah aktif!"))
+    Reply::text(ctx.tr_fill("plugins.enableplugin.kbfffcaac1d", &[("p0", &format!("{}", plugin_name))]))
 }
 
 #[cfg(test)]

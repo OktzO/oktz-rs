@@ -26,18 +26,7 @@ fn jeda(ctx: &Ctx) -> i64 {
 /// Panduan.
 fn panduan(ctx: &Ctx) -> String {
     let jeda = jeda(ctx);
-    format!(
-        "📱 *BROADCAST PRIVATE CHAT*\n\n\
-         Jeda: {jeda}ms ({}s)\n\n\
-         *PENGGUNAAN:*\n\
-         • `{}bcpc <pesan>` — Kirim ke semua kontak\n\
-         • `{}bcpc (reply media)` — Kirim dengan media\n\n\
-         ⚠️ *Peringatan:* Bot akan mengirim pesan ke semua kontak yang tersimpan!\n\n\
-         ℹ️ *Note:* Kontak hanya terdeteksi jika mereka sudah pernah mengirim pesan ke bot. Kontak yang hanya disimpan tapi belum pernah chat tidak akan muncul.",
-        format_jeda_detik(jeda),
-        ctx.prefix,
-        ctx.prefix
-    )
+    ctx.tr_fill("plugins.bcpc.k81d1d1b48d", &[("p0", &format!("{}", jeda)), ("p1", &format!("{}", format_jeda_detik(jeda))), ("p2", &format!("{}", ctx.prefix)), ("p3", &format!("{}", ctx.prefix))])
 }
 
 /// `(jeda / 1000).toFixed(1)`.
@@ -73,10 +62,7 @@ pub fn bcpc(ctx: Ctx) -> Reply {
         .session_get(STATUS_KEY)
         .is_some_and(|v| crate::common::js_truthy_value(&v))
     {
-        return Reply::text(format!(
-            "❌ Broadcast private sedang berjalan.\nKetik `{}stopbcpc` untuk menghentikan.",
-            ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.bcpc.k0d5e7f91ae", &[("p0", &format!("{}", ctx.prefix))]));
     }
 
     // `m.react("📱")` (`:60`) — reaksi jadi satu-satunya reaksi balasan.

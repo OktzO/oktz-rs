@@ -63,11 +63,11 @@ pub fn savedb(ctx: Ctx) -> Reply {
     // Gate di dalam handler; router sudah menolak
     // non-owner lebih dulu lewat `isOwner: true` di metadata.
     if !ctx.is_owner {
-        return Reply::text("❌ *Owner Only!*");
+        return Reply::text(ctx.tr("plugins.savedb.k813f6db72b").to_string());
     }
 
     if !ctx.berkas().ada(PATH) {
-        return Reply::text("❌ File database tidak ditemukan!");
+        return Reply::text(ctx.tr("plugins.savedb.kea8835dc88").to_string());
     }
 
     let Ok(data) = ctx.berkas().baca(PATH) else {

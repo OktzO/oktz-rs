@@ -27,25 +27,11 @@ pub(crate) fn current_emoji(ctx: &Ctx) -> String {
 pub(crate) const DEFAULT_EMOJI: &str = "🔥";
 
 pub(crate) fn status_text(ctx: &Ctx) -> String {
-    format!(
-        "👁️ *ᴀᴜᴛᴏ ʀᴇᴀᴄᴛ sᴛᴏʀʏ*\n\n\
-         > Status: *{}*\n\
-         > Emoji: *{}*\n\n\
-         *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ:*\n\
-         > `{}autoreactsw on` — Aktifkan (emoji default {d})\n\
-         > `{}autoreactsw on 😍` — Aktifkan dengan emoji\n\
-         > `{}autoreactsw off` — Matikan",
-        if current_enabled(ctx) {
+    ctx.tr_fill("plugins.autoreactsw.k206ea9770c", &[("p0", &format!("{}", if current_enabled(ctx) {
             "✅ ON"
         } else {
             "❌ OFF"
-        },
-        current_emoji(ctx),
-        ctx.prefix,
-        ctx.prefix,
-        ctx.prefix,
-        d = DEFAULT_EMOJI
-    )
+        })), ("p1", &format!("{}", current_emoji(ctx))), ("p2", &format!("{}", ctx.prefix)), ("p3", &format!("{}", DEFAULT_EMOJI)), ("p4", &format!("{}", ctx.prefix)), ("p5", &format!("{}", ctx.prefix))])
 }
 
 #[plugin(
@@ -72,9 +58,7 @@ pub fn autoreactsw(ctx: Ctx) -> Reply {
 
     match action.as_deref() {
         Some("on") => {
-            let reply = format!(
-                "✅ *ᴀᴜᴛᴏ ʀᴇᴀᴄᴛ sᴛᴏʀʏ ᴀᴋᴛɪꜰ*\n\n> Emoji: *{emoji}*\n> Bot akan otomatis react semua story WA"
-            );
+            let reply = ctx.tr_fill("plugins.autoreactsw.kd0579d3da7", &[("p0", &format!("{}", emoji))]);
             Reply::text(reply)
                 .with_reaction("✅")
                 .with_mutation(Mutation::SetSetting {

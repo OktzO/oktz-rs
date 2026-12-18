@@ -144,27 +144,7 @@ fn usage(ctx: &Ctx, auto: &Auto) -> String {
     } else {
         "Nonaktif ❌"
     };
-    format!(
-        "⚠️ *SISTEM AUTO SAMBUT*\n\n\
-         Sistem otomatis menyambut owner di grup secara acak ketika owner muncul setelah lama idle.\n\
-         Status: *{status}*\n\
-         Batas Waktu Idle: *{}*\n\
-         Jumlah Pesan Acak: *{} Sapaan*\n\n\
-         *PENGGUNAAN UTAMA:*\n\
-         • *{prefix}autosambut on/off* — Menghidupkan/mematikan fitur di grup ini\n\
-         • *{prefix}autosambut delay <waktu>* — Mengubah batas waktu idle\n\n\
-         *PENGATURAN PESAN ACAK (LIST):*\n\
-         • *{prefix}autosambut list* — Melihat semua sapaan yang telah didaftarkan\n\
-         • *{prefix}autosambut add <teks>* — Menambah teks sambutan baru ke daftar\n\
-         • *{prefix}autosambut del <angka>* — Menghapus pesan pada nomor urutan tertentu\n\n\
-         *PENJELASAN KHUSUS:*\n\
-         1. Gunakan format waktu: *s* (detik), *m* (menit), *h* (jam), *d* (hari). Contoh: *{prefix}autosambut delay 30m*\n\
-         2. Gunakan *{{name}}* untuk menyebut pushname owner, dan *{{user}}* untuk me-mention owner.\n\
-         3. Jika kamu menambahkan atribut *--global* di akhir setiap perintah, maka pengaturan di grup *ini* akan langsung dicopy ke SEMUA grup yang bot singgahi!",
-        format_time(auto.delay_ms),
-        auto.pesan.len(),
-        prefix = ctx.prefix,
-    )
+    ctx.tr_fill("plugins.autosambut.kf0a0e81d07", &[("p0", &format!("{}", status)), ("p1", &format!("{}", format_time(auto.delay_ms))), ("p2", &format!("{}", auto.pesan.len())), ("p3", &format!("{}", ctx.prefix)), ("p4", &format!("{}", ctx.prefix)), ("p5", &format!("{}", ctx.prefix)), ("p6", &format!("{}", ctx.prefix)), ("p7", &format!("{}", ctx.prefix)), ("p8", &format!("{}", ctx.prefix))])
 }
 
 #[plugin(
@@ -210,10 +190,7 @@ pub fn autosambut(ctx: Ctx) -> Reply {
         }
         "delay" => {
             let Some(input) = ctx.args.get(1) else {
-                return Reply::text(format!(
-                    "Tolong berikan waktu! Contoh: `{}autosambut delay 2h`",
-                    ctx.prefix
-                ))
+                return Reply::text(ctx.tr_fill("plugins.autosambut.kff39387611", &[("p0", &format!("{}", ctx.prefix))]))
                 .mutating(writes);
             };
             let Some(ms) = parse_time(input) else {
@@ -226,27 +203,15 @@ pub fn autosambut(ctx: Ctx) -> Reply {
             };
             auto.delay_ms = ms;
             writes.push(mutasi(&ctx, &auto));
-            Reply::text(format!(
-                "⏱️ *Delay Auto Sambut Diubah!*\n\n\
-                 Sekarang bot akan menyambutmu setelah kamu tidak mengetik apa-apa di grup ini \
-                 selama *{}* berturut-turut.",
-                format_time(ms)
-            ))
+            Reply::text(ctx.tr_fill("plugins.autosambut.kb3d6ea1207", &[("p0", &format!("{}", format_time(ms)))]))
             .mutating(writes)
         }
         "list" => {
-            let mut txt = format!(
-                "📜 *DAFTAR PESAN AUTO SAMBUT*\n\n\
-                 Total ada *{}* sapaan acak yang terdaftar di grup ini:\n\n",
-                auto.pesan.len()
-            );
+            let mut txt = ctx.tr_fill("plugins.autosambut.kf304b5bcce", &[("p0", &format!("{}", auto.pesan.len()))]);
             for (i, text) in auto.pesan.iter().enumerate() {
                 txt.push_str(&format!("*{}.* {text}\n\n", i + 1));
             }
-            txt.push_str(&format!(
-                "_Gunakan `{}autosambut del <angka>` untuk menghapus salah satu._",
-                ctx.prefix
-            ));
+            txt.push_str(&ctx.tr_fill("plugins.autosambut.k3d008388fc", &[("p0", &format!("{}", ctx.prefix))]));
             Reply::text(txt).mutating(writes)
         }
         "add" => {
@@ -259,19 +224,12 @@ pub fn autosambut(ctx: Ctx) -> Reply {
                 .trim()
                 .to_string();
             if new_msg.is_empty() {
-                return Reply::text(format!(
-                    "Tolong masukkan teks sambutan.\nContoh: `{}autosambut add Halo bosku {{user}}!`",
-                    ctx.prefix
-                ))
+                return Reply::text(ctx.tr_fill("plugins.autosambut.k3e695dd03e", &[("p0", &format!("{}", ctx.prefix))]))
                 .mutating(writes);
             }
             auto.pesan.push(new_msg);
             writes.push(mutasi(&ctx, &auto));
-            Reply::text(format!(
-                "💬 *Pesan Baru Berhasil Ditambahkan!*\n\
-                 Kini ada {} sapaan acak di dalam daftar.",
-                auto.pesan.len()
-            ))
+            Reply::text(ctx.tr_fill("plugins.autosambut.k63ceb9f5a4", &[("p0", &format!("{}", auto.pesan.len()))]))
             .mutating(writes)
         }
         "del" => {
@@ -281,11 +239,7 @@ pub fn autosambut(ctx: Ctx) -> Reply {
                 .and_then(|a| parse_int(a))
                 .filter(|i| *i >= 1 && *i as usize <= auto.pesan.len())
             else {
-                return Reply::text(format!(
-                    "Tolong masukkan angka urutan pesan yang valid.\n\
-                     Lihat daftar angka dengan `{}autosambut list`.",
-                    ctx.prefix
-                ))
+                return Reply::text(ctx.tr_fill("plugins.autosambut.ke7974e5309", &[("p0", &format!("{}", ctx.prefix))]))
                 .mutating(writes);
             };
             if auto.pesan.len() <= 1 {
@@ -297,24 +251,12 @@ pub fn autosambut(ctx: Ctx) -> Reply {
             }
             let removed = auto.pesan.remove(index as usize - 1);
             writes.push(mutasi(&ctx, &auto));
-            Reply::text(format!(
-                "🗑️ *Pesan Berhasil Dihapus!*\n\nTerhapus:\n\"{removed}\"\n\
-                 Sisa daftar sapaan: {}",
-                auto.pesan.len()
-            ))
+            Reply::text(ctx.tr_fill("plugins.autosambut.k34702f8ed1", &[("p0", &format!("{}", removed)), ("p1", &format!("{}", auto.pesan.len()))]))
             .mutating(writes)
         }
-        "pesan" => Reply::text(format!(
-            "⚠️ Perintah `pesan` telah usang dan digantikan oleh sistem acak.\n\
-             Silakan gunakan `{}autosambut add <teks>` untuk menambahkan sapaan, \
-             atau `{}autosambut list` untuk melihat daftar sapaan.",
-            ctx.prefix, ctx.prefix
-        ))
+        "pesan" => Reply::text(ctx.tr_fill("plugins.autosambut.k47ba021ceb", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.prefix))]))
         .mutating(writes),
-        _ => Reply::text(format!(
-            "Perintah tidak valid. Coba ketik `{}autosambut` tanpa embel-embel untuk melihat buku panduannya.",
-            ctx.prefix
-        ))
+        _ => Reply::text(ctx.tr_fill("plugins.autosambut.k072124abae", &[("p0", &format!("{}", ctx.prefix))]))
         .mutating(writes),
     }
 }

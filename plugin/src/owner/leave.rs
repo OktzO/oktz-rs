@@ -70,7 +70,7 @@ pub fn leave(ctx: Ctx) -> Reply {
     }
 
     let Some(_kode) = extract_invite_code(input) else {
-        return Reply::text("❌ *ɢᴀɢᴀʟ*\n\n> Link invite tidak valid");
+        return Reply::text(ctx.tr("plugins.leave.kff981af303").to_string());
     };
 
     // `Keterbatasan:` `sock.groupGetInviteInfo` dan `sock.groupLeave` tidak tersedia

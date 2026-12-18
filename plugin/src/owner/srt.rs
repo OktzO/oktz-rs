@@ -219,14 +219,7 @@ pub fn srt(ctx: Ctx) -> Reply {
 
     if action == "c" || action == "capture" {
         simpan_sesi(&ctx, 0);
-        return Reply::text(format!(
-            "📸 *SESI TANGKAPAN GAMBAR DIMULAI*\n\n\
-             Silakan kirimkan gambar satu per satu secara terus menerus ke dalam obrolan ini. Bot akan membaca setiap gambar tersebut dan langsung menyimpannya secara otomatis ke dalam sistem *database shuffle*.\n\n\
-             - Total gambar tersimpan saat ini: *{}*\n\
-             - Jika semua gambar sudah selesai dikirimkan, hentikan sesi dengan perintah `{}srt d`.",
-            hitung_gambar(&ctx),
-            ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.srt.k2fe14aa609", &[("p0", &format!("{}", hitung_gambar(&ctx))), ("p1", &format!("{}", ctx.prefix))]));
     }
 
     if action == "d" || action == "done" {
@@ -243,13 +236,7 @@ pub fn srt(ctx: Ctx) -> Reply {
         }
         let count = s.get("count").and_then(Value::as_i64).unwrap_or(0);
         ctx.session_take(&session_key(&ctx.chat));
-        return Reply::text(format!(
-            "✅ *SESI TANGKAPAN GAMBAR SELESAI*\n\n\
-             Sesi telah dihentikan dan seluruh gambar telah diproses.\n\
-             - Total gambar baru yang ditambahkan: *{count}*\n\
-             - Total keseluruhan gambar di sistem: *{}*",
-            hitung_gambar(&ctx)
-        ));
+        return Reply::text(ctx.tr_fill("plugins.srt.kf017b65376", &[("p0", &format!("{}", count)), ("p1", &format!("{}", hitung_gambar(&ctx)))]));
     }
 
     if action == "list" {
@@ -264,11 +251,7 @@ pub fn srt(ctx: Ctx) -> Reply {
                 "❌ Direktori *shuffle* masih kosong. Silakan gunakan perintah tangkapan gambar untuk mulai menambahkan.",
             );
         }
-        let mut list = vec![Reply::text(format!(
-            "📂 *DAFTAR GAMBAR SHUFFLE*\n\n\
-             Sistem menemukan *{}* gambar yang tersimpan. Sedang memproses dan merangkai album untuk ditampilkan, harap tunggu sebentar.",
-            files.len()
-        ))];
+        let mut list = vec![Reply::text(ctx.tr_fill("plugins.srt.k5f7e460830", &[("p0", &format!("{}", files.len()))]))];
         for f in files {
             list.push(Reply::image(
                 MediaSource::path(format!("{SHUFFLE_DIR}/{f}")),
@@ -294,7 +277,7 @@ pub fn srt(ctx: Ctx) -> Reply {
             ctx.download_media()
         };
         let Ok(buffer) = buffer else {
-            return Reply::text("❌ Gagal mendownload gambar untuk dihapus.");
+            return Reply::text(ctx.tr("plugins.srt.k5b6468eae1").to_string());
         };
         let hash = hash10(&buffer);
         let kandidat = [
@@ -324,9 +307,7 @@ pub fn srt(ctx: Ctx) -> Reply {
         };
     }
 
-    Reply::text(format!(
-        "❌ Perintah lanjutan \"{action}\" tidak dapat dikenali oleh sistem."
-    ))
+    Reply::text(ctx.tr_fill("plugins.srt.kb21cf07edc", &[("p0", &format!("{}", action))]))
 }
 
 /// `srtAnswerHandler` — menangkap gambar selama sesi aktif.
@@ -390,11 +371,7 @@ pub fn srt_answer(ctx: &Ctx) -> Option<Reply> {
     simpan_sesi(ctx, count);
 
     Some(
-        Reply::text(format!(
-            "✅ *GAMBAR BERHASIL DISIMPAN*\n\n\
-             Gambar telah diamankan ke dalam penyimpanan lokal bot.\n\
-             - Total gambar ditambahkan pada sesi ini: *{count}*"
-        ))
+        Reply::text(ctx.tr_fill("plugins.srt.k8261b77de6", &[("p0", &format!("{}", count))]))
         .with_reaction("✅"),
     )
 }

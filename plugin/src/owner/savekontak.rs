@@ -93,11 +93,11 @@ pub fn savekontak(ctx: Ctx) -> Reply {
         } else if let Some((jid, meta)) = semua.iter().find(|(jid, _)| *jid == target) {
             vec![(jid.clone(), meta.clone())]
         } else {
-            return Reply::text("❌ Grup tidak ditemukan.");
+            return Reply::text(ctx.tr("plugins.savekontak.kc97f19d00a").to_string());
         };
 
         if groups.is_empty() {
-            return Reply::text("❌ Bot tidak berada di grup mana pun.");
+            return Reply::text(ctx.tr("plugins.savekontak.k5f5e876c88").to_string());
         }
 
         let mut vcards = String::new();
@@ -115,21 +115,16 @@ pub fn savekontak(ctx: Ctx) -> Reply {
         }
 
         if count == 0 {
-            return Reply::text("❌ Tidak ada kontak yang bisa diekstrak.");
+            return Reply::text(ctx.tr("plugins.savekontak.k82515f1988").to_string());
         }
 
         return Reply::sequence(vec![
-            Reply::text(format!(
-                "⏳ Sedang mengekstrak kontak dari {} grup...",
-                groups.len()
-            )),
+            Reply::text(ctx.tr_fill("plugins.savekontak.ke193beff33", &[("p0", &format!("{}", groups.len()))])),
             Reply::document(
                 MediaSource::bytes(vcards.into_bytes()),
                 format!("{base_name}_{count}_Kontak.vcf"),
             )
-            .with_caption(format!(
-                "✅ *Berhasil mengekstrak {count} kontak ke dalam VCF.*"
-            )),
+            .with_caption(ctx.tr_fill("plugins.savekontak.k07e4b08ca5", &[("p0", &format!("{}", count))])),
         ]);
     }
 
@@ -144,7 +139,7 @@ pub fn savekontak(ctx: Ctx) -> Reply {
 
     let groups = daftar_grup(&ctx);
     if groups.is_empty() {
-        return Reply::text("❌ Bot tidak berada di grup manapun.");
+        return Reply::text(ctx.tr("plugins.savekontak.kaf3e17db5e").to_string());
     }
 
     let rows: Vec<CardRow> = groups
@@ -171,19 +166,7 @@ pub fn savekontak(ctx: Ctx) -> Reply {
         vec![CardSection::new("Daftar Grup").rows(rows)],
     );
 
-    let text = format!(
-        "📇 *SISTEM SAVE KONTAK (VCF)*\n\n\
-         Sistem ekstraksi kontak otomatis dari grup yang diikuti bot.\n\
-         Nama Base: *{base_name}*\n\n\
-         *PENGGUNAAN:*\n\
-         • *{}savekontak <nama>* — Menyimpan dengan nama kustom\n\
-         • *{}savekontak* — Menyimpan dengan nama default \"User\"\n\n\
-         *PENJELASAN ALUR PENGGUNAAN:*\n\
-         1. Pilih grup spesifik dari tombol *Pilih Grup* di bawah, atau klik *Semua Grup* untuk mengekstrak kontak secara global.\n\
-         2. Bot akan mengumpulkan nomor peserta dan mengabaikan nomor bot sendiri.\n\
-         3. Hasil akan dikirim berupa file dokumen (*.vcf*) beserta list kontak WhatsApp agar bisa langsung disave.",
-        ctx.prefix, ctx.prefix
-    );
+    let text = ctx.tr_fill("plugins.savekontak.kae593da559", &[("p0", &format!("{}", base_name)), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix))]);
 
     Reply::interactive(text)
         .with_footer(FOOTER)

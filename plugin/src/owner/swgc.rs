@@ -77,7 +77,7 @@ pub fn swgc(ctx: Ctx) -> Reply {
         let target_group_id = args[1].clone();
         let pending = ctx.session_get(&pending_key(&ctx));
         let Some(pending) = pending else {
-            return Reply::text("⚠️ *Tidak ada data pending. Silakan kirim ulang media + .swgc*");
+            return Reply::text(ctx.tr("plugins.swgc.kb73e5fa19e").to_string());
         };
 
         let _group_name = ctx
@@ -156,7 +156,7 @@ pub fn swgc(ctx: Ctx) -> Reply {
 
     let groups = daftar_grup(&ctx);
     if groups.is_empty() {
-        return Reply::text("⚠️ *Bot tidak berada di grup manapun.*");
+        return Reply::text(ctx.tr("plugins.swgc.k310b3e7c17").to_string());
     }
 
     let rows: Vec<CardRow> = groups
@@ -177,14 +177,7 @@ pub fn swgc(ctx: Ctx) -> Reply {
         vec![CardSection::new("Daftar Grup").rows(rows)],
     );
 
-    let body = format!(
-        "📋 *ᴘɪʟɪʜ ɢʀᴜᴘ ᴅɴᴛᴜᴋ ᴘᴏsᴛ sᴛᴏʀʏ*\n\n\
-         > Media: *{}*\n\
-         > Total Grup: *{}*\n\n\
-         _Pilih grup dari daftar di bawah:_",
-        label_media(&jenis),
-        groups.len()
-    );
+    let body = ctx.tr_fill("plugins.swgc.k54155ae820", &[("p0", &format!("{}", label_media(&jenis))), ("p1", &format!("{}", groups.len()))]);
 
     let footer = {
         let n = ctx.config().bot.name.clone();

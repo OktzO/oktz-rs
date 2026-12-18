@@ -35,7 +35,7 @@ pub fn stop_dan_delete_jadibot(ctx: Ctx) -> Reply {
 
     let scopes = ctx.jadibot().jadibot_scopes(&target);
     if scopes.is_empty() {
-        return Reply::text(format!("ℹ️ Tidak ada jadibot milik *{target}*."));
+        return Reply::text(ctx.tr_fill("plugins.stopdandeletejadibot.k3e1a2a10ac", &[("p0", &format!("{}", target))]));
     }
 
     let mut berhasil = 0;
@@ -47,9 +47,9 @@ pub fn stop_dan_delete_jadibot(ctx: Ctx) -> Reply {
         }
     }
 
-    let mut teks = format!("✅ {berhasil} sesi jadibot *{target}* dihentikan dan dihapus.");
+    let mut teks = ctx.tr_fill("plugins.stopdandeletejadibot.k7128d86c8a", &[("p0", &format!("{}", berhasil)), ("p1", &format!("{}", target))]);
     if !gagal.is_empty() {
-        teks.push_str(&format!("\n⚠️ {} gagal: {}", gagal.len(), gagal.join("; ")));
+        teks.push_str(&ctx.tr_fill("plugins.stopdandeletejadibot.k57ff21e819", &[("p0", &format!("{}", gagal.len())), ("p1", &format!("{}", gagal.join("; ")))]));
     }
     Reply::text(teks)
 }

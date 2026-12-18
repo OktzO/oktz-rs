@@ -19,30 +19,27 @@ pub fn sampah(ctx: Ctx) -> Reply {
     let berkas = ctx.berkas();
 
     if !berkas.ada("temp") {
-        return Reply::text("❌ Folder temp tidak ditemukan!");
+        return Reply::text(ctx.tr("plugins.sampah.k7a74e63390").to_string());
     }
 
     let files = match berkas.daftar("temp") {
         Ok(list) => list,
-        Err(_) => return Reply::text("❌ Gagal membaca isi folder temp"),
+        Err(_) => return Reply::text(ctx.tr("plugins.sampah.k64c5420d28").to_string()),
     };
 
     if files.is_empty() {
-        return Reply::text("📁 Folder temp sudah kosong!");
+        return Reply::text(ctx.tr("plugins.sampah.k3b2538da37").to_string());
     }
 
     let mut deleted = 0usize;
     for nama in &files {
-        let path = format!("temp/{nama}");
+        let path = ctx.tr_fill("plugins.sampah.k4e7b74d8d3", &[("p0", &format!("{}", nama))]);
         if berkas.hapus(&path).is_ok() {
             deleted += 1;
         }
     }
 
-    Reply::text(format!(
-        "🗑️ *TEMP CLEANED!*\n\n\
-         > Total file/folder dihapus: *{deleted}*"
-    ))
+    Reply::text(ctx.tr_fill("plugins.sampah.k5ec3cebfe2", &[("p0", &format!("{}", deleted))]))
     .with_reaction("✅")
 }
 

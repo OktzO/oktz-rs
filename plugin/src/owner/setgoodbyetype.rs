@@ -105,14 +105,7 @@ pub fn setgoodbyetype(ctx: Ctx) -> Reply {
         let v = variant.trim_start_matches('v');
         if VARIANTS.iter().any(|(i, ..)| *i == v) {
             let id: i64 = v.parse().unwrap_or(1);
-            return Reply::text(format!(
-                "✅ *GOODBYE TYPE DIUBAH*\n\n\
-                 {} *V{id} — {}*\n\
-                 _{}_",
-                variant_emoji(v).unwrap_or(""),
-                variant_nama(v).unwrap_or("Tidak diketahui"),
-                variant_desc(v).unwrap_or("")
-            ))
+            return Reply::text(ctx.tr_fill("plugins.setgoodbyetype.k11444efe57", &[("p0", &format!("{}", variant_emoji(v).unwrap_or(""))), ("p1", &format!("{}", id)), ("p2", &format!("{}", variant_nama(v).unwrap_or("Tidak diketahui"))), ("p3", &format!("{}", variant_desc(v).unwrap_or("")))]))
             .with_mutation(Mutation::SetSetting {
                 key: "goodbyeType".to_string(),
                 value: serde_json::json!(id),

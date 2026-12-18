@@ -26,24 +26,7 @@ fn status_text(ctx: &Ctx) -> String {
     let interval = ctx
         .setting_i64("autobio_interval")
         .unwrap_or(DEFAULT_INTERVAL_MS);
-    format!(
-        "📝 *AUTO BIO SETTINGS*\n\n\
-         > Status: *{}*\n\
-         > Interval: *{} detik*\n\
-         > Teks Bio: {text}\n\n\
-         *PENGGUNAAN:*\n\
-         - *{p}autobio on/off* — Menyalakan/mematikan fitur\n\
-         - *{p}autobio ganti_setiap <waktu>* — Mengatur interval. Contoh: `.{p}autobio ganti_setiap 30 detik` atau `1 jam`\n\
-         - *{p}autobio <teks>* — Mengatur teks bio\n\n\
-         *PLACEHOLDER TERSEDIA:*\n\
-         - `{{clock}}` — Menampilkan jam saat ini\n\
-         - `{{runtime}}` — Menampilkan lama bot menyala\n\
-         - `{{botname}}` — Menampilkan nama bot dari config\n\
-         - `{{version}}` — Menampilkan versi bot",
-        if enabled { "Aktif ✅" } else { "Nonaktif ❌" },
-        interval / 1000,
-        p = ctx.prefix
-    )
+    ctx.tr_fill("plugins.autobio.kb5b6a5e643", &[("p0", &format!("{}", if enabled { "Aktif ✅" } else { "Nonaktif ❌" })), ("p1", &format!("{}", interval / 1000)), ("p2", &format!("{}", text)), ("p3", &format!("{}", ctx.prefix)), ("p4", &format!("{}", ctx.prefix)), ("p5", &format!("{}", ctx.prefix)), ("p6", &format!("{}", ctx.prefix))])
 }
 
 pub(crate) const BAD_FORMAT: &str =
@@ -139,10 +122,7 @@ pub fn autobio(ctx: Ctx) -> Reply {
             .filter(|c| !c.is_ascii_digit() && !c.is_whitespace())
             .collect();
         let value = crate::common::parse_int(&time_str).unwrap_or(0);
-        return Reply::text(format!(
-            "✅ *Interval Diubah*\n\nBio akan di-update otomatis setiap *{value} {unit}* (atau {sec} detik).",
-            sec = ms / 1000
-        ))
+        return Reply::text(ctx.tr_fill("plugins.autobio.k5e0a367401", &[("p0", &format!("{}", value)), ("p1", &format!("{}", unit)), ("p2", &format!("{}", ms / 1000))]))
         .with_reaction("✅")
         .with_mutation(Mutation::SetSetting {
             key: "autobio_interval".into(),
@@ -150,9 +130,7 @@ pub fn autobio(ctx: Ctx) -> Reply {
         });
     }
 
-    Reply::text(format!(
-        "✅ *TEKS BIO DIUBAH*\n\nFormat autobio yang baru telah disimpan:\n> {arg}"
-    ))
+    Reply::text(ctx.tr_fill("plugins.autobio.k9829607a57", &[("p0", &format!("{}", arg))]))
     .with_reaction("✅")
     .with_mutation(Mutation::SetSetting {
         key: "autobio_text".into(),

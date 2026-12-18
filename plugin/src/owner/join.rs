@@ -190,9 +190,7 @@ pub fn join(ctx: Ctx) -> Reply {
         return Reply::text(tanpa_link());
     }
     if kode_kode.len() > MAX_JOIN {
-        return Reply::text(format!(
-            "❌ *ᴛᴇʀʟᴀʟᴜ ʙᴀɴʏᴀᴋ*\n\n> Maksimal *{MAX_JOIN}* link per command.\n> Ulangi sisanya setelah cooldown."
-        ));
+        return Reply::text(ctx.tr_fill("plugins.join.k443e845eb4", &[("p0", &format!("{}", MAX_JOIN))]));
     }
 
     if kode_kode.len() == 1 {
@@ -204,11 +202,7 @@ pub fn join(ctx: Ctx) -> Reply {
             .with_reaction("✅");
     }
 
-    let mut teks = format!(
-        "🔗 *Multi Join — {} Link Terdeteksi*\n\n\
-         Bot akan join ke semua grup satu per satu.\n\n",
-        kode_kode.len()
-    );
+    let mut teks = ctx.tr_fill("plugins.join.k93a7fa63ec", &[("p0", &format!("{}", kode_kode.len()))]);
     let mut sukses = 0usize;
     let mut sudah = 0usize;
     let mut gagal = 0usize;
@@ -216,32 +210,17 @@ pub fn join(ctx: Ctx) -> Reply {
         let hasil = join_grup(&ctx, kode);
         if hasil.sukses {
             sukses += 1;
-            teks.push_str(&format!(
-                "*.{}* {} — ✅ Berhasil join\n",
-                i + 1,
-                hasil.subjek
-            ));
+            teks.push_str(&ctx.tr_fill("plugins.join.k0d688ed31c", &[("p0", &format!("{}", i + 1)), ("p1", &format!("{}", hasil.subjek))]));
         } else if hasil.error == "Bot sudah menjadi member" {
             sudah += 1;
-            teks.push_str(&format!(
-                "*.{}* {} — ⚠️ Sudah member\n",
-                i + 1,
-                hasil.subjek
-            ));
+            teks.push_str(&ctx.tr_fill("plugins.join.k7be987d7f6", &[("p0", &format!("{}", i + 1)), ("p1", &format!("{}", hasil.subjek))]));
         } else {
             gagal += 1;
             let potong: String = kode.chars().take(12).collect();
-            teks.push_str(&format!("*.{}* {potong}... — ❌ {}\n", i + 1, hasil.error));
+            teks.push_str(&ctx.tr_fill("plugins.join.k26ea4bc5ba", &[("p0", &format!("{}", i + 1)), ("p1", &format!("{}", potong)), ("p2", &format!("{}", hasil.error))]));
         }
     }
-    teks.push_str(&format!(
-        "\n*Hasil:*\n\
-         > ✅ Berhasil: *{sukses}*\n\
-         > ⚠️ Sudah member: *{sudah}*\n\
-         > ❌ Gagal: *{gagal}*\n\
-         > 📊 Total: *{}*",
-        kode_kode.len()
-    ));
+    teks.push_str(&ctx.tr_fill("plugins.join.k8068aa3403", &[("p0", &format!("{}", sukses)), ("p1", &format!("{}", sudah)), ("p2", &format!("{}", gagal)), ("p3", &format!("{}", kode_kode.len()))]));
     Reply::text(teks).with_reaction(if sukses > 0 { "✅" } else { "❌" })
 }
 

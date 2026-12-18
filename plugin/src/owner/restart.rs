@@ -41,7 +41,7 @@ pub(crate) fn blok_info(waktu: &str, pid: u32) -> String {
 )]
 pub fn restart(ctx: Ctx) -> Reply {
     if !ctx.is_owner {
-        return Reply::text("❌ *Owner Only!*");
+        return Reply::text(ctx.tr("plugins.restart.k813f6db72b").to_string());
     }
 
     let waktu = waktu_id(crate::common::now_ms());

@@ -29,17 +29,12 @@ pub fn ganti_mp3(ctx: Ctx) -> Reply {
     }
 
     let Some(buffer) = crate::owner::aset::unduh_media(&ctx) else {
-        return Reply::text("❌ Gagal mendownload audio");
+        return Reply::text(ctx.tr("plugins.ganti-mp3.mp3.kae0f587772").to_string());
     };
 
     match crate::owner::aset::tulis_aset(&ctx, "mp3", "foto.mp3", &buffer) {
-        Ok(new_url) => Reply::text(format!(
-            "✅ *ʙᴇʀʜᴀsɪʟ*\n\n\
-             > File foto.mp3 telah diganti ke URL baru:\n\
-             > {new_url}\n\
-             > Config telah diupdate secara realtime!"
-        )),
-        Err(e) => Reply::text(format!("❌ Gagal mengupload file: {e}")),
+        Ok(new_url) => Reply::text(ctx.tr_fill("plugins.ganti-mp3.mp3.k5200762a0c", &[("p0", &format!("{}", new_url))])),
+        Err(e) => Reply::text(ctx.tr_fill("plugins.ganti-mp3.mp3.k20af9c6ce3", &[("p0", &format!("{}", e))])),
     }
 }
 

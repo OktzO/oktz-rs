@@ -200,12 +200,7 @@ pub fn listsewa(ctx: Ctx) -> Reply {
 
     if groups.is_empty() {
         return dengan_init(
-            Reply::text(format!(
-                "📋 *DAFTAR SEWA*\n\nStatus: *{status_sistem}*\n\
-                 Belum ada grup terdaftar\n\n\
-                 Tambah dengan: *{}addsewa <link> <durasi>*",
-                ctx.prefix
-            )),
+            Reply::text(ctx.tr_fill("plugins.listsewa.kdb0e21f6f8", &[("p0", &format!("{}", status_sistem)), ("p1", &format!("{}", ctx.prefix))])),
             init,
         );
     }
@@ -221,11 +216,7 @@ pub fn listsewa(ctx: Ctx) -> Reply {
         .filter(|(_, d)| !lifetime(d) && expired_raw(d) <= now as f64)
         .count();
 
-    let mut text = format!(
-        "📋 *DAFTAR SEWA*\n\nStatus sistem: *{status_sistem}*\n\
-         Total: *{}* grup ({aktif} aktif, {nonaktif} expired)\n\n",
-        groups.len()
-    );
+    let mut text = ctx.tr_fill("plugins.listsewa.ke1d79b6140", &[("p0", &format!("{}", status_sistem)), ("p1", &format!("{}", groups.len())), ("p2", &format!("{}", aktif)), ("p3", &format!("{}", nonaktif))]);
 
     for (i, (gid, data)) in daftar.iter().enumerate() {
         let added = if crate::common::js_truthy(data.get("addedAt")) {
@@ -246,11 +237,7 @@ pub fn listsewa(ctx: Ctx) -> Reply {
         ));
     }
 
-    text.push_str(&format!(
-        "*AKSI:*\n• *{}renewsewa <id> <durasi>* — Perpanjang\n\
-         • *{}delsewa <id>* — Hapus dari whitelist",
-        ctx.prefix, ctx.prefix
-    ));
+    text.push_str(&ctx.tr_fill("plugins.listsewa.k35841ae75f", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.prefix))]));
 
     dengan_init(Reply::text(text), init)
 }

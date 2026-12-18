@@ -48,7 +48,7 @@ pub fn ganti_pp_kosong(ctx: Ctx) -> Reply {
              > Gambar pp-kosong.jpeg telah siap diupload ke URL baru.\n\
              > Config telah diupdate secara realtime!",
         ),
-        Err(err) => Reply::text(format!("❌ Gagal mendownload gambar: {}", err.message)),
+        Err(err) => Reply::text(ctx.tr_fill("plugins.ganti-pp-kosong.jpg.kf1f01b575d", &[("p0", &format!("{}", err.message))])),
     }
 }
 

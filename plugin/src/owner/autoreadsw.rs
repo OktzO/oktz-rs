@@ -14,20 +14,11 @@ pub(crate) fn current_enabled(ctx: &Ctx) -> bool {
 }
 
 pub(crate) fn status_text(ctx: &Ctx) -> String {
-    format!(
-        "👁️ *ᴀᴜᴛᴏ ʀᴇᴀᴅ sᴛᴏʀʏ*\n\n\
-         > Status: *{}*\n\n\
-         *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ:*\n\
-         > `{}autoreadsw on` — Aktifkan\n\
-         > `{}autoreadsw off` — Matikan",
-        if current_enabled(ctx) {
+    ctx.tr_fill("plugins.autoreadsw.k5e13672acb", &[("p0", &format!("{}", if current_enabled(ctx) {
             "✅ ON"
         } else {
             "❌ OFF"
-        },
-        ctx.prefix,
-        ctx.prefix
-    )
+        })), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix))])
 }
 
 #[plugin(
@@ -46,7 +37,7 @@ pub(crate) fn status_text(ctx: &Ctx) -> String {
 pub fn autoreadsw(ctx: Ctx) -> Reply {
     match first_keyword(&ctx).as_deref() {
         Some("on") => {
-            Reply::text("✅ *ᴀᴜᴛᴏ ʀᴇᴀᴅ sᴛᴏʀʏ ᴀᴋᴛɪꜰ*\n\n> Bot akan otomatis membaca semua story WA")
+            Reply::text(ctx.tr("plugins.autoreadsw.k52ce507019").to_string())
                 .with_reaction("✅")
                 .with_mutation(Mutation::SetSetting {
                     key: "autoReadSW".into(),

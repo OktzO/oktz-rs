@@ -15,23 +15,11 @@ pub(crate) fn current_enabled(ctx: &Ctx) -> bool {
 }
 
 pub(crate) fn status_text(ctx: &Ctx, current: bool) -> String {
-    format!(
-        "🎛️ *KONTROL SISTEM ENERGI*\n\n\
-         Fitur kendali utama untuk menghidupkan atau mematikan seluruh sistem potongan energi bot secara global.\n\n\
-         *STATUS SAAT INI:*\n\
-         - Mode: *{}*\n\n\
-         *PENGGUNAAN:*\n\
-         - *{p}sistemenergi on* — Menghidupkan potongan energi\n\
-         - *{p}sistemenergi off* — Mematikan potongan energi (Unlimited mode)\n\n\
-         *CONTOH PENGGUNAAN:*\n\
-         - *{p}sistemenergi on*",
-        if current {
+    ctx.tr_fill("plugins.sistemenergi.k6d0399bbc6", &[("p0", &format!("{}", if current {
             "AKTIF 🔋"
         } else {
             "NONAKTIF (UNLIMITED) ♾️"
-        },
-        p = ctx.prefix
-    )
+        })), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix)), ("p3", &format!("{}", ctx.prefix))])
 }
 
 pub(crate) fn applied(is_enabled: bool) -> String {

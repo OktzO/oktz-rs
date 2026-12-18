@@ -207,40 +207,32 @@ pub fn clearsessiondb(ctx: Ctx) -> Reply {
     let (lokal, gagal, prune) = bersih_lokal(&db_dir, "oktz-run.db");
     let mut total = oktz_wa::session_cleanup::CleanupReport::default();
 
-    let mut laporan = vec![format!("┃ 📁 Karantina lokal dihapus: *{lokal}*")];
+    let mut laporan = vec![ctx.tr_fill("plugins.clearsessiondb.kf30f9f2e5f", &[("p0", &format!("{}", lokal))])];
     match prune {
         Ok(r) => total = r,
-        Err(e) => laporan.push(format!("┃ ⚠️ Prune lokal: {e}")),
+        Err(e) => laporan.push(ctx.tr_fill("plugins.clearsessiondb.kac2cd62bcc", &[("p0", &format!("{}", e))])),
     }
     let now = crate::common::now_ms() / 1000;
     let (db_jadibot, yatim_jadibot, laporan_jadibot) = bersih_jadibot(ROOT_JADIBOT, now);
     tambah_report(&mut total, &laporan_jadibot);
-    laporan.push(format!("┃ 🗃️ msg_secrets: *{}*", total.msg_secrets));
-    laporan.push(format!("┃ 🗃️ sent_messages: *{}*", total.sent_messages));
-    laporan.push(format!("┃ 🗃️ pending_inbound: *{}*", total.pending_inbound));
-    laporan.push(format!("┃ 🗃️ prekey rusak: *{}*", total.prekey_rusak));
-    laporan.push(format!("┃ 🗃️ sesi yatim: *{}*", total.sesi_yatim));
-    laporan.push(format!("┃ 🗃️ child basi: *{}*", total.child_basi));
-    laporan.push(format!("┃ 🗃️ registry basi: *{}*", total.registry_basi));
-    laporan.push(format!(
-        "┃ 🗃️ DB jadibot: *{db_jadibot}* (folder yatim: *{yatim_jadibot}*)"
-    ));
+    laporan.push(ctx.tr_fill("plugins.clearsessiondb.kc494eeed55", &[("p0", &format!("{}", total.msg_secrets))]));
+    laporan.push(ctx.tr_fill("plugins.clearsessiondb.k67584f4147", &[("p0", &format!("{}", total.sent_messages))]));
+    laporan.push(ctx.tr_fill("plugins.clearsessiondb.kf23256ca1a", &[("p0", &format!("{}", total.pending_inbound))]));
+    laporan.push(ctx.tr_fill("plugins.clearsessiondb.k2c84efe273", &[("p0", &format!("{}", total.prekey_rusak))]));
+    laporan.push(ctx.tr_fill("plugins.clearsessiondb.k19304c9361", &[("p0", &format!("{}", total.sesi_yatim))]));
+    laporan.push(ctx.tr_fill("plugins.clearsessiondb.k03b04ac0ea", &[("p0", &format!("{}", total.child_basi))]));
+    laporan.push(ctx.tr_fill("plugins.clearsessiondb.k6244fd2aa8", &[("p0", &format!("{}", total.registry_basi))]));
+    laporan.push(ctx.tr_fill("plugins.clearsessiondb.k609e6ea310", &[("p0", &format!("{}", db_jadibot)), ("p1", &format!("{}", yatim_jadibot))]));
     if !gagal.is_empty() {
-        laporan.push(format!("┃ ⚠️ Gagal hapus: {}", gagal.join(", ")));
+        laporan.push(ctx.tr_fill("plugins.clearsessiondb.kb94c922972", &[("p0", &format!("{}", gagal.join(", ")))]));
     }
     match turso_bersih() {
-        Ok(Some((backup, legacy))) => laporan.push(format!(
-            "┃ ☁️ Turso: *{backup}* backup dihapus{}",
-            if legacy { " + legacy dibersihkan" } else { "" }
-        )),
+        Ok(Some((backup, legacy))) => laporan.push(ctx.tr_fill("plugins.clearsessiondb.k8cc32fa932", &[("p0", &format!("{}", backup)), ("p1", &format!("{}", if legacy { " + legacy dibersihkan" } else { "" }))])),
         Ok(None) => laporan.push("┃ ☁️ Turso: tidak aktif (TURSO_URL kosong)".to_string()),
-        Err(e) => laporan.push(format!("┃ ⚠️ Turso: {e}")),
+        Err(e) => laporan.push(ctx.tr_fill("plugins.clearsessiondb.k3ad9665155", &[("p0", &format!("{}", e))])),
     }
 
-    Reply::text(format!(
-        "╭┈┈⬡「 🧹 *sᴇssɪᴏɴ ᴄʟᴇᴀɴᴇᴅ* 」\n┃\n{}\n┃\n┃ ✅ Session aktif utuh — bot jalan terus\n╰┈┈⬡",
-        laporan.join("\n")
-    ))
+    Reply::text(ctx.tr_fill("plugins.clearsessiondb.k48ac3d22b1", &[("p0", &format!("{}", laporan.join("\n")))]))
     .with_reaction("✅")
 }
 

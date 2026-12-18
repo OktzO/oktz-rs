@@ -52,7 +52,7 @@ pub fn ganti_store(ctx: Ctx) -> Reply {
     }
 
     let Some(_buffer) = unduh_media(&ctx) else {
-        return Reply::text("❌ Gagal mendownload gambar");
+        return Reply::text(ctx.tr("plugins.ganti-store.jpg.k07eb989318").to_string());
     };
 
     // `updateAssetUrl('store', buffer, 'store.jpeg')` tidak tersedia —

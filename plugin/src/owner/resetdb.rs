@@ -67,7 +67,7 @@ fn peringatan() -> String {
 )]
 pub fn resetdb(ctx: Ctx) -> Reply {
     if !ctx.is_owner {
-        return Reply::text("❌ *Owner Only!*");
+        return Reply::text(ctx.tr("plugins.resetdb.k813f6db72b").to_string());
     }
 
     let confirm = ctx
@@ -85,7 +85,7 @@ pub fn resetdb(ctx: Ctx) -> Reply {
     }
 
     if !pending(&ctx) {
-        return Reply::text("❌ Timeout! Ketik *.resetdb* ulang untuk memulai.");
+        return Reply::text(ctx.tr("plugins.resetdb.k23ea95e5ce").to_string());
     }
     ctx.session_take(&pending_key(&ctx));
 
@@ -107,16 +107,7 @@ pub fn resetdb(ctx: Ctx) -> Reply {
 
     let backup = format!("db_backup_{}.json", crate::common::now_ms());
 
-    Reply::text(format!(
-        "✅ *ᴅᴀᴛᴀʙᴀsᴇ ᴅɪʀᴇsᴇᴛ!*\n\n\
-         ╭┈┈⬡「 📊 *ᴅᴀᴛᴀ ᴅɪʜᴀᴘᴜs* 」\n\
-         ┃ 👤 Users: 0\n\
-         ┃ 👥 Groups: 0\n\
-         ┃ ⚔️ Clans: 0\n\
-         ╰┈┈┈┈┈┈┈┈⬡\n\n\
-         > Backup disimpan di:\n\
-         > `{backup}`"
-    ))
+    Reply::text(ctx.tr_fill("plugins.resetdb.k2bc57fd208", &[("p0", &format!("{}", backup))]))
     .mutating(mutasi)
 }
 

@@ -107,10 +107,7 @@ pub fn onlyadmin(ctx: Ctx) -> Reply {
                 .mutating(flag_mutations(&ctx, &OFF_FLAGS));
         }
         let public_private = ctx.command == "publicadmin";
-        return Reply::text(format!(
-            "✅ *ᴏɴʟʏᴀᴅᴍɪɴ ᴀᴋᴛɪꜰ*\n\n{}\n\n> Gunakan `.onlyadmin off` untuk menonaktifkan",
-            access_box(public_private)
-        ))
+        return Reply::text(ctx.tr_fill("plugins.onlyadmin.k112947d8a1", &[("p0", &format!("{}", access_box(public_private)))]))
         .with_reaction("✅")
         .mutating(flag_mutations(&ctx, &ON_FLAGS));
     }

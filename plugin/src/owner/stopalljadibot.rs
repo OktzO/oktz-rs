@@ -19,7 +19,7 @@ use oktz_plugin_api::{Ctx, Reply, plugin};
 pub fn stopalljadibot(ctx: Ctx) -> Reply {
     let info = ctx.jadibot().jadibot_info(None);
     if info.is_empty() {
-        return Reply::text("ℹ️ Tidak ada jadibot yang tersimpan.");
+        return Reply::text(ctx.tr("plugins.stopalljadibot.k1414a05fba").to_string());
     }
 
     let mut berhasil = 0;
@@ -31,9 +31,9 @@ pub fn stopalljadibot(ctx: Ctx) -> Reply {
         }
     }
 
-    let mut teks = format!("✅ {berhasil} sesi jadibot dihentikan dan dihapus.");
+    let mut teks = ctx.tr_fill("plugins.stopalljadibot.kee67017811", &[("p0", &format!("{}", berhasil))]);
     if !gagal.is_empty() {
-        teks.push_str(&format!("\n⚠️ {} gagal: {}", gagal.len(), gagal.join("; ")));
+        teks.push_str(&ctx.tr_fill("plugins.stopalljadibot.k57ff21e819", &[("p0", &format!("{}", gagal.len())), ("p1", &format!("{}", gagal.join("; ")))]));
     }
     Reply::text(teks)
 }

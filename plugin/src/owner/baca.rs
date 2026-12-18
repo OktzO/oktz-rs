@@ -21,7 +21,7 @@ use oktz_plugin_api::{Ctx, Reply, plugin};
 )]
 pub fn baca(ctx: Ctx) -> Reply {
     let _ = ctx.sock().tandai_dibaca(&[]);
-    Reply::text("📖 *Pesan ditandai sudah dibaca*").with_reaction("✅")
+    Reply::text(ctx.tr("plugins.baca.k255f972dd4").to_string()).with_reaction("✅")
 }
 
 #[cfg(test)]

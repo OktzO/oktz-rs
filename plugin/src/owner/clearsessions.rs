@@ -38,13 +38,13 @@ pub(crate) fn ringkasan(dihapus: usize, dilewati: usize) -> String {
 )]
 pub fn clearsessions(ctx: Ctx) -> Reply {
     let Ok(isi) = ctx.berkas().daftar(FOLDER) else {
-        return Reply::text("❌ Folder sessions tidak ditemukan!");
+        return Reply::text(ctx.tr("plugins.clearsessions.k25e7e7a741").to_string());
     };
 
     let sapu = Reply::None.with_reaction("🗑️");
 
     if isi.is_empty() {
-        return Reply::sequence(vec![sapu, Reply::text("📁 Folder sessions sudah kosong!")]);
+        return Reply::sequence(vec![sapu, Reply::text(ctx.tr("plugins.clearsessions.k6343e94404").to_string())]);
     }
 
     let mut dihapus = 0;
@@ -54,7 +54,7 @@ pub fn clearsessions(ctx: Ctx) -> Reply {
             dilewati += 1;
             continue;
         }
-        if ctx.berkas().hapus(&format!("{FOLDER}/{nama}")).is_ok() {
+        if ctx.berkas().hapus(&ctx.tr_fill("plugins.clearsessions.k2677b27e3b", &[("p0", &format!("{}", FOLDER)), ("p1", &format!("{}", nama))])).is_ok() {
             dihapus += 1;
         }
     }

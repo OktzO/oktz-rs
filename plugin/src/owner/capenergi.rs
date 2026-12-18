@@ -62,13 +62,13 @@ pub(crate) fn apply_cap(
         }
     }
 
-    let mut msg = String::from("✅ *STATUS BERHASIL DIUBAH*\n\n");
+    let mut msg = ctx.tr("plugins.capenergi.k1188e421ca").to_string();
     if let Some(block) = success_block(&success) {
         msg.push_str(&block);
         msg.push_str("\n\n");
     }
     if !failed.is_empty() {
-        msg.push_str("*Gagal (Tidak ditemukan):*\n");
+        msg.push_str(&*ctx.tr("plugins.capenergi.kdd2205dc11"));
         for f in &failed {
             msg.push_str(&format!("- {f}\n"));
         }

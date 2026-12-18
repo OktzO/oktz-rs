@@ -60,14 +60,14 @@ pub fn ganti_large(ctx: Ctx) -> Reply {
         return Reply::sequence(vec![
             jam(),
             Reply::None.with_reaction("❌"),
-            Reply::text("❌ Gagal mendownload gambar"),
+            Reply::text(ctx.tr("plugins.ganti-large.jpg.k07eb989318").to_string()),
         ]);
     };
 
     for nama in TARGET {
         if ctx
             .berkas()
-            .tulis(&format!("{FOLDER}/{nama}"), &buffer)
+            .tulis(&ctx.tr_fill("plugins.ganti-large.jpg.k2677b27e3b", &[("p0", &format!("{}", FOLDER)), ("p1", &format!("{}", nama))]), &buffer)
             .is_err()
         {
             return Reply::sequence(vec![
@@ -81,13 +81,7 @@ pub fn ganti_large(ctx: Ctx) -> Reply {
     Reply::sequence(vec![
         jam(),
         Reply::None.with_reaction("✅"),
-        Reply::text(format!(
-            "✅ *ʙᴇʀʜᴀsɪʟ*\n\n\
-             > Gambar bundle *ganti-large.jpg* berhasil diganti secara massal.\n\
-             > Mencakup: {}\n\
-             > Restart bot jika gambar tidak langsung berubah.",
-            TARGET.join(", ")
-        )),
+        Reply::text(ctx.tr_fill("plugins.ganti-large.jpg.kd52a3fb09d", &[("p0", &format!("{}", TARGET.join(", ")))])),
     ])
 }
 

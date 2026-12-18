@@ -53,7 +53,7 @@ pub fn ganti_rules(ctx: Ctx) -> Reply {
     }
 
     let Some(buffer) = ambil_buffer(&ctx) else {
-        return Reply::text("❌ Gagal mendownload gambar");
+        return Reply::text(ctx.tr("plugins.ganti-rules.jpg.k07eb989318").to_string());
     };
 
     let _ = buffer; // buffer didapat, tapi `updateAssetUrl` tidak tersedia.

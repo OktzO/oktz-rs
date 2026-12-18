@@ -47,11 +47,11 @@ pub fn disableplugin(ctx: Ctx) -> Reply {
     };
 
     let Some(found) = oktz_plugin_api::find(&plugin_name) else {
-        return Reply::text(format!("❌ Plugin *{plugin_name}* tidak ditemukan!"));
+        return Reply::text(ctx.tr_fill("plugins.disableplugin.k5a36d294da", &[("p0", &format!("{}", plugin_name))]));
     };
 
     if !found.meta.is_enabled {
-        return Reply::text(format!("⚠️ Plugin *{plugin_name}* sudah dinonaktifkan!"));
+        return Reply::text(ctx.tr_fill("plugins.disableplugin.k256973ec36", &[("p0", &format!("{}", plugin_name))]));
     }
 
     // `Keterbatasan:` registry statis — plugin tidak bisa dimatikan saat runtime.

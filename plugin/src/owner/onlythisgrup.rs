@@ -31,7 +31,7 @@ pub fn onlythisgrup(ctx: Ctx) -> Reply {
         .is_some_and(|jid| jid == ctx.chat);
 
     if already_locked {
-        let mut r = Reply::text("🔓 *UNLOCKED*\n\nBot kembali aktif di semua grup secara publik.")
+        let mut r = Reply::text(ctx.tr("plugins.onlythisgrup.k884f65691b").to_string())
             .with_reaction("🔓");
         r = r.with_mutation(Mutation::SetSetting {
             key: "onlyThisGroup".into(),
@@ -59,16 +59,7 @@ pub fn onlythisgrup(ctx: Ctx) -> Reply {
     // `group_metadata.subject` tidak tersedia lewak `roster`; gunakan `ctx.chat`
     // sebagai nama pengganti, mirip perilaku versi awal saat metadata tidak terbaca.
 
-    let mut r = Reply::text(format!(
-        "🔒 *LOCKED BERHASIL*\n\n\
-         Mulai sekarang, bot hanya bisa digunakan secara eksklusif di grup:\n\
-         *{chat}*\n\n\
-         Pengguna di grup lain akan diarahkan untuk bergabung melalui tautan:\n\
-         {link}\n\n\
-         Ketik `.onlythisgrup` lagi untuk membuka kunci.",
-        chat = ctx.chat,
-        link = invite_link
-    ))
+    let mut r = Reply::text(ctx.tr_fill("plugins.onlythisgrup.k5db28c3e09", &[("p0", &format!("{}", ctx.chat)), ("p1", &format!("{}", invite_link))]))
     .with_reaction("🔒");
 
     r = r.with_mutation(Mutation::SetSetting {

@@ -3,25 +3,11 @@
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
 fn help(ctx: &Ctx, current: &str) -> String {
-    format!(
-        "📝 *CUSTOM PAYMENT TEXT*\n\n\
-         Teks saat ini:\n{cur}\n\n\
-         *PLACEHOLDER YANG TERSEDIA:*\n\
-         • `{{botname}}` — Nama bot\n\
-         • `{{owner}}` — Nama owner\n\
-         • `{{methods}}` — Daftar e-wallet\n\
-         • `{{banks}}` — Daftar bank\n\
-         • `{{qris}}` — Status QRIS\n\n\
-         *CONTOH:*\n\
-         > `{p}custompayment Halo! Bayar ke {{methods}}`\n\n\
-         > `{p}custompayment reset` — Kembalikan ke default",
-        cur = if current.is_empty() {
+    ctx.tr_fill("plugins.custompayment.kfe57034bf8", &[("p0", &format!("{}", if current.is_empty() {
             "_(belum diatur, pakai default)_"
         } else {
             current
-        },
-        p = ctx.prefix
-    )
+        })), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix))])
 }
 
 pub(crate) const RESET_MSG: &str = "✅ Teks custom payment direset ke default.";
@@ -60,9 +46,7 @@ pub fn custompayment(ctx: Ctx) -> Reply {
         });
     }
 
-    Reply::text(format!(
-        "✅ Teks custom payment disimpan!\n\nPreview:\n{input}"
-    ))
+    Reply::text(ctx.tr_fill("plugins.custompayment.k82f6109142", &[("p0", &format!("{}", input))]))
     .with_mutation(Mutation::SetSetting {
         key: "customPaymentText".into(),
         value: serde_json::json!(input),

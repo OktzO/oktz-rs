@@ -61,7 +61,7 @@ fn kunci_grup_valid(key: &str) -> bool {
 )]
 pub fn cleanuser(ctx: Ctx) -> Reply {
     let Some(store) = ctx.store() else {
-        return Reply::text("❌ Snapshot store tidak tersedia");
+        return Reply::text(ctx.tr("plugins.cleanuser.k07e935459b").to_string());
     };
 
     let mut mutations = Vec::new();
@@ -95,16 +95,14 @@ pub fn cleanuser(ctx: Ctx) -> Reply {
         });
     });
 
-    let mut teks = format!(
-        "╭┈┈⬡「 🧹 *ᴄʟᴇᴀɴ ᴅᴀᴛᴀ* 」\n┃\n┃ 👤 User invalid: *{user}*\n┃ 👥 Grup invalid: *{grup}*"
-    );
+    let mut teks = ctx.tr_fill("plugins.cleanuser.ka86a9e5d24", &[("p0", &format!("{}", user)), ("p1", &format!("{}", grup))]);
     if !contoh_user.is_empty() {
-        teks.push_str(&format!("\n┃\n┃ User: `{}`", contoh_user.join("`, `")));
+        teks.push_str(&ctx.tr_fill("plugins.cleanuser.ke76daaf994", &[("p0", &format!("{}", contoh_user.join("`, `")))]));
     }
     if !contoh_grup.is_empty() {
-        teks.push_str(&format!("\n┃\n┃ Grup: `{}`", contoh_grup.join("`, `")));
+        teks.push_str(&ctx.tr_fill("plugins.cleanuser.k94e9d8f50c", &[("p0", &format!("{}", contoh_grup.join("`, `")))]));
     }
-    teks.push_str("\n┃\n┃ ✅ Data valid tidak disentuh\n╰┈┈⬡");
+    teks.push_str(&*ctx.tr("plugins.cleanuser.k93b1a4ceff"));
 
     Reply::text(teks).with_reaction("🧹").mutating(mutations)
 }

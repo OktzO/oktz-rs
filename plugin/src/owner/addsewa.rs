@@ -263,7 +263,7 @@ pub fn addsewa(ctx: Ctx) -> Reply {
     let expired_at = match parse_durasi(&duration_str) {
         Err(()) => {
             return dengan_init(
-                Reply::text("❌ Format durasi tidak valid\n\nContoh: 7d, 1m, 1y, lifetime"),
+                Reply::text(ctx.tr("plugins.addsewa.k98f275ee24").to_string()),
                 init,
             );
         }
@@ -274,7 +274,7 @@ pub fn addsewa(ctx: Ctx) -> Reply {
 
     let Some((group_id, group_name, invite_code)) = resolve_grup(&ctx, &input) else {
         return dengan_init(
-            Reply::text("❌ Grup tidak ditemukan atau link tidak valid").with_reaction("❌"),
+            Reply::text(ctx.tr("plugins.addsewa.ka17667a085").to_string()).with_reaction("❌"),
             init,
         );
     };
@@ -285,8 +285,8 @@ pub fn addsewa(ctx: Ctx) -> Reply {
         expired_str(expired_at)
     };
 
-    let mut text = String::from("✅ *SEWA BERHASIL DITAMBAHKAN*\n\n");
-    text.push_str(&format!("Grup: *{group_name}*\n"));
+    let mut text = ctx.tr("plugins.addsewa.k651d47730e").to_string();
+    text.push_str(&ctx.tr_fill("plugins.addsewa.k69f22eb62d", &[("p0", &format!("{}", group_name))]));
     text.push_str(&format!(
         "ID: {}\n",
         group_id.split('@').next().unwrap_or(&group_id)
@@ -296,11 +296,9 @@ pub fn addsewa(ctx: Ctx) -> Reply {
 
     let (joined, alasan) = try_join(&ctx, invite_code.as_ref());
     if joined {
-        text.push_str(&format!("✅ {alasan}"));
+        text.push_str(&ctx.tr_fill("plugins.addsewa.k0d68031dba", &[("p0", &format!("{}", alasan))]));
     } else {
-        text.push_str(&format!(
-            "⚠️ Auto-join gagal: {alasan}\nTambahkan bot ke grup secara manual."
-        ));
+        text.push_str(&ctx.tr_fill("plugins.addsewa.k1faadd0e94", &[("p0", &format!("{}", alasan))]));
     }
 
     dengan_init(Reply::text(text).with_reaction("✅"), init).with_mutation(simpan_grup(

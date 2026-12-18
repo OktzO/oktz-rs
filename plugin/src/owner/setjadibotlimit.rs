@@ -17,21 +17,16 @@ use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 )]
 pub fn setjadibotlimit(ctx: Ctx) -> Reply {
     let Some(limit) = ctx.args.first().and_then(|a| a.parse::<usize>().ok()) else {
-        return Reply::text(format!(
-            "❌ *ɢᴀɢᴀʟ*\n\n> Jumlah harus berupa angka.\n> Contoh: `{}setjadibotlimit 8`",
-            ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.setjadibotlimit.k9119ea713a", &[("p0", &format!("{}", ctx.prefix))]));
     };
     if limit == 0 {
-        return Reply::text("❌ *ɢᴀɢᴀʟ*\n\n> Batas jadibot harus lebih dari 0.");
+        return Reply::text(ctx.tr("plugins.setjadibotlimit.k4de0b0cda4").to_string());
     }
 
     if let Err(e) = ctx.jadibot().jadibot_set_limit(limit) {
         return Reply::text(format!("❌ *ɢᴀɢᴀʟ*\n\n> {e}"));
     }
-    Reply::text(format!(
-        "✅ *ʙᴇʀʜᴀsɪʟ*\n\n> Batas total jadibot diubah menjadi: `{limit}`"
-    ))
+    Reply::text(ctx.tr_fill("plugins.setjadibotlimit.k10474a37b0", &[("p0", &format!("{}", limit))]))
     .with_mutation(Mutation::SetSetting {
         key: "jadibotLimits".into(),
         value: serde_json::json!({ "total": limit }),

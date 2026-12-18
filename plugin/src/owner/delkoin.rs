@@ -120,11 +120,11 @@ pub fn delkoin(ctx: Ctx) -> Reply {
     }
 
     if amount <= 0 {
-        return Reply::text("❌ *ɢᴀɢᴀʟ*\n\n> Jumlah harus lebih dari 0");
+        return Reply::text(ctx.tr("plugins.delkoin.ka4f6403655").to_string());
     }
 
     let Some(current) = stored_koin(&ctx, &target) else {
-        return Reply::text("❌ *ɢᴀɢᴀʟ*\n\n> User tidak ditemukan di database");
+        return Reply::text(ctx.tr("plugins.delkoin.k328e1bd51e").to_string());
     };
     // `koin === -1` (unlimited) tidak diubah oleh `updateKoin`.
     let new_koin = if current == -1 {

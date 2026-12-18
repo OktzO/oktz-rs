@@ -24,18 +24,12 @@ pub fn listjadibotaktif(ctx: Ctx) -> Reply {
         .filter(|i| i.online)
         .collect();
     if info.is_empty() {
-        return Reply::text("ℹ️ Tidak ada jadibot yang aktif.");
+        return Reply::text(ctx.tr("plugins.listjadibotaktif.k2ede9cd012").to_string());
     }
 
-    let mut teks = format!("🟢 *JADIBOT AKTIF* ({})\n", info.len());
+    let mut teks = ctx.tr_fill("plugins.listjadibotaktif.k9cec3b3445", &[("p0", &format!("{}", info.len()))]);
     for i in &info {
-        teks.push_str(&format!(
-            "\n• *{}* | uptime {} | owner {} | `{}`",
-            i.number,
-            crate::common::format_uptime_detik(i.uptime_secs),
-            i.owner,
-            i.scope
-        ));
+        teks.push_str(&ctx.tr_fill("plugins.listjadibotaktif.k42e65fd62e", &[("p0", &format!("{}", i.number)), ("p1", &format!("{}", crate::common::format_uptime_detik(i.uptime_secs))), ("p2", &format!("{}", i.owner)), ("p3", &format!("{}", i.scope))]));
     }
     Reply::text(teks)
 }
