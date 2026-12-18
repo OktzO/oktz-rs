@@ -1,1 +1,7 @@
-{}
+{
+  "plugins.common.data_unavailable": "❌ Data unavailable!",
+  "plugins.common.user_fallback": "user",
+  "plugins.common.probe_not_found": "❌ *{key}* : Not found!\n\n",
+  "plugins.common.cek.self": "Hi @{number}\n    \nYour {label} level is *{percent}%*\n```{desc}```",
+  "plugins.common.cek.other": "You want to check @{number}'s {label} level, huh? \n    \nTheir {label} level is *{percent}%*\n```{desc}```"
+}

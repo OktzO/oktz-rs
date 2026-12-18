@@ -18,8 +18,8 @@ macro_rules! data_plugin {
                                                                             energi = 0,
                                                                             is_private = false
                                                                         )]
-        pub fn $fn_name(_ctx: Ctx) -> Reply {
-            data_reply(&$data)
+        pub fn $fn_name(ctx: Ctx) -> Reply {
+            data_reply(&ctx, &$data)
         }
     };
 }
@@ -75,13 +75,21 @@ pub(crate) fn cek_reply(ctx: &Ctx, percent: u32, label: &str, tiers: [&str; 5]) 
         tiers[4]
     };
 
-    let txt = if is_self {
-        format!("Hai @{number}\n    \nTingkat {label} kamu *{percent}%*\n```{desc}```")
+    let percent_s = percent.to_string();
+    let teks = if is_self {
+        ctx.tr("plugins.common.cek.self")
     } else {
-        format!(
-            "Kamu ingin ngecek tingkat {label} @{number} yak? \n    \nTingkat {label} dia sebesar *{percent}%*\n```{desc}```"
-        )
+        ctx.tr("plugins.common.cek.other")
     };
+    let txt = oktz_core::i18n::fill(
+        &teks,
+        &[
+            ("number", &number),
+            ("label", label),
+            ("percent", &percent_s),
+            ("desc", desc),
+        ],
+    );
 
     Reply::Text {
         text: txt,
@@ -149,6 +157,7 @@ pub(crate) fn registry_command_lines(pred: impl Fn(&PluginMeta) -> bool) -> Vec<
 /// Dengan const 63/61 baris di atas, cabang ini tidak mungkin terjadi
 /// produksi; tetap dibawa supaya logika `getRandomItem` (yang mengembalikan
 /// `null` untuk array kosong) tidak hilang, dan supaya bisa diuji.
+#[cfg(test)]
 pub(crate) const DATA_UNAVAILABLE: &str = "❌ Data tidak tersedia!";
 
 /// `getRandomItem(file)`:
@@ -170,10 +179,10 @@ pub(crate) fn random_item(data: &[&'static str]) -> Option<&'static str> {
 
 /// Satu-satunya output kedua plugin: `` ```<item>``` `` atau pesan
 /// data-tidak-tersedia. Tanpa mention — versi awal `m.reply` polos.
-pub(crate) fn data_reply(data: &[&'static str]) -> Reply {
+pub(crate) fn data_reply(ctx: &Ctx, data: &[&'static str]) -> Reply {
     match random_item(data) {
         Some(item) => Reply::text(format!("```{}```", item)),
-        None => Reply::text(DATA_UNAVAILABLE),
+        None => Reply::text(ctx.tr("plugins.common.data_unavailable").to_string()),
     }
 }
 
@@ -230,7 +239,8 @@ pub(crate) fn tampil_jid(ctx: &Ctx, jid: &str) -> String {
     if m.ends_with("@s.whatsapp.net") || m.ends_with("@c.us") || !m.contains('@') {
         return jid_number(&m).to_string();
     }
-    ctx.name_of(jid).unwrap_or_else(|| "pengguna".to_string())
+    ctx.name_of(jid)
+        .unwrap_or_else(|| ctx.tr("plugins.common.user_fallback").to_string())
 }
 
 /// JID untuk array `mentions` — `None` kalau hanya LID yang diketahui, supaya
@@ -793,6 +803,7 @@ pub(crate) fn time_hm(ms: i64) -> String {
 /// "Tidak ditemukan!", dan seluruh hasil di-`trim()`
 /// `m.reply(responseText.trim())`.
 pub(crate) fn render_probe(
+    ctx: &Ctx,
     header: &str,
     args: &[String],
     render: impl Fn(&str) -> String,
@@ -802,7 +813,10 @@ pub(crate) fn render_probe(
         let key = cmd.to_lowercase();
         match oktz_plugin_api::find(&key) {
             Some(p) => out.push_str(&render(&p.meta.name)),
-            None => out.push_str(&format!("❌ *{key}* : Tidak ditemukan!\n\n")),
+            None => out.push_str(&oktz_core::i18n::fill(
+                &ctx.tr("plugins.common.probe_not_found"),
+                &[("key", &key)],
+            )),
         }
     }
     out.trim().to_string()
@@ -3781,7 +3795,7 @@ mod tests_batch_s {
     #[test]
     fn reply_is_the_item_wrapped_in_a_code_fence() {
         for data in [&DARE[..], &TRUTH[..]] {
-            let r = data_reply(data);
+            let r = data_reply(&Ctx::default(), data);
             let t = text_of(&r);
             assert!(t.starts_with("```") && t.ends_with("```"), "fence: {t}");
             let inner = &t[3..t.len() - 3];
@@ -3792,7 +3806,7 @@ mod tests_batch_s {
     #[test]
     fn reply_carries_no_mentions() {
         // versi awal `m.reply(str)` tanpa opsi mentions.
-        match data_reply(&DARE) {
+        match data_reply(&Ctx::default(), &DARE) {
             Reply::Text { mentions, .. } => assert!(mentions.is_empty()),
             other => panic!("harus Text, dapat {other:?}"),
         }
@@ -3802,7 +3816,10 @@ mod tests_batch_s {
     fn empty_table_takes_the_data_unavailable_branch() {
         // Cabang `if (!item)` di versi awal. Tidak bisa terjadi dengan DARE/TRUTH
         // non-kosong, jadi diuji lewat tabel kosong.
-        assert_eq!(text_of(&data_reply(&[])), DATA_UNAVAILABLE);
+        assert_eq!(
+            text_of(&data_reply(&Ctx::default(), &[])),
+            DATA_UNAVAILABLE
+        );
         assert_eq!(random_item(&[]), None);
     }
 
@@ -5137,12 +5154,15 @@ mod tests_roster_state {
 
     #[test]
     fn render_probe_trims_and_reports_unknown_commands() {
-        let out = render_probe("HEAD\n\n", &["readmore".into(), "zzz".into()], |name| {
-            format!("ok {name}\n")
-        });
+        let out = render_probe(
+            &Ctx::default(),
+            "HEAD\n\n",
+            &["readmore".into(), "zzz".into()],
+            |name| format!("ok {name}\n"),
+        );
         assert_eq!(out, "HEAD\n\nok readmore\n❌ *zzz* : Tidak ditemukan!");
         assert_eq!(
-            render_probe("", &[], |_| String::new()),
+            render_probe(&Ctx::default(), "", &[], |_| String::new()),
             "",
             "argumen kosong menghasilkan string kosong setelah trim"
         );
@@ -5562,5 +5582,36 @@ mod tests_sesi_game {
             map.len()
         );
         assert!(map.contains_key("aktif"), "sesi aktif tidak boleh hilang");
+    }
+}
+
+#[cfg(test)]
+mod tests_i18n_common {
+    use super::*;
+
+    fn text_of(r: &Reply) -> String {
+        r.without_mutations()
+            .text_body()
+            .unwrap_or("")
+            .to_string()
+    }
+
+    #[test]
+    fn helper_common_uses_group_language() {
+        let ctx = Ctx {
+            sender: "628111@s.whatsapp.net".into(),
+            group_data: serde_json::json!({"lang": "en"}),
+            ..Default::default()
+        };
+        let out = text_of(&data_reply(&ctx, &[]));
+        assert_eq!(out, "❌ Data unavailable!");
+        let out = text_of(&cek_reply(
+            &ctx,
+            95,
+            "creativity",
+            ["a", "b", "c", "d", "e"],
+        ));
+        assert!(out.contains("Your creativity level is *95%*"), "{out}");
+        assert!(render_probe(&ctx, "", &["zzz".into()], |_| String::new()).contains("Not found!"));
     }
 }

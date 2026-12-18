@@ -1,1 +1,7 @@
-{}
+{
+  "plugins.common.data_unavailable": "❌ Data tidak tersedia!",
+  "plugins.common.user_fallback": "pengguna",
+  "plugins.common.probe_not_found": "❌ *{key}* : Tidak ditemukan!\n\n",
+  "plugins.common.cek.self": "Hai @{number}\n    \nTingkat {label} kamu *{percent}%*\n```{desc}```",
+  "plugins.common.cek.other": "Kamu ingin ngecek tingkat {label} @{number} yak? \n    \nTingkat {label} dia sebesar *{percent}%*\n```{desc}```"
+}

@@ -65,7 +65,7 @@ pub fn whatrolethis(ctx: Ctx) -> Reply {
         return Reply::text(HELP);
     }
     let overrides = ctx.setting("capprem").and_then(Value::as_object);
-    let body = render_probe(HEADER, &ctx.args, |name| {
+    let body = render_probe(&ctx, HEADER, &ctx.args, |name| {
         match oktz_plugin_api::find(name) {
             Some(p) => {
                 // `overrides[name] !== undefined ? overrides[name]: isPremium`

@@ -27,7 +27,7 @@ pub fn howmuchenergy(ctx: Ctx) -> Reply {
     }
     // `db.setting('capenergi') || {}` — key-nya nama plugin, bukan alias.
     let overrides = ctx.setting("capenergi").and_then(Value::as_object);
-    let body = render_probe(HEADER, &ctx.args, |name| {
+    let body = render_probe(&ctx, HEADER, &ctx.args, |name| {
         let cost = overrides
             .and_then(|m| m.get(name))
             .and_then(Value::as_i64)

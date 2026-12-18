@@ -216,7 +216,7 @@ mod tests {
         // 100 entri ini utuh, jadi diuji lewat tabel kosong.
         assert_eq!(random_item(&[]), None);
         assert_eq!(
-            crate::common::data_reply(&[]).text_body(),
+            crate::common::data_reply(&Ctx::default(), &[]).text_body(),
             Some(crate::common::DATA_UNAVAILABLE)
         );
     }
