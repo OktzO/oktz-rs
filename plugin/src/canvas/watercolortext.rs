@@ -77,7 +77,7 @@ pub fn watercolortext(ctx: Ctx) -> Reply {
 
     Reply::image(
         MediaSource::bytes(res.body.bytes().to_vec()),
-        format!("🎨 *Water Color Text*\n\nTeks: {text}"),
+        ctx.tr_fill("plugins.watercolorfx.kc214e14e54", &[("p0", &format!("{}", text))]),
     )
     .with_reaction("✅")
 }

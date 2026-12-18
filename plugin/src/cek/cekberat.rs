@@ -28,11 +28,9 @@ pub(crate) fn berat_text(ctx: &Ctx, kg: u32) -> String {
     let (number, is_self) = num_and_self(ctx);
     let desc = berat_desc(kg);
     if is_self {
-        format!("Hai @{number}\n    \nBerat badan kamu *{kg} kg*\n```{desc}```")
+        ctx.tr_fill("plugins.cekberat.k089f7e0c14", &[("p0", &format!("{}", number)), ("p1", &format!("{}", kg)), ("p2", &format!("{}", desc))])
     } else {
-        format!(
-            "Kamu ingin ngecek berat badan @{number} yak? \n    \nBerat badan dia sebesar *{kg} kg*\n```{desc}```"
-        )
+        ctx.tr_fill("plugins.cekberat.k09b544cbdc", &[("p0", &format!("{}", number)), ("p1", &format!("{}", kg)), ("p2", &format!("{}", desc))])
     }
 }
 

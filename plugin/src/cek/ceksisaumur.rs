@@ -39,13 +39,9 @@ pub(crate) fn sisaumur_text(ctx: &Ctx, tahun: u32, bulan: u32, hari: u32) -> Str
     let (number, is_self) = num_and_self(ctx);
     let desc = sisaumur_desc(tahun);
     if is_self {
-        format!(
-            "Hai @{number}\n    \nSisa umur kamu *{tahun} Tahun {bulan} Bulan {hari} Hari*\n```{desc}```"
-        )
+        ctx.tr_fill("plugins.ceksisaumur.k4f24f0fe7a", &[("p0", &format!("{}", number)), ("p1", &format!("{}", tahun)), ("p2", &format!("{}", bulan)), ("p3", &format!("{}", hari)), ("p4", &format!("{}", desc))])
     } else {
-        format!(
-            "Kamu ingin ngecek tingkat kesisaumuran @{number} yak? \n    \nSisa umur dia sebesar *{tahun} Tahun {bulan} Bulan {hari} Hari*\n```{desc}```"
-        )
+        ctx.tr_fill("plugins.ceksisaumur.k03665a9c1c", &[("p0", &format!("{}", number)), ("p1", &format!("{}", tahun)), ("p2", &format!("{}", bulan)), ("p3", &format!("{}", hari)), ("p4", &format!("{}", desc))])
     }
 }
 

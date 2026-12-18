@@ -142,18 +142,12 @@ pub fn autoanimewinbu(ctx: Ctx) -> Reply {
     match sub {
         "start" => {
             if is_running(&ctx) {
-                return Reply::text("⚠️ AutoAnime sudah berjalan!");
+                return Reply::text(ctx.tr("plugins.autoanimewinbu.k70f365d737").to_string());
             }
 
             let grup = groups(&state);
             if grup.is_empty() {
-                return Reply::text(format!(
-                    "❌ Belum ada grup target!\n\n\
-                     > Tambahkan grup dulu:\n\
-                     > `{prefix}autoanimewinbu addgrup` (di grup target)\n\
-                     > `{prefix}autoanimewinbu addgrup 120363xxx@g.us`",
-                    prefix = ctx.prefix
-                ));
+                return Reply::text(ctx.tr_fill("plugins.autoanimewinbu.kb6251215e6", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.prefix))]));
             }
 
             let interval = interval(&state);
@@ -162,20 +156,11 @@ pub fn autoanimewinbu(ctx: Ctx) -> Reply {
             baru["enabled"] = json!(true);
             save_state(&ctx, &baru);
 
-            Reply::interactive(format!(
-                "✅ *ᴀᴜᴛᴏ ᴀɴɪᴍᴇ sᴛᴀʀᴛᴇᴅ*\n\n\
-                 > 📲 Grup target: *{}*\n\
-                 > ⏱️ Interval: *{} menit*\n\
-                 > 🎞️ Filter: *Pixeldrain 720p+*\n\
-                 > ⏰ Max age: *24 jam*\n\n\
-                 Pengecekan pertama dimulai...",
-                grup.len(),
-                interval
-            ))
+            Reply::interactive(ctx.tr_fill("plugins.autoanimewinbu.k6bbc7d4f07", &[("p0", &format!("{}", grup.len())), ("p1", &format!("{}", interval))]))
             .with_buttons(vec![
                 InteractiveButton::quick_reply(
                     "📊 Status",
-                    format!("{prefix}autoanimewinbu status", prefix = ctx.prefix),
+                    ctx.tr_fill("plugins.autoanimewinbu.k06bf3dc261", &[("p0", &format!("{}", ctx.prefix))]),
                 ),
                 InteractiveButton::quick_reply(
                     "🛑 Stop",
@@ -190,29 +175,17 @@ pub fn autoanimewinbu(ctx: Ctx) -> Reply {
             let mut baru = state.clone();
             baru["enabled"] = json!(false);
             save_state(&ctx, &baru);
-            Reply::text("🛑 *AutoAnime dihentikan*")
+            Reply::text(ctx.tr("plugins.autoanimewinbu.k354e7cbb58").to_string())
         }
 
         "status" => {
             let sent = load_sent(&ctx);
             let grup = groups(&state);
 
-            let mut txt = format!(
-                "📊 *ᴀᴜᴛᴏ ᴀɴɪᴍᴇ sᴛᴀᴛᴜs*\n\n\
-                 > 🔄 Status: *{}*\n\
-                 > 💾 Auto-start: *{}*\n\
-                 > 📋 Sudah terkirim: *{}* episode\n\
-                 > ⏱️ Interval: *{} menit*\n\
-                 > 📲 Grup target: *{}*\n",
-                jika(is_running(&ctx), "🟢 ON", "🔴 OFF"),
-                jika(js_truthy(state.get("enabled")), "Ya", "Tidak"),
-                sent.len(),
-                interval(&state),
-                grup.len(),
-            );
+            let mut txt = ctx.tr_fill("plugins.autoanimewinbu.k2eee78705f", &[("p0", &format!("{}", jika(is_running(&ctx), "🟢 ON", "🔴 OFF"))), ("p1", &format!("{}", jika(js_truthy(state.get("enabled")), "Ya", "Tidak"))), ("p2", &format!("{}", sent.len())), ("p3", &format!("{}", interval(&state))), ("p4", &format!("{}", grup.len()))]);
 
             if !grup.is_empty() {
-                txt.push_str("\n*Grup:*\n");
+                txt.push_str(&*ctx.tr("plugins.autoanimewinbu.k6d02e90344"));
                 for (i, g) in grup.iter().enumerate() {
                     txt.push_str(&format!("> {}. `{}`\n", i + 1, g));
                 }
@@ -245,10 +218,7 @@ pub fn autoanimewinbu(ctx: Ctx) -> Reply {
         "reset" => {
             let count = load_sent(&ctx).len();
             save_sent(&ctx, Vec::new());
-            Reply::text(format!(
-                "✅ Reset! *{}* episode dihapus dari riwayat.\n> Semua episode bisa terkirim ulang.",
-                count
-            ))
+            Reply::text(ctx.tr_fill("plugins.autoanimewinbu.k1d8009ec83", &[("p0", &format!("{}", count))]))
         }
 
         "addgrup" | "addgroup" => {
@@ -266,17 +236,12 @@ pub fn autoanimewinbu(ctx: Ctx) -> Reply {
             }
 
             if grup_id.is_empty() || !grup_id.contains("@g.us") {
-                return Reply::text(format!(
-                    "❌ ID grup tidak valid\n\n\
-                     > Gunakan di dalam grup, atau:\n\
-                     > `{prefix}autoanimewinbu addgrup 120363xxx@g.us`",
-                    prefix = ctx.prefix
-                ));
+                return Reply::text(ctx.tr_fill("plugins.autoanimewinbu.kc9ba34903c", &[("p0", &format!("{}", ctx.prefix))]));
             }
 
             let mut grup = groups(&state);
             if grup.iter().any(|g| g == &grup_id) {
-                return Reply::text("⚠️ Grup sudah ada di daftar target");
+                return Reply::text(ctx.tr("plugins.autoanimewinbu.kfcfc5ed2a1").to_string());
             }
 
             grup.push(grup_id.clone());
@@ -284,9 +249,7 @@ pub fn autoanimewinbu(ctx: Ctx) -> Reply {
             baru["groups"] = json!(grup);
             let total = baru["groups"].as_array().map(Vec::len).unwrap_or(0);
             save_state(&ctx, &baru);
-            Reply::text(format!(
-                "✅ Grup `{grup_id}` ditambahkan ke target\n> Total: *{total}* grup"
-            ))
+            Reply::text(ctx.tr_fill("plugins.autoanimewinbu.k285e7c9d5c", &[("p0", &format!("{}", grup_id)), ("p1", &format!("{}", total))]))
         }
 
         "delgrup" | "delgroup" => {
@@ -305,7 +268,7 @@ pub fn autoanimewinbu(ctx: Ctx) -> Reply {
 
             let mut grup = groups(&state);
             let Some(idx) = grup.iter().position(|g| g == &grup_id) else {
-                return Reply::text("❌ Grup tidak ditemukan di daftar target");
+                return Reply::text(ctx.tr("plugins.autoanimewinbu.k009d42aef0").to_string());
             };
 
             grup.remove(idx);
@@ -313,9 +276,7 @@ pub fn autoanimewinbu(ctx: Ctx) -> Reply {
             baru["groups"] = json!(grup);
             let total = baru["groups"].as_array().map(Vec::len).unwrap_or(0);
             save_state(&ctx, &baru);
-            Reply::text(format!(
-                "✅ Grup `{grup_id}` dihapus dari target\n> Sisa: *{total}* grup"
-            ))
+            Reply::text(ctx.tr_fill("plugins.autoanimewinbu.k3f96e9d38e", &[("p0", &format!("{}", grup_id)), ("p1", &format!("{}", total))]))
         }
 
         "interval" => {
@@ -323,10 +284,7 @@ pub fn autoanimewinbu(ctx: Ctx) -> Reply {
             let mins = crate::common::parse_int(&rest);
 
             let Some(mins) = mins.filter(|m| (1..=60).contains(m)) else {
-                return Reply::text(format!(
-                    "❌ Interval harus 1-60 menit\n\n> Contoh: `{prefix}autoanimewinbu interval 10`",
-                    prefix = ctx.prefix
-                ));
+                return Reply::text(ctx.tr_fill("plugins.autoanimewinbu.kf5de20929b", &[("p0", &format!("{}", ctx.prefix))]));
             };
 
             let mut baru = state.clone();
@@ -335,27 +293,12 @@ pub fn autoanimewinbu(ctx: Ctx) -> Reply {
 
             // versi awal me-restart interval saat berjalan; penanda memori tidak
             // berubah.
-            Reply::text(format!("✅ Interval diubah ke *{mins} menit*"))
+            Reply::text(ctx.tr_fill("plugins.autoanimewinbu.k0c614133d4", &[("p0", &format!("{}", mins))]))
         }
 
         _ => {
             let running = is_running(&ctx);
-            Reply::interactive(format!(
-                "🎬 *ᴀᴜᴛᴏ ᴀɴɪᴍᴇ ᴡɪɴʙᴜ*\n\n\
-                 > Status: *{}*\n\n\
-                 *ᴄᴏᴍᴍᴀɴᴅs:*\n\
-                 > `{prefix}aaw start` — Mulai auto-check\n\
-                 > `{prefix}aaw stop` — Hentikan\n\
-                 > `{prefix}aaw status` — Lihat status\n\
-                 > `{prefix}aaw cek` — Manual check sekarang\n\
-                 > `{prefix}aaw list` — Daftar anime terbaru\n\
-                 > `{prefix}aaw addgrup` — Tambah grup target\n\
-                 > `{prefix}aaw delgrup` — Hapus grup target\n\
-                 > `{prefix}aaw interval 10` — Ubah interval\n\
-                 > `{prefix}aaw reset` — Reset riwayat terkirim",
-                jika(running, "🟢 ON", "🔴 OFF"),
-                prefix = ctx.prefix
-            ))
+            Reply::interactive(ctx.tr_fill("plugins.autoanimewinbu.ke06aae36c2", &[("p0", &format!("{}", jika(running, "🟢 ON", "🔴 OFF"))), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix)), ("p3", &format!("{}", ctx.prefix)), ("p4", &format!("{}", ctx.prefix)), ("p5", &format!("{}", ctx.prefix)), ("p6", &format!("{}", ctx.prefix)), ("p7", &format!("{}", ctx.prefix)), ("p8", &format!("{}", ctx.prefix)), ("p9", &format!("{}", ctx.prefix))]))
             .with_buttons(vec![
                 InteractiveButton::quick_reply(
                     jika(running, "🛑 Stop", "▶️ Start"),
@@ -367,7 +310,7 @@ pub fn autoanimewinbu(ctx: Ctx) -> Reply {
                 ),
                 InteractiveButton::quick_reply(
                     "📊 Status",
-                    format!("{prefix}autoanimewinbu status", prefix = ctx.prefix),
+                    ctx.tr_fill("plugins.autoanimewinbu.k06bf3dc261", &[("p0", &format!("{}", ctx.prefix))]),
                 ),
             ])
             .with_context(CardContext::new().quote_trigger())

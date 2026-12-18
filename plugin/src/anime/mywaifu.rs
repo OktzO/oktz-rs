@@ -93,10 +93,7 @@ pub fn mywaifu(ctx: Ctx) -> Reply {
             .and_then(serde_json::Value::as_bool)
             .unwrap_or(false);
         if !nsfw_on && !ctx.is_owner && !ctx.is_premium {
-            return Reply::text(format!(
-                "🔞 *NSFW nonaktif di grup ini*\n\n> Admin premium: `{}nsfw on`",
-                ctx.prefix
-            ))
+            return Reply::text(ctx.tr_fill("plugins.mywaifu.k67cb2fbf01", &[("p0", &format!("{}", ctx.prefix))]))
             .with_reaction("❌");
         }
     }

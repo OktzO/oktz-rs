@@ -25,11 +25,9 @@ pub(crate) fn umur_text(ctx: &Ctx, percent: u32) -> String {
     let (number, is_self) = num_and_self(ctx);
     let desc = umur_desc(percent);
     if is_self {
-        format!("Hai @{number}\n    \nTingkat keumuran kamu *{percent}%*\n```{desc}```")
+        ctx.tr_fill("plugins.cekumur.kc6d7b38461", &[("p0", &format!("{}", number)), ("p1", &format!("{}", percent)), ("p2", &format!("{}", desc))])
     } else {
-        format!(
-            "Kamu ingin ngecek tingkat keumuran @{number} yak? \n    \nTingkat keumuran dia sebesar *{percent}%*\n```{desc}```"
-        )
+        ctx.tr_fill("plugins.cekumur.k8e4ed52fca", &[("p0", &format!("{}", number)), ("p1", &format!("{}", percent)), ("p2", &format!("{}", desc))])
     }
 }
 

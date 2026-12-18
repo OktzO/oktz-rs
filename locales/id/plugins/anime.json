@@ -1,1 +1,19 @@
-{}
+{
+  "plugins.autoanimewinbu.k06bf3dc261": "{p0}autoanimewinbu status",
+  "plugins.autoanimewinbu.ke06aae36c2": "🎬 *ᴀᴜᴛᴏ ᴀɴɪᴍᴇ ᴡɪɴʙᴜ*\n\n> Status: *{p0}*\n\n*ᴄᴏᴍᴍᴀɴᴅs:*\n> `{p1}aaw start` — Mulai auto-check\n> `{p2}aaw stop` — Hentikan\n> `{p3}aaw status` — Lihat status\n> `{p4}aaw cek` — Manual check sekarang\n> `{p5}aaw list` — Daftar anime terbaru\n> `{p6}aaw addgrup` — Tambah grup target\n> `{p7}aaw delgrup` — Hapus grup target\n> `{p8}aaw interval 10` — Ubah interval\n> `{p9}aaw reset` — Reset riwayat terkirim",
+  "plugins.autoanimewinbu.k0c614133d4": "✅ Interval diubah ke *{p0} menit*",
+  "plugins.autoanimewinbu.kf5de20929b": "❌ Interval harus 1-60 menit\n\n> Contoh: `{p0}autoanimewinbu interval 10`",
+  "plugins.autoanimewinbu.k3f96e9d38e": "✅ Grup `{p0}` dihapus dari target\n> Sisa: *{p1}* grup",
+  "plugins.autoanimewinbu.k009d42aef0": "❌ Grup tidak ditemukan di daftar target",
+  "plugins.autoanimewinbu.k285e7c9d5c": "✅ Grup `{p0}` ditambahkan ke target\n> Total: *{p1}* grup",
+  "plugins.autoanimewinbu.kfcfc5ed2a1": "⚠️ Grup sudah ada di daftar target",
+  "plugins.autoanimewinbu.kc9ba34903c": "❌ ID grup tidak valid\n\n> Gunakan di dalam grup, atau:\n> `{p0}autoanimewinbu addgrup 120363xxx@g.us`",
+  "plugins.autoanimewinbu.k1d8009ec83": "✅ Reset! *{p0}* episode dihapus dari riwayat.\n> Semua episode bisa terkirim ulang.",
+  "plugins.autoanimewinbu.k6d02e90344": "\n*Grup:*\n",
+  "plugins.autoanimewinbu.k2eee78705f": "📊 *ᴀᴜᴛᴏ ᴀɴɪᴍᴇ sᴛᴀᴛᴜs*\n\n> 🔄 Status: *{p0}*\n> 💾 Auto-start: *{p1}*\n> 📋 Sudah terkirim: *{p2}* episode\n> ⏱️ Interval: *{p3} menit*\n> 📲 Grup target: *{p4}*\n",
+  "plugins.autoanimewinbu.k354e7cbb58": "🛑 *AutoAnime dihentikan*",
+  "plugins.autoanimewinbu.k6bbc7d4f07": "✅ *ᴀᴜᴛᴏ ᴀɴɪᴍᴇ sᴛᴀʀᴛᴇᴅ*\n\n> 📲 Grup target: *{p0}*\n> ⏱️ Interval: *{p1} menit*\n> 🎞️ Filter: *Pixeldrain 720p+*\n> ⏰ Max age: *24 jam*\n\nPengecekan pertama dimulai...",
+  "plugins.autoanimewinbu.kb6251215e6": "❌ Belum ada grup target!\n\n> Tambahkan grup dulu:\n> `{p0}autoanimewinbu addgrup` (di grup target)\n> `{p1}autoanimewinbu addgrup 120363xxx@g.us`",
+  "plugins.autoanimewinbu.k70f365d737": "⚠️ AutoAnime sudah berjalan!",
+  "plugins.mywaifu.k67cb2fbf01": "🔞 *NSFW nonaktif di grup ini*\n\n> Admin premium: `{p0}nsfw on`"
+}

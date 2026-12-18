@@ -30,11 +30,9 @@ pub(crate) fn tinggi_text(ctx: &Ctx, cm: u32) -> String {
     let (number, is_self) = num_and_self(ctx);
     let desc = tinggi_desc(cm);
     if is_self {
-        format!("Hai @{number}\n    \nTinggi badan kamu *{cm} cm*\n```{desc}```")
+        ctx.tr_fill("plugins.cektinggi.k6dcf4f347c", &[("p0", &format!("{}", number)), ("p1", &format!("{}", cm)), ("p2", &format!("{}", desc))])
     } else {
-        format!(
-            "Kamu ingin ngecek tingkat ketinggian @{number} yak? \n    \nTinggi badan dia sebesar *{cm} cm*\n```{desc}```"
-        )
+        ctx.tr_fill("plugins.cektinggi.kc8a9a5a546", &[("p0", &format!("{}", number)), ("p1", &format!("{}", cm)), ("p2", &format!("{}", desc))])
     }
 }
 

@@ -1,1 +1,15 @@
-{}
+{
+  "plugins.applemusic-canvas.kd79d3c18b6": "Sorry, the system failed to download the cover image you provided.",
+  "plugins.fakebankjago.kd30627be9e": "✅ *SUCCESSFUL*\n\nPicture of *Fake Bank Jago* in the name of *{p0}* with a balance of *Rp {p1}* successfully created.",
+  "plugins.fakebankjago.kad1abee9a1": "{p0}?name={p1}&balance={p2}",
+  "plugins.gura.k0922481fc1": "❌ Failed to read media, try again!",
+  "plugins.gura.k453dd1a09a": "⚠️ Sis, please reply to the picture message!",
+  "plugins.quotewarp.k005160afef": "❌ The text is too long, shorten it first",
+  "plugins.quotewarp.k7471e81093": "❌ Failed to download character image",
+  "plugins.quotewarp.ka476e7f677": "font '{p0}' is missing. put the .ttf file in assets/fonts/quote/ or use archive",
+  "plugins.quotewarp.k0c3586f8af": "invalid font name: {p0}",
+  "plugins.sroast.kba812a959a": "Roast sticker successfully created.",
+  "plugins.topixel.kc079198d12": "❌ Failed to read image media, try again!",
+  "plugins.topixel.k453dd1a09a": "⚠️ Sis, please reply to the picture message!",
+  "plugins.watercolorfx.kc214e14e54": "🎨 *Water Color Text*\n\nText: {p0}"
+}

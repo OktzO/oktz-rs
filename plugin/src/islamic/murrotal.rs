@@ -163,7 +163,7 @@ pub fn murrotal(ctx: Ctx) -> Reply {
 
     let Some(s) = found.filter(|v| !v.audio.is_empty()) else {
         // `m.react("❌")`.
-        return Reply::text(format!("❌ Surah *{query}* tidak ditemukan")).with_reaction("❌");
+        return Reply::text(ctx.tr_fill("plugins.murrotal.kca7045958a", &[("p0", &format!("{}", query))])).with_reaction("❌");
     };
 
     Reply::audio(MediaSource::url(s.audio.clone())).with_reaction("✅")

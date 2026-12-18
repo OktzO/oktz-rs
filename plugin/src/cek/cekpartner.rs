@@ -83,7 +83,7 @@ pub fn cekpartner(ctx: Ctx) -> Reply {
 
     let Some(info) = info else {
         return Reply::Text {
-            text: format!("❌ @{number} bukan partner"),
+            text: ctx.tr_fill("plugins.cekpartner.k97dbb2fc5a", &[("p0", &format!("{}", number))]),
             mentions: vec![jid],
         };
     };
@@ -97,18 +97,18 @@ pub fn cekpartner(ctx: Ctx) -> Reply {
     let sisa_label = if expired.is_none() {
         "Permanen".to_string()
     } else if remaining > 0 {
-        format!("{remaining} hari")
+        ctx.tr_fill("plugins.cekpartner.kc297a19918", &[("p0", &format!("{}", remaining))])
     } else {
         "⚠️ Expired".to_string()
     };
 
-    let mut txt = String::from("🤝 *DETAIL PARTNER*\n\n");
-    txt.push_str(&format!("👤 User: @{number}\n"));
-    txt.push_str(&format!("📛 Nama: *{}*\n", name_of(&info)));
-    txt.push_str(&format!("📅 Mulai: *{}*\n", added_at(&info)));
+    let mut txt = ctx.tr("plugins.cekpartner.k950064a13a").to_string();
+    txt.push_str(&ctx.tr_fill("plugins.cekpartner.k1b93c0d79b", &[("p0", &format!("{}", number))]));
+    txt.push_str(&ctx.tr_fill("plugins.cekpartner.k384a1f8093", &[("p0", &format!("{}", name_of(&info)))]));
+    txt.push_str(&ctx.tr_fill("plugins.cekpartner.kbb3ede704f", &[("p0", &format!("{}", added_at(&info)))]));
     txt.push_str(&format!("⏳ Expired: *{}*\n", expired_label));
-    txt.push_str(&format!("🗓️ Durasi: *{} hari*\n", total_days(&info)));
-    txt.push_str(&format!("📊 Sisa: *{}*\n", sisa_label));
+    txt.push_str(&ctx.tr_fill("plugins.cekpartner.k6e62ae4004", &[("p0", &format!("{}", total_days(&info)))]));
+    txt.push_str(&ctx.tr_fill("plugins.cekpartner.kc62bd87efa", &[("p0", &format!("{}", sisa_label))]));
 
     let user = if ctx.sender == jid {
         (!ctx.user_data.is_null()).then_some(&ctx.user_data)
@@ -121,8 +121,8 @@ pub fn cekpartner(ctx: Ctx) -> Reply {
             .filter(|d| !d.is_null())
     };
     if let Some(user) = user {
-        txt.push_str(&format!("⚡ Energi: *{}*\n", energi(user)));
-        txt.push_str(&format!("💰 Koin: *{}*\n", koin(user)));
+        txt.push_str(&ctx.tr_fill("plugins.cekpartner.kd21b978529", &[("p0", &format!("{}", energi(user)))]));
+        txt.push_str(&ctx.tr_fill("plugins.cekpartner.k3ed4d468d7", &[("p0", &format!("{}", koin(user)))]));
     }
 
     Reply::Text {

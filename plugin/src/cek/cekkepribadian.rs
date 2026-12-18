@@ -71,13 +71,9 @@ pub fn cekkepribadian(ctx: Ctx) -> Reply {
     let (p_type, p_title, p_desc) = PERSONALITIES[random_index(PERSONALITIES.len())];
 
     let txt = if mentioned == ctx.sender {
-        format!(
-            "Hai @{number}\n    \nTingkat kepribadian kamu *{p_type} - {p_title}*\n```{p_desc}```"
-        )
+        ctx.tr_fill("plugins.cekkepribadian.kd0cf4e13db", &[("p0", &format!("{}", number)), ("p1", &format!("{}", p_type)), ("p2", &format!("{}", p_title)), ("p3", &format!("{}", p_desc))])
     } else {
-        format!(
-            "Kamu ingin ngecek kepribadian @{number} yak? \n    \nKepribadian dia adalah *{p_type} - {p_title}*\n```{p_desc}```"
-        )
+        ctx.tr_fill("plugins.cekkepribadian.ka20155149a", &[("p0", &format!("{}", number)), ("p1", &format!("{}", p_type)), ("p2", &format!("{}", p_title)), ("p3", &format!("{}", p_desc))])
     };
 
     Reply::Text {

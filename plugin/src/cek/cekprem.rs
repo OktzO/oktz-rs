@@ -48,13 +48,13 @@ pub fn cekprem(ctx: Ctx) -> Reply {
 
     if prem.is_none() && !is_premium_gate(&ctx, &number) {
         return Reply::Text {
-            text: format!("❌ @{number} bukan premium"),
+            text: ctx.tr_fill("plugins.cekprem.k4f80d86d7e", &[("p0", &format!("{}", number))]),
             mentions: vec![jid],
         };
     }
 
-    let mut txt = String::from("💎 *DETAIL PREMIUM*\n\n");
-    txt.push_str(&format!("👤 User: @{number}\n"));
+    let mut txt = ctx.tr("plugins.cekprem.kd3b65897e5").to_string();
+    txt.push_str(&ctx.tr_fill("plugins.cekprem.k1b93c0d79b", &[("p0", &format!("{}", number))]));
 
     let permanent = prem.as_ref().is_some_and(|p| match p {
         serde_json::Value::String(_) => true,
@@ -62,37 +62,34 @@ pub fn cekprem(ctx: Ctx) -> Reply {
     });
 
     if owner {
-        txt.push_str("🏷️ Role: *👑 Owner (Permanent)*\n");
+        txt.push_str(&*ctx.tr("plugins.cekprem.k0d85645711"));
     } else if let Some(info) = prem.as_ref() {
         if permanent {
-            txt.push_str("🏷️ Role: *💎 Premium (Permanent)*\n");
+            txt.push_str(&*ctx.tr("plugins.cekprem.kd63d9105b1"));
         } else {
             let expired = info.get("expired").and_then(serde_json::Value::as_i64);
             let remaining = days_between(expired, now_ms());
-            txt.push_str(&format!(
-                "📛 Nama: *{}*\n",
-                info.get("name")
+            txt.push_str(&ctx.tr_fill("plugins.cekprem.k384a1f8093", &[("p0", &format!("{}", info.get("name")
                     .and_then(serde_json::Value::as_str)
                     .filter(|s| !s.is_empty())
-                    .unwrap_or("Unknown")
-            ));
-            txt.push_str(&format!("📅 Mulai: *{}*\n", added_at(info)));
+                    .unwrap_or("Unknown")))]));
+            txt.push_str(&ctx.tr_fill("plugins.cekprem.kbb3ede704f", &[("p0", &format!("{}", added_at(info)))]));
             txt.push_str(&format!(
                 "⏳ Expired: *{}*\n",
                 format_date(info.get("expired"))
             ));
-            txt.push_str(&format!("🗓️ Durasi: *{} hari*\n", total_days(info)));
+            txt.push_str(&ctx.tr_fill("plugins.cekprem.k6e62ae4004", &[("p0", &format!("{}", total_days(info)))]));
             txt.push_str(&format!(
                 "📊 Sisa: *{}*\n",
                 if remaining > 0 {
-                    format!("{remaining} hari")
+                    ctx.tr_fill("plugins.cekprem.kc297a19918", &[("p0", &format!("{}", remaining))])
                 } else {
                     "⚠️ Expired".to_string()
                 }
             ));
         }
     } else if is_partner_gate(&ctx, &number) {
-        txt.push_str("🏷️ Role: *💎 Premium (via Partner)*\n");
+        txt.push_str(&*ctx.tr("plugins.cekprem.k88baf8fe03"));
     }
 
     let user = if ctx.sender == jid {
@@ -106,10 +103,10 @@ pub fn cekprem(ctx: Ctx) -> Reply {
             .filter(|d| !d.is_null())
     };
     if let Some(user) = user {
-        txt.push_str(&format!("⚡ Energi: *{}*\n", energi(user)));
-        txt.push_str(&format!("💰 Koin: *{}*\n", koin(user)));
-        txt.push_str(&format!("⭐ Exp: *{}*\n", exp_of(user)));
-        txt.push_str(&format!("📊 Level: *{}*\n", level(user)));
+        txt.push_str(&ctx.tr_fill("plugins.cekprem.kd21b978529", &[("p0", &format!("{}", energi(user)))]));
+        txt.push_str(&ctx.tr_fill("plugins.cekprem.k3ed4d468d7", &[("p0", &format!("{}", koin(user)))]));
+        txt.push_str(&ctx.tr_fill("plugins.cekprem.k7d2d27f50b", &[("p0", &format!("{}", exp_of(user)))]));
+        txt.push_str(&ctx.tr_fill("plugins.cekprem.ke3db4ade09", &[("p0", &format!("{}", level(user)))]));
     }
 
     Reply::Text {

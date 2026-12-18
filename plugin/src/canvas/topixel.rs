@@ -153,10 +153,10 @@ pub fn topixel(ctx: Ctx) -> Reply {
     let buffer = match ambil_media(&ctx) {
         Media::Bytes(b) => b,
         Media::BukanQuotedGambar => {
-            return Reply::text("⚠️ Kak, tolong reply ke pesan gambar ya!");
+            return Reply::text(ctx.tr("plugins.topixel.k453dd1a09a").to_string());
         }
         Media::BukanGambar => return Reply::text(help(&ctx.prefix)),
-        Media::TidakAda => return Reply::text("❌ Gagal membaca media gambar, coba lagi!"),
+        Media::TidakAda => return Reply::text(ctx.tr("plugins.topixel.kc079198d12").to_string()),
     };
     let _ = buffer;
 

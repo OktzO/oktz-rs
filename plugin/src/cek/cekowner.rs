@@ -132,17 +132,14 @@ pub fn cekowner(ctx: Ctx) -> Reply {
         roles.push("👤 Free User");
     }
 
-    let mut txt = String::from("📋 *CEK USER INFO*\n\n");
-    txt.push_str(&format!("👤 User: @{number}\n"));
-    txt.push_str(&format!("🏷️ Role: *{}*\n", roles.join(" • ")));
-    txt.push_str(&format!(
-        "📊 Owner DB: *{}*\n",
-        if ctx.db_owners.iter().any(|n| gate_number_eq(n, &number)) {
+    let mut txt = ctx.tr("plugins.cekowner.k4249081510").to_string();
+    txt.push_str(&ctx.tr_fill("plugins.cekowner.k1b93c0d79b", &[("p0", &format!("{}", number))]));
+    txt.push_str(&ctx.tr_fill("plugins.cekowner.k75345ecb03", &[("p0", &format!("{}", roles.join(" • ")))]));
+    txt.push_str(&ctx.tr_fill("plugins.cekowner.k7f8233afc0", &[("p0", &format!("{}", if ctx.db_owners.iter().any(|n| gate_number_eq(n, &number)) {
             "Ya"
         } else {
             "Tidak"
-        }
-    ));
+        }))]));
 
     // `db.getUser(targetJid)` hanya terbaca untuk `sender` atau member grup,
     // dan mengembalikan `null` untuk user yang belum pernah ada.
@@ -157,9 +154,9 @@ pub fn cekowner(ctx: Ctx) -> Reply {
             .filter(|d| !d.is_null())
     };
     if let Some(user) = user {
-        txt.push_str(&format!("⚡ Energi: *{}*\n", energi(user)));
-        txt.push_str(&format!("💰 Koin: *{}*\n", koin(user)));
-        txt.push_str(&format!("⭐ Level: *{}*\n", level(user)));
+        txt.push_str(&ctx.tr_fill("plugins.cekowner.kd21b978529", &[("p0", &format!("{}", energi(user)))]));
+        txt.push_str(&ctx.tr_fill("plugins.cekowner.k3ed4d468d7", &[("p0", &format!("{}", koin(user)))]));
+        txt.push_str(&ctx.tr_fill("plugins.cekowner.kae6e282a14", &[("p0", &format!("{}", level(user)))]));
     }
 
     Reply::Text {

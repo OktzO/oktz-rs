@@ -456,10 +456,10 @@ pub fn gura(ctx: Ctx) -> Reply {
     let buffer = match ambil_media(&ctx) {
         Media::Bytes(b) => b,
         Media::BukanQuotedGambar => {
-            return Reply::text("⚠️ Kak, tolong reply ke pesan gambar ya!");
+            return Reply::text(ctx.tr("plugins.gura.k453dd1a09a").to_string());
         }
         Media::BukanGambar => return Reply::text(help(&ctx.prefix)),
-        Media::TidakAda => return Reply::text("❌ Gagal membaca media, coba lagi!"),
+        Media::TidakAda => return Reply::text(ctx.tr("plugins.gura.k0922481fc1").to_string()),
     };
 
     // `try { uploadImage; fetch(apiUrl); send ✅ } catch { ☢ + te }`

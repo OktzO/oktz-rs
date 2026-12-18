@@ -1,1 +1,15 @@
-{}
+{
+  "plugins.applemusic-canvas.kd79d3c18b6": "Maaf, sistem gagal mengunduh gambar cover yang kamu berikan.",
+  "plugins.fakebankjago.kd30627be9e": "✅ *BERHASIL*\n\nGambar *Fake Bank Jago* atas nama *{p0}* dengan saldo *Rp {p1}* berhasil dibuat.",
+  "plugins.fakebankjago.kad1abee9a1": "{p0}?nama={p1}&saldo={p2}",
+  "plugins.gura.k0922481fc1": "❌ Gagal membaca media, coba lagi!",
+  "plugins.gura.k453dd1a09a": "⚠️ Kak, tolong reply ke pesan gambar ya!",
+  "plugins.quotewarp.k005160afef": "❌ Teks terlalu panjang, persingkat dulu",
+  "plugins.quotewarp.k7471e81093": "❌ Gagal mengunduh gambar karakter",
+  "plugins.quotewarp.ka476e7f677": "font '{p0}' tidak ada. taruh file .ttf di assets/fonts/quote/ atau pakai archivo",
+  "plugins.quotewarp.k0c3586f8af": "nama font tidak valid: {p0}",
+  "plugins.sroast.kba812a959a": "Stiker roast berhasil dibuat.",
+  "plugins.topixel.kc079198d12": "❌ Gagal membaca media gambar, coba lagi!",
+  "plugins.topixel.k453dd1a09a": "⚠️ Kak, tolong reply ke pesan gambar ya!",
+  "plugins.watercolorfx.kc214e14e54": "🎨 *Water Color Text*\n\nTeks: {p0}"
+}

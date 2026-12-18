@@ -106,7 +106,7 @@ pub fn applemusic(ctx: Ctx) -> Reply {
         None
     };
     let Some(buffer) = buffer else {
-        return Reply::text("Maaf, sistem gagal mengunduh gambar cover yang kamu berikan.")
+        return Reply::text(ctx.tr("plugins.applemusic-canvas.kd79d3c18b6").to_string())
             .with_reaction("❌");
     };
 

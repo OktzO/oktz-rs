@@ -40,10 +40,7 @@ pub fn cekjodoh(ctx: Ctx) -> Reply {
         .count();
 
     if name_count < 2 {
-        return Reply::text(format!(
-            "💕 *ᴄᴇᴋ ᴊᴏᴅᴏʜ*\n\n> Masukkan 2 nama!\n\n> Contoh: {}cekjodoh Budi & Ani",
-            ctx.prefix
-        ));
+        return Reply::text(ctx.tr_fill("plugins.cekjodoh.k64720e435d", &[("p0", &format!("{}", ctx.prefix))]));
     }
 
     let percent = percent_101();
@@ -52,11 +49,9 @@ pub fn cekjodoh(ctx: Ctx) -> Reply {
     let desc = jodoh_desc(percent);
 
     let txt = if mentioned == ctx.sender {
-        format!("Hai @{number}\n    \nTingkat kejodohan kamu *{percent}%*\n```{desc}```")
+        ctx.tr_fill("plugins.cekjodoh.ke7ab452be8", &[("p0", &format!("{}", number)), ("p1", &format!("{}", percent)), ("p2", &format!("{}", desc))])
     } else {
-        format!(
-            "Kamu ingin ngecek tingkat kejodohan @{number} yak? \n    \nTingkat kejodohan dia sebesar *{percent}%*\n```{desc}```"
-        )
+        ctx.tr_fill("plugins.cekjodoh.k50a1729d8c", &[("p0", &format!("{}", number)), ("p1", &format!("{}", percent)), ("p2", &format!("{}", desc))])
     };
 
     Reply::Text {

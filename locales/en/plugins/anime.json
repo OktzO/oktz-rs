@@ -1,1 +1,19 @@
-{}
+{
+  "plugins.autoanimewinbu.k06bf3dc261": "{p0}autoanimewinbu status",
+  "plugins.autoanimewinbu.ke06aae36c2": "🎬 *ᴀᴜᴛᴏ ᴀɴɪᴍᴇ ᴡɪɴʙᴜ*\n\n> Status: *{p0}*\n\n*ᴄᴏᴍᴍᴀɴᴅs:*\n> `{p1}aaw start` — Start auto-check\n> `{p2}aaw stop` — Stop\n> `{p3}aaw status` — View status\n> `{p4}aaw cek` — Manual check now\n> `{p5}aaw list` — Latest anime list\n> `{p6}aaw addgrup` — Add target group\n> `{p7}aaw delgrup` — Remove target group\n> `{p8}aaw interval 10` — Change interval\n> `{p9}aaw reset` — Reset sent history",
+  "plugins.autoanimewinbu.k0c614133d4": "✅ Interval changed to *{p0} minutes*",
+  "plugins.autoanimewinbu.kf5de20929b": "❌ Interval should be 1-60 minutes\n\n> Example: `{p0}autoanimewinbu interval 10`",
+  "plugins.autoanimewinbu.k3f96e9d38e": "✅ Group `{p0}` removed from target\n> Remaining: *{p1}* groups",
+  "plugins.autoanimewinbu.k009d42aef0": "❌ Group not found in target list",
+  "plugins.autoanimewinbu.k285e7c9d5c": "✅ Group `{p0}` added to target\n> Total: *{p1}* groups",
+  "plugins.autoanimewinbu.kfcfc5ed2a1": "⚠️ The group is already on the target list",
+  "plugins.autoanimewinbu.kc9ba34903c": "❌ Invalid group ID\n\n> Use within group, or:\n> `{p0}autoanimewinbu addgrup 120363xxx@g.us`",
+  "plugins.autoanimewinbu.k1d8009ec83": "✅ Reset! *{p0}* episode deleted from history.\n> All episodes can be resent.",
+  "plugins.autoanimewinbu.k6d02e90344": "\n*Group:*\n",
+  "plugins.autoanimewinbu.k2eee78705f": "📊 *ᴀᴜᴛᴏ ᴀɴɪᴍᴇ sᴛᴀᴛᴜs*\n\n> 🔄 Status: *{p0}*\n> 💾 Auto-start: *{p1}*\n> 📋 Sent: *{p2}* episode\n> ⏱️ Interval: *{p3} minutes*\n> 📲 Target group: *{p4}*\n",
+  "plugins.autoanimewinbu.k354e7cbb58": "🛑 *AutoAnime discontinued*",
+  "plugins.autoanimewinbu.k6bbc7d4f07": "✅ *ᴀᴜᴛᴏ ᴀɴɪᴍᴇ sᴛᴀʀᴛᴇᴅ*\n\n> 📲 Target group: *{p0}*\n> ⏱️ Interval: *{p1} minutes*\n> 🎞️ Filter: *Pixeldrain 720p+*\n> ⏰ Max age: *24 hours*\n\nThe first check begins...",
+  "plugins.autoanimewinbu.kb6251215e6": "❌ No target group yet!\n\n> Add a group first:\n> `{p0}autoanimewinbu addgrup` (in target group)\n> `{p1}autoanimewinbu addgrup 120363xxx@g.us`",
+  "plugins.autoanimewinbu.k70f365d737": "⚠️ AutoAnime is up and running!",
+  "plugins.mywaifu.k67cb2fbf01": "🔞 *NSFW is disabled in this group*\n\n> Premium admin: `{p0}nsfw on`"
+}

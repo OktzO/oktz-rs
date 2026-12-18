@@ -528,7 +528,7 @@ fn load_font(ctx: &Ctx, name: &str) -> Result<FontArc, String> {
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
     {
-        return Err(format!("nama font tidak valid: {name}"));
+        return Err(ctx.tr_fill("plugins.quotewarp.k0c3586f8af", &[("p0", &format!("{}", name))]));
     }
     for ext in ["ttf", "otf"] {
         if let Ok(bytes) = ctx
@@ -538,9 +538,7 @@ fn load_font(ctx: &Ctx, name: &str) -> Result<FontArc, String> {
             return FontArc::try_from_vec(bytes).map_err(|_| format!("font {name} rusak"));
         }
     }
-    Err(format!(
-        "font '{name}' tidak ada. taruh file .ttf di assets/fonts/quote/ atau pakai archivo"
-    ))
+    Err(ctx.tr_fill("plugins.quotewarp.ka476e7f677", &[("p0", &format!("{}", name))]))
 }
 
 fn ambil_gambar(ctx: &Ctx) -> Option<Result<Vec<u8>, String>> {
@@ -587,7 +585,7 @@ pub fn quotewarp(ctx: Ctx) -> Reply {
     let character_bytes = match ambil_gambar(&ctx) {
         None => None,
         Some(Err(_)) => {
-            return Reply::text("❌ Gagal mengunduh gambar karakter").with_reaction("❌");
+            return Reply::text(ctx.tr("plugins.quotewarp.k7471e81093").to_string()).with_reaction("❌");
         }
         Some(Ok(bytes)) => Some(bytes),
     };
@@ -605,7 +603,7 @@ pub fn quotewarp(ctx: Ctx) -> Reply {
         Ok(bytes) => Reply::image(MediaSource::bytes(bytes).with_mimetype("image/jpeg"), "")
             .with_reaction("✅"),
         Err(e) if e == "teks terlalu panjang" => {
-            Reply::text("❌ Teks terlalu panjang, persingkat dulu").with_reaction("❌")
+            Reply::text(ctx.tr("plugins.quotewarp.k005160afef").to_string()).with_reaction("❌")
         }
         Err(_) => Reply::text(crate::common::error_template(&ctx)).with_reaction("☢"),
     }

@@ -30,11 +30,9 @@ pub(crate) fn pintar_text(ctx: &Ctx, iq: u32) -> String {
     let (number, is_self) = num_and_self(ctx);
     let desc = pintar_desc(iq);
     if is_self {
-        format!("Hai @{number}\n    \nKepintaran (IQ) kamu *{iq}*\n```{desc}```")
+        ctx.tr_fill("plugins.cekpintar.kd3a959f390", &[("p0", &format!("{}", number)), ("p1", &format!("{}", iq)), ("p2", &format!("{}", desc))])
     } else {
-        format!(
-            "Kamu ingin ngecek kepintaran @{number} yak? \n    \nKepintaran (IQ) dia sebesar *{iq}*\n```{desc}```"
-        )
+        ctx.tr_fill("plugins.cekpintar.k34504a84d3", &[("p0", &format!("{}", number)), ("p1", &format!("{}", iq)), ("p2", &format!("{}", desc))])
     }
 }
 
