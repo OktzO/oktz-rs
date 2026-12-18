@@ -26,10 +26,12 @@ pub(crate) const NORMALISASI_GAGAL: &str =
 /// . `command` sudah dirangkai jadi
 /// `` `${prefix}videy` `` oleh pemanggil.
 pub(crate) fn api_key_belum_diset(command: &str, env_name: &str) -> String {
-    format!(
-        "❌ *API Key belum diset!*\n\n\
-         > Command `{command}` butuh `{env_name}` di `.env`\n\
-         > Saat ini belum ada, jadi tidak bisa dipanggil."
+    crate::common::i18n_tr_fill(
+        "plugins.videy.k5d2ed65a55",
+        &[
+            ("p0", &format!("{}", command)),
+            ("p1", &format!("{}", env_name)),
+        ],
     )
 }
 
@@ -165,7 +167,7 @@ pub fn videy(ctx: Ctx) -> Reply {
     }
 
     if !host_videy(url) {
-        return Reply::text(BUKAN_HOST);
+        return Reply::text(crate::common::i18n_tr("plugins.videy.kb488cb2c83"));
     }
 
     match resolve_videy(ctx.http.as_ref(), url, &ctx.config().api_keys.neoxr) {

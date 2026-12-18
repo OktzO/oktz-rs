@@ -1153,7 +1153,12 @@ fn decode_kecil(data: &[u8], maks: u32) -> Result<RgbaImage, String> {
     if (w as u64).saturating_mul(h as u64) > BATAS_PX {
         return Err(format!("dimensi {w}x{h} melebihi batas {BATAS_PX} piksel"));
     }
-    let img = image::load_from_memory(data).map_err(|e| format!("gagal decode: {e}"))?;
+    let img = image::load_from_memory(data).map_err(|e| {
+        crate::common::i18n_tr_fill(
+            "plugins.igpreview.kde2c9937b8",
+            &[("p0", &format!("{}", e))],
+        )
+    })?;
     let (w, h) = img.dimensions();
     let sisi = w.max(h);
     if sisi > maks {
@@ -1358,7 +1363,12 @@ pub(crate) fn render(k: &Konten) -> Result<Vec<u8>, String> {
     let mut buf = Cursor::new(Vec::new());
     image::DynamicImage::ImageRgba8(kanvas)
         .write_to(&mut buf, ImageOutputFormat::Jpeg(92))
-        .map_err(|e| format!("gagal encode jpeg: {e}"))?;
+        .map_err(|e| {
+            crate::common::i18n_tr_fill(
+                "plugins.igpreview.kb8ce3f4312",
+                &[("p0", &format!("{}", e))],
+            )
+        })?;
     Ok(buf.into_inner())
 }
 

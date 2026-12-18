@@ -119,7 +119,10 @@ pub(crate) fn render(matches: &[Value], filter: &str) -> Result<String, RenderEr
         text.push_str(&format!("> Filter: `{filter}`\n\n"));
     }
     for (date, games) in &groups {
-        text.push_str(&format!("📅 *{date}*\n\n"));
+        text.push_str(&crate::common::i18n_tr_fill(
+            "plugins.jadwalbola.kc63e48f4c9",
+            &[("p0", &format!("{}", date))],
+        ));
         for game in games {
             // `game.league.toLowerCase()` melempar kalau `league` bukan string.
             let league = game

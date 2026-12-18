@@ -10,7 +10,10 @@ pub(crate) fn products(ctx: &Ctx) -> &[serde_json::Value] {
 }
 
 pub(crate) fn no_products(prefix: &str) -> String {
-    format!("📭 *Belum ada produk.*\n\nTambahkan produk terlebih dahulu: `{prefix}addproduk` ➕")
+    crate::common::i18n_tr_fill(
+        "plugins.editstok.ka88c98ffe3",
+        &[("p0", &format!("{}", prefix))],
+    )
 }
 
 pub(crate) fn denied() -> &'static str {
@@ -18,15 +21,13 @@ pub(crate) fn denied() -> &'static str {
 }
 
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "✏️ *EDIT STOK*\n\n\
-         📋 Format: `{p}editstok <nomor_produk> <nomor_item>|<detail_baru>`\n\n\
-         📝 *Contoh:*\n\
-         `{p}editstok 1 3|Email: baru@mail.com;;Password: newpass`\n\n\
-         • Gunakan `;;` untuk baris baru dalam detail 🔑\n\
-         📋 Lihat nomor item: `{p}liststok <nomor_produk>`\n\n\
-         ⚠️ _Stok yang sudah terkirim ke pembeli tidak akan berubah_ 🔒",
-        p = prefix
+    crate::common::i18n_tr_fill(
+        "plugins.editstok.k7d2e8ca22d",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 
@@ -36,16 +37,14 @@ pub(crate) fn preview(detail: &str) -> String {
 }
 
 pub(crate) fn confirm(name: &str, item_no: usize, old: &str, new: &str) -> String {
-    format!(
-        "✅ *STOK DIPERBARUI*\n\n\
-         🏷️ Produk: *{name}*\n\
-         🔑 Item #{}\n\n\
-         ❌ Sebelum:\n`{}`\n\n\
-         ✅ Sesudah:\n`{}`\n\n\
-         ⚠️ _Perubahan hanya berlaku untuk item yang belum dikirim ke pembeli_ 🔒",
-        item_no + 1,
-        preview(old),
-        preview(new)
+    crate::common::i18n_tr_fill(
+        "plugins.editstok.ke2b2af3ff6",
+        &[
+            ("p0", &format!("{}", name)),
+            ("p1", &format!("{}", item_no + 1)),
+            ("p2", &format!("{}", preview(old))),
+            ("p3", &format!("{}", preview(new))),
+        ],
     )
 }
 

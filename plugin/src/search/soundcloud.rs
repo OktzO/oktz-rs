@@ -30,15 +30,23 @@ struct Track {
 /// Cari lagu: ambil HTML, ekstraksi #__NEXT_DATA__, parse JSON, map tracks.
 fn sc_search(http: &dyn oktz_plugin_api::HttpGet, query: &str) -> Result<Vec<Track>, String> {
     let url = format!("https://m.soundcloud.com/search?q={}", encode_query(query));
-    let res = http
-        .get(&url)
-        .map_err(|e| format!("Gagal mencari: {}", e.message))?;
+    let res = http.get(&url).map_err(|e| {
+        crate::common::i18n_tr_fill(
+            "plugins.soundcloud.ke8188a9e3d",
+            &[("p0", &format!("{}", e.message))],
+        )
+    })?;
     let html = res.text();
     let json_text = extract_next_data(&html);
     if json_text.is_empty() {
         return Ok(Vec::new());
     }
-    let json: Value = serde_json::from_str(&json_text).map_err(|e| format!("JSON gagal: {e}"))?;
+    let json: Value = serde_json::from_str(&json_text).map_err(|e| {
+        crate::common::i18n_tr_fill(
+            "plugins.soundcloud.k58e89d48d7",
+            &[("p0", &format!("{}", e))],
+        )
+    })?;
     let tracks = json
         .get("props")
         .and_then(|v| v.get("pageProps"))
@@ -168,8 +176,12 @@ fn resolve_url(url: &str, base_url: &str) -> String {
 }
 
 fn help(prefix: &str) -> String {
-    format!(
-        "🎵 *SOUNDCLOUD SEARCH* 🎵\n\nHalo kak! Mau cari lagu apa hari ini?\n\n*Cara Pakai:*\n👉 `{prefix}soundcloud <judul lagu>`\n\n*Contoh:*\n`{prefix}soundcloud Only We Know`"
+    crate::common::i18n_tr_fill(
+        "plugins.soundcloud.k805f89324e",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 
@@ -216,7 +228,7 @@ pub fn soundcloud(ctx: Ctx) -> Reply {
         .iter()
         .find(|t| t.artwork.is_some())
         .and_then(|t| t.artwork.as_deref());
-    let mut txt = "🎧 *HASIL PENCARIAN SOUNDCLOUD* 🎧\n\n".to_string();
+    let mut txt = crate::common::i18n_tr("plugins.soundcloud.k9bf7738f09");
     let mut content_txt = String::new();
     let limit = tracks.len().min(5);
     for (i, d) in tracks.iter().enumerate().take(limit) {

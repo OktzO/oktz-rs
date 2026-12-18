@@ -102,7 +102,14 @@ fn menu_bantuan() -> String {
 
 /// Pesan bantuan per-command saat argumen id/label kosong.
 fn minta_id(prefix: &str, cmd: &str, contoh_id: &str) -> String {
-    format!("❌ Masukkan ID Linode!\n\nContoh: {prefix}{cmd} {contoh_id}")
+    crate::common::i18n_tr_fill(
+        "plugins.linode2gb.kf98b020495",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", cmd)),
+            ("p2", &format!("{}", contoh_id)),
+        ],
+    )
 }
 
 /// `${nilai}` di dalam template literal versi awal — `undefined` untuk null/hilang,

@@ -1523,8 +1523,9 @@ pub(crate) fn final_gain(raw_change: i64, affection: f64, actions_today: i64, an
     let mut change = diminish(raw_change as f64, affection);
     let fm = fatigue_mult(actions_today);
     if fm < 1.0 {
-        extra.push(format!(
-            "😮‍💨 Dia mulai lelah karena interaksi terus-menerus... (×{fm:.2})"
+        extra.push(crate::common::i18n_tr_fill(
+            "plugins.gachawaifu.k2a2e19a378",
+            &[("p0", &format!("{:.2}", fm))],
         ));
     }
     change = js_round(change as f64 * fm) as i64;
@@ -1611,11 +1612,11 @@ pub(crate) fn mood_state(waifu: &Map<String, Value>, sender: &str, now: i64) -> 
 /// `moodLabel`.
 pub(crate) fn mood_label(mood: &str) -> String {
     match mood {
-        "ceria" => "ceria 😄".to_string(),
-        "romantis" => "romantis 💘".to_string(),
-        "biasa" => "biasa 🙂".to_string(),
-        "sedih" => "sedih 😢".to_string(),
-        "marah" => "marah 😡".to_string(),
+        "ceria" => crate::common::i18n_tr("plugins.gachawaifu.k8f3fc0f3ce"),
+        "romantis" => crate::common::i18n_tr("plugins.gachawaifu.ka31ecbdbcd"),
+        "biasa" => crate::common::i18n_tr("plugins.gachawaifu.ke57a006a3d"),
+        "sedih" => crate::common::i18n_tr("plugins.gachawaifu.k55bb57e786"),
+        "marah" => crate::common::i18n_tr("plugins.gachawaifu.kbbc6ebcfb1"),
         other => other.to_string(),
     }
 }
@@ -2032,16 +2033,15 @@ fn tinggalin_waifu(ctx: &Ctx, user: &Map<String, Value>) -> Reply {
 /// Panduan `panduan` — kartu viewOnce-nya tidak
 /// ikut, hanya `body`.
 fn guide(prefix: &str) -> String {
-    format!(
-        "💕 *SISTEM GACHA WAIFU* 💕\n\n\
-         Simulasi kencan virtual interaktif. Dapatkan waifu impianmu, dekati hatinya, dan nikahi dia!\n\n\
-         *PENGGUNAAN:*\n\
-         • *{prefix}gachawaifu* — Panduan ini\n\
-         • *{prefix}waifuku* — Panel interaksi\n\
-         • *{prefix}waifualbum* — Riwayat & statistik luck\n\
-         • *{prefix}waifupool* — Jelajahi pool waifu\n\
-         • *{prefix}tinggalinwaifu* — Putuskan hubungan\n\n\
-         *ALUR:*\n1. Tekan tombol **Mulai Gacha**.\n2. 3 Fase: Pendekatan (<80) → Intim (80–99) → Menikah (100).\n3. Mood & personality memengaruhi poin affection.\n4. Pity: 20 roll tanpa Epic+ dijamin dapat Epic+.\n5. Aksi memberi EXP + reward ekonomi."
+    crate::common::i18n_tr_fill(
+        "plugins.gachawaifu.kc4660632a8",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+            ("p3", &format!("{}", prefix)),
+            ("p4", &format!("{}", prefix)),
+        ],
     )
 }
 
@@ -2239,7 +2239,7 @@ fn waifu_action(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f
         if affection < 100.0 {
             return balas(
                 &ctx.sender,
-                "⚠️ Affection belum 100! Jangan terburu-buru melamar!".to_string(),
+                crate::common::i18n_tr("plugins.gachawaifu.k68b0d3b795"),
                 dirty_patch(&w),
                 None,
             );
@@ -2247,7 +2247,7 @@ fn waifu_action(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f
         if js_truthy(w.get("married")) {
             return balas(
                 &ctx.sender,
-                "⚠️ Kalian kan sudah menikah!".to_string(),
+                crate::common::i18n_tr("plugins.gachawaifu.kcd201c154b"),
                 dirty_patch(&w),
                 None,
             );
@@ -2307,7 +2307,7 @@ fn waifu_action(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f
         if affection < 100.0 {
             return balas(
                 &ctx.sender,
-                "⚠️ Dia belum cukup mencintaimu untuk memberi hadiah!".to_string(),
+                crate::common::i18n_tr("plugins.gachawaifu.kbb3fdf4b05"),
                 dirty_patch(&w),
                 None,
             );
@@ -2331,7 +2331,7 @@ fn waifu_action(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f
         if !js_truthy(w.get("married")) {
             return balas(
                 &ctx.sender,
-                "⚠️ Hanya istri sah yang bisa klaim hadiah harian!".to_string(),
+                crate::common::i18n_tr("plugins.gachawaifu.k14aaa1af26"),
                 dirty_patch(&w),
                 None,
             );
@@ -2340,7 +2340,7 @@ fn waifu_action(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f
         if mstr(w.get("lastClaimDate")).as_deref() == Some(today.as_str()) {
             return balas(
                 &ctx.sender,
-                "⚠️ Kamu sudah klaim hari ini! Coba lagi besok.".to_string(),
+                crate::common::i18n_tr("plugins.gachawaifu.k2f1afb62a9"),
                 dirty_patch(&w),
                 None,
             );
@@ -2421,7 +2421,7 @@ fn action_engine(
         // dan di versi awal ikut ter-flush; mutasinya dibawa balasan ❓.
         return balas(
             &ctx.sender,
-            "Aksi tidak dikenali. Gunakan tombol waifu.".to_string(),
+            crate::common::i18n_tr("plugins.gachawaifu.k39d0bf8727"),
             Some(waifu_patch(w)),
             Some("❓"),
         );
@@ -2430,7 +2430,7 @@ fn action_engine(
     if result.phase == "married" && !married {
         return balas(
             &ctx.sender,
-            "Aksi ini hanya untuk pasangan suami istri!".to_string(),
+            crate::common::i18n_tr("plugins.gachawaifu.k693c368f17"),
             Some(waifu_patch(w)),
             Some("⛔"),
         );
@@ -2590,7 +2590,7 @@ fn action_engine(
         );
     }
     if new_aff == 100.0 {
-        aff_text = "💞 *Affection MAKSIMAL! (100/100)* 🎉\n💍 *Nikahi dia sekarang!*".to_string();
+        aff_text = crate::common::i18n_tr("plugins.gachawaifu.k67d1af2033");
     }
     if neg_decay > 0 {
         aff_text.push_str(&ctx.tr_fill(

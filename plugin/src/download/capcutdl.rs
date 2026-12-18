@@ -60,7 +60,7 @@ pub fn capcutdl(ctx: Ctx) -> Reply {
     }
 
     if !is_capcut_url(url) {
-        return Reply::text(BAD_URL);
+        return Reply::text(crate::common::i18n_tr("plugins.capcutdl.kaa075be099"));
     }
 
     // memakai SDK Node yang menangkap error transport

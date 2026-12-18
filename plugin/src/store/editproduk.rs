@@ -3,9 +3,17 @@
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "✏️ *EDIT PRODUK*\n\n📋 Format: `{prefix}editproduk <nomor> <field> <nilai>`\n\n📌 *Field yang bisa diedit:*\n• *nama* 🏷️ — Nama produk\n• *harga* 💰 — Harga jual (angka)\n• *diskon* 🏷️ — Harga asli/coret (angka, 0 untuk hapus)\n• *stok* 📊 — Jumlah stok atau `unlimited`\n• *tipe* 🔑📦 — `digital` atau `fisik`\n• *deskripsi* 📝 — Deskripsi produk\n• *detail* 🔒 — Info rahasia (dikirim setelah beli)\n• *gambar* 🖼️ — Upload gambar baru (reply gambar)\n• *video* 🎬 — Upload video baru (reply video)\n\n📝 *Contoh:*\n`{prefix}editproduk 1 harga 30000`\n`{prefix}editproduk 1 diskon 40000`\n`{prefix}editproduk 1 tipe fisik`\n`{prefix}editproduk 1 nama Netflix Premium`\n`{prefix}editproduk 1 deskripsi Akun sharing 1 bulan`\n`{prefix}editproduk 1 gambar` (reply gambar 🖼️)\n\n🏷️ _Harga diskon akan ditampilkan sebagai ~~harga asli~~ di katalog_",
-        prefix = prefix
+    crate::common::i18n_tr_fill(
+        "plugins.editproduk.k6aa0e6c5e0",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+            ("p3", &format!("{}", prefix)),
+            ("p4", &format!("{}", prefix)),
+            ("p5", &format!("{}", prefix)),
+            ("p6", &format!("{}", prefix)),
+        ],
     )
 }
 

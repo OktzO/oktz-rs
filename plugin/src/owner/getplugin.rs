@@ -9,14 +9,9 @@ const AKAR: [(&str, &str); 1] = [("plugin/src", "rs")];
 
 /// Teks bantuan.
 pub(crate) fn bantuan(nama: &str) -> String {
-    format!(
-        "Halo *{nama}*, sepertinya kamu lupa memasukkan nama plugin yang ingin dicari.\n\n\
-         Silakan gunakan format berikut:\n\
-         - .getplugin <nama plugin>\n\n\
-         Contoh penggunaan:\n\
-         - .getplugin menu\n\
-         - .getplugin sticker\n\
-         - .getplugin game/tebakgambar"
+    crate::common::i18n_tr_fill(
+        "plugins.getplugin.kf5bc316def",
+        &[("p0", &format!("{}", nama))],
     )
 }
 
@@ -25,10 +20,12 @@ pub(crate) const NAMA_INVALID: &str = "❌ Nama plugin tidak valid.";
 
 /// Plugin tidak ditemukan + daftar mirip.
 pub(crate) fn tidak_ditemukan(nama: &str, push: &str, mirip: &[String]) -> String {
-    let mut out =
-        format!("Maaf ya *{push}*, plugin dengan nama *{nama}* tidak dapat ditemukan.\n\n");
+    let mut out = crate::common::i18n_tr_fill(
+        "plugins.getplugin.k698007ee0f",
+        &[("p0", &format!("{}", push)), ("p1", &format!("{}", nama))],
+    );
     if !mirip.is_empty() {
-        out.push_str("Mungkin maksud kamu salah satu dari plugin ini:\n");
+        out.push_str(&crate::common::i18n_tr("plugins.getplugin.kcfea6a133e"));
         for s in mirip {
             out.push_str(&format!("- {s}\n"));
         }
@@ -169,7 +166,14 @@ fn isi_has_alias(isi: &str, target: &str) -> bool {
 
 /// Caption dokumen.
 pub(crate) fn caption(kategori: &str, berkas: &str, ukuran: usize) -> String {
-    format!("📁 *{kategori}/{berkas}*\n{ukuran} bytes")
+    crate::common::i18n_tr_fill(
+        "plugins.getplugin.kc316864d5f",
+        &[
+            ("p0", &format!("{}", kategori)),
+            ("p1", &format!("{}", berkas)),
+            ("p2", &format!("{}", ukuran)),
+        ],
+    )
 }
 
 #[plugin(

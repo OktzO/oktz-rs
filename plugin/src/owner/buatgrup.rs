@@ -4,20 +4,13 @@ use oktz_plugin_api::{Ctx, Reply, plugin};
 
 /// Teks bantuan.
 pub(crate) fn bantuan(prefix: &str) -> String {
-    format!(
-        "👥 *BUAT GRUP BARU* 👥\n\n\
-         Halo kak Owner! Mau bikin grup baru secara instan?\n\n\
-         *Cara Pakai:*\n\
-         👉 `{prefix}buatgrup Nama Grup | 628xxx,628yyy | Durasi(menit)`\n\n\
-         *Detail:*\n\
-         • Gunakan `|` untuk memisahkan nama, peserta, dan durasi\n\
-         • Pisahkan nomor peserta dengan koma\n\
-         • Jika durasi diisi, bot akan menendang semua member dan menghapus grup saat waktu habis!\n\
-         • Bot otomatis menjadi admin\n\n\
-         *Contoh Tanpa Durasi:*\n\
-         `{prefix}buatgrup Tim Alpha | 628123,628456`\n\n\
-         *Contoh Dengan Durasi (Masa Aktif 60 Menit):*\n\
-         `{prefix}buatgrup Tim Beta | 628123,628456 | 60`"
+    crate::common::i18n_tr_fill(
+        "plugins.buatgrup.k8e18141d3b",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 
@@ -31,7 +24,10 @@ pub(crate) const TANPA_PESERTA: &str =
 
 /// Gagal membuat grup.
 pub(crate) fn gagal_gagal(pesan: &str) -> String {
-    format!("❌ Maaf kak, gagal membuat grup! 😭\nError: {pesan}")
+    crate::common::i18n_tr_fill(
+        "plugins.buatgrup.kd3d7a8a80e",
+        &[("p0", &format!("{}", pesan))],
+    )
 }
 
 /// Pesan sukses.
@@ -41,19 +37,21 @@ pub(crate) fn sukses(
     jumlah_peserta: usize,
     durasi_menit: Option<i64>,
 ) -> String {
-    let mut out = format!(
-        "👥 *GRUP BERHASIL DIBUAT* 👥\n\n\
-         ✨ *Nama:* {nama}\n\
-         🆔 *ID:* {id}\n\
-         👤 *Peserta:* {jumlah_peserta} orang\n"
+    let mut out = crate::common::i18n_tr_fill(
+        "plugins.buatgrup.k0164f354b2",
+        &[
+            ("p0", &format!("{}", nama)),
+            ("p1", &format!("{}", id)),
+            ("p2", &format!("{}", jumlah_peserta)),
+        ],
     );
     if let Some(menit) = durasi_menit {
-        out.push_str(&format!(
-            "⏳ *Masa Aktif:* {menit} Menit\n\
-             \n⚠️ _Grup ini akan otomatis dihapus dan semua member akan dikeluarkan saat masa aktif habis!_\n"
+        out.push_str(&crate::common::i18n_tr_fill(
+            "plugins.buatgrup.k453c5848e5",
+            &[("p0", &format!("{}", menit))],
         ));
     }
-    out.push_str("\n_Bot otomatis menjadi admin grup ini ya kak!");
+    out.push_str(&crate::common::i18n_tr("plugins.buatgrup.kc031b63818"));
     out
 }
 

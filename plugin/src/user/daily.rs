@@ -16,10 +16,12 @@ pub(crate) fn reward(offset: i64, span: i64) -> i64 {
 
 /// Sisa cooldown dalam jam + menit, dipotong ke bawah.
 pub(crate) fn remaining_text(remaining_ms: i64) -> String {
-    format!(
-        "🕕 *ᴄᴏᴏʟᴅᴏᴡɴ*\n\n> Kamu sudah klaim hari ini.\n> Tunggu: *{} jam {} menit* lagi.",
-        remaining_ms / 3_600_000,
-        (remaining_ms % 3_600_000) / 60_000
+    crate::common::i18n_tr_fill(
+        "plugins.daily.k88284d97e7",
+        &[
+            ("p0", &format!("{}", remaining_ms / 3_600_000)),
+            ("p1", &format!("{}", (remaining_ms % 3_600_000) / 60_000)),
+        ],
     )
 }
 
@@ -46,16 +48,15 @@ pub(crate) fn success(
     koin: i64,
     potion: i64,
 ) -> String {
-    format!(
-        "🎉 *ᴅᴀɪʟʏ ᴄʟᴀɪᴍ sᴜᴋsᴇs*\n\
-         > {greeting}, @{sender_num}\n\n\
-         ╭┈┈⬡「 🎁 *ʀᴇᴡᴀʀᴅs* 」\n\
-         ┃ 🚄 Exp: *+{exp}*\n\
-         ┃ 💰 Koin: *+{koin}*\n\
-         ┃ 🥤 Potion: *+{potion}*\n\
-         ╰┈┈⬡\n\n\
-         > Jangan lupa claim lagi besok!",
-        koin = thousands_id(koin as f64)
+    crate::common::i18n_tr_fill(
+        "plugins.daily.k15b69974d5",
+        &[
+            ("p0", &format!("{}", greeting)),
+            ("p1", &format!("{}", sender_num)),
+            ("p2", &format!("{}", exp)),
+            ("p3", &format!("{}", thousands_id(koin as f64))),
+            ("p4", &format!("{}", potion)),
+        ],
     )
 }
 

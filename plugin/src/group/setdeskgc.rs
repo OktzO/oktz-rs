@@ -17,10 +17,12 @@ pub(crate) fn desc_to_set(new_desc: &str) -> String {
 
 ///
 fn help(prefix: &str) -> String {
-    format!(
-        "⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*\n\n\
-         > `{prefix}setdeskgc Deskripsi baru`\n\
-         > `{prefix}setdeskgc clear` - Hapus deskripsi"
+    crate::common::i18n_tr_fill(
+        "plugins.setdeskgc.kce42905c3e",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

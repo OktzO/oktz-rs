@@ -23,14 +23,9 @@ fn format_idr(n: i64) -> String {
 }
 
 fn help(prefix: &str) -> String {
-    format!(
-        "🎲 *Bandar Dadu Jalanan* 🎲\n\n\
-         Tebak angka yang bakal keluar! (1-6)\n\n\
-         *Cara Main:*\n\
-         👉 `.dice <angka> <taruhan>`\n\n\
-         *Contoh:*\n\
-         👉 `.dice 6 5000`\n\
-         Prefix saat ini: `{prefix}`"
+    crate::common::i18n_tr_fill(
+        "plugins.dice.k8440b75c26",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

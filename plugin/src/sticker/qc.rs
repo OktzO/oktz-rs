@@ -69,25 +69,20 @@ pub(crate) fn daftar_warna() -> String {
 
 /// Kartu pakai.
 pub(crate) fn pakai(prefix: &str) -> String {
-    format!(
-        "💬 *ǫᴜᴏᴛᴇ sᴛɪᴄᴋᴇʀ*\n\n\
-         ╭┈┈⬡「 📋 *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ* 」\n\
-         ┃ ◦ `{prefix}qc <warna> <text>`\n\
-         ┃ ◦ Reply pesan + `{prefix}qc <warna>`\n\
-         ╰┈┈⬡\n\n\
-         > Contoh: `{prefix}qc pink Hai semuanya!`\n\n\
-         ╭┈┈⬡「 🎨 *ᴡᴀʀɴᴀ* 」\n\
-         ┃ {}\n\
-         ╰┈┈⬡",
-        daftar_warna()
+    crate::common::i18n_tr_fill(
+        "plugins.qc.k02405058ea",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+            ("p3", &format!("{}", daftar_warna())),
+        ],
     )
 }
 
 /// Warna tidak ada di tabel.
 pub(crate) fn warna_tidak_dikenal(warna: &str) -> String {
-    format!(
-        "❌ *ᴇʀʀᴏʀ*\n\n> Warna `{warna}` tidak ditemukan!\n> Gunakan salah satu warna yang tersedia."
-    )
+    crate::common::i18n_tr_fill("plugins.qc.kd34ef49d0b", &[("p0", &format!("{}", warna))])
 }
 
 /// Teks quote kosong.
@@ -95,7 +90,7 @@ pub(crate) const TEKS_KOSONG: &str = "❌ *ᴇʀʀᴏʀ*\n\n> Masukkan text untu
 
 /// Teks lebih dari 80 karakter.
 pub(crate) fn terlalu_panjang(panjang: usize) -> String {
-    format!("❌ *ᴇʀʀᴏʀ*\n\n> Maksimal 80 karakter! (Saat ini: {panjang})")
+    crate::common::i18n_tr_fill("plugins.qc.kde301608fe", &[("p0", &format!("{}", panjang))])
 }
 
 /// Cari hex warna; `None` kalau nama warnanya tidak dikenal.

@@ -37,16 +37,14 @@ fn digits_only(raw: &str) -> String {
 
 ///
 fn help(prefix: &str) -> String {
-    format!(
-        "⚠️ *PEMBUATAN FAKE BANK JAGO*\n\n\
-         Fitur ini digunakan untuk membuat gambar tampilan akun Bank Jago kustom dengan nama dan nominal saldo yang ditentukan.\n\n\
-         *PENGGUNAAN:*\n\
-         - *{prefix}fakebankjago <nama>|<saldo>*\n\
-         - *{prefix}fakebankjago <nama>,<saldo>*\n\n\
-         *CONTOH:*\n\
-         - *{prefix}fakebankjago Furina|4342342*\n\
-         - *{prefix}fakebankjago Zann,5000000*\n\n\
-         _Gunakan pemisah tanda vertikal | atau koma antara nama dan saldo._"
+    crate::common::i18n_tr_fill(
+        "plugins.fakebankjago.k53b8a0d92e",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+            ("p3", &format!("{}", prefix)),
+        ],
     )
 }
 

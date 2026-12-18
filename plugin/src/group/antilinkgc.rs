@@ -89,7 +89,7 @@ pub fn antilinkgc(ctx: Ctx) -> Reply {
         };
     }
 
-    Reply::text(BAD_OPTION)
+    Reply::text(crate::common::i18n_tr("plugins.antilinkgc.kffba392be7"))
 }
 
 #[cfg(test)]

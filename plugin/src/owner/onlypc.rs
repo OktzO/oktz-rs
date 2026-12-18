@@ -32,7 +32,13 @@ pub(crate) const ON_MSG: &str = "💬 *Only Private Aktif*\n\n> Bot hanya bisa d
 pub(crate) const OFF_MSG: &str = "💬 *Only Private Nonaktif*\n\n> Bot bisa diakses di mana saja";
 
 pub(crate) fn invalid(prefix: &str) -> String {
-    format!("❌ *Opsi Tidak Valid*\n\n> Gunakan *{prefix}onlypc on* atau *{prefix}onlypc off*")
+    crate::common::i18n_tr_fill(
+        "plugins.onlypc.ka07d69c9fd",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
+    )
 }
 
 pub(crate) fn set_only_pc(enabled: bool) -> Reply {

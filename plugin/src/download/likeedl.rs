@@ -85,7 +85,7 @@ pub fn likeedl(ctx: Ctx) -> Reply {
     }
 
     if !is_likee_url(url) {
-        return Reply::text(BAD_URL);
+        return Reply::text(crate::common::i18n_tr("plugins.likeedl.k5a97a71d8e"));
     }
 
     // melempar `Fetch failed` kalau `template`

@@ -7,7 +7,7 @@ fn sukses() -> &'static str {
 }
 
 fn gagal(e: &str) -> String {
-    format!("❌ *ɢᴀɢᴀʟ*\n\n> Tidak dapat menghapus foto bot.\n> _{e}_")
+    crate::common::i18n_tr_fill("plugins.delpp.k3b2669f237", &[("p0", &format!("{}", e))])
 }
 
 #[plugin(

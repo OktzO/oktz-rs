@@ -796,14 +796,17 @@ fn format_dari_magic(data: &[u8]) -> &'static str {
 /// Dipakai saat InnerTube dan semua aggregator gagal.
 pub(crate) fn unduh_audio_ytdlp(url: &str) -> Result<(Vec<u8>, String), String> {
     let biner = crate::nsfw::ytdlp::jalur_ytdlp()
-        .ok_or_else(|| "yt-dlp tidak tersedia (bin/yt-dlp)".to_string())?;
+        .ok_or_else(|| crate::common::i18n_tr("plugins.ytmp3.ka99aafb62a"))?;
     let dir = std::env::temp_dir();
     let nama = format!(
         "oktz-yt-audio-{}-{}",
         std::process::id(),
         crate::common::now_ms()
     );
-    let pola = dir.join(format!("{nama}.%(ext)s"));
+    let pola = dir.join(crate::common::i18n_tr_fill(
+        "plugins.ytmp3.k31051ff4f2",
+        &[("p0", &format!("{}", nama))],
+    ));
     let argumen: Vec<String> = vec![
         "-f".into(),
         "bestaudio[ext=m4a]/bestaudio/best".into(),
@@ -829,11 +832,13 @@ pub(crate) fn unduh_audio_ytdlp(url: &str) -> Result<(Vec<u8>, String), String> 
         .flatten()
         .find(|e| e.file_name().to_string_lossy().starts_with(&nama))
         .map(|e| e.path())
-        .ok_or_else(|| "yt-dlp tidak menghasilkan berkas".to_string())?;
-    let data = std::fs::read(&entri).map_err(|e| format!("baca hasil yt-dlp: {e}"))?;
+        .ok_or_else(|| crate::common::i18n_tr("plugins.ytmp3.k22e4cad8a1"))?;
+    let data = std::fs::read(&entri).map_err(|e| {
+        crate::common::i18n_tr_fill("plugins.ytmp3.k53069c4e1a", &[("p0", &format!("{}", e))])
+    })?;
     let _ = std::fs::remove_file(&entri);
     if data.is_empty() {
-        return Err("yt-dlp menghasilkan berkas kosong".to_string());
+        return Err(crate::common::i18n_tr("plugins.ytmp3.ka928579283"));
     }
     let format = format_dari_magic(&data).to_string();
     Ok((data, format))

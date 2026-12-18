@@ -26,9 +26,12 @@ struct SurahItem {
 
 /// Ambil HTML dan parse semua `.surah-item`.
 fn fetch_surah_list(http: &dyn oktz_plugin_api::HttpGet) -> Result<Vec<SurahItem>, String> {
-    let res = http
-        .get("https://islamipedia.id/murottal/")
-        .map_err(|e| format!("Gagal mengambil halaman: {}", e.message))?;
+    let res = http.get("https://islamipedia.id/murottal/").map_err(|e| {
+        crate::common::i18n_tr_fill(
+            "plugins.murrotal.k12bfb4bc2f",
+            &[("p0", &format!("{}", e.message))],
+        )
+    })?;
     let html = res.text();
     Ok(parse_surah_items(&html))
 }
@@ -84,7 +87,10 @@ fn parse_no(html: &str) -> u32 {
 
 /// Nilai atribut `nama` dari tag pertama dalam `html`.
 fn attr_value(html: &str, nama: &str) -> Option<String> {
-    let pola = format!("{nama}=\"");
+    let pola = crate::common::i18n_tr_fill(
+        "plugins.murrotal.kafb6e6299b",
+        &[("p0", &format!("{}", nama))],
+    );
     let pos = html.find(&pola)?;
     let abs = pos + pola.len();
     let end = html[abs..].find('"')?;
@@ -93,14 +99,20 @@ fn attr_value(html: &str, nama: &str) -> Option<String> {
 
 /// Teks dari tag pertama bernama `nama` dalam `html`.
 fn tag_text(html: &str, nama: &str) -> Option<String> {
-    let open = format!("<{nama}");
+    let open = crate::common::i18n_tr_fill(
+        "plugins.murrotal.k7d374dd7cb",
+        &[("p0", &format!("{}", nama))],
+    );
     let mut start = 0;
     while let Some(pos) = html[start..].find(&open) {
         let abs = start + pos;
         // Pastikan itu tag pembuka (tidak penutup)
         let after = &html[abs + open.len()..];
         if after.starts_with('>') || after.starts_with(' ') || after.starts_with('/') {
-            let close = format!("</{nama}>");
+            let close = crate::common::i18n_tr_fill(
+                "plugins.murrotal.k879a354968",
+                &[("p0", &format!("{}", nama))],
+            );
             let content_start = abs + html[abs..].find('>')? + 1;
             let content_end = html[content_start..].find(&close)?;
             return Some(html[content_start..content_start + content_end].to_string());
@@ -119,8 +131,12 @@ fn normalisasi(q: &str) -> String {
 }
 
 fn help(prefix: &str) -> String {
-    format!(
-        "🎧 *MURROTTAL*\n\n> Masukkan nama surah\n\n`Contoh: {prefix}murrotal al fatihah`\n`Contoh: {prefix}murrotal ar rahman`"
+    crate::common::i18n_tr_fill(
+        "plugins.murrotal.kfcc72e21b7",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

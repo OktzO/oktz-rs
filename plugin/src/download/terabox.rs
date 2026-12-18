@@ -21,7 +21,10 @@ pub(crate) fn help(prefix: &str) -> String {
 /// `result.status` falsy; `result.error` ikut tercetak
 /// `undefined` kalau field-nya tidak ada.
 pub(crate) fn gagal_pakai(error: &str) -> String {
-    format!("❌ *TeraBox Gagal*\n\n> {error}")
+    crate::common::i18n_tr_fill(
+        "plugins.terabox.kd8f754a4a4",
+        &[("p0", &format!("{}", error))],
+    )
 }
 
 /// Cabang `catch`.
@@ -63,14 +66,22 @@ fn hasil_dari(data: &Value) -> HasilTerabox {
 
 /// Caption.
 pub(crate) fn caption(hasil: &HasilTerabox) -> String {
-    format!(
-        "📦 *TeraBox*\n\n\
-         > 📌 {}\n\
-         > 📏 Size: {}\n\
-         > ⏱️ Durasi: {}",
-        hasil.file_name.as_deref().unwrap_or("-"),
-        hasil.file_size.as_deref().unwrap_or("-"),
-        hasil.duration.as_deref().unwrap_or("-")
+    crate::common::i18n_tr_fill(
+        "plugins.terabox.k3251e40d83",
+        &[
+            (
+                "p0",
+                &format!("{}", hasil.file_name.as_deref().unwrap_or("-")),
+            ),
+            (
+                "p1",
+                &format!("{}", hasil.file_size.as_deref().unwrap_or("-")),
+            ),
+            (
+                "p2",
+                &format!("{}", hasil.duration.as_deref().unwrap_or("-")),
+            ),
+        ],
     )
 }
 

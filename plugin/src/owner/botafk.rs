@@ -25,31 +25,23 @@ pub(crate) fn now_hms(now: i64) -> String {
 }
 
 pub(crate) fn offline(duration: &str, reason: &str) -> String {
-    format!(
-        "✅ *ʙᴏᴛ ᴋᴇᴍʘᴀʟɪ ᴏɴʟɪɴᴇ*\n\n\
-         ╭┈┈⬡「 📊 *sᴛᴀᴛɪsᴛɪᴋ ᴀꜰᴋ* 」\n\
-         ┃ ⏱️ ᴅᴜʀᴀsɪ: `{duration}`\n\
-         ┃ 📝 ᴀʟᴀsᴀɴ: `{reason}`\n\
-         ╰┈┈⬡\n\n\
-         > Bot siap menerima command!"
+    crate::common::i18n_tr_fill(
+        "plugins.botafk.kc8dde32959",
+        &[
+            ("p0", &format!("{}", duration)),
+            ("p1", &format!("{}", reason)),
+        ],
     )
 }
 
 pub(crate) fn active(prefix: &str, reason: &str, now: i64) -> String {
-    format!(
-        "💤 *ʙᴏᴛ ᴀꜰᴋ ᴀᴋᴛɪꜰ*\n\n\
-         ╭┈┈⬡「 📋 *ɪɴꜰᴏ* 」\n\
-         ┃ 📝 ᴀʟᴀsᴀɴ: `{reason}`\n\
-         ┃ ⏰ sᴇᴊᴀᴋ: `{stamp}`\n\
-         ╰┈┈⬡\n\n\
-         ╭┈┈⬡「 🔒 *ᴀᴋsᴇs* 」\n\
-         ┃ ✅ Owner bot\n\
-         ┃ ✅ Bot sendiri (fromMe)\n\
-         ┃ ❌ Semua user lain\n\
-         ╰┈┈⬡\n\n\
-         > User lain akan dapat pesan AFK\n\
-         > Ketik `{prefix}botafk` untuk kembali online",
-        stamp = now_hms(now)
+    crate::common::i18n_tr_fill(
+        "plugins.botafk.ke47a6b4564",
+        &[
+            ("p0", &format!("{}", reason)),
+            ("p1", &format!("{}", now_hms(now))),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 

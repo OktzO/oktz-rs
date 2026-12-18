@@ -127,11 +127,11 @@ fn versi_collector(ctx: &Ctx) -> Result<String, String> {
     let r = ctx.http.call(&call).map_err(|e| e.message)?;
     let isi = r.text();
     let Some(mulai) = isi.find("releases/") else {
-        return Err("gagal grab versi collector (v) dari api.js".to_string());
+        return Err(crate::common::i18n_tr("plugins.stalkdc.k59ef964d9a"));
     };
     let sisa = &isi[mulai + "releases/".len()..];
     let Some(akhir) = sisa.find('/') else {
-        return Err("gagal grab versi collector (v) dari api.js".to_string());
+        return Err(crate::common::i18n_tr("plugins.stalkdc.k59ef964d9a"));
     };
     Ok(sisa[..akhir].to_string())
 }
@@ -164,7 +164,7 @@ fn percobaan_recaptcha(ctx: &Ctx, v: &str, anchor_qs: &str) -> Result<String, St
     }
     let isi_anchor = anchor.text();
     let c = ambil_antara(&isi_anchor, "id=\"recaptcha-token\" value=\"", '"')
-        .ok_or_else(|| "recaptcha-token tidak ditemukan di anchor".to_string())?;
+        .ok_or_else(|| crate::common::i18n_tr("plugins.stalkdc.k77edacc698"))?;
 
     let body = pasangan(&[
         ("v", v),
@@ -190,7 +190,8 @@ fn percobaan_recaptcha(ctx: &Ctx, v: &str, anchor_qs: &str) -> Result<String, St
     if reload.status != 200 {
         return Err(format!("reload HTTP {}", reload.status));
     }
-    extract_rresp(&reload.text()).ok_or_else(|| "rresp/token tidak ditemukan di reload".to_string())
+    extract_rresp(&reload.text())
+        .ok_or_else(|| crate::common::i18n_tr("plugins.stalkdc.kdd2ec85429"))
 }
 
 /// `solveRecaptchaV3(...)` — `(token, versi)`. `retries = 2` → tiga percobaan,
@@ -284,23 +285,24 @@ fn caption_sukses(d: &Value) -> String {
         "👾 *DISCORD STALKER* 👾\n\n\
          Pencarian berhasil! Berikut adalah informasi profil dari Discord tersebut:\n\n",
     );
-    caption.push_str(&format!(
-        "👤 *Username:* {}\n\
-         🏷️ *Global Name:* {}\n\
-         🆔 *User ID:* {}\n\
-         🤖 *Apakah Bot?:* {is_bot}\n\
-         🗓️ *Dibuat Sejak:* {}\n\
-         🏅 *Badges:* {badges}\n",
-        teks_js(d.get("username")),
-        atau_minus(d.get("global_name")),
-        teks_js(d.get("id")),
-        atau_minus(d.get("creation_date")),
+    caption.push_str(&crate::common::i18n_tr_fill(
+        "plugins.stalkdc.kbf928a4699",
+        &[
+            ("p0", &format!("{}", teks_js(d.get("username")))),
+            ("p1", &format!("{}", atau_minus(d.get("global_name")))),
+            ("p2", &format!("{}", teks_js(d.get("id")))),
+            ("p3", &format!("{}", is_bot)),
+            ("p4", &format!("{}", atau_minus(d.get("creation_date")))),
+            ("p5", &format!("{}", badges)),
+        ],
     ));
     if let Some(clan) = d.get("clan").filter(|c| crate::common::js_truthy(Some(c))) {
-        caption.push_str(&format!(
-            "🛡️ *Clan:* {} ({})\n",
-            teks_js(clan.get("tag")),
-            teks_js(clan.get("name"))
+        caption.push_str(&crate::common::i18n_tr_fill(
+            "plugins.stalkdc.kdcc22c4ace",
+            &[
+                ("p0", &format!("{}", teks_js(clan.get("tag")))),
+                ("p1", &format!("{}", teks_js(clan.get("name")))),
+            ],
         ));
     }
     caption.push_str("\n_Powered by dclookup.id_");
@@ -382,8 +384,9 @@ pub fn stalkdc(ctx: Ctx) -> Reply {
 
 /// `catch` versi awal — reaksi `❌` + pesan error.
 fn gagal(pesan: &str) -> Reply {
-    Reply::text(format!(
-        "❌ *GAGAL MELACAK AKUN*\n\nMaaf, sistem sedang mengalami gangguan saat melakukan *bypass reCAPTCHA* atau memanggil API. Silakan coba beberapa saat lagi.\n\n_Error: {pesan}_"
+    Reply::text(crate::common::i18n_tr_fill(
+        "plugins.stalkdc.ke5ec5457e8",
+        &[("p0", &format!("{}", pesan))],
     ))
     .with_reaction("❌")
 }

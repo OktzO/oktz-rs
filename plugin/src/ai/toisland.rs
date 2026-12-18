@@ -9,7 +9,10 @@ Keep the original identity, high detail, cinematic, photorealistic.";
 
 /// Kartu pakai saat tidak ada gambar.
 pub(crate) fn help(prefix: &str) -> String {
-    format!("🏝️ *ᴛᴏ ɪsʟᴀɴᴅ*\n\n> Kirim/reply gambar untuk suasana pulau\n\n`{prefix}toisland`")
+    crate::common::i18n_tr_fill(
+        "plugins.toisland.k7437d33383",
+        &[("p0", &format!("{}", prefix))],
+    )
 }
 
 /// Ambil byte media dari pesan pemicu atau pesan yang di-reply, sama urutan

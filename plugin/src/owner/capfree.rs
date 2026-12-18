@@ -5,16 +5,12 @@ use oktz_plugin_api::{Ctx, Reply, plugin};
 use crate::owner::capenergi::apply_cap;
 
 fn help(prefix: &str) -> String {
-    format!(
-        "🆓 *SISTEM CAP FREE*\n\n\
-         Sistem untuk mengembalikan status akses banyak fitur sekaligus menjadi gratis secara publik.\n\n\
-         *PENGGUNAAN:*\n\
-         - *{p}capfree <nama_fitur1> <nama_fitur2> ...* — Bisa banyak sekaligus\n\n\
-         *CONTOH PENGGUNAAN:*\n\
-         - *{p}capfree hd jpm warn*\n\n\
-         *PENJELASAN:*\n\
-         Masukkan satu atau lebih nama fitur yang ingin digratiskan. Pisahkan dengan spasi.",
-        p = prefix
+    crate::common::i18n_tr_fill(
+        "plugins.capfree.kce62b7001b",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

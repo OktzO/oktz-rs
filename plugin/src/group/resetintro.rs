@@ -9,10 +9,9 @@ pub(crate) fn already_default() -> &'static str {
 }
 
 pub(crate) fn confirm(prefix: &str) -> String {
-    format!(
-        "✅ *ɪɴᴛʀᴏ ᴅɪʀᴇsᴇᴛ!*\n\
-         Intro grup dikembalikan ke default.\n\n\
-         Ketik *{prefix}intro* untuk melihat hasilnya."
+    crate::common::i18n_tr_fill(
+        "plugins.resetintro.k3b7ba19442",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

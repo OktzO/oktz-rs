@@ -11,8 +11,9 @@ use crate::tools::phisingataubukan::encode_uri_component;
 
 /// Kartu pakai saat `m.args[0]` kosong.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "🐙 *ɢɪᴛʜᴜʙ sᴛᴀʟᴋ*\n\n> Masukkan username GitHub\n\n`Contoh: {prefix}githubstalk torvalds`"
+    crate::common::i18n_tr_fill(
+        "plugins.githubstalk.k2b68de808c",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 
@@ -75,17 +76,19 @@ fn nullish(v: &Value) -> String {
 /// Caption. `name`/`company`/`location`/`bio`
 /// memakai `|| '-'`, tiga angka Repo/Followers/Following memakai `?? 0`.
 pub(crate) fn caption(p: &Profil) -> String {
-    format!(
-        "🐙 *ɢɪᴛʜᴜʙ sᴛᴀʟᴋ*\n\n👤 *Username:* {}\n📛 *Nama:* {}\n🏢 *Company:* {}\n📍 *Location:* {}\n\n📦 *Public Repos:* {}\n👥 *Followers:* {}\n👤 *Following:* {}\n\n📝 *Bio:*\n{}\n\n🔗 {}",
-        p.username,
-        or_dash(&p.name),
-        or_dash(&p.company),
-        or_dash(&p.location),
-        nullish(&p.public_repos),
-        nullish(&p.followers),
-        nullish(&p.following),
-        or_dash(&p.bio),
-        js_str(&p.url),
+    crate::common::i18n_tr_fill(
+        "plugins.githubstalk.k0dddc0e416",
+        &[
+            ("p0", &format!("{}", p.username)),
+            ("p1", &format!("{}", or_dash(&p.name))),
+            ("p2", &format!("{}", or_dash(&p.company))),
+            ("p3", &format!("{}", or_dash(&p.location))),
+            ("p4", &format!("{}", nullish(&p.public_repos))),
+            ("p5", &format!("{}", nullish(&p.followers))),
+            ("p6", &format!("{}", nullish(&p.following))),
+            ("p7", &format!("{}", or_dash(&p.bio))),
+            ("p8", &format!("{}", js_str(&p.url))),
+        ],
     )
 }
 

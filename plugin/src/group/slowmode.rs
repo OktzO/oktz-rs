@@ -65,28 +65,26 @@ pub(crate) fn status(ctx: &Ctx) -> String {
         .map(|(name, sec)| format!("  *.slowmode {name}* — {sec}s"))
         .collect();
 
-    format!(
-        "🐢 *SLOWMODE*\n\n\
-         Status: {}\n\
-         Mode: *{mode}*\n\n\
-         *Penggunaan:*\n\
-         *.slowmode on 30* — semua pesan + command\n\
-         *.slowmode onlycommand 30* — command only\n\
-         *.slowmode off* — nonaktifkan\n\n\
-         *Preset:*\n{}\n\n\
-         *Mode:*\n\
-         \x20\x20*all* — hapus semua pesan saat delay\n\
-         \x20\x20*onlycommand* — silent command, chat bebas\n\n\
-         _Admin & owner tidak terpengaruh_",
-        if enabled {
-            ctx.tr_fill(
-                "plugins.slowmode.kfa44ed66bc",
-                &[("p0", &delay.to_string())],
-            )
-        } else {
-            "❌ OFF".to_string()
-        },
-        preset_list.join("\n"),
+    crate::common::i18n_tr_fill(
+        "plugins.slowmode.kbf7149ac42",
+        &[
+            (
+                "p0",
+                &format!(
+                    "{}",
+                    if enabled {
+                        ctx.tr_fill(
+                            "plugins.slowmode.kfa44ed66bc",
+                            &[("p0", &delay.to_string())],
+                        )
+                    } else {
+                        "❌ OFF".to_string()
+                    }
+                ),
+            ),
+            ("p1", &format!("{}", mode)),
+            ("p2", &format!("{}", preset_list.join("\n"))),
+        ],
     )
 }
 
@@ -137,7 +135,7 @@ pub fn slowmode(ctx: Ctx) -> Reply {
     } else {
         match parse_int(sub.unwrap_or_default()) {
             Some(n) => delay = Some(n),
-            None => return Reply::text(BAD_SUBCMD),
+            None => return Reply::text(crate::common::i18n_tr("plugins.slowmode.ke3e99900f5")),
         }
     }
 

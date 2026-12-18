@@ -10,22 +10,28 @@ pub(crate) fn products(ctx: &Ctx) -> &[serde_json::Value] {
 }
 
 pub(crate) fn no_products(prefix: &str) -> String {
-    format!("📭 *Belum ada produk.*\n\nTambahkan produk terlebih dahulu: `{prefix}addproduk` ➕")
+    crate::common::i18n_tr_fill(
+        "plugins.hapusstok.ka88c98ffe3",
+        &[("p0", &format!("{}", prefix))],
+    )
 }
 
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "🗑️ *HAPUS STOK*\n\n\
-         Format: `{p}hapusstok <nomor_produk> <nomor_item>`\n\n\
-         📝 *Contoh:*\n\
-         `{p}hapusstok 1 3` — Hapus item ke-3 dari produk ke-1\n\n\
-         📋 Lihat nomor item: `{p}liststok <nomor_produk>`",
-        p = prefix
+    crate::common::i18n_tr_fill(
+        "plugins.hapusstok.kbf9bc62b34",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 
 pub(crate) fn bad_product(n: usize) -> String {
-    format!("❌ *Nomor produk tidak valid.*\n\nRentang: 1-{n} 📋")
+    crate::common::i18n_tr_fill(
+        "plugins.hapusstok.k23fe19262c",
+        &[("p0", &format!("{}", n))],
+    )
 }
 
 /// Produk fisik: kurangi `stock` sebesar `reduce`, tidak bisa ke bawah nol.
@@ -35,13 +41,12 @@ pub(crate) fn reduce_physical(
     reduce: i64,
 ) -> Result<String, String> {
     if reduce <= 0 {
-        return Err(format!(
-            "📦 *Produk Fisik*\n\n\
-             Untuk mengurangi stok fisik, gunakan:\n\
-             `{p}editproduk <nomor> stok <jumlah_baru>`\n\n\
-             Stok saat ini: *{}*",
-            stock_text(product),
-            p = prefix
+        return Err(crate::common::i18n_tr_fill(
+            "plugins.hapusstok.k01d5ddb2ee",
+            &[
+                ("p0", &format!("{}", prefix)),
+                ("p1", &format!("{}", stock_text(product))),
+            ],
         ));
     }
     let current = product.get("stock").and_then(|v| v.as_i64()).unwrap_or(0);
@@ -52,18 +57,20 @@ pub(crate) fn reduce_physical(
     }
     let left = (current - reduce).max(0);
     let name = product.get("name").and_then(|v| v.as_str()).unwrap_or("");
-    Ok(format!(
-        "📦 *STOK FISIK DIKURANGI*\n\n\
-         🏷️ Produk: *{name}*\n\
-         ➖ Dikurangi: *{reduce} pcs*\n\
-         📊 Sisa stok: *{left} pcs*"
+    Ok(crate::common::i18n_tr_fill(
+        "plugins.hapusstok.k43a9826dca",
+        &[
+            ("p0", &format!("{}", name)),
+            ("p1", &format!("{}", reduce)),
+            ("p2", &format!("{}", left)),
+        ],
     ))
 }
 
 /// `product.stock === -1 ? '♾️ Unlimited': product.stock + ' pcs'`.
 pub(crate) fn stock_text(product: &serde_json::Value) -> String {
     match product.get("stock").and_then(|v| v.as_i64()) {
-        Some(-1) => "♾️ Unlimited".to_string(),
+        Some(-1) => crate::common::i18n_tr("plugins.hapusstok.k292a2fd26a"),
         Some(n) => format!("{n} pcs"),
         None => "undefined pcs".to_string(),
     }
@@ -80,9 +87,9 @@ pub(crate) fn remove_item(
         .cloned()
         .unwrap_or_default();
     if item_index >= items.len() {
-        return Err(format!(
-            "❌ *Nomor item tidak valid.*\n\nRentang: 1-{}\n\n📋 Lihat daftar: `.liststok <nomor>`",
-            items.len()
+        return Err(crate::common::i18n_tr_fill(
+            "plugins.hapusstok.kea25e46398",
+            &[("p0", &format!("{}", items.len()))],
         ));
     }
     let deleted = items[item_index].clone();

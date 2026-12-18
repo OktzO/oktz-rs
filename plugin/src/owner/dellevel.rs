@@ -14,13 +14,9 @@ use crate::user::exp::{EXP_PER_LEVEL, calculate_level, role_of};
 /// Dua baris "Cara pakai" di-hardcode `.dellevel` di versi awal; hanya baris contoh
 /// yang memakai `m.prefix`.
 pub(crate) fn usage(prefix: &str) -> String {
-    format!(
-        "📊 *ᴅᴇʟ ʟᴇᴠᴇʟ*\n\n\
-         ╭┈┈⬡「 📋 *ᴜsᴀɢᴇ* 」\n\
-         ┃ > `.dellevel <jumlah>` - ke diri sendiri\n\
-         ┃ > `.dellevel <jumlah> @user` - ke orang lain\n\
-         ╰┈┈┈┈┈┈┈┈⬡\n\n\
-         > Contoh: `{prefix}dellevel 5`"
+    crate::common::i18n_tr_fill(
+        "plugins.dellevel.kb64fc8f5fc",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 
@@ -73,18 +69,16 @@ pub(crate) fn exp_after(exp: i64, levels: i64) -> i64 {
 }
 
 pub(crate) fn detail(target: &str, levels: i64, removed: i64, old: i64, new: i64) -> String {
-    format!(
-        "✅ *ʟᴇᴠᴇʟ ᴅɪᴋᴜʀᴀɴɢɪ*\n\n\
-         ╭┈┈⬡「 📋 *ᴅᴇᴛᴀɪʟ* 」\n\
-         ┃ 👤 User: @{number}\n\
-         ┃ ➖ Kurang: *-{levels} Level*\n\
-         ┃ 🚄 Exp Removed: *-{removed}*\n\
-         ┃ 📊 Level: *{old} → {new}*\n\
-         ┃ {role}\n\
-         ╰┈┈┈┈┈┈┈┈⬡",
-        number = jid_number(target),
-        removed = thousands_id(removed as f64),
-        role = role_of(new),
+    crate::common::i18n_tr_fill(
+        "plugins.dellevel.k3eac9d0726",
+        &[
+            ("p0", &format!("{}", jid_number(target))),
+            ("p1", &format!("{}", levels)),
+            ("p2", &format!("{}", thousands_id(removed as f64))),
+            ("p3", &format!("{}", old)),
+            ("p4", &format!("{}", new)),
+            ("p5", &format!("{}", role_of(new))),
+        ],
     )
 }
 

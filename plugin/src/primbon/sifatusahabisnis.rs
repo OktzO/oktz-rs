@@ -8,14 +8,13 @@ use crate::primbon::artinama::{display, payload};
 const ENDPOINT: &str = "https://api.siputzx.my.id/api/primbon/sifat_usaha_bisnis";
 
 fn render(r: &Value) -> String {
-    format!(
-        "💼 *sɪꜰᴀᴛ ᴜsᴀʜᴀ/ʙɪsɴɪs*\n\n\
-         > Lahir: *{}*\n\n\
-         📊 *ᴀɴᴀʟɪsᴀ:*\n{}\n\n\
-         > _{}_",
-        display(r.get("hari_lahir")),
-        display(r.get("usaha")),
-        display(r.get("catatan")),
+    crate::common::i18n_tr_fill(
+        "plugins.sifatusahabisnis.k5ab0ff5c0f",
+        &[
+            ("p0", &format!("{}", display(r.get("hari_lahir")))),
+            ("p1", &format!("{}", display(r.get("usaha")))),
+            ("p2", &format!("{}", display(r.get("catatan")))),
+        ],
     )
 }
 

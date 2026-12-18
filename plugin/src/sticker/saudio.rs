@@ -100,17 +100,22 @@ fn filter_kompres(kanvas: u32, fps: u32) -> String {
 /// Turunkan ukuran WebP animasi sampai di bawah [`MAKS_ANIMASI`] dengan encode
 /// ulang dari video asli. Rung pertama yang muat dipakai.
 fn kompres_video(data: &[u8]) -> Result<Vec<u8>, String> {
-    let mut galat = String::from("tidak ada rung yang dicoba");
+    let mut galat = crate::common::i18n_tr("plugins.saudio.k2f2eea1e17");
     for (size, quality, fps, detik) in TANGGA_WEBP {
         let vf = filter_kompres(size, fps);
         match oktz_plugin_api::video_ke_stiker_webp_filter(data, &vf, quality, detik) {
             Ok(bytes) if !bytes.is_empty() && bytes.len() <= MAKS_ANIMASI => return Ok(bytes),
-            Ok(bytes) if bytes.is_empty() => galat = "hasil kompres kosong".to_string(),
+            Ok(bytes) if bytes.is_empty() => {
+                galat = crate::common::i18n_tr("plugins.saudio.ke111c6dfaa")
+            }
             Ok(bytes) => galat = format!("masih {} KB", bytes.len() / 1024),
             Err(e) => galat = e,
         }
     }
-    Err(format!("kompres video gagal: {galat}"))
+    Err(crate::common::i18n_tr_fill(
+        "plugins.saudio.k2d42f12e9c",
+        &[("p0", &format!("{}", galat))],
+    ))
 }
 
 /// Pass-1 dan pass-2 encode Opus.
@@ -157,9 +162,12 @@ fn argumen_opus_pass2() -> Vec<&'static str> {
 
 pub(crate) fn ke_opus(data: &[u8]) -> Result<Vec<u8>, String> {
     let stereo = oktz_plugin_api::ffmpeg::jalankan_dengan_masukan(&argumen_opus_pass1(), data)
-        .map_err(|e| format!("gagal konversi audio ke Opus: {e}"))?;
-    oktz_plugin_api::ffmpeg::jalankan_dengan_masukan(&argumen_opus_pass2(), &stereo)
-        .map_err(|e| format!("gagal konversi audio ke Opus: {e}"))
+        .map_err(|e| {
+            crate::common::i18n_tr_fill("plugins.saudio.kbb6d7d0005", &[("p0", &format!("{}", e))])
+        })?;
+    oktz_plugin_api::ffmpeg::jalankan_dengan_masukan(&argumen_opus_pass2(), &stereo).map_err(|e| {
+        crate::common::i18n_tr_fill("plugins.saudio.kbb6d7d0005", &[("p0", &format!("{}", e))])
+    })
 }
 
 pub(crate) fn unduh_audio(ctx: &Ctx, url: &str) -> Option<Vec<u8>> {
@@ -199,7 +207,7 @@ fn siapkan_stiker(ctx: &Ctx, data: &[u8], kind: &QuotedKind) -> Result<(Vec<u8>,
             false,
         ),
         QuotedKind::Sticker => (data.to_vec(), false),
-        _ => return Err("bukan stiker/foto/video".to_string()),
+        _ => return Err(crate::common::i18n_tr("plugins.saudio.k42c9cfb3d2")),
     };
     let (packname, author) = metadata(ctx, None, None);
     let webp = tempel_metadata_stiker(&webp, &packname, &author, &EXIF_EMOJIS).unwrap_or(webp);
@@ -220,7 +228,11 @@ fn siapkan_stiker(ctx: &Ctx, data: &[u8], kind: &QuotedKind) -> Result<(Vec<u8>,
 }
 
 fn gagal(pesan: &str) -> Reply {
-    Reply::text(format!("❌ *ɢᴀɢᴀʟ*\n\n> {pesan}")).with_reaction("❌")
+    Reply::text(crate::common::i18n_tr_fill(
+        "plugins.saudio.kf9c721df4e",
+        &[("p0", &format!("{}", pesan))],
+    ))
+    .with_reaction("❌")
 }
 
 #[plugin(

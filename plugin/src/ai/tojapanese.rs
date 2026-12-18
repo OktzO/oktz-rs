@@ -10,8 +10,9 @@ use oktz_plugin_api::{Ctx, IncomingKind, Reply, plugin};
 
 /// Kartu pakai / penolakan bukan gambar.
 pub(crate) fn pakai(prefix: &str) -> String {
-    format!(
-        "🎌 *ᴊᴀᴘᴀɴᴇsᴇ sᴛʏʟᴇ*\n\n> Kirim/reply gambar untuk diubah ke style Japanese\n\n`{prefix}tojapanese`"
+    crate::common::i18n_tr_fill(
+        "plugins.tojapanese.keec57163b1",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

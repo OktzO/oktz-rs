@@ -107,40 +107,55 @@ fn susun_info(
                 .map(crate::common::tag_peserta)
                 .unwrap_or_else(|| format!("@{}", jid_number(o)))
         })
-        .unwrap_or_else(|| "Tidak diketahui".to_string());
+        .unwrap_or_else(|| crate::common::i18n_tr("plugins.groupinfo.k8827e76f82"));
 
     let created = match meta.get("creation") {
         Some(v) if js_truthy_value(v) => v
             .as_i64()
             .map(date_long)
-            .unwrap_or_else(|| "Tidak diketahui".to_string()),
-        _ => "Tidak diketahui".to_string(),
+            .unwrap_or_else(|| crate::common::i18n_tr("plugins.groupinfo.k8827e76f82")),
+        _ => crate::common::i18n_tr("plugins.groupinfo.k8827e76f82"),
     };
     let is_open = !meta.get("announce").is_some_and(js_truthy_value);
 
-    let mut text = String::from("👥 *INFO GRUP*\n\n");
-    text.push_str(&format!(
-        "Nama: *{}*\n",
-        teks(meta.get("subject")).unwrap_or("-")
+    let mut text = crate::common::i18n_tr("plugins.groupinfo.kaeb89ea37b");
+    text.push_str(&crate::common::i18n_tr_fill(
+        "plugins.groupinfo.k377a5b8d81",
+        &[(
+            "p0",
+            &format!("{}", teks(meta.get("subject")).unwrap_or("-")),
+        )],
     ));
     text.push_str(&format!("ID: {chat}\n"));
-    text.push_str(&format!("Owner: {owner_display}\n"));
+    text.push_str(&crate::common::i18n_tr_fill(
+        "plugins.groupinfo.k5ca89b09d2",
+        &[("p0", &format!("{}", owner_display))],
+    ));
     text.push_str(&format!("Dibuat: {created}\n"));
-    text.push_str(&format!(
-        "Status: {}\n\n",
-        if is_open {
-            "🔓 Terbuka"
-        } else {
-            "🔒 Tertutup"
-        }
+    text.push_str(&crate::common::i18n_tr_fill(
+        "plugins.groupinfo.k170953d1fd",
+        &[(
+            "p0",
+            &format!(
+                "{}",
+                if is_open {
+                    "🔓 Terbuka"
+                } else {
+                    "🔒 Tertutup"
+                }
+            ),
+        )],
     ));
 
-    text.push_str("📊 *MEMBER*\n");
+    text.push_str(&crate::common::i18n_tr("plugins.groupinfo.k25fb0cca3e"));
     text.push_str(&format!("Total: {total}\n"));
-    text.push_str(&format!("Admin: {admin}\n"));
+    text.push_str(&crate::common::i18n_tr_fill(
+        "plugins.groupinfo.ka7156614c6",
+        &[("p0", &format!("{}", admin))],
+    ));
     text.push_str(&format!("Member: {}\n\n", total.saturating_sub(admin)));
 
-    text.push_str("🔧 *FITUR AKTIF*\n");
+    text.push_str(&crate::common::i18n_tr("plugins.groupinfo.kdf0830a252"));
     for (label, key) in [
         ("Welcome", "welcome"),
         ("Goodbye", "goodbye"),
@@ -154,7 +169,7 @@ fn susun_info(
     }
     text.push('\n');
 
-    text.push_str("🛡️ *PROTEKSI*\n");
+    text.push_str(&crate::common::i18n_tr("plugins.groupinfo.k01fbae1e4d"));
     for (label, key) in [
         ("AntiLink", "antilink"),
         ("AntiBot", "antibot"),
@@ -177,7 +192,10 @@ fn susun_info(
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
     {
-        text.push_str(&format!("\n\n📝 *DESKRIPSI*\n{desc}"));
+        text.push_str(&crate::common::i18n_tr_fill(
+            "plugins.groupinfo.k6050c5f2a2",
+            &[("p0", &format!("{}", desc))],
+        ));
     }
     text
 }

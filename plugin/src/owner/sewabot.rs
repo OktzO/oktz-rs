@@ -108,29 +108,25 @@ fn te(ctx: &Ctx) -> String {
 
 /// Panduan + status.
 fn status_text(prefix: &str, aktif: bool, jumlah: usize) -> String {
-    format!(
-        "🔧 *SISTEM SEWA BOT*\n\n\
-         Status: *{}*\n\
-         Grup terdaftar: *{jumlah}*\n\n\
-         *PERINTAH TERSEDIA:*\n\
-         • *{prefix}sewabot on* — Aktifkan sistem sewa\n\
-         • *{prefix}sewabot off* — Nonaktifkan sistem sewa\n\
-         • *{prefix}sewabot leave* — Keluar dari semua grup non-whitelist\n\n\
-         *KELOLA SEWA:*\n\
-         • *{prefix}addsewa <link> <durasi>* — Tambah grup + auto join\n\
-         • *{prefix}delsewa <link/id>* — Hapus grup dari whitelist\n\
-         • *{prefix}renewsewa <link/id> <durasi>* — Perpanjang sewa\n\
-         • *{prefix}listsewa* — Lihat semua grup terdaftar\n\
-         • *{prefix}checksewa* — Cek sisa sewa (di grup)\n\n\
-         *FORMAT DURASI:*\n\
-         30i (menit) • 12h (jam) • 7d (hari) • 1m (bulan) • 1y (tahun) • lifetime\n\n\
-         *CARA KERJA:*\n\
-         1. Tambahkan grup dengan *{prefix}addsewa*\n\
-         2. Bot otomatis join jika pakai link\n\
-         3. Aktifkan dengan *{prefix}sewabot on*\n\
-         4. Bot akan keluar dari semua grup yang tidak terdaftar\n\
-         5. Sewa expired → bot otomatis keluar dari grup",
-        if aktif { "✅ AKTIF" } else { "❌ NONAKTIF" }
+    crate::common::i18n_tr_fill(
+        "plugins.sewabot.kb59d2821b1",
+        &[
+            (
+                "p0",
+                &format!("{}", if aktif { "✅ AKTIF" } else { "❌ NONAKTIF" }),
+            ),
+            ("p1", &format!("{}", jumlah)),
+            ("p2", &format!("{}", prefix)),
+            ("p3", &format!("{}", prefix)),
+            ("p4", &format!("{}", prefix)),
+            ("p5", &format!("{}", prefix)),
+            ("p6", &format!("{}", prefix)),
+            ("p7", &format!("{}", prefix)),
+            ("p8", &format!("{}", prefix)),
+            ("p9", &format!("{}", prefix)),
+            ("p10", &format!("{}", prefix)),
+            ("p11", &format!("{}", prefix)),
+        ],
     )
 }
 

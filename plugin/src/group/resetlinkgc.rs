@@ -4,10 +4,9 @@ use oktz_plugin_api::{Ctx, Reply, plugin};
 
 /// Teks sukses.
 fn sukses(prefix: &str) -> String {
-    format!(
-        "✅ *ʟɪɴᴋ ɢʀᴜᴘ ᴅɪʀᴇsᴇᴛ*\n\
-         Link grup lama sudah tidak berlaku.\n\
-         Gunakan `{prefix}linkgc` untuk mendapatkan link baru."
+    crate::common::i18n_tr_fill(
+        "plugins.resetlinkgc.k857ccd7c99",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

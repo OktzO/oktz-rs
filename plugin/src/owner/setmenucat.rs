@@ -58,12 +58,9 @@ fn pesan_variant_aktif(current: i64) -> String {
         .find(|v| v.id == current)
         .map(|v| v.name)
         .unwrap_or("Unknown");
-    format!(
-        "📂🗂️ *MENUCAT VARIANT*\n\n\
-         Atur tampilan menu per kategori ketika user memilih kategori dari menu utama 📋✨\n\
-         Variant aktif saat ini: *V{} — {}* 🎯\n\n\
-         > Pilih variant menucat dari tombol di bawah 👇",
-        current, v
+    crate::common::i18n_tr_fill(
+        "plugins.setmenucat.k7b26a53670",
+        &[("p0", &format!("{}", current)), ("p1", &format!("{}", v))],
     )
 }
 

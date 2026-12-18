@@ -14,5 +14,12 @@
   "plugins.notiftidur.kd6ec680f24": "⚠️ *Sleep reminder is on!*\n\n⏰ Schedule: {p0} WIB\n\n> Use `{p1}notiftidur edit` to change the schedule",
   "plugins.notiftidur.k7d4813cd0e": "✅ *Sleep reminder disabled* 🔕\n\n> Type `{p0}notiftidur on` to reactivate",
   "plugins.notiftidur.ke9549a683e": "❌ *There are no sleep reminders* active in this chat",
-  "plugins.notiftidur.k58ae5a7fca": "🌙 *SLEEP REMINDER*\n\n📌 *Status:* {p0}\n{p1}\n\n*📋 How to Use:*\n> `{p2}notiftidur on 22.00`\n> `{p3}notiftidur on 22.00,23.30`\n> `{p4}notiftidur edit 23.00`\n> `{p5}notiftidur off`\n\n> 💡 _Hours can use dots or colons (22.00 / 22:00)_\n> 💡 _You can use multiple hours, separate them using commas_"
+  "plugins.notiftidur.k58ae5a7fca": "🌙 *SLEEP REMINDER*\n\n📌 *Status:* {p0}\n{p1}\n\n*📋 How to Use:*\n> `{p2}notiftidur on 22.00`\n> `{p3}notiftidur on 22.00,23.30`\n> `{p4}notiftidur edit 23.00`\n> `{p5}notiftidur off`\n\n> 💡 _Hours can use dots or colons (22.00 / 22:00)_\n> 💡 _You can use multiple hours, separate them using commas_",
+  "plugins.notifmakan.k1a5214d475": "> 🕐 *{p0}* WIB _({p1})_\n",
+  "plugins.notifmakan.kcbb407d9a7": "{p0}\n\n⏰ *{p1}*\n",
+  "plugins.notifmakan.kec1336b8f1": "⏰ *Schedule:* {p0}",
+  "plugins.notiftidur.kdf44d93ee0": "\n> 💡 _Notifications will be sent to this chat every day_",
+  "plugins.notiftidur.kdd749a7501": "> 🕐 *{p0}* WIB\n",
+  "plugins.notiftidur.kcbb407d9a7": "{p0}\n\n⏰ *{p1}*\n",
+  "plugins.notiftidur.kec1336b8f1": "⏰ *Schedule:* {p0}"
 }

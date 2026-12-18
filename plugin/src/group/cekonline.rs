@@ -7,22 +7,21 @@ const TANPA_MEMBER: &str = "❌ *ɢᴀɢᴀʟ*\n\n> Tidak bisa mendapatkan data 
 
 /// Pesan "menunggu response" sebelum laporan dikirim.
 fn menunggu(jumlah: usize) -> String {
-    format!(
-        "🔍 *ᴍᴇɴᴄᴀʀɪ ᴍᴇᴍʙᴇʀ ᴏɴʟɪɴᴇ...*\n\n\
-         > Menunggu response dari {jumlah} member\n\
-         > Estimasi: 5-10 detik"
+    crate::common::i18n_tr_fill(
+        "plugins.cekonline.kdb3df67a51",
+        &[("p0", &format!("{}", jumlah))],
     )
 }
 
 /// Kotak info grup.
 fn info_grup(subject: &str, total: usize, online: usize) -> String {
-    format!(
-        "📊 *ᴄᴇᴋ ᴏɴʟɪɴᴇ*\n\n\
-         ╭┈┈⬡「 📋 *ɪɴꜰᴏ ɢʀᴜᴘ* 」\n\
-         ┃ 👥 ɴᴀᴍᴀ: *{subject}*\n\
-         ┃ 👤 ᴛᴏᴛᴀʟ: `{total}` member\n\
-         ┃ 🟢 ᴏɴʟɪɴᴇ: `{online}` member\n\
-         ╰┈┈⬡\n\n"
+    crate::common::i18n_tr_fill(
+        "plugins.cekonline.kc2402fd572",
+        &[
+            ("p0", &format!("{}", subject)),
+            ("p1", &format!("{}", total)),
+            ("p2", &format!("{}", online)),
+        ],
     )
 }
 
@@ -35,9 +34,9 @@ fn member_online(members: &[(String, bool, &str)]) -> String {
     let mut text = String::from("╭┈┈⬡「 🟢 *ᴍᴇᴍʙᴇʀ ᴏɴʟɪɴᴇ* 」\n");
     for (i, (number, is_admin, ikon)) in members.iter().enumerate() {
         if i >= 50 {
-            text.push_str(&format!(
-                "┃ ... dan {} member lainnya\n",
-                members.len() - 50
+            text.push_str(&crate::common::i18n_tr_fill(
+                "plugins.cekonline.ka8ad6f0c13",
+                &[("p0", &format!("{}", members.len() - 50))],
             ));
             break;
         }
@@ -45,7 +44,7 @@ fn member_online(members: &[(String, bool, &str)]) -> String {
         text.push_str(&format!("┃ {ikon} @{number}{admin_badge}\n"));
     }
     text.push_str("╰┈┈⬡\n\n");
-    text.push_str("> 🟢 Online | ⌨️ Mengetik | 🎤 Rekam Audio");
+    text.push_str(&crate::common::i18n_tr("plugins.cekonline.k6c7fb08ba0"));
     text
 }
 

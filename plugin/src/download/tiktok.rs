@@ -91,36 +91,30 @@ pub(crate) fn caption_video(hasil: &Value) -> String {
         let p = field(hasil, "_provider");
         if p.is_empty() { "tikwm".to_string() } else { p }
     };
-    format!(
-        "🎵 *𝗧 𝗜 𝗞 𝗧 𝗢 𝗞  -  𝗗 𝗢 𝗪 𝗡 𝗟 𝗢 𝗔 𝗗 𝗘 𝗥* [{provider}]\n\n\
-- Author: *{}* ({})\n\
-- Caption: {}\n\
-- Music: {} - {}\n\
-- Duration: {}\n\
-- Uploaded: {}\n\
-- Region: {}\n\n\
-*Statistik Video:*\n\
-- Views: *{}*\n\
-- Likes: *{}*\n\
-- Comments: *{}*\n\
-- Shares: *{}*\n\
-- Downloads: *{}*",
-        field(hasil, "author.username"),
-        field(hasil, "author.fullname"),
-        {
-            let t = field(hasil, "title");
-            if t.is_empty() { "-".to_string() } else { t }
-        },
-        field(hasil, "music_info.title"),
-        field(hasil, "music_info.author"),
-        field(hasil, "duration"),
-        field(hasil, "taken_at"),
-        field(hasil, "region"),
-        field(hasil, "stats.views"),
-        field(hasil, "stats.likes"),
-        field(hasil, "stats.comment"),
-        field(hasil, "stats.share"),
-        field(hasil, "stats.download"),
+    crate::common::i18n_tr_fill(
+        "plugins.tiktok.keb09edd3ea",
+        &[
+            ("p0", &format!("{}", provider)),
+            ("p1", &format!("{}", field(hasil, "author.username"))),
+            ("p2", &format!("{}", field(hasil, "author.fullname"))),
+            (
+                "p3",
+                &format!("{}", {
+                    let t = field(hasil, "title");
+                    if t.is_empty() { "-".to_string() } else { t }
+                }),
+            ),
+            ("p4", &format!("{}", field(hasil, "music_info.title"))),
+            ("p5", &format!("{}", field(hasil, "music_info.author"))),
+            ("p6", &format!("{}", field(hasil, "duration"))),
+            ("p7", &format!("{}", field(hasil, "taken_at"))),
+            ("p8", &format!("{}", field(hasil, "region"))),
+            ("p9", &format!("{}", field(hasil, "stats.views"))),
+            ("p10", &format!("{}", field(hasil, "stats.likes"))),
+            ("p11", &format!("{}", field(hasil, "stats.comment"))),
+            ("p12", &format!("{}", field(hasil, "stats.share"))),
+            ("p13", &format!("{}", field(hasil, "stats.download"))),
+        ],
     )
 }
 
@@ -134,34 +128,29 @@ pub(crate) fn caption_foto(hasil: &Value) -> String {
         let p = field(hasil, "_provider");
         if p.is_empty() { "tikwm".to_string() } else { p }
     };
-    format!(
-        "📸 *𝗧 𝗜 𝗞 𝗧 𝗢 𝗞  -  𝗗 𝗢 𝗪 𝗡 𝗟 𝗢 𝗔 𝗗 𝗘 𝗥* [{provider}]\n\n\
-- Author: *{}* ({})\n\
-- Caption: {}\n\
-- Music: {} - {}\n\
-- Uploaded: {}\n\
-- Region: {}\n\n\
-*Statistik Konten:*\n\
-- Views: *{}*\n\
-- Likes: *{}*\n\
-- Comments: *{}*\n\
-- Shares: *{}*\n\
-- Downloads: *{}*",
-        field(hasil, "author.username"),
-        field(hasil, "author.fullname"),
-        {
-            let t = field(hasil, "title");
-            if t.is_empty() { "-".to_string() } else { t }
-        },
-        field(hasil, "music_info.title"),
-        field(hasil, "music_info.author"),
-        field(hasil, "taken_at"),
-        field(hasil, "region"),
-        field(hasil, "stats.views"),
-        field(hasil, "stats.likes"),
-        field(hasil, "stats.comment"),
-        field(hasil, "stats.share"),
-        field(hasil, "stats.download"),
+    crate::common::i18n_tr_fill(
+        "plugins.tiktok.k36b16022d8",
+        &[
+            ("p0", &format!("{}", provider)),
+            ("p1", &format!("{}", field(hasil, "author.username"))),
+            ("p2", &format!("{}", field(hasil, "author.fullname"))),
+            (
+                "p3",
+                &format!("{}", {
+                    let t = field(hasil, "title");
+                    if t.is_empty() { "-".to_string() } else { t }
+                }),
+            ),
+            ("p4", &format!("{}", field(hasil, "music_info.title"))),
+            ("p5", &format!("{}", field(hasil, "music_info.author"))),
+            ("p6", &format!("{}", field(hasil, "taken_at"))),
+            ("p7", &format!("{}", field(hasil, "region"))),
+            ("p8", &format!("{}", field(hasil, "stats.views"))),
+            ("p9", &format!("{}", field(hasil, "stats.likes"))),
+            ("p10", &format!("{}", field(hasil, "stats.comment"))),
+            ("p11", &format!("{}", field(hasil, "stats.share"))),
+            ("p12", &format!("{}", field(hasil, "stats.download"))),
+        ],
     )
 }
 
@@ -179,8 +168,12 @@ pub(crate) fn gagal(prefix: &str, detail: &str) -> String {
     } else {
         potong.as_str()
     };
-    format!(
-        "❌ *Gagal mengunduh TikTok*\n\n> {detail}\n\nCoba lagi nanti, atau bisa coba *{prefix}tt2* sebagai alternatif.\nJika tetap gagal, pastikan link valid dan video tidak private."
+    crate::common::i18n_tr_fill(
+        "plugins.tiktok.k3e5c18c291",
+        &[
+            ("p0", &format!("{}", detail)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 
@@ -206,7 +199,8 @@ pub fn tiktok(ctx: Ctx) -> Reply {
         return Reply::text(bantuan(&ctx.prefix, &ctx.command)).with_reaction("❌");
     }
     if !url_tiktok_valid(teks) {
-        return Reply::text(URL_TIDAK_VALID).with_reaction("❌");
+        return Reply::text(crate::common::i18n_tr("plugins.tiktok.k169777d8d3"))
+            .with_reaction("❌");
     }
 
     let gagal_reply = |detail: &str| Reply::text(gagal(&ctx.prefix, detail)).with_reaction("❌");

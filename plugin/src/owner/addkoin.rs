@@ -36,13 +36,13 @@ fn numeric_arg(ctx: &Ctx) -> Option<i64> {
 }
 
 fn help(prefix: &str) -> String {
-    format!(
-        "💰 *ᴀᴅᴅ ᴋᴏɪɴ*\n\n\
-         > `.{p}addkoin <jumlah>` - ke diri sendiri\n\
-         > `.{p}addkoin <jumlah> @user` - ke orang lain\n\
-         > Max: 9.000.000.000.000 (9T)\n\n\
-         `Contoh: {p}addkoin 100000`",
-        p = prefix
+    crate::common::i18n_tr_fill(
+        "plugins.addkoin.k9979246423",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 

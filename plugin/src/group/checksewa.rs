@@ -57,13 +57,22 @@ fn format_countdown(expired_at: i64, now: i64) -> (String, bool) {
     let minutes = ((diff % HOUR_MS) / MINUTE_MS).floor();
     let mut text = String::new();
     if days > 0.0 {
-        text.push_str(&format!("{days} hari "));
+        text.push_str(&crate::common::i18n_tr_fill(
+            "plugins.checksewa.kb89ba0e713",
+            &[("p0", &format!("{}", days))],
+        ));
     }
     if hours > 0.0 {
-        text.push_str(&format!("{hours} jam "));
+        text.push_str(&crate::common::i18n_tr_fill(
+            "plugins.checksewa.k531d56ed96",
+            &[("p0", &format!("{}", hours))],
+        ));
     }
     if minutes > 0.0 && days == 0.0 {
-        text.push_str(&format!("{minutes} menit"));
+        text.push_str(&crate::common::i18n_tr_fill(
+            "plugins.checksewa.k6a1af23d23",
+            &[("p0", &format!("{}", minutes))],
+        ));
     }
     (text.trim().to_string(), false)
 }
@@ -83,21 +92,22 @@ fn tanggal_jam(ms: i64) -> String {
 }
 
 fn lifetime_text(group_name: &str, added: &str) -> String {
-    format!(
-        "♾️ *STATUS SEWA*\n\n\
-         Grup: *{group_name}*\n\
-         Status: *Permanent* ♾️\n\
-         Terdaftar sejak: *{added}*\n\n\
-         Bot akan aktif selamanya di grup ini."
+    crate::common::i18n_tr_fill(
+        "plugins.checksewa.k6630c19ce2",
+        &[
+            ("p0", &format!("{}", group_name)),
+            ("p1", &format!("{}", added)),
+        ],
     )
 }
 
 fn expired_text(group_name: &str, expired: &str) -> String {
-    format!(
-        "❌ *SEWA EXPIRED*\n\n\
-         Grup: *{group_name}*\n\
-         Berakhir: *{expired}*\n\n\
-         Hubungi owner bot untuk perpanjang sewa."
+    crate::common::i18n_tr_fill(
+        "plugins.checksewa.kfdce2da313",
+        &[
+            ("p0", &format!("{}", group_name)),
+            ("p1", &format!("{}", expired)),
+        ],
     )
 }
 
@@ -108,15 +118,17 @@ fn active_text(
     added: &str,
     almost: bool,
 ) -> String {
-    let mut text = format!(
-        "⏱️ *STATUS SEWA*\n\n\
-         Grup: *{group_name}*\n\
-         Sisa waktu: *{countdown}*\n\
-         Berakhir: *{expired}*\n\
-         Terdaftar sejak: *{added}*"
+    let mut text = crate::common::i18n_tr_fill(
+        "plugins.checksewa.kfe3b960416",
+        &[
+            ("p0", &format!("{}", group_name)),
+            ("p1", &format!("{}", countdown)),
+            ("p2", &format!("{}", expired)),
+            ("p3", &format!("{}", added)),
+        ],
     );
     if almost {
-        text.push_str("\n\n⚠️ Sewa hampir habis! Hubungi owner bot untuk perpanjang.");
+        text.push_str(&crate::common::i18n_tr("plugins.checksewa.k8848557c6e"));
     }
     text
 }

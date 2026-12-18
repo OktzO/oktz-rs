@@ -7,9 +7,12 @@ const OFF: &str = "❌ *AntiBot dinonaktifkan*";
 const BAD_ACTION: &str = "❌ Gunakan `.antibot on` atau `.antibot off`";
 
 fn status(current: bool) -> String {
-    format!(
-        "🤖 *AntiBot*\n\n> Status: {}\n\n> Deteksi: *Smart Heuristic*\n\n> `.antibot on/off`",
-        if current { "✅ Aktif" } else { "❌ Nonaktif" }
+    crate::common::i18n_tr_fill(
+        "plugins.antibot.kf675e8866a",
+        &[(
+            "p0",
+            &format!("{}", if current { "✅ Aktif" } else { "❌ Nonaktif" }),
+        )],
     )
 }
 
@@ -47,7 +50,7 @@ pub fn antibot(ctx: Ctx) -> Reply {
         Some("status") => Reply::text(status(current)),
         Some("on") => write(&ctx, ON, true).with_reaction("✅"),
         Some("off") => write(&ctx, OFF, false).with_reaction("❌"),
-        Some(_) => Reply::text(BAD_ACTION),
+        Some(_) => Reply::text(crate::common::i18n_tr("plugins.antibot.k4a2e3eda5d")),
     }
 }
 

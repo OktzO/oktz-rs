@@ -22,22 +22,20 @@ const STYLES: &[&str] = &[
 ];
 
 fn help(prefix: &str) -> String {
-    format!(
-        "🎨 *ᴛᴇxᴛ ᴛᴏ ɪᴍᴀɢᴇ*\n\n\
-         > Generate gambar dari teks dengan AI\n\n\
-         `Contoh: {prefix}txt2img beautiful sunset | anime`\n\n\
-         🎭 *sᴛʏʟᴇs*\n\
-         > `{}`",
-        STYLES.join(", ")
+    crate::common::i18n_tr_fill(
+        "plugins.text2img3.k0437283e45",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", STYLES.join(", "))),
+        ],
     )
 }
 
 /// `❌ *API Key belum diset!*...` (mirip `explainFailure(MissingApiKeyError)`).
 fn missing_key(prefix: &str) -> String {
-    format!(
-        "❌ *API Key belum diset!*\n\n\
-         > Command `{prefix}txt2img` butuh `APIKEY_NEOXR` di `.env`\n\
-         > Saat ini belum ada, jadi tidak bisa dipanggil."
+    crate::common::i18n_tr_fill(
+        "plugins.text2img3.k2cad437eb6",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

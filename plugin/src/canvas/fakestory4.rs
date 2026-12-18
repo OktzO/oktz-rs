@@ -6,12 +6,12 @@ use super::fakestory::{gagal, get_avatar, username_args};
 
 /// Kartu saat tidak ada gambar sama sekali.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "📷 *ꜰᴀᴋᴇ sᴛᴏʀʏ 4*\n\n\
-         > Kirim/reply 1-2 gambar!\n\n\
-         > Format: `{prefix}fakestory4 <nama>`\n\
-         > Contoh: `{prefix}fakestory4 Misaki`\n\n\
-         > Tips: Kirim gambar + reply gambar lain untuk 2 gambar berbeda"
+    crate::common::i18n_tr_fill(
+        "plugins.fakestory4.kbeddf7a23f",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

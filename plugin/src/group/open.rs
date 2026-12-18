@@ -10,7 +10,7 @@ const SUDAH_TERBUKA: &str = "⚠️ *ᴠᴀʟɪᴅᴀsɪ ɢᴀɢᴀʟ*\n\n\
 
 /// Cabang `catch`.
 fn gagal(pesan: &str) -> String {
-    format!("❌ *ᴇʀʀᴏʀ*\n\n> Gagal membuka grup.\n> _{pesan}_")
+    crate::common::i18n_tr_fill("plugins.open.k070ea215b3", &[("p0", &format!("{}", pesan))])
 }
 
 /// `m.groupMetadata.announce`.

@@ -38,14 +38,9 @@ pub(crate) fn usage() -> String {
 
 /// Teks tantangan.
 pub(crate) fn challenge(target: &str) -> String {
-    format!(
-        "Kamu menantang @{} untuk adu suit\n\n\
-         ╭┈┈⬡「 💬 *ʀᴇsᴘᴏɴ* 」\n\
-         ┃ ✅ Ketik *terima* / *gas* / *ok*\n\
-         ┃ ❌ Ketik *tolak* / *gabisa*\n\
-         ╰┈┈┈┈┈┈┈┈⬡\n\n\
-         Waktu: 90 detik",
-        crate::common::jid_number(target)
+    crate::common::i18n_tr_fill(
+        "plugins.suitpvp.k1834d203cb",
+        &[("p0", &format!("{}", crate::common::jid_number(target)))],
     )
 }
 

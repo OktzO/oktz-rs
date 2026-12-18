@@ -91,10 +91,15 @@ fn kota_for_status(ctx: &Ctx) -> Value {
 /// `getTodaySchedule` memakai tanggal Asia/Jakarta,
 /// bukan tanggal lokal mesin.
 fn jadwal_url(kota_id: &str, (year, month, day): (i64, u32, u32)) -> String {
-    format!(
-        "{BASE_URL}/jadwal/{kota_id}/{year}/{}/{}",
-        pad2(month),
-        pad2(day)
+    crate::common::i18n_tr_fill(
+        "plugins.autosholat.kfa3d01c9ba",
+        &[
+            ("p0", &format!("{}", BASE_URL)),
+            ("p1", &format!("{}", kota_id)),
+            ("p2", &format!("{}", year)),
+            ("p3", &format!("{}", pad2(month))),
+            ("p4", &format!("{}", pad2(day))),
+        ],
     )
 }
 
@@ -187,7 +192,7 @@ fn status_reply(ctx: &Ctx) -> String {
     };
     let kota = kota_for_status(ctx);
     let jadwal = jadwal_hari_ini(ctx, &interp(kota.get("id")))
-        .unwrap_or_else(|| "- Gagal memuat jadwal dari MyQuran\n".to_string());
+        .unwrap_or_else(|| crate::common::i18n_tr("plugins.autosholat.kef97dc167d"));
 
     ctx.tr_fill(
         "plugins.autosholat.k9ffad39306",

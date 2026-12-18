@@ -14,10 +14,12 @@ use oktz_plugin_api::{Ctx, Reply, plugin};
 use crate::common::roster_jids;
 
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "📢 *HIDETAG 2*\n\n\
-         • `{prefix}h2 <text>`\n\
-         • Reply pesan + `{prefix}h2`"
+    crate::common::i18n_tr_fill(
+        "plugins.hidetag2.k935a190a98",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

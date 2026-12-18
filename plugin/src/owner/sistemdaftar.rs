@@ -52,20 +52,25 @@ fn teks_status(ctx: &Ctx, on: bool) -> String {
 /// Teks statistik.
 fn teks_statistik(on: bool) -> String {
     let (total, hari_ini, unreg, sesi) = statistik();
-    format!(
-        "📊 *sᴛᴀᴛɪsᴛɪᴋ ᴅᴀꜰᴛᴀʀ*\n\n\
-         Status sistem: {}\n\n\
-         ╭┈┈⬡「 📈 *sᴛᴀᴛs* 」\n\
-         ┃ Total registered: *{total}*\n\
-         ┃ Register hari ini: *{hari_ini}*\n\
-         ┃ Unreg hari ini: *{unreg}*\n\
-         ┃ Sesi aktif: *{sesi}*\n\
-         ╰┈┈┈┈┈┈┈┈⬡",
-        if on {
-            "✅ ON (Wajib Daftar)"
-        } else {
-            "❌ OFF"
-        }
+    crate::common::i18n_tr_fill(
+        "plugins.sistemdaftar.k87baf67355",
+        &[
+            (
+                "p0",
+                &format!(
+                    "{}",
+                    if on {
+                        "✅ ON (Wajib Daftar)"
+                    } else {
+                        "❌ OFF"
+                    }
+                ),
+            ),
+            ("p1", &format!("{}", total)),
+            ("p2", &format!("{}", hari_ini)),
+            ("p3", &format!("{}", unreg)),
+            ("p4", &format!("{}", sesi)),
+        ],
     )
 }
 

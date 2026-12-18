@@ -130,7 +130,7 @@ fn normalize_aggregator(body: &Value) -> Result<Track, AggregatorFailure> {
 pub fn spotifydl(ctx: Ctx) -> Reply {
     let text = ctx.text.trim();
     if text.is_empty() || !is_track_url(text) {
-        return Reply::text(BAD_URL);
+        return Reply::text(crate::common::i18n_tr("plugins.spotifydl.k7041da1d2b"));
     }
 
     // mencoba backend lokal sebelum backend API. Error lokal

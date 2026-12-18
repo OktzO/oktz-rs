@@ -10,13 +10,12 @@ use crate::tools::phisingataubukan::encode_uri_component;
 
 /// Cabang `if (!targetText)`.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "💬 *FITUR FAKE QUOTE iOS*\n\n\
-         Fitur ini digunakan untuk membuat gambar quote elegan bergaya iOS dengan sangat cepat.\n\n\
-         *Cara Penggunaan:*\n\
-         - Ketik *{prefix}iqc <teks kamu>*\n\
-         - Atau kamu bisa membalas (reply) pesan teks orang lain dengan perintah *{prefix}iqc*\n\n\
-         _Pesan tersebut akan secara otomatis diubah menjadi quote keren!_"
+    crate::common::i18n_tr_fill(
+        "plugins.iqc.kb1f0248837",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

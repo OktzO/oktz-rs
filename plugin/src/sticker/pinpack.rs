@@ -17,27 +17,29 @@ pub(crate) const MAX_STICKERS: usize = 20;
 
 /// Kartu pakai.
 pub(crate) fn pakai(prefix: &str) -> String {
-    format!(
-        "── .✦ 𝗣𝗜𝗇 𝗣𝗔𝗖𝗞 ✦. ── 𝜗ৎ\n\n\
-         Cari gambar Pinterest → jadikan sticker pack!\n\n\
-         ╭─〔 Cara Pakai 〕───⬣\n\
-         │  ✦ {prefix}pinpack <query>\n\
-         ╰──────────────⬣\n\n\
-         *{prefix}pinpack anime cat*\n\
-         *{prefix}pinpack aesthetic*\n\n\
-         .☘︎ ݁˖"
+    crate::common::i18n_tr_fill(
+        "plugins.pinpack.k3123cbe11a",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 
 /// Tidak ada hasil.
 pub(crate) fn tidak_ditemukan(query: &str) -> String {
-    format!("── .✦ ──\n\n> Tidak ditemukan hasil untuk: *{query}* .☘︎ ݁˖")
+    crate::common::i18n_tr_fill(
+        "plugins.pinpack.k1ea376b01e",
+        &[("p0", &format!("{}", query))],
+    )
 }
 
 /// Laporan mengunduh.
 pub(crate) fn mengunduh(jumlah: usize) -> String {
-    format!(
-        "── .✦ ──\n\n> Mengunduh *{jumlah}* gambar dari Pinterest\n> Lalu dikonversi ke sticker pack... .☘︎ ݁˖"
+    crate::common::i18n_tr_fill(
+        "plugins.pinpack.k567bd74c08",
+        &[("p0", &format!("{}", jumlah))],
     )
 }
 

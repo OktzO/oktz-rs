@@ -51,30 +51,29 @@ pub(crate) const ON_FLAGS: [(&str, bool); 3] = [
 pub(crate) const OFF_FLAGS: [(&str, bool); 1] = [("onlyAdmin", false)];
 
 pub(crate) fn access_box(public_private: bool) -> String {
-    format!(
-        "╭┈┈⬡「 🔒 *ᴀᴋsᴇs* 」\n\
-         ┃ ✅ Admin grup\n\
-         ┃ ✅ Owner bot\n\
-         {private_line}\
-         ┃ ❌ Member biasa\n\
-         ╰┈┈┈┈┈┈┈┈⬡",
-        private_line = if public_private {
-            "┃ ✅ Private chat (semua)\n"
-        } else {
-            ""
-        }
+    crate::common::i18n_tr_fill(
+        "plugins.onlyadmin.kcdee918403",
+        &[(
+            "p0",
+            &format!(
+                "{}",
+                if public_private {
+                    "┃ ✅ Private chat (semua)\n"
+                } else {
+                    ""
+                }
+            ),
+        )],
     )
 }
 
 pub(crate) fn status_text(current: bool) -> String {
-    format!(
-        "🔒 *ᴏɴʟʏᴀᴅᴍɪɴ*\n\n\
-         > Status: {status}\n\n\
-         *Penggunaan:*\n\
-         > `.onlyadmin on` — Aktifkan\n\
-         > `.onlyadmin off` — Nonaktifkan\n\n\
-         _Hanya admin grup, owner, dan private chat yang bisa akses bot_",
-        status = if current { "✅ Aktif" } else { "❌ Nonaktif" }
+    crate::common::i18n_tr_fill(
+        "plugins.onlyadmin.k7e914732bc",
+        &[(
+            "p0",
+            &format!("{}", if current { "✅ Aktif" } else { "❌ Nonaktif" }),
+        )],
     )
 }
 
@@ -125,7 +124,7 @@ pub fn onlyadmin(ctx: Ctx) -> Reply {
         Some("off") => Reply::text(OFF_TEXT)
             .with_reaction("❌")
             .mutating(flag_mutations(&ctx, &OFF_FLAGS)),
-        Some(_) => Reply::text(INVALID),
+        Some(_) => Reply::text(crate::common::i18n_tr("plugins.onlyadmin.k93739f8fbf")),
     }
 }
 

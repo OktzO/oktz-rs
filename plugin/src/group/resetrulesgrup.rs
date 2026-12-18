@@ -3,10 +3,9 @@
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
 pub(crate) fn confirm(prefix: &str) -> String {
-    format!(
-        "✅ *ɢʀᴜᴘ ʀᴜʟᴇs ᴅɪʀᴇsᴇᴛ*\n\
-         Rules grup berhasil direset ke default!\n\
-         Ketik `{prefix}rulesgrup` untuk melihat."
+    crate::common::i18n_tr_fill(
+        "plugins.resetrulesgrup.k351f2e1c8a",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

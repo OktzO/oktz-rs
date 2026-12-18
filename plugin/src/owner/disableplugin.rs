@@ -13,13 +13,12 @@ use oktz_plugin_api::{Ctx, Reply, plugin};
 
 /// Teks bantuan.
 fn bantuan(prefix: &str) -> String {
-    format!(
-        "🔌 *ᴅɪsᴀʙʟᴇ ᴘʟᴜɢɪɴ*\n\n\
-         > Masukkan nama plugin yang ingin dinonaktifkan\n\n\
-         *Contoh:*\n\
-         > `{prefix}disableplugin sticker`\n\
-         > `{prefix}disableplugin tiktok`",
-        prefix = prefix
+    crate::common::i18n_tr_fill(
+        "plugins.disableplugin.kf289224d5f",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

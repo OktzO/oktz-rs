@@ -1,4 +1,15 @@
 {
   "plugins.murrotal.kca7045958a": "❌ Surah *{p0}* tidak ditemukan",
-  "plugins.quran.kca7045958a": "❌ Surah *{p0}* tidak ditemukan"
+  "plugins.quran.kca7045958a": "❌ Surah *{p0}* tidak ditemukan",
+  "plugins.murrotal.kfcc72e21b7": "🎧 *MURROTTAL*\n\n> Masukkan nama surah\n\n`Contoh: {p0}murrotal al fatihah`\n`Contoh: {p1}murrotal ar rahman`",
+  "plugins.murrotal.k879a354968": "</{p0}>",
+  "plugins.murrotal.k7d374dd7cb": "<{p0}",
+  "plugins.murrotal.kafb6e6299b": "{p0}=\"",
+  "plugins.murrotal.k12bfb4bc2f": "Gagal mengambil halaman: {p0}",
+  "plugins.quran.k1947720f60": "📖 *QURAN*\n\n> Masukkan nama surah\n\n`Contoh: {p0}quran al fatihah`\n`Contoh: {p1}quran al baqarah`",
+  "plugins.quran.k879a354968": "</{p0}>",
+  "plugins.quran.kc18ec6643d": "<{p0} {p1}=\"{p2}\"",
+  "plugins.quran.kafb6e6299b": "{p0}=\"",
+  "plugins.quran.k7d374dd7cb": "<{p0}",
+  "plugins.quran.k12bfb4bc2f": "Gagal mengambil halaman: {p0}"
 }

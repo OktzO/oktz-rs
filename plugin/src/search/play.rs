@@ -14,7 +14,10 @@ use super::{ytmusic, ytsearch};
 
 /// Kartu pakai.
 pub(crate) fn help(prefix: &str) -> String {
-    format!("🎵 *ᴘʟᴀʏ*\n\n> Contoh:\n`{prefix}play komang`")
+    crate::common::i18n_tr_fill(
+        "plugins.play.k5e9a242e75",
+        &[("p0", &format!("{}", prefix))],
+    )
 }
 
 /// Pesan kegagalan, tanpa template `te()`.
@@ -57,14 +60,32 @@ pub(crate) fn now_playing(
     description: &str,
     url: &str,
 ) -> String {
-    let mut info = String::from("🎵 *NOW PLAYING*\n\n");
-    info.push_str(&format!("📌 *Judul:* {title}\n\n"));
+    let mut info = crate::common::i18n_tr("plugins.play.k4e01a46583");
+    info.push_str(&crate::common::i18n_tr_fill(
+        "plugins.play.k6570c8460b",
+        &[("p0", &format!("{}", title))],
+    ));
     info.push_str("*DETAIL*\n");
-    info.push_str(&format!("👤 Channel: *{author}*\n"));
-    info.push_str(&format!("⏱️ Durasi: *{timestamp}*\n"));
-    info.push_str(&format!("👀 Views: *{}*\n", format_views(views)));
-    info.push_str(&format!("📅 Upload: *{ago}*\n"));
-    info.push_str(&format!("🆔 ID: `{video_id}`\n\n"));
+    info.push_str(&crate::common::i18n_tr_fill(
+        "plugins.play.k7fe3072ba9",
+        &[("p0", &format!("{}", author))],
+    ));
+    info.push_str(&crate::common::i18n_tr_fill(
+        "plugins.play.k2c0ed62b2c",
+        &[("p0", &format!("{}", timestamp))],
+    ));
+    info.push_str(&crate::common::i18n_tr_fill(
+        "plugins.play.k1ff1dae127",
+        &[("p0", &format!("{}", format_views(views)))],
+    ));
+    info.push_str(&crate::common::i18n_tr_fill(
+        "plugins.play.k135a300641",
+        &[("p0", &format!("{}", ago))],
+    ));
+    info.push_str(&crate::common::i18n_tr_fill(
+        "plugins.play.kc222ae6254",
+        &[("p0", &format!("{}", video_id))],
+    ));
     // `if (video.description)` — string kosong falsy, bloknya dilewati.
     if !description.is_empty() {
         let chars: Vec<char> = description.chars().collect();
@@ -75,8 +96,11 @@ pub(crate) fn now_playing(
             if chars.len() > 150 { "..." } else { "" }
         ));
     }
-    info.push_str(&format!("🔗 {url}\n\n"));
-    info.push_str("_⏳ mengirim audio, harap tunggu..._");
+    info.push_str(&crate::common::i18n_tr_fill(
+        "plugins.play.ka95122cdeb",
+        &[("p0", &format!("{}", url))],
+    ));
+    info.push_str(&crate::common::i18n_tr("plugins.play.kefe56ac0ee"));
     info
 }
 

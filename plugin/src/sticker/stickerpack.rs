@@ -18,21 +18,22 @@ pub(crate) const MAX_STICKERS: usize = 20;
 
 /// Kartu pakai.
 pub(crate) fn pakai(prefix: &str) -> String {
-    format!(
-        "── .✦ 𝗦𝗧𝗜𝗖𝗞𝗘𝗥 𝗣𝗔𝗖𝗞 ✦. ── 𝜗ৎ\n\n\
-         Cari dan kirim sticker pack!\n\n\
-         ╭─〔 Cara Pakai 〕───⬣\n\
-         │  ✦ {prefix}stickerpack <query>\n\
-         ╰──────────────⬣\n\n\
-         *{prefix}stickerpack anime*\n\
-         *{prefix}stickerpack cat*\n\n\
-         .☘︎ ݁˖"
+    crate::common::i18n_tr_fill(
+        "plugins.stickerpack.ka24acd1219",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 
 /// Pack tidak ditemukan.
 pub(crate) fn tidak_ditemukan(query: &str) -> String {
-    format!("── .✦ ──\n\n> Tidak ada sticker pack untuk: *{query}* .☘︎ ݁˖")
+    crate::common::i18n_tr_fill(
+        "plugins.stickerpack.k70396e9582",
+        &[("p0", &format!("{}", query))],
+    )
 }
 
 /// Detail pack gagal diambil.
@@ -40,7 +41,10 @@ pub(crate) const DETAIL_GAGAL: &str = "── .✦ ──\n\n> Gagal mengambil d
 
 /// Sedang mengunduh pack.
 pub(crate) fn mengunduh(nama: &str, jumlah: usize) -> String {
-    format!("── .✦ ──\n\n> Mengunduh *{nama}*\n> {jumlah} sticker .☘︎ ݁˖")
+    crate::common::i18n_tr_fill(
+        "plugins.stickerpack.k16ad4f88bb",
+        &[("p0", &format!("{}", nama)), ("p1", &format!("{}", jumlah))],
+    )
 }
 
 /// Gagal mengunduh sticker.

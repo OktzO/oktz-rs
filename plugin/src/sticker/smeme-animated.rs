@@ -17,13 +17,23 @@ use crate::tools::phisingataubukan::encode_uri_component;
 
 /// Teks atas/bawah belum diisi.
 pub(crate) fn teks_kosong(prefix: &str, command: &str) -> String {
-    format!("⚠️ Harap masukkan teks atas dan bawah!\nContoh: `{prefix}{command} atas|bawah`")
+    crate::common::i18n_tr_fill(
+        "plugins.smeme-animated.k20830b3b4e",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", command)),
+        ],
+    )
 }
 
 /// Harus kirim atau balas gambar.
 pub(crate) fn tanpa_gambar(prefix: &str, command: &str) -> String {
-    format!(
-        "⚠️ Harap kirim atau balas gambar dengan caption `{prefix}{command} teks_atas|teks_bawah`"
+    crate::common::i18n_tr_fill(
+        "plugins.smeme-animated.k2f43d98680",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", command)),
+        ],
     )
 }
 

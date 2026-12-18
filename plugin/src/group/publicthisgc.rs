@@ -9,20 +9,16 @@ pub(crate) fn is_public_group(ctx: &Ctx) -> bool {
 }
 
 pub(crate) fn already_public(prefix: &str) -> String {
-    format!(
-        "ℹ️ *ɢʀᴜᴘ ɪɴɪ sᴜᴅᴀʜ ᴍᴏᴅᴇ ᴘᴜʙʟɪᴄ*\n\n\
-         > Bot merespon semua member di grup ini\n\n\
-         _Gunakan {prefix}selfthisgc untuk menutup akses_"
+    crate::common::i18n_tr_fill(
+        "plugins.publicthisgc.k1c309138e2",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 
 pub(crate) fn applied(prefix: &str) -> String {
-    format!(
-        "🌐 *ᴍᴏᴅᴇ ᴘᴜʙʟɪᴄ ᴅɪᴀᴋᴛɪꜰᴋᴀsɪ*\n\n\
-         > Bot sekarang merespon semua member di grup ini\n\
-         > Override mode global aktif untuk grup ini\n\n\
-         📋 *Grup lain tidak terpengaruh*\n\n\
-         _Gunakan {prefix}selfthisgc untuk menutup akses lagi_"
+    crate::common::i18n_tr_fill(
+        "plugins.publicthisgc.k853d899543",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

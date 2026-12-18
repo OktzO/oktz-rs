@@ -18,8 +18,9 @@ pub(crate) const MISSING_USERNAME: &str = "❌ *Waduh, username Pinterest-nya be
 
 /// Profil tidak ditemukan.
 pub(crate) fn not_found(username: &str) -> String {
-    format!(
-        "⚠️ *Pencarian Gagal!*\n\nUsername *{username}* tidak ditemukan di Pinterest. Pastikan penulisannya sudah benar ya."
+    crate::common::i18n_tr_fill(
+        "plugins.pintereststalk.k5c9a90d484",
+        &[("p0", &format!("{}", username))],
     )
 }
 
@@ -61,18 +62,21 @@ pub(crate) fn caption(r: &Value, username: &str) -> String {
         .get("stats")
         .cloned()
         .unwrap_or_else(|| serde_json::json!({}));
-    let txt = format!(
-        "📌 *PINTEREST STALK - PROFILE INFO* 📌\n\nHalo! Ini dia hasil pencarian profil untuk username *@{u}*:\n\n👤 *INFO PROFIL*\n  - Nama Lengkap: *{n}*\n  - Username: @{u}\n  - Bio: {b}\n  - Tipe Akun: {t}\n  - Akun Dibuat: {c}\n\n📊 *STATISTIK*\n  - Pengikut (Followers): {f}\n  - Diikuti (Following): {g}\n  - Total Pin: {p}\n  - Total Board: {bd}\n\n🔗 *LINK PROFIL*\n  - {url}\n\nSuka mengumpulkan inspirasi dari Pinterest ya? Pamerin ke temanmu yuk! 🚀",
-        u = username,
-        n = or_dash(&r["full_name"]),
-        b = or_dash(&r["bio"]),
-        t = or_dash(&r["account_type"]),
-        c = or_dash(&r["created_at"]),
-        f = or_zero(&s["followers"]),
-        g = or_zero(&s["following"]),
-        p = or_zero(&s["pins"]),
-        bd = or_zero(&s["boards"]),
-        url = js_str(&r["profile_url"]),
+    let txt = crate::common::i18n_tr_fill(
+        "plugins.pintereststalk.k269ff22244",
+        &[
+            ("p0", &format!("{}", username)),
+            ("p1", &format!("{}", or_dash(&r["full_name"]))),
+            ("p2", &format!("{}", username)),
+            ("p3", &format!("{}", or_dash(&r["bio"]))),
+            ("p4", &format!("{}", or_dash(&r["account_type"]))),
+            ("p5", &format!("{}", or_dash(&r["created_at"]))),
+            ("p6", &format!("{}", or_zero(&s["followers"]))),
+            ("p7", &format!("{}", or_zero(&s["following"]))),
+            ("p8", &format!("{}", or_zero(&s["pins"]))),
+            ("p9", &format!("{}", or_zero(&s["boards"]))),
+            ("p10", &format!("{}", js_str(&r["profile_url"]))),
+        ],
     );
     txt
 }
@@ -102,7 +106,7 @@ pub fn pintereststalk(ctx: Ctx) -> Reply {
         dari_teks.to_string()
     };
     if username.is_empty() {
-        return Reply::text(MISSING_USERNAME);
+        return Reply::text(crate::common::i18n_tr("plugins.pintereststalk.k8ccf28e862"));
     }
 
     let Ok(res) = ctx

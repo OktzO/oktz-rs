@@ -15,22 +15,9 @@ fn kode_pairing() -> String {
 }
 
 fn instruksi(kode: &str) -> String {
-    format!(
-        "╭┈┈⬡「 🤖 *ᴊᴀᴅɪʙᴏᴛ* 」\n\
-         ┃\n\
-         ┃  *Kode Pairing*\n\
-         ┃  ┏━━━━━━━━━━┓\n\
-         ┃  ┃ *{kode}* ┃\n\
-         ┃  ┗━━━━━━━━━━┛\n\
-         ┃\n\
-         ╰┈┈⬡\n\n\
-         ╭┈┈⬡「 📲 *ᴄᴀʀᴀ ᴛᴀᴜᴛᴋᴀɴ* 」\n\
-         ┃ 1. Buka WhatsApp di nomor tujuan\n\
-         ┃ 2. Perangkat Tertaut → Tautkan perangkat\n\
-         ┃ 3. Pilih \"Tautkan dengan nomor telepon\"\n\
-         ┃ 4. Masukkan kode di atas\n\
-         ╰┈┈⬡\n\n\
-         > Kode berlaku ±3 menit. Jangan bagikan ke siapa pun."
+    crate::common::i18n_tr_fill(
+        "plugins.jadibot.k7ab2c477e6",
+        &[("p0", &format!("{}", kode))],
     )
 }
 
@@ -41,7 +28,10 @@ fn pesan_gagal(err: &str) -> String {
          > Tunggu ±1 jam sebelum mencoba lagi. Permintaan berturut-turut akan selalu gagal."
             .to_string()
     } else {
-        format!("❌ Gagal memulai jadibot: {err}")
+        crate::common::i18n_tr_fill(
+            "plugins.jadibot.kb2f5220b67",
+            &[("p0", &format!("{}", err))],
+        )
     }
 }
 

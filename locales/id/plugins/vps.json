@@ -6,5 +6,22 @@
   "plugins.listvps.k2942cfb922": "📋 *ʟɪsᴛ ᴠᴘs*\n\n> Tidak ada VPS yang tersedia.",
   "plugins.turnon.kd20e711fed": "✅ *ᴀᴋsɪ ʙᴇʀʜᴀsɪʟ*\n\n> {p0} VPS sedang di-{p1}\n> Status: {p2}",
   "plugins.turnon.k1ae9f1adab": "❌ Aksi tidak dikenali.",
-  "plugins.turnon.k6028d39c1f": "⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*\n\n> `{p0}{p1} <droplet_id>`"
+  "plugins.turnon.k6028d39c1f": "⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*\n\n> `{p0}{p1} <droplet_id>`",
+  "plugins.cekvps.k08e38c1051": "> 📅 Created: {p0}",
+  "plugins.cekvps.ke5013adb78": "┃ 💿 `ᴅɪsᴋ`: *{p0} GB*\n",
+  "plugins.cekvps.k4a25fe6674": "┃ ⚡ `ᴄᴘᴜ`: *{p0} vCPU*\n",
+  "plugins.cekvps.kb057ab9826": "┃ 💾 `ʀᴀᴍ`: *{p0} MB*\n",
+  "plugins.cekvps.k3f77cd12aa": "🟢 Active",
+  "plugins.listvps.kdf66b2b750": "┃ 📍 Region: {p0}\n",
+  "plugins.listvps.k20a2d2ac2f": "┃ 💿 Disk: {p0} GB\n",
+  "plugins.listvps.k3b3410c7f2": "┃ ⚡ CPU: {p0} vCPU\n",
+  "plugins.listvps.k920992117b": "┃ 💾 RAM: {p0} MB\n",
+  "plugins.listvps.k4ffc8353ea": "┃ 🌐 IP: `{p0}`\n",
+  "plugins.listvps.k5a2c11223b": "┃ 🆔 ID: `{p0}`\n",
+  "plugins.listvps.k437a6f9b72": "┃ {p0} *{p1}*\n",
+  "plugins.sisavps.k187296d5dc": "> ✅ Status: {p0}",
+  "plugins.sisavps.k29d3997af3": "> 👤 Email: {p0}\n",
+  "plugins.sisavps.k72d25e8781": "┃ 📋 Sisa: *{p0}* droplet\n",
+  "plugins.sisavps.kf539948f1d": "┃ ✅ Terpakai: *{p0}* droplet\n",
+  "plugins.sisavps.kfb55b85ed3": "┃ 📦 Limit: *{p0}* droplet\n"
 }

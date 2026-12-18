@@ -46,10 +46,9 @@ fn parse(res: &str) -> String {
 
 ///
 fn help(prefix: &str) -> String {
-    format!(
-        "☪️ *ᴍᴜsʟɪᴍ ᴀɪ*\n\n\
-         > Masukkan pertanyaan tentang Islam\n\n\
-         `Contoh: {prefix}muslimai Apa itu sholat?`"
+    crate::common::i18n_tr_fill(
+        "plugins.muslimai.ka2e086c65a",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

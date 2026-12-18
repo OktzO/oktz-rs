@@ -24,18 +24,13 @@ fn url(prompt: &str, api_key: &str) -> String {
 }
 
 fn help(prefix: &str) -> String {
-    format!(
-        "🎨 *ᴀɴɪᴍᴇ ᴀʀᴛ ɢᴇɴᴇʀᴀᴛᴏʀ*\n\n\
-         > Generate gambar anime AI dari prompt!\n\n\
-         *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ:*\n\
-         > `{prefix}anime-gen <deskripsi>`\n\n\
-         *ᴄᴏɴᴛᴏʜ:*\n\
-         > `{prefix}anime-gen girl, vibrant color, smilling, yellow pink gradient hair`\n\
-         > `{prefix}anime-gen boy, dark aesthetic, silver hair, red eyes`\n\n\
-         *ᴛɪᴘs:*\n\
-         > • Gunakan bahasa Inggris\n\
-         > • Makin detail prompt, makin bagus hasil\n\
-         > • Tambahkan style: vibrant, dark, pastel, etc"
+    crate::common::i18n_tr_fill(
+        "plugins.anime-gen.k88be8a83e0",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 

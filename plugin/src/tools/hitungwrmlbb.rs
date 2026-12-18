@@ -7,11 +7,13 @@ const API_BASE: &str = "https://api.nexray.eu.cc/tools/winrate-mlbb";
 
 /// Kartu pakai saat argumen kurang dari 3.
 fn kartu_pakai(prefix: &str) -> String {
-    format!(
-        "Halo *{}* 👋\n\nUntuk menghitung target Win Rate MLBB kamu, gunakan format:\n\
-         - `{}hitungwrmlbb <total_match> <wr_sekarang> <wr_target>`\n\nContoh:\n\
-         - `{}hitungwrmlbb 4242 22 88`",
-        "User", prefix, prefix
+    crate::common::i18n_tr_fill(
+        "plugins.hitungwrmlbb.k1eaec412e3",
+        &[
+            ("p0", &format!("{}", "User")),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 
@@ -40,10 +42,14 @@ fn is_nan_js(s: &str) -> bool {
 
 /// Susun teks hasil dari `data.result`.
 fn hasil_teks(total_match: &str, wr_now: &str, wr_target: &str, result: &str) -> String {
-    format!(
-        "🎮 *KALKULATOR WINRATE MLBB* 🎮\n\n📊 Total Match: *{}*\n📉 WR Sekarang: *{}%*\
-         \n📈 WR Target: *{}%*\n\n💡 *Hasil Analisa:*\n{}",
-        total_match, wr_now, wr_target, result
+    crate::common::i18n_tr_fill(
+        "plugins.hitungwrmlbb.k35394c25a8",
+        &[
+            ("p0", &format!("{}", total_match)),
+            ("p1", &format!("{}", wr_now)),
+            ("p2", &format!("{}", wr_target)),
+            ("p3", &format!("{}", result)),
+        ],
     )
 }
 

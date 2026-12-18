@@ -26,10 +26,9 @@ pub(crate) const TIDAK_ADA: &str = "❌ *ɢᴀɢᴀʟ*\n\n> File tidak ditemukan
 /// `file.size` ditulis ulang mentah dari backend, bukan
 /// angka hasil konversi ke MB.
 pub(crate) fn terlalu_besar(size: &str) -> String {
-    format!(
-        "⚠️ *ꜰɪʟᴇ ᴛᴇʀʟᴀʟᴜ ʙᴇsᴀʀ*\n\n\
-         > File {size} terlalu besar untuk dikirim\n\
-         > Gunakan link download di atas"
+    crate::common::i18n_tr_fill(
+        "plugins.pixeldraindl.kfc0e25ae43",
+        &[("p0", &format!("{}", size))],
     )
 }
 

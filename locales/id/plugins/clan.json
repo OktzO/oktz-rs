@@ -25,5 +25,22 @@
   "plugins.clanwar.k9f49122390": "❌ Tidak bisa war melawan clan sendiri",
   "plugins.clanwar.kf5874ed815": "❌ Clan lawan tidak ditemukan",
   "plugins.clanwar.k394873d2a3": "❌ Clan kamu tidak ditemukan",
-  "plugins.clanwar.k4ae7ab6a3e": "❌ Kamu belum punya clan"
+  "plugins.clanwar.k4ae7ab6a3e": "❌ Kamu belum punya clan",
+  "plugins.clancreate.kfd632c621d": "{p0} *CLAN CREATED*\n\n*{p1}*\nLeader: @{p2}\nStatus: Open · 1/{p3} members\n\n_-Rp {p4}_\n\nInvite teman: *.claninvite @user*\nAtau share ID: *{p5}*",
+  "plugins.clancreate.k533e560212": "❌ Koin tidak cukup\n\nButuh: *Rp {p0}*\nPunya: *Rp {p1}*",
+  "plugins.clancreate.k7e78a0fb6a": "⚔️ *CREATE CLAN*\n\nBuat clan dan kumpulkan member!\n\nBiaya: *Rp {p0}*\nMax nama: *{p1} karakter*\n\nContoh: *.clancreate DragonSlayer*",
+  "plugins.claninfo.kec8708d45c": "{p0} *{p1}*\n{p2} · Level {p3}\n\nEXP  {p4}\n\n┌ 👑 Leader · @{p5}\n├ 👥 Members · {p6}/{p7}\n├ 🔓 Status · {p8}\n└ 📅 Dibuat · {p9}\n\n⚔️ *War Stats*\n{p10}W · {p11}L · {p12}% WR\n\n_{p13}_\n\nID: `{p14}`",
+  "plugins.claninvite.ke46fdf4d05": "{p0} *INVITED!*\n\n@{p1} bergabung ke *{p2}*\nMembers: {p3}/{p4}",
+  "plugins.claninvite.kfbfa275175": "❌ Clan sudah penuh ({p0}/{p1})",
+  "plugins.clanjoin.k3c079f2dfe": "{p0} *WELCOME!*\n\n@{p1} bergabung ke *{p2}*\n\nLeader: @{p3}\nMembers: {p4}/{p5}\n\nLihat info: *.claninfo*",
+  "plugins.clankick.kb60a8e2dcd": "{p0} *KICKED*\n\n@{p1} dikeluarkan dari *{p2}*\nSisa members: {p3}/{p4}",
+  "plugins.clanleaderboard.kea278a9861": "{p0} {p1} *{p2}*\n   {p3} Lv.{p4} · {p5}W/{p6}L ({p7}%) · 👥 {p8}\n\n",
+  "plugins.clanleaderboard.k633ce385ff": "Total *{p0}* clan terdaftar",
+  "plugins.clanleaderboard.k525d07491f": "🏰 *CLAN LEADERBOARD*\n\n",
+  "plugins.clanwar.k771598fb88": "\n\n⚠️ {p0} member tidak dapat diberi hadiah: baris store-nya tidak terbaca dari `Ctx`.",
+  "plugins.clanwar.k8b9c15ab35": "+Rp {p0} · +{p1} EXP · +{p2} Energi\n",
+  "plugins.clanwar.k1428ba148e": "😔 Konsolasi per member:\n",
+  "plugins.clanwar.k761ce75f6b": "🎁 Reward per member:\n",
+  "plugins.clanwar.k9cebced7d4": "⚔️ *WAR RESULT*\n\n{p0} *{p1}*  vs  *{p2}* {p3}\n💪 {p4}  vs  {p5}\n{p6}\n\n{p7} *{p8} WINS!*\n\n",
+  "plugins.clanwar.k59f5cb7483": "⚔️ *CLAN WAR*\n\nTantang clan lain untuk berperang!\n\nContoh: *.clanwar clan_123456*\nCek ID: *.clanleaderboard*\n\nSyarat: Minimal 3 member per clan\nCooldown: 1 jam"
 }

@@ -25,10 +25,12 @@ pub(crate) const NORMALISASI_GAGAL: &str =
 /// . `command` sudah dirangkai jadi
 /// `` `${prefix}sfiledl` `` oleh pemanggil.
 pub(crate) fn api_key_belum_diset(command: &str, env_name: &str) -> String {
-    format!(
-        "❌ *API Key belum diset!*\n\n\
-         > Command `{command}` butuh `{env_name}` di `.env`\n\
-         > Saat ini belum ada, jadi tidak bisa dipanggil."
+    crate::common::i18n_tr_fill(
+        "plugins.sfiledl.k5d2ed65a55",
+        &[
+            ("p0", &format!("{}", command)),
+            ("p1", &format!("{}", env_name)),
+        ],
     )
 }
 

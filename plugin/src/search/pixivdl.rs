@@ -8,7 +8,7 @@ const REFERER: &str = "https://www.pixiv.net/";
 
 /// Guard id kosong.
 pub(crate) fn butuh_id() -> String {
-    "❌ Pilih artwork lewat `.pixiv <query>` dulu.".to_string()
+    crate::common::i18n_tr("plugins.pixivdl.k7f6a69d7a0")
 }
 
 /// Endpoint detail ilust.

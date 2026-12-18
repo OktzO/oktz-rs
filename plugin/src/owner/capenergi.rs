@@ -5,18 +5,13 @@ use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use crate::common::parse_int;
 
 fn help(prefix: &str) -> String {
-    format!(
-        "⚙️ *SISTEM CAP ENERGI*\n\n\
-         Sistem untuk mengubah secara dinamis jumlah energi yang dipotong untuk banyak fitur sekaligus.\n\n\
-         *PENGGUNAAN:*\n\
-         - *{p}capenergi <nama_fitur1> <nama_fitur2> ... <jumlah>*\n\n\
-         *CONTOH PENGGUNAAN:*\n\
-         - *{p}capenergi hd jpm 5* (Fitur HD & JPM memotong 5 energi)\n\
-         - *{p}capenergi hd 0* (Fitur HD menjadi gratis energi)\n\n\
-         *PENJELASAN:*\n\
-         1. Masukkan satu atau banyak nama fitur yang ingin diubah.\n\
-         2. Di akhiran (kata terakhir) harus berupa ANGKA (jumlah potongan energi).",
-        p = prefix
+    crate::common::i18n_tr_fill(
+        "plugins.capenergi.k31b5fa6522",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 

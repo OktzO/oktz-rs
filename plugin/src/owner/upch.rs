@@ -4,11 +4,9 @@ use oktz_plugin_api::{Ctx, Reply, plugin};
 
 /// Teks bantuan.
 pub(crate) fn bantuan(prefix: &str) -> String {
-    format!(
-        "📤 *UPLOAD SALURAN*\n\n\
-         Kirim/reply media dengan caption:\n  \
-         `{prefix}upch 12xxx@newsletter <teks opsional>`\n\n\
-         *Support:*\n  🖼️ Gambar\n  🎥 Video\n  🎵 Audio/VN\n  📝 Teks (tanpa media)"
+    crate::common::i18n_tr_fill(
+        "plugins.upch.kb94b5464fa",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

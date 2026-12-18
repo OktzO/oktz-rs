@@ -46,11 +46,13 @@ fn label_media(jenis: &str) -> &'static str {
 
 /// Teks bantuan.
 fn bantuan(prefix: &str) -> String {
-    format!(
-        "⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*\n\n\
-         > `{prefix}swgc teks` - Story teks\n\
-         > Reply gambar/video/audio + `{prefix}swgc`\n\
-         > Kirim gambar/video + caption `{prefix}swgc`"
+    crate::common::i18n_tr_fill(
+        "plugins.swgc.k9e9ce0af19",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 
@@ -85,7 +87,7 @@ pub fn swgc(ctx: Ctx) -> Reply {
             .metadata_grup(&target_group_id)
             .ok()
             .and_then(|m| m.get("subject").and_then(Value::as_str).map(str::to_string))
-            .unwrap_or_else(|| "Grup".to_string());
+            .unwrap_or_else(|| crate::common::i18n_tr("plugins.swgc.k281f441c7f"));
 
         let _ = ctx.berkas().hapus(
             pending

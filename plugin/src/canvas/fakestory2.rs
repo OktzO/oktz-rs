@@ -6,11 +6,12 @@ use super::fakestory::{gagal, get_avatar, is_image, username_args};
 
 /// Kartu saat pesan bukan gambar.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "📷 *ꜰᴀᴋᴇ sᴛᴏʀʏ 2*\n\n\
-         > Reply gambar!\n\n\
-         > Format: `{prefix}fakestory2 <nama>`\n\
-         > Contoh: `{prefix}fakestory2 Misaki`"
+    crate::common::i18n_tr_fill(
+        "plugins.fakestory2.keb5d8ff845",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

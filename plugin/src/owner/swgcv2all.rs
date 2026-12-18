@@ -9,13 +9,12 @@ use oktz_plugin_api::{Ctx, Reply, plugin};
 
 /// Teks bantuan.
 fn bantuan(prefix: &str) -> String {
-    format!(
-        "👋 *sᴡɢᴄᴠ2 ᴀʟʠ ɢʟᴏʙᴀʟ*\n\n\
-         > Kirim pesan *Status Grup V2* ke SEMUA grup sekaligus.\n\n\
-         ╭┈┈⬡「 📋 *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ* 」\n\
-         ┃ {prefix}swgcv2all Halo semua!\n\
-         ┃ atau reply gambar/video dengan caption {prefix}swgcv2all\n\
-         ╰┈┈┈┈┈┈┈┈⬡"
+    crate::common::i18n_tr_fill(
+        "plugins.swgcv2all.k0eeea79b70",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 
@@ -110,14 +109,13 @@ pub fn swgcv2all(ctx: Ctx) -> Reply {
 
 /// Ringkasan hasil broadcast.
 fn ringkasan(total: usize, sukses: usize, gagal: usize) -> String {
-    format!(
-        "✅ *sᴡɢᴄᴠ2 ᴀʟʠ sᴇʟᴇsᴀɪ*\n\n\
-         ╭┈┈⬡「 📊 *ʀᴇsᴜʟᴛ* 」\n\
-         ┃ 🌐 Total Grup: *{total}*\n\
-         ┃ ✅ Sukses: *{sukses}*\n\
-         ┃ ❌ Gagal: *{gagal}*\n\
-         ╰┈┈┈┈┈┈┈┈⬡\n\n\
-         > Broadcast Status Grup V2 (Ring Pink) berhasil dikirim ke semua grup!"
+    crate::common::i18n_tr_fill(
+        "plugins.swgcv2all.kb1a0b2e9bf",
+        &[
+            ("p0", &format!("{}", total)),
+            ("p1", &format!("{}", sukses)),
+            ("p2", &format!("{}", gagal)),
+        ],
     )
 }
 

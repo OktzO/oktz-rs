@@ -173,7 +173,13 @@ pub(crate) fn caption(data: &DouyinData) -> String {
     } else {
         &data.platform
     };
-    format!("🎵 *{platform}*\n\n{}", data.title)
+    crate::common::i18n_tr_fill(
+        "plugins.douyindl.k8d257596da",
+        &[
+            ("p0", &format!("{}", platform)),
+            ("p1", &format!("{}", data.title)),
+        ],
+    )
 }
 
 #[plugin(
@@ -202,7 +208,7 @@ pub fn douyindl(ctx: Ctx) -> Reply {
     // `pindl`: input salah bukan kegagalan proses, jadi tidak layak memakai
     // centang ❌ yang di command ini dipakai untuk "tidak ada argumen".
     if !host_douyin(text) {
-        return Reply::text(BAD_HOST);
+        return Reply::text(crate::common::i18n_tr("plugins.douyindl.k51ec32f0d8"));
     }
 
     // mengurutkan semua backend lokal sebelum backend API.

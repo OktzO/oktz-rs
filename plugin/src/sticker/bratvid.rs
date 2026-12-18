@@ -61,19 +61,22 @@ where
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("gagal menjalankan ffmpeg: {e}"))?;
+        .map_err(|e| {
+            crate::common::i18n_tr_fill("plugins.bratvid.ka4b9851a05", &[("p0", &format!("{}", e))])
+        })?;
 
     let tulis = match child.stdin.take() {
-        Some(mut stdin) => isi(&mut stdin).map_err(|e| format!("gagal menulis frame: {e}")),
-        None => Err("stdin ffmpeg tidak tersedia".to_string()),
+        Some(mut stdin) => isi(&mut stdin).map_err(|e| {
+            crate::common::i18n_tr_fill("plugins.bratvid.k4049cd4a0c", &[("p0", &format!("{}", e))])
+        }),
+        None => Err(crate::common::i18n_tr("plugins.bratvid.kc7adb73164")),
     };
 
     let mulai = std::time::Instant::now();
     loop {
-        match child
-            .try_wait()
-            .map_err(|e| format!("gagal menunggu ffmpeg: {e}"))?
-        {
+        match child.try_wait().map_err(|e| {
+            crate::common::i18n_tr_fill("plugins.bratvid.k9dbc930355", &[("p0", &format!("{}", e))])
+        })? {
             Some(_) => break,
             None if mulai.elapsed() > Duration::from_secs(120) => {
                 let _ = child.kill();
@@ -83,9 +86,9 @@ where
             None => std::thread::sleep(Duration::from_millis(25)),
         }
     }
-    let keluaran = child
-        .wait_with_output()
-        .map_err(|e| format!("gagal menunggu ffmpeg: {e}"))?;
+    let keluaran = child.wait_with_output().map_err(|e| {
+        crate::common::i18n_tr_fill("plugins.bratvid.k9dbc930355", &[("p0", &format!("{}", e))])
+    })?;
     if let Err(e) = tulis {
         let _ = std::fs::remove_file(&keluar);
         return Err(e);
@@ -94,7 +97,9 @@ where
         let _ = std::fs::remove_file(&keluar);
         return Err(String::from_utf8_lossy(&keluaran.stderr).to_string());
     }
-    let hasil = std::fs::read(&keluar).map_err(|e| format!("gagal baca mp4: {e}"));
+    let hasil = std::fs::read(&keluar).map_err(|e| {
+        crate::common::i18n_tr_fill("plugins.bratvid.kc032485e61", &[("p0", &format!("{}", e))])
+    });
     let _ = std::fs::remove_file(&keluar);
     hasil
 }

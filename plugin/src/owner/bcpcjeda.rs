@@ -26,15 +26,27 @@ pub(crate) fn parse_delay(input: &str) -> Option<i64> {
 pub(crate) fn format_delay(ms: i64) -> String {
     let n = ms as f64;
     if ms >= 86_400_000 {
-        return format!("{:.0} hari", n / 86_400_000.0);
+        return crate::common::i18n_tr_fill(
+            "plugins.bcpcjeda.kc297a19918",
+            &[("p0", &format!("{:.0}", n / 86_400_000.0))],
+        );
     }
     if ms >= 3_600_000 {
-        return format!("{:.0} jam", n / 3_600_000.0);
+        return crate::common::i18n_tr_fill(
+            "plugins.bcpcjeda.kc20db673df",
+            &[("p0", &format!("{:.0}", n / 3_600_000.0))],
+        );
     }
     if ms >= 60_000 {
-        return format!("{:.0} menit", n / 60_000.0);
+        return crate::common::i18n_tr_fill(
+            "plugins.bcpcjeda.k6a1af23d23",
+            &[("p0", &format!("{:.0}", n / 60_000.0))],
+        );
     }
-    format!("{:.0} detik", n / 1000.0)
+    crate::common::i18n_tr_fill(
+        "plugins.bcpcjeda.kad3e1c2fc3",
+        &[("p0", &format!("{:.0}", n / 1000.0))],
+    )
 }
 
 fn help(ctx: &Ctx, current: i64) -> String {
@@ -87,7 +99,7 @@ pub fn bcpcjeda(ctx: Ctx) -> Reply {
         // `!ms || ms < 1000` — `!ms` juga menangkap `0`, yang mustahil
         // `parseDelay` karena `\d+` minimal satu digit.
         Some(ms) if ms >= 1000 => ms,
-        _ => return Reply::text(BAD_FORMAT),
+        _ => return Reply::text(crate::common::i18n_tr("plugins.bcpcjeda.k1650855afd")),
     };
 
     Reply::text(ctx.tr_fill(

@@ -11,30 +11,17 @@ pub(crate) fn message(ctx: &Ctx) -> &str {
 
 /// Cabang tanpa teks — daftar placeholder `{user}`, `{group}`, dst.
 pub(crate) fn usage(prefix: &str) -> String {
-    format!(
-        "📝 *sᴇᴛ ᴡᴇʟᴄᴏᴍᴇ*\n\n\
-         ╭┈┈⬡「 📋 *ᴘʟᴀᴄᴇʜᴏʟᴅᴇʀ* 」\n\
-         ┃ ◦ `{{user}}` - Nama member\n\
-         ┃ ◦ `{{number}}` - Nomor member\n\
-         ┃ ◦ `{{group}}` - Nama grup\n\
-         ┃ ◦ `{{desc}}` - Deskripsi grup\n\
-         ┃ ◦ `{{count}}` - Jumlah member\n\
-         ┃ ◦ `{{owner}}` - Nama owner grup\n\
-         ┃ ◦ `{{date}}` - Tanggal (DD/MM/YYYY)\n\
-         ┃ ◦ `{{time}}` - Waktu (HH:mm WIB)\n\
-         ┃ ◦ `{{day}}` - Hari (Senin, Selasa, dll)\n\
-         ┃ ◦ `{{bot}}` - Nama bot\n\
-         ┃ ◦ `{{prefix}}` - Prefix bot\n\
-         ╰┈┈⬡\n\n\
-         `Contoh:`\n\
-         `{p}setwelcome Halo {{user}}! 👋`\n\
-         `Selamat datang di {{group}} pada {{day}}, {{date}}`",
-        p = prefix
+    crate::common::i18n_tr_fill(
+        "plugins.setwelcome.k629a0a3d87",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 
 pub(crate) fn confirm(prefix: &str, text: &str) -> String {
-    format!("✅ Welcome berhasil di set menjadi *{text}*\nMau reset? ketik {prefix}resetwelcome")
+    crate::common::i18n_tr_fill(
+        "plugins.setwelcome.k3176b0be5a",
+        &[("p0", &format!("{}", text)), ("p1", &format!("{}", prefix))],
+    )
 }
 
 #[plugin(

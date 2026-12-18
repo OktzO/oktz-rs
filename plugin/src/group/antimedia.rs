@@ -50,7 +50,7 @@ pub fn antimedia(ctx: Ctx) -> Reply {
     match action.as_str() {
         "on" => write(&ctx, ON, true).with_reaction("✅"),
         "off" => write(&ctx, OFF, false).with_reaction("❌"),
-        _ => Reply::text(BAD_ACTION),
+        _ => Reply::text(crate::common::i18n_tr("plugins.antimedia.kce78d1e019")),
     }
 }
 

@@ -5,16 +5,12 @@ use oktz_plugin_api::{Ctx, Reply, plugin};
 use crate::owner::capenergi::apply_cap;
 
 fn help(prefix: &str) -> String {
-    format!(
-        "💎 *SISTEM CAP PREMIUM*\n\n\
-         Sistem eksklusif untuk mengubah status akses banyak fitur sekaligus menjadi Premium.\n\n\
-         *PENGGUNAAN:*\n\
-         - *{p}capprem <nama_fitur1> <nama_fitur2> ...* — Bisa banyak sekaligus\n\n\
-         *CONTOH PENGGUNAAN:*\n\
-         - *{p}capprem hd jpm warn*\n\n\
-         *PENJELASAN:*\n\
-         Masukkan satu atau lebih nama fitur yang ingin dijadikan Premium. Pisahkan dengan spasi.",
-        p = prefix
+    crate::common::i18n_tr_fill(
+        "plugins.capprem.k1d37a48368",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

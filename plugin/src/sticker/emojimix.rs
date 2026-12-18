@@ -11,7 +11,10 @@ use serde_json::Value;
 
 /// Kartu pakai saat teks kosong.
 pub(crate) fn help(prefix: &str) -> String {
-    format!("🎭 *ᴇᴍᴏᴊɪ ᴍɪx*\n\n> Gabungkan 2 emoji menjadi 1\n\n`Contoh: {prefix}emojimix 😂🔥`")
+    crate::common::i18n_tr_fill(
+        "plugins.emojimix.k0dd3d4ae4c",
+        &[("p0", &format!("{}", prefix))],
+    )
 }
 
 /// Endpoint emoji mix Neoxr.

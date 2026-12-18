@@ -57,7 +57,7 @@ pub fn autodl(ctx: Ctx) -> Reply {
     match arg.as_str() {
         "on" => write(ON, true).with_reaction("✅"),
         "off" => write(OFF, false).with_reaction("❌"),
-        _ => Reply::text(BAD_ARG),
+        _ => Reply::text(crate::common::i18n_tr("plugins.autodl.kbbe2bdda60")),
     }
 }
 

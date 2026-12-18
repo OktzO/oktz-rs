@@ -12,7 +12,10 @@ use crate::tools::phisingataubukan::encode_uri_component;
 /// Kartu pakai; contoh memakai command `mcpe`, bukan
 /// `mcpedl`, persis seperti di versi awal.
 pub(crate) fn help(prefix: &str) -> String {
-    format!("🧱 *MCPEDL SEARCH*\n\n> Contoh:\n`{prefix}mcpe survival`")
+    crate::common::i18n_tr_fill(
+        "plugins.mcpedl.k499619dc59",
+        &[("p0", &format!("{}", prefix))],
+    )
 }
 
 /// Teks literal.
@@ -81,26 +84,40 @@ pub(crate) fn take_items(data: &Value) -> Vec<Value> {
 
 /// Caption hasil sudah di-`trim()` seperti di versi awal.
 pub(crate) fn caption(items: &[Value], data: &Value, query: &str) -> String {
-    let mut txt = String::from("🧱 *MCPEDL SEARCH*\n\n");
-    txt.push_str(&format!(
-        "🔎 *Query:* {}\n",
-        or_truthy(data.get("query"), query)
+    let mut txt = crate::common::i18n_tr("plugins.mcpedl.k4c5ca2b203");
+    txt.push_str(&crate::common::i18n_tr_fill(
+        "plugins.mcpedl.k3e6a6c8337",
+        &[("p0", &format!("{}", or_truthy(data.get("query"), query)))],
     ));
-    txt.push_str(&format!(
-        "📦 *Total:* {}\n",
-        or_truthy(data.get("total"), &items.len().to_string())
+    txt.push_str(&crate::common::i18n_tr_fill(
+        "plugins.mcpedl.k2fb2f8174f",
+        &[(
+            "p0",
+            &format!("{}", or_truthy(data.get("total"), &items.len().to_string())),
+        )],
     ));
-    txt.push_str(&format!(
-        "🌐 *Source:* {}\n\n",
-        or_truthy(data.get("source"), "mcpedl.org")
+    txt.push_str(&crate::common::i18n_tr_fill(
+        "plugins.mcpedl.k52d0568194",
+        &[(
+            "p0",
+            &format!("{}", or_truthy(data.get("source"), "mcpedl.org")),
+        )],
     ));
     for (i, item) in items.iter().enumerate() {
-        txt.push_str(&format!(
-            "*{}.* {}\n   ├ ⭐ Rating: {}\n   ├ {}\n\n",
-            i + 1,
-            trim_text(item.get("title").and_then(Value::as_str), 60),
-            or_truthy(item.get("rating"), "-"),
-            interp(item.get("link"))
+        txt.push_str(&crate::common::i18n_tr_fill(
+            "plugins.mcpedl.kb11ae8cbbd",
+            &[
+                ("p0", &format!("{}", i + 1)),
+                (
+                    "p1",
+                    &format!(
+                        "{}",
+                        trim_text(item.get("title").and_then(Value::as_str), 60)
+                    ),
+                ),
+                ("p2", &format!("{}", or_truthy(item.get("rating"), "-"))),
+                ("p3", &format!("{}", interp(item.get("link")))),
+            ],
         ));
     }
     txt.trim().to_string()

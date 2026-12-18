@@ -30,12 +30,12 @@ pub(crate) fn api_url(url: &str) -> String {
 
 /// Kartu saat URL bukan `neoxr.eu`.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "🎬 *ꜰɪʟᴍ ᴅᴇᴛᴀɪʟ*\n\n\
-         > Ambil detail film dari URL\n\n\
-         *Format:*\n\
-         > `{prefix}filmget <url>`\n\n\
-         > Gunakan `{prefix}film <judul>` untuk cari film dulu"
+    crate::common::i18n_tr_fill(
+        "plugins.filmget.k3bc0079dc2",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 
@@ -87,11 +87,11 @@ pub(crate) fn format_text(film: &Value, streams: &[Value], downloads: &[Value]) 
     }
     text.push_str("╰┈┈┈┈┈┈┈┈⬡\n\n");
 
-    text.push_str("📝 *Synopsis:*\n");
+    text.push_str(&crate::common::i18n_tr("plugins.filmget.kebe5ca655b"));
     text.push_str(&format!("> {}\n\n", dash(film.get("synopsis"), "-")));
 
     if !streams.is_empty() {
-        text.push_str("▶️ *Streaming:*\n");
+        text.push_str(&crate::common::i18n_tr("plugins.filmget.kc66d8c89de"));
         for (i, s) in streams.iter().enumerate() {
             text.push_str(&format!("> {}. {}\n", i + 1, interp(s.get("server"))));
         }
@@ -99,7 +99,7 @@ pub(crate) fn format_text(film: &Value, streams: &[Value], downloads: &[Value]) 
     }
 
     if !downloads.is_empty() {
-        text.push_str("📥 *Download:*\n");
+        text.push_str(&crate::common::i18n_tr("plugins.filmget.k9873882038"));
         for (i, d) in downloads.iter().enumerate() {
             text.push_str(&format!("> {}. {}\n", i + 1, interp(d.get("provider"))));
         }

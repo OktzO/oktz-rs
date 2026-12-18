@@ -71,11 +71,14 @@ pub(crate) fn empty() -> &'static str {
 }
 
 pub(crate) fn board(rows: &[String], total: usize) -> String {
-    let mut txt = String::from("🏰 *CLAN LEADERBOARD*\n\n");
+    let mut txt = crate::common::i18n_tr("plugins.clanleaderboard.k525d07491f");
     for line in rows {
         txt.push_str(line);
     }
-    txt.push_str(&format!("Total *{total}* clan terdaftar"));
+    txt.push_str(&crate::common::i18n_tr_fill(
+        "plugins.clanleaderboard.k633ce385ff",
+        &[("p0", &format!("{}", total))],
+    ));
     txt
 }
 
@@ -83,17 +86,19 @@ pub(crate) fn row(index: usize, clan: &Value) -> String {
     let wins = field_num(clan, "wins") as i64;
     let losses = field_num(clan, "losses") as i64;
     let level = level_of(clan);
-    format!(
-        "{} {} *{}*\n   {} Lv.{} · {}W/{}L ({}%) · 👥 {}\n\n",
-        medal(index),
-        emblem(clan),
-        field_str(clan, "name"),
-        rank_emoji(level),
-        level,
-        wins,
-        losses,
-        win_rate0(wins, losses),
-        members(clan).len(),
+    crate::common::i18n_tr_fill(
+        "plugins.clanleaderboard.kea278a9861",
+        &[
+            ("p0", &format!("{}", medal(index))),
+            ("p1", &format!("{}", emblem(clan))),
+            ("p2", &format!("{}", field_str(clan, "name"))),
+            ("p3", &format!("{}", rank_emoji(level))),
+            ("p4", &format!("{}", level)),
+            ("p5", &format!("{}", wins)),
+            ("p6", &format!("{}", losses)),
+            ("p7", &format!("{}", win_rate0(wins, losses))),
+            ("p8", &format!("{}", members(clan).len())),
+        ],
     )
 }
 

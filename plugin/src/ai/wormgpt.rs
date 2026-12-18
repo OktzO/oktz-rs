@@ -13,10 +13,9 @@ const ENDPOINT: &str = "https://api.nexray.eu.cc/ai/chatgpt";
 
 ///
 fn help(prefix: &str) -> String {
-    format!(
-        "🐛 *ᴡᴏʀᴍ ɢᴘᴛ*\n\n\
-         > Masukkan pertanyaan\n\n\
-         `Contoh: {prefix}wormgpt perkenalkan dirimu`"
+    crate::common::i18n_tr_fill(
+        "plugins.wormgpt.k74a086fa8f",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

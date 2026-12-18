@@ -5,35 +5,39 @@ use serde_json::Value;
 
 use crate::common::{js_truthy, render_probe};
 
+#[cfg(test)]
 pub(crate) const HELP: &str = "🔍 *PENGECEKAN AKSES FITUR*\n\nSistem untuk mengetahui detail informasi persyaratan akses sebuah fitur atau beberapa fitur sekaligus.\n\n*PENGGUNAAN:*\n- *.whatrolethis <nama_fitur1> <nama_fitur2> ...*\n\n*CONTOH PENGGUNAAN:*\n- *.whatrolethis hd jpm warn*\n\n*PENJELASAN:*\nMasukkan perintah beserta satu atau banyak nama fitur yang ingin kamu cek. Pisahkan dengan spasi.";
 
+#[cfg(test)]
 pub(crate) const HEADER: &str = "🔍 *DETAIL AKSES FITUR*\n\n";
 
 /// Baris syarat akses, urutan `if`. Kosong =
 /// semua orang. `premium` = hasil resolusi `db.setting('capprem')` terhadap
 /// `pluginConfig.isPremium`, bukan `m.is_premium` mentah.
-pub(crate) fn roles_of(m: &PluginMeta, premium: bool) -> Vec<&'static str> {
+pub(crate) fn roles_of(m: &PluginMeta, premium: bool) -> Vec<String> {
     let mut roles = Vec::new();
     if m.is_owner {
-        roles.push("Owner Only 👑");
+        roles.push(crate::common::i18n_tr("plugins.whatrolethis.role_owner"));
     }
     if m.is_admin {
-        roles.push("Admin Grup 👮");
+        roles.push(crate::common::i18n_tr("plugins.whatrolethis.role_admin"));
     }
     if m.is_bot_admin {
-        roles.push("Bot Admin 🤖");
+        roles.push(crate::common::i18n_tr(
+            "plugins.whatrolethis.role_bot_admin",
+        ));
     }
     if m.is_group {
-        roles.push("Grup Only 👥");
+        roles.push(crate::common::i18n_tr("plugins.whatrolethis.role_group"));
     }
     if m.is_private {
-        roles.push("Private Chat 📱");
+        roles.push(crate::common::i18n_tr("plugins.whatrolethis.role_private"));
     }
     if premium {
-        roles.push("Premium 💎");
+        roles.push(crate::common::i18n_tr("plugins.whatrolethis.role_premium"));
     }
     if roles.is_empty() {
-        roles.push("Free / Semua Orang 🆓");
+        roles.push(crate::common::i18n_tr("plugins.whatrolethis.role_free"));
     }
     roles
 }
@@ -45,7 +49,13 @@ pub(crate) fn render_one(meta: &PluginMeta, premium: bool) -> String {
         .map(|r| format!("  - {r}"))
         .collect::<Vec<_>>()
         .join("\n");
-    format!("✅ *{}*\n{list}\n\n", meta.name)
+    crate::common::i18n_tr_fill(
+        "plugins.whatrolethis.kef52ac3d4b",
+        &[
+            ("p0", &format!("{}", meta.name)),
+            ("p1", &format!("{}", list)),
+        ],
+    )
 }
 
 #[plugin(
@@ -62,10 +72,11 @@ pub(crate) fn render_one(meta: &PluginMeta, premium: bool) -> String {
 )]
 pub fn whatrolethis(ctx: Ctx) -> Reply {
     if ctx.args.is_empty() {
-        return Reply::text(HELP);
+        return Reply::text(crate::common::i18n_tr("plugins.whatrolethis.help"));
     }
     let overrides = ctx.setting("capprem").and_then(Value::as_object);
-    let body = render_probe(&ctx, HEADER, &ctx.args, |name| {
+    let header = crate::common::i18n_tr("plugins.whatrolethis.header");
+    let body = render_probe(&ctx, &header, &ctx.args, |name| {
         match oktz_plugin_api::find(name) {
             Some(p) => {
                 // `overrides[name] !== undefined ? overrides[name]: isPremium`
@@ -115,7 +126,7 @@ mod tests {
     }
 
     /// Roles dari `pluginConfig` apa adanya — tanpa `capprem`.
-    fn roles_of_meta(name: &str) -> Vec<&'static str> {
+    fn roles_of_meta(name: &str) -> Vec<String> {
         let m = meta_of(name);
         roles_of(&m, m.is_premium)
     }

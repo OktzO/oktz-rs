@@ -399,12 +399,15 @@ fn upload_image(http: &dyn HttpGet, buffer: &[u8]) -> Result<String, String> {
     for (nama, jalankan) in providers {
         match jalankan(http, buffer) {
             Ok(url) => return Ok(url),
-            Err(pesan) => kegagalan.push(format!("{nama}: {pesan}")),
+            Err(pesan) => kegagalan.push(crate::common::i18n_tr_fill(
+                "plugins.toghibli.k378718c822",
+                &[("p0", &format!("{}", nama)), ("p1", &format!("{}", pesan))],
+            )),
         }
     }
-    Err(format!(
-        "Upload gagal di semua host — {}",
-        kegagalan.join(" | ")
+    Err(crate::common::i18n_tr_fill(
+        "plugins.toghibli.k7728a7444e",
+        &[("p0", &format!("{}", kegagalan.join(" | ")))],
     ))
 }
 

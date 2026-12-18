@@ -14,7 +14,7 @@ use serde_json::Value;
 fn nama_utama(ctx: &Ctx) -> String {
     let nama = &ctx.config().owner.name;
     if nama.is_empty() {
-        "Owner".to_string()
+        crate::common::i18n_tr("plugins.ganti-namaowner.k89ff31225c")
     } else {
         nama.clone()
     }
@@ -66,7 +66,7 @@ fn nama_owner(ctx: &Ctx, nomor: &str) -> String {
     {
         return nama_utama(ctx);
     }
-    "Owner".to_string()
+    crate::common::i18n_tr("plugins.ganti-namaowner.k89ff31225c")
 }
 
 /// `if (!input[0]) {... }`.

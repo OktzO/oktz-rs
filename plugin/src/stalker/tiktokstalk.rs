@@ -11,8 +11,9 @@ use crate::tools::phisingataubukan::encode_uri_component;
 
 /// Kartu pakai; username sudah dibuang `@` pertama.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "🎵 *ᴛɪᴋᴛᴏᴋ sᴛᴀʟᴋ*\n\n> Masukkan username TikTok\n\n`Contoh: {prefix}tiktokstalk mrbeast`"
+    crate::common::i18n_tr_fill(
+        "plugins.tiktokstalk.k62c27df7d7",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 
@@ -91,18 +92,23 @@ fn json_kosong() -> Value {
 /// Caption. Empat angka melewati `shortNum`; dua
 /// flag terner jadi `Ya` atau `Tidak`.
 pub(crate) fn caption(p: &Profil) -> String {
-    format!(
-        "🎵 *ᴛɪᴋᴛᴏᴋ sᴛᴀʟᴋ*\n\n👤 *Username:* @{u}\n📛 *Nama:* {n}\n✅ *Verified:* {v}\n🔒 *Private:* {p}\n\n👥 *Followers:* {f}\n👤 *Following:* {g}\n❤️ *Likes:* {l}\n🎬 *Videos:* {v2}\n\n📝 *Bio:*\n{b}\n\n🔗 {link}",
-        u = p.username,
-        n = or_dash(&p.name),
-        v = if p.verified { "Ya" } else { "Tidak" },
-        p = if p.private { "Ya" } else { "Tidak" },
-        f = short_num(&p.followers),
-        g = short_num(&p.following),
-        l = short_num(&p.likes),
-        v2 = short_num(&p.videos),
-        b = or_dash(&p.bio),
-        link = js_str(&p.link),
+    crate::common::i18n_tr_fill(
+        "plugins.tiktokstalk.kf4e901e0db",
+        &[
+            ("p0", &format!("{}", p.username)),
+            ("p1", &format!("{}", or_dash(&p.name))),
+            (
+                "p2",
+                &format!("{}", if p.verified { "Ya" } else { "Tidak" }),
+            ),
+            ("p3", &format!("{}", if p.private { "Ya" } else { "Tidak" })),
+            ("p4", &format!("{}", short_num(&p.followers))),
+            ("p5", &format!("{}", short_num(&p.following))),
+            ("p6", &format!("{}", short_num(&p.likes))),
+            ("p7", &format!("{}", short_num(&p.videos))),
+            ("p8", &format!("{}", or_dash(&p.bio))),
+            ("p9", &format!("{}", js_str(&p.link))),
+        ],
     )
 }
 

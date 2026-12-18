@@ -287,7 +287,10 @@ fn reply(ctx: &Ctx, mulai: Instant) -> Reply {
     ]);
     t = t.with_table_row(["Network".to_string(), antarmuka_jaringan()]);
     t = t.with_table_row(["Users".to_string(), users.to_string()]);
-    t = t.with_table_row(["Premium".to_string(), premium.to_string()]);
+    t = t.with_table_row([
+        crate::common::i18n_tr("plugins.ping2.k6c2f2888c5"),
+        premium.to_string(),
+    ]);
     t = t.with_table_row(["Groups".to_string(), groups.to_string()]);
     t = t.with_table_row(["Uptime Bot".to_string(), fmt_up(ctx.uptime_secs as f64)]);
     t = t.with_table_row(["Uptime Server".to_string(), fmt_up(baca_uptime_server())]);

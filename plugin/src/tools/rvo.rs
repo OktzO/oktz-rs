@@ -3,10 +3,7 @@
 use oktz_plugin_api::{Ctx, MediaOrigin, QuotedKind, Reply, plugin};
 
 fn no_quote(prefix: &str) -> String {
-    format!(
-        "Reply pesan sekali lihat (view once) untuk membukanya.\n\n\
-         `Contoh: {prefix}rvo` (reply pesan view once)"
-    )
+    crate::common::i18n_tr_fill("plugins.rvo.kc71e02efe4", &[("p0", &format!("{}", prefix))])
 }
 
 fn not_view_once() -> &'static str {
@@ -14,7 +11,7 @@ fn not_view_once() -> &'static str {
 }
 
 fn gagal_buka(msg: &str) -> String {
-    format!("❌ *Gagal Membuka View Once*\n\n> {msg}")
+    crate::common::i18n_tr_fill("plugins.rvo.kf969f42b48", &[("p0", &format!("{}", msg))])
 }
 
 /// Pesan untuk galat unduh yang mengindikasikan media tak bisa diakses.
@@ -58,7 +55,10 @@ fn caption_of(quoted_text: &str) -> String {
     if quoted_text.is_empty() {
         String::new()
     } else {
-        format!("`Pesan :`\n> {quoted_text}")
+        crate::common::i18n_tr_fill(
+            "plugins.rvo.k504984cf09",
+            &[("p0", &format!("{}", quoted_text))],
+        )
     }
 }
 
@@ -130,7 +130,7 @@ pub fn rvo(ctx: Ctx) -> Reply {
                         format!("rvo_{}.{ext}", timestamp_now()),
                     )
                     .with_caption(if caption.is_empty() {
-                        "📎 View once media".to_string()
+                        crate::common::i18n_tr("plugins.rvo.k21f27596c0")
                     } else {
                         caption
                     })

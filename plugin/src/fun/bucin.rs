@@ -393,7 +393,7 @@ pub fn bucin(_ctx: Ctx) -> Reply {
     // versi awal: `if (!quote) { await m.reply('❌ Data tidak tersedia!'); return }`
     match random_item(&BUCIN) {
         Some(quote) => Reply::text(format!("```\"{quote}\"```\n\n")),
-        None => Reply::text("❌ Data tidak tersedia!"),
+        None => Reply::text(crate::common::i18n_tr("plugins.bucin.k1173164e95")),
     }
 }
 

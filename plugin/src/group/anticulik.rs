@@ -14,25 +14,24 @@ fn mode_on(ctx: &Ctx) -> bool {
 }
 
 fn status_text(prefix: &str, on: bool) -> String {
-    format!(
-        "🛡️ *Anti Culik*\n\n\
-         Bot akan otomatis keluar dari grup jika ditambah oleh orang yang tidak dikenal tanpa izin.\n\n\
-         *STATUS:*\n\
-         > Mode: *{mode}*\n\n\
-         *PENGGUNAAN:*\n\
-         > *{prefix}anticulik on* — Aktifkan\n\
-         > *{prefix}anticulik off* — Nonaktifkan\n\n\
-         _Jika aktif, bot hanya bisa join via *{prefix}join* atau ditambah oleh owner_",
-        mode = if on { "Aktif ✅" } else { "Nonaktif ❌" },
+    crate::common::i18n_tr_fill(
+        "plugins.anticulik.k0c1a76c2db",
+        &[
+            (
+                "p0",
+                &format!("{}", if on { "Aktif ✅" } else { "Nonaktif ❌" }),
+            ),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+            ("p3", &format!("{}", prefix)),
+        ],
     )
 }
 
 fn active_text(prefix: &str) -> String {
-    format!(
-        "🛡️ *Anti Culik Aktif*\n\n\
-         > Bot akan keluar otomatis jika ditambah tanpa izin\n\
-         > Satu-satunya cara bot bisa join: *{prefix}join* oleh owner\n\n\
-         _Member yang menambah bot akan diberi peringatan_"
+    crate::common::i18n_tr_fill(
+        "plugins.anticulik.k461eee6d74",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 
@@ -44,8 +43,12 @@ fn inactive_text() -> String {
 }
 
 fn invalid_text(prefix: &str) -> String {
-    format!(
-        "❌ *Opsi Tidak Valid*\n\n> Gunakan *{prefix}anticulik on* atau *{prefix}anticulik off*"
+    crate::common::i18n_tr_fill(
+        "plugins.anticulik.k072d19d9b4",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

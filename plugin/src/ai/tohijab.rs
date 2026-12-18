@@ -12,10 +12,9 @@ const EFEK: &str = "tohijab";
 
 /// Kartu pakai — memakai `${m.prefix}`.
 fn help(prefix: &str) -> String {
-    format!(
-        "🧕 *ʜɪᴊᴀʙ sᴛʏʟᴇ*\n\n\
-         > Kirim/reply gambar\n\n\
-         `{prefix}tohijab`"
+    crate::common::i18n_tr_fill(
+        "plugins.tohijab.kafdedfa074",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

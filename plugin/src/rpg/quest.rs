@@ -157,10 +157,10 @@ pub fn quest(ctx: Ctx) -> Reply {
     for (id, name, desc, target, money, exp_reward) in QUESTS {
         let status = match quest_of(user, id) {
             Some(entry) if crate::common::js_truthy(entry.get("claimed")) => {
-                "✅ Selesai".to_string()
+                crate::common::i18n_tr("plugins.quest.k4692b64d18")
             }
             Some(entry) if entry.get("progress").and_then(Value::as_i64).unwrap_or(0) >= target => {
-                "🎁 Siap Claim".to_string()
+                crate::common::i18n_tr("plugins.quest.k5cd0229e8d")
             }
             Some(entry) => ctx.tr_fill(
                 "plugins.quest.k4425f466b0",
@@ -175,7 +175,7 @@ pub fn quest(ctx: Ctx) -> Reply {
                     ("p1", &format!("{}", target)),
                 ],
             ),
-            None => "📜 Tersedia".to_string(),
+            None => crate::common::i18n_tr("plugins.quest.kdbceb5726e"),
         };
         txt += &ctx.tr_fill(
             "plugins.quest.kab0c0e6ebc",

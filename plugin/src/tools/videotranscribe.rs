@@ -69,7 +69,7 @@ fn clean_result(json: &Value) -> Result<(String, usize, String), String> {
 }
 
 pub(crate) fn usage(prefix: &str) -> String {
-    USAGE_TMPL.replace("{prefix}", prefix)
+    crate::common::i18n_tr("plugins.videotranscribe.k93d609c8d8").replace("{prefix}", prefix)
 }
 
 #[plugin(

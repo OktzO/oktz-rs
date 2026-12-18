@@ -4,9 +4,12 @@ use oktz_plugin_api::{Ctx, Reply, plugin};
 use serde_json::Value;
 
 pub(crate) fn usage(prefix: &str) -> String {
-    format!(
-        "⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴜɪ*\n\n> `{prefix}ipwho <ip>`\n\n> Contoh:\n> `{prefix}ipwho 8.8.8.8`",
-        prefix = prefix
+    crate::common::i18n_tr_fill(
+        "plugins.ipwho.k6c70db7867",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 
@@ -56,7 +59,7 @@ pub fn ipwho(ctx: Ctx) -> Reply {
         return Reply::text(usage(&ctx.prefix));
     }
     if !valid_ip(ip) {
-        return Reply::text(INVALID);
+        return Reply::text(crate::common::i18n_tr("plugins.ipwho.kdb0e30d3bf"));
     }
 
     let url = format!("https://ipwho.is/{ip}");

@@ -10,14 +10,12 @@ fn kunci_confess(target_jid: &str) -> String {
 
 /// Teks bantuan, memakai prefix yang sedang aktif.
 fn help_text(prefix: &str) -> String {
-    format!(
-        "💌 *LAYANAN MENFESS ANONIM* 💌\n\n\
-         Mau ngirim pesan rahasia ke gebetan atau teman tanpa ketahuan? Bisa banget kak!\n\n\
-         *Cara Pakai:*\n\
-         👉 `{prefix}confess nomor|pesan`\n\n\
-         *Contoh:*\n\
-         > `{prefix}confess 6281234567890|Hai kak, aku suka deh liat senyum kamu!`\n\n\
-         > 🤫 _Tenang aja, identitas kamu 100% aman dan dirahasiakan!_"
+    crate::common::i18n_tr_fill(
+        "plugins.confess.kfe11e94e5c",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

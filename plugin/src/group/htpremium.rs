@@ -17,12 +17,13 @@ use crate::common::roster_jids;
 pub(crate) const EMPTY: &str = "❌ *Pesan kosong*";
 
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "📢 *HIDETAG PREMIUM*\n\n\
-         • Reply pesan lalu ketik `{prefix}ht`\n\
-         • Atau ketik `{prefix}ht <custom tag> | <pesan>`\n\n\
-         • Contoh: `{prefix}ht everyone | hai semua`\n\n\
-         Support: teks, gambar, video, sticker, audio, dokumen"
+    crate::common::i18n_tr_fill(
+        "plugins.htpremium.k375b43c850",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 

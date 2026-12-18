@@ -4,10 +4,9 @@ use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 
 /// Teks bantuan.
 pub(crate) fn tanpa_sticker(prefix: &str) -> String {
-    format!(
-        "⭐ *sᴛɪᴄᴋᴇʀ ᴘʀᴇᴍɪᴜᴍ*\n\n\
-         > Reply sticker yang mau dijadikan premium!\n\n\
-         > Penggunaan: `{prefix}sprem`"
+    crate::common::i18n_tr_fill(
+        "plugins.sprem.k54d571735b",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

@@ -52,8 +52,13 @@ fn nomor(jid: &str) -> String {
 
 /// Satu vCard.
 fn vcard(nama: &str, nomor_peserta: &str) -> String {
-    format!(
-        "BEGIN:VCARD\nVERSION:3.0\nFN:{nama}\nTEL;type=CELL;type=VOICE;waid={nomor_peserta}:+{nomor_peserta}\nEND:VCARD"
+    crate::common::i18n_tr_fill(
+        "plugins.savekontak.kcba738a8dc",
+        &[
+            ("p0", &format!("{}", nama)),
+            ("p1", &format!("{}", nomor_peserta)),
+            ("p2", &format!("{}", nomor_peserta)),
+        ],
     )
 }
 
@@ -81,7 +86,7 @@ pub fn savekontak(ctx: Ctx) -> Reply {
         let base_name = {
             let joined = args[2..].join(" ");
             if joined.is_empty() {
-                "User".to_string()
+                crate::common::i18n_tr("plugins.savekontak.k9f8a2389a2")
             } else {
                 joined
             }
@@ -137,7 +142,7 @@ pub fn savekontak(ctx: Ctx) -> Reply {
     let base_name = {
         let joined = args.join(" ");
         if joined.is_empty() {
-            "User".to_string()
+            crate::common::i18n_tr("plugins.savekontak.k9f8a2389a2")
         } else {
             joined
         }

@@ -14,10 +14,9 @@ fn demote_target(ctx: &Ctx) -> Option<String> {
 
 ///
 fn no_target(prefix: &str) -> String {
-    format!(
-        "❌ *ᴛᴀʀɢᴇᴛ ᴛɪᴅᴀᴋ ᴅɪᴛᴇᴍᴜᴋᴀɴ*\n\n\
-         > Reply pesan user atau mention!\n\
-         > Contoh: `{prefix}demote @user`"
+    crate::common::i18n_tr_fill(
+        "plugins.demote.k8e298e88d4",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

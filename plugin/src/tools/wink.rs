@@ -9,9 +9,13 @@ use oktz_scraper::wink::{Rencana, plan_poll_budget, wink_enhance};
 
 const MAX_BYTES: u64 = 50 * 1024 * 1024;
 
+#[cfg(test)]
 const HELP: &str = "✨ *ᴡɪɴᴋ ᴍᴇᴅɪᴀ ᴇɴʜᴀɴᴄᴇʀ*\n\n> Bikin video atau gambar buram jadi *Ultra HD*!\n\n*Cara pakai:*\n> Kirim/reply video atau gambar lalu caption `.wink`\n\n⚠️ _Fitur Premium, proses video bisa 1-4 menit._";
+#[cfg(test)]
 const GAGAL_UNDUH: &str = "❌ *GAGAL*\n\nMedianya gagal diunduh, coba kirim ulang ya!";
+#[cfg(test)]
 const TERLALU_BESAR: &str = "❌ *FILE TERLALU BESAR*\n\nMaksimal *50MB*";
+#[cfg(test)]
 const GAGAL_PROSES: &str =
     "❌ *ᴡɪɴᴋ ᴇɴʜᴀɴᴄᴇ ɢᴀɢᴀʟ*\n\n> Media tidak bisa diproses sekarang. Coba lagi nanti ya.";
 
@@ -133,7 +137,7 @@ fn enhance_video(ctx: &Ctx, buffer: &[u8], rencana: &Rencana) -> Reply {
     match wink_enhance(&*ctx.http, buffer, Some("wink-video.mp4"), rencana) {
         Ok(url) => Reply::video(
             MediaSource::url(url),
-            "✨ *ᴡɪɴᴋ ᴇɴʜᴀɴᴄᴇ sᴇʟᴇsᴀɪ!*\n\n> Ini dia hasilnya, udah jadi *Ultra HD* kan? 😍",
+            crate::common::i18n_tr("plugins.wink.video_done"),
         )
         .with_reaction("✅"),
         Err(e) => {
@@ -145,7 +149,7 @@ fn enhance_video(ctx: &Ctx, buffer: &[u8], rencana: &Rencana) -> Reply {
             if let Some(lokal) = tingkatkan_lokal(buffer) {
                 return Reply::video(
                     MediaSource::bytes(lokal).with_mimetype("video/mp4"),
-                    "✨ *ᴇɴʜᴀɴᴄᴇ sᴇʟᴇsᴀɪ!*\n\n> Video sudah dinaikkan resolusinya. Kalau hasil AI sedang sibuk, versi lokal ini tetap bisa dipakai ya.",
+                    crate::common::i18n_tr("plugins.wink.video_local"),
                 )
                 .with_reaction("✅");
             }
@@ -168,18 +172,18 @@ fn enhance_gambar(ctx: &Ctx, buffer: &[u8]) -> Reply {
     if let Some((data, mime)) = hasil {
         return Reply::image(
             MediaSource::bytes(data).with_mimetype(mime),
-            "✨ *ᴇɴʜᴀɴᴄᴇ sᴇʟᴇsᴀɪ!*\n\n> Gambar sudah di-upscale dan dipertajam.",
+            crate::common::i18n_tr("plugins.wink.image_done"),
         )
         .with_reaction("✅");
     }
     if let Some(lokal) = tingkatkan_gambar_lokal(buffer) {
         return Reply::image(
             MediaSource::bytes(lokal).with_mimetype("image/jpeg"),
-            "✨ *ᴇɴʜᴀɴᴄᴇ sᴇʟᴇsᴀɪ!*\n\n> Gambar sudah dinaikkan resolusinya 2x.",
+            crate::common::i18n_tr("plugins.wink.image_local"),
         )
         .with_reaction("✅");
     }
-    Reply::text(GAGAL_PROSES).with_reaction("❌")
+    Reply::text(crate::common::i18n_tr("plugins.wink.gagal_proses")).with_reaction("❌")
 }
 
 #[plugin(
@@ -206,16 +210,17 @@ pub fn wink(ctx: Ctx) -> Reply {
 /// (tanpa jeda polling agar uji tidak menunggu menit-menitan).
 pub(crate) fn wink_dengan_rencana(ctx: Ctx, rencana: &Rencana) -> Reply {
     let Some((jenis, hasil_unduh)) = ambil_media(&ctx) else {
-        return Reply::text(HELP);
+        return Reply::text(crate::common::i18n_tr("plugins.wink.help"));
     };
     let Ok(buffer) = hasil_unduh else {
-        return Reply::text(GAGAL_UNDUH).with_reaction("❌");
+        return Reply::text(crate::common::i18n_tr("plugins.wink.gagal_unduh")).with_reaction("❌");
     };
     if buffer.len() as u64 > MAX_BYTES {
         let mb = (buffer.len() as f64) / 1024.0 / 1024.0;
-        return Reply::text(ctx.tr_fill(
+        let too_big = crate::common::i18n_tr("plugins.wink.terlalu_besar");
+        return Reply::text(crate::common::i18n_tr_fill(
             "plugins.wink.k0e4693c9c4",
-            &[("p0", TERLALU_BESAR), ("p1", &format!("{:.1}", mb))],
+            &[("p0", &too_big), ("p1", &format!("{:.1}", mb))],
         ))
         .with_reaction("❌");
     }

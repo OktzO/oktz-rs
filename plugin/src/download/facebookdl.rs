@@ -124,13 +124,16 @@ pub(crate) fn caption(data: &Facebook, media: &Media) -> String {
     } else {
         &media.quality.to_uppercase()
     };
-    let mut out = String::from("🎥 *FACEBOOK DOWNLOADER*\n\n");
-    out.push_str(&format!("*Judul:* {title}\n"));
+    let mut out = crate::common::i18n_tr("plugins.facebookdl.k5b8f942035");
+    out.push_str(&crate::common::i18n_tr_fill(
+        "plugins.facebookdl.k3f2d26055c",
+        &[("p0", &format!("{}", title))],
+    ));
     out.push_str(&format!("*Kualitas:* {quality}\n"));
     if !media.formatted_size.is_empty() {
         out.push_str(&format!("*Ukuran:* {}\n", media.formatted_size));
     }
-    out.push_str("\n_Catatan: Fitur ini tidak mensupport postingan foto._");
+    out.push_str(&crate::common::i18n_tr("plugins.facebookdl.k0b2ba004ca"));
     out
 }
 
@@ -169,7 +172,7 @@ pub fn facebookdl(ctx: Ctx) -> Reply {
     }
 
     if !is_facebook_url(url) {
-        return Reply::text(BAD_URL);
+        return Reply::text(crate::common::i18n_tr("plugins.facebookdl.k2cf5ea685c"));
     }
 
     let Some(data) = fetch(url, ctx.http.as_ref()) else {

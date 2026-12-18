@@ -6,11 +6,13 @@ use serde_json::Value;
 
 /// Teks bantuan.
 pub(crate) fn cara_pakai(prefix: &str) -> String {
-    format!(
-        "⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*\n\n\
-         > `{prefix}swgcv2 teks` - Story teks\n\
-         > Reply gambar/video/audio + `{prefix}swgcv2`\n\
-         > Kirim gambar/video + caption `{prefix}swgcv2`"
+    crate::common::i18n_tr_fill(
+        "plugins.swgcv2.k844084cfed",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 
@@ -23,22 +25,29 @@ pub(crate) const TANPA_PENDING: &str =
 
 /// Gagal posting.
 pub(crate) fn gagal_posting(pesan: &str) -> String {
-    format!("❌ *ᴇʀʀᴏʀ*\n\n> Gagal posting story V2.\n> _{pesan}_")
+    crate::common::i18n_tr_fill(
+        "plugins.swgcv2.k1f44af68f0",
+        &[("p0", &format!("{}", pesan))],
+    )
 }
 
 ///
 #[allow(dead_code)] // helper `relayMessage`; belum ada di `Ctx`
 pub(crate) fn berhasil(nama_grup: &str) -> String {
-    format!("✅ Berhasil up sw (V2) ke grup {nama_grup}")
+    crate::common::i18n_tr_fill(
+        "plugins.swgcv2.ke7beba37b6",
+        &[("p0", &format!("{}", nama_grup))],
+    )
 }
 
 /// Body kartu.
 pub(crate) fn body_kartu(jenis_media: &str, jumlah_grup: usize) -> String {
-    format!(
-        "📋 *ᴘɪʟɪʄ ɢʀᴜᴘ ᴜɴᴛᴜᴋ ᴘᴏsᴛ sᴛᴏʀʏ ᴠ2*\n\n\
-         > Media: *{jenis_media}*\n\
-         > Total Grup: *{jumlah_grup}*\n\n\
-         _Pilih grup dari daftar di bawah:_"
+    crate::common::i18n_tr_fill(
+        "plugins.swgcv2.k3ec63f99bd",
+        &[
+            ("p0", &format!("{}", jenis_media)),
+            ("p1", &format!("{}", jumlah_grup)),
+        ],
     )
 }
 

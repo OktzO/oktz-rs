@@ -42,7 +42,7 @@ fn status(droplet: &Value) -> String {
         .map(|v| crate::vps::js_str(Some(v)))
         .unwrap_or_else(|| "-".to_string());
     if s == "active" {
-        "🟢 Active".to_string()
+        crate::common::i18n_tr("plugins.cekvps.k3f77cd12aa")
     } else {
         format!("🔴 {s}")
     }
@@ -93,13 +93,25 @@ fn teks_detail(droplet: &Value) -> String {
     t.push_str(&format!("┃ 🌍 `ɪᴘᴠ6`: *{}*\n", ipv6(droplet)));
     t.push_str("╰───────────────\n\n");
     t.push_str("╭─「 🧠 *sᴘᴇᴄ* 」\n");
-    t.push_str(&format!("┃ 💾 `ʀᴀᴍ`: *{} MB*\n", s("memory")));
-    t.push_str(&format!("┃ ⚡ `ᴄᴘᴜ`: *{} vCPU*\n", s("vcpus")));
-    t.push_str(&format!("┃ 💿 `ᴅɪsᴋ`: *{} GB*\n", s("disk")));
+    t.push_str(&crate::common::i18n_tr_fill(
+        "plugins.cekvps.kb057ab9826",
+        &[("p0", &format!("{}", s("memory")))],
+    ));
+    t.push_str(&crate::common::i18n_tr_fill(
+        "plugins.cekvps.k4a25fe6674",
+        &[("p0", &format!("{}", s("vcpus")))],
+    ));
+    t.push_str(&crate::common::i18n_tr_fill(
+        "plugins.cekvps.ke5013adb78",
+        &[("p0", &format!("{}", s("disk")))],
+    ));
     t.push_str(&format!("┃ 🌏 `ʀᴇɢɪᴏɴ`: *{}*\n", region(droplet)));
     t.push_str(&format!("┃ 💻 `ᴏs`: *{} {}*\n", img, nama_img));
     t.push_str("╰───────────────\n\n");
-    t.push_str(&format!("> 📅 Created: {}", format_tanggal(&created)));
+    t.push_str(&crate::common::i18n_tr_fill(
+        "plugins.cekvps.k08e38c1051",
+        &[("p0", &format!("{}", format_tanggal(&created)))],
+    ));
     t
 }
 

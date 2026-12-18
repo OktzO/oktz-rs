@@ -39,14 +39,20 @@ fn search_wikipedia(
     http: &dyn oktz_plugin_api::HttpGet,
     query: &str,
 ) -> Result<SearchResult, String> {
-    let url = format!(
-        "{BASE}/w/api.php?action=query&list=search&srsearch={}&srlimit={}&format=json&origin=*",
-        encode_uri_component(query),
-        LIMIT
+    let url = crate::common::i18n_tr_fill(
+        "plugins.wikipedia.ke05b0eb00b",
+        &[
+            ("p0", &format!("{}", BASE)),
+            ("p1", &format!("{}", encode_uri_component(query))),
+            ("p2", &format!("{}", LIMIT)),
+        ],
     );
-    let res = http
-        .get(&url)
-        .map_err(|e| format!("Gagal mencari: {}", e.message))?;
+    let res = http.get(&url).map_err(|e| {
+        crate::common::i18n_tr_fill(
+            "plugins.wikipedia.ke8188a9e3d",
+            &[("p0", &format!("{}", e.message))],
+        )
+    })?;
     let data: Value = res.json().unwrap_or(Value::Null);
     let results = data
         .get("query")
@@ -61,9 +67,12 @@ fn search_wikipedia(
 fn get_full_article(http: &dyn oktz_plugin_api::HttpGet, title: &str) -> Result<Article, String> {
     let page_path = format!("/wiki/{}", encode_uri_component(&title.replace(' ', "_")));
     let page_url = format!("{BASE}{page_path}");
-    let res = http
-        .get(&page_url)
-        .map_err(|e| format!("Gagal mengambil artikel: {}", e.message))?;
+    let res = http.get(&page_url).map_err(|e| {
+        crate::common::i18n_tr_fill(
+            "plugins.wikipedia.k7c2c1a17aa",
+            &[("p0", &format!("{}", e.message))],
+        )
+    })?;
     let html = res.text();
     let cleaned = remove_unwanted(&html);
     // `cleanText($("#firstHeading").text()) || title`.

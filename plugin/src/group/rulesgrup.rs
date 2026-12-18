@@ -13,7 +13,7 @@ pub(crate) const DEFAULT_GROUP_RULES: &str = "📜 *ATURAN GRUP*\n\nSelamat data
 pub(crate) fn rules_text(ctx: &Ctx) -> String {
     match ctx.group_field("groupRules").and_then(|v| v.as_str()) {
         Some(s) if !s.is_empty() => s.to_string(),
-        _ => DEFAULT_GROUP_RULES.to_string(),
+        _ => crate::common::i18n_tr("plugins.rulesgrup.k5011cdb3de").to_string(),
     }
 }
 

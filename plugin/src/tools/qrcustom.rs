@@ -721,9 +721,15 @@ pub(crate) fn kartu_pakai(prefix: &str) -> String {
 ///
 pub(crate) fn caption_qr(data: &str) -> String {
     let potong: String = data.chars().take(50).collect();
-    format!(
-        "📱 *QR Code*\n> {potong}{}",
-        if data.chars().count() > 50 { "..." } else { "" }
+    crate::common::i18n_tr_fill(
+        "plugins.qrcustom.kf733d4548d",
+        &[
+            ("p0", &format!("{}", potong)),
+            (
+                "p1",
+                &format!("{}", if data.chars().count() > 50 { "..." } else { "" }),
+            ),
+        ],
     )
 }
 

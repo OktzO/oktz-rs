@@ -58,14 +58,20 @@ fn stringify(value: Option<&Value>) -> String {
 }
 
 pub(crate) fn render(result: &Value) -> String {
-    let mut info = String::from("🛡️ *HASIL SCAN URL* 🛡️\n\n");
-    info.push_str(&format!(
-        "🔗 *URL:* {}\n",
-        stringify(field(result, "scanned_url"))
+    let mut info = crate::common::i18n_tr("plugins.phisingataubukan.kffe1be97c5");
+    info.push_str(&crate::common::i18n_tr_fill(
+        "plugins.phisingataubukan.kbf0381af82",
+        &[(
+            "p0",
+            &format!("{}", stringify(field(result, "scanned_url"))),
+        )],
     ));
-    info.push_str(&format!(
-        "📊 *Status:* {}\n\n",
-        stringify(field(result, "status_description"))
+    info.push_str(&crate::common::i18n_tr_fill(
+        "plugins.phisingataubukan.k1a276337e2",
+        &[(
+            "p0",
+            &format!("{}", stringify(field(result, "status_description"))),
+        )],
     ));
     info.push_str("*DETAIL SCAN:*\n");
     for (label, key) in [

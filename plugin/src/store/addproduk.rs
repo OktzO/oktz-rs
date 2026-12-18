@@ -29,27 +29,16 @@ pub(crate) fn js_parse_int(s: &str) -> Option<i64> {
 
 /// Kartu pakai saat format salah.
 pub(crate) fn kartu_pakai(prefix: &str) -> String {
-    format!(
-        "➕ *TAMBAH PRODUK BARU*\n\n\
-         📋 Format:\n\
-         `{prefix}addproduk <nama>|<harga>|<tipe>|<stok>|<deskripsi>`\n\n\
-         📌 *Parameter:*\n\
-         • *nama* — Nama produk (min. 2 karakter)\n\
-         • *harga* — Harga dalam Rupiah (min. 1.000)\n\
-         • *tipe* — `digital` 🔑 atau `fisik` 📦 (opsional, default: digital)\n\
-         • *stok* — Jumlah stok atau `unlimited` (opsional, default: 999)\n\
-         • *deskripsi* — Deskripsi singkat (opsional)\n\n\
-         🔑 *Digital* = Produk berupa akun/key/data unik per item\n\
-         📦 *Fisik* = Produk berupa barang, stok berupa jumlah\n\n\
-         📝 *Contoh:*\n\
-         `{prefix}addproduk Spotify Premium|25000|digital|10|Akun Premium 1 Bulan`\n\
-         `{prefix}addproduk Baju Kaos|65000|fisik|8|Kaos Polos Cotton 30s`\n\
-         `{prefix}addproduk Netflix|35000|digital|unlimited|Sharing Account`\n\n\
-         🖼️ *Tips:*\n\
-         • Kirim gambar/video terlebih dahulu, lalu reply media tersebut dengan command di atas untuk menambahkan thumbnail 📸\n\
-         • Untuk produk *digital*, gunakan `{prefix}addstok` setelah produk dibuat untuk menambahkan data akun/key 🔑\n\
-         • Untuk produk *fisik*, stok otomatis diatur dari angka yang dimasukkan 📦\n\
-         • Harga diskon bisa diatur nanti dengan `{prefix}editproduk` 🏷️"
+    crate::common::i18n_tr_fill(
+        "plugins.addproduk.k245c0780aa",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+            ("p3", &format!("{}", prefix)),
+            ("p4", &format!("{}", prefix)),
+            ("p5", &format!("{}", prefix)),
+        ],
     )
 }
 
@@ -139,17 +128,12 @@ pub fn addproduk(ctx: Ctx) -> Reply {
                     Some(url) if is_video => video_url = Some(url),
                     Some(url) => image_url = Some(url),
                     None => {
-                        upload_warning = Some(
-                            "⚠️ *Gagal upload media: semua host upload gagal*\n> Produk tetap disimpan TANPA thumbnail.".to_string(),
-                        )
+                        upload_warning =
+                            Some(crate::common::i18n_tr("plugins.addproduk.k5fd9f6025d"))
                     }
                 }
             }
-            None => {
-                upload_warning = Some(
-                    "⚠️ *Gagal upload media: media tidak bisa diunduh*\n> Produk tetap disimpan TANPA thumbnail.".to_string(),
-                )
-            }
+            None => upload_warning = Some(crate::common::i18n_tr("plugins.addproduk.k363ce98e39")),
         }
     }
 
@@ -204,7 +188,7 @@ pub fn addproduk(ctx: Ctx) -> Reply {
             &[(
                 "p0",
                 &(if stock == -1 {
-                    "Unlimited ♾️".to_string()
+                    crate::common::i18n_tr("plugins.addproduk.k22167aea94")
                 } else {
                     stock.to_string()
                 })

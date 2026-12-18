@@ -37,7 +37,7 @@ fn nama(target: &str, is_other: bool) -> String {
     if is_other {
         format!("@{}", jid_number(target))
     } else {
-        "Kamu".to_string()
+        crate::common::i18n_tr("plugins.cekpacar.k9b054fd948")
     }
 }
 

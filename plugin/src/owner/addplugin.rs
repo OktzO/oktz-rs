@@ -53,56 +53,67 @@ pub(crate) fn bersihkan_nama(nama: &str) -> String {
 
 /// Teks bantuan.
 pub(crate) fn tanpa_quote(nama: &str) -> String {
-    format!(
-        "Halo *{nama}*, sepertinya kamu belum mereply kode pluginnya.\n\n\
-         Silakan reply kode plugin yang ingin ditambahkan dengan perintah:\n\
-         - .addplugin (untuk deteksi otomatis)\n\
-         - .addplugin <nama file> (untuk nama kustom)\n\
-         - .addplugin <nama file> <folder> (untuk nama dan folder kustom)"
+    crate::common::i18n_tr_fill(
+        "plugins.addplugin.k7b45548607",
+        &[("p0", &format!("{}", nama))],
     )
 }
 
 ///
 pub(crate) fn terlalu_pendek(nama: &str) -> String {
-    format!("Maaf *{nama}*, proses gagal karena kode terlalu pendek atau tidak valid.")
+    crate::common::i18n_tr_fill(
+        "plugins.addplugin.k207f9e9132",
+        &[("p0", &format!("{}", nama))],
+    )
 }
 
 ///
 pub(crate) fn bukan_format_valid(nama: &str) -> String {
-    format!(
-        "Maaf *{nama}*, proses gagal karena kode bukan format plugin yang valid. Pastikan ada export dan config di dalamnya."
+    crate::common::i18n_tr_fill(
+        "plugins.addplugin.k51c18c0c0a",
+        &[("p0", &format!("{}", nama))],
     )
 }
 
 ///
 pub(crate) fn nama_tidak_terdeteksi(nama: &str) -> String {
-    format!(
-        "Maaf *{nama}*, aku tidak bisa mendeteksi nama pluginnya. Silakan gunakan perintah dengan format .addplugin <nama file>."
+    crate::common::i18n_tr_fill(
+        "plugins.addplugin.ked81075767",
+        &[("p0", &format!("{}", nama))],
     )
 }
 
 ///
 pub(crate) fn nama_file_tidak_valid(nama: &str) -> String {
-    format!("Maaf *{nama}*, proses gagal karena nama file tidak valid.")
+    crate::common::i18n_tr_fill(
+        "plugins.addplugin.k2f23837fa4",
+        &[("p0", &format!("{}", nama))],
+    )
 }
 
 ///
 pub(crate) fn sudah_ada(nama: &str, file: &str, folder: &str) -> String {
-    format!(
-        "Maaf *{nama}*, file {file}.js sudah ada di folder {folder}.\n\n\
-         💡 Tips: Gunakan perintah .ganticode {file} {folder} jika kamu ingin mengganti kode plugin yang sudah ada."
+    crate::common::i18n_tr_fill(
+        "plugins.addplugin.ked48d3218b",
+        &[
+            ("p0", &format!("{}", nama)),
+            ("p1", &format!("{}", file)),
+            ("p2", &format!("{}", folder)),
+            ("p3", &format!("{}", file)),
+            ("p4", &format!("{}", folder)),
+        ],
     )
 }
 
 /// Pesan sukses.
 pub(crate) fn sukses(file: &str, folder: &str, ukuran: usize) -> String {
-    format!(
-        "Proses selesai! Plugin berhasil ditambahkan ke dalam sistem.\n\n\
-         - File: {file}.js\n\
-         - Folder: {folder}\n\
-         - Ukuran: {ukuran} bytes\n\
-         - Status Reload: Pending\n\n\
-         Plugin sudah aktif dan siap digunakan, silakan dicoba ya!"
+    crate::common::i18n_tr_fill(
+        "plugins.addplugin.kf5bad36da0",
+        &[
+            ("p0", &format!("{}", file)),
+            ("p1", &format!("{}", folder)),
+            ("p2", &format!("{}", ukuran)),
+        ],
     )
 }
 

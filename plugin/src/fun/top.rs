@@ -26,7 +26,7 @@ pub(crate) fn build(
     kategori: &str,
 ) -> Result<(String, Vec<String>), String> {
     if members.len() < 2 {
-        return Err("❌ Member grup kurang dari 5 orang!".to_string());
+        return Err(crate::common::i18n_tr("plugins.top.kb62aac3541"));
     }
     shuffled(members);
     let top5: Vec<String> = members.iter().take(5).cloned().collect();
@@ -36,7 +36,13 @@ pub(crate) fn build(
         list.push_str(&format!("*{}* {} @{}\n", i + 1, MEDALS[i], jid_number(jid)));
     }
     Ok((
-        format!("🏆 *ᴛᴏᴘ 5 {}*\n{list}", kategori.to_uppercase()),
+        crate::common::i18n_tr_fill(
+            "plugins.top.k16fde5416f",
+            &[
+                ("p0", &format!("{}", kategori.to_uppercase())),
+                ("p1", &format!("{}", list)),
+            ],
+        ),
         top5,
     ))
 }

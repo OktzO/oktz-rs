@@ -18,16 +18,14 @@ fn numeric_arg(ctx: &Ctx) -> Option<i64> {
 }
 
 fn help(prefix: &str) -> String {
-    format!(
-        "📊 *ADD LEVEL*\n\n\
-         Sistem untuk menambahkan level kepada member secara instan.\n\n\
-         *PENGGUNAAN:*\n\
-         - *{p}addlevel <jumlah>* — (ke diri sendiri)\n\
-         - *{p}addlevel <jumlah> @user* — (ke orang lain)\n\n\
-         *CONTOH PENGGUNAAN:*\n\
-         - *{p}addlevel 5*\n\
-         - *{p}addlevel 10 @user*",
-        p = prefix
+    crate::common::i18n_tr_fill(
+        "plugins.addlevel.k5dc71af34c",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+            ("p3", &format!("{}", prefix)),
+        ],
     )
 }
 
@@ -36,15 +34,15 @@ fn help(prefix: &str) -> String {
 /// persis `db.updateExp` + `db.setUser(targetJid, user)` dari versi awal.
 fn applied(target: &str, levels: i64, new_exp: i64) -> String {
     let level = calculate_level(new_exp);
-    format!(
-        "✅ *BERHASIL MENAMBAH LEVEL*\n\n\
-         Level milik *@{target}* telah sukses ditambahkan sebanyak *{levels} Level*.\n\n\
-         *Statistik Terkini:*\n\
-         - Level Sekarang: *{level}*\n\
-         - Role Saat Ini: *{role}*\n\
-         - Total XP: *{exp}* XP",
-        role = role_of(level),
-        exp = thousands_id(new_exp as f64)
+    crate::common::i18n_tr_fill(
+        "plugins.addlevel.k6b7c655a6a",
+        &[
+            ("p0", &format!("{}", target)),
+            ("p1", &format!("{}", levels)),
+            ("p2", &format!("{}", level)),
+            ("p3", &format!("{}", role_of(level))),
+            ("p4", &format!("{}", thousands_id(new_exp as f64))),
+        ],
     )
 }
 

@@ -47,5 +47,10 @@
   "plugins.cektinggi.kc8a9a5a546": "Kamu ingin ngecek tingkat ketinggian @{p0} yak? \n    \nTinggi badan dia sebesar *{p1} cm*\n```{p2}```",
   "plugins.cektinggi.k6dcf4f347c": "Hai @{p0}\n    \nTinggi badan kamu *{p1} cm*\n```{p2}```",
   "plugins.cekumur.k8e4ed52fca": "Kamu ingin ngecek tingkat keumuran @{p0} yak? \n    \nTingkat keumuran dia sebesar *{p1}%*\n```{p2}```",
-  "plugins.cekumur.kc6d7b38461": "Hai @{p0}\n    \nTingkat keumuran kamu *{p1}%*\n```{p2}```"
+  "plugins.cekumur.kc6d7b38461": "Hai @{p0}\n    \nTingkat keumuran kamu *{p1}%*\n```{p2}```",
+  "plugins.cekfemboy.k9b054fd948": "Kamu",
+  "plugins.cekfemboy.k43fe4a3057": "Kamu ingin ngecek tingkat kefemboyan @{p0} yak? \n\n{p1}",
+  "plugins.cekfemboy.k5ff8965e1f": "Hai @{p0}\n\n{p1}",
+  "plugins.cekpartner.keba603745c": "⚠️ Expired",
+  "plugins.cekprem.keba603745c": "⚠️ Expired"
 }

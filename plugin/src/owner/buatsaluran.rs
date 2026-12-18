@@ -12,13 +12,14 @@ const MIN_NAMA: usize = 2;
 
 /// Teks contoh saat nama kurang dari 2 karakter.
 fn contoh(prefix: &str) -> String {
-    format!(
-        "📢 *ʙᴜᴀᴛ sᴀʟᴜʀᴀɴ*\n\n\
-         > `{prefix}buatsaluran Nama Saluran`\n\
-         > `{prefix}buatsaluran Nama|Deskripsi`\n\n\
-         📝 Contoh:\n\
-         > `{prefix}buatsaluran Info Bot`\n\
-         > `{prefix}buatsaluran Info Bot|Update terbaru bot kami`"
+    crate::common::i18n_tr_fill(
+        "plugins.buatsaluran.k452aed60d0",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+            ("p3", &format!("{}", prefix)),
+        ],
     )
 }
 

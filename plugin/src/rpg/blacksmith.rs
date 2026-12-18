@@ -121,12 +121,17 @@ fn book() -> String {
          *Daftar Senjata & Armor:*\n",
     );
     for (key, name, materials, _, exp, _) in RECIPES {
-        txt.push_str(&format!(
-            "\n*{name}*\n📦 Bahan: {}\n📈 EXP: +{exp}\n👉 Ketik: `.blacksmith {key}`\n",
-            materials_line(materials)
+        txt.push_str(&crate::common::i18n_tr_fill(
+            "plugins.blacksmith.k3e05c0ea53",
+            &[
+                ("p0", &format!("{}", name)),
+                ("p1", &format!("{}", materials_line(materials))),
+                ("p2", &format!("{}", exp)),
+                ("p3", &format!("{}", key)),
+            ],
         ));
     }
-    txt.push_str("\n💡 *Tips:* Materialnya bisa dicari lewat `.mining` atau `.hunt` lho!");
+    txt.push_str(&crate::common::i18n_tr("plugins.blacksmith.k81ee300180"));
     txt
 }
 

@@ -73,10 +73,13 @@ pub(crate) fn random_question() -> Option<&'static Question> {
 /// `formatRemainingTime`.
 pub(crate) fn format_remaining_time(seconds: i64) -> String {
     if seconds <= 0 {
-        return String::from("0 detik");
+        return crate::common::i18n_tr("plugins.family100.kf1d0054bb9");
     }
     if seconds < 60 {
-        return format!("{seconds} detik");
+        return crate::common::i18n_tr_fill(
+            "plugins.family100.kad3e1c2fc3",
+            &[("p0", &format!("{}", seconds))],
+        );
     }
     format!("{}m {}s", seconds / 60, seconds % 60)
 }
@@ -112,27 +115,41 @@ pub(crate) fn in_progress(session: &Value, remaining_secs: i64) -> String {
         })
         .unwrap_or_default();
 
-    let mut text = format!("Wah, sesi Family 100 masih jalan nih kak! 😱✨\n\n*{soal}*\n\n");
-    text.push_str(&format!("Terjawab: *{} dari {total}*\n", answered.len()));
+    let mut text = crate::common::i18n_tr_fill(
+        "plugins.family100.kf5877931ac",
+        &[("p0", &format!("{}", soal))],
+    );
+    text.push_str(&crate::common::i18n_tr_fill(
+        "plugins.family100.k87066c134e",
+        &[
+            ("p0", &format!("{}", answered.len())),
+            ("p1", &format!("{}", total)),
+        ],
+    ));
     for (i, ans) in answered.iter().enumerate() {
-        text.push_str(&format!("{}. ✅ {ans}\n", i + 1));
+        text.push_str(&crate::common::i18n_tr_fill(
+            "plugins.family100.k99e609ad8d",
+            &[("p0", &format!("{}", i + 1)), ("p1", &format!("{}", ans))],
+        ));
     }
     for i in answered.len()..total {
         text.push_str(&format!("{}. ❓ ???\n", i + 1));
     }
-    text.push_str(&format!(
-        "\nSisa waktu: *{}* ⏳\nBuruan di-reply pesannya buat jawab! 🔥",
-        format_remaining_time(remaining_secs)
+    text.push_str(&crate::common::i18n_tr_fill(
+        "plugins.family100.k754650fc9b",
+        &[("p0", &format!("{}", format_remaining_time(remaining_secs)))],
     ));
     text
 }
 
 /// Kartu soal baru.
 pub(crate) fn question_card(question: &Question) -> String {
-    let mut text = format!(
-        "Waktunya main *FAMILY 100*! 🎉✨\n\n*Pertanyaan:* {}\n\nTotal Jawaban: *{}* 📝\n",
-        question.soal,
-        question.jawaban.len()
+    let mut text = crate::common::i18n_tr_fill(
+        "plugins.family100.kf31ac2b4ff",
+        &[
+            ("p0", &format!("{}", question.soal)),
+            ("p1", &format!("{}", question.jawaban.len())),
+        ],
     );
     for i in 1..=question.jawaban.len() {
         text.push_str(&format!("{i}. ❓ ???\n"));
@@ -311,7 +328,10 @@ fn correct_card(soal: &str, jawaban: &[String], answered: &[String]) -> String {
     let mut text = format!("*Pertanyaan:* {soal}\n\n");
     for (i, ans) in jawaban.iter().enumerate() {
         if answered.iter().any(|a| a.eq_ignore_ascii_case(ans)) {
-            text.push_str(&format!("{}. ✅ {ans}\n", i + 1));
+            text.push_str(&crate::common::i18n_tr_fill(
+                "plugins.family100.k99e609ad8d",
+                &[("p0", &format!("{}", i + 1)), ("p1", &format!("{}", ans))],
+            ));
         } else {
             text.push_str(&format!("{}. ❓ ???\n", i + 1));
         }
@@ -355,7 +375,7 @@ pub fn family100_answer(ctx: &Ctx) -> Option<Reply> {
             .filter(|j| !answered.iter().any(|a| a.eq_ignore_ascii_case(j)))
             .cloned()
             .collect();
-        let mut text = "Walahh pada nyerah nih ceritanya? 🥺🏳️\n\n".to_string();
+        let mut text = crate::common::i18n_tr("plugins.family100.kecdd8c1982");
         text.push_str(&ctx.tr_fill(
             "plugins.family100.k25761aa319",
             &[
@@ -455,7 +475,7 @@ pub fn family100_answer(ctx: &Ctx) -> Option<Reply> {
                 mentions.push(who.clone());
             }
         }
-        let mut text = "WOAAHH KEREN BANGET! Semua jawaban ketebak dong! 🎉🔥✨\n\n".to_string();
+        let mut text = crate::common::i18n_tr("plugins.family100.k2abb87e0d9");
         text.push_str(&format!("*Pertanyaan:* {soal}\n\n"));
         for (i, ans) in jawaban.iter().enumerate() {
             let who = by

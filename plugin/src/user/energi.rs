@@ -46,14 +46,14 @@ pub(crate) fn final_energi(ctx: &Ctx, energi_enabled: bool, is_owner: bool) -> i
 /// `Free` / `Premium` / `Owner`, plus sufiks `(Energi OFF)` kalau toggle mati.
 pub(crate) fn user_status(is_owner: bool, is_premium: bool, energi_enabled: bool) -> String {
     let mut s = if is_owner {
-        "Owner".to_string()
+        crate::common::i18n_tr("plugins.energi.k89ff31225c")
     } else if is_premium {
-        "Premium".to_string()
+        crate::common::i18n_tr("plugins.energi.k6c2f2888c5")
     } else {
         "Free".to_string()
     };
     if !energi_enabled {
-        s.push_str(" (Energi OFF)");
+        s.push_str(&crate::common::i18n_tr("plugins.energi.k57173b310b"));
     }
     s
 }

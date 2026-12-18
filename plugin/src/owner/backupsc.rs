@@ -14,14 +14,14 @@ pub(crate) fn caption(
     jumlah_berkas: usize,
     tanggal: &str,
 ) -> String {
-    format!(
-        "✅ *ʙᴀᴄᴋᴜᴘ sᴇʟᴇsᴀɪ*\n\n\
-         ╭┈┈⬡「 📋 *ᴅᴇᴛᴀɪʟ* 」\n\
-         ┃ 📝 ɴᴀᴍᴀ: `{nama_zip}`\n\
-         ┃ 📊 sɪᴢᴇ: `{ukuran_mb} MB`\n\
-         ┃ 📁 ꜰɪʟᴇ: `{jumlah_berkas}`\n\
-         ┃ 📅 ᴛᴀɴɢɢᴀʟ: `{tanggal}`\n\
-         ╰┈┈⬡"
+    crate::common::i18n_tr_fill(
+        "plugins.backupsc.k2a3d78ec66",
+        &[
+            ("p0", &format!("{}", nama_zip)),
+            ("p1", &format!("{}", ukuran_mb)),
+            ("p2", &format!("{}", jumlah_berkas)),
+            ("p3", &format!("{}", tanggal)),
+        ],
     )
 }
 

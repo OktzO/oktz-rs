@@ -22,10 +22,13 @@ pub(crate) fn group_name(ctx: &Ctx) -> &str {
 pub(crate) const ALREADY_MUTED: &str = "❌ Grup sudah dalam keadaan mute.";
 
 pub(crate) fn muted_now(prefix: &str, group: &str, sender_num: &str) -> String {
-    format!(
-        "✅ Grup *{group}* berhasil di-mute oleh @{sender_num}\n\n\
-         Hanya admin yang bisa mengirim pesan.\n\
-         Ketik *{prefix}unmute* untuk membuka kembali."
+    crate::common::i18n_tr_fill(
+        "plugins.muteanggota.k620b3cc0d6",
+        &[
+            ("p0", &format!("{}", group)),
+            ("p1", &format!("{}", sender_num)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 

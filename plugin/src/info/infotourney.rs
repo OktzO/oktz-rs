@@ -31,7 +31,12 @@ struct Tournament {
 fn fetch_tournaments(http: &dyn oktz_plugin_api::HttpGet) -> Result<Vec<Tournament>, String> {
     let res = http
         .get("https://infotourney.com/tournament/mobile-legends")
-        .map_err(|e| format!("Gagal mengambil halaman: {}", e.message))?;
+        .map_err(|e| {
+            crate::common::i18n_tr_fill(
+                "plugins.infotourney.k12bfb4bc2f",
+                &[("p0", &format!("{}", e.message))],
+            )
+        })?;
     let html = res.text();
     Ok(parse_tournaments(
         &html,
@@ -95,7 +100,10 @@ fn parse_tournaments(html: &str, base_url: &str) -> Vec<Tournament> {
 
 /// Nilai atribut `nama` dari kemunculan pertama di HTML.
 fn attr_value(html: &str, nama: &str) -> Option<String> {
-    let pola = format!("{nama}=\"");
+    let pola = crate::common::i18n_tr_fill(
+        "plugins.infotourney.kafb6e6299b",
+        &[("p0", &format!("{}", nama))],
+    );
     let pos = html.find(&pola)?;
     let mulai = pos + pola.len();
     let akhir = html[mulai..].find('"')?;
@@ -114,7 +122,10 @@ fn attr_src(html: &str) -> Option<String> {
 
 /// Teks di dalam tag pertama bernama `nama` (tanpa tag pembuka ber-atribut).
 fn tag_text(html: &str, nama: &str) -> Option<String> {
-    let open = format!("<{nama}");
+    let open = crate::common::i18n_tr_fill(
+        "plugins.infotourney.k7d374dd7cb",
+        &[("p0", &format!("{}", nama))],
+    );
     let mut start = 0;
     while let Some(pos) = html[start..].find(&open) {
         let abs = start + pos;
@@ -123,7 +134,10 @@ fn tag_text(html: &str, nama: &str) -> Option<String> {
             && let Some(gt) = html[abs..].find('>')
         {
             let isi = abs + gt + 1;
-            let close = format!("</{nama}>");
+            let close = crate::common::i18n_tr_fill(
+                "plugins.infotourney.k879a354968",
+                &[("p0", &format!("{}", nama))],
+            );
             if let Some(cs) = html[isi..].find(&close) {
                 return Some(html[isi..isi + cs].to_string());
             }
@@ -241,7 +255,7 @@ pub fn infotourney(ctx: Ctx) -> Reply {
 
     let tampil = turnamen.iter().take(5).collect::<Vec<_>>();
 
-    let mut text = "🏆 *ɪɴꜰᴏ ᴛᴜʀɴᴀᴍᴇɴ ᴍᴏʙɪʟᴇ ʟᴇɢᴇɴᴅs*\n\n> 5 Turnamen Terbaru\n\n".to_string();
+    let mut text = crate::common::i18n_tr("plugins.infotourney.k2e9ea97c2c");
     for (i, t) in tampil.iter().enumerate() {
         text.push_str(&format!("{}. *{}*\n", i + 1, t.title));
         if !t.date_published.is_empty() {

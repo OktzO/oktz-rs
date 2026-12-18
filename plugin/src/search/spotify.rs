@@ -48,7 +48,10 @@ pub(crate) fn cari_lagu(http: &dyn HttpGet, q: &str) -> Result<Vec<Track>, HttpE
                 .map(teks_js)
                 .unwrap_or_else(|| "tanpa alasan".to_string());
             return Err(HttpError {
-                message: format!("spotify: aggregator menandai gagal — {alasan}"),
+                message: crate::common::i18n_tr_fill(
+                    "plugins.spotify.k492abb1067",
+                    &[("p0", &format!("{}", alasan))],
+                ),
             });
         }
         match raw.get("result") {
@@ -157,31 +160,42 @@ pub(crate) fn tautan_track_spotify(url: &str) -> bool {
 
 /// Kata kunci kosong.
 pub(crate) fn tanpa_kunci() -> String {
-    "❌ *Waduh, kata kuncinya mana nih?*\n\nKamu harus memasukkan judul lagu atau nama artis yang ingin dicari di Spotify. \n\nContoh penggunaan: `.spotify bruno mars`".to_string()
+    crate::common::i18n_tr("plugins.spotify.k1686b209d0")
 }
 
 /// Tidak ada hasil.
 pub(crate) fn tidak_ditemukan(text: &str) -> String {
-    format!(
-        "⚠️ *Maaf, lagu tidak ditemukan!* \n\nAku sudah mencari dengan kata kunci *{text}* tapi tidak ada hasil di Spotify. Coba gunakan judul yang lebih spesifik ya."
+    crate::common::i18n_tr_fill(
+        "plugins.spotify.k5a63a3fafe",
+        &[("p0", &format!("{}", text))],
     )
 }
 
 /// API bermasalah.
 pub(crate) fn api_bermasalah() -> String {
-    "😔 *Aduh, sepertinya API sedang bermasalah.* \n\nTerjadi kesalahan fatal saat mencoba memproses pencarian Spotify. Silakan coba lagi nanti ya!".to_string()
+    crate::common::i18n_tr("plugins.spotify.k0b2cf59ed5")
 }
 
 /// Teks daftar hasil + catatan.
 pub(crate) fn teks_hasil(text: &str, hasil: &[Track], pakai_tombol: bool) -> String {
-    let mut content = format!(
-        "✨ *HASIL PENCARIAN SPOTIFY* ✨\n\nHalo! Aku berhasil menemukan beberapa lagu berdasarkan kata kunci *{text}*. Berikut adalah daftar teratasnya:\n\n"
+    let mut content = crate::common::i18n_tr_fill(
+        "plugins.spotify.kc2f54e4f79",
+        &[("p0", &format!("{}", text))],
     );
     for (i, t) in hasil.iter().enumerate() {
         content.push_str(&format!("*{}. {}*\n", i + 1, t.title));
-        content.push_str(&format!("   🎤 Artis: {}\n", t.artist));
-        content.push_str(&format!("   ⏱️ Durasi: {}\n", t.duration));
-        content.push_str(&format!("   🔗 Link: {}\n\n", t.url));
+        content.push_str(&crate::common::i18n_tr_fill(
+            "plugins.spotify.k04eafad5a2",
+            &[("p0", &format!("{}", t.artist))],
+        ));
+        content.push_str(&crate::common::i18n_tr_fill(
+            "plugins.spotify.kb292f6cc3c",
+            &[("p0", &format!("{}", t.duration))],
+        ));
+        content.push_str(&crate::common::i18n_tr_fill(
+            "plugins.spotify.k5684bb0a63",
+            &[("p0", &format!("{}", t.url))],
+        ));
     }
     let first = &hasil[0];
     let bisa_unduh = tautan_track_spotify(&first.url);

@@ -8,25 +8,26 @@ pub(crate) fn word(ctx: &Ctx) -> String {
 }
 
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "🗑️ *ᴅᴇʟ ᴛᴏxɪᴄ*\n\n\
-         > Gunakan: `.{p}deltoxic <kata>`\n\n\
-         `Contoh: {p}deltoxic katakasar`",
-        p = prefix
+    crate::common::i18n_tr_fill(
+        "plugins.deltoxic.ke8590d68e5",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 
 pub(crate) fn not_found(word: &str) -> String {
-    format!("❌ *ɢᴀɢᴀʟ*\n\n> Kata `{word}` tidak ada di daftar")
+    crate::common::i18n_tr_fill(
+        "plugins.deltoxic.k24ba48c2e6",
+        &[("p0", &format!("{}", word))],
+    )
 }
 
 pub(crate) fn removed(word: &str, left: usize) -> String {
-    format!(
-        "✅ *ᴋᴀᴛᴀ ᴛᴏxɪᴄ ᴅɪʜᴀᴘᴜs*\n\n\
-         ╭┈┈⬡「 📋 *ᴅᴇᴛᴀɪʟ* 」\n\
-         ┃ 📝 ᴋᴀᴛᴀ: `{word}`\n\
-         ┃ 📊 sɪsᴀ: `{left}` kata\n\
-         ╰┈┈⬡"
+    crate::common::i18n_tr_fill(
+        "plugins.deltoxic.kc7dcf2d82d",
+        &[("p0", &format!("{}", word)), ("p1", &format!("{}", left))],
     )
 }
 

@@ -20,7 +20,10 @@ const EMPTY: &str = "🖼️ *sᴛɪᴄᴋᴇʀ ᴄᴏᴍᴍᴀɴᴅs*\n\n\
 fn list_card(names: &[String]) -> String {
     let mut txt = String::from("🖼️ *sᴛɪᴄᴋᴇʀ ᴄᴏᴍᴍᴀɴᴅs*\n\n╭┈┈⬡「 📋 *ᴅᴀꜰᴛᴀʀ* 」\n");
     for cmd in names {
-        txt.push_str(&format!("┃ 🖼️ → `.{cmd}`\n"));
+        txt.push_str(&crate::common::i18n_tr_fill(
+            "plugins.delstickercmd.k150ec78484",
+            &[("p0", &format!("{}", cmd))],
+        ));
     }
     txt.push_str(
         "╰┈┈┈┈┈┈┈┈⬡\n\n*Hapus dengan:*\n\
@@ -31,14 +34,17 @@ fn list_card(names: &[String]) -> String {
 }
 
 fn not_found(clean: &str) -> String {
-    format!(
-        "❌ Sticker command `{clean}` tidak ditemukan!\n\n\
-         > Lihat daftar dengan `.delstickercmd`"
+    crate::common::i18n_tr_fill(
+        "plugins.delstickercmd.k3f72d81eb5",
+        &[("p0", &format!("{}", clean))],
     )
 }
 
 fn deleted_msg(cmd: &str) -> String {
-    format!("✅ *sᴛɪᴄᴋᴇʀ ᴄᴏᴍᴍᴀɴᴅ ᴅɪʜᴀᴘᴜs*\n\n> 🗑️ `{cmd}` telah dihapus.")
+    crate::common::i18n_tr_fill(
+        "plugins.delstickercmd.k1b60b26265",
+        &[("p0", &format!("{}", cmd))],
+    )
 }
 
 const FAILED: &str = "❌ Gagal menghapus!\n\n\

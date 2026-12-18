@@ -75,25 +75,12 @@ impl Default for Params {
 }
 
 fn help(prefix: &str) -> String {
-    format!(
-        "🖼️ *QUOTE PERSPEKTIF*\n\n\
-         Teks tebal di kiri dengan efek masuk ke dalam, karakter di kanan.\n\n\
-         *Cara pakai:*\n\
-         - Reply/kirim gambar karakter (PNG transparan paling bagus) dengan caption:\n\
-         `{prefix}quotewarp teks kamu`\n\
-         - Pakai `|` untuk pindah baris\n\n\
-         *Opsi (opsional):*\n\
-         `--squeeze=0.7` kekuatan efek (0.3-1)\n\
-         `--font=archivo` font (atau nama file di assets/fonts/quote)\n\
-         `--color=#000000` `--bg=#ffffff`\n\
-         `--align=kiri|tengah|kanan` `--gap=1.0` `--wrap=10`\n\
-         `--side=kiri|kanan` sisi yang menonjol\n\
-         `--mirror=1` teks di kanan, karakter di kiri\n\
-         `--char=1.0` tinggi karakter `--cdx=0` `--cdy=0` geser\n\
-         `--front=0` karakter di belakang teks\n\
-         `--canvas=1080x1080`\n\n\
-         *Contoh:*\n\
-         `{prefix}quotewarp Kesunyian mengajarkan sesuatu | yang tidak mampu diajarkan keramaian --wrap=0`"
+    crate::common::i18n_tr_fill(
+        "plugins.quotewarp.kc847e70378",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 
@@ -102,21 +89,36 @@ fn parse_hex(s: &str) -> Result<[u8; 3], String> {
     let full: String = match s.len() {
         3 => s.chars().flat_map(|c| [c, c]).collect(),
         6 => s.to_string(),
-        _ => return Err(format!("warna salah: {s}")),
+        _ => {
+            return Err(crate::common::i18n_tr_fill(
+                "plugins.quotewarp.kc83afd7ba8",
+                &[("p0", &format!("{}", s))],
+            ));
+        }
     };
-    let n = u32::from_str_radix(&full, 16).map_err(|_| format!("warna salah: {s}"))?;
+    let n = u32::from_str_radix(&full, 16).map_err(|_| {
+        crate::common::i18n_tr_fill(
+            "plugins.quotewarp.kc83afd7ba8",
+            &[("p0", &format!("{}", s))],
+        )
+    })?;
     Ok([(n >> 16) as u8, (n >> 8) as u8, n as u8])
 }
 
 fn parse_num(k: &str, v: &str) -> Result<f32, String> {
-    let n = v
-        .replace(',', ".")
-        .parse::<f32>()
-        .map_err(|_| format!("{k} harus angka"))?;
+    let n = v.replace(',', ".").parse::<f32>().map_err(|_| {
+        crate::common::i18n_tr_fill(
+            "plugins.quotewarp.ka16d97fffb",
+            &[("p0", &format!("{}", k))],
+        )
+    })?;
     if n.is_finite() {
         Ok(n)
     } else {
-        Err(format!("{k} harus angka"))
+        Err(crate::common::i18n_tr_fill(
+            "plugins.quotewarp.ka16d97fffb",
+            &[("p0", &format!("{}", k))],
+        ))
     }
 }
 
@@ -173,7 +175,12 @@ fn parse(input: &str) -> Result<Params, String> {
                     let h: u32 = b.parse().map_err(|_| "canvas: contoh 1080x1080")?;
                     p.canvas = (w.clamp(256, 1600), h.clamp(256, 1600));
                 }
-                _ => return Err(format!("opsi tidak dikenal: {k}")),
+                _ => {
+                    return Err(crate::common::i18n_tr_fill(
+                        "plugins.quotewarp.k2606e1d217",
+                        &[("p0", &format!("{}", k))],
+                    ));
+                }
             }
         }
         lines.push(words.join(" "));
@@ -499,10 +506,17 @@ fn render(font: &FontArc, p: &Params, character: Option<&RgbaImage>) -> Result<R
 fn decode_character(bytes: &[u8]) -> Result<RgbaImage, String> {
     let (w, h) = oktz_plugin_api::gambar::dimensi(bytes)?;
     if u64::from(w) * u64::from(h) > MAX_CHAR_PX {
-        return Err(format!("gambar {w}x{h} terlalu besar"));
+        return Err(crate::common::i18n_tr_fill(
+            "plugins.quotewarp.k4acbb42afc",
+            &[("p0", &format!("{}", w)), ("p1", &format!("{}", h))],
+        ));
     }
-    let img =
-        image::load_from_memory(bytes).map_err(|e| format!("gambar tidak bisa dibaca: {e}"))?;
+    let img = image::load_from_memory(bytes).map_err(|e| {
+        crate::common::i18n_tr_fill(
+            "plugins.quotewarp.ka77cef578a",
+            &[("p0", &format!("{}", e))],
+        )
+    })?;
     let img = if w.max(h) > CHAR_MAX_SIDE {
         img.resize(CHAR_MAX_SIDE, CHAR_MAX_SIDE, FilterType::CatmullRom)
     } else {
@@ -515,7 +529,12 @@ fn encode_jpeg(img: RgbaImage) -> Result<Vec<u8>, String> {
     let mut buf = Cursor::new(Vec::new());
     DynamicImage::ImageRgb8(DynamicImage::ImageRgba8(img).to_rgb8())
         .write_to(&mut buf, ImageOutputFormat::Jpeg(90))
-        .map_err(|e| format!("gagal encode jpeg: {e}"))?;
+        .map_err(|e| {
+            crate::common::i18n_tr_fill(
+                "plugins.quotewarp.kb8ce3f4312",
+                &[("p0", &format!("{}", e))],
+            )
+        })?;
     Ok(buf.into_inner())
 }
 

@@ -5,9 +5,12 @@ use serde_json::Value;
 
 /// `⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*` — dua contoh perintah pakai prefix yang sedang hidup.
 pub(crate) fn no_target(prefix: &str) -> String {
-    format!(
-        "⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*\n\n> Reply pesan user + `{prefix}resetwarn`\n\
-         > Atau: `{prefix}resetwarn @user`"
+    crate::common::i18n_tr_fill(
+        "plugins.resetwarn.k0afb3e095f",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

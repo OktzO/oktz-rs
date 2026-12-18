@@ -40,7 +40,10 @@ fn panduan(ctx: &Ctx) -> String {
 /// `(jeda / 1000).toFixed(1)`.
 fn format_jeda_detik(jeda: i64) -> String {
     let detik = jeda as f64 / 1000.0;
-    format!("{detik:.1}")
+    crate::common::i18n_tr_fill(
+        "plugins.bcpc.k114413601a",
+        &[("p0", &format!("{:.1}", detik))],
+    )
 }
 
 #[plugin(

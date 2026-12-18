@@ -24,7 +24,7 @@ pub(crate) fn fmt_size(bytes: u64) -> String {
 
 /// Teks "tidak ada key".
 fn tanpa_key() -> String {
-    "╭┈┈⬡「 📊 *sᴇssɪᴏɴ sᴛᴀᴛs* 」\n┃\n┃ ɴᴏ ᴋᴇʏ ᴛᴇʀsɪᴍᴘᴀɴ\n> _Turso tidak aktif atau belum ada key._\n╰┈┈⬡".to_string()
+    crate::common::i18n_tr("plugins.sessionstats.k9ff7c569f5")
 }
 
 #[plugin(

@@ -1,9 +1,9 @@
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "🗑️ *sᴛᴏᴘ & ᴅᴇʟᴇᴛᴇ ᴊᴀᴅɪʙᴏᴛ*\n\n> Pilih target dengan mention atau reply:\n\n> Contow: `{prefix}stopdandeletejadibot @628xxx`",
-        prefix = prefix
+    crate::common::i18n_tr_fill(
+        "plugins.stopdandeletejadibot.k7dad541df4",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

@@ -16,34 +16,32 @@ use super::ytsearch::{self, Video};
 
 /// Kata kunci kosong.
 pub(crate) fn tanpa_kunci() -> String {
-    "❌ *Waduh, kata kuncinya kosong!*\n\nKamu harus memasukkan kata kunci judul video yang ingin dicari ya. \n\nContoh penggunaan: `.yts lagu galau indonesia`".to_string()
+    crate::common::i18n_tr("plugins.yts.k87cf800d07")
 }
 
 /// Tidak ada hasil.
 pub(crate) fn tidak_ada_hasil() -> String {
-    "⚠️ *Maaf banget, pencarian tidak menemukan hasil apa pun.* \n\nMungkin kata kuncinya terlalu spesifik. Coba gunakan kata kunci lain yang lebih umum ya!".to_string()
+    crate::common::i18n_tr("plugins.yts.k9503394097")
 }
 
 /// Error sistem.
 pub(crate) fn ada_masalah() -> String {
-    "😔 *Aduh, sepertinya ada masalah di sistemku.* \n\nTerjadi kesalahan saat mencoba mencari video tersebut di YouTube. Mohon tunggu beberapa saat dan coba lagi nanti ya!".to_string()
+    crate::common::i18n_tr("plugins.yts.k54535feade")
 }
 
 /// Isi kartu.
 pub(crate) fn isi_kartu(text: &str, v: &Video) -> String {
-    format!(
-        "✨ *HASIL PENCARIAN YOUTUBE* ✨\n\n\
-         Halo! Ini dia hasil pencarian teratas yang aku temukan berdasarkan kata kunci yang kamu berikan. \n\n\
-         🔎 *Kata Kunci Pencarian*: {text}\n\
-         🎬 *Judul Video*: {}\n\
-         📺 *Nama Channel*: {}\n\
-         ⏱️ *Durasi Video*: {}\n\
-         👁️ *Jumlah Penonton*: {} views\n\
-         📅 *Waktu Diunggah*: {}\n\
-         🔗 *Tautan Video*: {}\n\n\
-         *Catatan Tambahan*: Thumbnail dari video ini sudah aku sematkan di bagian atas pesan (peta lokasi) sesuai permintaanmu. Keren kan? 😎\n\n\
-         Pilih salah satu tombol di bawah ini untuk langsung mengunduh hasil video atau audio-nya!",
-        v.title, v.author_name, v.timestamp, v.views, v.ago, v.url
+    crate::common::i18n_tr_fill(
+        "plugins.yts.k0e5ca0d2fc",
+        &[
+            ("p0", &format!("{}", text)),
+            ("p1", &format!("{}", v.title)),
+            ("p2", &format!("{}", v.author_name)),
+            ("p3", &format!("{}", v.timestamp)),
+            ("p4", &format!("{}", v.views)),
+            ("p5", &format!("{}", v.ago)),
+            ("p6", &format!("{}", v.url)),
+        ],
     )
 }
 

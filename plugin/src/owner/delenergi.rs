@@ -38,12 +38,13 @@ fn numeric_arg(ctx: &Ctx) -> Option<i64> {
 }
 
 fn help(prefix: &str) -> String {
-    format!(
-        "⚡ *ᴅᴇʟ ᴇɴᴇʀɢɪ*\n\n\
-         > `.{p}delenergi <jumlah>` - dari diri sendiri\n\
-         > `.{p}delenergi <jumlah> @user` - dari user\n\n\
-         `Contoh: {p}delenergi 50`",
-        p = prefix
+    crate::common::i18n_tr_fill(
+        "plugins.delenergi.k5b5135a866",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 
@@ -77,15 +78,13 @@ fn stored_energi(ctx: &Ctx, jid: &str) -> Option<i64> {
 }
 
 fn detail(target: &str, amount: i64, new_energi: i64) -> String {
-    format!(
-        "✅ *ᴇɴᴇʀɢɪ ᴅɪᴋᴜʀᴀɴɢɪ*\n\n\
-         ╭┈┈⬡「 📋 *ᴅᴇᴛᴀɪʟ* 」\n\
-         ┃ 👤 ᴜsᴇʀ: @{target}\n\
-         ┃ ➖ ᴋᴜʀᴀɴɢ: *-{amount}*\n\
-         ┃ ⚡ sɪsᴀ: *{left}*\n\
-         ╰┈┈⬡",
-        amount = thousands(amount),
-        left = format_number(new_energi)
+    crate::common::i18n_tr_fill(
+        "plugins.delenergi.k18a110f20e",
+        &[
+            ("p0", &format!("{}", target)),
+            ("p1", &format!("{}", thousands(amount))),
+            ("p2", &format!("{}", format_number(new_energi))),
+        ],
     )
 }
 

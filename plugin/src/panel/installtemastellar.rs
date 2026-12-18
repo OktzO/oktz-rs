@@ -31,7 +31,10 @@ pub(crate) const USAGE: &str = "╭┈┈⬡「 🎨 *ɪɴsᴛᴀʟʟ ᴛᴇᴍ�
 pub fn installtemastellar(ctx: Ctx) -> Reply {
     let text = ctx.text.trim();
     if text.is_empty() {
-        return Reply::text(USAGE.replace("{prefix}", &ctx.prefix));
+        return Reply::text(
+            crate::common::i18n_tr("plugins.installtemastellar.k2a861a1175")
+                .replace("{prefix}", &ctx.prefix),
+        );
     }
     let Some((ipvps, _passwd)) = parse_input(text) else {
         return Reply::text(BAD_FORMAT);

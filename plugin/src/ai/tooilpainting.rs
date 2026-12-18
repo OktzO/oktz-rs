@@ -9,10 +9,9 @@ const PROMPT: &str = "Transform this image into a classical oil painting style. 
 
 /// Kartu pakai — memakai `${m.prefix}`.
 fn help(prefix: &str) -> String {
-    format!(
-        "🖼️ *ᴛᴏ ᴏɪʟ ᴘᴀɪɴᴛɪɴɢ*\n\n\
-         > Kirim/reply gambar untuk diubah ke gaya lukisan minyak\n\n\
-         `{prefix}tooilpainting`"
+    crate::common::i18n_tr_fill(
+        "plugins.tooilpainting.k0a8eeb2025",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

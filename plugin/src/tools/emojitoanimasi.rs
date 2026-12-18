@@ -31,11 +31,9 @@ pub(crate) const GAGAL: &str = "❌ *ɢᴀɢᴀʟ*\n\n> Emoji tidak ditemukan at
 
 /// Kartu pakai.
 pub(crate) fn pakai(prefix: &str) -> String {
-    format!(
-        "🎭 *ᴇᴍᴏᴊɪ ᴛᴏ ᴀɴɪᴍᴀsɪ*\n\n\
-         > Konversi emoji ke sticker animasi\n\n\
-         *Contoh:*\n\
-         > `{prefix}emojitoanimasi 😳`"
+    crate::common::i18n_tr_fill(
+        "plugins.emojitoanimasi.kd452cb2291",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

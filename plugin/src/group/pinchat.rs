@@ -42,7 +42,7 @@ const NO_QUOTE: &str = "⚠️ *ᴠᴀʟɪᴅᴀsɪ ɢᴀɢᴀʟ*\n\n\
 )]
 pub fn pinchat(ctx: Ctx) -> Reply {
     let Some(quoted) = ctx.quoted() else {
-        return Reply::text(NO_QUOTE);
+        return Reply::text(crate::common::i18n_tr("plugins.gcpinchat.k8326fd83c9"));
     };
 
     // `quoted.key.id` tidak ada di `QuotedMessage`; `QuotedMessage::id` adalah

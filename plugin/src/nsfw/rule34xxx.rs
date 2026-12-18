@@ -130,9 +130,13 @@ pub(crate) fn normalisasi_query(input: &str) -> Result<String, String> {
 }
 
 pub(crate) fn url_cari(user_id: &str, api_key: &str, tags: &str, limit: usize) -> String {
-    let mut q = format!(
-        "{API}?page=dapi&s=post&q=index&json=1&limit={limit}&pid=0&tags={}",
-        encode_query(tags)
+    let mut q = crate::common::i18n_tr_fill(
+        "plugins.r34search.k2e84f45cce",
+        &[
+            ("p0", &format!("{}", API)),
+            ("p1", &format!("{}", limit)),
+            ("p2", &format!("{}", encode_query(tags))),
+        ],
     );
     q.push_str("&user_id=");
     q.push_str(&encode_query(user_id));
@@ -172,8 +176,8 @@ pub(crate) fn parse_posts(body: &str) -> Result<Vec<Post>, String> {
     if body.starts_with("Missing authentication") || body.contains("Missing authentication") {
         return Err("RULE34_USER_ID/RULE34_API_KEY tidak valid atau belum diisi".into());
     }
-    let v: serde_json::Value =
-        serde_json::from_str(body).map_err(|_| "respons rule34 bukan JSON".to_string())?;
+    let v: serde_json::Value = serde_json::from_str(body)
+        .map_err(|_| crate::common::i18n_tr("plugins.r34search.k9a5e783200"))?;
     let arr = match v {
         serde_json::Value::Array(a) => a,
         serde_json::Value::Object(mut o) => match o.remove("post") {
@@ -227,7 +231,10 @@ fn json_i64(v: &serde_json::Value) -> Option<i64> {
 }
 
 pub(crate) fn pilih_caption(p: &Post) -> String {
-    let mut info = format!("🔞 *Rule34 #{}*", p.id);
+    let mut info = crate::common::i18n_tr_fill(
+        "plugins.r34search.kfda909419a",
+        &[("p0", &format!("{}", p.id))],
+    );
     if !p.owner.is_empty() {
         info.push_str(&format!("\n👤 {}", p.owner));
     }
@@ -380,7 +387,7 @@ fn cari(ctx: &Ctx, query: &str) -> Reply {
         let judul = format!("#{}  ⭐{}", p.id, p.score);
         let desk = ringkas(&p.tags, 72).replace('_', " ");
         let desk = if desk.is_empty() {
-            "Pilih untuk kirim gambar".to_string()
+            crate::common::i18n_tr("plugins.r34search.kb0d80991fb")
         } else {
             desk
         };

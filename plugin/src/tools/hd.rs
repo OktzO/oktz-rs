@@ -41,9 +41,9 @@ fn lewat_izuka(ctx: &Ctx, buffer: &[u8]) -> Option<HasilGambar> {
 }
 
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "*🪁 HD IMAGE*\n> Reply gambar yang mau dijernihkan\n\n`{prefix}remini`",
-        prefix = prefix
+    crate::common::i18n_tr_fill(
+        "plugins.remini.k8fab212e6a",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

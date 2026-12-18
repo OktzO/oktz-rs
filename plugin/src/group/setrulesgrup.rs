@@ -13,20 +13,16 @@ pub(crate) fn rules_text(ctx: &Ctx) -> String {
 }
 
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "📝 *sᴇᴛ ɢʀᴜᴘ ʀᴜʟᴇs*\n\n\
-         > Masukkan teks rules yang baru\n\n\
-         `Contoh:`\n\
-         `{}setrulesgrup 1. Jangan spam\n2. Hormati sesama`",
-        prefix
+    crate::common::i18n_tr_fill(
+        "plugins.setrulesgrup.kbcf1573b62",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 
 pub(crate) fn confirm(prefix: &str) -> String {
-    format!(
-        "✅ *ɢʀᴜᴘ ʀᴜʟᴇs ᴅɪʜᴍᴘᴀᴛᴇ*\n\n\
-         Rules grup berhasil diubah!\n\
-         Ketik `{prefix}rulesgrup` untuk melihat."
+    crate::common::i18n_tr_fill(
+        "plugins.setrulesgrup.kd8a31db862",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

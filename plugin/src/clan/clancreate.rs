@@ -203,36 +203,36 @@ pub(crate) fn add_koin(current: i64, amount: i64) -> i64 {
 }
 
 pub(crate) fn help() -> String {
-    format!(
-        "⚔️ *CREATE CLAN*\n\n\
-         Buat clan dan kumpulkan member!\n\n\
-         Biaya: *Rp {}*\n\
-         Max nama: *{MAX_CLAN_NAME} karakter*\n\n\
-         Contoh: *.clancreate DragonSlayer*",
-        thousands_id(CLAN_CREATE_COST)
+    crate::common::i18n_tr_fill(
+        "plugins.clancreate.k7e78a0fb6a",
+        &[
+            ("p0", &format!("{}", thousands_id(CLAN_CREATE_COST))),
+            ("p1", &format!("{}", MAX_CLAN_NAME)),
+        ],
     )
 }
 
 pub(crate) fn not_enough(koin: f64) -> String {
-    format!(
-        "❌ Koin tidak cukup\n\n\
-         Butuh: *Rp {}*\n\
-         Punya: *Rp {}*",
-        thousands_id(CLAN_CREATE_COST),
-        thousands_id(koin)
+    crate::common::i18n_tr_fill(
+        "plugins.clancreate.k533e560212",
+        &[
+            ("p0", &format!("{}", thousands_id(CLAN_CREATE_COST))),
+            ("p1", &format!("{}", thousands_id(koin))),
+        ],
     )
 }
 
 pub(crate) fn created(emblem: &str, name: &str, sender_num: &str, clan_id: &str) -> String {
-    format!(
-        "{emblem} *CLAN CREATED*\n\n\
-         *{name}*\n\
-         Leader: @{sender_num}\n\
-         Status: Open · 1/{MAX_MEMBERS} members\n\n\
-         _-Rp {}_\n\n\
-         Invite teman: *.claninvite @user*\n\
-         Atau share ID: *{clan_id}*",
-        thousands_id(CLAN_CREATE_COST)
+    crate::common::i18n_tr_fill(
+        "plugins.clancreate.kfd632c621d",
+        &[
+            ("p0", &format!("{}", emblem)),
+            ("p1", &format!("{}", name)),
+            ("p2", &format!("{}", sender_num)),
+            ("p3", &format!("{}", MAX_MEMBERS)),
+            ("p4", &format!("{}", thousands_id(CLAN_CREATE_COST))),
+            ("p5", &format!("{}", clan_id)),
+        ],
     )
 }
 

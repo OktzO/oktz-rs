@@ -7,22 +7,19 @@
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
 pub(crate) fn usage(prefix: &str) -> String {
-    format!(
-        "👋 *ᴡᴇʟᴄᴏᴍᴇ ɢʟᴏʙᴀʟ*\n\n\
-         > Aktifkan/nonaktifkan welcome di SEMUA grup sekaligus\n\n\
-         ╭┈┈⬡「 📋 *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ* 」\n\
-         ┃ {prefix}welcomeall on\n\
-         ┃ {prefix}welcomeall off\n\
-         ╰┈┈┈┈┈┈┈┈⬡"
+    crate::common::i18n_tr_fill(
+        "plugins.welcomeall.k720c9f7d45",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 
 pub(crate) fn unavailable(action: &str) -> String {
-    format!(
-        "⚠️ *ᴡᴇʟᴄᴏᴍᴇ ɢʟᴏʙᴀʟ ᴛɪᴅᴀᴋ ᴅɪᴘᴏʀᴛ*\n\n\
-         > `sock.groupFetchAllParticipating()` tidak ada di `Ctx`, jadi daftar\n\
-         > grup tidak bisa diambil dan `setGroup` tidak pernah dijalankan.\n\
-         > Aksi: `{action}`"
+    crate::common::i18n_tr_fill(
+        "plugins.welcomeall.k28b26744b9",
+        &[("p0", &format!("{}", action))],
     )
 }
 

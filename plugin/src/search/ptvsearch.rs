@@ -10,14 +10,20 @@ use serde_json::Value;
 use crate::common::random_index;
 
 fn help(prefix: &str) -> String {
-    format!(
-        "╭┈┈⬡「 🎵 *ᴛɪᴋᴛᴏᴋ sᴇᴀʀᴄʜ* 」\n┃\n┃ ㊗ ᴜsᴀɢᴇ: `{prefix}ptvsearch <query>`\n┃\n╰┈┈⬡\n\n\
-         > `Contoh: {prefix}ptvsearch anime`"
+    crate::common::i18n_tr_fill(
+        "plugins.ptvsearch.k159915def2",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 
 fn tidak_ditemukan(query: &str) -> String {
-    format!("❌ Tidak ditemukan video untuk: {query}")
+    crate::common::i18n_tr_fill(
+        "plugins.ptvsearch.k9717e0006b",
+        &[("p0", &format!("{}", query))],
+    )
 }
 
 #[plugin(

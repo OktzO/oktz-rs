@@ -36,12 +36,13 @@ fn numeric_arg(ctx: &Ctx) -> Option<i64> {
 }
 
 fn help(prefix: &str) -> String {
-    format!(
-        "💰 *ᴅᴇʟ ᴋᴏɪɴ*\n\n\
-         > `.{p}delkoin <jumlah>` - dari diri sendiri\n\
-         > `.{p}delkoin <jumlah> @user` - dari user\n\n\
-         `Contoh: {p}delkoin 50000`",
-        p = prefix
+    crate::common::i18n_tr_fill(
+        "plugins.delkoin.kac79a01baa",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 
@@ -72,15 +73,13 @@ fn stored_koin(ctx: &Ctx, jid: &str) -> Option<i64> {
 }
 
 fn detail(target: &str, amount: i64, new_koin: i64) -> String {
-    format!(
-        "✅ *ᴋᴏɪɴ ᴅɪᴋᴜʀᴀɴɢɪ*\n\n\
-         ╭┈┈⬡「 📋 *ᴅᴇᴛᴀɪʟ* 」\n\
-         ┃ 👤 ᴜsᴇʀ: @{target}\n\
-         ┃ ➖ ᴋᴜʀᴀɴɢ: *-{amount}*\n\
-         ┃ 💰 sɪsᴀ: *{left}*\n\
-         ╰┈┈⬡",
-        amount = format_koin(amount),
-        left = format_koin(new_koin)
+    crate::common::i18n_tr_fill(
+        "plugins.delkoin.k29f8147d9b",
+        &[
+            ("p0", &format!("{}", target)),
+            ("p1", &format!("{}", format_koin(amount))),
+            ("p2", &format!("{}", format_koin(new_koin))),
+        ],
     )
 }
 

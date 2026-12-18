@@ -8,11 +8,12 @@ pub(crate) fn word(ctx: &Ctx) -> String {
 }
 
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "📝 *ᴀᴅᴅ ᴛᴏxɪᴄ*\n\n\
-         > Gunakan: `.{p}addtoxic <kata>`\n\n\
-         `Contoh: {p}addtoxic katakasar`",
-        p = prefix
+    crate::common::i18n_tr_fill(
+        "plugins.addtoxic.kfa72f23ff5",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 
@@ -20,16 +21,16 @@ pub(crate) const TOO_SHORT: &str = "❌ *ɢᴀɢᴀʟ*\n\n> Kata terlalu pendek 
 pub(crate) const TOO_LONG: &str = "❌ *ɢᴀɢᴀʟ*\n\n> Kata terlalu panjang (max 30 huruf)";
 
 pub(crate) fn already(word: &str) -> String {
-    format!("❌ *ɢᴀɢᴀʟ*\n\n> Kata `{word}` sudah ada di daftar")
+    crate::common::i18n_tr_fill(
+        "plugins.addtoxic.k32c0218499",
+        &[("p0", &format!("{}", word))],
+    )
 }
 
 pub(crate) fn added(word: &str, total: usize) -> String {
-    format!(
-        "✅ *ᴋᴀᴛᴀ ᴛᴏxɪᴄ ᴅɪᴛᴀᴍʘᴀʜ*\n\n\
-         ╭┈┈⬡「 📋 *ᴅᴇᴛᴀɪʟ* 」\n\
-         ┃ 📝 ᴋᴀᴛᴀ: `{word}`\n\
-         ┃ 📊 ᴛᴏᴛᴀʟ: `{total}` kata\n\
-         ╰┈┈⬡"
+    crate::common::i18n_tr_fill(
+        "plugins.addtoxic.k852e4fbcd8",
+        &[("p0", &format!("{}", word)), ("p1", &format!("{}", total))],
     )
 }
 

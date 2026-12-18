@@ -13,17 +13,21 @@ const CONFIG_PATH: &str = "config.js";
 
 /// Bantuan saat nama kosong.
 pub(crate) fn bantuan(prefix: &str, nama_saat_ini: &str) -> String {
-    format!(
-        "🤖 *ɢᴀɴᴛɪ ɴᴀᴍᴀ ʙᴏᴛ*\n\n\
-         > Nama saat ini: *{nama_saat_ini}*\n\n\
-         *Penggunaan:*\n\
-         `{prefix}ganti-namabot <nama baru>`"
+    crate::common::i18n_tr_fill(
+        "plugins.ganti-namabot.k04c18a9f30",
+        &[
+            ("p0", &format!("{}", nama_saat_ini)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 
 /// Teks sukses.
 pub(crate) fn sukses(nama_baru: &str) -> String {
-    format!("✅ *ʙᴇʀʜᴀsɪʟ*\n\n> Nama bot diganti ke: *{nama_baru}*")
+    crate::common::i18n_tr_fill(
+        "plugins.ganti-namabot.k7d74602fc8",
+        &[("p0", &format!("{}", nama_baru))],
+    )
 }
 
 /// Ganti nilai `name` di dalam blok `bot: { … }`.

@@ -60,7 +60,7 @@ pub fn antitagsw(ctx: Ctx) -> Reply {
     match action.as_str() {
         "on" => write(ON, "on"),
         "off" => write(OFF, "off"),
-        _ => Reply::text(BAD_ACTION),
+        _ => Reply::text(crate::common::i18n_tr("plugins.antitagsw.k066ad0d140")),
     }
 }
 

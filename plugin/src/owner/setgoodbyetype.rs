@@ -67,13 +67,20 @@ fn daftar_varian(prefix: &str, current: i64) -> String {
             emoji, id, nama, desc
         ));
     }
-    format!(
-        "👋🚪 *GOODBYE TYPE*\n\n\
-         Atur tampilan pesan goodbye saat member keluar dari grup 🚶💨\n\
-         Tipe aktif saat ini: *V{current} — {}* 🎯\n\n\
-         *PENJELASAN TIPE:*\n\n{rows}\
-         > Ketik `{prefix}setgoodbyetype v<N>` untuk memilih (N = 1–8).",
-        variant_nama(&current.to_string()).unwrap_or("Tidak diketahui")
+    crate::common::i18n_tr_fill(
+        "plugins.setgoodbyetype.k60b4b95af4",
+        &[
+            ("p0", &format!("{}", current)),
+            (
+                "p1",
+                &format!(
+                    "{}",
+                    variant_nama(&current.to_string()).unwrap_or("Tidak diketahui")
+                ),
+            ),
+            ("p2", &format!("{}", rows)),
+            ("p3", &format!("{}", prefix)),
+        ],
     )
 }
 

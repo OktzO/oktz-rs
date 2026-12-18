@@ -24,15 +24,13 @@ fn clean_number(raw: &str) -> String {
 }
 
 fn help(prefix: &str) -> String {
-    format!(
-        "📱 *CEK XL/AXIS*\n\n\
-         Fitur ini digunakan untuk mengecek informasi paket dan kuota yang tersedia pada nomor XL atau Axis kamu secara lengkap dan detail\n\n\
-         *Cara pakai:*\n\
-         > `{prefix}cekxl <nomor hp>`\n\n\
-         *Contoh:*\n\
-         > `{prefix}cekxl 083150850721`\n\
-         > `{prefix}cekxl 6281234567890`\n\n\
-         _Format nomor bisa pakai 08xx, 628xx, atau tanpa awalan_"
+    crate::common::i18n_tr_fill(
+        "plugins.cekxl.kc44e9aca80",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 
@@ -49,8 +47,9 @@ const INVALID: &str = "❌ Nomor yang kamu masukkan tidak valid, pastikan nomor 
 
 /// `❌ Tidak bisa mengecek nomor *{cleanNum}*, pastikan... XL atau Axis yang aktif`.
 fn not_found(clean_num: &str) -> String {
-    format!(
-        "❌ Tidak bisa mengecek nomor *{clean_num}*, pastikan nomor tersebut merupakan nomor XL atau Axis yang aktif ya"
+    crate::common::i18n_tr_fill(
+        "plugins.cekxl.kb7b658653f",
+        &[("p0", &format!("{}", clean_num))],
     )
 }
 

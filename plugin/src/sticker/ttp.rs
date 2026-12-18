@@ -49,7 +49,7 @@ pub fn ttp(ctx: Ctx) -> Reply {
     };
 
     if text.is_empty() {
-        return Reply::text(PAKAI);
+        return Reply::text(crate::common::i18n_tr("plugins.ttp.k2da418573b"));
     }
 
     // Rasterizer teks belum ada di Rust — lihat `Keterbatasan:` di atas.

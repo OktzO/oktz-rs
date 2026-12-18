@@ -224,7 +224,7 @@ pub fn expedition(ctx: Ctx) -> Reply {
                 let info = area_info(kind);
                 let left = (duration(trip) - (now - started_at(trip))).max(0);
                 let status = if left <= 0 {
-                    "✅ SELESAI! (Siap Claim)".to_string()
+                    crate::common::i18n_tr("plugins.expedition.k1cd192c6cc")
                 } else {
                     ctx.tr_fill(
                         "plugins.expedition.k3966a3330a",

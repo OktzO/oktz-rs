@@ -8,9 +8,12 @@ pub(crate) const HELP: &str =
     "⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*\n\n> `.similarity on` - Aktifkan\n> `.similarity off` - Matikan";
 
 pub(crate) fn enabled_text(on: bool) -> String {
-    format!(
-        "✅ *sᴜᴋsᴇs*\n\n> Fitur similarity command *{}*",
-        if on { "DIAKTIFKAN" } else { "DIMATIKAN" }
+    crate::common::i18n_tr_fill(
+        "plugins.similarity.k7170191ec9",
+        &[(
+            "p0",
+            &format!("{}", if on { "DIAKTIFKAN" } else { "DIMATIKAN" }),
+        )],
     )
 }
 

@@ -5,19 +5,17 @@ use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 const KNOWN_ACTIONS: [&str; 5] = ["on", "off", "warning", "kick", "delete"];
 
 fn help(prefix: &str) -> String {
-    format!(
-        "🛡️ *ANTI SPAM GROUP*\n\n\
-         Fitur ini melindungi grup dari member yang mengirim pesan berulang-ulang dengan sangat cepat dan brutal sehingga mengganggu kenyamanan member lain\n\n\
-         *Cara pakai:*\n\
-         > `{prefix}antispam on` (Aktifkan fitur antispam)\n\
-         > `{prefix}antispam off` (Matikan fitur antispam)\n\n\
-         *Pilih Metode Hukuman:*\n\
-         > `{prefix}antispam warning` (Beri teguran keras hingga 3 kali peringatan)\n\
-         > `{prefix}antispam kick` (Otomatis tendang spammer langsung tanpa ampun)\n\
-         > `{prefix}antispam delete` (Hapus seluruh pesan spam yang dikirimkan)\n\n\
-         *Atur Sensitivitas Jeda (Delay):*\n\
-         > `{prefix}antispam 2` (Set jarak antar pesan maksimal 2 detik)\n\
-         > `{prefix}antispam 1500` (Set jarak ke 1500 milidetik)"
+    crate::common::i18n_tr_fill(
+        "plugins.antispam.k61c03ff2ad",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+            ("p3", &format!("{}", prefix)),
+            ("p4", &format!("{}", prefix)),
+            ("p5", &format!("{}", prefix)),
+            ("p6", &format!("{}", prefix)),
+        ],
     )
 }
 

@@ -30,11 +30,17 @@ pub(crate) fn render_list(ctx: &Ctx, list: &[serde_json::Value]) -> String {
 }
 
 pub(crate) fn not_found(link: &str) -> String {
-    format!("⚠️ Link `{link}` tidak ditemukan di daftar antilink!")
+    crate::common::i18n_tr_fill(
+        "plugins.delantilink.k340eda23b0",
+        &[("p0", &format!("{}", link))],
+    )
 }
 
 pub(crate) fn removed(link: &str, left: usize) -> String {
-    format!("✅ *ᴀɴᴛɪʟɪɴᴋ ᴅɪʜᴀᴘᴜs*\n\n> Link: `{link}`\n> Sisa: *{left}* link")
+    crate::common::i18n_tr_fill(
+        "plugins.delantilink.ke78fdfc88a",
+        &[("p0", &format!("{}", link)), ("p1", &format!("{}", left))],
+    )
 }
 
 #[plugin(

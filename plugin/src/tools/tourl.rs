@@ -389,13 +389,13 @@ fn resolve_text(ctx: &Ctx) -> String {
 }
 
 fn media_uploader(prefix: &str) -> String {
-    format!(
-        "📤 *MEDIA UPLOADER* 📤\n\n\
-         Halo kak! Butuh link untuk media kamu? Aku bisa bantu uploadin ke berbagai server gratisan loh!\n\n\
-         *Cara Pakai:*\n\
-         👉 Kirim media dengan caption `{prefix}tourl`\n\
-         👉 Atau reply media yang udah ada dengan `{prefix}tourl`\n\
-         👉 Kirim teks setelah command (`{prefix}tourl <teks>`) buat dapet link paste"
+    crate::common::i18n_tr_fill(
+        "plugins.tourl.kb8f471b2e9",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 

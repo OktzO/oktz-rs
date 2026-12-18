@@ -19,11 +19,12 @@ pub(crate) fn api_url(query: &str) -> String {
 
 /// Kartu pakai.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*\n\n\
-         > `{prefix}npm <query>`\n\n\
-         > Contoh:\n\
-         > `{prefix}npm axios`"
+    crate::common::i18n_tr_fill(
+        "plugins.npm.k322f5104aa",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 
@@ -66,30 +67,48 @@ pub(crate) fn build_text(objects: &[Value], query: &str, total: Option<&Value>) 
         let name = pkg.get("name").and_then(Value::as_str).unwrap_or("-");
         text.push_str(&format!("{}. *{name}*\n", i + 1));
         let version = pkg.get("version").and_then(Value::as_str).unwrap_or("-");
-        text.push_str(&format!("> 📌 v{version}\n"));
+        text.push_str(&crate::common::i18n_tr_fill(
+            "plugins.npm.k8579ddc942",
+            &[("p0", &format!("{}", version))],
+        ));
         // `if (pkg.description)` — string kosong falsy, jadi bloknya dilewati.
         if let Some(desc) = pkg.get("description").and_then(Value::as_str)
             && !desc.is_empty()
         {
             let chars: Vec<char> = desc.chars().collect();
             let cut: String = chars.iter().take(50).collect();
-            text.push_str(&format!(
-                "> 📝 {cut}{}\n",
-                if chars.len() > 50 { "..." } else { "" }
+            text.push_str(&crate::common::i18n_tr_fill(
+                "plugins.npm.k3178b3be09",
+                &[
+                    ("p0", &format!("{}", cut)),
+                    (
+                        "p1",
+                        &format!("{}", if chars.len() > 50 { "..." } else { "" }),
+                    ),
+                ],
             ));
         }
         let link = pkg
             .pointer("/links/npm")
             .and_then(Value::as_str)
             .unwrap_or("-");
-        text.push_str(&format!("> 🔗 {link}\n"));
+        text.push_str(&crate::common::i18n_tr_fill(
+            "plugins.npm.kb19c02e79d",
+            &[("p0", &format!("{}", link))],
+        ));
         if let Some(author) = pkg.pointer("/author/name").and_then(Value::as_str)
             && js_truthy(pkg.pointer("/author/name"))
         {
-            text.push_str(&format!("> 👤 {author}\n"));
+            text.push_str(&crate::common::i18n_tr_fill(
+                "plugins.npm.k3ddd66c73f",
+                &[("p0", &format!("{}", author))],
+            ));
         }
         // Tanpa `\n` di akhir — persis seperti di versi awal.
-        text.push_str(&format!("> ⭐ Score: {}%", score_persen(item)));
+        text.push_str(&crate::common::i18n_tr_fill(
+            "plugins.npm.k51b08daca3",
+            &[("p0", &format!("{}", score_persen(item)))],
+        ));
     }
     text
 }

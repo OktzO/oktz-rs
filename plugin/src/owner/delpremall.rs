@@ -11,15 +11,15 @@ fn report(
     premium_total: usize,
     subject: &str,
 ) -> String {
-    format!(
-        "🗑️ *ᴅᴇʟ ᴘʀᴇᴍɪᴜᴍ ᴀʟʟ*\n\n\
-         ╭┈┈⬡「 📋 *ʜᴀsɪʟ* 」\n\
-         ┃ 👥 ᴛᴏᴛᴀʟ ᴍᴇᴍʙᴇʀ: `{total}`\n\
-         ┃ ✅ ᴅɪʜᴀᴘᴜs: `{removed}`\n\
-         ┃ ⏭️ ʙᴜᴋᴀɴ ᴘʀᴇᴍɪᴜᴍ: `{not_prem}`\n\
-         ┃ 💎 sɪsᴀ ᴘʀᴇᴍɪᴜᴍ: `{premium_total}`\n\
-         ╰┈┈⬡\n\n\
-         > Grup: {subject}"
+    crate::common::i18n_tr_fill(
+        "plugins.delpremall.kdfa31e431e",
+        &[
+            ("p0", &format!("{}", total)),
+            ("p1", &format!("{}", removed)),
+            ("p2", &format!("{}", not_prem)),
+            ("p3", &format!("{}", premium_total)),
+            ("p4", &format!("{}", subject)),
+        ],
     )
 }
 

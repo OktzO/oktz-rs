@@ -44,14 +44,21 @@ use super::{ytmusic, ytsearch};
 
 /// Kartu pakai.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*\n\n> `{prefix}play2 <judul lagu / URL YouTube>`\n\nKartu player interaktif dengan lagu full + lirik sinkron.\n\nContoh: `{prefix}play2 another love tom odell`"
+    crate::common::i18n_tr_fill(
+        "plugins.play2.k0d6040d794",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 
 /// Pesan `catch`.
 pub(crate) fn gagal(message: &str) -> String {
-    format!("❌ Gagal memproses lagu.\n\n> {message}")
+    crate::common::i18n_tr_fill(
+        "plugins.play2.k0bc15bf786",
+        &[("p0", &format!("{}", message))],
+    )
 }
 
 /// Pesan yang dilempar saat pencarian tidak menghasilkan

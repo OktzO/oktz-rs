@@ -16,5 +16,10 @@
   "plugins.sifatusahabisnis.kf7e524dc37": "💼 *sɪꜰᴀᴛ ᴜsᴀʜᴀ/ʙɪsɴɪs*\n\n> Format: date month year\n\n`Example: {p0}sifatusahabisnis 1 1 2000`",
   "plugins.tafsirmimpi.k3ebec68557": "❌ *ɢᴀɢᴀʟ*\n\n> No interpretations found for: {p0}",
   "plugins.tafsirmimpi.k2847e05550": "🌙 *ᴛᴀꜰsɪʀ ᴍɪᴍᴘɪ*\n\n> Enter keyword dream\n\n`Example: {p0}tafsirmimpi bertemu`",
-  "plugins.zodiak.kc77c309cdd": "❌ *ɢᴀɢᴀʟ*\n\n> Failed to get forecast"
+  "plugins.zodiak.kc77c309cdd": "❌ *ɢᴀɢᴀʟ*\n\n> Failed to get forecast",
+  "plugins.nomerhoki.k81309fecfe": "🍀 *ɴᴏᴍᴏʀ ʜᴏᴋɪ*\n\n> Number: *{p0}*\n\n📊 *ᴀɴɢᴋᴀ ʙᴀɢᴜᴀ:* {p1}%\n\n✅ *ᴇɴᴇʀɢɪ ᴘᴏꜱɪᴛɪꜰ:* {p2}%\n├ Wealth: {p3}\n├ Health: {p4}\n├ Love: {p5}\n└ Stability: {p6}\n\n❌ *ᴇɴᴇʀɢɪ ɴᴇɢᴀᴛɪꜰ:* {p7}%\n├ Discord: {p8}\n├ Loss: {p9}\n├ Disaster: {p10}\n└ Destruction: {p11}\n\n> Status: {p12}",
+  "plugins.potensipenyakit.kbdf6a99976": "🏥 *ᴘᴏᴛᴇɴsɪ ᴘᴇɴʏᴀᴋɪᴛ*\n\n> Date: *{p0}-{p1}-{p2}*\n\n📊 *ᴇʟᴇᴍᴇɴ:*\n{p3}\n\n⚠️ *ᴘᴏᴛᴇɴsɪ:*\n{p4}\n\n> _{p5}_",
+  "plugins.sifatusahabisnis.k5ab0ff5c0f": "💼 *sɪꜰᴀᴛ ᴜsᴀʜᴀ/ʙɪsɴɪs*\n\n> Born: *{p0}*\n\n📊 *ᴀɴᴀʟɪsᴀ:*\n{p1}\n\n> _{p2}_",
+  "plugins.tafsirmimpi.kb878df0a47": "_...and {p0} other results_",
+  "plugins.tafsirmimpi.k65806f29ee": "🌙 *ᴛᴀꜰsɪʀ ᴍɪᴍᴘɪ*\n\n> Keywords: *{p0}*\n> Found: *{p1} results*\n\n"
 }

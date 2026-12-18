@@ -21,7 +21,14 @@ const SUCCESS_LINES: [&str; 4] = [
 ];
 
 fn session_key(chat: &str, admin: &str) -> String {
-    format!("{SESSION_PREFIX}:{chat}:{admin}")
+    crate::common::i18n_tr_fill(
+        "plugins.sulap.k9aa13c8ba4",
+        &[
+            ("p0", &format!("{}", SESSION_PREFIX)),
+            ("p1", &format!("{}", chat)),
+            ("p2", &format!("{}", admin)),
+        ],
+    )
 }
 
 /// Prompt pertunjukan.
@@ -39,9 +46,13 @@ fn success_line() -> &'static str {
 
 /// Pesan penutup setelah kick berhasil.
 fn success_text(target_number: &str, sender_number: &str) -> String {
-    format!(
-        "{}\n\n🎯 @{target_number} telah menghilang!\n🎩 Pesulap: @{sender_number}\n\n> _Pertunjukan selesai~_ ✨",
-        success_line()
+    crate::common::i18n_tr_fill(
+        "plugins.sulap.k32af84f57c",
+        &[
+            ("p0", &format!("{}", success_line())),
+            ("p1", &format!("{}", target_number)),
+            ("p2", &format!("{}", sender_number)),
+        ],
     )
 }
 

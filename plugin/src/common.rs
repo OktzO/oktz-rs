@@ -2,6 +2,8 @@
 
 use oktz_plugin_api::{Ctx, PluginMeta, Reply, all_plugins};
 
+pub(crate) use oktz_plugin_api::registry::{i18n_tr, i18n_tr_fill};
+
 use rand::Rng as _;
 
 macro_rules! data_plugin {
@@ -41,7 +43,12 @@ macro_rules! tanya_plugin {
                                                                             is_private = false
                                                                         )]
         pub fn $fn_name(ctx: Ctx) -> Reply {
-            tanya_reply(&ctx, &$answers, $help)
+            crate::common::tanya_reply_key(
+                &ctx,
+                &$answers,
+                $help,
+                concat!("plugins.", $name, ".help"),
+            )
         }
     };
 }
@@ -213,6 +220,19 @@ pub(crate) fn render_tanya(question: &str, answer: &str) -> String {
 pub(crate) fn tanya_reply(ctx: &Ctx, answers: &[&str], help: &str) -> Reply {
     if ctx.text.trim().is_empty() {
         return Reply::text(help);
+    }
+    let answer = answers[random_index(answers.len())];
+    Reply::text(render_tanya(&body_stripped(ctx), answer))
+}
+
+pub(crate) fn tanya_reply_key(ctx: &Ctx, answers: &[&str], help: &str, key: &str) -> Reply {
+    if ctx.text.trim().is_empty() {
+        let localized = i18n_tr(key);
+        return Reply::text(if localized == key {
+            help.to_string()
+        } else {
+            localized
+        });
     }
     let answer = answers[random_index(answers.len())];
     Reply::text(render_tanya(&body_stripped(ctx), answer))

@@ -36,7 +36,7 @@ fn owner_name(ctx: &Ctx, number: &str) -> String {
     if configured {
         first_nonempty(Some(ctx.config().owner.name.as_str()), "Owner")
     } else {
-        "Owner".to_string()
+        crate::common::i18n_tr("plugins.owner.k89ff31225c")
     }
 }
 

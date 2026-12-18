@@ -29,10 +29,9 @@ pub(crate) const BAD_LINK: &str = "❌ *Waduh, Link Threads-nya mana nih?*\n\nKa
 
 /// Respons gagal, bukan melempar.
 pub(crate) fn failed(reason: &str) -> String {
-    format!(
-        "⚠️ *Aduh, gagal mengambil data dari Threads!*\n\n\
-         Mungkin postingan ini bersifat privat, sudah dihapus, atau link yang kamu berikan kurang tepat.\n\n\
-         Alasan sistem: {reason}"
+    crate::common::i18n_tr_fill(
+        "plugins.threaddl.ke82657feb7",
+        &[("p0", &format!("{}", reason))],
     )
 }
 
@@ -255,7 +254,7 @@ pub(crate) fn caption(info: &Value, count: usize) -> String {
         if a.is_empty() {
             let b = clean_text(info.get("description"));
             if b.is_empty() {
-                "Tidak ada deskripsi.".to_string()
+                crate::common::i18n_tr("plugins.threaddl.k1bab604ac4")
             } else {
                 b
             }
@@ -263,13 +262,13 @@ pub(crate) fn caption(info: &Value, count: usize) -> String {
             a
         }
     };
-    format!(
-        "✨ *THREADS DOWNLOADER* ✨\n\n\
-         Halo! Ini hasil unduhan Threads yang kamu minta:\n\n\
-         👤 *Pembuat*: {author}\n\
-         📝 *Teks Postingan*: {text}\n\
-         📊 *Jumlah File Media*: {count} file\n\n\
-         *Semoga bermanfaat ya!* Jangan lupa mampir lagi kalau mau download yang lain. 🚀"
+    crate::common::i18n_tr_fill(
+        "plugins.threaddl.k9ece7b0d36",
+        &[
+            ("p0", &format!("{}", author)),
+            ("p1", &format!("{}", text)),
+            ("p2", &format!("{}", count)),
+        ],
     )
 }
 
@@ -292,7 +291,7 @@ pub(crate) fn caption(info: &Value, count: usize) -> String {
 pub fn threaddl(ctx: Ctx) -> Reply {
     let url = ctx.text.trim();
     if url.is_empty() || !url.to_lowercase().contains("threads") {
-        return Reply::text(BAD_LINK);
+        return Reply::text(crate::common::i18n_tr("plugins.threaddl.k09292a0788"));
     }
 
     let target = format!("{BASE_URL}?url={}&action=info", axios_query(url));

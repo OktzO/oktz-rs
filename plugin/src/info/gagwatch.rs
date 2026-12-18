@@ -58,8 +58,11 @@ fn item_list(arr: Option<&Value>, title: &str) -> Result<String, String> {
 
 /// Teks untuk objek `stock` yang sudah lolos cek `status`/`stock`.
 pub(crate) fn render(stock: &Value) -> Result<String, String> {
-    let mut txt = String::from("🌱 *GAG2 STOCK MONITOR*\n\n");
-    txt.push_str(&format!("*STATUS:* {}\n", or_dash(stock.get("message"))));
+    let mut txt = crate::common::i18n_tr("plugins.gag2watch.k96ef762dcc");
+    txt.push_str(&crate::common::i18n_tr_fill(
+        "plugins.gag2watch.k382365e005",
+        &[("p0", &format!("{}", or_dash(stock.get("message"))))],
+    ));
     txt.push_str(&format!(
         "*RESTOCK IN:* {}\n\n",
         or_dash(stock.get("restockInLabel"))
@@ -76,7 +79,10 @@ pub(crate) fn render(stock: &Value) -> Result<String, String> {
             .and_then(Value::as_str)
             .ok_or_else(|| FAILED.to_string())?
             .to_uppercase();
-        txt.push_str(&format!("⛅ *WEATHER:* {kind}\n"));
+        txt.push_str(&crate::common::i18n_tr_fill(
+            "plugins.gag2watch.kd61e5de249",
+            &[("p0", &format!("{}", kind))],
+        ));
         if let Some(effects) = weather.get("effects").and_then(Value::as_array)
             && !effects.is_empty()
         {

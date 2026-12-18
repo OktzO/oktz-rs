@@ -22,10 +22,9 @@ fn split_parts(input: &str) -> Vec<&str> {
 
 ///
 fn help(prefix: &str) -> String {
-    format!(
-        "🎮 *ʙʟᴜᴇ ᴀʀᴄʜɪᴠᴇ ʟᴏɢᴏ*\n\n\
-         > Masukkan 2 teks untuk logo\n\n\
-         > Contoh: {prefix}balogo Blue & Archive"
+    crate::common::i18n_tr_fill(
+        "plugins.balogo.k3daed879c1",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

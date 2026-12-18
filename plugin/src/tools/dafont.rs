@@ -11,9 +11,13 @@ const MAKS_ITEM: usize = 10;
 const SESSION_PREFIX: &str = "dafont:";
 
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "🔤 *DaFont Search*\n\nCari font dari DaFont, lalu reply nomor buat download.\n\n*PENGGUNAAN:*\n> *{prefix}dafont <nama font>*\n\n*CONTOH:*\n> *{prefix}dafont arial*\n> *{prefix}dafont horror*\n\n_Setelah daftar muncul, reply pesan bot dengan nomor font buat download file-nya_",
-        prefix = prefix
+    crate::common::i18n_tr_fill(
+        "plugins.dafont.k9d785e53d0",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 

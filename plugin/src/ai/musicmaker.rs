@@ -18,7 +18,7 @@ pub(crate) fn api_url(prompt: &str) -> String {
 
 /// Teks balasan saat prompt kosong.
 pub(crate) fn help() -> String {
-    "❌ Masukkan deskripsi lagu yang ingin dibuat.\n\nContoh: `.musicmaker Lagu pop romantis yang ceria`".to_string()
+    crate::common::i18n_tr("plugins.musicmaker.kc8fad60bf5")
 }
 
 /// Teks gagal AI.
@@ -31,16 +31,14 @@ pub(crate) const ERROR_SERVER: &str =
 
 /// Caption image hasil.
 pub(crate) fn caption(r: &Value) -> String {
-    format!(
-        "🎵 *MUSIC MAKER AI* 🎵\n\n\
-         *Judul:* {}\n\
-         *Tags:* {}\n\
-         *Durasi:* {} detik\n\n\
-         *Lirik:*\n{}",
-        js_str(&r["title"]),
-        js_str(&r["tags"]),
-        js_str(&r["duration"]),
-        js_str(&r["lyrics"])
+    crate::common::i18n_tr_fill(
+        "plugins.musicmaker.kc69d618d75",
+        &[
+            ("p0", &format!("{}", js_str(&r["title"]))),
+            ("p1", &format!("{}", js_str(&r["tags"]))),
+            ("p2", &format!("{}", js_str(&r["duration"]))),
+            ("p3", &format!("{}", js_str(&r["lyrics"]))),
+        ],
     )
 }
 
@@ -95,7 +93,8 @@ pub fn musicmaker(ctx: Ctx) -> Reply {
         .get("result")
         .filter(|v| status_ok && crate::common::js_truthy_value(v))
     else {
-        return Reply::text(AI_GAGAL).with_reaction("❌");
+        return Reply::text(crate::common::i18n_tr("plugins.musicmaker.kd37bdaca4b"))
+            .with_reaction("❌");
     };
 
     let audio = Reply::audio(MediaSource::url(js_str(&r["url"])));

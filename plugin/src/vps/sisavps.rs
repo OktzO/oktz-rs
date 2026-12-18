@@ -17,12 +17,27 @@ fn teks_kuota(account: &Value, droplets_used: usize) -> String {
     };
     let mut t = String::from("📊 *ᴋᴜᴏᴛᴀ ᴅɪɢɪᴛᴀʟᴏᴄᴇᴀɴ*\n\n");
     t.push_str("╭─────────────\n");
-    t.push_str(&format!("┃ 📦 Limit: *{limit}* droplet\n"));
-    t.push_str(&format!("┃ ✅ Terpakai: *{droplets_used}* droplet\n"));
-    t.push_str(&format!("┃ 📋 Sisa: *{remaining}* droplet\n"));
+    t.push_str(&crate::common::i18n_tr_fill(
+        "plugins.sisavps.kfb55b85ed3",
+        &[("p0", &format!("{}", limit))],
+    ));
+    t.push_str(&crate::common::i18n_tr_fill(
+        "plugins.sisavps.kf539948f1d",
+        &[("p0", &format!("{}", droplets_used))],
+    ));
+    t.push_str(&crate::common::i18n_tr_fill(
+        "plugins.sisavps.k72d25e8781",
+        &[("p0", &format!("{}", remaining))],
+    ));
     t.push_str("╰─────────────\n\n");
-    t.push_str(&format!("> 👤 Email: {}\n", js_str(account.get("email"))));
-    t.push_str(&format!("> ✅ Status: {}", js_str(account.get("status"))));
+    t.push_str(&crate::common::i18n_tr_fill(
+        "plugins.sisavps.k29d3997af3",
+        &[("p0", &format!("{}", js_str(account.get("email"))))],
+    ));
+    t.push_str(&crate::common::i18n_tr_fill(
+        "plugins.sisavps.k187296d5dc",
+        &[("p0", &format!("{}", js_str(account.get("status"))))],
+    ));
     t
 }
 

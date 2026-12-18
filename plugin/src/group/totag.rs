@@ -10,10 +10,9 @@
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "📢 *ᴛᴏᴛᴀɢ*\n\n\
-         > Reply pesan yang ingin di-forward ke semua member\n\n\
-         > Contoh: Reply pesan lalu ketik `{prefix}totag`"
+    crate::common::i18n_tr_fill(
+        "plugins.totag.k42887bec4d",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

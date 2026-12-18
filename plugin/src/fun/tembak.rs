@@ -54,12 +54,13 @@ fn tembak_target(data: &Value) -> Option<&str> {
 
 /// Kartu cara pakai.
 fn cara_pakai(prefix: &str) -> String {
-    format!(
-        "⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*\n\n\
-         > `{prefix}tembak @tag`\n\n\
-         > Contoh:\n\
-         > `{prefix}tembak @628xxx`\n\
-         > Reply pesan + `{prefix}tembak`"
+    crate::common::i18n_tr_fill(
+        "plugins.tembak.k553ff0fc1d",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 

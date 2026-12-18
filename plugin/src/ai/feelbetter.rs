@@ -53,7 +53,7 @@ fn parse_chunk(line: &str) -> String {
 fn feel_better(http: &dyn HttpGet, prompt: &str) -> Result<String, AiFailure> {
     let body = serde_json::json!({
         "messages": [
-            { "role": "system", "content": SYSTEM },
+            { "role": "system", "content": crate::common::i18n_tr("plugins.feelbetter.k35b017dea7") },
             { "role": "assistant", "content": GREETING },
             { "role": "user", "content": prompt },
         ],
@@ -75,15 +75,13 @@ fn feel_better(http: &dyn HttpGet, prompt: &str) -> Result<String, AiFailure> {
 
 ///
 fn help(prefix: &str) -> String {
-    format!(
-        "💚 *FeelBetterBot*\n\n\
-         AI yang siap mendengarkan curhatan kamu — tanpa menghakimi, dengan hangat dan empatik.\n\n\
-         *PENGGUNAAN:*\n\
-         > *{prefix}feelbetter <curhatan>*\n\n\
-         *CONTOH:*\n\
-         > *{prefix}feelbetter lagi sedih nih*\n\
-         > *{prefix}feelbetter aku capek banget belakangan*\n\n\
-         _Bot ini bukan pengganti profesional, tapi bisa jadi tempat curhat yang aman_"
+    crate::common::i18n_tr_fill(
+        "plugins.feelbetter.kfa73bdb85b",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 

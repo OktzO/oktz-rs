@@ -21,17 +21,17 @@ pub(crate) fn api_url(judul: &str) -> String {
 
 /// Kartu saat judul kosong.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "Hai kak! ✨ Lupa masukin judul lagunya ya? 😅\n\n\
-         Coba deh ketik perintahnya begini: *{prefix}lirik sempurna andra and the backbone* 🎶\n\n\
-         Yuk, masukin judulnya biar kita bisa nyanyi bareng! 🎤🔥"
+    crate::common::i18n_tr_fill(
+        "plugins.lirik.ka3c7ce26bc",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 
 /// Lirik tidak ketemu.
 pub(crate) fn not_found(query: &str) -> String {
-    format!(
-        "Waduh, maaf banget kak 🥺 lirik lagu *{query}* nggak ketemu nih di database. Coba pakai kata kunci atau judul yang lebih spesifik ya! 💔"
+    crate::common::i18n_tr_fill(
+        "plugins.lirik.k58e299f8dc",
+        &[("p0", &format!("{}", query))],
     )
 }
 
@@ -83,17 +83,16 @@ pub(crate) fn lyrics_text(data: &Value, query: &str) -> Option<String> {
         .or_else(|| dig(data, "lyrics.artist_name").filter(|v| js_truthy(Some(*v))))
     {
         Some(v) => interp(Some(v)),
-        None => "Tidak diketahui".to_string(),
+        None => crate::common::i18n_tr("plugins.lirik.k8827e76f82"),
     };
 
-    Some(format!(
-        "Ketemu nih liriknya! 🎉\n\n\
-         🎵 *Judul:* {title}\n\
-         🎤 *Artis:* {artist}\n\n\
-         Ini dia lirik lengkapnya buat kamu:\n\n\
-         {}\n\n\
-         Selamat bernyanyi ria, kak! 🎧💖",
-        interp(Some(plain))
+    Some(crate::common::i18n_tr_fill(
+        "plugins.lirik.k473864a46d",
+        &[
+            ("p0", &format!("{}", title)),
+            ("p1", &format!("{}", artist)),
+            ("p2", &format!("{}", interp(Some(plain)))),
+        ],
     ))
 }
 

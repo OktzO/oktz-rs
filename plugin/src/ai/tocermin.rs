@@ -9,7 +9,10 @@ Keep the original identity and details, high quality, photorealistic.";
 
 /// Kartu pakai saat tidak ada gambar.
 pub(crate) fn help(prefix: &str) -> String {
-    format!("🪞 *ᴛᴏ ᴄᴇʀᴍɪɴ*\n\n> Kirim/reply gambar untuk efek cermin\n\n`{prefix}tocermin`")
+    crate::common::i18n_tr_fill(
+        "plugins.tocermin.k3c73268c87",
+        &[("p0", &format!("{}", prefix))],
+    )
 }
 
 /// `m.quoted.download()` didahulukan, lalu `m.download()` — urutan versi awal.

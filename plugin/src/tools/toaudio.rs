@@ -13,20 +13,19 @@ struct Sumber {
 }
 
 fn tanpa_media(prefix: &str) -> String {
-    format!(
-        "❌ *ɢᴀɢᴀʟ*\n\n\
-         > Tidak ada video/voice note yang terdeteksi!\n\n\
-         *Cara penggunaan:*\n\
-         > 1. Kirim video + caption `{prefix}toaudio`\n\
-         > 2. Reply video/VN dengan `{prefix}toaudio`"
+    crate::common::i18n_tr_fill(
+        "plugins.toaudio.kdfd9efecce",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 
 fn sudah_audio(prefix: &str) -> String {
-    format!(
-        "⚠️ *sᴜᴅᴀʜ ᴀᴜᴅɪᴏ*\n\n\
-         > Media ini sudah dalam format audio.\n\
-         > Gunakan `{prefix}tovn` jika ingin mengubah ke voice note."
+    crate::common::i18n_tr_fill(
+        "plugins.toaudio.k3fff1eb7e7",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 
@@ -47,7 +46,10 @@ fn unduh_gagal() -> &'static str {
 }
 
 fn error(message: &str) -> String {
-    format!("❌ *ᴇʀʀᴏʀ*\n\n> Terjadi kesalahan saat memproses.\n> _{message}_")
+    crate::common::i18n_tr_fill(
+        "plugins.toaudio.k9f85171fbf",
+        &[("p0", &format!("{}", message))],
+    )
 }
 
 /// Deteksi PTT dari mimetype — voice note WA selalu `audio/ogg`.

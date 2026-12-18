@@ -97,7 +97,10 @@ pub(crate) fn semua_kartu() -> Reply {
     let dokumen = format!("<!DOCTYPE html><html><body>{}</body></html>", judul("E"));
 
     // F: non-ASCII.
-    let unicode = format!(r#"{}<div>▶ ❚❚ 🎧 ✓</div>"#, judul("F"));
+    let unicode = crate::common::i18n_tr_fill(
+        "plugins.cekkartu.k4d07ecaf22",
+        &[("p0", &format!("{}", judul("F")))],
+    );
 
     // G: muatan besar tanpa gambar (~30 KB teks).
     let mut besar = judul("G");

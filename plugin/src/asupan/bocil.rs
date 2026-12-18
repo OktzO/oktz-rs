@@ -13,10 +13,9 @@ const ERR_VIDEO: &str = "❌ *ᴇʀʀᴏʀ*\n\n> Video tidak ditemukan";
 
 /// `m.reply` cabang premium.
 pub(crate) fn pesan_premium(prefix: &str) -> String {
-    format!(
-        "🔞 *Konten Premium*\n\n\
-         Video ini hanya bisa diakses pengguna *Premium*.\n\
-         > Ketik *{prefix}benefitpremium* untuk info upgrade"
+    crate::common::i18n_tr_fill(
+        "plugins.bocil.kc12253e79b",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

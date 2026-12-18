@@ -144,18 +144,13 @@ fn parse_edit_command(text: &str) -> Option<(i64, &'static str, String)> {
 }
 
 fn usage(prefix: &str) -> String {
-    format!(
-        "✏️ *EDIT INFORMASI TOKO*\n\n📋 Format: `{prefix}editlist <nomor> <field> <nilai>`\n\n\
-         📌 *Field yang bisa diedit:*\n\
-         • *nama* 🏷️ — Judul informasi\n\
-         • *isi* 📝 — Konten informasi (gunakan `;;` untuk baris baru)\n\
-         • *deskripsi* 📋 — Deskripsi singkat (preview di daftar)\n\
-         • *gambar* 🖼️ — Upload gambar baru (reply gambar)\n\
-         • *video* 🎬 — Upload video baru (reply video)\n\n\
-         📝 *Contoh:*\n\
-         `{prefix}editlist 1 isi Syarat baru: blablabla;;Ketentuan: blablabla`\n\
-         `{prefix}editlist 1 nama FAQ Pembayaran`\n\n\
-         _Gunakan `;;` untuk baris baru dalam isi_ ✍️"
+    crate::common::i18n_tr_fill(
+        "plugins.editlist.kfbeaba39d4",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 

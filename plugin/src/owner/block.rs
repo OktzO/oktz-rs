@@ -55,10 +55,9 @@ pub(crate) fn resolve_target(ctx: &Ctx) -> Target {
 
 /// Kartu sukses versi awal: reaksi 🚫 + teks yang men-mention target.
 pub(crate) fn sukses_blokir(number: &str) -> String {
-    format!(
-        "🚫 *ɴᴏᴍᴏʀ ᴅɪʙʟᴏᴋɪʀ*\n\n\
-         > Target: @{number}\n\
-         > Gunakan `.unblock` untuk membuka blokir"
+    crate::common::i18n_tr_fill(
+        "plugins.block.kfa7e9236bf",
+        &[("p0", &format!("{}", number))],
     )
 }
 

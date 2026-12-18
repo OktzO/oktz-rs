@@ -14,16 +14,13 @@ const STYLES: [&str; 7] = [
 ];
 
 fn help(prefix: &str) -> String {
-    format!(
-        "🖼️ *ᴇᴍᴏᴊɪ ᴛᴏ ɪᴍᴀɢᴇ*\n\n\
-         > Konversi emoji ke gambar HD\n\n\
-         *Format:*\n\
-         > `{prefix}emojitoimage <emoji> [style]`\n\n\
-         *Contoh:*\n\
-         > `{prefix}emojitoimage 😳 apple`\n\n\
-         *Style tersedia:*\n\
-         > {}",
-        STYLES.join(", ")
+    crate::common::i18n_tr_fill(
+        "plugins.emojitoimage.k735a8df790",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", STYLES.join(", "))),
+        ],
     )
 }
 

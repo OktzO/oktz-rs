@@ -36,17 +36,22 @@ fn asmaul_husna(hasil: &[Value]) -> String {
             )
         })
         .collect();
-    format!("☪️ *ASMAUL HUSNA*\n\n{}", blok.join("\n"))
+    crate::common::i18n_tr_fill(
+        "plugins.islami.k70ecfc8fdf",
+        &[("p0", &format!("{}", blok.join("\n")))],
+    )
 }
 
 /// `!text` → daftar; selain itu cari via `name.toLowerCase().includes(...)`.
 fn niat_sholat(list: &[Value], text: &str, prefix: &str) -> String {
     if text.is_empty() {
-        return format!(
-            "📋 *DAFTAR NIAT SHOLAT*\n\n{}\n\n\
-             📌 Ketik `{prefix}niatsholat [nama sholat]` untuk melihat niat\n\
-             Contoh: `{prefix}niatsholat subuh`",
-            bullets(list, "name")
+        return crate::common::i18n_tr_fill(
+            "plugins.islami.kd58b5766c4",
+            &[
+                ("p0", &format!("{}", bullets(list, "name"))),
+                ("p1", &format!("{}", prefix)),
+                ("p2", &format!("{}", prefix)),
+            ],
         );
     }
     let needle = text.to_lowercase();
@@ -57,23 +62,30 @@ fn niat_sholat(list: &[Value], text: &str, prefix: &str) -> String {
         return "❌ Niat sholat yang kamu cari tidak ditemukan. Cek lagi nama sholatnya!"
             .to_string();
     };
-    format!(
-        "🕋 *{}*\n\n📄 Arab: {}\n🔤 Latin: {}\n🌍 Terjemahan: {}",
-        display(hit.get("name")).to_uppercase(),
-        display(hit.get("arabic")),
-        display(hit.get("latin")),
-        display(hit.get("terjemahan")),
+    crate::common::i18n_tr_fill(
+        "plugins.islami.kb0c9fb94bb",
+        &[
+            (
+                "p0",
+                &format!("{}", display(hit.get("name")).to_uppercase()),
+            ),
+            ("p1", &format!("{}", display(hit.get("arabic")))),
+            ("p2", &format!("{}", display(hit.get("latin")))),
+            ("p3", &format!("{}", display(hit.get("terjemahan")))),
+        ],
     )
 }
 
 /// `doa` → daftar; selain itu cari via `doa.toLowerCase().includes(...)`.
 fn doa(list: &[Value], text: &str, prefix: &str) -> String {
     if text.is_empty() {
-        return format!(
-            "🤲 *DAFTAR DOA*\n\n{}\n\n\
-             📌 Ketik `{prefix}doa [nama doa]` untuk melihat doa\n\
-             Contoh: `{prefix}doa doa sebelum tidur`",
-            bullets(list, "doa")
+        return crate::common::i18n_tr_fill(
+            "plugins.islami.kd90aa0aba6",
+            &[
+                ("p0", &format!("{}", bullets(list, "doa"))),
+                ("p1", &format!("{}", prefix)),
+                ("p2", &format!("{}", prefix)),
+            ],
         );
     }
     let needle = text.to_lowercase();
@@ -81,14 +93,16 @@ fn doa(list: &[Value], text: &str, prefix: &str) -> String {
         .iter()
         .find(|i| display(i.get("doa")).to_lowercase().contains(&needle))
     else {
-        return "❌ Doa yang kamu cari tidak ditemukan. Cek lagi nama doanya!".to_string();
+        return crate::common::i18n_tr("plugins.islami.k94c2abac33");
     };
-    format!(
-        "🤲 *{}*\n\n📄 Ayat: {}\n🔤 Latin: {}\n🌍 Artinya: {}",
-        display(hit.get("doa")).to_uppercase(),
-        display(hit.get("ayat")),
-        display(hit.get("latin")),
-        display(hit.get("artinya")),
+    crate::common::i18n_tr_fill(
+        "plugins.islami.k5aa9a6fb65",
+        &[
+            ("p0", &format!("{}", display(hit.get("doa")).to_uppercase())),
+            ("p1", &format!("{}", display(hit.get("ayat")))),
+            ("p2", &format!("{}", display(hit.get("latin")))),
+            ("p3", &format!("{}", display(hit.get("artinya")))),
+        ],
     )
 }
 
@@ -114,7 +128,7 @@ fn surah(data: &[Value]) -> String {
 
 fn artikel(body: &Value, text: &str) -> String {
     if !body.get("success").is_some_and(truthy) {
-        return "❌ Gagal mengambil data artikel.".to_string();
+        return crate::common::i18n_tr("plugins.islami.kcdc3b9fb05");
     }
     let list = body
         .get("data")
@@ -122,12 +136,14 @@ fn artikel(body: &Value, text: &str) -> String {
         .and_then(Value::as_array)
         .filter(|a| !a.is_empty());
     let Some(list) = list else {
-        return "❌ Artikel tidak ditemukan.".to_string();
+        return crate::common::i18n_tr("plugins.islami.k0f6a05cdbb");
     };
-    let mut message = format!(
-        "📚 *HASIL PENCARIAN: {}*\nTotal: {}\n\n",
-        text.to_uppercase(),
-        list.len()
+    let mut message = crate::common::i18n_tr_fill(
+        "plugins.islami.kdb1c9bd167",
+        &[
+            ("p0", &format!("{}", text.to_uppercase())),
+            ("p1", &format!("{}", list.len())),
+        ],
     );
     for (i, a) in list.iter().enumerate() {
         message.push_str(&format!(
@@ -211,7 +227,7 @@ pub fn islami(ctx: Ctx) -> Reply {
         "surah" => {
             let data = body["data"].as_array().map(Vec::as_slice).unwrap_or(&[]);
             if data.is_empty() {
-                "❌ Gak ketemu, cek lagi nomor surahnya!".to_string()
+                crate::common::i18n_tr("plugins.islami.kfa9a6e1ab8")
             } else {
                 let rendered = surah(data);
                 if utf16_len(&rendered) > 60_000 {

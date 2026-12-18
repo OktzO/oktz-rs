@@ -72,17 +72,17 @@ fn lifetime(data: &Value) -> bool {
 /// `formatCountdown(data)`.
 fn hitung_mundur(data: &Value, now: i64) -> String {
     if status_expired(data) {
-        return "🚫 EXPIRED (left)".to_string();
+        return crate::common::i18n_tr("plugins.listsewa.k907aae398f");
     }
     if lifetime(data) {
-        return "♾️ Permanent".to_string();
+        return crate::common::i18n_tr("plugins.listsewa.ka572c5d202");
     }
     let diff = expired_raw(data) - now as f64;
     if !diff.is_finite() {
         return "-".to_string();
     }
     if diff <= 0.0 {
-        return "❌ EXPIRED".to_string();
+        return crate::common::i18n_tr("plugins.listsewa.k93f7587a55");
     }
     let days = (diff / DAY_MS).floor();
     let hours = ((diff % DAY_MS) / HOUR_MS).floor();

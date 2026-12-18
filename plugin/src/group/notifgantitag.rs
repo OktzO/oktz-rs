@@ -12,21 +12,17 @@ const OWNER_ONLY: &str = "❌ Hanya owner yang bisa menggunakan fitur ini!";
 /// Daftar grup tidak bisa diambil, jadi tidak ada
 /// `setGroup` yang dijalankan untuk branch `all`.
 pub(crate) fn global_unavailable(action: &str) -> String {
-    format!(
-        "⚠️ *ɴᴏᴛɪꜰ ʟᴀʙᴇʟ ɢʟᴏʙᴀʟ ᴛɪᴅᴀᴋ ᴅɪᴘᴏʀᴛ*\n\n\
-         > `sock.groupFetchAllParticipating()` tidak ada di `Ctx`, jadi daftar\n\
-         > grup tidak bisa diambil dan `setGroup` tidak pernah dijalankan.\n\
-         > Aksi: `{action} all`"
+    crate::common::i18n_tr_fill(
+        "plugins.notifgantitag.k707cd8dbc3",
+        &[("p0", &format!("{}", action))],
     )
 }
 
 ///
 fn already_on(prefix: &str) -> String {
-    format!(
-        "⚠️ *ɴᴏᴛɪꜰ ʟᴀʙᴇʟ ᴀʟʀᴇᴀᴅʏ ᴀᴄᴛɪᴠᴇ*\n\n\
-         > Status: *✅ ON*\n\
-         > Notifikasi ganti label sudah aktif di grup ini.\n\n\
-         _Gunakan `{prefix}notifgantitag off` untuk menonaktifkan._"
+    crate::common::i18n_tr_fill(
+        "plugins.notifgantitag.k08d0ae304a",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 
@@ -38,11 +34,9 @@ _Contoh: Admin menambahkan tag \"VIP\" ke member_";
 
 ///
 fn already_off(prefix: &str) -> String {
-    format!(
-        "⚠️ *ɴᴏᴛɪꜰ ʟᴀʙᴇʟ ᴀʟʀᴇᴀᴅʏ ɪɴᴀᴄᴛɪᴠᴇ*\n\n\
-         > Status: *❌ OFF*\n\
-         > Notifikasi ganti label sudah nonaktif di grup ini.\n\n\
-         _Gunakan `{prefix}notifgantitag on` untuk mengaktifkan._"
+    crate::common::i18n_tr_fill(
+        "plugins.notifgantitag.kb5449d2c75",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 
@@ -52,19 +46,18 @@ const NOW_OFF: &str = "❌ *ɴᴏᴛɪꜰ ʟᴀʙᴇʟ ɴᴏɴᴀᴋᴛɪꜰ*\n\
 
 /// . Yang berubah per status hanya baris `Status:`.
 fn menu(prefix: &str, status: bool) -> String {
-    format!(
-        "🏷️ *ɴᴏᴛɪꜰ ɢᴀɴᴛɪ ᴛᴀɢ/ʟᴀʙᴇʟ*\n\n\
-         > Status: *{}*\n\n\
-         ```━━━ ᴘɪʟɪʜᴀɴ ━━━```\n\
-         > `{prefix}notifgantitag on` → Aktifkan\n\
-         > `{prefix}notifgantitag off` → Nonaktifkan\n\
-         > `{prefix}notifgantitag on all` → Global ON (owner)\n\
-         > `{prefix}notifgantitag off all` → Global OFF (owner)\n\n\
-         > 📋 *Fitur ini akan memberitahu saat:*\n\
-         > • Admin menambahkan label ke member\n\
-         > • Admin menghapus label dari member\n\
-         > • Label member berubah",
-        if status { "✅ ON" } else { "❌ OFF" }
+    crate::common::i18n_tr_fill(
+        "plugins.notifgantitag.k8d83794a0a",
+        &[
+            (
+                "p0",
+                &format!("{}", if status { "✅ ON" } else { "❌ OFF" }),
+            ),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+            ("p3", &format!("{}", prefix)),
+            ("p4", &format!("{}", prefix)),
+        ],
     )
 }
 

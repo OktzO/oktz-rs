@@ -16,10 +16,9 @@ clean lines, expressive faces, and bright cheerful colors.";
 
 /// Kartu pakai.
 pub(crate) fn pakai(prefix: &str) -> String {
-    format!(
-        "🎬 *ᴛᴏ ᴄᴀʀᴛᴏᴏɴ*\n\n\
-         > Kirim/reply gambar untuk diubah ke gaya kartun\n\n\
-         `{prefix}tocartoon`"
+    crate::common::i18n_tr_fill(
+        "plugins.tocartoon.k5e20be585b",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

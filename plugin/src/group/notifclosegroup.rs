@@ -29,7 +29,9 @@ fn status_text(enabled: bool) -> &'static str {
 /// Tubuh yang dipakai keempat plugin `notif*`.
 pub(crate) fn notif_toggle(ctx: &Ctx, t: &NotifToggle) -> Reply {
     if !ctx.roster.is_admin(&ctx.sender) && !ctx.is_owner {
-        return Reply::text(ADMIN_ONLY);
+        return Reply::text(crate::common::i18n_tr(
+            "plugins.notifclosegroup.k77fc6796fc",
+        ));
     }
 
     let arg = ctx.args.first().map(|a| a.to_lowercase());

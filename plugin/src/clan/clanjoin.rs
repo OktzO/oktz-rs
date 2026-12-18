@@ -19,13 +19,16 @@ pub(crate) fn welcome(
     leader: &str,
     total: usize,
 ) -> String {
-    format!(
-        "{emblem} *WELCOME!*\n\n\
-         @{sender_num} bergabung ke *{name}*\n\n\
-         Leader: @{leader_num}\n\
-         Members: {total}/{MAX_MEMBERS}\n\n\
-         Lihat info: *.claninfo*",
-        leader_num = jid_number(leader),
+    crate::common::i18n_tr_fill(
+        "plugins.clanjoin.k3c079f2dfe",
+        &[
+            ("p0", &format!("{}", emblem)),
+            ("p1", &format!("{}", sender_num)),
+            ("p2", &format!("{}", name)),
+            ("p3", &format!("{}", jid_number(leader))),
+            ("p4", &format!("{}", total)),
+            ("p5", &format!("{}", MAX_MEMBERS)),
+        ],
     )
 }
 

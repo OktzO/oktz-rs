@@ -19,12 +19,25 @@ pub(crate) fn help() -> &'static str {
 }
 
 pub(crate) fn full() -> String {
-    format!("❌ Clan sudah penuh ({MAX_MEMBERS}/{MAX_MEMBERS})")
+    crate::common::i18n_tr_fill(
+        "plugins.claninvite.kfbfa275175",
+        &[
+            ("p0", &format!("{}", MAX_MEMBERS)),
+            ("p1", &format!("{}", MAX_MEMBERS)),
+        ],
+    )
 }
 
 pub(crate) fn invited(emblem: &str, target_num: &str, name: &str, total: usize) -> String {
-    format!(
-        "{emblem} *INVITED!*\n\n@{target_num} bergabung ke *{name}*\nMembers: {total}/{MAX_MEMBERS}"
+    crate::common::i18n_tr_fill(
+        "plugins.claninvite.ke46fdf4d05",
+        &[
+            ("p0", &format!("{}", emblem)),
+            ("p1", &format!("{}", target_num)),
+            ("p2", &format!("{}", name)),
+            ("p3", &format!("{}", total)),
+            ("p4", &format!("{}", MAX_MEMBERS)),
+        ],
     )
 }
 

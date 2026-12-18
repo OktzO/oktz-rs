@@ -138,42 +138,47 @@ pub(crate) fn result_text(
     let (my_e, en_e) = (emblem(my), emblem(enemy));
     let winner = if is_win { my } else { enemy };
     let winner_e = if is_win { &my_e } else { &en_e };
-    let mut txt = format!(
-        "⚔️ *WAR RESULT*\n\n\
-         {my_e} *{}*  vs  *{}* {en_e}\n\
-         💪 {}  vs  {}\n\
-         {}\n\n\
-         {winner_e} *{} WINS!*\n\n",
-        field_str(my, "name"),
-        field_str(enemy, "name"),
-        thousands_id(my_power),
-        thousands_id(enemy_power),
-        power_bar(my_power, enemy_power),
-        field_str(winner, "name"),
+    let mut txt = crate::common::i18n_tr_fill(
+        "plugins.clanwar.k9cebced7d4",
+        &[
+            ("p0", &format!("{}", my_e)),
+            ("p1", &format!("{}", field_str(my, "name"))),
+            ("p2", &format!("{}", field_str(enemy, "name"))),
+            ("p3", &format!("{}", en_e)),
+            ("p4", &format!("{}", thousands_id(my_power))),
+            ("p5", &format!("{}", thousands_id(enemy_power))),
+            ("p6", &format!("{}", power_bar(my_power, enemy_power))),
+            ("p7", &format!("{}", winner_e)),
+            ("p8", &format!("{}", field_str(winner, "name"))),
+        ],
     );
     if is_win {
-        txt.push_str("🎁 Reward per member:\n");
-        txt.push_str(&format!(
-            "+Rp {} · +{} EXP · +{} Energi\n",
-            thousands_id(mine.koin),
-            thousands_id(mine.exp),
-            thousands_id(mine.energi)
+        txt.push_str(&crate::common::i18n_tr("plugins.clanwar.k761ce75f6b"));
+        txt.push_str(&crate::common::i18n_tr_fill(
+            "plugins.clanwar.k8b9c15ab35",
+            &[
+                ("p0", &format!("{}", thousands_id(mine.koin))),
+                ("p1", &format!("{}", thousands_id(mine.exp))),
+                ("p2", &format!("{}", thousands_id(mine.energi))),
+            ],
         ));
         txt.push_str(&format!("+{} Clan EXP", thousands_id(CLAN_EXP_WIN)));
     } else {
-        txt.push_str("😔 Konsolasi per member:\n");
-        txt.push_str(&format!(
-            "+Rp {} · +{} EXP · +{} Energi\n",
-            thousands_id(mine.koin),
-            thousands_id(mine.exp),
-            thousands_id(mine.energi)
+        txt.push_str(&crate::common::i18n_tr("plugins.clanwar.k1428ba148e"));
+        txt.push_str(&crate::common::i18n_tr_fill(
+            "plugins.clanwar.k8b9c15ab35",
+            &[
+                ("p0", &format!("{}", thousands_id(mine.koin))),
+                ("p1", &format!("{}", thousands_id(mine.exp))),
+                ("p2", &format!("{}", thousands_id(mine.energi))),
+            ],
         ));
         txt.push_str(&format!("+{} Clan EXP", thousands_id(CLAN_EXP_LOSE)));
     }
     if skipped > 0 {
-        txt.push_str(&format!(
-            "\n\n⚠️ {skipped} member tidak dapat diberi hadiah: baris store-nya \
-             tidak terbaca dari `Ctx`."
+        txt.push_str(&crate::common::i18n_tr_fill(
+            "plugins.clanwar.k771598fb88",
+            &[("p0", &format!("{}", skipped))],
         ));
     }
     txt
@@ -272,7 +277,7 @@ pub fn clanwar(ctx: Ctx) -> Reply {
     // versi awal: `m.text?.trim()` — SELURUH teks, bukan `args[0]`.
     let target = ctx.text.trim().to_string();
     if target.is_empty() {
-        return Reply::text(HELP);
+        return Reply::text(crate::common::i18n_tr("plugins.clanwar.k59f5cb7483"));
     }
 
     let mut all: Map<String, Value> = clans(&ctx);

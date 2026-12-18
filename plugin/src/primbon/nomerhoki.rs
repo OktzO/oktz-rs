@@ -35,34 +35,35 @@ fn render(r: &Value) -> Result<String, ()> {
     let en = js_prop(r.get("energi_negatif"), "details")?;
     let status = js_prop(r.get("analisis"), "status")?.is_some_and(truthy);
 
-    Ok(format!(
-        "🍀 *ɴᴏᴍᴏʀ ʜᴏᴋɪ*\n\n\
-         > Nomor: *{}*\n\n\
-         📊 *ᴀɴɢᴋᴀ ʙᴀɢᴜᴀ:* {}%\n\n\
-         ✅ *ᴇɴᴇʀɢɪ ᴘᴏꜱɪᴛɪꜰ:* {}%\n\
-         ├ Kekayaan: {}\n\
-         ├ Kesehatan: {}\n\
-         ├ Cinta: {}\n\
-         └ Kestabilan: {}\n\n\
-         ❌ *ᴇɴᴇʀɢɪ ɴᴇɢᴀᴛɪꜰ:* {}%\n\
-         ├ Perselisihan: {}\n\
-         ├ Kehilangan: {}\n\
-         ├ Malapetaka: {}\n\
-         └ Kehancuran: {}\n\n\
-         > Status: {}",
-        display(r.get("nomor")),
-        display(js_prop(r.get("angka_bagua_shuzi"), "value")?),
-        display(js_prop(r.get("energi_positif"), "total")?),
-        display(js_prop(ep, "kekayaan")?),
-        display(js_prop(ep, "kesehatan")?),
-        display(js_prop(ep, "cinta")?),
-        display(js_prop(ep, "kestabilan")?),
-        display(js_prop(r.get("energi_negatif"), "total")?),
-        display(js_prop(en, "perselisihan")?),
-        display(js_prop(en, "kehilangan")?),
-        display(js_prop(en, "malapetaka")?),
-        display(js_prop(en, "kehancuran")?),
-        if status { "✅ HOKI" } else { "❌ TIDAK HOKI" },
+    Ok(crate::common::i18n_tr_fill(
+        "plugins.nomerhoki.k81309fecfe",
+        &[
+            ("p0", &format!("{}", display(r.get("nomor")))),
+            (
+                "p1",
+                &format!("{}", display(js_prop(r.get("angka_bagua_shuzi"), "value")?)),
+            ),
+            (
+                "p2",
+                &format!("{}", display(js_prop(r.get("energi_positif"), "total")?)),
+            ),
+            ("p3", &format!("{}", display(js_prop(ep, "kekayaan")?))),
+            ("p4", &format!("{}", display(js_prop(ep, "kesehatan")?))),
+            ("p5", &format!("{}", display(js_prop(ep, "cinta")?))),
+            ("p6", &format!("{}", display(js_prop(ep, "kestabilan")?))),
+            (
+                "p7",
+                &format!("{}", display(js_prop(r.get("energi_negatif"), "total")?)),
+            ),
+            ("p8", &format!("{}", display(js_prop(en, "perselisihan")?))),
+            ("p9", &format!("{}", display(js_prop(en, "kehilangan")?))),
+            ("p10", &format!("{}", display(js_prop(en, "malapetaka")?))),
+            ("p11", &format!("{}", display(js_prop(en, "kehancuran")?))),
+            (
+                "p12",
+                &format!("{}", if status { "✅ HOKI" } else { "❌ TIDAK HOKI" }),
+            ),
+        ],
     ))
 }
 

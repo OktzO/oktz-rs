@@ -24,10 +24,9 @@ pub(crate) fn media_type(kind: &QuotedKind) -> Option<&'static str> {
 
 ///
 fn no_quoted(prefix: &str) -> String {
-    format!(
-        "❌ *ɢᴀɢᴀʟ*\n\n\
-         > Balas pesan 1x lihat dengan perintah ini!\n\
-         > Gunakan: `{prefix}openvo` (reply pesan 1x lihat)"
+    crate::common::i18n_tr_fill(
+        "plugins.openvo.k9f79b20821",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

@@ -64,26 +64,19 @@ fn dolphin_ai(http: &dyn HttpGet, question: &str, template: &str) -> Result<Stri
         }
     }
     if result.is_empty() {
-        return Err("Tidak ada respon dari AI".to_string());
+        return Err(crate::common::i18n_tr("plugins.dolphin.k718c59e1ed"));
     }
     Ok(result)
 }
 
 ///
 fn help(prefix: &str) -> String {
-    format!(
-        "🐬 *ᴅᴏʟᴘʜɪɴ ᴀɪ*\n\n\
-         > Chat dengan Dolphin AI 24B Model\n\n\
-         ╭┈┈⬡「 📋 *ᴛᴇᴍᴘʟᴀᴛᴇs* 」\n\
-         ┃ • `logical` - Jawaban logis\n\
-         ┃ • `creative` - Jawaban kreatif\n\
-         ┃ • `summarize` - Ringkasan\n\
-         ┃ • `code-beginner` - Kode pemula\n\
-         ┃ • `code-advanced` - Kode lanjutan\n\
-         ╰┈┈┈┈┈┈┈┈⬡\n\n\
-         > *Contoh:*\n\
-         > {prefix}dolphin apa itu AI?\n\
-         > {prefix}dolphin --creative buat puisi"
+    crate::common::i18n_tr_fill(
+        "plugins.dolphin.k6a69a73231",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

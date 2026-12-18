@@ -265,7 +265,7 @@ fn mp3quran(ctx: &Ctx, input: &Value) -> Result<Value, String> {
             .get(&url)
             .map_err(|e| format!("HTTP error: {}", e.message))
         else {
-            return Err("Gagal terhubung ke mp3quran".to_string());
+            return Err(crate::common::i18n_tr("plugins.audioquran.k63e95beee8"));
         };
         let body = res.json().unwrap_or(Value::Null);
         let list = body
@@ -297,7 +297,7 @@ fn mp3quran(ctx: &Ctx, input: &Value) -> Result<Value, String> {
             .get(&url)
             .map_err(|e| format!("HTTP error: {}", e.message))
         else {
-            return Err("Gagal terhubung ke mp3quran".to_string());
+            return Err(crate::common::i18n_tr("plugins.audioquran.k63e95beee8"));
         };
         let body = res.json().unwrap_or(Value::Null);
         let all = body

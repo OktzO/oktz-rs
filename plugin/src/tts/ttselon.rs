@@ -20,7 +20,10 @@ pub(crate) fn api_url(text: &str) -> String {
 
 /// Bantuan saat teks kosong.
 pub(crate) fn bantuan(prefix: &str) -> String {
-    format!("🚀 *ᴇʟᴏɴ ᴍᴜsᴋ ᴛᴛs*\n\n> Gunakan: `{prefix}ttselon <text>`")
+    crate::common::i18n_tr_fill(
+        "plugins.ttselon.kd57e3b0e91",
+        &[("p0", &format!("{}", prefix))],
+    )
 }
 
 /// Suara Elon tidak ditemukan.

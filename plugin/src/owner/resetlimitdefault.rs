@@ -9,10 +9,9 @@ use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 pub(crate) const CONFIG_DEFAULT_LIMIT: i64 = 25;
 
 pub(crate) fn confirm() -> String {
-    format!(
-        "✅ *ʙᴇʀʜᴀsɪʟ*\n\n\
-         > Default limit direset ke config: `{CONFIG_DEFAULT_LIMIT}`\n\
-         > User baru akan mendapat limit dari config"
+    crate::common::i18n_tr_fill(
+        "plugins.resetlimitdefault.k4b4ee350eb",
+        &[("p0", &format!("{}", CONFIG_DEFAULT_LIMIT))],
     )
 }
 

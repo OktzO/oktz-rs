@@ -60,11 +60,14 @@ pub(crate) fn render(items: &[(&'static str, i64, i64)], total: i64) -> String {
         ));
     }
     if items.len() > 10 {
-        txt.push_str(&format!("> ... dan {} item lainnya\n", items.len() - 10));
+        txt.push_str(&crate::common::i18n_tr_fill(
+            "plugins.sellall.k46570042d2",
+            &[("p0", &format!("{}", items.len() - 10))],
+        ));
     }
-    txt.push_str(&format!(
-        "\n\n> 💵 Total: *Rp {}*",
-        thousands_id(total as f64)
+    txt.push_str(&crate::common::i18n_tr_fill(
+        "plugins.sellall.k0bc59189f4",
+        &[("p0", &format!("{}", thousands_id(total as f64)))],
     ));
     txt
 }

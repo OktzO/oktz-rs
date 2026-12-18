@@ -62,7 +62,10 @@ fn menu_brat(prefix: &str, text: &str, subtitle: &str) -> Reply {
 }
 
 pub(crate) fn pakai(prefix: &str) -> String {
-    format!("🖼️ *ʙʀᴀᴛ ɪᴍᴀɢᴇ*\n\n> Masukkan teks\n\n`Contoh: {prefix}bratimg Hai semua`")
+    crate::common::i18n_tr_fill(
+        "plugins.brat.k2b11b413aa",
+        &[("p0", &format!("{}", prefix))],
+    )
 }
 
 pub(crate) fn api_url(text: &str) -> String {

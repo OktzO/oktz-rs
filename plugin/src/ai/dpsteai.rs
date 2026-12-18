@@ -12,12 +12,12 @@ const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 \
 
 /// Kartu pakai.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "🤖 *DPSTE AI*\n\n\
-         > Halo! Aku asisten cerdas dari dipastebin.\n\n\
-         *Cara pakai:*\n\
-         > `{prefix}dpsteai halo`\n\
-         > `{prefix}dpsteai reset` (hapus memori chat)"
+    crate::common::i18n_tr_fill(
+        "plugins.dpsteai.k43eb071cbe",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

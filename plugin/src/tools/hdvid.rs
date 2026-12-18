@@ -11,13 +11,12 @@ use oktz_plugin_api::{Ctx, IncomingKind, MediaSource, QuotedKind, Reply, plugin}
 const MAX_SIZE: u64 = 50 * 1024 * 1024;
 
 fn help(prefix: &str) -> String {
-    format!(
-        "📹 *HD VIDEO ENHANCER* 📹\n\n\
-         Halo kak! Punya video yang buram? Aku bisa bantu bikin jadi HD lho!\n\n\
-         *Cara Pakai:*\n\
-         👉 Kirim video (atau document video) dengan caption `{prefix}hdvid`\n\
-         👉 Atau reply video (atau document video) dengan `{prefix}hdvid`\n\n\
-         ⚠️ _Fitur Premium, proses bisa memakan waktu tergantung ukuran ya kak!_"
+    crate::common::i18n_tr_fill(
+        "plugins.hdvid.k7626a0e748",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

@@ -15,7 +15,7 @@ const PIXIV_SEARCH: &str = "https://www.pixiv.net/ajax/search/artworks";
 
 /// Guard kata kunci kosong.
 pub(crate) fn butuh_query() -> String {
-    "❌ *Masukkan kata kunci pencarian!*\n\n> Contoh: .pixiv rem".to_string()
+    crate::common::i18n_tr("plugins.pixiv.kd1e445338f")
 }
 
 /// Endpoint pencarian publik Pixiv.
@@ -47,9 +47,15 @@ pub(crate) fn artworks(data: &Value) -> Vec<Value> {
 /// Kartu daftar: satu baris per artwork, id-nya command unduhan.
 pub(crate) fn kartu(results: &[Value], query: &str, prefix: &str) -> Reply {
     let mut body = String::from("🎨 *ᴘɪxɪᴠ sᴇᴀʀᴄʜ*\n");
-    body.push_str(&format!("📝 *ᴋᴜᴇʀʛ:* {query}\n"));
-    body.push_str(&format!("📊 *ʜᴀsɪʟ:* {} artwork\n\n", results.len()));
-    body.push_str("Pilih artwork 1-10 di daftar bawah untuk download gambarnya.");
+    body.push_str(&crate::common::i18n_tr_fill(
+        "plugins.pixiv.k2fa1dfcb68",
+        &[("p0", &format!("{}", query))],
+    ));
+    body.push_str(&crate::common::i18n_tr_fill(
+        "plugins.pixiv.kbaa7bb9e54",
+        &[("p0", &format!("{}", results.len()))],
+    ));
+    body.push_str(&crate::common::i18n_tr("plugins.pixiv.ka9ef94462d"));
 
     let rows: Vec<Value> = results
         .iter()
@@ -69,12 +75,7 @@ pub(crate) fn kartu(results: &[Value], query: &str, prefix: &str) -> Reply {
             Some(json!({
                 "header": format!("#{} {}", i + 1, interp(art.get("userName"))),
                 "title": format!("{}{ai_label}{nsfw}", interp(art.get("title"))),
-                "description": format!(
-                    "📐 {}x{} • 📄 {} page",
-                    interp(art.get("width")),
-                    interp(art.get("height")),
-                    interp(art.get("pageCount")),
-                ),
+                "description": crate::common::i18n_tr_fill("plugins.pixiv.k960ffd07dd", &[("p0", &format!("{}", interp(art.get("width")))), ("p1", &format!("{}", interp(art.get("height")))), ("p2", &format!("{}", interp(art.get("pageCount"))))]),
                 "id": format!("{prefix}pixivdl {id}"),
             }))
         })

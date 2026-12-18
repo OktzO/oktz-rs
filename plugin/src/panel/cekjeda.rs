@@ -16,17 +16,33 @@ pub(crate) const NO_ACCESS: &str = "❌ *ɢᴀɢᴀʟ*\n\n> Kamu tidak memiliki 
 /// `"0 detik"` (bukan `"Tanpa jeda"`).
 pub(crate) fn format_time(ms: i64) -> String {
     if ms <= 0 {
-        return "0 detik".to_string();
+        return crate::common::i18n_tr("plugins.cekjeda.kf1d0054bb9");
     }
     let seconds = ms / 1000;
     let minutes = seconds / 60;
     let hours = minutes / 60;
     if hours > 0 {
-        format!("{hours} jam {} menit {} detik", minutes % 60, seconds % 60)
+        crate::common::i18n_tr_fill(
+            "plugins.cekjeda.kc21b09e781",
+            &[
+                ("p0", &format!("{}", hours)),
+                ("p1", &format!("{}", minutes % 60)),
+                ("p2", &format!("{}", seconds % 60)),
+            ],
+        )
     } else if minutes > 0 {
-        format!("{minutes} menit {} detik", seconds % 60)
+        crate::common::i18n_tr_fill(
+            "plugins.cekjeda.k2332cc5c23",
+            &[
+                ("p0", &format!("{}", minutes)),
+                ("p1", &format!("{}", seconds % 60)),
+            ],
+        )
     } else {
-        format!("{seconds} detik")
+        crate::common::i18n_tr_fill(
+            "plugins.cekjeda.kad3e1c2fc3",
+            &[("p0", &format!("{}", seconds))],
+        )
     }
 }
 
@@ -62,15 +78,24 @@ pub(crate) fn status_text(
     } else if remaining > 0 {
         (
             "🕕 *COOLDOWN*",
-            format!("Tunggu {} lagi", format_time(remaining)),
+            crate::common::i18n_tr_fill(
+                "plugins.cekjeda.kccb4b8b534",
+                &[("p0", &format!("{}", format_time(remaining)))],
+            ),
         )
     } else {
-        ("✅ *READY*", "Bisa create panel sekarang!".to_string())
+        (
+            "✅ *READY*",
+            crate::common::i18n_tr("plugins.cekjeda.k593ad97923"),
+        )
     };
 
     let mut text = String::from("⏱️ *sᴛᴀᴛᴜs ᴊᴇᴅᴀ ᴘᴀɴᴇʟ*\n\n");
     text.push_str("╭┈┈⬡「 📊 *sᴛᴀᴛᴜs* 」\n");
-    text.push_str(&format!("┃ {status}\n"));
+    text.push_str(&crate::common::i18n_tr_fill(
+        "plugins.cekjeda.kca269f3382",
+        &[("p0", &format!("{}", status))],
+    ));
     text.push_str(&format!("┃ {status_desc}\n"));
     text.push_str("╰┈┈⬡\n\n");
 
@@ -82,7 +107,7 @@ pub(crate) fn status_text(
     };
     text.push_str("╭┈┈⬡「 ⚙️ *ᴋᴏɴꜰɪɢ* 」\n");
     text.push_str(&format!("┃ ◦ Jeda: *{jeda_label}*\n"));
-    text.push_str("┃ ◦ Default: *5 menit*\n");
+    text.push_str(&crate::common::i18n_tr("plugins.cekjeda.ka5cfca55d6"));
 
     if last_used > 0 {
         text.push_str(&format!("┃ ◦ Last create: *{}*\n", clock_hms(last_used)));
@@ -93,8 +118,9 @@ pub(crate) fn status_text(
     text.push_str("╰┈┈⬡\n\n");
 
     if is_owner {
-        text.push_str(&format!(
-            "> _Owner: gunakan `{prefix}jedacreate` untuk setting_"
+        text.push_str(&crate::common::i18n_tr_fill(
+            "plugins.cekjeda.kd1842248ad",
+            &[("p0", &format!("{}", prefix))],
         ));
     }
 

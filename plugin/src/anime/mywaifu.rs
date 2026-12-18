@@ -18,21 +18,20 @@ const LIMIT: u32 = 10;
 
 /// Bantuan saat mode bukan `sfw`/`nsfw`.
 pub(crate) fn bantuan(prefix: &str) -> String {
-    format!(
-        "🌸 *PENCARI WAIFU* 🌸\n\n\
-         Fitur ini akan mencarikan 10 gambar waifu spesial untukmu langsung dari Waifu.im dan menyatukannya dalam satu album rapi!\n\n\
-         *CARA PENGGUNAAN:*\n\
-         - Ketik `{prefix}mywaifu sfw` untuk gambar waifu yang aman.\n\
-         - Ketik `{prefix}mywaifu nsfw` untuk gambar waifu versi dewasa (NSFW).\n\n\
-         _Pastikan kamu memilih mode yang sesuai dengan seleramu ya!_"
+    crate::common::i18n_tr_fill(
+        "plugins.mywaifu.k6e9232d591",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 
 /// Gambar tidak ditemukan.
 pub(crate) fn tidak_ditemukan(mode: &str) -> String {
-    format!(
-        "❌ *GAMBAR TIDAK DITEMUKAN*\n\nMaaf, sistem tidak dapat menemukan gambar untuk kategori *{}* saat ini.",
-        mode.to_uppercase()
+    crate::common::i18n_tr_fill(
+        "plugins.mywaifu.k851ab9c583",
+        &[("p0", &format!("{}", mode.to_uppercase()))],
     )
 }
 
@@ -42,20 +41,27 @@ pub(crate) const GAGAL_API: &str =
 
 /// Caption sukses.
 pub(crate) fn caption(mode: &str, jumlah: usize) -> String {
-    format!(
-        "🌸 *KOLEKSI WAIFU ({})* 🌸\n\nSistem berhasil mendapatkan *{}* gambar waifu spesial untukmu! Cek album di bawah ini untuk melihat koleksi lengkapnya! ✨",
-        mode.to_uppercase(),
-        jumlah
+    crate::common::i18n_tr_fill(
+        "plugins.mywaifu.k369214e048",
+        &[
+            ("p0", &format!("{}", mode.to_uppercase())),
+            ("p1", &format!("{}", jumlah)),
+        ],
     )
 }
 
 /// Bangun URL query.
 pub(crate) fn api_url(is_nsfw: bool) -> String {
-    format!(
-        "{}?rating={}&limit={}",
-        ENDPOINT,
-        if is_nsfw { "explicit" } else { "safe" },
-        LIMIT,
+    crate::common::i18n_tr_fill(
+        "plugins.mywaifu.k1817d1bb22",
+        &[
+            ("p0", &format!("{}", ENDPOINT)),
+            (
+                "p1",
+                &format!("{}", if is_nsfw { "explicit" } else { "safe" }),
+            ),
+            ("p2", &format!("{}", LIMIT)),
+        ],
     )
 }
 

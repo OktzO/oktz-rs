@@ -23,15 +23,20 @@ pub(crate) const BUFFER_TIDAK_VALID: &str = "❌ Buffer gambar tidak valid";
 
 /// Balasan saat scraper gagal / tidak ada prompt.
 pub(crate) fn gagal_generasi(msg: &str) -> String {
-    format!("❌ *ɢᴀɢᴀʟ*\n\n> {msg}")
+    crate::common::i18n_tr_fill(
+        "plugins.imgtoprompt.kf9c721df4e",
+        &[("p0", &format!("{}", msg))],
+    )
 }
 
 /// Balasan sukses.
 pub(crate) fn sukses(prompt: &str, generated_at: &str) -> String {
-    format!(
-        "🎨 *ɪᴍᴀɢᴇ ᴛᴏ ᴘʀᴏᴍᴘᴛ*\n\n\
-         ```{prompt}```\n\n\
-         > _Generated at: {generated_at}_"
+    crate::common::i18n_tr_fill(
+        "plugins.imgtoprompt.k6b7a1728e9",
+        &[
+            ("p0", &format!("{}", prompt)),
+            ("p1", &format!("{}", generated_at)),
+        ],
     )
 }
 

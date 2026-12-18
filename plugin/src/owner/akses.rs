@@ -325,12 +325,12 @@ pub fn akses(ctx: Ctx) -> Reply {
 fn list_text(target: &str, active: &[Value], now: i64) -> String {
     let nomor = target.split('@').next().unwrap_or(target);
     if active.is_empty() {
-        return format!(
-            "📊 *ᴜsᴇʀ ᴀᴄᴄᴇss*\n\nTarget: @{}\nStatus: *Tidak punya akses khusus*",
-            nomor
+        return crate::common::i18n_tr_fill(
+            "plugins.akses.k9bcad5279a",
+            &[("p0", &format!("{}", nomor))],
         );
     }
-    let mut txt = String::from("📊 *ᴜsᴇʀ ᴀᴄᴄᴇss*\n\n");
+    let mut txt = crate::common::i18n_tr("plugins.akses.k3aa1b46c32");
     txt.push_str(&format!("Target: @{}\n", nomor));
     txt.push_str(&format!("Total: *{}* commands\n", active.len()));
     txt.push_str("━━━━━━━━━━━━━━━\n\n");

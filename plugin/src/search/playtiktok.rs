@@ -5,7 +5,10 @@ use serde_json::Value;
 
 /// Teks balasan saat query kosong.
 pub(crate) fn help(prefix: &str) -> String {
-    format!("🎵 *PLAY TIKTOK*\n\n> Contoh:\n`{prefix}playtiktok cewe tiktok`")
+    crate::common::i18n_tr_fill(
+        "plugins.playtiktok.kd810901cd2",
+        &[("p0", &format!("{}", prefix))],
+    )
 }
 
 /// `formatNumber(n)`.

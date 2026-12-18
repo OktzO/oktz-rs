@@ -27,19 +27,17 @@ fn ukuran_kb(bytes: usize) -> String {
 /// Caption.
 fn caption(ms: i64, kb: &str) -> String {
     let (y, bln, hari, jam, menit, detik) = jakarta_parts(ms);
-    format!(
-        "📦 *ᴅᴀᴛᴀʙᴀsᴇ ʙᴀᴄᴋᴜᴘ*\n\n\
-         ╭┈┈⬡「 📋 *ɪɴғᴏ* 」\n\
-         ┃ 📁 File: `db.json`\n\
-         ┃ 📊 Size: `{kb} KB`\n\
-         ┃ 📅 Date: `{}/{}/{y}`\n\
-         ┃ ⏰ Time: `{}-{}-{}`\n\
-         ╰┈┈┈┈┈┈┈┈⬡",
-        pad2(hari),
-        pad2(bln),
-        pad2(jam),
-        pad2(menit),
-        pad2(detik),
+    crate::common::i18n_tr_fill(
+        "plugins.savedb.k2bbbfcb0e3",
+        &[
+            ("p0", &format!("{}", kb)),
+            ("p1", &format!("{}", pad2(hari))),
+            ("p2", &format!("{}", pad2(bln))),
+            ("p3", &format!("{}", y)),
+            ("p4", &format!("{}", pad2(jam))),
+            ("p5", &format!("{}", pad2(menit))),
+            ("p6", &format!("{}", pad2(detik))),
+        ],
     )
 }
 

@@ -60,10 +60,9 @@ pub fn installtemaenigma(ctx: Ctx) -> Reply {
 
 /// Bentuk pesan yang sama dengan installer lain, tapi teksnya menyebut Enigma.
 fn ssh_unavailable(ip: &str) -> String {
-    format!(
-        "⚠️ *ɪɴsᴛᴀʟʟ ᴛᴇᴍᴀ ᴇɴɪɢᴍᴀ* tidak tersedia di port Rust\n\n\
-         > `ssh2` tidak ada di `Ctx`, jadi VPS `{ip}` tidak bisa disentuh.\n\
-         > Lima parameter sudah terbaca."
+    crate::common::i18n_tr_fill(
+        "plugins.installtemaenigma.kc7fa5afc15",
+        &[("p0", &format!("{}", ip))],
     )
 }
 

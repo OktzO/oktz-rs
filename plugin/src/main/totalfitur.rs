@@ -149,11 +149,18 @@ fn tabel(daftar: &[Rekap], total: usize, aktif: usize) -> Reply {
         tabel = tabel.with_table_row(row);
     }
     tabel
-        .with_table_header_text(format!(
-            "Total: {total} | Aktif: {aktif} | Kategori: {}",
-            daftar.len()
+        .with_table_header_text(crate::common::i18n_tr_fill(
+            "plugins.totalfitur.kfa7a97f0c8",
+            &[
+                ("p0", &format!("{}", total)),
+                ("p1", &format!("{}", aktif)),
+                ("p2", &format!("{}", daftar.len())),
+            ],
         ))
-        .with_table_footer(format!("Total {total} fitur tersedia"))
+        .with_table_footer(crate::common::i18n_tr_fill(
+            "plugins.totalfitur.k169b82b359",
+            &[("p0", &format!("{}", total))],
+        ))
 }
 
 /// `catch` — `m.react('☢')` lalu `m.reply(te(...))`.

@@ -38,13 +38,25 @@ pub(crate) fn parse_delay(input: &str) -> Option<i64> {
 #[allow(dead_code)] // disalin dari JS `bcgc.js`; dipakai dari test saja
 pub(crate) fn format_delay(ms: i64) -> String {
     if ms >= 86_400_000 {
-        format!("{} hari", (ms as f64 / 86_400_000.0).round())
+        crate::common::i18n_tr_fill(
+            "plugins.bcgc.kc297a19918",
+            &[("p0", &format!("{}", (ms as f64 / 86_400_000.0).round()))],
+        )
     } else if ms >= 3_600_000 {
-        format!("{} jam", (ms as f64 / 3_600_000.0).round())
+        crate::common::i18n_tr_fill(
+            "plugins.bcgc.kc20db673df",
+            &[("p0", &format!("{}", (ms as f64 / 3_600_000.0).round()))],
+        )
     } else if ms >= 60_000 {
-        format!("{} menit", (ms as f64 / 60_000.0).round())
+        crate::common::i18n_tr_fill(
+            "plugins.bcgc.k6a1af23d23",
+            &[("p0", &format!("{}", (ms as f64 / 60_000.0).round()))],
+        )
     } else {
-        format!("{} detik", (ms as f64 / 1_000.0).round())
+        crate::common::i18n_tr_fill(
+            "plugins.bcgc.kad3e1c2fc3",
+            &[("p0", &format!("{}", (ms as f64 / 1_000.0).round()))],
+        )
     }
 }
 

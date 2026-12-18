@@ -27,12 +27,21 @@ pub(crate) const TIDAK_BISA_TENTUKAN: &str = "❌ Tidak dapat menentukan grup";
 
 ///
 pub(crate) fn tidak_terdaftar(prefix: &str) -> String {
-    format!("❌ Grup tidak terdaftar dalam sistem sewa\n\nLihat daftar: *{prefix}listsewa*")
+    crate::common::i18n_tr_fill(
+        "plugins.delsewa.kb2ba07a34f",
+        &[("p0", &format!("{}", prefix))],
+    )
 }
 
 ///
 pub(crate) fn dihapus(nama_grup: &str, id_grup: &str) -> String {
-    format!("✅ *SEWA DIHAPUS*\n\nGrup: *{nama_grup}*\nID: {id_grup}")
+    crate::common::i18n_tr_fill(
+        "plugins.delsewa.k9033e1ed19",
+        &[
+            ("p0", &format!("{}", nama_grup)),
+            ("p1", &format!("{}", id_grup)),
+        ],
+    )
 }
 
 /// `resolveGroupId` — link invite → id grup, kalau tidak

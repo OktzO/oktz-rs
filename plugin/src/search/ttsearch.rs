@@ -12,14 +12,21 @@ use serde_json::Value;
 
 /// Kartu pakai.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "╭┈┈⬡「 🎵 *ᴛɪᴋᴛᴏᴋ sᴇᴀʀᴄʜ* 」\n┃\n㊗ ᴅsᴀɢᴇ: `{prefix}ttsearch <query>`\n┃\n╰┈┈⬡\n\n> `Contoh: {prefix}ttsearch anime`"
+    crate::common::i18n_tr_fill(
+        "plugins.ttsearch.k0335ffdf78",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 
 /// Tidak ada hasil.
 pub(crate) fn tidak_ditemukan(query: &str) -> String {
-    format!("❌ Tidak ditemukan video untuk: {query}")
+    crate::common::i18n_tr_fill(
+        "plugins.ttsearch.k9717e0006b",
+        &[("p0", &format!("{}", query))],
+    )
 }
 
 /// Caption tiap video.
@@ -42,7 +49,15 @@ pub(crate) fn caption(video: &Value) -> String {
         .and_then(|s| s.get("likes"))
         .and_then(Value::as_u64)
         .unwrap_or(0);
-    format!("🎵 *TIKTOK SEARCH*\n\n📌 {judul}\n👤 {nickname}\n👀 {plays} views\n❤️ {likes} likes")
+    crate::common::i18n_tr_fill(
+        "plugins.ttsearch.kc7679bc1c0",
+        &[
+            ("p0", &format!("{}", judul)),
+            ("p1", &format!("{}", nickname)),
+            ("p2", &format!("{}", plays)),
+            ("p3", &format!("{}", likes)),
+        ],
+    )
 }
 
 #[plugin(

@@ -49,7 +49,7 @@ pub fn tovideo(ctx: Ctx) -> Reply {
         oktz_plugin_api::MediaOrigin::Trigger => ctx.download_media(),
         oktz_plugin_api::MediaOrigin::Quoted => ctx.download_quoted_media(),
         oktz_plugin_api::MediaOrigin::Indexed(_) => Err(oktz_plugin_api::MediaError {
-            message: "tidak ada media di pesan yang di-reply".to_string(),
+            message: crate::common::i18n_tr("plugins.tovideo.k8137b26323"),
         }),
     }) else {
         return Reply::text(ctx.tr("plugins.tovideo.k800abc8fee").to_string());

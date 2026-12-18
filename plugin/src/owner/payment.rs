@@ -16,9 +16,19 @@ fn metode_baris(m: &serde_json::Value) -> String {
         .unwrap_or("");
     let pemilik = pemilik_atau_nama(m);
     if pemilik.is_empty() {
-        format!("• *{nama}*: {nomor}")
+        crate::common::i18n_tr_fill(
+            "plugins.payment.k59de496399",
+            &[("p0", &format!("{}", nama)), ("p1", &format!("{}", nomor))],
+        )
     } else {
-        format!("• *{nama}*: {nomor} (a/n: {pemilik})")
+        crate::common::i18n_tr_fill(
+            "plugins.payment.kdf4298542c",
+            &[
+                ("p0", &format!("{}", nama)),
+                ("p1", &format!("{}", nomor)),
+                ("p2", &format!("{}", pemilik)),
+            ],
+        )
     }
 }
 
@@ -98,18 +108,24 @@ fn build_payment_text(
     let mut text = "💳 *P A Y M E N T*\n━━━━━━━━━━━━━━━━━━\n\n".to_string();
 
     if !methods.is_empty() {
-        text.push_str("📱 *E-Wallet:*\n");
+        text.push_str(&crate::common::i18n_tr("plugins.payment.kc6a2a216c5"));
         for m in &methods {
             let nama = m
                 .get("name")
                 .and_then(serde_json::Value::as_str)
                 .unwrap_or("");
-            text.push_str(&format!("├─ • *{nama}*\n"));
+            text.push_str(&crate::common::i18n_tr_fill(
+                "plugins.payment.kb54087edc0",
+                &[("p0", &format!("{}", nama))],
+            ));
             let nomor = m
                 .get("number")
                 .and_then(serde_json::Value::as_str)
                 .unwrap_or("");
-            text.push_str(&format!("│  `{nomor}`\n"));
+            text.push_str(&crate::common::i18n_tr_fill(
+                "plugins.payment.k992cd6f5af",
+                &[("p0", &format!("{}", nomor))],
+            ));
             if let Some(p) = m.get("holder").and_then(serde_json::Value::as_str)
                 && !p.is_empty()
             {
@@ -120,18 +136,24 @@ fn build_payment_text(
     }
 
     if !banks.is_empty() {
-        text.push_str("🏦 *Bank Transfer:*\n");
+        text.push_str(&crate::common::i18n_tr("plugins.payment.k284544c5a2"));
         for b in &banks {
             let nama = b
                 .get("name")
                 .and_then(serde_json::Value::as_str)
                 .unwrap_or("");
-            text.push_str(&format!("├─ • *{nama}*\n"));
+            text.push_str(&crate::common::i18n_tr_fill(
+                "plugins.payment.kb54087edc0",
+                &[("p0", &format!("{}", nama))],
+            ));
             let nomor = b
                 .get("number")
                 .and_then(serde_json::Value::as_str)
                 .unwrap_or("");
-            text.push_str(&format!("│  `{nomor}`\n"));
+            text.push_str(&crate::common::i18n_tr_fill(
+                "plugins.payment.k992cd6f5af",
+                &[("p0", &format!("{}", nomor))],
+            ));
             if let Some(p) = b.get("holder").and_then(serde_json::Value::as_str)
                 && !p.is_empty()
             {
@@ -144,7 +166,7 @@ fn build_payment_text(
     if let Some(qris) = payment.get("qrisUrl").and_then(serde_json::Value::as_str)
         && !qris.is_empty()
     {
-        text.push_str("📸 *QRIS:* Tersedia (lihat gambar)\n\n");
+        text.push_str(&crate::common::i18n_tr("plugins.payment.k2cf24caab0"));
     }
 
     text.push_str("━━━━━━━━━━━━━━━━━━\n");

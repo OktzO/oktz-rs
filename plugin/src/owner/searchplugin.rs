@@ -7,18 +7,21 @@ const LIMIT_DEFAULT: i32 = 1;
 
 /// Teks bantuan.
 pub(crate) fn bantuan(prefix: &str) -> String {
-    format!(
-        "🔍 *sᴇᴀʀᴄʜ ᴘʟᴜɢɪɴ*\n\n\
-         > Cari dan tampilkan info plugin\n\n\
-         *ᴄᴏɴᴛᴏʜ:*\n\
-         > `{prefix}splugin sticker`\n\
-         > `{prefix}splugin menu`"
+    crate::common::i18n_tr_fill(
+        "plugins.searchplugin.k3d4aa8e095",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 
 /// Plugin tidak ditemukan.
 pub(crate) fn tidak_ditemukan(nama: &str) -> String {
-    format!("❌ *ᴛɪᴅᴀᴋ ᴅɪᴛᴇᴍᴜᴋᴀɴ*\n\n> Plugin `{nama}` tidak ditemukan")
+    crate::common::i18n_tr_fill(
+        "plugins.searchplugin.k6fd2c8cf9a",
+        &[("p0", &format!("{}", nama))],
+    )
 }
 
 /// `aliases` — `info.alias.join(", ")` atau `"-"`.
@@ -52,32 +55,23 @@ pub(crate) fn kartu_info(
     is_admin: bool,
     cooldown: u32,
 ) -> String {
-    format!(
-        "📋 *ɪɴꜰᴏ ᴘʟᴜɢɪɴ*\n\n\
-         ╭┈┈⬡「 📝 *ᴅᴇᴛᴀɪʟ* 」\n\
-         ┃ 📛 ɴᴀᴍᴀ: `{nama}`\n\
-         ┃ 🏷️ ᴀʟɪᴀs: `{alias}`\n\
-         ┃ 📁 ᴄᴀᴛᴇɢᴏʀʏ: `{kategori}`\n\
-         ┃ 📄 ᴅᴇsᴄ: {deskripsi}\n\
-         ┃ 📝 ᴜsᴀɢᴇ: `{usage}`\n\
-         ┃ 📌 ᴇxᴀᴍᴘʟᴇ: `{example}`\n\
-         ╰┈┈⬡\n\n\
-         ╭┈┈⬡「 ⚙️ *sᴇᴛᴛɪɴɢs* 」\n\
-         ┃ 🔓 ᴇɴᴀʙʟᴇᴅ: {enabled}\n\
-         ┃ 👑 ᴏᴡɴᴇʀ ᴏɴʟʏ: {owner}\n\
-         ┃ 💎 ᴘʀᴇᴍɪᴜᴍ: {premium}\n\
-         ┃ 👥 ɢʀᴏᴜᴘ ᴏɴʟʏ: {group}\n\
-         ┃ 🛡️ ᴀᴅᴍɪɴ ᴏɴʟʏ: {admin}\n\
-         ┃ ⏱️ ᴄᴏᴏʟᴅᴏᴡɴ: `{cooldown}s`\n\
-         ┃ 🎫 ʟɪᴍɪᴛ: `{limit}`\n\
-         ╰┈┈⬡",
-        alias = daftar_alias(alias),
-        enabled = ya_tidak(is_enabled),
-        owner = ya_tidak(is_owner),
-        premium = ya_tidak(is_premium),
-        group = ya_tidak(is_group),
-        admin = ya_tidak(is_admin),
-        limit = LIMIT_DEFAULT,
+    crate::common::i18n_tr_fill(
+        "plugins.searchplugin.kff171a32d5",
+        &[
+            ("p0", &format!("{}", nama)),
+            ("p1", &format!("{}", daftar_alias(alias))),
+            ("p2", &format!("{}", kategori)),
+            ("p3", &format!("{}", deskripsi)),
+            ("p4", &format!("{}", usage)),
+            ("p5", &format!("{}", example)),
+            ("p6", &format!("{}", ya_tidak(is_enabled))),
+            ("p7", &format!("{}", ya_tidak(is_owner))),
+            ("p8", &format!("{}", ya_tidak(is_premium))),
+            ("p9", &format!("{}", ya_tidak(is_group))),
+            ("p10", &format!("{}", ya_tidak(is_admin))),
+            ("p11", &format!("{}", cooldown)),
+            ("p12", &format!("{}", LIMIT_DEFAULT)),
+        ],
     )
 }
 

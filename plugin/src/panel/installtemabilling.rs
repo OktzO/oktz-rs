@@ -28,10 +28,9 @@ pub(crate) fn parse_input(text: &str) -> Option<(String, String)> {
 /// Balasan untuk langkah yang tidak bisa diimplementasikan: format sudah sah, IP sudah
 /// dibaca, tapi tidak ada klien SSH di `Ctx`.
 pub(crate) fn ssh_unavailable(ip: &str) -> String {
-    format!(
-        "⚠️ *ɪɴsᴛᴀʟʟ ᴛᴇᴍᴀ ʙɪʟʟɪɴɢ* tidak tersedia di port Rust\n\n\
-         > `ssh2` tidak ada di `Ctx`, jadi VPS `{ip}` tidak bisa disentuh.\n\
-         > Format `ip|password` sudah benar."
+    crate::common::i18n_tr_fill(
+        "plugins.installtemabilling.kd91b50c299",
+        &[("p0", &format!("{}", ip))],
     )
 }
 

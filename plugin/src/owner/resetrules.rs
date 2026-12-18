@@ -3,10 +3,9 @@
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
 pub(crate) fn confirm(prefix: &str) -> String {
-    format!(
-        "✅ *ʙᴏᴛ ʀᴜʟᴇs ᴅɪʀᴇsᴇᴛ*\n\n\
-         > Rules bot berhasil direset ke default!\n\
-         > Ketik `{prefix}rules` untuk melihat."
+    crate::common::i18n_tr_fill(
+        "plugins.resetrules.k0869059946",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

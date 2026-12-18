@@ -94,9 +94,9 @@ fn status_text(
                     None => "DEFAULT".to_string(),
                     Some(v) => {
                         if js_truthy(Some(v)) {
-                            "✅ AKTIF".to_string()
+                            crate::common::i18n_tr("plugins.autoreply.k99284501b1")
                         } else {
-                            "❌ NONAKTIF".to_string()
+                            crate::common::i18n_tr("plugins.autoreply.kcf425c2666")
                         }
                     }
                 })
@@ -143,21 +143,13 @@ fn status_text(
 
 /// Pesan format salah cabang `add` grup (`:232-247`).
 fn format_salah_grup(prefix: &str) -> String {
-    format!(
-        "❌ *FORMAT SALAH*\n\n\
-         Gunakan format: *trigger|reply*\n\n\
-         *Text Only:*\n\
-         • {prefix}ar add halo|Hai {{name}}! 👋\n\n\
-         *Dengan Gambar:*\n\
-         1. Reply gambar + {prefix}ar add trigger|caption\n\
-         2. Kirim gambar + caption {prefix}ar add trigger|caption\n\n\
-         *Placeholder:*\n\
-         • {{name}} - Nama user\n\
-         • {{tag}} - Tag @user\n\
-         • {{sender}} - Nomor user\n\
-         • {{botname}} - Nama bot\n\
-         • {{time}} - Waktu sekarang\n\
-         • {{date}} - Tanggal sekarang"
+    crate::common::i18n_tr_fill(
+        "plugins.autoreply.k632131ef58",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 

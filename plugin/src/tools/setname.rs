@@ -6,7 +6,10 @@ const MIN: usize = 1;
 const MAX: usize = 25;
 
 fn usage(prefix: &str) -> String {
-    format!("⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*\n\n> `{prefix}setname Nama Bot Baru`")
+    crate::common::i18n_tr_fill(
+        "plugins.setname.kac6567ff28",
+        &[("p0", &format!("{}", prefix))],
+    )
 }
 
 fn out_of_range() -> &'static str {
@@ -14,11 +17,14 @@ fn out_of_range() -> &'static str {
 }
 
 fn sukses(nama: &str) -> String {
-    format!("✅ *ɴᴀᴍᴀ ʙᴏᴛ ᴅɪᴜʙᴀʜ*\n\n> Nama bot sekarang: *{nama}*")
+    crate::common::i18n_tr_fill(
+        "plugins.setname.kea58dbe8f4",
+        &[("p0", &format!("{}", nama))],
+    )
 }
 
 fn gagal(e: &str) -> String {
-    format!("❌ *ɢᴀɢᴀʟ*\n\n> Tidak dapat mengubah nama bot.\n> _{e}_")
+    crate::common::i18n_tr_fill("plugins.setname.kc9ebe18099", &[("p0", &format!("{}", e))])
 }
 
 #[plugin(

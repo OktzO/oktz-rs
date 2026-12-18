@@ -43,7 +43,7 @@ pub(crate) fn api_url(text: &str) -> String {
 )]
 pub fn fakeovo(ctx: Ctx) -> Reply {
     if ctx.text.is_empty() {
-        return Reply::text(FORMAT_SALAH);
+        return Reply::text(crate::common::i18n_tr("plugins.fakeovo.ka3b1cf3a00"));
     }
 
     // `await m.react("🕕")` lalu `await m.react("✅")` / `"❌"` — `Reply` hanya

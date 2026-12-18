@@ -7,16 +7,12 @@ const CREDS: &str = "creds.json";
 
 ///
 pub(crate) fn ringkasan(dihapus: usize, dilewati: usize) -> String {
-    format!(
-        "╭┈┈⬡「 🗑️ *ᴄʟᴇᴀʀ sᴇssɪᴏɴs* 」\n\
-         ┃\n\
-         ┃ ㊗ ᴅᴇʟᴇᴛᴇᴅ: *{dihapus}* file\n\
-         ┃ ㊗ sᴋɪᴘᴘᴇᴅ: *{dilewati}* file\n\
-         ┃ ㊗ ɴᴏᴛᴇ: creds.json tidak dihapus\n\
-         ┃\n\
-         ╰┈┈⬡\n\n\
-         > _Session files berhasil dibersihkan!_\n\
-         > _Restart bot jika diperlukan._"
+    crate::common::i18n_tr_fill(
+        "plugins.clearsessions.k46a61b06f9",
+        &[
+            ("p0", &format!("{}", dihapus)),
+            ("p1", &format!("{}", dilewati)),
+        ],
     )
 }
 

@@ -60,13 +60,12 @@ fn days_arg(ctx: &Ctx) -> i64 {
 }
 
 fn add_help(prefix: &str) -> String {
-    format!(
-        "🤝 *ᴀᴅᴅ ᴘᴀʀᴛɴᴇʀ*\n\n\
-         > Cara pakai:\n\
-         > `{p}addpartner @tag [hari]`\n\
-         > `{p}addpartner 6281xxx 30`\n\n\
-         > Default: 30 hari",
-        p = prefix
+    crate::common::i18n_tr_fill(
+        "plugins.addpartner.k09fac24b47",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

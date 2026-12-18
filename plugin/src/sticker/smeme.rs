@@ -11,15 +11,23 @@ use crate::tools::phisingataubukan::encode_uri_component;
 
 /// Kartu pakai saat tidak ada gambar.
 pub(crate) fn pakai(prefix: &str, command: &str) -> String {
-    format!(
-        "😂 *ᴍᴇᴍᴇ sᴛɪᴄᴋᴇʀ*\n\n> Reply atau kirim gambar/sticker/video dengan caption\n\n`Contoh: {prefix}{command} Top|Bottom`"
+    crate::common::i18n_tr_fill(
+        "plugins.smeme.k2e1a2fa152",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", command)),
+        ],
     )
 }
 
 /// Format `top|bottom` salah.
 pub(crate) fn format_salah(prefix: &str, command: &str) -> String {
-    format!(
-        "😂 *ᴍᴇᴍᴇ sᴛɪᴄᴋᴇʀ*\n\n> Format: top|bottom\n\n`Contoh: {prefix}{command} Ketika|Kamu Lupa`"
+    crate::common::i18n_tr_fill(
+        "plugins.smeme.kd8a5d6bfd6",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", command)),
+        ],
     )
 }
 

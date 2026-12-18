@@ -39,9 +39,12 @@ pub(crate) fn teks_pilihan(current: i64, _nama_bot: &str) -> String {
     let (nama, _) = varian
         .map(|(_, n, d)| (*n, *d))
         .unwrap_or(("Current Design", "Tampilan default saat ini"));
-    format!(
-        "🎨 *sᴇᴛ ᴏᴡɴᴇʀ ᴛʏᴘᴇ*\n\n> Type saat ini: *V{current}*\n> _{}_\n\n> Pilih variant owner:",
-        nama
+    crate::common::i18n_tr_fill(
+        "plugins.setownertype.k11e304700e",
+        &[
+            ("p0", &format!("{}", current)),
+            ("p1", &format!("{}", nama)),
+        ],
     )
 }
 
@@ -54,7 +57,14 @@ pub(crate) fn daftar_varian(current: i64) -> Vec<String> {
         } else {
             ""
         };
-        out.push(format!("V{id}{tandai} - {nama}"));
+        out.push(crate::common::i18n_tr_fill(
+            "plugins.setownertype.k96e1140cdd",
+            &[
+                ("p0", &format!("{}", id)),
+                ("p1", &format!("{}", tandai)),
+                ("p2", &format!("{}", nama)),
+            ],
+        ));
     }
     out
 }
@@ -63,7 +73,14 @@ pub(crate) fn daftar_varian(current: i64) -> Vec<String> {
 pub(crate) fn berhasil_ganti(id: i64) -> String {
     let varian = VARIANTS.iter().find(|(i, _, _)| *i == id.to_string());
     let (nama, desc) = varian.map(|(_, n, d)| (*n, *d)).unwrap_or(("", ""));
-    format!("✅ Owner type diubah ke *V{id}*\n\n> *{nama}*\n> _{desc}_")
+    crate::common::i18n_tr_fill(
+        "plugins.setownertype.k50d52789dd",
+        &[
+            ("p0", &format!("{}", id)),
+            ("p1", &format!("{}", nama)),
+            ("p2", &format!("{}", desc)),
+        ],
+    )
 }
 
 #[plugin(

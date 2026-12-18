@@ -85,7 +85,10 @@ fn name_of(p: &serde_json::Value) -> &str {
 }
 
 fn picker(prefix: &str, products: &[serde_json::Value]) -> String {
-    let mut txt = format!("🛒 *Pilih Produk*\n\nKetik `{prefix}beli <nomor>` untuk memesan.\n\n");
+    let mut txt = crate::common::i18n_tr_fill(
+        "plugins.beli.kf622ce913a",
+        &[("p0", &format!("{}", prefix))],
+    );
     for (i, p) in products.iter().enumerate() {
         txt.push_str(&format!(
             "{} *{}.* {} — {} {}\n",
@@ -100,41 +103,50 @@ fn picker(prefix: &str, products: &[serde_json::Value]) -> String {
 }
 
 fn out_of_stock(p: &serde_json::Value) -> String {
-    format!(
-        "❌ *Stok Habis*\n\n\
-         {} Produk *{}* saat ini sedang tidak tersedia 😔\n\n\
-         Silakan hubungi admin atau cek kembali nanti.\n\n\
-         _Kami akan segera mengisi ulang stok_ 🙏",
-        icon(p),
-        name_of(p)
+    crate::common::i18n_tr_fill(
+        "plugins.beli.k136fec334e",
+        &[
+            ("p0", &format!("{}", icon(p))),
+            ("p1", &format!("{}", name_of(p))),
+        ],
     )
 }
 
 /// Dua blok `m.reply` di versi awal digabung jadi satu balasan.
 fn receipt(trx_id: &str, p: &serde_json::Value) -> String {
-    let mut txt = String::from("🛒 *PESANAN DIBUAT*\n\n");
-    txt.push_str(&format!("🧾 Nomor Transaksi: `{trx_id}`\n\n"));
-    txt.push_str("📦 *Detail Pesanan:*\n");
+    let mut txt = crate::common::i18n_tr("plugins.beli.k0a7b1d087e");
+    txt.push_str(&crate::common::i18n_tr_fill(
+        "plugins.beli.k3665473e13",
+        &[("p0", &format!("{}", trx_id))],
+    ));
+    txt.push_str(&crate::common::i18n_tr("plugins.beli.k85d205f1e4"));
     txt.push_str(&format!("{} Produk: *{}*\n", icon(p), name_of(p)));
-    txt.push_str(&format!("🏷️ Tipe: *{}*\n", type_label(p)));
-    txt.push_str(&format!("💰 Harga: *{}*\n", rupiah(price_of(p))));
+    txt.push_str(&crate::common::i18n_tr_fill(
+        "plugins.beli.k773cabd55e",
+        &[("p0", &format!("{}", type_label(p)))],
+    ));
+    txt.push_str(&crate::common::i18n_tr_fill(
+        "plugins.beli.k1c9407e0ec",
+        &[("p0", &format!("{}", rupiah(price_of(p))))],
+    ));
     if let Some(orig) = p.get("originalPrice").and_then(|v| v.as_i64()) {
         // `if (product.originalPrice)` — 0 falsy, jadi tidak dicetak.
         txt.push_str(&format!("🏷️ ~~{}~~\n", rupiah(orig)));
     }
     if let Some(desc) = p.get("description").and_then(|v| v.as_str()) {
-        txt.push_str(&format!("📝 _{desc}_\n"));
+        txt.push_str(&crate::common::i18n_tr_fill(
+            "plugins.beli.k286831fda9",
+            &[("p0", &format!("{}", desc))],
+        ));
     }
     txt.push('\n');
     // `config.store.payment` / `qris` tidak tersedia di `Ctx` — lihat modul.
-    txt.push_str(&format!(
-        "💳 *INSTRUKSI PEMBAYARAN*\n\n\
-         1️⃣ Transfer sebesar *{}* ke nomor admin 💰\n\n\
-         2️⃣ Setelah transfer, kirim *bukti pembayaran* ke admin 📸\n\
-         3️⃣ Admin akan memverifikasi dan mengirim data produk ke Anda ✅\n\n\
-         🧾 Nomor Transaksi Anda: `{trx_id}`\n\
-         _Simpan nomor ini untuk referensi_ 📌",
-        rupiah(price_of(p))
+    txt.push_str(&crate::common::i18n_tr_fill(
+        "plugins.beli.kaeb42d8596",
+        &[
+            ("p0", &format!("{}", rupiah(price_of(p)))),
+            ("p1", &format!("{}", trx_id)),
+        ],
     ));
     txt
 }

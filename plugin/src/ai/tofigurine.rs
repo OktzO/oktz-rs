@@ -14,10 +14,9 @@ Next to the computer screen is a BANDAI-style toy packaging box printed with the
 The packaging features two-dimensional flat illustrations.";
 
 fn help(prefix: &str) -> String {
-    format!(
-        "🎭 *ᴛᴏ ꜰɪɢᴜʀ 3*\n\n\
-         > Kirim/reply gambar untuk diubah ke figurine/action figure\n\n\
-         `{prefix}tofigure3`"
+    crate::common::i18n_tr_fill(
+        "plugins.tofigure3.k25a62cd40c",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

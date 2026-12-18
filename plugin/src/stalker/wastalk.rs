@@ -137,12 +137,19 @@ pub(crate) fn format_llll(ms: i64) -> String {
     let days = days_from_civil(tahun, bulan, tanggal);
     // 1970-01-01 = Kamis (indeks 3, SEN=0).
     let idx = (days + 3).rem_euclid(7) as usize;
-    format!(
-        "{}, {} {} {} pukul {jam:02}.{menit:02}",
-        HARI[idx],
-        tanggal,
-        crate::common::MONTHS_ID[(bulan - 1) as usize],
-        tahun
+    crate::common::i18n_tr_fill(
+        "plugins.wastalk.k8d2bcfb79b",
+        &[
+            ("p0", &format!("{}", HARI[idx])),
+            ("p1", &format!("{}", tanggal)),
+            (
+                "p2",
+                &format!("{}", crate::common::MONTHS_ID[(bulan - 1) as usize]),
+            ),
+            ("p3", &format!("{}", tahun)),
+            ("p4", &format!("{:02}", jam)),
+            ("p5", &format!("{:02}", menit)),
+        ],
     )
 }
 
@@ -155,15 +162,17 @@ fn caption_utama(
     status: &str,
     date_status: &str,
 ) -> String {
-    format!(
-        "\t\t\t\t*▾ WHATSAPP ▾*\n\n\
-         *° Country :* {country_upper}\n\
-         *° Name :* {name}\n\
-         *° Format Number :* {formatted}\n\
-         *° Url Api :* wa.me/{number}\n\
-         *° Mentions :* @{number}\n\
-         *° Status :* {status}\n\
-         *° Date Status :* {date_status}\n\n"
+    crate::common::i18n_tr_fill(
+        "plugins.wastalk.kb001f885c5",
+        &[
+            ("p0", &format!("{}", country_upper)),
+            ("p1", &format!("{}", name)),
+            ("p2", &format!("{}", formatted)),
+            ("p3", &format!("{}", number)),
+            ("p4", &format!("{}", number)),
+            ("p5", &format!("{}", status)),
+            ("p6", &format!("{}", date_status)),
+        ],
     )
 }
 
@@ -233,10 +242,12 @@ pub fn wastalk(ctx: Ctx) -> Reply {
     };
 
     let Some(sumber) = sumber else {
-        return Reply::text(format!(
-            "Example: {prefix}{command} @tag / 628xxx",
-            prefix = ctx.prefix,
-            command = ctx.command
+        return Reply::text(crate::common::i18n_tr_fill(
+            "plugins.wastalk.kf3fe71ae05",
+            &[
+                ("p0", &format!("{}", ctx.prefix)),
+                ("p1", &format!("{}", ctx.command)),
+            ],
         ));
     };
 

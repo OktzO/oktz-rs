@@ -28,15 +28,23 @@ pub(crate) const NO_REPO: &str = "❌ *ʀᴇᴘᴏ ᴅɪʙᴜᴛᴜʜᴋᴀɴ*\n
 
 /// API GitHub menjawab tidak `ok`.
 pub(crate) fn not_found(username: &str, repo: &str) -> String {
-    format!("❌ *ʀᴇᴘᴏ ᴛɪᴅᴀᴋ ᴅɪᴛᴇᴍᴜᴋᴀɴ*\n\n> `{username}/{repo}` tidak ada")
+    crate::common::i18n_tr_fill(
+        "plugins.githubdl.kce2bc05483",
+        &[
+            ("p0", &format!("{}", username)),
+            ("p1", &format!("{}", repo)),
+        ],
+    )
 }
 
 /// HEAD ke ZIP tidak `ok`.
 pub(crate) fn bad_branch(branch: &str, default_branch: &str) -> String {
-    format!(
-        "❌ *ʙʀᴀɴᴄʜ ᴛɪᴅᴀᴋ ᴀᴅᴀ*\n\n\
-         > Branch `{branch}` tidak ditemukan\n\
-         > Default: `{default_branch}`"
+    crate::common::i18n_tr_fill(
+        "plugins.githubdl.k1b32a3d650",
+        &[
+            ("p0", &format!("{}", branch)),
+            ("p1", &format!("{}", default_branch)),
+        ],
     )
 }
 

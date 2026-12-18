@@ -8,15 +8,14 @@ pub(crate) const REPO_URL: &str = "https://github.com/OktzO/oktz-rs";
 
 /// Body kartu.
 pub(crate) fn body(nama_pengirim: &str, bot: &oktz_plugin_api::config::BotInfo) -> String {
-    format!(
-        "🌾 Halo kak *{nama_pengirim}*\n\n\
-         Script bot ini open source, kamu bisa dapatkan langsung di repo *Oktz-MD*\n\n\
-         > 🤖 *Name*: {}\n\
-         > ⚙️ *Version*: {}\n\
-         > 👨‍💻 *Developer*: {}\n\
-         > 🧩 *Repo*: OktzO/oktz-rs\n\n\
-         Klik tombol di bawah untuk mendapatkan scriptnya ya!",
-        bot.name, bot.version, bot.developer
+    crate::common::i18n_tr_fill(
+        "plugins.sc.k44ff4dcf3d",
+        &[
+            ("p0", &format!("{}", nama_pengirim)),
+            ("p1", &format!("{}", bot.name)),
+            ("p2", &format!("{}", bot.version)),
+            ("p3", &format!("{}", bot.developer)),
+        ],
     )
 }
 

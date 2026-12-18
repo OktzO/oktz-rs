@@ -24,11 +24,17 @@ pub(crate) fn stock_display(p: &serde_json::Value) -> String {
             format!("{stock} pcs")
         }
     } else {
-        format!(
-            "{} akun",
-            p.get("stockItems")
-                .and_then(|v| v.as_array())
-                .map_or(0, Vec::len)
+        crate::common::i18n_tr_fill(
+            "plugins.liststok.k22e5645c28",
+            &[(
+                "p0",
+                &format!(
+                    "{}",
+                    p.get("stockItems")
+                        .and_then(|v| v.as_array())
+                        .map_or(0, Vec::len)
+                ),
+            )],
         )
     }
 }
@@ -51,7 +57,10 @@ pub(crate) fn icon(p: &serde_json::Value) -> &'static str {
 }
 
 pub(crate) fn no_products(prefix: &str) -> String {
-    format!("📭 *Belum ada produk.*\n\nTambahkan produk terlebih dahulu: `{prefix}addproduk` ➕")
+    crate::common::i18n_tr_fill(
+        "plugins.liststok.ka88c98ffe3",
+        &[("p0", &format!("{}", prefix))],
+    )
 }
 
 /// Daftar indeks produk dengan ikon tipe + jumlah stok.
@@ -78,7 +87,7 @@ pub(crate) fn render_fisik(ctx: &Ctx, p: &serde_json::Value) -> String {
     let n = ctx.prefix.to_string();
     let name = p.get("name").and_then(|v| v.as_str()).unwrap_or("");
     let total = match p.get("stock").and_then(|v| v.as_i64()) {
-        Some(-1) => "♾️ Unlimited".to_string(),
+        Some(-1) => crate::common::i18n_tr("plugins.liststok.k292a2fd26a"),
         Some(n) => format!("{n} pcs"),
         // `product.stock === -1 ?...: product.stock + ' pcs'` — `undefined`
         // bukan `-1`, jadi `undefined + ' pcs'` = "undefined pcs" di versi awal.

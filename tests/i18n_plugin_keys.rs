@@ -45,7 +45,7 @@ fn extract_plugin_keys(source: &str) -> Vec<String> {
                 other => lit.push(other),
             }
         }
-        if lit.starts_with("plugins.") {
+        if lit.starts_with("plugins.") && lit.len() > "plugins.".len() {
             keys.push(lit);
         }
     }

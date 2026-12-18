@@ -10,7 +10,7 @@ const POLL_TIMEOUT_MS: u64 = 60_000;
 const MAX_TRANSIEN: u32 = 5;
 
 fn cara_pakai(_prefix: &str) -> String {
-    "✨ *FITUR HD ENHANCE V3 (UNBLUR)*\n\nFitur canggih untuk memperbaiki gambar yang buram (blur) menjadi jelas dan tajam kembali menggunakan kecerdasan buatan!\n\n*Cara Penggunaan:*\n- Kirim gambar dan tambahkan pesan *.hd3*\n- Atau balas (reply) gambar yang sudah terkirim dengan perintah *.hd3*\n\n_Proses rendering mungkin memerlukan waktu beberapa saat._".to_string()
+    crate::common::i18n_tr("plugins.hd3.k44c3fb84d4")
 }
 
 fn gagal_unduh() -> &'static str {

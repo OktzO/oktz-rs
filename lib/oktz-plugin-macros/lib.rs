@@ -104,7 +104,10 @@ pub fn plugin(attr: TokenStream, item: TokenStream) -> TokenStream {
                         // butuh trigger bebas-prefix — belum ada di router.
                         custom_trigger: ::std::option::Option::None,
                     },
-                    handler: ::std::sync::Arc::new(#ident),
+                    handler: ::std::sync::Arc::new(|ctx: ::oktz_plugin_api::Ctx| {
+                        let _lang = ::oktz_plugin_api::registry::enter_lang(&ctx.lang());
+                        #ident(ctx)
+                    }),
                 },
             ))
         };
@@ -134,8 +137,10 @@ pub fn answer_handler(_attr: TokenStream, item: TokenStream) -> TokenStream {
         #[::linkme::distributed_slice(::oktz_plugin_api::registry::ANSWER_HANDLERS)]
         static #reg: ::oktz_plugin_api::registry::AnswerInit = || {
             ::std::boxed::Box::leak(::std::boxed::Box::new([
-                ::std::sync::Arc::new(#ident)
-                    as ::oktz_plugin_api::registry::AnswerHandlerFn
+                ::std::sync::Arc::new(|ctx: &::oktz_plugin_api::Ctx| {
+                    let _lang = ::oktz_plugin_api::registry::enter_lang(&ctx.lang());
+                    #ident(ctx)
+                }) as ::oktz_plugin_api::registry::AnswerHandlerFn
             ]))
         };
     };

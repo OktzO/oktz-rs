@@ -24,10 +24,9 @@ fn falsy(v: Option<&Value>) -> bool {
 
 ///
 fn help(prefix: &str) -> String {
-    format!(
-        "📿 *ɢɪᴛᴀ ɢᴘᴛ*\n\n\
-         > Masukkan pertanyaan\n\n\
-         `Contoh: {prefix}gita What is dharma?`"
+    crate::common::i18n_tr_fill(
+        "plugins.gita.kb3cfeed079",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

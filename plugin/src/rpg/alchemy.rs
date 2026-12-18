@@ -118,12 +118,17 @@ fn book() -> String {
          *Daftar Buku Resep Ramuan:*\n",
     );
     for (key, name, materials, effect, _, _) in POTIONS {
-        txt.push_str(&format!(
-            "\n*{name}*\n📦 Bahan: {}\n💫 Efek: {effect}\n👉 Ketik: `.alchemy {key}`\n",
-            materials_line(materials)
+        txt.push_str(&crate::common::i18n_tr_fill(
+            "plugins.alchemy.k1fab6d8515",
+            &[
+                ("p0", &format!("{}", name)),
+                ("p1", &format!("{}", materials_line(materials))),
+                ("p2", &format!("{}", effect)),
+                ("p3", &format!("{}", key)),
+            ],
         ));
     }
-    txt.push_str("\n💡 *Tips:* Bahan herba bisa kamu dapetin dari `.garden` atau `.dungeon`! 🌱");
+    txt.push_str(&crate::common::i18n_tr("plugins.alchemy.k6ffaef85f9"));
     txt
 }
 

@@ -12,10 +12,9 @@ const EFEK: &str = "tofigura";
 
 /// Kartu pakai —.
 fn help(prefix: &str) -> String {
-    format!(
-        "🎭 *ꜰɪɢᴜʀᴇ sᴛʏʟᴇ*\n\n\
-         > Kirim/reply gambar untuk diubah ke style Figure\n\n\
-         `{prefix}tofigure`"
+    crate::common::i18n_tr_fill(
+        "plugins.tofigure.kc74588642c",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

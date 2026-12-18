@@ -19,10 +19,12 @@ const NEOXR_APIKEY: &str = "";
 /// `explainFailure(new MissingApiKeyError('neoxr', 'APIKEY_NEOXR'), …)`
 /// Cabang `MissingApiKeyError`.
 pub(crate) fn missing_key(env_name: &str, command: &str) -> String {
-    format!(
-        "❌ *API Key belum diset!*\n\n\
-         > Command `{command}` butuh `{env_name}` di `.env`\n\
-         > Saat ini belum ada, jadi tidak bisa dipanggil."
+    crate::common::i18n_tr_fill(
+        "plugins.chords.k5d2ed65a55",
+        &[
+            ("p0", &format!("{}", command)),
+            ("p1", &format!("{}", env_name)),
+        ],
     )
 }
 
@@ -36,18 +38,21 @@ pub(crate) fn api_url(text: &str) -> String {
 
 /// Kartu saat `m.text` kosong.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "🎸 *ᴄʜᴏʀᴅs sᴇᴀʀᴄʜ*\n\n\
-         > Cari chord/kunci gitar lagu\n\n\
-         > Contoh:\n\
-         `{prefix}chords komang`\n\
-         `{prefix}chord perjalanan terindah`"
+    crate::common::i18n_tr_fill(
+        "plugins.chords.k436801dc5c",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 
 /// Chord tidak ada.
 pub(crate) fn not_found(text: &str) -> String {
-    format!("❌ Chord tidak ditemukan untuk: `{text}`")
+    crate::common::i18n_tr_fill(
+        "plugins.chords.kcccb5bf7d1",
+        &[("p0", &format!("{}", text))],
+    )
 }
 
 /// `${value}` di versi awal — `undefined` untuk field yang hilang, `null`

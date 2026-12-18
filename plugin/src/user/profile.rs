@@ -210,7 +210,7 @@ pub fn profile(ctx: Ctx) -> Reply {
         .map_or_else(
             || {
                 if ctx.push_name.is_empty() {
-                    "User".to_string()
+                    crate::common::i18n_tr("plugins.profile.k9f8a2389a2")
                 } else {
                     ctx.push_name.clone()
                 }

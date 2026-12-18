@@ -79,9 +79,16 @@ pub(crate) fn level_up(pet: &mut Map<String, Value>, base: (i64, i64, i64), shou
         let v = s.get(k).and_then(Value::as_i64).unwrap_or(0) + delta;
         s.insert(k.to_string(), serde_json::json!(v));
     }
-    format!(
-        "\n🎉 *{shout} Si {} LEVEL UP jadi Level {level}!* 🎉",
-        pet.get("name").and_then(Value::as_str).unwrap_or(""),
+    crate::common::i18n_tr_fill(
+        "plugins.pet.k8a6f1cf746",
+        &[
+            ("p0", &format!("{}", shout)),
+            (
+                "p1",
+                &format!("{}", pet.get("name").and_then(Value::as_str).unwrap_or("")),
+            ),
+            ("p2", &format!("{}", level)),
+        ],
     )
 }
 

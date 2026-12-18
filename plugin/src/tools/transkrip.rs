@@ -6,10 +6,9 @@ use oktz_plugin_api::{Ctx, HttpCall, Reply, plugin};
 const ENDPOINT: &str = "https://api.groq.com/openai/v1/audio/transcriptions";
 
 fn cara_pakai(prefix: &str) -> String {
-    format!(
-        "🎤 *ᴛʀᴀɴsᴋʀɪᴘ*\n\n\
-         > Reply voice note atau audio untuk mengonversi ke teks\n\
-         > Contoh: reply VN → ketik `{prefix}transkrip`"
+    crate::common::i18n_tr_fill(
+        "plugins.transkrip.kcc46c277e1",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

@@ -399,12 +399,15 @@ fn upload_image(http: &dyn HttpGet, buffer: &[u8]) -> Result<String, String> {
     for (nama, jalankan) in providers {
         match jalankan(http, buffer) {
             Ok(url) => return Ok(url),
-            Err(pesan) => kegagalan.push(format!("{nama}: {pesan}")),
+            Err(pesan) => kegagalan.push(crate::common::i18n_tr_fill(
+                "plugins.profileig.k378718c822",
+                &[("p0", &format!("{}", nama)), ("p1", &format!("{}", pesan))],
+            )),
         }
     }
-    Err(format!(
-        "Upload gagal di semua host — {}",
-        kegagalan.join(" | ")
+    Err(crate::common::i18n_tr_fill(
+        "plugins.profileig.k7728a7444e",
+        &[("p0", &format!("{}", kegagalan.join(" | ")))],
     ))
 }
 
@@ -488,7 +491,7 @@ pub fn profileig(ctx: Ctx) -> Reply {
     // `!text`; spasi saja BUKAN kosong di sini, baru
     // ketahuan kosong oleh cek argumen.
     if ctx.text.is_empty() {
-        return Reply::text(FORMAT_SALAH);
+        return Reply::text(crate::common::i18n_tr("plugins.profileig.k9589ec795e"));
     }
 
     // `text.split("|").map(v => v.trim())`; argumen ke-7

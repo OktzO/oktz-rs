@@ -11,11 +11,9 @@ use serde_json::Value;
 const API: &str = "https://api.obscuraworks.org/api/tools/amdata";
 
 fn help(prefix: &str) -> String {
-    format!(
-        "📱 *ᴀʟɪɢʜᴛ ᴍᴏᴛɪᴏɴ ᴅᴀᴛᴀ*\n\n\
-         - Lihat info project AM dari link share\n\
-         - Masukkan URL share Alight Motion\n\n\
-         `{prefix}am-data <url>`"
+    crate::common::i18n_tr_fill(
+        "plugins.am-data.k269407eadb",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 
@@ -106,7 +104,7 @@ pub fn am_data(ctx: Ctx) -> Reply {
             })
             .collect::<Vec<_>>()
             .join("\n"),
-        _ => "  - Tidak ada".to_string(),
+        _ => crate::common::i18n_tr("plugins.am-data.k434de3cda2"),
     };
 
     let effects = match info.get("requiredEffects").and_then(Value::as_array) {

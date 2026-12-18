@@ -54,9 +54,9 @@ fn tri_block(txt: &mut String, title: &str, prefix: &str, a: &str, b: &str, c: &
 /// `userRoleList` — `SERVER:role` dipisah koma, atau "Tidak ada".
 fn role_list(ctx: &Ctx) -> String {
     if ctx.is_owner {
-        return "Bot Owner".to_string();
+        return crate::common::i18n_tr("plugins.cpanel.kbae9755907");
     }
-    "Tidak ada".to_string()
+    crate::common::i18n_tr("plugins.cpanel.k0e70f7fa4e")
 }
 
 pub(crate) fn build_menu(prefix: &str, roles: &str) -> String {
@@ -69,7 +69,10 @@ pub(crate) fn build_menu(prefix: &str, roles: &str) -> String {
         mark(SERVER_OK[3]),
         mark(SERVER_OK[4]),
     ));
-    txt.push_str(&format!("> Role kamu: *{roles}*\n\n"));
+    txt.push_str(&crate::common::i18n_tr_fill(
+        "plugins.cpanel.kfc2260580b",
+        &[("p0", &format!("{}", roles))],
+    ));
 
     block(&mut txt, "📦 *ᴄʀᴇᴀᴛᴇ sᴇʀᴠᴇʀ*", "unli", prefix);
     tri_block(
@@ -128,7 +131,10 @@ pub(crate) fn build_menu(prefix: &str, roles: &str) -> String {
     txt.push_str("╰───────────────\n\n");
 
     txt.push_str("╭─「 🌊 *ᴅɪɢɪᴛᴀʟᴏᴄᴇᴀɴ ᴠᴘs* 」\n");
-    txt.push_str(&format!("┃ Status: {} Token\n", mark(DO_HAS_TOKEN)));
+    txt.push_str(&crate::common::i18n_tr_fill(
+        "plugins.cpanel.kdbf265a7a6",
+        &[("p0", &format!("{}", mark(DO_HAS_TOKEN)))],
+    ));
     txt.push_str("┃\n");
     txt.push_str("┃ 📦 *ᴄʀᴇᴀᴛᴇ ᴠᴘs:*\n");
     txt.push_str(&format!("┃ `{prefix}vps1g1c` - 1GB/1CPU\n"));

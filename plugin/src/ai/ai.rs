@@ -22,13 +22,12 @@ const KUNCI_SESI: &str = "ai:gemini:";
 
 /// Kartu pakai —.
 fn help(prefix: &str) -> String {
-    format!(
-        "🤖 *AI*\n\n\
-         > Halo! Aku asisten cerdas\n\n\
-         *Cara penggunaan:*\n\
-         > `{prefix}ai <pertanyaan>`\n\n\
-         *Contoh:*\n\
-         > `{prefix}ai buatkan tabel jadwal piket`"
+    crate::common::i18n_tr_fill(
+        "plugins.ai.kd8e3ebdad1",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

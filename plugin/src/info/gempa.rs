@@ -52,17 +52,47 @@ pub(crate) fn js_str(v: Option<&Value>) -> String {
 /// `const text =...`.
 fn caption(g: &Value) -> String {
     let f = |k: &str| js_str(g.get(k));
-    let mut t = String::from("🌍 *Info Gempa Terkini — BMKG*\n\n");
-    t.push_str(&format!("> 📅 Tanggal: *{}*\n", f("Tanggal")));
-    t.push_str(&format!("> 🕐 Jam: *{}*\n", f("Jam")));
-    t.push_str(&format!("> 📐 Koordinat: *{}*\n", f("Coordinates")));
-    t.push_str(&format!("> 📍 Lintang: *{}*\n", f("Lintang")));
-    t.push_str(&format!("> 📍 Bujur: *{}*\n", f("Bujur")));
-    t.push_str(&format!("> 💥 Magnitude: *{}*\n", f("Magnitude")));
-    t.push_str(&format!("> 🔽 Kedalaman: *{}*\n", f("Kedalaman")));
-    t.push_str(&format!("> 🗺️ Wilayah: *{}*\n", f("Wilayah")));
-    t.push_str(&format!("> ⚠️ Potensi: *{}*\n", f("Potensi")));
-    t.push_str(&format!("> 🏠 Dirasakan: *{}*\n", f("Dirasakan")));
+    let mut t = crate::common::i18n_tr("plugins.gempa.k77488fbf9d");
+    t.push_str(&crate::common::i18n_tr_fill(
+        "plugins.gempa.k9b60cad6e6",
+        &[("p0", &format!("{}", f("Tanggal")))],
+    ));
+    t.push_str(&crate::common::i18n_tr_fill(
+        "plugins.gempa.k5997532b6c",
+        &[("p0", &format!("{}", f("Jam")))],
+    ));
+    t.push_str(&crate::common::i18n_tr_fill(
+        "plugins.gempa.k9fdb47bd63",
+        &[("p0", &format!("{}", f("Coordinates")))],
+    ));
+    t.push_str(&crate::common::i18n_tr_fill(
+        "plugins.gempa.k73df2210c4",
+        &[("p0", &format!("{}", f("Lintang")))],
+    ));
+    t.push_str(&crate::common::i18n_tr_fill(
+        "plugins.gempa.k4d248599ec",
+        &[("p0", &format!("{}", f("Bujur")))],
+    ));
+    t.push_str(&crate::common::i18n_tr_fill(
+        "plugins.gempa.kbfb15f09e1",
+        &[("p0", &format!("{}", f("Magnitude")))],
+    ));
+    t.push_str(&crate::common::i18n_tr_fill(
+        "plugins.gempa.k4f0a30ca0d",
+        &[("p0", &format!("{}", f("Kedalaman")))],
+    ));
+    t.push_str(&crate::common::i18n_tr_fill(
+        "plugins.gempa.kd8bfed43d7",
+        &[("p0", &format!("{}", f("Wilayah")))],
+    ));
+    t.push_str(&crate::common::i18n_tr_fill(
+        "plugins.gempa.ke91fa9ae01",
+        &[("p0", &format!("{}", f("Potensi")))],
+    ));
+    t.push_str(&crate::common::i18n_tr_fill(
+        "plugins.gempa.kf55863a1ee",
+        &[("p0", &format!("{}", f("Dirasakan")))],
+    ));
     t.push_str("\n_Sumber: BMKG Indonesia_");
     t
 }
@@ -74,7 +104,11 @@ fn gagal(pesan: &str) -> Reply {
     } else {
         pesan
     };
-    Reply::text(format!("❌ *Gagal mengambil data gempa*\n\n> {pesan}")).with_reaction("☢")
+    Reply::text(crate::common::i18n_tr_fill(
+        "plugins.gempa.k1d4246d3b8",
+        &[("p0", &format!("{}", pesan))],
+    ))
+    .with_reaction("☢")
 }
 
 #[plugin(

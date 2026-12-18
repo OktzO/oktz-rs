@@ -47,13 +47,12 @@ fn help(ctx: &Ctx, koin: i64) -> String {
 
 /// `m.reply(...)` saat koin kurang.
 fn insufficient(total: i64, koin: i64) -> String {
-    format!(
-        "❌ *ɢᴀɢᴀʟ*\n\n\
-         > Koin tidak cukup!\n\
-         > Butuh: *{}*\n\
-         > Kamu punya: *{}*",
-        format_number(total),
-        format_number(koin)
+    crate::common::i18n_tr_fill(
+        "plugins.buyenergi.kfd1811f838",
+        &[
+            ("p0", &format!("{}", format_number(total))),
+            ("p1", &format!("{}", format_number(koin))),
+        ],
     )
 }
 
@@ -69,20 +68,14 @@ const UNLIMITED_BALASAN: &str = "✅ *ᴘᴇᴍʙᴇʟɪᴀɴ ʙᴇʀʜᴀsɪʟ*
 
 /// `m.reply(...)` setelah pembelian.
 fn success(amount: i64, total: i64, new_energi: i64, new_koin: i64) -> String {
-    format!(
-        "✅ *ᴘᴇᴍʙᴇʟɪᴀɴ ʙᴇʀʜᴀsɪʟ*\n\n\
-         ╭┈┈⬡「 📋 *ᴅᴇᴛᴀɪʟ* 」\n\
-         ┃ ⚡ ᴇɴᴇʀɢɪ: *+{}*\n\
-         ┃ 💵 ʜᴀʀɢᴀ: *-{}* koin\n\
-         ╰┈┈⬡\n\n\
-         ╭┈┈⬡「 💰 *sᴀʟᴅᴏ* 」\n\
-         ┃ ⚡ ᴇɴᴇʀɢɪ: *{}*\n\
-         ┃ 💰 ᴋᴏɪɴ: *{}*\n\
-         ╰┈┈⬡",
-        format_number(amount),
-        format_number(total),
-        format_number(new_energi),
-        format_number(new_koin)
+    crate::common::i18n_tr_fill(
+        "plugins.buyenergi.k1209026297",
+        &[
+            ("p0", &format!("{}", format_number(amount))),
+            ("p1", &format!("{}", format_number(total))),
+            ("p2", &format!("{}", format_number(new_energi))),
+            ("p3", &format!("{}", format_number(new_koin))),
+        ],
     )
 }
 

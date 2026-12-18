@@ -70,35 +70,35 @@ fn is_target_admin(ctx: &Ctx, target_number: &str) -> bool {
 }
 
 pub(crate) fn usage(prefix: &str) -> String {
-    format!(
-        "🔇 *MUTE MEMBER*\n\n\
-         > Bisukan member tertentu di grup ini\n\
-         > Pesan member yang dimute akan dihapus oleh bot\n\n\
-         `Contoh:`\n\
-         > {prefix}mutemember @user\n\
-         > {prefix}mutemember 6281234567890\n\
-         > Reply pesan member + {prefix}mutemember"
+    crate::common::i18n_tr_fill(
+        "plugins.mutemember.k345464ec67",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 
 pub(crate) fn is_admin_error() -> String {
-    "❌ *ɢᴀɢᴀʟ*\n\n> Tidak dapat mute admin grup".to_string()
+    crate::common::i18n_tr("plugins.mutemember.k0f55511b2d")
 }
 
 pub(crate) fn already_muted(target_number: &str) -> String {
-    format!("❌ *ɢᴀɢᴀʟ*\n\n> Member @{target_number} sudah dimute")
+    crate::common::i18n_tr_fill(
+        "plugins.mutemember.ka9e9141f56",
+        &[("p0", &format!("{}", target_number))],
+    )
 }
 
 pub(crate) fn muted_detail(target_number: &str, total: usize, prefix: &str) -> String {
-    format!(
-        "🔇 *MEMBER DIMUTE*\n\n\
-         ╭┈┈⬡「 📋 *ᴅᴇᴛᴀɪʟ* 」\n\
-         ┃ 👤 ᴍᴇᴍʙᴇʀ: @{target_number}\n\
-         ┃ 🔇 sᴛᴀᴛᴜs: `Muted`\n\
-         ┃ 📊 ᴛᴏᴛᴀʟ ᴍᴜᴛᴇ: `{total}` ᴍᴇᴍʙᴇʀ\n\
-         ╰┈┈⬡\n\n\
-         > Semua pesan dari member ini akan dihapus otomatis\n\
-         > Gunakan `{prefix}unmutemember` untuk unmute"
+    crate::common::i18n_tr_fill(
+        "plugins.mutemember.k382a9e0a4b",
+        &[
+            ("p0", &format!("{}", target_number)),
+            ("p1", &format!("{}", total)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 

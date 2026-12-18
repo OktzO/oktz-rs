@@ -105,7 +105,7 @@ pub fn cekpartner(ctx: Ctx) -> Reply {
             &[("p0", &format!("{}", remaining))],
         )
     } else {
-        "⚠️ Expired".to_string()
+        crate::common::i18n_tr("plugins.cekpartner.keba603745c")
     };
 
     let mut txt = ctx.tr("plugins.cekpartner.k950064a13a").to_string();

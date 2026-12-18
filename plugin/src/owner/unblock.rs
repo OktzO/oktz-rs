@@ -11,7 +11,10 @@ pub(crate) const USAGE: &str = "⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*\n\n\
      > `.unblock` (di private chat) — Unblock user ini";
 
 fn sukses_unblock(number: &str) -> String {
-    format!("✅ *ɴᴏᴍᴏʀ ᴅɪ-ᴜɴʙʟᴏᴄᴋ*\n\n> Target: @{number}")
+    crate::common::i18n_tr_fill(
+        "plugins.unblock.kc000891659",
+        &[("p0", &format!("{}", number))],
+    )
 }
 
 #[plugin(

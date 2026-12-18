@@ -114,7 +114,10 @@ fn read_queue_sse(raw: &str, event_id: &str) -> Generate {
             continue;
         }
         let Ok(json) = serde_json::from_str::<Value>(payload) else {
-            return Err(format!("JSON tidak bisa dibaca: {payload}"));
+            return Err(crate::common::i18n_tr_fill(
+                "plugins.text2img4.k7ae8e218fa",
+                &[("p0", &format!("{}", payload))],
+            ));
         };
         if json
             .get("event_id")
@@ -127,16 +130,18 @@ fn read_queue_sse(raw: &str, event_id: &str) -> Generate {
             Some("process_completed") => {
                 let url = extract_url(json.get("output").unwrap_or(&Value::Null));
                 if url.is_empty() {
-                    return Err("URL hasil tidak ditemukan".to_string());
+                    return Err(crate::common::i18n_tr("plugins.text2img4.k1ea9a08f35"));
                 }
                 return Ok(url);
             }
-            Some("process_failed") => return Err("Generate gagal".to_string()),
+            Some("process_failed") => {
+                return Err(crate::common::i18n_tr("plugins.text2img4.k8f16b94fef"));
+            }
             _ => {}
         }
     }
     // `res.data.on("end")` di versi awal menolak kalau tidak ada hasil.
-    Err("Stream selesai tanpa hasil".to_string())
+    Err(crate::common::i18n_tr("plugins.text2img4.ke919f0a0be"))
 }
 
 /// `Txt2Img2(prompt)`.
@@ -146,7 +151,7 @@ fn txt2img2(http: &dyn HttpGet, prompt: &str) -> Generate {
     if let Ok(res) = http.post_json(UPSAMPLER_URL, &serde_json::json!([prompt])) {
         let body = res.text();
         if body.contains("\"flagged\":true") {
-            return Err("Prompt terdeteksi tidak aman".to_string());
+            return Err(crate::common::i18n_tr("plugins.text2img4.k00d6ca7545"));
         }
         if body.contains("\"rateLimited\":true") {
             return Err("Rate limited, coba lagi nanti".to_string());
@@ -171,7 +176,7 @@ fn txt2img2(http: &dyn HttpGet, prompt: &str) -> Generate {
         .and_then(Value::as_str)
         .map(str::to_string)
     else {
-        return Err("event_id tidak ditemukan".to_string());
+        return Err(crate::common::i18n_tr("plugins.text2img4.ka3e8e34387"));
     };
 
     let queue_url = format!("{SPACE_URL}/gradio_api/queue/data?session_hash={session}");
@@ -181,15 +186,13 @@ fn txt2img2(http: &dyn HttpGet, prompt: &str) -> Generate {
 
 ///
 fn help(prefix: &str) -> String {
-    format!(
-        "🎨 *Text to Image (Flux)*\n\n\
-         Buat gambar dari deskripsi teks pakai AI Flux Klein 4B.\n\n\
-         *PENGGUNAAN:*\n\
-         > *{prefix}txt2img2 <deskripsi>*\n\n\
-         *CONTOH:*\n\
-         > *{prefix}txt2img2 Mobil Lamborghini revuelto*\n\
-         > *{prefix}txt2img2 Kucing lucu pakai topi*\n\n\
-         _Proses generate agak lama, sekitar 30-60 detik_"
+    crate::common::i18n_tr_fill(
+        "plugins.text2img4.kc208f65ba4",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 

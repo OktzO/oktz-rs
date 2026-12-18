@@ -13,30 +13,30 @@ use crate::group::listwarn::max_warnings;
 
 /// Teks bantuan.
 fn help_text(prefix: &str, max: i64) -> String {
-    format!(
-        "⚠️ *SISTEM WARNING GRUP*\n\n\
-         Sistem manajemen pelanggaran untuk member grup.\n\
-         Batas Warning: *{max} kali* (Otomatis Kick)\n\n\
-         *PENGGUNAAN:*\n\
-         • *{prefix}warn @user <alasan>* — Memberi warning\n\
-         • *{prefix}warn max <angka>* — Mengubah batas maksimal warning\n\
-         • *{prefix}listwarn* — Melihat daftar member bermasalah\n\
-         • *{prefix}resetwarn @user* — Menghapus semua warning member\n\n\
-         *PENJELASAN ALUR PENGGUNAAN:*\n\
-         1. Saat member melakukan pelanggaran pertama, beri mereka SP1: *{prefix}warn @user Spam pesan*\n\
-         2. Bot akan mencatat \"Spam pesan\" sebagai warning ke-1 mereka.\n\
-         3. Jika melanggar lagi, beri peringatan kedua dengan alasan baru: *{prefix}warn @user Berkata kasar*\n\
-         4. Jika total peringatan member mencapai batas maksimal (saat ini *{max}*), bot akan otomatis MENGELUARKAN (Kick) member tersebut.\n\
-         5. Riwayat pelanggaran bisa dilihat lengkap dengan mengetik *{prefix}listwarn @user*."
+    crate::common::i18n_tr_fill(
+        "plugins.warn.k12e45c51df",
+        &[
+            ("p0", &format!("{}", max)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+            ("p3", &format!("{}", prefix)),
+            ("p4", &format!("{}", prefix)),
+            ("p5", &format!("{}", prefix)),
+            ("p6", &format!("{}", prefix)),
+            ("p7", &format!("{}", max)),
+            ("p8", &format!("{}", prefix)),
+        ],
     )
 }
 
 /// Cara pakai saat target tidak ketemu.
 fn cara_pakai(prefix: &str) -> String {
-    format!(
-        "⚠️ *CARA PAKAI*\n\n\
-         > Reply pesan user + `{prefix}warn alasan`\n\
-         > Atau: `{prefix}warn @user alasan`"
+    crate::common::i18n_tr_fill(
+        "plugins.warn.k784a4728a0",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 
@@ -76,7 +76,7 @@ fn alasan_dari_teks(text: &str) -> String {
         .trim()
         .to_string();
     if r.is_empty() {
-        "Tidak ada alasan".to_string()
+        crate::common::i18n_tr("plugins.warn.k9829b8b9ef")
     } else {
         r
     }
@@ -86,7 +86,7 @@ fn alasan_dari_teks(text: &str) -> String {
 fn alasan_dari_kutipan(text: &str) -> String {
     let r = text.trim();
     if r.is_empty() {
-        "Tidak ada alasan".to_string()
+        crate::common::i18n_tr("plugins.warn.k9829b8b9ef")
     } else {
         r.to_string()
     }

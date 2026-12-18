@@ -16,11 +16,12 @@ pub(crate) const ALREADY_OFF: &str = "🔊 *Mute GC Tidak Aktif*\n\n\
     > Member sudah bisa menggunakan command bot di grup ini";
 
 pub(crate) fn now_off(prefix: &str, group_name: &str) -> String {
-    format!(
-        "🔊 *Mute GC Nonaktif*\n\n\
-         > Grup: *{group_name}*\n\
-         > Member sekarang bisa menggunakan command bot lagi\n\n\
-         _Ketik *{prefix}mutegc* untuk memblokir kembali_"
+    crate::common::i18n_tr_fill(
+        "plugins.unmutegc.kf48392c79c",
+        &[
+            ("p0", &format!("{}", group_name)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 
@@ -40,7 +41,7 @@ pub(crate) fn now_off(prefix: &str, group_name: &str) -> String {
 )]
 pub fn unmutegc(ctx: Ctx) -> Reply {
     if !is_mutegc(&ctx.group_data) {
-        return Reply::text(ALREADY_OFF);
+        return Reply::text(crate::common::i18n_tr("plugins.unmutegc.k6d60309f20"));
     }
     let group_name = ctx
         .group_field("name")

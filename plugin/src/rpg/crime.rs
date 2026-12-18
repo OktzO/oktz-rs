@@ -32,7 +32,7 @@ pub fn crime(ctx: Ctx) -> Reply {
 
         return Reply::sequence_text([
             // Pesan sebelum jeda `setTimeout`.
-            "Memasang alat peretas di ATM seberang jalan... 💣💻".to_string(),
+            crate::common::i18n_tr("plugins.crime.k56764c8d35"),
             ctx.tr_fill(
                 "plugins.crime.k29aa4bf900",
                 &[
@@ -53,7 +53,7 @@ pub fn crime(ctx: Ctx) -> Reply {
 
     Reply::sequence_text([
         // Pesan sebelum jeda `setTimeout`.
-        "Memasang alat peretas di ATM seberang jalan... 💣💻".to_string(),
+        crate::common::i18n_tr("plugins.crime.k56764c8d35"),
         ctx.tr_fill(
             "plugins.crime.kb5a0053734",
             &[("p0", &thousands_id(fine as f64).to_string())],

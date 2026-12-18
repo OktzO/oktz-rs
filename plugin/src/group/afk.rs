@@ -76,15 +76,30 @@ pub(crate) fn format_durasi(ms: i64) -> String {
     let jam = menit / 60;
     let hari = jam / 24;
     if hari > 0 {
-        return format!("{} hari {} jam", hari, jam % 24);
+        return crate::common::i18n_tr_fill(
+            "plugins.afk.kcae9eb626d",
+            &[
+                ("p0", &format!("{}", hari)),
+                ("p1", &format!("{}", jam % 24)),
+            ],
+        );
     }
     if jam > 0 {
-        return format!("{} jam {} menit", jam, menit % 60);
+        return crate::common::i18n_tr_fill(
+            "plugins.afk.k41cb0f4a90",
+            &[
+                ("p0", &format!("{}", jam)),
+                ("p1", &format!("{}", menit % 60)),
+            ],
+        );
     }
     if menit > 0 {
-        return format!("{menit} menit");
+        return crate::common::i18n_tr_fill(
+            "plugins.afk.k6a1af23d23",
+            &[("p0", &format!("{}", menit))],
+        );
     }
-    format!("{detik} detik")
+    crate::common::i18n_tr_fill("plugins.afk.kad3e1c2fc3", &[("p0", &format!("{}", detik))])
 }
 
 /// `afk` user yang aktif (objek = truthy, `null`/hilang = tidak aktif).

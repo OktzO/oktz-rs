@@ -5,9 +5,9 @@ use serde_json::Value;
 
 #[allow(dead_code)] // padanan `handler.help` JS; dipakai plugin lain di batch ini
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "🏆 *Lᴇᴀᴅᴇʀʙᴏᴀʀᴅ*\n\n> Lihat leaderboard global (koin, exp, energi)\n\n`{prefix}leaderboard`",
-        prefix = prefix
+    crate::common::i18n_tr_fill(
+        "plugins.leaderboard.k6bf8e1ae96",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 
@@ -211,9 +211,7 @@ pub fn leaderboard(ctx: Ctx) -> Reply {
 
     let users = load_users(&ctx);
     if users.is_empty() {
-        return Reply::text(
-            "📊 *ʟᴇᴀᴅᴇʀʙᴏᴀʀᴅ*\n\n> Belum ada data user terdaftar di database.".to_string(),
-        );
+        return Reply::text(crate::common::i18n_tr("plugins.leaderboard.kfa4799a19a"));
     }
 
     let peta = peta_lid(&ctx, &users);

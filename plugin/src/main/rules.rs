@@ -15,25 +15,13 @@ pub(crate) const BOT_NAME: &str = "Oktz Bot";
 /// `buildDefaultRules` dengan `botName` dan `prefix` diisi.
 pub(crate) fn build_default_rules(prefix: &str) -> String {
     let bot = BOT_NAME.to_uppercase();
-    format!(
-        "📜 *PERATURAN {bot}*\n\n\
-         Hai! Sebelum kamu menggunakan semua fitur yang tersedia, pastikan kamu memahami dan mematuhi peraturan berikut ini ya. Peraturan ini dibuat supaya semua pengguna bisa nyaman dan bot bisa berjalan dengan lancar.\n\n\
-         🔹 *ATURAN UMUM*\n\n\
-         - Dilarang keras melakukan *spam command* secara berulang-ulang dalam waktu singkat. Sistem anti-spam aktif dan pelanggar bisa langsung dibanned otomatis oleh bot.\n\
-         - Gunakan semua fitur bot dengan *bijak dan bertanggung jawab*. Jangan menyalahgunakan fitur untuk hal-hal yang merugikan orang lain.\n\
-         - Dilarang menggunakan bot untuk menyebarkan *konten SARA, ujaran kebencian, atau konten ilegal* dalam bentuk apapun.\n\
-         - *Hormati sesama pengguna* bot. Jangan menggunakan fitur untuk mengganggu, membully, atau merugikan pengguna lain.\n\
-         - Jangan mengirimkan *konten NSFW* di grup tanpa persetujuan admin grup terlebih dahulu.\n\n\
-         🔹 *ATURAN PENGGUNAAN FITUR*\n\n\
-         - Setiap penggunaan command membutuhkan *energi*. Gunakan energi kamu dengan bijak supaya tidak cepat habis.\n\
-         - Fitur *premium* hanya bisa diakses oleh pengguna yang sudah berlangganan. Ketik *{prefix}benefitpremium* untuk info lengkap.\n\
-         - Jika menemukan *bug atau error*, segera laporkan ke owner bot melalui *{prefix}owner*. Jangan disalahgunakan.\n\
-         - Dilarang melakukan *request fitur yang tidak masuk akal* atau memaksa owner untuk menambahkan fitur tertentu.\n\n\
-         🔹 *KONSEKUENSI PELANGGARAN*\n\n\
-         - Pelanggaran ringan akan mendapat *peringatan* dari admin atau owner\n\
-         - Pelanggaran berat atau berulang dapat mengakibatkan *banned permanen* dari penggunaan bot\n\
-         - Owner berhak memutuskan sanksi tanpa pemberitahuan terlebih dahulu\n\n\
-         _Dengan menggunakan bot ini, kamu dianggap sudah membaca dan menyetujui seluruh peraturan di atas._"
+    crate::common::i18n_tr_fill(
+        "plugins.rules.k1e056c058c",
+        &[
+            ("p0", &format!("{}", bot)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 
@@ -43,7 +31,10 @@ pub(crate) fn render(custom: Option<&serde_json::Value>, prefix: &str) -> String
     match custom {
         Some(serde_json::Value::String(s)) if !s.trim().is_empty() => s.clone(),
         Some(serde_json::Value::Array(items)) if !items.is_empty() => {
-            let mut out = format!("📜 *PERATURAN {}*\n\n", BOT_NAME.to_uppercase());
+            let mut out = crate::common::i18n_tr_fill(
+                "plugins.rules.kfc736c8d3c",
+                &[("p0", &format!("{}", BOT_NAME.to_uppercase()))],
+            );
             for (i, rule) in joined_strings(items).iter().enumerate() {
                 out.push_str(&format!("{}. {rule}\n", i + 1));
             }

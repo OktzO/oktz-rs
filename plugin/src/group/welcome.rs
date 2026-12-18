@@ -8,29 +8,23 @@ use serde_json::Value;
 const OWNER_ONLY: &str = "*Akses Ditolak!* Fitur ini khusus untuk Owner bot.";
 
 fn already_active(prefix: &str) -> String {
-    format!(
-        "⚠️ *ᴡᴇʟᴄᴏᴍᴇ ᴀʟʀᴇᴀᴅʏ ᴀᴄᴛɪᴠᴇ*\n\n\
-         > Status: *✅ ON*\n\
-         > Welcome sudah aktif di grup ini.\n\n\
-         _Gunakan `{prefix}welcome off` untuk menonaktifkan._"
+    crate::common::i18n_tr_fill(
+        "plugins.welcome.kd67adfbef9",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 
 fn already_inactive(prefix: &str) -> String {
-    format!(
-        "⚠️ *ᴡᴇʟᴄᴏᴍᴇ ᴀʟʀᴇᴀᴅʏ ɪɴᴀᴄᴛɪᴠᴇ*\n\n\
-         > Status: *❌ OFF*\n\
-         > Welcome sudah nonaktif di grup ini.\n\n\
-         _Gunakan `{prefix}welcome on` untuk mengaktifkan._"
+    crate::common::i18n_tr_fill(
+        "plugins.welcome.kee000d5a46",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 
 fn turned_on(prefix: &str) -> String {
-    format!(
-        "✅ *ᴡᴇʟᴄᴏᴍᴇ ᴀᴋᴛɪꜰ*\n\n\
-         > Welcome message berhasil diaktifkan!\n\
-         > Member baru akan disambut otomatis.\n\n\
-         _Gunakan `{prefix}setwelcome` untuk custom pesan._"
+    crate::common::i18n_tr_fill(
+        "plugins.welcome.kd36ef6ef45",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 
@@ -42,17 +36,17 @@ fn turned_off() -> String {
 }
 
 fn settings_text(prefix: &str, on: bool) -> String {
-    format!(
-        "👋 *ᴡᴇʟᴄᴏᴍᴇ sᴇᴛᴛɪɴɢs*\n\n\
-         > Status: *{status}*\n\n\
-         ```━━━ ᴘɪʟɪʜᴀɴ ━━━```\n\
-         > `{prefix}welcome on` → Aktifkan\n\
-         > `{prefix}welcome off` → Nonaktifkan\n\
-         > `{prefix}welcome on all` → Global ON (owner)\n\
-         > `{prefix}welcome off all` → Global OFF (owner)\n\
-         > `{prefix}setwelcome` → Custom pesan\n\
-         > `{prefix}resetwelcome` → Reset default",
-        status = if on { "✅ ON" } else { "❌ OFF" },
+    crate::common::i18n_tr_fill(
+        "plugins.welcome.k6dcccff980",
+        &[
+            ("p0", &format!("{}", if on { "✅ ON" } else { "❌ OFF" })),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+            ("p3", &format!("{}", prefix)),
+            ("p4", &format!("{}", prefix)),
+            ("p5", &format!("{}", prefix)),
+            ("p6", &format!("{}", prefix)),
+        ],
     )
 }
 

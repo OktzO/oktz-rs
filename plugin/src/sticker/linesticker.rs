@@ -63,22 +63,26 @@ pub(crate) const GAGAL_KIRIM: &str = "❌ Gagal mengirim sticker";
 
 /// Info pack.
 pub(crate) fn render_info(title: &str, author: &str, animated: bool, total: usize) -> String {
-    format!(
-        "🎨 *ʟɪɴᴇ sᴛɪᴄᴋᴇʀ ᴘᴀᴄᴋ*\n\n\
-         ╭┈┈⬡「 📦 *ɪɴꜰᴏ* 」\n\
-         ┃ 📝 *Title:* {title}\n\
-         ┃ 👤 *Author:* {author}\n\
-         ┃ 🎬 *Animated:* {}\n\
-         ┃ 📊 *Total:* {total}\n\
-         ╰┈┈┈┈┈┈┈┈⬡\n\n\
-         > 🕕 Mengirim sticker...",
-        if animated { "Ya" } else { "Tidak" }
+    crate::common::i18n_tr_fill(
+        "plugins.linesticker.k0d995ebb99",
+        &[
+            ("p0", &format!("{}", title)),
+            ("p1", &format!("{}", author)),
+            ("p2", &format!("{}", if animated { "Ya" } else { "Tidak" })),
+            ("p3", &format!("{}", total)),
+        ],
     )
 }
 
 /// Sukses kirim.
 pub(crate) fn berhasil_kirim(terkirim: usize, total: usize) -> String {
-    format!("✅ Berhasil kirim {terkirim}/{total} sticker")
+    crate::common::i18n_tr_fill(
+        "plugins.linesticker.kf07e481d84",
+        &[
+            ("p0", &format!("{}", terkirim)),
+            ("p1", &format!("{}", total)),
+        ],
+    )
 }
 
 /// Daftar URL sticker: yang animasi kalau ada,

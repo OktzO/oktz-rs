@@ -48,7 +48,7 @@ pub(crate) fn format_stock(arr: Option<&Value>, title: &str) -> String {
 
 /// Caption penuh untuk objek `result` yang sudah lolos cek `status`.
 pub(crate) fn render(result: &Value) -> String {
-    let mut caption = String::from("🌱 *GROW A GARDEN INFO* 🌱\n\n");
+    let mut caption = crate::common::i18n_tr("plugins.gag.kbe8c6d0ea1");
     for (key, title) in [
         ("gearStock", "⚙️ Gear Stock"),
         ("eggStock", "🥚 Egg Stock"),
@@ -65,7 +65,7 @@ pub(crate) fn render(result: &Value) -> String {
         .and_then(Value::as_array)
         .filter(|a| !a.is_empty())
     {
-        caption.push_str("*👀 Last Seen*\n");
+        caption.push_str(&crate::common::i18n_tr("plugins.gag.ke2d80f1127"));
         for item in seen.iter().take(5) {
             caption.push_str(&format!(
                 "- {}: {}\n",
@@ -90,7 +90,10 @@ pub(crate) fn render(result: &Value) -> String {
     is_private = false
 )]
 pub fn gag(ctx: Ctx) -> Reply {
-    let res = match ctx.http.get(URL) {
+    let res = match ctx
+        .http
+        .get("https://api.nexray.eu.cc/information/growagarden")
+    {
         Ok(r) => r,
         Err(_) => return Reply::text(FAILED).with_reaction("☢"),
     };

@@ -147,7 +147,10 @@ fn jadwal_line(existing: Option<&Value>) -> String {
                 .map(|j| format!("*{j}* WIB"))
                 .collect::<Vec<_>>()
                 .join(", ");
-            format!("⏰ *Jadwal:* {body}")
+            crate::common::i18n_tr_fill(
+                "plugins.notifmakan.kec1336b8f1",
+                &[("p0", &format!("{}", body))],
+            )
         }
         None => String::new(),
     }
@@ -182,12 +185,27 @@ fn info(ctx: &Ctx) -> String {
 }
 
 fn jadwal_reply(head: &str, heading: &str, jadwal: &[String], menu: &str) -> String {
-    let mut out = format!("{head}\n\n⏰ *{heading}*\n");
+    let mut out = crate::common::i18n_tr_fill(
+        "plugins.notifmakan.kcbb407d9a7",
+        &[
+            ("p0", &format!("{}", head)),
+            ("p1", &format!("{}", heading)),
+        ],
+    );
     for j in jadwal {
-        out.push_str(&format!("> 🕐 *{j}* WIB _({})_\n", meal_label(j)));
+        out.push_str(&crate::common::i18n_tr_fill(
+            "plugins.notifmakan.k1a5214d475",
+            &[
+                ("p0", &format!("{}", j)),
+                ("p1", &format!("{}", meal_label(j))),
+            ],
+        ));
     }
     if !menu.is_empty() {
-        out.push_str(&format!("\n🍴 *Menu:* _{menu}_"));
+        out.push_str(&crate::common::i18n_tr_fill(
+            "plugins.notifmakan.kf33fef630d",
+            &[("p0", &format!("{}", menu))],
+        ));
     }
     out
 }

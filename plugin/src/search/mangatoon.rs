@@ -13,7 +13,10 @@ use crate::tools::phisingataubukan::encode_uri_component;
 
 /// Kartu pakai saat `m.text` kosong.
 pub(crate) fn help(prefix: &str) -> String {
-    format!("📚 *MANGATOON SEARCH*\n\n> Contoh:\n`{prefix}mangatoon love`")
+    crate::common::i18n_tr_fill(
+        "plugins.mangatoon.k9fc5bfab97",
+        &[("p0", &format!("{}", prefix))],
+    )
 }
 
 /// Teks literal, bukan lewat `explainFailure`.
@@ -68,18 +71,24 @@ fn or_truthy(value: Option<&Value>, fallback: &str) -> String {
 
 /// Caption hasil, sudah di-`trim()` seperti di versi awal.
 pub(crate) fn caption(items: &[Value], data: &Value, query: &str) -> String {
-    let mut txt = String::from("📚 *MANGATOON SEARCH*\n\n");
-    txt.push_str(&format!(
-        "🔎 *Query:* {}\n",
-        or_truthy(data.get("query"), query)
+    let mut txt = crate::common::i18n_tr("plugins.mangatoon.kd5fafb58f2");
+    txt.push_str(&crate::common::i18n_tr_fill(
+        "plugins.mangatoon.k3e6a6c8337",
+        &[("p0", &format!("{}", or_truthy(data.get("query"), query)))],
     ));
-    txt.push_str(&format!(
-        "📦 *Total:* {}\n",
-        or_truthy(data.get("total"), &items.len().to_string())
+    txt.push_str(&crate::common::i18n_tr_fill(
+        "plugins.mangatoon.k2fb2f8174f",
+        &[(
+            "p0",
+            &format!("{}", or_truthy(data.get("total"), &items.len().to_string())),
+        )],
     ));
-    txt.push_str(&format!(
-        "🌐 *Source:* {}\n\n",
-        or_truthy(data.get("source"), "mangatoon.mobi")
+    txt.push_str(&crate::common::i18n_tr_fill(
+        "plugins.mangatoon.k52d0568194",
+        &[(
+            "p0",
+            &format!("{}", or_truthy(data.get("source"), "mangatoon.mobi")),
+        )],
     ));
     for (i, item) in items.iter().enumerate() {
         txt.push_str(&format!(

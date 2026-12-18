@@ -20,16 +20,18 @@ pub(crate) const BASE: &str = "https://www.gsmarena.com";
 
 /// Kartu penggunaan.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "📱 *ɢsᴍᴀʀᴇɴᴀ*\n\n\
-         > Cari spesifikasi HP lengkap\n\n\
-         `Contoh: {prefix}gsmarena samsung galaxy s25`"
+    crate::common::i18n_tr_fill(
+        "plugins.gsmarena.kbdbf3e3627",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 
 /// Tidak ada hasil.
 pub(crate) fn not_found(query: &str) -> String {
-    format!("📱 HP tidak ditemukan untuk *{query}*")
+    crate::common::i18n_tr_fill(
+        "plugins.gsmarena.k34d9aaaa9b",
+        &[("p0", &format!("{}", query))],
+    )
 }
 
 #[cfg(test)]

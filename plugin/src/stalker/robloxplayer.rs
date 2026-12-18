@@ -14,8 +14,9 @@ pub(crate) const ENDPOINT: &str = "https://api.neoxr.eu/api/roblox-search";
 
 /// `ytstalk`-style: kartu pakai saat `m.args[0]` kosong.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "🎮 *ʀᴏʙʟᴏx ᴘʟᴀʏᴇʀ sᴇᴀʀᴄʜ*\n\n> Masukkan username untuk dicari\n\n`{prefix}robloxplayer linkmon`"
+    crate::common::i18n_tr_fill(
+        "plugins.robloxplayer.k07ecc1d11e",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 
@@ -41,9 +42,12 @@ fn caption(data: &Value, query: &str) -> String {
         .map(|a| a.iter().take(10).collect::<Vec<_>>())
         .unwrap_or_default();
 
-    let mut text = format!(
-        "🎮 *ʀᴏʙʟᴏx ᴘʟᴀʏᴇʀ sᴇᴀʀᴄʜ*\n\n> Query: `{query}`\n> Ditemukan: *{}* player\n\n",
-        players.len()
+    let mut text = crate::common::i18n_tr_fill(
+        "plugins.robloxplayer.ka9b5e05765",
+        &[
+            ("p0", &format!("{}", query)),
+            ("p1", &format!("{}", players.len())),
+        ],
     );
     for (i, p) in players.iter().enumerate() {
         let display = p.get("displayName").and_then(Value::as_str).unwrap_or("");
@@ -54,21 +58,26 @@ fn caption(data: &Value, query: &str) -> String {
         } else {
             "Tidak"
         };
-        text.push_str(&format!(
-            "╭┈┈⬡「 {}. *{}* 」\n┃ 🆔 ID: `{}`\n┃ 👤 Username: `{}`\n┃ 📛 Display: *{}*\n┃ ✅ Verified: {}\n",
-            i + 1,
-            display,
-            id,
-            name,
-            display,
-            verified
+        text.push_str(&crate::common::i18n_tr_fill(
+            "plugins.robloxplayer.k68b13a4790",
+            &[
+                ("p0", &format!("{}", i + 1)),
+                ("p1", &format!("{}", display)),
+                ("p2", &format!("{}", id)),
+                ("p3", &format!("{}", name)),
+                ("p4", &format!("{}", display)),
+                ("p5", &format!("{}", verified)),
+            ],
         ));
         if let Some(prev) = previous_usernames(&p["previousUsernames"]) {
-            text.push_str(&format!("┃ 📜 Previous: {prev}\n"));
+            text.push_str(&crate::common::i18n_tr_fill(
+                "plugins.robloxplayer.k1e5d2cc5fd",
+                &[("p0", &format!("{}", prev))],
+            ));
         }
         text.push_str("╰┈┈⬡\n\n");
     }
-    text.push_str("> _Gunakan `.robloxstalk <username>` untuk info detail_");
+    text.push_str(&crate::common::i18n_tr("plugins.robloxplayer.k5910f2f69b"));
     text
 }
 

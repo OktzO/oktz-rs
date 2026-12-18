@@ -135,17 +135,24 @@ fn fight(user_attack: i64, user_defense: i64, max_hp: i64, boss: &Boss) -> Fight
         let dealt = if crit { player_dmg * 2 } else { player_dmg };
         boss_hp -= dealt;
         log.push(if crit {
-            format!("> 💥 *CRITICAL HIT!!* Serangan mematikanmu masuk: *-{dealt} HP*")
+            crate::common::i18n_tr_fill(
+                "plugins.boss.k94d029f83e",
+                &[("p0", &format!("{}", dealt))],
+            )
         } else {
-            format!("> ⚔️ Kamu menebas boss: *-{dealt} HP*")
+            crate::common::i18n_tr_fill(
+                "plugins.boss.k66c98653e5",
+                &[("p0", &format!("{}", dealt))],
+            )
         });
         if boss_hp <= 0 {
             break;
         }
         let boss_dmg = (boss.2 - user_defense + crate::common::roll(15) as i64).max(10);
         user_hp -= boss_dmg;
-        log.push(format!(
-            "> 👹 Boss mengamuk dan memukul mundur: *-{boss_dmg} HP*"
+        log.push(crate::common::i18n_tr_fill(
+            "plugins.boss.k7e90c1b700",
+            &[("p0", &format!("{}", boss_dmg))],
         ));
     }
     Fight {

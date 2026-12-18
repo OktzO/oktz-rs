@@ -40,21 +40,26 @@ pub(crate) fn tanpa_link() -> String {
 ///
 #[allow(dead_code)] // helper cek member; belum ada di `Ctx`
 pub(crate) fn sudah_member(subjek: &str) -> String {
-    format!("❌ *Sudah Menjadi Member*\n\n> Bot sudah join di grup *{subjek}*")
+    crate::common::i18n_tr_fill(
+        "plugins.join.k42fc2f725e",
+        &[("p0", &format!("{}", subjek))],
+    )
 }
 
 ///
 pub(crate) fn gagal_join(pesan: &str) -> String {
-    format!("❌ *Gagal Join*\n\n> {pesan}")
+    crate::common::i18n_tr_fill("plugins.join.k10fd7ce0a6", &[("p0", &format!("{}", pesan))])
 }
 
 ///
 pub(crate) fn berhasil(subjek: &str, member: i64, owner: &str) -> String {
-    format!(
-        "✅ *Berhasil Join!*\n\n\
-         > 🏠 Nama: *{subjek}*\n\
-         > 👥 Member: *{member}*\n\
-         > 👤 Owner: *{owner}*"
+    crate::common::i18n_tr_fill(
+        "plugins.join.k307e3ee5b4",
+        &[
+            ("p0", &format!("{}", subjek)),
+            ("p1", &format!("{}", member)),
+            ("p2", &format!("{}", owner)),
+        ],
     )
 }
 
@@ -87,13 +92,13 @@ pub(crate) fn kode_invite(teks: &str) -> Vec<String> {
 /// Petakan pesan error BAileys ke teks yang sama dengan versi awal.
 pub(crate) fn petakan_error(pesan: &str) -> String {
     if pesan.contains("not-authorized") {
-        "Link sudah tidak valid atau expired".to_string()
+        crate::common::i18n_tr("plugins.join.k7d469f3aba")
     } else if pesan.contains("gone") || pesan.contains("item-not-found") || pesan.contains("404") {
-        "Grup tidak ditemukan (link ngasal/sudah direvoke)".to_string()
+        crate::common::i18n_tr("plugins.join.k5eb29c7484")
     } else if pesan.contains("conflict") {
-        "Bot sudah menjadi member".to_string()
+        crate::common::i18n_tr("plugins.join.kabe17eb497")
     } else {
-        "Link tidak valid atau bot dilarang join".to_string()
+        crate::common::i18n_tr("plugins.join.k457385c13e")
     }
 }
 
@@ -114,7 +119,7 @@ fn join_grup(ctx: &Ctx, kode: &str) -> HasilJoin {
             subjek: String::new(),
             member: 0,
             owner: String::new(),
-            error: "Tidak dapat mengambil info grup".to_string(),
+            error: crate::common::i18n_tr("plugins.join.kc44bf95351"),
         };
     };
     let subjek = info

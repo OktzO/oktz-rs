@@ -15,14 +15,9 @@ use crate::tools::kalkulatormbg::thousands_id;
 pub(crate) const MARRIAGE_COST: i64 = 50_000;
 
 pub(crate) fn info(prefix: &str) -> String {
-    format!(
-        "💒 *CATATAN SIPIL RPG* 💒\n\n\
-         Mau melamar ayang? Tag orangnya di sini!\n\n\
-         *Cara Melamar:*\n\
-        👉 `{prefix}marry @user`\n\n\
-         *Syarat:* \n\
-         💍 Biaya Nikah: *Rp 50.000*\n\
-         (Pastikan doi belum punya pasangan ya!)"
+    crate::common::i18n_tr_fill(
+        "plugins.marry.k22c5018bb0",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

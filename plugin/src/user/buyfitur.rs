@@ -38,10 +38,12 @@ const ALREADY_PREMIUM: &str = "✨ *ᴘʀᴇᴍɪᴜᴍ ᴅsᴇʀ*\n\n\
 
 fn menu(koin: i64, unlocked: &[String]) -> String {
     let mut text = String::from("╭━━━━━━━━━━━━━━━━━╮\n┃  🛒 *ʙᴜʏ ꜰɪᴛᴜʀ*\n╰━━━━━━━━━━━━━━━━━╯\n\n");
-    text.push_str(&format!(
-        "> Harga: *{}* bal/fitur\n> Koin: *{}*\n\n",
-        dots(PRICE),
-        dots(koin)
+    text.push_str(&crate::common::i18n_tr_fill(
+        "plugins.buyfitur.k4aede614f6",
+        &[
+            ("p0", &format!("{}", dots(PRICE))),
+            ("p1", &format!("{}", dots(koin))),
+        ],
     ));
     text.push_str("╭┈┈⬡「 📋 *ꜰɪᴛᴜʀ* 」\n");
     for (id, name, desc) in FEATURES {
@@ -51,42 +53,38 @@ fn menu(koin: i64, unlocked: &[String]) -> String {
             if on { "✅" } else { "🔒" }
         ));
     }
-    text.push_str("╰┈┈┈┈┈┈┈┈⬡\n\n> Gunakan: `.buyfitur <id>`\n> Atau jadi *Premium* unlock semua!");
+    text.push_str(&crate::common::i18n_tr("plugins.buyfitur.kfb37fe7fd7"));
     text
 }
 
 fn not_found(feature_name: &str) -> String {
-    format!(
-        "❌ *ɢᴀɢᴀʟ*\n\n> Fitur `{feature_name}` tidak ditemukan\n\
-         > Ketik `.buyfitur` untuk lihat daftar"
+    crate::common::i18n_tr_fill(
+        "plugins.buyfitur.k9ca64cbc9f",
+        &[("p0", &format!("{}", feature_name))],
     )
 }
 
 const ALREADY_UNLOCKED: &str = "❌ *ɢᴀɢᴀʟ*\n\n> Fitur `{}` sudah ter-unlock!";
 
 fn not_enough(koin: i64) -> String {
-    format!(
-        "❌ *ɢᴀɢᴀʟ*\n\n\
-         > Koin tidak cukup!\n\
-         > Butuh: *{}*\n\
-         > Kamu punya: *{}*",
-        dots(PRICE),
-        dots(koin)
+    crate::common::i18n_tr_fill(
+        "plugins.buyfitur.kfd1811f838",
+        &[
+            ("p0", &format!("{}", dots(PRICE))),
+            ("p1", &format!("{}", dots(koin))),
+        ],
     )
 }
 
 fn unlocked_msg(name: &str, desc: &str, left: i64) -> String {
-    format!(
-        "✅ *ꜰɪᴛᴜʀ ᴅɪ-ᴜɴʟᴏᴄᴋ*\n\n\
-         ╭┈┈⬡「 📋 *ᴅᴇᴛᴀɪʟ* 」\n\
-         ┃ 🎁 ꜰɪᴛᴜʀ: *{name}*\n\
-         ┃ 💵 ʜᴀʀɢᴀ: *-{}* bal\n\
-         ┃ 💰 sɪsᴀ: *{}*\n\
-         ╰┈┈⬡\n\n\
-         > _{desc}_\n\n\
-         > 💡 Tip: Jadi *Premium* untuk unlock SEMUA!",
-        dots(PRICE),
-        dots(left)
+    crate::common::i18n_tr_fill(
+        "plugins.buyfitur.k9b0149170b",
+        &[
+            ("p0", &format!("{}", name)),
+            ("p1", &format!("{}", dots(PRICE))),
+            ("p2", &format!("{}", dots(left))),
+            ("p3", &format!("{}", desc)),
+        ],
     )
 }
 

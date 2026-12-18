@@ -112,7 +112,7 @@ pub fn autobio(ctx: Ctx) -> Reply {
             .trim()
             .to_string();
         if time_str.is_empty() {
-            return Reply::text(BAD_FORMAT);
+            return Reply::text(crate::common::i18n_tr("plugins.autobio.k01f1c9cfab"));
         }
         let ms = match interval_from(&time_str) {
             Some(ms) => ms,

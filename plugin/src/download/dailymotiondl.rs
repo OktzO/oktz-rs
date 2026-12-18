@@ -21,7 +21,10 @@ pub(crate) fn help(prefix: &str) -> String {
 /// Cabang `!result.status`. `error` sudah di-string-kan
 /// lebih dulu supaya `undefined` ikut tercetak apa adanya seperti di versi awal.
 pub(crate) fn gagal_pakai(error: &str) -> String {
-    format!("❌ *Dailymotion Gagal*\n\n> {error}")
+    crate::common::i18n_tr_fill(
+        "plugins.dailymotiondl.ke11b8b2cc5",
+        &[("p0", &format!("{}", error))],
+    )
 }
 
 /// Cabang `catch`.
@@ -60,14 +63,19 @@ fn hasil_dari(data: &Value) -> HasilDailymotion {
 /// Caption. `result.error` yang `undefined` ikut jadi
 /// teks `"undefined"`, bukan string kosong.
 pub(crate) fn caption(hasil: &HasilDailymotion) -> String {
-    format!(
-        "🎬 *Dailymotion*\n\n\
-         > 📌 {}\n\
-         > ⏱️ Durasi: {}\n\
-         > 📺 Kualitas: {}",
-        hasil.title.as_deref().unwrap_or("-"),
-        hasil.duration.as_deref().unwrap_or("-"),
-        hasil.quality.as_deref().unwrap_or("-")
+    crate::common::i18n_tr_fill(
+        "plugins.dailymotiondl.k0602a43591",
+        &[
+            ("p0", &format!("{}", hasil.title.as_deref().unwrap_or("-"))),
+            (
+                "p1",
+                &format!("{}", hasil.duration.as_deref().unwrap_or("-")),
+            ),
+            (
+                "p2",
+                &format!("{}", hasil.quality.as_deref().unwrap_or("-")),
+            ),
+        ],
     )
 }
 

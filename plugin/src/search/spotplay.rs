@@ -15,7 +15,10 @@ use super::spotify::{cari_lagu, tautan_track_spotify};
 
 /// Kartu pakai.
 fn help(prefix: &str) -> String {
-    format!("⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*\n\n> `{prefix}spotplay <query>`")
+    crate::common::i18n_tr_fill(
+        "plugins.spotplay.k64d253a860",
+        &[("p0", &format!("{}", prefix))],
+    )
 }
 
 /// Tidak ada track yang cocok.

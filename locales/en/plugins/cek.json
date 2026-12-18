@@ -47,5 +47,10 @@
   "plugins.cektinggi.kc8a9a5a546": "Do you want to check the altitude level @{p0}? \n \nHis height is *{p1} cm*\n```{p2}```",
   "plugins.cektinggi.k6dcf4f347c": "Hi @{p0}\n \nYour height is *{p1} cm*\n```{p2}```",
   "plugins.cekumur.k8e4ed52fca": "Do you want to check @{p0}'s age level? \n \nHis age level is *{p1}%*\n```{p2}```",
-  "plugins.cekumur.kc6d7b38461": "Hi @{p0}\n \nYour age level *{p1}%*\n```{p2}```"
+  "plugins.cekumur.kc6d7b38461": "Hi @{p0}\n \nYour age level *{p1}%*\n```{p2}```",
+  "plugins.cekfemboy.k9b054fd948": "You",
+  "plugins.cekfemboy.k43fe4a3057": "You want to check @{p0}'s level of femininity, right? \n\n{p1}",
+  "plugins.cekfemboy.k5ff8965e1f": "Hi @{p0}\n\n{p1}",
+  "plugins.cekpartner.keba603745c": "⚠️ Expired",
+  "plugins.cekprem.keba603745c": "⚠️ Expired"
 }

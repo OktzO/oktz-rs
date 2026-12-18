@@ -67,7 +67,10 @@ fn search(
     )?;
     if status != 200 {
         return Err(oktz_plugin_api::HttpError {
-            message: format!("request failed [rp] status={status}"),
+            message: crate::common::i18n_tr_fill(
+                "plugins.searchthatsong.kdf02b5bfd7",
+                &[("p0", &format!("{}", status))],
+            ),
         });
     }
     let session_id = extract_session_id(&headers);
@@ -96,7 +99,10 @@ fn search(
     // penanda `[fs]` (route preview memakai `[rp]`).
     if s2 != 200 {
         return Err(oktz_plugin_api::HttpError {
-            message: format!("request failed [fs] status={s2}"),
+            message: crate::common::i18n_tr_fill(
+                "plugins.searchthatsong.k4faa3c2997",
+                &[("p0", &format!("{}", s2))],
+            ),
         });
     }
     Ok(full)

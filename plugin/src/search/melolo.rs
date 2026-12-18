@@ -56,23 +56,28 @@ pub(crate) fn trim_text(text: Option<&Value>, max: usize) -> String {
 
 /// Kartu pakai.
 pub(crate) fn help(prefix: &str) -> String {
-    format!("🎭 *MELOLO DRAMA*\n\n> Contoh:\n`{prefix}melolo fantasy`")
+    crate::common::i18n_tr_fill(
+        "plugins.melolo.k9505508ecf",
+        &[("p0", &format!("{}", prefix))],
+    )
 }
 
 /// `explainFailure(new MissingApiKeyError("covenant", "APIKEY_COVENANT"), …)`
 /// . `command` sudah dirangkai jadi
 /// `` `${prefix}melolo` `` oleh pemanggil.
 pub(crate) fn api_key_belum_diset(command: &str) -> String {
-    format!(
-        "❌ *API Key belum diset!*\n\n\
-         > Command `{command}` butuh `APIKEY_COVENANT` di `.env`\n\
-         > Saat ini belum ada, jadi tidak bisa dipanggil."
+    crate::common::i18n_tr_fill(
+        "plugins.melolo.k3f4c7b2b96",
+        &[("p0", &format!("{}", command))],
     )
 }
 
 /// Hasil kosong.
 pub(crate) fn tidak_ditemukan(category: &str) -> String {
-    format!("❌ Tidak ditemukan hasil Melolo untuk kategori: {category}")
+    crate::common::i18n_tr_fill(
+        "plugins.melolo.kc0b1d03220",
+        &[("p0", &format!("{}", category))],
+    )
 }
 
 /// Satu drama setelah `normalizeResults`.
@@ -146,16 +151,28 @@ fn null_coalesce(value: Option<&Value>) -> String {
 
 /// Caption; judul dipotong 70, section 32, episodes 110.
 pub(crate) fn caption(items: &[Drama], category: &str, usage: Option<&Value>) -> String {
-    let mut txt = String::from("🎭 *MELOLO DRAMA*\n\n");
-    txt.push_str(&format!("🌿 *Category:* {category}\n"));
-    txt.push_str(&format!("📦 *Total:* {}\n", items.len()));
-    txt.push_str(&format!(
-        "💳 *Cost:* {}\n",
-        null_coalesce(usage.and_then(|u| u.get("cost")))
+    let mut txt = crate::common::i18n_tr("plugins.melolo.k7035ad4bed");
+    txt.push_str(&crate::common::i18n_tr_fill(
+        "plugins.melolo.kda5d20610a",
+        &[("p0", &format!("{}", category))],
     ));
-    txt.push_str(&format!(
-        "🔋 *Sisa Credit:* {}\n\n",
-        null_coalesce(usage.and_then(|u| u.get("remaining")))
+    txt.push_str(&crate::common::i18n_tr_fill(
+        "plugins.melolo.k2fb2f8174f",
+        &[("p0", &format!("{}", items.len()))],
+    ));
+    txt.push_str(&crate::common::i18n_tr_fill(
+        "plugins.melolo.k95344aca26",
+        &[(
+            "p0",
+            &format!("{}", null_coalesce(usage.and_then(|u| u.get("cost")))),
+        )],
+    ));
+    txt.push_str(&crate::common::i18n_tr_fill(
+        "plugins.melolo.kcfe7bc5207",
+        &[(
+            "p0",
+            &format!("{}", null_coalesce(usage.and_then(|u| u.get("remaining")))),
+        )],
     ));
     for (i, item) in items.iter().enumerate() {
         txt.push_str(&format!(

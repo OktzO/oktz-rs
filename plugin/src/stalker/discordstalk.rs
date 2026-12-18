@@ -10,10 +10,9 @@ use serde_json::Value;
 
 /// Kartu pakai saat `userId` kosong.
 fn help(prefix: &str) -> String {
-    format!(
-        "🎮 *ᴅɪsᴄᴏʀᴅ sᴛᴀʟᴋ*\n\n\
-         > Masukkan Discord User ID\n\n\
-         `Contoh: {prefix}discordstalk 297574907510784000`"
+    crate::common::i18n_tr_fill(
+        "plugins.discordstalk.k02fe897f16",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 
@@ -69,19 +68,18 @@ fn caption(d: &Value) -> String {
         _ => "0".to_string(),
     };
     let created_date = created_at_text(d.get("created_at"));
-    format!(
-        "🎮 *ᴅɪsᴄᴏʀᴅ sᴛᴀʟᴋ*\n\n\
-         👤 *Username:* {}\n\
-         📛 *Display Name:* {}\n\
-         🔢 *Discriminator:* #{}\n\
-         🆔 *User ID:* {}\n\n\
-         📅 *Dibuat:* {}\n\n\
-         > _Discord User Lookup_",
-        field_str(d, "username"),
-        field_str(d, "global_name"),
-        discriminator,
-        js_str(d.get("id").unwrap_or(&Value::Null)),
-        created_date,
+    crate::common::i18n_tr_fill(
+        "plugins.discordstalk.k324bee5349",
+        &[
+            ("p0", &format!("{}", field_str(d, "username"))),
+            ("p1", &format!("{}", field_str(d, "global_name"))),
+            ("p2", &format!("{}", discriminator)),
+            (
+                "p3",
+                &format!("{}", js_str(d.get("id").unwrap_or(&Value::Null))),
+            ),
+            ("p4", &format!("{}", created_date)),
+        ],
     )
 }
 

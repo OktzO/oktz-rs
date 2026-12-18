@@ -5,13 +5,12 @@ use oktz_scraper::{soundcloud::search_sound_cloud, soundclouddl::scdl};
 
 /// Kartu pakai.
 pub(crate) fn pakai(prefix: &str) -> String {
-    format!(
-        "🎶 *PLAY SOUNDCLOUD* 🎶\n\n\
-         Halo kak! Pengen dengerin lagu dari SoundCloud? Aku bisa cariin sekalian downloadin format MP3-nya buat kamu!\n\n\
-         *Cara Pakai:*\n\
-         👉 `{prefix}playsc <judul lagu>`\n\n\
-         *Contoh:*\n\
-         `{prefix}playsc Only We Know`"
+    crate::common::i18n_tr_fill(
+        "plugins.playsoundcloud.k720a9a20ad",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 
@@ -21,40 +20,78 @@ pub(crate) const LAGU_TIDAK_KETEMU: &str =
 
 /// `contentTxt` dari downloadInfo.
 pub(crate) fn info_lagu(download_info: &serde_json::Value) -> String {
-    format!(
-        "🎵 *Judul :* {}\n👤 *Uploader :* {}\n⏱️ *Durasi :* {}\n👁️ *Views :* {}\n❤️ *Likes :* {}\n📦 *Ukuran :* {}",
-        download_info
-            .get("title")
-            .and_then(|v| v.as_str())
-            .unwrap_or("-"),
-        download_info
-            .get("uploader")
-            .and_then(|v| v.as_str())
-            .unwrap_or("-"),
-        download_info
-            .get("duration")
-            .and_then(|v| v.as_str())
-            .unwrap_or("-"),
-        download_info
-            .get("views")
-            .and_then(|v| v.as_str())
-            .unwrap_or("-"),
-        download_info
-            .get("likes")
-            .and_then(|v| v.as_str())
-            .unwrap_or("-"),
-        download_info
-            .get("size")
-            .and_then(|v| v.as_str())
-            .unwrap_or("-")
+    crate::common::i18n_tr_fill(
+        "plugins.playsoundcloud.k99c0afcc7f",
+        &[
+            (
+                "p0",
+                &format!(
+                    "{}",
+                    download_info
+                        .get("title")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("-")
+                ),
+            ),
+            (
+                "p1",
+                &format!(
+                    "{}",
+                    download_info
+                        .get("uploader")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("-")
+                ),
+            ),
+            (
+                "p2",
+                &format!(
+                    "{}",
+                    download_info
+                        .get("duration")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("-")
+                ),
+            ),
+            (
+                "p3",
+                &format!(
+                    "{}",
+                    download_info
+                        .get("views")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("-")
+                ),
+            ),
+            (
+                "p4",
+                &format!(
+                    "{}",
+                    download_info
+                        .get("likes")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("-")
+                ),
+            ),
+            (
+                "p5",
+                &format!(
+                    "{}",
+                    download_info
+                        .get("size")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("-")
+                ),
+            ),
+        ],
     )
 }
 
 /// `txt` keseluruhan.
 pub(crate) fn teks_berhasil(content_txt: &str) -> String {
-    format!(
-        "🎉 *BERHASIL DOWNLOAD LAGU!* 🎉\n\n{content_txt}\n\n\
-         _Audio MP3 sedang dikirim, ditunggu ya kak!_ 🎶"
+    crate::common::i18n_tr_fill(
+        "plugins.playsoundcloud.kdde3823c86",
+        &[("p0", &format!("{}", content_txt))],
     )
 }
 

@@ -15,11 +15,12 @@ use oktz_plugin_api::{Ctx, IncomingKind, Reply, plugin};
 
 /// Kartu saat nama kosong.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "🎮 *ꜰᴀᴋᴇ ᴅᴇᴠᴇʟᴏᴘᴇʀ 7*\n\n> Masukkan nama untuk profile\n\n\
-         *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ:*\n\
-         > 1. Kirim foto + caption `{prefix}fakedev7 <nama>`\n\
-         > 2. Reply foto dengan `{prefix}fakedev7 <nama>`"
+    crate::common::i18n_tr_fill(
+        "plugins.fakedev7.k9bf947916f",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

@@ -112,11 +112,23 @@ fn list_reply(role: &str, server: &str, list: &[String]) -> String {
     let role_label = capitalize(role).to_uppercase();
     let server_label = server.to_uppercase();
     if list.is_empty() {
-        return format!("📋 *ᴅᴀꜰᴛᴀʀ {role_label} {server_label}*\n\n> Belum ada {role} terdaftar.");
+        return crate::common::i18n_tr_fill(
+            "plugins.addownerv1.k297b1a4692",
+            &[
+                ("p0", &format!("{}", role_label)),
+                ("p1", &format!("{}", server_label)),
+                ("p2", &format!("{}", role)),
+            ],
+        );
     }
-    let mut txt = format!(
-        "📋 *ᴅᴀꜰᴛᴀʀ {role_label} {server_label}*\n\n> Total: *{}* {role}\n\n",
-        list.len()
+    let mut txt = crate::common::i18n_tr_fill(
+        "plugins.addownerv1.ka17ac5943d",
+        &[
+            ("p0", &format!("{}", role_label)),
+            ("p1", &format!("{}", server_label)),
+            ("p2", &format!("{}", list.len())),
+            ("p3", &format!("{}", role)),
+        ],
     );
     for (i, num) in list.iter().enumerate() {
         txt.push_str(&format!("{}. `{num}`\n", i + 1));

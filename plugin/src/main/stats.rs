@@ -62,13 +62,22 @@ fn format_uptime(ms: u64) -> String {
 
     let mut bagian: Vec<String> = Vec::new();
     if hari > 0 {
-        bagian.push(format!("{hari}d"));
+        bagian.push(crate::common::i18n_tr_fill(
+            "plugins.stats.kd8961f7440",
+            &[("p0", &format!("{}", hari))],
+        ));
     }
     if jam > 0 {
-        bagian.push(format!("{jam}h"));
+        bagian.push(crate::common::i18n_tr_fill(
+            "plugins.stats.kc4107dad62",
+            &[("p0", &format!("{}", jam))],
+        ));
     }
     if menit > 0 {
-        bagian.push(format!("{menit}m"));
+        bagian.push(crate::common::i18n_tr_fill(
+            "plugins.stats.k2fa1f88e58",
+            &[("p0", &format!("{}", menit))],
+        ));
     }
     if sisa > 0 || bagian.is_empty() {
         bagian.push(format!("{sisa}s"));
@@ -148,7 +157,14 @@ fn hitung_db(ctx: &Ctx) -> (usize, usize, usize) {
 /// `new Date().toLocaleTimeString("id-ID", { timeZone: "Asia/Jakarta" })`.
 fn jam_jakarta() -> String {
     let (_, _, _, jam, menit, detik) = crate::common::jakarta_parts(crate::common::now_ms());
-    format!("{jam:02}.{menit:02}.{detik:02}")
+    crate::common::i18n_tr_fill(
+        "plugins.stats.k5a8f80e836",
+        &[
+            ("p0", &format!("{:02}", jam)),
+            ("p1", &format!("{:02}", menit)),
+            ("p2", &format!("{:02}", detik)),
+        ],
+    )
 }
 
 /// Susun tabel V2 — padanan `sock.sendTableV2` versi awal.
@@ -185,7 +201,10 @@ fn reply(ctx: &Ctx) -> Reply {
         format_uptime(ctx.uptime_secs.saturating_mul(1000)),
     ]);
     t = t.with_table_row(["Users".to_string(), users.to_string()]);
-    t = t.with_table_row(["Premium".to_string(), premium.to_string()]);
+    t = t.with_table_row([
+        crate::common::i18n_tr("plugins.stats.k6c2f2888c5"),
+        premium.to_string(),
+    ]);
     t = t.with_table_row(["Groups".to_string(), groups.to_string()]);
     t = t.with_table_row(["Platform".to_string(), platform()]);
     t = t.with_table_row(["Node".to_string(), "N/A".to_string()]);

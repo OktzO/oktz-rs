@@ -15,5 +15,13 @@
   "plugins.autoanimewinbu.k6bbc7d4f07": "✅ *ᴀᴜᴛᴏ ᴀɴɪᴍᴇ sᴛᴀʀᴛᴇᴅ*\n\n> 📲 Grup target: *{p0}*\n> ⏱️ Interval: *{p1} menit*\n> 🎞️ Filter: *Pixeldrain 720p+*\n> ⏰ Max age: *24 jam*\n\nPengecekan pertama dimulai...",
   "plugins.autoanimewinbu.kb6251215e6": "❌ Belum ada grup target!\n\n> Tambahkan grup dulu:\n> `{p0}autoanimewinbu addgrup` (di grup target)\n> `{p1}autoanimewinbu addgrup 120363xxx@g.us`",
   "plugins.autoanimewinbu.k70f365d737": "⚠️ AutoAnime sudah berjalan!",
-  "plugins.mywaifu.k67cb2fbf01": "🔞 *NSFW nonaktif di grup ini*\n\n> Admin premium: `{p0}nsfw on`"
+  "plugins.mywaifu.k67cb2fbf01": "🔞 *NSFW nonaktif di grup ini*\n\n> Admin premium: `{p0}nsfw on`",
+  "plugins.autoanimewinbu.kab70b59389": "📺 Mengambil daftar anime...",
+  "plugins.autoanimewinbu.kfa3c3528f2": "🔍 Mengecek anime terbaru...",
+  "plugins.mywaifu.k1817d1bb22": "{p0}?rating={p1}&limit={p2}",
+  "plugins.mywaifu.k369214e048": "🌸 *KOLEKSI WAIFU ({p0})* 🌸\n\nSistem berhasil mendapatkan *{p1}* gambar waifu spesial untukmu! Cek album di bawah ini untuk melihat koleksi lengkapnya! ✨",
+  "plugins.mywaifu.k851ab9c583": "❌ *GAMBAR TIDAK DITEMUKAN*\n\nMaaf, sistem tidak dapat menemukan gambar untuk kategori *{p0}* saat ini.",
+  "plugins.mywaifu.k6e9232d591": "🌸 *PENCARI WAIFU* 🌸\n\nFitur ini akan mencarikan 10 gambar waifu spesial untukmu langsung dari Waifu.im dan menyatukannya dalam satu album rapi!\n\n*CARA PENGGUNAAN:*\n- Ketik `{p0}mywaifu sfw` untuk gambar waifu yang aman.\n- Ketik `{p1}mywaifu nsfw` untuk gambar waifu versi dewasa (NSFW).\n\n_Pastikan kamu memilih mode yang sesuai dengan seleramu ya!_",
+  "plugins.topanime.k54774de27c": "Berikut adalah daftar karakter terpopuler dan paling dicintai saat ini:\n\n",
+  "plugins.topanime.k74d09a5e42": "🏆 *TOP ANIME CHARACTERS (WAIFU LIST)* 🏆\n\n"
 }

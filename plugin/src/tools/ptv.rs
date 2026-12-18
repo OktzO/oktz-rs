@@ -9,15 +9,11 @@ use oktz_plugin_api::{Ctx, IncomingKind, MediaOrigin, Reply, plugin};
 
 fn usage(prefix: &str) -> String {
     let prefix = if prefix.is_empty() { "." } else { prefix };
-    format!(
-        "⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*\n\n\
-         > Kirim *video* atau *balas video* lalu ketik:\n\
-         > `{prefix}ptv`"
-    )
+    crate::common::i18n_tr_fill("plugins.ptv.k20a4839a4d", &[("p0", &format!("{}", prefix))])
 }
 
 fn gagal_unduh(asal: &str) -> String {
-    format!("❌ Gagal download video dari {asal}.")
+    crate::common::i18n_tr_fill("plugins.ptv.k907ccf58fc", &[("p0", &format!("{}", asal))])
 }
 
 #[plugin(

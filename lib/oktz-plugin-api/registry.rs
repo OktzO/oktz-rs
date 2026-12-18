@@ -10,6 +10,44 @@ use crate::sticker::StickerOpsi;
 
 pub type HandlerFn = Arc<dyn Fn(Ctx) -> Reply + Send + Sync>;
 
+thread_local! {
+    static CURRENT_LANG: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
+pub struct LangGuard(Option<String>);
+
+impl Drop for LangGuard {
+    fn drop(&mut self) {
+        if let Some(prev) = self.0.take() {
+            CURRENT_LANG.with(|lang| {
+                *lang.borrow_mut() = prev;
+            });
+        }
+    }
+}
+
+pub fn enter_lang(lang: &str) -> LangGuard {
+    let prev = CURRENT_LANG.with(|current| current.replace(lang.to_string()));
+    LangGuard(Some(prev))
+}
+
+pub fn current_lang() -> String {
+    let lang = CURRENT_LANG.with(|current| current.borrow().clone());
+    if lang.is_empty() {
+        oktz_core::i18n::default_lang()
+    } else {
+        lang
+    }
+}
+
+pub fn i18n_tr(key: &str) -> String {
+    oktz_core::i18n::text(&current_lang(), key).to_string()
+}
+
+pub fn i18n_tr_fill(key: &str, vars: &[(&str, &str)]) -> String {
+    oktz_core::i18n::fill(&oktz_core::i18n::text(&current_lang(), key), vars)
+}
+
 /// Dari mana byte media [`Reply::Image`] / [`Reply::Sticker`] diambil.
 ///
 /// Tiga bentuk, dipilih dari plugin JS yang benar-benar ada di repo — bukan
@@ -3461,6 +3499,19 @@ mod i18n_tests {
         let b = c.tr(oktz_core::i18n::keys::SYS_OWNER_ONLY);
         assert!(Arc::ptr_eq(&a, &b), "lookup tidak boleh menyalin teks");
         assert!(a.contains("Owner Only"));
+    }
+
+    #[test]
+    fn current_lang_scope_affects_i18n_tr() {
+        let en = enter_lang("en");
+        assert!(i18n_tr("sys.owner_only").contains("Owner Only"));
+        let out = i18n_tr_fill(
+            "sys.lang_status",
+            &[("code", "en"), ("available", "id, en")],
+        );
+        assert!(out.contains("Current language"), "{out}");
+        drop(en);
+        assert!(i18n_tr("plugins.common.data_unavailable").contains("tidak"));
     }
 
     #[test]

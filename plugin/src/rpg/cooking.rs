@@ -123,9 +123,14 @@ fn book() -> String {
             .map(|(k, v)| format!("+{v} {}", k.to_lowercase()))
             .collect::<Vec<_>>()
             .join(", ");
-        txt.push_str(&format!(
-            "\n*{name}*\n📦 Bahan: {}\n💫 Efek: {effects}\n👉 Ketik: `.cooking {key}`\n",
-            materials_line(materials)
+        txt.push_str(&crate::common::i18n_tr_fill(
+            "plugins.cooking.k0c5e810b51",
+            &[
+                ("p0", &format!("{}", name)),
+                ("p1", &format!("{}", materials_line(materials))),
+                ("p2", &format!("{}", effects)),
+                ("p3", &format!("{}", key)),
+            ],
         ));
     }
     txt

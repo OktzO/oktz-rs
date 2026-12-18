@@ -228,7 +228,7 @@ pub fn autoanimewinbu(ctx: Ctx) -> Reply {
             // `runCheck()` (scrape winbu.net + kirim proaktif ke grup) tidak
             // tersedia di API plugin — jatuh ke blok `catch` versi awal.
             Reply::sequence_text([
-                "🔍 Mengecek anime terbaru...".to_string(),
+                crate::common::i18n_tr("plugins.autoanimewinbu.kfa3c3528f2"),
                 error_template(&ctx),
             ])
         }
@@ -237,7 +237,7 @@ pub fn autoanimewinbu(ctx: Ctx) -> Reply {
             // `getOngoingAnimeList()` (scrape winbu.net) tidak tersedia —
             // jatuh ke blok `catch` versi awal.
             Reply::sequence_text([
-                "📺 Mengambil daftar anime...".to_string(),
+                crate::common::i18n_tr("plugins.autoanimewinbu.kab70b59389"),
                 error_template(&ctx),
             ])
         }

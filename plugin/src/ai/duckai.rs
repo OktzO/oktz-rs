@@ -534,15 +534,14 @@ fn kartu_bantuan(prefix: &str, sekarang: Model) -> String {
         .map(|m| format!("> `{prefix}duck {} <pertanyaan>` — {}", m.label(), m.id()))
         .collect::<Vec<_>>()
         .join("\n");
-    format!(
-        "🦆 *Duck.ai*\n\n\
-         > Chat gratis lewat duck.ai, WebSearch + reasoning selalu aktif.\n\n\
-         *MODEL AKTIF:* {}\n\n\
-         *PENGGUNAAN:*\n{daftar}\n\n\
-         *CONTOH:*\n\
-         > `{prefix}duck gpt-6 jelaskan black hole`\n\
-         > `{prefix}duck apa itu rust?` (pakai model terakhir)",
-        sekarang.label()
+    crate::common::i18n_tr_fill(
+        "plugins.duck.kdf0cd2eca2",
+        &[
+            ("p0", &format!("{}", sekarang.label())),
+            ("p1", &format!("{}", daftar)),
+            ("p2", &format!("{}", prefix)),
+            ("p3", &format!("{}", prefix)),
+        ],
     )
 }
 

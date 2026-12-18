@@ -8,13 +8,22 @@ const MAKS: i64 = 20;
 
 /// Judul snapshot poll.
 fn judul(limit: usize, nama_grup: &str) -> String {
-    format!("top {limit} member active all time!\nat {nama_grup}")
+    crate::common::i18n_tr_fill(
+        "plugins.tam.kb111ae1235",
+        &[
+            ("p0", &format!("{}", limit)),
+            ("p1", &format!("{}", nama_grup)),
+        ],
+    )
 }
 
 /// Option poll: `${rank}. ${name}` + `🏆` untuk peringkat 1.
 fn option(rank: usize, name: &str, juara: bool) -> String {
     if juara {
-        format!("{rank}. {name} 🏆")
+        crate::common::i18n_tr_fill(
+            "plugins.tam.k192c19b1d0",
+            &[("p0", &format!("{}", rank)), ("p1", &format!("{}", name))],
+        )
     } else {
         format!("{rank}. {name}")
     }

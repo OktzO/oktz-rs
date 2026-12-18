@@ -9,14 +9,12 @@ use super::aiassist::{AiFailure, clip, failed, unlimited_ai};
 
 ///
 fn help(prefix: &str) -> String {
-    format!(
-        "🇮🇩 *Pak Prabowo*\n\n\
-         > Pria Sawit — Presiden RI\n\
-         > Tegas, patriotik, dan karismatik\n\n\
-         *PENGGUNAAN:*\n\
-         > *{prefix}prabowo-ai <pertanyaan>*\n\n\
-         *CONTOH:*\n\
-         > *{prefix}prabowo-ai Saudara, kita harus berdaulat!*"
+    crate::common::i18n_tr_fill(
+        "plugins.prabowo-ai.k8a1f93ce62",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

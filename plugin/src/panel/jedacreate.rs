@@ -46,47 +46,54 @@ pub(crate) fn format_time(ms: i64) -> String {
     let minutes = seconds / 60;
     let hours = minutes / 60;
     if hours > 0 {
-        format!("{hours} jam {} menit", minutes % 60)
+        crate::common::i18n_tr_fill(
+            "plugins.jedacreate.k41cb0f4a90",
+            &[
+                ("p0", &format!("{}", hours)),
+                ("p1", &format!("{}", minutes % 60)),
+            ],
+        )
     } else if minutes > 0 {
-        format!("{minutes} menit {} detik", seconds % 60)
+        crate::common::i18n_tr_fill(
+            "plugins.jedacreate.k2332cc5c23",
+            &[
+                ("p0", &format!("{}", minutes)),
+                ("p1", &format!("{}", seconds % 60)),
+            ],
+        )
     } else {
-        format!("{seconds} detik")
+        crate::common::i18n_tr_fill(
+            "plugins.jedacreate.kad3e1c2fc3",
+            &[("p0", &format!("{}", seconds))],
+        )
     }
 }
 
 pub(crate) fn info(current: i64, prefix: &str) -> String {
-    format!(
-        "⏱️ *ᴊᴇᴅᴀ ᴘᴀɴᴇʟ ᴄʀᴇᴀᴛᴇ*\n\n\
-         ╭┈┈⬡「 📋 *ɪɴꜰᴏ* 」\n\
-         ┃ ◦ Jeda saat ini: *{}*\n\
-         ┃ ◦ Default: *5 menit*\n\
-         ╰┈┈⬡\n\n\
-         > Gunakan: `{prefix}jedacreate <waktu>`\n\
-         > Contoh: `{prefix}jedacreate 5m` (5 menit)\n\
-         > Untuk nonaktifkan: `{prefix}jedacreate 0`\n\n\
-         *Format waktu:*\n\
-         • `30s` = 30 detik\n\
-         • `5m` = 5 menit\n\
-         • `1h` = 1 jam",
-        format_time(current)
+    crate::common::i18n_tr_fill(
+        "plugins.jedacreate.k44588cf514",
+        &[
+            ("p0", &format!("{}", format_time(current))),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+            ("p3", &format!("{}", prefix)),
+        ],
     )
 }
 
 pub(crate) const INVALID: &str = "❌ Format waktu tidak valid!\n\n> Contoh: 30s, 5m, 1h";
 
 pub(crate) fn disabled() -> String {
-    "✅ *ᴊᴇᴅᴀ ᴅɪɴᴏɴᴀᴋᴛɪꜰᴋᴀɴ*\n\n> Panel create sekarang tanpa jeda".to_string()
+    crate::common::i18n_tr("plugins.jedacreate.kfc5cd29f41")
 }
 
 pub(crate) fn saved(ms: i64) -> String {
-    format!(
-        "✅ *ᴊᴇᴅᴀ ᴅɪsᴇᴛ*\n\n\
-         ╭┈┈⬡「 ⏱️ *ᴋᴏɴꜰɪɢ* 」\n\
-         ┃ ◦ Jeda: *{}*\n\
-         ╰┈┈⬡\n\n\
-         > Setelah panel dibuat, SEMUA user harus menunggu {} sebelum bisa create lagi.",
-        format_time(ms),
-        format_time(ms)
+    crate::common::i18n_tr_fill(
+        "plugins.jedacreate.ka84698e9a5",
+        &[
+            ("p0", &format!("{}", format_time(ms))),
+            ("p1", &format!("{}", format_time(ms))),
+        ],
     )
 }
 
@@ -121,7 +128,7 @@ pub fn jedacreate(ctx: Ctx) -> Reply {
     }
 
     let Some(ms) = parse_time(&input) else {
-        return Reply::text(INVALID);
+        return Reply::text(crate::common::i18n_tr("plugins.jedacreate.k313ff3cd3e"));
     };
 
     let text = if ms == 0 { disabled() } else { saved(ms) };

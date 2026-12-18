@@ -14,11 +14,12 @@ pub(crate) const EMPTY: &str = "❌ *Pesan kosong*";
 const MAX_MENTION: usize = 100;
 
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "📢 *HIDETAG*\n\n\
-         • Reply pesan lalu ketik `{prefix}ht`\n\
-         • Atau ketik `{prefix}ht <pesan>`\n\n\
-         Support: teks, gambar, video, sticker, audio, dokumen"
+    crate::common::i18n_tr_fill(
+        "plugins.ht.kce01e9e95d",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

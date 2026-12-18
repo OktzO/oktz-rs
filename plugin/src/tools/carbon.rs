@@ -9,14 +9,12 @@
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
 fn help(prefix: &str) -> String {
-    format!(
-        "🖥️ *CARBON CODE*\n\n\
-         Fitur ini mengubah teks kode program kamu menjadi gambar cantik ala Carbon\n\n\
-         *Cara pakai:*\n\
-         > `{prefix}carbon <kode>`\n\
-         > Atau kamu bisa reply pesan yang berisi kode\n\n\
-         *Contoh:*\n\
-         > `{prefix}carbon console.log(\"Halo\")`"
+    crate::common::i18n_tr_fill(
+        "plugins.carbon.ke1b5d95e7a",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

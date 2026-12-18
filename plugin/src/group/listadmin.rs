@@ -44,7 +44,10 @@ pub(crate) fn render_admin_list(participants: &[Participant]) -> String {
             txt.push_str(&format!("```{}. @{}```\n", i + 1, tampil_peserta(admin)));
         }
     }
-    txt.push_str(&format!("\n`Total Admin: {}`", admins.len()));
+    txt.push_str(&crate::common::i18n_tr_fill(
+        "plugins.listadmin.k97a4dedd4b",
+        &[("p0", &format!("{}", admins.len()))],
+    ));
     txt
 }
 

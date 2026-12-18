@@ -29,7 +29,10 @@ pub(crate) fn api_url(query: &str, no: &str) -> String {
 
 /// Guard format.
 pub(crate) fn bad_format(prefix: &str) -> String {
-    format!("❌ Format: `{prefix}apkmod-get <no> <query>`")
+    crate::common::i18n_tr_fill(
+        "plugins.apkmod-get.k1c2d08efba",
+        &[("p0", &format!("{}", prefix))],
+    )
 }
 
 /// Caption saat `file.url` tidak ada.

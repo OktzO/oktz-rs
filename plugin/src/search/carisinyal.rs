@@ -33,20 +33,20 @@ pub(crate) fn search_url(keyword: &str) -> String {
 
 /// Kartu saat `text` kosong.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "📱 *FITUR PENCARIAN SPESIFIKASI HP*\n\n\
-         Fitur ini membantumu mencari spesifikasi lengkap dari sebuah *smartphone* menggunakan *database* terpercaya dari Carisinyal.\n\n\
-         *CARA PENGGUNAAN:*\n\
-         - Ketik `{prefix}spekhp <nama hp>`\n\
-         - Contoh: `{prefix}spekhp oppo a3s`\n\n\
-         _Sistem akan secara otomatis mencari ponsel yang paling sesuai dengan kata kuncimu dan menampilkan rincian spesifikasinya lengkap dengan gambarnya!_"
+    crate::common::i18n_tr_fill(
+        "plugins.spekhp.kd7788e0c48",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 
 /// Tidak ada hasil.
 pub(crate) fn not_found(text: &str) -> String {
-    format!(
-        "❌ *TIDAK DITEMUKAN*\n\nMaaf, sistem tidak dapat menemukan ponsel dengan kata kunci *{text}*. Cobalah menggunakan nama merk atau seri yang lebih spesifik."
+    crate::common::i18n_tr_fill(
+        "plugins.spekhp.k79c8dee5f7",
+        &[("p0", &format!("{}", text))],
     )
 }
 
@@ -331,24 +331,33 @@ fn spec_line(specs: &Specs, label: &str, keys: &[&str], out: &mut String) {
 /// Caption spesifikasi. Baris yang tidak punya nilai
 /// dilewati persis seperti `if (data.x) caption += …`.
 pub(crate) fn format_caption(title: &str, specs: &Specs) -> String {
-    let mut c = format!("📱 *SPESIFIKASI {}*\n\n", title.to_uppercase());
+    let mut c = crate::common::i18n_tr_fill(
+        "plugins.spekhp.k170d7b7d72",
+        &[("p0", &format!("{}", title.to_uppercase()))],
+    );
 
     if let Some(v) = specs.get(&["Rilis"]) {
-        c.push_str(&format!("📅 *Rilis:* {v}\n"));
+        c.push_str(&crate::common::i18n_tr_fill(
+            "plugins.spekhp.k09a8417302",
+            &[("p0", &format!("{}", v))],
+        ));
     }
     if let Some(v) = specs.get(&["Jaringan"]) {
-        c.push_str(&format!("📶 *Jaringan:* {v}\n"));
+        c.push_str(&crate::common::i18n_tr_fill(
+            "plugins.spekhp.k85c3e11fae",
+            &[("p0", &format!("{}", v))],
+        ));
     }
     c.push('\n');
 
-    c.push_str("🖥️ *LAYAR*\n");
+    c.push_str(&crate::common::i18n_tr("plugins.spekhp.kbd62a54a4d"));
     spec_line(specs, "Tipe", &["Jenis"], &mut c);
     spec_line(specs, "Ukuran", &["Ukuran"], &mut c);
     spec_line(specs, "Resolusi", &["Resolusi"], &mut c);
     spec_line(specs, "Refresh Rate", &["Refresh Rate"], &mut c);
     c.push('\n');
 
-    c.push_str("⚙️ *PERFORMA & MEMORI*\n");
+    c.push_str(&crate::common::i18n_tr("plugins.spekhp.k396487e529"));
     spec_line(specs, "Chipset", &["Chipset"], &mut c);
     spec_line(specs, "CPU", &["CPU"], &mut c);
     spec_line(specs, "GPU", &["GPU"], &mut c);
@@ -356,24 +365,24 @@ pub(crate) fn format_caption(title: &str, specs: &Specs) -> String {
     spec_line(specs, "Storage", &["Memori Internal"], &mut c);
     c.push('\n');
 
-    c.push_str("📸 *KAMERA UTAMA*\n");
+    c.push_str(&crate::common::i18n_tr("plugins.spekhp.k49e4b6401a"));
     spec_line(specs, "Jumlah", &["Jumlah Kamera"], &mut c);
     spec_line(specs, "Konfigurasi", &["Konfigurasi"], &mut c);
     spec_line(specs, "Video", &["Resolusi Video"], &mut c);
     c.push('\n');
 
-    c.push_str("🔋 *BATERAI*\n");
+    c.push_str(&crate::common::i18n_tr("plugins.spekhp.k56399bc37e"));
     spec_line(specs, "Kapasitas", &["Kapasitas"], &mut c);
     spec_line(specs, "Charging", &["Daya Pengisian"], &mut c);
     c.push('\n');
 
-    c.push_str("📡 *KONEKTIVITAS & LAINNYA*\n");
+    c.push_str(&crate::common::i18n_tr("plugins.spekhp.k6fa5a86127"));
     spec_line(specs, "OS Saat Rilis", &["OS (Saat Rilis)"], &mut c);
     spec_line(specs, "NFC", &["NFC"], &mut c);
     spec_line(specs, "Audio Jack", &["Jack 3.5mm"], &mut c);
     spec_line(specs, "Sensor", &["Sensor"], &mut c);
 
-    c.push_str("\n🔗 *Sumber:* Carisinyal");
+    c.push_str(&crate::common::i18n_tr("plugins.spekhp.kc903c229e2"));
     c
 }
 

@@ -11,28 +11,31 @@ pub(crate) fn link(ctx: &Ctx) -> String {
 }
 
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "🔗 *ᴀᴅᴅ ᴀɴᴛɪʟɪɴᴋ*\n\n\
-         > Masukkan domain/pattern link yang ingin diblokir\n\n\
-         `Contoh:`\n\
-         `{p}addantilink tiktok.com`\n\
-         `{p}addantilink chat.whatsapp.com`\n\
-         `{p}addantilink instagram.com`",
-        p = prefix
+    crate::common::i18n_tr_fill(
+        "plugins.addantilink.k68eee814c3",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 
 pub(crate) fn already_exists(link: &str) -> String {
-    format!("⚠️ Link `{link}` sudah ada di daftar antilink!")
+    crate::common::i18n_tr_fill(
+        "plugins.addantilink.k34de6fa08c",
+        &[("p0", &format!("{}", link))],
+    )
 }
 
 pub(crate) fn added(prefix: &str, link: &str, total: usize) -> String {
-    format!(
-        "✅ *ᴀɴᴛɪʟɪɴᴋ ᴅɪᴛᴀᴍʘᴀʜ*\n\n\
-         > Link: `{link}`\n\
-         > Total: *{total}* link\n\n\
-         > Gunakan `{p}listantilink` untuk melihat daftar",
-        p = prefix
+    crate::common::i18n_tr_fill(
+        "plugins.addantilink.k7433037962",
+        &[
+            ("p0", &format!("{}", link)),
+            ("p1", &format!("{}", total)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 

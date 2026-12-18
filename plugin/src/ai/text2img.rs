@@ -8,10 +8,9 @@ use crate::tools::phisingataubukan::encode_uri_component;
 /// `explainFailure(new MissingApiKeyError('firefly', 'APIKEY_FIREFLY'), cmd)`
 ///
 fn missing_key(command: &str) -> String {
-    format!(
-        "❌ *API Key belum diset!*\n\n\
-         > Command `{command}` butuh `APIKEY_FIREFLY` di `.env`\n\
-         > Saat ini belum ada, jadi tidak bisa dipanggil."
+    crate::common::i18n_tr_fill(
+        "plugins.text2img.k46b87a5daa",
+        &[("p0", &format!("{}", command))],
     )
 }
 

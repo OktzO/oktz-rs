@@ -42,11 +42,9 @@ pub(crate) fn gagal(last_error: Option<&str>) -> String {
         Some(err) if !err.is_empty() => format!("> Penyebab: `{}`\n", potong_120(err)),
         _ => String::new(),
     };
-    format!(
-        "❌ *ɢᴀɢᴀʟ*\n\n\
-         > Videonya gagal diunduh.\n\
-         {sebab}\
-         > Pinterest biasanya memblokir unduhan dari luar — coba lagi nanti ya."
+    crate::common::i18n_tr_fill(
+        "plugins.pindl.k606153c733",
+        &[("p0", &format!("{}", sebab))],
     )
 }
 
@@ -309,7 +307,7 @@ pub fn pindl(ctx: Ctx) -> Reply {
     // lebih dulu; `host_pinterest` yang menentukan.
     let mention_pinterest = url.contains("pinterest") || url.contains("pin.it");
     if !mention_pinterest || !host_pinterest(url) {
-        return Reply::text(BAD_URL);
+        return Reply::text(crate::common::i18n_tr("plugins.pindl.k42b54a1958"));
     }
 
     match resolve_pinterest(ctx.http.as_ref(), url) {

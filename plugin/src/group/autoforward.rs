@@ -59,7 +59,7 @@ pub fn autoforward(ctx: Ctx) -> Reply {
             jid: ctx.chat.clone(),
             data: serde_json::json!({ "autoforward": false }),
         }),
-        _ => Reply::text(BAD_OPTION),
+        _ => Reply::text(crate::common::i18n_tr("plugins.autoforward.kc5db473641")),
     }
 }
 

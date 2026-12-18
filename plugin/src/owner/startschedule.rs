@@ -32,11 +32,9 @@ pub(crate) fn bantuan() -> String {
 
 /// Blok "dimulai".
 pub(crate) fn dimulai(nama: &str) -> String {
-    format!(
-        "▶️ *sᴄʜᴇᴅᴜʟᴇʀ ᴅɪᴍᴜʟᴀɪ*\n\n\
-         > Scheduler: *{nama}*\n\
-         > Status: ✅ Aktif\n\n\
-         _Scheduler telah dimulai kembali_"
+    crate::common::i18n_tr_fill(
+        "plugins.startschedule.k251fd324ce",
+        &[("p0", &format!("{}", nama))],
     )
 }
 
@@ -58,7 +56,10 @@ pub(crate) const SHOLAT_AKTIF: &str = "ℹ️ Sholat Scheduler sudah dalam keada
 
 /// Kunci session untuk menandai scheduler yang aktif.
 fn kunci(nama: &str) -> String {
-    format!("scheduler:{nama}")
+    crate::common::i18n_tr_fill(
+        "plugins.startschedule.k6ac07f072c",
+        &[("p0", &format!("{}", nama))],
+    )
 }
 
 /// Nama tampilan scheduler dari kuncinya.
@@ -131,10 +132,10 @@ pub fn startschedule(ctx: Ctx) -> Reply {
     }
 
     let Some(label) = cari_scheduler(&target) else {
-        return Reply::text(TIDAK_ADA);
+        return Reply::text(crate::common::i18n_tr("plugins.startschedule.kf86b2cccab"));
     };
     if ctx.session_get(&kunci(&target)).is_some() {
-        return Reply::text(TIDAK_ADA);
+        return Reply::text(crate::common::i18n_tr("plugins.startschedule.kf86b2cccab"));
     }
     ctx.session_set(&kunci(&target), serde_json::json!(true));
     Reply::text(dimulai(label))

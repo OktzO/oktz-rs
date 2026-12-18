@@ -1438,21 +1438,15 @@ fn balas(
 
 /// Panduan.
 fn guide(prefix: &str) -> String {
-    format!(
-        "💕 *SISTEM GACHA HUSBU* 💕\n\n\
-         Simulasi kencan virtual interaktif untuk mendapatkan laki-laki anime idamanmu! \
-         Tarik perhatiannya, buat dia jatuh cinta, dan nikahi dia!\n\n\
-         *PENGGUNAAN:*\n\
-         • *{prefix}gachahusbu* — Panduan ini\n\
-         • *{prefix}husbuku* — Panel interaksi\n\
-         • *{prefix}husbualbum* — Riwayat & statistik luck\n\
-         • *{prefix}husbupool* — Jelajahi pool husbu\n\
-         • *{prefix}tinggalinhusbu* — Putuskan hubungan\n\n\
-         *ALUR:*\n1. Tekan tombol **Panggil Husbando**.\n\
-         2. 3 Fase: Pendekatan (<80) → Intim (80–99) → Menikah (100).\n\
-         3. Mood, personality & anger memengaruhi poin affection.\n\
-         4. Pity: 20 roll tanpa Epic+ dijamin dapat Epic+.\n\
-         5. Affection makin sulit ditambah makin tinggi + interaksi berulang menyusut."
+    crate::common::i18n_tr_fill(
+        "plugins.gachahusbu.k983aef0e05",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+            ("p3", &format!("{}", prefix)),
+            ("p4", &format!("{}", prefix)),
+        ],
     )
 }
 
@@ -1733,7 +1727,7 @@ fn husbu_action(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f
         if affection < 100.0 {
             return balas(
                 &ctx.sender,
-                "⚠️ Affection belum 100! Jangan terburu-buru menerima lamarannya!".to_string(),
+                crate::common::i18n_tr("plugins.gachahusbu.k1be828019f"),
                 dirty_patch(&h),
                 None,
             );
@@ -1741,7 +1735,7 @@ fn husbu_action(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f
         if js_truthy(h.get("married")) {
             return balas(
                 &ctx.sender,
-                "⚠️ Kalian kan sudah menikah!".to_string(),
+                crate::common::i18n_tr("plugins.gachahusbu.kcd201c154b"),
                 dirty_patch(&h),
                 None,
             );
@@ -1800,7 +1794,7 @@ fn husbu_action(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f
         if mnum_or(h.get("affection"), 50.0) < 100.0 {
             return balas(
                 &ctx.sender,
-                "⚠️ Dia belum cukup mencintaimu untuk memberi hadiah!".to_string(),
+                crate::common::i18n_tr("plugins.gachahusbu.kbb3fdf4b05"),
                 dirty_patch(&h),
                 None,
             );
@@ -1822,7 +1816,7 @@ fn husbu_action(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f
         if !js_truthy(h.get("married")) {
             return balas(
                 &ctx.sender,
-                "⚠️ Hanya suami sah yang bisa klaim hadiah harian!".to_string(),
+                crate::common::i18n_tr("plugins.gachahusbu.k9d0448c71a"),
                 dirty_patch(&h),
                 None,
             );
@@ -1831,7 +1825,7 @@ fn husbu_action(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f
         if mstr(h.get("lastClaimDate")).as_deref() == Some(today.as_str()) {
             return balas(
                 &ctx.sender,
-                "⚠️ Kamu sudah klaim hari ini! Coba lagi besok.".to_string(),
+                crate::common::i18n_tr("plugins.gachahusbu.k2f1afb62a9"),
                 dirty_patch(&h),
                 None,
             );
@@ -1908,7 +1902,7 @@ fn action_engine(
     let Some(result) = apply_action(action, h, &mood, mult, rng) else {
         return balas(
             &ctx.sender,
-            "Aksi tidak dikenali. Gunakan tombol husbu.".to_string(),
+            crate::common::i18n_tr("plugins.gachahusbu.k3090995ecf"),
             Some(husbu_patch(h)),
             Some("❓"),
         );
@@ -1917,7 +1911,7 @@ fn action_engine(
     if result.phase == "married" && !married {
         return balas(
             &ctx.sender,
-            "Aksi ini hanya untuk pasangan suami istri!".to_string(),
+            crate::common::i18n_tr("plugins.gachahusbu.k693c368f17"),
             Some(husbu_patch(h)),
             Some("⛔"),
         );
@@ -2076,7 +2070,7 @@ fn action_engine(
         );
     }
     if new_aff == 100.0 {
-        aff_text = "💞 *Affection MAKSIMAL! (100/100)* 🎉\n💍 *Dia akan melamarmu!*".to_string();
+        aff_text = crate::common::i18n_tr("plugins.gachahusbu.kae4d61cb0b");
     }
     if neg_decay > 0 {
         aff_text.push_str(&ctx.tr_fill(

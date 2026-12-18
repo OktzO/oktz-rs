@@ -12,10 +12,12 @@ use crate::tools::phisingataubukan::encode_uri_component;
 
 /// Cabang `if (!text)`.
 fn help(prefix: &str) -> String {
-    format!(
-        "⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*\n\n\
-         > `{prefix}pakustad <pertanyaan>`\n\n\
-         > Contoh: `{prefix}pakustad kenapa aku ganteng`"
+    crate::common::i18n_tr_fill(
+        "plugins.pakustad.kf04197f7a6",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

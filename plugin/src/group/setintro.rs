@@ -10,28 +10,16 @@ pub(crate) fn intro_text(ctx: &Ctx) -> String {
 }
 
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "📝 *sᴇᴛ ɪɴᴛʀᴏ*\n\n\
-         > Masukkan pesan intro!\n\n\
-         *Placeholder yang tersedia:*\n\
-         > @user - Nama pengguna\n\
-         > @group - Nama grup\n\
-         > @count - Jumlah member\n\
-         > @date - Tanggal hari ini\n\
-         > @time - Waktu sekarang\n\
-         > @desc - Deskripsi grup\n\
-         > @botname - Nama bot\n\n\
-         *Contoh:*\n\
-         > {p}setintro Selamat datang @user di grup @group! 👋",
-        p = prefix
+    crate::common::i18n_tr_fill(
+        "plugins.setintro.k0f2274d4be",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 
 pub(crate) fn confirm(prefix: &str) -> String {
-    format!(
-        "✅ *ɪɴᴛʀᴏ ᴅɪsᴀᴠᴇ!*\n\
-         Pesan intro grup berhasil diubah.\n\
-         Ketik *{prefix}intro* untuk melihat hasilnya."
+    crate::common::i18n_tr_fill(
+        "plugins.setintro.k77a99be72d",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

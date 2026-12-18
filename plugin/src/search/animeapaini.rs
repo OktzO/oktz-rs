@@ -28,13 +28,12 @@ const NOT_FOUND: &str = "Maaf, judul anime tidak ditemukan. Coba dengan screensh
 
 /// Kartu bantuan.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "🔍 *ANIME APA INI?*\n\n\
-         Fitur cerdas untuk mengetahui judul anime hanya dari sebuah screenshot atau potongan gambar!\n\n\
-         *Cara Penggunaan:*\n\
-         - Kirim gambar adegan anime dengan caption *{prefix}animeapaini*\n\
-         - Atau balas (reply) gambar adegan anime dengan perintah *{prefix}animeapaini*\n\n\
-         ⚠️ *Catatan:* Video tidak didukung, hanya gambar/screenshot saja ya!"
+    crate::common::i18n_tr_fill(
+        "plugins.animeapaini.kd556bb30a0",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 
@@ -130,36 +129,60 @@ pub(crate) fn similarity_of(result: &Value, matched: &Value) -> String {
 
 /// Teks hasil. Semua fallback diambil dari `match`.
 pub(crate) fn format_text(result: &Value, matched: &Value) -> String {
-    let mut txt = String::from("🔍 *ANIME DITEMUKAN!*\n\n");
-    txt.push_str(&format!(
-        "🎬 *Judul Romaji:* {}\n",
-        interp(or(
-            result.get("title_romaji"),
-            dig(matched, "anilist.title.romaji")
-        ))
+    let mut txt = crate::common::i18n_tr("plugins.animeapaini.kf5da8d5490");
+    txt.push_str(&crate::common::i18n_tr_fill(
+        "plugins.animeapaini.k5f025a74fc",
+        &[(
+            "p0",
+            &format!(
+                "{}",
+                interp(or(
+                    result.get("title_romaji"),
+                    dig(matched, "anilist.title.romaji")
+                ))
+            ),
+        )],
     ));
-    txt.push_str(&format!(
-        "🇯🇵 *Judul Asli:* {}\n",
-        interp(or(
-            result.get("title_native"),
-            dig(matched, "anilist.title.native")
-        ))
+    txt.push_str(&crate::common::i18n_tr_fill(
+        "plugins.animeapaini.k38263c34cd",
+        &[(
+            "p0",
+            &format!(
+                "{}",
+                interp(or(
+                    result.get("title_native"),
+                    dig(matched, "anilist.title.native")
+                ))
+            ),
+        )],
     ));
-    txt.push_str(&format!(
-        "📺 *Episode:* {}\n",
-        interp(or(result.get("episode"), matched.get("episode")))
+    txt.push_str(&crate::common::i18n_tr_fill(
+        "plugins.animeapaini.k3b79451052",
+        &[(
+            "p0",
+            &format!(
+                "{}",
+                interp(or(result.get("episode"), matched.get("episode")))
+            ),
+        )],
     ));
-    txt.push_str(&format!(
-        "📊 *Kemiripan:* {}%\n",
-        similarity_of(result, matched)
+    txt.push_str(&crate::common::i18n_tr_fill(
+        "plugins.animeapaini.ke5a71ae3e0",
+        &[("p0", &format!("{}", similarity_of(result, matched)))],
     ));
-    txt.push_str(&format!(
-        "🔞 *Dewasa (18+):* {}\n\n",
-        if js_truthy(result.get("is_adult")) {
-            "Ya"
-        } else {
-            "Tidak"
-        }
+    txt.push_str(&crate::common::i18n_tr_fill(
+        "plugins.animeapaini.k2efa6b406b",
+        &[(
+            "p0",
+            &format!(
+                "{}",
+                if js_truthy(result.get("is_adult")) {
+                    "Ya"
+                } else {
+                    "Tidak"
+                }
+            ),
+        )],
     ));
 
     // `match.anilist.siteUrl || `https://anilist.co/anime/${match.anilist.id}``
@@ -170,7 +193,10 @@ pub(crate) fn format_text(result: &Value, matched: &Value) -> String {
             interp(dig(matched, "anilist.id"))
         ),
     };
-    txt.push_str(&format!("🔗 *Detail Anilist:*\n{site}"));
+    txt.push_str(&crate::common::i18n_tr_fill(
+        "plugins.animeapaini.kb506e45379",
+        &[("p0", &format!("{}", site))],
+    ));
     txt
 }
 

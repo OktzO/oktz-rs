@@ -127,9 +127,12 @@ pub(crate) fn ndjson_answer(raw: &str) -> String {
 pub(crate) fn unlimited_ai(http: &dyn HttpGet, character: &str, prompt: &str) -> AiAnswer {
     let chat_id = uuid_v4();
     let device_id = uuid_v4();
-    let system = format!(
-        "{}\n\nPertanyaan user: {prompt}",
-        character_prompt(character)
+    let system = crate::common::i18n_tr_fill(
+        "plugins.aiassist.ka1ef411c16",
+        &[
+            ("p0", &format!("{}", character_prompt(character))),
+            ("p1", &format!("{}", prompt)),
+        ],
     );
     let created = iso_utc_now();
     let body = serde_json::json!({
@@ -175,18 +178,23 @@ pub(crate) fn failed(title: &str, err: &str) -> String {
     } else {
         err
     };
-    format!("❌ *{title}*\n\n> {detail}")
+    crate::common::i18n_tr_fill(
+        "plugins.aiassist.ka34c4b6164",
+        &[
+            ("p0", &format!("{}", title)),
+            ("p1", &format!("{}", detail)),
+        ],
+    )
 }
 
 ///
 fn help(prefix: &str) -> String {
-    format!(
-        "🤖 *AI Assistant*\n\n\
-         > Asisten cerdas siap membantu\n\n\
-         *PENGGUNAAN:*\n\
-         > *{prefix}aiassist <pertanyaan>*\n\n\
-         *CONTOH:*\n\
-         > *{prefix}aiassist Apa itu Node.js?*"
+    crate::common::i18n_tr_fill(
+        "plugins.aiassist.k31554b1e95",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

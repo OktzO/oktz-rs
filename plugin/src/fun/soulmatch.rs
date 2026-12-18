@@ -105,23 +105,53 @@ pub(crate) fn render_soulmatch(
     score: u32,
 ) -> String {
     let mut t = String::new();
-    t.push_str("╭═══❯ *💫 SOUL MATCH* ❮═══\n");
+    t.push_str(&crate::common::i18n_tr("plugins.soulmatch.kb1b1b60b70"));
     t.push_str("│\n");
-    t.push_str(&format!("│ 👤 *{nama1}*\n"));
-    t.push_str(&format!("│ ├ 🔮 Soul: {}\n", s1.2));
-    t.push_str(&format!("│ ├ 🌟 Element: {}\n", s1.0));
-    t.push_str(&format!("│ └ 🎯 Zodiac: {}\n", s1.1));
+    t.push_str(&crate::common::i18n_tr_fill(
+        "plugins.soulmatch.k53ccd72677",
+        &[("p0", &format!("{}", nama1))],
+    ));
+    t.push_str(&crate::common::i18n_tr_fill(
+        "plugins.soulmatch.kb2cde12da3",
+        &[("p0", &format!("{}", s1.2))],
+    ));
+    t.push_str(&crate::common::i18n_tr_fill(
+        "plugins.soulmatch.k952606b710",
+        &[("p0", &format!("{}", s1.0))],
+    ));
+    t.push_str(&crate::common::i18n_tr_fill(
+        "plugins.soulmatch.k5cbc686899",
+        &[("p0", &format!("{}", s1.1))],
+    ));
     t.push_str("│\n");
-    t.push_str(&format!("│ 👤 *{nama2}*\n"));
-    t.push_str(&format!("│ ├ 🔮 Soul: {}\n", s2.2));
-    t.push_str(&format!("│ ├ 🌟 Element: {}\n", s2.0));
-    t.push_str(&format!("│ └ 🎯 Zodiac: {}\n", s2.1));
+    t.push_str(&crate::common::i18n_tr_fill(
+        "plugins.soulmatch.k53ccd72677",
+        &[("p0", &format!("{}", nama2))],
+    ));
+    t.push_str(&crate::common::i18n_tr_fill(
+        "plugins.soulmatch.kb2cde12da3",
+        &[("p0", &format!("{}", s2.2))],
+    ));
+    t.push_str(&crate::common::i18n_tr_fill(
+        "plugins.soulmatch.k952606b710",
+        &[("p0", &format!("{}", s2.0))],
+    ));
+    t.push_str(&crate::common::i18n_tr_fill(
+        "plugins.soulmatch.k5cbc686899",
+        &[("p0", &format!("{}", s2.1))],
+    ));
     t.push_str("│\n");
-    t.push_str("│ 💕 *COMPATIBILITY*\n");
-    t.push_str(&format!("│ ├ 📊 Score: *{score}%*\n"));
-    t.push_str(&format!("│ └ 🎭 Status: {}\n", match_description(score)));
+    t.push_str(&crate::common::i18n_tr("plugins.soulmatch.kce90694b17"));
+    t.push_str(&crate::common::i18n_tr_fill(
+        "plugins.soulmatch.k7937e71a1e",
+        &[("p0", &format!("{}", score))],
+    ));
+    t.push_str(&crate::common::i18n_tr_fill(
+        "plugins.soulmatch.k7ffa0b6758",
+        &[("p0", &format!("{}", match_description(score)))],
+    ));
     t.push_str("│\n");
-    t.push_str("│ 🔮 *Reading:*\n");
+    t.push_str(&crate::common::i18n_tr("plugins.soulmatch.k68294c102f"));
     t.push_str(&format!("│ {}\n", reading(score)));
     t.push_str("│\n");
     t.push_str("╰════════════════════");
@@ -142,7 +172,7 @@ pub(crate) fn render_soulmatch(
 pub fn soulmatch(ctx: Ctx) -> Reply {
     let text = ctx.args.join(" ");
     if text.is_empty() || !text.contains('|') {
-        return Reply::text(HELP_SOULMATCH);
+        return Reply::text(crate::common::i18n_tr("plugins.soulmatch.k7e18b596d6"));
     }
 
     let mut names = text.split('|').map(str::trim);

@@ -70,20 +70,21 @@ pub(crate) fn profile_name(ctx: &Ctx) -> String {
 }
 
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "⚙️ *CPU Profiler*\n\n\
-         > *{prefix}cpuprofile start [menit]* — Mulai profiling (default 5, max {MAX_MINUTES})\n\
-         > *{prefix}cpuprofile stop* — Stop profiling lebih awal\n\
-         > *{prefix}cpuprofile status* — Cek status"
+    crate::common::i18n_tr_fill(
+        "plugins.cpuprofile.kb2a673da19",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", MAX_MINUTES)),
+            ("p2", &format!("{}", prefix)),
+            ("p3", &format!("{}", prefix)),
+        ],
     )
 }
 
 pub(crate) fn unavailable(action: &str) -> String {
-    format!(
-        "⚠️ *CPU Profiler tidak di-port*\n\n\
-         > `node:inspector` dan `process.memoryUsage()` tidak ada di `Ctx`,\n\
-         > jadi tidak ada profil yang dibuat dan tidak ada status yang bisa dibaca.\n\
-         > Aksi: `{action}`"
+    crate::common::i18n_tr_fill(
+        "plugins.cpuprofile.k9791852c2d",
+        &[("p0", &format!("{}", action))],
     )
 }
 

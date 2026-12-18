@@ -11,22 +11,18 @@ use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 const DENIED: &str = "🚫 *Akses Ditolak*\n\nUntuk menjaga keamanan data 🛡️, penambahan informasi hanya dapat dilakukan di *private chat*.\n\nSilakan chat bot secara langsung 📱, lalu ketik:\n`{PREFIX}addlist <nama>|<isi>`";
 
 fn denied(prefix: &str) -> String {
-    DENIED.replace("{PREFIX}", prefix)
+    crate::common::i18n_tr("plugins.addlist.k3691e02a64").replace("{PREFIX}", prefix)
 }
 
 fn usage(prefix: &str) -> String {
-    format!(
-        "➕ *TAMBAH INFORMASI TOKO*\n\n\
-         📋 Format:\n`{prefix}addlist <nama>|<isi>`\n\n\
-         📌 *Parameter:*\n\
-         • *nama* — Judul informasi (min. 2 karakter)\n\
-         • *isi* — Konten informasi (gunakan `;;` untuk baris baru)\n\n\
-         📝 *Contoh:*\n\
-         `{prefix}addlist Syarat & Ketentuan|1. Pembelian tidak bisa dibatalkan;;2. Garansi 7 hari;;3. Hubungi admin untuk klaim`\n\
-         `{prefix}addlist Cara Order|1. Ketik .listproduk;;2. Pilih produk;;3. Ketik .beli <nomor>`\n\n\
-         🖼️ *Tips:*\n\
-         • Gunakan `;;` untuk membuat baris baru dalam isi informasi ✍️\n\
-         • Informasi ini bisa dilihat semua orang melalui `{prefix}list` 👥"
+    crate::common::i18n_tr_fill(
+        "plugins.addlist.kaeff3c1402",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+            ("p3", &format!("{}", prefix)),
+        ],
     )
 }
 

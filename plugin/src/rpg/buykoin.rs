@@ -9,19 +9,17 @@ use crate::tools::kalkulatormbg::thousands_id;
 pub(crate) const EXP_PER_KOIN: i64 = 2;
 
 pub(crate) fn info(exp: i64, koin: i64) -> String {
-    format!(
-        "💱 *Buy Koin*\n\n\
-         > Tukar EXP menjadi Koin!\n\n\
-         *📊 Kurs:*\n\
-         > 💎 {EXP_PER_KOIN} EXP = 1 Koin\n\n\
-         *📋 Saldo:*\n\
-         > 🚄 EXP: *{}*\n\
-         > 💰 Koin: *{}*\n\n\
-         > Contoh: `.buykoin 10000`\n\
-         > Akan menggunakan {} EXP untuk 10.000 Koin",
-        thousands_id(exp as f64),
-        thousands_id(koin as f64),
-        thousands_id((10_000 * EXP_PER_KOIN) as f64)
+    crate::common::i18n_tr_fill(
+        "plugins.buykoin.k44eb26043d",
+        &[
+            ("p0", &format!("{}", EXP_PER_KOIN)),
+            ("p1", &format!("{}", thousands_id(exp as f64))),
+            ("p2", &format!("{}", thousands_id(koin as f64))),
+            (
+                "p3",
+                &format!("{}", thousands_id((10_000 * EXP_PER_KOIN) as f64)),
+            ),
+        ],
     )
 }
 
@@ -37,30 +35,28 @@ pub(crate) fn koin_amount(arg: &str, exp: i64) -> Option<i64> {
 }
 
 pub(crate) fn not_enough(exp_needed: i64, exp: i64) -> String {
-    format!(
-        "❌ *EXP tidak cukup!*\n\n\
-         > Dibutuhkan: *{} EXP*\n\
-         > EXP kamu: *{} EXP*\n\n\
-         > Maksimal: *{} Koin*",
-        thousands_id(exp_needed as f64),
-        thousands_id(exp as f64),
-        thousands_id(exp.div_euclid(EXP_PER_KOIN) as f64)
+    crate::common::i18n_tr_fill(
+        "plugins.buykoin.k0616f2e8be",
+        &[
+            ("p0", &format!("{}", thousands_id(exp_needed as f64))),
+            ("p1", &format!("{}", thousands_id(exp as f64))),
+            (
+                "p2",
+                &format!("{}", thousands_id(exp.div_euclid(EXP_PER_KOIN) as f64)),
+            ),
+        ],
     )
 }
 
 pub(crate) fn done(exp_needed: i64, gained: i64, exp: i64, koin: i64) -> String {
-    format!(
-        "💱 *Tukar Berhasil!*\n\n\
-         *📋 Detail:*\n\
-         > 🚄 EXP: *-{}*\n\
-         > 💰 Koin: *+{}*\n\n\
-         *📊 Saldo Sekarang:*\n\
-         > 🚄 EXP: *{}*\n\
-         > 💰 Koin: *{}*",
-        thousands_id(exp_needed as f64),
-        thousands_id(gained as f64),
-        thousands_id(exp as f64),
-        thousands_id(koin as f64)
+    crate::common::i18n_tr_fill(
+        "plugins.buykoin.k8517a12227",
+        &[
+            ("p0", &format!("{}", thousands_id(exp_needed as f64))),
+            ("p1", &format!("{}", thousands_id(gained as f64))),
+            ("p2", &format!("{}", thousands_id(exp as f64))),
+            ("p3", &format!("{}", thousands_id(koin as f64))),
+        ],
     )
 }
 

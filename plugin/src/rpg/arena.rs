@@ -84,9 +84,15 @@ fn log_lines(log: &[Round]) -> String {
         .take(6)
         .rev()
         .map(|r| {
-            let mut s = format!("> 🔥 Kamu melancarkan serangan kuat: *-{} HP*", r.my_damage);
+            let mut s = crate::common::i18n_tr_fill(
+                "plugins.arena.k97c95ce0d7",
+                &[("p0", &format!("{}", r.my_damage))],
+            );
             if let Some(d) = r.their_damage {
-                s.push_str(&format!("\n> 💢 Lawan membalas dengan keras: *-{d} HP*"));
+                s.push_str(&crate::common::i18n_tr_fill(
+                    "plugins.arena.kc56d578142",
+                    &[("p0", &format!("{}", d))],
+                ));
             }
             s
         })

@@ -10,7 +10,10 @@ watercolor-like textures and dreamy lighting.";
 
 /// Kartu pakai saat tidak ada gambar.
 pub(crate) fn help(prefix: &str) -> String {
-    format!("🎨 *ᴛᴏ ᴀɴɪᴍᴇ*\n\n> Kirim/reply gambar untuk diubah ke gaya anime\n\n`{prefix}toanime`")
+    crate::common::i18n_tr_fill(
+        "plugins.toanime.k87f28adfdf",
+        &[("p0", &format!("{}", prefix))],
+    )
 }
 
 /// `m.quoted.download()` didahulukan, lalu `m.download()` — urutan versi awal.

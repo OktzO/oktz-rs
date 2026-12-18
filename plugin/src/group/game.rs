@@ -18,20 +18,22 @@ pub(crate) fn current(ctx: &Ctx) -> bool {
 }
 
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "🎮 *FITUR GAME GRUP*\n\n\
-         Gunakan perintah ini untuk mengatur akses member ke fitur game.\n\n\
-         • *{p}game on* - Member bisa main game\n\
-         • *{p}game off* - Member tidak bisa main game\n\n\
-         *Catatan:* Admin tetap bisa mengakses game meskipun dimatikan.",
-        p = prefix
+    crate::common::i18n_tr_fill(
+        "plugins.game.k2e01eda679",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 
 pub(crate) fn already(is_enable: bool) -> String {
-    format!(
-        "🎮 Fitur game sudah *{}* di grup ini.",
-        if is_enable { "AKTIF" } else { "NONAKTIF" }
+    crate::common::i18n_tr_fill(
+        "plugins.game.kc2eb34023a",
+        &[(
+            "p0",
+            &format!("{}", if is_enable { "AKTIF" } else { "NONAKTIF" }),
+        )],
     )
 }
 
@@ -41,13 +43,22 @@ pub(crate) fn applied(is_enable: bool) -> String {
     } else {
         "Member tidak akan bisa menggunakan perintah game lagi."
     };
-    format!(
-        "✅ Berhasil *{}* fitur game di grup ini!\n\n{tail}",
-        if is_enable {
-            "MENGAKTIFKAN"
-        } else {
-            "MENONAKTIFKAN"
-        },
+    crate::common::i18n_tr_fill(
+        "plugins.game.kcd63ed68e2",
+        &[
+            (
+                "p0",
+                &format!(
+                    "{}",
+                    if is_enable {
+                        "MENGAKTIFKAN"
+                    } else {
+                        "MENONAKTIFKAN"
+                    }
+                ),
+            ),
+            ("p1", &format!("{}", tail)),
+        ],
     )
 }
 

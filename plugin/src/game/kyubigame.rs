@@ -35,22 +35,39 @@ pub(crate) const ACTIVE: &str = "⚔️ *MISI SHINOBI MASIH AKTIF*\n\n\
 /// termurah butuh level 1 dan `user.level || 1` minimal 1 — tapi tetap dibawa
 /// supaya ambang level tidak bisa berubah diam-diam.
 pub(crate) fn too_low(user_level: i64) -> String {
-    format!(
-        "❌ *LEVEL TERLALU RENDAH*\n\n> Level kamu saat ini adalah *{user_level}*. \
-         Kamu butuh minimal level *1* untuk memulai petualangan shinobi."
+    crate::common::i18n_tr_fill(
+        "plugins.kyubigame.kb65910f4b0",
+        &[("p0", &format!("{}", user_level))],
     )
 }
 
 pub(crate) fn lobby(user_level: i64, stamina: i64) -> String {
-    let mut txt = format!(
-        "⛩️ *LOBI SHINOBI*\n\n📊 *Statistik Shinobi:*\n> Level: *{user_level}*\n> Stamina: *{stamina}/100*\n\n\
-         Pilih lokasi misi yang ingin kamu jelajahi:\n\n"
+    let mut txt = crate::common::i18n_tr_fill(
+        "plugins.kyubigame.k195270798c",
+        &[
+            ("p0", &format!("{}", user_level)),
+            ("p1", &format!("{}", stamina)),
+        ],
     );
     for (id, name, req) in LOCATIONS {
         if user_level >= req {
-            txt.push_str(&format!("🔓 *{id}.* {name} (Lv {req}+)\n"));
+            txt.push_str(&crate::common::i18n_tr_fill(
+                "plugins.kyubigame.kad15a3a389",
+                &[
+                    ("p0", &format!("{}", id)),
+                    ("p1", &format!("{}", name)),
+                    ("p2", &format!("{}", req)),
+                ],
+            ));
         } else {
-            txt.push_str(&format!("> 🔒 *{id}.* {name} (Butuh Lv {req})\n"));
+            txt.push_str(&crate::common::i18n_tr_fill(
+                "plugins.kyubigame.kdb8f813d42",
+                &[
+                    ("p0", &format!("{}", id)),
+                    ("p1", &format!("{}", name)),
+                    ("p2", &format!("{}", req)),
+                ],
+            ));
         }
     }
     txt.push_str(
@@ -419,7 +436,7 @@ pub fn kyubigame_answer(ctx: &Ctx) -> Option<Reply> {
                         }
                     }
 
-                    let mut report = "🎉 *MISI BERHASIL!*\n\n".to_string();
+                    let mut report = crate::common::i18n_tr("plugins.kyubigame.k48f337e774");
                     report.push_str(&ctx.tr_fill(
                         "plugins.kyubigame.k50b5574d4c",
                         &[

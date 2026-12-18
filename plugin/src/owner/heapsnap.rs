@@ -23,27 +23,20 @@ pub(crate) fn format_mb(bytes: f64) -> String {
 /// Status tetap menampilkan dua ceiling — keduanya konstanta, bukan hasil
 /// pengukuran, jadi nilainya benar meski memoryUsage tidak terbaca.
 pub(crate) fn status(prefix: &str) -> String {
-    format!(
-        "📊 *Status Heap Snapshot*\n\
-         RSS: tidak terbaca / {} (ceiling)\n\
-         Heap Total: tidak terbaca\n\
-         Proyeksi puncak: tidak terbaca / {} (ceiling)\n\
-         \n\
-         Snapshot: ❌ Tidak bisa dinilai\n\
-         > Alasan: `process.memoryUsage()` tidak ada di `Ctx`\n\
-         \n\
-         Gunakan *{prefix}heapsnap [label]* untuk mengambil snapshot.",
-        format_mb(RSS_CEILING),
-        format_mb(PROJECTED_CEILING)
+    crate::common::i18n_tr_fill(
+        "plugins.heapsnap.k7b162f3780",
+        &[
+            ("p0", &format!("{}", format_mb(RSS_CEILING))),
+            ("p1", &format!("{}", format_mb(PROJECTED_CEILING))),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 
 pub(crate) fn unavailable(label: &str) -> String {
-    format!(
-        "⚠️ *Heap Snapshot tidak di-port*\n\n\
-         > `v8.writeHeapSnapshot` tidak ada di `Ctx`, jadi tidak ada berkas\n\
-         > yang ditulis dan guard RSS tidak pernah dievaluasi.\n\
-         > Label: `{label}`"
+    crate::common::i18n_tr_fill(
+        "plugins.heapsnap.k703c1d3bb6",
+        &[("p0", &format!("{}", label))],
     )
 }
 

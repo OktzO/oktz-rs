@@ -6,12 +6,12 @@ use super::fakestory::{gagal, get_avatar, is_image};
 
 /// Kartu saat input kosong / tanpa pipa.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "📷 *ꜰᴀᴋᴇ sᴛᴏʀʏ 3*\n\n\
-         > Reply gambar dengan format:\n\
-         > `{prefix}fakestory3 nama|text1|text2`\n\n\
-         > Contoh:\n\
-         > `{prefix}fakestory3 Misaki|Tersenyumlah|untuk menutupi kesedihan`"
+    crate::common::i18n_tr_fill(
+        "plugins.fakestory3.k8abb1a1b68",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 
@@ -30,7 +30,7 @@ pub(crate) fn pisah_input(ctx: &Ctx) -> (String, String, String) {
     let username = bagian.next().unwrap_or("");
     let username = if username.is_empty() {
         if ctx.push_name.is_empty() {
-            "User".to_string()
+            crate::common::i18n_tr("plugins.fakestory3.k9f8a2389a2")
         } else {
             ctx.push_name.clone()
         }

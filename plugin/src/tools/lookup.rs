@@ -232,11 +232,12 @@ pub fn lookup(ctx: Ctx) -> Reply {
 }
 
 fn format_usage(prefix: &str) -> String {
-    format!(
-        "⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*\n\n\
-         > `{prefix}lookup <domain>`\n\n\
-         > Contoh:\n\
-         > `{prefix}lookup google.com`",
+    crate::common::i18n_tr_fill(
+        "plugins.lookup.k89a60c78db",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

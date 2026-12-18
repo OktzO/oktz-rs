@@ -59,8 +59,8 @@ fn js_items(list: &Value, max: usize) -> Vec<Value> {
 
 ///
 fn render_list(list: &Value) -> String {
-    let mut txt = String::from("🏆 *TOP ANIME CHARACTERS (WAIFU LIST)* 🏆\n\n");
-    txt.push_str("Berikut adalah daftar karakter terpopuler dan paling dicintai saat ini:\n\n");
+    let mut txt = crate::common::i18n_tr("plugins.topanime.k74d09a5e42");
+    txt.push_str(&crate::common::i18n_tr("plugins.topanime.k54774de27c"));
 
     let max = max_items(list);
     for character in js_items(list, max.unwrap_or(0)) {

@@ -36,10 +36,12 @@ pub fn self_mode(ctx: Ctx) -> Reply {
     if current_mode(&ctx) == "self" {
         return Reply::text(ALREADY_SELF);
     }
-    Reply::text(SELF_TEXT).with_mutation(Mutation::SetSetting {
-        key: "botMode".into(),
-        value: Value::String("self".into()),
-    })
+    Reply::text(crate::common::i18n_tr("plugins.self.k08eb006419")).with_mutation(
+        Mutation::SetSetting {
+            key: "botMode".into(),
+            value: Value::String("self".into()),
+        },
+    )
 }
 
 #[cfg(test)]

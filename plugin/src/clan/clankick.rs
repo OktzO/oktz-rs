@@ -14,8 +14,15 @@ pub(crate) fn help() -> &'static str {
 }
 
 pub(crate) fn kicked(emblem: &str, target_num: &str, name: &str, left: usize) -> String {
-    format!(
-        "{emblem} *KICKED*\n\n@{target_num} dikeluarkan dari *{name}*\nSisa members: {left}/{MAX_MEMBERS}"
+    crate::common::i18n_tr_fill(
+        "plugins.clankick.kb60a8e2dcd",
+        &[
+            ("p0", &format!("{}", emblem)),
+            ("p1", &format!("{}", target_num)),
+            ("p2", &format!("{}", name)),
+            ("p3", &format!("{}", left)),
+            ("p4", &format!("{}", MAX_MEMBERS)),
+        ],
     )
 }
 

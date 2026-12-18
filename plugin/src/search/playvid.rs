@@ -24,33 +24,36 @@ pub(crate) fn push_name(ctx: &Ctx) -> String {
 
 /// Kartu pakai.
 pub(crate) fn help(push: &str, prefix: &str) -> String {
-    format!(
-        "Halo *{push}* 👋\n\nUntuk mencari dan memutar video dari YouTube, silakan gunakan format:\n- `{prefix}playvid <judul video>`\n\nContoh:\n- `{prefix}playvid windah basudara`"
+    crate::common::i18n_tr_fill(
+        "plugins.playvid.k18a709dbd6",
+        &[
+            ("p0", &format!("{}", push)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 
 /// Teks informasi.
 pub(crate) fn info_video(push: &str, v: &ytsearch::Video) -> String {
-    format!(
-        "Halo *{push}*, ini video yang kamu cari:\n\n\
-         📌 *Judul:* {}\n\
-         👤 *Channel:* {}\n\
-         ⏱️ *Durasi:* {}\n\
-         👀 *Views:* {}\n\
-         📅 *Upload:* {}\n\n\
-         _⏳ Sedang mengunduh video, harap tunggu sebentar ya..._",
-        v.title,
-        v.author_name,
-        v.timestamp,
-        format_views(v.views),
-        v.ago
+    crate::common::i18n_tr_fill(
+        "plugins.playvid.k6661ea4a39",
+        &[
+            ("p0", &format!("{}", push)),
+            ("p1", &format!("{}", v.title)),
+            ("p2", &format!("{}", v.author_name)),
+            ("p3", &format!("{}", v.timestamp)),
+            ("p4", &format!("{}", format_views(v.views))),
+            ("p5", &format!("{}", v.ago)),
+        ],
     )
 }
 
 /// Gagal.
 pub(crate) fn gagal(push: &str) -> String {
-    format!(
-        "Maaf *{push}*, fitur putar videonya sedang ada kendala atau video tersebut terlalu besar. Silakan coba lagi nanti ya!"
+    crate::common::i18n_tr_fill(
+        "plugins.playvid.ka237fa27f4",
+        &[("p0", &format!("{}", push))],
     )
 }
 

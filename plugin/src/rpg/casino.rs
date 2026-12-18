@@ -24,14 +24,13 @@ fn bet_of(raw: &str, koin: i64) -> Option<i64> {
 }
 
 fn how_to(prefix: &str) -> String {
-    format!(
-        "🎰 *LAS VEGAS KELILING* 🎰\n\n\
-         Selamat datang di Kasino! Mau ngadu nasib sama bandar?\n\n\
-         *Cara Judi:*\n\
-         👉 `{prefix}casino <jumlah>`\n\n\
-         Contoh:\n\
-         👉 `{prefix}casino 10000`\n\
-         👉 `{prefix}casino all` (Nekat bener!)"
+    crate::common::i18n_tr_fill(
+        "plugins.casino.kfff3470e29",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 

@@ -37,12 +37,12 @@ pub(crate) fn queries_for(tipe: &str) -> &'static [&'static str] {
 /// Guard argumen. `m.args?.[0]` di-`trim().toLowerCase()`,
 /// jadi spasi excess dan huruf besar tidak menggagalkan.
 pub(crate) fn pesan_tipe_invalid() -> String {
-    "❌ Pilih salah satu tipe pap yang tersedia: `cewe`, `cowo`, atau `femboy`.\n\nContoh: `.pap cewe`".to_string()
+    crate::common::i18n_tr("plugins.pap.k19c1a00eb7")
 }
 
 /// Hasil kosong yang sah.
 pub(crate) fn kosong(arg: &str) -> String {
-    format!("❌ Waduh, pap {arg} lagi kosong nih. Coba lagi nanti.")
+    crate::common::i18n_tr_fill("plugins.pap.kf46960d079", &[("p0", &format!("{}", arg))])
 }
 
 /// Tidak ada satu pun URL yang bisa diunduh.

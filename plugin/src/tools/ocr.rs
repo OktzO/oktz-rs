@@ -11,12 +11,7 @@ const API_KEY: &str = "helloworld";
 const JUDUL: &str = "📖 *ᴏᴄʀ*";
 
 fn cara_pakai(prefix: &str) -> String {
-    format!(
-        "⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*\n\n\
-         > Reply gambar dengan `{prefix}ocr`\n\n\
-         > Media yang didukung:\n\
-         > JPG, PNG, GIF, WEBP"
-    )
+    crate::common::i18n_tr_fill("plugins.ocr.k8e2dc7fc2e", &[("p0", &format!("{}", prefix))])
 }
 
 fn memproses() -> &'static str {
@@ -38,13 +33,12 @@ fn render_teks(teks: &str) -> String {
         .map(|l| format!("┃ {l}"))
         .collect::<Vec<_>>()
         .join("\n");
-    format!(
-        "📖 *ᴏᴄʀ ʀᴇsᴜʟᴛ*\n\n\
-         ╭┈┈⬡「 📝 *ᴛᴇᴋs* 」\n\
-         {baris}\n\
-         ╰┈┈┈┈┈┈┈┈⬡\n\n\
-         > Total: {panjang} karakter",
-        panjang = teks.chars().count()
+    crate::common::i18n_tr_fill(
+        "plugins.ocr.k4cc7d272f5",
+        &[
+            ("p0", &format!("{}", baris)),
+            ("p1", &format!("{}", teks.chars().count())),
+        ],
     )
 }
 

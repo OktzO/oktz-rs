@@ -49,22 +49,39 @@ pub(crate) const ACTIVE: &str = "⚔️ *SESI DUNGEON MASIH AKTIF*\n\n\
 /// paling rendah adalah 1 dan `user.level || 1` minimal 1. Tetap dibawa agar
 /// ambang level tidak bisa diam-diam berubah tanpa guard.
 pub(crate) fn too_low(user_level: i64) -> String {
-    format!(
-        "❌ *LEVEL TERLALU RENDAH*\n\n> Level kamu saat ini adalah *{user_level}*. \
-         Kamu butuh minimal level *1* untuk memasuki dungeon paling mudah."
+    crate::common::i18n_tr_fill(
+        "plugins.dungeon.k5a23d0520e",
+        &[("p0", &format!("{}", user_level))],
     )
 }
 
 pub(crate) fn lobby(user_level: i64, stamina: i64) -> String {
-    let mut txt = format!(
-        "🏰 *LOBI DUNGEON*\n\n📊 *Statistik Kamu:*\n> Level: *{user_level}*\n> Stamina: *{stamina}/100*\n\n\
-         Pilih lokasi yang ingin kamu jelajahi:\n\n"
+    let mut txt = crate::common::i18n_tr_fill(
+        "plugins.dungeon.ked6a16bab0",
+        &[
+            ("p0", &format!("{}", user_level)),
+            ("p1", &format!("{}", stamina)),
+        ],
     );
     for (id, name, req) in DUNGEONS {
         if user_level >= req {
-            txt.push_str(&format!("🔓 *{id}.* {name} (Lv {req}+)\n"));
+            txt.push_str(&crate::common::i18n_tr_fill(
+                "plugins.dungeon.kad15a3a389",
+                &[
+                    ("p0", &format!("{}", id)),
+                    ("p1", &format!("{}", name)),
+                    ("p2", &format!("{}", req)),
+                ],
+            ));
         } else {
-            txt.push_str(&format!("> 🔒 *{id}.* {name} (Butuh Lv {req})\n"));
+            txt.push_str(&crate::common::i18n_tr_fill(
+                "plugins.dungeon.kdb8f813d42",
+                &[
+                    ("p0", &format!("{}", id)),
+                    ("p1", &format!("{}", name)),
+                    ("p2", &format!("{}", req)),
+                ],
+            ));
         }
     }
     txt.push_str(
@@ -406,7 +423,7 @@ pub fn dungeon_answer(ctx: &Ctx) -> Option<Reply> {
                         }
                     }
 
-                    let mut report = "🎉 *KEMENANGAN GEMILANG!*\n\n".to_string();
+                    let mut report = crate::common::i18n_tr("plugins.dungeon.k96ca4b08f1");
                     report.push_str(&ctx.tr_fill(
                         "plugins.dungeon.ka07de88bd9",
                         &[

@@ -14,7 +14,10 @@ pub(crate) const FIREFLY: &str = "https://firefly.maiku.my.id";
 
 /// Kartu pakai saat `m.args[0]` kosong.
 pub(crate) fn help(prefix: &str) -> String {
-    format!("📦 *ɴᴘᴍ sᴛᴀʟᴋ*\n\n> Masukkan username NPM\n\n`Contoh: {prefix}npmstalk hanya_zann`")
+    crate::common::i18n_tr_fill(
+        "plugins.npmstalk.k2446ed8453",
+        &[("p0", &format!("{}", prefix))],
+    )
 }
 
 /// `shortNum(num)`.
@@ -141,25 +144,36 @@ pub(crate) fn dari_nexray(r: &Value) -> Profil {
 /// Caption. Maksimal lima package, masing-masing tiga
 /// baris dan satu baris kosong.
 pub(crate) fn caption(p: &Profil) -> String {
-    let mut txt = format!(
-        "📦 *ɴᴘᴍ sᴛᴀʟᴋ*\n\n👤 *Username:* {}\n📛 *Nama:* {}\n📧 *Email:* {}\n\n📝 *Deskripsi:*\n{}\n\n🔗 {}\n\n",
-        p.username,
-        or_dash(&Value::String(p.name.clone())),
-        or_dash(&Value::String(p.email.clone())),
-        or_dash(&Value::String(p.description.clone())),
-        p.profile,
+    let mut txt = crate::common::i18n_tr_fill(
+        "plugins.npmstalk.kedc5ee234f",
+        &[
+            ("p0", &format!("{}", p.username)),
+            (
+                "p1",
+                &format!("{}", or_dash(&Value::String(p.name.clone()))),
+            ),
+            (
+                "p2",
+                &format!("{}", or_dash(&Value::String(p.email.clone()))),
+            ),
+            (
+                "p3",
+                &format!("{}", or_dash(&Value::String(p.description.clone()))),
+            ),
+            ("p4", &format!("{}", p.profile)),
+        ],
     );
     if !p.packages.is_empty() {
-        txt.push_str("*Daftar Package:*\n");
+        txt.push_str(&crate::common::i18n_tr("plugins.npmstalk.k8f28cfe505"));
         for pkg in p.packages.iter().take(5) {
             txt.push_str(&format!(
                 "> 📦 *{}* (v{})\n",
                 js_str(&pkg["name"]),
                 js_str(&pkg["version"])
             ));
-            txt.push_str(&format!(
-                "> 📉 {} dl/month\n",
-                short_num(&pkg["downloads_monthly"])
+            txt.push_str(&crate::common::i18n_tr_fill(
+                "plugins.npmstalk.k47e5394b75",
+                &[("p0", &format!("{}", short_num(&pkg["downloads_monthly"])))],
             ));
             txt.push_str(&format!("> 📝 {}\n\n", js_str(&pkg["description"])));
         }
@@ -210,7 +224,7 @@ pub fn npmstalk(ctx: Ctx) -> Reply {
                 } else {
                     let pesan = match body.get("message") {
                         Some(m) if crate::common::js_truthy_value(m) => js_str(m),
-                        _ => "tidak ditemukan".to_string(),
+                        _ => crate::common::i18n_tr("plugins.npmstalk.k879feb7338"),
                     };
                     errors.push(pesan);
                 }
@@ -236,7 +250,7 @@ pub fn npmstalk(ctx: Ctx) -> Reply {
                 } else {
                     let pesan = match body.get("error") {
                         Some(e) if crate::common::js_truthy_value(e) => js_str(e),
-                        _ => "tidak ditemukan".to_string(),
+                        _ => crate::common::i18n_tr("plugins.npmstalk.k879feb7338"),
                     };
                     errors.push(pesan);
                 }

@@ -9,12 +9,9 @@ const TERMAI: &str = "https://c.termai.cc/api/upload";
 const LITTERBOX: &str = "https://litterbox.catbox.moe/resources/internals/api.php";
 
 fn cara_pakai(prefix: &str) -> String {
-    format!(
-        "🎵 *ᴍᴜsɪᴋ ᴀᴘᴀ ɪɴɪ?*\n\n\
-         > Identifikasi lagu dari audio\n\n\
-         *Cara pakai:*\n\
-         > Reply audio dengan `{prefix}musikapaini`\n\
-         > Atau kirim audio + caption command"
+    crate::common::i18n_tr_fill(
+        "plugins.musikapaini.kb255bb38cb",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 
@@ -112,18 +109,14 @@ fn ambil_str(music: &Value, kunci: &str) -> String {
 
 /// Teks hasil —.
 fn render(music: &Value) -> String {
-    format!(
-        "🎵 *ʟᴀɢᴜ ᴅɪᴛᴇᴍᴜᴋᴀɴ!*\n\n\
-         ╭┈┈⬡「 📋 *ɪɴꜰᴏ* 」\n\
-         ┃ 🎶 Title: {title}\n\
-         ┃ 👤 Artist: {artist}\n\
-         ┃ 💿 Album: {album}\n\
-         ┃ 📅 Release: {release}\n\
-         ╰┈┈┈┈┈┈┈┈⬡\n\n",
-        title = ambil_str(music, "title"),
-        artist = ambil_str(music, "artist"),
-        album = ambil_str(music, "album"),
-        release = ambil_str(music, "release"),
+    crate::common::i18n_tr_fill(
+        "plugins.musikapaini.kef2ade976a",
+        &[
+            ("p0", &format!("{}", ambil_str(music, "title"))),
+            ("p1", &format!("{}", ambil_str(music, "artist"))),
+            ("p2", &format!("{}", ambil_str(music, "album"))),
+            ("p3", &format!("{}", ambil_str(music, "release"))),
+        ],
     )
 }
 

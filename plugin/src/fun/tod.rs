@@ -68,14 +68,13 @@ pub(crate) fn render(target_jid: &str) -> String {
     } else {
         "🔥 *DARE* 🔥\n_(Harus dilakukan, buktikan ke grup!)_"
     };
-    format!(
-        "🍾 *BOTOL DIPUTAR!* 🍾\n\n\
-         Botol berputar kencang di tengah-tengah kalian...\n\
-         Perlahan putarannya melambat, dan berhenti menunjuk kepada...\n\n\
-         👉 @{n} 👈\n\n\
-         {type_label}\n\n\
-         *Tantangan/Pertanyaan:*\n👉 {challenge}",
-        n = jid_number(target_jid)
+    crate::common::i18n_tr_fill(
+        "plugins.tod.k3471dbc664",
+        &[
+            ("p0", &format!("{}", jid_number(target_jid))),
+            ("p1", &format!("{}", type_label)),
+            ("p2", &format!("{}", challenge)),
+        ],
     )
 }
 

@@ -36,11 +36,13 @@ fn block(items: Option<&Value>, title: &str, cap: bool) -> String {
     };
     let mut txt = format!("*{title}*\n");
     for item in items.iter().take(5) {
-        txt.push_str(&format!(
-            "- {}: {} ({} hari lagi)\n",
-            interp(item.get("date")),
-            interp(item.get("event")),
-            interp(item.get("daysUntil"))
+        txt.push_str(&crate::common::i18n_tr_fill(
+            "plugins.harilibur.kd4db5d52d0",
+            &[
+                ("p0", &format!("{}", interp(item.get("date")))),
+                ("p1", &format!("{}", interp(item.get("event")))),
+                ("p2", &format!("{}", interp(item.get("daysUntil")))),
+            ],
         ));
     }
     if cap {
@@ -60,7 +62,7 @@ pub(crate) fn render(result: &Value) -> Result<String, String> {
         Some(Value::Null) | None => return Err(FAILED.to_string()),
         Some(v) => v,
     };
-    let mut caption = String::from("📅 *HARI LIBUR & NASIONAL MENDATANG* 📅\n\n");
+    let mut caption = crate::common::i18n_tr("plugins.harilibur.k7495d954f2");
     caption.push_str(&block(
         mendatang.get("hari_libur"),
         "Hari Libur Mendatang",
@@ -87,7 +89,10 @@ pub(crate) fn render(result: &Value) -> Result<String, String> {
     is_private = false
 )]
 pub fn harilibur(ctx: Ctx) -> Reply {
-    let res = match ctx.http.get(URL) {
+    let res = match ctx
+        .http
+        .get("https://api.nexray.eu.cc/information/hari-libur")
+    {
         Ok(r) => r,
         Err(_) => return Reply::text(FAILED).with_reaction("☢"),
     };

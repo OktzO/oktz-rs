@@ -14,15 +14,13 @@ const PERSONA: &str = "gpt-4o-landing";
 
 ///
 fn help(prefix: &str) -> String {
-    format!(
-        "🤖 *GPT-4.1 Nano*\n\n\
-         Tanya apa aja ke AI, nanti dijawab pakai model GPT-4.1 Nano.\n\n\
-         *PENGGUNAAN:*\n\
-         > *{prefix}gpt5 <pertanyaan>*\n\n\
-         *CONTOH:*\n\
-         > *{prefix}gpt5 Apa itu quantum computing?*\n\
-         > *{prefix}gpt5 Buat puisi tentang Indonesia*\n\n\
-         _Jawaban bisa agak lama, sabar ya_"
+    crate::common::i18n_tr_fill(
+        "plugins.gpt5.k64502f7f01",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 

@@ -13,15 +13,13 @@ use crate::tools::kalkulatormbg::thousands_id;
 
 /// Cabang `if (!nominal)`.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "⚠️ *PEMBUATAN FAKE DANA*\n\n\
-         Fitur ini digunakan untuk membuat gambar saldo atau bukti transaksi DANA kustom secara otomatis.\n\n\
-         *PENGGUNAAN:*\n\
-         - *{prefix}fakedana <nominal>*\n\n\
-         *CONTOH:*\n\
-         - *{prefix}fakedana 500000*\n\
-         - *{prefix}fakedana 1000000*\n\n\
-         _Pastikan nominal berupa angka tanpa titik atau koma._"
+    crate::common::i18n_tr_fill(
+        "plugins.fakedana.k1fc7890981",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 
@@ -44,9 +42,9 @@ pub(crate) fn nominal_formatted(nominal: &str) -> String {
 
 /// Caption sukses.
 pub(crate) fn success_caption(nominal: &str) -> String {
-    format!(
-        "✅ *BERHASIL*\n\nGambar *Fake DANA* dengan nominal *Rp {}* berhasil dibuat.",
-        nominal_formatted(nominal)
+    crate::common::i18n_tr_fill(
+        "plugins.fakedana.k7e5b4e44b7",
+        &[("p0", &format!("{}", nominal_formatted(nominal)))],
     )
 }
 

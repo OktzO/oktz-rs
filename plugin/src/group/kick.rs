@@ -31,10 +31,9 @@ fn kick_target(ctx: &Ctx) -> Option<String> {
 
 ///
 fn no_target(prefix: &str) -> String {
-    format!(
-        "❌ *ᴛᴀʀɢᴇᴛ ᴛɪᴅᴀᴋ ᴅɪᴛᴇᴍᴜᴋᴀɴ*\n\n\
-         > Reply pesan user atau mention!\n\
-         > Contoh: `{prefix}kick @user`"
+    crate::common::i18n_tr_fill(
+        "plugins.kick.k57e7473ab6",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

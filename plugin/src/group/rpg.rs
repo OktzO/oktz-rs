@@ -12,20 +12,22 @@ pub(crate) fn current(ctx: &Ctx) -> bool {
 }
 
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "⚔️ *FITUR RPG GRUP*\n\n\
-         Gunakan perintah ini untuk mengatur akses member ke fitur RPG.\n\n\
-         • *{p}rpg on* - Member bisa main RPG\n\
-         • *{p}rpg off* - Member tidak bisa main RPG\n\n\
-         *Catatan:* Admin tetap bisa mengakses RPG meskipun dimatikan.",
-        p = prefix
+    crate::common::i18n_tr_fill(
+        "plugins.rpg.k1a004dfcc4",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 
 pub(crate) fn already(is_enable: bool) -> String {
-    format!(
-        "⚔️ Fitur RPG sudah *{}* di grup ini.",
-        if is_enable { "AKTIF" } else { "NONAKTIF" }
+    crate::common::i18n_tr_fill(
+        "plugins.rpg.k6b54728348",
+        &[(
+            "p0",
+            &format!("{}", if is_enable { "AKTIF" } else { "NONAKTIF" }),
+        )],
     )
 }
 
@@ -35,13 +37,22 @@ pub(crate) fn applied(is_enable: bool) -> String {
     } else {
         "Member tidak akan bisa menggunakan perintah RPG lagi."
     };
-    format!(
-        "✅ Berhasil *{}* fitur RPG di grup ini!\n\n{tail}",
-        if is_enable {
-            "MENGAKTIFKAN"
-        } else {
-            "MENONAKTIFKAN"
-        },
+    crate::common::i18n_tr_fill(
+        "plugins.rpg.k33663ff4a7",
+        &[
+            (
+                "p0",
+                &format!(
+                    "{}",
+                    if is_enable {
+                        "MENGAKTIFKAN"
+                    } else {
+                        "MENONAKTIFKAN"
+                    }
+                ),
+            ),
+            ("p1", &format!("{}", tail)),
+        ],
     )
 }
 

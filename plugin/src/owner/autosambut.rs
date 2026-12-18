@@ -58,13 +58,25 @@ pub(crate) fn parse_time(raw: &str) -> Option<i64> {
 pub(crate) fn format_time(ms: i64) -> String {
     let ms = ms as f64;
     if ms < 60_000.0 {
-        format!("{} detik", ms / 1000.0)
+        crate::common::i18n_tr_fill(
+            "plugins.autosambut.kad3e1c2fc3",
+            &[("p0", &format!("{}", ms / 1000.0))],
+        )
     } else if ms < 3_600_000.0 {
-        format!("{} menit", ms / 60_000.0)
+        crate::common::i18n_tr_fill(
+            "plugins.autosambut.k6a1af23d23",
+            &[("p0", &format!("{}", ms / 60_000.0))],
+        )
     } else if ms < 86_400_000.0 {
-        format!("{} jam", ms / 3_600_000.0)
+        crate::common::i18n_tr_fill(
+            "plugins.autosambut.kc20db673df",
+            &[("p0", &format!("{}", ms / 3_600_000.0))],
+        )
     } else {
-        format!("{} hari", ms / 86_400_000.0)
+        crate::common::i18n_tr_fill(
+            "plugins.autosambut.kc297a19918",
+            &[("p0", &format!("{}", ms / 86_400_000.0))],
+        )
     }
 }
 

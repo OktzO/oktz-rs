@@ -7,28 +7,30 @@ use crate::common::jid_number;
 use crate::group::mutemember::{muted_members, resolve_target, same_number};
 
 pub(crate) fn usage(prefix: &str) -> String {
-    format!(
-        "🔊 *UNMUTE MEMBER*\n\n\
-         > Membuka mute member tertentu\n\n\
-         `Contoh:`\n\
-         > {prefix}unmutemember @user\n\
-         > {prefix}unmutemember 6281234567890\n\
-         > Reply pesan member + {prefix}unmutemember"
+    crate::common::i18n_tr_fill(
+        "plugins.unmutemember.k4c4f891164",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 
 pub(crate) fn not_muted(target_number: &str) -> String {
-    format!("❌ *ɢᴀɢᴀʟ*\n\n> Member @{target_number} tidak sedang dimute")
+    crate::common::i18n_tr_fill(
+        "plugins.unmutemember.k2d5301dc18",
+        &[("p0", &format!("{}", target_number))],
+    )
 }
 
 pub(crate) fn unmuted_detail(target_number: &str, left: usize) -> String {
-    format!(
-        "🔊 *MEMBER DIUNMUTE*\n\n\
-         ╭┈┈⬡「 📋 *ᴅᴇᴛᴀɪʟ* 」\n\
-         ┃ 👤 ᴍᴇᴍʙᴇʀ: @{target_number}\n\
-         ┃ 🔊 sᴛᴀᴛᴜs: `Unmuted`\n\
-         ┃ 📊 sɪsᴀ ᴍᴜᴛᴇ: `{left}` ᴍᴇᴍʙᴇʀ\n\
-         ╰┈┈⬡"
+    crate::common::i18n_tr_fill(
+        "plugins.unmutemember.k4e4887dffe",
+        &[
+            ("p0", &format!("{}", target_number)),
+            ("p1", &format!("{}", left)),
+        ],
     )
 }
 

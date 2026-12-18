@@ -36,7 +36,10 @@ impl Situs {
         match kode {
             "k" => Ok(Self::Kemono),
             "p" => Ok(Self::Paw),
-            _ => Err(format!("situs tidak dikenal: {kode}")),
+            _ => Err(crate::common::i18n_tr_fill(
+                "plugins.leaks.k74b846439e",
+                &[("p0", &format!("{}", kode))],
+            )),
         }
     }
 }
@@ -71,12 +74,15 @@ fn tsv(kreator: &[Kreator], epoch: u64) -> String {
     let mut out = format!("at\t{epoch}\n");
     for k in kreator {
         let nama = k.nama.replace(['\t', '\n', '\r'], " ");
-        out.push_str(&format!(
-            "{}\t{}\t{}\t{}\t{nama}\n",
-            k.situs.kode(),
-            k.fav,
-            k.service,
-            k.id
+        out.push_str(&crate::common::i18n_tr_fill(
+            "plugins.leaks.kfc1415096a",
+            &[
+                ("p0", &format!("{}", k.situs.kode())),
+                ("p1", &format!("{}", k.fav)),
+                ("p2", &format!("{}", k.service)),
+                ("p3", &format!("{}", k.id)),
+                ("p4", &format!("{}", nama)),
+            ],
         ));
     }
     out
@@ -101,11 +107,11 @@ fn segarkan(http: &dyn HttpGet, berkas: &dyn Berkas) -> Result<(), String> {
         let b = s.spawn(|| daftar_situs(http, Situs::Paw));
         (a.join(), b.join())
     });
-    let kemono = kemono.map_err(|_| "thread kemono gagal".to_string())??;
-    let paw = paw.map_err(|_| "thread pawchive gagal".to_string())??;
+    let kemono = kemono.map_err(|_| crate::common::i18n_tr("plugins.leaks.k2284c2b25f"))??;
+    let paw = paw.map_err(|_| crate::common::i18n_tr("plugins.leaks.ka9ae25f727"))??;
     let semua = gabung(kemono, paw);
     if semua.is_empty() {
-        return Err("daftar kreator kosong".to_string());
+        return Err(crate::common::i18n_tr("plugins.leaks.k22b9c0098e"));
     }
     let isi = tsv(&semua, sekarang());
     berkas
@@ -190,7 +196,13 @@ fn daftar_situs(http: &dyn HttpGet, situs: Situs) -> Result<Vec<Kreator>, String
         )
         .map_err(|e| format!("HTTP {situs:?}: {e:?}"))?;
     if res.status != 200 {
-        return Err(format!("HTTP {} dari {situs:?}", res.status));
+        return Err(crate::common::i18n_tr_fill(
+            "plugins.leaks.k9a459b5f84",
+            &[
+                ("p0", &format!("{}", res.status)),
+                ("p1", &format!("{:?}", situs)),
+            ],
+        ));
     }
     let mut daftar: DaftarKreator = serde_json::from_slice(res.body.bytes())
         .map_err(|e| format!("JSON kreator {situs:?}: {e}"))?;
@@ -238,7 +250,15 @@ fn ambil_post(
     let mut batch: Vec<serde_json::Value> = Vec::with_capacity(BATCH * 2);
     let mut o = offset;
     loop {
-        let url = format!("{}/api/v1/{service}/user/{id}/posts?o={o}", dasar(situs));
+        let url = crate::common::i18n_tr_fill(
+            "plugins.leaks.k8b2f22a34c",
+            &[
+                ("p0", &format!("{}", dasar(situs))),
+                ("p1", &format!("{}", service)),
+                ("p2", &format!("{}", id)),
+                ("p3", &format!("{}", o)),
+            ],
+        );
         let res = http
             .call(
                 &HttpCall::get(url)
@@ -247,12 +267,15 @@ fn ambil_post(
             )
             .map_err(|e| format!("HTTP post: {e:?}"))?;
         if res.status != 200 {
-            return Err(format!("HTTP {} dari API post", res.status));
+            return Err(crate::common::i18n_tr_fill(
+                "plugins.leaks.ke12ccbd0be",
+                &[("p0", &format!("{}", res.status))],
+            ));
         }
         let data: serde_json::Value =
             serde_json::from_slice(res.body.bytes()).map_err(|e| format!("JSON post: {e}"))?;
         let Some(arr) = data.as_array() else {
-            return Err("respons post bukan array".to_string());
+            return Err(crate::common::i18n_tr("plugins.leaks.k1a87f0305e"));
         };
         if arr.is_empty() {
             break;
@@ -318,32 +341,34 @@ fn kartu_post(
                 .unwrap_or("(tanpa judul)");
             let judul: String = judul.chars().take(40).collect();
             Some(serde_json::json!({
-                "header": format!("#{} {judul}", mulai + i + 1),
+                "header": crate::common::i18n_tr_fill("plugins.leaks.k74befd728a", &[("p0", &format!("{}", mulai + i + 1)), ("p1", &format!("{}", judul))]),
                 "title": format!("{} • {} file", tanggal(p), jumlah_file(p)),
                 "description": post_id,
-                "id": format!("{prefix}leaks p {kode} {service} {id} {post_id} 0"),
+                "id": crate::common::i18n_tr_fill("plugins.leaks.kfb050de689", &[("p0", &format!("{}", prefix)), ("p1", &format!("{}", kode)), ("p2", &format!("{}", service)), ("p3", &format!("{}", id)), ("p4", &format!("{}", post_id))]),
             }))
         })
         .collect();
     if ada_next {
         rows.push(serde_json::json!({
             "header": "➡️ Next post",
-            "title": format!("Post {} dan seterusnya", mulai + tampil.len() + 1),
+            "title": crate::common::i18n_tr_fill("plugins.leaks.k60b9c6ac4c", &[("p0", &format!("{}", mulai + tampil.len() + 1))]),
             "description": "Halaman berikutnya",
-            "id": format!("{prefix}leaks c {kode} {service} {id} {}", page + 1),
+            "id": crate::common::i18n_tr_fill("plugins.leaks.k5907631ff4", &[("p0", &format!("{}", prefix)), ("p1", &format!("{}", kode)), ("p2", &format!("{}", service)), ("p3", &format!("{}", id)), ("p4", &format!("{}", page + 1))]),
         }));
     }
-    let body = format!(
-        "📦 *{service} / {id}*\n\
-         📄 *Halaman:* {}\n\n\
-         Pilih post di daftar bawah.",
-        page + 1
+    let body = crate::common::i18n_tr_fill(
+        "plugins.leaks.k54d5d2a180",
+        &[
+            ("p0", &format!("{}", service)),
+            ("p1", &format!("{}", id)),
+            ("p2", &format!("{}", page + 1)),
+        ],
     );
     if rows.is_empty() {
-        return Reply::text("❌ *Tidak ada post yang bisa ditampilkan*");
+        return Reply::text(crate::common::i18n_tr("plugins.leaks.k4d956b30b0"));
     }
     let params = serde_json::json!({
-        "title": format!("Pilih Post ({}-{})", mulai + 1, mulai + tampil.len()),
+        "title": crate::common::i18n_tr_fill("plugins.leaks.k27b483d9ba", &[("p0", &format!("{}", mulai + 1)), ("p1", &format!("{}", mulai + tampil.len()))]),
         "sections": [{ "title": "Klik untuk lihat file", "rows": rows }],
     });
     Reply::interactive(body).with_button_card(InteractiveButton::new("single_select", params))
@@ -491,9 +516,14 @@ fn ambil_detail(
     pemilik: &str,
     post: &str,
 ) -> Result<serde_json::Value, String> {
-    let url = format!(
-        "{}/api/v1/{service}/user/{pemilik}/post/{post}",
-        dasar(situs)
+    let url = crate::common::i18n_tr_fill(
+        "plugins.leaks.keff188ad7b",
+        &[
+            ("p0", &format!("{}", dasar(situs))),
+            ("p1", &format!("{}", service)),
+            ("p2", &format!("{}", pemilik)),
+            ("p3", &format!("{}", post)),
+        ],
     );
     let res = http
         .call(
@@ -503,7 +533,10 @@ fn ambil_detail(
         )
         .map_err(|e| format!("HTTP detail: {e:?}"))?;
     if res.status != 200 {
-        return Err(format!("HTTP {} dari API detail", res.status));
+        return Err(crate::common::i18n_tr_fill(
+            "plugins.leaks.k8383bba397",
+            &[("p0", &format!("{}", res.status))],
+        ));
     }
     serde_json::from_slice(res.body.bytes()).map_err(|e| format!("JSON detail: {e}"))
 }
@@ -543,17 +576,23 @@ fn kartu_detail(
     let akar = inti(detail);
     let (judul, isi) = konten_post(detail);
     let isi: String = isi.chars().take(800).collect();
-    let mut body = format!("📄 *{judul}*\n🗓 {}\n", tanggal(akar));
+    let mut body = crate::common::i18n_tr_fill(
+        "plugins.leaks.k6de5d066ef",
+        &[
+            ("p0", &format!("{}", judul)),
+            ("p1", &format!("{}", tanggal(akar))),
+        ],
+    );
     if !isi.is_empty() {
         body.push_str(&isi);
         body.push('\n');
     }
     if media.is_empty() {
-        body.push_str("\n⚠️ *Post ini tidak punya file*");
+        body.push_str(&crate::common::i18n_tr("plugins.leaks.k3b1b48e550"));
     } else {
-        body.push_str(&format!(
-            "\n📎 *{} file* — pilih yang mau dikirim.",
-            media.len()
+        body.push_str(&crate::common::i18n_tr_fill(
+            "plugins.leaks.kbe4f603de1",
+            &[("p0", &format!("{}", media.len()))],
         ));
     }
     let mulai = mpage.saturating_mul(FILE_PER_HALAMAN);
@@ -564,19 +603,19 @@ fn kartu_detail(
         .map(|(i, m)| {
             let nama: String = m.nama.chars().take(40).collect();
             serde_json::json!({
-                "header": format!("#{} {nama}", mulai + i + 1),
+                "header": crate::common::i18n_tr_fill("plugins.leaks.k74befd728a", &[("p0", &format!("{}", mulai + i + 1)), ("p1", &format!("{}", nama))]),
                 "title": m.jenis.label(),
                 "description": "Klik untuk kirim",
-                "id": format!("{prefix}leaks m {kode} {service} {pemilik} {post} {}", mulai + i),
+                "id": crate::common::i18n_tr_fill("plugins.leaks.k2d0af224d9", &[("p0", &format!("{}", prefix)), ("p1", &format!("{}", kode)), ("p2", &format!("{}", service)), ("p3", &format!("{}", pemilik)), ("p4", &format!("{}", post)), ("p5", &format!("{}", mulai + i))]),
             })
         })
         .collect();
     if selesai < media.len() {
         rows.push(serde_json::json!({
             "header": "➡️ Media lain",
-            "title": format!("File {} dan seterusnya", selesai + 1),
+            "title": crate::common::i18n_tr_fill("plugins.leaks.k770c65adbb", &[("p0", &format!("{}", selesai + 1))]),
             "description": "Halaman berikutnya",
-            "id": format!("{prefix}leaks p {kode} {service} {pemilik} {post} {}", mpage + 1),
+            "id": crate::common::i18n_tr_fill("plugins.leaks.k7e6101620b", &[("p0", &format!("{}", prefix)), ("p1", &format!("{}", kode)), ("p2", &format!("{}", service)), ("p3", &format!("{}", pemilik)), ("p4", &format!("{}", post)), ("p5", &format!("{}", mpage + 1))]),
         }));
     }
     if let Some(next) = akar.get("next").and_then(serde_json::Value::as_str) {
@@ -584,14 +623,14 @@ fn kartu_detail(
             "header": "➡️ Next post",
             "title": "Post berikutnya",
             "description": "Lihat post lain",
-            "id": format!("{prefix}leaks p {kode} {service} {pemilik} {next} 0"),
+            "id": crate::common::i18n_tr_fill("plugins.leaks.kfb050de689", &[("p0", &format!("{}", prefix)), ("p1", &format!("{}", kode)), ("p2", &format!("{}", service)), ("p3", &format!("{}", pemilik)), ("p4", &format!("{}", next))]),
         }));
     }
     if rows.is_empty() {
         return Reply::text(body);
     }
     let params = serde_json::json!({
-        "title": format!("Pilih File ({}-{})", mulai + 1, selesai),
+        "title": crate::common::i18n_tr_fill("plugins.leaks.k431ff037d2", &[("p0", &format!("{}", mulai + 1)), ("p1", &format!("{}", selesai))]),
         "sections": [{ "title": "Klik untuk kirim / download", "rows": rows }],
     });
     Reply::interactive(body).with_button_card(InteractiveButton::new("single_select", params))
@@ -626,17 +665,24 @@ pub(crate) enum Perintah {
 }
 
 fn angka(nilai: &str) -> Result<usize, String> {
-    nilai
-        .trim()
-        .parse()
-        .map_err(|_| format!("angka tidak valid: {nilai}"))
+    nilai.trim().parse().map_err(|_| {
+        crate::common::i18n_tr_fill(
+            "plugins.leaks.k2fad1b5f07",
+            &[("p0", &format!("{}", nilai))],
+        )
+    })
 }
 
 fn argumen(args: &[String], i: usize, nama: &str) -> Result<String, String> {
     args.get(i)
         .filter(|v| !v.trim().is_empty())
         .map(|v| v.trim().to_string())
-        .ok_or_else(|| format!("argumen `{nama}` kurang"))
+        .ok_or_else(|| {
+            crate::common::i18n_tr_fill(
+                "plugins.leaks.kc23ec1f5c8",
+                &[("p0", &format!("{}", nama))],
+            )
+        })
 }
 
 fn parse_args(args: &[String]) -> Result<Perintah, String> {
@@ -741,13 +787,12 @@ fn muat_cache(ctx: &Ctx) -> Option<String> {
 }
 
 fn bantuan(prefix: &str) -> String {
-    format!(
-        "🔞 *ʟᴇᴀᴋs*\n\n\
-         > Arsip post kemono.cr + pawchive.pw\n\n\
-         *Format:*\n\
-         > `{prefix}leaks <kreator>`\n\
-         > `{prefix}leaks s <halaman> <kreator>`\n\n\
-         *Sumber:* kemono.cr, pawchive.pw"
+    crate::common::i18n_tr_fill(
+        "plugins.leaks.k758b876c1a",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 
@@ -773,15 +818,15 @@ fn kartu_cari(prefix: &str, query: &str, page: usize, hasil: &[Kreator], ada_nex
             "id": format!("{prefix}leaks s {} {query}", page + 2),
         }));
     }
-    let body = format!(
-        "🔎 *ʟᴇᴀᴋs sᴇᴀʀᴄʜ*\n\
-         📝 *Kueri:* {query}\n\
-         📄 *Halaman:* {}\n\n\
-         Pilih kreator di daftar bawah.",
-        page + 1
+    let body = crate::common::i18n_tr_fill(
+        "plugins.leaks.ke730d0f81d",
+        &[
+            ("p0", &format!("{}", query)),
+            ("p1", &format!("{}", page + 1)),
+        ],
     );
     let params = serde_json::json!({
-        "title": format!("Pilih Kreator ({mulai}-{})", mulai + hasil.len().saturating_sub(1)),
+        "title": crate::common::i18n_tr_fill("plugins.leaks.k912183326b", &[("p0", &format!("{}", mulai)), ("p1", &format!("{}", mulai + hasil.len().saturating_sub(1)))]),
         "sections": [{ "title": "Klik untuk lihat post", "rows": rows }],
     });
     Reply::interactive(body).with_button_card(InteractiveButton::new("single_select", params))

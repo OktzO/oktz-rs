@@ -12,19 +12,14 @@ pub(crate) const AVATAR_CADANGAN: &str = "https://files.catbox.moe/nwvkbt.png";
 
 /// Balasan saat format tidak ada `|` atau teks kosong.
 pub(crate) fn bantuan(prefix: &str) -> String {
-    format!(
-        "Halo! Sepertinya format yang kamu masukkan kurang tepat.\n\n\
-         Fitur ini digunakan untuk membuat gambar panggilan palsu (Fake Call) seolah-olah seseorang sedang meneleponmu secara langsung.\n\n\
-         *Daftar Perintah yang Tersedia:*\n\
-         - *{prefix}fakecall* (Untuk tampilan panggilan Android)\n\
-         - *{prefix}fakecall-ios* (Untuk tampilan panggilan iPhone atau iOS)\n\n\
-         *Cara Penggunaan:*\n\
-         Ketik perintah diikuti dengan *Nama* dan *Durasi* yang dipisahkan oleh tanda pipa (|).\n\n\
-         *Contoh Penggunaan:*\n\
-         - *{prefix}fakecall Zann | 03:33:33*\n\
-         - *{prefix}fakecall-ios Sayangku | 12:00:00*\n\n\
-         *Tips Tambahan:*\n\
-         Kamu bisa me-reply (membalas) sebuah gambar jika ingin menggunakan foto tersebut sebagai avatar profil sang penelepon!"
+    crate::common::i18n_tr_fill(
+        "plugins.fakecall.k53e45cf6af",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+            ("p3", &format!("{}", prefix)),
+        ],
     )
 }
 

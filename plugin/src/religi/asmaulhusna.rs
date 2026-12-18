@@ -722,28 +722,43 @@ pub(crate) fn asmaul_by_latin(query: &str) -> Option<AsmaulHusna> {
 }
 
 pub(crate) fn render_asmaul(n: &AsmaulHusna) -> String {
-    let mut text = String::from("☪️ *ASMAUL HUSNA*\n\n");
+    let mut text = crate::common::i18n_tr("plugins.asmaulhusna.k951394c7ee");
     text.push_str("```");
-    text.push_str(&format!("📍 Nomor : {}\n", n.index));
-    text.push_str(&format!("🔤 Latin : {}\n", n.latin));
-    text.push_str(&format!("📜 Arab  : {}", n.arabic));
+    text.push_str(&crate::common::i18n_tr_fill(
+        "plugins.asmaulhusna.k614ca57f99",
+        &[("p0", &format!("{}", n.index))],
+    ));
+    text.push_str(&crate::common::i18n_tr_fill(
+        "plugins.asmaulhusna.kc729f6f672",
+        &[("p0", &format!("{}", n.latin))],
+    ));
+    text.push_str(&crate::common::i18n_tr_fill(
+        "plugins.asmaulhusna.k096a500b2a",
+        &[("p0", &format!("{}", n.arabic))],
+    ));
     text.push_str("```\n\n");
-    text.push_str(&format!("> 🇮🇩 Arti (ID): {}\n", n.translation_id));
-    text.push_str(&format!("> 🇬🇧 Arti (EN): {}", n.translation_en));
+    text.push_str(&crate::common::i18n_tr_fill(
+        "plugins.asmaulhusna.kffd1b17cbd",
+        &[("p0", &format!("{}", n.translation_id))],
+    ));
+    text.push_str(&crate::common::i18n_tr_fill(
+        "plugins.asmaulhusna.keabe36584a",
+        &[("p0", &format!("{}", n.translation_en))],
+    ));
     text
 }
 
 /// Halaman 1/3 — 33 entri pertama.
 pub(crate) fn render_asmaul_page1() -> String {
-    let mut text = String::from("☪️ *ASMAUL HUSNA*\n");
-    text.push_str("> 99 Nama Allah SWT\n\n");
+    let mut text = crate::common::i18n_tr("plugins.asmaulhusna.k055c46b293");
+    text.push_str(&crate::common::i18n_tr("plugins.asmaulhusna.k99a66a1d66"));
     text.push_str("```");
     for n in &ASMAUL_HUSNA[..33] {
         text.push_str(&format!("{}. {}\n", n.index, n.latin));
     }
     text.push_str("```\n");
     text.push_str("> Halaman 1/3\n\n");
-    text.push_str("_Gunakan .asmaulhusna [nomor] untuk detail_");
+    text.push_str(&crate::common::i18n_tr("plugins.asmaulhusna.k4c6b1bce73"));
     text
 }
 

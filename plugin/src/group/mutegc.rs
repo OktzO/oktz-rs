@@ -18,16 +18,16 @@ pub(crate) const ALREADY_ON: &str = "🔇 *Mute GC Sudah Aktif*\n\n\
     _Ketik *{prefix}unmutegc* untuk membuka_";
 
 pub(crate) fn already_on(prefix: &str) -> String {
-    ALREADY_ON.replace("{prefix}", prefix)
+    crate::common::i18n_tr("plugins.mutegc.k7fe424990d").replace("{prefix}", prefix)
 }
 
 pub(crate) fn now_on(prefix: &str, group_name: &str) -> String {
-    format!(
-        "🔇 *Mute GC Aktif*\n\n\
-         > Grup: *{group_name}*\n\
-         > Member tidak bisa menggunakan command bot\n\
-         > Admin grup dan owner bot tetap bisa akses\n\n\
-         _Ketik *{prefix}unmutegc* untuk membuka_"
+    crate::common::i18n_tr_fill(
+        "plugins.mutegc.kfb94b0a5bd",
+        &[
+            ("p0", &format!("{}", group_name)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

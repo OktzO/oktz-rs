@@ -1267,7 +1267,10 @@ pub(crate) fn random_fish(rod: &Value, island_key: &str) -> Option<Value> {
                 total_price = (total_price * mult).round();
             }
         }
-        nama = format!("🧬 {nama}");
+        nama = crate::common::i18n_tr_fill(
+            "plugins.fisht.k3c150814ae",
+            &[("p0", &format!("{}", nama))],
+        );
     }
 
     Some(json!({
@@ -1325,10 +1328,12 @@ pub(crate) fn add_rod_exp(f: &mut Value, rod_key: &str, amount: i64) -> Option<S
         naik = true;
     }
     if naik {
-        Some(format!(
-            "🎣 Rod *{}* naik ke level {}!\n✨ Luck +1%, Speed +1%",
-            rod["name"].as_str().unwrap_or(""),
-            rod["level"]
+        Some(crate::common::i18n_tr_fill(
+            "plugins.fisht.k3c35a28614",
+            &[
+                ("p0", &format!("{}", rod["name"].as_str().unwrap_or(""))),
+                ("p1", &format!("{}", rod["level"])),
+            ],
         ))
     } else {
         None
@@ -1437,11 +1442,11 @@ fn apply_jackpot(f: &mut Value, user_luar: &mut Value, tipe: &str, val: f64) -> 
         }
         "energi" => {
             user_luar["energi"] = json!(user_luar["energi"].as_f64().unwrap_or(0.0) + val);
-            format!("+{} Energi", val)
+            crate::common::i18n_tr_fill("plugins.fisht.k4afbf4b57c", &[("p0", &format!("{}", val))])
         }
         "limit" => {
             user_luar["limit"] = json!(user_luar["limit"].as_f64().unwrap_or(0.0) + val);
-            format!("+{} Limit", val)
+            crate::common::i18n_tr_fill("plugins.fisht.k8d9aef6455", &[("p0", &format!("{}", val))])
         }
         "tickets" => {
             f["gachaTickets"] = json!(f["gachaTickets"].as_f64().unwrap_or(0.0) + val);
@@ -1463,7 +1468,10 @@ fn apply_jackpot(f: &mut Value, user_luar: &mut Value, tipe: &str, val: f64) -> 
             let mulai = if lama > now { lama } else { now };
             user_luar["premiumExpiry"] = json!(ms_ke_iso((mulai + hari * 86_400_000.0) as i64));
             user_luar["isPremium"] = json!(true);
-            format!("Premium {} Hari!", hari as i64)
+            crate::common::i18n_tr_fill(
+                "plugins.fisht.k6757264b5c",
+                &[("p0", &format!("{}", hari as i64))],
+            )
         }
         t if t == "partner_7d" || t == "partner_30d" => {
             let hari = if t == "partner_7d" { 7.0 } else { 30.0 };
@@ -1472,15 +1480,18 @@ fn apply_jackpot(f: &mut Value, user_luar: &mut Value, tipe: &str, val: f64) -> 
             let mulai = if lama > now { lama } else { now };
             user_luar["partnerExpiry"] = json!(ms_ke_iso((mulai + hari * 86_400_000.0) as i64));
             user_luar["isPartner"] = json!(true);
-            format!("Partner {} Hari!", hari as i64)
+            crate::common::i18n_tr_fill(
+                "plugins.fisht.k1ce1dee1b7",
+                &[("p0", &format!("{}", hari as i64))],
+            )
         }
         "unlimited_energi" => {
             user_luar["energi"] = json!(-1);
-            "UNLIMITED Energi!".to_string()
+            crate::common::i18n_tr("plugins.fisht.kac32803725")
         }
         "unlimited_limit" => {
             user_luar["limit"] = json!(-1);
-            "UNLIMITED Limit!".to_string()
+            crate::common::i18n_tr("plugins.fisht.k5077fbfe13")
         }
         _ => "Mystery Reward!".to_string(),
     }
@@ -2065,14 +2076,17 @@ pub fn fisht(ctx: Ctx) -> Reply {
                 return Reply::text("_Tentukan rod!_ `.fisht shop`");
             }
             let Some(def) = RODS.iter().find(|(k, ..)| *k == rk) else {
-                return Reply::text("_Rod tidak ada!_ `.fisht shop`");
+                return Reply::text(crate::common::i18n_tr("plugins.fisht.kdd58631fba"));
             };
             if f["fishingRods"].get(&rk).is_some() {
                 let nama = def.1;
-                return Reply::text(format!("_Sudah punya {nama}!_"));
+                return Reply::text(crate::common::i18n_tr_fill(
+                    "plugins.fisht.kf648cbc192",
+                    &[("p0", &format!("{}", nama))],
+                ));
             }
             if def.8 == 0.0 {
-                return Reply::text("_Rod ini dari Token/Prestige!_");
+                return Reply::text(crate::common::i18n_tr("plugins.fisht.k31add3d936"));
             }
             if money_of(&f) < def.8 {
                 return Reply::text(format!("_Uang kurang! Butuh {}_", format_money(def.8)));
@@ -2091,7 +2105,7 @@ pub fn fisht(ctx: Ctx) -> Reply {
                 return Reply::text("_Tentukan rod!_ `.fisht rods`");
             }
             let Some(rod) = f["fishingRods"].get(&rk).cloned() else {
-                return Reply::text("_Tidak punya rod ini!_ `.fisht rods`");
+                return Reply::text(crate::common::i18n_tr("plugins.fisht.k407b411726"));
             };
             f["usedFishingRod"] = json!(rk);
             balasan = format!(
@@ -2136,22 +2150,24 @@ pub fn fisht(ctx: Ctx) -> Reply {
                 .unwrap_or("basicrod")
                 .to_string();
             let Some(rod) = f["fishingRods"].get(&rk).cloned() else {
-                return Reply::text("_Rod aktif tidak ada!_");
+                return Reply::text(crate::common::i18n_tr("plugins.fisht.k85c804c316"));
             };
             let ek = sa.first().map(|s| s.to_lowercase()).unwrap_or_default();
             if ek.is_empty() {
                 if let Some(current) = rod["enchant"].as_str() {
                     let e = enchant_of(current);
-                    return Reply::text(format!(
-                        "_Enchant saat ini: *{}* ({})_\n`.fisht enchant <key>` untuk ganti",
-                        e.map(|e| e.1).unwrap_or(current),
-                        e.map(|e| e.2).unwrap_or("?"),
+                    return Reply::text(crate::common::i18n_tr_fill(
+                        "plugins.fisht.kcb7215999d",
+                        &[
+                            ("p0", &format!("{}", e.map(|e| e.1).unwrap_or(current))),
+                            ("p1", &format!("{}", e.map(|e| e.2).unwrap_or("?"))),
+                        ],
                     ));
                 }
                 return Reply::text("_Tentukan enchant!_ `.fisht enchants`");
             }
             let Some(ench) = enchant_of(&ek) else {
-                return Reply::text("_Enchant tidak ada!_ `.fisht enchants`");
+                return Reply::text(crate::common::i18n_tr("plugins.fisht.kf423026670"));
             };
             let cost = enc_cost(ench.2);
             if money_of(&f) < cost {
@@ -2159,18 +2175,20 @@ pub fn fisht(ctx: Ctx) -> Reply {
             }
             f["money"] = json!(money_of(&f) - cost);
             f["fishingRods"][&rk]["enchant"] = json!(ek);
-            balasan = format!(
-                "*ENCHANT DIPASANG!*\n\n*{}* _({})_ ke *{}*\n_{}_\n_Biaya: {}_",
-                ench.1,
-                ench.2,
-                rod["name"].as_str().unwrap_or(""),
-                ench.7,
-                format_money(cost),
+            balasan = crate::common::i18n_tr_fill(
+                "plugins.fisht.ke8ca53e312",
+                &[
+                    ("p0", &format!("{}", ench.1)),
+                    ("p1", &format!("{}", ench.2)),
+                    ("p2", &format!("{}", rod["name"].as_str().unwrap_or(""))),
+                    ("p3", &format!("{}", ench.7)),
+                    ("p4", &format!("{}", format_money(cost))),
+                ],
             );
         }
         // --- enchants ----
         "enchants" => {
-            let mut txt = String::from("*DAFTAR ENCHANTMENT*\n\n");
+            let mut txt = crate::common::i18n_tr("plugins.fisht.kc479c63c3f");
             for rarity in [
                 "common",
                 "rare",
@@ -2204,10 +2222,10 @@ pub fn fisht(ctx: Ctx) -> Reply {
                 .unwrap_or("basicrod")
                 .to_string();
             let Some(rod) = f["fishingRods"].get(&rk).cloned() else {
-                return Reply::text("_Rod aktif tidak ada!_");
+                return Reply::text(crate::common::i18n_tr("plugins.fisht.k85c804c316"));
             };
             if rod["level"].as_i64().unwrap_or(1) >= rod["maxLevel"].as_i64().unwrap_or(5) {
-                return Reply::text("_Rod sudah max level!_");
+                return Reply::text(crate::common::i18n_tr("plugins.fisht.ka5afe8a552"));
             }
             let dasar =
                 (rod["price"].as_f64().unwrap_or(0.0) * 0.1 * rod["level"].as_f64().unwrap_or(1.0))
@@ -2245,7 +2263,10 @@ pub fn fisht(ctx: Ctx) -> Reply {
                 let lama = date_ms(last);
                 if now as f64 - lama < 86_400_000.0 {
                     let tunggu = ((86_400_000.0 - (now as f64 - lama)) / 3_600_000.0).ceil() as i64;
-                    return Reply::text(format!("_Daily sudah diambil! Tunggu *{tunggu}* jam._"));
+                    return Reply::text(crate::common::i18n_tr_fill(
+                        "plugins.fisht.k7e61f5bf1b",
+                        &[("p0", &format!("{}", tunggu))],
+                    ));
                 }
             }
             let lama = f["lastDaily"].as_str().map(date_ms).unwrap_or(0.0);
@@ -2265,11 +2286,14 @@ pub fn fisht(ctx: Ctx) -> Reply {
             f["money"] = json!(money_of(&f) + rw.1);
             f["gachaTickets"] = json!(f["gachaTickets"].as_i64().unwrap_or(0) + rw.2);
             f["lastDaily"] = json!(ms_ke_iso(now));
-            balasan = format!(
-                "*DAILY REWARD!*\n\n*Streak:* {streak} hari\n+{}\n+{} Tiket Gacha\n*Saldo:* {}",
-                format_money(rw.1),
-                rw.2,
-                format_money(money_of(&f))
+            balasan = crate::common::i18n_tr_fill(
+                "plugins.fisht.k48679b27be",
+                &[
+                    ("p0", &format!("{}", streak)),
+                    ("p1", &format!("{}", format_money(rw.1))),
+                    ("p2", &format!("{}", rw.2)),
+                    ("p3", &format!("{}", format_money(money_of(&f)))),
+                ],
             );
         }
         // --- gacha ----
@@ -2300,9 +2324,9 @@ pub fn fisht(ctx: Ctx) -> Reply {
                     let def = RODS.iter().find(|(k, ..)| *k == value);
                     if def.is_some() && f["fishingRods"].get(value).is_none() {
                         f["fishingRods"][value] = rod_def(value);
-                        txt.push_str(&format!(
-                            "DAPAT ROD: *{}*\n",
-                            item["label"].as_str().unwrap_or("")
+                        txt.push_str(&crate::common::i18n_tr_fill(
+                            "plugins.fisht.k7f0db10811",
+                            &[("p0", &format!("{}", item["label"].as_str().unwrap_or("")))],
                         ));
                     } else if f["fishingRods"].get(value).is_some() {
                         let harga = def.map(|d| d.8).unwrap_or(0.0);
@@ -2349,7 +2373,10 @@ pub fn fisht(ctx: Ctx) -> Reply {
                             .to_string();
                         if f["fishingRods"].get(&rk).is_some() {
                             f["fishingRods"][&rk]["enchant"] = json!(ed.0);
-                            txt.push_str(&format!("Enchant: *{}* _({})_ ke rod!\n", ed.1, rarity));
+                            txt.push_str(&crate::common::i18n_tr_fill(
+                                "plugins.fisht.k9348088d99",
+                                &[("p0", &format!("{}", ed.1)), ("p1", &format!("{}", rarity))],
+                            ));
                         }
                     }
                 }
@@ -2405,12 +2432,14 @@ pub fn fisht(ctx: Ctx) -> Reply {
             }
             f["money"] = json!(money_of(&f) - cost);
             f[format!("{tipe}Upgrade").as_str()] = json!(lv + 1);
-            balasan = format!(
-                "*{} LEVEL UP!*\n\n_Level {}_\n_Biaya: {}_\n_{}_",
-                upg.1,
-                lv + 1,
-                format_money(cost),
-                upg.2
+            balasan = crate::common::i18n_tr_fill(
+                "plugins.fisht.ke3f8ce39a1",
+                &[
+                    ("p0", &format!("{}", upg.1)),
+                    ("p1", &format!("{}", lv + 1)),
+                    ("p2", &format!("{}", format_money(cost))),
+                    ("p3", &format!("{}", upg.2)),
+                ],
             );
         }
         // --- prestige ----
@@ -2498,7 +2527,7 @@ pub fn fisht(ctx: Ctx) -> Reply {
             } else {
                 let iid = sa[0].to_lowercase();
                 let Some(item) = TOKEN_SHOP.iter().find(|(id, ..)| *id == iid) else {
-                    return Reply::text("_Item tidak ada!_ `.fisht tokens`");
+                    return Reply::text(crate::common::i18n_tr("plugins.fisht.kcd99327209"));
                 };
                 if f["prestigeTokens"].as_i64().unwrap_or(0) < item.2 {
                     return Reply::text(format!("_Tokens kurang! Butuh {}_", item.2));
@@ -2514,7 +2543,9 @@ pub fn fisht(ctx: Ctx) -> Reply {
                         } else {
                             f["prestigeTokens"] =
                                 json!(f["prestigeTokens"].as_i64().unwrap_or(0) + item.2);
-                            return Reply::text("_Sudah punya rod ini!_");
+                            return Reply::text(crate::common::i18n_tr(
+                                "plugins.fisht.k71cd8fc834",
+                            ));
                         }
                     }
                     "tickets" => {
@@ -2561,7 +2592,7 @@ pub fn fisht(ctx: Ctx) -> Reply {
                 let Some((_, nama, cost, _, _)) =
                     JACKPOT_POOLS.iter().find(|(id, ..)| *id == pool_id)
                 else {
-                    return Reply::text("_Tier tidak ada!_ `.fisht jackpot`");
+                    return Reply::text(crate::common::i18n_tr("plugins.fisht.k7577e4c338"));
                 };
                 if money_of(&f) < *cost {
                     return Reply::text(format!("_Uang kurang! Butuh {}_", format_money(*cost)));
@@ -2639,7 +2670,7 @@ pub fn fisht(ctx: Ctx) -> Reply {
             }
             balasan = txt.trim_end().to_string();
         }
-        _ => return Reply::text("_Command fisht tidak dikenal._"),
+        _ => return Reply::text(crate::common::i18n_tr("plugins.fisht.kb96f5f54e4")),
     }
 
     // --- tulis state (`db.markDirty("users")`) ----

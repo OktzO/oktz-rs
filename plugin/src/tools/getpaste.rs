@@ -23,7 +23,7 @@ pub(crate) fn paste_id(link: &str) -> String {
 }
 
 pub(crate) fn usage(prefix: &str) -> String {
-    USAGE_TMPL.replace("{prefix}", prefix)
+    crate::common::i18n_tr("plugins.getpaste.k8f3fc34a63").replace("{prefix}", prefix)
 }
 
 #[plugin(

@@ -67,10 +67,12 @@ pub fn public(ctx: Ctx) -> Reply {
     if current_mode(&ctx) == "public" {
         return Reply::text(ALREADY);
     }
-    Reply::text(PUBLIC_TEXT).with_mutation(Mutation::SetSetting {
-        key: "botMode".into(),
-        value: Value::String("public".into()),
-    })
+    Reply::text(crate::common::i18n_tr("plugins.public.k841aaa60ae")).with_mutation(
+        Mutation::SetSetting {
+            key: "botMode".into(),
+            value: Value::String("public".into()),
+        },
+    )
 }
 
 #[cfg(test)]

@@ -10,8 +10,9 @@ use serde_json::Value;
 
 /// Kartu pakai saat tidak ada teks.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "🎨 *ᴀɴɪᴍᴀᴛᴇᴅ ᴛᴇxᴛ sᴛɪᴄᴋᴇʀ*\n\n> Masukkan teks untuk sticker\n\n> Contoh: `{prefix}attp Hello World`"
+    crate::common::i18n_tr_fill(
+        "plugins.attp.k98af0c8095",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

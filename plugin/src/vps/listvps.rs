@@ -38,13 +38,37 @@ fn teks_daftar(droplets: &[Value]) -> String {
             .filter(|s| !s.is_empty() && s != "-")
             .unwrap_or_else(|| "-".to_string());
         t.push_str("╭─────────────\n");
-        t.push_str(&format!("┃ {status} *{}*\n", js_str(d.get("name"))));
-        t.push_str(&format!("┃ 🆔 ID: `{}`\n", js_str(d.get("id"))));
-        t.push_str(&format!("┃ 🌐 IP: `{}`\n", ipv4_publik(d)));
-        t.push_str(&format!("┃ 💾 RAM: {} MB\n", js_str(d.get("memory"))));
-        t.push_str(&format!("┃ ⚡ CPU: {} vCPU\n", js_str(d.get("vcpus"))));
-        t.push_str(&format!("┃ 💿 Disk: {} GB\n", js_str(d.get("disk"))));
-        t.push_str(&format!("┃ 📍 Region: {region}\n"));
+        t.push_str(&crate::common::i18n_tr_fill(
+            "plugins.listvps.k437a6f9b72",
+            &[
+                ("p0", &format!("{}", status)),
+                ("p1", &format!("{}", js_str(d.get("name")))),
+            ],
+        ));
+        t.push_str(&crate::common::i18n_tr_fill(
+            "plugins.listvps.k5a2c11223b",
+            &[("p0", &format!("{}", js_str(d.get("id"))))],
+        ));
+        t.push_str(&crate::common::i18n_tr_fill(
+            "plugins.listvps.k4ffc8353ea",
+            &[("p0", &format!("{}", ipv4_publik(d)))],
+        ));
+        t.push_str(&crate::common::i18n_tr_fill(
+            "plugins.listvps.k920992117b",
+            &[("p0", &format!("{}", js_str(d.get("memory"))))],
+        ));
+        t.push_str(&crate::common::i18n_tr_fill(
+            "plugins.listvps.k3b3410c7f2",
+            &[("p0", &format!("{}", js_str(d.get("vcpus"))))],
+        ));
+        t.push_str(&crate::common::i18n_tr_fill(
+            "plugins.listvps.k20a2d2ac2f",
+            &[("p0", &format!("{}", js_str(d.get("disk"))))],
+        ));
+        t.push_str(&crate::common::i18n_tr_fill(
+            "plugins.listvps.kdf66b2b750",
+            &[("p0", &format!("{}", region))],
+        ));
         t.push_str("╰─────────────\n\n");
     }
     t

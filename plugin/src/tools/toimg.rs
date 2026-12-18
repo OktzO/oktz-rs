@@ -11,12 +11,12 @@ use oktz_plugin_api::{Ctx, IncomingKind, MediaOrigin, Reply, plugin};
 fn no_sticker(prefix: &str) -> String {
     // Ctx::default() punya prefix kosong (test); produksi selalu terisi.
     let prefix = if prefix.is_empty() { "." } else { prefix };
-    format!(
-        "❌ *ɢᴀɢᴀʟ*\n\n\
-         > Tidak ada sticker yang terdeteksi!\n\n\
-         *Cara penggunaan:*\n\
-         > 1. Kirim sticker + caption `{prefix}toimg`\n\
-         > 2. Reply sticker dengan `{prefix}toimg`"
+    crate::common::i18n_tr_fill(
+        "plugins.toimg.kb0043895a9",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 
@@ -35,11 +35,7 @@ fn file_korup() -> String {
 }
 
 fn gagal_proses(e: &str) -> String {
-    format!(
-        "❌ *ᴇʀʀᴏʀ*\n\n\
-         > Terjadi kesalahan saat memproses.\n\
-         > _{e}_"
-    )
+    crate::common::i18n_tr_fill("plugins.toimg.k9f85171fbf", &[("p0", &format!("{}", e))])
 }
 
 #[plugin(

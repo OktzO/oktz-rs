@@ -25,10 +25,9 @@ fn falsy(v: Option<&Value>) -> bool {
 
 ///
 fn help(prefix: &str) -> String {
-    format!(
-        "📐 *ᴍᴀᴛʜ ɢᴘᴛ*\n\n\
-         > Masukkan soal matematika\n\n\
-         `Contoh: {prefix}matematika 2+2 berapa?`"
+    crate::common::i18n_tr_fill(
+        "plugins.matematika.k3473174271",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

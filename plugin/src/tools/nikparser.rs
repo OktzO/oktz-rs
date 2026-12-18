@@ -9,10 +9,9 @@ const NEXRAY_BASE: &str = "https://api.nexray.eu.cc/tools/nikparse";
 /// Meta plugin.
 /// Kartu pakai saat NIK kurang dari 16 digit.
 fn kartu_pakai(prefix: &str) -> String {
-    format!(
-        "🪪 *ɴɪᴋ ᴘᴀʀꜱᴇʀ*\n\n- Parse dan validasi NIK KTP 🇮🇩\n\
-         - Masukkan 16 digit angka NIK\n\n`{}nikparser 3517072109020003`",
-        prefix
+    crate::common::i18n_tr_fill(
+        "plugins.nikparser.k56a2f278c4",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 
@@ -173,17 +172,18 @@ fn hasil_teks(data: &Value) -> String {
         .unwrap_or("-")
         .to_string();
 
-    format!(
-        "🪪 *ɴɪᴋ ᴘᴀʀꜱᴇʀ*\n\n\
-         - *NIK* → `{}`\n\
-         - *Valid* → ✅ Valid\n\
-         - *Tanggal Lahir* → {}\n\
-         - *Jenis Kelamin* → {} {}\n\
-         - *Provinsi* → {}\n\
-         - *Kab/Kota* → Kode `{}`\n\
-         - *Kecamatan* → Kode `{}`\n\
-         - *Kode Unik* → `{}`",
-        raw, tanggal, gender_emoji, gender_label, prov, kab, kec, uniq
+    crate::common::i18n_tr_fill(
+        "plugins.nikparser.kc0ba2ca73a",
+        &[
+            ("p0", &format!("{}", raw)),
+            ("p1", &format!("{}", tanggal)),
+            ("p2", &format!("{}", gender_emoji)),
+            ("p3", &format!("{}", gender_label)),
+            ("p4", &format!("{}", prov)),
+            ("p5", &format!("{}", kab)),
+            ("p6", &format!("{}", kec)),
+            ("p7", &format!("{}", uniq)),
+        ],
     )
 }
 

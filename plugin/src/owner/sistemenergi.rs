@@ -34,18 +34,25 @@ pub(crate) fn status_text(ctx: &Ctx, current: bool) -> String {
 }
 
 pub(crate) fn applied(is_enabled: bool) -> String {
-    format!(
-        "✅ *STATUS SISTEM ENERGI BERHASIL DIUBAH*\n\n\
-         Sistem Energi kini telah berhasil di-*{verb}*.\n\n\
-         *Status Terkini:*\n\
-         - Mode: *{mode}*\n\n\
-         _Semua perubahan sudah tersimpan dan akan segera diterapkan pada sistem bot._",
-        verb = if is_enabled { "HIDUPKAN" } else { "MATIKAN" },
-        mode = if is_enabled {
-            "AKTIF 🔋"
-        } else {
-            "NONAKTIF (UNLIMITED) ♾️"
-        }
+    crate::common::i18n_tr_fill(
+        "plugins.sistemenergi.k87d76e0599",
+        &[
+            (
+                "p0",
+                &format!("{}", if is_enabled { "HIDUPKAN" } else { "MATIKAN" }),
+            ),
+            (
+                "p1",
+                &format!(
+                    "{}",
+                    if is_enabled {
+                        "AKTIF 🔋"
+                    } else {
+                        "NONAKTIF (UNLIMITED) ♾️"
+                    }
+                ),
+            ),
+        ],
     )
 }
 

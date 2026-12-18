@@ -37,11 +37,23 @@ fn kota_url(query: &str) -> String {
 }
 
 fn jadwal_url(kota_id: &str, (y, m, d): (i64, u32, u32)) -> String {
-    format!("{BASE_URL}/jadwal/{kota_id}/{y}/{:02}/{:02}", m, d)
+    crate::common::i18n_tr_fill(
+        "plugins.jadwalsholat.kfa3d01c9ba",
+        &[
+            ("p0", &format!("{}", BASE_URL)),
+            ("p1", &format!("{}", kota_id)),
+            ("p2", &format!("{}", y)),
+            ("p3", &format!("{:02}", m)),
+            ("p4", &format!("{:02}", d)),
+        ],
+    )
 }
 
 fn not_found_kota(city: &str) -> String {
-    format!("❌ *ɢᴀɢᴀʟ*\n\n> Kota \"{city}\" tidak ditemukan\n> Coba nama kabupaten/kota lain")
+    crate::common::i18n_tr_fill(
+        "plugins.jadwalsholat.k973ec99fb6",
+        &[("p0", &format!("{}", city))],
+    )
 }
 
 /// Nilai waktu sholat: `j.<waktu> || "-"`.

@@ -55,11 +55,14 @@ pub(crate) const TIDAK_VALID: &str =
 
 /// Pesan sukses.
 pub(crate) fn pesan_diubah(v: &Variant) -> String {
-    format!(
-        "✅ *ALLMENU VARIANT DIUBAH*\n\n\
-         {} *V{} — {}*\n\
-         _{}_",
-        v.emoji, v.id, v.name, v.desc
+    crate::common::i18n_tr_fill(
+        "plugins.setallmenu.k7ec0482c9a",
+        &[
+            ("p0", &format!("{}", v.emoji)),
+            ("p1", &format!("{}", v.id)),
+            ("p2", &format!("{}", v.name)),
+            ("p3", &format!("{}", v.desc)),
+        ],
     )
 }
 
@@ -74,18 +77,12 @@ pub(crate) fn nama_variant(id: i64) -> &'static str {
 
 /// Teks body kartu.
 pub(crate) fn body_teks(current: i64) -> String {
-    format!(
-        "📋📑 *ALLMENU VARIANT*\n\n\
-         Atur tampilan allmenu yang menampilkan seluruh daftar perintah bot dalam satu halaman 📖✨\n\
-         Variant aktif saat ini: *V{current} — {nama}* 🎯\n\n\
-         *PENJELASAN VARIANT:*\n\n\
-         - *V1 Simple Text* 📝 — Daftar perintah ditampilkan sebagai text biasa tanpa gambar atau contextInfo, paling ringan dan cepat dimuat\n\n\
-         - *V2 Image + Context* 🖼️ — Gambar header allmenu + full contextInfo dengan label forwarded newsletter, tampilan standar yang informatif\n\n\
-         - *V3 Document* 📄 — Allmenu dikirim sebagai file document dengan thumbnail kecil dan verified quoted reply, terlihat seperti file resmi\n\n\
-         - *V4 Interactive Button* 🔘 — Pesan interaktif dengan tombol single_select untuk memilih kategori dan quick_reply untuk navigasi, tampilan modern\n\n\
-         - *V5 NativeFlow* ✨ — NativeFlow message dengan limited_time_offer badge dan interactive buttons, tampilan paling premium dan eye-catching\n\n\
-         > Pilih variant allmenu dari tombol di bawah 👇",
-        nama = nama_variant(current)
+    crate::common::i18n_tr_fill(
+        "plugins.setallmenu.ka58942d3f9",
+        &[
+            ("p0", &format!("{}", current)),
+            ("p1", &format!("{}", nama_variant(current))),
+        ],
     )
 }
 
@@ -136,7 +133,7 @@ pub fn setallmenu(ctx: Ctx) -> Reply {
 
     if let Some(key) = variant.as_deref() {
         let Some(selected) = VARIANTS.iter().find(|v| v.key == key) else {
-            return Reply::text(TIDAK_VALID);
+            return Reply::text(crate::common::i18n_tr("plugins.setallmenu.kf6ef388c3a"));
         };
         return Reply::text(pesan_diubah(selected)).with_mutation(Mutation::SetSetting {
             key: SETTING_KEY.to_string(),

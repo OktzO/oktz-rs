@@ -134,8 +134,9 @@ pub(crate) fn plan(
                 return Err(Refusal::Message("❌ Tidak bisa membunuh sesama team!"));
             }
             Ok(Plan {
-                text: format!(
-                    "🐺 *TARGET TERPILIH*\n\nTarget: @{num}\n> Menunggu malam berakhir..."
+                text: crate::common::i18n_tr_fill(
+                    "plugins.wwkill.kdb0f7c9651",
+                    &[("p0", &format!("{}", num))],
                 ),
                 mentions: mention(),
                 kill: Some(target_id),
@@ -144,8 +145,9 @@ pub(crate) fn plan(
             })
         }
         ("wwprotect", "guardian") => Ok(Plan {
-            text: format!(
-                "🛡️ *TARGET DILINDUNGI*\n\nMelindungi: @{num}\n> Menunggu malam berakhir..."
+            text: crate::common::i18n_tr_fill(
+                "plugins.wwkill.k1bb44b4739",
+                &[("p0", &format!("{}", num))],
             ),
             mentions: mention(),
             kill: None,
@@ -157,13 +159,24 @@ pub(crate) fn plan(
                 return Err(Refusal::Template);
             };
             Ok(Plan {
-                text: format!(
-                    "🔮 *HASIL PENGLIHATAN*\n\n@{num} adalah:\n{emoji} *{name}*\n\n> Team: {}",
-                    if team == "wolf" {
-                        "🐺 Wolf"
-                    } else {
-                        "👨‍🌾 Village"
-                    }
+                text: crate::common::i18n_tr_fill(
+                    "plugins.wwkill.k097e675f00",
+                    &[
+                        ("p0", &format!("{}", num)),
+                        ("p1", &format!("{}", emoji)),
+                        ("p2", &format!("{}", name)),
+                        (
+                            "p3",
+                            &format!(
+                                "{}",
+                                if team == "wolf" {
+                                    "🐺 Wolf"
+                                } else {
+                                    "👨‍🌾 Village"
+                                }
+                            ),
+                        ),
+                    ],
                 ),
                 mentions: mention(),
                 kill: None,
@@ -172,13 +185,22 @@ pub(crate) fn plan(
             })
         }
         ("wwsorcerer", "sorcerer") => Ok(Plan {
-            text: format!(
-                "🧙 *HASIL INVESTIGASI*\n\n@{num}\n{}\n\n> Lanjutkan membantu Werewolf!",
-                if target_role == "seer" {
-                    "✅ *adalah SEER!*"
-                } else {
-                    "❌ *bukan Seer*"
-                }
+            text: crate::common::i18n_tr_fill(
+                "plugins.wwkill.kafe7d23889",
+                &[
+                    ("p0", &format!("{}", num)),
+                    (
+                        "p1",
+                        &format!(
+                            "{}",
+                            if target_role == "seer" {
+                                "✅ *adalah SEER!*"
+                            } else {
+                                "❌ *bukan Seer*"
+                            }
+                        ),
+                    ),
+                ],
             ),
             mentions: mention(),
             kill: None,
@@ -186,9 +208,9 @@ pub(crate) fn plan(
             skill_used: true,
         }),
         _ => Ok(Plan {
-            text: format!(
-                "❌ Kamu tidak memiliki kemampuan ini!\n> Role kamu: {}",
-                role_name(my_role)
+            text: crate::common::i18n_tr_fill(
+                "plugins.wwkill.k084d4961d6",
+                &[("p0", &format!("{}", role_name(my_role)))],
             ),
             mentions: Vec::new(),
             kill: None,
@@ -452,7 +474,10 @@ mod tests {
         for cmd in ["wwkill", "wwprotect", "wwsee", "wwsorcerer"] {
             assert_eq!(
                 owned(run(cmd, Some(night_game()), "")),
-                format!("❌ Masukkan nomor target! Contoh: `.{cmd} 2`"),
+                crate::common::i18n_tr_fill(
+                    "plugins.wwkill.k2476286f8b",
+                    &[("p0", &format!("{}", cmd))]
+                ),
                 "cmd {cmd}"
             );
             assert!(

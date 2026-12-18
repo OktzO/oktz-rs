@@ -108,10 +108,19 @@ pub(crate) fn render(name: &str) -> String {
     let quality = pick_by_seed(&DREAM_QUALITIES, seed);
     let message = pick_by_seed(&MESSAGES, seed);
 
-    let mut t = String::from("╭═══❯ *🌙 DREAM WORLD* ❮═══\n");
-    t.push_str(&format!("│ 👤 *Explorer:* {name}\n"));
-    t.push_str(&format!("│ ⭐ *Level:* {level}\n"));
-    t.push_str(&format!("│ 💫 *Quality:* {quality}\n"));
+    let mut t = crate::common::i18n_tr("plugins.mimpi.ked88717d89");
+    t.push_str(&crate::common::i18n_tr_fill(
+        "plugins.mimpi.k051cc0c1db",
+        &[("p0", &format!("{}", name))],
+    ));
+    t.push_str(&crate::common::i18n_tr_fill(
+        "plugins.mimpi.k95e26b981d",
+        &[("p0", &format!("{}", level))],
+    ));
+    t.push_str(&crate::common::i18n_tr_fill(
+        "plugins.mimpi.k291bff371f",
+        &[("p0", &format!("{}", quality))],
+    ));
     for (header, items) in [
         ("🌈 *Elements:*", pick_multi(&ELEMENTS, 3)),
         ("🎪 *Events:*", pick_multi(&EVENTS, 2)),
@@ -123,7 +132,7 @@ pub(crate) fn render(name: &str) -> String {
             t.push_str(&format!("│ ├ {item}\n"));
         }
     }
-    t.push_str("│ 🔮 *Message:*\n");
+    t.push_str(&crate::common::i18n_tr("plugins.mimpi.k9cf1ab0641"));
     t.push_str(&format!("│ {message}\n"));
     t.push_str("╰════════════════════");
     t

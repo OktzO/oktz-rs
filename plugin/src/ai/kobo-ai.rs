@@ -9,14 +9,12 @@ use super::aiassist::{AiFailure, clip, failed, unlimited_ai};
 
 ///
 fn help(prefix: &str) -> String {
-    format!(
-        "🌬️ *Kobo Kanaeru*\n\n\
-         > VTuber Hololive Indonesia Gen 3\n\
-         > Wind Shaman yang cheerfull dan suka prank!\n\n\
-         *PENGGUNAAN:*\n\
-         > *{prefix}kobo-ai <pertanyaan>*\n\n\
-         *CONTOH:*\n\
-         > *{prefix}kobo-ai Kobo lagi apa?*"
+    crate::common::i18n_tr_fill(
+        "plugins.kobo-ai.k94522e9d03",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

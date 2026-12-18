@@ -11,15 +11,15 @@ pub(crate) fn products(ctx: &Ctx) -> &[serde_json::Value] {
 }
 
 pub(crate) fn no_products(prefix: &str) -> String {
-    format!(
-        "📭 *Belum ada produk.*\n\nTambahkan produk terlebih dahulu dengan `{prefix}addproduk` ➕"
+    crate::common::i18n_tr_fill(
+        "plugins.hapusproduk.k1b1088100c",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 
 /// Daftar untuk memilih: nomor, nama, harga, jumlah stok.
 pub(crate) fn render_picker(products: &[serde_json::Value]) -> String {
-    let mut txt =
-        String::from("🗑️ *Pilih Produk yang Dihapus*\n\nKetik `.hapusproduk <nomor>`\n\n");
+    let mut txt = crate::common::i18n_tr("plugins.hapusproduk.k8ea07c2e02");
     for (i, p) in products.iter().enumerate() {
         let type_icon = if is_fisik(p) { "📦" } else { "🔑" };
         let name = p.get("name").and_then(|v| v.as_str()).unwrap_or("");
@@ -45,20 +45,27 @@ pub(crate) fn confirm(p: &serde_json::Value) -> String {
             None => "undefined pcs".to_string(),
         }
     } else {
-        format!(
-            "{} akun",
-            p.get("stockItems")
-                .and_then(|v| v.as_array())
-                .map_or(0, Vec::len)
+        crate::common::i18n_tr_fill(
+            "plugins.hapusproduk.k22e5645c28",
+            &[(
+                "p0",
+                &format!(
+                    "{}",
+                    p.get("stockItems")
+                        .and_then(|v| v.as_array())
+                        .map_or(0, Vec::len)
+                ),
+            )],
         )
     };
-    format!(
-        "🗑️ *PRODUK DIHAPUS*\n\n\
-         {type_icon} Nama: *{name}*\n\
-         💰 Harga: *Rp {}*\n\
-         📊 Stok terhapus: *{stock}*\n\n\
-         ⚠️ _Produk telah dihapus secara permanen dan tidak dapat dikembalikan._",
-        thousands_id(price as f64)
+    crate::common::i18n_tr_fill(
+        "plugins.hapusproduk.k963b52311b",
+        &[
+            ("p0", &format!("{}", type_icon)),
+            ("p1", &format!("{}", name)),
+            ("p2", &format!("{}", thousands_id(price as f64))),
+            ("p3", &format!("{}", stock)),
+        ],
     )
 }
 

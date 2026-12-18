@@ -43,50 +43,41 @@ pub(crate) fn parse_interval(raw: &str) -> Option<(i64, String)> {
 }
 
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "🗂️ *ᴀᴜᴛᴏ ʙᴀᴄᴋᴜᴘ sʏsᴛᴇᴍ*\n\n\
-         > ⚠️ Status (`getBackupStatus()`) tidak di-port: state backup disimpan\n\
-         > di berkas modul, bukan di store yang dibuka `Ctx`.\n\n\
-         *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ:*\n\
-         > `{prefix}autobackup on <interval>`\n\
-         > `{prefix}autobackup off`\n\
-         > `{prefix}autobackup status`\n\
-         > `{prefix}autobackup now`\n\n\
-         *ꜰᴏʀᴍᴀᴛ ɪɴᴛᴇʀᴠᴀʟ:*\n\
-         > • `5m` = 5 menit\n\
-         > • `1h` = 1 jam\n\
-         > • `6h` = 6 jam\n\
-         > • `1d` = 1 hari\n\n\
-         *ᴄᴏɴᴛᴏʜ:*\n\
-         > `{prefix}autobackup on 6h` - backup setiap 6 jam"
+    crate::common::i18n_tr_fill(
+        "plugins.autobackup.k3552331a41",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+            ("p3", &format!("{}", prefix)),
+            ("p4", &format!("{}", prefix)),
+        ],
     )
 }
 
 pub(crate) fn interval_required(prefix: &str) -> String {
-    format!(
-        "⚠️ *ɪɴᴛᴇʀᴠᴀʟ ᴅɪʙᴜᴛᴜʜᴋᴀɴ*\n\n\
-         > `{prefix}autobackup on <interval>`\n\n\
-         *ᴄᴏɴᴛᴏʜ:*\n\
-         > `{prefix}autobackup on 30m` - tiap 30 menit\n\
-         > `{prefix}autobackup on 6h` - tiap 6 jam\n\
-         > `{prefix}autobackup on 1d` - tiap 1 hari"
+    crate::common::i18n_tr_fill(
+        "plugins.autobackup.k86094a447c",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+            ("p3", &format!("{}", prefix)),
+        ],
     )
 }
 
 pub(crate) fn invalid_action(prefix: &str) -> String {
-    format!(
-        "⚠️ *ᴀᴄᴛɪᴏɴ ᴛɪᴅᴀᴋ ᴠᴀʟɪᴅ*\n\n\
-         > Pilih: `on`, `off`, `status`, atau `now`\n\
-         > Contoh: `{prefix}autobackup on 6h`"
+    crate::common::i18n_tr_fill(
+        "plugins.autobackup.ka05ab4e3be",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 
 pub(crate) fn unavailable(action: &str) -> String {
-    format!(
-        "⚠️ *ᴀᴜᴛᴏ ʙᴀᴄᴋᴜᴘ ᴛɪᴅᴀᴋ ᴅɪᴘᴏʀᴛ*\n\n\
-         > Modul `src/lib/auto-backup.js` butuh timer + `sock` yang tidak ada\n\
-         > di `Ctx`, jadi tidak ada backup yang dibuat atau dijadwalkan.\n\
-         > Aksi: `{action}`"
+    crate::common::i18n_tr_fill(
+        "plugins.autobackup.kf53ef1ad4c",
+        &[("p0", &format!("{}", action))],
     )
 }
 
@@ -119,7 +110,7 @@ pub fn autobackup(ctx: Ctx) -> Reply {
         "on" | "enable" | "start" => match ctx.args.get(1) {
             None => Reply::text(interval_required(&ctx.prefix)),
             Some(raw) => match parse_interval(raw) {
-                None => Reply::text(BAD_INTERVAL),
+                None => Reply::text(crate::common::i18n_tr("plugins.autobackup.k7869ed50a8")),
                 Some((_, normalized)) => Reply::text(unavailable(&normalized)),
             },
         },

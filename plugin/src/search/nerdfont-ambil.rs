@@ -13,17 +13,23 @@ use crate::search::nerdfont::{Font, URL, parse_fonts};
 
 /// Guard nama font kosong.
 pub(crate) fn butuh_nama() -> String {
-    "*NERD FONT*\n\n> Masukan nama font yang ingin didownload".to_string()
+    crate::common::i18n_tr("plugins.nerdfont-ambil.k343f0e79bd")
 }
 
 /// Nama tidak ada di daftar.
 pub(crate) fn tidak_ditemukan(query: &str) -> String {
-    format!("❌ Font *{query}* tidak ditemukan")
+    crate::common::i18n_tr_fill(
+        "plugins.nerdfont-ambil.k20a7561a4c",
+        &[("p0", &format!("{}", query))],
+    )
 }
 
 /// Caption dokumen.
 pub(crate) fn caption(prefix: &str) -> String {
-    format!("*Done*\nJika kamu ingin mendownload lagi, ketik {prefix}nerdfont lagi")
+    crate::common::i18n_tr_fill(
+        "plugins.nerdfont-ambil.ke267edd4e5",
+        &[("p0", &format!("{}", prefix))],
+    )
 }
 
 /// `res.find((d) => d?.name.toLowerCase() === query.toLowerCase())` (`:70`) —

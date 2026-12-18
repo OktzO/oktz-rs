@@ -12,38 +12,42 @@ const PLUGINS_DIR: &str = "plugins";
 
 ///
 pub(crate) fn tanpa_quote(nama: &str) -> String {
-    format!(
-        "Halo *{nama}*, sepertinya kamu belum mereply kode plugin barunya.\n\n\
-         Silakan reply kode plugin yang baru dengan perintah:\n\
-         - .ganticode (untuk deteksi otomatis)\n\
-         - .ganticode <nama file> (untuk nama kustom)\n\
-         - .ganticode <nama file> <folder> (untuk kustom nama dan folder)\n\n\
-         Tenang saja, kode yang lama akan otomatis dibackup sebelum diganti."
+    crate::common::i18n_tr_fill(
+        "plugins.ganticode.k4f1411a0ff",
+        &[("p0", &format!("{}", nama))],
     )
 }
 
 ///
 pub(crate) fn terlalu_pendek(nama: &str) -> String {
-    format!("Maaf *{nama}*, proses gagal karena kode terlalu pendek atau tidak valid.")
+    crate::common::i18n_tr_fill(
+        "plugins.ganticode.k207f9e9132",
+        &[("p0", &format!("{}", nama))],
+    )
 }
 
 ///
 pub(crate) fn bukan_format_valid(nama: &str) -> String {
-    format!(
-        "Maaf *{nama}*, proses gagal karena kode bukan format plugin yang valid. Pastikan ada export dan config di dalamnya."
+    crate::common::i18n_tr_fill(
+        "plugins.ganticode.k51c18c0c0a",
+        &[("p0", &format!("{}", nama))],
     )
 }
 
 ///
 pub(crate) fn nama_tidak_terdeteksi(nama: &str) -> String {
-    format!(
-        "Maaf *{nama}*, aku tidak bisa mendeteksi nama pluginnya. Silakan gunakan perintah dengan format .ganticode <nama file>."
+    crate::common::i18n_tr_fill(
+        "plugins.ganticode.kb82fb3bf87",
+        &[("p0", &format!("{}", nama))],
     )
 }
 
 ///
 pub(crate) fn nama_file_tidak_valid(nama: &str) -> String {
-    format!("Maaf *{nama}*, proses gagal karena nama file tidak valid.")
+    crate::common::i18n_tr_fill(
+        "plugins.ganticode.k2f23837fa4",
+        &[("p0", &format!("{}", nama))],
+    )
 }
 
 /// Pesan selesai.
@@ -59,22 +63,29 @@ pub(crate) fn sukses(
     } else {
         "ditambahkan"
     };
-    let mut out = format!(
-        "Proses selesai! Kode plugin berhasil {status}.\n\n\
-         - File: {file}.js\n\
-         - Folder: {folder}\n\
-         - Ukuran: {ukuran} bytes\n"
+    let mut out = crate::common::i18n_tr_fill(
+        "plugins.ganticode.kffc3cd8b06",
+        &[
+            ("p0", &format!("{}", status)),
+            ("p1", &format!("{}", file)),
+            ("p2", &format!("{}", folder)),
+            ("p3", &format!("{}", ukuran)),
+        ],
     );
     if let Some(lama) = ukuran_lama {
-        out.push_str(&format!("- Ukuran Lama: {lama} bytes\n"));
-    }
-    out.push_str("- Status Reload: Pending\n\n");
-    if let Some(backup) = backup_relatif {
-        out.push_str(&format!(
-            "File lama sudah dibackup dengan aman di lokasi berikut:\n{backup}\n\n"
+        out.push_str(&crate::common::i18n_tr_fill(
+            "plugins.ganticode.k17a5af2e2d",
+            &[("p0", &format!("{}", lama))],
         ));
     }
-    out.push_str("Plugin sudah aktif dan siap digunakan, silakan dicoba ya!");
+    out.push_str(&crate::common::i18n_tr("plugins.ganticode.k8541c0e09d"));
+    if let Some(backup) = backup_relatif {
+        out.push_str(&crate::common::i18n_tr_fill(
+            "plugins.ganticode.k1d614e9b01",
+            &[("p0", &format!("{}", backup))],
+        ));
+    }
+    out.push_str(&crate::common::i18n_tr("plugins.ganticode.k670be98a2d"));
     out
 }
 

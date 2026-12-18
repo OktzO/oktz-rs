@@ -14,10 +14,9 @@ fn promote_target(ctx: &Ctx) -> Option<String> {
 
 ///
 fn no_target(prefix: &str) -> String {
-    format!(
-        "❌ *ᴛᴀʀɢᴇᴛ ᴛɪᴅᴀᴋ ᴅɪᴛᴇᴍᴜᴋᴀɴ*\n\n\
-         > Reply pesan user atau mention!\n\
-         > Contoh: `{prefix}promote @user`"
+    crate::common::i18n_tr_fill(
+        "plugins.promote.k3307034cb5",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

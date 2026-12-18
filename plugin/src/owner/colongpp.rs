@@ -10,20 +10,20 @@ const PP_SIZE: u32 = 640;
 
 /// Teks bantuan.
 pub(crate) fn tanpa_target(prefix: &str) -> String {
-    format!(
-        "🕵️ *ᴄᴏʟᴏɴɢ ᴘᴘ*\n\n\
-         > Reply pesan seseorang untuk mencuri PP-nya\n\n\
-         *ᴄᴀʀᴀ:*\n\
-         > Reply pesan target → `{prefix}colongpp`"
+    crate::common::i18n_tr_fill(
+        "plugins.colongpp.k11abd079a3",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 
 /// Pesan sukses.
 pub(crate) fn sukses(target_number: &str, sumber: &str) -> String {
-    format!(
-        "✅ *ᴘᴘ ʙᴇʀʜᴀsɪʟ ᴅɪᴄᴏʟᴏɴɢ!*\n\n\
-         > 🎯 Target: @{target_number}\n\
-         > 📸 Sumber: {sumber}"
+    crate::common::i18n_tr_fill(
+        "plugins.colongpp.k31bbdc7e90",
+        &[
+            ("p0", &format!("{}", target_number)),
+            ("p1", &format!("{}", sumber)),
+        ],
     )
 }
 

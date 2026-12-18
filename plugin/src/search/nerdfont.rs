@@ -29,7 +29,13 @@ pub(crate) fn baris(font: &Font, prefix: &str) -> (String, String, String, Strin
         format!("Font {}", font.name),
         font.info.clone(),
         format!("Version: {}", font.version),
-        format!("{prefix}nerdfont-ambil {}", font.name),
+        crate::common::i18n_tr_fill(
+            "plugins.nerdfont.ka9d47f4d19",
+            &[
+                ("p0", &format!("{}", prefix)),
+                ("p1", &format!("{}", font.name)),
+            ],
+        ),
     )
 }
 

@@ -10,14 +10,20 @@ use oktz_plugin_api::{Ctx, Reply, plugin};
 
 /// Kartu pakai saat input kosong.
 pub(crate) fn help(prefix: &str, command: &str) -> String {
-    format!("⚠️ Harap masukkan teks!\nContoh: `{prefix}{command} aku | JELEK | banget`")
+    crate::common::i18n_tr_fill(
+        "plugins.sroast.k48e11500f4",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", command)),
+        ],
+    )
 }
 
 /// `Keterbatasan:` Implementasi canvas asli (createCanvas, wrapText, drawText,
 /// encode PNG, GlobalFonts.register dari catbox.moe) tidak tersedia
 // registry Rust. Fungsi ini adalah placeholder yang selalu gagal.
 fn buat_stiker_roast(_t1: &str, _t2: &str, _t3: &str) -> Result<Vec<u8>, String> {
-    Err("canvas API tidak tersedia di registry plugin".to_string())
+    Err(crate::common::i18n_tr("plugins.sroast.k39f5a258bf"))
 }
 
 #[plugin(

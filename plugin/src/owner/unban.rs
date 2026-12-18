@@ -72,13 +72,12 @@ pub(crate) fn matches(entry: &Value, target: &str) -> bool {
 }
 
 pub(crate) fn detail(target: &str, remaining: usize) -> String {
-    format!(
-        "✅ *ᴜsᴇʀ ᴅɪᴜɴʃᴀɴ*\n\n\
-         ╭┈┈⬡「 📋 *ᴅᴇᴛᴀɪʟ* 」\n\
-         ┃ 📱 ɴᴏᴍᴏʀ: `{target}`\n\
-         ┃ ✅ sᴛᴀᴛᴜs: `Unbanned`\n\
-         ┃ 📊 ᴛᴏᴛᴀʟ: `{remaining}` ᴜsᴇʀ\n\
-         ╰┈┈┈┈┈┈┈┈⬡"
+    crate::common::i18n_tr_fill(
+        "plugins.unban.k1dfb4eb0df",
+        &[
+            ("p0", &format!("{}", target)),
+            ("p1", &format!("{}", remaining)),
+        ],
     )
 }
 

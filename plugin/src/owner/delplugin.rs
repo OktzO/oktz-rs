@@ -12,12 +12,9 @@ use oktz_plugin_api::{Ctx, Reply, plugin};
 /// Teks bantuan — prefiks `.` di sini ditulis keras
 /// versi awal, bukan `m.prefix`.
 fn bantuan(push_name: &str) -> String {
-    format!(
-        "Halo *{push_name}*, sepertinya kamu lupa memasukkan nama plugin yang ingin dihapus.\n\n\
-         Silakan gunakan format perintah berikut:\n\
-         - .delplugin <nama plugin>\n\n\
-         Contoh penggunaan:\n\
-         - .delplugin bliblidl"
+    crate::common::i18n_tr_fill(
+        "plugins.delplugin.k2d37a42820",
+        &[("p0", &format!("{}", push_name))],
     )
 }
 

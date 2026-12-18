@@ -16,19 +16,23 @@ const MIN_OPUS: usize = 10_000;
 
 /// Kartu pakai.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "🎵 *PLAY SALURAN*\n\n`{prefix}playch <judul lagu>`\n`{prefix}playch --idch <id_saluran> <judul lagu>`"
+    crate::common::i18n_tr_fill(
+        "plugins.playch.k83ec816986",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 
 /// Saluran belum diatur.
 pub(crate) fn tanpa_saluran() -> String {
-    "❌ Saluran belum diatur. Gunakan `--idch <id>` atau atur di config.js".to_string()
+    crate::common::i18n_tr("plugins.playch.k7fd8214921")
 }
 
 /// Video tidak ditemukan.
 pub(crate) fn video_tidak_ditemukan() -> String {
-    "❌ Video tidak ditemukan".to_string()
+    crate::common::i18n_tr("plugins.playch.kcc46c4d2e5")
 }
 
 /// Teks informasi.
@@ -38,26 +42,44 @@ pub(crate) fn info(
     ch_id: &str,
     deskripsi_potong: Option<(String, bool)>,
 ) -> String {
-    let mut info = String::from("🎵 *NOW PLAYING (SALURAN)*\n\n");
-    info.push_str(&format!("📌 *Judul:* {}\n\n", video.title));
-    info.push_str("*DETAIL*\n");
-    info.push_str(&format!("👤 Channel: *{kanal}*\n"));
-    info.push_str(&format!("⏱️ Durasi: *{}*\n", video.timestamp));
-    info.push_str(&format!(
-        "👀 Views: *{}*\n",
-        ytsearch::format_views(video.views)
+    let mut info = crate::common::i18n_tr("plugins.playch.kc16a52da28");
+    info.push_str(&crate::common::i18n_tr_fill(
+        "plugins.playch.k6570c8460b",
+        &[("p0", &format!("{}", video.title))],
     ));
-    info.push_str(&format!("📅 Upload: *{}*\n", video.ago));
-    info.push_str(&format!("🆔 ID: `{}`\n\n", video.video_id));
+    info.push_str("*DETAIL*\n");
+    info.push_str(&crate::common::i18n_tr_fill(
+        "plugins.playch.k7fe3072ba9",
+        &[("p0", &format!("{}", kanal))],
+    ));
+    info.push_str(&crate::common::i18n_tr_fill(
+        "plugins.playch.k2c0ed62b2c",
+        &[("p0", &format!("{}", video.timestamp))],
+    ));
+    info.push_str(&crate::common::i18n_tr_fill(
+        "plugins.playch.k1ff1dae127",
+        &[("p0", &format!("{}", ytsearch::format_views(video.views)))],
+    ));
+    info.push_str(&crate::common::i18n_tr_fill(
+        "plugins.playch.k135a300641",
+        &[("p0", &format!("{}", video.ago))],
+    ));
+    info.push_str(&crate::common::i18n_tr_fill(
+        "plugins.playch.kc222ae6254",
+        &[("p0", &format!("{}", video.video_id))],
+    ));
     if let Some((desc, dipotong)) = deskripsi_potong {
         info.push_str(&format!(
             "*Deskripsi:*\n_{desc}{}_\n\n",
             if dipotong { "..." } else { "" }
         ));
     }
-    info.push_str(&format!("📡 Saluran: `{ch_id}`\n"));
+    info.push_str(&crate::common::i18n_tr_fill(
+        "plugins.playch.kb07d212687",
+        &[("p0", &format!("{}", ch_id))],
+    ));
     info.push_str(&format!("🔗 {}\n\n", video.url));
-    info.push_str("_⏳ mengirim audio ke saluran, harap tunggu..._");
+    info.push_str(&crate::common::i18n_tr("plugins.playch.k3cb1286a47"));
     info
 }
 

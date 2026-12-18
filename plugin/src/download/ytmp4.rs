@@ -183,9 +183,10 @@ fn fallback(ctx: &Ctx, kanonik: &str, resolusi: Option<u32>) -> Result<(String, 
 
 fn kaption(resolusi: Option<u32>, target: Option<u32>) -> String {
     match resolusi {
-        Some(tinggi) if target.is_some_and(|t| tinggi < t) => {
-            format!("YouTube · {tinggi}p (target tidak tersedia)")
-        }
+        Some(tinggi) if target.is_some_and(|t| tinggi < t) => crate::common::i18n_tr_fill(
+            "plugins.ytmp4.k0d50dbd250",
+            &[("p0", &format!("{}", tinggi))],
+        ),
         Some(tinggi) => format!("YouTube · {tinggi}p"),
         None => "YouTube".to_string(),
     }
@@ -210,7 +211,7 @@ fn unduh_bytes(ctx: &Ctx, url: &str) -> Result<Vec<u8>, ()> {
 
 fn unduh_ke_berkas(url: &str, ext: &str) -> Result<String, String> {
     if oktz_plugin_api::ffmpeg::jalur_ffmpeg().is_none() {
-        return Err("FFmpeg tidak ditemukan.".to_string());
+        return Err(crate::common::i18n_tr("plugins.ytmp4.k8ea10b1fe9"));
     }
     bersihkan_temp();
     let _ = std::fs::create_dir_all("temp");
@@ -264,7 +265,7 @@ fn balas_fallback(ctx: &Ctx, kanonik: &str, target: Option<u32>) -> Result<Reply
 
 fn unduh_lewat_ytdlp(url: &str, target: Option<u32>) -> Result<String, String> {
     let biner = crate::nsfw::ytdlp::jalur_ytdlp()
-        .ok_or_else(|| "yt-dlp tidak tersedia (bin/yt-dlp)".to_string())?;
+        .ok_or_else(|| crate::common::i18n_tr("plugins.ytmp4.ka99aafb62a"))?;
     bersihkan_temp();
     let _ = std::fs::create_dir_all("temp");
     let nama = format!(
@@ -272,7 +273,8 @@ fn unduh_lewat_ytdlp(url: &str, target: Option<u32>) -> Result<String, String> {
         crate::common::now_ms(),
         URUTAN.fetch_add(1, Ordering::Relaxed)
     );
-    let pola = format!("temp/{nama}.%(ext)s");
+    let pola =
+        crate::common::i18n_tr_fill("plugins.ytmp4.k97ad9169ac", &[("p0", &format!("{}", nama))]);
     let tinggi = target.unwrap_or(2160);
     let format = format!("best[height<={tinggi}][ext=mp4]/best[height<={tinggi}]/worst");
     let argumen: Vec<String> = vec![
@@ -302,7 +304,7 @@ fn unduh_lewat_ytdlp(url: &str, target: Option<u32>) -> Result<String, String> {
         .flatten()
         .find(|e| e.file_name().to_string_lossy().starts_with(&nama))
         .map(|e| e.path().to_string_lossy().into_owned())
-        .ok_or_else(|| "yt-dlp tidak menghasilkan berkas".to_string())
+        .ok_or_else(|| crate::common::i18n_tr("plugins.ytmp4.k22e4cad8a1"))
 }
 
 fn target_dari(text: &str) -> Result<(Option<u32>, String), ()> {
@@ -355,7 +357,7 @@ fn bersihkan_temp() {
 
 fn mux_ke_berkas(video: &str, audio: &str, ext: &str) -> Result<String, String> {
     if oktz_plugin_api::ffmpeg::jalur_ffmpeg().is_none() {
-        return Err("FFmpeg tidak ditemukan.".to_string());
+        return Err(crate::common::i18n_tr("plugins.ytmp4.k8ea10b1fe9"));
     }
     bersihkan_temp();
     let _ = std::fs::create_dir_all("temp");
@@ -394,7 +396,7 @@ fn proses(ctx: &Ctx, target: Option<u32>, url: &str, mux: Muxer) -> Result<Reply
 
     if let Some(muxed) = pilihan.muxed {
         if muxed.content_length.is_some_and(|n| n > BATAS_MEDIA) {
-            return Err("Video melebihi batas 100 MiB.".to_string());
+            return Err(crate::common::i18n_tr("plugins.ytmp4.k557314a706"));
         }
         return balas_url(
             ctx,

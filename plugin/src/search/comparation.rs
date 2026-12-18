@@ -38,13 +38,9 @@ pub(crate) fn help() -> String {
         .map(|t| format!("> - {t}"))
         .collect::<Vec<_>>()
         .join("\n");
-    format!(
-        "📊 *ADVANCE COMPARATION*\n\n\
-         Gunakan perintah berikut untuk membandingkan perangkat:\n\
-         > *.bandingkan-device <tipe> <query>*\n\n\
-         *Tipe yang tersedia:*\n\
-         {types}\n\n\
-         *Contoh:* .bandingkan-device phone samsung s24"
+    crate::common::i18n_tr_fill(
+        "plugins.advance-comparation.kc238623b41",
+        &[("p0", &format!("{}", types))],
     )
 }
 
@@ -54,7 +50,10 @@ pub(crate) const NO_QUERY: &str =
 
 /// Tidak ada hasil.
 pub(crate) fn not_found(query: &str) -> String {
-    format!("Perangkat \"{query}\" tidak ditemukan.")
+    crate::common::i18n_tr_fill(
+        "plugins.advance-comparation.k34d9d9692b",
+        &[("p0", &format!("{}", query))],
+    )
 }
 
 /// `${value}` di versi awal — `undefined` untuk field yang hilang, `null`
@@ -92,8 +91,13 @@ pub(crate) fn items_of(res: &Value) -> Option<Vec<Value>> {
 /// `Math.min(resData.data.length, 10)` + daftar berlabel.
 pub(crate) fn render_list(query: &str, items: &[Value]) -> String {
     let max = items.len().min(10);
-    let mut txt = format!("📊 *PENCARIAN DEVICE 1: {}*\n\n", query.to_uppercase());
-    txt.push_str("Silahkan Pilih yang lebih spesifik:\n\n");
+    let mut txt = crate::common::i18n_tr_fill(
+        "plugins.advance-comparation.kf960204bc4",
+        &[("p0", &format!("{}", query.to_uppercase()))],
+    );
+    txt.push_str(&crate::common::i18n_tr(
+        "plugins.advance-comparation.kc21b733f4e",
+    ));
     for (i, item) in items.iter().take(max).enumerate() {
         txt.push_str(&format!("*{}.* {}\n", i + 1, interp(item.get("label"))));
     }
@@ -158,7 +162,9 @@ pub fn advance_comparation(ctx: Ctx) -> Reply {
     };
 
     if query.trim().is_empty() {
-        return Reply::text(NO_QUERY);
+        return Reply::text(crate::common::i18n_tr(
+            "plugins.advance-comparation.k5e4ebafa42",
+        ));
     }
 
     let Some(resp) = ctx.http.get(&search_url(&query, &device_type)).ok() else {

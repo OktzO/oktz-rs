@@ -22,32 +22,31 @@ pub(crate) const ENDPOINT: &str = "https://movieku.rest/wp-admin/admin-ajax.php"
 
 /// Kartu pakai.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "🎬 *MOVIEKU*\n\n\
-         Fitur ini membantu kamu mencari informasi lengkap tentang film dari database Movieku, termasuk sinopsis, detail film, dan link download dalam berbagai kualitas resolusi\n\n\
-         *Cara pakai:*\n\
-         > `{prefix}movieku <judul film>`\n\n\
-         *Contoh:*\n\
-         > `{prefix}movieku avengers`\n\
-         > `{prefix}movieku one piece`\n\n\
-         _Hasil pencarian akan menampilkan film yang paling relevan dengan judul yang kamu cari_"
+    crate::common::i18n_tr_fill(
+        "plugins.movieku.kb8999af188",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 
 /// Tidak ada hasil.
 pub(crate) fn tidak_ditemukan(query: &str) -> String {
-    format!(
-        "❌ Film dengan kata kunci *{query}* tidak ditemukan, coba gunakan judul yang lebih spesifik ya"
+    crate::common::i18n_tr_fill(
+        "plugins.movieku.k50f2666cc5",
+        &[("p0", &format!("{}", query))],
     )
 }
 
 /// Blok "HASIL LAINNYA". Maksimal 10 judul dari indeks 1.
 #[allow(dead_code)]
 pub(crate) fn hasil_lainnya(movies: &[Value]) -> String {
-    let mut list = String::from("🎬 *HASIL LAINNYA*\n\n");
-    list.push_str(&format!(
-        "Ditemukan *{}* film yang cocok dengan pencarianmu, berikut daftar lengkapnya:\n\n",
-        movies.len()
+    let mut list = crate::common::i18n_tr("plugins.movieku.k4002fee6d9");
+    list.push_str(&crate::common::i18n_tr_fill(
+        "plugins.movieku.k24abde9efb",
+        &[("p0", &format!("{}", movies.len()))],
     ));
     // `for (let i = 1; i < maxShow; i++)` — maxShow = min(len, 10), dan i mulai
     // dari 1, jadi film PERTAMA tidak pernah ikut (sudah jadi kartu utama).
@@ -61,7 +60,10 @@ pub(crate) fn hasil_lainnya(movies: &[Value]) -> String {
         ));
     }
     if movies.len() > 10 {
-        list.push_str(&format!("_...dan {} film lainnya_", movies.len() - 10));
+        list.push_str(&crate::common::i18n_tr_fill(
+            "plugins.movieku.k1df4a08bf4",
+            &[("p0", &format!("{}", movies.len() - 10))],
+        ));
     }
     list.trim().to_string()
 }
@@ -353,7 +355,7 @@ pub(crate) fn format_downloads(downloads: &[(String, Vec<(String, String)>)]) ->
     if downloads.is_empty() {
         return String::new();
     }
-    let mut txt = String::from("\n🔽 *LINK DOWNLOAD*\n\n");
+    let mut txt = crate::common::i18n_tr("plugins.movieku.k498a355f58");
     for q in ["1080p", "720p", "480p", "360p"] {
         let Some((_, links)) = downloads.iter().find(|(k, _)| k == q) else {
             continue;
@@ -385,7 +387,10 @@ pub(crate) fn format_movie(detail: &Detail, movie: &Value, query: &str) -> Strin
     } else {
         detail.title.clone()
     };
-    let mut txt = format!("🎬 *{judul}*\n\n");
+    let mut txt = crate::common::i18n_tr_fill(
+        "plugins.movieku.ke8fe9f0431",
+        &[("p0", &format!("{}", judul))],
+    );
     if !detail.synopsis.is_empty() {
         let chars: Vec<char> = detail.synopsis.chars().collect();
         let synopsis = if chars.len() > 500 {
@@ -393,9 +398,12 @@ pub(crate) fn format_movie(detail: &Detail, movie: &Value, query: &str) -> Strin
         } else {
             detail.synopsis.clone()
         };
-        txt.push_str(&format!("📝 *Sinopsis:*\n{synopsis}\n\n"));
+        txt.push_str(&crate::common::i18n_tr_fill(
+            "plugins.movieku.kc1b6024c8f",
+            &[("p0", &format!("{}", synopsis))],
+        ));
     }
-    txt.push_str("📋 *DETAIL FILM*\n\n");
+    txt.push_str(&crate::common::i18n_tr("plugins.movieku.k5db3545c9b"));
     let baris: [(&str, &String); 9] = [
         ("🎭 Genre: ", &detail.genre),
         ("📅 Rilis: ", &detail.release),
@@ -413,7 +421,10 @@ pub(crate) fn format_movie(detail: &Detail, movie: &Value, query: &str) -> Strin
         }
     }
     if !detail.stream.is_empty() {
-        txt.push_str(&format!("\n▶️ *Streaming:* {}\n", detail.stream));
+        txt.push_str(&crate::common::i18n_tr_fill(
+            "plugins.movieku.k3dbc13fed7",
+            &[("p0", &format!("{}", detail.stream))],
+        ));
     }
     txt.push_str(&format_downloads(&detail.downloads));
     txt.push_str(&format!("🔗 {}", interp(movie.get("post_link"))));

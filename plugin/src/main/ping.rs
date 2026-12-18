@@ -424,42 +424,35 @@ fn caption(ping_ms: u128, bot_uptime: u64, data: &str) -> String {
     let l2 = format!("{:.2}", load[1]);
     let l3 = format!("{:.2}", load[2]);
 
-    format!(
-        "🏓 *PONG!* ({ping_ms}ms)\n\n\
-         Berikut adalah detail spesifikasi dan performa server secara lengkap:\n\n\
-         🖥️ *INFORMASI SISTEM*\n\
-         > ◦ *OS:* {os_type} ({os_rel})\n\
-         > ◦ *Platform:* {platform}\n\
-         > ◦ *Hostname:* {host}\n\
-         > ◦ *NodeJS:* {node}\n\
-         > ◦ *Engine V8:* {v8}\n\n\
-         💻 *INFORMASI CPU*\n\
-         > ◦ *Model:* {model}\n\
-         > ◦ *Cores:* {cores} Core(s)\n\
-         > ◦ *Speed:* {speed} MHz\n\
-         > ◦ *Load Avg:* {l1} (1m), {l2} (5m), {l3} (15m)\n\n\
-         🧠 *PENGGUNAAN MEMORI*\n\
-         > ◦ *Total RAM:* {total_ram}\n\
-         > ◦ *Dipakai:* {used_ram} ({mem_pct:.1}%)\n\
-         > ◦ *Sisa Bebas:* {free_ram}\n\n\
-         📦 *MEMORI NODEJS*\n\
-         > ◦ *RSS:* {rss}\n\
-         > ◦ *Heap Total:* {heap_total}\n\
-         > ◦ *Heap Used:* {heap_used}\n\
-         > ◦ *External:* {external}\n\n\
-         ⏱️ *WAKTU AKTIF (UPTIME)*\n\
-         > ◦ *Uptime Server:* {up_os}\n\
-         > ◦ *Uptime Bot:* {up_bot}\n\n\
-         Sistem berjalan stabil dan menyelesaikan kalkulasi dalam waktu eksekusi *{ping_ms}ms*\n{data}",
-        model = cpu_model.trim(),
-        total_ram = fmt_size(total_mem),
-        used_ram = fmt_size(used_mem),
-        free_ram = fmt_size(free_mem),
-        rss = fmt_size(rss),
-        heap_total = fmt_size(heap_total),
-        heap_used = fmt_size(heap_used),
-        external = fmt_size(external),
-        data = data
+    crate::common::i18n_tr_fill(
+        "plugins.ping.kabe040b7b8",
+        &[
+            ("p0", &format!("{}", ping_ms)),
+            ("p1", &format!("{}", os_type)),
+            ("p2", &format!("{}", os_rel)),
+            ("p3", &format!("{}", platform)),
+            ("p4", &format!("{}", host)),
+            ("p5", &format!("{}", node)),
+            ("p6", &format!("{}", v8)),
+            ("p7", &format!("{}", cpu_model.trim())),
+            ("p8", &format!("{}", cores)),
+            ("p9", &format!("{}", speed)),
+            ("p10", &format!("{}", l1)),
+            ("p11", &format!("{}", l2)),
+            ("p12", &format!("{}", l3)),
+            ("p13", &format!("{}", fmt_size(total_mem))),
+            ("p14", &format!("{}", fmt_size(used_mem))),
+            ("p15", &format!("{:.1}", mem_pct)),
+            ("p16", &format!("{}", fmt_size(free_mem))),
+            ("p17", &format!("{}", fmt_size(rss))),
+            ("p18", &format!("{}", fmt_size(heap_total))),
+            ("p19", &format!("{}", fmt_size(heap_used))),
+            ("p20", &format!("{}", fmt_size(external))),
+            ("p21", &format!("{}", up_os)),
+            ("p22", &format!("{}", up_bot)),
+            ("p23", &format!("{}", ping_ms)),
+            ("p24", &format!("{}", data)),
+        ],
     )
 }
 

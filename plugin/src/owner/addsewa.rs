@@ -201,13 +201,10 @@ fn resolve_grup(ctx: &Ctx, input: &str) -> Option<(String, String, Option<String
 /// Balikin `(joined, alasan)`.
 fn try_join(ctx: &Ctx, invite_code: Option<&String>) -> (bool, String) {
     let Some(kode) = invite_code else {
-        return (
-            false,
-            "Tidak ada invite code, tambahkan bot secara manual".to_string(),
-        );
+        return (false, crate::common::i18n_tr("plugins.addsewa.kf48a4f6196"));
     };
     match ctx.sock().terima_undangan(kode) {
-        Ok(_) => (true, "Bot berhasil join grup".to_string()),
+        Ok(_) => (true, crate::common::i18n_tr("plugins.addsewa.k6b883274d1")),
         Err(e) => (false, e.pesan),
     }
 }

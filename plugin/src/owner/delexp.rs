@@ -31,12 +31,13 @@ fn numeric_arg(ctx: &Ctx) -> Option<i64> {
 }
 
 fn help(prefix: &str) -> String {
-    format!(
-        "⭐ *ᴅᴇʟ ᴇxᴘ*\n\n\
-         > `.{p}delexp <jumlah>` - dari diri sendiri\n\
-         > `.{p}delexp <jumlah> @user` - dari user\n\n\
-         `Contoh: {p}delexp 5000`",
-        p = prefix
+    crate::common::i18n_tr_fill(
+        "plugins.delexp.k4af90072ef",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 
@@ -67,15 +68,13 @@ fn stored_exp(ctx: &Ctx, jid: &str) -> Option<i64> {
 }
 
 fn detail(target: &str, amount: i64, new_exp: i64) -> String {
-    format!(
-        "✅ *ᴇxᴘ ᴅɪᴋᴜʀᴀɴɢɪ*\n\n\
-         ╭┈┈⬡「 📋 *ᴅᴇᴛᴀɪʟ* 」\n\
-         ┃ 👤 ᴜsᴇʀ: @{target}\n\
-         ┃ ➖ ᴋᴜʀᴀɴɢ: *-{amount}*\n\
-         ┃ ⭐ sɪsᴀ: *{left}*\n\
-         ╰┈┈⬡",
-        amount = format_exp(amount),
-        left = format_exp(new_exp)
+    crate::common::i18n_tr_fill(
+        "plugins.delexp.k3e22d0856b",
+        &[
+            ("p0", &format!("{}", target)),
+            ("p1", &format!("{}", format_exp(amount))),
+            ("p2", &format!("{}", format_exp(new_exp))),
+        ],
     )
 }
 

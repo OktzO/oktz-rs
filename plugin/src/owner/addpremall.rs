@@ -14,15 +14,15 @@ fn report(
     premium_total: usize,
     subject: &str,
 ) -> String {
-    format!(
-        "💎 *ᴀᴅᴅ ᴘʀᴇᴍɪᴜᴍ ᴀʟʟ*\n\n\
-         ╭┈┈⬡「 📋 *ʜᴀsɪʟ* 」\n\
-         ┃ 👥 ᴛᴏᴛᴀʟ ᴍᴇᴍʙᴇʀ: `{total}`\n\
-         ┃ ✅ ᴅɪᴛᴀᴍʙᴀʜᴋᴀɴ: `{added}`\n\
-         ┃ ⏭️ sᴜᴅᴀʜ ᴘʀᴇᴍɪᴜᴍ: `{already}`\n\
-         ┃ 💎 ᴛᴏᴛᴀʟ ᴘʀᴇᴍɪᴜᴍ: `{premium_total}`\n\
-         ╰┈┈⬡\n\n\
-         > Grup: {subject}"
+    crate::common::i18n_tr_fill(
+        "plugins.addpremall.kcfc22e41bd",
+        &[
+            ("p0", &format!("{}", total)),
+            ("p1", &format!("{}", added)),
+            ("p2", &format!("{}", already)),
+            ("p3", &format!("{}", premium_total)),
+            ("p4", &format!("{}", subject)),
+        ],
     )
 }
 

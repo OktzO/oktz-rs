@@ -59,7 +59,7 @@ pub fn antiremove(ctx: Ctx) -> Reply {
     match action.as_str() {
         "on" => write(ON, "on").with_reaction("✅"),
         "off" => write(OFF, "off").with_reaction("❌"),
-        _ => Reply::text(BAD_ACTION),
+        _ => Reply::text(crate::common::i18n_tr("plugins.antiremove.kdaae641a87")),
     }
 }
 

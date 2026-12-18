@@ -16,21 +16,16 @@ pub(crate) fn is_self_group(ctx: &Ctx) -> bool {
 }
 
 pub(crate) fn already_self(prefix: &str) -> String {
-    format!(
-        "ℹ️ *ɢʀᴜᴘ ɪɴɪ sᴜᴅᴀʜ ᴍᴏᴅᴇ sᴇʟꜰ*\n\n\
-         > Bot hanya merespon owner & bot sendiri\n\n\
-         _Gunakan {prefix}publicthisgc untuk membuka akses_"
+    crate::common::i18n_tr_fill(
+        "plugins.selfthisgc.kd76dc990cc",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 
 pub(crate) fn applied(prefix: &str) -> String {
-    format!(
-        "🔒 *ᴍᴏᴅᴇ sᴇʟꜰ ᴀᴋᴛɪꜰ*\n\n\
-         > Bot di grup ini sekarang hanya merespon:\n\
-         > • Owner bot\n\
-         > • Bot sendiri (fromMe)\n\n\
-         📋 *Grup lain tidak terpengaruh*\n\n\
-         _Gunakan {prefix}publicthisgc untuk membuka akses_"
+    crate::common::i18n_tr_fill(
+        "plugins.selfthisgc.kc1ab06c46f",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

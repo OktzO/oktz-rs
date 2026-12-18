@@ -19,38 +19,31 @@ fn amount_of(raw: Option<&String>, balance: i64) -> Option<i64> {
 
 fn bank_reply(action: &str, amount: i64, balance: i64, bank: i64) -> Reply {
     if action == "deposit" {
-        Reply::text(format!(
-            "Makasih kak udah nabung di Bank RPG! 🏦💖\n\n\
-             ✅ Deposit berhasil: *Rp {}*\n\
-             💳 Saldo Tabungan: *Rp {}*\n\n\
-             Uangnya kita simpen dengan aman ya! 🔒✨",
-            thousands_id(amount as f64),
-            thousands_id(bank as f64)
+        Reply::text(crate::common::i18n_tr_fill(
+            "plugins.bank.kb8e17bca1d",
+            &[
+                ("p0", &format!("{}", thousands_id(amount as f64))),
+                ("p1", &format!("{}", thousands_id(bank as f64))),
+            ],
         ))
     } else {
-        Reply::text(format!(
-            "Uangnya berhasil ditarik ya kak! 🏧💸\n\n\
-             ✅ Penarikan: *Rp {}*\n\
-             💰 Uang Cash: *Rp {}*\n\n\
-             Jangan boros-boros pakainya ya! 🛍️✨",
-            thousands_id(amount as f64),
-            thousands_id(balance as f64)
+        Reply::text(crate::common::i18n_tr_fill(
+            "plugins.bank.kd5377ac696",
+            &[
+                ("p0", &format!("{}", thousands_id(amount as f64))),
+                ("p1", &format!("{}", thousands_id(balance as f64))),
+            ],
         ))
     }
 }
 
 fn info(balance: i64, bank: i64) -> String {
-    format!(
-        "Halo kak! Selamat datang di Bank RPG! 🏦✨\n\
-         Mau ngecek saldo atau ada keperluan lain nih?\n\n\
-         💰 Uang Dompet: *Rp {}*\n\
-         💳 Saldo Tabungan: *Rp {}*\n\n\
-         *Layanan Bank:* 💁‍♀️\n\
-         Nabung: `.bank deposit <jumlah>`\n\
-         Tarik tunai: `.bank withdraw <jumlah>`\n\n\
-         *(Pake kata 'all' kalau mau nabung/narik semuanya sekaligus!)* 🚀",
-        thousands_id(balance as f64),
-        thousands_id(bank as f64)
+    crate::common::i18n_tr_fill(
+        "plugins.bank.kcb07a8192d",
+        &[
+            ("p0", &format!("{}", thousands_id(balance as f64))),
+            ("p1", &format!("{}", thousands_id(bank as f64))),
+        ],
     )
 }
 

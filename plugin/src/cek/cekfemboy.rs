@@ -34,9 +34,15 @@ pub(crate) const ARGUMEN_GIF_KE_MP4: [&str; 21] = [
 /// kedua cabang. Spasi sebelum `\n\n` di cabang orang lain ikut versi awal.
 fn balasan(nomor: &str, is_self: bool, hasil: &str) -> String {
     if is_self {
-        format!("Hai @{nomor}\n\n{hasil}")
+        crate::common::i18n_tr_fill(
+            "plugins.cekfemboy.k5ff8965e1f",
+            &[("p0", &format!("{}", nomor)), ("p1", &format!("{}", hasil))],
+        )
     } else {
-        format!("Kamu ingin ngecek tingkat kefemboyan @{nomor} yak? \n\n{hasil}")
+        crate::common::i18n_tr_fill(
+            "plugins.cekfemboy.k43fe4a3057",
+            &[("p0", &format!("{}", nomor)), ("p1", &format!("{}", hasil))],
+        )
     }
 }
 
@@ -79,7 +85,7 @@ pub fn cekfemboy(ctx: Ctx) -> Reply {
         let input = ctx.text.trim();
         if input.is_empty() {
             // `m.pushName` tidak ada di `Ctx`; `|| "Kamu"` yang tersisa.
-            "Kamu".to_string()
+            crate::common::i18n_tr("plugins.cekfemboy.k9b054fd948")
         } else {
             input.to_string()
         }

@@ -8,15 +8,16 @@ use crate::primbon::artinama::{display, payload};
 const ENDPOINT: &str = "https://api.siputzx.my.id/api/primbon/cek_potensi_penyakit";
 
 fn render(tgl: &str, bln: &str, thn: &str, r: &Value) -> String {
-    format!(
-        "🏥 *ᴘᴏᴛᴇɴsɪ ᴘᴇɴʏᴀᴋɪᴛ*\n\n\
-         > Tanggal: *{tgl}-{bln}-{thn}*\n\n\
-         📊 *ᴇʟᴇᴍᴇɴ:*\n{}\n\n\
-         ⚠️ *ᴘᴏᴛᴇɴsɪ:*\n{}\n\n\
-         > _{}_",
-        display(r.get("sektor")),
-        display(r.get("elemen")),
-        display(r.get("catatan")),
+    crate::common::i18n_tr_fill(
+        "plugins.potensipenyakit.kbdf6a99976",
+        &[
+            ("p0", &format!("{}", tgl)),
+            ("p1", &format!("{}", bln)),
+            ("p2", &format!("{}", thn)),
+            ("p3", &format!("{}", display(r.get("sektor")))),
+            ("p4", &format!("{}", display(r.get("elemen")))),
+            ("p5", &format!("{}", display(r.get("catatan")))),
+        ],
     )
 }
 

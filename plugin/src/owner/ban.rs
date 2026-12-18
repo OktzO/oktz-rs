@@ -8,10 +8,7 @@
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
 fn bad_input(prefix: &str) -> String {
-    format!(
-        "🚫 *ʙᴀɴ ᴅsᴇʀ*\n\n> Masukkan nomor atau tag user\n\n`Contoh: {p}ban 6281234567890`",
-        p = prefix
-    )
+    crate::common::i18n_tr_fill("plugins.ban.ka50c57aa3e", &[("p0", &format!("{}", prefix))])
 }
 
 /// `m.quoted` → `mentionedJid[0]` → `args[0]`; lalu `lidToJid` kalau berakhiran
@@ -64,13 +61,12 @@ fn already_banned(list: &[serde_json::Value], target: &str) -> bool {
 }
 
 fn banned_detail(number: &str, total: usize) -> String {
-    format!(
-        "🚫 *ᴜsᴇʀ ᴅɪʙᴀɴɴᴇᴅ*\n\n\
-         ╭┈┈⬡「 📋 *ᴅᴇᴛᴀɪʟ* 」\n\
-         ┃ 📱 ɴᴏᴍᴏʀ: `{number}`\n\
-         ┃ 🚫 sᴛᴀᴛᴜs: `Banned`\n\
-         ┃ 📊 ᴛᴏᴛᴀʟ: `{total}` ᴜsᴇʀ\n\
-         ╰┈┈⬡"
+    crate::common::i18n_tr_fill(
+        "plugins.ban.k6de37ffd16",
+        &[
+            ("p0", &format!("{}", number)),
+            ("p1", &format!("{}", total)),
+        ],
     )
 }
 

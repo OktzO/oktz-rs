@@ -53,7 +53,10 @@ fn jadwal_bold(existing: Option<&Value>) -> String {
                 .map(|j| format!("*{j}* WIB"))
                 .collect::<Vec<_>>()
                 .join(", ");
-            format!("⏰ *Jadwal:* {body}")
+            crate::common::i18n_tr_fill(
+                "plugins.notiftidur.kec1336b8f1",
+                &[("p0", &format!("{}", body))],
+            )
         }
         None => String::new(),
     }
@@ -71,12 +74,21 @@ fn jadwal_inline(existing: &Value) -> String {
 
 /// Balasan `on`/`edit`: judul baris jadwal berbeda antara keduanya.
 fn jadwal_block(head: &str, heading: &str, jadwal: &[String], daily_note: bool) -> String {
-    let mut out = format!("{head}\n\n⏰ *{heading}*\n");
+    let mut out = crate::common::i18n_tr_fill(
+        "plugins.notiftidur.kcbb407d9a7",
+        &[
+            ("p0", &format!("{}", head)),
+            ("p1", &format!("{}", heading)),
+        ],
+    );
     for j in jadwal {
-        out.push_str(&format!("> 🕐 *{j}* WIB\n"));
+        out.push_str(&crate::common::i18n_tr_fill(
+            "plugins.notiftidur.kdd749a7501",
+            &[("p0", &format!("{}", j))],
+        ));
     }
     if daily_note {
-        out.push_str("\n> 💡 _Notifikasi akan dikirim ke chat ini setiap hari_");
+        out.push_str(&crate::common::i18n_tr("plugins.notiftidur.kdf44d93ee0"));
     }
     out
 }

@@ -15,63 +15,71 @@ const DENIED: &str = "🚫 *Akses Ditolak*\n\n\
      Silakan chat bot secara langsung 📱";
 
 fn no_products(prefix: &str) -> String {
-    format!("📭 *Belum ada produk.*\n\nTambahkan produk terlebih dahulu: `{prefix}addproduk` ➕")
+    crate::common::i18n_tr_fill(
+        "plugins.addstok.ka88c98ffe3",
+        &[("p0", &format!("{}", prefix))],
+    )
 }
 
 fn help(prefix: &str) -> String {
     let p = prefix;
-    format!(
-        "📦 *TAMBAH STOK*\n\n\
-         🔑 *Produk Digital* — Tambah data akun/key:\n\
-         `{p}addstok <nomor_produk>|<detail>`\n\n\
-         📄 *Import dari file .txt:*\n\
-         `{p}addstok <nomor_produk>` (reply file .txt)\n\n\
-         📦 *Produk Fisik* — Tambah jumlah stok:\n\
-         `{p}addstok <nomor_produk> <jumlah>`\n\n\
-         📝 *Contoh digital:*\n\
-         `{p}addstok 1|Email: user@mail.com;;Password: pass123`\n\n\
-         📝 *Contoh fisik:*\n\
-         `{p}addstok 2 8` — Tambah 8 pcs untuk produk #2\n\n\
-         • Gunakan `;;` untuk baris baru dalam detail 🔑\n\
-         • Setiap baris di file .txt = 1 stok item 📄\n\
-         • Maksimal 1.000 item per import 📊\n\n\
-         _Data stok digital bersifat rahasia 🔒 dan hanya dikirim ke pembeli setelah pembayaran dikonfirmasi_"
+    crate::common::i18n_tr_fill(
+        "plugins.addstok.k241e031e98",
+        &[
+            ("p0", &format!("{}", p)),
+            ("p1", &format!("{}", p)),
+            ("p2", &format!("{}", p)),
+            ("p3", &format!("{}", p)),
+            ("p4", &format!("{}", p)),
+        ],
     )
 }
 
 fn bad_product(prefix: &str) -> String {
-    format!("❌ *Nomor produk tidak valid.*\n\nLihat daftar produk: `{prefix}liststok` 📋")
+    crate::common::i18n_tr_fill(
+        "plugins.addstok.k7c1be61a89",
+        &[("p0", &format!("{}", prefix))],
+    )
 }
 
 fn physical_hint(prefix: &str, product_no: i64, name: &str, stock: &str) -> String {
-    format!(
-        "📦 *TAMBAH STOK FISIK*\n\n\
-         Produk *{name}* bertipe **Fisik** 📦\n\n\
-         Format: `{prefix}addstok {product_no} <jumlah>`\n\n\
-         📝 *Contoh:*\n\
-         `{prefix}addstok {product_no} 8` — Tambah 8 pcs\n\n\
-         Stok saat ini: *{stock}*"
+    crate::common::i18n_tr_fill(
+        "plugins.addstok.kd62bfb6dc1",
+        &[
+            ("p0", &format!("{}", name)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", product_no)),
+            ("p3", &format!("{}", prefix)),
+            ("p4", &format!("{}", product_no)),
+            ("p5", &format!("{}", stock)),
+        ],
     )
 }
 
 /// `product.stock === -1 ? '♾️ Unlimited': stock + ' pcs'` — `stock` sudah
 /// berupa string siap tampil.
 fn physical_added(prefix: &str, product_no: i64, name: &str, added: i64, total: i64) -> String {
-    format!(
-        "📦 *STOK FISIK DITAMBAHKAN*\n\n\
-         🏷️ Produk: *{name}*\n\
-         ➕ Ditambahkan: *{added} pcs*\n\
-         📊 Total stok: *{total} pcs*\n\n\
-         _Tambah lagi: `{prefix}addstok {product_no} <jumlah>`_"
+    crate::common::i18n_tr_fill(
+        "plugins.addstok.kb2e23406ca",
+        &[
+            ("p0", &format!("{}", name)),
+            ("p1", &format!("{}", added)),
+            ("p2", &format!("{}", total)),
+            ("p3", &format!("{}", prefix)),
+            ("p4", &format!("{}", product_no)),
+        ],
     )
 }
 
 fn digital_added(prefix: &str, product_no: i64, name: &str, total: usize) -> String {
-    format!(
-        "✅ *STOK DITAMBAHKAN*\n\n\
-         🏷️ Produk: *{name}*\n\
-         🔑 Total stok saat ini: *{total}* akun\n\n\
-         _Tambah lagi: `{prefix}addstok {product_no}|<detail>`_"
+    crate::common::i18n_tr_fill(
+        "plugins.addstok.kab0d0364a4",
+        &[
+            ("p0", &format!("{}", name)),
+            ("p1", &format!("{}", total)),
+            ("p2", &format!("{}", prefix)),
+            ("p3", &format!("{}", product_no)),
+        ],
     )
 }
 
@@ -85,7 +93,7 @@ fn bumped_stock(p: &serde_json::Value, add: i64) -> i64 {
 fn stock_text(p: &serde_json::Value) -> String {
     let stock = p.get("stock").and_then(|v| v.as_i64()).unwrap_or(0);
     if stock == -1 {
-        "♾️ Unlimited".to_string()
+        crate::common::i18n_tr("plugins.addstok.k292a2fd26a")
     } else {
         format!("{stock} pcs")
     }
@@ -144,7 +152,7 @@ fn add_physical(ctx: &Ctx, idx: usize, add: i64) -> Reply {
 pub fn addstok(ctx: Ctx) -> Reply {
     // `m.isGroup` diperiksa PALING DULU, sebelum store dibaca.
     if ctx.is_group {
-        return Reply::text(DENIED);
+        return Reply::text(crate::common::i18n_tr("plugins.addstok.kbd03865acc"));
     }
 
     let products = ctx.setting_list("storeProducts");

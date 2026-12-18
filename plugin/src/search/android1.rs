@@ -48,19 +48,21 @@ pub(crate) fn api_url(text: &str) -> String {
 
 /// Kartu penggunaan saat `m.text` kosong.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "📱 *ᴀɴᴅʀᴏɪᴅ1 sᴇᴀʀᴄʜ*\n\n\
-         ╭┈┈⬡「 📋 *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ* 」\n\
-         ┃ 🔍 `{prefix}android1 <query>` - Cari APK\n\
-         ╰┈┈⬡\n\n\
-         > Contoh:\n\
-         `{prefix}android1 Subway Surfer`"
+    crate::common::i18n_tr_fill(
+        "plugins.android1.k678828bb05",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 
 /// Tidak ada hasil.
 pub(crate) fn not_found(text: &str) -> String {
-    format!("❌ Tidak ditemukan hasil untuk: `{text}`")
+    crate::common::i18n_tr_fill(
+        "plugins.android1.ke930228a4c",
+        &[("p0", &format!("{}", text))],
+    )
 }
 
 #[cfg(test)]

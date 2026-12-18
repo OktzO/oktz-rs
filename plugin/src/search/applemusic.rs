@@ -14,15 +14,20 @@ use serde_json::Value;
 pub(crate) const ENDPOINT: &str = "https://api.nexray.eu.cc/search/applemusic";
 
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*\n\n> `{p}applemusic <query>`\n\n\
-         > Contoh:\n> `{p}applemusic Best Friend`",
-        p = prefix
+    crate::common::i18n_tr_fill(
+        "plugins.applemusic.k2ca6b16c02",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 
 pub(crate) fn not_found(query: &str) -> String {
-    format!("❌ Tidak ditemukan hasil untuk: {query}")
+    crate::common::i18n_tr_fill(
+        "plugins.applemusic.kd16c2c9bbe",
+        &[("p0", &format!("{}", query))],
+    )
 }
 
 #[cfg(test)]

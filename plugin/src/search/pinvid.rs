@@ -20,16 +20,18 @@ pub(crate) const FIREFLY_APIKEY: &str = "default";
 
 /// Kartu pakai.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "📌 *ᴘɪɴᴛᴇʀᴇsᴛ ᴠɪᴅᴇᴏ sᴇᴀʀᴄʜ*\n\n\
-         > Masukkan query pencarian\n\n\
-         `{prefix}pinvid anime`"
+    crate::common::i18n_tr_fill(
+        "plugins.pinvid.kaedc3938d5",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 
 /// Endpoint mati atau `data` kosong.
 pub(crate) fn tidak_ditemukan(query: &str) -> String {
-    format!("❌ Tidak ditemukan video untuk: {query}")
+    crate::common::i18n_tr_fill(
+        "plugins.pinvid.k9717e0006b",
+        &[("p0", &format!("{}", query))],
+    )
 }
 
 /// Tidak ada satu pun video yang berhasil diproses.

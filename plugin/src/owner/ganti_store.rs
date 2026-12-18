@@ -9,8 +9,9 @@ use oktz_plugin_api::{Ctx, IncomingKind, Reply, plugin};
 
 /// Kartu pakai / penolakan bukan gambar.
 pub(crate) fn pakai(file: &str, _prefix: &str) -> String {
-    format!(
-        "🖼️ *ɢᴀɴᴛɪ sᴛᴏʀᴇ.ᴊᴘɢ*\n\n> Kirim/reply gambar untuk mengganti\n> File: assets/image/{file}"
+    crate::common::i18n_tr_fill(
+        "plugins.ganti-store.jpg.kc4da94ad12",
+        &[("p0", &format!("{}", file))],
     )
 }
 

@@ -9,14 +9,12 @@ use super::aiassist::{AiFailure, clip, failed, unlimited_ai};
 
 ///
 fn help(prefix: &str) -> String {
-    format!(
-        "👓 *Waguri-san*\n\n\
-         > Gadis pemalu dari \"The Girl I Like Forgot Her Glasses\"\n\
-         > Manis, perhatian, dan sering salah tingkah~\n\n\
-         *PENGGUNAAN:*\n\
-         > *{prefix}waguri-ai <pertanyaan>*\n\n\
-         *CONTOH:*\n\
-         > *{prefix}waguri-ai Waguri-san, halo!*"
+    crate::common::i18n_tr_fill(
+        "plugins.waguri-ai.k6de069db3f",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

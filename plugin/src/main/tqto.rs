@@ -33,9 +33,12 @@ pub(crate) fn credit_lines() -> Vec<String> {
     is_private = false
 )]
 pub fn tqto(_ctx: Ctx) -> Reply {
-    Reply::text(format!(
-        "🍟 *Berikut ini adalah orang orang yang sudah berkontribusi di bot {BOT_NAME}*\n        \n{}\n}}",
-        credit_lines().join("\n")
+    Reply::text(crate::common::i18n_tr_fill(
+        "plugins.tqto.k47f0be2df4",
+        &[
+            ("p0", &format!("{}", BOT_NAME)),
+            ("p1", &format!("{}", credit_lines().join("\n"))),
+        ],
     ))
 }
 

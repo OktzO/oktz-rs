@@ -17,17 +17,21 @@ const KUNCI: &str = "developer:";
 
 /// Bantuan saat nama kosong.
 pub(crate) fn bantuan(prefix: &str, developer_saat_ini: &str) -> String {
-    format!(
-        "👨‍💻 *ɢᴀɴᴛɪ ɴᴀᴍᴀ ᴅᴇᴠᴇʟᴏᴘᴇʀ*\n\n\
-         > Nama saat ini: *{developer_saat_ini}*\n\n\
-         *Penggunaan:*\n\
-         `{prefix}ganti-namadev <nama baru>`"
+    crate::common::i18n_tr_fill(
+        "plugins.ganti-namadev.k525bf7c344",
+        &[
+            ("p0", &format!("{}", developer_saat_ini)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 
 /// Sukses.
 pub(crate) fn sukses(nama_baru: &str) -> String {
-    format!("✅ *ʙᴇʀʜᴀsɪʟ*\n\n> Nama developer diganti ke: *{nama_baru}*")
+    crate::common::i18n_tr_fill(
+        "plugins.ganti-namadev.k3f34447e62",
+        &[("p0", &format!("{}", nama_baru))],
+    )
 }
 
 /// Ganti nilai di dalam `developer: '...'` / `developer: "..."` (pertama

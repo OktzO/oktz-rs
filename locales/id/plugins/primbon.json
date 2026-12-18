@@ -16,5 +16,10 @@
   "plugins.sifatusahabisnis.kf7e524dc37": "💼 *sɪꜰᴀᴛ ᴜsᴀʜᴀ/ʙɪsɴɪs*\n\n> Format: tgl bln thn\n\n`Contoh: {p0}sifatusahabisnis 1 1 2000`",
   "plugins.tafsirmimpi.k3ebec68557": "❌ *ɢᴀɢᴀʟ*\n\n> Tidak ditemukan tafsir untuk: {p0}",
   "plugins.tafsirmimpi.k2847e05550": "🌙 *ᴛᴀꜰsɪʀ ᴍɪᴍᴘɪ*\n\n> Masukkan kata kunci mimpi\n\n`Contoh: {p0}tafsirmimpi bertemu`",
-  "plugins.zodiak.kc77c309cdd": "❌ *ɢᴀɢᴀʟ*\n\n> Gagal mendapatkan ramalan"
+  "plugins.zodiak.kc77c309cdd": "❌ *ɢᴀɢᴀʟ*\n\n> Gagal mendapatkan ramalan",
+  "plugins.nomerhoki.k81309fecfe": "🍀 *ɴᴏᴍᴏʀ ʜᴏᴋɪ*\n\n> Nomor: *{p0}*\n\n📊 *ᴀɴɢᴋᴀ ʙᴀɢᴜᴀ:* {p1}%\n\n✅ *ᴇɴᴇʀɢɪ ᴘᴏꜱɪᴛɪꜰ:* {p2}%\n├ Kekayaan: {p3}\n├ Kesehatan: {p4}\n├ Cinta: {p5}\n└ Kestabilan: {p6}\n\n❌ *ᴇɴᴇʀɢɪ ɴᴇɢᴀᴛɪꜰ:* {p7}%\n├ Perselisihan: {p8}\n├ Kehilangan: {p9}\n├ Malapetaka: {p10}\n└ Kehancuran: {p11}\n\n> Status: {p12}",
+  "plugins.potensipenyakit.kbdf6a99976": "🏥 *ᴘᴏᴛᴇɴsɪ ᴘᴇɴʏᴀᴋɪᴛ*\n\n> Tanggal: *{p0}-{p1}-{p2}*\n\n📊 *ᴇʟᴇᴍᴇɴ:*\n{p3}\n\n⚠️ *ᴘᴏᴛᴇɴsɪ:*\n{p4}\n\n> _{p5}_",
+  "plugins.sifatusahabisnis.k5ab0ff5c0f": "💼 *sɪꜰᴀᴛ ᴜsᴀʜᴀ/ʙɪsɴɪs*\n\n> Lahir: *{p0}*\n\n📊 *ᴀɴᴀʟɪsᴀ:*\n{p1}\n\n> _{p2}_",
+  "plugins.tafsirmimpi.kb878df0a47": "_...dan {p0} hasil lainnya_",
+  "plugins.tafsirmimpi.k65806f29ee": "🌙 *ᴛᴀꜰsɪʀ ᴍɪᴍᴘɪ*\n\n> Kata kunci: *{p0}*\n> Ditemukan: *{p1} hasil*\n\n"
 }

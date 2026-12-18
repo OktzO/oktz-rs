@@ -9,7 +9,7 @@ use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 
 /// Kartu pakai saat bukan gambar.
 pub(crate) fn pakai() -> String {
-    "❌ *ɢᴀᴍʙᴀʀ ᴅɪʙᴜᴛᴜʜᴋᴀɴ*\n\n> Reply atau kirim gambar dengan caption .removebg".to_string()
+    crate::common::i18n_tr("plugins.removebg.k637a9645f3")
 }
 
 fn is_image(ctx: &Ctx) -> bool {

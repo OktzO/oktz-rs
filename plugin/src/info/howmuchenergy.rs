@@ -5,8 +5,10 @@ use serde_json::Value;
 
 use crate::common::render_probe;
 
+#[cfg(test)]
 pub(crate) const HELP: &str = "🔍 *PENGECEKAN ENERGI FITUR*\n\nSistem untuk mengetahui berapa besar potongan energi yang dibutuhkan untuk menggunakan satu atau banyak fitur sekaligus.\n\n*PENGGUNAAN:*\n- *.howmuchenergy <nama_fitur1> <nama_fitur2> ...*\n\n*CONTOH PENGGUNAAN:*\n- *.howmuchenergy hd jpm*\n\n*PENJELASAN:*\nMasukkan perintah beserta satu atau banyak nama fitur yang ingin kamu cek. Pisahkan dengan spasi.";
 
+#[cfg(test)]
 pub(crate) const HEADER: &str = "🔋 *DETAIL ENERGI FITUR*\n\n";
 
 #[plugin(
@@ -23,11 +25,12 @@ pub(crate) const HEADER: &str = "🔋 *DETAIL ENERGI FITUR*\n\n";
 )]
 pub fn howmuchenergy(ctx: Ctx) -> Reply {
     if ctx.args.is_empty() {
-        return Reply::text(HELP);
+        return Reply::text(crate::common::i18n_tr("plugins.howmuchenergy.help"));
     }
     // `db.setting('capenergi') || {}` — key-nya nama plugin, bukan alias.
     let overrides = ctx.setting("capenergi").and_then(Value::as_object);
-    let body = render_probe(&ctx, HEADER, &ctx.args, |name| {
+    let header = crate::common::i18n_tr("plugins.howmuchenergy.header");
+    let body = render_probe(&ctx, &header, &ctx.args, |name| {
         let cost = overrides
             .and_then(|m| m.get(name))
             .and_then(Value::as_i64)

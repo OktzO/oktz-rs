@@ -3,9 +3,9 @@
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "📌 *ᴘɪɴ ᴄʜᴀᴛ*\n\n> `.pinchat 628xxx` — Pin chat\n> `.pinchat` (di private chat) — Pin chat ini\n> `.pinchat buka 628xxx` — Unpin chat\n\n`{prefix}pinchat <nomor/reply> atau .pinchat buka <nomor>`",
-        prefix = prefix
+    crate::common::i18n_tr_fill(
+        "plugins.pinchat.ke1a1e1cf48",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

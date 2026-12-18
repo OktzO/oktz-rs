@@ -129,21 +129,31 @@ fn render_competition(group: &Value) -> (String, Vec<String>) {
         let red_a = red_cards(m, "teamA");
         let red_b = red_cards(m, "teamB");
         let red_a = if red_a > 0 {
-            format!(" 🟥{red_a}")
+            crate::common::i18n_tr_fill(
+                "plugins.livescore.kcc4d3cc4f7",
+                &[("p0", &format!("{}", red_a))],
+            )
         } else {
             String::new()
         };
         let red_b = if red_b > 0 {
-            format!(" 🟥{red_b}")
+            crate::common::i18n_tr_fill(
+                "plugins.livescore.kcc4d3cc4f7",
+                &[("p0", &format!("{}", red_b))],
+            )
         } else {
             String::new()
         };
-        let mut line = format!(
-            "▪️ {}{red_a} *[ {} - {} ]* {}{red_b}\n",
-            interp(team_a),
-            score_side(m, "teamA"),
-            score_side(m, "teamB"),
-            interp(team_b),
+        let mut line = crate::common::i18n_tr_fill(
+            "plugins.livescore.ke996b2eb18",
+            &[
+                ("p0", &format!("{}", interp(team_a))),
+                ("p1", &format!("{}", red_a)),
+                ("p2", &format!("{}", score_side(m, "teamA"))),
+                ("p3", &format!("{}", score_side(m, "teamB"))),
+                ("p4", &format!("{}", interp(team_b))),
+                ("p5", &format!("{}", red_b)),
+            ],
         );
         let periode = period(m);
         line.push_str(&format!(
@@ -151,7 +161,10 @@ fn render_competition(group: &Value) -> (String, Vec<String>) {
             status_indo(m.get("status"))
         ));
         if !periode.is_empty() {
-            line.push_str(&format!(" | ⏱️ _{periode}_"));
+            line.push_str(&crate::common::i18n_tr_fill(
+                "plugins.livescore.k8e283daad7",
+                &[("p0", &format!("{}", periode))],
+            ));
         }
         line.push('\n');
         lines.push(line);
@@ -161,7 +174,7 @@ fn render_competition(group: &Value) -> (String, Vec<String>) {
 
 /// Caption untuk `liveScores` yang sudah lolos `extract`.
 pub(crate) fn render(live_scores: &[Value]) -> String {
-    let mut caption = String::from("⚽ *LIVE SCORE BOLA HARI INI* ⚽\n\n");
+    let mut caption = crate::common::i18n_tr("plugins.livescore.k35528b1c56");
     let mut count = 0usize;
     for group in live_scores {
         if count >= 15 {
@@ -213,9 +226,9 @@ pub fn livescore(ctx: Ctx) -> Reply {
 }
 
 fn failed(message: &str) -> Reply {
-    Reply::text(format!(
-        "❌ *GAGAL MENGAMBIL SKOR*\n\n\
-         Maaf, sistem gagal mengambil data live score saat ini. Error: _{message}_"
+    Reply::text(crate::common::i18n_tr_fill(
+        "plugins.livescore.kd9df7f9b6a",
+        &[("p0", &format!("{}", message))],
     ))
     .with_reaction("❌")
 }

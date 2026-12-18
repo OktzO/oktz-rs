@@ -12,12 +12,21 @@ use crate::tools::phisingataubukan::encode_uri_component;
 
 /// Pesan tanpa negara.
 pub(crate) fn help(prefix: &str, command: &str) -> String {
-    format!("🌍 Harap masukkan nama negara!\nContoh: `{prefix}{command} indonesia`")
+    crate::common::i18n_tr_fill(
+        "plugins.countrystalk.ka4daba0707",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", command)),
+        ],
+    )
 }
 
 /// Data tidak ditemukan.
 pub(crate) fn not_found(text: &str) -> String {
-    format!("Maaf, data negara untuk \"{text}\" tidak ditemukan.")
+    crate::common::i18n_tr_fill(
+        "plugins.countrystalk.kfb2ed349fe",
+        &[("p0", &format!("{}", text))],
+    )
 }
 
 /// Endpoint + query `q`.
@@ -113,24 +122,44 @@ pub(crate) fn caption(c: &Value, nama_mentah: &str) -> String {
     let languages = gabung_objek(&c["languages"], |x| js_str(&x["name"]));
     let timezones = gabung(&c["timezones"]);
 
-    let mut txt = format!("🌍 *INFORMASI NEGARA: {}* 🌍\n\n", name.to_uppercase());
-    txt.push_str(&format!("🏢 *Ibukota:* {capitals}\n"));
-    txt.push_str(&format!(
-        "📜 *Nama Resmi:* {}\n",
-        or_dash(&c["names"]["official"])
+    let mut txt = crate::common::i18n_tr_fill(
+        "plugins.countrystalk.k9fcd46a5bb",
+        &[("p0", &format!("{}", name.to_uppercase()))],
+    );
+    txt.push_str(&crate::common::i18n_tr_fill(
+        "plugins.countrystalk.kce7bbae0fc",
+        &[("p0", &format!("{}", capitals))],
     ));
-    txt.push_str(&format!(
-        "🗺️ *Wilayah:* {} ({})\n",
-        or_dash(&c["region"]),
-        or_dash(&c["subregion"])
+    txt.push_str(&crate::common::i18n_tr_fill(
+        "plugins.countrystalk.k87ae0dccb4",
+        &[("p0", &format!("{}", or_dash(&c["names"]["official"])))],
     ));
-    txt.push_str(&format!("🗣️ *Bahasa Resmi:* {languages}\n"));
-    txt.push_str(&format!("👥 *Populasi:* {population} jiwa\n"));
-    txt.push_str(&format!("💰 *Mata Uang:* {currencies}\n"));
-    txt.push_str(&format!("🕰️ *Zona Waktu:* {timezones}\n"));
-    txt.push_str(&format!(
-        "🚗 *Posisi Mengemudi:* {}\n",
-        or_dash(&c["cars"]["driving_side"])
+    txt.push_str(&crate::common::i18n_tr_fill(
+        "plugins.countrystalk.kf102154059",
+        &[
+            ("p0", &format!("{}", or_dash(&c["region"]))),
+            ("p1", &format!("{}", or_dash(&c["subregion"]))),
+        ],
+    ));
+    txt.push_str(&crate::common::i18n_tr_fill(
+        "plugins.countrystalk.k712c79817c",
+        &[("p0", &format!("{}", languages))],
+    ));
+    txt.push_str(&crate::common::i18n_tr_fill(
+        "plugins.countrystalk.ka1518f152e",
+        &[("p0", &format!("{}", population))],
+    ));
+    txt.push_str(&crate::common::i18n_tr_fill(
+        "plugins.countrystalk.kf411df9e39",
+        &[("p0", &format!("{}", currencies))],
+    ));
+    txt.push_str(&crate::common::i18n_tr_fill(
+        "plugins.countrystalk.kc65d6831e2",
+        &[("p0", &format!("{}", timezones))],
+    ));
+    txt.push_str(&crate::common::i18n_tr_fill(
+        "plugins.countrystalk.k2bd9d569e0",
+        &[("p0", &format!("{}", or_dash(&c["cars"]["driving_side"])))],
     ));
     // `c.flag?.emoji` — hanya ditambahkan kalau ada.
     if crate::common::js_truthy_value(&c["flag"]["emoji"]) {

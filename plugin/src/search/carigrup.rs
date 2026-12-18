@@ -24,8 +24,9 @@ pub(crate) fn api_url(text: &str) -> String {
 
 /// Kartu saat keyword kosong.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "🔍 *ᴄᴀʀɪ ɢʀᴜᴘ ᴡᴀ*\n\n> Masukkan keyword pencarian\n\n`Contoh: {prefix}carigrup gb isian`"
+    crate::common::i18n_tr_fill(
+        "plugins.carigrup.k6a374d78a4",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 
@@ -34,7 +35,10 @@ pub(crate) const NO_APIKEY: &str = "❌ API key cuki belum dikonfigurasi (APIKEY
 
 /// Tidak ada grup.
 pub(crate) fn not_found(text: &str) -> String {
-    format!("❌ Tidak ditemukan grup untuk keyword *{text}*")
+    crate::common::i18n_tr_fill(
+        "plugins.carigrup.ka7c02f348a",
+        &[("p0", &format!("{}", text))],
+    )
 }
 
 /// `${value}` di versi awal — `undefined` untuk field yang hilang, `null`
@@ -89,10 +93,13 @@ pub(crate) fn found_groups(data: &Value) -> Option<(&Value, &[Value])> {
 /// Hasil pencarian.
 pub(crate) fn format_result(head: &Value, groups: &[Value]) -> String {
     let mut result = String::from("🔍 *ᴄᴀʀɪ ɢʀᴜᴘ ᴡᴀ*\n\n");
-    result.push_str(&format!("📌 Keyword: *{}*\n", interp(head.get("query"))));
-    result.push_str(&format!(
-        "📊 Total: *{}* grup ditemukan\n",
-        interp(head.get("total"))
+    result.push_str(&crate::common::i18n_tr_fill(
+        "plugins.carigrup.k5362044300",
+        &[("p0", &format!("{}", interp(head.get("query"))))],
+    ));
+    result.push_str(&crate::common::i18n_tr_fill(
+        "plugins.carigrup.kccc79e93a1",
+        &[("p0", &format!("{}", interp(head.get("total"))))],
     ));
 
     for (i, g) in groups.iter().enumerate() {

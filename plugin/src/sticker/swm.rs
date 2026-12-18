@@ -9,13 +9,13 @@ use crate::sticker::saudio::webp_beranimasi;
 
 /// Kartu cara pakai saat tidak ada pesan yang di-reply.
 pub(crate) fn usage_card(prefix: &str) -> String {
-    format!(
-        "🖼️ *sᴛɪᴄᴋᴇʀ ᴡᴀᴛᴇʀᴍᴀʀᴋ*\n\n\
-         > Reply sticker dengan caption:\n\
-         > `{prefix}swm packname`\n\n\
-         *ᴄᴏɴᴛᴏʜ:*\n\
-         > `{prefix}swm Foto-AI`\n\
-         > `{prefix}swm Foto-AI|LuckyArchz` _(packname + author)_"
+    crate::common::i18n_tr_fill(
+        "plugins.swm.k9e4663f045",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 

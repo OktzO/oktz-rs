@@ -69,24 +69,23 @@ fn format_rule(rule: &Value, index: usize) -> String {
 
 /// `buildGuideMessage(m, status, mode, rules)`.
 fn guide(prefix: &str, status: &str, mode: &str, total: usize) -> String {
-    format!(
-        "🛡️ *ᴀɴᴛɪᴄᴜsᴛᴏᴍ*\n\n\
-         > Status: *{status}*\n\
-         > Mode default: *{mode}*\n\
-         > Total rule: *{total}*\n\n\
-         Kalau mau nambah AntiCustom lagi:\n\
-         > `{prefix}anticustom add`\n\n\
-         Kalau mau atur status:\n\
-         > `{prefix}anticustom on`\n\
-         > `{prefix}anticustom off`\n\n\
-         Kalau mau lihat atau hapus rule:\n\
-         > `{prefix}anticustom list`\n\
-         > `{prefix}anticustom del <judul>`\n\n\
-         Kalau mau ubah mode default:\n\
-         > `{prefix}anticustom metode kick`\n\
-         > `{prefix}anticustom metode remove`",
-        status = status.to_uppercase(),
-        mode = normalize_action(Some(mode), "remove").to_uppercase(),
+    crate::common::i18n_tr_fill(
+        "plugins.anticustom.k910bbb093a",
+        &[
+            ("p0", &format!("{}", status.to_uppercase())),
+            (
+                "p1",
+                &format!("{}", normalize_action(Some(mode), "remove").to_uppercase()),
+            ),
+            ("p2", &format!("{}", total)),
+            ("p3", &format!("{}", prefix)),
+            ("p4", &format!("{}", prefix)),
+            ("p5", &format!("{}", prefix)),
+            ("p6", &format!("{}", prefix)),
+            ("p7", &format!("{}", prefix)),
+            ("p8", &format!("{}", prefix)),
+            ("p9", &format!("{}", prefix)),
+        ],
     )
 }
 
@@ -103,12 +102,9 @@ fn wizard_prompt(first_setup: bool) -> String {
     } else {
         "🛡️ *Yuk tambah rule AntiCustom baru*\n\n"
     };
-    format!(
-        "{intro}\
-         *Pertanyaan 1/4*\n\
-         Judulnya apa?\n\n\
-         > Reply pesan ini dengan judul rule yang kamu mau\n\
-         > Contoh: `Anti Kata Kotor`"
+    crate::common::i18n_tr_fill(
+        "plugins.anticustom.kccca87265d",
+        &[("p0", &format!("{}", intro))],
     )
 }
 

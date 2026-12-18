@@ -31,13 +31,13 @@ fn numeric_arg(ctx: &Ctx) -> Option<i64> {
 }
 
 fn help(prefix: &str) -> String {
-    format!(
-        "⭐ *ᴀᴅᴅ ᴇxᴘ*\n\n\
-         > `.{p}addexp <jumlah>` - ke diri sendiri\n\
-         > `.{p}addexp <jumlah> @user` - ke user\n\
-         > Max: 9.000.000.000 (9B)\n\n\
-         `Contoh: {p}addexp 10000`",
-        p = prefix
+    crate::common::i18n_tr_fill(
+        "plugins.addexp.k2bccfdbefc",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 

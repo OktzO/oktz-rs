@@ -14,19 +14,26 @@ use super::play2::{MAX_HTML_PAYLOAD_BYTES, POSTER_PLACEHOLDER, cari_video, poste
 
 /// Judul/link kosong.
 pub(crate) fn tanpa_judul(prefix: &str) -> String {
-    format!(
-        "Mana judul atau link video YouTube yang mau diputar?\n\nContoh: {prefix}ytplay melukis senja"
+    crate::common::i18n_tr_fill(
+        "plugins.ytplay.kdd9d4a7649",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 
 /// Judul header kartu.
 pub(crate) fn judul_header(judul: &str) -> String {
-    format!("YOUTUBE PLAY - {judul}")
+    crate::common::i18n_tr_fill(
+        "plugins.ytplay.ka3e9f2e68b",
+        &[("p0", &format!("{}", judul))],
+    )
 }
 
 /// Gagal.
 pub(crate) fn gagal(pesan: &str) -> String {
-    format!("Gagal memutar video YouTube.\n{pesan}")
+    crate::common::i18n_tr_fill(
+        "plugins.ytplay.kf7aa5dd7b8",
+        &[("p0", &format!("{}", pesan))],
+    )
 }
 
 /// `info.duration` → `"m:ss"`.
@@ -76,36 +83,18 @@ pub(crate) fn build_player_html(
             r#"<div class="kualitas"><button onclick="gantiQ('{v}',this)">360p</button><button onclick="gantiQ('{hd}',this)">720p</button></div>"#
         )
     };
-    format!(
-        r#"<style>
-*{{box-sizing:border-box;-webkit-tap-highlight-color:transparent}}
-body{{margin:0;background:#090a0f;color:#fff;font-family:Arial,Helvetica,sans-serif}}
-.wrap{{display:flex;justify-content:center;padding:12px}}
-.player{{width:100%;max-width:440px;background:#111318;border:1px solid rgba(255,255,255,.12);border-radius:20px;overflow:hidden}}
-.poster{{width:100%;aspect-ratio:16/9;background:#000}}
-.poster img{{width:100%;height:100%;object-fit:cover;display:block}}
-.pad{{padding:14px 16px}}
-.title{{font-size:15px;font-weight:700;line-height:1.35}}
-.meta{{font-size:12px;color:rgba(255,255,255,.65);margin-top:4px}}
-video{{width:100%;border-radius:12px;margin-top:12px;background:#000}}
-.kualitas{{display:flex;gap:8px;margin-top:10px}}
-.kualitas button{{flex:1;padding:8px;background:#1c1f27;color:#fff;border:1px solid rgba(255,255,255,.15);border-radius:10px;font-size:13px}}
-.ws{{font-size:11px;color:rgba(255,255,255,.55);margin-top:10px;word-break:break-all}}
-</style>
-<script>
-const vid=document.getElementById('vid');
-function gantiQ(u,btn){{const t=vid.currentTime;vid.src=u;vid.onloadedmetadata=()=>{{vid.currentTime=t;}};vid.play();}}
-</script>
-<div class="wrap"><div class="player">
-<div class="poster"><img src="{poster}" alt="{t}"></div>
-<div class="pad">
-<div class="title">{t}</div>
-<div class="meta">{c} • {d}</div>
-<video id="vid" controls preload="metadata" src="{v}"></video>
-{tombol}
-<div class="ws">Stream WS: {w}</div>
-</div>
-</div></div>"#
+    crate::common::i18n_tr_fill(
+        "plugins.ytplay.kf38c216e19",
+        &[
+            ("p0", &format!("{}", poster)),
+            ("p1", &format!("{}", t)),
+            ("p2", &format!("{}", t)),
+            ("p3", &format!("{}", c)),
+            ("p4", &format!("{}", d)),
+            ("p5", &format!("{}", v)),
+            ("p6", &format!("{}", tombol)),
+            ("p7", &format!("{}", w)),
+        ],
     )
 }
 

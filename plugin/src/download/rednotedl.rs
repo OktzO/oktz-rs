@@ -17,7 +17,10 @@ pub(crate) fn help(prefix: &str) -> String {
 
 /// `result.status` falsy.
 pub(crate) fn rednote_failed(error: &str) -> String {
-    format!("❌ *RedNote Gagal*\n\n> {error}")
+    crate::common::i18n_tr_fill(
+        "plugins.rednotedl.kbc882ce066",
+        &[("p0", &format!("{}", error))],
+    )
 }
 
 /// Cabang `catch`.
@@ -38,7 +41,7 @@ pub(crate) struct Rednote {
 /// tidak ada berarti `undefined`, yang berbeda dari `null`.
 fn teks_js(value: Option<&Value>) -> String {
     match value {
-        None => "Gagal mengambil data".to_string(),
+        None => crate::common::i18n_tr("plugins.rednotedl.kdc0c883a42"),
         Some(Value::Null) => "null".to_string(),
         Some(Value::String(s)) => s.clone(),
         Some(other) => other.to_string(),

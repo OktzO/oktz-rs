@@ -35,14 +35,22 @@ pub(crate) fn already_banned() -> &'static str {
 }
 
 pub(crate) fn unbanned(group: &str, sender_num: &str) -> String {
-    format!(
-        "✅ *ɢʀᴜᴘ ᴅɪ-ᴜɴʙᴀɴ*\n\n╭┈┈⬡「 📋 *ᴅᴇᴛᴀɪʟ* 」\n┃ 📛 ɢʀᴜᴘ: *{group}*\n┃ 📊 sᴛᴀᴛᴜs: *✅ AKTIF*\n┃ 👤 ᴜɴʙᴀɴ ᴏʟᴇʜ: @{sender_num}\n╰┈┈⬡\n\n> Semua member sekarang bisa menggunakan bot kembali."
+    crate::common::i18n_tr_fill(
+        "plugins.banchat.k14394bd034",
+        &[
+            ("p0", &format!("{}", group)),
+            ("p1", &format!("{}", sender_num)),
+        ],
     )
 }
 
 pub(crate) fn banned(group: &str, sender_num: &str) -> String {
-    format!(
-        "🚫 *ɢʀᴜᴘ ᴅɪʙᴀɴ*\n\n╭┈┈⬡「 📋 *ᴅᴇᴛᴀɪʟ* 」\n┃ 📛 ɢʀᴜᴘ: *{group}*\n┃ 📊 sᴛᴀᴛᴜs: *🔴 BANNED*\n┃ 👤 ʙᴀɴ ᴏʟᴇʜ: @{sender_num}\n╰┈┈⬡\n\n> Member biasa tidak bisa menggunakan bot di grup ini.\n> Hanya owner yang bisa menggunakan bot."
+    crate::common::i18n_tr_fill(
+        "plugins.banchat.kc72a3c4e54",
+        &[
+            ("p0", &format!("{}", group)),
+            ("p1", &format!("{}", sender_num)),
+        ],
     )
 }
 

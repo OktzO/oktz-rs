@@ -4,23 +4,23 @@ use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 use serde_json::Value;
 
 fn usage(prefix: &str) -> String {
-    format!(
-        "🔄 *ᴄᴏɴᴠᴇʀᴛᴇʀ*\n\n\
-         > Reply file dengan format tujuan\n\n\
-         *Format:*\n\
-         > `{prefix}converter <format>`\n\n\
-         *Contoh:*\n\
-         > `{prefix}converter mp3`\n\
-         > `{prefix}converter mp4`\n\
-         > `{prefix}converter png`\n\n\
-         *Cara pakai:*\n\
-         > 1. Reply file yang mau diconvert\n\
-         > 2. Ketik `{prefix}converter <format>`",
+    crate::common::i18n_tr_fill(
+        "plugins.converter.kf10c34c506",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+            ("p3", &format!("{}", prefix)),
+            ("p4", &format!("{}", prefix)),
+        ],
     )
 }
 
 fn tanpa_format(prefix: &str) -> String {
-    format!("❌ Masukkan format tujuan!\n\n> Contoh: `{prefix}converter mp3`")
+    crate::common::i18n_tr_fill(
+        "plugins.converter.kd681e0415e",
+        &[("p0", &format!("{}", prefix))],
+    )
 }
 
 /// `filename.split(".").pop() || "bin"`.
@@ -125,8 +125,17 @@ pub fn converter(ctx: Ctx) -> Reply {
         .with_reaction("❌");
     };
 
-    let nama_keluaran = format!("converted_{}.{target_format}", crate::common::now_ms());
-    let media = MediaSource::url(url).with_mimetype(format!("application/{target_format}"));
+    let nama_keluaran = crate::common::i18n_tr_fill(
+        "plugins.converter.kcfa11a52b5",
+        &[
+            ("p0", &format!("{}", crate::common::now_ms())),
+            ("p1", &format!("{}", target_format)),
+        ],
+    );
+    let media = MediaSource::url(url).with_mimetype(crate::common::i18n_tr_fill(
+        "plugins.converter.k126dd5c5d7",
+        &[("p0", &format!("{}", target_format))],
+    ));
 
     Reply::sequence(vec![
         Reply::text("🕕 *ᴍᴇɴɢᴜɴᴅᴜʜ ғɪʟᴇ...*"),

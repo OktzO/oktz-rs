@@ -259,16 +259,12 @@ fn key_list(personas: &Map<String, Value>) -> String {
 // ============================== tampilannya ==============================
 
 fn global_on_text(character_name: &str, response_type: &str) -> String {
-    format!(
-        "🌐 *ᴀᴜᴛᴏ ᴀɪ ɢʟᴏʙᴀʟ ᴅɪᴀᴋᴛɪғᴋᴀɴ*\n\n\
-         ╭┈┈⬡「 📋 *ɪɴғᴏ* 」\n\
-         ┃ 🎭 Karakter: *{character_name}*\n\
-         ┃ 📢 Response: *{response}*\n\
-         ╰┈┈┈┈┈┈┈┈⬡\n\n\
-         > ℹ️ AutoAI aktif di seluruh grup\n\
-         > ℹ️ Grup yang sudah punya config tetap pakai config sendiri\n\
-         > ℹ️ Ketik *.autoai global off* untuk menonaktifkan",
-        response = response_label(response_type),
+    crate::common::i18n_tr_fill(
+        "plugins.autoai.k1075b774da",
+        &[
+            ("p0", &format!("{}", character_name)),
+            ("p1", &format!("{}", response_label(response_type))),
+        ],
     )
 }
 
@@ -286,18 +282,21 @@ fn active_text(
     if let Some(line) = logic_line {
         txt.push_str(&line);
     }
-    txt.push_str(&format!(
-        "┃ 📢 Response: *{}*\n",
-        response_label(response_type)
+    txt.push_str(&crate::common::i18n_tr_fill(
+        "plugins.autoai.kde3b611ef8",
+        &[("p0", &format!("{}", response_label(response_type)))],
     ));
-    txt.push_str(&format!("┃ 👤 Diaktifkan: @{sender_number}\n"));
+    txt.push_str(&crate::common::i18n_tr_fill(
+        "plugins.autoai.kb7b63480bd",
+        &[("p0", &format!("{}", sender_number))],
+    ));
     txt.push_str("╰┈┈┈┈┈┈┈┈⬡\n\n");
-    txt.push_str("> ℹ️ Semua command (kecuali owner) dinonaktifkan\n");
-    txt.push_str("> ℹ️ Bot respond ketika di-reply atau di-tag\n");
+    txt.push_str(&crate::common::i18n_tr("plugins.autoai.kd072242dfd"));
+    txt.push_str(&crate::common::i18n_tr("plugins.autoai.k61e81188c8"));
     if response_type == "voice" {
-        txt.push_str("> ℹ️ Response dalam bentuk voice note\n");
+        txt.push_str(&crate::common::i18n_tr("plugins.autoai.k7402def7d9"));
     }
-    txt.push_str("> ℹ️ Ketik *.autoai off* untuk menonaktifkan");
+    txt.push_str(&crate::common::i18n_tr("plugins.autoai.k4d3e437105"));
     txt
 }
 
@@ -451,7 +450,7 @@ fn list_persona(ctx: &Ctx, personas: &Map<String, Value>) -> Reply {
         .join("\n");
 
     let custom = if personas.is_empty() {
-        "  ▸ (belum ada custom persona)".to_string()
+        crate::common::i18n_tr("plugins.autoai.k9b42d4a828")
     } else {
         personas
             .iter()
@@ -640,7 +639,7 @@ fn activate(ctx: &Ctx, flags: &Flags, personas: &Map<String, Value>) -> Reply {
         };
         let (shown, long) = clip(&logic, 100);
         let text = active_text(
-            "┃ 🎭 Karakter: *Custom*\n".to_string(),
+            crate::common::i18n_tr("plugins.autoai.k7452370409"),
             Some(ctx.tr_fill(
                 "plugins.autoai.kb2f545e70e",
                 &[

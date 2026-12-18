@@ -136,7 +136,7 @@ pub fn garden(ctx: Ctx) -> Reply {
                     let name = info.map_or("???", |(_, n, ..)| n);
                     let left = info.map_or(0, |(_, _, grow, ..)| (grow - (now - planted)).max(0));
                     let status = if left <= 0 {
-                        "✨ SIAP PANEN! ✨".to_string()
+                        crate::common::i18n_tr("plugins.garden.k02aa1e9d8b")
                     } else {
                         format!("Tumbuh dalam ⏳ {}", format_time(left))
                     };

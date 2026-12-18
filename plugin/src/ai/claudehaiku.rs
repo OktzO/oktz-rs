@@ -86,15 +86,13 @@ pub(crate) fn overchat_chat(
 
 ///
 fn help(prefix: &str) -> String {
-    format!(
-        "🤍 *Claude Haiku 4.5*\n\n\
-         Tanya apa aja ke AI Claude Haiku — cepat dan ringan, cocok buat pertanyaan sehari-hari.\n\n\
-         *PENGGUNAAN:*\n\
-         > *{prefix}claudehaiku <pertanyaan>*\n\n\
-         *CONTOH:*\n\
-         > *{prefix}claudehaiku Jelaskan teori relativitas*\n\
-         > *{prefix}claudehaiku Tips biar produktif*\n\n\
-         _Respons cepat, tapi tetap cerdas_"
+    crate::common::i18n_tr_fill(
+        "plugins.claudehaiku.k54f0cd52b4",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 

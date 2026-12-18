@@ -41,7 +41,10 @@ pub(crate) const NO_MEDIA: &str = "❌ Gagal mengambil media. Coba link lain.";
 
 /// Cabang `catch`.
 pub(crate) fn failed(message: &str) -> String {
-    format!("❌ *ɢᴀɢᴀʟ ᴍᴇɴɢᴜɴᴅᴜʰ*\n\n> {message}")
+    crate::common::i18n_tr_fill(
+        "plugins.instagramdl.kab08f040ce",
+        &[("p0", &format!("{}", message))],
+    )
 }
 
 /// Satu item media setelah pemetaan.
@@ -71,10 +74,16 @@ pub(crate) fn build_caption(url: &str, download: &Download) -> String {
     };
     let mut caption = String::from(head);
     if !download.username.is_empty() && download.username != "-" {
-        caption.push_str(&format!("👤 *Author*: @{}\n", download.username));
+        caption.push_str(&crate::common::i18n_tr_fill(
+            "plugins.instagramdl.kaf943764c9",
+            &[("p0", &format!("{}", download.username))],
+        ));
     }
     if !download.caption.is_empty() {
-        caption.push_str(&format!("📝 *Caption*:\n{}\n", download.caption));
+        caption.push_str(&crate::common::i18n_tr_fill(
+            "plugins.instagramdl.k9994441e63",
+            &[("p0", &format!("{}", download.caption))],
+        ));
     }
     caption.trim().to_string()
 }
@@ -140,7 +149,7 @@ pub fn instagramdl(ctx: Ctx) -> Reply {
     }
 
     if !is_instagram_url(url) {
-        return Reply::text(BAD_URL);
+        return Reply::text(crate::common::i18n_tr("plugins.instagramdl.k78be771f0a"));
     }
 
     let download = match oktz_scraper::ig::instagram_download(ctx.http.as_ref(), url) {

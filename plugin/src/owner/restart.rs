@@ -11,15 +11,9 @@ pub(crate) fn waktu_id(ms: i64) -> String {
 
 /// Blok info.
 pub(crate) fn blok_info(waktu: &str, pid: u32) -> String {
-    format!(
-        "🔄 *ʀᴇsᴛᴀʀᴛɪɴɢ ʙᴏᴛ...*\n\n\
-         ╭┈┈⬡「 📊 *ɪɴꜰᴏ* 」\n\
-         ┃ ⏰ Time: {waktu}\n\
-         ┃ 🔧 Method: Process Spawn\n\
-         ┃ 📦 PID: {pid}\n\
-         ╰┈┈⬡\n\n\
-         > Bot akan restart dalam 2 detik...\n\
-         > Proses mungkin memakan waktu 10-30 detik"
+    crate::common::i18n_tr_fill(
+        "plugins.restart.kac8be7e4b8",
+        &[("p0", &format!("{}", waktu)), ("p1", &format!("{}", pid))],
     )
 }
 

@@ -107,7 +107,7 @@ pub fn cekprem(ctx: Ctx) -> Reply {
                         &[("p0", &format!("{}", remaining))],
                     )
                 } else {
-                    "⚠️ Expired".to_string()
+                    crate::common::i18n_tr("plugins.cekprem.keba603745c")
                 }
             ));
         }

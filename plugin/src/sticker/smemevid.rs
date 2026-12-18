@@ -11,15 +11,23 @@ use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 
 /// Harus video.
 pub(crate) fn tanpa_video(prefix: &str, command: &str) -> String {
-    format!(
-        "🎬 *ᴍᴇᴍᴇ ᴠɪᴅᴇᴏ*\n\n> Reply atau kirim video dengan caption\n\n`Contoh: {prefix}{command} Top|Bottom`"
+    crate::common::i18n_tr_fill(
+        "plugins.smemevid.k0ca32330a0",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", command)),
+        ],
     )
 }
 
 /// Format `top|bottom` salah.
 pub(crate) fn format_salah(prefix: &str, command: &str) -> String {
-    format!(
-        "🎬 *ᴍᴇᴮᴇ ᴠɪᴅᴇᴏ*\n\n> Format: top|bottom\n\n`Contoh: {prefix}{command} WIDTH OR HEIGHT|WHY NOT BOTH?`"
+    crate::common::i18n_tr_fill(
+        "plugins.smemevid.k06aa10bb5d",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", command)),
+        ],
     )
 }
 

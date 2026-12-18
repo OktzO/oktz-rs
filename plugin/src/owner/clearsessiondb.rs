@@ -3,9 +3,9 @@
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
 fn help(prefix: &str) -> String {
-    format!(
-        "╭┈┈⬡「 🧹 *ᴄʟᴇᴀʀ sᴇssɪᴏɴ* 」\n┃\n┃ Hapus session basi: karantina lokal,\n┃ tabel kedaluwarsa, prekey rusak, sesi\n┃ yatim, child basi, DB jadibot, backup/\n┃ legacy Turso. Prekey & session aktif valid\n┃ TIDAK disentuh.\n┃\n┃ Contoh: `{prefix}clearsessiondb`\n╰┈┈⬡",
-        prefix = prefix
+    crate::common::i18n_tr_fill(
+        "plugins.clearsessiondb.kc3bcf71fa3",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 
@@ -270,7 +270,7 @@ pub fn clearsessiondb(ctx: Ctx) -> Reply {
                 ("p1", (if legacy { " + legacy dibersihkan" } else { "" })),
             ],
         )),
-        Ok(None) => laporan.push("┃ ☁️ Turso: tidak aktif (TURSO_URL kosong)".to_string()),
+        Ok(None) => laporan.push(crate::common::i18n_tr("plugins.clearsessiondb.k66de1d5f57")),
         Err(e) => laporan.push(ctx.tr_fill(
             "plugins.clearsessiondb.k3ad9665155",
             &[("p0", &e.to_string())],

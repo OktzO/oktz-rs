@@ -6,13 +6,13 @@ use oktz_plugin_api::{
 
 /// Kartu pakai saat gambar/teks/pemisah `|` belum lengkap.
 fn help(prefix: &str) -> String {
-    format!(
-        "💬 *TIKTOK CHAT CANVAS*\n\n\
-         Fitur ini digunakan untuk membuat desain chat palsu bergaya TikTok yang estetis!\n\n\
-         *Cara Penggunaan:*\n\
-         - Kirim foto profil (avatar) dengan caption *{prefix}tiktokchat username | pesan kamu*\n\
-         - Atau balas (reply) foto profil dengan pesan *{prefix}tiktokchat username | pesan kamu*\n\n\
-         *Contoh:* {prefix}tiktokchat Zann | Halo, hari ini cerah ya!"
+    crate::common::i18n_tr_fill(
+        "plugins.tiktokchat.k39db25e32c",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 
@@ -32,7 +32,12 @@ fn upload_chat(
                     .with_mimetype("image/jpeg"),
             ]),
         )
-        .map_err(|e: HttpError| format!("upload gagal: {}", e.message))?;
+        .map_err(|e: HttpError| {
+            crate::common::i18n_tr_fill(
+                "plugins.tiktokchat.kbf26ed804d",
+                &[("p0", &format!("{}", e.message))],
+            )
+        })?;
     Ok(res.body.bytes().to_vec())
 }
 

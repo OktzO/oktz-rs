@@ -30,13 +30,13 @@ fn gagal(ctx: &Ctx) -> Reply {
 
 /// `if (!name)` — teks literal, bukan `te`.
 fn cara_pakai(prefix: &str) -> String {
-    format!(
-        "🎮 *ʙʟᴜᴇ ᴀʀᴄʜɪᴠᴇ ᴄʜᴀʀᴀᴄᴛᴇʀ*\n\n\
-         > Lihat info character Blue Archive\n\n\
-         > *Contoh:*\n\
-         > {prefix}bluearchive-char shiroko\n\
-         > {prefix}bachar hoshino\n\
-         > {prefix}ba aru"
+    crate::common::i18n_tr_fill(
+        "plugins.bluearchive-char.k937673bae5",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 
@@ -117,7 +117,10 @@ fn caption(c: &Value) -> String {
         Some(Value::String(n)) => n.to_uppercase(),
         other => s(other),
     };
-    let mut t = format!("🎮 *{name}*\n\n");
+    let mut t = crate::common::i18n_tr_fill(
+        "plugins.bluearchive-char.k519770a8cc",
+        &[("p0", &format!("{}", name))],
+    );
 
     if let Some(Value::String(bio)) = c.get("bio").filter(|v| crate::common::js_truthy_value(v)) {
         // `substring(0, 200)` dihitung per unit UTF-16 di versi awal.
@@ -136,46 +139,82 @@ fn caption(c: &Value) -> String {
 
     t.push_str("╭┈┈⬡「 📋 *ᴘʀᴏꜰɪʟᴇ* 」\n");
     if let Some(v) = pf("familyName") {
-        t.push_str(&format!("┃ 👤 Family: *{v}*\n"));
+        t.push_str(&crate::common::i18n_tr_fill(
+            "plugins.bluearchive-char.kac772d6d82",
+            &[("p0", &format!("{}", v))],
+        ));
     }
     if let Some(v) = pf("age") {
-        t.push_str(&format!("┃ 🎂 Age: *{v}*\n"));
+        t.push_str(&crate::common::i18n_tr_fill(
+            "plugins.bluearchive-char.kc777d4f030",
+            &[("p0", &format!("{}", v))],
+        ));
     }
     if let Some(v) = pf("height") {
-        t.push_str(&format!("┃ 📏 Height: *{v}*\n"));
+        t.push_str(&crate::common::i18n_tr_fill(
+            "plugins.bluearchive-char.kca73836e26",
+            &[("p0", &format!("{}", v))],
+        ));
     }
     if let Some(v) = pf("school") {
-        t.push_str(&format!("┃ 🏫 School: *{v}*\n"));
+        t.push_str(&crate::common::i18n_tr_fill(
+            "plugins.bluearchive-char.k7a34680d5a",
+            &[("p0", &format!("{}", v))],
+        ));
     }
     if let Some(v) = pf("club") {
-        t.push_str(&format!("┃ 🎯 Club: *{v}*\n"));
+        t.push_str(&crate::common::i18n_tr_fill(
+            "plugins.bluearchive-char.kf796d911d6",
+            &[("p0", &format!("{}", v))],
+        ));
     }
     if let Some(v) = pf("hobby") {
-        t.push_str(&format!("┃ ⭐ Hobby: *{v}*\n"));
+        t.push_str(&crate::common::i18n_tr_fill(
+            "plugins.bluearchive-char.kc2b4154ba6",
+            &[("p0", &format!("{}", v))],
+        ));
     }
     if let Some(v) = pf("CV") {
-        t.push_str(&format!("┃ 🎤 CV: *{v}*\n"));
+        t.push_str(&crate::common::i18n_tr_fill(
+            "plugins.bluearchive-char.k7b7064b4df",
+            &[("p0", &format!("{}", v))],
+        ));
     }
     t.push_str("╰┈┈┈┈┈┈┈┈⬡\n\n");
 
     t.push_str("╭┈┈⬡「 ⚔️ *ʙᴀᴛᴛʟᴇ* 」\n");
     if let Some(v) = c.get("type").filter(|v| crate::common::js_truthy_value(v)) {
-        t.push_str(&format!("┃ 🏷️ Type: *{}*\n", s(Some(v))));
+        t.push_str(&crate::common::i18n_tr_fill(
+            "plugins.bluearchive-char.kf40788eab1",
+            &[("p0", &format!("{}", s(Some(v))))],
+        ));
     }
     if let Some(v) = c.get("role").filter(|v| crate::common::js_truthy_value(v)) {
-        t.push_str(&format!("┃ 🎭 Role: *{}*\n", s(Some(v))));
+        t.push_str(&crate::common::i18n_tr_fill(
+            "plugins.bluearchive-char.k4c940ad52e",
+            &[("p0", &format!("{}", s(Some(v))))],
+        ));
     }
     if let Some(v) = c
         .get("position")
         .filter(|v| crate::common::js_truthy_value(v))
     {
-        t.push_str(&format!("┃ 📍 Position: *{}*\n", s(Some(v))));
+        t.push_str(&crate::common::i18n_tr_fill(
+            "plugins.bluearchive-char.k9c1a0394fb",
+            &[("p0", &format!("{}", s(Some(v))))],
+        ));
     }
     if let Some(v) = pf("weaponType") {
-        t.push_str(&format!("┃ 🔫 Weapon: *{v}*\n"));
+        t.push_str(&crate::common::i18n_tr_fill(
+            "plugins.bluearchive-char.k79b01011b0",
+            &[("p0", &format!("{}", v))],
+        ));
     }
     if let Some(v) = pf("weaponName") {
-        t.push_str(&format!("┃ ⚔️ Weapon Name: *{v}*\n"));
+        t.push_str(&crate::common::i18n_tr_fill(
+            "plugins.bluearchive-char.k860a780c7f",
+            &[("p0", &format!("{}", v))],
+        ));
     }
     t.push_str("╰┈┈┈┈┈┈┈┈⬡\n\n");
 

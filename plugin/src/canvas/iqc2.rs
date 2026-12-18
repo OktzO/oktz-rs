@@ -60,11 +60,9 @@ pub(crate) fn api_url(target: &str, provider: &str, jam: &str, baterai: u32) -> 
 
 /// Cabang `if (!targetText)`.
 pub(crate) fn help(push_name: &str) -> String {
-    format!(
-        "Halo *{push_name}*, sepertinya kamu belum memasukkan teksnya.\n\n\
-         Silakan gunakan perintah dengan format:\n\
-         - .iqc2 <teks kamu>\n\
-         - Atau balas (reply) pesan orang lain dengan .iqc2"
+    crate::common::i18n_tr_fill(
+        "plugins.iqc2.k83d5a8d925",
+        &[("p0", &format!("{}", push_name))],
     )
 }
 

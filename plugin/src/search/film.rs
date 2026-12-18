@@ -26,19 +26,18 @@ pub(crate) fn api_url(query: &str) -> String {
 
 /// Kartu saat query kosong.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "🎬 *ꜰɪʟᴍ sᴇᴀʀᴄʜ*\n\n\
-         > Cari dan nonton film online\n\n\
-         *Format:*\n\
-         > `{prefix}film <judul>`\n\n\
-         *Contoh:*\n\
-         > `{prefix}film civil war`"
+    crate::common::i18n_tr_fill(
+        "plugins.film.ke8fbc05443",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 
 /// Tidak ada hasil.
 pub(crate) fn not_found(query: &str) -> String {
-    format!("❌ *ᴛɪᴅᴀᴋ ᴅɪᴛᴇᴍᴜᴋᴀɴ*\n\n> Film \"{query}\" tidak ditemukan")
+    crate::common::i18n_tr_fill("plugins.film.k646886b346", &[("p0", &format!("{}", query))])
 }
 
 /// `${value}` di versi awal — `undefined` untuk field yang hilang, `null`
@@ -58,9 +57,12 @@ pub(crate) fn interp(v: Option<&Value>) -> String {
 /// Daftar film. Dipanggil dengan `films` yang sudah di-`slice(0, 10)`.
 pub(crate) fn format_list(films: &[Value], query: &str) -> String {
     let mut text = String::from("🎬 *ʜᴀsɪʟ ᴘᴇɴᴄᴀʀɪᴀɴ*\n\n");
-    text.push_str(&format!(
-        "> Ditemukan *{}* film untuk \"{query}\"\n\n",
-        films.len()
+    text.push_str(&crate::common::i18n_tr_fill(
+        "plugins.film.kbc7c634446",
+        &[
+            ("p0", &format!("{}", films.len())),
+            ("p1", &format!("{}", query)),
+        ],
     ));
     for (i, f) in films.iter().enumerate() {
         text.push_str(&format!("*{}. {}*\n", i + 1, interp(f.get("title"))));
@@ -71,7 +73,7 @@ pub(crate) fn format_list(films: &[Value], query: &str) -> String {
             interp(f.get("release"))
         ));
     }
-    text.push_str("> _Pilih film dari list di bawah_");
+    text.push_str(&crate::common::i18n_tr("plugins.film.kdc133abc55"));
     text
 }
 

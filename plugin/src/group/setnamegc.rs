@@ -8,7 +8,10 @@ pub(crate) const MAX_NAME: usize = 100;
 
 ///
 fn help(prefix: &str) -> String {
-    format!("⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*\n\n> `{prefix}setnamegc Nama Grup Baru`")
+    crate::common::i18n_tr_fill(
+        "plugins.setnamegc.kdb14a8b5ba",
+        &[("p0", &format!("{}", prefix))],
+    )
 }
 
 ///

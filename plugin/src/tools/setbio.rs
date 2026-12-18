@@ -6,10 +6,12 @@ use oktz_plugin_api::{Ctx, Reply, plugin};
 const MAX: usize = 139;
 
 fn usage(prefix: &str) -> String {
-    format!(
-        "⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*\n\n\
-         > `{prefix}setbio Bio bot baru`\n\
-         > `{prefix}setbio clear` - Hapus bio"
+    crate::common::i18n_tr_fill(
+        "plugins.setbio.k6dbad57ccf",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 
@@ -18,7 +20,7 @@ fn too_long() -> &'static str {
 }
 
 fn sukses_ubah(bio: &str) -> String {
-    format!("✅ *ʙɪᴏ ʙᴏᴛ ᴅɪᴜʙᴀʜ*\n\n> Bio bot sekarang:\n> _{bio}_")
+    crate::common::i18n_tr_fill("plugins.setbio.k3594efea4d", &[("p0", &format!("{}", bio))])
 }
 
 fn sukses_hapus() -> &'static str {
@@ -26,7 +28,7 @@ fn sukses_hapus() -> &'static str {
 }
 
 fn gagal(e: &str) -> String {
-    format!("❌ *ɢᴀɢᴀʟ*\n\n> Tidak dapat mengubah bio bot.\n> _{e}_")
+    crate::common::i18n_tr_fill("plugins.setbio.k71de000eea", &[("p0", &format!("{}", e))])
 }
 
 /// `newBio?.toLowerCase() === 'clear' ? '': (newBio || '')`.

@@ -32,17 +32,18 @@ pub(crate) fn api_url(text: &str) -> String {
 
 /// Kartu saat `m.text` kosong.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "📱 *ᴀᴘᴋ ᴍᴏᴅ sᴇᴀʀᴄʜ*\n\n\
-         > Cari APK MOD Premium\n\n\
-         > Contoh:\n\
-         `{prefix}apkmod vpn`"
+    crate::common::i18n_tr_fill(
+        "plugins.apkmod.kf0d3dac9c2",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 
 /// Tidak ada hasil.
 pub(crate) fn not_found(text: &str) -> String {
-    format!("❌ Tidak ditemukan hasil untuk: `{text}`")
+    crate::common::i18n_tr_fill(
+        "plugins.apkmod.ke930228a4c",
+        &[("p0", &format!("{}", text))],
+    )
 }
 
 /// `${value}` di versi awal — `undefined` untuk field yang hilang, `null`
@@ -62,7 +63,10 @@ pub(crate) fn interp(v: Option<&Value>) -> String {
 /// Caption daftar aplikasi. Dipanggil dengan `apps`
 /// SUDAH di-`slice(0, 15)`, jadi tidak ada pemotongan kedua di sini.
 pub(crate) fn format_list(apps: &[Value], text: &str) -> String {
-    let mut caption = format!("📱 *Hasil pencarian dari {text}*\n\n");
+    let mut caption = crate::common::i18n_tr_fill(
+        "plugins.apkmod.k85b80b793f",
+        &[("p0", &format!("{}", text))],
+    );
     for (i, app) in apps.iter().enumerate() {
         caption.push_str(&format!("*{}.* {}\n", i + 1, interp(app.get("name"))));
         caption.push_str(&format!("   ├ 🏷️ {}\n", interp(app.get("version"))));

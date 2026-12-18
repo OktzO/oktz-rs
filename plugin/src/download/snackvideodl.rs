@@ -71,7 +71,7 @@ pub fn snackvideodl(ctx: Ctx) -> Reply {
     }
 
     if !is_snackvideo_url(url) {
-        return Reply::text(BAD_URL);
+        return Reply::text(crate::common::i18n_tr("plugins.snackvideodl.kaa49d03504"));
     }
 
     // memakai SDK Node yang menangkap error transport

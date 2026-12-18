@@ -16,13 +16,12 @@ use oktz_plugin_api::{Ctx, Reply, plugin};
 
 /// Kartu saat teks kosong DAN tidak ada gambar.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "🩷 *FITUR FAKE QUOTE iOS PINK*\n\n\
-         Sistem ini akan mengubah teks yang kamu berikan menjadi gambar *quote* bergaya iOS dengan tema Pink yang cantik dan elegan.\n\n\
-         *CARA PENGGUNAAN:*\n\
-         - Ketik `{prefix}iqcpink <teks kamu>`\n\
-         - Atau balas (*reply*) pesan orang lain dengan perintah `{prefix}iqcpink`\n\n\
-         _Pesan yang dibalas akan otomatis diubah menjadi quote menggunakan nama dan foto profil pembuat pesan tersebut!_"
+    crate::common::i18n_tr_fill(
+        "plugins.iqcpink.k5d219004bb",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

@@ -32,7 +32,7 @@ pub fn tempmail(ctx: Ctx) -> Reply {
         let saved = ctx.user_field("tempmail").and_then(Value::as_str);
         let aktif = match saved {
             Some(e) => ctx.tr_fill("plugins.tempmail.k02bff978b5", &[("p0", e)]),
-            None => "> Belum punya email, ketik *.tempmail create* dulu\n".to_string(),
+            None => crate::common::i18n_tr("plugins.tempmail.ka0b97ea234"),
         };
         return Reply::text(ctx.tr_fill(
             "plugins.tempmail.k01561faf40",
@@ -140,7 +140,7 @@ pub fn tempmail(ctx: Ctx) -> Reply {
                         .take(500)
                         .collect::<String>();
                     let body_display = if body_text.is_empty() {
-                        "(tidak ada isi)".to_string()
+                        crate::common::i18n_tr("plugins.tempmail.kb724ada39c")
                     } else {
                         body_text
                     };

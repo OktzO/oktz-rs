@@ -3,10 +3,7 @@
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "🧱 *MINECRAFT GAME*\n_⛏️ Sistem pertambangan & 🛠️ crafting terlengkap_\n\n`{prefix}mct <command>`",
-        prefix = prefix
-    )
+    crate::common::i18n_tr_fill("plugins.mct.kf61fac6f1b", &[("p0", &format!("{}", prefix))])
 }
 
 #[plugin(

@@ -88,13 +88,14 @@ fn stored_energi(ctx: &Ctx, jid: &str) -> i64 {
 }
 
 fn help(prefix: &str) -> String {
-    format!(
-        "⚡ *ᴀᴅᴅ ᴇɴᴇʀɢɪ*\n\n\
-         > `.{p}addenergi <jumlah>` - ke diri sendiri\n\
-         > `.{p}addenergi <jumlah> @user` - ke user\n\
-         > `.{p}addenergi --unlimited` - unlimited\n\n\
-         `Contoh: {p}addenergi 100`",
-        p = prefix
+    crate::common::i18n_tr_fill(
+        "plugins.addenergi.k638190e7aa",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+            ("p3", &format!("{}", prefix)),
+        ],
     )
 }
 

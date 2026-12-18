@@ -24,20 +24,25 @@ fn data_user(ctx: &Ctx, jid: &str) -> Value {
 
 /// Kartu cara pakai.
 fn cara_pakai(prefix: &str) -> String {
-    format!(
-        "⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*\n\n\
-         > Reply pesan tembakan + `{prefix}tolak`\n\
-         > Atau `{prefix}tolak @tag`"
+    crate::common::i18n_tr_fill(
+        "plugins.tolak.k2aa59b2e79",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 
 /// Pesan penolakan — teks yang sama dipakai answer handler
 ///
 fn tolak_text(shooter_num: &str, sender_num: &str) -> String {
-    format!(
-        "💔 *WADUHH, YANG SABAR YAK* @{shooter_num}\n\n\
-         @{sender_num} menolak @{shooter_num} sebagai pacarnya\n\n\
-         Sabar ya, masih banyak yang lain! 😢"
+    crate::common::i18n_tr_fill(
+        "plugins.tolak.kcf5f0372ec",
+        &[
+            ("p0", &format!("{}", shooter_num)),
+            ("p1", &format!("{}", sender_num)),
+            ("p2", &format!("{}", shooter_num)),
+        ],
     )
 }
 

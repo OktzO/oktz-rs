@@ -197,9 +197,16 @@ fn baris_user(no: usize, user: &serde_json::Value, jid: &str) -> String {
         })
         .unwrap_or_else(|| "?".to_string());
     let waktu = format_waktu(waktu_daftar(user));
-    format!(
-        "{no}. {} *{nama}*\n   > @{jid} | {umur} tahun | {waktu}\n",
-        emoji_gender(user)
+    crate::common::i18n_tr_fill(
+        "plugins.listdaftar.k2e95441da7",
+        &[
+            ("p0", &format!("{}", no)),
+            ("p1", &format!("{}", emoji_gender(user))),
+            ("p2", &format!("{}", nama)),
+            ("p3", &format!("{}", jid)),
+            ("p4", &format!("{}", umur)),
+            ("p5", &format!("{}", waktu)),
+        ],
     )
 }
 

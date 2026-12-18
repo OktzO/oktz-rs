@@ -158,9 +158,15 @@ fn jalankan_ke_berkas(
         use std::os::unix::process::CommandExt;
         perintah.process_group(0);
     }
-    let mut anak = perintah
-        .spawn()
-        .map_err(|e| format!("gagal menjalankan {}: {e}", biner.display()))?;
+    let mut anak = perintah.spawn().map_err(|e| {
+        crate::common::i18n_tr_fill(
+            "plugins.nsfwdload.k7cea24ab02",
+            &[
+                ("p0", &format!("{}", biner.display())),
+                ("p1", &format!("{}", e)),
+            ],
+        )
+    })?;
     let mulai = Instant::now();
     let status = loop {
         match anak.try_wait() {
@@ -180,7 +186,10 @@ fn jalankan_ke_berkas(
     };
     let _ = std::io::stdout().flush();
     if !status.success() {
-        return Err(format!("proses keluar dengan status {status}"));
+        return Err(crate::common::i18n_tr_fill(
+            "plugins.nsfwdload.kb6a75736e0",
+            &[("p0", &format!("{}", status))],
+        ));
     }
     Ok(())
 }
@@ -208,8 +217,8 @@ fn hentikan(anak: &mut std::process::Child) {
 }
 
 pub(crate) fn cek_metadata(json: &str) -> Result<String, String> {
-    let v: serde_json::Value =
-        serde_json::from_str(json).map_err(|_| "metadata bukan JSON".to_string())?;
+    let v: serde_json::Value = serde_json::from_str(json)
+        .map_err(|_| crate::common::i18n_tr("plugins.nsfwdload.kd6f3643c0a"))?;
     let judul = v.get("title").and_then(|t| t.as_str()).unwrap_or_default();
     if judul.is_empty() {
         return Err("judul kosong".into());
@@ -299,7 +308,10 @@ fn unduh_dengan(biner: &Path, url: &str, dir: &Path) -> Result<(Vec<u8>, String)
     let hasil = jalankan(biner, &argumen_unduh(url, &tujuan), TIMEOUT_UNDUH).and_then(|_| {
         let info = std::fs::metadata(&tujuan).map_err(|e| format!("unduhan hilang: {e}"))?;
         if info.len() == 0 || info.len() > BATAS_BYTE {
-            return Err(format!("ukuran unduhan {} byte di luar batas", info.len()));
+            return Err(crate::common::i18n_tr_fill(
+                "plugins.nsfwdload.k7f32b65785",
+                &[("p0", &format!("{}", info.len()))],
+            ));
         }
         let bytes = std::fs::read(&tujuan).map_err(|e| format!("baca unduhan: {e}"))?;
         Ok((bytes, judul))

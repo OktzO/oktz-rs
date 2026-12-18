@@ -70,24 +70,28 @@ pub(crate) fn detail(
     let description = field_str_or(clan, "description", "Belum ada deskripsi");
     let is_open = crate::common::js_truthy(clan.get("isOpen"));
     let id = field_str_or(clan, "id", "");
-    format!(
-        "{emblem} *{name}*\n\
-         {rank} · Level {level}\n\n\
-         EXP  {bar}\n\n\
-         ┌ 👑 Leader · @{leader_num}\n\
-         ├ 👥 Members · {count}/{max}\n\
-         ├ 🔓 Status · {status}\n\
-         └ 📅 Dibuat · {created}\n\n\
-         ⚔️ *War Stats*\n\
-         {wins}W · {losses}L · {wr}% WR\n\n\
-         _{description}_\n\n\
-         ID: `{id}`",
-        emblem = emblem(clan),
-        name = field_str_or(clan, "name", ""),
-        leader_num = jid_number(&leader),
-        count = members(clan).len(),
-        max = crate::clan::clancreate::MAX_MEMBERS,
-        status = if is_open { "Open" } else { "Closed" },
+    crate::common::i18n_tr_fill(
+        "plugins.claninfo.kec8708d45c",
+        &[
+            ("p0", &format!("{}", emblem(clan))),
+            ("p1", &format!("{}", field_str_or(clan, "name", ""))),
+            ("p2", &format!("{}", rank)),
+            ("p3", &format!("{}", level)),
+            ("p4", &format!("{}", bar)),
+            ("p5", &format!("{}", jid_number(&leader))),
+            ("p6", &format!("{}", members(clan).len())),
+            ("p7", &format!("{}", crate::clan::clancreate::MAX_MEMBERS)),
+            (
+                "p8",
+                &format!("{}", if is_open { "Open" } else { "Closed" }),
+            ),
+            ("p9", &format!("{}", created)),
+            ("p10", &format!("{}", wins)),
+            ("p11", &format!("{}", losses)),
+            ("p12", &format!("{}", wr)),
+            ("p13", &format!("{}", description)),
+            ("p14", &format!("{}", id)),
+        ],
     )
 }
 

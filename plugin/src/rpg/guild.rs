@@ -123,7 +123,7 @@ pub fn guild(ctx: Ctx) -> Reply {
                         .unwrap_or("Unknown"),
                 )],
             ),
-            None => "📌 Status: *Jomblo Guild (Kagak Punya Temen)*".to_string(),
+            None => crate::common::i18n_tr("plugins.guild.k0436cd2d36"),
         };
         return Reply::text(ctx.tr_fill(
             "plugins.guild.k2b357c2f98",

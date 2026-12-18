@@ -60,7 +60,7 @@ pub(crate) fn best_stream(streams: &[Value]) -> Option<&Value> {
 
 ///
 pub(crate) fn caption(data: &Value, best: &Value) -> String {
-    let mut out = String::from("🛍️ *SHOPEE VIDEO DOWNLOADER* 🛍️\n\n");
+    let mut out = crate::common::i18n_tr("plugins.shopeedl.kcdd6d8562b");
     if let Some(username) = data.get("username").filter(|v| js_truthy_value(v)) {
         out.push_str(&format!("*Username:* {}\n", template_value(Some(username))));
     }
@@ -113,7 +113,7 @@ pub fn shopeedl(ctx: Ctx) -> Reply {
         .unwrap_or_else(|| ctx.text.trim().to_string());
 
     if url.is_empty() || !url.contains("shopee") {
-        return Reply::text(BAD_URL);
+        return Reply::text(crate::common::i18n_tr("plugins.shopeedl.k9f14653083"));
     }
 
     let Ok(data) = extract(&url, ctx.http.as_ref()) else {

@@ -72,15 +72,21 @@ fn daftar_sumber(prefix: &str) -> String {
             s.name
         ));
     }
-    txt.push_str(&format!("\n_Atau gunakan: `{}berita <sumber>`_", prefix));
+    txt.push_str(&crate::common::i18n_tr_fill(
+        "plugins.antara.k7d75b338a3",
+        &[("p0", &format!("{}", prefix))],
+    ));
     txt
 }
 
 /// `fetchRSS` — ambil RSS dan parse `<item>` (maksimal 10).
 fn fetch_rss(http: &dyn oktz_plugin_api::HttpGet, url: &str) -> Result<Vec<Article>, String> {
-    let res = http
-        .get(url)
-        .map_err(|e| format!("Gagal mengambil RSS: {}", e.message))?;
+    let res = http.get(url).map_err(|e| {
+        crate::common::i18n_tr_fill(
+            "plugins.antara.k0db6120c4e",
+            &[("p0", &format!("{}", e.message))],
+        )
+    })?;
     let html = res.text();
     Ok(parse_items(&html))
 }
@@ -132,8 +138,14 @@ fn parse_items(html: &str) -> Vec<Article> {
 
 /// Isi tag pertama yang bernama `nama` (case-insensitif pada nama tag).
 fn tag_content(html: &str, nama: &str) -> String {
-    let open = format!("<{nama}>");
-    let close = format!("</{nama}>");
+    let open = crate::common::i18n_tr_fill(
+        "plugins.antara.k196b50fd5c",
+        &[("p0", &format!("{}", nama))],
+    );
+    let close = crate::common::i18n_tr_fill(
+        "plugins.antara.k879a354968",
+        &[("p0", &format!("{}", nama))],
+    );
     let mut start = 0;
     while let Some(os) = html[start..].find(&open) {
         let abs_os = start + os;

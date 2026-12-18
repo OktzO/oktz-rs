@@ -73,28 +73,29 @@ fn cocok(variant: &str) -> bool {
 /// `TypeError` versi awal pada `VARIANTS[current].name` (`:75`).
 fn daftar(prefix: &str, current: &Value) -> Option<String> {
     let (_, nama, ..) = cari(&teks(current))?;
-    let mut body = format!(
-        "👋🎨 *WELCOME TYPE*\n\n\
-         Atur tampilan pesan welcome saat member baru masuk grup 🚪✨\n\
-         Tipe aktif saat ini: *V{} — {nama}* 🎯\n\n\
-         *PENJELASAN TIPE:*\n\n\
-         - *V1 Canvas Image* 🎨 — Bot membuat gambar canvas otomatis berisi foto profil dan nama member yang baru join, lalu dikirim sebagai gambar\n\n\
-         - *V2 Carousel Cards* 🃏 — Menampilkan kartu carousel interaktif yang bisa di-swipe lengkap dengan tombol action, cocok untuk grup yang ingin tampilan modern\n\n\
-         - *V3 Text Only* 📝 — Pesan teks biasa tanpa gambar sama sekali, ringan dan minimalis\n\n\
-         - *V4 Group* 👥 — Menggunakan contextInfo bergaya group forward, tampilan rapi dengan label newsletter\n\n\
-         - *V5 Simple* ✨ — Pesan teks sederhana disertai foto profile member yang join, tidak terlalu mencolok namun informatif\n\n\
-         - *V6 Video* 🎥 — Mengirimkan video sambutan menarik dilengkapi caption selamat datang untuk member\n\n\
-         - *V7 Interactive Quoted* 💬 — Mengirimkan pesan interaktif dan fake quoted dari orang yang join\n\n\
-         - *V8 Super Simple* 👋 — Pesan teks sangat singkat tanpa hiasan (Contoh: Hai @user, welcome to grup...)\n\n\
-         > Pilih tipe welcome dari tombol di bawah 👇",
-        teks(current)
+    let mut body = crate::common::i18n_tr_fill(
+        "plugins.setwelcometype.k814677bb9f",
+        &[
+            ("p0", &format!("{}", teks(current))),
+            ("p1", &format!("{}", nama)),
+        ],
     );
     for (id, nama, desc, emoji) in VARIANTS {
         let mark = if id_sama(id, current) { " ✓" } else { "" };
-        body.push_str(&format!("\n\n{emoji} V{id}{mark} — {nama}\n   {desc}"));
+        body.push_str(&crate::common::i18n_tr_fill(
+            "plugins.setwelcometype.ke238f87b15",
+            &[
+                ("p0", &format!("{}", emoji)),
+                ("p1", &format!("{}", id)),
+                ("p2", &format!("{}", mark)),
+                ("p3", &format!("{}", nama)),
+                ("p4", &format!("{}", desc)),
+            ],
+        ));
     }
-    body.push_str(&format!(
-        "\n\n> Ketik `{prefix}setwelcometype v<N>` untuk memilih (N = 1–8)."
+    body.push_str(&crate::common::i18n_tr_fill(
+        "plugins.setwelcometype.k65264e7177",
+        &[("p0", &format!("{}", prefix))],
     ));
     Some(body)
 }

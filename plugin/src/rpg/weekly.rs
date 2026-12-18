@@ -14,11 +14,12 @@ pub(crate) const WEEKLY_COOLDOWN: i64 = 7 * 24 * 60 * 60 * 1000;
 pub(crate) fn remaining_text(remaining_ms: i64) -> String {
     let day = 24 * 60 * 60 * 1000;
     let hour = 60 * 60 * 1000;
-    format!(
-        "Wah, jatah mingguan kamu udah ludes kak! 😂\n\n\
-         Tunggu *{} hari {} jam* lagi ya buat gajian mingguan berikutnya! 🗓️💨",
-        remaining_ms / day,
-        (remaining_ms % day) / hour
+    crate::common::i18n_tr_fill(
+        "plugins.weekly.k038f3d67ab",
+        &[
+            ("p0", &format!("{}", remaining_ms / day)),
+            ("p1", &format!("{}", (remaining_ms % day) / hour)),
+        ],
     )
 }
 

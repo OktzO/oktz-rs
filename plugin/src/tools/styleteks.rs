@@ -856,23 +856,37 @@ fn pratinjau(nama: &str) -> String {
 }
 
 fn bantuan(prefix: &str) -> String {
-    let mut teks = String::from("✨ *FANCY TEXT GENERATOR* ✨\n\n");
-    teks.push_str("Ubah teks biasamu menjadi gaya tulisan yang unik dan keren!\n\n");
-    teks.push_str("🔮 *DAFTAR GAYA FONT:*\n");
+    let mut teks = crate::common::i18n_tr("plugins.styleteks.k6d80e8dddd");
+    teks.push_str(&crate::common::i18n_tr("plugins.styleteks.k132ea7a77d"));
+    teks.push_str(&crate::common::i18n_tr("plugins.styleteks.k8b6a52d6f4"));
     for (nama, peta) in FONTS.iter() {
-        teks.push_str(&format!("🔹 *{nama}* ➔ {}\n", terapkan(CONTOH, peta)));
+        teks.push_str(&crate::common::i18n_tr_fill(
+            "plugins.styleteks.k4b0bdad858",
+            &[
+                ("p0", &format!("{}", nama)),
+                ("p1", &format!("{}", terapkan(CONTOH, peta))),
+            ],
+        ));
     }
     for nama in GAYA_EKSTRA {
-        teks.push_str(&format!("🔹 *{nama}* ➔ {}\n", pratinjau(nama)));
+        teks.push_str(&crate::common::i18n_tr_fill(
+            "plugins.styleteks.k4b0bdad858",
+            &[
+                ("p0", &format!("{}", nama)),
+                ("p1", &format!("{}", pratinjau(nama))),
+            ],
+        ));
     }
-    teks.push_str("\n*CARA PENGGUNAAN:*\n");
-    teks.push_str(&format!(
-        "- Ketik `{prefix}styleteks <Nama Font> | <Teks>`\n"
+    teks.push_str(&crate::common::i18n_tr("plugins.styleteks.k29254e4b7b"));
+    teks.push_str(&crate::common::i18n_tr_fill(
+        "plugins.styleteks.k4725f75536",
+        &[("p0", &format!("{}", prefix))],
     ));
-    teks.push_str(&format!(
-        "- Contoh: `{prefix}styleteks Cursive | Ini tulisan keren`\n\n"
+    teks.push_str(&crate::common::i18n_tr_fill(
+        "plugins.styleteks.k4b5b92958d",
+        &[("p0", &format!("{}", prefix))],
     ));
-    teks.push_str("_Pastikan mengetikkan nama font sesuai daftar di atas (boleh huruf kecil/besar) dan gunakan garis lurus (|) sebagai pemisah!_");
+    teks.push_str(&crate::common::i18n_tr("plugins.styleteks.ka23ed156c3"));
     teks
 }
 

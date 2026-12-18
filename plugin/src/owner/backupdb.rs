@@ -45,12 +45,9 @@ pub(crate) fn contents_list() -> String {
     is_bot_admin = false
 )]
 pub fn backupdb(_ctx: Ctx) -> Reply {
-    Reply::text(format!(
-        "🕕 *Membuat backup database...*\n\n\
-         ╭┈┈⬡「 📦 *ᴀᴘᴀ ʏᴀɴɢ ᴅɪ-ʙᴀᴄᴋᴜᴘ* 」\n\
-         {}\n\
-         ╰┈┈┈┈┈┈┈┈⬡",
-        contents_list()
+    Reply::text(crate::common::i18n_tr_fill(
+        "plugins.backupdb.k774bf945c3",
+        &[("p0", &format!("{}", contents_list()))],
     ))
 }
 

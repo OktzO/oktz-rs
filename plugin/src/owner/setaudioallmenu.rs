@@ -8,32 +8,32 @@ const MIN: i64 = 1;
 const MAX: i64 = 4;
 
 fn info(prefix: &str, current: i64) -> String {
-    format!(
-        "⚠️ *PENGATURAN AUDIO ALL MENU*\n\n\
-         Sistem manajemen gaya audio khusus untuk tampilan All Menu.\n\n\
-         *PENGGUNAAN:*\n\
-         • *{prefix}setaudioallmenu 1* — PTT Voice Note dengan reply pesan asli\n\
-         • *{prefix}setaudioallmenu 2* — PTT Voice Note dengan reply fake polling\n\
-         • *{prefix}setaudioallmenu 3* — Audio musik biasa dengan reply fake text\n\
-         • *{prefix}setaudioallmenu 4* — Audio musik biasa dengan reply fake troli order\n\n\
-         *PENJELASAN VARIAN:*\n\
-         - *Varian 1 & 2* akan secara otomatis mengkonversi file MP3 menjadi Opus (Voice Note) murni menggunakan ffmpeg, sehingga terlihat lebih natural layaknya rekaman suara asli.\n\
-         - *Varian 3 & 4* mengirimkan file dalam format MP3 biasa tanpa konversi, namun menggunakan *Fake Quoted* yang terlihat elegan dan keren di layar obrolan.\n\n\
-         Saat ini All Menu menggunakan varian: *{current}*"
+    crate::common::i18n_tr_fill(
+        "plugins.setaudioallmenu.k8f7055556a",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+            ("p3", &format!("{}", prefix)),
+            ("p4", &format!("{}", current)),
+        ],
     )
 }
 
 fn bad(prefix: &str) -> String {
-    format!(
-        "❌ *GAGAL*\n\nPilihan varian audio harus berupa angka 1 sampai 4.\n\
-         Contoh: *{prefix}setaudioallmenu 2*"
+    crate::common::i18n_tr_fill(
+        "plugins.setaudioallmenu.kfd8f592f55",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 
 fn ok(prefix: &str, style: i64) -> String {
-    format!(
-        "✅ *BERHASIL*\n\nGaya audio All Menu telah sukses diubah menjadi *Varian {style}*. \
-         Silakan tes dengan mengetik *{prefix}allmenu*."
+    crate::common::i18n_tr_fill(
+        "plugins.setaudioallmenu.k71414cfdfd",
+        &[
+            ("p0", &format!("{}", style)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

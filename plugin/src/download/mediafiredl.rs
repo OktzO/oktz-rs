@@ -130,7 +130,7 @@ pub fn mediafiredl(ctx: Ctx) -> Reply {
     }
 
     if !is_mediafire_url(url) {
-        return Reply::text(BAD_URL);
+        return Reply::text(crate::common::i18n_tr("plugins.mediafiredl.k52e25d7054"));
     }
 
     // melempar saat `link_download` kosong, jadi scraper itu

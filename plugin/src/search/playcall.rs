@@ -11,15 +11,13 @@ use oktz_plugin_api::{Ctx, Reply, plugin};
 
 /// Kartu pakai.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "⚠️ *PANGGILAN MUSIK (PLAYCALL)*\n\n\
-         Fitur ini digunakan untuk memutar musik YouTube langsung melalui panggilan telepon suara WhatsApp ke nomor kamu.\n\n\
-         *PENGGUNAAN:*\n\
-         - *{prefix}playcall <judul lagu>*\n\n\
-         *CONTOH:*\n\
-         - *{prefix}playcall surat cinta untuk starla*\n\
-         - *{prefix}playcall komang*\n\n\
-         _Pastikan nomormu dapat menerima panggilan suara WhatsApp._"
+    crate::common::i18n_tr_fill(
+        "plugins.playcall.kfd02b7b898",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 
@@ -28,31 +26,39 @@ pub(crate) const BELUM_SIAP: &str = "⚠️ *LAYANAN BELUM SIAP*\n\nModul panggi
 
 /// Judul tidak ditemukan.
 pub(crate) fn tidak_ditemukan(query: &str) -> String {
-    format!("❌ Musik dengan judul *{query}* tidak ditemukan.")
+    crate::common::i18n_tr_fill(
+        "plugins.playcall.k08d5234206",
+        &[("p0", &format!("{}", query))],
+    )
 }
 
 /// Konfirmasi sebelum panggilan redir:.
 pub(crate) fn mulai_panggilan(title: &str, timestamp: &str, nomor: &str) -> String {
-    format!(
-        "📞 *MEMULAI PANGGILAN*\n\n\
-         - Judul: *{title}*\n\
-         - Durasi: *{timestamp}*\n\
-         - Tujuan: *+{nomor}*\n\n\
-         _Panggilan sedang dialihkan ke WhatsApp kamu, silakan angkat telepon untuk mendengarkan lagu._"
+    crate::common::i18n_tr_fill(
+        "plugins.playcall.k65539758ed",
+        &[
+            ("p0", &format!("{}", title)),
+            ("p1", &format!("{}", timestamp)),
+            ("p2", &format!("{}", nomor)),
+        ],
     )
 }
 
 /// Callback `connected`.
 pub(crate) fn terhubung(title: &str) -> String {
-    format!(
-        "✅ *TERHUBUNG*\n\nPanggilan berhasil tersambung! Lagu *{title}* sedang diputar di telepon."
+    crate::common::i18n_tr_fill(
+        "plugins.playcall.k21d5ec8bd0",
+        &[("p0", &format!("{}", title))],
     )
 }
 
 /// Callback `ended`; `reason` kosong jadi `"selesai"`.
 pub(crate) fn berakhir(reason: &str) -> String {
     let alasan = if reason.is_empty() { "selesai" } else { reason };
-    format!("📵 *PANGGILAN BERAKHIR*\n\nPanggilan telepon telah selesai ({alasan}).")
+    crate::common::i18n_tr_fill(
+        "plugins.playcall.k9a031fc075",
+        &[("p0", &format!("{}", alasan))],
+    )
 }
 
 /// `m.sender.split("@")[0].replace(/\D/g, "")` — nomor

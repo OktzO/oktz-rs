@@ -39,8 +39,9 @@ fn book(inv: &Map<String, Value>) -> String {
          Ini daftar resep yang bisa kamu bikin:\n\n",
     );
     for (_, name, materials, heal) in RECIPES {
-        txt.push_str(&format!(
-            "*{name}*\n❤️ Heal: +{heal} HP\n📦 Bahan yang dibutuhin:\n"
+        txt.push_str(&crate::common::i18n_tr_fill(
+            "plugins.cook.k2be97091c6",
+            &[("p0", &format!("{}", name)), ("p1", &format!("{}", heal))],
         ));
         for (item, qty) in materials {
             let owned = have(inv, item);
@@ -51,7 +52,7 @@ fn book(inv: &Map<String, Value>) -> String {
         }
         txt.push('\n');
     }
-    txt.push_str("(Bot bakal otomatis masak resep pertama yang bahannya cukup!)");
+    txt.push_str(&crate::common::i18n_tr("plugins.cook.k56aae76706"));
     txt
 }
 

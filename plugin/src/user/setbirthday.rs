@@ -25,11 +25,18 @@ pub(crate) fn parse_date(input: &str) -> Option<(u32, u32)> {
 pub(crate) fn help(prefix: &str, current: Option<&str>) -> String {
     let mut text = String::from("🎂 *sᴇᴛ ʙɪʀᴛʜᴅᴀʏ*\n\n");
     if let Some(b) = current {
-        text.push_str(&format!("> Birthday kamu: *{b}*\n\n"));
+        text.push_str(&crate::common::i18n_tr_fill(
+            "plugins.setbirthday.kafa4914f35",
+            &[("p0", &format!("{}", b))],
+        ));
     }
-    text.push_str(&format!(
-        "╭┈┈⬡「 📋 *ғᴏʀᴍᴀᴛ* 」\n┃ {prefix}setbirthday DD-MM\n╰┈┈⬡\n\n\
-         *Contoh:*\n> {prefix}setbirthday 25-12\n> {prefix}setbirthday 01-01"
+    text.push_str(&crate::common::i18n_tr_fill(
+        "plugins.setbirthday.k444532e46b",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     ));
     text
 }

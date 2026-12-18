@@ -94,21 +94,29 @@ fn id_sama(id: i64, current: &Value) -> bool {
 fn daftar(prefix: &str, current: &Value) -> String {
     let kunci_aktif = format!("v{}", teks(current));
     let nama_aktif = cari(&kunci_aktif).map_or("Unknown", |(_, _, nama, ..)| nama);
-    let mut body = format!(
-        "💬📨 *REPLY VARIANT*\n\n\
-         Atur tampilan balasan bot ketika membalas pesan user 💬✨\n\
-         Variant aktif saat ini: *V{} — {nama_aktif}* 🎯\n\n",
-        teks(current)
+    let mut body = crate::common::i18n_tr_fill(
+        "plugins.setreply.kc4efc64c5f",
+        &[
+            ("p0", &format!("{}", teks(current))),
+            ("p1", &format!("{}", nama_aktif)),
+        ],
     );
     for (key, id, nama, desc, emoji) in VARIANTS {
         let mark = if id_sama(*id, current) { " ✓" } else { "" };
-        body.push_str(&format!(
-            "{emoji} {}{mark} — {nama}\n   {desc}\n",
-            key.to_uppercase()
+        body.push_str(&crate::common::i18n_tr_fill(
+            "plugins.setreply.k883649d757",
+            &[
+                ("p0", &format!("{}", emoji)),
+                ("p1", &format!("{}", key.to_uppercase())),
+                ("p2", &format!("{}", mark)),
+                ("p3", &format!("{}", nama)),
+                ("p4", &format!("{}", desc)),
+            ],
         ));
     }
-    body.push_str(&format!(
-        "> Ketik `{prefix}setreply v<N>` untuk memilih (N = 1–12)."
+    body.push_str(&crate::common::i18n_tr_fill(
+        "plugins.setreply.kd56d6852d7",
+        &[("p0", &format!("{}", prefix))],
     ));
     body
 }

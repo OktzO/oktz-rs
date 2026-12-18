@@ -60,7 +60,7 @@ pub fn meditation(ctx: Ctx) -> Reply {
 
     Reply::sequence_text([
         // Pesan sebelum jeda `setTimeout`.
-        "💤 *ʙᴇʀɪsᴛɪʀᴀʜᴀᴛ...*\n\n> Memulihkan energi...".to_string(),
+        crate::common::i18n_tr("plugins.meditation.k24c7ac85d4"),
         ctx.tr_fill(
             "plugins.meditation.k530474925a",
             &[

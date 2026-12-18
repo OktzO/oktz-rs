@@ -37,7 +37,7 @@ pub(crate) struct Item {
 
 /// Teks daftar hasil.
 pub(crate) fn format_items(items: &[Item], query: &str) -> String {
-    let mut txt = String::from("🔍 *Google News*\n\n");
+    let mut txt = crate::common::i18n_tr("plugins.google.k61be8a7dd7");
     txt.push_str(&format!("> Pencarian: *{query}*\n\n"));
     for item in items {
         txt.push_str(&format!(
@@ -54,11 +54,13 @@ pub(crate) fn format_items(items: &[Item], query: &str) -> String {
 
 ///
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "🔍 *Google News*\n\n\
-         Cari berita terbaru dari Google News.\n\n\
-         *PENGGUNAAN:*\n> *{prefix}google <topik>*\n\n\
-         *CONTOH:*\n> *{prefix}google gempa hari ini*\n> *{prefix}google teknologi terbaru*"
+    crate::common::i18n_tr_fill(
+        "plugins.google.k230caafe0b",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 
@@ -209,14 +211,14 @@ pub(crate) fn jalankan_pipeline(
     query: &str,
 ) -> Result<Vec<Item>, String> {
     if query.trim().is_empty() {
-        return Err("Query tidak boleh kosong".to_string());
+        return Err(crate::common::i18n_tr("plugins.google.k1612b5bca4"));
     }
     let url = search_url(query);
     let res = http.get(&url).map_err(|e| e.message)?;
     if res.status != 200 {
-        return Err(format!(
-            "Network core rejected stream with status: {}",
-            res.status
+        return Err(crate::common::i18n_tr_fill(
+            "plugins.google.k3acf0262b1",
+            &[("p0", &format!("{}", res.status))],
         ));
     }
     let mut items = parse_items(&res.text());

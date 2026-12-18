@@ -67,23 +67,21 @@ fn reasoning_block(reasoning: &str) -> String {
     } else {
         reasoning.to_string()
     };
-    format!(
-        "💭 *Proses Berpikir:*\n{}\n\n",
-        preview.replace('\n', "\n> ")
+    crate::common::i18n_tr_fill(
+        "plugins.deepseek.kaa53dcdb14",
+        &[("p0", &format!("{}", preview.replace('\n', "\n> ")))],
     )
 }
 
 ///
 fn help(prefix: &str) -> String {
-    format!(
-        "🧠 *DeepSeek V4*\n\n\
-         AI yang bisa mikir dulu sebelum jawab — cocok buat pertanyaan yang butuh penalaran.\n\n\
-         *PENGGUNAAN:*\n\
-         > *{prefix}deepseek <pertanyaan>*\n\n\
-         *CONTOH:*\n\
-         > *{prefix}deepseek Jelaskan black hole*\n\
-         > *{prefix}deepseek Buat kode sorting algorithm*\n\n\
-         _Bot akan mikir dulu, baru jawab — jadi agak lama sedikit_"
+    crate::common::i18n_tr_fill(
+        "plugins.deepseek.k3d81bf39c9",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 

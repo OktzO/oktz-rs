@@ -21,11 +21,9 @@ pub(crate) const BAD_HAPUS: &str = "⚠️ *ᴠᴀʟɪᴅᴀsɪ ɢᴀɢᴀʟ*\n\
 > atau: `.jadwalgroup hapus close`";
 
 pub(crate) fn missing_time(action: &str) -> String {
-    format!(
-        "⚠️ *ᴠᴀʟɪᴅᴀsɪ ɢᴀɢᴀʟ*\n\n\
-         > Waktu harus diisi!\n\n\
-         > *Format:* `HH:MM` (24 jam)\n\
-         > *Contoh:* `.jadwalgroup {action} 08:00`"
+    crate::common::i18n_tr_fill(
+        "plugins.jadwalgroup.ka4901e0769",
+        &[("p0", &format!("{}", action))],
     )
 }
 
@@ -36,7 +34,10 @@ pub(crate) const BAD_FORMAT: &str = "⚠️ *ᴠᴀʟɪᴅᴀsɪ ɢᴀɢᴀʟ*\n
 
 /// `> Jadwal *buka grup*` / `*tutup grup*` — hanya kata itu yang berbeda.
 pub(crate) fn cleared(kind: &str) -> String {
-    format!("✅ *ʙᴇʀʜᴀsɪʟ*\n\n> Jadwal *{kind}* otomatis telah dihapus.")
+    crate::common::i18n_tr_fill(
+        "plugins.jadwalgroup.k6e51d730fa",
+        &[("p0", &format!("{}", kind))],
+    )
 }
 
 /// `parseTime` — `^(\d{1,2}):(\d{2})$` setelah semua
@@ -65,7 +66,7 @@ fn shown(ctx: &Ctx, field: &str) -> String {
             Some(s) => s.to_string(),
             None => v.to_string(),
         },
-        _ => "Tidak aktif".to_string(),
+        _ => crate::common::i18n_tr("plugins.jadwalgroup.kc5f1e8e203"),
     }
 }
 

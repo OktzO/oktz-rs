@@ -15,11 +15,12 @@ use oktz_plugin_api::{Ctx, IncomingKind, Reply, plugin};
 
 /// Kartu saat pesan bukan gambar.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "📷 *ꜰᴀᴋᴇ sᴛᴏʀʏ*\n\n\
-         > Reply 1 atau 2 gambar!\n\n\
-         > Format: `{prefix}fakestory <nama>`\n\
-         > Contoh: `{prefix}fakestory Misaki`"
+    crate::common::i18n_tr_fill(
+        "plugins.fakestory.k9d8e8cf362",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 
@@ -58,7 +59,7 @@ pub(crate) fn username_args(ctx: &Ctx) -> String {
     if !ctx.push_name.is_empty() {
         return ctx.push_name.clone();
     }
-    "User".to_string()
+    crate::common::i18n_tr("plugins.fakestory.k9f8a2389a2")
 }
 
 /// Cabang catch versi awal: template error + reaksi `☢`.

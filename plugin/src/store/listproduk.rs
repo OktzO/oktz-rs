@@ -56,12 +56,15 @@ fn stock_display(p: &Value) -> String {
         .map_or(0, Vec::len);
     if product_type(p) == "digital" {
         if unlimited {
-            "♾️ Unlimited".to_string()
+            crate::common::i18n_tr("plugins.listproduk.k292a2fd26a")
         } else {
-            format!("{count} akun")
+            crate::common::i18n_tr_fill(
+                "plugins.listproduk.k22e5645c28",
+                &[("p0", &format!("{}", count))],
+            )
         }
     } else if unlimited {
-        "♾️ Unlimited".to_string()
+        crate::common::i18n_tr("plugins.listproduk.k292a2fd26a")
     } else {
         format!("{} pcs", stock.unwrap_or(0))
     }

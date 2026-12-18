@@ -3,30 +3,17 @@
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
 pub(crate) fn usage(prefix: &str) -> String {
-    format!(
-        "📝 *sᴇᴛ ɢᴏᴏᴅʙʏᴇ*\n\n\
-         ╭┈┈⬡「 📋 *ᴘʟᴀᴄᴇʜᴏʟᴅᴇʀ* 」\n\
-         ┃ ◦ `{{user}}` - Nama member\n\
-         ┃ ◦ `{{number}}` - Nomor member\n\
-         ┃ ◦ `{{group}}` - Nama grup\n\
-         ┃ ◦ `{{desc}}` - Deskripsi grup\n\
-         ┃ ◦ `{{count}}` - Sisa member\n\
-         ┃ ◦ `{{owner}}` - Nama owner grup\n\
-         ┃ ◦ `{{date}}` - Tanggal (DD/MM/YYYY)\n\
-         ┃ ◦ `{{time}}` - Waktu (HH:mm WIB)\n\
-         ┃ ◦ `{{day}}` - Hari (Senin, Selasa, dll)\n\
-         ┃ ◦ `{{bot}}` - Nama bot\n\
-         ┃ ◦ `{{prefix}}` - Prefix bot\n\
-         ╰┈┈⬡\n\n\
-         `Contoh:`\n\
-         `{p}setgoodbye Bye {{user}}! 👋`\n\
-         `Sampai jumpa lagi pada {{day}}, {{date}}`",
-        p = prefix
+    crate::common::i18n_tr_fill(
+        "plugins.setgoodbye.kffc3f2e78f",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 
 pub(crate) fn confirm(prefix: &str, text: &str) -> String {
-    format!("✅ Goodbye berhasil di set menjadi *{text}*\nMau reset? ketik {prefix}resetgoodbye")
+    crate::common::i18n_tr_fill(
+        "plugins.setgoodbye.kadb026f175",
+        &[("p0", &format!("{}", text)), ("p1", &format!("{}", prefix))],
+    )
 }
 
 #[plugin(

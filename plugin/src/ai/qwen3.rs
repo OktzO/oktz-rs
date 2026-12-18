@@ -22,15 +22,13 @@ const SYSTEM: &str = "Ikuti bahasa user dan jawab dengan gaya natural, singkat, 
 
 ///
 fn help(prefix: &str) -> String {
-    format!(
-        "🔵 *Qwen3 80B*\n\n\
-         Tanya apa aja ke AI Qwen3 — model besar dari Alibaba yang jago bahasa apa aja.\n\n\
-         *PENGGUNAAN:*\n\
-         > *{prefix}qwen3 <pertanyaan>*\n\n\
-         *CONTOH:*\n\
-         > *{prefix}qwen3 Apa itu machine learning?*\n\
-         > *{prefix}qwen3 Buat resep masakan Indonesia*\n\n\
-         _Model 80B, jadi agak lama tapi jawabannya mantap_"
+    crate::common::i18n_tr_fill(
+        "plugins.qwen3.k9954d341a0",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 

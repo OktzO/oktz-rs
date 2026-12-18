@@ -62,7 +62,7 @@ pub(crate) fn api_url(args: &[String; 4]) -> String {
 )]
 pub fn fakegopay(ctx: Ctx) -> Reply {
     if ctx.text.is_empty() {
-        return Reply::text(FORMAT_SALAH);
+        return Reply::text(crate::common::i18n_tr("plugins.fakegopay.kef232b6989"));
     }
 
     let args = split_args(&ctx.text);

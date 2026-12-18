@@ -97,8 +97,9 @@ pub(crate) fn parse_number(s: &str) -> Option<f64> {
 
 /// Kartu untuk pesan pemicu bukan gambar.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "👾 *PIXEL ART MAKER*\n\nKirim atau reply foto dengan perintah `{prefix}topixel [level]` untuk mengubah fotomu menjadi gaya retro pixel art!\n\n_Catatan: Level opsional antara 1-40 (semakin besar semakin kotak-kotak)._"
+    crate::common::i18n_tr_fill(
+        "plugins.topixel.k491252ce4c",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

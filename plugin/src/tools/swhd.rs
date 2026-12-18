@@ -128,9 +128,15 @@ fn format_durasi(detik: f64) -> String {
 }
 
 fn info_caption(ukuran: u64, durasi: Option<f64>) -> String {
-    let mut baris = vec![format!("📦 *Size:* {}", format_bytes(ukuran))];
+    let mut baris = vec![crate::common::i18n_tr_fill(
+        "plugins.swhd.k15ab423891",
+        &[("p0", &format!("{}", format_bytes(ukuran)))],
+    )];
     if let Some(d) = durasi.filter(|d| *d > 0.0) {
-        baris.push(format!("⏱️ *Durasi:* {}", format_durasi(d)));
+        baris.push(crate::common::i18n_tr_fill(
+            "plugins.swhd.ka7d81f4190",
+            &[("p0", &format!("{}", format_durasi(d)))],
+        ));
     }
     baris.join("\n")
 }
@@ -414,11 +420,15 @@ fn gagal(pesan: &str) -> Reply {
     let kecil = pesan.to_ascii_lowercase();
     let disk_penuh = kecil.contains("enospc") || kecil.contains("no space left");
     let detail = if disk_penuh {
-        "Storage server penuh (ENOSPC). Owner perlu bersihin disk.".to_string()
+        crate::common::i18n_tr("plugins.swhd.kf90a8f2544")
     } else {
         pesan.to_string()
     };
-    Reply::text(format!("❌ *Gagal convert (SWHD)*\n\n> {detail}")).with_reaction("❌")
+    Reply::text(crate::common::i18n_tr_fill(
+        "plugins.swhd.kc4d70a5935",
+        &[("p0", &format!("{}", detail))],
+    ))
+    .with_reaction("❌")
 }
 
 fn gagal_link() -> Reply {
@@ -611,7 +621,10 @@ fn timestamp_id() -> u128 {
 fn ganti_ext(nama: &str, ext: &str) -> String {
     match nama.rsplit_once('.') {
         Some((dasar, _)) if !dasar.is_empty() => format!("{dasar}{ext}"),
-        _ => format!("{nama}{ext}"),
+        _ => crate::common::i18n_tr_fill(
+            "plugins.swhd.kc161211acb",
+            &[("p0", &format!("{}", nama)), ("p1", &format!("{}", ext))],
+        ),
     }
 }
 

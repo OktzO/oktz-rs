@@ -42,9 +42,12 @@ fn get_region(sid: &str) -> &'static str {
 }
 
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "🎮 *STALKER MOBILE LEGENDS* 🎮\n\nFitur ini akan membantumu untuk melacak dan mengetahui *nickname* atau nama dari akun Mobile Legends seseorang hanya dengan menggunakan *ID* dan *Server* nya saja!\n\n*CARA PENGGUNAAN:*\n- Ketik `{prefix}stalkml <ID> | <Server>`\n- Contoh: `{prefix}stalkml 1264042367 | 15139`\n\n_Pemisahan ID dan Server juga bisa menggunakan spasi atau format tanda kurung seperti 1264042367(15139)._",
-        prefix = prefix
+    crate::common::i18n_tr_fill(
+        "plugins.stalkml.kb9671d9822",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

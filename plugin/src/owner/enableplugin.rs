@@ -10,12 +10,12 @@ use oktz_plugin_api::{Ctx, Reply, plugin};
 
 /// Teks bantuan.
 fn bantuan(prefix: &str) -> String {
-    format!(
-        "🔌 *ᴇɴᴀʙʟᴇ ᴘʟᴜɢɪɴ*\n\n\
-         > Masukkan nama plugin yang ingin diaktifkan\n\n\
-         *Contoh:*\n\
-         > `{prefix}enableplugin sticker`\n\
-         > `{prefix}enableplugin tiktok`"
+    crate::common::i18n_tr_fill(
+        "plugins.enableplugin.k3f2d85d34a",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

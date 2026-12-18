@@ -11,7 +11,10 @@ const SUDAH_TERTUTUP: &str = "⚠️ *ᴠᴀʟɪᴅᴀsɪ ɢᴀɢᴀʟ*\n\
 
 /// Cabang `catch`.
 fn gagal(pesan: &str) -> String {
-    format!("❌ *ᴇʀʀᴏʀ*\n\n> Gagal menutup grup.\n> _{pesan}_")
+    crate::common::i18n_tr_fill(
+        "plugins.close.k315b34d922",
+        &[("p0", &format!("{}", pesan))],
+    )
 }
 
 /// `m.groupMetadata.announce`.

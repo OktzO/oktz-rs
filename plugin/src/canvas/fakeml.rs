@@ -399,12 +399,15 @@ fn upload_image(http: &dyn HttpGet, buffer: &[u8]) -> Result<String, String> {
     for (nama, jalankan) in providers {
         match jalankan(http, buffer) {
             Ok(url) => return Ok(url),
-            Err(pesan) => kegagalan.push(format!("{nama}: {pesan}")),
+            Err(pesan) => kegagalan.push(crate::common::i18n_tr_fill(
+                "plugins.fakeml.k378718c822",
+                &[("p0", &format!("{}", nama)), ("p1", &format!("{}", pesan))],
+            )),
         }
     }
-    Err(format!(
-        "Upload gagal di semua host — {}",
-        kegagalan.join(" | ")
+    Err(crate::common::i18n_tr_fill(
+        "plugins.fakeml.k7728a7444e",
+        &[("p0", &format!("{}", kegagalan.join(" | ")))],
     ))
 }
 
@@ -413,12 +416,12 @@ const MINTA_GAMBAR: &str = "❌ Kirim/reply gambar untuk dijadikan avatar!";
 
 /// Kartu pakai; `${m.prefix}` muncul dua kali.
 pub(crate) fn bantuan(prefix: &str) -> String {
-    format!(
-        "🎮 *ꜰᴀᴋᴇ ᴍʟ ᴘʀᴏꜰɪʟᴇ*\n\n\
-         > Masukkan nama untuk profile\n\n\
-         *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ:*\n\
-         > 1. Kirim foto + caption `{prefix}fakeml <nama>`\n\
-         > 2. Reply foto dengan `{prefix}fakeml <nama>`"
+    crate::common::i18n_tr_fill(
+        "plugins.fakeml.kac88488745",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

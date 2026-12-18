@@ -46,20 +46,22 @@ pub(crate) fn caption(hasil: &Value) -> String {
             v
         }
     };
-    format!(
-        "✅ *Done kak*\n\n\
-         👤 *{username}*\n\
-         👁️ Views: {} | ❤️ Likes: {}\n\
-         \u{fffd} Comments: {} | 🔗 Shares: {}\n\
-         ⏱️ Duration: {}",
-        stat("views"),
-        stat("likes"),
-        stat("comment"),
-        stat("share"),
-        {
-            let d = field(hasil, "duration");
-            if d.is_empty() { "-".to_string() } else { d }
-        },
+    crate::common::i18n_tr_fill(
+        "plugins.tiktok2.k81c65f9633",
+        &[
+            ("p0", &format!("{}", username)),
+            ("p1", &format!("{}", stat("views"))),
+            ("p2", &format!("{}", stat("likes"))),
+            ("p3", &format!("{}", stat("comment"))),
+            ("p4", &format!("{}", stat("share"))),
+            (
+                "p5",
+                &format!("{}", {
+                    let d = field(hasil, "duration");
+                    if d.is_empty() { "-".to_string() } else { d }
+                }),
+            ),
+        ],
     )
 }
 
@@ -130,7 +132,7 @@ pub fn tiktokdl2(ctx: Ctx) -> Reply {
     // `/tiktok\.com|vt\.tiktok/i` — pencocokan substring, bukan host.
     let kecil = url.to_lowercase();
     if !kecil.contains("tiktok.com") && !kecil.contains("vt.tiktok") {
-        return Reply::text(URL_TIDAK_VALID);
+        return Reply::text(crate::common::i18n_tr("plugins.tiktok2.k3d26fab256"));
     }
 
     // Keterbatasan: reaksi ⏱️ hilang — `Reply` hanya

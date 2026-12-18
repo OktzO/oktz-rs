@@ -39,7 +39,10 @@ pub(crate) const USAGE: &str = "╭┈┈⬡「 🗑️ *ᴜɴɪɴsᴛᴀʟʟ �
 pub fn uninstalltema(ctx: Ctx) -> Reply {
     let text = ctx.text.trim();
     if text.is_empty() {
-        return Reply::text(USAGE.replace("{prefix}", &ctx.prefix));
+        return Reply::text(
+            crate::common::i18n_tr("plugins.uinstalltema.kbd5ab2d558")
+                .replace("{prefix}", &ctx.prefix),
+        );
     }
     let Some((ipvps, passwd)) = parse_input(text) else {
         return Reply::text(BAD_FORMAT);

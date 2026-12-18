@@ -9,13 +9,12 @@ const CEK_PERCOBAAN: usize = 8;
 const CEK_JEDA_MS: u64 = 3_000;
 
 fn cara_pakai(prefix: &str) -> String {
-    format!(
-        "✨ *FITUR HD ENHANCE V2*\n\n\
-         Tingkatkan resolusi gambar kamu menjadi jauh lebih HD dan tajam menggunakan AI!\n\n\
-         *Cara Penggunaan:*\n\
-         - Kirim gambar dan tambahkan pesan *{prefix}hd2*\n\
-         - Atau balas (reply) gambar yang sudah terkirim dengan perintah *{prefix}hd2*\n\n\
-         _Proses rendering mungkin memerlukan waktu beberapa detik hingga satu menit._"
+    crate::common::i18n_tr_fill(
+        "plugins.hd2.kb419093235",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

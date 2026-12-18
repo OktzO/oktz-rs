@@ -3,7 +3,10 @@
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
 pub(crate) fn help(prefix: &str, cmd: &str) -> String {
-    format!("⚠️ Harap masukkan teksnya!\nContoh: `{prefix}{cmd} Halo semuanya`")
+    crate::common::i18n_tr_fill(
+        "plugins.bratextra.k04894eb24a",
+        &[("p0", &format!("{}", prefix)), ("p1", &format!("{}", cmd))],
+    )
 }
 
 #[plugin(

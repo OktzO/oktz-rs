@@ -4,10 +4,9 @@ use oktz_plugin_api::{Ctx, Reply, plugin};
 
 /// Cabang `catch`.
 fn gagal(pesan: &str) -> String {
-    format!(
-        "❌ *ɢᴀɢᴀʟ*\n\n\
-         > Tidak dapat menghapus foto grup.\n\
-         > _{pesan}_"
+    crate::common::i18n_tr_fill(
+        "plugins.delppgc.kcf7d9efb20",
+        &[("p0", &format!("{}", pesan))],
     )
 }
 

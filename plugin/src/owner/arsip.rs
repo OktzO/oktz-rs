@@ -29,14 +29,9 @@ fn target_jid_dari_quoted(q: &oktz_plugin_api::QuotedMessage) -> Option<String> 
 
 /// Teks bantuan untuk cabang yang tidak menemukan target, sama persis dengan versi awal.
 fn bantuan(prefix: &str) -> String {
-    format!(
-        "📁 *ᴀʀsɪᴘ ᴄʜᴀᴛ*\n\n\
-         > `.arsip 628xxx` — Arsipkan chat\n\
-         > `.arsip` (di private chat) — Arsipkan chat ini\n\
-         > `.arsip` (reply pesan) — Arsipkan chat pengirim\n\
-         > `.arsip buka 628xxx` — Buka arsip chat\n\
-         > `.arsip semua` — Arsipkan semua chat\n\
-         \nContoh: {prefix}arsip 628xxx"
+    crate::common::i18n_tr_fill(
+        "plugins.arsip.k6da2c046de",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

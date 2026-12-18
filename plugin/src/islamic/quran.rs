@@ -30,9 +30,12 @@ struct SurahData {
 /// Ambil halaman dan parse.
 fn fetch_quran(http: &dyn oktz_plugin_api::HttpGet, slug: &str) -> Result<SurahData, String> {
     let url = format!("https://quran.nu.or.id/{slug}");
-    let res = http
-        .get(&url)
-        .map_err(|e| format!("Gagal mengambil halaman: {}", e.message))?;
+    let res = http.get(&url).map_err(|e| {
+        crate::common::i18n_tr_fill(
+            "plugins.quran.k12bfb4bc2f",
+            &[("p0", &format!("{}", e.message))],
+        )
+    })?;
     let html = res.text();
     Ok(parse_quran(&html))
 }
@@ -47,14 +50,18 @@ fn parse_quran(html: &str) -> SurahData {
 
 /// Teks dari tag pertama bernama `nama`.
 fn first_tag_text(html: &str, nama: &str) -> Option<String> {
-    let open = format!("<{nama}");
+    let open =
+        crate::common::i18n_tr_fill("plugins.quran.k7d374dd7cb", &[("p0", &format!("{}", nama))]);
     let mut start = 0;
     while let Some(pos) = html[start..].find(&open) {
         let abs = start + pos;
         let after = &html[abs + open.len()..];
         if after.starts_with('>') || after.starts_with(' ') || after.starts_with('/') {
             let content_start = abs + html[abs..].find('>')? + 1;
-            let close = format!("</{nama}>");
+            let close = crate::common::i18n_tr_fill(
+                "plugins.quran.k879a354968",
+                &[("p0", &format!("{}", nama))],
+            );
             let content_end = html[content_start..].find(&close)?;
             return Some(html[content_start..content_start + content_end].to_string());
         }
@@ -65,7 +72,8 @@ fn first_tag_text(html: &str, nama: &str) -> Option<String> {
 
 /// Nilai atribut `nama` dari tag pertama.
 fn attr_value(html: &str, nama: &str) -> Option<String> {
-    let pola = format!("{nama}=\"");
+    let pola =
+        crate::common::i18n_tr_fill("plugins.quran.kafb6e6299b", &[("p0", &format!("{}", nama))]);
     let pos = html.find(&pola)?;
     let abs = pos + pola.len();
     let end = html[abs..].find('"')?;
@@ -74,7 +82,14 @@ fn attr_value(html: &str, nama: &str) -> Option<String> {
 
 /// Teks dari tag pertama dengan atribut `attr="nilai"`.
 fn tag_text_by_attr(html: &str, nama: &str, attr: &str, nilai: &str) -> Option<String> {
-    let pola = format!("<{nama} {attr}=\"{nilai}\"");
+    let pola = crate::common::i18n_tr_fill(
+        "plugins.quran.kc18ec6643d",
+        &[
+            ("p0", &format!("{}", nama)),
+            ("p1", &format!("{}", attr)),
+            ("p2", &format!("{}", nilai)),
+        ],
+    );
     let mut start = 0;
     while let Some(pos) = html[start..].find(&pola) {
         let abs = start + pos;
@@ -83,7 +98,10 @@ fn tag_text_by_attr(html: &str, nama: &str, attr: &str, nilai: &str) -> Option<S
             let content_start = abs + pola.len();
             if let Some(gt) = html[content_start..].find('>') {
                 let after_gt = content_start + gt + 1;
-                let close = format!("</{nama}>");
+                let close = crate::common::i18n_tr_fill(
+                    "plugins.quran.k879a354968",
+                    &[("p0", &format!("{}", nama))],
+                );
                 if let Some(cs) = html[after_gt..].find(&close) {
                     return Some(html[after_gt..after_gt + cs].to_string());
                 }
@@ -222,8 +240,12 @@ fn format_surah(data: &SurahData) -> Vec<String> {
 }
 
 fn help(prefix: &str) -> String {
-    format!(
-        "📖 *QURAN*\n\n> Masukkan nama surah\n\n`Contoh: {prefix}quran al fatihah`\n`Contoh: {prefix}quran al baqarah`"
+    crate::common::i18n_tr_fill(
+        "plugins.quran.k1947720f60",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

@@ -7,8 +7,9 @@ use crate::tools::phisingataubukan::encode_uri_component;
 
 /// Kartu pakai saat `m.args[0]` kosong.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "📸 *ɪɴsᴛᴀɢʀᴀᴍ sᴛᴀʟᴋ*\n\n> Masukkan username Instagram\n\n`Contoh: {prefix}igstalk cristiano`"
+    crate::common::i18n_tr_fill(
+        "plugins.igstalk.kfb7968827f",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

@@ -5,29 +5,23 @@ use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 const OWNER_ONLY: &str = "❌ Hanya owner yang bisa menggunakan fitur ini!";
 
 fn already_active(prefix: &str) -> String {
-    format!(
-        "⚠️ *ɢᴏᴏᴅʙʏᴇ ᴀʟʀᴇᴀᴅʏ ᴀᴄᴛɪᴠᴇ*\n\n\
-         > Status: *✅ ON*\n\
-         > Goodbye sudah aktif di grup ini.\n\n\
-         _Gunakan `{prefix}goodbye off` untuk menonaktifkan._"
+    crate::common::i18n_tr_fill(
+        "plugins.goodbye.kbb3c55d257",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 
 fn already_inactive(prefix: &str) -> String {
-    format!(
-        "⚠️ *ɢᴏᴏᴅʙʏᴇ ᴀʟʀᴇᴀᴅʏ ɪɴᴀᴄᴛɪᴠᴇ*\n\n\
-         > Status: *❌ OFF*\n\
-         > Goodbye sudah nonaktif di grup ini.\n\n\
-         _Gunakan `{prefix}goodbye on` untuk mengaktifkan._"
+    crate::common::i18n_tr_fill(
+        "plugins.goodbye.k11f30ea164",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 
 fn turned_on(prefix: &str) -> String {
-    format!(
-        "✅ *ɢᴏᴏᴅʙʏᴇ ᴀᴋᴛɪꜰ*\n\n\
-         > Goodbye message berhasil diaktifkan!\n\
-         > Member yang keluar akan diberi pesan.\n\n\
-         _Gunakan `{prefix}setgoodbye` untuk custom pesan._"
+    crate::common::i18n_tr_fill(
+        "plugins.goodbye.ke312a0b497",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 
@@ -39,17 +33,17 @@ fn turned_off() -> String {
 }
 
 fn settings_text(prefix: &str, on: bool) -> String {
-    format!(
-        "👋 *ɢᴏᴏᴅʙʏᴇ sᴇᴛᴛɪɴɢs*\n\n\
-         > Status: *{status}*\n\n\
-         ```━━━ ᴘɪʟɪʜᴀɴ ━━━```\n\
-         > `{prefix}goodbye on` → Aktifkan\n\
-         > `{prefix}goodbye off` → Nonaktifkan\n\
-         > `{prefix}goodbye on all` → Global ON (owner)\n\
-         > `{prefix}goodbye off all` → Global OFF (owner)\n\
-         > `{prefix}setgoodbye` → Custom pesan\n\
-         > `{prefix}resetgoodbye` → Reset default",
-        status = if on { "✅ ON" } else { "❌ OFF" },
+    crate::common::i18n_tr_fill(
+        "plugins.goodbye.kf6bd886063",
+        &[
+            ("p0", &format!("{}", if on { "✅ ON" } else { "❌ OFF" })),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+            ("p3", &format!("{}", prefix)),
+            ("p4", &format!("{}", prefix)),
+            ("p5", &format!("{}", prefix)),
+            ("p6", &format!("{}", prefix)),
+        ],
     )
 }
 
@@ -83,14 +77,14 @@ pub fn goodbye(ctx: Ctx) -> Reply {
 
     if sub.as_deref() == Some("on") && sub2.as_deref() == Some("all") {
         if !ctx.is_owner {
-            return Reply::text(OWNER_ONLY);
+            return Reply::text(crate::common::i18n_tr("plugins.goodbye.k034e4fa3ad"));
         }
         return global_unavailable(&ctx);
     }
 
     if sub.as_deref() == Some("off") && sub2.as_deref() == Some("all") {
         if !ctx.is_owner {
-            return Reply::text(OWNER_ONLY);
+            return Reply::text(crate::common::i18n_tr("plugins.goodbye.k034e4fa3ad"));
         }
         return global_unavailable(&ctx);
     }

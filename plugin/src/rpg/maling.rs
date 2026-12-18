@@ -14,7 +14,10 @@ fn format_idr(n: i64) -> String {
     }
     let mut formatted: String = out.chars().rev().collect();
     if n < 0 {
-        formatted = format!("-{formatted}");
+        formatted = crate::common::i18n_tr_fill(
+            "plugins.maling.kac0e77a188",
+            &[("p0", &format!("{}", formatted))],
+        );
     }
     formatted
 }

@@ -26,16 +26,17 @@ pub(crate) const QUERY_TERLALU_PENDEK: &str = "Query terlalu pendek (min 3 karak
 
 /// Kartu pakai.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "🎓 *PDDIKTI SEARCH*\n\n\
-         > Mode pencarian:\n\
-         - `{prefix}pddikti all <query>`\n\
-         - `{prefix}pddikti mhs <nama/NIM>`\n\
-         - `{prefix}pddikti dosen <nama/NIDN>`\n\
-         - `{prefix}pddikti pt <nama_kampus>`\n\
-         - `{prefix}pddikti prodi <nama_prodi>`\n\
-         - `{prefix}pddikti detail <id_mahasiswa>`\n\n\
-         *Contoh:* `{prefix}pddikti mhs Gibran Rakabuming`"
+    crate::common::i18n_tr_fill(
+        "plugins.pddikti.kb9d864a81e",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+            ("p3", &format!("{}", prefix)),
+            ("p4", &format!("{}", prefix)),
+            ("p5", &format!("{}", prefix)),
+            ("p6", &format!("{}", prefix)),
+        ],
     )
 }
 
@@ -66,7 +67,10 @@ pub(crate) fn path_for(mode: &str, query: &str) -> Option<String> {
 
 /// Pesan mode tak dikenal.
 pub(crate) fn unknown_mode(mode: &str) -> String {
-    format!("Unknown mode '{mode}'. Pakai: all | mhs | dosen | pt | prodi | detail")
+    crate::common::i18n_tr_fill(
+        "plugins.pddikti.kb8d2fbff8d",
+        &[("p0", &format!("{}", mode))],
+    )
 }
 
 /// Path detail.
@@ -80,13 +84,16 @@ pub(crate) fn detail_path(mhs_id: &str) -> String {
 pub(crate) fn detail_message(data: &Value) -> String {
     let nama = data.get("nama").and_then(Value::as_str);
     match nama {
-        Some(nama) => format!(
-            "🎓 {nama} — {} | {} @ {}",
-            interp(data.get("nim")),
-            interp(data.get("prodi")),
-            interp(data.get("nama_pt"))
+        Some(nama) => crate::common::i18n_tr_fill(
+            "plugins.pddikti.k88092a575c",
+            &[
+                ("p0", &format!("{}", nama)),
+                ("p1", &format!("{}", interp(data.get("nim")))),
+                ("p2", &format!("{}", interp(data.get("prodi")))),
+                ("p3", &format!("{}", interp(data.get("nama_pt")))),
+            ],
         ),
-        None => "🎓 Detail mahasiswa".to_string(),
+        None => crate::common::i18n_tr("plugins.pddikti.kbfa159d703"),
     }
 }
 
@@ -117,18 +124,35 @@ pub(crate) fn all_message(
     pt: usize,
     prodi: usize,
 ) -> String {
-    format!(
-        "🔍 {} hasil untuk \"{query}\" ({mhs} mhs, {dosen} dosen, {pt} pt, {prodi} prodi)",
-        mhs + dosen + pt + prodi
+    crate::common::i18n_tr_fill(
+        "plugins.pddikti.kf7f5b5ecdb",
+        &[
+            ("p0", &format!("{}", mhs + dosen + pt + prodi)),
+            ("p1", &format!("{}", query)),
+            ("p2", &format!("{}", mhs)),
+            ("p3", &format!("{}", dosen)),
+            ("p4", &format!("{}", pt)),
+            ("p5", &format!("{}", prodi)),
+        ],
     )
 }
 
 /// Ringkasan mode selain `all`.
 pub(crate) fn list_message(mode: &str, query: &str, count: usize) -> String {
     if count > 0 {
-        format!("🔍 {count} hasil {mode} untuk \"{query}\"")
+        crate::common::i18n_tr_fill(
+            "plugins.pddikti.kf29f82b4d2",
+            &[
+                ("p0", &format!("{}", count)),
+                ("p1", &format!("{}", mode)),
+                ("p2", &format!("{}", query)),
+            ],
+        )
     } else {
-        format!("🔍 Gak ada hasil {mode} untuk \"{query}\"")
+        crate::common::i18n_tr_fill(
+            "plugins.pddikti.k9e88bc6dcf",
+            &[("p0", &format!("{}", mode)), ("p1", &format!("{}", query))],
+        )
     }
 }
 
@@ -136,39 +160,42 @@ pub(crate) fn list_message(mode: &str, query: &str, count: usize) -> String {
 /// eksplisit di versi awal, jadi ikut dikunci di sini.
 pub(crate) fn detail_block(data: &Value) -> String {
     let jk = jenis_kelamin(data.get("jenis_kelamin")).unwrap_or("-");
-    let mut txt = String::from("🎓 *DETAIL MAHASISWA*\n\n");
-    txt.push_str(&format!(
-        "- 📝 Nama          : *{}*\n",
-        interp(data.get("nama"))
+    let mut txt = crate::common::i18n_tr("plugins.pddikti.k8311db5813");
+    txt.push_str(&crate::common::i18n_tr_fill(
+        "plugins.pddikti.k930544ce70",
+        &[("p0", &format!("{}", interp(data.get("nama"))))],
     ));
-    txt.push_str(&format!(
-        "- 🆔 NIM           : *{}*\n",
-        interp(data.get("nim"))
+    txt.push_str(&crate::common::i18n_tr_fill(
+        "plugins.pddikti.k6e7f6d8310",
+        &[("p0", &format!("{}", interp(data.get("nim"))))],
     ));
-    txt.push_str(&format!("- 👤 Jenis Kelamin : *{jk}*\n"));
-    txt.push_str(&format!(
-        "- 🎓 Jenjang       : *{}*\n",
-        interp(data.get("jenjang"))
+    txt.push_str(&crate::common::i18n_tr_fill(
+        "plugins.pddikti.kacdfa99675",
+        &[("p0", &format!("{}", jk))],
     ));
-    txt.push_str(&format!(
-        "- 📚 Prodi         : *{}*\n",
-        interp(data.get("prodi"))
+    txt.push_str(&crate::common::i18n_tr_fill(
+        "plugins.pddikti.k83cb5b43ea",
+        &[("p0", &format!("{}", interp(data.get("jenjang"))))],
     ));
-    txt.push_str(&format!(
-        "- 🏛️ Perguruan T.  : *{}*\n",
-        interp(data.get("nama_pt"))
+    txt.push_str(&crate::common::i18n_tr_fill(
+        "plugins.pddikti.kb8a7583aea",
+        &[("p0", &format!("{}", interp(data.get("prodi"))))],
     ));
-    txt.push_str(&format!(
-        "- 📅 Tgl Masuk     : *{}*\n",
-        interp(data.get("tanggal_masuk"))
+    txt.push_str(&crate::common::i18n_tr_fill(
+        "plugins.pddikti.k1d0ffa2dd3",
+        &[("p0", &format!("{}", interp(data.get("nama_pt"))))],
     ));
-    txt.push_str(&format!(
-        "- 📊 Status        : *{}*\n",
-        interp(data.get("status_saat_ini"))
+    txt.push_str(&crate::common::i18n_tr_fill(
+        "plugins.pddikti.k9ab3c44003",
+        &[("p0", &format!("{}", interp(data.get("tanggal_masuk"))))],
     ));
-    txt.push_str(&format!(
-        "- 💼 Jenis Daftar  : *{}*\n",
-        interp(data.get("jenis_daftar"))
+    txt.push_str(&crate::common::i18n_tr_fill(
+        "plugins.pddikti.k2398f07fcf",
+        &[("p0", &format!("{}", interp(data.get("status_saat_ini"))))],
+    ));
+    txt.push_str(&crate::common::i18n_tr_fill(
+        "plugins.pddikti.k1f426537cd",
+        &[("p0", &format!("{}", interp(data.get("jenis_daftar"))))],
     ));
     txt
 }
@@ -195,7 +222,7 @@ pub(crate) fn all_block(data: &Value, query: &str) -> String {
     let top3 = |v: &Vec<Value>| -> Vec<Value> { v.iter().take(3).cloned().collect() };
     let mh = top3(&mhs);
     if !mh.is_empty() {
-        txt.push_str("👨🎓 *MAHASISWA (top 3):*\n");
+        txt.push_str(&crate::common::i18n_tr("plugins.pddikti.kce26e978f6"));
         for m in &mh {
             txt.push_str(&format!(
                 "- {} [{}] — {}, {}\n",
@@ -209,7 +236,7 @@ pub(crate) fn all_block(data: &Value, query: &str) -> String {
     }
     let ds = top3(&dosen);
     if !ds.is_empty() {
-        txt.push_str("👨🏫 *DOSEN (top 3):*\n");
+        txt.push_str(&crate::common::i18n_tr("plugins.pddikti.k1d71e09992"));
         for d in &ds {
             txt.push_str(&format!(
                 "- {} [NIDN {}] — {}, {}\n",
@@ -223,7 +250,7 @@ pub(crate) fn all_block(data: &Value, query: &str) -> String {
     }
     let pt3 = top3(&pt);
     if !pt3.is_empty() {
-        txt.push_str("🏛️ *PERGURUAN TINGGI (top 3):*\n");
+        txt.push_str(&crate::common::i18n_tr("plugins.pddikti.k3717327a4a"));
         for p in &pt3 {
             // `p.nama_singkat ?? p.sinkatan_pt ?? "-"` — `??` bukan `||`.
             let singkat = match p.get("nama_singkat") {
@@ -241,7 +268,7 @@ pub(crate) fn all_block(data: &Value, query: &str) -> String {
     }
     let pr3 = top3(&prodi);
     if !pr3.is_empty() {
-        txt.push_str("📚 *PRODI (top 3):*\n");
+        txt.push_str(&crate::common::i18n_tr("plugins.pddikti.k4c9e355202"));
         for p in &pr3 {
             txt.push_str(&format!(
                 "- {} @ {}\n",
@@ -260,25 +287,29 @@ pub(crate) fn list_block(items: &[Value], mode: &str, query: &str, count: usize)
     for (i, item) in items.iter().take(10).enumerate() {
         match mode {
             "mhs" | "mahasiswa" => {
-                txt.push_str(&format!(
-                    "*#{} {} [NIM {}]*\n- 📚 {} @ {} ({})\n- 🆔 ID: `{}`\n\n",
-                    i + 1,
-                    interp(item.get("nama")),
-                    interp(item.get("nim")),
-                    interp(item.get("nama_prodi")),
-                    interp(item.get("nama_pt")),
-                    or_dash(item.get("sinkatan_pt")),
-                    interp(item.get("id"))
+                txt.push_str(&crate::common::i18n_tr_fill(
+                    "plugins.pddikti.kd34412c088",
+                    &[
+                        ("p0", &format!("{}", i + 1)),
+                        ("p1", &format!("{}", interp(item.get("nama")))),
+                        ("p2", &format!("{}", interp(item.get("nim")))),
+                        ("p3", &format!("{}", interp(item.get("nama_prodi")))),
+                        ("p4", &format!("{}", interp(item.get("nama_pt")))),
+                        ("p5", &format!("{}", or_dash(item.get("sinkatan_pt")))),
+                        ("p6", &format!("{}", interp(item.get("id")))),
+                    ],
                 ));
             }
             "dosen" => {
-                txt.push_str(&format!(
-                    "*#{} {} [NIDN {}]*\n- 📚 {} @ {}\n\n",
-                    i + 1,
-                    interp(item.get("nama")),
-                    interp(item.get("nidn")),
-                    interp(item.get("nama_prodi")),
-                    interp(item.get("nama_pt"))
+                txt.push_str(&crate::common::i18n_tr_fill(
+                    "plugins.pddikti.kc7df495cf0",
+                    &[
+                        ("p0", &format!("{}", i + 1)),
+                        ("p1", &format!("{}", interp(item.get("nama")))),
+                        ("p2", &format!("{}", interp(item.get("nidn")))),
+                        ("p3", &format!("{}", interp(item.get("nama_prodi")))),
+                        ("p4", &format!("{}", interp(item.get("nama_pt")))),
+                    ],
                 ));
             }
             "pt" => {
@@ -287,11 +318,14 @@ pub(crate) fn list_block(items: &[Value], mode: &str, query: &str, count: usize)
                     None | Some(Value::Null) => "-".to_string(),
                     Some(v) => interp(Some(v)),
                 };
-                txt.push_str(&format!(
-                    "*#{} {} ({singkat})*\n- Kode: {}\n\n",
-                    i + 1,
-                    interp(item.get("nama")),
-                    or_dash(item.get("kode"))
+                txt.push_str(&crate::common::i18n_tr_fill(
+                    "plugins.pddikti.k5e835de2e2",
+                    &[
+                        ("p0", &format!("{}", i + 1)),
+                        ("p1", &format!("{}", interp(item.get("nama")))),
+                        ("p2", &format!("{}", singkat)),
+                        ("p3", &format!("{}", or_dash(item.get("kode")))),
+                    ],
                 ));
             }
             _ => {
@@ -308,7 +342,10 @@ pub(crate) fn list_block(items: &[Value], mode: &str, query: &str, count: usize)
         }
     }
     if count > 10 {
-        txt.push_str(&format!("> ... +{} hasil lainnya.\n", count - 10));
+        txt.push_str(&crate::common::i18n_tr_fill(
+            "plugins.pddikti.k53e2f04bf5",
+            &[("p0", &format!("{}", count - 10))],
+        ));
     }
     txt
 }
@@ -334,7 +371,13 @@ pub(crate) fn http_error(status: u16, body: &str) -> String {
     };
     let chars: Vec<char> = json.chars().collect();
     let potong: String = chars.iter().take(150).collect::<String>();
-    format!("PDDIKTI HTTP {status}: {potong}")
+    crate::common::i18n_tr_fill(
+        "plugins.pddikti.kaebbc43b84",
+        &[
+            ("p0", &format!("{}", status)),
+            ("p1", &format!("{}", potong)),
+        ],
+    )
 }
 
 #[plugin(

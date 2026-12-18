@@ -164,16 +164,16 @@ pub fn addseller(ctx: Ctx) -> Reply {
 fn cmd_list(data: &Value) -> Reply {
     let sellers = daftar_seller(data);
     if sellers.is_empty() {
-        return Reply::text("📋 *ᴅᴀꜰᴛᴀʀ sᴇʟʟᴇʀ/ʀᴇsᴇʟʟᴇʀ*\n\n> Belum ada seller terdaftar.");
+        return Reply::text(crate::common::i18n_tr("plugins.addseller.kdddc4fc7b7"));
     }
-    let mut txt = format!(
-        "📋 *ᴅᴀꜰᴛᴀʀ sᴇʟʟᴇʀ/ʀᴇsᴇʟʟᴇʀ*\n\n> Total: *{}* seller\n\n",
-        sellers.len()
+    let mut txt = crate::common::i18n_tr_fill(
+        "plugins.addseller.k634ba33495",
+        &[("p0", &format!("{}", sellers.len()))],
     );
     for (i, s) in sellers.iter().enumerate() {
         txt.push_str(&format!("{}. `{}`\n", i + 1, s));
     }
-    txt.push_str("\n> _Seller bisa create server (1gb-10gb v1/v2/v3)_");
+    txt.push_str(&crate::common::i18n_tr("plugins.addseller.kfaeceaa3a2"));
     Reply::text(txt)
 }
 
@@ -196,7 +196,7 @@ fn cmd_add(ctx: &Ctx, data: &Value, target: &str) -> Reply {
         if let Some(obj) = data.as_object_mut() {
             obj.insert("ownerPanels".to_string(), Value::Array(baru));
         }
-        role_changed = "\n> ⚡ Auto-downgrade dari Owner Panel ke Seller".to_string();
+        role_changed = crate::common::i18n_tr("plugins.addseller.k9984472236");
     }
 
     let mut sellers = daftar_seller(&data);

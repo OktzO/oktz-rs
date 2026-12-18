@@ -37,7 +37,13 @@ pub(crate) const ON_MSG: &str =
 pub(crate) const OFF_MSG: &str = "🏘️ *Only Group Nonaktif*\n\n> Bot bisa diakses di mana saja";
 
 pub(crate) fn invalid(prefix: &str) -> String {
-    format!("❌ *Opsi Tidak Valid*\n\n> Gunakan *{prefix}onlygc on* atau *{prefix}onlygc off*")
+    crate::common::i18n_tr_fill(
+        "plugins.onlygc.k9f4de04d91",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
+    )
 }
 
 /// `db.setting("onlyGc", X)` + `db.setting("onlyGc", false)` pada cabang `on`

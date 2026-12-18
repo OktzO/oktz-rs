@@ -7,8 +7,12 @@ const ENDPOINT: &str = "https://qwa.eeq.my.id/api/generate";
 const PP_CADANGAN: &str = "https://files.catbox.moe/ios0gb.jfif";
 
 fn format_salah(prefix: &str) -> String {
-    format!(
-        "❌ *FORMAT SALAH*\n\nKirim perintah `{prefix}qwa <teks>` atau reply pesan orang lain dengan `{prefix}qwa`."
+    crate::common::i18n_tr_fill(
+        "plugins.qwa.k58452e18e4",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 
@@ -70,7 +74,7 @@ fn kelompokkan(digits: &str, pola: &[usize]) -> String {
 /// `~ ${pushName}` atau `~ User`.
 fn nama_sender(push_name: &str) -> String {
     if push_name.is_empty() {
-        "~ User".to_string()
+        crate::common::i18n_tr("plugins.qwa.k444f5cc595")
     } else {
         format!("~ {push_name}")
     }

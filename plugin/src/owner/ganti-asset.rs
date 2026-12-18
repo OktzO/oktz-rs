@@ -3,9 +3,9 @@
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "🖼️ *ɢᴀɴᴛɪ ᴀssᴇᴛ*\n\n> Silakan reply media (gambar/video/audio/document) dengan pesan `{prefix}ganti-asset`",
-        prefix = prefix
+    crate::common::i18n_tr_fill(
+        "plugins.ganti-asset.kfa4e523ce7",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

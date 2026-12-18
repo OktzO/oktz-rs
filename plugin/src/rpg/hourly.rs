@@ -21,7 +21,13 @@ fn ms_to_time(ms: i64) -> String {
     let ms = ms.max(0);
     let minutes = (ms / 1000 / 60) % 60;
     let seconds = (ms / 1000) % 60;
-    format!("{minutes} menit {seconds} detik")
+    crate::common::i18n_tr_fill(
+        "plugins.hourly.k2332cc5c23",
+        &[
+            ("p0", &format!("{}", minutes)),
+            ("p1", &format!("{}", seconds)),
+        ],
+    )
 }
 
 /// `config.isPremium(sender)` semampunya yang bisa dijawab `Ctx`.

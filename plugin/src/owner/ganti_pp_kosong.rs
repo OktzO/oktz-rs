@@ -3,11 +3,9 @@
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
 fn bantuan(prefix: &str) -> String {
-    format!(
-        "🖼️ *ɢᴀɴᴛɪ PP-KOSONG.JPG*\n\n\
-         > Kirim/reply gambar untuk mengganti\n\
-         > File: assets/image/pp-kosong.jpeg\n\
-         \nContoh: {prefix}ganti-pp-kosong.jpg"
+    crate::common::i18n_tr_fill(
+        "plugins.ganti-pp-kosong.jpg.kc8c9fe7480",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

@@ -153,16 +153,16 @@ pub(crate) fn render(
         progress_bar(compatibility)
     ));
     t.push_str(&format!("┃ {}\n", compatibility_emoji(compatibility)));
-    t.push_str(&format!(
-        "┃ Status: *{}*\n",
-        compatibility_text(compatibility)
+    t.push_str(&crate::common::i18n_tr_fill(
+        "plugins.jodoh.k9c1c56b719",
+        &[("p0", &format!("{}", compatibility_text(compatibility)))],
     ));
     t.push_str("╰┈┈┈┈┈┈┈┈⬡\n\n");
     if used_registration {
-        t.push_str("> ✨ _Dijodohkan berdasarkan data registrasi_\n");
+        t.push_str(&crate::common::i18n_tr("plugins.jodoh.k5716645b75"));
     }
     if registration_required {
-        t.push_str("> 🔒 _Mode wajib daftar aktif, hanya member terdaftar yang dipilih_\n");
+        t.push_str(&crate::common::i18n_tr("plugins.jodoh.k955c1ff62c"));
     }
     t.push_str(&format!("> _\"{quote}\"_"));
     t

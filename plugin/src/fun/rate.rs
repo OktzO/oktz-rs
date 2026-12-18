@@ -28,7 +28,13 @@ pub(crate) const HELP_RATE: &str =
     "⭐ *ʀᴀᴛᴇ*\n\n> Masukkan sesuatu untuk dinilai!\n\n*Contoh:*\n> .rate wajahku";
 
 pub(crate) fn render_rate(score: &str, comment: &str) -> String {
-    format!("Rating dari aku: *{score}*\n{comment}")
+    crate::common::i18n_tr_fill(
+        "plugins.rate.k6dade72888",
+        &[
+            ("p0", &format!("{}", score)),
+            ("p1", &format!("{}", comment)),
+        ],
+    )
 }
 
 #[plugin(
@@ -44,7 +50,7 @@ pub(crate) fn render_rate(score: &str, comment: &str) -> String {
 )]
 pub fn rate(ctx: Ctx) -> Reply {
     if ctx.text.trim().is_empty() {
-        return Reply::text(HELP_RATE);
+        return Reply::text(crate::common::i18n_tr("plugins.rate.kfc7df47b4f"));
     }
     let (score, comment) = RATE[random_index(RATE.len())];
     Reply::text(render_rate(score, comment))

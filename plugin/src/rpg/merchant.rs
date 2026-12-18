@@ -102,7 +102,7 @@ pub fn merchant(ctx: Ctx) -> Reply {
     };
     let Some((name, _, buy, sell, _)) = find_item(&key) else {
         return Reply::text(if action.as_deref() == Some("sell") {
-            "❌ Item tidak bisa dijual ke merchant!".to_string()
+            crate::common::i18n_tr("plugins.merchant.ke60cc5d355")
         } else {
             ctx.tr_fill(
                 "plugins.merchant.kf993063c8a",

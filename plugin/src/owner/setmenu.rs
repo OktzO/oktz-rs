@@ -44,7 +44,15 @@ pub(crate) const TIDAK_VALID: &str = "❌ *VARIANT TIDAK VALID*\n\nGunakan: *v1*
 
 /// Pesan sukses.
 pub(crate) fn pesan_diubah(emoji: &str, id: i64, name: &str, desc: &str) -> String {
-    format!("✅ *MENU VARIANT DIUBAH*\n\n{emoji} *V{id} — {name}*\n_{desc}_")
+    crate::common::i18n_tr_fill(
+        "plugins.setmenu.k17a611f6ec",
+        &[
+            ("p0", &format!("{}", emoji)),
+            ("p1", &format!("{}", id)),
+            ("p2", &format!("{}", name)),
+            ("p3", &format!("{}", desc)),
+        ],
+    )
 }
 
 /// Nama variant aktif — `VARIANTS[`v${current}`]?.name || "Unknown"`.
@@ -59,22 +67,12 @@ pub(crate) fn nama_variant(id: i64) -> &'static str {
 /// Teks body kartu — gaya (penjelasan
 /// per variant, supaya tampilan kartu mirip allmenu).
 pub(crate) fn body_teks(current: i64) -> String {
-    format!(
-        "🎨🖼️ *MENU VARIANT*\n\n\
-Atur tampilan menu utama bot ketika user mengetik perintah menu 📋✨\n\
-Variant aktif saat ini: *V{current} — {nama}* 🎯\n\n\
-*PENJELASAN VARIANT:*\n\n\
-- *V1 Basic* 🖼️ — Kartu menu dasar: header gambar + daftar kategori `single_select`.\n\n\
-- *V2 Premium* ✅ — Kartu menu premium dengan header gambar + footer informatif.\n\n\
-- *V3 Premium* ✅ — Bawaan produksi: kartu list menu + cuaca + tombol.\n\n\
-- *V4 LV* ✅ — Kartu list menu varian 4.\n\n\
-- *V5 LV 2* ✅ — Kartu list menu varian 5.\n\n\
-- *V6 Location* 📍 — Kartu dengan header lokasi + tombol.\n\n\
-- *V7 RA NGERTI* 📍 — Sama seperti V6, pesan lokasi + tombol.\n\n\
-- *V8 Thumbnail* 📍 — Kartu thumbnail dengan pratinjau tautan.\n\n\
-- *V16 Rubby* 🎀 — Menu utama ala Rubby-MD: smallcaps + tombol `single_select` kategori (`.menu <kategori>`) + tombol Owner.\n\n\
-> Pilih variant menu dari tombol di bawah 👇",
-        nama = nama_variant(current)
+    crate::common::i18n_tr_fill(
+        "plugins.setmenu.k5a59c3a6c0",
+        &[
+            ("p0", &format!("{}", current)),
+            ("p1", &format!("{}", nama_variant(current))),
+        ],
     )
 }
 
@@ -126,7 +124,7 @@ pub fn setmenu(ctx: Ctx) -> Reply {
 
     if let Some(key) = variant.as_deref() {
         let Some((_, id, name, desc, emoji)) = VARIANTS.iter().find(|(k, ..)| *k == key) else {
-            return Reply::text(TIDAK_VALID);
+            return Reply::text(crate::common::i18n_tr("plugins.setmenu.k6ae4c6c81d"));
         };
         return Reply::text(pesan_diubah(emoji, *id, name, desc)).with_mutation(
             Mutation::SetSetting {

@@ -23,8 +23,9 @@ pub(crate) fn text(value: &Value) -> String {
     } else {
         OFF_LABEL
     };
-    format!(
-        "*NOTIFIKASI LIMIT (GLOBAL)*\n\nStatus saat ini: *{label}*\n\n> Ketika aktif, bot akan selalu memberitahu sisa limit SEMUA PENGGUNA setiap kali ada pemotongan saat menggunakan fitur bot."
+    crate::common::i18n_tr_fill(
+        "plugins.notiflimit.kaba697c262",
+        &[("p0", &format!("{}", label))],
     )
 }
 

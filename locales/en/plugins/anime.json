@@ -15,5 +15,13 @@
   "plugins.autoanimewinbu.k6bbc7d4f07": "✅ *ᴀᴜᴛᴏ ᴀɴɪᴍᴇ sᴛᴀʀᴛᴇᴅ*\n\n> 📲 Target group: *{p0}*\n> ⏱️ Interval: *{p1} minutes*\n> 🎞️ Filter: *Pixeldrain 720p+*\n> ⏰ Max age: *24 hours*\n\nThe first check begins...",
   "plugins.autoanimewinbu.kb6251215e6": "❌ No target group yet!\n\n> Add a group first:\n> `{p0}autoanimewinbu addgroup` (in target group)\n> `{p1}autoanimewinbu addgroup 120363xxx@g.us`",
   "plugins.autoanimewinbu.k70f365d737": "⚠️ AutoAnime is up and running!",
-  "plugins.mywaifu.k67cb2fbf01": "🔞 *NSFW is disabled in this group*\n\n> Premium admin: `{p0}nsfw on`"
+  "plugins.mywaifu.k67cb2fbf01": "🔞 *NSFW is disabled in this group*\n\n> Premium admin: `{p0}nsfw on`",
+  "plugins.autoanimewinbu.kab70b59389": "📺 Fetching anime list...",
+  "plugins.autoanimewinbu.kfa3c3528f2": "🔍 Checking the latest anime...",
+  "plugins.mywaifu.k1817d1bb22": "{p0}?rating={p1}&limit={p2}",
+  "plugins.mywaifu.k369214e048": "🌸 *WAIFU COLLECTION ({p0})* 🌸\n\nThe system succeeded in getting *{p1}* special waifu pictures for you! Check out the album below to see the complete collection! ✨",
+  "plugins.mywaifu.k851ab9c583": "❌ *IMAGE NOT FOUND*\n\nSorry, the system could not find an image for the *{p0}* category at this time.",
+  "plugins.mywaifu.k6e9232d591": "🌸 *WAIFU FINDER* 🌸\n\nThis feature will find 10 special waifu images for you directly from Waifu.im and put them together in one neat album!\n\n*HOW TO USE:*\n- Type `{p0}mywaifu sfw` for safe waifu images.\n- Type `{p1}mywaifu nsfw` for adult version of waifu images (NSFW).\n\n_Make sure you choose a mode that suits your taste, OK!_",
+  "plugins.topanime.k54774de27c": "Here is a list of the most popular and most loved characters today:\n\n",
+  "plugins.topanime.k74d09a5e42": "🏆 *TOP ANIME CHARACTERS (WAIFU LIST)* 🏆\n\n"
 }

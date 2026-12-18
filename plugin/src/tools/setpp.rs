@@ -9,10 +9,12 @@ use oktz_plugin_api::{Ctx, IncomingKind, MediaOrigin, Reply, plugin};
 
 fn usage(prefix: &str) -> String {
     let prefix = if prefix.is_empty() { "." } else { prefix };
-    format!(
-        "⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*\n\n\
-         > Reply gambar + `{prefix}setpp`\n\
-         > Kirim gambar + caption `{prefix}setpp`"
+    crate::common::i18n_tr_fill(
+        "plugins.setpp.k71e77f6055",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 
@@ -21,7 +23,7 @@ fn sukses() -> &'static str {
 }
 
 fn gagal(e: &str) -> String {
-    format!("❌ *ɢᴀɢᴀʟ*\n\n> Tidak dapat mengubah foto bot.\n> _{e}_")
+    crate::common::i18n_tr_fill("plugins.setpp.kf655bc40e0", &[("p0", &format!("{}", e))])
 }
 
 fn gagal_ambil() -> &'static str {

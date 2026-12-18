@@ -51,7 +51,7 @@ pub fn kurir(ctx: Ctx) -> Reply {
     let gacha = math_random();
 
     // Pesan sebelum jeda `setTimeout`.
-    let paket = "Pakettt!!! 📦\nMencari alamat yang sesuai di maps... 🗺️".to_string();
+    let paket = crate::common::i18n_tr("plugins.kurir.k6c3661de93");
 
     if gacha < 0.2 {
         let extra = 10;

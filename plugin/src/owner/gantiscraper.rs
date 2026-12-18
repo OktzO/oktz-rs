@@ -29,15 +29,13 @@ fn daftar_scraper(ctx: &Ctx) -> Vec<String> {
 
 /// Teks bantuan.
 fn bantuan(prefix: &str) -> String {
-    format!(
-        "🔄 *GANTI SCRAPER*\n\n\
-         Reply code scraper baru dengan caption:\n\
-         `{prefix}gantiscraper` - Auto detect dari export\n\
-         `{prefix}gantiscraper namafile` - Custom nama file\n\n\
-         📋 *Lihat daftar scraper:*\n\
-         `{prefix}gantiscraper list`\n\n\
-         ⚠️ *PERINGATAN:*\n\
-         Code lama akan di-backup sebelum diganti"
+    crate::common::i18n_tr_fill(
+        "plugins.gantiscraper.k37078c4e15",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 

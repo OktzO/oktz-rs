@@ -11,9 +11,9 @@ use serde_json::Value;
 const NOT_FOUND: &str = "❌ Username *{username}* tidak ditemukan";
 
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "🎮 *ʀᴏʙʟᴏx sᴛᴀʟᴋ*\n\n> Masukkan username Roblox\n\n`Contoh: {prefix}robloxstalk Linkmon99`",
-        prefix = prefix
+    crate::common::i18n_tr_fill(
+        "plugins.robloxstalk.kecec4fb46f",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 
@@ -40,10 +40,17 @@ fn top_groups(groups: &Value) -> String {
             .and_then(|x| x.get("name"))
             .and_then(Value::as_str)
             .unwrap_or("-");
-        out.push_str(&format!("  ◦ {nama} ({anggota} members) — {peran}\n"));
+        out.push_str(&crate::common::i18n_tr_fill(
+            "plugins.robloxstalk.k91edf5c787",
+            &[
+                ("p0", &format!("{}", nama)),
+                ("p1", &format!("{}", anggota)),
+                ("p2", &format!("{}", peran)),
+            ],
+        ));
     }
     if out.is_empty() {
-        out.push_str("  ◦ Tidak ada\n");
+        out.push_str(&crate::common::i18n_tr("plugins.robloxstalk.k7d6d5607c4"));
     }
     out
 }
@@ -58,10 +65,16 @@ fn top_games(games: &Value) -> String {
     for g in daftar.iter().take(5) {
         let nama = g.get("name").and_then(Value::as_str).unwrap_or("-");
         let kunjungan = num(g.get("placeVisits"));
-        out.push_str(&format!("  ◦ {nama} ({kunjungan} visits)\n"));
+        out.push_str(&crate::common::i18n_tr_fill(
+            "plugins.robloxstalk.kb511137421",
+            &[
+                ("p0", &format!("{}", nama)),
+                ("p1", &format!("{}", kunjungan)),
+            ],
+        ));
     }
     if out.is_empty() {
-        out.push_str("  ◦ Tidak ada\n");
+        out.push_str(&crate::common::i18n_tr("plugins.robloxstalk.k7d6d5607c4"));
     }
     out
 }
@@ -80,10 +93,16 @@ fn top_badges(badges: &Value) -> String {
             .and_then(|x| x.get("awardedCount"))
             .and_then(Value::as_i64)
             .unwrap_or(0);
-        out.push_str(&format!("  ◦ {nama} ({awarded} awarded)\n"));
+        out.push_str(&crate::common::i18n_tr_fill(
+            "plugins.robloxstalk.k6b0e6e3084",
+            &[
+                ("p0", &format!("{}", nama)),
+                ("p1", &format!("{}", awarded)),
+            ],
+        ));
     }
     if out.is_empty() {
-        out.push_str("  ◦ Tidak ada\n");
+        out.push_str(&crate::common::i18n_tr("plugins.robloxstalk.k7d6d5607c4"));
     }
     out
 }
@@ -101,10 +120,13 @@ fn top_inventory(inventory: &Value) -> String {
     for it in daftar.iter().take(5) {
         let nama = it.get("name").and_then(Value::as_str).unwrap_or("-");
         let rap = num(it.get("recentAveragePrice"));
-        out.push_str(&format!("  ◦ {nama} (RAP: {rap})\n"));
+        out.push_str(&crate::common::i18n_tr_fill(
+            "plugins.robloxstalk.k683595b283",
+            &[("p0", &format!("{}", nama)), ("p1", &format!("{}", rap))],
+        ));
     }
     if out.is_empty() {
-        out.push_str("  ◦ Tidak ada\n");
+        out.push_str(&crate::common::i18n_tr("plugins.robloxstalk.k7d6d5607c4"));
     }
     out
 }
@@ -133,7 +155,15 @@ fn presence_text(presence: &Value) -> String {
         .and_then(Value::as_str)
         .unwrap_or("-");
     // Baris baru penutup: versi awal menulis `${presInfo}\n` + `\n\n` sebelum Bio.
-    format!("Status: {label}\n  Last Location: {loc}\n  PlaceId: {place}\n  GameId: {game}\n")
+    crate::common::i18n_tr_fill(
+        "plugins.robloxstalk.k48a7743e25",
+        &[
+            ("p0", &format!("{}", label)),
+            ("p1", &format!("{}", loc)),
+            ("p2", &format!("{}", place)),
+            ("p3", &format!("{}", game)),
+        ],
+    )
 }
 
 #[plugin(
@@ -284,7 +314,10 @@ pub fn robloxstalk(ctx: Ctx) -> Reply {
             .get("userPresences")
             .and_then(Value::as_array)
             .and_then(|a| a.first())
-            .map_or("tidak tersedia\n".to_string(), presence_text),
+            .map_or(
+                crate::common::i18n_tr("plugins.robloxstalk.ke8f793ab4f"),
+                presence_text
+            ),
         bio = if desc.is_empty() {
             "-".to_string()
         } else {

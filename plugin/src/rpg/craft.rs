@@ -67,10 +67,12 @@ fn have(map: &Map<String, Value>, key: &str) -> i64 {
 }
 
 fn book(inv: &Map<String, Value>) -> String {
-    let mut txt =
-        String::from("Halo Petualang! Mau merakit alat apa nih? 🛠️✨\n\n*Daftar Resep Rakitan:*\n");
+    let mut txt = crate::common::i18n_tr("plugins.craft.kd59983a75e");
     for (key, name, materials, _, _, _) in RECIPES {
-        txt.push_str(&format!("\n*{name}*\n📦 Bahan yang dibutuhin:\n"));
+        txt.push_str(&crate::common::i18n_tr_fill(
+            "plugins.craft.k1b043d903b",
+            &[("p0", &format!("{}", name))],
+        ));
         for (item, qty) in materials {
             let owned = have(inv, item);
             txt.push_str(&format!(
@@ -78,7 +80,10 @@ fn book(inv: &Map<String, Value>) -> String {
                 if owned >= *qty { "✅" } else { "❌" }
             ));
         }
-        txt.push_str(&format!("👉 Ketik: `.craft {key}`\n"));
+        txt.push_str(&crate::common::i18n_tr_fill(
+            "plugins.craft.k67f7f8d3cf",
+            &[("p0", &format!("{}", key))],
+        ));
     }
     txt
 }

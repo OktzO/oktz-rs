@@ -16,13 +16,13 @@ use crate::tools::phisingataubukan::encode_uri_component;
 
 /// Kartu pakai saat gambar/teks/pemisah `|` belum lengkap.
 fn help(prefix: &str) -> String {
-    format!(
-        "🎵 *APPLE MUSIC CANVAS*\n\n\
-         Fitur ini digunakan untuk membuat desain pemutar lagu Apple Music yang keren dari gambarmu!\n\n\
-         *Cara Penggunaan:*\n\
-         - Kirim gambar dengan caption *{prefix}applemusic-canvas Judul Lagu | Nama Artis*\n\
-         - Atau balas (reply) gambar dengan pesan *{prefix}applemusic-canvas Judul Lagu | Nama Artis*\n\n\
-         *Contoh:* {prefix}applemusic-canvas Glimpse of Us | Joji"
+    crate::common::i18n_tr_fill(
+        "plugins.applemusic-canvas.k295393ef4a",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+        ],
     )
 }
 
@@ -40,7 +40,12 @@ fn upload_cover(http: &dyn HttpGet, buffer: &[u8]) -> Result<String, String> {
         .call(&HttpCall::post(&url).multipart(vec![
             MultipartPart::file("file", "image.jpg", buffer.to_vec()).with_mimetype("image/jpeg"),
         ]))
-        .map_err(|e: HttpError| format!("upload gagal: {}", e.message))?;
+        .map_err(|e: HttpError| {
+            crate::common::i18n_tr_fill(
+                "plugins.applemusic-canvas.kbf26ed804d",
+                &[("p0", &format!("{}", e.message))],
+            )
+        })?;
     let data = res.json().unwrap_or(Value::Null);
     if let Some(Value::String(p)) = data.get("path") {
         return Ok(p.clone());
@@ -54,7 +59,9 @@ fn upload_cover(http: &dyn HttpGet, buffer: &[u8]) -> Result<String, String> {
     {
         return Ok(u.to_string());
     }
-    Err("Upload gagal".to_string())
+    Err(crate::common::i18n_tr(
+        "plugins.applemusic-canvas.kbf53c87b34",
+    ))
 }
 
 /// API canvas Apple Music.

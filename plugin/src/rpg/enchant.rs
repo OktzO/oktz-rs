@@ -50,14 +50,21 @@ fn book(rpg: &Map<String, Value>) -> String {
     );
     for (key, name, stat, bonus, cost, rate) in ENCHANTABLE {
         let level = enchant_level(rpg, key);
-        txt.push_str(&format!(
-            "> {name}\n\
-             > 📊 Level: {level}/{MAX_LEVEL}\n\
-             > 💪 Bonus: +{bonus} {stat}\n\
-             > 💰 Cost: {}\n\
-             > 🎯 Rate: {rate}%\n\
-             > → `{key}`\n> \n",
-            crate::tools::kalkulatormbg::thousands_id(cost as f64)
+        txt.push_str(&crate::common::i18n_tr_fill(
+            "plugins.enchant.k46ac82ab90",
+            &[
+                ("p0", &format!("{}", name)),
+                ("p1", &format!("{}", level)),
+                ("p2", &format!("{}", MAX_LEVEL)),
+                ("p3", &format!("{}", bonus)),
+                ("p4", &format!("{}", stat)),
+                (
+                    "p5",
+                    &format!("{}", crate::tools::kalkulatormbg::thousands_id(cost as f64)),
+                ),
+                ("p6", &format!("{}", rate)),
+                ("p7", &format!("{}", key)),
+            ],
         ));
     }
     txt

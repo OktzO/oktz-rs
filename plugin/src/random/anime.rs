@@ -92,8 +92,9 @@ fn ambil_gambar(ctx: &Ctx, json_url: &str) -> Option<Vec<u8>> {
 
 /// Pesan premium.
 pub(crate) fn teks_premium(prefix: &str) -> String {
-    format!(
-        "🔞 *Konten Premium*\n\nKonten ini khusus pengguna *Premium*.\n> Ketik *{prefix}benefitpremium* untuk info upgrade"
+    crate::common::i18n_tr_fill(
+        "plugins.loli.k078b2ec5a3",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

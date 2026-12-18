@@ -549,13 +549,12 @@ fn best_match(list: &[Hp], query: &str) -> Option<Hp> {
 }
 
 fn cara_pakai(prefix: &str) -> String {
-    format!(
-        "⚖️ *FITUR PERBANDINGAN HP*\n\n\
-         Fitur ini akan membantumu membandingkan spesifikasi dua *smartphone* secara langsung agar kamu bisa memilih mana yang terbaik!\n\n\
-         *CARA PENGGUNAAN:*\n\
-         - Ketik `{prefix}bandingkan-hp <hp pertama> | <hp kedua>`\n\
-         - Contoh: `{prefix}bandingkan-hp iphone 13 | samsung s22`\n\n\
-         _Pastikan kamu menggunakan tanda garis lurus (|) sebagai pemisah antara dua nama HP tersebut ya!_"
+    crate::common::i18n_tr_fill(
+        "plugins.bandingkan-hp.k85c5e710a9",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 
@@ -639,13 +638,13 @@ pub fn bandingkan_hp(ctx: Ctx) -> Reply {
                 if !images.contains(&row.value1) {
                     images.push(row.value1.clone());
                 }
-                row.value1 = "📸 (Cek Album)".to_string();
+                row.value1 = crate::common::i18n_tr("plugins.bandingkan-hp.k91f1cf48d9");
             }
             if row.value2.starts_with("http") {
                 if !images.contains(&row.value2) {
                     images.push(row.value2.clone());
                 }
-                row.value2 = "📸 (Cek Album)".to_string();
+                row.value2 = crate::common::i18n_tr("plugins.bandingkan-hp.k91f1cf48d9");
             }
         }
     }

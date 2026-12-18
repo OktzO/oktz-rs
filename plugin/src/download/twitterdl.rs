@@ -27,17 +27,20 @@ fn caption(post: &Value, jumlah: usize) -> String {
     };
     let teks = post.get("text").and_then(Value::as_str).unwrap_or("");
     let teks = if teks.is_empty() {
-        "Tidak ada teks.".to_string()
+        crate::common::i18n_tr("plugins.twitterdl.kfb324aea92")
     } else if teks.chars().count() > 600 {
         format!("{}…", teks.chars().take(600).collect::<String>())
     } else {
         teks.to_string()
     };
-    format!(
-        "✨ *TWITTER / X DOWNLOADER* ✨\n\n\
-         👤 *Author*: {nama}{handle}\n\
-         📝 *Tweet*: {teks}\n\
-         📊 *Jumlah Media*: {jumlah} file"
+    crate::common::i18n_tr_fill(
+        "plugins.twitterdl.k18a1609976",
+        &[
+            ("p0", &format!("{}", nama)),
+            ("p1", &format!("{}", handle)),
+            ("p2", &format!("{}", teks)),
+            ("p3", &format!("{}", jumlah)),
+        ],
     )
 }
 
@@ -60,7 +63,7 @@ fn caption(post: &Value, jumlah: usize) -> String {
 pub fn twitterdl(ctx: Ctx) -> Reply {
     let url = ctx.text.trim();
     if oktz_scraper::twitter::tweet_id(url).is_none() {
-        return Reply::text(BAD_LINK);
+        return Reply::text(crate::common::i18n_tr("plugins.twitterdl.k24cc2c3c73"));
     }
 
     let Ok(post) = oktz_scraper::twitter::x_dl(&*ctx.http, url) else {

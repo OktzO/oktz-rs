@@ -40,7 +40,10 @@ fn severity_level(meta: &Value) -> String {
     if icon.is_empty() {
         level.to_string()
     } else {
-        format!("{level} {icon}")
+        crate::common::i18n_tr_fill(
+            "plugins.caribug.k99ecfde5ee",
+            &[("p0", &format!("{}", level)), ("p1", &format!("{}", icon))],
+        )
     }
 }
 
@@ -50,22 +53,30 @@ fn rendered(data: &Value) -> String {
 
     let total = bug_info.get("total").and_then(Value::as_u64).unwrap_or(0);
 
-    let mut text = format!(
-        "🐛 *HASIL ANALISA BUG*\n\n\
-         *Bahasa:* {}\n\
-         *Tingkat:* {}\n\
-         *Bug Ditemukan:* {}\n\n",
-        meta.get("detectedLanguage")
-            .and_then(Value::as_str)
-            .unwrap_or("-"),
-        severity_level(meta),
-        total
+    let mut text = crate::common::i18n_tr_fill(
+        "plugins.caribug.k271e778a5c",
+        &[
+            (
+                "p0",
+                &format!(
+                    "{}",
+                    meta.get("detectedLanguage")
+                        .and_then(Value::as_str)
+                        .unwrap_or("-")
+                ),
+            ),
+            ("p1", &format!("{}", severity_level(meta))),
+            ("p2", &format!("{}", total)),
+        ],
     );
 
     if let Some(s) = bug_info.get("summary").and_then(Value::as_str)
         && !s.is_empty()
     {
-        text.push_str(&format!("*📝 Ringkasan:*\n{s}\n\n"));
+        text.push_str(&crate::common::i18n_tr_fill(
+            "plugins.caribug.k9571c56fff",
+            &[("p0", &format!("{}", s))],
+        ));
     }
 
     if let Some(fixed) = data
@@ -79,15 +90,16 @@ fn rendered(data: &Value) -> String {
             .get("detectedLanguage")
             .and_then(Value::as_str)
             .unwrap_or("");
-        text.push_str(&format!(
-            "*✨ Kode Perbaikan:*\n```{lang}\n{fixed}\n```\n\n"
+        text.push_str(&crate::common::i18n_tr_fill(
+            "plugins.caribug.kf024ae82f4",
+            &[("p0", &format!("{}", lang)), ("p1", &format!("{}", fixed))],
         ));
     }
 
     if let Some(details) = bug_info.get("details").and_then(Value::as_array)
         && !details.is_empty()
     {
-        text.push_str("*📌 Detail:* \n");
+        text.push_str(&crate::common::i18n_tr("plugins.caribug.k1d50fbe76d"));
         for d in details {
             let tipe = d.get("type").and_then(Value::as_str);
             let desc = d.get("description").and_then(Value::as_str);

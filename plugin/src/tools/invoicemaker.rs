@@ -21,21 +21,12 @@ const ERR_NEGATIF: &str = "❌ Harga item tidak boleh negatif! Gunakan angka pos
 const ERR_TOTAL_NEGATIF: &str = "❌ Total tidak boleh negatif! Gunakan angka positif.";
 
 fn help(prefix: &str) -> String {
-    format!(
-        "🧾 *ɪɴᴠᴏɪᴄᴇ ᴍᴀᴋᴇʀ*\n\n\
-        ╭┈┈⬡「 📋 *ꜰᴏʀᴍᴀᴛ* 」\n\
-        ┃ `{prefix}invoicemaker <toko>|<invoice>|<tanggal>|<status>|<items>|<total>`\n\
-        ╰┈┈⬡\n\n\
-        ╭┈┈⬡「 📝 *ᴘᴀʀᴀᴍᴇᴛᴇʀ* 」\n\
-        ┃ • toko: Nama toko\n\
-        ┃ • invoice: Nomor invoice\n\
-        ┃ • tanggal: Format DD/MM/YYYY\n\
-        ┃ • status: paid/unpaid\n\
-        ┃ • items: Nama:unit:harga (pisah koma)\n\
-        ┃ • total: Total harga\n\
-        ╰┈┈⬡\n\n\
-        > Contoh:\n\
-        `{prefix}invoicemaker TokoKu|INV001|15/01/2026|paid|Nasi Goreng:1x:15000,Es Teh:2x:6000|21000`"
+    crate::common::i18n_tr_fill(
+        "plugins.invoicemaker.kaff909b084",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 

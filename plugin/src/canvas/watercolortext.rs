@@ -11,20 +11,18 @@ use crate::tools::phisingataubukan::encode_uri_component;
 
 /// Cabang `if (!text)`.
 fn help(prefix: &str) -> String {
-    format!(
-        "🎨 *ᴡᴀᴛᴇʀᴄᴏʟᴏʀ ᴛᴇxᴛ*\n\n\
-         > Masukkan teks yang ingin dijadikan gambar\n\n\
-         `Contoh: {prefix}watercolortext Halo`"
+    crate::common::i18n_tr_fill(
+        "plugins.watercolorfx.kc5d7463851",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 
 /// `explainFailure(new MissingApiKeyError('cuki', 'APIKEY_CUKI')..)`
 ///
 fn missing_key_message(command: &str) -> String {
-    format!(
-        "❌ *API Key belum diset!*\n\n\
-         > Command `{command}` butuh `APIKEY_CUKI` di `.env`\n\
-         > Saat ini belum ada, jadi tidak bisa dipanggil."
+    crate::common::i18n_tr_fill(
+        "plugins.watercolorfx.k7e91771cc8",
+        &[("p0", &format!("{}", command))],
     )
 }
 

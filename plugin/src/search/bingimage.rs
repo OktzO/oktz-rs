@@ -21,12 +21,18 @@ const NEOXR_APIKEY: &str = "";
 
 /// Guard kata kunci.
 pub(crate) fn no_query(prefix: &str) -> String {
-    format!("❌ *Masukkan kata kunci pencarian!*\n\n> Contoh: {prefix}carigambar rem")
+    crate::common::i18n_tr_fill(
+        "plugins.bingimage.k8a8cacb726",
+        &[("p0", &format!("{}", prefix))],
+    )
 }
 
 /// `status` falsy.
 pub(crate) fn not_found(query: &str) -> String {
-    format!("❌ *Tidak ditemukan hasil untuk:* {query}")
+    crate::common::i18n_tr_fill(
+        "plugins.bingimage.kd96b81811d",
+        &[("p0", &format!("{}", query))],
+    )
 }
 
 /// `apiFaa` provider `baseURL` + endpoint + params.

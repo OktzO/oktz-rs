@@ -15,10 +15,12 @@ fn total_of(r: &Value) -> Option<i64> {
 }
 
 fn render(r: &Value) -> String {
-    let mut out = format!(
-        "🌙 *ᴛᴀꜰsɪʀ ᴍɪᴍᴘɪ*\n\n> Kata kunci: *{}*\n> Ditemukan: *{} hasil*\n\n",
-        display(r.get("keyword")),
-        display(r.get("total")),
+    let mut out = crate::common::i18n_tr_fill(
+        "plugins.tafsirmimpi.k65806f29ee",
+        &[
+            ("p0", &format!("{}", display(r.get("keyword")))),
+            ("p1", &format!("{}", display(r.get("total")))),
+        ],
     );
 
     for (i, h) in r["hasil"]
@@ -38,7 +40,10 @@ fn render(r: &Value) -> String {
     }
 
     if let Some(sisa) = total_of(r).filter(|t| *t > 10) {
-        out.push_str(&format!("_...dan {} hasil lainnya_", sisa - 10));
+        out.push_str(&crate::common::i18n_tr_fill(
+            "plugins.tafsirmimpi.kb878df0a47",
+            &[("p0", &format!("{}", sisa - 10))],
+        ));
     }
     out
 }

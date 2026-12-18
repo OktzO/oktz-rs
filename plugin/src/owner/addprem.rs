@@ -105,16 +105,37 @@ pub(crate) fn parse_durasi(args: &[String]) -> Durasi {
     // versi awal Number = double, tak pernah overflow; i64 iya. saturating = perilaku
     // "durasi hampir permanen" tetap, tanpa panic.
     let (ms, label) = if unit == "d" || unit == "detik" {
-        (angka.saturating_mul(1000), format!("{angka} detik"))
+        (
+            angka.saturating_mul(1000),
+            crate::common::i18n_tr_fill(
+                "plugins.addprem.kad3e1c2fc3",
+                &[("p0", &format!("{}", angka))],
+            ),
+        )
     } else if unit == "m" || unit == "menit" {
-        (angka.saturating_mul(60 * 1000), format!("{angka} menit"))
+        (
+            angka.saturating_mul(60 * 1000),
+            crate::common::i18n_tr_fill(
+                "plugins.addprem.k6a1af23d23",
+                &[("p0", &format!("{}", angka))],
+            ),
+        )
     } else if unit == "j" || unit == "jam" {
-        (angka.saturating_mul(60 * 60 * 1000), format!("{angka} jam"))
+        (
+            angka.saturating_mul(60 * 60 * 1000),
+            crate::common::i18n_tr_fill(
+                "plugins.addprem.kc20db673df",
+                &[("p0", &format!("{}", angka))],
+            ),
+        )
     } else {
         // unit kosong / "h" / "hari" → hari
         (
             angka.saturating_mul(24 * 60 * 60 * 1000),
-            format!("{angka} hari"),
+            crate::common::i18n_tr_fill(
+                "plugins.addprem.kc297a19918",
+                &[("p0", &format!("{}", angka))],
+            ),
         )
     };
     Durasi { ms, label }
@@ -123,9 +144,16 @@ pub(crate) fn parse_durasi(args: &[String]) -> Durasi {
 /// Teks help tanpa argumen.
 pub(crate) fn help_kerja(prefix: &str, tambah: bool) -> String {
     let kata = if tambah { "ADD" } else { "DEL" };
-    format!(
-        "💎 *{kata} PREMIUM*\n\nMasukkan nomor atau tag user\n\n`Contoh: {prefix}{cmd} 6281234567890`",
-        cmd = if tambah { "addprem" } else { "delprem" }
+    crate::common::i18n_tr_fill(
+        "plugins.addprem.k48ef21303b",
+        &[
+            ("p0", &format!("{}", kata)),
+            ("p1", &format!("{}", prefix)),
+            (
+                "p2",
+                &format!("{}", if tambah { "addprem" } else { "delprem" }),
+            ),
+        ],
     )
 }
 
@@ -135,9 +163,9 @@ pub(crate) const DAFTAR_KOSONG: &str = "💎 Belum ada premium terdaftar";
 /// Teks daftar premium jadibot kosong.
 #[allow(dead_code)] // helper `formatDate`; jalur jadibot belum ada
 pub(crate) fn daftar_jadibot_kosong(_jadibot_id: &str) -> String {
-    format!(
-        "💎 Belum ada premium di jadibot ini\nGunakan `{prefix}addprem` untuk menambah",
-        prefix = crate::common::CONFIG_PREFIX
+    crate::common::i18n_tr_fill(
+        "plugins.addprem.k2c86b9b646",
+        &[("p0", &format!("{}", crate::common::CONFIG_PREFIX))],
     )
 }
 

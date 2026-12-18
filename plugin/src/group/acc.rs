@@ -4,15 +4,15 @@ use oktz_plugin_api::{Ctx, Reply, plugin};
 
 /// Teks bantuan.
 fn help_text(prefix: &str) -> String {
-    format!(
-        "📋 *ᴊᴏɪɴ ʀᴇQᴜᴇsᴛ ᴍᴀɴᴀɢᴇʀ*\n\n\
-         ╭┈┈⬡「 📌 *ᴄᴏᴍᴍᴀɴᴅ* 」\n\
-         ┃ {prefix}acc list\n\
-         ┃ {prefix}acc approve all\n\
-         ┃ {prefix}acc reject all\n\
-         ┃ {prefix}acc approve 1|2|3\n\
-         ┃ {prefix}acc reject 1|2|3\n\
-         ╰┈┈┈┈┈┈┈┈⬡"
+    crate::common::i18n_tr_fill(
+        "plugins.acc.k02d431261f",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+            ("p2", &format!("{}", prefix)),
+            ("p3", &format!("{}", prefix)),
+            ("p4", &format!("{}", prefix)),
+        ],
     )
 }
 

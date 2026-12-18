@@ -9,24 +9,21 @@
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
 pub(crate) fn usage(prefix: &str) -> String {
-    format!(
-        "👋 *ɢᴏᴏᴅʙʏᴇ ɢʟᴏʙᴀʟ*\n\n\
-         > Aktifkan/nonaktifkan goodbye di SEMUA grup sekaligus\n\n\
-         ╭┈┈⬡「 📋 *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ* 」\n\
-         ┃ {prefix}goodbyeall on\n\
-         ┃ {prefix}goodbyeall off\n\
-         ╰┈┈┈┈┈┈┈┈⬡"
+    crate::common::i18n_tr_fill(
+        "plugins.goodbyeall.k6b11ae6e2c",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
     )
 }
 
 /// Ganti hasil setelah `groupFetchAllParticipating` — aksi yang diminta ikut
 /// ditulis supaya owner tahu perintah itu tidak hilang.
 pub(crate) fn unavailable(action: &str) -> String {
-    format!(
-        "⚠️ *ɢᴏᴏᴅʙʏᴇ ɢʟᴏʙᴀʟ ᴛɪᴅᴀᴋ ᴅɪᴘᴏʀᴛ*\n\n\
-         > `sock.groupFetchAllParticipating()` tidak ada di `Ctx`, jadi daftar\n\
-         > grup tidak bisa diambil dan `setGroup` tidak pernah dijalankan.\n\
-         > Aksi: `{action}`"
+    crate::common::i18n_tr_fill(
+        "plugins.goodbyeall.kf307c36e1f",
+        &[("p0", &format!("{}", action))],
     )
 }
 

@@ -75,7 +75,7 @@ fn collect(ctx: &Ctx) -> (Vec<Birthday>, u32, u32) {
 pub fn birthdaylist(ctx: Ctx) -> Reply {
     let (list, day_now, month_now) = collect(&ctx);
     if list.is_empty() {
-        return Reply::text(NONE);
+        return Reply::text(crate::common::i18n_tr("plugins.birthdaylist.kb50ab1ce3e"));
     }
 
     let mut text =

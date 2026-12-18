@@ -31,7 +31,13 @@ pub(crate) fn status_text(ctx: &Ctx) -> String {
 }
 
 pub(crate) fn invalid(prefix: &str) -> String {
-    format!("❌ Gunakan `{prefix}cmdvn on` atau `{prefix}cmdvn off`")
+    crate::common::i18n_tr_fill(
+        "plugins.cmdvn.k62f216cbde",
+        &[
+            ("p0", &format!("{}", prefix)),
+            ("p1", &format!("{}", prefix)),
+        ],
+    )
 }
 
 #[plugin(
@@ -51,10 +57,11 @@ pub fn cmdvn(ctx: Ctx) -> Reply {
     match first_keyword(&ctx).as_deref() {
         // `subCmd === 'status'` ikut cabang status bersama ketiadaan argumen.
         None | Some("status") => Reply::text(status_text(&ctx)),
-        Some("on") => Reply::text(ON_MSG).with_mutation(Mutation::SetSetting {
-            key: "cmdVn".into(),
-            value: serde_json::Value::Bool(true),
-        }),
+        Some("on") => Reply::text(crate::common::i18n_tr("plugins.cmdvn.k8a59bdfc8b"))
+            .with_mutation(Mutation::SetSetting {
+                key: "cmdVn".into(),
+                value: serde_json::Value::Bool(true),
+            }),
         Some("off") => Reply::text(OFF_MSG).with_mutation(Mutation::SetSetting {
             key: "cmdVn".into(),
             value: serde_json::Value::Bool(false),

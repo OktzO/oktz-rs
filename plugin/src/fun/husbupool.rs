@@ -3,9 +3,9 @@
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "📖 *HUSBU POOL* 📖\n\n> Cari nama/franchise/tier\n\n`{prefix}husbupool [nama|tier|franchise]`",
-        prefix = prefix
+    crate::common::i18n_tr_fill(
+        "plugins.husbupool.kabe3117650",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 

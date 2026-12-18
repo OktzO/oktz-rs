@@ -68,7 +68,7 @@ pub fn cocofundl(ctx: Ctx) -> Reply {
     }
 
     if !is_cocofun_url(url) {
-        return Reply::text(BAD_URL);
+        return Reply::text(crate::common::i18n_tr("plugins.cocofundl.k0d9c9bf476"));
     }
 
     // memakai SDK Node yang menangkap error transport

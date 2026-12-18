@@ -11,8 +11,9 @@ use crate::tools::phisingataubukan::encode_uri_component;
 
 /// Kartu pakai saat `m.args[0]` kosong.
 pub(crate) fn help(prefix: &str) -> String {
-    format!(
-        "📺 *ʏᴏᴜᴛᴜʙᴇ sᴛᴀʟᴋ*\n\n> Masukkan username YouTube\n\n`Contoh: {prefix}ytstalk mrbeast`"
+    crate::common::i18n_tr_fill(
+        "plugins.ytstalk.ke1a1b52025",
+        &[("p0", &format!("{}", prefix))],
     )
 }
 
@@ -56,15 +57,17 @@ pub(crate) fn caption(c: &Value, username: &str) -> String {
     } else {
         "Tidak"
     };
-    format!(
-        "📺 *ʏᴏᴜᴛᴜʙᴇ sᴛᴀʟᴋ*\n\n👤 *Nama:* {nama}\n🔗 *Username:* @{u}\n✅ *Verified:* {v}\n\n👥 *Subscribers:* {s}\n🎬 *Total Video:* {c}\n\n📝 *Deskripsi:*\n{a}\n\n🔗 {url}",
-        nama = js_str(&c["name"]),
-        u = username,
-        v = verified,
-        s = js_str(&c["subscribers"]),
-        c = js_str(&c["video_count"]),
-        a = about,
-        url = js_str(&c["url"]),
+    crate::common::i18n_tr_fill(
+        "plugins.ytstalk.kf464154648",
+        &[
+            ("p0", &format!("{}", js_str(&c["name"]))),
+            ("p1", &format!("{}", username)),
+            ("p2", &format!("{}", verified)),
+            ("p3", &format!("{}", js_str(&c["subscribers"]))),
+            ("p4", &format!("{}", js_str(&c["video_count"]))),
+            ("p5", &format!("{}", about)),
+            ("p6", &format!("{}", js_str(&c["url"]))),
+        ],
     )
 }
 

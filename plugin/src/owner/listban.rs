@@ -30,7 +30,10 @@ pub(crate) fn caption(items: &[String]) -> String {
 }
 
 pub(crate) fn empty(prefix: &str) -> String {
-    format!("🚫 *ʟɪsᴛ ʙᴀɴɴᴇᴅ*\n\n> Tidak ada user yang dibanned\n\n`Gunakan: {prefix}ban <nomor>`")
+    crate::common::i18n_tr_fill(
+        "plugins.listban.k2eb33427ab",
+        &[("p0", &format!("{}", prefix))],
+    )
 }
 
 #[plugin(
