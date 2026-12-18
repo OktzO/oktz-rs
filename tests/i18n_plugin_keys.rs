@@ -45,11 +45,7 @@ fn extract_plugin_keys(source: &str) -> Vec<String> {
                 other => lit.push(other),
             }
         }
-        if lit.starts_with("plugins.")
-            && lit.chars().all(|ch| {
-                ch.is_ascii_lowercase() || ch.is_ascii_digit() || matches!(ch, '.' | '_' | '-')
-            })
-        {
+        if lit.starts_with("plugins.") {
             keys.push(lit);
         }
     }
@@ -96,9 +92,12 @@ fn catalog(lang: &str) -> BTreeSet<String> {
 fn extracts_plugin_keys_from_source() {
     let keys = extract_plugin_keys(
         r#"let a = ctx.tr("plugins.foo.bar"); // "plugins.comment.ignore"
-let b = "plugins.foo.baz-x"; let c = "bukan.plugins.x";"#,
+let b = "plugins.foo.baz-x"; let c = "bukan.plugins.x"; let d = "plugins.Bad Key";"#,
     );
-    assert_eq!(keys, ["plugins.foo.bar", "plugins.foo.baz-x"]);
+    assert_eq!(
+        keys,
+        ["plugins.foo.bar", "plugins.foo.baz-x", "plugins.Bad Key"]
+    );
 }
 
 #[test]
@@ -110,6 +109,12 @@ fn every_plugin_key_used_in_source_exists_in_both_catalogs() {
     let id = catalog("id");
     let en = catalog("en");
     for key in source_keys {
+        assert!(
+            key.chars().all(|ch| ch.is_ascii_lowercase()
+                || ch.is_ascii_digit()
+                || matches!(ch, '.' | '_' | '-')),
+            "key {key} punya karakter tidak valid"
+        );
         assert!(
             id.contains(&key),
             "key {key} dipakai di source tapi hilang dari locales/id"

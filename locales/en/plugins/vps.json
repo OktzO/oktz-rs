@@ -4,7 +4,7 @@
   "plugins.delvps.k7504ac8aec": "🗑️ *ᴍᴇɴɢʜᴀᴘᴜs ᴠᴘs...*\n\n> ID: `{p0}`",
   "plugins.delvps.k548ea36f7f": "⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*\n\n> `{p0}delvps <droplet_id>`\n\n> Use `{p1}listvps` to view ID",
   "plugins.listvps.k2942cfb922": "📋 *ʟɪsᴛ ᴠᴘs*\n\n> No VPS available.",
-  "plugins.turnon.kd20e711fed": "✅ *ᴀᴋsɪ ʙᴇʀʜᴀsɪʟ*\n\n> {p0} VPS is on-{p1}\n> Status: {p2}",
+  "plugins.turnon.kd20e711fed": "✅ *ᴀᴄᴛɪᴏɴ sᴜᴄᴄᴇss*\n\n> {p0} VPS is on-{p1}\n> Status: {p2}",
   "plugins.turnon.k1ae9f1adab": "❌ Action not recognized.",
   "plugins.turnon.k6028d39c1f": "⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*\n\n> `{p0}{p1} <droplet_id>`"
 }

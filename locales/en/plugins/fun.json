@@ -66,7 +66,7 @@
   "plugins.husbualbum.k1e392c46c7": "📭 *Empty album!*\nYou've never had gacha husbu. Type *{p0}gachahusbu* to get started!",
   "plugins.putus.k53fbc909f0": "💔 *BREAK UP!*\n\n@{p0} and @{p1} officially broke up!!\n\nHopefully it gets better! 🙏",
   "plugins.putus.k8a589e95d2": "{p0}\n\nSearch first with `{p1}tembak @tag`",
-  "plugins.soulmatch.k92480aefc5": "❌ Enter 2 names in the format: `{p0}soulmatch nama1|nama2`",
+  "plugins.soulmatch.k92480aefc5": "❌ Enter 2 names in the format: `{p0}soulmatch name1|name2`",
   "plugins.sulap.kc43ccaf603": "🪄 *Get ready @{p0}...* ✨",
   "plugins.sulap.k3b4e51ec0b": "😅 The magic failed...\n\n> {p0}",
   "plugins.sulap.kee19b1d2f1": "🛡️ Admin is immune to magic!",
@@ -83,6 +83,6 @@
   "plugins.tembak.k0e2c8a63f4": "Can't shoot yourself!",
   "plugins.tolak.k8a562f0aae": "❌ *ᴛɪᴅᴀᴋ ᴍᴇɴᴇᴍʙᴀᴋ*\n\n> @{p0} is not shooting you",
   "plugins.tolak.k5e9fa2fddc": "❌ *ɢᴀɢᴀʟ*\n\n> Can't deny myself!",
-  "plugins.top.k6b3105a0ff": "`Contoh: {p0}top orang pintar`",
+  "plugins.top.k6b3105a0ff": "`Example: {p0}top people pintar`",
   "plugins.waifualbum.k9ffd8c1114": "📭 *Empty album!*\nYou've never had a gacha waifu. Type *{p0}gachawaifu* to get started!"
 }

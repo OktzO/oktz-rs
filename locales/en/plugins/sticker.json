@@ -1,9 +1,9 @@
 {
   "plugins.attp.kf9239101d9": "❌ Text is too long! Maximum 100 characters.",
-  "plugins.bratgreen.k36dfd4db64": "🖼️ *{p0}*\n\n> Enter text\n\n`Contoh: {p1}{p2} Hai semua`",
-  "plugins.bratvid.k5f86d9957e": "🎬 *ʙʀᴀᴛ ᴠɪᴅᴇᴏ ᴠ2*\n\n> Enter text\n\n`Contoh: {p0}bratvid2 hello world`",
-  "plugins.bratvid.k04894eb24a": "⚠️ Please enter the text!\nExample: `{p0}{p1} Halo semuanya`",
-  "plugins.bratvid.ke3a2e12319": "🎬 *ʙʀᴀᴛ ᴀɴɪᴍᴀᴛᴇᴅ*\n\n> Enter text\n\n`Contoh: {p0}{p1} Hai semua`",
+  "plugins.bratgreen.k36dfd4db64": "🖼️ *{p0}*\n\n> Enter text\n\n`Example: {p1}{p2} Hai all`",
+  "plugins.bratvid.k5f86d9957e": "🎬 *ʙʀᴀᴛ ᴠɪᴅᴇᴏ ᴠ2*\n\n> Enter text\n\n`Example: {p0}bratvid2 hello world`",
+  "plugins.bratvid.k04894eb24a": "⚠️ Please enter the text!\nExample: `{p0}{p1} Halo allnya`",
+  "plugins.bratvid.ke3a2e12319": "🎬 *ʙʀᴀᴛ ᴀɴɪᴍᴀᴛᴇᴅ*\n\n> Enter text\n\n`Example: {p0}{p1} Hai all`",
   "plugins.emojimix.k4e156d8060": "❌ Enter at least 2 emojis!\n\nExample: {p0}emojimix 😂🔥",
   "plugins.saudio.ke439773403": "Failed to process sticker WebP format: {p0}",
   "plugins.saudio.k97ca06d1bc": "image: {p0}; video: {p1}",
