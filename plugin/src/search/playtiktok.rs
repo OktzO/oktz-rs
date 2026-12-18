@@ -54,8 +54,11 @@ pub fn playtiktok(ctx: Ctx) -> Reply {
     let hasil = match oktz_scraper::tiktoksearch::tiktok_search_video(&*ctx.http, &query) {
         Ok(v) => v,
         Err(_) => {
-            return Reply::text(ctx.tr_fill("plugins.playtiktok.k9717e0006b", &[("p0", &format!("{}", query))]))
-                .with_reaction("❌");
+            return Reply::text(ctx.tr_fill(
+                "plugins.playtiktok.k9717e0006b",
+                &[("p0", &query.to_string())],
+            ))
+            .with_reaction("❌");
         }
     };
 
@@ -64,8 +67,11 @@ pub fn playtiktok(ctx: Ctx) -> Reply {
     let items = match hasil.as_array() {
         Some(arr) if !arr.is_empty() => arr,
         _ => {
-            return Reply::text(ctx.tr_fill("plugins.playtiktok.k9717e0006b", &[("p0", &format!("{}", query))]))
-                .with_reaction("❌");
+            return Reply::text(ctx.tr_fill(
+                "plugins.playtiktok.k9717e0006b",
+                &[("p0", &query.to_string())],
+            ))
+            .with_reaction("❌");
         }
     };
 
@@ -93,7 +99,19 @@ pub fn playtiktok(ctx: Ctx) -> Reply {
         .unwrap_or("-");
     let link = video.get("link").and_then(Value::as_str).unwrap_or("");
 
-    let caption = ctx.tr_fill("plugins.playtiktok.k2b9dbc22f3", &[("p0", &format!("{}", title)), ("p1", &format!("{}", author)), ("p2", &format!("{}", format_number(plays))), ("p3", &format!("{}", format_number(likes))), ("p4", &format!("{}", format_number(comments))), ("p5", &format!("{}", format_number(shares))), ("p6", &format!("{}", music)), ("p7", &format!("{}", link))]);
+    let caption = ctx.tr_fill(
+        "plugins.playtiktok.k2b9dbc22f3",
+        &[
+            ("p0", title),
+            ("p1", author),
+            ("p2", &format_number(plays).to_string()),
+            ("p3", &format_number(likes).to_string()),
+            ("p4", &format_number(comments).to_string()),
+            ("p5", &format_number(shares).to_string()),
+            ("p6", music),
+            ("p7", link),
+        ],
+    );
 
     Reply::video(MediaSource::url(link), caption).with_reaction("✅")
 }

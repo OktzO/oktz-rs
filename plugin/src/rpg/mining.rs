@@ -36,7 +36,13 @@ pub fn mining(ctx: Ctx) -> Reply {
     // `|| 100`: nol dianggap falsy, jadi bar yang habis tetap boleh menambang.
     let stamina = or_default(rpg_int(&rpg, "stamina"), 100);
     if stamina < STAMINA_COST {
-        return Reply::text(ctx.tr_fill("plugins.mining.k0e1461393b", &[("p0", &format!("{}", STAMINA_COST)), ("p1", &format!("{}", stamina))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.mining.k0e1461393b",
+            &[
+                ("p0", &format!("{}", STAMINA_COST)),
+                ("p1", &format!("{}", stamina)),
+            ],
+        ));
     }
     rpg.insert("stamina".into(), serde_json::json!(stamina - STAMINA_COST));
 
@@ -65,12 +71,17 @@ pub fn mining(ctx: Ctx) -> Reply {
     let old_exp = or_default(ctx.user_field("exp").and_then(Value::as_i64), 0);
     let new_exp = apply_exp(&mut rpg, old_exp, exp_gain);
 
-    let mut txt =
-        ctx.tr("plugins.mining.kdb7012c199").to_string();
+    let mut txt = ctx.tr("plugins.mining.kdb7012c199").to_string();
     for (name, qty) in &results {
         txt += &format!("• {name}: *+{qty}*\n");
     }
-    txt += &ctx.tr_fill("plugins.mining.k604bd7f429", &[("p0", &format!("{}", exp_gain)), ("p1", &format!("{}", STAMINA_COST))]);
+    txt += &ctx.tr_fill(
+        "plugins.mining.k604bd7f429",
+        &[
+            ("p0", &format!("{}", exp_gain)),
+            ("p1", &format!("{}", STAMINA_COST)),
+        ],
+    );
 
     Reply::text(txt)
         .with_reaction("✅")

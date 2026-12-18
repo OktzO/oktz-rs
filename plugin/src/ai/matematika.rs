@@ -63,7 +63,8 @@ pub fn matematika(ctx: Ctx) -> Reply {
     };
 
     if falsy(body.get("status")) || falsy(body.get("result")) {
-        return Reply::text(ctx.tr("plugins.matematika.k406b351335").to_string()).with_reaction("❌");
+        return Reply::text(ctx.tr("plugins.matematika.k406b351335").to_string())
+            .with_reaction("❌");
     }
 
     let answer = match body.get("result") {

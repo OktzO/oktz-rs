@@ -113,16 +113,32 @@ pub fn videotranscribe(ctx: Ctx) -> Reply {
     let json: Value = match serde_json::from_str(&text) {
         Ok(v) => v,
         Err(_) => {
-            return Reply::text(ctx.tr_fill("plugins.videotranscribe.k7b5fef01eb", &[("p0", &format!("{}", &text[..text.len().min(200)]))]));
+            return Reply::text(ctx.tr_fill(
+                "plugins.videotranscribe.k7b5fef01eb",
+                &[("p0", &text[..text.len().min(200)])],
+            ));
         }
     };
 
     let (title, total, transcript) = match clean_result(&json) {
         Ok(t) => t,
-        Err(msg) => return Reply::text(ctx.tr_fill("plugins.videotranscribe.k191a296e31", &[("p0", &format!("{}", msg))])),
+        Err(msg) => {
+            return Reply::text(ctx.tr_fill(
+                "plugins.videotranscribe.k191a296e31",
+                &[("p0", &msg.to_string())],
+            ));
+        }
     };
 
-    let mut info = ctx.tr_fill("plugins.videotranscribe.k3802424a19", &[("p0", &format!("{}", title)), ("p1", &format!("{}", lang.to_uppercase())), ("p2", &format!("{}", total)), ("p3", &format!("{}", transcript))]);
+    let mut info = ctx.tr_fill(
+        "plugins.videotranscribe.k3802424a19",
+        &[
+            ("p0", &title.to_string()),
+            ("p1", &lang.to_uppercase().to_string()),
+            ("p2", &format!("{}", total)),
+            ("p3", &transcript.to_string()),
+        ],
+    );
     if transcript.len() > 2500 {
         info.push_str("... (teks terlalu panjang)");
     }

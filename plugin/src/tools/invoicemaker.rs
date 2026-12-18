@@ -142,7 +142,20 @@ pub fn invoicemaker(ctx: Ctx) -> Reply {
         .map(|i| serde_json::json!({ "name": i.nama, "unit": i.unit, "price": i.harga }))
         .collect();
     let items_str = serde_json::to_string(&items_value).unwrap_or_default();
-    let url = ctx.tr_fill("plugins.invoicemaker.k4af10582f8", &[("p0", &format!("{}", API_BASE)), ("p1", &format!("{}", encode_uri_component(store))), ("p2", &format!("{}", encode_uri_component(invoice))), ("p3", &format!("{}", encode_uri_component(date))), ("p4", &format!("{}", status.to_lowercase())), ("p5", &format!("{}", encode_uri_component(QR_IMAGE))), ("p6", &format!("{}", encode_uri_component(&items_str))), ("p7", &format!("{}", total)), ("p8", &format!("{}", encode_uri_component(&api_key)))]);
+    let url = ctx.tr_fill(
+        "plugins.invoicemaker.k4af10582f8",
+        &[
+            ("p0", API_BASE),
+            ("p1", &encode_uri_component(store).to_string()),
+            ("p2", &encode_uri_component(invoice).to_string()),
+            ("p3", &encode_uri_component(date).to_string()),
+            ("p4", &status.to_lowercase().to_string()),
+            ("p5", &encode_uri_component(QR_IMAGE).to_string()),
+            ("p6", &encode_uri_component(&items_str).to_string()),
+            ("p7", &format!("{}", total)),
+            ("p8", &encode_uri_component(&api_key).to_string()),
+        ],
+    );
 
     let Ok(res) = ctx.http.get(&url) else {
         return Reply::text(ctx.tr("plugins.invoicemaker.kc69afb7a3c").to_string());
@@ -184,11 +197,22 @@ pub fn invoicemaker(ctx: Ctx) -> Reply {
         .and_then(|v| v.as_str())
         .unwrap_or(status);
 
-    let mut caption = ctx.tr_fill("plugins.invoicemaker.k41e7e561bd", &[("p0", &format!("{}", store_v)), ("p1", &format!("{}", invoice_v)), ("p2", &format!("{}", date_v)), ("p3", &format!("{}", if status_v == "paid" {
-            "✅ LUNAS"
-        } else {
-            "❌ BELUM LUNAS"
-        }))]);
+    let mut caption = ctx.tr_fill(
+        "plugins.invoicemaker.k41e7e561bd",
+        &[
+            ("p0", store_v),
+            ("p1", invoice_v),
+            ("p2", date_v),
+            (
+                "p3",
+                (if status_v == "paid" {
+                    "✅ LUNAS"
+                } else {
+                    "❌ BELUM LUNAS"
+                }),
+            ),
+        ],
+    );
     let items_arr = data_obj
         .get("items")
         .and_then(|v| v.as_array())
@@ -210,7 +234,10 @@ pub fn invoicemaker(ctx: Ctx) -> Reply {
         .get("total")
         .and_then(|v| v.as_i64())
         .unwrap_or(total);
-    caption.push_str(&ctx.tr_fill("plugins.invoicemaker.k054a4d6da0", &[("p0", &format!("{}", rupiah(total_v)))]));
+    caption.push_str(&ctx.tr_fill(
+        "plugins.invoicemaker.k054a4d6da0",
+        &[("p0", &rupiah(total_v).to_string())],
+    ));
 
     Reply::image(MediaSource::url(image_url.to_string()), caption)
 }

@@ -178,15 +178,23 @@ fn siapkan_stiker(ctx: &Ctx, data: &[u8], kind: &QuotedKind) -> Result<(Vec<u8>,
     let (webp, animasi) = match kind {
         QuotedKind::Video => (
             video_ke_stiker_webp_durasi(data, &[], DURASI_ANIMASI).or_else(|video| {
-                gambar_ke_stiker_webp(data, &[])
-                    .map_err(|gambar| ctx.tr_fill("plugins.saudio.kf6e1f02183", &[("p0", &format!("{}", video)), ("p1", &format!("{}", gambar))]))
+                gambar_ke_stiker_webp(data, &[]).map_err(|gambar| {
+                    ctx.tr_fill(
+                        "plugins.saudio.kf6e1f02183",
+                        &[("p0", &video.to_string()), ("p1", &gambar.to_string())],
+                    )
+                })
             })?,
             true,
         ),
         QuotedKind::Image => (
             gambar_ke_stiker_webp(data, &[]).or_else(|gambar| {
-                video_ke_stiker_webp_durasi(data, &[], DURASI_ANIMASI)
-                    .map_err(|video| ctx.tr_fill("plugins.saudio.k97ca06d1bc", &[("p0", &format!("{}", gambar)), ("p1", &format!("{}", video))]))
+                video_ke_stiker_webp_durasi(data, &[], DURASI_ANIMASI).map_err(|video| {
+                    ctx.tr_fill(
+                        "plugins.saudio.k97ca06d1bc",
+                        &[("p0", &gambar.to_string()), ("p1", &video.to_string())],
+                    )
+                })
             })?,
             false,
         ),
@@ -275,7 +283,7 @@ pub fn saudio(ctx: Ctx) -> Reply {
         Ok(hasil) => hasil,
         Err(e) => {
             tracing::warn!(error = %e, kind = ?kind, "saudio: gagal menyiapkan WebP stiker");
-            return gagal(&ctx.tr_fill("plugins.saudio.ke439773403", &[("p0", &format!("{}", e))]));
+            return gagal(&ctx.tr_fill("plugins.saudio.ke439773403", &[("p0", &e.to_string())]));
         }
     };
 

@@ -184,13 +184,25 @@ pub fn boss(ctx: Ctx) -> Reply {
 
     if pool.is_empty() {
         let lowest_boss = lowest();
-        return Reply::text(ctx.tr_fill("plugins.boss.ka8353afb11", &[("p0", &format!("{}", level)), ("p1", &format!("{}", lowest_boss.3))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.boss.ka8353afb11",
+            &[
+                ("p0", &format!("{}", level)),
+                ("p1", &format!("{}", lowest_boss.3)),
+            ],
+        ));
     }
 
     // `user.rpg.stamina ?? 100` — `??`, bukan `||`.
     let stamina = coalesce(rpg_int(&rpg, "stamina"), 100);
     if stamina < STAMINA_COST {
-        return Reply::text(ctx.tr_fill("plugins.boss.k1aa5729dc8", &[("p0", &format!("{}", STAMINA_COST)), ("p1", &format!("{}", stamina))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.boss.k1aa5729dc8",
+            &[
+                ("p0", &format!("{}", STAMINA_COST)),
+                ("p1", &format!("{}", stamina)),
+            ],
+        ));
     }
     rpg.insert("stamina".into(), serde_json::json!(stamina - STAMINA_COST));
 
@@ -202,10 +214,20 @@ pub fn boss(ctx: Ctx) -> Reply {
     let f = fight(user_attack, user_defense, max_hp, chosen);
 
     // Perkenalan boss sebelum jeda `setTimeout`.
-    let intro = ctx.tr_fill("plugins.boss.k71fe1a07b4", &[("p0", &format!("{}", chosen.0)), ("p1", &format!("{}", chosen.1)), ("p2", &format!("{}", chosen.2))]);
+    let intro = ctx.tr_fill(
+        "plugins.boss.k71fe1a07b4",
+        &[
+            ("p0", chosen.0),
+            ("p1", &format!("{}", chosen.1)),
+            ("p2", &format!("{}", chosen.2)),
+        ],
+    );
 
     // Cuplikan pertarungan sebelum jeda kedua.
-    let cuplikan = ctx.tr_fill("plugins.boss.kdec80df6e4", &[("p0", &format!("{}", log_block(&f)))]);
+    let cuplikan = ctx.tr_fill(
+        "plugins.boss.kdec80df6e4",
+        &[("p0", &log_block(&f).to_string())],
+    );
 
     if f.boss_hp <= 0 {
         let exp_reward = chosen.4 + crate::common::roll(500) as i64;
@@ -225,11 +247,27 @@ pub fn boss(ctx: Ctx) -> Reply {
         let old_exp = or_default(ctx.user_field("exp").and_then(Value::as_i64), 0);
         let new_exp = apply_exp(&mut rpg, old_exp, exp_reward);
 
-        let mut txt = ctx.tr_fill("plugins.boss.kd7df27ab11", &[("p0", &format!("{}", chosen.0)), ("p1", &format!("{}", thousands_en(exp_reward))), ("p2", &format!("{}", thousands_en(gold_reward)))]);
+        let mut txt = ctx.tr_fill(
+            "plugins.boss.kd7df27ab11",
+            &[
+                ("p0", chosen.0),
+                ("p1", &thousands_en(exp_reward).to_string()),
+                ("p2", &thousands_en(gold_reward).to_string()),
+            ],
+        );
         if !dropped.is_empty() {
-            txt.push_str(&ctx.tr_fill("plugins.boss.kc3beb3669e", &[("p0", &format!("{}", dropped.join(", ")))]));
+            txt.push_str(&ctx.tr_fill(
+                "plugins.boss.kc3beb3669e",
+                &[("p0", &dropped.join(", ").to_string())],
+            ));
         }
-        txt.push_str(&ctx.tr_fill("plugins.boss.k12b50d1c0d", &[("p0", &format!("{}", f.my_hp.max(0))), ("p1", &format!("{}", max_hp))]));
+        txt.push_str(&ctx.tr_fill(
+            "plugins.boss.k12b50d1c0d",
+            &[
+                ("p0", &format!("{}", f.my_hp.max(0))),
+                ("p1", &format!("{}", max_hp)),
+            ],
+        ));
 
         let mut data = serde_json::json!({ "koin": crate::common::int_field(&ctx, "koin") + gold_reward,
                                "exp": new_exp,
@@ -249,7 +287,13 @@ pub fn boss(ctx: Ctx) -> Reply {
     let left_hp = loss_health(or_default(rpg_int(&rpg, "health"), 100));
     rpg.insert("health".into(), serde_json::json!(left_hp));
 
-    let hasil = ctx.tr_fill("plugins.boss.k1be5f38d01", &[("p0", &format!("{}", chosen.0)), ("p1", &format!("{}", thousands_en(gold_loss)))]);
+    let hasil = ctx.tr_fill(
+        "plugins.boss.k1be5f38d01",
+        &[
+            ("p0", chosen.0),
+            ("p1", &thousands_en(gold_loss).to_string()),
+        ],
+    );
 
     Reply::sequence_text([intro, cuplikan, hasil]).with_mutation(Mutation::SetUser {
         jid: ctx.sender.clone(),

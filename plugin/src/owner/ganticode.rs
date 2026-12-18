@@ -176,7 +176,7 @@ pub fn ganticode(ctx: Ctx) -> Reply {
 
     let kode = kode_dari_ctx(&ctx);
     if quoted_adalah_js(&ctx) && ctx.download_quoted_media().is_err() {
-        return Reply::text(ctx.tr_fill("plugins.ganticode.kc6537f7ecf", &[("p0", &format!("{}", nama))]));
+        return Reply::text(ctx.tr_fill("plugins.ganticode.kc6537f7ecf", &[("p0", nama)]));
     }
 
     if kode.chars().count() < MIN_KODE {

@@ -241,7 +241,10 @@ pub fn listdaftar(ctx: Ctx) -> Reply {
     }
 
     if terdaftar.is_empty() {
-        return Reply::text(ctx.tr_fill("plugins.listdaftar.ke74cdd146e", &[("p0", &format!("{}", opsi.search))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.listdaftar.ke74cdd146e",
+            &[("p0", &opsi.search.to_string())],
+        ));
     }
 
     let total_halaman = terdaftar.len().div_ceil(PAGE_SIZE).max(1);
@@ -250,7 +253,10 @@ pub fn listdaftar(ctx: Ctx) -> Reply {
     let tampil = &terdaftar[mulai..(mulai + PAGE_SIZE).min(terdaftar.len())];
 
     let mut text = String::from("📋 *ᴅᴀꜰᴛᴀʀ ᴜsᴇʀ ᴛᴇʀᴅᴀꜰᴛᴀʀ*\n\n");
-    text.push_str(&ctx.tr_fill("plugins.listdaftar.ka2e23f81a9", &[("p0", &format!("{}", terdaftar.len()))]));
+    text.push_str(&ctx.tr_fill(
+        "plugins.listdaftar.ka2e23f81a9",
+        &[("p0", &format!("{}", terdaftar.len()))],
+    ));
     text.push_str(&format!("> Halaman: *{}/{}*\n", halaman, total_halaman));
     text.push_str(&format!(
         "> Urut: *{}*\n",
@@ -288,7 +294,13 @@ pub fn listdaftar(ctx: Ctx) -> Reply {
         } else {
             halaman + 1
         };
-        text.push_str(&ctx.tr_fill("plugins.listdaftar.ka1f32ba89b", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", berikut))]));
+        text.push_str(&ctx.tr_fill(
+            "plugins.listdaftar.ka1f32ba89b",
+            &[
+                ("p0", &ctx.prefix.to_string()),
+                ("p1", &format!("{}", berikut)),
+            ],
+        ));
     }
 
     // Reply::Text membawa mentions langsung — `with_mentions` hanya untuk kartu.

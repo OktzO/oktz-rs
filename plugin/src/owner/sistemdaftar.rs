@@ -26,11 +26,27 @@ fn statistik() -> (usize, usize, usize, usize) {
 /// Teks status utama.
 fn teks_status(ctx: &Ctx, on: bool) -> String {
     let (total, hari_ini, unreg, sesi) = statistik();
-    ctx.tr_fill("plugins.sistemdaftar.k9d69f88f10", &[("p0", &format!("{}", if on {
-            "✅ ON (Wajib Daftar)"
-        } else {
-            "❌ OFF"
-        })), ("p1", &format!("{}", total)), ("p2", &format!("{}", hari_ini)), ("p3", &format!("{}", unreg)), ("p4", &format!("{}", sesi)), ("p5", &format!("{}", ctx.prefix)), ("p6", &format!("{}", ctx.prefix)), ("p7", &format!("{}", ctx.prefix)), ("p8", &format!("{}", ctx.prefix))])
+    ctx.tr_fill(
+        "plugins.sistemdaftar.k9d69f88f10",
+        &[
+            (
+                "p0",
+                (if on {
+                    "✅ ON (Wajib Daftar)"
+                } else {
+                    "❌ OFF"
+                }),
+            ),
+            ("p1", &format!("{}", total)),
+            ("p2", &format!("{}", hari_ini)),
+            ("p3", &format!("{}", unreg)),
+            ("p4", &format!("{}", sesi)),
+            ("p5", &ctx.prefix.to_string()),
+            ("p6", &ctx.prefix.to_string()),
+            ("p7", &ctx.prefix.to_string()),
+            ("p8", &ctx.prefix.to_string()),
+        ],
+    )
 }
 
 /// Teks statistik.
@@ -82,7 +98,10 @@ pub fn sistemdaftar(ctx: Ctx) -> Reply {
     }
 
     if args == "on" || args == "1" || args == "true" {
-        return Reply::text(ctx.tr_fill("plugins.sistemdaftar.k193dd47aa4", &[("p0", &format!("{}", ctx.prefix))]))
+        return Reply::text(ctx.tr_fill(
+            "plugins.sistemdaftar.k193dd47aa4",
+            &[("p0", &ctx.prefix.to_string())],
+        ))
         .with_reaction("✅")
         .with_mutation(Mutation::SetSetting {
             key: KEY.to_string(),

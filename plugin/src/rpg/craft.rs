@@ -120,7 +120,10 @@ pub fn craft(ctx: Ctx) -> Reply {
 
     let short = missing(&inv, materials);
     if !short.is_empty() {
-        return Reply::text(ctx.tr_fill("plugins.craft.k2e33d19ce4", &[("p0", &format!("{}", name)), ("p1", &format!("{}", short.join("\n")))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.craft.k2e33d19ce4",
+            &[("p0", name), ("p1", &short.join("\n").to_string())],
+        ));
     }
 
     for (item, qty) in materials {
@@ -141,17 +144,26 @@ pub fn craft(ctx: Ctx) -> Reply {
         rpg.insert((*stat).to_string(), serde_json::json!(cur + value));
     }
 
-    let mut txt = ctx.tr_fill("plugins.craft.k560e7cb29e", &[("p0", &format!("{}", name)), ("p1", &format!("{}", qty))]);
+    let mut txt = ctx.tr_fill(
+        "plugins.craft.k560e7cb29e",
+        &[("p0", name), ("p1", &format!("{}", qty))],
+    );
     if !bonus.is_empty() {
-        txt.push_str(&*ctx.tr("plugins.craft.k6f9129c790"));
+        txt.push_str(&ctx.tr("plugins.craft.k6f9129c790"));
         for (stat, value) in bonus {
-            txt.push_str(&ctx.tr_fill("plugins.craft.k5604acabd0", &[("p0", &format!("{}", stat.to_uppercase())), ("p1", &format!("{}", value))]));
+            txt.push_str(&ctx.tr_fill(
+                "plugins.craft.k5604acabd0",
+                &[
+                    ("p0", &stat.to_uppercase().to_string()),
+                    ("p1", &format!("{}", value)),
+                ],
+            ));
         }
     }
 
     Reply::sequence_text([
         // Pesan sebelum jeda `setTimeout`.
-        ctx.tr_fill("plugins.craft.k921e7b15e0", &[("p0", &format!("{}", name))]),
+        ctx.tr_fill("plugins.craft.k921e7b15e0", &[("p0", name)]),
         txt,
     ])
     .with_mutation(Mutation::SetUser {

@@ -39,7 +39,13 @@ pub fn work(ctx: Ctx) -> Reply {
     let mut rpg = rpg_map(&ctx);
     let stamina = or_default(rpg_int(&rpg, "stamina"), 100);
     if stamina < STAMINA_COST {
-        return Reply::text(ctx.tr_fill("plugins.work.k7e851ee089", &[("p0", &format!("{}", STAMINA_COST)), ("p1", &format!("{}", stamina))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.work.k7e851ee089",
+            &[
+                ("p0", &format!("{}", STAMINA_COST)),
+                ("p1", &format!("{}", stamina)),
+            ],
+        ));
     }
     rpg.insert("stamina".into(), serde_json::json!(stamina - STAMINA_COST));
 
@@ -50,11 +56,11 @@ pub fn work(ctx: Ctx) -> Reply {
     let new_exp = apply_exp(&mut rpg, old_exp, exp_gain);
 
     // Pesan sebelum jeda `setTimeout`.
-    let berangkat = ctx.tr_fill("plugins.work.k95f153f860", &[("p0", &format!("{}", bare))]);
+    let berangkat = ctx.tr_fill("plugins.work.k95f153f860", &[("p0", bare)]);
 
     Reply::sequence_text([
         berangkat,
-        ctx.tr_fill("plugins.work.kd2b44606c5", &[("p0", &format!("{}", label)), ("p1", &format!("{}", thousands_id(salary as f64))), ("p2", &format!("{}", exp_gain)), ("p3", &format!("{}", STAMINA_COST))]),
+        ctx.tr_fill("plugins.work.kd2b44606c5", &[("p0", label), ("p1", &thousands_id(salary as f64).to_string()), ("p2", &format!("{}", exp_gain)), ("p3", &format!("{}", STAMINA_COST))]),
     ])
     .with_mutation(Mutation::SetUser {
         jid: ctx.sender.clone(),

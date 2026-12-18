@@ -178,7 +178,7 @@ pub fn searchthatsong(ctx: Ctx) -> Reply {
     }
     let song = song.unwrap();
 
-    let mut caption = ctx.tr_fill("plugins.searchthatsong.kde86317e13", &[("p0", &format!("{}", song))]);
+    let mut caption = ctx.tr_fill("plugins.searchthatsong.kde86317e13", &[("p0", song)]);
     if let Some(artist) = r.get("artist").and_then(Value::as_str) {
         caption.push_str(&format!("*Artis:* {artist}\n"));
     }

@@ -83,7 +83,17 @@ fn jadwal_block(head: &str, heading: &str, jadwal: &[String], daily_note: bool) 
 
 fn info(ctx: &Ctx) -> String {
     let existing = get_notif(ctx, SETTING_KEY);
-    ctx.tr_fill("plugins.notiftidur.k58ae5a7fca", &[("p0", &format!("{}", status_of(existing.as_ref()))), ("p1", &format!("{}", jadwal_bold(existing.as_ref()))), ("p2", &format!("{}", ctx.prefix)), ("p3", &format!("{}", ctx.prefix)), ("p4", &format!("{}", ctx.prefix)), ("p5", &format!("{}", ctx.prefix))])
+    ctx.tr_fill(
+        "plugins.notiftidur.k58ae5a7fca",
+        &[
+            ("p0", status_of(existing.as_ref())),
+            ("p1", &jadwal_bold(existing.as_ref()).to_string()),
+            ("p2", &ctx.prefix.to_string()),
+            ("p3", &ctx.prefix.to_string()),
+            ("p4", &ctx.prefix.to_string()),
+            ("p5", &ctx.prefix.to_string()),
+        ],
+    )
 }
 
 #[plugin(
@@ -111,7 +121,10 @@ pub fn notiftidur(ctx: Ctx) -> Reply {
             return Reply::text(ctx.tr("plugins.notiftidur.ke9549a683e").to_string());
         };
         entry["enabled"] = serde_json::json!(false);
-        return Reply::text(ctx.tr_fill("plugins.notiftidur.k7d4813cd0e", &[("p0", &format!("{}", ctx.prefix))]))
+        return Reply::text(ctx.tr_fill(
+            "plugins.notiftidur.k7d4813cd0e",
+            &[("p0", &ctx.prefix.to_string())],
+        ))
         .with_mutation(put_notif(
             &ctx,
             SETTING_KEY,
@@ -123,11 +136,20 @@ pub fn notiftidur(ctx: Ctx) -> Reply {
     let bare = ctx.args.len() == 1;
     if sub.as_deref() == Some("on") && bare {
         if let Some(entry) = existing.clone().filter(|e| js_truthy(e.get("enabled"))) {
-            return Reply::text(ctx.tr_fill("plugins.notiftidur.kd6ec680f24", &[("p0", &format!("{}", jadwal_inline(&entry))), ("p1", &format!("{}", ctx.prefix))]));
+            return Reply::text(ctx.tr_fill(
+                "plugins.notiftidur.kd6ec680f24",
+                &[
+                    ("p0", &jadwal_inline(&entry).to_string()),
+                    ("p1", &ctx.prefix.to_string()),
+                ],
+            ));
         }
         if let Some(mut entry) = existing {
             entry["enabled"] = serde_json::json!(true);
-            let text = ctx.tr_fill("plugins.notiftidur.k4f90d22194", &[("p0", &format!("{}", jadwal_inline(&entry)))]);
+            let text = ctx.tr_fill(
+                "plugins.notiftidur.k4f90d22194",
+                &[("p0", &jadwal_inline(&entry).to_string())],
+            );
             return Reply::text(text).with_mutation(put_notif(
                 &ctx,
                 SETTING_KEY,
@@ -138,11 +160,17 @@ pub fn notiftidur(ctx: Ctx) -> Reply {
     }
 
     if sub.as_deref() == Some("edit") && existing.is_none() {
-        return Reply::text(ctx.tr_fill("plugins.notiftidur.k8aea08b50e", &[("p0", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.notiftidur.k8aea08b50e",
+            &[("p0", &ctx.prefix.to_string())],
+        ));
     }
 
     let Some(input) = ctx.args.get(1).map(String::as_str) else {
-        return Reply::text(ctx.tr_fill("plugins.notiftidur.kdd0b377e0b", &[("p0", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.notiftidur.kdd0b377e0b",
+            &[("p0", &ctx.prefix.to_string())],
+        ));
     };
 
     let jadwal = parse_jadwal(input);

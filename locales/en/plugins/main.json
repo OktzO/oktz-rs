@@ -67,7 +67,7 @@
   "plugins.jadibot.msg_2": "❌ Failed to send code to {p0}: {p1}",
   "plugins.jadibot.msg_1": "╭┈┈⬡「 ✅ *ᴋᴏᴅᴇ ᴛᴇʀᴋɪʀɪᴍ* 」\n┃ Number : *{p0}*\n┃ Status : *Sent*\n╰┈┈⬡\n\n> Open WhatsApp on that number, then enter the code received.\n> Code is valid for ±3 minutes.",
   "plugins.jadibot.msg_3": "❌ Invalid number. Example: `.jadibot 628xxx`",
-  "plugins.owner.msg_2": "👑 *ᴏᴡɴᴇʀ ɪɴꜰᴏʀᴍᴀᴛɪᴏɴ*\n\n╭┈┈⬡「 📋 *ᴅᴇᴛᴀɪʟ* 」\n┃ ㊗ _If you have any questions or problems,_\n> _please contact the owner above!_\n> _📞 Contact card below._",
+  "plugins.owner.msg_2": "👑 *ᴏᴡɴᴇʀ ɪɴꜰᴏʀᴍᴀᴛɪᴏɴ*\n\n╭┈┈⬡「 📋 *ᴅᴇᴛᴀɪʟ* 」\n┃ ㊗ ɴᴀᴍᴇ: *{p0}*\n┃ ㊗ ʙᴏᴛ: *{p1}*\n┃ ㊗ sᴛᴀᴛᴜs: *🟢 Online*\n╰┈┈⬡\n\n> _If you have any questions or issues,_\n> _please contact the owner above!_\n> _📞 Contact card below._",
   "plugins.owner.msg_1": "{p0} (Owner {p1})",
   "plugins.ping2.msg_1": "{p0} *STATUS*\n\n- 🎄 Below are our bot statistics",
   "plugins.stopjadibot.msg_3": "\n⚠️ {p0} session failed: {p1}",

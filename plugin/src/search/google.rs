@@ -251,13 +251,19 @@ pub fn google(ctx: Ctx) -> Reply {
     let items = match jalankan_pipeline(ctx.http.as_ref(), &query) {
         Ok(v) => v,
         Err(e) => {
-            return Reply::text(ctx.tr_fill("plugins.google.k5ba091015a", &[("p0", &format!("{}", e))])).with_reaction("☢");
+            return Reply::text(
+                ctx.tr_fill("plugins.google.k5ba091015a", &[("p0", &e.to_string())]),
+            )
+            .with_reaction("☢");
         }
     };
 
     if items.is_empty() {
         //
-        return Reply::text(ctx.tr_fill("plugins.google.kcf0d48aa15", &[("p0", &format!("{}", query))])).with_reaction("☢");
+        return Reply::text(
+            ctx.tr_fill("plugins.google.kcf0d48aa15", &[("p0", &query.to_string())]),
+        )
+        .with_reaction("☢");
     }
 
     // `m.reply(txt.trim())`.

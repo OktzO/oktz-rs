@@ -286,7 +286,10 @@ pub fn addsewa(ctx: Ctx) -> Reply {
     };
 
     let mut text = ctx.tr("plugins.addsewa.k651d47730e").to_string();
-    text.push_str(&ctx.tr_fill("plugins.addsewa.k69f22eb62d", &[("p0", &format!("{}", group_name))]));
+    text.push_str(&ctx.tr_fill(
+        "plugins.addsewa.k69f22eb62d",
+        &[("p0", &group_name.to_string())],
+    ));
     text.push_str(&format!(
         "ID: {}\n",
         group_id.split('@').next().unwrap_or(&group_id)
@@ -296,9 +299,15 @@ pub fn addsewa(ctx: Ctx) -> Reply {
 
     let (joined, alasan) = try_join(&ctx, invite_code.as_ref());
     if joined {
-        text.push_str(&ctx.tr_fill("plugins.addsewa.k0d68031dba", &[("p0", &format!("{}", alasan))]));
+        text.push_str(&ctx.tr_fill(
+            "plugins.addsewa.k0d68031dba",
+            &[("p0", &alasan.to_string())],
+        ));
     } else {
-        text.push_str(&ctx.tr_fill("plugins.addsewa.k1faadd0e94", &[("p0", &format!("{}", alasan))]));
+        text.push_str(&ctx.tr_fill(
+            "plugins.addsewa.k1faadd0e94",
+            &[("p0", &alasan.to_string())],
+        ));
     }
 
     dengan_init(Reply::text(text).with_reaction("✅"), init).with_mutation(simpan_grup(

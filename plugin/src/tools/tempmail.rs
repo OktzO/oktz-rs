@@ -31,10 +31,13 @@ pub fn tempmail(ctx: Ctx) -> Reply {
     if option.is_empty() {
         let saved = ctx.user_field("tempmail").and_then(Value::as_str);
         let aktif = match saved {
-            Some(e) => ctx.tr_fill("plugins.tempmail.k02bff978b5", &[("p0", &format!("{}", e))]),
+            Some(e) => ctx.tr_fill("plugins.tempmail.k02bff978b5", &[("p0", e)]),
             None => "> Belum punya email, ketik *.tempmail create* dulu\n".to_string(),
         };
-        return Reply::text(ctx.tr_fill("plugins.tempmail.k01561faf40", &[("p0", &format!("{}", aktif))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.tempmail.k01561faf40",
+            &[("p0", &aktif.to_string())],
+        ));
     }
 
     if option == "create" {
@@ -45,8 +48,10 @@ pub fn tempmail(ctx: Ctx) -> Reply {
                         .get("error")
                         .and_then(Value::as_str)
                         .unwrap_or("kesalahan tidak diketahui");
-                    return Reply::text(ctx.tr_fill("plugins.tempmail.k3ca77a478d", &[("p0", &format!("{}", error))]))
-                        .with_reaction("☢");
+                    return Reply::text(
+                        ctx.tr_fill("plugins.tempmail.k3ca77a478d", &[("p0", error)]),
+                    )
+                    .with_reaction("☢");
                 }
                 let email = res
                     .get("email")
@@ -62,7 +67,10 @@ pub fn tempmail(ctx: Ctx) -> Reply {
                     user_data = json!({ "tempmail": email.clone() });
                 }
 
-                return Reply::text(ctx.tr_fill("plugins.tempmail.kf691ffc5b7", &[("p0", &format!("{}", email))]))
+                return Reply::text(ctx.tr_fill(
+                    "plugins.tempmail.kf691ffc5b7",
+                    &[("p0", &email.to_string())],
+                ))
                 .with_reaction("✅")
                 .with_mutation(Mutation::SetUser {
                     jid: ctx.sender.clone(),
@@ -70,8 +78,11 @@ pub fn tempmail(ctx: Ctx) -> Reply {
                 });
             }
             Err(e) => {
-                return Reply::text(ctx.tr_fill("plugins.tempmail.k3ca77a478d", &[("p0", &format!("{}", e.message))]))
-                    .with_reaction("☢");
+                return Reply::text(ctx.tr_fill(
+                    "plugins.tempmail.k3ca77a478d",
+                    &[("p0", &e.message.to_string())],
+                ))
+                .with_reaction("☢");
             }
         }
     }
@@ -94,13 +105,17 @@ pub fn tempmail(ctx: Ctx) -> Reply {
                         .get("error")
                         .and_then(Value::as_str)
                         .unwrap_or("kesalahan tidak diketahui");
-                    return Reply::text(ctx.tr_fill("plugins.tempmail.k810169eba7", &[("p0", &format!("{}", error))]))
-                        .with_reaction("☢");
+                    return Reply::text(
+                        ctx.tr_fill("plugins.tempmail.k810169eba7", &[("p0", error)]),
+                    )
+                    .with_reaction("☢");
                 }
 
                 let count = res.get("count").and_then(Value::as_u64).unwrap_or(0);
                 if count == 0 {
-                    return Reply::text(ctx.tr_fill("plugins.tempmail.k0dcd254316", &[("p0", &format!("{}", email))]))
+                    return Reply::text(
+                        ctx.tr_fill("plugins.tempmail.k0dcd254316", &[("p0", email)]),
+                    )
                     .with_reaction("📭");
                 }
 
@@ -109,7 +124,10 @@ pub fn tempmail(ctx: Ctx) -> Reply {
                     .get("messages")
                     .and_then(Value::as_array)
                     .unwrap_or(&kosong);
-                let mut txt = ctx.tr_fill("plugins.tempmail.k55aacee5da", &[("p0", &format!("{}", count)), ("p1", &format!("{}", email))]);
+                let mut txt = ctx.tr_fill(
+                    "plugins.tempmail.k55aacee5da",
+                    &[("p0", &format!("{}", count)), ("p1", email)],
+                );
                 for msg in messages {
                     let from = msg.get("from").and_then(Value::as_str).unwrap_or("-");
                     let subject = msg.get("subject").and_then(Value::as_str).unwrap_or("-");
@@ -126,13 +144,24 @@ pub fn tempmail(ctx: Ctx) -> Reply {
                     } else {
                         body_text
                     };
-                    txt.push_str(&ctx.tr_fill("plugins.tempmail.k7010498287", &[("p0", &format!("{}", from)), ("p1", &format!("{}", subject)), ("p2", &format!("{}", created_at)), ("p3", &format!("{}", body_display))]));
+                    txt.push_str(&ctx.tr_fill(
+                        "plugins.tempmail.k7010498287",
+                        &[
+                            ("p0", from),
+                            ("p1", subject),
+                            ("p2", created_at),
+                            ("p3", &body_display.to_string()),
+                        ],
+                    ));
                 }
                 return Reply::text(txt.trim_end().to_string()).with_reaction("✅");
             }
             Err(e) => {
-                return Reply::text(ctx.tr_fill("plugins.tempmail.k810169eba7", &[("p0", &format!("{}", e.message))]))
-                    .with_reaction("☢");
+                return Reply::text(ctx.tr_fill(
+                    "plugins.tempmail.k810169eba7",
+                    &[("p0", &e.message.to_string())],
+                ))
+                .with_reaction("☢");
             }
         }
     }

@@ -3816,10 +3816,7 @@ mod tests_batch_s {
     fn empty_table_takes_the_data_unavailable_branch() {
         // Cabang `if (!item)` di versi awal. Tidak bisa terjadi dengan DARE/TRUTH
         // non-kosong, jadi diuji lewat tabel kosong.
-        assert_eq!(
-            text_of(&data_reply(&Ctx::default(), &[])),
-            DATA_UNAVAILABLE
-        );
+        assert_eq!(text_of(&data_reply(&Ctx::default(), &[])), DATA_UNAVAILABLE);
         assert_eq!(random_item(&[]), None);
     }
 
@@ -5590,10 +5587,7 @@ mod tests_i18n_common {
     use super::*;
 
     fn text_of(r: &Reply) -> String {
-        r.without_mutations()
-            .text_body()
-            .unwrap_or("")
-            .to_string()
+        r.without_mutations().text_body().unwrap_or("").to_string()
     }
 
     #[test]

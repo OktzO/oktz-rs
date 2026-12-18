@@ -71,9 +71,25 @@ pub fn cekkepribadian(ctx: Ctx) -> Reply {
     let (p_type, p_title, p_desc) = PERSONALITIES[random_index(PERSONALITIES.len())];
 
     let txt = if mentioned == ctx.sender {
-        ctx.tr_fill("plugins.cekkepribadian.kd0cf4e13db", &[("p0", &format!("{}", number)), ("p1", &format!("{}", p_type)), ("p2", &format!("{}", p_title)), ("p3", &format!("{}", p_desc))])
+        ctx.tr_fill(
+            "plugins.cekkepribadian.kd0cf4e13db",
+            &[
+                ("p0", &number.to_string()),
+                ("p1", p_type),
+                ("p2", p_title),
+                ("p3", p_desc),
+            ],
+        )
     } else {
-        ctx.tr_fill("plugins.cekkepribadian.ka20155149a", &[("p0", &format!("{}", number)), ("p1", &format!("{}", p_type)), ("p2", &format!("{}", p_title)), ("p3", &format!("{}", p_desc))])
+        ctx.tr_fill(
+            "plugins.cekkepribadian.ka20155149a",
+            &[
+                ("p0", &number.to_string()),
+                ("p1", p_type),
+                ("p2", p_title),
+                ("p3", p_desc),
+            ],
+        )
     };
 
     Reply::Text {

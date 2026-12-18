@@ -137,7 +137,15 @@ pub fn setreply(ctx: Ctx) -> Reply {
         let Some((_, id, nama, desc, emoji)) = cari(&variant) else {
             return Reply::text(ctx.tr("plugins.setreply.k55c807a155").to_string());
         };
-        return Reply::text(ctx.tr_fill("plugins.setreply.ke0f771088e", &[("p0", &format!("{}", emoji)), ("p1", &format!("{}", id)), ("p2", &format!("{}", nama)), ("p3", &format!("{}", desc))]))
+        return Reply::text(ctx.tr_fill(
+            "plugins.setreply.ke0f771088e",
+            &[
+                ("p0", emoji),
+                ("p1", &format!("{}", id)),
+                ("p2", nama),
+                ("p3", desc),
+            ],
+        ))
         .with_mutation(Mutation::SetSetting {
             key: "replyVariant".to_string(),
             value: serde_json::json!(id),

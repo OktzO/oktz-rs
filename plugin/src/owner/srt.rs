@@ -122,7 +122,7 @@ fn md5_hex(data: &[u8]) -> String {
     let (mut h0, mut h1, mut h2, mut h3) =
         (0x67452301u32, 0xefcdab89u32, 0x98badcfeu32, 0x10325476u32);
 
-    for chunk in msg.chunks_exact(64) {
+    for chunk in msg.as_chunks::<64>().0 {
         let mut m = [0u32; 16];
         for (i, word) in m.iter_mut().enumerate() {
             *word = u32::from_le_bytes([
@@ -219,7 +219,13 @@ pub fn srt(ctx: Ctx) -> Reply {
 
     if action == "c" || action == "capture" {
         simpan_sesi(&ctx, 0);
-        return Reply::text(ctx.tr_fill("plugins.srt.k2fe14aa609", &[("p0", &format!("{}", hitung_gambar(&ctx))), ("p1", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.srt.k2fe14aa609",
+            &[
+                ("p0", &format!("{}", hitung_gambar(&ctx))),
+                ("p1", &ctx.prefix.to_string()),
+            ],
+        ));
     }
 
     if action == "d" || action == "done" {
@@ -236,7 +242,13 @@ pub fn srt(ctx: Ctx) -> Reply {
         }
         let count = s.get("count").and_then(Value::as_i64).unwrap_or(0);
         ctx.session_take(&session_key(&ctx.chat));
-        return Reply::text(ctx.tr_fill("plugins.srt.kf017b65376", &[("p0", &format!("{}", count)), ("p1", &format!("{}", hitung_gambar(&ctx)))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.srt.kf017b65376",
+            &[
+                ("p0", &format!("{}", count)),
+                ("p1", &format!("{}", hitung_gambar(&ctx))),
+            ],
+        ));
     }
 
     if action == "list" {
@@ -251,7 +263,10 @@ pub fn srt(ctx: Ctx) -> Reply {
                 "❌ Direktori *shuffle* masih kosong. Silakan gunakan perintah tangkapan gambar untuk mulai menambahkan.",
             );
         }
-        let mut list = vec![Reply::text(ctx.tr_fill("plugins.srt.k5f7e460830", &[("p0", &format!("{}", files.len()))]))];
+        let mut list = vec![Reply::text(ctx.tr_fill(
+            "plugins.srt.k5f7e460830",
+            &[("p0", &format!("{}", files.len()))],
+        ))];
         for f in files {
             list.push(Reply::image(
                 MediaSource::path(format!("{SHUFFLE_DIR}/{f}")),
@@ -307,7 +322,7 @@ pub fn srt(ctx: Ctx) -> Reply {
         };
     }
 
-    Reply::text(ctx.tr_fill("plugins.srt.kb21cf07edc", &[("p0", &format!("{}", action))]))
+    Reply::text(ctx.tr_fill("plugins.srt.kb21cf07edc", &[("p0", &action.to_string())]))
 }
 
 /// `srtAnswerHandler` — menangkap gambar selama sesi aktif.
@@ -372,7 +387,7 @@ pub fn srt_answer(ctx: &Ctx) -> Option<Reply> {
 
     Some(
         Reply::text(ctx.tr_fill("plugins.srt.k8261b77de6", &[("p0", &format!("{}", count))]))
-        .with_reaction("✅"),
+            .with_reaction("✅"),
     )
 }
 

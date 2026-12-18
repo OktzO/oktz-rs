@@ -102,29 +102,47 @@ pub fn cekxl(ctx: Ctx) -> Reply {
         return Reply::text(not_found(&clean_num)).with_reaction("❌");
     }
 
-    let mut txt = ctx.tr_fill("plugins.cekxl.k99a014f44d", &[("p0", &format!("{}", clean_num))]);
+    let mut txt = ctx.tr_fill(
+        "plugins.cekxl.k99a014f44d",
+        &[("p0", &clean_num.to_string())],
+    );
 
     // `if (data.x)` — nilai falsy versi awal (`0`, `""`, `null`, `false`) tidak ditulis.
     if let Some(v) = ada(data.get("msisdn")) {
-        txt.push_str(&ctx.tr_fill("plugins.cekxl.ke17025b360", &[("p0", &format!("{}", js_str(v)))]));
+        txt.push_str(&ctx.tr_fill(
+            "plugins.cekxl.ke17025b360",
+            &[("p0", &js_str(v).to_string())],
+        ));
     }
     if let Some(v) = ada(data.get("status")) {
-        txt.push_str(&ctx.tr_fill("plugins.cekxl.k4c8700f7be", &[("p0", &format!("{}", js_str(v)))]));
+        txt.push_str(&ctx.tr_fill(
+            "plugins.cekxl.k4c8700f7be",
+            &[("p0", &js_str(v).to_string())],
+        ));
     }
     if let Some(v) = ada(data.get("activeDate")) {
-        txt.push_str(&ctx.tr_fill("plugins.cekxl.kf9d72faf9d", &[("p0", &format!("{}", js_str(v)))]));
+        txt.push_str(&ctx.tr_fill(
+            "plugins.cekxl.kf9d72faf9d",
+            &[("p0", &js_str(v).to_string())],
+        ));
     }
     if let Some(v) = ada(data.get("expireDate")) {
-        txt.push_str(&ctx.tr_fill("plugins.cekxl.k6fd8b8cec8", &[("p0", &format!("{}", js_str(v)))]));
+        txt.push_str(&ctx.tr_fill(
+            "plugins.cekxl.k6fd8b8cec8",
+            &[("p0", &js_str(v).to_string())],
+        ));
     }
     if let Some(v) = ada(data.get("graceDate")) {
-        txt.push_str(&ctx.tr_fill("plugins.cekxl.kcfde318b83", &[("p0", &format!("{}", js_str(v)))]));
+        txt.push_str(&ctx.tr_fill(
+            "plugins.cekxl.kcfde318b83",
+            &[("p0", &js_str(v).to_string())],
+        ));
     }
 
     if let Some(pkgs) = data.get("packages").and_then(Value::as_array)
         && !pkgs.is_empty()
     {
-        txt.push_str(&*ctx.tr("plugins.cekxl.k3071a33ef3"));
+        txt.push_str(&ctx.tr("plugins.cekxl.k3071a33ef3"));
         for pkg in pkgs {
             let name = pkg
                 .get("name")
@@ -159,23 +177,38 @@ pub fn cekxl(ctx: Ctx) -> Reply {
 
     // `if (data.balance || data.pulsa)` + `${data.balance || data.pulsa}`.
     if let Some(pulsa) = ada(data.get("balance")).or_else(|| ada(data.get("pulsa"))) {
-        txt.push_str(&ctx.tr_fill("plugins.cekxl.k34dac22fd0", &[("p0", &format!("{}", js_str(pulsa)))]));
+        txt.push_str(&ctx.tr_fill(
+            "plugins.cekxl.k34dac22fd0",
+            &[("p0", &js_str(pulsa).to_string())],
+        ));
     }
 
     if let Some(r) = data.get("result")
         && r.is_object()
     {
         if let Some(v) = ada(r.get("name")) {
-            txt.push_str(&ctx.tr_fill("plugins.cekxl.k4a3d4db152", &[("p0", &format!("{}", js_str(v)))]));
+            txt.push_str(&ctx.tr_fill(
+                "plugins.cekxl.k4a3d4db152",
+                &[("p0", &js_str(v).to_string())],
+            ));
         }
         if let Some(v) = ada(r.get("quota")) {
-            txt.push_str(&ctx.tr_fill("plugins.cekxl.k92a146ed4b", &[("p0", &format!("{}", js_str(v)))]));
+            txt.push_str(&ctx.tr_fill(
+                "plugins.cekxl.k92a146ed4b",
+                &[("p0", &js_str(v).to_string())],
+            ));
         }
         if let Some(v) = ada(r.get("masa_aktif")) {
-            txt.push_str(&ctx.tr_fill("plugins.cekxl.ka8a9192fbc", &[("p0", &format!("{}", js_str(v)))]));
+            txt.push_str(&ctx.tr_fill(
+                "plugins.cekxl.ka8a9192fbc",
+                &[("p0", &js_str(v).to_string())],
+            ));
         }
         if let Some(v) = ada(r.get("status")) {
-            txt.push_str(&ctx.tr_fill("plugins.cekxl.k4c8700f7be", &[("p0", &format!("{}", js_str(v)))]));
+            txt.push_str(&ctx.tr_fill(
+                "plugins.cekxl.k4c8700f7be",
+                &[("p0", &js_str(v).to_string())],
+            ));
         }
     }
 
@@ -198,7 +231,7 @@ pub fn cekxl(ctx: Ctx) -> Reply {
             .filter(|k| !skip.contains(k))
             .collect();
         if !extra.is_empty() {
-            txt.push_str(&*ctx.tr("plugins.cekxl.kfc70ae1f00"));
+            txt.push_str(&ctx.tr("plugins.cekxl.kfc70ae1f00"));
             for key in extra {
                 if let Some(v) = data.get(key)
                     && (v.is_string() || v.is_number())

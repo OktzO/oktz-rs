@@ -199,7 +199,13 @@ pub fn stickerly(ctx: Ctx) -> Reply {
     // `if (!text)` — `m.text` sudah ter-trim
     // , sama seperti `Ctx.text` router.
     if teks.is_empty() {
-        return Reply::text(ctx.tr_fill("plugins.stickerly.k19f74f0934", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.command))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.stickerly.k19f74f0934",
+            &[
+                ("p0", &ctx.prefix.to_string()),
+                ("p1", &ctx.command.to_string()),
+            ],
+        ));
     }
 
     if teks.contains("sticker.ly/s/") {
@@ -211,8 +217,8 @@ pub fn stickerly(ctx: Ctx) -> Reply {
     };
     let data = res.json().unwrap_or(Value::Null);
     let tidak_ditemukan = || {
-        Reply::text(ctx.tr_fill("plugins.stickerly.kf2f792095f", &[("p0", &format!("{}", teks))]))
-        .with_reaction("❌")
+        Reply::text(ctx.tr_fill("plugins.stickerly.kf2f792095f", &[("p0", teks)]))
+            .with_reaction("❌")
     };
 
     if !js_truthy(data.get("status")) {
@@ -226,7 +232,10 @@ pub fn stickerly(ctx: Ctx) -> Reply {
         return tidak_ditemukan();
     };
 
-    let mut daftar = ctx.tr_fill("plugins.stickerly.k1ea64954d0", &[("p0", &format!("{}", teks.to_uppercase()))]);
+    let mut daftar = ctx.tr_fill(
+        "plugins.stickerly.k1ea64954d0",
+        &[("p0", &teks.to_uppercase().to_string())],
+    );
     let mut sesi = Vec::new();
     for (i, item) in hasil.iter().take(MAX_PENCARIAN).enumerate() {
         daftar.push_str(&format!(

@@ -240,11 +240,22 @@ fn tambah_premium(ctx: &Ctx, target_number: &str) -> Reply {
         user_data["energi"] = Value::from(-1);
     }
 
-    Reply::text(ctx.tr_fill("plugins.addprem.k49338600dc", &[("p0", &format!("{}", if sudah_ada {
-            "memperpanjang"
-        } else {
-            "menambahkan"
-        })), ("p1", &format!("{}", target_number)), ("p2", &format!("{}", durasi.label)), ("p3", &format!("{}", expired_label))]))
+    Reply::text(ctx.tr_fill(
+        "plugins.addprem.k49338600dc",
+        &[
+            (
+                "p0",
+                (if sudah_ada {
+                    "memperpanjang"
+                } else {
+                    "menambahkan"
+                }),
+            ),
+            ("p1", target_number),
+            ("p2", &durasi.label.to_string()),
+            ("p3", &expired_label.to_string()),
+        ],
+    ))
     .with_reaction("💎")
     .mutating(vec![
         Mutation::SetSetting {
@@ -265,24 +276,24 @@ fn hapus_premium(ctx: &Ctx, target_number: &str) -> Reply {
         .iter()
         .any(|v| akses_id(v).as_deref() == Some(target_number))
     {
-        return Reply::text(ctx.tr_fill("plugins.addprem.ke2f82a1e6e", &[("p0", &format!("{}", target_number))]));
+        return Reply::text(ctx.tr_fill("plugins.addprem.ke2f82a1e6e", &[("p0", target_number)]));
     }
     let next: Vec<Value> = daftar
         .into_iter()
         .filter(|v| akses_id(v).as_deref() != Some(target_number))
         .collect();
-    Reply::text(ctx.tr_fill("plugins.addprem.k3766e20132", &[("p0", &format!("{}", target_number))]))
-    .with_reaction("✅")
-    .mutating(vec![
-        Mutation::SetSetting {
-            key: "premiumUsers".into(),
-            value: serde_json::json!(next),
-        },
-        Mutation::SetUser {
-            jid: format!("{target_number}@s.whatsapp.net"),
-            data: serde_json::json!({ "isPremium": false }),
-        },
-    ])
+    Reply::text(ctx.tr_fill("plugins.addprem.k3766e20132", &[("p0", target_number)]))
+        .with_reaction("✅")
+        .mutating(vec![
+            Mutation::SetSetting {
+                key: "premiumUsers".into(),
+                value: serde_json::json!(next),
+            },
+            Mutation::SetUser {
+                jid: format!("{target_number}@s.whatsapp.net"),
+                data: serde_json::json!({ "isPremium": false }),
+            },
+        ])
 }
 
 /// Sumber daftar premium: `settings.premiumUsers` dengan fallback legacy.
@@ -319,7 +330,10 @@ fn daftar_premium(ctx: &Ctx) -> Reply {
         }
         txt.push('\n');
     }
-    txt.push_str(&ctx.tr_fill("plugins.addprem.k254fa91aa9", &[("p0", &format!("{}", daftar.len()))]));
+    txt.push_str(&ctx.tr_fill(
+        "plugins.addprem.k254fa91aa9",
+        &[("p0", &format!("{}", daftar.len()))],
+    ));
     Reply::Text {
         text: txt,
         mentions: mentions.into_iter().filter(|m| !m.is_empty()).collect(),

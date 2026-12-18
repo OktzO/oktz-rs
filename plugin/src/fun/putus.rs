@@ -47,7 +47,10 @@ pub fn putus(ctx: Ctx) -> Reply {
         .map(str::to_string);
 
     let Some(partner) = partner else {
-        return Reply::text(ctx.tr_fill("plugins.putus.k8a589e95d2", &[("p0", &format!("{}", NO_PARTNER)), ("p1", &format!("{}", ctx.prefix))]))
+        return Reply::text(ctx.tr_fill(
+            "plugins.putus.k8a589e95d2",
+            &[("p0", NO_PARTNER), ("p1", &ctx.prefix.to_string())],
+        ))
         .with_reaction("❌");
     };
 
@@ -56,7 +59,13 @@ pub fn putus(ctx: Ctx) -> Reply {
         mutations.push(clear_partner(&partner));
     }
 
-    let text = ctx.tr_fill("plugins.putus.k53fbc909f0", &[("p0", &format!("{}", jid_number(&ctx.sender))), ("p1", &format!("{}", jid_number(&partner)))]);
+    let text = ctx.tr_fill(
+        "plugins.putus.k53fbc909f0",
+        &[
+            ("p0", jid_number(&ctx.sender)),
+            ("p1", jid_number(&partner)),
+        ],
+    );
     Reply::Text {
         text,
         mentions: vec![ctx.sender.clone(), partner],

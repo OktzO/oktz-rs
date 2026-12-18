@@ -156,7 +156,10 @@ fn jadwal_line(existing: Option<&Value>) -> String {
 fn info(ctx: &Ctx) -> String {
     let existing = get_notif(ctx, SETTING_KEY);
     let mut out = ctx.tr("plugins.notifmakan.k6a6f546c94").to_string();
-    out.push_str(&ctx.tr_fill("plugins.notifmakan.kfbd8bfc2a1", &[("p0", &format!("{}", status_of(existing.as_ref())))]));
+    out.push_str(&ctx.tr_fill(
+        "plugins.notifmakan.kfbd8bfc2a1",
+        &[("p0", status_of(existing.as_ref()))],
+    ));
     out.push_str(&jadwal_line(existing.as_ref()));
     if let Some(menu) = existing
         .as_ref()
@@ -164,9 +167,17 @@ fn info(ctx: &Ctx) -> String {
         .filter(|v| crate::common::js_truthy_value(v))
         .and_then(Value::as_str)
     {
-        out.push_str(&ctx.tr_fill("plugins.notifmakan.kf33fef630d", &[("p0", &format!("{}", menu))]));
+        out.push_str(&ctx.tr_fill("plugins.notifmakan.kf33fef630d", &[("p0", menu)]));
     }
-    out.push_str(&ctx.tr_fill("plugins.notifmakan.k5d8938afca", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix)), ("p3", &format!("{}", ctx.prefix))]));
+    out.push_str(&ctx.tr_fill(
+        "plugins.notifmakan.k5d8938afca",
+        &[
+            ("p0", &ctx.prefix.to_string()),
+            ("p1", &ctx.prefix.to_string()),
+            ("p2", &ctx.prefix.to_string()),
+            ("p3", &ctx.prefix.to_string()),
+        ],
+    ));
     out
 }
 
@@ -208,7 +219,10 @@ pub fn notifmakan(ctx: Ctx) -> Reply {
             return Reply::text(ctx.tr("plugins.notifmakan.kd4c4ee3592").to_string());
         };
         entry["enabled"] = serde_json::json!(false);
-        return Reply::text(ctx.tr_fill("plugins.notifmakan.kfa9958b85f", &[("p0", &format!("{}", ctx.prefix))]))
+        return Reply::text(ctx.tr_fill(
+            "plugins.notifmakan.kfa9958b85f",
+            &[("p0", &ctx.prefix.to_string())],
+        ))
         .with_mutation(put_notif(
             &ctx,
             SETTING_KEY,
@@ -256,11 +270,17 @@ pub fn notifmakan(ctx: Ctx) -> Reply {
     }
 
     if sub.as_deref() == Some("edit") && existing.is_none() {
-        return Reply::text(ctx.tr_fill("plugins.notifmakan.kcea1233aba", &[("p0", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.notifmakan.kcea1233aba",
+            &[("p0", &ctx.prefix.to_string())],
+        ));
     }
 
     let Some(input) = jadwal_input else {
-        return Reply::text(ctx.tr_fill("plugins.notifmakan.k53047f8af3", &[("p0", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.notifmakan.k53047f8af3",
+            &[("p0", &ctx.prefix.to_string())],
+        ));
     };
 
     let jadwal = parse_jadwal(input);
@@ -299,7 +319,7 @@ pub fn notifmakan(ctx: Ctx) -> Reply {
         &menu,
     );
     if !is_edit {
-        reply.push_str(&*ctx.tr("plugins.notifmakan.k0d56234296"));
+        reply.push_str(&ctx.tr("plugins.notifmakan.k0d56234296"));
     }
 
     Reply::text(reply).with_mutation(set_notif_makan(

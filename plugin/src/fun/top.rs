@@ -56,7 +56,10 @@ pub(crate) fn build(
 pub fn top(ctx: Ctx) -> Reply {
     let kategori = ctx.args.join(" ").trim().to_string();
     if kategori.is_empty() {
-        return Reply::text(ctx.tr_fill("plugins.top.k6b3105a0ff", &[("p0", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.top.k6b3105a0ff",
+            &[("p0", &ctx.prefix.to_string())],
+        ));
     }
     let mut members = roster_jids(&ctx);
     match build(&mut members, &kategori) {

@@ -356,21 +356,30 @@ pub fn family100_answer(ctx: &Ctx) -> Option<Reply> {
             .cloned()
             .collect();
         let mut text = "Walahh pada nyerah nih ceritanya? 🥺🏳️\n\n".to_string();
-        text.push_str(&ctx.tr_fill("plugins.family100.k25761aa319", &[("p0", &format!("{}", answered.len())), ("p1", &format!("{}", jawaban.len()))]));
+        text.push_str(&ctx.tr_fill(
+            "plugins.family100.k25761aa319",
+            &[
+                ("p0", &format!("{}", answered.len())),
+                ("p1", &format!("{}", jawaban.len())),
+            ],
+        ));
         if !sisa.is_empty() {
-            text.push_str(&*ctx.tr("plugins.family100.k791cd18164"));
+            text.push_str(&ctx.tr("plugins.family100.k791cd18164"));
             for ans in &sisa {
                 text.push_str(&format!("• {ans}\n"));
             }
         }
-        text.push_str(&*ctx.tr("plugins.family100.k3ababbd2c9"));
+        text.push_str(&ctx.tr("plugins.family100.k3ababbd2c9"));
         return Some(Reply::text(text));
     }
 
     if answered.iter().any(|a| a == &user_answer) {
         if quoting {
             return Some(
-                Reply::text(ctx.tr_fill("plugins.family100.kd9c09a898e", &[("p0", &format!("{}", user_answer))]))
+                Reply::text(ctx.tr_fill(
+                    "plugins.family100.kd9c09a898e",
+                    &[("p0", &user_answer.to_string())],
+                ))
                 .with_reaction("⚠️"),
             );
         }
@@ -454,7 +463,14 @@ pub fn family100_answer(ctx: &Ctx) -> Option<Reply> {
                 .find(|(k, _)| k.eq_ignore_ascii_case(ans))
                 .map(|(_, v)| v.split('@').next().unwrap_or("?").to_string())
                 .unwrap_or_else(|| "?".to_string());
-            text.push_str(&ctx.tr_fill("plugins.family100.k55f0fd5d5b", &[("p0", &format!("{}", i + 1)), ("p1", &format!("{}", ans)), ("p2", &format!("{}", who))]));
+            text.push_str(&ctx.tr_fill(
+                "plugins.family100.k55f0fd5d5b",
+                &[
+                    ("p0", &format!("{}", i + 1)),
+                    ("p1", &ans.to_string()),
+                    ("p2", &who.to_string()),
+                ],
+            ));
         }
         text.push_str(
             "\n🎊 Selamat buat kalian semua yang udah ikutan mikir! Gacor banget otaknya! 🧠💯",
@@ -467,9 +483,19 @@ pub fn family100_answer(ctx: &Ctx) -> Option<Reply> {
     }
 
     let sisa = total - answered.len();
-    let mut text = ctx.tr_fill("plugins.family100.k1834644113", &[("p0", &format!("{}", crate::common::jid_number(&sender))), ("p1", &format!("{}", exp_reward)), ("p2", &format!("{}", koin_reward))]);
+    let mut text = ctx.tr_fill(
+        "plugins.family100.k1834644113",
+        &[
+            ("p0", crate::common::jid_number(&sender)),
+            ("p1", &format!("{}", exp_reward)),
+            ("p2", &format!("{}", koin_reward)),
+        ],
+    );
     text.push_str(&correct_card(&soal, &jawaban, &answered));
-    text.push_str(&ctx.tr_fill("plugins.family100.k1f5377ec0e", &[("p0", &format!("{}", sisa))]));
+    text.push_str(&ctx.tr_fill(
+        "plugins.family100.k1f5377ec0e",
+        &[("p0", &format!("{}", sisa))],
+    ));
     Some(
         Reply::Text {
             text,

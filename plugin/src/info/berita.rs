@@ -306,7 +306,10 @@ pub fn berita(ctx: Ctx) -> Reply {
         match find_source(&arg) {
             Some(s) => source_slug(s),
             None => {
-                return Reply::text(ctx.tr_fill("plugins.antara.k21629e458c", &[("p0", &format!("{}", ctx.prefix))]));
+                return Reply::text(ctx.tr_fill(
+                    "plugins.antara.k21629e458c",
+                    &[("p0", &ctx.prefix.to_string())],
+                ));
             }
         }
     } else {

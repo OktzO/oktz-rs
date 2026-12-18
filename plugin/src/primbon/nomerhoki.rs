@@ -83,11 +83,18 @@ fn render(r: &Value) -> Result<String, ()> {
 pub fn nomerhoki(ctx: Ctx) -> Reply {
     let nomor = only_digits(&ctx);
     if nomor.is_empty() {
-        return Reply::text(ctx.tr_fill("plugins.nomerhoki.k41c0abe055", &[("p0", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.nomerhoki.k41c0abe055",
+            &[("p0", &ctx.prefix.to_string())],
+        ));
     }
 
-    let url = ctx.tr_fill("plugins.nomerhoki.kc78c809174", &[("p0", &format!("{}", ENDPOINT)), ("p1", &format!("{}", nomor))]);
-    let gagal = Reply::text(ctx.tr("plugins.nomerhoki.ka215196c85").to_string()).with_reaction("❌");
+    let url = ctx.tr_fill(
+        "plugins.nomerhoki.kc78c809174",
+        &[("p0", ENDPOINT), ("p1", &nomor.to_string())],
+    );
+    let gagal =
+        Reply::text(ctx.tr("plugins.nomerhoki.ka215196c85").to_string()).with_reaction("❌");
     let Ok(resp) = ctx.http.get(&url) else {
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     };

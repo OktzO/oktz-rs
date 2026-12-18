@@ -154,7 +154,7 @@ pub fn dpsteai(ctx: Ctx) -> Reply {
         return Reply::sequence(vec![
             jam,
             Reply::None.with_reaction("❌"),
-            Reply::text(ctx.tr_fill("plugins.dpsteai.k206446125a", &[("p0", &format!("{}", alasan))])),
+            Reply::text(ctx.tr_fill("plugins.dpsteai.k206446125a", &[("p0", alasan)])),
         ]);
     }
 

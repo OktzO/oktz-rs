@@ -35,7 +35,13 @@ pub fn ngamen(ctx: Ctx) -> Reply {
     let mut rpg = rpg_map(&ctx);
     let stamina = coalesce(rpg_int(&rpg, "stamina"), 100);
     if stamina < STAMINA_COST {
-        return Reply::text(ctx.tr_fill("plugins.ngamen.kd0968719fe", &[("p0", &format!("{}", STAMINA_COST)), ("p1", &format!("{}", stamina))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.ngamen.kd0968719fe",
+            &[
+                ("p0", &format!("{}", STAMINA_COST)),
+                ("p1", &format!("{}", stamina)),
+            ],
+        ));
     }
     rpg.insert("stamina".into(), serde_json::json!(stamina - STAMINA_COST));
 
@@ -46,7 +52,15 @@ pub fn ngamen(ctx: Ctx) -> Reply {
     let old_exp = or_default(ctx.user_field("exp").and_then(Value::as_i64), 0);
     let new_exp = apply_exp(&mut rpg, old_exp, exp_gain);
 
-    Reply::text(ctx.tr_fill("plugins.ngamen.k54c1141e90", &[("p0", &format!("{}", loc_name)), ("p1", &format!("{}", thousands_id(earning as f64))), ("p2", &format!("{}", exp_gain)), ("p3", &format!("{}", STAMINA_COST))]))
+    Reply::text(ctx.tr_fill(
+        "plugins.ngamen.k54c1141e90",
+        &[
+            ("p0", loc_name),
+            ("p1", &thousands_id(earning as f64).to_string()),
+            ("p2", &format!("{}", exp_gain)),
+            ("p3", &format!("{}", STAMINA_COST)),
+        ],
+    ))
     .with_reaction("✅")
     .with_mutation(Mutation::SetUser {
         jid: ctx.sender.clone(),

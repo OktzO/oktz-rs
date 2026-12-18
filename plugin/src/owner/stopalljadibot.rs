@@ -31,9 +31,18 @@ pub fn stopalljadibot(ctx: Ctx) -> Reply {
         }
     }
 
-    let mut teks = ctx.tr_fill("plugins.stopalljadibot.kee67017811", &[("p0", &format!("{}", berhasil))]);
+    let mut teks = ctx.tr_fill(
+        "plugins.stopalljadibot.kee67017811",
+        &[("p0", &format!("{}", berhasil))],
+    );
     if !gagal.is_empty() {
-        teks.push_str(&ctx.tr_fill("plugins.stopalljadibot.k57ff21e819", &[("p0", &format!("{}", gagal.len())), ("p1", &format!("{}", gagal.join("; ")))]));
+        teks.push_str(&ctx.tr_fill(
+            "plugins.stopalljadibot.k57ff21e819",
+            &[
+                ("p0", &format!("{}", gagal.len())),
+                ("p1", &gagal.join("; ").to_string()),
+            ],
+        ));
     }
     Reply::text(teks)
 }

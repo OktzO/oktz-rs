@@ -173,9 +173,11 @@ pub fn jadwalbola(ctx: Ctx) -> Reply {
 
     match render(&filter_matches(all, &filter), &filter) {
         Ok(text) => Reply::text(text).with_reaction("✅"),
-        Err(RenderErr::NotFound) => {
-            Reply::text(ctx.tr_fill("plugins.jadwalbola.k4fb0bdb10c", &[("p0", &format!("{}", filter))])).with_reaction("❌")
-        }
+        Err(RenderErr::NotFound) => Reply::text(ctx.tr_fill(
+            "plugins.jadwalbola.k4fb0bdb10c",
+            &[("p0", &filter.to_string())],
+        ))
+        .with_reaction("❌"),
         Err(RenderErr::Throw) => error_branch(&ctx),
     }
 }

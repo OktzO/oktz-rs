@@ -102,7 +102,8 @@ pub fn robloxplayer(ctx: Ctx) -> Reply {
     );
 
     let Ok(res) = ctx.http.get(&url) else {
-        return Reply::text(ctx.tr("plugins.robloxplayer.k40ffa613a7").to_string()).with_reaction("❌");
+        return Reply::text(ctx.tr("plugins.robloxplayer.k40ffa613a7").to_string())
+            .with_reaction("❌");
     };
     let body = res.json().unwrap_or(Value::Null);
 

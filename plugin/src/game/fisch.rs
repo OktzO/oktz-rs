@@ -1581,7 +1581,7 @@ pub fn fisht(ctx: Ctx) -> Reply {
             } else {
                 "OFF"
             };
-        return Reply::text(ctx.tr_fill("plugins.fisht.k158aee843f", &[("p0", &format!("{}", status))]));
+        return Reply::text(ctx.tr_fill("plugins.fisht.k158aee843f", &[("p0", status)]));
     }
 
     if cmd != "fisht" && cmd != "fishit" {
@@ -1620,7 +1620,10 @@ pub fn fisht(ctx: Ctx) -> Reply {
             let last = f["lastFishTime"].as_f64().unwrap_or(0.0) as i64;
             if last != 0 && now - last < FC * 1000 {
                 let tunggu = (FC * 1000 - (now - last) + 999) / 1000;
-                return Reply::text(ctx.tr_fill("plugins.fisht.k192bfee57e", &[("p0", &format!("{}", tunggu))]));
+                return Reply::text(ctx.tr_fill(
+                    "plugins.fisht.k192bfee57e",
+                    &[("p0", &format!("{}", tunggu))],
+                ));
             }
             let rk = f["usedFishingRod"]
                 .as_str()
@@ -1654,7 +1657,14 @@ pub fn fisht(ctx: Ctx) -> Reply {
                 .find(|(k, ..)| *k == ik)
                 .map(|(_, n, _)| *n)
                 .unwrap_or(&ik);
-            let memancing = ctx.tr_fill("plugins.fisht.ked5ed47548", &[("p0", &format!("{}", nama_pulau)), ("p1", &format!("{}", rod["name"].as_str().unwrap_or(""))), ("p2", &format!("{:.1}", st_luck * 100.0))]);
+            let memancing = ctx.tr_fill(
+                "plugins.fisht.ked5ed47548",
+                &[
+                    ("p0", nama_pulau),
+                    ("p1", rod["name"].as_str().unwrap_or("")),
+                    ("p2", &format!("{:.1}", st_luck * 100.0)),
+                ],
+            );
             let mut txt = ctx.tr("plugins.fisht.k5530b48d04").to_string();
             for c in &catches {
                 txt.push_str(&format!(
@@ -1683,7 +1693,7 @@ pub fn fisht(ctx: Ctx) -> Reply {
             if streak >= 3 {
                 txt.push_str(&format!("\n_Streak: {streak}x_"));
             }
-            txt.push_str(&*ctx.tr("plugins.fisht.k284112c0ac"));
+            txt.push_str(&ctx.tr("plugins.fisht.k284112c0ac"));
             // versi awal: send("Memancing...") → setTimeout → send(hasil) — dua pesan.
             balasan_seq = Some(kirim(&ctx, &memancing));
             balasan = txt;
@@ -1752,16 +1762,25 @@ pub fn fisht(ctx: Ctx) -> Reply {
                 jumlah_tangkapan
             );
             if !nf.is_empty() {
-                txt.push_str(&ctx.tr_fill("plugins.fisht.k115a23ae02", &[("p0", &format!("{}", nf.join(", ")))]));
+                txt.push_str(&ctx.tr_fill(
+                    "plugins.fisht.k115a23ae02",
+                    &[("p0", &nf.join(", ").to_string())],
+                ));
             }
             if !nm.is_empty() {
-                txt.push_str(&ctx.tr_fill("plugins.fisht.kcf2c49351e", &[("p0", &format!("{}", nm.join(", ")))]));
+                txt.push_str(&ctx.tr_fill(
+                    "plugins.fisht.kcf2c49351e",
+                    &[("p0", &nm.join(", ").to_string())],
+                ));
             }
             if let Some(rlu) = rlu {
                 txt.push_str(&format!("\n\n{rlu}"));
             }
             if plu {
-                txt.push_str(&ctx.tr_fill("plugins.fisht.kf105098613", &[("p0", &format!("{}", f["level"]))]));
+                txt.push_str(&ctx.tr_fill(
+                    "plugins.fisht.kf105098613",
+                    &[("p0", &format!("{}", f["level"]))],
+                ));
             }
             balasan = txt;
         }
@@ -1802,8 +1821,59 @@ pub fn fisht(ctx: Ctx) -> Reply {
                 }
                 None => f["currentIsland"].as_str().unwrap_or(""),
             };
-            balasan = ctx.tr_fill("plugins.fisht.kb5363e9c04", &[("p0", &format!("{}", f["level"])), ("p1", &format!("{}", f["exp"])), ("p2", &format!("{}", f["expToNextLevel"])), ("p3", &format!("{}", format_money(money_of(&f)))), ("p4", &format!("{}", f["fishCaught"])), ("p5", &format!("{}", rod.map(|r| r["name"].as_str().unwrap_or("Basic"))
-                    .unwrap_or("Basic"))), ("p6", &format!("{}", rod.map(|r| r["level"].as_i64().unwrap_or(1)).unwrap_or(1))), ("p7", &format!("{}", pulau)), ("p8", &format!("{}", f["streak"].as_i64().unwrap_or(0))), ("p9", &format!("{}", f["prestige"].as_i64().unwrap_or(0))), ("p10", &format!("{}", f["prestigeTokens"].as_i64().unwrap_or(0))), ("p11", &format!("{}", f["gachaTickets"].as_i64().unwrap_or(0))), ("p12", &format!("{}", f["fishFound"].as_array().map_or(0, Vec::len))), ("p13", &format!("{}", f["mutationFound"].as_array().map_or(0, Vec::len))), ("p14", &format!("{}", f["luckUpgrade"].as_i64().unwrap_or(0))), ("p15", &format!("{}", f["speedUpgrade"].as_i64().unwrap_or(0))), ("p16", &format!("{}", f["sellUpgrade"].as_i64().unwrap_or(0)))]);
+            balasan = ctx.tr_fill(
+                "plugins.fisht.kb5363e9c04",
+                &[
+                    ("p0", &format!("{}", f["level"])),
+                    ("p1", &format!("{}", f["exp"])),
+                    ("p2", &format!("{}", f["expToNextLevel"])),
+                    ("p3", &format_money(money_of(&f)).to_string()),
+                    ("p4", &format!("{}", f["fishCaught"])),
+                    (
+                        "p5",
+                        rod.map(|r| r["name"].as_str().unwrap_or("Basic"))
+                            .unwrap_or("Basic"),
+                    ),
+                    (
+                        "p6",
+                        &format!(
+                            "{}",
+                            rod.map(|r| r["level"].as_i64().unwrap_or(1)).unwrap_or(1)
+                        ),
+                    ),
+                    ("p7", pulau),
+                    ("p8", &format!("{}", f["streak"].as_i64().unwrap_or(0))),
+                    ("p9", &format!("{}", f["prestige"].as_i64().unwrap_or(0))),
+                    (
+                        "p10",
+                        &format!("{}", f["prestigeTokens"].as_i64().unwrap_or(0)),
+                    ),
+                    (
+                        "p11",
+                        &format!("{}", f["gachaTickets"].as_i64().unwrap_or(0)),
+                    ),
+                    (
+                        "p12",
+                        &format!("{}", f["fishFound"].as_array().map_or(0, Vec::len)),
+                    ),
+                    (
+                        "p13",
+                        &format!("{}", f["mutationFound"].as_array().map_or(0, Vec::len)),
+                    ),
+                    (
+                        "p14",
+                        &format!("{}", f["luckUpgrade"].as_i64().unwrap_or(0)),
+                    ),
+                    (
+                        "p15",
+                        &format!("{}", f["speedUpgrade"].as_i64().unwrap_or(0)),
+                    ),
+                    (
+                        "p16",
+                        &format!("{}", f["sellUpgrade"].as_i64().unwrap_or(0)),
+                    ),
+                ],
+            );
         }
         // --- stats ----
         "stats" => {
@@ -1935,7 +2005,7 @@ pub fn fisht(ctx: Ctx) -> Reply {
                         .find(|(k, ..)| *k == tk)
                         .map(|(_, n, _)| *n)
                         .unwrap_or("");
-                    return Reply::text(ctx.tr_fill("plugins.fisht.ked64865d67", &[("p0", &format!("{}", nama))]));
+                    return Reply::text(ctx.tr_fill("plugins.fisht.ked64865d67", &[("p0", nama)]));
                 }
                 let req = TRAVEL.iter().find(|(rk, ..)| *rk == tk);
                 if let Some((_, money, fish)) = req
@@ -1966,7 +2036,10 @@ pub fn fisht(ctx: Ctx) -> Reply {
                     .find(|(k, ..)| *k == tk)
                     .map(|(_, n, l)| (*n, l.len()))
                     .unwrap_or(("", 0));
-                balasan = ctx.tr_fill("plugins.fisht.k49dba0873a", &[("p0", &format!("{}", nama)), ("p1", &format!("{}", jumlah_ikan))]);
+                balasan = ctx.tr_fill(
+                    "plugins.fisht.k49dba0873a",
+                    &[("p0", nama), ("p1", &format!("{}", jumlah_ikan))],
+                );
             }
         }
         // --- shop ----

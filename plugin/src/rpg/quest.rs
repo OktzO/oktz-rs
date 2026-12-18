@@ -83,7 +83,13 @@ pub fn quest(ctx: Ctx) -> Reply {
         };
         let progress = entry.get("progress").and_then(Value::as_i64).unwrap_or(0);
         if progress < target {
-            return Reply::text(ctx.tr_fill("plugins.quest.k04efd1029e", &[("p0", &format!("{}", progress)), ("p1", &format!("{}", target))]));
+            return Reply::text(ctx.tr_fill(
+                "plugins.quest.k04efd1029e",
+                &[
+                    ("p0", &format!("{}", progress)),
+                    ("p1", &format!("{}", target)),
+                ],
+            ));
         }
         if crate::common::js_truthy(entry.get("claimed")) {
             return Reply::text(ctx.tr("plugins.quest.k5ee6cee2be").to_string());
@@ -96,7 +102,14 @@ pub fn quest(ctx: Ctx) -> Reply {
         let koin = int_field(&ctx, "koin") + money;
         let old_exp = or_default(ctx.user_field("exp").and_then(Value::as_i64), 0);
 
-        return Reply::text(ctx.tr_fill("plugins.quest.k5130cff9dc", &[("p0", &format!("{}", name)), ("p1", &format!("{}", thousands_id(money as f64))), ("p2", &format!("{}", exp_reward))]))
+        return Reply::text(ctx.tr_fill(
+            "plugins.quest.k5130cff9dc",
+            &[
+                ("p0", name),
+                ("p1", &thousands_id(money as f64).to_string()),
+                ("p2", &format!("{}", exp_reward)),
+            ],
+        ))
         .with_mutation(Mutation::SetUser {
             jid: ctx.sender.clone(),
             data: serde_json::json!({
@@ -122,7 +135,15 @@ pub fn quest(ctx: Ctx) -> Reply {
             id.clone(),
             serde_json::json!({ "progress": 0, "claimed": false, "takenAt": now_ms() }),
         );
-        return Reply::text(ctx.tr_fill("plugins.quest.k0f9ee2d425", &[("p0", &format!("{}", name)), ("p1", &format!("{}", desc)), ("p2", &format!("{}", thousands_id(money as f64))), ("p3", &format!("{}", exp_reward))]))
+        return Reply::text(ctx.tr_fill(
+            "plugins.quest.k0f9ee2d425",
+            &[
+                ("p0", name),
+                ("p1", desc),
+                ("p2", &thousands_id(money as f64).to_string()),
+                ("p3", &format!("{}", exp_reward)),
+            ],
+        ))
         .with_mutation(Mutation::SetUser {
             jid: ctx.sender.clone(),
             data: serde_json::json!({ "quest": quests }),
@@ -141,10 +162,33 @@ pub fn quest(ctx: Ctx) -> Reply {
             Some(entry) if entry.get("progress").and_then(Value::as_i64).unwrap_or(0) >= target => {
                 "🎁 Siap Claim".to_string()
             }
-            Some(entry) => ctx.tr_fill("plugins.quest.k4425f466b0", &[("p0", &format!("{}", entry.get("progress").and_then(Value::as_i64).unwrap_or(0))), ("p1", &format!("{}", target))]),
+            Some(entry) => ctx.tr_fill(
+                "plugins.quest.k4425f466b0",
+                &[
+                    (
+                        "p0",
+                        &format!(
+                            "{}",
+                            entry.get("progress").and_then(Value::as_i64).unwrap_or(0)
+                        ),
+                    ),
+                    ("p1", &format!("{}", target)),
+                ],
+            ),
             None => "📜 Tersedia".to_string(),
         };
-        txt += &ctx.tr_fill("plugins.quest.kab0c0e6ebc", &[("p0", &format!("{}", name)), ("p1", &format!("{}", desc)), ("p2", &format!("{}", thousands_id(money as f64))), ("p3", &format!("{}", exp_reward)), ("p4", &format!("{}", status)), ("p5", &format!("{}", ctx.prefix)), ("p6", &format!("{}", id))]);
+        txt += &ctx.tr_fill(
+            "plugins.quest.kab0c0e6ebc",
+            &[
+                ("p0", name),
+                ("p1", desc),
+                ("p2", &thousands_id(money as f64).to_string()),
+                ("p3", &format!("{}", exp_reward)),
+                ("p4", &status.to_string()),
+                ("p5", &ctx.prefix.to_string()),
+                ("p6", id),
+            ],
+        );
     }
     txt += "> 💡 Kalau misi udah selesai, ketik: `.quest claim <id_misi>`";
 

@@ -90,7 +90,8 @@ pub fn swgcv2all(ctx: Ctx) -> Reply {
 
     let total = jumlah_grup(&ctx);
     if total == 0 {
-        return Reply::text(ctx.tr("plugins.swgcv2all.kaf3e17db5e").to_string()).with_reaction("❌");
+        return Reply::text(ctx.tr("plugins.swgcv2all.kaf3e17db5e").to_string())
+            .with_reaction("❌");
     }
 
     // `groupStatusMessageV2` tidak tersedia — semua grup dihitung gagal.
@@ -98,7 +99,10 @@ pub fn swgcv2all(ctx: Ctx) -> Reply {
     let gagal = total;
 
     Reply::sequence(vec![
-        Reply::text(ctx.tr_fill("plugins.swgcv2all.k358345e0a4", &[("p0", &format!("{}", total))]))
+        Reply::text(ctx.tr_fill(
+            "plugins.swgcv2all.k358345e0a4",
+            &[("p0", &format!("{}", total))],
+        ))
         .with_reaction("🕕"),
         Reply::text(ringkasan(total, sukses, gagal)).with_reaction("✅"),
     ])

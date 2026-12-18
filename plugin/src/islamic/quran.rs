@@ -262,7 +262,8 @@ pub fn quran(ctx: Ctx) -> Reply {
 
     if data.ayat.is_empty() {
         // `m.react("❌")`.
-        return Reply::text(ctx.tr_fill("plugins.quran.kca7045958a", &[("p0", &format!("{}", query))])).with_reaction("❌");
+        return Reply::text(ctx.tr_fill("plugins.quran.kca7045958a", &[("p0", query)]))
+            .with_reaction("❌");
     }
 
     let chunks = format_surah(&data);

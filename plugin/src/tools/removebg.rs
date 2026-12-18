@@ -47,7 +47,10 @@ pub fn removebg(ctx: Ctx) -> Reply {
     } else if ctx.quoted().is_some_and(|q| q.kind.is_image()) {
         ctx.download_quoted_media()
     } else {
-        return Reply::sequence(vec![jam(), Reply::text(ctx.tr("plugins.removebg.k3a50943935").to_string())]);
+        return Reply::sequence(vec![
+            jam(),
+            Reply::text(ctx.tr("plugins.removebg.k3a50943935").to_string()),
+        ]);
     };
 
     let Ok(buffer) = unduh else {

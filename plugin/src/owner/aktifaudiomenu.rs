@@ -15,11 +15,21 @@ pub(crate) fn current_enabled(ctx: &Ctx) -> bool {
 }
 
 pub(crate) fn status_text(ctx: &Ctx) -> String {
-    ctx.tr_fill("plugins.aktifaudiomenu.k9a24c211a0", &[("p0", &format!("{}", if current_enabled(ctx) {
-            "✅ Aktif"
-        } else {
-            "❌ Nonaktif"
-        })), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix))])
+    ctx.tr_fill(
+        "plugins.aktifaudiomenu.k9a24c211a0",
+        &[
+            (
+                "p0",
+                (if current_enabled(ctx) {
+                    "✅ Aktif"
+                } else {
+                    "❌ Nonaktif"
+                }),
+            ),
+            ("p1", &ctx.prefix.to_string()),
+            ("p2", &ctx.prefix.to_string()),
+        ],
+    )
 }
 
 #[plugin(

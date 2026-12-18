@@ -90,9 +90,25 @@ pub(crate) fn qty(ctx: &Ctx, key: &str) -> i64 {
 )]
 pub fn inventory(ctx: Ctx) -> Reply {
     let mut inv = ctx.tr("plugins.inventory.kf0bebcf8e5").to_string();
-    inv.push_str(&ctx.tr_fill("plugins.inventory.k8a9447ce26", &[("p0", &format!("{}", ctx.user_field("rpg.health")
+    inv.push_str(&ctx.tr_fill(
+        "plugins.inventory.k8a9447ce26",
+        &[
+            (
+                "p0",
+                &format!("{}", ctx.user_field("rpg.health")
             .and_then(Value::as_i64)
-            .unwrap_or(100))), ("p1", &format!("{}", thousands_id(int_field(&ctx, "koin") as f64))), ("p2", &format!("{}", thousands_id(int_field(&ctx, "exp") as f64)))]));
+            .unwrap_or(100)),
+            ),
+            (
+                "p1",
+                &thousands_id(int_field(&ctx, "koin") as f64).to_string(),
+            ),
+            (
+                "p2",
+                &thousands_id(int_field(&ctx, "exp") as f64).to_string(),
+            ),
+        ],
+    ));
 
     let mut has_item = false;
     for (cat_name, keys) in CATEGORIES {
@@ -114,10 +130,10 @@ pub fn inventory(ctx: Ctx) -> Reply {
     }
 
     if !has_item {
-        inv.push_str(&*ctx.tr("plugins.inventory.k6babf311cc"));
-        inv.push_str(&*ctx.tr("plugins.inventory.ke06eb3dbf3"));
+        inv.push_str(&ctx.tr("plugins.inventory.k6babf311cc"));
+        inv.push_str(&ctx.tr("plugins.inventory.ke06eb3dbf3"));
     } else {
-        inv.push_str(&*ctx.tr("plugins.inventory.k77995d1947"));
+        inv.push_str(&ctx.tr("plugins.inventory.k77995d1947"));
     }
 
     Reply::text(inv)

@@ -120,7 +120,8 @@ pub fn discordstalk(ctx: Ctx) -> Reply {
         .get("data")
         .filter(|v| status_ok && crate::common::js_truthy_value(v))
     else {
-        return Reply::text(ctx.tr_fill("plugins.discordstalk.k9a7734a0bc", &[("p0", &format!("{}", user_id))])).with_reaction("❌");
+        return Reply::text(ctx.tr_fill("plugins.discordstalk.k9a7734a0bc", &[("p0", user_id)]))
+            .with_reaction("❌");
     };
 
     let caption_text = caption(d);

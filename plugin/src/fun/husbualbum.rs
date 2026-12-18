@@ -13,7 +13,10 @@ use crate::common::{album_stats, render_album};
 const TITLE: &str = "ALBUM HUSBU & LUCK STATS";
 
 fn empty(ctx: &Ctx) -> String {
-    ctx.tr_fill("plugins.husbualbum.k1e392c46c7", &[("p0", &format!("{}", ctx.prefix))])
+    ctx.tr_fill(
+        "plugins.husbualbum.k1e392c46c7",
+        &[("p0", &ctx.prefix.to_string())],
+    )
 }
 
 pub(crate) fn reply_text(ctx: &Ctx) -> String {

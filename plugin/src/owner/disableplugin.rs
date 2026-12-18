@@ -47,11 +47,17 @@ pub fn disableplugin(ctx: Ctx) -> Reply {
     };
 
     let Some(found) = oktz_plugin_api::find(&plugin_name) else {
-        return Reply::text(ctx.tr_fill("plugins.disableplugin.k5a36d294da", &[("p0", &format!("{}", plugin_name))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.disableplugin.k5a36d294da",
+            &[("p0", &plugin_name.to_string())],
+        ));
     };
 
     if !found.meta.is_enabled {
-        return Reply::text(ctx.tr_fill("plugins.disableplugin.k256973ec36", &[("p0", &format!("{}", plugin_name))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.disableplugin.k256973ec36",
+            &[("p0", &plugin_name.to_string())],
+        ));
     }
 
     // `Keterbatasan:` registry statis — plugin tidak bisa dimatikan saat runtime.

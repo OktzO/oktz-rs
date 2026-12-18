@@ -115,7 +115,12 @@ pub fn r34vid(ctx: Ctx) -> Reply {
     }
     let res = match ctx.http.get(arg) {
         Ok(r) => r,
-        Err(e) => return galat(&ctx, &ctx.tr_fill("plugins.r34vid.k92b3b56847", &[("p0", &format!("{:?}", e))])),
+        Err(e) => {
+            return galat(
+                &ctx,
+                &ctx.tr_fill("plugins.r34vid.k92b3b56847", &[("p0", &format!("{:?}", e))]),
+            );
+        }
     };
     if res.status != 200 {
         return galat(&ctx, &format!("HTTP {}", res.status));

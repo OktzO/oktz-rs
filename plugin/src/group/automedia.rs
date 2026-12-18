@@ -19,7 +19,14 @@ pub(crate) fn status_text(current: bool) -> &'static str {
 }
 
 pub(crate) fn status(ctx: &Ctx) -> String {
-    ctx.tr_fill("plugins.automedia.kd10860881b", &[("p0", &format!("{}", status_text(enabled(ctx)))), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix))])
+    ctx.tr_fill(
+        "plugins.automedia.kd10860881b",
+        &[
+            ("p0", status_text(enabled(ctx))),
+            ("p1", &ctx.prefix.to_string()),
+            ("p2", &ctx.prefix.to_string()),
+        ],
+    )
 }
 
 #[plugin(
@@ -41,7 +48,9 @@ pub fn automedia(ctx: Ctx) -> Reply {
 
     match arg.as_deref() {
         None => Reply::text(status(&ctx)),
-        Some("on" | "1" | "aktif") if current => Reply::text(ctx.tr("plugins.automedia.k34869aad5b").to_string()),
+        Some("on" | "1" | "aktif") if current => {
+            Reply::text(ctx.tr("plugins.automedia.k34869aad5b").to_string())
+        }
         Some("on" | "1" | "aktif") => Reply::text(
             "🎬 *ᴀᴜᴛᴏᴍᴇᴅɪᴀ*\n\n> ✅ Berhasil diaktifkan!\n\
                  > Sticker akan otomatis jadi gambar/video",
@@ -60,7 +69,10 @@ pub fn automedia(ctx: Ctx) -> Reply {
             jid: ctx.chat.clone(),
             data: serde_json::json!({ "automedia": false }),
         }),
-        _ => Reply::text(ctx.tr_fill("plugins.automedia.kf85e1fdbdd", &[("p0", &format!("{}", ctx.prefix))])),
+        _ => Reply::text(ctx.tr_fill(
+            "plugins.automedia.kf85e1fdbdd",
+            &[("p0", &ctx.prefix.to_string())],
+        )),
     }
 }
 

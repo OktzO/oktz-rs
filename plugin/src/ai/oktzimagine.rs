@@ -37,7 +37,10 @@ fn seed_acak() -> u64 {
 pub fn oktzimagine(ctx: Ctx) -> Reply {
     let prompt = ctx.args.join(" ");
     if prompt.trim().is_empty() {
-        return Reply::text(ctx.tr_fill("plugins.oktzimagine.k5dcaadd4e5", &[("p0", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.oktzimagine.k5dcaadd4e5",
+            &[("p0", &ctx.prefix.to_string())],
+        ));
     }
 
     match gambar(ctx.http.as_ref(), &prompt, 768, 768, seed_acak()) {
@@ -47,7 +50,11 @@ pub fn oktzimagine(ctx: Ctx) -> Reply {
                 .with_reaction("✅")
         }
         Err(e) if e.message.to_ascii_lowercase().contains("free limit") => {
-            Reply::text(ctx.tr_fill("plugins.oktzimagine.k2a041fecf6", &[("p0", &format!("{}", e.message))])).with_reaction("❌")
+            Reply::text(ctx.tr_fill(
+                "plugins.oktzimagine.k2a041fecf6",
+                &[("p0", &e.message.to_string())],
+            ))
+            .with_reaction("❌")
         }
         Err(_) => Reply::text(GAGAL).with_reaction("❌"),
     }

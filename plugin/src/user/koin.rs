@@ -45,15 +45,21 @@ pub(crate) fn render(ctx: &Ctx, target: &crate::common::UserTarget) -> String {
     let koin_display = format_koin(int_field(ctx, "koin"));
 
     let mut text = ctx.tr("plugins.koin.k490c3350ec").to_string();
-    text.push_str(&ctx.tr_fill("plugins.koin.ka06b8640b2", &[("p0", &format!("{}", target.name))]));
-    text.push_str(&ctx.tr_fill("plugins.koin.k1859c21a3e", &[("p0", &format!("{}", koin_display))]));
-    text.push_str(&ctx.tr_fill("plugins.koin.kbc62c9f7ac", &[("p0", &format!("{}", status_of(ctx)))]));
+    text.push_str(&ctx.tr_fill(
+        "plugins.koin.ka06b8640b2",
+        &[("p0", &target.name.to_string())],
+    ));
+    text.push_str(&ctx.tr_fill(
+        "plugins.koin.k1859c21a3e",
+        &[("p0", &koin_display.to_string())],
+    ));
+    text.push_str(&ctx.tr_fill("plugins.koin.kbc62c9f7ac", &[("p0", status_of(ctx))]));
 
     if is_self {
-        text.push_str(&*ctx.tr("plugins.koin.k18eca4b304"));
-        text.push_str(&*ctx.tr("plugins.koin.k38194fa504"));
-        text.push_str(&*ctx.tr("plugins.koin.k35b3d36c0e"));
-        text.push_str(&*ctx.tr("plugins.koin.ka0a73e1e13"));
+        text.push_str(&ctx.tr("plugins.koin.k18eca4b304"));
+        text.push_str(&ctx.tr("plugins.koin.k38194fa504"));
+        text.push_str(&ctx.tr("plugins.koin.k35b3d36c0e"));
+        text.push_str(&ctx.tr("plugins.koin.ka0a73e1e13"));
     }
     text
 }

@@ -85,11 +85,20 @@ pub fn addlist(ctx: Ctx) -> Reply {
     let n = lists.len();
 
     let mut reply = ctx.tr("plugins.addlist.k5f6049a4a0").to_string();
-    reply.push_str(&ctx.tr_fill("plugins.addlist.kb33ebfc756", &[("p0", &format!("{}", name))]));
-    reply.push_str(&*ctx.tr("plugins.addlist.k8f974458f3"));
-    reply.push_str(&ctx.tr_fill("plugins.addlist.k212ac5baa2", &[("p0", &format!("{}", content))]));
-    reply.push_str(&ctx.tr_fill("plugins.addlist.k53f3198d20", &[("p0", &format!("{}", ctx.prefix))]));
-    reply.push_str(&ctx.tr_fill("plugins.addlist.k023e5b0a7c", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", n))]));
+    reply.push_str(&ctx.tr_fill("plugins.addlist.kb33ebfc756", &[("p0", name)]));
+    reply.push_str(&ctx.tr("plugins.addlist.k8f974458f3"));
+    reply.push_str(&ctx.tr_fill(
+        "plugins.addlist.k212ac5baa2",
+        &[("p0", &content.to_string())],
+    ));
+    reply.push_str(&ctx.tr_fill(
+        "plugins.addlist.k53f3198d20",
+        &[("p0", &ctx.prefix.to_string())],
+    ));
+    reply.push_str(&ctx.tr_fill(
+        "plugins.addlist.k023e5b0a7c",
+        &[("p0", &ctx.prefix.to_string()), ("p1", &format!("{}", n))],
+    ));
 
     Reply::text(reply).with_mutation(Mutation::SetSetting {
         key: "storeLists".into(),

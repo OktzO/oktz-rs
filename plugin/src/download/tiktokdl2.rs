@@ -184,7 +184,10 @@ pub fn tiktokdl2(ctx: Ctx) -> Reply {
     // `Sequence` (pipeline melewati varian `Reaction`).
     let foto = unduhan_foto(&hasil);
     if !foto.is_empty() {
-        let mut balasan = vec![Reply::text(ctx.tr_fill("plugins.tiktok2.k8eb9abf30c", &[("p0", &format!("{}", foto.len()))]))];
+        let mut balasan = vec![Reply::text(ctx.tr_fill(
+            "plugins.tiktok2.k8eb9abf30c",
+            &[("p0", &format!("{}", foto.len()))],
+        ))];
         for (i, slide) in foto.iter().enumerate() {
             // `if (!imgUrl) continue`: slide tanpa URL
             // dilewati, bukan dikirim sebagai `MediaSource::url("")` yang pasti

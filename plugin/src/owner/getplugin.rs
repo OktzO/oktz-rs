@@ -241,7 +241,9 @@ fn kirim_dokumen(ctx: &Ctx, kategori: &str, berkas: &str, jalur: &str) -> Reply 
     let byte = match ctx.berkas().baca(jalur) {
         Ok(b) => b,
         Err(e) => {
-            return Reply::text(ctx.tr_fill("plugins.getplugin.kccf3fb2c1f", &[("p0", &format!("{}", e))]));
+            return Reply::text(
+                ctx.tr_fill("plugins.getplugin.kccf3fb2c1f", &[("p0", &e.to_string())]),
+            );
         }
     };
     Reply::document(

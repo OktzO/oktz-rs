@@ -70,7 +70,13 @@ fn shown(ctx: &Ctx, field: &str) -> String {
 }
 
 fn status(ctx: &Ctx) -> String {
-    ctx.tr_fill("plugins.jadwalgroup.k5a39f8e7da", &[("p0", &format!("{}", shown(ctx, "scheduleOpen"))), ("p1", &format!("{}", shown(ctx, "scheduleClose")))])
+    ctx.tr_fill(
+        "plugins.jadwalgroup.k5a39f8e7da",
+        &[
+            ("p0", &shown(ctx, "scheduleOpen").to_string()),
+            ("p1", &shown(ctx, "scheduleClose").to_string()),
+        ],
+    )
 }
 
 /// `time` dari `m.args`: `06: 00` digabung, sisanya `args.slice(1).join('')`.
@@ -141,7 +147,16 @@ pub fn jadwalgroup(ctx: Ctx) -> Reply {
         ("scheduleClose", "TUTUP", "🔒", "ditutup")
     };
 
-    Reply::text(ctx.tr_fill("plugins.jadwalgroup.ka54a1f1618", &[("p0", &format!("{}", emoji)), ("p1", &format!("{}", action_text)), ("p2", &format!("{}", formatted)), ("p3", &format!("{}", verb)), ("p4", &format!("{}", formatted))]))
+    Reply::text(ctx.tr_fill(
+        "plugins.jadwalgroup.ka54a1f1618",
+        &[
+            ("p0", emoji),
+            ("p1", action_text),
+            ("p2", &formatted.to_string()),
+            ("p3", verb),
+            ("p4", &formatted.to_string()),
+        ],
+    ))
     .with_mutation(Mutation::SetGroup {
         jid: ctx.chat.clone(),
         data: serde_json::json!({ field: formatted }),

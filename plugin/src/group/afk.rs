@@ -47,7 +47,13 @@ pub fn afk(ctx: Ctx) -> Reply {
     let record = serde_json::json!({ "reason": reason, "since": crate::common::now_ms() });
 
     let reply = Reply::Text {
-        text: ctx.tr_fill("plugins.afk.k19b757f432", &[("p0", &format!("{}", crate::common::jid_number(&ctx.sender))), ("p1", &format!("{}", reason))]),
+        text: ctx.tr_fill(
+            "plugins.afk.k19b757f432",
+            &[
+                ("p0", crate::common::jid_number(&ctx.sender)),
+                ("p1", &reason.to_string()),
+            ],
+        ),
         mentions: vec![ctx.sender.clone()],
     };
 
@@ -119,7 +125,13 @@ pub fn afk_answer(ctx: &Ctx) -> Option<Reply> {
             data: serde_json::json!({ "afk": null }),
         });
         urutan.push(Reply::Text {
-            text: ctx.tr_fill("plugins.afk.kf1d6046b18", &[("p0", &format!("{}", crate::common::jid_number(&ctx.sender))), ("p1", &format!("{}", durasi))]),
+            text: ctx.tr_fill(
+                "plugins.afk.kf1d6046b18",
+                &[
+                    ("p0", crate::common::jid_number(&ctx.sender)),
+                    ("p1", &durasi.to_string()),
+                ],
+            ),
             mentions: vec![ctx.sender.clone()],
         });
     }
@@ -150,7 +162,14 @@ pub fn afk_answer(ctx: &Ctx) -> Option<Reply> {
                 .and_then(Value::as_str)
                 .unwrap_or(NO_REASON);
             urutan.push(Reply::Text {
-                text: ctx.tr_fill("plugins.afk.k1db0f39a74", &[("p0", &format!("{}", crate::common::jid_number(jid))), ("p1", &format!("{}", alasan)), ("p2", &format!("{}", durasi))]),
+                text: ctx.tr_fill(
+                    "plugins.afk.k1db0f39a74",
+                    &[
+                        ("p0", crate::common::jid_number(jid)),
+                        ("p1", alasan),
+                        ("p2", &durasi.to_string()),
+                    ],
+                ),
                 mentions: vec![jid.clone()],
             });
         }

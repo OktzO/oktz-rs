@@ -390,7 +390,11 @@ pub fn pddikti(ctx: Ctx) -> Reply {
     // `pddikti()` menolak query kosong dan query < 3 karakter SEBELUM memanggil
     // API, jadi keduanya tidak melewati jaringan.
     if query.chars().count() < 3 {
-        return Reply::text(ctx.tr_fill("plugins.pddikti.k64cf4e3ad0", &[("p0", &format!("{}", QUERY_TERLALU_PENDEK))])).with_reaction("❌");
+        return Reply::text(ctx.tr_fill(
+            "plugins.pddikti.k64cf4e3ad0",
+            &[("p0", QUERY_TERLALU_PENDEK)],
+        ))
+        .with_reaction("❌");
     }
     let Some(path) = path_for(&mode, &query) else {
         return Reply::text(format!("❌ {}", unknown_mode(&mode))).with_reaction("❌");

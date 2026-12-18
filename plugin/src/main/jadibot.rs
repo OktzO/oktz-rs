@@ -85,16 +85,21 @@ pub fn jadibot(ctx: Ctx) -> Reply {
         Ok(kode) => {
             let jid = format!("{number}@s.whatsapp.net");
             match ctx.sock().kirim_ke(&jid, &instruksi(&kode)) {
-                Ok(()) => Reply::interactive(ctx.tr_fill("plugins.jadibot.msg_1", &[("p0", &format!("{}", number))]))
+                Ok(()) => Reply::interactive(
+                    ctx.tr_fill("plugins.jadibot.msg_1", &[("p0", &number.to_string())]),
+                )
                 .with_button_card(InteractiveButton::quick_reply(
                     "Batalkan",
                     format!("{}bataljadibot {number}", ctx.prefix),
                 )),
-                Err(e) => Reply::interactive(ctx.tr_fill("plugins.jadibot.msg_2", &[("p0", &format!("{}", number)), ("p1", &format!("{}", e))]))
-                    .with_button_card(InteractiveButton::quick_reply(
-                        "Batalkan",
-                        format!("{}bataljadibot {number}", ctx.prefix),
-                    )),
+                Err(e) => Reply::interactive(ctx.tr_fill(
+                    "plugins.jadibot.msg_2",
+                    &[("p0", &number.to_string()), ("p1", &format!("{}", e))],
+                ))
+                .with_button_card(InteractiveButton::quick_reply(
+                    "Batalkan",
+                    format!("{}bataljadibot {number}", ctx.prefix),
+                )),
             }
         }
     }

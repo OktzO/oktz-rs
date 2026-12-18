@@ -75,9 +75,9 @@ pub fn mutechat(ctx: Ctx) -> Reply {
 
     let target = target_jid.split('@').next().unwrap_or(&target_jid);
     if mute {
-        Reply::text(ctx.tr_fill("plugins.mutechat.k4723a4a30f", &[("p0", &format!("{}", target))]))
+        Reply::text(ctx.tr_fill("plugins.mutechat.k4723a4a30f", &[("p0", target)]))
     } else {
-        Reply::text(ctx.tr_fill("plugins.mutechat.k04386b2324", &[("p0", &format!("{}", target))]))
+        Reply::text(ctx.tr_fill("plugins.mutechat.k04386b2324", &[("p0", target)]))
     }
 }
 

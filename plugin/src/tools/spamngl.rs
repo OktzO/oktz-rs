@@ -72,7 +72,10 @@ pub fn spamngl(ctx: Ctx) -> Reply {
         ));
     }
 
-    Reply::text(ctx.tr_fill("plugins.spamngl.k9c7fe80aad", &[("p0", &format!("{}", link)), ("p1", &format!("{}", kata)), ("p2", &format!("{}", jumlah))]))
+    Reply::text(ctx.tr_fill(
+        "plugins.spamngl.k9c7fe80aad",
+        &[("p0", link), ("p1", kata), ("p2", &format!("{}", jumlah))],
+    ))
 }
 
 #[cfg(test)]

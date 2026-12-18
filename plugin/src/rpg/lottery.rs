@@ -116,7 +116,15 @@ pub fn lottery(ctx: Ctx) -> Reply {
     let koin = int_field(&ctx, "koin");
 
     if koin < total_cost {
-        return Reply::text(ctx.tr_fill("plugins.lottery.ke96e7cbbe5", &[("p0", &format!("{}", thousands_en(GACHA_COST))), ("p1", &format!("{}", thousands_en(total_cost))), ("p2", &format!("{}", pulls)), ("p3", &format!("{}", thousands_en(koin)))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.lottery.ke96e7cbbe5",
+            &[
+                ("p0", &thousands_en(GACHA_COST).to_string()),
+                ("p1", &thousands_en(total_cost).to_string()),
+                ("p2", &format!("{}", pulls)),
+                ("p3", &thousands_en(koin).to_string()),
+            ],
+        ));
     }
 
     let mut inv = inventory_map(&ctx);
@@ -169,7 +177,10 @@ pub fn lottery(ctx: Ctx) -> Reply {
             has_legendary = true;
         }
     }
-    txt += &ctx.tr_fill("plugins.lottery.kb3c07a79eb", &[("p0", &format!("{}", total_exp))]);
+    txt += &ctx.tr_fill(
+        "plugins.lottery.kb3c07a79eb",
+        &[("p0", &format!("{}", total_exp))],
+    );
     txt += if has_legendary {
         "\n🌟🌟 *WOOOYYY!!! LU DAPET ITEM LEGENDARY!! HOKI SEUMUR HIDUP KEPAKE!!* 🌟🌟"
     } else if has_rare {

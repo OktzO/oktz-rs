@@ -77,7 +77,7 @@ fn parse_surah_items(html: &str) -> Vec<SurahItem> {
 /// Ekstrak nomor dari teks `h5` (format "1. Al Fatihah").
 fn parse_no(html: &str) -> u32 {
     let h5 = tag_text(html, "h5").unwrap_or_default();
-    let titik = h5.find('.').map_or(h5.len(), |p| p);
+    let titik = h5.find('.').unwrap_or(h5.len());
     let nomor = h5[..titik].trim();
     nomor.parse::<u32>().unwrap_or(0)
 }
@@ -163,7 +163,8 @@ pub fn murrotal(ctx: Ctx) -> Reply {
 
     let Some(s) = found.filter(|v| !v.audio.is_empty()) else {
         // `m.react("❌")`.
-        return Reply::text(ctx.tr_fill("plugins.murrotal.kca7045958a", &[("p0", &format!("{}", query))])).with_reaction("❌");
+        return Reply::text(ctx.tr_fill("plugins.murrotal.kca7045958a", &[("p0", query)]))
+            .with_reaction("❌");
     };
 
     Reply::audio(MediaSource::url(s.audio.clone())).with_reaction("✅")

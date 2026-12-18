@@ -102,8 +102,7 @@ pub fn hdvid(ctx: Ctx) -> Reply {
     };
 
     if buffer.is_empty() {
-        return Reply::text(ctx.tr("plugins.hdvid.kc01d48b7d7").to_string())
-            .with_reaction("❌");
+        return Reply::text(ctx.tr("plugins.hdvid.kc01d48b7d7").to_string()).with_reaction("❌");
     }
 
     if buffer.len() as u64 > MAX_SIZE {
@@ -135,7 +134,9 @@ pub fn hdvid(ctx: Ctx) -> Reply {
     let result = match ffmpeg::jalankan_dengan_masukan(&argumen, &buffer) {
         Ok(b) => b,
         Err(e) => {
-            return Reply::text(ctx.tr_fill("plugins.hdvid.kd4543bad96", &[("p0", &format!("{}", e))]))
+            return Reply::text(
+                ctx.tr_fill("plugins.hdvid.kd4543bad96", &[("p0", &e.to_string())]),
+            )
             .with_reaction("❌");
         }
     };

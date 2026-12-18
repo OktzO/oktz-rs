@@ -66,9 +66,8 @@ pub fn anime_gen(ctx: Ctx) -> Reply {
     let url = url(&prompt, &ctx.config().api_keys.neoxr);
     // `f()` mengembalikan `null` untuk status >= 400 maupun error jaringan,
     // jadi `ctx.http.get(..).ok().and_then(|r| r.json())` meniru keduanya.
-    let fail = || {
-        Reply::text(ctx.tr("plugins.anime-gen.kf443a8c668").to_string()).with_reaction("❌")
-    };
+    let fail =
+        || Reply::text(ctx.tr("plugins.anime-gen.kf443a8c668").to_string()).with_reaction("❌");
     let Some(data) = ctx.http.get(&url).ok().and_then(|r| r.json()) else {
         return fail();
     };

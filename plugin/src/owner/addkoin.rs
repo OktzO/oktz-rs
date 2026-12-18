@@ -94,13 +94,22 @@ pub fn addkoin(ctx: Ctx) -> Reply {
 
     if stored_koin(&ctx) == -1 {
         return Reply::Text {
-            text: ctx.tr_fill("plugins.addkoin.kddf6ab6967", &[("p0", &format!("{}", jid_number(&target)))]),
+            text: ctx.tr_fill(
+                "plugins.addkoin.kddf6ab6967",
+                &[("p0", jid_number(&target))],
+            ),
             mentions: vec![target],
         };
     }
 
     let new_koin = (stored_koin(&ctx) + amount).clamp(0, MAX_KOIN);
-    Reply::text(ctx.tr_fill("plugins.addkoin.k7676272fb3", &[("p0", &format!("{}", jid_number(&target))), ("p1", &format!("{}", format_koin(amount)))]))
+    Reply::text(ctx.tr_fill(
+        "plugins.addkoin.k7676272fb3",
+        &[
+            ("p0", jid_number(&target)),
+            ("p1", &format_koin(amount).to_string()),
+        ],
+    ))
     .with_reaction("✅")
     .with_mutation(Mutation::SetUser {
         jid: target,

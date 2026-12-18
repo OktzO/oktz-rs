@@ -132,19 +132,29 @@ pub fn treasure(ctx: Ctx) -> Reply {
         } else {
             txt += "Wah peti kamu ada banyak nih! Mau buka yang mana kak?\n\n";
             for (k, name, ..) in owned {
-                txt += &ctx.tr_fill("plugins.treasure.k071f299a66", &[("p0", &format!("{}", name)), ("p1", &format!("{}", qty(k))), ("p2", &format!("{}", ctx.prefix)), ("p3", &format!("{}", k))]);
+                txt += &ctx.tr_fill(
+                    "plugins.treasure.k071f299a66",
+                    &[
+                        ("p0", name),
+                        ("p1", &format!("{}", qty(k))),
+                        ("p2", &ctx.prefix.to_string()),
+                        ("p3", k),
+                    ],
+                );
             }
         }
         return Reply::text(txt);
     };
 
     let Some(&(_, name, min_gold, max_gold, min_exp, max_exp, rarity)) = find_chest(&key) else {
-        return Reply::text(ctx.tr_fill("plugins.treasure.k39f231ce38", &[("p0", &format!("{}", key))]));
+        return Reply::text(
+            ctx.tr_fill("plugins.treasure.k39f231ce38", &[("p0", &key.to_string())]),
+        );
     };
 
     let have = qty(&key);
     if have < 1 {
-        return Reply::text(ctx.tr_fill("plugins.treasure.k9058de5290", &[("p0", &format!("{}", name))]));
+        return Reply::text(ctx.tr_fill("plugins.treasure.k9058de5290", &[("p0", name)]));
     }
 
     let left = have - 1;
@@ -176,7 +186,14 @@ pub fn treasure(ctx: Ctx) -> Reply {
     let old_exp = or_default(ctx.user_field("exp").and_then(Value::as_i64), 0);
     let new_exp = apply_exp(&mut rpg, old_exp, exp_reward);
 
-    let mut txt = ctx.tr_fill("plugins.treasure.kd185ba4a11", &[("p0", &format!("{}", name)), ("p1", &format!("{}", thousands_en(gold))), ("p2", &format!("{}", exp_reward))]);
+    let mut txt = ctx.tr_fill(
+        "plugins.treasure.kd185ba4a11",
+        &[
+            ("p0", name),
+            ("p1", &thousands_en(gold).to_string()),
+            ("p2", &format!("{}", exp_reward)),
+        ],
+    );
     if dropped.is_empty() {
         txt += "🎒 *Loot Tambahan:* _Aduh sayang banget nggak dapet item tambahan..._\n";
     } else {

@@ -79,7 +79,10 @@ pub(crate) fn status(ctx: &Ctx) -> String {
          \x20\x20*onlycommand* — silent command, chat bebas\n\n\
          _Admin & owner tidak terpengaruh_",
         if enabled {
-            ctx.tr_fill("plugins.slowmode.kfa44ed66bc", &[("p0", &format!("{}", delay))])
+            ctx.tr_fill(
+                "plugins.slowmode.kfa44ed66bc",
+                &[("p0", &delay.to_string())],
+            )
         } else {
             "❌ OFF".to_string()
         },
@@ -109,10 +112,12 @@ pub fn slowmode(ctx: Ctx) -> Reply {
     }
 
     if sub == Some("off") {
-        return Reply::text(ctx.tr("plugins.slowmode.kbce592d988").to_string()).with_mutation(Mutation::SetGroup {
-            jid: ctx.chat.clone(),
-            data: serde_json::json!({ "slowmode": { "enabled": false } }),
-        });
+        return Reply::text(ctx.tr("plugins.slowmode.kbce592d988").to_string()).with_mutation(
+            Mutation::SetGroup {
+                jid: ctx.chat.clone(),
+                data: serde_json::json!({ "slowmode": { "enabled": false } }),
+            },
+        );
     }
 
     let mut mode = "all";
@@ -154,7 +159,15 @@ pub fn slowmode(ctx: Ctx) -> Reply {
     let label = preset_label(delay)
         .map(|p| format!(" ({p})"))
         .unwrap_or_default();
-    Reply::text(ctx.tr_fill("plugins.slowmode.k997ae3880a", &[("p0", &format!("{}", delay)), ("p1", &format!("{}", label)), ("p2", &format!("{}", mode)), ("p3", &format!("{}", mode_desc(mode)))]))
+    Reply::text(ctx.tr_fill(
+        "plugins.slowmode.k997ae3880a",
+        &[
+            ("p0", &format!("{}", delay)),
+            ("p1", &label.to_string()),
+            ("p2", mode),
+            ("p3", mode_desc(mode)),
+        ],
+    ))
     .with_mutation(Mutation::SetGroup {
         jid: ctx.chat.clone(),
         data: serde_json::json!({

@@ -219,13 +219,20 @@ pub fn text2img2(ctx: Ctx) -> Reply {
     match txt2img2(&*ctx.http, &text) {
         Ok(url) => Reply::image(
             MediaSource::url(url),
-            ctx.tr_fill("plugins.text2img4.k8d20f221e0", &[("p0", &format!("{}", text))]),
+            ctx.tr_fill(
+                "plugins.text2img4.k8d20f221e0",
+                &[("p0", &text.to_string())],
+            ),
         )
         .with_reaction("✅"),
         // `catch` (kalimat tetap "Gagal generate gambar,
         // coba lagi nanti") hanya menutup `sock.sendMedia`. Media di sini cuma
         // URL dan diunggah pipeline, jadi cabang itu tidak ditulis.
-        Err(error) => Reply::text(ctx.tr_fill("plugins.text2img4.kb01276f772", &[("p0", &format!("{}", error))])).with_reaction("☢"),
+        Err(error) => Reply::text(ctx.tr_fill(
+            "plugins.text2img4.kb01276f772",
+            &[("p0", &error.to_string())],
+        ))
+        .with_reaction("☢"),
     }
 }
 

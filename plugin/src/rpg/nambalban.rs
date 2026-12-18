@@ -27,7 +27,13 @@ pub fn nambalban(ctx: Ctx) -> Reply {
     let mut rpg = rpg_map(&ctx);
     let stamina = coalesce(rpg_int(&rpg, "stamina"), 100);
     if stamina < STAMINA_COST {
-        return Reply::text(ctx.tr_fill("plugins.nambalban.k500fe4e8f8", &[("p0", &format!("{}", STAMINA_COST)), ("p1", &format!("{}", stamina))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.nambalban.k500fe4e8f8",
+            &[
+                ("p0", &format!("{}", STAMINA_COST)),
+                ("p1", &format!("{}", stamina)),
+            ],
+        ));
     }
     rpg.insert("stamina".into(), serde_json::json!(stamina - STAMINA_COST));
 
@@ -41,7 +47,13 @@ pub fn nambalban(ctx: Ctx) -> Reply {
             "health".into(),
             serde_json::json!((health - health_loss).max(0)),
         );
-        return Reply::text(ctx.tr_fill("plugins.nambalban.kc63027d1fa", &[("p0", &format!("{}", health_loss)), ("p1", &format!("{}", STAMINA_COST))]))
+        return Reply::text(ctx.tr_fill(
+            "plugins.nambalban.kc63027d1fa",
+            &[
+                ("p0", &format!("{}", health_loss)),
+                ("p1", &format!("{}", STAMINA_COST)),
+            ],
+        ))
         .with_reaction("💥")
         .with_mutation(Mutation::SetUser {
             jid: ctx.sender.clone(),
@@ -53,7 +65,14 @@ pub fn nambalban(ctx: Ctx) -> Reply {
     let exp_gain = earning / 25;
     let new_exp = apply_exp(&mut rpg, old_exp, exp_gain);
 
-    Reply::text(ctx.tr_fill("plugins.nambalban.kd49336cdc6", &[("p0", &format!("{}", thousands_id(earning as f64))), ("p1", &format!("{}", exp_gain)), ("p2", &format!("{}", STAMINA_COST))]))
+    Reply::text(ctx.tr_fill(
+        "plugins.nambalban.kd49336cdc6",
+        &[
+            ("p0", &thousands_id(earning as f64).to_string()),
+            ("p1", &format!("{}", exp_gain)),
+            ("p2", &format!("{}", STAMINA_COST)),
+        ],
+    ))
     .with_reaction("✅")
     .with_mutation(Mutation::SetUser {
         jid: ctx.sender.clone(),

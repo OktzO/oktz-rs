@@ -48,7 +48,10 @@ fn unduh_media(ctx: &Ctx) -> Option<Result<Vec<u8>, oktz_plugin_api::MediaError>
 pub fn to3d(ctx: Ctx) -> Reply {
     if !is_image_input(&ctx) {
         // Contoh memakai `${m.prefix}`.
-        return Reply::text(ctx.tr_fill("plugins.to3d.k083b56c902", &[("p0", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.to3d.k083b56c902",
+            &[("p0", &ctx.prefix.to_string())],
+        ));
     }
 
     let Some(hasil) = unduh_media(&ctx) else {

@@ -351,7 +351,14 @@ pub fn nsfwdload(ctx: Ctx) -> Reply {
     let arg = match ctx.args.first().map(|s| s.trim()) {
         Some(a) if !a.is_empty() => a,
         _ => {
-            return Reply::text(ctx.tr_fill("plugins.nsfwdload.k1172799a21", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix))]));
+            return Reply::text(ctx.tr_fill(
+                "plugins.nsfwdload.k1172799a21",
+                &[
+                    ("p0", &ctx.prefix.to_string()),
+                    ("p1", &ctx.prefix.to_string()),
+                    ("p2", &ctx.prefix.to_string()),
+                ],
+            ));
         }
     };
     let url = match ctx.command.as_str() {
@@ -392,7 +399,7 @@ pub fn nsfwdload(ctx: Ctx) -> Reply {
                 "eporner" => "eporner.com",
                 _ => "pornhub.com",
             };
-            return Reply::text(ctx.tr_fill("plugins.nsfwdload.k4930251d61", &[("p0", &format!("{}", domain))]))
+            return Reply::text(ctx.tr_fill("plugins.nsfwdload.k4930251d61", &[("p0", domain)]))
                 .with_reaction("❌");
         }
     };
@@ -401,7 +408,10 @@ pub fn nsfwdload(ctx: Ctx) -> Reply {
             let caption = if judul.is_empty() {
                 "🔞".to_string()
             } else {
-                ctx.tr_fill("plugins.nsfwdload.kfed0ea8de7", &[("p0", &format!("{}", judul))])
+                ctx.tr_fill(
+                    "plugins.nsfwdload.kfed0ea8de7",
+                    &[("p0", &judul.to_string())],
+                )
             };
             Reply::video(MediaSource::bytes(bytes), caption).with_reaction("✅")
         }

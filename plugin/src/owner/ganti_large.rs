@@ -67,7 +67,13 @@ pub fn ganti_large(ctx: Ctx) -> Reply {
     for nama in TARGET {
         if ctx
             .berkas()
-            .tulis(&ctx.tr_fill("plugins.ganti-large.jpg.k2677b27e3b", &[("p0", &format!("{}", FOLDER)), ("p1", &format!("{}", nama))]), &buffer)
+            .tulis(
+                &ctx.tr_fill(
+                    "plugins.ganti-large.jpg.k2677b27e3b",
+                    &[("p0", FOLDER), ("p1", nama)],
+                ),
+                &buffer,
+            )
             .is_err()
         {
             return Reply::sequence(vec![
@@ -81,7 +87,10 @@ pub fn ganti_large(ctx: Ctx) -> Reply {
     Reply::sequence(vec![
         jam(),
         Reply::None.with_reaction("✅"),
-        Reply::text(ctx.tr_fill("plugins.ganti-large.jpg.kd52a3fb09d", &[("p0", &format!("{}", TARGET.join(", ")))])),
+        Reply::text(ctx.tr_fill(
+            "plugins.ganti-large.jpg.kd52a3fb09d",
+            &[("p0", &TARGET.join(", ").to_string())],
+        )),
     ])
 }
 

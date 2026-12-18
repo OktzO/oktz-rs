@@ -607,12 +607,18 @@ pub fn bandingkan_hp(ctx: Ctx) -> Reply {
     let (Some(phone1), Some(phone2)) = (phone1.clone(), phone2.clone()) else {
         let mut err = ctx.tr("plugins.bandingkan-hp.k2a75247864").to_string();
         if phone1.is_none() {
-            err.push_str(&ctx.tr_fill("plugins.bandingkan-hp.k7ad78bb0e5", &[("p0", &format!("{}", query1))]));
+            err.push_str(&ctx.tr_fill(
+                "plugins.bandingkan-hp.k7ad78bb0e5",
+                &[("p0", &query1.to_string())],
+            ));
         }
         if phone2.is_none() {
-            err.push_str(&ctx.tr_fill("plugins.bandingkan-hp.k7ad78bb0e5", &[("p0", &format!("{}", query2))]));
+            err.push_str(&ctx.tr_fill(
+                "plugins.bandingkan-hp.k7ad78bb0e5",
+                &[("p0", &query2.to_string())],
+            ));
         }
-        err.push_str(&*ctx.tr("plugins.bandingkan-hp.k8cf68d8727"));
+        err.push_str(&ctx.tr("plugins.bandingkan-hp.k8cf68d8727"));
         return Reply::text(err).with_reaction("❌");
     };
 
@@ -645,21 +651,30 @@ pub fn bandingkan_hp(ctx: Ctx) -> Reply {
     }
 
     let mut caption = ctx.tr("plugins.bandingkan-hp.k12ecd93935").to_string();
-    caption.push_str(&ctx.tr_fill("plugins.bandingkan-hp.k2166c30d20", &[("p0", &format!("{}", phone1.title))]));
-    caption.push_str(&ctx.tr_fill("plugins.bandingkan-hp.k28b8707471", &[("p0", &format!("{}", phone2.title))]));
+    caption.push_str(&ctx.tr_fill(
+        "plugins.bandingkan-hp.k2166c30d20",
+        &[("p0", &phone1.title.to_string())],
+    ));
+    caption.push_str(&ctx.tr_fill(
+        "plugins.bandingkan-hp.k28b8707471",
+        &[("p0", &phone2.title.to_string())],
+    ));
     for sec in &sections {
         caption.push_str(&format!("✨ *{}*\n", sec.section.to_uppercase()));
         for row in &sec.rows {
             let Some(label) = &row.label else {
                 continue;
             };
-            caption.push_str(&ctx.tr_fill("plugins.bandingkan-hp.kbfbdb62b58", &[("p0", &format!("{}", label))]));
+            caption.push_str(&ctx.tr_fill(
+                "plugins.bandingkan-hp.kbfbdb62b58",
+                &[("p0", &label.to_string())],
+            ));
             caption.push_str(&format!("  - *1:* {}\n", row.value1));
             caption.push_str(&format!("  - *2:* {}\n", row.value2));
         }
         caption.push('\n');
     }
-    caption.push_str(&*ctx.tr("plugins.bandingkan-hp.k6b9d4e49ef"));
+    caption.push_str(&ctx.tr("plugins.bandingkan-hp.k6b9d4e49ef"));
 
     let mut balasan = vec![Reply::text(caption)];
     for img in images {

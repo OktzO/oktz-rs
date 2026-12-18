@@ -222,7 +222,14 @@ pub fn akses(ctx: Ctx) -> Reply {
             next.as_object_mut()
                 .unwrap()
                 .insert("access".to_string(), Value::Array(access));
-            return Reply::text(ctx.tr_fill("plugins.akses.k72eec76102", &[("p0", &format!("{}", command_target)), ("p1", &format!("{}", duration_target)), ("p2", &format!("{}", target_jid.split('@').next().unwrap_or(target_jid)))]))
+            return Reply::text(ctx.tr_fill(
+                "plugins.akses.k72eec76102",
+                &[
+                    ("p0", &command_target.to_string()),
+                    ("p1", &duration_target.to_string()),
+                    ("p2", target_jid.split('@').next().unwrap_or(target_jid)),
+                ],
+            ))
             .with_mutation(Mutation::SetUser {
                 jid: target_jid.clone(),
                 data: next,
@@ -273,13 +280,22 @@ pub fn akses(ctx: Ctx) -> Reply {
                 next.as_object_mut()
                     .unwrap()
                     .insert("access".to_string(), Value::Array(access));
-                return Reply::text(ctx.tr_fill("plugins.akses.k753fa3b2e0", &[("p0", &format!("{}", cmd_name)), ("p1", &format!("{}", target_jid.split('@').next().unwrap_or(target_jid)))]))
+                return Reply::text(ctx.tr_fill(
+                    "plugins.akses.k753fa3b2e0",
+                    &[
+                        ("p0", &cmd_name.to_string()),
+                        ("p1", target_jid.split('@').next().unwrap_or(target_jid)),
+                    ],
+                ))
                 .with_mutation(Mutation::SetUser {
                     jid: target_jid.to_string(),
                     data: next,
                 });
             }
-            return Reply::text(ctx.tr_fill("plugins.akses.k048e60baba", &[("p0", &format!("{}", cmd_name))]));
+            return Reply::text(ctx.tr_fill(
+                "plugins.akses.k048e60baba",
+                &[("p0", &cmd_name.to_string())],
+            ));
         }
 
         if active.is_empty() {
@@ -287,7 +303,10 @@ pub fn akses(ctx: Ctx) -> Reply {
         }
 
         let mut txt = ctx.tr("plugins.akses.k1f81ef9cb6").to_string();
-        txt.push_str(&ctx.tr_fill("plugins.akses.kcf36b5e2cd", &[("p0", &format!("{}", target_jid.split('@').next().unwrap_or(target_jid)))]));
+        txt.push_str(&ctx.tr_fill(
+            "plugins.akses.kcf36b5e2cd",
+            &[("p0", target_jid.split('@').next().unwrap_or(target_jid))],
+        ));
         for acc in &active {
             let cmd_name = acc.get("cmd").and_then(Value::as_str).unwrap_or("-");
             let expired = acc.get("expired").and_then(Value::as_i64);

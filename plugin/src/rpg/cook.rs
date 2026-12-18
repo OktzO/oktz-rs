@@ -98,8 +98,15 @@ pub fn cook(ctx: Ctx) -> Reply {
 
     Reply::sequence_text([
         // Pesan sebelum jeda `setTimeout`.
-        ctx.tr_fill("plugins.cook.kb1f4cfb990", &[("p0", &format!("{}", name))]),
-        ctx.tr_fill("plugins.cook.k3009502011", &[("p0", &format!("{}", name)), ("p1", &format!("{}", health)), ("p2", &format!("{}", healed))]),
+        ctx.tr_fill("plugins.cook.kb1f4cfb990", &[("p0", name)]),
+        ctx.tr_fill(
+            "plugins.cook.k3009502011",
+            &[
+                ("p0", name),
+                ("p1", &format!("{}", health)),
+                ("p2", &format!("{}", healed)),
+            ],
+        ),
     ])
     .with_mutation(Mutation::SetUser {
         jid: ctx.sender.clone(),

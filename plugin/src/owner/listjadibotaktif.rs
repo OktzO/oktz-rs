@@ -27,9 +27,23 @@ pub fn listjadibotaktif(ctx: Ctx) -> Reply {
         return Reply::text(ctx.tr("plugins.listjadibotaktif.k2ede9cd012").to_string());
     }
 
-    let mut teks = ctx.tr_fill("plugins.listjadibotaktif.k9cec3b3445", &[("p0", &format!("{}", info.len()))]);
+    let mut teks = ctx.tr_fill(
+        "plugins.listjadibotaktif.k9cec3b3445",
+        &[("p0", &format!("{}", info.len()))],
+    );
     for i in &info {
-        teks.push_str(&ctx.tr_fill("plugins.listjadibotaktif.k42e65fd62e", &[("p0", &format!("{}", i.number)), ("p1", &format!("{}", crate::common::format_uptime_detik(i.uptime_secs))), ("p2", &format!("{}", i.owner)), ("p3", &format!("{}", i.scope))]));
+        teks.push_str(&ctx.tr_fill(
+            "plugins.listjadibotaktif.k42e65fd62e",
+            &[
+                ("p0", &i.number.to_string()),
+                (
+                    "p1",
+                    &crate::common::format_uptime_detik(i.uptime_secs).to_string(),
+                ),
+                ("p2", &i.owner.to_string()),
+                ("p3", &i.scope.to_string()),
+            ],
+        ));
     }
     Reply::text(teks)
 }

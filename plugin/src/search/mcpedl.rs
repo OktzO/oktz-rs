@@ -169,7 +169,7 @@ pub fn mcpedl(ctx: Ctx) -> Reply {
 
     let items = take_items(data);
     if items.is_empty() {
-        return Reply::text(ctx.tr_fill("plugins.mcpedl.kdd00aa194b", &[("p0", &format!("{}", query))]))
+        return Reply::text(ctx.tr_fill("plugins.mcpedl.kdd00aa194b", &[("p0", query)]))
             .with_reaction("❌");
     }
 

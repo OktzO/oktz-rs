@@ -283,7 +283,10 @@ pub fn leaderboard(ctx: Ctx) -> Reply {
         })
         .sum();
 
-    let mut text = ctx.tr_fill("plugins.leaderboard.k8fce99bfe0", &[("p0", &format!("{}", title)), ("p1", &format!("{}", emoji))]);
+    let mut text = ctx.tr_fill(
+        "plugins.leaderboard.k8fce99bfe0",
+        &[("p0", title), ("p1", emoji)],
+    );
     let mut mentions = Vec::new();
     for (i, u) in top10.iter().enumerate() {
         let medal = ["🥇", "🥈", "🥉", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣", "9️⃣", "🔟"]
@@ -293,7 +296,10 @@ pub fn leaderboard(ctx: Ctx) -> Reply {
         let val = match field {
             "koin" => format!("Rp {}", format_number(u.koin)),
             "exp" => format!("Lv. {} ({}) XP", u.level, format_number(u.exp)),
-            _ => ctx.tr_fill("plugins.leaderboard.kd49a33df91", &[("p0", &format!("{}", format_number(u.energi)))]),
+            _ => ctx.tr_fill(
+                "plugins.leaderboard.kd49a33df91",
+                &[("p0", &format_number(u.energi).to_string())],
+            ),
         };
         let v = match field {
             "koin" => u.koin,
@@ -327,9 +333,15 @@ pub fn leaderboard(ctx: Ctx) -> Reply {
 
     let my_rank = sorted.iter().position(|u| sebutan(&ctx, u, &peta).2);
     if let Some(idx) = my_rank {
-        text.push_str(&ctx.tr_fill("plugins.leaderboard.ka4c1ca9ff9", &[("p0", &format!("{}", idx + 1)), ("p1", &format!("{}", format_number(users.len() as i64)))]));
+        text.push_str(&ctx.tr_fill(
+            "plugins.leaderboard.ka4c1ca9ff9",
+            &[
+                ("p0", &format!("{}", idx + 1)),
+                ("p1", &format_number(users.len() as i64).to_string()),
+            ],
+        ));
     } else {
-        text.push_str(&*ctx.tr("plugins.leaderboard.k47f3d67b81"));
+        text.push_str(&ctx.tr("plugins.leaderboard.k47f3d67b81"));
     }
 
     Reply::text(text).with_mentions(mentions)

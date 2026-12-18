@@ -58,7 +58,10 @@ pub fn resetwarn(ctx: Ctx) -> Reply {
     let warns = warns_of(&ctx, &target);
     if warns.is_empty() {
         return Reply::Text {
-            text: ctx.tr_fill("plugins.resetwarn.k6ae4bbea80", &[("p0", &format!("{}", name))]),
+            text: ctx.tr_fill(
+                "plugins.resetwarn.k6ae4bbea80",
+                &[("p0", &name.to_string())],
+            ),
             mentions: crate::common::mention_jid(&ctx, &target)
                 .into_iter()
                 .collect(),
@@ -77,7 +80,15 @@ pub fn resetwarn(ctx: Ctx) -> Reply {
 
     let max = max_warns(&ctx);
     Reply::Text {
-        text: ctx.tr_fill("plugins.resetwarn.k9801ed14c9", &[("p0", &format!("{}", name)), ("p1", &format!("{}", warns.len())), ("p2", &format!("{}", max)), ("p3", &format!("{}", max))]),
+        text: ctx.tr_fill(
+            "plugins.resetwarn.k9801ed14c9",
+            &[
+                ("p0", &name.to_string()),
+                ("p1", &format!("{}", warns.len())),
+                ("p2", &format!("{}", max)),
+                ("p3", &format!("{}", max)),
+            ],
+        ),
         mentions: crate::common::mention_jid(&ctx, &target)
             .into_iter()
             .collect(),

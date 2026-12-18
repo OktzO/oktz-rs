@@ -50,7 +50,18 @@ pub fn cekabsen(ctx: Ctx) -> Reply {
     }
 
     Reply::Text {
-        text: ctx.tr_fill("plugins.cekabsen.k5c37e3bb45", &[("p0", &format!("{}", keterangan)), ("p1", &format!("{}", date_long(now_ms()))), ("p2", &format!("{}", started)), ("p3", &format!("{}", jid_number(created_by))), ("p4", &format!("{}", peserta.len())), ("p5", &format!("{}", list)), ("p6", &format!("{}", ctx.prefix))]),
+        text: ctx.tr_fill(
+            "plugins.cekabsen.k5c37e3bb45",
+            &[
+                ("p0", keterangan),
+                ("p1", &date_long(now_ms()).to_string()),
+                ("p2", &started.to_string()),
+                ("p3", jid_number(created_by)),
+                ("p4", &format!("{}", peserta.len())),
+                ("p5", &list.to_string()),
+                ("p6", &ctx.prefix.to_string()),
+            ],
+        ),
         mentions,
     }
 }

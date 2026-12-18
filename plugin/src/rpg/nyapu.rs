@@ -27,7 +27,13 @@ pub fn nyapu(ctx: Ctx) -> Reply {
     let mut rpg = rpg_map(&ctx);
     let stamina = coalesce(rpg_int(&rpg, "stamina"), 100);
     if stamina < STAMINA_COST {
-        return Reply::text(ctx.tr_fill("plugins.nyapu.kab025d43d7", &[("p0", &format!("{}", STAMINA_COST)), ("p1", &format!("{}", stamina))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.nyapu.kab025d43d7",
+            &[
+                ("p0", &format!("{}", STAMINA_COST)),
+                ("p1", &format!("{}", stamina)),
+            ],
+        ));
     }
     rpg.insert("stamina".into(), serde_json::json!(stamina - STAMINA_COST));
 
@@ -38,7 +44,13 @@ pub fn nyapu(ctx: Ctx) -> Reply {
     // dipanggil di sini, jadi exp benar-benar tidak bertambah.
     if math_random() < 0.1 {
         let gold_found = roll_incl(15000, 64999);
-        return Reply::text(ctx.tr_fill("plugins.nyapu.k1792471235", &[("p0", &format!("{}", thousands_id(gold_found as f64))), ("p1", &format!("{}", STAMINA_COST))]))
+        return Reply::text(ctx.tr_fill(
+            "plugins.nyapu.k1792471235",
+            &[
+                ("p0", &thousands_id(gold_found as f64).to_string()),
+                ("p1", &format!("{}", STAMINA_COST)),
+            ],
+        ))
         .with_reaction("💍")
         .with_mutation(Mutation::SetUser {
             jid: ctx.sender.clone(),
@@ -50,7 +62,14 @@ pub fn nyapu(ctx: Ctx) -> Reply {
     let exp_gain = earning / 20;
     let new_exp = apply_exp(&mut rpg, old_exp, exp_gain);
 
-    Reply::text(ctx.tr_fill("plugins.nyapu.k9b7d668ca5", &[("p0", &format!("{}", thousands_id(earning as f64))), ("p1", &format!("{}", exp_gain)), ("p2", &format!("{}", STAMINA_COST))]))
+    Reply::text(ctx.tr_fill(
+        "plugins.nyapu.k9b7d668ca5",
+        &[
+            ("p0", &thousands_id(earning as f64).to_string()),
+            ("p1", &format!("{}", exp_gain)),
+            ("p2", &format!("{}", STAMINA_COST)),
+        ],
+    ))
     .with_reaction("✅")
     .with_mutation(Mutation::SetUser {
         jid: ctx.sender.clone(),

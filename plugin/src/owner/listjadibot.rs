@@ -22,9 +22,24 @@ pub fn listjadibot(ctx: Ctx) -> Reply {
         return Reply::text(ctx.tr("plugins.listjadibot.k70e86cfecf").to_string());
     }
 
-    let mut teks = ctx.tr_fill("plugins.listjadibot.kdb847fe0e6", &[("p0", &format!("{}", info.len()))]);
+    let mut teks = ctx.tr_fill(
+        "plugins.listjadibot.kdb847fe0e6",
+        &[("p0", &format!("{}", info.len()))],
+    );
     for i in &info {
-        teks.push_str(&ctx.tr_fill("plugins.listjadibot.k5c26282124", &[("p0", &format!("{}", i.number)), ("p1", &format!("{}", if i.online { "online" } else { "offline" })), ("p2", &format!("{}", crate::common::format_uptime_detik(i.uptime_secs))), ("p3", &format!("{}", i.owner)), ("p4", &format!("{}", i.scope))]));
+        teks.push_str(&ctx.tr_fill(
+            "plugins.listjadibot.k5c26282124",
+            &[
+                ("p0", &i.number.to_string()),
+                ("p1", (if i.online { "online" } else { "offline" })),
+                (
+                    "p2",
+                    &crate::common::format_uptime_detik(i.uptime_secs).to_string(),
+                ),
+                ("p3", &i.owner.to_string()),
+                ("p4", &i.scope.to_string()),
+            ],
+        ));
     }
     Reply::text(teks)
 }

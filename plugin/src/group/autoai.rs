@@ -354,7 +354,7 @@ fn tambah_persona(ctx: &Ctx, full: &str) -> Reply {
     let instruction = parts[1..].join("|").trim().to_string();
 
     if CHARACTERS.iter().any(|(k, ..)| *k == key.as_str()) {
-        return Reply::text(ctx.tr_fill("plugins.autoai.k38b7c29749", &[("p0", &format!("{}", key))]));
+        return Reply::text(ctx.tr_fill("plugins.autoai.k38b7c29749", &[("p0", &key.to_string())]));
     }
 
     let mut personas = persona_table(ctx);
@@ -369,7 +369,16 @@ fn tambah_persona(ctx: &Ctx, full: &str) -> Reply {
     );
 
     let (shown, long) = clip(&instruction, 80);
-    Reply::text(ctx.tr_fill("plugins.autoai.k4fc5a230ff", &[("p0", &format!("{}", raw_name)), ("p1", &format!("{}", key)), ("p2", &format!("{}", shown)), ("p3", &format!("{}", if long { "..." } else { "" })), ("p4", &format!("{}", key))]))
+    Reply::text(ctx.tr_fill(
+        "plugins.autoai.k4fc5a230ff",
+        &[
+            ("p0", &raw_name.to_string()),
+            ("p1", &key.to_string()),
+            ("p2", &shown.to_string()),
+            ("p3", (if long { "..." } else { "" })),
+            ("p4", &key.to_string()),
+        ],
+    ))
     .with_mutation(set_setting(PERSONAS_KEY, Value::Object(personas)))
 }
 
@@ -391,9 +400,9 @@ fn hapus_persona(ctx: &Ctx) -> Reply {
     }
     let mut personas = persona_table(ctx);
     if personas.remove(&key).is_none() {
-        return Reply::text(ctx.tr_fill("plugins.autoai.k78d27b52e3", &[("p0", &format!("{}", key))]));
+        return Reply::text(ctx.tr_fill("plugins.autoai.k78d27b52e3", &[("p0", &key.to_string())]));
     }
-    Reply::text(ctx.tr_fill("plugins.autoai.kf462d0aeac", &[("p0", &format!("{}", key))]))
+    Reply::text(ctx.tr_fill("plugins.autoai.kf462d0aeac", &[("p0", &key.to_string())]))
         .with_mutation(set_setting(PERSONAS_KEY, Value::Object(personas)))
 }
 
@@ -418,9 +427,15 @@ fn set_enable_commands(ctx: &Ctx, enable: bool) -> Reply {
     }
 
     let text = if enable {
-        ctx.tr_fill("plugins.autoai.k685a45ef6e", &[("p0", &format!("{}", ctx.prefix))])
+        ctx.tr_fill(
+            "plugins.autoai.k685a45ef6e",
+            &[("p0", &ctx.prefix.to_string())],
+        )
     } else {
-        ctx.tr_fill("plugins.autoai.k15833bc27d", &[("p0", &format!("{}", ctx.prefix))])
+        ctx.tr_fill(
+            "plugins.autoai.k15833bc27d",
+            &[("p0", &ctx.prefix.to_string())],
+        )
     };
 
     let mut table = autoai_table(ctx);
@@ -452,7 +467,14 @@ fn list_persona(ctx: &Ctx, personas: &Map<String, Value>) -> Reply {
             .join("\n")
     };
 
-    Reply::text(ctx.tr_fill("plugins.autoai.k24ab965963", &[("p0", &format!("{}", built_in)), ("p1", &format!("{}", custom)), ("p2", &format!("{}", global_label(ctx)))]))
+    Reply::text(ctx.tr_fill(
+        "plugins.autoai.k24ab965963",
+        &[
+            ("p0", &built_in.to_string()),
+            ("p1", &custom.to_string()),
+            ("p2", global_label(ctx)),
+        ],
+    ))
 }
 
 fn global_toggle(ctx: &Ctx, full: &str, personas: &Map<String, Value>) -> Reply {
@@ -471,11 +493,17 @@ fn global_toggle(ctx: &Ctx, full: &str, personas: &Map<String, Value>) -> Reply 
     };
 
     if mode != "on" && mode != "off" {
-        return Reply::text(ctx.tr_fill("plugins.autoai.k8bc5d820fa", &[("p0", &format!("{}", if crate::common::js_truthy(global.get("enabled")) {
-                "✅ Aktif"
-            } else {
-                "❌ Nonaktif"
-            }))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.autoai.k8bc5d820fa",
+            &[(
+                "p0",
+                (if crate::common::js_truthy(global.get("enabled")) {
+                    "✅ Aktif"
+                } else {
+                    "❌ Nonaktif"
+                }),
+            )],
+        ));
     }
 
     if mode == "off" {
@@ -506,7 +534,10 @@ fn global_toggle(ctx: &Ctx, full: &str, personas: &Map<String, Value>) -> Reply 
                 )
             }
             None => {
-                return Reply::text(ctx.tr_fill("plugins.autoai.kf209032857", &[("p0", &format!("{}", key_list(personas)))]));
+                return Reply::text(ctx.tr_fill(
+                    "plugins.autoai.kf209032857",
+                    &[("p0", &key_list(personas).to_string())],
+                ));
             }
         },
         None => {
@@ -577,7 +608,7 @@ fn help(ctx: &Ctx, personas: &Map<String, Value>) -> Reply {
     if !custom_list.is_empty() {
         txt.push_str(&format!("\n*Karakter custom:*\n{custom_list}\n"));
     }
-    txt.push_str(&ctx.tr_fill("plugins.autoai.k0a149ae71e", &[("p0", &format!("{}", global_label(ctx)))]));
+    txt.push_str(&ctx.tr_fill("plugins.autoai.k0a149ae71e", &[("p0", global_label(ctx))]));
     Reply::text(txt)
 }
 
@@ -589,13 +620,16 @@ fn turn_off(ctx: &Ctx) -> Reply {
     } else {
         ""
     };
-    Reply::text(ctx.tr_fill("plugins.autoai.k6d1eceed26", &[("p0", &format!("{}", suffix))]))
-    .with_mutation(set_setting(AUTOAI_KEY, Value::Object(table)))
+    Reply::text(ctx.tr_fill("plugins.autoai.k6d1eceed26", &[("p0", suffix)]))
+        .with_mutation(set_setting(AUTOAI_KEY, Value::Object(table)))
 }
 
 fn activate(ctx: &Ctx, flags: &Flags, personas: &Map<String, Value>) -> Reply {
     let Some(char_key) = flags.char_key.clone() else {
-        return Reply::text(ctx.tr_fill("plugins.autoai.k7ac481dbd5", &[("p0", &format!("{}", key_list(personas)))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.autoai.k7ac481dbd5",
+            &[("p0", &key_list(personas).to_string())],
+        ));
     };
 
     if char_key == "custom" {
@@ -607,7 +641,13 @@ fn activate(ctx: &Ctx, flags: &Flags, personas: &Map<String, Value>) -> Reply {
         let (shown, long) = clip(&logic, 100);
         let text = active_text(
             "┃ 🎭 Karakter: *Custom*\n".to_string(),
-            Some(ctx.tr_fill("plugins.autoai.kb2f545e70e", &[("p0", &format!("{}", shown)), ("p1", &format!("{}", if long { "..." } else { "" }))])),
+            Some(ctx.tr_fill(
+                "plugins.autoai.kb2f545e70e",
+                &[
+                    ("p0", &shown.to_string()),
+                    ("p1", (if long { "..." } else { "" })),
+                ],
+            )),
             ctx.sender_number(),
             &flags.response_type,
         );
@@ -619,7 +659,7 @@ fn activate(ctx: &Ctx, flags: &Flags, personas: &Map<String, Value>) -> Reply {
         let name = str_of(persona.get("name"));
         let instruction = str_of(persona.get("instruction"));
         let text = active_text(
-            ctx.tr_fill("plugins.autoai.k26d7fa4804", &[("p0", &format!("{}", name))]),
+            ctx.tr_fill("plugins.autoai.k26d7fa4804", &[("p0", &name.to_string())]),
             None,
             ctx.sender_number(),
             &flags.response_type,
@@ -633,11 +673,14 @@ fn activate(ctx: &Ctx, flags: &Flags, personas: &Map<String, Value>) -> Reply {
         .find(|(k, ..)| *k == char_key.as_str())
         .copied()
     else {
-        return Reply::text(ctx.tr_fill("plugins.autoai.k57a2ffd09e", &[("p0", &format!("{}", key_list(personas)))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.autoai.k57a2ffd09e",
+            &[("p0", &key_list(personas).to_string())],
+        ));
     };
 
     let text = active_text(
-        ctx.tr_fill("plugins.autoai.k8c24040524", &[("p0", &format!("{}", name))]),
+        ctx.tr_fill("plugins.autoai.k8c24040524", &[("p0", name)]),
         None,
         ctx.sender_number(),
         &flags.response_type,

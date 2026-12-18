@@ -104,7 +104,7 @@ fn susun_info(
         .map(|o| {
             roster
                 .find(o)
-                .map(|p| crate::common::tag_peserta(p))
+                .map(crate::common::tag_peserta)
                 .unwrap_or_else(|| format!("@{}", jid_number(o)))
         })
         .unwrap_or_else(|| "Tidak diketahui".to_string());

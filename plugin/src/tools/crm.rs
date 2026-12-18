@@ -5,7 +5,13 @@ use oktz_plugin_api::{Ctx, QuotedKind, QuotedMessage, Reply, plugin};
 use serde_json::{Map, Value, json};
 
 fn tanpa_quote(ctx: &Ctx) -> String {
-    ctx.tr_fill("plugins.crm.k55cc07653d", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.command))])
+    ctx.tr_fill(
+        "plugins.crm.k55cc07653d",
+        &[
+            ("p0", &ctx.prefix.to_string()),
+            ("p1", &ctx.command.to_string()),
+        ],
+    )
 }
 
 const JENIS_TIDAK_DIDUKUNG: &str = "❌ Jenis pesan ini belum didukung untuk di-relay.";
@@ -177,7 +183,7 @@ pub fn crm(ctx: Ctx) -> Reply {
     }
 
     Reply::document(MediaSource::path(path), filename.clone())
-        .with_caption(ctx.tr_fill("plugins.crm.k9380b5afed", &[("p0", &format!("{}", filename))]))
+        .with_caption(ctx.tr_fill("plugins.crm.k9380b5afed", &[("p0", &filename.to_string())]))
 }
 
 #[cfg(test)]

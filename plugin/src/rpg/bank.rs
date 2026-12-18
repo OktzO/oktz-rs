@@ -86,7 +86,10 @@ pub fn bank(ctx: Ctx) -> Reply {
                 );
             };
             if current_balance < amount {
-                return Reply::text(ctx.tr_fill("plugins.bank.k4faced7141", &[("p0", &format!("{}", thousands_id(current_balance as f64)))]));
+                return Reply::text(ctx.tr_fill(
+                    "plugins.bank.k4faced7141",
+                    &[("p0", &thousands_id(current_balance as f64).to_string())],
+                ));
             }
             let new_bank = current_bank + amount;
             bank_reply("deposit", amount, current_balance - amount, new_bank).with_mutation(
@@ -103,7 +106,10 @@ pub fn bank(ctx: Ctx) -> Reply {
                 );
             };
             if current_bank < amount {
-                return Reply::text(ctx.tr_fill("plugins.bank.k206964937a", &[("p0", &format!("{}", thousands_id(current_bank as f64)))]));
+                return Reply::text(ctx.tr_fill(
+                    "plugins.bank.k206964937a",
+                    &[("p0", &thousands_id(current_bank as f64).to_string())],
+                ));
             }
             let new_balance = current_balance + amount;
             bank_reply("withdraw", amount, new_balance, current_bank - amount).with_mutation(

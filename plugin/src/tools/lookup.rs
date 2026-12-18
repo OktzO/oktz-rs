@@ -93,7 +93,7 @@ pub fn lookup(ctx: Ctx) -> Reply {
         return Reply::text(ctx.tr("plugins.lookup.kcd0acd4c12").to_string());
     }
 
-    let mut text = ctx.tr_fill("plugins.lookup.k7a300e3f82", &[("p0", &format!("{}", domain))]);
+    let mut text = ctx.tr_fill("plugins.lookup.k7a300e3f82", &[("p0", &domain.to_string())]);
 
     if let Some(dns) = dns_data.filter(|d| !d.contains("error")) {
         let mut records: std::collections::BTreeMap<String, Vec<String>> =
@@ -121,16 +121,59 @@ pub fn lookup(ctx: Ctx) -> Reply {
             ));
         }
         if let Some(aaaa) = records.get("AAAA") {
-            text.push_str(&ctx.tr_fill("plugins.lookup.kb2840d0ee8", &[("p0", &format!("{}", aaaa.iter().take(2).cloned().collect::<Vec<_>>().join(", ")))]));
+            text.push_str(
+                &ctx.tr_fill(
+                    "plugins.lookup.kb2840d0ee8",
+                    &[(
+                        "p0",
+                        &aaaa
+                            .iter()
+                            .take(2)
+                            .cloned()
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                            .to_string(),
+                    )],
+                ),
+            );
         }
         if let Some(mx) = records.get("MX") {
-            text.push_str(&ctx.tr_fill("plugins.lookup.k8ac77be699", &[("p0", &format!("{}", mx.iter().take(2).cloned().collect::<Vec<_>>().join(", ")))]));
+            text.push_str(
+                &ctx.tr_fill(
+                    "plugins.lookup.k8ac77be699",
+                    &[(
+                        "p0",
+                        &mx.iter()
+                            .take(2)
+                            .cloned()
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                            .to_string(),
+                    )],
+                ),
+            );
         }
         if let Some(ns) = records.get("NS") {
-            text.push_str(&ctx.tr_fill("plugins.lookup.ke8e25a030b", &[("p0", &format!("{}", ns.iter().take(3).cloned().collect::<Vec<_>>().join(", ")))]));
+            text.push_str(
+                &ctx.tr_fill(
+                    "plugins.lookup.ke8e25a030b",
+                    &[(
+                        "p0",
+                        &ns.iter()
+                            .take(3)
+                            .cloned()
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                            .to_string(),
+                    )],
+                ),
+            );
         }
         if let Some(txt) = records.get("TXT") {
-            text.push_str(&ctx.tr_fill("plugins.lookup.kd1ad1e14bd", &[("p0", &format!("{}", txt.len()))]));
+            text.push_str(&ctx.tr_fill(
+                "plugins.lookup.kd1ad1e14bd",
+                &[("p0", &format!("{}", txt.len()))],
+            ));
         }
         text.push_str("╰┈┈┈┈┈┈┈┈⬡\n\n");
     }
@@ -164,11 +207,23 @@ pub fn lookup(ctx: Ctx) -> Reply {
             .collect();
 
         text.push_str("╭┈┈⬡「 📄 *ᴡʜᴏɪs* 」\n");
-        text.push_str(&ctx.tr_fill("plugins.lookup.k0a1817c5c0", &[("p0", &format!("{}", &registrar[..35.min(registrar.len())]))]));
-        text.push_str(&ctx.tr_fill("plugins.lookup.kf2aaa112e9", &[("p0", &format!("{}", &created[..20.min(created.len())]))]));
-        text.push_str(&ctx.tr_fill("plugins.lookup.ka061bfdec4", &[("p0", &format!("{}", &expires[..20.min(expires.len())]))]));
+        text.push_str(&ctx.tr_fill(
+            "plugins.lookup.k0a1817c5c0",
+            &[("p0", &registrar[..35.min(registrar.len())])],
+        ));
+        text.push_str(&ctx.tr_fill(
+            "plugins.lookup.kf2aaa112e9",
+            &[("p0", &created[..20.min(created.len())])],
+        ));
+        text.push_str(&ctx.tr_fill(
+            "plugins.lookup.ka061bfdec4",
+            &[("p0", &expires[..20.min(expires.len())])],
+        ));
         if !ns.is_empty() {
-            text.push_str(&ctx.tr_fill("plugins.lookup.ke8e25a030b", &[("p0", &format!("{}", ns.join(", ")))]));
+            text.push_str(&ctx.tr_fill(
+                "plugins.lookup.ke8e25a030b",
+                &[("p0", &ns.join(", ").to_string())],
+            ));
         }
         text.push_str("╰┈┈┈┈┈┈┈┈⬡");
     }

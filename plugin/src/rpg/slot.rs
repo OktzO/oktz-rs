@@ -93,7 +93,13 @@ pub fn slot(ctx: Ctx) -> Reply {
 
     let koin = or_default(ctx.user_field("koin").and_then(Value::as_i64), 0);
     if koin < bet {
-        return Reply::text(ctx.tr_fill("plugins.slot.kc5a6ae88ea", &[("p0", &format!("{}", thousands_id(koin as f64))), ("p1", &format!("{}", thousands_id(bet as f64)))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.slot.kc5a6ae88ea",
+            &[
+                ("p0", &thousands_id(koin as f64).to_string()),
+                ("p1", &thousands_id(bet as f64).to_string()),
+            ],
+        ));
     }
 
     let result = [spin(), spin(), spin()];
@@ -105,11 +111,23 @@ pub fn slot(ctx: Ctx) -> Reply {
     // perilaku f64 versi awal, naik kelas kalau saldo sebesar itu benar-benar dipakai.
     let new_koin = (koin - bet).saturating_add(winnings);
 
-    let mut txt = ctx.tr_fill("plugins.slot.kae63c5dced", &[("p0", &format!("{}", result[0])), ("p1", &format!("{}", result[1])), ("p2", &format!("{}", result[2]))]);
+    let mut txt = ctx.tr_fill(
+        "plugins.slot.kae63c5dced",
+        &[("p0", result[0]), ("p1", result[1]), ("p2", result[2])],
+    );
     if multiplier > 0.0 {
-        txt.push_str(&ctx.tr_fill("plugins.slot.k402d2b0274", &[("p0", &format!("{}", win_text.unwrap_or(""))), ("p1", &format!("{}", thousands_id(winnings as f64)))]));
+        txt.push_str(&ctx.tr_fill(
+            "plugins.slot.k402d2b0274",
+            &[
+                ("p0", win_text.unwrap_or("")),
+                ("p1", &thousands_id(winnings as f64).to_string()),
+            ],
+        ));
     } else {
-        txt.push_str(&ctx.tr_fill("plugins.slot.k0650359e45", &[("p0", &format!("{}", thousands_id(bet as f64)))]));
+        txt.push_str(&ctx.tr_fill(
+            "plugins.slot.k0650359e45",
+            &[("p0", &thousands_id(bet as f64).to_string())],
+        ));
     }
 
     Reply::text(txt).with_mutation(Mutation::SetUser {

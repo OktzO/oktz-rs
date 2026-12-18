@@ -43,7 +43,13 @@ pub fn divorce(ctx: Ctx) -> Reply {
 
     let koin = crate::common::int_field(&ctx, "koin");
     if koin < DIVORCE_COST {
-        return Reply::text(ctx.tr_fill("plugins.divorce.k72107fbeb9", &[("p0", &format!("{}", crate::tools::kalkulatormbg::thousands_id(koin as f64)))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.divorce.k72107fbeb9",
+            &[(
+                "p0",
+                &crate::tools::kalkulatormbg::thousands_id(koin as f64).to_string(),
+            )],
+        ));
     }
 
     rpg.insert("spouse".into(), Value::Null);
@@ -71,7 +77,17 @@ pub fn divorce(ctx: Ctx) -> Reply {
     mutations.extend(partner_mutation);
 
     Reply::Text {
-        text: ctx.tr_fill("plugins.divorce.k74377b609a", &[("p0", &format!("{}", jid_number(&ctx.sender))), ("p1", &format!("{}", jid_number(&spouse))), ("p2", &format!("{}", crate::tools::kalkulatormbg::thousands_id(DIVORCE_COST as f64)))]),
+        text: ctx.tr_fill(
+            "plugins.divorce.k74377b609a",
+            &[
+                ("p0", jid_number(&ctx.sender)),
+                ("p1", jid_number(&spouse)),
+                (
+                    "p2",
+                    &crate::tools::kalkulatormbg::thousands_id(DIVORCE_COST as f64).to_string(),
+                ),
+            ],
+        ),
         mentions: vec![ctx.sender.clone(), spouse],
     }
     .with_reaction("💔")

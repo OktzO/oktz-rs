@@ -170,7 +170,14 @@ pub fn hapusstok(ctx: Ctx) -> Reply {
     // `product.stock = stockItems.length` — jumlah stok disinkronkan.
     next[product_no as usize]["stock"] = serde_json::json!(left as i64);
 
-    Reply::text(ctx.tr_fill("plugins.hapusstok.k463c74a31f", &[("p0", &format!("{}", name)), ("p1", &format!("{}", preview)), ("p2", &format!("{}", left))]))
+    Reply::text(ctx.tr_fill(
+        "plugins.hapusstok.k463c74a31f",
+        &[
+            ("p0", name),
+            ("p1", &preview.to_string()),
+            ("p2", &format!("{}", left)),
+        ],
+    ))
     .with_reaction("✅")
     .with_mutation(Mutation::SetSetting {
         key: "storeProducts".into(),

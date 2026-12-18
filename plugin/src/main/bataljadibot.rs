@@ -25,7 +25,9 @@ pub fn bataljadibot(ctx: Ctx) -> Reply {
         return Reply::text(ctx.tr("plugins.bataljadibot.invalid").to_string());
     }
     match ctx.jadibot().jadibot_cancel(&owner, &number) {
-        Ok(true) => Reply::text(ctx.tr_fill("plugins.bataljadibot.cancelled", &[("number", &number)])),
+        Ok(true) => {
+            Reply::text(ctx.tr_fill("plugins.bataljadibot.cancelled", &[("number", &number)]))
+        }
         Ok(false) => Reply::text(ctx.tr_fill("plugins.bataljadibot.none", &[("number", &number)])),
         Err(e) => {
             tracing::warn!(error = %e, "gagal membatalkan pairing jadibot");

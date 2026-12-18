@@ -183,13 +183,27 @@ pub fn sewabot(ctx: Ctx) -> Reply {
     if args == "on" {
         if pending(&ctx).is_some_and(|p| pending_sewabot_on(&p)) {
             return dengan_init(
-                Reply::text(ctx.tr_fill("plugins.sewabot.k8f31d10ff8", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.prefix))])),
+                Reply::text(ctx.tr_fill(
+                    "plugins.sewabot.k8f31d10ff8",
+                    &[
+                        ("p0", &ctx.prefix.to_string()),
+                        ("p1", &ctx.prefix.to_string()),
+                    ],
+                )),
                 init,
             );
         }
         set_pending(&ctx);
         return dengan_init(
-            Reply::text(ctx.tr_fill("plugins.sewabot.k749b39dc5c", &[("p0", &format!("{}", grup.len())), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix)), ("p3", &format!("{}", ctx.prefix))])),
+            Reply::text(ctx.tr_fill(
+                "plugins.sewabot.k749b39dc5c",
+                &[
+                    ("p0", &format!("{}", grup.len())),
+                    ("p1", &ctx.prefix.to_string()),
+                    ("p2", &ctx.prefix.to_string()),
+                    ("p3", &ctx.prefix.to_string()),
+                ],
+            )),
             init,
         );
     }
@@ -197,7 +211,10 @@ pub fn sewabot(ctx: Ctx) -> Reply {
     if args == "confirm" || args == "yes" || args == "y" {
         if !pending(&ctx).is_some_and(|p| pending_sewabot_on(&p)) {
             return dengan_init(
-                Reply::text(ctx.tr_fill("plugins.sewabot.k9415a7ee10", &[("p0", &format!("{}", ctx.prefix))])),
+                Reply::text(ctx.tr_fill(
+                    "plugins.sewabot.k9415a7ee10",
+                    &[("p0", &ctx.prefix.to_string())],
+                )),
                 init,
             );
         }
@@ -215,7 +232,10 @@ pub fn sewabot(ctx: Ctx) -> Reply {
     if args == "leave" {
         if !aktif {
             return dengan_init(
-                Reply::text(ctx.tr_fill("plugins.sewabot.k89183c3772", &[("p0", &format!("{}", ctx.prefix))])),
+                Reply::text(ctx.tr_fill(
+                    "plugins.sewabot.k89183c3772",
+                    &[("p0", &ctx.prefix.to_string())],
+                )),
                 init,
             );
         }
@@ -226,18 +246,27 @@ pub fn sewabot(ctx: Ctx) -> Reply {
 
     if args == "cancel" || args == "no" || args == "n" {
         if !pending(&ctx).is_some_and(|p| pending_sewabot_on(&p)) {
-            return dengan_init(Reply::text(ctx.tr("plugins.sewabot.k80c72e9f93").to_string()), init);
+            return dengan_init(
+                Reply::text(ctx.tr("plugins.sewabot.k80c72e9f93").to_string()),
+                init,
+            );
         }
         ctx.session_take(&pending_key(&ctx));
         return dengan_init(
-            Reply::text(ctx.tr_fill("plugins.sewabot.kd58001aded", &[("p0", &format!("{}", ctx.prefix))]))
+            Reply::text(ctx.tr_fill(
+                "plugins.sewabot.kd58001aded",
+                &[("p0", &ctx.prefix.to_string())],
+            ))
             .with_reaction("❌"),
             init,
         );
     }
 
     dengan_init(
-        Reply::text(ctx.tr_fill("plugins.sewabot.k3a82dedacb", &[("p0", &format!("{}", ctx.prefix))])),
+        Reply::text(ctx.tr_fill(
+            "plugins.sewabot.k3a82dedacb",
+            &[("p0", &ctx.prefix.to_string())],
+        )),
         init,
     )
 }

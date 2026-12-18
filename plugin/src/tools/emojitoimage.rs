@@ -106,8 +106,14 @@ pub fn emojitoimage(ctx: Ctx) -> Reply {
     } else {
         "-".to_string()
     };
-    let caption =
-        ctx.tr_fill("plugins.emojitoimage.k6326b1c463", &[("p0", &format!("{}", emoji)), ("p1", &format!("{}", style)), ("p2", &format!("{}", code))]);
+    let caption = ctx.tr_fill(
+        "plugins.emojitoimage.k6326b1c463",
+        &[
+            ("p0", &emoji.to_string()),
+            ("p1", &style.to_string()),
+            ("p2", &code.to_string()),
+        ],
+    );
 
     Reply::image(MediaSource::url(url), caption).with_reaction("✅")
 }

@@ -135,7 +135,16 @@ pub fn mulaiabsen(ctx: Ctx) -> Reply {
     });
 
     Reply::Text {
-        text: ctx.tr_fill("plugins.mulaiabsen.ke22a3d1d10", &[("p0", &format!("{}", keterangan)), ("p1", &format!("{}", jid_number(&ctx.sender))), ("p2", &format!("{}", ctx.prefix)), ("p3", &format!("{}", ctx.prefix)), ("p4", &format!("{}", ctx.prefix))]),
+        text: ctx.tr_fill(
+            "plugins.mulaiabsen.ke22a3d1d10",
+            &[
+                ("p0", &keterangan.to_string()),
+                ("p1", jid_number(&ctx.sender)),
+                ("p2", &ctx.prefix.to_string()),
+                ("p3", &ctx.prefix.to_string()),
+                ("p4", &ctx.prefix.to_string()),
+            ],
+        ),
         mentions: vec![ctx.sender.clone()],
     }
 }

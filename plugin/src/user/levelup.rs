@@ -33,7 +33,14 @@ pub(crate) fn disabled() -> &'static str {
 }
 
 pub(crate) fn status_text(ctx: &Ctx) -> String {
-    ctx.tr_fill("plugins.levelup.k131a1b6117", &[("p0", &format!("{}", status_label(ctx))), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix))])
+    ctx.tr_fill(
+        "plugins.levelup.k131a1b6117",
+        &[
+            ("p0", status_label(ctx)),
+            ("p1", &ctx.prefix.to_string()),
+            ("p2", &ctx.prefix.to_string()),
+        ],
+    )
 }
 
 pub(crate) fn status_label(ctx: &Ctx) -> &'static str {

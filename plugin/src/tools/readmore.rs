@@ -35,7 +35,14 @@ pub(crate) fn readmore_body(text: &str) -> String {
 )]
 pub fn readmore(ctx: Ctx) -> Reply {
     if ctx.text.is_empty() {
-        return Reply::text(ctx.tr_fill("plugins.readmore.k35942cb8ac", &[("p0", &format!("{}", HELP_READMORE)), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.command))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.readmore.k35942cb8ac",
+            &[
+                ("p0", HELP_READMORE),
+                ("p1", &ctx.prefix.to_string()),
+                ("p2", &ctx.command.to_string()),
+            ],
+        ));
     }
     Reply::text(readmore_body(&ctx.text))
 }

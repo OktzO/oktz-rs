@@ -61,7 +61,13 @@ pub fn delplugin(ctx: Ctx) -> Reply {
     let found = oktz_plugin_api::find(&name);
 
     if found.is_none() {
-        return Reply::text(ctx.tr_fill("plugins.delplugin.k7c02184bbb", &[("p0", &format!("{}", push_name(&ctx))), ("p1", &format!("{}", name))]))
+        return Reply::text(ctx.tr_fill(
+            "plugins.delplugin.k7c02184bbb",
+            &[
+                ("p0", &push_name(&ctx).to_string()),
+                ("p1", &name.to_string()),
+            ],
+        ))
         .with_reaction("❌");
     }
 

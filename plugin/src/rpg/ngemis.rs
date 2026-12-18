@@ -27,7 +27,13 @@ pub fn ngemis(ctx: Ctx) -> Reply {
     let mut rpg = rpg_map(&ctx);
     let stamina = coalesce(rpg_int(&rpg, "stamina"), 100);
     if stamina < STAMINA_COST {
-        return Reply::text(ctx.tr_fill("plugins.ngemis.k7e9373cb43", &[("p0", &format!("{}", STAMINA_COST)), ("p1", &format!("{}", stamina))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.ngemis.k7e9373cb43",
+            &[
+                ("p0", &format!("{}", STAMINA_COST)),
+                ("p1", &format!("{}", stamina)),
+            ],
+        ));
     }
     let stamina = stamina - STAMINA_COST;
     rpg.insert("stamina".into(), serde_json::json!(stamina));
@@ -41,7 +47,10 @@ pub fn ngemis(ctx: Ctx) -> Reply {
         let heal = roll_incl(10, 29);
         let healed = (stamina + heal).min(100);
         rpg.insert("stamina".into(), serde_json::json!(healed));
-        return Reply::text(ctx.tr_fill("plugins.ngemis.k192cb84f0d", &[("p0", &format!("{}", heal))]))
+        return Reply::text(ctx.tr_fill(
+            "plugins.ngemis.k192cb84f0d",
+            &[("p0", &format!("{}", heal))],
+        ))
         .with_reaction("🍱")
         .with_mutation(Mutation::SetUser {
             jid: ctx.sender.clone(),
@@ -50,7 +59,10 @@ pub fn ngemis(ctx: Ctx) -> Reply {
     }
 
     if gacha > 0.9 {
-        return Reply::text(ctx.tr_fill("plugins.ngemis.k68eaeb3b06", &[("p0", &format!("{}", STAMINA_COST))]))
+        return Reply::text(ctx.tr_fill(
+            "plugins.ngemis.k68eaeb3b06",
+            &[("p0", &format!("{}", STAMINA_COST))],
+        ))
         .with_reaction("💢")
         .with_mutation(Mutation::SetUser {
             jid: ctx.sender.clone(),
@@ -62,7 +74,14 @@ pub fn ngemis(ctx: Ctx) -> Reply {
     let exp_gain = earning / 10;
     let new_exp = apply_exp(&mut rpg, old_exp, exp_gain);
 
-    Reply::text(ctx.tr_fill("plugins.ngemis.kcfa803ee7c", &[("p0", &format!("{}", thousands_id(earning as f64))), ("p1", &format!("{}", exp_gain)), ("p2", &format!("{}", STAMINA_COST))]))
+    Reply::text(ctx.tr_fill(
+        "plugins.ngemis.kcfa803ee7c",
+        &[
+            ("p0", &thousands_id(earning as f64).to_string()),
+            ("p1", &format!("{}", exp_gain)),
+            ("p2", &format!("{}", STAMINA_COST)),
+        ],
+    ))
     .with_reaction("✅")
     .with_mutation(Mutation::SetUser {
         jid: ctx.sender.clone(),

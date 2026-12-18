@@ -31,7 +31,10 @@ const GAGAL: &str = "🍀 *Waduhh, sepertinya ini ada kendala*\n\
 pub fn nanobanana(ctx: Ctx) -> Reply {
     let prompt = ctx.args.join(" ");
     if prompt.trim().is_empty() {
-        return Reply::text(ctx.tr_fill("plugins.nanobanana.k4d74c7dbb1", &[("p0", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.nanobanana.k4d74c7dbb1",
+            &[("p0", &ctx.prefix.to_string())],
+        ));
     }
 
     let is_image =
@@ -47,7 +50,8 @@ pub fn nanobanana(ctx: Ctx) -> Reply {
         ctx.download_quoted_media()
     };
     let Ok(buffer) = hasil_unduh else {
-        return Reply::text(ctx.tr("plugins.nanobanana.k470d0b9da8").to_string()).with_reaction("❌");
+        return Reply::text(ctx.tr("plugins.nanobanana.k470d0b9da8").to_string())
+            .with_reaction("❌");
     };
 
     let hasil = live3d(ctx.http.as_ref(), &buffer, &prompt).or_else(|e| {

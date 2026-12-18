@@ -107,7 +107,15 @@ fn kerjakan(ctx: &Ctx, s1: &KonfigServer, s2: &KonfigServer, s3: &KonfigServer) 
     }
 
     let Some(server_id) = rest.first() else {
-        return Reply::text(ctx.tr_fill("plugins.delpanel.k7251109853", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix)), ("p3", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.delpanel.k7251109853",
+            &[
+                ("p0", &ctx.prefix.to_string()),
+                ("p1", &ctx.prefix.to_string()),
+                ("p2", &ctx.prefix.to_string()),
+                ("p3", &ctx.prefix.to_string()),
+            ],
+        ));
     };
     let server_id = server_id.as_str();
     let option = rest.get(1).map(|s| s.to_ascii_lowercase());
@@ -209,7 +217,14 @@ fn alur_hapus(
     };
 
     // `await m.reply('🗑️ *ᴍᴇɴɢʜᴀᴘᴜs ᴘᴀɴᴇʟ...*...')`.
-    let tahap_satu = ctx.tr_fill("plugins.delpanel.k378337fbe2", &[("p0", &format!("{}", server_label)), ("p1", &format!("{}", nama_server)), ("p2", &format!("{}", mode))]);
+    let tahap_satu = ctx.tr_fill(
+        "plugins.delpanel.k378337fbe2",
+        &[
+            ("p0", server_label),
+            ("p1", &nama_server.to_string()),
+            ("p2", mode),
+        ],
+    );
 
     let req = headers(
         HttpCall::new(
@@ -221,7 +236,14 @@ fn alur_hapus(
     );
     ctx.http.call(&req).map_err(|_| ())?;
 
-    let mut hasil = ctx.tr_fill("plugins.delpanel.k2891336b37", &[("p0", &format!("{}", server_label)), ("p1", &format!("{}", nama_server)), ("p2", &format!("{}", server_id))]);
+    let mut hasil = ctx.tr_fill(
+        "plugins.delpanel.k2891336b37",
+        &[
+            ("p0", server_label),
+            ("p1", &nama_server.to_string()),
+            ("p2", server_id),
+        ],
+    );
 
     if option == Some("full") {
         if let Some(username) = username.filter(|_| !is_user_admin) {
@@ -238,10 +260,10 @@ fn alur_hapus(
                 hasil.push_str(&format!("> Username: `{username}`\n"));
                 hasil.push_str(&format!("> ID: `{user_id}`"));
             } else {
-                hasil.push_str(&*ctx.tr("plugins.delpanel.kf54b7d9d5d"));
+                hasil.push_str(&ctx.tr("plugins.delpanel.kf54b7d9d5d"));
             }
         } else if is_user_admin {
-            hasil.push_str(&*ctx.tr("plugins.delpanel.k8b8160ea76"));
+            hasil.push_str(&ctx.tr("plugins.delpanel.k8b8160ea76"));
         }
     }
 

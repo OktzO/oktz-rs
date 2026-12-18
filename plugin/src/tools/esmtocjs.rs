@@ -550,7 +550,10 @@ pub fn esmtocjs(ctx: Ctx) -> Reply {
         });
 
     let Some(code) = code else {
-        return Reply::text(ctx.tr_fill("plugins.esmtocjs.k8af347eda5", &[("p0", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.esmtocjs.k8af347eda5",
+            &[("p0", &ctx.prefix.to_string())],
+        ));
     };
 
     Reply::text(convert_esm_to_cjs(code))

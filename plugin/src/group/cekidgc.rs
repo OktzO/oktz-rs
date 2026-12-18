@@ -217,7 +217,24 @@ pub fn cekidgc(ctx: Ctx) -> Reply {
     };
 
     //
-    let info_text = ctx.tr_fill("plugins.cekidgc.k8efe723fa6", &[("p0", &format!("{}", group_name)), ("p1", &format!("{}", group_name)), ("p2", &format!("{}", group_jid)), ("p3", &format!("{}", member_count)), ("p4", &format!("{}", admin_count)), ("p5", &format!("{}", owner_tanpa_server(&group_owner))), ("p6", &format!("{}", created_at)), ("p7", &format!("{}", is_community)), ("p8", &format!("{}", is_restrict)), ("p9", &format!("{}", is_announce)), ("p10", &format!("{}", join_mode)), ("p11", &format!("{}", desc_preview)), ("p12", &format!("{}", bot_nama_efektif))]);
+    let info_text = ctx.tr_fill(
+        "plugins.cekidgc.k8efe723fa6",
+        &[
+            ("p0", &group_name.to_string()),
+            ("p1", &group_name.to_string()),
+            ("p2", &group_jid.to_string()),
+            ("p3", &format!("{}", member_count)),
+            ("p4", &format!("{}", admin_count)),
+            ("p5", &owner_tanpa_server(&group_owner).to_string()),
+            ("p6", &created_at.to_string()),
+            ("p7", is_community),
+            ("p8", is_restrict),
+            ("p9", is_announce),
+            ("p10", join_mode),
+            ("p11", &desc_preview.to_string()),
+            ("p12", &bot_nama_efektif.to_string()),
+        ],
+    );
 
     // Tombol salin ID grup.
     let tombol = InteractiveButton::new(

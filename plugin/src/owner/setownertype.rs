@@ -98,7 +98,13 @@ pub fn setownertype(ctx: Ctx) -> Reply {
     for baris in daftar_varian(current) {
         text.push_str(&format!("\n> {baris}"));
     }
-    text.push_str(&ctx.tr_fill("plugins.setownertype.k4567290821", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.prefix))]));
+    text.push_str(&ctx.tr_fill(
+        "plugins.setownertype.k4567290821",
+        &[
+            ("p0", &ctx.prefix.to_string()),
+            ("p1", &ctx.prefix.to_string()),
+        ],
+    ));
     Reply::text(text)
 }
 

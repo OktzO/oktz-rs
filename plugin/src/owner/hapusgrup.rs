@@ -72,9 +72,18 @@ pub fn hapusgrup(ctx: Ctx) -> Reply {
     };
 
     match ctx.sock().keluar_grup(&target_jid) {
-        Ok(()) => Reply::text(ctx.tr_fill("plugins.hapusgrup.kaa1e8b8113", &[("p0", &format!("{}", group_name)), ("p1", &format!("{}", target_jid))]))
+        Ok(()) => Reply::text(ctx.tr_fill(
+            "plugins.hapusgrup.kaa1e8b8113",
+            &[
+                ("p0", &group_name.to_string()),
+                ("p1", &target_jid.to_string()),
+            ],
+        ))
         .with_reaction("✅"),
-        Err(err) => Reply::text(ctx.tr_fill("plugins.hapusgrup.k61f6210bab", &[("p0", &format!("{}", err.pesan))])),
+        Err(err) => Reply::text(ctx.tr_fill(
+            "plugins.hapusgrup.k61f6210bab",
+            &[("p0", &err.pesan.to_string())],
+        )),
     }
 }
 

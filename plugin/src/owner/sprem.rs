@@ -43,7 +43,10 @@ pub fn sprem(ctx: Ctx) -> Reply {
     }
 
     let Ok(byte) = ctx.download_quoted_media() else {
-        return Reply::text(ctx.tr_fill("plugins.sprem.k5a801f9ffa", &[("p0", &format!("{}", "sticker tidak dapat diunduh"))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.sprem.k5a801f9ffa",
+            &[("p0", "sticker tidak dapat diunduh")],
+        ));
     };
 
     Reply::sticker(MediaSource::bytes(byte)).with_reaction("✅")

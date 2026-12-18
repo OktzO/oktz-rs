@@ -39,9 +39,27 @@ pub(crate) fn sisaumur_text(ctx: &Ctx, tahun: u32, bulan: u32, hari: u32) -> Str
     let (number, is_self) = num_and_self(ctx);
     let desc = sisaumur_desc(tahun);
     if is_self {
-        ctx.tr_fill("plugins.ceksisaumur.k4f24f0fe7a", &[("p0", &format!("{}", number)), ("p1", &format!("{}", tahun)), ("p2", &format!("{}", bulan)), ("p3", &format!("{}", hari)), ("p4", &format!("{}", desc))])
+        ctx.tr_fill(
+            "plugins.ceksisaumur.k4f24f0fe7a",
+            &[
+                ("p0", &number.to_string()),
+                ("p1", &format!("{}", tahun)),
+                ("p2", &format!("{}", bulan)),
+                ("p3", &format!("{}", hari)),
+                ("p4", desc),
+            ],
+        )
     } else {
-        ctx.tr_fill("plugins.ceksisaumur.k03665a9c1c", &[("p0", &format!("{}", number)), ("p1", &format!("{}", tahun)), ("p2", &format!("{}", bulan)), ("p3", &format!("{}", hari)), ("p4", &format!("{}", desc))])
+        ctx.tr_fill(
+            "plugins.ceksisaumur.k03665a9c1c",
+            &[
+                ("p0", &number.to_string()),
+                ("p1", &format!("{}", tahun)),
+                ("p2", &format!("{}", bulan)),
+                ("p3", &format!("{}", hari)),
+                ("p4", desc),
+            ],
+        )
     }
 }
 

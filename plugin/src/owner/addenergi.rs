@@ -150,13 +150,19 @@ pub fn addenergi(ctx: Ctx) -> Reply {
 
     if !is_unlimited && effective_unlimited {
         return Reply::Text {
-            text: ctx.tr_fill("plugins.addenergi.k7393fffd0b", &[("p0", &format!("{}", crate::common::jid_number(&target)))]),
+            text: ctx.tr_fill(
+                "plugins.addenergi.k7393fffd0b",
+                &[("p0", crate::common::jid_number(&target))],
+            ),
             mentions: vec![target],
         };
     }
 
     if is_unlimited {
-        return Reply::text(ctx.tr_fill("plugins.addenergi.ka9b6218e12", &[("p0", &format!("{}", crate::common::jid_number(&target)))]))
+        return Reply::text(ctx.tr_fill(
+            "plugins.addenergi.ka9b6218e12",
+            &[("p0", crate::common::jid_number(&target))],
+        ))
         .with_reaction("✅")
         .with_mutation(Mutation::SetUser {
             jid: target,
@@ -169,7 +175,14 @@ pub fn addenergi(ctx: Ctx) -> Reply {
     } else {
         (current + amount).max(0)
     };
-    Reply::text(ctx.tr_fill("plugins.addenergi.k2380277e73", &[("p0", &format!("{}", crate::common::jid_number(&target))), ("p1", &format!("{}", format_number(amount))), ("p2", &format!("{}", format_number(new_energi)))]))
+    Reply::text(ctx.tr_fill(
+        "plugins.addenergi.k2380277e73",
+        &[
+            ("p0", crate::common::jid_number(&target)),
+            ("p1", &format_number(amount).to_string()),
+            ("p2", &format_number(new_energi).to_string()),
+        ],
+    ))
     .with_reaction("✅")
     .with_mutation(Mutation::SetUser {
         jid: target,

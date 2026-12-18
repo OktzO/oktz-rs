@@ -65,7 +65,14 @@ pub fn gift(ctx: Ctx) -> Reply {
 
     let owned = or_default(inv.get(&item).and_then(Value::as_i64), 0);
     if owned < amount {
-        return Reply::text(ctx.tr_fill("plugins.gift.kdc3c8a2106", &[("p0", &format!("{}", item)), ("p1", &format!("{}", owned)), ("p2", &format!("{}", amount))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.gift.kdc3c8a2106",
+            &[
+                ("p0", &item.to_string()),
+                ("p1", &format!("{}", owned)),
+                ("p2", &format!("{}", amount)),
+            ],
+        ));
     }
 
     let partner = other_user(&ctx, &spouse);
@@ -93,7 +100,15 @@ pub fn gift(ctx: Ctx) -> Reply {
     mutations.extend(partner_mutation);
 
     Reply::Text {
-        text: ctx.tr_fill("plugins.gift.kef2890e85d", &[("p0", &format!("{}", amount)), ("p1", &format!("{}", item)), ("p2", &format!("{}", jid_number(&spouse))), ("p3", &format!("{}", amount * 10))]),
+        text: ctx.tr_fill(
+            "plugins.gift.kef2890e85d",
+            &[
+                ("p0", &format!("{}", amount)),
+                ("p1", &item.to_string()),
+                ("p2", jid_number(&spouse)),
+                ("p3", &format!("{}", amount * 10)),
+            ],
+        ),
         mentions: vec![spouse],
     }
     .mutating(mutations)

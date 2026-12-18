@@ -144,7 +144,20 @@ fn usage(ctx: &Ctx, auto: &Auto) -> String {
     } else {
         "Nonaktif ❌"
     };
-    ctx.tr_fill("plugins.autosambut.kf0a0e81d07", &[("p0", &format!("{}", status)), ("p1", &format!("{}", format_time(auto.delay_ms))), ("p2", &format!("{}", auto.pesan.len())), ("p3", &format!("{}", ctx.prefix)), ("p4", &format!("{}", ctx.prefix)), ("p5", &format!("{}", ctx.prefix)), ("p6", &format!("{}", ctx.prefix)), ("p7", &format!("{}", ctx.prefix)), ("p8", &format!("{}", ctx.prefix))])
+    ctx.tr_fill(
+        "plugins.autosambut.kf0a0e81d07",
+        &[
+            ("p0", status),
+            ("p1", &format_time(auto.delay_ms).to_string()),
+            ("p2", &format!("{}", auto.pesan.len())),
+            ("p3", &ctx.prefix.to_string()),
+            ("p4", &ctx.prefix.to_string()),
+            ("p5", &ctx.prefix.to_string()),
+            ("p6", &ctx.prefix.to_string()),
+            ("p7", &ctx.prefix.to_string()),
+            ("p8", &ctx.prefix.to_string()),
+        ],
+    )
 }
 
 #[plugin(
@@ -190,7 +203,10 @@ pub fn autosambut(ctx: Ctx) -> Reply {
         }
         "delay" => {
             let Some(input) = ctx.args.get(1) else {
-                return Reply::text(ctx.tr_fill("plugins.autosambut.kff39387611", &[("p0", &format!("{}", ctx.prefix))]))
+                return Reply::text(ctx.tr_fill(
+                    "plugins.autosambut.kff39387611",
+                    &[("p0", &ctx.prefix.to_string())],
+                ))
                 .mutating(writes);
             };
             let Some(ms) = parse_time(input) else {
@@ -203,15 +219,24 @@ pub fn autosambut(ctx: Ctx) -> Reply {
             };
             auto.delay_ms = ms;
             writes.push(mutasi(&ctx, &auto));
-            Reply::text(ctx.tr_fill("plugins.autosambut.kb3d6ea1207", &[("p0", &format!("{}", format_time(ms)))]))
+            Reply::text(ctx.tr_fill(
+                "plugins.autosambut.kb3d6ea1207",
+                &[("p0", &format_time(ms).to_string())],
+            ))
             .mutating(writes)
         }
         "list" => {
-            let mut txt = ctx.tr_fill("plugins.autosambut.kf304b5bcce", &[("p0", &format!("{}", auto.pesan.len()))]);
+            let mut txt = ctx.tr_fill(
+                "plugins.autosambut.kf304b5bcce",
+                &[("p0", &format!("{}", auto.pesan.len()))],
+            );
             for (i, text) in auto.pesan.iter().enumerate() {
                 txt.push_str(&format!("*{}.* {text}\n\n", i + 1));
             }
-            txt.push_str(&ctx.tr_fill("plugins.autosambut.k3d008388fc", &[("p0", &format!("{}", ctx.prefix))]));
+            txt.push_str(&ctx.tr_fill(
+                "plugins.autosambut.k3d008388fc",
+                &[("p0", &ctx.prefix.to_string())],
+            ));
             Reply::text(txt).mutating(writes)
         }
         "add" => {
@@ -224,12 +249,18 @@ pub fn autosambut(ctx: Ctx) -> Reply {
                 .trim()
                 .to_string();
             if new_msg.is_empty() {
-                return Reply::text(ctx.tr_fill("plugins.autosambut.k3e695dd03e", &[("p0", &format!("{}", ctx.prefix))]))
+                return Reply::text(ctx.tr_fill(
+                    "plugins.autosambut.k3e695dd03e",
+                    &[("p0", &ctx.prefix.to_string())],
+                ))
                 .mutating(writes);
             }
             auto.pesan.push(new_msg);
             writes.push(mutasi(&ctx, &auto));
-            Reply::text(ctx.tr_fill("plugins.autosambut.k63ceb9f5a4", &[("p0", &format!("{}", auto.pesan.len()))]))
+            Reply::text(ctx.tr_fill(
+                "plugins.autosambut.k63ceb9f5a4",
+                &[("p0", &format!("{}", auto.pesan.len()))],
+            ))
             .mutating(writes)
         }
         "del" => {
@@ -239,7 +270,10 @@ pub fn autosambut(ctx: Ctx) -> Reply {
                 .and_then(|a| parse_int(a))
                 .filter(|i| *i >= 1 && *i as usize <= auto.pesan.len())
             else {
-                return Reply::text(ctx.tr_fill("plugins.autosambut.ke7974e5309", &[("p0", &format!("{}", ctx.prefix))]))
+                return Reply::text(ctx.tr_fill(
+                    "plugins.autosambut.ke7974e5309",
+                    &[("p0", &ctx.prefix.to_string())],
+                ))
                 .mutating(writes);
             };
             if auto.pesan.len() <= 1 {
@@ -251,12 +285,27 @@ pub fn autosambut(ctx: Ctx) -> Reply {
             }
             let removed = auto.pesan.remove(index as usize - 1);
             writes.push(mutasi(&ctx, &auto));
-            Reply::text(ctx.tr_fill("plugins.autosambut.k34702f8ed1", &[("p0", &format!("{}", removed)), ("p1", &format!("{}", auto.pesan.len()))]))
+            Reply::text(ctx.tr_fill(
+                "plugins.autosambut.k34702f8ed1",
+                &[
+                    ("p0", &removed.to_string()),
+                    ("p1", &format!("{}", auto.pesan.len())),
+                ],
+            ))
             .mutating(writes)
         }
-        "pesan" => Reply::text(ctx.tr_fill("plugins.autosambut.k47ba021ceb", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.prefix))]))
+        "pesan" => Reply::text(ctx.tr_fill(
+            "plugins.autosambut.k47ba021ceb",
+            &[
+                ("p0", &ctx.prefix.to_string()),
+                ("p1", &ctx.prefix.to_string()),
+            ],
+        ))
         .mutating(writes),
-        _ => Reply::text(ctx.tr_fill("plugins.autosambut.k072124abae", &[("p0", &format!("{}", ctx.prefix))]))
+        _ => Reply::text(ctx.tr_fill(
+            "plugins.autosambut.k072124abae",
+            &[("p0", &ctx.prefix.to_string())],
+        ))
         .mutating(writes),
     }
 }

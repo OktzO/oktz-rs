@@ -35,7 +35,10 @@ pub fn stop_dan_delete_jadibot(ctx: Ctx) -> Reply {
 
     let scopes = ctx.jadibot().jadibot_scopes(&target);
     if scopes.is_empty() {
-        return Reply::text(ctx.tr_fill("plugins.stopdandeletejadibot.k3e1a2a10ac", &[("p0", &format!("{}", target))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.stopdandeletejadibot.k3e1a2a10ac",
+            &[("p0", &target.to_string())],
+        ));
     }
 
     let mut berhasil = 0;
@@ -47,9 +50,21 @@ pub fn stop_dan_delete_jadibot(ctx: Ctx) -> Reply {
         }
     }
 
-    let mut teks = ctx.tr_fill("plugins.stopdandeletejadibot.k7128d86c8a", &[("p0", &format!("{}", berhasil)), ("p1", &format!("{}", target))]);
+    let mut teks = ctx.tr_fill(
+        "plugins.stopdandeletejadibot.k7128d86c8a",
+        &[
+            ("p0", &format!("{}", berhasil)),
+            ("p1", &target.to_string()),
+        ],
+    );
     if !gagal.is_empty() {
-        teks.push_str(&ctx.tr_fill("plugins.stopdandeletejadibot.k57ff21e819", &[("p0", &format!("{}", gagal.len())), ("p1", &format!("{}", gagal.join("; ")))]));
+        teks.push_str(&ctx.tr_fill(
+            "plugins.stopdandeletejadibot.k57ff21e819",
+            &[
+                ("p0", &format!("{}", gagal.len())),
+                ("p1", &gagal.join("; ").to_string()),
+            ],
+        ));
     }
     Reply::text(teks)
 }

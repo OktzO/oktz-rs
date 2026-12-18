@@ -325,36 +325,36 @@ pub(crate) fn handler(cfg: &QuizGame, ctx: Ctx) -> Reply {
     let now = now_ms();
 
     // Cabang "ada game jalan".
-    if let Some(session) = session_of(&ctx) {
-        if session.get("gameType").and_then(Value::as_str) == Some(cfg.name) {
-            let end_time = session.get("endTime").and_then(Value::as_i64).unwrap_or(0);
-            if remaining_time(end_time, now) > 0 {
-                let question = session.get("question").cloned().unwrap_or(Value::Null);
-                let answer = question
-                    .get(cfg.answer_field)
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
-                let mut text = String::from("⚠️ *Eh ada game jalan nih, jawab dulu!*\n\n");
-                if let Some(soal) = question_str(&question, cfg.question_field) {
-                    text += &format!("```\n{soal}\n```\n\n");
-                }
-                text += &format!("💡 Hint: *{}*\n", get_hint(answer, cfg.hint_count));
-                text += &format!(
-                    "⏱️ Sisa: *{}*\n\n",
-                    format_remaining_time(remaining_time(end_time, now))
-                );
-                text += "_Jawab langsung atau ketik \"nyerah\"\nSetiap salah, hint akan bertambah_";
-                let web = website(&ctx);
-                return Reply::preview(
-                    format!("{web}\n\n{text}"),
-                    web,
-                    cfg.title,
-                    cfg.description,
-                    thumb_foto(&ctx),
-                );
+    if let Some(session) = session_of(&ctx)
+        && session.get("gameType").and_then(Value::as_str) == Some(cfg.name)
+    {
+        let end_time = session.get("endTime").and_then(Value::as_i64).unwrap_or(0);
+        if remaining_time(end_time, now) > 0 {
+            let question = session.get("question").cloned().unwrap_or(Value::Null);
+            let answer = question
+                .get(cfg.answer_field)
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let mut text = String::from("⚠️ *Eh ada game jalan nih, jawab dulu!*\n\n");
+            if let Some(soal) = question_str(&question, cfg.question_field) {
+                text += &format!("```\n{soal}\n```\n\n");
             }
-            ctx.session_remove_field(SESSIONS_KEY, &ctx.chat);
+            text += &format!("💡 Hint: *{}*\n", get_hint(answer, cfg.hint_count));
+            text += &format!(
+                "⏱️ Sisa: *{}*\n\n",
+                format_remaining_time(remaining_time(end_time, now))
+            );
+            text += "_Jawab langsung atau ketik \"nyerah\"\nSetiap salah, hint akan bertambah_";
+            let web = website(&ctx);
+            return Reply::preview(
+                format!("{web}\n\n{text}"),
+                web,
+                cfg.title,
+                cfg.description,
+                thumb_foto(&ctx),
+            );
         }
+        ctx.session_remove_field(SESSIONS_KEY, &ctx.chat);
     }
 
     let Some(question) = random_question(cfg.data_file) else {

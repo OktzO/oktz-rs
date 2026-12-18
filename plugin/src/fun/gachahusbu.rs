@@ -1357,17 +1357,17 @@ fn kartu_husbu(
         .collect();
 
     let header = CardHeader::new()
-        .title(ctx.tr_fill("plugins.gachahusbu.ka610f9cf37", &[("p0", &format!("{}", tier.to_uppercase()))]))
+        .title(ctx.tr_fill(
+            "plugins.gachahusbu.ka610f9cf37",
+            &[("p0", &tier.to_uppercase().to_string())],
+        ))
         .subtitle(nama.clone());
     // `sendHusbuMessage:80-90` — header media hanya kalau byte terunduh.
     let header = match h.get("imageUrl").and_then(Value::as_str) {
-        Some(url) if !url.is_empty() => {
-            let header = match gambar_bytes(ctx, url) {
-                Some(data) => header.image(MediaSource::bytes(data)),
-                None => header,
-            };
-            header
-        }
+        Some(url) if !url.is_empty() => match gambar_bytes(ctx, url) {
+            Some(data) => header.image(MediaSource::bytes(data)),
+            None => header,
+        },
         _ => header,
     };
 
@@ -1459,7 +1459,10 @@ fn guide(prefix: &str) -> String {
 /// Cabang `husbuku`/`suamiku`.
 fn status_husbu(ctx: &Ctx, user: &Map<String, Value>) -> Reply {
     let Some(h_value) = user.get("husbu").filter(|v| js_truthy(Some(*v))) else {
-        return Reply::text(ctx.tr_fill("plugins.gachahusbu.k91cc51ce93", &[("p0", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.gachahusbu.k91cc51ce93",
+            &[("p0", &ctx.prefix.to_string())],
+        ));
     };
     let h = map_of(Some(h_value));
     let now = now_ms();
@@ -1472,28 +1475,52 @@ fn status_husbu(ctx: &Ctx, user: &Map<String, Value>) -> Reply {
     };
     let day = hari_pernikahan(&h, now);
     let mood_line = if js_truthy(h.get("married")) {
-        ctx.tr_fill("plugins.gachahusbu.k6252c14c3c", &[("p0", &format!("{}", day)), ("p1", &format!("{}", if day >= 7 {
-                if day >= 100 {
-                    " 🏆"
-                } else if day >= 30 {
-                    " 🎖️"
-                } else {
-                    " 🎉"
-                }
-            } else {
-                ""
-            }))])
+        ctx.tr_fill(
+            "plugins.gachahusbu.k6252c14c3c",
+            &[
+                ("p0", &format!("{}", day)),
+                (
+                    "p1",
+                    (if day >= 7 {
+                        if day >= 100 {
+                            " 🏆"
+                        } else if day >= 30 {
+                            " 🎖️"
+                        } else {
+                            " 🎉"
+                        }
+                    } else {
+                        ""
+                    }),
+                ),
+            ],
+        )
     } else {
         String::new()
     };
-    let mut text = ctx.tr_fill("plugins.gachahusbu.k395dcffb05", &[("p0", &format!("{}", js_str(h.get("name")))), ("p1", &format!("{}", js_str(h.get("tier")))), ("p2", &format!("{}", js_str(h.get("personality")))), ("p3", &format!("{}", mood_label(&mood))), ("p4", &format!("{}", anger_meter(&h))), ("p5", &format!("{}", js_str(h.get("affection")))), ("p6", &format!("{}", status)), ("p7", &format!("{}", mood_line))]);
+    let mut text = ctx.tr_fill(
+        "plugins.gachahusbu.k395dcffb05",
+        &[
+            ("p0", &js_str(h.get("name")).to_string()),
+            ("p1", &js_str(h.get("tier")).to_string()),
+            ("p2", &js_str(h.get("personality")).to_string()),
+            ("p3", &mood_label(&mood).to_string()),
+            ("p4", &anger_meter(&h).to_string()),
+            ("p5", &js_str(h.get("affection")).to_string()),
+            ("p6", status),
+            ("p7", &mood_line.to_string()),
+        ],
+    );
     if decay > 0 {
-        text.push_str(&ctx.tr_fill("plugins.gachahusbu.k5128b5be15", &[("p0", &format!("{}", decay))]));
+        text.push_str(&ctx.tr_fill(
+            "plugins.gachahusbu.k5128b5be15",
+            &[("p0", &format!("{}", decay))],
+        ));
     }
     if mnum_or(h.get("anger"), 0.0) >= 50.0 {
-        text.push_str(&*ctx.tr("plugins.gachahusbu.k76df75d3bb"));
+        text.push_str(&ctx.tr("plugins.gachahusbu.k76df75d3bb"));
     }
-    text.push_str(&*ctx.tr("plugins.gachahusbu.k9227608a6e"));
+    text.push_str(&ctx.tr("plugins.gachahusbu.k9227608a6e"));
 
     let mut patch = Map::new();
     patch.insert("husbu".into(), Value::Object(h.clone()));
@@ -1531,7 +1558,10 @@ fn tinggalin_husbu(ctx: &Ctx, user: &Map<String, Value>) -> Reply {
     patch.insert("husbu".into(), Value::Null);
     mutations.push(set_user(&ctx.sender, patch));
 
-    let text = ctx.tr_fill("plugins.gachahusbu.k2c80299e29", &[("p0", &format!("{}", nama.to_uppercase()))]);
+    let text = ctx.tr_fill(
+        "plugins.gachahusbu.k2c80299e29",
+        &[("p0", &nama.to_uppercase().to_string())],
+    );
     Reply::text(text).mutating(mutations).with_reaction("💔")
 }
 
@@ -1546,7 +1576,16 @@ fn gacha_husbu(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f6
         };
         return balas(
             &ctx.sender,
-            ctx.tr_fill("plugins.gachahusbu.k2a4359316d", &[("p0", &format!("{}", js_str(h.get("name")))), ("p1", &format!("{}", js_str(h.get("tier")))), ("p2", &format!("{}", js_str(h.get("affection")))), ("p3", &format!("{}", pesan_status)), ("p4", &format!("{}", ctx.prefix))]),
+            ctx.tr_fill(
+                "plugins.gachahusbu.k2a4359316d",
+                &[
+                    ("p0", &js_str(h.get("name")).to_string()),
+                    ("p1", &js_str(h.get("tier")).to_string()),
+                    ("p2", &js_str(h.get("affection")).to_string()),
+                    ("p3", pesan_status),
+                    ("p4", &ctx.prefix.to_string()),
+                ],
+            ),
             None,
             Some("😡"),
         );
@@ -1608,7 +1647,18 @@ fn gacha_husbu(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f6
         patch.insert("husbuHistory".into(), history.clone());
     }
 
-    let text = ctx.tr_fill("plugins.gachahusbu.k464268577d", &[("p0", &format!("{}", js_str(h.get("name")))), ("p1", &format!("{}", js_str(h.get("age")))), ("p2", &format!("{}", js_str(h.get("height")))), ("p3", &format!("{}", js_str(h.get("weight")))), ("p4", &format!("{}", js_str(h.get("tier")))), ("p5", &format!("{}", js_str(h.get("personality")))), ("p6", &format!("{}", js_str(h.get("affection"))))]);
+    let text = ctx.tr_fill(
+        "plugins.gachahusbu.k464268577d",
+        &[
+            ("p0", &js_str(h.get("name")).to_string()),
+            ("p1", &js_str(h.get("age")).to_string()),
+            ("p2", &js_str(h.get("height")).to_string()),
+            ("p3", &js_str(h.get("weight")).to_string()),
+            ("p4", &js_str(h.get("tier")).to_string()),
+            ("p5", &js_str(h.get("personality")).to_string()),
+            ("p6", &js_str(h.get("affection")).to_string()),
+        ],
+    );
     kartu_husbu(ctx, &h, &text, None)
         .with_mutation(set_user(&ctx.sender, patch))
         .with_reaction("✅")
@@ -1619,7 +1669,10 @@ fn husbu_action(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f
     let Some(h_value) = user.get("husbu").filter(|v| js_truthy(Some(*v))) else {
         return balas(
             &ctx.sender,
-            ctx.tr_fill("plugins.gachahusbu.k7e13a8f3af", &[("p0", &format!("{}", ctx.prefix))]),
+            ctx.tr_fill(
+                "plugins.gachahusbu.k7e13a8f3af",
+                &[("p0", &ctx.prefix.to_string())],
+            ),
             None,
             Some("❌"),
         );
@@ -1665,7 +1718,13 @@ fn husbu_action(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f
         let drop = (rng() * 30.0).floor() as i64 + 30;
         let affection = mnum_or(h.get("affection"), 50.0);
         h.insert("affection".into(), jnum((affection - drop as f64).max(0.0)));
-        let text = ctx.tr_fill("plugins.gachahusbu.ke9bcf8c484", &[("p0", &format!("{}", js_str(h.get("name")))), ("p1", &format!("{}", drop))]);
+        let text = ctx.tr_fill(
+            "plugins.gachahusbu.ke9bcf8c484",
+            &[
+                ("p0", &js_str(h.get("name")).to_string()),
+                ("p1", &format!("{}", drop)),
+            ],
+        );
         return balas(&ctx.sender, text, Some(husbu_patch(&h)), Some("💢"));
     }
 
@@ -1725,7 +1784,15 @@ fn husbu_action(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f
         other.insert("name".into(), Value::from(nama.clone()));
         mutations.push(set_user(&jid, other));
 
-        let text = ctx.tr_fill("plugins.gachahusbu.k3d80a74f42", &[("p0", &format!("{}", nama.to_uppercase())), ("p1", &format!("{}", thousands_en(dowry.limit))), ("p2", &format!("{}", thousands_en(dowry.koin))), ("p3", &format!("{}", thousands_en(dowry.exp)))]);
+        let text = ctx.tr_fill(
+            "plugins.gachahusbu.k3d80a74f42",
+            &[
+                ("p0", &nama.to_uppercase().to_string()),
+                ("p1", &thousands_en(dowry.limit).to_string()),
+                ("p2", &thousands_en(dowry.koin).to_string()),
+                ("p3", &thousands_en(dowry.exp).to_string()),
+            ],
+        );
         return Reply::text(text).mutating(mutations).with_reaction("💍");
     }
 
@@ -1744,7 +1811,10 @@ fn husbu_action(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f
             patch.insert("energi".into(), jnum(v as f64));
         }
         let nama = js_str(h.get("name"));
-        let text = ctx.tr_fill("plugins.gachahusbu.kb1a82f942c", &[("p0", &format!("{}", nama)), ("p1", &format!("{}", g))]);
+        let text = ctx.tr_fill(
+            "plugins.gachahusbu.kb1a82f942c",
+            &[("p0", &nama.to_string()), ("p1", &format!("{}", g))],
+        );
         return balas(&ctx.sender, text, Some(patch), Some("💝"));
     }
 
@@ -1775,7 +1845,13 @@ fn husbu_action(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f
         let mut bonus_koin = 0i64;
         if day == 7 || day == 30 || day == 100 {
             bonus_koin = (day as f64 * 1000.0 * tier_mult).floor() as i64;
-            bonus = ctx.tr_fill("plugins.gachahusbu.kf7d5a45267", &[("p0", &format!("{}", day)), ("p1", &format!("{}", thousands_en(bonus_koin)))]);
+            bonus = ctx.tr_fill(
+                "plugins.gachahusbu.kf7d5a45267",
+                &[
+                    ("p0", &format!("{}", day)),
+                    ("p1", &thousands_en(bonus_koin).to_string()),
+                ],
+            );
         }
         h.insert("lastClaimDate".into(), Value::from(today));
 
@@ -1794,7 +1870,15 @@ fn husbu_action(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f
         patch.insert("rpg".into(), Value::Object(rpg));
 
         let nama = js_str(h.get("name"));
-        let text = ctx.tr_fill("plugins.gachahusbu.k2845900aaa", &[("p0", &format!("{}", nama)), ("p1", &format!("{}", thousands_en(koin))), ("p2", &format!("{}", exp)), ("p3", &format!("{}", bonus))]);
+        let text = ctx.tr_fill(
+            "plugins.gachahusbu.k2845900aaa",
+            &[
+                ("p0", &nama.to_string()),
+                ("p1", &thousands_en(koin).to_string()),
+                ("p2", &format!("{}", exp)),
+                ("p3", &bonus.to_string()),
+            ],
+        );
         return balas(&ctx.sender, text, Some(patch), Some("🎁"));
     }
 
@@ -1869,11 +1953,26 @@ fn action_engine(
         patch.insert("rpg".into(), Value::Object(rpg));
 
         let aff_line = if eff.change >= 0 {
-            ctx.tr_fill("plugins.gachahusbu.kd7d7085f38", &[("p0", &format!("{}", eff.change))])
+            ctx.tr_fill(
+                "plugins.gachahusbu.kd7d7085f38",
+                &[("p0", &format!("{}", eff.change))],
+            )
         } else {
-            ctx.tr_fill("plugins.gachahusbu.k9527ea4a00", &[("p0", &format!("{}", eff.change))])
+            ctx.tr_fill(
+                "plugins.gachahusbu.k9527ea4a00",
+                &[("p0", &format!("{}", eff.change))],
+            )
         };
-        let text = ctx.tr_fill("plugins.gachahusbu.kde6e054cd9", &[("p0", &format!("{}", result.text)), ("p1", &format!("{}", aff_line)), ("p2", &format!("{}", fmt_num(new_aff))), ("p3", &format!("{}", koin)), ("p4", &format!("{}", result.exp))]);
+        let text = ctx.tr_fill(
+            "plugins.gachahusbu.kde6e054cd9",
+            &[
+                ("p0", &result.text.to_string()),
+                ("p1", &aff_line.to_string()),
+                ("p2", &fmt_num(new_aff).to_string()),
+                ("p3", &format!("{}", koin)),
+                ("p4", &format!("{}", result.exp)),
+            ],
+        );
         return balas(&ctx.sender, text, Some(patch), Some("❤️"));
     }
 
@@ -1932,9 +2031,19 @@ fn action_engine(
         let koin_part = if event_koin == 0 {
             String::new()
         } else {
-            ctx.tr_fill("plugins.gachahusbu.k3cfb1d0f37", &[("p0", &format!("{}", thousands_en(event_koin)))])
+            ctx.tr_fill(
+                "plugins.gachahusbu.k3cfb1d0f37",
+                &[("p0", &thousands_en(event_koin).to_string())],
+            )
         };
-        event_block = ctx.tr_fill("plugins.gachahusbu.k2fb164c904", &[("p0", &format!("{}", ev.text)), ("p1", &format!("{}", aff_part)), ("p2", &format!("{}", koin_part))]);
+        event_block = ctx.tr_fill(
+            "plugins.gachahusbu.k2fb164c904",
+            &[
+                ("p0", &ev.text.to_string()),
+                ("p1", &aff_part.to_string()),
+                ("p2", &koin_part.to_string()),
+            ],
+        );
         event_exp = true;
     }
     let new_aff = new_aff.clamp(0.0, 100.0);
@@ -1952,18 +2061,34 @@ fn action_engine(
     patch.insert("exp".into(), jnum(new_exp as f64));
     patch.insert("rpg".into(), Value::Object(rpg));
 
-    let mut aff_text = ctx.tr_fill("plugins.gachahusbu.kd8e616cec6", &[("p0", &format!("{}", fmt_num(new_aff)))]);
+    let mut aff_text = ctx.tr_fill(
+        "plugins.gachahusbu.kd8e616cec6",
+        &[("p0", &fmt_num(new_aff).to_string())],
+    );
     if eff.change != 0 {
-        aff_text = ctx.tr_fill("plugins.gachahusbu.k15f3c817b9", &[("p0", &format!("{}", if eff.change > 0 { "+" } else { "" })), ("p1", &format!("{}", eff.change)), ("p2", &format!("{}", fmt_num(new_aff)))]);
+        aff_text = ctx.tr_fill(
+            "plugins.gachahusbu.k15f3c817b9",
+            &[
+                ("p0", (if eff.change > 0 { "+" } else { "" })),
+                ("p1", &format!("{}", eff.change)),
+                ("p2", &fmt_num(new_aff).to_string()),
+            ],
+        );
     }
     if new_aff == 100.0 {
         aff_text = "💞 *Affection MAKSIMAL! (100/100)* 🎉\n💍 *Dia akan melamarmu!*".to_string();
     }
     if neg_decay > 0 {
-        aff_text.push_str(&ctx.tr_fill("plugins.gachahusbu.k8e81899eed", &[("p0", &format!("{}", neg_decay))]));
+        aff_text.push_str(&ctx.tr_fill(
+            "plugins.gachahusbu.k8e81899eed",
+            &[("p0", &format!("{}", neg_decay))],
+        ));
     }
     if eff.angry {
-        aff_text.push_str(&ctx.tr_fill("plugins.gachahusbu.k9acd2f0a20", &[("p0", &format!("{}", eff.drain))]));
+        aff_text.push_str(&ctx.tr_fill(
+            "plugins.gachahusbu.k9acd2f0a20",
+            &[("p0", &format!("{}", eff.drain))],
+        ));
     }
     if !eff.extra.is_empty() {
         aff_text.push('\n');
@@ -1991,16 +2116,34 @@ fn action_engine(
         }
         patch.insert("husbu".into(), Value::Null);
         mutations.push(set_user(&ctx.sender, patch));
-        let text = ctx.tr_fill("plugins.gachahusbu.k85c1c01649", &[("p0", &format!("{}", name.to_uppercase())), ("p1", &format!("{}", ctx.prefix))]);
+        let text = ctx.tr_fill(
+            "plugins.gachahusbu.k85c1c01649",
+            &[
+                ("p0", &name.to_uppercase().to_string()),
+                ("p1", &ctx.prefix.to_string()),
+            ],
+        );
         return Reply::text(text).mutating(mutations).with_reaction("💔");
     }
 
     let koin_line = if event_koin != 0 {
-        ctx.tr_fill("plugins.gachahusbu.k97efab6f58", &[("p0", &format!("{}", thousands_en(event_koin)))])
+        ctx.tr_fill(
+            "plugins.gachahusbu.k97efab6f58",
+            &[("p0", &thousands_en(event_koin).to_string())],
+        )
     } else {
         String::new()
     };
-    let text = ctx.tr_fill("plugins.gachahusbu.kcfb7136715", &[("p0", &format!("{}", result.text)), ("p1", &format!("{}", event_block)), ("p2", &format!("{}", aff_text)), ("p3", &format!("{}", result.exp)), ("p4", &format!("{}", koin_line))]);
+    let text = ctx.tr_fill(
+        "plugins.gachahusbu.kcfb7136715",
+        &[
+            ("p0", &result.text.to_string()),
+            ("p1", &event_block.to_string()),
+            ("p2", &aff_text.to_string()),
+            ("p3", &format!("{}", result.exp)),
+            ("p4", &koin_line.to_string()),
+        ],
+    );
     let emoji = if new_aff == 100.0 { "💍" } else { "✨" };
     balas(&ctx.sender, text, Some(patch), Some(emoji))
 }

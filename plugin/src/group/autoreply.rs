@@ -53,11 +53,21 @@ fn custom_replies(ctx: &Ctx) -> Vec<Value> {
 
 /// Informasi mode private saat dipakai di chat pribadi (`:161-170`).
 fn info_private(ctx: &Ctx) -> String {
-    ctx.tr_fill("plugins.autoreply.ka49e238133", &[("p0", &format!("{}", if setting_privat(ctx) {
-            "✅ AKTIF"
-        } else {
-            "❌ NONAKTIF"
-        })), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix))])
+    ctx.tr_fill(
+        "plugins.autoreply.ka49e238133",
+        &[
+            (
+                "p0",
+                (if setting_privat(ctx) {
+                    "✅ AKTIF"
+                } else {
+                    "❌ NONAKTIF"
+                }),
+            ),
+            ("p1", &ctx.prefix.to_string()),
+            ("p2", &ctx.prefix.to_string()),
+        ],
+    )
 }
 
 /// Cabang status grup (`:179-213`).
@@ -67,28 +77,67 @@ fn status_text(
     custom_len: usize,
     efektif: bool,
 ) -> String {
-    let mut text = ctx.tr_fill("plugins.autoreply.k06a76eda38", &[("p0", &format!("{}", if global_smart(ctx) {
-            "✅ AKTIF"
-        } else {
-            "❌ NONAKTIF"
-        })), ("p1", &format!("{}", match group_status {
-            None => "DEFAULT".to_string(),
-            Some(v) => {
-                if js_truthy(Some(v)) {
-                    "✅ AKTIF".to_string()
+    let mut text = ctx.tr_fill(
+        "plugins.autoreply.k06a76eda38",
+        &[
+            (
+                "p0",
+                (if global_smart(ctx) {
+                    "✅ AKTIF"
                 } else {
-                    "❌ NONAKTIF".to_string()
-                }
-            }
-        })), ("p2", &format!("{}", if setting_privat(ctx) {
-            "✅ AKTIF"
-        } else {
-            "❌ NONAKTIF"
-        })), ("p3", &format!("{}", if efektif { "✅ AKTIF" } else { "❌ NONAKTIF" })), ("p4", &format!("{}", custom_len)), ("p5", &format!("{}", ctx.prefix)), ("p6", &format!("{}", ctx.prefix)), ("p7", &format!("{}", ctx.prefix)), ("p8", &format!("{}", ctx.prefix)), ("p9", &format!("{}", ctx.prefix)), ("p10", &format!("{}", ctx.prefix))]);
+                    "❌ NONAKTIF"
+                }),
+            ),
+            (
+                "p1",
+                &(match group_status {
+                    None => "DEFAULT".to_string(),
+                    Some(v) => {
+                        if js_truthy(Some(v)) {
+                            "✅ AKTIF".to_string()
+                        } else {
+                            "❌ NONAKTIF".to_string()
+                        }
+                    }
+                })
+                .to_string(),
+            ),
+            (
+                "p2",
+                (if setting_privat(ctx) {
+                    "✅ AKTIF"
+                } else {
+                    "❌ NONAKTIF"
+                }),
+            ),
+            ("p3", (if efektif { "✅ AKTIF" } else { "❌ NONAKTIF" })),
+            ("p4", &format!("{}", custom_len)),
+            ("p5", &ctx.prefix.to_string()),
+            ("p6", &ctx.prefix.to_string()),
+            ("p7", &ctx.prefix.to_string()),
+            ("p8", &ctx.prefix.to_string()),
+            ("p9", &ctx.prefix.to_string()),
+            ("p10", &ctx.prefix.to_string()),
+        ],
+    );
     if ctx.is_owner {
-        text.push_str(&ctx.tr_fill("plugins.autoreply.ka4163f5871", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix)), ("p3", &format!("{}", ctx.prefix))]));
+        text.push_str(&ctx.tr_fill(
+            "plugins.autoreply.ka4163f5871",
+            &[
+                ("p0", &ctx.prefix.to_string()),
+                ("p1", &ctx.prefix.to_string()),
+                ("p2", &ctx.prefix.to_string()),
+                ("p3", &ctx.prefix.to_string()),
+            ],
+        ));
     }
-    text.push_str(&ctx.tr_fill("plugins.autoreply.kde39c2b80d", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.prefix))]));
+    text.push_str(&ctx.tr_fill(
+        "plugins.autoreply.kde39c2b80d",
+        &[
+            ("p0", &ctx.prefix.to_string()),
+            ("p1", &ctx.prefix.to_string()),
+        ],
+    ));
     text
 }
 
@@ -153,7 +202,7 @@ pub fn autoreply(ctx: Ctx) -> Reply {
                 key: "autoreplyPrivate".into(),
                 value: serde_json::json!(false),
             }),
-            _ => Reply::text(ctx.tr_fill("plugins.autoreply.kfad11fbaf8", &[("p0", &format!("{}", if setting_privat(&ctx) { "✅ AKTIF" } else { "❌ NONAKTIF" })), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix))])),
+            _ => Reply::text(ctx.tr_fill("plugins.autoreply.kfad11fbaf8", &[("p0", (if setting_privat(&ctx) { "✅ AKTIF" } else { "❌ NONAKTIF" })), ("p1", &ctx.prefix.to_string()), ("p2", &ctx.prefix.to_string())])),
         };
     }
 
@@ -172,7 +221,10 @@ pub fn autoreply(ctx: Ctx) -> Reply {
         if sub.as_deref() == Some("add") {
             let body = body_stripped(&ctx);
             let Some(pipe) = body.find('|') else {
-                return Reply::text(ctx.tr_fill("plugins.autoreply.k4f0c41b34e", &[("p0", &format!("{}", ctx.prefix))]));
+                return Reply::text(ctx.tr_fill(
+                    "plugins.autoreply.k4f0c41b34e",
+                    &[("p0", &ctx.prefix.to_string())],
+                ));
             };
             // `indexOf('global add ') + 11` — `-1 + 11 = 10` di versi awal kalau tidak
             // ketemu; tidak ada jalur masuk yang menghasilkannya, tapi
@@ -202,7 +254,13 @@ pub fn autoreply(ctx: Ctx) -> Reply {
                 None => list
                     .push(serde_json::json!({ "trigger": trigger.to_lowercase(), "reply": reply })),
             }
-            return Reply::text(ctx.tr_fill("plugins.autoreply.kbd1c7adc8a", &[("p0", &format!("{}", trigger)), ("p1", &format!("{}", list.len()))]))
+            return Reply::text(ctx.tr_fill(
+                "plugins.autoreply.kbd1c7adc8a",
+                &[
+                    ("p0", &trigger.to_string()),
+                    ("p1", &format!("{}", list.len())),
+                ],
+            ))
             .with_reaction("✅")
             .with_mutation(Mutation::SetSetting {
                 key: "globalCustomReplies".into(),
@@ -219,10 +277,16 @@ pub fn autoreply(ctx: Ctx) -> Reply {
                 .iter()
                 .position(|r| r.get("trigger").and_then(Value::as_str) == Some(trigger.as_str()));
             let Some(i) = posisi else {
-                return Reply::text(ctx.tr_fill("plugins.autoreply.ke3bf431ca4", &[("p0", &format!("{}", trigger))]));
+                return Reply::text(ctx.tr_fill(
+                    "plugins.autoreply.ke3bf431ca4",
+                    &[("p0", &trigger.to_string())],
+                ));
             };
             list.remove(i);
-            return Reply::text(ctx.tr_fill("plugins.autoreply.k1e7569574e", &[("p0", &format!("{}", trigger))]))
+            return Reply::text(ctx.tr_fill(
+                "plugins.autoreply.k1e7569574e",
+                &[("p0", &trigger.to_string())],
+            ))
             .with_reaction("🗑️")
             .with_mutation(Mutation::SetSetting {
                 key: "globalCustomReplies".into(),
@@ -232,9 +296,15 @@ pub fn autoreply(ctx: Ctx) -> Reply {
 
         if sub.as_deref() == Some("list") || sub.is_none() {
             if list.is_empty() {
-                return Reply::text(ctx.tr_fill("plugins.autoreply.k123d237519", &[("p0", &format!("{}", ctx.prefix))]));
+                return Reply::text(ctx.tr_fill(
+                    "plugins.autoreply.k123d237519",
+                    &[("p0", &ctx.prefix.to_string())],
+                ));
             }
-            let mut text = ctx.tr_fill("plugins.autoreply.k3c2b575d56", &[("p0", &format!("{}", list.len()))]);
+            let mut text = ctx.tr_fill(
+                "plugins.autoreply.k3c2b575d56",
+                &[("p0", &format!("{}", list.len()))],
+            );
             for (i, r) in list.iter().enumerate() {
                 let has_image = if js_truthy(r.get("image")) {
                     "🖼️"
@@ -258,7 +328,14 @@ pub fn autoreply(ctx: Ctx) -> Reply {
             return Reply::text(text.trim().to_string());
         }
 
-        return Reply::text(ctx.tr_fill("plugins.autoreply.kb68ffef15e", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.autoreply.kb68ffef15e",
+            &[
+                ("p0", &ctx.prefix.to_string()),
+                ("p1", &ctx.prefix.to_string()),
+                ("p2", &ctx.prefix.to_string()),
+            ],
+        ));
     }
 
     // --- di luar grup: info saja (`:161-170`) ------------------------------
@@ -291,14 +368,12 @@ pub fn autoreply(ctx: Ctx) -> Reply {
 
     match action.as_deref() {
         // --- on / off (`:215-225`) ----------------------------------------
-        Some("on") => {
-            Reply::text(ctx.tr("plugins.autoreply.k3e6b37d55a").to_string())
-                .with_reaction("✅")
-                .with_mutation(Mutation::SetGroup {
-                    jid: ctx.chat.clone(),
-                    data: serde_json::json!({ "autoreply": true }),
-                })
-        }
+        Some("on") => Reply::text(ctx.tr("plugins.autoreply.k3e6b37d55a").to_string())
+            .with_reaction("✅")
+            .with_mutation(Mutation::SetGroup {
+                jid: ctx.chat.clone(),
+                data: serde_json::json!({ "autoreply": true }),
+            }),
         Some("off") => Reply::text(
             "❌ *ᴀᴜᴛᴏʀᴇᴘʟʏ ᴅɪɴᴏɴᴀᴋᴛɪꜰᴋᴀɴ*\n\n> Bot tidak akan merespon otomatis di grup ini",
         )
@@ -354,8 +429,10 @@ pub fn autoreply(ctx: Ctx) -> Reply {
                 None => list.push(reply_data),
             }
 
-            let mut detail =
-                ctx.tr_fill("plugins.autoreply.ke108f0f8a5", &[("p0", &format!("{}", trigger))]);
+            let mut detail = ctx.tr_fill(
+                "plugins.autoreply.ke108f0f8a5",
+                &[("p0", &trigger.to_string())],
+            );
             if !reply.is_empty() {
                 let (potong, lebih) = potong_utf16(&reply, 50);
                 detail.push_str(&format!(
@@ -363,7 +440,10 @@ pub fn autoreply(ctx: Ctx) -> Reply {
                     if lebih { "..." } else { "" }
                 ));
             }
-            detail.push_str(&ctx.tr_fill("plugins.autoreply.k9e247d0c91", &[("p0", &format!("{}", list.len()))]));
+            detail.push_str(&ctx.tr_fill(
+                "plugins.autoreply.k9e247d0c91",
+                &[("p0", &format!("{}", list.len()))],
+            ));
             Reply::text(detail)
                 .with_reaction("✅")
                 .with_mutation(Mutation::SetGroup {
@@ -376,19 +456,31 @@ pub fn autoreply(ctx: Ctx) -> Reply {
         Some("del") | Some("rm") | Some("remove") => {
             let trigger = ctx.args[1..].join(" ").to_lowercase().trim().to_string();
             if trigger.is_empty() {
-                return Reply::text(ctx.tr_fill("plugins.autoreply.k9e6707c790", &[("p0", &format!("{}", ctx.prefix))]));
+                return Reply::text(ctx.tr_fill(
+                    "plugins.autoreply.k9e6707c790",
+                    &[("p0", &ctx.prefix.to_string())],
+                ));
             }
             let mut list = custom_replies(&ctx);
             let posisi = list
                 .iter()
                 .position(|r| r.get("trigger").and_then(Value::as_str) == Some(trigger.as_str()));
             let Some(i) = posisi else {
-                return Reply::text(ctx.tr_fill("plugins.autoreply.ke3bf431ca4", &[("p0", &format!("{}", trigger))]));
+                return Reply::text(ctx.tr_fill(
+                    "plugins.autoreply.ke3bf431ca4",
+                    &[("p0", &trigger.to_string())],
+                ));
             };
             // `unlinkSync` pada berkas gambar (`:351-357`) tidak diimplementasikan —
             // di versi awal dibungkus `try/catch` kosong, balasan tidak berubah.
             list.remove(i);
-            Reply::text(ctx.tr_fill("plugins.autoreply.kf038f06969", &[("p0", &format!("{}", trigger)), ("p1", &format!("{}", list.len()))]))
+            Reply::text(ctx.tr_fill(
+                "plugins.autoreply.kf038f06969",
+                &[
+                    ("p0", &trigger.to_string()),
+                    ("p1", &format!("{}", list.len())),
+                ],
+            ))
             .with_reaction("🗑️")
             .with_mutation(Mutation::SetGroup {
                 jid: ctx.chat.clone(),
@@ -427,9 +519,9 @@ pub fn autoreply(ctx: Ctx) -> Reply {
                 }
                 text.push('\n');
             } else {
-                text.push_str(&*ctx.tr("plugins.autoreply.kc0d4da1358"));
+                text.push_str(&ctx.tr("plugins.autoreply.kc0d4da1358"));
             }
-            text.push_str(&*ctx.tr("plugins.autoreply.k4797f597e4"));
+            text.push_str(&ctx.tr("plugins.autoreply.k4797f597e4"));
             Reply::text(text)
         }
 

@@ -73,7 +73,14 @@ pub fn weekly(ctx: Ctx) -> Reply {
     );
     data.insert("rpg".into(), Value::Object(rpg));
 
-    Reply::text(ctx.tr_fill("plugins.weekly.k701db666f4", &[("p0", &format!("{}", thousands_id(exp_reward as f64))), ("p1", &format!("{}", thousands_id(money_reward as f64))), ("p2", &format!("{}", crate_reward))]))
+    Reply::text(ctx.tr_fill(
+        "plugins.weekly.k701db666f4",
+        &[
+            ("p0", &thousands_id(exp_reward as f64).to_string()),
+            ("p1", &thousands_id(money_reward as f64).to_string()),
+            ("p2", &format!("{}", crate_reward)),
+        ],
+    ))
     .with_mutation(Mutation::SetUser {
         jid: ctx.sender.clone(),
         data: Value::Object(data),

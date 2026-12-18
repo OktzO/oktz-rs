@@ -115,7 +115,15 @@ pub fn cpuprofile(ctx: Ctx) -> Reply {
             // Nama profil ikut dihitung supaya tetap terlihat benar walau
             // profiler-nya tidak ada.
             let name = profile_name(&ctx);
-            Reply::text(ctx.tr_fill("plugins.cpuprofile.k50d9e139d9", &[("p0", &format!("{}", unavailable(&sub))), ("p1", &format!("{}", minutes)), ("p2", &format!("{}", name)), ("p3", &format!("{}", duration_ms(minutes)))]))
+            Reply::text(ctx.tr_fill(
+                "plugins.cpuprofile.k50d9e139d9",
+                &[
+                    ("p0", &unavailable(&sub).to_string()),
+                    ("p1", &format!("{}", minutes)),
+                    ("p2", &name.to_string()),
+                    ("p3", &format!("{}", duration_ms(minutes))),
+                ],
+            ))
         }
         "stop" | "status" => Reply::text(unavailable(&sub)),
         "" => Reply::text(unavailable("status")),

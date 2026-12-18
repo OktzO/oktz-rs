@@ -43,7 +43,13 @@ pub fn berladang(ctx: Ctx) -> Reply {
     let stamina = stamina_or_100(&rpg);
 
     if stamina < STAMINA_COST {
-        return Reply::text(ctx.tr_fill("plugins.berladang.k231879cd3d", &[("p0", &format!("{}", STAMINA_COST)), ("p1", &format!("{}", stamina))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.berladang.k231879cd3d",
+            &[
+                ("p0", &format!("{}", STAMINA_COST)),
+                ("p1", &format!("{}", stamina)),
+            ],
+        ));
     }
     rpg.insert("stamina".into(), serde_json::json!(stamina - STAMINA_COST));
 
@@ -68,7 +74,7 @@ pub fn berladang(ctx: Ctx) -> Reply {
     if lines.is_empty() {
         let have = or_default(inv.get("padi").and_then(Value::as_i64), 0);
         inv.insert("padi".to_string(), serde_json::json!(have + 1));
-        lines.push_str(&*ctx.tr("plugins.berladang.k67a15a0eb1"));
+        lines.push_str(&ctx.tr("plugins.berladang.k67a15a0eb1"));
         total_value = 100;
     }
 
@@ -80,7 +86,16 @@ pub fn berladang(ctx: Ctx) -> Reply {
         // Pesan sebelum jeda `setTimeout`.
         "Menyiapkan cangkul dan menyiram tanah... 🌱💧\nSemoga hari ini panen berlimpah!"
             .to_string(),
-        ctx.tr_fill("plugins.berladang.k0751373ddc", &[("p0", &format!("{}", lines)), ("p1", &format!("{}", thousands_id(total_value as f64))), ("p2", &format!("{}", exp_gain)), ("p3", &format!("{}", STAMINA_COST)), ("p4", &format!("{}", ctx.prefix))]),
+        ctx.tr_fill(
+            "plugins.berladang.k0751373ddc",
+            &[
+                ("p0", &lines.to_string()),
+                ("p1", &thousands_id(total_value as f64).to_string()),
+                ("p2", &format!("{}", exp_gain)),
+                ("p3", &format!("{}", STAMINA_COST)),
+                ("p4", &ctx.prefix.to_string()),
+            ],
+        ),
     ])
     .with_mutation(Mutation::SetUser {
         jid: ctx.sender.clone(),

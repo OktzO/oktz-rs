@@ -66,7 +66,14 @@ pub fn tagall(ctx: Ctx) -> Reply {
     targets.truncate(MAX_MENTION);
 
     Reply::Text {
-        text: ctx.tr_fill("plugins.tagall.k1d24e327f4", &[("p0", &format!("{}", text)), ("p1", &format!("{}", targets.len())), ("p2", &format!("{}", member_list(&targets)))]),
+        text: ctx.tr_fill(
+            "plugins.tagall.k1d24e327f4",
+            &[
+                ("p0", text),
+                ("p1", &format!("{}", targets.len())),
+                ("p2", &member_list(&targets).to_string()),
+            ],
+        ),
         mentions: targets.iter().filter_map(|p| mention_peserta(p)).collect(),
     }
 }

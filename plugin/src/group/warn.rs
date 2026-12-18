@@ -140,14 +140,17 @@ pub fn warn(ctx: Ctx) -> Reply {
     if ctx.args.first().map(|a| a.to_lowercase()).as_deref() == Some("max") {
         let new_max = ctx.args.get(1).and_then(|a| parse_int(a));
         if !new_max.is_some_and(|n| (1..=20).contains(&n)) {
-            return Reply::text(ctx.tr_fill("plugins.warn.k4bcee26300", &[("p0", &format!("{}", ctx.prefix))]));
+            return Reply::text(ctx.tr_fill(
+                "plugins.warn.k4bcee26300",
+                &[("p0", &ctx.prefix.to_string())],
+            ));
         }
         let n = new_max.unwrap_or_default();
         return Reply::text(ctx.tr_fill("plugins.warn.k28ef3e3c60", &[("p0", &format!("{}", n))]))
-        .with_mutation(Mutation::SetGroup {
-            jid: ctx.chat.clone(),
-            data: serde_json::json!({ "maxWarnings": n }),
-        });
+            .with_mutation(Mutation::SetGroup {
+                jid: ctx.chat.clone(),
+                data: serde_json::json!({ "maxWarnings": n }),
+            });
     }
 
     // `m.quoted ? m.quoted.sender: m.mentionedJid[0]`.
@@ -191,7 +194,17 @@ pub fn warn(ctx: Ctx) -> Reply {
 
     let num = crate::common::tampil_jid(&ctx, &target);
     Reply::Text {
-        text: ctx.tr_fill("plugins.warn.k5a22bc8e70", &[("p0", &format!("{}", num)), ("p1", &format!("{}", count)), ("p2", &format!("{}", count)), ("p3", &format!("{}", max)), ("p4", &format!("{}", reason)), ("p5", &format!("{}", max - count))]),
+        text: ctx.tr_fill(
+            "plugins.warn.k5a22bc8e70",
+            &[
+                ("p0", &num.to_string()),
+                ("p1", &format!("{}", count)),
+                ("p2", &format!("{}", count)),
+                ("p3", &format!("{}", max)),
+                ("p4", &reason.to_string()),
+                ("p5", &format!("{}", max - count)),
+            ],
+        ),
         mentions: crate::common::mention_jid(&ctx, &target)
             .into_iter()
             .collect(),

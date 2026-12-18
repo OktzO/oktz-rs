@@ -110,7 +110,11 @@ pub fn tovideo(ctx: Ctx) -> Reply {
 
     let mp4 = match mp4 {
         Ok(b) => b,
-        Err(e) => return Reply::text(ctx.tr_fill("plugins.tovideo.ke5622ada48", &[("p0", &format!("{}", e))])),
+        Err(e) => {
+            return Reply::text(
+                ctx.tr_fill("plugins.tovideo.ke5622ada48", &[("p0", &e.to_string())]),
+            );
+        }
     };
 
     if mp4.len() < 100 {

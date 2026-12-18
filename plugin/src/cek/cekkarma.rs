@@ -27,9 +27,23 @@ pub(crate) fn karma_text(ctx: &Ctx, percent: u32) -> String {
     let (number, is_self) = num_and_self(ctx);
     let desc = karma_desc(percent);
     if is_self {
-        ctx.tr_fill("plugins.cekkarma.k572ff6e065", &[("p0", &format!("{}", number)), ("p1", &format!("{}", percent)), ("p2", &format!("{}", desc))])
+        ctx.tr_fill(
+            "plugins.cekkarma.k572ff6e065",
+            &[
+                ("p0", &number.to_string()),
+                ("p1", &format!("{}", percent)),
+                ("p2", desc),
+            ],
+        )
     } else {
-        ctx.tr_fill("plugins.cekkarma.kfd64aee4ab", &[("p0", &format!("{}", number)), ("p1", &format!("{}", percent)), ("p2", &format!("{}", desc))])
+        ctx.tr_fill(
+            "plugins.cekkarma.kfd64aee4ab",
+            &[
+                ("p0", &number.to_string()),
+                ("p1", &format!("{}", percent)),
+                ("p2", desc),
+            ],
+        )
     }
 }
 

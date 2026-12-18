@@ -51,7 +51,17 @@ pub fn antiphising(ctx: Ctx) -> Reply {
             .group_field("antiphisingMode")
             .and_then(Value::as_str)
             .unwrap_or("remove");
-        return Reply::text(ctx.tr_fill("plugins.antiphising.k1b44c1bdec", &[("p0", &format!("{}", status.to_uppercase())), ("p1", &format!("{}", mode.to_uppercase())), ("p2", &format!("{}", ctx.prefix)), ("p3", &format!("{}", ctx.prefix)), ("p4", &format!("{}", ctx.prefix)), ("p5", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.antiphising.k1b44c1bdec",
+            &[
+                ("p0", &status.to_uppercase().to_string()),
+                ("p1", &mode.to_uppercase().to_string()),
+                ("p2", &ctx.prefix.to_string()),
+                ("p3", &ctx.prefix.to_string()),
+                ("p4", &ctx.prefix.to_string()),
+                ("p5", &ctx.prefix.to_string()),
+            ],
+        ));
     }
 
     match option.as_str() {

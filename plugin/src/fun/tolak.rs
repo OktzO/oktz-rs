@@ -95,7 +95,10 @@ pub fn tolak(ctx: Ctx) -> Reply {
         .and_then(Value::as_str);
     if pasangan != Some(ctx.sender.as_str()) && tembak_target != Some(ctx.sender.as_str()) {
         return Reply::Text {
-            text: ctx.tr_fill("plugins.tolak.k8a562f0aae", &[("p0", &format!("{}", shooter_num))]),
+            text: ctx.tr_fill(
+                "plugins.tolak.k8a562f0aae",
+                &[("p0", &shooter_num.to_string())],
+            ),
             mentions: vec![shooter_jid],
         };
     }

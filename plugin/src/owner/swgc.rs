@@ -177,7 +177,13 @@ pub fn swgc(ctx: Ctx) -> Reply {
         vec![CardSection::new("Daftar Grup").rows(rows)],
     );
 
-    let body = ctx.tr_fill("plugins.swgc.k54155ae820", &[("p0", &format!("{}", label_media(&jenis))), ("p1", &format!("{}", groups.len()))]);
+    let body = ctx.tr_fill(
+        "plugins.swgc.k54155ae820",
+        &[
+            ("p0", label_media(&jenis)),
+            ("p1", &format!("{}", groups.len())),
+        ],
+    );
 
     let footer = {
         let n = ctx.config().bot.name.clone();

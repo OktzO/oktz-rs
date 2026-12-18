@@ -17,7 +17,10 @@ use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 )]
 pub fn setjadibotlimit(ctx: Ctx) -> Reply {
     let Some(limit) = ctx.args.first().and_then(|a| a.parse::<usize>().ok()) else {
-        return Reply::text(ctx.tr_fill("plugins.setjadibotlimit.k9119ea713a", &[("p0", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.setjadibotlimit.k9119ea713a",
+            &[("p0", &ctx.prefix.to_string())],
+        ));
     };
     if limit == 0 {
         return Reply::text(ctx.tr("plugins.setjadibotlimit.k4de0b0cda4").to_string());
@@ -26,7 +29,10 @@ pub fn setjadibotlimit(ctx: Ctx) -> Reply {
     if let Err(e) = ctx.jadibot().jadibot_set_limit(limit) {
         return Reply::text(format!("❌ *ɢᴀɢᴀʟ*\n\n> {e}"));
     }
-    Reply::text(ctx.tr_fill("plugins.setjadibotlimit.k10474a37b0", &[("p0", &format!("{}", limit))]))
+    Reply::text(ctx.tr_fill(
+        "plugins.setjadibotlimit.k10474a37b0",
+        &[("p0", &format!("{}", limit))],
+    ))
     .with_mutation(Mutation::SetSetting {
         key: "jadibotLimits".into(),
         value: serde_json::json!({ "total": limit }),

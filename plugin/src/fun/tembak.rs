@@ -107,7 +107,14 @@ pub fn tembak(ctx: Ctx) -> Reply {
                 .map(str::to_string)
                 .unwrap_or_else(|| "-".to_string());
             return Reply::Text {
-                text: ctx.tr_fill("plugins.tembak.k7d33d7a22c", &[("p0", &format!("{}", jid_number(pasangan_sender))), ("p1", &format!("{}", nama_partner)), ("p2", &format!("{}", ctx.prefix))]),
+                text: ctx.tr_fill(
+                    "plugins.tembak.k7d33d7a22c",
+                    &[
+                        ("p0", jid_number(pasangan_sender)),
+                        ("p1", &nama_partner.to_string()),
+                        ("p2", &ctx.prefix.to_string()),
+                    ],
+                ),
                 mentions: vec![pasangan_sender.to_string()],
             };
         }
@@ -120,7 +127,10 @@ pub fn tembak(ctx: Ctx) -> Reply {
         let partner_data = data_user(&ctx, pasangan_target);
         if pasangan(&partner_data) == Some(target_jid.as_str()) {
             return Reply::Text {
-                text: ctx.tr_fill("plugins.tembak.k73e337f5bc", &[("p0", &format!("{}", jid_number(pasangan_target)))]),
+                text: ctx.tr_fill(
+                    "plugins.tembak.k73e337f5bc",
+                    &[("p0", jid_number(pasangan_target))],
+                ),
                 mentions: vec![pasangan_target.to_string()],
             };
         }
@@ -145,7 +155,13 @@ pub fn tembak(ctx: Ctx) -> Reply {
         // `delete global.tembakSessions[...]` — menghapus kunci sesi balasan.
         ctx.session_take(&session_key(&ctx.chat, &target_jid));
         return Reply::Text {
-            text: ctx.tr_fill("plugins.tembak.k97f74685d1", &[("p0", &format!("{}", jid_number(&ctx.sender))), ("p1", &format!("{}", jid_number(&target_jid)))]),
+            text: ctx.tr_fill(
+                "plugins.tembak.k97f74685d1",
+                &[
+                    ("p0", jid_number(&ctx.sender)),
+                    ("p1", jid_number(&target_jid)),
+                ],
+            ),
             mentions: vec![ctx.sender.clone(), target_jid.clone()],
         }
         .mutating(mutations)
@@ -175,10 +191,21 @@ pub fn tembak(ctx: Ctx) -> Reply {
         }),
     );
 
-    let terima = ctx.tr_fill("plugins.tembak.kb3a29f99e6", &[("p0", &format!("{}", ctx.prefix))]);
+    let terima = ctx.tr_fill(
+        "plugins.tembak.kb3a29f99e6",
+        &[("p0", &ctx.prefix.to_string())],
+    );
     let tolak = format!("{}tolak", ctx.prefix);
     Reply::Text {
-        text: ctx.tr_fill("plugins.tembak.k6c7dec5a5c", &[("p0", &format!("{}", jid_number(&target_jid))), ("p1", &format!("{}", jid_number(&ctx.sender))), ("p2", &format!("{}", terima)), ("p3", &format!("{}", tolak))]),
+        text: ctx.tr_fill(
+            "plugins.tembak.k6c7dec5a5c",
+            &[
+                ("p0", jid_number(&target_jid)),
+                ("p1", jid_number(&ctx.sender)),
+                ("p2", &terima.to_string()),
+                ("p3", &tolak.to_string()),
+            ],
+        ),
         mentions: vec![target_jid, ctx.sender.clone()],
     }
     .mutating(mutations)
@@ -230,7 +257,14 @@ pub fn tembak_answer(ctx: &Ctx) -> Option<Reply> {
         ];
         return Some(
             Reply::Text {
-                text: ctx.tr_fill("plugins.tembak.k703f1dfb2e", &[("p0", &format!("{}", shooter_num)), ("p1", &format!("{}", sender_num)), ("p2", &format!("{}", shooter_num))]),
+                text: ctx.tr_fill(
+                    "plugins.tembak.k703f1dfb2e",
+                    &[
+                        ("p0", &shooter_num.to_string()),
+                        ("p1", &sender_num.to_string()),
+                        ("p2", &shooter_num.to_string()),
+                    ],
+                ),
                 mentions: vec![ctx.sender.clone(), shooter],
             }
             .mutating(mutations)
@@ -252,7 +286,14 @@ pub fn tembak_answer(ctx: &Ctx) -> Option<Reply> {
     ];
     Some(
         Reply::Text {
-            text: ctx.tr_fill("plugins.tembak.kcf5f0372ec", &[("p0", &format!("{}", shooter_num)), ("p1", &format!("{}", sender_num)), ("p2", &format!("{}", shooter_num))]),
+            text: ctx.tr_fill(
+                "plugins.tembak.kcf5f0372ec",
+                &[
+                    ("p0", &shooter_num.to_string()),
+                    ("p1", &sender_num.to_string()),
+                    ("p2", &shooter_num.to_string()),
+                ],
+            ),
             mentions: vec![ctx.sender.clone(), shooter],
         }
         .mutating(mutations)

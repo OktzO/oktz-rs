@@ -61,7 +61,7 @@ pub fn marry(ctx: Ctx) -> Reply {
         .filter(|s| !s.is_empty());
     if let Some(spouse) = spouse {
         return Reply::Text {
-            text: ctx.tr_fill("plugins.marry.k70d0979436", &[("p0", &format!("{}", jid_name(spouse)))]),
+            text: ctx.tr_fill("plugins.marry.k70d0979436", &[("p0", jid_name(spouse))]),
             mentions: vec![spouse.to_string()],
         };
     }
@@ -73,14 +73,17 @@ pub fn marry(ctx: Ctx) -> Reply {
         .is_some_and(|s| !s.is_empty())
     {
         return Reply::Text {
-            text: ctx.tr_fill("plugins.marry.kb7444dd869", &[("p0", &format!("{}", jid_name(&target)))]),
+            text: ctx.tr_fill("plugins.marry.kb7444dd869", &[("p0", jid_name(&target))]),
             mentions: vec![target],
         };
     }
 
     let koin = int_field(&ctx, "koin");
     if koin < MARRIAGE_COST {
-        return Reply::text(ctx.tr_fill("plugins.marry.k52c2e56c7b", &[("p0", &format!("{}", thousands_id(koin as f64)))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.marry.k52c2e56c7b",
+            &[("p0", &thousands_id(koin as f64).to_string())],
+        ));
     }
 
     let now = now_ms();
@@ -91,7 +94,14 @@ pub fn marry(ctx: Ctx) -> Reply {
     partner_rpg.insert("marriedAt".into(), serde_json::json!(now));
 
     Reply::Text {
-        text: ctx.tr_fill("plugins.marry.ka423c41bf1", &[("p0", &format!("{}", jid_name(&ctx.sender))), ("p1", &format!("{}", jid_name(&target))), ("p2", &format!("{}", thousands_id(MARRIAGE_COST as f64)))]),
+        text: ctx.tr_fill(
+            "plugins.marry.ka423c41bf1",
+            &[
+                ("p0", jid_name(&ctx.sender)),
+                ("p1", jid_name(&target)),
+                ("p2", &thousands_id(MARRIAGE_COST as f64).to_string()),
+            ],
+        ),
         mentions: vec![ctx.sender.clone(), target.clone()],
     }
     .with_reaction("💍")

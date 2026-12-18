@@ -299,7 +299,17 @@ pub fn cekidch(ctx: Ctx) -> Reply {
         ch_desc.clone()
     };
 
-    let info_text = ctx.tr_fill("plugins.cekidch.k583f0af20e", &[("p0", &format!("{}", ch_name)), ("p1", &format!("{}", meta.id)), ("p2", &format!("{}", format_subs(meta.subscribers))), ("p3", &format!("{}", ch_verified)), ("p4", &format!("{}", ch_created)), ("p5", &format!("{}", desc_preview))]);
+    let info_text = ctx.tr_fill(
+        "plugins.cekidch.k583f0af20e",
+        &[
+            ("p0", &ch_name.to_string()),
+            ("p1", &meta.id.to_string()),
+            ("p2", &format_subs(meta.subscribers).to_string()),
+            ("p3", ch_verified),
+            ("p4", &ch_created.to_string()),
+            ("p5", &desc_preview.to_string()),
+        ],
+    );
 
     let buttons = vec![
         InteractiveButton::new(

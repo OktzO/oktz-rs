@@ -141,7 +141,11 @@ pub fn igstalk(ctx: Ctx) -> Reply {
     };
     let body = res.json().unwrap_or(Value::Null);
     let Some(d) = body.get("data") else {
-        return Reply::text(ctx.tr_fill("plugins.igstalk.kf488735cf2", &[("p0", &format!("{}", username))])).with_reaction("❌");
+        return Reply::text(ctx.tr_fill(
+            "plugins.igstalk.kf488735cf2",
+            &[("p0", &username.to_string())],
+        ))
+        .with_reaction("❌");
     };
     if !body
         .get("status")
@@ -150,7 +154,11 @@ pub fn igstalk(ctx: Ctx) -> Reply {
             .and_then(Value::as_str)
             .is_none_or(|s| s.is_empty())
     {
-        return Reply::text(ctx.tr_fill("plugins.igstalk.kf488735cf2", &[("p0", &format!("{}", username))])).with_reaction("❌");
+        return Reply::text(ctx.tr_fill(
+            "plugins.igstalk.kf488735cf2",
+            &[("p0", &username.to_string())],
+        ))
+        .with_reaction("❌");
     }
 
     let cap = caption(d, &username);

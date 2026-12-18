@@ -88,9 +88,26 @@ pub fn garden(ctx: Ctx) -> Reply {
         Some("plant" | "harvest" | "status" | "buy")
     );
     if !known {
-        let mut txt = ctx.tr_fill("plugins.garden.k699eaaf943", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix)), ("p3", &format!("{}", ctx.prefix))]);
+        let mut txt = ctx.tr_fill(
+            "plugins.garden.k699eaaf943",
+            &[
+                ("p0", &ctx.prefix.to_string()),
+                ("p1", &ctx.prefix.to_string()),
+                ("p2", &ctx.prefix.to_string()),
+                ("p3", &ctx.prefix.to_string()),
+            ],
+        );
         for (key, name, grow, _, sell, seed) in CROPS {
-            txt.push_str(&ctx.tr_fill("plugins.garden.kd3a9d59c75", &[("p0", &format!("{}", name)), ("p1", &format!("{}", format_time(grow))), ("p2", &format!("{}", sell)), ("p3", &format!("{}", seed)), ("p4", &format!("{}", key))]));
+            txt.push_str(&ctx.tr_fill(
+                "plugins.garden.kd3a9d59c75",
+                &[
+                    ("p0", name),
+                    ("p1", &format_time(grow).to_string()),
+                    ("p2", &format!("{}", sell)),
+                    ("p3", &format!("{}", seed)),
+                    ("p4", key),
+                ],
+            ));
         }
         return Reply::text(txt);
     }
@@ -98,11 +115,20 @@ pub fn garden(ctx: Ctx) -> Reply {
     match action.as_deref().unwrap_or_default() {
         "status" => {
             let all = plots(&rpg);
-            let mut txt = ctx.tr_fill("plugins.garden.k4c4f4b55c2", &[("p0", &format!("{}", all.len())), ("p1", &format!("{}", max_plots(&rpg)))]);
+            let mut txt = ctx.tr_fill(
+                "plugins.garden.k4c4f4b55c2",
+                &[
+                    ("p0", &format!("{}", all.len())),
+                    ("p1", &format!("{}", max_plots(&rpg))),
+                ],
+            );
             if all.is_empty() {
-                txt.push_str(&ctx.tr_fill("plugins.garden.k4e1cdb3d1a", &[("p0", &format!("{}", ctx.prefix))]));
+                txt.push_str(&ctx.tr_fill(
+                    "plugins.garden.k4e1cdb3d1a",
+                    &[("p0", &ctx.prefix.to_string())],
+                ));
             } else {
-                txt.push_str(&*ctx.tr("plugins.garden.k1ee43f0c54"));
+                txt.push_str(&ctx.tr("plugins.garden.k1ee43f0c54"));
                 for (i, plot) in all.iter().enumerate() {
                     let key = plot.get("crop").and_then(Value::as_str).unwrap_or_default();
                     let planted = plot.get("plantedAt").and_then(Value::as_i64).unwrap_or(0);
@@ -114,7 +140,14 @@ pub fn garden(ctx: Ctx) -> Reply {
                     } else {
                         format!("Tumbuh dalam ⏳ {}", format_time(left))
                     };
-                    txt.push_str(&ctx.tr_fill("plugins.garden.kb174bc61e6", &[("p0", &format!("{}", i + 1)), ("p1", &format!("{}", name)), ("p2", &format!("{}", status))]));
+                    txt.push_str(&ctx.tr_fill(
+                        "plugins.garden.kb174bc61e6",
+                        &[
+                            ("p0", &format!("{}", i + 1)),
+                            ("p1", name),
+                            ("p2", &status.to_string()),
+                        ],
+                    ));
                 }
             }
             Reply::text(txt)
@@ -122,24 +155,54 @@ pub fn garden(ctx: Ctx) -> Reply {
 
         "buy" => {
             let Some(crop_name) = crop_name else {
-                return Reply::text(ctx.tr_fill("plugins.garden.k87265df2ed", &[("p0", &format!("{}", ctx.prefix))]));
+                return Reply::text(ctx.tr_fill(
+                    "plugins.garden.k87265df2ed",
+                    &[("p0", &ctx.prefix.to_string())],
+                ));
             };
             let Some(&(_, name, _, _, _, seed_price)) = crop(&crop_name) else {
-                return Reply::text(ctx.tr_fill("plugins.garden.k032b7dfa1a", &[("p0", &format!("{}", ctx.prefix))]));
+                return Reply::text(ctx.tr_fill(
+                    "plugins.garden.k032b7dfa1a",
+                    &[("p0", &ctx.prefix.to_string())],
+                ));
             };
 
             let qty = buy_qty(ctx.args.get(2));
             let cost = seed_price * qty;
             let koin = crate::common::int_field(&ctx, "koin");
             if koin < cost {
-                return Reply::text(ctx.tr_fill("plugins.garden.kd2c81a08dd", &[("p0", &format!("{}", crate::tools::kalkulatormbg::thousands_id(cost as f64))), ("p1", &format!("{}", crate::tools::kalkulatormbg::thousands_id(koin as f64)))]));
+                return Reply::text(ctx.tr_fill(
+                    "plugins.garden.kd2c81a08dd",
+                    &[
+                        (
+                            "p0",
+                            &crate::tools::kalkulatormbg::thousands_id(cost as f64).to_string(),
+                        ),
+                        (
+                            "p1",
+                            &crate::tools::kalkulatormbg::thousands_id(koin as f64).to_string(),
+                        ),
+                    ],
+                ));
             }
 
             let key = seed_key(&crop_name);
             let have = or_default(inv.get(&key).and_then(Value::as_i64), 0);
             inv.insert(key, serde_json::json!(have + qty));
 
-            Reply::text(ctx.tr_fill("plugins.garden.k757d10c0fb", &[("p0", &format!("{}", qty)), ("p1", &format!("{}", name)), ("p2", &format!("{}", crate::tools::kalkulatormbg::thousands_id(cost as f64))), ("p3", &format!("{}", ctx.prefix)), ("p4", &format!("{}", crop_name))]))
+            Reply::text(ctx.tr_fill(
+                "plugins.garden.k757d10c0fb",
+                &[
+                    ("p0", &format!("{}", qty)),
+                    ("p1", name),
+                    (
+                        "p2",
+                        &crate::tools::kalkulatormbg::thousands_id(cost as f64).to_string(),
+                    ),
+                    ("p3", &ctx.prefix.to_string()),
+                    ("p4", &crop_name.to_string()),
+                ],
+            ))
             .with_mutation(Mutation::SetUser {
                 jid: ctx.sender.clone(),
                 data: serde_json::json!({ "koin": koin - cost, "inventory": inv }),
@@ -148,7 +211,10 @@ pub fn garden(ctx: Ctx) -> Reply {
 
         "plant" => {
             let Some(crop_name) = crop_name else {
-                return Reply::text(ctx.tr_fill("plugins.garden.k8bc83d5666", &[("p0", &format!("{}", ctx.prefix))]));
+                return Reply::text(ctx.tr_fill(
+                    "plugins.garden.k8bc83d5666",
+                    &[("p0", &ctx.prefix.to_string())],
+                ));
             };
             let Some(&(_, name, grow, ..)) = crop(&crop_name) else {
                 return Reply::text(ctx.tr("plugins.garden.k25d8909e2c").to_string());
@@ -165,7 +231,14 @@ pub fn garden(ctx: Ctx) -> Reply {
             let key = seed_key(&crop_name);
             let have = or_default(inv.get(&key).and_then(Value::as_i64), 0);
             if have < 1 {
-                return Reply::text(ctx.tr_fill("plugins.garden.k1dda677728", &[("p0", &format!("{}", name)), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", crop_name))]));
+                return Reply::text(ctx.tr_fill(
+                    "plugins.garden.k1dda677728",
+                    &[
+                        ("p0", name),
+                        ("p1", &ctx.prefix.to_string()),
+                        ("p2", &crop_name.to_string()),
+                    ],
+                ));
             }
 
             let left = have - 1;
@@ -187,7 +260,10 @@ pub fn garden(ctx: Ctx) -> Reply {
                 .or_insert(serde_json::json!(MAX_PLOTS));
             rpg.insert("garden".into(), Value::Object(garden_obj));
 
-            Reply::text(ctx.tr_fill("plugins.garden.k50168832d3", &[("p0", &format!("{}", name)), ("p1", &format!("{}", format_time(grow)))]))
+            Reply::text(ctx.tr_fill(
+                "plugins.garden.k50168832d3",
+                &[("p0", name), ("p1", &format_time(grow).to_string())],
+            ))
             .with_mutation(Mutation::SetUser {
                 jid: ctx.sender.clone(),
                 data: serde_json::json!({ "inventory": inv, "rpg": rpg }),
@@ -206,7 +282,10 @@ pub fn garden(ctx: Ctx) -> Reply {
                 .collect();
 
             if ready.is_empty() {
-                return Reply::text(ctx.tr_fill("plugins.garden.kc0251e26a8", &[("p0", &format!("{}", ctx.prefix))]));
+                return Reply::text(ctx.tr_fill(
+                    "plugins.garden.kc0251e26a8",
+                    &[("p0", &ctx.prefix.to_string())],
+                ));
             }
 
             let mut total_exp = 0;
@@ -245,7 +324,13 @@ pub fn garden(ctx: Ctx) -> Reply {
             let old_exp = or_default(ctx.user_field("exp").and_then(Value::as_i64), 0);
             let new_exp = apply_exp(&mut rpg, old_exp, total_exp);
 
-            Reply::text(ctx.tr_fill("plugins.garden.k875c1f2071", &[("p0", &format!("{}", lines.join("\n"))), ("p1", &format!("{}", total_exp))]))
+            Reply::text(ctx.tr_fill(
+                "plugins.garden.k875c1f2071",
+                &[
+                    ("p0", &lines.join("\n").to_string()),
+                    ("p1", &format!("{}", total_exp)),
+                ],
+            ))
             .with_reaction("✅")
             .with_mutation(Mutation::SetUser {
                 jid: ctx.sender.clone(),

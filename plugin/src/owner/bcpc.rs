@@ -26,7 +26,15 @@ fn jeda(ctx: &Ctx) -> i64 {
 /// Panduan.
 fn panduan(ctx: &Ctx) -> String {
     let jeda = jeda(ctx);
-    ctx.tr_fill("plugins.bcpc.k81d1d1b48d", &[("p0", &format!("{}", jeda)), ("p1", &format!("{}", format_jeda_detik(jeda))), ("p2", &format!("{}", ctx.prefix)), ("p3", &format!("{}", ctx.prefix))])
+    ctx.tr_fill(
+        "plugins.bcpc.k81d1d1b48d",
+        &[
+            ("p0", &format!("{}", jeda)),
+            ("p1", &format_jeda_detik(jeda).to_string()),
+            ("p2", &ctx.prefix.to_string()),
+            ("p3", &ctx.prefix.to_string()),
+        ],
+    )
 }
 
 /// `(jeda / 1000).toFixed(1)`.
@@ -62,7 +70,10 @@ pub fn bcpc(ctx: Ctx) -> Reply {
         .session_get(STATUS_KEY)
         .is_some_and(|v| crate::common::js_truthy_value(&v))
     {
-        return Reply::text(ctx.tr_fill("plugins.bcpc.k0d5e7f91ae", &[("p0", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.bcpc.k0d5e7f91ae",
+            &[("p0", &ctx.prefix.to_string())],
+        ));
     }
 
     // `m.react("📱")` (`:60`) — reaksi jadi satu-satunya reaksi balasan.

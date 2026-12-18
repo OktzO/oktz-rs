@@ -57,10 +57,19 @@ pub(crate) fn payload(body: &Value) -> Option<&Value> {
 pub fn artinama(ctx: Ctx) -> Reply {
     let nama = ctx.args.join(" ");
     if nama.is_empty() {
-        return Reply::text(ctx.tr_fill("plugins.artinama.k1054787719", &[("p0", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.artinama.k1054787719",
+            &[("p0", &ctx.prefix.to_string())],
+        ));
     }
 
-    let url = ctx.tr_fill("plugins.artinama.kcb68a18d1d", &[("p0", &format!("{}", ENDPOINT)), ("p1", &format!("{}", encode_uri_component(&nama)))]);
+    let url = ctx.tr_fill(
+        "plugins.artinama.kcb68a18d1d",
+        &[
+            ("p0", ENDPOINT),
+            ("p1", &encode_uri_component(&nama).to_string()),
+        ],
+    );
     let error = crate::common::error_template(&ctx);
 
     let Ok(resp) = ctx.http.get(&url) else {
@@ -74,7 +83,14 @@ pub fn artinama(ctx: Ctx) -> Reply {
         return Reply::text(ctx.tr("plugins.artinama.k24a9e0afab").to_string()).with_reaction("❌");
     };
 
-    Reply::text(ctx.tr_fill("plugins.artinama.k0b49887b4c", &[("p0", &format!("{}", display(result.get("nama")))), ("p1", &format!("{}", display(result.get("arti")))), ("p2", &format!("{}", display(result.get("catatan"))))]))
+    Reply::text(ctx.tr_fill(
+        "plugins.artinama.k0b49887b4c",
+        &[
+            ("p0", &display(result.get("nama")).to_string()),
+            ("p1", &display(result.get("arti")).to_string()),
+            ("p2", &display(result.get("catatan")).to_string()),
+        ],
+    ))
     .with_reaction("✅")
 }
 

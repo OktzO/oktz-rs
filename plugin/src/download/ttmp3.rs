@@ -88,8 +88,9 @@ pub fn ttmp3(ctx: Ctx) -> Reply {
         return Reply::text(ctx.tr("plugins.ttmp3.k3d26fab256").to_string());
     }
 
-    let gagal =
-        |pesan: &str| Reply::text(ctx.tr_fill("plugins.ttmp3.k8edb3a47fa", &[("p0", &format!("{}", pesan))])).with_reaction("❌");
+    let gagal = |pesan: &str| {
+        Reply::text(ctx.tr_fill("plugins.ttmp3.k8edb3a47fa", &[("p0", pesan)])).with_reaction("❌")
+    };
 
     let Ok(hasil) = oktz_scraper::tiktok::ttdown(&*ctx.http, url) else {
         return gagal("Gagal mengambil data TikTok.");
@@ -140,7 +141,7 @@ pub fn ttmp3(ctx: Ctx) -> Reply {
             Reply::audio(MediaSource::bytes(mp3).with_mimetype("audio/mpeg")).with_reaction("✅")
         }
         Ok(_) => gagal("Gagal mengekstrak audio TikTok"),
-        Err(e) => gagal(&ctx.tr_fill("plugins.ttmp3.k9648d46302", &[("p0", &format!("{}", e))])),
+        Err(e) => gagal(&ctx.tr_fill("plugins.ttmp3.k9648d46302", &[("p0", &e.to_string())])),
     }
 }
 

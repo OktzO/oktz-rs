@@ -133,7 +133,10 @@ fn kontrol(ctx: Ctx, command: &str) -> Reply {
 
     let droplet_id = ctx.text.trim();
     if droplet_id.is_empty() {
-        return Reply::text(ctx.tr_fill("plugins.turnon.k6028d39c1f", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", command))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.turnon.k6028d39c1f",
+            &[("p0", &ctx.prefix.to_string()), ("p1", command)],
+        ));
     }
 
     let Some(aksi) = aksi(command) else {
@@ -167,7 +170,14 @@ fn kontrol(ctx: Ctx, command: &str) -> Reply {
 
     Reply::sequence(vec![
         progres,
-        Reply::text(ctx.tr_fill("plugins.turnon.kd20e711fed", &[("p0", &format!("{}", aksi.emoji)), ("p1", &format!("{}", aksi.teks)), ("p2", &format!("{}", status))]))
+        Reply::text(ctx.tr_fill(
+            "plugins.turnon.kd20e711fed",
+            &[
+                ("p0", aksi.emoji),
+                ("p1", aksi.teks),
+                ("p2", &status.to_string()),
+            ],
+        ))
         .with_reaction("✅"),
     ])
 }

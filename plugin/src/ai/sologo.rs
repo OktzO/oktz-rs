@@ -56,8 +56,7 @@ pub fn sologo(ctx: Ctx) -> Reply {
 
     let url = format!("{ENDPOINT}?prompt={}", encode_uri_component(&prompt));
     let Ok(res) = ctx.http.get(&url) else {
-        return Reply::text(ctx.tr("plugins.sologo.ke2ac0006ed").to_string())
-            .with_reaction("☢");
+        return Reply::text(ctx.tr("plugins.sologo.ke2ac0006ed").to_string()).with_reaction("☢");
     };
     // `axios` `silentJSONParsing` default: body non-JSON dipakai apa adanya,
     // jadi `data.status` undefined → cabang "⚠️ AI gagal" di bawah.
@@ -70,8 +69,7 @@ pub fn sologo(ctx: Ctx) -> Reply {
         .filter(|a| !a.is_empty())
         .and_then(|a| a.first());
     if !js_truthy(data.get("status")) || first.is_none() {
-        return Reply::text(ctx.tr("plugins.sologo.kadbae3587c").to_string())
-            .with_reaction("❌");
+        return Reply::text(ctx.tr("plugins.sologo.kadbae3587c").to_string()).with_reaction("❌");
     }
     let logo = first.expect("dijamin Some oleh guard di atas");
 
@@ -81,7 +79,15 @@ pub fn sologo(ctx: Ctx) -> Reply {
         _ => "origin".to_string(),
     };
 
-    let caption = ctx.tr_fill("plugins.sologo.k5f8e876c44", &[("p0", &format!("{}", prompt)), ("p1", &format!("{}", field(logo, "title"))), ("p2", &format!("{}", field(logo, "desc"))), ("p3", &format!("{}", logo_type))]);
+    let caption = ctx.tr_fill(
+        "plugins.sologo.k5f8e876c44",
+        &[
+            ("p0", &prompt.to_string()),
+            ("p1", &field(logo, "title").to_string()),
+            ("p2", &field(logo, "desc").to_string()),
+            ("p3", &logo_type.to_string()),
+        ],
+    );
 
     // `sock.sendMessage(m.chat, { image: { url: logo.thumbnail }, caption })`.
     Reply::image(MediaSource::url(field(logo, "thumbnail")), caption).with_reaction("✅")

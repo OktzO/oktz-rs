@@ -162,7 +162,10 @@ pub fn transkrip(ctx: Ctx) -> Reply {
 
     // `(buffer.length / 1024).toFixed(1)`.
     let ukuran = format!("{:.1}", buffer.len() as f64 / 1024.0);
-    let balasan = ctx.tr_fill("plugins.transkrip.k51402e7556", &[("p0", &format!("{}", teks)), ("p1", &format!("{}", ukuran))]);
+    let balasan = ctx.tr_fill(
+        "plugins.transkrip.k51402e7556",
+        &[("p0", &teks.to_string()), ("p1", &ukuran.to_string())],
+    );
 
     Reply::text(balasan).with_reaction("✅")
 }

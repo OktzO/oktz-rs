@@ -483,7 +483,10 @@ pub fn toemotebatu(ctx: Ctx) -> Reply {
 
     if !is_image {
         // Kartu pakai memakai `${m.prefix}`.
-        return Reply::text(ctx.tr_fill("plugins.toemotebatu.kda44819066", &[("p0", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.toemotebatu.kda44819066",
+            &[("p0", &ctx.prefix.to_string())],
+        ));
     }
 
     // Keterbatasan: reaksi 🕕 hilang — `Reply` hanya membawa
@@ -502,7 +505,8 @@ pub fn toemotebatu(ctx: Ctx) -> Reply {
     // padanan `download()` melempar di versi awal (jalur catch ☢); preseden port repo
     // (toblack/tochibi/toisland) memetakannya ke cabang ❌ ini.
     let Some(Ok(buffer)) = unduhan else {
-        return Reply::text(ctx.tr("plugins.toemotebatu.k07eb989318").to_string()).with_reaction("❌");
+        return Reply::text(ctx.tr("plugins.toemotebatu.k07eb989318").to_string())
+            .with_reaction("❌");
     };
 
     // versi awal `catch` menangkap upload, efek, dan kirim:

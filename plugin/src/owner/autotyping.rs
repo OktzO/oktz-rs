@@ -45,11 +45,21 @@ pub fn autotyping(ctx: Ctx) -> Reply {
     let option = lowered.trim();
 
     if option.is_empty() {
-        return Reply::text(ctx.tr_fill("plugins.autotyping.kbb67881faa", &[("p0", &format!("{}", if current(&ctx) {
-                "Aktif ✅"
-            } else {
-                "Nonaktif ❌"
-            })), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.autotyping.kbb67881faa",
+            &[
+                (
+                    "p0",
+                    (if current(&ctx) {
+                        "Aktif ✅"
+                    } else {
+                        "Nonaktif ❌"
+                    }),
+                ),
+                ("p1", &ctx.prefix.to_string()),
+                ("p2", &ctx.prefix.to_string()),
+            ],
+        ));
     }
 
     match option {
@@ -69,7 +79,13 @@ pub fn autotyping(ctx: Ctx) -> Reply {
             key: "autoTyping".into(),
             value: serde_json::json!(false),
         }),
-        _ => Reply::text(ctx.tr_fill("plugins.autotyping.k408b857a94", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.prefix))])),
+        _ => Reply::text(ctx.tr_fill(
+            "plugins.autotyping.k408b857a94",
+            &[
+                ("p0", &ctx.prefix.to_string()),
+                ("p1", &ctx.prefix.to_string()),
+            ],
+        )),
     }
 }
 

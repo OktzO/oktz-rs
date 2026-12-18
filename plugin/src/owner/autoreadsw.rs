@@ -14,11 +14,21 @@ pub(crate) fn current_enabled(ctx: &Ctx) -> bool {
 }
 
 pub(crate) fn status_text(ctx: &Ctx) -> String {
-    ctx.tr_fill("plugins.autoreadsw.k5e13672acb", &[("p0", &format!("{}", if current_enabled(ctx) {
-            "✅ ON"
-        } else {
-            "❌ OFF"
-        })), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix))])
+    ctx.tr_fill(
+        "plugins.autoreadsw.k5e13672acb",
+        &[
+            (
+                "p0",
+                (if current_enabled(ctx) {
+                    "✅ ON"
+                } else {
+                    "❌ OFF"
+                }),
+            ),
+            ("p1", &ctx.prefix.to_string()),
+            ("p2", &ctx.prefix.to_string()),
+        ],
+    )
 }
 
 #[plugin(
@@ -36,14 +46,12 @@ pub(crate) fn status_text(ctx: &Ctx) -> String {
 )]
 pub fn autoreadsw(ctx: Ctx) -> Reply {
     match first_keyword(&ctx).as_deref() {
-        Some("on") => {
-            Reply::text(ctx.tr("plugins.autoreadsw.k52ce507019").to_string())
-                .with_reaction("✅")
-                .with_mutation(Mutation::SetSetting {
-                    key: "autoReadSW".into(),
-                    value: serde_json::json!({ "enabled": true }),
-                })
-        }
+        Some("on") => Reply::text(ctx.tr("plugins.autoreadsw.k52ce507019").to_string())
+            .with_reaction("✅")
+            .with_mutation(Mutation::SetSetting {
+                key: "autoReadSW".into(),
+                value: serde_json::json!({ "enabled": true }),
+            }),
         Some("off") => Reply::text("❌ *ᴀᴜᴛᴏ ʀᴇᴀᴅ sᴛᴏʀʏ ᴅɪᴍᴀᴛɪᴋᴀɴ*")
             .with_reaction("✅")
             .with_mutation(Mutation::SetSetting {

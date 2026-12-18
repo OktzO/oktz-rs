@@ -140,7 +140,21 @@ pub fn am_data(ctx: Ctx) -> Reply {
     let max_ff = info.get("maxFFVer").and_then(Value::as_str).unwrap_or("-");
     let share_date = fmt_date(&info.get("shareDate").cloned().unwrap_or(Value::Null));
 
-    let msg = ctx.tr_fill("plugins.am-data.kfa9642fdae", &[("p0", &format!("{}", title)), ("p1", &format!("{}", size)), ("p2", &format!("{}", downloads)), ("p3", &format!("{}", likes)), ("p4", &format!("{}", am_version)), ("p5", &format!("{}", am_platform)), ("p6", &format!("{}", max_ff)), ("p7", &format!("{}", share_date)), ("p8", &format!("{}", projects)), ("p9", &format!("{}", effects))]);
+    let msg = ctx.tr_fill(
+        "plugins.am-data.kfa9642fdae",
+        &[
+            ("p0", title),
+            ("p1", &size.to_string()),
+            ("p2", &format!("{}", downloads)),
+            ("p3", &format!("{}", likes)),
+            ("p4", am_version),
+            ("p5", am_platform),
+            ("p6", max_ff),
+            ("p7", &share_date.to_string()),
+            ("p8", &projects.to_string()),
+            ("p9", &effects.to_string()),
+        ],
+    );
 
     if let Some(thumb) = info.get("largeThumbUrl").and_then(Value::as_str)
         && !thumb.is_empty()

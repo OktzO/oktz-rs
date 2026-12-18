@@ -124,7 +124,22 @@ pub fn jadwalsholat(ctx: Ctx) -> Reply {
         .unwrap_or("");
 
     let today = tanggal_lengkap(crate::common::now_ms());
-    let caption = ctx.tr_fill("plugins.jadwalsholat.k3607d4f3d2", &[("p0", &format!("{}", lokasi)), ("p1", &format!("{}", today)), ("p2", &format!("{}", daerah)), ("p3", &format!("{}", waktu_val(jadwal, "imsak"))), ("p4", &format!("{}", waktu_val(jadwal, "subuh"))), ("p5", &format!("{}", waktu_val(jadwal, "terbit"))), ("p6", &format!("{}", waktu_val(jadwal, "dhuha"))), ("p7", &format!("{}", waktu_val(jadwal, "dzuhur"))), ("p8", &format!("{}", waktu_val(jadwal, "ashar"))), ("p9", &format!("{}", waktu_val(jadwal, "maghrib"))), ("p10", &format!("{}", waktu_val(jadwal, "isya")))]);
+    let caption = ctx.tr_fill(
+        "plugins.jadwalsholat.k3607d4f3d2",
+        &[
+            ("p0", lokasi),
+            ("p1", &today.to_string()),
+            ("p2", daerah),
+            ("p3", &waktu_val(jadwal, "imsak").to_string()),
+            ("p4", &waktu_val(jadwal, "subuh").to_string()),
+            ("p5", &waktu_val(jadwal, "terbit").to_string()),
+            ("p6", &waktu_val(jadwal, "dhuha").to_string()),
+            ("p7", &waktu_val(jadwal, "dzuhur").to_string()),
+            ("p8", &waktu_val(jadwal, "ashar").to_string()),
+            ("p9", &waktu_val(jadwal, "maghrib").to_string()),
+            ("p10", &waktu_val(jadwal, "isya").to_string()),
+        ],
+    );
 
     // Coba unduh audio adzan; kalau gagal, hanya kirim teks.
     let adzan_ok = ctx.http.get(ADZAN_URL).is_ok();

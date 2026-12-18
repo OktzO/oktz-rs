@@ -9,7 +9,14 @@ use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use crate::common::js_truthy;
 
 fn status_text(ctx: &Ctx, current: bool) -> String {
-    ctx.tr_fill("plugins.autojoingc.k9705baf44a", &[("p0", &format!("{}", if current { "ON ✅" } else { "OFF ❌" })), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix))])
+    ctx.tr_fill(
+        "plugins.autojoingc.k9705baf44a",
+        &[
+            ("p0", (if current { "ON ✅" } else { "OFF ❌" })),
+            ("p1", &ctx.prefix.to_string()),
+            ("p2", &ctx.prefix.to_string()),
+        ],
+    )
 }
 
 #[plugin(

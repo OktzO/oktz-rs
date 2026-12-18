@@ -98,7 +98,14 @@ fn semua_awalan(_ctx: &Ctx, data: &Value) -> Vec<String> {
 /// Addprefix.
 fn cmd_addprefix(ctx: &Ctx, data: &Value) -> Reply {
     if ctx.args.is_empty() {
-        return Reply::text(ctx.tr_fill("plugins.addprefix.k35ec401bd2", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.addprefix.k35ec401bd2",
+            &[
+                ("p0", &ctx.prefix.to_string()),
+                ("p1", &ctx.prefix.to_string()),
+                ("p2", &ctx.prefix.to_string()),
+            ],
+        ));
     }
 
     if ctx
@@ -160,7 +167,19 @@ fn cmd_addprefix(ctx: &Ctx, data: &Value) -> Reply {
 /// Setprefix/gantiprefix.
 fn cmd_ganti_awalan(ctx: &Ctx, data: &Value) -> Reply {
     if ctx.args.is_empty() {
-        return Reply::text(ctx.tr_fill("plugins.addprefix.k18463cf3e9", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.command)), ("p2", &format!("{}", ctx.prefix)), ("p3", &format!("{}", ctx.command)), ("p4", &format!("{}", ctx.prefix)), ("p5", &format!("{}", ctx.command)), ("p6", &format!("{}", ctx.prefix)), ("p7", &format!("{}", ctx.command))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.addprefix.k18463cf3e9",
+            &[
+                ("p0", &ctx.prefix.to_string()),
+                ("p1", &ctx.command.to_string()),
+                ("p2", &ctx.prefix.to_string()),
+                ("p3", &ctx.command.to_string()),
+                ("p4", &ctx.prefix.to_string()),
+                ("p5", &ctx.command.to_string()),
+                ("p6", &ctx.prefix.to_string()),
+                ("p7", &ctx.command.to_string()),
+            ],
+        ));
     }
 
     let has_noprefix = ctx
@@ -187,13 +206,13 @@ fn cmd_ganti_awalan(ctx: &Ctx, data: &Value) -> Reply {
         reply_text.push_str(&format!("> New prefixes: `{}`\n", baru.join("` `")));
     }
     if has_noprefix {
-        reply_text.push_str(&*ctx.tr("plugins.addprefix.kafae9b3a03"));
+        reply_text.push_str(&ctx.tr("plugins.addprefix.kafae9b3a03"));
     }
-    reply_text.push_str(&*ctx.tr("plugins.addprefix.k78785b86c3"));
+    reply_text.push_str(&ctx.tr("plugins.addprefix.k78785b86c3"));
     let all = semua_awalan(ctx, &data);
     reply_text.push_str(&format!("> `{}`", all.join("` `")));
     if has_noprefix {
-        reply_text.push_str(&*ctx.tr("plugins.addprefix.k3edbae116d"));
+        reply_text.push_str(&ctx.tr("plugins.addprefix.k3edbae116d"));
     }
     Reply::text(reply_text)
 }
@@ -201,7 +220,14 @@ fn cmd_ganti_awalan(ctx: &Ctx, data: &Value) -> Reply {
 /// Delprefix.
 fn cmd_hapus_awalan(ctx: &Ctx, data: &Value) -> Reply {
     if ctx.args.is_empty() {
-        return Reply::text(ctx.tr_fill("plugins.addprefix.k8baea10a6a", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.addprefix.k8baea10a6a",
+            &[
+                ("p0", &ctx.prefix.to_string()),
+                ("p1", &ctx.prefix.to_string()),
+                ("p2", &ctx.prefix.to_string()),
+            ],
+        ));
     }
 
     if ctx
@@ -246,21 +272,43 @@ fn cmd_hapus_awalan(ctx: &Ctx, data: &Value) -> Reply {
     } else {
         ""
     };
-    Reply::text(ctx.tr_fill("plugins.addprefix.k17a6996c1d", &[("p0", &format!("{}", if deleted.is_empty() {
-            "None".to_string()
-        } else {
-            deleted.join("` `")
-        })), ("p1", &format!("{}", all.join("` `"))), ("p2", &format!("{}", noprefix_suffix))]))
+    Reply::text(
+        ctx.tr_fill(
+            "plugins.addprefix.k17a6996c1d",
+            &[
+                (
+                    "p0",
+                    &(if deleted.is_empty() {
+                        "None".to_string()
+                    } else {
+                        deleted.join("` `")
+                    })
+                    .to_string(),
+                ),
+                ("p1", &all.join("` `").to_string()),
+                ("p2", noprefix_suffix),
+            ],
+        ),
+    )
 }
 
 /// Listprefix.
 fn daftar_awalan(ctx: &Ctx, data: &Value) -> String {
     let all = semua_awalan(ctx, data);
-    let mut text = ctx.tr_fill("plugins.addprefix.k0713235e8e", &[("p0", &format!("{}", CONFIG_PREFIX)), ("p1", &format!("{}", if noprefix_aktif(data) {
-            "✅ Aktif"
-        } else {
-            "❌ Nonaktif"
-        }))]);
+    let mut text = ctx.tr_fill(
+        "plugins.addprefix.k0713235e8e",
+        &[
+            ("p0", CONFIG_PREFIX),
+            (
+                "p1",
+                (if noprefix_aktif(data) {
+                    "✅ Aktif"
+                } else {
+                    "❌ Nonaktif"
+                }),
+            ),
+        ],
+    );
 
     let db = prefixes_arr(data);
     if !db.is_empty() {
@@ -271,7 +319,10 @@ fn daftar_awalan(ctx: &Ctx, data: &Value) -> String {
         text.push_str("╰┈┈┈┈┈┈┈┈⬡\n\n");
     }
 
-    text.push_str(&ctx.tr_fill("plugins.addprefix.kcaf5510f98", &[("p0", &format!("{}", all.len()))]));
+    text.push_str(&ctx.tr_fill(
+        "plugins.addprefix.kcaf5510f98",
+        &[("p0", &format!("{}", all.len()))],
+    ));
     if noprefix_aktif(data) {
         text.push_str(" + noprefix");
     }
@@ -288,7 +339,7 @@ fn cmd_reset_awalan(ctx: &Ctx, data: &Value) -> Reply {
     }
     simpan_awalan(ctx, &data);
 
-    Reply::text(ctx.tr_fill("plugins.addprefix.k6581d3bfa7", &[("p0", &format!("{}", CONFIG_PREFIX))]))
+    Reply::text(ctx.tr_fill("plugins.addprefix.k6581d3bfa7", &[("p0", CONFIG_PREFIX)]))
 }
 
 #[cfg(test)]

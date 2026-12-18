@@ -60,11 +60,17 @@ fn render(r: &Value) -> String {
 pub fn tafsirmimpi(ctx: Ctx) -> Reply {
     let keyword = ctx.args.join(" ");
     if keyword.is_empty() {
-        return Reply::text(ctx.tr_fill("plugins.tafsirmimpi.k2847e05550", &[("p0", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.tafsirmimpi.k2847e05550",
+            &[("p0", &ctx.prefix.to_string())],
+        ));
     }
 
     let url = format!("{ENDPOINT}?mimpi={}", encode_uri_component(&keyword));
-    let gagal = ctx.tr_fill("plugins.tafsirmimpi.k3ebec68557", &[("p0", &format!("{}", keyword))]);
+    let gagal = ctx.tr_fill(
+        "plugins.tafsirmimpi.k3ebec68557",
+        &[("p0", &keyword.to_string())],
+    );
 
     let Ok(resp) = ctx.http.get(&url) else {
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");

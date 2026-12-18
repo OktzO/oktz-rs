@@ -101,12 +101,18 @@ pub(crate) fn detail(target: &str, remaining: usize) -> String {
 pub fn unban(ctx: Ctx) -> Reply {
     let target = resolve_target(&ctx);
     if target.len() < 10 || target.len() > 15 {
-        return Reply::text(ctx.tr_fill("plugins.unban.k989d9845b5", &[("p0", &format!("{}", NO_TARGET)), ("p1", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.unban.k989d9845b5",
+            &[("p0", NO_TARGET), ("p1", &ctx.prefix.to_string())],
+        ));
     }
 
     let banned = ctx.setting_list("bannedUsers");
     let Some(index) = banned.iter().position(|b| matches(b, &target)) else {
-        return Reply::text(ctx.tr_fill("plugins.unban.kf8326c8ec1", &[("p0", &format!("{}", NOT_BANNED)), ("p1", &format!("{}", target))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.unban.kf8326c8ec1",
+            &[("p0", NOT_BANNED), ("p1", &target.to_string())],
+        ));
     };
 
     // versi awal `bannedList.splice(index, 1)` lalu tulis ulang seluruh list.

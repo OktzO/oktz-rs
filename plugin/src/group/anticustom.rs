@@ -115,7 +115,10 @@ fn wizard_prompt(first_setup: bool) -> String {
 fn start_wizard(ctx: &Ctx, mode: &str, first_setup: bool) -> Reply {
     let key = session_key(ctx);
     if ctx.session_get(&key).is_some() {
-        return Reply::text(ctx.tr_fill("plugins.anticustom.k03d47979db", &[("p0", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.anticustom.k03d47979db",
+            &[("p0", &ctx.prefix.to_string())],
+        ));
     }
 
     ctx.session_set(
@@ -200,7 +203,10 @@ pub fn anticustom(ctx: Ctx) -> Reply {
                     "❌ Gunakan: `.anticustom metode kick` atau `.anticustom metode remove`",
                 );
             }
-            let text = ctx.tr_fill("plugins.anticustom.kdad02b5f04", &[("p0", &format!("{}", action.to_uppercase()))]);
+            let text = ctx.tr_fill(
+                "plugins.anticustom.kdad02b5f04",
+                &[("p0", &action.to_uppercase().to_string())],
+            );
             set_group(
                 &ctx,
                 serde_json::json!({ "anticustom": "on", "anticustomMode": action }),
@@ -229,12 +235,18 @@ pub fn anticustom(ctx: Ctx) -> Reply {
                 .cloned()
                 .collect();
             if kept.len() == list.len() {
-                return Reply::text(ctx.tr_fill("plugins.anticustom.kcbb87acecd", &[("p0", &format!("{}", name))]));
+                return Reply::text(ctx.tr_fill(
+                    "plugins.anticustom.kcbb87acecd",
+                    &[("p0", &name.to_string())],
+                ));
             }
             set_group(
                 &ctx,
                 serde_json::json!({ "anticustomRules": kept }),
-                ctx.tr_fill("plugins.anticustom.ka6f2b1c441", &[("p0", &format!("{}", name))]),
+                ctx.tr_fill(
+                    "plugins.anticustom.ka6f2b1c441",
+                    &[("p0", &name.to_string())],
+                ),
             )
         }
         _ => Reply::text(

@@ -35,7 +35,14 @@ pub fn autosticker(ctx: Ctx) -> Reply {
     let arg = ctx.args.first().map(|a| a.to_lowercase());
 
     match arg.as_deref() {
-        None => Reply::text(ctx.tr_fill("plugins.autosticker.k603cfb941f", &[("p0", &format!("{}", if current { "✅ Aktif" } else { "❌ Nonaktif" })), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix))])),
+        None => Reply::text(ctx.tr_fill(
+            "plugins.autosticker.k603cfb941f",
+            &[
+                ("p0", (if current { "✅ Aktif" } else { "❌ Nonaktif" })),
+                ("p1", &ctx.prefix.to_string()),
+                ("p2", &ctx.prefix.to_string()),
+            ],
+        )),
         Some("on" | "1" | "aktif") => {
             if current {
                 Reply::text(ALREADY_ON)
@@ -50,7 +57,10 @@ pub fn autosticker(ctx: Ctx) -> Reply {
                 Reply::text(ALREADY_OFF)
             }
         }
-        Some(_) => Reply::text(ctx.tr_fill("plugins.autosticker.ke64586148a", &[("p0", &format!("{}", ctx.prefix))])),
+        Some(_) => Reply::text(ctx.tr_fill(
+            "plugins.autosticker.ke64586148a",
+            &[("p0", &ctx.prefix.to_string())],
+        )),
     }
 }
 

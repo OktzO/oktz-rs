@@ -87,7 +87,10 @@ pub fn izen(ctx: Ctx) -> Reply {
         .and_then(serde_json::Value::as_str)
         .unwrap_or("");
 
-    Reply::text(ctx.tr_fill("plugins.izen.k0a726d9078", &[("p0", &format!("{}", link)), ("p1", &format!("{}", result))]))
+    Reply::text(ctx.tr_fill(
+        "plugins.izen.k0a726d9078",
+        &[("p0", &link.to_string()), ("p1", result)],
+    ))
 }
 
 #[cfg(test)]

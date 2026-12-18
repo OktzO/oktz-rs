@@ -81,7 +81,15 @@ pub fn botmodegrup(ctx: Ctx) -> Reply {
             mode_list.push_str(&format!("┃ `{}botmode {key}`{marker}\n", ctx.prefix));
             mode_list.push_str(&format!("┃ └ {desc}\n"));
         }
-        return Reply::text(ctx.tr_fill("plugins.botmodegrup.ke6b0f2a356", &[("p0", &format!("{}", mode_label(current))), ("p1", &format!("{}", mode_name(current))), ("p2", &format!("{}", mode_list)), ("p3", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.botmodegrup.ke6b0f2a356",
+            &[
+                ("p0", &mode_label(current).to_string()),
+                ("p1", mode_name(current)),
+                ("p2", &mode_list.to_string()),
+                ("p3", &ctx.prefix.to_string()),
+            ],
+        ));
     }
 
     if !MODES.iter().any(|(k, ..)| *k == mode) {
@@ -113,12 +121,28 @@ pub fn botmodegrup(ctx: Ctx) -> Reply {
     };
 
     let extra = if mode == "store" {
-        ctx.tr_fill("plugins.botmodegrup.kb6fc5c6728", &[("p0", &format!("{}", product_count)), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix))])
+        ctx.tr_fill(
+            "plugins.botmodegrup.kb6fc5c6728",
+            &[
+                ("p0", &format!("{}", product_count)),
+                ("p1", &ctx.prefix.to_string()),
+                ("p2", &ctx.prefix.to_string()),
+            ],
+        )
     } else {
         String::new()
     };
 
-    Reply::text(ctx.tr_fill("plugins.botmodegrup.ke17ffbc0fb", &[("p0", &format!("{}", mode_label(&mode))), ("p1", &format!("{}", mode_name(&mode))), ("p2", &format!("{}", crate::common::jid_number(&ctx.chat))), ("p3", &format!("{}", extra)), ("p4", &format!("{}", ctx.prefix))]))
+    Reply::text(ctx.tr_fill(
+        "plugins.botmodegrup.ke17ffbc0fb",
+        &[
+            ("p0", &mode_label(&mode).to_string()),
+            ("p1", mode_name(&mode)),
+            ("p2", crate::common::jid_number(&ctx.chat)),
+            ("p3", &extra.to_string()),
+            ("p4", &ctx.prefix.to_string()),
+        ],
+    ))
     .with_reaction("✅")
     .with_mutation(Mutation::SetGroup {
         jid: ctx.chat.clone(),

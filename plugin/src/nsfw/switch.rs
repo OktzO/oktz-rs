@@ -29,7 +29,10 @@ pub fn nsfw(ctx: Ctx) -> Reply {
             .group_field("nsfw")
             .and_then(Value::as_bool)
             .unwrap_or(false);
-        return Reply::text(ctx.tr_fill("plugins.nsfw.k01ab5a4c6f", &[("p0", &format!("{}", if status { "✅ Aktif" } else { "❌ Nonaktif" }))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.nsfw.k01ab5a4c6f",
+            &[("p0", (if status { "✅ Aktif" } else { "❌ Nonaktif" }))],
+        ));
     }
 
     // Router tidak menahan anggota biasa untuk kategori nsfw, jadi penegakan

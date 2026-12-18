@@ -53,7 +53,13 @@ pub fn steal(ctx: Ctx) -> Reply {
     let mut rpg = rpg_map(&ctx);
     let stamina = coalesce(rpg_int(&rpg, "stamina"), 100);
     if stamina < STAMINA_COST {
-        return Reply::text(ctx.tr_fill("plugins.steal.kefcc7f3855", &[("p0", &format!("{}", STAMINA_COST)), ("p1", &format!("{}", stamina))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.steal.kefcc7f3855",
+            &[
+                ("p0", &format!("{}", STAMINA_COST)),
+                ("p1", &format!("{}", stamina)),
+            ],
+        ));
     }
     rpg.insert("stamina".into(), serde_json::json!(stamina - STAMINA_COST));
 
@@ -64,7 +70,10 @@ pub fn steal(ctx: Ctx) -> Reply {
     // `db.save()` di cabang ini: stamina yang sudah dipotong tetap tersimpan
     // walau tidak ada yang bisa dibobol.
     if available.is_empty() {
-        return Reply::text(ctx.tr_fill("plugins.steal.k6e9f4da186", &[("p0", &format!("{}", level))]))
+        return Reply::text(ctx.tr_fill(
+            "plugins.steal.k6e9f4da186",
+            &[("p0", &format!("{}", level))],
+        ))
         .with_mutation(Mutation::SetUser {
             jid: ctx.sender.clone(),
             data: serde_json::json!({ "rpg": rpg }),
@@ -82,7 +91,15 @@ pub fn steal(ctx: Ctx) -> Reply {
         let health_loss = 10 + difficulty * 5;
         let health = (or_default(rpg_int(&rpg, "health"), 100) - health_loss).max(1);
         rpg.insert("health".into(), serde_json::json!(health));
-        return Reply::text(ctx.tr_fill("plugins.steal.k28f2c70893", &[("p0", &format!("{}", name)), ("p1", &format!("{}", thousands_en(gold_loss))), ("p2", &format!("{}", health_loss)), ("p3", &format!("{}", STAMINA_COST))]))
+        return Reply::text(ctx.tr_fill(
+            "plugins.steal.k28f2c70893",
+            &[
+                ("p0", name),
+                ("p1", &thousands_en(gold_loss).to_string()),
+                ("p2", &format!("{}", health_loss)),
+                ("p3", &format!("{}", STAMINA_COST)),
+            ],
+        ))
         .with_reaction("💀")
         .with_mutation(Mutation::SetUser {
             jid: ctx.sender.clone(),
@@ -102,12 +119,12 @@ pub fn steal(ctx: Ctx) -> Reply {
         let slot = inv.entry(item.to_string()).or_insert(serde_json::json!(0));
         let have = slot.as_i64().unwrap_or(0);
         *slot = serde_json::json!(have + 1);
-        ctx.tr_fill("plugins.steal.k3ce5561c21", &[("p0", &format!("{}", item))])
+        ctx.tr_fill("plugins.steal.k3ce5561c21", &[("p0", item)])
     } else {
         String::new()
     };
 
-    Reply::text(ctx.tr_fill("plugins.steal.kd1807e7b37", &[("p0", &format!("{}", name)), ("p1", &format!("{}", thousands_en(gold))), ("p2", &format!("{}", exp_reward)), ("p3", &format!("{}", bonus_text)), ("p4", &format!("{}", STAMINA_COST))]))
+    Reply::text(ctx.tr_fill("plugins.steal.kd1807e7b37", &[("p0", name), ("p1", &thousands_en(gold).to_string()), ("p2", &format!("{}", exp_reward)), ("p3", &bonus_text.to_string()), ("p4", &format!("{}", STAMINA_COST))]))
     .with_reaction("💰")
     .with_mutation(Mutation::SetUser {
         jid: ctx.sender.clone(),

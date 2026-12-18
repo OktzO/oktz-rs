@@ -68,17 +68,29 @@ pub(crate) fn render(ctx: &Ctx, energi_enabled: bool) -> String {
     let is_unlimited = final_energi == UNLIMITED;
 
     let mut text = ctx.tr("plugins.energi.kdccfb6de8c").to_string();
-    text.push_str(&ctx.tr_fill("plugins.energi.ka06b8640b2", &[("p0", &format!("{}", target.name))]));
-    text.push_str(&ctx.tr_fill("plugins.energi.k48dc952f7a", &[("p0", &format!("{}", format_energi(final_energi)))]));
-    text.push_str(&ctx.tr_fill("plugins.energi.k7b1fa42104", &[("p0", &format!("{}", user_status(is_owner, is_premium, energi_enabled)))]));
+    text.push_str(&ctx.tr_fill(
+        "plugins.energi.ka06b8640b2",
+        &[("p0", &target.name.to_string())],
+    ));
+    text.push_str(&ctx.tr_fill(
+        "plugins.energi.k48dc952f7a",
+        &[("p0", &format_energi(final_energi).to_string())],
+    ));
+    text.push_str(&ctx.tr_fill(
+        "plugins.energi.k7b1fa42104",
+        &[(
+            "p0",
+            &user_status(is_owner, is_premium, energi_enabled).to_string(),
+        )],
+    ));
 
     if !energi_enabled {
-        text.push_str(&*ctx.tr("plugins.energi.kd4550d83b2"));
+        text.push_str(&ctx.tr("plugins.energi.kd4550d83b2"));
     } else if is_self && !is_unlimited && final_energi < 10 {
-        text.push_str(&*ctx.tr("plugins.energi.kea00a3fd3a"));
-        text.push_str(&*ctx.tr("plugins.energi.k3b9c8cee8b"));
+        text.push_str(&ctx.tr("plugins.energi.kea00a3fd3a"));
+        text.push_str(&ctx.tr("plugins.energi.k3b9c8cee8b"));
     } else if is_unlimited {
-        text.push_str(&*ctx.tr("plugins.energi.k0551c97918"));
+        text.push_str(&ctx.tr("plugins.energi.k0551c97918"));
     }
     text
 }

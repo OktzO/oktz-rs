@@ -46,7 +46,10 @@ pub fn genshinstalk(ctx: Ctx) -> Reply {
     if !crate::common::js_truthy(data.get("status"))
         || !crate::common::js_truthy(data.get("result"))
     {
-        return Reply::text(ctx.tr_fill("plugins.genshinstalk.kbd6d980678", &[("p0", &format!("{}", uid))]))
+        return Reply::text(ctx.tr_fill(
+            "plugins.genshinstalk.kbd6d980678",
+            &[("p0", &uid.to_string())],
+        ))
         .with_reaction("❌");
     }
 
@@ -90,14 +93,17 @@ pub fn genshinstalk(ctx: Ctx) -> Reply {
     let id_val = result.get("id").and_then(Value::as_str).unwrap_or(&uid);
 
     let mut caption = String::new();
-    caption.push_str(&*ctx.tr("plugins.genshinstalk.k30fb97484d"));
-    caption.push_str(&ctx.tr_fill("plugins.genshinstalk.ke75d2bd3d9", &[("p0", &format!("{}", id_val))]));
-    caption.push_str(&*ctx.tr("plugins.genshinstalk.k0bcb4cebf6"));
+    caption.push_str(&ctx.tr("plugins.genshinstalk.k30fb97484d"));
+    caption.push_str(&ctx.tr_fill("plugins.genshinstalk.ke75d2bd3d9", &[("p0", id_val)]));
+    caption.push_str(&ctx.tr("plugins.genshinstalk.k0bcb4cebf6"));
     caption.push_str(&format!("  - Nickname: *{}*\n", nickname));
     caption.push_str(&format!("  - Adventure Rank (AR): {}\n", level));
-    caption.push_str(&ctx.tr_fill("plugins.genshinstalk.kcf1e39826d", &[("p0", &format!("{}", world_level))]));
+    caption.push_str(&ctx.tr_fill(
+        "plugins.genshinstalk.kcf1e39826d",
+        &[("p0", &world_level.to_string())],
+    ));
     caption.push_str(&format!("  - Signature: {}\n\n", signature));
-    caption.push_str(&*ctx.tr("plugins.genshinstalk.k660bcb5e0f"));
+    caption.push_str(&ctx.tr("plugins.genshinstalk.k660bcb5e0f"));
     caption.push_str(&format!("  - Total Achievement: {}\n", achievements));
     caption.push_str(&format!("  - Spiral Abyss: {}\n", spiral_abyss));
     if let Some(t) = theater {
@@ -107,7 +113,7 @@ pub fn genshinstalk(ctx: Ctx) -> Reply {
         caption.push_str(&format!("  - Stygian Onslaught: {}\n", s));
     }
     caption.push('\n');
-    caption.push_str(&*ctx.tr("plugins.genshinstalk.kdab25300b0"));
+    caption.push_str(&ctx.tr("plugins.genshinstalk.kdab25300b0"));
 
     if !image_url.is_empty() {
         Reply::image(MediaSource::url(image_url), caption).with_reaction("✅")

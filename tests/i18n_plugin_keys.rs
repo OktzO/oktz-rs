@@ -46,9 +46,9 @@ fn extract_plugin_keys(source: &str) -> Vec<String> {
             }
         }
         if lit.starts_with("plugins.")
-            && lit
-                .chars()
-                .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || matches!(ch, '.' | '_' | '-'))
+            && lit.chars().all(|ch| {
+                ch.is_ascii_lowercase() || ch.is_ascii_digit() || matches!(ch, '.' | '_' | '-')
+            })
         {
             keys.push(lit);
         }
@@ -84,7 +84,9 @@ fn collect_locale_keys(dir: &Path, out: &mut BTreeSet<String>) {
 }
 
 fn catalog(lang: &str) -> BTreeSet<String> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("locales").join(lang);
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("locales")
+        .join(lang);
     let mut keys = BTreeSet::new();
     collect_locale_keys(&root, &mut keys);
     keys
@@ -108,13 +110,25 @@ fn every_plugin_key_used_in_source_exists_in_both_catalogs() {
     let id = catalog("id");
     let en = catalog("en");
     for key in source_keys {
-        assert!(id.contains(&key), "key {key} dipakai di source tapi hilang dari locales/id");
-        assert!(en.contains(&key), "key {key} dipakai di source tapi hilang dari locales/en");
+        assert!(
+            id.contains(&key),
+            "key {key} dipakai di source tapi hilang dari locales/id"
+        );
+        assert!(
+            en.contains(&key),
+            "key {key} dipakai di source tapi hilang dari locales/en"
+        );
     }
     for key in &id {
-        assert!(en.contains(key), "key {key} ada di locales/id tapi hilang dari locales/en");
+        assert!(
+            en.contains(key),
+            "key {key} ada di locales/id tapi hilang dari locales/en"
+        );
     }
     for key in &en {
-        assert!(id.contains(key), "key {key} ada di locales/en tapi hilang dari locales/id");
+        assert!(
+            id.contains(key),
+            "key {key} ada di locales/en tapi hilang dari locales/id"
+        );
     }
 }

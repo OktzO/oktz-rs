@@ -124,7 +124,10 @@ pub fn caribug(ctx: Ctx) -> Reply {
         .unwrap_or_else(|| ctx.text.trim().to_string());
 
     if code.is_empty() {
-        return Reply::text(ctx.tr_fill("plugins.caribug.kc4f315670f", &[("p0", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.caribug.kc4f315670f",
+            &[("p0", &ctx.prefix.to_string())],
+        ));
     }
 
     let api_key = ctx.config().api_keys.cuki.clone();

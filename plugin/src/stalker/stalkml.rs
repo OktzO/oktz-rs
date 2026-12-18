@@ -156,7 +156,11 @@ pub fn stalkml(ctx: Ctx) -> Reply {
     let (user_id, server_id) = parse_input(text);
     if user_id.is_empty() || server_id.is_empty() {
         // `${m.prefix}stalkml...` — jangan hardcode `.`.
-        return Reply::text(ctx.tr_fill("plugins.stalkml.kc2bf0e224c", &[("p0", &format!("{}", ctx.prefix))])).with_reaction("❌");
+        return Reply::text(ctx.tr_fill(
+            "plugins.stalkml.kc2bf0e224c",
+            &[("p0", &ctx.prefix.to_string())],
+        ))
+        .with_reaction("❌");
     }
 
     let url = format!("https://api.isan.eu.org/nickname/ml?id={user_id}&server={server_id}");
@@ -176,12 +180,22 @@ pub fn stalkml(ctx: Ctx) -> Reply {
     {
         let region = get_region(&server_id);
         let nama = json.get("name").and_then(Value::as_str).unwrap_or("-");
-        let caption = ctx.tr_fill("plugins.stalkml.k10a74d454e", &[("p0", &format!("{}", nama)), ("p1", &format!("{}", user_id)), ("p2", &format!("{}", server_id)), ("p3", &format!("{}", region))]);
+        let caption = ctx.tr_fill(
+            "plugins.stalkml.k10a74d454e",
+            &[
+                ("p0", nama),
+                ("p1", &user_id.to_string()),
+                ("p2", &server_id.to_string()),
+                ("p3", region),
+            ],
+        );
         Reply::text(caption).with_reaction("✅")
     } else {
-        Reply::text(
-            ctx.tr_fill("plugins.stalkml.kf27118e2f5", &[("p0", &format!("{}", user_id)), ("p1", &format!("{}", server_id))])
-        ).with_reaction("❌")
+        Reply::text(ctx.tr_fill(
+            "plugins.stalkml.kf27118e2f5",
+            &[("p0", &user_id.to_string()), ("p1", &server_id.to_string())],
+        ))
+        .with_reaction("❌")
     }
 }
 

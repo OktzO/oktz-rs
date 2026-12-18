@@ -37,7 +37,13 @@ pub fn mulung(ctx: Ctx) -> Reply {
     let mut rpg = rpg_map(&ctx);
     let stamina = coalesce(rpg_int(&rpg, "stamina"), 100);
     if stamina < STAMINA_COST {
-        return Reply::text(ctx.tr_fill("plugins.mulung.k88298c2e24", &[("p0", &format!("{}", stamina)), ("p1", &format!("{}", STAMINA_COST))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.mulung.k88298c2e24",
+            &[
+                ("p0", &format!("{}", stamina)),
+                ("p1", &format!("{}", STAMINA_COST)),
+            ],
+        ));
     }
     rpg.insert("stamina".into(), serde_json::json!(stamina - STAMINA_COST));
 
@@ -67,7 +73,14 @@ pub fn mulung(ctx: Ctx) -> Reply {
     for (name, qty) in &results {
         txt += &format!("• {name}: *+{qty}*\n");
     }
-    txt += &ctx.tr_fill("plugins.mulung.k3fee556852", &[("p0", &format!("{}", thousands_id(money as f64))), ("p1", &format!("{}", exp_gain)), ("p2", &format!("{}", STAMINA_COST))]);
+    txt += &ctx.tr_fill(
+        "plugins.mulung.k3fee556852",
+        &[
+            ("p0", &thousands_id(money as f64).to_string()),
+            ("p1", &format!("{}", exp_gain)),
+            ("p2", &format!("{}", STAMINA_COST)),
+        ],
+    );
 
     Reply::text(txt)
         .with_reaction("✅")

@@ -824,8 +824,10 @@ pub fn leaks(ctx: Ctx) -> Reply {
             };
             let (hasil, ada_next) = cari(&cache, &query, page);
             if hasil.is_empty() {
-                return Reply::text(ctx.tr_fill("plugins.leaks.kd3adaeae21", &[("p0", &format!("{}", query))]))
-                    .with_reaction("❌");
+                return Reply::text(
+                    ctx.tr_fill("plugins.leaks.kd3adaeae21", &[("p0", &query.to_string())]),
+                )
+                .with_reaction("❌");
             }
             kartu_cari(&ctx.prefix, &query, page, &hasil, ada_next).with_reaction("🔍")
         }
@@ -843,7 +845,8 @@ pub fn leaks(ctx: Ctx) -> Reply {
             };
             let (posts, ada_next) = iris_post(&batch, page);
             if posts.is_empty() {
-                return Reply::text(ctx.tr("plugins.leaks.kc02c4dd6fd").to_string()).with_reaction("❌");
+                return Reply::text(ctx.tr("plugins.leaks.kc02c4dd6fd").to_string())
+                    .with_reaction("❌");
             }
             kartu_post(&ctx.prefix, situs, &service, &id, page, &posts, ada_next)
                 .with_reaction("📦")
@@ -862,8 +865,12 @@ pub fn leaks(ctx: Ctx) -> Reply {
                 }
             };
             let (judul, isi) = konten_post(&detail);
-            if !aman(&ctx.tr_fill("plugins.leaks.k99ecfde5ee", &[("p0", &format!("{}", judul)), ("p1", &format!("{}", isi))])) {
-                return Reply::text(ctx.tr("plugins.leaks.k0447f96c13").to_string()).with_reaction("❌");
+            if !aman(&ctx.tr_fill(
+                "plugins.leaks.k99ecfde5ee",
+                &[("p0", &judul.to_string()), ("p1", &isi.to_string())],
+            )) {
+                return Reply::text(ctx.tr("plugins.leaks.k0447f96c13").to_string())
+                    .with_reaction("❌");
             }
             let media = media_dari(&detail, situs);
             let mpage = if media.is_empty() {
@@ -897,12 +904,17 @@ pub fn leaks(ctx: Ctx) -> Reply {
                 }
             };
             let (judul, isi) = konten_post(&detail);
-            if !aman(&ctx.tr_fill("plugins.leaks.k99ecfde5ee", &[("p0", &format!("{}", judul)), ("p1", &format!("{}", isi))])) {
-                return Reply::text(ctx.tr("plugins.leaks.k0447f96c13").to_string()).with_reaction("❌");
+            if !aman(&ctx.tr_fill(
+                "plugins.leaks.k99ecfde5ee",
+                &[("p0", &judul.to_string()), ("p1", &isi.to_string())],
+            )) {
+                return Reply::text(ctx.tr("plugins.leaks.k0447f96c13").to_string())
+                    .with_reaction("❌");
             }
             let media = media_dari(&detail, situs);
             let Some(m) = media.get(idx) else {
-                return Reply::text(ctx.tr("plugins.leaks.k12014a2a63").to_string()).with_reaction("❌");
+                return Reply::text(ctx.tr("plugins.leaks.k12014a2a63").to_string())
+                    .with_reaction("❌");
             };
             let sumber = MediaSource::url(m.url.clone());
             match m.jenis {

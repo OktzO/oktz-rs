@@ -251,7 +251,10 @@ pub(crate) fn night_action(ctx: &Ctx, cmd: &str) -> Reply {
         let game = games[&chat].clone();
         match plan(&game, &ctx.sender, cmd, target_num) {
             Err(Refusal::NoTarget) => {
-                out = Some(Reply::text(ctx.tr_fill("plugins.wwkill.k8d5de1fc7f", &[("p0", &format!("{}", prefix)), ("p1", &format!("{}", cmd))])))
+                out = Some(Reply::text(ctx.tr_fill(
+                    "plugins.wwkill.k8d5de1fc7f",
+                    &[("p0", prefix), ("p1", cmd)],
+                )))
             }
             Err(Refusal::Template) => out = Some(error_reply(ctx)),
             Err(Refusal::Message(msg)) => out = Some(Reply::text(msg)),

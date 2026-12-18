@@ -216,7 +216,10 @@ fn kerjakan(ctx: &Ctx, token: &str) -> Result<Reply, ()> {
 /// Cabang create `linode2gb`..`linode16gb`.
 fn buat_linode(ctx: &Ctx, token: &str, spec: &Spec) -> Result<Reply, ()> {
     let Some(label) = ctx.args.first() else {
-        return Ok(Reply::text(ctx.tr_fill("plugins.linode2gb.k1443020d5c", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", spec.command))])));
+        return Ok(Reply::text(ctx.tr_fill(
+            "plugins.linode2gb.k1443020d5c",
+            &[("p0", &ctx.prefix.to_string()), ("p1", spec.command)],
+        )));
     };
     let label = label.clone();
 
@@ -271,7 +274,17 @@ fn buat_linode(ctx: &Ctx, token: &str, spec: &Spec) -> Result<Reply, ()> {
         std::thread::sleep(std::time::Duration::from_secs(2));
     }
 
-    let msg = ctx.tr_fill("plugins.linode2gb.k55176cafd0", &[("p0", &format!("{}", spec.label)), ("p1", &format!("{}", linode_id)), ("p2", &format!("{}", label)), ("p3", &format!("{}", ip)), ("p4", &format!("{}", root_pass)), ("p5", &format!("{}", spec.ram))]);
+    let msg = ctx.tr_fill(
+        "plugins.linode2gb.k55176cafd0",
+        &[
+            ("p0", spec.label),
+            ("p1", &linode_id.to_string()),
+            ("p2", &label.to_string()),
+            ("p3", &ip.to_string()),
+            ("p4", &root_pass.to_string()),
+            ("p5", spec.ram),
+        ],
+    );
 
     // Urutan versi awal: react 🚀 → reply 🕕 → (tunggu) → reply final → react ✅.
     Ok(Reply::sequence(vec![
@@ -300,7 +313,9 @@ fn listlinode(ctx: &Ctx, token: &str) -> Result<Reply, ()> {
         .map(|a| a.is_empty())
         .unwrap_or(true);
     if kosong {
-        return Ok(Reply::text(ctx.tr("plugins.linode2gb.kdbc6076d14").to_string()));
+        return Ok(Reply::text(
+            ctx.tr("plugins.linode2gb.kdbc6076d14").to_string(),
+        ));
     }
 
     let mut msg = String::from("📋 *ᴅᴀғᴛᴀʀ ʟɪɴᴏᴅᴇ ᴠᴘs*\n\n");
@@ -315,7 +330,10 @@ fn listlinode(ctx: &Ctx, token: &str) -> Result<Reply, ()> {
         msg.push_str(&format!("*{}. {}*\n", i + 1, js_str(l.get("label"))));
         msg.push_str(&format!("> ID: `{}`\n", js_str(l.get("id"))));
         msg.push_str(&format!("> IP: `{}`\n", ipv4_pertama(l)));
-        msg.push_str(&ctx.tr_fill("plugins.linode2gb.k402ab6f3d1", &[("p0", &format!("{}", js_str(l.get("status"))))]));
+        msg.push_str(&ctx.tr_fill(
+            "plugins.linode2gb.k402ab6f3d1",
+            &[("p0", &js_str(l.get("status")).to_string())],
+        ));
     }
     // `m.reply(msg.trim())` — trim sebelum kirim.
     Ok(Reply::sequence(vec![
@@ -345,7 +363,10 @@ fn aksi_id(ctx: &Ctx, token: &str, aksi: &str, emoji: &str, sukses: &str) -> Res
     }
     Ok(Reply::sequence(vec![
         Reply::reaction(emoji),
-        Reply::text(ctx.tr_fill("plugins.linode2gb.k07d75f5324", &[("p0", &format!("{}", id)), ("p1", &format!("{}", sukses))])),
+        Reply::text(ctx.tr_fill(
+            "plugins.linode2gb.k07d75f5324",
+            &[("p0", &id.to_string()), ("p1", sukses)],
+        )),
         Reply::reaction("✅"),
     ]))
 }
@@ -383,7 +404,14 @@ fn rebuild(ctx: &Ctx, token: &str) -> Result<Reply, ()> {
     }
     Ok(Reply::sequence(vec![
         Reply::reaction("🔧"),
-        Reply::text(ctx.tr_fill("plugins.linode2gb.kffaee56ee4", &[("p0", &format!("{}", id)), ("p1", &format!("{}", root_pass)), ("p2", &format!("{}", image))])),
+        Reply::text(ctx.tr_fill(
+            "plugins.linode2gb.kffaee56ee4",
+            &[
+                ("p0", &id.to_string()),
+                ("p1", &root_pass.to_string()),
+                ("p2", &image.to_string()),
+            ],
+        )),
         Reply::reaction("✅"),
     ]))
 }
@@ -408,7 +436,7 @@ fn delinode(ctx: &Ctx, token: &str) -> Result<Reply, ()> {
     }
     Ok(Reply::sequence(vec![
         Reply::reaction("🗑️"),
-        Reply::text(ctx.tr_fill("plugins.linode2gb.k62221dc130", &[("p0", &format!("{}", id))])),
+        Reply::text(ctx.tr_fill("plugins.linode2gb.k62221dc130", &[("p0", &id.to_string())])),
         Reply::reaction("✅"),
     ]))
 }
@@ -428,7 +456,13 @@ fn saldo(ctx: &Ctx, token: &str) -> Result<Reply, ()> {
         .get("credit_remaining")
         .and_then(Value::as_f64)
         .unwrap_or(0.0);
-    let msg = ctx.tr_fill("plugins.linode2gb.k0f3007a199", &[("p0", &format!("{:.2}", koin / 100.0)), ("p1", &format!("{:.2}", kredit / 100.0))]);
+    let msg = ctx.tr_fill(
+        "plugins.linode2gb.k0f3007a199",
+        &[
+            ("p0", &format!("{:.2}", koin / 100.0)),
+            ("p1", &format!("{:.2}", kredit / 100.0)),
+        ],
+    );
     Ok(Reply::sequence(vec![
         Reply::reaction("💰"),
         Reply::text(msg),
@@ -454,7 +488,10 @@ fn sisalinode(ctx: &Ctx, token: &str) -> Result<Reply, ()> {
         .unwrap_or(0);
     Ok(Reply::sequence(vec![
         Reply::reaction("📊"),
-        Reply::text(ctx.tr_fill("plugins.linode2gb.k0990f8d727", &[("p0", &format!("{}", total))])),
+        Reply::text(ctx.tr_fill(
+            "plugins.linode2gb.k0990f8d727",
+            &[("p0", &format!("{}", total))],
+        )),
         Reply::reaction("✅"),
     ]))
 }
@@ -481,7 +518,17 @@ fn cekvpslinode(ctx: &Ctx, token: &str) -> Result<Reply, ()> {
         let s = js_str(l.get("ipv4"));
         if s.is_empty() { "-".to_string() } else { s }
     };
-    let msg = ctx.tr_fill("plugins.linode2gb.k627432e8aa", &[("p0", &format!("{}", js_str(l.get("id")))), ("p1", &format!("{}", js_str(l.get("label")))), ("p2", &format!("{}", js_str(l.get("status")))), ("p3", &format!("{}", js_str(l.get("region")))), ("p4", &format!("{}", js_str(l.get("type")))), ("p5", &format!("{}", ip))]);
+    let msg = ctx.tr_fill(
+        "plugins.linode2gb.k627432e8aa",
+        &[
+            ("p0", &js_str(l.get("id")).to_string()),
+            ("p1", &js_str(l.get("label")).to_string()),
+            ("p2", &js_str(l.get("status")).to_string()),
+            ("p3", &js_str(l.get("region")).to_string()),
+            ("p4", &js_str(l.get("type")).to_string()),
+            ("p5", &ip.to_string()),
+        ],
+    );
     Ok(Reply::sequence(vec![
         Reply::reaction("🔍"),
         Reply::text(msg),

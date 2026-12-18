@@ -67,7 +67,10 @@ pub(crate) fn render_index(ctx: &Ctx, products: &[serde_json::Value]) -> String 
             icon(p)
         ));
     }
-    txt.push_str(&ctx.tr_fill("plugins.liststok.kf5fe5c8634", &[("p0", &format!("{}", ctx.prefix))]));
+    txt.push_str(&ctx.tr_fill(
+        "plugins.liststok.kf5fe5c8634",
+        &[("p0", &ctx.prefix.to_string())],
+    ));
     txt
 }
 
@@ -81,12 +84,27 @@ pub(crate) fn render_fisik(ctx: &Ctx, p: &serde_json::Value) -> String {
         // bukan `-1`, jadi `undefined + ' pcs'` = "undefined pcs" di versi awal.
         None => "undefined pcs".to_string(),
     };
-    ctx.tr_fill("plugins.liststok.kc23eeb1b35", &[("p0", &format!("{}", name)), ("p1", &format!("{}", total)), ("p2", &format!("{}", n)), ("p3", &format!("{}", n))])
+    ctx.tr_fill(
+        "plugins.liststok.kc23eeb1b35",
+        &[
+            ("p0", name),
+            ("p1", &total.to_string()),
+            ("p2", &n.to_string()),
+            ("p3", &n.to_string()),
+        ],
+    )
 }
 
 pub(crate) fn render_empty_items(ctx: &Ctx, p: &serde_json::Value) -> String {
     let name = p.get("name").and_then(|v| v.as_str()).unwrap_or("");
-    ctx.tr_fill("plugins.liststok.kb1581b2e71", &[("p0", &format!("{}", name)), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix))])
+    ctx.tr_fill(
+        "plugins.liststok.kb1581b2e71",
+        &[
+            ("p0", name),
+            ("p1", &ctx.prefix.to_string()),
+            ("p2", &ctx.prefix.to_string()),
+        ],
+    )
 }
 
 /// Detail stok digital: maks 30 item, sisanya diringkas.
@@ -96,7 +114,10 @@ pub(crate) fn render_items(
     items: &[serde_json::Value],
 ) -> String {
     let name = p.get("name").and_then(|v| v.as_str()).unwrap_or("");
-    let mut txt = ctx.tr_fill("plugins.liststok.kf1eb8d4fdf", &[("p0", &format!("{}", name)), ("p1", &format!("{}", items.len()))]);
+    let mut txt = ctx.tr_fill(
+        "plugins.liststok.kf1eb8d4fdf",
+        &[("p0", name), ("p1", &format!("{}", items.len()))],
+    );
     for (i, it) in items.iter().take(30).enumerate() {
         let detail = it.get("detail").and_then(|v| v.as_str()).unwrap_or("");
         let preview: String = detail.replace('\n', " ").chars().take(40).collect();
@@ -107,10 +128,20 @@ pub(crate) fn render_items(
         }
     }
     if items.len() > 30 {
-        txt.push_str(&ctx.tr_fill("plugins.liststok.kcdad06d9c6", &[("p0", &format!("{}", items.len() - 30))]));
+        txt.push_str(&ctx.tr_fill(
+            "plugins.liststok.kcdad06d9c6",
+            &[("p0", &format!("{}", items.len() - 30))],
+        ));
     }
     let n = ctx.prefix.to_string();
-    txt.push_str(&ctx.tr_fill("plugins.liststok.kcdda4cc348", &[("p0", &format!("{}", n)), ("p1", &format!("{}", n)), ("p2", &format!("{}", n))]));
+    txt.push_str(&ctx.tr_fill(
+        "plugins.liststok.kcdda4cc348",
+        &[
+            ("p0", &n.to_string()),
+            ("p1", &n.to_string()),
+            ("p2", &n.to_string()),
+        ],
+    ));
     txt
 }
 

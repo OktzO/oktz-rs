@@ -33,7 +33,17 @@ pub fn meditation(ctx: Ctx) -> Reply {
     let max_mana = 50 + level * 3;
 
     if cur_stamina >= MAX_STAMINA && cur_health >= max_health && cur_mana >= max_mana {
-        return Reply::text(ctx.tr_fill("plugins.meditation.kffb4770bf5", &[("p0", &format!("{}", cur_stamina)), ("p1", &format!("{}", MAX_STAMINA)), ("p2", &format!("{}", cur_health)), ("p3", &format!("{}", max_health)), ("p4", &format!("{}", cur_mana)), ("p5", &format!("{}", max_mana))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.meditation.kffb4770bf5",
+            &[
+                ("p0", &format!("{}", cur_stamina)),
+                ("p1", &format!("{}", MAX_STAMINA)),
+                ("p2", &format!("{}", cur_health)),
+                ("p3", &format!("{}", max_health)),
+                ("p4", &format!("{}", cur_mana)),
+                ("p5", &format!("{}", max_mana)),
+            ],
+        ));
     }
 
     let stamina_back = (MAX_STAMINA - cur_stamina).min(roll_incl(40, 59));
@@ -51,7 +61,20 @@ pub fn meditation(ctx: Ctx) -> Reply {
     Reply::sequence_text([
         // Pesan sebelum jeda `setTimeout`.
         "💤 *ʙᴇʀɪsᴛɪʀᴀʜᴀᴛ...*\n\n> Memulihkan energi...".to_string(),
-        ctx.tr_fill("plugins.meditation.k530474925a", &[("p0", &format!("{}", stamina_back)), ("p1", &format!("{}", new_stamina)), ("p2", &format!("{}", MAX_STAMINA)), ("p3", &format!("{}", health_back)), ("p4", &format!("{}", new_health)), ("p5", &format!("{}", max_health)), ("p6", &format!("{}", mana_back)), ("p7", &format!("{}", new_mana)), ("p8", &format!("{}", max_mana))]),
+        ctx.tr_fill(
+            "plugins.meditation.k530474925a",
+            &[
+                ("p0", &format!("{}", stamina_back)),
+                ("p1", &format!("{}", new_stamina)),
+                ("p2", &format!("{}", MAX_STAMINA)),
+                ("p3", &format!("{}", health_back)),
+                ("p4", &format!("{}", new_health)),
+                ("p5", &format!("{}", max_health)),
+                ("p6", &format!("{}", mana_back)),
+                ("p7", &format!("{}", new_mana)),
+                ("p8", &format!("{}", max_mana)),
+            ],
+        ),
     ])
     .with_mutation(Mutation::SetUser {
         jid: ctx.sender.clone(),

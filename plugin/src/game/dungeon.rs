@@ -304,10 +304,20 @@ pub fn dungeon_answer(ctx: &Ctx) -> Option<Reply> {
             use rand::Rng as _;
             let choice = crate::common::parse_int(&text)?;
             let Some(d) = data(choice) else {
-                return Some(Reply::text(ctx.tr_fill("plugins.dungeon.kc2b4cdbea9", &[("p0", &format!("{}", choice))])));
+                return Some(Reply::text(ctx.tr_fill(
+                    "plugins.dungeon.kc2b4cdbea9",
+                    &[("p0", &format!("{}", choice))],
+                )));
             };
             if level < d.level {
-                return Some(Reply::text(ctx.tr_fill("plugins.dungeon.kc45f8d8bd5", &[("p0", &format!("{}", level)), ("p1", &format!("{}", d.nama)), ("p2", &format!("{}", d.level))])));
+                return Some(Reply::text(ctx.tr_fill(
+                    "plugins.dungeon.kc45f8d8bd5",
+                    &[
+                        ("p0", &format!("{}", level)),
+                        ("p1", d.nama),
+                        ("p2", &format!("{}", d.level)),
+                    ],
+                )));
             }
 
             let stamina = ctx
@@ -315,7 +325,10 @@ pub fn dungeon_answer(ctx: &Ctx) -> Option<Reply> {
                 .and_then(Value::as_i64)
                 .unwrap_or(100);
             if stamina < 30 {
-                return Some(Reply::text(ctx.tr_fill("plugins.dungeon.ka64dce179a", &[("p0", &format!("{}", stamina))])));
+                return Some(Reply::text(ctx.tr_fill(
+                    "plugins.dungeon.ka64dce179a",
+                    &[("p0", &format!("{}", stamina))],
+                )));
             }
 
             let monster = d.monsters[rand::rng().random_range(0..d.monsters.len())];
@@ -332,7 +345,10 @@ pub fn dungeon_answer(ctx: &Ctx) -> Option<Reply> {
                 "dropChance": d.drop_chance,
                 "time": now,
             });
-            let text = ctx.tr_fill("plugins.dungeon.ke5fdd8e278", &[("p0", &format!("{}", d.nama)), ("p1", &format!("{}", monster))]);
+            let text = ctx.tr_fill(
+                "plugins.dungeon.ke5fdd8e278",
+                &[("p0", d.nama), ("p1", monster)],
+            );
             Some(Reply::text(text).with_mutation(Mutation::SetUser {
                 jid: ctx.sender.clone(),
                 data: json!({ "rpg": { "stamina": stamina - 30, "dungeon_session": sesi_baru } }),
@@ -391,9 +407,16 @@ pub fn dungeon_answer(ctx: &Ctx) -> Option<Reply> {
                     }
 
                     let mut report = "🎉 *KEMENANGAN GEMILANG!*\n\n".to_string();
-                    report.push_str(&ctx.tr_fill("plugins.dungeon.ka07de88bd9", &[("p0", &format!("{}", monster)), ("p1", &format!("{}", exp_reward)), ("p2", &format!("{}", gold))]));
+                    report.push_str(&ctx.tr_fill(
+                        "plugins.dungeon.ka07de88bd9",
+                        &[
+                            ("p0", monster),
+                            ("p1", &format!("{}", exp_reward)),
+                            ("p2", &format!("{}", gold)),
+                        ],
+                    ));
                     if !loot_lines.is_empty() {
-                        report.push_str(&*ctx.tr("plugins.dungeon.k1f84103624"));
+                        report.push_str(&ctx.tr("plugins.dungeon.k1f84103624"));
                         for line in &loot_lines {
                             report.push_str(&format!("> {line}\n"));
                         }
@@ -417,7 +440,10 @@ pub fn dungeon_answer(ctx: &Ctx) -> Option<Reply> {
                 } else {
                     let gold_loss = (koin as f64 * 0.15).floor() as i64;
                     let new_health = (health - 40).max(1);
-                    let report = ctx.tr_fill("plugins.dungeon.kc146937948", &[("p0", &format!("{}", monster)), ("p1", &format!("{}", gold_loss))]);
+                    let report = ctx.tr_fill(
+                        "plugins.dungeon.kc146937948",
+                        &[("p0", monster), ("p1", &format!("{}", gold_loss))],
+                    );
                     Some(
                         Reply::text(report)
                             .with_reaction("💀")
@@ -434,21 +460,21 @@ pub fn dungeon_answer(ctx: &Ctx) -> Option<Reply> {
                 let lolos = rand::rng().random::<f64>() > 0.5;
                 if lolos {
                     return Some(
-                        Reply::text(ctx.tr_fill("plugins.dungeon.k2da0e64670", &[("p0", &format!("{}", monster))]))
-                        .with_reaction("💨")
-                        .with_mutation(clear_session(ctx)),
+                        Reply::text(ctx.tr_fill("plugins.dungeon.k2da0e64670", &[("p0", monster)]))
+                            .with_reaction("💨")
+                            .with_mutation(clear_session(ctx)),
                     );
                 }
                 let new_health = (health - 25).max(1);
                 Some(
-                    Reply::text(ctx.tr_fill("plugins.dungeon.k79d24b5158", &[("p0", &format!("{}", monster))]))
-                    .with_reaction("🩸")
-                    .with_mutation(Mutation::SetUser {
-                        jid: ctx.sender.clone(),
-                        data: json!({
-                            "rpg": { "health": new_health, "dungeon_session": null },
+                    Reply::text(ctx.tr_fill("plugins.dungeon.k79d24b5158", &[("p0", monster)]))
+                        .with_reaction("🩸")
+                        .with_mutation(Mutation::SetUser {
+                            jid: ctx.sender.clone(),
+                            data: json!({
+                                "rpg": { "health": new_health, "dungeon_session": null },
+                            }),
                         }),
-                    }),
                 )
             } else {
                 Some(Reply::text(

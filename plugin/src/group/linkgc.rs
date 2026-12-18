@@ -30,7 +30,11 @@ pub fn linkgc(ctx: Ctx) -> Reply {
     match ctx.sock().kode_undangan(&ctx.chat) {
         Ok(kode) => {
             // `Link grup grup ini\n${urlGrup}`.
-            Reply::text(ctx.tr_fill("plugins.linkgc.k857d3b492b", &[("p0", &format!("{}", link(&kode)))])).with_reaction("✅")
+            Reply::text(ctx.tr_fill(
+                "plugins.linkgc.k857d3b492b",
+                &[("p0", &link(&kode).to_string())],
+            ))
+            .with_reaction("✅")
         }
         // `m.react('☢')` + `te(...)`.
         Err(_) => Reply::text(crate::common::error_template(&ctx)).with_reaction("☢"),

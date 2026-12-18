@@ -33,7 +33,13 @@ const MIN_BYTES: usize = 100;
 pub fn text2img2(ctx: Ctx) -> Reply {
     let prompt = ctx.text.clone();
     if prompt.is_empty() {
-        return Reply::text(ctx.tr_fill("plugins.text2img2.kd66514f107", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.command))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.text2img2.kd66514f107",
+            &[
+                ("p0", &ctx.prefix.to_string()),
+                ("p1", &ctx.command.to_string()),
+            ],
+        ));
     }
 
     let url = format!("{ENDPOINT}?text={}", encode_uri_component(&prompt));

@@ -154,7 +154,10 @@ fn receipt(trx_id: &str, p: &serde_json::Value) -> String {
 pub fn beli(ctx: Ctx) -> Reply {
     let products = ctx.setting_list("storeProducts");
     if products.is_empty() {
-        return Reply::text(ctx.tr_fill("plugins.beli.k5d29bb5520", &[("p0", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.beli.k5d29bb5520",
+            &[("p0", &ctx.prefix.to_string())],
+        ));
     }
 
     let idx = ctx

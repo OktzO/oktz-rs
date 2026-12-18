@@ -146,7 +146,18 @@ pub fn absen(ctx: Ctx) -> Reply {
         .and_then(Value::as_str)
         .unwrap_or("");
     Reply::Text {
-        text: ctx.tr_fill("plugins.absen.k161ff5b2da", &[("p0", &format!("{}", jid_number(&ctx.sender))), ("p1", &format!("{}", keterangan)), ("p2", &format!("{}", date_long(now_ms()))), ("p3", &format!("{}", peserta.len())), ("p4", &format!("{}", presence_list(&ctx, &peserta))), ("p5", &format!("{}", ctx.prefix)), ("p6", &format!("{}", ctx.prefix))]),
+        text: ctx.tr_fill(
+            "plugins.absen.k161ff5b2da",
+            &[
+                ("p0", jid_number(&ctx.sender)),
+                ("p1", keterangan),
+                ("p2", &date_long(now_ms()).to_string()),
+                ("p3", &format!("{}", peserta.len())),
+                ("p4", &presence_list(&ctx, &peserta).to_string()),
+                ("p5", &ctx.prefix.to_string()),
+                ("p6", &ctx.prefix.to_string()),
+            ],
+        ),
         mentions: crate::common::mentions_dari(&ctx, &peserta),
     }
 }

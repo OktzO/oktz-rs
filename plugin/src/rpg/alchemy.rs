@@ -166,7 +166,10 @@ pub fn alchemy(ctx: Ctx) -> Reply {
 
     let short = missing(&inv, materials);
     if !short.is_empty() {
-        return Reply::text(ctx.tr_fill("plugins.alchemy.k99642bb58a", &[("p0", &format!("{}", name)), ("p1", &format!("{}", short.join("\n")))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.alchemy.k99642bb58a",
+            &[("p0", name), ("p1", &short.join("\n").to_string())],
+        ));
     }
 
     for (material, needed) in materials {
@@ -187,8 +190,11 @@ pub fn alchemy(ctx: Ctx) -> Reply {
 
     Reply::sequence_text([
         // Pesan sebelum jeda `setTimeout`.
-        ctx.tr_fill("plugins.alchemy.kd2ce537114", &[("p0", &format!("{}", name))]),
-        ctx.tr_fill("plugins.alchemy.k90b5ae8bcf", &[("p0", &format!("{}", name)), ("p1", &format!("{}", effect)), ("p2", &format!("{}", exp))]),
+        ctx.tr_fill("plugins.alchemy.kd2ce537114", &[("p0", name)]),
+        ctx.tr_fill(
+            "plugins.alchemy.k90b5ae8bcf",
+            &[("p0", name), ("p1", effect), ("p2", &format!("{}", exp))],
+        ),
     ])
     .with_mutation(Mutation::SetUser {
         jid: ctx.sender.clone(),

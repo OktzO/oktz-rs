@@ -35,7 +35,13 @@ pub fn kurir(ctx: Ctx) -> Reply {
     let mut rpg = rpg_map(&ctx);
     let stamina = coalesce(rpg_int(&rpg, "stamina"), 100);
     if stamina < STAMINA_COST {
-        return Reply::text(ctx.tr_fill("plugins.kurir.k21289f7e6a", &[("p0", &format!("{}", STAMINA_COST)), ("p1", &format!("{}", stamina))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.kurir.k21289f7e6a",
+            &[
+                ("p0", &format!("{}", STAMINA_COST)),
+                ("p1", &format!("{}", stamina)),
+            ],
+        ));
     }
     let stamina = stamina - STAMINA_COST;
     rpg.insert("stamina".into(), serde_json::json!(stamina));
@@ -56,7 +62,10 @@ pub fn kurir(ctx: Ctx) -> Reply {
         let new_exp = apply_exp(&mut rpg, old_exp, 500);
         return Reply::sequence_text([
             paket,
-            ctx.tr_fill("plugins.kurir.kc676d9e7fd", &[("p0", &format!("{}", extra))]),
+            ctx.tr_fill(
+                "plugins.kurir.kc676d9e7fd",
+                &[("p0", &format!("{}", extra))],
+            ),
         ])
         .with_mutation(Mutation::SetUser {
             jid: ctx.sender.clone(),
@@ -75,11 +84,26 @@ pub fn kurir(ctx: Ctx) -> Reply {
     let exp_gain = total / 20;
     let new_exp = apply_exp(&mut rpg, old_exp, exp_gain);
 
-    let mut txt = ctx.tr_fill("plugins.kurir.kfdb88ef850", &[("p0", &format!("{}", item)), ("p1", &format!("{}", thousands_id(earning as f64)))]);
+    let mut txt = ctx.tr_fill(
+        "plugins.kurir.kfdb88ef850",
+        &[
+            ("p0", item),
+            ("p1", &thousands_id(earning as f64).to_string()),
+        ],
+    );
     if tips > 0 {
-        txt += &ctx.tr_fill("plugins.kurir.k3b03bb068b", &[("p0", &format!("{}", thousands_id(tips as f64)))]);
+        txt += &ctx.tr_fill(
+            "plugins.kurir.k3b03bb068b",
+            &[("p0", &thousands_id(tips as f64).to_string())],
+        );
     }
-    txt += &ctx.tr_fill("plugins.kurir.k6649fbd5e9", &[("p0", &format!("{}", exp_gain)), ("p1", &format!("{}", STAMINA_COST))]);
+    txt += &ctx.tr_fill(
+        "plugins.kurir.k6649fbd5e9",
+        &[
+            ("p0", &format!("{}", exp_gain)),
+            ("p1", &format!("{}", STAMINA_COST)),
+        ],
+    );
 
     Reply::sequence_text([paket, txt]).with_mutation(Mutation::SetUser {
         jid: ctx.sender.clone(),

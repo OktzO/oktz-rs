@@ -61,7 +61,13 @@ pub fn casino(ctx: Ctx) -> Reply {
     };
 
     if bet > koin {
-        return Reply::text(ctx.tr_fill("plugins.casino.k543488cfc4", &[("p0", &format!("{}", thousands_id(koin as f64))), ("p1", &format!("{}", thousands_id(bet as f64)))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.casino.k543488cfc4",
+            &[
+                ("p0", &thousands_id(koin as f64).to_string()),
+                ("p1", &thousands_id(bet as f64).to_string()),
+            ],
+        ));
     }
 
     let (player, bot) = (score(), score());
@@ -99,7 +105,18 @@ pub fn casino(ctx: Ctx) -> Reply {
         "Uang Kembali (Balik Modal)\n\n".to_string()
     };
 
-    Reply::text(ctx.tr_fill("plugins.casino.k062e596fc2", &[("p0", &format!("{}", player)), ("p1", &format!("{}", bot)), ("p2", &format!("{}", emoji)), ("p3", &format!("{}", result)), ("p4", &format!("{}", money_line)), ("p5", &format!("{}", taunt)), ("p6", &format!("{}", thousands_id(new_koin as f64)))]))
+    Reply::text(ctx.tr_fill(
+        "plugins.casino.k062e596fc2",
+        &[
+            ("p0", &format!("{}", player)),
+            ("p1", &format!("{}", bot)),
+            ("p2", emoji),
+            ("p3", result),
+            ("p4", &money_line.to_string()),
+            ("p5", taunt),
+            ("p6", &thousands_id(new_koin as f64).to_string()),
+        ],
+    ))
     .with_reaction(emoji)
     .with_mutation(Mutation::SetUser {
         jid: ctx.sender.clone(),

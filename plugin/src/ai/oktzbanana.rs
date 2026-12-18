@@ -30,7 +30,10 @@ const GAGAL: &str = "🍀 *Waduhh, sepertinya ini ada kendala*\n\
 pub fn oktzbanana(ctx: Ctx) -> Reply {
     let prompt = ctx.args.join(" ");
     if prompt.trim().is_empty() {
-        return Reply::text(ctx.tr_fill("plugins.oktzbanana.k6505b1f4e4", &[("p0", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.oktzbanana.k6505b1f4e4",
+            &[("p0", &ctx.prefix.to_string())],
+        ));
     }
 
     let is_image =
@@ -46,7 +49,8 @@ pub fn oktzbanana(ctx: Ctx) -> Reply {
         ctx.download_quoted_media()
     };
     let Ok(buffer) = hasil_unduh else {
-        return Reply::text(ctx.tr("plugins.oktzbanana.k470d0b9da8").to_string()).with_reaction("❌");
+        return Reply::text(ctx.tr("plugins.oktzbanana.k470d0b9da8").to_string())
+            .with_reaction("❌");
     };
 
     let hasil = aihorde::img2img(ctx.http.as_ref(), &buffer, &prompt).or_else(|e| {
@@ -68,7 +72,11 @@ pub fn oktzbanana(ctx: Ctx) -> Reply {
                 pesan.contains("quota") || pesan.contains("kuota")
             } =>
         {
-            Reply::text(ctx.tr_fill("plugins.oktzbanana.kbcafed0869", &[("p0", &format!("{}", e.message))])).with_reaction("❌")
+            Reply::text(ctx.tr_fill(
+                "plugins.oktzbanana.kbcafed0869",
+                &[("p0", &e.message.to_string())],
+            ))
+            .with_reaction("❌")
         }
         Err(_) => Reply::text(GAGAL).with_reaction("❌"),
     }

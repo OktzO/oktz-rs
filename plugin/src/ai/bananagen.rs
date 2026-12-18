@@ -48,14 +48,16 @@ pub fn bananagen(ctx: Ctx) -> Reply {
         match ctx.download_media() {
             Ok(b) => b,
             Err(_) => {
-                return Reply::text(ctx.tr("plugins.bananagen.k470d0b9da8").to_string()).with_reaction("❌");
+                return Reply::text(ctx.tr("plugins.bananagen.k470d0b9da8").to_string())
+                    .with_reaction("❌");
             }
         }
     } else {
         match ctx.download_quoted_media() {
             Ok(b) => b,
             Err(_) => {
-                return Reply::text(ctx.tr("plugins.bananagen.k470d0b9da8").to_string()).with_reaction("❌");
+                return Reply::text(ctx.tr("plugins.bananagen.k470d0b9da8").to_string())
+                    .with_reaction("❌");
             }
         }
     };

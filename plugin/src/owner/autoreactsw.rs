@@ -27,11 +27,24 @@ pub(crate) fn current_emoji(ctx: &Ctx) -> String {
 pub(crate) const DEFAULT_EMOJI: &str = "🔥";
 
 pub(crate) fn status_text(ctx: &Ctx) -> String {
-    ctx.tr_fill("plugins.autoreactsw.k206ea9770c", &[("p0", &format!("{}", if current_enabled(ctx) {
-            "✅ ON"
-        } else {
-            "❌ OFF"
-        })), ("p1", &format!("{}", current_emoji(ctx))), ("p2", &format!("{}", ctx.prefix)), ("p3", &format!("{}", DEFAULT_EMOJI)), ("p4", &format!("{}", ctx.prefix)), ("p5", &format!("{}", ctx.prefix))])
+    ctx.tr_fill(
+        "plugins.autoreactsw.k206ea9770c",
+        &[
+            (
+                "p0",
+                (if current_enabled(ctx) {
+                    "✅ ON"
+                } else {
+                    "❌ OFF"
+                }),
+            ),
+            ("p1", &current_emoji(ctx).to_string()),
+            ("p2", &ctx.prefix.to_string()),
+            ("p3", DEFAULT_EMOJI),
+            ("p4", &ctx.prefix.to_string()),
+            ("p5", &ctx.prefix.to_string()),
+        ],
+    )
 }
 
 #[plugin(
@@ -58,7 +71,10 @@ pub fn autoreactsw(ctx: Ctx) -> Reply {
 
     match action.as_deref() {
         Some("on") => {
-            let reply = ctx.tr_fill("plugins.autoreactsw.kd0579d3da7", &[("p0", &format!("{}", emoji))]);
+            let reply = ctx.tr_fill(
+                "plugins.autoreactsw.kd0579d3da7",
+                &[("p0", &emoji.to_string())],
+            );
             Reply::text(reply)
                 .with_reaction("✅")
                 .with_mutation(Mutation::SetSetting {

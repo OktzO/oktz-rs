@@ -40,7 +40,10 @@ fn render(r: &Value) -> String {
 )]
 pub fn kecocokannamapasangan(ctx: Ctx) -> Reply {
     if ctx.args.len() < 2 {
-        return Reply::text(ctx.tr_fill("plugins.kecocokannamapasangan.kd1517f8eaf", &[("p0", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.kecocokannamapasangan.kd1517f8eaf",
+            &[("p0", &ctx.prefix.to_string())],
+        ));
     }
     let nama1 = &ctx.args[0];
     let nama2 = &ctx.args[1];
@@ -53,7 +56,11 @@ pub fn kecocokannamapasangan(ctx: Ctx) -> Reply {
     let Ok(resp) = ctx.http.get(&url) else {
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     };
-    let gagal = Reply::text(ctx.tr("plugins.kecocokannamapasangan.k5994037951").to_string()).with_reaction("❌");
+    let gagal = Reply::text(
+        ctx.tr("plugins.kecocokannamapasangan.k5994037951")
+            .to_string(),
+    )
+    .with_reaction("❌");
     let Some(body) = resp.json() else {
         return gagal;
     };

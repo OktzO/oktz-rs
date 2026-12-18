@@ -130,8 +130,7 @@ pub fn deepseek(ctx: Ctx) -> Reply {
     };
     let (answer, reasoning) = parse_sse(&raw);
     if answer.is_empty() && reasoning.is_empty() {
-        return Reply::text(ctx.tr("plugins.deepseek.kb899eb9456").to_string())
-            .with_reaction("☢");
+        return Reply::text(ctx.tr("plugins.deepseek.kb899eb9456").to_string()).with_reaction("☢");
     }
 
     let mut reply = String::new();

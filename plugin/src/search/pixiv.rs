@@ -151,8 +151,10 @@ pub fn pixiv(ctx: Ctx) -> Reply {
 
     let data = res.json().unwrap_or(Value::Null);
     if kosong(&data) {
-        return Reply::text(ctx.tr_fill("plugins.pixiv.kd96b81811d", &[("p0", &format!("{}", query))]))
-            .with_reaction("❌");
+        return Reply::text(
+            ctx.tr_fill("plugins.pixiv.kd96b81811d", &[("p0", &query.to_string())]),
+        )
+        .with_reaction("❌");
     }
 
     let results = artworks(&data);

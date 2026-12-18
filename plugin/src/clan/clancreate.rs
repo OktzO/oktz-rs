@@ -263,7 +263,10 @@ pub fn clancreate(ctx: Ctx) -> Reply {
     // nama clan Latin keduanya sama; nama astral (emoji) dihitung 2 di versi awal
     // 1 di Rust, jadi batas 20 EMU di sini longgar 20 char.
     if clan_name.chars().count() > MAX_CLAN_NAME {
-        return Reply::text(ctx.tr_fill("plugins.clancreate.k2aa5eb8616", &[("p0", &format!("{}", MAX_CLAN_NAME))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.clancreate.k2aa5eb8616",
+            &[("p0", &format!("{}", MAX_CLAN_NAME))],
+        ));
     }
 
     // `/^[a-zA-Z0-9\s]+$/` — `\s` versi awal adalah whitespace Unicode, hampir
@@ -285,7 +288,10 @@ pub fn clancreate(ctx: Ctx) -> Reply {
         .values()
         .any(|c| field_str(c, "name").eq_ignore_ascii_case(&clan_name));
     if already {
-        return Reply::text(ctx.tr_fill("plugins.clancreate.kab16b4d8a4", &[("p0", &format!("{}", clan_name))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.clancreate.kab16b4d8a4",
+            &[("p0", &clan_name.to_string())],
+        ));
     }
 
     let koin = ctx

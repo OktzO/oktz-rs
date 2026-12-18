@@ -1223,7 +1223,7 @@ fn varian_rubby(ctx: &Ctx) -> Reply {
             })
             .collect();
         let _ = c; // konteks argumen dipakai pemanggil; registry murni.
-        hasil.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
+        hasil.sort_by_key(|a| a.0.to_lowercase());
         hasil
     };
 

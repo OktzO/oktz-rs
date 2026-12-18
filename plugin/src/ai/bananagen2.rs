@@ -63,13 +63,19 @@ pub fn bananagen2(ctx: Ctx) -> Reply {
     // memakai `m.text` apa adanya.
     let prompt = ctx.text.clone();
     if prompt.is_empty() {
-        return Reply::text(ctx.tr_fill("plugins.bananagen2.k9e147deef2", &[("p0", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.bananagen2.k9e147deef2",
+            &[("p0", &ctx.prefix.to_string())],
+        ));
     }
 
     match flux_image(&*ctx.http, &prompt) {
         // `sock.sendMedia(m.chat, imageUrl, null, m, { type: "image" })`.
         Ok(url) => Reply::image(MediaSource::url(url), "").with_reaction("✅"),
-        Err(msg) => Reply::text(ctx.tr_fill("plugins.bananagen2.ke883855506", &[("p0", &format!("{}", msg))]))
+        Err(msg) => Reply::text(ctx.tr_fill(
+            "plugins.bananagen2.ke883855506",
+            &[("p0", &msg.to_string())],
+        ))
         .with_reaction("❌"),
     }
 }

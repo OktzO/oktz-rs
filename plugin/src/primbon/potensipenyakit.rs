@@ -36,7 +36,10 @@ fn render(tgl: &str, bln: &str, thn: &str, r: &Value) -> String {
 )]
 pub fn potensipenyakit(ctx: Ctx) -> Reply {
     if ctx.args.len() < 3 {
-        return Reply::text(ctx.tr_fill("plugins.potensipenyakit.kc2672ecaf8", &[("p0", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.potensipenyakit.kc2672ecaf8",
+            &[("p0", &ctx.prefix.to_string())],
+        ));
     }
     let tgl = &ctx.args[0];
     let bln = &ctx.args[1];
@@ -48,7 +51,8 @@ pub fn potensipenyakit(ctx: Ctx) -> Reply {
     };
     let body = resp.json();
     let Some(result) = body.as_ref().and_then(payload) else {
-        return Reply::text(ctx.tr("plugins.potensipenyakit.k5994037951").to_string()).with_reaction("❌");
+        return Reply::text(ctx.tr("plugins.potensipenyakit.k5994037951").to_string())
+            .with_reaction("❌");
     };
 
     Reply::text(render(tgl, bln, thn, result)).with_reaction("✅")

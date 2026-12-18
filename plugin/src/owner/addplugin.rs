@@ -154,7 +154,7 @@ pub fn addplugin(ctx: Ctx) -> Reply {
         // Berkas media gagal diunduh — versi awal menangkap error dan membalas
         // pesan unduhan gagal.
         if ctx.download_quoted_media().is_err() {
-            return Reply::text(ctx.tr_fill("plugins.addplugin.kc6537f7ecf", &[("p0", &format!("{}", nama))]));
+            return Reply::text(ctx.tr_fill("plugins.addplugin.kc6537f7ecf", &[("p0", nama)]));
         }
     }
 

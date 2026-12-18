@@ -77,7 +77,10 @@ pub fn watercolortext(ctx: Ctx) -> Reply {
 
     Reply::image(
         MediaSource::bytes(res.body.bytes().to_vec()),
-        ctx.tr_fill("plugins.watercolorfx.kc214e14e54", &[("p0", &format!("{}", text))]),
+        ctx.tr_fill(
+            "plugins.watercolorfx.kc214e14e54",
+            &[("p0", &text.to_string())],
+        ),
     )
     .with_reaction("✅")
 }

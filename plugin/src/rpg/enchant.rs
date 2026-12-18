@@ -84,23 +84,41 @@ pub fn enchant(ctx: Ctx) -> Reply {
     };
 
     let Some(&(_, name, stat, bonus, base_cost, rate)) = item(&key) else {
-        return Reply::text(ctx.tr_fill("plugins.enchant.kf63df707ee", &[("p0", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.enchant.kf63df707ee",
+            &[("p0", &ctx.prefix.to_string())],
+        ));
     };
 
     let owned = or_default(inv.get(&key).and_then(Value::as_i64), 0);
     if owned < 1 {
-        return Reply::text(ctx.tr_fill("plugins.enchant.kfbc59bc508", &[("p0", &format!("{}", name))]));
+        return Reply::text(ctx.tr_fill("plugins.enchant.kfbc59bc508", &[("p0", name)]));
     }
 
     let level = enchant_level(&rpg, &key);
     if level >= MAX_LEVEL {
-        return Reply::text(ctx.tr_fill("plugins.enchant.k5284ffddbe", &[("p0", &format!("{}", name)), ("p1", &format!("{}", MAX_LEVEL))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.enchant.k5284ffddbe",
+            &[("p0", name), ("p1", &format!("{}", MAX_LEVEL))],
+        ));
     }
 
     let cost = base_cost * (level + 1);
     let koin = crate::common::int_field(&ctx, "koin");
     if koin < cost {
-        return Reply::text(ctx.tr_fill("plugins.enchant.k47cdf681ac", &[("p0", &format!("{}", crate::tools::kalkulatormbg::thousands_id(cost as f64))), ("p1", &format!("{}", crate::tools::kalkulatormbg::thousands_id(koin as f64)))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.enchant.k47cdf681ac",
+            &[
+                (
+                    "p0",
+                    &crate::tools::kalkulatormbg::thousands_id(cost as f64).to_string(),
+                ),
+                (
+                    "p1",
+                    &crate::tools::kalkulatormbg::thousands_id(koin as f64).to_string(),
+                ),
+            ],
+        ));
     }
 
     let cost_text = crate::tools::kalkulatormbg::thousands_id(cost as f64);
@@ -121,7 +139,18 @@ pub fn enchant(ctx: Ctx) -> Reply {
         let old_exp = or_default(ctx.user_field("exp").and_then(Value::as_i64), 0);
         let new_exp = apply_exp(&mut rpg, old_exp, SUCCESS_EXP);
 
-        return Reply::text(ctx.tr_fill("plugins.enchant.k1d81be9f66", &[("p0", &format!("{}", name)), ("p1", &format!("{}", level)), ("p2", &format!("{}", level + 1)), ("p3", &format!("{}", bonus)), ("p4", &format!("{}", stat)), ("p5", &format!("{}", cost_text)), ("p6", &format!("{}", SUCCESS_EXP))]))
+        return Reply::text(ctx.tr_fill(
+            "plugins.enchant.k1d81be9f66",
+            &[
+                ("p0", name),
+                ("p1", &format!("{}", level)),
+                ("p2", &format!("{}", level + 1)),
+                ("p3", &format!("{}", bonus)),
+                ("p4", stat),
+                ("p5", &cost_text.to_string()),
+                ("p6", &format!("{}", SUCCESS_EXP)),
+            ],
+        ))
         .with_reaction("🎉")
         .with_mutation(Mutation::SetUser {
             jid: ctx.sender.clone(),
@@ -129,7 +158,15 @@ pub fn enchant(ctx: Ctx) -> Reply {
         });
     }
 
-    Reply::text(ctx.tr_fill("plugins.enchant.k9207da2805", &[("p0", &format!("{}", name)), ("p1", &format!("{}", level)), ("p2", &format!("{}", cost_text)), ("p3", &format!("{}", rate_now))]))
+    Reply::text(ctx.tr_fill(
+        "plugins.enchant.k9207da2805",
+        &[
+            ("p0", name),
+            ("p1", &format!("{}", level)),
+            ("p2", &cost_text.to_string()),
+            ("p3", &format!("{}", rate_now)),
+        ],
+    ))
     .with_reaction("💔")
     .with_mutation(Mutation::SetUser {
         jid: ctx.sender.clone(),

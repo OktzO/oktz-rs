@@ -53,11 +53,13 @@ pub fn tofigurine(ctx: Ctx) -> Reply {
     let buffer = match ctx.media_fetch.download(origin) {
         Ok(b) => b,
         Err(_) => {
-            return Reply::text(ctx.tr("plugins.tofigure3.k07eb989318").to_string()).with_reaction("❌");
+            return Reply::text(ctx.tr("plugins.tofigure3.k07eb989318").to_string())
+                .with_reaction("❌");
         }
     };
     if buffer.is_empty() {
-        return Reply::text(ctx.tr("plugins.tofigure3.k07eb989318").to_string()).with_reaction("❌");
+        return Reply::text(ctx.tr("plugins.tofigure3.k07eb989318").to_string())
+            .with_reaction("❌");
     }
 
     let result = match oktz_scraper::seaart::live3d(&*ctx.http, &buffer, PROMPT) {

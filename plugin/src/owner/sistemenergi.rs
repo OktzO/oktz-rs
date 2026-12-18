@@ -15,11 +15,22 @@ pub(crate) fn current_enabled(ctx: &Ctx) -> bool {
 }
 
 pub(crate) fn status_text(ctx: &Ctx, current: bool) -> String {
-    ctx.tr_fill("plugins.sistemenergi.k6d0399bbc6", &[("p0", &format!("{}", if current {
-            "AKTIF 🔋"
-        } else {
-            "NONAKTIF (UNLIMITED) ♾️"
-        })), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix)), ("p3", &format!("{}", ctx.prefix))])
+    ctx.tr_fill(
+        "plugins.sistemenergi.k6d0399bbc6",
+        &[
+            (
+                "p0",
+                (if current {
+                    "AKTIF 🔋"
+                } else {
+                    "NONAKTIF (UNLIMITED) ♾️"
+                }),
+            ),
+            ("p1", &ctx.prefix.to_string()),
+            ("p2", &ctx.prefix.to_string()),
+            ("p3", &ctx.prefix.to_string()),
+        ],
+    )
 }
 
 pub(crate) fn applied(is_enabled: bool) -> String {

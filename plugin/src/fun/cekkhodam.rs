@@ -197,7 +197,10 @@ fn target_name(ctx: &Ctx) -> String {
 pub fn cekkhodam(ctx: Ctx) -> Reply {
     let nama = target_name(&ctx);
     let (nama_khodam, arti) = KHODAMS[crate::common::random_index(KHODAMS.len())];
-    let teks = ctx.tr_fill("plugins.cekkhodam.k4b68931a0a", &[("p0", &format!("{}", nama)), ("p1", &format!("{}", nama_khodam)), ("p2", &format!("{}", arti))]);
+    let teks = ctx.tr_fill(
+        "plugins.cekkhodam.k4b68931a0a",
+        &[("p0", &nama.to_string()), ("p1", nama_khodam), ("p2", arti)],
+    );
 
     let Ok(res) = ctx.http.get(&tts_url(&teks)) else {
         return Reply::text(ctx.tr("plugins.cekkhodam.k0997deda9e").to_string());

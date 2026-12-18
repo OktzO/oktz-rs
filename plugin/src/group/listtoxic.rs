@@ -33,9 +33,15 @@ pub(crate) fn render(ctx: &Ctx) -> String {
     }
     text.push_str("╰┈┈┈┈┈┈┈┈⬡\n\n");
 
-    text.push_str(&ctx.tr_fill("plugins.listtoxic.k652f5907ad", &[("p0", &format!("{}", custom.len() + DEFAULT_TOXIC_WORDS.len()))]));
-    text.push_str(&*ctx.tr("plugins.listtoxic.k01f84fe9ed"));
-    text.push_str(&*ctx.tr("plugins.listtoxic.k097eadb4c4"));
+    text.push_str(&ctx.tr_fill(
+        "plugins.listtoxic.k652f5907ad",
+        &[(
+            "p0",
+            &format!("{}", custom.len() + DEFAULT_TOXIC_WORDS.len()),
+        )],
+    ));
+    text.push_str(&ctx.tr("plugins.listtoxic.k01f84fe9ed"));
+    text.push_str(&ctx.tr("plugins.listtoxic.k097eadb4c4"));
     text
 }
 

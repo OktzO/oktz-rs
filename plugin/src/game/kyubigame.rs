@@ -315,10 +315,20 @@ pub fn kyubigame_answer(ctx: &Ctx) -> Option<Reply> {
             use rand::Rng as _;
             let choice = crate::common::parse_int(&text)?;
             let Some(loc) = lokasi(choice) else {
-                return Some(Reply::text(ctx.tr_fill("plugins.kyubigame.k507a4e2145", &[("p0", &format!("{}", choice))])));
+                return Some(Reply::text(ctx.tr_fill(
+                    "plugins.kyubigame.k507a4e2145",
+                    &[("p0", &format!("{}", choice))],
+                )));
             };
             if level < loc.level {
-                return Some(Reply::text(ctx.tr_fill("plugins.kyubigame.k4ef6b156bb", &[("p0", &format!("{}", level)), ("p1", &format!("{}", loc.nama)), ("p2", &format!("{}", loc.level))])));
+                return Some(Reply::text(ctx.tr_fill(
+                    "plugins.kyubigame.k4ef6b156bb",
+                    &[
+                        ("p0", &format!("{}", level)),
+                        ("p1", loc.nama),
+                        ("p2", &format!("{}", loc.level)),
+                    ],
+                )));
             }
 
             let stamina = ctx
@@ -326,7 +336,10 @@ pub fn kyubigame_answer(ctx: &Ctx) -> Option<Reply> {
                 .and_then(Value::as_i64)
                 .unwrap_or(100);
             if stamina < 30 {
-                return Some(Reply::text(ctx.tr_fill("plugins.kyubigame.k59302801b8", &[("p0", &format!("{}", stamina))])));
+                return Some(Reply::text(ctx.tr_fill(
+                    "plugins.kyubigame.k59302801b8",
+                    &[("p0", &format!("{}", stamina))],
+                )));
             }
 
             let monster = loc.monsters[rand::rng().random_range(0..loc.monsters.len())];
@@ -343,7 +356,10 @@ pub fn kyubigame_answer(ctx: &Ctx) -> Option<Reply> {
                 "dropChance": loc.drop_chance,
                 "time": now,
             });
-            let text = ctx.tr_fill("plugins.kyubigame.kfc743f9094", &[("p0", &format!("{}", loc.nama)), ("p1", &format!("{}", monster))]);
+            let text = ctx.tr_fill(
+                "plugins.kyubigame.kfc743f9094",
+                &[("p0", loc.nama), ("p1", monster)],
+            );
             Some(Reply::text(text).with_mutation(Mutation::SetUser {
                 jid: ctx.sender.clone(),
                 data: json!({
@@ -404,9 +420,16 @@ pub fn kyubigame_answer(ctx: &Ctx) -> Option<Reply> {
                     }
 
                     let mut report = "🎉 *MISI BERHASIL!*\n\n".to_string();
-                    report.push_str(&ctx.tr_fill("plugins.kyubigame.k50b5574d4c", &[("p0", &format!("{}", monster)), ("p1", &format!("{}", exp_reward)), ("p2", &format!("{}", ryo))]));
+                    report.push_str(&ctx.tr_fill(
+                        "plugins.kyubigame.k50b5574d4c",
+                        &[
+                            ("p0", monster),
+                            ("p1", &format!("{}", exp_reward)),
+                            ("p2", &format!("{}", ryo)),
+                        ],
+                    ));
                     if !loot_lines.is_empty() {
-                        report.push_str(&*ctx.tr("plugins.kyubigame.k35b2e80ce9"));
+                        report.push_str(&ctx.tr("plugins.kyubigame.k35b2e80ce9"));
                         for line in &loot_lines {
                             report.push_str(&format!("> {line}\n"));
                         }
@@ -430,7 +453,10 @@ pub fn kyubigame_answer(ctx: &Ctx) -> Option<Reply> {
                 } else {
                     let ryo_loss = (koin as f64 * 0.15).floor() as i64;
                     let new_health = (health - 40).max(1);
-                    let report = ctx.tr_fill("plugins.kyubigame.k6fbaf82af9", &[("p0", &format!("{}", monster)), ("p1", &format!("{}", ryo_loss))]);
+                    let report = ctx.tr_fill(
+                        "plugins.kyubigame.k6fbaf82af9",
+                        &[("p0", monster), ("p1", &format!("{}", ryo_loss))],
+                    );
                     Some(
                         Reply::text(report)
                             .with_reaction("💀")
@@ -447,21 +473,23 @@ pub fn kyubigame_answer(ctx: &Ctx) -> Option<Reply> {
                 let lolos = rand::rng().random::<f64>() > 0.5;
                 if lolos {
                     return Some(
-                        Reply::text(ctx.tr_fill("plugins.kyubigame.kd6845c806d", &[("p0", &format!("{}", monster))]))
+                        Reply::text(
+                            ctx.tr_fill("plugins.kyubigame.kd6845c806d", &[("p0", monster)]),
+                        )
                         .with_reaction("💨")
                         .with_mutation(clear_session(ctx)),
                     );
                 }
                 let new_health = (health - 25).max(1);
                 Some(
-                    Reply::text(ctx.tr_fill("plugins.kyubigame.k6278cc5696", &[("p0", &format!("{}", monster))]))
-                    .with_reaction("🩸")
-                    .with_mutation(Mutation::SetUser {
-                        jid: ctx.sender.clone(),
-                        data: json!({
-                            "rpg": { "health": new_health, "kyubigame_session": null },
+                    Reply::text(ctx.tr_fill("plugins.kyubigame.k6278cc5696", &[("p0", monster)]))
+                        .with_reaction("🩸")
+                        .with_mutation(Mutation::SetUser {
+                            jid: ctx.sender.clone(),
+                            data: json!({
+                                "rpg": { "health": new_health, "kyubigame_session": null },
+                            }),
                         }),
-                    }),
                 )
             } else {
                 Some(Reply::text(

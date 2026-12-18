@@ -97,13 +97,19 @@ pub fn asupantiktok(ctx: Ctx) -> Reply {
     let url = format!("{API_BASE}?username={query}&apikey={api_key}");
 
     let Ok(res) = ctx.http.get(&url) else {
-        return Reply::text(ctx.tr_fill("plugins.asupantiktok.k94dfa0b26b", &[("p0", &format!("{}", query))]))
+        return Reply::text(ctx.tr_fill(
+            "plugins.asupantiktok.k94dfa0b26b",
+            &[("p0", &query.to_string())],
+        ))
         .with_reaction("❌");
     };
 
     let body = res.json().unwrap_or(Value::Null);
     let Some(data) = body.get("data").filter(|v| !v.is_null()) else {
-        return Reply::text(ctx.tr_fill("plugins.asupantiktok.k94dfa0b26b", &[("p0", &format!("{}", query))]))
+        return Reply::text(ctx.tr_fill(
+            "plugins.asupantiktok.k94dfa0b26b",
+            &[("p0", &query.to_string())],
+        ))
         .with_reaction("❌");
     };
 

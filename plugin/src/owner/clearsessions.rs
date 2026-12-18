@@ -44,7 +44,10 @@ pub fn clearsessions(ctx: Ctx) -> Reply {
     let sapu = Reply::None.with_reaction("🗑️");
 
     if isi.is_empty() {
-        return Reply::sequence(vec![sapu, Reply::text(ctx.tr("plugins.clearsessions.k6343e94404").to_string())]);
+        return Reply::sequence(vec![
+            sapu,
+            Reply::text(ctx.tr("plugins.clearsessions.k6343e94404").to_string()),
+        ]);
     }
 
     let mut dihapus = 0;
@@ -54,7 +57,14 @@ pub fn clearsessions(ctx: Ctx) -> Reply {
             dilewati += 1;
             continue;
         }
-        if ctx.berkas().hapus(&ctx.tr_fill("plugins.clearsessions.k2677b27e3b", &[("p0", &format!("{}", FOLDER)), ("p1", &format!("{}", nama))])).is_ok() {
+        if ctx
+            .berkas()
+            .hapus(&ctx.tr_fill(
+                "plugins.clearsessions.k2677b27e3b",
+                &[("p0", FOLDER), ("p1", &nama.to_string())],
+            ))
+            .is_ok()
+        {
             dihapus += 1;
         }
     }

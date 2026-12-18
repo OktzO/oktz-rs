@@ -147,7 +147,13 @@ pub fn autoanimewinbu(ctx: Ctx) -> Reply {
 
             let grup = groups(&state);
             if grup.is_empty() {
-                return Reply::text(ctx.tr_fill("plugins.autoanimewinbu.kb6251215e6", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.prefix))]));
+                return Reply::text(ctx.tr_fill(
+                    "plugins.autoanimewinbu.kb6251215e6",
+                    &[
+                        ("p0", &ctx.prefix.to_string()),
+                        ("p1", &ctx.prefix.to_string()),
+                    ],
+                ));
             }
 
             let interval = interval(&state);
@@ -156,11 +162,20 @@ pub fn autoanimewinbu(ctx: Ctx) -> Reply {
             baru["enabled"] = json!(true);
             save_state(&ctx, &baru);
 
-            Reply::interactive(ctx.tr_fill("plugins.autoanimewinbu.k6bbc7d4f07", &[("p0", &format!("{}", grup.len())), ("p1", &format!("{}", interval))]))
+            Reply::interactive(ctx.tr_fill(
+                "plugins.autoanimewinbu.k6bbc7d4f07",
+                &[
+                    ("p0", &format!("{}", grup.len())),
+                    ("p1", &format!("{}", interval)),
+                ],
+            ))
             .with_buttons(vec![
                 InteractiveButton::quick_reply(
                     "📊 Status",
-                    ctx.tr_fill("plugins.autoanimewinbu.k06bf3dc261", &[("p0", &format!("{}", ctx.prefix))]),
+                    ctx.tr_fill(
+                        "plugins.autoanimewinbu.k06bf3dc261",
+                        &[("p0", &ctx.prefix.to_string())],
+                    ),
                 ),
                 InteractiveButton::quick_reply(
                     "🛑 Stop",
@@ -182,10 +197,22 @@ pub fn autoanimewinbu(ctx: Ctx) -> Reply {
             let sent = load_sent(&ctx);
             let grup = groups(&state);
 
-            let mut txt = ctx.tr_fill("plugins.autoanimewinbu.k2eee78705f", &[("p0", &format!("{}", jika(is_running(&ctx), "🟢 ON", "🔴 OFF"))), ("p1", &format!("{}", jika(js_truthy(state.get("enabled")), "Ya", "Tidak"))), ("p2", &format!("{}", sent.len())), ("p3", &format!("{}", interval(&state))), ("p4", &format!("{}", grup.len()))]);
+            let mut txt = ctx.tr_fill(
+                "plugins.autoanimewinbu.k2eee78705f",
+                &[
+                    ("p0", &jika(is_running(&ctx), "🟢 ON", "🔴 OFF").to_string()),
+                    (
+                        "p1",
+                        &jika(js_truthy(state.get("enabled")), "Ya", "Tidak").to_string(),
+                    ),
+                    ("p2", &format!("{}", sent.len())),
+                    ("p3", &format!("{}", interval(&state))),
+                    ("p4", &format!("{}", grup.len())),
+                ],
+            );
 
             if !grup.is_empty() {
-                txt.push_str(&*ctx.tr("plugins.autoanimewinbu.k6d02e90344"));
+                txt.push_str(&ctx.tr("plugins.autoanimewinbu.k6d02e90344"));
                 for (i, g) in grup.iter().enumerate() {
                     txt.push_str(&format!("> {}. `{}`\n", i + 1, g));
                 }
@@ -218,7 +245,10 @@ pub fn autoanimewinbu(ctx: Ctx) -> Reply {
         "reset" => {
             let count = load_sent(&ctx).len();
             save_sent(&ctx, Vec::new());
-            Reply::text(ctx.tr_fill("plugins.autoanimewinbu.k1d8009ec83", &[("p0", &format!("{}", count))]))
+            Reply::text(ctx.tr_fill(
+                "plugins.autoanimewinbu.k1d8009ec83",
+                &[("p0", &format!("{}", count))],
+            ))
         }
 
         "addgrup" | "addgroup" => {
@@ -236,7 +266,10 @@ pub fn autoanimewinbu(ctx: Ctx) -> Reply {
             }
 
             if grup_id.is_empty() || !grup_id.contains("@g.us") {
-                return Reply::text(ctx.tr_fill("plugins.autoanimewinbu.kc9ba34903c", &[("p0", &format!("{}", ctx.prefix))]));
+                return Reply::text(ctx.tr_fill(
+                    "plugins.autoanimewinbu.kc9ba34903c",
+                    &[("p0", &ctx.prefix.to_string())],
+                ));
             }
 
             let mut grup = groups(&state);
@@ -249,7 +282,10 @@ pub fn autoanimewinbu(ctx: Ctx) -> Reply {
             baru["groups"] = json!(grup);
             let total = baru["groups"].as_array().map(Vec::len).unwrap_or(0);
             save_state(&ctx, &baru);
-            Reply::text(ctx.tr_fill("plugins.autoanimewinbu.k285e7c9d5c", &[("p0", &format!("{}", grup_id)), ("p1", &format!("{}", total))]))
+            Reply::text(ctx.tr_fill(
+                "plugins.autoanimewinbu.k285e7c9d5c",
+                &[("p0", &grup_id.to_string()), ("p1", &format!("{}", total))],
+            ))
         }
 
         "delgrup" | "delgroup" => {
@@ -276,7 +312,10 @@ pub fn autoanimewinbu(ctx: Ctx) -> Reply {
             baru["groups"] = json!(grup);
             let total = baru["groups"].as_array().map(Vec::len).unwrap_or(0);
             save_state(&ctx, &baru);
-            Reply::text(ctx.tr_fill("plugins.autoanimewinbu.k3f96e9d38e", &[("p0", &format!("{}", grup_id)), ("p1", &format!("{}", total))]))
+            Reply::text(ctx.tr_fill(
+                "plugins.autoanimewinbu.k3f96e9d38e",
+                &[("p0", &grup_id.to_string()), ("p1", &format!("{}", total))],
+            ))
         }
 
         "interval" => {
@@ -284,7 +323,10 @@ pub fn autoanimewinbu(ctx: Ctx) -> Reply {
             let mins = crate::common::parse_int(&rest);
 
             let Some(mins) = mins.filter(|m| (1..=60).contains(m)) else {
-                return Reply::text(ctx.tr_fill("plugins.autoanimewinbu.kf5de20929b", &[("p0", &format!("{}", ctx.prefix))]));
+                return Reply::text(ctx.tr_fill(
+                    "plugins.autoanimewinbu.kf5de20929b",
+                    &[("p0", &ctx.prefix.to_string())],
+                ));
             };
 
             let mut baru = state.clone();
@@ -293,12 +335,29 @@ pub fn autoanimewinbu(ctx: Ctx) -> Reply {
 
             // versi awal me-restart interval saat berjalan; penanda memori tidak
             // berubah.
-            Reply::text(ctx.tr_fill("plugins.autoanimewinbu.k0c614133d4", &[("p0", &format!("{}", mins))]))
+            Reply::text(ctx.tr_fill(
+                "plugins.autoanimewinbu.k0c614133d4",
+                &[("p0", &format!("{}", mins))],
+            ))
         }
 
         _ => {
             let running = is_running(&ctx);
-            Reply::interactive(ctx.tr_fill("plugins.autoanimewinbu.ke06aae36c2", &[("p0", &format!("{}", jika(running, "🟢 ON", "🔴 OFF"))), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix)), ("p3", &format!("{}", ctx.prefix)), ("p4", &format!("{}", ctx.prefix)), ("p5", &format!("{}", ctx.prefix)), ("p6", &format!("{}", ctx.prefix)), ("p7", &format!("{}", ctx.prefix)), ("p8", &format!("{}", ctx.prefix)), ("p9", &format!("{}", ctx.prefix))]))
+            Reply::interactive(ctx.tr_fill(
+                "plugins.autoanimewinbu.ke06aae36c2",
+                &[
+                    ("p0", &jika(running, "🟢 ON", "🔴 OFF").to_string()),
+                    ("p1", &ctx.prefix.to_string()),
+                    ("p2", &ctx.prefix.to_string()),
+                    ("p3", &ctx.prefix.to_string()),
+                    ("p4", &ctx.prefix.to_string()),
+                    ("p5", &ctx.prefix.to_string()),
+                    ("p6", &ctx.prefix.to_string()),
+                    ("p7", &ctx.prefix.to_string()),
+                    ("p8", &ctx.prefix.to_string()),
+                    ("p9", &ctx.prefix.to_string()),
+                ],
+            ))
             .with_buttons(vec![
                 InteractiveButton::quick_reply(
                     jika(running, "🛑 Stop", "▶️ Start"),
@@ -310,7 +369,10 @@ pub fn autoanimewinbu(ctx: Ctx) -> Reply {
                 ),
                 InteractiveButton::quick_reply(
                     "📊 Status",
-                    ctx.tr_fill("plugins.autoanimewinbu.k06bf3dc261", &[("p0", &format!("{}", ctx.prefix))]),
+                    ctx.tr_fill(
+                        "plugins.autoanimewinbu.k06bf3dc261",
+                        &[("p0", &ctx.prefix.to_string())],
+                    ),
                 ),
             ])
             .with_context(CardContext::new().quote_trigger())

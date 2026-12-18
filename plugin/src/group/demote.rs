@@ -68,11 +68,14 @@ pub fn demote(ctx: Ctx) -> Reply {
         std::slice::from_ref(&p.jid),
         AksiPeserta::Turunkan,
     ) {
-        Ok(()) => Reply::text(ctx.tr_fill("plugins.demote.k0d18db7963", &[("p0", &format!("{}", number))])).with_mentions(
-            crate::common::mention_jid(&ctx, &target)
-                .into_iter()
-                .collect(),
-        ),
+        Ok(()) => {
+            Reply::text(ctx.tr_fill("plugins.demote.k0d18db7963", &[("p0", &number.to_string())]))
+                .with_mentions(
+                    crate::common::mention_jid(&ctx, &target)
+                        .into_iter()
+                        .collect(),
+                )
+        }
         Err(_) => Reply::text(crate::common::error_template(&ctx)),
     }
 }

@@ -63,10 +63,16 @@ pub fn exp(ctx: Ctx) -> Reply {
     let level = calculate_level(user_exp);
 
     let mut text = ctx.tr("plugins.exp.k65629974c4").to_string();
-    text.push_str(&ctx.tr_fill("plugins.exp.ka06b8640b2", &[("p0", &format!("{}", target.name))]));
-    text.push_str(&ctx.tr_fill("plugins.exp.kfaf418702d", &[("p0", &format!("{}", format_exp(user_exp)))]));
+    text.push_str(&ctx.tr_fill(
+        "plugins.exp.ka06b8640b2",
+        &[("p0", &target.name.to_string())],
+    ));
+    text.push_str(&ctx.tr_fill(
+        "plugins.exp.kfaf418702d",
+        &[("p0", &format_exp(user_exp).to_string())],
+    ));
     text.push_str(&ctx.tr_fill("plugins.exp.kfcea097ab3", &[("p0", &format!("{}", level))]));
-    text.push_str(&ctx.tr_fill("plugins.exp.k3c9369e1b0", &[("p0", &format!("{}", role_of(level)))]));
+    text.push_str(&ctx.tr_fill("plugins.exp.k3c9369e1b0", &[("p0", role_of(level))]));
     Reply::text(text)
 }
 

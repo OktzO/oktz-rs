@@ -104,15 +104,18 @@ pub fn shop(ctx: Ctx) -> Reply {
     let amount = amount_of(ctx.args.get(2));
 
     let Some(&(_, price, kind, name)) = find_item(&key) else {
-        return Reply::text(ctx.tr_fill("plugins.shop.k0e97cc7cb9", &[("p0", &format!("{}", if raw_key.is_empty() { "itu" } else { &raw_key }))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.shop.k0e97cc7cb9",
+            &[("p0", (if raw_key.is_empty() { "itu" } else { &raw_key }))],
+        ));
     };
     let buying = action.as_deref() == Some("buy");
 
     if buying && kind != BUYABLE {
-        return Reply::text(ctx.tr_fill("plugins.shop.k32525f8eb5", &[("p0", &format!("{}", name))]));
+        return Reply::text(ctx.tr_fill("plugins.shop.k32525f8eb5", &[("p0", name)]));
     }
     if !buying && kind != SELLABLE {
-        return Reply::text(ctx.tr_fill("plugins.shop.kb2cdf6d1e9", &[("p0", &format!("{}", name))]));
+        return Reply::text(ctx.tr_fill("plugins.shop.kb2cdf6d1e9", &[("p0", name)]));
     }
 
     let mut inv = inventory_map(&ctx);
@@ -120,12 +123,27 @@ pub fn shop(ctx: Ctx) -> Reply {
     if buying {
         let total = price * amount;
         if koin < total {
-            return Reply::text(ctx.tr_fill("plugins.shop.k8d48e05afb", &[("p0", &format!("{}", amount)), ("p1", &format!("{}", name)), ("p2", &format!("{}", thousands_id(koin as f64))), ("p3", &format!("{}", thousands_id((total - koin) as f64)))]));
+            return Reply::text(ctx.tr_fill(
+                "plugins.shop.k8d48e05afb",
+                &[
+                    ("p0", &format!("{}", amount)),
+                    ("p1", name),
+                    ("p2", &thousands_id(koin as f64).to_string()),
+                    ("p3", &thousands_id((total - koin) as f64).to_string()),
+                ],
+            ));
         }
         let slot = inv.entry(key.clone()).or_insert(serde_json::json!(0));
         let have = slot.as_i64().unwrap_or(0);
         *slot = serde_json::json!(have + amount);
-        return Reply::text(ctx.tr_fill("plugins.shop.k9a37851f06", &[("p0", &format!("{}", amount)), ("p1", &format!("{}", name)), ("p2", &format!("{}", thousands_id(total as f64)))]))
+        return Reply::text(ctx.tr_fill(
+            "plugins.shop.k9a37851f06",
+            &[
+                ("p0", &format!("{}", amount)),
+                ("p1", name),
+                ("p2", &thousands_id(total as f64).to_string()),
+            ],
+        ))
         .with_mutation(Mutation::SetUser {
             jid: ctx.sender.clone(),
             data: serde_json::json!({ "koin": koin - total, "inventory": inv }),
@@ -134,12 +152,26 @@ pub fn shop(ctx: Ctx) -> Reply {
 
     let stock = inv.get(key.as_str()).and_then(Value::as_i64).unwrap_or(0);
     if stock < amount {
-        return Reply::text(ctx.tr_fill("plugins.shop.kc8f28a94cd", &[("p0", &format!("{}", stock)), ("p1", &format!("{}", name)), ("p2", &format!("{}", amount))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.shop.kc8f28a94cd",
+            &[
+                ("p0", &format!("{}", stock)),
+                ("p1", name),
+                ("p2", &format!("{}", amount)),
+            ],
+        ));
     }
     let total = price * amount;
     // Tidak ada `delete` di versi awal untuk jalur jual, jadi sisa 0 tetap ditulis.
     inv.insert(key.clone(), serde_json::json!(stock - amount));
-    Reply::text(ctx.tr_fill("plugins.shop.ke46125c38c", &[("p0", &format!("{}", amount)), ("p1", &format!("{}", name)), ("p2", &format!("{}", thousands_id(total as f64)))]))
+    Reply::text(ctx.tr_fill(
+        "plugins.shop.ke46125c38c",
+        &[
+            ("p0", &format!("{}", amount)),
+            ("p1", name),
+            ("p2", &thousands_id(total as f64).to_string()),
+        ],
+    ))
     .with_mutation(Mutation::SetUser {
         jid: ctx.sender.clone(),
         data: serde_json::json!({ "koin": koin + total, "inventory": inv }),

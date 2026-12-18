@@ -189,7 +189,21 @@ fn status_reply(ctx: &Ctx) -> String {
     let jadwal = jadwal_hari_ini(ctx, &interp(kota.get("id")))
         .unwrap_or_else(|| "- Gagal memuat jadwal dari MyQuran\n".to_string());
 
-    ctx.tr_fill("plugins.autosholat.k9ffad39306", &[("p0", &format!("{}", status)), ("p1", &format!("{}", close)), ("p2", &format!("{}", duration)), ("p3", &format!("{}", interp(kota.get("nama")))), ("p4", &format!("{}", jadwal)), ("p5", &format!("{}", ctx.prefix)), ("p6", &format!("{}", ctx.prefix)), ("p7", &format!("{}", ctx.prefix)), ("p8", &format!("{}", ctx.prefix)), ("p9", &format!("{}", ctx.prefix))])
+    ctx.tr_fill(
+        "plugins.autosholat.k9ffad39306",
+        &[
+            ("p0", status),
+            ("p1", close),
+            ("p2", &duration.to_string()),
+            ("p3", &interp(kota.get("nama")).to_string()),
+            ("p4", &jadwal.to_string()),
+            ("p5", &ctx.prefix.to_string()),
+            ("p6", &ctx.prefix.to_string()),
+            ("p7", &ctx.prefix.to_string()),
+            ("p8", &ctx.prefix.to_string()),
+            ("p9", &ctx.prefix.to_string()),
+        ],
+    )
 }
 
 #[plugin(
@@ -217,7 +231,7 @@ pub fn autosholat(ctx: Ctx) -> Reply {
     }
 
     match args.as_deref().unwrap_or_default() {
-        "on" => Reply::text(ctx.tr_fill("plugins.autosholat.kba05391bf1", &[("p0", &format!("{}", interp(kota_for_on(&ctx).get("nama"))))]))
+        "on" => Reply::text(ctx.tr_fill("plugins.autosholat.kba05391bf1", &[("p0", &interp(kota_for_on(&ctx).get("nama")).to_string())]))
         .with_reaction("✅")
         .with_mutation(write_setting(&ctx, "autoSholat", serde_json::json!(true))),
 
@@ -241,7 +255,7 @@ pub fn autosholat(ctx: Ctx) -> Reply {
             )
             .with_reaction("🔓")
             .with_mutation(write_setting(&ctx, "autoSholatCloseGroup", serde_json::json!(false))),
-            _ => Reply::text(ctx.tr_fill("plugins.autosholat.k80db9190ae", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.prefix))])),
+            _ => Reply::text(ctx.tr_fill("plugins.autosholat.k80db9190ae", &[("p0", &ctx.prefix.to_string()), ("p1", &ctx.prefix.to_string())])),
         },
 
         "duration" => {
@@ -264,13 +278,13 @@ pub fn autosholat(ctx: Ctx) -> Reply {
             let tail: &[String] = if ctx.args.len() > 1 { &ctx.args[1..] } else { &[] };
             let nama = tail.join(" ").trim().to_string();
             if nama.is_empty() {
-                return Reply::text(ctx.tr_fill("plugins.autosholat.k749cd5f59c", &[("p0", &format!("{}", ctx.prefix))]));
+                return Reply::text(ctx.tr_fill("plugins.autosholat.k749cd5f59c", &[("p0", &ctx.prefix.to_string())]));
             }
             match search_kota(&ctx, &nama) {
                 Ok(Some(result)) => {
                     let lokasi = result.get("lokasi").cloned().unwrap_or(Value::Null);
                     let id = result.get("id").cloned().unwrap_or(Value::Null);
-                    Reply::text(ctx.tr_fill("plugins.autosholat.k2452e48e86", &[("p0", &format!("{}", interp(result.get("lokasi"))))]))
+                    Reply::text(ctx.tr_fill("plugins.autosholat.k2452e48e86", &[("p0", &interp(result.get("lokasi")).to_string())]))
                     .with_reaction("📍")
                     .with_mutation(write_setting(
                         &ctx,
@@ -278,7 +292,7 @@ pub fn autosholat(ctx: Ctx) -> Reply {
                         serde_json::json!({ "id": id, "nama": lokasi }),
                     ))
                 }
-                Ok(None) => Reply::text(ctx.tr_fill("plugins.autosholat.kce8d7b8990", &[("p0", &format!("{}", nama))])),
+                Ok(None) => Reply::text(ctx.tr_fill("plugins.autosholat.kce8d7b8990", &[("p0", &nama.to_string())])),
                 Err(_) => Reply::text(crate::common::error_template(&ctx)),
             }
         }

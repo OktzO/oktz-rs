@@ -26,7 +26,13 @@ pub fn autoforward(ctx: Ctx) -> Reply {
 
     if option.is_empty() {
         let on = crate::common::js_truthy(ctx.group_field("autoforward"));
-        return Reply::text(ctx.tr_fill("plugins.autoforward.k4bba9518fe", &[("p0", &format!("{}", if on { "✅ ON" } else { "❌ OFF" })), ("p1", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.autoforward.k4bba9518fe",
+            &[
+                ("p0", (if on { "✅ ON" } else { "❌ OFF" })),
+                ("p1", &ctx.prefix.to_string()),
+            ],
+        ));
     }
 
     match option.as_str() {

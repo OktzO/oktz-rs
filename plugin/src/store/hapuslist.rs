@@ -61,7 +61,10 @@ pub fn hapuslist(ctx: Ctx) -> Reply {
         .to_string();
 
     // versi awal: `await m.react('✅')` lalu `m.reply(...)`.
-    Reply::text(ctx.tr_fill("plugins.hapuslist.k6a84fefab6", &[("p0", &format!("{}", name))]))
+    Reply::text(ctx.tr_fill(
+        "plugins.hapuslist.k6a84fefab6",
+        &[("p0", &name.to_string())],
+    ))
     .with_reaction("✅")
     .with_mutation(Mutation::SetSetting {
         key: "storeLists".into(),

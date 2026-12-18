@@ -116,7 +116,10 @@ pub fn arena(ctx: Ctx) -> Reply {
 
     let Some(opponent_jid) = opponent_jid else {
         let p = &ctx.prefix;
-        return Reply::text(ctx.tr_fill("plugins.arena.k4519dd989d", &[("p0", &format!("{}", p)), ("p1", &format!("{}", p))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.arena.k4519dd989d",
+            &[("p0", &p.to_string()), ("p1", &p.to_string())],
+        ));
     };
 
     if opponent_jid == ctx.sender {
@@ -151,7 +154,17 @@ pub fn arena(ctx: Ctx) -> Reply {
         their_health,
     );
 
-    let mut txt = ctx.tr_fill("plugins.arena.ke3eecbeb0f", &[("p0", &format!("{}", my_hp.max(0))), ("p1", &format!("{}", my_health)), ("p2", &format!("{}", their_hp.max(0))), ("p3", &format!("{}", their_health)), ("p4", &format!("{}", log.len())), ("p5", &format!("{}", log_lines(&log)))]);
+    let mut txt = ctx.tr_fill(
+        "plugins.arena.ke3eecbeb0f",
+        &[
+            ("p0", &format!("{}", my_hp.max(0))),
+            ("p1", &format!("{}", my_health)),
+            ("p2", &format!("{}", their_hp.max(0))),
+            ("p3", &format!("{}", their_health)),
+            ("p4", &format!("{}", log.len())),
+            ("p5", &log_lines(&log).to_string()),
+        ],
+    );
 
     if wins(my_hp, their_hp) {
         let exp_reward = 300 + opp_level * 50;
@@ -159,7 +172,13 @@ pub fn arena(ctx: Ctx) -> Reply {
         let old_exp = or_default(ctx.user_field("exp").and_then(Value::as_i64), 0);
         let new_exp = apply_exp(&mut rpg, old_exp, exp_reward);
 
-        txt.push_str(&ctx.tr_fill("plugins.arena.kbd23f66104", &[("p0", &format!("{}", exp_reward)), ("p1", &format!("{}", thousands_id(gold_reward as f64)))]));
+        txt.push_str(&ctx.tr_fill(
+            "plugins.arena.kbd23f66104",
+            &[
+                ("p0", &format!("{}", exp_reward)),
+                ("p1", &thousands_id(gold_reward as f64).to_string()),
+            ],
+        ));
 
         return Reply::Text {
             text: txt,
@@ -179,7 +198,10 @@ pub fn arena(ctx: Ctx) -> Reply {
     }
 
     let gold_loss = (my_koin as f64 * 0.2).floor() as i64;
-    txt.push_str(&ctx.tr_fill("plugins.arena.k16b412bb25", &[("p0", &format!("{}", thousands_id(gold_loss as f64)))]));
+    txt.push_str(&ctx.tr_fill(
+        "plugins.arena.k16b412bb25",
+        &[("p0", &thousands_id(gold_loss as f64).to_string())],
+    ));
 
     Reply::Text {
         text: txt,

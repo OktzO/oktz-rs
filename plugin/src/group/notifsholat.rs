@@ -53,7 +53,17 @@ fn overview(ctx: Ctx) -> Reply {
         "✅ AKTIF"
     };
 
-    Reply::text(ctx.tr_fill("plugins.notifsholat.kc98c73b5eb", &[("p0", &format!("{}", status_global)), ("p1", &format!("{}", status_grup)), ("p2", &format!("{}", kota_nama(&ctx))), ("p3", &format!("{}", ctx.prefix)), ("p4", &format!("{}", ctx.prefix)), ("p5", &format!("{}", ctx.prefix))]))
+    Reply::text(ctx.tr_fill(
+        "plugins.notifsholat.kc98c73b5eb",
+        &[
+            ("p0", status_global),
+            ("p1", status_grup),
+            ("p2", &kota_nama(&ctx).to_string()),
+            ("p3", &ctx.prefix.to_string()),
+            ("p4", &ctx.prefix.to_string()),
+            ("p5", &ctx.prefix.to_string()),
+        ],
+    ))
 }
 
 #[plugin(
@@ -81,7 +91,10 @@ pub fn notifsholat(ctx: Ctx) -> Reply {
     };
 
     if enable {
-        return Reply::text(ctx.tr_fill("plugins.notifsholat.kc9de9775a9", &[("p0", &format!("{}", kota_nama(&ctx)))]))
+        return Reply::text(ctx.tr_fill(
+            "plugins.notifsholat.kc9de9775a9",
+            &[("p0", &kota_nama(&ctx).to_string())],
+        ))
         .with_mutation(Mutation::SetGroup {
             jid: ctx.chat.clone(),
             data: serde_json::json!({ "notifSholat": true }),

@@ -33,11 +33,21 @@ pub fn antitagsw(ctx: Ctx) -> Reply {
             .group_field("antitagsw")
             .and_then(Value::as_str)
             .unwrap_or("off");
-        return Reply::text(ctx.tr_fill("plugins.antitagsw.k8939115fc3", &[("p0", &format!("{}", if status == "on" {
-                "✅ Aktif"
-            } else {
-                "❌ Nonaktif"
-            })), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.antitagsw.k8939115fc3",
+            &[
+                (
+                    "p0",
+                    (if status == "on" {
+                        "✅ Aktif"
+                    } else {
+                        "❌ Nonaktif"
+                    }),
+                ),
+                ("p1", &ctx.prefix.to_string()),
+                ("p2", &ctx.prefix.to_string()),
+            ],
+        ));
     }
 
     let write = |message: &str, status: &str| {

@@ -44,10 +44,20 @@ pub(crate) fn render(ctx: &Ctx) -> String {
         "📊 *TOTAL CHAT*\nBerikut ini adalah jumlah pesan yang dikirim oleh member di grup ini:\n\n",
     );
     for (i, (jid, count)) in sorted.iter().enumerate() {
-        txt.push_str(&ctx.tr_fill("plugins.topchat.k022660b0e1", &[("p0", &format!("{}", MEDALS[i.min(3)])), ("p1", &format!("{}", jid_number(jid))), ("p2", &format!("{}", thousands_id(*count as f64)))]));
+        txt.push_str(&ctx.tr_fill(
+            "plugins.topchat.k022660b0e1",
+            &[
+                ("p0", MEDALS[i.min(3)]),
+                ("p1", jid_number(jid)),
+                ("p2", &thousands_id(*count as f64).to_string()),
+            ],
+        ));
     }
     let total: i64 = sorted.iter().map(|(_, c)| *c).sum();
-    txt.push_str(&ctx.tr_fill("plugins.topchat.k2dd892ff99", &[("p0", &format!("{}", thousands_id(total as f64)))]));
+    txt.push_str(&ctx.tr_fill(
+        "plugins.topchat.k2dd892ff99",
+        &[("p0", &thousands_id(total as f64).to_string())],
+    ));
     txt
 }
 

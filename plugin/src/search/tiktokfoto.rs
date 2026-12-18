@@ -49,7 +49,10 @@ pub fn tiktokfoto(ctx: Ctx) -> Reply {
     let query = ctx.text.trim();
 
     if query.is_empty() {
-        return Reply::text(ctx.tr_fill("plugins.tiktokfoto.kccb3f7bba5", &[("p0", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.tiktokfoto.kccb3f7bba5",
+            &[("p0", &ctx.prefix.to_string())],
+        ));
     }
 
     let api_key = ctx.config().api_keys.cuki.clone();
@@ -78,7 +81,7 @@ pub fn tiktokfoto(ctx: Ctx) -> Reply {
             .get("data")
             .and_then(|d| d.get("message").and_then(Value::as_str))
             .unwrap_or("Foto TikTok tidak ditemukan");
-        return Reply::text(ctx.tr_fill("plugins.tiktokfoto.k64cf4e3ad0", &[("p0", &format!("{}", message))]));
+        return Reply::text(ctx.tr_fill("plugins.tiktokfoto.k64cf4e3ad0", &[("p0", message)]));
     }
 
     let data = body.get("data").unwrap();
@@ -100,7 +103,7 @@ pub fn tiktokfoto(ctx: Ctx) -> Reply {
         .unwrap_or_default();
 
     if images.is_empty() {
-        return Reply::text(ctx.tr_fill("plugins.tiktokfoto.k98cb5825a3", &[("p0", &format!("{}", query))]));
+        return Reply::text(ctx.tr_fill("plugins.tiktokfoto.k98cb5825a3", &[("p0", query)]));
     }
 
     let title = trim_text(
@@ -144,7 +147,21 @@ pub fn tiktokfoto(ctx: Ctx) -> Reply {
     );
     let result_query = data.get("query").and_then(Value::as_str).unwrap_or(query);
 
-    let caption = ctx.tr_fill("plugins.tiktokfoto.kc9c561b5b2", &[("p0", &format!("{}", result_query)), ("p1", &format!("{}", title)), ("p2", &format!("{}", author)), ("p3", &format!("{}", region)), ("p4", &format!("{}", image_count)), ("p5", &format!("{}", like)), ("p6", &format!("{}", comment)), ("p7", &format!("{}", share)), ("p8", &format!("{}", post_id)), ("p9", &format!("{}", description))]);
+    let caption = ctx.tr_fill(
+        "plugins.tiktokfoto.kc9c561b5b2",
+        &[
+            ("p0", result_query),
+            ("p1", &title.to_string()),
+            ("p2", author),
+            ("p3", region),
+            ("p4", &format!("{}", image_count)),
+            ("p5", &like.to_string()),
+            ("p6", &comment.to_string()),
+            ("p7", &share.to_string()),
+            ("p8", post_id),
+            ("p9", &description.to_string()),
+        ],
+    );
 
     // Ambil maksimal 10 gambar pertama.
     let image_urls: Vec<String> = images.into_iter().take(10).collect();

@@ -92,7 +92,14 @@ pub fn antispam(ctx: Ctx) -> Reply {
         }
         delay_ms = delay_ms.clamp(500, 10_000);
         let seconds = one_decimal_second(delay_ms);
-        return Reply::text(ctx.tr_fill("plugins.antispam.k3e71c4d434", &[("p0", &format!("{}", delay_ms)), ("p1", &format!("{}", seconds)), ("p2", &format!("{}", seconds))]))
+        return Reply::text(ctx.tr_fill(
+            "plugins.antispam.k3e71c4d434",
+            &[
+                ("p0", &format!("{}", delay_ms)),
+                ("p1", &seconds.to_string()),
+                ("p2", &seconds.to_string()),
+            ],
+        ))
         .with_mutation(Mutation::SetGroup {
             jid: ctx.chat.clone(),
             data: serde_json::json!({ "antispamDelay": delay_ms }),
@@ -114,7 +121,10 @@ pub fn antispam(ctx: Ctx) -> Reply {
             .group_field("antispam")
             .and_then(serde_json::Value::as_bool);
         if stored == Some(is_enable) {
-            return Reply::text(ctx.tr_fill("plugins.antispam.k58475c2da0", &[("p0", &format!("{}", if is_enable { "aktif" } else { "nonaktif" }))]));
+            return Reply::text(ctx.tr_fill(
+                "plugins.antispam.k58475c2da0",
+                &[("p0", (if is_enable { "aktif" } else { "nonaktif" }))],
+            ));
         }
         let status = if is_enable {
             "AKTIF ✅"
@@ -128,7 +138,10 @@ pub fn antispam(ctx: Ctx) -> Reply {
         };
         return write(
             serde_json::json!({ "antispam": is_enable }),
-            ctx.tr_fill("plugins.antispam.k90cca34526", &[("p0", &format!("{}", status)), ("p1", &format!("{}", tighten))]),
+            ctx.tr_fill(
+                "plugins.antispam.k90cca34526",
+                &[("p0", status), ("p1", tighten)],
+            ),
         );
     }
 
@@ -140,7 +153,13 @@ pub fn antispam(ctx: Ctx) -> Reply {
     };
     write(
         serde_json::json!({ "antispamAction": &action }),
-        ctx.tr_fill("plugins.antispam.k4a71fa5381", &[("p0", &format!("{}", action.to_uppercase())), ("p1", &format!("{}", text_action))]),
+        ctx.tr_fill(
+            "plugins.antispam.k4a71fa5381",
+            &[
+                ("p0", &action.to_uppercase().to_string()),
+                ("p1", text_action),
+            ],
+        ),
     )
 }
 

@@ -53,7 +53,13 @@ pub fn hunt(ctx: Ctx) -> Reply {
     // `user.rpg.stamina || 100` — `||`, bukan `??`.
     let stamina = or_default(rpg_int(&rpg, "stamina"), 100);
     if stamina < STAMINA_COST {
-        return Reply::text(ctx.tr_fill("plugins.hunt.k1e8a315d8f", &[("p0", &format!("{}", STAMINA_COST)), ("p1", &format!("{}", stamina))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.hunt.k1e8a315d8f",
+            &[
+                ("p0", &format!("{}", STAMINA_COST)),
+                ("p1", &format!("{}", stamina)),
+            ],
+        ));
     }
     rpg.insert("stamina".into(), serde_json::json!(stamina - STAMINA_COST));
 
@@ -64,7 +70,14 @@ pub fn hunt(ctx: Ctx) -> Reply {
     let old_exp = or_default(ctx.user_field("exp").and_then(Value::as_i64), 0);
     let new_exp = apply_exp(&mut rpg, old_exp, exp_reward);
 
-    Reply::text(ctx.tr_fill("plugins.hunt.k6e9b34a702", &[("p0", &format!("{}", name)), ("p1", &format!("{}", exp_reward)), ("p2", &format!("{}", STAMINA_COST))]))
+    Reply::text(ctx.tr_fill(
+        "plugins.hunt.k6e9b34a702",
+        &[
+            ("p0", name),
+            ("p1", &format!("{}", exp_reward)),
+            ("p2", &format!("{}", STAMINA_COST)),
+        ],
+    ))
     .with_mutation(Mutation::SetUser {
         jid: ctx.sender.clone(),
         data: serde_json::json!({ "inventory": inv, "exp": new_exp, "rpg": rpg }),

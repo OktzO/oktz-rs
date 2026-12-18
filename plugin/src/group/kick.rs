@@ -88,7 +88,10 @@ pub fn kick(ctx: Ctx) -> Reply {
         .sock()
         .ubah_peserta(&ctx.chat, std::slice::from_ref(&p.jid), AksiPeserta::Keluar)
     {
-        Ok(()) => Reply::text(ctx.tr_fill("plugins.kick.k59023e7606", &[("p0", &format!("{}", target_number))]))
+        Ok(()) => Reply::text(ctx.tr_fill(
+            "plugins.kick.k59023e7606",
+            &[("p0", &target_number.to_string())],
+        ))
         .with_mentions(
             crate::common::mention_jid(&ctx, &target)
                 .into_iter()

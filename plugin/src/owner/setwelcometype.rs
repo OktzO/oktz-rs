@@ -132,7 +132,15 @@ pub fn setwelcometype(ctx: Ctx) -> Reply {
         // 1–8, jadi hasilnya selalu id yang ada di `VARIANTS`.
         let id: i64 = v.strip_prefix('v').unwrap_or(v).parse().unwrap_or(1);
         let (_, nama, desc, emoji) = cari(&id.to_string()).unwrap_or(("", "", "", ""));
-        return Reply::text(ctx.tr_fill("plugins.setwelcometype.k2afe8c2033", &[("p0", &format!("{}", emoji)), ("p1", &format!("{}", id)), ("p2", &format!("{}", nama)), ("p3", &format!("{}", desc))]))
+        return Reply::text(ctx.tr_fill(
+            "plugins.setwelcometype.k2afe8c2033",
+            &[
+                ("p0", emoji),
+                ("p1", &format!("{}", id)),
+                ("p2", nama),
+                ("p3", desc),
+            ],
+        ))
         .with_mutation(Mutation::SetSetting {
             key: "welcomeType".to_string(),
             value: serde_json::json!(id),

@@ -113,24 +113,53 @@ pub fn guild(ctx: Ctx) -> Reply {
     if !known {
         let p = &ctx.prefix;
         let status = match &my_id {
-            Some(id) => ctx.tr_fill("plugins.guild.k043523880a", &[("p0", &format!("{}", all.get(id)
-                    .and_then(|g| g.get("name"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("Unknown")))]),
+            Some(id) => ctx.tr_fill(
+                "plugins.guild.k043523880a",
+                &[(
+                    "p0",
+                    all.get(id)
+                        .and_then(|g| g.get("name"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("Unknown"),
+                )],
+            ),
             None => "📌 Status: *Jomblo Guild (Kagak Punya Temen)*".to_string(),
         };
-        return Reply::text(ctx.tr_fill("plugins.guild.k2b357c2f98", &[("p0", &format!("{}", p)), ("p1", &format!("{}", p)), ("p2", &format!("{}", p)), ("p3", &format!("{}", p)), ("p4", &format!("{}", p)), ("p5", &format!("{}", p)), ("p6", &format!("{}", p)), ("p7", &format!("{}", status))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.guild.k2b357c2f98",
+            &[
+                ("p0", &p.to_string()),
+                ("p1", &p.to_string()),
+                ("p2", &p.to_string()),
+                ("p3", &p.to_string()),
+                ("p4", &p.to_string()),
+                ("p5", &p.to_string()),
+                ("p6", &p.to_string()),
+                ("p7", &status.to_string()),
+            ],
+        ));
     }
 
     match action.as_deref().unwrap_or_default() {
         "list" => {
             let list: Vec<&Value> = all.values().collect();
             if list.is_empty() {
-                return Reply::text(ctx.tr_fill("plugins.guild.kb86660e81c", &[("p0", &format!("{}", ctx.prefix))]));
+                return Reply::text(ctx.tr_fill(
+                    "plugins.guild.kb86660e81c",
+                    &[("p0", &ctx.prefix.to_string())],
+                ));
             }
             let mut txt = ctx.tr("plugins.guild.kc059945b23").to_string();
             for g in list.iter().take(10) {
-                txt.push_str(&ctx.tr_fill("plugins.guild.kc74bcf48cf", &[("p0", &format!("{}", g.get("name").and_then(Value::as_str).unwrap_or("?"))), ("p1", &format!("{}", level_of(g))), ("p2", &format!("{}", member_list(g).len())), ("p3", &format!("{}", thousands_id(treasury(g) as f64)))]));
+                txt.push_str(&ctx.tr_fill(
+                    "plugins.guild.kc74bcf48cf",
+                    &[
+                        ("p0", g.get("name").and_then(Value::as_str).unwrap_or("?")),
+                        ("p1", &format!("{}", level_of(g))),
+                        ("p2", &format!("{}", member_list(g).len())),
+                        ("p3", &thousands_id(treasury(g) as f64).to_string()),
+                    ],
+                ));
             }
             Reply::text(txt)
         }
@@ -150,7 +179,9 @@ pub fn guild(ctx: Ctx) -> Reply {
                 return Reply::text(ctx.tr("plugins.guild.kacfb9d3021").to_string());
             }
             if find_named(&all, &name).is_some() {
-                return Reply::text(ctx.tr_fill("plugins.guild.kb6147e4432", &[("p0", &format!("{}", name))]));
+                return Reply::text(
+                    ctx.tr_fill("plugins.guild.kb6147e4432", &[("p0", &name.to_string())]),
+                );
             }
             let koin = crate::common::int_field(&ctx, "koin");
             if koin < CREATE_COST {
@@ -169,7 +200,15 @@ pub fn guild(ctx: Ctx) -> Reply {
             rpg.insert("guildId".into(), serde_json::json!(id));
 
             Reply::Text {
-                text: ctx.tr_fill("plugins.guild.k39444caa0f", &[("p0", &format!("{}", name)), ("p1", &format!("{}", jid_number(&ctx.sender))), ("p2", &format!("{}", thousands_id(CREATE_COST as f64))), ("p3", &format!("{}", name))]),
+                text: ctx.tr_fill(
+                    "plugins.guild.k39444caa0f",
+                    &[
+                        ("p0", &name.to_string()),
+                        ("p1", jid_number(&ctx.sender)),
+                        ("p2", &thousands_id(CREATE_COST as f64).to_string()),
+                        ("p3", &name.to_string()),
+                    ],
+                ),
                 mentions: vec![ctx.sender.clone()],
             }
             .mutating(vec![
@@ -188,7 +227,10 @@ pub fn guild(ctx: Ctx) -> Reply {
                 );
             }
             if name.is_empty() {
-                return Reply::text(ctx.tr_fill("plugins.guild.k6fd8ac2f41", &[("p0", &format!("{}", ctx.prefix))]));
+                return Reply::text(ctx.tr_fill(
+                    "plugins.guild.k6fd8ac2f41",
+                    &[("p0", &ctx.prefix.to_string())],
+                ));
             }
             let Some((id, mut target)) = find_named(&all, &name) else {
                 return Reply::text(format!("Guild *{name}* nggak ketemu! Typo kali lu?"));
@@ -200,7 +242,10 @@ pub fn guild(ctx: Ctx) -> Reply {
                     .and_then(Value::as_str)
                     .unwrap_or(name.as_str())
                     .to_string();
-                return Reply::text(ctx.tr_fill("plugins.guild.k8c562b3ce8", &[("p0", &format!("{}", target_name))]));
+                return Reply::text(ctx.tr_fill(
+                    "plugins.guild.k8c562b3ce8",
+                    &[("p0", &target_name.to_string())],
+                ));
             }
             members.push(ctx.sender.clone());
             if let Some(obj) = target.as_object_mut() {
@@ -217,11 +262,17 @@ pub fn guild(ctx: Ctx) -> Reply {
                 .and_then(Value::as_str)
                 .unwrap_or(&name)
                 .to_string();
-            Reply::text(ctx.tr_fill("plugins.guild.kac90edcf8a", &[("p0", &format!("{}", target_name))]))
-            .mutating(vec![save(all), Mutation::SetUser {
-                jid: ctx.sender.clone(),
-                data: serde_json::json!({ "rpg": rpg }),
-            }])
+            Reply::text(ctx.tr_fill(
+                "plugins.guild.kac90edcf8a",
+                &[("p0", &target_name.to_string())],
+            ))
+            .mutating(vec![
+                save(all),
+                Mutation::SetUser {
+                    jid: ctx.sender.clone(),
+                    data: serde_json::json!({ "rpg": rpg }),
+                },
+            ])
         }
 
         "leave" => {
@@ -264,7 +315,10 @@ pub fn guild(ctx: Ctx) -> Reply {
             }
             rpg.insert("guildId".into(), Value::Null);
 
-            Reply::text(ctx.tr_fill("plugins.guild.k762bab54d4", &[("p0", &format!("{}", guild_name))]))
+            Reply::text(ctx.tr_fill(
+                "plugins.guild.k762bab54d4",
+                &[("p0", &guild_name.to_string())],
+            ))
             .mutating(vec![
                 save(all),
                 Mutation::SetUser {
@@ -283,7 +337,19 @@ pub fn guild(ctx: Ctx) -> Reply {
             };
             let leader = current.get("leader").and_then(Value::as_str).unwrap_or("");
             Reply::Text {
-                text: ctx.tr_fill("plugins.guild.k281712d6d4", &[("p0", &format!("{}", current.get("name").and_then(Value::as_str).unwrap_or("?"))), ("p1", &format!("{}", jid_number(leader))), ("p2", &format!("{}", level_of(current))), ("p3", &format!("{}", member_list(current).len())), ("p4", &format!("{}", thousands_id(treasury(current) as f64)))]),
+                text: ctx.tr_fill(
+                    "plugins.guild.k281712d6d4",
+                    &[
+                        (
+                            "p0",
+                            current.get("name").and_then(Value::as_str).unwrap_or("?"),
+                        ),
+                        ("p1", jid_number(leader)),
+                        ("p2", &format!("{}", level_of(current))),
+                        ("p3", &format!("{}", member_list(current).len())),
+                        ("p4", &thousands_id(treasury(current) as f64).to_string()),
+                    ],
+                ),
                 mentions: if leader.is_empty() {
                     vec![]
                 } else {
@@ -319,7 +385,13 @@ pub fn guild(ctx: Ctx) -> Reply {
                 })
                 .collect();
             Reply::Text {
-                text: ctx.tr_fill("plugins.guild.kc7aa6a446e", &[("p0", &format!("{}", guild_name)), ("p1", &format!("{}", rows.join("\n")))]),
+                text: ctx.tr_fill(
+                    "plugins.guild.kc7aa6a446e",
+                    &[
+                        ("p0", &guild_name.to_string()),
+                        ("p1", &rows.join("\n").to_string()),
+                    ],
+                ),
                 mentions: members,
             }
         }
@@ -352,7 +424,13 @@ pub fn guild(ctx: Ctx) -> Reply {
             }
             all.insert(id, current);
 
-            Reply::text(ctx.tr_fill("plugins.guild.k78fe5a19cb", &[("p0", &format!("{}", thousands_id(amount as f64))), ("p1", &format!("{}", thousands_id(new_treasury as f64)))]))
+            Reply::text(ctx.tr_fill(
+                "plugins.guild.k78fe5a19cb",
+                &[
+                    ("p0", &thousands_id(amount as f64).to_string()),
+                    ("p1", &thousands_id(new_treasury as f64).to_string()),
+                ],
+            ))
             .mutating(vec![
                 save(all),
                 Mutation::SetUser {

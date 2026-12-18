@@ -20,16 +20,16 @@ pub(crate) fn premium_message_lang(lang: &str, command_list: &[String]) -> Strin
     message.push_str(&tr("plugins.benefitpremium.header"));
     message.push_str(&tr("plugins.benefitpremium.intro"));
     message.push_str(&tr("plugins.benefitpremium.priv_header"));
-    message.push_str(&format!(
-        "{}",
-        oktz_core::i18n::fill(
+    message.push_str(
+        &oktz_core::i18n::fill(
             &tr("plugins.benefitpremium.limit"),
             &[
                 ("premium", &LIMIT_PREMIUM.to_string()),
                 ("default", &LIMIT_DEFAULT.to_string()),
             ],
         )
-    ));
+        .to_string(),
+    );
     for key in [
         "plugins.benefitpremium.cooldown",
         "plugins.benefitpremium.exclusive",
@@ -50,13 +50,13 @@ pub(crate) fn premium_message_lang(lang: &str, command_list: &[String]) -> Strin
     message.push_str(&tr("plugins.benefitpremium.how_example"));
     message.push_str(&tr("plugins.benefitpremium.box_end"));
     message.push_str(&tr("plugins.benefitpremium.list_header"));
-    message.push_str(&format!(
-        "{}",
-        oktz_core::i18n::fill(
+    message.push_str(
+        &oktz_core::i18n::fill(
             &tr("plugins.benefitpremium.total"),
             &[("total", &total_commands.to_string())],
         )
-    ));
+        .to_string(),
+    );
     message.push_str(&tr("plugins.benefitpremium.list_sep"));
     if total_commands > 0 {
         let listed: Vec<String> = command_list.iter().map(|c| format!("┃ {c}")).collect();

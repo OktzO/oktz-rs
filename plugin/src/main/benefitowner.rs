@@ -31,13 +31,13 @@ pub(crate) fn owner_message_lang(lang: &str, command_list: &[String]) -> String 
     message.push_str(&tr("plugins.benefitowner.how_config"));
     message.push_str(&tr("plugins.benefitowner.box_end"));
     message.push_str(&tr("plugins.benefitowner.list_header"));
-    message.push_str(&format!(
-        "{}",
-        oktz_core::i18n::fill(
+    message.push_str(
+        &oktz_core::i18n::fill(
             &tr("plugins.benefitowner.total"),
             &[("total", &total_commands.to_string())],
         )
-    ));
+        .to_string(),
+    );
     message.push_str(&tr("plugins.benefitowner.list_sep"));
     let listed: Vec<String> = command_list.iter().map(|c| format!("┃ {c}")).collect();
     message.push_str(&listed.join("\n"));

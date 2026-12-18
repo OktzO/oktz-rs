@@ -98,7 +98,13 @@ pub fn challenge(ctx: Ctx) -> Reply {
 
     if crate::common::first_keyword(&ctx).as_deref() == Some("claim") {
         if !is_complete {
-            return Reply::text(ctx.tr_fill("plugins.challenge.k712f8e87d1", &[("p0", &format!("{}", progress)), ("p1", &format!("{}", target))]));
+            return Reply::text(ctx.tr_fill(
+                "plugins.challenge.k712f8e87d1",
+                &[
+                    ("p0", &format!("{}", progress)),
+                    ("p1", &format!("{}", target)),
+                ],
+            ));
         }
         if claimed {
             return Reply::text(
@@ -115,7 +121,13 @@ pub fn challenge(ctx: Ctx) -> Reply {
         let old_exp = or_default(ctx.user_field("exp").and_then(Value::as_i64), 0);
         let new_exp = apply_exp(&mut rpg, old_exp, exp);
 
-        return Reply::text(ctx.tr_fill("plugins.challenge.kea5dceedde", &[("p0", &format!("{}", thousands_id(gold as f64))), ("p1", &format!("{}", thousands_id(exp as f64)))]))
+        return Reply::text(ctx.tr_fill(
+            "plugins.challenge.kea5dceedde",
+            &[
+                ("p0", &thousands_id(gold as f64).to_string()),
+                ("p1", &thousands_id(exp as f64).to_string()),
+            ],
+        ))
         .with_reaction("🎉")
         .with_mutation(Mutation::SetUser {
             jid: ctx.sender.clone(),
@@ -125,18 +137,34 @@ pub fn challenge(ctx: Ctx) -> Reply {
         });
     }
 
-    let mut txt = ctx.tr_fill("plugins.challenge.k4de518c5a4", &[("p0", &format!("{}", name)), ("p1", &format!("{}", progress)), ("p2", &format!("{}", target)), ("p3", &format!("{}", if is_complete {
-            "✅ *BISA DICLAIM!*"
-        } else {
-            "⏳ _Sedang dikerjakan..._"
-        })), ("p4", &format!("{}", thousands_id(gold as f64))), ("p5", &format!("{}", thousands_id(exp as f64)))]);
+    let mut txt = ctx.tr_fill(
+        "plugins.challenge.k4de518c5a4",
+        &[
+            ("p0", &name.to_string()),
+            ("p1", &format!("{}", progress)),
+            ("p2", &format!("{}", target)),
+            (
+                "p3",
+                (if is_complete {
+                    "✅ *BISA DICLAIM!*"
+                } else {
+                    "⏳ _Sedang dikerjakan..._"
+                }),
+            ),
+            ("p4", &thousands_id(gold as f64).to_string()),
+            ("p5", &thousands_id(exp as f64).to_string()),
+        ],
+    );
 
     if is_complete && !claimed {
-        txt.push_str(&ctx.tr_fill("plugins.challenge.kb53e8a2b51", &[("p0", &format!("{}", ctx.prefix))]));
+        txt.push_str(&ctx.tr_fill(
+            "plugins.challenge.kb53e8a2b51",
+            &[("p0", &ctx.prefix.to_string())],
+        ));
     } else if claimed {
-        txt.push_str(&*ctx.tr("plugins.challenge.k0e3302c606"));
+        txt.push_str(&ctx.tr("plugins.challenge.k0e3302c606"));
     } else {
-        txt.push_str(&*ctx.tr("plugins.challenge.k013d6a2240"));
+        txt.push_str(&ctx.tr("plugins.challenge.k013d6a2240"));
     }
 
     // Challenge baru selalu ditulis,challenge yang masih hari ini juga —

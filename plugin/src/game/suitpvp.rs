@@ -125,7 +125,10 @@ pub fn suitpvp(ctx: Ctx) -> Reply {
         const MAX_ROOMS: usize = 256;
         map.retain(|_, room| {
             let created = room.get("createdAt").and_then(Value::as_i64).unwrap_or(0);
-            let status = room.get("status").and_then(Value::as_str).unwrap_or("waiting");
+            let status = room
+                .get("status")
+                .and_then(Value::as_str)
+                .unwrap_or("waiting");
             let ttl = if status == "waiting" {
                 WAITING_GC_TTL_MS
             } else {
@@ -401,6 +404,10 @@ mod tests {
         };
         let r = run(ctx.clone());
         assert!(text_of(&r).starts_with("Kamu menantang"), "{}", text_of(&r));
-        assert!(ctx.session_get(GAMES_KEY).and_then(|v| v.as_object().map(|m| m.len())) == Some(1));
+        assert!(
+            ctx.session_get(GAMES_KEY)
+                .and_then(|v| v.as_object().map(|m| m.len()))
+                == Some(1)
+        );
     }
 }

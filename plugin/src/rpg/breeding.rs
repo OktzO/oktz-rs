@@ -98,7 +98,7 @@ pub fn breeding(ctx: Ctx) -> Reply {
 
     let Some(target) = target else {
         let p = &ctx.prefix;
-        return Reply::text(ctx.tr_fill("plugins.breeding.kd91af5a137", &[("p0", &format!("{}", p))]));
+        return Reply::text(ctx.tr_fill("plugins.breeding.kd91af5a137", &[("p0", &p.to_string())]));
     };
 
     if target == ctx.sender {
@@ -108,7 +108,10 @@ pub fn breeding(ctx: Ctx) -> Reply {
     }
 
     let Some(my_pet) = rpg.get("pet").filter(|p| crate::common::js_truthy(Some(p))) else {
-        return Reply::text(ctx.tr_fill("plugins.breeding.k8369264808", &[("p0", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.breeding.k8369264808",
+            &[("p0", &ctx.prefix.to_string())],
+        ));
     };
 
     let partner_pet = other_user(&ctx, &target)
@@ -124,17 +127,26 @@ pub fn breeding(ctx: Ctx) -> Reply {
 
     let my_level = or_default(my_pet.get("level").and_then(Value::as_i64), 1);
     if my_level < 5 {
-        return Reply::text(ctx.tr_fill("plugins.breeding.kd9c89fa7de", &[("p0", &format!("{}", my_level))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.breeding.kd9c89fa7de",
+            &[("p0", &format!("{}", my_level))],
+        ));
     }
 
     let partner_level = or_default(partner_pet.get("level").and_then(Value::as_i64), 1);
     if partner_level < 5 {
-        return Reply::text(ctx.tr_fill("plugins.breeding.k0118acbab1", &[("p0", &format!("{}", partner_level))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.breeding.k0118acbab1",
+            &[("p0", &format!("{}", partner_level))],
+        ));
     }
 
     let koin = crate::common::int_field(&ctx, "koin");
     if koin < BREEDING_COST {
-        return Reply::text(ctx.tr_fill("plugins.breeding.k042128e177", &[("p0", &format!("{}", thousands_en(BREEDING_COST)))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.breeding.k042128e177",
+            &[("p0", &thousands_en(BREEDING_COST).to_string())],
+        ));
     }
 
     let my_type = my_pet
@@ -176,12 +188,26 @@ pub fn breeding(ctx: Ctx) -> Reply {
 
     let mut txt = ctx.tr("plugins.breeding.k35c8b4cd33").to_string();
     if is_rare {
-        txt.push_str(&*ctx.tr("plugins.breeding.k27fb351619"));
+        txt.push_str(&ctx.tr("plugins.breeding.k27fb351619"));
     }
-    txt.push_str(&ctx.tr_fill("plugins.breeding.kf941887c42", &[("p0", &format!("{}", pet_name(baby).unwrap_or("Baby"))), ("p1", &format!("{}", exp_reward)), ("p2", &format!("{}", thousands_en(BREEDING_COST))), ("p3", &format!("{}", stored))]));
+    txt.push_str(&ctx.tr_fill(
+        "plugins.breeding.kf941887c42",
+        &[
+            ("p0", pet_name(baby).unwrap_or("Baby")),
+            ("p1", &format!("{}", exp_reward)),
+            ("p2", &thousands_en(BREEDING_COST).to_string()),
+            ("p3", &format!("{}", stored)),
+        ],
+    ));
 
     // Pesan sebelum jeda `setTimeout(4000)`.
-    let pembicaraan = ctx.tr_fill("plugins.breeding.kb6b5abfeed", &[("p0", &format!("{}", my_label)), ("p1", &format!("{}", partner_label))]);
+    let pembicaraan = ctx.tr_fill(
+        "plugins.breeding.kb6b5abfeed",
+        &[
+            ("p0", &my_label.to_string()),
+            ("p1", &partner_label.to_string()),
+        ],
+    );
 
     Reply::sequence(vec![
         Reply::text(pembicaraan),

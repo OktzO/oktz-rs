@@ -60,7 +60,14 @@ pub(crate) fn render(ctx: &Ctx, now: i64) -> String {
     let raw = ctx.user_field("birthday").and_then(|v| v.as_str());
     let Some((day, month)) = raw.and_then(parse_birthday) else {
         return if ctx.mentioned.is_empty() {
-            ctx.tr_fill("plugins.birthday.k7e640c2fe0", &[("p0", &format!("{}", NO_SELF)), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix))])
+            ctx.tr_fill(
+                "plugins.birthday.k7e640c2fe0",
+                &[
+                    ("p0", NO_SELF),
+                    ("p1", &ctx.prefix.to_string()),
+                    ("p2", &ctx.prefix.to_string()),
+                ],
+            )
         } else {
             NO_OTHER.to_string()
         };
@@ -73,18 +80,27 @@ pub(crate) fn render(ctx: &Ctx, now: i64) -> String {
         "┃ 🏷️ @{}\n",
         crate::common::jid_number(&ctx.sender)
     ));
-    text.push_str(&ctx.tr_fill("plugins.birthday.kf826429dda", &[("p0", &format!("{}", day)), ("p1", &format!("{}", MONTHS_ID[(month - 1) as usize]))]));
+    text.push_str(&ctx.tr_fill(
+        "plugins.birthday.kf826429dda",
+        &[
+            ("p0", &format!("{}", day)),
+            ("p1", MONTHS_ID[(month - 1) as usize]),
+        ],
+    ));
     if is_today {
-        text.push_str(&*ctx.tr("plugins.birthday.k1bdcadcf89"));
+        text.push_str(&ctx.tr("plugins.birthday.k1bdcadcf89"));
     } else {
-        text.push_str(&ctx.tr_fill("plugins.birthday.kb5ef9c3f8a", &[("p0", &format!("{}", diff_days))]));
+        text.push_str(&ctx.tr_fill(
+            "plugins.birthday.kb5ef9c3f8a",
+            &[("p0", &format!("{}", diff_days))],
+        ));
     }
     text.push_str("╰┈┈┈┈┈┈┈┈⬡");
 
     if is_today {
-        text.push_str(&*ctx.tr("plugins.birthday.k0fbbc7cb9a"));
-        text.push_str(&*ctx.tr("plugins.birthday.kd1741da52a"));
-        text.push_str(&*ctx.tr("plugins.birthday.k70b9160dc8"));
+        text.push_str(&ctx.tr("plugins.birthday.k0fbbc7cb9a"));
+        text.push_str(&ctx.tr("plugins.birthday.kd1741da52a"));
+        text.push_str(&ctx.tr("plugins.birthday.k70b9160dc8"));
     }
     text
 }

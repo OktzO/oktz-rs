@@ -33,7 +33,13 @@ pub fn woodcut(ctx: Ctx) -> Reply {
     let mut rpg = rpg_map(&ctx);
     let stamina = or_default(rpg_int(&rpg, "stamina"), 100);
     if stamina < STAMINA_COST {
-        return Reply::text(ctx.tr_fill("plugins.woodcut.kd1e7ef2c1f", &[("p0", &format!("{}", STAMINA_COST)), ("p1", &format!("{}", stamina))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.woodcut.kd1e7ef2c1f",
+            &[
+                ("p0", &format!("{}", STAMINA_COST)),
+                ("p1", &format!("{}", stamina)),
+            ],
+        ));
     }
     rpg.insert("stamina".into(), serde_json::json!(stamina - STAMINA_COST));
 
@@ -65,7 +71,13 @@ pub fn woodcut(ctx: Ctx) -> Reply {
     for (name, qty) in &results {
         txt += &format!("• {name}: *+{qty}*\n");
     }
-    txt += &ctx.tr_fill("plugins.woodcut.kb0b2080336", &[("p0", &format!("{}", exp_gain)), ("p1", &format!("{}", STAMINA_COST))]);
+    txt += &ctx.tr_fill(
+        "plugins.woodcut.kb0b2080336",
+        &[
+            ("p0", &format!("{}", exp_gain)),
+            ("p1", &format!("{}", STAMINA_COST)),
+        ],
+    );
 
     Reply::text(txt)
         .with_reaction("✅")

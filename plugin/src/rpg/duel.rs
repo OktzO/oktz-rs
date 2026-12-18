@@ -107,7 +107,10 @@ pub fn duel(ctx: Ctx) -> Reply {
     let player2 = opponent(&ctx, &target);
 
     if rpg_koin(&player1) < bet {
-        return Reply::text(ctx.tr_fill("plugins.duel.k9fa426b10e", &[("p0", &format!("{}", format_idr(rpg_koin(&player1))))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.duel.k9fa426b10e",
+            &[("p0", &format_idr(rpg_koin(&player1)).to_string())],
+        ));
     }
 
     if rpg_koin(&player2) < bet {
@@ -126,7 +129,10 @@ pub fn duel(ctx: Ctx) -> Reply {
     }
 
     if rpg_health(&p1_rpg) < 30 {
-        return Reply::text(ctx.tr_fill("plugins.duel.kb17c1a4c8e", &[("p0", &format!("{}", rpg_health(&p1_rpg)))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.duel.kb17c1a4c8e",
+            &[("p0", &format!("{}", rpg_health(&p1_rpg)))],
+        ));
     }
 
     let p1_power = rpg_level(&p1_rpg) * 10 + (rand::random::<f64>() * 50.0) as i64;
@@ -155,7 +161,15 @@ pub fn duel(ctx: Ctx) -> Reply {
 
     const EXP_GAIN: i64 = 500;
 
-    let txt = ctx.tr_fill("plugins.duel.k96b857e486", &[("p0", &format!("{}", jid_number(&winner_jid))), ("p1", &format!("{}", jid_number(&loser_jid))), ("p2", &format!("{}", format_idr(bet))), ("p3", &format!("{}", EXP_GAIN))]);
+    let txt = ctx.tr_fill(
+        "plugins.duel.k96b857e486",
+        &[
+            ("p0", jid_number(&winner_jid)),
+            ("p1", jid_number(&loser_jid)),
+            ("p2", &format_idr(bet).to_string()),
+            ("p3", &format!("{}", EXP_GAIN)),
+        ],
+    );
 
     Reply::text(txt)
         .with_mutation(Mutation::SetUser {

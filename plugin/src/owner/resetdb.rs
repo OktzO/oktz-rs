@@ -107,7 +107,10 @@ pub fn resetdb(ctx: Ctx) -> Reply {
 
     let backup = format!("db_backup_{}.json", crate::common::now_ms());
 
-    Reply::text(ctx.tr_fill("plugins.resetdb.k2bc57fd208", &[("p0", &format!("{}", backup))]))
+    Reply::text(ctx.tr_fill(
+        "plugins.resetdb.k2bc57fd208",
+        &[("p0", &backup.to_string())],
+    ))
     .mutating(mutasi)
 }
 

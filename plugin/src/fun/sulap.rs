@@ -140,12 +140,18 @@ pub fn sulap_reply(ctx: &Ctx) -> Option<Reply> {
         std::slice::from_ref(&target_jid),
         AksiPeserta::Keluar,
     ) {
-        return Some(Reply::text(ctx.tr_fill("plugins.sulap.k3b4e51ec0b", &[("p0", &format!("{}", e.pesan))])));
+        return Some(Reply::text(ctx.tr_fill(
+            "plugins.sulap.k3b4e51ec0b",
+            &[("p0", &e.pesan.to_string())],
+        )));
     }
 
     Some(Reply::sequence(vec![
         Reply::text_mention(
-            ctx.tr_fill("plugins.sulap.kc43ccaf603", &[("p0", &format!("{}", target_number))]),
+            ctx.tr_fill(
+                "plugins.sulap.kc43ccaf603",
+                &[("p0", &target_number.to_string())],
+            ),
             target_jid.clone(),
         ),
         Reply::Text {

@@ -74,12 +74,28 @@ pub fn fakebankjago(ctx: Ctx) -> Reply {
         return Reply::text(help(&ctx.prefix));
     }
 
-    let url = ctx.tr_fill("plugins.fakebankjago.kad1abee9a1", &[("p0", &format!("{}", MAKER_URL)), ("p1", &format!("{}", encode_uri_component(&nama))), ("p2", &format!("{}", encode_uri_component(&clean)))]);
+    let url = ctx.tr_fill(
+        "plugins.fakebankjago.kad1abee9a1",
+        &[
+            ("p0", MAKER_URL),
+            ("p1", &encode_uri_component(&nama).to_string()),
+            ("p2", &encode_uri_component(&clean).to_string()),
+        ],
+    );
     let Ok(res) = ctx.http.get(&url) else {
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     };
 
-    let caption = ctx.tr_fill("plugins.fakebankjago.kd30627be9e", &[("p0", &format!("{}", nama)), ("p1", &format!("{}", thousands_id(clean.parse::<f64>().unwrap_or(0.0))))]);
+    let caption = ctx.tr_fill(
+        "plugins.fakebankjago.kd30627be9e",
+        &[
+            ("p0", &nama.to_string()),
+            (
+                "p1",
+                &thousands_id(clean.parse::<f64>().unwrap_or(0.0)).to_string(),
+            ),
+        ],
+    );
     Reply::image(MediaSource::bytes(res.body.bytes().to_vec()), caption).with_reaction("✅")
 }
 

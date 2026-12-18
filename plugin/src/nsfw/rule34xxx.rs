@@ -292,10 +292,12 @@ fn galat(ctx: &Ctx, detail: &str) -> Reply {
 }
 
 fn ambil(ctx: &Ctx, url: &str) -> Result<String, String> {
-    let res = ctx
-        .http
-        .get(url)
-        .map_err(|e| ctx.tr_fill("plugins.r34search.k92b3b56847", &[("p0", &format!("{:?}", e))]))?;
+    let res = ctx.http.get(url).map_err(|e| {
+        ctx.tr_fill(
+            "plugins.r34search.k92b3b56847",
+            &[("p0", &format!("{:?}", e))],
+        )
+    })?;
     if res.status != 200 {
         return Err(format!("HTTP {}", res.status));
     }
@@ -318,7 +320,10 @@ fn kirim_post(ctx: &Ctx, id: i64) -> Reply {
         Err(e) => return galat(ctx, &e),
     };
     let Some(p) = posts.into_iter().find(|p| p.id == id) else {
-        return Reply::text(ctx.tr_fill("plugins.r34search.k9eab56c04d", &[("p0", &format!("{}", id))]))
+        return Reply::text(ctx.tr_fill(
+            "plugins.r34search.k9eab56c04d",
+            &[("p0", &format!("{}", id))],
+        ))
         .with_reaction("❌");
     };
     let url = p.file_url.clone();
@@ -348,7 +353,12 @@ fn cari(ctx: &Ctx, query: &str) -> Reply {
                 galat(ctx, "ID tidak valid")
             };
         }
-        Err(e) => return Reply::text(ctx.tr_fill("plugins.r34search.k1a8938dfab", &[("p0", &format!("{}", e))])).with_reaction("❌"),
+        Err(e) => {
+            return Reply::text(
+                ctx.tr_fill("plugins.r34search.k1a8938dfab", &[("p0", &e.to_string())]),
+            )
+            .with_reaction("❌");
+        }
     };
     let body = match ambil(ctx, &url_cari(&user_id, &api_key, &tags, BATAS_HASIL)) {
         Ok(b) => b,
@@ -359,7 +369,11 @@ fn cari(ctx: &Ctx, query: &str) -> Reply {
         Err(e) => return galat(ctx, &e),
     };
     if posts.is_empty() {
-        return Reply::text(ctx.tr_fill("plugins.r34search.kb6e8ebe879", &[("p0", &format!("{}", tags))])).with_reaction("❌");
+        return Reply::text(ctx.tr_fill(
+            "plugins.r34search.kb6e8ebe879",
+            &[("p0", &tags.to_string())],
+        ))
+        .with_reaction("❌");
     }
     let mut rows = Vec::new();
     for p in posts.iter().take(BATAS_HASIL) {
@@ -372,9 +386,19 @@ fn cari(ctx: &Ctx, query: &str) -> Reply {
         };
         rows.push(CardRow::new(judul, format!(".r34show {}", p.id)).description(desk));
     }
-    let section = CardSection::new(ctx.tr_fill("plugins.r34search.k73dcf9451f", &[("p0", &format!("{}", tags))])).rows(rows);
+    let section = CardSection::new(ctx.tr_fill(
+        "plugins.r34search.k73dcf9451f",
+        &[("p0", &tags.to_string())],
+    ))
+    .rows(rows);
     let list = CardList::new("🔞 Rule34 Search", [section]).icon("DEFAULT");
-    Reply::interactive(ctx.tr_fill("plugins.r34search.k79d4e9ae06", &[("p0", &format!("{}", posts.len().min(BATAS_HASIL))), ("p1", &format!("{}", tags))]))
+    Reply::interactive(ctx.tr_fill(
+        "plugins.r34search.k79d4e9ae06",
+        &[
+            ("p0", &format!("{}", posts.len().min(BATAS_HASIL))),
+            ("p1", &tags.to_string()),
+        ],
+    ))
     .with_footer("rule34.xxx • pilih untuk kirim gambar")
     .with_button_card(InteractiveButton::select(&list))
     .with_reaction("✅")
@@ -407,12 +431,25 @@ pub fn r34search(ctx: Ctx) -> Reply {
             .and_then(|s| s.parse::<i64>().ok())
             .unwrap_or(0);
         if id <= 0 {
-            return Reply::text(ctx.tr_fill("plugins.r34search.ka6d34430f7", &[("p0", &format!("{}", ctx.prefix))])).with_reaction("❌");
+            return Reply::text(ctx.tr_fill(
+                "plugins.r34search.ka6d34430f7",
+                &[("p0", &ctx.prefix.to_string())],
+            ))
+            .with_reaction("❌");
         }
         return kirim_post(&ctx, id);
     }
     if arg.is_empty() {
-        return Reply::text(ctx.tr_fill("plugins.r34search.kd44e5e112c", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix)), ("p3", &format!("{}", ctx.prefix)), ("p4", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.r34search.kd44e5e112c",
+            &[
+                ("p0", &ctx.prefix.to_string()),
+                ("p1", &ctx.prefix.to_string()),
+                ("p2", &ctx.prefix.to_string()),
+                ("p3", &ctx.prefix.to_string()),
+                ("p4", &ctx.prefix.to_string()),
+            ],
+        ));
     }
     if let Some(id) = arg.strip_prefix("id:").or_else(|| arg.strip_prefix("id=")) {
         let id = id.trim().parse::<i64>().unwrap_or(0);

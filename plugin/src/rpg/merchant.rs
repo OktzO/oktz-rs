@@ -63,25 +63,51 @@ pub fn merchant(ctx: Ctx) -> Reply {
     let qty = qty_of(ctx.args.get(2));
 
     if !matches!(action.as_deref(), Some("buy" | "sell" | "list")) {
-        return Reply::text(ctx.tr_fill("plugins.merchant.k1b426149ed", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix)), ("p3", &format!("{}", thousands_en(koin)))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.merchant.k1b426149ed",
+            &[
+                ("p0", &ctx.prefix.to_string()),
+                ("p1", &ctx.prefix.to_string()),
+                ("p2", &ctx.prefix.to_string()),
+                ("p3", &thousands_en(koin).to_string()),
+            ],
+        ));
     }
 
     if action.as_deref() == Some("list") {
         let mut txt = String::from("🏪 *ᴅᴀꜰᴛᴀʀ ɪᴛᴇᴍ*\n\n*📦 *sʜᴏᴘ:*\n\n");
         for (key, name, buy, sell, desc) in SHOP_ITEMS {
-            txt += &ctx.tr_fill("plugins.merchant.kaf38be05a8", &[("p0", &format!("{}", name)), ("p1", &format!("{}", thousands_en(buy))), ("p2", &format!("{}", thousands_en(sell))), ("p3", &format!("{}", desc)), ("p4", &format!("{}", key))]);
+            txt += &ctx.tr_fill(
+                "plugins.merchant.kaf38be05a8",
+                &[
+                    ("p0", name),
+                    ("p1", &thousands_en(buy).to_string()),
+                    ("p2", &thousands_en(sell).to_string()),
+                    ("p3", desc),
+                    ("p4", key),
+                ],
+            );
         }
         return Reply::text(txt);
     }
 
     let Some(key) = item_key else {
-        return Reply::text(ctx.tr_fill("plugins.merchant.kc8cc69304b", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", action.as_deref().unwrap_or("buy")))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.merchant.kc8cc69304b",
+            &[
+                ("p0", &ctx.prefix.to_string()),
+                ("p1", action.as_deref().unwrap_or("buy")),
+            ],
+        ));
     };
     let Some((name, _, buy, sell, _)) = find_item(&key) else {
         return Reply::text(if action.as_deref() == Some("sell") {
             "❌ Item tidak bisa dijual ke merchant!".to_string()
         } else {
-            ctx.tr_fill("plugins.merchant.kf993063c8a", &[("p0", &format!("{}", ctx.prefix))])
+            ctx.tr_fill(
+                "plugins.merchant.kf993063c8a",
+                &[("p0", &ctx.prefix.to_string())],
+            )
         });
     };
 
@@ -90,12 +116,26 @@ pub fn merchant(ctx: Ctx) -> Reply {
     if action.as_deref() == Some("buy") {
         let total = buy * qty;
         if koin < total {
-            return Reply::text(ctx.tr_fill("plugins.merchant.ka09827ccf7", &[("p0", &format!("{}", thousands_en(total))), ("p1", &format!("{}", thousands_en(koin)))]));
+            return Reply::text(ctx.tr_fill(
+                "plugins.merchant.ka09827ccf7",
+                &[
+                    ("p0", &thousands_en(total).to_string()),
+                    ("p1", &thousands_en(koin).to_string()),
+                ],
+            ));
         }
         let slot = inv.entry(key.to_string()).or_insert(serde_json::json!(0));
         let have = slot.as_i64().unwrap_or(0);
         *slot = serde_json::json!(have + qty);
-        return Reply::text(ctx.tr_fill("plugins.merchant.k69872ffe7f", &[("p0", &format!("{}", name)), ("p1", &format!("{}", qty)), ("p2", &format!("{}", thousands_en(total))), ("p3", &format!("{}", thousands_en(koin - total)))]))
+        return Reply::text(ctx.tr_fill(
+            "plugins.merchant.k69872ffe7f",
+            &[
+                ("p0", name),
+                ("p1", &format!("{}", qty)),
+                ("p2", &thousands_en(total).to_string()),
+                ("p3", &thousands_en(koin - total).to_string()),
+            ],
+        ))
         .with_mutation(Mutation::SetUser {
             jid: ctx.sender.clone(),
             data: serde_json::json!({ "koin": koin - total, "inventory": inv }),
@@ -105,7 +145,10 @@ pub fn merchant(ctx: Ctx) -> Reply {
     // sell
     let have = inv.get(key.as_str()).and_then(Value::as_i64).unwrap_or(0);
     if have < qty {
-        return Reply::text(ctx.tr_fill("plugins.merchant.k601060a988", &[("p0", &format!("{}", have)), ("p1", &format!("{}", qty))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.merchant.k601060a988",
+            &[("p0", &format!("{}", have)), ("p1", &format!("{}", qty))],
+        ));
     }
     let total = sell * qty;
     let left = have - qty;
@@ -115,7 +158,15 @@ pub fn merchant(ctx: Ctx) -> Reply {
     } else {
         inv.insert(key.to_string(), serde_json::json!(left));
     }
-    Reply::text(ctx.tr_fill("plugins.merchant.k3775773b7a", &[("p0", &format!("{}", name)), ("p1", &format!("{}", qty)), ("p2", &format!("{}", thousands_en(total))), ("p3", &format!("{}", thousands_en(koin + total)))]))
+    Reply::text(ctx.tr_fill(
+        "plugins.merchant.k3775773b7a",
+        &[
+            ("p0", name),
+            ("p1", &format!("{}", qty)),
+            ("p2", &thousands_en(total).to_string()),
+            ("p3", &thousands_en(koin + total).to_string()),
+        ],
+    ))
     .with_mutation(Mutation::SetUser {
         jid: ctx.sender.clone(),
         data: serde_json::json!({ "koin": koin + total, "inventory": inv }),

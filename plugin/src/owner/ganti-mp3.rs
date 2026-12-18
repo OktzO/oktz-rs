@@ -33,8 +33,14 @@ pub fn ganti_mp3(ctx: Ctx) -> Reply {
     };
 
     match crate::owner::aset::tulis_aset(&ctx, "mp3", "foto.mp3", &buffer) {
-        Ok(new_url) => Reply::text(ctx.tr_fill("plugins.ganti-mp3.mp3.k5200762a0c", &[("p0", &format!("{}", new_url))])),
-        Err(e) => Reply::text(ctx.tr_fill("plugins.ganti-mp3.mp3.k20af9c6ce3", &[("p0", &format!("{}", e))])),
+        Ok(new_url) => Reply::text(ctx.tr_fill(
+            "plugins.ganti-mp3.mp3.k5200762a0c",
+            &[("p0", &new_url.to_string())],
+        )),
+        Err(e) => Reply::text(ctx.tr_fill(
+            "plugins.ganti-mp3.mp3.k20af9c6ce3",
+            &[("p0", &e.to_string())],
+        )),
     }
 }
 

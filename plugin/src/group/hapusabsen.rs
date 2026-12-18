@@ -44,7 +44,10 @@ pub fn hapusabsen(ctx: Ctx) -> Reply {
         .and_then(Value::as_str)
         .unwrap_or("-");
 
-    Reply::text(ctx.tr_fill("plugins.hapusabsen.ka76efe715c", &[("p0", &format!("{}", keterangan)), ("p1", &format!("{}", total))]))
+    Reply::text(ctx.tr_fill(
+        "plugins.hapusabsen.ka76efe715c",
+        &[("p0", keterangan), ("p1", &format!("{}", total))],
+    ))
 }
 
 #[cfg(test)]

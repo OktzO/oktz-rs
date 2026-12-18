@@ -64,26 +64,65 @@ pub fn training(ctx: Ctx) -> Reply {
         let mut txt = String::from(
             "🏋️ *ᴛʀᴀɪɴɪɴɢ sʏsᴛᴇᴍ*\n\n> Latihan untuk meningkatkan stats!\n\n*📊 *sᴛᴀᴛs ᴋᴀᴍᴜ:*\n\n",
         );
-        txt += &ctx.tr_fill("plugins.training.k54c3e757ae", &[("p0", &format!("{}", stat("attack")))]);
-        txt += &ctx.tr_fill("plugins.training.kc2d1dd6d45", &[("p0", &format!("{}", stat("defense")))]);
-        txt += &ctx.tr_fill("plugins.training.k03d30cc447", &[("p0", &format!("{}", stat("health")))]);
-        txt += &ctx.tr_fill("plugins.training.kef5a9f3c6d", &[("p0", &format!("{}", stat("speed")))]);
-        txt += &ctx.tr_fill("plugins.training.k3f6e039730", &[("p0", &format!("{}", stat("luck")))]);
+        txt += &ctx.tr_fill(
+            "plugins.training.k54c3e757ae",
+            &[("p0", &format!("{}", stat("attack")))],
+        );
+        txt += &ctx.tr_fill(
+            "plugins.training.kc2d1dd6d45",
+            &[("p0", &format!("{}", stat("defense")))],
+        );
+        txt += &ctx.tr_fill(
+            "plugins.training.k03d30cc447",
+            &[("p0", &format!("{}", stat("health")))],
+        );
+        txt += &ctx.tr_fill(
+            "plugins.training.kef5a9f3c6d",
+            &[("p0", &format!("{}", stat("speed")))],
+        );
+        txt += &ctx.tr_fill(
+            "plugins.training.k3f6e039730",
+            &[("p0", &format!("{}", stat("luck")))],
+        );
         // Baris stamina tetap `?? 100` — nol tidak di-backfill di sini.
-        txt += &ctx.tr_fill("plugins.training.kc02b3f446f", &[("p0", &format!("{}", coalesce(rpg_int(&rpg, "stamina"), 100)))]);
+        txt += &ctx.tr_fill(
+            "plugins.training.kc02b3f446f",
+            &[(
+                "p0",
+                &format!("{}", coalesce(rpg_int(&rpg, "stamina"), 100)),
+            )],
+        );
         for (key, name, _, _, _, _, cost) in TRAINING {
-            txt += &ctx.tr_fill("plugins.training.k6197611d44", &[("p0", &format!("{}", name)), ("p1", &format!("{}", cost)), ("p2", &format!("{}", ctx.prefix)), ("p3", &format!("{}", key))]);
+            txt += &ctx.tr_fill(
+                "plugins.training.k6197611d44",
+                &[
+                    ("p0", name),
+                    ("p1", &format!("{}", cost)),
+                    ("p2", &ctx.prefix.to_string()),
+                    ("p3", key),
+                ],
+            );
         }
         return Reply::text(txt);
     };
 
     let Some(&(_, name, stat, min, max, exp_gain, cost)) = find_training(&key) else {
-        return Reply::text(ctx.tr_fill("plugins.training.k8eefacd94c", &[("p0", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.training.k8eefacd94c",
+            &[("p0", &ctx.prefix.to_string())],
+        ));
     };
 
     let stamina = coalesce(rpg_int(&rpg, "stamina"), 100);
     if stamina < cost {
-        return Reply::text(ctx.tr_fill("plugins.training.ka105d3831b", &[("p0", &format!("{}", cost)), ("p1", &format!("{}", stamina)), ("p2", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.training.ka105d3831b",
+            &[
+                ("p0", &format!("{}", cost)),
+                ("p1", &format!("{}", stamina)),
+                ("p2", &ctx.prefix.to_string()),
+            ],
+        ));
     }
     rpg.insert("stamina".into(), serde_json::json!(stamina - cost));
 
@@ -95,7 +134,18 @@ pub fn training(ctx: Ctx) -> Reply {
     let old_exp = or_default(ctx.user_field("exp").and_then(Value::as_i64), 0);
     let new_exp = apply_exp(&mut rpg, old_exp, exp_gain);
 
-    Reply::text(ctx.tr_fill("plugins.training.k13ca64f14a", &[("p0", &format!("{}", name)), ("p1", &format!("{}", stat)), ("p2", &format!("{}", current)), ("p3", &format!("{}", next)), ("p4", &format!("{}", bonus)), ("p5", &format!("{}", cost)), ("p6", &format!("{}", exp_gain))]))
+    Reply::text(ctx.tr_fill(
+        "plugins.training.k13ca64f14a",
+        &[
+            ("p0", name),
+            ("p1", stat),
+            ("p2", &format!("{}", current)),
+            ("p3", &format!("{}", next)),
+            ("p4", &format!("{}", bonus)),
+            ("p5", &format!("{}", cost)),
+            ("p6", &format!("{}", exp_gain)),
+        ],
+    ))
     .with_reaction("💪")
     .with_mutation(Mutation::SetUser {
         jid: ctx.sender.clone(),

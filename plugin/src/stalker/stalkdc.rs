@@ -230,7 +230,7 @@ fn solve_recaptcha(ctx: &Ctx) -> Result<(String, String), String> {
 
 /// `lookupUser(discordId, token)`.
 fn lookup_user(ctx: &Ctx, id: &str, token: &str) -> Result<Value, String> {
-    let call = HttpCall::post(ctx.tr_fill("plugins.stalkdc.kdd4944bd04", &[("p0", &format!("{}", BASE))]))
+    let call = HttpCall::post(ctx.tr_fill("plugins.stalkdc.kdd4944bd04", &[("p0", BASE)]))
         .header(
             "content-type",
             "application/x-www-form-urlencoded; charset=UTF-8",
@@ -247,7 +247,10 @@ fn lookup_user(ctx: &Ctx, id: &str, token: &str) -> Result<Value, String> {
     // `typeof res.data !== 'object'` → lempar.
     match r.json() {
         Some(v) if v.is_object() => Ok(v),
-        _ => Err(ctx.tr_fill("plugins.stalkdc.k8193f8c9c7", &[("p0", &format!("{}", r.status))])),
+        _ => Err(ctx.tr_fill(
+            "plugins.stalkdc.k8193f8c9c7",
+            &[("p0", &format!("{}", r.status))],
+        )),
     }
 }
 
@@ -323,7 +326,13 @@ fn caption_sukses(d: &Value) -> String {
 pub fn stalkdc(ctx: Ctx) -> Reply {
     let text = ctx.text.trim();
     if text.is_empty() {
-        return Reply::text(ctx.tr_fill("plugins.stalkdc.kf8af8857af", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.stalkdc.kf8af8857af",
+            &[
+                ("p0", &ctx.prefix.to_string()),
+                ("p1", &ctx.prefix.to_string()),
+            ],
+        ));
     }
 
     let discord_id: String = text.chars().filter(char::is_ascii_digit).collect();
@@ -349,7 +358,10 @@ pub fn stalkdc(ctx: Ctx) -> Reply {
             .filter(|m| crate::common::js_truthy(Some(m)))
             .map(|m| teks_js(Some(m)))
             .unwrap_or_else(|| "-".to_string());
-        return Reply::text(ctx.tr_fill("plugins.stalkdc.kba971c6275", &[("p0", &format!("{}", discord_id)), ("p1", &format!("{}", pesan))]))
+        return Reply::text(ctx.tr_fill(
+            "plugins.stalkdc.kba971c6275",
+            &[("p0", &discord_id.to_string()), ("p1", &pesan.to_string())],
+        ))
         .with_reaction("❌");
     }
 

@@ -127,7 +127,10 @@ pub fn confess(ctx: Ctx) -> Reply {
 
     let target_jid = format!("{target_number}@s.whatsapp.net");
 
-    let ada_whatsapp = match ctx.sock().ada_whatsapp(&[target_number.to_string()]) {
+    let ada_whatsapp = match ctx
+        .sock()
+        .ada_whatsapp(std::slice::from_ref(&target_number))
+    {
         Ok(list) => list,
         Err(_) => {
             return Reply::text(format!(

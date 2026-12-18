@@ -119,12 +119,18 @@ pub fn savekontak(ctx: Ctx) -> Reply {
         }
 
         return Reply::sequence(vec![
-            Reply::text(ctx.tr_fill("plugins.savekontak.ke193beff33", &[("p0", &format!("{}", groups.len()))])),
+            Reply::text(ctx.tr_fill(
+                "plugins.savekontak.ke193beff33",
+                &[("p0", &format!("{}", groups.len()))],
+            )),
             Reply::document(
                 MediaSource::bytes(vcards.into_bytes()),
                 format!("{base_name}_{count}_Kontak.vcf"),
             )
-            .with_caption(ctx.tr_fill("plugins.savekontak.k07e4b08ca5", &[("p0", &format!("{}", count))])),
+            .with_caption(ctx.tr_fill(
+                "plugins.savekontak.k07e4b08ca5",
+                &[("p0", &format!("{}", count))],
+            )),
         ]);
     }
 
@@ -166,7 +172,14 @@ pub fn savekontak(ctx: Ctx) -> Reply {
         vec![CardSection::new("Daftar Grup").rows(rows)],
     );
 
-    let text = ctx.tr_fill("plugins.savekontak.kae593da559", &[("p0", &format!("{}", base_name)), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix))]);
+    let text = ctx.tr_fill(
+        "plugins.savekontak.kae593da559",
+        &[
+            ("p0", &base_name.to_string()),
+            ("p1", &ctx.prefix.to_string()),
+            ("p2", &ctx.prefix.to_string()),
+        ],
+    );
 
     Reply::interactive(text)
         .with_footer(FOOTER)

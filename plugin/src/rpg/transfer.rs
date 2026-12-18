@@ -68,14 +68,26 @@ pub fn transfer(ctx: Ctx) -> Reply {
 
     if matches!(kind.as_str(), "money" | "balance" | "koin") {
         if koin < amount {
-            return Reply::text(ctx.tr_fill("plugins.transfer.k8fb4169aec", &[("p0", &format!("{}", thousands_id(koin as f64))), ("p1", &format!("{}", thousands_id(amount as f64)))]));
+            return Reply::text(ctx.tr_fill(
+                "plugins.transfer.k8fb4169aec",
+                &[
+                    ("p0", &thousands_id(koin as f64).to_string()),
+                    ("p1", &thousands_id(amount as f64).to_string()),
+                ],
+            ));
         }
         let recipient_koin = roster_row(&ctx, &target)
             .and_then(|u| u.get("koin"))
             .and_then(Value::as_i64)
             .unwrap_or(0);
         return done(
-            ctx.tr_fill("plugins.transfer.kc7ff8fb174", &[("p0", &format!("{}", thousands_id(amount as f64))), ("p1", &format!("{}", jid_name(&target)))]),
+            ctx.tr_fill(
+                "plugins.transfer.kc7ff8fb174",
+                &[
+                    ("p0", &thousands_id(amount as f64).to_string()),
+                    ("p1", jid_name(&target)),
+                ],
+            ),
             &target,
         )
         .mutating(vec![
@@ -97,7 +109,14 @@ pub fn transfer(ctx: Ctx) -> Reply {
         .and_then(Value::as_i64)
         .unwrap_or(0);
     if have < amount {
-        return Reply::text(ctx.tr_fill("plugins.transfer.k714ae9e198", &[("p0", &format!("{}", kind)), ("p1", &format!("{}", have)), ("p2", &format!("{}", amount))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.transfer.k714ae9e198",
+            &[
+                ("p0", &kind.to_string()),
+                ("p1", &format!("{}", have)),
+                ("p2", &format!("{}", amount)),
+            ],
+        ));
     }
     sender_inv.insert(kind.clone(), serde_json::json!(have - amount));
     let theirs = recipient_inv
@@ -107,7 +126,14 @@ pub fn transfer(ctx: Ctx) -> Reply {
     recipient_inv.insert(kind.clone(), serde_json::json!(theirs + amount));
 
     done(
-        ctx.tr_fill("plugins.transfer.kf265c9d3ff", &[("p0", &format!("{}", kind)), ("p1", &format!("{}", amount)), ("p2", &format!("{}", jid_name(&target)))]),
+        ctx.tr_fill(
+            "plugins.transfer.kf265c9d3ff",
+            &[
+                ("p0", &kind.to_string()),
+                ("p1", &format!("{}", amount)),
+                ("p2", jid_name(&target)),
+            ],
+        ),
         &target,
     )
     .mutating(vec![

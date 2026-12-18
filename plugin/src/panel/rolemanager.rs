@@ -172,7 +172,17 @@ pub fn rolemanager(ctx: Ctx) -> Reply {
         let user_role = number_of(&ctx.sender)
             .and_then(|n| role_of(&ctx, &n, server))
             .map(capitalize);
-        return Reply::text(ctx.tr_fill("plugins.addownerv1.k3f67aa6dad", &[("p0", &format!("{}", role_label)), ("p1", &format!("{}", server_label)), ("p2", &format!("{}", user_role.unwrap_or_else(|| "Tidak ada".into())))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.addownerv1.k3f67aa6dad",
+            &[
+                ("p0", &role_label.to_string()),
+                ("p1", &server_label.to_string()),
+                (
+                    "p2",
+                    &user_role.unwrap_or_else(|| "Tidak ada".into()).to_string(),
+                ),
+            ],
+        ));
     }
 
     // Urutan target: reply, lalu mention, lalu angka di teks — sama seperti versi awal.
@@ -191,7 +201,15 @@ pub fn rolemanager(ctx: Ctx) -> Reply {
         });
 
     let Some(target) = target else {
-        return Reply::text(ctx.tr_fill("plugins.addownerv1.k6623ad9df1", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.command)), ("p2", &format!("{}", ctx.prefix)), ("p3", &format!("{}", ctx.command))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.addownerv1.k6623ad9df1",
+            &[
+                ("p0", &ctx.prefix.to_string()),
+                ("p1", &ctx.command.to_string()),
+                ("p2", &ctx.prefix.to_string()),
+                ("p3", &ctx.command.to_string()),
+            ],
+        ));
     };
 
     let mut list = list_for(&ctx, role, server);
@@ -200,14 +218,27 @@ pub fn rolemanager(ctx: Ctx) -> Reply {
         // `addRole(targetUser, server, role)` — `getUserRole` di versi awal
         // dipanggil atas TARGET, bukan atas pengirim.
         if let Some(existing) = role_of(&ctx, &target, server) {
-            return Reply::text(ctx.tr_fill("plugins.addownerv1.k4c7a1a6787", &[("p0", &format!("{}", existing)), ("p1", &format!("{}", server_label))]));
+            return Reply::text(ctx.tr_fill(
+                "plugins.addownerv1.k4c7a1a6787",
+                &[("p0", existing), ("p1", &server_label.to_string())],
+            ));
         }
         if list.contains(&target) {
             return Reply::text(ctx.tr("plugins.addownerv1.k9a3238fade").to_string());
         }
         list.push(target.clone());
         let total = list.len();
-        return Reply::text(ctx.tr_fill("plugins.addownerv1.k03f853eb2f", &[("p0", &format!("{}", role_label.to_uppercase())), ("p1", &format!("{}", target)), ("p2", &format!("{}", role_label)), ("p3", &format!("{}", server_label)), ("p4", &format!("{}", total)), ("p5", &format!("{}", role))]))
+        return Reply::text(ctx.tr_fill(
+            "plugins.addownerv1.k03f853eb2f",
+            &[
+                ("p0", &role_label.to_uppercase().to_string()),
+                ("p1", &target.to_string()),
+                ("p2", &role_label.to_string()),
+                ("p3", &server_label.to_string()),
+                ("p4", &format!("{}", total)),
+                ("p5", role),
+            ],
+        ))
         .with_reaction("✅")
         .with_mutation(set_list(&ctx, role, server, list));
     }
@@ -218,7 +249,16 @@ pub fn rolemanager(ctx: Ctx) -> Reply {
     };
     list.remove(pos);
     let total = list.len();
-    Reply::text(ctx.tr_fill("plugins.addownerv1.kb14f696589", &[("p0", &format!("{}", role_label.to_uppercase())), ("p1", &format!("{}", target)), ("p2", &format!("{}", server_label)), ("p3", &format!("{}", total)), ("p4", &format!("{}", role))]))
+    Reply::text(ctx.tr_fill(
+        "plugins.addownerv1.kb14f696589",
+        &[
+            ("p0", &role_label.to_uppercase().to_string()),
+            ("p1", &target.to_string()),
+            ("p2", &server_label.to_string()),
+            ("p3", &format!("{}", total)),
+            ("p4", role),
+        ],
+    ))
     .with_reaction("✅")
     .with_mutation(set_list(&ctx, role, server, list))
 }

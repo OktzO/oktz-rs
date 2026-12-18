@@ -219,7 +219,15 @@ pub fn heal(ctx: Ctx) -> Reply {
     rpg.insert("health".into(), serde_json::json!(new_health));
     rpg.insert("stamina".into(), serde_json::json!(new_stamina));
 
-    Reply::text(ctx.tr_fill("plugins.heal.kbf2826fe1a", &[("p0", &format!("{}", health)), ("p1", &format!("{}", new_health)), ("p2", &format!("{}", stamina)), ("p3", &format!("{}", new_stamina))]))
+    Reply::text(ctx.tr_fill(
+        "plugins.heal.kbf2826fe1a",
+        &[
+            ("p0", &format!("{}", health)),
+            ("p1", &format!("{}", new_health)),
+            ("p2", &format!("{}", stamina)),
+            ("p3", &format!("{}", new_stamina)),
+        ],
+    ))
     .with_reaction("🛌")
     .with_mutation(Mutation::SetUser {
         jid: ctx.sender.clone(),

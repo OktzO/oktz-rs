@@ -64,12 +64,21 @@ pub fn clanjoin(ctx: Ctx) -> Reply {
 
     let name = field_str(&clan, "name");
     if !crate::common::js_truthy(clan.get("isOpen")) {
-        return Reply::text(ctx.tr_fill("plugins.clanjoin.k5c56bc5ff7", &[("p0", &format!("{}", name))]));
+        return Reply::text(
+            ctx.tr_fill("plugins.clanjoin.k5c56bc5ff7", &[("p0", &name.to_string())]),
+        );
     }
 
     let mut list = members(&clan);
     if list.len() >= MAX_MEMBERS {
-        return Reply::text(ctx.tr_fill("plugins.clanjoin.kb70bd66e92", &[("p0", &format!("{}", name)), ("p1", &format!("{}", MAX_MEMBERS)), ("p2", &format!("{}", MAX_MEMBERS))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.clanjoin.kb70bd66e92",
+            &[
+                ("p0", &name.to_string()),
+                ("p1", &format!("{}", MAX_MEMBERS)),
+                ("p2", &format!("{}", MAX_MEMBERS)),
+            ],
+        ));
     }
 
     let emb = emblem(&clan);

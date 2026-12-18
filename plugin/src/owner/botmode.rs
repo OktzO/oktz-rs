@@ -69,7 +69,14 @@ fn status_text(ctx: &Ctx) -> String {
         ));
     }
     txt.push_str("╰┈┈⬡\n\n*ꜰʟᴀɢ sᴛᴏʀᴇ:*\n");
-    txt.push_str(&ctx.tr_fill("plugins.botmode.k704031ca9f", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix))]));
+    txt.push_str(&ctx.tr_fill(
+        "plugins.botmode.k704031ca9f",
+        &[
+            ("p0", &ctx.prefix.to_string()),
+            ("p1", &ctx.prefix.to_string()),
+            ("p2", &ctx.prefix.to_string()),
+        ],
+    ));
     txt
 }
 
@@ -101,7 +108,10 @@ pub fn botmode(ctx: Ctx) -> Reply {
     }
 
     if !VALID_MODES.contains(&mode.as_str()) {
-        return Reply::text(ctx.tr_fill("plugins.botmode.k8e6d41302e", &[("p0", &format!("{}", VALID_MODES.join(", ")))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.botmode.k8e6d41302e",
+            &[("p0", &VALID_MODES.join(", ").to_string())],
+        ));
     }
 
     let desc = MODE_DESCRIPTIONS
@@ -120,7 +130,15 @@ pub fn botmode(ctx: Ctx) -> Reply {
         "_Mode global diubah._"
     };
 
-    let reply = Reply::text(ctx.tr_fill("plugins.botmode.k9fb809c80b", &[("p0", &format!("{}", mode.to_uppercase())), ("p1", &format!("{}", desc)), ("p2", &format!("{}", store_note)), ("p3", &format!("{}", scope))]))
+    let reply = Reply::text(ctx.tr_fill(
+        "plugins.botmode.k9fb809c80b",
+        &[
+            ("p0", &mode.to_uppercase().to_string()),
+            ("p1", desc),
+            ("p2", store_note),
+            ("p3", scope),
+        ],
+    ))
     .with_reaction("✅");
 
     if ctx.is_group {

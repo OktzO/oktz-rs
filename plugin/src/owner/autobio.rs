@@ -26,7 +26,18 @@ fn status_text(ctx: &Ctx) -> String {
     let interval = ctx
         .setting_i64("autobio_interval")
         .unwrap_or(DEFAULT_INTERVAL_MS);
-    ctx.tr_fill("plugins.autobio.kb5b6a5e643", &[("p0", &format!("{}", if enabled { "Aktif ✅" } else { "Nonaktif ❌" })), ("p1", &format!("{}", interval / 1000)), ("p2", &format!("{}", text)), ("p3", &format!("{}", ctx.prefix)), ("p4", &format!("{}", ctx.prefix)), ("p5", &format!("{}", ctx.prefix)), ("p6", &format!("{}", ctx.prefix))])
+    ctx.tr_fill(
+        "plugins.autobio.kb5b6a5e643",
+        &[
+            ("p0", (if enabled { "Aktif ✅" } else { "Nonaktif ❌" })),
+            ("p1", &format!("{}", interval / 1000)),
+            ("p2", text),
+            ("p3", &ctx.prefix.to_string()),
+            ("p4", &ctx.prefix.to_string()),
+            ("p5", &ctx.prefix.to_string()),
+            ("p6", &ctx.prefix.to_string()),
+        ],
+    )
 }
 
 pub(crate) const BAD_FORMAT: &str =
@@ -122,7 +133,14 @@ pub fn autobio(ctx: Ctx) -> Reply {
             .filter(|c| !c.is_ascii_digit() && !c.is_whitespace())
             .collect();
         let value = crate::common::parse_int(&time_str).unwrap_or(0);
-        return Reply::text(ctx.tr_fill("plugins.autobio.k5e0a367401", &[("p0", &format!("{}", value)), ("p1", &format!("{}", unit)), ("p2", &format!("{}", ms / 1000))]))
+        return Reply::text(ctx.tr_fill(
+            "plugins.autobio.k5e0a367401",
+            &[
+                ("p0", &format!("{}", value)),
+                ("p1", &unit.to_string()),
+                ("p2", &format!("{}", ms / 1000)),
+            ],
+        ))
         .with_reaction("✅")
         .with_mutation(Mutation::SetSetting {
             key: "autobio_interval".into(),
@@ -130,12 +148,12 @@ pub fn autobio(ctx: Ctx) -> Reply {
         });
     }
 
-    Reply::text(ctx.tr_fill("plugins.autobio.k9829607a57", &[("p0", &format!("{}", arg))]))
-    .with_reaction("✅")
-    .with_mutation(Mutation::SetSetting {
-        key: "autobio_text".into(),
-        value: serde_json::json!(arg),
-    })
+    Reply::text(ctx.tr_fill("plugins.autobio.k9829607a57", &[("p0", &arg.to_string())]))
+        .with_reaction("✅")
+        .with_mutation(Mutation::SetSetting {
+            key: "autobio_text".into(),
+            value: serde_json::json!(arg),
+        })
 }
 
 #[cfg(test)]

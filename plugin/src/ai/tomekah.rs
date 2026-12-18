@@ -482,7 +482,10 @@ pub fn tomekah(ctx: Ctx) -> Reply {
 
     if !is_image {
         // Kartu pakai memakai `${m.prefix}`.
-        return Reply::text(ctx.tr_fill("plugins.tomekah.k41548e860c", &[("p0", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.tomekah.k41548e860c",
+            &[("p0", &ctx.prefix.to_string())],
+        ));
     }
 
     // Keterbatasan: reaksi 🕕 hilang — `Reply` hanya membawa satu

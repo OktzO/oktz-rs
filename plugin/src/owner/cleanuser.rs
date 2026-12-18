@@ -95,14 +95,23 @@ pub fn cleanuser(ctx: Ctx) -> Reply {
         });
     });
 
-    let mut teks = ctx.tr_fill("plugins.cleanuser.ka86a9e5d24", &[("p0", &format!("{}", user)), ("p1", &format!("{}", grup))]);
+    let mut teks = ctx.tr_fill(
+        "plugins.cleanuser.ka86a9e5d24",
+        &[("p0", &format!("{}", user)), ("p1", &format!("{}", grup))],
+    );
     if !contoh_user.is_empty() {
-        teks.push_str(&ctx.tr_fill("plugins.cleanuser.ke76daaf994", &[("p0", &format!("{}", contoh_user.join("`, `")))]));
+        teks.push_str(&ctx.tr_fill(
+            "plugins.cleanuser.ke76daaf994",
+            &[("p0", &contoh_user.join("`, `").to_string())],
+        ));
     }
     if !contoh_grup.is_empty() {
-        teks.push_str(&ctx.tr_fill("plugins.cleanuser.k94e9d8f50c", &[("p0", &format!("{}", contoh_grup.join("`, `")))]));
+        teks.push_str(&ctx.tr_fill(
+            "plugins.cleanuser.k94e9d8f50c",
+            &[("p0", &contoh_grup.join("`, `").to_string())],
+        ));
     }
-    teks.push_str(&*ctx.tr("plugins.cleanuser.k93b1a4ceff"));
+    teks.push_str(&ctx.tr("plugins.cleanuser.k93b1a4ceff"));
 
     Reply::text(teks).with_reaction("🧹").mutating(mutations)
 }

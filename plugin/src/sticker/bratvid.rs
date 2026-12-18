@@ -108,7 +108,10 @@ pub fn render_frame_bratlocal(teks: &str, _frame: u32, _total: u32) -> Vec<u8> {
 }
 
 fn kartu_pakai(ctx: &Ctx, cmd: &str) -> Reply {
-    Reply::text(ctx.tr_fill("plugins.bratvid.ke3a2e12319", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", cmd))]))
+    Reply::text(ctx.tr_fill(
+        "plugins.bratvid.ke3a2e12319",
+        &[("p0", &ctx.prefix.to_string()), ("p1", cmd)],
+    ))
 }
 
 fn gagal(ctx: &Ctx) -> Reply {
@@ -160,7 +163,13 @@ fn run(ctx: Ctx, width: u32, height: u32, fps: u32) -> Reply {
     if text.is_empty() {
         // Kartu pakai pakai command yang dipanggil
         // (bisa alias `bratgojo` dll.).
-        return Reply::text(ctx.tr_fill("plugins.bratvid.k04894eb24a", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.command))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.bratvid.k04894eb24a",
+            &[
+                ("p0", &ctx.prefix.to_string()),
+                ("p1", &ctx.command.to_string()),
+            ],
+        ));
     }
     let Ok(mp4) = encode_mp4(&render_raw(&text, width, height), width, height, fps) else {
         return gagal(&ctx);
@@ -173,7 +182,10 @@ fn run_animasi(ctx: Ctx) -> Reply {
     let text = ctx.text.trim();
     if text.is_empty() {
         // Contoh `hello world`, bukan `Hai semua`.
-        return Reply::text(ctx.tr_fill("plugins.bratvid.k5f86d9957e", &[("p0", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.bratvid.k5f86d9957e",
+            &[("p0", &ctx.prefix.to_string())],
+        ));
     }
     let Ok(animasi) = oktz_plugin_api::BratAnimasi::baru(text) else {
         return gagal(&ctx);

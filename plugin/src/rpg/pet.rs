@@ -102,7 +102,13 @@ pub fn pet(ctx: Ctx) -> Reply {
 
     // `if (!user.rpg.pet)` — `null` falsy, jadi pet null sama dengan belum punya.
     let Some(raw_pet) = ctx.user_field("rpg.pet").filter(|v| !v.is_null()).cloned() else {
-        return Reply::text(ctx.tr_fill("plugins.pet.kae45f0dc2a", &[("p0", &format!("{}", ctx.prefix)), ("p1", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.pet.kae45f0dc2a",
+            &[
+                ("p0", &ctx.prefix.to_string()),
+                ("p1", &ctx.prefix.to_string()),
+            ],
+        ));
     };
     let mut pet = raw_pet.as_object().cloned().unwrap_or_default();
 
@@ -114,7 +120,13 @@ pub fn pet(ctx: Ctx) -> Reply {
         .and_then(Value::as_str)
         .and_then(find_pet_type);
     let Some(&(_, species, atk, def, luck, evolve)) = kind else {
-        return Reply::text(ctx.tr_fill("plugins.pet.k392161942f", &[("p0", &format!("{}", pet.get("name").and_then(Value::as_str).unwrap_or("?"))), ("p1", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.pet.k392161942f",
+            &[
+                ("p0", pet.get("name").and_then(Value::as_str).unwrap_or("?")),
+                ("p1", &ctx.prefix.to_string()),
+            ],
+        ));
     };
     let base = (atk, def, luck);
     let name = pet
@@ -129,10 +141,19 @@ pub fn pet(ctx: Ctx) -> Reply {
     match action.as_deref() {
         Some("feed") => {
             let Some(key) = ctx.args.get(1).map(|a| a.to_lowercase()) else {
-                let mut txt = ctx.tr_fill("plugins.pet.ke55e1a8568", &[("p0", &format!("{}", name))]);
+                let mut txt = ctx.tr_fill("plugins.pet.ke55e1a8568", &[("p0", &name.to_string())]);
                 for (key, food, hunger, exp) in FOODS {
                     let have = inv.get(key).and_then(Value::as_i64).unwrap_or(0);
-                    txt += &ctx.tr_fill("plugins.pet.k870322d3d7", &[("p0", &format!("{}", food)), ("p1", &format!("{}", have)), ("p2", &format!("{}", hunger)), ("p3", &format!("{}", exp)), ("p4", &format!("{}", key))]);
+                    txt += &ctx.tr_fill(
+                        "plugins.pet.k870322d3d7",
+                        &[
+                            ("p0", food),
+                            ("p1", &format!("{}", have)),
+                            ("p2", &format!("{}", hunger)),
+                            ("p3", &format!("{}", exp)),
+                            ("p4", key),
+                        ],
+                    );
                 }
                 return Reply::text(txt);
             };
@@ -142,10 +163,12 @@ pub fn pet(ctx: Ctx) -> Reply {
                 );
             };
             if inv.get(key.as_str()).and_then(Value::as_i64).unwrap_or(0) < 1 {
-                return Reply::text(ctx.tr_fill("plugins.pet.kd3751bf956", &[("p0", &format!("{}", food))]));
+                return Reply::text(ctx.tr_fill("plugins.pet.kd3751bf956", &[("p0", food)]));
             }
             if num(&pet, "hunger") >= 100 {
-                return Reply::text(ctx.tr_fill("plugins.pet.k35c50d51e6", &[("p0", &format!("{}", name))]));
+                return Reply::text(
+                    ctx.tr_fill("plugins.pet.k35c50d51e6", &[("p0", &name.to_string())]),
+                );
             }
 
             let left = inv.get(key.as_str()).and_then(Value::as_i64).unwrap_or(0) - 1;
@@ -163,7 +186,17 @@ pub fn pet(ctx: Ctx) -> Reply {
             let full = num(&pet, "hunger");
 
             rpg.insert("pet".into(), Value::Object(pet));
-            return Reply::text(ctx.tr_fill("plugins.pet.k440a0ba4db", &[("p0", &format!("{}", name)), ("p1", &format!("{}", food)), ("p2", &format!("{}", hunger)), ("p3", &format!("{}", full)), ("p4", &format!("{}", food_exp)), ("p5", &format!("{}", msg))]))
+            return Reply::text(ctx.tr_fill(
+                "plugins.pet.k440a0ba4db",
+                &[
+                    ("p0", &name.to_string()),
+                    ("p1", food),
+                    ("p2", &format!("{}", hunger)),
+                    ("p3", &format!("{}", full)),
+                    ("p4", &format!("{}", food_exp)),
+                    ("p5", &msg.to_string()),
+                ],
+            ))
             .with_mutation(Mutation::SetUser {
                 jid: ctx.sender.clone(),
                 data: serde_json::json!({ "rpg": rpg, "inventory": inv }),
@@ -171,7 +204,9 @@ pub fn pet(ctx: Ctx) -> Reply {
         }
         Some("train") => {
             if num(&pet, "hunger") < 20 {
-                return Reply::text(ctx.tr_fill("plugins.pet.k4e0398142a", &[("p0", &format!("{}", name))]));
+                return Reply::text(
+                    ctx.tr_fill("plugins.pet.k4e0398142a", &[("p0", &name.to_string())]),
+                );
             }
             pet.insert(
                 "hunger".into(),
@@ -182,7 +217,14 @@ pub fn pet(ctx: Ctx) -> Reply {
             let msg = level_up(&mut pet, base, "MANTAP!");
             rpg.insert("pet".into(), Value::Object(pet));
 
-            return Reply::text(ctx.tr_fill("plugins.pet.k68d870ab4f", &[("p0", &format!("{}", name)), ("p1", &format!("{}", gained)), ("p2", &format!("{}", msg))]))
+            return Reply::text(ctx.tr_fill(
+                "plugins.pet.k68d870ab4f",
+                &[
+                    ("p0", &name.to_string()),
+                    ("p1", &format!("{}", gained)),
+                    ("p2", &msg.to_string()),
+                ],
+            ))
             .with_mutation(Mutation::SetUser {
                 jid: ctx.sender.clone(),
                 data: serde_json::json!({ "rpg": rpg, "inventory": inv }),
@@ -199,7 +241,10 @@ pub fn pet(ctx: Ctx) -> Reply {
             let old = name.clone();
             pet.insert("name".into(), serde_json::json!(new_name));
             rpg.insert("pet".into(), Value::Object(pet));
-            return Reply::text(ctx.tr_fill("plugins.pet.k8a30d14fbe", &[("p0", &format!("{}", new_name)), ("p1", &format!("{}", old))]))
+            return Reply::text(ctx.tr_fill(
+                "plugins.pet.k8a30d14fbe",
+                &[("p0", &new_name.to_string()), ("p1", &old.to_string())],
+            ))
             .with_mutation(Mutation::SetUser {
                 jid: ctx.sender.clone(),
                 data: serde_json::json!({ "rpg": rpg }),
@@ -207,14 +252,19 @@ pub fn pet(ctx: Ctx) -> Reply {
         }
         Some("evolve") => {
             let Some(next) = evolve else {
-                return Reply::text(ctx.tr_fill("plugins.pet.kcc82f3b57c", &[("p0", &format!("{}", name))]));
+                return Reply::text(
+                    ctx.tr_fill("plugins.pet.kcc82f3b57c", &[("p0", &name.to_string())]),
+                );
             };
             let level = num_or(&pet, "level", 1);
             if level < 10 {
-                return Reply::text(ctx.tr_fill("plugins.pet.kb466b4196e", &[("p0", &format!("{}", name)), ("p1", &format!("{}", level))]));
+                return Reply::text(ctx.tr_fill(
+                    "plugins.pet.kb466b4196e",
+                    &[("p0", &name.to_string()), ("p1", &format!("{}", level))],
+                ));
             }
             let Some(&(_, evolved_name, a, d, l, _)) = find_pet_type(next) else {
-                return Reply::text(ctx.tr_fill("plugins.pet.k225f2cef78", &[("p0", &format!("{}", next))]));
+                return Reply::text(ctx.tr_fill("plugins.pet.k225f2cef78", &[("p0", next)]));
             };
             pet.insert("type".into(), serde_json::json!(next));
             pet.insert(
@@ -224,7 +274,10 @@ pub fn pet(ctx: Ctx) -> Reply {
             pet.insert("level".into(), serde_json::json!(1));
             pet.insert("exp".into(), serde_json::json!(0));
             rpg.insert("pet".into(), Value::Object(pet));
-            return Reply::text(ctx.tr_fill("plugins.pet.k67c518b867", &[("p0", &format!("{}", name)), ("p1", &format!("{}", evolved_name))]))
+            return Reply::text(ctx.tr_fill(
+                "plugins.pet.k67c518b867",
+                &[("p0", &name.to_string()), ("p1", evolved_name)],
+            ))
             .with_mutation(Mutation::SetUser {
                 jid: ctx.sender.clone(),
                 data: serde_json::json!({ "rpg": rpg }),
@@ -245,9 +298,29 @@ pub fn pet(ctx: Ctx) -> Reply {
     };
     let stat = |key: &str, base: i64| num_or(&pet, key, base);
 
-    let mut txt = ctx.tr_fill("plugins.pet.k899026fbdf", &[("p0", &format!("{}", name)), ("p1", &format!("{}", species)), ("p2", &format!("{}", level)), ("p3", &format!("{}", num(&pet, "exp"))), ("p4", &format!("{}", level * 100)), ("p5", &format!("{}", hunger)), ("p6", &format!("{}", hunger_status)), ("p7", &format!("{}", stat("attack", atk))), ("p8", &format!("{}", stat("defense", def))), ("p9", &format!("{}", stat("luck", luck))), ("p10", &format!("{}", ctx.prefix)), ("p11", &format!("{}", ctx.prefix)), ("p12", &format!("{}", ctx.prefix))]);
+    let mut txt = ctx.tr_fill(
+        "plugins.pet.k899026fbdf",
+        &[
+            ("p0", &name.to_string()),
+            ("p1", species),
+            ("p2", &format!("{}", level)),
+            ("p3", &format!("{}", num(&pet, "exp"))),
+            ("p4", &format!("{}", level * 100)),
+            ("p5", &format!("{}", hunger)),
+            ("p6", hunger_status),
+            ("p7", &format!("{}", stat("attack", atk))),
+            ("p8", &format!("{}", stat("defense", def))),
+            ("p9", &format!("{}", stat("luck", luck))),
+            ("p10", &ctx.prefix.to_string()),
+            ("p11", &ctx.prefix.to_string()),
+            ("p12", &ctx.prefix.to_string()),
+        ],
+    );
     if evolve.is_some() {
-        txt += &ctx.tr_fill("plugins.pet.kc692d2fa0a", &[("p0", &format!("{}", ctx.prefix))]);
+        txt += &ctx.tr_fill(
+            "plugins.pet.kc692d2fa0a",
+            &[("p0", &ctx.prefix.to_string())],
+        );
     }
     Reply::text(txt)
 }

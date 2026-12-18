@@ -84,7 +84,10 @@ pub fn cekfemboy(ctx: Ctx) -> Reply {
             input.to_string()
         }
     } else {
-        ctx.tr_fill("plugins.cekfemboy.k6bf96cca9f", &[("p0", &format!("{}", nomor))])
+        ctx.tr_fill(
+            "plugins.cekfemboy.k6bf96cca9f",
+            &[("p0", &nomor.to_string())],
+        )
     };
 
     // `cekfemboy(nama)` cuma melempar kalau nama kosong,

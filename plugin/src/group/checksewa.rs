@@ -148,8 +148,7 @@ pub fn checksewa(ctx: Ctx) -> Reply {
     let table = sewa(&ctx);
 
     if !crate::common::js_truthy(table.get("enabled")) {
-        let reply =
-            Reply::text(ctx.tr("plugins.checksewa.ke7dbc47f65").to_string());
+        let reply = Reply::text(ctx.tr("plugins.checksewa.ke7dbc47f65").to_string());
         return with_init(reply, init);
     }
 

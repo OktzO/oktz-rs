@@ -33,11 +33,23 @@ pub fn stopjadibot(ctx: Ctx) -> Reply {
     }
 
     if berhasil == 0 {
-        return Reply::text(ctx.tr_fill("plugins.stopjadibot.msg_1", &[("p0", &format!("{}", gagal.join("; ")))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.stopjadibot.msg_1",
+            &[("p0", &gagal.join("; ").to_string())],
+        ));
     }
-    let mut teks = ctx.tr_fill("plugins.stopjadibot.msg_2", &[("p0", &format!("{}", berhasil))]);
+    let mut teks = ctx.tr_fill(
+        "plugins.stopjadibot.msg_2",
+        &[("p0", &format!("{}", berhasil))],
+    );
     if !gagal.is_empty() {
-        teks.push_str(&ctx.tr_fill("plugins.stopjadibot.msg_3", &[("p0", &format!("{}", gagal.len())), ("p1", &format!("{}", gagal.join("; ")))]));
+        teks.push_str(&ctx.tr_fill(
+            "plugins.stopjadibot.msg_3",
+            &[
+                ("p0", &format!("{}", gagal.len())),
+                ("p1", &gagal.join("; ").to_string()),
+            ],
+        ));
     }
     Reply::text(teks)
 }

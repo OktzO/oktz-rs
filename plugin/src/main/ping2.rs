@@ -252,7 +252,7 @@ fn reply(ctx: &Ctx, mulai: Instant) -> Reply {
 
     let mut t = Reply::tabel_v2("⚡ System Performance")
         .with_table_header(["Metric", "Value"])
-        .with_table_header_text(ctx.tr_fill("plugins.ping2.msg_1", &[("p0", &format!("{}", nama_bot))]));
+        .with_table_header_text(ctx.tr_fill("plugins.ping2.msg_1", &[("p0", nama_bot)]));
 
     t = t.with_table_row(["WA Roundtrip", "1 ms"]);
     t = t.with_table_row([

@@ -77,7 +77,7 @@ pub fn donasi(ctx: Ctx) -> Reply {
         text.push_str(&ctx.tr("plugins.donasi.payment"));
         for pay in payments {
             let nama = nama_pay(&pay.name);
-            text.push_str(&ctx.tr_fill("plugins.donasi.msg_1", &[("p0", &format!("{}", nama))]));
+            text.push_str(&ctx.tr_fill("plugins.donasi.msg_1", &[("p0", &nama.to_string())]));
             text.push_str(&format!("◦ {} (a/n {})\n", pay.number, pay.holder));
         }
         for link in links {

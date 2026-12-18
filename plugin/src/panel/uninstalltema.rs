@@ -51,7 +51,10 @@ pub fn uninstalltema(ctx: Ctx) -> Reply {
         serde_json::json!({ "vps": ipvps, "pwvps": passwd }),
     );
 
-    Reply::text(ctx.tr_fill("plugins.uinstalltema.kcfac6f1e9f", &[("p0", &format!("{}", ipvps)), ("p1", &format!("{}", SESSION_KEY))]))
+    Reply::text(ctx.tr_fill(
+        "plugins.uinstalltema.kcfac6f1e9f",
+        &[("p0", &ipvps.to_string()), ("p1", SESSION_KEY)],
+    ))
 }
 
 #[cfg(test)]

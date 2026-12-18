@@ -615,9 +615,7 @@ embedded_plugin_locales!(
     "vps",
 );
 
-fn embedded_modules(
-    code: &str,
-) -> impl Iterator<Item = &'static (&'static str, &'static str)> {
+fn embedded_modules(code: &str) -> impl Iterator<Item = &'static (&'static str, &'static str)> {
     let (base, plugins) = if code == "id" {
         (EMBEDDED_ID, EMBEDDED_ID_PLUGINS)
     } else {
@@ -1029,8 +1027,16 @@ mod tests {
     #[test]
     fn embedded_plugin_modules_are_included_in_parity() {
         let _g = serial();
-        assert!(EMBEDDED_ID_PLUGINS.iter().any(|(name, _)| *name == "common"));
-        assert!(EMBEDDED_EN_PLUGINS.iter().any(|(name, _)| *name == "common"));
+        assert!(
+            EMBEDDED_ID_PLUGINS
+                .iter()
+                .any(|(name, _)| *name == "common")
+        );
+        assert!(
+            EMBEDDED_EN_PLUGINS
+                .iter()
+                .any(|(name, _)| *name == "common")
+        );
         assert_eq!(EMBEDDED_ID_PLUGINS.len(), 35);
         assert_eq!(EMBEDDED_EN_PLUGINS.len(), 35);
     }

@@ -164,7 +164,13 @@ pub fn gantiscraper(ctx: Ctx) -> Reply {
                 size as f64 / 1024.0
             ));
         }
-        text.push_str(&ctx.tr_fill("plugins.gantiscraper.k5a43a7b49f", &[("p0", &format!("{}", scrapers.len())), ("p1", &format!("{}", ctx.prefix))]));
+        text.push_str(&ctx.tr_fill(
+            "plugins.gantiscraper.k5a43a7b49f",
+            &[
+                ("p0", &format!("{}", scrapers.len())),
+                ("p1", &ctx.prefix.to_string()),
+            ],
+        ));
         return Reply::text(text);
     }
 
@@ -200,7 +206,10 @@ pub fn gantiscraper(ctx: Ctx) -> Reply {
     }
 
     let Some(file_name) = file_name else {
-        return Reply::text(ctx.tr_fill("plugins.gantiscraper.kcad1962794", &[("p0", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.gantiscraper.kcad1962794",
+            &[("p0", &ctx.prefix.to_string())],
+        ));
     };
 
     let file_name = bersihkan_nama(&file_name);
@@ -227,13 +236,23 @@ pub fn gantiscraper(ctx: Ctx) -> Reply {
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     }
 
-    let mut reply_text = ctx.tr_fill("plugins.gantiscraper.k474e3b8fb6", &[("p0", &format!("{}", if existing { "DIGANTI" } else { "DITAMBAH" })), ("p1", &format!("{}", file_name)), ("p2", &format!("{}", code.chars().count()))]);
+    let mut reply_text = ctx.tr_fill(
+        "plugins.gantiscraper.k474e3b8fb6",
+        &[
+            ("p0", (if existing { "DIGANTI" } else { "DITAMBAH" })),
+            ("p1", &file_name.to_string()),
+            ("p2", &format!("{}", code.chars().count())),
+        ],
+    );
     if existing {
         reply_text.push_str(&format!("│ Old Size: `{old_size} bytes`\n"));
     }
     reply_text.push_str("╰───────⬡\n\n");
     if let Some(backup) = backup_rel {
-        reply_text.push_str(&ctx.tr_fill("plugins.gantiscraper.k295b9778bd", &[("p0", &format!("{}", backup))]));
+        reply_text.push_str(&ctx.tr_fill(
+            "plugins.gantiscraper.k295b9778bd",
+            &[("p0", &backup.to_string())],
+        ));
     }
     reply_text.push_str(
         "⚠️ *Hot Reload tidak tersedia di versi Rust.*\n\

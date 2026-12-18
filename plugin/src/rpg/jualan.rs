@@ -172,7 +172,13 @@ pub fn jualan(ctx: Ctx) -> Reply {
     let mut rpg = rpg_map(&ctx);
     let stamina = coalesce(rpg_int(&rpg, "stamina"), 100);
     if stamina < STAMINA_COST {
-        return Reply::text(ctx.tr_fill("plugins.jualan.k074697f7be", &[("p0", &format!("{}", STAMINA_COST)), ("p1", &format!("{}", stamina))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.jualan.k074697f7be",
+            &[
+                ("p0", &format!("{}", STAMINA_COST)),
+                ("p1", &format!("{}", stamina)),
+            ],
+        ));
     }
     rpg.insert("stamina".into(), serde_json::json!(stamina - STAMINA_COST));
 
@@ -189,7 +195,13 @@ pub fn jualan(ctx: Ctx) -> Reply {
             "Cangcimen cangcimen! Kacang kuaci permen! 🍬\n\
              Nawarin dagangan ke orang lewat... 🗣️"
                 .to_string(),
-            ctx.tr_fill("plugins.jualan.k934f1ab2f3", &[("p0", &format!("{}", thousands_id(rugi as f64))), ("p1", &format!("{}", STAMINA_COST))]),
+            ctx.tr_fill(
+                "plugins.jualan.k934f1ab2f3",
+                &[
+                    ("p0", &thousands_id(rugi as f64).to_string()),
+                    ("p1", &format!("{}", STAMINA_COST)),
+                ],
+            ),
         ])
         .with_mutation(Mutation::SetUser {
             jid: ctx.sender.clone(),
@@ -208,9 +220,23 @@ pub fn jualan(ctx: Ctx) -> Reply {
     // (cabang laku keras) dan (cabang biasa)
     // punya judul, baris omzet, dan penutup yang BERBEDA.
     let txt = if gacha > 0.85 {
-        ctx.tr_fill("plugins.jualan.ke0b090b7a2", &[("p0", &format!("{}", thousands_id(earning as f64))), ("p1", &format!("{}", exp_gain)), ("p2", &format!("{}", STAMINA_COST))])
+        ctx.tr_fill(
+            "plugins.jualan.ke0b090b7a2",
+            &[
+                ("p0", &thousands_id(earning as f64).to_string()),
+                ("p1", &format!("{}", exp_gain)),
+                ("p2", &format!("{}", STAMINA_COST)),
+            ],
+        )
     } else {
-        ctx.tr_fill("plugins.jualan.k46fde91798", &[("p0", &format!("{}", thousands_id(earning as f64))), ("p1", &format!("{}", exp_gain)), ("p2", &format!("{}", STAMINA_COST))])
+        ctx.tr_fill(
+            "plugins.jualan.k46fde91798",
+            &[
+                ("p0", &thousands_id(earning as f64).to_string()),
+                ("p1", &format!("{}", exp_gain)),
+                ("p2", &format!("{}", STAMINA_COST)),
+            ],
+        )
     };
 
     Reply::sequence_text([

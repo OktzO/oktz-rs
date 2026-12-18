@@ -33,8 +33,14 @@ pub fn ganti_welcome(ctx: Ctx) -> Reply {
     };
 
     match crate::owner::aset::tulis_aset(&ctx, "welcome", "welcome.jpeg", &buffer) {
-        Ok(new_url) => Reply::text(ctx.tr_fill("plugins.ganti-welcome.jpg.k287e201897", &[("p0", &format!("{}", new_url))])),
-        Err(e) => Reply::text(ctx.tr_fill("plugins.ganti-welcome.jpg.k51a6c881a4", &[("p0", &format!("{}", e))])),
+        Ok(new_url) => Reply::text(ctx.tr_fill(
+            "plugins.ganti-welcome.jpg.k287e201897",
+            &[("p0", &new_url.to_string())],
+        )),
+        Err(e) => Reply::text(ctx.tr_fill(
+            "plugins.ganti-welcome.jpg.k51a6c881a4",
+            &[("p0", &e.to_string())],
+        )),
     }
 }
 

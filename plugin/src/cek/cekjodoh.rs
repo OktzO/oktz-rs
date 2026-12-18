@@ -40,7 +40,10 @@ pub fn cekjodoh(ctx: Ctx) -> Reply {
         .count();
 
     if name_count < 2 {
-        return Reply::text(ctx.tr_fill("plugins.cekjodoh.k64720e435d", &[("p0", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.cekjodoh.k64720e435d",
+            &[("p0", &ctx.prefix.to_string())],
+        ));
     }
 
     let percent = percent_101();
@@ -49,9 +52,23 @@ pub fn cekjodoh(ctx: Ctx) -> Reply {
     let desc = jodoh_desc(percent);
 
     let txt = if mentioned == ctx.sender {
-        ctx.tr_fill("plugins.cekjodoh.ke7ab452be8", &[("p0", &format!("{}", number)), ("p1", &format!("{}", percent)), ("p2", &format!("{}", desc))])
+        ctx.tr_fill(
+            "plugins.cekjodoh.ke7ab452be8",
+            &[
+                ("p0", &number.to_string()),
+                ("p1", &format!("{}", percent)),
+                ("p2", desc),
+            ],
+        )
     } else {
-        ctx.tr_fill("plugins.cekjodoh.k50a1729d8c", &[("p0", &format!("{}", number)), ("p1", &format!("{}", percent)), ("p2", &format!("{}", desc))])
+        ctx.tr_fill(
+            "plugins.cekjodoh.k50a1729d8c",
+            &[
+                ("p0", &number.to_string()),
+                ("p1", &format!("{}", percent)),
+                ("p2", desc),
+            ],
+        )
     };
 
     Reply::Text {

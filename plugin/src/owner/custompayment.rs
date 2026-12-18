@@ -3,11 +3,21 @@
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
 fn help(ctx: &Ctx, current: &str) -> String {
-    ctx.tr_fill("plugins.custompayment.kfe57034bf8", &[("p0", &format!("{}", if current.is_empty() {
-            "_(belum diatur, pakai default)_"
-        } else {
-            current
-        })), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix))])
+    ctx.tr_fill(
+        "plugins.custompayment.kfe57034bf8",
+        &[
+            (
+                "p0",
+                (if current.is_empty() {
+                    "_(belum diatur, pakai default)_"
+                } else {
+                    current
+                }),
+            ),
+            ("p1", &ctx.prefix.to_string()),
+            ("p2", &ctx.prefix.to_string()),
+        ],
+    )
 }
 
 pub(crate) const RESET_MSG: &str = "✅ Teks custom payment direset ke default.";
@@ -46,11 +56,12 @@ pub fn custompayment(ctx: Ctx) -> Reply {
         });
     }
 
-    Reply::text(ctx.tr_fill("plugins.custompayment.k82f6109142", &[("p0", &format!("{}", input))]))
-    .with_mutation(Mutation::SetSetting {
-        key: "customPaymentText".into(),
-        value: serde_json::json!(input),
-    })
+    Reply::text(ctx.tr_fill("plugins.custompayment.k82f6109142", &[("p0", input)])).with_mutation(
+        Mutation::SetSetting {
+            key: "customPaymentText".into(),
+            value: serde_json::json!(input),
+        },
+    )
 }
 
 #[cfg(test)]

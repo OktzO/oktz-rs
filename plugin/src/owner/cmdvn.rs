@@ -13,11 +13,21 @@ pub(crate) const ON_MSG: &str = "✅ *ᴄᴍᴅ ᴠɴ ᴀᴋᴛɪꜰ*\n\n> Kirim
 pub(crate) const OFF_MSG: &str = "❌ CMD VN *dinonaktifkan*. Command via text normal.";
 
 pub(crate) fn status_text(ctx: &Ctx) -> String {
-    ctx.tr_fill("plugins.cmdvn.kf683de55ed", &[("p0", &format!("{}", if current_enabled(ctx) {
-            "✅ ON"
-        } else {
-            "❌ OFF"
-        })), ("p1", &format!("{}", ctx.prefix)), ("p2", &format!("{}", ctx.prefix))])
+    ctx.tr_fill(
+        "plugins.cmdvn.kf683de55ed",
+        &[
+            (
+                "p0",
+                (if current_enabled(ctx) {
+                    "✅ ON"
+                } else {
+                    "❌ OFF"
+                }),
+            ),
+            ("p1", &ctx.prefix.to_string()),
+            ("p2", &ctx.prefix.to_string()),
+        ],
+    )
 }
 
 pub(crate) fn invalid(prefix: &str) -> String {

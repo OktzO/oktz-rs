@@ -47,15 +47,27 @@ pub(crate) fn render(ctx: &Ctx) -> String {
     txt.push_str("╰━━━━━━━━━━━━━━━━━╯\n\n");
 
     txt.push_str("╭┈┈⬡「 👤 *ᴜsᴇʀ* 」\n");
-    txt.push_str(&ctx.tr_fill("plugins.level.kb06f55c35e", &[("p0", &format!("{}", target.name))]));
-    txt.push_str(&ctx.tr_fill("plugins.level.ka61f80aa74", &[("p0", &format!("{}", crate::common::jid_number(&target.jid)))]));
+    txt.push_str(&ctx.tr_fill(
+        "plugins.level.kb06f55c35e",
+        &[("p0", &target.name.to_string())],
+    ));
+    txt.push_str(&ctx.tr_fill(
+        "plugins.level.ka61f80aa74",
+        &[("p0", crate::common::jid_number(&target.jid))],
+    ));
     txt.push_str("╰┈┈┈┈┈┈┈┈⬡\n\n");
 
     txt.push_str("╭┈┈⬡「 📈 *sᴛᴀᴛs* 」\n");
-    txt.push_str(&ctx.tr_fill("plugins.level.kdec449aef7", &[("p0", &format!("{}", level))]));
+    txt.push_str(&ctx.tr_fill(
+        "plugins.level.kdec449aef7",
+        &[("p0", &format!("{}", level))],
+    ));
     txt.push_str(&format!("┃ {role}\n"));
-    txt.push_str(&ctx.tr_fill("plugins.level.kbc0bcab8b1", &[("p0", &format!("{}", thousands_id(exp as f64)))]));
-    txt.push_str(&*ctx.tr("plugins.level.k80b120f30e"));
+    txt.push_str(&ctx.tr_fill(
+        "plugins.level.kbc0bcab8b1",
+        &[("p0", &thousands_id(exp as f64).to_string())],
+    ));
+    txt.push_str(&ctx.tr("plugins.level.k80b120f30e"));
     txt.push_str(&format!("┃ {progress}\n"));
     txt.push_str(&format!(
         "┃ {} / {}\n",
@@ -64,7 +76,13 @@ pub(crate) fn render(ctx: &Ctx) -> String {
     ));
     txt.push_str("╰┈┈┈┈┈┈┈┈⬡\n\n");
 
-    txt.push_str(&ctx.tr_fill("plugins.level.kf31bb8ebc5", &[("p0", &format!("{}", thousands_id(exp_to_next_level(exp) as f64)))]));
+    txt.push_str(&ctx.tr_fill(
+        "plugins.level.kf31bb8ebc5",
+        &[(
+            "p0",
+            &thousands_id(exp_to_next_level(exp) as f64).to_string(),
+        )],
+    ));
     txt
 }
 

@@ -133,7 +133,7 @@ pub fn audioquran(ctx: Ctx) -> Reply {
                 .get("Error")
                 .and_then(Value::as_str)
                 .unwrap_or("kesalahan");
-            return Reply::text(ctx.tr_fill("plugins.audioquran.k64cf4e3ad0", &[("p0", &format!("{}", error))]));
+            return Reply::text(ctx.tr_fill("plugins.audioquran.k64cf4e3ad0", &[("p0", error)]));
         }
 
         let r = res.get("Result").unwrap();
@@ -153,7 +153,14 @@ pub fn audioquran(ctx: Ctx) -> Reply {
             })
             .unwrap_or("-");
 
-        let caption = ctx.tr_fill("plugins.audioquran.k3c59b0fb43", &[("p0", &format!("{}", reciter_name)), ("p1", &format!("{}", moshaf_name)), ("p2", &format!("{}", surah_id))]);
+        let caption = ctx.tr_fill(
+            "plugins.audioquran.k3c59b0fb43",
+            &[
+                ("p0", reciter_name),
+                ("p1", moshaf_name),
+                ("p2", &format!("{}", surah_id)),
+            ],
+        );
 
         Reply::sequence(vec![
             Reply::text(caption),
@@ -171,13 +178,13 @@ pub fn audioquran(ctx: Ctx) -> Reply {
                 .get("Error")
                 .and_then(Value::as_str)
                 .unwrap_or("kesalahan");
-            return Reply::text(ctx.tr_fill("plugins.audioquran.k64cf4e3ad0", &[("p0", &format!("{}", error))]));
+            return Reply::text(ctx.tr_fill("plugins.audioquran.k64cf4e3ad0", &[("p0", error)]));
         }
 
         let r = res.get("Result").unwrap();
         let message = r.get("message").and_then(Value::as_str).unwrap_or("");
 
-        let mut txt = ctx.tr_fill("plugins.audioquran.k89917699ab", &[("p0", &format!("{}", message))]);
+        let mut txt = ctx.tr_fill("plugins.audioquran.k89917699ab", &[("p0", message)]);
 
         if mode == "reciters" {
             let reciters = r
@@ -228,10 +235,16 @@ pub fn audioquran(ctx: Ctx) -> Reply {
                 let id = rd.get("id").and_then(Value::as_i64).unwrap_or(0);
                 let name = rd.get("name").and_then(Value::as_str).unwrap_or("-");
                 let url = rd.get("url").and_then(Value::as_str).unwrap_or("-");
-                txt.push_str(&ctx.tr_fill("plugins.audioquran.k8ddf29e0e1", &[("p0", &format!("{}", id)), ("p1", &format!("{}", name)), ("p2", &format!("{}", url))]));
+                txt.push_str(&ctx.tr_fill(
+                    "plugins.audioquran.k8ddf29e0e1",
+                    &[("p0", &format!("{}", id)), ("p1", name), ("p2", url)],
+                ));
             }
         } else {
-            return Reply::text(ctx.tr_fill("plugins.audioquran.k5e29759609", &[("p0", &format!("{}", mode))]));
+            return Reply::text(ctx.tr_fill(
+                "plugins.audioquran.k5e29759609",
+                &[("p0", &mode.to_string())],
+            ));
         }
 
         Reply::text(txt)
@@ -389,7 +402,7 @@ fn mp3quran(ctx: &Ctx, input: &Value) -> Result<Value, String> {
             return Ok(serde_json::json!({
                 "Status": false,
                 "Code": 404,
-                "Error": ctx.tr_fill("plugins.audioquran.ka2162c5e31", &[("p0", &format!("{}", reciter_query)), ("p1", &format!("{}", suggestions.join(", ")))])
+                "Error": ctx.tr_fill("plugins.audioquran.ka2162c5e31", &[("p0", &reciter_query.to_string()), ("p1", &suggestions.join(", ").to_string())])
             }));
         }
 
@@ -443,7 +456,7 @@ fn mp3quran(ctx: &Ctx, input: &Value) -> Result<Value, String> {
             "Status": true,
             "Code": 200,
             "Result": {
-                "message": ctx.tr_fill("plugins.audioquran.k0ec8c0e611", &[("p0", &format!("{}", audios.len())), ("p1", &format!("{}", surah_id)), ("p2", &format!("{}", matches.len())), ("p3", &format!("{}", reciter_query))]),
+                "message": ctx.tr_fill("plugins.audioquran.k0ec8c0e611", &[("p0", &format!("{}", audios.len())), ("p1", &format!("{}", surah_id)), ("p2", &format!("{}", matches.len())), ("p3", &reciter_query.to_string())]),
                 "matchCount": matches.len(),
                 "audioCount": audios.len(),
                 "firstAudio": first_audio,
@@ -454,7 +467,7 @@ fn mp3quran(ctx: &Ctx, input: &Value) -> Result<Value, String> {
         Ok(serde_json::json!({
             "Status": false,
             "Code": 400,
-            "Error": ctx.tr_fill("plugins.audioquran.k4472196d43", &[("p0", &format!("{}", mode))])
+            "Error": ctx.tr_fill("plugins.audioquran.k4472196d43", &[("p0", mode)])
         }))
     }
 }

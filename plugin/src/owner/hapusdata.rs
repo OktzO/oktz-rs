@@ -118,7 +118,10 @@ pub fn hapusdata(ctx: Ctx) -> Reply {
 
     if args == "ya" || args == "yes" || args == "confirm" {
         if !pending(&ctx) {
-            return Reply::text(ctx.tr_fill("plugins.hapusdata.k1038aad469", &[("p0", &format!("{}", ctx.prefix))]));
+            return Reply::text(ctx.tr_fill(
+                "plugins.hapusdata.k1038aad469",
+                &[("p0", &ctx.prefix.to_string())],
+            ));
         }
         ctx.session_take(&pending_key(&ctx));
 
@@ -128,7 +131,14 @@ pub fn hapusdata(ctx: Ctx) -> Reply {
 
         let backup = format!("database/backups/pre-reset-{}", crate::common::now_ms());
 
-        return Reply::text(ctx.tr_fill("plugins.hapusdata.kac8a5ac40d", &[("p0", &format!("{}", reset_count)), ("p1", &format!("{}", total)), ("p2", &format!("{}", backup))]))
+        return Reply::text(ctx.tr_fill(
+            "plugins.hapusdata.kac8a5ac40d",
+            &[
+                ("p0", &format!("{}", reset_count)),
+                ("p1", &format!("{}", total)),
+                ("p2", &backup.to_string()),
+            ],
+        ))
         .with_reaction("✅")
         .mutating(mutasi_reset(&ctx));
     }
@@ -145,7 +155,7 @@ pub fn hapusdata(ctx: Ctx) -> Reply {
 
     let mut total_size = 0usize;
     let mut txt = String::from("⚠️ *ᴘᴇʀɪɴɢᴀᴛᴀɴ — ʜᴀᴘᴜs ᴅᴀᴛᴀ*\n\n");
-    txt.push_str(&*ctx.tr("plugins.hapusdata.k992bc0a172"));
+    txt.push_str(&ctx.tr("plugins.hapusdata.k992bc0a172"));
     for (label, value) in &tabel {
         let size = ukuran_byte(value);
         total_size += size;
@@ -155,15 +165,24 @@ pub fn hapusdata(ctx: Ctx) -> Reply {
             size as f64 / 1024.0
         ));
     }
-    txt.push_str(&ctx.tr_fill("plugins.hapusdata.k262de0209b", &[("p0", &format!("{:.1}", total_size as f64 / 1024.0))]));
-    txt.push_str(&*ctx.tr("plugins.hapusdata.k043695d531"));
-    txt.push_str(&ctx.tr_fill("plugins.hapusdata.k7a46735329", &[("p0", &format!("{}", ctx.prefix))]));
+    txt.push_str(&ctx.tr_fill(
+        "plugins.hapusdata.k262de0209b",
+        &[("p0", &format!("{:.1}", total_size as f64 / 1024.0))],
+    ));
+    txt.push_str(&ctx.tr("plugins.hapusdata.k043695d531"));
+    txt.push_str(&ctx.tr_fill(
+        "plugins.hapusdata.k7a46735329",
+        &[("p0", &ctx.prefix.to_string())],
+    ));
 
     Reply::interactive(txt)
         .with_buttons(vec![
             InteractiveButton::quick_reply(
                 "✅ Ya, Hapus Semua",
-                ctx.tr_fill("plugins.hapusdata.kf2386fd6c8", &[("p0", &format!("{}", ctx.prefix))]),
+                ctx.tr_fill(
+                    "plugins.hapusdata.kf2386fd6c8",
+                    &[("p0", &ctx.prefix.to_string())],
+                ),
             ),
             InteractiveButton::quick_reply("❌ Batalkan", format!("{}menu", ctx.prefix)),
         ])

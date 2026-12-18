@@ -38,7 +38,17 @@ pub(crate) fn format_delay(ms: i64) -> String {
 }
 
 fn help(ctx: &Ctx, current: i64) -> String {
-    ctx.tr_fill("plugins.bcpcjeda.kbeee18de7a", &[("p0", &format!("{}", format_delay(current))), ("p1", &format!("{}", current)), ("p2", &format!("{}", ctx.prefix)), ("p3", &format!("{}", ctx.prefix)), ("p4", &format!("{}", ctx.prefix)), ("p5", &format!("{}", ctx.prefix))])
+    ctx.tr_fill(
+        "plugins.bcpcjeda.kbeee18de7a",
+        &[
+            ("p0", &format_delay(current).to_string()),
+            ("p1", &format!("{}", current)),
+            ("p2", &ctx.prefix.to_string()),
+            ("p3", &ctx.prefix.to_string()),
+            ("p4", &ctx.prefix.to_string()),
+            ("p5", &ctx.prefix.to_string()),
+        ],
+    )
 }
 
 pub(crate) const BAD_FORMAT: &str = "❌ Format salah. Contoh: `5s`, `2m`, `1h`, `1d`";
@@ -80,7 +90,13 @@ pub fn bcpcjeda(ctx: Ctx) -> Reply {
         _ => return Reply::text(BAD_FORMAT),
     };
 
-    Reply::text(ctx.tr_fill("plugins.bcpcjeda.k09e6a42bc3", &[("p0", &format!("{}", format_delay(current))), ("p1", &format!("{}", format_delay(ms)))]))
+    Reply::text(ctx.tr_fill(
+        "plugins.bcpcjeda.k09e6a42bc3",
+        &[
+            ("p0", &format_delay(current).to_string()),
+            ("p1", &format_delay(ms).to_string()),
+        ],
+    ))
     .with_mutation(Mutation::SetSetting {
         key: "jedaBcpc".into(),
         value: serde_json::json!(ms),

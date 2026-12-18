@@ -1,5 +1,5 @@
 /// (nama, isi berkas) — `dataFile` tiap game.
-const BANKS: &[(&'static str, &'static str)] = &[
+const BANKS: &[(&str, &str)] = &[
     ("tebakkata", include_str!("../../../data/tebakkata.json")),
     ("tebaknegara", include_str!("../../../data/tebaknegara.json")),
     ("asahotak", include_str!("../../../data/asahotak.json")),

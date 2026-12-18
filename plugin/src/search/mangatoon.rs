@@ -180,7 +180,7 @@ pub fn mangatoon(ctx: Ctx) -> Reply {
 
     let items = flat_items(data);
     if items.is_empty() {
-        return Reply::text(ctx.tr_fill("plugins.mangatoon.kd6b548a9f2", &[("p0", &format!("{}", query))]))
+        return Reply::text(ctx.tr_fill("plugins.mangatoon.kd6b548a9f2", &[("p0", query)]))
             .with_reaction("❌");
     }
 

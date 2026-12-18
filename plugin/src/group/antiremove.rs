@@ -33,11 +33,17 @@ pub fn antiremove(ctx: Ctx) -> Reply {
             .group_field("antiremove")
             .and_then(Value::as_str)
             .unwrap_or("off");
-        return Reply::text(ctx.tr_fill("plugins.antiremove.kb5543b741d", &[("p0", &format!("{}", if status == "on" {
-                "✅ Aktif"
-            } else {
-                "❌ Nonaktif"
-            }))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.antiremove.kb5543b741d",
+            &[(
+                "p0",
+                (if status == "on" {
+                    "✅ Aktif"
+                } else {
+                    "❌ Nonaktif"
+                }),
+            )],
+        ));
     }
 
     // `db.setGroup(m.chat, {...group, antiremove })` di versi awal menyalin grup

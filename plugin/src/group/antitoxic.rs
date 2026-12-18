@@ -33,7 +33,15 @@ fn status(ctx: &Ctx) -> String {
         .filter(|s| !s.is_empty())
         .unwrap_or("kick");
 
-    ctx.tr_fill("plugins.antitoxic.k26dbe6a362", &[("p0", &format!("{}", if on { "✅ ON" } else { "❌ OFF" })), ("p1", &format!("{}", count)), ("p2", &format!("{}", max_warn)), ("p3", &format!("{}", method))])
+    ctx.tr_fill(
+        "plugins.antitoxic.k26dbe6a362",
+        &[
+            ("p0", (if on { "✅ ON" } else { "❌ OFF" })),
+            ("p1", &format!("{}", count)),
+            ("p2", &format!("{}", max_warn)),
+            ("p3", method),
+        ],
+    )
 }
 
 fn write(ctx: &Ctx, data: serde_json::Value, text: &str) -> Reply {
@@ -79,7 +87,10 @@ pub fn antitoxic(ctx: Ctx) -> Reply {
             write(
                 &ctx,
                 serde_json::json!({ "toxicMaxWarn": count }),
-                &ctx.tr_fill("plugins.antitoxic.k56dcbc0fa9", &[("p0", &format!("{}", count))]),
+                &ctx.tr_fill(
+                    "plugins.antitoxic.k56dcbc0fa9",
+                    &[("p0", &format!("{}", count))],
+                ),
             )
             .with_reaction("✅")
         }
@@ -92,7 +103,10 @@ pub fn antitoxic(ctx: Ctx) -> Reply {
             write(
                 &ctx,
                 serde_json::json!({ "toxicMethod": &method }),
-                &ctx.tr_fill("plugins.antitoxic.k44bc850af1", &[("p0", &format!("{}", method))]),
+                &ctx.tr_fill(
+                    "plugins.antitoxic.k44bc850af1",
+                    &[("p0", &method.to_string())],
+                ),
             )
             .with_reaction("✅")
         }

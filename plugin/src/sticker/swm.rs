@@ -45,7 +45,7 @@ pub(crate) fn is_webp(bytes: &[u8]) -> bool {
 /// Cek signature video: byte 0..3 `000000` (hex)
 /// `ftyp` di byte 4..8.
 pub(crate) fn is_video(bytes: &[u8]) -> bool {
-    bytes.len() >= 8 && (&bytes[0..3] == [0u8; 3] || &bytes[4..8] == b"ftyp")
+    bytes.len() >= 8 && (bytes[0..3] == [0u8; 3] || &bytes[4..8] == b"ftyp")
 }
 
 /// Tempel EXIF ke WebP, konversi gambar/video non-WebP
@@ -90,7 +90,7 @@ pub fn swm(ctx: Ctx) -> Reply {
         } else {
             label
         };
-        return Reply::text(ctx.tr_fill("plugins.swm.kd38c80f335", &[("p0", &format!("{}", label))]));
+        return Reply::text(ctx.tr_fill("plugins.swm.kd38c80f335", &[("p0", &label.to_string())]));
     }
 
     let input = ctx.text.trim();

@@ -18,7 +18,7 @@
   "plugins.anticustom.k7fbea56a91": "⚠️ There are no AntiCustom sessions running.",
   "plugins.anticustom.k03d47979db": "⚠️ You still have unfinished AntiCustom sessions.\n\n> Reply to bot's last question to continue\n> Or cancel with `{p0}anticustom cancel`",
   "plugins.antidocument.k1598f094b6": "📄 *AntiDocument*\n\n> Status: *{p0}*\n\n> `.antidocument on/off`",
-  "plugins.antijudol.k444344bb56": "? similar.\n\n> `{p2}antijudol on`\n> `{p3}antijudol off`\n> `{p4}antijudol metode kick`\n> `{p5}antijudol metode remove`",
+  "plugins.antijudol.k444344bb56": "🎰 *ᴀɴᴛɪᴊᴜᴅᴏʟ*\n\n> Status: *{p0}*\n> Mode: *{p1}*\n\n> Detects gambling content such as gambling, slots, gacor, maxwin, lottery, member bonuses, alternative links, and similar patterns.\n\n> `{p2}antijudol on`\n> `{p3}antijudol off`\n> `{p4}antijudol metode kick`\n> `{p5}antijudol metode remove`",
   "plugins.antilinkall.kbc34eb8d7f": "{p0}\n> Example: *{p1}antilinkall kick method*",
   "plugins.antilinkgc.kaae8709d8b": "❌ Invalid method! Use: `kick` or `remove`\n\n> Example: `{p0}antilinkgc metode kick`",
   "plugins.antilinkgc.k3550a52adb": "🔗 *ᴀɴᴛɪʟɪɴᴋ ᴡᴀ*\n\n╭┈┈⬡「 📋 *sᴛᴀᴛᴜs* 」\n┃ ◦ Status: *{p0}*\n┃ ◦ Mode: *{p1}*\n╰┈┈⬡\n\n*ᴅᴇᴛᴇᴋsɪ:*\n> • chat.whatsapp.com (group)\n> • wa.me (contact)\n> • whatsapp.com/channel (channel)\n\n*ᴄᴀʀᴀ ᴘᴀᴋᴀɪ:*\n> `{p2}antilinkgc on` - Enable\n> `{p3}antilinkgc off` - Disable\n> `{p4}antilinkgc metode kick` - Kick user mode\n> `{p5}antilinkgc metode remove` - Delete message mode",

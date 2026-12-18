@@ -566,7 +566,10 @@ pub fn cjstoesm(ctx: Ctx) -> Reply {
         });
 
     let Some(code) = code else {
-        return Reply::text(ctx.tr_fill("plugins.cjstoesm.keb6ac37c0c", &[("p0", &format!("{}", ctx.prefix))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.cjstoesm.keb6ac37c0c",
+            &[("p0", &ctx.prefix.to_string())],
+        ));
     };
 
     Reply::text(convert_cjs_to_esm(code))

@@ -50,7 +50,13 @@ pub fn fishing(ctx: Ctx) -> Reply {
     // `user.rpg.stamina || 100` — `||`, bukan `??`, jadi nol jadi 100.
     let stamina = or_default(rpg_int(&rpg, "stamina"), 100);
     if stamina < STAMINA_COST {
-        return Reply::text(ctx.tr_fill("plugins.fishing.k920bfaf22b", &[("p0", &format!("{}", STAMINA_COST)), ("p1", &format!("{}", stamina))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.fishing.k920bfaf22b",
+            &[
+                ("p0", &format!("{}", STAMINA_COST)),
+                ("p1", &format!("{}", stamina)),
+            ],
+        ));
     }
     rpg.insert("stamina".into(), serde_json::json!(stamina - STAMINA_COST));
 
@@ -62,9 +68,15 @@ pub fn fishing(ctx: Ctx) -> Reply {
     let new_exp = apply_exp(&mut rpg, old_exp, exp_reward);
 
     let catch_line = if item == "trash" {
-        ctx.tr_fill("plugins.fishing.k2c898c9f4e", &[("p0", &format!("{}", name)), ("p1", &format!("{}", exp_reward))])
+        ctx.tr_fill(
+            "plugins.fishing.k2c898c9f4e",
+            &[("p0", name), ("p1", &format!("{}", exp_reward))],
+        )
     } else {
-        ctx.tr_fill("plugins.fishing.kbbb5c4440d", &[("p0", &format!("{}", name)), ("p1", &format!("{}", exp_reward))])
+        ctx.tr_fill(
+            "plugins.fishing.kbbb5c4440d",
+            &[("p0", name), ("p1", &format!("{}", exp_reward))],
+        )
     };
 
     Reply::sequence_text([
@@ -72,7 +84,13 @@ pub fn fishing(ctx: Ctx) -> Reply {
         "Melempar kail ke air yang tenang... 🌊🎣\n\
          Sssttt, jangan berisik biar ikannya makan umpan! 🤫👀"
             .to_string(),
-        ctx.tr_fill("plugins.fishing.k666d3cffd3", &[("p0", &format!("{}", catch_line)), ("p1", &format!("{}", STAMINA_COST))]),
+        ctx.tr_fill(
+            "plugins.fishing.k666d3cffd3",
+            &[
+                ("p0", &catch_line.to_string()),
+                ("p1", &format!("{}", STAMINA_COST)),
+            ],
+        ),
     ])
     .with_mutation(Mutation::SetUser {
         jid: ctx.sender.clone(),

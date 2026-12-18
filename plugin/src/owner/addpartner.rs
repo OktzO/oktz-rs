@@ -160,7 +160,10 @@ pub fn addpartner(ctx: Ctx) -> Reply {
                 return Reply::text(NOT_PARTNER);
             }
             Reply::Text {
-                text: ctx.tr_fill("plugins.addpartner.k2fb57a5862", &[("p0", &format!("{}", number))]),
+                text: ctx.tr_fill(
+                    "plugins.addpartner.k2fb57a5862",
+                    &[("p0", &number.to_string())],
+                ),
                 mentions: vec![target],
             }
             .mutating(vec![
@@ -208,11 +211,22 @@ pub fn addpartner(ctx: Ctx) -> Reply {
             }));
 
             Reply::Text {
-                text: ctx.tr_fill("plugins.addpartner.kaad6db5c55", &[("p0", &format!("{}", if renewed {
-                        "memperpanjang"
-                    } else {
-                        "menambahkan"
-                    })), ("p1", &format!("{}", number)), ("p2", &format!("{}", days)), ("p3", &format!("{}", expired_label))]),
+                text: ctx.tr_fill(
+                    "plugins.addpartner.kaad6db5c55",
+                    &[
+                        (
+                            "p0",
+                            (if renewed {
+                                "memperpanjang"
+                            } else {
+                                "menambahkan"
+                            }),
+                        ),
+                        ("p1", &number.to_string()),
+                        ("p2", &format!("{}", days)),
+                        ("p3", &expired_label.to_string()),
+                    ],
+                ),
                 mentions: vec![target],
             }
             .with_mutation(Mutation::SetSetting {

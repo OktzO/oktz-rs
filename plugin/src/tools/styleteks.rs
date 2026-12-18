@@ -921,12 +921,18 @@ pub fn styleteks(ctx: Ctx) -> Reply {
     let teks_asli = isi.trim();
 
     if teks_asli.is_empty() {
-        return Reply::text(ctx.tr_fill("plugins.styleteks.kad30eb2a7c", &[("p0", &format!("{}", ctx.prefix))]))
+        return Reply::text(ctx.tr_fill(
+            "plugins.styleteks.kad30eb2a7c",
+            &[("p0", &ctx.prefix.to_string())],
+        ))
         .with_reaction("❌");
     }
 
     let Some(hasil) = cari_gaya(&font_terpilih, teks_asli) else {
-        return Reply::text(ctx.tr_fill("plugins.styleteks.k0196fc4b56", &[("p0", &format!("{}", font.trim())), ("p1", &format!("{}", ctx.prefix))]))
+        return Reply::text(ctx.tr_fill(
+            "plugins.styleteks.k0196fc4b56",
+            &[("p0", font.trim()), ("p1", &ctx.prefix.to_string())],
+        ))
         .with_reaction("❌");
     };
 

@@ -80,7 +80,9 @@ pub fn use_item(ctx: Ctx) -> Reply {
         .and_then(Value::as_i64)
         .unwrap_or(0);
     if count <= 0 {
-        return Reply::text(ctx.tr_fill("plugins.use.k379a59be02", &[("p0", &format!("{}", item_key))]));
+        return Reply::text(
+            ctx.tr_fill("plugins.use.k379a59be02", &[("p0", &item_key.to_string())]),
+        );
     }
 
     let mut rpg = rpg_map(&ctx);
@@ -99,7 +101,13 @@ pub fn use_item(ctx: Ctx) -> Reply {
             }
             s.health = (s.health + 50).min(s.max_health);
             consume(&mut inv, &item_key);
-            ctx.tr_fill("plugins.use.k7ba9977d94", &[("p0", &format!("{}", s.health)), ("p1", &format!("{}", s.max_health))])
+            ctx.tr_fill(
+                "plugins.use.k7ba9977d94",
+                &[
+                    ("p0", &format!("{}", s.health)),
+                    ("p1", &format!("{}", s.max_health)),
+                ],
+            )
         }
         "mpotion" => {
             if s.mana >= s.max_mana {
@@ -107,7 +115,13 @@ pub fn use_item(ctx: Ctx) -> Reply {
             }
             s.mana = (s.mana + 50).min(s.max_mana);
             consume(&mut inv, &item_key);
-            ctx.tr_fill("plugins.use.k7c2c05b552", &[("p0", &format!("{}", s.mana)), ("p1", &format!("{}", s.max_mana))])
+            ctx.tr_fill(
+                "plugins.use.k7c2c05b552",
+                &[
+                    ("p0", &format!("{}", s.mana)),
+                    ("p1", &format!("{}", s.max_mana)),
+                ],
+            )
         }
         "stamina" => {
             if s.stamina >= s.max_stamina {
@@ -115,7 +129,13 @@ pub fn use_item(ctx: Ctx) -> Reply {
             }
             s.stamina = (s.stamina + 20).min(s.max_stamina);
             consume(&mut inv, &item_key);
-            ctx.tr_fill("plugins.use.k33818dcd37", &[("p0", &format!("{}", s.stamina)), ("p1", &format!("{}", s.max_stamina))])
+            ctx.tr_fill(
+                "plugins.use.k33818dcd37",
+                &[
+                    ("p0", &format!("{}", s.stamina)),
+                    ("p1", &format!("{}", s.max_stamina)),
+                ],
+            )
         }
         "herb" => {
             if s.health >= s.max_health {
@@ -123,12 +143,21 @@ pub fn use_item(ctx: Ctx) -> Reply {
             }
             s.health = (s.health + 20).min(s.max_health);
             consume(&mut inv, &item_key);
-            ctx.tr_fill("plugins.use.k9859bdd669", &[("p0", &format!("{}", s.health)), ("p1", &format!("{}", s.max_health))])
+            ctx.tr_fill(
+                "plugins.use.k9859bdd669",
+                &[
+                    ("p0", &format!("{}", s.health)),
+                    ("p1", &format!("{}", s.max_health)),
+                ],
+            )
         }
         "leather" => {
             s.attack = Some(or_default(s.attack, 10) + 3);
             consume(&mut inv, &item_key);
-            ctx.tr_fill("plugins.use.k412ee4b7e7", &[("p0", &format!("{}", s.attack.unwrap()))])
+            ctx.tr_fill(
+                "plugins.use.k412ee4b7e7",
+                &[("p0", &format!("{}", s.attack.unwrap()))],
+            )
         }
         "mysterybox" => {
             consume(&mut inv, &item_key);
@@ -137,12 +166,18 @@ pub fn use_item(ctx: Ctx) -> Reply {
                 0 => {
                     let amount = roll_excl(1000, 50000);
                     koin_gain = amount;
-                    ctx.tr_fill("plugins.use.k3de072da94", &[("p0", &format!("{}", thousands_id(amount as f64)))])
+                    ctx.tr_fill(
+                        "plugins.use.k3de072da94",
+                        &[("p0", &thousands_id(amount as f64).to_string())],
+                    )
                 }
                 1 => {
                     let amount = roll_excl(500, 5000);
                     exp_gain = amount;
-                    ctx.tr_fill("plugins.use.k34f616fa4e", &[("p0", &format!("{}", thousands_id(amount as f64)))])
+                    ctx.tr_fill(
+                        "plugins.use.k34f616fa4e",
+                        &[("p0", &thousands_id(amount as f64).to_string())],
+                    )
                 }
                 2 => {
                     let qty = crate::rpg::jualan::roll_incl(1, 3);
@@ -164,7 +199,13 @@ pub fn use_item(ctx: Ctx) -> Reply {
             }
             s.health = (s.health + 40).min(s.max_health);
             consume(&mut inv, &item_key);
-            ctx.tr_fill("plugins.use.k201651998f", &[("p0", &format!("{}", s.health)), ("p1", &format!("{}", s.max_health))])
+            ctx.tr_fill(
+                "plugins.use.k201651998f",
+                &[
+                    ("p0", &format!("{}", s.health)),
+                    ("p1", &format!("{}", s.max_health)),
+                ],
+            )
         }
         "chakra" => {
             if s.stamina >= s.max_stamina {
@@ -172,23 +213,41 @@ pub fn use_item(ctx: Ctx) -> Reply {
             }
             s.stamina = (s.stamina + 30).min(s.max_stamina);
             consume(&mut inv, &item_key);
-            ctx.tr_fill("plugins.use.ka688f89626", &[("p0", &format!("{}", s.stamina)), ("p1", &format!("{}", s.max_stamina))])
+            ctx.tr_fill(
+                "plugins.use.ka688f89626",
+                &[
+                    ("p0", &format!("{}", s.stamina)),
+                    ("p1", &format!("{}", s.max_stamina)),
+                ],
+            )
         }
         "kunai" | "shuriken" => {
             s.attack = Some(or_default(s.attack, 10) + 2);
             consume(&mut inv, &item_key);
-            ctx.tr_fill("plugins.use.k42ce30e9ea", &[("p0", &format!("{}", item_key.to_uppercase())), ("p1", &format!("{}", s.attack.unwrap()))])
+            ctx.tr_fill(
+                "plugins.use.k42ce30e9ea",
+                &[
+                    ("p0", &item_key.to_uppercase().to_string()),
+                    ("p1", &format!("{}", s.attack.unwrap())),
+                ],
+            )
         }
         "scroll" => {
             consume(&mut inv, &item_key);
             if crate::common::random_index(2) == 0 {
                 let amount = roll_excl(2000, 10000);
                 koin_gain = amount;
-                ctx.tr_fill("plugins.use.k80141b7111", &[("p0", &format!("{}", thousands_id(amount as f64)))])
+                ctx.tr_fill(
+                    "plugins.use.k80141b7111",
+                    &[("p0", &thousands_id(amount as f64).to_string())],
+                )
             } else {
                 let amount = roll_excl(1000, 8000);
                 exp_gain = amount;
-                ctx.tr_fill("plugins.use.k106ea1a960", &[("p0", &format!("{}", thousands_id(amount as f64)))])
+                ctx.tr_fill(
+                    "plugins.use.k106ea1a960",
+                    &[("p0", &thousands_id(amount as f64).to_string())],
+                )
             }
         }
         "common" | "uncommon" | "mythic" | "legendary" => {
@@ -199,10 +258,19 @@ pub fn use_item(ctx: Ctx) -> Reply {
             let exp = roll_excl(100, if legendary { 5100 } else { 600 });
             koin_gain = money;
             exp_gain = exp;
-            ctx.tr_fill("plugins.use.k791f10bf58", &[("p0", &format!("{}", item_key)), ("p1", &format!("{}", thousands_id(money as f64))), ("p2", &format!("{}", exp))])
+            ctx.tr_fill(
+                "plugins.use.k791f10bf58",
+                &[
+                    ("p0", &item_key.to_string()),
+                    ("p1", &thousands_id(money as f64).to_string()),
+                    ("p2", &format!("{}", exp)),
+                ],
+            )
         }
         _ => {
-            return Reply::text(ctx.tr_fill("plugins.use.k815d247bbc", &[("p0", &format!("{}", item_key))]));
+            return Reply::text(
+                ctx.tr_fill("plugins.use.k815d247bbc", &[("p0", &item_key.to_string())]),
+            );
         }
     };
 

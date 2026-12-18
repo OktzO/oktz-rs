@@ -77,9 +77,12 @@ pub fn clanleave(ctx: Ctx) -> Reply {
     }
     all.insert(clan_id, updated);
 
-    Reply::text(ctx.tr_fill("plugins.clanleave.k9012cf87f8", &[("p0", &format!("{}", name))]))
-        .with_mutation(save_clans(all))
-        .with_mutation(clear)
+    Reply::text(ctx.tr_fill(
+        "plugins.clanleave.k9012cf87f8",
+        &[("p0", &name.to_string())],
+    ))
+    .with_mutation(save_clans(all))
+    .with_mutation(clear)
 }
 
 #[cfg(test)]

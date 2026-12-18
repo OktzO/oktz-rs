@@ -18,8 +18,14 @@ pub(crate) fn render_list(ctx: &Ctx, list: &[serde_json::Value]) -> String {
     for (i, l) in list.iter().enumerate() {
         txt.push_str(&format!("> {}. `{}`\n", i + 1, l.as_str().unwrap_or("")));
     }
-    txt.push_str(&ctx.tr_fill("plugins.delantilink.k9a55a311e1", &[("p0", &format!("{}", list.len()))]));
-    txt.push_str(&ctx.tr_fill("plugins.delantilink.kb8781ea96e", &[("p0", &format!("{}", ctx.prefix))]));
+    txt.push_str(&ctx.tr_fill(
+        "plugins.delantilink.k9a55a311e1",
+        &[("p0", &format!("{}", list.len()))],
+    ));
+    txt.push_str(&ctx.tr_fill(
+        "plugins.delantilink.kb8781ea96e",
+        &[("p0", &ctx.prefix.to_string())],
+    ));
     txt
 }
 

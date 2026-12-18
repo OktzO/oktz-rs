@@ -143,7 +143,10 @@ pub fn addseller(ctx: Ctx) -> Reply {
     let Some(target) = target_user else {
         let cmd = ctx.command.as_str();
         let prefix = ctx.prefix.as_str();
-        return Reply::text(ctx.tr_fill("plugins.addseller.k6623ad9df1", &[("p0", &format!("{}", prefix)), ("p1", &format!("{}", cmd)), ("p2", &format!("{}", prefix)), ("p3", &format!("{}", cmd))]));
+        return Reply::text(ctx.tr_fill(
+            "plugins.addseller.k6623ad9df1",
+            &[("p0", prefix), ("p1", cmd), ("p2", prefix), ("p3", cmd)],
+        ));
     };
 
     if is_add {
@@ -177,7 +180,7 @@ fn cmd_list(data: &Value) -> Reply {
 /// `isAdd`.
 fn cmd_add(ctx: &Ctx, data: &Value, target: &str) -> Reply {
     if sudah_seller(data, target) {
-        return Reply::text(ctx.tr_fill("plugins.addseller.kb7db76dfac", &[("p0", &format!("{}", target))]));
+        return Reply::text(ctx.tr_fill("plugins.addseller.kb7db76dfac", &[("p0", target)]));
     }
 
     let mut data = data.clone();
@@ -209,13 +212,20 @@ fn cmd_add(ctx: &Ctx, data: &Value, target: &str) -> Reply {
         return Reply::text(ctx.tr("plugins.addseller.kc79b135d66").to_string());
     }
 
-    balas_dengan_reaksi(ctx.tr_fill("plugins.addseller.kc649c061ce", &[("p0", &format!("{}", target)), ("p1", &format!("{}", sellers.len())), ("p2", &format!("{}", role_changed))]))
+    balas_dengan_reaksi(ctx.tr_fill(
+        "plugins.addseller.kc649c061ce",
+        &[
+            ("p0", target),
+            ("p1", &format!("{}", sellers.len())),
+            ("p2", &role_changed.to_string()),
+        ],
+    ))
 }
 
 /// `isDel`.
 fn cmd_del(ctx: &Ctx, data: &Value, target: &str) -> Reply {
     if !sudah_seller(data, target) {
-        return Reply::text(ctx.tr_fill("plugins.addseller.kd57a880c3a", &[("p0", &format!("{}", target))]));
+        return Reply::text(ctx.tr_fill("plugins.addseller.kd57a880c3a", &[("p0", target)]));
     }
 
     let mut data = data.clone();
@@ -234,7 +244,10 @@ fn cmd_del(ctx: &Ctx, data: &Value, target: &str) -> Reply {
         return Reply::text(ctx.tr("plugins.addseller.kc79b135d66").to_string());
     }
 
-    balas_dengan_reaksi(ctx.tr_fill("plugins.addseller.kd9cba0ad5f", &[("p0", &format!("{}", target)), ("p1", &format!("{}", sisa.len()))]))
+    balas_dengan_reaksi(ctx.tr_fill(
+        "plugins.addseller.kd9cba0ad5f",
+        &[("p0", target), ("p1", &format!("{}", sisa.len()))],
+    ))
 }
 
 #[cfg(test)]

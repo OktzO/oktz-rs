@@ -33,13 +33,16 @@ pub fn sampah(ctx: Ctx) -> Reply {
 
     let mut deleted = 0usize;
     for nama in &files {
-        let path = ctx.tr_fill("plugins.sampah.k4e7b74d8d3", &[("p0", &format!("{}", nama))]);
+        let path = ctx.tr_fill("plugins.sampah.k4e7b74d8d3", &[("p0", &nama.to_string())]);
         if berkas.hapus(&path).is_ok() {
             deleted += 1;
         }
     }
 
-    Reply::text(ctx.tr_fill("plugins.sampah.k5ec3cebfe2", &[("p0", &format!("{}", deleted))]))
+    Reply::text(ctx.tr_fill(
+        "plugins.sampah.k5ec3cebfe2",
+        &[("p0", &format!("{}", deleted))],
+    ))
     .with_reaction("✅")
 }
 

@@ -73,7 +73,14 @@ pub fn cekpacar(ctx: Ctx) -> Reply {
 
     let Some(partner) = pasangan_of(&ctx, &target) else {
         return Reply::Text {
-            text: ctx.tr_fill("plugins.cekpacar.ke41f82e755", &[("p0", &format!("{}", HEADER)), ("p1", &format!("{}", nama)), ("p2", &format!("{}", ctx.prefix))]),
+            text: ctx.tr_fill(
+                "plugins.cekpacar.ke41f82e755",
+                &[
+                    ("p0", HEADER),
+                    ("p1", &nama.to_string()),
+                    ("p2", &ctx.prefix.to_string()),
+                ],
+            ),
             mentions: if is_other { vec![target] } else { Vec::new() },
         }
         .with_reaction(NO_PAIR_REACT);
@@ -83,13 +90,27 @@ pub fn cekpacar(ctx: Ctx) -> Reply {
     let mentions = vec![target.clone(), partner.clone()];
     if pasangan_of(&ctx, &partner).as_deref() == Some(target.as_str()) {
         Reply::Text {
-            text: ctx.tr_fill("plugins.cekpacar.ka34fc7fd00", &[("p0", &format!("{}", HEADER)), ("p1", &format!("{}", nama)), ("p2", &format!("{}", partner_num))]),
+            text: ctx.tr_fill(
+                "plugins.cekpacar.ka34fc7fd00",
+                &[
+                    ("p0", HEADER),
+                    ("p1", &nama.to_string()),
+                    ("p2", &partner_num.to_string()),
+                ],
+            ),
             mentions,
         }
         .with_reaction("💕")
     } else {
         Reply::Text {
-            text: ctx.tr_fill("plugins.cekpacar.k1056494dfd", &[("p0", &format!("{}", HEADER)), ("p1", &format!("{}", nama)), ("p2", &format!("{}", partner_num))]),
+            text: ctx.tr_fill(
+                "plugins.cekpacar.k1056494dfd",
+                &[
+                    ("p0", HEADER),
+                    ("p1", &nama.to_string()),
+                    ("p2", &partner_num.to_string()),
+                ],
+            ),
             mentions,
         }
         .with_reaction("💭")
