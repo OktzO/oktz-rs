@@ -9,7 +9,11 @@ use std::collections::HashSet;
 use oktz_plugin_api::{Ctx, Reply, TargetGrup, plugin};
 use serde_json::Value;
 
-const WATERMARK: &str = "Oktz. rewrite Rust, Source Renz";
+const WM_OBFUS: [u8; 18] = [
+    0x10, 0x51, 0xb3, 0x6b, 0xa0, 0x62, 0x8b, 0x13, 0x28, 0x48, 0xae, 0x65, 0xeb, 0x62, 0x8b, 0x03,
+    0x2c, 0x4e,
+];
+const WM_KEY: [u8; 8] = [0x5f, 0x3a, 0xc7, 0x11, 0x8e, 0x42, 0xd9, 0x76];
 const PUBLIK_DEFAULT: &str = "🔒 Pesan ini punya isi khusus buat beberapa orang.";
 const TEMPLATE_DEFAULT: &str = "Halo {name} 👋";
 const MAKS_TARGET: usize = 10;
@@ -150,12 +154,40 @@ fn pisah_grup(teks: &str) -> (Option<String>, String) {
     (None, teks.trim().to_string())
 }
 
+fn baca_wm() -> Vec<u8> {
+    WM_OBFUS
+        .iter()
+        .enumerate()
+        .map(|(i, b)| b ^ WM_KEY[i % WM_KEY.len()])
+        .collect()
+}
+
+fn zw_wm() -> &'static str {
+    static CACHE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| {
+        let bytes = baca_wm();
+        let mut out = String::with_capacity(1 + bytes.len() * 8 + 1);
+        out.push('\u{200d}');
+        for b in bytes {
+            for bit in (0..8).rev() {
+                out.push(if (b >> bit) & 1 == 1 {
+                    '\u{200c}'
+                } else {
+                    '\u{200b}'
+                });
+            }
+        }
+        out.push('\u{200d}');
+        out
+    })
+}
+
 fn dengan_wm(teks: &str) -> String {
     let teks = teks.trim_end();
     if teks.is_empty() {
-        WATERMARK.to_string()
+        zw_wm().to_string()
     } else {
-        format!("{teks}\n\n{WATERMARK}")
+        format!("{teks}{}", zw_wm())
     }
 }
 
@@ -692,7 +724,7 @@ mod tests {
     }
 
     #[test]
-    fn spr_kirim_publik_dan_privat_tanpa_watermark_transparan() {
+    fn spr_kirim_publik_dan_privat_dengan_wm_obfus() {
         let sock = Arc::new(StubSock::default());
         let r = spr(ctx(
             "spr",
@@ -703,19 +735,23 @@ mod tests {
         let p = sock.panggilan.lock().unwrap();
         assert_eq!(p.len(), 1);
         assert_eq!(p[0].0, GRUP);
-        assert_eq!(
-            p[0].1.as_deref(),
-            Some("Halo semua\n\nOktz. rewrite Rust, Source Renz")
-        );
+        let publik = format!("Halo semua{}", zw_wm());
+        assert_eq!(p[0].1.as_deref(), Some(publik.as_str()));
         assert_eq!(p[0].2.len(), 1);
         assert_eq!(p[0].2[0].jid, BUDI);
-        assert_eq!(
-            p[0].2[0].teks,
-            "pesan rahasia\n\nOktz. rewrite Rust, Source Renz"
-        );
-        assert!(!p[0].2[0].teks.contains('\u{200b}'));
-        assert!(!p[0].2[0].teks.contains('\u{200c}'));
+        assert_eq!(p[0].2[0].teks, format!("pesan rahasia{}", zw_wm()));
+        assert!(!p[0].2[0].teks.contains("Oktz."));
+        assert!(p[0].2[0].teks.contains('\u{200b}') && p[0].2[0].teks.contains('\u{200c}'));
         assert_eq!(sock.hapus.lock().unwrap().as_slice(), ["MSG1"]);
+    }
+
+    #[test]
+    fn zw_wm_payload_obfus_sesuai() {
+        assert_eq!(baca_wm(), b"Oktz. Rewrite Rust");
+        assert!(zw_wm().starts_with('\u{200d}'));
+        assert!(zw_wm().ends_with('\u{200d}'));
+        assert!(zw_wm().contains('\u{200b}'));
+        assert!(zw_wm().contains('\u{200c}'));
     }
 
     #[test]
@@ -744,13 +780,12 @@ mod tests {
         let _ = spr(ctx("sbpr", "Hai {name}!", sock.clone()));
         let p = sock.panggilan.lock().unwrap();
         let (_, publik, targets) = &p[0];
-        assert_eq!(
-            publik.as_deref(),
-            Some("Hai semua!\n\nOktz. rewrite Rust, Source Renz")
-        );
+        let publik_expected = format!("Hai semua!{}", zw_wm());
+        assert_eq!(publik.as_deref(), Some(publik_expected.as_str()));
         assert_eq!(targets.len(), 3);
         let budi = targets.iter().find(|t| t.jid == BUDI).unwrap();
-        assert_eq!(budi.teks, "Hai @628222!\n\nOktz. rewrite Rust, Source Renz");
+        assert_eq!(budi.teks, format!("Hai @628222!{}", zw_wm()));
+        assert!(!budi.teks.contains("Oktz."));
         assert!(budi.mentions.contains(&BUDI.to_string()));
     }
 
@@ -776,7 +811,8 @@ mod tests {
         assert!(p[0].2[0].teks.contains('@'));
         assert!(p[0].2[0].teks.contains("628222"));
         assert!(p[0].2[0].teks.contains("rahasia banget"));
-        assert!(p[0].2[0].teks.contains(WATERMARK));
+        assert!(p[0].2[0].teks.contains('\u{200b}') || p[0].2[0].teks.contains('\u{200c}'));
+        assert!(!p[0].2[0].teks.contains("Oktz."));
         assert!(p[0].2[0].mentions.contains(&BUDI.to_string()));
         assert_eq!(sock.hapus.lock().unwrap().as_slice(), ["MSG1"]);
     }
