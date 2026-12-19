@@ -2660,6 +2660,7 @@ mod tests_batch_g {
             "searchplugin",
             "sessionstats",
             "sistemdaftar",
+            "spr",
             "sprem",
             "srt",
             "startschedule",
