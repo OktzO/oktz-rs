@@ -2,10 +2,9 @@
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
-use crate::common::{jid_number, parse_int};
+use crate::common::jid_number;
 
-/// `user.energi === -1` — hasil `updateEnergi` juga `-1` tanpa mengubah apa
-/// pun kalau user sudah unlimited.
+/// Nilai `-1` menandai energi unlimited.
 const UNLIMITED: i64 = -1;
 
 /// Ribuan bertitik, tanda minus ikut (`-1234` → `-1.234`).
@@ -20,7 +19,6 @@ fn thousands(n: i64) -> String {
     }
 }
 
-/// `formatNumber`.
 fn format_number(n: i64) -> String {
     if n == UNLIMITED {
         "∞ Unlimited".to_string()
@@ -29,12 +27,12 @@ fn format_number(n: i64) -> String {
     }
 }
 
-/// `args.find(a => !isNaN(a) && !a.startsWith('@'))`.
+/// Token angka bulat pertama yang bukan mention.
 fn numeric_arg(ctx: &Ctx) -> Option<i64> {
     ctx.args
         .iter()
-        .find(|a| !a.starts_with('@') && a.parse::<f64>().is_ok())
-        .and_then(|a| parse_int(a))
+        .filter(|a| !a.starts_with('@'))
+        .find_map(|a| a.trim().parse::<i64>().ok())
 }
 
 fn help(prefix: &str) -> String {
@@ -48,11 +46,8 @@ fn help(prefix: &str) -> String {
     )
 }
 
-/// Energi tersimpan untuk `jid`.
-///
-/// `Keterbatasan:` `Ctx` hanya mengisi `user_data` untuk `sender`
-/// `participants[i].data` untuk roster grup. JID di luar keduanya dianggap
-/// "tidak ada di database" — sama dengan `db.getUser(jid)` yang `null`.
+/// Energi tersimpan untuk `jid`: dari `user_data` pengirim atau roster grup.
+/// JID di luar keduanya dianggap tidak ada.
 fn stored_energi(ctx: &Ctx, jid: &str) -> Option<i64> {
     let entry = if jid == ctx.sender {
         Some(&ctx.user_data)
@@ -63,8 +58,7 @@ fn stored_energi(ctx: &Ctx, jid: &str) -> Option<i64> {
             .find(|p| p.jid == jid)
             .map(|p| &p.data)
     };
-    // `db.getUser` null kalau row-nya tidak ada; row yang ada tapi tanpa
-    // field `energi` tetap dihitung 0 oleh `user.energi ?? 0` di updateEnergi.
+    // Row yang ada tanpa field `energi` dihitung 0.
     let entry = entry?;
     if entry.is_null() {
         return None;
@@ -117,8 +111,7 @@ pub fn delenergi(ctx: Ctx) -> Reply {
         _ => return Reply::text(help(&ctx.prefix)),
     };
 
-    // `!targetJid || amount <= 0` — OR, jadi mention tanpa jumlah juga kena
-    // help, bukan lolos ke sender.
+    // Mention tanpa jumlah tetap menampilkan bantuan.
     if amount <= 0 {
         return Reply::text(help(&ctx.prefix));
     }
@@ -132,7 +125,6 @@ pub fn delenergi(ctx: Ctx) -> Reply {
         return Reply::text(ctx.tr("plugins.delenergi.k328e1bd51e").to_string());
     };
 
-    // `user.energi === -1` → `setUser(targetJid, { energi: 25 })` dulu, jadi
     // user unlimited bisa dikurangi juga (dan turun ke 25).
     let base = if current == UNLIMITED { 25 } else { current };
     let new_energi = (base - amount).max(0);
@@ -183,7 +175,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("delenergi").unwrap();
         assert_eq!(p.meta.name, "delenergi");
         assert_eq!(
@@ -235,15 +227,13 @@ mod tests {
 
     #[test]
     fn an_unlimited_user_first_drops_to_twenty_five() {
-        // versi awal: `energi === -1` → `setUser(..., {energi: 25})` sebelum pengurangan.
+        // Energi unlimited tidak disentuh.
         let r = run("50", serde_json::json!({ "energi": -1 }), None);
         assert_eq!(written(&r).1, 0, "25 - 50 dijepit ke 0");
     }
 
     #[test]
     fn a_user_absent_from_the_store_is_refused_and_writes_nothing() {
-        // `db.getUser(targetJid)` null → guard "tidak ditemukan". Baris `{}`
-        // ADA di store (object versi awal truthy), jadi bukan kasus ini.
         let r = run("50", serde_json::json!(null), None);
         assert!(
             text_of(&r).contains("User tidak ditemukan di database"),
@@ -263,7 +253,6 @@ mod tests {
     fn a_mention_becomes_the_target_but_its_row_is_unreadable() {
         // `Keterbatasan:` target mention di luar roster tidak punya row di `Ctx`,
         // jadi guard "user tidak ditemukan" dulu yang kena — sama
-        // `db.getUser(targetJid)` yang `null` untuk user yang tak pernah
         // terdaftar. Barisnya ditulis ke JID target, bukan ke sender.
         let r = run("50", serde_json::json!({ "energi": 200 }), Some(OTHER));
         assert!(
@@ -316,7 +305,7 @@ mod tests {
     }
 
     #[test]
-    fn thousands_separator_matches_the_js_regex() {
+    fn thousands_separator_matches_the_regex() {
         assert_eq!(format_number(0), "0");
         assert_eq!(format_number(999), "999");
         assert_eq!(format_number(5_000), "5.000");

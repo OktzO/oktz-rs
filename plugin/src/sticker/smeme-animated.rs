@@ -1,13 +1,8 @@
 //! Stiker meme animasi (Neoxr memegenvid).
 //!
-//! `Keterbatasan:`
-//! - `uploadImage` mencoba 9 host keyless
-//! berurutan. Di sini hanya host pertama yang dipakai — Litterbox
-//! Karena bentuk multipart-nya
-//! persis sama dan host lain butuh parsing HTML/cookie khusus.
-//! - `sock.sendImageAsSticker` tidak ada; yang dipakai `Reply::Sticker`.
-//! Metadata `packname`/`author` (`config.sticker`) tidak punya kanal
-//! `Reply::Sticker`, sama seperti plugin sticker lain di repo ini.
+//! `uploadImage` hanya memakai host pertama (Litterbox) karena bentuk multipart-nya
+//! sama dan host lain membutuhkan parsing HTML/cookie khusus. Sticker dikirim lewat
+//! `Reply::Sticker` tanpa metadata `packname`/`author`.
 
 use oktz_plugin_api::registry::{IncomingKind, MultipartPart};
 use oktz_plugin_api::{Ctx, HttpCall, MediaSource, Reply, plugin};
@@ -91,7 +86,7 @@ pub fn smeme_animated(ctx: Ctx) -> Reply {
         return Reply::text(teks_kosong(&ctx.prefix, &ctx.command));
     }
 
-    // `text.split('|')` — hanya dua bagian pertama yang dipakai.
+    // Pisahkan dengan `|`; hanya dua bagian pertama yang dipakai.
     let mut bagian = text.split('|');
     let top = bagian.next().unwrap_or("").trim().to_string();
     let bottom = bagian.next().unwrap_or("").trim().to_string();
@@ -127,7 +122,7 @@ pub fn smeme_animated(ctx: Ctx) -> Reply {
         let body = res.json().unwrap_or(Value::Null);
         let status_ok = body
             .get("status")
-            .is_some_and(crate::common::js_truthy_value);
+            .is_some_and(crate::sticker::nilai_terisi_ref);
         let sticker_url = body
             .get("data")
             .and_then(|d| d.get("url"))
@@ -269,7 +264,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js() {
+    fn output_sesuai_kontrak() {
         assert_eq!(
             teks_kosong(".", "smeme-animated"),
             "⚠️ Harap masukkan teks atas dan bawah!\nContoh: `.smeme-animated atas|bawah`"
@@ -281,7 +276,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_sama_dengan_js() {
+    fn metadata_sesuai_kontrak() {
         let p = oktz_plugin_api::find("smeme-animated").unwrap();
         assert_eq!(p.meta.name, "smeme-animated");
         assert_eq!(p.meta.alias, ["smeme-animated", "smemevid"]);
@@ -299,7 +294,7 @@ mod tests {
     }
 
     #[test]
-    fn url_memegenvid_mengikuti_pola_js() {
+    fn url_memegenvid_mengikuti_pola_endpoint() {
         assert_eq!(
             url_memegenvid("https://litter.catbox.moe/a.jpg", "atas", "bawah", "KUNCI"),
             "https://api.neoxr.eu/api/memegenvid?image=https%3A%2F%2Flitter.catbox.moe%2Fa.jpg&top=atas&bottom=bawah&apikey=KUNCI"

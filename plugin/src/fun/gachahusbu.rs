@@ -4,12 +4,12 @@ use oktz_plugin_api::registry::{CardHeader, InteractiveButton};
 use oktz_plugin_api::{Ctx, MediaSource, Mutation, Reply, plugin};
 use serde_json::{Map, Value};
 
-use crate::common::{error_template, js_truthy, now_ms};
+use crate::common::{error_template, now_ms};
 use crate::fun::gachawaifu::{
-    anger_eff_mood, anger_meter, anger_update, apply_neglect, dowry_of, energi_gain, final_gain,
-    fmt_num, get_daily_mood, init_stats, iso_now, iso_to_ms, jnum, js_str, koin_gain, map_of,
-    marrage_day, mnum_or, mood_label, mstr, old_exp, record_pull, set_user, tier_index, tier_mult,
-    today_str,
+    anger_eff_mood, anger_meter, anger_update, apply_neglect, display_value, dowry_of, energi_gain,
+    final_gain, fmt_num, get_daily_mood, has_value, init_stats, iso_now, iso_to_ms, jnum,
+    koin_gain, map_of, marrage_day, mnum_or, mood_label, mstr, old_exp, record_pull, set_user,
+    tier_index, tier_mult, today_str,
 };
 use crate::fun::pool_data::HUSBU_ENTRIES;
 use crate::rpg::heal::{apply_exp, math_random, rpg_map, thousands_en};
@@ -1023,7 +1023,6 @@ const FOOTER_MENU: &str = "💭 Dia menunggu jawabanmu...";
 const FOOTER_MARRIED: &str = "❤️ Kamu adalah istrinya yang sah!";
 const FOOTER_PANDUAN: &str = "Tekan tombol untuk mulai!";
 
-/// Hasil satu aksi (`applyAction`).
 struct ActionResult {
     phase: &'static str,
     change: i64,
@@ -1036,11 +1035,9 @@ struct ActionResult {
 /// `EventAff` — nilai affection per event.
 enum EventAff {
     Fixed(f64),
-    /// `aff: (p) => (p === "playboy" || p === "genki" ? 9: 4)`.
     Cat,
 }
 
-/// Sumber koin acak per event (`koin: () =>...`).
 enum EventKoin {
     Wallet,
     Lottery,
@@ -1063,7 +1060,6 @@ struct EventDef {
     text: &'static str,
 }
 
-/// Hasil satu undian event (`rollEvent`).
 struct EventRoll {
     text: String,
     aff: f64,
@@ -1079,7 +1075,6 @@ fn husbu_jid(name: &str) -> String {
     format!("husbu_{clean}@s.whatsapp.net")
 }
 
-/// `buildPool` — validasi, dedupe, trim, bobot.
 fn build_pool() -> Vec<crate::fun::gachawaifu::Waifu> {
     let mut seen: Vec<String> = Vec::new();
     let mut all: Vec<crate::fun::gachawaifu::Waifu> = Vec::new();
@@ -1145,7 +1140,6 @@ fn build_pool() -> Vec<crate::fun::gachawaifu::Waifu> {
     all
 }
 
-/// `rollHusbu`.
 fn roll_husbu<'a>(
     pool: &'a [crate::fun::gachawaifu::Waifu],
     pity_counter: i64,
@@ -1167,7 +1161,6 @@ fn roll_husbu<'a>(
     eligible.last().copied()
 }
 
-/// `applyAction`.
 fn apply_action(
     key: &str,
     husbu: &Map<String, Value>,
@@ -1176,7 +1169,7 @@ fn apply_action(
     rng: &mut dyn FnMut() -> f64,
 ) -> Option<ActionResult> {
     let action = HUSB_ACTIONS.iter().find(|a| a.key == key)?;
-    if !js_truthy(husbu.get("personality")) {
+    if !has_value(husbu.get("personality")) {
         return None;
     }
     let personality = mstr(husbu.get("personality")).unwrap_or_default();
@@ -1202,7 +1195,7 @@ fn apply_action(
 
     Some(ActionResult {
         phase: action.phase,
-        change: (crate::fun::gachawaifu::js_round(base * mult) as i64).max(1),
+        change: (base * mult).round().max(1.0) as i64,
         exp: action.exp,
         text: action.text.replace("{n}", &name),
         like: liked,
@@ -1210,7 +1203,6 @@ fn apply_action(
     })
 }
 
-/// `rollEvent`.
 fn roll_event(
     married: bool,
     phase: &str,
@@ -1324,7 +1316,6 @@ fn tombol_utama(affection: f64, married: bool) -> &'static [(&'static str, &'sta
     }
 }
 
-/// Rakit kartu interaktif husbu — padanan `sendHusbuMessage`
 ///
 fn kartu_husbu(
     ctx: &Ctx,
@@ -1332,9 +1323,9 @@ fn kartu_husbu(
     body: &str,
     custom: Option<&[(&str, &str)]>,
 ) -> Reply {
-    let tier = js_str(h.get("tier"));
-    let nama = js_str(h.get("name"));
-    let married = js_truthy(h.get("married"));
+    let tier = display_value(h.get("tier"));
+    let nama = display_value(h.get("name"));
+    let married = has_value(h.get("married"));
     let affection = mnum_or(h.get("affection"), 50.0);
 
     let (footer, opsi): (&str, Vec<(&str, &str)>) = match custom {
@@ -1362,7 +1353,6 @@ fn kartu_husbu(
             &[("p0", &tier.to_uppercase().to_string())],
         ))
         .subtitle(nama.clone());
-    // `sendHusbuMessage:80-90` — header media hanya kalau byte terunduh.
     let header = match h.get("imageUrl").and_then(Value::as_str) {
         Some(url) if !url.is_empty() => match gambar_bytes(ctx, url) {
             Some(data) => header.image(MediaSource::bytes(data)),
@@ -1377,8 +1367,6 @@ fn kartu_husbu(
         .with_buttons(buttons)
 }
 
-/// `getBuffer(url)` — byte gambar dengan Referer
-/// pinterest. `None` = gagal/kosong; pemanggil mengirim kartu tanpa header.
 pub(crate) fn gambar_bytes(ctx: &Ctx, url: &str) -> Option<Vec<u8>> {
     let call = oktz_plugin_api::HttpCall::get(url)
         .header("Referer", "https://www.pinterest.com/")
@@ -1391,12 +1379,10 @@ pub(crate) fn gambar_bytes(ctx: &Ctx, url: &str) -> Option<Vec<u8>> {
     (data.len() > 100).then_some(data)
 }
 
-/// `marrageDay`.
 fn hari_pernikahan(h: &Map<String, Value>, now: i64) -> i64 {
     marrage_day(mstr(h.get("marriedDate")).as_deref(), now)
 }
 
-/// `moodState`.
 fn mood_state_husbu(
     _user: &Map<String, Value>,
     h: &Map<String, Value>,
@@ -1452,7 +1438,7 @@ fn guide(prefix: &str) -> String {
 
 /// Cabang `husbuku`/`suamiku`.
 fn status_husbu(ctx: &Ctx, user: &Map<String, Value>) -> Reply {
-    let Some(h_value) = user.get("husbu").filter(|v| js_truthy(Some(*v))) else {
+    let Some(h_value) = user.get("husbu").filter(|v| has_value(Some(*v))) else {
         return Reply::text(ctx.tr_fill(
             "plugins.gachahusbu.k91cc51ce93",
             &[("p0", &ctx.prefix.to_string())],
@@ -1462,13 +1448,13 @@ fn status_husbu(ctx: &Ctx, user: &Map<String, Value>) -> Reply {
     let now = now_ms();
     let mood = mood_state_husbu(user, &h, &ctx.sender, now);
     let decay = apply_neglect(&mut h.clone(), now);
-    let status = if js_truthy(h.get("married")) {
+    let status = if has_value(h.get("married")) {
         "Telah Menikah 💍"
     } else {
         "Pendekatan 💖"
     };
     let day = hari_pernikahan(&h, now);
-    let mood_line = if js_truthy(h.get("married")) {
+    let mood_line = if has_value(h.get("married")) {
         ctx.tr_fill(
             "plugins.gachahusbu.k6252c14c3c",
             &[
@@ -1495,12 +1481,12 @@ fn status_husbu(ctx: &Ctx, user: &Map<String, Value>) -> Reply {
     let mut text = ctx.tr_fill(
         "plugins.gachahusbu.k395dcffb05",
         &[
-            ("p0", &js_str(h.get("name")).to_string()),
-            ("p1", &js_str(h.get("tier")).to_string()),
-            ("p2", &js_str(h.get("personality")).to_string()),
+            ("p0", &display_value(h.get("name")).to_string()),
+            ("p1", &display_value(h.get("tier")).to_string()),
+            ("p2", &display_value(h.get("personality")).to_string()),
             ("p3", &mood_label(&mood).to_string()),
             ("p4", &anger_meter(&h).to_string()),
-            ("p5", &js_str(h.get("affection")).to_string()),
+            ("p5", &display_value(h.get("affection")).to_string()),
             ("p6", status),
             ("p7", &mood_line.to_string()),
         ],
@@ -1525,15 +1511,15 @@ fn status_husbu(ctx: &Ctx, user: &Map<String, Value>) -> Reply {
 
 /// Cabang `tinggalinhusbu`.
 fn tinggalin_husbu(ctx: &Ctx, user: &Map<String, Value>) -> Reply {
-    let Some(h_value) = user.get("husbu").filter(|v| js_truthy(Some(*v))) else {
+    let Some(h_value) = user.get("husbu").filter(|v| has_value(Some(*v))) else {
         return Reply::text(ctx.tr("plugins.gachahusbu.k39771b82ed").to_string());
     };
     let h = map_of(Some(h_value));
-    let nama = js_str(h.get("name"));
+    let nama = display_value(h.get("name"));
     let jid = husbu_jid(&nama);
     let mut mutations: Vec<Mutation> = Vec::new();
     let mut patch = Map::new();
-    if js_truthy(h.get("married")) {
+    if has_value(h.get("married")) {
         if map_of(user.get("fun"))
             .get("pasangan")
             .and_then(Value::as_str)
@@ -1561,9 +1547,9 @@ fn tinggalin_husbu(ctx: &Ctx, user: &Map<String, Value>) -> Reply {
 
 /// Cabang `gachahusbu`/`gachasuami`.
 fn gacha_husbu(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f64) -> Reply {
-    if let Some(h_value) = user.get("husbu").filter(|v| js_truthy(Some(*v))) {
+    if let Some(h_value) = user.get("husbu").filter(|v| has_value(Some(*v))) {
         let h = map_of(Some(h_value));
-        let pesan_status = if js_truthy(h.get("married")) {
+        let pesan_status = if has_value(h.get("married")) {
             "Dia sudah menjadi suamimu!"
         } else {
             "Dia sedang berusaha melulukkan hatimu!"
@@ -1573,9 +1559,9 @@ fn gacha_husbu(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f6
             ctx.tr_fill(
                 "plugins.gachahusbu.k2a4359316d",
                 &[
-                    ("p0", &js_str(h.get("name")).to_string()),
-                    ("p1", &js_str(h.get("tier")).to_string()),
-                    ("p2", &js_str(h.get("affection")).to_string()),
+                    ("p0", &display_value(h.get("name")).to_string()),
+                    ("p1", &display_value(h.get("tier")).to_string()),
+                    ("p2", &display_value(h.get("affection")).to_string()),
                     ("p3", pesan_status),
                     ("p4", &ctx.prefix.to_string()),
                 ],
@@ -1603,7 +1589,6 @@ fn gacha_husbu(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f6
     let pool = build_pool();
     let pity = mnum_or(stats.get("pityCounter"), 0.0) as i64;
     let Some(picked) = roll_husbu(&pool, pity, rng) else {
-        // versi awal: `picked.keyword` melempar → `catch` → `te()` + reaksi ☢.
         return Reply::text(error_template(ctx)).with_reaction("☢");
     };
     let now = now_ms();
@@ -1644,13 +1629,13 @@ fn gacha_husbu(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f6
     let text = ctx.tr_fill(
         "plugins.gachahusbu.k464268577d",
         &[
-            ("p0", &js_str(h.get("name")).to_string()),
-            ("p1", &js_str(h.get("age")).to_string()),
-            ("p2", &js_str(h.get("height")).to_string()),
-            ("p3", &js_str(h.get("weight")).to_string()),
-            ("p4", &js_str(h.get("tier")).to_string()),
-            ("p5", &js_str(h.get("personality")).to_string()),
-            ("p6", &js_str(h.get("affection")).to_string()),
+            ("p0", &display_value(h.get("name")).to_string()),
+            ("p1", &display_value(h.get("age")).to_string()),
+            ("p2", &display_value(h.get("height")).to_string()),
+            ("p3", &display_value(h.get("weight")).to_string()),
+            ("p4", &display_value(h.get("tier")).to_string()),
+            ("p5", &display_value(h.get("personality")).to_string()),
+            ("p6", &display_value(h.get("affection")).to_string()),
         ],
     );
     kartu_husbu(ctx, &h, &text, None)
@@ -1660,7 +1645,7 @@ fn gacha_husbu(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f6
 
 /// Cabang `husbuaction`.
 fn husbu_action(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f64) -> Reply {
-    let Some(h_value) = user.get("husbu").filter(|v| js_truthy(Some(*v))) else {
+    let Some(h_value) = user.get("husbu").filter(|v| has_value(Some(*v))) else {
         return balas(
             &ctx.sender,
             ctx.tr_fill(
@@ -1681,7 +1666,7 @@ fn husbu_action(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f
 
     // Backfill personality.
     let mut dirty = false;
-    if !js_truthy(h.get("personality")) {
+    if !has_value(h.get("personality")) {
         let name = mstr(h.get("name")).unwrap_or_default();
         let mut hash: u32 = 0;
         for c in name.chars() {
@@ -1715,7 +1700,7 @@ fn husbu_action(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f
         let text = ctx.tr_fill(
             "plugins.gachahusbu.ke9bcf8c484",
             &[
-                ("p0", &js_str(h.get("name")).to_string()),
+                ("p0", &display_value(h.get("name")).to_string()),
                 ("p1", &format!("{}", drop)),
             ],
         );
@@ -1732,7 +1717,7 @@ fn husbu_action(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f
                 None,
             );
         }
-        if js_truthy(h.get("married")) {
+        if has_value(h.get("married")) {
             return balas(
                 &ctx.sender,
                 crate::common::i18n_tr("plugins.gachahusbu.kcd201c154b"),
@@ -1740,14 +1725,14 @@ fn husbu_action(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f
                 None,
             );
         }
-        let tier = js_str(h.get("tier"));
+        let tier = display_value(h.get("tier"));
         let Some(dowry) = dowry_of(&tier) else {
             return Reply::text(error_template(ctx)).with_reaction("☢");
         };
         h.insert("married".into(), Value::Bool(true));
         h.insert("marriedDate".into(), Value::from(iso_now(now)));
 
-        let nama = js_str(h.get("name"));
+        let nama = display_value(h.get("name"));
         let jid = husbu_jid(&nama);
         let mut patch = husbu_patch(&h);
         let mut fun = map_of(user.get("fun"));
@@ -1804,7 +1789,7 @@ fn husbu_action(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f
         if let Some(v) = energi_gain(user, g, ctx.is_owner) {
             patch.insert("energi".into(), jnum(v as f64));
         }
-        let nama = js_str(h.get("name"));
+        let nama = display_value(h.get("name"));
         let text = ctx.tr_fill(
             "plugins.gachahusbu.kb1a82f942c",
             &[("p0", &nama.to_string()), ("p1", &format!("{}", g))],
@@ -1813,7 +1798,7 @@ fn husbu_action(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f
     }
 
     if action == "klaim" {
-        if !js_truthy(h.get("married")) {
+        if !has_value(h.get("married")) {
             return balas(
                 &ctx.sender,
                 crate::common::i18n_tr("plugins.gachahusbu.k9d0448c71a"),
@@ -1830,7 +1815,7 @@ fn husbu_action(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f
                 None,
             );
         }
-        let tier = js_str(h.get("tier"));
+        let tier = display_value(h.get("tier"));
         let tier_mult = tier_mult(&tier);
         let koin = ((5000.0 + rng() * 15001.0) * tier_mult).floor() as i64;
         let exp = ((200.0 + rng() * 601.0) * tier_mult).floor() as i64;
@@ -1863,7 +1848,7 @@ fn husbu_action(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f
         patch.insert("exp".into(), jnum(new_exp as f64));
         patch.insert("rpg".into(), Value::Object(rpg));
 
-        let nama = js_str(h.get("name"));
+        let nama = display_value(h.get("name"));
         let text = ctx.tr_fill(
             "plugins.gachahusbu.k2845900aaa",
             &[
@@ -1907,7 +1892,7 @@ fn action_engine(
             Some("❓"),
         );
     };
-    let married = js_truthy(h.get("married"));
+    let married = has_value(h.get("married"));
     if result.phase == "married" && !married {
         return balas(
             &ctx.sender,
@@ -2142,10 +2127,8 @@ fn action_engine(
     balas(&ctx.sender, text, Some(patch), Some(emoji))
 }
 
-/// `handler` — urutan cabang persis versi awal.
 fn dispatch(ctx: &Ctx, rng: &mut dyn FnMut() -> f64) -> Reply {
     let Some(root) = ctx.user_data.as_object() else {
-        // versi awal: `if (!user) return;` — diam.
         return Reply::None;
     };
     let user = root.clone();
@@ -2232,9 +2215,6 @@ mod media_tests {
         }
     }
 
-    /// `sendHusbuMessage:80-90` — byte kosong/gagal: JANGAN buat image header
-    /// (hasMediaAttachment true tanpa media = pesan invalid). Kartu tetap
-    /// terkirim tanpa gambar.
     #[test]
     fn kartu_status_tetap_interactive_tanpa_header_media_ketika_fetch_gambar_gagal() {
         let user = serde_json::json!({"husbu": {

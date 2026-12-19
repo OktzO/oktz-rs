@@ -147,7 +147,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("text2img2").unwrap();
         assert_eq!(p.meta.name, "text2img2");
         assert_eq!(p.meta.alias, ["genimg"]);

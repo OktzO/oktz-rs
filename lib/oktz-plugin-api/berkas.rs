@@ -1,13 +1,13 @@
-//! Kapabilitas berkas (sistem berkas) untuk plugin — padanan `fs` Node.
+//! Akses sistem berkas untuk plugin.
 //!
-//! Semua jalur yang datang dari plugin diperlakukan relatif terhadap `root`
-//! dan wajib divalidasi supaya tidak menembus keluar akar (`..`, absolut,
-//! symlink yang menembus keluar). Tolak dengan `Err`, jangan panic.
+//! Semua jalur dari plugin relatif terhadap `root` dan wajib divalidasi agar
+//! tidak menembus keluar akar (`..`, absolut, symlink yang menembus keluar).
+//! Tolak dengan `Err`, jangan panic.
 //!
-//! Catatan kepala: pemakaian `fs` di 32 plugin JS mencakup baca daftar berkas,
-//! tulis database, buat folder, dan hapus berkas — semuanya tercakup di trait
-//! ini. [`Berkas::store_view`] bukan operasi `fs`: itu snapshot store yang
-//! dibawa backend pipeline supaya plugin tidak mem-parse ulang database.
+//! Trait ini mencakup baca/tulis/hapus, daftar folder, statistik, dan salin
+//! berkas. [`Berkas::store_view`] bukan operasi sistem berkas: itu snapshot
+//! store yang dibawa backend pipeline supaya plugin tidak mem-parse ulang
+//! database.
 
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
@@ -18,27 +18,27 @@ use std::sync::Mutex;
 ///
 /// Implementasi: [`BerkasNyata`] (disk) dan [`BerkasPalsu`] (memori, test).
 pub trait Berkas: Send + Sync + std::fmt::Debug {
-    /// `fs.existsSync(jalur)`.
+    /// Apakah berkas/folder ada.
     fn ada(&self, jalur: &str) -> bool;
-    /// `fs.readFileSync(jalur)` — byte mentah.
+    /// Baca isi berkas sebagai byte mentah.
     fn baca(&self, jalur: &str) -> Result<Vec<u8>, String>;
-    /// `fs.readFileSync(jalur)` sebagai teks UTF-8.
+    /// Baca isi berkas sebagai teks UTF-8.
     fn baca_teks(&self, jalur: &str) -> Result<String, String>;
-    /// `fs.writeFileSync(jalur, isi)` — menimpa isi lama.
+    /// Tulis isi berkas, menimpa isi lama.
     fn tulis(&self, jalur: &str, isi: &[u8]) -> Result<(), String>;
-    /// `fs.writeFileSync(jalur, isi)` sebagai teks UTF-8.
+    /// Tulis teks UTF-8 ke berkas, menimpa isi lama.
     fn tulis_teks(&self, jalur: &str, isi: &str) -> Result<(), String>;
-    /// `fs.appendFileSync(jalur, isi)` — menambahkan di akhir.
+    /// Tambahkan teks UTF-8 di akhir berkas.
     fn tambah_teks(&self, jalur: &str, isi: &str) -> Result<(), String>;
-    /// `fs.readdirSync(folder)` — nama entri saja, tanpa jalur penuh.
+    /// Daftar nama entri dalam folder, tanpa jalur penuh.
     fn daftar(&self, folder: &str) -> Result<Vec<String>, String>;
-    /// `fs.unlinkSync(jalur)`.
+    /// Hapus berkas.
     fn hapus(&self, jalur: &str) -> Result<(), String>;
-    /// `fs.mkdirSync(jalur, { recursive: true })` — tidak error kalau sudah ada.
+    /// Buat folder beserta induknya; tidak error kalau sudah ada.
     fn buat_folder(&self, jalur: &str) -> Result<(), String>;
-    /// `fs.statSync(jalur).size`.
+    /// Ukuran berkas dalam byte.
     fn ukuran(&self, jalur: &str) -> Result<u64, String>;
-    /// `fs.copyFileSync(dari, ke)`.
+    /// Salin berkas `dari` ke `ke`.
     fn salin(&self, dari: &str, ke: &str) -> Result<(), String>;
     /// Snapshot store yang sudah di-parse, kalau backend ini membawanya.
     /// Default `None` supaya implementasi berkas biasa tidak wajib tahu store.

@@ -1025,7 +1025,7 @@ mod tests {
     }
 
     #[test]
-    fn embedded_plugin_modules_are_included_in_parity() {
+    fn embedded_plugin_modules_are_included() {
         let _g = serial();
         assert!(
             EMBEDDED_ID_PLUGINS
@@ -1128,7 +1128,7 @@ mod tests {
     }
 
     #[test]
-    fn id_and_en_embedded_modules_have_no_duplicates_and_full_parity() {
+    fn id_and_en_embedded_modules_have_no_duplicates_and_matching_keys() {
         // Parse setiap modul id dan en: pastikan tidak ada key ganda antar modul
         // dalam satu bahasa, setiap key id (kecuali `sys.test_id_only`) ada di en,
         // setiap key en ada di id, dan placeholders(&id_val) == placeholders(&en_val).

@@ -128,7 +128,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("get").unwrap();
         assert_eq!(p.meta.name, "get");
         assert_eq!(p.meta.alias, ["fetch", "http", "request", "curl"]);
@@ -140,7 +140,7 @@ mod tests {
     }
 
     #[test]
-    fn detect_extension_mirip_js() {
+    fn detect_extension_sesuai_format() {
         assert_eq!(detect_extension("application/json"), "json");
         assert_eq!(detect_extension("text/html"), "html");
         assert_eq!(detect_extension("image/png"), "png");
@@ -152,7 +152,7 @@ mod tests {
     }
 
     #[test]
-    fn format_size_mirip_js() {
+    fn format_size_sesuai_format() {
         assert_eq!(format_size(0), "0 B");
         assert_eq!(format_size(500), "500 B");
         assert_eq!(format_size(1500), "1.46 KB");
@@ -160,7 +160,7 @@ mod tests {
     }
 
     #[test]
-    fn get_mime_category_mirip_js() {
+    fn get_mime_category_sesuai_format() {
         assert_eq!(get_mime_category("image/gif"), "gif");
         assert_eq!(get_mime_category("audio/mpeg"), "audio");
         assert_eq!(get_mime_category("video/mp4"), "video");
@@ -170,7 +170,7 @@ mod tests {
     }
 
     #[test]
-    fn is_blocked_url_mirip_js() {
+    fn is_blocked_url_sesuai_format() {
         assert!(is_blocked_url("http://localhost/x"));
         assert!(is_blocked_url("http://127.0.0.1/"));
         assert!(is_blocked_url("http://169.254.169.254/"));

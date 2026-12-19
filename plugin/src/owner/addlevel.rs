@@ -2,19 +2,19 @@
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
-use crate::common::{jid_number, parse_int};
+use crate::common::jid_number;
 use crate::tools::kalkulatormbg::thousands_id;
 use crate::user::exp::{EXP_PER_LEVEL, calculate_level, role_of};
 
 /// `db.updateExp` juga punya plafon 9 miliar.
 const MAX_EXP: i64 = 9_000_000_000;
 
-/// `args.find(a => !isNaN(a) && !a.startsWith('@'))`.
+/// Token angka bulat pertama yang bukan mention.
 fn numeric_arg(ctx: &Ctx) -> Option<i64> {
     ctx.args
         .iter()
-        .find(|a| !a.starts_with('@') && a.parse::<f64>().is_ok())
-        .and_then(|a| parse_int(a))
+        .find(|a| !a.starts_with('@') && a.parse::<i64>().is_ok())
+        .and_then(|a| a.parse::<i64>().ok())
 }
 
 fn help(prefix: &str) -> String {
@@ -29,9 +29,8 @@ fn help(prefix: &str) -> String {
     )
 }
 
-/// `Keterbatasan:` hanya row pengirim yang terbaca di `Ctx`, dan kartu level-up
-/// (canvas + `sock.sendMedia`) tidak ada di port ini — yang ditulis di sini
-/// persis `db.updateExp` + `db.setUser(targetJid, user)` dari versi awal.
+/// Hanya row pengirim yang terbaca di `Ctx`; kartu level-up tidak tersedia.
+/// Yang ditulis di sini adalah perubahan `exp` dan data `rpg` target.
 fn applied(target: &str, levels: i64, new_exp: i64) -> String {
     let level = calculate_level(new_exp);
     crate::common::i18n_tr_fill(
@@ -75,7 +74,7 @@ pub fn addlevel(ctx: Ctx) -> Reply {
         _ => return Reply::text(help(&ctx.prefix)),
     };
 
-    // `!targetJid || levels <= 0` — OR, jadi mention tanpa jumlah tetap help.
+    // Mention tanpa jumlah tetap menampilkan bantuan.
     if levels <= 0 {
         return Reply::text(help(&ctx.prefix));
     }
@@ -84,14 +83,12 @@ pub fn addlevel(ctx: Ctx) -> Reply {
         .user_field("exp")
         .and_then(serde_json::Value::as_i64)
         .unwrap_or(0);
-    // `expToAdd = levels * 10000`, lalu `updateExp` yang menjepit ke 9 miliar.
+    // Tambah exp lalu jepit ke rentang 0..=MAX_EXP.
     let new_exp = if old_exp == -1 {
         -1
     } else {
         (old_exp + levels * EXP_PER_LEVEL).clamp(0, MAX_EXP)
     };
-    // `exp === -1` berarti tak terbatas; `calculateLevel(-1)` = 0 di versi awal
-    // teks pun menampilkan 0, bukan error.
     let reported_exp = new_exp.max(0);
 
     Reply::text(applied(jid_number(&target), levels, reported_exp))
@@ -148,7 +145,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("addlevel").unwrap();
         assert_eq!(p.meta.name, "addlevel");
         assert_eq!(p.meta.alias, ["tambahlevel", "givelevel", "addlvl"]);
@@ -223,7 +220,7 @@ mod tests {
     }
 
     #[test]
-    fn both_reactions_are_emitted_in_the_js_order() {
+    fn both_reactions_are_emitted_in_order() {
         match run("5", serde_json::json!({}), None).without_mutations() {
             Reply::Reaction { emoji, .. } => assert_eq!(emoji, "✅"),
             other => panic!("harus Reaction, dapat {other:?}"),

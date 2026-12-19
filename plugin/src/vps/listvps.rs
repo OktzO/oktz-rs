@@ -4,9 +4,8 @@ use oktz_plugin_api::{Ctx, Reply, plugin};
 use serde_json::Value;
 
 use crate::common::error_template;
-use crate::vps::{has_access, js_str, token};
+use crate::vps::{field_text, has_access, token};
 
-/// `droplet.networks?.v4?.find(n => n.type === 'public')?.ip_address || '-'`
 ///
 fn ipv4_publik(droplet: &Value) -> String {
     droplet
@@ -17,7 +16,7 @@ fn ipv4_publik(droplet: &Value) -> String {
                 .find(|n| n.get("type").and_then(Value::as_str) == Some("public"))
         })
         .and_then(|n| n.get("ip_address"))
-        .map(|v| js_str(Some(v)))
+        .map(|v| field_text(Some(v)))
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "-".to_string())
 }
@@ -34,7 +33,7 @@ fn teks_daftar(droplets: &[Value]) -> String {
         };
         let region = d
             .pointer("/region/slug")
-            .map(|v| js_str(Some(v)))
+            .map(|v| field_text(Some(v)))
             .filter(|s| !s.is_empty() && s != "-")
             .unwrap_or_else(|| "-".to_string());
         t.push_str("╭─────────────\n");
@@ -42,12 +41,12 @@ fn teks_daftar(droplets: &[Value]) -> String {
             "plugins.listvps.k437a6f9b72",
             &[
                 ("p0", &format!("{}", status)),
-                ("p1", &format!("{}", js_str(d.get("name")))),
+                ("p1", &format!("{}", field_text(d.get("name")))),
             ],
         ));
         t.push_str(&crate::common::i18n_tr_fill(
             "plugins.listvps.k5a2c11223b",
-            &[("p0", &format!("{}", js_str(d.get("id"))))],
+            &[("p0", &format!("{}", field_text(d.get("id"))))],
         ));
         t.push_str(&crate::common::i18n_tr_fill(
             "plugins.listvps.k4ffc8353ea",
@@ -55,15 +54,15 @@ fn teks_daftar(droplets: &[Value]) -> String {
         ));
         t.push_str(&crate::common::i18n_tr_fill(
             "plugins.listvps.k920992117b",
-            &[("p0", &format!("{}", js_str(d.get("memory"))))],
+            &[("p0", &format!("{}", field_text(d.get("memory"))))],
         ));
         t.push_str(&crate::common::i18n_tr_fill(
             "plugins.listvps.k3b3410c7f2",
-            &[("p0", &format!("{}", js_str(d.get("vcpus"))))],
+            &[("p0", &format!("{}", field_text(d.get("vcpus"))))],
         ));
         t.push_str(&crate::common::i18n_tr_fill(
             "plugins.listvps.k20a2d2ac2f",
-            &[("p0", &format!("{}", js_str(d.get("disk"))))],
+            &[("p0", &format!("{}", field_text(d.get("disk"))))],
         ));
         t.push_str(&crate::common::i18n_tr_fill(
             "plugins.listvps.kdf66b2b750",
@@ -102,7 +101,6 @@ pub fn listvps(ctx: Ctx) -> Reply {
         return Reply::text("❌ *ᴀᴋsᴇs ᴅɪᴛᴏʟᴀᴋ*");
     }
 
-    // `await m.reply('🕕 *ᴍᴇɴɢᴀᴍʙɪʟ ᴅᴀᴛᴀ ᴠᴘs...*')`.
     let progres = Reply::text("🕕 *ᴍᴇɴɢᴀᴍʙɪʟ ᴅᴀᴛᴀ ᴠᴘs...*");
 
     let call = oktz_plugin_api::HttpCall::get("https://api.digitalocean.com/v2/droplets")
@@ -218,11 +216,11 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("listvps").unwrap();
         assert_eq!(p.meta.name, "listvps");
         assert_eq!(p.meta.commands, ["listdroplet", "vpslist"]);
-        assert!(p.meta.alias.is_empty(), "alias JS: []");
+        assert!(p.meta.alias.is_empty(), "alias kosong");
         assert_eq!(p.meta.category, "vps");
         assert_eq!(p.meta.description, "List semua VPS DigitalOcean");
         assert_eq!(p.meta.usage, ".listvps");
@@ -232,7 +230,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js() {
+    fn output_sesuai_perilaku() {
         let r = run(Stub::with(CONTOH));
         assert_eq!(
             semua_teks(&r),

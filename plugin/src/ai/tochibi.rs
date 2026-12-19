@@ -6,15 +6,13 @@ const PROMPT: &str = "Transform into chibi style, big head and small body propor
 
 const GAGAL_DOWNLOAD: &str = "❌ Gagal mendownload gambar";
 
-/// Kartu pakai — memakai `${m.prefix}`.
 fn help(prefix: &str) -> String {
     crate::common::i18n_tr_fill("plugins.tochibi.help", &[("p0", prefix)])
 }
 
 /// Unduh gambar dari quoted atau pesan pemicu. `None` = tidak ada gambar sama sekali
-/// (versi awal menampilkan kartu pakai), `Some(Err)` = gambar ada tapi unduhan gagal.
+/// (plugin ini menampilkan kartu pakai), `Some(Err)` = gambar ada tapi unduhan gagal.
 ///
-/// : sumber unduhan adalah `m.quoted.isMedia` kalau ada,
 /// lalu `m.isMedia`. Syarat "ada gambar" memakai
 /// `m.isImage` atau quoted bertipe `imageMessage`.
 fn ambil_gambar(ctx: &Ctx) -> Option<Result<Vec<u8>, MediaError>> {
@@ -171,7 +169,6 @@ mod tests {
     }
 
     fn image_bytes(r: &Reply) -> Vec<u8> {
-        // versi awal `m.react('✅')` membungkus balasan jadi
         // `Reaction`; lepas dulu supaya isi gambarnya bisa diperiksa.
         match r.without_mutations().tanpa_reaksi() {
             Reply::Image { media, .. } => match media {
@@ -201,7 +198,6 @@ mod tests {
 
     #[test]
     fn kartu_pakai_memakai_prefix_ctx() {
-        // memakai `${m.prefix}`, bukan titik hardcode.
         let http = HttpStub::urutan(vec![]);
         let ctx = Ctx {
             text: ".tochibi".into(),

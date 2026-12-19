@@ -5,8 +5,7 @@ use serde_json::Value;
 
 use crate::common::host_dari;
 
-/// Kartu pakai. Baris contoh dibungkus satu pasang backtick,
-/// sama seperti di versi awal.
+/// Kartu pakai dengan contoh di dalam backtick.
 pub(crate) fn help(prefix: &str) -> String {
     crate::common::i18n_tr_fill(
         "plugins.videy.k118fe5942b",
@@ -21,9 +20,7 @@ pub(crate) const BUKAN_HOST: &str = "❌ URL tidak valid. Gunakan link dari vide
 pub(crate) const NORMALISASI_GAGAL: &str =
     "❌ Gagal mengambil video. Link tidak valid atau sudah expired.";
 
-/// `explainFailure(new MissingApiKeyError("aggregator", envName), …)`
-/// . `command` sudah dirangkai jadi
-/// `` `${prefix}videy` `` oleh pemanggil.
+/// Pesan kunci API belum diset; `command` sudah berisi prefix + nama command.
 pub(crate) fn api_key_belum_diset(command: &str, env_name: &str) -> String {
     crate::common::i18n_tr_fill(
         "plugins.videy.k5d2ed65a55",
@@ -53,7 +50,7 @@ enum ResolveFailure {
     Process,
 }
 
-/// `resolver.resolve("videy", { url })`: backend lokal dulu, lalu aggregator
+/// Resolve lewat backend lokal dulu, lalu aggregator
 /// `neoxr`. `aggregator.hit` melewati
 /// aggregator tanpa request bila key kosong.
 fn resolve_videy(
@@ -87,8 +84,7 @@ fn resolve_videy(
     normalize_videy(&body).map_err(|_| ResolveFailure::Normalization)
 }
 
-/// `urlVideo` — `String(nilai ?? "").trim()`, lalu uji
-/// `^https?:\/\//i`.
+/// Ambil URL http/https yang valid dari hasil scraper.
 fn url_video(isi: &Value) -> Option<String> {
     let url = match isi.get("url") {
         Some(Value::String(s)) => s.clone(),
@@ -170,7 +166,7 @@ pub fn videy(ctx: Ctx) -> Reply {
     }
 
     match resolve_videy(ctx.http.as_ref(), url, &ctx.config().api_keys.neoxr) {
-        // `sendMedia` video, lalu reaksi ✅. Media final
+        // Kirim video, lalu reaksi ✅. Media final
         // diunduh byte lebih dulu agar header CDN Videy tidak hilang.
         Ok(url_video) => match unduh_media_videy(ctx.http.as_ref(), &url_video) {
             Ok(data) => Reply::video(Ms::bytes(data), "").with_reaction("✅"),
@@ -237,7 +233,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = find("videy").unwrap();
         assert_eq!(p.meta.name, "videy");
         assert_eq!(p.meta.alias, ["vdl", "videydownload", "videydl"]);
@@ -302,7 +298,7 @@ mod tests {
             "https://example.com/?u=videy.co",
             "videy.co/v?id=x",
             "ftp://videy.co/x",
-            "javascript:alert(1)",
+            "ftp://example.invalid/file",
             "",
         ] {
             assert!(!host_videy(bad), "harus ditolak: {bad}");
@@ -566,7 +562,7 @@ mod tests {
     }
 
     #[test]
-    fn aggregator_neoxr_menggunakan_key_runtime_dan_query_seperti_js() {
+    fn aggregator_neoxr_menggunakan_key_runtime_dan_query() {
         let http = Stub::per_backend_gagal_probe(vec![
             (
                 "api.neoxr.eu",
@@ -660,7 +656,6 @@ mod tests {
     #[test]
     #[ignore = "uji jaringan Videy; set OKTZ_TEST_VIDEY_URL dan APIKEY_NEOXR bila perlu"]
     fn live_videy_mengambil_video() {
-        // Uji live padanan.
         use crate::download::live_test::{assert_media, env_required, live_ctx};
 
         let url = env_required("OKTZ_TEST_VIDEY_URL");

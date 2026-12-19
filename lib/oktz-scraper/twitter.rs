@@ -1,19 +1,5 @@
-//! `src/scraper/twitter.js` — cari video X/Twitter lewat `x2twitter.com`.
-//!
-//! Yang ikut disalin dari JS:
-//! - `axios.post(url, new URLSearchParams({...}))` → form-urlencoded dengan
-//!   serializer `URLSearchParams` (spasi `+`, `~` jadi `%7E`), BUKAN
-//!   `encodeURIComponent`. Salah pilih menghasilkan body berbeda.
-//! - Seluruh badan fungsi ada di dalam `try`; `catch` mengembalikan
-//!   `{ error: true, message: e.message }` sebagai objek BALASAN, bukan error.
-//!   Karena itu galat jaringan di sini pun jadi `Ok(...)`, bukan `Err`.
-//! - `searchResponse.data.status !== 'ok'` → pesan tetap, bukan lempar.
-//! - Token `dl.snapcdn.app` di-decode base64; `filename` ber ekstensi gambar
-//!   dibuang (`return null` + `filter(Boolean)`), token rusak juga `null`.
-//! - Request kedua (konversi audio) punya `try/catch` sendiri: gagal →
-//!   `audio = null`, hasil video tetap sukses.
-//! - `decoded.filename.split('_').pop().replace('.mp4', '')` — `replace`
-//!   string di JS hanya mengganti kemunculan PERTAMA.
+//! Cari video X/Twitter lewat x2twitter.com, lalu unduh media lewat
+//! syndication atau fxtwitter.
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -22,15 +8,12 @@ use oktz_plugin_api::{HttpCall, HttpError, HttpGet};
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
-use crate::common::truthy;
-
 const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
 const HOST_KONVERSI_BAWAAN: &str = "https://s1.twcdn.net/api/json/convert";
 
-/// `x2twitterDl(url)` (`twitter.js:14-117`).
+/// Ambil metadata, video, dan audio dari tautan X/Twitter.
 pub fn x2twitter_dl(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
-    // `try { ... } catch (e) { return { error: true, message: e.message } }`
     match dl(http, url) {
         Ok(v) => Ok(v),
         Err(e) => Ok(json!({
@@ -40,7 +23,6 @@ pub fn x2twitter_dl(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     }
 }
 
-/// Badan fungsi; `Err` di sini berarti `catch` JS yang akan memformatnya.
 fn dl(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     let cf_token = generate_cf_token();
     let session_token = hex_acak(16);
@@ -64,11 +46,9 @@ fn dl(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     )?;
 
     let data = search.json().unwrap_or(Value::Null);
-    // `searchResponse.data.status` pada `null` melempar TypeError lebih dulu,
-    // jadi tidak pernah sampai ke pemeriksaan status.
-    if data.is_null() {
+    if !data.is_object() {
         return Err(HttpError {
-            message: "Cannot read properties of null (reading 'status')".to_string(),
+            message: "respons x2twitter bukan objek".to_string(),
         });
     }
     if data.get("status").and_then(Value::as_str) != Some("ok") {
@@ -78,11 +58,9 @@ fn dl(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
         }));
     }
 
-    // `const html = searchResponse.data.data` — kalau bukan teks, pemanggilan
-    // `.match` di bawah melempar TypeError dan ditangkap catch terluar.
     let Some(html) = data.get("data").and_then(Value::as_str) else {
         return Err(HttpError {
-            message: pesan_html_bukan_teks(&data),
+            message: "respons x2twitter tidak berisi data HTML".to_string(),
         });
     };
 
@@ -91,8 +69,6 @@ fn dl(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
 
     let mut videos: Vec<Value> = Vec::new();
     for token in ambil_semua(html, "token") {
-        // `token.split('.')[1]` undefined → `Buffer.from(undefined)` melempar,
-        // jadi token tanpa titik tengah masuk `catch` dan jadi `null`.
         let Some(payload_b64) = token.split('.').nth(1) else {
             continue;
         };
@@ -100,8 +76,11 @@ fn dl(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
         let Ok(decoded) = serde_json::from_str::<Value>(&isi) else {
             continue;
         };
-        let filename = decoded.get("filename").filter(|v| truthy(v)).map(teks_js);
-        // `/\.(jpg|jpeg|png)$/i.test(decoded.filename)` → `return null`.
+        let filename = decoded
+            .get("filename")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
         if let Some(f) = &filename
             && pola().get("gambar").is_some_and(|re| re.is_match(f))
         {
@@ -140,7 +119,6 @@ fn dl(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
             encode_form(exp),
             encode_form(token_page)
         );
-        // `try { ... } catch { audio = null }`
         if let Ok(res) = http.call(
             &HttpCall::post(host_convert.as_str())
                 .header(
@@ -152,10 +130,9 @@ fn dl(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
                 .form(form),
         ) {
             let body = res.json().unwrap_or(Value::Null);
-            if truthy(&body) && body.get("status").and_then(Value::as_str) == Some("success") {
+            if body.get("status").and_then(Value::as_str) == Some("success") {
                 let mut hasil = Map::new();
                 hasil.insert("title".to_string(), json!("X2Twitter.com.mp3"));
-                // `result` undefined → kunci hilang, bukan `null`.
                 if let Some(v) = body.get("result") {
                     hasil.insert("url".to_string(), v.clone());
                 }
@@ -174,17 +151,6 @@ fn dl(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
         "videos": videos,
         "audio": audio,
     }))
-}
-
-/// `e.message` untuk TypeError pertama di jalur `html`: `data.data` bukan teks
-/// lalu `.match` dipanggil pada nilai itu. Teksnya mengikuti V8 supaya pesan
-/// yang tampil ke user tidak berubah.
-fn pesan_html_bukan_teks(data: &Value) -> String {
-    match data.get("data") {
-        None => "Cannot read properties of undefined (reading 'match')".to_string(),
-        Some(Value::Null) => "Cannot read properties of null (reading 'match')".to_string(),
-        Some(_) => "html.match is not a function".to_string(),
-    }
 }
 
 const X_HOSTS: [&str; 5] = [
@@ -370,7 +336,7 @@ fn dari_fxtwitter(http: &dyn HttpGet, id: &str) -> Result<Value, HttpError> {
     ))
 }
 
-/// `generateCfToken()` (`twitter.js:4-12`) — lima bagian dipisah titik.
+/// Token lima bagian dipisah titik.
 fn generate_cf_token() -> String {
     [
         "0".to_string(),
@@ -382,14 +348,14 @@ fn generate_cf_token() -> String {
     .join(".")
 }
 
-/// `crypto.randomBytes(n).toString('hex')`.
+/// String heksa acak sepanjang `2 * n` karakter.
 fn hex_acak(n: usize) -> String {
     (0..n)
         .map(|_| format!("{:02x}", rand::random::<u8>()))
         .collect()
 }
 
-/// `crypto.randomBytes(n).toString('base64url')` — tanpa padding, `-_`.
+/// String base64url acak tanpa padding.
 fn base64url_acak(n: usize) -> String {
     let data: Vec<u8> = (0..n).map(|_| rand::random::<u8>()).collect();
     base64_encode(&data)
@@ -401,8 +367,7 @@ fn base64url_acak(n: usize) -> String {
 
 const ABJAD_B64: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-/// `Buffer#toString("base64")` — padding `=`. Ditulis tangan karena crate ini
-/// tidak punya dependency base64.
+/// Encode base64 standar dengan padding.
 fn base64_encode(data: &[u8]) -> String {
     let mut out = String::new();
     for blok in data.chunks(3) {
@@ -432,8 +397,8 @@ fn base64_encode(data: &[u8]) -> String {
     out
 }
 
-/// `Buffer.from(s, "base64")` — Node mengabaikan karakter di luar abjad dan
-/// menerima `-_` (base64url) serta tanpa padding.
+/// Decode base64 yang toleran terhadap base64url, tanpa padding, dan karakter
+/// asing.
 fn base64_deskep(s: &str) -> Vec<u8> {
     let mut nilai = 0u32;
     let mut bit = 0u32;
@@ -459,9 +424,7 @@ fn base64_deskep(s: &str) -> Vec<u8> {
     out
 }
 
-/// Serializer `URLSearchParams` (`application/x-www-form-urlencoded`): hanya
-/// `*-._` dan alnum yang apa adanya, spasi jadi `+`, sisanya `%XX`.
-/// Beda dari `encodeURIComponent` yang dipakai modul lain.
+/// Encode `application/x-www-form-urlencoded`.
 fn encode_form(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
@@ -477,7 +440,7 @@ fn encode_form(s: &str) -> String {
     out
 }
 
-/// Seluruh regex modul ini, dikompilasi sekali per proses.
+/// Regex modul ini, dikompilasi sekali per proses.
 fn pola() -> &'static HashMap<&'static str, Regex> {
     static P: OnceLock<HashMap<&'static str, Regex>> = OnceLock::new();
     P.get_or_init(|| {
@@ -501,13 +464,13 @@ fn pola() -> &'static HashMap<&'static str, Regex> {
     })
 }
 
-/// `(html.match(re) || [])[1]` — grup tangkapan pertama dari kecocokan pertama.
+/// Grup tangkapan pertama dari kecocokan pertama.
 fn ambil(html: &str, nama: &str) -> Option<String> {
     let c = pola().get(nama)?.captures(html)?;
     c.get(1).map(|m| m.as_str().to_string())
 }
 
-/// `[...html.matchAll(re)].map(m => m[1])` — semua kecocokan, urutan asli.
+/// Semua grup tangkapan pertama dalam urutan asli.
 fn ambil_semua(html: &str, nama: &str) -> Vec<String> {
     pola()
         .get(nama)
@@ -519,25 +482,12 @@ fn ambil_semua(html: &str, nama: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// `String(v)` untuk nilai JSON.
-fn teks_js(v: &Value) -> String {
-    match v {
-        Value::String(s) => s.clone(),
-        Value::Bool(b) => b.to_string(),
-        Value::Number(n) => n.to_string(),
-        Value::Array(a) => a.iter().map(teks_js).collect::<Vec<_>>().join(","),
-        Value::Object(_) => "[object Object]".to_string(),
-        Value::Null => "null".to_string(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::sync::Mutex;
 
-    /// Stub `HttpGet` tanpa jaringan: membalas antrean (sukses atau galat)
-    /// sesuai urutan panggilan.
+    /// Stub HTTP yang membalas antrean sukses/galat sesuai urutan panggilan.
     #[derive(Debug)]
     struct StubHttp {
         permintaan: Mutex<Vec<oktz_plugin_api::HttpCall>>,
@@ -625,8 +575,7 @@ mod tests {
         }
     }
 
-    /// HTML yang dipakai beberapa test: dua token video, satu gambar, satu
-    /// token rusak, plus blok data audio.
+    /// HTML contoh dengan token video, gambar, token rusak, dan data audio.
     fn html_contoh() -> (String, String, String, String) {
         let mp4 = format!(
             "AAA.{}.CCC",
@@ -645,7 +594,7 @@ mod tests {
         (html, mp4, jpg, rusak)
     }
 
-    /// Bentuk respons `ajaxSearch` yang sukses, dengan `data` berisi HTML.
+    /// Respons pencarian sukses dengan `data` berisi HTML.
     fn cari_ok(teks: &str) -> String {
         json!({"status": "ok", "data": teks}).to_string()
     }
@@ -667,8 +616,7 @@ mod tests {
         );
         assert_eq!(hasil["metadata"]["duration"], "1:23");
         let videos = hasil["videos"].as_array().unwrap();
-        // Hanya mp4: gambar JPG dan token base64 rusak jadi `null` lalu
-        // dibuang `filter(Boolean)`.
+        // Hanya video mp4; gambar JPG dan token rusak dilewati.
         assert_eq!(videos.len(), 1);
         assert_eq!(videos[0]["resolution"], "720");
         assert_eq!(
@@ -780,31 +728,23 @@ mod tests {
     }
 
     #[test]
-    fn galat_jaringan_dan_data_bukan_teks_jadi_objek_error_bukan_err() {
+    fn galat_jaringan_dan_data_bukan_teks_jadi_objek_error() {
         let http = StubHttp::baru(vec![StubHttp::galat("jaringan mati")]);
         let hasil = x2twitter_dl(&http, "https://x.com/u/s/1").unwrap();
         assert_eq!(hasil["error"], true);
         assert_eq!(hasil["message"], "jaringan mati");
 
-        // `data` bukan teks → TypeError yang ditangkap catch terluar.
         let http = StubHttp::baru(vec![StubHttp::isi(r#"{"status":"ok","data":123}"#)]);
         let hasil = x2twitter_dl(&http, "https://x.com/u/s/1").unwrap();
-        assert_eq!(hasil["message"], "html.match is not a function");
+        assert_eq!(hasil["message"], "respons x2twitter tidak berisi data HTML");
 
         let http = StubHttp::baru(vec![StubHttp::isi(r#"{"status":"ok"}"#)]);
         let hasil = x2twitter_dl(&http, "https://x.com/u/s/1").unwrap();
-        assert_eq!(
-            hasil["message"],
-            "Cannot read properties of undefined (reading 'match')"
-        );
+        assert_eq!(hasil["message"], "respons x2twitter tidak berisi data HTML");
 
-        // Respons `null` gagal di akses `.status`, sebelum `.data`.
         let http = StubHttp::baru(vec![StubHttp::isi("null")]);
         let hasil = x2twitter_dl(&http, "https://x.com/u/s/1").unwrap();
-        assert_eq!(
-            hasil["message"],
-            "Cannot read properties of null (reading 'status')"
-        );
+        assert_eq!(hasil["message"], "respons x2twitter bukan objek");
     }
 
     #[test]
@@ -820,7 +760,7 @@ mod tests {
         assert_eq!(hasil["status"], "success");
         assert_eq!(hasil["audio"], Value::Null);
 
-        // Status bukan `success` juga tidak bikin audio.
+        // Status bukan `success` juga tidak menghasilkan audio.
         let http = StubHttp::baru(vec![
             StubHttp::isi(&cari_ok(html)),
             StubHttp::isi(r#"{"status":"fail"}"#),
@@ -828,7 +768,7 @@ mod tests {
         let hasil = x2twitter_dl(&http, "https://x.com/u/s/1").unwrap();
         assert_eq!(hasil["audio"], Value::Null);
 
-        // `result` tidak ada → kunci `url` hilang, bukan `null`.
+        // Tanpa `result`, kunci `url` tidak disertakan.
         let http = StubHttp::baru(vec![
             StubHttp::isi(&cari_ok(html)),
             StubHttp::isi(r#"{"status":"success"}"#),
@@ -852,24 +792,24 @@ mod tests {
         assert_eq!(hasil["metadata"]["thumbnail"], "-");
         assert_eq!(hasil["metadata"]["duration"], "-");
         let videos = hasil["videos"].as_array().unwrap();
-        // `token.split('.')[1]` undefined (dua token pertama) dan payload tanpa
-        // `filename` untuk yang ketiga.
+        // Dua token pertama tidak punya payload valid; token ketiga tidak
+        // punya `filename`.
         assert_eq!(videos.len(), 1, "dua token pertama jadi null");
         assert_eq!(videos[0]["resolution"], "unknown", "payload tanpa filename");
     }
 
     #[test]
-    fn resolver_base64_dan_encode_form_meniru_node_dan_urlsearchparams() {
+    fn resolver_base64_dan_encode_form() {
         assert_eq!(base64_encode(b"f"), "Zg==");
         assert_eq!(base64_encode(b"foob"), "Zm9vYg==");
         assert_eq!(
             base64_deskep(&base64_encode(br#"{"filename":"a_b.mp4"}"#)),
             br#"{"filename":"a_b.mp4"}"#.to_vec()
         );
-        // Base64url diterima oleh decoder Node.
+        // Base64url diterima decoder.
         assert_eq!(base64_deskep("-_-"), vec![251, 255]);
 
-        // Spasi jadi `+` dan `~` jadi `%7E` — berbeda dari encodeURIComponent.
+        // Spasi menjadi `+` dan `~` menjadi `%7E`.
         assert_eq!(encode_form("a b~c*d"), "a+b%7Ec*d");
         assert_eq!(
             encode_form("https://x.com/u?s=1&t=2"),

@@ -1,13 +1,11 @@
 //! Bot keluar dari grup, via link atau chat aktif.
 //!
-//! `Keterbatasan:` Tidak ada API grup (`sock.groupLeave`, `sock.groupGetInviteInfo`,
 //! `m.groupMetadata`) yang diekspos ke plugin di registry Rust. Bagian grup tidak dapat
-//! dicerminkan; handler di bawah hanya menangani parsing argumen dan kasus "tidak ada grup
 //! yang ditargetkan", lalu jatuh ke error saat operasi grup harus dieksekusi.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
-/// Ekstrak kode undangan dari teks, sama urutan pola dengan versi awal.
+/// Ekstrak kode undangan dari teks, sama urutan pola dengan plugin ini.
 fn extract_invite_code(text: &str) -> Option<String> {
     // Tanpa crate regex, pemindaian manual: cari `chat.whatsapp.com/`
     // `wa.me/` diikuti minimal 20 karakter alfanumerik.
@@ -63,7 +61,6 @@ pub fn leave(ctx: Ctx) -> Reply {
 
     if input.is_empty() {
         if ctx.is_group {
-            // `Keterbatasan:` `m.groupMetadata` dan `sock.groupLeave` tidak tersedia
             // di registry; grup aktif tidak dapat ditargetkan.
             return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
         }
@@ -74,7 +71,6 @@ pub fn leave(ctx: Ctx) -> Reply {
         return Reply::text(ctx.tr("plugins.leave.kff981af303").to_string());
     };
 
-    // `Keterbatasan:` `sock.groupGetInviteInfo` dan `sock.groupLeave` tidak tersedia
     // di registry, jadi operasi grup tidak dapat dieksekusi.
     Reply::text(crate::common::error_template(&ctx)).with_reaction("☢")
 }

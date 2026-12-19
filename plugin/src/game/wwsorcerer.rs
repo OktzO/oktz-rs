@@ -62,7 +62,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("wwsorcerer").unwrap();
         assert_eq!(p.meta.name, "wwsorcerer");
         assert_eq!(p.meta.alias, ["sorcerer", "wws"]);
@@ -104,8 +104,6 @@ mod tests {
 
     #[test]
     fn an_unknown_target_role_does_not_fall_back_to_the_error_template() {
-        // tidak punya `try/catch`, jadi role asing hanya
-        // berarti "bukan Seer" — berbeda dari `wwsee`.
         let r = run("3", Some(game("wizard")));
         assert!(text_of(&r).contains("bukan Seer"), "{}", text_of(&r));
         assert!(!text_of(&r).contains("Ehhh~ command "));

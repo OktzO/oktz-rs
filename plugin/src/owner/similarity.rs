@@ -45,7 +45,7 @@ pub fn similarity(ctx: Ctx) -> Reply {
                 value: serde_json::Value::Bool(false),
             }),
         // Tanpa argumen DAN argumen tak dikenal memakai teks yang sama persis
-        // di versi awal — bukan dua cabang berbeda.
+        // di plugin ini — bukan dua cabang berbeda.
         _ => Reply::text(HELP),
     }
 }
@@ -85,7 +85,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("similarity").unwrap();
         assert_eq!(p.meta.name, "similarity");
         assert_eq!(p.meta.alias, ["setsimilarity", "sim"]);
@@ -96,7 +96,7 @@ mod tests {
         );
         assert_eq!(p.meta.usage, ".similarity <on/off>");
         assert_eq!(p.meta.example, ".similarity on");
-        assert_eq!(p.meta.cooldown, 0, "cooldown: 0 di JS");
+        assert_eq!(p.meta.cooldown, 0, "cooldown: 0 di plugin ini");
         assert_eq!(p.meta.energi, 0);
         assert!(p.meta.is_owner);
         assert!(!p.meta.is_group && !p.meta.is_private);
@@ -150,7 +150,6 @@ mod tests {
 
     #[test]
     fn the_help_branch_ignores_the_stored_value() {
-        // versi awal tidak pernah membaca `db.setting('similarity')` di plugin ini —
         // hanya menulis. Menyimpan `true` tidak boleh mengubah balasannya.
         let ctx = Ctx {
             prefix: ".".into(),

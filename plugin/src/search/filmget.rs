@@ -1,23 +1,17 @@
 //! Ambil detail film dari `api.neoxr.eu`.
 //!
-//! `Keterbatasan:` versi awal mengirim `sock.sendMessage` dengan `footer` + `contextInfo:
-//! saluranCtx()` + `interactiveButtons` cta_url. Saluran ctx membaca
-//! `config.saluran`/`config.bot.name` dan `Reply` tidak punya context info, jadi
-//! `Reply::Interactive` hanya membawa teksnya.
-//!
-//! `Keterbatasan:` `axios.get(film.thumbnail, { responseType: "arraybuffer" })` dibungkus
-//! `try {} catch {}` — hasilnya TIDAK dipakai apa pun, cuma memaksa thumbnail terunduh.
-//! Request itu tetap dilakukan di sini supaya urutan dan jumlahnya sama.
+//! Hasil dikirim lewat `Reply::Interactive` tanpa context info saluran. Thumbnail
+//! tetap diunduh sebagai pemanasan walau isinya tidak dipakai, agar urutan request
+//! tetap sama.
 
 use oktz_plugin_api::registry::InteractiveButton;
 use oktz_plugin_api::{Ctx, Reply, plugin};
 use serde_json::Value;
 
-use crate::common::js_truthy;
+use crate::search::nilai_terisi;
 use crate::tools::phisingataubukan::encode_uri_component;
 
-/// `config.APIkey?.neoxr || ''` — lihat catatan `Keterbatasan:`
-/// `search/android1.rs`.
+/// Kunci API Neoxr; kosong sampai konfigurasi tersedia.
 const NEOXR_APIKEY: &str = "";
 
 /// Endpoint detail film.
@@ -42,11 +36,7 @@ pub(crate) fn help(prefix: &str) -> String {
 /// Film tidak ada.
 pub(crate) const NOT_FOUND: &str = "❌ *ɢᴀɢᴀʟ*\n\n> Film tidak ditemukan";
 
-/// `${value}` di versi awal — `undefined` untuk field yang hilang, `null`
-/// `null`, string apa adanya, nilai lain sebagai JSON kompak.
-///
-/// Sama dengan `search/apkmod.rs` dan `search/android1.rs`; kandidat
-/// `common.rs`.
+/// Nilai JSON untuk ditampilkan; field hilang menjadi `-`.
 pub(crate) fn interp(v: Option<&Value>) -> String {
     match v {
         None => "-".to_string(),
@@ -108,11 +98,10 @@ pub(crate) fn format_text(film: &Value, streams: &[Value], downloads: &[Value]) 
     text
 }
 
-/// `film.title || "Film"` dan `film.x || "-"` — nilai falsy (termasuk `""`)
-/// memakai cadangan, bukan dirender apa adanya.
+/// Nilai teks film; field kosong/tidak terisi memakai cadangan.
 fn dash(v: Option<&Value>, fallback: &str) -> String {
     match v {
-        Some(value) if js_truthy(Some(value)) => interp(Some(value)),
+        Some(value) if nilai_terisi(Some(value)) => interp(Some(value)),
         _ => fallback.to_string(),
     }
 }
@@ -146,18 +135,18 @@ pub fn filmget(ctx: Ctx) -> Reply {
     };
     let data = resp.json().unwrap_or(Value::Null);
 
-    if !js_truthy(data.get("status")) || !js_truthy(data.get("data")) {
+    if !nilai_terisi(data.get("status")) || !nilai_terisi(data.get("data")) {
         return Reply::text(NOT_FOUND).with_reaction("❌");
     }
     let film = data.get("data").unwrap_or(&Value::Null);
     let streams = streams_of(&data);
     let downloads = downloads_of(&data);
 
-    // `try { await axios.get(film.thumbnail, …) } catch {}` — hasilnya
+    // Unduhan thumbnail diabaikan hasilnya —
     // dibuang, jadi kegagalan di sini tidak menggerakkan apa pun.
     if let Some(thumb) = film
         .get("thumbnail")
-        .filter(|v| js_truthy(Some(*v)))
+        .filter(|v| nilai_terisi(Some(*v)))
         .and_then(Value::as_str)
     {
         let _ = ctx.http.get(thumb);
@@ -301,7 +290,7 @@ mod tests {
     }"#;
 
     #[test]
-    fn output_sama_dengan_js() {
+    fn output_sesuai_kontrak() {
         // Kartu pakai.
         assert_eq!(
             help("."),
@@ -340,7 +329,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("filmget").unwrap();
         assert_eq!(p.meta.name, "filmget");
         assert_eq!(p.meta.alias, ["getfilm", "filmdetail", "filminfo"]);
@@ -354,7 +343,6 @@ mod tests {
         assert_eq!(p.meta.cooldown, 10);
         assert_eq!(p.meta.energi, 1);
         assert!(p.meta.is_enabled);
-        // `pluginConfig` versi awal tidak menyebut flag permission sama sekali.
         assert!(!p.meta.is_group && !p.meta.is_private);
         assert!(!p.meta.is_owner && !p.meta.is_premium && !p.meta.is_admin);
     }
@@ -440,7 +428,7 @@ mod tests {
     }
 
     #[test]
-    fn a_falsy_status_or_missing_data_reports_not_found() {
+    fn an_invalid_status_or_missing_data_reports_not_found() {
         for body in [
             r#"{"status": false, "data": {"title": "A"}}"#,
             r#"{"status": true}"#,
@@ -455,7 +443,7 @@ mod tests {
 
     #[test]
     fn a_failing_thumbnail_request_does_not_break_the_reply() {
-        // `try { … } catch {}`.
+        // Kegagalan unduhan thumbnail diabaikan.
         let http = Stub::new(&[(FILM, DETAIL)]);
         let r = run(http.clone(), "https://tv.neoxr.eu/film/civil-war-2024");
         assert!(body_of(&r).starts_with("🎬 *Civil War*"), "{}", body_of(&r));

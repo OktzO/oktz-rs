@@ -1,8 +1,8 @@
 //! Kirim pesan NGL.
 //!
-//! `Keterbatasan:` `sendNgl` di versi awal menjalankan fallback cuki → nexray, dan reaksi
+//! `Keterbatasan:` `sendNgl` di plugin ini menjalankan fallback cuki → nexray, dan reaksi
 //! `🎴` sebelum pemakaian dihapus karena `Reply` hanya mampu satu reaksi (yang penutup).
-//! Semua jaringan lewat `ctx.http`; tidak menyalin logika ke sini, melainkan meniru alurnya
+//! Semua jaringan lewat `ctx.http`; tidak menyalin logika ke sini, melainkan mengikuti alurnya
 //! (cuki dulu, nexray cadangan) lewat dua permintaan HTTP.
 
 use oktz_plugin_api::{Ctx, HttpError, HttpGet, Reply, plugin};
@@ -36,9 +36,8 @@ fn error_template(prefix: &str, command: &str) -> String {
 /// `sendNgl(link, text, 1)`.
 ///
 /// Cuki: `POST https://api.cuki.biz.id/api/ephoto/ngl?apikey=<key>`
-// JSON `{ link, text }`; sukses kalau `res.data.success !== false`.
 /// Nexray: `GET https://api.nexray.eu.cc/tools/spamngl?url=...&jumlah=1&pesan=...`;
-/// sukses kalau `res.data.status` truthy.
+/// sukses kalau `res.data.status` bernilai.
 fn send_ngl(http: &dyn HttpGet, cuki_key: &str, link: &str, kata: &str) -> Result<(), HttpError> {
     if !cuki_key.is_empty() {
         let url = format!(
@@ -63,10 +62,7 @@ fn send_ngl(http: &dyn HttpGet, cuki_key: &str, link: &str, kata: &str) -> Resul
     );
     let res = http.get(&url)?;
     let data = res.json().unwrap_or(Value::Null);
-    if data
-        .get("status")
-        .is_some_and(crate::common::js_truthy_value)
-    {
+    if data.get("status").is_some_and(crate::tools::bernilai_ref) {
         Ok(())
     } else {
         Err(oktz_plugin_api::HttpError {
@@ -241,7 +237,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("sendngl").unwrap();
         assert_eq!(p.meta.name, "sendngl");
         assert!(p.meta.alias.is_empty());
@@ -355,7 +351,6 @@ mod tests {
 
     #[test]
     fn error_template_mengikuti_ganti_prefix_dan_command() {
-        // memakai `prefix || '.'` dan `command || '?'`;
         // `crate::common::error_template` tidak punya fallback itu.
         assert_eq!(
             error_template("", ""),

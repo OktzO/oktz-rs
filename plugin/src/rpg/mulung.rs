@@ -57,8 +57,6 @@ pub fn mulung(ctx: Ctx) -> Reply {
             let have = slot.as_i64().unwrap_or(0);
             *slot = serde_json::json!(have + qty);
             results.push((name, qty));
-            // `Math.floor(Math.random() * 50 + 10)` — diacak PER ITEM, jadi
-            // barang yang banyak tidak otomatis lebih mahal.
             money += qty * roll_incl(10, 59);
         }
     }
@@ -124,7 +122,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("mulung").unwrap();
         assert_eq!(p.meta.name, "mulung");
         assert_eq!(p.meta.alias, ["scavenge", "kumpulsampah"]);

@@ -1,5 +1,3 @@
-//! `db.setting('storeLists')` (daftar info toko).
-
 use oktz_plugin_api::registry::MediaSource;
 use oktz_plugin_api::{Ctx, Reply, plugin};
 use serde_json::Value;
@@ -10,18 +8,17 @@ const FOOTER_TAIL: &str = "` untuk membaca detail informasi_";
 
 /// `l.image ? "🖼️": l.video ? "🎬": "📝"` —.
 fn media_icon(item: &Value) -> &'static str {
-    if truthy_field(item, "image") {
+    if has_media_field(item, "image") {
         "🖼️"
-    } else if truthy_field(item, "video") {
+    } else if has_media_field(item, "video") {
         "🎬"
     } else {
         "📝"
     }
 }
 
-/// `l.image` / `l.video` dibaca sebagai versi awal: key/value yang bukan `null`/
-/// `undefined`/`false`/`0`/`""` dianggap ada.
-fn truthy_field(item: &Value, key: &str) -> bool {
+/// Nilai media dianggap ada bila bukan `null`, `false`, `0`, atau string kosong.
+fn has_media_field(item: &Value, key: &str) -> bool {
     match item.get(key) {
         None | Some(Value::Null) => false,
         Some(Value::Bool(b)) => *b,
@@ -50,22 +47,20 @@ pub fn list(ctx: Ctx) -> Reply {
         return Reply::text(EMPTY);
     }
 
-    // `parseInt(input) - 1`. `parseInt` membaca AWALAN
-    // angka lalu membuang sisa non-digit, jadi "1abc" tetap 1 — beda
-    // `parseInt` versi ketat yang akan menolak.
-    if let Some(idx) = js_parse_int(ctx.text.trim()).and_then(|n| n.checked_sub(1))
-        && (idx as usize) < lists.len()
+    if let Some(idx) = ctx
+        .text
+        .trim()
+        .parse::<usize>()
+        .ok()
+        .and_then(|n| n.checked_sub(1))
+        .filter(|idx| *idx < lists.len())
     {
-        let item = &lists[idx as usize];
+        let item = &lists[idx];
         let txt = item
             .get("content")
             .and_then(Value::as_str)
             .unwrap_or("-")
             .to_string();
-        // : image → `Reply::Image` dengan URL; video TIDAK
-        // punya padanan Reply (tidak ada variant video) dan `ctx` tidak
-        // membawa media, jadi video jatuh ke teks — sama seperti `m.reply`
-        // yang jadi tempat teks dikirim.
         return match (item.get("image"), item.get("video")) {
             (Some(Value::String(url)), _) if !url.is_empty() => {
                 Reply::image(MediaSource::url(url), txt)
@@ -100,28 +95,6 @@ pub fn list(ctx: Ctx) -> Reply {
     Reply::text(txt)
 }
 
-/// `parseInt(s)` untuk basis-10 tanpa tanda ekspon: baca
-/// digit awal, buang sisa. `None` kalau tidak ada digit sama sekali —
-/// persis `isNaN(parseInt(...))`.
-///
-/// Penting: yang diparse HANYA digit prefiksnya. `parseInt("2.9")` = 2,
-/// bukan 2.9 — kalau seluruh string diparse, `"1abc"` jadi `NaN`
-/// branch "pilih nomor" tidak pernah tercapai untuk input berantakan.
-pub(crate) fn js_parse_int(s: &str) -> Option<i64> {
-    let t = s.trim_start();
-    let (sign, rest) = match t.strip_prefix('-') {
-        Some(r) => (-1i64, r),
-        None => (1i64, t.strip_prefix('+').unwrap_or(t)),
-    };
-    let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
-    if digits.is_empty() {
-        return None;
-    }
-    // Digit bisa jauh melebihi i64 hanya untuk input sintetis; saturate
-    // seperti yang dilakukan mesin versi awal, jangan panic.
-    Some(sign * digits.parse::<i64>().unwrap_or(i64::MAX))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -144,7 +117,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("list").unwrap();
         assert_eq!(p.meta.name, "list");
         assert_eq!(p.meta.alias, ["liststore", "daftar", "info"]);
@@ -163,15 +136,12 @@ mod tests {
         for a in ["liststore", "info"] {
             assert_eq!(oktz_plugin_api::find(a).unwrap().meta.name, "list");
         }
-        // `daftar` bentrok di versi awal: alias di sini, tapi memakai
-        // kunci yang sama sebagai command. `getPlugin` versi awal mengutamakan
         // `commands` atas `aliases`, jadi `daftar` memang milik plugin itu.
         assert_eq!(oktz_plugin_api::find("daftar").unwrap().meta.name, "daftar");
     }
 
     #[test]
     fn an_absent_setting_shows_the_empty_branch() {
-        // `db.setting('storeLists') || []` — key tidak ada = array kosong.
         assert_eq!(text_of(&run(serde_json::json!({}), "")), EMPTY);
     }
 
@@ -228,7 +198,7 @@ mod tests {
         assert_eq!(
             r.media_source().map(|m| m.label()).as_deref(),
             Some("url"),
-            "sumber harus URL, bukan Path — `list.js:39` meneruskan l.image apa adanya"
+            "sumber harus URL, bukan Path"
         );
         assert_eq!(text_of(&r), "caption");
     }
@@ -246,17 +216,18 @@ mod tests {
         }
     }
 
-    // `parseInt` membaca awalan digit lalu membuang sisa — "2abc" = 2.
     #[test]
-    fn parse_int_matches_javascript_including_trailing_garbage() {
-        assert_eq!(js_parse_int("1"), Some(1));
-        assert_eq!(js_parse_int(" 2 "), Some(2));
-        assert_eq!(js_parse_int("2abc"), Some(2));
-        assert_eq!(js_parse_int("2.9"), Some(2));
-        assert_eq!(js_parse_int("-3"), Some(-3));
-        assert_eq!(js_parse_int("abc"), None);
-        assert_eq!(js_parse_int(""), None);
-        assert_eq!(js_parse_int("   "), None);
-        assert_eq!(js_parse_int("1e3"), Some(1));
+    fn numeric_index_requires_the_whole_argument_to_be_a_number() {
+        let settings = serde_json::json!({"storeLists": [
+            {"name": "A", "content": "satu"},
+            {"name": "B", "content": "dua"}
+        ]});
+        assert_eq!(text_of(&run(settings.clone(), " 2 ")), "dua");
+        for bad in ["2abc", "2.9", "1e3", "-1", "abc", ""] {
+            assert!(
+                text_of(&run(settings.clone(), bad)).starts_with("📋 *DAFTAR INFORMASI TOKO*"),
+                "input {bad:?} harus jatuh ke daftar"
+            );
+        }
     }
 }

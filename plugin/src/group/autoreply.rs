@@ -3,7 +3,7 @@
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::Value;
 
-use crate::common::{body_stripped, js_truthy, now_ms};
+use crate::common::{body_stripped, now_ms};
 
 /// `defaultTriggers`.
 const DEFAULT_TRIGGERS: [(&str, &str); 4] = [
@@ -13,7 +13,6 @@ const DEFAULT_TRIGGERS: [(&str, &str); 4] = [
     ("assalamualaikum", "Waalaikumsalam saudaraku"),
 ];
 
-/// `String.prototype.substring(0, n)` memotong pada unit UTF-16, bukan char
 /// atau byte — emoji dihitung dua unit. Hasil: teks terpotong dan apakah
 /// `length > n` (penentu sufiks `...`).
 fn potong_utf16(s: &str, n: usize) -> (String, bool) {
@@ -30,20 +29,18 @@ fn potong_utf16(s: &str, n: usize) -> (String, bool) {
     (out, false)
 }
 
-/// `db.setting('autoreplyPrivate') ?? false` — kebenaran versi awal (`:34`, `:55`),
-/// bukan `as_bool`: string `"0"` tetap truthy di versi awal.
 fn setting_privat(ctx: &Ctx) -> bool {
-    js_truthy(ctx.setting("autoreplyPrivate"))
+    ctx.setting("autoreplyPrivate")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
 }
 
-/// `db.setting('smartTriggers') ?? config.features?.smartTriggers ?? false`
-/// (`:177`) — fallback config bernilai `false` statis, jadi kebenaran nilai
-/// store sudah cukup; tidak ada (atau `null`) berarti `false`.
 fn global_smart(ctx: &Ctx) -> bool {
-    js_truthy(ctx.setting("smartTriggers"))
+    ctx.setting("smartTriggers")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
 }
 
-/// `groupData.customReplies || []` (`:182`, `:289`, `:344`, `:371`).
 fn custom_replies(ctx: &Ctx) -> Vec<Value> {
     ctx.group_field("customReplies")
         .and_then(Value::as_array)
@@ -93,7 +90,7 @@ fn status_text(
                 &(match group_status {
                     None => "DEFAULT".to_string(),
                     Some(v) => {
-                        if js_truthy(Some(v)) {
+                        if v.as_bool().unwrap_or(false) {
                             crate::common::i18n_tr("plugins.autoreply.k99284501b1")
                         } else {
                             crate::common::i18n_tr("plugins.autoreply.kcf425c2666")
@@ -141,7 +138,6 @@ fn status_text(
     text
 }
 
-/// Pesan format salah cabang `add` grup (`:232-247`).
 fn format_salah_grup(prefix: &str) -> String {
     crate::common::i18n_tr_fill(
         "plugins.autoreply.k632131ef58",
@@ -218,7 +214,6 @@ pub fn autoreply(ctx: Ctx) -> Reply {
                     &[("p0", &ctx.prefix.to_string())],
                 ));
             };
-            // `indexOf('global add ') + 11` — `-1 + 11 = 10` di versi awal kalau tidak
             // ketemu; tidak ada jalur masuk yang menghasilkannya, tapi
             // aritmetikanya dipertahankan.
             let lower = body.to_lowercase();
@@ -298,7 +293,7 @@ pub fn autoreply(ctx: Ctx) -> Reply {
                 &[("p0", &format!("{}", list.len()))],
             );
             for (i, r) in list.iter().enumerate() {
-                let has_image = if js_truthy(r.get("image")) {
+                let has_image = if r.get("image").is_some_and(|v| !v.is_null()) {
                     "🖼️"
                 } else {
                     ""
@@ -344,11 +339,9 @@ pub fn autoreply(ctx: Ctx) -> Reply {
 
     // --- status (`:179-213`) ----------------------------------------------
     if action.is_none() || action.as_deref() == Some("status") {
-        // `groupStatus ?? globalSmartTriggers` — hanya undefined/null
-        // jatuh ke global; `false` dan `0` tetap NONAKTIF.
         let efektif = match group_status {
             None | Some(Value::Null) => global_smart(&ctx),
-            Some(v) => js_truthy(Some(v)),
+            Some(v) => v.as_bool().unwrap_or(false),
         };
         return Reply::text(status_text(
             &ctx,
@@ -381,7 +374,6 @@ pub fn autoreply(ctx: Ctx) -> Reply {
             let Some(pipe) = body.find('|') else {
                 return Reply::text(format_salah_grup(&ctx.prefix));
             };
-            // `indexOf('add ') + 4` — `-1 + 4 = 3` di versi awal kalau tidak ketemu.
             let lower = body.to_lowercase();
             let start = lower.find("add ").map_or(3, |i| i + 4);
             let trigger = body.get(start..pipe).unwrap_or("").trim().to_string();
@@ -398,15 +390,12 @@ pub fn autoreply(ctx: Ctx) -> Reply {
                     .as_deref()
                     == Some(trigger.to_lowercase()).as_deref()
             });
-            // Unduhan gambar tidak diimplementasikan — `imagePath` selalu null (jalur
-            // gagal-unduh versi awal, `:272-281`). Entri lama DIGANTI DI TEMPAT
             // (`customReplies[existingIndex] = replyData`, `:314`),
             // `keepsOldImage = !imagePath && !!previousImage` berarti gambar
-            // lama (kalau ada, dari era versi awal) tetap dipakai.
             let mut image = Value::Null;
             if let Some(i) = posisi {
                 let lama = list[i].get("image").cloned().unwrap_or(Value::Null);
-                if js_truthy(Some(&lama)) {
+                if !lama.is_null() {
                     image = lama;
                 }
             }
@@ -464,7 +453,6 @@ pub fn autoreply(ctx: Ctx) -> Reply {
                 ));
             };
             // `unlinkSync` pada berkas gambar (`:351-357`) tidak diimplementasikan —
-            // di versi awal dibungkus `try/catch` kosong, balasan tidak berubah.
             list.remove(i);
             Reply::text(ctx.tr_fill(
                 "plugins.autoreply.kf038f06969",
@@ -491,7 +479,7 @@ pub fn autoreply(ctx: Ctx) -> Reply {
             if !list.is_empty() {
                 text.push_str("*CUSTOM TRIGGERS:*\n");
                 for r in &list {
-                    let has_image = if js_truthy(r.get("image")) {
+                    let has_image = if r.get("image").is_some_and(|v| !v.is_null()) {
                         "🖼️"
                     } else {
                         ""
@@ -503,8 +491,11 @@ pub fn autoreply(ctx: Ctx) -> Reply {
                         _ => "-".to_string(),
                     };
                     text.push_str(&format!("• *{trigger}* {has_image}\n"));
-                    if js_truthy(r.get("reply")) {
-                        let reply = r.get("reply").and_then(Value::as_str).unwrap_or("");
+                    if let Some(reply) = r
+                        .get("reply")
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.is_empty())
+                    {
                         let (potong, lebih) = potong_utf16(reply, 35);
                         text.push_str(&format!("  ↳ {potong}{}\n", if lebih { "..." } else { "" }));
                     }
@@ -587,7 +578,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = find("autoreply").unwrap();
         assert_eq!(p.meta.name, "autoreply");
         assert_eq!(p.meta.alias, ["smarttrigger", "smarttriggers", "ar"]);
@@ -696,7 +687,6 @@ mod tests {
             { "trigger": "lain", "reply": "x" }
         ] });
         let r = run(c);
-        // versi awal: `globalCustomReplies[existingIndex].reply = reply` — field lain
         // dan urutan tetap.
         assert_eq!(
             r.mutations(),
@@ -732,8 +722,6 @@ mod tests {
         c.settings =
             serde_json::json!({ "globalCustomReplies": [{ "trigger": "halo", "reply": "a" }] });
         let t = text_of(&run(c));
-        // `m.reply(text.trim())` membuang newline terakhir,
-        // tapi spasi setelah `*halo*` tetap ada karena `hasImage` kosong.
         assert!(t.contains("1. *halo* \n   ↳ a"), "{t}");
         assert!(t.contains("Total: *1* replies"), "{t}");
         // memakai bentuk TUNGGAL — beda dari daftar grup.
@@ -845,7 +833,7 @@ mod tests {
     }
 
     #[test]
-    fn stored_false_is_falsy_and_not_nullish() {
+    fn stored_false_does_not_fall_back_to_global() {
         let mut c = ctx_grup(&[], "");
         c.group_data = serde_json::json!({ "autoreply": false });
         c.settings = serde_json::json!({ "smartTriggers": true });
@@ -1034,7 +1022,7 @@ mod tests {
     // --- helper --------------------------------------------------------------
 
     #[test]
-    fn utf16_cutting_matches_javascript_units() {
+    fn utf16_cutting_matches_units() {
         let emoji = "🎆".repeat(5);
         assert_eq!(potong_utf16(&emoji, 10), (emoji.clone(), false));
         assert_eq!(potong_utf16(&emoji, 9), ("🎆".repeat(4), true));

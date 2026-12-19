@@ -1,17 +1,9 @@
 //! Download video/slide TikTok tanpa watermark.
 //!
-//! `Keterbatasan:` yang berbeda dari versi awal, beserta alasannya:
-//! - `resolveTikTokUrl` mengikuti redirect短 link
-//! `vt.tiktok.com` dan mengambil URL akhirnya. Klien HTTP Rust mengikuti
-//! redirect secara internal tapi tidak参加会议 URL akhir, jadi short link
-//! diteruskan apa adanya — Savett dan TikWM sama-sama menerimanya.
-//! - Urutan provider: versi awal mencoba TikWM lalu Savett.
-//! `oktz_scraper::tiktok::ttdown` sudah merantai TikWM → Savett → YuuLabs →
-//! MusicalDown, jadi rantai yang lebih panjang itu yang dipakai di sini.
-//! - `formatDate` memakai `toLocaleDateString`
-//! locale Inggris; tanpa ICU di Rust, scraper memakai format ISO-like.
-//! - Album slide butuh `albumMessage` + `relayMessage` per slide
-//! ; kontrak `Reply` cuma satu media per pesan, jadi
+//! Short link diteruskan apa adanya ke scraper karena klien HTTP mengikuti
+//! redirect secara internal tanpa mengekspos URL akhir. Scraper memakai rantai
+//! TikWM → Savett → YuuLabs → MusicalDown. Format tanggal memakai format
+//! ISO-like dari scraper. Karena `Reply` hanya membawa satu media per pesan,
 //! cabang foto mengirim foto pertama saja.
 
 use oktz_plugin_api::registry::{CardHeader, InteractiveButton};
@@ -164,9 +156,9 @@ pub(crate) fn caption_foto(hasil: &Value) -> String {
 pub(crate) const SLIDE_BERHASIL: &str =
     "📸 Slide berhasil dikirim!\nTekan tombol di bawah untuk ambil music.";
 
-/// Cabang `catch`.
+/// Pesan kegagalan.
 ///
-/// `detail` = `e.message?.slice(0, 300) || "Unknown error"`.
+/// Detail error dibatasi 300 karakter; kosong menjadi `"Unknown error"`.
 pub(crate) fn gagal(prefix: &str, detail: &str) -> String {
     let potong: String = detail.chars().take(300).collect();
     let detail = if potong.is_empty() {
@@ -226,7 +218,7 @@ pub fn tiktok(ctx: Ctx) -> Reply {
         d == "0" || d.is_empty()
     };
     if !post_foto && let Some(alamat) = url_video(&hasil) {
-        // `axios.get(videoItem.url, { responseType: "arraybuffer" })`
+        // Unduh video sebagai byte
         //
         let Ok(res) = ctx.http.call(
             &HttpCall::get(&alamat)
@@ -244,7 +236,7 @@ pub fn tiktok(ctx: Ctx) -> Reply {
             .find(|(k, _)| k.eq_ignore_ascii_case("content-type"))
             .map(|(_, v)| v.clone())
             .unwrap_or_default();
-        // `if (ct.includes("text/html")) throw`.
+        // Respons HTML dianggap gagal.
         if content_type.contains("text/html") {
             return gagal_reply("Gagal mendapatkan file video (response HTML)");
         }
@@ -253,8 +245,7 @@ pub fn tiktok(ctx: Ctx) -> Reply {
         } else {
             "video/mp4".to_string()
         };
-        // `sock.sendButton(jid, buffer, caption, m, { type: "video", buttons })`
-        // Video jadi header kartu native-flow.
+        // Video menjadi header kartu native-flow.
         return Reply::interactive(caption_video(&hasil))
             .with_header(
                 CardHeader::new()
@@ -270,12 +261,7 @@ pub fn tiktok(ctx: Ctx) -> Reply {
         .and_then(Value::as_str)
         .filter(|u| !u.is_empty())
     {
-        // Album slide lalu tombol "ambil music".
-        //
-        // `Keterbatasan:` `Reply::Sequence` tidak boleh dibungkus `Reaction`
-        // (pipeline merender `Sequence` lewat loop, bukan `render_reply`), jadi
-        // reaksi ✅ pada jalur ini tidak ikut — sama
-        // `download/tiktokdl2.rs`.
+        // Album slide tidak bisa dibungkus reaksi pada `Reply::Sequence`.
         return Reply::sequence(vec![
             Reply::interactive(caption_foto(&hasil))
                 .with_header(CardHeader::new().image(Ms::url(foto).with_mimetype("image/jpeg")))
@@ -323,10 +309,9 @@ mod tests {
     }
 
     #[test]
-    fn meta_sama_dengan_js() {
+    fn metadata_sesuai_kontrak() {
         let p = oktz_plugin_api::find("tiktok").unwrap();
         assert_eq!(p.meta.name, "tiktok");
-        // versi awal `name: ["tiktok", "tt", "ttmp4"]` + `alias: ["tiktokdl", "ttdown"]`.
         assert_eq!(p.meta.alias, ["tt", "ttmp4", "tiktokdl", "ttdown"]);
         assert_eq!(p.meta.category, "download");
         assert_eq!(
@@ -347,7 +332,7 @@ mod tests {
     }
 
     #[test]
-    fn url_tiktok_valid_menurut_regex_js() {
+    fn url_tiktok_valid_menerima_host_tiktok() {
         assert!(url_tiktok_valid("https://vt.tiktok.com/ZSxxxx/"));
         assert!(url_tiktok_valid("https://www.tiktok.com/@user/video/1"));
         assert!(url_tiktok_valid("https://vm.tiktok.com/abc"));
@@ -355,7 +340,7 @@ mod tests {
     }
 
     #[test]
-    fn caption_video_mengikuti_baris_javascript() {
+    fn caption_video_sesuai_format() {
         let c = caption_video(&hasil_contoh());
         assert!(c.contains("🎵 *𝗧 𝗜 𝗞 𝗧 𝗢 𝗞"), "{c}");
         assert!(c.contains("[tikwm]"), "{c}");
@@ -369,7 +354,7 @@ mod tests {
     }
 
     #[test]
-    fn caption_foto_mengikuti_baris_javascript() {
+    fn caption_foto_sesuai_format() {
         // Ikon 📸, baris `- Music:`, `- Uploaded:`
         // judul `*Statistik Konten:*`.
         let c = caption_foto(&hasil_contoh());
@@ -386,7 +371,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js() {
+    fn output_sesuai_kontrak() {
         // Pesan gagal.
         assert_eq!(
             gagal(".", "Gagal mengunduh"),

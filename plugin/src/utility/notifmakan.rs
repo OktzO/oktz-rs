@@ -30,8 +30,6 @@ pub(crate) fn parse_jadwal(input: &str) -> Vec<String> {
     out
 }
 
-/// `entry.jadwal` — array apa adanya; bentuk lain (`undefined`, objek, teks)
-/// menjadi kosong, persis `existing.jadwal.map(...)` yang akan melempar kalau
 /// bukan array — di sini dibaca sebagai tidak ada jadwal.
 pub(crate) fn jadwal_of(entry: &Value) -> &[Value] {
     entry
@@ -40,7 +38,6 @@ pub(crate) fn jadwal_of(entry: &Value) -> &[Value] {
         .map_or(&[], Vec::as_slice)
 }
 
-/// `getMealLabel` — dipakai juga oleh scheduler yang mengirim pengingat.
 pub(crate) fn meal_label(jam: &str) -> &'static str {
     let hour: i64 = jam.split(':').next().unwrap_or("0").parse().unwrap_or(0);
     match hour {
@@ -51,12 +48,10 @@ pub(crate) fn meal_label(jam: &str) -> &'static str {
     }
 }
 
-/// `getNotifKey(sender, chatJid)`.
 pub(crate) fn entry_key(ctx: &Ctx) -> String {
     format!("{}_{}", ctx.sender, ctx.chat)
 }
 
-/// `db.setting(key) || {}` — seluruh peta, untuk ditulis ulang utuh.
 pub(crate) fn store_of(ctx: &Ctx, key: &str) -> serde_json::Map<String, Value> {
     ctx.setting(key)
         .and_then(Value::as_object)
@@ -64,15 +59,13 @@ pub(crate) fn store_of(ctx: &Ctx, key: &str) -> serde_json::Map<String, Value> {
         .unwrap_or_default()
 }
 
-/// `data[key] || null`.
 pub(crate) fn get_notif(ctx: &Ctx, key: &str) -> Option<Value> {
     store_of(ctx, key)
         .get(&entry_key(ctx))
         .cloned()
-        .filter(crate::common::js_truthy_value)
+        .filter(|v| v.is_object())
 }
 
-/// `db.setting(key, data)` — mutasinya seluruh peta, bukan satu entri.
 pub(crate) fn put_notif(
     ctx: &Ctx,
     key: &str,
@@ -86,7 +79,6 @@ pub(crate) fn put_notif(
     }
 }
 
-/// `setNotifMakan` — `lastSent`/`createdAt`
 /// lama dipertahankan.
 pub(crate) fn set_notif_makan(
     ctx: &Ctx,
@@ -99,13 +91,13 @@ pub(crate) fn set_notif_makan(
     let last_sent = prev
         .as_ref()
         .and_then(|p| p.get("lastSent"))
-        .filter(|v| crate::common::js_truthy_value(v))
+        .filter(|v| !v.is_null())
         .cloned()
         .unwrap_or_else(|| serde_json::json!({}));
     let created_at = prev
         .as_ref()
         .and_then(|p| p.get("createdAt"))
-        .filter(|v| crate::common::js_truthy_value(v))
+        .filter(|v| !v.is_null())
         .cloned()
         .unwrap_or_else(|| serde_json::json!(crate::common::now_ms()));
     put_notif(
@@ -129,7 +121,7 @@ pub(crate) fn status_of(existing: Option<&Value>) -> &'static str {
     match existing {
         None => "⚪ Belum diatur",
         Some(e) => {
-            if crate::common::js_truthy(e.get("enabled")) {
+            if e.get("enabled").and_then(Value::as_bool).unwrap_or(false) {
                 "✅ Aktif"
             } else {
                 "❌ Nonaktif"
@@ -167,8 +159,8 @@ fn info(ctx: &Ctx) -> String {
     if let Some(menu) = existing
         .as_ref()
         .and_then(|e| e.get("menu"))
-        .filter(|v| crate::common::js_truthy_value(v))
         .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
     {
         out.push_str(&ctx.tr_fill("plugins.notifmakan.kf33fef630d", &[("p0", menu)]));
     }
@@ -255,7 +247,7 @@ pub fn notifmakan(ctx: Ctx) -> Reply {
     if sub.as_deref() == Some("on") && bare {
         if let Some(entry) = existing
             .clone()
-            .filter(|e| crate::common::js_truthy(e.get("enabled")))
+            .filter(|e| e.get("enabled").and_then(Value::as_bool).unwrap_or(false))
         {
             let list = crate::common::joined_strings(jadwal_of(&entry));
             return Reply::text(format!(
@@ -388,7 +380,6 @@ mod tests {
         }
     }
 
-    /// Nilai `Mutation::SetSetting` = peta entri yang menjadi isi setting
     /// `notifMakan`, jadi entri dibaca langsung dari sana.
     fn entry_of(written: &Value) -> Value {
         written[KEY].clone()
@@ -403,7 +394,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("notifmakan").unwrap();
         assert_eq!(p.meta.name, "notifmakan");
         assert_eq!(p.meta.alias, ["jadwalmakan", "makanreminder"]);
@@ -419,10 +410,7 @@ mod tests {
         );
         assert_eq!(p.meta.cooldown, 5);
         assert_eq!(p.meta.energi, 0);
-        assert!(
-            !p.meta.is_group && !p.meta.is_private,
-            "keduanya false di JS"
-        );
+        assert!(!p.meta.is_group && !p.meta.is_private, "keduanya false");
         assert!(!p.meta.is_admin && !p.meta.is_bot_admin && !p.meta.is_owner);
     }
 
@@ -697,7 +685,7 @@ mod tests {
     }
 
     #[test]
-    fn meal_labels_follow_the_js_bands() {
+    fn meal_labels_follow_the_bands() {
         for (jam, label) in [
             ("04:00", "pagi"),
             ("09:59", "pagi"),

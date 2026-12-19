@@ -1,22 +1,14 @@
 //! Cari artwork lewat `api-faa.my.id`.
 //!
-//! `Keterbatasan:` hasil pencarian dikirim sebagai `albumMessage` (`sock.sendMessage`), dan
-//! `Reply` hanya punya satu sumber media per balasan — tidak ada padanan album. Yang
-//! dipindah: guard kata kunci, daftar URL hasil, unduhan tiap gambar (termasuk kegagalan
-//! unduhan yang di versi awal masuk `catch`), dan reaksi. Balasan tanpa media yang berhasil
-//! dikirim apa adanya — tidak ada teks lain di versi awal untuk album itu.
-//!
-//! `Keterbatasan:` `fotoApi.apiFaa.get("/faa/google-image", …)` adalah yang menambah
-//! `User-Agent` bawaan dan parameter query; URL-nya ditulis langsung di sini dengan bentuk
-//! yang sama.
+//! `Reply` hanya membawa satu sumber media per balasan, jadi semua URL hasil
+//! divalidasi unduhannya lalu balasan dikirim tanpa media/tambahan teks.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 use serde_json::Value;
 
 use crate::tools::phisingataubukan::encode_uri_component;
 
-/// `config.APIkey?.neoxr || ''` — lihat catatan `Keterbatasan:`
-/// `search/android1.rs`.
+/// Kunci API Neoxr; kosong sampai `Ctx` menyediakan konfigurasi.
 const NEOXR_APIKEY: &str = "";
 
 /// Guard kata kunci.
@@ -27,7 +19,7 @@ pub(crate) fn no_query(prefix: &str) -> String {
     )
 }
 
-/// `status` falsy.
+/// Pesan saat pencarian tidak menemukan hasil.
 pub(crate) fn not_found(query: &str) -> String {
     crate::common::i18n_tr_fill(
         "plugins.bingimage.kd96b81811d",
@@ -35,7 +27,7 @@ pub(crate) fn not_found(query: &str) -> String {
     )
 }
 
-/// `apiFaa` provider `baseURL` + endpoint + params.
+/// URL API pencarian gambar.
 pub(crate) fn api_url(query: &str) -> String {
     format!(
         "https://api-faa.my.id/faa/google-image?query={}&apikey={NEOXR_APIKEY}",
@@ -43,8 +35,7 @@ pub(crate) fn api_url(query: &str) -> String {
     )
 }
 
-/// `data.result` sebagai daftar URL — `results.map(url => …)` butuh array;
-/// bentuk lain membuat `.map` melempar TypeError dan masuk `catch` (`☢`).
+/// Daftar URL dari `data.result[].url`; `None` bila bentuknya tidak valid.
 pub(crate) fn result_urls(data: &Value) -> Option<Vec<String>> {
     data.get("result")?
         .as_array()?
@@ -83,18 +74,16 @@ pub fn bingimage(ctx: Ctx) -> Reply {
     };
     let data = resp.json().unwrap_or(Value::Null);
 
-    if !crate::common::js_truthy(data.get("status")) {
+    if !crate::search::nilai_terisi(data.get("status")) {
         return Reply::text(not_found(&query)).with_reaction("❌");
     }
 
-    // `results.map(...)` di dalam `Promise.all`: bentuk lain bukan array ->
-    // TypeError -> `catch` -> template error.
+    // Bentuk `result` tidak valid → template error.
     let Some(urls) = result_urls(&data) else {
         return Reply::text(error).with_reaction("☢");
     };
 
-    // `axios.get(url, { responseType: "arraybuffer" })` untuk tiap hasil. Satu
-    // gagal saja sudah membuat `Promise.all` menolak -> `catch`.
+    // Semua URL hasil harus dapat diunduh; satu gagal → template error.
     for url in &urls {
         if ctx.http.get(url).is_err() {
             return Reply::text(error).with_reaction("☢");
@@ -222,7 +211,7 @@ mod tests {
         r#"{"status": true, "result": ["https://img.example/a.png", "https://img.example/b.png"]}"#;
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("bingimage").unwrap();
         assert_eq!(p.meta.name, "bingimage");
         assert_eq!(p.meta.alias, ["imagesearch", "carigambar", "bingimg"]);
@@ -251,7 +240,7 @@ mod tests {
     #[test]
     fn an_empty_query_shows_the_hint_without_a_request() {
         let http = Stub::empty();
-        // `m.text` tidak di-`trim` di versi awal, jadi spasi saja TIDAK kosong falsy.
+        // Query tidak di-trim; string kosong memunculkan petunjuk.
         assert_eq!(body_of(&run(http.clone(), "")), no_query("."));
         assert!(http.seen.lock().unwrap().is_empty());
     }
@@ -271,12 +260,12 @@ mod tests {
         assert_eq!(reaction_of(&r), Some("✅"));
         assert!(
             matches!(inner_of(&r), Reply::None),
-            "album tidak punya padanan Reply, jadi tidak ada media/text"
+            "balasan tanpa media dan teks tambahan"
         );
     }
 
     #[test]
-    fn a_falsy_status_reports_not_found_without_downloading() {
+    fn an_invalid_status_reports_not_found_without_downloading() {
         for body in [
             r#"{"status": false, "result": ["https://img.example/a.png"]}"#,
             r#"{"result": ["https://img.example/a.png"]}"#,

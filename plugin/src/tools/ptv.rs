@@ -1,8 +1,8 @@
 //! Kirim video sebagai PTV (circle video).
 //!
-//! `Keterbatasan:` WA `ptv: true` (bentuk video-note bulat) tidak ada padanannya di
+//! `Keterbatasan:` WA `ptv: true` (bentuk video-note bulat) tidak ada setara dengannya di
 //! `Reply::Video` (hanya `gif_playback`) — dikirim sebagai video loop tanpa suara (efek
-//! visual sama seperti versi awal yang juga memakai `gifPlayback: true`). Upgrade path:
+//! visual sama seperti plugin ini yang juga memakai `gifPlayback: true`). Upgrade path:
 //! tambah flag `ptv` di `Reply::Video` + wire `videoNote`.
 
 use oktz_plugin_api::{Ctx, IncomingKind, MediaOrigin, Reply, plugin};
@@ -29,8 +29,7 @@ fn gagal_unduh(asal: &str) -> String {
     is_private = false
 )]
 pub fn ptv(ctx: Ctx) -> Reply {
-    // Sumber: quoted video dulu (versi awal `m.quoted.isVideo`), lalu video pada pesan
-    // pemicu (versi awal `m.isVideo`).
+    // pemicu (plugin ini `m.isVideo`).
     let (asal, label) = match (&ctx.quoted, &ctx.media) {
         (Some(q), _) if q.kind == oktz_plugin_api::QuotedKind::Video => {
             (MediaOrigin::Quoted, "quoted")
@@ -43,7 +42,7 @@ pub fn ptv(ctx: Ctx) -> Reply {
         Ok(b) => b,
         Err(_) => return Reply::text(gagal_unduh(label)),
     };
-    // versi awal `if (!video)` → kartu cara pakai.
+    // plugin ini `if (!video)` → kartu cara pakai.
     if buffer.is_empty() {
         return Reply::text(usage(&ctx.prefix));
     }
@@ -133,7 +132,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("ptv").unwrap();
         assert_eq!(p.meta.name, "ptv");
         assert_eq!(p.meta.alias, ["pvideo", "circlevideo"]);
@@ -186,7 +185,7 @@ mod tests {
     }
 
     #[test]
-    fn quoted_wins_over_trigger_video_like_js() {
+    fn quoted_wins_over_trigger_video_like() {
         let stub = stub_ok(&[0x00; 500]);
         let ctx = Ctx {
             quoted: Some(quoted_video()),
@@ -199,7 +198,7 @@ mod tests {
     }
 
     #[test]
-    fn non_video_quote_shows_usage_like_js() {
+    fn non_video_quote_shows_usage_like() {
         for kind in [
             QuotedKind::Text,
             QuotedKind::Image,
@@ -227,8 +226,8 @@ mod tests {
     }
 
     #[test]
-    fn empty_buffer_shows_usage_card_like_js() {
-        // versi awal `if (!video)` — unduhan kosong dianggap tidak ada video.
+    fn empty_buffer_shows_usage_card_like() {
+        // plugin ini `if (!video)` — unduhan kosong dianggap tidak ada video.
         let ctx = Ctx {
             quoted: Some(quoted_video()),
             media_fetch: Arc::new(stub_ok(&[])),

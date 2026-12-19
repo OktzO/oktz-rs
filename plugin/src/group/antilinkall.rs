@@ -1,7 +1,5 @@
 //! Sakelar anti semua jenis link.
 //!
-//! `Keterbatasan:` hanya handler `.antilinkall` yang dipindah. Deteksi per-pesan ada di
-//! middleware dan butuh `sock.sendMessage` untuk menghapus pesan — `Ctx` tidak punya itu.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::Value;
@@ -139,7 +137,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("antilinkall").unwrap();
         assert_eq!(p.meta.name, "antilinkall");
         assert_eq!(p.meta.alias, ["alall", "antialllink"]);

@@ -1,36 +1,17 @@
-//! `src/scraper/fbdown.js` — ambil tautan video Facebook dari agregator nexray.
+//! Ambil tautan video Facebook dari agregator `api.nexray.eu.cc`.
 //!
-//! satu GET, tanpa API key. Yang disalin apa adanya:
-//! - `params: { url }` axios memakai `encode` sendiri (`axios/lib/helpers/buildURL.js`):
-//!   `encodeURIComponent` lalu `%3A`/`%24`/`%2C` dikembalikan ke `:`/`$`/`,`
-//!   dan `%20` jadi `+`. BEDA dari `encodeURIComponent` polos di `common.rs`.
-//! - `res.data?.status === true && res.data?.result` — perbandingan `=== true`
-//!   (bukan truthy) dan `result` harus ada.
-//! - `if (r.video_hd)` / `if (r.video_sd)` diuji truthy, jadi string kosong
-//!   tidak pernah masuk `medias`. Urutan push `hd` lalu `sd` menentukan urutan.
-//! - `title: r.title ?? ""` memakai `??`, jadi hanya `null`/`undefined` yang jadi
-//!   string kosong — `0` atau `false` tetap ikut apa adanya.
-//! - Seluruh badan dibungkus `try/catch`, jadi fungsi ini tidak pernah melempar:
-//!   kegagalan jaringan berakhir sebagai `{ status: false, message }` dengan
-//!   pesan dari klien HTTP, bukan `Err`.
-//!
-//! Catatan asal fungsi: `fbdown` dari paket npm `btch-downloader` adalah fungsi
-//! LAIN (request ke `backend1.tioo.eu.org/fbdown`, bentuk hasil
-//! `{ status, HD, Normal_video }`) dan hanya dipakai `src/scraper/aio.js`.
-//! File ini tidak menyentuh `btch-downloader` sama sekali, jadi tidak ada
-//! header `btch/<versi>` di sini.
-//!
-//! `httpAxios` memasang timeout 15 detik, `maxRedirects: 3`, dan
-//! `maxContentLength: 25 MB` — batas mesin, bukan tampilan, jadi tidak ditiru.
+//! Satu GET tanpa API key. Query `url` di-encode dengan kebijakan yang
+//! mempertahankan `:`, `$`, `,`, dan spasi menjadi `+`. Respons sukses wajib
+//! memiliki `status: true` dan objek `result`; media `hd` lalu `sd` disusun
+//! berurutan. Semua kegagalan, termasuk transport, dikembalikan sebagai
+//! `{ status: false, message }` dan fungsi tidak mengembalikan `Err`.
 
 use oktz_plugin_api::{HttpCall, HttpError, HttpGet};
 use serde_json::{Map, Value, json};
 
-use crate::common::truthy;
-
 const ENDPOINT: &str = "https://api.nexray.eu.cc/downloader/facebook";
 
-/// `fbdown(url)` (`fbdown.js:3-19`) — tidak pernah `Err`.
+/// Ambil tautan video Facebook; kegagalan menjadi `{ status: false, message }`.
 pub fn fbdown(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     match alur(http, url) {
         Ok(v) => Ok(v),
@@ -39,7 +20,7 @@ pub fn fbdown(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
 }
 
 fn alur(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
-    let target = format!("{ENDPOINT}?url={}", encode_axios(url));
+    let target = format!("{ENDPOINT}?url={}", encode_param(url));
     let res = http.call(&HttpCall::get(target))?;
     let body = res.json().unwrap_or(Value::Null);
 
@@ -48,21 +29,22 @@ fn alur(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
             message: "Gagal mengambil data dari API".to_string(),
         });
     }
-    // `res.data?.result` — harus truthy, jadi `null`, `0`, `""`, dan `false`
-    // semuanya ikut ke cabang gagal.
-    let Some(result) = body.get("result").filter(|r| truthy(r)) else {
+    let Some(result) = body.get("result").filter(|r| r.is_object()) else {
         return Err(HttpError {
             message: "Gagal mengambil data dari API".to_string(),
         });
     };
 
     let mut medias = Vec::new();
-    // Urutan append di `fbdown.js:11-12` menentukan urutan `medias`.
     for (kunci, kualitas) in [("video_hd", "hd"), ("video_sd", "sd")] {
-        if let Some(v) = result.get(kunci).filter(|v| crate::common::truthy(v)) {
+        if let Some(v) = result
+            .get(kunci)
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+        {
             let mut m = Map::new();
             m.insert("quality".to_string(), Value::String(kualitas.to_string()));
-            m.insert("url".to_string(), v.clone());
+            m.insert("url".to_string(), Value::String(v.to_string()));
             medias.push(Value::Object(m));
         }
     }
@@ -70,25 +52,24 @@ fn alur(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     let mut hasil = Map::new();
     hasil.insert("status".to_string(), Value::Bool(true));
     let mut isi = Map::new();
-    // `r.title ?? ""` — `??` hanya menyentuh null/undefined.
     isi.insert(
         "title".to_string(),
-        match result.get("title") {
-            None | Some(Value::Null) => Value::String(String::new()),
-            Some(v) => v.clone(),
-        },
+        Value::String(
+            result
+                .get("title")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+        ),
     );
     isi.insert("medias".to_string(), Value::Array(medias));
     hasil.insert("result".to_string(), Value::Object(isi));
     Ok(Value::Object(hasil))
 }
 
-/// `encode` axios untuk `params` (`axios/lib/helpers/buildURL.js:14-21`).
-///
-/// `encodeURIComponent` dulu, lalu `%3A`/`%24`/`%2C` dikembalikan menjadi
-/// `:`/`$`/`,` dan `%20` menjadi `+`. Huruf kecil ikut karena axios memakai
-/// flag `i`.
-fn encode_axios(raw: &str) -> String {
+/// Encode nilai query: alfanumerik dan `-_.!~*'()` dipertahankan, `:`, `$`,
+/// `,` dibiarkan, spasi menjadi `+`, sisanya persen heksadesimal huruf besar.
+fn encode_param(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     for b in raw.bytes() {
         let c = b as char;
@@ -97,8 +78,6 @@ fn encode_axios(raw: &str) -> String {
         {
             out.push(c);
         } else {
-            // Persis seperti `encodeURIComponent`; fours replace di bawah
-            // bekerja pada hasil yang sama karena Huruf besarnya sudah sama.
             match b {
                 b':' => out.push(':'),
                 b'$' => out.push('$'),
@@ -172,7 +151,7 @@ mod tests {
     }
 
     #[test]
-    fn hd_dan_sd_masuk_urutan_yang_sama_dengan_js() {
+    fn hd_dan_sd_masuk_urutan_hd_lalu_sd() {
         let http = StubHttp::baru(
             r#"{"status":true,"result":{"title":"Uji","video_hd":"https://cdn/hd.mp4",
                 "video_sd":"https://cdn/sd.mp4"}}"#,
@@ -209,10 +188,10 @@ mod tests {
     }
 
     #[test]
-    fn title_nol_dan_false_ikut_apa_adanya_karena_operator_ku_dua_tanda() {
+    fn title_non_string_atau_hilang_menjadi_string_kosong() {
         for (body, hope) in [
-            (r#"{"status":true,"result":{"title":0}}"#, json!(0)),
-            (r#"{"status":true,"result":{"title":false}}"#, json!(false)),
+            (r#"{"status":true,"result":{"title":0}}"#, json!("")),
+            (r#"{"status":true,"result":{"title":false}}"#, json!("")),
             (r#"{"status":true,"result":{"title":""}}"#, json!("")),
             (r#"{"status":true,"result":{"title":null}}"#, json!("")),
             (r#"{"status":true,"result":{}}"#, json!("")),
@@ -243,8 +222,7 @@ mod tests {
 
     #[test]
     fn kegagalan_jaringan_juga_status_false_bukan_error() {
-        // `catch` di JS menelan kegagalan transport, jadi `Ok` dengan pesan
-        // klien — `Err` tidak pernah keluar dari fungsi ini.
+        // Kegagalan transport dikembalikan sebagai `Ok` dengan pesan klien.
         #[derive(Debug, Default)]
         struct Mati;
         impl HttpGet for Mati {
@@ -283,14 +261,13 @@ mod tests {
     }
 
     #[test]
-    fn encode_axios_meloloskan_kolom_dan_menaruh_spasi_sebagai_plus() {
+    fn encode_param_meloloskan_kolom_dan_menaruh_spasi_sebagai_plus() {
         assert_eq!(
-            encode_axios("https://www.facebook.com/watch?v=xxx"),
+            encode_param("https://www.facebook.com/watch?v=xxx"),
             "https:%2F%2Fwww.facebook.com%2Fwatch%3Fv%3Dxxx"
         );
-        assert_eq!(encode_axios("a b"), "a+b");
-        assert_eq!(encode_axios("a:b,c$d"), "a:b,c$d");
-        // `!'()*-._~` tetap lolos seperti `encodeURIComponent`.
-        assert_eq!(encode_axios("!'()*-._~"), "!'()*-._~");
+        assert_eq!(encode_param("a b"), "a+b");
+        assert_eq!(encode_param("a:b,c$d"), "a:b,c$d");
+        assert_eq!(encode_param("!'()*-._~"), "!'()*-._~");
     }
 }

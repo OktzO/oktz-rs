@@ -1,6 +1,5 @@
 //! Mengubah foto profil bot.
 //!
-//! `Keterbatasan:` `sock.user?.id` (JID bot) tidak ada di `Ctx` — tapi
 //! `SockKlien::set_foto_profil` hanya mendukung foto profil bot sendiri untuk jid non-grup,
 //! jadi argumen jid dilewati apa adanya (perilaku tetap: foto bot yang berubah). Upgrade
 //! path: ekspos `bot_id` di `Ctx` untuk validasi jid.
@@ -44,8 +43,7 @@ fn gagal_ambil() -> &'static str {
     is_owner = true
 )]
 pub fn setpp(ctx: Ctx) -> Reply {
-    // Sumber: quoted gambar dulu (versi awal `m.quoted.isImage`), lalu gambar
-    // caption (versi awal `m.isImage`).
+    // caption (plugin ini `m.isImage`).
     let origin = match (&ctx.quoted, &ctx.media) {
         (Some(q), _) if q.kind == oktz_plugin_api::QuotedKind::Image => MediaOrigin::Quoted,
         (None, Some(m)) if matches!(m.kind, IncomingKind::Image) => MediaOrigin::Trigger,
@@ -237,7 +235,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("setpp").unwrap();
         assert_eq!(p.meta.name, "setpp");
         assert_eq!(p.meta.alias, ["setprofilebot", "setppbot", "setfotobot"]);
@@ -249,7 +247,7 @@ mod tests {
 
     #[test]
     fn without_an_image_it_shows_the_usage_card() {
-        // versi awal: `buffer` tetap null untuk quoted non-gambar dan pesan tanpa media.
+        // plugin ini: `buffer` tetap null untuk quoted non-gambar dan pesan tanpa media.
         assert_eq!(run(None, None, unduh_ok(), Default::default()), usage("."));
         for kind in [
             QuotedKind::Text,
@@ -302,8 +300,8 @@ mod tests {
     }
 
     #[test]
-    fn empty_download_shows_the_usage_card_like_js() {
-        // versi awal `if (!buffer)` — unduhan kosong = tidak ada gambar.
+    fn empty_download_shows_the_usage_card_like() {
+        // plugin ini `if (!buffer)` — unduhan kosong = tidak ada gambar.
         let unduh = Unduh { hasil: Ok(vec![]) };
         assert_eq!(
             run(Some(quoted_image()), None, unduh, Default::default()),

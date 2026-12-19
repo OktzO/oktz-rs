@@ -161,7 +161,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js() {
+    fn output_sesuai_kontrak() {
         assert_eq!(
             tanpa_video(".", "smemevid"),
             "🎬 *ᴍᴇᴍᴇ ᴠɪᴅᴇᴏ*\n\n> Reply atau kirim video dengan caption\n\n`Contoh: .smemevid Top|Bottom`"
@@ -178,7 +178,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_sama_dengan_js() {
+    fn metadata_sesuai_kontrak() {
         let p = oktz_plugin_api::find("smemevid").unwrap();
         assert_eq!(p.meta.name, "smemevid");
         assert_eq!(p.meta.alias, ["smemevideo", "memevid"]);

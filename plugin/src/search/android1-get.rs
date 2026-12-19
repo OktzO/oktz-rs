@@ -1,28 +1,16 @@
 //! Unduh satu APK dari URL halaman an1.com.
 //!
-//! `Keterbatasan:` versi awal mengirim dokumen lewat `sock.sendMessage` dengan
-//! `contextInfo: { forwardingScore: 99, isForwarded: true }`. `Reply::Document` tidak punya
-//! context info, jadi dokumen terkirim tanpa penanda forwarded — nama berkas, mimetype, dan
-//! URL tetap sama.
-//!
-//! `Keterbatasan:` cabang "URL tidak tersedia" mengirim `forwardedNewsletterMessageInfo`
-//! (butuh `config.saluran`/`config.bot.name`) plus `interactiveButtons` cta_url.
-//! `Reply::Interactive` hanya membawa teksnya, jadi yang terkirim cuma `> ⚠️ Download URL
-//! tidak tersedia`.
-//!
-//! `Keterbatasan:` reaksi pertama (`🕕`) tidak ikut: `Reply::Reaction` hanya satu emoji, dan
-//! reaksi terakhir yang menandai hasil akhir — sama seperti `search/android1.rs`.
+//! Dokumen dikirim lewat `Reply::Document` tanpa context info forwarded; bila URL
+//! unduhan tidak tersedia, balasan hanya teks peringatan. Satu balasan membawa satu
+//! reaksi, yaitu reaksi hasil akhir.
 
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 use serde_json::Value;
 
-use crate::common::js_truthy;
+use crate::search::nilai_terisi;
 use crate::tools::phisingataubukan::encode_uri_component;
 
-/// `config.APIkey?.neoxr || ''` = `process.env.APIKEY_NEOXR || ""`.
-///
-/// `Keterbatasan:` `Ctx` tidak membawa config, jadi kunci ikut
-/// di-hardcode — sama seperti `search/android1.rs`.
+/// Kunci API Neoxr; kosong sampai konfigurasi tersedia.
 const NEOXR_APIKEY: &str = "";
 
 /// Endpoint detail + unduhan.
@@ -39,14 +27,10 @@ pub(crate) const INVALID_URL: &str = "❌ URL tidak valid! Harus URL dari an1.co
 /// Caption saat `app.url` tidak ada.
 pub(crate) const NO_DOWNLOAD_URL: &str = "> ⚠️ Download URL tidak tersedia";
 
-/// `app.url` yang lolos `if (app.url)` DAN bisa dipakai sebagai sumber media.
-///
-/// Nilai selain string yang truthy (mis. angka) tidak bisa jadi URL, jadi
-/// jatuh ke cabang "tidak tersedia" — sedikit lebih longgar dari versi awal
-/// meneruskannya apa adanya ke Baileys.
+/// Ambil `app.url` berupa string tidak kosong sebagai sumber media.
 pub(crate) fn app_url(app: &Value) -> Option<&str> {
     app.get("url")
-        .filter(|v| js_truthy(Some(*v)))
+        .filter(|v| nilai_terisi(Some(*v)))
         .and_then(Value::as_str)
 }
 
@@ -74,14 +58,13 @@ pub fn android1_get(ctx: Ctx) -> Reply {
         return Reply::text(INVALID_URL);
     }
 
-    // `throw new Error("Gagal mengambil detail APK")` dilempar ke `catch`, jadi
-    // hasilnya template error yang sama seperti di `info/jadwalbola.rs`.
+    // Kegagalan permintaan berakhir di template error.
     let Some(resp) = ctx.http.get(&api_url(url)).ok() else {
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     };
     let data = resp.json().unwrap_or(Value::Null);
 
-    if !js_truthy(data.get("status")) || !js_truthy(data.get("data")) {
+    if !nilai_terisi(data.get("status")) || !nilai_terisi(data.get("data")) {
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     }
     let app = data.get("data").unwrap_or(&Value::Null);
@@ -89,8 +72,8 @@ pub fn android1_get(ctx: Ctx) -> Reply {
     match app_url(app) {
         Some(source) => Reply::document(
             MediaSource::url(source).with_mimetype("application/vnd.android.package-archive"),
-            // `fileName: app.name` yang `undefined` berarti Baileys memakai
-            // nama bawaannya, jadi string kosong — bukan teks "undefined".
+            // Nama kosong diteruskan sebagai string kosong agar klien memakai
+            // nama berkas bawaannya.
             app.get("name").and_then(Value::as_str).unwrap_or(""),
         )
         .with_reaction("✅"),
@@ -190,7 +173,7 @@ mod tests {
         r#"{"status": true, "data": {"name": "Subway Surfers", "url": "https://an1.com/a/1.apk"}}"#;
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("android1-get").unwrap();
         assert_eq!(p.meta.name, "android1-get");
         assert_eq!(p.meta.alias, ["an1get", "an1dl"]);
@@ -279,7 +262,7 @@ mod tests {
     }
 
     #[test]
-    fn a_falsy_status_or_missing_data_hits_the_catch_branch() {
+    fn an_invalid_status_or_missing_data_hits_the_error_branch() {
         for body in [
             r#"{"status": false, "data": {"url": "https://an1.com/a.apk"}}"#,
             r#"{"status": true}"#,

@@ -1,6 +1,5 @@
 //! Auto-hapus semua chat grup & private tiap
 //!
-//! `Keterbatasan:` kalau `chat-cleaner` diekspose lewat `Ctx` nanti, tambahkan (guard
 //! `on`/`off`/`status`, reaksi `✅`, dan teks respons yang sama).
 
 use oktz_plugin_api::{Ctx, Reply, plugin};

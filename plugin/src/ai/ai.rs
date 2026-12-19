@@ -1,6 +1,6 @@
 //! Chat cerdas dengan AI (Gemini) + renderer `AIRich`.
 //!
-//! `Keterbatasan:` `sessions` di versi awal adalah `Map` modul-local yang di-evict kalau
+//! Sesi disimpan di `Ctx::sessions` dengan prefix per plugin.
 //! lewat 500 entri. `Ctx::sessions` adalah `HashMap` global tanpa urutan, jadi eviction
 //! tidak bisa disalin; kunci dipakai berawalan `ai:gemini:` supaya tidak bentrok dengan
 //! plugin lain.
@@ -16,7 +16,7 @@ Gunakan format markdown secara ketat:\n\
 3. Gunakan formatting teks tebal (*teks*) untuk menekankan sesuatu, atau hashtag (#) untuk judul / penjelas besar.\n\
 Pastikan semua respon terstruktur dengan baik agar sistem AIRich dapat merendernya dengan cantik.";
 
-/// Prefix kunci sesi — map `sessions` di versi awal per-modul, di Rust `Ctx::sessions`
+/// Prefix kunci sesi di `Ctx::sessions`.
 /// global sehingga butuh prefix supaya tidak menabrak plugin lain.
 const KUNCI_SESI: &str = "ai:gemini:";
 
@@ -42,7 +42,6 @@ enum Blok {
     Tabel(Vec<Vec<String>>),
 }
 
-/// `line.split('|').map(trim).filter((_, i, arr) => i !== 0 && i !== arr.length - 1)`
 ///
 fn sel_baris_tabel(line: &str) -> Vec<String> {
     let semua: Vec<&str> = line.split('|').collect();
@@ -64,7 +63,7 @@ fn bukan_baris_pemisah(row: &[String]) -> bool {
 /// Pecah jawaban markdown seperti loop.
 fn pecah(teks: &str) -> Vec<Blok> {
     let lines: Vec<&str> = teks.split('\n').collect();
-    // versi awal `currentTable` berisi baris mentah (string), bukan sel.
+
     let mut current_table: Vec<String> = Vec::new();
     let mut current_code: Vec<String> = Vec::new();
     let mut in_code = false;
@@ -90,7 +89,6 @@ fn pecah(teks: &str) -> Vec<Blok> {
                     blocks.push(t);
                 }
                 in_code = true;
-                // `line.trim().substring(3).trim() || 'text'`.
                 let lang = trimmed
                     .strip_prefix("```")
                     .unwrap_or(trimmed)
@@ -146,7 +144,6 @@ fn flush_tabel_teks(current_table: &mut Vec<String>) -> Option<Blok> {
     }
     let mentah: Vec<String> = current_table.clone();
     let data: Vec<Vec<String>> = mentah.iter().map(|l| sel_baris_tabel(l)).collect();
-    // versi awal `filter(row => !row.every(c => /^[-:]+$/.test(c)))` — buang baris
     // separator (`|---|---|`), sisakan baris isi.
     let disaring: Vec<Vec<String>> = data
         .iter()
@@ -183,13 +180,12 @@ fn blocks_ke_reply(blocks: Vec<Blok>) -> Reply {
             }
         }
     }
-    // Balasan kosong: versi awal tetap `aiRich.send` dengan kosong; di Rust pesan
+    // Balasan kosong tidak dikirim; pesan
     // rich kosong bukan pesan valid, jadi tidak balas (perilaku lama).
     if rich.submessages.is_empty() {
         return Reply::None;
     }
-    // `aiRich.send(m.chat, { quoted: m })` — kartu mengutip
-    // pesan pemicu, sama seperti pesan balasan biasa di versi awal.
+    // pesan pemicu, sama seperti pesan balasan biasa di plugin ini.
     rich.quoted = true;
     Reply::TabelAi(Box::new(rich))
 }
@@ -448,7 +444,7 @@ mod tests {
     }
 
     #[test]
-    fn terdaftar_dengan_meta_js() {
+    fn terdaftar_dengan_meta_yang_diharapkan() {
         let p = oktz_plugin_api::find("ai").unwrap();
         assert_eq!(p.meta.name, "ai");
         assert_eq!(p.meta.alias, ["ai4chat", "gemini"]);
@@ -557,7 +553,6 @@ mod tests {
         let blok = pecah("| A | B |\n|---|---|\n| 1 | 2 |");
         match &blok[0] {
             Blok::Tabel(rows) => {
-                // `.clone()` supaya tipe kiri-kanan sama (Vec<Vec<String>>);
                 // `&Vec` tidak punya impl `PartialEq` ke `Vec`.
                 assert_eq!(
                     rows.clone(),
@@ -670,7 +665,7 @@ mod tests {
     }
 
     #[test]
-    fn sections_sama_dengan_oracle_js() {
+    fn sections_sama_dengan_oracle() {
         let jawaban = r##"Halo! Ini **contoh** dari [Vue](https://vuejs.org).
 | Nama | Link |
 |---|---|
@@ -682,7 +677,7 @@ app.mount("#app"); // hi
 ```
 Penutup."##;
         let rich = rich_of(&blocks_ke_reply(pecah(jawaban)));
-        // Kontrak Lampiran A: keluaran oracle versi awal, satu baris, byte-per-byte.
+        // Kontrak keluaran satu baris byte-per-byte.
         let oracle = r##"[{"view_model":{"primitive":{"text":"Halo! Ini **contoh** dari {{NIXEL_HYPERLINK_0}}https://vuejs.org{{/NIXEL_HYPERLINK_0}}.","inline_entities":[{"key":"NIXEL_HYPERLINK_0","metadata":{"display_name":"Vue","is_trusted":true,"url":"https://vuejs.org","__typename":"GenAIInlineLinkItem"}}],"__typename":"GenAIMarkdownTextUXPrimitive"},"__typename":"GenAISingleLayoutViewModel"}},{"view_model":{"primitive":{"rows":[{"is_header":true,"cells":["Nama","Link"]},{"is_header":false,"cells":["Vue","[Vue](https://vuejs.org)"],"markdown_cells":[{"text":"Vue"},{"text":"{{NIXEL_HYPERLINK_0}}https://vuejs.org{{/NIXEL_HYPERLINK_0}}","inline_entities":[{"key":"NIXEL_HYPERLINK_0","metadata":{"display_name":"Vue","is_trusted":true,"url":"https://vuejs.org","__typename":"GenAIInlineLinkItem"}}]}]},{"is_header":false,"cells":["React","https://react.dev"]}],"__typename":"GenATableUXPrimitive"},"__typename":"GenAISingleLayoutViewModel"}},{"view_model":{"primitive":{"language":"js","code_blocks":[{"content":"const app = ","type":"DEFAULT"},{"content":"createApp","type":"METHOD"},{"content":"({});\napp.","type":"DEFAULT"},{"content":"mount","type":"METHOD"},{"content":"(","type":"DEFAULT"},{"content":"\"#app\"","type":"STR"},{"content":"); ","type":"DEFAULT"},{"content":"// hi","type":"COMMENT"}],"__typename":"GenAICodeUXPrimitive"},"__typename":"GenAISingleLayoutViewModel"}},{"view_model":{"primitive":{"text":"Penutup.","__typename":"GenAIMarkdownTextUXPrimitive"},"__typename":"GenAISingleLayoutViewModel"}}]"##;
         assert_eq!(serde_json::to_string(&rich.sections).unwrap(), oracle);
 
@@ -719,8 +714,7 @@ Penutup."##;
     }
 
     #[test]
-    fn tabel_berisi_sel_kosong_tetap_jadi_tabel_sesuai_js() {
-        // `| |` → satu sel kosong. versi awal `every(row => row.length > 0)` tetap
+    fn tabel_berisi_sel_kosong_tetap_jadi_tabel_sesuai() {
         // true (array berisi satu string kosong panjangnya 1), jadi tabel.
         let blok = pecah("| |");
         match &blok[0] {
@@ -732,7 +726,7 @@ Penutup."##;
     #[test]
     fn baris_pemisah_saja_jadi_teks_mentah() {
         // Semua baris adalah separator → hasil filter kosong → fallback
-        // `aiRich.addText(currentTable.join('\n'))` di versi awal.
+        // `aiRich.addText(currentTable.join('\n'))` di plugin ini.
         let blok = pecah("|---|---|");
         match &blok[0] {
             Blok::Teks(t) => assert_eq!(t, "|---|---|"),

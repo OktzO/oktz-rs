@@ -2,8 +2,6 @@
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
-use crate::common::js_truthy;
-
 pub(crate) fn already_default() -> &'static str {
     "❌ Grup ini sudah menggunakan intro default!"
 }
@@ -29,16 +27,16 @@ pub(crate) fn confirm(prefix: &str) -> String {
     is_admin = true
 )]
 pub fn resetintro(ctx: Ctx) -> Reply {
-    // `if (!groupData.intro)` — termasuk string kosong, yang tetap saja sudah
     // "tidak ada intro" untuk pembaca di `group/intro.rs`.
-    if !js_truthy(ctx.group_field("intro")) {
+    if !ctx
+        .group_field("intro")
+        .and_then(serde_json::Value::as_str)
+        .is_some_and(|s| !s.is_empty())
+    {
         return Reply::text(already_default());
     }
     Reply::text(confirm(&ctx.prefix)).with_mutation(Mutation::SetGroup {
         jid: ctx.chat.clone(),
-        // `delete groupData.intro` menghapus KEY-nya. Bentuk store di sini
-        // hanya bisa menulis nilai, jadi `null` dipakai sebagai padanan —
-        // `intro.rs` memperlakukannya sama (`js_truthy`), jadi hasil
         // tampilannya identik.
         data: serde_json::json!({ "intro": serde_json::Value::Null }),
     })
@@ -78,7 +76,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("resetintro").unwrap();
         assert_eq!(p.meta.name, "resetintro");
         assert_eq!(p.meta.alias, ["introdel", "delintro", "deleteintro"]);
@@ -103,7 +101,7 @@ mod tests {
     }
 
     #[test]
-    fn an_absent_or_falsy_intro_is_already_at_the_default() {
+    fn an_absent_or_empty_intro_is_already_at_the_default() {
         for g in [
             serde_json::json!(null),
             serde_json::json!({}),
@@ -145,7 +143,6 @@ mod tests {
 
     #[test]
     fn resetting_twice_is_a_no_op_the_second_time() {
-        // Setelah `null`, cabang "sudah default" yang diambil — jadi reset
         // kedua tidak menulis apa pun.
         let first = run(serde_json::json!({"intro": "x"}));
         assert_eq!(first.mutations().len(), 1);

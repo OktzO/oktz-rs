@@ -1,23 +1,20 @@
-//! Setelan bio WhatsApp bot yang diperbarui
+//! Setelan bio WhatsApp bot yang diperbarui otomatis.
 //!
-//! `Keterbatasan:` scheduler `startAutoBioChecker` (yang benar-benar memanggil
-//! `sock.updateProfileStatus`) tidak ikut — plugin ini hanya menulis tiga setting yang
-//! dibaca scheduler itu. Tambahkan scheduler bio ke router kalau capability-nya tersedia.
+//! Plugin ini hanya menulis tiga setting; scheduler yang memperbarui profil
+//! berada di luar cakupan plugin.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
-/// `db.setting("autobio_interval") || 60000`.
 pub(crate) const DEFAULT_INTERVAL_MS: i64 = 60_000;
 pub(crate) const MIN_INTERVAL_MS: i64 = 10_000;
 const DEFAULT_TEXT: &str = "Bot aktif | 🕒 {clock} | ⏳ {runtime}";
 
-/// `m.text?.trim()`.
 fn arg(ctx: &Ctx) -> String {
     ctx.text.trim().to_string()
 }
 
 fn status_text(ctx: &Ctx) -> String {
-    let enabled = crate::common::js_truthy(ctx.setting("autobio_status"));
+    let enabled = crate::owner::bernilai(ctx.setting("autobio_status"));
     let text = ctx
         .setting("autobio_text")
         .and_then(|v| v.as_str())
@@ -43,22 +40,24 @@ fn status_text(ctx: &Ctx) -> String {
 pub(crate) const BAD_FORMAT: &str =
     "❌ *Format Salah*\n\nContoh: `.autobio ganti_setiap 30 detik` atau `1 jam`";
 
-/// `parseInt(timeStr)` + pilihan satuan. Semua cek `"d"`/`"detik"` dilakukan
-/// pada string lowercase, jadi `"30 Detik"` (huruf besar) tidak kena cabang
-/// detik dan jatuh ke default menit — sama seperti versi awal.
+/// Parse interval angka + satuan (`detik`/`s`, `menit`/`m`, `jam`/`j`/`h`,
+/// `hari`/`d`); tanpa satuan dianggap menit.
 pub(crate) fn interval_from(time_str: &str) -> Option<i64> {
-    let value = crate::common::parse_int(time_str)?;
-    let has = |needle: &str| time_str.contains(needle);
-    let ms = if has("d") || has("detik") {
-        value * 1000
-    } else if has("m") || has("menit") {
-        value * 60_000
-    } else if has("j") || has("jam") {
-        value * 3_600_000
-    } else {
-        value * 60_000
+    let t = time_str.trim().to_lowercase();
+    let split = t.find(|c: char| !c.is_ascii_digit()).unwrap_or(t.len());
+    if split == 0 {
+        return None;
+    }
+    let value: i64 = t[..split].parse().ok()?;
+    let unit = t[split..].trim();
+    let mult = match unit {
+        "detik" | "s" => 1_000,
+        "" | "menit" | "m" => 60_000,
+        "jam" | "j" | "h" => 3_600_000,
+        "hari" | "d" => 86_400_000,
+        _ => return None,
     };
-    Some(ms)
+    value.checked_mul(mult)
 }
 
 #[plugin(
@@ -104,8 +103,6 @@ pub fn autobio(ctx: Ctx) -> Reply {
     }
 
     if option.starts_with("ganti_setiap") {
-        // `arg.replace(/ganti_setiap/i, "").trim().toLowerCase()` — lowercase
-        // SEBELUM dicek.contains, jadi huruf besar di satuan ikut diturunkan.
         let time_str = arg
             .to_lowercase()
             .replacen("ganti_setiap", "", 1)
@@ -127,12 +124,16 @@ pub fn autobio(ctx: Ctx) -> Reply {
                 "❌ *Gagal*\n\nInterval minimal adalah 10 detik agar tidak terkena spam dari server WhatsApp.",
             );
         }
-        // `timeStr.replace(/[0-9\s]/g, "")` — sisa satuan yang ditampilkan.
         let unit: String = time_str
             .chars()
             .filter(|c| !c.is_ascii_digit() && !c.is_whitespace())
             .collect();
-        let value = crate::common::parse_int(&time_str).unwrap_or(0);
+        let value: i64 = time_str
+            .chars()
+            .take_while(|c| c.is_ascii_digit())
+            .collect::<String>()
+            .parse()
+            .unwrap_or(0);
         return Reply::text(ctx.tr_fill(
             "plugins.autobio.k5e0a367401",
             &[
@@ -188,7 +189,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("autobio").unwrap();
         assert_eq!(p.meta.name, "autobio");
         assert_eq!(p.meta.alias, ["autostatus"]);
@@ -268,17 +269,13 @@ mod tests {
     fn each_unit_maps_to_its_millisecond_count() {
         assert_eq!(interval_from("30 detik"), Some(30_000));
         assert_eq!(interval_from("2 menit"), Some(120_000));
-        // "1d" mengandung huruf "d", jadi cabang HARI yang menang lebih dulu
-        // dan hasilnya `value * 1000` — bukan 86.400.000. Persis `if/else`
-        // ; bukan bug port.
-        assert_eq!(interval_from("1d"), Some(1_000), "huruf d tidak di-anchor");
-        // "1 hari" tidak mengandung d/menit/jam, jadi jatuh ke default menit
-        // `else ms = value * 60000` di versi awal.
-        assert_eq!(interval_from("1 hari"), Some(60_000), "default menit");
-        // "1 jam" mengandung huruf "m" (dari "jam" sendiri), jadi cabang
-        // menit menang lebih dulu persis seperti `includes("m")` di versi awal.
-        assert_eq!(interval_from("1 jam"), Some(60_000), "huruf m di 'jam'");
-        assert_eq!(interval_from("abc"), None, "parseInt NaN");
+        assert_eq!(interval_from("1 jam"), Some(3_600_000));
+        assert_eq!(interval_from("1 hari"), Some(86_400_000));
+        assert_eq!(interval_from("1d"), Some(86_400_000));
+        assert_eq!(interval_from("1h"), Some(3_600_000));
+        assert_eq!(interval_from("abc"), None);
+        assert_eq!(interval_from("5 minggu"), None);
+        assert_eq!(interval_from("5menitx"), None);
     }
 
     #[test]

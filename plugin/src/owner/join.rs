@@ -87,7 +87,7 @@ pub(crate) fn kode_invite(teks: &str) -> Vec<String> {
     hasil
 }
 
-/// Petakan pesan error BAileys ke teks yang sama dengan versi awal.
+/// Petakan pesan error BAileys ke teks yang sama dengan plugin ini.
 pub(crate) fn petakan_error(pesan: &str) -> String {
     if pesan.contains("not-authorized") {
         crate::common::i18n_tr("plugins.join.k7d469f3aba")
@@ -175,7 +175,6 @@ fn join_grup(ctx: &Ctx, kode: &str) -> HasilJoin {
     is_bot_admin = false
 )]
 pub fn join(ctx: Ctx) -> Reply {
-    // `m.args.join(" ").trim()`.
     let input = ctx.args.join(" ").trim().to_string();
     let mut sumber = input;
     if sumber.is_empty()
@@ -296,7 +295,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_dan_alias_sama_dengan_js() {
+    fn meta_dan_alias_sesuai() {
         let p = oktz_plugin_api::find("join").unwrap();
         assert_eq!(p.meta.name, "join");
         assert_eq!(p.meta.alias, ["joingrup", "joingroup", "gabung"]);
@@ -367,7 +366,7 @@ mod tests {
     }
 
     #[test]
-    fn pemetaan_error_sama_dengan_js() {
+    fn pemetaan_error_sesuai_format() {
         assert_eq!(
             petakan_error("not-authorized"),
             "Link sudah tidak valid atau expired"

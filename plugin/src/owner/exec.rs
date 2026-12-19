@@ -1,9 +1,7 @@
-//! Jalankan kode versi awal dari pesan yang di-reply (Owner Only).
+//! Jalankan kode dari pesan yang di-reply (Owner Only).
 //!
-//! `Keterbatasan:` `eval()` kode JavaScript dan `config.isOwner(m.sender)` tidak dapat
-//! di-replikasi di Rust (tidak ada mesin versi awal, dan `config.isOwner` bukan bagian dari
-//! `Ctx`). Yang dipindah: deteksi kode dari quoted / teks, dan teks penjelasan. Eksekusi
-//! kode sendiri tidak dapat dilakukan.
+//! Runtime Rust tidak mengeksekusi kode JavaScript; plugin ini hanya mendeteksi
+//! kode dari quoted/teks dan menampilkan penjelasan.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
@@ -83,7 +81,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("exec").unwrap();
         assert_eq!(p.meta.name, "exec");
         assert_eq!(p.meta.alias, [">", "run", "execute"]);

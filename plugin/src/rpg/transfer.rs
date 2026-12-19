@@ -40,7 +40,7 @@ pub fn transfer(ctx: Ctx) -> Reply {
     }
 
     let kind = ctx.args[0].to_lowercase();
-    let amount = crate::common::parse_int(&ctx.args[1]).unwrap_or(0);
+    let amount = ctx.args[1].trim().parse::<i64>().unwrap_or(0);
     let target = ctx
         .mentioned
         .first()
@@ -53,7 +53,6 @@ pub fn transfer(ctx: Ctx) -> Reply {
     if target == ctx.sender {
         return Reply::text(ctx.tr("plugins.transfer.k17c473ea59").to_string());
     }
-    // `!amount` sudah menutup 0 DAN negatif sekaligus lewat `|| amount <= 0`.
     if amount <= 0 {
         return Reply::text(ctx.tr("plugins.transfer.k93c2774cd1").to_string());
     }
@@ -190,7 +189,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("transfer").unwrap();
         assert_eq!(p.meta.name, "transfer");
         assert_eq!(p.meta.alias, ["tf", "pay"]);

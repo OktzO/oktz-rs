@@ -3,7 +3,7 @@
 //! Host sync, bukan async, karena handler plugin bertipe `Fn(Ctx) -> Reply`
 //! dan tidak async — mengubahnya jadi async berarti membongkar seluruh
 //! registry. `ponytail:` konsekuensinya, request memblokir worker thread
-//! tokio selama timeout; kalau class B jadi terlalu berat, naikkan ke reqwest
+//! tokio selama timeout; kalau handler jadi terlalu berat, naikkan ke reqwest
 //! async + ubah `HandlerFn` jadi future.
 
 use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
@@ -25,8 +25,7 @@ use crate::registry::{HttpBody, HttpCall, HttpError, HttpGet, HttpResponse};
 /// Urutannya: nama field, nama berkas, mimetype, byte.
 type PartMultipart = (String, Option<String>, Option<String>, Vec<u8>);
 
-/// User agent. API yang menolak UA bawaan `ureq` akan menolak bot dengan
-/// `403`; plugin JS lewat axios/Node memakai UA seperti ini.
+/// User agent browser; sebagian API menolak UA bawaan klien dengan `403`.
 const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 
 const TIMEOUT_SECS: u64 = 20;
@@ -285,7 +284,7 @@ impl UreqHttp {
         })
     }
 
-    /// Status >= 400 jadi error, meniru `axios` yang menolak response 4xx/5xx.
+    /// Status >= 400 menjadi error kecuali pemanggil meminta status diterima.
     fn guard(res: HttpResponse) -> Result<HttpResponse, HttpError> {
         if res.status >= 400 {
             return Err(HttpError {
@@ -313,13 +312,11 @@ impl UreqHttp {
             }
             permintaan = permintaan.header(nama.as_str(), nilai.as_str());
         }
-        // `axios` menimpa header bawaannya dengan milik pemanggil, jadi UA
-        // browser ini cuma dipasang kalau pemanggil tidak menyebutnya sendiri.
+        // UA browser hanya dipasang kalau pemanggil tidak menyebutnya sendiri.
         if !ada_ua {
             permintaan = permintaan.header("user-agent", UA);
         }
-        // Content-type mengikuti bentuk body, kecuali pemanggil sudah menulisnya:
-        // axios juga begitu (`data` string → form-urlencoded, objek → JSON).
+        // Content-type mengikuti bentuk body kecuali pemanggil sudah menulisnya.
         if !ada_tipe {
             match &req.body {
                 Some(HttpBody::Form(_)) => {
@@ -460,11 +457,9 @@ impl HttpGet for UreqHttp {
                     };
                     form = form.part(name.as_str(), part);
                 }
-                // `Agent::run` TIDAK memindahkan content-type milik body ke
-                // header (beda dari `RequestBuilder::send`), padahal multipart
-                // tanpa boundary pasti ditolak server. Header pemanggil juga
-                // dibuang: `form.getHeaders()` di JS memberi boundary milik
-                // `form-data`, sedangkan di sini boundary dibuat oleh `Form`.
+                // `Agent::run` tidak memindahkan content-type milik body ke
+                // header, padahal multipart tanpa boundary ditolak server.
+                // Content-type pemanggil dibuang karena boundary dibuat `Form`.
                 let mut lokal = req.clone();
                 lokal
                     .headers
@@ -476,7 +471,7 @@ impl HttpGet for UreqHttp {
                 self.send(&lokal, form)?
             }
         };
-        // `validateStatus: () => true` di axios: scraper tetap membaca body 4xx.
+        // Pemanggil dapat meminta body 4xx/5xx tetap dibaca.
         if req.terima_semua_status {
             Ok(res)
         } else {
@@ -917,15 +912,14 @@ mod tests {
     }
 
     #[test]
-    fn status_5xx_jadi_error_kecuali_diminta_seperti_validate_status() {
-        // `axios` melempar untuk 5xx; itulah perilaku bawaan.
+    fn status_5xx_jadi_error_kecuali_diminta_terima_semua() {
         let (alamat, handle) = server_kode("{\"pesan\":\"rusak\"}", 500);
         let http = UreqHttp::baru_uji();
         let salah = http.call(&HttpCall::post(format!("{alamat}/a")));
         assert_eq!(salah.unwrap_err().message, "HTTP 500");
         handle.join().unwrap();
 
-        // `validateStatus: () => true` di 5 scraper JS tetap membaca body-nya.
+        // Status 5xx tetap bisa dibaca bila pemanggil memintanya.
         let (alamat, handle) = server_kode("{\"pesan\":\"rusak\"}", 500);
         let http = UreqHttp::baru_uji();
         let res = http

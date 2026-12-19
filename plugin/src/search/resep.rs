@@ -44,7 +44,7 @@ pub(crate) fn detail_url(resep_url: &str, apikey: &str) -> String {
 /// Apakah respons pencarian valid.
 #[cfg(test)]
 pub(crate) fn pencarian_valid(data: &Value) -> bool {
-    crate::common::js_truthy(data.get("status"))
+    crate::search::nilai_terisi(data.get("status"))
         && data
             .get("data")
             .is_some_and(|d| d.is_array() && !d.as_array().unwrap().is_empty())
@@ -172,7 +172,7 @@ mod tests {
     }
 
     #[test]
-    fn pencarian_valid_miripkan_js() {
+    fn pencarian_valid_sesuai_bentuk() {
         assert!(!pencarian_valid(&serde_json::json!({})));
         assert!(!pencarian_valid(&serde_json::json!({ "status": true })));
         assert!(!pencarian_valid(
@@ -190,7 +190,7 @@ mod tests {
     }
 
     #[test]
-    fn render_daftar_bentuk_sama_dengan_js() {
+    fn render_daftar_sesuai_bentuk() {
         let hasil = [
             ResepHasil {
                 name: "Ayam Geprek".into(),
@@ -211,7 +211,7 @@ mod tests {
     }
 
     #[test]
-    fn tidak_ditemukan_serupa_js() {
+    fn tidak_ditemukan_sesuai_bentuk() {
         assert_eq!(
             tidak_ditemukan("ayam"),
             "Maaf, resep untuk \"ayam\" tidak ditemukan. Coba kata kunci lain."

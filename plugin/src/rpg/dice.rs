@@ -1,15 +1,10 @@
 //! Lempar dadu untuk gambling.
-//!
-//! `Keterbatasan:` `sendRpgPreview` + `setTimeout(2500)` butuh `sock` dan tidur async, yang
-//! tidak ada di `Ctx` API (sinkron). Animasi "mengocok dadu" dilewati; validasi, undian,
-//! perhitungan kemenang/kehilangan, dan mutasi koin lewat `Mutation::SetUser` dipindah.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::Value;
 
-use crate::common::{parse_int, roll};
+use crate::common::roll;
 
-/// `toLocaleString("id-ID")` — pemisah ribuan dengan titik: 1000 → "1.000".
 fn format_idr(n: i64) -> String {
     let s = n.to_string();
     let mut out = String::with_capacity(s.len() + s.len() / 3);
@@ -57,8 +52,16 @@ fn dice_emoji(result: u32) -> &'static str {
     is_bot_admin = false
 )]
 pub fn dice(ctx: Ctx) -> Reply {
-    let guess = ctx.args.first().and_then(|a| parse_int(a)).unwrap_or(0);
-    let bet = ctx.args.get(1).and_then(|a| parse_int(a)).unwrap_or(0);
+    let guess = ctx
+        .args
+        .first()
+        .and_then(|a| a.trim().parse::<i64>().ok())
+        .unwrap_or(0);
+    let bet = ctx
+        .args
+        .get(1)
+        .and_then(|a| a.trim().parse::<i64>().ok())
+        .unwrap_or(0);
 
     if !(1..=6).contains(&guess) {
         return Reply::text(help(&ctx.prefix));
@@ -99,7 +102,6 @@ pub fn dice(ctx: Ctx) -> Reply {
     } else {
         after_bet
     };
-    // `user.koin -= bet` / `user.koin = (user.koin || 0) + winnings`
     // Objek user dari store disalin lalu `koin` diganti.
     if new_user.is_object() {
         new_user["koin"] = serde_json::json!(final_koin);
@@ -134,7 +136,6 @@ mod tests {
 
     fn run(args: &[&str], user_data: Value) -> Reply {
         let args_vec: Vec<String> = args.iter().map(|s| (*s).to_string()).collect();
-        // dice <guess> <bet>
         let ctx = Ctx {
             command: "dice".into(),
             args: args_vec,
@@ -161,7 +162,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("dice").unwrap();
         assert_eq!(p.meta.name, "dice");
         assert_eq!(p.meta.alias, ["dadu", "roll"]);
@@ -195,7 +196,6 @@ mod tests {
 
     #[test]
     fn kalah_mengurangi_koin_dan_menyimpan() {
-        // result acak: koin jadi 4000 (kalah) atau 9000 (menang, guess==result).
         let r = run(&["1", "1000"], serde_json::json!({ "koin": 5000 }));
         let data = stored(&r);
         let koin = data.get("koin").and_then(Value::as_i64).unwrap_or(-1);

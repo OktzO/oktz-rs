@@ -31,8 +31,6 @@ struct Outcome {
     msg: &'static str,
 }
 
-// `static`, bukan `const`: const akan dipromosikan jadi dua salinan berbeda
-// per lokasi pakai, jadi perbandingan pointer di tes tidak pernah cocok.
 static OUTCOMES: [Outcome; 6] = [
     Outcome {
         success: true,
@@ -213,7 +211,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_sama_dengan_js() {
+    fn metadata_matches_expected() {
         let p = oktz_plugin_api::find("maling").unwrap();
         assert_eq!(p.meta.name, "maling");
         assert_eq!(p.meta.alias, ["copet"]);

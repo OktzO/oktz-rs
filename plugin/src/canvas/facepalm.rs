@@ -1,10 +1,6 @@
 //! Bikin gambar facepalm dari foto.
-
-//
-//! `ponytail:` kalau API canvas dan `download_media` tersedia di `Ctx` nanti,
-//! port ulang dari `plugins/canvas/facepalm.js` (guard tipe imageMessage,
-//! reaksi `🕕`, gambar avatar di (199,112) 235x235, overlay di (0,0),
-//! encode PNG).
+//!
+//! Renderer canvas belum tersedia di `Ctx`; handler saat ini mengembalikan `Reply::None`.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
@@ -31,7 +27,7 @@ pub fn facepalm(_ctx: Ctx) -> Reply {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("facepalm").unwrap();
         assert_eq!(p.meta.name, "facepalm");
         assert!(p.meta.alias.is_empty());

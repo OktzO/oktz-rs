@@ -1,13 +1,7 @@
 //! Unduh repository GitHub sebagai ZIP.
 //!
-//! `Keterbatasan:` pemeriksaan kedua di versi awal memakai `fetch(..., { method: 'HEAD'
-//! })`, tapi `HttpGet` (`oktz-plugin-api`) tidak punya HEAD — hanya GET. Konsekuensinya ZIP
-//! yang dicek ikut terunduh utuh, dan `maxContentLength` yang di versi awal membatasi
-//! sisanya tidak ada di sini. Tambahkan metode HEAD ke trait `HttpGet` kalau repo besar
-//! mulai jadi masalah.
-//!
-//! `Keterbatasan:` `Reply` tidak punya variant document, jadi hasil `sendMedia` hanya
-//! terkirim sebagai nama file teks.
+//! `HttpGet` belum menyediakan HEAD, sehingga pengecekan ketersediaan branch memakai
+//! GET dan ZIP terunduh utuh. Batas ukuran respons belum diterapkan di sisi plugin.
 
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 use serde_json::Value;
@@ -82,14 +76,12 @@ fn match_repo_url(url: &str) -> Option<(String, String)> {
     None
 }
 
-/// . `args[0]` kosong membuat `branch` tetap kosong, padahal
-/// versi awal isi `'main'` — bedanya tidak terlihat karena `username` kosong sudah lebih
-/// dulu mengembalikan kartu pakai.
+/// Pecah argumen menjadi target (`user repo [branch]` atau URL GitHub).
+/// Tanpa argumen, seluruh field kosong.
 pub(crate) fn parse_target<S: AsRef<str>>(args: &[S]) -> Target {
     let Some(first) = args.first().map(AsRef::as_ref) else {
         return Target::default();
     };
-    // `includes('github.com')` di versi awal TIDAK case-insensitive; regex-nya iya.
     if first.contains("github.com") {
         let Some((username, repo)) = match_repo_url(first) else {
             return Target::default();
@@ -113,12 +105,12 @@ pub(crate) fn parse_target<S: AsRef<str>>(args: &[S]) -> Target {
     }
 }
 
-/// `fileName` untuk `sendMedia`.
+/// Nama berkas ZIP untuk pengiriman dokumen.
 pub(crate) fn zip_filename(repo: &str, branch: &str) -> String {
     format!("{repo} - Branch: {branch}.zip")
 }
 
-/// `res.ok` di versi awal = status 2xx. `HttpGet` sudah mengembalikan `Err` di atas
+/// Status 2xx dianggap berhasil. `HttpGet` sudah mengembalikan `Err` di atas
 /// 399, tapi 3xx juga tidak `ok`.
 fn is_ok(status: u16) -> bool {
     (200..300).contains(&status)
@@ -155,7 +147,7 @@ pub fn githubdl(ctx: Ctx) -> Reply {
     let Some(response) = ctx.http.get(&repo_url).ok().filter(|r| is_ok(r.status)) else {
         return Reply::text(not_found(&username, &repo)).with_reaction("❌");
     };
-    // `await res.json()` melempar kalau body bukan JSON → `catch` plugin.
+    // Body bukan JSON → template error plugin.
     let Some(repo_data) = response.json() else {
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     };
@@ -165,8 +157,7 @@ pub fn githubdl(ctx: Ctx) -> Reply {
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "main".to_string());
 
-    // `branch = branch || defaultBranch`; `branch` sudah `'main'`
-    // `parse_target`, jadi `defaultBranch` praktis hanya untuk pesan error.
+    // `default_branch` dipakai untuk pesan error bila branch tidak ada.
     let branch = if target.branch.is_empty() {
         default_branch.clone()
     } else {
@@ -174,8 +165,7 @@ pub fn githubdl(ctx: Ctx) -> Reply {
     };
     let zip_url = format!("https://github.com/{username}/{repo}/archive/refs/heads/{branch}.zip");
 
-    // `sendMedia` document dari URL zip, lalu reaksi
-    // centang. GET pengecekan branch tetap jalan dulu seperti di versi awal.
+    // Kirim dokumen ZIP setelah pengecekan ketersediaan branch.
     match ctx.http.get(&zip_url) {
         Ok(r) if is_ok(r.status) => Reply::document(
             MediaSource::url(zip_url).with_mimetype("application/zip"),
@@ -305,7 +295,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("githubdl").unwrap();
         assert_eq!(p.meta.name, "githubdl");
         assert_eq!(p.meta.alias, ["gitdl", "gitclone", "repodownload"]);
@@ -365,7 +355,7 @@ mod tests {
 
     #[test]
     fn a_broken_url_leaves_the_target_empty_so_the_usage_card_shows() {
-        // `urlMatch` null → `username` tetap `undefined` → kartu pakai, bukan
+        // URL tidak cocok → target kosong → kartu pakai, bukan
         // pesan repository kosong.
         for args in [
             vec!["github.com/tosatu"],
@@ -478,7 +468,6 @@ mod tests {
     #[test]
     #[ignore = "uji jaringan GitHub; set OKTZ_TEST_GITHUB_REPO, opsional OKTZ_TEST_GITHUB_BRANCH"]
     fn live_githubdl_mengambil_dokumen() {
-        // Uji live padanan.
         use crate::download::live_test::{assert_media, env_required, live_ctx};
 
         let repo = env_required("OKTZ_TEST_GITHUB_REPO");

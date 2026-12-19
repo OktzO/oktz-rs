@@ -1,12 +1,10 @@
-//! Port — sistem foto game (tebak gambar / kuis).
+//! Sistem game foto (tebak gambar / kuis).
 
 use rand::Rng as _;
 use std::collections::HashMap;
 
 /// `pick(arr)` — ambil satu item acak dari array.
 ///
-/// `Math.floor(Math.random() * arr.length)`. Mengembalikan `None` kalau
-/// array kosong (versi awal mengembalikan `undefined`).
 pub fn pick<'a>(arr: &'a [&'a str]) -> Option<&'a str> {
     if arr.is_empty() {
         return None;
@@ -39,11 +37,6 @@ pub const SURRENDER_MESSAGES: [&str; 3] = [
     "🏳️ *Yah sayang banget nyerah...*",
 ];
 
-// ============================================================================
-// Konfigurasi game — padanan `defaults` di `register`
-// ============================================================================
-
-/// Konfigurasi satu jenis game. Semua field sesuai kunci di versi awal.
 pub struct GameConfig {
     pub data_file: String,
     pub question_field: String,
@@ -51,9 +44,7 @@ pub struct GameConfig {
     pub emoji: String,
     pub title: String,
     pub description: String,
-    /// Timeout dalam milidetik (versi awal: `timeout: 60000`).
     pub timeout: i64,
-    /// Cooldown dalam detik (versi awal: `cooldown: 5`).
     pub cooldown: i64,
     pub has_image: bool,
     pub image_field: String,
@@ -63,7 +54,6 @@ pub struct GameConfig {
 }
 
 impl GameConfig {
-    /// Default untuk `game_type`, padanan objek `defaults` di versi awal.
     pub fn default_for(game_type: &str) -> Self {
         Self {
             data_file: format!("{game_type}.json"),
@@ -83,8 +73,6 @@ impl GameConfig {
     }
 }
 
-/// `register(gameType, cfg)` — daftarkan game; `cfg`
-/// menimpa default, lalu `gameType` ditetapkan.
 #[must_use]
 pub fn register_config(game_type: &str, cfg: GameConfig) -> GameConfig {
     let mut full = GameConfig::default_for(game_type);
@@ -126,10 +114,6 @@ pub fn register_config(game_type: &str, cfg: GameConfig) -> GameConfig {
     full
 }
 
-// ============================================================================
-// FotoGames — padanan class
-// ============================================================================
-
 /// `FotoGames` — registry game dengan `HashMap`.
 pub struct FotoGames {
     pub registry: HashMap<String, GameConfig>,
@@ -161,18 +145,9 @@ impl FotoGames {
     }
 }
 
-/// `games` instance — padanan singleton versi awal.
-///
-/// `Keterbatasan:` versi awal memiliki satu instance module-level `games`. Di Rust
-/// ini adalah konstruktor; pemanggil yang ingin singleton sama harus
-/// membagikan `FotoGames` melalui `Arc<Mutex<_>>` atau state router.
 pub fn games() -> FotoGames {
     FotoGames::new()
 }
-
-// ============================================================================
-// Helper murni dari createHandler / answerHandler
-// ============================================================================
 
 /// Hasil perhitungan hadiah kemenangan.
 pub struct RewardResult {
@@ -183,10 +158,6 @@ pub struct RewardResult {
 }
 
 /// Hitung total hadiah dari config + fast answer bonus.
-///
-/// Padanan cabang `cfg.rewards` + `checkFastAnswer`
-/// . `rewards` = `None` berarti `false`/`null` (tidak ada
-/// hadiah), `Some` berarti objek rewards dari config.
 pub fn calculate_rewards(rewards: Option<&RewardConfig>, fast: Option<&FastBonus>) -> RewardResult {
     let mut total_limit = 0;
     let mut total_balance = 0;
@@ -229,7 +200,6 @@ pub struct RewardConfig {
     pub exp: i64,
 }
 
-/// Hasil `checkFastAnswer` + bonus.
 pub struct FastBonus {
     pub praise: String,
     pub bonus: RewardConfig,
@@ -237,7 +207,6 @@ pub struct FastBonus {
     pub elapsed_ms: i64,
 }
 
-/// Bangun teks kemenangan, padanan.
 pub fn build_win_text(
     winner_number: &str,
     answer: &str,
@@ -271,7 +240,6 @@ pub fn build_win_text(
     text
 }
 
-/// Bangun teks waktu habis, padanan.
 pub fn build_timeout_text(answer: &str) -> String {
     let mut text = pick(&TIMEOUT_MESSAGES)
         .unwrap_or("⏱️ Waktu habis!")
@@ -281,7 +249,6 @@ pub fn build_timeout_text(answer: &str) -> String {
     text
 }
 
-/// Bangun teks menyerah, padanan.
 pub fn build_surrender_text(winner_number: &str, answer: &str) -> String {
     let mut text = pick(&SURRENDER_MESSAGES)
         .unwrap_or("🏳️ Nyerah!")
@@ -291,7 +258,6 @@ pub fn build_surrender_text(winner_number: &str, answer: &str) -> String {
     text
 }
 
-/// Bangun teks "hampir" (close), padanan.
 pub fn build_close_text(percent: u32, remaining_secs: i64) -> String {
     format!(
         "🔥 *Hampir!* Jawabanmu *{percent}%* mirip!\n_Sisa waktu: *{}*_",
@@ -299,7 +265,6 @@ pub fn build_close_text(percent: u32, remaining_secs: i64) -> String {
     )
 }
 
-/// Bangun teks salah, padanan.
 pub fn build_wrong_text(hint: &str, remaining_secs: i64) -> String {
     format!(
         "❌ Belum bener! Hint: *{hint}*\n_Sisa: *{}*_",
@@ -307,9 +272,6 @@ pub fn build_wrong_text(hint: &str, remaining_secs: i64) -> String {
     )
 }
 
-/// `formatRemainingTime` — sisa waktu dalam detik ditampilkan sebagai
-/// `X detik`. Padanan versi awal yang memakai `formatRemainingTime`
-///
 pub fn format_remaining(secs: i64) -> String {
     if secs <= 0 {
         "0 detik".to_string()
@@ -339,7 +301,7 @@ mod tests {
     // ------------------------------------------------ GameConfig defaults
 
     #[test]
-    fn default_config_sama_dengan_js() {
+    fn default_config_matches_expected() {
         let cfg = GameConfig::default_for("tebakan");
         assert_eq!(cfg.data_file, "tebakan.json");
         assert_eq!(cfg.question_field, "soal");

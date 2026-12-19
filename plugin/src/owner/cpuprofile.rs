@@ -1,65 +1,35 @@
-//! CPU profiling via node:inspector.
+//! CPU profiling belum tersedia di runtime Rust.
 //!
-//! `Keterbatasan:` TIDAK diimplementasikan. `startCpuProfile`/ `stopCpuProfile` butuh
-//! `node:inspector` dan menulis berkas `.cpuprofile`; `process.memoryUsage()` juga tidak
-//! punya padanan di `Ctx`. Jadi tidak ada profil yang benar-benar dibuat. Yang dipindah:
-//! parsing sub-perintah, penghitungan durasi (termasuk batas atasnya), nama profil, dan
-//! teks help — semuanya murni aritmetika dan string.
+//! Yang diimplementasikan: parsing sub-perintah, penghitungan durasi beserta
+//! batas atasnya, nama profil, dan teks bantuan.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
-/// `CPU_MAX_DURATION_MS = 10 * 60 * 1000` → 10 menit.
+/// Batas durasi profiling: 10 menit.
 pub(crate) const MAX_DURATION_MS: i64 = 10 * 60 * 1000;
 pub(crate) const MAX_MINUTES: f64 = 10.0;
 
-/// `parseFloat(args[1]) || 5` — `parseFloat` membaca awalan angka saja
-/// (`"5m"` → 5, `"2.5h"` → 2.5), dan hasil falsy (`NaN`, `0`, `-0`) jatuh
-/// ke default 5.
+/// Parse durasi menit sebagai bilangan bulat/pecahan penuh yang positif.
 pub(crate) fn parse_float_prefix(raw: &str) -> Option<f64> {
-    let s = raw.trim_start();
-    let bytes = s.as_bytes();
-    let mut end = 0usize;
-    if end < bytes.len() && (bytes[end] == b'+' || bytes[end] == b'-') {
-        end += 1;
-    }
-    while end < bytes.len() && bytes[end].is_ascii_digit() {
-        end += 1;
-    }
-    if end < bytes.len() && bytes[end] == b'.' {
-        end += 1;
-        while end < bytes.len() && bytes[end].is_ascii_digit() {
-            end += 1;
-        }
-    }
-    // `e`/`E` hanya bagian angka kalau diikuti tanda atau digit.
-    if end < bytes.len() && (bytes[end] | 0x20) == b'e' {
-        let mut exp = end + 1;
-        if exp < bytes.len() && (bytes[exp] == b'+' || bytes[exp] == b'-') {
-            exp += 1;
-        }
-        let digits_start = exp;
-        while exp < bytes.len() && bytes[exp].is_ascii_digit() {
-            exp += 1;
-        }
-        if exp > digits_start {
-            end = exp;
-        }
-    }
-    s[..end].parse().ok()
+    raw.trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite() && *v > 0.0)
 }
 
-/// `Math.min(parseFloat(args[1]) || 5, CPU_MAX_DURATION_MS / 60000)`.
+/// Durasi menit dengan default 5 dan batas atas 10.
 pub(crate) fn start_minutes(raw: Option<&str>) -> f64 {
-    let parsed = raw.and_then(parse_float_prefix).filter(|v| *v != 0.0);
-    parsed.unwrap_or(5.0).min(MAX_MINUTES)
+    raw.and_then(parse_float_prefix)
+        .unwrap_or(5.0)
+        .min(MAX_MINUTES)
 }
 
-/// `Math.round(minutes * 60 * 1000)`.
+/// Konversi menit ke milidetik, dibulatkan ke terdekat.
 pub(crate) fn duration_ms(minutes: f64) -> i64 {
     (minutes * MAX_DURATION_MS as f64 / MAX_MINUTES).round() as i64
 }
 
-/// `` `cmd-${m.sender?.split("@")[0] || "owner"}` ``.
+/// Nama profil `cmd-<nomor pengirim>`.
 pub(crate) fn profile_name(ctx: &Ctx) -> String {
     let num = ctx.sender.split('@').next().unwrap_or(&ctx.sender);
     if num.is_empty() {
@@ -163,7 +133,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = find("cpuprofile").unwrap();
         assert_eq!(p.meta.name, "cpuprofile");
         assert_eq!(p.meta.alias, ["cpup", "cpuprof"]);
@@ -191,22 +161,23 @@ mod tests {
     }
 
     #[test]
-    fn parse_float_only_reads_the_leading_number() {
-        assert_eq!(parse_float_prefix("5m"), Some(5.0));
-        assert_eq!(parse_float_prefix("2.5h"), Some(2.5));
+    fn parse_float_requires_a_complete_positive_number() {
+        assert_eq!(parse_float_prefix("5"), Some(5.0));
+        assert_eq!(parse_float_prefix("2.5"), Some(2.5));
         assert_eq!(parse_float_prefix("1e2"), Some(100.0));
         assert_eq!(parse_float_prefix("  7 "), Some(7.0));
-        assert_eq!(parse_float_prefix("abc"), None);
-        assert_eq!(parse_float_prefix(""), None);
-        assert_eq!(parse_float_prefix("-3"), Some(-3.0));
+        for bad in ["5m", "2.5h", "abc", "", "0", "-3", "NaN", "inf"] {
+            assert_eq!(parse_float_prefix(bad), None, "input {bad:?}");
+        }
     }
 
     #[test]
     fn a_missing_or_unusable_duration_falls_back_to_five_minutes() {
         assert_eq!(start_minutes(None), 5.0);
         assert_eq!(start_minutes(Some("abc")), 5.0);
-        assert_eq!(start_minutes(Some("0")), 5.0, "`0` falsy -> default");
+        assert_eq!(start_minutes(Some("0")), 5.0, "nol memakai default");
         assert_eq!(start_minutes(Some("-0")), 5.0);
+        assert_eq!(start_minutes(Some("-3")), 5.0);
     }
 
     #[test]
@@ -219,7 +190,7 @@ mod tests {
     }
 
     #[test]
-    fn duration_ms_matches_the_js_rounding() {
+    fn duration_ms_rounds_to_nearest_millisecond() {
         assert_eq!(duration_ms(5.0), 300_000);
         assert_eq!(duration_ms(10.0), MAX_DURATION_MS);
         assert_eq!(duration_ms(2.5), 150_000);
@@ -240,7 +211,7 @@ mod tests {
         assert_eq!(
             profile_name(&with_sender("")),
             "cmd-owner",
-            "falsy -> owner"
+            "string kosong -> owner"
         );
     }
 

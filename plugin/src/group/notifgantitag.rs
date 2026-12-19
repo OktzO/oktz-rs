@@ -1,6 +1,5 @@
 //! Toggle `groups[chat].notifLabelChange`.
 //!
-//! `Keterbatasan:` cabang `on all`/`off all` butuh `sock.groupFetchAllParticipating()`
 //! untuk tahu daftar grup. `Ctx` tidak punya daftar itu, jadi kedua cabang berhenti di
 //! balasan "tidak diimplementasikan" — penting: tanpa cabang ini `on all` akan jatuh ke
 //! `on` lokal dan diam-diam hanya mengubah satu grup.
@@ -10,7 +9,6 @@ use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 const OWNER_ONLY: &str = "❌ Hanya owner yang bisa menggunakan fitur ini!";
 
 /// Daftar grup tidak bisa diambil, jadi tidak ada
-/// `setGroup` yang dijalankan untuk branch `all`.
 pub(crate) fn global_unavailable(action: &str) -> String {
     crate::common::i18n_tr_fill(
         "plugins.notifgantitag.k707cd8dbc3",
@@ -96,8 +94,6 @@ pub fn notifgantitag(ctx: Ctx) -> Reply {
         return Reply::text(global_unavailable("off"));
     }
 
-    // `groupData.notifLabelChange === true` — perbandingan ketat, bukan
-    // kebenaran versi awal: angka 1 atau string "on" di store tidak dihitung aktif.
     let current = ctx.group_field("notifLabelChange") == Some(&serde_json::json!(true));
 
     if sub.as_deref() == Some("on") {
@@ -163,7 +159,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let e = find("notifgantitag").unwrap();
         assert_eq!(e.meta.name, "notifgantitag");
         assert_eq!(e.meta.alias, ["notiflabel", "notiftag", "labeltag"]);
@@ -178,7 +174,6 @@ mod tests {
         assert_eq!(e.meta.energi, 0);
         assert!(e.meta.is_enabled);
         assert!(e.meta.is_group && e.meta.is_admin);
-        // Field yang tidak ada di versi awal berarti false, bukan true.
         assert!(!e.meta.is_private && !e.meta.is_owner && !e.meta.is_premium);
         assert!(!e.meta.is_bot_admin);
     }
@@ -229,7 +224,6 @@ mod tests {
 
     #[test]
     fn only_the_literal_true_counts_as_on() {
-        // `=== true`, bukan kebenaran versi awal: 1 dan "on" tetap "nonaktif".
         for stored in [
             serde_json::json!(1),
             serde_json::json!("on"),

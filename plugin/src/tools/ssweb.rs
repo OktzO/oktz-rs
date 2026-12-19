@@ -1,7 +1,7 @@
 //! Screenshot website lewat thum.io.
 //!
 //! `Keterbatasan:` opsi `--mobile`/`--hp` dan penambahan `https://` diimplementasikan apa
-//! adanya. Reaksi ganda versi awal (`🕕` lalu `✅`) disatukan jadi satu reaksi akhir `✅`,
+//! adanya. Reaksi ganda plugin ini (`🕕` lalu `✅`) disatukan jadi satu reaksi akhir `✅`,
 //! karena `Reply::with_reaction` hanya membawa satu emoji.
 
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
@@ -236,7 +236,6 @@ mod tests {
     #[test]
     fn url_tanpa_skema_ditambah_https() {
         let _ = pisah_mode_opsi("google.com");
-        // menangani manual karena pisah_mode_opsi mengembalikan tuple
         let (_, url) = pisah_mode_opsi("google.com");
         let url = if url.starts_with("http") {
             url

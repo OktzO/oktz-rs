@@ -11,7 +11,6 @@ use crate::rpg::jualan::{
 pub(crate) const GACHA_COST: i64 = 500;
 
 /// `GACHA_POOL` — `(item, nama, chance, qty min, qty max,
-/// rarity)`. `trash` tidak punya `qty` di versi awal, jadi kolomnya diisi 0/0
 /// `draw_one` selalu memberi 1.
 pub(crate) const POOL: [(&str, &str, f64, i64, i64, &str); 12] = [
     ("trash", "🗑️ Sampah Busuk", 30.0, 0, 0, "common"),
@@ -71,13 +70,11 @@ pub(crate) fn exp_by_rarity(rarity: &str) -> i64 {
     }
 }
 
-/// `Math.min(10, Math.max(1, parseInt(args[0]) || 1))`.
+/// Jumlah tarikan dibatasi 1..=10.
 pub(crate) fn pulls_of(raw: Option<&String>) -> i64 {
-    let n = raw
-        .and_then(|a| crate::common::parse_int(a))
-        .filter(|n| *n != 0)
-        .unwrap_or(1);
-    n.clamp(1, 10)
+    raw.and_then(|s| s.trim().parse::<i64>().ok())
+        .unwrap_or(1)
+        .clamp(1, 10)
 }
 
 /// Satu tarikan: kumulatif `chance`, `roll <= cumulative` (bukan `<`).
@@ -131,7 +128,6 @@ pub fn lottery(ctx: Ctx) -> Reply {
     let mut rpg = rpg_map(&ctx);
 
     // `grouped` menjaga urutan kemunculan pertama — sama dengan urutan iterasi
-    // `Object.entries` pada objek yang diisi berurutan di versi awal.
     let mut grouped: Vec<(&'static str, &'static str, &'static str, i64, i64)> = Vec::new();
     let mut total_exp = 0i64;
     for _ in 0..pulls {
@@ -203,8 +199,6 @@ pub fn lottery(ctx: Ctx) -> Reply {
         })
 }
 
-/// `expByRarity` hanya dievaluasi untuk hasil NON-trash — `trash` punya
-/// `rarity: "common"` tapi masuk cabang `else`, jadi tidak menambah exp.
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -240,7 +234,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("lottery").unwrap();
         assert_eq!(p.meta.name, "lottery");
         assert_eq!(p.meta.alias, ["undian"]);
@@ -290,7 +284,7 @@ mod tests {
             ("3", 3),
             ("10", 10),
             ("99", 10),
-            ("10abc", 10),
+            ("10abc", 1),
         ] {
             let r = run(&[arg], serde_json::json!({"koin": 1_000_000}));
             assert!(

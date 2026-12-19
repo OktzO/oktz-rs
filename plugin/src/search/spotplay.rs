@@ -1,13 +1,5 @@
-//! Putar musik dari Spotify.
-//!
-//! `Keterbatasan:` versi awal memakai dua resolutions berurutan:
-//! 1. `resolver.resolve("spotify", { q })` — cari track, ambil yang tautannya
-//! `open.spotify.com/track/`.
-//! 2. `resolver.resolve("spotify", { url })` — ambil link unduhan.
-//!
-//! `Keterbatasan:` `sock.sendMedia(..., { type: "audio", mimetype: "audio/mpeg", ptt:
-//! false, fileName })` — `Reply::Audio` tidak punya field nama berkas, jadi nama berkas
-//! `Artis - Judul.mp3` tidak ikut (dicatat di laporan).
+//! Putar musik dari Spotify: cari track, pilih tautan `open.spotify.com/track/`
+//! pertama, lalu ambil link unduhan dan kirim sebagai audio `audio/mpeg`.
 
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 
@@ -63,14 +55,12 @@ pub fn spotplay(ctx: Ctx) -> Reply {
         .find(|t| tautan_track_spotify(&t.url))
         .cloned();
     let Some(first) = first else {
-        // ❌ lalu pesan tidak ditemukan.
         return Reply::text(TIDAK_DITEMUKAN).with_reaction("❌");
     };
 
     let unduhan = match oktz_scraper::spotify::download_spotify(ctx.http.as_ref(), &first.url) {
         Ok(v) => v,
         Err(_) => {
-            // Catch → ☢ + template error.
             return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
         }
     };
@@ -80,7 +70,6 @@ pub fn spotplay(ctx: Ctx) -> Reply {
         .and_then(|v| v.as_str())
         .filter(|u| !u.is_empty())
     else {
-        // ❌ lalu pesan gagal unduh.
         return Reply::text(GAGAL_UNDUH).with_reaction("❌");
     };
 
@@ -181,7 +170,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("spotplay").unwrap();
         assert_eq!(p.meta.name, "spotplay");
         assert_eq!(p.meta.alias, ["splay"]);
@@ -194,7 +183,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js() {
+    fn output_sesuai_kontrak() {
         // Kartu pakai: `ᴄᴀʀᴀ ᴘᴀᴋᴀɪ` (bukan `ᴘᴀᴋᴜɪ`).
         assert_eq!(help("."), "⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*\n\n> `.spotplay <query>`");
         // Track tidak ditemukan.

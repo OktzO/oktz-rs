@@ -64,7 +64,6 @@ pub fn text2img(ctx: Ctx) -> Reply {
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     };
 
-    // `data?.data?.data?.output_url`.
     let Some(output) = body
         .pointer("/data/data/output_url")
         .and_then(Value::as_str)
@@ -73,7 +72,6 @@ pub fn text2img(ctx: Ctx) -> Reply {
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     };
 
-    // `sock.sendMedia(m.chat, content, text, m, { type: "image" })` —
     // caption-nya prompt.
     Reply::image(MediaSource::url(output), text).with_reaction("✅")
 }
@@ -159,10 +157,10 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("text2img").unwrap();
         assert_eq!(p.meta.name, "text2img");
-        assert!(p.meta.alias.is_empty(), "alias di JS kosong");
+        assert!(p.meta.alias.is_empty(), "alias di plugin ini kosong");
         assert_eq!(p.meta.category, "ai");
         assert_eq!(p.meta.description, "Buat gambar dari teks");
         assert_eq!(p.meta.usage, ".text2img <teks>");

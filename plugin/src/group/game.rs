@@ -1,20 +1,14 @@
 //! `groups[chat].game` on/off.
 
-// versi awal-nya terpisah dan alias-nya berbeda.
-
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
 use crate::common::text_keyword;
 
-/// `db.getGroup(chat) || db.setGroup(chat)` — `setGroup` mengisi default
-/// `game: true`, jadi grup yang belum pernah ada mulai
-/// dari AKTIF, bukan `undefined`. Itu yang membuat cek "sudah dalam keadaan"
 /// langsung kena pada grup baru.
 pub(crate) fn current(ctx: &Ctx) -> bool {
-    match ctx.group_field("game") {
-        Some(v) => crate::common::js_truthy(Some(v)),
-        None => true,
-    }
+    ctx.group_field("game")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(true)
 }
 
 pub(crate) fn help(prefix: &str) -> String {
@@ -76,7 +70,6 @@ pub(crate) fn applied(is_enable: bool) -> String {
     is_admin = true
 )]
 pub fn game(ctx: Ctx) -> Reply {
-    // `if (args !== 'on' && args !== 'off')` diperiksa SEBELUM store dibaca —
     // jadi command tanpa argumen tidak pernah menyentuh data grup.
     let is_enable = match text_keyword(&ctx).as_str() {
         "on" => true,
@@ -132,7 +125,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("game").unwrap();
         assert_eq!(p.meta.name, "game");
         assert_eq!(p.meta.alias, ["togglegame"]);
@@ -189,7 +182,6 @@ mod tests {
 
     #[test]
     fn a_fresh_group_counts_as_enabled_so_on_is_a_no_op() {
-        // `setGroup` default `game: true` — grup baru sudah AKTIF, jadi
         // `.game on` harus bilang "sudah AKTIF", bukan menulis ulang.
         assert!(current(&Ctx::default()));
         let r = run(serde_json::json!({}), "on");
@@ -224,30 +216,20 @@ mod tests {
     }
 
     #[test]
-    fn the_stored_flag_is_read_with_javascript_truthiness() {
-        // `group.game === isEnable` adalah perbandingan ketat, tapi
-        // `getGroup() || setGroup()` mengisi default `true` lebih dulu —
-        // jadi hanya key yang HILANG yang berarti "seperti default".
-        // Key yang ada tapi falsy (`0`, `""`) tetap dibaca apa adanya.
+    fn current_reads_the_boolean_flag_and_defaults_to_true() {
         let g = |v: Value| Ctx {
             group_data: serde_json::json!({ "game": v }),
             ..Default::default()
         };
         assert!(current(&g(serde_json::json!(true))));
         assert!(!current(&g(serde_json::json!(false))));
-        assert!(!current(&g(serde_json::json!(0))), "0 falsy di JS");
-        assert!(
-            !current(&g(serde_json::json!(""))),
-            "string kosong falsy di JS"
-        );
-        assert!(current(&Ctx::default()), "key hilang = default setGroup");
+        assert!(current(&g(serde_json::json!(0))));
+        assert!(current(&g(serde_json::json!(""))));
+        assert!(current(&Ctx::default()));
     }
 
     #[test]
     fn the_option_is_lowercased_before_comparison() {
-        // `m.text?.trim()?.toLowerCase()` — jadi "ON" dikenali, bukan help.
-        // Diuji dari state `false` supaya "dikenali" berarti "menulis",
-        // karena dari state default `true`, "on" adalah no-op.
         for arg in ["ON", "On", "on"] {
             let r = run(serde_json::json!({"game": false}), arg);
             assert_eq!(

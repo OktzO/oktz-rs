@@ -1,9 +1,5 @@
-//! `groups[chat].welcomeMsg` + `welcome: true`.
-
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
-/// `m.text || m.args.join(" ")` — teks setelah command. `m.text` sudah
-/// mencakup sisa argumen, jadi cabang `||` di versi awal tidak pernah fallen-back
 /// `join` dalam kondisi normal; tetap ditulis sebagai satu nilai.
 pub(crate) fn message(ctx: &Ctx) -> &str {
     ctx.text.as_str()
@@ -39,7 +35,7 @@ pub(crate) fn confirm(prefix: &str, text: &str) -> String {
 )]
 pub fn setwelcome(ctx: Ctx) -> Reply {
     let text = message(&ctx);
-    if text.is_empty() {
+    if text.trim().is_empty() {
         return Reply::text(usage(&ctx.prefix));
     }
     Reply::text(confirm(&ctx.prefix, text))
@@ -87,7 +83,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("setwelcome").unwrap();
         assert_eq!(p.meta.name, "setwelcome");
         assert_eq!(p.meta.alias, ["customwelcome"]);
@@ -167,7 +163,7 @@ mod tests {
         let msg = " Halo   {user}  ";
         let r = run(serde_json::json!({}), msg);
         let stored = group_write(&r)["welcomeMsg"].as_str().unwrap().to_string();
-        assert_eq!(stored, msg, "JS tidak trim teks yang tersimpan");
+        assert_eq!(stored, msg, "teks yang tersimpan tidak dipangkas");
         assert!(
             text_of(&r).contains(&stored),
             "reply harus mengutip teks yang benar-benar ditulis"
@@ -183,12 +179,9 @@ mod tests {
     }
 
     #[test]
-    fn a_whitespace_only_message_is_still_a_message_in_javascript() {
-        // `if (!text)` di versi awal — `" "` itu truthy, jadi masuk cabang tulis
-        // `welcomeMsg` berisi spasi. `is_empty()` (bukan `trim().is_empty()`)
-        // yang menjaga itu; memakai trim di sini akan mengubahnya jadi help.
+    fn a_whitespace_only_message_shows_help() {
         let r = run(serde_json::json!({}), " ");
-        assert_eq!(group_write(&r)["welcomeMsg"], serde_json::json!(" "));
-        assert!(text_of(&r).contains("berhasil di set"));
+        assert!(text_of(&r).starts_with("📝 *sᴇᴛ ᴡᴇʟᴄᴏᴍᴇ*"));
+        assert!(r.mutations().is_empty());
     }
 }

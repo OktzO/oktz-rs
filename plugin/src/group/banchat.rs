@@ -1,14 +1,11 @@
 //! `groups[chat].isBanned`.
 //!
-//! `Keterbatasan:` `db.setGroup(m.chat, {...groupData, isBanned })` menyalin seluruh objek
-//! grup. `Mutation::SetGroup` sudah merge, jadi hanya field yang berubah yang perlu dikirim
 //! — hasil di store sama.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
 use crate::common::jid_number;
 
-/// `m.groupMetadata.subject || 'Unknown'` — mengisi
 /// `groups[chat].name` dari `meta.subject`.
 pub(crate) const NO_SUBJECT: &str = "Unknown";
 
@@ -20,7 +17,6 @@ pub(crate) fn subject_or_unknown(ctx: &Ctx) -> String {
         .to_string()
 }
 
-/// `['unbanchat', 'unbangroup'].includes(cmd)` — hanya dua alias itu, bukan
 /// kebalikan dari `cmd.startsWith('un')`.
 pub(crate) fn is_unban(command: &str) -> bool {
     matches!(command, "unbanchat" | "unbangroup")
@@ -68,7 +64,10 @@ pub(crate) fn banned(group: &str, sender_num: &str) -> String {
     is_owner = true
 )]
 pub fn banchat(ctx: Ctx) -> Reply {
-    let banned_now = crate::common::js_truthy(ctx.group_field("isBanned"));
+    let banned_now = ctx
+        .group_field("isBanned")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
     let group = subject_or_unknown(&ctx);
     let sender_num = jid_number(&ctx.sender);
     let write = |value: bool| Mutation::SetGroup {
@@ -147,7 +146,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("banchat").unwrap();
         assert_eq!(p.meta.name, "banchat");
         assert_eq!(
@@ -168,7 +167,7 @@ mod tests {
             "isOwner: true — satu-satunya plugin group ini"
         );
         assert!(p.meta.is_group && !p.meta.is_private);
-        assert!(!p.meta.is_admin, "isAdmin tidak ada di JS");
+        assert!(!p.meta.is_admin, "is_admin tidak diatur");
         assert!(!p.meta.is_bot_admin && !p.meta.is_premium);
     }
 
@@ -183,7 +182,7 @@ mod tests {
     }
 
     #[test]
-    fn the_two_helper_literals_are_the_js_templates_verbatim() {
+    fn the_two_helper_literals_are_the_templates_verbatim() {
         // Substring yang paling rawan salah transkripsi (small-caps unicode).
         assert!(already_open().starts_with("⚠️ *ɢʀᴜᴘ ᴛɪᴅᴀᴋ ᴅɪʙᴀɴ*"));
         assert!(already_banned().starts_with("⚠️ *ɢʀᴜᴘ sᴜᴅᴀʜ ᴅɪʙᴀɴ*"));
@@ -207,23 +206,29 @@ mod tests {
         }
         assert_eq!(write(&r), &serde_json::json!({"isBanned": true}));
         assert_eq!(mentions(&r), ["628111@s.whatsapp.net"]);
-        assert!(!quoted(&r), "JS m.reply tanpa opsi quoted");
+        assert!(!quoted(&r), "teks polos tanpa kutipan");
     }
 
     #[test]
     fn a_group_that_is_already_banned_is_left_alone() {
-        for truthy in [
-            serde_json::json!(true),
+        let r = run("bangroup", serde_json::json!({ "isBanned": true }));
+        assert_eq!(body(&r), already_banned());
+        assert!(r.mutations().is_empty());
+    }
+
+    #[test]
+    fn non_bool_banned_values_read_as_not_banned() {
+        for stored in [
             serde_json::json!(1),
             serde_json::json!("ya"),
             serde_json::json!({}),
         ] {
             let r = run(
                 "bangroup",
-                serde_json::json!({ "isBanned": truthy.clone() }),
+                serde_json::json!({ "isBanned": stored.clone() }),
             );
-            assert_eq!(body(&r), already_banned(), "isBanned={truthy}");
-            assert!(r.mutations().is_empty(), "isBanned={truthy}");
+            assert_eq!(write(&r), &serde_json::json!({ "isBanned": true }));
+            assert!(!body(&r).is_empty(), "isBanned={stored}");
         }
     }
 
@@ -244,7 +249,7 @@ mod tests {
         }
         assert_eq!(write(&r), &serde_json::json!({"isBanned": false}));
         assert_eq!(mentions(&r), ["628111@s.whatsapp.net"]);
-        assert!(quoted(&r), "JS kirim dengan opsi quoted");
+        assert!(quoted(&r), "teks dikirim dengan kutipan");
     }
 
     #[test]

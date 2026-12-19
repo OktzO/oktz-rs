@@ -7,5 +7,5 @@ pub mod topanime;
 // Ditambahkan.
 pub mod mywaifu;
 
-// Port batch anime: manajer auto-upload winbu.net.
+// Manajer auto-upload winbu.net.
 pub mod autoanimewinbu;

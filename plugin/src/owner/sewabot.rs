@@ -1,55 +1,48 @@
 //! Toggle dan kelola sistem sewa bot.
 //!
-//! `Keterbatasan:` versi awal menyimpan data sewa di `db.db.data.sewa`, tabel top-level
 //! yang bukan milik user maupun grup. `Mutation` hanya punya `SetUser` / `SetGroup` /
 //! `SetSetting`, jadi tabel itu dipetakan ke key global `sewa` di `settings` — persis
 //! `group/checksewa.rs:18` dan `owner/listsewa.rs`.
 //!
-//! `Keterbatasan:` cabang `confirm` dan `leave` di versi awal menyapu semua grup
-//! (`sock.groupFetchAllParticipating`, `sock.sendText` per grup, lalu `sock.groupLeave`).
-//! Pengiriman ke JID lain tidak punya padanan: `Reply` hanya sampai ke `caller.chat`
-//! (`pipeline.rs:3058`). Karena itu jalur `try` diperlakukan seperti gagal di versi awal
+//! `Keterbatasan:` cabang `confirm` dan `leave` di plugin ini menyapu semua grup
+//! Pengiriman ke JID lain tidak punya setara dengan: `Reply` hanya sampai ke `caller.chat`
+//! (`pipeline.rs:3058`). Karena itu jalur `try` diperlakukan seperti gagal di plugin ini
 //! dan handler mengirim jalur `catch`-nya: `confirm` → reaksi `✅` + `te(...)`, `leave` →
 //! reaksi `☢` + `te(...)` (`:199-203`). Cabang `confirm` tetap menulis `enabled: true`
-//! karena versi awal menulis SEBELUM `try` (`:98-99`). `Keterbatasan:` reaksi pembuka versi
+//! karena plugin ini menulis SEBELUM `try` (`:98-99`). `Keterbatasan:` reaksi pembuka versi
 //! awal (`🕕`, `:100` dan `:150`) hilang — `Reply` hanya mengirim reaksi sebagai pembungkus
 //! level atas (`pipeline.rs:2999`), tidak ada dua reaksi berurutan.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::Value;
 
-/// Key global tempat `db.db.data.sewa` dipetakan.
 const SEWA_KEY: &str = "sewa";
 
-/// `pendingConfirmations` keyed `m.sender`.
 const PENDING_PREFIX: &str = "sewabot:pending:";
 /// `Date.now() - pending.timestamp < 60000`.
 const PENDING_TTL_MS: i64 = 60_000;
-/// `pending.type === "sewabot_on"`.
 const PENDING_TYPE: &str = "sewabot_on";
 
-/// `if (!db.db.data.sewa) { db.db.data.sewa = {...}; db.db.write() }`
 ///
 fn init_if_missing(ctx: &Ctx) -> Option<Mutation> {
-    crate::common::js_falsy(ctx.setting(SEWA_KEY)).then(|| Mutation::SetSetting {
+    crate::owner::tidak_bernilai(ctx.setting(SEWA_KEY)).then(|| Mutation::SetSetting {
         key: SEWA_KEY.to_string(),
         value: serde_json::json!({ "enabled": false, "groups": {} }),
     })
 }
 
-/// Tabel `sewa` sebagaimana terlihat cabang-cabang di bawah: versi awal menginisialisasi
+/// Tabel `sewa` sebagaimana terlihat cabang-cabang di bawah: plugin ini menginisialisasi
 /// lebih dulu (`:23-26`), jadi tabel yang belum ada dibaca sebagai bentuk init.
 fn tabel_setelah_init(ctx: &Ctx) -> Value {
     match ctx.setting(SEWA_KEY) {
-        Some(v) if crate::common::js_truthy_value(v) => v.clone(),
+        Some(v) if crate::owner::bernilai_ref(v) => v.clone(),
         _ => serde_json::json!({ "enabled": false, "groups": {} }),
     }
 }
 
-/// `db.db.data.sewa.enabled` + `Object.keys(db.db.data.sewa.groups || {})`
 ///
 fn aktif_dan_grup(tabel: &Value) -> (bool, Vec<String>) {
-    let aktif = crate::common::js_truthy(tabel.get("enabled"));
+    let aktif = crate::owner::bernilai(tabel.get("enabled"));
     let grup = tabel
         .get("groups")
         .and_then(Value::as_object)
@@ -58,7 +51,6 @@ fn aktif_dan_grup(tabel: &Value) -> (bool, Vec<String>) {
     (aktif, grup)
 }
 
-/// `db.db.data.sewa.enabled = X; db.db.write()` —
 /// key lain tabel (termasuk `groups`) tidak disentuh.
 fn set_enabled(tabel: &Value, enabled: bool) -> Mutation {
     let mut baru = tabel.as_object().cloned().unwrap_or_default();
@@ -77,9 +69,8 @@ fn pending_sewabot_on(v: &Value) -> bool {
     v.get("type").and_then(Value::as_str) == Some(PENDING_TYPE)
 }
 
-/// `pendingConfirmations.get(m.sender)` + efek `setTimeout` 60000 ms
 /// . `Ctx` tidak punya timer latar, jadi entri yang sudah
-/// lewat 60 detik dibuang saat dibaca — sama seperti callback versi awal
+/// lewat 60 detik dibuang saat dibaca — sama seperti callback plugin ini
 /// menghapusnya tepat setelah 60 detik.
 fn pending(ctx: &Ctx) -> Option<Value> {
     let key = pending_key(ctx);
@@ -92,7 +83,6 @@ fn pending(ctx: &Ctx) -> Option<Value> {
     Some(v)
 }
 
-/// `pendingConfirmations.set(m.sender, { type: "sewabot_on", timestamp: Date.now() })`
 ///
 fn set_pending(ctx: &Ctx) {
     ctx.session_set(
@@ -101,7 +91,6 @@ fn set_pending(ctx: &Ctx) {
     );
 }
 
-/// `te(m.prefix, m.command, m.pushName)` —.
 fn te(ctx: &Ctx) -> String {
     crate::common::error_template(ctx)
 }
@@ -157,7 +146,6 @@ pub fn sewabot(ctx: Ctx) -> Reply {
     let init = init_if_missing(&ctx);
     let tabel = tabel_setelah_init(&ctx);
     let (aktif, grup) = aktif_dan_grup(&tabel);
-    // `const args = m.text?.trim()?.toLowerCase()` (`:22`) — SELURUH teks,
     // bukan token pertama, jadi `sewabot on extra` jatuh ke cabang tidak valid.
     let args = crate::common::text_keyword(&ctx);
 
@@ -218,7 +206,7 @@ pub fn sewabot(ctx: Ctx) -> Reply {
         // Keterbatasan: sapu grup (`sendText` + `groupLeave` per grup non-whitelist)
         // butuh pengiriman ke JID lain — `Reply` berhenti di `caller.chat`
         // (`pipeline.rs:3058`). Jalur `try` dianggap gagal, jadi hasilnya
-        // `catch` versi awal: reaksi ✅ + `te(...)`. Tambahkan
+        // `catch` plugin ini: reaksi ✅ + `te(...)`. Tambahkan
         // begitu pipeline punya API kirim/keluar grup.
         return Reply::text(te(&ctx))
             .with_reaction("✅")
@@ -236,7 +224,7 @@ pub fn sewabot(ctx: Ctx) -> Reply {
             );
         }
         // Keterbatasan: sama seperti `confirm` — sapu grup tidak bisa dari `Reply`;
-        // hasilnya `catch` versi awal: reaksi ☢ + `te(...)`.
+        // hasilnya `catch` plugin ini: reaksi ☢ + `te(...)`.
         return dengan_init(Reply::text(te(&ctx)).with_reaction("☢"), init);
     }
 
@@ -334,7 +322,7 @@ mod tests {
     }
 
     #[test]
-    fn terdaftar_dengan_meta_js() {
+    fn terdaftar_dengan_meta_yang_diharapkan() {
         let p = find("sewabot").unwrap();
         assert_eq!(p.meta.name, "sewabot");
         assert_eq!(p.meta.alias, ["sewa"]);
@@ -346,7 +334,7 @@ mod tests {
         assert_eq!(p.meta.energi, 0);
         assert!(p.meta.is_owner);
         assert!(!p.meta.is_group && !p.meta.is_private);
-        assert!(!p.meta.is_admin, "isAdmin tidak ada di JS");
+        assert!(!p.meta.is_admin, "isAdmin tidak ada di plugin ini");
     }
 
     #[test]
@@ -463,7 +451,7 @@ mod tests {
         assert_eq!(
             p["timestamp"],
             serde_json::json!(segar),
-            "JS tidak menimpa pending"
+            "pending lama tidak ditimpa"
         );
     }
 
@@ -497,7 +485,7 @@ mod tests {
     }
 
     #[test]
-    fn confirm_dengan_pending_segar_mengaktifkan_lalu_jatuh_ke_catch_js() {
+    fn confirm_dengan_pending_segar_mengaktifkan_lalu_jatuh_ke_catch() {
         let s = baru();
         seed_pending(&s, crate::common::now_ms());
         let r = run(
@@ -563,11 +551,11 @@ mod tests {
         let s = baru();
         let r = run("leave", dengan_sewa(false, serde_json::json!({})), &s);
         assert_eq!(text_of(&r), "❌ Aktifkan sewabot dulu dengan *.sewabot on*");
-        assert_eq!(reaksi(&r), None, "guard JS tidak bereaksi");
+        assert_eq!(reaksi(&r), None, "guard tidak bereaksi");
     }
 
     #[test]
-    fn leave_saat_aktif_jatuh_ke_catch_js() {
+    fn leave_saat_aktif_jatuh_ke_catch() {
         let s = baru();
         let r = run(
             "leave",

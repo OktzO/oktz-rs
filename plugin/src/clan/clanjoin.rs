@@ -54,7 +54,11 @@ pub fn clanjoin(ctx: Ctx) -> Reply {
         return Reply::text(help());
     }
 
-    if crate::common::js_truthy(ctx.user_field("clanId")) {
+    if ctx
+        .user_field("clanId")
+        .and_then(Value::as_str)
+        .is_some_and(|s| !s.is_empty())
+    {
         return Reply::text(ctx.tr("plugins.clanjoin.kbd2ca7eee5").to_string());
     }
 
@@ -66,7 +70,7 @@ pub fn clanjoin(ctx: Ctx) -> Reply {
     let clan = clan.clone();
 
     let name = field_str(&clan, "name");
-    if !crate::common::js_truthy(clan.get("isOpen")) {
+    if !clan.get("isOpen").and_then(Value::as_bool).unwrap_or(false) {
         return Reply::text(
             ctx.tr_fill("plugins.clanjoin.k5c56bc5ff7", &[("p0", &name.to_string())]),
         );
@@ -176,7 +180,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("clanjoin").unwrap();
         assert_eq!(p.meta.name, "clanjoin");
         assert_eq!(p.meta.alias, ["joinclan", "guildjoin"]);

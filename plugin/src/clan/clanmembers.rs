@@ -1,10 +1,4 @@
 //! Daftar member clan beserta level & koin.
-//!
-//! `Keterbatasan:` versi awal memanggil `db.getUser(jid)` untuk SETIAP member. Baris store
-//! milik orang lain tidak bisa dibaca dari `Ctx` — yang tersedia cuma baris sender
-//! (`ctx.user_data`) dan baris peserta grup yang sudah dimuat
-//! (`ctx.roster.participants[].data`). Tiga sumber itu dipakai di sini. Member yang tidak
-//! ada di ketiganya memakai default yang sama dengan versi awal: `level` 1 dan `koin` 0.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 use serde_json::Value;
@@ -13,26 +7,19 @@ use crate::clan::clancreate::{MAX_MEMBERS, clans, emblem, field_str, members};
 use crate::common::jid_number;
 use crate::tools::kalkulatormbg::thousands_id;
 
-/// `memberUser?.rpg?.level || memberUser?.level || 1` — `rpg.level` menang,
-/// dan `0`/`null` jatuh ke `level` biasa lalu ke 1.
+/// Level dari `rpg.level`, lalu `level`, dengan default 1.
 pub(crate) fn level_of(user: &Value) -> i64 {
     let rpg = user
         .get("rpg")
         .and_then(|r| r.get("level"))
-        .filter(|v| crate::common::js_truthy(Some(v)))
         .and_then(Value::as_i64);
     let plain = user.get("level").and_then(Value::as_i64);
     rpg.or(plain).unwrap_or(1)
 }
 
-/// `(memberUser?.koin || 0).toLocaleString('id-ID')` — `koin` string non-angka
-/// jadi `0` di versi awal (`Number("abc") || 0`).
+/// Koin user dalam format ribuan; nilai hilang atau non-angka dibaca 0.
 pub(crate) fn koin_of(user: &Value) -> String {
-    let k = user.get("koin");
-    if !crate::common::js_truthy(k) {
-        return thousands_id(0.0);
-    }
-    thousands_id(k.and_then(Value::as_f64).unwrap_or(0.0))
+    thousands_id(user.get("koin").and_then(Value::as_f64).unwrap_or(0.0))
 }
 
 /// Baris store milik `jid`, dari tiga sumber yang benar-benar tersedia.
@@ -167,7 +154,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("clanmembers").unwrap();
         assert_eq!(p.meta.name, "clanmembers");
         assert_eq!(p.meta.alias, ["clanmember", "guildmembers"]);
@@ -262,7 +249,11 @@ mod tests {
         let plain = serde_json::json!({"level": 3, "rpg": {"level": 9}});
         assert_eq!(level_of(&plain), 9);
         let only_rpg0 = serde_json::json!({"level": 3, "rpg": {"level": 0}});
-        assert_eq!(level_of(&only_rpg0), 3, "`rpg.level = 0` falsy → `level`");
+        assert_eq!(
+            level_of(&only_rpg0),
+            0,
+            "rpg.level tersimpan dipakai apa adanya"
+        );
         assert_eq!(level_of(&serde_json::json!({})), 1);
         assert_eq!(level_of(&serde_json::json!({"level": "abc"})), 1);
     }

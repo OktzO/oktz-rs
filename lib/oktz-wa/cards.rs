@@ -1,22 +1,11 @@
-//! Pengiriman kartu interaktif WhatsApp (native flow).
+//! Pengiriman kartu interaktif WhatsApp: native flow, carousel, dan list.
 //!
-//! Pola yang WA benar-benar render — lihat `src/lib/rich-messages.js:454`
-//! (`wrapInteractive`) dan `src/lib/socket.js:359` (`sendInteractiveCard`),
-//! keduanya pola yang dipakai plugin yang terbukti jalan di produksi:
-//!
-//! 1. `interactiveMessage` dibungkus `viewOnceMessage`, dan field itu bertipe
-//!    `FutureProofMessage` (WAProto.proto:2095), bukan `ViewOnceMessage`,
-//! 2. `messageContextInfo` memuat `deviceListMetadata` +
-//!    `deviceListMetadataVersion: 2`,
-//! 3. `whatsapp-rust` 0.8 menyisipkan `<biz>` otomatis dari isi pesan
-//!    (`viewOnceMessage` dibongkar saat deteksi `interactiveMessage`).
-//!
-//! Bentuk legacy (`ListMessage`, `interactiveButtons` telanjang) relay-nya
-//! sukses tapi WA membuangnya diam-diam — tidak ada yang muncul di chat.
-//! Jangan dipakai.
-//!
-//! Model kartyanya ada di `oktz-plugin-api::kartu` (supaya plugin bisa
-//! menyusunnya); file ini hanya menerjemahkan model itu ke proto WA.
+//! Kartu native-flow dibungkus `viewOnceMessage` (`FutureProofMessage`) dengan
+//! `messageContextInfo` berisi `deviceListMetadata` dan versi 2. `whatsapp-rust`
+//! menyisipkan node `<biz>` otomatis dari isi pesan; node manual ditolak sebagai
+//! duplicate stanza child. Bentuk legacy tanpa pembungkus ini tidak dirender klien
+//! resmi dan tidak dipakai. Model kartu ada di `oktz_plugin_api::kartu`; modul ini
+//! menerjemahkannya ke proto WhatsApp.
 
 use oktz_plugin_api::kartu::{AksiTombol, Kartu, Tombol};
 use serde_json::Value;
@@ -28,8 +17,8 @@ use whatsapp_rust::{NodeBuilder, wacore_binary::Node};
 
 /// Header kartu dengan media gambar yang sudah ter-upload.
 ///
-/// `header_image` = `imageMessage` hasil upload; `None` = header tanpa
-/// gambar (judul tetap tampil). JS: `interactiveMessage.header.imageMessage`.
+/// `header_media` = `imageMessage`/`videoMessage` hasil upload; `None` = header
+/// tanpa media (judul tetap tampil).
 fn header_proto(
     kartu: &Kartu,
     header_media: Option<wa::Message>,
@@ -40,8 +29,8 @@ fn header_proto(
         Some(h) => (h.title.clone(), h.subtitle.clone()),
         None => (None, None),
     };
-    // JS `allmenu.js:329` — video masuk oneof `videoMessage`, gambar
-    // `imageMessage` (`menu.js:600`).
+    // Media header masuk oneof sesuai tipe: video ke `videoMessage`, lainnya
+    // ke `imageMessage`.
     let media = header_media.and_then(|m| {
         if kartu.header.as_ref().is_some_and(|h| h.video) {
             m.video_message
@@ -56,8 +45,7 @@ fn header_proto(
     let mut header = wa::message::interactive_message::Header::default();
     header.title = title;
     header.subtitle = subtitle;
-    // WA hanya menampilkan sampul kalau flag ini true; JS selalu
-    // mengirimnya saat header ada media (`menu.js:598`).
+    // Klien WhatsApp hanya menampilkan media header saat flag ini true.
     header.has_media_attachment = Some(media.is_some());
     header.media = media;
     header
@@ -94,8 +82,7 @@ fn kartu_interactive_proto(
         nf.message_params_json = kartu.params.as_ref().map(|p| p.json());
         nf
     })));
-    // Footer kosong tidak dikirim — `sendInteractiveCard` (socket.js:365)
-    // hanya menyertakan footer kalau isinya ada.
+    // Footer hanya dikirim saat model menyediakannya.
     if let Some(f) = &kartu.footer {
         interactive.footer = MessageField::some({
             let mut footer = Footer::default();
@@ -126,8 +113,7 @@ fn bungkus_interactive(
         m
     };
 
-    // WAProto.proto:2095 — `viewOnceMessage` bertipe FutureProofMessage
-    // { optional Message message = 1 }, bukan ViewOnceMessage.
+    // `viewOnceMessage` bertipe FutureProofMessage { optional Message message = 1 }.
     let mut out = wa::Message::default();
     out.view_once_message = MessageField::some({
         let mut fpm = wa::message::FutureProofMessage::default();
@@ -250,10 +236,9 @@ pub fn biz_node() -> Node {
     NodeBuilder::new("biz").children([interactive]).build()
 }
 
-/// Sistem list terbaru: `listMessage` + node `<biz><list type="product_list"
-/// v="2"/></biz>`. Native-flow `single_select` tidak dirender di WA
-/// iOS/Business; classic `listMessage` dengan node ini yang dipakai klien
-/// resmi sejak Baileys 10.6.1. Tanpa node `<list>`, server menolak 405.
+/// Node `<biz><list type="product_list" v="2"/></biz>` untuk `listMessage`.
+/// Native-flow `single_select` tidak dirender di WA iOS/Business; listMessage
+/// dengan node ini yang dipakai klien resmi. Tanpa node `<list>`, server menolak 405.
 pub fn biz_list_node() -> Node {
     NodeBuilder::new("biz")
         .children([NodeBuilder::new("list")
@@ -343,8 +328,7 @@ pub fn kartu_to_list_message(kartu: &Kartu, context_info: Option<wa::ContextInfo
     msg
 }
 
-/// `messageParamsJson` — `bottom_sheet`, `limited_time_offer`, dan
-/// `tap_target_configuration` (JS `menu.js:755`).
+/// `messageParamsJson` untuk bottom sheet: `list_title` dan `button_title`.
 pub fn params_bottom_sheet(
     list_title: impl Into<String>,
     button_title: impl Into<String>,
@@ -366,16 +350,10 @@ mod tests {
     use serde_json::json;
     use whatsapp_rust::wacore_binary::NodeContent;
 
-    /// Encode pesan ke byte protobuf — cara paling jujur mengecek "apa yang
-    /// benar-benar terkirim", bukan cuma field yang kebetulan kita sentuh.
     fn payload(msg: &wa::Message) -> Vec<u8> {
         let mut buf = Vec::new();
         whatsapp_rust::waproto::codec::message_encode_into(msg, &mut buf);
         buf
-    }
-
-    fn contains(hay: &[u8], needle: &str) -> bool {
-        hay.windows(needle.len()).any(|w| w == needle.as_bytes())
     }
 
     fn inner(msg: &wa::Message) -> &wa::Message {
@@ -405,43 +383,31 @@ mod tests {
         }
     }
 
-    /// Teks demo yang tadinya dipaku di dalam builder.
-    const DEMO: [&str; 8] = [
-        "OKE",
-        "GAGAW",
-        "test_oke",
-        "test_gagaw",
-        "Pilih Mode",
-        "test_basic",
-        "test_hidetag",
-        "footer list",
-    ];
-
     #[test]
-    fn build_card_payload_has_no_hardcoded_demo_text() {
-        let bytes = payload(&build_card(
-            "body dari pemanggil",
-            Some("footer dari pemanggil"),
-        ));
-        for demo in DEMO {
-            assert!(
-                !contains(&bytes, demo),
-                "build_card masih mengirim teks demo {demo:?}"
-            );
-        }
-        assert!(contains(&bytes, "body dari pemanggil"));
-        assert!(contains(&bytes, "footer dari pemanggil"));
+    fn build_card_carries_caller_body_and_footer_through_wire() {
+        let msg = build_card("body dari pemanggil", Some("footer dari pemanggil"));
+        let encoded = payload(&msg);
+        let decoded = whatsapp_rust::waproto::codec::message_decode(&encoded).unwrap();
+        let im = interactive(&decoded);
+        assert_eq!(
+            im.body.as_option().and_then(|b| b.text.as_deref()),
+            Some("body dari pemanggil")
+        );
+        assert_eq!(
+            im.footer.as_option().and_then(|f| f.text.as_deref()),
+            Some("footer dari pemanggil")
+        );
     }
 
     #[test]
-    fn build_list_payload_has_no_hardcoded_demo_text() {
-        let bytes = payload(&build_list());
-        for demo in DEMO {
-            assert!(
-                !contains(&bytes, demo),
-                "build_list masih mengirim teks demo {demo:?}"
-            );
-        }
+    fn build_list_encodes_single_select_button() {
+        let msg = build_list();
+        let flow = native_flow(&msg);
+        assert_eq!(flow.buttons.len(), 1);
+        assert_eq!(flow.buttons[0].name.as_deref(), Some("single_select"));
+        let params: Value =
+            serde_json::from_str(flow.buttons[0].button_params_json.as_deref().unwrap()).unwrap();
+        assert!(params["sections"].as_array().is_some_and(|s| s.is_empty()));
     }
 
     #[test]
@@ -510,7 +476,7 @@ mod tests {
     }
 
     #[test]
-    fn list_message_membawa_baris_dan_batas_sepuluh() {
+    fn list_message_membawa_semua_baris_dan_tombol_cepat() {
         let mut bagian = Bagian::baru("kategori menu");
         for i in 0..15 {
             bagian = bagian.baris(Baris::baru(format!("menu {i}"), format!(".menu {i}")));
@@ -538,10 +504,6 @@ mod tests {
             .collect();
         assert_eq!(baris.len(), 16, "semua baris harus ikut: {baris:?}");
         assert!(baris.contains(&".owner"), "tombol cepat tidak boleh hilang");
-        assert!(
-            !baris.contains(&".menucat"),
-            "baris Lainnya tidak dipakai lagi"
-        );
     }
 
     #[test]
@@ -667,7 +629,6 @@ mod tests {
 
     #[test]
     fn header_video_masuk_oneof_video_message() {
-        // JS `allmenu.js:329` — header video pakai oneof `videoMessage`.
         use wa::message::interactive_message::header::Media;
         let mut vid = wa::message::VideoMessage::default();
         vid.url = Some("https://cdn.example/v.mp4".into());

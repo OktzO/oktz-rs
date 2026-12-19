@@ -1,27 +1,24 @@
-//! `src/scraper/reddit.js` — POST ke `redvid.io`, lalu bedah HTML `data.view`
-//! dengan cheerio.
+//! POST ke `redvid.io`, lalu parse HTML `data.view`.
 //!
-//! Cheerio tidak tersedia di crate ini, jadi potongan HTML di bedah dengan
-//! regex kecil di bawah; batasnya jujur: tag yang punya `>` di dalam nilai
-//! atribut (mis. `<a title="a>b">`) tidak diparse persis seperti parse5.
-//! Semantik yang disalin:
-//! - `if (data.success && data.view)` — truthy, bukan `=== true`.
-//! - `thumbnail: thumb` — kalau atribut `src` tidak ada, kuncinya tidak ikut
-//!   (`undefined` dibuang `JSON.stringify`); kalau `src=""`, kuncinya ikut.
-//! - `typeText.toLowerCase().includes("video")`.
-//! - Href relatif dikembalikan apa adanya, sama seperti JS (tanpa host).
-//! - Seluruh badan dalam `try`; error apa pun → `{ status: false, error }`.
+//! HTML dipindai dengan parser tag sederhana; tag yang memiliki `>` di dalam
+//! nilai atribut tidak dipindai sempurna.
+//!
+//! - Sukses jika `success` true dan `view` string tidak kosong.
+//! - `thumbnail` disertakan kalau atribut `src` ada (termasuk string kosong);
+//!   kalau tidak ada, kuncinya tidak ikut.
+//! - `type` menjadi `"video"` jika teks tautan mengandung `"video"`
+//!   (case-insensitive), selain itu `"image"`.
+//! - Href dikembalikan apa adanya, termasuk path relatif.
+//! - Semua kegagalan menjadi `{ status: false, error }`.
 
 use std::sync::LazyLock;
 
 use oktz_plugin_api::{HttpCall, HttpError, HttpGet};
 use serde_json::{Map, Value, json};
 
-use crate::common::truthy;
-
 const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36";
 
-/// `RedditDL(redditUrl)` (`reddit.js:4-56`).
+/// Unduh media Reddit lewat `redvid.io`.
 pub fn reddit_dl(http: &dyn HttpGet, reddit_url: &str) -> Result<Value, HttpError> {
     match alur(http, reddit_url) {
         Ok(v) => Ok(v),
@@ -47,22 +44,20 @@ fn alur(http: &dyn HttpGet, reddit_url: &str) -> Result<Value, HttpError> {
     )?;
 
     let data = res.json().unwrap_or(Value::Null);
-    let sukses = data.get("success").map(truthy).unwrap_or(false);
-    let view = data.get("view");
+    let sukses = data
+        .get("success")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let view = data
+        .get("view")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty());
 
-    if sukses && view.map(truthy).unwrap_or(false) {
-        let Some(html) = view.and_then(Value::as_str) else {
-            // `cheerio.load()` melempar untuk non-string; catch JS membungkus
-            // pesan itu ke objek hasil.
-            return Err(HttpError {
-                message: "cheerio.load() expects a string".to_string(),
-            });
-        };
-
+    if sukses && let Some(html) = view {
         let judul = elemen_mulai(html, 0, html.len(), &|_, isi| {
             punya_kelas(isi, "response-cinema-title")
         })
-        .map(|e| trim_js(&teks_elemen(html, &e)).to_string())
+        .map(|e| teks_elemen(html, &e).trim().to_string())
         .unwrap_or_default();
 
         let mut hasil: Vec<Value> = Vec::new();
@@ -87,8 +82,8 @@ fn alur(http: &dyn HttpGet, reddit_url: &str) -> Result<Value, HttpError> {
                 && let Some(url) = atribut(&t.isi_tag, "href")
                 && !url.is_empty()
             {
-                let teks = trim_js(&teks_elemen(html, &t)).to_string();
-                let tipe = if teks.to_lowercase().contains("video") {
+                let teks = teks_elemen(html, &t);
+                let tipe = if teks.trim().to_lowercase().contains("video") {
                     "video"
                 } else {
                     "image"
@@ -115,7 +110,7 @@ fn alur(http: &dyn HttpGet, reddit_url: &str) -> Result<Value, HttpError> {
     Ok(json!({ "status": false, "error": "Gagal mengambil data" }))
 }
 
-// ── bedah HTML kecil (pengganti cheerio) ────────────────────────────────────
+// ── pemindaian HTML kecil ────────────────────────────────────────────────────
 
 struct Elemen {
     /// Indeks `<` pembuka.
@@ -177,7 +172,7 @@ fn akhir_elemen(html: &str, awal: usize, nama: &str) -> usize {
     html.len()
 }
 
-/// Nilai atribut dari teks tag, entitas HTML didekode seperti cheerio.
+/// Nilai atribut dari teks tag, entitas HTML didekode.
 fn atribut(tag: &str, nama: &str) -> Option<String> {
     static CACHE: LazyLock<std::sync::Mutex<std::collections::HashMap<String, regex::Regex>>> =
         LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
@@ -204,8 +199,7 @@ fn punya_kelas(tag: &str, kelas: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// Elemen pertama di `[dari, sampai)` yang cocok — padanan `$(sel).first()`
-/// untuk pemakaian di file ini.
+/// Elemen pertama di `[dari, sampai)` yang cocok.
 fn elemen_mulai(
     html: &str,
     dari: usize,
@@ -220,19 +214,15 @@ fn elemen_mulai(
         if !nama.is_empty() && !isi_tag.starts_with('/') && cocok(&nama, &isi_tag) {
             let kosong =
                 isi_tag.ends_with('/') || TAG_KOSONG.iter().any(|t| nama.eq_ignore_ascii_case(t));
-            let (akhir, isi_akhir) = if kosong {
-                (isi_awal.min(sampai), isi_awal)
+            let isi_akhir = if kosong {
+                isi_awal
             } else {
                 let a = akhir_elemen(html, awal, &nama).min(sampai);
-                let ia = html[isi_awal..a]
+                html[isi_awal..a]
                     .rfind('<')
                     .map(|p| isi_awal + p)
-                    .unwrap_or(a);
-                (a, ia)
+                    .unwrap_or(a)
             };
-            // `akhir` tidak disimpan: semua yang butuh ujung elemen memakai
-            // `isi_akhir` (indeks `<` penutup), sama seperti pembacaan di atas.
-            let _ = akhir;
             return Some(Elemen {
                 awal,
                 isi_awal,
@@ -245,7 +235,7 @@ fn elemen_mulai(
     None
 }
 
-/// `$(el).text()` — buang tag, dekode entitas.
+/// Teks elemen: buang tag, dekode entitas.
 fn teks_elemen(html: &str, e: &Elemen) -> String {
     let dalam = html.get(e.isi_awal..e.isi_akhir).unwrap_or("");
     crate::common::decode_entitas(&buang_tag(dalam))
@@ -263,25 +253,6 @@ fn buang_tag(s: &str) -> String {
         }
     }
     out
-}
-
-/// `String#trim` JS (termasuk NBSP dan spasi Unicode lain).
-fn spasi_js(c: char) -> bool {
-    matches!(
-        c,
-        '\t' | '\n' | '\u{0B}' | '\u{0C}' | '\r' | ' ' | '\u{00A0}' | '\u{1680}' | '\u{2000}'
-            ..='\u{200A}'
-                | '\u{2028}'
-                | '\u{2029}'
-                | '\u{202F}'
-                | '\u{205F}'
-                | '\u{3000}'
-                | '\u{FEFF}'
-    )
-}
-
-fn trim_js(s: &str) -> &str {
-    s.trim_matches(spasi_js)
 }
 
 #[cfg(test)]
@@ -386,7 +357,7 @@ mod tests {
         assert_eq!(results.len(), 2);
         assert_eq!(results[0]["item"], 1);
         assert_eq!(results[0]["type"], "video");
-        // Entitas HTML `&amp;` di href didekode seperti cheerio.
+        // Entitas HTML `&amp;` di href didekode.
         assert_eq!(results[0]["thumbnail"], "https://t/1.jpg");
         assert_eq!(results[0]["download_url"], "/download?token=abc&x=1");
         assert_eq!(
@@ -423,7 +394,7 @@ mod tests {
     }
 
     #[test]
-    fn tanpa_success_mengembalikan_pesan_js() {
+    fn tanpa_success_mengembalikan_pesan_gagal() {
         let http = stub(r#"{"success":false}"#);
         let hasil = reddit_dl(&http, "https://x").unwrap();
         assert_eq!(hasil["status"], false);
@@ -431,15 +402,15 @@ mod tests {
     }
 
     #[test]
-    fn view_bukan_string_dibungkus_catch() {
+    fn view_bukan_string_menjadi_status_false() {
         let http = stub(r#"{"success":true,"view":123}"#);
         let hasil = reddit_dl(&http, "https://x").unwrap();
         assert_eq!(hasil["status"], false);
-        assert_eq!(hasil["error"], "cheerio.load() expects a string");
+        assert_eq!(hasil["error"], "Gagal mengambil data");
     }
 
     #[test]
-    fn error_http_dibungkus_catch_js() {
+    fn error_http_dibungkus_objek_status_false() {
         let http = StubHttp {
             permintaan: Mutex::new(Vec::new()),
             balasan: Mutex::new(VecDeque::new()),

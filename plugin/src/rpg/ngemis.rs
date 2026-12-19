@@ -135,7 +135,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = plugin();
         assert_eq!(p.meta.name, "ngemis");
         assert_eq!(p.meta.alias, ["minta", "gembel"]);

@@ -66,7 +66,6 @@ pub(crate) fn jenis_media(teks: bool, gambar: bool, video: bool, audio: bool) ->
     }
 }
 
-/// Daftar grup `(id, subject)` dari `sock.groupFetchAllParticipating()`.
 fn daftar_grup(ctx: &Ctx) -> Vec<(String, String)> {
     let Ok(grup) = ctx.sock().semua_grup() else {
         return Vec::new();
@@ -210,7 +209,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_dan_alias_sama_dengan_js() {
+    fn meta_dan_alias_sesuai() {
         let p = oktz_plugin_api::find("swgcv2").unwrap();
         assert_eq!(p.meta.name, "swgcv2");
         assert_eq!(p.meta.alias, ["statusgrupv2"]);
@@ -249,7 +248,7 @@ mod tests {
     }
 
     #[test]
-    fn jenis_media_sesuai_prioritas_js() {
+    fn jenis_media_sesuai_prioritas() {
         assert_eq!(jenis_media(true, false, false, false), "Teks");
         assert_eq!(jenis_media(false, true, false, false), "Gambar");
         assert_eq!(jenis_media(false, false, true, false), "Video");
@@ -258,7 +257,7 @@ mod tests {
     }
 
     #[test]
-    fn body_kartu_pola_js() {
+    fn body_kartu_pola() {
         let t = body_kartu("Teks", 3);
         assert!(t.starts_with("📋 *ᴘɪʟɪʄ ɢʀᴜᴘ ᴜɴᴛᴜᴋ ᴘᴏsᴛ sᴛᴏʀʏ ᴠ2*"));
         assert!(t.contains("> Media: *Teks*"));

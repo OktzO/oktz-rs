@@ -6,12 +6,10 @@ const PROMPT: &str = "Transform this image into Japanese manga style illustratio
 
 const GAGAL_DOWNLOAD: &str = "❌ Gagal mendownload gambar";
 
-/// Kartu pakai — memakai `${m.prefix}`.
 fn help(prefix: &str) -> String {
     crate::common::i18n_tr_fill("plugins.tomanga.help", &[("p0", prefix)])
 }
 
-/// : sumber unduhan `m.quoted.isMedia` kalau ada, lalu
 /// `m.isMedia`; syarat "ada gambar" memakai `m.isImage`/quoted `imageMessage`.
 fn ambil_gambar(ctx: &Ctx) -> Option<Result<Vec<u8>, MediaError>> {
     if let Some(q) = ctx.quoted()
@@ -166,7 +164,6 @@ mod tests {
     }
 
     fn image_bytes(r: &Reply) -> Vec<u8> {
-        // versi awal `m.react('✅')` membungkus balasan jadi
         // `Reaction`; lepas dulu supaya isi gambarnya bisa diperiksa.
         match r.without_mutations().tanpa_reaksi() {
             Reply::Image { media, .. } => match media {
@@ -196,7 +193,6 @@ mod tests {
 
     #[test]
     fn kartu_pakai_memakai_prefix_ctx() {
-        // memakai `${m.prefix}`, bukan titik hardcode.
         let http = HttpStub::urutan(vec![]);
         let ctx = Ctx {
             text: ".tomanga".into(),

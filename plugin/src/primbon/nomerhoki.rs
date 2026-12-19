@@ -3,12 +3,10 @@
 use oktz_plugin_api::{Ctx, Reply, plugin};
 use serde_json::Value;
 
-use crate::primbon::artinama::{display, payload, truthy};
+use crate::primbon::artinama::{display, has_content, payload};
 
 const ENDPOINT: &str = "https://api.siputzx.my.id/api/primbon/nomorhoki";
 
-/// `m.args.join('').replace(/[^0-9]/g, '')` — semua argumen digabung tanpa
-/// pemisah dulu, baru semua non-digit dibuang.
 fn only_digits(ctx: &Ctx) -> String {
     ctx.args
         .concat()
@@ -17,11 +15,8 @@ fn only_digits(ctx: &Ctx) -> String {
         .collect()
 }
 
-/// Pembacaan `a.b` di versi awal: kalau `a` `undefined`/
-/// `null`, Property Access-nya melempar TypeError yang ditangkap `catch` —
-/// itu sebabnya `Err(())`. Kalau `a` primitif, hasilnya `undefined` tanpa
-/// melempar.
-fn js_prop<'a>(a: Option<&'a Value>, key: &str) -> Result<Option<&'a Value>, ()> {
+/// Baca field dari objek; parent yang hilang/null menghasilkan `Err`.
+fn nested_field<'a>(a: Option<&'a Value>, key: &str) -> Result<Option<&'a Value>, ()> {
     match a {
         None | Some(Value::Null) => Err(()),
         Some(Value::Object(o)) => Ok(o.get(key)),
@@ -30,10 +25,9 @@ fn js_prop<'a>(a: Option<&'a Value>, key: &str) -> Result<Option<&'a Value>, ()>
 }
 
 fn render(r: &Value) -> Result<String, ()> {
-    // `const ep = r.energi_positif.details` lalu `en = r.energi_negatif.details`.
-    let ep = js_prop(r.get("energi_positif"), "details")?;
-    let en = js_prop(r.get("energi_negatif"), "details")?;
-    let status = js_prop(r.get("analisis"), "status")?.is_some_and(truthy);
+    let ep = nested_field(r.get("energi_positif"), "details")?;
+    let en = nested_field(r.get("energi_negatif"), "details")?;
+    let status = nested_field(r.get("analisis"), "status")?.is_some_and(has_content);
 
     Ok(crate::common::i18n_tr_fill(
         "plugins.nomerhoki.k81309fecfe",
@@ -41,24 +35,51 @@ fn render(r: &Value) -> Result<String, ()> {
             ("p0", &format!("{}", display(r.get("nomor")))),
             (
                 "p1",
-                &format!("{}", display(js_prop(r.get("angka_bagua_shuzi"), "value")?)),
+                &format!(
+                    "{}",
+                    display(nested_field(r.get("angka_bagua_shuzi"), "value")?)
+                ),
             ),
             (
                 "p2",
-                &format!("{}", display(js_prop(r.get("energi_positif"), "total")?)),
+                &format!(
+                    "{}",
+                    display(nested_field(r.get("energi_positif"), "total")?)
+                ),
             ),
-            ("p3", &format!("{}", display(js_prop(ep, "kekayaan")?))),
-            ("p4", &format!("{}", display(js_prop(ep, "kesehatan")?))),
-            ("p5", &format!("{}", display(js_prop(ep, "cinta")?))),
-            ("p6", &format!("{}", display(js_prop(ep, "kestabilan")?))),
+            ("p3", &format!("{}", display(nested_field(ep, "kekayaan")?))),
+            (
+                "p4",
+                &format!("{}", display(nested_field(ep, "kesehatan")?)),
+            ),
+            ("p5", &format!("{}", display(nested_field(ep, "cinta")?))),
+            (
+                "p6",
+                &format!("{}", display(nested_field(ep, "kestabilan")?)),
+            ),
             (
                 "p7",
-                &format!("{}", display(js_prop(r.get("energi_negatif"), "total")?)),
+                &format!(
+                    "{}",
+                    display(nested_field(r.get("energi_negatif"), "total")?)
+                ),
             ),
-            ("p8", &format!("{}", display(js_prop(en, "perselisihan")?))),
-            ("p9", &format!("{}", display(js_prop(en, "kehilangan")?))),
-            ("p10", &format!("{}", display(js_prop(en, "malapetaka")?))),
-            ("p11", &format!("{}", display(js_prop(en, "kehancuran")?))),
+            (
+                "p8",
+                &format!("{}", display(nested_field(en, "perselisihan")?)),
+            ),
+            (
+                "p9",
+                &format!("{}", display(nested_field(en, "kehilangan")?)),
+            ),
+            (
+                "p10",
+                &format!("{}", display(nested_field(en, "malapetaka")?)),
+            ),
+            (
+                "p11",
+                &format!("{}", display(nested_field(en, "kehancuran")?)),
+            ),
             (
                 "p12",
                 &format!("{}", if status { "✅ HOKI" } else { "❌ TIDAK HOKI" }),
@@ -106,8 +127,7 @@ pub fn nomerhoki(ctx: Ctx) -> Reply {
         return gagal;
     };
 
-    // `r.energi_positif.details` dan seterusnya melempar TypeError kalau
-    // rantai property-nya melewati `undefined`/`null` → sama seperti `catch` versi awal.
+    // Parent field yang hilang/null menjadi balasan template error.
     match render(r) {
         Ok(text) => Reply::text(text).with_reaction("✅"),
         Err(()) => Reply::text(crate::common::error_template(&ctx)).with_reaction("☢"),
@@ -167,8 +187,7 @@ mod tests {
         r.without_mutations().text_body().expect("harus ada teks")
     }
 
-    /// `data` harus TRUTHY supaya lolos `!data?.data` — objek kosong `{}` di versi awal
-    /// falsy, jadi tidak bisa dipakai di sini.
+    /// `data` harus berisi objek; objek kosong ditolak oleh [`payload`].
     fn payload_with_status(status: Value) -> Value {
         serde_json::json!({
             "status": true,
@@ -183,7 +202,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("nomerhoki").unwrap();
         assert_eq!(p.meta.name, "nomerhoki");
         assert_eq!(p.meta.alias, ["nomorhoki", "ceknomor"]);
@@ -264,10 +283,9 @@ mod tests {
         assert!(t.ends_with("> Status: ✅ HOKI"), "{t}");
     }
 
-    /// `r.analisis.status ? '✅ HOKI': '❌ TIDAK HOKI'` — falsy versi awal lain
-    /// (`0`, `""`, `null`, field hilang) semuanya memilih TIDAK HOKI.
+    /// Status `0`, `""`, `null`, atau field hilang memilih TIDAK HOKI.
     #[test]
-    fn a_falsy_analysis_status_prints_tidak_hoki() {
+    fn false_analysis_status_prints_tidak_hoki() {
         for status in [
             serde_json::json!(false),
             serde_json::json!(0),
@@ -283,7 +301,7 @@ mod tests {
                 "{status}"
             );
         }
-        // `status` bernilai objek kosong: `{}` falsy di versi awal, jadi bukan HOKI.
+        // Objek kosong tidak dianggap berisi.
         let r = run_with(
             Arc::new(Stub(payload_with_status(serde_json::json!({})))),
             &["628123"],
@@ -295,12 +313,9 @@ mod tests {
         );
     }
 
-    /// Rantai property yang melewati `undefined`/`null` melempar TypeError
-    /// versi awal (`r.energi_positif.details`), jadi jawabannya template error, bukan
-    /// balasan berisi `undefined`.
+    /// Parent field yang hilang/null menjadi template error, bukan balasan kosong.
     #[test]
     fn a_missing_parent_object_falls_into_the_error_template() {
-        // `data` non-kosong supaya lolos `!data?.data` dulu.
         for data in [
             serde_json::json!({ "nomor": "628123" }),
             serde_json::json!({ "energi_positif": { "total": 1, "details": {} } }),
@@ -319,7 +334,7 @@ mod tests {
     }
 
     #[test]
-    fn a_falsy_top_level_status_or_data_gives_the_failure_message() {
+    fn false_top_level_status_or_data_gives_failure_message() {
         for body in [
             serde_json::json!({ "data": {} }),
             serde_json::json!({ "status": true }),

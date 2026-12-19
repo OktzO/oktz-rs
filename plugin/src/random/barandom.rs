@@ -1,9 +1,4 @@
 //! Kirim satu gambar acak Blue Archive.
-//!
-//! `Keterbatasan:` cabang `catch` versi awal (reaksi `☢` + `te(...)`) tidak bisa terjadi di
-//! sini: plugin ini tidak melakukan HTTP apa pun, pipeline yang mengunduh URL dan
-//! melaporkan kegagalan sebagai `PipelineError`, bukan sebagai reply. Reaksi `🕕` di versi
-//! awal juga hilang — hanya reaksi terakhir (`✅`) yang dibawa.
 
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 
@@ -40,7 +35,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("barandom").unwrap();
         assert_eq!(p.meta.name, "barandom");
         assert_eq!(p.meta.alias, ["bluearchive", "ba"]);
@@ -77,13 +72,13 @@ mod tests {
     }
 
     #[test]
-    fn the_image_has_no_caption_because_js_passes_none() {
+    fn image_reply_has_no_caption() {
         let r = run();
         assert_eq!(
             r.media_source().map(MediaSource::label).as_deref(),
             Some("url")
         );
-        assert_eq!(r.text_body(), Some(""), "sock.sendMedia(.., caption=null)");
+        assert_eq!(r.text_body(), Some(""), "media tanpa caption");
     }
 
     #[test]
@@ -91,7 +86,7 @@ mod tests {
         let r = run();
         let mut cur = r.without_mutations();
         while let Reply::Reaction { emoji, reply } = cur {
-            assert_eq!(emoji, "✅", "reaksi JS terakhir sebelum kirim media");
+            assert_eq!(emoji, "✅", "reaksi akhir sebelum kirim media");
             cur = reply;
         }
         assert!(cur.has_media(), "reaksi tidak boleh menutupi media");
@@ -100,7 +95,6 @@ mod tests {
 
     #[test]
     fn an_empty_context_still_produces_the_same_image() {
-        // versi awal tidak pernah membaca `m`, jadi tidak ada cabang yang bisa gagal.
         let r = barandom(Ctx::default());
         assert!(r.has_media());
     }

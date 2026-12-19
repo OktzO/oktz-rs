@@ -1,7 +1,7 @@
 //! Konversi emoji ke sticker animasi lewat Neoxr.
 //!
 //! `Keterbatasan:` `contextInfo: saluranCtx()` tidak tersedia di `Reply::Sticker`, dan
-//! reaksi ganda versi awal (`🎭` lalu `✅`) disatukan jadi satu reaksi akhir (`✅`) seperti
+//! reaksi ganda plugin ini (`🎭` lalu `✅`) disatukan jadi satu reaksi akhir (`✅`) seperti
 //! `phisingataubukan` (`with_reaction` hanya satu emoji). Saat `contextInfo` tersedia di
 //! `Reply`, pasang ulang.
 
@@ -17,9 +17,8 @@ pub(crate) fn api_url(emoji: &str, apikey: &str) -> String {
     format!("{API}?q={}&apikey={}", encode_uri_component(emoji), apikey)
 }
 
-/// `!data?.status || !data?.data?.url`.
 pub(crate) fn respons_valid(data: &Value) -> bool {
-    crate::common::js_truthy(data.get("status"))
+    crate::tools::bernilai(data.get("status"))
         && data
             .get("data")
             .and_then(|d| d.get("url"))
@@ -72,7 +71,6 @@ pub fn emojitoanimasi(ctx: Ctx) -> Reply {
     let Ok(webp_res) = ctx.http.get(webp_url) else {
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     };
-    // axios melempar untuk 4xx/5xx; di sini status dicek manual.
     if !(200..300).contains(&webp_res.status) {
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     }
@@ -266,7 +264,7 @@ mod tests {
     }
 
     #[test]
-    fn respons_valid_miripkan_js() {
+    fn respons_valid_diterima() {
         assert!(!respons_valid(&serde_json::json!({})));
         assert!(!respons_valid(&serde_json::json!({ "status": true })));
         assert!(!respons_valid(

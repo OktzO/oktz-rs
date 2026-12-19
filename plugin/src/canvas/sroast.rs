@@ -1,10 +1,7 @@
-//! Stiker roast dengan canvas (`@napi-rs/canvas`),
+//! Stiker roast dengan canvas.
 //!
-//! `Keterbatasan:` Tidak ada API canvas (gambar, font, teks) yang diekspos ke plugin di
-//! registry Rust, dan tidak ada klien HTTP untuk memuat font dari URL eksternal. Sebagian
-//! gambar dari plugin ini tidak dapat dicerminkan. Handler di bawah hanya menangani guard
-//! input dan jatuh ke balasan error saat bagian canvas harus dieksekusi — ini penyimpangan
-//! disengaja yang perlu diimplementasikan ulang saat API canvas tersedia.
+//! API canvas (gambar, font, teks) dan pemuat font eksternal belum tersedia; handler
+//! menangani validasi input lalu membalas template error.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
@@ -19,9 +16,7 @@ pub(crate) fn help(prefix: &str, command: &str) -> String {
     )
 }
 
-/// `Keterbatasan:` Implementasi canvas asli (createCanvas, wrapText, drawText,
-/// encode PNG, GlobalFonts.register dari catbox.moe) tidak tersedia
-// registry Rust. Fungsi ini adalah placeholder yang selalu gagal.
+/// Placeholder renderer roast; selalu gagal sampai API canvas tersedia.
 fn buat_stiker_roast(_t1: &str, _t2: &str, _t3: &str) -> Result<Vec<u8>, String> {
     Err(crate::common::i18n_tr("plugins.sroast.k39f5a258bf"))
 }
@@ -54,8 +49,7 @@ pub fn sroast(ctx: Ctx) -> Reply {
     let t2 = parts.get(1).copied().unwrap_or("-").to_uppercase();
     let t3 = parts.get(2).copied().unwrap_or("-");
 
-    // `m.react('🕕')` di versi awal sebelum try — di sini hanya satu reaksi
-    // dapat dibawa, jadi reaksi akhir adalah ✅ atau ☢.
+    // Satu balasan hanya membawa satu reaksi; pakai reaksi hasil akhir.
     match buat_stiker_roast(t1, &t2, t3) {
         Ok(_buffer) => {
             Reply::text(ctx.tr("plugins.sroast.kba812a959a").to_string()).with_reaction("✅")

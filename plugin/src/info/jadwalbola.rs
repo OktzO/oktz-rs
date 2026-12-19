@@ -1,26 +1,18 @@
 //! Jadwal sepak bola dari `api.neoxr.eu`.
 //!
-//! `Keterbatasan:` reaksi hilang sebagian. versi awal bereaksi `🕕`, lalu `❌`, `✅`, atau
 //! `☢`; `Reply::Reaction` hanya bisa membawa satu emoji, jadi hanya reaksi terakhir yang
 //! ikut.
 //!
-//! `Keterbatasan:` `ctx.http` tidak bisa mengikuti `sendWithRetry`/delay dari plugin lain,
 //! dan memang tidak punya retry — satu `GET` lalu selesai.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 use serde_json::Value;
 
-use crate::common::js_truthy_value;
-
-/// `config.APIkey.neoxr` dibaca dari `ctx.config()` — nilainya sudah
-/// `process.env.APIKEY_NEOXR || ""` di `oktz_core::config::ApiKeys`, jadi
-/// string kosong di produksi sama dengan `"|| ""` di versi awal.
 pub(crate) fn url(api_key: &str) -> String {
     format!("https://api.neoxr.eu/api/bola?apikey={api_key}")
 }
 
 /// `LEAGUE_EMOJI` — urutan penting, karena
-/// `Object.entries` dipakai dan yang pertama cocok menang.
 const LEAGUE_EMOJI: [(&str, &str); 9] = [
     ("liga inggris", "🏴󠁧󠁢󠁥󠁮󠁧󠁿"),
     ("liga italia", "🇮🇹"),
@@ -33,10 +25,8 @@ const LEAGUE_EMOJI: [(&str, &str); 9] = [
     ("bri super league", "🇮🇩"),
 ];
 
-/// `getLeagueEmoji(league)` — `lower.includes(key) || key.includes(lower)`.
 ///
 /// String kosong ikut mengembalikan emoji pertama, persis
-/// `key.includes("")` yang selalu benar di versi awal.
 pub(crate) fn league_emoji(league: &str) -> &'static str {
     let lower = league.to_lowercase();
     for (key, emoji) in LEAGUE_EMOJI {
@@ -47,7 +37,6 @@ pub(crate) fn league_emoji(league: &str) -> &'static str {
     "⚽"
 }
 
-/// `${value}` di versi awal — `undefined` untuk field yang hilang.
 fn interp(v: Option<&Value>) -> String {
     match v {
         None => "-".to_string(),
@@ -57,16 +46,14 @@ fn interp(v: Option<&Value>) -> String {
     }
 }
 
-/// Kunci pengelompokan: `match.date || "TBA"`, lalu dipaksa jadi string
-/// seperti indeks objek versi awal.
 fn date_key(match_: &Value) -> String {
     match match_.get("date") {
-        Some(v) if js_truthy_value(v) => interp(Some(v)),
+        Some(Value::String(s)) if !s.is_empty() => s.clone(),
+        Some(Value::Number(n)) => n.to_string(),
         _ => String::from("TBA"),
     }
 }
 
-/// `.filter(...)` —liga, home, away, atau tanggal
 /// mengandung `filter` (sudah lowercase).
 pub(crate) fn filter_matches(matches: &[Value], filter: &str) -> Vec<Value> {
     if filter.is_empty() {
@@ -87,12 +74,9 @@ pub(crate) fn filter_matches(matches: &[Value], filter: &str) -> Vec<Value> {
         .collect()
 }
 
-/// Kegagalan saat menyusun balasan, dipetakan ke cabang versi awal masing-masing.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum RenderErr {
-    /// `matches.length === 0` setelah filter → `❌` + pesan filter.
     NotFound,
-    /// `match.league` bukan string → `getLeagueEmoji` melempar → `catch`.
     Throw,
 }
 
@@ -102,8 +86,6 @@ pub(crate) fn render(matches: &[Value], filter: &str) -> Result<String, RenderEr
         return Err(RenderErr::NotFound);
     }
 
-    // `grouped[date]` — urutan sisip, sama seperti `Object.entries` untuk key
-    // string. `slice(0, 50)` membatasi yang ikut dirender, tapi `matches.len()`
     // di bawah tetap memakai panjang daftar SEBELUM dipotong.
     let mut groups: Vec<(String, Vec<&Value>)> = Vec::new();
     for match_ in matches.iter().take(50) {
@@ -124,7 +106,6 @@ pub(crate) fn render(matches: &[Value], filter: &str) -> Result<String, RenderEr
             &[("p0", &format!("{}", date))],
         ));
         for game in games {
-            // `game.league.toLowerCase()` melempar kalau `league` bukan string.
             let league = game
                 .get("league")
                 .and_then(Value::as_str)
@@ -162,12 +143,10 @@ pub fn jadwalbola(ctx: Ctx) -> Reply {
         Ok(r) => r,
         Err(_) => return error_branch(&ctx),
     };
-    // `f()` mengembalikan `null` saat gagal, dan `data?.status` yang null
-    // membuat `throw new Error("Tidak ada jadwal tersedia")` di versi awal.
     let data = res.json().unwrap_or(Value::Null);
     let Some(all) = data
         .get("data")
-        .filter(|_| data.get("status").is_some_and(js_truthy_value))
+        .filter(|_| crate::info::present(data.get("status")))
         .and_then(Value::as_array)
         .filter(|a| !a.is_empty())
     else {
@@ -226,7 +205,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("jadwalbola").unwrap();
         assert_eq!(p.meta.name, "jadwalbola");
         assert_eq!(
@@ -265,7 +244,6 @@ mod tests {
     fn the_api_url_carries_the_config_key() {
         assert_eq!(url("KUNCI"), "https://api.neoxr.eu/api/bola?apikey=KUNCI");
         // `Ctx::default()` config-nya kosong, jadi jalurINI tetap menghasilkan
-        // `apikey=` persis seperti `process.env.APIKEY_NEOXR || ""`.
         assert_eq!(url(""), "https://api.neoxr.eu/api/bola?apikey=");
     }
 
@@ -365,22 +343,17 @@ mod tests {
     }
 
     #[test]
-    fn the_league_emoji_matches_the_js_first_hit_order() {
+    fn the_league_emoji_matches_the_first_hit_order() {
         assert_eq!(league_emoji("Liga Inggris"), "🏴󠁧󠁢󠁥󠁮󠁧󠁿");
         assert_eq!(league_emoji("BRI SUPER LEAGUE"), "🇮🇩");
         // Kuncinya "liga champions", sedangkan inputnya "champions league":
-        // `"champions league".includes("liga champions")`
-        // `"liga champions".includes("champions league")` sama-sama false,
-        // jadi versi awal jatuh ke `⚽`.
         assert_eq!(
             league_emoji("Champions League"),
             "⚽",
             "urut kata tidak sama"
         );
-        // `lower.includes(key)` menang lebih dulu: "Liga Italia" memuat
         // "liga italia", dan urutan peta menempatkan Italia sebelum Spanyol.
         assert_eq!(league_emoji("Liga Italia"), "🇮🇹");
-        // `key.includes(lower)` — arah `includes` yang terbalik: "champ" bukan
         // substring dari "liga champions", tapi sebaliknya benar.
         assert_eq!(league_emoji("Champ"), "🏆");
         assert_eq!(league_emoji("Liga"), "🏴󠁧󠁢󠁥󠁮󠁧󠁿", "string pendek → kunci pertama");

@@ -1,5 +1,3 @@
-//! Hapus entri dari `storeLists`.
-
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::Value;
 
@@ -60,7 +58,6 @@ pub fn hapuslist(ctx: Ctx) -> Reply {
         .unwrap_or("-")
         .to_string();
 
-    // versi awal: `await m.react('✅')` lalu `m.reply(...)`.
     Reply::text(ctx.tr_fill(
         "plugins.hapuslist.k6a84fefab6",
         &[("p0", &name.to_string())],
@@ -112,7 +109,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("hapuslist").unwrap();
         assert_eq!(p.meta.name, "hapuslist");
         assert_eq!(p.meta.alias, ["dellist", "deletelist"]);
@@ -180,7 +177,6 @@ mod tests {
             "index 1 (nomor 2) dihapus"
         );
         assert!(text_of(&r).contains("Nama: *B*"));
-        // versi awal: `await m.react('✅')` — reaksi, bukan teks.
         // Assert emoji di `Reply::Reaction`, bukan di teks balasan.
         assert_eq!(reaction_of(&r), Some("✅"), "reaksi ✅ harus ada");
     }

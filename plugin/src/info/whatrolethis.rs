@@ -3,7 +3,7 @@
 use oktz_plugin_api::{Ctx, PluginMeta, Reply, plugin};
 use serde_json::Value;
 
-use crate::common::{js_truthy, render_probe};
+use crate::common::render_probe;
 
 #[cfg(test)]
 pub(crate) const HELP: &str = "🔍 *PENGECEKAN AKSES FITUR*\n\nSistem untuk mengetahui detail informasi persyaratan akses sebuah fitur atau beberapa fitur sekaligus.\n\n*PENGGUNAAN:*\n- *.whatrolethis <nama_fitur1> <nama_fitur2> ...*\n\n*CONTOH PENGGUNAAN:*\n- *.whatrolethis hd jpm warn*\n\n*PENJELASAN:*\nMasukkan perintah beserta satu atau banyak nama fitur yang ingin kamu cek. Pisahkan dengan spasi.";
@@ -12,8 +12,6 @@ pub(crate) const HELP: &str = "🔍 *PENGECEKAN AKSES FITUR*\n\nSistem untuk men
 pub(crate) const HEADER: &str = "🔍 *DETAIL AKSES FITUR*\n\n";
 
 /// Baris syarat akses, urutan `if`. Kosong =
-/// semua orang. `premium` = hasil resolusi `db.setting('capprem')` terhadap
-/// `pluginConfig.isPremium`, bukan `m.is_premium` mentah.
 pub(crate) fn roles_of(m: &PluginMeta, premium: bool) -> Vec<String> {
     let mut roles = Vec::new();
     if m.is_owner {
@@ -76,18 +74,21 @@ pub fn whatrolethis(ctx: Ctx) -> Reply {
     }
     let overrides = ctx.setting("capprem").and_then(Value::as_object);
     let header = crate::common::i18n_tr("plugins.whatrolethis.header");
-    let body = render_probe(&ctx, &header, &ctx.args, |name| {
-        match oktz_plugin_api::find(name) {
+    let body = render_probe(
+        &ctx,
+        &header,
+        &ctx.args,
+        |name| match oktz_plugin_api::find(name) {
             Some(p) => {
-                // `overrides[name] !== undefined ? overrides[name]: isPremium`
                 let premium = overrides
                     .and_then(|m| m.get(name))
-                    .map_or(p.meta.is_premium, |v| js_truthy(Some(v)));
+                    .and_then(Value::as_bool)
+                    .unwrap_or(p.meta.is_premium);
                 render_one(&p.meta, premium)
             }
             None => String::new(),
-        }
-    });
+        },
+    );
     Reply::text(body).with_reaction("✅")
 }
 
@@ -125,14 +126,13 @@ mod tests {
         oktz_plugin_api::find(name).unwrap().meta.clone()
     }
 
-    /// Roles dari `pluginConfig` apa adanya — tanpa `capprem`.
     fn roles_of_meta(name: &str) -> Vec<String> {
         let m = meta_of(name);
         roles_of(&m, m.is_premium)
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("whatrolethis").unwrap();
         assert_eq!(p.meta.name, "whatrolethis");
         assert_eq!(p.meta.alias, ["whatrole", "cekrole", "cekakses"]);
@@ -175,7 +175,7 @@ mod tests {
     }
 
     #[test]
-    fn each_flag_adds_exactly_its_own_line_in_the_js_order() {
+    fn each_flag_adds_exactly_its_own_line_in_the_order() {
         assert_eq!(roles_of_meta("tagall"), ["Admin Grup 👮", "Grup Only 👥"]);
         assert_eq!(roles_of_meta("listadmin"), ["Grup Only 👥"]);
         assert_eq!(
@@ -205,7 +205,7 @@ mod tests {
                 "Private Chat 📱",
                 "Premium 💎"
             ],
-            "urutan harus sama dengan urutan `if` di JS"
+            "urutan role tetap"
         );
         assert_eq!(
             roles_of(&PluginMeta::default(), true),
@@ -297,8 +297,6 @@ mod tests {
         assert_eq!(out.matches("✅ *").count(), 17);
     }
 
-    // - override `db.setting('capprem')` -----------------------------------
-
     #[test]
     fn an_absent_or_empty_capprem_setting_falls_back_to_the_plugin_meta() {
         let baseline = run(&["dare", "tagall"]);
@@ -345,11 +343,13 @@ mod tests {
     }
 
     #[test]
-    fn a_falsy_but_present_override_wins_over_the_plugin_meta() {
-        // `overrides[name] !== undefined` benar-benar dipakai di versi awal, jadi nilai
-        // falsy yang tersimpan tetap mengalahkan `isPremium`.
+    fn boolean_overrides_replace_plugin_meta_and_other_values_fall_back() {
+        let free = run_with(
+            &["cekprem"],
+            serde_json::json!({ "capprem": { "cekprem": false } }),
+        );
+        assert!(free.ends_with("  - Free / Semua Orang 🆓"), "{free}");
         for value in [
-            serde_json::json!(false),
             serde_json::json!(null),
             serde_json::json!(0),
             serde_json::json!(""),
@@ -358,10 +358,7 @@ mod tests {
                 &["cekprem"],
                 serde_json::json!({ "capprem": { "cekprem": value } }),
             );
-            assert!(
-                out.ends_with("  - Free / Semua Orang 🆓"),
-                "override {value}: {out}"
-            );
+            assert!(out.contains("  - Premium 💎"), "override {value}: {out}");
         }
     }
 

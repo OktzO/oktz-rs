@@ -1,29 +1,23 @@
-//! (`advance-comparation`) — cari perangkat
+//! Cari perangkat untuk perbandingan.
 //!
-//! `Keterbatasan:` file versi awal punya DUA handler. `handler` (yang ada di sini) memulai
-//! pencarian dan menulis sesi; `comparationAnswerHandler` adalah hook pesan biasa (`if
-//! (!m.body || m.isCommand) return false`) yang membaca angka pilihan, kelanjutannya, lalu
-//! hasil perbandingan. Hook pesan biasa tidak ada di `oktz-plugin-api` — satu plugin satu
-//! command — jadi handler kedua itu tidak ikut, dan sesi yang ditulis di sini tidak punya
-//! tahap lanjutan.
-//!
-//! `Keterbatasan:` `db.getUser(m.sender)` lalu `user.compare_session = {…}` + `db.save()`
-//! dipetakan ke `Mutation::SetUser` yang menimpa satu field.
+//! Handler memulai pencarian dan menyimpan sesi pengguna lewat `Mutation::SetUser`;
+//! tahap jawaban lanjutan tidak tersedia karena kontrak plugin tidak memiliki hook
+//! pesan biasa.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::Value;
 
-use crate::common::{js_truthy, now_ms};
+use crate::common::now_ms;
+use crate::search::nilai_terisi;
 use crate::tools::phisingataubukan::encode_uri_component;
 
-/// `config.APIkey?.neoxr || ''` — lihat catatan `Keterbatasan:`
-/// `search/android1.rs`.
+/// Kunci API Neoxr; kosong sampai `Ctx` menyediakan konfigurasi.
 const NEOXR_APIKEY: &str = "";
 
 /// Tipe yang boleh jadi argumen pertama.
 pub(crate) const VALID_TYPES: [&str; 6] = ["phone", "tablet", "laptop", "cpu", "gpu", "soc"];
 
-/// dan `:147` — endpoint pencarian perangkat.
+/// URL endpoint pencarian perangkat.
 pub(crate) fn search_url(query: &str, device_type: &str) -> String {
     format!(
         "https://api.neoxr.eu/api/compare-search?q={}&type={device_type}&apikey={NEOXR_APIKEY}",
@@ -31,7 +25,7 @@ pub(crate) fn search_url(query: &str, device_type: &str) -> String {
     )
 }
 
-/// Kartu saat `m.args` kosong.
+/// Kartu saat argumen kosong.
 pub(crate) fn help() -> String {
     let types = VALID_TYPES
         .iter()
@@ -56,11 +50,7 @@ pub(crate) fn not_found(query: &str) -> String {
     )
 }
 
-/// `${value}` di versi awal — `undefined` untuk field yang hilang, `null`
-/// `null`, string apa adanya, nilai lain sebagai JSON kompak.
-///
-/// Sama dengan `search/apkmod.rs` dan `search/android1.rs`; kandidat
-/// `common.rs`.
+/// Nilai JSON untuk ditampilkan; field hilang menjadi `-`.
 pub(crate) fn interp(v: Option<&Value>) -> String {
     match v {
         None => "-".to_string(),
@@ -70,13 +60,9 @@ pub(crate) fn interp(v: Option<&Value>) -> String {
     }
 }
 
-/// `data.data` yang lolos guard `!resData.data || resData.data.length === 0`.
-///
-/// Bentuk selain array lolos guard di versi awal (`.length` bukan nol), lalu
-/// `resData.data[i].label` melempar TypeError di dalam `try` — jadi hasilnya
-/// tetap sama: pesan "tidak ditemukan" untuk yang tidak bisa diindeks.
+/// Ambil daftar item dari `data.data` bila status benar dan daftar tidak kosong.
 pub(crate) fn items_of(res: &Value) -> Option<Vec<Value>> {
-    if !js_truthy(res.get("status")) {
+    if !nilai_terisi(res.get("status")) {
         return None;
     }
     let items = res.get("data")?;
@@ -88,7 +74,7 @@ pub(crate) fn items_of(res: &Value) -> Option<Vec<Value>> {
     }
 }
 
-/// `Math.min(resData.data.length, 10)` + daftar berlabel.
+/// Ambil maksimal 10 item berlabel untuk kartu pilihan.
 pub(crate) fn render_list(query: &str, items: &[Value]) -> String {
     let max = items.len().min(10);
     let mut txt = crate::common::i18n_tr_fill(
@@ -296,7 +282,7 @@ mod tests {
     }"#;
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("advance-comparation").unwrap();
         assert_eq!(p.meta.name, "advance-comparation");
         assert_eq!(p.meta.alias, ["bandingkan-device", "compare"]);
@@ -425,7 +411,7 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_or_falsy_payload_reports_not_found() {
+    fn an_empty_or_invalid_payload_reports_not_found() {
         for body in [
             r#"{"status": false, "data": [{"label": "A"}]}"#,
             r#"{"status": true, "data": []}"#,

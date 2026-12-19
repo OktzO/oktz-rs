@@ -1,7 +1,4 @@
-//! Sakelar anti link WhatsApp (grup, saluran, wa.me).
 //!
-//! `Keterbatasan:` hanya handler `.antilinkgc` yang dipindah; filter per-pesan ada di
-//! middleware dan butuh `sock.sendMessage` untuk menghapus pesan.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::Value;
@@ -127,7 +124,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("antilinkgc").unwrap();
         assert_eq!(p.meta.name, "antilinkgc");
         assert_eq!(p.meta.alias, ["algc", "antilinkgrup"]);

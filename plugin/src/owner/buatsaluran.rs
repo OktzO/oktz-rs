@@ -1,8 +1,7 @@
 //! Buat saluran/newsletter baru.
 //!
-//! `Keterbatasan:` `sock.newsletterCreate(name, description)` tidak ada di
 //! `oktz_plugin_api::sock::Sock` — API itu hanya punya operasi grup dan kontak. Jadi
-//! pembuatan saluran selalu jatuh ke cabang `catch` versi awal, dan pesannya menjelaskan
+//! pembuatan saluran selalu jatuh ke cabang `catch` plugin ini, dan pesannya menjelaskan
 //! alasannya.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
@@ -56,7 +55,6 @@ pub fn buatsaluran(ctx: Ctx) -> Reply {
         return Reply::text(contoh(&ctx.prefix));
     }
 
-    // `sock.newsletterCreate(...)` tidak tersedia — cabang `catch` versi awal
     //
     Reply::text(format!(
         "❌ Gagal membuat saluran: \
@@ -98,11 +96,11 @@ mod tests {
     }
 
     #[test]
-    fn terdaftar_dengan_meta_js() {
+    fn terdaftar_dengan_meta_yang_diharapkan() {
         let p = find("buatsaluran").unwrap();
         assert_eq!(p.meta.name, "buatsaluran");
         assert_eq!(p.meta.commands, ["createsaluran", "createnewsletter"]);
-        assert!(p.meta.alias.is_empty(), "alias JS: []");
+        assert!(p.meta.alias.is_empty(), "alias kosong");
         assert_eq!(p.meta.category, "owner");
         assert_eq!(p.meta.description, "Buat saluran/newsletter baru");
         assert_eq!(p.meta.usage, ".buatsaluran <nama>|<deskripsi>");
@@ -136,7 +134,7 @@ mod tests {
     }
 
     #[test]
-    fn nama_valid_gagal_dengan_pesan_javascript() {
+    fn nama_valid_gagal_dengan_pesan_error() {
         let t = teks(&run("Info Bot|Update terbaru bot kami"));
         assert!(t.starts_with("❌ Gagal membuat saluran:"), "{t}");
         assert!(t.contains("Info Bot | Update terbaru bot kami"), "{t}");

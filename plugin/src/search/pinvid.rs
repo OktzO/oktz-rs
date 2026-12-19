@@ -1,21 +1,17 @@
 //! Cari video Pinterest.
 //!
-//! `Keterbatasan:` `config.APIkey?.firefly` tidak ada di `Ctx`, jadi kunci ikut nilai
-//! bawaan `"default"` persis seperti `|| "default"` di versi awal saat `.env` kosong.
-//!
-//! `Keterbatasan:` `fs`, `child_process` (`ffmpeg`), `crypto`, album WA
-//! (`sock.relayMessage`), dan `config.saluran` tidak ada di API plugin: konversi `.m3u8`,
-//! berkas sementara, thumbnail newsletter, dan pengiriman album tidak ikut. Yang dipindah
-//! adalah guard, pemotongan daftar, ambang ukuran, dan seluruh susunan pesan.
+//! Kunci Firefly memakai bawaan `"default"` sampai konfigurasi tersedia. Jalur
+//! konversi `.m3u8`/ffmpeg dan album belum aktif; yang tersedia adalah guard,
+//! pemotongan daftar, ambang ukuran, dan susunan pesan.
 
-#![allow(dead_code)] // jalur unduh/ffmpeg tidak ada padanannya
+#![allow(dead_code)] // jalur unduh/ffmpeg belum tersedia
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 use serde_json::Value;
 
 use crate::tools::phisingataubukan::encode_uri_component;
 
-/// `config.APIkey?.firefly || "default"`.
+/// Kunci API Firefly bawaan.
 pub(crate) const FIREFLY_APIKEY: &str = "default";
 
 /// Kartu pakai.
@@ -40,11 +36,11 @@ pub(crate) const GAGAL_UNDUH: &str = "❌ Gagal mengunduh video";
 /// Ambang ukuran buffer video.
 pub(crate) const MIN_BYTES: usize = 1000;
 
-/// `config.saluran?.id || "120363400911374213@newsletter"`.
+/// ID saluran bawaan.
 #[allow(dead_code)]
 pub(crate) const SALURAN_ID: &str = "120363400911374213@newsletter";
 
-/// `config.saluran?.name || config.bot?.name || "Bot"`.
+/// Nama saluran bawaan.
 #[allow(dead_code)]
 pub(crate) const SALURAN_NAME: &str = "Bot";
 
@@ -56,16 +52,16 @@ pub(crate) fn api_url(query: &str) -> String {
     )
 }
 
-/// `!res.data?.status || !res.data?.data?.length`.
+/// Respons kosong bila status salah atau `data` kosong.
 pub(crate) fn kosong(body: &Value) -> bool {
-    !crate::common::js_truthy(body.get("status"))
+    !crate::search::nilai_terisi(body.get("status"))
         || body
             .get("data")
             .and_then(Value::as_array)
             .is_none_or(|a| a.is_empty())
 }
 
-/// `res.data.data.slice(0, 5)`.
+/// Ambil maksimal lima video pertama.
 pub(crate) fn take_videos(body: &Value) -> Vec<Value> {
     body.get("data")
         .and_then(Value::as_array)
@@ -73,8 +69,7 @@ pub(crate) fn take_videos(body: &Value) -> Vec<Value> {
         .unwrap_or_default()
 }
 
-/// `videoUrl.includes(".m3u8")` menentukan jalur ffmpeg; sisanya bisa
-/// diunduh langsung.
+/// Deteksi URL `.m3u8` yang membutuhkan ffmpeg.
 pub(crate) fn perlu_ffmpeg(url: &str) -> bool {
     url.contains(".m3u8")
 }
@@ -114,9 +109,9 @@ pub fn pinvid(ctx: Ctx) -> Reply {
     }
 
     // Unduh tiap video: `.m3u8` lewat `ffmpeg` ke berkas
-    // sementara, sisanya `axios.get` biasa. Keduanya butuh `child_process`
-    // atau buffer yang tidak bisa dikirim lewat `Reply` satu-per-video
-    // (album butuh `sock.relayMessage`), jadi `mediaList` selalu kosong.
+    // sementara, sisanya diunduh biasa. Keduanya membutuhkan pemrosesan
+    // tambahan yang tidak didukung `Reply` satu-per-video
+    // Album belum didukung, jadi `mediaList` selalu kosong.
     let _ = take_videos(&body);
     Reply::text(GAGAL_UNDUH).with_reaction("❌")
 }
@@ -216,7 +211,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("pinvid").unwrap();
         assert_eq!(p.meta.name, "pinvid");
         assert_eq!(p.meta.alias, ["pinvideo", "pinterestv", "pinv"]);

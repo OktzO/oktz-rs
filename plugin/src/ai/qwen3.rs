@@ -159,7 +159,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("qwen3").unwrap();
         assert_eq!(p.meta.name, "qwen3");
         assert_eq!(p.meta.alias, ["qwen", "qw3"]);

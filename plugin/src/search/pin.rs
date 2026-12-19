@@ -25,7 +25,7 @@ pub(crate) const GAGAL_MEMUAT: &str = "❌ Gagal memuat gambar";
 /// Ambang ukuran; di bawah itu buffer diabaikan diam-diam.
 pub(crate) const MIN_BYTES: usize = 1000;
 
-/// `axios.get(imageUrl, { timeout: 15000, headers: { Referer } })`.
+/// Permintaan unduhan gambar dengan timeout 15 detik dan header Referer.
 pub(crate) fn download_request(url: &str) -> HttpCall {
     HttpCall::get(url)
         .header("Referer", "https://www.pinterest.com/")
@@ -61,7 +61,7 @@ pub fn pin(ctx: Ctx) -> Reply {
         return Reply::text(help(&ctx.prefix));
     }
 
-    // `await m.react("🕕")` di `:36` sudah jalan sebelum resolver.
+    // Reaksi jam dikirim sebelum pencarian.
     match resolve_pinterest(query, ctx.http.as_ref()) {
         Ok(results) => {
             if results.is_empty() {
@@ -69,7 +69,7 @@ pub fn pin(ctx: Ctx) -> Reply {
             }
             // Tiap URL diunduh lewat `download_request`
             // (header `Referer`, timeout 15 s); yang gagal atau `<= 1000`
-            // byte dilewati satu per satu, persis `try/catch { continue }`.
+            // byte dilewati satu per satu.
             let mut media: Vec<String> = Vec::new();
             for url in &results {
                 let Ok(resp) = ctx.http.call(&download_request(url)) else {
@@ -83,9 +83,8 @@ pub fn pin(ctx: Ctx) -> Reply {
                 // Ada pin tapi tidak satu pun lolos unduhan.
                 return Reply::text(GAGAL_MEMUAT).with_reaction("❌");
             }
-            // fallback album: kirim satu-satu. `Reply::image`
-            // ber-URL (`MediaSource::Url`) — pipeline yang mengunduh byte saat
-            // kirim, sama seperti `sendMessage({ image: buffer })` di versi awal.
+            // Fallback album: kirim satu per satu. `Reply::image` ber-URL
+            // (`MediaSource::Url`); pipeline mengunduh byte saat kirim.
             let kirim: Vec<Reply> = media
                 .iter()
                 .map(|u| Reply::image(MediaSource::url(u.clone()), ""))
@@ -244,7 +243,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("pin").unwrap();
         assert_eq!(p.meta.name, "pin");
         assert_eq!(p.meta.alias, ["pinsearch", "pinterestsearch", "pins"]);
@@ -312,7 +311,7 @@ mod tests {
                 .iter()
                 .any(|(k, v)| k == "Referer" && v == "https://www.pinterest.com/")
         );
-        // Fallback album versi awal: gambar dikirim satu-satu.
+        // Fallback album: gambar dikirim satu per satu.
         let isi = r.without_mutations();
         let inner = match isi {
             Reply::Reaction { reply, .. } => reply.as_ref(),

@@ -110,7 +110,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("sifatusahabisnis").unwrap();
         assert_eq!(p.meta.name, "sifatusahabisnis");
         assert_eq!(p.meta.alias, ["usahabisnis", "sifatbisnis"]);
@@ -134,8 +134,6 @@ mod tests {
             assert!(t.starts_with("💼 *sɪꜰᴀᴛ ᴜsᴀʜᴀ/ʙɪsɴɪs*"), "{args:?}: {t}");
             assert!(t.contains("Format: tgl bln thn"), "{args:?}: {t}");
         }
-        // Argumen keempat TIDAK memicu kartu format: `m.args.length < 3` sudah
-        // terpenuhi, jadi request tetap dikirim (dan di sini gagal).
         let r = run_with(Arc::new(NoHttp), &["x", "y", "z", "w"]);
         assert!(
             reply_text(&r).starts_with("☢ Ehhh~ command "),
@@ -164,10 +162,6 @@ mod tests {
         assert!(t.ends_with("> _konsisten_"), "{t}");
     }
 
-    /// Field hilang tidak boleh menjatuhkan balasan — `${undefined}` di versi awal
-    /// dicetak apa adanya, jadi `display` mengembalikan teks itu juga.
-    /// `data` harus non-kosong: `{}` falsy di versi awal dan lebih dulu kena cabang
-    /// `❌ *ɢᴀɢᴀʟ*`.
     #[test]
     fn a_payload_missing_every_field_still_renders_the_frame() {
         let r = run_with(
@@ -183,7 +177,7 @@ mod tests {
     }
 
     #[test]
-    fn a_falsy_status_or_data_gives_the_failure_message() {
+    fn false_or_missing_status_or_data_gives_failure_message() {
         for body in [
             serde_json::json!({ "data": {} }),
             serde_json::json!({ "status": true }),

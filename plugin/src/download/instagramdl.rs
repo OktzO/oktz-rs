@@ -3,23 +3,26 @@
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 use serde_json::Value;
 
-/// `IG_REGEX` tanpa regex crate: `instagram.com/`
-/// diikuti salah satu segmen `p|reel|reels|stories|tv` lalu `/`.
+/// URL http/https host Instagram dengan path `p`, `reel`, `reels`, `stories`, atau `tv`.
 pub(crate) fn is_instagram_url(url: &str) -> bool {
-    let lower = url.to_lowercase();
-    let mut from = 0;
-    while let Some(i) = lower[from..].find("instagram.com/") {
-        let rest = &lower[from + i + "instagram.com/".len()..];
-        // Slash penutup wajib: regex versi awal `\/(p|…)\/` menolak `…/p` tanpa slash.
-        let Some(seg_end) = rest.find('/') else {
-            return false;
-        };
-        if matches!(&rest[..seg_end], "p" | "reel" | "reels" | "stories" | "tv") {
-            return true;
-        }
-        from += i + "instagram.com/".len() + seg_end;
+    let Some(host) = crate::common::host_dari(url) else {
+        return false;
+    };
+    if host != "instagram.com" && !host.ends_with(".instagram.com") {
+        return false;
     }
-    false
+    let Some((_, rest)) = url.trim().split_once("://") else {
+        return false;
+    };
+    let path = rest
+        .split_once('/')
+        .map(|(_, p)| p)
+        .unwrap_or_default()
+        .to_lowercase();
+    matches!(
+        path.split('/').next(),
+        Some("p" | "reel" | "reels" | "stories" | "tv")
+    ) && path.contains('/')
 }
 
 /// Kartu penggunaan.
@@ -40,7 +43,7 @@ pub(crate) const BAD_URL: &str = "❌ URL tidak valid. Gunakan link Instagram (r
 /// `result.media` kosong.
 pub(crate) const NO_MEDIA: &str = "❌ Gagal mengambil media. Coba link lain.";
 
-/// Cabang `catch`.
+/// Pesan kegagalan.
 pub(crate) fn failed(message: &str) -> String {
     crate::common::i18n_tr_fill(
         "plugins.instagramdl.kab08f040ce",
@@ -89,8 +92,7 @@ pub(crate) fn build_caption(url: &str, download: &Download) -> String {
     caption.trim().to_string()
 }
 
-/// Baca hasil scraper. Field yang tidak ada berarti
-/// string kosong di versi awal juga, karena scraper selalu mengisinya.
+/// Baca hasil scraper; field yang tidak ada menjadi string kosong.
 fn hasil_dari(data: &Value) -> Download {
     Download {
         username: data
@@ -278,7 +280,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("instagramdl").unwrap();
         assert_eq!(p.meta.name, "instagramdl");
         assert_eq!(p.meta.alias, ["igdl", "ig", "instagram"]);
@@ -327,13 +329,10 @@ mod tests {
     }
 
     #[test]
-    fn the_unanchored_regex_quirk_of_the_js_is_kept() {
-        // `IG_REGEX` tidak dikunci ke host: `p/` di akhir URL sudah cukup,
-        // host apa pun yang memuat `instagram.com/` ikut lolos. `douyindl`
-        // sengaja mengetatkan guard host-nya; di sini Guardian ini harus
-        // persis sama dengan versi awal, jadi kedua kasus ini tetap diterima.
+    fn instagram_url_requires_the_expected_host_and_path() {
         assert!(is_instagram_url("https://instagram.com/p/"));
-        assert!(is_instagram_url("https://notinstagram.com/p/abc"));
+        assert!(!is_instagram_url("https://notinstagram.com/p/abc"));
+        assert!(!is_instagram_url("https://instagram.com/user/p/abc"));
     }
 
     #[test]

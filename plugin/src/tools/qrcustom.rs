@@ -1,20 +1,18 @@
 //! Generate QR code custom dengan logo.
 //!
-//! `Keterbatasan:` DUA hal versi awal tidak diimplementasikan:
+//! `Keterbatasan:` DUA hal plugin ini tidak diimplementasikan:
 //! - Komposit logo (`sharp(logo).resize(120,120)` + `composite centre`,
 //! ): `oktz_plugin_api::gambar` tidak mengekspos piksel
-//! mentah (hanya resize/encode), jadi logo dari `m.download()` /
-//! `m.quoted.download()` tidak bisa ditempel ke matriks QR. QR dikirim
 //! tanpa logo.
 //! - Reaksi `📱` dibuang: membungkus gambar
 //! `with_reaction` membuat gambar tidak pernah di-upload (
-//! `random/cecanindo.rs`). Pesan `🕕` tetap dikirim lebih dulu seperti versi awal.
+//! `random/cecanindo.rs`). Pesan `🕕` tetap dikirim lebih dulu seperti plugin ini.
 
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 
 use crate::common::error_template;
 
-/// Lebar gambar keluaran versi awal dan margin modul (`margin: 2`).
+/// Lebar gambar keluaran plugin ini dan margin modul (`margin: 2`).
 const LEBAR: u32 = 512;
 const MARGIN: u32 = 2;
 
@@ -177,7 +175,6 @@ fn bit_versi(versi: usize) -> u32 {
 // Matriks modul
 // --------------------------------------------------------------------------
 
-/// BitMatrix dengan penanda reserved.
 struct Matriks {
     size: usize,
     data: Vec<bool>,
@@ -337,7 +334,6 @@ fn pasang_versi_info(m: &mut Matriks, versi: usize) {
     }
 }
 
-/// `setupData` — zigzag dua kolom dari kanan bawah.
 fn pasang_data(m: &mut Matriks, data: &[u8]) {
     let size = m.size;
     let mut inc: i32 = -1;
@@ -619,7 +615,7 @@ fn matriks_qr(data: &[u8]) -> Option<(Matriks, usize)> {
 }
 
 // --------------------------------------------------------------------------
-// Penulis PNG grayscale — padanan `toBuffer({ type: 'png', width: 512 })`
+// Penulis PNG grayscale — setara dengan `toBuffer({ type: 'png', width: 512 })`
 // --------------------------------------------------------------------------
 
 fn crc32(data: &[u8]) -> u32 {
@@ -763,7 +759,7 @@ pub fn qrcustom(ctx: Ctx) -> Reply {
     let awal = Reply::text(ctx.tr("plugins.qrcustom.kca8d796123").to_string());
 
     let Some(png) = qr_png(data.as_bytes()) else {
-        // Data melebihi kapasitas versi 40-H — versi awal `throw` → catch.
+        // Data melebihi kapasitas versi 40-H — plugin ini `throw` → catch.
         return Reply::sequence(vec![
             awal,
             Reply::text(error_template(&ctx)).with_reaction("☢"),
@@ -793,7 +789,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_sama_dengan_js() {
+    fn meta_sesuai_yang_diharapkan() {
         let p = oktz_plugin_api::find("qrcustom").unwrap();
         assert_eq!(p.meta.name, "qrcustom");
         assert_eq!(p.meta.commands, ["qrcode", "qr"]);
@@ -808,7 +804,7 @@ mod tests {
     }
 
     #[test]
-    fn kunci_qrcode_menang_dari_alias_txt2qr_seperti_js() {
+    fn kunci_qrcode_menang_dari_alias_txt2qr_sesuai_format() {
         // `commands` dicek sebelum alias, jadi
         // `qrcode` milik qrcustom (command) menimpa alias `txt2qr`.
         assert_eq!(
@@ -869,7 +865,7 @@ mod tests {
     #[test]
     fn qr_versi_dan_mask_mengikuti_lib_qrcode() {
         // Fixture dari `node-qrcode` — `create([{data, mode:'byte'}], {H})`
-        // dijalankan dengan node (lib yang sama dipakai versi awal plugin), lalu
+        // dijalankan dengan node (lib yang sama dipakai plugin ini plugin), lalu
         // matriksnya dibuang ke sini sebagai bit-string baris-per-baris.
         let fixtures: [(&[u8], usize, usize, &str); 3] = [
             (b"oktz".as_slice(), 1, 2, FIX_OKTZ),

@@ -1,12 +1,11 @@
-//! `replyVariant` — bentuk balasan yang dilihat user, dibaca dari
-//! `db.setting("replyVariant")` (`serialize.js:976-984`).
+//! `replyVariant` — variasi bentuk balasan berdasarkan setting `replyVariant`.
 //!
-//! Satu setting, sebelas bentuk pesan yang BERBEDA. Yang berbeda bukan nama
-//! field tapi isi yang user lihat: dokumen `package.json` dengan kutipan
-//! kontak palsu (varian 2), video GIF dengan caption (3), link preview (4),
-//! teks dengan order palsu (5), order card `WXX`/`CONTOL` (9), tagihan (10),
-//! favicon MMS (11). Meratakannya berarti mengirim bubble yang berbeda dari
-//! produksi, jadi tiap varian punya builder sendiri.
+//! Satu setting, dua belas bentuk pesan yang berbeda. Perbedaannya bukan hanya
+//! nama field tetapi isi yang dilihat user: dokumen `package.json` dengan kutipan
+//! kontak (varian 2), video GIF (3), link preview (4), teks dengan order palsu
+//! (5), order card `WXX`/`CONTOL` (9), tagihan (10), favicon MMS (11). Karena
+//! tampilan klien bergantung pada field wire tersebut, tiap varian punya builder
+//! sendiri.
 //!
 //! # Matriks varian
 //!
@@ -25,20 +24,17 @@
 //! | 11 `FaviconPreview` | preview + favicon MMS | kontak palsu | srt/foto | 999 |
 //! | 12 `OrderOfficial` | `orderMessage` | pemicu (pesan asli) | srt/foto | — |
 //!
-//! # Dua aturan yang dijaga ketat
+//! # Aturan dispatch
 //!
-//! 1. **Hanya ANGKA 2..11** punya builder sendiri. `0`, `1`, pecahan, dan di
-//!    luar rentang jatuh ke [`ReplyVariant::Basic`]. String angka (`"9"`)
-//!    diterima karena setting dari store bisa tersimpan sebagai string;
-//!    string lain (`"abc"`, `"9.5"`) dan `9.5` tetap `Basic`.
-//! 2. **Hanya balasan berbentuk teks** yang ikut varian. Kartu, tabel, dan
-//!    media punya wire contract sendiri (`render_reply`), dan `serialize.js`
-//!    hanya punya `text` untuk jalur varian.
+//! 1. Hanya angka bulat 2..12 yang memilih builder khusus. `0`, `1`, pecahan,
+//!    dan nilai di luar rentang jatuh ke [`ReplyVariant::Basic`]. String angka
+//!    diterima karena setting dapat tersimpan sebagai string.
+//! 2. Hanya balasan berbentuk teks yang memakai varian; kartu, tabel, dan media
+//!    memiliki jalur render sendiri.
 //!
 //! Thumbnail di-resize ke JPEG baseline 300×300 lewat `oktz_plugin_api::gambar`
-//! (padanan `sharp` JS) sebelum ditanam ke wire; byte mentah progressive/besar
-//! membuat klien WA menolak merender bubble. Gagal decode → byte mentah, sama
-//! seperti cabang `catch` JS (`socket.js:1234`).
+//! sebelum ditanam ke wire; byte mentah progressive/besar dapat ditolak klien.
+//! Gagal decode memakai byte mentah sebagai fallback.
 
 use std::path::{Path, PathBuf};
 
@@ -56,43 +52,40 @@ use whatsapp_rust::waproto::whatsapp::message::order_message::{OrderStatus, Orde
 
 use crate::pipeline::{MediaKind, PendingMedia, QuoteSource, Rendered, ReplyTarget, context_info};
 
-/// `document: package.json` (`serialize.js:1015` dan `:1119`) — dibaca dari
-/// direktori kerja, sama seperti `join(process.cwd(), "package.json")`.
+/// Nama dokumen varian 2 dan 6, dibaca dari direktori kerja.
 const PAKET_JSON: &str = "package.json";
 
-/// `mimetype: "image/png"` untuk dokumen varian 2/6 — palsu tapi persis, itu
-/// yang ditulis JS (`:1017`, `:1121`).
+/// Mimetype dokumen varian 2 dan 6.
 const MIME_DOKUMEN: &str = "image/png";
 
-/// `fileLength: 99999999999999` (`:1019`, `:1123`) — nilai palsu yang harus
-/// terkirim APA ADANYA: user melihat angka itu di judul dokumen.
+/// Ukuran dokumen palsu yang tampil di judul dokumen varian 2 dan 6.
 const FILE_LENGTH_DOKUMEN: u64 = 99_999_999_999_999;
 
-/// `item1.TEL;waid=13135550002` — vCard kontak palsu varian 2 (`:1005`).
+/// vCard kontak palsu varian 2 dengan nomor `13135550002`.
 const VCARD_KONTAK_PALSU: &str = "BEGIN:VCARD\nVERSION:3.0\nN:XL;ttname,;;;\nFN:ttname\nitem1.TEL;waid=13135550002:+1 (313) 555-0002\nitem1.X-ABLabel:Ponsel\nEND:VCARD";
 
-/// `🪸 ${config.bot?.name}` (`:1004`) — U+1FAB8, coral.
+/// Emoji karang untuk nama tampilan kontak palsu varian 2.
 const EMAIL_BATU_KARANG: &str = "\u{1fab8}";
 
-/// `address: "Bot Wa Multi Device"` (`:1152`).
+/// Alamat lokasi palsu varian 7.
 const ALAMAT_BOT: &str = "Bot Wa Multi Device";
 
-/// `forwardingScore: 9` — varian 4 dan 7.
+/// `forwardingScore` varian 4 dan 7.
 const SKOR_LINK: u32 = 9;
 
-/// `forwardingScore: 999` — varian 8 dan 11.
+/// `forwardingScore` varian 8 dan 11.
 const SKOR_KARTU: u32 = 999;
 
-/// Cadangan path aset kalau `Runtime::assets` kosong (test, config tanpa
-/// `assets`). Nilainya sama dengan `config.js:44-66`.
+/// Path aset cadangan jika `Runtime::assets` tidak mengisi nama tersebut.
 const FOTO: &str = "./assets/image/foto.jpeg";
 const FOTO2: &str = "./assets/image/foto2.jpeg";
 const MP4: &str = "./assets/video/mp4.mp4";
 
-/// `db.setting("replyVariant")` → varian. HANYA angka bulat 2..11.
+/// Varian balasan yang dipilih dari setting `replyVariant`. Hanya angka bulat
+/// 2..12 yang memiliki builder khusus.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReplyVariant {
-    /// 1 (dan 0, pecahan, di luar rentang) — balasan teks biasa.
+    /// Balasan teks biasa; juga fallback untuk nilai tidak dikenal.
     Basic,
     /// 2 — dokumen `package.json` dengan kutipan kontak palsu.
     DocumentContact,
@@ -118,16 +111,10 @@ pub enum ReplyVariant {
     OrderOfficial,
 }
 
-/// `db.setting("replyVariant") || ... || 1` (`serialize.js:976-984`) — dibaca
-/// dari setting yang SUDAH diambil, bukan dari store langsung, supaya jalur
-/// ini murni dan bisa diuji tanpa disk.
-///
-/// `serde_json` menyimpan angka bulat JSON sebagai integer, tapi `2.0` mendarat
-/// sebagai `f64` — dan `as_f64` menerima keduanya. Itu memang yang dibutuhkan:
-/// `2.0 === 2` di JS (`:995` dan seterusnya rangkaian `===`), jadi 2.0 tetap
-/// masuk cabang varian 2. Pecahan (`2.5`, `9.5`) TIDAK.
-/// String angka (`"9"`) diterima: setting bisa tersimpan sebagai string.
-/// String lain (`"abc"`, `"9.5"`, `""`) tetap jatuh ke `Basic`.
+/// Baca `replyVariant` dari setting JSON yang sudah dimuat. Menerima angka
+/// bulat, angka float integral seperti `2.0`, dan string angka yang di-trim.
+/// Nilai 2..12 dipetakan ke variannya; pecahan, string non-angka, dan angka
+/// di luar rentang jatuh ke [`ReplyVariant::Basic`].
 pub fn variant_from(settings: &serde_json::Value) -> ReplyVariant {
     let angka = settings.get("replyVariant").and_then(|v| {
         v.as_f64()
@@ -156,8 +143,8 @@ pub fn needs_custom_render(variant: ReplyVariant) -> bool {
     !matches!(variant, ReplyVariant::Basic)
 }
 
-/// Semua data yang dibutuhkan builder varian: teks balasan, mention, pemicu
-/// (`m` di JS), config, dan `srtImage`.
+/// Semua data yang dibutuhkan builder varian: teks balasan, mention, target
+/// pemicu, config, dan thumbnail srt opsional.
 pub struct VariantInput<'a> {
     pub text: &'a str,
     pub mentions: &'a [String],
@@ -169,9 +156,9 @@ pub struct VariantInput<'a> {
 
 /// Hasil render: pesan wire siap kirim, atau media yang harus di-upload dulu.
 ///
-/// Varian 2/3/6/4/11 butuh upload (`prepareWAMessageMedia`/`sendMedia` di JS),
-/// jadi tidak bisa jadi `wa::Message` di sini — byte CDN-nya baru ada setelah
-/// `Client::upload`. Pemanggil (= pipeline) yang memutuskan jalur kirim.
+/// Varian 2/3/4/6/11 membutuhkan upload media terlebih dahulu sehingga
+/// menghasilkan `PendingMedia`; varian lain langsung menghasilkan `wa::Message`.
+/// Pipeline yang memutuskan jalur kirim.
 #[derive(Debug)]
 // `Wire` membawa `wa::Message` yang jauh lebih besar dari `PendingMedia`.
 // Boxing akan menambah alokasi pada setiap render balasan dan mengubah API
@@ -206,18 +193,14 @@ pub fn render(variant: ReplyVariant, input: &VariantInput<'_>) -> Option<Variant
 // pembantu bersama
 // ---------------------------------------------------------------------------
 
-/// `getAssetBuffer(nama)` — `fs.readFileSync(config.assets[nama])`
-/// (`asset-manager.js:36-59`). File hilang = byte kosong, bukan panic: JS
-/// juga mengembalikan `null` dan pemanggilnya sudah menanganinya.
+/// Baca aset dari `config.assets` atau path bawaan. File hilang menghasilkan
+/// byte kosong, bukan panic.
 fn asset(config: &Runtime, nama: &str, bawaan: &str) -> Vec<u8> {
     let path = config.assets.get(nama).unwrap_or(bawaan);
     std::fs::read(path).unwrap_or_default()
 }
 
-/// `srtImage || getAssetBuffer(nama)` (`serialize.js:1051`, `:1079`, ...).
-///
-/// `srtImage` hanya diisi kalau `srtEnabled` (`:969-974`); flag tanpa gambar
-/// menghasilkan `None`, sama seperti `getCachedSrtImage()` yang bisa `null`.
+/// Ambil `srt_image` jika aktif dan tersedia; selain itu baca aset cadangan.
 fn thumbnail(input: &VariantInput<'_>, nama: &str, bawaan: &str) -> Vec<u8> {
     let bytes = if input.srt_enabled
         && let Some(b) = input.srt_image
@@ -226,16 +209,14 @@ fn thumbnail(input: &VariantInput<'_>, nama: &str, bawaan: &str) -> Vec<u8> {
     } else {
         asset(input.config, nama, bawaan)
     };
-    // `sharp(buf).resize(300,300)` JS → JPEG baseline kecil; byte mentah
-    // progressive/ besar membuat klien menolak render. Gagal decode = byte
-    // mentah (cabang catch JS). `gambar` sudah ada di oktz-plugin-api.
+    // Resize ke JPEG baseline 300×300; decode gagal memakai byte mentah.
     match oktz_plugin_api::gambar::sharp(&bytes) {
         Ok(g) => g.ubah_ukuran(300, 300).ke_jpeg(80).unwrap_or(bytes),
         Err(_) => bytes,
     }
 }
 
-/// `config.bot?.name || "Bot"`.
+/// Nama bot dari config; fallback "Bot".
 fn nama_bot(config: &Runtime) -> String {
     if config.bot.name.is_empty() {
         "Bot".into()
@@ -244,30 +225,23 @@ fn nama_bot(config: &Runtime) -> String {
     }
 }
 
-/// `m?.sender` — bisa kosong di test/kode non-WA, dan JS menulis `undefined`
-/// untuk string kosong (field-nya hilang, bukan string kosong).
+/// String kosong menjadi `None` agar field tidak ditulis ke proto.
 fn jid_atau_kosong(s: &str) -> Option<String> {
     (!s.is_empty()).then(|| s.to_string())
 }
 
-/// `options?.mentions || [m?.sender] || []` (`serialize.js:987`).
-///
-/// Daftarnya dihitung dari `Reply` yang sedang dikirim, bukan di sini:
-/// `TextNoMention` = `mentions: []` eksplisit di JS — dan array kosong adalah
-/// TRUTHY di JS, jadi `[] || [m.sender]` = `[]`. Kalau pemanggil tidak tahu
-/// varian `Reply`-nya, daftar ini akan salah untuk `TextNoMention`; lihat
-/// `mentions_of_reply` di `pipeline.rs`, yang tahu.
+/// Daftar mention diteruskan dari pemanggil, yang menghitungnya dari jenis
+/// balasan (`mentions_of_reply` di pipeline).
 fn mentions(input: &VariantInput<'_>) -> Vec<String> {
     input.mentions.to_vec()
 }
 
-/// `contextInfo` kutipan persis seperti yang ditulis `options.quoted` di
-/// pipeline (`context_info`).
+/// `contextInfo` dengan mention dan kutipan pemicu.
 fn context_kutipan(input: &VariantInput<'_>) -> wa::ContextInfo {
     context_info(&mentions(input), input.target.quote.as_ref())
 }
 
-/// `m?.sender.split('@')[0]` (`:1298`) — nomor tanpa domain.
+/// Bagian lokal JID sebelum `@`.
 fn nomor(sender: &str) -> &str {
     sender.split('@').next().unwrap_or("")
 }
@@ -276,11 +250,8 @@ fn nomor(sender: &str) -> &str {
 // varian 2 & 6 — dokumen `package.json`
 // ---------------------------------------------------------------------------
 
-/// Kontak palsu varian 2 (`serialize.js:997-1009`): `participant` palsu,
-/// `remoteJid: status@broadcast`, dan `vcard` dengan nomor `13135550002`.
-///
-/// `sendEphemeral: true` di JS tidak punya padanan proto di `ContactMessage`
-/// (`whatsapp.proto:3105-3110`), jadi memang tidak ada di wire.
+/// Kontak palsu varian 2: participant `0@s.whatsapp.net`, display name bot,
+/// dan vCard dengan nomor `13135550002`.
 fn kontak_palsu(input: &VariantInput<'_>) -> QuoteSource {
     let mut msg = wa::Message::default();
     msg.contact_message = MessageField::some({
@@ -296,10 +267,8 @@ fn kontak_palsu(input: &VariantInput<'_>) -> QuoteSource {
     }
 }
 
-/// Varian 2 dan 6 memakai isi dokumen yang SAMA; bedanya hanya kutipan.
-///
-/// `jpegThumbnail` = `safeThumbnail(srtImage || getAssetBuffer("foto2"), 300)`
-/// (`:1022-1024`, `:1126-1128`) — di-resize 300×300, lihat catatan modul.
+/// Varian 2 dan 6 memakai isi dokumen yang sama; yang berbeda hanya kutipan.
+/// Thumbnail diambil dari `srt_image` atau aset `foto2`, lalu di-resize.
 fn dokumen(input: &VariantInput<'_>, quote: Option<QuoteSource>) -> PendingMedia {
     PendingMedia {
         kind: MediaKind::Document,
@@ -325,14 +294,9 @@ fn dokumen(input: &VariantInput<'_>, quote: Option<QuoteSource>) -> PendingMedia
 // varian 3 — video GIF
 // ---------------------------------------------------------------------------
 
-/// `getAssetBuffer("mp4")` + `gifPlayback: true`, memetik pemicu
-/// (`serialize.js:1033-1049`).
-///
-/// `ponytail:` `jpegThumbnail` TIDAK dikirim — JS varian 3 juga tidak
-/// menuliskannya; yang membuat thumbnail video (kalau ada) sisi
-/// WA/Baileys saat merakit `videoMessage`. Rust tidak menambah dependency
-/// ffmpeg/image untuk menirunya, jadi bubble GIF ini tanpa thumbnail sampai
-/// perilaku aslinya dicek terhadap server nyata.
+/// Video GIF dari aset mp4 dengan `gifPlayback: true` dan kutipan pemicu.
+/// `jpeg_thumbnail` sengaja tidak diisi; thumbnail video bukan bagian dari
+/// payload varian ini.
 fn video(input: &VariantInput<'_>) -> PendingMedia {
     PendingMedia {
         kind: MediaKind::Video,
@@ -357,11 +321,8 @@ fn video(input: &VariantInput<'_>) -> PendingMedia {
 // varian 4 — link preview
 // ---------------------------------------------------------------------------
 
-/// `sendPreview` (`serialize.js:1050-1077`): teks berawalan website,
-/// `previewType: 0`, forward score 9, dan metadata saluran.
-///
-/// `serverMessageId` = `Math.floor(Math.random() * 1000000)` (`:1073`) —
-/// tanpa dependency RNG, diturunkan dari jam sistem.
+/// Link preview varian 4: teks berawalan website, `previewType: NONE`,
+/// `forwardingScore` 9, metadata saluran dengan `server_message_id` acak.
 fn link_preview(input: &VariantInput<'_>) -> PendingMedia {
     let website = if input.config.info.website.is_empty() {
         "https://github.com"
@@ -380,11 +341,8 @@ fn link_preview(input: &VariantInput<'_>) -> PendingMedia {
     let mut ext = wa::message::ExtendedTextMessage::default();
     ext.text = Some(format!("{website}\n\n{}", input.text));
     ext.matched_text = Some(website.to_string());
-    // `canonicalUrl` hanya ada di `ConsumerApplication.ExtendedTextMessage`,
-    // BUKAN di `Message.ExtendedTextMessage` yang dipakai oneof pesan
-    // (`waproto/src/whatsapp.proto:3209-3241`) — `matchedText` yang
-    // membawa URL yang sama di wire, seperti `sendPreview` JS
-    // (`socket.js:1207-1211`).
+    // `canonicalUrl` hanya ada di ConsumerApplication.ExtendedTextMessage;
+    // `matched_text` membawa URL yang sama pada Message.ExtendedTextMessage.
     ext.title = Some(nama_bot(input.config));
     ext.description = Some(format!(
         "Pengembang: {} | Versi: {}",
@@ -427,13 +385,12 @@ fn link_preview(input: &VariantInput<'_>) -> PendingMedia {
 // varian 5 — teks dengan order palsu
 // ---------------------------------------------------------------------------
 
-/// `serialize.js:1078-1113` — balasannya teks BIASA, tapi kutipannya
-/// `orderMessage` palsu berisi nilai statis.
+/// Varian 5: balasan teks biasa dengan kutipan `orderMessage` palsu berisi
+/// nilai statis.
 fn order_palsu_teks(input: &VariantInput<'_>) -> wa::Message {
     let order = {
         let mut o = wa::message::OrderMessage::default();
         o.order_id = Some("123456".into());
-        // `sharp(thumbnailBuf).resize(300, 300)` — di-resize lewat `thumbnail`.
         o.thumbnail = Some(thumbnail(input, "foto", FOTO));
         o.item_count = Some(999);
         o.status = Some(OrderStatus::Inquiry);
@@ -442,7 +399,6 @@ fn order_palsu_teks(input: &VariantInput<'_>) -> wa::Message {
         o.order_title = Some("System Notification".into());
         o.seller_jid = Some("0@s.whatsapp.net".into());
         o.token = Some("ARU1+".into());
-        // JS menulis string "1000000"; proto-nya int64.
         o.total_amount1000 = Some(1_000_000);
         o.total_currency_code = Some("IDR".into());
         // V9 (order yang dirender klien) memakai messageVersion 1; tanpa ini
@@ -464,23 +420,16 @@ fn order_palsu_teks(input: &VariantInput<'_>) -> wa::Message {
 // varian 7 — kartu lokasi
 // ---------------------------------------------------------------------------
 
-/// `generateWAMessageFromContent` + `relayMessage` (`serialize.js:1137-1174`).
-///
-/// `messageContextInfo: {}` di sini KOSONG — tanpa `deviceListMetadata` dan
-/// tanpa `messageSecret` seperti kartu native-flow (`cards.rs`), dan itu
-/// perbedaan yang dikunci test.
-///
-/// `jpegThumbnail` = `sharp(thumbnailBuf).resize(300, 300).toBuffer()` (`:1152`)
-/// — di-resize 300×300, lihat catatan modul.
+/// Kartu lokasi varian 7 dalam `viewOnceMessage`: header `locationMessage`,
+/// body teks, context ter-forward score 9. `messageContextInfo` sengaja kosong
+/// tanpa `deviceListMetadata` dan `messageSecret`.
 fn kartu_lokasi(input: &VariantInput<'_>) -> wa::Message {
     let mut ci = context_kutipan(input);
     ci.is_forwarded = Some(true);
     ci.forwarding_score = Some(SKOR_LINK);
 
-    // `locationMessage: { degreesLatitude, degreesLongitude, name, address }`
-    // di JS (`:1146-1153`) adalah `Message.LocationMessage` — field latitude
-    // ada langsung di sana, BUKAN `ConsumerApplication.Location`
-    // (`waproto/src/whatsapp.proto:3663-3676` vs `:1518-1521`).
+    // LocationMessage dipakai langsung karena latitude/longitude/name/address
+    // berada di tipe ini, bukan di ConsumerApplication.Location.
     let lokasi = {
         let mut l = wa::message::LocationMessage::default();
         l.degrees_latitude = Some(0.0);
@@ -520,8 +469,8 @@ fn kartu_lokasi(input: &VariantInput<'_>) -> wa::Message {
 // varian 8 — kartu signup
 // ---------------------------------------------------------------------------
 
-/// `serialize.js:1175-1223` — tombol `inapp_signup`, dan `quotedMessage` yang
-/// isinya `m?.body` (teks MENTAH pemicu, bukan teks balasan).
+/// Kartu signup varian 8: tombol `inapp_signup`, header nama bot, dan
+/// `quotedMessage` berisi `orderMessage` dengan body mentah pemicu.
 fn kartu_signup(input: &VariantInput<'_>) -> wa::Message {
     let order = {
         let mut o = wa::message::OrderMessage::default();
@@ -575,8 +524,7 @@ fn kartu_signup(input: &VariantInput<'_>) -> wa::Message {
     })));
     let mut inner = wa::Message::default();
     // Amplop viewOnce interactive wajib membawa messageContextInfo +
-    // deviceListMetadata (kartu native-flow terbukti, `cards.rs`); tanpa
-    // ini kirim V8 ditolak dan tidak terkirim apa-apa.
+    // deviceListMetadata; tanpa ini kiriman ditolak.
     inner.message_context_info = MessageField::some({
         let mut mci = wa::MessageContextInfo::default();
         mci.device_list_metadata = MessageField::some(wa::DeviceListMetadata::default());
@@ -597,14 +545,9 @@ fn kartu_signup(input: &VariantInput<'_>) -> wa::Message {
 // varian 9 — orderMessage
 // ---------------------------------------------------------------------------
 
-/// `serialize.js:1224-1252` — `relayMessage` langsung, tanpa `viewOnceMessage`
-/// dan tanpa node `biz`.
-///
-/// `participant` dan `quotedMessage` ditulis LANGSUNG di sini, terpisah dari
-/// blok `contextInfo` di atas fungsi: `participant` = `m?.sender` (BUKAN
-/// peserta kutipan), dan `quotedMessage` jatuh ke `m?.message` — pesan asli
-/// apa adanya, bukan teksnya saja. Baru kalau `m.message` kosong dipakai
-/// `{conversation: m?.text || ""}`.
+/// Order varian 9: `orderMessage` langsung tanpa `viewOnceMessage` dan tanpa
+/// node `biz`. `participant` adalah pengirim pemicu, dan `quotedMessage` adalah
+/// pesan pemicu apa adanya; jika tidak ada, dipakai teks pemicu.
 fn order(input: &VariantInput<'_>) -> wa::Message {
     let mut ci = context_info(&mentions(input), None);
     ci.participant = jid_atau_kosong(&input.target.sender);
@@ -633,8 +576,8 @@ fn order(input: &VariantInput<'_>) -> wa::Message {
     msg
 }
 
-/// Varian 12 — `orderMessage` dengan `participant` akun resmi WhatsApp
-/// (`0@s.whatsapp.net`), bukan pengirim pemicu.
+/// Varian 12: `orderMessage` seperti varian 9 dengan `participant` akun
+/// resmi WhatsApp (`0@s.whatsapp.net`), bukan pengirim pemicu.
 fn order_resmi(input: &VariantInput<'_>) -> wa::Message {
     let mut ci = context_info(&mentions(input), None);
     ci.participant = Some("0@s.whatsapp.net".into());
@@ -663,8 +606,8 @@ fn order_resmi(input: &VariantInput<'_>) -> wa::Message {
     msg
 }
 
-/// Tanda tangan lama yang dipakai `main.rs --kind order9`: varian 9 tanpa
-/// pemicu, thumbnail dari pipeline pemanggil.
+/// Helper varian 9 untuk pemanggil order9: tanpa pemicu, thumbnail dari
+/// pemanggil.
 pub fn render_variant_9(text: &str, target: &ReplyTarget, thumbnail: Option<&[u8]>) -> Rendered {
     let mentions = mentions_untuk_target(target);
     let input = VariantInput {
@@ -682,7 +625,7 @@ pub fn render_variant_9(text: &str, target: &ReplyTarget, thumbnail: Option<&[u8
     Rendered::wire(msg.unwrap_or_else(|| wa::Message::text(text)), Vec::new())
 }
 
-/// `[m?.sender]` untuk pemanggil tanpa daftar mention eksplisit.
+/// Mention default berisi sender target jika tidak kosong.
 fn mentions_untuk_target(target: &ReplyTarget) -> Vec<String> {
     jid_atau_kosong(&target.sender)
         .map(|s| vec![s])
@@ -693,8 +636,8 @@ fn mentions_untuk_target(target: &ReplyTarget) -> Vec<String> {
 // varian 10 — requestPaymentMessage
 // ---------------------------------------------------------------------------
 
-/// `serialize.js:1253-1276` — `noteMessage.extendedTextMessage`, dan kuote
-/// yang sama seperti varian 9 (`m?.message`, lalu `{conversation}`).
+/// Varian 10: `requestPaymentMessage` dengan `noteMessage` berupa
+/// `extendedTextMessage` dan kutipan pemicu seperti varian 9.
 fn pembayaran(input: &VariantInput<'_>) -> wa::Message {
     let mut ci = context_info(&mentions(input), None);
     ci.participant = jid_atau_kosong(&input.target.sender);
@@ -713,7 +656,6 @@ fn pembayaran(input: &VariantInput<'_>) -> wa::Message {
         let mut p = wa::message::RequestPaymentMessage::default();
         p.currency_code_iso4217 = Some("IDR".into());
         p.amount1000 = Some(75_000_000);
-        // `m?.sender || "0@s.whatsapp.net"`.
         p.request_from = Some(
             jid_atau_kosong(&input.target.sender).unwrap_or_else(|| "0@s.whatsapp.net".into()),
         );
@@ -731,11 +673,9 @@ fn pembayaran(input: &VariantInput<'_>) -> wa::Message {
 // varian 11 — favicon preview
 // ---------------------------------------------------------------------------
 
-/// `serialize.js:1277-1343` — preview link dengan `faviconMMSMetadata` yang
-/// diambil dari upload `thumbnail-link`, plus kutipan kontak palsu.
-///
-/// Byte favicon mengikuti `getCachedSrtImage()` sendiri (bukan `srtImage`
-/// bersama) — `:1278-1288`.
+/// Varian 11: preview link dengan `faviconMMSMetadata` dari upload
+/// `thumbnail-link` dan kutipan kontak palsu. Byte favicon memakai thumbnail
+/// yang dipilih sendiri oleh helper ini.
 fn favicon(input: &VariantInput<'_>) -> PendingMedia {
     let config = input.config;
     let bot = nama_bot(config);
@@ -757,18 +697,14 @@ fn favicon(input: &VariantInput<'_>) -> PendingMedia {
     });
     ci.participant = Some("0@s.whatsapp.net".into());
     ci.quoted_message = MessageField::some(kontak);
-    // Kutipan kontak palsu tidak punya `key.id` — `quoted.key` JS varian 11
-    // (`serialize.js:1329-1333`) hanya `fromMe`/`participant`/`remoteJid`, dan
-    // `undefined` hilang saat serialize. `context_kutipan` membawa stanzaId
-    // pemicu nyata, jadi harus dikosongkan di sini: kalau tidak, quote palsu
-    // menunjuk stanza pesan asli.
+    // Kutipan kontak palsu tidak memiliki stanza id; kosongkan stanza_id
+    // pemicu agar quote tidak menunjuk pesan asli.
     ci.stanza_id = None;
 
     let mut ext = wa::message::ExtendedTextMessage::default();
     ext.text = Some(format!("{}\n{}", config.info.website, input.text));
     ext.matched_text = Some(config.info.website.clone());
     ext.title = Some(bot);
-    // `Hello ${m.pushName || "User"}`.
     ext.description = Some(format!(
         "Hello {}",
         if input.target.push_name.is_empty() {
@@ -809,15 +745,10 @@ fn favicon(input: &VariantInput<'_>) -> PendingMedia {
     }
 }
 
-/// `forwardedNewsletterMessageInfo` — varian 4 (`:1070-1074`) dan 11
-/// (`:1321-1324`), dengan ISI yang beda: hanya varian 4 menulis
-/// `serverMessageId` = `Math.floor(Math.random() * 1000000)`. Varian 11 cuma
-/// `newsletterJid`/`newsletterName`; menambah `serverMessageId` di sana
-/// berarti mengirim field yang tidak pernah ada di JS.
-///
-/// `nama` beda per varian: varian 4 memakai
-/// `config.saluran?.name || config.bot?.name || "Bot"`, varian 11 memakai
-/// `config.saluran?.name` apa adanya.
+/// Info saluran untuk varian 4 dan 11. Varian 4 menulis `server_message_id`
+/// acak; varian 11 hanya `newsletter_jid`/`newsletter_name`. Nama varian 4
+/// memakai nama saluran atau fallback nama bot; varian 11 memakai nama saluran
+/// apa adanya.
 fn newsletter_info(
     input: &VariantInput<'_>,
     nama: String,
@@ -830,7 +761,7 @@ fn newsletter_info(
     info
 }
 
-/// `config.saluran?.name || config.bot?.name || "Bot"` (`:1072`).
+/// Nama saluran jika tersedia, jika tidak fallback ke nama bot.
 fn nama_saluran_atau_bot(config: &Runtime) -> String {
     if !config.saluran.name.is_empty() {
         config.saluran.name.clone()
@@ -843,28 +774,16 @@ fn nama_saluran_atau_bot(config: &Runtime) -> String {
 // srt image
 // ---------------------------------------------------------------------------
 
-/// `getCachedSrtImage()` (`serialize.js:68-82`): satu file acak dari
-/// `assets/image/shuffle`, di-cache 30 menit per file.
-///
-/// `read_dir` mengembalikan urutan filesystem, sedangkan `readdirSync` di Node
-/// juga begitu — urutan keduanya tidak dijamin sama, tapi file dipilih acak
-/// setelah itu, jadi tidak ada yang bisa dibandingkan byte-per-byte.
+/// Direktori thumbnail acak di bawah root proyek.
 fn srt_dir(root: &Path) -> PathBuf {
     root.join("assets").join("image").join("shuffle")
 }
 
-/// Thumbnail semua varian balasan: satu file ACAK dari
-/// `assets/image/shuffle`, tanpa peduli flag `srtEnabled`.
-///
-/// Dulu `srtEnabled && getCachedSrtImage() || getAssetBuffer("foto")`
-/// (`serialize.js:976-980,1232`) — `foto.jpeg` itu sama dengan header
-/// `.menu`, jadi tiap varian memakai gambar menu saat srt mati. Sekarang
-/// folder shuffle selalu jadi sumber; `foto.jpeg` hanya cadangan kalau
-/// direktori shuffle kosong atau hilang.
-///
-/// File dipilih acak TIAP PANGGILAN (per balasan), tanpa cache: cache
-/// permanen mengunci satu file seumur proses, cache TTL membuat gambar
-/// statis 30 menit — keduanya bikin tiap balasan tidak berganti gambar.
+/// Byte thumbnail JPEG 300×300 dari satu file acak di
+/// `assets/image/shuffle`, tanpa peduli flag `srt_enabled`. Jika direktori
+/// kosong atau tidak terbaca, fallback ke `assets/image/foto.jpeg`. File
+/// dipilih acak tiap panggilan tanpa cache agar thumbnail berganti tiap
+/// balasan.
 pub fn thumbnail_bytes(root: &Path) -> Option<Vec<u8>> {
     let bytes = baca_shuffle(root)?;
     Some(match oktz_plugin_api::gambar::sharp(&bytes) {
@@ -873,8 +792,8 @@ pub fn thumbnail_bytes(root: &Path) -> Option<Vec<u8>> {
     })
 }
 
-/// Byte JPEG 300×300 untuk `jpegThumbnail` kutipan `orderMessage` menu Rubby
-/// (bentuk sama dengan thumbnail varian 5), dari folder shuffle cwd.
+/// Byte JPEG 300×300 untuk `jpegThumbnail` kutipan `orderMessage` dari folder
+/// shuffle di direktori kerja.
 pub fn order_thumbnail() -> Option<Vec<u8>> {
     thumbnail_bytes(&std::env::current_dir().unwrap_or_default())
 }
@@ -906,11 +825,8 @@ fn baca_shuffle(root: &Path) -> Option<Vec<u8>> {
     std::fs::read(root.join("assets").join("image").join("foto.jpeg")).ok()
 }
 
-/// `Math.floor(Math.random() * n)` tanpa dependency RNG.
-///
-/// splitmix64 ber-seed nanos penuh: XOR `subsec_nanos ^ as_secs` yang lama
-/// didominasi bit detik sehingga idx kecil tak pernah terpilih (lotre
-/// per-restart). Ini bukan sumber keacakan untuk keamanan.
+/// Indeks acak 0..len dari splitmix64 ber-seed waktu nanos. Bukan sumber
+/// keacakan untuk keamanan.
 fn pseudo_random_index(len: usize) -> usize {
     use std::time::{SystemTime, UNIX_EPOCH};
     let nanos = SystemTime::now()
@@ -932,9 +848,8 @@ mod tests {
     use serde_json::json;
     use whatsapp_rust::wacore::proto_helpers::MessageBuilderExt;
 
-    /// Pemicu uji. `quote.participant` SENGAJA berbeda dari `sender` supaya
-    /// test bisa mengunci varian 9/10 memakai `m?.sender`, bukan peserta
-    /// kutipan.
+    /// Pemicu uji. `quote.participant` sengaja berbeda dari `sender` untuk
+    /// memastikan varian 9/10 memakai sender pemicu, bukan peserta kutipan.
     fn target() -> ReplyTarget {
         ReplyTarget {
             quote: Some(QuoteSource {
@@ -954,13 +869,12 @@ mod tests {
         }
     }
 
-    /// Nilai `config.js` produksi tanpa menyentuh disk.
+    /// Config default tanpa menyentuh disk.
     fn config() -> Runtime {
         Runtime::from_config()
     }
 
-    /// `getCachedSrtImage()` palsu: yang diuji pemakaian `srtImage`, bukan
-    /// pemilihan file acak (itu sudah diuji lewat `thumbnail_bytes`).
+    /// Thumbnail srt fixture; pemilihan file acak diuji lewat `thumbnail_bytes`.
     fn srt() -> &'static [u8] {
         b"srt-image"
     }
@@ -968,8 +882,7 @@ mod tests {
     fn input<'a>(text: &'a str, t: &'a ReplyTarget, cfg: &'a Runtime) -> VariantInput<'a> {
         VariantInput {
             text,
-            // `mentions` diisi pemanggil; test memakai `[m.sender]` seperti
-            // default JS (`serialize.js:987`).
+            // Mention diisi pemanggil; test memakai sender target.
             mentions: std::slice::from_ref(&t.sender),
             target: t,
             config: cfg,
@@ -1007,8 +920,8 @@ mod tests {
 
     #[test]
     fn variant_missing_zero_or_invalid_string_selects_basic() {
-        // `0`/`1` tidak punya builder; string non-angka dan pecahan tidak
-        // masuk cabang varian apa pun.
+        // Nilai tidak dikenal, non-angka, pecahan, dan di luar rentang
+        // memakai balasan teks biasa.
         for nilai in [
             json!({}),
             json!({"replyVariant": 0}),
@@ -1030,8 +943,8 @@ mod tests {
 
     #[test]
     fn variant_string_number_selects_same_as_integer() {
-        // Setting bisa tersimpan sebagai string angka; `"9"` harus sama
-        // dengan `9` (varian Order), bukan teks polos.
+        // Setting dapat tersimpan sebagai string angka; `"9"` setara dengan
+        // varian Order.
         assert_eq!(
             variant_from(&json!({ "replyVariant": "9" })),
             ReplyVariant::Order
@@ -1078,7 +991,7 @@ mod tests {
             assert_eq!(dipilih, varian, "angka {angka}");
             assert!(needs_custom_render(dipilih), "varian {angka} butuh builder");
         }
-        // `2.0 === 2` di JS — angka bulat bentuk float tetap varian 2.
+        // Angka float integral tetap dipetakan ke variannya.
         assert_eq!(
             variant_from(&json!({ "replyVariant": 2.0 })),
             ReplyVariant::DocumentContact
@@ -1121,7 +1034,7 @@ mod tests {
         let (t, c) = (target(), config());
         let p = media(ReplyVariant::GifVideo, &input("hai", &t, &c));
         assert_eq!(p.kind, MediaKind::Video);
-        assert!(p.gif_playback, "`gifPlayback: true` wajib ikut");
+        assert!(p.gif_playback, "gifPlayback wajib true");
         assert_eq!(p.caption, "hai");
         assert!(
             matches!(&p.source, MediaSource::Path { path, .. } if path.ends_with("mp4.mp4")),
@@ -1160,7 +1073,7 @@ mod tests {
         assert_eq!(
             ext.preview_type,
             Some(PreviewType::NONE),
-            "`previewType: 0`"
+            "previewType NONE"
         );
         assert_eq!(ext.jpeg_thumbnail.as_deref(), Some(&b"srt-image"[..]));
 
@@ -1182,9 +1095,9 @@ mod tests {
         );
         assert!(
             info.server_message_id.is_some(),
-            "`Math.floor(Math.random()*1e6)`"
+            "serverMessageId acak harus terisi"
         );
-        // `quoted: m` — kutipan pemicu seperti yang dibaca pipeline.
+        // Kutipan pemicu dari pipeline.
         assert_eq!(ci.participant.as_deref(), Some("6281@s.whatsapp.net"));
         assert_eq!(ci.stanza_id.as_deref(), Some("STANZA7"));
         assert!(ci.quoted_message.as_option().is_some());
@@ -1211,7 +1124,6 @@ mod tests {
         assert_eq!(order.order_title.as_deref(), Some("System Notification"));
         assert_eq!(order.seller_jid.as_deref(), Some("0@s.whatsapp.net"));
         assert_eq!(order.token.as_deref(), Some("ARU1+"));
-        // JS menulis string "1000000"; proto `int64`.
         assert_eq!(order.total_amount1000, Some(1_000_000));
         assert_eq!(order.total_currency_code.as_deref(), Some("IDR"));
         assert_eq!(
@@ -1228,14 +1140,14 @@ mod tests {
     fn variant6_document_uses_trigger_quote() {
         let (t, c) = (target(), config());
         let p = media(ReplyVariant::TriggerDocument, &input("hai", &t, &c));
-        // Isi dokumen identik dengan varian 2 (`serialize.js:1114-1136`)...
+        // Isi dokumen identik dengan varian 2...
         assert_eq!(p.kind, MediaKind::Document);
         assert_eq!(p.caption, "hai");
         assert_eq!(p.file_name.as_deref(), Some("Oktz Bot"));
         assert_eq!(p.file_length, Some(99_999_999_999_999));
         assert_eq!(p.source.mimetype(), Some("image/png"));
         assert_eq!(p.jpeg_thumbnail.as_deref(), Some(&b"srt-image"[..]));
-        // ...yang beda hanya kutipannya: pemicu, bukan kontak palsu.
+        // ...yang berbeda hanya kutipannya: pemicu, bukan kontak palsu.
         let quote = p.quote.as_ref().expect("varian 6 mengutip pemicu");
         assert_eq!(quote.stanza_id, "STANZA7");
         assert_eq!(quote.message.conversation.as_deref(), Some("pesan asal"));
@@ -1253,7 +1165,7 @@ mod tests {
             .message
             .as_option()
             .expect("viewOnceMessage.message");
-        // `messageContextInfo: {}` — ADA tapi KOSONG: tanpa deviceListMetadata
+        // `messageContextInfo: {}` ada tetapi kosong: tanpa deviceListMetadata
         // dan tanpa messageSecret seperti kartu native-flow.
         let outer = inner
             .message_context_info
@@ -1283,13 +1195,12 @@ mod tests {
         );
         match &header.media {
             Some(HeaderMedia::LocationMessage(loc)) => {
-                // `Message.LocationMessage` — latitude/name langsung di sana.
+                // LocationMessage membawa latitude/name langsung.
                 assert_eq!(loc.degrees_latitude, Some(0.0));
                 assert_eq!(loc.degrees_longitude, Some(0.0));
                 assert_eq!(loc.name.as_deref(), Some("Oktz Bot"));
                 assert_eq!(loc.address.as_deref(), Some("Bot Wa Multi Device"));
-                // `jpegThumbnail: sharp(thumbnailBuf).resize(300,300).toBuffer()`
-                // (`serialize.js:1152`) — di-resize 300×300.
+                // jpegThumbnail sudah di-resize 300×300.
                 assert_eq!(loc.jpeg_thumbnail.as_deref(), Some(&b"srt-image"[..]));
             }
             lain => panic!("header media varian 7 harus locationMessage, dapat {lain:?}"),
@@ -1316,8 +1227,7 @@ mod tests {
             .as_option()
             .expect("viewOnceMessage.message");
         // Amplop viewOnce interactive wajib punya messageContextInfo +
-        // deviceListMetadata seperti kartu native-flow terbukti (cards.rs);
-        // tanpanya kirim V8 ditolak (error, tidak terkirim).
+        // deviceListMetadata; tanpanya kiriman ditolak.
         let mci = inner
             .message_context_info
             .as_option()
@@ -1352,7 +1262,7 @@ mod tests {
         assert_eq!(
             ci.remote_jid.as_deref(),
             Some("120363@g.us"),
-            "`remoteJid: m.chat`"
+            "remoteJid harus berisi chat pemicu"
         );
         assert_eq!(ci.forwarding_score, Some(999));
         assert_eq!(ci.is_forwarded, Some(true));
@@ -1369,7 +1279,7 @@ mod tests {
         assert_eq!(
             order.message.as_deref(),
             Some("body mentah pemicu"),
-            "`message: m?.body` — teks MENTAH, bukan teks balasan"
+            "message harus memakai body mentah pemicu, bukan teks balasan"
         );
         assert_eq!(order.item_count, Some(999));
         assert_eq!(order.seller_jid.as_deref(), Some("0@s.whatsapp.net"));
@@ -1384,7 +1294,7 @@ mod tests {
         let msg = wire(ReplyVariant::Order, &input("hai", &t, &c));
         assert!(
             msg.view_once_message.as_option().is_none(),
-            "varian 9 relay langsung, tanpa viewOnceMessage"
+            "varian 9 dikirim langsung, tanpa viewOnceMessage"
         );
         let order = msg.order_message.as_option().expect("orderMessage");
         assert_eq!(order.order_id.as_deref(), Some("WXX"));
@@ -1400,17 +1310,17 @@ mod tests {
         assert_eq!(
             ci.participant.as_deref(),
             Some("6289@s.whatsapp.net"),
-            "`participant: m?.sender`, bukan peserta kutipan (6281)"
+            "participant harus sender pemicu, bukan peserta kutipan (6281)"
         );
         assert_eq!(ci.mentioned_jid, vec!["6289@s.whatsapp.net".to_string()]);
         assert_eq!(
             ci.quoted_message.as_option().expect("quotedMessage"),
             &wa::Message::text("pesan asal"),
-            "`quotedMessage: m?.message` — pesan asli apa adanya"
+            "quotedMessage harus pesan pemicu apa adanya"
         );
         assert!(ci.stanza_id.is_none(), "varian 9 tidak menulis stanzaId");
 
-        // Tanpa pemicu: cadangan `{conversation: m?.text || ""}`.
+        // Tanpa pemicu: cadangan conversation berisi teks pemicu.
         let tanpa = ReplyTarget {
             trigger_message: None,
             ..target()
@@ -1484,7 +1394,7 @@ mod tests {
             Some("pesan asal")
         );
 
-        // `m?.sender || "0@s.whatsapp.net"` dan `{conversation: ""}`.
+        // Sender kosong fallback ke 0@s.whatsapp.net dan conversation kosong.
         let kosong = ReplyTarget {
             sender: String::new(),
             trigger_message: None,
@@ -1542,12 +1452,12 @@ mod tests {
         assert_eq!(
             ext.preview_type,
             Some(PreviewType::VIDEO),
-            "`previewType: 1`"
+            "previewType VIDEO"
         );
         assert_eq!(ext.jpeg_thumbnail.as_deref(), Some(&b"srt-image"[..]));
         assert!(
             ext.favicon_mms_metadata.as_option().is_none(),
-            "favicon baru ada SETELAH upload"
+            "favicon baru diisi setelah upload"
         );
         let ci = ext.context_info.as_option().expect("contextInfo");
         assert_eq!(ci.forwarding_score, Some(999));
@@ -1566,11 +1476,11 @@ mod tests {
         );
         assert!(
             info.server_message_id.is_none(),
-            "varian 11 cuma newsletterJid/newsletterName (`serialize.js:1321-1324`)"
+            "varian 11 hanya menulis newsletterJid/newsletterName"
         );
         assert!(
             ci.stanza_id.is_none(),
-            "kutipan kontak palsu varian 11 tidak punya key.id (`serialize.js:1329-1333`)"
+            "kutipan kontak palsu varian 11 tidak punya stanza id"
         );
         assert_eq!(ci.participant.as_deref(), Some("0@s.whatsapp.net"));
         let kontak = ci
@@ -1585,7 +1495,7 @@ mod tests {
         assert!(vcard.contains("FN:Oktz Bot"), "{vcard}");
         assert!(vcard.contains("waid=6289:+6289"), "{vcard}");
 
-        // `m.pushName` kosong → "User" (`m.pushName || "User"`).
+        // push_name kosong menjadi "User".
         let tanpa_nama = ReplyTarget {
             push_name: String::new(),
             ..target()
@@ -1604,15 +1514,14 @@ mod tests {
 
     #[test]
     fn render_variant_nine_still_serves_the_old_order9_caller() {
-        // `main.rs --kind order9` memakai tanda tangan ini; varian 9 juga
-        // jalur yang aktif di deployment.
+        // Helper order9 tetap melayani pemanggil varian 9.
         let t = ReplyTarget::default();
         let r = render_variant_9("hai", &t, Some(b"foto"));
         let order = r.message.order_message.as_option().expect("orderMessage");
         assert_eq!(order.order_id.as_deref(), Some("WXX"));
         assert_eq!(order.message.as_deref(), Some("hai"));
         assert_eq!(order.thumbnail.as_deref(), Some(&b"foto"[..]));
-        assert!(r.extra_nodes.is_empty(), "relayMessage tanpa node biz");
+        assert!(r.extra_nodes.is_empty(), "tanpa node biz");
     }
 
     /// JPEG baseline 1×1 sah — sumber byte gambar nyata untuk uji resize.
@@ -1629,17 +1538,17 @@ mod tests {
 
     #[test]
     fn thumbnail_falls_back_when_nothing_is_on_disk() {
-        // Direktori kerja yang tidak punya assets/ -> `None`, bukan panic.
+        // Root tanpa assets/ menghasilkan None, bukan panic.
         assert_eq!(thumbnail_bytes(Path::new("/tmp/tidak-ada-oktz")), None);
     }
 
     #[test]
     fn thumbnail_bytes_selalu_dari_shuffle_bukan_foto() {
-        // foto.jpeg dan shuffle dua-duanya ada: yang dipakai shuffle.
+        // Saat shuffle dan foto.jpeg sama-sama ada, shuffle yang dipakai.
         let root = root_uji("shuffle-menang");
         assert_eq!(thumbnail_bytes(&root).unwrap(), b"AAA");
 
-        // Shuffle kosong -> foto.jpeg jadi cadangan terakhir.
+        // Shuffle kosong -> foto.jpeg menjadi cadangan.
         std::fs::remove_dir_all(root.join("assets").join("image").join("shuffle")).ok();
         assert_eq!(thumbnail_bytes(&root).unwrap(), b"FFF");
         std::fs::remove_dir_all(&root).ok();

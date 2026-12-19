@@ -40,7 +40,6 @@ pub(crate) const TIDAK_ADA: &str = "❌ Scheduler tidak ditemukan atau sudah akt
 ///
 pub(crate) const SHOLAT_AKTIF: &str = "ℹ️ Sholat Scheduler sudah dalam keadaan aktif";
 
-/// Kunci session untuk menandai scheduler yang aktif.
 fn kunci(nama: &str) -> String {
     crate::common::i18n_tr_fill(
         "plugins.startschedule.k6ac07f072c",
@@ -94,9 +93,8 @@ pub fn startschedule(ctx: Ctx) -> Reply {
         return Reply::text(bantuan());
     }
 
-    // Cabang khusus: `target === 'sholat'`.
     if target == "sholat" {
-        if crate::common::js_truthy(ctx.setting("autoSholat")) {
+        if crate::owner::bernilai(ctx.setting("autoSholat")) {
             return Reply::text(SHOLAT_AKTIF);
         }
         ctx.session_set(&kunci("sholat"), serde_json::json!(true));
@@ -153,7 +151,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_dan_alias_sama_dengan_js() {
+    fn meta_dan_alias_sesuai() {
         let p = oktz_plugin_api::find("startschedule").unwrap();
         assert_eq!(p.meta.name, "startschedule");
         assert_eq!(

@@ -1,31 +1,7 @@
 //! Tambah produk baru ke toko (owner, private).
-//!
-//! `Keterbatasan:` pesan `⏳ _Mengunggah media..._` di versi awal dikirim SEBELUM unggah;
-//! `Reply` hanya satu per handler, jadi pesan itu digabung hilang — unggah berjalan
-//! langsung. Teks peringatan gagal unggah memakai pesan generik "semua host upload gagal"
-//! karena `HttpGet` tidak membawa pesan error versi awal.
-
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
-/// `storeProducts` — array produk.
 const PRODUK: &str = "storeProducts";
-
-/// `parseInt` versi awal — ambil digit awal, `NaN` → None.
-pub(crate) fn js_parse_int(s: &str) -> Option<i64> {
-    let t = s.trim_start();
-    let (negatif, t) = match t.strip_prefix('-') {
-        Some(rest) => (true, rest),
-        None => (false, t.strip_prefix('+').unwrap_or(t)),
-    };
-    let digits: String = t.chars().take_while(|c| c.is_ascii_digit()).collect();
-    if digits.is_empty() {
-        return None;
-    }
-    digits
-        .parse::<i64>()
-        .ok()
-        .map(|n| if negatif { -n } else { n })
-}
 
 /// Kartu pakai saat format salah.
 pub(crate) fn kartu_pakai(prefix: &str) -> String {
@@ -72,7 +48,7 @@ pub fn addproduk(ctx: Ctx) -> Reply {
     }
 
     let name = parts[0].clone();
-    let price = js_parse_int(&parts[1]);
+    let price = parts[1].trim().parse::<i64>().ok();
     let type_str = parts.get(2).map(|s| s.to_lowercase()).unwrap_or_default();
     let stock_str = parts.get(3).cloned().unwrap_or_default();
     let description = parts
@@ -100,7 +76,7 @@ pub fn addproduk(ctx: Ctx) -> Reply {
     let stock = if stock_str.to_lowercase() == "unlimited" {
         -1
     } else {
-        js_parse_int(&stock_str).unwrap_or(999)
+        stock_str.trim().parse::<i64>().ok().unwrap_or(999)
     };
 
     // --- thumbnail: media reply / media langsung ----
@@ -158,9 +134,7 @@ pub fn addproduk(ctx: Ctx) -> Reply {
         "video": video_url,
         "createdAt": ms_ke_iso(crate::common::now_ms()),
     });
-    if new_product["image"].is_null() && image_url.is_none() {
-        // tetap null seperti versi awal `image: null`
-    }
+    if new_product["image"].is_null() && image_url.is_none() {}
     let _ = &mut new_product;
 
     products.push(new_product.clone());
@@ -256,12 +230,10 @@ pub fn addproduk(ctx: Ctx) -> Reply {
         .with_reaction("✅")
 }
 
-/// `n.toLocaleString("id-ID")` — ribuan bertitik.
 fn ribuan(n: i64) -> String {
     crate::tools::kalkulatormbg::thousands_id(n as f64)
 }
 
-/// `new Date().toISOString()` (sama dengan `store/done.rs::ms_ke_iso`).
 fn ms_ke_iso(ms: i64) -> String {
     crate::store::done::ms_ke_iso(ms)
 }
@@ -285,7 +257,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_sama_dengan_js() {
+    fn metadata_matches_expected() {
         let p = oktz_plugin_api::find("addproduk").unwrap();
         assert_eq!(p.meta.name, "addproduk");
         assert_eq!(p.meta.alias, ["addproduct"]);
@@ -304,21 +276,26 @@ mod tests {
         );
         assert_eq!(p.meta.cooldown, 3);
         assert!(p.meta.is_owner);
-        assert!(p.meta.is_private, "isPrivate: true di JS");
+        assert!(p.meta.is_private, "metadata private aktif");
     }
 
     #[test]
-    fn js_parse_int_mengikuti_semantik_js() {
-        assert_eq!(js_parse_int("25000"), Some(25000));
-        assert_eq!(
-            js_parse_int("25.000"),
-            Some(25),
-            "parseInt berhenti di titik"
-        );
-        assert_eq!(js_parse_int("10 pcs"), Some(10));
-        assert_eq!(js_parse_int("abc"), None);
-        assert_eq!(js_parse_int(""), None);
-        assert_eq!(js_parse_int("-5"), Some(-5));
+    fn malformed_price_and_stock_are_rejected() {
+        for price in ["25.000", "10 pcs", "25000abc", "abc", ""] {
+            let t = addproduk(ctx_of(&format!("Spotify|{price}")))
+                .text_body()
+                .unwrap()
+                .to_string();
+            assert!(
+                t.starts_with("❌ *Harga tidak valid.*"),
+                "harga {price:?}: {t}"
+            );
+        }
+        let t = addproduk(ctx_of("Spotify|25000|digital|10 pcs"))
+            .text_body()
+            .unwrap()
+            .to_string();
+        assert!(t.contains("Stok: *999*"), "{t}");
     }
 
     #[test]
@@ -444,7 +421,6 @@ mod tests {
     #[test]
     fn thumbnail_gagal_unggah_saat_http_mati_dan_media_direply() {
         let mut c = ctx_of("Spotify|25000|digital|10|desc");
-        // media langsung tanpa http (Ctx::default() → NoHttp).
         c.media = Some(oktz_plugin_api::registry::IncomingMedia {
             kind: oktz_plugin_api::registry::IncomingKind::Image,
             mimetype: Some("image/jpeg".into()),

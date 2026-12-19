@@ -55,10 +55,9 @@ pub(crate) fn find_item(key: &str) -> Option<&'static (&'static str, i64, u8, &'
     ITEMS.iter().find(|i| i.0 == key)
 }
 
-/// `Math.max(1, parseInt(args[2]) || 1)`.
+/// Jumlah item minimal satu.
 pub(crate) fn amount_of(raw: Option<&String>) -> i64 {
-    crate::common::parse_int(raw.map(String::as_str).unwrap_or(""))
-        .filter(|n| *n != 0)
+    raw.and_then(|s| s.trim().parse::<i64>().ok())
         .unwrap_or(1)
         .max(1)
 }
@@ -162,7 +161,6 @@ pub fn shop(ctx: Ctx) -> Reply {
         ));
     }
     let total = price * amount;
-    // Tidak ada `delete` di versi awal untuk jalur jual, jadi sisa 0 tetap ditulis.
     inv.insert(key.clone(), serde_json::json!(stock - amount));
     Reply::text(ctx.tr_fill(
         "plugins.shop.ke46125c38c",
@@ -218,7 +216,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("shop").unwrap();
         assert_eq!(p.meta.name, "shop");
         assert_eq!(p.meta.alias, ["beli", "jual", "toko", "store", "sell"]);
@@ -305,7 +303,6 @@ mod tests {
 
     #[test]
     fn selling_the_whole_stack_writes_zero_instead_of_deleting_the_key() {
-        // Tidak seperti, tidak pernah `delete`.
         let r = run(
             &["sell", "trash", "3"],
             serde_json::json!({"inventory": {"trash": 3}}),

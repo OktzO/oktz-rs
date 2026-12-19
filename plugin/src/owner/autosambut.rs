@@ -1,30 +1,26 @@
 //! `groups[chat].autoSambut`
 //!
-//! `Keterbatasan:` flag `--global` tidak bisa diport: cabangnya menulis ke SETIAP grup
-//! hasil `sock.groupFetchAllParticipating()`, sedangkan `Ctx` tidak punya daftar grup dan
-//! satu `Mutation::SetGroup` hanya bisa satu JID. Perintah yang membawa `--global` di sini
-//! berlaku untuk grup ini saja. Tambahkan `all_group_jids: Vec<String>` ke `Ctx` kalau
-//! router mau keduanya.
+//! Flag `--global` saat ini berlaku untuk grup ini saja karena `Ctx` tidak
+//! menyediakan daftar seluruh grup.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::Value;
 
-use crate::common::{js_truthy, js_truthy_value, parse_int, string_list};
+use crate::common::string_list;
+use crate::owner::{bernilai, bernilai_ref};
 
 const DEFAULT_PESAN: &str = "Halo {user}! Selamat datang kembali 🙇‍♂️";
 const DEFAULT_DELAY_MS: i64 = 2 * 60 * 60 * 1000;
 
-/// `groupData.autoSambut` setelah blockade di versi awal di-normalisasi: object default
-/// kalau belum ada, `pesan` lama dimigrasi ke `pesanList`, dan `pesanList`
-/// dijamin tidak kosong.
+/// Data `autoSambut` yang sudah dinormalisasi: objek default dibuat bila belum ada,
+/// key `pesan` lama dimigrasi ke `pesanList`, dan daftar pesan dijamin tidak kosong.
 struct Auto {
     enabled: bool,
     delay_ms: i64,
     pesan: Vec<String>,
 }
 
-/// `parseTime` — `^([\d.]+)([a-zA-Z]+)$`, satuan
-/// huruf pertama saja (`minutes` tidak ada, `menit` juga ditolak).
+/// Parse durasi angka + satu satuan (`s`/`m`/`h`/`d`/`w`/`y`).
 pub(crate) fn parse_time(raw: &str) -> Option<i64> {
     let split = raw
         .char_indices()
@@ -33,28 +29,21 @@ pub(crate) fn parse_time(raw: &str) -> Option<i64> {
     if num.is_empty() || !unit.chars().all(|c| c.is_ascii_alphabetic()) {
         return None;
     }
-    // `parseFloat` berhenti di titik kedua: "1.2.3" -> 1.2.
-    let value = match num.split_once('.') {
-        Some((whole, frac)) => {
-            let frac: String = frac.chars().take_while(char::is_ascii_digit).collect();
-            format!("{whole}.{frac}").parse::<f64>().ok()
-        }
-        None => num.parse::<f64>().ok(),
-    }?;
-    let ms = match unit.to_lowercase().chars().next()? {
-        's' => value * 1000.0,
-        'm' => value * 60.0 * 1000.0,
-        'h' => value * 60.0 * 60.0 * 1000.0,
-        'd' => value * 24.0 * 60.0 * 60.0 * 1000.0,
-        'w' => value * 7.0 * 24.0 * 60.0 * 60.0 * 1000.0,
-        'y' => value * 365.0 * 24.0 * 60.0 * 60.0 * 1000.0,
+    let value = num.parse::<f64>().ok().filter(|v| v.is_finite())?;
+    let unit = unit.to_lowercase();
+    let ms = match unit.as_str() {
+        "s" => value * 1000.0,
+        "m" => value * 60.0 * 1000.0,
+        "h" => value * 60.0 * 60.0 * 1000.0,
+        "d" => value * 24.0 * 60.0 * 60.0 * 1000.0,
+        "w" => value * 7.0 * 24.0 * 60.0 * 60.0 * 1000.0,
+        "y" => value * 365.0 * 24.0 * 60.0 * 60.0 * 1000.0,
         _ => return None,
     };
     Some(ms as i64)
 }
 
-/// `formatTime` — cabang terakhir tetap "hari", bukan
-/// minggu: dua jalur `return` di versi awal sama-sama begitu.
+/// Format durasi ke satuan terbesar yang sesuai; di atas sehari tetap memakai hari.
 pub(crate) fn format_time(ms: i64) -> String {
     let ms = ms as f64;
     if ms < 60_000.0 {
@@ -80,13 +69,12 @@ pub(crate) fn format_time(ms: i64) -> String {
     }
 }
 
-/// Normalisasi `autoSambasut`. Nilai balik kedua adalah payload yang harus
-/// ditulis sebagai efek samping pemuatan (seed default atau migrasi `pesan`),
-/// persis dua `db.setGroup` di awal handler versi awal.
+/// Normalisasi data `autoSambut`; nilai balik kedua adalah payload yang perlu
+/// ditulis sebagai efek samping pemuatan (seed default atau migrasi `pesan`).
 fn load(ctx: &Ctx) -> (Auto, Option<Value>) {
     let mut write: Option<Value> = None;
     let mut root = match ctx.group_field("autoSambut") {
-        Some(v) if js_truthy_value(v) => v.clone(),
+        Some(v) if bernilai_ref(v) => v.clone(),
         _ => {
             let seed = serde_json::json!({
                 "enabled": false,
@@ -99,11 +87,11 @@ fn load(ctx: &Ctx) -> (Auto, Option<Value>) {
         }
     };
 
-    // `pesan` (versi lama) -> `pesanList`, lalu key `pesan` dihapus.
+    // Migrasi key lama `pesan` ke `pesanList`.
     if let Some(pesan) = root.get("pesan").cloned()
         && let Some(obj) = root.as_object_mut()
     {
-        if !obj.get("pesanList").is_some_and(|v| js_truthy(Some(v))) {
+        if !obj.get("pesanList").is_some_and(|v| bernilai(Some(v))) {
             obj.insert("pesanList".into(), Value::Array(vec![pesan]));
         }
         obj.remove("pesan");
@@ -116,9 +104,9 @@ fn load(ctx: &Ctx) -> (Auto, Option<Value>) {
         _ => vec![DEFAULT_PESAN.to_string()],
     };
 
-    let enabled = js_truthy(root.get("enabled"));
+    let enabled = bernilai(root.get("enabled"));
     let delay_ms = match root.get("delayMs") {
-        Some(v) if js_truthy(Some(v)) => v.as_i64().unwrap_or(DEFAULT_DELAY_MS),
+        Some(v) if bernilai(Some(v)) => v.as_i64().unwrap_or(DEFAULT_DELAY_MS),
         _ => DEFAULT_DELAY_MS,
     };
 
@@ -132,8 +120,7 @@ fn load(ctx: &Ctx) -> (Auto, Option<Value>) {
     )
 }
 
-/// Bentuk yang ditulis setiap kali status berubah: objek utuh
-/// `lastChats` kosong, sama seperti `db.setGroup` di versi awal.
+/// Bentuk data yang ditulis setiap kali status berubah.
 fn write_payload(auto: &Auto) -> Value {
     serde_json::json!({
         "enabled": auto.enabled,
@@ -188,8 +175,7 @@ fn usage(ctx: &Ctx, auto: &Auto) -> String {
 pub fn autosambut(ctx: Ctx) -> Reply {
     let action = ctx.args.first().map(|a| a.to_lowercase());
     let (mut auto, seed) = load(&ctx);
-    // versi awal menulis seed/migrasi dulu, apa pun aksi-nya; branch tanpa aksi
-    // perubahan apa pun hanya bawa efek pemuatan itu.
+    // Seed/migrasi tetap ditulis walau aksi tidak mengubah status.
     let mut writes: Vec<Mutation> = seed
         .map(|v| Mutation::SetGroup {
             jid: ctx.chat.clone(),
@@ -279,7 +265,7 @@ pub fn autosambut(ctx: Ctx) -> Reply {
             let Some(index) = ctx
                 .args
                 .get(1)
-                .and_then(|a| parse_int(a))
+                .and_then(|a| a.trim().parse::<i64>().ok())
                 .filter(|i| *i >= 1 && *i as usize <= auto.pesan.len())
             else {
                 return Reply::text(ctx.tr_fill(
@@ -359,8 +345,7 @@ mod tests {
             .collect()
     }
 
-    /// Tulisan terakhir = keadaan akhir (tulis sebelumnya sudah tercakup
-    /// dalamnya, persis seperti `db.setGroup` berurutan di versi awal).
+    /// Tulisan terakhir = keadaan akhir.
     fn final_write(r: &Reply) -> Value {
         writes(r).pop().expect("harus ada tulis")
     }
@@ -370,7 +355,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("autosambut").unwrap();
         assert_eq!(p.meta.name, "autosambut");
         assert_eq!(p.meta.alias, ["sambutowner"]);
@@ -399,7 +384,7 @@ mod tests {
     fn a_group_without_auto_sambut_is_seeded_then_toggled() {
         let __balasan = run(serde_json::json!({}), &["on"]);
         let w = writes(&__balasan);
-        assert_eq!(w.len(), 2, "seed lalu aksi, seperti dua setGroup di JS");
+        assert_eq!(w.len(), 2, "seed lalu aksi");
         assert_eq!(w[0]["delayMs"], serde_json::json!(DEFAULT_DELAY_MS));
         assert_eq!(w[0]["pesanList"], serde_json::json!([DEFAULT_PESAN]));
         assert_eq!(w[1]["enabled"], serde_json::json!(true));
@@ -514,7 +499,7 @@ mod tests {
     }
 
     #[test]
-    fn format_time_follows_the_js_unit_bands() {
+    fn format_time_uses_expected_unit_bands() {
         assert_eq!(format_time(30_000), "30 detik");
         assert_eq!(format_time(90_000), "1.5 menit");
         assert_eq!(format_time(7_200_000), "2 jam");
@@ -527,7 +512,7 @@ mod tests {
     }
 
     #[test]
-    fn parse_time_matches_the_js_regex_and_unit_prefix() {
+    fn parse_time_accepts_number_and_unit_suffix() {
         assert_eq!(parse_time("1.5h"), Some(5_400_000));
         assert_eq!(
             parse_time("30M"),
@@ -537,6 +522,8 @@ mod tests {
         assert_eq!(parse_time("menit"), None, "huruf sebelum angka bukan unit");
         assert_eq!(parse_time("2 jam"), None, "spasi tidak diizinkan");
         assert_eq!(parse_time("2x"), None, "satuan tak dikenal");
+        assert_eq!(parse_time("2menit"), None, "satuan harus satu huruf");
+        assert_eq!(parse_time("1.2.3s"), None, "angka berlebih ditolak");
         assert_eq!(parse_time("h2"), None);
     }
 
@@ -643,8 +630,7 @@ mod tests {
 
     #[test]
     fn an_empty_or_missing_pesan_list_falls_back_to_the_default_greeting() {
-        // Fallback versi awal hanya mengubah objek di memori — tidak ada `setGroup`,
-        // jadi balasan tampilannya benar sementara store tidak tersentuh.
+        // Fallback hanya mengubah objek di memori; store tidak ditulis.
         for g in [
             serde_json::json!({}),
             serde_json::json!({"autoSambut": {"delayMs": 1}}),
@@ -675,7 +661,7 @@ mod tests {
         let g = serde_json::json!({"autoSambut": {"delayMs": 1, "pesanList": []}});
         let r = run(g.clone(), &["list"]);
         assert!(text_of(&r).contains("*1.* Halo {user}!"), "{}", text_of(&r));
-        assert!(writes(&r).is_empty(), "fallback JS tidak menulis apa pun");
+        assert!(writes(&r).is_empty(), "fallback tidak menulis apa pun");
     }
 
     #[test]

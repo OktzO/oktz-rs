@@ -57,7 +57,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("wwsee").unwrap();
         assert_eq!(p.meta.name, "wwsee");
         assert_eq!(p.meta.alias, ["seer", "vision", "wse"]);
@@ -116,8 +116,6 @@ mod tests {
 
     #[test]
     fn an_unknown_target_role_falls_back_to_the_error_template() {
-        // versi awal melempar `TypeError` di `ROLES[targetPlayer.role].emoji`,
-        // `try/catch` membalas template error — bukan role.
         let r = run("2", Some(game("wizard")));
         let t = text_of(&r);
         assert!(t.starts_with("☢ Ehhh~ command "), "{t}");

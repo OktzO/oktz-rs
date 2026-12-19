@@ -1,6 +1,6 @@
 //! Stalk profil Free Fire via `api.nexray.eu.cc`.
 //!
-//! `Keterbatasan:` versi awal bereaksi `🕕` sebelum request, lalu `✅`/`❌` di akhir.
+//! `Keterbatasan:` plugin ini bereaksi `🕕` sebelum request, lalu `✅`/`❌` di akhir.
 //! `Reply::Reaction` hanya membawa satu emoji, jadi reaksi akhir (yang masih terlihat
 //! setelah request selesai) yang dipasang. Gambar banner dikirim tanpa `quoted` karena
 //! `Reply::Image` tidak punya bidang quoted.
@@ -34,27 +34,25 @@ fn sistem_error() -> String {
         .to_string()
 }
 
-/// `String(v)` untuk nilai JSON yang masuk ke template literal.
-fn js_str(v: &Value) -> String {
+fn teks_json(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
-        Value::Null => "null".to_string(),
+        Value::Null => String::new(),
         Value::Bool(b) => b.to_string(),
         Value::Number(_) => v.to_string(),
-        _ => "[object Object]".to_string(),
+        other => other.to_string(),
     }
 }
 
-/// `${v || "-"}` — nilai falsy versi awal (`null`, `0`, `""`, `false`) jadi `-`.
 fn dash(v: &Value) -> String {
-    if crate::common::js_truthy_value(v) {
-        js_str(v)
+    if crate::stalker::bernilai_ref(v) {
+        teks_json(v)
     } else {
         "-".to_string()
     }
 }
 
-/// `r.language ? r.language.replace("Language_", ""): "-"`.
+/// Ambil nama bahasa dengan menghapus prefix `Language_`; kosong menjadi `-`.
 fn lang(v: Option<&Value>) -> String {
     match v {
         Some(Value::String(s)) if !s.is_empty() => s.replace("Language_", ""),
@@ -62,7 +60,7 @@ fn lang(v: Option<&Value>) -> String {
     }
 }
 
-/// `r.mode_prefer ? r.mode_prefer.replace("ModePrefer_", ""): "-"`.
+/// Ambil mode preferensi tanpa prefix `ModePrefer_`; kosong menjadi `-`.
 fn mode_prefer(v: Option<&Value>) -> String {
     match v {
         Some(Value::String(s)) if !s.is_empty() => s.replace("ModePrefer_", ""),
@@ -70,7 +68,6 @@ fn mode_prefer(v: Option<&Value>) -> String {
     }
 }
 
-/// `r.guild_name && r.guild_name !== "None" ? r.guild_name: "Tidak ada guild"`.
 fn guild_name(v: Option<&Value>) -> String {
     match v {
         Some(Value::String(s)) if s != "None" => s.clone(),
@@ -112,8 +109,8 @@ pub fn ffstalk(ctx: Ctx) -> Reply {
     };
     let data = res.json().unwrap_or(Value::Null);
 
-    if !crate::common::js_truthy(data.get("status"))
-        || !crate::common::js_truthy(data.get("result"))
+    if !crate::stalker::bernilai(data.get("status"))
+        || !crate::stalker::bernilai(data.get("result"))
     {
         return Reply::text(gagal(&uid)).with_reaction("❌");
     }
@@ -122,7 +119,7 @@ pub fn ffstalk(ctx: Ctx) -> Reply {
     let mut caption = "🔥 *FREE FIRE STALK - PROFILE INFO* 🔥\n\n".to_string();
     caption.push_str(&format!(
         "Halo! Ini dia hasil pencarian profil untuk UID *{}*:\n\n",
-        js_str(&r["uid"])
+        teks_json(&r["uid"])
     ));
     caption.push_str("👤 *INFO DASAR*\n");
     caption.push_str(&format!("  - Nama: *{}*\n", dash(&r["name"])));
@@ -296,7 +293,7 @@ mod tests {
     }
 
     #[test]
-    fn status_falsy_atau_result_kosong_menghasilkan_gagal() {
+    fn status_kosong_atau_result_kosong_menghasilkan_gagal() {
         for body in [
             serde_json::json!({ "status": false }),
             serde_json::json!({ "status": true }),

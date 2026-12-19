@@ -1,17 +1,13 @@
 //! Daftarkan sticker sebagai shortcut command.
 //!
-//! `Keterbatasan:` dua hal tidak ikut.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
-/// `database/stickerCommands.json` → `setting("stickerCommands")`.
 pub(crate) const STORE: &str = "stickerCommands";
 
 pub(crate) const NO_QUOTE: &str = "⚠️ *Reply sticker* yang ingin dijadikan command!";
 pub(crate) const NOT_STICKER: &str = "⚠️ Pesan yang di-reply bukan *sticker*!";
 
-/// `commandName.toLowerCase().replace(/^\./, '')` — satu titik di depan saja.
-/// Cabang versi awal yang memakainya sudah mati (lihat `Keterbatasan:` modul), jadi hanya
 /// tes yang memakai helper ini.
 #[cfg(test)]
 pub(crate) fn clean_cmd(raw: &str) -> String {
@@ -20,7 +16,6 @@ pub(crate) fn clean_cmd(raw: &str) -> String {
 }
 
 /// Nama command yang terdaftar, sesuai urutan key di store — persis urutan
-/// iterasi `Object.entries(stickerCommands)` di versi awal.
 pub(crate) fn registered(ctx: &Ctx) -> Vec<String> {
     ctx.setting_entries(STORE)
         .map(|(_, v)| {
@@ -80,9 +75,6 @@ pub fn addcmdsticker(ctx: Ctx) -> Reply {
         return Reply::text(NOT_STICKER);
     }
 
-    // `getQuotedStickerHash` tidak bisa dihitung (lihat `Keterbatasan:` modul).
-    // Karena pemeriksaan itu mendahului `getPlugin(cleanCmd)` di versi awal, semua
-    // cabang setelahnya mati — plugin diam, bukan melapor sukses tanpa kunci
     // yang benar-benar ditulis.
     Reply::None
 }
@@ -136,7 +128,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("addcmdsticker").unwrap();
         assert_eq!(p.meta.name, "addcmdsticker");
         assert_eq!(p.meta.alias, ["addstickercmd", "setsticker", "stickeradd"]);
@@ -149,7 +141,6 @@ mod tests {
         assert_eq!(p.meta.example, ".addcmdsticker menu");
         assert_eq!(p.meta.cooldown, 10);
         assert_eq!(p.meta.energi, 0);
-        // versi awal: isGroup false DAN isPrivate false — command yang tidak jalan
         // mode mana pun.
         assert!(!p.meta.is_group);
         assert!(!p.meta.is_private);

@@ -45,7 +45,7 @@ mod tests {
     const ME: &str = "628111@s.whatsapp.net";
 
     #[test]
-    fn meta_dan_alias_sama_dengan_js() {
+    fn meta_dan_alias_sesuai() {
         let p = oktz_plugin_api::find("ganti-winner.jpg").unwrap();
         assert_eq!(p.meta.name, "ganti-winner.jpg");
         assert_eq!(p.meta.alias, ["gantiwinner", "setwinner"]);

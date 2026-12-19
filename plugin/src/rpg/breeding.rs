@@ -1,10 +1,4 @@
 //! Kawin silang peliharaan dua pemain.
-//!
-//! `Keterbatasan:` `db.getUser(mentioned)` hanya terbaca lewat roster grup (`other_user`),
-//! dan `isGroup: true` di versi awal — jadi di private chat plugin ini selalu menjawab
-//! "nggak punya peliharaan" karena pasangan tidak ada di store yang bisa dibaca.
-//! `PET_NAMES[type]` juga bisa `undefined` untuk tipe tak dikenal; `?.split(" ")[1] ||
-//! "Baby"` menutupnya di `nama` bayi.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::Value;
@@ -46,7 +40,6 @@ fn pet_name(tipe: &str) -> Option<&'static str> {
     PET_NAMES.iter().find(|(k, _)| *k == tipe).map(|(_, v)| *v)
 }
 
-/// `[myPet.type, partnerPet.type].sort().join("+")`.
 fn breed_key(mine: &str, theirs: &str) -> String {
     let mut pair = [mine, theirs];
     pair.sort_unstable();
@@ -68,7 +61,6 @@ fn offspring(key: &str) -> &'static str {
     results[crate::common::random_index(results.len())]
 }
 
-/// `PET_NAMES[type]?.split(" ")[1] || "Baby"` — buang emote, sisakan nama.
 fn baby_name(tipe: &str) -> String {
     pet_name(tipe)
         .and_then(|n| n.split(' ').nth(1))
@@ -107,7 +99,7 @@ pub fn breeding(ctx: Ctx) -> Reply {
         );
     }
 
-    let Some(my_pet) = rpg.get("pet").filter(|p| crate::common::js_truthy(Some(p))) else {
+    let Some(my_pet) = rpg.get("pet").filter(|p| p.is_object()) else {
         return Reply::text(ctx.tr_fill(
             "plugins.breeding.k8369264808",
             &[("p0", &ctx.prefix.to_string())],
@@ -117,7 +109,7 @@ pub fn breeding(ctx: Ctx) -> Reply {
     let partner_pet = other_user(&ctx, &target)
         .and_then(|u| u.get("rpg"))
         .and_then(|r| r.get("pet"))
-        .filter(|p| crate::common::js_truthy(Some(p)));
+        .filter(|p| p.is_object());
 
     let Some(partner_pet) = partner_pet else {
         return Reply::text(
@@ -159,7 +151,6 @@ pub fn breeding(ctx: Ctx) -> Reply {
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_string();
-    // `PET_NAMES[type]` — `undefined` kalau tipenya tak dikenal.
     let my_label = pet_name(&my_type).unwrap_or("-").to_string();
     let partner_label = pet_name(&partner_type).unwrap_or("-").to_string();
     let baby = offspring(&breed_key(&my_type, &partner_type));
@@ -200,7 +191,6 @@ pub fn breeding(ctx: Ctx) -> Reply {
         ],
     ));
 
-    // Pesan sebelum jeda `setTimeout(4000)`.
     let pembicaraan = ctx.tr_fill(
         "plugins.breeding.kb6b5abfeed",
         &[
@@ -278,7 +268,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("breeding").unwrap();
         assert_eq!(p.meta.name, "breeding");
         assert_eq!(p.meta.alias, ["breed", "kawin", "petbreed"]);
@@ -320,7 +310,6 @@ mod tests {
 
     #[test]
     fn the_caller_must_own_a_pet_first() {
-        // `{}` truthy di versi awal — pet tanpa `level` tetap "punya pet".
         let pet = serde_json::json!(null);
         let r = run(ctx_for(
             &["628222@s.whatsapp.net"],
@@ -354,8 +343,6 @@ mod tests {
         }
     }
 
-    /// `if (!user.rpg.pet)` — `{}` di versi awal itu TRUTHY, jadi pet tanpa `level`
-    /// tetap dianggap ada (dan `level || 1` jadi 1).
     #[test]
     fn both_pets_must_reach_level_five() {
         for (mine, theirs) in [(4, 9), (9, 4), (1, 1)] {
@@ -460,7 +447,7 @@ mod tests {
     }
 
     #[test]
-    fn the_tables_keep_every_js_row() {
+    fn tables_contain_all_entries() {
         assert_eq!(BREEDING_RESULTS.len(), 9);
         assert_eq!(PET_NAMES.len(), 10);
         assert_eq!(pet_name("thunderbunny"), Some("⚡ Thunder Bunny"));
@@ -469,10 +456,8 @@ mod tests {
         assert_eq!(baby_name("naga"), "Baby");
     }
 
-    /// dan `:136` — pesan sebelum jeda dan biaya persalinan
-    /// persis sama dengan versi awal (`toLocaleString()` tanpa locale memakai koma).
     #[test]
-    fn output_sama_dengan_js() {
+    fn output_matches_expected() {
         let r = run(ctx_for(
             &["628222@s.whatsapp.net"],
             Some(ready("dog", 9)),

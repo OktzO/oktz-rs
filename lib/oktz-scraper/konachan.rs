@@ -1,39 +1,32 @@
-//! `src/scraper/konachan.js` — cari post di `konachan.net` lewat halaman HTML.
+//! Scraper post `konachan.net` dari halaman HTML daftar post.
 //!
-//! Cheerio tidak tersedia di crate ini, jadi potongan HTML dibedah dengan
-//! pengurai tulisan tangan di bawah; preseden `reddit.rs`. Batasnya jujur: tag
-//! yang punya `>` di dalam nilai atribut (mis. `<a title="a>b">`) tidak
-//! diparse persis seperti parse5.
+//! HTML dipindai dengan pengurai tag sederhana; tag yang memiliki `>` di dalam
+//! nilai atribut tidak dipindai sempurna, cukup untuk halaman target.
 //!
-//! Semantik yang disalin dari JS:
-//! - `$(el).attr('id')?.replace('p','')` — mengganti kemunculan PERTAMA huruf
-//!   `p` di mana saja, bukan hanya di depan; hasil kosong lalu `|| null`.
-//! - `find('.thumb img')` — img di dalam elemen berekelas `thumb`, bukan img
-//!   pertama di `li` (yang itu buat `preview`).
-//! - `titleAttr.includes('Tags:')` memilih sumber tag: substring setelah
-//!   `Tags:`, dipotong sebelum `User:`, di-`trim`; kalau kosong, tag tetap
-//!   array kosong. Selain itu tag diambil dari `alt` dengan `split(/\s+/)`, jadi
-//!   `alt` kosong memberi `[""]`, bukan `[]`.
-//! - `previewUrl.startsWith('http') ? url : "https:" + url` — thumbnail
-//!   konachan ditulis relatif protokol (`//…`).
-//! - `parseInt(id)` yang `NaN` menjadi `null` di `JSON.stringify`.
-//! - Seluruh badan dalam `try`; error apa pun → `{ error: true, message }`,
-//!   yang bertipe OBJEK, bukan array posts.
+//! Semantik keluaran:
+//! - ID diambil dari atribut `id` elemen `<li>`, menghapus huruf `p` pertama;
+//!   ID kosong membuat post dilewati. ID yang bukan angka menjadi `null`.
+//! - Thumbnail dicari dari `img` di dalam elemen berekelas `thumb`; `preview`
+//!   memakai `img` pertama di `li`.
+//! - Tag diambil dari atribut `title` (`Tags:` dipotong sebelum `User:`) atau
+//!   fallback atribut `alt`; dipisah spasi.
+//! - `preview` yang belum diawali `http` diberi awalan `https:`.
+//! - Kegagalan HTTP/tranport dikembalikan sebagai objek
+//!   `{ error: true, message }`, sedangkan sukses berupa array post.
 
 use std::sync::LazyLock;
 
 use oktz_plugin_api::{HttpCall, HttpError, HttpGet};
-use regex::Regex;
 use serde_json::{Map, Value, json};
 
-use crate::common::{decode_entitas, encode_uri_component, parse_int_js};
+use crate::common::{decode_entitas, encode_uri_component};
 
 const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 
-/// `searchKonachan(tags)` (`konachan.js:4-51`).
+/// Cari post Konachan berdasarkan tag.
 ///
-/// Balikannya `Value`: array `posts` pada sukses, objek
-/// `{ error: true, message }` pada kegagalan — bentuk yang dikembalikan JS.
+/// Hasil sukses berupa array `posts`; kegagalan berupa objek
+/// `{ error: true, message }`.
 pub fn search_konachan(http: &dyn HttpGet, tags: &str) -> Result<Value, HttpError> {
     match alur(http, tags) {
         Ok(v) => Ok(v),
@@ -49,7 +42,6 @@ fn alur(http: &dyn HttpGet, tags: &str) -> Result<Value, HttpError> {
     let res = http.call(&HttpCall::get(url).header("User-Agent", UA))?;
     let html = res.text();
 
-    // `$('#post-list-posts li')`.
     let container = semua_elemen(&html, 0, html.len(), &|_, isi| {
         atribut(isi, "id").as_deref() == Some("post-list-posts")
     });
@@ -65,7 +57,7 @@ fn alur(http: &dyn HttpGet, tags: &str) -> Result<Value, HttpError> {
         let thumb = pertama_elemen(&html, e.isi_awal, e.isi_akhir, &|_, isi| {
             punya_kelas(isi, "thumb")
         });
-        // `find('.thumb img')` — img DI DALAM elemen berekelas `thumb`.
+        // `img` di dalam elemen berekelas `thumb`.
         let thumb_img = thumb.as_ref().and_then(|t| {
             pertama_elemen(&html, t.isi_awal, t.isi_akhir, &|nama, _| {
                 nama.eq_ignore_ascii_case("img")
@@ -79,28 +71,24 @@ fn alur(http: &dyn HttpGet, tags: &str) -> Result<Value, HttpError> {
         let alt = img.as_ref().and_then(|i| atribut(&i.isi_tag, "alt"));
 
         let clean_tags = if title_attr.contains("Tags:") {
-            // `split('Tags:')[1]?.split('User:')[0]?.trim()`; bagian `[1]`
-            // selalu ada karena cabang ini hanya masuk kalau ada `Tags:`.
             let setelah_tags = title_attr.split_once("Tags:").map_or("", |(_, s)| s);
             let raw = setelah_tags
                 .split_once("User:")
-                .map_or(setelah_tags, |(s, _)| s);
-            let raw = trim_js(raw);
+                .map_or(setelah_tags, |(s, _)| s)
+                .trim();
             if raw.is_empty() {
                 Vec::new()
             } else {
-                split_spasi(raw)
+                raw.split_whitespace().map(str::to_string).collect()
             }
         } else {
-            // `attr('alt')?.trim().split(/\s+/) || []` — `alt` yang hilang
-            // jadi array kosong, `alt` yang kosong jadi `[""]`.
             match alt {
-                Some(a) => split_spasi(trim_js(&a)),
+                Some(a) => a.split_whitespace().map(str::to_string).collect(),
                 None => Vec::new(),
             }
         };
 
-        // `attr('id')?.replace('p','')` — kemunculan pertama `p`, lalu `|| null`.
+        // Ambil ID elemen, buang huruf `p` pertama; ID kosong membuat post dilewati.
         let id = elemen_id(&e.isi_tag)
             .map(|v| v.replacen('p', "", 1))
             .filter(|s| !s.is_empty());
@@ -125,10 +113,12 @@ fn alur(http: &dyn HttpGet, tags: &str) -> Result<Value, HttpError> {
         let details_page = source_url.map(|s| format!("https://konachan.net{s}"));
 
         let mut o = Map::new();
-        // `parseInt(id)` yang `NaN` diserialisasi `null`.
         o.insert(
             "id".to_string(),
-            parse_int_js(&Value::String(id)).map_or(Value::Null, angka_js),
+            id.trim()
+                .parse::<i64>()
+                .map(Value::from)
+                .unwrap_or(Value::Null),
         );
         o.insert("tags".to_string(), json!(clean_tags));
         o.insert(
@@ -144,45 +134,7 @@ fn alur(http: &dyn HttpGet, tags: &str) -> Result<Value, HttpError> {
     Ok(Value::Array(posts))
 }
 
-/// Hasil `parseInt` sebagai JSON.
-///
-/// `parseInt` di JS selalu mengembalikan bilangan bulat, jadi `4123456` harus
-/// ditulis `4123456`, bukan `4123456.0`. `serde_json` menyimpan `f64` sebagai
-/// float dan mencetaknya dengan titik desimal, jadi nilainya harus dicasting ke
-/// `i64` dulu.
-fn angka_js(n: f64) -> Value {
-    if n.is_finite() && n.fract() == 0.0 && n.abs() < 9.007_199_254_740_992e15 {
-        Value::from(n as i64)
-    } else {
-        Value::from(n)
-    }
-}
-
-/// `split(/\s+/)` — TANPA membuang bagian kosong: `"".split(/\s+/)` di JS
-/// menghasilkan `[""]`, dan `"  a".split(/\s+/)` menghasilkan `["", "a"]`.
-fn split_spasi(s: &str) -> Vec<String> {
-    static P: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+").expect("pola spasi"));
-    P.split(s).map(str::to_string).collect()
-}
-
-/// `String#trim` JS (termasuk NBSP dan spasi Unicode lain).
-fn trim_js(s: &str) -> &str {
-    s.trim_matches(|c: char| {
-        matches!(
-            c,
-            '\t' | '\n' | '\u{0B}' | '\u{0C}' | '\r' | ' ' | '\u{00A0}' | '\u{1680}' | '\u{2000}'
-                ..='\u{200A}'
-                    | '\u{2028}'
-                    | '\u{2029}'
-                    | '\u{202F}'
-                    | '\u{205F}'
-                    | '\u{3000}'
-                    | '\u{FEFF}'
-        )
-    })
-}
-
-// ── bedah HTML kecil (pengganti cheerio) ────────────────────────────────────
+// ── pemindaian HTML kecil ────────────────────────────────────────────────────
 
 struct Elemen {
     /// Indeks setelah `>` pembuka.
@@ -254,7 +206,7 @@ fn buat_elemen(html: &str, awal: usize, isi_awal: usize, nama: &str, isi_tag: St
     }
 }
 
-/// Nilai atribut dari teks tag, entitas HTML didekode seperti cheerio.
+/// Nilai atribut dari teks tag, entitas HTML didekode.
 fn atribut(tag: &str, nama: &str) -> Option<String> {
     static CACHE: LazyLock<std::sync::Mutex<std::collections::HashMap<String, regex::Regex>>> =
         LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
@@ -285,7 +237,7 @@ fn elemen_id(tag: &str) -> Option<String> {
 }
 
 /// Semua elemen di `[dari, sampai)` yang cocok, termasuk yang ada di dalam
-/// elemen lain — padanan `$(...)`.
+/// elemen lain.
 fn semua_elemen(
     html: &str,
     dari: usize,
@@ -319,7 +271,7 @@ fn pertama_elemen(
     semua_elemen(html, dari, sampai, cocok).into_iter().next()
 }
 
-/// Gabungan pencarian di dalam tiap induk — `$(induk).find(...)`.
+/// Gabungan pencarian di dalam tiap induk.
 fn di_dalam(html: &str, induk: &[Elemen], cocok: &dyn Fn(&str, &str) -> bool) -> Vec<Elemen> {
     induk
         .iter()
@@ -444,7 +396,7 @@ mod tests {
         let p = http.permintaan.lock().unwrap();
         assert_eq!(p.len(), 1);
         assert_eq!(p[0].method, oktz_plugin_api::HttpMethod::Get);
-        // `encodeURIComponent` -> spasi `%20`, bukan `+`.
+        // Spasi di-encode `%20`, bukan `+`.
         assert_eq!(p[0].url, "https://konachan.net/post?tags=blue_eyes%20girl");
         assert!(
             cari_header(&p[0], "user-agent")
@@ -463,7 +415,7 @@ mod tests {
 
     #[test]
     fn id_hanya_huruf_p_dan_kolom_kosong_tidak_membuat_post() {
-        // `id="p"` -> `""` -> `|| null` -> post dilewati.
+        // `id="p"` menjadi kosong setelah huruf `p` dibuang, jadi post dilewati.
         let http = Stub::baru(
             r#"<ul id="post-list-posts"><li id="p"><a class="thumb" href="/x"><img src="//y"></a></li></ul>"#,
         );
@@ -484,13 +436,22 @@ mod tests {
     }
 
     #[test]
-    fn alt_kosong_memberi_satu_kosongan_bukan_array_kosong() {
-        // `''.split(/\s+/)` -> `['']` di JS.
+    fn alt_kosong_memberi_array_kosong() {
         let http = Stub::baru(
             r#"<ul id="post-list-posts"><li id="p7"><a class="thumb" href="/p/7"><img src="//i" alt=""></a></li></ul>"#,
         );
         let hasil = search_konachan(&http, "x").unwrap();
-        assert_eq!(hasil[0]["tags"], json!([""]));
+        assert_eq!(hasil[0]["tags"], json!([]));
+    }
+
+    #[test]
+    fn id_bukan_angka_memberi_null() {
+        let http = Stub::baru(
+            r#"<ul id="post-list-posts"><li id="pabc"><a class="thumb" href="/p/1"><img src="//i" alt="a"></a></li></ul>"#,
+        );
+        let hasil = search_konachan(&http, "x").unwrap();
+        assert_eq!(hasil[0]["id"], Value::Null);
+        assert_eq!(hasil[0]["tags"], json!(["a"]));
     }
 
     #[test]

@@ -1,9 +1,7 @@
 //! Membuat musik/lagu AI dari teks (prompt).
 //!
-//! `Keterbatasan:` versi awal memanggil `sock.sendMessage` dua kali (audio lalu image) +
-//! `m.react("🕕")` lalu `m.react("✅")`. `Reply` hanya menampung satu reaksi, jadi yang
 //! dipegang adalah yang terakhir (`✅`), dan kedua pesan jadi satu `Sequence` (audio dulu,
-//! image dengan caption diikuti). `example` diisi persis `pluginConfig` versi awal.
+//! image dengan caption diikuti). `example` diisi persis `pluginConfig` plugin ini.
 
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 use serde_json::Value;
@@ -34,23 +32,21 @@ pub(crate) fn caption(r: &Value) -> String {
     crate::common::i18n_tr_fill(
         "plugins.musicmaker.kc69d618d75",
         &[
-            ("p0", &format!("{}", js_str(&r["title"]))),
-            ("p1", &format!("{}", js_str(&r["tags"]))),
-            ("p2", &format!("{}", js_str(&r["duration"]))),
-            ("p3", &format!("{}", js_str(&r["lyrics"]))),
+            ("p0", &format!("{}", teks_json(&r["title"]))),
+            ("p1", &format!("{}", teks_json(&r["tags"]))),
+            ("p2", &format!("{}", teks_json(&r["duration"]))),
+            ("p3", &format!("{}", teks_json(&r["lyrics"]))),
         ],
     )
 }
 
-/// `String(v)` untuk nilai JSON yang masuk ke template literal (mirip
-/// `ytstalk.js_str` — objek/array jadi `[object Object]`).
-fn js_str(v: &Value) -> String {
+fn teks_json(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
-        Value::Null => "null".to_string(),
+        Value::Null => String::new(),
         Value::Bool(b) => b.to_string(),
         Value::Number(_) => v.to_string(),
-        _ => "[object Object]".to_string(),
+        other => other.to_string(),
     }
 }
 
@@ -84,21 +80,18 @@ pub fn musicmaker(ctx: Ctx) -> Reply {
         return Reply::text(ERROR_SERVER).with_reaction("☢");
     };
     let data = res.json().unwrap_or(Value::Null);
-    let status_ok = data
-        .get("status")
-        .is_some_and(crate::common::js_truthy_value);
-    // versi awal `!data.status || !data.result`: `result` harus
-    // truthy juga — `result: null` di versi awal masuk cabang gagal, bukan jadi caption "null".
+    let status_ok = data.get("status").is_some_and(crate::ai::bernilai_ref);
+    // bernilai juga — `result: null` di plugin ini masuk cabang gagal, bukan jadi caption "null".
     let Some(r) = data
         .get("result")
-        .filter(|v| status_ok && crate::common::js_truthy_value(v))
+        .filter(|v| status_ok && crate::ai::bernilai_ref(v))
     else {
         return Reply::text(crate::common::i18n_tr("plugins.musicmaker.kd37bdaca4b"))
             .with_reaction("❌");
     };
 
-    let audio = Reply::audio(MediaSource::url(js_str(&r["url"])));
-    let image = Reply::image(MediaSource::url(js_str(&r["thumbnail"])), caption(r));
+    let audio = Reply::audio(MediaSource::url(teks_json(&r["url"])));
+    let image = Reply::image(MediaSource::url(teks_json(&r["thumbnail"])), caption(r));
     Reply::sequence(vec![audio, image]).with_reaction("✅")
 }
 
@@ -195,7 +188,6 @@ mod tests {
     }
 
     fn urutan_media(r: &Reply) -> Vec<(String, Option<String>)> {
-        // versi awal `m.react("✅")` terakhir membungkus balasan
         // jadi `Reaction`; lepas dulu supaya isi Sequence-nya bisa diperiksa.
         match r.without_mutations().tanpa_reaksi() {
             Reply::Sequence(list) => list

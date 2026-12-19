@@ -1,9 +1,7 @@
 //! Edit gambar dengan AI menggunakan prompt.
 //!
-//! `Keterbatasan:` versi awal bereaksi `🕕` lalu `✅`; `Reply::with_reaction` hanya satu
-//! emoji, jadi hanya `✅` dibawa pada sukses. `m.download()` / `m.quoted.download()`
+//! `Keterbatasan:` plugin ini bereaksi `🕕` lalu `✅`; `Reply::with_reaction` hanya satu
 //! dipindah ke `ctx.download_media()` / `download_quoted_media()`. Buffer diunggah lewat
-//! `unggah::gambar` (API rinn hanya menerima link), lalu diedit lewat `rinn::nanobanana`.
 //! Hasil dikirim sebagai `Reply::image` byte (MediaSource::bytes) + MIME hasil sniff
 //! (`unggah::mime_gambar`), tanpa quote.
 
@@ -62,7 +60,6 @@ pub fn bananagen(ctx: Ctx) -> Reply {
         }
     };
 
-    // Unggah dulu: `/ai-image/nanobanana` hanya menerima URL, bukan byte.
     let Ok(url) = gambar(ctx.http.as_ref(), &buffer) else {
         return Reply::text(
             "🍀 *Waduhh, sepertinya ini ada kendala*\n\
@@ -229,7 +226,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("bananagen").unwrap();
         assert_eq!(p.meta.name, "bananagen");
         assert!(p.meta.alias.is_empty());
@@ -294,7 +291,6 @@ mod tests {
             false,
             ".bananagen make it anime",
         );
-        // nanobanana sukses -> Image dengan reaction ✅
         match r.without_mutations() {
             Reply::Reaction { emoji, .. } => assert_eq!(emoji, "✅"),
             other => panic!("harus Reaction, dapat {other:?}"),
@@ -313,7 +309,6 @@ mod tests {
             other => panic!("harus Image, dapat {other:?}"),
         }
         assert!(r.mutations().is_empty());
-        // Urutan request: unggah (uguu) dulu, baru nanobanana.
         let seen = http.seen.lock().unwrap().clone();
         assert_eq!(seen.len(), 2);
         assert!(seen[0].contains("uguu.se"), "{}", seen[0]);
@@ -339,7 +334,6 @@ mod tests {
 
     #[test]
     fn nanobanana_gagal_kembalikan_pesan_kendala() {
-        // Unggah sukses, tapi nanobanana membalas body kosong -> error.
         let http = HttpStub::ordered(vec![
             r#"{"files":[{"url":"https://uguu.example/x.jpg"}]}"#,
             "",

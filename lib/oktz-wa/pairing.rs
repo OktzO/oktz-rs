@@ -1,6 +1,8 @@
-//! Logika pairing 1:1 dengan `src/lib/pairing-state.js`.
-//! WA mengirim 401 palsu sesaat setelah handshake — percaya langsung = hapus
-//! sesi sah. Referensi: zaileys retry 2x sebelum believe a logout.
+//! State machine pairing dan klasifikasi error/logout WhatsApp.
+//!
+//! WhatsApp dapat mengirim 401 palsu sesaat setelah handshake. Logout 401
+//! dalam masa tenggang dipercaya hanya setelah beberapa retry agar sesi sah
+//! tidak langsung dihapus.
 
 use serde_json::Value;
 use std::path::Path;
@@ -47,10 +49,8 @@ pub fn reset_pairing_creds(creds: &mut Value) {
         for k in ["me", "pairingCode", "account"] {
             m.remove(k);
         }
-        // JS menulis `creds.signalIdentities = []` tanpa syarat
-        // (src/lib/pairing-state.js:32). Hanya mengosongkan array yang sudah
-        // ada berarti creds hasil pairing/migrasi yang belum punya field ini
-        // tetap tanpa identitas — dan identitas lama masih terbaca.
+        // Selalu tulis array kosong agar identitas Signal lama tidak terbaca,
+        // termasuk pada creds hasil pairing/migrasi yang belum punya field ini.
         m.insert("signalIdentities".into(), Value::Array(Vec::new()));
         m.insert("registered".into(), Value::Bool(false));
     }
@@ -108,20 +108,16 @@ pub fn classify_logout_401(
     LogoutTrust::Trust
 }
 
-/// Port `isRateLimitError` (src/lib/pairing-state.js:104). JS membaca EMPAT
-/// sumber; sebelumnya Rust hanya mencocokkan teks message, jadi 429 yang
-/// datang lewat `output.statusCode` (bentuk yang biasa dikirim WA/Baileys)
-/// lolos dan bot retry tanpa cooldown.
+/// Deteksi error rate limit dari teks pesan atau status code pada objek error
+/// (`output.statusCode`, `data`, atau `data.statusCode`).
 pub fn is_rate_limit_error(err: &Value) -> bool {
     if err.is_null() {
         return false;
     }
-    // (1) message berisi "rate-overlimit" atau "429"
     let msg = err.get("message").and_then(Value::as_str).unwrap_or("");
     if msg.contains("rate-overlimit") || msg.contains("429") {
         return true;
     }
-    // (2) error.output.statusCode  (3) error.data  (4) error.data.statusCode
     ["/output/statusCode", "/data", "/data/statusCode"]
         .iter()
         .any(|p| err.pointer(p).and_then(Value::as_i64) == Some(429))
@@ -315,10 +311,8 @@ mod tests {
 
     #[test]
     fn reset_creates_signal_identities_when_absent() {
-        // creds hasil pairing/migrasi belum tentu punya `signalIdentities`.
-        // JS (src/lib/pairing-state.js:32) menulis `creds.signalIdentities = []`
-        // tanpa syarat ada/tidaknya field — kalau tidak dibuat, identitas
-        // Signal yang lama masih terbaca dan tidak dibangun ulang.
+        // Creds hasil pairing/migrasi belum tentu punya `signalIdentities`;
+        // reset tetap harus menulis array kosong.
         let mut c = json!({"registered": true, "me": {"id": "6285:1@s.whatsapp.net"}});
         assert!(
             c.get("signalIdentities").is_none(),
@@ -342,29 +336,15 @@ mod tests {
     }
 
     #[test]
-    fn rate_limit_detected() {
-        // Empat assert yang sama seperti sebelumnya, sekarang lewat bentuk
-        // objek error yang sama dengan JS.
-        assert!(is_rate_limit_error(&json!({"message": "rate-overlimit"})));
-        assert!(is_rate_limit_error(&json!({"message": "boom 429"})));
-        assert!(is_rate_limit_error(
-            &json!({"message": "x", "output": {"statusCode": 429}})
-        ));
-        assert!(!is_rate_limit_error(
-            &json!({"message": "ok", "output": {"statusCode": 200}})
-        ));
-    }
-
-    #[test]
     fn rate_limit_from_message_text() {
         assert!(is_rate_limit_error(&json!({"message": "rate-overlimit"})));
         assert!(is_rate_limit_error(&json!({"message": "boom 429"})));
+        assert!(!is_rate_limit_error(&json!({"message": "ok"})));
     }
 
     #[test]
     fn rate_limit_from_output_status_code() {
-        // `error.output.statusCode` — bentuk yang dikirim WA/Baileys saat
-        // rate limit, tanpa teks "429" di message.
+        // Status code rate limit tanpa teks "429" di message.
         assert!(is_rate_limit_error(
             &json!({"message": "send failed", "output": {"statusCode": 429}})
         ));

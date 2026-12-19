@@ -2,7 +2,6 @@
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
-/// `m.text?.trim() || m.quoted?.body || m.quoted?.text || ''` — `QuotedMessage`
 /// tidak punya `body` (itu sisa key Baileys lama), jadi yang dipakai `text`.
 pub(crate) fn rules_text(ctx: &Ctx) -> String {
     let typed = ctx.text.trim();
@@ -96,7 +95,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("setrules").unwrap();
         assert_eq!(p.meta.name, "setrules");
         assert_eq!(p.meta.alias, ["setbotrules", "setaturanbot"]);

@@ -31,7 +31,6 @@ pub fn crime(ctx: Ctx) -> Reply {
         let new_exp = apply_exp(&mut rpg, old_exp, exp_gain);
 
         return Reply::sequence_text([
-            // Pesan sebelum jeda `setTimeout`.
             crate::common::i18n_tr("plugins.crime.k56764c8d35"),
             ctx.tr_fill(
                 "plugins.crime.k29aa4bf900",
@@ -52,7 +51,6 @@ pub fn crime(ctx: Ctx) -> Reply {
     rpg.insert("health".into(), serde_json::json!(left_hp));
 
     Reply::sequence_text([
-        // Pesan sebelum jeda `setTimeout`.
         crate::common::i18n_tr("plugins.crime.k56764c8d35"),
         ctx.tr_fill(
             "plugins.crime.kb5a0053734",
@@ -81,8 +79,6 @@ mod tests {
         (oktz_plugin_api::find("crime").unwrap().handler)(ctx)
     }
 
-    /// Teks balasan TERAKHIR — pesan hasil. Plugin ini mengirim satu pesan
-    /// lagi sebelum jeda `setTimeout`, jadi `Reply::Sequence` berisi dua teks.
     fn text_of(r: &Reply) -> String {
         let semua = crate::rpg::heal::reply_texts(r);
         assert!(!semua.is_empty(), "harus ada teks");
@@ -100,7 +96,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("crime").unwrap();
         assert_eq!(p.meta.name, "crime");
         assert_eq!(p.meta.alias, ["jahat"]);
@@ -158,8 +154,6 @@ mod tests {
         assert!(win > 0 && caught > 0, "win={win} caught={caught}");
     }
 
-    /// `Math.min(fine, user.koin || 0)` lalu `Math.max(0...)` — dompet
-    /// tipis hanya kena denda sebesar yang ada.
     #[test]
     fn the_fine_never_exceeds_the_purse_and_never_goes_negative() {
         for purse in [0, 1_000] {
@@ -182,7 +176,7 @@ mod tests {
                 assert_eq!(
                     write_of(&r)["rpg"]["health"],
                     serde_json::json!(0),
-                    "Math.max(0, 3 - 15)"
+                    "dijepit ke 0"
                 );
                 floored = true;
             }

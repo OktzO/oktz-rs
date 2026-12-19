@@ -1,19 +1,16 @@
 //! Buat gambar dari prompt lewat YuuLabs Flux.
 //!
-//! `Keterbatasan:` rantai `error.response.data.message || error.response.data.error` tidak
 //! bisa terjadi: `UreqHttp` mengubah status `>= 400` jadi `Err` tanpa body. Yang tersisa
-//! `error.message`, persis seperti `src/lib/axios`/`UreqHttp` sudah dipakai plugin lain di
 //! folder ini.
 
 use oktz_plugin_api::{Ctx, HttpGet, MediaSource, Reply, plugin};
 use serde_json::Value;
 
-use crate::common::js_truthy;
+use crate::ai::bernilai;
 
 /// `fluxImage`.
 const ENDPOINT: &str = "https://api.yuulabs.web.id/api/ai/flux-img";
 
-/// `Err` membawa pesan yang akan tampil: `data.message || data.error ||
 /// "Gagal membuat gambar"`, atau pesan `HttpGet` kalau
 /// kegagalannya di transport.
 fn flux_image(http: &dyn HttpGet, prompt: &str) -> Result<String, String> {
@@ -24,15 +21,15 @@ fn flux_image(http: &dyn HttpGet, prompt: &str) -> Result<String, String> {
     let url = data
         .get("result")
         .and_then(|r| r.get("url"))
-        .filter(|u| js_truthy(Some(u)))
+        .filter(|u| bernilai(Some(u)))
         .and_then(Value::as_str)
         .map(str::to_string);
     match url {
-        Some(url) if js_truthy(data.get("status")) => Ok(url),
+        Some(url) if bernilai(data.get("status")) => Ok(url),
         _ => {
             let msg = ["message", "error"]
                 .into_iter()
-                .find_map(|k| data.get(k).filter(|v| js_truthy(Some(v))))
+                .find_map(|k| data.get(k).filter(|v| bernilai(Some(v))))
                 .map_or("Gagal membuat gambar", |v| {
                     v.as_str().unwrap_or("Gagal membuat gambar")
                 })
@@ -60,7 +57,6 @@ fn flux_image(http: &dyn HttpGet, prompt: &str) -> Result<String, String> {
     is_bot_admin = false
 )]
 pub fn bananagen2(ctx: Ctx) -> Reply {
-    // memakai `m.text` apa adanya.
     let prompt = ctx.text.clone();
     if prompt.is_empty() {
         return Reply::text(ctx.tr_fill(
@@ -70,7 +66,6 @@ pub fn bananagen2(ctx: Ctx) -> Reply {
     }
 
     match flux_image(&*ctx.http, &prompt) {
-        // `sock.sendMedia(m.chat, imageUrl, null, m, { type: "image" })`.
         Ok(url) => Reply::image(MediaSource::url(url), "").with_reaction("✅"),
         Err(msg) => Reply::text(ctx.tr_fill(
             "plugins.bananagen2.ke883855506",
@@ -164,10 +159,10 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("bananagen2").unwrap();
         assert_eq!(p.meta.name, "bananagen2");
-        assert!(p.meta.alias.is_empty(), "alias di JS kosong");
+        assert!(p.meta.alias.is_empty(), "alias di plugin ini kosong");
         assert_eq!(p.meta.category, "ai");
         assert_eq!(
             p.meta.description,
@@ -247,7 +242,7 @@ mod tests {
     }
 
     #[test]
-    fn a_rejected_payload_without_any_message_falls_back_to_the_js_wording() {
+    fn a_rejected_payload_without_any_message_falls_back_to_the_wording() {
         for payload in [r#"{"status":false}"#, r#"{"status":true}"#, "bukan json"] {
             let r = run(Stub::ok(payload), "kucing");
             assert!(

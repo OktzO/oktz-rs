@@ -1,7 +1,6 @@
 //! Hentikan scheduler tertentu atau semua.
 //!
 //! `Keterbatasan:` `stopSchedulerByName`, `stopSholatScheduler` dan
-//! `getDatabase()`/`db.setting` tidak tersedia di `Ctx`; handler diakhiri `error_template`
 //! + `☢` (pola `swm.rs`). Teks bantuan dan daftar scheduler diimplementasikan agar bisa
 //! diuji. Saat scheduler + store tersedia, tambahkan `pub mod stopscheduler;` di
 //! `src/owner/mod.rs` secara manual (mod.rs milik plugin lain — dilarang menyentuh per
@@ -69,7 +68,6 @@ pub(crate) fn dihentikan(nama: &str) -> String {
 )]
 pub fn stopscheduler(ctx: Ctx) -> Reply {
     // `stopSchedulerByName` / `stopSholatScheduler` / `getDatabase` /
-    // `db.setting` tidak tersedia di Ctx — diakhiri error_template
     // swm.rs.
     Reply::text(crate::common::error_template(&ctx)).with_reaction("☢")
 }
@@ -93,7 +91,7 @@ mod tests {
     }
 
     #[test]
-    fn daftar_scheduler_sama_dengan_js() {
+    fn daftar_scheduler_sesuai_format() {
         assert_eq!(JADWAL.len(), 6);
         assert_eq!(JADWAL[0], ("limitreset", "Daily Limit Reset"));
         assert_eq!(JADWAL[4], ("sholat", "Sholat Scheduler"));
@@ -119,7 +117,7 @@ mod tests {
     }
 
     #[test]
-    fn dihentikan_bentuk_js() {
+    fn dihentikan_bentuk() {
         assert!(dihentikan("sholat").contains("Scheduler: *sholat*"));
         assert!(dihentikan("sholat").contains("Status: ❌ Dihentikan"));
         assert!(dihentikan("sholat").contains(".startschedule sholat"));

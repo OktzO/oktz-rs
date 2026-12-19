@@ -2,7 +2,6 @@
 
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 
-/// `m.quoted` / `m` sebagai sumber media.
 struct Sumber {
     /// `true` kalau video, `false` kalau audio.
     video: bool,
@@ -101,15 +100,15 @@ pub fn toaudio(ctx: Ctx) -> Reply {
         })
     };
 
-    // versi awal hanya memakai media yang terdeteksi video/voice-note; `sumber`
+    // plugin ini hanya memakai media yang terdeteksi video/voice-note; `sumber`
     // bernilai `None` kalau tidak ada media maupun reply media.
     let Some(sumber) = sumber else {
         return Reply::text(tanpa_media(&ctx.prefix));
     };
 
-    // Kalau sumbernya audio biasa (bukan PTT), versi awal keluar lebih dulu.
+    // Kalau sumbernya audio biasa (bukan PTT), plugin ini keluar lebih dulu.
     if !sumber.video && !sumber.ptt {
-        // Audio biasa: versi awal tidak punya flag ptt, jadi yang bisa dipastikan
+        // Audio biasa: plugin ini tidak punya flag ptt, jadi yang bisa dipastikan
         // hanyalah "ini audio".
         let _ = sumber;
         return Reply::text(sudah_audio(&ctx.prefix));
@@ -233,7 +232,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js_tanpa_media() {
+    fn output_sesuai_format_tanpa_media() {
         let r = toaudio(ctx_kosong());
         assert_eq!(
             body(&r),
@@ -246,7 +245,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js_audio_biasa() {
+    fn output_sesuai_format_audio_biasa() {
         let ctx = Ctx {
             quoted: Some(quoted(QuotedKind::Audio, Some("audio/mpeg"))),
             ..ctx_kosong()
@@ -268,7 +267,7 @@ mod tests {
     }
 
     #[test]
-    fn pesan_status_dan_gagal_sama_dengan_js() {
+    fn pesan_status_dan_gagal_sesuai_format() {
         assert_eq!(
             memproses(),
             "🕕 *ᴍᴇᴍᴘʀᴏsᴇs...*\n\n> Mengekstrak audio dari media..."

@@ -137,7 +137,6 @@ pub fn qwa(ctx: Ctx) -> Reply {
         .flatten()
         .unwrap_or_else(|| PP_CADANGAN.to_string());
 
-    // `new Date()` — `mainMsg.messageTimestamp` tidak ada di `Ctx`.
     let parts = crate::common::jakarta_parts(crate::common::now_ms());
     let time_str = format!("{:02}.{:02}", parts.3, parts.4);
 
@@ -151,7 +150,7 @@ pub fn qwa(ctx: Ctx) -> Reply {
     });
 
     if quote_pakai && let Some(q) = &quoted {
-        // `pushName` pesan yang di-reply tidak tersedia; versi awal memakai `~ User`.
+        // `pushName` pesan yang di-reply tidak tersedia; plugin ini memakai `~ User`.
         payload["quoted"] = json!({
             "name": nama_sender(""),
             "number": format_number(&q.sender),
@@ -200,7 +199,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js_tanpa_teks() {
+    fn output_sesuai_format_tanpa_teks() {
         let r = qwa(ctx_kosong());
         assert_eq!(
             body(&r),
@@ -209,7 +208,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js_caption_sukses() {
+    fn output_sesuai_format_caption_sukses() {
         assert_eq!(caption_sukses(), "✅ Berhasil membuat quote WhatsApp!");
         assert_eq!(
             gagal(),
@@ -218,7 +217,7 @@ mod tests {
     }
 
     #[test]
-    fn nomor_sama_dengan_js() {
+    fn nomor_sesuai_format() {
         assert_eq!(format_number("6281234567890"), "+62 812 3456 7890");
         assert_eq!(
             format_number("6281234567890@s.whatsapp.net"),
@@ -228,7 +227,7 @@ mod tests {
     }
 
     #[test]
-    fn nama_sender_sama_dengan_js() {
+    fn nama_sender_sesuai_format() {
         assert_eq!(nama_sender("Budi"), "~ Budi");
         assert_eq!(nama_sender(""), "~ User");
     }

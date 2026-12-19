@@ -15,7 +15,6 @@ pub(crate) fn help(prefix: &str) -> String {
     )
 }
 
-/// `m.quoted.download()` didahulukan, lalu `m.download()` — urutan versi awal.
 fn ambil_buffer(ctx: &Ctx) -> Option<Vec<u8>> {
     if ctx.quoted().is_some_and(|q| q.is_media()) {
         return ctx.download_quoted_media().ok();
@@ -120,7 +119,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_sama_dengan_js() {
+    fn meta_sesuai_yang_diharapkan() {
         let p = oktz_plugin_api::find("tocermin").unwrap();
         assert_eq!(p.meta.name, "tocermin");
         assert_eq!(p.meta.alias, ["mirror", "tomirror"]);

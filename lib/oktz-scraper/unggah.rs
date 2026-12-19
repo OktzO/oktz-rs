@@ -1,18 +1,7 @@
-//! Unggah buffer gambar ke host publik, lalu kembalikan URL-nya.
+//! Unggah buffer gambar ke host publik dan kembalikan URL-nya.
 //!
-//! Dipakai API yang hanya menerima link (`?image=`), bukan multipart —
-//! `apiii-xrina.my.id/ai-image/*` salah satunya.
-//!
-//! Host yang sudah dicek 2026-11-21:
-//!   uguu.se  — 200, JSON `{success, files[0].url}`.
-//!   kappa    — cadangan pertama kalau uguu menolak.
-//!   nekohime — cadangan kedua, JSON `{files[0].url}`.
-//! `litterbox.catbox.moe` DIHAPUS dari daftar: memulangkan teks
-//! `Invalid uploader`, jadi setiap unggahan gagal di provider pertama.
-//!
-//! `ponytail:` tiga host, tanpa retry bertingkat. Kalau semuanya mati, angkat
-//! `upload_image` di `plugin/src/ai/tomekah.rs` (6 host lengkap) ke crate ini —
-//! salinan itu sudah ada, jadi tidak perlu ditulis ulang.
+//! Dipakai API yang hanya menerima link gambar. Tiga provider dicoba
+//! berurutan: uguu.se, kappa.lol, lalu cdn.nekohime.site.
 
 use oktz_plugin_api::{HttpCall, HttpGet, MultipartPart};
 
@@ -21,7 +10,7 @@ const UA: &str = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, 
 /// Nama berkas part multipart. Host yang memeriksa ekstensi menolak tanpa ini.
 const NAMA_BERKAS: &str = "image.jpg";
 
-/// `mime.lookup("image.jpg")` (`upload-providers.js:19`).
+/// MIME default part multipart.
 const MIME_BERKAS: &str = "image/jpeg";
 
 fn ok(res: &oktz_plugin_api::HttpResponse) -> bool {
@@ -42,7 +31,7 @@ pub fn mime_gambar(buf: &[u8]) -> &'static str {
     }
 }
 
-/// `uguu` (`upload-providers.js:61-82`).
+/// Unggah ke uguu.se.
 fn uguu(http: &dyn HttpGet, buffer: &[u8]) -> Result<String, String> {
     let res = http
         .call(
@@ -71,7 +60,7 @@ fn uguu(http: &dyn HttpGet, buffer: &[u8]) -> Result<String, String> {
         .ok_or_else(|| "Invalid response".into())
 }
 
-/// `kappa` (`upload-providers.js:39-59`).
+/// Unggah ke kappa.lol.
 fn kappa(http: &dyn HttpGet, buffer: &[u8]) -> Result<String, String> {
     let res = http
         .call(
@@ -98,8 +87,7 @@ fn kappa(http: &dyn HttpGet, buffer: &[u8]) -> Result<String, String> {
         .ok_or_else(|| "Invalid response".into())
 }
 
-/// Cadangan ketiga: `cdn.nekohime.site/upload` (field `file`, balas
-/// `{files:[{url}]}`). Ditambah karena dua host di atas cukup sering 5xx.
+/// Unggah ke cdn.nekohime.site (field `file`, balasan `{files:[{url}]}`).
 fn nekohime(http: &dyn HttpGet, buffer: &[u8]) -> Result<String, String> {
     let res = http
         .call(
@@ -127,8 +115,7 @@ fn nekohime(http: &dyn HttpGet, buffer: &[u8]) -> Result<String, String> {
         .ok_or_else(|| "Invalid response".into())
 }
 
-/// `uploadImage(buffer, "image.jpg")` (`uploader.js`) — provider pertama yang
-/// berhasil.
+/// Unggah gambar ke provider pertama yang berhasil.
 pub fn gambar(http: &dyn HttpGet, buffer: &[u8]) -> Result<String, String> {
     match uguu(http, buffer) {
         Ok(url) => Ok(url),

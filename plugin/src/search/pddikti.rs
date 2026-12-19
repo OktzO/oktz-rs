@@ -78,8 +78,7 @@ pub(crate) fn detail_path(mhs_id: &str) -> String {
     format!("/detail/mhs/{}", encode_uri_component(mhs_id))
 }
 
-/// Baris ringkasan detail. Handler versi awal tidak memakainya
-/// (hanya `Result.message`); dipakai test untuk membuktikan bentuknya.
+/// Baris ringkasan detail; dipakai test untuk membuktikan bentuknya.
 #[allow(dead_code)]
 pub(crate) fn detail_message(data: &Value) -> String {
     let nama = data.get("nama").and_then(Value::as_str);
@@ -97,7 +96,7 @@ pub(crate) fn detail_message(data: &Value) -> String {
     }
 }
 
-/// `${value}` di versi awal.
+/// Nilai JSON untuk ditampilkan; field hilang menjadi `-`.
 fn interp(value: Option<&Value>) -> String {
     match value {
         None => "-".to_string(),
@@ -156,8 +155,7 @@ pub(crate) fn list_message(mode: &str, query: &str, count: usize) -> String {
     }
 }
 
-/// Blok `DETAIL MAHASISWA`. Spasi kolom ditulis
-/// eksplisit di versi awal, jadi ikut dikunci di sini.
+/// Blok `DETAIL MAHASISWA` dengan spasi kolom eksplisit.
 pub(crate) fn detail_block(data: &Value) -> String {
     let jk = jenis_kelamin(data.get("jenis_kelamin")).unwrap_or("-");
     let mut txt = crate::common::i18n_tr("plugins.pddikti.k8311db5813");
@@ -350,13 +348,14 @@ pub(crate) fn list_block(items: &[Value], mode: &str, query: &str, count: usize)
     txt
 }
 
-/// `x || "-"` — `0` dan `""` falsy di versi awal.
+/// Nilai JSON untuk kolom; field hilang atau string kosong menjadi `-`.
 fn or_dash(value: Option<&Value>) -> String {
     match value {
         Some(Value::String(s)) if !s.is_empty() => s.clone(),
-        Some(Value::Number(n)) if n.as_f64().is_some_and(|f| f != 0.0) => n.to_string(),
-        Some(Value::Bool(true)) => "true".to_string(),
-        _ => "-".to_string(),
+        Some(Value::Bool(b)) => b.to_string(),
+        Some(Value::Number(n)) => n.to_string(),
+        Some(Value::Null) | None => "-".to_string(),
+        Some(other) => other.to_string(),
     }
 }
 
@@ -452,7 +451,7 @@ pub fn pddikti(ctx: Ctx) -> Reply {
     }
     let data = res.json().unwrap_or(Value::Null);
 
-    // `mode === "all" && data && typeof data === "object" && !Array.isArray(data)`
+    // Mode `all` membutuhkan objek data yang berisi daftar tiap kategori.
     // (`:97`) — objek apa pun yang bukan array dianggap hasil `all`.
     let all_mode = mode == "all" && data.is_object() && !data.is_array();
     let txt = if all_mode {
@@ -574,7 +573,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("pddikti").unwrap();
         assert_eq!(p.meta.name, "pddikti");
         assert_eq!(p.meta.alias, ["dikti", "carimahasiswa"]);
@@ -590,7 +589,6 @@ mod tests {
         );
         assert_eq!(p.meta.cooldown, 15);
         assert_eq!(p.meta.energi, 1);
-        // Tidak ada di pluginConfig versi awal.
         assert!(!p.meta.is_owner && !p.meta.is_premium);
         assert!(!p.meta.is_group && !p.meta.is_private);
     }
@@ -769,15 +767,15 @@ mod tests {
 
     #[test]
     fn the_four_non_all_modes_render_their_own_row_shape() {
-        // Tanpa `nama_singkat`, versi awal memakai `?? "-"` — bukan `nama` itu sendiri.
+        // Tanpa `nama_singkat`, kolom menampilkan `-`.
         let pt = vec![serde_json::json!({ "nama": "ITB", "kode": "1" })];
         assert!(list_block(&pt, "pt", "q", 1).contains("*#1 ITB (-)*\n- Kode: 1\n\n"));
         let pt = vec![serde_json::json!({ "nama": "ITB", "nama_singkat": "ITB", "kode": "1" })];
         assert!(list_block(&pt, "pt", "q", 1).contains("*#1 ITB (ITB)*\n- Kode: 1\n\n"));
         let pt = vec![serde_json::json!({ "nama": "ITB", "nama_singkat": "", "kode": 0 })];
         assert!(
-            list_block(&pt, "pt", "q", 1).contains("*#1 ITB ()*\n- Kode: -\n\n"),
-            "`??` bukan `||`: string kosong tetap tampil"
+            list_block(&pt, "pt", "q", 1).contains("*#1 ITB ()*\n- Kode: 0\n\n"),
+            "string kosong dipertahankan dan angka nol ditampilkan"
         );
         let dosen = vec![serde_json::json!({ "nama": "D", "nidn": "1" })];
         assert!(list_block(&dosen, "dosen", "q", 1).contains("*#1 D [NIDN 1]*\n- 📚 - @ -\n\n"));

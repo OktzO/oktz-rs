@@ -1864,7 +1864,7 @@
   "meta.sc.description": "Link to the latest WA bot script",
   "meta.sc.example": ".sc",
   "meta.sc.usage": ".sc",
-  "meta.schedule.description": "Create free-form reminders or schedules with custom text (BLOCKED: scheduler.js is not available in Rust yet)",
+  "meta.schedule.description": "Create free-form reminders or schedules with custom text (scheduler not available yet)",
   "meta.schedule.example": ".schedule preset sekolah 06:30",
   "meta.schedule.usage": ".schedule <add/edit/list/kategori/preset/detail/del/status> [options]",
   "meta.searchplugin.description": "Search and show plugin info",

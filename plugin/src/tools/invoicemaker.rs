@@ -1,6 +1,6 @@
 //! Membuat invoice/nota penjualan.
 //!
-//! `Keterbatasan:` konteks pengiriman (newsletter `contextInfo`) dari versi awal tidak ada
+//! `Keterbatasan:` konteks pengiriman (newsletter `contextInfo`) dari plugin ini tidak ada
 //! di `Reply`, jadi dikirim sebagai gambar biasa dengan caption. Kunci API `neoxr` dibaca
 //! dari `ctx.config().api_keys.neoxr`.
 
@@ -36,13 +36,12 @@ struct Item {
     harga: i64,
 }
 
-/// `parseInt` untuk angka item/total — `None` jika tidak diawali angka.
+/// Parse angka bulat penuh untuk item/total.
 fn to_i64(s: &str) -> Option<i64> {
-    crate::common::parse_int(s)
+    s.trim().parse::<i64>().ok()
 }
 
-/// Format uang dengan pemisah ribuan titik — padanan
-/// `(n).toLocaleString("id-ID")`.
+/// Format uang dengan pemisah ribuan titik.
 fn rupiah(n: i64) -> String {
     let s = n.abs().to_string();
     let mut out = String::new();
@@ -156,9 +155,7 @@ pub fn invoicemaker(ctx: Ctx) -> Reply {
         None => return Reply::text(ctx.tr("plugins.invoicemaker.kd5019954b9").to_string()),
     };
 
-    if !data
-        .get("status")
-        .is_some_and(crate::common::js_truthy_value)
+    if !data.get("status").is_some_and(crate::tools::bernilai_ref)
         || data
             .get("data")
             .and_then(|v| v.get("image"))
@@ -323,7 +320,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_sesuai_js() {
+    fn meta_sesuai() {
         let p = oktz_plugin_api::find("invoicemaker").unwrap();
         assert_eq!(p.meta.name, "invoicemaker");
         assert_eq!(p.meta.alias, ["invoice", "faktur", "nota"]);
@@ -355,7 +352,6 @@ mod tests {
 
     #[test]
     fn item_nama_kosong_diganti_item() {
-        // versi awal: `name || "Item"` — nama kosong jadi "Item", bukan ditolak.
         let http = Arc::new(Stub::json(serde_json::json!({
             "status": true,
             "data": {

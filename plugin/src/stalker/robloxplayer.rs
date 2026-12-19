@@ -1,18 +1,17 @@
 //! Cari pemain Roblox lewat API Neoxr.
 //!
-//! `Keterbatasan:` versi awal bereaksi dua kali (`🔍` di awal, `✅`/`❌` di akhir).
+//! `Keterbatasan:` plugin ini bereaksi dua kali (`🔍` di awal, `✅`/`❌` di akhir).
 //! `Reply::with_reaction` hanya boleh satu emoji, jadi hanya reaksi akhir yang dibawa —
 //! pola yang sama sudah dicatat di `ytstalk.rs`.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 use serde_json::Value;
 
-use crate::common::js_truthy_value;
+use crate::stalker::bernilai_ref;
 use crate::tools::phisingataubukan::encode_uri_component;
 
 pub(crate) const ENDPOINT: &str = "https://api.neoxr.eu/api/roblox-search";
 
-/// `ytstalk`-style: kartu pakai saat `m.args[0]` kosong.
 pub(crate) fn help(prefix: &str) -> String {
     crate::common::i18n_tr_fill(
         "plugins.robloxplayer.k07ecc1d11e",
@@ -53,7 +52,7 @@ fn caption(data: &Value, query: &str) -> String {
         let display = p.get("displayName").and_then(Value::as_str).unwrap_or("");
         let name = p.get("name").and_then(Value::as_str).unwrap_or("");
         let id = p.get("id").and_then(Value::as_str).unwrap_or("");
-        let verified = if p.get("hasVerifiedBadge").is_some_and(js_truthy_value) {
+        let verified = if p.get("hasVerifiedBadge").is_some_and(bernilai_ref) {
             "Ya"
         } else {
             "Tidak"
@@ -116,7 +115,7 @@ pub fn robloxplayer(ctx: Ctx) -> Reply {
     };
     let body = res.json().unwrap_or(Value::Null);
 
-    let status_ok = body.get("status").is_some_and(js_truthy_value);
+    let status_ok = body.get("status").is_some_and(bernilai_ref);
     let Some(data) = body
         .get("data")
         .filter(|v| status_ok && !v.is_null() && v.as_array().is_some_and(|a| !a.is_empty()))
@@ -334,7 +333,6 @@ mod tests {
             "previousUsernames": []
         });
         assert_eq!(previous_usernames(&kosong["previousUsernames"]), None);
-        // `previousUsernames?.length > 0`: array kosong -> baris tidak dicetak.
         assert_eq!(previous_usernames(&Value::Null), None);
     }
 

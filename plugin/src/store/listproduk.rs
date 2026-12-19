@@ -1,13 +1,8 @@
-//! `db.setting('storeProducts')` (katalog).
-
-use crate::store::list::js_parse_int;
 use oktz_plugin_api::{Ctx, Reply, plugin};
 use serde_json::Value;
 
 const EMPTY: &str = "🏪 *Produk Belum Tersedia*\n\nSaat ini belum ada produk yang ditambahkan oleh admin 😔\n\nSilakan cek kembali nanti atau hubungi admin untuk informasi lebih lanjut.\n\n_Terima kasih atas ketertarikan Anda_ 🙏";
 
-/// `(n).toLocaleString("id-ID")` — pemisah ribuan titik,
-/// desimal koma. Untuk harga yang selalu bulat, cukup titik ribuan.
 fn format_price(n: i64) -> String {
     let neg = n < 0;
     let digits = n.unsigned_abs().to_string();
@@ -25,7 +20,6 @@ fn format_price(n: i64) -> String {
     }
 }
 
-/// `p.type || "digital"` — nilai kosong/falsy jadi
 /// `digital`, jadi `type` hanya dibaca kalau string non-kosong.
 fn product_type(p: &Value) -> &str {
     match p.get("type").and_then(Value::as_str) {
@@ -102,8 +96,6 @@ pub fn listproduk(ctx: Ctx) -> Reply {
         } else {
             ("📦", "Fisik")
         };
-        // `p.originalPrice ?...: ""` — `null`/`0`
-        // falsy jadi tidak ada harga coret.
         let original = match p.get("originalPrice").and_then(Value::as_i64) {
             Some(o) if o != 0 => format!("~~{}~~ ", format_price(o)),
             _ => String::new(),
@@ -152,11 +144,10 @@ pub fn listproduk(ctx: Ctx) -> Reply {
     Reply::text(txt)
 }
 
-/// Helper bersama untuk plugin store lain: `parseInt(m.text?.trim()) - 1`
-/// dengan validasi rentang, persis pola yang dipakai enam plugin store.
+/// Nomor argumen berbasis satu dengan validasi rentang.
 pub(crate) fn index_arg(ctx: &Ctx, len: usize) -> Option<usize> {
-    let idx = js_parse_int(ctx.text.trim())?.checked_sub(1)?;
-    (idx >= 0 && (idx as usize) < len).then_some(idx as usize)
+    let idx = ctx.text.trim().parse::<usize>().ok()?.checked_sub(1)?;
+    (idx < len).then_some(idx)
 }
 
 #[cfg(test)]
@@ -182,7 +173,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("listproduk").unwrap();
         assert_eq!(p.meta.name, "listproduk");
         assert_eq!(p.meta.alias, ["produk", "katalog", "catalog"]);
@@ -260,7 +251,7 @@ mod tests {
     }
 
     #[test]
-    fn a_discount_price_is_shown_struck_through_only_when_truthy() {
+    fn discount_price_is_shown_struck_through_when_nonzero() {
         let with = run(
             serde_json::json!({"storeProducts": [{"name": "A", "price": 30000, "originalPrice": 40000, "stock": 1}]}),
             "",
@@ -272,7 +263,10 @@ mod tests {
             "",
             false,
         );
-        assert!(text_of(&without).contains("💰 Rp 30.000"), "0 = falsy");
+        assert!(
+            text_of(&without).contains("💰 Rp 30.000"),
+            "harga coret 0 tidak ditampilkan"
+        );
     }
 
     #[test]
@@ -286,7 +280,6 @@ mod tests {
         assert!(text_of(&r).contains(&format!("_{}..._", "a".repeat(60))));
     }
 
-    // juga mengirim di grup; teksnya sama persis.
     #[test]
     fn the_group_branch_sends_the_same_text() {
         let s = serde_json::json!({"storeProducts": [{"name": "A", "price": 1000, "stock": 1}]});
@@ -306,7 +299,7 @@ mod tests {
     }
 
     #[test]
-    fn index_arg_matches_the_javascript_range_check() {
+    fn index_arg_enforces_range() {
         let ctx = |t: &str| Ctx {
             text: t.into(),
             ..Default::default()
@@ -318,5 +311,7 @@ mod tests {
         assert_eq!(index_arg(&ctx("abc"), 3), None);
         assert_eq!(index_arg(&ctx(""), 3), None);
         assert_eq!(index_arg(&ctx("2"), 0), None, "daftar kosong");
+        assert_eq!(index_arg(&ctx("1abc"), 3), None, "bukan angka utuh");
+        assert_eq!(index_arg(&ctx("2.5"), 3), None, "bukan angka utuh");
     }
 }

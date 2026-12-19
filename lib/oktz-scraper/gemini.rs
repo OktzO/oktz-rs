@@ -1,36 +1,17 @@
-//! `src/scraper/gemini.js` — batchexecute Gemini, cookie disimpan di dalam
-//! `sessionId` base64 supaya percakapan bisa dilanjutkan.
+//! Klien batchexecute Gemini dengan cookie sesi yang disimpan di `sessionId`
+//! base64.
 //!
-//! Yang ikut disalin dari JS:
-//! - `gemini(input)` menerima string atau objek; string jadi `{message: input}`.
-//! - `if (!message) throw new Error("Message is required.")` — cek falsy, bukan
-//!   `== null`.
-//! - `JSON.parse(Buffer.from(sessionId, "base64"))` dibungkus `try/catch` yang
-//!   hanya `console.error`, jadi session rusak TIDAK melempar: `resumeArray` dan
-//!   `cookie` tetap `null` dan `savedInstruction` tetap `instruction` pemanggil.
-//! - Cookie diambil dari `headers["set-cookie"][0].split("; ")[0]` — hanya
-//!   pasangan pertama, tanpa atribut.
-//! - `data.matchAll(/^\d+\n(.+?)\n/gm)` lalu `.reverse()`, dan loop diambil
-//!   dari blok TERAKHIR. Kandidat pertama yang punya
-//!   `parsed[4][0][1][0]` truthy menang.
-//! - `text.replace(/\*\*(.+?)\*\*/g, "*$1*")` — `**tebal**` jadi `*tebal*`.
-//! - `newSessionId` adalah base64 `JSON.stringify({resumeArray, cookie,
-//!   instruction})` dengan urutan kunci itu; `serde_json` di workspace memakai
-//!   `preserve_order` jadi urutan tetap sama.
-//!
-//! Beda mesin yang perlu diketahui:
-//! - axios melempar untuk status di luar 2xx dan `catch` di JS membaca
-//!   `error.response.data` untuk mengganti `error.message`. `HttpGet` tidak
-//!   memberi body response yang gagal, jadi permintaan memakai
-//!   `.terima_semua_status()` dan penggantian pesan itu ditulis ulang sendiri
-//!   (`galat_axios`) — teks akhirnya sama dengan axios.
-//! - `set-coiki` yang berulang: `HttpResponse.headers` menyimpan satu entri per
-//!   header, dan yang dipakai tetap entri pertama.
+//! `chat` menerima string atau objek `{ message, instruction, sessionId }`.
+//! `message` wajib string tidak kosong. `sessionId` yang rusak diabaikan dan
+//! diganti sesi baru; cookie diambil dari pasangan pertama header `set-cookie`.
+//! Blok respons diproses dari yang terakhir dan kandidat pertama yang memuat
+//! teks jawaban dipakai. Penanda `**tebal**` diubah menjadi `*tebal*`, dan
+//! sesi baru menyimpan `{resumeArray, cookie, instruction}` dalam base64.
+//! Respons non-2xx menjadi `Err` dengan pesan dari body bila berupa string atau
+//! field `message`/`error`, selain itu memakai pesan status HTTP umum.
 
 use oktz_plugin_api::{HttpCall, HttpError, HttpGet, HttpResponse};
 use serde_json::{Map, Value, json};
-
-use crate::common::truthy;
 
 const BATCHEXECUTE: &str = "https://gemini.google.com/_/BardChatUi/data/batchexecute?rpcids=maGuAc&source-path=%2F&bl=boq_assistant-bard-web-server_20250814.06_p1&f.sid=-7816331052118000090&hl=en-US&_reqid=173780&rt=c";
 
@@ -40,20 +21,8 @@ const TIPE_FORM: &str = "application/x-www-form-urlencoded;charset=UTF-8";
 
 const JSPB: &str = "[1,null,null,null,\"9ec249fc9ad08861\",null,null,null,[4]]";
 
-/// `String(v)` untuk nilai JSON — dipakai `new Error(...)` dan `String(...)`.
-fn teks_js(v: &Value) -> String {
-    match v {
-        Value::String(s) => s.clone(),
-        Value::Bool(b) => b.to_string(),
-        Value::Number(n) => n.to_string(),
-        Value::Array(a) => a.iter().map(teks_js).collect::<Vec<_>>().join(","),
-        Value::Object(_) => "[object Object]".to_string(),
-        Value::Null => "null".to_string(),
-    }
-}
-
-/// `new URLSearchParams(...).toString()` — `application/x-www-form-urlencoded`:
-/// spasi jadi `+`, hanya `*-._` dan alnum yang dibiarkan.
+/// Encode form-urlencoded: spasi menjadi `+`, alfanumerik dan `*-._`
+/// dipertahankan.
 fn encode_form(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
@@ -69,8 +38,8 @@ fn encode_form(s: &str) -> String {
     out
 }
 
-/// `Buffer.from(s, "base64").toString()` — Node mengabaikan karakter di luar
-/// abjad dan menerima `-_` (base64url) serta tanpa padding.
+/// Decode base64 toleran: karakter di luar abjad diabaikan, `-_` diterima
+/// sebagai base64url, dan padding tidak wajib.
 fn base64_deskep(s: &str) -> Vec<u8> {
     let mut nilai = 0u32;
     let mut bit = 0u32;
@@ -95,7 +64,7 @@ fn base64_deskep(s: &str) -> Vec<u8> {
     out
 }
 
-/// `Buffer.from(...).toString("base64")` — abjad standar dengan padding `=`.
+/// Encode base64 standar dengan padding `=`.
 fn base64_encode(data: &[u8]) -> String {
     const TABEL: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
@@ -118,18 +87,17 @@ fn base64_encode(data: &[u8]) -> String {
     out
 }
 
-/// Bentuk `catch` JS: axios melempar `Request failed with status code NNN`,
-/// lalu `error.message` digantikan isi `error.response.data` kalau ada.
-fn galat_axios(res: &HttpResponse) -> HttpError {
+/// Bentuk `Err` untuk respons HTTP gagal: pakai pesan dari body bila ada,
+/// selain itu pesan status HTTP umum.
+fn galat_http(res: &HttpResponse) -> HttpError {
     let bawaan = format!("Request failed with status code {}", res.status);
     let teks = res.text();
-    // axios hanya mem-parse body kalau bisa; kalau tidak, `data` tetap string.
     let pesan = match serde_json::from_str::<Value>(&teks) {
         Ok(Value::String(s)) => Some(s),
         Ok(data @ Value::Object(_)) => ["message", "error"]
             .iter()
-            .find_map(|k| data.get(*k).filter(|v| truthy(v)))
-            .map(teks_js),
+            .find_map(|k| data.get(*k).and_then(Value::as_str))
+            .map(str::to_string),
         Ok(_) => None,
         Err(_) => Some(teks.clone()),
     };
@@ -139,65 +107,71 @@ fn galat_axios(res: &HttpResponse) -> HttpError {
     }
 }
 
-/// `resumeArray || ["", "", "", null, null, null, null, null, null, ""]`.
+/// Nilai default `resumeArray`.
 fn resume_bawaan() -> Value {
     json!(["", "", "", null, null, null, null, null, null, ""])
 }
 
-/// `chat(input = {})` (`gemini.js:2-169`).
-///
-/// `input` boleh string atau objek seperti di JS. `Value::Null`, `false`, `0`,
-/// dan `""` memakai `{message: input}` — sama seperti `input || {}` yang
-/// setelahnya men-|String() oleh plugin.
+/// Kirim percakapan ke Gemini dan kembalikan `{ text, sessionId }`.
 pub fn chat(http: &dyn HttpGet, input: &Value) -> Result<Value, HttpError> {
     let payload = match input {
         Value::String(s) => json!({ "message": s }),
-        lain if !truthy(lain) => json!({ "message": lain }),
-        lain => lain.clone(),
+        Value::Object(_) => input.clone(),
+        _ => {
+            return Err(HttpError {
+                message: "Message is required.".to_string(),
+            });
+        }
     };
 
-    let message = payload.get("message").cloned().unwrap_or(Value::Null);
-    let instruction = payload
-        .get("instruction")
-        .cloned()
-        .unwrap_or_else(|| json!(""));
-    let session_id = payload.get("sessionId").cloned().unwrap_or(Value::Null);
-
-    if !truthy(&message) {
+    let Some(message) = payload
+        .get("message")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+    else {
         return Err(HttpError {
             message: "Message is required.".to_string(),
         });
-    }
+    };
+    let message = message.to_string();
+    let instruction = payload
+        .get("instruction")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let session_id = payload
+        .get("sessionId")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty());
 
-    let mut resume_array = Value::Null;
-    let mut cookie = Value::Null;
+    let mut resume_array: Option<Value> = None;
+    let mut cookie: Option<String> = None;
     let mut saved_instruction = instruction.clone();
 
-    if truthy(&session_id) {
-        // `catch` di JS hanya `console.error`, jadiparsing gagal diam-diam.
-        if let Some(kode) = session_id.as_str() {
-            let isi = String::from_utf8_lossy(&base64_deskep(kode)).to_string();
-            if let Ok(session_data) = serde_json::from_str::<Value>(&isi) {
-                resume_array = session_data
-                    .get("resumeArray")
-                    .cloned()
-                    .unwrap_or(Value::Null);
-                cookie = session_data.get("cookie").cloned().unwrap_or(Value::Null);
-                saved_instruction = if truthy(&instruction) {
-                    instruction.clone()
-                } else if session_data.get("instruction").map(truthy).unwrap_or(false) {
-                    session_data
-                        .get("instruction")
-                        .cloned()
-                        .unwrap_or(Value::Null)
-                } else {
-                    json!("")
-                };
+    if let Some(kode) = session_id {
+        let isi = String::from_utf8_lossy(&base64_deskep(kode)).to_string();
+        if let Ok(session_data) = serde_json::from_str::<Value>(&isi) {
+            resume_array = session_data
+                .get("resumeArray")
+                .filter(|v| v.is_array())
+                .cloned();
+            cookie = session_data
+                .get("cookie")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            if instruction.is_empty() {
+                saved_instruction = session_data
+                    .get("instruction")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("")
+                    .to_string();
             }
         }
     }
 
-    if !truthy(&cookie) {
+    if cookie.is_none() {
         let res = http.call(
             &HttpCall::post(BATCHEXECUTE)
                 .header("content-type", TIPE_FORM)
@@ -207,20 +181,16 @@ pub fn chat(http: &dyn HttpGet, input: &Value) -> Result<Value, HttpError> {
                 .terima_semua_status(),
         )?;
         if !(200..300).contains(&res.status) {
-            return Err(galat_axios(&res));
+            return Err(galat_http(&res));
         }
-        cookie = json!(cookie_pertama(&res).unwrap_or_default());
+        cookie = cookie_pertama(&res);
     }
-    let cookie = teks_js(&cookie);
+    let cookie = cookie.unwrap_or_default();
 
     let request_body = json!([
         [message, 0, null, null, null, null, 0],
         ["en-US"],
-        if truthy(&resume_array) {
-            resume_array
-        } else {
-            resume_bawaan()
-        },
+        resume_array.unwrap_or_else(resume_bawaan),
         null,
         null,
         null,
@@ -290,12 +260,11 @@ pub fn chat(http: &dyn HttpGet, input: &Value) -> Result<Value, HttpError> {
             .terima_semua_status(),
     )?;
     if !(200..300).contains(&res.status) {
-        return Err(galat_axios(&res));
+        return Err(galat_http(&res));
     }
 
     let mut parse1: Option<Value> = None;
     let re = regex::Regex::new(r"(?m)^\d+\n(.+?)\n").expect("pola tetap valid");
-    // `matchAll(...)` lalu `.reverse()`: blok terakhir lebih dulu.
     let blok: Vec<String> = re
         .captures_iter(&res.text())
         .map(|c| c[1].to_string())
@@ -307,11 +276,12 @@ pub fn chat(http: &dyn HttpGet, input: &Value) -> Result<Value, HttpError> {
         let Some(candidate) = real_array
             .get(0)
             .and_then(|v| v.get(2))
-            .filter(|v| truthy(v))
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
         else {
             continue;
         };
-        let Ok(candidate) = serde_json::from_str::<Value>(&teks_js(candidate)) else {
+        let Ok(candidate) = serde_json::from_str::<Value>(candidate) else {
             continue;
         };
         let ada_teks = candidate
@@ -319,8 +289,8 @@ pub fn chat(http: &dyn HttpGet, input: &Value) -> Result<Value, HttpError> {
             .and_then(|v| v.get(0))
             .and_then(|v| v.get(1))
             .and_then(|v| v.get(0))
-            .map(truthy)
-            .unwrap_or(false);
+            .and_then(Value::as_str)
+            .is_some_and(|s| !s.is_empty());
         if ada_teks {
             parse1 = Some(candidate);
             break;
@@ -346,12 +316,11 @@ pub fn chat(http: &dyn HttpGet, input: &Value) -> Result<Value, HttpError> {
     let re_tebal = regex::Regex::new(r"\*\*(.+?)\*\*").expect("pola tetap valid");
     let text = re_tebal.replace_all(teks_awal, "*$1*").to_string();
 
-    // `[...parse1[1], parse1[4][0][0]]` — `parse1[1]` harus bisa di-spread.
     let mut new_resume: Vec<Value> = match parse1.get(1).and_then(Value::as_array) {
         Some(a) => a.clone(),
         None => {
             return Err(HttpError {
-                message: "parse1[1] is not iterable".to_string(),
+                message: "Gagal mem-parsing response Gemini.".to_string(),
             });
         }
     };
@@ -367,7 +336,7 @@ pub fn chat(http: &dyn HttpGet, input: &Value) -> Result<Value, HttpError> {
     let mut session = Map::new();
     session.insert("resumeArray".to_string(), Value::Array(new_resume));
     session.insert("cookie".to_string(), json!(cookie));
-    session.insert("instruction".to_string(), saved_instruction);
+    session.insert("instruction".to_string(), json!(saved_instruction));
     let new_session_id = base64_encode(Value::Object(session).to_string().as_bytes());
 
     Ok(json!({
@@ -376,7 +345,7 @@ pub fn chat(http: &dyn HttpGet, input: &Value) -> Result<Value, HttpError> {
     }))
 }
 
-/// `headers["set-cookie"]?.[0]?.split("; ")[0]` — pasangan pertama saja.
+/// Ambil pasangan pertama dari header `set-cookie`.
 fn cookie_pertama(res: &HttpResponse) -> Option<String> {
     let (_, nilai) = res
         .headers
@@ -565,8 +534,7 @@ mod tests {
             Some(JSPB.to_string())
         );
 
-        // Body StreamGenerate = `f.req=` + `URLSearchParams` (form-urlencoded:
-        // spasi jadi `+`, `!` jadi `%21`).
+        // Body StreamGenerate = `f.req=` + form-urlencoded.
         let body = body_form(&p[1]);
         let terkuti = body.strip_prefix("f.req=").expect("awalan f.req=");
         let payload: Value = serde_json::from_str(&decode_form(terkuti)).expect("f.req harus JSON");
@@ -579,25 +547,18 @@ mod tests {
             request_body[2][0], "",
             "resumeArray bawaan saat session kosong"
         );
-        assert_eq!(
-            request_body[17][0][0], 0,
-            "[[0]] pada indeks 17 (JS gemini.js:58)"
-        );
+        assert_eq!(request_body[17][0][0], 0, "[[0]] pada indeks 17");
         assert_eq!(
             request_body[24][2], "Singkat.",
-            "blok instruction pada indeks 24 (JS gemini.js:68)"
+            "blok instruction pada indeks 24"
         );
         assert_eq!(
             request_body[35].as_array().unwrap().len(),
             20,
-            "[1..20] pada indeks 35 (JS gemini.js:92)"
+            "[1..20] pada indeks 35"
         );
         assert_eq!(request_body[41], json!([1]), "ekor array adalah [1]");
-        assert_eq!(
-            request_body.as_array().unwrap().len(),
-            42,
-            "42 elemen seperti JS"
-        );
+        assert_eq!(request_body.as_array().unwrap().len(), 42, "42 elemen");
         assert!(body.contains("f.req=%5Bnull%2C"), "quote di-encode: {body}");
 
         // `sessionId` = base64 `{resumeArray, cookie, instruction}` urut.
@@ -615,14 +576,14 @@ mod tests {
                 "cookie".to_string(),
                 "instruction".to_string()
             ],
-            "urutan kunci harus seperti JSON.stringify di JS"
+            "urutan kunci sessionId"
         );
         assert_eq!(session["cookie"], "__Secure-ENID=abc");
         assert_eq!(session["instruction"], "Singkat.");
         assert_eq!(
             session["resumeArray"],
             json!(["id_lama", "id_baru"]),
-            "resumeArray = [...parse1[1], parse1[4][0][0]]"
+            "resumeArray = data lama + id baru"
         );
     }
 
@@ -658,7 +619,7 @@ mod tests {
     }
 
     #[test]
-    fn session_rusak_diabaikan_seperti_console_error() {
+    fn session_rusak_diabaikan() {
         let http = stub_dengan_cookie(false, &blok("Aman"));
         let hasil = chat(
             &http,
@@ -690,7 +651,7 @@ mod tests {
     }
 
     #[test]
-    fn pesan_kosong_melempar_teks_js() {
+    fn pesan_kosong_atau_bukan_string_melempar_error() {
         let http = stub_dengan_cookie(false, &blok("x"));
         let salah = chat(&http, &json!({"message": ""})).unwrap_err();
         assert_eq!(salah.message, "Message is required.");
@@ -700,6 +661,9 @@ mod tests {
         );
 
         let salah = chat(&http, &Value::Null).unwrap_err();
+        assert_eq!(salah.message, "Message is required.");
+
+        let salah = chat(&http, &json!({"message": 5})).unwrap_err();
         assert_eq!(salah.message, "Message is required.");
     }
 
@@ -721,7 +685,7 @@ mod tests {
     }
 
     #[test]
-    fn respons_tanpa_blok_valid_melempar_pesan_js() {
+    fn respons_tanpa_blok_valid_melempar_error() {
         let http = stub_dengan_cookie(false, "5\nbukan json\n");
         let salah = chat(&http, &json!({"message": "hai"})).unwrap_err();
         assert_eq!(salah.message, "Gagal mem-parsing response Gemini.");
@@ -735,7 +699,7 @@ mod tests {
     }
 
     #[test]
-    fn galat_http_memakai_pesan_dari_body_seperti_axios() {
+    fn galat_http_memakai_pesan_dari_body() {
         let http = StubHttp::baru(&[(403, r#"{"error":"kuota habis"}"#)]);
         *http.balasan.lock().unwrap() = vec![
             (
@@ -748,7 +712,7 @@ mod tests {
         let salah = chat(&http, &json!({"message": "hai"})).unwrap_err();
         assert_eq!(salah.message, "kuota habis");
 
-        // Body JSON tanpa `error`/`message` -> pesan bawaan axios.
+        // Body JSON tanpa `error`/`message` -> pesan status bawaan.
         let http = StubHttp::baru(&[]);
         *http.balasan.lock().unwrap() = vec![
             (

@@ -9,7 +9,6 @@ pub(crate) const VARIANTS: [(&str, &str, &str); 2] = [
     ("2", "Multiple Contact", "Kirim contact card semua owner"),
 ];
 
-/// `current = db.setting('ownerType') || 1` — baca dari settings.
 pub(crate) fn owner_type_saat_ini(ctx: &Ctx) -> i64 {
     ctx.setting("ownerType")
         .and_then(serde_json::Value::as_i64)
@@ -102,7 +101,6 @@ pub(crate) fn berhasil_ganti(id: i64) -> String {
 pub fn setownertype(ctx: Ctx) -> Reply {
     let current = owner_type_saat_ini(&ctx);
 
-    // `if (variant && /^v?[1-3]$/.test(variant))`.
     if let Some(id) = ctx.args.first().and_then(|a| parse_varian(a)) {
         return Reply::text(berhasil_ganti(id)).with_mutation(Mutation::SetSetting {
             key: "ownerType".into(),
@@ -141,7 +139,7 @@ mod tests {
     }
 
     #[test]
-    fn tabel_varian_sama_dengan_js() {
+    fn tabel_varian_sesuai_format() {
         assert_eq!(VARIANTS.len(), 2);
         assert_eq!(
             VARIANTS[0],
@@ -172,7 +170,7 @@ mod tests {
     }
 
     #[test]
-    fn parse_varian_mirip_regex_js() {
+    fn parse_varian_menerima_format() {
         assert_eq!(parse_varian("1"), Some(1));
         assert_eq!(parse_varian("v1"), Some(1));
         assert_eq!(parse_varian("2"), Some(2));
@@ -192,7 +190,7 @@ mod tests {
     }
 
     #[test]
-    fn berhasil_ganti_bentuk_js() {
+    fn berhasil_ganti_bentuk() {
         assert_eq!(
             berhasil_ganti(2),
             "✅ Owner type diubah ke *V2*\n\n> *Multiple Contact*\n> _Kirim contact card semua owner_"

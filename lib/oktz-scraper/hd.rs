@@ -1,17 +1,9 @@
-//! `src/scraper/hd.js` — unggah berkas ke `photoai.imglarger.com` (dua panggilan).
+//! Unggah berkas ke `photoai.imglarger.com`: multipart ke `PhoAi/Upload` lalu
+//! cek status lewat `PhoAi/CheckStatus`.
 //!
-//! Yang disalin dari JS:
-//! - `fs.createReadStream(filePath)` + `form.append("file", ...)` — `form-data`
-//!   memakai `path.basename(value.path)` sebagai `filename` dan
-//!   `mime.lookup(value.path)` sebagai content-type part berkas.
-//! - `form.append("type", 13)` dan `form.append("scaleRadio", 2)` — angka jadi
-//!   string ("13", "2"), urutan part: file, type, scaleRadio.
-//! - `return data.data;` — satu amplop `data` dari axios dibuka; kalau `data`
-//!   tidak ada, JS mengembalikan `undefined` (di sini `Null`).
-//!
-//! `httpAxios` (`src/lib/http.js`) memasang timeout 15 detik & maxRedirects 3;
-//! itu batas mesin, bukan tampilan, jadi tidak ditiru (klien Rust punya timeout
-//! global sendiri).
+//! Part multipart berurutan: `file` (nama basename dan MIME dari ekstensi),
+//! `type = 13`, `scaleRadio = 2`. Field `data` pada respons JSON dibuka sebagai
+//! nilai hasil; bila tidak ada, hasilnya `null`.
 
 use std::sync::Arc;
 
@@ -22,12 +14,11 @@ const UPLOAD_URL: &str = "https://photoai.imglarger.com/api/PhoAi/Upload";
 const STATUS_URL: &str = "https://photoai.imglarger.com/api/PhoAi/CheckStatus";
 const UA: &str = "Mozilla/5.0 (Linux; Android 6.0; Nexus 5 Build/MRA58N) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Mobile Safari/537.36";
 
-/// `upload(filePath)` (`hd.js:4-33`) — multipart ke `PhoAi/Upload`.
+/// Unggah berkas ke `PhoAi/Upload` dan kembalikan isi `data`.
 pub fn upload(http: &dyn HttpGet, path: &str) -> Result<Value, HttpError> {
     let data = std::fs::read(path).map_err(|e| HttpError {
         message: e.to_string(),
     })?;
-    // `path.basename(value.path)` dari stream `fs.createReadStream`.
     let nama_berkas = std::path::Path::new(path)
         .file_name()
         .and_then(|s| s.to_str())
@@ -51,8 +42,7 @@ pub fn upload(http: &dyn HttpGet, path: &str) -> Result<Value, HttpError> {
         MultipartPart::field("scaleRadio", "2"),
     ];
 
-    // `...form.getHeaders()` tidak disalin: boundary dibuat klien Rust, dan
-    // content-type pemanggil dibuang untuk body multipart.
+    // Boundary multipart dibuat klien HTTP.
     let res = http.call(
         &HttpCall::post(UPLOAD_URL)
             .with_timeout(60_000)
@@ -76,7 +66,7 @@ pub fn upload(http: &dyn HttpGet, path: &str) -> Result<Value, HttpError> {
     Ok(amplop(res.json()))
 }
 
-/// `get(code)` (`hd.js:35-61`) — `PhoAi/CheckStatus`.
+/// Cek status pemrosesan berdasarkan `code`.
 pub fn get(http: &dyn HttpGet, code: &str) -> Result<Value, HttpError> {
     let res = http.call(
         &HttpCall::post(STATUS_URL)
@@ -101,15 +91,14 @@ pub fn get(http: &dyn HttpGet, code: &str) -> Result<Value, HttpError> {
     Ok(amplop(res.json()))
 }
 
-/// `data.data` — `undefined` kalau tidak ada (di sini `Null`).
+/// Buka amplop `data`; `null` bila tidak ada.
 fn amplop(body: Option<Value>) -> Value {
     body.and_then(|v| v.get("data").cloned())
         .unwrap_or(Value::Null)
 }
 
-/// `mime.lookup` ala `mime-types` untuk ekstensi yang lazim diunggah fitur
-/// HD; ekstensi lain jatuh ke `application/octet-stream` seperti bawaan
-/// `form-data` (basis data `mime-types` lengkap tidak tersedia di crate ini).
+/// Tentukan MIME dari ekstensi berkas; ekstensi tak dikenal menjadi
+/// `application/octet-stream`.
 fn mime_dari_nama(nama: &str) -> &'static str {
     let ext = nama
         .rsplit_once('.')
@@ -208,7 +197,7 @@ mod tests {
         }
     }
 
-    /// Berkas sementara untuk `fs.createReadStream`/`readFileSync` di JS.
+    /// Berkas sementara untuk pengujian unggah.
     fn berkas_sementara(nama: &str, isi: &[u8]) -> std::path::PathBuf {
         let path = std::env::temp_dir().join(format!("oktz-hd-{}-{nama}", std::process::id()));
         std::fs::write(&path, isi).unwrap();
@@ -227,7 +216,7 @@ mod tests {
         assert_eq!(p.len(), 1);
         assert_eq!(p[0].method, oktz_plugin_api::HttpMethod::Post);
         assert_eq!(p[0].url, "https://photoai.imglarger.com/api/PhoAi/Upload");
-        // Urutan part & isi persis seperti `form.append` berurutan di JS.
+        // Urutan part dan isi multipart.
         assert_eq!(
             p[0].body,
             Some(oktz_plugin_api::HttpBody::Multipart(vec![

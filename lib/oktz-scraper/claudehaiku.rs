@@ -1,24 +1,11 @@
-//! `src/scraper/claudehaiku.js` — overchat.ai (`api.overchat.ai`), balasan SSE.
+//! Klien SSE Claude Haiku lewat `api.overchat.ai`.
 //!
-//! Yang ikut disalin dari JS:
-//! - `fetch` tidak melempar untuk 4xx/5xx; `response.ok` dicek sendiri →
-//!   `{ status: false, code, error }` TANPA kunci `model` (beda dari
-//!   `qwen3.js` yang menambahkannya).
-//! - Sisa buffer terakhir TIDAK diproses: loop berhenti saat stream habis dan
-//!   `buffer` tidak pernah diproses lagi, jadi baris `data:` terakhir yang belum
-//!   diakhiri `\n` ikut terbuang.
-//! - `typeof json.id === "string"` dan `typeof json.model === "string"` — nilai
-//!   non-string TIDAK menimpa `responseId`/`responseModel` (beda dari
-//!   `gpt5.js` yang memakai `if (json.id)`).
-//! - `model: responseModel || model` → model konstanta kalau SSE tidak
-//!   mengirim `model`.
-//! - `options.history` yang bukan array: JS melempar `TypeError`; port ini
-//!   memperlakukannya seperti daftar kosong (beda yang diketahui).
+//! Respons non-2xx dikembalikan sebagai `{ status: false, code, error }` tanpa
+//! field `model`. Semua baris `data:` diproses, termasuk baris terakhir tanpa
+//! newline. `id` dan `model` dari SSE hanya dipakai bila bertipe string.
 
 use oktz_plugin_api::{HttpCall, HttpError, HttpGet};
 use serde_json::{Map, Value, json};
-
-use crate::common::truthy;
 
 const API: &str = "https://api.overchat.ai/v1/chat/completions";
 
@@ -26,7 +13,7 @@ const UA: &str = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, 
 
 const MODEL: &str = "claude-haiku-4-5-20251001";
 
-/// `crypto.randomUUID()` — UUID v4 huruf kecil (`claudehaiku.js:9-10`).
+/// UUID v4 huruf kecil.
 fn uuid_v4() -> String {
     let mut b: [u8; 16] = rand::random();
     b[6] = (b[6] & 0x0f) | 0x40; // versi 4
@@ -42,23 +29,24 @@ fn uuid_v4() -> String {
     )
 }
 
-/// `options.<kunci>` kalau truthy; `None` berarti `||` memakai nilai lain.
-fn opsi(options: &Value, kunci: &str) -> Option<Value> {
-    options.get(kunci).filter(|v| truthy(v)).cloned()
+fn opsi_teks(options: &Value, kunci: &str) -> Option<String> {
+    options
+        .get(kunci)
+        .and_then(Value::as_str)
+        .filter(|v| !v.is_empty())
+        .map(str::to_string)
 }
 
-/// `ClaudeHaiku(prompt, options = {})` (`claudehaiku.js:8-116`).
+/// Kirim prompt ke overchat.ai dan rakit balasan SSE.
 pub fn claude_haiku(http: &dyn HttpGet, prompt: &str, options: &Value) -> Result<Value, HttpError> {
-    let chat_id = opsi(options, "chatId").unwrap_or_else(|| json!(uuid_v4()));
-    let device_id = opsi(options, "deviceId").unwrap_or_else(|| json!(uuid_v4()));
+    let chat_id = opsi_teks(options, "chatId").unwrap_or_else(uuid_v4);
+    let device_id = opsi_teks(options, "deviceId").unwrap_or_else(uuid_v4);
 
     let mut messages: Vec<Value> = Vec::new();
     if let Some(riwayat) = options.get("history").and_then(Value::as_array) {
         for item in riwayat {
             let mut pesan = Map::new();
             pesan.insert("id".to_string(), json!(uuid_v4()));
-            // `{role: item.role, content: item.content}` — kunci `undefined`
-            // tidak ikut `JSON.stringify`.
             for kunci in ["role", "content"] {
                 if let Some(v) = item.get(kunci) {
                     pesan.insert(kunci.to_string(), v.clone());
@@ -90,7 +78,7 @@ pub fn claude_haiku(http: &dyn HttpGet, prompt: &str, options: &Value) -> Result
     let res = http.call(
         &HttpCall::post(API)
             .header("sec-ch-ua-platform", "\"Android\"")
-            .header("x-device-uuid", teks_js(&device_id))
+            .header("x-device-uuid", &device_id)
             .header(
                 "sec-ch-ua",
                 "\"Google Chrome\";v=\"147\", \"Not.A/Brand\";v=\"8\", \"Chromium\";v=\"147\"",
@@ -107,7 +95,6 @@ pub fn claude_haiku(http: &dyn HttpGet, prompt: &str, options: &Value) -> Result
             .header("accept-language", "id-ID,id;q=0.9")
             .header("priority", "u=1, i")
             .json(&body)
-            // `fetch` tidak melempar untuk 4xx/5xx.
             .terima_semua_status(),
     )?;
 
@@ -134,17 +121,11 @@ pub fn claude_haiku(http: &dyn HttpGet, prompt: &str, options: &Value) -> Result
 }
 
 /// Baris `data:` satu stream → (jawaban, id terakhir, model terakhir).
-///
-/// Dipisah dari bagian HTTP supaya bisa diuji tanpa jaringan sama sekali.
 fn rakit_sse(teks: &str) -> (String, Option<String>, Option<String>) {
-    let mut baris: Vec<&str> = teks.split('\n').collect();
-    // Sisa buffer terakhir dibuang, sama seperti JS yang tidak memprosesnya.
-    baris.pop();
-
     let mut jawaban = String::new();
     let mut response_id = None;
     let mut response_model = None;
-    for raw_line in baris {
+    for raw_line in teks.lines() {
         let line = raw_line.trim();
         let Some(sisa) = line.strip_prefix("data:") else {
             continue;
@@ -153,11 +134,10 @@ fn rakit_sse(teks: &str) -> (String, Option<String>, Option<String>) {
         if data.is_empty() || data == "[DONE]" {
             continue;
         }
-        // `catch {}` — baris yang gagal di-parse diam-diam dilewati.
         let Ok(j) = serde_json::from_str::<Value>(data) else {
             continue;
         };
-        // `typeof x === "string"` — angka tidak menimpa nilai sebelumnya.
+        // Hanya nilai string yang menimpa id/model sebelumnya.
         if let Some(s) = j.get("id").and_then(Value::as_str) {
             response_id = Some(s.to_string());
         }
@@ -175,19 +155,6 @@ fn rakit_sse(teks: &str) -> (String, Option<String>, Option<String>) {
         }
     }
     (jawaban, response_id, response_model)
-}
-
-/// `String(v)` untuk nilai JSON, dipakai saat nilai masuk ke header (fetch
-/// mengonversi nilai header apa pun ke teks).
-fn teks_js(v: &Value) -> String {
-    match v {
-        Value::String(s) => s.clone(),
-        Value::Bool(b) => b.to_string(),
-        Value::Number(n) => n.to_string(),
-        Value::Array(a) => a.iter().map(teks_js).collect::<Vec<_>>().join(","),
-        Value::Object(_) => "[object Object]".to_string(),
-        Value::Null => "null".to_string(),
-    }
 }
 
 #[cfg(test)]
@@ -325,7 +292,7 @@ mod tests {
             cari_header(&p[0], "content-type"),
             Some("application/json".to_string())
         );
-        // `accept-language` versi pendek, bukan milik qwen3.
+        // `accept-language` versi pendek.
         assert_eq!(
             cari_header(&p[0], "accept-language"),
             Some("id-ID,id;q=0.9".to_string())
@@ -367,7 +334,7 @@ mod tests {
         let http = StubHttp::new(vec![(200, "data: [DONE]\n".to_string())]);
         let hasil = claude_haiku(&http, "hai", &json!({"chatId": "", "deviceId": ""})).unwrap();
         assert_eq!(hasil["status"], true);
-        // `responseId` tidak pernah diisi → `null`, bukan kunci hilang.
+        // `responseId` tidak pernah diisi → `null`.
         assert_eq!(hasil["responseId"], Value::Null);
         let p = http.permintaan.lock().unwrap();
         let device = cari_header(&p[0], "x-device-uuid").unwrap();
@@ -387,9 +354,8 @@ mod tests {
     }
 
     #[test]
-    fn id_dan_model_bola_tidak_menimpa_karena_hanya_string() {
-        // `typeof json.id === "string"` — angka diabaikan, `responseId`
-        // tetap `null`.
+    fn id_dan_model_non_string_tidak_menimpa() {
+        // Nilai non-string diabaikan; `responseId` tetap `null`.
         let http = StubHttp::new(vec![(
             200,
             "data: {\"id\":123,\"model\":456,\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n"
@@ -402,7 +368,7 @@ mod tests {
     }
 
     #[test]
-    fn baris_terakhir_tanpa_newline_dan_baris_rusak_dilewati() {
+    fn baris_terakhir_tanpa_newline_tetap_diproses_dan_baris_rusak_dilewati() {
         let http = StubHttp::new(vec![(
             200,
             "data: {rusak\n\
@@ -412,14 +378,11 @@ mod tests {
                 .to_string(),
         )]);
         let hasil = claude_haiku(&http, "hai", &json!({})).unwrap();
-        assert_eq!(
-            hasil["answer"], "A",
-            "Sisa buffer terakhir dibuang seperti JS"
-        );
+        assert_eq!(hasil["answer"], "AB");
     }
 
     #[test]
-    fn status_4xx_dikembalikan_sebagai_objek_error_seperti_fetch() {
+    fn status_4xx_dikembalikan_sebagai_objek_error() {
         let http = StubHttp::new(vec![(401, "kunci salah".to_string())]);
         let hasil = claude_haiku(&http, "hai", &json!({})).unwrap();
         assert_eq!(hasil["status"], false);
@@ -427,14 +390,13 @@ mod tests {
         assert_eq!(hasil["error"], "kunci salah");
         assert!(
             hasil.get("model").is_none(),
-            "JS tidak mengirim model saat gagal"
+            "model tidak dikirim saat gagal"
         );
         assert!(hasil.get("answer").is_none());
     }
 
     #[test]
-    fn history_bukan_array_dianggap_kosong_sesuai_port_lain() {
-        // Beda yang diketahui: JS melempar TypeError di sini.
+    fn history_bukan_array_dianggap_kosong() {
         let http = StubHttp::new(vec![(200, "data: [DONE]\n".to_string())]);
         let hasil = claude_haiku(&http, "hai", &json!({"history": "bukan array"})).unwrap();
         assert_eq!(hasil["status"], true);

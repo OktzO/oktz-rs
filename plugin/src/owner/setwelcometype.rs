@@ -1,13 +1,12 @@
 //! Atur variant tampilan welcome message.
 //!
-//! `Keterbatasan:` tombol `single_select` + `sock.sendButton` tidak punya padanan di
-//! `Ctx`/`Reply`. Body versi awal dikirim apa adanya, lalu baris tombol (`:54-61`) dirender
-//! jadi daftar teks — pola yang sama dengan `owner/setgoodbyetype.rs`.
+//! Baris tombol dirender sebagai daftar teks di dalam body karena `Ctx`/`Reply`
+//! tidak punya komponen tombol.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::Value;
 
-/// `VARIANTS` — `(id, name, desc, emoji)`.
+/// Daftar varian `(id, name, desc, emoji)`.
 const VARIANTS: &[(&str, &str, &str, &str)] = &[
     (
         "1",
@@ -39,12 +38,12 @@ const VARIANTS: &[(&str, &str, &str, &str)] = &[
     ),
 ];
 
-/// `VARIANTS[id]` — pencarian key persis (`id` sudah di-string-kan versi awal).
+/// Cari varian berdasarkan ID.
 fn cari(id: &str) -> Option<(&'static str, &'static str, &'static str, &'static str)> {
     VARIANTS.iter().find(|(i, ..)| *i == id).copied()
 }
 
-/// `${v}` versi awal untuk satu nilai JSON — string apa adanya, angka tanpa `.0`.
+/// Render satu nilai JSON sebagai teks; angka bulat tanpa `.0`.
 fn teks(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
@@ -56,21 +55,19 @@ fn teks(v: &Value) -> String {
     }
 }
 
-/// `parseInt(id) === current` — strict: hanya angka
-/// yang sama.
+/// Apakah ID varian sama dengan nilai tersimpan.
 fn id_sama(id: &str, current: &Value) -> bool {
     let id = id.parse::<i64>().unwrap_or_default();
     current.as_f64().is_some_and(|c| c == id as f64)
 }
 
-/// `/^v?[1-8]$/`, argumen sudah lowercase.
+/// Argumen varian berbentuk `v?1..8`, sudah lowercase.
 fn cocok(variant: &str) -> bool {
     let bersih = variant.strip_prefix('v').unwrap_or(variant);
     matches!(bersih, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8")
 }
 
-/// Body daftar, `None` kalau `VARIANTS[current]` tidak ada — padanan
-/// `TypeError` versi awal pada `VARIANTS[current].name` (`:75`).
+/// Body daftar; `None` bila ID varian tidak dikenal.
 fn daftar(prefix: &str, current: &Value) -> Option<String> {
     let (_, nama, ..) = cari(&teks(current))?;
     let mut body = crate::common::i18n_tr_fill(
@@ -117,20 +114,22 @@ fn daftar(prefix: &str, current: &Value) -> Option<String> {
     is_bot_admin = false
 )]
 pub fn setwelcometype(ctx: Ctx) -> Reply {
-    // `args[0]?.toLowerCase()` (`:41`).
     let variant = ctx.args.first().map(|a| a.to_lowercase());
-    // `db.setting("welcomeType") || 1` (`:42`).
     let current = ctx
         .setting("welcomeType")
-        .filter(|v| crate::common::js_truthy_value(v))
+        .filter(|v| crate::owner::bernilai_ref(v))
         .cloned()
         .unwrap_or(serde_json::json!(1));
+    let current = if cari(&teks(&current)).is_some() {
+        current
+    } else {
+        serde_json::json!(1)
+    };
 
     if let Some(v) = &variant
         && cocok(v)
     {
-        // `parseInt(variant.replace("v", ""))` (`:44`) — regex di atas menjamin
-        // 1–8, jadi hasilnya selalu id yang ada di `VARIANTS`.
+        // `cocok` menjamin ID 1-8 ada di daftar varian.
         let id: i64 = v.strip_prefix('v').unwrap_or(v).parse().unwrap_or(1);
         let (_, nama, desc, emoji) = cari(&id.to_string()).unwrap_or(("", "", "", ""));
         return Reply::text(ctx.tr_fill(
@@ -189,7 +188,7 @@ mod tests {
     }
 
     #[test]
-    fn terdaftar_dengan_meta_js() {
+    fn terdaftar_dengan_meta_yang_diharapkan() {
         let p = find("setwelcometype").unwrap();
         assert_eq!(p.meta.name, "setwelcometype");
         assert_eq!(
@@ -207,7 +206,7 @@ mod tests {
         assert_eq!(p.meta.energi, 0);
         assert!(p.meta.is_owner);
         assert!(!p.meta.is_group && !p.meta.is_private);
-        assert!(!p.meta.is_admin, "isAdmin tidak ada di JS");
+        assert!(!p.meta.is_admin);
     }
 
     #[test]
@@ -222,7 +221,7 @@ mod tests {
     }
 
     #[test]
-    fn v3_menyimpan_id_dan_membalas_persis_js() {
+    fn v3_menyimpan_id_dan_membalas_sesuai_format() {
         let r = run(&["v3"], Value::Null);
         assert_eq!(
             text_of(&r),
@@ -233,7 +232,6 @@ mod tests {
 
     #[test]
     fn argumen_besar_dan_prefix_v_diterima() {
-        // `args[0]?.toLowerCase()` + `/^v?[1-8]$/` (`:41-43`).
         let r = run(&["V5"], Value::Null);
         assert!(text_of(&r).contains("✨ *V5 — Simple*"), "{}", text_of(&r));
         assert_eq!(tipe_tersimpan(&r), Some(serde_json::json!(5)));
@@ -289,7 +287,7 @@ mod tests {
     }
 
     #[test]
-    fn blok_penjelasan_js_dan_penutupnya_utuh() {
+    fn blok_penjelasan_dan_penutupnya_utuh() {
         let body = text_of(&run(&[], Value::Null));
         for baris in [
             "*PENJELASAN TIPE:*",
@@ -303,8 +301,7 @@ mod tests {
     }
 
     #[test]
-    fn tanda_aktif_mengikuti_strict_equality_js() {
-        // `parseInt(id) === current` (`:56`).
+    fn tanda_aktif_hanya_untuk_angka_yang_sama() {
         let body = text_of(&run(&[], serde_json::json!({"welcomeType": 5})));
         assert!(body.contains("✨ V5 ✓ — Simple"), "{body}");
         assert!(!body.contains("V1 ✓"), "{body}");
@@ -313,7 +310,6 @@ mod tests {
             "{body}"
         );
 
-        // `"5"` string tidak === 5: tidak ada tanda, nama tetap kebaca.
         let body = text_of(&run(&[], serde_json::json!({"welcomeType": "5"})));
         assert!(!body.contains('✓'), "{body}");
         assert!(
@@ -323,26 +319,25 @@ mod tests {
     }
 
     #[test]
-    fn nilai_falsy_jatuh_ke_tipe_1() {
-        for falsy in [Value::Null, serde_json::json!(0), serde_json::json!("")] {
-            let body = text_of(&run(&[], serde_json::json!({ "welcomeType": falsy })));
-            assert!(body.contains("*V1 — Canvas Image*"), "{falsy:?}");
+    fn nilai_kosong_atau_nol_jatuh_ke_tipe_1() {
+        for kosong in [Value::Null, serde_json::json!(0), serde_json::json!("")] {
+            let body = text_of(&run(&[], serde_json::json!({ "welcomeType": kosong })));
+            assert!(body.contains("*V1 — Canvas Image*"), "{kosong:?}");
         }
     }
 
     #[test]
-    fn tipe_tersimpan_di_luar_1_sampai_8_berakhir_error_template() {
-        // versi awal: `VARIANTS[current].name` melempar TypeError (`:75`).
+    fn tipe_tersimpan_di_luar_1_sampai_8_jatuh_ke_tipe_1() {
         for rusak in [
             serde_json::json!(99),
             serde_json::json!("x"),
             serde_json::json!(true),
         ] {
             let r = run(&[], serde_json::json!({ "welcomeType": rusak }));
-            assert_eq!(
-                text_of(&r),
-                crate::common::error_template_bawaan(".", "setwelcometype"),
-                "{rusak:?}"
+            assert!(
+                text_of(&r).contains("*V1 — Canvas Image*"),
+                "{rusak:?}: {}",
+                text_of(&r)
             );
             assert!(r.mutations().is_empty(), "{rusak:?}");
         }

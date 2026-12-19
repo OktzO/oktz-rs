@@ -328,14 +328,7 @@ fn gambar_ping(ping_ms: u128, bot_uptime: u64) -> Vec<u8> {
         [(30, 41, 59), (15, 23, 42)],
         (56, 189, 248),
     );
-    teks_atas(
-        &mut k,
-        "⌖ NODE.JS ENGINE",
-        840,
-        195,
-        22.0,
-        [56, 189, 248, 255],
-    );
+    teks_atas(&mut k, "⌖ RUST ENGINE", 840, 195, 22.0, [56, 189, 248, 255]);
     k.teks("RSS:", 840, 220, 20.0, [148, 163, 184, 255]);
     k.teks(&fmt_size(heap_used), 980, 220, 20.0, [56, 189, 248, 255]);
     k.teks("Heap Used:", 840, 255, 20.0, [148, 163, 184, 255]);
@@ -344,7 +337,7 @@ fn gambar_ping(ping_ms: u128, bot_uptime: u64) -> Vec<u8> {
     k.teks(&fmt_size(heap_total), 980, 290, 20.0, [56, 189, 248, 255]);
     k.teks("External:", 840, 325, 20.0, [148, 163, 184, 255]);
     k.teks(&fmt_size(heap_used), 980, 325, 20.0, [56, 189, 248, 255]);
-    k.teks("V8 Engine:", 840, 360, 20.0, [148, 163, 184, 255]);
+    k.teks("Runtime:", 840, 360, 20.0, [148, 163, 184, 255]);
     k.teks(v8, 980, 360, 20.0, [248, 250, 252, 255]);
 
     k.kotak_gradient(
@@ -543,11 +536,11 @@ mod tests {
             "🖥️ *INFORMASI SISTEM*",
             "💻 *INFORMASI CPU*",
             "🧠 *PENGGUNAAN MEMORI*",
-            "📦 *MEMORI NODEJS*",
+            "📦 *MEMORI PROSES*",
             "⏱️ *WAKTU AKTIF (UPTIME)*",
             "> ◦ *Hostname:*",
             "> ◦ *Load Avg:*",
-            "> ◦ *Heap Total:*",
+            "> ◦ *Total:*",
             "> ◦ *Uptime Bot:*",
             "Sistem berjalan stabil dan menyelesaikan kalkulasi dalam waktu eksekusi *12ms*",
         ] {

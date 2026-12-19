@@ -1,6 +1,5 @@
 //! Bypass shortlink / skiplink menggunakan izen.
 //!
-//! `Keterbatasan:` `m.react("⏳")` dan `m.react("✅")` terjadi pada satu pesan, sementara
 //! `Reply::with_reaction` hanya satu emoji — hanya `✅` yang dibawa. `encode_uri_component`
 //! disalin ke sini karena rule port tidak menyentuh file plugin lain.
 
@@ -171,7 +170,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("izen").unwrap();
         assert_eq!(p.meta.name, "izen");
         assert_eq!(p.meta.alias, ["skiplink", "izen"]);
@@ -187,7 +186,7 @@ mod tests {
     }
 
     #[test]
-    fn encode_uri_component_mirip_js() {
+    fn encode_uri_component_sesuai_format() {
         assert_eq!(encode_uri_component("a b"), "a%20b");
         assert_eq!(encode_uri_component("a+b"), "a%2Bb");
     }

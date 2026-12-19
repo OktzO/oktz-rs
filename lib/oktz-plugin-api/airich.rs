@@ -1,4 +1,9 @@
-// Port `extractIE` — builder.js:40-212.
+//! Ekstraksi inline entity dan tokenisasi kode untuk rich AI.
+//!
+//! `extract_ie` mengubah markup `[label](url)`, `[](url)`, dan
+//! `[ekspresi|...]<url>` menjadi placeholder `{{NIXEL_*}}...{{/NIXEL_*}}`
+//! beserta metadata entity. `tokenize_kode` menghasilkan token berjenis untuk
+//! blok kode.
 use crate::rich::{AiSubMessage, RichAi};
 use serde_json::{Map, Value, json};
 
@@ -28,8 +33,8 @@ pub struct HasilEkstrak {
     pub entities: Vec<Value>,
 }
 
-/// `JSON.stringify` JS: bilangan bulat tanpa `.0`.
-fn angka_js(v: f64) -> Value {
+/// Bilangan JSON tanpa `.0` untuk nilai bulat.
+fn angka_json(v: f64) -> Value {
     if v.fract() == 0.0 && v.abs() <= 9_007_199_254_740_992.0 {
         Value::from(v as i64)
     } else {
@@ -39,8 +44,9 @@ fn angka_js(v: f64) -> Value {
     }
 }
 
-/// `Number(x) || default` JS (builder.js:83-87).
-fn angka(s: &str, def: f64) -> f64 {
+/// Bilangan finite bukan nol dari string, atau `def` bila kosong, tidak valid,
+/// nol, atau tak hingga.
+fn angka_atau_default(s: &str, def: f64) -> f64 {
     s.trim()
         .parse::<f64>()
         .ok()
@@ -48,9 +54,9 @@ fn angka(s: &str, def: f64) -> f64 {
         .unwrap_or(def)
 }
 
+/// Ekstrak inline entity dari `teks` sesuai jenis yang aktif di `flag`.
 pub fn extract_ie(teks: &str, flag: &Flag) -> HasilEkstrak {
     if !flag.extract {
-        // builder.js:41-47 — teks apa adanya.
         return HasilEkstrak {
             teks: teks.to_string(),
             entities: Vec::new(),
@@ -72,7 +78,6 @@ pub fn extract_ie(teks: &str, flag: &Flag) -> HasilEkstrak {
         if chars[i] == '[' && (i == 0 || chars[i - 1] != '\\') {
             stack.push(i);
         } else if chars[i] == ']' && i + 1 < n && (chars[i + 1] == '(' || chars[i + 1] == '<') {
-            // builder.js:107-109
             let Some(start) = stack.pop() else {
                 i += 1;
                 continue;
@@ -95,7 +100,6 @@ pub fn extract_ie(teks: &str, flag: &Flag) -> HasilEkstrak {
                 continue;
             }
 
-            // builder.js:125-126
             let raw = potong(&chars, start + 1, i).trim().to_string();
             let mut url = potong(&chars, i + 2, end - 1).trim().to_string();
 
@@ -104,7 +108,6 @@ pub fn extract_ie(teks: &str, flag: &Flag) -> HasilEkstrak {
             let entity: Value;
 
             if open == '<' {
-                // builder.js:132-151
                 if !flag.latex {
                     i += 1;
                     continue;
@@ -122,16 +125,15 @@ pub fn extract_ie(teks: &str, flag: &Flag) -> HasilEkstrak {
                         "latex_expression": txt,
                         "latex_image": {
                             "url": url,
-                            "width": angka_js(angka(ambil(1), 100.0)),
-                            "height": angka_js(angka(ambil(2), 100.0)),
+                            "width": angka_json(angka_atau_default(ambil(1), 100.0)),
+                            "height": angka_json(angka_atau_default(ambil(2), 100.0)),
                         },
-                        "font_height": angka_js(angka(ambil(3), 83.333333333333)),
-                        "padding": angka_js(angka(ambil(4), 15.0)),
+                        "font_height": angka_json(angka_atau_default(ambil(3), 83.333333333333)),
+                        "padding": angka_json(angka_atau_default(ambil(4), 15.0)),
                         "__typename": "GenAILatexItem",
                     },
                 });
             } else if !raw.is_empty() {
-                // builder.js:152-172
                 if !flag.hyperlink {
                     i += 1;
                     continue;
@@ -153,7 +155,6 @@ pub fn extract_ie(teks: &str, flag: &Flag) -> HasilEkstrak {
                     },
                 });
             } else {
-                // builder.js:173-188
                 if !flag.citation {
                     i += 1;
                     continue;
@@ -174,7 +175,6 @@ pub fn extract_ie(teks: &str, flag: &Flag) -> HasilEkstrak {
                 citation_index += 1;
             }
 
-            // builder.js:190-201 — `slice(last, start)` = "" bila `last > start`.
             if last <= start {
                 teks_hasil.push_str(&potong(&chars, last, start));
             }
@@ -197,9 +197,7 @@ fn potong(chars: &[char], a: usize, b: usize) -> String {
     chars[a..b].iter().collect()
 }
 
-// Port `tokenizer` — builder.js:1540-2203.
-
-/// Jenis highlight token (padanan `TYPE_MAP` builder.js:2042-2049).
+/// Jenis highlight token kode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Highlight {
     Default,
@@ -229,7 +227,7 @@ pub struct KodeToken {
     pub jenis: Highlight,
 }
 
-/// 12 set kata kunci — disalin persis dari builder.js:1541-2022.
+/// Set kata kunci untuk 12 bahasa yang didukung tokenizer.
 fn kata_kunci(lang_lower: &str) -> &'static [&'static str] {
     match lang_lower {
         "javascript" => &[
@@ -570,8 +568,9 @@ fn kata_kunci(lang_lower: &str) -> &'static [&'static str] {
     }
 }
 
-/// `\s` JS persis (bukan `char::is_whitespace` Rust — beda di beberapa codepoint).
-fn spasi_js(c: char) -> bool {
+/// Spasi yang dikenali tokenizer; daftar eksplisit agar stabil terhadap
+/// klasifikasi whitespace Unicode.
+fn spasi_kode(c: char) -> bool {
     matches!(
         c,
         '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'
@@ -598,23 +597,23 @@ fn dorong(tokens: &mut Vec<KodeToken>, isi: &str, jenis: Highlight) {
     }
 }
 
+/// Tokenisasi blok kode untuk bahasa yang diberikan. Nama bahasa tidak peka
+/// huruf besar-kecil; bahasa kosong atau teks polos menghasilkan satu token
+/// default.
 pub fn tokenize_kode(kode: &str, bahasa: &str) -> Vec<KodeToken> {
-    // builder.js:2025-2040 — perbandingan `lang` MENTAH (peka huruf besar).
-    if bahasa.is_empty() || bahasa == "txt" || bahasa == "text" || bahasa == "plaintext" {
+    let lang = bahasa.to_lowercase();
+    if lang.is_empty() || matches!(lang.as_str(), "txt" | "text" | "plaintext") {
         return vec![KodeToken {
             isi: kode.into(),
             jenis: Highlight::Default,
         }];
     }
 
-    // builder.js:2051 — lookup keyword pakai lowercase.
-    let lang_lower = bahasa.to_lowercase();
-    let kata = kata_kunci(&lang_lower);
+    let kata = kata_kunci(&lang);
     let chars: Vec<char> = kode.chars().collect();
     let n = chars.len();
     let mut tokens: Vec<KodeToken> = Vec::new();
-    // builder.js:2071-2082 — kelas identifier per `lang.toLowerCase()`.
-    let is_ident = |c: char| match lang_lower.as_str() {
+    let is_ident = |c: char| match lang.as_str() {
         "css" => c.is_ascii_alphanumeric() || matches!(c, '_' | '$' | '-'),
         "html" => c.is_ascii_alphanumeric() || matches!(c, '_' | '$' | ':' | '-'),
         _ => c.is_ascii_alphanumeric() || matches!(c, '_' | '$'),
@@ -624,10 +623,9 @@ pub fn tokenize_kode(kode: &str, bahasa: &str) -> Vec<KodeToken> {
     while i < n {
         let c = chars[i];
 
-        if spasi_js(c) {
-            // builder.js:2087-2096
+        if spasi_kode(c) {
             let s = i;
-            while i < n && spasi_js(chars[i]) {
+            while i < n && spasi_kode(chars[i]) {
                 i += 1;
             }
             let isi: String = chars[s..i].iter().collect();
@@ -635,9 +633,8 @@ pub fn tokenize_kode(kode: &str, bahasa: &str) -> Vec<KodeToken> {
             continue;
         }
 
-        // builder.js:2098-2107 — `#` komentar hanya utk python/bash (lang mentah).
         if (c == '/' && i + 1 < n && chars[i + 1] == '/')
-            || (c == '#' && (bahasa == "python" || bahasa == "bash"))
+            || (c == '#' && matches!(lang.as_str(), "python" | "bash"))
         {
             let s = i;
             while i < n && chars[i] != '\n' {
@@ -649,7 +646,6 @@ pub fn tokenize_kode(kode: &str, bahasa: &str) -> Vec<KodeToken> {
         }
 
         if c == '"' || c == '\'' || c == '`' {
-            // builder.js:2109-2128
             let s = i;
             let q = c;
             i += 1;
@@ -669,7 +665,6 @@ pub fn tokenize_kode(kode: &str, bahasa: &str) -> Vec<KodeToken> {
         }
 
         if c.is_ascii_digit() {
-            // builder.js:2130-2139
             let s = i;
             while i < n && (chars[i].is_ascii_digit() || matches!(chars[i], '.' | '_')) {
                 i += 1;
@@ -680,7 +675,6 @@ pub fn tokenize_kode(kode: &str, bahasa: &str) -> Vec<KodeToken> {
         }
 
         if c.is_ascii_alphabetic() || matches!(c, '_' | '$') {
-            // builder.js:2141-2190
             let s = i;
             while i < n && is_ident(chars[i]) {
                 i += 1;
@@ -690,19 +684,17 @@ pub fn tokenize_kode(kode: &str, bahasa: &str) -> Vec<KodeToken> {
 
             if kata.contains(&word.as_str()) {
                 jenis = Highlight::Keyword;
-            } else if bahasa == "css" {
-                // builder.js:2154-2163 — css branch pakai lang mentah.
+            } else if lang == "css" {
                 let mut j = i;
-                while j < n && spasi_js(chars[j]) {
+                while j < n && spasi_kode(chars[j]) {
                     j += 1;
                 }
                 if j < n && chars[j] == ':' {
                     jenis = Highlight::Keyword;
                 }
-            } else if bahasa == "html" {
-                // builder.js:2164-2174 — html branch pakai lang mentah.
+            } else if lang == "html" {
                 let mut p = s as isize - 1;
-                while p >= 0 && spasi_js(chars[p as usize]) {
+                while p >= 0 && spasi_kode(chars[p as usize]) {
                     p -= 1;
                 }
                 if p >= 0 {
@@ -714,9 +706,8 @@ pub fn tokenize_kode(kode: &str, bahasa: &str) -> Vec<KodeToken> {
             }
 
             if jenis == Highlight::Default {
-                // builder.js:2176-2186
                 let mut j = i;
-                while j < n && spasi_js(chars[j]) {
+                while j < n && spasi_kode(chars[j]) {
                     j += 1;
                 }
                 if j < n && chars[j] == '(' {
@@ -728,7 +719,6 @@ pub fn tokenize_kode(kode: &str, bahasa: &str) -> Vec<KodeToken> {
             continue;
         }
 
-        // builder.js:2192-2193
         dorong(&mut tokens, &c.to_string(), Highlight::Default);
         i += 1;
     }
@@ -736,7 +726,6 @@ pub fn tokenize_kode(kode: &str, bahasa: &str) -> Vec<KodeToken> {
     tokens
 }
 
-// builder.js:2253-2261 — newLayout('Single', primitive).
 fn new_layout(primitive: Value) -> Value {
     json!({
         "view_model": {
@@ -747,7 +736,7 @@ fn new_layout(primitive: Value) -> Value {
 }
 
 impl RichAi {
-    // builder.js:1037-1064
+    /// Tambah submessage teks dan section markdown dengan inline entity.
     pub fn teks(&mut self, teks: &str) -> &mut Self {
         let h = extract_ie(teks, &Flag::default());
         self.submessages.push(AiSubMessage::Teks {
@@ -766,7 +755,7 @@ impl RichAi {
         self
     }
 
-    // builder.js:1066-1090
+    /// Tambah submessage kode dan section code block bertoken.
     pub fn kode(&mut self, bahasa: &str, kode: &str) -> &mut Self {
         let blok = tokenize_kode(kode, bahasa);
         self.submessages.push(AiSubMessage::Kode {
@@ -788,12 +777,12 @@ impl RichAi {
         self
     }
 
-    // builder.js:1092-1115, 2205-2251
+    /// Tambah submessage tabel dan section tabel. Baris pertama dianggap
+    /// heading; semua baris dipadkan ke jumlah kolom maksimum.
     pub fn tabel(&mut self, baris: Vec<Vec<String>>) -> &mut Self {
-        if baris.is_empty() {
+        let Some((header, sisa)) = baris.split_first() else {
             return self;
-        }
-        let (header, sisa) = baris.split_first().unwrap();
+        };
         let max_len = std::iter::once(header.len())
             .chain(sisa.iter().map(|r| r.len()))
             .max()
@@ -833,7 +822,8 @@ impl RichAi {
                 .collect();
             let ada_entity = markdown_cells.iter().any(|c| {
                 c.get("inline_entities")
-                    .is_some_and(|v| !v.as_array().unwrap().is_empty())
+                    .and_then(Value::as_array)
+                    .is_some_and(|v| !v.is_empty())
             });
             let mut row: Map<String, Value> = Map::new();
             row.insert("is_header".into(), Value::Bool(is_header));
@@ -861,6 +851,7 @@ impl RichAi {
         self
     }
 
+    /// Tambah section JSON mentah.
     pub fn section(&mut self, section: Value) -> &mut Self {
         self.sections.push(section);
         self
@@ -881,9 +872,8 @@ mod tests {
         assert_eq!(Highlight::Comment.nama(), "COMMENT");
     }
 
-    // Vektor verbatim dari brief task-2 (oracle builder.js:1540-2203).
     #[test]
-    fn tokenizer_sama_dengan_js() {
+    fn tokenizer_menyorot_kode() {
         let cek = |kode: &str, bahasa: &str, harap: &[(&str, Highlight)]| {
             let got = tokenize_kode(kode, bahasa);
             let got: Vec<(&str, Highlight)> =
@@ -960,10 +950,7 @@ mod tests {
         cek(
             "a() color: x",
             "Text",
-            &[
-                ("a", Highlight::Method),
-                ("() color: x", Highlight::Default),
-            ],
+            &[("a() color: x", Highlight::Default)],
         );
         cek(
             "a() color: x",
@@ -975,7 +962,9 @@ mod tests {
             "CSS",
             &[
                 ("a", Highlight::Method),
-                ("() color: x", Highlight::Default),
+                ("() ", Highlight::Default),
+                ("color", Highlight::Keyword),
+                (": x", Highlight::Default),
             ],
         );
         cek(
@@ -989,6 +978,51 @@ mod tests {
             ],
         );
         cek("a  b", "javascript", &[("a  b", Highlight::Default)]);
+        cek(
+            "def f():\n# kom",
+            "PYTHON",
+            &[
+                ("def", Highlight::Keyword),
+                (" ", Highlight::Default),
+                ("f", Highlight::Method),
+                ("():\n", Highlight::Default),
+                ("# kom", Highlight::Comment),
+            ],
+        );
+        cek(
+            "<DIV>x</DIV>",
+            "HTML",
+            &[
+                ("<", Highlight::Default),
+                ("DIV", Highlight::Keyword),
+                (">x</", Highlight::Default),
+                ("DIV", Highlight::Keyword),
+                (">", Highlight::Default),
+            ],
+        );
+    }
+
+    #[test]
+    fn bahasa_kode_tidak_peka_huruf_besar_kecil() {
+        for (besar, kecil) in [
+            ("css", "CSS"),
+            ("javascript", "JAVASCRIPT"),
+            ("html", "HTML"),
+            ("python", "PYTHON"),
+        ] {
+            assert_eq!(
+                tokenize_kode("a() color: x = 1", besar),
+                tokenize_kode("a() color: x = 1", kecil),
+                "{besar} vs {kecil}"
+            );
+        }
+        assert_eq!(
+            tokenize_kode("halo 1", "TEXT"),
+            vec![KodeToken {
+                isi: "halo 1".into(),
+                jenis: Highlight::Default,
+            }]
+        );
     }
 
     fn cek(input: &str, flag: Flag, teks: &str, entities: &str) {
@@ -998,7 +1032,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js() {
+    fn extract_ie_menghasilkan_entity() {
         cek(
             "[Vue](https://vuejs.org)",
             Flag::default(),
@@ -1134,7 +1168,8 @@ mod tests {
             "{{NIXEL_HYPERLINK_0}}https://x{{/NIXEL_HYPERLINK_0}}",
             r#"[{"key":"NIXEL_HYPERLINK_0","metadata":{"display_name":"nested (kurung)","is_trusted":true,"url":"https://x","__typename":"GenAIInlineLinkItem"}}]"#,
         );
-        // Link bersarang: match kedua mulai sebelum `last`; JS `slice` = "".
+        // Link bersarang: match kedua mulai sebelum `last`; teks yang sudah
+        // tercakup tidak diulang.
         cek(
             "[[1](a)](b)",
             Flag::default(),
@@ -1149,7 +1184,7 @@ mod tests {
         );
     }
 
-    // --- builder RichAi ---
+    // --- RichAi ---
 
     fn sj(v: &Value) -> String {
         serde_json::to_string(v).unwrap()
@@ -1213,7 +1248,7 @@ mod tests {
     }
 
     #[test]
-    fn builder_tabel_link_oracle() {
+    fn builder_tabel_link() {
         let mut r = RichAi::default();
         r.tabel(vec![
             vec!["Nama".into(), "Link".into()],

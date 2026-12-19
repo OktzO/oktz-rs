@@ -1,7 +1,7 @@
 //! Membuat fake ML profile card.
 //!
-//! `Keterbatasan:` blok SALINAN sama persis dengan `ai/tofigurev2.rs`; angkat ke
-//! `crate::common` kalau plugin di luar ai/canvas turut memakainya.
+//! Helper unggah gambar sama dengan kanvas lain; kandidat untuk dipindah ke
+//! `crate::common`.
 
 use oktz_plugin_api::{
     Ctx, HttpCall, HttpGet, HttpResponse, IncomingKind, MediaSource, MultipartPart, Reply, plugin,
@@ -11,27 +11,18 @@ use serde_json::Value;
 use crate::tools::phisingataubukan::encode_uri_component;
 
 // ===========================================================================
-// SALINAN +
-//
-// Aturan port-brief: helper bersama belum ada di crate, jadi blok ini disalin
-// identik ke empat berkas ai (toemotebatu, tofigurev2, toghibli, tomekah).
-// Angkat ke `crate::common` kalau plugin lain turut memakainya.
-//
-// Tidak bisa disalin: `withTimeout(..., 20000)` per provider — mesin sinkron
-// ini tidak punya timer. `UreqHttp` sudah memasang timeout global 20 detik
-// (`ureq_http.rs:24`), kebetulan sama dengan `PROVIDER_TIMEOUT_MS` versi awal.
+// Helper unggah gambar (sama di beberapa plugin AI/kanvas).
+// Timeout global HTTP 20 detik dari `UreqHttp` menggantikan timeout per provider.
 // ===========================================================================
 
 /// UA browser untuk host yang menolaknya.
 const UA_UPLOAD: &str = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Mobile Safari/537.36";
 
-/// Nama berkas + content-type: versi awal selalu memanggil
-/// `uploadImage(buffer, 'image.jpg')`, dan `mime.lookup('image.jpg')` =
-/// `image/jpeg`.
+/// Nama berkas dan content-type yang dipakai layanan unggah.
 const NAMA_BERKAS: &str = "image.jpg";
 const MIME_BERKAS: &str = "image/jpeg";
 
-/// `res.ok` — padanan `if (!res.ok) throw`.
+/// Status respons 2xx dianggap berhasil.
 fn respons_ok(res: &HttpResponse) -> bool {
     (200..300).contains(&res.status)
 }
@@ -114,7 +105,7 @@ fn uguu(http: &dyn HttpGet, buffer: &[u8]) -> Result<String, String> {
         .and_then(Value::as_array)
         .and_then(|files| files.first())
         .and_then(|f| f.get("url"));
-    if !crate::common::js_truthy(data.get("success")) {
+    if !crate::canvas::nilai_terisi(data.get("success")) {
         return Err("Invalid response".into());
     }
     url_dari(url).ok_or_else(|| "Invalid response".into())
@@ -134,7 +125,7 @@ fn nekohime(http: &dyn HttpGet, buffer: &[u8]) -> Result<String, String> {
         return Err("Nekohime gagal".into());
     }
     let data = res.json().unwrap_or(Value::Null);
-    // `Array.isArray(f) ? f[0]?.url: f?.url`.
+    // Ambil URL dari elemen pertama array atau dari objek langsung.
     let url = match data.get("files") {
         Some(Value::Array(list)) => list.first().and_then(|f| f.get("url")),
         Some(f) => f.get("url"),
@@ -172,9 +163,8 @@ fn tautan_leopard(html: &str) -> Option<String> {
 /// `leopard`.
 fn leopard(http: &dyn HttpGet, buffer: &[u8]) -> Result<String, String> {
     const HALAMAN: &str = "https://leopard.hosting.pecon.us/upload.php";
-    // Pemanasan: status tidak diperiksa, tapi kegagalan jaringan tetap
-    // menggagalkan provider ini (`await fetch(...)` tanpa catch di versi awal).
-    // `terima_semua_status` = `fetch` versi awal yang tidak melempar untuk 4xx/5xx.
+    // Pemanasan GET: status tidak diperiksa, tetapi kegagalan jaringan
+    // menggagalkan provider ini.
     http.call(
         &HttpCall::get(HALAMAN)
             .header("User-Agent", UA_UPLOAD)
@@ -308,8 +298,7 @@ fn upload_ee(http: &dyn HttpGet, buffer: &[u8]) -> Result<String, String> {
     let is_image =
         ["jpg", "jpeg", "png", "webp", "gif", "bmp", "svg", "avif"].contains(&ext.as_str());
 
-    // Pemanasan GET — versi awal tidak memeriksa status, hanya gagal jaringan.
-    // `terima_semua_status` = `fetch` versi awal yang tidak melempar untuk 4xx/5xx.
+    // Pemanasan GET: status tidak diperiksa, hanya kegagalan jaringan.
     http.call(
         &HttpCall::get("https://www.upload.ee/?")
             .header("User-Agent", UA_UPLOAD)
@@ -372,7 +361,7 @@ fn upload_ee(http: &dyn HttpGet, buffer: &[u8]) -> Result<String, String> {
     // `replaceAll("&amp;", "&")` lalu `replaceAll("&quot;", "\"")`.
     let mut url = raw.replace("&amp;", "&").replace("&quot;", "\"");
     if is_image {
-        // `String.replace("/files/", …)` versi awal mengganti kemunculan PERTAMA.
+        // Ganti kemunculan pertama `/files/` menjadi `/image/`.
         url = url.replacen("/files/", "/image/", 1);
         if let Some(tanpa_html) = url.strip_suffix(".html") {
             url = tanpa_html.to_string();
@@ -505,7 +494,7 @@ pub fn fakeml(ctx: Ctx) -> Reply {
     // Keterbatasan: reaksi 🕕 hilang — `Reply` hanya membawa
     // satu reaksi, jadi hanya reaksi penutup di bawah yang dikirim.
 
-    // Catch hanya membalas `Coba lagi` + reaksi ❌, BUKAN
+    // Jalur gagal hanya membalas `Coba lagi` + reaksi ❌, BUKAN
     // template error.
     let gagal = || Reply::text("Coba lagi").with_reaction("❌");
     let Ok(avatar) = upload_image(&*ctx.http, &buffer) else {
@@ -514,7 +503,7 @@ pub fn fakeml(ctx: Ctx) -> Reply {
     let Ok(res) = ctx.http.get(&api_url(&avatar, nama)) else {
         return gagal();
     };
-    // Baileys yang mengunduh `sendMedia(url, { type: 'image' })`; status
+    // pipeline yang mengunduh gambar dari URL; status
     // non-2xx melempar di sana, jadi di sini pun masuk cabang gagal yang sama.
     if !respons_ok(&res) {
         return gagal();
@@ -619,8 +608,8 @@ mod tests {
         }
     }
 
-    /// `sock.profilePictureUrl` — hasil atau error yang bisa disetel,
-    /// hitungan panggilan supaya cabang tanpa gambar bisa dipastikan.
+    /// Stub `Sock::foto_profil` dengan hasil/error yang bisa disetel dan
+    /// penghitung panggilan.
     #[derive(Debug, Default)]
     struct StubSock {
         foto: Mutex<Option<Result<Option<String>, SockError>>>,
@@ -796,7 +785,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_sesuai_config_js() {
+    fn metadata_sesuai_kontrak() {
         let p = oktz_plugin_api::find("fakeml").unwrap();
         assert_eq!(p.meta.name, "fakeml");
         assert_eq!(p.meta.alias, ["mlbbfake", "mlcard", "mlfake"]);

@@ -83,7 +83,6 @@ pub fn berladang(ctx: Ctx) -> Reply {
     let new_exp = apply_exp(&mut rpg, old_exp, exp_gain);
 
     Reply::sequence_text([
-        // Pesan sebelum jeda `setTimeout`.
         "Menyiapkan cangkul dan menyiram tanah... 🌱💧\nSemoga hari ini panen berlimpah!"
             .to_string(),
         ctx.tr_fill(
@@ -138,7 +137,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("berladang").unwrap();
         assert_eq!(p.meta.name, "berladang");
         assert_eq!(p.meta.alias, ["berkebun"]);
@@ -186,13 +185,6 @@ mod tests {
         assert!(went, "20 harus lolos");
     }
 
-    /// `if (results.length === 0)` memberi 1 padi bernilai 100. Baris hasil
-    /// panen yang cuma SATU-SATUNYA tidak berarti cabang ini — hanya baris
-    /// `padi` berisi `+1` dengan total 100 yang menandai fallback.
-    ///
-    /// Semua 6 tanaman harus gagal agar cabang ini kena: 0.10·0.30·0.50·0.60·
-    /// 0.80·0.90 = 0.00648 per panen. 600 percobaan masih gagal ~2% dan test
-    /// ini diam-diam jadi flaky; 2400 menurunkan ke ~1e-7.
     #[test]
     fn a_failed_harvest_still_yields_one_padi() {
         let mut fallback = 0;
@@ -242,16 +234,14 @@ mod tests {
     }
 
     #[test]
-    fn the_crop_table_keeps_every_js_row() {
+    fn crop_table_contains_all_entries() {
         assert_eq!(CROPS.len(), 6);
         assert_eq!(CROPS[0], ("padi", "🌾 Padi", 90, 2, 8, 100));
         assert_eq!(CROPS[5], ("melon", "🍈 Melon", 10, 1, 1, 1000));
     }
 
-    /// Pesan sebelum jeda persis sama dengan versi awal
-    /// selalu mendahului pesan hasil.
     #[test]
-    fn output_sama_dengan_js() {
+    fn output_matches_expected() {
         for _ in 0..200 {
             let r = run(serde_json::json!({ "rpg": { "stamina": 100 } }));
             let semua = crate::rpg::heal::reply_texts(&r);

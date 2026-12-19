@@ -161,9 +161,6 @@ mod tests {
              _Jika masalah berlanjut, hubungi owner bot_"
         );
         assert_eq!(reaction_of(&r), Some("☢"));
-        // versi awal tetap memanggil `f(url)` di dalam `try`;
-        // kegagalan jaringan terdeteksi justru dari panggilan itu, jadi satu
-        // request harus tercatat oleh stub.
         let seen = http.seen.lock().unwrap();
         assert_eq!(seen.len(), 1);
         assert!(seen[0].starts_with("https://api.neoxr.eu/api/meme?apikey="));

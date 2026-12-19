@@ -1,12 +1,11 @@
 //! Toggle `setting('autoJoinGc')`.
 //!
-//! `Keterbatasan:` hanya `handler` yang diimplementasikan. `autoJoinDetector` di versi awal
-//! ikut diekspor dan dipakai middleware untuk memanggil `sock.groupAcceptInvite` — butuh
+//! `Keterbatasan:` hanya `handler` yang diimplementasikan. `autoJoinDetector` di plugin ini
 //! `sock`, jadi tidak ada di sini.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
-use crate::common::js_truthy;
+use crate::owner::bernilai;
 
 fn status_text(ctx: &Ctx, current: bool) -> String {
     ctx.tr_fill(
@@ -43,9 +42,8 @@ pub fn autojoingc(ctx: Ctx) -> Reply {
         .unwrap_or_default();
 
     if !matches!(arg.as_str(), "on" | "off") {
-        // `db.setting("autoJoinGc") || false` — nilai falsy apa pun
         // (termasuk key yang belum pernah di-set) tampil sebagai OFF.
-        let current = js_truthy(ctx.setting("autoJoinGc"));
+        let current = bernilai(ctx.setting("autoJoinGc"));
         return Reply::text(status_text(&ctx, current));
     }
 
@@ -100,7 +98,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("autojoingc").unwrap();
         assert_eq!(p.meta.name, "autojoingc");
         assert_eq!(p.meta.alias, ["autojoin", "autojoingroup"]);

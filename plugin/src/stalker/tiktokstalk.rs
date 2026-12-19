@@ -1,12 +1,11 @@
 //! Stalk akun TikTok lewat Firefly
 //!
-//! `Keterbatasan:` `m.react('🔍')` terjadi sebelum permintaan, jadi pada cabang gagal reaksi
 //! terakhir yang ikut adalah `☢`.
 
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 use serde_json::Value;
 
-use super::npmstalk::{FIREFLY, NEXRAY, js_str, or_dash, short_num};
+use super::npmstalk::{FIREFLY, NEXRAY, or_dash, short_num, teks_json};
 use crate::tools::phisingataubukan::encode_uri_component;
 
 /// Kartu pakai; username sudah dibuang `@` pertama.
@@ -17,7 +16,7 @@ pub(crate) fn help(prefix: &str) -> String {
     )
 }
 
-/// `m.args[0]?.replace('@', '')` — hanya kemunculan pertama, bukan global.
+/// Buang satu karakter `@` pertama dari username.
 pub(crate) fn bersihkan_username(raw: &str) -> String {
     raw.replacen('@', "", 1)
 }
@@ -38,25 +37,23 @@ pub(crate) struct Profil {
     pub link: Value,
 }
 
-/// `raw_followers ?? followers` dan tiga pasangan lainnya — hanya `null`
 /// `undefined` yang jatuh ke nilai kedua.
 fn nullish<'a>(v: &'a Value, kedua: &'a Value) -> &'a Value {
     if v.is_null() { kedua } else { v }
 }
 
-/// Firefly — `!!d.verified` dan `!!d.private`,
-/// sedangkan Nexray dibaca dari stringnya.
+/// Firefly: flag boolean; Nexray: flag dapat berupa string status.
 pub(crate) fn dari_firefly(d: &Value) -> Profil {
     let s = d.get("stats").cloned().unwrap_or_else(json_kosong);
-    let username = js_str(&d["username"]);
+    let username = teks_json(&d["username"]);
     Profil {
         link: Value::String(format!("https://tiktok.com/@{username}")),
         username,
         name: d["nickname"].clone(),
         avatar: d["avatar"].clone(),
         bio: d["signature"].clone(),
-        verified: crate::common::js_truthy_value(&d["verified"]),
-        private: crate::common::js_truthy_value(&d["private"]),
+        verified: crate::stalker::bernilai_ref(&d["verified"]),
+        private: crate::stalker::bernilai_ref(&d["private"]),
         followers: s["followers"].clone(),
         following: s["following"].clone(),
         likes: s["hearts"].clone(),
@@ -69,7 +66,7 @@ pub(crate) fn dari_firefly(d: &Value) -> Profil {
 pub(crate) fn dari_nexray(r: &Value) -> Profil {
     let s = r.get("stats").cloned().unwrap_or_else(json_kosong);
     Profil {
-        username: js_str(&r["username"]),
+        username: teks_json(&r["username"]),
         name: r["name"].clone(),
         avatar: r["avatar"].clone(),
         bio: r["bio"].clone(),
@@ -84,7 +81,6 @@ pub(crate) fn dari_nexray(r: &Value) -> Profil {
     }
 }
 
-/// `d.stats || {}` — objek baru kalau `stats` tidak ada.
 fn json_kosong() -> Value {
     Value::Object(serde_json::Map::new())
 }
@@ -107,7 +103,7 @@ pub(crate) fn caption(p: &Profil) -> String {
             ("p6", &format!("{}", short_num(&p.likes))),
             ("p7", &format!("{}", short_num(&p.videos))),
             ("p8", &format!("{}", or_dash(&p.bio))),
-            ("p9", &format!("{}", js_str(&p.link))),
+            ("p9", &format!("{}", teks_json(&p.link))),
         ],
     )
 }
@@ -148,9 +144,7 @@ pub fn tiktokstalk(ctx: Ctx) -> Reply {
         ))
     {
         let body = res.json().unwrap_or(Value::Null);
-        if body
-            .get("status")
-            .is_some_and(crate::common::js_truthy_value)
+        if body.get("status").is_some_and(crate::stalker::bernilai_ref)
             && body.get("data").is_some_and(|v| !v.is_null())
         {
             profil = Some(dari_firefly(&body["data"]));
@@ -164,9 +158,7 @@ pub fn tiktokstalk(ctx: Ctx) -> Reply {
         ))
     {
         let body = res.json().unwrap_or(Value::Null);
-        if body
-            .get("status")
-            .is_some_and(crate::common::js_truthy_value)
+        if body.get("status").is_some_and(crate::stalker::bernilai_ref)
             && body.get("result").is_some_and(|v| !v.is_null())
         {
             profil = Some(dari_nexray(&body["result"]));
@@ -178,10 +170,10 @@ pub fn tiktokstalk(ctx: Ctx) -> Reply {
     };
 
     let teks = caption(&profil);
-    if !crate::common::js_truthy_value(&profil.avatar) {
+    if !crate::stalker::bernilai_ref(&profil.avatar) {
         Reply::text(teks).with_reaction("✅")
     } else {
-        Reply::image(MediaSource::url(js_str(&profil.avatar)), teks).with_reaction("✅")
+        Reply::image(MediaSource::url(teks_json(&profil.avatar)), teks).with_reaction("✅")
     }
 }
 
@@ -294,7 +286,6 @@ mod tests {
 
     #[test]
     fn hanya_at_pertama_dibuang_bukan_seluruhnya() {
-        // `String.replace('@', '')` tanpa `/g` hanya kena yang pertama.
         assert_eq!(bersihkan_username("@abc"), "abc");
         assert_eq!(bersihkan_username("a@b"), "ab");
         assert_eq!(bersihkan_username("@@x"), "@x");
@@ -310,8 +301,8 @@ mod tests {
         });
         let p = dari_firefly(&d);
         assert_eq!(p.link, serde_json::json!("https://tiktok.com/@u"));
-        assert!(p.verified, "1 truthy di JS");
-        assert!(!p.private, "0 falsy di JS");
+        assert!(p.verified, "nilai 1 dianggap aktif");
+        assert!(!p.private, "nilai 0 dianggap nonaktif");
         let txt = caption(&p);
         assert!(txt.contains("👤 *Username:* @u"));
         assert!(txt.contains("✅ *Verified:* Ya"));

@@ -2,23 +2,18 @@
 //!
 //! Tiga bagian, dipisah supaya bagian yang bisa diuji offline tetap murni:
 //!
-//! 1. **Normalisasi JID** ([`normalize_user_key`]) — port `getUser`
-//!    (`src/lib/database.js:529-536`) dan pembantu `isLidLikeJid`
-//!    (`database.js:7-13`, `lib/lid.js:124-167`).
+//! 1. **Normalisasi JID** ([`normalize_user_key`]) dan klasifikasi JID LID
+//!    ([`is_lid_like_jid`]).
 //! 2. **Adapter store** ([`StoreContext`]) — `RouterContext` di atas
-//!    `oktz_store::JsonStore`. `oktz-store` tidak punya `getUser`/`getGroup`/
-//!    `setting` (itu hanya di JS), jadi peta JSON dibaca langsung di sini.
+//!    `oktz_store::JsonStore`; peta JSON dibaca langsung di sini.
 //! 3. **Pipeline** ([`Pipeline`]) — dedup → gate → route → render → kirim.
 //!
-//! Batas yang diketahui dan sengaja dibiarkan terlihat, bukan disembunyikan:
 //! - `DenyMode` tidak membawa payload, jadi pesan AFK/`onlyThisGroup` tidak
-//!   bisa menginterpolasi `botAfk.reason`/durasi/`onlyThisGroup.link` seperti
-//!   JS. Yang dikirim adalah kalimat yang benar tanpa data yang dikarang.
-//! - Kuota auto-work TIDAK dibakar per-pesan. Di JS `allowAutoWork()` dipanggil
-//!   fitur tertentu saja (`handler.js:984, 1129, 1136, 1143, 1149, 1422`), dan
-//!   `Reply` tidak punya field yang menandai konsumsi itu — membakarnya di sini
-//!   akan menguras kuota untuk command biasa. Gate-nya tetap tersedia lewat
-//!   [`Pipeline::allow_auto_work`].
+//!   bisa menginterpolasi `botAfk.reason`/durasi/`onlyThisGroup.link`. Yang
+//!   dikirim adalah kalimat yang benar tanpa data yang dikarang.
+//! - Kuota auto-work tidak dibakar per-pesan. `Reply` tidak punya field yang
+//!   menandai konsumsi itu — membakarnya di sini akan menguras kuota untuk
+//!   command biasa. Gate-nya tetap tersedia lewat [`Pipeline::allow_auto_work`].
 //!
 //! Media: `Reply::Image` / `Sticker` / `Video` / `Audio` / `Document` membawa
 //! [`MediaSource`]. Tidak ada "kirim dari URL" di whatsapp-rust — `Client::upload`
@@ -77,10 +72,11 @@ use crate::pipeline_gate::{self, GateState};
 use oktz_core::i18n::{self, keys::log as i18n_log, keys::pipeline as i18n_pipeline};
 
 // =============================================================================
-// 1. Normalisasi JID — port `getUser` (database.js:529-536)
+// 1. Normalisasi JID
 // =============================================================================
 
-/// `VALID_COUNTRY_CODES` (`src/lib/lid.js:136-148`).
+/// Kode negara yang dikenali untuk membedakan nomor telepon dari LID
+/// terkonversi di domain `@s.whatsapp.net`.
 const VALID_COUNTRY_CODES: &[&str] = &[
     "1", "7", "20", "27", "30", "31", "32", "33", "34", "36", "39", "40", "41", "43", "44", "45",
     "46", "47", "48", "49", "51", "52", "53", "54", "55", "56", "57", "58", "60", "61", "62", "63",
@@ -93,7 +89,8 @@ const VALID_COUNTRY_CODES: &[&str] = &[
     "993", "994", "995", "996", "998",
 ];
 
-/// Port `isLidConverted` (`src/lib/lid.js:150-167`).
+/// Apakah JID `@s.whatsapp.net` berisi nomor LID yang sudah dikonversi ke
+/// domain telepon.
 pub fn is_lid_converted(jid: &str) -> bool {
     let Some(number) = jid.strip_suffix("@s.whatsapp.net") else {
         return false;
@@ -115,7 +112,7 @@ pub fn is_lid_converted(jid: &str) -> bool {
     true
 }
 
-/// Port `isLidLikeJid` (`src/lib/database.js:7-13`).
+/// Apakah JID berbentuk LID (`@lid`) atau nomor LID terkonversi.
 pub fn is_lid_like_jid(jid: &str) -> bool {
     if jid.is_empty() {
         return false;
@@ -129,17 +126,16 @@ pub fn is_lid_like_jid(jid: &str) -> bool {
     let Some(number) = jid.strip_suffix("@s.whatsapp.net") else {
         return false;
     };
-    // JS `/^\d+$/.test(number) && number.length >= 10`
+    // Nomor LID: minimal 10 digit angka.
     !number.is_empty() && number.len() >= 10 && number.bytes().all(|b| b.is_ascii_digit())
 }
 
-/// Kunci `users[]` untuk sebuah JID, atau `None` kalau `getUser` mengembalikan
-/// `null` (`database.js:529-536`).
+/// Kunci `users[]` untuk sebuah JID, atau `None` kalau JID bukan pengguna
+/// (grup atau nomor terlalu panjang).
 ///
-/// `jid.replace(/@.+/g, "")` di JS = semua sebelum `@` pertama, jadi
-/// `split('@').next()`. JID `@lid` — dan nomor LID yang sudah dikonversi —
-/// memakai prefiks `lid:` pada kunci; sisanya ditolak kalau terlalu panjang
-/// atau diawali `120` (nomor grup).
+/// Semua karakter sebelum `@` pertama dipakai sebagai kunci. JID `@lid` dan
+/// nomor LID terkonversi memakai prefiks `lid:`; JID lain ditolak kalau
+/// terlalu panjang atau diawali `120` (nomor grup).
 pub fn normalize_user_key(jid: &str) -> Option<String> {
     if jid.is_empty() {
         return None;
@@ -164,11 +160,11 @@ fn top<'a>(store: &'a JsonStore, key: &str) -> Option<&'a Value> {
     store.get(key)
 }
 
-/// Grant akses dari `user.access[]` (`middleware.js:38-52`).
+/// Grant akses dari `user.access[]`.
 ///
-/// `expired` punya tiga kasus dan bedanya berarti:
-/// `null` → tidak pernah kedaluwarsa, **hilang** → `undefined` di JS, yang gagal
-/// di `=== null` DAN gagal di `> Date.now()` sehingga dianggap SUDAH kedaluwarsa.
+/// `expired` punya tiga kasus: `null` berarti tidak pernah kedaluwarsa, field
+/// yang hilang dianggap sudah kedaluwarsa (epoch 0), dan angka adalah waktu
+/// kedaluwarsa dalam milidetik.
 fn access_grants(user: &Value) -> Vec<AccessGrant> {
     let Some(arr) = user.get("access").and_then(Value::as_array) else {
         return Vec::new();
@@ -205,9 +201,9 @@ pub fn user_state_from(users: Option<&Value>, key: &str) -> UserState {
 
 /// `groups[chat]` → `game` / `rpg` / `nsfw`.
 ///
-/// `getGroup` (`database.js:711-714`) TIDAP menormalisasi JID — kunci-nya JID
-/// mentah. `None` berarti grup tidak ada, dan `permission.rs:44-50` memperlakukannya
-/// sebagai "aturan 8/9 dilewati", bukan ditolak.
+/// Kunci dicocokkan apa adanya dengan JID mentah. `None` berarti grup tidak
+/// ada, dan `permission.rs` memperlakukannya sebagai aturan 8/9 dilewati,
+/// bukan ditolak.
 pub fn group_state_from(groups: Option<&Value>, chat: &str) -> Option<GroupState> {
     let g = groups?.get(chat)?;
     Some(GroupState {
@@ -217,7 +213,7 @@ pub fn group_state_from(groups: Option<&Value>, chat: &str) -> Option<GroupState
     })
 }
 
-/// `groups[chat].botMode`, default `"all"` (`handler.js:1517`, `handler.js:1711`).
+/// `groups[chat].botMode`, default `"all"`.
 pub fn group_bot_mode_from(groups: Option<&Value>, chat: &str) -> String {
     groups
         .and_then(|g| g.get(chat))
@@ -228,7 +224,7 @@ pub fn group_bot_mode_from(groups: Option<&Value>, chat: &str) -> String {
         .to_string()
 }
 
-/// `settings.onlyThisGroup` — string atau `{ jid, ... }` (`middleware.js:180-196`).
+/// `settings.onlyThisGroup` — string JID atau objek `{ jid, name, link }`.
 fn only_this_group_jid(settings: Option<&Value>) -> Option<String> {
     match settings?.get("onlyThisGroup")? {
         Value::String(s) if !s.is_empty() => Some(s.clone()),
@@ -241,8 +237,7 @@ fn only_this_group_jid(settings: Option<&Value>) -> Option<String> {
     }
 }
 
-/// `onlyThisGroup.name` / `.link` (`middleware.js:183,185`). String biasa tidak
-/// punya keduanya, jadi kosong — sama seperti JS yang memakai `*undefined*`.
+/// `onlyThisGroup.name` / `.link`; string biasa tidak punya keduanya.
 fn only_this_group_field(settings: Option<&Value>, key: &str) -> String {
     settings
         .and_then(|s| s.get("onlyThisGroup"))
@@ -272,12 +267,11 @@ fn flag(settings: Option<&Value>, key: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// `settings` → [`ModeSettings`]. Kunci persis `middleware.js:143-241`.
+/// `settings` → [`ModeSettings`]. Kunci mengikuti skema settings store.
 pub fn mode_settings_from(settings: Option<&Value>) -> ModeSettings {
     ModeSettings {
-        // `db.setting("botMode") || config.mode || "public"` — string kosong
-        // dibiarkan kosong; `mode::check_mode` (mode.rs:73-77) sudah fallback
-        // ke "public".
+        // String kosong dibiarkan kosong; `mode::check_mode` fallback ke
+        // "public".
         mode: settings
             .and_then(|s| s.get("botMode"))
             .and_then(Value::as_str)
@@ -313,8 +307,7 @@ pub fn mode_settings_from(settings: Option<&Value>) -> ModeSettings {
 }
 
 /// `groups[chat].{selfAdmin,publicAdmin,onlyAdmin}` — `None` per field berarti
-/// "tidak ada override", jadi `settings` global yang dipakai
-/// (`middleware.js:151-156, 240-242`).
+/// tidak ada override, jadi `settings` global yang dipakai.
 pub fn group_overrides_from(groups: Option<&Value>, chat: &str) -> Option<GroupOverrides> {
     let g = groups?.get(chat)?;
     let f = |k: &str| g.get(k).and_then(Value::as_bool);
@@ -325,8 +318,8 @@ pub fn group_overrides_from(groups: Option<&Value>, chat: &str) -> Option<GroupO
     })
 }
 
-/// `settings.capprem[name]` (`middleware.js:69`). `Some(false)` berarti override
-/// implisit dan HARUS menang atas `meta.is_premium`.
+/// `settings.capprem[name]`. `Some(false)` berarti override implisit dan
+/// harus menang atas `meta.is_premium`.
 pub fn capprem_from(settings: Option<&Value>, name: &str) -> Option<bool> {
     settings?.get("capprem")?.get(name)?.as_bool()
 }
@@ -351,7 +344,7 @@ pub struct StoreContext {
     /// lain yang menulis file yang sama tidak diam-diam ditimpa.
     pub path: PathBuf,
     started: Instant,
-    /// Ada tulisan disk sejak flush Turso terakhir (plan Task 2).
+    /// Ada tulisan disk sejak flush Turso terakhir.
     dirty: Arc<std::sync::atomic::AtomicBool>,
     /// Bahasa + `config.messages` global (katalog + override operator).
     /// `OnceLock` karena config dipasang sekali saat boot lewat
@@ -450,8 +443,8 @@ impl StoreContext {
         Ok(mutations.len())
     }
 
-    /// Ambil dan kosongkan flag kotor mirror Turso. `true` = ada tulisan disk
-    /// sejak take terakhir yang belum tentu sampai Turso.
+    /// Ambil dan kosongkan flag kotor sinkronisasi Turso. `true` = ada tulisan
+    /// disk sejak take terakhir yang belum tentu sampai Turso.
     pub fn take_dirty_turso(&self) -> bool {
         self.dirty.swap(false, std::sync::atomic::Ordering::AcqRel)
     }
@@ -467,8 +460,8 @@ impl StoreContext {
     }
 
     /// Restore boot Turso: pasang semua `(store_key, value)` ke disk + snapshot
-    /// DI BAWAH lock snapshot-write, satu buka+tulis file. `apply` yang bersamaan
-    /// menunggu lock ini, jadi tidak ada mutasi yang hilang (review I1).
+    /// di bawah lock snapshot-write, satu buka+tulis file. `apply` yang bersamaan
+    /// menunggu lock ini, jadi tidak ada mutasi yang hilang.
     ///
     /// Mengembalikan jumlah store yang benar-benar dipasang.
     pub fn restore_all(&self, loads: Vec<(String, serde_json::Value)>) -> anyhow::Result<usize> {
@@ -497,7 +490,7 @@ impl StoreContext {
         conn: &libsql::Connection,
     ) -> oktz_core::error::Result<()> {
         // Ambil daftar key dulu lalu baca satu per satu agar `Arc<JsonStore>`
-        // TIDAK dipegang melintasi `.await` jaringan (kalau dipegang, `apply()`
+        // tidak dipegang melintasi `.await` jaringan (kalau dipegang, `apply()`
         // gagal `Arc::get_mut` dan terpaksa membaca+parse ulang seluruh file
         // settings.json dari disk di bawah write lock).
         let keys: Vec<String> = {
@@ -604,25 +597,16 @@ fn apply_mutation(
     Ok(())
 }
 
-/// `setUser` (`database.js:536-603`) atas `users[key]`.
+/// Terapkan data user ke `users[key]`.
 ///
-/// Bentuk implementannya: map user yang ada di-TIRU ke `u` (owned),
-/// semua nilai dihitung dari `u`, lalu ditulis balik sekali di akhir.
-/// Menyalin-pintas menghindari borrow conflict dan sekaligus membuat
-/// urutan "hapus field legacy → salin field bebas → tulis field default"
-/// sama persis dengan urutan baris di JS.
+/// Map user yang ada dikloning, field default/legacy dihitung, lalu ditulis
+/// balik sekali di akhir. Dua invariant:
 ///
-/// Dua bagian yang sering terlewat dan di sini dijaga:
-///
-/// 1. `USER_SET_OVERRIDDEN` (`database.js:23-28`) — key yang ADA di
-///    `data` TIDAK disalin mentah; nilainya ditulis ulang dari
-///    `data.k ?? existing.k ?? default`. Bedanya chiefly di `name`:
-///    `data.name || ...` memakai `||`, jadi `name: ""` jatuh ke
-///    `"Unknown"`, bukan tersimpan sebagai string kosong.
-/// 2. `existing.rpg` / `existing.inventory` di-MERGE satu level
-///    (`{...existing, ...data}`), bukan diganti. Plugin seperti `bank.js`
-///    menulis `rpg.bank` tanpa mengirim ulang seluruh blok `rpg`; kalau
-///    ini jadi replace, `rpg.exp` milik user hilang.
+/// 1. Key di `USER_SET_OVERRIDDEN` tidak disalin mentah; nilainya dihitung
+///    ulang dari `data`/`existing`/default. `name` kosong jatuh ke existing
+///    atau `"Unknown"`.
+/// 2. `rpg`/`inventory` digabung satu level, bukan diganti, supaya plugin yang
+///    hanya menulis satu key tidak menghapus key lain.
 pub fn apply_set_user(users: &mut Value, key: &str, data: &Value, now_ms: i64) {
     let mut u = users
         .get(key)
@@ -631,9 +615,8 @@ pub fn apply_set_user(users: &mut Value, key: &str, data: &Value, now_ms: i64) {
         .unwrap_or_else(|| Value::Object(Default::default()));
     let u = u.as_object_mut().expect("dijamin object di atas");
 
-    // `existing.balance`/`existing.limit` dibaca lalu DIHAPUS supaya field
-    // legacy tidak ikut di-serialize; `balance` jadi `koin`, `limit`
-    // jadi `energi` (database.js:539-548).
+    // Field legacy `balance`/`limit` dimigrasikan ke `koin`/`energi` lalu
+    // dihapus supaya tidak ikut tersimpan.
     let existing_balance = u.get("balance").and_then(Value::as_i64).unwrap_or(0);
     let existing_limit = u
         .get("limit")
@@ -653,13 +636,11 @@ pub fn apply_set_user(users: &mut Value, key: &str, data: &Value, now_ms: i64) {
         }
     }
 
-    // Saldo SEBELUM default `energi` disuntikkan fields loop. Delta energi
-    // harus memakai fallback tier kalau user belum punya record.
+    // Saldo sebelum default `energi` disuntikkan. Delta energi harus memakai
+    // fallback tier kalau user belum punya record.
     let base_energi = u.get("energi").and_then(Value::as_i64);
 
-    // `data.x ?? existing.x ?? default` — `??` hanya jatuh ke kanan saat
-    // kiri `null`/`undefined`, jadi `0` dan `""` TIDAK jadi default.
-    // Plugin rpg bergantung pada ini: `koin: 0` harus tersimpan 0.
+    // Null dianggap tidak ada; `0` dan string kosong tetap tersimpan.
     let num_or = |field: &str, default: Value| -> Value {
         let exist_v = u.get(field).cloned();
         match data.get(field) {
@@ -671,10 +652,7 @@ pub fn apply_set_user(users: &mut Value, key: &str, data: &Value, now_ms: i64) {
         }
     };
 
-    // `data.rpg !== undefined && data.rpg !== existing.rpg
-    //  ? {...existing.rpg, ...data.rpg} : existing.rpg || {}`
-    // (database.js:592-594). Perbandingan `!==` JS di sini sama dengan
-    // "kedua sisi ada dan berbeda nilainya".
+    // Gabung satu level bila kedua sisi objek; selain itu nilai baru menang.
     let merged = |field: &str| -> Value {
         let exist_v = u.get(field).cloned();
         match (data.get(field), &exist_v) {
@@ -686,14 +664,10 @@ pub fn apply_set_user(users: &mut Value, key: &str, data: &Value, now_ms: i64) {
                             m.insert(k.clone(), v.clone());
                         }
                     }
-                    // Salah satu bukan object: spread di JS hanya berlaku
-                    // kalau keduanya object; selain itu `data` yang menang.
                     _ => m = dv.clone(),
                 }
                 m
             }
-            // `{...(existing.x || {}), ...(data.x || {})}` — existing yang
-            // tidak ada tetap menyebarkan `data.x` utuh, bukan `{}`.
             (Some(dv), None) => dv.clone(),
             _ => exist_v.unwrap_or_else(|| Value::Object(Default::default())),
         }
@@ -709,19 +683,16 @@ pub fn apply_set_user(users: &mut Value, key: &str, data: &Value, now_ms: i64) {
         }
     };
 
-    // `data.name || existing.name || "Unknown"` — `||`, bukan `??`.
     let name = data
         .get("name")
-        .filter(|v| truthy(v))
-        .or_else(|| u.get("name").filter(|v| truthy(v)))
+        .filter(|v| is_filled(v))
+        .or_else(|| u.get("name").filter(|v| is_filled(v)))
         .cloned()
         .unwrap_or_else(|| Value::from("Unknown"));
-    // `data.access || existing.access || []` — `||` juga: array kosong di
-    // `data` TIDAK menang, existing dipakai.
     let access = data
         .get("access")
-        .filter(|v| truthy(v))
-        .or_else(|| u.get("access").filter(|v| truthy(v)))
+        .filter(|v| is_filled(v))
+        .or_else(|| u.get("access").filter(|v| is_filled(v)))
         .cloned()
         .unwrap_or_else(|| Value::Array(Vec::new()));
     let lid = if is_lid {
@@ -732,10 +703,8 @@ pub fn apply_set_user(users: &mut Value, key: &str, data: &Value, now_ms: i64) {
     let rpg = merged("rpg");
     let inventory = merged("inventory");
 
-    // Semua nilai dihitung DULU ke dalam daftar, baru ditulis. Kalau
-    // `u.insert` diselang dengan `num_or(...)` yang membaca `u`, borrow
-    // checker menolak — dan urutan hitungannya jadi tidak bisa
-    // dibandingkan baris-per-baris dengan JS.
+    // Semua nilai dihitung dulu, lalu ditulis sekali; `num_or`/`merged` membaca
+    // `u`, jadi `u.insert` tidak boleh diselang di antara perhitungan.
     let fields: Vec<(&str, Value)> = vec![
         ("jid", num()),
         ("lid", lid),
@@ -777,7 +746,7 @@ pub fn apply_set_user(users: &mut Value, key: &str, data: &Value, now_ms: i64) {
         ("inventory", inventory),
         ("access", access),
     ];
-    // Urutan list di atas = urutan baris `u.x = ...` di `database.js:559-601`.
+    // Urutan penulisan field mengikuti skema user yang tersimpan.
     for (k, v) in fields {
         u.insert(k.to_string(), v);
     }
@@ -805,7 +774,7 @@ pub fn apply_set_user(users: &mut Value, key: &str, data: &Value, now_ms: i64) {
     }
 }
 
-/// `setGroup` (`database.js:717-746`) atas `groups[jid]`.
+/// Terapkan data grup ke `groups[jid]`.
 pub fn apply_set_group(groups: &mut Value, jid: &str, data: &Value) {
     let mut g = groups
         .get(jid)
@@ -814,16 +783,16 @@ pub fn apply_set_group(groups: &mut Value, jid: &str, data: &Value) {
         .unwrap_or_else(|| Value::Object(Default::default()));
     let g = g.as_object_mut().expect("dijamin object di atas");
 
-    // `{...existing, ...data}` dulu — field lain ikut mewarisi.
+    // Field yang dikirim digabung lebih dulu; field lain ikut diwarisi.
     if let Some(d) = data.as_object() {
         for (k, v) in d {
             g.insert(k.clone(), v.clone());
         }
     }
 
-    // `data.x ?? existing.x ?? default` untuk field yang punya default
-    // eksplisit di JS. Dihitung semua dulu supaya tidak ada `&g` hidup
-    // sementara `g` di-`insert`.
+    // Nilai null dianggap tidak ada; field yang punya default diisi bila
+    // kosong. Dihitung semua dulu supaya tidak ada `&g` hidup sementara
+    // `g` di-`insert`.
     let pick = |field: &str, default: Value| -> Value {
         let exist_v = g.get(field).cloned();
         match data.get(field) {
@@ -834,10 +803,7 @@ pub fn apply_set_group(groups: &mut Value, jid: &str, data: &Value) {
             },
         }
     };
-    // Urutan = urutan baris di `database.js:735-744`.
     let toggles: Vec<(&str, Value)> = vec![
-        // `config.welcome?.defaultEnabled ?? false` (`database.js:723-725`);
-        // config repo ini `false` (`config.js:186`).
         (
             "welcome",
             pick("welcome", Value::from(GROUP_TOGGLE_DEFAULT)),
@@ -857,10 +823,8 @@ pub fn apply_set_group(groups: &mut Value, jid: &str, data: &Value) {
     for (field, v) in toggles {
         g.insert(field.to_string(), v);
     }
-    // `welcomeMsg`/`goodbyeMsg`/`intro` TIDAK punya default:
-    // `data.x ?? existing.x ?? undefined` berarti key yang tidak ada di
-    // `data` DAN existing tetap `null` di JSON, bukan `undefined` yang
-    // akan hilang saat serialize.
+    // `welcomeMsg`/`goodbyeMsg`/`intro` tidak punya default; key yang tidak
+    // ada tetap `null` di JSON supaya bentuk skema stabil saat serialisasi.
     for field in ["welcomeMsg", "goodbyeMsg", "intro"] {
         g.entry(field.to_string()).or_insert(Value::Null);
         if let Some(v) = data.get(field) {
@@ -869,12 +833,12 @@ pub fn apply_set_group(groups: &mut Value, jid: &str, data: &Value) {
     }
     g.entry("chat".to_string())
         .or_insert_with(|| Value::Object(Default::default()));
-    // `name` dihitung dari objek yang SUDAH ter-merge di atas, jadi
-    // `name` dari `existing` tidak hilang oleh default.
+    // `name` dihitung dari objek yang sudah ter-merge, jadi `name` existing
+    // tidak hilang oleh default.
     let name = data
         .get("name")
-        .filter(|v| truthy(v))
-        .or_else(|| g.get("name").filter(|v| truthy(v)))
+        .filter(|v| is_filled(v))
+        .or_else(|| g.get("name").filter(|v| is_filled(v)))
         .cloned()
         .unwrap_or_else(|| Value::from("Unknown Group"));
     g.insert("jid".into(), Value::from(jid));
@@ -890,8 +854,9 @@ pub fn apply_set_group(groups: &mut Value, jid: &str, data: &Value) {
 const ENERGI_DELTA_KEY: &str = "_energiDelta";
 const ENERGI_FALLBACK_KEY: &str = "_energiFallback";
 
-/// Key yang `setUser` TULIS ULANG dari `data`, jadi tidak boleh disalin
-/// mentah lebih dulu — `USER_SET_OVERRIDDEN` (`database.js:23-28`).
+/// Key yang ditulis ulang oleh `apply_set_user`; nilai yang dikirim plugin
+/// untuk key ini dihitung ulang dari `data`/existing/default, bukan disalin
+/// mentah lebih dulu.
 const USER_SET_OVERRIDDEN: &[&str] = &[
     "jid",
     "name",
@@ -924,19 +889,15 @@ const USER_SET_OVERRIDDEN: &[&str] = &[
 /// Prefiks kunci user untuk JID LID (`normalize_user_key`).
 const USER_KEY_LID_PREFIX: &str = "lid:";
 
-/// `existing.limit !== undefined ? existing.limit : config.energi?.default || 25`
-/// (`database.js:541-543`). Default bot sebenarnya `99999`
-/// (`config.js:114` = `EnergiSettings::default().default`), jadi kedua
-/// angka itu sama dan `25` tidak pernah terlihat di produksi.
+/// Default `energi` untuk user baru tanpa field `limit` legacy.
 const DEFAULT_USER_LIMIT: i64 = 99_999;
 
-/// `config.welcome.defaultEnabled` (`config.js:186`).
+/// Default toggle welcome/goodbye/leave untuk grup baru.
 const GROUP_TOGGLE_DEFAULT: bool = false;
 
-/// Truthiness JavaScript: `false`, `0`, `""`, `null`, `NaN` salah.
-/// `serde_json` tidak punya `NaN`, jadi yang tersisa empat kasus itu.
-/// Array dan object — termasuk yang KOSONG — selalu truthy di JS.
-fn truthy(v: &Value) -> bool {
+/// Nilai JSON dianggap terisi bila bukan null, false, angka nol, atau string
+/// kosong. Array dan object dianggap terisi walau kosong.
+fn is_filled(v: &Value) -> bool {
     match v {
         Value::Null => false,
         Value::Bool(b) => *b,
@@ -946,10 +907,8 @@ fn truthy(v: &Value) -> bool {
     }
 }
 
-/// `new Date(ms).toISOString()` — format sama persis dengan yang ditulis
-/// `database.js:585`, karena `lastSeen` dibaca `Date.parse` oleh
-/// `handler.js:960` dan dibandingkan sebagai string ISO di
-/// `data-pruner.js:36`.
+/// Format timestamp ISO-8601 UTC dengan milidetik, kompatibel dengan nilai
+/// `lastSeen` yang tersimpan dan dibandingkan sebagai string ISO.
 pub fn iso_utc(ms: i64) -> String {
     let (secs, milli) = (ms.div_euclid(1000), ms.rem_euclid(1000));
     let days = secs.div_euclid(86_400);
@@ -1013,8 +972,7 @@ impl RouterContext for StoreContext {
         capprem_from(top(&store, "settings"), name)
     }
 
-    /// JS memakai `process.uptime()`. Tidak ada backing di store, jadi ini
-    /// elapsed sejak `StoreContext` dibuat.
+    /// Uptime proses sejak `StoreContext` dibuat.
     fn uptime_secs(&self) -> u64 {
         self.started.elapsed().as_secs()
     }
@@ -1045,8 +1003,7 @@ impl RouterContext for StoreContext {
 
 impl StoreContext {
     /// `users[key]` mentah untuk `sender` — objek yang di-Ctx jadi
-    /// `user_data`. `Value::Null` kalau tidak ada, persis `getUser` yang
-    /// mengembalikan `null` (`database.js:529-536`).
+    /// `user_data`. `Value::Null` kalau tidak ada.
     pub fn user_entry(&self, sender: &str) -> Value {
         let Some(key) = normalize_user_key(sender) else {
             return Value::Null;
@@ -1058,8 +1015,7 @@ impl StoreContext {
             .unwrap_or(Value::Null)
     }
 
-    /// `groups[chat]` mentah untuk `chat`. Tanpa normalisasi JID, sama seperti
-    /// `getGroup` (`database.js:711-714`).
+    /// `groups[chat]` mentah untuk `chat`, tanpa normalisasi JID.
     pub fn group_entry(&self, chat: &str) -> Value {
         self.read()
             .get("groups")
@@ -1068,16 +1024,15 @@ impl StoreContext {
             .unwrap_or(Value::Null)
     }
 
-    /// `settings` mentah — objek yang jadi `Ctx::settings`, sumber
-    /// `db.setting(key)` (`database.js:753`).
+    /// `settings` mentah — objek yang jadi `Ctx::settings`.
     pub fn settings_entry(&self) -> Value {
         self.read().get("settings").cloned().unwrap_or(Value::Null)
     }
 
-    /// `settings.capenergi` (`handler.js:1856`) — override biaya energi per
-    /// plugin. Nilai `0` BERARTI "command ini gratis" dan harus tetap menang
-    /// atas `plugin.config.energi`, jadi setiap key ikut dibaca bukan hanya
-    /// yang truthy. Key non-numerik diabaikan, bukan diperlakukan `0`.
+    /// `settings.capenergi` — override biaya energi per plugin. Nilai `0`
+    /// berarti command gratis dan harus tetap menang atas
+    /// `plugin.config.energi`, jadi setiap key ikut dibaca. Key non-numerik
+    /// diabaikan, bukan diperlakukan `0`.
     pub fn energy_overrides(&self) -> HashMap<String, i64> {
         let store = self.read();
         top(&store, "settings")
@@ -1091,8 +1046,8 @@ impl StoreContext {
             .unwrap_or_default()
     }
 
-    /// `settings.energi` (`handler.js:1851-1854`). `None` berarti setting-nya
-    /// tidak ada, jadi ikut [`resolve_energi_enabled`] dengan nilai config.
+    /// `settings.energi`. `None` berarti setting tidak ada, jadi ikut
+    /// [`resolve_energi_enabled`] dengan nilai config.
     pub fn energi_enabled_setting(&self) -> Option<bool> {
         let store = self.read();
         top(&store, "settings")
@@ -1100,21 +1055,13 @@ impl StoreContext {
             .and_then(Value::as_bool)
     }
 
-    /// Jumlah (users, premium, groups) dari SELURUH store.
-    ///
-    /// `Object.keys(db.data.users).length` / `Object.keys(db.data.groups).length`
-    /// (`stats.js:54-55`, `ping2.js:100-101`) dan
-    /// `Object.values(db.data.users).filter(u => u.isPremium).length`
-    /// (`ping2.js:102`).
+    /// Jumlah (users, premium, groups) dari seluruh store.
     ///
     /// Dipisah dari [`StoreContext::user_entry`] yang hanya membaca satu entri:
     /// kalau plugin menghitung sendiri dari `user_data`, ia akan melaporkan
     /// "1 user" untuk database berisi ribuan.
     ///
-    /// `ponytail:` `stats.js:56` menyaring field `u.premium` yang TIDAK ADA di
-    /// skema store, jadi `.stats` produksi selalu menampilkan Premium `0`; di
-    /// sini dipakai `isPremium` yang benar-benar tersimpan, supaya angka di dua
-    /// command sama-sama jujur.
+    /// Premium dihitung dari field `isPremium` yang tersimpan.
     pub fn store_totals(&self) -> (usize, usize, usize) {
         let store = self.read();
         let users = top(&store, "users").and_then(Value::as_object);
@@ -1256,13 +1203,13 @@ impl Berkas for BerkasStore {
 }
 
 // =============================================================================
-// 3. Dedup 100 ms — port `debounceMessage` (src/lib/performance.js:10-29)
+// 3. Dedup 100 ms
 // =============================================================================
 
 pub const DEBOUNCE_MS: i64 = 100;
 
-/// `true` berarti duplikat → buang. Kunci dipakai apa adanya; pemanggil yang
-/// membentuknya (`handler.js:926`: `${botId}_${m.chat}_${m.sender}_${m.id}`).
+/// `true` berarti duplikat → buang. Kunci dipakai apa adanya; pemanggil
+/// membentuknya dari bot, chat, pengirim, dan ID pesan.
 #[derive(Debug, Default)]
 pub struct Dedup {
     entries: HashMap<String, i64>,
@@ -1361,11 +1308,8 @@ pub trait MessageSender: Send + Sync {
         })
     }
 
-    /// Kirim dengan ID stanza yang DITENTUKAN. JS
-    /// `relayMessage(jid, msg, { messageId: responseId })` (`play2.js:941`)
-    /// memakai `botResponseId` juga sebagai ID stanza; default di sini
-    /// mendelegasikan ke [`Self::send_with_result`] supaya stub lama tetap
-    /// jalan.
+    /// Kirim dengan ID stanza yang ditentukan. Default mendelegasikan ke
+    /// [`Self::send_with_result`] supaya stub lama tetap jalan.
     fn send_with_id(
         &self,
         to: &str,
@@ -1380,15 +1324,14 @@ pub trait MessageSender: Send + Sync {
     /// JID yang dipakai bot untuk MENGALAMATKAN DIRINYA SENDIRI di `chat` —
     /// `contextInfo.participant` saat yang dikutip adalah kiriman bot.
     ///
-    /// Grup `addressing_mode = lid` menyimpan `key.participant` sebagai LID
-    /// (`group-protection.js:263-283`), jadi di grup bot memakai JID LID-nya
-    /// sendiri; di private chat tidak ada LID, jadi nomor telepon. TIDAK
-    /// PERNAH jid pengirim pemicu maupun jid grup: keduanya bukan alamat bot,
-    /// dan memakainya membuat WA mengira kutipan/reaksi milik orang lain.
+    /// Grup ber-addressing LID menyimpan `key.participant` sebagai LID, jadi
+    /// di grup bot memakai JID LID-nya sendiri; di private chat tidak ada LID,
+    /// jadi nomor telepon. Tidak pernah memakai jid pengirim pemicu maupun jid
+    /// grup: keduanya bukan alamat bot, dan memakainya membuat WA mengira
+    /// kutipan/reaksi milik orang lain.
     ///
-    /// Default `Ok("")` = "tidak diketahui", persis `botJidOf(sock)` yang
-    /// mengembalikan string kosong saat identitasnya belum ada. Pemanggil
-    /// WAJIB memperlakukan itu sebagai tidak diketahui, bukan sebagai JID.
+    /// Default `Ok("")` berarti identitas bot belum diketahui. Pemanggil wajib
+    /// memperlakukannya sebagai tidak diketahui, bukan sebagai JID.
     fn bot_addressing_jid(&self, _chat: &str) -> AddressingBox<'_> {
         Box::pin(async { Ok(String::new()) })
     }
@@ -1414,7 +1357,7 @@ pub trait MessageSender: Send + Sync {
     /// Kirim media: baca sumbernya → upload ke CDN → kirim.
     ///
     /// Terpisah dari `send` karena butuh I/O (disk/HTTP/upload) yang `send`
-    /// tidak punya, dan karena pemanggil harus memilihjalur yang benar.
+    /// tidak punya, dan karena pemanggil harus memilih jalur yang benar.
     /// Default-nya error, BUKAN diam: implementasi yang tidak punya
     /// `Client` (test) akan menolak dengan jelas alih-alih menelan reply.
     fn send_media(&self, _to: &str, _media: PendingMedia) -> SendBox<'_> {
@@ -1458,9 +1401,8 @@ pub trait MessageSender: Send + Sync {
         })
     }
 
-    /// Hapus pesan untuk semua orang di chat (`sock.sendMessage(chat, {delete:
-    /// m.key})`, dipakai rantai group-protection di
-    /// `handler.js:811, 823, 848`).
+    /// Hapus pesan untuk semua orang di chat. Dipakai rantai proteksi grup
+    /// untuk pesan pelanggar.
     ///
     /// `original_sender` adalah pengirim pesan yang dihapus — WA membedakan
     /// revoke-sendiri dari revoke-admin, dan ini yang kedua: bot menghapus
@@ -1480,11 +1422,10 @@ pub trait MessageSender: Send + Sync {
         )
     }
 
-    /// Reaksi ke pesan (`m.react("⏱️")`, `handler.js:1846`).
+    /// Reaksi ke pesan.
     ///
     /// Default-nya error dan hanya dilog, bukan dikembalikan sebagai kegagalan
-    /// ke pemanggil — di JS reaksi juga di-`.catch(() => {})`, jadi gagal
-    /// bereaksi tidak boleh menggagalkan pipeline.
+    /// ke pemanggil — gagal bereaksi tidak boleh menggagalkan pipeline.
     fn react(&self, _chat: &str, _target: &wa::MessageKey, _emoji: &str) -> SendBox<'_> {
         Box::pin(async move { Err(i18n::log_text(i18n_log::PIPELINE_SENDER_NO_REACT).to_string()) })
     }
@@ -1682,8 +1623,8 @@ async fn upload_card_header(client: &Client, media: &PendingMedia) -> Result<wa:
         o.jpeg_thumbnail = thumb;
         o
     });
-    // Tanpa `width`/`height` klien WA merender kotak ABU sampai media
-    // diunduh; `prepareWAMessageMedia` JS selalu menyertakannya.
+    // Tanpa `width`/`height` klien WA merender kotak abu sampai media
+    // diunduh, jadi dimensi asli ikut disertakan bila diketahui.
     if let Some((w, h)) = dimensi_asli(&data_for_thumb)
         && let Some(img) = msg.image_message.as_option_mut()
     {
@@ -1765,8 +1706,7 @@ impl MessageSender for ClientSender {
             let pn = client.pn().map(|j| j.to_string());
             let lid = client.lid().map(|j| j.to_string());
             // Grup addressing LID menyimpan participant sebagai LID, jadi bot
-            // memakai LID-nya sendiri di grup (`group-protection.js:1402-1408`
-            // membandingkan ke PN DAN LID); private chat tidak punya LID.
+            // memakai LID-nya sendiri di grup; private chat tidak punya LID.
             let jid = if chat.ends_with("@g.us") {
                 lid.or(pn)
             } else {
@@ -1790,12 +1730,8 @@ impl MessageSender for ClientSender {
                     Some(src) => load_media(src).await.map_err(|e| e.to_string())?,
                     None => preview.bytes.clone(),
                 };
-                // `MediaType::LinkThumbnail` = `thumbnail-link`
-                // (`wacore/src/download.rs:83,99`).
-                //
-                // `socket.js:1240-1242` — upload gagal BUKAN error: JS
-                // fallback `jpegThumbnail = imgBuf` (thumbnail mentah) lalu
-                // tetap mengirim kartunya.
+                // Upload thumbnail gagal bukan error fatal: pakai thumbnail
+                // mentah sebagai `jpegThumbnail` lalu tetap kirim pesannya.
                 let thumb = buat_thumbnail_pratinjau(&data);
                 let upload = client
                     .upload(
@@ -1930,9 +1866,8 @@ impl MessageSender for ClientSender {
                 let Some(source) = source else {
                     continue;
                 };
-                // Satu sticker gagal tidak boleh menggagalkan seluruh pack —
-                // JS `downloadStickerlyPack` juga `continue` ke sticker
-                // berikutnya, bukan membatalkan.
+                // Satu sticker gagal tidak boleh menggagalkan seluruh pack:
+                // lewati sticker itu dan lanjut ke berikutnya.
                 let bytes = match load_media(&source).await {
                     Ok(b) => b,
                     Err(e) => {
@@ -2050,9 +1985,8 @@ impl MessageSender for ClientSender {
 
     /// Kartu native-flow dengan header gambar.
     ///
-    /// Urutannya meniru JS (`menu.js:594`): upload gambar header dulu
-    /// (`prepareWAMessageMedia`), lalu rakit `interactiveMessage`-nya, lalu
-    /// kirim — `<biz>` disisipkan whatsapp-rust dari isi pesan.
+    /// Upload media header dulu, rakit `interactiveMessage`-nya, lalu kirim —
+    /// `<biz>` disisipkan whatsapp-rust dari isi pesan.
     fn send_card(
         &self,
         to: &str,
@@ -2162,8 +2096,8 @@ impl MessageSender for ClientSender {
         })
     }
 
-    /// `Client::send_reaction_raw` (whatsapp-rust 0.8) dengan
-    /// `MessageContext::message_key()` (`bot.rs:172`) sebagai target.
+    /// `Client::send_reaction_raw` dengan `MessageKey` pesan pemicu sebagai
+    /// target.
     fn react(&self, chat: &str, target: &wa::MessageKey, emoji: &str) -> SendBox<'_> {
         let client = self.client.clone();
         let chat = chat.to_string();
@@ -2361,8 +2295,8 @@ pub struct QuoteSource {
 }
 
 impl QuoteSource {
-    /// Dari pesan inbound yang memicu (`context_info.stanzaId` + `participant` +
-    /// `quotedMessage` — `waproto/src/whatsapp.proto:1624-1631`).
+    /// Dari pesan inbound yang memicu: ID stanza, pengirim, dan pesan yang
+    /// sudah disiapkan untuk kutipan.
     pub fn from_inbound(m: &InboundMessage) -> Option<Self> {
         Some(Self {
             stanza_id: m.info.id.as_str().to_string(),
@@ -2373,13 +2307,12 @@ impl QuoteSource {
 }
 
 /// `m` versi pipeline: pemicu (untuk kutipan) + pengirim (untuk mention
-/// default) + data mentah yang dibutuhkan builder `replyVariant`.
+/// default) + data mentah yang dibutuhkan builder varian balasan.
 ///
-/// Field di luar `quote`/`sender` ada khusus untuk varian kustom
-/// (`serialize.js:1052-1343`), yang menulis `m.chat`, `m.body`, `m.text`,
-/// `m.pushName`, dan `m.message` langsung ke wire. Tanpa field-field itu,
-/// varian 8 akan mengutip teks balasan, bukan teks pemicu — beda yang terlihat
-/// user.
+/// Field di luar `quote`/`sender` dipakai varian kustom yang menulis `chat`,
+/// `body`, `text`, `push_name`, dan `trigger_message` langsung ke wire. Tanpa
+/// field-field itu, varian 8 akan mengutip teks balasan, bukan teks pemicu —
+/// beda yang terlihat user.
 #[derive(Debug, Clone, Default)]
 pub struct ReplyTarget {
     pub quote: Option<QuoteSource>,
@@ -2394,9 +2327,8 @@ pub struct ReplyTarget {
     pub text: String,
     /// `m.message` — pesan pemicu APA ADANYA, bukan teksnya saja.
     pub trigger_message: Option<Box<wa::Message>>,
-    /// Pesan TERAKHIR yang berhasil dikirim di balasan ini — sumber kutipan
-    /// [`oktz_plugin_api::Reply::TextQuotedPrevious`] (JS `{quoted: zanne}`,
-    /// `plugins/main/owner.js:50`).
+    /// Pesan terakhir yang berhasil dikirim di balasan ini — sumber kutipan
+    /// [`oktz_plugin_api::Reply::TextQuotedPrevious`].
     ///
     /// Diisi pipeline saat mengirim [`oktz_plugin_api::Reply::Sequence`], lalu
     /// dibaca render untuk balasan berikutnya. `None` di awal; TIDAK diisi dari
@@ -2411,16 +2343,11 @@ pub struct ReplyTarget {
 
 /// `m` versi pipeline. Satu-satunya cara membuat target supaya tidak ada
 /// tempat yang lupa mengirim `sender`.
-/// `options?.mentions || [m?.sender] || []` (`serialize.js:987`).
 ///
-/// Array kosong TRUTHY di JS, jadi `Reply::TextNoMention` (JS
-/// `mentions: []` eksplisit) tidak boleh jatuh ke default pengirim; varian
-/// lain dengan daftar kosong boleh. Yang tahu bedanya adalah pemanggil,
-/// karena varian `Reply`-nya hanya terlihat di sana.
+/// Varian teks dengan daftar mention kosong memakai pengirim sebagai mention
+/// default. `Reply::TextNoMention` adalah opt-out eksplisit untuk daftar
+/// kosong; varian lain dengan daftar kosong memakai default pengirim.
 fn mentions_of_reply(reply: &Reply, target: &ReplyTarget) -> Vec<String> {
-    // `TextNoMention` = `mentions: []` EKSPLISIT: array kosong adalah TRUTHY di
-    // JS (`[] || [m.sender]` = `[]`), jadi daftar ini tetap kosong dan TIDAK
-    // boleh jatuh ke default pemicu di bawah.
     if let Reply::TextNoMention { .. } = reply.without_mutations() {
         return Vec::new();
     }
@@ -2442,7 +2369,7 @@ fn mentions_of_reply(reply: &Reply, target: &ReplyTarget) -> Vec<String> {
 }
 
 /// `true` kalau balasan ini berbentuk teks murni — satu-satunya bentuk yang
-/// ikut `replyVariant` (`serialize.js:995-1356` cuma punya `text`).
+/// mengikuti varian balasan kustom.
 ///
 /// Kartu, tabel, dan media punya wire contract sendiri (`render_reply`), jadi
 /// varian kustom tidak boleh menimpanya.
@@ -2491,7 +2418,7 @@ pub struct Rendered {
     /// Media header kartu yang belum di-upload. Some = kartu harus lewat
     /// [`MessageSender::send_card`] supaya header gambarnya terpasang.
     pub card_header_media: Option<PendingMedia>,
-    /// Pesan yang perlu di-quote di dalam kartu (JS `quoted: m`).
+    /// Pesan yang perlu dikutip di dalam kartu.
     pub card_quote: Option<QuoteSource>,
 }
 
@@ -2553,21 +2480,18 @@ pub struct PendingMedia {
     pub caption: String,
     pub mentions: Vec<String>,
     pub quote: Option<QuoteSource>,
-    /// `{ type: 'video', gifPlayback: true }` (`socket.js:793`).
+    /// `{ type: 'video', gifPlayback: true }`.
     pub gif_playback: bool,
-    /// `{ type: 'audio', ptt: true }` (`socket.js:802`).
+    /// `{ type: 'audio', ptt: true }`.
     pub ptt: bool,
-    /// `fileName` dokumen. `None` → `"file"` seperti `socket.js:775`.
+    /// `fileName` dokumen. `None` → `"file"`.
     pub file_name: Option<String>,
-    /// `jpegThumbnail` untuk dokumen/video (`serialize.js:1022-1024`,
-    /// `:1126-1128` — varian 2 dan 6 `replyVariant`).
+    /// `jpegThumbnail` untuk dokumen/video.
     pub jpeg_thumbnail: Option<Vec<u8>>,
-    /// `fileLength` — nilai PALSU yang ditulis varian 2/6
-    /// (`serialize.js:1019`, `:1123`) dan harus terkirim apa adanya karena
-    /// user melihatnya di judul dokumen.
+    /// `fileLength` — nilai yang ditampilkan di judul dokumen dan dikirim
+    /// apa adanya bila ditentukan.
     pub file_length: Option<u64>,
-    /// Link preview yang menunggu upload `thumbnail-link`
-    /// (`mediaTypeOverride`, `socket.js:1224-1239`).
+    /// Link preview yang menunggu upload `thumbnail-link`.
     pub preview: Option<PendingPreview>,
     /// Opsi sticker: wire metadata + EXIF input. `None` untuk media non-sticker.
     pub sticker: Option<oktz_plugin_api::StickerOpsi>,
@@ -2587,20 +2511,19 @@ pub struct PendingStickerPack {
     pub emojis: Vec<String>,
 }
 
-/// `sendPreview` (`socket.js:1206-1274`): `extendedTextMessage` yang sudah
-/// lengkap KECUALI field CDN, plus byte thumbnail yang harus di-upload
-/// sebagai `thumbnail-link`.
+/// `extendedTextMessage` yang sudah lengkap kecuali field CDN, plus byte
+/// thumbnail yang harus di-upload sebagai `thumbnail-link`.
 #[derive(Debug, Clone)]
 pub struct PendingPreview {
-    /// `extendedTextMessage` variasi 4 — sudah lengkap, tinggal field CDN.
+    /// `extendedTextMessage` yang sudah dirakit, tinggal field CDN.
     pub message: wa::Message,
     /// Byte yang di-upload sebagai `thumbnail-link`.
     pub bytes: Vec<u8>,
     /// Sumber byte yang belum di-fetch (`MediaSource::url`) — pipeline
     /// `load_media` dulu, lalu upload. `None` = byte-nya sudah di `bytes`.
     pub src: Option<oktz_plugin_api::MediaSource>,
-    /// `true` = varian 11: hasil upload mengisi `faviconMMSMetadata`,
-    /// bukan field thumbnail `extendedTextMessage` (`serialize.js:1294-1316`).
+    /// `true` = hasil upload mengisi `faviconMMSMetadata`, bukan field
+    /// thumbnail `extendedTextMessage`.
     pub favicon: bool,
 }
 
@@ -2645,9 +2568,8 @@ fn build_media_message(kind: MediaKind, up: UploadResponse, media: &PendingMedia
     }
     // WA menolak caption kosong; `Some("")` dikirim apa adanya.
     let caption = (!media.caption.is_empty()).then(|| media.caption.clone());
-    // `fileLength` PALSU varian 2/6 (`serialize.js:1019`, `:1123`) ditulis di
-    // ATAS nilai asli upload: builder library selalu memakai
-    // `UploadResponse::file_length`, tidak ada opsi untuk menimpanya.
+    // `fileLength` yang ditentukan plugin ditulis di atas nilai upload:
+    // builder library selalu memakai `UploadResponse::file_length`.
     let override_length = |m: &mut wa::Message| {
         if let (Some(len), Some(dok)) = (media.file_length, m.document_message.as_option_mut()) {
             dok.file_length = Some(len);
@@ -2674,20 +2596,13 @@ fn build_media_message(kind: MediaKind, up: UploadResponse, media: &PendingMedia
             stiker.file_length = Some(up.file_length);
             stiker.media_key_timestamp = Some(up.media_key_timestamp);
             stiker.mimetype = Some(media.source.mimetype().unwrap_or("image/webp").to_string());
-            // JS tidak pernah menulis isAnimated untuk sticker tunggal
-            // (socket.js:555-559, ruby-baileys) — klien deteksi animasi
-            // dari chunk ANMF di file.
+            // Animasi sticker dideteksi klien dari chunk ANMF di file.
             stiker.is_animated = None;
-            // `stickerSentTs = Date.now()` (onigis messages.js:133,
-            // ruby-baileys messages.js:233) — keduanya menulis ms.
+            // Timestamp pengiriman sticker dalam milidetik.
             stiker.sticker_sent_ts = Some(now_ms());
-            // `premium` dan `emojis` sengaja TIDAK ditulis ke proto --
-            // `ContextInfo` tidak punya field `premium` (whatsapp.proto
-            // waproto 0.7.0 & WAProto onigis), jadi `premium:1` JS
-            // dibuang saat encode dan wire keduanya sama persis.
-            // `StickerMessage.emojis` juga tidak diisi JS (pack info
-            // lewat EXIF). Paritas field wire dikunci test di
-            // `plugin/src/sticker/sticker.rs`.
+            // `premium` dan `emojis` tidak ditulis ke proto: `ContextInfo`
+            // tidak punya field `premium`, dan info pack sticker dibawa lewat
+            // EXIF. Field wire tetap sama dengan klien resmi.
             stiker.context_info = ci.map_or_else(MessageField::none, |c| MessageField::some(*c));
             let mut m = wa::Message::default();
             m.sticker_message = MessageField::some(stiker);
@@ -2705,9 +2620,8 @@ fn dimensi_thumbnail(data: &[u8]) -> Option<(u32, u32)> {
     Some((m.lebar, m.tinggi))
 }
 
-/// `sendPreview` (`socket.js:1226-1239`) dan `faviconMMSMetadata`
-/// (`serialize.js:1294-1316`) — field CDN dari upload `thumbnail-link`
-/// ditulis ke `extendedTextMessage` yang sudah dirakit builder varian.
+/// Field CDN dari upload `thumbnail-link` ditulis ke `extendedTextMessage`
+/// yang sudah dirakit builder varian.
 ///
 /// Dua pesan yang beda cabang, bukan satu nilai yang di-share: varian 4
 /// mengisi field thumbnail pesan (WA menampilkannya sebagai gambar preview
@@ -2729,9 +2643,7 @@ fn patch_preview(
         meta.thumbnail_enc_sha256 = Some(up.file_enc_sha256.to_vec());
         meta.media_key = Some(up.media_key.to_vec());
         meta.media_key_timestamp = Some(up.media_key_timestamp);
-        // JS: `uploadFav.imageMessage.height || 512`
-        // (`serialize.js:1314-1316`) — upload tidak melaporkan dimensi,
-        // jadi nilai fallback-nya yang dipakai.
+        // Upload tidak melaporkan dimensi; pakai ukuran kotak default.
         meta.thumbnail_height = Some(512);
         meta.thumbnail_width = Some(512);
         ext.favicon_mms_metadata = MessageField::some(meta);
@@ -2741,7 +2653,7 @@ fn patch_preview(
         ext.thumbnail_enc_sha256 = Some(up.file_enc_sha256.to_vec());
         ext.media_key = Some(up.media_key.to_vec());
         ext.media_key_timestamp = Some(up.media_key_timestamp);
-        // `socket.js:1231` — jpegThumbnail ikut dari upload thumbnail-link.
+        // `jpegThumbnail` ikut diisi dari thumbnail hasil upload.
         if let Some(t) = thumb {
             // Tanpa thumbnailWidth/Height sebagian klien WA merender
             // pratinjau kecil — dimensi ikut dari thumbnail yang dibuat.
@@ -2892,8 +2804,7 @@ fn image_options(
     o
 }
 
-/// `video_message` (`whatsapp-rust/src/media.rs:92`). Mimetype bawaannya
-/// `video/mp4`, sama seperti yang WA kirim untuk `{ video }`.
+/// `video_message`; mimetype default `video/mp4`.
 fn video_options(
     media: &PendingMedia,
     caption: Option<String>,
@@ -2909,9 +2820,8 @@ fn video_options(
     o
 }
 
-/// `audio_message` (`media.rs:150`). JS menulis `audio/mpeg` kalau pemanggil
-/// tidak memberi mimetype (`socket.js:798`), jadi itu yang dipakai di sini —
-/// bukan default `audio/ogg; codecs=opus` builder.
+/// `audio_message`. Mimetype default `audio/mpeg` bila sumber tidak
+/// menyediakan mimetype.
 fn audio_options(media: &PendingMedia, ci: Option<Box<wa::ContextInfo>>) -> AudioOptions {
     let mut o = AudioOptions::default();
     o.mimetype = Some(media.source.mimetype().unwrap_or("audio/mpeg").to_string());
@@ -2922,8 +2832,8 @@ fn audio_options(media: &PendingMedia, ci: Option<Box<wa::ContextInfo>>) -> Audi
     o
 }
 
-/// `document_message` (`media.rs:119`). `fileName` bawaannya `"file"` dan
-/// mimetype bawaannya `application/octet-stream` — persis `socket.js:775-776`.
+/// `document_message`. `fileName` default `"file"` dan mimetype default
+/// `application/octet-stream`.
 fn document_options(
     media: &PendingMedia,
     caption: Option<String>,
@@ -2957,9 +2867,8 @@ pub(crate) fn context_info(mentions: &[String], quote: Option<&QuoteSource>) -> 
     ci.quoted_message = quote
         .map(|q| MessageField::some(*q.message.clone()))
         .unwrap_or_default();
-    // `stanzaId` kosong TIDAK dikirim: kutipan palsu (varian 2/5/11) tidak
-    // punya `key.id`, dan JS menulis `undefined` yang hilang saat
-    // serialize — `Some("")` akan terkirim sebagai field kosong.
+    // `stanzaId` kosong tidak dikirim: kutipan tanpa ID tetap harus valid
+    // tanpa field kosong di wire.
     ci.stanza_id = quote.map(|q| q.stanza_id.clone()).filter(|s| !s.is_empty());
     ci.participant = quote.and_then(|q| q.participant.clone());
     ci
@@ -2967,9 +2876,7 @@ pub(crate) fn context_info(mentions: &[String], quote: Option<&QuoteSource>) -> 
 
 /// `contextInfo` untuk kartu native-flow.
 ///
-/// Bentuk JS: `menucat.js:283` (mention + `isForwarded` + `forwardingScore` +
-/// `participant` + `quotedMessage`), `menu.js:598` (mention saja). Kartu
-/// hanya mengutip pemicu kalau plugin minta (`Kartu::with_quote`), dan
+/// Kartu hanya mengutip pemicu kalau plugin minta (`Kartu::with_quote`), dan
 /// `quote_teks` menimpa quote pemicu dengan teks tetap.
 fn kartu_context_info(
     kartu: &oktz_plugin_api::kartu::Kartu,
@@ -3059,10 +2966,9 @@ fn is_ordered(reply: &Reply) -> bool {
 /// bertipe.
 ///
 /// Per-varian:
-/// - `Text` → mengutip pemicu dan menyebut pengirim secara default
-///   (`serialize.js:983-1010`). Tanpa pemicu dan tanpa mention → `conversation`
-///   polos; kalau ada → `extendedTextMessage` + `context_info.mentioned_jid`
-///   (`waproto/src/whatsapp.proto:1629`).
+/// - `Text` → mengutip pemicu dan menyebut pengirim secara default. Tanpa
+///   pemicu dan tanpa mention → `conversation` polos; kalau ada →
+///   `extendedTextMessage` + `context_info.mentioned_jid`.
 /// - `NoQuote` → `quoted: false`, `TextNoMention` → `mentions: []`.
 /// - `TextQuoted` → sama, ditambah `context_info.quoted_message`. Tanpa
 ///   `quote`, teks tetap terkirim tapi quote hilang.
@@ -3078,10 +2984,8 @@ pub fn render_reply(
     target: &ReplyTarget,
 ) -> Result<Option<Rendered>, PipelineError> {
     let quote = target.quote.as_ref();
-    // `serialize.js:994` — `[]` di JS berarti TIDAK ada mention, jadi daftar
-    // kosong tidak bisa berarti "pakai default".
-    // Sender kosong = tidak ada pemicu nyata (test/kode non-WA), jadi tidak ada
-    // mention. Kalau diisi, JS menulis `[m.sender]`.
+    // Daftar mention kosong berarti pakai default pengirim; sender kosong
+    // berarti tidak ada pemicu nyata (test/kode non-WA), jadi tanpa mention.
     let default_mention = || {
         if target.sender.is_empty() {
             Vec::new()
@@ -3259,11 +3163,10 @@ pub fn render_reply(
             text_message(text, &[], quote),
             Vec::new(),
         ))),
-        // `sock.sendPreview` (`socket.js:1206-1274`) — `extendedTextMessage`
-        // link-preview. `matchedText` membawa URL (`socket.js:1209`), kutipan
-        // pemicu diisi kalau ada `{ quoted: m }` (`socket.js:1251-1260`).
-        // Thumbnail lewat jalur `send_media` (upload `thumbnail-link` +
-        // `patch_preview`), `previewType` dipetakan ke enum proto.
+        // `extendedTextMessage` link-preview. `matchedText` membawa URL,
+        // kutipan pemicu diisi kalau ada. Thumbnail lewat jalur `send_media`
+        // (upload `thumbnail-link` + `patch_preview`), `previewType` dipetakan
+        // ke enum proto.
         Reply::Preview {
             text,
             url,
@@ -3328,10 +3231,8 @@ pub fn render_reply(
                 })),
             }
         }
-        // Kartu kontak JS (`owner.js:63-68`): satu vCard →
-        // `contactMessage`, lebih dari satu → `contactsArrayMessage`.
-        // Baileys mengirim keduanya lewat `sock.sendMessage` yang sama, WA
-        // yang memilih cara menampilkannya.
+        // Satu vCard → `contactMessage`, lebih dari satu →
+        // `contactsArrayMessage`. WA yang memilih cara menampilkannya.
         Reply::Contacts {
             display_name,
             contacts,
@@ -3391,10 +3292,9 @@ pub fn render_reply(
             let quote_prev = QuoteSource {
                 stanza_id: previous.message_id.clone(),
                 // `participant` = JID bot, bukan pengirim pemicu: yang dikutip
-                // kiriman bot sendiri (JS `{quoted: zanne}`). Tanpa
-                // `bot_participant` field-nya dibiarkan kosong — jid pemicu
-                // BUKAN alamat bot, dan memakainya membuat WA mengira kutipan
-                // milik orang lain.
+                // kiriman bot sendiri. Tanpa `bot_participant` field-nya
+                // dibiarkan kosong — jid pemicu bukan alamat bot, dan
+                // memakainya membuat WA mengira kutipan milik orang lain.
                 participant: target.bot_participant.clone(),
                 // Payload kutipan tidak boleh membawa `contextInfo` sarang —
                 // `prepare_for_quote` (`proto_helpers.rs:366`) yang membuangnya.
@@ -3407,10 +3307,9 @@ pub fn render_reply(
         }
         Reply::Interactive { kartu } => {
             // Header kartu boleh punya gambar/video, dan medianya harus
-            // di-upload lebih dulu (JS `prepareWAMessageMedia`). Jadi kartu
-            // tidak dirakit di sini: `send_card` yang meng-upload lalu
-            // menyusun proto-nya, persis urutan JS. Carousel meng-upload
-            // media tiap kartu di `send_card`.
+            // di-upload lebih dulu. Jadi kartu tidak dirakit di sini:
+            // `send_card` yang meng-upload lalu menyusun proto-nya. Carousel
+            // meng-upload media tiap kartu di `send_card`.
             let header_media = if kartu.is_carousel() {
                 None
             } else {
@@ -3435,19 +3334,17 @@ pub fn render_reply(
             }))
         }
         Reply::Tabel { tabel } => {
-            // `sendTable` JS: `relayMessage` tanpa node `biz`, dan
-            // `contextInfo` menandai pesan ter-forward (asal META_AI) lalu
-            // mengutip pemicu.
+            // `relayMessage` tanpa node `biz`, dan `contextInfo` menandai pesan
+            // ter-forward lalu mengutip pemicu.
             let ci = crate::tabel::tabel_context_info(&[], quote);
             Ok(Some(Rendered::wire(
                 crate::tabel::tabel_to_message(tabel, Some(ci)),
                 Vec::new(),
             )))
         }
-        // Empat balasan rich punya wire contract masing-masing dan TIDAK
-        // boleh diratakan satu sama lain (lihat `crate::rich`). V2 dan list
-        // menerima kutipan pemicu; AIRich/prepared rich memakai contextInfo
-        // tetap ala JS-nya.
+        // Empat balasan rich punya wire contract masing-masing dan tidak boleh
+        // diratakan satu sama lain (lihat `crate::rich`). V2 dan list menerima
+        // kutipan pemicu; AIRich/prepared rich memakai `contextInfo` sendiri.
         Reply::TabelV2(v2) => Ok(Some(Rendered::wire(
             crate::rich::rich_v2_to_message(v2, quote),
             Vec::new(),
@@ -3498,8 +3395,7 @@ pub(crate) fn text_message(
     }
 }
 
-/// `middleware.js:167-171`. Alasan dan durasi datang dari `DenyMode::Afk`
-/// — teks tanpa keduanya bukan kalimat yang sama dengan yang produksi.
+/// Pesan ketika mode AFK aktif; alasan dan durasi datang dari `DenyMode::Afk`.
 pub fn afk_text(reason: &str, elapsed_ms: i64) -> String {
     afk_text_lang(oktz_core::i18n::DEFAULT_LANG, reason, elapsed_ms)
 }
@@ -3510,7 +3406,7 @@ pub fn afk_text_lang(lang: &str, reason: &str, elapsed_ms: i64) -> String {
     oktz_core::i18n::fill(&tpl, &[("reason", reason), ("durasi", &durasi)])
 }
 
-/// `middleware.js:182-186`.
+/// Pesan ketika mode hanya-grup ini menolak chat lain.
 pub fn only_this_group_text(name: &str, link: &str) -> String {
     only_this_group_text_lang(oktz_core::i18n::DEFAULT_LANG, name, link)
 }
@@ -3535,8 +3431,8 @@ pub fn decision_to_reply_lang(d: &Decision, lang: &str) -> Reply {
         Decision::DeniedMode(DenyMode::OnlyThisGroup { name, link }) => {
             Reply::text(only_this_group_text_lang(lang, name, link))
         }
-        // `middleware.js:200-202` self-group dan `middleware.js:177-178` onlyGc/
-        // onlyPc menolak tanpa pesan; `DenyMode::Silent` juga tidak membawa teks.
+        // Self-group dan onlyGc/onlyPc menolak tanpa pesan; `DenyMode::Silent`
+        // juga tidak membawa teks.
         Decision::DeniedMode(DenyMode::Silent | DenyMode::SelfGroup) => Reply::None,
         Decision::NotACommand | Decision::NoPlugin => Reply::None,
     }
@@ -3610,10 +3506,9 @@ fn context_info_of(m: &wa::Message) -> Option<&wa::ContextInfo> {
 }
 
 fn sw_group_type_of(m: &wa::Message) -> Option<String> {
-    // Field wrapper pada pesan LUAR dulu: `get_base_message` melepas wrapper
-    // `group_status_mention_message` (wacore 0.8 `for_each_classified_fp_wrapper`),
-    // jadi base message tidak lagi membawanya — persis JS yang membaca
-    // `rawMsg.type` dari pesan teratas.
+    // Field wrapper pada pesan luar dicek lebih dulu: `get_base_message`
+    // melepas wrapper `group_status_mention_message`, jadi base message tidak
+    // lagi membawanya.
     if m.group_status_mention_message.as_option().is_some() {
         return Some("message.groupStatusMentionMessage".to_string());
     }
@@ -3633,8 +3528,7 @@ fn sw_group_type_of(m: &wa::Message) -> Option<String> {
     if b.group_status_message_v2.as_option().is_some() {
         return Some("message.groupStatusMessageV2".to_string());
     }
-    // `contextInfoOf(node).groupMentions.length > 0` — satu mention grup
-    // sudah cukup; JS tidak mensyaratkan lebih dari satu.
+    // Satu mention grup di `contextInfo` sudah cukup.
     let variants: [(&str, Option<&wa::ContextInfo>); 13] = [
         (
             "extendedTextMessage",
@@ -3733,10 +3627,10 @@ fn mentioned_jids(m: &InboundMessage) -> Vec<String> {
 
 /// `m.quoted` — pesan yang di-reply pengirim.
 ///
-/// `from_me` di sini artinya "yang DIKUTIP dikirim oleh bot sendiri"
-/// (`game-data.js:227` `isReplyToGame`), BUKAN `m.info.source.is_from_me`
-/// (itu from_me pesan PEMICU). `participant` pesan kutipan = penulis aslinya;
-/// bandingkan dengan JID bot (`pn`/`lid`) hasil [`Pipeline::bot_jids`].
+/// `from_me` berarti pesan yang dikutip dikirim oleh bot sendiri, bukan
+/// `m.info.source.is_from_me` (itu from_me pesan pemicu). `participant` pesan
+/// kutipan adalah penulis aslinya; bandingkan dengan JID bot (`pn`/`lid`) hasil
+/// [`Pipeline::bot_jids`].
 fn quoted_of(m: &InboundMessage, bot_jids: &[String]) -> Option<QuotedMessage> {
     let ci = context_info_of(&m.message)?;
     let quoted = ci.quoted_message.as_option()?;
@@ -3792,8 +3686,7 @@ fn quoted_kind(m: &wa::Message) -> QuotedKind {
     }
 }
 
-/// `getMessageBody` (`src/lib/serialize.js:327-372`) — sama persis dengan yang
-/// dipakai untuk pesan biasa, termasuk `""` untuk tipe yang tidak punya body.
+/// Body kutipan; string kosong bila tipe pesan tidak punya body.
 fn quoted_body(m: &wa::Message) -> String {
     extract_body(m).unwrap_or_default()
 }
@@ -3902,7 +3795,7 @@ fn isi_log(is_command: bool, body: &str) -> &str {
     if is_command { body } else { "NoCmd" }
 }
 
-/// Body pesan masuk, sesuai `getMessageBody` (`src/lib/serialize.js:327-372`).
+/// Body pesan masuk; `None` bila tipe pesan tidak menghasilkan teks.
 pub fn extract_body(m: &wa::Message) -> Option<String> {
     let wire = wire_type_of(m);
     if wire.is_empty() {
@@ -3978,14 +3871,13 @@ pub fn extract_body(m: &wa::Message) -> Option<String> {
 // 7. Pipeline
 // =============================================================================
 
-/// `MessageKey` untuk pesan inbound — port `MessageContext::message_key`
-/// (`whatsapp-rust/src/bot.rs:172-182`).
+/// `MessageKey` untuk pesan inbound.
 ///
 /// `MessageContext` adalah struct yang butuh `Arc<Client>`, sedangkan pipeline
 /// hanya pegang `Arc<dyn MessageSender>` yang mungkin tidak punya Client sama
-/// sekali (test, mode offline). Rumus key-nya pendek dan tidak bergantung
-/// Client, jadi disalin di sini; `participant` hanya diisi untuk grup/status
-/// karena di sana saja WA butuh untuk identifies pengirim asli.
+/// sekali (test, mode offline). Key di sini disusun tanpa Client; `participant`
+/// hanya diisi untuk grup/status karena di sana saja WA membutuhkannya untuk
+/// mengidentifikasi pengirim asli.
 fn message_key_of(m: &InboundMessage) -> wa::MessageKey {
     use whatsapp_rust::wacore_binary::JidExt;
     let needs_participant = m.info.source.is_group || m.info.source.chat.is_status_broadcast();
@@ -4031,11 +3923,9 @@ impl RosterSource for NoRoster {
 }
 
 impl RosterSource for ClientSender {
-    /// `Groups::get_metadata` mengembalikan `GroupMetadata.participants:
-    /// Vec<GroupParticipant>` (`features/groups.rs:151,236`) dengan
-    /// `participant_type: ParticipantType` = `Member | Admin | SuperAdmin`
-    /// (`wacore/src/iq/groups.rs:184`) — persis tri-state yang dibaca
-    /// JS lewat `p.admin`.
+    /// `fetch_metadata` mengembalikan `GroupMetadata.participants` berisi
+    /// `GroupParticipant` dengan `participant_type` tri-state:
+    /// `Member | Admin | SuperAdmin`.
     fn roster(&self, chat: &str) -> SendBoxRoster<'_> {
         let client = self.client.clone();
         let chat = chat.to_string();
@@ -4067,8 +3957,8 @@ impl RosterSource for ClientSender {
     }
 }
 
-/// Direktori store/cache: `DATABASE_PATH` atau `database` (sama dengan
-/// `src/lib/lid.js` versi JS yang menulis `database/lid-cache.json`).
+/// Direktori store/cache: `DATABASE_PATH` atau `database`. Dipakai untuk
+/// menyimpan `database/lid-cache.json`.
 fn db_dir() -> String {
     std::env::var("DATABASE_PATH")
         .ok()
@@ -4114,18 +4004,13 @@ fn gabung_identitas(identitas: Value, entri: Value) -> Value {
 /// `GroupMetadata` → `Ctx::roster`.
 ///
 /// Dipisah dari I/O supaya pemetaannya bisa diuji terhadap tipe asli
-/// `whatsapp_rust` tanpa `Client`. `ParticipantType` = `Member | Admin |
-/// SuperAdmin` (`wacore/src/iq/groups.rs:184`) dibaca lewat
-/// `is_admin()`/`is_super_admin()` (`features/groups.rs:246,250`), persis dua
-/// nilai yang diporn plugin JS lewat `p.admin`.
+/// `whatsapp_rust` tanpa `Client`. `ParticipantType` (`Member | Admin |
+/// SuperAdmin`) dibaca lewat `is_admin()`/`is_super_admin()`.
 pub fn roster_from(meta: &GroupMetadata, bot_jids: &[String]) -> GroupRoster {
-    // JS `adminFlagsFor` (`serialize.js:141-157`): kecocokan admin pakai
-    // ANGKA saja. Perbandingan string JID mentah gagal di grup LID — JID bot
-    // membawa suffix device (`123:16@lid`) sedangkan peserta metadata tidak
-    // (`123@lid`), dan PN/LID bisa beda server untuk orang yang sama.
-    // Buang device/agent dulu (`62812:16@s.whatsapp.net` -> `62812`), baru
-    // ambil digit — kalau digit diambil dari string utuh, suffix device
-    // menempel di ekor nomor dan fuzzy suffix tak pernah cocok.
+    // Kecocokan admin memakai digit nomor, bukan string JID mentah: di grup
+    // LID, JID bot bisa membawa suffix device (`123:16@lid`) sedangkan peserta
+    // metadata tidak (`123@lid`), dan PN/LID bisa beda server untuk orang yang
+    // sama. Buang server/device/agent dulu, baru ambil digitnya.
     let angka = |s: &str| -> String {
         let tanpa_server = s.split('@').next().unwrap_or(s);
         let tanpa_device = tanpa_server.split(':').next().unwrap_or(tanpa_server);
@@ -4190,9 +4075,8 @@ struct RosterCache {
 }
 
 impl RosterCache {
-    /// TTL default: roster berubahRare dan `get_metadata` selalu unduh penuh
-    /// tanpa phash (`features/groups.rs:690`), jadi cache menyeimbangkan antara
-    /// biaya jaringan dan staleness.
+    /// TTL default: roster berubah jarang dan `fetch_metadata` selalu unduh
+    /// penuh, jadi cache menyeimbangkan biaya jaringan dan staleness.
     const DEFAULT_TTL: std::time::Duration = std::time::Duration::from_secs(300);
     /// Batas atas jumlah grup di cache roster agar grup besar tidak menumpuk RAM.
     const MAX_ENTRIES: usize = 128;
@@ -4248,10 +4132,10 @@ struct PluginCtxSource {
     rosters: Arc<Mutex<RosterCache>>,
     sessions: SessionStore,
     http: Arc<dyn HttpGet>,
-    /// `config.js` untuk `ctx.config()`. Default-nya `Runtime::default()`
+    /// `config` runtime untuk `ctx.config()`. Default-nya `Runtime::default()`
     /// yang kosong; produksi memasang lewat `Pipeline::with_config`.
     config: Arc<oktz_core::config::Runtime>,
-    /// `sock` JS. Default [`SockMati`].
+    /// `sock` untuk `ctx.sock()`. Default [`SockMati`].
     sock: Arc<dyn Sock>,
     /// Manajemen sesi jadibot untuk plugin. Default [`JadibotMati`](oktz_plugin_api::JadibotMati).
     jadibot: Arc<dyn oktz_plugin_api::JadibotControl>,
@@ -4259,7 +4143,7 @@ struct PluginCtxSource {
     /// [`BerkasNyata`] berakar ke direktori kerja.
     berkas: Arc<dyn Berkas>,
     /// `db.data.owner` (`owner.json`) untuk `.owner`. Bukan daftar config dan
-    /// bukan daftar otorisasi — keduanya punya sumber berbeda di JS.
+    /// bukan daftar otorisasi — keduanya punya sumber berbeda.
     db_owners: Vec<String>,
     /// JID akun yang menangani pesan — diisi dari `Pipeline::bot_id`.
     bot_number: String,
@@ -4343,10 +4227,9 @@ impl PluginCtxSource {
     /// Isi field `Ctx` yang tidak bisa dihitung router: roster grup + state
     /// store. Idempoten dan bebas I/O — semua sudah ada di memori.
     ///
-    /// `settings` ikut di sini karena `db.setting(key)` (`database.js:753`)
-    /// dibaca plugin dari snapshot yang SAMA dengan yang dibaca gate
-    /// permission. Kalau plugin membaca settings lewat jalur lain, ia bisa
-    /// melihat override yang tidak dipakai gate untuk pesan yang sama.
+    /// `settings` ikut diisi karena plugin membacanya dari snapshot yang sama
+    /// dengan gate permission. Kalau plugin membaca settings lewat jalur lain,
+    /// ia bisa melihat override yang tidak dipakai gate untuk pesan yang sama.
     fn fill(&self, c: &mut Ctx) {
         let mut roster = self
             .rosters
@@ -4354,8 +4237,8 @@ impl PluginCtxSource {
             .unwrap_or_else(|e| e.into_inner())
             .get(&c.chat)
             .unwrap_or_default();
-        // `db.getUser(p.jid)` per peserta — di JS tiap plugin yang mengiterasi
-        // roster memanggilnya sendiri, jadi ini satu baca per peserta per pesan.
+        // Setiap peserta membawa data user-nya sendiri; baca satu entri per
+        // peserta per pesan.
         for p in &mut roster.participants {
             let identitas = std::mem::take(&mut p.data);
             // Grup LID menyimpan user dengan kunci PN, jadi PN peserta dicoba
@@ -4383,10 +4266,9 @@ impl PluginCtxSource {
         self.simpan_peta_lid(pasangan);
         // Entri lama bisa tersimpan dengan kunci LID; coba kunci asli dulu.
         c.user_data = self.store.user_entry(&asal);
-        // `serialize.js` meng-resolve PN↔LID sebelum plugin melihat pesan, jadi
-        // `m.sender`/`m.mentionedJid` di JS SELALU PN. LID mentah tidak boleh
-        // bocor ke teks balasan; kalau mapping tidak diketahui, biarkan apa
-        // adanya (tidak mengarang nomor).
+        // JID disebut selalu dalam bentuk PN bila mapping diketahui; LID
+        // mentah tidak boleh bocor ke teks balasan. Kalau mapping tidak
+        // diketahui, biarkan apa adanya (tidak mengarang nomor).
         for jid in &mut c.mentioned {
             *jid = c.roster.mention_jid(jid);
         }
@@ -4411,9 +4293,8 @@ impl PluginCtxSource {
             .cloned()
             .unwrap_or_default();
         c.album_media = album.into_iter().collect();
-        // Jumlah SELURUH store, bukan entri pengirim — `stats.js:54-56` dan
-        // `ping2.js:100-102` membaca `db.data.users`/`groups` utuh, dan plugin
-        // tidak punya akses store sendiri.
+        // Jumlah seluruh store, bukan entri pengirim; plugin tidak punya akses
+        // store sendiri.
         let (users, premium, groups) = self.store.store_totals();
         c.store_users = users;
         c.store_premium = premium;
@@ -4518,15 +4399,14 @@ pub enum Outcome {
     Deduped,
     /// Kena rate limiter spam.
     SpamBlocked,
-    /// Rantai group-protection menghentikan pesan (`handler.js:770-871`).
-    /// Pesan sudah dihapus kalau gate-nya `DeleteAndStop`, jadi tidak ada
-    /// balasan yang dikirim — bedanya dari [`Outcome::Denied`] yang membalas.
+    /// Rantai proteksi grup menghentikan pesan. Pesan sudah dihapus kalau
+    /// gate-nya `DeleteAndStop`, jadi tidak ada balasan yang dikirim — bedanya
+    /// dari [`Outcome::Denied`] yang membalas.
     GroupStopped,
-    /// Cooldown masih aktif: pipeline bereaksi `⏱️` dan membatalkan dispatch
-    /// (`handler.js:1846`). Tidak ada pesan yang dikirim.
+    /// Cooldown masih aktif: dispatch dibatalkan tanpa mengirim pesan.
     CooldownBlocked,
-    /// Saldo energi kurang: user diberi tahu dan dispatch dibatalkan
-    /// (`handler.js:1879-1880`). Energi TIDAK dipotong.
+    /// Saldo energi kurang: user diberi tahu dan dispatch dibatalkan. Energi
+    /// tidak dipotong.
     EnergiDenied,
     /// Mode/permission ditolak, dan memang ada pesan yang dikirim.
     Denied,
@@ -4551,7 +4431,7 @@ pub enum Outcome {
     StoreWriteFailed,
 }
 
-/// `createAutoWorkGuard` (`handler.js:416-422`) — satu keputusan per pesan.
+/// Satu keputusan auto-work per pesan.
 ///
 /// Beberapa chat diproses paralel, jadi slot tunggal bisa saling menimpa.
 /// Map kecil per `(chat, message_id)` membuat memoization tetap benar tanpa
@@ -4573,19 +4453,19 @@ pub struct Pipeline {
     dedup: Mutex<Dedup>,
     spam: Mutex<RateLimiter>,
     auto_work_limiter: Mutex<RateLimiter>,
-    /// Rantai group-protection. `OnceLock` karena rantai itu konstan —
+    /// Rantai proteksi grup. `OnceLock` karena rantai itu konstan —
     /// daftar gate-nya sudah ditentukan saat compile.
     group_guard: OnceLock<group::GroupGuard>,
     /// Cooldown per `(user, command)`, saldo energi per user, dan timestamp
     /// slowmode. Satu proses = satu instance; lihat catatan disk di
     /// [`pipeline_gate`].
     gates: Arc<GateState>,
-    /// `createAutoWorkGuard` (`handler.js:416-422`) — satu keputusan per pesan.
+    /// Satu keputusan auto-work per pesan.
     /// Auto-AI, transkripsi, dan smart trigger semua memanggil `allowAutoWork`
     /// pada pesan yang sama; tanpa ini satu pesan bisa membakar kuota 6×.
     auto_work: Mutex<AutoWorkSlot>,
-    /// Setelan energi global (`handler.js:1851-1854`). Override biaya
-    /// per-plugin dibaca per-message dari store, jadi tidak disimpan di sini.
+    /// Setelan energi global. Override biaya per-plugin dibaca per-message
+    /// dari store, jadi tidak disimpan di sini.
     energi_settings: EnergiSettings,
     parse_opts: ParseOptions,
     bot_id: String,
@@ -4763,7 +4643,7 @@ impl Pipeline {
         self
     }
 
-    /// Pasang `config.js` runtime untuk `ctx.config()`.
+    /// Pasang config runtime untuk `ctx.config()`.
     pub fn with_config(mut self, config: oktz_core::config::Runtime) -> Self {
         self.ctx
             .set_global_messages(config.lang.clone(), config.messages.clone());
@@ -4777,7 +4657,7 @@ impl Pipeline {
         self
     }
 
-    /// Pasang `sock` JS untuk `ctx.sock()`. Default-nya [`SockMati`].
+    /// Pasang `sock` untuk `ctx.sock()`. Default-nya [`SockMati`].
     pub fn with_sock(mut self, sock: Arc<dyn Sock>) -> Self {
         self.plugin_src.sock = sock;
         self
@@ -4800,13 +4680,13 @@ impl Pipeline {
         Arc::clone(&self.ban)
     }
 
-    /// Setelan gate energi (`config.energi`, `handler.js:1859-1862`).
+    /// Setelan gate energi.
     pub fn with_energi_settings(mut self, settings: EnergiSettings) -> Self {
         self.energi_settings = settings;
         self
     }
 
-    /// Setelan kuota auto-work (`config.autoWork`, `handler.js:382-408`).
+    /// Setelan kuota auto-work.
     pub fn with_auto_work_settings(mut self, settings: AutoWorkSettings) -> Self {
         self.auto_work_settings = settings;
         self.auto_work_limiter = Mutex::new(RateLimiter::new(
@@ -4858,7 +4738,7 @@ impl Pipeline {
         id.partners = crate::bot::status_active_ids(&partner, now)
             .into_iter()
             .collect();
-        // owner & partner ikut premium (config.js: sumber premium = owner ∪ partner ∪ premium).
+        // Owner dan partner ikut premium.
         let owners = id.owners.clone();
         let partners = id.partners.clone();
         for o in owners {
@@ -5029,7 +4909,7 @@ impl Pipeline {
     ///
     /// `message_id` mengikat keputusan ke satu pesan: panggilan kedua pada
     /// pesan yang sama membaca hasil yang tersimpan, jadi kuota tidak dibakar
-    /// dua kali (sesuai `createAutoWorkGuard`, `handler.js:416-422`).
+    /// dua kali.
     pub fn allow_auto_work(
         &self,
         message_id: &str,
@@ -5074,19 +4954,18 @@ impl Pipeline {
         v
     }
 
-    /// Caller dari `MessageInfo.source` (`MessageSource`, wacore-0.7.0
-    /// `src/types/message.rs:104`).
+    /// Caller dari `MessageInfo.source`.
     pub fn caller_of(&self, m: &InboundMessage) -> Caller {
         let s = &m.info.source;
         let sender_asli = s.sender.to_string();
         // Grup ber-addressing LID mengirim `sender` sebagai `NNNN@lid` dan
-        // menaruh PN asli di `sender_alt` (wacore `messages.rs:1110-1123`).
-        // Roster owner/premium menyimpan PN, jadi deteksi tier wajib mencoba
-        // kedua identitas — tanpa itu owner terdeteksi Free di grup LID.
+        // menaruh PN asli di `sender_alt`. Roster owner/premium menyimpan PN,
+        // jadi deteksi tier wajib mencoba kedua identitas — tanpa itu owner
+        // terdeteksi Free di grup LID.
         let sender_alt = s.sender_alt.as_ref().map(|j| j.to_string());
         let alt = sender_alt.as_deref();
-        // `serialize.js` memakai `participantAlt` sebagai `sender` ketika yang
-        // datang LID, jadi plugin (dan kunci store) selalu melihat PN.
+        // Saat pesan datang dari LID, plugin dan kunci store memakai PN bila
+        // `sender_alt` tersedia.
         let sender = match alt {
             Some(a) if sender_asli.ends_with("@lid") && !a.is_empty() && !a.ends_with("@lid") => {
                 a.to_string()
@@ -5121,15 +5000,21 @@ impl Pipeline {
         }
     }
 
-    /// Bentuk buggy `sock.user.id.split(":")[0] + "@s.whatsapp.net"` yang dipakai
-    /// `handleAntilink*` (`group-protection.js:1327/1898/1953`). Gate yang pakai
-    /// bentuk yang benar (`botJidOf`) memang tidak di-port ke `group.rs`.
+    /// JID nomor bot untuk gate grup: pakai PN klien bila tersedia, atau
+    /// bentuk JID dari `bot_id` tanpa suffix device.
     fn bot_id_at(&self) -> String {
+        if let Some(pn) = self.sender.client().and_then(|client| client.pn()) {
+            return pn.to_string();
+        }
+        if self.bot_id.contains('@') {
+            let tanpa_device = self.bot_id.split(':').next().unwrap_or(&self.bot_id);
+            return tanpa_device.to_string();
+        }
         let id = self.bot_id.split(':').next().unwrap_or(&self.bot_id);
         format!("{id}@s.whatsapp.net")
     }
 
-    /// Caller untuk rantai group-protection, dari flag yang sudah dibaca
+    /// Caller untuk rantai proteksi grup, dari flag yang sudah dibaca
     /// [`Pipeline::caller_of`] plus sisa field yang cuma group.rs yang baca.
     ///
     /// `is_bot_admin` diisi dari roster, bukan `false` seperti di
@@ -5143,11 +5028,10 @@ impl Pipeline {
         roster: &GroupRoster,
     ) -> GroupCaller {
         let sender = caller.sender.clone();
-        // `m.key.participant` sama dengan `source.sender` di wacore
-        // (`messages.rs:1109`), dan di grup LID berisi LID apa adanya.
-        // JANGAN baca `contextInfo.participant`: itu penulis pesan yang
-        // DIKUTIP, sehingga member yang me-reply pesan admin/bot akan
-        // dianggap admin/bot oleh gate (JS: `m.key?.participant`).
+        // `source.sender` di grup LID berisi LID apa adanya. Jangan baca
+        // `contextInfo.participant`: itu penulis pesan yang dikutip, sehingga
+        // member yang me-reply pesan admin/bot akan dianggap admin/bot oleh
+        // gate.
         let participant = Some(sender.clone());
         let parsed = parse_command(body, &self.parse_opts);
         GroupCaller {
@@ -5222,10 +5106,9 @@ impl Pipeline {
     /// samping — jadi mengulangnya aman; yang tidak boleh diulang adalah
     /// `handler(c)` di langkah 5, dan itulah yang tidak diulang.
     ///
-    /// Mengembalikan `Some` berarti gate 4/5 boleh membakar kuota: kalau
-    /// router ternyata menolak nanti (karena state berubah di antara dua
-    /// pemanggilan), konsekuensinya sama seperti di JS, karena JS juga punya
-    /// jendela di antara permission dan dispatch.
+    /// Mengembalikan `Some` berarti gate 4/5 boleh membakar kuota: state bisa
+    /// berubah di antara pengecekan dan dispatch, jadi keputusan akhir tetap
+    /// diambil router.
     fn dispatch_target(
         &self,
         caller: &mut Caller,
@@ -5243,7 +5126,7 @@ impl Pipeline {
         // sama dengan yang dilihat gate.
         caller.command = parsed.command.clone();
 
-        // 1. Mode global (handler.js:879).
+        // 1. Mode global.
         let overrides = if caller.is_group {
             self.ctx.group_overrides(&caller.chat)
         } else {
@@ -5253,7 +5136,7 @@ impl Pipeline {
 
         let entry = lookup(&parsed.command)?;
 
-        // 2. Permission (handler.js:1810).
+        // 2. Permission.
         permission::check(
             caller,
             &self.ctx.user_state(&caller.sender),
@@ -5270,7 +5153,7 @@ impl Pipeline {
         )
         .ok()?;
 
-        // 3. botMode per-grup (handler.js:1709).
+        // 3. botMode per-grup.
         if caller.is_group && !caller.is_owner && !caller.is_admin {
             let bot_mode = self.ctx.group_bot_mode(&caller.chat);
             mode::group_feature_mode(caller, &entry.meta, None, &bot_mode, false).ok()?;
@@ -5278,18 +5161,16 @@ impl Pipeline {
         Some(entry)
     }
 
-    /// Render balasan sesuai `db.setting("replyVariant")`
-    /// (`serialize.js:976-1356`).
+    /// Render balasan teks sesuai setting `replyVariant`.
     ///
-    /// Yang ikut varian: balasan berbentuk TEKS saja (`Reply::Text` dan
-    /// saudaranya) — di JS `m.reply` cuma menerima `text`, dan kartu/tabel/media
-    /// sudah punya wire contract sendiri. Varian `Basic` (0, 1, pecahan,
-    /// di luar 2..11, string non-angka) langsung jatuh ke [`render_reply`];
-    /// string angka (`"9"`) sudah dipetakan [`variant_from`] ke variannya.
+    /// Yang ikut varian hanya balasan berbentuk teks (`Reply::Text` dan
+    /// saudaranya); kartu, tabel, dan media punya wire contract sendiri.
+    /// `Basic` (0, 1, pecahan, di luar 2..11, string non-angka) langsung
+    /// jatuh ke [`render_reply`]; string angka (`"9"`) dipetakan
+    /// [`reply_variant::variant_from`] ke variannya.
     ///
-    /// Teks kosong TIDAK dikirim: `if (!text && text !== 0) return null`
-    /// (`serialize.js:966`). Akar aset & srt image diambil dari direktori
-    /// kerja, sama seperti `getAssetBuffer`/`getCachedSrtImage` di JS.
+    /// Teks kosong tidak dikirim. Akar aset & srt image diambil dari direktori
+    /// kerja.
     fn render_with_reply_variant(
         &self,
         reply: &Reply,
@@ -5399,8 +5280,8 @@ impl Pipeline {
                 )
                 .await;
             if let Err(e) = sent {
-                // JS `menu.js:1379` — kalau kartu gagal, tetap balas teks
-                // cadangan supaya user tidak kehilangan menu.
+                // Kalau kartu gagal, tetap balas teks cadangan supaya user
+                // tidak kehilangan menu.
                 match kartu.fallback_teks.clone() {
                     Some(teks) => {
                         tracing::warn!(
@@ -5452,8 +5333,7 @@ impl Pipeline {
                 message: wa::Message::default(),
             });
         }
-        // `sendMusicPlayer` (`play2.js:941`) mengirim kartu dengan
-        // `messageId: responseId` — ID stanza SAMA dengan `botResponseId`
+        // Kartu dengan `botResponseId` memakai ID yang sama sebagai ID stanza
         // amplop dan `response_id` unified. Klien memakai ID itu untuk
         // mengikat primitif HTML ke respons bot; beda ID → kartu ditolak
         // sebagai pesan tak dikenal.
@@ -5501,12 +5381,13 @@ impl Pipeline {
 
     /// Kirim satu balasan APA ADANYA, termasuk sarangnya.
     ///
-    /// Rekursif karena handler JS menunggu (`await`) di antara kirimannya, dan
-    /// `Reply::Sequence` adalah bentuk tunggal yang meniru itu:
-    /// - `Sequence` → tiap elemen dikirim BERURUTAN; kegagalan di tengah
-    ///   menghentikan sisanya (`?`), sama seperti `await` yang melempar di JS.
-    /// - `Reaction` → reaksi dulu (kegagalannya hanya di-log, seperti JS
-    ///   `.catch(() => {})`), lalu balasan di dalamnya kalau ada.    /// - sisanya → satu render + satu kirim, dan hasilnya dicatat ke
+    /// Rekursif karena elemen `Reply::Sequence` dan balasan bersarang harus
+    /// dikirim berurutan:
+    /// - `Sequence` → tiap elemen dikirim berurutan; kegagalan di tengah
+    ///   menghentikan sisanya.
+    /// - `Reaction` → reaksi dulu (kegagalannya hanya di-log), lalu balasan
+    ///   di dalamnya kalau ada.
+    /// - sisanya → satu render + satu kirim, dan hasilnya dicatat ke
     ///   `target.previous_sent` supaya `Reply::TextQuotedPrevious` sesudahnya
     ///   punya sumber kutipan.
     ///
@@ -5564,8 +5445,8 @@ impl Pipeline {
                     let Some(rendered) = self.render_with_reply_variant(other, target)? else {
                         return Ok(false);
                     };
-                    // zaileys `bypassDownload`: kartu HTML di klien tertentu
-                    // baru dirender setelah edit-relay identik.
+                    // Beberapa klien merender kartu HTML setelah edit-relay
+                    // identik.
                     let kartu_edit = match other {
                         Reply::TabelAi(ai) if ai.edit_susulan => Some(rendered.message.clone()),
                         _ => None,
@@ -5581,9 +5462,8 @@ impl Pipeline {
         })
     }
 
-    /// zaileys `relayIdenticalEdit` (`bypassDownload`, commit `35f9c7b4`):
-    /// kirim ulang kartu sebagai edit dirinya sendiri supaya klien langsung
-    /// merender tanpa prompt unduh. Edit WAJIB dibungkus `botForwardedMessage`
+    /// Kirim ulang kartu sebagai edit dirinya sendiri supaya klien langsung
+    /// merender tanpa prompt unduh. Edit wajib dibungkus `botForwardedMessage`
     /// seperti aslinya — tanpa bungkus itu ia tiba sebagai pesan rusak
     /// tersendiri. Kegagalan ditelan: kartu sudah tiba.
     async fn kirim_edit_susulan(&self, chat: &str, id_kartu: &str, kartu: wa::Message) {
@@ -5616,8 +5496,8 @@ impl Pipeline {
         }
     }
 
-    /// `db.setting("capenergi") || {}` (`handler.js:1856`) — override biaya
-    /// per-plugin. Dibaca per-pesan supaya perubahan dari panel langsung berlaku.
+    /// Override biaya energi per plugin dari `settings.capenergi`. Dibaca
+    /// per-pesan supaya perubahan dari panel langsung berlaku.
     fn cap_energi_overrides(&self) -> HashMap<String, i64> {
         self.ctx.energy_overrides()
     }
@@ -5681,17 +5561,8 @@ impl Pipeline {
         decision
     }
 
-    /// Eksekusi keputusan rantai group-protection di live path.
-    ///
-    /// Urutan delete → reply mengikuti JS: `await sock.sendMessage(m.chat,
-    /// {delete: m.key}); await m.reply(...)` (`handler.js:811/823/848`). Reply
-    /// TANPA delete dikirim apa adanya; `DeleteAndStop` tidak mengirim apa pun.
-    ///
-    /// Kegagalan delete TIDAK membatalkan reply dan tidak menggagalkan
-    /// pipeline — di JS `sock.sendMessage` pada gate ini dibungkus `try/catch`
-    /// yang menelan error, jadi meniru `?` di sini akan mengubah perilaku.
-    /// Eksekusi aksi antispam grup. Kegagalan I/O hanya dicatat: JS membungkus
-    /// `checkSpam`/`handleSpamAction` dengan `try/catch` dan pesan tetap lanjut.
+    /// Eksekusi aksi antispam grup. Kegagalan I/O hanya dicatat dan pesan
+    /// tetap lanjut.
     async fn execute_group_spam(
         &self,
         action: pipeline_gate::GroupSpamAction,
@@ -5792,6 +5663,11 @@ impl Pipeline {
         }
     }
 
+    /// Eksekusi keputusan rantai proteksi grup di live path.
+    ///
+    /// Urutan delete → kick → reply. Reply tanpa delete dikirim apa adanya;
+    /// `DeleteAndStop` tidak mengirim apa pun. Kegagalan delete tidak
+    /// membatalkan reply dan tidak menggagalkan pipeline.
     async fn execute_group_decision(
         &self,
         decision: group::Decision,
@@ -5820,13 +5696,12 @@ impl Pipeline {
                 i18n::log_text(i18n_log::PIPELINE_FORBIDDEN_DELETE_FAILED)
             );
         }
-        // JS: delete → kick → reply. Kegagalan kick juga ditelan supaya pesan
-        // peringatan tetap terkirim (`src/lib/group-protection.js:1234-1242`).
+        // Urutan delete → kick → reply. Kegagalan kick ditelan supaya pesan
+        // peringatan tetap terkirim.
         //
         // `KickAndReplyFallback` (antilinkgc/antilinkall/judol/phising/custom
-        // mode kick) WAJIB ikut dicabang di sini: di JS kedua gate itu
-        // menghapus pesan lebih dulu, lalu kalau kick gagal tetap membalas
-        // teks mode-remove (`:1911-1926`, `:1966-1979`).
+        // mode kick) juga harus lewat cabang ini: hapus pesan lebih dulu, lalu
+        // kalau kick gagal tetap membalas teks mode-remove.
         let mut kick_failed = false;
         if matches!(
             decision,
@@ -5855,8 +5730,7 @@ impl Pipeline {
             }
         }
         // Kick gagal: `KickAndReplyFallback` mengirim teks remove;
-        // `KickAndReply` tidak punya fallback → jangan kirim apa pun,
-        // sama seperti error yang naik ke `catch` luar JS.
+        // `KickAndReply` tidak punya fallback → jangan kirim apa pun.
         let text = if kick_failed {
             decision.kick_fallback()
         } else {
@@ -5880,10 +5754,8 @@ impl Pipeline {
 
     /// Roster untuk chat ini, dari cache atau dari jaringan.
     ///
-    /// Gagal membaca metadata TIDAK menggagalkan pesan — plugin tanpa roster
-    /// tetap jalan, hanya `Ctx::roster` kosong. Align dengan JS:
-    /// `m.groupMetadata` bisa `undefined` dan plugin tetap jalan
-    /// (`plugins/group/tagall.js:28-32`).
+    /// Gagal membaca metadata tidak menggagalkan pesan — plugin tanpa roster
+    /// tetap jalan, hanya `Ctx::roster` kosong.
     async fn roster_of(&self, chat: &str, is_group: bool) -> GroupRoster {
         // `is_group` juga true untuk status/broadcast list (`parse_message_info`
         // menandai semua stanza dari `status@broadcast` sebagai grup), padahal
@@ -6004,9 +5876,9 @@ impl Pipeline {
     /// Satu pesan inbound → satu keputusan → satu pengiriman.
     pub async fn process(&self, m: &InboundMessage, now_ms: i64) -> Result<Outcome, PipelineError> {
         // Pesan tanpa body (stiker, media tanpa caption, wrapper tag-status)
-        // TETAP harus melewati rantai gate grup: JS menjalankan proteksi grup
-        // sebelum membaca body, dan gate media/stiker/tag-status memang tidak
-        // butuh teks. Tipe lain tanpa body (reaksi, dll) tetap `NoBody`.
+        // tetap harus melewati rantai gate grup: proteksi grup berjalan
+        // sebelum pembacaan body, dan gate media/stiker/tag-status tidak butuh
+        // teks. Tipe lain tanpa body (reaksi, dll) tetap `NoBody`.
         let body = extract_body(&m.message);
         let has_body = body.is_some();
         let body = body.unwrap_or_default();
@@ -6073,7 +5945,7 @@ impl Pipeline {
             return Ok(Outcome::Deduped);
         }
 
-        // Dedup: kunci persis handler.js:926.
+        // Dedup: bot, chat, pengirim, dan ID pesan.
         let dedup_key = format!(
             "{}_{}_{}_{}",
             self.bot_id, caller.chat, caller.sender, m.info.id
@@ -6114,9 +5986,8 @@ impl Pipeline {
             isi,
         );
 
-        // `handler.js:1120-1124` — SEMUA pesan dengan body dapat +15 EXP,
-        // sebelum gate apa pun. Notifikasi level-up versi teks; kartu canvas
-        // `generateLevelUpCard` tidak di-port.
+        // Semua pesan ber-body mendapat +15 EXP sebelum gate apa pun.
+        // Notifikasi level-up memakai teks.
         self.tambah_exp_pesan(m, &caller, &body).await;
 
         // Roster dimuat SEBELUM gate grup supaya `isBotAdmin` (yang menentukan
@@ -6125,9 +5996,9 @@ impl Pipeline {
         // store.
         let roster = self.roster_of(&caller.chat, caller.is_group).await;
 
-        // Admin grup di JS berasal dari metadata grup, bukan dari identity
-        // global. Samakan di sini supaya plugin `is_admin` bisa jalan untuk
-        // admin grup sungguhan.
+        // Admin grup berasal dari metadata grup, bukan dari identity global.
+        // Samakan di sini supaya plugin `is_admin` bisa jalan untuk admin grup
+        // sungguhan.
         if caller.is_group {
             // Grup LID: `sender` bisa `NNNN@lid` sementara `participants[].jid`
             // memakai PN — coba juga `sender_alt` (wacore `messages.rs:1110-1123`).
@@ -6141,8 +6012,8 @@ impl Pipeline {
             caller.is_bot_admin = roster.is_bot_admin;
         }
 
-        // --- Gate 1: rantai group-protection (`handler.js:770-871`) ---------
-        // Dijalankan untuk SETIAP pesan grup, sebelum command apa pun. Ini
+        // --- Gate 1: rantai proteksi grup -----------------------------------
+        // Dijalankan untuk setiap pesan grup, sebelum command apa pun. Ini
         // yang membuat `DeleteAndStop` masuk akal: pesan sudah hilang dari
         // grup sebelum plugin pernah melihatnya.
         if caller.is_group {
@@ -6160,10 +6031,7 @@ impl Pipeline {
                 }
             }
             let env = GateEnv {
-                // `sock.user.id.split(":")[0] + "@s.whatsapp.net"` — bentuk
-                // buggy yang dipakai `handleAntilink*`
-                // (group-protection.js:1327/1898/1953); group.rs sudah tahu.
-                bot_number: self.bot_id_at().to_string(),
+                bot_number: self.bot_id_at(),
                 bot_lid: self
                     .sender
                     .client()
@@ -6188,7 +6056,7 @@ impl Pipeline {
                 .group_guard
                 .get_or_init(group::default_gate_chain)
                 .run_with_record(&input);
-            // `lastMessageTime.set()` hanya saat rantai lolos (`slowmode.js:142`).
+            // Simpan waktu pesan terakhir hanya saat rantai lolos.
             if record {
                 self.gates.record_message(&slow_key, now_ms);
             }
@@ -6243,12 +6111,9 @@ impl Pipeline {
         };
 
         // --- Entry point kedua: answer handler -----------------------------
-        // `handleGameAnswer` (`src/handler.js:440-473`) dipanggil untuk jawaban
-        // main yang BUKAN command, jadi router biasa tidak akan pernah
-        // melihatnya. Di JS panggilan itu dijaga predicate `hasActiveSession`
-        // / `hasSuitGame` / `hasTTTGame` / `hasUTGame`; predicate itu belum
-        // ada di sini, jadi setiap answer handler yang memutuskan sendiri —
-        // semuanya mengembalikan `None` kalau tidak ada sesi aktif.
+        // Answer handler dipanggil untuk jawaban main yang bukan command, jadi
+        // router biasa tidak melihatnya. Setiap answer handler memutuskan
+        // sendiri dan mengembalikan `None` kalau tidak ada sesi aktif.
         //
         // `ponytail:` kalau nanti sesi game punya store sendiri, pindahkan
         // penjaga ini ke `if session_ada(&caller.chat)` supaya jalur non-game
@@ -6322,9 +6187,9 @@ impl Pipeline {
             }
         }
 
-        // --- Gate 2: rate limiter spam (`handler.js:1494-1508`) -------------
-        // JS hanya mencapainya untuk command; answer handler sudah selesai di
-        // atas. Hanya untuk yang bukan owner/premium — dicek di `is_spamming`.
+        // --- Gate 2: rate limiter spam --------------------------------------
+        // Hanya untuk command; answer handler sudah selesai di atas. Hanya
+        // untuk yang bukan owner/premium — dicek di `is_spamming`.
         if parsed.is_command {
             let spam_key = format!("{}_{}", self.bot_id, caller.sender);
             if is_spamming(
@@ -6339,32 +6204,27 @@ impl Pipeline {
         }
 
         // --- Gate 3: kuota auto-work + `AutoWorkGuard` ----------------------
-        // Gate-nya dibakar per-FEATURE yang memakainya, bukan per-pesan: di JS
-        // `allowAutoWork()` dipanggil auto-AI, CAI chat, auto-download,
-        // auto-join, transkripsi, dan smart trigger saja
-        // (`handler.js:984,1129,1136,1143,1149,1422`), tidak pernah untuk
-        // command biasa. Membakarnya per-pesan akan menguras kuota orang yang
-        // cuma mengetik `/menu`. Yang dijaga di sini adalah memoization-nya:
-        // satu pesan tidak boleh membakar kuota lebih dari sekali
-        // (`createAutoWorkGuard`, `handler.js:416-422`) — itu yang
+        // Gate-nya dibakar per-fitur yang memakainya, bukan per-pesan: auto-AI,
+        // CAI chat, auto-download, auto-join, transkripsi, dan smart trigger.
+        // Membakarnya per-pesan akan menguras kuota orang yang cuma mengetik
+        // `/menu`. Yang dijaga di sini adalah memoization-nya: satu pesan tidak
+        // boleh membakar kuota lebih dari sekali — itu yang
         // [`Pipeline::allow_auto_work`] jamin.
         //
-        // --- Gate 4 + 5: cooldown lalu energi, HANYA untuk pesan yang akan
+        // --- Gate 4 + 5: cooldown lalu energi, hanya untuk pesan yang akan
         // benar-benar dispatch -------------------------------------------
-        // `Router::route` menyatukan permission DAN pemanggilan handler
-        // (`oktz-router/src/lib.rs:122-159`), sedangkan JS memakai permission
-        // di 1810, cooldown di 1837, energi di 1851, baru dispatch di 1896.
-        // Gate 4/5 butuh `meta` plugin, jadi keduanya hanya jalan setelah
-        // router menyatakan pesan ini layak — kalau tidak, user yang
-        // permission-nya ditolak akan tetap kehilangan energi dan cooldown-nya
-        // dibakar untuk command yang tidak pernah dieksekusi.
+        // `Router::route` menyatukan permission dan pemanggilan handler. Gate
+        // 4/5 butuh `meta` plugin, jadi keduanya hanya jalan setelah router
+        // menyatakan pesan ini layak — kalau tidak, user yang permission-nya
+        // ditolak akan tetap kehilangan energi dan cooldown-nya dibakar untuk
+        // command yang tidak pernah dieksekusi.
         // ------------------------------------------------------------------------
         let mut cooldown_key: Option<(String, u32)> = None;
         let mut command_permit: Option<pipeline_gate::CommandPermit<'_>> = None;
         if let Some(entry) = self.dispatch_target(&mut caller, &body, lookup, now_ms) {
             let meta = &entry.meta;
-            // `cmdKey` (`handler.js:1816`) — nama plugin, bukan command yang
-            // diketik user, jadi alias menulis cooldown yang sama.
+            // Nama plugin, bukan command yang diketik user, jadi alias menulis
+            // cooldown yang sama.
             let cmd_key = meta.name.as_str();
             let Some(permit) = self
                 .gates
@@ -6380,8 +6240,7 @@ impl Pipeline {
             command_permit = Some(permit);
             cooldown_key = Some((meta.name.clone(), meta.cooldown));
 
-            // `energiEnabled = db.setting("energi") !== undefined ? ... : config.energi?.enabled !== false`
-            // (`handler.js:1851-1854`) — setting store menang atas config.
+            // Setting store menang atas config untuk saklar energi global.
             let mut energi = self.energi_settings;
             energi.enabled = resolve_energi_enabled(
                 self.ctx.energi_enabled_setting(),
@@ -6402,9 +6261,8 @@ impl Pipeline {
                 return Ok(Outcome::EnergiDenied);
             }
 
-            // autoTyping (`handler.js:1893`): composing sebelum plugin jalan.
-            // Setting store menang; tanpa setting, default `true`
-            // (config.features.autoTyping).
+            // Composing sebelum plugin jalan. Setting store menang; tanpa
+            // setting, default `true`.
             if self
                 .ctx
                 .settings_entry()
@@ -6430,8 +6288,7 @@ impl Pipeline {
             let reply = decision_to_reply_lang(&decision, &self.ctx.lang_for(&caller.chat));
 
             // --- Tulis mutasi SEBELUM balasan dikirim --------------------
-            // Plugin JS melakukan `db.save()` lalu `m.reply(...)`, jadi
-            // pada saat user membaca "✅ tersimpan", data sudah di disk.
+            // Pada saat user membaca "✅ tersimpan", data harus sudah di disk.
             // Kalau urutannya dibalik, user bisa melihat konfirmasi untuk
             // data yang hilang kalau proses mati di antaranya.
             //
@@ -6490,10 +6347,8 @@ impl Pipeline {
             let key = message_key_of(m);
             // `Reply::Sequence`/`Reply::Reaction` bersarang dikirim berurutan
             // oleh satu jalur rekursif; balasan lain tetap satu render + satu
-            // kirim. Mutasi SUDAH ditulis di atas, jadi tiap elemen boleh langsung
-            // dikirim. Kegagalan di tengah menghentikan sisa elemen — persis
-            // `await` berurutan di JS yang melempar dan tidak mengirim pesan
-            // berikutnya.
+            // kirim. Mutasi sudah ditulis di atas, jadi tiap elemen boleh
+            // langsung dikirim. Kegagalan di tengah menghentikan sisa elemen.
             //
             // `bot_addressing_jid` di-resolve SEKALI di sini: yang dikutip oleh
             // `Reply::TextQuotedPrevious` adalah kiriman bot sendiri, jadi
@@ -6522,13 +6377,12 @@ impl Pipeline {
                 );
             }
 
-            // autoTyping (`handler.js:1938`): paused setelah plugin selesai.
+            // Paused setelah plugin selesai.
             let chat = caller.chat.clone();
             let _ = self.sock_block(move |s| s.presence("paused", &chat)).await;
 
-            // Cooldown baru mulai SETELAH handler selesai
-            // (`handler.js:1922-1924`), jadi command yang gagal di tengah tidak
-            // membekukan cooldown.
+            // Cooldown baru mulai setelah handler selesai, jadi command yang
+            // gagal di tengah tidak membekukan cooldown.
             if let Some(permit) = command_permit.take()
                 && matches!(decision, Decision::Handled(_))
                 && let Some((_name, secs)) = cooldown_key
@@ -6553,11 +6407,10 @@ impl Pipeline {
         }
     }
 
-    /// Kirim pesan error ke user — `te(prefix, command, pushName)`
-    /// (`handler.js:571`, `src/lib/error.js:3-9`), lalu dirender lewat jalur
-    /// replyVariant yang sama dengan balasan sukses.
+    /// Kirim pesan error ke user, lalu dirender lewat jalur replyVariant yang
+    /// sama dengan balasan sukses.
     ///
-    /// Error saat mengirim error dibiarkan jadi log (TIDAK rekursif): yang
+    /// Error saat mengirim error dibiarkan jadi log (tidak rekursif): yang
     /// penting user tahu command-nya gagal, kalau jaringan mati ya log.
     async fn kirim_pesan_error(&self, m: &InboundMessage, err: &PipelineError) {
         let caller = self.caller_of(m);
@@ -6576,8 +6429,8 @@ impl Pipeline {
         );
         let body = extract_body(&m.message).unwrap_or_default();
         let parsed = parse_command(&body, &self.parse_opts);
-        // Prefix yang BENAR-BENAR di-match oleh parse (bisa prefix kedua, mis.
-        // `!`), bukan selalu `prefixes[0]` (review M4; JS `te(m.prefix, …)`).
+        // Prefix yang benar-benar di-match oleh parse (bisa prefix kedua, mis.
+        // `!`), bukan selalu `prefixes[0]`.
         let prefix = if parsed.is_command && !parsed.prefix.is_empty() {
             parsed.prefix.clone()
         } else {
@@ -6854,10 +6707,9 @@ impl Pipeline {
         tracing::debug!("antrean update grup ditutup");
     }
 
-    /// `handler.js:1120-1124` + `level.js:217-242` — +15 EXP per pesan
-    /// ber-body, sebelum gate apa pun. Level naik → tulis stat rpg
-    /// (`level.js:140-147`), notifikasi teks kecuali `levelupNotif === false`
-    /// (`user.settings`, `level.js:146`). Kartu canvas tidak di-port.
+    /// +15 EXP per pesan ber-body, sebelum gate apa pun. Level naik → tulis
+    /// stat rpg, notifikasi teks kecuali `levelupNotif` bernilai `false` di
+    /// `user.settings`.
     async fn tambah_exp_pesan(&self, m: &InboundMessage, caller: &Caller, body: &str) {
         if body.is_empty() {
             return;
@@ -7032,9 +6884,8 @@ impl Pipeline {
         new_level: i64,
     ) {
         // Stat rpg level-up ditulis di sini (patch, bukan menunggu flush —
-        // flush exp hanya menulis `exp` skalar) SEBELUM gate notifikasi:
-        // `levelupNotif === false` hanya mematikan pesan, bukan stat
-        // (`level.js:140-147`).
+        // flush exp hanya menulis `exp` skalar) sebelum gate notifikasi:
+        // `levelupNotif === false` hanya mematikan pesan, bukan stat.
         let mut rpg = user
             .get("rpg")
             .and_then(Value::as_object)
@@ -7074,7 +6925,6 @@ impl Pipeline {
             return;
         }
 
-        // `getRole` (`level.js:19-27`).
         let role = if new_level >= 100 {
             "🐉 Mythic"
         } else if new_level >= 80 {
@@ -7196,9 +7046,8 @@ impl Pipeline {
 
     /// Bot sendiri ada di daftar peserta yang baru masuk?
     ///
-    /// `isBotAdded` (`src/connection.js:1218-1235`) memakai `phoneNumber || id`
-    /// lalu membandingkan digit maupun `includes`, jadi dua bentuk itu ikut
-    /// diperiksa di sini.
+    /// Kandidat dicocokkan lewat nomor polos, substring `bot_id`, atau
+    /// substring kandidat supaya JID dengan suffix device tetap terdeteksi.
     fn bot_baru_ditambahkan(&self, u: &UpdateGrup) -> bool {
         u.aksi == AksiGrup::Add
             && u.peserta.iter().any(|p| {
@@ -7210,11 +7059,8 @@ impl Pipeline {
             })
     }
 
-    /// `handleAntiCulik` (`plugins/group/anticulik.js:71-127`).
-    ///
-    /// `true` = bot ditambahkan orang asing dan sudah dijadwalkan keluar.
-    /// Badge newsletter (`saluranCtx()`) tidak ikut — jalur context itu belum
-    /// ada.
+    /// `true` berarti bot ditambahkan orang asing dan sudah dijadwalkan keluar.
+    /// Badge newsletter tidak ikut — jalur context itu belum ada.
     async fn anticulik_menolak(&self, u: &UpdateGrup) -> Result<bool, PipelineError> {
         let grup = self.ctx.group_entry(&u.id);
         let setting = self.ctx.settings_entry();
@@ -7228,9 +7074,8 @@ impl Pipeline {
         }
 
         let pelaku = u.pelaku.clone().unwrap_or_default();
-        // JS punya catatan khusus `event.author` yang bisa berupa LID; owner
-        // yang mengundang tidak boleh dianggap orang asing
-        // (`plugins/group/anticulik.js:100-109`).
+        // Pelaku bisa berupa LID; owner yang mengundang tidak boleh dianggap
+        // orang asing.
         if !pelaku.is_empty()
             && (self.identity().is_owner(&pelaku) || grup_event::nomor_jid(&pelaku) == self.bot_id)
         {
@@ -7254,7 +7099,7 @@ impl Pipeline {
             (!pelaku.is_empty()).then_some(pelaku.as_str()),
         )
         .await?;
-        // JS menunggu 2 detik supaya pesannya sempat terkirim sebelum keluar.
+        // Beri jeda 2 detik supaya pesan sempat terkirim sebelum keluar.
         self.tidur(2000).await;
         let id = u.id.clone();
         self.sock_block(move |s| s.keluar_grup(&id))
@@ -7274,7 +7119,7 @@ impl Pipeline {
         Ok(true)
     }
 
-    /// `src/connection.js:1244-1272` — grup di luar daftar sewa ditinggalkan.
+    /// Grup di luar daftar sewa ditinggalkan.
     ///
     /// `Some(teks)` = kirim teks itu lalu keluar; `None` = boleh tinggal.
     fn sewa_penolakan(&self, u: &UpdateGrup) -> Option<String> {
@@ -7296,8 +7141,7 @@ impl Pipeline {
         if terdaftar {
             return None;
         }
-        // `config.bot.support` belum punya jalur file di Rust; JS jatuh ke
-        // `config.bot.developer` lalu "owner" kalau dua-duanya kosong.
+        // Kontak fallback: developer dari config, atau "owner" bila kosong.
         let kontak = {
             let dev = self.plugin_src.config.bot.developer.trim();
             if dev.is_empty() {
@@ -7310,7 +7154,7 @@ impl Pipeline {
         Some(teks_sewa_ditolak(&lang, &kontak))
     }
 
-    /// Salam saat bot baru dimasukkan ke grup (`src/connection.js:1274-1317`).
+    /// Salam saat bot baru dimasukkan ke grup.
     async fn salam_bot_bergabung(&self, u: &UpdateGrup) -> Result<(), PipelineError> {
         let lang = self.ctx.lang_for(&u.id);
         let pelaku = u.pelaku.clone().unwrap_or_default();
@@ -7365,17 +7209,12 @@ impl Pipeline {
         Ok(())
     }
 
-    /// `groupHandler(update, sock)` (`src/handler.js:1981`) — versi Rust.
+    /// Proses event update peserta grup: grup tanpa catatan diberi default,
+    /// gerbang `welcome`/`goodbye` per grup, terjemahan LID → JID lewat
+    /// metadata, lalu kirim pesan teks (tipe 1) dengan mention peserta.
     ///
-    /// Yang dipindah: grup tanpa catatan diberi default dulu
-    /// (`src/handler.js:1996-2003`), gerbang `welcome`/`goodbye` per grup,
-    /// terjemahan LID → JID lewat metadata, lalu kirim pesan teks (tipe 1)
-    /// dengan mention peserta.
-    ///
-    /// Yang DIKETAHUI belum: `welcomeType`/`goodbyeType` 2..8 (kartu/album,
-    /// butuh media + relay) dan banner `promote`/`demote`
-    /// (`src/handler.js:2090-2130`, butuh `config.assets`) — dilewati dengan
-    /// `warn`, bukan diganti bentuk lain.
+    /// `welcomeType`/`goodbyeType` 2..8 ditangani sebagian di jalur ini;
+    /// banner `promote`/`demote` dilewati dengan `warn`.
     async fn tangani_update_grup(&self, u: &UpdateGrup) -> Result<(), PipelineError> {
         // Roster grup baru saja berubah — buang cache supaya cek isBotAdmin
         // berikutnya baca ulang dari jaringan.
@@ -7398,10 +7237,9 @@ impl Pipeline {
             AksiGrup::Modify | AksiGrup::Lain => return Ok(()),
         }
 
-        // Satu event diproses DUA listener di JS: `src/connection.js:1199`
-        // (bot baru ditambahkan → anticulik, sewa, salam) dan
-        // `src/handler.js:1981` (welcome/goodbye). Dua-duanya jalan, jadi di
-        // sini pun tidak ada early-return setelah jalur bot.
+        // Event yang sama memicu jalur bot-bergabung (anticulik, sewa, salam)
+        // dan jalur welcome/goodbye; keduanya berjalan tanpa early-return
+        // setelah jalur bot.
         if self.bot_baru_ditambahkan(u) {
             self.anticulik_menolak(u).await?;
             if let Some(teks) = self.sewa_penolakan(u) {
@@ -7467,10 +7305,9 @@ impl Pipeline {
             );
         }
 
-        // Metadata gagal TIDAK menggagalkan sapaan: JS `groupMetadata` juga
-        // dibungkus `try/catch` dan lanjut dengan info apa adanya. Tanpa ini,
-        // satu kegagalan jaringan membatalkan welcome/goodbye seluruh grup
-        // dan yang terlihat cuma error di log.
+        // Metadata gagal tidak menggagalkan sapaan; lanjut dengan info apa
+        // adanya supaya satu kegagalan jaringan tidak membatalkan
+        // welcome/goodbye seluruh grup.
         let id = u.id.clone();
         let meta = match self.sock_block(move |s| s.metadata_grup(&id)).await {
             Ok(meta) => meta,
@@ -7491,12 +7328,10 @@ impl Pipeline {
             .and_then(Value::as_str)
             .unwrap_or("Grup")
             .to_string();
-        // JS menyerahkan `groupMeta.descOwner` sebagai "groupDesc"
-        // (`plugins/group/welcome.js:137`, `goodbye.js:165`) — kuirk yang
-        // ditiru apa adanya, bukan diperbaiki.
         let deskripsi = meta
-            .get("descOwner")
+            .get("desc")
             .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
             .map(str::to_string);
         let owner = meta
             .get("owner")
@@ -7518,8 +7353,8 @@ impl Pipeline {
         }
         .and_then(Value::as_str)
         .map(str::to_string);
-        // JS `Math.random()`; di sini jam dinding supaya pilihan tips berganti
-        // tiap pesan tanpa crate rng.
+        // Jam dinding sebagai seed supaya pilihan tips berganti tiap pesan
+        // tanpa crate rng.
         let acak = now_ms() as u64;
         let lang = self.ctx.lang_for(&u.id);
 
@@ -7549,11 +7384,10 @@ impl Pipeline {
                 ..Default::default()
             };
 
-            // FOTO PROFIL peserta (`welcome.js:136-140`, `goodbye.js:157-161`):
-            // PP dulu; kalau kosong/gagal kirim, pakai asset LOKAL `pp-kosong`
-            // supaya sapaan tetap bergambar (konsep ourin: ppUrl default).
-            // Hanya tipe bergambar yang perlu PP; tipe teks tidak memanggil
-            // jaringan sama sekali.
+            // Foto profil peserta: PP dulu; kalau kosong/gagal kirim, pakai
+            // asset lokal `pp-kosong` supaya sapaan tetap bergambar. Hanya
+            // tipe bergambar yang perlu PP; tipe teks tidak memanggil jaringan
+            // sama sekali.
             let sumber_pp: Vec<MediaSource> = if tipe == 2 || tipe == 7 {
                 let id = jid.clone();
                 let pp_url = self
@@ -7586,7 +7420,7 @@ impl Pipeline {
                 Vec::new()
             };
 
-            // Tipe 2 = gambar + caption (`welcome.js:152-231`, `goodbye.js:173-252`).
+            // Tipe 2 = gambar + caption.
             if tipe == 2 {
                 let kunci = if masuk {
                     i18n_pipeline::WELCOME_CARD_CAPTION
@@ -7631,10 +7465,9 @@ impl Pipeline {
                 }
             }
 
-            // Tipe 7 = kartu interaktif + foto PP (welcome.js:289-359,
-            // goodbye.js:310-381): body = teks sapaan penuh, header foto,
-            // quick_reply, quote palsu dari peserta, badge saluran
-            // (`context.js:50-62` — score 9 + forwardedNewsletterMessageInfo).
+            // Tipe 7 = kartu interaktif + foto PP: body = teks sapaan penuh,
+            // header foto, quick_reply, quote palsu dari peserta, badge
+            // saluran (score 9 + forwardedNewsletterMessageInfo).
             if tipe == 7 {
                 let (kutipan, tombol_teks, tombol_id) = if masuk {
                     (
@@ -7707,9 +7540,8 @@ impl Pipeline {
                         ),
                     }
                 }
-                // JS: upload PP gagal → kartu TANPA media tetap terkirim
-                // (`welcome.js:301-311` catch → media null). Kartu yang gagal
-                // total → senyap (catch luar, `welcome.js:372-374`).
+                // Upload PP gagal → kartu tanpa media tetap dikirim. Kartu
+                // yang gagal total → senyap, cukup dicatat di log.
                 if !terkirim
                     && let Err(e) = self
                         .sender
@@ -8659,10 +8491,9 @@ mod tests {
         );
     }
 
-    /// Nomor grup diawali `120` dan nomor yang terlalu panjang ditolak
-    /// (`database.js:533`). JID `@s.whatsapp.net` dengan >14 digit justru
-    /// diklasifikasi LID oleh `isLidConverted` (`lid.js:156`) sehingga lolos —
-    /// itu perilaku JS, bukan bug.
+    /// Nomor grup diawali `120` dan nomor yang terlalu panjang ditolak.
+    /// JID `@s.whatsapp.net` dengan >14 digit diklasifikasi sebagai LID
+    /// terkonversi sehingga lolos dengan prefiks `lid:`.
     #[test]
     fn group_number_and_long_number_are_rejected() {
         // Nomor grup diawali 120.
@@ -8695,7 +8526,7 @@ mod tests {
 
     #[test]
     fn converted_lid_number_is_detected_and_prefixed() {
-        // 20 digit: > 14 dan >= 10 digit -> isLidConverted true (lid.js:156).
+        // 20 digit: > 14 dan >= 10 digit adalah LID terkonversi.
         assert!(is_lid_converted("99988877710001112233@s.whatsapp.net"));
         assert!(is_lid_like_jid("99988877710001112233@s.whatsapp.net"));
         assert_eq!(
@@ -8732,7 +8563,7 @@ mod tests {
 
     #[test]
     fn missing_expired_key_counts_as_expired_not_never() {
-        // `undefined` gagal di `=== null` DAN gagal di `> Date.now()` (middleware.js:43).
+        // Field `expired` yang hilang dianggap kedaluwarsa (epoch 0).
         let s = store_with(
             "missingexp",
             r#"{"users": {"628": {"access": [{"cmd": "x"}]}}}"#,
@@ -8801,7 +8632,7 @@ mod tests {
         assert!(m.only_gc);
         assert!(!m.only_pc);
         assert!(m.afk_active);
-        // Object `{jid,...}` dinormalkan ke jid (middleware.js:184).
+        // Bentuk objek `{jid,...}` dinormalkan ke JID-nya.
         assert_eq!(m.only_this_group.as_deref(), Some("120999@g.us"));
         assert_eq!(m.self_groups, vec!["111@g.us".to_string()]);
         assert_eq!(m.public_groups, vec!["222@g.us".to_string()]);
@@ -8968,7 +8799,7 @@ mod tests {
 
     #[test]
     fn preview_builds_extended_text_with_matched_text_title_and_video_type() {
-        // `socket.js:1207-1213` — text/matchedText/previewType/title/description.
+        // Field link-preview: text/matchedText/previewType/title/description.
         let r = render_reply(
             &Reply::preview("INFO", "https://youtu.be/x", "Judul", "YouTube Video", None),
             &ReplyTarget::default(),
@@ -8990,7 +8821,7 @@ mod tests {
 
     #[test]
     fn preview_with_thumbnail_waits_for_thumbnail_link_upload() {
-        // `socket.js:1216-1242` — thumbnail lewat upload `thumbnail-link`.
+        // Thumbnail lewat upload `thumbnail-link`.
         let r = render_reply(
             &Reply::preview(
                 "INFO",
@@ -9018,7 +8849,7 @@ mod tests {
 
     #[test]
     fn preview_quotes_the_trigger_like_options_quoted() {
-        // `socket.js:1251-1260` — contextInfo dari `{ quoted: m }`.
+        // `contextInfo` diisi dari pemicu yang dikutip.
         let quote = QuoteSource {
             stanza_id: "STANZA2".into(),
             participant: Some("6281@s.whatsapp.net".into()),
@@ -9050,8 +8881,7 @@ mod tests {
             .unwrap();
         let (lebar, tinggi) = dimensi_thumbnail(&thumb).expect("dimensi harus terbaca");
         assert!(lebar > 0 && tinggi > 0);
-        // Pratinjau link 320px; `jpegThumbnail` media tetap 32px seperti
-        // `prepareWAMessageMedia` JS.
+        // Thumbnail pratinjau link 320px; `jpegThumbnail` media tetap 32px.
         let (w, _) = dimensi_thumbnail(&buat_thumbnail_pratinjau(&data).unwrap()).unwrap();
         assert!(w >= 100, "thumbnail pratinjau minimal 100px, dapat {w}");
         let (w, _) = dimensi_thumbnail(&buat_thumbnail(&data, MediaKind::Image).unwrap()).unwrap();
@@ -9070,9 +8900,8 @@ mod tests {
     }
 
     // ---------------------------------------------------------------
-    // Default quote + mention (`serialize.js:983-1010`). Tanpa test ini,
-    // `Reply::text` bisa kembali jadi "tidak mengutip, tidak mention" tanpa
-    // ada yang gagal.
+    // Default quote + mention. Tanpa test ini, `Reply::text` bisa kembali
+    // jadi "tidak mengutip, tidak mention" tanpa ada yang gagal.
     // ---------------------------------------------------------------
 
     fn pemicu() -> QuoteSource {
@@ -9129,7 +8958,7 @@ mod tests {
 
     #[test]
     fn no_mention_quotes_but_lists_nobody() {
-        // `mentions: []` di JS = daftar kosong, bukan "pakai default".
+        // `TextNoMention` berarti daftar kosong, bukan pakai default.
         let r = render_reply(&Reply::text_no_mention("diam"), &target())
             .unwrap()
             .unwrap();
@@ -9245,7 +9074,7 @@ mod tests {
 
     #[test]
     fn header_kartu_video_menunggu_upload_sebagai_video() {
-        // JS `allmenu.js:319` — varian menu memakai `gifPlayback: true`.
+        // Varian menu memakai `gifPlayback: true`.
         let pending = pending_header_video(
             oktz_plugin_api::kartu::KartuHeader::baru()
                 .media(oktz_plugin_api::MediaSource::bytes(vec![1, 2, 3]))
@@ -9257,8 +9086,8 @@ mod tests {
 
     #[test]
     fn header_kartu_video_biasa_tanpa_gif_playback() {
-        // JS `sendButton` (`socket.js:823-878`) meng-upload `{ video }` tanpa
-        // `gifPlayback`; memaksanya membuat video tampil seperti foto live.
+        // Video biasa di-upload tanpa `gifPlayback`; memaksanya membuat video
+        // tampil seperti foto live.
         let pending = pending_header_video(
             oktz_plugin_api::kartu::KartuHeader::baru()
                 .media(oktz_plugin_api::MediaSource::bytes(vec![1, 2, 3]))
@@ -9270,8 +9099,8 @@ mod tests {
 
     #[test]
     fn thumbnail_link_diupload_lewat_path_image() {
-        // Baileys `MEDIA_PATH_MAP['thumbnail-link'] = '/mms/image'`; kunci
-        // HKDF-nya tetap "Link Thumbnail".
+        // `thumbnail-link` memakai path `/mms/image`; kunci HKDF-nya tetap
+        // "Link Thumbnail".
         assert_eq!(MediaType::LinkThumbnail.upload_path(), "/mms/image");
         assert_eq!(
             MediaType::LinkThumbnail.app_info(),
@@ -9393,9 +9222,9 @@ mod tests {
         assert_eq!(table.rows[0].is_heading, None);
     }
 
-    /// `play2.js:941` — kartu dikirim dengan `messageId: responseId`, dan
-    /// `botResponseId` amplop adalah ID yang sama. ID stanza TIDAK boleh
-    /// berupa ID acak terpisah seperti pesan biasa.
+    /// Kartu dikirim dengan `messageId: responseId`, dan `botResponseId`
+    /// amplop adalah ID yang sama. ID stanza tidak boleh berupa ID acak
+    /// terpisah seperti pesan biasa.
     #[tokio::test]
     async fn kartu_ai_dikirim_dengan_id_sama_dengan_bot_response_id() {
         use oktz_plugin_api::rich::{AiSubMessage, RichAi};
@@ -9466,9 +9295,9 @@ mod tests {
         assert_eq!(ids[0], response_id, "ID stanza = botResponseId");
     }
 
-    /// `edit_susulan` (zaileys `bypassDownload`): setelah kartu, terkirim
-    /// edit identik `protocolMessage type=14` dibungkus `botForwardedMessage`,
-    /// key menunjuk ID stanza kartu, `editedMessage` = kartu utuh.
+    /// `edit_susulan`: setelah kartu, terkirim edit identik `protocolMessage
+    /// type=14` dibungkus `botForwardedMessage`, key menunjuk ID stanza kartu,
+    /// `editedMessage` = kartu utuh.
     #[tokio::test]
     async fn kartu_ai_edit_susulan_mengirim_edit_identik_dalam_bot_forwarded() {
         use oktz_plugin_api::rich::{AiSubMessage, RichAi};
@@ -9934,7 +9763,7 @@ mod tests {
     }
 
     #[test]
-    fn opsi_video_audio_dokumen_mengikuti_socket_js() {
+    fn opsi_video_audio_dokumen_mengikuti_default_wire() {
         let _ = pending_of(MediaKind::Image, MediaSource::url("https://x"));
 
         // Video: gifPlayback diteruskan; mimetype dari MediaSource kalau ada.
@@ -9948,8 +9777,8 @@ mod tests {
         assert_eq!(v.mimetype.as_deref(), Some("video/mp4"));
         assert_eq!(v.caption.as_deref(), Some("cap"));
 
-        // Audio: ptt diteruskan; mimetype bawaannya `audio/mpeg` seperti
-        // `socket.js:798`, bukan default builder (`audio/ogg`).
+        // Audio: ptt diteruskan; mimetype bawaannya `audio/mpeg`, bukan
+        // default builder (`audio/ogg`).
         let mut p = pending_of(MediaKind::Audio, MediaSource::url("https://x"));
         p.ptt = true;
         let a = audio_options(&p, None);
@@ -9957,7 +9786,7 @@ mod tests {
         assert_eq!(a.mimetype.as_deref(), Some("audio/mpeg"));
 
         // Dokumen: fileName dari plugin; default `"file"` kalau tidak diisi,
-        // dan mimetype default `application/octet-stream` (`socket.js:775`).
+        // dan mimetype default `application/octet-stream`.
         let p = pending_of(MediaKind::Document, MediaSource::url("https://x"));
         let d = document_options(&p, None, None);
         assert_eq!(d.file_name.as_deref(), Some("file"));
@@ -10110,7 +9939,7 @@ mod tests {
     #[test]
     fn media_kind_maps_to_the_library_upload_type() {
         // `MediaType::Image` dan `MediaType::Sticker` sama-sama ke
-        // `/mms/image` (wacore/src/download.rs:91) — persis WA Web.
+        // `/mms/image` adalah path upload thumbnail-link.
         assert_eq!(MediaKind::Image.upload_type(), MediaType::Image);
         assert_eq!(MediaKind::Sticker.upload_type(), MediaType::Sticker);
         assert_eq!(
@@ -10298,8 +10127,7 @@ mod tests {
 
     #[test]
     fn afk_text_carries_the_reason_and_the_duration() {
-        // `middleware.js:169` menyisipkan `botAfk.reason`; tanpa itu teksnya
-        // bukan kalimat yang sama dengan produksi.
+        // Alasan AFK disisipkan ke teks penolakan.
         let t = afk_text("libur", 3_600_000);
         assert!(t.contains("libur"));
         assert!(t.contains("1 jam 0 menit"));
@@ -10499,8 +10327,8 @@ mod tests {
 
     #[test]
     fn caller_sender_lid_diganti_pn_dari_sender_alt() {
-        // `serialize.js` memakai `participantAlt`; grup/chat LID mengirim PN
-        // asli di `sender_alt`, jadi plugin tidak boleh melihat LID.
+        // Saat pesan datang dari LID, `sender_alt` membawa PN asli, jadi
+        // plugin tidak boleh melihat LID.
         let p = Pipeline::new(
             StoreContext::new(store_with("alt", "{}")),
             Arc::new(RecordingSender::default()),
@@ -10754,17 +10582,16 @@ mod tests {
 
     #[tokio::test]
     async fn auto_work_guard_charges_once_per_message_not_once_per_caller() {
-        // `createAutoWorkGuard` (handler.js:416-422): auto-AI, CAI chat,
-        // auto-download, auto-join, transkripsi, dan smart trigger semuanya
-        // panggil `allowAutoWork()` pada pesan yang sama. Tanpa memoization
-        // satu pesan bisa membakar kuota berkali-kali.
+        // Auto-AI, CAI chat, auto-download, auto-join, transkripsi, dan smart
+        // trigger semuanya memanggil `allow_auto_work` pada pesan yang sama.
+        // Tanpa memoization satu pesan bisa membakar kuota berkali-kali.
         let (p, _s) = pipeline_with("{}", Identity::default());
         let caller = Caller {
             sender: "6281@s.whatsapp.net".into(),
             chat: "6281@s.whatsapp.net".into(),
             ..Default::default()
         };
-        // Satu pesan, enam fitur auto-work — seperti di JS.
+        // Enam fitur auto-work pada satu pesan.
         let mut hits = 0;
         for _ in 0..6 {
             let d = p.allow_auto_work("MSG-1", &caller, "auto", Some(999_999), 1_000);
@@ -11057,8 +10884,8 @@ mod tests {
                 "444@lid",
             ]
         );
-        // Superadmin = owner DAN admin; admin biasa hanya admin; member tidak
-        // keduanya. Persis `p.admin === 'superadmin' | 'admin'` di JS.
+        // Superadmin = owner dan admin; admin biasa hanya admin; member tidak
+        // keduanya.
         assert_eq!(roster.owners().count(), 1);
         assert_eq!(roster.admins().count(), 2);
         assert!(roster.is_admin("222@s.whatsapp.net"));
@@ -11091,10 +10918,9 @@ mod tests {
 
     #[test]
     fn bot_admin_cocok_lewat_digit_meski_jid_bot_bawa_device() {
-        // `serialize.js:141-157`: kecocokan pakai digit + fuzzy suffix —
-        // nomor dengan device (`62812x:16@...`) harus tetap cocok dengan
-        // peserta metadata yang bersih. Inilah kasus nyata `.antilinkgc`
-        // menolak padahal bot sudah admin di grup LID.
+        // Kecocokan memakai digit nomor: nomor dengan device (`62812x:16@...`)
+        // harus tetap cocok dengan peserta metadata yang bersih. Ini kasus
+        // nyata `.antilinkgc` menolak padahal bot sudah admin di grup LID.
         let p = |jid: &str, t: ParticipantType| {
             let mut g = GroupParticipant::new(jid.parse().unwrap());
             g.participant_type = t;
@@ -11422,13 +11248,12 @@ mod tests {
 
     #[test]
     fn nested_state_path_matches_what_rpg_plugins_read() {
-        // Plugin rpg membaca `user.rpg.stamina` / `user.rpg.bank`
-        // (`plugins/rpg/bank.js:27-34`). Jalur bertingkat harus bisa dibaca
-        // tanpa plugin tahu bentuk JSON-nya.
+        // Plugin rpg membaca `user.rpg.stamina` / `user.rpg.bank`. Jalur
+        // bertingkat harus bisa dibaca tanpa plugin tahu bentuk JSON-nya.
         //
-        // Kunci store adalah hasil `normalize_user_key`, bukan JID mentah —
-        // sama seperti `getUser` (`database.js:529-536`). Plugin cukup
-        // baca `ctx.user_data`, tidak perlu tahu aturan normalisasi.
+        // Kunci store adalah hasil `normalize_user_key`, bukan JID mentah.
+        // Plugin cukup baca `ctx.user_data`, tidak perlu tahu aturan
+        // normalisasi.
         let src = plugin_src_with(
             r#"{"users": {"628111": {"koin": 5, "rpg": {"stamina": 30, "bank": 120}}}}"#,
         );
@@ -11453,7 +11278,7 @@ mod tests {
         assert_eq!(
             c2.user_field("koin").and_then(|v| v.as_i64()),
             None,
-            "nomor perangkat = kunci berbeda, seperti di JS"
+            "nomor perangkat = kunci berbeda"
         );
     }
 
@@ -11843,8 +11668,8 @@ mod tests {
     const BOT: &str = "628999";
 
     /// Tier default 1 — cukup untuk membuktikan gate menolak, dan cukup untuk
-    /// membuktikan `capenergi: 0` benar-benar mematikan biaya. Owner/premium
-    /// `-1` (tak terbatas) sudah sesuai `config.js:112-117`.
+    /// membuktikan `capenergi: 0` benar-benar mematikan biaya. Tier owner dan
+    /// premium `-1` berarti tak terbatas.
     fn poor() -> EnergiSettings {
         EnergiSettings {
             enabled: true,
@@ -11886,7 +11711,7 @@ mod tests {
         inbound(body, sender, chat, is_group, &format!("M{}", n()))
     }
 
-    // --- Gate 1: rantai group-protection ------------------------------
+    // --- Gate 1: rantai proteksi grup ---------------------------------
 
     #[tokio::test]
     async fn antispam_grup_mengirim_teguran_setelah_lima_pesan() {
@@ -11960,9 +11785,8 @@ mod tests {
 
     #[tokio::test]
     async fn blocked_link_in_group_is_deleted_and_the_plugin_never_runs() {
-        // `antilink: "on"` → `handleAntilink` (handler.js:782) →
-        // `DeleteAndReply`: pesan dihapus, peringatan dikirim, chain berhenti
-        // SEBELUM dispatch.
+        // `antilink: "on"` → `DeleteAndReply`: pesan dihapus, peringatan
+        // dikirim, chain berhenti sebelum dispatch.
         let plug = TestPlugin::new(3, 0, false);
         let (p, s) = grp(&plug, r#"{"groups": {"120363@g.us": {"antilink": "on"}}}"#);
         // `.example` bukan TLD, jadi `contains_link` (group.rs:746) sengaja tidak
@@ -12022,11 +11846,10 @@ mod tests {
 
     #[tokio::test]
     async fn link_reply_quoting_an_admin_still_gets_deleted() {
-        // JS memakai `m.key.participant` sebagai identitas pengirim
-        // (`group-protection.js:1332/1904/1958`). Port lama membaca
-        // `extendedTextMessage.contextInfo.participant`, yaitu penulis pesan
-        // yang DIKUTIP. Akibatnya member yang me-reply pesan admin dengan link
-        // dianggap admin dan pesannya lolos dari penghapusan.
+        // Identitas pengirim adalah `source.sender` (sama dengan
+        // `m.key.participant`), bukan `contextInfo.participant` yang menunjuk
+        // penulis pesan yang dikutip. Kalau memakai contextInfo, member yang
+        // me-reply pesan admin dengan link akan dianggap admin dan lolos.
         let plug = TestPlugin::new(3, 0, false);
         let (p, s) = grp(
             &plug,
@@ -12074,7 +11897,7 @@ mod tests {
     async fn blocked_status_tag_is_deleted_without_a_text_body() {
         // `groupStatusMentionMessage` tidak membawa body teks, tapi
         // `.antitagsw` tetap harus menghapusnya — gate grup berjalan sebelum
-        // syarat body (JS `handleAntiTagSW`, connection.js:1479).
+        // syarat body.
         let plug = TestPlugin::new(3, 0, false);
         let (p, s) = grp(&plug, r#"{"groups": {"120363@g.us": {"antitagsw": "on"}}}"#);
         let m = InboundMessage::builder()
@@ -12110,10 +11933,9 @@ mod tests {
 
     #[tokio::test]
     async fn delete_and_stop_removes_the_message_and_says_nothing() {
-        // `mute: true` → `gate_mute` (handler.js:809) → `DeleteAndStop`:
-        // bot admin menghapus, TANPA balasan. Inilah yang butuh API delete
-        // sungguhan — tanpa `delete_message` pesannya hanya diam dan tetap
-        // terlihat di grup.
+        // `mute: true` → `DeleteAndStop`: bot admin menghapus tanpa balasan.
+        // Inilah yang butuh API delete sungguhan — tanpa `delete_message`
+        // pesannya hanya diam dan tetap terlihat di grup.
         let plug = TestPlugin::new(3, 0, false);
         let (p, s) = grp(&plug, r#"{"groups": {"120363@g.us": {"mute": true}}}"#);
         let m = inbound_n(".gatetest halo", MEMBER, GROUP, true);
@@ -12143,8 +11965,8 @@ mod tests {
 
     #[tokio::test]
     async fn group_admin_is_exempt_from_the_chain() {
-        // `!isAdmin && !isOwner` ada di handler JS untuk mute/hidetag/mutegc,
-        // jadi admin grup yang mengirim pesan tidak dihapus.
+        // `!isAdmin && !isOwner` untuk mute/hidetag/mutegc, jadi admin grup
+        // yang mengirim pesan tidak dihapus.
         let plug = TestPlugin::new(3, 0, false);
         let sender = Arc::new(RecordingSender::default());
         let mut id = Identity::default();
@@ -12207,7 +12029,7 @@ mod tests {
 
     #[tokio::test]
     async fn owner_never_hits_the_spam_limiter() {
-        // `handler.js:1508`: `!m.isOwner && !m.isPremium`.
+        // Owner dan premium bebas dari limiter spam.
         let plug = TestPlugin::new(0, 0, false);
         let mut id = Identity::default();
         id.owners.insert(MEMBER.to_string());
@@ -12332,8 +12154,8 @@ mod tests {
 
     #[tokio::test]
     async fn cooldown_is_keyed_per_command_not_per_user() {
-        // `cmdKey` = `plugin.config.name` (`handler.js:1816`), jadi alias
-        // menulis cooldown yang sama dan command lain tidak ikut.
+        // Cooldown memakai nama plugin (`meta.name`), jadi alias menulis
+        // cooldown yang sama dan command lain tidak ikut.
         let plug = TestPlugin::new(3, 0, false);
         let (p, _s) = dm(&plug, "{}", EnergiSettings::default());
         let m1 = inbound_n(".gatetest halo", MEMBER, MEMBER, false);
@@ -12399,8 +12221,7 @@ mod tests {
             vec![format!("{MEMBER}: ⚡ Energi habis!")],
             "user diberi tahu, dan tidak ada balasan plugin"
         );
-        // Saldo tetap 1: gate menolak SEBELUM memotong (`handler.js:1879-1880`
-        // `return` tanpa `updateEnergi`).
+        // Saldo tetap 1: gate menolak sebelum memotong energi.
         assert_eq!(
             p.gates().energy(MEMBER),
             Some(1),
@@ -12451,9 +12272,7 @@ mod tests {
 
     #[tokio::test]
     async fn energi_override_of_zero_wins_over_the_plugin_cost() {
-        // `capenergi[name] !== undefined ? ... : energi` — operatornya
-        // `!== undefined`, jadi override `0` mematikan biaya
-        // (`gates.rs:461-466`).
+        // Override `capenergi` bernilai `0` mematikan biaya juga.
         let plug = TestPlugin::new(0, 5, false);
         let (p, _s) = dm(
             &plug,
@@ -12468,8 +12287,7 @@ mod tests {
 
     #[tokio::test]
     async fn energi_disabled_in_settings_skips_the_gate_entirely() {
-        // `db.setting("energi") === false` mematikan gate
-        // (`handler.js:1851-1854`, `gates.rs:414-416`).
+        // Setting `energi: false` mematikan gate sepenuhnya.
         let plug = TestPlugin::new(0, 5, false);
         let (p, _s) = dm(
             &plug,
@@ -12487,8 +12305,7 @@ mod tests {
 
     #[tokio::test]
     async fn owner_energi_is_unlimited_and_never_charged() {
-        // `handler.js:1866-1869`: owner/partner dengan tier `-1` keluar tanpa
-        // cek dan tanpa potong.
+        // Owner/partner dengan tier `-1` keluar tanpa cek dan tanpa potong.
         let plug = TestPlugin::new(0, 5, false);
         let mut id = Identity::default();
         id.owners.insert(MEMBER.to_string());
@@ -12514,9 +12331,9 @@ mod tests {
 
     #[tokio::test]
     async fn group_chain_beats_the_spam_limiter() {
-        // `handler.js:770-871` (chain) dihitung SEBELUM `handler.js:1508`
-        // (spam). Kalau urutannya dibalik, pesan yang sudah dihapus dari grup
-        // tetap membakar kuota spam pengirimnya.
+        // Rantai proteksi grup dihitung sebelum limiter spam. Kalau urutannya
+        // dibalik, pesan yang sudah dihapus dari grup tetap membakar kuota
+        // spam pengirimnya.
         let plug = TestPlugin::new(0, 0, false);
         let (p, s) = grp(&plug, r#"{"groups": {"120363@g.us": {"mute": true}}}"#);
         for _ in 0..12 {
@@ -12537,8 +12354,8 @@ mod tests {
 
     #[tokio::test]
     async fn cooldown_beats_energi_so_a_blocked_message_is_never_charged() {
-        // Urutan `handler.js:1837` → `1851`. Kalau dibalik, percobaan kedua
-        // akan memotong energi lalu baru ditolak cooldown.
+        // Cooldown dicek sebelum energi. Kalau dibalik, percobaan kedua akan
+        // memotong energi lalu baru ditolak cooldown.
         let plug = TestPlugin::new(3, 0, false);
         let (p, _s) = dm(
             &plug,
@@ -12568,10 +12385,9 @@ mod tests {
 
     #[tokio::test]
     async fn permission_denial_never_burns_cooldown_or_energi() {
-        // `handler.js:1810` permission menolak dan `return` — gate cooldown
-        // (1837) dan energi (1851) TIDAK pernah tercapai. Kalau
-        // `dispatch_target` longgar, user kehilangan energi untuk command yang
-        // tidak pernah jalan.
+        // Permission menolak lebih dulu dan berhenti — gate cooldown dan
+        // energi tidak pernah tercapai. Kalau `dispatch_target` longgar, user
+        // kehilangan energi untuk command yang tidak pernah jalan.
         let plug = TestPlugin::new(3, 5, true);
         let (p, _s) = dm(&plug, "{}", poor());
         let m = inbound_n(".gatetest halo", MEMBER, MEMBER, false);
@@ -12731,8 +12547,8 @@ mod tests {
         );
     }
 
-    /// Mutasi TANPA balasan (`Reply::Mutate { reply: None }`) harus tetap
-    /// ditulis. Ini padanan pola JS `await m.react('✅')` lalu `return`.
+    /// Mutasi tanpa balasan (`Reply::Mutate { reply: None }`) harus tetap
+    /// ditulis.
     #[tokio::test]
     async fn a_plugin_can_store_without_replying() {
         let saving = entry_named("diam", |c: Ctx| {
@@ -12848,7 +12664,7 @@ mod tests {
         let mut users = users_with("{}");
         apply_set_user(&mut users, "628111", &serde_json::json!({}), 0);
         let u = &users["628111"];
-        // Setiap field default dari `database.js:559-601` harus ada.
+        // Setiap field default skema user harus ada.
         for (field, want) in [
             ("jid", serde_json::json!("628111")),
             ("number", serde_json::json!("628111")),
@@ -12881,9 +12697,8 @@ mod tests {
         }
     }
 
-    /// `rpg.bank = 5000` tanpa mengirim ulang blok `rpg` harus MEMERGE.
-    /// Kalau jadi replace, `rpg.exp` yang sudah ada ikut hilang — dan itu
-    /// persis yang terjadi pada `plugins/rpg/bank.js:50-51`.
+    /// `rpg.bank = 5000` tanpa mengirim ulang blok `rpg` harus digabung.
+    /// Kalau jadi replace, `rpg.exp` yang sudah ada ikut hilang.
     #[test]
     fn set_user_merges_rpg_and_inventory_one_level_deep() {
         let mut users =
@@ -12903,10 +12718,9 @@ mod tests {
         assert_eq!(users["628111"]["inventory"]["potion"].as_i64(), Some(2));
     }
 
-    /// `koin: 0` harus tersimpan 0. `??` (bukan `||`) yang dipakai
-    /// `database.js:578` — kalau `||`, saldo habis akan naik lagi ke default.
+    /// `koin: 0` harus tersimpan 0, bukan jatuh ke default saat saldo habis.
     #[test]
-    fn set_user_keeps_zero_because_js_uses_nullish_coalescing() {
+    fn set_user_keeps_zero_values() {
         let mut users = users_with(r#"{"628111":{"koin":900,"level":9}}"#);
         apply_set_user(
             &mut users,
@@ -12918,17 +12732,16 @@ mod tests {
         assert_eq!(users["628111"]["level"].as_i64(), Some(0));
     }
 
-    /// `data.name || existing.name || "Unknown"` memakai `||`, jadi
-    /// string KOSONG di `data` harus jatuh ke existing, bukan disimpan "".
+    /// String kosong di `data.name` jatuh ke existing, bukan disimpan "".
     #[test]
-    fn empty_name_falls_back_because_set_user_uses_or_not_nullish() {
+    fn empty_name_falls_back_to_existing() {
         let mut users = users_with(r#"{"628111":{"name":"Budi"}}"#);
         apply_set_user(&mut users, "628111", &serde_json::json!({ "name": "" }), 0);
         assert_eq!(users["628111"]["name"].as_str(), Some("Budi"));
     }
 
-    /// `balance`/`limit` adalah field legacy: dibaca lalu DIHAPUS, dan
-    /// nilainya jadi `koin`/`energi` (`database.js:539-548`).
+    /// `balance`/`limit` adalah field legacy: dibaca lalu dihapus, dan
+    /// nilainya dimigrasikan ke `koin`/`energi`.
     #[test]
     fn legacy_balance_and_limit_migrate_into_koin_and_energi() {
         let mut users = users_with(r#"{"628111":{"balance":777,"limit":42}}"#);
@@ -12992,7 +12805,7 @@ mod tests {
     }
 
     /// JID LID: key `lid:xxx`, tapi `jid`/`number` jadi `null` dan `lid`
-    /// diisi bersihnya (`database.js:583-586`).
+    /// diisi bersihnya.
     #[test]
     fn lid_user_gets_null_jid_and_a_filled_lid_field() {
         let mut users = users_with("{}");
@@ -13003,14 +12816,11 @@ mod tests {
         assert_eq!(u["lid"].as_str(), Some("9998887771"));
     }
 
-    /// `access` pakai `||` (`database.js:600`), dan `[]` di JS itu TRUTHY —
-    /// jadi `access: []` dari plugin BENAR-BENAR mengosongkan grant. Yang
-    /// membuat `existing.access` dipakai adalah `access` tidak ada sama sekali
-    /// atau `null`. Dikunci karena mudah salah di sini: kalau `access`
-    /// ikut diperlakukan `??`, `[]` jadi tidak bisa dipakai untuk mencabut
-    /// akses — dan `handler.js` justru bergantung pada itu.
+    /// `access: []` dari plugin mengosongkan grant, menggantikan grant lama.
+    /// Yang mempertahankan `existing.access` adalah `access` yang tidak ada
+    /// atau bernilai `null`.
     #[test]
-    fn an_explicit_empty_access_array_clears_grants_because_arrays_are_truthy_in_js() {
+    fn an_explicit_empty_access_array_clears_grants() {
         let mut users = users_with(r#"{"628111":{"access":[{"cmd":"hd","expired":null}]}}"#);
         apply_set_user(
             &mut users,
@@ -13021,12 +12831,11 @@ mod tests {
         assert_eq!(
             users["628111"]["access"],
             serde_json::json!([]),
-            "[] harus menang atas access lama — `[]` truthy di JS"
+            "[] harus menang atas access lama"
         );
     }
 
-    /// `access` yang tidak disebut plugin harus MEWARISI yang lama, karena
-    /// `data.access` `undefined` falsy lalu jatuh ke `existing.access`.
+    /// `access` yang tidak disebut plugin harus mewarisi yang lama.
     #[test]
     fn an_absent_access_field_keeps_the_existing_grant() {
         let mut users = users_with(r#"{"628111":{"access":[{"cmd":"hd","expired":null}]}}"#);
@@ -13038,8 +12847,7 @@ mod tests {
         );
     }
 
-    /// `access: null` juga falsy, jadi grant lama ikut dipakai — inilah
-    /// perbedaan nyata antara `||` dan `??` di baris ini.
+    /// `access: null` tidak mengganti grant lama.
     #[test]
     fn a_null_access_field_keeps_the_existing_grant() {
         let mut users = users_with(r#"{"628111":{"access":[{"cmd":"hd","expired":null}]}}"#);
@@ -13117,7 +12925,7 @@ mod tests {
     // --- iso_utc -------------------------------------------------------
 
     #[test]
-    fn iso_timestamps_match_javascript_to_iso_string() {
+    fn iso_timestamps_match_iso_string() {
         assert_eq!(iso_utc(0), "1970-01-01T00:00:00.000Z");
         assert_eq!(iso_utc(1_767_225_600_000), "2026-01-01T00:00:00.000Z");
         // Milidetik tidak boleh terpotong.
@@ -13130,17 +12938,16 @@ mod tests {
     }
 
     #[test]
-    fn js_truthiness_matches_the_four_falsy_values() {
-        assert!(!truthy(&Value::Null));
-        assert!(!truthy(&Value::from(false)));
-        assert!(!truthy(&Value::from(0)));
-        assert!(!truthy(&serde_json::json!("")));
-        assert!(truthy(&Value::from(1)));
-        assert!(truthy(&serde_json::json!("x")));
-        // Array dan object KOSONG tetap truthy di JS — sumber bug klasik
-        // kalau `||` dipakai untuk nilai yang bisa berupa array.
-        assert!(truthy(&serde_json::json!([])));
-        assert!(truthy(&serde_json::json!({})));
+    fn is_filled_matches_non_empty_values() {
+        assert!(!is_filled(&Value::Null));
+        assert!(!is_filled(&Value::from(false)));
+        assert!(!is_filled(&Value::from(0)));
+        assert!(!is_filled(&serde_json::json!("")));
+        assert!(is_filled(&Value::from(1)));
+        assert!(is_filled(&serde_json::json!("x")));
+        // Array dan object kosong dianggap terisi.
+        assert!(is_filled(&serde_json::json!([])));
+        assert!(is_filled(&serde_json::json!({})));
     }
 
     fn inbound_reply(
@@ -13451,11 +13258,11 @@ mod tests {
         }
     }
 
-    /// Metadata grup bentuk Baileys untuk [`SockUji`].
+    /// Metadata grup untuk [`SockUji`].
     fn meta_grup(peserta: Value) -> Value {
         json!({
             "subject": "Grup Uji",
-            "descOwner": "628999@s.whatsapp.net",
+            "desc": "Grup uji",
             "owner": "628999@s.whatsapp.net",
             "participants": peserta,
         })
@@ -13569,13 +13376,42 @@ mod tests {
             .await
             .unwrap();
 
-        // `config.js:186-187` memasang `defaultEnabled: false`, jadi grup baru
-        // dicatat mati — bukan langsung menyapa.
+        // Default welcome/goodbye/leave false, jadi grup baru dicatat mati —
+        // bukan langsung menyapa.
         let grup = p.ctx.group_entry(GROUP);
         assert_eq!(grup.get("welcome"), Some(&Value::Bool(false)));
         assert_eq!(grup.get("goodbye"), Some(&Value::Bool(false)));
         assert_eq!(grup.get("leave"), Some(&Value::Bool(false)));
         assert!(sender.texts().is_empty(), "default false = tidak menyapa");
+    }
+
+    #[tokio::test]
+    async fn update_grup_memakai_deskripsi_grup_bukan_desc_owner() {
+        let meta = json!({
+            "subject": "Grup Uji",
+            "desc": "Deskripsi asli grup",
+            "descOwner": "628777@s.whatsapp.net",
+            "owner": "628999@s.whatsapp.net",
+            "participants": [{"id": MEMBER, "admin": null}],
+        });
+        let (p, sender, _sock) = pipa_grup(
+            "grup-desc",
+            r#"{"groups": {"120363@g.us": {"welcome": true, "welcomeMsg": "Info: {desc}"}}}"#,
+            meta,
+        );
+        p.tangani_update_grup(&update_grup(AksiGrup::Add, MEMBER))
+            .await
+            .unwrap();
+
+        let sent = sender.texts();
+        assert!(
+            sent.iter().any(|t| t.contains("Deskripsi asli grup")),
+            "{sent:?}"
+        );
+        assert!(
+            sent.iter().all(|t| !t.contains("628777@s.whatsapp.net")),
+            "descOwner tidak boleh dipakai sebagai deskripsi: {sent:?}"
+        );
     }
 
     #[tokio::test]
@@ -13618,8 +13454,8 @@ mod tests {
 
     #[tokio::test]
     async fn update_grup_tipe_2_goodbye_juga_kartu_berfoto() {
-        // goodbye.js:173-252 — tipe 2 goodbye strukturnya sama dengan
-        // welcome; PP → foto, caption `👋 *Sayonara* *@{user}*` (:60).
+        // Tipe 2 goodbye strukturnya sama dengan welcome; PP → foto, caption
+        // `👋 *Sayonara* *@{user}*`.
         let (p, sender, _sock) = pipa_grup_aset(
             "grup-tipe2-goodbye",
             r#"{"groups": {"120363@g.us": {"goodbye": true}}, "settings": {"goodbyeType": 2}}"#,
@@ -13705,9 +13541,9 @@ mod tests {
 
     #[tokio::test]
     async fn update_grup_tipe_7_welcome_kartu_interaktif() {
-        // welcome.js:289-359 — kartu interaktif + foto PP + quick_reply +
-        // quote palsu + badge saluran. Stub sender mengabaikan header, jadi
-        // cukup 1 pesan kartu dan body-nya teks sapaan penuh.
+        // Kartu interaktif + foto PP + quick_reply + quote palsu + badge
+        // saluran. Stub sender mengabaikan header, jadi cukup 1 pesan kartu
+        // dan body-nya teks sapaan penuh.
         let (p, sender, _sock) = pipa_grup_aset(
             "grup-tipe7",
             r#"{"groups": {"120363@g.us": {"welcome": true}}, "settings": {"welcomeType": 7}}"#,
@@ -13728,8 +13564,8 @@ mod tests {
 
     #[tokio::test]
     async fn update_grup_tipe_7_goodbye_juga_kartu_interaktif() {
-        // goodbye.js:310-381 — kartu interaktif dengan tombol
-        // `👋 Selamat Tinggal` dan quote `Selamat tinggal semuanya! 👋`.
+        // Kartu interaktif dengan tombol `👋 Selamat Tinggal` dan quote
+        // `Selamat tinggal semuanya! 👋`.
         let (p, sender, _sock) = pipa_grup_aset(
             "grup-tipe7-goodbye",
             r#"{"groups": {"120363@g.us": {"goodbye": true}}, "settings": {"goodbyeType": 7}}"#,
@@ -13969,9 +13805,9 @@ mod tests {
     #[tokio::test]
     async fn keputusan_kick_fallback_tetap_menghapus_dan_mengkick() {
         // `.antilinkgc/.antilinkall metode kick` → `KickAndReplyFallback`.
-        // JS selalu menghapus pesan DULU, lalu kick (`group-protection.js:1911-1926`).
-        // Versi lama tidak mencocokkan varian ini di `deletes` maupun cabang kick,
-        // jadi pesan pelanggar tidak dihapus dan user tidak di-kick.
+        // Pesan selalu dihapus dulu, lalu kick. Versi lama tidak mencocokkan
+        // varian ini di `deletes` maupun cabang kick, jadi pesan pelanggar
+        // tidak dihapus dan user tidak di-kick.
         let sender = Arc::new(RecordingSender::default());
         let sock = Arc::new(SockUji::default());
         let ctx = StoreContext::new(store_with("kick-fallback", "{}"));
@@ -14082,8 +13918,7 @@ mod tests {
     #[tokio::test]
     async fn interactive_tables_and_media_bypass_variant_render() {
         // Kartu, tabel, dan media punya wire contract sendiri
-        // (`render_reply`), jadi varian kustom TIDAK boleh menimpa mereka —
-        // `serialize.js` cuma punya `text`/`caption` untuk jalur varian.
+        // (`render_reply`), jadi varian kustom tidak boleh menimpa mereka.
         let yang_bukan_teks: [(&str, Reply); 3] = [
             (
                 "kartu",
@@ -14139,7 +13974,7 @@ mod tests {
     async fn answer_energy_and_reaction_paths_use_variant_dispatcher() {
         // Balasan polos di SETIAP jalur ikut varian: jawaban game
         // (`answerHandler`), penolakan energi, dan teks di dalam reaksi.
-        // Rantai group-protection sengaja TIDAK diuji di sini — ia mengirim
+        // Rantai proteksi grup sengaja tidak diuji di sini — ia mengirim
         // teks peringatan tetap, bukan balasan plugin.
         let (p, sender) = pipeline_for(
             &store_varian(9),
@@ -14160,7 +13995,7 @@ mod tests {
                 .as_option()
                 .expect("balasan biasa harus lewat varian 9");
             assert_eq!(order.message.as_deref(), Some("jawaban plugin"));
-            // `options?.mentions || [m?.sender]` (`serialize.js:987`).
+            // Mention default = pengirim pemicu.
             assert_eq!(
                 order.context_info.as_option().unwrap().mentioned_jid,
                 vec![MEMBER.to_string()]
@@ -14218,9 +14053,8 @@ mod tests {
 
     #[test]
     fn mentions_of_reply_text_no_mention_never_falls_back_to_sender() {
-        // `options?.mentions || [m?.sender] || []` (`serialize.js:987`): array
-        // kosong TRUTHY di JS, jadi `TextNoMention` (`mentions: []` eksplisit)
-        // harus tetap kosong — bukan diisi pemicu.
+        // `TextNoMention` (`mentions: []` eksplisit) harus tetap kosong —
+        // bukan diisi pemicu.
         let t = target();
         assert!(
             mentions_of_reply(&Reply::text_no_mention("diam"), &t).is_empty(),
@@ -14246,8 +14080,7 @@ mod tests {
 
     #[test]
     fn reply_is_text_like_covers_exactly_the_four_text_shapes() {
-        // Hanya balasan berbentuk teks ikut `replyVariant`
-        // (`serialize.js:995-1356` cuma punya `text`).
+        // Hanya balasan berbentuk teks yang ikut `replyVariant`.
         for reply in [
             Reply::text("hai"),
             Reply::text_mention("hai", "6287@s.whatsapp.net"),
@@ -14336,16 +14169,15 @@ mod tests {
     // =====================================================================
     // Ordered sequence — `Reply::Sequence` / `Reply::Reaction` bersarang
     //
-    // Plugin JS menunggu (`await`) di antara kirimannya, jadi urutan itu
-    // bagian dari kontrak: `ping2.js:60` reaksi → `:129` tabel →
-    // `:141` reaksi.
+    // Urutan pengiriman bagian dari kontrak: reaksi pembuka → pesan →
+    // reaksi penutup.
     // =====================================================================
 
     #[tokio::test]
     async fn sequence_sends_reaction_media_then_reaction_in_order() {
-        // Bentuk yang dipakai `ping2` (`plugins/main/ping2.js`): reaksi pembuka,
-        // satu media, reaksi penutup. Semuanya dari SATU handler, jadi satu
-        // vektor log harus membaca persis urutan itu.
+        // Bentuk yang dipakai plugin menu/status: reaksi pembuka, satu media,
+        // reaksi penutup. Semuanya dari satu handler, jadi satu vektor log
+        // harus membaca persis urutan itu.
         let plugin = TestPlugin::with_reply(Reply::sequence(vec![
             Reply::reaction("🕕"),
             Reply::sticker(MediaSource::bytes(vec![1, 2, 3])),
@@ -14355,7 +14187,7 @@ mod tests {
         let m = inbound_n(".seq", MEMBER, MEMBER, false);
         assert_eq!(p.process(&m, 1_000).await.unwrap(), Outcome::Sent);
         // Reaksi 🕕/✅ murni dari plugin — pipeline tidak menyisipkan reaksi
-        // proses sendiri (JS `play.js` juga tidak).
+        // proses sendiri.
         assert_eq!(s.log(), ["reaction 🕕", "sticker", "reaction ✅"]);
         // Reaksi memang lewat jalur reaksi, bukan pesan.
         assert_eq!(
@@ -14396,10 +14228,9 @@ mod tests {
 
     #[tokio::test]
     async fn plain_text_reply_sends_no_reaction_at_all() {
-        // JS tidak punya reaksi proses global (`handler.js` hanya `⏱️` untuk
-        // cooldown), jadi plugin yang balas teks polos tidak boleh meninggalkan
-        // reaksi apa pun di pesan user — termasuk tidak boleh ada revoke
-        // tambahan yang bisa ditolak server.
+        // Pipeline tidak punya reaksi proses global, jadi plugin yang balas
+        // teks polos tidak boleh meninggalkan reaksi apa pun di pesan user —
+        // termasuk tidak boleh ada revoke tambahan yang bisa ditolak server.
         let plugin = TestPlugin::with_reply(Reply::text("balasan polos"));
         let (p, s) = dm(&plugin, "{}", EnergiSettings::default());
         let m = inbound_n(".seq", MEMBER, MEMBER, false);
@@ -14436,9 +14267,9 @@ mod tests {
 
     #[tokio::test]
     async fn failed_first_sequence_send_stops_next_message() {
-        // JS menunggu tiap kiriman (`await`): kalau yang kedua melempar, yang
-        // ketiga tidak pernah dijalankan. Pipeline harus berhenti di error
-        // pertama, bukan mengirim setengah dan melaporkan sukses.
+        // Kiriman berurutan: kalau yang kedua melempar, yang ketiga tidak
+        // pernah dijalankan. Pipeline harus berhenti di error pertama, bukan
+        // mengirim setengah dan melaporkan sukses.
         let plugin = TestPlugin::with_reply(Reply::sequence(vec![
             Reply::text("satu"),
             Reply::text("dua"),
@@ -14561,7 +14392,7 @@ mod tests {
                     me.send(&to, message.clone(), extra_nodes).await?;
                     // ID stanza seperti yang dilaporkan server WA.
                     Ok(SentMessage {
-                        message_id: "BAILEYS-ID-42".into(),
+                        message_id: "WA-ID-42".into(),
                         message,
                     })
                 })
@@ -14601,7 +14432,7 @@ mod tests {
             "elemen 1 kontak"
         );
         let ci = ctx_of(&terkirim[1].1).expect("teks kutipan harus punya contextInfo");
-        assert_eq!(ci.stanza_id.as_deref(), Some("BAILEYS-ID-42"));
+        assert_eq!(ci.stanza_id.as_deref(), Some("WA-ID-42"));
         // `participant` dari `bot_addressing_jid`, bukan pemicu.
         assert_eq!(
             ci.participant.as_deref(),
@@ -14828,7 +14659,7 @@ mod tests {
         );
     }
 
-    // --- exp per-pesan + level-up (port handler.js:1120-1124 + level.js) ---
+    // --- exp per-pesan + level-up --------------------------------------
 
     fn pipeline_exp(store_body: &str) -> (Arc<Pipeline>, Arc<RecordingSender>) {
         let sender = Arc::new(RecordingSender::default());
@@ -14844,7 +14675,7 @@ mod tests {
         (Arc::new(p), sender)
     }
 
-    /// `handler.js:1120-1124` — pesan non-command dengan body dapat +15 EXP.
+    /// Pesan non-command dengan body mendapat +15 EXP.
     #[tokio::test]
     async fn pesan_biasa_dapat_exp_15() {
         let (p, _s) = pipeline_exp("{}");

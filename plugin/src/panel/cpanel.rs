@@ -1,28 +1,18 @@
 //! Menu kumpulan command panel (v1-v5).
 //!
-//! `Keterbatasan:` status server, token DigitalOcean, dan website diambil
-//! (`config.pterodactyl.server1..5`, `config.digitalocean.token`, `config.info.website`).
 //! `Ctx` tidak membawa config, jadi nilainya ikut yang di-hardcode — persis seperti
-//! `info/benefitpartner.rs` melakukan untuk `config.bot.name`. Saat port ini semua
 //! `domain`/`apikey` masih kosong, jadi kelima status `❌` dan token DO `❌`; begitu diisi,
 //! baris ini ikut stale sampai router menyediakannya lewat `Ctx`.
 //!
-//! `Keterbatasan:` `getAccessibleServers` membaca file `database/cpanel/*.json` lewat `fs`
-//! — tidak ada padanannya di `Ctx`, jadi role user non-owner selalu tampil "Tidak ada".
-//! Lihat laporan batch.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
 pub(crate) const VALID_SERVERS: [&str; 5] = ["v1", "v2", "v3", "v4", "v5"];
 
-/// `config.info.website`.
 pub(crate) const WEBSITE: &str = "https://oktzz.xyz";
 
-/// `config.pterodactyl.server1..5` — semua `domain` dan `apikey` kosong
-/// , jadi `getStatus` mengembalikan `❌` untuk kelimanya.
 pub(crate) const SERVER_OK: [bool; 5] = [false, false, false, false, false];
 
-/// `config.digitalocean.token` kosong.
 pub(crate) const DO_HAS_TOKEN: bool = false;
 
 fn mark(ok: bool) -> &'static str {
@@ -174,7 +164,6 @@ pub(crate) fn build_menu(prefix: &str, roles: &str) -> String {
     is_bot_admin = false
 )]
 pub fn cpanel(ctx: Ctx) -> Reply {
-    // versi awal: `const prefix = m.prefix || '.'` — mode noprefix tetap pakai titik.
     let prefix = if ctx.prefix.is_empty() {
         "."
     } else {
@@ -207,7 +196,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let m = &find("cpanel").unwrap().meta;
         assert_eq!(m.name, "cpanel");
         assert_eq!(m.alias, ["panelmenu", "menupanel"]);
@@ -253,7 +242,6 @@ mod tests {
         let t = text_of(&__balasan);
         assert!(t.contains("`!1gbv1`"), "{t}");
         assert!(!t.contains("`.1gbv1`"), "prefix lama masih bocor: {t}");
-        // `m.prefix || '.'` — prefix kosong berarti noprefix, tetap pakai titik.
         let __balasan = run("", false);
         let t = text_of(&__balasan);
         assert!(t.contains("`.vps1g1c`"), "{t}");

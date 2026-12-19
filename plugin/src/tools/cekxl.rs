@@ -1,13 +1,11 @@
 //! Cek paket dan kuota XL/Axis via `xl-ku.my.id`.
 //!
-//! `Keterbatasan:` versi awal memakai `axios.get(..., { timeout: 30000 })`; `UreqHttp`
 //! punya timeout global sendiri, jadi timeout per-permintaan tidak ditiru. Balasan tidak
-//! dikutip (versi awal `m.reply(txt.trim())` polos).
 
 use oktz_plugin_api::{Ctx, HttpCall, Reply, plugin};
 use serde_json::Value;
 
-use crate::common::js_truthy_value;
+use crate::tools::bernilai_ref;
 use crate::tools::phisingataubukan::encode_uri_component;
 
 /// `cleanNumber`: buang non-digit, awalan `0` → `62`,
@@ -92,12 +90,11 @@ pub fn cekxl(ctx: Ctx) -> Reply {
     };
     let data = res.json().unwrap_or(Value::Null);
 
-    // `!data || data.error || data.status === false` — ketiganya menghasilkan
     // teks yang sama, gabung jadi satu syarat.
     let data_null = data.is_null();
-    let error_truthy = data.get("error").is_some_and(js_truthy_value);
+    let error_ada = data.get("error").is_some_and(bernilai_ref);
     let status_false = data.get("status").is_some_and(|v| v == &Value::Bool(false));
-    if data_null || error_truthy || status_false {
+    if data_null || error_ada || status_false {
         return Reply::text(not_found(&clean_num)).with_reaction("❌");
     }
 
@@ -106,35 +103,35 @@ pub fn cekxl(ctx: Ctx) -> Reply {
         &[("p0", &clean_num.to_string())],
     );
 
-    // `if (data.x)` — nilai falsy versi awal (`0`, `""`, `null`, `false`) tidak ditulis.
+    // `if (data.x)` — nilai kosong plugin ini (`0`, `""`, `null`, `false`) tidak ditulis.
     if let Some(v) = ada(data.get("msisdn")) {
         txt.push_str(&ctx.tr_fill(
             "plugins.cekxl.ke17025b360",
-            &[("p0", &js_str(v).to_string())],
+            &[("p0", &teks_json(v).to_string())],
         ));
     }
     if let Some(v) = ada(data.get("status")) {
         txt.push_str(&ctx.tr_fill(
             "plugins.cekxl.k4c8700f7be",
-            &[("p0", &js_str(v).to_string())],
+            &[("p0", &teks_json(v).to_string())],
         ));
     }
     if let Some(v) = ada(data.get("activeDate")) {
         txt.push_str(&ctx.tr_fill(
             "plugins.cekxl.kf9d72faf9d",
-            &[("p0", &js_str(v).to_string())],
+            &[("p0", &teks_json(v).to_string())],
         ));
     }
     if let Some(v) = ada(data.get("expireDate")) {
         txt.push_str(&ctx.tr_fill(
             "plugins.cekxl.k6fd8b8cec8",
-            &[("p0", &js_str(v).to_string())],
+            &[("p0", &teks_json(v).to_string())],
         ));
     }
     if let Some(v) = ada(data.get("graceDate")) {
         txt.push_str(&ctx.tr_fill(
             "plugins.cekxl.kcfde318b83",
-            &[("p0", &js_str(v).to_string())],
+            &[("p0", &teks_json(v).to_string())],
         ));
     }
 
@@ -174,11 +171,10 @@ pub fn cekxl(ctx: Ctx) -> Reply {
         }
     }
 
-    // `if (data.balance || data.pulsa)` + `${data.balance || data.pulsa}`.
     if let Some(pulsa) = ada(data.get("balance")).or_else(|| ada(data.get("pulsa"))) {
         txt.push_str(&ctx.tr_fill(
             "plugins.cekxl.k34dac22fd0",
-            &[("p0", &js_str(pulsa).to_string())],
+            &[("p0", &teks_json(pulsa).to_string())],
         ));
     }
 
@@ -188,25 +184,25 @@ pub fn cekxl(ctx: Ctx) -> Reply {
         if let Some(v) = ada(r.get("name")) {
             txt.push_str(&ctx.tr_fill(
                 "plugins.cekxl.k4a3d4db152",
-                &[("p0", &js_str(v).to_string())],
+                &[("p0", &teks_json(v).to_string())],
             ));
         }
         if let Some(v) = ada(r.get("quota")) {
             txt.push_str(&ctx.tr_fill(
                 "plugins.cekxl.k92a146ed4b",
-                &[("p0", &js_str(v).to_string())],
+                &[("p0", &teks_json(v).to_string())],
             ));
         }
         if let Some(v) = ada(r.get("masa_aktif")) {
             txt.push_str(&ctx.tr_fill(
                 "plugins.cekxl.ka8a9192fbc",
-                &[("p0", &js_str(v).to_string())],
+                &[("p0", &teks_json(v).to_string())],
             ));
         }
         if let Some(v) = ada(r.get("status")) {
             txt.push_str(&ctx.tr_fill(
                 "plugins.cekxl.k4c8700f7be",
-                &[("p0", &js_str(v).to_string())],
+                &[("p0", &teks_json(v).to_string())],
             ));
         }
     }
@@ -235,7 +231,7 @@ pub fn cekxl(ctx: Ctx) -> Reply {
                 if let Some(v) = data.get(key)
                     && (v.is_string() || v.is_number())
                 {
-                    txt.push_str(&format!("- {key}: *{}*\n", js_str(v)));
+                    txt.push_str(&format!("- {key}: *{}*\n", teks_json(v)));
                 }
             }
         }
@@ -244,22 +240,21 @@ pub fn cekxl(ctx: Ctx) -> Reply {
     Reply::text(txt.trim().to_string()).with_reaction("✅")
 }
 
-/// `String(v)` untuk nilai JSON yang masuk ke template literal (mirip
 /// yang `${val}`-kan nilai).
-fn js_str(v: &Value) -> String {
+fn teks_json(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
-        Value::Null => "null".to_string(),
+        Value::Null => String::new(),
         Value::Bool(b) => b.to_string(),
         Value::Number(_) => v.to_string(),
-        _ => "[object Object]".to_string(),
+        other => other.to_string(),
     }
 }
 
-/// `if (nilai)` — `None` kalau nilai falsy versi awal (`0`, `""`, `null`, `false`).
+/// `if (nilai)` — `None` kalau nilai kosong plugin ini (`0`, `""`, `null`, `false`).
 fn ada(v: Option<&Value>) -> Option<&Value> {
     match v {
-        Some(x) if js_truthy_value(x) => Some(x),
+        Some(x) if bernilai_ref(x) => Some(x),
         _ => None,
     }
 }
@@ -389,7 +384,6 @@ mod tests {
 
     #[test]
     fn status_salah_atau_error_hasilkan_not_found() {
-        // `!data || data.error || data.status === false`.
         // `{}` tidak memenuhi ketiganya, jadi tidak ikut di sini.
         for body in [
             serde_json::json!({ "error": true }),

@@ -1,6 +1,5 @@
 //! `plugins/panel/installtemastellar.rs` — install tema Stellar lewat SSH.
 //!
-//! `Keterbatasan:` guard + validasi dipindah; tiga `execSSH` (deps, `flavor.sh`, build
 //! assets) butuh klien SSH yang tidak ada di `Ctx`.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
@@ -69,7 +68,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let m = &find("installtemastellar").unwrap().meta;
         assert_eq!(m.name, "installtemastellar");
         assert_eq!(m.alias, ["installthemastellar", "temastellar"]);

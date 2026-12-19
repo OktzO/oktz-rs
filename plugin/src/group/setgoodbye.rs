@@ -1,5 +1,3 @@
-//! `goodbyeMsg` + `goodbye: true` + `leave: true`.
-
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
 pub(crate) fn usage(prefix: &str) -> String {
@@ -31,7 +29,7 @@ pub(crate) fn confirm(prefix: &str, text: &str) -> String {
 )]
 pub fn setgoodbye(ctx: Ctx) -> Reply {
     let text = ctx.text.as_str();
-    if text.is_empty() {
+    if text.trim().is_empty() {
         return Reply::text(usage(&ctx.prefix));
     }
     Reply::text(confirm(&ctx.prefix, text))
@@ -83,7 +81,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("setgoodbye").unwrap();
         assert_eq!(p.meta.name, "setgoodbye");
         assert_eq!(p.meta.alias, ["customgoodbye"]);
@@ -149,9 +147,10 @@ mod tests {
     }
 
     #[test]
-    fn a_whitespace_message_is_written_just_like_in_javascript() {
+    fn a_whitespace_only_message_shows_help() {
         let r = run(serde_json::json!({}), " ");
-        assert_eq!(group_write(&r)["goodbyeMsg"], serde_json::json!(" "));
+        assert!(text_of(&r).starts_with("📝 *sᴇᴛ ɢᴏᴏᴅʙʏᴇ*"));
+        assert!(r.mutations().is_empty());
     }
 
     #[test]

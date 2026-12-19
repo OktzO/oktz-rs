@@ -1,42 +1,5 @@
-//! `src/scraper/tiktok.js` — unduh TikTok lewat empat provider berurutan.
-//!
-//! Urutan di `ttdown` (`tiktok.js:262-302`) disalin apa adanya: TikWM dulu,
-//! lalu SaveTT (`savett.cc`) untuk tiap varian URL, lalu YuuLabs, lalu
-//! MusicalDown. Semua kegagalan dikumpulkan jadi `errors.join(" | ")`.
-//!
-//! Perhatian khusus yang ikut disalin:
-//! - `raw?.code !== undefined && raw.code !== 0` — `!==` itu PANJANG, jadi
-//!   kode `"0"` (string) juga dianggap gagal.
-//! - `res.duration == 0` memakai `==` LONGAR: `0`, `"0"`, `""`, `false`, dan
-//!   `[]` semuanya kena; `null`/`undefined` tidak.
-//! - `json.URL[0] || json.URL` — kalau `URL` berupa string, `URL[0]` adalah
-//!   KARAKTER PERTAMA, bukan elemen pertama. Itu ikut disalin.
-//! - `"https://www.tikwm.com" + res.hdplay` memakai `+`, jadi nilai angka di
-//!   belakang jadi teks; semua penggabungan lewat `string_js`.
-//! - `params` axios diserialkan dengan encoder bawaan axios 1.x
-//!   (`encodeURIComponent`, tapi spasi jadi `+`) yang BERBEDA dari
-//!   `encodeURIComponent` — lihat `encode_param_axios`.
-//! - `raw.msg || "TikWM error"` dan `data?.message || "YuuLabs response invalid"`
-//!   membawa teks ke `Error`, jadi teksnya harus sama persis.
-//!
-//! Beda yang diketahui dari JS:
-//! - `resolveTikTokUrl` membaca `res.request?.res?.responseUrl` (URL akhir
-//!   setelah redirect). `HttpResponse` tidak punya field itu, jadi `resolved`
-//!   selalu sama dengan `url` — itu juga hasil yang running di Node, karena
-//!   `response.request.res.responseUrl` di sana `undefined` sehingga JS jatuh
-//!   ke `res.config?.url`. GET-nya tetap dikirim supaya urutan jaringan sama,
-//!   hasilnya dibuang.
-//! - `e.response.status` di blok `catch` tidak ada di `HttpError` (hanya
-//!   `message`), jadi pesan `TikWM 404` / `saveTT 404` tidak bisa dibentuk;
-//!   yang masuk adalah pesan lapisan HTTP. Bentuk daftarnya (`tikwm: …`,
-//!   `savett(raw): …`, `yuulabs: …`, `musicaldown: …`) tetap sama.
-//! - `timeout: 10000/15000/30000` tidak ditiru; `UreqHttp` punya timeout global
-//!   20 detik per permintaan.
-//! - `cheerio` diganti pengurai HTML mini privat di bawah file ini (bentuk yang
-//!   sama dipakai `aio.rs`, `reddit.rs`, `sfiledl.rs`). Selector yang dipakai
-//!   file JS ini: `.carousel-item[data-data]`, `#video-info h3`,
-//!   `#formatselect option`, `#submit-form input`, `.video-header`,
-//!   `a.download`, `.video-desc`, `.video-author b`, `.img-area img`.
+//! Unduh TikTok lewat beberapa provider berurutan: rinn, TikWM, SaveTT,
+//! YuuLabs, lalu MusicalDown. Kegagalan semua provider digabung ke pesan error.
 
 use std::sync::OnceLock;
 
@@ -44,50 +7,35 @@ use oktz_plugin_api::{HttpCall, HttpError, HttpGet};
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
-use crate::common::{decode_entitas, encode_uri_component, field, truthy};
+use crate::common::{decode_entitas, encode_uri_component, field};
 
 const YUULABS_API: &str = "https://api.yuulabs.web.id/api/downloader/tiktok?url=";
+const TIKWM_BASE: &str = "https://www.tikwm.com";
 
-/// `REQUEST_HEADERS["user-agent"]` (`tiktok.js:6-7`) — dipakai TikWM, YuuLabs,
-/// dan MusicalDown.
 const UA: &str = "Mozilla/5.0 (Linux; Android 15; SM-F958 Build/AP3A.240905.015) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.6723.86 Mobile Safari/537.36";
-
-/// `SAVETT_HEADERS["User-Agent"]` (`tiktok.js:73`).
 const UA_SAVETT: &str = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Mobile Safari/537.36";
 
-/// `/v[mt]\.tiktok\.com/i` (`tiktok.js:12`).
 fn pola_pendek() -> &'static Regex {
     static P: OnceLock<Regex> = OnceLock::new();
     P.get_or_init(|| Regex::new(r"(?i)v[mt]\.tiktok\.com").expect("pola tiktok pendek"))
 }
 
-/// `/name="csrf_token" value="([^"]+)"/` (`tiktok.js:81`).
 fn pola_csrf() -> &'static Regex {
     static P: OnceLock<Regex> = OnceLock::new();
     P.get_or_init(|| Regex::new(r#"name="csrf_token" value="([^"]+)""#).expect("pola csrf"))
 }
 
-/// `/url\((.*?)\)/` (`tiktok.js:231`) — cover MusicalDown.
 fn pola_url_css() -> &'static Regex {
     static P: OnceLock<Regex> = OnceLock::new();
     P.get_or_init(|| Regex::new(r"url\((.*?)\)").expect("pola url css"))
 }
 
-/// Serialisasi `params` axios (`lib/helpers/encode.js` di axios 1.x):
-/// `encodeURIComponent` dengan tiga perubahan — spasi jadi `+`, dan
-/// `!'()~` dibiarkan apa adanya.
-///
-/// BEDA dari `common::encode_uri_component` hanya pada spasi (`%20` vs `+`).
-/// `:`/`,`/`$`/`[`/`]` TIDAK dikembalikan di axios 1.x (yang begitu axios 0.x),
-/// jadi jangan ditambahkan. Salah pilih = query string berbeda dari JS.
-fn encode_param_axios(s: &str) -> String {
+/// Encode parameter query: spasi `+`, `!'()~` dibiarkan.
+fn encode_query_param(s: &str) -> String {
     encode_uri_component(s).replace("%20", "+")
 }
 
-/// Serialisasi `new URLSearchParams(payload).toString()` (form-urlencoded).
-///
-/// BEDA dari `encode_uri_component`: spasi jadi `+` dan `!'()~` ikut di-encode;
-/// yang dibiarkan hanya `*-._` dan alnum.
+/// Encode `application/x-www-form-urlencoded`.
 fn encode_form(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
@@ -103,88 +51,66 @@ fn encode_form(s: &str) -> String {
     out
 }
 
-/// `String(value)` JS untuk nilai JSON — dipakai di setiap penggabungan `+`.
-fn string_js(v: &Value) -> String {
-    match v {
-        Value::String(s) => s.clone(),
-        Value::Bool(b) => b.to_string(),
-        Value::Number(n) => n.to_string(),
-        Value::Null => "null".to_string(),
-        Value::Array(items) => items.iter().map(string_js).collect::<Vec<_>>().join(","),
-        Value::Object(_) => "[object Object]".to_string(),
-    }
+fn teks_terisi(v: Option<&Value>) -> Option<&str> {
+    v.and_then(Value::as_str).filter(|s| !s.is_empty())
 }
 
-/// `nilai || ""` — `0`, `""`, `false`, `null` semuanya jatuh ke `""`.
-fn atau_kosong(nilai: Option<&Value>) -> String {
-    match nilai {
-        Some(v) if truthy(v) => string_js(v),
+fn teks_atau(v: Option<&Value>, bawaan: &str) -> String {
+    teks_terisi(v).unwrap_or(bawaan).to_string()
+}
+
+fn nilai_teks(v: Option<&Value>) -> String {
+    match v {
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Number(n)) => n.to_string(),
         _ => String::new(),
     }
 }
 
-/// `x == 0` versi JS (longgar). `null` / `undefined` TIDAK sama dengan nol.
-fn sama_dengan_nol_loose(v: Option<&Value>) -> bool {
+fn prefix_tikwm(v: Option<&Value>) -> Value {
+    match teks_terisi(v) {
+        Some(path) => Value::String(format!("{TIKWM_BASE}{path}")),
+        None => Value::Null,
+    }
+}
+
+fn durasi_nol(v: Option<&Value>) -> bool {
     match v {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(b)) => !*b,
         Some(Value::Number(n)) => n.as_f64() == Some(0.0),
         Some(Value::String(s)) => {
             let s = s.trim();
-            s.is_empty() || s.parse::<f64>().map(|n| n == 0.0).unwrap_or(false)
+            !s.is_empty() && s.parse::<f64>().is_ok_and(|n| n == 0.0)
         }
-        Some(Value::Array(a)) => a.is_empty(),
-        Some(Value::Object(_)) => false,
+        _ => false,
     }
 }
 
-/// `json.URL[0] || json.URL` — indeks nol untuk array DAN string (karakter
-/// pertama); jatuh ke nilai aslinya kalau indeksnya kosong atau falsy.
-fn indeks_nol_atau_nilai(v: &Value) -> Value {
-    let pertama: Option<Value> = match v {
-        Value::Array(a) => a.first().cloned(),
-        Value::String(s) => s.chars().next().map(|c| Value::String(c.to_string())),
-        _ => None,
-    };
-    match pertama {
-        Some(p) if truthy(&p) => p,
-        _ => v.clone(),
-    }
-}
-
-/// `res.author?.avatar ? "https://www.tikwm.com" + res.author.avatar : null`.
-fn prefixed_atau_null(v: Option<&Value>) -> Value {
+fn url_dari_json(v: &Value) -> Option<Value> {
     match v {
-        Some(v) if truthy(v) => Value::String(format!("https://www.tikwm.com{}", string_js(v))),
-        _ => Value::Null,
+        Value::String(s) if !s.is_empty() => Some(Value::String(s.clone())),
+        Value::Array(items) => items
+            .iter()
+            .find_map(|item| teks_terisi(Some(item)))
+            .map(|s| Value::String(s.to_string())),
+        _ => None,
     }
 }
 
-/// `downloads.push({ type, label, url })` — urutan kunci mengikuti JS.
 fn unduhan(tipe: &str, label: &str, url: Value) -> Value {
     json!({ "type": tipe, "label": label, "url": url })
 }
 
-/// `resolveTikTokUrl(url)` (`tiktok.js:10-24`).
-///
-/// `res.request?.res?.responseUrl` tidak ada di `HttpResponse`, dan `catch {}`
-/// menelan semua galat, jadi hasil port selalu `url` itu sendiri. Permintaan
-/// tetap dikirim agar urutan jaringan sama dengan JS; balasan dibuang.
 fn resolve_tiktok_url(http: &dyn HttpGet, url: &str) -> Result<String, HttpError> {
     if pola_pendek().is_match(url) {
-        // Galat di sini ditelan `catch {}` JS — jangan diteruskan.
         let _ = http.call(&HttpCall::get(url).header("User-Agent", UA));
     }
     Ok(url.to_string())
 }
 
-/// `ttdownFromTikWM(url)` (`tiktok.js:26-66`).
 pub fn ttdown_from_tikwm(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
-    // `params: { url, count: 12, cursor: 0, web: 1, hd: 1 }` — urutan kunci
-    // mengikuti objek JS. `data: {}` jadi body `{}` walau content-type form.
     let alamat = format!(
-        "https://www.tikwm.com/api/?url={}&count=12&cursor=0&web=1&hd=1",
-        encode_param_axios(url)
+        "{TIKWM_BASE}/api/?url={}&count=12&cursor=0&web=1&hd=1",
+        encode_query_param(url)
     );
     let res = http.call(
         &HttpCall::post(&alamat)
@@ -193,7 +119,7 @@ pub fn ttdown_from_tikwm(http: &dyn HttpGet, url: &str) -> Result<Value, HttpErr
                 "Content-Type",
                 "application/x-www-form-urlencoded; charset=UTF-8",
             )
-            .header("Origin", "https://www.tikwm.com")
+            .header("Origin", TIKWM_BASE)
             .header("Referer", "https://www.tikwm.com/")
             .header("User-Agent", UA)
             .header("X-Requested-With", "XMLHttpRequest")
@@ -202,37 +128,33 @@ pub fn ttdown_from_tikwm(http: &dyn HttpGet, url: &str) -> Result<Value, HttpErr
                 "application/x-www-form-urlencoded; charset=UTF-8",
             ),
     )?;
-    // axios auto-parse JSON; kalau gagal, `data` tetap berupa string.
     let raw = res.json().unwrap_or_else(|| Value::String(res.text()));
 
-    // `if (raw?.code !== undefined && raw.code !== 0) throw new Error(raw.msg || "TikWM error")`
     if let Some(kode) = raw.get("code")
-        && !matches!(kode, Value::Number(n) if n.as_f64() == Some(0.0))
+        && kode.as_f64() != Some(0.0)
     {
-        let pesan = match raw.get("msg") {
-            Some(m) if truthy(m) => string_js(m),
-            _ => "TikWM error".to_string(),
-        };
-        return Err(HttpError { message: pesan });
+        let pesan = teks_terisi(raw.get("msg")).unwrap_or("TikWM error");
+        return Err(HttpError {
+            message: pesan.to_string(),
+        });
     }
 
-    // `const res = raw?.data || raw`
     let data = match raw.get("data") {
-        Some(d) if truthy(d) => d.clone(),
-        _ => raw.clone(),
+        Some(v) if !v.is_null() => v,
+        _ => &raw,
     };
-    if !truthy(&data) {
+    if data.is_null() {
         return Err(HttpError {
             message: "TikWM no data".to_string(),
         });
     }
 
     let mut downloads: Vec<Value> = Vec::new();
-    if sama_dengan_nol_loose(data.get("duration"))
+    if durasi_nol(data.get("duration"))
         && let Some(images) = data.get("images").and_then(Value::as_array)
     {
-        for v in images {
-            downloads.push(unduhan("photo", "Photo", Value::String(string_js(v))));
+        for gambar in images.iter().filter_map(|v| teks_terisi(Some(v))) {
+            downloads.push(unduhan("photo", "Photo", Value::String(gambar.to_string())));
         }
     } else {
         for (tipe, label, kunci) in [
@@ -240,28 +162,24 @@ pub fn ttdown_from_tikwm(http: &dyn HttpGet, url: &str) -> Result<Value, HttpErr
             ("nowatermark", "Video tanpa watermark", "play"),
             ("watermark", "Video watermark", "wmplay"),
         ] {
-            if let Some(v) = data.get(kunci).filter(|v| truthy(v)) {
+            if let Some(v) = teks_terisi(data.get(kunci)) {
                 downloads.push(unduhan(
                     tipe,
                     label,
-                    Value::String(format!("https://www.tikwm.com{}", string_js(v))),
+                    Value::String(format!("{TIKWM_BASE}{v}")),
                 ));
             }
         }
     }
 
-    // `if (res.music) … else if (res.music_info?.play) …`
-    match data.get("music") {
-        Some(m) if truthy(m) => downloads.push(unduhan(
+    if let Some(music) = teks_terisi(data.get("music")) {
+        downloads.push(unduhan(
             "mp3",
             "Audio MP3",
-            Value::String(format!("https://www.tikwm.com{}", string_js(m))),
-        )),
-        _ => {
-            if let Some(p) = field(&data, "music_info.play").filter(|v| truthy(v)) {
-                downloads.push(unduhan("mp3", "Audio MP3", p.clone()));
-            }
-        }
+            Value::String(format!("{TIKWM_BASE}{music}")),
+        ));
+    } else if let Some(play) = teks_terisi(field(data, "music_info.play")) {
+        downloads.push(unduhan("mp3", "Audio MP3", Value::String(play.to_string())));
     }
 
     if downloads.is_empty() {
@@ -271,149 +189,98 @@ pub fn ttdown_from_tikwm(http: &dyn HttpGet, url: &str) -> Result<Value, HttpErr
     }
 
     let mut penulis = Map::new();
-    penulis.insert(
-        "username".to_string(),
-        Value::String(
-            field(&data, "author.nickname")
-                .filter(|v| truthy(v))
-                .map(string_js)
-                .unwrap_or_else(|| {
-                    field(&data, "author.unique_id")
-                        .filter(|v| truthy(v))
-                        .map(string_js)
-                        .unwrap_or_default()
-                }),
-        ),
-    );
-    // `fullname: res.author?.unique_id || "-"` (`tiktokdl.js:141`).
+    let username = teks_terisi(field(data, "author.nickname"))
+        .or_else(|| teks_terisi(field(data, "author.unique_id")))
+        .unwrap_or("");
+    penulis.insert("username".to_string(), Value::String(username.to_string()));
     penulis.insert(
         "fullname".to_string(),
         Value::String(
-            field(&data, "author.unique_id")
-                .filter(|v| truthy(v))
-                .map(string_js)
-                .unwrap_or_else(|| "-".to_string()),
+            teks_terisi(field(data, "author.unique_id"))
+                .unwrap_or("-")
+                .to_string(),
         ),
     );
     penulis.insert(
         "avatar".to_string(),
-        prefixed_atau_null(field(&data, "author.avatar")),
+        prefix_tikwm(field(data, "author.avatar")),
     );
-
-    // `formatNumber(integer)` (`tiktokdl.js:28-32`) — angka dipisah pakai
-    // titik, jadi `1234` → "1.234".
-    let format_angka = |v: Option<&Value>| -> String {
-        let n = v
-            .filter(|v| truthy(v))
-            .and_then(|v| v.as_f64())
-            .map(|f| f.trunc() as i64)
-            .unwrap_or(0);
-        let s = n.abs().to_string();
-        let mut bagian = Vec::new();
-        let mut mulai = 0;
-        while s.len() - mulai > 3 {
-            bagian.push(s[mulai..mulai + 3].to_string());
-            mulai += 3;
-        }
-        bagian.push(s[mulai..].to_string());
-        let hasil = bagian.join(".");
-        if n < 0 { format!("-{hasil}") } else { hasil }
-    };
 
     let mut statistik = Map::new();
-    statistik.insert(
-        "views".to_string(),
-        Value::String(format_angka(data.get("play_count"))),
-    );
-    statistik.insert(
-        "likes".to_string(),
-        Value::String(format_angka(data.get("digg_count"))),
-    );
-    statistik.insert(
-        "comment".to_string(),
-        Value::String(format_angka(data.get("comment_count"))),
-    );
-    statistik.insert(
-        "share".to_string(),
-        Value::String(format_angka(data.get("share_count"))),
-    );
-    statistik.insert(
-        "download".to_string(),
-        Value::String(format_angka(data.get("download_count"))),
-    );
+    for (kunci, sumber) in [
+        ("views", "play_count"),
+        ("likes", "digg_count"),
+        ("comment", "comment_count"),
+        ("share", "share_count"),
+        ("download", "download_count"),
+    ] {
+        statistik.insert(
+            kunci.to_string(),
+            Value::String(format_angka(data.get(sumber))),
+        );
+    }
 
     let mut musik = Map::new();
     musik.insert(
         "id".to_string(),
-        Value::String(atau_kosong(field(&data, "music_info.id"))),
+        Value::String(nilai_teks(field(data, "music_info.id"))),
     );
     musik.insert(
         "title".to_string(),
-        Value::String(
-            field(&data, "music_info.title")
-                .filter(|v| truthy(v))
-                .map(string_js)
-                .unwrap_or_else(|| "-".to_string()),
-        ),
+        Value::String(teks_atau(field(data, "music_info.title"), "-")),
     );
     musik.insert(
         "author".to_string(),
-        Value::String(
-            field(&data, "music_info.author")
-                .filter(|v| truthy(v))
-                .map(string_js)
-                .unwrap_or_else(|| "-".to_string()),
-        ),
+        Value::String(teks_atau(field(data, "music_info.author"), "-")),
     );
     musik.insert(
         "album".to_string(),
-        prefixed_atau_null(field(&data, "music_info.album")),
+        prefix_tikwm(field(data, "music_info.album")),
     );
     musik.insert(
         "url".to_string(),
-        match data.get("music").filter(|v| truthy(v)) {
-            Some(m) => Value::String(format!("https://www.tikwm.com{}", string_js(m))),
-            None => prefixed_atau_null(field(&data, "music_info.play")),
+        match teks_terisi(data.get("music")) {
+            Some(m) => Value::String(format!("{TIKWM_BASE}{m}")),
+            None => prefix_tikwm(field(data, "music_info.play")),
         },
     );
 
-    let durasi_num = data.get("duration").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let durasi_num = data
+        .get("duration")
+        .and_then(|v| {
+            v.as_f64()
+                .or_else(|| v.as_str()?.trim().parse::<f64>().ok())
+        })
+        .unwrap_or(0.0);
 
     let mut out = Map::new();
     out.insert(
         "title".to_string(),
-        Value::String(atau_kosong(data.get("title"))),
+        Value::String(nilai_teks(data.get("title"))),
     );
     out.insert("author".to_string(), Value::Object(penulis));
-    out.insert("cover".to_string(), prefixed_atau_null(data.get("cover")));
+    out.insert("cover".to_string(), prefix_tikwm(data.get("cover")));
     out.insert("downloads".to_string(), Value::Array(downloads));
-    // Field tambahan supaya caption `tiktokdl.js:411-431` bisa dirakit:
-    // statistik, musik, durasi, wilayah, dan waktu unggah.
     out.insert("stats".to_string(), Value::Object(statistik));
     out.insert("music_info".to_string(), Value::Object(musik));
     out.insert("durations".to_string(), Value::from(durasi_num));
     out.insert(
         "duration".to_string(),
-        Value::String(format!("{} Seconds", durasi_num)),
+        Value::String(format!("{durasi_num} Seconds")),
     );
     out.insert(
         "region".to_string(),
-        Value::String(
-            data.get("region")
-                .filter(|v| truthy(v))
-                .map(string_js)
-                .unwrap_or_else(|| "-".to_string()),
-        ),
+        Value::String(teks_atau(data.get("region"), "-")),
     );
-    out.insert("id".to_string(), Value::String(atau_kosong(data.get("id"))));
-    // `formatDate(res.create_time)` (`tiktokdl.js:35-46`) — tanpa ICU di Rust,
-    // dipakai format ISO-like; nilainya tetap "waktu unggah".
+    out.insert("id".to_string(), Value::String(nilai_teks(data.get("id"))));
     out.insert(
         "taken_at".to_string(),
         Value::String(
             data.get("create_time")
-                .filter(|v| truthy(v))
-                .and_then(|v| v.as_i64())
+                .and_then(|v| {
+                    v.as_i64()
+                        .or_else(|| v.as_str()?.trim().parse::<i64>().ok())
+                })
                 .map(format_waktu)
                 .unwrap_or_else(|| "-".to_string()),
         ),
@@ -422,7 +289,26 @@ pub fn ttdown_from_tikwm(http: &dyn HttpGet, url: &str) -> Result<Value, HttpErr
     Ok(Value::Object(out))
 }
 
-/// `formatDate(n * 1000)` (`tiktokdl.js:35-46`) — versi ISO-like, tanpa ICU.
+fn format_angka(v: Option<&Value>) -> String {
+    let n = match v {
+        Some(Value::Number(n)) => n.as_f64().unwrap_or(0.0),
+        Some(Value::String(s)) => s.trim().parse::<f64>().unwrap_or(0.0),
+        _ => 0.0,
+    };
+    let n = n.trunc() as i64;
+    let s = n.abs().to_string();
+    let mut bagian = Vec::new();
+    let mut mulai = 0;
+    while s.len() - mulai > 3 {
+        bagian.push(s[mulai..mulai + 3].to_string());
+        mulai += 3;
+    }
+    bagian.push(s[mulai..].to_string());
+    let hasil = bagian.join(".");
+    if n < 0 { format!("-{hasil}") } else { hasil }
+}
+
+/// Format waktu unggah dalam UTC.
 fn format_waktu(epoch: i64) -> String {
     match chrono::DateTime::from_timestamp(epoch, 0) {
         Some(t) => t.format("%Y-%m-%d %H:%M:%S UTC").to_string(),
@@ -430,7 +316,7 @@ fn format_waktu(epoch: i64) -> String {
     }
 }
 
-/// `getSaveTTToken()` (`tiktok.js:76-85`).
+/// Ambil token CSRF dan cookie dari halaman SaveTT.
 fn get_token_savett(http: &dyn HttpGet) -> Result<(String, String), HttpError> {
     let res = http
         .call(&HttpCall::get("https://savett.cc/en1/download").header("User-Agent", UA_SAVETT))?;
@@ -440,7 +326,6 @@ fn get_token_savett(http: &dyn HttpGet) -> Result<(String, String), HttpError> {
         .and_then(|c| c.get(1))
         .map(|m| m.as_str().to_string())
         .unwrap_or_default();
-    // `(res.headers["set-cookie"] || []).map(v => v.split(";")[0]).join("; ")`
     let cookie = res
         .headers
         .iter()
@@ -456,7 +341,7 @@ fn get_token_savett(http: &dyn HttpGet) -> Result<(String, String), HttpError> {
     Ok((csrf, cookie))
 }
 
-/// `#formatselect option` — `option` yang punya leluhur `#formatselect`.
+/// Opsi di dalam elemen `#formatselect`.
 fn opsi_formatselect(akar: &Elemen) -> Vec<&Elemen> {
     semua_dalam_berlapis(
         akar,
@@ -465,7 +350,7 @@ fn opsi_formatselect(akar: &Elemen) -> Vec<&Elemen> {
     )
 }
 
-/// `ttdownFromSaveTT(url)` (`tiktok.js:87-135`).
+/// Unduh lewat SaveTT.
 pub fn ttdown_from_save_tt(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     let (csrf, cookie) = get_token_savett(http)?;
     let body = format!(
@@ -490,7 +375,6 @@ pub fn ttdown_from_save_tt(http: &dyn HttpGet, url: &str) -> Result<Value, HttpE
     let akar = urai(&res.text());
     let mut downloads: Vec<Value> = Vec::new();
 
-    // `$("#video-info h3").first().text().trim() || ""`
     let judul = semua_dalam_berlapis(
         &akar,
         &|el| atribut(el, "id").as_deref() == Some("video-info"),
@@ -500,7 +384,6 @@ pub fn ttdown_from_save_tt(http: &dyn HttpGet, url: &str) -> Result<Value, HttpE
     .map(|el| teks_dari(el).trim().to_string())
     .unwrap_or_default();
 
-    // `$(".carousel-item[data-data]")` — punya kelas DAN punya atribut itu.
     let slides = semua_dalam(&akar, &|el| {
         punya_kelas(el, "carousel-item") && atribut(el, "data-data").is_some()
     });
@@ -510,20 +393,17 @@ pub fn ttdown_from_save_tt(http: &dyn HttpGet, url: &str) -> Result<Value, HttpE
             let Some(isi) = atribut(el, "data-data") else {
                 continue;
             };
-            let Ok(json) = serde_json::from_str::<Value>(&isi.replace("&quot;", "\"")) else {
+            let Ok(json) = serde_json::from_str::<Value>(&isi) else {
                 continue;
             };
             let Some(daftar) = json.get("URL").and_then(Value::as_array) else {
                 continue;
             };
-            if daftar.is_empty() {
-                continue;
+            let mut urls: Vec<&str> = daftar.iter().filter_map(|v| teks_terisi(Some(v))).collect();
+            urls.sort_by_key(|u| std::cmp::Reverse(u.len()));
+            if let Some(url) = urls.first() {
+                downloads.push(unduhan("photo", "Photo", Value::String((*url).to_string())));
             }
-            // `[...json.URL].sort((a, b) => String(b).length - String(a).length)[0]`
-            // — `Array#sort` V8 stabil, `sort_by` juga stabil, jadi sama.
-            let mut urut: Vec<&Value> = daftar.iter().collect();
-            urut.sort_by_key(|v| std::cmp::Reverse(string_js(v).len()));
-            downloads.push(unduhan("photo", "Photo", Value::String(string_js(urut[0]))));
         }
 
         for el in opsi_formatselect(&akar) {
@@ -533,11 +413,11 @@ pub fn ttdown_from_save_tt(http: &dyn HttpGet, url: &str) -> Result<Value, HttpE
             let Some(nilai) = atribut(el, "value") else {
                 continue;
             };
-            let Ok(json) = serde_json::from_str::<Value>(&nilai.replace("&quot;", "\"")) else {
+            let Ok(json) = serde_json::from_str::<Value>(&nilai) else {
                 continue;
             };
-            if let Some(u) = json.get("URL").filter(|u| truthy(u)) {
-                downloads.push(unduhan("mp3", "Audio MP3", indeks_nol_atau_nilai(u)));
+            if let Some(u) = json.get("URL").and_then(url_dari_json) {
+                downloads.push(unduhan("mp3", "Audio MP3", u));
             }
         }
 
@@ -551,16 +431,12 @@ pub fn ttdown_from_save_tt(http: &dyn HttpGet, url: &str) -> Result<Value, HttpE
 
     for el in opsi_formatselect(&akar) {
         let label_kecil = teks_dari(el).to_lowercase();
-        // `if (!raw) return` — atribut kosong dianggap tidak ada.
         let Some(nilai) = atribut(el, "value").filter(|v| !v.is_empty()) else {
             continue;
         };
-        let Ok(json) = serde_json::from_str::<Value>(&nilai.replace("&quot;", "\"")) else {
+        let Ok(json) = serde_json::from_str::<Value>(&nilai) else {
             continue;
         };
-        // `if (!json.URL) return`, lalu `json.URL.map(...)` — `map` hanya ada di
-        // array. Kalau `URL` berupa string, di JS itu `TypeError` yang
-        // tertangkap `catch {}`, jadi hasilnya sama-sama dilewati.
         let Some(daftar) = json.get("URL").and_then(Value::as_array) else {
             continue;
         };
@@ -573,12 +449,8 @@ pub fn ttdown_from_save_tt(http: &dyn HttpGet, url: &str) -> Result<Value, HttpE
         } else {
             continue;
         };
-        // Savett untuk post foto punya opsi "MP4HD" yang isinya URL MP3
-        // (audio); dikirim sebagai video berarti file rusak. Cek ekstensi
-        // URL-nya, bukan cuma label.
-        let semua_audio = daftar.iter().all(|u| {
-            string_js(u)
-                .split('?')
+        let semua_audio = daftar.iter().filter_map(|u| teks_terisi(Some(u))).all(|u| {
+            u.split('?')
                 .next()
                 .unwrap_or("")
                 .to_lowercase()
@@ -588,8 +460,8 @@ pub fn ttdown_from_save_tt(http: &dyn HttpGet, url: &str) -> Result<Value, HttpE
             continue;
         }
         let label = teks_dari(el).trim().to_string();
-        for u in daftar {
-            downloads.push(unduhan(tipe, &label, u.clone()));
+        for u in daftar.iter().filter_map(|u| teks_terisi(Some(u))) {
+            downloads.push(unduhan(tipe, &label, Value::String(u.to_string())));
         }
     }
 
@@ -601,7 +473,7 @@ pub fn ttdown_from_save_tt(http: &dyn HttpGet, url: &str) -> Result<Value, HttpE
     Ok(bentuk_savett(judul, downloads))
 }
 
-/// Bentuk hasil SaveTT: `avatar` dan `cover` selalu `null` (`tiktok.js:119,134`).
+/// Bentuk hasil SaveTT: `avatar` dan `cover` selalu `null`.
 fn bentuk_savett(judul: String, downloads: Vec<Value>) -> Value {
     json!({
         "title": judul,
@@ -611,23 +483,24 @@ fn bentuk_savett(judul: String, downloads: Vec<Value>) -> Value {
     })
 }
 
-/// `ttdownFromYuuLabs(url)` (`tiktok.js:137-187`).
+/// Unduh lewat YuuLabs.
 pub fn ttdown_from_yuu_labs(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     let alamat = format!("{YUULABS_API}{}", encode_uri_component(url));
     let res = http.call(&HttpCall::get(&alamat).header("user-agent", UA))?;
-    let data = res.json().unwrap_or_else(|| Value::String(res.text()));
+    let data = res.json().unwrap_or(Value::Null);
 
-    // `if (!data?.status || !data?.result) throw new Error(data?.message || …)`
-    let status_ada = data.get("status").map(truthy).unwrap_or(false);
-    let result_ada = data.get("result").map(truthy).unwrap_or(false);
-    if !status_ada || !result_ada {
-        let pesan = match data.get("message") {
-            Some(m) if truthy(m) => string_js(m),
-            _ => "YuuLabs response invalid".to_string(),
-        };
-        return Err(HttpError { message: pesan });
-    }
-    let result = data.get("result").cloned().unwrap_or(Value::Null);
+    let status_ada = data.get("status").is_some_and(|v| {
+        v.as_bool() == Some(true)
+            || v.as_i64().is_some_and(|n| n != 0)
+            || v.as_str().is_some_and(|s| !s.is_empty())
+    });
+    let result = data.get("result").filter(|v| v.is_object());
+    let (true, Some(result)) = (status_ada, result) else {
+        let pesan = teks_terisi(data.get("message")).unwrap_or("YuuLabs response invalid");
+        return Err(HttpError {
+            message: pesan.to_string(),
+        });
+    };
 
     let mut downloads = Vec::new();
     for (tipe, label, kunci) in [
@@ -635,8 +508,8 @@ pub fn ttdown_from_yuu_labs(http: &dyn HttpGet, url: &str) -> Result<Value, Http
         ("nowatermark_hd", "Video HD", "hdVideo"),
         ("mp3", "Audio MP3", "audioUrl"),
     ] {
-        if let Some(v) = result.get(kunci).filter(|v| truthy(v)) {
-            downloads.push(unduhan(tipe, label, v.clone()));
+        if let Some(v) = teks_terisi(result.get(kunci)) {
+            downloads.push(unduhan(tipe, label, Value::String(v.to_string())));
         }
     }
     if downloads.is_empty() {
@@ -646,20 +519,18 @@ pub fn ttdown_from_yuu_labs(http: &dyn HttpGet, url: &str) -> Result<Value, Http
     }
 
     Ok(json!({
-        "title": atau_kosong(result.get("description")),
-        "author": { "username": atau_kosong(result.get("author")), "avatar": Value::Null },
+        "title": nilai_teks(result.get("description")),
+        "author": { "username": nilai_teks(result.get("author")), "avatar": Value::Null },
         "cover": Value::Null,
         "downloads": downloads,
     }))
 }
 
-/// `ttdownFromMusicalDown(url)` (`tiktok.js:189-260`).
+/// Unduh lewat MusicalDown.
 pub fn ttdown_from_musical_down(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     let res = http.call(&HttpCall::get("https://musicaldown.com/en").header("user-agent", UA))?;
     let akar = urai(&res.text());
 
-    // `payload[name] = value || ""`. Urutan objek JS dipakai
-    // `Object.keys(...).find(...)` di bawah, jadi Map (preserve_order).
     let mut payload = Map::new();
     for el in semua_dalam_berlapis(
         &akar,
@@ -667,18 +538,14 @@ pub fn ttdown_from_musical_down(http: &dyn HttpGet, url: &str) -> Result<Value, 
         &|el| el.tag == "input",
     ) {
         if let Some(name) = atribut(el, "name").filter(|v| !v.is_empty()) {
-            let nilai = atribut(el, "value")
-                .filter(|v| truthy(&Value::String(v.clone())))
-                .unwrap_or_default();
+            let nilai = atribut(el, "value").unwrap_or_default();
             payload.insert(name, Value::String(nilai));
         }
     }
 
-    // `Object.keys(payload).find(key => !payload[key])` — kunci PERTAMA yang
-    // nilainya falsy, lalu diisi `url`.
     if let Some(kunci) = payload
         .iter()
-        .find(|(_, v)| !truthy(v))
+        .find(|(_, v)| v.as_str().is_some_and(str::is_empty))
         .map(|(k, _)| k.clone())
     {
         payload.insert(kunci, Value::String(url.to_string()));
@@ -686,13 +553,16 @@ pub fn ttdown_from_musical_down(http: &dyn HttpGet, url: &str) -> Result<Value, 
 
     let body = payload
         .iter()
-        .map(|(k, v)| format!("{}={}", encode_form(k), encode_form(&string_js(v))))
+        .map(|(k, v)| {
+            format!(
+                "{}={}",
+                encode_form(k),
+                encode_form(v.as_str().unwrap_or_default())
+            )
+        })
         .collect::<Vec<_>>()
         .join("&");
 
-    // `Array.isArray(headers["set-cookie"]) ? join("; ") : ""` — di sini
-    // nilai cookie UTUH (tidak dipotong di `;`), berbeda dari
-    // `getSaveTTToken`.
     let cookie = res
         .headers
         .iter()
@@ -716,8 +586,6 @@ pub fn ttdown_from_musical_down(http: &dyn HttpGet, url: &str) -> Result<Value, 
 
     let akar = urai(&res.text());
 
-    // `bgImage?.match(/url\((.*?)\)/)` dari `style` elemen `.video-header`
-    // PERTAMA; tidak ada match berarti `null`.
     let cover = semua_dalam(&akar, &|el| punya_kelas(el, "video-header"))
         .first()
         .and_then(|el| atribut(el, "style"))
@@ -731,8 +599,6 @@ pub fn ttdown_from_musical_down(http: &dyn HttpGet, url: &str) -> Result<Value, 
 
     let mut downloads = Vec::new();
     for el in semua_dalam(&akar, &|el| el.tag == "a" && punya_kelas(el, "download")) {
-        // `$elem.data("event")` membaca atribut `data-event`, dan
-        // `.replace("_download_click", "")` hanya mengganti kemunculan PERTAMA.
         let tipe =
             atribut(el, "data-event").map(|v| Value::String(v.replacen("_download_click", "", 1)));
         let label = teks_dari(el).trim().to_string();
@@ -740,8 +606,6 @@ pub fn ttdown_from_musical_down(http: &dyn HttpGet, url: &str) -> Result<Value, 
             continue;
         };
         let mut item = Map::new();
-        // `type: undefined` hilang di `JSON.stringify` — hanya disisipkan kalau
-        // atributnya benar-benar ada.
         if let Some(t) = tipe {
             item.insert("type".to_string(), t);
         }
@@ -756,15 +620,12 @@ pub fn ttdown_from_musical_down(http: &dyn HttpGet, url: &str) -> Result<Value, 
         });
     }
 
-    // `$$(".video-desc").text()` — teks gabungan SEMUA elemen yang cocok.
     let judul = teks_semua(&semua_dalam(&akar, &|el| punya_kelas(el, "video-desc")));
     let penulis = teks_semua(&semua_dalam_berlapis(
         &akar,
         &|el| punya_kelas(el, "video-author"),
         &|el| el.tag == "b",
     ));
-    // `.attr("src")` pada koleksi = elemen PERTAMA; `undefined` tidak ikut di
-    // `JSON.stringify`.
     let avatar = semua_dalam_berlapis(&akar, &|el| punya_kelas(el, "img-area"), &|el| {
         el.tag == "img"
     })
@@ -786,7 +647,7 @@ pub fn ttdown_from_musical_down(http: &dyn HttpGet, url: &str) -> Result<Value, 
     }))
 }
 
-/// Gabungan `.text()` dari koleksi elemen, lalu `.trim()`.
+/// Gabungan teks koleksi elemen, lalu di-trim.
 fn teks_semua(elemen: &[&Elemen]) -> String {
     let gabung = elemen
         .iter()
@@ -796,7 +657,7 @@ fn teks_semua(elemen: &[&Elemen]) -> String {
     gabung.trim().to_string()
 }
 
-/// `ttdown(url)` (`tiktok.js:262-302`) — orkestrator berurutan + gabungan galat.
+/// Coba semua provider TikTok secara berurutan dan gabungkan galatnya.
 pub fn ttdown(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     if !url.contains("tiktok.com") {
         return Err(HttpError {
@@ -805,7 +666,6 @@ pub fn ttdown(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     }
     let resolved = resolve_tiktok_url(http, url)?;
 
-    // `[url, resolved].filter((u, i, arr) => u && arr.indexOf(u) === i)`
     let mut varian: Vec<String> = Vec::new();
     for u in [url.to_string(), resolved.clone()] {
         if !u.is_empty() && !varian.contains(&u) {
@@ -815,9 +675,7 @@ pub fn ttdown(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
 
     let mut errors: Vec<String> = Vec::new();
 
-    // Provider baru paling depan: TikWM memulangkan 403 sejak 2026-11-15 dan
-    // savett/yuuLabs/musicaldown sering gagal; rinn melayani video, slide foto,
-    // dan audio sekaligus dengan tipe media eksplisit.
+    // rinn dicoba lebih dulu karena mendukung video, slide foto, dan audio.
     match crate::rinn::tiktok(http, &resolved) {
         Ok(hasil) => return Ok(hasil),
         Err(e) => errors.push(format!("rinn: {}", e.message)),
@@ -842,8 +700,6 @@ pub fn ttdown(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
         }
     }
 
-    // JS menjalankan fallback satu per satu dan BERHENTI di provider pertama
-    // yang sukses — jadi tidak boleh dihitung semua di awal.
     for nama in ["yuulabs", "musicaldown"] {
         let hasil = match nama {
             "yuulabs" => ttdown_from_yuu_labs(http, &resolved),
@@ -867,7 +723,6 @@ pub fn ttdown(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     Err(HttpError { message: pesan })
 }
 
-/// `res?.downloads?.length` — `true` hanya kalau arraynya ada dan tidak kosong.
 fn unduhan_ada(hasil: &Value) -> bool {
     hasil
         .get("downloads")
@@ -877,7 +732,7 @@ fn unduhan_ada(hasil: &Value) -> bool {
 }
 
 // ---------------------------------------------------------------------------
-// Pengurai HTML mini (pengganti `cheerio` untuk selector yang dipakai file ini)
+// Pengurai HTML mini
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Default)]
@@ -1079,15 +934,13 @@ fn urai(html: &str) -> Elemen {
                     induk.anak.push(Simpul::Elemen(anak));
                 }
             }
-            // `pos` di sini relatif terhadap `i` (dari `html[i..].find('>')`), jadi
-            // majunya harus `i += pos + 1`. Kalau `i = pos + 1`, penanda
-            // `</form>` mundur ke awal dokumen: parser berputar tanpa henti
-            // sambil menumpuk teks sampai proses dibunuh OOM.
+            // `pos` relatif terhadap `i`; tanpa `+i` parser bisa mundur dan
+            // berputar tanpa henti.
             i += pos + 1;
             continue;
         }
 
-        // `<` yang tidak diikuti huruf dianggap teks biasa, seperti htmlparser2.
+        // `<` yang tidak diikuti huruf dianggap teks biasa.
         if !html[i + 1..]
             .chars()
             .next()
@@ -1157,7 +1010,7 @@ fn urai(html: &str) -> Elemen {
     tumpukan.pop().expect("akar")
 }
 
-/// `$(el).attr(nama)` — atribut pertama yang cocok, entitas di-decode.
+/// Atribut pertama yang cocok; entitas HTML didekode.
 fn atribut(el: &Elemen, nama: &str) -> Option<String> {
     el.attrs
         .iter()
@@ -1165,7 +1018,7 @@ fn atribut(el: &Elemen, nama: &str) -> Option<String> {
         .map(|(_, v)| decode_entitas(v))
 }
 
-/// Elemen punya kelas itu.
+/// True kalau elemen punya token kelas itu.
 fn punya_kelas(el: &Elemen, kelas: &str) -> bool {
     el.attrs
         .iter()
@@ -1174,7 +1027,7 @@ fn punya_kelas(el: &Elemen, kelas: &str) -> bool {
         .any(|c| c == kelas)
 }
 
-/// `$(el).text()` — teks semua keturunan, entitas di-decode.
+/// Teks semua keturunan dengan entitas HTML didekode.
 fn teks_dari(el: &Elemen) -> String {
     let mut out = String::new();
     for simpul in &el.anak {
@@ -1186,11 +1039,8 @@ fn teks_dari(el: &Elemen) -> String {
     out
 }
 
-/// Jelajah seluruh keturunan. `leluhur` berarti elemen sekarang sudah berada
-/// di bawah pematch `induk` (selector `A B`), `cocok` yang dicari.
-///
-/// Elemen yang punya dua leluhur cocok tetap muncul SEKALI — `cheerio`
-/// mengembalikan himpunan elemen unik, bukan satu entri per jalur.
+/// Jelajah seluruh keturunan; `leluhur` berarti sudah berada di bawah elemen
+/// yang cocok dengan `induk`. Setiap elemen hanya muncul sekali.
 fn jelajah<'a>(
     el: &'a Elemen,
     induk: &dyn Fn(&Elemen) -> bool,
@@ -1215,14 +1065,14 @@ fn jelajah<'a>(
     }
 }
 
-/// `$(selector)` — semua keturunan yang cocok, urutan dokumen.
+/// Semua keturunan yang cocok dalam urutan dokumen.
 fn semua_dalam<'a>(akar: &'a Elemen, cocok: &dyn Fn(&Elemen) -> bool) -> Vec<&'a Elemen> {
     let mut keluar = Vec::new();
     jelajah(akar, &|_| true, cocok, true, &mut keluar);
     keluar
 }
 
-/// `$(induk keturunan)` — keturunan yang cocok DAN punya leluhur yang cocok.
+/// Keturunan yang cocok dan punya leluhur yang cocok.
 fn semua_dalam_berlapis<'a>(
     akar: &'a Elemen,
     induk: &dyn Fn(&Elemen) -> bool,
@@ -1239,13 +1089,10 @@ mod tests {
     use oktz_plugin_api::{HttpBody, HttpMethod, HttpResponse};
     use std::sync::Mutex;
 
-    /// `(status, body, headers)` untuk stub HTTP — alias biar tipe
-    /// balancer-nya tidak memicu `clippy::type_complexity`.
+    /// Alias `(status, body, headers)` untuk stub HTTP.
     type Balasan = (u16, String, Vec<(String, String)>);
 
-    /// Stub `HttpGet` tanpa jaringan: mencatat permintaan dan membalas
-    /// (status, body, headers) berurutan; setelah habis, balasan terakhir
-    /// dipakai lagi.
+    /// Stub HTTP yang mencatat permintaan dan membalas berurutan.
     #[derive(Debug)]
     struct StubHttp {
         permintaan: Mutex<Vec<HttpCall>>,
@@ -1262,7 +1109,6 @@ mod tests {
             }
         }
 
-        /// Satu respons tanpa header.
         fn tunggal(body: &str) -> Self {
             Self::baru(vec![(200, body.to_string(), Vec::new())])
         }
@@ -1342,7 +1188,7 @@ mod tests {
         assert_eq!(d[2]["type"], "watermark");
         assert_eq!(d[3]["type"], "mp3");
 
-        // Permintaan: POST ke URL ber-parameter, body `{}`, header khas JS.
+        // Permintaan POST dengan query parameter, body `{}`, dan header tetap.
         let p = http.permintaan.lock().unwrap();
         assert_eq!(p.len(), 1);
         assert_eq!(p[0].method, HttpMethod::Post);
@@ -1374,28 +1220,27 @@ mod tests {
 
     #[test]
     fn tikwm_photo_menggunakan_images_karena_duration_nol() {
-        // `duration == 0` longgar: string "0" juga kena.
+        // Durasi nol, termasuk string "0", memilih cabang foto.
         let http = StubHttp::tunggal(
             r#"{"code":0,"data":{"duration":"0","images":["https://a/1.jpg",2],
                 "music_info":{"play":"https://a/m.mp3"}}}"#,
         );
         let hasil = ttdown_from_tikwm(&http, "https://vt.tiktok.com/x").unwrap();
         let d = hasil["downloads"].as_array().unwrap();
-        // Cabang foto menambah 2 gambar; `res.music` kosong lalu
-        // `res.music_info?.play` kena, jadi 1 mp3 lagi (tiktok.js:57-58).
-        assert_eq!(d.len(), 3);
+        // Hanya URL string yang dipakai sebagai foto; `music_info.play`
+        // menambah satu audio MP3.
+        assert_eq!(d.len(), 2);
         assert_eq!(d[0]["type"], "photo");
         assert_eq!(d[0]["url"], "https://a/1.jpg");
-        assert_eq!(d[1]["url"], "2", "String(2) = \"2\"");
-        assert_eq!(d[2]["type"], "mp3");
-        assert_eq!(d[2]["url"], "https://a/m.mp3", "tanpa prefix tikwm");
+        assert_eq!(d[1]["type"], "mp3");
+        assert_eq!(d[1]["url"], "https://a/m.mp3", "tanpa prefix tikwm");
         assert_eq!(hasil["author"]["username"], "");
         assert_eq!(hasil["cover"], Value::Null);
     }
 
     #[test]
     fn tikwm_kode_nol_string_tetap_diperlakukan_gagal() {
-        // `raw.code !== 0` — strict, jadi "0" bukan 0.
+        // Kode harus angka 0; string "0" dianggap gagal.
         let http = StubHttp::tunggal(r#"{"code":"0","msg":"ditolak"}"#);
         assert_eq!(
             ttdown_from_tikwm(&http, "https://x").unwrap_err().message,
@@ -1415,15 +1260,13 @@ mod tests {
             ttdown_from_tikwm(&http, "https://x").unwrap_err().message,
             "TikWM tidak mengembalikan link download"
         );
-        // Body bukan JSON tidak melempar: `transformResponse` axios diamkan
-        // kegagalannya kalau `responseType` bukan "json", jadi `raw` tetap
-        // string dan `raw?.data || raw` jadi string itu sendiri (truthy).
+        // Body bukan JSON diperlakukan sebagai data tanpa link download.
         let http = StubHttp::tunggal("bukan json");
         assert_eq!(
             ttdown_from_tikwm(&http, "https://x").unwrap_err().message,
             "TikWM tidak mengembalikan link download"
         );
-        // `raw` benar-benar falsy baru masuk cabang "no data" (tiktok.js:47-48).
+        // Body JSON `null` masuk cabang "no data".
         let http = StubHttp::tunggal("null");
         assert_eq!(
             ttdown_from_tikwm(&http, "https://x").unwrap_err().message,
@@ -1461,7 +1304,7 @@ mod tests {
         assert_eq!(hasil["cover"], Value::Null);
         let d = hasil["downloads"].as_array().unwrap();
         assert_eq!(d.len(), 2, "URL kosong dan JSON rusak dilewati");
-        // Sort by panjang string: yang paling panjang menang.
+        // URL foto terpanjang dipilih.
         assert_eq!(d[0]["type"], "photo");
         assert_eq!(d[0]["url"], "https://p/panjang-lebih.jpg");
         assert_eq!(d[1]["type"], "mp3");
@@ -1477,7 +1320,7 @@ mod tests {
                 "csrf_token=TOKENSAYA&url=https%3A%2F%2Fvt.tiktok.com%2Fabc".to_string()
             ))
         );
-        // `set-cookie` dipotong di `;` lalu disambung `; `.
+        // Setiap `set-cookie` dipotong sebelum `;` lalu digabung.
         assert_eq!(cari_header(&p[1], "cookie").as_deref(), Some("a=1; b=2"));
     }
 
@@ -1514,8 +1357,7 @@ mod tests {
 
     #[test]
     fn savett_label_mp4_isi_mp3_dilewati() {
-        // Post foto di savett.cc punya opsi "MP4HD" yang isinya URL MP3
-        // (slideshow audio). Dikirim sebagai video berarti file rusak.
+        // Opsi video yang isinya URL MP3 dilewati.
         let html = r#"
             <select id="formatselect">
               <option value="{&quot;URL&quot;:[&quot;https://a/song.mp3&quot;]}">MP4HD</option>
@@ -1533,7 +1375,7 @@ mod tests {
         ]);
         let hasil = ttdown_from_save_tt(&http, "https://x").unwrap();
         let d = hasil["downloads"].as_array().unwrap();
-        // Opsi MP4HD berisi mp3 dilewati; MP3 biasa + MP4 asli lolos.
+        // MP4 berisi MP3 dilewati; MP3 biasa dan MP4 asli lolos.
         assert_eq!(d.len(), 2);
         assert_eq!(d[0]["type"], "mp3");
         assert_eq!(d[1]["type"], "nowatermark");
@@ -1607,7 +1449,7 @@ mod tests {
                 .message,
             "YuuLabs response invalid"
         );
-        // Body bukan JSON → `data` string → `status` undefined → teks bawaan.
+        // Body bukan JSON dianggap tidak memiliki status sukses.
         let http = StubHttp::tunggal("html");
         assert_eq!(
             ttdown_from_yuu_labs(&http, "https://x")
@@ -1686,11 +1528,10 @@ mod tests {
         assert_eq!(hasil["cover"], "https://c/cover.jpg");
         let d = hasil["downloads"].as_array().unwrap();
         assert_eq!(d.len(), 2, "tanpa href dilewati");
-        // `.replace("_download_click", "")` menghapus hanya kemunculan PERTAMA;
-        // sisanya (termasuk `_` di depan) ikut, jadi hasilnya persis JS.
+        // Hanya kemunculan pertama `_download_click` yang dihapus.
         assert_eq!(d[0]["type"], "_hd");
         assert_eq!(d[0]["label"], "MP4 HD");
-        // `type` `undefined` tidak ikut di `JSON.stringify`.
+        // `type` tidak disertakan kalau atribut `data-event` tidak ada.
         assert!(d[1].get("type").is_none());
 
         let p = http.permintaan.lock().unwrap();
@@ -1699,7 +1540,7 @@ mod tests {
         assert_eq!(
             p[1].body,
             Some(HttpBody::Form(
-                // `q` terisi, `url` kosong → diisi URL tadi.
+                // Field kosong pertama (`url`) diisi URL yang diminta.
                 "q=tiktok&url=https%3A%2F%2Fx&lang=en".to_string()
             ))
         );
@@ -1740,8 +1581,8 @@ mod tests {
 
     #[test]
     fn ttdown_menggabungkan_semua_galat_berurutan() {
-        // Satu respons untuk semua permintaan: rinn gagal (tanpa `status`),
-        // TikWM gagal, SaveTT gagal (token), lalu fallback.
+        // Satu respons untuk semua permintaan membuat semua provider gagal
+        // berurutan.
         let http = StubHttp::tunggal(r#"{"code":1,"msg":"gagal"}"#);
         let err = ttdown(&http, "https://www.tiktok.com/@a/video/1").unwrap_err();
         assert_eq!(
@@ -1752,8 +1593,7 @@ mod tests {
              | yuulabs: YuuLabs response invalid \
              | musicaldown: MusicalDown tidak mengembalikan link download"
         );
-        // URL panjang tidak memicu GET resolve. Urutan: rinn, TikWM, SaveTT
-        // (GET token), YuuLabs, MusicalDown (GET + POST) = 6 permintaan.
+        // URL panjang tidak memicu GET resolve; total enam permintaan.
         assert_eq!(http.permintaan.lock().unwrap().len(), 6);
     }
 
@@ -1781,39 +1621,33 @@ mod tests {
     }
 
     #[test]
-    fn encoder_axios_bukan_encode_uri_component() {
-        // Spasi jadi `+`; `encodeURIComponent` biasa akan jadi `%20`.
+    fn encode_query_param_mempertahankan_spasi_plus() {
         assert_eq!(
-            encode_param_axios("https://vt.tiktok.com/a b?x=1"),
+            encode_query_param("https://vt.tiktok.com/a b?x=1"),
             "https%3A%2F%2Fvt.tiktok.com%2Fa+b%3Fx%3D1"
         );
-        // `!'()~` dibiarkan axios, dan `:` TIDAK dikembalikan di axios 1.x.
-        assert_eq!(encode_param_axios("a!'()~b"), "a!'()~b");
-        assert_eq!(encode_param_axios("a:b"), "a%3Ab");
+        assert_eq!(encode_query_param("a!'()~b"), "a!'()~b");
+        assert_eq!(encode_query_param("a:b"), "a%3Ab");
     }
 
     #[test]
-    fn operator_nol_longgar_mengikuti_js() {
-        assert!(sama_dengan_nol_loose(Some(&json!(0))));
-        assert!(sama_dengan_nol_loose(Some(&json!("0"))));
-        assert!(sama_dengan_nol_loose(Some(&json!(""))));
-        assert!(sama_dengan_nol_loose(Some(&json!(false))));
-        assert!(sama_dengan_nol_loose(Some(&json!([]))));
-        assert!(!sama_dengan_nol_loose(Some(&Value::Null)));
-        assert!(!sama_dengan_nol_loose(None));
-        assert!(!sama_dengan_nol_loose(Some(&json!(1))));
-        assert!(!sama_dengan_nol_loose(Some(&json!("abc"))));
+    fn durasi_nol_menerima_angka_dan_string_nol() {
+        assert!(durasi_nol(Some(&json!(0))));
+        assert!(durasi_nol(Some(&json!("0"))));
+        assert!(!durasi_nol(Some(&json!(""))));
+        assert!(!durasi_nol(Some(&json!(false))));
+        assert!(!durasi_nol(Some(&json!([]))));
+        assert!(!durasi_nol(Some(&Value::Null)));
+        assert!(!durasi_nol(None));
+        assert!(!durasi_nol(Some(&json!(1))));
+        assert!(!durasi_nol(Some(&json!("abc"))));
     }
 
     #[test]
-    fn indeks_nol_untuk_string_mengambil_karakter_pertama() {
-        assert_eq!(
-            indeks_nol_atau_nilai(&json!("https://a")),
-            json!("h"),
-            "`URL[0]` pada string = karakter pertama"
-        );
-        assert_eq!(indeks_nol_atau_nilai(&json!(["a", "b"])), json!("a"));
-        assert_eq!(indeks_nol_atau_nilai(&json!([])), json!([]));
-        assert_eq!(indeks_nol_atau_nilai(&json!(7)), json!(7));
+    fn url_dari_json_menerima_array_dan_string() {
+        assert_eq!(url_dari_json(&json!("https://a")), Some(json!("https://a")));
+        assert_eq!(url_dari_json(&json!(["a", "b"])), Some(json!("a")));
+        assert_eq!(url_dari_json(&json!([])), None);
+        assert_eq!(url_dari_json(&json!(7)), None);
     }
 }

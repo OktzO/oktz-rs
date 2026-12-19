@@ -1,7 +1,6 @@
-//! Engine umum 22 game quiz — port (`FotoGames`),
+//! Engine umum 22 game quiz (tebak gambar/teks).
 //!
-//! `Keterbatasan:` `setSessionTimer` butuh event loop; sesi kedaluwarsa dihapus saat dibaca
-//! berikutnya (pola `family100.rs`), bukan timer yang memanggil `endSession`.
+//! Sesi kedaluwarsa dihapus saat dibaca berikutnya.
 
 use oktz_plugin_api::{Ctx, MediaSource, Mutation, Reply};
 use serde_json::{Map, Value, json};
@@ -9,21 +8,14 @@ use serde_json::{Map, Value, json};
 use crate::common::now_ms;
 use crate::rpg::heal::{apply_exp, rpg_map};
 
-/// `gameSessions` — map bersama semua game, key `chatId`.
 pub(crate) const SESSIONS_KEY: &str = "gameSessions";
 
 const FAST_ANSWER_THRESHOLD_MS: i64 = 4_000;
 
-/// `website` — awalan caption preview seperti `sendGamePreview`.
 fn website(ctx: &Ctx) -> String {
     ctx.config().info.website.clone()
 }
 
-/// `fetchBuffer(question[imageField])` — byte gambar, `None`
-/// = gagal. Pipeline mengunduh `MediaSource::Url` dengan `ureq` TANPA
-/// `User-Agent` (banyak host balas 403 → `PipelineError::Media` → template
-/// error), sedangkan `ctx.http` memasang UA browser. Prefetch di sini supaya
-/// kegagalan jadi balasan "gagal memuat gambar" persis `catch` versi awal.
 fn gambar_byte(ctx: &Ctx, url: &str) -> Option<Vec<u8>> {
     if url.trim().is_empty() {
         return None;
@@ -37,8 +29,6 @@ fn gambar_byte(ctx: &Ctx, url: &str) -> Option<Vec<u8>> {
     (data.len() > 100).then_some(data)
 }
 
-/// `jpegThumbnail` `sendGamePreview` — `config.assets.foto2`.
-/// `None` = aset tak terbaca; preview tetap dikirim tanpa gambar.
 fn thumb_foto(ctx: &Ctx) -> Option<MediaSource> {
     let path = ctx
         .config()
@@ -57,7 +47,6 @@ pub(crate) struct QuizGame {
     pub title: &'static str,
     pub description: &'static str,
     pub timeout_ms: i64,
-    /// `dataFile` versi awal — nama berkas JSON di `data/`.
     pub data_file: &'static str,
     /// `None` = `questionField: null` (tebakgambar).
     pub question_field: Option<&'static str>,
@@ -67,7 +56,6 @@ pub(crate) struct QuizGame {
     pub hint_count: usize,
 }
 
-/// `checkAnswerAdvanced` status.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Status {
     Correct,
@@ -80,7 +68,6 @@ pub struct AnswerResult {
     pub similarity: f64,
 }
 
-/// `normalizeAnswer`.
 pub fn normalize_answer(answer: &str) -> String {
     let mut out = String::with_capacity(answer.len());
     let mut prev_space = true;
@@ -101,7 +88,6 @@ pub fn normalize_answer(answer: &str) -> String {
     out.trim().to_string()
 }
 
-/// `levenshteinDistance` + `getSimilarity`.
 fn similarity(a: &str, b: &str) -> f64 {
     let x: Vec<char> = a.chars().collect();
     let y: Vec<char> = b.chars().collect();
@@ -126,7 +112,6 @@ fn similarity(a: &str, b: &str) -> f64 {
     (max_len - dp[y.len()]) as f64 / max_len as f64
 }
 
-/// `checkAnswerAdvanced`.
 pub fn check_answer_advanced(correct: &str, user: &str) -> AnswerResult {
     let n1 = normalize_answer(correct);
     let n2 = normalize_answer(user);
@@ -161,7 +146,6 @@ pub fn check_answer_advanced(correct: &str, user: &str) -> AnswerResult {
     }
 }
 
-/// `getHint`.
 pub fn get_hint(answer: &str, reveal_count: usize) -> String {
     answer
         .chars()
@@ -170,8 +154,6 @@ pub fn get_hint(answer: &str, reveal_count: usize) -> String {
         .collect()
 }
 
-/// `getProgressiveHint` — reveal = 2 + attempts/2,
-/// dihitung non-spasi.
 pub fn progressive_hint(answer: &str, attempts: i64) -> String {
     let total = answer.chars().filter(|c| *c != ' ').count();
     let reveal = (total).min(2 + (attempts as usize) / 2);
@@ -191,7 +173,6 @@ pub fn progressive_hint(answer: &str, attempts: i64) -> String {
         .collect()
 }
 
-/// `isSurrender` — `===` per kata, bukan `includes`.
 pub fn is_surrender(text: &str) -> bool {
     const WORDS: &[&str] = &[
         "nyerah",
@@ -232,7 +213,6 @@ pub fn bank(data_file: &str) -> &'static Vec<Value> {
         .unwrap_or_else(|| EMPTY.get_or_init(Vec::new))
 }
 
-/// `getRandomItem(dataFile)` — `None` kalau bank kosong.
 pub(crate) fn random_question(data_file: &str) -> Option<&'static Value> {
     use rand::Rng as _;
     let b = bank(data_file);
@@ -242,7 +222,6 @@ pub(crate) fn random_question(data_file: &str) -> Option<&'static Value> {
     b.get(rand::rng().random_range(0..b.len()))
 }
 
-/// `getRandomReward` — (limit, koin, exp).
 fn random_reward() -> (i64, i64, i64) {
     use rand::Rng as _;
     let mut rng = rand::rng();
@@ -296,7 +275,6 @@ fn pick_str<const N: usize>(arr: [&'static str; N]) -> &'static str {
     arr[pick(arr)]
 }
 
-/// `formatRemainingTime`.
 fn format_remaining_time(seconds: i64) -> String {
     if seconds <= 0 {
         return String::from("0 detik");
@@ -307,7 +285,6 @@ fn format_remaining_time(seconds: i64) -> String {
     format!("{}m {}s", seconds / 60, seconds % 60)
 }
 
-/// `getRemainingTime` — detik, ceil, tidak negatif.
 fn remaining_time(end_time: i64, now: i64) -> i64 {
     (((end_time - now) as f64) / 1000.0).ceil().max(0.0) as i64
 }
@@ -420,7 +397,6 @@ pub(crate) fn handler(cfg: &QuizGame, ctx: Ctx) -> Reply {
     )
 }
 
-/// `answerHandler`.
 pub(crate) fn answer(cfg: &QuizGame, ctx: &Ctx) -> Option<Reply> {
     let user_answer = ctx.text.trim().to_string();
     if user_answer.is_empty() || user_answer.starts_with('.') {
@@ -441,10 +417,6 @@ pub(crate) fn answer(cfg: &QuizGame, ctx: &Ctx) -> Option<Reply> {
         .unwrap_or("")
         .to_string();
 
-    // `setSessionTimer` mengumumkan waktu habis lalu
-    // membuang sesi. Plugin tidak punya timer async, jadi pengumumannya malas:
-    // pada pesan berikutnya di chat yang sama, sesi kedaluwarsa dibuang
-    // SEKALI dengan teks waktu habis.
     if remaining_time(end_time, now) <= 0 {
         ctx.session_remove_field(SESSIONS_KEY, &ctx.chat);
         let text = format!(
@@ -454,7 +426,6 @@ pub(crate) fn answer(cfg: &QuizGame, ctx: &Ctx) -> Option<Reply> {
         return Some(Reply::text(text));
     }
 
-    // `isSurrender` — TIDAK butuh reply pesan game.
     if is_surrender(&user_answer) {
         ctx.session_remove_field(SESSIONS_KEY, &ctx.chat);
         let text = format!(
@@ -478,7 +449,6 @@ pub(crate) fn answer(cfg: &QuizGame, ctx: &Ctx) -> Option<Reply> {
             let (mut limit, mut koin, mut exp) = random_reward();
             let mut bonus_text = String::new();
 
-            // `checkFastAnswer`.
             let start_time = session
                 .get("startTime")
                 .and_then(Value::as_i64)
@@ -923,7 +893,6 @@ mod tests {
     #[test]
     fn check_answer_advanced_empat_status() {
         assert_eq!(check_answer_advanced("BIOSKOP", "bioskop").status, Correct);
-        // substring >= 80% panjang
         assert_eq!(
             check_answer_advanced("Langkah Kaki", "langkah").status,
             Wrong
@@ -932,7 +901,6 @@ mod tests {
             check_answer_advanced("Langkah Kaki", "Langkah Kaki Banget").status,
             Correct
         );
-        // similarity >= 0.85
         assert_eq!(
             check_answer_advanced("sheraton", "sheratun").status,
             Correct
@@ -959,7 +927,7 @@ mod tests {
     }
 
     #[test]
-    fn is_surrender_daftar_kata_js() {
+    fn is_surrender_daftar_kata() {
         for w in [
             "nyerah",
             "aku nyerah",
@@ -981,7 +949,7 @@ mod tests {
     }
 
     #[test]
-    fn reward_dalam_rentang_js() {
+    fn reward_dalam_rentang_expected() {
         for _ in 0..20 {
             let r = random_reward();
             assert!((3..=8).contains(&r.0), "limit {r:?}");

@@ -1,32 +1,13 @@
 //! Konfirmasi transaksi selesai dan kirim data
-//!
-//! `Keterbatasan:` TIGA langkah versi awal tidak diimplementasikan, semuanya di luar `Ctx`:
-//! - `sock.sendMessage(buyerJid, { text: invoiceTxt })` — pengiriman ke JID
-//! lain bukan bagian dari `Reply`. Invoice tetap
-//! dihitung (termasuk `stockItemDetail` yang diambil dari stok), tapi
-//! teksnya tidak bisa dikirim ke pembeli.
-//! - Notifikasi grup pembelian `sock.sendMessage(trx.purchaseChat...)`
-//! Alasan sama.
-//! - `contextInfo` newsletter forwarding pada invoice — `Reply::Text`
-//! tidak membawa contextInfo.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
 use crate::store::beli::{price_of, rupiah};
 use crate::store::liststok;
 
-/// `storeTransactions` — objek `{ trxId → transaksi }` (`beli.rs`).
 const TRX: &str = "storeTransactions";
-/// `storeProducts` — array produk.
 const PRODUK: &str = "storeProducts";
 
-// --------------------------------------------------------------------------
-// Tanggal: `new Date(value)` menerima angka ms atau string ISO.
-// --------------------------------------------------------------------------
-
-/// `new Date(value).getTime()` untuk value angka atau string ISO 8601.
-/// `0` kalau tidak bisa diparse — versi awal `Number.isNaN` jalur `getRegistrationTime`
-/// juga jatuh ke 0.
 pub(crate) fn date_ke_ms(value: &serde_json::Value) -> i64 {
     match value {
         serde_json::Value::Number(n) => n
@@ -39,10 +20,8 @@ pub(crate) fn date_ke_ms(value: &serde_json::Value) -> i64 {
 }
 
 /// Parse `2026-11-01T12:34:56.789Z` (atau tanpa fraksi/zona) ke ms epoch.
-/// String dianggap UTC seperti `Date.parse` pada bentuk ISO.
 pub(crate) fn iso_ke_ms(s: &str) -> i64 {
     let s = s.trim();
-    // tanggal wajib: YYYY-MM-DD
     let (t, sisa) = match s.split_once('T') {
         Some((t, sisa)) => (t, Some(sisa)),
         None => (s, None),
@@ -64,7 +43,6 @@ pub(crate) fn iso_ke_ms(s: &str) -> i64 {
     let mut ms = 0i64;
     if let Some(waktu) = sisa {
         let waktu = waktu.trim_end_matches('Z');
-        // buang offset +07:00 / -05:00 — store menyimpan UTC.
         let waktu = match waktu.find(['+', '-']) {
             Some(i) => &waktu[..i],
             None => waktu,
@@ -89,7 +67,6 @@ pub(crate) fn iso_ke_ms(s: &str) -> i64 {
         + ms
 }
 
-/// `new Date().toISOString()` — UTC `yyyy-mm-ddThh:mm:ss.mmmZ`.
 pub(crate) fn ms_ke_iso(ms: i64) -> String {
     // UTC = Asia/Jakarta - 7 jam (lihat `common::JAKARTA_OFFSET_SECS`).
     let (y, mo, d, h, mi, s) = crate::common::jakarta_parts(ms - 7 * 3_600_000);
@@ -99,13 +76,11 @@ pub(crate) fn ms_ke_iso(ms: i64) -> String {
     )
 }
 
-/// `toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })` — `d/m/yyyy, hh.mm.ss`.
 pub(crate) fn lokali(ms: i64) -> String {
     let (y, mo, d, h, mi, s) = crate::common::jakarta_parts(ms);
     format!("{d}/{mo}/{y}, {h:02}.{mi:02}.{s:02}")
 }
 
-/// `toLocaleString("id-ID", { day: "2-digit", month: "2-digit", year:
 /// "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" })`
 /// `dd/mm/yyyy, hh.mm`.
 #[cfg(test)]
@@ -178,7 +153,6 @@ fn sudah_selesai(trx_id: &str, trx: &serde_json::Value) -> String {
 }
 
 /// Invoice untuk pembeli — dihitung untuk perilaku
-/// dipakai pesan gagal-kirim di versi awal; di Rust tidak ada jalur kirim ke JID
 /// lain, jadi hanya teks konfirmasi admin yang dibalas.
 #[allow(dead_code)]
 fn invoice(
@@ -237,7 +211,6 @@ pub fn done(ctx: Ctx) -> Reply {
     }
 
     let Some(transactions) = ctx.setting(TRX).cloned().filter(|v| v.is_object()) else {
-        // `db.setting("storeTransactions") || {}` — tanpa key, tidak ada pending.
         return Reply::text(format!(
             "❌ *Transaksi `{trx_id}` tidak ditemukan.*\n\n\
              📭 Tidak ada transaksi pending saat ini.\n\n\
@@ -275,7 +248,6 @@ pub fn done(ctx: Ctx) -> Reply {
         .unwrap_or("")
         .to_string();
 
-    // `if (m.quoted && m.isGroup)` — pembeli = pengirim pesan yang di-reply.
     if let Some(quoted) = ctx.quoted()
         && ctx.is_group
     {
@@ -318,14 +290,13 @@ pub fn done(ctx: Ctx) -> Reply {
                 .and_then(|v| v.as_array())
                 .is_none_or(|a| a.is_empty());
             if !items_kosong {
-                // `const item = product.stockItems.shift()`.
                 let item = products[idx]["stockItems"]
                     .as_array_mut()
                     .unwrap()
                     .remove(0);
                 stock_item_detail = item
                     .get("detail")
-                    .filter(|v| crate::common::js_truthy_value(v))
+                    .filter(|v| v.as_str().is_some_and(|s| !s.is_empty()))
                     .cloned();
                 let sisa = products[idx]["stockItems"].as_array().unwrap().len();
                 products[idx]["stock"] = serde_json::json!(sisa);
@@ -335,7 +306,7 @@ pub fn done(ctx: Ctx) -> Reply {
                 });
             } else if products[idx]
                 .get("detail")
-                .is_some_and(crate::common::js_truthy_value)
+                .is_some_and(|v| v.as_str().is_some_and(|s| !s.is_empty()))
             {
                 stock_item_detail = products[idx].get("detail").cloned();
             }
@@ -369,8 +340,6 @@ pub fn done(ctx: Ctx) -> Reply {
         value: transactions,
     });
 
-    // `stockItemDetail` hasil shift masih perlu untuk sisa stok — versi awal membaca
-    // ulang dari objek produk setelah mutasi.
     let product = product_idx.map(|i| &products[i]);
     let mut confirm = format!(
         "✅ *TRANSAKSI DIKONFIRMASI*\n\n\
@@ -448,7 +417,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_sama_dengan_js() {
+    fn metadata_matches_expected() {
         let p = oktz_plugin_api::find("done").unwrap();
         assert_eq!(p.meta.name, "done");
         assert_eq!(p.meta.alias, ["selesai", "kirim", "confirm"]);
@@ -494,7 +463,6 @@ mod tests {
         assert!(teks.contains("📱 Nomor: `628222`"));
         assert!(teks.contains("💰 Harga: *Rp 25.000*"));
         assert!(teks.contains("📊 Sisa stok: *1 akun*"));
-        // mutasi: storeProducts (stok berkurang) + storeTransactions
         let mut setting_mutation = 0;
         let mut produk_baru = None;
         let mut trx_baru = None;
@@ -513,7 +481,6 @@ mod tests {
         }
         assert_eq!(setting_mutation, 2);
         let produk = produk_baru.unwrap();
-        // versi awal: `product.stock = product.stockItems.length` SETELAH shift.
         assert_eq!(produk[0]["stock"], 1);
         assert_eq!(produk[0]["stockItems"].as_array().unwrap().len(), 1);
         assert_eq!(produk[0]["stockItems"][0]["detail"], "user:pass-2");
@@ -523,11 +490,10 @@ mod tests {
             trx["TRX-001"]["completedAt"]
                 .as_str()
                 .is_some_and(|s| s.ends_with('Z')),
-            "completedAt ISO seperti JS"
+            "completedAt berformat ISO UTC"
         );
         assert_eq!(trx["TRX-001"]["stockItemDetail"], "user:pass-1");
         assert_eq!(trx["TRX-001"]["buyerJid"], "628222@s.whatsapp.net");
-        // reaksi ✅ pada balasan
         assert!(matches!(
             r.without_mutations(),
             Reply::Reaction { emoji, .. } if emoji == "✅"
@@ -552,7 +518,6 @@ mod tests {
         });
         let r = done(c);
         assert!(r.text_body().unwrap().contains("📱 Nomor: `628999`"));
-        // buyerJid di transaksi ikut diganti
         for m in r.mutations() {
             if let Mutation::SetSetting { key, value } = m
                 && key == "storeTransactions"

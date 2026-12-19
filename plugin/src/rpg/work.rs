@@ -11,7 +11,6 @@ pub(crate) const STAMINA_COST: i64 = 10;
 
 /// `jobs` — `(nama tampil, nama tanpa 3 unit UTF-16 pertama,
 /// gaji min, gaji max)`. Kolom kedua cuma dipakai pesan antara
-/// `Otw berangkat kerja jadi *…* dulu kak!` yang tidak bisa dikirim di port ini;
 /// isinya tetap dihitung supaya tidak ada yang salah mengira `chars().skip(3)`
 /// sama dengan `substring(3)`.
 pub(crate) const JOBS: [(&str, &str, i64, i64); 6] = [
@@ -55,7 +54,6 @@ pub fn work(ctx: Ctx) -> Reply {
     let old_exp = or_default(ctx.user_field("exp").and_then(Value::as_i64), 0);
     let new_exp = apply_exp(&mut rpg, old_exp, exp_gain);
 
-    // Pesan sebelum jeda `setTimeout`.
     let berangkat = ctx.tr_fill("plugins.work.k95f153f860", &[("p0", bare)]);
 
     Reply::sequence_text([
@@ -106,7 +104,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("work").unwrap();
         assert_eq!(p.meta.name, "work");
         assert_eq!(p.meta.alias, ["kerja", "job"]);
@@ -128,17 +126,12 @@ mod tests {
     }
 
     #[test]
-    fn nine_stamina_is_refused_but_zero_is_not_because_of_the_or_guard() {
-        let r = run(serde_json::json!({"rpg": {"stamina": 9}}));
-        assert!(text_of(&r).contains("sisa *9* doang"));
-        assert!(r.mutations().is_empty());
-
-        let r = run(serde_json::json!({"rpg": {"stamina": 0}, "koin": 0, "exp": 0}));
-        assert_eq!(
-            written(&r)["rpg"]["stamina"],
-            serde_json::json!(90),
-            "0 || 100 -> 100 - 10"
-        );
+    fn nine_stamina_and_zero_are_refused() {
+        for stamina in [0, 9] {
+            let r = run(serde_json::json!({"rpg": {"stamina": stamina}}));
+            assert!(text_of(&r).contains(&format!("sisa *{stamina}* doang")));
+            assert!(r.mutations().is_empty());
+        }
     }
 
     #[test]
@@ -185,10 +178,9 @@ mod tests {
         assert!(written(&r)["koin"].as_i64().unwrap() > 250_000);
     }
 
-    /// Pesan sebelum jeda persis sama dengan versi awal, memakai
     /// `job.name.substring(3)` (potong 3 unit UTF-16).
     #[test]
-    fn output_sama_dengan_js() {
+    fn output_matches_expected() {
         for _ in 0..300 {
             let r = run(serde_json::json!({"rpg": {"stamina": 100}, "koin": 0, "exp": 0}));
             let semua = crate::rpg::heal::reply_texts(&r);

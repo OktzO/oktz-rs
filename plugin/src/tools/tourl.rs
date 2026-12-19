@@ -119,10 +119,7 @@ fn uguu(ctx: &Ctx, buffer: &[u8], filename: &str) -> Option<Hasil> {
         )
         .ok()?;
     let body = res.json()?;
-    if !body
-        .get("success")
-        .is_some_and(crate::common::js_truthy_value)
-    {
+    if !body.get("success").is_some_and(crate::tools::bernilai_ref) {
         return None;
     }
     let url = body
@@ -191,7 +188,6 @@ fn leopard(ctx: &Ctx, buffer: &[u8], filename: &str) -> Option<Hasil> {
     })
 }
 
-/// `html.match(/Download link:\s*<a href=([^>\s]+)>/i)?.[1]`.
 fn ambil_link_leopard(html: &str) -> Option<String> {
     let idx = html.to_ascii_lowercase().find("download link:")?;
     let rest = &html[idx + "download link:".len()..];
@@ -285,7 +281,6 @@ fn upload_ee(ctx: &Ctx, buffer: &[u8], filename: &str) -> Option<Hasil> {
     })
 }
 
-/// `idBody.match(/startUpload\("([^"]+)"/)?.[1]`.
 fn ambil_start_upload(html: &str) -> Option<String> {
     let idx = html.find("startUpload(")?;
     let rest = &html[idx + "startUpload(".len()..];
@@ -294,7 +289,6 @@ fn ambil_start_upload(html: &str) -> Option<String> {
     Some(rest[..end].to_string())
 }
 
-/// `html.match(/id=["']file_src["'][^>]*value=["']([^"']+)["']/i)?.[1]`.
 fn ambil_file_src(html: &str) -> Option<String> {
     let lower = html.to_ascii_lowercase();
     let idx = lower.find("file_src")?;
@@ -628,7 +622,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js_tanpa_media_dan_teks() {
+    fn output_sesuai_format_tanpa_media_dan_teks() {
         let r = tourl(ctx_kosong());
         assert_eq!(
             body(&r),
@@ -642,7 +636,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js_file_kelewat_besar() {
+    fn output_sesuai_format_file_kelewat_besar() {
         let ctx = ctx_kosong();
         let r = kirim_media(
             &ctx,
@@ -661,14 +655,14 @@ mod tests {
     }
 
     #[test]
-    fn format_bytes_sama_dengan_js() {
+    fn format_bytes_sesuai_format() {
         assert_eq!(format_bytes(0), "0 MB");
         assert_eq!(format_bytes(1024 * 1024), "1 MB");
         assert_eq!(format_bytes(1024 * 1024 * 1024), "1.0 GB");
     }
 
     #[test]
-    fn ekstensi_sama_dengan_js() {
+    fn ekstensi_sesuai_format() {
         assert_eq!(ekstensi("image/jpeg"), "jpg");
         assert_eq!(ekstensi("application/octet-stream"), "bin");
     }

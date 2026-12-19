@@ -1,35 +1,4 @@
-//! `src/scraper/videy.js` — uploader ke `videy.co` plus pembaca tautan berbagi.
-//!
-//! File JS punya tiga export, jadi tiga `pub fn` di sini:
-//! - `videy(file)` (default export) — unggah video lokal ke `videy.co`.
-//! - `idDari(url)` — id video dari tautan berbagi `https://videy.co/v?id=…`.
-//! - `videyShare(url, { signal })` — tautan berbagi jadi URL video langsung,
-//!   setelah memprobe CDN supaya tautan yang sudah dihapus tidak lolos.
-//!
-//! Yang disalin apa adanya:
-//! - `form.append("file", stream, { filename, contentType: "video/mp4" })`
-//!   → satu part bernama `file`, `filename` = `path.basename(file)`, dan
-//!   content-type dipaksa `video/mp4` (bukan hasil `mime.lookup`, karena
-//!   `options.contentType` menang di `_getContentType`).
-//! - Seluruh badan `videy` dibungkus `try/catch` yang mengembalikan
-//!   `{ status: "error", msg }` — jadi fungsi ini tidak pernah `Err`.
-//! - `ekstensiVidey`: `mov` hanya untuk id 9 karakter yang berakhir "2".
-//! - `ID_BENTUK = /^[A-Za-z0-9_-]{1,64}$/`; id yang tidak cocok berarti `null`,
-//!   bukan error.
-//!
-//! Beda yang diketahui:
-//! - `signal` (AbortController) tidak punya padanan di `HttpGet`, jadi
-//!   `videy_share` tidak menerimanya. Di JS `signal` hanya menghentikan
-//!   pemanggil yang menunggu; probe-nya sendiri tetap berjalan sampai timeout
-//!   15 detik milik `httpAxios`.
-//! - `maxContentLength: 64 * 1024` pada probe tidak ditiru (batas memori,
-//!   bukan tampilan). `HttpGet` tidak punya batas ukuran respons.
-//! - `new URL(...)` memakai parser WHATWG lengkap. Yang di sini hanya Host+query
-//!   minimal: tanpa itu `URLSearchParams` tidak punya sumber. `@napi` tidak
-//!   tersedia; yang dijaga adalah sifat yang dipakai JS: URL tanpa skema
-//!   ditolak, dan `id` diambil dari kemunculan pertama.
-//! - `httpAxios` memasang timeout 15 detik dan `maxRedirects: 3` — batas mesin,
-//!   bukan tampilan, jadi tidak ditiru.
+//! Unggah video ke videy.co dan baca tautan berbagi menjadi URL video langsung.
 
 use std::sync::Arc;
 
@@ -39,20 +8,19 @@ use serde_json::{Map, Value, json};
 const UPLOAD_URL: &str = "https://videy.co/api/upload?visitorId=";
 const CDN: &str = "https://cdn.videy.co";
 
-/// `src/scraper/videy.js:69-72` — profil UA untuk probe dan unduhan CDN.
+/// User-Agent untuk probe dan unduhan CDN.
 pub const UA: &str = "Mozilla/5.0 (Linux; Android 10)";
 
-/// `src/scraper/videy.js:71` — Referer wajib untuk CDN Videy.
+/// Referer yang diwajibkan CDN Videy.
 pub const REFERER: &str = "https://videy.co/";
 
-/// `PROBE_RANGE` (`videy.js:69`).
 const PROBE_RANGE: &str = "bytes=0-0";
 
-/// `crypto.randomUUID()` untuk `visitorId` (`videy.js:23`).
+/// UUID v4 untuk parameter `visitorId`.
 fn uuid_v4() -> String {
     let mut b: [u8; 16] = rand::random();
-    b[6] = (b[6] & 0x0f) | 0x40; // versi 4
-    b[8] = (b[8] & 0x3f) | 0x80; // varian RFC 4122
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
     let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();
     format!(
         "{}-{}-{}-{}-{}",
@@ -64,7 +32,7 @@ fn uuid_v4() -> String {
     )
 }
 
-/// `videy(file)` (`videy.js:7-45`) — tidak pernah `Err`, hasilnya `Ok` selalu.
+/// Unggah video lokal ke videy.co; kegagalan dikembalikan sebagai objek error.
 pub fn videy(http: &dyn HttpGet, file: &str) -> Result<Value, HttpError> {
     match alur(http, file) {
         Ok(v) => Ok(v),
@@ -78,7 +46,6 @@ fn alur(http: &dyn HttpGet, file: &str) -> Result<Value, HttpError> {
             message: "input required".to_string(),
         });
     }
-    // `fs.existsSync(file)` — pesan error-nya ikut dipakai plugin.
     let byte = std::fs::read(file).map_err(|_| HttpError {
         message: "file not found".to_string(),
     })?;
@@ -86,7 +53,6 @@ fn alur(http: &dyn HttpGet, file: &str) -> Result<Value, HttpError> {
     let nama = basename(file);
     let res = http.call(
         &HttpCall::post(format!("{UPLOAD_URL}{}", uuid_v4()))
-            // `...form.getHeaders()` tidak disalin: boundary dibuat klien Rust.
             .header("user-agent", UA)
             .header("origin", "https://videy.co")
             .header("referer", REFERER)
@@ -104,7 +70,6 @@ fn alur(http: &dyn HttpGet, file: &str) -> Result<Value, HttpError> {
     Ok(json!({ "output": res.json().unwrap_or(Value::Null) }))
 }
 
-/// `ekstensiVidey(id)` (`videy.js:75-77`) — disalin dari frontend videy.
 fn ekstensi_videy(id: &str) -> &'static str {
     if id.chars().count() == 9 && id.ends_with('2') {
         "mov"
@@ -113,13 +78,10 @@ fn ekstensi_videy(id: &str) -> &'static str {
     }
 }
 
-/// `idDari(url)` (`videy.js:84-93`) — `null` kalau tautannya tidak terbaca.
-///
-/// Tidak melakukan HTTP sama sekali; parameter `_http` ada hanya supaya semua
-/// scraper memakai bentuk argumen yang sama.
+/// Ambil id video dari tautan berbagi videy; `None` kalau tidak terbaca.
+/// Parameter `_http` dipertahankan agar signature seragam.
 pub fn id_dari(_http: &dyn HttpGet, url: &str) -> Option<String> {
     let id = parameter_id(url.trim())?;
-    // `id && ID_BENTUK.test(id)` — string kosong juga ditolak.
     if id.is_empty() || id.chars().count() > 64 {
         return None;
     }
@@ -128,7 +90,7 @@ pub fn id_dari(_http: &dyn HttpGet, url: &str) -> Option<String> {
         .then_some(id)
 }
 
-/// `videyShare(url, { signal })` (`videy.js:101-127`).
+/// Ubah tautan berbagi menjadi URL video langsung setelah probe CDN.
 pub fn videy_share(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     let Some(id) = id_dari(http, url) else {
         return Err(HttpError {
@@ -138,9 +100,7 @@ pub fn videy_share(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     let ext = ekstensi_videy(&id);
     let address = format!("{CDN}/{id}.{ext}");
 
-    // 2xx (dan 206 parsial dari `Range`) berarti objeknya ada; 404 berarti
-    // tautannya sudah mati dan axios melempar. Perilaku bawaan `HttpGet`
-    // persis seperti itu: status >= 400 jadi `Err`.
+    // Probe 2xx/206 memastikan video masih tersedia; status gagal jadi `Err`.
     http.call(
         &HttpCall::get(&address)
             .header("user-agent", UA)
@@ -156,24 +116,19 @@ pub fn videy_share(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     Ok(Value::Object(out))
 }
 
-/// `new URL(...).searchParams.get("id")` — nilai pertama dari query.
-///
-/// Dipisah dari fragment (`#`) lebih dulu, seperti `URL` yang menaruh query
-/// sebelum fragment. `None` kalau URL-nya tidak punya skema http(s) atau tidak
-/// punya query.
+/// Nilai pertama parameter query `id`; `None` kalau bukan URL http(s) atau
+/// tidak punya query.
 fn parameter_id(url: &str) -> Option<String> {
     let (scheme, sisa) = url.split_once("://")?;
     let scheme = scheme.to_ascii_lowercase();
     if scheme != "http" && scheme != "https" {
         return None;
     }
-    // Authority berakhir di `/`, `?`, atau `#` — `new URL` menolak host kosong
-    // (`https:///v?id=x`).
+    // Authority berakhir di `/`, `?`, atau `#`; host kosong ditolak.
     let authority = sisa.split(['/', '?', '#']).next().unwrap_or("");
     if authority.is_empty() {
         return None;
     }
-    // Query dibaca dari `?` pertama yang muncul, dan berhenti sebelum `#`.
     let setelah_authority = sisa
         .strip_prefix(authority)?
         .split('#')
@@ -222,7 +177,7 @@ fn decode_komponen(s: &str) -> String {
     String::from_utf8_lossy(&out).to_string()
 }
 
-/// `path.basename(file)` (POSIX): garis miring di ujung diabaikan.
+/// Nama berkas dari path POSIX; garis miring di ujung diabaikan.
 fn basename(jalur: &str) -> String {
     let mut s = jalur;
     while s.len() > 1 && s.ends_with('/') {
@@ -243,7 +198,7 @@ mod tests {
     use oktz_plugin_api::HttpResponse;
     use std::sync::Mutex;
 
-    /// Stub `HttpGet` tanpa jaringan: mencatat permintaan dan membalas tetap.
+    /// Stub HTTP yang mencatat permintaan dan membalas body tetap.
     #[derive(Debug, Default)]
     struct StubHttp {
         permintaan: Mutex<Vec<HttpCall>>,
@@ -296,7 +251,7 @@ mod tests {
             .map(|(_, v)| v.as_str())
     }
 
-    /// Berkas sementara untuk `fs.existsSync`/`createReadStream` di JS.
+    /// Berkas sementara untuk test unggah.
     fn berkas(nama: &str, isi: &[u8]) -> std::path::PathBuf {
         let p = std::env::temp_dir().join(format!("oktz-videy-{}-{nama}", std::process::id()));
         std::fs::write(&p, isi).unwrap();
@@ -316,7 +271,6 @@ mod tests {
         assert_eq!(p[0].method, oktz_plugin_api::HttpMethod::Post);
         let prefix = UPLOAD_URL;
         assert!(p[0].url.starts_with(prefix), "{}", p[0].url);
-        // `crypto.randomUUID()` — bentuknya, bukan nilainya.
         let visitor = p[0].url.strip_prefix(prefix).unwrap();
         assert_eq!(visitor.len(), 36, "{visitor}");
         assert_eq!(visitor.matches('-').count(), 4, "{visitor}");
@@ -330,7 +284,7 @@ mod tests {
         assert_eq!(
             parts[0].mimetype.as_deref(),
             Some("video/mp4"),
-            "contentType eksplisit menang atas mime.lookup"
+            "mime part video harus video/mp4"
         );
         assert_eq!(parts[0].body.bytes(), &[1u8, 2, 3][..]);
         assert_eq!(cari(&p[0], "origin"), Some("https://videy.co"));
@@ -372,7 +326,6 @@ mod tests {
             id("https://videy.co/v?x=1&id=zz#frag"),
             Some("zz".to_string())
         );
-        // Bentuk id: hanya A-Z a-z 0-9 _ -, maksimal 64.
         assert_eq!(
             id("https://videy.co/v?id=a-b_c9"),
             Some("a-b_c9".to_string())
@@ -387,7 +340,6 @@ mod tests {
         ] {
             assert_eq!(id(buruk), None, "{buruk} harus ditolak");
         }
-        // Tanpa skema, host kosong, atau tanpa query.
         for buruk in [
             "videy.co/v?id=abc",
             "ftp://videy.co/v?id=abc",
@@ -428,8 +380,6 @@ mod tests {
         assert_eq!(ekstensi_videy("abcdefgh2"), "mov");
         assert_eq!(ekstensi_videy("abcdefghi2"), "mp4", "10 karakter");
         assert_eq!(ekstensi_videy(""), "mp4");
-        // Regex JS menghitung karakter UTF-16; `chars().count()` menghitung
-        // scalar. Untuk id yang lolos `ID_BENTUK` keduanya sama.
         assert_eq!(
             videy_share(&http, "https://videy.co/v?id=abcdefgh2").unwrap()["ext"],
             "mov"
@@ -437,7 +387,7 @@ mod tests {
     }
 
     #[test]
-    fn tautan_tanpa_id_melempar_pesan_js_tanpa_probe() {
+    fn tautan_tanpa_id_melempar_error_tanpa_probe() {
         let http = StubHttp::baru("{}");
         let err = videy_share(&http, "https://videy.co/v").unwrap_err();
         assert_eq!(
@@ -449,8 +399,6 @@ mod tests {
 
     #[test]
     fn probe_gagal_meneruskan_error_http() {
-        // `httpAxios` melempar untuk 404, jadi tautan mati tidak pernah sampai
-        // ke `return { id, ext, url }`.
         #[derive(Debug, Default)]
         struct Mati;
         impl HttpGet for Mati {
@@ -482,7 +430,6 @@ mod tests {
 
     #[test]
     fn output_bukan_json_tetap_dibungkus_output() {
-        // axios selalu punya `r.data`; body non-JSON di sini jadi `null`.
         let path = berkas("x.mp4", &[1]);
         let http = StubHttp::baru("<html>bukan json</html>");
         let hasil = videy(&http, path.to_str().unwrap()).unwrap();
@@ -491,7 +438,7 @@ mod tests {
     }
 
     #[test]
-    fn basename_mengikuti_path_basename() {
+    fn basename_mengambil_nama_berkas() {
         assert_eq!(basename("/tmp/a/b.mp4"), "b.mp4");
         assert_eq!(basename("b.mp4"), "b.mp4");
         assert_eq!(basename("/tmp/a/b/"), "b");

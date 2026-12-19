@@ -1,16 +1,14 @@
 //! Ganti nama owner (utama atau tambahan).
 //!
-//! `Keterbatasan:` cabang `main <nama>` di versi awal menulis berkas
+//! `Keterbatasan:` cabang `main <nama>` di plugin ini menulis berkas
 //! `path.join(process.cwd(), "")` lalu memutasi objek config live. Di produksi `ctx.berkas`
 //! masih `BerkasPalsu` (memori) dan `ctx.config` bertipe `Arc` yang tidak bisa dimutasi,
-//! jadi penulisan itu tidak punya efek nyata; handler berhenti di jalur `catch` versi awal
-//! sendiri (`te(m.prefix, m.command, m.pushName)`,). Saat `ctx.berkas` jadi `BerkasNyata`
+//! jadi penulisan itu tidak punya efek nyata; handler berhenti di jalur `catch` plugin ini
 //! dan ada mutasi config, cabang regex `owner: {...name: '...'}` bisa diisi penuh.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::Value;
 
-/// `config.owner?.name || "Owner"`.
 fn nama_utama(ctx: &Ctx) -> String {
     let nama = &ctx.config().owner.name;
     if nama.is_empty() {
@@ -20,7 +18,7 @@ fn nama_utama(ctx: &Ctx) -> String {
     }
 }
 
-/// `${v}` versi awal untuk nilai peta nama — string apa adanya, angka apa adanya.
+/// `${v}` plugin ini untuk nilai peta nama — string apa adanya, angka apa adanya.
 fn teks(v: &Value) -> String {
     match v.as_str() {
         Some(s) => s.to_string(),
@@ -53,7 +51,7 @@ fn nama_owner(ctx: &Ctx, nomor: &str) -> String {
     }
     let bersih = normalisasi(nomor);
     if let Some(v) = ctx.setting("ownerNames").and_then(|m| m.get(&bersih))
-        && crate::common::js_truthy_value(v)
+        && crate::owner::bernilai_ref(v)
     {
         return teks(v);
     }
@@ -71,7 +69,6 @@ fn nama_owner(ctx: &Ctx, nomor: &str) -> String {
 
 /// `if (!input[0]) {... }`.
 fn daftar_owner(ctx: &Ctx) -> String {
-    // `config.owner?.number?.[0] || ""`.
     let nomor_utama = ctx
         .config()
         .owner
@@ -148,12 +145,12 @@ pub fn ganti_namaowner(ctx: Ctx) -> Reply {
             ));
         }
         // Keterbatasan: penulisan tidak punya efek di produksi
-        // (`ctx.berkas` = `BerkasPalsu`, `ctx.config` Arc tak termutasi). versi awal
+        // (`ctx.berkas` = `BerkasPalsu`, `ctx.config` Arc tak termutasi). plugin ini
         // berakhir di `catch` saat penulisan gagal, dan itu yang dikirim.
         return Reply::text(crate::common::error_template(&ctx));
     }
 
-    // `input[0].replace(/[^0-9]/g, "")`.
+    // Ambil digit saja dari argumen pertama.
     let nomor: String = pertama.chars().filter(char::is_ascii_digit).collect();
 
     if nomor.len() < 10 {
@@ -175,7 +172,6 @@ pub fn ganti_namaowner(ctx: Ctx) -> Reply {
         ));
     }
 
-    // `db.setting("ownerNames") || {}` — nilai bukan objek diperlakukan sebagai
     // peta kosong (peta yang sah selalu objek; bentuk lain tidak punya nama).
     let mut peta = match ctx.setting("ownerNames") {
         Some(Value::Object(m)) => m.clone(),
@@ -248,7 +244,7 @@ mod tests {
     }
 
     #[test]
-    fn terdaftar_dengan_meta_js() {
+    fn terdaftar_dengan_meta_yang_diharapkan() {
         let p = oktz_plugin_api::find("ganti-namaowner").unwrap();
         assert_eq!(p.meta.name, "ganti-namaowner");
         assert_eq!(
@@ -263,8 +259,8 @@ mod tests {
         assert_eq!(p.meta.energi, 0);
         assert!(p.meta.is_owner);
         assert!(!p.meta.is_group && !p.meta.is_private);
-        assert!(!p.meta.is_admin, "isAdmin tidak ada di JS");
-        assert!(!p.meta.is_bot_admin, "tidak ada di JS");
+        assert!(!p.meta.is_admin, "isAdmin tidak ada di plugin ini");
+        assert!(!p.meta.is_bot_admin, "tidak ada di plugin ini");
     }
 
     #[test]
@@ -279,7 +275,7 @@ mod tests {
     }
 
     #[test]
-    fn tanpa_args_menampilkan_daftar_kosong_persis_js() {
+    fn tanpa_args_menampilkan_daftar_kosong_sesuai_format() {
         let r = run(&[], Value::Null);
         assert_eq!(
             text_of(&r),
@@ -348,8 +344,8 @@ mod tests {
 
     #[test]
     fn main_dengan_nama_berhenti_di_template_error() {
-        // versi awal menulis; penulisan itu tidak punya efek di produksi,
-        // jadi jawabannya jalur `catch` versi awal.
+        // plugin ini menulis; penulisan itu tidak punya efek di produksi,
+        // jadi jawabannya jalur `catch` plugin ini.
         let r = run(&["main", "Budi", "Santoso"], Value::Null);
         assert_eq!(
             text_of(&r),

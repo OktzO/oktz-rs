@@ -41,7 +41,6 @@ pub(crate) const SOUL_TYPES: [&str; 9] = [
 
 pub(crate) const HELP_SOULMATCH: &str = "💫 *sᴏᴜʟ ᴍᴀᴛᴄʜ*\n\n> Cek kecocokan jiwa 2 orang!\n\n*Format:*\n> `.soulmatch nama1|nama2`\n\n*Contoh:*\n> `.soulmatch Raiden|Mei`";
 
-/// Jumlah sum of char codes — `Array.from(s.toLowerCase()).reduce((a,c)=>a+c.charCodeAt(0),0)`.
 pub(crate) fn name_value(name: &str) -> u32 {
     name.to_lowercase().chars().map(|c| c as u32).sum()
 }
@@ -91,7 +90,6 @@ pub(crate) fn reading(score: u32) -> &'static str {
     }
 }
 
-/// Seed acak 0..100 — versi awal memakai `Date.now() % 100`; `Date.now()` tidak ada
 /// `Ctx`, jadi disamakan dengan undian seragam.
 pub(crate) fn soul_seed() -> u32 {
     rand::rng().random_range(0..100)

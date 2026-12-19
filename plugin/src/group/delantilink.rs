@@ -2,7 +2,6 @@
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
-/// `m.args.join(' ')?.trim()?.toLowerCase()` — token digabung dengan spasi
 /// dulu, lalu dipangkas. Berbeda dari `addantilink` yang tidak `trim`.
 pub(crate) fn link(ctx: &Ctx) -> String {
     ctx.args.join(" ").trim().to_lowercase()
@@ -68,8 +67,6 @@ pub fn delantilink(ctx: Ctx) -> Reply {
         });
     }
 
-    // `findIndex(l => l === link)` — perbandingan identity string, bukan
-    // substring dan bukan case-insensitive lagi (link sudah lowercase).
     let Some(index) = list.iter().position(|v| v.as_str() == Some(link.as_str())) else {
         return Reply::text(not_found(&link));
     };
@@ -120,7 +117,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("delantilink").unwrap();
         assert_eq!(p.meta.name, "delantilink");
         assert_eq!(p.meta.alias, ["delalink", "delblocklink", "remantilink"]);
@@ -208,7 +205,6 @@ mod tests {
 
     #[test]
     fn matching_is_whole_string_not_substring() {
-        // `l === link`, bukan `includes` — "com" tidak boleh menghapus
         // "tiktok.com".
         let r = run(serde_json::json!({"antilinkList": ["tiktok.com"]}), "com");
         assert!(text_of(&r).starts_with("⚠️"));
@@ -217,7 +213,6 @@ mod tests {
 
     #[test]
     fn the_argument_is_joined_trimmed_and_lowercased() {
-        // `m.args.join(' ').trim().toLowerCase()` — tiga transformasi,
         // trim-nya TIDAK ada di `addantilink`.
         let r = run(
             serde_json::json!({"antilinkList": ["a.com", "b.com"]}),
@@ -229,7 +224,6 @@ mod tests {
     #[test]
     fn a_non_string_entry_is_skipped_not_matched() {
         let r = run(serde_json::json!({"antilinkList": [1, null, "a.com"]}), "1");
-        // `1` adalah number, bukan string "1" — `l === link` tidak cocok.
         assert!(
             text_of(&r).starts_with("⚠️"),
             "angka tidak boleh ikut terhapus"
@@ -244,7 +238,6 @@ mod tests {
         assert_eq!(r.mutations().len(), 1);
     }
 
-    /// Kunci add/del harus tetap terpisah supaya `find()` tidak ambigu.
     #[test]
     fn add_and_delete_antilink_keep_separate_keys() {
         for (name, keys) in [

@@ -1,7 +1,6 @@
 //! Stalk akun Roblox lewat beberapa endpoint
 //!
-//! Roblox API secara berurutan. Ponytail: `toLocaleString` angka tidak direplikasi (angka
-//! ditulis polos), `description.substring(0, 300)` dipotong per `char` (versi awal per unit
+//! ditulis polos), `description.substring(0, 300)` dipotong per `char` (plugin ini per unit
 //! UTF-16), dan `created` ditulis mentah karena `Ctx` tidak punya parser tanggal ISO bawaan
 //! (Keterbatasan: tambahkan field tanggal ke `Ctx` kalau diperlukan).
 
@@ -131,7 +130,6 @@ fn top_inventory(inventory: &Value) -> String {
     out
 }
 
-/// `presenceType[res.presence.userPresenceType] || res.presence.userPresenceType`
 /// Tipe yang tidak dikenal ditulis sebagai angkanya.
 fn presence_text(presence: &Value) -> String {
     let tipe = num(presence.get("userPresenceType"));
@@ -154,7 +152,7 @@ fn presence_text(presence: &Value) -> String {
         .get("gameId")
         .and_then(Value::as_str)
         .unwrap_or("-");
-    // Baris baru penutup: versi awal menulis `${presInfo}\n` + `\n\n` sebelum Bio.
+    // Baris baru penutup: plugin ini menulis `${presInfo}\n` + `\n\n` sebelum Bio.
     crate::common::i18n_tr_fill(
         "plugins.robloxstalk.k48a7743e25",
         &[
@@ -294,7 +292,7 @@ pub fn robloxstalk(ctx: Ctx) -> Reply {
         .and_then(|x| x.get("imageUrl"))
         .and_then(Value::as_str)
         .unwrap_or("");
-    // `res.username` di versi awal = `detail.name`, bukan `name` hasil search.
+    // `res.username` di plugin ini = `detail.name`, bukan `name` hasil search.
     let nama = detail
         .get("name")
         .and_then(Value::as_str)
@@ -426,7 +424,6 @@ mod tests {
             r#"{"data":[{"id":12345,"name":"Linkmon99","hasVerifiedBadge":true}]}"#,
             // detail
             r#"{"id":12345,"name":"Linkmon99","displayName":"Linkmon","description":"Halo saya","created":"2026-01-01T00:00:00Z"}"#,
-            // avatar — `avatar.data[0]?.imageUrl`; JSON
             // harus valid, kurung kurawal penutup cuma satu.
             r#"{"data":[{"imageUrl":"https://cdn/avatar.png"}]}"#,
             // followers/following/friends

@@ -46,8 +46,6 @@ pub fn antiremove(ctx: Ctx) -> Reply {
         ));
     }
 
-    // `db.setGroup(m.chat, {...group, antiremove })` di versi awal menyalin grup
-    // utuh; `Mutation::SetGroup` sudah berupa patch sebagian, jadi field lain
     // tidak perlu ditulis ulang.
     let write = |message: &str, status: &str| {
         Reply::text(message).with_mutation(Mutation::SetGroup {
@@ -98,7 +96,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("antiremove").unwrap();
         assert_eq!(p.meta.name, "antiremove");
         assert_eq!(p.meta.alias, ["antidelete", "antihapus"]);
@@ -112,7 +110,7 @@ mod tests {
         assert_eq!(p.meta.energi, 0);
         assert!(p.meta.is_group && !p.meta.is_private);
         assert!(p.meta.is_admin);
-        assert!(!p.meta.is_bot_admin, "pluginConfig hanya isBotAdmin: false");
+        assert!(!p.meta.is_bot_admin, "is_bot_admin false");
     }
 
     #[test]
@@ -135,7 +133,6 @@ mod tests {
 
     #[test]
     fn only_the_exact_string_on_counts_as_active() {
-        // versi awal `status === 'on'` — nilai lain (termasuk boolean `true`) jatuh
         // cabang nonaktif, bukan dianggap aktif.
         assert!(
             text_of(&run(serde_json::json!({"antiremove": "on"}), "")).contains("✅ Aktif"),

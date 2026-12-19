@@ -1,26 +1,14 @@
-//! `src/scraper/douyin.js` — POST ke `snapvideotools.com/api/snap`, lalu ambil
-//! tautan video dan audio.
+//! Scraper Douyin lewat `snapvideotools.com/api/snap`.
 //!
-//! Yang ikut disalin dari JS:
-//! - `response.data.data` — respons dibungkus satu tingkat, bukan `data` langsung.
-//! - `if (!data || !data.mediaUrls)` → satu pesan untuk dua kondisi. Array
-//!   kosong TIDAK falsy di JS (`[]` lolos), jadi hasilnya `video`/`audio` `null`,
-//!   bukan objek error.
-//! - `find(m => m.type === "video")` → yang PERTAMA cocok, urutan asli.
-//! - `platform: data.platformName` → nama field di respons (`platformName`) dan
-//!   nama kunci di hasil (`platform`) BERBEDA; yang ditulis ulang ke `platform`.
-//! - `video ? video.url : null` → `null` kalau tidak ketemu; kalau ketemu tapi
-//!   `url` tidak ada, kuncinya hilang dari JSON seperti `JSON.stringify`.
-//!
-//! Yang tidak bisa ikut: `signal` dari pemanggil (AbortController tidak ada di
-//! Rust) dan batas 15 detik/25MB milik `httpAxios` — lihat laporan.
+//! Respons API dibungkus field `data`. `mediaUrls` yang hilang atau `null`
+//! menghasilkan `{ status: false, error }`; array kosong dianggap sukses dengan
+//! `video`/`audio` bernilai `null`. Media pertama yang cocok per tipe dipakai.
+//! Field `platformName` dipetakan ke kunci hasil `platform`.
 
 use oktz_plugin_api::{HttpCall, HttpError, HttpGet};
 use serde_json::{Map, Value, json};
 
-use crate::common::truthy;
-
-/// `DouyinDL(douyinUrl, { signal })` (`douyin.js:11-48`).
+/// Ambil tautan video dan audio Douyin untuk `douyin_url`.
 pub fn douyin_dl(http: &dyn HttpGet, douyin_url: &str) -> Result<Value, HttpError> {
     let res = http.call(
         &HttpCall::post("https://snapvideotools.com/api/snap")
@@ -37,20 +25,23 @@ pub fn douyin_dl(http: &dyn HttpGet, douyin_url: &str) -> Result<Value, HttpErro
     )?;
 
     let body = res.json().unwrap_or(Value::Null);
-    // `response.data.data` — `Value::get` sudah `None` untuk respons non-objek.
     let data = body.get("data").unwrap_or(&Value::Null);
 
-    let Some(media_urls) = data.get("mediaUrls").filter(|v| truthy(v)) else {
+    let Some(media_urls) = data.get("mediaUrls") else {
         return Ok(json!({
             "status": false,
             "error": "Data tidak ditemukan",
         }));
     };
+    if media_urls.is_null() {
+        return Ok(json!({
+            "status": false,
+            "error": "Data tidak ditemukan",
+        }));
+    }
     let Some(media_urls) = media_urls.as_array() else {
-        // `data.mediaUrls.find(...)` pada nilai non-array melempar TypeError,
-        // dan di JS tidak ada `catch` di fungsi ini.
         return Err(HttpError {
-            message: "data.mediaUrls.find is not a function".to_string(),
+            message: "respons douyin: mediaUrls bukan array".to_string(),
         });
     };
 
@@ -62,9 +53,8 @@ pub fn douyin_dl(http: &dyn HttpGet, douyin_url: &str) -> Result<Value, HttpErro
 
     let mut out = Map::new();
     out.insert("status".to_string(), Value::Bool(true));
-    // `title`/`platformName` yang `undefined` tidak ikut di JSON.stringify.
-    // Kunci di hasil mengikuti nama properti objek yang di-`return` JS, jadi
-    // `data.platformName` ditulis sebagai `platform`.
+    // Field opsional hanya disertakan bila ada; `platformName` dipetakan ke
+    // kunci `platform`.
     for (kunci, sumber) in [("title", "title"), ("platform", "platformName")] {
         if let Some(v) = data.get(sumber) {
             out.insert(kunci.to_string(), v.clone());
@@ -73,7 +63,7 @@ pub fn douyin_dl(http: &dyn HttpGet, douyin_url: &str) -> Result<Value, HttpErro
     for kunci in ["video", "audio"] {
         match cari(kunci) {
             Some(m) => {
-                // `m.url` undefined → kuncinya hilang, bukan `null`.
+                // Media tanpa field `url` tidak menyertakan kunci tersebut.
                 if let Some(url) = m.get("url") {
                     out.insert(kunci.to_string(), url.clone());
                 }
@@ -165,8 +155,7 @@ mod tests {
         assert_eq!(hasil["status"], true);
         assert_eq!(hasil["title"], "Kucing");
         assert_eq!(hasil["platform"], "douyin");
-        // Audio ada di indeks 0, video di indeks 1 — `find` tidak mengambil
-        // yang pertama tanpa syarat.
+        // Audio ada di indeks 0, video di indeks 1.
         assert_eq!(hasil["video"], "https://a/v.mp4");
         assert_eq!(hasil["audio"], "https://a/a.mp3");
 
@@ -214,7 +203,7 @@ mod tests {
         assert_eq!(hasil["status"], false);
         assert_eq!(hasil["error"], "Data tidak ditemukan");
 
-        // `mediaUrls` falsy (null) — `[]` TIDAK falsy, lihat test berikutnya.
+        // `mediaUrls` null dianggap tidak ada.
         let http = stub(r#"{"data":{"mediaUrls":null}}"#);
         let hasil = douyin_dl(&http, "https://v.douyin.com/x/").unwrap();
         assert_eq!(hasil["status"], false);
@@ -241,14 +230,14 @@ mod tests {
         assert!(hasil.get("video").is_none());
         assert_eq!(hasil["audio"], Value::Null);
 
-        // `mediaUrls` objek: JS memanggil `.find` dan melempar TypeError.
+        // `mediaUrls` objek bukan array → error.
         let http = stub(r#"{"data":{"mediaUrls":{"a":1}}}"#);
         let salah = douyin_dl(&http, "https://v.douyin.com/x/").unwrap_err();
-        assert_eq!(salah.message, "data.mediaUrls.find is not a function");
+        assert_eq!(salah.message, "respons douyin: mediaUrls bukan array");
     }
 
     #[test]
-    fn respons_bukan_json_tetap_gagal_comme_js() {
+    fn respons_bukan_json_tetap_gagal() {
         let http = stub("<html>cloudflare</html>");
         let hasil = douyin_dl(&http, "https://v.douyin.com/x/").unwrap();
         assert_eq!(hasil["status"], false);

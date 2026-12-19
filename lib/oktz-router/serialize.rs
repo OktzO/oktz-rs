@@ -1,22 +1,18 @@
-//! Port `getMessageType` + `getMessageBody` dari `src/lib/serialize.js:309-372`.
+//! Message body extraction and message-type resolution.
 //!
-//! Layer ini SENGaja tidak tahu apa-apa soal protobuf: caller adaptasi
-//! `wacore::proto` ke [`MessageKind`] + [`MessageParams`], lalu dapat
-//! `String`. Itu yang bikin bisa diuji tanpa koneksi WA.
+//! This layer is independent of protobuf types: callers map wire fields into
+//! [`MessageKind`] and [`MessageParams`], then receive the routed text body.
+//! Missing or empty string fields produce an empty body.
 //!
-//! Bentuk `params` dibuat longgar: field yang tidak ada = `None`, dan `None`
-//!means `""` — sama dengan `if (!messageContent) return ""` di JS.
-//!
-//! Cabang `interactiveResponseMessage` melakukan `JSON.parse` BERTAHAP dan
-//! seluruhnya dibungkus satu `try`. Kalau `response_json` rusak, `catch` JS
-//! menelan error dan mengembalikan `""` — bukan jatuh ke `selectedRowId`
-//! tingkat atas. Presedensi itu di Reproduksi persis di `js_truthy_text` +
-//! `interactive_body`; salah urutan = tombol yang diklik beda.
+//! Interactive responses carry a JSON object in `paramsJson`. Field precedence
+//! is fixed: top-level `id`, nested `response_json.id`,
+//! nested `response_json.selectedRowId`, top-level `selectedRowId`, then
+//! top-level `selected_row_id`. Only non-empty string fields are considered;
+//! malformed JSON is treated as absent.
 
 use serde_json::Value;
 
-/// Tipe pesan yang punya arti buat router. `Other` = tipe yang tidak ada di
-/// switch JS (dan `getMessageBody` mengembalikan `""` untuknya).
+/// Message kinds relevant to the router. `Other` yields an empty body.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MessageKind {
     Conversation,
@@ -31,12 +27,12 @@ pub enum MessageKind {
     PollCreation,
     PollCreationV2,
     PollCreationV3,
-    /// Tipe di luar daftar di atas → body `""`.
+    /// Any kind outside the list above → body `""`.
     Other,
 }
 
 impl MessageKind {
-    /// Pemetaan nama field protobuf → enum. Nama persis dengan switch JS.
+    /// Map a protobuf field name to a [`MessageKind`].
     pub fn from_wire_type(wire: &str) -> Self {
         match wire {
             "conversation" => Self::Conversation,
@@ -55,7 +51,7 @@ impl MessageKind {
         }
     }
 
-    /// Nama field protobuf, kebalikan dari [`Self::from_wire_type`].
+    /// Protobuf field name for this kind.
     pub fn wire_type(self) -> &'static str {
         match self {
             Self::Conversation => "conversation",
@@ -75,8 +71,7 @@ impl MessageKind {
     }
 }
 
-/// Isi pesan yang sudah dilepas dari protobuf. Hanya field yang dibaca
-/// `getMessageBody`; sisanya tidak perlu di-copy ke sini.
+/// Message fields needed to derive the routed text body.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct MessageParams<'a> {
     /// `message.conversation`
@@ -97,17 +92,12 @@ pub struct MessageParams<'a> {
     pub name: Option<&'a str>,
 }
 
-/// `or_empty` — JS `x || ""` pada field string.
 fn or_empty(v: Option<&str>) -> String {
     v.unwrap_or_default().to_string()
 }
 
-/// Port `getMessageType` (`serialize.js:309-319`).
-///
-/// `content_type` = hasil `getContentType()` dari onigis (memerlukan
-/// protobuf, jadi meneruskan lewat caller). `messageContextInfo` +
-/// ada `interactiveResponseMessage` → dipaksa jadi interactive, karena
-/// onigis menandai pesan native-flow itu sebagai `messageContextInfo`.
+/// Resolve the effective content type, promoting `messageContextInfo` to
+/// `interactiveResponseMessage` when an interactive response payload exists.
 pub fn resolve_message_type(
     content_type: Option<&str>,
     has_interactive_response: bool,
@@ -119,7 +109,7 @@ pub fn resolve_message_type(
     Some(ct.to_string())
 }
 
-/// Port `getMessageBody` (`serialize.js:327-372`).
+/// Extract the routed text body for a message kind.
 pub fn get_message_body(kind: MessageKind, params: &MessageParams<'_>) -> String {
     match kind {
         MessageKind::Conversation => or_empty(params.conversation),
@@ -136,77 +126,41 @@ pub fn get_message_body(kind: MessageKind, params: &MessageParams<'_>) -> String
     }
 }
 
-/// Cabang `interactiveResponseMessage` (`serialize.js:348-364`).
-///
-/// Presedensi, PERSIS urutan JS:
-/// 1. `parsed.id`
-/// 2. `parsed.response_json` → parse → `nested.id`
-/// 3. `parsed.response_json` → parse → `nested.selectedRowId`
-/// 4. `parsed.selectedRowId`
-/// 5. `parsed.selected_row_id`
-/// 6. `""`
-///
-/// Satu-satunya `try` di JS membungkus langkah 2–3, jadi `JSON.parse` yang
-/// gagal di `response_json` mengembalikan `""` untuk SELURUH fungsi — bukan
-/// lanjut ke langkah 4. Itu yang bikin `None` di sini, bukan `else`.
-fn interactive_body(params: &MessageParams<'_>) -> String {
-    // `messageContent.nativeFlowResponseMessage?.paramsJson || "{}"`
-    let raw = params.params_json.filter(|s| !s.is_empty()).unwrap_or("{}");
-    let Ok(parsed) = serde_json::from_str::<Value>(raw) else {
-        return String::new(); // catch → ""
-    };
-
-    // 1
-    if let Some(id) = js_truthy_text(parsed.get("id")) {
-        return id;
-    }
-
-    // 2 + 3 — `if (parsed.response_json)` dulu (JS truthiness), baru parse.
-    if let Some(nested_raw) = js_truthy_text(parsed.get("response_json")) {
-        let Ok(nested) = serde_json::from_str::<Value>(&nested_raw) else {
-            return String::new(); // parse gagal → catch → "", bukan lanjut ke 4
-        };
-        if let Some(id) = js_truthy_text(nested.get("id")) {
-            return id;
-        }
-        if let Some(row) = js_truthy_text(nested.get("selectedRowId")) {
-            return row;
-        }
-    }
-
-    // 4
-    if let Some(row) = js_truthy_text(parsed.get("selectedRowId")) {
-        return row;
-    }
-    // 5
-    if let Some(row) = js_truthy_text(parsed.get("selected_row_id")) {
-        return row;
-    }
-    // 6
-    String::new()
+fn text_field<'a>(object: &'a Value, key: &str) -> Option<&'a str> {
+    object
+        .as_object()?
+        .get(key)?
+        .as_str()
+        .filter(|value| !value.is_empty())
 }
 
-/// Setara `if (value)` versi JS atas `serde_json::Value`, dikembalikan sebagai
-/// teks.
-///
-/// JS tidak cares tipe di sini — `parsed.id` yang berupa angka tetap
-/// dikembalikan sebagai body (dan nanti bikin `body.startsWith` crash).
-/// Versi ini: string dipakai apa adanya, angka/boolean_truthy jadi teks
-/// JSON-nya, array/object dianggap bukan-id (menghasilkan `""` alih-alih
-/// crash). Semua perbedaan itu soal "kalau tidak valid" — urutan presetnya
-/// tetap sama.
-///
-/// `ponytail:` kalau nanti terlihat payload native-flow dengan `id` numerik
-/// sungguhan, kembalikan `serde_json::to_string(&value)` di sini.
-fn js_truthy_text(value: Option<&Value>) -> Option<String> {
-    match value? {
-        Value::Null => None,
-        Value::Bool(b) => b.then(|| "true".to_string()),
-        Value::Number(n) => n.as_f64().filter(|f| *f != 0.0).map(|_| n.to_string()),
-        Value::String(s) => (!s.is_empty()).then(|| s.clone()),
-        // `[]` di JS truthy tapi bukan teks — tidak ada id yang bisa dikirim.
-        Value::Array(_) | Value::Object(_) => None,
+fn interactive_body(params: &MessageParams<'_>) -> String {
+    let raw = params.params_json.filter(|s| !s.is_empty()).unwrap_or("{}");
+    let Ok(parsed) = serde_json::from_str::<Value>(raw) else {
+        return String::new();
+    };
+
+    if let Some(id) = text_field(&parsed, "id") {
+        return id.to_string();
     }
+
+    if let Some(nested_raw) = text_field(&parsed, "response_json")
+        && let Ok(nested) = serde_json::from_str::<Value>(nested_raw)
+    {
+        if let Some(id) = text_field(&nested, "id") {
+            return id.to_string();
+        }
+        if let Some(row) = text_field(&nested, "selectedRowId") {
+            return row.to_string();
+        }
+    }
+
+    for key in ["selectedRowId", "selected_row_id"] {
+        if let Some(row) = text_field(&parsed, key) {
+            return row.to_string();
+        }
+    }
+    String::new()
 }
 
 #[cfg(test)]
@@ -520,8 +474,7 @@ mod tests {
     }
 
     #[test]
-    fn precedence_empty_top_id_is_falsy_so_next_rule_wins() {
-        // `if (parsed.id)` — string kosong itu falsy di JS.
+    fn empty_top_level_id_falls_through() {
         let json = r#"{"id":"","selectedRowId":"row"}"#;
         assert_eq!(
             get_message_body(MessageKind::InteractiveResponse, &interactive(json)),
@@ -530,7 +483,7 @@ mod tests {
     }
 
     #[test]
-    fn precedence_empty_nested_id_is_falsy_so_nested_row_wins() {
+    fn empty_nested_id_falls_through_to_nested_row() {
         let json = r#"{"response_json":"{\"id\":\"\",\"selectedRowId\":\"nrow\"}"}"#;
         assert_eq!(
             get_message_body(MessageKind::InteractiveResponse, &interactive(json)),
@@ -539,7 +492,7 @@ mod tests {
     }
 
     #[test]
-    fn precedence_empty_response_json_is_falsy_so_outer_row_wins() {
+    fn empty_response_json_falls_through_to_outer_row() {
         let json = r#"{"response_json":"","selectedRowId":"row"}"#;
         assert_eq!(
             get_message_body(MessageKind::InteractiveResponse, &interactive(json)),
@@ -548,7 +501,7 @@ mod tests {
     }
 
     #[test]
-    fn precedence_null_and_zero_values_are_falsy() {
+    fn null_zero_and_non_string_values_are_ignored() {
         assert_eq!(
             get_message_body(
                 MessageKind::InteractiveResponse,
@@ -570,6 +523,20 @@ mod tests {
             ),
             "row"
         );
+        assert_eq!(
+            get_message_body(
+                MessageKind::InteractiveResponse,
+                &interactive(r#"{"id":true,"selectedRowId":"row"}"#)
+            ),
+            "row"
+        );
+        assert_eq!(
+            get_message_body(
+                MessageKind::InteractiveResponse,
+                &interactive(r#"{"id":["x"],"selected_row_id":"snake"}"#)
+            ),
+            "snake"
+        );
     }
 
     // ---- interactive: parse-failure paths ------------------------------
@@ -586,13 +553,11 @@ mod tests {
     }
 
     #[test]
-    fn parse_failure_nested_returns_empty_without_falling_through() {
-        // Ini yang paling mudah salah: `catch` JS membungkus blok
-        // response_json, jadi `selectedRowId` di luar TIDAK dipakai.
+    fn parse_failure_nested_falls_back_to_outer_fields() {
         let json = r#"{"response_json":"{rusak","selectedRowId":"row","selected_row_id":"snake"}"#;
         assert_eq!(
             get_message_body(MessageKind::InteractiveResponse, &interactive(json)),
-            ""
+            "row"
         );
     }
 
@@ -633,39 +598,49 @@ mod tests {
         );
     }
 
-    // ---- js_truthy_text unit -------------------------------------------
+    // ---- text_field unit ------------------------------------------------
 
     #[test]
-    fn js_truthy_text_handles_every_json_type() {
-        assert_eq!(js_truthy_text(Some(&Value::Null)), None);
-        assert_eq!(js_truthy_text(Some(&Value::Bool(false))), None);
-        assert_eq!(
-            js_truthy_text(Some(&Value::Bool(true))).as_deref(),
-            Some("true")
-        );
-        assert_eq!(js_truthy_text(Some(&serde_json::json!(0))), None);
-        assert_eq!(
-            js_truthy_text(Some(&serde_json::json!(7))).as_deref(),
-            Some("7")
-        );
-        assert_eq!(js_truthy_text(Some(&Value::String(String::new()))), None);
-        assert_eq!(
-            js_truthy_text(Some(&Value::String("x".into()))).as_deref(),
-            Some("x")
-        );
-        assert_eq!(js_truthy_text(Some(&serde_json::json!([]))), None);
-        assert_eq!(js_truthy_text(Some(&serde_json::json!({}))), None);
-        assert_eq!(js_truthy_text(None), None);
+    fn text_field_accepts_only_non_empty_strings() {
+        let value = serde_json::json!({
+            "null": null,
+            "false": false,
+            "true": true,
+            "zero": 0,
+            "seven": 7,
+            "empty": "",
+            "text": "x",
+            "array": [],
+            "object": {}
+        });
+        assert_eq!(text_field(&value, "null"), None);
+        assert_eq!(text_field(&value, "false"), None);
+        assert_eq!(text_field(&value, "true"), None);
+        assert_eq!(text_field(&value, "zero"), None);
+        assert_eq!(text_field(&value, "seven"), None);
+        assert_eq!(text_field(&value, "empty"), None);
+        assert_eq!(text_field(&value, "text"), Some("x"));
+        assert_eq!(text_field(&value, "array"), None);
+        assert_eq!(text_field(&value, "object"), None);
+        assert_eq!(text_field(&value, "missing"), None);
+        assert_eq!(text_field(&Value::Null, "text"), None);
     }
 
     #[test]
-    fn numeric_id_is_stringified_instead_of_crashing() {
+    fn numeric_id_is_ignored_without_panicking() {
         assert_eq!(
             get_message_body(
                 MessageKind::InteractiveResponse,
                 &interactive(r#"{"id":42}"#)
             ),
-            "42"
+            ""
+        );
+        assert_eq!(
+            get_message_body(
+                MessageKind::InteractiveResponse,
+                &interactive(r#"{"id":42,"selectedRowId":"row"}"#)
+            ),
+            "row"
         );
     }
 }

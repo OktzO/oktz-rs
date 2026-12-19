@@ -14,8 +14,6 @@ const MIN_ROBBER_HP: i64 = 30;
 const EXP_GAIN: i64 = 300;
 const HEALTH_LOSS: i64 = 25;
 
-/// `m.mentionedJid?.[0] || m.quoted?.sender` — string kosong falsy, jadi
-/// lompat ke kutipan.
 fn target_of(ctx: &Ctx) -> Option<String> {
     ctx.mentioned
         .iter()
@@ -24,12 +22,6 @@ fn target_of(ctx: &Ctx) -> Option<String> {
         .cloned()
 }
 
-/// `maxSteal = Math.floor(koin * 0.3)`, `stolen = Math.floor(Math.random() * maxSteal) + 1000`.
-///
-/// `Math.random()` ada di `[0, 1)`, jadi bagian acaknya di `0..maxSteal`
-/// jumlah curian di `1000..= maxSteal + 999` — bukan sampai `maxSteal`.
-/// `maxSteal` bisa 0 (korban miskin) — `roll(0)` akan panic, jadi nol
-/// ditangani eksplisit seperti `Math.random() * 0` di versi awal.
 fn stolen_of(victim_koin: i64) -> i64 {
     let max_steal = victim_koin * 3 / 10;
     let hasil = if max_steal > 0 {
@@ -186,7 +178,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("rob").unwrap();
         assert_eq!(p.meta.name, "rob");
         assert_eq!(p.meta.alias, ["rampok", "mug"]);
@@ -217,7 +209,6 @@ mod tests {
         }
     }
 
-    /// `m.quoted?.sender` jadi target kalau tidak ada mention.
     #[test]
     fn a_quoted_message_can_supply_the_target() {
         let ctx = Ctx {
@@ -273,7 +264,6 @@ mod tests {
         assert!(r.mutations().is_empty());
     }
 
-    /// `(victim.koin || 0) < 1000` — tepat 1000 lolos, 999 ditolak.
     #[test]
     fn a_target_below_one_thousand_coins_is_refused() {
         for koin in [0, 1, 999] {
@@ -291,17 +281,17 @@ mod tests {
         assert_eq!(victim(Some(1_000)).data["koin"], serde_json::json!(1_000));
     }
 
-    /// `robber.rpg.health = robber.rpg.health || 100` — HP 0 jadi 100 lagi.
     #[test]
-    fn zero_health_is_read_back_as_one_hundred_before_the_gate() {
+    fn zero_health_is_refused_before_the_roll() {
         let r = run(
             serde_json::json!({ "koin": 50_000, "rpg": { "health": 0 } }),
             vec![TARGET.into()],
             Some(victim(Some(50_000))),
         );
-        // HP 0 berarti 100 → lolos gerbang, jadi bukan pesan "darah cuma *0 HP*".
-        assert!(!text_of(&r).contains("darah lu cuma"), "{}", text_of(&r));
-        assert!(!r.mutations().is_empty());
+        let t = text_of(&r);
+        assert!(t.starts_with("Woy bos, badan lu tinggal tulang"), "{t}");
+        assert!(t.contains("*0 HP*"), "{t}");
+        assert!(r.mutations().is_empty());
     }
 
     #[test]
@@ -325,7 +315,6 @@ mod tests {
         }
     }
 
-    /// `Math.floor(Math.random() * Math.floor(koin * 0.3)) + 1000` — curian
     /// `1000..= floor(koin * 0.3) + 999`, jadi bisa sedikit di atas 30% dompet.
     #[test]
     fn a_successful_rob_moves_between_1000_and_thirty_percent_of_the_purse() {
@@ -370,8 +359,6 @@ mod tests {
         assert!(seen > 0, "cabang berhasil harus muncul");
     }
 
-    /// `m.reply(txt, { mentions: [target] })` — mention-nya JID penuh target,
-    /// dan sender TIDAK ikut (versi awal override `mentionedJid`).
     #[test]
     fn the_success_reply_names_the_target_number_and_mentions_only_them() {
         let mut checked = false;
@@ -395,8 +382,6 @@ mod tests {
         assert!(checked, "cabang berhasil harus muncul");
     }
 
-    /// `Math.floor(Math.random() * 10000) + 5000` lalu `Math.min(fine, koin)`
-    /// dan `Math.max(0, koin - fine)`.
     #[test]
     fn a_caught_rob_fines_five_to_fifteen_thousand_capped_by_the_purse() {
         for purse in [0, 3_000, 20_000] {

@@ -1,8 +1,7 @@
 //! Gambar panggilan palsu WhatsApp (Android/iOS).
 //!
-//! `Keterbatasan:` `m.react('🕕')` lalu reaksi `📞`/`☢` — `Reply` hanya menyimpan satu
-//! reaksi, jadi yang dipegang adalah yang terakhir. versi awal gagal API tetap kirim
-//! `m.quoted.download()` sebagai gambar; ini balas error template.
+//! Kegagalan API dibalas template error dengan reaksi `❌`; pemanggilan sukses
+//! memakai reaksi `📞`.
 
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 use oktz_scraper::common::encode_uri_component;
@@ -78,8 +77,7 @@ pub fn fakecall(ctx: Ctx) -> Reply {
         );
     }
 
-    // `pp` wajib di API baru; versi awal memakai buffer yang diunggah, jadi foto
-    // profil pengirim jadi sumbernya, catbox cadangan.
+    // Foto profil pengirim menjadi sumber avatar; URL cadangan dipakai bila kosong.
     let pp = ctx
         .sock()
         .foto_profil(&ctx.sender, "image")
@@ -99,7 +97,7 @@ pub fn fakecall(ctx: Ctx) -> Reply {
     };
     let data = res.body.bytes().to_vec();
     if data.starts_with(b"{") {
-        // API balas JSON error (bukan gambar): `catch` versi awal.
+        // Respons JSON adalah error, bukan gambar.
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("❌");
     }
 

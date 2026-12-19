@@ -120,8 +120,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js() {
-        // Template versi awal — penanda bold harus ditutup.
+    fn output_matches_expected() {
         for _ in 0..500 {
             let (text, mentions) = split(&run(ctx_with(Some(OTHER))));
             let percent = percent_of(&text);
@@ -136,7 +135,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js_untuk_diri_sendiri() {
+    fn self_output_matches_expected() {
         for _ in 0..500 {
             let (text, mentions) = split(&run(ctx_with(None)));
             let percent = percent_of(&text);
@@ -157,7 +156,7 @@ mod tests {
             let percent = percent_of(&text);
             assert!(
                 (5..=84).contains(&percent),
-                "persen di luar rentang JS: {percent}"
+                "persen di luar rentang 0..=100: {percent}"
             );
             let hits: Vec<usize> = TIERS
                 .iter()

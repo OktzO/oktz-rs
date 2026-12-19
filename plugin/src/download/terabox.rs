@@ -16,8 +16,7 @@ pub(crate) fn help(prefix: &str) -> String {
     )
 }
 
-/// `result.status` falsy; `result.error` ikut tercetak
-/// `undefined` kalau field-nya tidak ada.
+/// Pesan gagal dengan alasan dari backend.
 pub(crate) fn gagal_pakai(error: &str) -> String {
     crate::common::i18n_tr_fill(
         "plugins.terabox.kd8f754a4a4",
@@ -25,14 +24,10 @@ pub(crate) fn gagal_pakai(error: &str) -> String {
     )
 }
 
-/// Cabang `catch`.
+/// Pesan kegagalan.
 pub(crate) const GAGAL: &str = "❌ Gagal mengambil data TeraBox, coba lagi nanti";
 
-/// Bentuk objek yang `TeraBoxDL` kembalikan.
-///
-/// Scraper menyalin kunci apa adanya, jadi field yang tidak ada di item
-/// Respons berarti `undefined` di versi awal — karena itu semuanya `Option`,
-/// pemformatnya memakai `"undefined"`, bukan string kosong.
+/// Hasil scraper TeraBox; field opsional mengikuti ada/tidaknya kunci respons.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct HasilTerabox {
     pub status: bool,
@@ -46,7 +41,7 @@ pub(crate) struct HasilTerabox {
     pub extension: Option<String>,
 }
 
-/// Baca hasil scraper. Kunci yang tidak ada di JSON berarti `undefined` di versi awal.
+/// Baca hasil scraper menjadi struct.
 fn hasil_dari(data: &Value) -> HasilTerabox {
     let teks = |k: &str| data.get(k).and_then(Value::as_str).map(str::to_string);
     HasilTerabox {
@@ -83,20 +78,15 @@ pub(crate) fn caption(hasil: &HasilTerabox) -> String {
     )
 }
 
-/// `result.stream_url && result.stream_url.endsWith(".m3u8")`.
-///
-/// `endsWith` tidak membedakan huruf besar/kecil: `MOV.M3U8` **tidak** ikut,
-/// karena `"MOV.M3U8".endsWith(".m3u8")` bernilai `false` di versi awal.
+/// URL stream berakhiran `.m3u8` (tidak peka huruf besar/kecil).
 pub(crate) fn stream_hls(hasil: &HasilTerabox) -> bool {
     hasil
         .stream_url
         .as_deref()
-        .is_some_and(|u| !u.is_empty() && u.ends_with(".m3u8"))
+        .is_some_and(|u| !u.is_empty() && u.to_ascii_lowercase().ends_with(".m3u8"))
 }
 
-/// Nama berkas video hasil ffmpeg. `result.file_name`
-/// `undefined` diteruskan sebagai string kosong supaya `|| "video"` tetap
-/// berlaku, persis seperti di versi awal.
+/// Nama berkas video hasil ffmpeg; nama kosong memakai `"video"`.
 pub(crate) fn nama_berkas_video(file_name: &str) -> String {
     let dasar = if file_name.is_empty() {
         "video"
@@ -106,8 +96,7 @@ pub(crate) fn nama_berkas_video(file_name: &str) -> String {
     format!("{}.mp4", scrub_nama_berkas(dasar))
 }
 
-/// Nama berkas unduhan biasa; `|| ".mp4"` hanya dipakai
-/// kalau `result.extension` kosong atau `null`.
+/// Nama berkas unduhan biasa; ekstensi kosong/null memakai `.mp4`.
 pub(crate) fn nama_berkas_unduhan(file_name: &str, extension: Option<&str>) -> String {
     let dasar = if file_name.is_empty() {
         "file"
@@ -146,12 +135,12 @@ pub fn terabox(ctx: Ctx) -> Reply {
     let hasil = match oktz_scraper::terabox::tera_box_dl(ctx.http.as_ref(), text) {
         Ok(data) => hasil_dari(&data),
         // Scraper tidak pernah melempar; cabang ini hanya jaga-jaga kalau suatu saat
-        // badannya keluar dari `try` seperti di versi awal.
+        // Body respons diproses di luar penanganan error.
         Err(_) => return Reply::text(GAGAL).with_reaction("☢"),
     };
 
     if !hasil.status {
-        // `result.error` boleh `undefined`.
+        // `result.error` boleh tidak ada.
         let teks = hasil.error.as_deref().unwrap_or("-");
         return Reply::text(gagal_pakai(teks)).with_reaction("☢");
     }
@@ -172,7 +161,7 @@ pub fn terabox(ctx: Ctx) -> Reply {
     }
 
     if let Some(url) = hasil.download_url.as_deref() {
-        // Dokumen biasa; versi awal menarik isinya ke memori
+        // Dokumen biasa; isi ditarik ke memori
         // dulu, di sini URL-nya yang ditulis.
         return Reply::document(
             MediaSource::url(url).with_mimetype("application/zip"),
@@ -301,7 +290,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = find("terabox").unwrap();
         assert_eq!(p.meta.name, "terabox");
         assert_eq!(p.meta.alias, ["tb", "tera", "teraboxdl", "tbdl"]);
@@ -342,8 +331,6 @@ mod tests {
 
     #[test]
     fn the_scraper_never_throws_so_a_failed_lookup_reports_the_backend_message() {
-        // `TeraBoxDL` menelan error di dalam `try`, jadi yang sampai ke plugin
-        // selalu `{status:false, error}` — bukan lemparan.
         let r = run(
             "https://terabox.com/s/xxx",
             "<html><body>t tanpa token</body></html>",
@@ -360,21 +347,19 @@ mod tests {
             "❌ *TeraBox Gagal*\n\n> Tidak ada data ditemukan"
         );
         assert_eq!(gagal_pakai("-"), "❌ *TeraBox Gagal*\n\n> -");
-        // `TeraBoxDL` bisa mengembalikan `status:false` tanpa `error` kalau
-        // pemformatan JSON-nya gagal; cetaknya tetap `undefined`.
+        // Respons gagal tanpa `error` tetap ditangani sebagai string kosong.
         let kosong = hasil_dari(&serde_json::json!({}));
         assert!(!kosong.status);
         assert_eq!(kosong.error.as_deref().unwrap_or("-"), "-");
     }
 
     #[test]
-    fn the_caption_uses_the_three_js_labels() {
+    fn the_caption_uses_three_labels() {
         assert_eq!(
             caption(&hasil_lengkap()),
             "📦 *TeraBox*\n\n> 📌 Video HD.mp4\n> 📏 Size: 120 MB\n> ⏱️ Durasi: 00:45"
         );
-        // Field hilang tetap menyisakan barisnya, dan nilainya tercetak
-        // `undefined` seperti di versi awal — bukan string kosong.
+        // Field hilang tetap menyisakan baris dengan nilai `-`.
         let kosong = HasilTerabox::default();
         assert_eq!(
             caption(&kosong),
@@ -383,11 +368,11 @@ mod tests {
     }
 
     #[test]
-    fn only_a_lowercase_m3u8_suffix_counts_as_hls() {
+    fn m3u8_suffix_detection_is_case_insensitive() {
         assert!(stream_hls(&hasil_lengkap()));
         let mut lain = hasil_lengkap();
         lain.stream_url = Some("https://cdn/s.M3U8".into());
-        assert!(!stream_hls(&lain), "endsWith di JS tidak case-insensitive");
+        assert!(stream_hls(&lain));
         lain.stream_url = Some("https://cdn/s.mp4".into());
         assert!(!stream_hls(&lain));
         lain.stream_url = None;
@@ -399,7 +384,7 @@ mod tests {
     #[test]
     fn the_two_file_names_scrub_reserved_characters() {
         assert_eq!(nama_berkas_video(""), "video.mp4");
-        // `@` bukan anggota kelas karakter versi awal `[<>:"/\\|?*]`, jadi ikut tinggal.
+        // `@` bukan karakter yang dibuang.
         assert_eq!(nama_berkas_video("x<>:@\"|?*y"), "x@y.mp4");
         assert_eq!(nama_berkas_video("a/b"), "ab.mp4");
     }

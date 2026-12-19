@@ -1,28 +1,10 @@
-//! Menampilkan ukuran session_keys per
+//! Menampilkan status penyimpanan sesi.
 //!
-//! `Keterbatasan:` `sessionKeyStats()` membaca tabel `session_keys` Turso — tabel auth
-//! state Baileys. `Ctx` hanya membawa `sessions` (peta in-memory untuk state antarm
-//! plugin), bukan auth state, dan tidak ada API Turso di `oktz-plugin-api`. Jadi cabang
-//! "ada key" tidak punya padanan dan yang bisa ditampilkan adalah cabang "tidak ada key".
+//! `Ctx` tidak membawa koneksi Turso atau metadata snapshot `session_state`,
+//! jadi cabang yang bisa ditampilkan adalah status belum ada sesi tersimpan.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
-/// `fmtSize(bytes)`.
-#[allow(dead_code)] // padanan JS `fmtSize`; dipakai dari test saja
-pub(crate) fn fmt_size(bytes: u64) -> String {
-    if bytes == 0 {
-        return "0 B".to_string();
-    }
-    if bytes < 1024 {
-        return format!("{bytes} B");
-    }
-    if bytes < 1024 * 1024 {
-        return format!("{:.1} KB", bytes as f64 / 1024.0);
-    }
-    format!("{:.2} MB", bytes as f64 / 1024.0 / 1024.0)
-}
-
-/// Teks "tidak ada key".
 fn tanpa_key() -> String {
     crate::common::i18n_tr("plugins.sessionstats.k9ff7c569f5")
 }
@@ -31,7 +13,7 @@ fn tanpa_key() -> String {
     name = "sessionstats",
     alias = ["sessionstat", "statkeys"],
     category = "owner",
-    description = "Menampilkan ukuran session_keys per kategori",
+    description = "Menampilkan status penyimpanan sesi",
     usage = ".sessionstats",
     example = ".sessionstats",
     cooldown = 30,
@@ -53,15 +35,12 @@ mod tests {
     use oktz_plugin_api::find;
 
     #[test]
-    fn terdaftar_dengan_meta_js() {
+    fn terdaftar_dengan_meta() {
         let p = find("sessionstats").unwrap();
         assert_eq!(p.meta.name, "sessionstats");
         assert_eq!(p.meta.alias, ["sessionstat", "statkeys"]);
         assert_eq!(p.meta.category, "owner");
-        assert_eq!(
-            p.meta.description,
-            "Menampilkan ukuran session_keys per kategori"
-        );
+        assert_eq!(p.meta.description, "Menampilkan status penyimpanan sesi");
         assert_eq!(p.meta.usage, ".sessionstats");
         assert_eq!(p.meta.example, ".sessionstats");
         assert_eq!(p.meta.cooldown, 30);
@@ -82,7 +61,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js() {
+    fn output_status_tanpa_sesi() {
         let r = sessionstats(Ctx {
             command: "sessionstats".into(),
             ..Ctx::default()
@@ -97,15 +76,5 @@ mod tests {
             Reply::Reaction { emoji, .. } => assert_eq!(emoji, "📊"),
             other => panic!("harus Reaction, dapat {other:?}"),
         }
-    }
-
-    #[test]
-    fn fmt_size_sama_dengan_js() {
-        assert_eq!(fmt_size(0), "0 B");
-        assert_eq!(fmt_size(512), "512 B");
-        assert_eq!(fmt_size(1024), "1.0 KB");
-        assert_eq!(fmt_size(1536), "1.5 KB");
-        assert_eq!(fmt_size(1024 * 1024), "1.00 MB");
-        assert_eq!(fmt_size(1024 * 1024 * 3), "3.00 MB");
     }
 }

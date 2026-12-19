@@ -1,6 +1,5 @@
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
-// `Keterbatasan:` `config.bot.name` / `config.owner.name` di-hardcode
 // karena `Ctx` tidak membawa config. Ganti dengan config runtime
 // kalau router someday menyediakannya.
 pub(crate) const BOT_NAME: &str = "Oktz Bot";

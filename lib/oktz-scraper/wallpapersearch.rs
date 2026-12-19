@@ -1,29 +1,4 @@
-//! `src/scraper/wallpapersearch.js` — ambil `<li itemprop="associatedMedia">`
-//! dari halaman pencarian wallpaperflare.com.
-//!
-//! Cheerio tidak ada di crate ini, jadi selector yang dipakai file ini
-//! dijawab dengan pengindeks HTML kecil di bawah (`elemen_mulai` +
-//! `atribut` + `teks_elemen`), disalin dari `reddit.rs` supaya gayanya sama.
-//! Batasnya jujur: tag yang punya `>` di dalam nilai atribut tidak diparse
-//! persis seperti parse5, dan penutup tag yang hilang tidak ditebak
-//! (cheerio/htmlparser2 menutupnya otomatis).
-//!
-//! Semantik yang disalin dari JS:
-//! - `$(el).text()` pada himpunan kosong menghasilkan `""`, jadi `title`,
-//!   `resolution`, dan `license`-miripnya selalu string (bisa kosong), bukan
-//!   `undefined`.
-//! - `if (image && page)` — `data-src`/`href` kosong dipakai sebagai falsy,
-//!   item lalu dibuang seluruhnya (tidak ada kunci dengan nilai kosong).
-//! - Href relatif dikembalikan setelah digabung dengan host tetap,
-//!   `https://www.wallpaperflare.com${page}`.
-//! - `!results.length` → `{ success: false, message }` dengan teks persis;
-//!   `catch` → `{ success: false, error: error.message }`.
-//!
-//! Beda yang diketahui:
-//! - `axios` melempar untuk di luar 2xx; agar `error.message` tetap sama
-//!   dengan axios, permintaan memakai `.terima_semua_status()` dan status
-//!   diperiksa sendiri (`Request failed with status code NNN`).
-//! - `err.message` untuk kegagalan jaringan milik mesin Rust (`HttpError`).
+//! Ambil item wallpaper dari halaman pencarian wallpaperflare.com.
 
 use std::sync::LazyLock;
 
@@ -34,7 +9,7 @@ use crate::common::{decode_entitas, encode_uri_component};
 
 const HOST: &str = "https://www.wallpaperflare.com";
 
-/// `wallpaperScraper(query)` (`wallpapersearch.js:3-56`).
+/// Cari wallpaper dan kembalikan daftar hasil atau objek error.
 pub fn wallpaper_scraper(http: &dyn HttpGet, query: &str) -> Result<Value, HttpError> {
     let url = format!("{HOST}/search?wallpaper={}", encode_uri_component(query));
     let res = http.call(
@@ -63,7 +38,7 @@ pub fn wallpaper_scraper(http: &dyn HttpGet, query: &str) -> Result<Value, HttpE
             nama.eq_ignore_ascii_case("figcaption")
                 && atribut(isi, "itemprop").as_deref() == Some("caption description")
         })
-        .map(|e| trim_js(&teks_elemen(&html, &e)).to_string())
+        .map(|e| teks_elemen(&html, &e).trim().to_string())
         .unwrap_or_default();
 
         let image = elemen_mulai(&html, el.isi_awal, el.akhir, &|nama, _| {
@@ -79,7 +54,7 @@ pub fn wallpaper_scraper(http: &dyn HttpGet, query: &str) -> Result<Value, HttpE
         let resolution = elemen_mulai(&html, el.isi_awal, el.akhir, &|_, isi| {
             punya_kelas(isi, "res")
         })
-        .map(|e| trim_js(&teks_elemen(&html, &e)).to_string())
+        .map(|e| teks_elemen(&html, &e).trim().to_string())
         .unwrap_or_default();
 
         if let (Some(image), Some(page)) = (image, page)
@@ -93,8 +68,7 @@ pub fn wallpaper_scraper(http: &dyn HttpGet, query: &str) -> Result<Value, HttpE
             o.insert("page".to_string(), Value::String(format!("{HOST}{page}")));
             results.push(Value::Object(o));
         }
-        // Maju satu karakter supaya `li` di dalam `li` juga ikut, seperti
-        // cheerio yang mencocokkan semua elemen yang cocok.
+        // Maju satu karakter agar `li` bersarang juga ikut dipindai.
         pos = el.awal + 1;
     }
 
@@ -111,7 +85,7 @@ pub fn wallpaper_scraper(http: &dyn HttpGet, query: &str) -> Result<Value, HttpE
     }))
 }
 
-// ── bedah HTML kecil (pengganti cheerio; lihat reddit.rs) ───────────────────
+// ── pengurai HTML kecil ──────────────────────────────────────────────────────
 
 struct Elemen {
     /// Indeks `<` pembuka.
@@ -132,8 +106,8 @@ const TAG_KOSONG: [&str; 14] = [
 
 /// Tag berikutnya mulai `dari`: `(awal, isi_awal, nama_tag, isi_tag)`.
 ///
-/// `nama_tag` untuk tag penutup tetap nama tagnya (`</h1>` → `h1`). Komentar
-/// dan doctype punya `nama` kosong.
+/// Nama tag penutup tetap nama tagnya (`</h1>` → `h1`). Komentar dan doctype
+/// punya `nama` kosong.
 fn tag_berikut(html: &str, dari: usize) -> Option<(usize, usize, String, String)> {
     if dari >= html.len() {
         return None;
@@ -159,7 +133,6 @@ fn akhir_elemen(html: &str, awal: usize, nama: &str) -> usize {
         if n.eq_ignore_ascii_case(nama) {
             if isi.starts_with('/') {
                 if depth <= 1 {
-                    // `pos` = indeks `<` penutup yang berpasangan.
                     return pos;
                 }
                 depth -= 1;
@@ -172,7 +145,7 @@ fn akhir_elemen(html: &str, awal: usize, nama: &str) -> usize {
     html.len()
 }
 
-/// Nilai atribut dari teks tag, entitas HTML didekode seperti cheerio.
+/// Nilai atribut dari teks tag; entitas HTML didekode.
 fn atribut(tag: &str, nama: &str) -> Option<String> {
     static CACHE: LazyLock<std::sync::Mutex<std::collections::HashMap<String, regex::Regex>>> =
         LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
@@ -199,8 +172,7 @@ fn punya_kelas(tag: &str, kelas: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// Elemen pertama di `[dari, sampai)` yang cocok — padanan
-/// `$(...).first()` untuk pemakaian di file ini.
+/// Elemen pertama di `[dari, sampai)` yang cocok.
 fn elemen_mulai(
     html: &str,
     dari: usize,
@@ -232,7 +204,7 @@ fn elemen_mulai(
     None
 }
 
-/// `$(el).text()` — buang tag, dekode entitas.
+/// Buang tag dan dekode entitas dari isi elemen.
 fn teks_elemen(html: &str, e: &Elemen) -> String {
     let dalam = html.get(e.isi_awal..e.akhir).unwrap_or("");
     decode_entitas(&buang_tag(dalam))
@@ -250,25 +222,6 @@ fn buang_tag(s: &str) -> String {
         }
     }
     out
-}
-
-/// `String#trim` JS (termasuk NBSP dan spasi Unicode lain).
-fn spasi_js(c: char) -> bool {
-    matches!(
-        c,
-        '\t' | '\n' | '\u{0B}' | '\u{0C}' | '\r' | ' ' | '\u{00A0}' | '\u{1680}' | '\u{2000}'
-            ..='\u{200A}'
-                | '\u{2028}'
-                | '\u{2029}'
-                | '\u{202F}'
-                | '\u{205F}'
-                | '\u{3000}'
-                | '\u{FEFF}'
-    )
-}
-
-fn trim_js(s: &str) -> &str {
-    s.trim_matches(spasi_js)
 }
 
 /// Bantu test: balas `HttpResponse` tetap tanpa jaringan.
@@ -289,8 +242,7 @@ mod tests {
     use super::*;
     use std::sync::Mutex;
 
-    /// Stub `HttpGet` tanpa jaringan: mencatat permintaan, membalas status +
-    /// body tetap.
+    /// Stub HTTP yang mencatat permintaan dan membalas status/body tetap.
     #[derive(Debug)]
     struct StubHttp {
         permintaan: Mutex<Vec<HttpCall>>,
@@ -381,7 +333,6 @@ mod tests {
             ["title", "resolution", "image", "page"]
         );
 
-        // Query di-encode dengan `encodeURIComponent` (spasi `%20`).
         let p = http.permintaan.lock().unwrap();
         assert_eq!(p.len(), 1);
         assert_eq!(
@@ -423,7 +374,7 @@ mod tests {
     }
 
     #[test]
-    fn status_bukan_2xx_mengikuti_pesan_axios() {
+    fn status_bukan_2xx_mengembalikan_error() {
         let http = StubHttp::baru(503, "");
         let hasil = wallpaper_scraper(&http, "x").unwrap();
         assert_eq!(hasil["success"], false);
@@ -433,8 +384,7 @@ mod tests {
 
     #[test]
     fn elemen_tanpa_isi_tidak_menelan_isi_sesudahnya() {
-        // `<br>` dan `<img>` tidak punya penutup; teks setelahnya harus tetap
-        // terbaca oleh `$(el).text()`.
+        // `<br>` dan `<img>` tidak punya penutup; teks setelahnya tetap terbaca.
         let dok = "<div class=\"res\">abc<br>def</div><p>luar</p>";
         let el = elemen_mulai(dok, 0, dok.len(), &|_, isi| punya_kelas(isi, "res")).unwrap();
         assert_eq!(teks_elemen(dok, &el), "abcdef");

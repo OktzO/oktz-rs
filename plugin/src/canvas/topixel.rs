@@ -1,98 +1,22 @@
-//! Pixel art maker (sharp block-average).
+//! Pixel art maker.
 //!
-//! `Keterbatasan:` inti plugin versi awal adalah loop piksel mentah sharp
-//! (`image.raw().toBuffer()` + rata-rata blok per `block` piksel,). `Gambar`
-//! (`oktz_plugin_api::gambar`) tidak membuka akses piksel mentah dan crate `image` bukan
-//! dependensi langsung `oktz-plugins` (`Cargo.toml` di luar jangkauan port ini), jadi
-//! render 1:1 mustahil. Yang diport: seluruh cabang validasi + `getBlock` persis versi
-//! awal; langkah pixelate jatuh ke cabang `catch` versi awal.
-//!
-//! `Keterbatasan:` reaksi `🕕` hilang — `Reply` hanya membawa satu reaksi; yang dipegang
-//! reaksi catch (`☢`).
+//! Render piksel belum tersedia karena `oktz_plugin_api::gambar` tidak membuka
+//! akses piksel mentah. Validasi input dan pemilihan blok tetap dijalankan;
+//! langkah pixelate berakhir di pesan error standar.
 
 use oktz_plugin_api::{Ctx, IncomingKind, Reply, plugin};
 
-/// `Math.min(Math.max(Number(level) || 12, 1), 40)`,
-/// lalu `41 - value`.
-///
-/// `Number(level)` ditiru: `f64` yang terparse; `NaN`/negatif-nol seperti versi awal.
-/// `|| 12` versi awal memicu untuk `NaN`, `0`, `-0` (falsy).
-pub(crate) fn get_block(level: &str) -> u32 {
-    let nilai: f64 = parse_number(level).unwrap_or(f64::NAN);
-    let nilai = if nilai == 0.0 || nilai.is_nan() {
-        12.0
-    } else {
-        nilai
-    };
-    let nilai = nilai.clamp(1.0, 40.0);
-    (41.0 - nilai) as u32
-}
+const LEVEL_DEFAULT: f64 = 12.0;
 
-/// `Number(str)` untuk bentuk yang relevan dari argumen CLI: desimal,
-/// tanda, spasi, `Infinity`. Selain itu `NaN`.
-pub(crate) fn parse_number(s: &str) -> Option<f64> {
-    let t = s.trim();
-    if t.is_empty() {
-        // Number("") === 0, tapi `0 || 12` → 12; kembalikan Some(0) agar
-        // get_block meniru rantai `||`.
-        return Some(0.0);
-    }
-    let t = t.strip_prefix('+').unwrap_or(t);
-    let (negatif, t) = match t.strip_prefix('-') {
-        Some(sisa) => (true, sisa),
-        None => (false, t),
+/// Hitung ukuran blok dari level 1..40; level kosong/tidak valid/0 memakai 12.
+pub(crate) fn get_block(level: &str) -> u32 {
+    let parsed = level.trim().parse::<f64>().unwrap_or(LEVEL_DEFAULT);
+    let level = if parsed.is_nan() || parsed == 0.0 {
+        LEVEL_DEFAULT
+    } else {
+        parsed
     };
-    let infinity = matches!(t.to_ascii_lowercase().as_str(), "infinity" | "inf");
-    if infinity {
-        return Some(if negatif {
-            f64::NEG_INFINITY
-        } else {
-            f64::INFINITY
-        });
-    }
-    if t.is_empty() {
-        return None;
-    }
-    // Bagian numerik: digit + paling banyak satu titik + eksponen.
-    let (mantissa, eksponen) = match t.split_once(['e', 'E']) {
-        Some((m, e)) => (m, Some(e)),
-        None => (t, None),
-    };
-    let (bulat, pecahan) = match mantissa.split_once('.') {
-        Some((b, p)) => (b, Some(p)),
-        None => (mantissa, None),
-    };
-    if bulat.is_empty() && pecahan.is_none_or(str::is_empty) {
-        return None;
-    }
-    let digit_ok = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
-    if !digit_ok(bulat) || !pecahan.is_none_or(digit_ok) {
-        return None;
-    }
-    let exp: Option<i32> = match eksponen {
-        Some(e) => {
-            let (neg_e, e) = match e.strip_prefix(['+', '-']) {
-                Some(sisa) => (e.starts_with('-'), sisa),
-                None => (false, e),
-            };
-            if !digit_ok(e) {
-                return None;
-            }
-            Some(if neg_e {
-                -(e.parse::<i32>().ok()?)
-            } else {
-                e.parse::<i32>().ok()?
-            })
-        }
-        None => None,
-    };
-    let mut nilai: f64 = format!("{}.{}", bulat, pecahan.unwrap_or(""))
-        .parse()
-        .ok()?;
-    if let Some(exp) = exp {
-        nilai *= 10f64.powi(exp);
-    }
-    Some(if negatif { -nilai } else { nilai })
+    (41.0 - level.clamp(1.0, 40.0)).round() as u32
 }
 
 /// Kartu untuk pesan pemicu bukan gambar.
@@ -103,8 +27,7 @@ pub(crate) fn help(prefix: &str) -> String {
     )
 }
 
-/// Media: quoted HARUS gambar (`⚠️`), pemicu HARUS
-/// gambar (`help`), unduhan/keberadaan kosong →.
+/// Sumber gambar: kutipan harus gambar, pemicu harus gambar, atau gagal baca.
 pub(crate) enum Media {
     Bytes(Vec<u8>),
     BukanQuotedGambar,
@@ -161,7 +84,7 @@ pub fn topixel(ctx: Ctx) -> Reply {
     };
     let _ = buffer;
 
-    // Pixelate tidak tersedia — cabang catch versi awal.
+    // Render pixel art belum tersedia.
     Reply::text(crate::common::error_template(&ctx)).with_reaction("☢")
 }
 
@@ -224,7 +147,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_dan_alias_sesuai_js() {
+    fn plugin_metadata_and_aliases() {
         let p = oktz_plugin_api::find("topixel").unwrap();
         assert_eq!(p.meta.name, "topixel");
         assert_eq!(p.meta.alias, ["pixelate", "pixelart"]);
@@ -243,38 +166,28 @@ mod tests {
     }
 
     #[test]
-    fn get_block_meniru_rantai_number_clamp_js() {
-        // `Number("30")` → 30 → block 41-30 = 11.
+    fn get_block_clamps_levels_and_uses_default_when_invalid() {
         assert_eq!(get_block("30"), 11);
-        // Default handler: `m.args[0] || "12"` → block 41-12 = 29.
         assert_eq!(get_block("12"), 29);
-        // `Number("abc")` NaN → `|| 12` → 29.
-        assert_eq!(get_block("abc"), 29);
-        // `Number("0")` 0 falsy → `|| 12` → 29.
-        assert_eq!(get_block("0"), 29);
-        // Clamp bawah: level 1 → block 40.
         assert_eq!(get_block("1"), 40);
-        // Clamp atas: level 100 → 40 → block 1.
         assert_eq!(get_block("100"), 1);
-        // Negatif → clamp 1 → block 40.
         assert_eq!(get_block("-5"), 40);
-        // Desimal versi awal: Number("2.9") = 2.9 → clamp → block 41-2.9 = 38.1 →
-        // versi awal mengembalikan pecahan; Rust memotong ke 38.
         assert_eq!(get_block("2.9"), 38);
     }
 
     #[test]
-    fn parse_number_meniru_number_js() {
-        assert_eq!(parse_number("12"), Some(12.0));
-        assert_eq!(parse_number(" 30 "), Some(30.0));
-        assert_eq!(parse_number("+7"), Some(7.0));
-        assert_eq!(parse_number("-5"), Some(-5.0));
-        assert_eq!(parse_number("2.5"), Some(2.5));
-        assert_eq!(parse_number("1e2"), Some(100.0));
-        assert_eq!(parse_number("abc"), None);
-        assert_eq!(parse_number("12a"), None);
-        assert_eq!(parse_number(""), Some(0.0));
-        assert_eq!(parse_number("Infinity"), Some(f64::INFINITY));
+    fn get_block_defaults_for_missing_invalid_or_zero_levels() {
+        for level in ["", "  ", "abc", "12a", "0", "0.0", "NaN"] {
+            assert_eq!(get_block(level), 29, "level {level:?}");
+        }
+    }
+
+    #[test]
+    fn get_block_accepts_decimals_exponents_and_whitespace() {
+        assert_eq!(get_block(" 30 "), 11);
+        assert_eq!(get_block("+7"), 34);
+        assert_eq!(get_block("2.5"), 39);
+        assert_eq!(get_block("1e1"), 31);
     }
 
     #[test]

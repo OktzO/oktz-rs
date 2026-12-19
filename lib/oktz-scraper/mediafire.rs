@@ -1,13 +1,10 @@
-//! `src/scraper/mediafire.js` — GET halaman MediaFire, ambil meta + tautan
-//! unduh.
+//! Ambil metadata dan tautan unduh dari halaman MediaFire.
 //!
-//! Cheerio tidak ada di Rust: ekstraksi memakai pemindai tag regex sederhana
-//! (bukan parser HTML penuh) + `decode_entitas`. Struktur yang dibaca sama
-//! (`meta[property]`, `<title>`, `#downloadButton`, `a[aria-label]`) dan
-//! jatuhan `||` tiap field disalin apa adanya.
-//!
-//! Yang disalin persis: regex ukuran `\(([^)]+)\)`, pemetaan ekstensi → MIME
-//! (`getMimeTypeFromUrl`), dan throw "MediaFire download link not found".
+//! Ekstraksi memakai pemindai tag regex sederhana + `decode_entitas`. Data
+//! yang dibaca: `meta[property]`, `<title>`, `#downloadButton`, dan
+//! `a[aria-label="Download file"]` sebagai fallback. Regex ukuran
+//! `\(([^)]+)\)` mengambil teks dalam tanda kurung terakhir di tombol unduh.
+//! Tanpa tautan unduhan → `Err("MediaFire download link not found")`.
 
 use oktz_plugin_api::{HttpCall, HttpError, HttpGet};
 use regex::Regex;
@@ -15,7 +12,7 @@ use serde_json::{Value, json};
 
 use crate::common::decode_entitas;
 
-/// `mediafire(url)` (`mediafire.js:41-84`).
+/// Ambil metadata dan tautan unduh dari URL MediaFire.
 pub fn mediafire(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     let res = http.call(
         &HttpCall::get(url)
@@ -93,7 +90,7 @@ pub fn mediafire(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     }))
 }
 
-/// `$('meta[property="…"]').attr("content")`.
+/// Ambil atribut `content` dari tag `<meta property="...">`.
 fn meta_konten(els: &[Elemen], properti: &str) -> Option<String> {
     els.iter()
         .find(|e| {
@@ -102,7 +99,7 @@ fn meta_konten(els: &[Elemen], properti: &str) -> Option<String> {
         .and_then(|e| e.attr("content"))
 }
 
-/// `getMimeTypeFromUrl(url)` (`mediafire.js:30-39`).
+/// MIME berdasarkan ekstensi nama berkas pada URL.
 fn mime_dari_url(url: &str) -> &'static str {
     if url.is_empty() {
         return "application/octet-stream";
@@ -167,7 +164,7 @@ impl Elemen<'_> {
         &self.dokumen[self.isi_mulai..self.akhir]
     }
 
-    /// `$(...).attr("nama")` — nilai atribut (entitas HTML didekode).
+    /// Nilai atribut `nama` (entitas HTML didekode).
     fn attr(&self, nama: &str) -> Option<String> {
         attr(self.tag, nama)
     }
@@ -236,7 +233,7 @@ fn attr(tag: &str, nama: &str) -> Option<String> {
     Some(decode_entitas(nilai))
 }
 
-/// `$(...).text()` — tag dibuang, entitas HTML didekode.
+/// Teks elemen: tag dibuang, entitas HTML didekode.
 fn teks(isi: &str) -> String {
     static RE: std::sync::LazyLock<Regex> =
         std::sync::LazyLock::new(|| Regex::new(r"(?is)<[^>]*>").unwrap());
@@ -377,14 +374,14 @@ mod tests {
     }
 
     #[test]
-    fn tanpa_link_melempar_pesan_js() {
+    fn tanpa_link_melempar_pesan() {
         let http = stub("<html><body>kosong</body></html>");
         let salah = mediafire(&http, "https://x").unwrap_err();
         assert_eq!(salah.message, "MediaFire download link not found");
     }
 
     #[test]
-    fn mime_dari_url_mengikuti_pemetaan_js() {
+    fn mime_dari_url_memetakan_ekstensi() {
         assert_eq!(mime_dari_url(""), "application/octet-stream");
         assert_eq!(mime_dari_url("https://a/b"), "application/octet-stream");
         assert_eq!(

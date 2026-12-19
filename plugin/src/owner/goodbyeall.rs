@@ -1,8 +1,6 @@
 //! Nyalakan/matikan goodbye di semua grup.
 //!
-//! `Keterbatasan:` `sock.groupFetchAllParticipating()` TIDAK diimplementasikan. Daftarnya
 //! grup hanya ada di Baileys, dan `Ctx` tidak menyediakannya: `ctx.group_data` adalah baris
-//! store milik SATU grup, bukan peta semua grup. Tanpa daftar itu `db.setGroup(.., { leave
 //! })` tidak punya target, jadi plugin berhenti di balasan "tidak tersedia" dan TIDAK
 //! menulis store apa pun. Yang dipindah: parsing aksi dan teks usage.
 
@@ -27,7 +25,7 @@ pub(crate) fn unavailable(action: &str) -> String {
     )
 }
 
-/// `['on','off'].includes(action)` — hanya dua aksi itu yang valid.
+/// Hanya `on` atau `off` yang dianggap aksi valid.
 pub(crate) fn is_global_action(action: &str) -> bool {
     action == "on" || action == "off"
 }
@@ -85,7 +83,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = find("goodbyeall").unwrap();
         assert_eq!(p.meta.name, "goodbyeall");
         assert_eq!(p.meta.alias, ["gball", "globalgoodbye", "leaveall"]);
@@ -117,7 +115,6 @@ mod tests {
         assert!(usage(".").contains("┃ .goodbyeall off"));
     }
 
-    /// versi awal memakai `${m.prefix}goodbyeall on`, bukan titik literal.
     #[test]
     fn the_usage_box_carries_the_live_prefix() {
         let out = run_with("!", &[]).text_body().unwrap().to_string();
@@ -127,7 +124,6 @@ mod tests {
 
     #[test]
     fn anything_other_than_on_or_off_shows_the_usage_box() {
-        // `m.args` sudah dipecah oleh whitespace, jadi tidak ada string kosong
         // atau spasi nyasar — cukup aksi yang memang tidak dikenal.
         for bad in ["nyala", "enable", "1", "ON!"] {
             assert_eq!(text_of(&[bad]), usage("."), "arg {bad:?}");
@@ -139,7 +135,7 @@ mod tests {
         assert_eq!(
             text_of(&["ON"]),
             unavailable("on"),
-            "JS `args[0]?.toLowerCase()`"
+            "aksi dinormalisasi ke huruf kecil"
         );
         assert_eq!(text_of(&["Off"]), unavailable("off"));
     }

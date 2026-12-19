@@ -1,9 +1,7 @@
-//! Putar musik YouTube lewat panggilan suara
+//! Putar musik YouTube lewat panggilan suara.
 //!
-//! `Keterbatasan:` `global.voipClient`, `fs`, `crypto`, `child_process`/`extensionFor`,
-//! `yt-search`, dan resolver `resolver.resolve("youtube"..)` tidak ada di API plugin. Guard
-//! `if (!global.voipClient)` jadi selalu benar, jadi itu yang diport — persis
-//! `download::sfiledl` dengan kapabilitas yang belum diimplementasikan.
+//! Klien VoIP belum tersedia di API plugin, sehingga seluruh jalur berakhir dengan
+//! pesan layanan belum siap.
 
 #![allow(dead_code)] // jalur panggilan tidak terjangkau tanpa voipClient
 
@@ -61,7 +59,7 @@ pub(crate) fn berakhir(reason: &str) -> String {
     )
 }
 
-/// `m.sender.split("@")[0].replace(/\D/g, "")` — nomor
+/// Ambil digit saja dari bagian pengguna JID — nomor
 /// tujuan hanya digit.
 pub(crate) fn nomor_dari(jid: &str) -> String {
     jid.split('@')
@@ -72,8 +70,8 @@ pub(crate) fn nomor_dari(jid: &str) -> String {
         .collect()
 }
 
-/// `yts(query)` + `resolver.resolve("youtube"..)` — keduanya tidak ada
-/// crate ini, jadi panggilan selalu gagal dan yang menyala adalah `catch`.
+/// Pencarian/pemanggilan YouTube tidak tersedia di crate ini, sehingga
+/// panggilan selalu berakhir di jalur gagal.
 fn awal_panggilan(_query: &str) -> Result<(String, String, String), String> {
     Err(BELUM_SIAP.to_string())
 }
@@ -155,7 +153,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js() {
+    fn output_sesuai_kontrak() {
         // Kartu pakai.
         assert_eq!(
             help("."),
@@ -199,7 +197,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("playcall").unwrap();
         assert_eq!(p.meta.name, "playcall");
         assert_eq!(p.meta.alias, ["telepon", "call", "playvn"]);
@@ -212,7 +210,7 @@ mod tests {
         assert_eq!(p.meta.example, ".playcall komang");
         assert_eq!(p.meta.cooldown, 15);
         assert_eq!(p.meta.energi, 2);
-        assert!(!p.meta.is_enabled, "isEnabled false di JS");
+        assert!(!p.meta.is_enabled);
         assert!(!p.meta.is_group && !p.meta.is_private);
         assert!(!p.meta.is_owner && !p.meta.is_premium);
     }
@@ -267,7 +265,7 @@ mod tests {
     }
 
     #[test]
-    fn the_call_messages_keep_their_javascript_wording() {
+    fn call_messages_keep_expected_wording() {
         let t = mulai_panggilan("Komang", "3:45", "628111");
         assert!(
             t.starts_with("📞 *MEMULAI PANGGILAN*\n\n- Judul: *Komang*\n"),

@@ -62,7 +62,6 @@ fn area_info(key: &str) -> Option<&'static Expedition> {
     EXPEDITIONS.iter().find(|(k, ..)| *k == key)
 }
 
-/// `formatTime` — jam > 0 menang atas menit.
 fn format_time(ms: i64) -> String {
     let ms = ms.max(0);
     let hours = ms / 3_600_000;
@@ -77,7 +76,6 @@ fn format_time(ms: i64) -> String {
     }
 }
 
-/// `Math.min(5, 1 + Math.floor(user.level / 10))`.
 fn capacity(level: i64) -> i64 {
     (1 + level.div_euclid(10)).min(5)
 }
@@ -97,7 +95,6 @@ fn duration(trip: &Value) -> i64 {
     trip.get("duration").and_then(Value::as_i64).unwrap_or(0)
 }
 
-/// `rpg.expeditions.filter(e => now - e.startedAt >= e.duration)`.
 fn split(trips: &[Value], now: i64) -> (Vec<Value>, Vec<Value>) {
     trips
         .iter()
@@ -336,7 +333,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("expedition").unwrap();
         assert_eq!(p.meta.name, "expedition");
         assert_eq!(p.meta.alias, ["ekspedisi", "exp", "explore"]);
@@ -356,7 +353,6 @@ mod tests {
         }
     }
 
-    /// `formatTime` — jam menang atas menit, dan detik yang tak pernah negatif.
     #[test]
     fn the_duration_format_prefers_the_largest_unit() {
         assert_eq!(format_time(0), "0s");
@@ -368,7 +364,6 @@ mod tests {
         assert_eq!(format_time(-5_000), "0s", "sisa negatif di-clamp ke 0");
     }
 
-    /// `Math.min(5, 1 + Math.floor(level / 10))` — level default 1 → 1.
     #[test]
     fn the_capacity_grows_by_one_per_ten_levels_and_stops_at_five() {
         assert_eq!(capacity(1), 1);
@@ -568,7 +563,7 @@ mod tests {
     }
 
     #[test]
-    fn the_travel_table_keeps_every_js_row() {
+    fn travel_table_contains_all_entries() {
         assert_eq!(EXPEDITIONS.len(), 5);
         let want: Expedition = (
             "cave",

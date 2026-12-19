@@ -1,6 +1,5 @@
 //! Blokir nomor WhatsApp.
 //!
-//! `Keterbatasan:` guard versi awal "jangan blokir bot sendiri" butuh `sock.user?.id` (JID
 //! bot) yang tidak ada di `Ctx` — guard tidak diimplementasikan, blokir nomor bot sendiri
 //! tetap mungkin. Upgrade path: ekspos `bot_id` di `Ctx`.
 
@@ -14,27 +13,22 @@ pub(crate) const USAGE: &str = "⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*\n\n\
      > `.block @mention` — Blokir yang di-mention\n\
      > `.block` (di private chat) — Blokir user ini";
 
-/// Hasil resolusi target, memetakan tiga cabang `else if` di versi awal.
+/// Hasil resolusi target, memetakan tiga cabang `else if` di plugin ini.
 pub(crate) enum Target {
     /// Punya JID — akan diblokir.
     Jid(String),
-    /// `m.args[0]` ada tapi setelah filter digit jadi string kosong.
     InvalidNumber,
     /// Tidak ada cabang yang kena → tampilkan [`USAGE`].
     None,
 }
 
-/// `m.mentionedJid[0]` → `m.quoted.sender` → angka dari `m.args[0]` →
-/// `m.chat` kalau private. Urutannya tidak boleh diacak: mention menang atas
-/// quote, quote menang atas angka.
 pub(crate) fn resolve_target(ctx: &Ctx) -> Target {
     if let Some(first) = ctx.mentioned.first() {
         return Target::Jid(first.clone());
     }
     if let Some(quoted) = ctx.quoted() {
-        // versi awal: `m.quoted.sender || m.quoted.participant`. `QuotedMessage` hanya
-        // punya `sender`; string kosong = falsy di versi awal, jadi hasil ""
-        // sama dengan tidak kena dan jatuh ke guard `!targetJid`.
+        // punya `sender`; string kosong = kosong di plugin ini, jadi hasil ""
+        // dianggap sama dengan tidak ada target.
         if quoted.sender.is_empty() {
             return Target::None;
         }
@@ -53,7 +47,7 @@ pub(crate) fn resolve_target(ctx: &Ctx) -> Target {
     Target::None
 }
 
-/// Kartu sukses versi awal: reaksi 🚫 + teks yang men-mention target.
+/// Kartu sukses plugin ini: reaksi 🚫 + teks yang men-mention target.
 pub(crate) fn sukses_blokir(number: &str) -> String {
     crate::common::i18n_tr_fill(
         "plugins.block.kfa7e9236bf",
@@ -206,7 +200,6 @@ mod tests {
 
     /// `find("block")` tidak bisa dipakai di test: juga mendaftarkan
     /// `block` sebagai alias, jadi lookup itu
-    /// mengembalikan siapa saja yang menang di distributed slice. `blokir`
     /// milik plugin ini saja.
     fn entry() -> &'static PluginEntry {
         find("blokir").expect("block harus terdaftar lewat alias blokir")
@@ -229,7 +222,7 @@ mod tests {
     };
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = entry();
         assert_eq!(p.meta.name, "block");
         assert_eq!(p.meta.alias, ["blokir"]);
@@ -284,7 +277,7 @@ mod tests {
             r.without_mutations().text_body(),
             Some(sukses_blokir("628777").as_str())
         );
-        // versi awal `{ mentions: [targetJid] }` — target di-tag supaya muncul di notif.
+        // plugin ini `{ mentions: [targetJid] }` — target di-tag supaya muncul di notif.
         match r.without_mutations() {
             oktz_plugin_api::Reply::Reaction { reply, .. } => match reply.as_ref() {
                 oktz_plugin_api::Reply::Text { mentions, .. } => {

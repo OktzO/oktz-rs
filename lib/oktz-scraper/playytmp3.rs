@@ -1,32 +1,27 @@
-//! `play.js` (akar repo) — sistem ytmp3 baru: pencarian YouTube via halaman
-//! `results` (`ytInitialData`), unduhan SaveTube (tanpa retry) dan ytmp3.ing.
+//! Scraper ytmp3: pencarian YouTube lewat halaman `results`
+//! (`ytInitialData`), unduhan SaveTube, dan ytmp3.ing.
 //!
-//! Yang disalin dari JS:
-//! - `YouTubeSearch.search`: GET `www.youtube.com/results?search_query=`,
-//!   ekstrak `var ytInitialData = {...};` (dua pola), parse
+//! - `youtube_search`: GET `www.youtube.com/results?search_query=...` dengan
+//!   query form-urlencoded, ekstrak objek `ytInitialData`, lalu parse
 //!   `twoColumnSearchResultsRenderer…videoRenderer`.
-//! - `SavetubeDownloader`: `random-cdn` → `POST {cdn}/v2/info` → dekrip
-//!   AES-128-CBC (`ky` = kunci yang sama) → `POST {cdn}/download` — TANPA
-//!   retry loop (beda dari `src/scraper/youtube.js` yang 4x).
-//! - `Ytmp3IngDownloader`: GET homepage (cookie + CSRF `value="…"`) →
-//!   POST `/audio` multipart `url=…` → `response.data.url` base64 →
-//!   `downloadUrl`, `filename`.
-//! - `ytmp3(query)`: video PERTAMA, backend berurutan savetube → ytmp3ing;
-//!   semua gagal = error "Semua backend gagal".
-//!
-//! Beda: `CookieJar` axios tidak ada — cookie diambil dari header
-//! `set-cookie` respons (cukup: ytmp3.ing hanya butuh cookie sesi itu).
+//! - `savetube_download`: pilih CDN acak → POST `{cdn}/v2/info` → dekrip
+//!   AES-128-CBC dengan kunci `KY` → POST `{cdn}/download` tanpa retry.
+//! - `ytmp3ing_download`: GET beranda (cookie + CSRF `value="..."`) → POST
+//!   `/audio` multipart `url=...` → decode `url` base64 menjadi `downloadUrl`.
+//! - `ytmp3`: ambil video pertama, coba backend berurutan savetube lalu
+//!   ytmp3ing; semua gagal menjadi `Err("Semua backend gagal. Error terakhir: ...")`.
+//! - Cookie diambil dari header `set-cookie` respons.
 
 use oktz_plugin_api::{HttpCall, HttpError, HttpGet, MultipartPart};
 use serde_json::{Map, Value, json};
 
-use crate::common::{field, truthy};
+use crate::common::field;
 
 const UA_CHROME: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
-/// `this.cryptoKey` (`play.js:50`) — kunci AES-128 SaveTube.
+/// Kunci AES-128 SaveTube.
 const KY: &str = "C5D58EF67A7584E4A29F6C35BBC4EB12";
 
-/// Satu hasil `YouTubeSearch._parseResults` (`play.js:34-44`).
+/// Satu hasil pencarian YouTube.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VideoHasil {
     pub id: String,
@@ -39,7 +34,7 @@ pub struct VideoHasil {
     pub published: String,
 }
 
-/// Hasil `ytmp3(query)` — `{ status, backend, video, download }`.
+/// Hasil pencarian dan unduhan — `{ status, backend, video, download }`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HasilYtmp3 {
     pub backend: &'static str,
@@ -48,12 +43,26 @@ pub struct HasilYtmp3 {
     pub download: Value,
 }
 
-/// `YouTubeSearch.search` (`play.js:11-25`).
-///
-/// `query` di-encode seperti `params: { search_query }` axios — spasi jadi
-/// `+` (bukan `%20`), sisanya percent-encoding.
+/// Encode query form-urlencoded: spasi menjadi `+`, alfanumerik dan `*-._`
+/// dibiarkan, sisanya persen huruf besar.
+fn encode_query(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        let c = b as char;
+        if c.is_ascii_alphanumeric() || matches!(c, '*' | '-' | '.' | '_') {
+            out.push(c);
+        } else if c == ' ' {
+            out.push('+');
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+/// Cari video YouTube.
 pub fn youtube_search(http: &dyn HttpGet, query: &str) -> Result<Vec<VideoHasil>, HttpError> {
-    let q = query.replace(' ', "+");
+    let q = encode_query(query);
     let html = http
         .call(
             &HttpCall::get(format!("https://www.youtube.com/results?search_query={q}"))
@@ -67,14 +76,9 @@ pub fn youtube_search(http: &dyn HttpGet, query: &str) -> Result<Vec<VideoHasil>
     Ok(parse_hasil(&data))
 }
 
-/// `html.match(/var ytInitialData = (\{[\s\S]*?\});/)` dengan pola kedua
-/// `var ytInitialData\s*=\s*(\{[\s\S]*?\});\s*var` (`play.js:21-22`).
-///
-/// Regex JS non-greedy `.*?` + terminator: dicari di sini dengan pencarian
-/// kurung seimbang sejak `{` pertama setelah penanda — setara dan lebih
-/// murah daripada `[\s\S]*?` yang bisa berhenti di `}` pertama di dalam string.
+/// Ambil objek `ytInitialData` dari HTML dengan pencarian kurung seimbang
+/// (kurung di dalam string JSON tidak dihitung).
 fn ambil_ytinitial(html: &str) -> Result<Value, HttpError> {
-    // Dua regex JS sama-sama berakhir di `{` pertama setelah penanda.
     let mulai = html
         .find("var ytInitialData")
         .and_then(|i| html[i..].find('{').map(|j| i + j))
@@ -135,7 +139,7 @@ fn kurung_tutup(s: &str) -> Option<usize> {
     None
 }
 
-/// `_parseResults` (`play.js:27-45`).
+/// Parse daftar `videoRenderer` dari `ytInitialData`.
 pub fn parse_hasil(data: &Value) -> Vec<VideoHasil> {
     let Some(contents) = data.pointer("/contents/twoColumnSearchResultsRenderer/primaryContents/sectionListRenderer/contents/0/itemSectionRenderer/contents") else {
         return Vec::new();
@@ -193,10 +197,10 @@ pub fn parse_hasil(data: &Value) -> Vec<VideoHasil> {
         .collect()
 }
 
-/// `SavetubeDownloader.download` (`play.js:71-90`) — TANPA retry loop.
+/// Unduh audio SaveTube tanpa retry.
 ///
-/// Bentuk keluaran: `{ title, thumbnail, duration, downloadUrl, format:"mp3" }`
-/// (`duration` = `info.durationLabel`, hilang bila tidak ada seperti JS).
+/// Bentuk keluaran: `{ title, thumbnail, duration, downloadUrl, format:"mp3" }`;
+/// field yang tidak ada di info bernilai `null`.
 pub fn savetube_download(
     http: &dyn HttpGet,
     video_url: &str,
@@ -211,12 +215,14 @@ pub fn savetube_download(
             .with_timeout(60_000),
     )?;
     let info_json = info_res.json().unwrap_or(Value::Null);
-    if !truthy(info_json.get("status").unwrap_or(&Value::Null)) {
+    if info_json.get("status").and_then(Value::as_bool) != Some(true) {
+        let pesan = info_json
+            .get("message")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("Gagal ambil info video");
         return Err(HttpError {
-            message: info_json
-                .get("message")
-                .map(Value::to_string)
-                .unwrap_or_else(|| "\"Gagal ambil info video\"".to_string()),
+            message: pesan.to_string(),
         });
     }
     let info = dekrip_savetube(info_json.get("data").unwrap_or(&Value::Null))?;
@@ -259,21 +265,22 @@ pub fn savetube_download(
 fn ambil_cdn(http: &dyn HttpGet) -> Result<String, HttpError> {
     let res = http.get("https://media.savetube.vip/api/random-cdn")?;
     let data = res.json().unwrap_or(Value::Null);
-    Ok(data
-        .get("cdn")
+    data.get("cdn")
         .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_string())
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .ok_or_else(|| HttpError {
+            message: "CDN SaveTube tidak tersedia".to_string(),
+        })
 }
 
-/// `Ytmp3IngDownloader.download` (`play.js:94-119`).
+/// Unduh audio lewat ytmp3.ing.
 pub fn ytmp3ing_download(http: &dyn HttpGet, video_url: &str) -> Result<Value, HttpError> {
     let res = http.call(
         &HttpCall::get("https://ytmp3.ing/")
             .header("user-agent", UA_CHROME)
             .with_timeout(60_000),
     )?;
-    // `res.headers["set-cookie"]?.join("; ")` — header bisa diulang.
     let cookie = res
         .headers
         .iter()
@@ -281,7 +288,6 @@ pub fn ytmp3ing_download(http: &dyn HttpGet, video_url: &str) -> Result<Value, H
         .map(|(_, v)| v.as_str())
         .collect::<Vec<_>>()
         .join("; ");
-    // `csrf = res.data.match(/value="([^"]+)"/)?.[1]` — input/hidden pertama.
     let html = res.text();
     let csrf = cari_value_attr(&html).ok_or(HttpError {
         message: "Gagal dapat CSRF token ytmp3.ing".to_string(),
@@ -296,8 +302,7 @@ pub fn ytmp3ing_download(http: &dyn HttpGet, video_url: &str) -> Result<Value, H
     )?;
     let data = res.json().unwrap_or(Value::Null);
     let enc = data.get("url").and_then(Value::as_str).unwrap_or_default();
-    // `Buffer.from(encryptedUrl, "base64").toString("utf-8")` — decoder Node.
-    let download_url = String::from_utf8_lossy(&base64_node(enc)).to_string();
+    let download_url = String::from_utf8_lossy(&base64_decode(enc)).to_string();
 
     let mut out = Map::new();
     out.insert(
@@ -309,7 +314,7 @@ pub fn ytmp3ing_download(http: &dyn HttpGet, video_url: &str) -> Result<Value, H
     Ok(Value::Object(out))
 }
 
-/// `match(/value="([^"]+)"/)` — teks di antara `value="` dan `"` pertama.
+/// Ambil teks di antara `value="` dan `"` pertama.
 fn cari_value_attr(html: &str) -> Option<String> {
     let i = html.find("value=\"")? + "value=\"".len();
     let sisa = &html[i..];
@@ -317,10 +322,10 @@ fn cari_value_attr(html: &str) -> Option<String> {
     Some(sisa[..j].to_string())
 }
 
-/// `ytmp3(query, { quality = "128" })` (`play.js:122-152`).
+/// Cari lalu unduh audio untuk video pertama hasil pencarian.
 ///
-/// Video pertama hasil pencarian, backend **berurutan** savetube → ytmp3ing;
-/// semua gagal = `Err("Semua backend gagal. Error terakhir: …")`.
+/// Backend dicoba berurutan savetube lalu ytmp3ing; semua gagal menjadi
+/// `Err("Semua backend gagal. Error terakhir: ...")`.
 pub fn ytmp3(http: &dyn HttpGet, query: &str, quality: &str) -> Result<HasilYtmp3, HttpError> {
     let hasil = youtube_search(http, query)?;
     let video = hasil.first().ok_or(HttpError {
@@ -328,9 +333,8 @@ pub fn ytmp3(http: &dyn HttpGet, query: &str, quality: &str) -> Result<HasilYtmp
     })?;
 
     let mut terakhir: Option<HttpError> = None;
-    // Backend berurutan savetube → ytmp3ing, seperti `backends` JS.
-    for (nama, _) in [("savetube", 1usize), ("ytmp3ing", 2)] {
-        let hasil_unduh = if nama == "savetube" {
+    for backend in ["savetube", "ytmp3ing"] {
+        let hasil_unduh = if backend == "savetube" {
             savetube_download(http, &video.url, quality)
         } else {
             ytmp3ing_download(http, &video.url)
@@ -338,7 +342,7 @@ pub fn ytmp3(http: &dyn HttpGet, query: &str, quality: &str) -> Result<HasilYtmp
         match hasil_unduh {
             Ok(download) => {
                 return Ok(HasilYtmp3 {
-                    backend: nama,
+                    backend,
                     video: video.clone(),
                     download,
                 });
@@ -356,9 +360,9 @@ pub fn ytmp3(http: &dyn HttpGet, query: &str, quality: &str) -> Result<HasilYtmp
     })
 }
 
-/// `Buffer.from(s, "base64")` Node — decoder yang memaafkan (alfabet URL-safe,
-/// karakter asing dilewati, berhenti di `=`). Salinan `youtube.rs`.
-fn base64_node(s: &str) -> Vec<u8> {
+/// Decode base64 longgar: menerima alfabet URL-safe, tanpa padding, berhenti
+/// di `=`, dan mengabaikan karakter di luar alfabet.
+fn base64_decode(s: &str) -> Vec<u8> {
     const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = Vec::with_capacity(s.len() * 3 / 4);
     let mut acc: u32 = 0;
@@ -385,19 +389,15 @@ fn base64_node(s: &str) -> Vec<u8> {
     out
 }
 
-/// Dekrip payload `/v2/info` — AES-128-CBC dengan kunci [`KY`], IV = 16 byte
-/// pertama payload base64. Padanan `this._decrypt` (`play.js:58-69`); mesin
-/// AES dipinjam dari modul SaveTube lama.
+/// Dekrip payload `/v2/info`: AES-128-CBC dengan kunci [`KY`], IV 16 byte
+/// pertama payload base64.
 fn dekrip_savetube(enc: &Value) -> Result<Value, HttpError> {
     let Value::String(s) = enc else {
         return Err(HttpError {
-            message: format!(
-                "The first argument must be of type string or an instance of Buffer, \
-                 ArrayBuffer, or Array or an Array-like Object. Received {enc:?}"
-            ),
+            message: "Payload SaveTube bukan string base64".to_string(),
         });
     };
-    let data = base64_node(s);
+    let data = base64_decode(s);
     let batas = data.len().min(16);
     let polos = crate::youtube::aes128_cbc_dekrip(&dari_hex(KY), &data[..batas], &data[batas..])?;
     serde_json::from_slice::<Value>(&polos).map_err(|e| HttpError {
@@ -508,7 +508,13 @@ mod tests {
     const HTML_HASIL: &str = r#"<script>var ytInitialData = {"contents":{"twoColumnSearchResultsRenderer":{"primaryContents":{"sectionListRenderer":{"contents":[{"itemSectionRenderer":{"contents":[{"videoRenderer":{"videoId":"aaaaaaaaaaa","title":{"runs":[{"text":"Lagu Uji"}]},"ownerText":{"runs":[{"text":"Channel Uji"}]},"viewCountText":{"simpleText":"1,2 juta x ditonton"},"lengthText":{"accessibility":{"accessibilityData":{"label":"3 menit, 33 detik"}}},"thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/vi/a/low.jpg"},{"url":"https://i.ytimg.com/vi/a/hq.jpg"}]},"publishedTimeText":{"simpleText":"2 tahun yang lalu"}}}]}}]}}}}};var meta = 1;</script>"#;
 
     #[test]
-    fn parse_hasil_mengikuti_play_js() {
+    fn encode_query_form_urlencoded() {
+        assert_eq!(encode_query("lagu uji"), "lagu+uji");
+        assert_eq!(encode_query("a&b=c"), "a%26b%3Dc");
+    }
+
+    #[test]
+    fn parse_hasil_membaca_video() {
         let data: Value = serde_json::from_str(
             &HTML_HASIL["<script>var ytInitialData = ".len()
                 ..HTML_HASIL.len() - ";var meta = 1;</script>".len()],
@@ -608,7 +614,7 @@ mod tests {
             field(&hasil.download, "downloadUrl").unwrap(),
             "https://dl.example/a.mp3"
         );
-        // info.durationLabel tidak ada → null (JSON.stringify JS).
+        // info.durationLabel tidak ada → field duration bernilai null.
         assert!(hasil.download.get("duration").unwrap().is_null());
         let seen = http.seen.lock().unwrap();
         assert!(!seen.iter().any(|u| u.contains("ytmp3.ing")));

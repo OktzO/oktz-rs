@@ -28,7 +28,6 @@ pub(crate) const STOPPING: &str =
     is_bot_admin = false
 )]
 pub fn stop(ctx: Ctx) -> Reply {
-    // versi awal memanggil `config.isOwner(m.sender)` secara eksplisit, terpisah
     // flag `m.isOwner`; keduanya sumber yang sama, jadi `ctx.is_owner` dipakai.
     if !ctx.is_owner {
         return Reply::text(NOT_OWNER);
@@ -54,7 +53,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = find("stop").unwrap();
         assert_eq!(p.meta.name, "stop");
         assert_eq!(p.meta.alias, ["shutdown", "kill"]);
@@ -62,7 +61,7 @@ mod tests {
         assert_eq!(p.meta.description, "Stop bot process");
         assert_eq!(p.meta.usage, ".stop");
         assert_eq!(p.meta.example, ".stop");
-        assert_eq!(p.meta.cooldown, 0, "JS menaruh 0, bukan default 3");
+        assert_eq!(p.meta.cooldown, 0);
         assert_eq!(p.meta.energi, 0);
         assert!(p.meta.is_owner);
         assert!(!p.meta.is_group && !p.meta.is_private);
@@ -72,7 +71,6 @@ mod tests {
     #[test]
     fn every_alias_resolves_back_to_this_plugin() {
         assert_eq!(find("shutdown").unwrap().meta.name, "stop");
-        // versi awal: command `kill` milik menang atas alias
         //
         assert_eq!(find("kill").unwrap().meta.name, "loli");
     }

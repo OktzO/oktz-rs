@@ -1,43 +1,24 @@
-//! `src/scraper/terabox.js` — GET halaman bot `flowvideoplayer.com` untuk
-//! mengambil cookie + token CSRF, lalu POST pencarian video.
-//!
-//! Semantik JS yang sengaja disalin:
-//! - `session.headers["set-cookie"] || []` — tiap nilai cookie dipotong di `;`
-//!   pertama lalu disambung `"; "`.
-//! - Token dicari dengan regex `/name=["']csrf-token["']\s+content=["']([^"']+)["']/i`.
-//! - `result.error === false` itu perbandingan KETAT; `error` yang hilang atau
-//!   bernilai lain (mis. `0`) bukan sukses.
-//! - `stream_final_url || stream_url` — jatuhan `||` JS; kalau dua-duanya
-//!   falsy, kuncinya `undefined` dan tidak ikut diserialisasi.
-//! - Seluruh badan ada di dalam `try`; error apa pun kembali sebagai
-//!   `{ status: false, error: e.message }`.
+//! Ambil cookie dan token CSRF dari flowvideoplayer.com, lalu cari video
+//! TeraBox lewat endpoint pencariannya.
 
 use std::sync::LazyLock;
 
 use oktz_plugin_api::{HttpCall, HttpError, HttpGet};
 use serde_json::{Map, Value, json};
 
-use crate::common::truthy;
-
 const BASE: &str = "https://flowvideoplayer.com";
 const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36";
 
-/// `name=["']csrf-token["']\s+content=["']([^"']+)["']` (`i`).
+/// Atribut meta token CSRF.
 static RE_TOKEN: LazyLock<regex::Regex> = LazyLock::new(|| {
     regex::Regex::new(r#"(?i)name=["']csrf-token["']\s+content=["']([^"']+)["']"#).unwrap()
 });
 
-/// `result.data && result.data.length > 0` untuk nilai JSON: hanya array dan
-/// string yang punya `length` bermakna di sini.
-fn panjang_positif(v: &Value) -> bool {
-    match v {
-        Value::Array(a) => !a.is_empty(),
-        Value::String(s) => !s.is_empty(),
-        _ => false,
-    }
+fn ada_data(v: &Value) -> bool {
+    v.as_array().is_some_and(|items| !items.is_empty())
 }
 
-/// `TeraBoxDL(url)` (`terabox.js:8-61`) — hasil selalu `Ok`, termasuk error.
+/// Cari video TeraBox; kegagalan dikembalikan sebagai objek status false.
 pub fn tera_box_dl(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     match alur(http, url) {
         Ok(v) => Ok(v),
@@ -48,7 +29,6 @@ pub fn tera_box_dl(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
 fn alur(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     let sesi = http.call(&HttpCall::get(BASE).header("user-agent", UA))?;
 
-    // `rawCookies.map((c) => c.split(";")[0]).join("; ")`.
     let cookie = sesi
         .headers
         .iter()
@@ -63,7 +43,6 @@ fn alur(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
         .and_then(|c| c.get(1))
         .map(|m| m.as_str().to_string())
     else {
-        // `if (!token)` — token kosong juga masuk sini karena `[^"']+`.
         return Ok(json!({ "status": false, "error": "CSRF Token not found" }));
     };
 
@@ -80,14 +59,11 @@ fn alur(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     )?;
 
     let result = res.json().unwrap_or(Value::Null);
-    let sukses = result
-        .get("error")
-        .map(|v| v == &Value::Bool(false))
-        .unwrap_or(false);
+    let sukses = result.get("error").and_then(Value::as_bool) == Some(false);
     let data = result.get("data");
-    let ada_data = data.map(panjang_positif).unwrap_or(false);
+    let data_valid = data.is_some_and(ada_data);
 
-    if sukses && ada_data {
+    if sukses && data_valid {
         let item = data.and_then(Value::as_array).and_then(|a| a.first());
 
         let mut out = Map::new();
@@ -98,14 +74,19 @@ fn alur(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
                     out.insert(kunci.to_string(), v.clone());
                 }
             }
-            // `item.stream_final_url || item.stream_url` — `undefined` berarti
-            // kunci tidak ikut keluar.
             if let Some(v) = item
                 .get("stream_final_url")
-                .filter(|v| truthy(v))
-                .or_else(|| item.get("stream_url").filter(|v| truthy(v)))
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(|s| Value::String(s.to_string()))
+                .or_else(|| {
+                    item.get("stream_url")
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.is_empty())
+                        .map(|s| Value::String(s.to_string()))
+                })
             {
-                out.insert("stream_url".to_string(), v.clone());
+                out.insert("stream_url".to_string(), v);
             }
             for kunci in [
                 "file_size",
@@ -131,9 +112,7 @@ mod tests {
     use std::collections::VecDeque;
     use std::sync::{Arc, Mutex};
 
-    /// Stub `HttpGet`: mencatat permintaan dan membalas antrean body JSON.
-    /// Entri terakhir dipakai ulang kalau permintaan lebih banyak dari balasan.
-    /// Satu balasan stub: (body, header).
+    /// Stub HTTP yang membalas antrean body dan header.
     type BalasanStub = (String, Vec<(String, String)>);
 
     #[derive(Debug, Default)]
@@ -230,7 +209,6 @@ mod tests {
         assert_eq!(hasil["file_name"], "film.mp4");
         assert_eq!(hasil["stream_url"], "https://s/x");
         assert_eq!(hasil["share_url"], "https://terabox.com/s/abc");
-        // Urutan kunci sama dengan urutan literal JS (`JSON.stringify`).
         let kunci = hasil
             .as_object()
             .unwrap()
@@ -255,14 +233,12 @@ mod tests {
 
         let p = http.permintaan.lock().unwrap();
         assert_eq!(p.len(), 2);
-        // GET halaman bot.
         assert_eq!(p[0].method, oktz_plugin_api::HttpMethod::Get);
         assert_eq!(p[0].url, "https://flowvideoplayer.com");
         assert_eq!(
             cari_header(&p[0], "user-agent"),
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
         );
-        // POST pencarian: token, cookie, dan JSON body.
         assert_eq!(p[1].method, oktz_plugin_api::HttpMethod::Post);
         assert_eq!(
             p[1].url,
@@ -302,7 +278,7 @@ mod tests {
     }
 
     #[test]
-    fn data_kosong_mengembalikan_pesan_js() {
+    fn data_kosong_mengembalikan_pesan_tidak_ditemukan() {
         let http = stub(vec![
             (HALAMAN.to_string(), Vec::new()),
             (r#"{"error":false,"data":[]}"#.to_string(), Vec::new()),
@@ -313,8 +289,7 @@ mod tests {
     }
 
     #[test]
-    fn error_strict_false_bukan_sukses() {
-        // `result.error === false` ketat: `0` tidak lolos.
+    fn error_harus_bernilai_boolean_false() {
         let http = stub(vec![
             (HALAMAN.to_string(), Vec::new()),
             (
@@ -328,7 +303,7 @@ mod tests {
     }
 
     #[test]
-    fn error_http_dibungkus_oleh_catch_js() {
+    fn error_http_dibungkus_sebagai_status_false() {
         let http = StubHttp {
             permintaan: Mutex::new(Vec::new()),
             balasan: Mutex::new(VecDeque::new()),
@@ -340,7 +315,7 @@ mod tests {
     }
 
     #[test]
-    fn stream_final_url_falsy_jatuh_ke_stream_url() {
+    fn stream_final_url_kosong_jatuh_ke_stream_url() {
         let http = stub(vec![
             (HALAMAN.to_string(), Vec::new()),
             (

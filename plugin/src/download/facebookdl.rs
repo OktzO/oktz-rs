@@ -6,9 +6,8 @@ use serde_json::Value;
 /// Agregator `nexrayWeb`.
 pub(crate) const ENDPOINT: &str = "https://api.nexray.eu.cc/downloader/facebook";
 
-/// `encodeURIComponent` versi axios untuk `params` — `axios.cjs:1866`.
-/// Berbeda dari `URLSearchParams` (`super::douyindl::query_encode`): axios
-/// melepas `%3A` jadi `:` dan menaruh spasi sebagai `+`.
+/// Encode parameter query dengan mempertahankan `:`, `$`, `,`, `!`, `~`, `*`,
+/// `'`, `(`, `)` dan menulis spasi sebagai `+`.
 pub(crate) fn axios_query(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     for b in raw.as_bytes() {
@@ -67,8 +66,7 @@ pub(crate) struct Facebook {
     pub medias: Vec<Media>,
 }
 
-/// `r.title ?? ""` — `null` jadi string kosong, nilai selain string tetap
-/// tercetak seperti di versi awal.
+/// Nilai teks opsional; null/hilang menjadi string kosong.
 fn nullable_text(value: Option<&Value>) -> String {
     match value {
         None | Some(Value::Null) => String::new(),
@@ -139,7 +137,7 @@ pub(crate) fn caption(data: &Facebook, media: &Media) -> String {
 }
 
 /// `fbdown(url)`. Scraper itu sendiri yang menelan
-/// kegagalan jaringan dan mengembalikan `{ status: false }`, jadi `catch`
+/// kegagalan jaringan dan mengembalikan `{ status: false }`, jadi jalur gagal
 /// plugin praktis tidak pernah menyala — dan `Err` di sini berarti bentuk itu.
 pub(crate) fn fetch(url: &str, http: &dyn HttpGet) -> Option<Facebook> {
     let target = format!("{ENDPOINT}?url={}", axios_query(url));
@@ -190,9 +188,9 @@ pub fn facebookdl(ctx: Ctx) -> Reply {
         return Reply::text(NO_VIDEO).with_reaction("❌");
     }
 
-    // `sendMedia` video dengan caption, lalu reaksi
+    // Kirim video dengan caption, lalu reaksi
     // centang. URL mentah dikirim (pipeline yang mengunduh saat kirim),
-    // seperti `sendMedia(chat, video.url, …)` yang menyerahkan `url` ke Baileys.
+    // URL diserahkan ke pipeline pengiriman media.
     Reply::video(MediaSource::url(media.url.clone()), caption(&data, media)).with_reaction("✅")
 }
 
@@ -283,7 +281,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("facebookdl").unwrap();
         assert_eq!(p.meta.name, "facebookdl");
         assert_eq!(p.meta.alias, ["fbdown", "fb", "facebook", "fbdl"]);
@@ -424,7 +422,7 @@ mod tests {
     }
 
     #[test]
-    fn the_caption_falls_back_to_the_js_defaults() {
+    fn the_caption_falls_back_to_defaults() {
         let data = Facebook::default();
         let media = Media {
             quality: String::new(),
@@ -484,7 +482,7 @@ mod tests {
     #[test]
     fn a_failed_response_is_reported_as_no_media_not_as_a_system_error() {
         // menelan respons gagal jadi `{ status: false }`, jadi
-        // `catch` plugin tidak pernah menyala untuk request yang gagal.
+        // Jalur gagal plugin tidak pernah menyala untuk request yang gagal.
         for body in [
             serde_json::json!({ "status": false, "message": "Gagal mengambil data dari API" }),
             serde_json::json!({}),
@@ -504,7 +502,6 @@ mod tests {
     #[test]
     #[ignore = "uji jaringan Facebook; set OKTZ_TEST_FACEBOOK_URL"]
     fn live_facebookdl_mengambil_video() {
-        // Uji live padanan.
         use crate::download::live_test::{assert_media, env_required, live_ctx};
 
         let url = env_required("OKTZ_TEST_FACEBOOK_URL");

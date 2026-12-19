@@ -196,8 +196,7 @@ fn gambar(tata: &TataLetak, tema: BratTema, alpha: &[f32], geser: &[f32]) -> Rgb
     canvas
 }
 
-/// Animasi `.bratvid2` (port `plugins/sticker/bratvid2.js`): kata muncul satu
-/// per satu dengan easing lalu ditahan. Highlight sweep JS tidak diport.
+/// Animasi `.bratvid2`: kata muncul satu per satu dengan easing lalu ditahan.
 pub struct BratAnimasi {
     tata: TataLetak,
     muncul: u32,
@@ -247,9 +246,8 @@ pub const BRAT_PROGRESIF_FPS: u32 = 25;
 pub const BRAT_PROGRESIF_DURASI: u32 = 18; // ~0.7 dtk per kata
 pub const BRAT_PROGRESIF_DURASI_AKHIR: u32 = 38; // ~1.5 dtk tahan
 
-/// Animasi `.bratvid` (port `brat-canvas` `bratVid`): tiap frame menampilkan
-/// teks yang makin lengkap, satu kata per langkah. Layout dihitung ulang per
-/// prefix seperti JS (`bratGen(frameText)`).
+/// Animasi `.bratvid`: tiap frame menampilkan teks yang makin lengkap, satu
+/// kata per langkah. Layout dihitung ulang untuk setiap prefix.
 pub struct BratProgresif {
     kata: Vec<String>,
 }
@@ -392,26 +390,22 @@ mod tests {
         assert!(p.frame_rgba(0).is_err());
     }
 
-    // -- .bratvid2 (port `plugins/sticker/bratvid2.js`) -----------------------
-    //
-    // `ponytail:` JS timing 60fps + scale bounce + sweep highlight di-frame
-    // per elemen tidak diport; port Rust ini fade+slide 30fps, test mengikuti
-    // implementasi Rust. Upgrade: port scale/sweep kalau parity visual
-    // dengan bratvid2.js dibutuhkan.
+    // `ponytail:` animasi memakai fade+slide 30fps; scale bounce dan sweep
+    // highlight belum ada. Upgrade: tambahkan bila diperlukan.
 
     fn ke_gambar(px: &[u8]) -> RgbaImage {
         RgbaImage::from_raw(KANVAS, KANVAS, px.to_vec()).unwrap()
     }
 
     #[test]
-    fn animasi_v2_total_frame_sesuai_port() {
+    fn animasi_v2_total_frame() {
         let a = BratAnimasi::baru("satu dua tiga").unwrap();
         // (kata-1)*stagger + fade + tahan
         assert_eq!(a.total_frame(), (3 - 1) * 3 + 12 + 45);
     }
 
     #[test]
-    fn animasi_v2_fade_abu_ke_hitam_lalu_berteks_penuh() {
+    fn animasi_fade_abu_ke_hitam_lalu_berteks_penuh() {
         let a = BratAnimasi::baru("halo brat").unwrap();
         // frame 0: kata pertama pudar (abu), belum hitam penuh.
         let awal = ke_gambar(&a.frame_rgba(0));
@@ -427,7 +421,7 @@ mod tests {
     }
 
     #[test]
-    fn animasi_v2_berbeda_dan_bratvid_progresif() {
+    fn animasi_fade_berbeda_dari_progresif() {
         let a = BratAnimasi::baru("satu dua tiga").unwrap();
         let p = BratProgresif::baru("satu dua tiga").unwrap();
         assert_ne!(

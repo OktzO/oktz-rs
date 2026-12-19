@@ -1,16 +1,10 @@
 //! Menu utama.
 //!
-//! `Keterbatasan:` yang berbeda dari versi awal, beserta alasannya:
 //! - "Riwayat command teratas" dibaca
 //! `database/main/stats.json`, yang tidak ada di Rust — blok "History"
 //! varian 6 tidak ditulis.
-//! - Mode global `config.mode` tidak ada di `Ctx`; baris "Mode" memakai
 //! `PUBLIC` seperti config produksi.
 //! - Varian 7 mengirim video kedua yang menempel pada kartu lewat
-//! `messageAssociation`. Di Rust video itu dikirim
-//! sebagai pesan biasa setelah kartu, jadi tidak menempel.
-//! - Varian 8 memakai `prepareWAMessageMedia` + `mediaTypeOverride:
-//! "thumbnail-link"` untuk thumbnail preview; di Rust thumbnail dikirim
 //! sebagai gambar biasa tanpa field CDN preview.
 
 use std::collections::BTreeMap;
@@ -25,10 +19,8 @@ use serde_json::json;
 
 use crate::common::{jakarta_parts, now_ms, pad2};
 
-/// Setting yang memilih varian tampilan.
 const SETTING_VARIANT: &str = "menuVariant";
 
-/// `config.ui.menuVariant` = 3.
 const DEFAULT_VARIANT: i64 = 3;
 
 /// Urutan kategori (sama dengan `buildMenuText`).
@@ -125,7 +117,6 @@ fn mono_upper_bold(text: &str) -> String {
         .collect()
 }
 
-/// `getAssetBuffer("foto2")` + `sharp(...).resize(512, 512).webp()`
 /// Stiker palsu pada kutipan kartu varian 7.
 fn stiker_fake(ctx: &Ctx) -> Option<MediaSource> {
     let aset = ctx.config().assets.get("foto2")?;
@@ -138,7 +129,6 @@ fn stiker_fake(ctx: &Ctx) -> Option<MediaSource> {
     Some(MediaSource::bytes(webp).with_mimetype("image/webp"))
 }
 
-/// `getTimeGreeting()`, jam Asia/Jakarta.
 fn sapa(ctx: &Ctx) -> String {
     let (kunci, emoji) = match jakarta_parts(now_ms()).3 {
         4..=9 => (mk::GREET_MORNING, "🌅"),
@@ -172,7 +162,6 @@ fn uptime(detik: u64) -> String {
     bagian.join(" ")
 }
 
-/// `runtime(seconds)` — "2 Jam 3 Menit 4 Detik".
 fn runtime(ctx: &Ctx, detik: u64) -> String {
     fill(
         &ctx.tr(mk::RUNTIME),
@@ -190,7 +179,6 @@ fn satuan(ctx: &Ctx, n: u64, one: &'static str, many: &'static str) -> String {
     format!("{n} {unit}")
 }
 
-/// `runtimeStr(seconds)` — "2 hari 3 jam 4 menit".
 fn runtime_pendek(ctx: &Ctx, detik: u64) -> String {
     use oktz_core::i18n::keys::router as k;
     let hari = detik / 86_400;
@@ -208,7 +196,6 @@ fn runtime_pendek(ctx: &Ctx, detik: u64) -> String {
     satuan(ctx, detik % 60, k::UNIT_SECOND, k::UNIT_SECONDS)
 }
 
-/// Kategori yang punya plugin, urut seperti versi awal. `owner` hanya untuk owner.
 pub(crate) fn kategori(ctx: &Ctx) -> Vec<(&'static str, usize)> {
     let mut hitung: BTreeMap<&'static str, usize> = BTreeMap::new();
     for p in all_plugins() {
@@ -231,9 +218,7 @@ pub(crate) fn kategori(ctx: &Ctx) -> Vec<(&'static str, usize)> {
     hasil
 }
 
-/// Kategori + command aktifnya — `getSortedCategories`.
 ///
-/// `getCommandsByCategory()` hanya menghitung plugin
 /// yang `isEnabled`, jadi plugin nonaktif tidak pernah masuk daftar.
 /// Menggunakan `meta.commands` bila ada (plugin bergrup), jika tidak pakai `meta.name`.
 fn kategori_perintah(ctx: &Ctx) -> Vec<(&'static str, Vec<String>)> {
@@ -268,7 +253,6 @@ fn kategori_perintah(ctx: &Ctx) -> Vec<(&'static str, Vec<String>)> {
     hasil
 }
 
-/// Prefix perintah — `m.prefix` / `config.command.prefix`.
 fn prefix(ctx: &Ctx) -> &str {
     if ctx.prefix.is_empty() {
         "."
@@ -338,7 +322,6 @@ fn build_menu_text(ctx: &Ctx) -> String {
     t
 }
 
-/// `getVerifiedQuoted` — kutipan kontak palsu.
 fn kutipan_kontak(ctx: &Ctx) -> CardQuote {
     let nomor = ctx.sender.split('@').next().unwrap_or(&ctx.sender);
     CardQuote::Contact {
@@ -349,7 +332,6 @@ fn kutipan_kontak(ctx: &Ctx) -> CardQuote {
     }
 }
 
-/// `safeThumbnail(getAssetBuffer(nama), 300)`.
 fn thumbnail(ctx: &Ctx, nama: &str) -> Option<Vec<u8>> {
     let aset = ctx.config().assets.get(nama)?;
     let byte = ctx.berkas().baca(aset).ok()?;
@@ -360,10 +342,8 @@ fn thumbnail(ctx: &Ctx, nama: &str) -> Option<Vec<u8>> {
         .ok()
 }
 
-/// `weatherMenu(city)` — cuaca open-meteo.
 ///
 /// Gagal jaringan tidak boleh menggagalkan command: hasilnya teks
-/// `"Cuaca tidak tersedia"` persis seperti versi awal.
 pub(crate) fn cuaca(ctx: &Ctx, kota: &str) -> String {
     let kode = |c: i64| -> &'static str {
         match c {
@@ -482,7 +462,6 @@ fn params_offer(sapaan: &str) -> serde_json::Value {
     })
 }
 
-/// `String.fromCharCode(8206).repeat(4001)`.
 fn readmore() -> String {
     "\u{200e}".repeat(4001)
 }
@@ -491,7 +470,6 @@ fn readmore() -> String {
 // Varian tampilan
 // --------------------------------------------------------------------------
 
-/// Kartu dengan dua `single_select`.
 fn varian_1(ctx: &Ctx) -> Reply {
     let bot = ctx.config();
     let push = if ctx.push_name.is_empty() {
@@ -764,7 +742,6 @@ fn varian_3(ctx: &Ctx) -> Reply {
         )
 }
 
-/// Kartu video dengan satu `single_select` per kategori.
 fn varian_4(ctx: &Ctx) -> Reply {
     let bot = ctx.config();
     let pref = prefix(ctx);
@@ -989,7 +966,6 @@ fn varian_7(ctx: &Ctx) -> Reply {
 
     let owner = bot.owner.number.first().cloned().unwrap_or_default();
     // /`1215-1229`: header video + video tempelan + quote
-    // stiker hanya kalau asetnya ada (versi awal membungkusnya `try/catch`).
     let mut konteks = CardContext::new().mention(ctx.sender.clone()).forwarded(99);
     if let Some(stiker) = stiker_fake(ctx) {
         konteks = konteks.quote(CardQuote::Sticker { source: stiker });
@@ -1076,16 +1052,12 @@ fn varian_8(ctx: &Ctx) -> Reply {
     Reply::text(format!("{} {body}", bot.info.website))
 }
 
-/// Aset yang benar-benar ada di disk. versi awal membungkus `prepareWAMessageMedia`
-/// dengan `try/catch` lalu jatuh ke kartu tanpa header;
 /// di Rust `MediaSource::path` yang hilang menggagalkan SELURUH kiriman, jadi
 /// header media hanya dipasang kalau berkasnya ada.
 fn aset_ada(ctx: &Ctx, nama: &str, bawaan: &str) -> Option<MediaSource> {
-    // `config.assets` sudah punya default path untuk tiap kunci.
     let jalur = ctx.config().assets.get(nama).unwrap_or(bawaan);
     match ctx.berkas().ada(jalur) {
         true => Some(MediaSource::path(jalur)),
-        // Diagnos: versi awal juga diam (`catch(() => null)`,), tapi
         // tanpa log hilangnya header tak bisa dibedakan dari bug kirim.
         false => {
             tracing::warn!(aset = %jalur, "aset header kartu tidak ada, kartu dikirim tanpa gambar");
@@ -1118,7 +1090,6 @@ fn header_video(ctx: &Ctx) -> CardHeader {
     }
 }
 
-/// `db.setting("menuVariant") || config.ui?.menuVariant || 2`.
 fn varian_aktif(ctx: &Ctx) -> i64 {
     ctx.setting_i64(SETTING_VARIANT)
         .filter(|v| *v > 0)
@@ -1126,13 +1097,9 @@ fn varian_aktif(ctx: &Ctx) -> i64 {
 }
 
 /// Varian 16 — menu utama persis (pilih
-/// lewat `.setmenu v16`): header smallcaps + status, body "{bot} in here",
-/// menu di footer, dan tombol `single_select` kategori + quick Owner.
 ///
-/// Rubby tidak menyaring kategori berdasarkan permission — semua kategori
 /// registry tampil (termasuk `owner`). Command per kategori diurut
-/// alfabetis seperti `formatSection` versi awal.
-fn varian_rubby(ctx: &Ctx) -> Reply {
+fn varian_interaktif(ctx: &Ctx) -> Reply {
     let bot = ctx.config();
     let pref = prefix(ctx);
     let sub = ctx
@@ -1196,7 +1163,6 @@ fn varian_rubby(ctx: &Ctx) -> Reply {
     }
 
     // (kategori, daftar perintah aktif serupanya) — alfabetis, tanpa filter
-    // permission (perilaku Rubby). Uniq + sort per `formatSection` versi awal.
     let registry = |c: &Ctx| -> Vec<(String, Vec<String>)> {
         let mut hitung: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for p in oktz_plugin_api::all_plugins() {
@@ -1232,7 +1198,6 @@ fn varian_rubby(ctx: &Ctx) -> Reply {
 
     let tr = |key: &'static str| sc(&ctx.tr(key));
 
-    // Sapaan per jam (`getGreeting`), huruf smallcaps.
     let greeting: String = match jakarta_parts(now_ms()).3 {
         4..=10 => format!("{} 🌄", tr(mk::GREET_MORNING)),
         11..=14 => format!("{} ☀️", tr(mk::GREET_AFTERNOON)),
@@ -1240,7 +1205,6 @@ fn varian_rubby(ctx: &Ctx) -> Reply {
         _ => format!("{} 🌙", tr(mk::GREET_NIGHT)),
     };
 
-    // Pengirim: @nomor kecuali JID LID (pakai pushName).
     let display: String = if ctx.sender.ends_with("@lid") {
         if ctx.push_name.is_empty() {
             "User".to_string()
@@ -1328,7 +1292,6 @@ fn varian_rubby(ctx: &Ctx) -> Reply {
         )
     };
 
-    // Baris `single_select` — sama dengan versi awal (`categoryRows`).
     let mut rows: Vec<CardRow> = vec![
         CardRow::new(
             format!("📑 {}", tr(mk::RUBBY_ALL_MENU)),
@@ -1429,7 +1392,7 @@ pub fn menu(ctx: Ctx) -> Reply {
         6 => varian_6(&ctx),
         7 => varian_7(&ctx),
         8 => varian_8(&ctx),
-        16 => varian_rubby(&ctx),
+        16 => varian_interaktif(&ctx),
         _ => Reply::text(build_menu_text(&ctx)),
     }
 }
@@ -1523,7 +1486,6 @@ mod tests {
 
     #[test]
     fn varian_bawaan_adalah_tiga() {
-        // `config.ui.menuVariant` = 3.
         assert_eq!(varian_aktif(&ctx()), 3);
         let mut c = ctx();
         c.settings = json!({ "menuVariant": 5 });
@@ -1581,26 +1543,24 @@ mod tests {
     }
 
     #[test]
-    fn varian_rubby_memakai_footer_dan_tombol_kategori() {
+    fn varian_interaktif_memakai_footer_dan_tombol_kategori() {
         let mut c = ctx();
         c.settings = json!({ "menuVariant": 16 });
         c.args = vec![];
         let r = menu(c);
         let kartu = kartu_pertama(r.without_mutations());
-        // Body = "{bot} in here" (Rubby `setBody`), isi menu di footer.
         assert_eq!(kartu.body, "Oktz Bot in here");
         let footer = kartu.footer.as_deref().unwrap_or_default();
         assert!(footer.contains("ꜱᴇʟᴀᴍᴀᴛ"), "{footer}"); // smallcaps greeting
         assert!(footer.contains("ᴏᴋᴛᴢ"), "{footer}"); // smallcaps "Oktz"
         assert!(footer.contains(".menu"), "{footer}");
-        // Tombol: single_select kategori + quick Owner.
         assert_eq!(kartu.buttons.len(), 2);
         assert_eq!(kartu.buttons[0].name, "single_select");
         assert_eq!(kartu.buttons[1].name, "quick_reply");
         assert_eq!(kartu.buttons[1].params["id"], ".owner");
         assert!(
             kartu.quote_order,
-            "menu Rubby selalu mengutip orderMessage akun resmi"
+            "menu varian interaktif mengutip orderMessage akun resmi"
         );
         assert!(!kartu.quote, "tidak mengutip pesan pemicu");
         let params = kartu.params.as_ref().expect("params").nilai();
@@ -1626,13 +1586,13 @@ mod tests {
         let header = kartu
             .header
             .as_ref()
-            .expect("varian rubby harus punya header");
+            .expect("varian interaktif harus punya header");
         assert!(header.title.is_none());
         assert_eq!(header.subtitle.as_deref(), Some("https://oktzz.xyz"));
     }
 
     #[test]
-    fn varian_rubby_sub_kategori_memuat_seksi_itu() {
+    fn varian_interaktif_sub_kategori_memuat_seksi_itu() {
         let mut c = ctx();
         c.settings = json!({ "menuVariant": 16 });
         c.args = vec!["tools".to_string()];
@@ -1640,7 +1600,6 @@ mod tests {
         let kartu = kartu_pertama(r.without_mutations());
         let footer = kartu.footer.as_deref().unwrap_or_default();
         assert!(footer.contains("ꜱᴇʟᴀᴍᴀᴛ"), "{footer}");
-        // Tanggal Rubby memakai emoji sendiri, bukan map oktz.
         assert!(footer.contains("🔧"), "{footer}");
     }
 
@@ -1682,7 +1641,7 @@ mod tests {
     }
 
     #[test]
-    fn varian_rubby_sub_all_memuat_total() {
+    fn varian_interaktif_sub_all_memuat_total() {
         let mut c = ctx();
         c.settings = json!({ "menuVariant": 16 });
         c.args = vec!["all".to_string()];

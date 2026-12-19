@@ -1,6 +1,4 @@
-//! `plugins/fun/putus.rs` — putuskan hubungan dengan pasangan tersimpan
-//!
-//! `Keterbatasan:` dua hal tidak bisa dicerminkan persis:
+//! Putuskan hubungan dengan pasangan tersimpan.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
@@ -8,7 +6,7 @@ use crate::common::jid_number;
 
 pub(crate) const NO_PARTNER: &str = "❌ *Kamu gak ada pacar wehh*";
 
-/// `Mutation::SetUser` yang mengosongkan pasangan — lihat catatan `Keterbatasan:`.
+/// `Mutation::SetUser` yang mengosongkan pasangan.
 fn clear_partner(jid: &str) -> Mutation {
     Mutation::SetUser {
         jid: jid.to_string(),
@@ -16,7 +14,6 @@ fn clear_partner(jid: &str) -> Mutation {
     }
 }
 
-/// `exData.fun?.pasangan === m.sender` — hanya bisa dijawab untuk member grup.
 fn is_mutual(ctx: &Ctx, partner_jid: &str) -> bool {
     ctx.roster
         .participants
@@ -129,7 +126,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("putus").unwrap();
         assert_eq!(p.meta.name, "putus");
         assert_eq!(p.meta.alias, ["breakup"]);
@@ -192,8 +189,6 @@ mod tests {
 
     #[test]
     fn a_one_sided_pair_only_clears_the_sender() {
-        // Mantan yang balas-follow tapi tidak ada di grup: `db.getUser` tidak
-        // terbaca, jadi `isMutual` false — persis cabang tanpa `if` di versi awal.
         let roster = member(
             THEM,
             serde_json::json!({ "fun": { "pasangan": "999@s.whatsapp.net" } }),

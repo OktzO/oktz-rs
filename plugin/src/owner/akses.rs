@@ -1,10 +1,7 @@
 //! Grant temporary/permanent command access to users.
 //!
-//! `Keterbatasan:` `db.getUser` / `db.setUser` dipindah ke `ctx.user_field` +
 //! `Mutation::SetUser`. Library `ms` untuk durasi tidak ada di Rust; parser durasi
 //! sederhana (`1h`, `1d`, `30d`, `1y`, `permanent`/`perm`) ditulis sendiri.
-//! `sock.parseMention` dan daftar interaktif `delakses` tidak ada di `Ctx`; del tanpa
-//! command spesifik menampilkan teks daftar akses aktif. Reaksi versi awal (`m.reply` tanpa
 //! reaksi eksplisit di akses) tidak dibawa.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
@@ -13,7 +10,6 @@ use serde_json::Value;
 const PERMANENT_KEYS: [&str; 2] = ["permanent", "perm"];
 
 /// `ms("30d")` — milidetik. Mengembalikan `None` untuk format tak dikenal
-// (padanan `NaN` yang falsy di versi awal).
 fn parse_duration(s: &str) -> Option<i64> {
     let s = s.trim();
     if s.is_empty() {
@@ -93,7 +89,6 @@ fn resolve_target(ctx: &Ctx) -> Option<String> {
     None
 }
 
-/// `m.args.filter(a => !a.includes("@") && !/^\d{10,}$/.test(a))`
 fn clean_args(args: &[String]) -> Vec<String> {
     args.iter()
         .filter(|a| !(a.contains('@') || a.len() >= 10 && a.chars().all(|c| c.is_ascii_digit())))
@@ -154,7 +149,6 @@ pub fn akses(ctx: Ctx) -> Reply {
     if is_list {
         let target_jid = target.as_deref().unwrap_or(&ctx.sender);
         let user_data = ctx.user_data.clone();
-        // `db.getUser(target)` — di port ini user_data adalah objek pengirim;
         // untuk target lain tidak ada jalan baca store selain user_data sendiri.
         // Pakai user_data sebagai akses target (batasan Ctx).
         let access = access_list(&user_data);
@@ -399,7 +393,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("akses").unwrap();
         assert_eq!(p.meta.name, "akses");
         assert_eq!(
@@ -418,7 +412,7 @@ mod tests {
     }
 
     #[test]
-    fn parse_duration_mirip_ms() {
+    fn parse_duration_memakai_satuan_waktu() {
         assert_eq!(parse_duration("30d"), Some(30 * 86_400_000));
         assert_eq!(parse_duration("1h"), Some(3_600_000));
         assert_eq!(parse_duration("1y"), Some(31_536_000_000));

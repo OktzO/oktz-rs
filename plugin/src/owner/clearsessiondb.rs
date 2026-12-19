@@ -1,4 +1,4 @@
-//! Plugin `.clearsessiondb` — bersihkan session basi saat membeludak:
+//! Plugin `.clearsessiondb` — bersihkan session basi saat membeludak.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
@@ -156,14 +156,14 @@ fn bersih_jadibot(root: &str, now: i64) -> (usize, usize, oktz_wa::session_clean
 /// Turso remote butuh async, plugin sinkron. `block_in_place` TIDAK cocok:
 /// runtime `current_thread` (main.rs memakainya untuk 1 core) panic di situ.
 /// Jadi jalankan runtime sendiri di thread terpisah — aman di kedua flavor.
-fn turso_bersih() -> Result<Option<(usize, bool)>, String> {
+fn turso_bersih() -> Result<Option<usize>, String> {
     let url = oktz_core::env::Env::get("TURSO_URL");
     let token = oktz_core::env::Env::get("TURSO_AUTH_TOKEN");
     let (Some(url), Some(token)) = (url, token) else {
         return Ok(None);
     };
     let hasil = std::thread::scope(|s| {
-        s.spawn(move || -> Result<Option<(usize, bool)>, String> {
+        s.spawn(move || -> Result<Option<usize>, String> {
             let rt = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()
@@ -186,7 +186,7 @@ fn turso_bersih() -> Result<Option<(usize, bool)>, String> {
     name = "clearsessiondb",
     alias = ["clearsesidb", "bersihkansessiondb"],
     category = "owner",
-    description = "Bersihkan session basi (karantina lokal + backup/legacy Turso), session aktif utuh",
+    description = "Bersihkan session basi (karantina lokal + backup Turso), session aktif utuh",
     usage = ".clearsessiondb",
     example = ".clearsessiondb",
     cooldown = 60,
@@ -263,12 +263,9 @@ pub fn clearsessiondb(ctx: Ctx) -> Reply {
         ));
     }
     match turso_bersih() {
-        Ok(Some((backup, legacy))) => laporan.push(ctx.tr_fill(
+        Ok(Some(backup)) => laporan.push(ctx.tr_fill(
             "plugins.clearsessiondb.k8cc32fa932",
-            &[
-                ("p0", &format!("{}", backup)),
-                ("p1", (if legacy { " + legacy dibersihkan" } else { "" })),
-            ],
+            &[("p0", &backup.to_string()), ("p1", "")],
         )),
         Ok(None) => laporan.push(crate::common::i18n_tr("plugins.clearsessiondb.k66de1d5f57")),
         Err(e) => laporan.push(ctx.tr_fill(

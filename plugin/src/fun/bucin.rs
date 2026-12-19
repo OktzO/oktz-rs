@@ -390,7 +390,6 @@ pub(crate) const BUCIN: [&str; 365] = [
     is_bot_admin = false
 )]
 pub fn bucin(_ctx: Ctx) -> Reply {
-    // versi awal: `if (!quote) { await m.reply('❌ Data tidak tersedia!'); return }`
     match random_item(&BUCIN) {
         Some(quote) => Reply::text(format!("```\"{quote}\"```\n\n")),
         None => Reply::text(crate::common::i18n_tr("plugins.bucin.k1173164e95")),
@@ -405,7 +404,6 @@ mod tests {
     const SENDER: &str = "628111@s.whatsapp.net";
 
     /// `find("bucin")` mengembalikan `cekbucin` — `bucin` adalah alias plugin
-    /// cek itu, dan tabrakan nama ini memang ada di versi awal. Test plugin fun
     /// harus mencari lewat `name` + `category`, bukan lewat alias
     /// dipakai plugin lain.
     fn fun_bucin() -> &'static oktz_plugin_api::PluginEntry {
@@ -436,7 +434,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let m = &fun_bucin().meta;
         assert_eq!(m.name, "bucin");
         assert_eq!(m.alias, ["gombal", "love", "romantis"]);
@@ -454,7 +452,6 @@ mod tests {
 
     #[test]
     fn the_quote_sits_inside_double_quotes_in_a_code_fence() {
-        // versi awal: ``` `${quote}` dengan kutip literal `"` di kedua sisi.
         for _ in 0..50 {
             let t = text_of(&run("")).to_string();
             assert!(
@@ -472,14 +469,14 @@ mod tests {
     }
 
     #[test]
-    fn an_argument_is_ignored_just_like_in_js() {
+    fn an_argument_is_ignored() {
         let __balasan = run("dong");
         let t = text_of(&__balasan);
         assert!(t.starts_with("```\""), "{t}");
     }
 
     #[test]
-    fn the_table_is_the_three_hundred_sixty_five_entries_of_bucin_json() {
+    fn bucin_table_has_three_hundred_sixty_five_entries() {
         assert_eq!(BUCIN.len(), 365);
         assert_eq!(
             BUCIN[0],

@@ -1,23 +1,15 @@
 //! Sakelar auto-AI per grup plus daftar persona.
 //!
-//! `Keterbatasan:` tiga tabel yang dipakai versi awal (`db.db.data.autoai`,
-//! `db.db.data.autoai_personas`, `db.db.data.autoai_global`) adalah tabel top-level, jadi
-//! dipetakan ke key global dengan nama yang sama di `settings` — persis seperti
 //! `clan/clancreate.rs` untuk `clans` dan `rpg/guild.rs` untuk `guilds`. Bentuk isinya sama
-//! dengan versi awal, hanya lokasinya berbeda.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
 use serde_json::{Map, Value};
 
-/// `db.db.data.autoai[chat]`
 const AUTOAI_KEY: &str = "autoai";
-/// `db.db.data.autoai_personas[key]`
 const PERSONAS_KEY: &str = "autoai_personas";
-/// `db.db.data.autoai_global`
 const GLOBAL_KEY: &str = "autoai_global";
 
-/// `characters`. Urutan array = urutan `Object.keys`,
 /// plugin ikut mencantumkan semua key itu ke user.
 const CHARACTERS: [(&str, &str, &str); 6] = [
     ("furina", "Furina", FURINA_INSTRUCTION),
@@ -38,7 +30,6 @@ const ELAINA_INSTRUCTION: &str = "Kamu adalah Elaina. Bicara lembut, tenang, per
 
 const WAGURI_INSTRUCTION: &str = "Kamu adalah Waguri. Bicara singkat, agak dingin tapi sebenarnya peduli. Sedikit tsundere, to the point, seperti chat biasa. Jangan mengaku sebagai AI.";
 
-/// `config.autoaiPersonas.Bell409`. Disalin utuh; di versi awal
 /// nilainya `\r\n` di file, tapi template literal menormalkan itu jadi `\n`.
 const BELL409_INSTRUCTION: &str = "- Nama kamu adalah Bella Clarissa, lebih suka dipanggil Bella.\n\
 - Kamu berpikir bahwa kamu adalah manusia, bukan AI atau bot.\n\
@@ -49,8 +40,6 @@ const BELL409_INSTRUCTION: &str = "- Nama kamu adalah Bella Clarissa, lebih suka
 - Meskipun kadang dingin, kamu tetap bisa menunjukkan perhatian dan kepedulian.\n\
 - Kalau ada yang chat tidak pantas, segera marahi atau beri nasihat.\n\
 - Jangan mengaku sebagai AI atau bot.";
-
-// ================================ state store ================================
 
 fn autoai_table(ctx: &Ctx) -> Map<String, Value> {
     ctx.setting(AUTOAI_KEY)
@@ -79,7 +68,6 @@ fn set_setting(key: &str, value: Value) -> Mutation {
     }
 }
 
-/// `db.db.data.autoai[chat]`.
 fn group_config(ctx: &Ctx) -> Value {
     autoai_table(ctx)
         .get(&ctx.chat)
@@ -88,16 +76,17 @@ fn group_config(ctx: &Ctx) -> Value {
 }
 
 fn global_label(ctx: &Ctx) -> &'static str {
-    if crate::common::js_truthy(global_table(ctx).get("enabled")) {
+    if global_table(ctx)
+        .get("enabled")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
         "✅ Aktif"
     } else {
         "❌ Nonaktif"
     }
 }
 
-// ================================== util ==================================
-
-/// `s.substring(0, n)` + `s.length > n ? "...": ""`. `substring` versi awal memakai
 /// unit UTF-16; di sini penghitungan per `char` — sama untuk teks ASCII,
 /// untuk teks non-ASCII bedanya hanya pada posisi potongnya.
 fn clip(s: &str, max: usize) -> (String, bool) {
@@ -105,7 +94,6 @@ fn clip(s: &str, max: usize) -> (String, bool) {
     (s.chars().take(max).collect(), long)
 }
 
-/// `String(x).replace(/\s+/g, "_")`.
 fn collapse_ws(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut in_ws = false;
@@ -142,7 +130,6 @@ fn find_ci(hay: &[char], needle: &str) -> Option<usize> {
     })
 }
 
-/// `--name=(\w+)` lalu `toLowerCase()`.
 fn flag_word(full: &str, name: &str) -> Option<String> {
     let hay: Vec<char> = full.chars().collect();
     let start = find_ci(&hay, &format!("--{name}="))? + name.len() + 3;
@@ -160,7 +147,6 @@ fn flag_word(full: &str, name: &str) -> Option<String> {
     Some(out.to_lowercase())
 }
 
-/// `--name=(a|b)` lalu `toLowerCase()`; alternasi pertama yang cocok.
 fn flag_choice(full: &str, name: &str, choices: &[&str]) -> Option<String> {
     let hay: Vec<char> = full.chars().collect();
     let start = find_ci(&hay, &format!("--{name}="))? + name.len() + 3;
@@ -187,9 +173,7 @@ fn starts_flag_at(hay: &[char], from: usize) -> bool {
         .any(|flag| tail.starts_with(flag))
 }
 
-/// `--logic=(.+?)(?=\s+--(?:persona|type|logic|mode)|$)` lalu `.trim()`.
 ///
-/// `.` di regex versi awal tidak melompati `\n`/`\r`, jadi kalau ada pemisah baris
 /// sebelum flag berikutnya, pencocokan berhenti di situ atau gagal sama sekali
 /// Bukan ikut memotong.
 fn flag_logic(full: &str) -> Option<String> {
@@ -245,7 +229,6 @@ fn response_label(response_type: &str) -> &'static str {
     }
 }
 
-/// `[...Object.keys(characters)...Object.keys(personas), "custom"].join(", ")`
 fn key_list(personas: &Map<String, Value>) -> String {
     let mut parts: Vec<String> = CHARACTERS
         .iter()
@@ -255,8 +238,6 @@ fn key_list(personas: &Map<String, Value>) -> String {
     parts.push("custom".to_string());
     parts.join(", ")
 }
-
-// ============================== tampilannya ==============================
 
 fn global_on_text(character_name: &str, response_type: &str) -> String {
     crate::common::i18n_tr_fill(
@@ -321,7 +302,6 @@ fn config_value(
     })
 }
 
-/// `m.reply(txt, { mentions: [m.sender] })`.
 fn save_group_config(ctx: &Ctx, config: Value, text: String) -> Reply {
     let mut table = autoai_table(ctx);
     table.insert(ctx.chat.clone(), config);
@@ -332,13 +312,10 @@ fn save_group_config(ctx: &Ctx, config: Value, text: String) -> Reply {
     .with_mutation(set_setting(AUTOAI_KEY, Value::Object(table)))
 }
 
-// =============================== subcommand ===============================
-
 fn tambah_persona(ctx: &Ctx, full: &str) -> Reply {
     if !ctx.is_owner {
         return Reply::text(ctx.tr("plugins.autoai.k4e7239ce85").to_string());
     }
-    // `fullArgs.replace(/^tambahpersona\s*/i, "")`
     let rest = strip_leading_ci(full, "tambahpersona")
         .trim_start()
         .to_string();
@@ -406,12 +383,16 @@ fn hapus_persona(ctx: &Ctx) -> Reply {
 }
 
 fn set_enable_commands(ctx: &Ctx, enable: bool) -> Reply {
-    // `!m.isAdmin && !m.isOwner` sudah dijaga gerbang handler.
     let mut config = group_config(ctx);
-    if !crate::common::js_truthy(config.get("enabled")) {
+    if config.get("enabled").and_then(Value::as_bool) != Some(true) {
         return Reply::text(ctx.tr("plugins.autoai.kffe23f8507").to_string());
     }
-    if crate::common::js_truthy(config.get("enableCommands")) == enable {
+    if config
+        .get("enableCommands")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+        == enable
+    {
         return Reply::text(if enable {
             "ℹ️ *Command sudah di-enable*\n\n> User tetap bisa pakai command walau AutoAI aktif"
         } else {
@@ -485,7 +466,6 @@ fn global_toggle(ctx: &Ctx, full: &str, personas: &Map<String, Value>) -> Reply 
         .get(1)
         .map(|a| a.to_lowercase())
         .unwrap_or_default();
-    // `db.db.data.autoai_global = { enabled: false }` saat tabel belum ada.
     let mut global = match global_table(ctx) {
         Value::Object(map) => map,
         _ => Map::from_iter([("enabled".to_string(), serde_json::json!(false))]),
@@ -496,7 +476,7 @@ fn global_toggle(ctx: &Ctx, full: &str, personas: &Map<String, Value>) -> Reply 
             "plugins.autoai.k8bc5d820fa",
             &[(
                 "p0",
-                (if crate::common::js_truthy(global.get("enabled")) {
+                (if global.get("enabled").and_then(Value::as_bool) == Some(true) {
                     "✅ Aktif"
                 } else {
                     "❌ Nonaktif"
@@ -541,17 +521,22 @@ fn global_toggle(ctx: &Ctx, full: &str, personas: &Map<String, Value>) -> Reply 
         },
         None => {
             let existing = global.get("instruction");
-            if crate::common::js_truthy(existing) {
+            if existing
+                .and_then(Value::as_str)
+                .is_some_and(|s| !s.is_empty())
+            {
                 let character = global
                     .get("character")
-                    .filter(|v| crate::common::js_truthy_value(v))
-                    .map(|v| str_of(Some(v)))
-                    .unwrap_or_else(|| "global".to_string());
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("global")
+                    .to_string();
                 let character_name = global
                     .get("characterName")
-                    .filter(|v| crate::common::js_truthy_value(v))
-                    .map(|v| str_of(Some(v)))
-                    .unwrap_or_else(|| "Global".to_string());
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("Global")
+                    .to_string();
                 (str_of(existing), character, character_name)
             } else {
                 return Reply::text(
@@ -614,7 +599,11 @@ fn help(ctx: &Ctx, personas: &Map<String, Value>) -> Reply {
 fn turn_off(ctx: &Ctx) -> Reply {
     let mut table = autoai_table(ctx);
     table.insert(ctx.chat.clone(), serde_json::json!({ "enabled": false }));
-    let suffix = if crate::common::js_truthy(global_table(ctx).get("enabled")) {
+    let suffix = if global_table(ctx)
+        .get("enabled")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
         "\n\n> ℹ️ Global masih aktif, tapi grup ini opted-out\n> ℹ️ Ketik *.autoai global off* untuk matikan global"
     } else {
         ""
@@ -688,8 +677,6 @@ fn activate(ctx: &Ctx, flags: &Flags, personas: &Map<String, Value>) -> Reply {
     save_group_config(ctx, config, text)
 }
 
-// ================================ handler ================================
-
 #[plugin(
     name = "autoai",
     alias = ["aai"],
@@ -708,7 +695,6 @@ pub fn autoai(ctx: Ctx) -> Reply {
     if !ctx.is_group {
         return Reply::text(ctx.tr("plugins.autoai.kb05716fe4c").to_string());
     }
-    // `m.isAdmin` = pengirim admin grup, bukan status admin bot.
     if !ctx.roster.is_admin(&ctx.sender) && !ctx.is_owner {
         return Reply::text(ctx.tr("plugins.autoai.kf1093560cb").to_string());
     }
@@ -731,14 +717,10 @@ pub fn autoai(ctx: Ctx) -> Reply {
     match subcmd.as_deref() {
         Some("off") => turn_off(&ctx),
         Some("on") => activate(&ctx, &flags, &personas),
-        // `!mode || !["on", "off"].includes(mode)`
         _ => help(&ctx, &personas),
     }
 }
 
-// ============================ waktu ISO ============================
-
-/// `new Date().toISOString()`. `civil_from_days` di `common.rs` masih
 /// private, jadi invers algoritma civil-calendar-nya ditulis ulang di sini.
 fn iso_now() -> String {
     let ms = crate::common::now_ms();
@@ -768,7 +750,6 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
     (if month <= 2 { year + 1 } else { year }, month, day)
 }
 
-/// `String.prototype.replace(new RegExp("^" + prefix, "i"), "")` untuk prefix
 /// ASCII — dipakai `tambahpersona`.
 fn strip_leading_ci(text: &str, prefix: &str) -> String {
     let hay: Vec<char> = text.chars().collect();
@@ -857,7 +838,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = find("autoai").unwrap();
         assert_eq!(p.meta.name, "autoai");
         assert_eq!(p.meta.alias, ["aai"]);
@@ -970,7 +951,7 @@ mod tests {
     }
 
     #[test]
-    fn the_default_response_type_and_mode_match_the_js_fallbacks() {
+    fn the_default_response_type_and_mode_match_the_fallbacks() {
         let r = run(&["on", "--persona=zeta"]);
         let stored = setting_written(&r, AUTOAI_KEY);
         assert_eq!(stored[CHAT]["responseType"], serde_json::json!("text"));
@@ -1051,7 +1032,6 @@ mod tests {
             ),
             "{t}"
         );
-        // `--persona` ada tapi tidak dikenal -> varian versi awal,
         // TIDAK punya baris `> Custom:` (itu hanya untuk `!charKey`, `:359`).
         assert!(
             t.ends_with("> Contoh: .autoai on --persona=furina --type=voice"),
@@ -1092,7 +1072,6 @@ mod tests {
 
     #[test]
     fn tambahpersona_normalises_the_key_and_stores_the_creator() {
-        // `ctx.text` = teks SETELAH kata command, jadi
         // "tambahpersona" bukan bagian dari args.
         let r = run_owner(
             &[
@@ -1419,7 +1398,7 @@ mod tests {
     }
 
     #[test]
-    fn the_iso_timestamp_is_written_in_the_utc_shape_js_produces() {
+    fn the_iso_timestamp_is_written_in_the_utc_shape_produces() {
         let stamp = iso_now();
         assert_eq!(stamp.len(), 24, "{stamp}");
         assert!(stamp.ends_with('Z'), "{stamp}");
@@ -1435,7 +1414,6 @@ mod tests {
 
     #[test]
     fn collapse_ws_replaces_each_run_with_one_underscore() {
-        // Tanpa lowercase: `.toLowerCase()`-nya terpisah di `tambah_persona`.
         assert_eq!(collapse_ws("Nexa  AI"), "Nexa_AI");
         assert_eq!(collapse_ws("a\tb\nc"), "a_b_c");
         assert_eq!(collapse_ws("nospace"), "nospace");

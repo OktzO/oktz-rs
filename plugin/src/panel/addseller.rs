@@ -1,14 +1,10 @@
 //! Kelola seller/reseller panel.
 //!
-//! `Keterbatasan:` `isLid`/`lidToJid` tidak ada di `Ctx`; JID dipakai apa adanya seperti
-//! `cleanJid` tanpa cabang LID. Sinkronisasi `config.pterodactyl` dari legacy data tidak
-//! ada padanannya karena `Ctx::config()` read-only dan tanpa field pterodactyl — tidak
 //! berpengaruh pada balasan.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 use serde_json::{Map, Value};
 
-/// `getLegacyData()` — jalur berkas + bentuk default.
 const LEGACY_PATH: &str = "database/cpanel/legacy_sellers.json";
 
 fn legacy_default() -> Value {
@@ -18,8 +14,6 @@ fn legacy_default() -> Value {
     Value::Object(m)
 }
 
-/// `getLegacyData()` — gagal parse = default,
-/// seperti `try { JSON.parse } catch { default }`.
 fn muat_legacy(ctx: &Ctx) -> Value {
     match ctx.berkas().baca_teks(LEGACY_PATH) {
         Ok(teks) => serde_json::from_str(&teks).unwrap_or_else(|_| legacy_default()),
@@ -27,7 +21,6 @@ fn muat_legacy(ctx: &Ctx) -> Value {
     }
 }
 
-/// `saveLegacyData()` — buat folder induk dulu.
 fn simpan_legacy(ctx: &Ctx, data: &Value) -> bool {
     let _ = ctx.berkas().buat_folder("database/cpanel");
     let Ok(json) = serde_json::to_string_pretty(data) else {
@@ -36,7 +29,6 @@ fn simpan_legacy(ctx: &Ctx, data: &Value) -> bool {
     ctx.berkas().tulis_teks(LEGACY_PATH, &json).is_ok()
 }
 
-/// `getNumber(jid)` — `cleanJid(jid).split('@')[0]`;
 /// `cleanJid` tanpa LID: JID tanpa `@` diberi `@s.whatsapp.net`.
 fn nomor_dari_jid(jid: &str) -> Option<String> {
     let clean = if jid.contains('@') {
@@ -50,7 +42,6 @@ fn nomor_dari_jid(jid: &str) -> Option<String> {
     if nomor.is_empty() { None } else { Some(nomor) }
 }
 
-/// `hasAccess(senderJid, isOwner, legacyData)` —
 /// owner, atau nomor sender ada di `ownerPanels`.
 fn punya_akses(ctx: &Ctx, data: &Value) -> bool {
     if ctx.is_owner {
@@ -65,7 +56,6 @@ fn punya_akses(ctx: &Ctx, data: &Value) -> bool {
         .unwrap_or(false)
 }
 
-/// Daftar seller sebagai `Vec<String>` — `legacyData.sellers || []`.
 fn daftar_seller(data: &Value) -> Vec<String> {
     data.get("sellers")
         .and_then(Value::as_array)
@@ -81,7 +71,6 @@ fn sudah_seller(data: &Value, nomor: &str) -> bool {
     daftar_seller(data).iter().any(|s| s == nomor)
 }
 
-/// `m.react('✅')` sebelum `m.reply(...)` (,
 /// `:153-162`).
 fn balas_dengan_reaksi(text: String) -> Reply {
     Reply::text(text).with_reaction("✅")
@@ -124,7 +113,6 @@ pub fn addseller(ctx: Ctx) -> Reply {
         return cmd_list(&data);
     }
 
-    // Target: quoted → mention → teks → sender.
     let target_user = if let Some(q) = ctx.quoted() {
         nomor_dari_jid(&q.sender)
     } else if let Some(jid) = ctx.mentioned.first() {
@@ -155,7 +143,6 @@ pub fn addseller(ctx: Ctx) -> Reply {
     if is_del {
         return cmd_del(&ctx, &data, &target);
     }
-    // Tidak terjangkau lewat registry (enam kunci tercakup semua); di versi awal
     // handler hanya berhenti tanpa balasan.
     Reply::None
 }
@@ -280,7 +267,7 @@ mod tests {
     const PANEL: &str = "628222@s.whatsapp.net";
 
     #[test]
-    fn semua_enam_kunci_js_resolve() {
+    fn semua_enam_kunci_resolve() {
         for kunci in [
             "addseller",
             "addreseller",
@@ -312,7 +299,7 @@ mod tests {
         assert_eq!(m.category, "panel");
         assert_eq!(m.description, "Kelola seller/reseller panel");
         assert_eq!(m.cooldown, 5);
-        assert!(!m.is_owner, "isOwner: false di JS");
+        assert!(!m.is_owner, "is_owner false");
         assert!(!m.is_group && !m.is_private);
     }
 
@@ -463,7 +450,6 @@ mod tests {
 
     #[test]
     fn tanpa_target_sama_sekali_pakai_nomor_sender() {
-        // `else { targetUser = getNumber(m.sender) }` — sender selalu valid,
         // jadi kartu bantuan hanya muncul bila sender tak bisa dibaca.
         let c = ctx("addseller", "", true);
         let t = teks(&addseller(c));

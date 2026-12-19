@@ -4,9 +4,6 @@
 //! `db.getAllUsers()` tidak tersedia di `Ctx` (hanya data pengirim yang diekspos). Jadi
 //! jumlahnya selalu `0`.
 //!
-//! `Keterbatasan:` `sock.sendMessage(..., { contextInfo: getRegistrationContextInfo() })`
-//! menandai pesan sebagai forwarded dari surat berita. `Reply::Text` tidak punya slot
-//! `contextInfo`, jadi penandaan itu tidak ikut.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
@@ -171,7 +168,7 @@ mod tests {
     }
 
     #[test]
-    fn terdaftar_dengan_meta_js() {
+    fn terdaftar_dengan_meta_yang_diharapkan() {
         let p = find("sistemdaftar").unwrap();
         assert_eq!(p.meta.name, "sistemdaftar");
         assert_eq!(p.meta.alias, ["regmode", "wajibdaftar", "togglereg"]);

@@ -1,11 +1,5 @@
-//! Unduh satu font Nerd Font.
-//!
-//! `Keterbatasan:` `sharp` tidak ada di API plugin: `jpegThumbnail` hasil `.resize(50, 50)`
-//! tidak ikut. Sisanya (dokumen zip + caption) ada padanannya di `Reply::Document`.
-//!
-//! `Keterbatasan:` `sock.sendMessage` di `:74` tidak di-`await`, jadi handler versi awal
-//! selalu selesai tanpa balasan apa pun; di sini dokumennya dikembalikan sebagai balasan
-//! karena itu satu-satunya jalanpipeline untuk mengirim media.
+//! Unduh satu font Nerd Font sebagai dokumen ZIP dengan caption; thumbnail
+//! `jpegThumbnail` tidak disertakan karena `sharp` tidak tersedia di API plugin.
 
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 
@@ -32,8 +26,7 @@ pub(crate) fn caption(prefix: &str) -> String {
     )
 }
 
-/// `res.find((d) => d?.name.toLowerCase() === query.toLowerCase())` (`:70`) —
-/// `find` mengembalikan item PERTAMA, bukan yang terbaik.
+/// Cari font pertama yang namanya sama tanpa membedakan huruf besar/kecil.
 pub(crate) fn cari<'a>(fonts: &'a [Font], query: &str) -> Option<&'a Font> {
     let q = query.to_lowercase();
     fonts.iter().find(|f| f.name.to_lowercase() == q)
@@ -57,8 +50,7 @@ pub(crate) fn cari<'a>(fonts: &'a [Font], query: &str) -> Option<&'a Font> {
     is_bot_admin = false
 )]
 pub fn nerdfont_ambil(ctx: Ctx) -> Reply {
-    // `m.text?.trim()?.toLowerCase()` (`:65`) — pesan "tidak ditemukan" ikut
-    // memuat versi kecil itu, bukan input mentah.
+    // Query dinormalisasi ke huruf kecil untuk pencocokan dan pesan.
     let query = ctx.text.trim().to_lowercase();
 
     if query.is_empty() {
@@ -70,7 +62,7 @@ pub fn nerdfont_ambil(ctx: Ctx) -> Reply {
     };
     let html = res.text();
 
-    // `parse_fonts` `Err` = `TypeError` dari `match(..)[1]`, sama seperti di versi awal.
+    // Halaman yang tidak memiliki label wajib dianggap gagal diparse.
     let fonts = match parse_fonts(&html) {
         Ok(f) => f,
         Err(_) => return Reply::text(crate::common::error_template(&ctx)),
@@ -80,8 +72,6 @@ pub fn nerdfont_ambil(ctx: Ctx) -> Reply {
         return Reply::text(tidak_ditemukan(&query));
     };
 
-    // `document: { url }, fileName: data.name, mimetype: "application/zip"`.
-    // `jpegThumbnail` butuh `sharp` — tidak ada di API plugin.
     Reply::Document {
         media: Some(MediaSource::url(&font.download_url).with_mimetype("application/zip")),
         file_name: font.name.clone(),
@@ -187,7 +177,7 @@ Info: A patched font</div>
     </div>"#;
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("nerdfont-ambil").unwrap();
         assert_eq!(p.meta.name, "nerdfont-ambil");
         assert_eq!(p.meta.alias, ["dafont-ambil", "fontambil"]);
@@ -290,7 +280,7 @@ Info: A patched font</div>
 
     #[test]
     fn a_broken_page_reports_the_error_template_instead_of_panicking() {
-        // Tanpa `Version:` -> `match(..)[1]` melempar di versi awal.
+        // Tanpa `Version:` halaman dianggap gagal diparse.
         let rusak = r#"<div class="item">
       <span class="nerd-font-invisible-text">X</span>
       <div>Info: Y</div>

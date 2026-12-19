@@ -259,7 +259,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_sama_dengan_js() {
+    fn meta_sesuai_definisi() {
         let p = oktz_plugin_api::find("gag2").unwrap();
         assert_eq!(p.meta.name, "gag2");
         assert_eq!(p.meta.alias, ["growagarden2"]);

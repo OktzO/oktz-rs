@@ -4,7 +4,6 @@ use oktz_plugin_api::{Ctx, Reply, plugin};
 
 use crate::common::parse_int;
 
-/// Default satu hari, `args[0]` berupa jam 1..720.
 pub(crate) fn pin_duration(args: &[String]) -> i64 {
     let mut duration = 86_400;
     if let Some(first) = args.first().filter(|a| !a.is_empty())
@@ -16,7 +15,6 @@ pub(crate) fn pin_duration(args: &[String]) -> i64 {
     duration
 }
 
-/// . Teksnya memakai `.pinchat` literal, bukan `m.prefix`.
 const NO_QUOTE: &str = "⚠️ *ᴠᴀʟɪᴅᴀsɪ ɢᴀɢᴀʟ*\n\n\
 > Reply pesan yang ingin di-pin!\n\n\
 *Cara penggunaan:*\n\
@@ -45,8 +43,6 @@ pub fn pinchat(ctx: Ctx) -> Reply {
         return Reply::text(crate::common::i18n_tr("plugins.gcpinchat.k8326fd83c9"));
     };
 
-    // `quoted.key.id` tidak ada di `QuotedMessage`; `QuotedMessage::id` adalah
-    // padanannya. `Keterbatasan:` `key.rawParticipant`/`key.participant` juga tidak
     // terbawa — tidak masalah karena pin-nya sendiri tidak diimplementasikan.
     let _ = quoted;
     let _duration = pin_duration(&ctx.args);
@@ -96,7 +92,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let e = find("gcpinchat").unwrap();
         assert_eq!(e.meta.name, "gcpinchat", "nama plugin bukan nama file");
         assert_eq!(e.meta.alias, ["pinmsg", "pinpesan"]);
@@ -155,11 +151,9 @@ mod tests {
         assert_eq!(pin_duration(&["1".into()]), 3600);
         assert_eq!(pin_duration(&["24".into()]), 86_400);
         assert_eq!(pin_duration(&["720".into()]), 720 * 3600);
-        // Di luar rentang, bukan angka, dan sisa `parseInt` — semua default.
         for bad in ["0", "721", "-5", "abc", "24jam", ""] {
             assert_eq!(pin_duration(&[bad.into()]), 86_400, "arg {bad:?}");
         }
-        // `parseInt` berhenti di karakter non-digit pertama.
         assert_eq!(pin_duration(&["12.5".into()]), 12 * 3600);
     }
 

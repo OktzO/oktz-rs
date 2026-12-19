@@ -1,9 +1,6 @@
 //! Baca `users[sender].koin`.
 //!
-//! `Keterbatasan:` `Ctx::user_data` hanya diisi untuk `sender` (lihat
-//! `oktz-wa/src/pipeline.rs`), sedangkan versi awal membaca `db.getUser(targetJid)` setelah
 //! mention. Untuk target selain sender angka yang tampil adalah milik pengirim. Tambahkan
-//! `user_data_for(target)` ke `Ctx` kalau router mau membaca state target.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 use serde_json::Value;
@@ -28,7 +25,6 @@ pub(crate) fn format_koin(num: i64) -> String {
     crate::tools::kalkulatormbg::thousands_id(n)
 }
 
-/// `config.isOwner(targetJid)` — hanya bisa dijawab untuk pengirim; `Ctx`
 /// membawa satu flag untuk satu orang.
 pub(crate) fn status_of(ctx: &Ctx) -> &'static str {
     if ctx.is_owner {
@@ -102,7 +98,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("koin").unwrap();
         assert_eq!(p.meta.name, "koin");
         assert_eq!(p.meta.alias, ["saldo", "money", "cash", "coin", "coins"]);
@@ -121,8 +117,6 @@ mod tests {
             assert_eq!(oktz_plugin_api::find(a).unwrap().meta.name, "koin");
         }
     }
-
-    // - format angka ------------------------------------------------------
 
     #[test]
     fn format_koin_switches_unit_at_each_threshold() {
@@ -172,7 +166,7 @@ mod tests {
         );
         assert!(
             run(serde_json::json!({"isPremium": false}), vec![], false).contains("Status 〕* Free"),
-            "`false` harus tetap Free, bukan `undefined`"
+            "false harus tetap Free"
         );
     }
 

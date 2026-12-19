@@ -8,8 +8,6 @@ pub(crate) fn berat_kg() -> u32 {
     roll(60) + 40
 }
 
-/// . Ambang 55 dan 45 (bukan kelipatan 10) — inilah
-/// membedakannya dari `cek.rs`.
 pub(crate) fn berat_desc(kg: u32) -> &'static str {
     if kg >= 90 {
         "Big boy/girl! 💪"
@@ -124,9 +122,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js() {
-        // Template versi awal — termasuk penanda bold
-        // harus tertutup dan baris kosong berisi empat spasi.
+    fn output_matches_expected() {
         for _ in 0..500 {
             let (text, mentions) = split(&run(ctx_with(Some(OTHER))));
             let kg = kg_of(&text);
@@ -141,7 +137,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js_untuk_diri_sendiri() {
+    fn self_output_matches_expected() {
         for _ in 0..500 {
             let (text, mentions) = split(&run(ctx_with(None)));
             let kg = kg_of(&text);
@@ -160,7 +156,10 @@ mod tests {
         for _ in 0..2000 {
             let (text, _) = split(&run(ctx_with(Some(OTHER))));
             let kg = kg_of(&text);
-            assert!((40..=99).contains(&kg), "bobot di luar rentang JS: {kg}");
+            assert!(
+                (40..=99).contains(&kg),
+                "bobot di luar rentang 40..=99: {kg}"
+            );
             let hits: Vec<usize> = TIERS
                 .iter()
                 .enumerate()

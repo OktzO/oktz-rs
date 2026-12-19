@@ -1,11 +1,7 @@
 //! Kelola owner/ceo/reseller per server.
 //!
-//! `Keterbatasan:` menyimpan tiap pasangan role/server di file sendiri
-//! (`database/cpanel/<role>_<server>.json`). `Mutation` hanya punya `SetSetting`, jadi
-//! semua daftar dipindah ke satu setting `cpanelRoles` dengan kunci `"<role>_<server>"` →
 //! array nomor. Pemetaan 1:1, hanya tempatnya yang berbeda.
 //!
-//! `Keterbatasan:` `isLid(jid)` → `lidToJid(jid)` tidak diimplementasikan; butuh cache file
 //! `database/lid-cache.json` plus `jidDecode` dari `onigis`. JID `@lid` karena itu diproses
 //! apa adanya: angka device-nya yang dipakai.
 
@@ -14,10 +10,8 @@ use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 /// `VALID_SERVERS`.
 pub(crate) const SERVERS: [&str; 5] = ["v1", "v2", "v3", "v4", "v5"];
 /// `VALID_ROLES` — urutan ini menentukan role pertama
-/// yang cocok di `getUserRole`.
 pub(crate) const ROLES: [&str; 3] = ["owner", "ceo", "reseller"];
 
-/// Bentuk `setting("cpanelRoles")`.
 const STORE: &str = "cpanelRoles";
 
 fn key(role: &str, server: &str) -> String {
@@ -59,7 +53,6 @@ fn capitalize(s: &str) -> String {
     }
 }
 
-/// `cleanJid` + `getNumber` digabung: versi awal membentuk JID lengkap lalu memotong
 /// bagian sebelum `@`. Hasilnya sama persis dengan memotong langsung.
 fn number_of(jid: &str) -> Option<String> {
     let trimmed = jid.trim();
@@ -197,7 +190,6 @@ pub fn rolemanager(ctx: Ctx) -> Reply {
         ));
     }
 
-    // Urutan target: reply, lalu mention, lalu angka di teks — sama seperti versi awal.
     let target = ctx
         .quoted()
         .and_then(|q| number_of(&q.sender))
@@ -227,7 +219,6 @@ pub fn rolemanager(ctx: Ctx) -> Reply {
     let mut list = list_for(&ctx, role, server);
 
     if action == "add" {
-        // `addRole(targetUser, server, role)` — `getUserRole` di versi awal
         // dipanggil atas TARGET, bukan atas pengirim.
         if let Some(existing) = role_of(&ctx, &target, server) {
             return Reply::text(ctx.tr_fill(
@@ -314,7 +305,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("addownerv1").unwrap();
         assert_eq!(p.meta.name, "addownerv1");
         assert_eq!(p.meta.category, "panel");
@@ -329,7 +320,6 @@ mod tests {
 
     #[test]
     fn all_forty_five_generated_commands_resolve() {
-        // 3 role x 5 server x 3 aksi — angka ini berasal dari loop di versi awal.
         assert_eq!(ROLES.len() * SERVERS.len() * 3, 45);
         let mut seen = 0;
         for role in ROLES {
@@ -399,7 +389,6 @@ mod tests {
             "628111@s.whatsapp.net",
             true,
         );
-        // Owner tetap butuh target: guard `!targetUser` di versi awal jalan untuk semua.
         let t = body(&r);
         assert!(t.starts_with("⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*"), "{t}");
         assert!(t.contains("> `.addownerv1 @user`"), "{t}");

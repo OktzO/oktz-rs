@@ -90,7 +90,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("listantilink").unwrap();
         assert_eq!(p.meta.name, "listantilink");
         assert_eq!(p.meta.alias, ["antilinklist", "cekantilink"]);
@@ -131,8 +131,6 @@ mod tests {
 
     #[test]
     fn a_wrong_typed_antilink_list_falls_back_to_empty() {
-        // `groupData.antilinkList || []`: string bukan array masih punya
-        // `.length > 0`, jadi versi awal masuk cabang custom lalu `.forEach` meledak.
         // `group_list` mengembalikan slice kosong — tidak panic.
         let out = run(serde_json::json!({"antilinkList": "bukan-array"}));
         assert!(!out.contains("➕ *ᴄᴜsᴛᴏᴍ*"));
@@ -155,7 +153,7 @@ mod tests {
     }
 
     #[test]
-    fn the_two_blocks_close_with_the_javascript_box_chars() {
+    fn the_two_blocks_close_with_the_box_chars() {
         let out = run(serde_json::json!({"antilinkList": ["x.example"]}));
         assert_eq!(out.matches("╰┈┈┈┈┈┈┈┈⬡").count(), 2);
         assert_eq!(out.matches("╭┈┈⬡").count(), 2);
@@ -171,7 +169,7 @@ mod tests {
     }
 
     #[test]
-    fn default_table_is_the_js_list_verbatim() {
+    fn default_table_is_the_list_verbatim() {
         assert_eq!(DEFAULT_BLOCKED_LINKS.len(), 7);
         assert_eq!(DEFAULT_BLOCKED_LINKS[0], "chat.whatsapp.com");
         assert_eq!(DEFAULT_BLOCKED_LINKS[6], "discord.com/invite");

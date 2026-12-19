@@ -35,10 +35,9 @@ pub(crate) fn find_item(key: &str) -> Option<(&'static str, &'static str, i64, i
     SHOP_ITEMS.iter().find(|i| i.0 == key).copied()
 }
 
-/// `Math.max(1, parseInt(args[2]) || 1)`.
+/// Jumlah item minimal satu.
 pub(crate) fn qty_of(raw: Option<&String>) -> i64 {
-    crate::common::parse_int(raw.map(String::as_str).unwrap_or(""))
-        .filter(|n| *n != 0)
+    raw.and_then(|s| s.trim().parse::<i64>().ok())
         .unwrap_or(1)
         .max(1)
 }
@@ -142,7 +141,6 @@ pub fn merchant(ctx: Ctx) -> Reply {
         });
     }
 
-    // sell
     let have = inv.get(key.as_str()).and_then(Value::as_i64).unwrap_or(0);
     if have < qty {
         return Reply::text(ctx.tr_fill(
@@ -152,7 +150,6 @@ pub fn merchant(ctx: Ctx) -> Reply {
     }
     let total = sell * qty;
     let left = have - qty;
-    // `if (user.inventory[itemKey] <= 0) delete...`
     if left <= 0 {
         inv.remove(key.as_str());
     } else {
@@ -213,7 +210,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("merchant").unwrap();
         assert_eq!(p.meta.name, "merchant");
         assert_eq!(p.meta.alias, ["npc", "tokoku"]);
@@ -256,7 +253,7 @@ mod tests {
     }
 
     #[test]
-    fn the_list_follows_the_js_table_order_and_prices() {
+    fn list_follows_table_order_and_prices() {
         let t = text(run(&["list"], serde_json::json!({})));
         let pos = |s: &str| t.find(s).unwrap_or_else(|| panic!("{s} hilang"));
         assert!(pos("🧪 Potion") < pos("💎 Berlian"), "{t}");

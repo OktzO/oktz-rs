@@ -1,19 +1,14 @@
 //! Cari dan putar video dari YouTube.
 //!
-//! `Keterbatasan:` versi awal memakai paket npm `yt-search`; padanannya ada di
-//! `search/ytsearch.rs`.
-//!
-//! `Keterbatasan:` unduhan video memakai kapabilitas `youtube` format `mp4`, yang di versi
-//! awal memakai `getYoutubeDirectUrl(url, "360")` (SaveTube). Padanannya
-//! `oktz_scraper::youtube::get_youtube_direct_url`.
-//!
-//! `Keterbatasan:` `sock.sendPreview` (pratinjau tautan) menjadi `Reply::Preview`.
+//! Pencarian memakai `search/ytsearch.rs`; unduhan video memakai
+//! `oktz_scraper::youtube::get_youtube_direct_url` format `mp4` 360p dan dikirim
+//! lewat `Reply::Preview`.
 
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 
 use super::ytsearch::{self, format_views};
 
-/// `m.pushName` versi awal kosong menjadi `"Unknown"`.
+/// Nama pengirim; kosong menjadi `"Unknown"`.
 pub(crate) fn push_name(ctx: &Ctx) -> String {
     if ctx.push_name.is_empty() {
         "Unknown".to_string()
@@ -89,7 +84,7 @@ pub fn playvid(ctx: Ctx) -> Reply {
     };
 
     let Some(video) = videos.first() else {
-        // `throw new Error("Video tidak ditemukan")` → catch.
+        // Video tidak ditemukan → jalur gagal.
         return Reply::text(gagal(&push)).with_reaction("❌");
     };
 
@@ -207,7 +202,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("playvid").unwrap();
         assert_eq!(p.meta.name, "playvid");
         assert_eq!(p.meta.alias, ["playmp4"]);
@@ -220,7 +215,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js() {
+    fn output_sesuai_kontrak() {
         // Kartu pakai.
         assert_eq!(
             help("User", "."),

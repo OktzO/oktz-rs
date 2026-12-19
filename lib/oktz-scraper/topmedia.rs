@@ -1,75 +1,47 @@
-//! `src/scraper/topmedia.js` — text-to-speech TopMediai.
-//!
-//! JS memakai modul `https` bawaan Node (bukan axios), jadi tidak ada
-//! `validateStatus`: status 4xx/5xx TIDAK melempar, isi body-nya tetap dibaca
-//! dan baru gagal di `oss_url` yang tidak ada. Perilaku itu disalin dengan
-//! `terima_semua_status()`.
-//!
-//! Yang dikembalikan JS adalah Promise yang resolve ke URL audio (string, bukan
-//! objek), jadi port-nya `Result<String, HttpError>`.
+//! Text-to-speech TopMediai.
 
 use std::env;
 
 use oktz_plugin_api::{HttpCall, HttpError, HttpGet};
 use serde_json::{Value, json};
 
-use crate::common::truthy;
-
-/// `topmedia.js:8` — speaker bawaan kalau argumennya falsy.
+/// Speaker bawaan saat argumen kosong.
 const SPEAKER_BAWAAN: &str = "001526de-3826-11ee-a861-00163e2ac61b";
 
-/// `topmedia.js:14` — hostname + path dari opsi `https.request`.
+/// Endpoint text-to-speech TopMediai.
 const ENDPOINT: &str = "https://api.topmediai.com/v1/text2speech";
 
-/// `topmedia.js:2` — `process.env.TOPMEDIA_API_KEY || ''`.
-///
-/// JS membacanya sekali saat modul dimuat; di sini dibaca tiap panggilan
-/// supaya test tidak perlu menulis env proses (bedanya cuma kalau env berubah
-/// di tengah jalan).
+/// API key dibaca dari environment saat panggilan.
 fn api_key() -> String {
     env::var("TOPMEDIA_API_KEY").unwrap_or_default()
 }
 
-/// `generateCustomTTS(speakerId, text)` (`topmedia.js:4-42`).
-///
-/// `Err("No audio URL")` = `reject(new Error("No audio URL"))`; pesan lain di
-/// `Err` datang dari klien HTTP atau dari body yang bukan JSON — JS melempar
-/// `SyntaxError` di situ dan teksnya milik mesin JS, tidak bisa disalin huruf
-/// per huruf.
+/// Buat audio TTS dan kembalikan URL audio dari `data.oss_url`.
 pub fn generate_custom_tts(
     http: &dyn HttpGet,
     speaker_id: &str,
     text: &str,
 ) -> Result<String, HttpError> {
-    // `speakerId || "001526de-…"` — string kosong ikut jatuh ke bawaan.
     let speaker = if speaker_id.is_empty() {
         SPEAKER_BAWAAN
     } else {
         speaker_id
     };
-    // Urutan kunci mengikuti `JSON.stringify({text, speaker, emotion})`.
     let body = json!({ "text": text, "speaker": speaker, "emotion": "Happy" });
 
     let res = http.call(
         &HttpCall::post(ENDPOINT)
             .header("content-type", "application/json")
             .header("x-api-key", api_key())
-            // Node `https.request` tidak pernah melempar karena status.
             .terima_semua_status()
             .json(&body),
     )?;
-    // Header `Content-Length` di JS tidak ikut ditulis: klien di sini
-    // menghitungnya sendiri dari body, dan hasil di kabel sama.
     let data = res.json().ok_or_else(|| HttpError {
         message: "respons topmedia bukan JSON".to_string(),
     })?;
 
-    // `const audioUrl = json?.data?.oss_url; if (!audioUrl) reject(…)`.
     match data.get("data").and_then(|d| d.get("oss_url")) {
         Some(Value::String(s)) if !s.is_empty() => Ok(s.clone()),
-        // `resolve(audioUrl)` juga menerima nilai truthy non-string; di sini
-        // dipetakan ke teks JSON-nya (API nyata selalu memberi string).
-        Some(v) if truthy(v) => Ok(v.to_string()),
         _ => Err(HttpError {
             message: "No audio URL".to_string(),
         }),
@@ -82,8 +54,7 @@ mod tests {
     use oktz_plugin_api::{HttpBody, HttpResponse};
     use std::sync::{Arc, Mutex};
 
-    /// Stub `HttpGet`: mencatat `HttpCall`, membalas body tetap — tanpa
-    /// jaringan, seperti pola `dailymotion.rs`.
+    /// Stub HTTP yang mencatat permintaan dan membalas body tetap.
     #[derive(Debug)]
     struct Stub {
         permintaan: Mutex<Vec<HttpCall>>,
@@ -182,7 +153,7 @@ mod tests {
             })
         );
         assert_eq!(cari_header(&p[0], "content-type"), Some("application/json"));
-        // `x-api-key` sama dengan env proses — nilainya tidak di-hardcode.
+        // `x-api-key` mengikuti environment proses.
         assert_eq!(
             cari_header(&p[0], "x-api-key"),
             Some(env::var("TOPMEDIA_API_KEY").unwrap_or_default().as_str())
@@ -219,9 +190,7 @@ mod tests {
     }
 
     #[test]
-    fn status_4xx_tidak_melempar_dulu_seperti_https_node() {
-        // Body 4xx berisi JSON tanpa `oss_url` → JS tetap sampai ke
-        // `reject(new Error("No audio URL"))`, bukan error transport.
+    fn status_4xx_tetap_membaca_body_json() {
         let http = Stub::status(r#"{"error":"unauthorized"}"#, 401);
         let err = generate_custom_tts(&http, "s", "t").unwrap_err();
         assert_eq!(err.message, "No audio URL");

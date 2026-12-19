@@ -3,13 +3,12 @@
 use oktz_plugin_api::{Ctx, Reply, plugin};
 use serde_json::Value;
 
-use crate::primbon::artinama::{display, truthy};
+use crate::primbon::artinama::{display, has_content};
 use crate::tools::phisingataubukan::encode_uri_component;
 
 const ENDPOINT: &str = "https://api.siputzx.my.id/api/primbon/tafsirmimpi";
 
 /// `r.total` dipakai sebagai angka (`r.total - 10`), jadi nilai non-angka
-/// di-versi awal jadi `NaN` dan seluruh perbandingan `>` berikutnya salah.
 fn total_of(r: &Value) -> Option<i64> {
     r.get("total").and_then(Value::as_i64)
 }
@@ -84,15 +83,14 @@ pub fn tafsirmimpi(ctx: Ctx) -> Reply {
         return Reply::text(gagal).with_reaction("❌");
     };
 
-    // `!data?.status || !data?.data?.hasil?.length`
-    let Some(data) = body.get("data").filter(|v| truthy(v)).filter(|d| {
+    let Some(data) = body.get("data").filter(|v| has_content(v)).filter(|d| {
         d.get("hasil")
             .and_then(Value::as_array)
             .is_some_and(|a| !a.is_empty())
     }) else {
         return Reply::text(gagal).with_reaction("❌");
     };
-    if !body.get("status").is_some_and(truthy) {
+    if !body.get("status").is_some_and(has_content) {
         return Reply::text(gagal).with_reaction("❌");
     }
 
@@ -161,7 +159,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("tafsirmimpi").unwrap();
         assert_eq!(p.meta.name, "tafsirmimpi");
         assert_eq!(p.meta.alias, ["artimimpi", "mimpi"]);
@@ -211,7 +209,6 @@ mod tests {
         );
     }
 
-    /// `r.hasil.slice(0, 10)` — item kesepuluh ikut, sisanya tidak.
     #[test]
     fn more_than_ten_results_are_capped_and_counted() {
         let r = run_with(
@@ -227,7 +224,6 @@ mod tests {
         assert!(t.ends_with("_...dan 15 hasil lainnya_"), "{t}");
     }
 
-    /// `hasil` kosong / bukan array → `?.length` falsy → cabang gagal.
     #[test]
     fn an_empty_or_missing_result_array_gives_the_failure_message() {
         for body in [

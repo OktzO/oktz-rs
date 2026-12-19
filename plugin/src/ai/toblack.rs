@@ -13,7 +13,6 @@ pub(crate) fn help(prefix: &str) -> String {
 }
 
 /// Ambil byte media dari pesan pemicu atau pesan yang di-reply, sama urutan
-// pengecekannya dengan versi awal (`m.quoted` dulu, baru trigger).
 fn ambil_buffer(ctx: &Ctx) -> Option<Vec<u8>> {
     if ctx.quoted().is_some_and(|q| q.is_media()) {
         return ctx.download_quoted_media().ok();
@@ -51,7 +50,6 @@ pub fn toblack(ctx: Ctx) -> Reply {
     }
 
     let Some(buffer) = ambil_buffer(&ctx) else {
-        // `m.react("❌")` lalu `m.reply` pesan gagal unduh.
         return Reply::text(ctx.tr("plugins.toblack.k07eb989318").to_string()).with_reaction("❌");
     };
 
@@ -72,7 +70,6 @@ mod tests {
 
     const ME: &str = "628111@s.whatsapp.net";
 
-    /// Balasan berurutan per `call` (pola sama dengan test `bananagen.rs`);
     /// tiga balasan cukup untuk seluruh rangkaian `seaart::live3d`.
     #[derive(Debug, Default)]
     struct Stub {
@@ -136,7 +133,6 @@ mod tests {
         }
     }
 
-    /// `m.download()` palsu, tanpa jaringan.
     #[derive(Debug)]
     struct MediaStub(Result<Vec<u8>, MediaError>);
 
@@ -189,7 +185,6 @@ mod tests {
 
     #[test]
     fn download_gagal_mengembalikan_pesan_dan_reaksi_silang() {
-        // `m.react("❌")` lalu `m.reply` pesan gagal unduh.
         let r = toblack(ctx_media(
             Stub::offline(),
             IncomingKind::Image,

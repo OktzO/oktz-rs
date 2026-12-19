@@ -5,14 +5,13 @@ use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use crate::rpg::heal::{or_default, rpg_int, rpg_map};
 use crate::tools::kalkulatormbg::thousands_id;
 
-/// `amountStr === "all"` → saldo sumber; selain itu `parseInt`,
-/// `if (!amount || amount <= 0)` menolak `NaN` maupun 0.
+/// `"all"` memakai seluruh saldo sumber; selain itu angka bulat positif.
 fn amount_of(raw: Option<&String>, balance: i64) -> Option<i64> {
     let raw = raw?;
     let parsed = if raw == "all" {
         balance
     } else {
-        crate::common::parse_int(raw)?
+        raw.trim().parse::<i64>().ok()?
     };
     (parsed > 0).then_some(parsed)
 }
@@ -61,7 +60,6 @@ fn info(balance: i64, bank: i64) -> String {
 )]
 pub fn bank(ctx: Ctx) -> Reply {
     let rpg = rpg_map(&ctx);
-    // `typeof rpg.bank !== "number"` → 0; selain itu `|| 0`.
     let current_bank = or_default(rpg_int(&rpg, "bank"), 0);
     let current_balance = crate::common::int_field(&ctx, "koin");
 
@@ -151,7 +149,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("bank").unwrap();
         assert_eq!(p.meta.name, "bank");
         assert_eq!(
@@ -224,7 +222,7 @@ mod tests {
     }
 
     #[test]
-    fn a_withdrawal_is_the_exact_mirror() {
+    fn a_withdrawal_reverses_deposit() {
         let r = run(
             serde_json::json!({ "koin": 30_000, "rpg": { "bank": 5_000 } }),
             &["withdraw", "2000"],
@@ -268,10 +266,9 @@ mod tests {
         assert_eq!(write_of(&wd)["rpg"]["bank"], serde_json::json!(0));
     }
 
-    /// `parseInt` menerima awalan angka, dan `NaN`/`0` ditolak.
     #[test]
     fn a_bad_or_non_positive_amount_is_refused_on_both_sides() {
-        for bad in ["abc", "0", "-5", "px"] {
+        for bad in ["abc", "0", "-5", "px", "1000abc"] {
             for action in ["deposit", "withdraw"] {
                 let r = run(
                     serde_json::json!({ "koin": 9_000, "rpg": { "bank": 9_000 } }),
@@ -309,7 +306,6 @@ mod tests {
 
     #[test]
     fn a_full_deposit_uses_the_purse_not_the_bank_as_its_ceiling() {
-        // `all` untuk withdraw mengambil `currentBank`, bukan `currentBalance`.
         let r = run(
             serde_json::json!({ "koin": 90_000, "rpg": { "bank": 25 } }),
             &["withdraw", "all"],

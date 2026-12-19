@@ -1,42 +1,31 @@
 //! Model tabel AI (WA `richResponseMessage`) untuk plugin.
 //!
-//! Padanan JS: `src/lib/rich-messages.js:609` (`generateTableContent`) dan
-//! `src/lib/socket.js:1298` (`sock.sendTable`).
-//!
 //! Bentuknya: `botForwardedMessage` → `richResponseMessage` dengan
 //! submessages: teks opsional (judul), `tableMetadata` (judul + baris), teks
 //! opsional (footer).
 //!
-//! # Kontrak baris (`rich-messages.js:617-620`)
+//! # Kontrak baris
 //!
-//! ```js
-//! { items: headers, isHeading: true },
-//! ...rows.map((row) => ({ items: row.map(String) })),
-//! ```
+//! Baris heading selalu ada walau `header` kosong. Baris heading membawa
+//! field `isHeading = true`; baris isi tidak membawa field `isHeading`
+//! sama sekali (bukan `false`). Perbedaan ini nyata di wire: `Some(false)`
+//! mengirim field `isHeading = false`, sedangkan `None` tidak mengirim apa
+//! pun. Pemetaan byte-nya di `oktz-wa::tabel`.
 //!
-//! Baris heading ADA WALAU `headers` kosong. Baris isi TIDAK punya field
-//! `isHeading` sama sekali — JS hanya menulis `isHeading: true` untuk baris
-//! pertama; baris isi tidak membawa field itu, apalagi `isHeading: false`.
-//! Bedanya nyata di wire: `Some(false)` mengirim field `isHeading = false`,
-//! `None` tidak mengirim apa pun. Pemetaan byte-nya di `oktz-wa::tabel`.
+//! Tabel dikirim lewat `relayMessage` tanpa node `biz`.
 //!
-//! `sendTable` JS memakai `relayMessage` tanpa node `biz` — jadi tabel ini
-//! juga dikirim tanpa node itu.
-//!
-//! `ponytail:` `unifiedResponse` dan `botMetadata` tidak ada
-//! di jalur ini — `generateTableContent` v1 tidak memakainya. Jalur yang
-//! butuhnya `TabelV2` (`crate::rich`), bukan model ini.
+//! `ponytail:` `unifiedResponse` dan `botMetadata` tidak ada di jalur ini;
+//! model yang membutuhkannya adalah `TabelV2` (`crate::rich`).
 
 /// Tabel AI: judul tabel, baris heading, dan isi baris.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Tabel {
-    /// `tableMetadata.title`.
+    /// Judul tabel (`tableMetadata.title`).
     pub judul: String,
-    /// Baris heading (diletakkan pertama, `isHeading: true`).
+    /// Baris heading yang diletakkan pertama dengan `isHeading: true`.
     ///
-    /// Kosong BUKAN "tanpa baris heading": builder tetap menaruh satu baris
-    /// heading berisi sel kosong — persis JS yang SELALU memetakan
-    /// `{ items: headers, isHeading: true }`, apa pun isi `headers`.
+    /// Nilai kosong tetap menghasilkan satu baris heading berisi sel kosong;
+    /// heading tidak pernah dihilangkan dari wire.
     pub header: Vec<String>,
     /// Isi tabel. Tiap baris = sel per kolom.
     pub baris: Vec<Vec<String>>,
@@ -66,13 +55,13 @@ impl Tabel {
         self
     }
 
-    /// Teks sebelum tabel (JS `options.headerText`).
+    /// Teks sebelum tabel.
     pub fn header_teks(mut self, teks: impl Into<String>) -> Self {
         self.header_teks = Some(teks.into());
         self
     }
 
-    /// Teks setelah tabel (JS `options.footer`).
+    /// Teks setelah tabel.
     pub fn footer(mut self, teks: impl Into<String>) -> Self {
         self.footer = Some(teks.into());
         self

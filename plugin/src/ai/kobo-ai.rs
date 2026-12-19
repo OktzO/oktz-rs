@@ -135,7 +135,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("kobo-ai").unwrap();
         assert_eq!(p.meta.name, "kobo-ai");
         assert_eq!(p.meta.alias, ["koboai", "kobo"]);

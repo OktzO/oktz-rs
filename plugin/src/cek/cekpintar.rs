@@ -126,8 +126,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js() {
-        // Template versi awal — penanda bold harus ditutup.
+    fn output_matches_expected() {
         for _ in 0..500 {
             let (text, mentions) = split(&run(ctx_with(Some(OTHER))));
             let iq = iq_of(&text);
@@ -142,7 +141,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js_untuk_diri_sendiri() {
+    fn self_output_matches_expected() {
         for _ in 0..500 {
             let (text, mentions) = split(&run(ctx_with(None)));
             let iq = iq_of(&text);
@@ -161,7 +160,10 @@ mod tests {
         for _ in 0..2000 {
             let (text, _) = split(&run(ctx_with(Some(OTHER))));
             let iq = iq_of(&text);
-            assert!((70..=169).contains(&iq), "IQ di luar rentang JS: {iq}");
+            assert!(
+                (70..=169).contains(&iq),
+                "IQ di luar rentang 70..=169: {iq}"
+            );
             let hits: Vec<usize> = TIERS
                 .iter()
                 .enumerate()

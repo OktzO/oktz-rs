@@ -1,16 +1,8 @@
-//! Koleksi gambar waifu (sumber: nekosapi.com).
-//!
-//! `Keterbatasan:` sumber asli `api.waifu.im` DNS-nya sudah mati (2026-11-15), diganti
-//! `api.nekosapi.com/v4/images/random`. `crypto.randomBytes(32)` (messageSecret) dan
-//! `sock.waUploadToServer`/`relayMessage` diabaikan — `Reply` tidak bawa
-//! contextInfo/messageSecret, dan pipeline yang meng-upload media Url.
-//! `m.react('🕕')`/`'✅'`/`'❌'` → satu reaksi terakhir. `te(...)` →
-//! `crate::common::error_template(&ctx)`.
+//! Koleksi gambar waifu dari `api.nekosapi.com/v4/images/random`.
 
 use oktz_plugin_api::{Ctx, HttpCall, MediaSource, Reply, plugin};
 
-/// `https://api.nekosapi.com/v4/images/random` ( memakai
-/// `api.waifu.im` yang DNS-nya sudah mati sejak 2026-11-15).
+/// Endpoint gambar waifu acak.
 const ENDPOINT: &str = "https://api.nekosapi.com/v4/images/random";
 
 /// Jumlah gambar per permintaan.
@@ -313,7 +305,6 @@ mod tests {
         let panggilan = http.panggilan.lock().unwrap().clone();
         assert_eq!(panggilan.len(), 1);
         assert_eq!(panggilan[0], api_url(true));
-        // versi awal `m.react('✅')` membungkus Sequence (caption +
         // 10 gambar); lepas `Reaction` dulu untuk memeriksa isinya.
         match r.without_mutations().tanpa_reaksi() {
             Reply::Sequence(balasan) => {

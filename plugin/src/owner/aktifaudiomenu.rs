@@ -4,12 +4,10 @@ use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
 use crate::common::first_keyword;
 
-/// `db.setting('audioMenu') !== false` — default `true` (bukan `false`):
 /// audio menu aktif sampai ada yang mematikannya secara eksplisit.
 pub(crate) fn current_enabled(ctx: &Ctx) -> bool {
     match ctx.setting("audioMenu") {
         Some(serde_json::Value::Bool(b)) => *b,
-        // `!== false` — semua bentuk lain (termasuk undefined) lolos.
         _ => true,
     }
 }
@@ -121,7 +119,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("aktifaudiomenu").unwrap();
         assert_eq!(p.meta.name, "aktifaudiomenu");
         assert_eq!(
@@ -149,7 +147,6 @@ mod tests {
 
     #[test]
     fn the_default_when_the_setting_is_absent_is_on() {
-        // `db.setting('audioMenu') !== false` — undefined !== false, jadi
         // aktif. Default `false` akan mematikan audio untuk instalasi baru.
         assert!(current_enabled(&Ctx::default()));
         assert!(text_of(&run(serde_json::json!({}), "")).contains("✅ Aktif"));
@@ -165,7 +162,6 @@ mod tests {
             settings: serde_json::json!({"audioMenu": false}),
             ..Default::default()
         }));
-        // `!== false` berarti bentuk lain tetap "aktif".
         for weird in [
             serde_json::json!(0),
             serde_json::json!(""),

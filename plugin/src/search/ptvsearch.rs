@@ -1,8 +1,6 @@
 //! Cari video TikTok via scraper `tiktoksearch`.
 //!
-//! `Keterbatasan:` versi awal mengirim `video: { url }` dengan `mimetype: video/mp4` dan
-//! `ptv: true`, tanpa caption. `Reply::video` tidak punya bidang `ptv`, jadi dikirim
-//! sebagai video biasa. Satu reaksi akhir (`✅`/`❌`/`☢`) dipasang.
+//! Video dikirim tanpa caption sebagai video biasa dengan satu reaksi hasil akhir.
 
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 use serde_json::Value;
@@ -196,7 +194,7 @@ mod tests {
     }
 
     #[test]
-    fn status_falsy_melempar_dan_menghasilkan_error_template() {
+    fn status_tidak_valid_menghasilkan_error_template() {
         let r = run(
             Stub::body(serde_json::json!({ "status": false, "message": "batas tercapai" })),
             "anime",

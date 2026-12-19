@@ -1,9 +1,4 @@
 //! Mesin slot: tiga simbol berbobot, bayaran
-//!
-//! `Keterbatasan:` versi awal mengirim DUA pesan: preview "TREK TREK TREK..." lewat
-//! `sock.sendPreview`, `setTimeout(2500)`, lalu preview hasil lewat `sock.sendPreview` yang
-//! sama. `Ctx` tidak punya `sock` dan `Reply` hanya membawa satu payload, jadi hanya pesan
-//! hasil yang terkirim — teksnya sama persis dengan.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::Value;
@@ -11,14 +6,11 @@ use serde_json::Value;
 use crate::rpg::heal::{math_random, or_default};
 use crate::tools::kalkulatormbg::thousands_id;
 
-/// `bet < 1000` — `!bet` ikut tertutup karena 0 < 1000.
 const MIN_BET: i64 = 1_000;
 
 /// Urutan menentukan batas kumulatif.
 const SYMBOLS: [&str; 6] = ["🍒", "🍋", "🍊", "🍇", "💎", "7️⃣"];
 
-/// Jumlahnya 100, jadi `Math.random() * 100` tidak pernah
-/// melewati batas terakhir.
 const WEIGHTS: [f64; 6] = [30.0, 25.0, 20.0, 15.0, 7.0, 3.0];
 
 /// `spin()` — `rand <= cumulative`, bukan `<`.
@@ -31,18 +23,15 @@ fn spin() -> &'static str {
             return SYMBOLS[i];
         }
     }
-    // versi awal: `return symbols[0]` untuk rantai yang tidak pernah cocok.
     SYMBOLS[0]
 }
 
-/// `Math.floor(bet * multiplier)` — dipotong, bukan dibulatkan.
 fn winnings_of(bet: i64, multiplier: f64) -> i64 {
     (bet as f64 * multiplier).floor() as i64
 }
 
 /// Pengali + teks kemenangan dari tiga simbol.
 ///
-/// `None` = `multiplier` tetap 0, yaitu cabang "ZONK" di versi awal.
 fn payout(result: &[&'static str; 3]) -> (f64, Option<&'static str>) {
     let [a, b, c] = *result;
     if a == b && b == c {
@@ -78,11 +67,10 @@ fn payout(result: &[&'static str; 3]) -> (f64, Option<&'static str>) {
     is_bot_admin = false
 )]
 pub fn slot(ctx: Ctx) -> Reply {
-    // `parseInt(args[0])` — `!bet || bet < 1000`.
     let Some(bet) = ctx
         .args
         .first()
-        .and_then(|raw| crate::common::parse_int(raw))
+        .and_then(|raw| raw.trim().parse::<i64>().ok())
         .filter(|bet| *bet >= MIN_BET)
     else {
         return Reply::text(
@@ -105,10 +93,6 @@ pub fn slot(ctx: Ctx) -> Reply {
     let result = [spin(), spin(), spin()];
     let (multiplier, win_text) = payout(&result);
     let winnings = winnings_of(bet, multiplier);
-    // versi awal memakai Number (f64) sehingga `koin + winnings` tidak pernah
-    // meluap; i64 bisa. Saturasi dipakai supaya saldo raksasa tidak berbalik
-    // jadi negatif — `Keterbatasan:` nilai di atas i64::MAX tidak bisa mewakili
-    // perilaku f64 versi awal, naik kelas kalau saldo sebesar itu benar-benar dipakai.
     let new_koin = (koin - bet).saturating_add(winnings);
 
     let mut txt = ctx.tr_fill(
@@ -170,7 +154,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("slot").unwrap();
         assert_eq!(p.meta.name, "slot");
         assert_eq!(p.meta.alias, ["slots", "mesin"]);
@@ -191,7 +175,6 @@ mod tests {
         }
     }
 
-    /// `!bet || bet < 1000` — batasnya inklusif: tepat 1000 lolos.
     #[test]
     fn a_bet_below_one_thousand_is_refused_without_touching_the_purse() {
         for bad in ["999", "0", "-1000", "abc", ""] {
@@ -205,15 +188,17 @@ mod tests {
         }
     }
 
-    /// `parseInt("1000abc")` = 1000 — bukan NaN, jadi tetap jalan.
     #[test]
-    fn a_numeric_prefix_bet_is_accepted() {
-        let r = run(99_999, Some("1000abc"));
-        assert!(
-            text_of(&r).starts_with("🎰 *HASIL MESIN SLOT*"),
-            "{}",
-            text_of(&r)
-        );
+    fn a_partial_numeric_bet_is_rejected() {
+        for bad in ["1000abc", "1000.5", "1e3"] {
+            let r = run(99_999, Some(bad));
+            assert!(
+                text_of(&r).starts_with("Taruhan minimal buat narik tuas slot ini *Rp 1.000* bro!"),
+                "{bad}: {}",
+                text_of(&r)
+            );
+            assert!(r.mutations().is_empty(), "{bad}");
+        }
     }
 
     #[test]
@@ -254,7 +239,7 @@ mod tests {
     }
 
     #[test]
-    fn the_payout_table_matches_the_js_multipliers() {
+    fn payout_table_matches_multipliers() {
         for (result, multiplier, text) in [
             (
                 ["7️⃣", "7️⃣", "7️⃣"],
@@ -276,8 +261,6 @@ mod tests {
                 1.5,
                 "LUMAYAN LAH! DOUBLE!! 👍 (1.5x Lipat)",
             ),
-            // versi awal memakai `||` untuk pasangan, jadi cermin (`a == c`) juga
-            // dihitung DOUBLE — bukan ZONK seperti dugaan awal test ini.
             (
                 ["7️⃣", "💎", "7️⃣"],
                 1.5,
@@ -305,7 +288,6 @@ mod tests {
 
     #[test]
     fn a_bet_on_a_negative_balance_only_touches_what_was_read() {
-        // `user.koin || 0` — koin yang tidak ada dibaca 0, jadi cabangnya
         // "kering kerontang", bukan panik.
         let r = run(0, Some("1000"));
         assert!(text_of(&r).contains("Uang lu: *Rp 0*"), "{}", text_of(&r));
@@ -344,8 +326,6 @@ mod tests {
     #[test]
     fn the_purse_is_always_updated_even_for_a_huge_balance() {
         let r = run(i64::MAX, Some("1000"));
-        // `Math.floor(bet * 10)` pada saldo raksasa tidak meluap karena
-        // dipotong ke `f64` dulu; yang penting tidak panik dan tetap satu mutasi.
         assert_eq!(r.mutations().len(), 1);
         assert!(koin_after(&r) > 0);
     }

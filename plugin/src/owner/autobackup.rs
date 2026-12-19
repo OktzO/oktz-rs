@@ -1,9 +1,8 @@
 //! Kelola sistem auto backup.
 //!
 //! `Keterbatasan:` modul TIDAK diimplementasikan. Ia menyimpan state di berkas sendiri,
-//! menjadwalkan timer, dan mengirim zip lewat `sock` — tidak ada padanannya di `Ctx`, dan
+//! menjadwalkan timer, dan mengirim zip lewat `sock` — tidak ada setara dengannya di `Ctx`, dan
 //! mengarang tempatnya akan membuat `.autobackup status` melaporkan angka palsu. Yang
-//! dipindah: parsing aksi, validasi interval (`parseInterval`, murni dan punya batas
 //! angka), serta seluruh teks statis. Status/jadwal/win/lokal yang butuh modul itu berhenti
 //! di balasan "tidak tersedia".
 
@@ -15,9 +14,8 @@ pub(crate) const MAX_INTERVAL_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 pub(crate) const BAD_INTERVAL: &str =
     "❌ *ɢᴀɢᴀʟ*\n\n> Format interval tidak valid. Contoh: 5m, 1h, 2d";
 
-/// `parseInterval(str)` — `/^(\d+)(m|h|d)$/i`, lalu ditolak kalau di bawah
-/// 1 menit atau di atas 7 hari. Mengembalikan `(ms, str)` seperti versi awal.
-/// Regex versi awal tidak meng-trim, jadi `" 5h"` juga ditolak.
+/// 1 menit atau di atas 7 hari. Mengembalikan `(ms, str)` seperti plugin ini.
+/// Regex plugin ini tidak meng-trim, jadi `" 5h"` juga ditolak.
 pub(crate) fn parse_interval(raw: &str) -> Option<(i64, String)> {
     let digits_end = raw
         .char_indices()
@@ -105,7 +103,7 @@ pub fn autobackup(ctx: Ctx) -> Reply {
         .unwrap_or_default();
     match action.as_str() {
         "" => Reply::text(help(&ctx.prefix)),
-        // versi awal: `enableAutoBackup` menolak interval buruk dengan `{success:false}`
+        // plugin ini: `enableAutoBackup` menolak interval buruk dengan `{success:false}`
         // dan handler membalas `❌ *ɢᴀɢᴀʟ*`. Cabang ini benar-benar hidup.
         "on" | "enable" | "start" => match ctx.args.get(1) {
             None => Reply::text(interval_required(&ctx.prefix)),
@@ -141,7 +139,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = find("autobackup").unwrap();
         assert_eq!(p.meta.name, "autobackup");
         assert_eq!(p.meta.alias, ["ab"]);
@@ -188,7 +186,7 @@ mod tests {
     }
 
     #[test]
-    fn junk_intervals_are_rejected_the_way_the_js_regex_does() {
+    fn junk_intervals_are_rejected_the_way_the_regex_does() {
         for bad in [
             "", "m", "h5", "5x", "-5m", "5 m", "5.5h", "0m", " 5h", "5h ",
         ] {
@@ -212,7 +210,7 @@ mod tests {
     }
 
     #[test]
-    fn on_with_a_bad_interval_returns_the_javascript_failure_text() {
+    fn on_with_a_bad_interval_returns_the_failure_text() {
         assert_eq!(run(&["on", "5x"]), BAD_INTERVAL);
         assert_eq!(run(&["enable", "0m"]), BAD_INTERVAL);
         assert_eq!(run(&["start", "9d"]), BAD_INTERVAL);

@@ -1,45 +1,32 @@
-//! Fake quote iOS dengan provider, jam,
-//!
-//! `Keterbatasan:` `m.pushName` tidak ada di `Ctx`. memakai `pushName || "Unknown"`, jadi
-//! teks help memakai `"Unknown"` sebagai fallback — bukan `'User'` seperti.
-//!
-//! `Keterbatasan:` cabang `catch` di versi awal menangkap kegagalan `sock.sendMessage`.
-//! Pengiriman sekarang dikerjakan pipeline, jadi cabang itu tidak lagi punya pemicu di
-//! dalam handler.
+//! Fake quote iOS dengan provider, jam, dan baterai.
 
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 
 use crate::common::{now_ms, random_index, roll, time_hm};
 use crate::tools::phisingataubukan::encode_uri_component;
 
-/// `providers`.
+/// Daftar provider.
 const PROVIDERS: [&str; 6] = ["INDOSAT", "TELKOMSEL", "XL", "TRI", "SMARTFREN", "WIFI"];
 
-/// Batas atas `baterai`: `Math.floor(Math.random() * (100 - 10 + 1)) + 10`.
+/// Rentang nilai baterai 10..=100.
 const BATERAI_SPAN: u32 = 100 - 10 + 1;
 
-/// `providers[Math.floor(Math.random() * providers.length)]`.
+/// Pilih provider acak.
 pub(crate) fn random_provider() -> &'static str {
     PROVIDERS[random_index(PROVIDERS.len())]
 }
 
-/// `Math.floor(Math.random() * (100 - 10 + 1)) + 10` — inklusif
-/// 10..=100, jadi rentang Rust `0..91` digeser 10.
+/// Baterai acak inklusif 10..=100.
 pub(crate) fn random_baterai() -> u32 {
     roll(BATERAI_SPAN) + 10
 }
 
-/// `toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })`
-/// lalu `.replace('.', ':')`.
-///
-/// id-ID memisahkan jam dan menit dengan titik (`"19.05"`), dan `replace`
-/// tanpa flag `g` hanya mengganti kemunculan pertama — hasilnya persis
-/// `HH:mm` Asia/Jakarta. `time_hm` sudah mengunci offset +7 (`common.rs`).
+/// Jam saat ini dalam format `HH:mm` zona Asia/Jakarta.
 pub(crate) fn jam() -> String {
     time_hm(now_ms())
 }
 
-/// `text || (m.quoted && m.quoted.text ? m.quoted.text: "")`.
+/// Teks utama, fallback ke teks kutipan yang tidak kosong.
 pub(crate) fn target_text(text: &str, quoted: Option<&str>) -> String {
     if !text.is_empty() {
         return text.to_string();
@@ -47,7 +34,7 @@ pub(crate) fn target_text(text: &str, quoted: Option<&str>) -> String {
     quoted.filter(|q| !q.is_empty()).unwrap_or("").to_string()
 }
 
-/// `https://api.nexray.eu.cc/maker/v1/iqc?...`.
+/// URL API fake quote.
 pub(crate) fn api_url(target: &str, provider: &str, jam: &str, baterai: u32) -> String {
     format!(
         "https://api.nexray.eu.cc/maker/v1/iqc?text={}&provider={}&jam={}&baterai={}",
@@ -58,7 +45,7 @@ pub(crate) fn api_url(target: &str, provider: &str, jam: &str, baterai: u32) -> 
     )
 }
 
-/// Cabang `if (!targetText)`.
+/// Kartu pakai saat teks kosong.
 pub(crate) fn help(push_name: &str) -> String {
     crate::common::i18n_tr_fill(
         "plugins.iqc2.k83d5a8d925",
@@ -89,8 +76,7 @@ pub fn iqc2(ctx: Ctx) -> Reply {
         return Reply::text(help("Unknown"));
     }
 
-    // `await m.react('🕕')` lalu `await m.react('✅')` — `Reply` hanya menyimpan
-    // satu reaksi, jadi yang dipegang adalah reaksi terakhir.
+    // Satu balasan hanya membawa satu reaksi; pakai reaksi sukses.
     let url = api_url(&target, random_provider(), &jam(), random_baterai());
     Reply::image(MediaSource::url(url), "").with_reaction("✅")
 }
@@ -150,7 +136,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let meta = oktz_plugin_api::find("iqc2").unwrap().meta.clone();
         assert_eq!(meta.name, "iqc2");
         assert_eq!(meta.alias, ["qc3"]);
@@ -166,8 +152,7 @@ mod tests {
         assert!(!meta.is_private);
         assert!(!meta.is_owner);
         assert!(!meta.is_premium);
-        // `pluginConfig` versi awal tidak punya key `example`.
-        assert_eq!(meta.example, "");
+        assert!(meta.example.is_empty());
     }
 
     #[test]
@@ -227,10 +212,9 @@ mod tests {
     }
 
     /// sudah mem-trim `m.text`, jadi teks spasi-tifu tidak
-    /// pernah sampai ke handler. Kalau tetap dipaksakan, `text ||...` di versi awal
-    /// memakai string spasi itu apa adanya (truthy) — bukan help.
+    /// Teks berisi spasi tetap dianggap terisi dan membangun URL.
     #[test]
-    fn a_whitespace_only_text_is_truthy_in_js_and_still_builds_the_url() {
+    fn a_whitespace_only_text_still_builds_the_url() {
         let u = url_of(&run("   ", None));
         assert!(u.contains("text=%20%20%20&"), "{u}");
     }

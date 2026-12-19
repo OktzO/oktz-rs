@@ -40,8 +40,6 @@ pub fn nyapu(ctx: Ctx) -> Reply {
     let koin = int_field(&ctx, "koin");
     let old_exp = or_default(ctx.user_field("exp").and_then(Value::as_i64), 0);
 
-    // Cincin emas: Found branch WITHOUT exp — `addExpWithLevelCheck` tidak
-    // dipanggil di sini, jadi exp benar-benar tidak bertambah.
     if math_random() < 0.1 {
         let gold_found = roll_incl(15000, 64999);
         return Reply::text(ctx.tr_fill(
@@ -111,7 +109,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("nyapu").unwrap();
         assert_eq!(p.meta.name, "nyapu");
         assert_eq!(p.meta.alias, ["cleaning", "bersih"]);

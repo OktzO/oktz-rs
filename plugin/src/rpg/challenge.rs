@@ -7,7 +7,6 @@ use crate::rpg::heal::{apply_exp, or_default, rpg_map};
 use crate::tools::kalkulatormbg::thousands_id;
 
 /// `(name, type, target, gold, exp)` — `type` tidak pernah dibaca plugin ini,
-/// tapi dipertahankan agar tabel tetap identik dengan versi awal.
 type Challenge = (&'static str, &'static str, i64, i64, i64);
 
 const CHALLENGES: [Challenge; 7] = [
@@ -20,13 +19,11 @@ const CHALLENGES: [Challenge; 7] = [
     ("🗺️ Selesaikan 2 Ekspedisi", "expedition", 2, 600, 300),
 ];
 
-/// `Intl` weekday short + bulan short, bentuk `Date.prototype.toDateString()`.
 const WEEKDAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS_SHORT: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
 
-/// `new Date().toDateString()` → `"Mon Oct 12 2026"`.
 fn today_string(ms: i64) -> String {
     let days = (ms.div_euclid(1000) + crate::common::JAKARTA_OFFSET_SECS).div_euclid(86_400);
     let (y, m, d, ..) = crate::common::jakarta_parts(ms);
@@ -39,7 +36,6 @@ fn today_string(ms: i64) -> String {
     )
 }
 
-/// `getNewDailyChallenge()` — challenges acak + progres 0.
 fn new_challenge(ms: i64) -> Value {
     let (name, kind, target, gold, exp) = CHALLENGES[crate::common::random_index(CHALLENGES.len())];
     serde_json::json!({
@@ -168,7 +164,6 @@ pub fn challenge(ctx: Ctx) -> Reply {
     }
 
     // Challenge baru selalu ditulis,challenge yang masih hari ini juga —
-    // `db.save()` berjalan di kedua jalur.
     Reply::text(txt).with_mutation(Mutation::SetUser {
         jid: ctx.sender.clone(),
         data: serde_json::json!({ "rpg": rpg }),
@@ -224,7 +219,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("challenge").unwrap();
         assert_eq!(p.meta.name, "challenge");
         assert_eq!(p.meta.alias, ["dailychallenge", "tantangan"]);
@@ -364,7 +359,7 @@ mod tests {
     }
 
     #[test]
-    fn the_challenge_table_keeps_every_js_row() {
+    fn challenge_table_contains_all_entries() {
         assert_eq!(CHALLENGES.len(), 7);
         assert_eq!(
             CHALLENGES[0],

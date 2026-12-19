@@ -1,12 +1,10 @@
 //! Simulasi post Instagram Story dari foto.
 //!
-//! `Keterbatasan:` kalau API canvas penuh tersedia di `Ctx` nanti, tambahkan
-//! `generateIgStory` (latar storyig.png, foto utama blur 28px cover+blur, avatar bundar,
-//! ikon recolor `source-in`, crop 1400px bawah).
+//! Renderer canvas penuh belum tersedia; validasi media dilanjutkan ke pesan gagal.
 
 use oktz_plugin_api::{Ctx, IncomingKind, Reply, plugin};
 
-/// `BG_URL` / `FONT_URL`.
+/// Aset latar dan font.
 #[cfg(test)]
 pub(crate) const BG_URL: &str =
     "https://raw.githubusercontent.com/Ditzzx-vibecoder/Assets/main/igstory/storyig.png";
@@ -14,7 +12,7 @@ pub(crate) const BG_URL: &str =
 pub(crate) const FONT_URL: &str =
     "https://github.com/rsms/inter/raw/refs/heads/master/docs/font-files/Inter-Medium.woff2";
 
-/// `ICON_URLS`.
+/// Aset ikon.
 #[cfg(test)]
 pub(crate) const ICON_URLS: [(&str, &str); 6] = [
     (
@@ -73,7 +71,7 @@ fn pakai(prefix: &str) -> String {
     )
 }
 
-/// Pesan `catch`.
+/// Pesan kegagalan.
 const GAGAL: &str = "❌ *GAGAL MEMPROSES GAMBAR*\n\nMaaf, terjadi kesalahan saat mencoba membuat gambar IG Story. Pastikan gambar yang dikirim valid dan coba lagi beberapa saat.";
 
 #[plugin(
@@ -89,7 +87,7 @@ const GAGAL: &str = "❌ *GAGAL MEMPROSES GAMBAR*\n\nMaaf, terjadi kesalahan saa
     is_private = false
 )]
 pub fn igstory(ctx: Ctx) -> Reply {
-    // versi awal: quoted.isMedia dulu, lalu media pesan pemicu.
+    // Media kutipan didahulukan, lalu media pesan pemicu.
     let media_ada = ctx.quoted().is_some_and(|q| q.is_media())
         || ctx.is_media_kind(IncomingKind::Image)
         || ctx.is_media_kind(IncomingKind::Video);
@@ -98,8 +96,7 @@ pub fn igstory(ctx: Ctx) -> Reply {
         return Reply::text(pakai(&ctx.prefix));
     }
 
-    // Jalur render `@napi-rs/canvas` tidak tersedia — jatuh ke blok `catch`
-    // versi awal: reaksi ❌ + pesan gagal. Lihat catatan kepala.
+    // Renderer canvas belum tersedia.
     Reply::text(GAGAL).with_reaction("❌")
 }
 
@@ -148,7 +145,7 @@ mod tests {
     }
 
     #[test]
-    fn konstanta_layout_sama_dengan_js() {
+    fn konstanta_layout_sesuai() {
         assert_eq!(CANVAS_W, 1080);
         assert_eq!(CANVAS_H, 1564);
         assert_eq!(OUTPUT_HEIGHT, 1400);
@@ -172,7 +169,7 @@ mod tests {
     }
 
     #[test]
-    fn dengan_gambar_jatuh_ke_catch_js() {
+    fn dengan_gambar_menghasilkan_error() {
         let r = run(true);
         assert_eq!(r.without_mutations().text_body().unwrap(), GAGAL);
         assert!(matches!(

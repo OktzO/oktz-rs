@@ -27,7 +27,6 @@ pub fn howmuchenergy(ctx: Ctx) -> Reply {
     if ctx.args.is_empty() {
         return Reply::text(crate::common::i18n_tr("plugins.howmuchenergy.help"));
     }
-    // `db.setting('capenergi') || {}` — key-nya nama plugin, bukan alias.
     let overrides = ctx.setting("capenergi").and_then(Value::as_object);
     let header = crate::common::i18n_tr("plugins.howmuchenergy.header");
     let body = render_probe(&ctx, &header, &ctx.args, |name| {
@@ -74,7 +73,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("howmuchenergy").unwrap();
         assert_eq!(p.meta.name, "howmuchenergy");
         assert!(p.meta.alias.is_empty());
@@ -174,8 +173,6 @@ mod tests {
         }
     }
 
-    // - override `db.setting('capenergi')` ---------------------------------
-
     #[test]
     fn an_absent_or_empty_capenergi_setting_falls_back_to_the_plugin_meta() {
         let baseline = run(&["readmore", "dare"]);
@@ -235,7 +232,6 @@ mod tests {
 
     #[test]
     fn only_the_probe_branch_carries_a_reaction() {
-        // versi awal bereaksi "🕕" lalu "✅", tapi hanya setelah guard args.length === 0.
         let help_reply = handler(&[], serde_json::json!({}));
         assert!(matches!(help_reply.without_mutations(), Reply::Text { .. }));
 

@@ -5,7 +5,6 @@ use serde_json::Value;
 
 use crate::common::{date_long, days_from_civil, jid_number, now_ms};
 
-/// `global.absensi` — satu key session, objek `chatId -> sesi`.
 pub(crate) const ABSENSI_KEY: &str = "absensi";
 
 pub(crate) const ABSENSI_MAX_CHATS: usize = 500;
@@ -14,10 +13,7 @@ pub(crate) const ABSENSI_TTL_MS: i64 = 24 * 60 * 60 * 1000;
 pub(crate) const NO_SESSION: &str = "❌ *ᴛɪᴅᴀᴋ ᴀᴅᴀ ᴀʙsᴇɴ*\n\n> Belum ada sesi absen di grup ini!\n\n> Admin dapat memulai dengan\n> *.mulaiabsen [keterangan]*";
 pub(crate) const ALREADY: &str = "❌ Kamu sudah absen!";
 
-/// `new Date(s).getTime()` untuk keluaran `Date#toISOString()` (UTC, `Z`).
 ///
-/// `Keterbatasan:` milidetik dan offset diabaikan — satu-satunya penulisnya
-/// `new Date().toISOString()`, jadi bentuknya selalu
 /// `YYYY-MM-DDTHH:mm:ss.sssZ`. Naik ke parser penuh kalau ada sumber lain.
 pub(crate) fn iso_ms(raw: &str) -> Option<i64> {
     let (date, rest) = raw.split_once('T')?;
@@ -36,7 +32,6 @@ pub(crate) fn iso_ms(raw: &str) -> Option<i64> {
     Some((days_from_civil(y, m, day) * 86_400 + h * 3600 + mi * 60 + s) * 1000)
 }
 
-/// `createdAt` sebagai milidetik, dengan fallback `lastUpdate`/`lastActive`
 /// . String diparse sebagai ISO, angka dipakai apa adanya.
 pub(crate) fn entry_created_ms(entry: &Value) -> i64 {
     let raw = ["createdAt", "lastUpdate", "lastActive"]
@@ -49,7 +44,6 @@ pub(crate) fn entry_created_ms(entry: &Value) -> i64 {
     }
 }
 
-/// `pruneAbsensi()` — buang sesi yang lewat TTL, tapi hanya saat jumlahnya
 /// sudah melewati batas; pencadangan tidak jalan pada kondisi normal.
 pub(crate) fn prune_absensi(ctx: &Ctx) {
     let cutoff = now_ms() - ABSENSI_TTL_MS;
@@ -75,7 +69,6 @@ pub(crate) fn session_for(ctx: &Ctx) -> Option<Value> {
     entry.is_object().then_some(entry)
 }
 
-/// Peserta sesi sebagai JID, urut seperti `absen.peserta` di versi awal.
 pub(crate) fn peserta_of(entry: &Value) -> Vec<String> {
     entry
         .get("peserta")
@@ -89,7 +82,6 @@ pub(crate) fn peserta_of(entry: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Simpan `peserta` terbaru ke `global.absensi[chatId]`, tanpa menyentuh field
 /// lain.
 pub(crate) fn store_peserta(ctx: &Ctx, peserta: &[String]) {
     let chat = ctx.chat.clone();
@@ -107,7 +99,6 @@ pub(crate) fn store_peserta(ctx: &Ctx, peserta: &[String]) {
     });
 }
 
-/// `┃ ${i + 1}. @${jid.split('@')[0]}` digabung `\n`.
 pub(crate) fn presence_list(ctx: &Ctx, peserta: &[String]) -> String {
     peserta
         .iter()
@@ -208,7 +199,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("absen").unwrap();
         assert_eq!(p.meta.name, "absen");
         assert_eq!(p.meta.alias, ["hadir", "present"]);
@@ -219,8 +210,8 @@ mod tests {
         assert_eq!(p.meta.cooldown, 5);
         assert_eq!(p.meta.energi, 0);
         assert!(p.meta.is_group);
-        assert!(!p.meta.is_private, "default JS isPrivate=false");
-        assert!(!p.meta.is_admin, "tidak ada di pluginConfig");
+        assert!(!p.meta.is_private, "is_private default false");
+        assert!(!p.meta.is_admin, "tidak diatur di metadata");
     }
 
     #[test]
@@ -385,7 +376,6 @@ mod tests {
 
     #[test]
     fn a_session_without_a_timestamp_survives_pruning() {
-        // `createdAt` 0 = belum pernah ada; `if (created &&...)` di versi awal
         // menyisakannya, jadi pencadangan tidak boleh ikut membuangnya.
         let mut sessions = serde_json::Map::new();
         for i in 0..ABSENSI_MAX_CHATS {

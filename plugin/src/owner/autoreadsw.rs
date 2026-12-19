@@ -4,13 +4,12 @@ use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
 use crate::common::first_keyword;
 
-/// `db.setting('autoReadSW') || { enabled: false }` — default-nya objek
 /// `enabled: false`, BUKAN `false`. Jadi `current.enabled` selalu ada begitu
 /// key ini pernah ditulis dengan bentuk apa pun.
 pub(crate) fn current_enabled(ctx: &Ctx) -> bool {
     ctx.setting("autoReadSW")
         .and_then(|v| v.get("enabled"))
-        .is_some_and(crate::common::js_truthy_value)
+        .is_some_and(crate::owner::bernilai_ref)
 }
 
 pub(crate) fn status_text(ctx: &Ctx) -> String {
@@ -97,7 +96,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("autoreadsw").unwrap();
         assert_eq!(p.meta.name, "autoreadsw");
         assert_eq!(p.meta.alias, ["autoreadstory", "readstory", "bacasw"]);
@@ -159,7 +158,6 @@ mod tests {
             ))
             .contains("❌ OFF")
         );
-        // `|| { enabled: false }` — key hilang tetap OFF.
         assert!(text_of(&run(serde_json::json!({}), "")).contains("❌ OFF"));
     }
 

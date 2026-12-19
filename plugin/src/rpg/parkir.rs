@@ -129,7 +129,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("parkir").unwrap();
         assert_eq!(p.meta.name, "parkir");
         assert_eq!(p.meta.alias, ["kangparkir", "markir"]);
@@ -174,7 +174,6 @@ mod tests {
             let t = text_of(&r);
             if t.starts_with("WADUH ADA RAZIA") {
                 razia += 1;
-                // `Math.max(0, koin - denda)` — denda bisa melampaui saldo.
                 assert!((0..=1000).contains(&koin), "sisa {koin}");
                 assert!(d.get("exp").is_none());
             } else if t.starts_with("JACKPOT") {
@@ -199,11 +198,7 @@ mod tests {
         for _ in 0..6000 {
             let r = run(serde_json::json!({"rpg": {"stamina": 100}, "koin": 0, "exp": 0}));
             if text_of(&r).starts_with("WADUH ADA RAZIA") {
-                assert_eq!(
-                    written(&r)["koin"],
-                    serde_json::json!(0),
-                    "Math.max(0, ...)"
-                );
+                assert_eq!(written(&r)["koin"], serde_json::json!(0), "dijepit ke 0");
                 return;
             }
         }

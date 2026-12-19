@@ -55,7 +55,7 @@ pub(crate) fn sukses(
     out
 }
 
-/// `participantsStr.split(/[,;\s]+/)` lalu hanya angka ≥ 5 digit
+/// Pisahkan daftar peserta dengan koma/titik koma/spasi, lalu ambil angka >= 5 digit
 ///
 pub(crate) fn parse_peserta(teks: &str) -> Vec<String> {
     let mut hasil = Vec::new();
@@ -108,7 +108,6 @@ pub fn buatgrup(ctx: Ctx) -> Reply {
         return Reply::text(TANPA_PESERTA);
     }
 
-    // `parseInt(durationStr.replace(/[^0-9]/g, ''))`.
     let durasi_menit = durasi_teks
         .chars()
         .filter(char::is_ascii_digit)
@@ -156,11 +155,11 @@ mod tests {
     }
 
     #[test]
-    fn meta_dan_alias_sama_dengan_js() {
+    fn meta_dan_alias_sesuai() {
         let p = oktz_plugin_api::find("buatgrup").unwrap();
         assert_eq!(p.meta.name, "buatgrup");
         assert_eq!(p.meta.commands, ["creategroup", "newgroup"]);
-        assert!(p.meta.alias.is_empty(), "alias JS: []");
+        assert!(p.meta.alias.is_empty(), "alias kosong");
         assert_eq!(p.meta.category, "owner");
         assert_eq!(p.meta.description, "Buat grup baru");
         assert_eq!(
@@ -207,7 +206,7 @@ mod tests {
     }
 
     #[test]
-    fn nomor_peserta_diparse_seperti_js() {
+    fn nomor_peserta_diparse_sesuai_format() {
         assert_eq!(
             parse_peserta("628123,628456"),
             vec![
@@ -226,7 +225,7 @@ mod tests {
     }
 
     #[test]
-    fn pesan_sesuai_dengan_pola_js() {
+    fn pesan_sesuai_dengan_pola() {
         let t = sukses("Tim Alpha", "120363@g.us", 2, Some(60));
         assert!(t.starts_with("👥 *GRUP BERHASIL DIBUAT* 👥"));
         assert!(t.contains("✨ *Nama:* Tim Alpha"));

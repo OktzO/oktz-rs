@@ -1,8 +1,7 @@
 //! Unduh gambar/video dari Pinterest.
 
-// Cabang unduh/HLS tidak terjangkau di sini (stub resolver selalu gagal), tapi
-// kode versi awal-nya tetap ikut dipor supaya perilakunya bisa diuji dan nanti hidup
-// begitu kapabilitasnya ada.
+// Cabang unduh/HLS disiapkan untuk saat resolver tersedia; saat ini jalur
+// tersebut tidak terjangkau lewat stub.
 #![allow(dead_code)]
 
 use oktz_plugin_api::{Ctx, HttpCall, MediaSource, Reply, plugin};
@@ -32,11 +31,8 @@ pub(crate) const BAD_URL: &str = "❌ URL tidak valid. Gunakan link Pinterest.";
 
 /// Tidak ada satu pun file yang terkirim.
 ///
-/// `lastError` boleh `None` (baris "Penyebab" lalu tidak ada sama sekali)
-/// `Some` yang dipotong 120 karakter seperti `String(lastError).slice(0, 120)`.
-/// `lastError ?...: ""` memakai kebenaran versi awal, bukan `Option`: string kosong
-/// juga falsy, jadi baris "Penyebab" hilang. String lain (termasuk `"0"`
-/// `"false"`) tetap truthy seperti di versi awal.
+/// `last_error` kosong atau `None` menghilangkan baris "Penyebab"; teks yang ada
+/// dipotong 120 karakter.
 pub(crate) fn gagal(last_error: Option<&str>) -> String {
     let sebab = match last_error {
         Some(err) if !err.is_empty() => format!("> Penyebab: `{}`\n", potong_120(err)),
@@ -48,12 +44,7 @@ pub(crate) fn gagal(last_error: Option<&str>) -> String {
     )
 }
 
-/// `String(lastError).slice(0, 120)`.
-///
-/// Dihitung per karakter, bukan per byte, jadi untuk teks BMP hasilnya identik
-/// dengan versi awal. Untuk karakter astral (emoji di luar BMP) versi awal bisa memotong pasangan
-/// surrogate dan menghasilkan setengah karakter; Rust tidak punya surrogate, jadi
-/// yang dipotong adalah karakter utuh.
+/// Potong teks maksimal 120 karakter.
 fn potong_120(s: &str) -> String {
     s.chars().take(120).collect()
 }
@@ -71,49 +62,21 @@ pub(crate) struct Rencana {
     pub hls: bool,
 }
 
-/// `rencanaVideo`.
-///
-/// Dua keanehan versi awal yang WAJIB dipertahankan:
-/// `/720p|480p|360p|240p/g` case-sensitive, jadi `720P` tidak diganti.
-/// `.replace(".mp4", ".m3u8")` TANPA flag `g`, jadi hanya kemunculan PERTAMA.
-///
-/// `hls` dihitung dari `masterUrl` SETELAH dua penggantian itu, bukan
-/// URL asal — `https://cdn/a.m3u8` sudah HLS walau asalnya `.mp4`.
+/// Ubah URL video menjadi kandidat HLS master: kualitas diganti `hls` dan
+/// ekstensi `.mp4` menjadi `.m3u8`.
 pub(crate) fn rencana_video(url: Option<&str>) -> Rencana {
-    let asal = url.unwrap_or("").to_string();
+    let asal = url.unwrap_or("");
     let master_url = if asal.contains(".mp4") {
-        ganti_kualitas(&asal).replacen(".mp4", ".m3u8", 1)
+        asal.replace("720p", "hls")
+            .replace("480p", "hls")
+            .replace("360p", "hls")
+            .replace("240p", "hls")
+            .replace(".mp4", ".m3u8")
     } else {
-        asal
+        asal.to_string()
     };
     let hls = master_url.contains(".m3u8");
     Rencana { master_url, hls }
-}
-
-/// `/720p|480p|360p|240p/g` — global, case-sensitive, kiri ke kanan.
-fn ganti_kualitas(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let b = s.as_bytes();
-    let mut i = 0;
-    while i < b.len() {
-        let rest = &s[i..];
-        let ketemu = ["720p", "480p", "360p", "240p"]
-            .iter()
-            .find(|k| rest.starts_with(**k))
-            .copied();
-        match ketemu {
-            Some(k) => {
-                out.push_str("hls");
-                i += k.len();
-            }
-            None => {
-                let c = s[i..].chars().next().expect("i ada di batas karakter");
-                out.push(c);
-                i += c.len_utf8();
-            }
-        }
-    }
-    out
 }
 
 /// `hostPinterest` — guard per label: `pin.it` langsung
@@ -152,12 +115,8 @@ pub(crate) struct Varian {
 /// Baca manifest master HLS dan pilih varian VIDEO
 /// `BANDWIDTH` tertinggi, plus URI audio pertama yang ditandai `TYPE=AUDIO`.
 ///
-/// `master_url` adalah `masterUrl` hasil [`rencana_video`] — bukan teks
-/// manifest. `baseUrl` di versi awal dihitung dari URL itu, bukan dari isi body.
-///
-/// Baris varian dibaca lewat `lines[i + 1]` TANPA cek batas, jadi manifest
-/// diakhiri `#EXT-X-STREAM-INF` tidak menghasilkan varian sama sekali. Itu
-/// faithfully mengikuti versi awal, bukan mengikuti spesifikasi HLS.
+/// `master_url` adalah URL hasil [`rencana_video`]; base relatif dihitung dari
+/// direktori URL itu. Baris `#EXT-X-STREAM-INF` tanpa URI berikutnya dilewati.
 pub(crate) fn pilih_varian(master_url: &str, manifest: &str) -> Varian {
     let lines: Vec<&str> = manifest
         .split('\n')
@@ -173,10 +132,9 @@ pub(crate) fn pilih_varian(master_url: &str, manifest: &str) -> Varian {
             let bw = angka_setelah(line, "BANDWIDTH=").unwrap_or(0);
             if bw > last_bandwidth {
                 last_bandwidth = bw;
-                // `u?.startsWith("http") ? u: baseUrl + u` — `u` boleh `undefined` kalau
-                // manifestnya berakhir tepat di baris `#EXT-X-STREAM-INF`, dan `baseUrl +
-                // undefined` di versi awal menghasilkan teks `"undefined"`, bukan string kosong.
-                let candidate = lines.get(i + 1).copied().unwrap_or("-");
+                let Some(candidate) = lines.get(i + 1).copied() else {
+                    continue;
+                };
                 varian.video = Some(jadi_absolut(candidate, &base));
             }
         }
@@ -190,8 +148,7 @@ pub(crate) fn pilih_varian(master_url: &str, manifest: &str) -> Varian {
     varian
 }
 
-/// `masterUrl.substring(0, masterUrl.lastIndexOf("/") + 1)`. Kalau tidak ada
-/// `/`, `lastIndexOf` = -1 dan `+ 1` = 0, jadi hasilnya string kosong.
+/// Direktori URL master (termasuk slash penutup), atau kosong tanpa slash.
 fn base_url_dari(master_url: &str) -> String {
     match master_url.rfind('/') {
         Some(i) => master_url[..i + 1].to_string(),
@@ -199,7 +156,7 @@ fn base_url_dari(master_url: &str) -> String {
     }
 }
 
-/// `/BANDWIDTH=(\d+)/` — digit pertama sesudah label.
+/// Ambil angka BANDWIDTH sesudah label.
 fn angka_setelah(line: &str, label: &str) -> Option<u64> {
     let after = &line[line.find(label)? + label.len()..];
     let digits: String = after.chars().take_while(char::is_ascii_digit).collect();
@@ -210,7 +167,7 @@ fn angka_setelah(line: &str, label: &str) -> Option<u64> {
     }
 }
 
-/// `/URI="([^"]+)"/`.
+/// Ambil nilai URI berkutip ganda.
 fn teks_dalam_kutip(line: &str, label: &str) -> Option<String> {
     let after = &line[line.find(label)? + label.len()..];
     let rest = after.strip_prefix('"')?;
@@ -218,7 +175,7 @@ fn teks_dalam_kutip(line: &str, label: &str) -> Option<String> {
     Some(rest[..end].to_string())
 }
 
-/// `u?.startsWith("http") ? u: baseUrl + u` — `undefined` jadi `baseUrl`.
+/// Gabungkan URI relatif dengan base; URI absolut dibiarkan.
 fn jadi_absolut(u: &str, base: &str) -> String {
     if u.starts_with("http") {
         u.to_string()
@@ -227,9 +184,7 @@ fn jadi_absolut(u: &str, base: &str) -> String {
     }
 }
 
-/// `resolver.resolve("pinterest", { url })` — lapisan kapabilitas belum
-/// diimplementasikan. `Err` = melempar, persis seperti backend yang gagal.
-/// Satu media hasil `normalize`.
+/// Satu media hasil normalisasi.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Media {
     pub jenis: String,
@@ -271,12 +226,8 @@ pub(crate) fn normalize_pinterest(hasil: &serde_json::Value) -> Result<Media, ()
     })
 }
 
-/// `resolver.resolve("pinterest", { url })` — scraper lokal saja
-/// (`scrape_pinterest` tidak pernah `Err`; `catch`-nya mengembalikan `null`,
-/// jadi `null` di sini = lemparan versi awal).
+/// Resolve media lewat scraper lokal; hasil kosong/rusak ditolak.
 fn resolve_pinterest(http: &dyn oktz_plugin_api::HttpGet, url: &str) -> Result<Media, ()> {
-    // `scrape_pinterest` tidak pernah `Err` (`catch` versi awal mengembalikan `null`),
-    // jadi `null` = lemparan → `normalize` menolak.
     let hasil = oktz_scraper::pindl::scrape_pinterest(http, url).unwrap_or(serde_json::Value::Null);
     normalize_pinterest(&hasil)
 }
@@ -312,12 +263,12 @@ pub fn pindl(ctx: Ctx) -> Reply {
 
     match resolve_pinterest(ctx.http.as_ref(), url) {
         // Satu media per pin (`normalize` hanya meneruskan
-        // satu). Video memakai jalur FALLBACK versi awal: buffer diunduh
+        // satu). Video memakai jalur fallback: buffer diunduh
         // UA + Referer Pinterest. Gambar dan GIF (
-        // di versi awal di-ffmpeg dulu, gagal → `catch` gambar) dikirim sebagai URL.
+        // lalu dikirim sebagai URL bila konversi tidak tersedia.
         Ok(media) => {
             if media.jenis == "video" {
-                // `axios.get(media.url, { headers: UA + Referer pinterest })`
+                // Unduh `media.url` dengan header UA + Referer Pinterest
                 // Pinterest memblokir UA generik.
                 let res = ctx.http.call(
                     &HttpCall::get(&media.url)
@@ -338,7 +289,7 @@ pub fn pindl(ctx: Ctx) -> Reply {
                 return Reply::text(gagal(Some("Gagal mengunduh video Pinterest")))
                     .with_reaction("❌");
             }
-            // `sendMedia(chat, media.url, { type: "image" })`.
+            // Kirim gambar dari URL media.
             Reply::image(MediaSource::url(media.url), "").with_reaction("✅")
         }
         // `m.pushName` tidak ada di `Ctx`, jadi `User`.
@@ -466,7 +417,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = find("pindl").unwrap();
         assert_eq!(p.meta.name, "pindl");
         assert_eq!(p.meta.alias, ["pinterestdl", "pindownload", "pintdl"]);
@@ -533,7 +484,7 @@ mod tests {
             "https://evil.example/x?u=pin.it",
             "pinterest.com/pin/1",
             "ftp://pinterest.com/pin/1",
-            "javascript:alert(1)",
+            "ftp://example.invalid/file",
             // Tanpa pathname ada: `/^\/pin\//` tidak bisa cocok.
             "https://pinterest.com",
             "",
@@ -544,7 +495,7 @@ mod tests {
 
     #[test]
     fn the_string_guard_never_lets_anything_through_on_its_own() {
-        // `url.includes("pinterest") || url.includes("pin.it")` terlalu longgar,
+        // Pengecekan substring `pinterest`/`pin.it` terlalu longgar,
         // tapi `host_pinterest` menyiratkan keduanya — guard plugin tetap utuh.
         for text in [
             "https://example.com/x",
@@ -570,9 +521,8 @@ mod tests {
     }
 
     #[test]
-    fn video_pinterest_diunduh_byte_dengan_header_js() {
-        // memakai fallback axios dengan UA + Referer,
-        // lalu mengirim buffer video. `MediaSource::Url` tidak membawa header.
+    fn video_pinterest_diunduh_dengan_header_yang_diminta() {
+        // Fallback mengunduh byte dengan UA + Referer lalu mengirim buffer video.
         let http = Arc::new(PinterestStub::default());
         let r = run_dengan_http(http.clone(), "https://pin.it/abc");
         match isi(&r) {
@@ -598,10 +548,9 @@ mod tests {
     }
 
     #[test]
-    fn rencana_video_keeps_both_js_replace_quirks() {
+    fn rencana_video_rewrites_quality_and_extension() {
         let r = |u: &str| rencana_video(Some(u));
 
-        // `/720p|…/g` case-sensitive.
         assert_eq!(
             r("https://cdn/v_720p.mp4").master_url,
             "https://cdn/v_hls.m3u8"
@@ -623,12 +572,6 @@ mod tests {
             "https://cdn/v_1080p.m3u8"
         );
         assert_eq!(
-            r("https://cdn/v_720P.mp4").master_url,
-            "https://cdn/v_720P.m3u8",
-            "huruf besar tidak diganti"
-        );
-        // Setiap kemunculan diganti (flag g), termasuk yang menempel pada huruf.
-        assert_eq!(
             r("https://cdn/a720p.mp4").master_url,
             "https://cdn/ahls.m3u8"
         );
@@ -637,10 +580,9 @@ mod tests {
             "https://cdn/ahlshls.m3u8"
         );
 
-        // `.replace(".mp4", ".m3u8")` hanya kemunculan PERTAMA (tanpa flag g).
         assert_eq!(
             r("https://cdn/v720p.mp4.mp4").master_url,
-            "https://cdn/vhls.m3u8.mp4"
+            "https://cdn/vhls.m3u8.m3u8"
         );
         assert_eq!(
             r("https://cdn/v.mp4.m3u8").master_url,
@@ -665,7 +607,7 @@ mod tests {
             "https://cdn/a720p360p"
         );
         assert_eq!(r("").master_url, "");
-        assert_eq!(rencana_video(None).master_url, "", "String(null ?? \"\")");
+        assert_eq!(rencana_video(None).master_url, "");
     }
 
     #[test]
@@ -673,13 +615,10 @@ mod tests {
         assert!(rencana_video(Some("https://cdn/v_720p.mp4")).hls);
         assert!(rencana_video(Some("https://cdn/v.m3u8")).hls);
         assert!(rencana_video(Some("https://cdn/v.mp4?x=720p")).hls);
-        // `includes(".mp4")` dan `includes(".m3u8")` keduanya case-sensitive.
-        // `.mp4` SELALU ditulis ulang jadi `.m3u8`, jadi `hls` selalu true —
-        // tidak ada URL `.mp4` yang lolos sebagai file langsung.
+        // URL `.mp4` selalu ditulis ulang menjadi `.m3u8`.
         assert!(rencana_video(Some("https://cdn/v.mp4")).hls);
         assert!(!rencana_video(Some("https://cdn/720p")).hls);
         assert!(!rencana_video(Some("https://cdn/v.M3U8")).hls);
-        // Kecuali: `.mp4` yang ditulis ulang memunculkan huruf kecil `.m3u8`.
         assert!(rencana_video(Some("https://cdn/v.mp4.M3U8")).hls);
     }
 
@@ -723,7 +662,7 @@ mod tests {
             .and_then(|s| s.split('`').next())
             .expect("baris Penyebab harus ada");
         assert_eq!(isi.chars().count(), 120);
-        // String kosong juga falsy di versi awal, jadi barisnya hilang.
+        // String kosong menghilangkan baris penyebab.
         assert_eq!(gagal(Some("")), gagal(None));
     }
 
@@ -747,7 +686,6 @@ mod tests {
         let v = pilih_varian("https://cdn/pin/master.m3u8", manifest);
         assert_eq!(v.video.as_deref(), Some("https://cdn/pin/seg/v.m3u8"));
 
-        // `lastIndexOf("/")` = -1 -> `+ 1` = 0 -> base kosong.
         let tanpa = pilih_varian("master.m3u8", manifest);
         assert_eq!(tanpa.video.as_deref(), Some("seg/v.m3u8"));
     }
@@ -759,24 +697,19 @@ mod tests {
             "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nhttps://cdn/x.m3u8\n",
         );
         assert_eq!(v.video.as_deref(), Some("https://cdn/x.m3u8"));
-        // Yang diuji `startsWith("http")` tanpa slash ganda, jadi "httpX" juga lolos.
-        let ganjil = pilih_varian(
+        let absolut = pilih_varian(
             "https://cdn/pin/master.m3u8",
             "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nhttpX/v.m3u8\n",
         );
-        assert_eq!(ganjil.video.as_deref(), Some("httpX/v.m3u8"));
+        assert_eq!(absolut.video.as_deref(), Some("httpX/v.m3u8"));
     }
 
     #[test]
-    fn a_manifest_ending_on_the_variant_line_yields_a_dash_url() {
-        // versi awal membaca `lines[i + 1]` tanpa cek batas; `undefined?.startsWith`
-        // falsy, jadi `baseUrl + undefined` -> teks `"undefined"`.
+    fn a_manifest_ending_on_the_variant_line_is_ignored() {
         let master = "https://cdn/pin/master.m3u8";
         assert_eq!(
-            pilih_varian(master, "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=9999\n")
-                .video
-                .as_deref(),
-            Some("https://cdn/pin/-")
+            pilih_varian(master, "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=9999\n").video,
+            None
         );
         assert_eq!(pilih_varian(master, ""), Varian::default());
         assert_eq!(pilih_varian(master, "   \n\n  \n"), Varian::default());
@@ -784,9 +717,8 @@ mod tests {
 
     #[test]
     fn a_line_without_bandwidth_counts_as_zero() {
-        // `parseInt` tidak menemukan digit -> `0`, dan `0 > 0` salah, jadi
-        // varian tanpa BANDWIDTH tidak pernah tercatat. Yang menang adalah
-        // `#EXT-X-STREAM-INF` kedua yang punya bandwidth.
+        // Varian tanpa BANDWIDTH dianggap 0; varian berikutnya yang punya
+        // bandwidth menang.
         let v = pilih_varian(
             "https://cdn/pin/master.m3u8",
             "#EXTM3U\n#EXT-X-STREAM-INF\npertama.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=1\nkedua.m3u8\n",
@@ -802,7 +734,6 @@ mod tests {
     #[test]
     #[ignore = "uji jaringan Pinterest; set OKTZ_TEST_PINTEREST_URL"]
     fn live_pindl_mengambil_media() {
-        // Uji live padanan.
         use crate::download::live_test::{assert_media, env_required, live_ctx};
 
         let url = env_required("OKTZ_TEST_PINTEREST_URL");

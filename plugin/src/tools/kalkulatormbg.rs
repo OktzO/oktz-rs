@@ -39,14 +39,11 @@ pub(crate) struct Durasi {
     pub(crate) detik: f64,
 }
 
-/// `Number(raw.replace(/[^0-9]/g, ''))` — buang semua non-digit, lalu parse.
-/// String kosong jadi `0` (`Number("") === 0`), sama seperti versi awal.
 pub(crate) fn parse_uang(raw: &str) -> f64 {
     let digits: String = raw.chars().filter(char::is_ascii_digit).collect();
     digits.parse::<f64>().unwrap_or(0.0)
 }
 
-/// `Number.prototype.toLocaleString('id-ID')` untuk bilangan bulat: pemisah
 /// ribuan titik (`1000000000` → `1.000.000.000`).
 pub(crate) fn thousands_id(n: f64) -> String {
     let n = n.abs() as u64;
@@ -81,7 +78,7 @@ pub(crate) fn hitung_durasi(hari_float: f64) -> Durasi {
     Durasi {
         tahun: (hari_float / 365.0).floor() as u64,
         bulan: ((hari_float % 365.0) / 30.0).floor() as u64,
-        // versi awal: `hariFloat % 30` — BUKAN `(hariFloat % 365) % 30`.
+        // plugin ini: `hariFloat % 30` — BUKAN `(hariFloat % 365) % 30`.
         hari: (hari_float % 30.0).floor() as u64,
         jam: ((hari_float % 1.0) * 24.0).floor() as u64,
         menit: (((hari_float * 24.0) % 1.0) * 60.0).floor() as u64,
@@ -154,7 +151,6 @@ pub(crate) fn render_mbg(uang: f64) -> String {
             "plugins.kalkulatormbg.k4f3c7ea552",
             &[("p0", &format!("{}", format_rupiah(gaji)))],
         ));
-        // versi awal: `persen < 0.0001 ? "0%": persen.toFixed(4) + "%"`
         c.push_str(&format!(
             "📈 Persentase: {}\n\n",
             if persen < 0.0001 {
@@ -191,8 +187,6 @@ pub fn kalkulatormbg(ctx: Ctx) -> Reply {
         ));
     };
 
-    // versi awal: `isNaN(uang) || uang <= 0`. `parse_uang` tidak pernah menghasilkan
-    // NaN (digit kosong -> 0.0), jadi cukup cek <= 0.
     let uang = parse_uang(raw);
     if uang <= 0.0 {
         return Reply::text(KKMBG_INVALID);

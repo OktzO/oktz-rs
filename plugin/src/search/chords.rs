@@ -1,23 +1,18 @@
 //! Cari chord gitar lewat `api.neoxr.eu`.
 //!
-//! `Keterbatasan:` kunci API ada di `config.APIkey?.neoxr`, dan `Ctx` tidak membawa config,
-//! jadi nilainya ikut yang di-hardcode — persis `search/android1.rs`. Selama router belum
-//! menyediakan config, cabang "API key belum diset" yang jadi jalur utama; itu alasan jalur
-//! HTTP ditutup dengan satu fungsi murni [`chord_text`] yang bisa diuji tanpa jaringan dan
-//! tanpa key.
+//! Kunci API Neoxr masih kosong sampai konfigurasi disediakan, sehingga cabang "API
+//! key belum diset" menjadi jalur utama; logika HTTP diuji lewat [`chord_text`].
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 use serde_json::Value;
 
-use crate::common::js_truthy;
+use crate::search::nilai_terisi;
 use crate::tools::phisingataubukan::encode_uri_component;
 
-/// `config.APIkey?.neoxr || ''` — lihat catatan `Keterbatasan:`
-/// `search/android1.rs`.
+/// Kunci API Neoxr; kosong sampai konfigurasi tersedia.
 const NEOXR_APIKEY: &str = "";
 
-/// `explainFailure(new MissingApiKeyError('neoxr', 'APIKEY_NEOXR'), …)`
-/// Cabang `MissingApiKeyError`.
+/// Pesan kunci API belum diset.
 pub(crate) fn missing_key(env_name: &str, command: &str) -> String {
     crate::common::i18n_tr_fill(
         "plugins.chords.k5d2ed65a55",
@@ -55,11 +50,7 @@ pub(crate) fn not_found(text: &str) -> String {
     )
 }
 
-/// `${value}` di versi awal — `undefined` untuk field yang hilang, `null`
-/// `null`, string apa adanya, nilai lain sebagai JSON kompak.
-///
-/// Sama dengan `search/apkmod.rs` dan `search/android1.rs`; kandidat
-/// `common.rs`.
+/// Nilai JSON untuk ditampilkan; field hilang menjadi `-`.
 pub(crate) fn interp(v: Option<&Value>) -> String {
     match v {
         None => "-".to_string(),
@@ -69,17 +60,14 @@ pub(crate) fn interp(v: Option<&Value>) -> String {
     }
 }
 
-/// `!data?.status || !data?.data?.chord` — `None` berarti
-/// cabang "tidak ditemukan".
-///
-/// `chord` yang bukan string jadi JSON, bukan `[object Object]` seperti di versi awal.
-/// Teks string — satu-satunya bentuk yang dipakai API — tidak terpengaruh.
+/// Ambil teks chord bila status benar dan `data.chord` terisi; `None` berarti
+/// tidak ditemukan.
 pub(crate) fn chord_text(data: &Value) -> Option<String> {
-    if !js_truthy(data.get("status")) {
+    if !nilai_terisi(data.get("status")) {
         return None;
     }
     let chord = data.get("data").and_then(|d| d.get("chord"));
-    if !js_truthy(chord) {
+    if !nilai_terisi(chord) {
         return None;
     }
     Some(interp(chord))
@@ -198,7 +186,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("chords").unwrap();
         assert_eq!(p.meta.name, "chords");
         assert_eq!(p.meta.alias, ["chord", "kunci", "kuncigitar"]);
@@ -275,7 +263,7 @@ mod tests {
     }
 
     #[test]
-    fn a_falsy_status_or_missing_chord_is_not_found() {
+    fn an_invalid_status_or_missing_chord_is_not_found() {
         for data in [
             serde_json::json!({"status": false, "data": {"chord": "[C]"}}),
             serde_json::json!({"status": true, "data": {}}),

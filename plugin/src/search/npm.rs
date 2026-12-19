@@ -1,13 +1,7 @@
 //! Cari package di registry NPM.
-//!
-//! `Keterbatasan:` `data.objects.slice(0, 8).forEach` tidak menambah baris baru di akhir
-//! tiap paket (`> ⭐ Score: …` tanpa `\n`), jadi paket berikutnya menempel ke baris yang
-//! sama. Anomali itu ikut dipertahankan.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 use serde_json::Value;
-
-use crate::common::js_truthy;
 
 /// `size=10`, meski hanya 8 yang ditampilkan.
 pub(crate) fn api_url(query: &str) -> String {
@@ -31,24 +25,20 @@ pub(crate) fn help(prefix: &str) -> String {
 /// Tidak ada hasil.
 pub(crate) const TIDAK_ADA: &str = "❌ *ᴛɪᴅᴀᴋ ᴅɪᴛᴇᴍᴜᴋᴀɴ*\n\n> Package \"{query}\" tidak ditemukan";
 
-/// `Math.round((item.score?.final || 0) * 100)`.
-///
-/// `Math.round` V8 membulatkan ke atas untuk tepat `.5`, sedangkan
-/// `f64::round` Rust setengah ke arah nol, jadi pembulatan ditulis eksplisit.
+/// Persentase skor paket (0..=100).
 pub(crate) fn score_persen(item: &Value) -> i64 {
-    let final_score = match item.get("score").and_then(|s| s.get("final")) {
-        Some(Value::Number(n)) if n.as_f64().is_some_and(|f| f != 0.0 && !f.is_nan()) => {
-            n.as_f64().unwrap()
-        }
-        _ => 0.0,
-    };
-    let scaled = final_score * 100.0;
-    if !scaled.is_finite() {
-        return 0;
+    let score = item
+        .get("score")
+        .and_then(|s| s.get("final"))
+        .and_then(Value::as_f64)
+        .filter(|v| v.is_finite())
+        .unwrap_or(0.0);
+    let scaled = score * 100.0;
+    if scaled.is_finite() {
+        scaled.round() as i64
+    } else {
+        0
     }
-    let bawah = scaled.floor();
-    let naik = if scaled - bawah >= 0.5 { 1 } else { 0 };
-    (bawah as i64) + naik
 }
 
 /// Teks hasil; 8 paket pertama saja.
@@ -71,7 +61,7 @@ pub(crate) fn build_text(objects: &[Value], query: &str, total: Option<&Value>) 
             "plugins.npm.k8579ddc942",
             &[("p0", &format!("{}", version))],
         ));
-        // `if (pkg.description)` — string kosong falsy, jadi bloknya dilewati.
+        // Deskripsi kosong dilewati.
         if let Some(desc) = pkg.get("description").and_then(Value::as_str)
             && !desc.is_empty()
         {
@@ -96,19 +86,21 @@ pub(crate) fn build_text(objects: &[Value], query: &str, total: Option<&Value>) 
             "plugins.npm.kb19c02e79d",
             &[("p0", &format!("{}", link))],
         ));
-        if let Some(author) = pkg.pointer("/author/name").and_then(Value::as_str)
-            && js_truthy(pkg.pointer("/author/name"))
+        if let Some(author) = pkg
+            .pointer("/author/name")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
         {
             text.push_str(&crate::common::i18n_tr_fill(
                 "plugins.npm.k3ddd66c73f",
                 &[("p0", &format!("{}", author))],
             ));
         }
-        // Tanpa `\n` di akhir — persis seperti di versi awal.
         text.push_str(&crate::common::i18n_tr_fill(
             "plugins.npm.k51b08daca3",
             &[("p0", &format!("{}", score_persen(item)))],
         ));
+        text.push('\n');
     }
     text
 }
@@ -259,7 +251,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("npm").unwrap();
         assert_eq!(p.meta.name, "npm");
         assert_eq!(p.meta.alias, ["npmsearch", "npmjs", "npmfind"]);
@@ -338,16 +330,13 @@ mod tests {
     }
 
     #[test]
-    fn packages_run_together_because_the_js_loop_adds_no_newline() {
+    fn packages_are_separated_by_newlines() {
         let objects = vec![
             serde_json::json!({ "package": { "name": "a" }, "score": { "final": 0.5 } }),
             serde_json::json!({ "package": { "name": "b" }, "score": { "final": 0.5 } }),
         ];
         let t = build_text(&objects, "q", Some(&serde_json::json!(2)));
-        assert!(
-            t.contains("> ⭐ Score: 50%2. *b*"),
-            "tidak ada newline di akhir blok: {t:?}"
-        );
+        assert!(t.contains("> ⭐ Score: 50%\n2. *b*"), "{t:?}");
     }
 
     #[test]
@@ -376,7 +365,7 @@ mod tests {
     }
 
     #[test]
-    fn the_score_rounds_halves_up_like_math_round() {
+    fn score_rounds_to_nearest_percent() {
         assert_eq!(
             score_persen(&serde_json::json!({ "score": { "final": 0.5 } })),
             50
@@ -395,7 +384,6 @@ mod tests {
             score_persen(&serde_json::json!({ "score": { "final": null } })),
             0
         );
-        // `|| 0` menutup nilai 0 dan string kosong, jadi keduanya jadi 0.
         assert_eq!(
             score_persen(&serde_json::json!({ "score": { "final": 0 } })),
             0

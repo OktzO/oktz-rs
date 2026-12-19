@@ -1,16 +1,17 @@
-//! `src/scraper/hokinfo.js` — scraper karakter Honor of Kings dari fandom.
+//! Scraper karakter Honor of Kings dari fandom.
 //!
-//! Yang disalin persis:
-//! - `if (!name)` → "Nama karakter kosong"; `fetch` benar-benar dicek
-//!   `res.ok` (status di luar 2xx) → "Gagal mengambil halaman karakter".
-//! - `clean` = `replace(/\s+/g, " ").trim()`; `.pi-item.pi-data` hanya masuk
-//!   kalau label DAN nilai tidak kosong; `profile.Skills` dipecah `[,•]`.
-//! - Lore: untuk tiap `h2`/`h3` yang teksnya cocok `/Background|Lore/i`,
-//!   telusuri saudara-saudara berikutnya sampai `h2`/`h3` berikutnya, ambil
-//!   hanya paragraf; gabung dengan spasi, `null` kalau kosong.
+//! Behavior:
+//! - Nama kosong → `Err("Nama karakter kosong")`; status non-2xx →
+//!   `Err("Gagal mengambil halaman karakter")`.
+//! - Teks dinormalkan (`\s+` → spasi, trim). `profile` hanya menyimpan
+//!   pasangan label/nilai yang keduanya tidak kosong; label kembar menimpa
+//!   nilai di posisi kunci pertama.
+//! - `skills` dipecah dari `profile["Skills"]` pada koma atau bullet.
+//! - `lore` mengumpulkan paragraf di bawah heading `Background`/`Lore`
+//!   sampai heading `h2`/`h3` berikutnya; `null` kalau kosong.
 //!
-//! Cheerio tidak ada di Rust: HTML dipindai regex sederhana (tag seimbang,
-//! seperti keluaran MediaWiki). Perbedaan yang diketahui ada di laporan.
+//! HTML dipindai dengan regex tag sederhana (tag seimbang); bukan parser HTML
+//! penuh.
 
 use oktz_plugin_api::{HttpCall, HttpError, HttpGet};
 use regex::Regex;
@@ -18,7 +19,7 @@ use serde_json::{Map, Value};
 
 use crate::common::{decode_entitas, encode_uri_component};
 
-/// `scrapeHokCharacter(name)` (`hokinfo.js:2-77`).
+/// Ambil profil karakter Honor of Kings dari fandom.
 pub fn scrape_hok_character(http: &dyn HttpGet, name: &str) -> Result<Value, HttpError> {
     if name.is_empty() {
         return Err(HttpError {
@@ -94,8 +95,7 @@ pub fn scrape_hok_character(http: &dyn HttpGet, name: &str) -> Result<Value, Htt
         if label.is_empty() || nilai.is_empty() {
             continue;
         }
-        // Label kembar menimpa nilai, posisi kunci pertama dipertahankan
-        // seperti objek JS.
+        // Label kembar menimpa nilai tanpa mengubah urutan kunci.
         match profil.iter().position(|(l, _)| l == &label) {
             Some(pos) => profil[pos].1 = nilai,
             None => profil.push((label, nilai)),
@@ -200,12 +200,11 @@ impl Elemen<'_> {
         &self.dokumen[self.isi_mulai..self.akhir]
     }
 
-    /// `$(...).attr("nama")` — nilai atribut (entitas HTML didekode).
+    /// Nilai atribut `nama` (entitas HTML didekode).
     fn attr(&self, nama: &str) -> Option<String> {
         attr(self.tag, nama)
     }
 
-    /// `$(...).hasClass("kelas")`.
     fn kelas(&self, kelas: &str) -> bool {
         punya_kelas(self.tag, kelas)
     }
@@ -270,21 +269,21 @@ fn attr(tag: &str, nama: &str) -> Option<String> {
     Some(decode_entitas(nilai))
 }
 
-/// `$(...).hasClass(...)` — token kelas dipisah spasi.
+/// Token kelas pada atribut `class`, dipisah spasi.
 fn punya_kelas(tag: &str, kelas: &str) -> bool {
     attr(tag, "class")
         .map(|c| c.split_whitespace().any(|k| k == kelas))
         .unwrap_or(false)
 }
 
-/// `$(...).text()` — tag dibuang, entitas HTML didekode.
+/// Teks elemen: tag dibuang, entitas HTML didekode.
 fn teks(isi: &str) -> String {
     static RE: std::sync::LazyLock<Regex> =
         std::sync::LazyLock::new(|| Regex::new(r"(?is)<[^>]*>").unwrap());
     decode_entitas(&RE.replace_all(isi, ""))
 }
 
-/// `clean` hokinfo: `str?.replace(/\s+/g, " ").trim()`.
+/// Rapatkan spasi berurutan lalu trim.
 fn bersih(s: &str) -> String {
     static RE: std::sync::LazyLock<Regex> =
         std::sync::LazyLock::new(|| Regex::new(r"\s+").unwrap());
@@ -410,10 +409,7 @@ mod tests {
             p[0].url,
             "https://honor-of-kings.fandom.com/wiki/Angela%20Sun"
         );
-        assert!(
-            p[0].terima_semua_status,
-            "res.ok dicek manual seperti fetch"
-        );
+        assert!(p[0].terima_semua_status, "status HTTP dicek manual");
         let cari = |nama: &str| {
             p[0].headers
                 .iter()
@@ -442,7 +438,7 @@ mod tests {
     }
 
     #[test]
-    fn error_pesan_js() {
+    fn error_pesan() {
         let http = stub("<html></html>");
         assert_eq!(
             scrape_hok_character(&http, "").unwrap_err().message,

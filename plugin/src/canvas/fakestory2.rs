@@ -119,7 +119,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_dan_alias_sesuai_js() {
+    fn metadata_dan_alias_sesuai() {
         let p = oktz_plugin_api::find("fakestory2").unwrap();
         assert_eq!(p.meta.name, "fakestory2");
         assert_eq!(p.meta.alias, ["fstory2", "igstory2"]);

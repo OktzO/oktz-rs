@@ -1,26 +1,19 @@
-//! Port rantai group-protection dari `src/handler.js:770-871`.
+//! Group-protection gate chain.
 //!
-//! Rantai itu 16 sub-gate yang jalan HANYA kalau `m.isGroup && !m.isNewsletter`,
-//! dan tiap gate yang `return true` langsung menghentikan pipeline. Gate PERTAMA
-//! yang match yang menang — urutan itu load-bearing, bukan detail.
+//! Gates run only for group messages that are not newsletters. Each gate
+//! returns a [`GateOutcome`]; the first gate that returns a decision ends the
+//! chain, so gate order is part of the behavior.
 //!
-//! Modul ini fournir dua hal terpisah:
-//!
-//! 1. **Framework** — [`GroupGuard`] + [`Decision`]. Gate =
-//!    `fn(&GateInput) -> GateOutcome`; guard menjalankan daftar berurutan dan
-//!    berhenti di gate pertama yang _match_.
-//! 2. **Gate yang benar-benar ported** — lihat [`default_gate_chain`] untuk
-//!    urutan dan daftar gate yang TIDAK ikut dipindah beserta alasannya.
-//!
-//! Data yang dipakai gate (daftar admin grup, `selfMode`, pesan) sudah
-//! diteruskan caller sebagai nilai biasa, jadi tidak ada I/O dan tidak ada
-//! ketergantungan wacore di sini.
+//! [`GroupGuard`] provides the sequential runner, while [`default_gate_chain`]
+//! defines the ordered default gates. All inputs (participant roster, settings,
+//! message flags) are plain values supplied by the caller; this module does
+//! no I/O.
 
-/// Caller yang dipakai gate. Cerminan flag `m.*` yang dibaca rantai JS.
+/// Caller flags read by the protection gates.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GroupCaller {
     pub sender: String,
-    /// `m.key.participant` — bisa beda dari `sender` di grup addressing LID.
+    /// Group participant JID; may differ from `sender` in LID addressing.
     pub participant: Option<String>,
     pub chat: String,
     pub is_group: bool,
@@ -32,57 +25,55 @@ pub struct GroupCaller {
     pub from_me: bool,
     pub is_command: bool,
     pub is_document: bool,
-    /// `m.isImage` — `imageMessage` di wire.
+    /// `imageMessage` on the wire.
     pub is_image: bool,
-    /// `m.isVideo` — `videoMessage` di wire.
+    /// `videoMessage` on the wire.
     pub is_video: bool,
-    /// `m.isGif` — `videoMessage.gifPlayback`.
+    /// `videoMessage.gifPlayback`.
     pub is_gif: bool,
-    /// `m.isAudio` — `audioMessage` di wire.
+    /// `audioMessage` on the wire.
     pub is_audio: bool,
-    /// `m.isSticker` — `stickerMessage` di wire.
+    /// `stickerMessage` on the wire.
     pub is_sticker: bool,
-    /// `m.id` / `m.key.id` — dipakai `analyzeBotMessage` (antibot.js:56).
+    /// Message ID used by the antibot heuristic.
     pub message_id: String,
-    /// `m.pushName` — dipakai `analyzeBotMessage` (`pushname-*`).
+    /// Sender push name used by the antibot heuristic.
     pub push_name: String,
-    /// `m.type` — dipakai `checkAntidocument` (`documentMessage` /
-    /// `documentWithCaptionMessage`).
+    /// Content type used to identify document and sticker messages.
     pub message_type: String,
-    /// `detectSwGcType(rawMsg)` (group-protection.js:509-514) — path tipe
-    /// SW-group pada pohon pesan, mis. `"message.groupMentionedMessage"`,
-    /// `"message.groupStatusMessageV2"`, atau
+    /// SW-group message path, such as `"message.groupMentionedMessage"`,
+    /// `"message.groupStatusMessageV2"`, or
     /// `"message.extendedTextMessage.contextInfo.groupMentions"`.
     ///
-    /// `None` = pesan ini bukan SW-group (gate antiswgc lolos). Caller mengisi
-    /// lewat `pipeline.rs::sw_group_type_of`: memetakan wrapper SW-group dan
-    /// `contextInfo.groupMentions` tanpa masuk ke subtree `quoted_message`
-    /// (`findSwGcType`, group-protection.js:467-520).
+    /// `None` means the message is not an SW-group message. Callers detect
+    /// this from SW-group wrappers and `contextInfo.groupMentions` without
+    /// descending into a quoted message.
     ///
-    /// `ponytail:` `groupStatusMessageV2Extension` tidak tersedia di waproto
-    /// 0.7, sehingga path JS itu belum terdeteksi.
+    /// `ponytail:` `groupStatusMessageV2Extension` is unavailable in waproto
+    /// 0.7, so that path is not detected yet.
     pub sw_group_type: Option<String>,
-    /// `m.body || ""`
+    /// Message text body.
     pub body: String,
-    /// `m.mentionedJid`
+    /// Mentioned JIDs from the message context.
     pub mentioned_jid: Vec<String>,
-    /// Jumlah member grup (`groupMetadata.participants.length`).
+    /// Number of group participants.
     pub participant_count: usize,
 }
 
 /// Participant grup, seperlunya untuk cek admin.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Participant {
-    /// `p.jid || p.id`
+    /// Participant JID.
     pub id: String,
     pub lid: String,
     pub phone_number: String,
     pub admin: bool,
 }
 
-/// Setelan grup — semua field yang dibaca gate. String `Option` dipakai untuk
-/// toggle yang di JS dibandingkan dengan `!== "on"` (bukan `!group.x`), jadi
-/// nilai boolean `true` tidak menyalakan gate. Mode `None` = `"remove"`.
+/// Group protection settings.
+///
+/// String toggles are enabled only by the exact value `"on"`. Missing
+/// protection mode defaults to `"remove"`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GroupSettings {
     pub antilink: Option<String>,
@@ -92,22 +83,21 @@ pub struct GroupSettings {
     pub antilinkall: Option<String>,
     pub antilinkall_mode: Option<String>,
     pub antijudol: Option<String>,
-    /// `group.antijudolMode` — dilewatkan `normalizeProtectionMode` (:296).
+    /// Raw anti-judol action mode, normalized by the gate.
     pub antijudol_mode: Option<String>,
     pub antiphising: Option<String>,
     pub antiphising_mode: Option<String>,
     pub anticustom: Option<String>,
     pub anticustom_mode: Option<String>,
-    /// `group.anticustomRules` — aturan buatan admin grup (JSON di store).
+    /// Admin-defined custom rules.
     pub anticustom_rules: Vec<CustomRule>,
     pub antiswgc: Option<String>,
     pub antihidetag: Option<String>,
-    /// `group.antitagsw` (`handleAntiTagSW`, group-protection.js:1389).
+    /// Anti-tag-status toggle (`"on"`).
     pub antitagsw: Option<String>,
-    /// Gate ini pakai `!groupData.antidocument` (truthiness), bukan `"on"`.
+    /// Boolean toggle.
     pub antidocument: bool,
-    /// `groupData.antimedia` / `groupData.antisticker` / `groupData.antibot`
-    /// — ketiganya truthiness boolean (`antimedia.js:37`, dll), bukan `"on"`.
+    /// Boolean toggles.
     pub antimedia: bool,
     pub antisticker: bool,
     pub antibot: bool,
@@ -117,84 +107,68 @@ pub struct GroupSettings {
     pub slowmode: Option<Slowmode>,
 }
 
-/// `groupData.slowmode`
+/// Per-group slowmode configuration.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Slowmode {
     pub enabled: bool,
-    /// Detik; `None`/0 → default 30 (`sm.delay || 30`).
+    /// Delay in seconds; `None` or zero uses the 30-second default.
     pub delay_secs: Option<u64>,
-    /// `None`/kosong → `"all"`. `"onlycommand"` punya cabang sendiri.
+    /// `None` or empty means `"all"`; `"onlycommand"` checks commands only.
     pub mode: Option<String>,
 }
 
-/// Satu rule AntiCustom dari `group.anticustomRules`
-/// (`plugins/group/anticustom.js:432-434` menyimpan
-/// `{ name, groupName, pattern, type, action, flags }`).
-///
-/// Di JS apa pun selain `type: "regex"` diperlakukan sebagai contains
-/// (`group-protection.js:1197-1203`), jadi `rule_type` disimpan mentah.
+/// One admin-defined AntiCustom rule.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CustomRule {
     pub name: String,
     pub pattern: String,
-    /// `"regex"` atau nilai lain (= contains).
+    /// `"regex"` selects regex matching; any other value matches by substring.
     pub rule_type: String,
-    /// `"kick"`/`"remove"`/`"delete"` — menimpa `anticustom_mode` bila ada
-    /// (`rule.action || group.anticustomMode`, group-protection.js:2053).
+    /// Optional action override (`"kick"`/`"remove"`/`"delete"`).
     pub action: Option<String>,
-    /// Flag regex mentah; dibersihkan `sanitizeCustomFlags` (:1141).
+    /// Raw regex flags, sanitized before compilation.
     pub flags: Option<String>,
 }
 
-/// Semua yang dibutuhkan gate besides caller + setelan grup.
+/// Environment data shared by gates in addition to caller and group settings.
 #[derive(Debug, Clone, Default)]
 pub struct GateEnv {
-    /// `sock.user.id.split(":")[0] + "@s.whatsapp.net"` — BENTUK BUGGY yang
-    /// dipakai `handleAntilink*` (group-protection.js:1327/1898/1953).
-    /// `handleAntiSwGc` memakai `botJidOf()` yang benar (:1376-1379);
-    /// `is_same_participant` membandingkan digit, jadi hasil PN tetap sama.
+    /// Bot phone-number JID.
     pub bot_number: String,
-    /// `sock.user.lid` — kandidat kedua untuk cek "bot admin".
+    /// Bot LID, used as a second identity for bot-admin checks.
     pub bot_lid: Option<String>,
-    /// `db.setting("selfMode") === true`.
+    /// Global self-mode setting.
     pub self_mode: bool,
-    /// Metadata grup berhasil dibaca?
+    /// Whether group metadata was loaded successfully.
     ///
-    /// JS: tiap gate yang butuh roster memanggil `await sock.groupMetadata()`
-    /// DI DALAM `try`; kalau gagal, `catch` → `return false` → gate DILEWATI
-    /// SENYAP (`group-protection.js:1330/1278/2104/2153`). Tanpa flag ini,
-    /// roster kosong terbaca sebagai "bot bukan admin" dan bot membalas
-    /// `notAdmin` — balasan yang di JS tidak pernah muncul saat metadata gagal.
+    /// Gates that need the roster are skipped silently when metadata is
+    /// unavailable, rather than misreading an empty roster as "bot not admin".
     pub metadata_available: bool,
-    /// `roster.is_bot_admin` — dihitung dari metadata dengan ketiga identitas
-    /// peserta (`jid`/`phone_number`/`lid`). Gate memakai ini DULU; hitung ulang
-    /// dari [`Self::participants`] hanya cadangan karena roster router hanya
-    /// membawa `jid` (identitas lain hilang di `participants_from`).
+    /// Precomputed bot-admin flag from full participant identities. Gates use
+    /// this first and fall back to [`Self::participants`] when false.
     pub bot_admin: bool,
     pub participants: Vec<Participant>,
-    /// `Date.now()` untuk gate slowmode.
+    /// Current epoch time in milliseconds.
     pub now_ms: i64,
-    /// Bahasa grup untuk teks balasan gate (`RouterContext::lang_for`).
+    /// Group language for gate replies.
     pub lang: String,
 }
 
-/// Hasil satu gate: `None` = tidak trigger,_chain lanjut_.
+/// Result of one gate evaluation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GateOutcome {
-    /// Gate tidak trigger — lanjut ke gate berikutnya.
+    /// Gate did not trigger; continue to the next gate.
     Pass,
-    /// Gate memicu aksi, chain BERHENTI.
+    /// Gate produced a decision; stop the chain.
     Decide(Decision),
-    /// Gate melakukan aksi tapi JS TIDAK `return` — chain LANJUT.
-    /// Cuma `checkSpam` yang begini (handler.js:833-842).
+    /// Gate performed an action but the chain continues.
     Continue,
 }
 
-/// Keputusan router yang harus dieksekusi caller.
+/// Action the caller must execute for a triggered gate.
 ///
-/// `DeleteAndReply` dan `KickAndReply` dipisah dari `Reply`/`DeleteAndStop`
-/// karena majority gate menghapus pesan DAN membalas; kalau dipipihkan jadi
-/// satu varian, salah satu efeknya hilang diam-diam.
+/// Delete/reply and kick/reply variants stay explicit so no side effect is
+/// silently lost.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Decision {
     /// Lolos semua gate — pesan lanjut ke pipeline router.
@@ -205,21 +179,11 @@ pub enum Decision {
     DeleteAndStop,
     /// Berhenti tanpa aksi sama sekali.
     Stop,
-    /// Hapus pesan lalu balas. Urutan eksekusi mengikuti JS: delete → reply.
+    /// Delete the message, then send the reply.
     DeleteAndReply(String),
-    /// Hapus pesan, keluarkan pengirim, lalu balas.
-    ///
-    /// Kalau kick GAGAL: `handleAntilink` (:1349) TIDAK menangkap error-nya,
-    /// jadi error naik ke `catch` luar (:1363) → `return false` → tanpa
-    /// balasan sama sekali. Caller tidak mengirim apa pun saat kick gagal.
+    /// Kick the sender, then send the reply. If the kick fails, send nothing.
     KickAndReply(String),
-    /// Sama seperti [`Decision::KickAndReply`], tapi kalau kick GAGAL tetap
-    /// ada balasan: teks mode-remove.
-    ///
-    /// `handleAntilinkGc/All` (group-protection.js:1921/1976) dan
-    /// `executeProtectionAction` (:1243) menangkap error kick lalu mengirim
-    /// pesan mode-remove. `handleAntilink` (:1349) tidak — makanya dua
-    /// varian, bukan satu varian dengan fallback kosong.
+    /// Kick the sender and send `kick`, or send `fallback` if the kick fails.
     KickAndReplyFallback {
         /// Teks mode-kick — dikirim kalau kick BERHASIL.
         kick: String,
@@ -228,8 +192,6 @@ pub enum Decision {
     },
 }
 
-/// Varian `Reply` yang perlu konten `KickAndReply`. Helper supaya caller
-/// tidak perlu menyimpan string kedua di luar.
 impl Decision {
     /// Teks balasan, kalau decision ini punya balasan.
     pub fn reply_text(&self) -> Option<&str> {
@@ -240,10 +202,7 @@ impl Decision {
         }
     }
 
-    /// Teks yang dikirim kalau kick GAGAL — `None` = jangan kirim apa pun.
-    ///
-    /// Hanya bermakna untuk varian yang melakukan kick; caller lain tidak
-    /// pernah memanggilnya.
+    /// Reply text to send when a kick fails, or `None` to send nothing.
     pub fn kick_fallback(&self) -> Option<&str> {
         match self {
             Self::KickAndReplyFallback { fallback, .. } => Some(fallback),
@@ -252,19 +211,19 @@ impl Decision {
     }
 }
 
-/// Input yang diteruskan ke setiap gate.
+/// Input passed to each gate.
 pub struct GateInput<'a> {
     pub caller: &'a GroupCaller,
     pub settings: &'a GroupSettings,
     pub env: &'a GateEnv,
-    /// `lastMessageTime.get("chat_sender") || 0` (slowmode.js:135).
+    /// Last recorded message time for this chat/sender pair; zero if none.
     pub last_message_ms: i64,
 }
 
 type GateFn = fn(&GateInput<'_>) -> GateOutcome;
 
-/// Satu gate + nama untuk debug/log. Nama ada supaya urutan rantai bisa
-/// diuji tanpa membandingkan alamat fungsi (yang bisa di-dedup optimizer).
+/// One named gate entry. Names make chain order testable independent of
+/// function addresses.
 #[derive(Clone)]
 pub struct Gate {
     pub name: &'static str,
@@ -287,14 +246,13 @@ impl GroupGuard {
         Self { gates }
     }
 
-    /// Nama gate berurutan — berguna untuk log saat gate pertama match.
+    /// Gate names in execution order.
     pub fn gate_names(&self) -> Vec<&'static str> {
         self.gates.iter().map(|g| g.name).collect()
     }
 
-    /// Jalankan rantai. Gate pertama yang `Decide` menang.
+    /// Run gates in order; the first gate that returns `Decide` wins.
     pub fn run(&self, input: &GateInput<'_>) -> Decision {
-        // handler.js:770 — seluruh blok dilewati kalau bukan grup / newsletter.
         if !input.caller.is_group || input.caller.is_newsletter {
             return Decision::Allow;
         }
@@ -307,36 +265,29 @@ impl GroupGuard {
     }
 }
 
-/// Rantai default — urutan persis `handler.js:773-871`, gate yang tidak
-/// diport di-lewati (komentarnya menyebut alasannya; urutan relatif gate yang
-/// ada tetap sama).
+/// Default gate chain in execution order.
+///
+/// Spam and toxic-message gates are not included: spam tracking spans
+/// messages and toxic warnings need per-member persistence.
 pub fn default_gate_chain() -> GroupGuard {
     GroupGuard::new(vec![
-        Gate::new("antijudol", gate_anti_judol),     // handler.js:773
-        Gate::new("antiphising", gate_anti_phising), // handler.js:776
-        Gate::new("anticustom", gate_anti_custom),   // handler.js:779
-        Gate::new("antilink", gate_antilink),        // handler.js:782
-        Gate::new("antilinkgc", gate_antilink_gc),   // handler.js:785
-        Gate::new("antilinkall", gate_antilink_all), // handler.js:788
-        Gate::new("antihidetag", gate_hidetag),      // handler.js:791
-        Gate::new("antitagsw", gate_antitagsw),      // connection.js:1479 (sebelum antiswgc)
-        Gate::new("antiswgc", gate_anti_swgc),       // handler.js:794
-        Gate::new("antidocument", gate_antidocument), // handler.js:797
-        Gate::new("antibot", gate_antibot),          // handler.js:802
-        Gate::new("mute", gate_mute),                // handler.js:809
-        Gate::new("mutedmember", gate_muted_member), // handler.js:818
-        Gate::new("mutegc", gate_mutegc),            // handler.js:827
-        Gate::new("slowmode", gate_slowmode),        // handler.js:844
-        Gate::new("antisticker", gate_antisticker),  // handler.js:1458 (later)
-        Gate::new("antimedia", gate_antimedia),      // handler.js:1463 (later)
-                                                     // Dilewati: checkSpam (butuh `spamTracker`
-                                                     // lintas pesan + `handleSpamAction` yang
-                                                     // TIDAK return di JS → butuh Decision
-                                                     // "reply dan lanjut" yang belum ada),
-                                                     // isToxic (butuh `toxicWarns` per member
-                                                     // yang ditulis balik ke DB).
-                                                     // AntiJudol/AntiPhising/AntiCustom/AntiSwGc kini ikut (sebelumnya
-                                                     // dilewati — lihat git history).
+        Gate::new("antijudol", gate_anti_judol),
+        Gate::new("antiphising", gate_anti_phising),
+        Gate::new("anticustom", gate_anti_custom),
+        Gate::new("antilink", gate_antilink),
+        Gate::new("antilinkgc", gate_antilink_gc),
+        Gate::new("antilinkall", gate_antilink_all),
+        Gate::new("antihidetag", gate_hidetag),
+        Gate::new("antitagsw", gate_antitagsw),
+        Gate::new("antiswgc", gate_anti_swgc),
+        Gate::new("antidocument", gate_antidocument),
+        Gate::new("antibot", gate_antibot),
+        Gate::new("mute", gate_mute),
+        Gate::new("mutedmember", gate_muted_member),
+        Gate::new("mutegc", gate_mutegc),
+        Gate::new("slowmode", gate_slowmode),
+        Gate::new("antisticker", gate_antisticker),
+        Gate::new("antimedia", gate_antimedia),
     ])
 }
 
@@ -344,15 +295,8 @@ pub fn default_gate_chain() -> GroupGuard {
 // Gate
 // ---------------------------------------------------------------------------
 
-/// `ponytail:` tiga skip di bawah TIDAK ada di JS (group-protection.js:1311/1888/1943
-/// hanya `isSameParticipant` + `isAdminCheck`) — penyimpangan sadar:
-///
-/// 1. `is_owner`/`from_me` — owner bot global lapor kena delete/kick.
-/// 2. `bot_lid` — JS `isSameParticipant` (lid.js:454) punya cache LID→PN; Rust
-///    tanpa cache, jadi pesan bot sendiri di grup LID tidak cocok via
-///    `bot_number` (PN) dan ikut kehapus. Pola sama dengan gate_antitagsw :671.
-///
-/// Upgrade: izinkan owner mengatur pengecualian per grup.
+/// Shared self-skip for message-protection gates: never act on the bot owner,
+/// messages from this session, or the bot itself (matched by number or LID).
 fn gate_self_skip(input: &GateInput<'_>, cek_self_mode: bool) -> bool {
     let c = input.caller;
     if c.is_owner || c.from_me {
@@ -375,11 +319,7 @@ fn gate_self_skip(input: &GateInput<'_>, cek_self_mode: bool) -> bool {
     false
 }
 
-/// `group-protection.js:1311` `handleAntilink`.
-///
-/// `botNumber` di sini bentuk buggy `id.split(":")[0] + "@s.whatsapp.net"` —
-/// sama seperti JS. Skip bot sendiri memakai [`gate_self_skip`] (lihat
-/// catatannya).
+/// Anti-link gate for general links.
 fn gate_antilink(input: &GateInput<'_>) -> GateOutcome {
     let c = input.caller;
     if input.settings.antilink.as_deref() != Some("on") {
@@ -393,8 +333,6 @@ fn gate_antilink(input: &GateInput<'_>) -> GateOutcome {
     }
     let sender_tag = sender_tag(&c.sender);
     if !input.env.metadata_available {
-        // JS: `await sock.groupMetadata(m.chat)` gagal → `catch` (:1363) →
-        // `return false` → gate dilewati SENYAP. Bukan balas "bukan admin".
         return GateOutcome::Pass;
     }
 
@@ -431,10 +369,8 @@ fn gate_antilink(input: &GateInput<'_>) -> GateOutcome {
     })
 }
 
-/// `group-protection.js:1888` `handleAntilinkGc` — hanya link WA spesifik.
-///
-/// Bot bukan admin → `return false`, SENYAP (:1909), bukan reply.
-/// Skip bot sendiri memakai [`gate_self_skip`] (lihat catatannya).
+/// Anti-link gate for WhatsApp-specific links. Silent when the bot is not an
+/// admin.
 fn gate_antilink_gc(input: &GateInput<'_>) -> GateOutcome {
     let c = input.caller;
     if input.settings.antilinkgc.as_deref() != Some("on") {
@@ -450,8 +386,6 @@ fn gate_antilink_gc(input: &GateInput<'_>) -> GateOutcome {
     }
 
     if !input.env.metadata_available {
-        // JS: `await sock.groupMetadata(m.chat)` gagal → `catch` (:1936) →
-        // `return false` → gate dilewati SENYAP.
         return GateOutcome::Pass;
     }
 
@@ -478,7 +412,6 @@ fn gate_antilink_gc(input: &GateInput<'_>) -> GateOutcome {
         remove_text.clone()
     };
     GateOutcome::Decide(if kicked {
-        // Kick gagal → JS tetap balas pesan mode-remove (:1917-1924).
         Decision::KickAndReplyFallback {
             kick: text,
             fallback: remove_text,
@@ -488,11 +421,8 @@ fn gate_antilink_gc(input: &GateInput<'_>) -> GateOutcome {
     })
 }
 
-/// `group-protection.js:1943` `handleAntilinkAll` — link apa pun (TLD daftar).
-///
-/// Strukturnya identik dengan `handleAntilinkGc` (termasuk senyap saat bot
-/// bukan admin, :1964) — hanya deteksi link dan teks pesannya yang beda.
-/// Skip bot sendiri memakai [`gate_self_skip`] (lihat catatannya).
+/// Anti-link gate for any link with an allowlisted TLD. Silent when the bot is
+/// not an admin.
 fn gate_antilink_all(input: &GateInput<'_>) -> GateOutcome {
     let c = input.caller;
     if input.settings.antilinkall.as_deref() != Some("on") {
@@ -508,8 +438,6 @@ fn gate_antilink_all(input: &GateInput<'_>) -> GateOutcome {
     }
 
     if !input.env.metadata_available {
-        // JS: `await sock.groupMetadata(m.chat)` gagal → `catch` (:1989) →
-        // `return false` → gate dilewati SENYAP.
         return GateOutcome::Pass;
     }
 
@@ -536,7 +464,6 @@ fn gate_antilink_all(input: &GateInput<'_>) -> GateOutcome {
         remove_text.clone()
     };
     GateOutcome::Decide(if kicked {
-        // Kick gagal → JS tetap balas pesan mode-remove (:1972-1979).
         Decision::KickAndReplyFallback {
             kick: text,
             fallback: remove_text,
@@ -546,11 +473,9 @@ fn gate_antilink_all(input: &GateInput<'_>) -> GateOutcome {
     })
 }
 
-/// `group-protection.js:1253-1309` `handleTextProtection` — kerangka bersama
-/// `handleAntiJudol` (:1998) dan `handleAntiPhising` (:2011) SETELAH detektor
-/// cocok: skip bot/owner ([`gate_self_skip`]) → admin → bot bukan admin
-/// membalas `notAdmin` (:1286-1292, beda dari antilinkGc/All yang senyap) →
-/// mode `normalizeProtectionMode` (:1294) → delete/kick + reply.
+/// Shared action for text-protection gates after a detector matches: self-skip
+/// and admin exemption, reply not-admin when the bot lacks admin rights,
+/// then normalize the mode and return delete/kick plus reply.
 fn text_protection_action(
     input: &GateInput<'_>,
     mode_raw: Option<&str>,
@@ -562,8 +487,6 @@ fn text_protection_action(
         return GateOutcome::Pass;
     }
     if !input.env.metadata_available {
-        // JS: `await sock.groupMetadata(m.chat)` gagal → `catch` (:1306) →
-        // `return false` → gate dilewati SENYAP.
         return GateOutcome::Pass;
     }
     if is_admin_check(&input.env.participants, c.participant.as_deref(), &c.sender) {
@@ -577,7 +500,6 @@ fn text_protection_action(
         )));
     }
     if normalize_protection_mode(mode_raw) == "kick" {
-        // Kick gagal → JS membalas pesan remove (:1233-1243, lewat catch).
         GateOutcome::Decide(Decision::KickAndReplyFallback {
             kick: kick_text,
             fallback: remove_text,
@@ -587,18 +509,12 @@ fn text_protection_action(
     }
 }
 
-/// `getProtectionText` (group-protection.js:304-306) — `m.body || m.text`
-/// lalu trim. Di Rust caller hanya meneruskan `m.body`.
+/// Trimmed message body used by text-protection detectors.
 fn protection_text(c: &GroupCaller) -> &str {
     c.body.trim()
 }
 
-/// `handleAntiJudol` (group-protection.js:1998-2009): toggle `antijudol`,
-/// detektor [`detect_judol`], pesan `antijudol`/`antijudolKick`.
-///
-/// Catatan porting: `config.groupProtection?.[key]` di `gpMsg` belum diport —
-/// `config.rs` sengaja tidak menyalin `groupProtection` (lihat komentar
-/// `Runtime` di oktz-core), jadi teks default `gpMsg` dipakai selalu.
+/// Anti-gambling gate using [`detect_judol`] and localized replies.
 fn gate_anti_judol(input: &GateInput<'_>) -> GateOutcome {
     let c = input.caller;
     if input.settings.antijudol.as_deref() != Some("on") {
@@ -625,8 +541,7 @@ fn gate_anti_judol(input: &GateInput<'_>) -> GateOutcome {
     )
 }
 
-/// `handleAntiPhising` (group-protection.js:2011-2022): toggle `antiphising`,
-/// detektor [`detect_phishing`], pesan `antiphising`/`antiphisingKick`.
+/// Anti-phishing gate using [`detect_phishing`] and localized replies.
 fn gate_anti_phising(input: &GateInput<'_>) -> GateOutcome {
     let c = input.caller;
     if input.settings.antiphising.as_deref() != Some("on") {
@@ -653,9 +568,8 @@ fn gate_anti_phising(input: &GateInput<'_>) -> GateOutcome {
     )
 }
 
-/// `handleAntiCustom` (group-protection.js:2024-2073): toggle `anticustom`,
-/// rule cocok via [`match_custom_rule`] (pola buatan admin, sudah dianalisis
-/// keamanannya), mode dari `rule.action || group.anticustomMode` (:2053-2056).
+/// Anti-custom gate using admin-defined rules matched by [`match_custom_rule`].
+/// A non-empty rule action overrides the group's anticustom mode.
 fn gate_anti_custom(input: &GateInput<'_>) -> GateOutcome {
     let c = input.caller;
     if input.settings.anticustom.as_deref() != Some("on") {
@@ -665,14 +579,10 @@ fn gate_anti_custom(input: &GateInput<'_>) -> GateOutcome {
     let Some(rule) = match_custom_rule(text, &input.settings.anticustom_rules) else {
         return GateOutcome::Pass;
     };
-    // `rule.action || group.anticustomMode` — string kosong falsy di JS,
-    // jadi jatuh ke mode grup (:2053-2055).
     let mode_raw = match rule.action.as_deref() {
         Some(a) if !a.is_empty() => Some(a),
         _ => input.settings.anticustom_mode.as_deref(),
     };
-    // Replacements `{ rule: rule.name || rule.pattern || "custom-rule" }`
-    // (group-protection.js:2066-2068).
     let rule_label = if !rule.name.is_empty() {
         rule.name.clone()
     } else if !rule.pattern.is_empty() {
@@ -697,24 +607,9 @@ fn gate_anti_custom(input: &GateInput<'_>) -> GateOutcome {
     )
 }
 
-/// `handleAntiSwGc` (group-protection.js:2075-2143) — hapus pesan yang
-/// membawa tipe SW-group ("share status ke grup").
-///
-/// Perbedaan penting dari gate teks:
-/// - TIDAK ada selfMode dan TIDAK ada mode kick; yang dicek `key.fromMe`,
-///   `botJidOf` (bentuk benar), lalu LID bot (:2096-2102).
-/// - Deteksi tipe diisi caller lewat `pipeline.rs::sw_group_type_of` (lihat
-///   komentar field).
-/// - Cek admin hanya memakai `key.participant` versi ternormalisasi
-///   (`senderCand = [sender]`, :2106) — bukan `[participant, m.sender]`.
-///
-/// `gate_antitagsw` di atas memotong wrapper tag-status dulu (urutan JS
-/// connection.js:1479-53: `handleAntiTagSW` menang → antiswgc tidak jalan).
-/// `group-protection.js:1381` `handleAntiTagSW` — hanya wrapper tag-status
-/// (`groupStatusMentionMessage`/`statusMentionMessage`/`groupMentionedMessage`)
-/// yang dihapus; hidetag biasa lewat `gate_hidetag`. Di JS dipanggil
-/// connection.js SEBELUM `handleAntiSwGc` (`connection.js:1479-53`), jadi
-/// di chain juga diletakkan sebelum gate antiswgc.
+/// Delete status-tag wrappers (`groupStatusMentionMessage`,
+/// `statusMentionMessage`, `groupMentionedMessage`). Regular hidetags are
+/// handled by [`gate_hidetag`], so this gate runs before [`gate_anti_swgc`].
 fn gate_antitagsw(input: &GateInput<'_>) -> GateOutcome {
     let c = input.caller;
     if input.settings.antitagsw.as_deref() != Some("on") {
@@ -744,7 +639,6 @@ fn gate_antitagsw(input: &GateInput<'_>) -> GateOutcome {
         return GateOutcome::Pass;
     }
     if !input.env.metadata_available {
-        // JS: `groupMetadata` gagal → `catch` → `return false` → senyap.
         return GateOutcome::Pass;
     }
     if is_admin_check(&input.env.participants, Some(&sender), "") {
@@ -773,27 +667,23 @@ fn gate_antitagsw(input: &GateInput<'_>) -> GateOutcome {
     )))
 }
 
+/// Delete SW-group messages ("share status to group") when the bot is an admin.
 fn gate_anti_swgc(input: &GateInput<'_>) -> GateOutcome {
     let c = input.caller;
     if input.settings.antiswgc.as_deref() != Some("on") {
         return GateOutcome::Pass;
     }
-    // `detectSwGcType(rawMsg)` (:2085) — `None` berarti bukan SW-group.
     let Some(sw_type) = c.sw_group_type.as_deref() else {
         return GateOutcome::Pass;
     };
-    // `resolveMessageSenderJid(key, sock)` (:2088, :308-311) — participant
-    // asli; fallback fromMe → user id bot, selain itu remoteJid.
+    // Participant is authoritative; fall back to the bot JID for from-me and
+    // the chat JID otherwise.
     let fallback = if c.from_me {
         input.env.bot_number.clone()
     } else {
         c.chat.clone()
     };
     let sender = normalize_comparable_jid(c.participant.as_deref().unwrap_or(&fallback));
-    // :2096-2102 — pesan bot sendiri tidak boleh diproses; bandingkan PN
-    // (bentuk `botJidOf`) DAN LID. `env.bot_number` di sini bentuk buggy
-    // `split(":")[0] + "@s.whatsapp.net"` — `is_same_participant` membandingkan
-    // digit, jadi hasilnya sama dengan `botJidOf`.
     if c.from_me || is_same_participant(&sender, &input.env.bot_number) {
         return GateOutcome::Pass;
     }
@@ -803,23 +693,18 @@ fn gate_anti_swgc(input: &GateInput<'_>) -> GateOutcome {
         return GateOutcome::Pass;
     }
     if !input.env.metadata_available {
-        // JS: `await sock.groupMetadata(chatId)` gagal → `catch` (:2140) →
-        // `return false` → gate dilewati SENYAP.
         return GateOutcome::Pass;
     }
-    // :2110 — senderCand hanya [sender].
     if is_admin_check(&input.env.participants, Some(&sender), "") {
         return GateOutcome::Pass;
     }
     if !is_bot_admin_check(input.env) {
-        // :2111-2117 — balas notAdmin, tanpa revoke.
         return GateOutcome::Decide(Decision::Reply(gp_msg(
             &input.env.lang,
             oktz_core::i18n::keys::router::GP_NOT_ADMIN,
             &[],
         )));
     }
-    // senderTag = (sender || botNumber || "Unknown").split("@")[0] (:2108).
     let tag_source = if sender.is_empty() {
         if input.env.bot_number.is_empty() {
             "Unknown".to_string()
@@ -837,11 +722,8 @@ fn gate_anti_swgc(input: &GateInput<'_>) -> GateOutcome {
     GateOutcome::Decide(Decision::DeleteAndReply(text))
 }
 
-/// `group-protection.js:2145` `handleAntiHidetag`.
-///
-/// Threshold-nya `mentionedJid.length < participants.length` → lolos, jadi
-/// yang dihapus hanya hidetag yang menyasar SEMUA member. Bot bukan admin
-/// → senyap (`return false`), bukan reply.
+/// Delete hidetags that mention at least as many JIDs as there are group
+/// participants. Silent when the bot is not an admin.
 fn gate_hidetag(input: &GateInput<'_>) -> GateOutcome {
     let c = input.caller;
     if input.settings.antihidetag.as_deref() != Some("on") {
@@ -851,8 +733,6 @@ fn gate_hidetag(input: &GateInput<'_>) -> GateOutcome {
         return GateOutcome::Pass;
     }
     if !input.env.metadata_available {
-        // JS: `await sock.groupMetadata(m.chat)` gagal → `catch` (:2170) →
-        // `return false` → gate dilewati SENYAP.
         return GateOutcome::Pass;
     }
     if c.mentioned_jid.len() < c.participant_count {
@@ -873,11 +753,8 @@ fn gate_hidetag(input: &GateInput<'_>) -> GateOutcome {
     GateOutcome::Decide(Decision::DeleteAndReply(text))
 }
 
-/// `plugins/group/antidocument.js:32` `checkAntidocument`.
-///
-/// Punya exemption `isAdmin || isOwner || fromMe` di baris PERTAMA — sudah
-/// ada sebelum toggle dicek. Toggle-nya truthiness (`!groupData.antidocument`),
-/// bukan `"on"` seperti gate antilink.
+/// Delete document messages. Admin, owner, and from-me exemptions apply even
+/// when the toggle is off.
 fn gate_antidocument(input: &GateInput<'_>) -> GateOutcome {
     let c = input.caller;
     if c.is_admin || c.is_owner || c.from_me {
@@ -901,8 +778,7 @@ fn gate_antidocument(input: &GateInput<'_>) -> GateOutcome {
     GateOutcome::Decide(Decision::DeleteAndReply(text))
 }
 
-/// `antimedia.js:32` `checkAntimedia` — `m.isImage || m.isVideo || m.isGif ||
-/// m.isAudio || m.isDocument`. Toggle truthiness; exemption admin/owner/fromMe.
+/// Delete image, video, GIF, audio, and document messages.
 fn gate_antimedia(input: &GateInput<'_>) -> GateOutcome {
     let c = input.caller;
     if c.is_admin || c.is_owner || c.from_me {
@@ -922,8 +798,7 @@ fn gate_antimedia(input: &GateInput<'_>) -> GateOutcome {
     GateOutcome::Decide(Decision::DeleteAndReply(text))
 }
 
-/// `antisticker.js:32` `checkAntisticker` — `m.isSticker || m.type ===
-/// 'stickerMessage'`. Toggle truthiness; exemption admin/owner/fromMe.
+/// Delete sticker messages.
 fn gate_antisticker(input: &GateInput<'_>) -> GateOutcome {
     let c = input.caller;
     if c.is_admin || c.is_owner || c.from_me {
@@ -943,15 +818,11 @@ fn gate_antisticker(input: &GateInput<'_>) -> GateOutcome {
     GateOutcome::Decide(Decision::DeleteAndReply(text))
 }
 
-/// `antibot.js:226` `detectBot` + `analyzeBotMessage` (:56) — skor heuristik
-/// atas ID pesan, device participant, dan pushName; `score >= 5` = bot
-/// (kick admin). Toggle truthiness; exemption admin/owner di handler (:802)
-/// dan di `detectBot` (bot admin, target admin, pesan bot sendiri).
+/// Kick senders whose message metadata matches the bot heuristic:
+/// message ID, participant device, and push name (score >= 5).
 ///
-/// `ponytail:` cabang berbasis isi pesan mentah (externalAdReply,
-/// forwardingScore, invisible chars, isBaileys, botMessageTypes) TIDAK
-/// diport — caller tidak membawa subtree pesan, jadi skornya di bawah JS
-/// untuk bot yang hanya terdeteksi lewat sinyal itu.
+/// Sinyal konten pesan yang belum tersedia di `GroupCaller` dilewati; bot yang
+/// hanya terdeteksi lewat sinyal tersebut akan lolos.
 fn gate_antibot(input: &GateInput<'_>) -> GateOutcome {
     let c = input.caller;
     if c.is_owner || c.is_admin {
@@ -967,10 +838,8 @@ fn gate_antibot(input: &GateInput<'_>) -> GateOutcome {
         return GateOutcome::Pass;
     }
     if !input.env.metadata_available {
-        // JS: `if (!groupMeta) return false` (antibot.js:240).
         return GateOutcome::Pass;
     }
-    // Bot admin wajib (antibot.js:249); target admin bebas (antibot.js:256).
     if !is_bot_admin_check(input.env) {
         return GateOutcome::Pass;
     }
@@ -1021,7 +890,7 @@ fn analyze_bot_message(c: &GroupCaller) -> BotAnalysis {
     if ![16, 20, 22, 32].contains(&id.len()) && !id.contains('-') {
         score += 3;
     }
-    // `extractSenderDevice` (antibot.js:41) — `:NN@` pada participant.
+    // Device suffix `:NN@` on the participant JID.
     if let Some(part) = c.participant.as_deref()
         && let Some(at) = part.find(':')
         && part[at + 1..].starts_with(|ch: char| ch.is_ascii_digit())
@@ -1045,10 +914,8 @@ fn analyze_bot_message(c: &GroupCaller) -> BotAnalysis {
     BotAnalysis { is_bot: score >= 5 }
 }
 
-/// `handler.js:809-816` + `plugins/group/mute.js:31` `isMuted`.
-///
-/// Exemption `!isAdmin && !isOwner` ada di handler, jadi bot bukan admin TIDAK
-/// exempt: dia tetap delete kalau punya hak, lalu stop. Reply? Tidak ada.
+/// Stop muted chats. Deletes the message when the bot is an admin; never
+/// replies. Admins and owners are exempt.
 fn gate_mute(input: &GateInput<'_>) -> GateOutcome {
     let c = input.caller;
     if c.is_admin || c.is_owner {
@@ -1064,7 +931,7 @@ fn gate_mute(input: &GateInput<'_>) -> GateOutcome {
     })
 }
 
-/// `handler.js:818-825` + `plugins/group/mutemember.js:102` `isMutedMember`.
+/// Stop messages from muted members. Admins and owners are exempt.
 fn gate_muted_member(input: &GateInput<'_>) -> GateOutcome {
     let c = input.caller;
     if c.is_admin || c.is_owner {
@@ -1083,10 +950,8 @@ fn gate_muted_member(input: &GateInput<'_>) -> GateOutcome {
     })
 }
 
-/// `handler.js:827-831` + `plugins/group/mutegc.js:49` `isMutegc`.
-///
-/// Satu-satunya gate dengan exemption tigaflag `!isAdmin && !isOwner &&
-/// !isPartner` (handler.js:827). Tidak ada delete — `return` polos.
+/// Stop group activity when muted. Admins, owners, and partners are exempt.
+/// Does not delete messages.
 fn gate_mutegc(input: &GateInput<'_>) -> GateOutcome {
     let c = input.caller;
     if c.is_admin || c.is_owner || c.is_partner {
@@ -1098,17 +963,8 @@ fn gate_mutegc(input: &GateInput<'_>) -> GateOutcome {
     GateOutcome::Decide(Decision::Stop)
 }
 
-/// `handler.js:844-856` + `plugins/group/slowmode.js:120` `checkSlowmode`.
-///
-/// Dua cabang yang saling berbeda dan keduanya penting:
-/// - `onlycommand` + pesan command + terlalu cepat → `return` SENYAP, pesan
-///   TIDAK dihapus (:849).
-/// - mode lain + terlalu cepat → delete lalu `return` (:851-852).
-///
-/// Sisi caller: kalau mode `all`/`onlycommand` dan waktu sudah cukup, JS
-/// `lastMessageTime.set(key, now)` (slowmode.js:142). Itu efek samping dan
-/// gate ini pure, jadi [`GroupGuard::run_with_record`] melaporkannya lewat
-/// return value kedua — bukan dit-ulangkan di dalam gate.
+/// Enforce slowmode. When too fast, `onlycommand` stops silently without
+/// deleting; other modes delete and stop. Exempt: admins and owners.
 fn gate_slowmode(input: &GateInput<'_>) -> GateOutcome {
     match eval_slowmode(input) {
         SlowVerdict::Pass => GateOutcome::Pass,
@@ -1117,8 +973,8 @@ fn gate_slowmode(input: &GateInput<'_>) -> GateOutcome {
     }
 }
 
-/// Hasil evaluasi slowmode — dipakai gate DAN penentu efek samping
-/// `lastMessageTime`, supaya logikanya tidak ditulis dua kali.
+/// Slowmode evaluation result shared by the gate and timestamp-recording
+/// decision.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SlowVerdict {
     Pass,
@@ -1137,23 +993,37 @@ fn eval_slowmode(input: &GateInput<'_>) -> SlowVerdict {
     if !sm.enabled {
         return SlowVerdict::Pass;
     }
-    let raw = sm.mode.as_deref().unwrap_or("all");
-    let mode = if raw.is_empty() { "all" } else { raw };
+    let mode = slowmode_mode(sm);
     if mode == "onlycommand" && !c.is_command {
         return SlowVerdict::Pass;
     }
-
-    let delay = sm.delay_secs.filter(|d| *d > 0).unwrap_or(30) as f64;
-    let elapsed_secs = (input.env.now_ms - input.last_message_ms) as f64 / 1000.0;
-    if elapsed_secs >= delay {
+    if !slowmode_is_too_fast(input, sm) {
         return SlowVerdict::Pass;
     }
     if mode == "onlycommand" {
-        // handler.js:849 — `return` tanpa delete.
         SlowVerdict::Stop
     } else {
         SlowVerdict::Delete
     }
+}
+
+fn slowmode_mode(sm: &Slowmode) -> &str {
+    sm.mode
+        .as_deref()
+        .filter(|mode| !mode.is_empty())
+        .unwrap_or("all")
+}
+
+fn slowmode_delay_ms(sm: &Slowmode) -> u64 {
+    sm.delay_secs
+        .filter(|delay| *delay > 0)
+        .unwrap_or(30)
+        .saturating_mul(1000)
+}
+
+fn slowmode_is_too_fast(input: &GateInput<'_>, sm: &Slowmode) -> bool {
+    let elapsed_ms = i128::from(input.env.now_ms).saturating_sub(i128::from(input.last_message_ms));
+    elapsed_ms < i128::from(slowmode_delay_ms(sm))
 }
 
 /// `true` kalau slowmode aktif untuk pesan ini DAN waktunya sudah cukup —
@@ -1166,24 +1036,18 @@ fn slowmode_records_timestamp(input: &GateInput<'_>) -> bool {
     if !sm.enabled {
         return false;
     }
-    let raw = sm.mode.as_deref().unwrap_or("all");
-    let mode = if raw.is_empty() { "all" } else { raw };
-    if mode == "onlycommand" && !c.is_command {
+    if slowmode_mode(sm) == "onlycommand" && !c.is_command {
         return false;
     }
-    // `eval_slowmode` sudah menolak admin/owner; di sini cukup kasus tidak
-    // exempt agar hasilnya sama persis dengan "lolos + bukan exempt".
     if c.is_admin || c.is_owner {
         return false;
     }
-    let delay = sm.delay_secs.filter(|d| *d > 0).unwrap_or(30) as f64;
-    (input.env.now_ms - input.last_message_ms) as f64 / 1000.0 >= delay
+    !slowmode_is_too_fast(input, sm)
 }
 
 impl GroupGuard {
-    /// Sama seperti [`Self::run`], tapi melaporkan apakah caller harus
-    /// menyimpan `now_ms` untuk key `chat_sender` (efek samping
-    /// `lastMessageTime.set()` di slowmode.js:142).
+    /// Like [`Self::run`], also reporting whether the caller should record
+    /// the current timestamp for this chat/sender pair.
     pub fn run_with_record(&self, input: &GateInput<'_>) -> (Decision, bool) {
         let d = self.run(input);
         let record = d == Decision::Allow && slowmode_records_timestamp(input);
@@ -1192,11 +1056,10 @@ impl GroupGuard {
 }
 
 // ---------------------------------------------------------------------------
-// Teks default `gpMsg` (group-protection.js:25-53)
+// Default localized gate messages
 // ---------------------------------------------------------------------------
 
-/// `gpMsg(key, vars)` — template katalog bahasa grup, placeholder
-/// `{user}`/`{rule}`/`{type}` diisi `vars`.
+/// Fill a localized gate template with placeholders `{user}`, `{rule}`, `{type}`.
 fn gp_msg(lang: &str, key: &'static str, vars: &[(&str, &str)]) -> String {
     oktz_core::i18n::fill(&oktz_core::i18n::text(lang, key), vars)
 }
@@ -1246,23 +1109,22 @@ pub const ANTISWGC: &str = "⚠ *AntiSWGC* — SW group type *%type%* dari @%use
 #[cfg(test)]
 pub const ANTITAGSW: &str = "⚠ *AntiTagSW* — Tag status dari @%user% dihapus.";
 
-/// `m.sender.split("@")[0]`
+/// Sender local part before `@`.
 fn sender_tag(sender: &str) -> String {
     sender.split('@').next().unwrap_or(sender).to_string()
 }
 
 // ---------------------------------------------------------------------------
-// Cek admin (port `adminFlagsFor` serialize.js:140, `isSameParticipant` lid.js:454)
+// Admin and participant matching helpers
 // ---------------------------------------------------------------------------
 
-/// Digit saja dari sebuah JID — `replace(/[^0-9]/g, "")`.
+/// Digits-only representation of a JID.
 fn digits(value: &str) -> String {
     value.chars().filter(char::is_ascii_digit).collect()
 }
 
-/// `_numHit` (serialize.js:118): exact dulu, lalu fuzzy suffix hanya kalau
-/// kedua sisi panjangnya >= 8. Tanpa guard itu, nomor pendek ("1") akan cocok
-/// dengan semua participant dan semua orang jadi admin.
+/// Match numbers exactly first, then by suffix only when both sides have at
+/// least 8 digits. Without the length guard, a short number could match everyone.
 fn num_hit(candidate_nums: &[String], num: &str) -> bool {
     if num.is_empty() {
         return false;
@@ -1279,7 +1141,7 @@ fn num_hit(candidate_nums: &[String], num: &str) -> bool {
         .any(|n| n.ends_with(num) || num.ends_with(n.as_str()))
 }
 
-/// `_participantNums` (serialize.js:101) tanpa cabang LID→PN yang butuh cache.
+/// Numeric identities carried by a participant (JID, LID, phone number).
 fn participant_nums(p: &Participant) -> Vec<String> {
     let mut nums: Vec<String> = Vec::new();
     let mut add = |v: &str| {
@@ -1294,12 +1156,8 @@ fn participant_nums(p: &Participant) -> Vec<String> {
     nums
 }
 
-/// `adminFlagsFor(...).isAdmin` — sender cukup salah satu kandidat yang
-/// match participant admin.
-///
-/// Publik: pipeline memakai helper yang sama untuk `m.isAdmin`
-/// (`serialize.js:846`) supaya hasil cek admin roster di `Ctx` dan di gate
-/// tidak berbeda.
+/// Returns true when any sender candidate matches an admin participant.
+/// Public so the pipeline derives `is_admin` from the same roster logic.
 pub fn sender_is_admin(participants: &[Participant], candidates: &[&str]) -> bool {
     let sender_nums: Vec<String> = candidates
         .iter()
@@ -1317,12 +1175,8 @@ pub fn sender_is_admin(participants: &[Participant], candidates: &[&str]) -> boo
     })
 }
 
-/// `adminFlagsFor(...).isBotAdmin` — bot harus cocok ke `bot_number` atau
-/// `bot_lid`, supaya grup addressing LID tetap terdeteksi (lihat komentar
-/// serialize.js:259-268).
-///
-/// Publik: pipeline memakai helper yang sama untuk `m.isBotAdmin`
-/// (`serialize.js:847`) saat menyusun roster grup.
+/// Returns true when any bot identity matches an admin participant.
+/// Public so the pipeline shares bot-admin logic with gates.
 pub fn bot_is_admin(participants: &[Participant], bot_jids: &[String]) -> bool {
     let bot_nums: Vec<String> = bot_jids
         .iter()
@@ -1340,7 +1194,7 @@ pub fn bot_is_admin(participants: &[Participant], bot_jids: &[String]) -> bool {
     })
 }
 
-/// `adminFlagsFor(...).isAdmin` dengan kandidat `[participant, sender]`.
+/// Admin check with candidates `[participant, sender]`.
 fn is_admin_check(participants: &[Participant], participant: Option<&str>, sender: &str) -> bool {
     let candidates: Vec<&str> = participant
         .into_iter()
@@ -1349,7 +1203,7 @@ fn is_admin_check(participants: &[Participant], participant: Option<&str>, sende
     sender_is_admin(participants, &candidates)
 }
 
-/// `is_bot_admin_check` versi env — kandidat bot = PN + LID.
+/// Env-based bot-admin check using phone number and optional LID.
 fn is_bot_admin_check(env: &GateEnv) -> bool {
     if env.bot_admin {
         return true;
@@ -1361,8 +1215,8 @@ fn is_bot_admin_check(env: &GateEnv) -> bool {
     bot_is_admin(&env.participants, &bot_jids)
 }
 
-/// `normalizeComparableJid` (lid.js:438) TANPA konversi LID→PN (butuh cache).
-/// Yang performed: buang suffix device `:12` pada JID `@s.whatsapp.net`.
+/// Normalize a JID for comparison by removing the `:device` suffix from
+/// `@s.whatsapp.net` JIDs.
 fn normalize_comparable_jid(jid: &str) -> String {
     let value = jid.trim();
     if value.is_empty() {
@@ -1377,7 +1231,8 @@ fn normalize_comparable_jid(jid: &str) -> String {
     value.to_string()
 }
 
-/// `isSameParticipant` (lid.js:454) tanpa cabang LID→PN.
+/// Compare two participant identifiers, normalizing device suffixes and
+/// matching by digits when both sides have numeric identity.
 fn is_same_participant(left: &str, right: &str) -> bool {
     let l = normalize_comparable_jid(left);
     let r = normalize_comparable_jid(right);
@@ -1394,28 +1249,31 @@ fn is_same_participant(left: &str, right: &str) -> bool {
     ln == rn || ln.ends_with(&rn) || rn.ends_with(&ln)
 }
 
-/// `mutemember.js:102` `isMutedMember` — cocok longgar via `endsWith`, sama
-/// seperti JS (memakai JID tersimpan apa adanya, termasuk yang sudah ke-LID).
+/// Match a muted-member entry by exact number or suffix, including stored LID
+/// identifiers. Empty identifiers never match.
 fn is_muted_member(muted: &[String], sender: &str) -> bool {
     let strip = |v: &str| v.split('@').next().unwrap_or(v).to_string();
     let sender_number = strip(sender);
+    if sender_number.is_empty() {
+        return false;
+    }
     muted.iter().any(|jid| {
-        let c = strip(jid);
-        c == sender_number || c.ends_with(&sender_number) || sender_number.ends_with(&c)
+        let candidate = strip(jid);
+        !candidate.is_empty()
+            && (candidate == sender_number
+                || candidate.ends_with(&sender_number)
+                || sender_number.ends_with(&candidate))
     })
 }
 
 // ---------------------------------------------------------------------------
-// Deteksi link — padanan 3 regex di group-protection.js:91-94, 1857-1866
+// Link detection scanners
 // ---------------------------------------------------------------------------
 
-// `ponytail:` crate `regex` tidak ada di dependency oktz-router dan
-// Cargo.toml di luar file yang boleh diubah, jadi ketiga regex ditulis ulang
-// sebagai scanner. Sudah dicocokkan dengan regex aslinya di node lewat test
-// `link_detection_matches_js_regex`; kalau regex crate masuk workspace,
-// ganti ketiganya dengan `Regex::new` persis seperti JS dan hapus `TLDS`.
+// `ponytail:` scanners avoid adding the `regex` crate; switch to `Regex`
+// once it is already in the workspace.
 
-/// TLD untuk `ALL_LINK_PATTERN` (group-protection.js:1866).
+/// TLD allowlist for [`contains_any_link`].
 const TLDS: &[&str] = &[
     "com",
     "net",
@@ -1491,28 +1349,24 @@ const TLDS: &[&str] = &[
     "domain",
 ];
 
-/// Karakter sebelum `.` pada `LINK_REGEX`: `[-a-zA-Z0-9@:%._+~#=]`.
+/// Valid character before `.` in [`contains_link`].
 fn is_link_lead(c: char) -> bool {
     c.is_ascii_alphanumeric()
         || matches!(c, '-' | '@' | ':' | '%' | '.' | '_' | '+' | '~' | '#' | '=')
 }
 
-/// Karakter TLD pada `LINK_REGEX`: `[a-zA-Z0-9()]`.
+/// Valid character in the TLD run for [`contains_link`].
 fn is_link_tld(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '(' || c == ')'
 }
 
-/// Char `\w` untuk uji word-boundary `\b`.
+/// Word character used for boundary checks.
 fn is_word(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_'
 }
 
-/// `LINK_REGEX` (group-protection.js:91) — bentuk aslinya
-/// `(?:https?:\/\/)?(?:www\.)?[-a-zA-Z0-9@:%._+~#=]{1,256}\.[a-zA-Z0-9()]{1,6}\b[-a-zA-Z0-9()@:%_+.~#?&//=]*`
-///
-/// Yang menentukan: ada `.` yang didahului char lead, diikuti 1–6 char TLD,
-/// lalu `\b`. Run TLD di-backtrack dari terpanjang ke terpendek karena `\b`
-/// bisa gagal untuk run terpanjang tapi lolos untuk yang lebih pendek.
+/// Detect a general link: a `.` preceded by a link character, followed by
+/// 1–6 TLD characters and a word boundary.
 fn contains_link(text: &str) -> bool {
     let chars: Vec<char> = text.chars().collect();
     for i in 1..chars.len() {
@@ -1523,9 +1377,8 @@ fn contains_link(text: &str) -> bool {
         while run < 6 && i + 1 + run < chars.len() && is_link_tld(chars[i + 1 + run]) {
             run += 1;
         }
-        // Backtrack dari run terpanjang ke terpendek; `\b` harus berlaku.
-        // `\b` = tepat satu sisi yang `\w`. Ujung string dianggap NON-word,
-        // jadi "com" di akhir teks tetap boundary.
+        // Try the longest TLD run first; a boundary requires exactly one side
+        // to be a word character, with end-of-string treated as non-word.
         for take in (1..=run).rev() {
             let j = i + 1 + take;
             let before_is_word = is_word(chars[j - 1]);
@@ -1538,13 +1391,12 @@ fn contains_link(text: &str) -> bool {
     false
 }
 
-/// `containsWaSpecificLink` (group-protection.js:1868) — 5 pola, case-insensitive.
+/// Detect WhatsApp-specific invite/channel/contact links, case-insensitively.
 fn contains_wa_specific_link(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
-    // (prefix, suffix harus alphanumeric kecuali api.whatsapp.com/send)
+    // (prefix, tail_required, allow_plus_tail)
     const PREFIXES: &[(&str, bool, bool)] = &[
         ("chat.whatsapp.com/", true, false),
-        // `wa.me/[0-9+]+` — nomor boleh diawali `+` (JS regex).
         ("wa.me/", true, true),
         ("whatsapp.com/channel/", true, false),
         ("whatsapp.com/c/", true, false),
@@ -1568,10 +1420,8 @@ fn contains_wa_specific_link(text: &str) -> bool {
     false
 }
 
-/// `containsAnyLink` (group-protection.js:1878) — `ALL_LINK_PATTERN`.
-///
-/// Char sebelum `.` harus ada dan bukan salah satu karakter yang dikecualikan
-/// (`\s<>"{}|\^`[]`); setelah `.` harus salah satu TLD di [`TLDS`].
+/// Detect any link whose TLD is in [`TLDS`]. The character before `.` must
+/// exist and must not be whitespace or one of `<>"{}|\^`[]`.
 fn contains_any_link(text: &str) -> bool {
     let chars: Vec<char> = text.chars().collect();
     for i in 1..chars.len() {
@@ -1579,7 +1429,7 @@ fn contains_any_link(text: &str) -> bool {
             continue;
         }
         let prev = chars[i - 1];
-        if is_js_space(prev)
+        if is_regex_whitespace(prev)
             || matches!(
                 prev,
                 '<' | '>' | '"' | '{' | '}' | '|' | '\\' | '^' | '`' | '[' | ']'
@@ -1599,36 +1449,27 @@ fn contains_any_link(text: &str) -> bool {
 }
 
 // ---------------------------------------------------------------------------
-// Deteksi teks judol/phising — port `normalizeProtectionText` /
-// `buildProtectionTextVariants` / `scorePatterns` / `scoreKeywords` /
-// `detectJudol` / `detectPhishing` (group-protection.js:296-440).
+// Judol/phishing text detection: normalization, pattern scoring, and policy.
 // ---------------------------------------------------------------------------
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-/// `normalizeProtectionMode` (group-protection.js:296-302) dengan fallback
-/// `"remove"` — satu-satunya fallback yang dipakai gate judol/phising/custom.
-/// `"delete"` disamakan `"remove"`; nilai lain → fallback.
+/// Normalize a protection action. `"kick"` kicks; `"remove"` and `"delete"`
+/// both mean remove. Missing or unknown values fall back to `"remove"`.
 fn normalize_protection_mode(mode: Option<&str>) -> &'static str {
-    const FALLBACK: &str = "remove";
     let Some(value) = mode else {
-        // `String(undefined || fallback)` — mode tidak ada.
-        return FALLBACK;
+        return "remove";
     };
-    if value.is_empty() {
-        // String kosong falsy di JS → fallback.
-        return FALLBACK;
-    }
     match value.to_ascii_lowercase().as_str() {
         "kick" => "kick",
         "remove" | "delete" => "remove",
-        _ => FALLBACK,
+        _ => "remove",
     }
 }
 
-/// `LEET_CHAR_MAP` (group-protection.js:95-110) — angka & simbol → huruf.
+/// Leetspeak digit/symbol substitutions used by text normalization.
 fn leet_char(c: char) -> Option<char> {
     match c {
         '0' => Some('o'),
@@ -1649,16 +1490,13 @@ fn leet_char(c: char) -> Option<char> {
     }
 }
 
-/// `normalizeProtectionText` (group-protection.js:313-329).
+/// Normalize text for detector matching: strip combining marks, lowercase,
+/// map leetspeak, replace non-alphanumeric characters with spaces, collapse
+/// whitespace, and compact single-letter fragments.
 ///
-/// PENTING urutannya: lowercase → pemetaan LEET → baru buang non-`[a-z0-9]`
-/// jadi spasi. Karena itu `"SLOT GACOR!!!"` menjadi `"slot gacoriii"` (tanda
-/// seru diubah jadi `i` SEBELUM dibuang) — perilaku JS dibiarkan apa adanya.
-///
-/// Deviasi yang diketahui: NFKD penuh tidak diport (crate
-/// `unicode-normalization` tidak ada di dependency oktz-router). Yang tetap
-/// dilakukan: buang combining marks `\u0300-\u036f` seperti `replace` JS.
-/// TODO: ganti ke `unicode-normalization` bila crate itu masuk workspace.
+/// `ponytail:` full NFKD normalization is skipped until a Unicode
+/// normalization dependency is already in the workspace; combining marks in
+/// U+0300–U+036F are removed directly.
 fn normalize_protection_text(text: &str) -> String {
     let stripped: String = text
         .chars()
@@ -1668,8 +1506,7 @@ fn normalize_protection_text(text: &str) -> String {
     let mapped: String = lower
         .chars()
         .map(|c| leet_char(c).unwrap_or(c))
-        // `replace(/[^a-z0-9]+/g, " ")` — setiap non-alnum jadi SATU spasi
-        // (run ditangani `.replace(/\s+/g, " ")` di bawah).
+        // Non-alphanumeric characters become single spaces, then collapse.
         .map(|c| {
             if c.is_ascii_lowercase() || c.is_ascii_digit() {
                 c
@@ -1678,15 +1515,13 @@ fn normalize_protection_text(text: &str) -> String {
             }
         })
         .collect();
-    // `.replace(/\s+/g, " ").trim()` — collapse + trim sekaligus.
+    // Collapse whitespace and trim.
     let collapsed = mapped.split_whitespace().collect::<Vec<_>>().join(" ");
     compact_letter_fragments(&collapsed)
 }
 
-/// `mapped.replace(/\b(?:[a-z0-9]\s+){2,}[a-z0-9]\b/g, frag => frag tanpa
-/// spasi)` (group-protection.js:326-328) — `"j u d i"` → `"judi"`,
-/// `"x y z a b c"` → `"xyzabc"` (kuantifier `{2,}` serakah makan seluruh
-/// run; sudah diverifikasi dengan node).
+/// Collapse runs of at least three single-character tokens, turning
+/// `"j u d i"` into `"judi"`.
 fn compact_letter_fragments(text: &str) -> String {
     static RE: OnceLock<MiniRegex> = OnceLock::new();
     let re = RE.get_or_init(|| {
@@ -1698,12 +1533,12 @@ fn compact_letter_fragments(text: &str) -> String {
     })
 }
 
-/// `buildProtectionTextVariants` (group-protection.js:331-338) —
-/// `[raw, normalized, compact]` tanpa duplikat dan tanpa string kosong.
+/// Build ordered detector variants `[raw, normalized, compact]`, omitting
+/// duplicates and empty strings.
 fn build_protection_text_variants(text: &str) -> Vec<String> {
     let raw = text.to_lowercase().trim().to_string();
     let normalized = normalize_protection_text(text);
-    // compact = normalized.replace(/[^a-z0-9]+/g, "")
+    // Compact variant keeps only ASCII lowercase letters and digits.
     let compact: String = normalized
         .chars()
         .filter(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
@@ -1717,23 +1552,22 @@ fn build_protection_text_variants(text: &str) -> Vec<String> {
     out
 }
 
-/// Satu entri tabel pola regex (`JUDOL_PATTERNS` / `PHISHING_PATTERNS`).
+/// One regex pattern entry for a detector table.
 struct TextPattern {
-    /// Sumber regex persis JS, tanpa `/.../ ` dan flag `i` implisit.
+    /// Case-insensitive regex source.
     source: &'static str,
     score: u32,
     label: &'static str,
 }
 
-/// Satu entri tabel kata compact (`*_COMPACT_KEYWORDS`) — dicocokkan sebagai
-/// substring (`source.includes(keyword)`).
+/// One compact-keyword entry matched as a substring.
 struct TextKeyword {
     keyword: &'static str,
     score: u32,
     label: &'static str,
 }
 
-/// `JUDOL_PATTERNS` (group-protection.js:111-146).
+/// Anti-gambling regex patterns.
 const JUDOL_PATTERNS: &[TextPattern] = &[
     TextPattern {
         source: r"\bjud[iol]{1,4}\b",
@@ -1867,7 +1701,7 @@ const JUDOL_PATTERNS: &[TextPattern] = &[
     },
 ];
 
-/// `JUDOL_COMPACT_KEYWORDS` (group-protection.js:147-170).
+/// Anti-gambling compact keywords.
 const JUDOL_COMPACT_KEYWORDS: &[TextKeyword] = &[
     TextKeyword {
         keyword: "judi",
@@ -1981,7 +1815,7 @@ const JUDOL_COMPACT_KEYWORDS: &[TextKeyword] = &[
     },
 ];
 
-/// `PHISHING_PATTERNS` (group-protection.js:171-223).
+/// Anti-phishing regex patterns.
 const PHISHING_PATTERNS: &[TextPattern] = &[
     TextPattern {
         source: r"klik\s+(link|tautan)",
@@ -2075,7 +1909,7 @@ const PHISHING_PATTERNS: &[TextPattern] = &[
     },
 ];
 
-/// `PHISHING_COMPACT_KEYWORDS` (group-protection.js:224-251).
+/// Anti-phishing compact keywords.
 const PHISHING_COMPACT_KEYWORDS: &[TextKeyword] = &[
     TextKeyword {
         keyword: "kliklink",
@@ -2209,7 +2043,7 @@ const PHISHING_COMPACT_KEYWORDS: &[TextKeyword] = &[
     },
 ];
 
-/// Host shortener untuk `SHORTENER_PATTERN` (group-protection.js:252-253).
+/// URL shortener hosts.
 const SHORTENER_HOSTS: &[&str] = &[
     "bit.ly",
     "tinyurl.com",
@@ -2222,7 +2056,7 @@ const SHORTENER_HOSTS: &[&str] = &[
     "linktr.ee",
 ];
 
-/// Hasil `detectJudol` / `detectPhishing`.
+/// Detector result.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DetectResult {
     pub matched: bool,
@@ -2231,8 +2065,7 @@ pub struct DetectResult {
     pub matches: Vec<String>,
 }
 
-/// `summarizeScoreHits` (group-protection.js:340-356): label sama di-deup
-/// dengan skor terbesar yang menang, urutan sesuai kemunculan pertama.
+/// Deduplicate equal labels keeping the highest score, in first-seen order.
 fn summarize_score_hits(hits: Vec<(String, u32)>) -> (u32, Vec<String>) {
     let mut kept: Vec<(String, u32)> = Vec::new();
     for (label, score) in hits {
@@ -2249,8 +2082,7 @@ fn summarize_score_hits(hits: Vec<(String, u32)>) -> (u32, Vec<String>) {
     (score, kept.into_iter().map(|(l, _)| l).collect())
 }
 
-/// Pola bawaan sudah selesai dikompilasi — tabel JS di-precompile saat modul
-/// dimuat; di sini versi malas dengan `OnceLock` (sekali per proses).
+/// Compiled detector patterns, initialized once per process.
 struct CompiledPattern {
     re: MiniRegex,
     score: u32,
@@ -2278,8 +2110,8 @@ fn phishing_compiled() -> &'static [CompiledPattern] {
     CACHE.get_or_init(|| compile_patterns(PHISHING_PATTERNS))
 }
 
-/// `scorePatterns` (group-protection.js:358-378) — per pola, varian PERTAMA
-/// yang cocok menang (`break`), lalu label di-summarize.
+/// Score each pattern once using the first matching text variant, then
+/// merge duplicate labels.
 fn score_patterns(variants: &[String], patterns: &[CompiledPattern]) -> (u32, Vec<String>) {
     let mut hits = Vec::new();
     for p in patterns {
@@ -2293,7 +2125,7 @@ fn score_patterns(variants: &[String], patterns: &[CompiledPattern]) -> (u32, Ve
     summarize_score_hits(hits)
 }
 
-/// `scoreKeywords` (group-protection.js:380-391) — substring mentah.
+/// Score compact keywords by raw substring match on `source`.
 fn score_keywords(source: &str, keywords: &[TextKeyword]) -> (u32, Vec<String>) {
     let hits = keywords
         .iter()
@@ -2303,12 +2135,10 @@ fn score_keywords(source: &str, keywords: &[TextKeyword]) -> (u32, Vec<String>) 
     summarize_score_hits(hits)
 }
 
-/// `detectJudol` (group-protection.js:393-407).
+/// Detect gambling content.
 ///
-/// Ambang: `totalScore >= 3 || (hasLink && totalScore >= 2)` — dan skor
-/// memang DIHITUNG GANDA antara pola regex dan kata compact (jumlah
-/// `patternResult.score + compactResult.score` tanpa dedup antar-dua; sudah
-/// diverifikasi dengan node: "slot gacor" → 20).
+/// Matched when score >= 3, or score >= 2 when the text contains a link.
+/// Pattern and compact-keyword scores both contribute before label dedup.
 pub fn detect_judol(text: &str) -> DetectResult {
     if text.is_empty() {
         return DetectResult {
@@ -2319,12 +2149,10 @@ pub fn detect_judol(text: &str) -> DetectResult {
         };
     }
     let variants = build_protection_text_variants(text);
-    // `variants[variants.length - 1] || ""` — varian terakhir = bentuk compact.
     let compact = variants.last().cloned().unwrap_or_default();
     let has_link = contains_any_link(text);
     let (pattern_score, pattern_labels) = score_patterns(&variants, judol_compiled());
     let (compact_score, compact_labels) = score_keywords(&compact, JUDOL_COMPACT_KEYWORDS);
-    // `result` di JS hanya dipakai untuk daftar `matches` (skor 0 per label).
     let merged = pattern_labels
         .iter()
         .chain(compact_labels.iter())
@@ -2341,11 +2169,11 @@ pub fn detect_judol(text: &str) -> DetectResult {
     }
 }
 
-/// `detectPhishing` (group-protection.js:409-440).
+/// Detect phishing content.
 ///
-/// Ambang: `(hasLink && score >= 2) || score >= 3`. Empat pola tambahan
-/// (shortener, IP, userinfo, punycode) diuji pada teks MENTAH dan masing-masing
-/// menambah 2 (:421-436).
+/// Matched when scrape score >= 3, or score >= 2 with a link. URL heuristics
+/// (shortener, IP host, userinfo, punycode) run on the raw text and add 2
+/// each.
 pub fn detect_phishing(text: &str) -> DetectResult {
     if text.is_empty() {
         return DetectResult {
@@ -2359,8 +2187,7 @@ pub fn detect_phishing(text: &str) -> DetectResult {
     let compact = variants.last().cloned().unwrap_or_default();
     let has_link = contains_any_link(text);
     let (mut score, mut labels) = score_patterns(&variants, phishing_compiled());
-    // `[...new Set([...patternResult.matches, ...compactResult.matches])]`
-    // — dedup dengan urutan sisip dipertahankan.
+    // Preserve insertion order while deduplicating labels.
     let mut seen: Vec<String> = Vec::new();
     for l in labels.drain(..) {
         if !seen.contains(&l) {
@@ -2399,9 +2226,7 @@ pub fn detect_phishing(text: &str) -> DetectResult {
     }
 }
 
-/// `SHORTENER_PATTERN` (group-protection.js:252-253) — host + `/` di mana pun
-/// (case-insensitive). `contains` pada teks lowercase ekuivalen dengan regex
-/// tanpa anchor.
+/// Detect a known URL shortener host followed by `/`, case-insensitively.
 fn has_shortener_link(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
     SHORTENER_HOSTS
@@ -2409,12 +2234,9 @@ fn has_shortener_link(text: &str) -> bool {
         .any(|h| lower.contains(&format!("{h}/")))
 }
 
-/// `IP_URL_PATTERN` (group-protection.js:254-255):
-/// `(?:https?:\/\/)?(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?(?:\/|\b)`.
-/// Port opsional diuji dua kali (dengan/tanpa) — setara dengan backtrack JS
-/// karena batas `\b` setelah digit hanya bisa tercapai lewat char non-word.
+/// Detect an IPv4 URL with optional HTTP scheme and port, followed by `/` or
+/// a word boundary.
 fn is_ip_url(text: &str) -> bool {
-    // `IP_URL_PATTERN` memakai flag `i`; skema HTTP boleh kapital.
     let chars: Vec<char> = text.to_ascii_lowercase().chars().collect();
     let n = chars.len();
     // Panjang run digit di `i`, maksimal 3.
@@ -2467,8 +2289,8 @@ fn is_ip_url(text: &str) -> bool {
             if chars.get(j) == Some(&'/') {
                 return true;
             }
-            // `\b`: char sebelumnya digit (word) → boundary iff char di `j`
-            // bukan word (termasuk akhir teks).
+            // Previous char is a digit, so a boundary exists when the next
+            // char is not a word character (including end of text).
             if !chars.get(j).copied().is_some_and(is_word) {
                 return true;
             }
@@ -2477,9 +2299,8 @@ fn is_ip_url(text: &str) -> bool {
     false
 }
 
-/// `AT_IN_URL_PATTERN` (group-protection.js:256): `https?:\/\/[^\s/]+@[^\s]+`.
+/// Detect `userinfo@` in an HTTP(S) URL: `https?://[^\s/]+@[^\s]+`.
 fn is_at_in_url(text: &str) -> bool {
-    // `AT_IN_URL_PATTERN` memakai flag `i`; skema HTTP boleh kapital.
     let chars: Vec<char> = text.to_ascii_lowercase().chars().collect();
     let n = chars.len();
     for i in 0..n {
@@ -2490,16 +2311,16 @@ fn is_at_in_url(text: &str) -> bool {
         } else {
             continue;
         };
-        // `[^\s/]+@` — kelas tidak boleh melewati spasi atau `/`.
+        // Userinfo cannot cross whitespace or `/`.
         let mut k = i + scheme_len;
         while k < n {
             let c = chars[k];
-            if is_js_space(c) || c == '/' {
+            if is_regex_whitespace(c) || c == '/' {
                 break;
             }
             if c == '@' && k > i + scheme_len {
                 // `[^\s]+` butuh minimal satu char non-spasi setelah '@'.
-                if k + 1 < n && !is_js_space(chars[k + 1]) {
+                if k + 1 < n && !is_regex_whitespace(chars[k + 1]) {
                     return true;
                 }
             }
@@ -2509,7 +2330,7 @@ fn is_at_in_url(text: &str) -> bool {
     false
 }
 
-/// `PUNYCODE_PATTERN` (group-protection.js:257): `xn--[a-z0-9-]+`.
+/// Detect a punycode label: `xn--[a-z0-9-]+`.
 fn is_punycode(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
     let chars: Vec<char> = lower.chars().collect();
@@ -2530,25 +2351,20 @@ fn is_punycode(text: &str) -> bool {
 }
 
 // ---------------------------------------------------------------------------
-// Mesin regex mini — pengganti `new RegExp` (crate `regex` tidak ada di
-// dependency oktz-router, lihat komentar deteksi link di atas).
+// Minimal regex engine used by built-in detectors and custom rules.
 //
-// Cakupan persis yang dibutuhkan tabel pola + rule AntiCustom: literal,
-// kelas `[...]`, singkatan `\d \w \s \D \W \S`, titik, `\b`/`\B`, `^`/`$`,
-// kelompok dengan alternasi `(a|b)` / `(?:...)` / `(?<nama>...)`, kuantifier
-// `* + ? {n} {n,} {n,m}` (+ lazy `?`), dan escape `\xHH`/`\uHHHH`/`\u{...}`.
-// Tidak didukung (fail-closed → rule dianggap tidak valid): backreference,
-// lookahead/lookbehind, flag `y`, dan mode unicode-bytes. Pola yang
-// mengandung bentuk itu di JS dianalisis aman tetapi di sini dinyatakan
-// tidak valid oleh `analyze_custom_pattern` → rule inert (tidak pernah
-// match), bukan salah match.
+// Supported: literals, `[...]` classes, `\d \w \s \D \W \S`, `.`,
+// `\b`/`\B`, `^`/`$`, groups with alternation `(a|b)` / `(?:...)` /
+// `(?<name>...)`, quantifiers `* + ? {n} {n,} {n,m}` (including lazy `?`),
+// and escapes `\xHH`/`\uHHHH`/`\u{...}`.
 //
-// Eksekusi = mesin backtracking VM dengan memoisasi kegagalan
-// (`visited`: pasangan (pc, pos) tidak pernah dieksplorasi dua kali). Tanpa
-// backreference, hasil dari satu state hanya bergantung pada state itu,
-// jadi memoisasi aman DAN sekaligus menjamin waktu linear-ish — pengganti
-// dua pertahanan JS (analisis statis + batas waktu 20 ms) untuk mencegah
-// ReDoS pada pola admin yang lolos analisis.
+// Unsupported constructs fail closed: backreferences, lookahead/lookbehind,
+// and invalid unicode flag combinations make a rule invalid and inert.
+//
+// Execution uses a backtracking VM with failure memoization (`visited` never
+// explores the same `(pc, pos)` twice). Since backreferences are not
+// supported, each state's outcome depends only on that state, making
+// memoization safe and avoiding exponential backtracking on admin patterns.
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2611,7 +2427,7 @@ enum Inst {
     AnchorEnd {
         multiline: bool,
     },
-    /// Coba `pc` pertama lebih dulu (urutan prioritas = urutan cabang JS).
+    /// Try the first branch first, preserving alternation priority.
     Split(usize, usize),
     Jump(usize),
     Match,
@@ -2680,8 +2496,8 @@ impl<'a> Parser<'a> {
         Ok(nodes)
     }
 
-    /// Kuantifier setelah atom. `{` yang tidak membentuk `{n[,[m]]}` tetap
-    /// literal (Annex B) — persis `readQuantifier` yang mengembalikan null.
+    /// Quantifier after an atom. A `{` that does not form `{n[,[m]]}` is
+    /// treated as a literal character.
     fn parse_quantifier(&mut self, atom: Node) -> Result<Node, ()> {
         let (min, max) = match self.peek() {
             Some('*') => {
@@ -2813,7 +2629,7 @@ impl<'a> Parser<'a> {
                 AtomAst::AnchorEnd
             }
             '\\' => self.parse_escape_atom()?,
-            // Kuantifier tanpa atom → SyntaxError di JS.
+            // Quantifier without an atom is invalid.
             '*' | '+' | '?' => return Err(()),
             c => {
                 self.pos += 1;
@@ -2912,7 +2728,7 @@ impl<'a> Parser<'a> {
             'W' => ClassItem::Word(true),
             's' => ClassItem::Space(false),
             'S' => ClassItem::Space(true),
-            // Di dalam kelas `\b` adalah backspace, bukan assertion (JS).
+            // Inside a class, `\b` means backspace rather than boundary.
             'b' => ClassItem::Char('\u{8}'),
             'n' => ClassItem::Char('\n'),
             'r' => ClassItem::Char('\r'),
@@ -2963,7 +2779,7 @@ impl<'a> Parser<'a> {
         let mut first = true;
         loop {
             let Some(c) = self.peek() else {
-                // Kelas tanpa penutup → SyntaxError di JS.
+                // Unterminated class is invalid.
                 return Err(());
             };
             if c == ']' && !first {
@@ -2972,9 +2788,8 @@ impl<'a> Parser<'a> {
             }
             first = false;
             let lo = self.read_class_element()?;
-            // Rentang `a-z` hanya bila kedua sisi char literal dan '-' bukan
-            // penutup kelas. `a-\d` di JS non-u = literal 'a', '-', lalu
-            // escape dibaca iterasi berikutnya.
+            // A range requires literal character endpoints; `a-\d` instead
+            // treats `-` literally and parses the escape on the next iteration.
             if matches!(lo, ClassItem::Char(_))
                 && self.peek() == Some('-')
                 && self.peek_at(1).is_some()
@@ -2994,7 +2809,7 @@ impl<'a> Parser<'a> {
                 let ClassItem::Char(lo_c) = lo else {
                     unreachable!()
                 };
-                // Rentang terbalik di JS non-u: '-' jadi literal.
+                // Reversed ranges treat `-` as a literal.
                 if next < lo_c {
                     items.push(ClassItem::Char(lo_c));
                     items.push(ClassItem::Char('-'));
@@ -3058,9 +2873,9 @@ impl Compiler {
     /// Kompilasi alternasi dengan continuation `cont`.
     ///
     /// `Split` menyimpan cabang kedua di stack. Jika cabang pertama gagal,
-    /// VM popping stack mencoba cabang berikutnya. Jika cabang pertama sukses,
-    /// stack tetap menyimpan cabang alternatif sehingga continuation yang
-    /// gagal masih dapat mem-backtrack ke cabang berikutnya (semantik JS).
+    /// VM popping stack tries the next branch. If the first branch succeeds,
+    /// the alternative remains on the stack so a failing continuation can
+    /// still backtrack to it.
     fn compile_alts(&mut self, alts: &[Vec<Node>], cont: usize) -> Result<usize, ()> {
         if alts.is_empty() {
             return Ok(cont);
@@ -3096,8 +2911,8 @@ impl Compiler {
                 max,
                 lazy,
             } => {
-                // Assertion yang diulang: JS memperlakukannya sebagai cek
-                // tunggal (kuantifier tidak menambah apa pun).
+                // Repeating a zero-width assertion is equivalent to checking
+                // it once.
                 if atom_is_zero_width(atom) {
                     if *min >= 1 {
                         return self.compile_node(atom, cont);
@@ -3192,13 +3007,13 @@ impl Compiler {
     }
 }
 
-/// Terminator baris ECMAScript: LF, CR, U+2028, dan U+2029.
-fn is_js_line_terminator(c: char) -> bool {
+/// Line terminators recognized by the regex engine: LF, CR, U+2028, U+2029.
+fn is_line_terminator(c: char) -> bool {
     matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}')
 }
 
-/// `\s` versi JS: daftar whitespace Unicode yang diakui RegExp.
-fn is_js_space(c: char) -> bool {
+/// Unicode whitespace set used by the regex `\s` class.
+fn is_regex_whitespace(c: char) -> bool {
     matches!(
         c,
         ' ' | '\t' | '\n' | '\r' | '\u{b}' | '\u{c}' | '\u{a0}' | '\u{1680}' | '\u{2000}'
@@ -3218,7 +3033,7 @@ fn class_item_hit(item: &ClassItem, c: char) -> bool {
         ClassItem::Range(a, b) => *a <= c && c <= *b,
         ClassItem::Digit(neg) => c.is_ascii_digit() != *neg,
         ClassItem::Word(neg) => (c.is_ascii_alphanumeric() || c == '_') != *neg,
-        ClassItem::Space(neg) => is_js_space(c) != *neg,
+        ClassItem::Space(neg) => is_regex_whitespace(c) != *neg,
     }
 }
 
@@ -3264,7 +3079,7 @@ impl MiniRegex {
             multiline: flags.contains('m'),
         };
         let alts = p.parse_alt()?;
-        // Sisa karakter (mis. `)` liar) = pola tidak valid, seperti JS.
+        // Trailing characters such as an unmatched `)` make the pattern invalid.
         if p.pos != chars.len() {
             return Err(());
         }
@@ -3272,14 +3087,14 @@ impl MiniRegex {
         Ok(Self { insts, entry })
     }
 
-    /// `.test()` JS — cocok di posisi mana pun.
+    /// Return true if the pattern matches anywhere in `text`.
     fn test(&self, text: &str) -> bool {
         let chars: Vec<char> = text.chars().collect();
         self.find_from(&chars, 0).is_some()
     }
 
-    /// Kembalikan (mulai, selesai) match pertama mulai dari `from`
-    /// (indeks char), persis semantik `RegExp.exec` dengan `lastIndex`.
+    /// Return `(start, end)` of the first match at or after `from` (char
+    /// indices).
     fn find_from(&self, chars: &[char], from: usize) -> Option<(usize, usize)> {
         let mut vm = Vm {
             prog: &self.insts,
@@ -3295,8 +3110,7 @@ impl MiniRegex {
         None
     }
 
-    /// `String.replace(/.../g, f)` — match tidak tumpang-tindih, teks hasil
-    /// penggantian tidak dipindai ulang, sesuai perilaku JS.
+    /// Replace non-overlapping matches; replacement text is not rescanned.
     fn replace_all(&self, text: &str, f: impl Fn(&str) -> String) -> String {
         let chars: Vec<char> = text.chars().collect();
         let mut out = String::new();
@@ -3309,7 +3123,7 @@ impl MiniRegex {
             out.extend(&chars[copied..s]);
             out.push_str(&f(&chars[s..e].iter().collect::<String>()));
             copied = e;
-            // Match zero-width maju satu supaya loop tidak macet (JS juga).
+            // Advance past zero-width matches to avoid looping forever.
             from = if e > s { e } else { e + 1 };
         }
         out.extend(&chars[copied.min(chars.len())..]);
@@ -3353,7 +3167,7 @@ impl<'p> Vm<'p> {
                         let Some(&got) = self.chars.get(pos) else {
                             break;
                         };
-                        if !*dot_all && is_js_line_terminator(got) {
+                        if !*dot_all && is_line_terminator(got) {
                             break;
                         }
                         pc += 1;
@@ -3384,7 +3198,7 @@ impl<'p> Vm<'p> {
                             && self
                                 .chars
                                 .get(pos - 1)
-                                .is_some_and(|c| is_js_line_terminator(*c));
+                                .is_some_and(|c| is_line_terminator(*c));
                         if pos == 0 || (*multiline && after_terminator) {
                             pc += 1;
                         } else {
@@ -3392,10 +3206,8 @@ impl<'p> Vm<'p> {
                         }
                     }
                     Inst::AnchorEnd { multiline } => {
-                        let before_terminator = self
-                            .chars
-                            .get(pos)
-                            .is_some_and(|c| is_js_line_terminator(*c));
+                        let before_terminator =
+                            self.chars.get(pos).is_some_and(|c| is_line_terminator(*c));
                         if pos == self.chars.len() || (*multiline && before_terminator) {
                             pc += 1;
                         } else {
@@ -3416,12 +3228,11 @@ impl<'p> Vm<'p> {
 }
 
 // ---------------------------------------------------------------------------
-// Analisis keamanan pola AntiCustom — port `analyzeCustomPattern` dan
-// kawan-kawan (group-protection.js:525-1138). Menolak (fail-closed) pola
-// buatan admin yang bisa membuat `.test()` backtracking eksponensial:
-// kuantifier bersarang, isi kelompok yang diulang masih bisa kosong,
-// alternasi overlap di bawah kuantifier, kuantifier bertumpuk yang overlap,
-// backreference, dan pola terlalu panjang.
+// Security analysis for admin-defined AntiCustom patterns. Rejects patterns
+// (fail-closed) that could cause exponential backtracking: nested
+// quantifiers, repeated groups that can match empty, overlapping alternation
+// branches under a quantifier, overlapping stacked quantifiers,
+// backreferences, and oversized patterns.
 // ---------------------------------------------------------------------------
 
 pub const CUSTOM_MAX_PATTERN_LEN: usize = 120;
@@ -3442,7 +3253,7 @@ enum WsMode {
     Maybe,
 }
 
-/// Over-approximasi set karakter — padanan objek `{ any, chars, ws }` JS.
+/// Over-approximated character set used for overlap analysis.
 #[derive(Debug, Clone)]
 struct CharSet {
     any: bool,
@@ -3458,7 +3269,7 @@ fn char_set_any() -> CharSet {
     }
 }
 
-/// `CHAR_SET_NONE`.
+/// Empty character set.
 fn char_set_none() -> CharSet {
     CharSet {
         any: false,
@@ -3467,8 +3278,7 @@ fn char_set_none() -> CharSet {
     }
 }
 
-/// `CHAR_SET_ANY_WITHOUT_SPACE` — satu-satunya kelas yang tidak akan pernah
-/// overlap dengan `\s`.
+/// Any non-whitespace character set.
 fn char_set_any_without_space() -> CharSet {
     CharSet {
         any: true,
@@ -3477,7 +3287,7 @@ fn char_set_any_without_space() -> CharSet {
     }
 }
 
-/// `WHITESPACE_CHARS` (group-protection.js:561-565).
+/// Whitespace characters understood by the analyzer.
 const WHITESPACE_CHARS: &[char] = &[
     ' ', '\t', '\n', '\r', '\u{c}', '\u{b}', '\u{a0}', '\u{1680}', '\u{2000}', '\u{2001}',
     '\u{2002}', '\u{2003}', '\u{2004}', '\u{2005}', '\u{2006}', '\u{2007}', '\u{2008}', '\u{2009}',
@@ -3513,7 +3323,7 @@ fn ws_mode_of(chars: &BTreeSet<char>) -> WsMode {
     WsMode::Maybe
 }
 
-/// `literalSet` — flag `i` aktif: satu literal bisa cocok huruf besar/kecilnya.
+/// Character set for a literal under case-insensitive matching.
 fn literal_set(c: char) -> CharSet {
     let lower = c.to_lowercase().next().unwrap_or(c);
     let upper = c.to_uppercase().next().unwrap_or(c);
@@ -3524,7 +3334,7 @@ fn literal_set(c: char) -> CharSet {
     }
 }
 
-/// `SHORTHAND_SETS` (group-protection.js:629-634).
+/// Character set for shorthand escapes.
 fn shorthand_set(c: char) -> CharSet {
     match c {
         'd' => char_set_of("0123456789".chars()),
@@ -3537,7 +3347,7 @@ fn shorthand_set(c: char) -> CharSet {
     }
 }
 
-/// `setUnion` (group-protection.js:595-604).
+/// Union `other` into `target`.
 fn set_union(target: &mut CharSet, other: &CharSet) {
     if other.any {
         target.any = true;
@@ -3548,7 +3358,7 @@ fn set_union(target: &mut CharSet, other: &CharSet) {
     target.ws = ws_mode_of(&target.chars);
 }
 
-/// `setsOverlap` (group-protection.js:607-623).
+/// Return true when two character sets can match a common character.
 fn sets_overlap(a: &CharSet, b: &CharSet) -> bool {
     if a.any && b.any {
         return true;
@@ -3578,7 +3388,7 @@ fn set_is_empty(set: &CharSet) -> bool {
     !set.any && set.chars.is_empty()
 }
 
-/// `readEscape` (group-protection.js:645-690).
+/// Escape descriptor for analyzer parsing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum EscapeKind {
     Char,
@@ -3667,7 +3477,7 @@ fn read_escape(src: &[char], start: usize) -> EscapeRead {
                         broken: false,
                     };
                 }
-                // Kode di luar rentang → JS melempar (pola tak bisa diurai).
+                // Out-of-range code points make the pattern invalid.
                 return EscapeRead {
                     kind: EscapeKind::Char,
                     set: char_set_any(),
@@ -3684,7 +3494,7 @@ fn read_escape(src: &[char], start: usize) -> EscapeRead {
             };
         }
     }
-    // `CONTROL_ESCAPES[char] ?? char`.
+    // Map common control escapes; other escaped characters stay literal.
     let mapped = match c {
         'n' => '\n',
         'r' => '\r',
@@ -3718,8 +3528,7 @@ struct ClassRead {
     broken: bool,
 }
 
-/// `readCharClass` (group-protection.js:692-767) — HANYA untuk analisis
-/// keamanan (over-approximasi), bukan untuk matching.
+/// Read a character class for security analysis only (over-approximation).
 fn read_char_class(src: &[char], start: usize) -> ClassRead {
     let mut index = start + 1;
     let mut negated = false;
@@ -3751,7 +3560,7 @@ fn read_char_class(src: &[char], start: usize) -> ClassRead {
             index = escape.next;
             continue;
         }
-        // POSIX class gaya `[[:alpha:]]` tidak didukung RegExp JS → any.
+        // Unsupported POSIX-style `[[:alpha:]]` classes widen to any.
         if c == '[' && src.get(index + 1) == Some(&':') {
             let close = src[index..]
                 .iter()
@@ -3796,8 +3605,8 @@ fn read_char_class(src: &[char], start: usize) -> ClassRead {
         }
         index += 1;
     }
-    // `[abc` tanpa penutup: `new RegExp` akan throw → inert. Dianalisis
-    // sebagai "apa saja" supaya tidak ada jalur aman yang lolos.
+    // Unterminated classes are invalid; analyze as "any" so no unsafe path
+    // is accepted as safe.
     if !closed {
         return ClassRead {
             set: char_set_any(),
@@ -3819,7 +3628,7 @@ struct QuantRead {
     next: usize,
 }
 
-/// `readQuantifier` (group-protection.js:769-786).
+/// Read a quantifier at `start`.
 fn read_quantifier(src: &[char], start: usize) -> Option<QuantRead> {
     match src.get(start) {
         Some('*') => Some(QuantRead {
@@ -3887,7 +3696,7 @@ fn read_quantifier(src: &[char], start: usize) -> Option<QuantRead> {
     }
 }
 
-/// `readAtom` (group-protection.js:788-807).
+/// Read one atom at `start`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum AtomKind {
     Char,
@@ -3915,8 +3724,7 @@ fn read_atom(src: &[char], start: usize) -> AtomRead {
         };
     };
     match c {
-        // JS: `{ ...readEscape(src, start), kind: "char" }` — kind Assert
-        // (`\b`) DITIMPA jadi "char" dengan set kosong.
+        // Escapes are analyzed as character atoms, even assertions such as `\b`.
         '\\' => {
             let e = read_escape(src, start);
             AtomRead {
@@ -3969,7 +3777,7 @@ fn read_atom(src: &[char], start: usize) -> AtomRead {
     }
 }
 
-/// `findGroupEnd` (group-protection.js:809-839) — indeks `)` pasangan.
+/// Find the closing `)` matching the group starting at `start`.
 fn find_group_end(src: &[char], start: usize) -> Option<usize> {
     let mut depth: i32 = 0;
     let mut index = start;
@@ -4005,7 +3813,7 @@ fn find_group_end(src: &[char], start: usize) -> Option<usize> {
     None
 }
 
-/// `readGroupAtom` (group-protection.js:841-872).
+/// Read one group atom and analyze its contents.
 fn read_group_atom(src: &[char], start: usize) -> AtomRead {
     let mut inner = start + 1;
     if src.get(inner) == Some(&'?') {
@@ -4042,7 +3850,7 @@ fn read_group_atom(src: &[char], start: usize) -> AtomRead {
     }
 }
 
-/// `EMPTY_GROUP_ANALYSIS` (group-protection.js:874-884).
+/// Analysis value for malformed/unclosed groups (widened to any, broken).
 fn empty_group_analysis() -> Analysis {
     Analysis {
         first: char_set_any(),
@@ -4057,8 +3865,8 @@ fn empty_group_analysis() -> Analysis {
     }
 }
 
-/// Panjang run literal berurutan dimulai di `start` — supaya `.*anjing`
-/// (literal panjang setelah kuantifier) tidak dianggap ambigu (:886-912).
+/// Length of a consecutive literal run starting at `start`, so a long literal
+/// after a quantifier is not treated as ambiguous.
 fn literal_run_length(src: &[char], start: usize) -> usize {
     if src[start] == '\\' {
         return 1;
@@ -4077,8 +3885,7 @@ fn literal_run_length(src: &[char], start: usize) -> usize {
     index - start
 }
 
-/// Item satu cabang — padanan objek `{ set, quantified, unbounded, expansive,
-/// singleChar, canMatchEmpty }` (:968-987).
+/// Analyzed item from one alternation branch.
 struct BranchItem {
     set: CharSet,
     quantified: bool,
@@ -4088,7 +3895,7 @@ struct BranchItem {
     can_match_empty: bool,
 }
 
-/// State lintas cabang — `{ unbounded, broken }` JS (:1041).
+/// Analysis state shared across branches.
 struct AnalysisState {
     unbounded: usize,
     broken: bool,
@@ -4099,8 +3906,7 @@ struct BranchRead {
     reason: Option<String>,
 }
 
-/// Alasan penolakan bersama — teksnya disamakan dengan JS supaya test
-/// analyze bawaan bisa port apa adanya.
+/// Shared rejection reasons shown to admins.
 fn reject_overlap_stacked() -> String {
     "dua kuantifier bertumpuk menebak karakter yang sama (mis. `a*a*`)".into()
 }
@@ -4122,7 +3928,7 @@ fn reject_overlapping_branches() -> String {
         .into()
 }
 
-/// `analyzeBranch` (group-protection.js:918-1005).
+/// Analyze one alternation branch.
 fn analyze_branch(src: &[char], state: &mut AnalysisState) -> BranchRead {
     let mut items: Vec<BranchItem> = Vec::new();
     let mut reason: Option<String> = None;
@@ -4146,9 +3952,7 @@ fn analyze_branch(src: &[char], state: &mut AnalysisState) -> BranchRead {
             continue;
         }
         let quantified = quantifier.is_some();
-        // Catat: JS menghitung `max === 1` sebagai "unbounded" juga —
-        // quirk yang dibiarkan apa adanya.
-        let unbounded = matches!(&quantifier, Some(q) if q.max.is_none() || q.max == Some(1));
+        let unbounded = matches!(&quantifier, Some(q) if q.max.is_none());
         let run_length = if atom.kind == AtomKind::Char
             && !quantified
             && src[index] != '\\'
@@ -4225,8 +4029,7 @@ fn analyze_branch(src: &[char], state: &mut AnalysisState) -> BranchRead {
     BranchRead { items, reason }
 }
 
-/// `splitAlternation` (group-protection.js:1007-1038) — potong `|` level
-/// teratas, menghormati escape/kelas/kurung.
+/// Split on top-level `|`, respecting escapes, classes, and parentheses.
 fn split_alternation(src: &[char]) -> Vec<&[char]> {
     let mut branches = Vec::new();
     let mut depth: i32 = 0;
@@ -4264,7 +4067,7 @@ fn split_alternation(src: &[char]) -> Vec<&[char]> {
     branches
 }
 
-/// Hasil `analyzeAlternation` — padanan objek JS (:1079-1089).
+/// Aggregated result of analyzing an alternation.
 #[derive(Clone)]
 struct Analysis {
     first: CharSet,
@@ -4278,7 +4081,7 @@ struct Analysis {
     unbounded: usize,
 }
 
-/// `analyzeAlternation` (group-protection.js:1040-1090).
+/// Analyze all top-level alternation branches.
 fn analyze_alternation(src: &[char]) -> Analysis {
     let mut state = AnalysisState {
         unbounded: 0,
@@ -4347,16 +4150,14 @@ fn analyze_alternation(src: &[char]) -> Analysis {
     }
 }
 
-/// `analyzeCustomPattern` (group-protection.js:1102-1138) — gerbang
-/// install-time pola buatan admin. `Ok(())` = aman; `Err(alasan)` = pola
-/// ditolak dengan alasan yang bisa dibaca admin.
+/// Validate an admin-defined pattern for safe matching.
+/// `Ok(())` means accepted; `Err(reason)` explains why it was rejected.
 pub fn analyze_custom_pattern(pattern: &str) -> Result<(), String> {
     if pattern.trim().is_empty() {
         return Err("pola kosong".to_string());
     }
     let source: Vec<char> = pattern.chars().collect();
-    // `source.length` JS memakai code unit UTF-16 (:1106), bukan scalar Rust.
-    if pattern.encode_utf16().count() > CUSTOM_MAX_PATTERN_LEN {
+    if pattern.chars().count() > CUSTOM_MAX_PATTERN_LEN {
         return Err(format!(
             "pola terlalu panjang (maks {CUSTOM_MAX_PATTERN_LEN} karakter)"
         ));
@@ -4373,47 +4174,41 @@ pub fn analyze_custom_pattern(pattern: &str) -> Result<(), String> {
             "terlalu banyak kuantifier tak terbatas (maks {CUSTOM_MAX_UNBOUNDED_QUANTIFIERS})"
         ));
     }
-    // `new RegExp(source, "i")` — validasi sintaks; mesin mini di sini lebih
-    // ketat dari JS (menolak lookahead/backreference) → fail-closed.
+    // Validate syntax; unsupported constructs fail closed.
     if MiniRegex::new(pattern, "i").is_err() {
         return Err("regex tidak valid".to_string());
     }
     Ok(())
 }
 
-/// `sanitizeCustomFlags` (group-protection.js:1141-1149) — buang `g`/`y`
-/// (membuat `.test()` stateful); hasil kosong → `"i"`.
-fn sanitize_custom_flags(flags: Option<&str>) -> String {
+/// Keep supported, non-stateful flags; default to `"i"`. Returns `None` for
+/// the invalid `uv` combination.
+fn sanitize_custom_flags(flags: Option<&str>) -> Option<String> {
     let mut keep: Vec<char> = Vec::new();
     for f in flags.unwrap_or("i").chars() {
         if matches!(f, 'i' | 'm' | 's' | 'u' | 'v') && !keep.contains(&f) {
             keep.push(f);
         }
     }
-    // `new RegExp(pattern, "uv")` throw di JS (:1167) — dua mode unicode
-    // tidak boleh dipakai bersamaan.
     if keep.contains(&'u') && keep.contains(&'v') {
-        return "invalid".to_string();
+        return None;
     }
     if keep.is_empty() {
-        "i".to_string()
+        Some("i".to_string())
     } else {
-        keep.into_iter().collect()
+        Some(keep.into_iter().collect())
     }
 }
 
-/// Regex rule custom yang boleh jalan — `getCustomRegex`
-/// (group-protection.js:1157-1175): pola tidak aman TETAP inert (cache `null`
-/// di JS), dan kompilasi di-cache supaya analisis tidak diulang tiap pesan.
-/// Penyederhanaan eviksi: JS `evictOldestOverCap` (tertua keluar); di sini
-/// seluruh cache dibersihkan saat penuh (cap sama, 200).
+/// Compile a custom regex rule once and cache the result, including cached
+/// rejection for unsafe or invalid patterns.
+///
+/// `ponytail:` when the cache reaches its cap it is cleared wholesale instead
+/// of evicting the oldest entry.
 fn custom_regex(rule: &CustomRule) -> Option<MiniRegex> {
     static CACHE: OnceLock<Mutex<HashMap<String, Option<MiniRegex>>>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-    let flags = sanitize_custom_flags(rule.flags.as_deref());
-    if flags == "invalid" {
-        return None;
-    }
+    let flags = sanitize_custom_flags(rule.flags.as_deref())?;
     let key = format!("{flags}|{}", rule.pattern);
     let mut map = cache.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(cached) = map.get(&key) {
@@ -4431,28 +4226,14 @@ fn custom_regex(rule: &CustomRule) -> Option<MiniRegex> {
     compiled
 }
 
-/// `matchCustomRule` (group-protection.js:1183-1207) — cocokkan pesan dengan
-/// rule AntiCustom milik grup. Batas kerja per pesan: subjek dipotong ke
-/// 512 char, maksimal 50 rule, budget 20 ms total.
+/// Match a message against group AntiCustom rules. Work is bounded per
+/// message: subject truncated to 512 characters, at most 50 rules, 20 ms
+/// total match budget.
 pub fn match_custom_rule<'r>(text: &str, rules: &'r [CustomRule]) -> Option<&'r CustomRule> {
     if text.is_empty() || rules.is_empty() {
         return None;
     }
-    // `String(text).slice(0, CUSTOM_MAX_SUBJECT_LEN)` — JS memotong code unit
-    // UTF-16 (:1186), bukan scalar Rust.
-    let mut utf16_len = 0usize;
-    let subject: String = text
-        .chars()
-        .take_while(|ch| {
-            let next = ch.len_utf16();
-            if utf16_len + next > CUSTOM_MAX_SUBJECT_LEN {
-                false
-            } else {
-                utf16_len += next;
-                true
-            }
-        })
-        .collect();
+    let subject: String = text.chars().take(CUSTOM_MAX_SUBJECT_LEN).collect();
     let lower = subject.to_lowercase();
     let deadline = Instant::now() + Duration::from_millis(CUSTOM_MATCH_BUDGET_MS);
     let limit = rules.len().min(CUSTOM_MAX_RULES);
@@ -4504,9 +4285,8 @@ mod tests {
             sender: "628111@s.whatsapp.net".into(),
             chat: "120363@g.us".into(),
             is_group: true,
-            // `m.isBotAdmin` — flag terpisah dari `isBotAdminCheck(participants)`
-            // yang dipakai gate antilink. `env()` di bawah Record bot sebagai
-            // admin, jadi default-nya `true` supaya konsisten.
+            // `is_bot_admin` is separate from roster checks; `env()` lists the
+            // bot as an admin, so default to true for consistency.
             is_bot_admin: true,
             ..Default::default()
         }
@@ -4592,32 +4372,32 @@ mod tests {
     }
 
     #[test]
-    fn default_chain_order_matches_handler_js() {
+    fn default_chain_order_is_stable() {
         assert_eq!(
             default_gate_chain().gate_names(),
             vec![
-                "antijudol",    // handler.js:773
-                "antiphising",  // :776
-                "anticustom",   // :779
-                "antilink",     // :782
-                "antilinkgc",   // :785
-                "antilinkall",  // :788
-                "antihidetag",  // :791
-                "antitagsw",    // connection.js:1479 (sebelum antiswgc)
-                "antiswgc",     // :794
-                "antidocument", // :797
-                "antibot",      // :802
-                "mute",         // :809
-                "mutedmember",  // :818
-                "mutegc",       // :827
-                "slowmode",     // :844
-                "antisticker",  // :1458 (later)
-                "antimedia",    // :1463 (later)
+                "antijudol",
+                "antiphising",
+                "anticustom",
+                "antilink",
+                "antilinkgc",
+                "antilinkall",
+                "antihidetag",
+                "antitagsw",
+                "antiswgc",
+                "antidocument",
+                "antibot",
+                "mute",
+                "mutedmember",
+                "mutegc",
+                "slowmode",
+                "antisticker",
+                "antimedia",
             ]
         );
     }
 
-    // ---- ORDER: dua gate yang sama-sama match → yang DULU menang ----
+    // ---- ORDER: when two gates both match, the earlier gate wins ----
 
     #[test]
     fn antilink_reply_in_english_when_env_lang_is_en() {
@@ -4643,8 +4423,8 @@ mod tests {
 
     #[test]
     fn order_first_gate_wins_antilink_beats_hidetag() {
-        // Satu pesan berisi link DAN hidetag semua member: antilink (:782)
-        // dijalankan sebelum hidetag (:791), jadi yang tampil pesan antilink.
+        // A message with both a link and a full hidetag is caught by antilink
+        // because antilink runs before antihidetag.
         let mut c = caller();
         c.body = "https://spam.com".into();
         c.mentioned_jid = vec!["1@s.whatsapp.net".into(); 4];
@@ -4687,7 +4467,7 @@ mod tests {
 
     #[test]
     fn order_mute_wins_over_slowmode() {
-        // mute (:809) di sebelum slowmode (:844); keduanya match.
+        // mute runs before slowmode; both match here.
         let c = caller();
         let s = GroupSettings {
             mute: true,
@@ -4728,8 +4508,8 @@ mod tests {
 
     #[test]
     fn order_antidocument_wins_over_mute() {
-        // antidocument (:797) reply, mute (:809) stop senyap. Yang lebih dulu
-        // menentukan apa yang dilihat user: balasan.
+        // antidocument replies while mute stops silently; order decides which
+        // effect the user sees.
         let mut c = caller();
         c.is_document = true;
         let s = GroupSettings {
@@ -4760,7 +4540,7 @@ mod tests {
         assert_eq!(
             default_gate_chain().run(&i),
             Decision::Stop,
-            "mutegc (:827) tidak delete, slowmode (:844) akan delete"
+            "mutegc does not delete; slowmode would delete"
         );
     }
 
@@ -4816,7 +4596,7 @@ mod tests {
 
     #[test]
     fn order_antilink_gc_wins_over_antilink_all() {
-        // ": wa.me/12345xyz" kena KEDUA gate. Gc (:785) lebih dulu.
+        // ": wa.me/12345xyz" matches both gates, and antilinkgc runs first.
         let mut c = caller();
         c.body = "wa.me/12345".into();
         let s = GroupSettings {
@@ -4852,7 +4632,7 @@ mod tests {
     }
 
     // ==================================================================
-    // gate_antilink  (group-protection.js:1311)
+    // gate_antilink
     // ==================================================================
 
     #[test]
@@ -4945,7 +4725,7 @@ mod tests {
 
     #[test]
     fn antilink_exemption_uses_participant_not_sender() {
-        // Sender bukan admin, tapi `m.key.participant` adalah admin.
+        // Sender is not an admin, but the participant JID is.
         let mut c = caller();
         c.body = "https://spam.com".into();
         c.participant = Some("628222@s.whatsapp.net".into());
@@ -4958,9 +4738,8 @@ mod tests {
 
     #[test]
     fn antilink_owner_without_admin_record_is_exempt() {
-        // PENYIMPANGAN dari JS (group-protection.js:1311-1345 tidak membaca
-        // m.isOwner): owner bot global lapor kena delete/kick — exempt di sini.
-        // Lihat komentar `gate_self_skip`.
+        // The global bot owner is exempt even without an admin participant
+        // record.
         let mut c = caller();
         c.body = "https://spam.com".into();
         c.is_owner = true;
@@ -5027,9 +4806,8 @@ mod tests {
 
     #[test]
     fn antilink_skips_bots_own_message_even_in_self_mode() {
-        // handleAntilink TIDAK mengecek selfMode (:1327-1328) — berbeda dari
-        // Gc/All. Kalau di-port dengan cek selfMode, bot di selfMode akan
-        // mulai merevoke pesan outputnya sendiri.
+        // antilink does not use self_mode; it must still skip the bot's own
+        // message to avoid revoking its own output.
         let mut c = caller();
         c.body = "https://spam.com".into();
         c.sender = BOT.into();
@@ -5079,7 +4857,7 @@ mod tests {
     }
 
     // ==================================================================
-    // gate_antilink_gc  (group-protection.js:1888)
+    // gate_antilink_gc
     // ==================================================================
 
     #[test]
@@ -5166,7 +4944,7 @@ mod tests {
 
     #[test]
     fn antilink_gc_silent_when_bot_not_admin() {
-        // :1909 `if (!isBotAdminCheck(...)) return false;` — SENYAP. Kalau
+        // A non-admin bot passes silently. If
         // diubah jadi reply, user tetap lihat pesan bot.
         let mut c = caller();
         c.body = "wa.me/12345".into();
@@ -5185,14 +4963,9 @@ mod tests {
 
     #[test]
     fn antilink_gc_never_acts_on_bots_own_message() {
-        // Cek ulang dengan rekonstruksi JS di node: cabang `selfMode`
-        // (:1900) TIDAK mengubah hasil. Kalau bot admin → cek admin (:1908)
-        //-exempt; kalau bot bukan admin → cek bot-admin gagal dan gate
-        // senyap (:1909). Dua-duanya `return false`.
-        //
-        // Diuji sebagai invarian, bukan sebagai perbedaan selfMode, karena
-        // hasilnya tidak terlihat dari `Decision` — tapi CABUTNYA cek
-        // selfMode akan salah kalau suatu saat urutan cek berubah.
+        // Whether the bot is admin or not, its own message passes: admin
+        // sends skip via admin exemption, non-admin sends skip because the bot
+        // cannot act.
         let s = GroupSettings {
             antilinkgc: Some("on".into()),
             ..Default::default()
@@ -5214,10 +4987,9 @@ mod tests {
 
     #[test]
     fn antilink_gc_self_sender_skip_is_load_bearing_in_antilink() {
-        // Kebalikan dari test di atas: `handleAntilink` TIDAK punya cek
-        // selfMode sama sekali. Kalau cek self-sender-nya dihapus, pesan bot
-        // sendiri dengan bot non-admin akan jatuh ke cabang "reply notAdmin"
-        // — bottegur dirinya sendiri. Test ini mengunci perbedaan itu.
+        // Unlike the antilinkgc/antilinkall gates, antilink has no self_mode
+        // check. Removing the self-sender skip would let a non-admin bot's own
+        // message reach the not-admin reply branch.
         let s = GroupSettings {
             antilink: Some("on".into()),
             ..Default::default()
@@ -5242,7 +5014,7 @@ mod tests {
     }
 
     // ==================================================================
-    // gate_antilink_all  (group-protection.js:1943)
+    // gate_antilink_all
     // ==================================================================
 
     #[test]
@@ -5322,7 +5094,7 @@ mod tests {
     }
 
     // ==================================================================
-    // gate_hidetag  (group-protection.js:2145)
+    // gate_hidetag
     // ==================================================================
 
     #[test]
@@ -5451,7 +5223,7 @@ mod tests {
     }
 
     // ==================================================================
-    // gate_antidocument  (plugins/group/antidocument.js:32)
+    // gate_antidocument
     // ==================================================================
 
     #[test]
@@ -5519,7 +5291,7 @@ mod tests {
 
     #[test]
     fn antidocument_admin_owner_fromme_exempt() {
-        // antidocument.js:34 — exemption ADA, dan dicek sebelum toggle.
+        // Admin, owner, and from-me exemptions apply before the toggle check.
         let s = GroupSettings {
             antidocument: true,
             ..Default::default()
@@ -5556,7 +5328,7 @@ mod tests {
     }
 
     // ==================================================================
-    // gate_mute  (handler.js:809 + mute.js:31)
+    // gate_mute
     // ==================================================================
 
     #[test]
@@ -5587,7 +5359,7 @@ mod tests {
         assert_eq!(
             run_one(gate_mute, &c, &s, &e),
             GateOutcome::Decide(Decision::Stop),
-            "tanpa hak delete, JS tetap return tapi tidak hapus"
+            "without delete rights the gate stops without deleting"
         );
     }
 
@@ -5636,7 +5408,7 @@ mod tests {
     }
 
     // ==================================================================
-    // gate_muted_member  (handler.js:818 + mutemember.js:102)
+    // gate_muted_member
     // ==================================================================
 
     #[test]
@@ -5682,6 +5454,28 @@ mod tests {
         let s = GroupSettings::default();
         assert_eq!(
             run_one(gate_muted_member, &caller(), &s, &env()),
+            GateOutcome::Pass
+        );
+    }
+
+    #[test]
+    fn muted_member_empty_identifiers_never_match() {
+        let s = GroupSettings {
+            muted_members: vec!["@s.whatsapp.net".into()],
+            ..Default::default()
+        };
+        assert_eq!(
+            run_one(gate_muted_member, &caller(), &s, &env()),
+            GateOutcome::Pass
+        );
+        let s = GroupSettings {
+            muted_members: vec!["628111@s.whatsapp.net".into()],
+            ..Default::default()
+        };
+        let mut c = caller();
+        c.sender = "@s.whatsapp.net".into();
+        assert_eq!(
+            run_one(gate_muted_member, &c, &s, &env()),
             GateOutcome::Pass
         );
     }
@@ -5734,7 +5528,7 @@ mod tests {
     }
 
     // ==================================================================
-    // gate_mutegc  (handler.js:827 + mutegc.js:49)
+    // gate_mutegc
     // ==================================================================
 
     #[test]
@@ -5764,7 +5558,7 @@ mod tests {
 
     #[test]
     fn mutegc_exempts_admin_owner_and_partner() {
-        // Gate SATU-SATUNYA dengan tiga flag exemption (:827).
+        // The only gate exempting admins, owners, and partners together.
         let s = GroupSettings {
             mutegc: true,
             ..Default::default()
@@ -5786,7 +5580,7 @@ mod tests {
 
     #[test]
     fn mutegc_ignores_bot_admin_and_from_me() {
-        // Berbeda dari antidocument/hidetag: `fromMe` TIDAK exempt di sini.
+        // Unlike antidocument/hidetag, `from_me` is not exempt here.
         let s = GroupSettings {
             mutegc: true,
             ..Default::default()
@@ -5801,7 +5595,7 @@ mod tests {
     }
 
     // ==================================================================
-    // gate_slowmode  (handler.js:844 + slowmode.js:120)
+    // gate_slowmode
     // ==================================================================
 
     fn slowmode_settings(mode: &str) -> GroupSettings {
@@ -5830,7 +5624,7 @@ mod tests {
 
     #[test]
     fn slowmode_onlycommand_stops_silently_without_deleting() {
-        // handler.js:849 — `return` tanpa delete. Pesan TIDAK hilang.
+        // onlycommand stops without deleting the message.
         let s = slowmode_settings("onlycommand");
         let e = env();
         let mut c = caller();
@@ -5842,7 +5636,7 @@ mod tests {
 
     #[test]
     fn slowmode_onlycommand_passes_non_command_messages() {
-        // slowmode.js:129 — `mode === "onlycommand" && !m.isCommand` → false.
+        // onlycommand ignores non-command messages.
         let s = slowmode_settings("onlycommand");
         let e = env();
         let c = caller(); // is_command = false
@@ -6117,9 +5911,8 @@ mod tests {
 
     #[test]
     fn contains_any_link_excluded_chars_only_stop_at_the_boundary() {
-        // Dicek dengan regex aslinya di node: char terlarang sebelum `.`
-        // menghentikan scan di posisi itu, tapi regex tetap bisa mulai
-        // SETELAH char itu — jadi "<x.com" tetap match.
+        // An excluded character before `.` stops that candidate, but scanning
+        // can still start after it, so "<x.com" matches at `x.com`.
         assert!(contains_any_link("<x.com"));
         assert!(contains_any_link("\"x.com"));
         assert!(contains_any_link("normal.com"));
@@ -6128,21 +5921,20 @@ mod tests {
     }
 
     #[test]
-    fn link_scanners_use_js_whitespace_semantics() {
-        // JS `\s` tidak memuat NEL (U+0085), tetapi memuat BOM (U+FEFF).
-        // `char::is_whitespace()` Rust punya hasil kebalikan untuk dua char ini.
+    fn link_scanners_use_regex_whitespace_semantics() {
+        // The regex whitespace set excludes NEL (U+0085) and includes BOM
+        // (U+FEFF), unlike Rust's `char::is_whitespace()`.
         assert!(contains_any_link("x\u{0085}.com"));
         assert!(!contains_any_link("x\u{feff}.com"));
         assert!(is_at_in_url("http://user@\u{0085}host"));
         assert!(!is_at_in_url("http://user@\u{feff}host"));
     }
 
-    /// `(teks, contains_link, contains_wa_specific_link, contains_any_link)`
-    /// hasil `node` atas regex JS asli (group-protection.js:91-94, 1857-1866).
+    /// `(text, contains_link, contains_wa_specific_link, contains_any_link)`.
     ///
-    /// Tabel ini mengikat scanner tulisan-tangan ke perilaku regex asli.
-    /// Scanner bisa disederhanakan selama tabel ini tetap hijau.
-    const JS_LINK_TABLE: &[(&str, bool, bool, bool)] = &[
+    /// This table pins the hand-written scanners to the expected link
+    /// detection behavior.
+    const LINK_TABLE: &[(&str, bool, bool, bool)] = &[
         ("example.com", true, false, true),
         ("https://example.com", true, false, true),
         ("http://www.example.co.id/path?a=1", true, false, true),
@@ -6200,8 +5992,8 @@ mod tests {
     ];
 
     #[test]
-    fn link_detection_matches_js_regex() {
-        for (text, want_link, want_wa, want_any) in JS_LINK_TABLE {
+    fn link_detection_recognizes_expected_links() {
+        for (text, want_link, want_wa, want_any) in LINK_TABLE {
             assert_eq!(contains_link(text), *want_link, "contains_link({text:?})");
             assert_eq!(
                 contains_wa_specific_link(text),
@@ -6306,22 +6098,21 @@ mod tests {
     }
 
     // ==================================================================
-    // normalizeProtectionText / buildProtectionTextVariants
-    // (group-protection.js:313-338) — kasus diverifikasi dengan node
-    // terhadap JS asli.
+    // normalize_protection_text / build_protection_text_variants
     // ==================================================================
 
     #[test]
-    fn normalize_protection_text_ports_js_cases() {
-        // Pemetaan LEET jalan SEBELUM buang non-alnum: "!!!" jadi "iii".
+    fn normalize_protection_text_transforms_obfuscated_text() {
+        // Leetspeak mapping runs before removing non-alphanumeric characters:
+        // "!!!" becomes "iii".
         assert_eq!(normalize_protection_text("SLOT  GACOR!!!"), "slot gacoriii");
         assert_eq!(normalize_protection_text("j u d i"), "judi");
         assert_eq!(normalize_protection_text("jud0l"), "judol");
         assert_eq!(normalize_protection_text("s-l-o-t"), "slot");
         assert_eq!(normalize_protection_text("a b c d e f"), "abcdef");
-        // Kuantifier {2,} serakah: seluruh run huruf tunggal ikut.
+        // A greedy run includes every single-letter token.
         assert_eq!(normalize_protection_text("x y z a b c"), "xyzabc");
-        // "zz" bukan huruf tunggal → run tidak ikut.
+        // "zz" is not a single-character token, so the run ends before it.
         assert_eq!(normalize_protection_text("x y zz"), "x y zz");
     }
 
@@ -6331,8 +6122,8 @@ mod tests {
             build_protection_text_variants("Slot Gacor"),
             vec!["slot gacor".to_string(), "slotgacor".to_string()]
         );
-        // `!` dipetakan LEET ke `i` sebelum non-alnum dibuang; JS menyimpan
-        // raw "!!!" dan normalized "iii" sebagai dua varian.
+        // `!` maps to `i` during normalization, so raw "!!!" and normalized
+        // "iii" are both kept as variants.
         assert_eq!(
             build_protection_text_variants("!!!"),
             vec!["!!!".to_string(), "iii".to_string()]
@@ -6340,15 +6131,13 @@ mod tests {
     }
 
     // ==================================================================
-    // detectJudol / detectPhishing (group-protection.js:393-440) — skor
-    // dikunci persis dari node (lihat komentar di atas).
+    // detect_judol / detect_phishing scoring
     // ==================================================================
 
     #[test]
-    fn detect_judol_scores_match_node_probe() {
-        // "slot gacor": pola slot(3)+gacor(3)+slot gacor(4) + compact
-        // slot(3)+gacor(3)+slotgacor(4) = 20 — skor DIDIHITUNG GANDA antara
-        // pola dan compact, persis JS.
+    fn detect_judol_scores_content() {
+        // "slot gacor": pattern scores 3+3+4 and compact keyword scores 3+3+4,
+        // totaling 20; both sources contribute before label dedup.
         let r = detect_judol("slot gacor");
         assert!(r.matched);
         assert_eq!(r.score, 20);
@@ -6399,8 +6188,7 @@ mod tests {
 
         // Sub-ambang: bet saja (1).
         assert!(!detect_judol("bet kecil").matched);
-        // Pola `taruhan` (skor 2) ada di JS; tanpa link tetap belum mencapai
-        // ambang 3, tetapi label dan skornya harus sama.
+        // `taruhan` scores 2 and stays below the threshold 3 without a link.
         let r = detect_judol("taruhan online");
         assert!(!r.matched);
         assert_eq!(r.score, 2);
@@ -6409,7 +6197,7 @@ mod tests {
     }
 
     #[test]
-    fn detect_phishing_scores_match_node_probe() {
+    fn detect_phishing_scores_content() {
         let r = detect_phishing("klik link");
         assert!(r.matched);
         assert_eq!(r.score, 4);
@@ -6439,8 +6227,8 @@ mod tests {
         assert_eq!(r.score, 2);
         assert!(r.has_link);
 
-        // Regex URL tambahan JS memakai flag `i`; kapitalisasi scheme tidak
-        // boleh menghilangkan skor IP-URL atau userinfo.
+        // URL heuristics are case-insensitive, so uppercase schemes still
+        // score IP-host and userinfo links.
         let r = detect_phishing("HTTP://192.168.1.1/login");
         assert_eq!(r.score, 2);
         assert_eq!(r.matches, vec!["ip-url"]);
@@ -6459,11 +6247,11 @@ mod tests {
     }
 
     // ==================================================================
-    // Mesin regex mini — semantik inti yang dipakai tabel pola + rule.
+    // Mini regex engine — core semantics used by detector tables and rules
     // ==================================================================
 
     #[test]
-    fn mini_regex_matches_js_semantics() {
+    fn mini_regex_matches_patterns() {
         let re = |src: &str| MiniRegex::new(src, "i").expect("pola uji valid");
         // Word boundary.
         assert!(re(r"\bslot\b").test("slot"));
@@ -6508,7 +6296,7 @@ mod tests {
     }
 
     #[test]
-    fn mini_regex_replace_all_matches_js_global_semantics() {
+    fn mini_regex_replace_all_replaces_non_overlapping_matches() {
         let re = MiniRegex::new(r"\b(?:[a-z0-9]\s+){2,}[a-z0-9]\b", "").unwrap();
         let out = re.replace_all("x y z a b c", |f: &str| {
             f.chars().filter(|c| !c.is_whitespace()).collect()
@@ -6517,13 +6305,14 @@ mod tests {
     }
 
     #[test]
-    fn mini_regex_js_rejects_bounded_quantifier_with_max_less_than_min() {
-        // `new RegExp("a{2,1}")` melempar SyntaxError di JS.
+    fn mini_regex_rejects_bounded_quantifier_with_max_less_than_min() {
+        // A bounded quantifier whose maximum is smaller than its minimum is
+        // invalid.
         assert!(MiniRegex::new("a{2,1}", "").is_err());
     }
 
     #[test]
-    fn mini_regex_js_dot_excludes_all_line_terminators() {
+    fn mini_regex_dot_excludes_all_line_terminators() {
         let re = MiniRegex::new("a.c", "").unwrap();
         for terminator in ['\n', '\r', '\u{2028}', '\u{2029}'] {
             assert!(
@@ -6535,7 +6324,7 @@ mod tests {
     }
 
     #[test]
-    fn mini_regex_js_multiline_anchors_use_all_line_terminators() {
+    fn mini_regex_multiline_anchors_use_all_line_terminators() {
         let start = MiniRegex::new("^b", "m").unwrap();
         let end = MiniRegex::new("a$", "m").unwrap();
         for terminator in ['\n', '\r', '\u{2028}', '\u{2029}'] {
@@ -6551,8 +6340,7 @@ mod tests {
     }
 
     // ==================================================================
-    // analyzeCustomPattern / matchCustomRule — daftar kasus diport dari
-    // tests/anticustom-pattern-safety.test.mjs.
+    // analyze_custom_pattern / match_custom_rule
     // ==================================================================
 
     #[test]
@@ -6648,22 +6436,27 @@ mod tests {
     }
 
     #[test]
+    fn analyze_custom_pattern_does_not_treat_optional_as_unbounded() {
+        assert!(analyze_custom_pattern("a?a?a?a?a?a?a?").is_ok());
+    }
+
+    #[test]
     fn analyze_custom_pattern_limits() {
         assert_eq!(
             analyze_custom_pattern(&"a".repeat(CUSTOM_MAX_PATTERN_LEN + 1)),
             Err("pola terlalu panjang (maks 120 karakter)".to_string())
         );
         assert!(analyze_custom_pattern(&"a".repeat(CUSTOM_MAX_PATTERN_LEN)).is_ok());
-        // Panjang JS dihitung dalam code unit UTF-16. 119 emoji = 238 unit,
-        // lalu satu huruf membuat 239 unit — melewati batas meski hanya 120
-        // scalar Rust.
-        let long_utf16 = format!("{}a", "😀".repeat(119));
+        // Pattern length is counted in Unicode scalar values.
+        let max_wide = format!("{}a", "😀".repeat(CUSTOM_MAX_PATTERN_LEN - 1));
+        assert!(analyze_custom_pattern(&max_wide).is_ok());
+        let too_long_wide = "😀".repeat(CUSTOM_MAX_PATTERN_LEN + 1);
         assert_eq!(
-            analyze_custom_pattern(&long_utf16),
+            analyze_custom_pattern(&too_long_wide),
             Err("pola terlalu panjang (maks 120 karakter)".to_string())
         );
         assert_eq!(analyze_custom_pattern(""), Err("pola kosong".to_string()));
-        // Kelas tanpa penutup → JS `new RegExp` throw → alasan parse.
+        // Unterminated character classes are rejected as unparseable.
         assert_eq!(
             analyze_custom_pattern("[abc"),
             Err("pola tidak bisa diurai (kurung kurawal tidak seimbang)".to_string())
@@ -6679,7 +6472,7 @@ mod tests {
     }
 
     #[test]
-    fn match_custom_rule_contains_and_regex_ports_js_cases() {
+    fn match_custom_rule_contains_and_regex_cases() {
         // "rule contains biasa tetap jalan".
         let rule = cr(
             "Goblok",
@@ -6718,7 +6511,7 @@ mod tests {
         assert!(match_custom_rule("anjing", std::slice::from_ref(&sticky)).is_some());
         assert!(match_custom_rule("anjing", &[sticky]).is_some());
 
-        // `new RegExp(pattern, "uv")` throw di JS — rule harus inert.
+        // Conflicting `u` and `v` flags make the rule inert.
         let invalid_unicode_flags = cr(
             "anjing",
             "regex",
@@ -6768,18 +6561,19 @@ mod tests {
         );
         assert!(match_custom_rule(&format!("{}zztoken", "x".repeat(500)), &[far]).is_some());
 
-        // `String(text).slice(0, 512)` memotong code unit UTF-16. 255 emoji
-        // memakai 510 unit; dua unit tersisa hanya memotong awal token.
-        let utf16_far = cr(
+        // Subject truncation counts Unicode scalar values.
+        let wide_far = cr(
             "zztoken",
             "contains",
             CustomRule {
-                name: "utf16".into(),
+                name: "wide".into(),
                 ..Default::default()
             },
         );
-        let utf16_text = format!("{}zztoken", "😀".repeat(255));
-        assert!(match_custom_rule(&utf16_text, &[utf16_far]).is_none());
+        let past_limit = format!("{}zztoken", "😀".repeat(CUSTOM_MAX_SUBJECT_LEN));
+        assert!(match_custom_rule(&past_limit, &[wide_far.clone()]).is_none());
+        let within_limit = format!("{}zztoken", "😀".repeat(CUSTOM_MAX_SUBJECT_LEN - 7));
+        assert!(match_custom_rule(&within_limit, &[wide_far]).is_some());
 
         // Maks 50 rule per pesan: rule ke-51 tidak dievaluasi.
         let rules: Vec<CustomRule> = (0..=CUSTOM_MAX_RULES)
@@ -6800,7 +6594,7 @@ mod tests {
     }
 
     // ==================================================================
-    // gate_anti_judol  (group-protection.js:1998, 1253-1309)
+    // gate_anti_judol
     // ==================================================================
 
     #[test]
@@ -6895,7 +6689,7 @@ mod tests {
 
     #[test]
     fn judol_kick_mode_uses_normalized_mode() {
-        // normalizeProtectionMode: "kick" → kick; "delete" → remove;
+        // Mode normalization: "kick" → kick; "delete" → remove;
         // nilai aneh → fallback remove.
         let mut c = caller();
         c.body = "slot gacor".into();
@@ -6961,12 +6755,9 @@ mod tests {
 
     #[test]
     fn judol_skips_bot_only_when_self_mode_off() {
-        // handleTextProtection (:1276): skip bot sendiri HANYA saat selfMode
-        // mati. Saat selfMode nyala, pesan bot diproses → di env tanpa
-        // tercatat admin, bot membalas notAdmin ke dirinya (persis JS).
-        //
-        // PENYIMPANGAN dari JS (lihat `gate_self_skip`): `from_me` kini
-        // exempt di semua mode — pesan bot sendiri tidak boleh kena delete.
+        // The bot always skips its own messages, including when self_mode is
+        // off; the second half verifies non-self-mode behavior still applies
+        // to the bot sender only via the shared self-skip.
         let s = GroupSettings {
             antijudol: Some("on".into()),
             ..Default::default()
@@ -6986,7 +6777,7 @@ mod tests {
     }
 
     // ==================================================================
-    // gate_anti_phising  (group-protection.js:2011)
+    // gate_anti_phising
     // ==================================================================
 
     #[test]
@@ -7053,7 +6844,7 @@ mod tests {
     }
 
     // ==================================================================
-    // gate_anti_custom  (group-protection.js:2024-2073)
+    // gate_anti_custom
     // ==================================================================
 
     fn custom_settings(rules: Vec<CustomRule>, mode: Option<&str>) -> GroupSettings {
@@ -7144,7 +6935,7 @@ mod tests {
 
     #[test]
     fn custom_rule_action_overrides_group_mode() {
-        // rule.action = "kick" menimpa anticustomMode = "remove" (:2053).
+        // rule.action = "kick" overrides group mode "remove".
         let mut c = caller();
         c.body = "anjing".into();
         let rule = CustomRule {
@@ -7186,7 +6977,7 @@ mod tests {
 
     #[test]
     fn custom_rule_label_falls_back_to_pattern() {
-        // rule.name kosong → %rule% = pattern (:2066-2068).
+        // Empty rule.name falls back to the rule pattern in %rule%.
         let mut c = caller();
         c.body = "anjing".into();
         let rule = CustomRule {
@@ -7247,8 +7038,7 @@ mod tests {
     }
 
     // ==================================================================
-    // gate_anti_swgc  (group-protection.js:2075-2143) — diport dari
-    // tests/antiswgc.test.mjs di level gate.
+    // gate_anti_swgc
     // ==================================================================
 
     #[test]
@@ -7277,8 +7067,7 @@ mod tests {
     fn swgc_deletes_and_replies_with_type() {
         let mut c = caller();
         c.sw_group_type = Some("message.groupMentionedMessage".into());
-        // `resolveMessageSenderJid(key, sock)` memakai `key.participant`,
-        // bukan `m.sender` yang sudah di-resolve ke PN.
+        // The gate uses the participant identity, not the resolved sender PN.
         c.participant = Some(c.sender.clone());
         let s = GroupSettings {
             antiswgc: Some("on".into()),
@@ -7296,7 +7085,7 @@ mod tests {
 
     #[test]
     fn swgc_never_acts_on_bots_own_message() {
-        // :2096-2102 — fromMe, PN bot, dan LID bot ketiganya skip (tanpa
+        // from_me, bot number, and bot LID all skip the gate (without
         // memandang selfMode).
         let s = GroupSettings {
             antiswgc: Some("on".into()),
@@ -7328,7 +7117,7 @@ mod tests {
 
     #[test]
     fn swgc_admin_exempt_via_participant_only() {
-        // :2106 — senderCand hanya key.participant yang ternormalisasi.
+        // Admin check uses only the normalized participant identity.
         let mut c = caller();
         c.sw_group_type = Some("message.groupMentionedMessage".into());
         c.participant = Some("628222@s.whatsapp.net".into());
@@ -7361,7 +7150,7 @@ mod tests {
 
     #[test]
     fn order_judol_wins_over_antilink() {
-        // handler.js:773 — judol dijalankan sebelum antilink (:782).
+        // antijudol runs before antilink.
         let mut c = caller();
         c.body = "slot gacor https://spam.com".into();
         let s = GroupSettings {
@@ -7373,13 +7162,13 @@ mod tests {
         let d = default_gate_chain().run(&input(&c, &s, &e));
         assert!(
             d.reply_text().unwrap().contains("AntiJudol"),
-            "judol (:773) harus menang atas antilink (:782): {d:?}"
+            "antijudol must win over antilink: {d:?}"
         );
     }
 
     #[test]
     fn order_antiswgc_beats_antidocument() {
-        // handler.js:794 — antiswgc sebelum antidocument (:797).
+        // antiswgc runs before antidocument.
         let mut c = caller();
         c.is_document = true;
         c.sw_group_type = Some("message.groupMentionedMessage".into());
@@ -7392,7 +7181,7 @@ mod tests {
         let d = default_gate_chain().run(&input(&c, &s, &e));
         assert!(
             d.reply_text().unwrap().contains("AntiSWGC"),
-            "antiswgc (:794) harus menang atas antidocument (:797): {d:?}"
+            "antiswgc must win over antidocument: {d:?}"
         );
     }
 
@@ -7400,11 +7189,9 @@ mod tests {
     // METADATA GRUP GAGAL — gate dilewati SENYAP
     // ==================================================================
 
-    /// Env tanpa metadata: roster kosong + `metadata_available = false`.
+    /// Env without metadata: empty roster + `metadata_available = false`.
     ///
-    /// Ini keadaan JS setelah `await sock.groupMetadata(m.chat)` melempar:
-    /// `catch` → `return false` → gate dilewati tanpa balasan
-    /// (`group-protection.js:1330/1278/2104/2153`).
+    /// In this state, roster-dependent gates are skipped without replying.
     fn env_tanpa_metadata() -> GateEnv {
         GateEnv {
             bot_number: BOT.into(),
@@ -7417,8 +7204,8 @@ mod tests {
 
     #[test]
     fn metadata_gagal_makes_gate_antilink_dilewati_senyap() {
-        // Tanpa flag ini roster kosong terbaca "bot bukan admin" dan gate
-        // membalas `notAdmin` — balasan yang di JS tidak pernah muncul.
+        // Without the flag, an empty roster would look like "bot is not
+        // admin" and produce a spurious notAdmin reply.
         let mut c = caller();
         c.body = "https://spam.com".into();
         let s = GroupSettings {
@@ -7500,8 +7287,8 @@ mod tests {
 
     #[test]
     fn kick_fallback_hanya_ada_pada_varian_yang_memilikinya() {
-        // `handleAntilink` (:1349) tidak menangkap error kick → tanpa balasan.
-        // `handleAntilinkGc/All` (:1921/1976) menangkapnya → balas mode-remove.
+        // KickAndReply sends nothing on kick failure; KickAndReplyFallback
+        // sends the remove-mode text instead.
         assert_eq!(
             Decision::KickAndReplyFallback {
                 kick: "k".into(),

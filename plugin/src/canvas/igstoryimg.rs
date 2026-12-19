@@ -1,12 +1,10 @@
 //! Layout Instagram Story estetik dari foto.
 //!
-//! `Keterbatasan:` kalau API canvas penuh tersedia di `Ctx` nanti, tambahkan
-//! `generateIgimg` (bg igimg.png 898x1600, foto zona (38,136)-(860,912) radius 20, PP
-//! bundar 80px, nama auto-fit 25→16px, username 17px).
+//! Renderer canvas penuh belum tersedia; validasi media dilanjutkan ke pesan gagal.
 
 use oktz_plugin_api::{Ctx, IncomingKind, Reply, plugin};
 
-/// `IGIMG_BG_URL` + dua font Inter.
+/// Aset latar dan dua font Inter.
 #[cfg(test)]
 pub(crate) const IGIMG_BG_URL: &str =
     "https://raw.githubusercontent.com/Ditzzx-vibecoder/Assets/main/Image/igimg.png";
@@ -42,7 +40,7 @@ fn pakai(prefix: &str) -> String {
     )
 }
 
-/// Pesan `catch`.
+/// Pesan kegagalan.
 const GAGAL: &str = "❌ *GAGAL MEMPROSES GAMBAR*\n\nMaaf, terjadi kesalahan saat mencoba membuat gambar IG Story. Pastikan gambar yang dikirim valid dan coba lagi beberapa saat.";
 
 #[plugin(
@@ -58,7 +56,7 @@ const GAGAL: &str = "❌ *GAGAL MEMPROSES GAMBAR*\n\nMaaf, terjadi kesalahan saa
     is_private = false
 )]
 pub fn igstoryimg(ctx: Ctx) -> Reply {
-    // versi awal: quoted.isMedia dulu, lalu media pesan pemicu.
+    // Media kutipan didahulukan, lalu media pesan pemicu.
     let media_ada = ctx.quoted().is_some_and(|q| q.is_media())
         || ctx.is_media_kind(IncomingKind::Image)
         || ctx.is_media_kind(IncomingKind::Video);
@@ -67,8 +65,7 @@ pub fn igstoryimg(ctx: Ctx) -> Reply {
         return Reply::text(pakai(&ctx.prefix));
     }
 
-    // Jalur render `@napi-rs/canvas` tidak tersedia — jatuh ke blok `catch`
-    // versi awal: reaksi ❌ + pesan gagal. Lihat catatan kepala.
+    // Renderer canvas belum tersedia.
     Reply::text(GAGAL).with_reaction("❌")
 }
 
@@ -117,7 +114,7 @@ mod tests {
     }
 
     #[test]
-    fn konstanta_layout_sama_dengan_js() {
+    fn konstanta_layout_sesuai() {
         assert_eq!(BG_W, 898);
         assert_eq!(BG_H, 1600);
         // foto: { a: 136, b: 912, c: 38, d: 860, radius: 20 }
@@ -144,7 +141,7 @@ mod tests {
     }
 
     #[test]
-    fn dengan_gambar_jatuh_ke_catch_js() {
+    fn dengan_gambar_menghasilkan_error() {
         let r = run(true);
         assert_eq!(r.without_mutations().text_body().unwrap(), GAGAL);
         assert!(matches!(

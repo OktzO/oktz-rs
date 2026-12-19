@@ -95,7 +95,7 @@ fn catat_jeda_global(ms: u64) {
     }
 }
 
-/// `Buffer.from(...).toString("base64")` — abjad standar dengan padding `=`.
+/// Encode base64 standar dengan padding `=`.
 fn base64_encode(data: &[u8]) -> String {
     const TABEL: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
@@ -118,8 +118,8 @@ fn base64_encode(data: &[u8]) -> String {
     out
 }
 
-/// `Buffer.from(s, "base64").toString()` — abaikan karakter luar abjad,
-/// terima base64url tanpa padding.
+/// Decode base64 yang toleran: abaikan karakter di luar abjad, terima
+/// base64url, dan tidak wajib padding.
 fn base64_deskep(s: &str) -> Vec<u8> {
     let mut nilai = 0u32;
     let mut bit = 0u32;
@@ -684,8 +684,7 @@ mod tests {
                 b"{}".to_vec(),
                 Vec::new(),
             ));
-            // Meniru `UreqHttp::guard`: status >= 400 jadi Err kalau lupa
-            // `.terima_semua_status()`.
+            // Stub menolak status >= 400 bila `.terima_semua_status()` tidak dipasang.
             if !req.terima_semua_status && status >= 400 {
                 return Err(galat(format!("HTTP {status}")));
             }

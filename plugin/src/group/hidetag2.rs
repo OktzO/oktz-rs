@@ -1,12 +1,7 @@
 //! Hidetag dengan gaya `fakeQuoted`.
 //!
-//! `Keterbatasan:` dua hal di versi awal tidak bisa diimplementasikan.
 //! 1. Cabang media (gambar/video/sticker/audio/dokumen) butuh `q.download()`
-//! (`downloadContentMessage`) yang tidak ada di `Ctx`, jadi berhenti
 //! `Reply::None`.
-//! 2. `fakeQuoted` (remoteJid `status@broadcast`, participant `0@s.whatsapp.net`,
-//! conversation = `config.bot.name`) tidak punya padanan di `Reply`; teks
-//! dikirim polos. Upgrade path: tambah varian quoted-message
 //! `oktz-plugin-api` kalau `fakeQuoted` benar-benar dipakai klien.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
@@ -46,7 +41,6 @@ pub fn hidetag2(ctx: Ctx) -> Reply {
     }
 
     if let Some(quoted) = ctx.quoted() {
-        // Cabang media tidak bisa diimplementasikan (lihat `Keterbatasan:` modul).
         if quoted.is_media() {
             return Reply::None;
         }
@@ -124,7 +118,6 @@ mod tests {
 
     fn mentions(r: &Reply) -> Vec<String> {
         // `with_reaction` membungkus jadi `Reaction { reply }`, jadi teksnya
-        // dibaca satu lapis lebih dalam dari `without_mutations()`.
         match r.without_mutations() {
             Reply::Text { mentions, .. } => mentions.clone(),
             Reply::Reaction { reply, .. } => mentions(reply),
@@ -140,7 +133,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("hidetag2").unwrap();
         assert_eq!(p.meta.name, "hidetag2");
         assert_eq!(p.meta.alias, ["h2", "ht2"]);
@@ -191,7 +184,7 @@ mod tests {
         let r = run("diabaikan", Some(quoted(QuotedKind::Text, "pesan lama")));
         assert_eq!(body(&r), "pesan lama");
         assert_eq!(mentions(&r), ["628111@s.whatsapp.net", "628999@lid"]);
-        assert_eq!(reaction(&r), None, "JS cuma react di mode teks");
+        assert_eq!(reaction(&r), None, "hanya bereaksi di mode teks");
     }
 
     #[test]

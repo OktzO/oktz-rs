@@ -1,26 +1,23 @@
-//! `src/scraper/img2img.js` — unggah gambar ke Uguu, mulai proses di FGSI,
-//! lalu polling hasil.
+//! Unggah gambar ke Uguu, mulai proses di FGSI, lalu polling hasil.
 //!
-//! Yang disalin persis:
-//! - `Uguu` multipart field `files[]` dengan `filename` dan
-//!   `contentType: "image/png"` (paket `form-data`).
-//! - `config.APIkey.fgsi` dibaca dari env `APIKEY_FGSI` seperti `config.js`;
-//!   `apikey=` TIDAK di-encode (perilaku JS).
-//! - Loop 60×: `"Success"` mengisi `result`, `"Failed"` mengembalikan
-//!   `{status:false}`; status lain menunggu 2 detik. `result` yang falsy
-//!   setelah loop berakhir → `"Timeout menunggu hasil"`.
+//! - Unggah ke Uguu sebagai multipart field `files[]` dengan `filename` dan
+//!   mimetype `image/png`.
+//! - API key FGSI dibaca dari env `APIKEY_FGSI`; parameter `apikey` tidak
+//!   di-encode, sedangkan `prompt` dan `url` di-encode.
+//! - Polling maksimal 60 kali: status `"Success"` mengisi `result`, `"Failed"`
+//!   mengembalikan `{status:false, error}`; status lain menunggu 2 detik.
+//!   `result` yang hilang/kosong setelah loop berakhir menjadi timeout.
 //!
-//! Beda mesin: `setTimeout(2000)` jadi `std::thread::sleep`; di test jeda
-//! dilewati supaya tidak menunggu 2 menit.
+//! Jeda polling memakai `std::thread::sleep` (memblokir worker); di test jeda
+//! dilewati.
 
 use oktz_plugin_api::{HttpCall, HttpError, HttpGet, MultipartPart};
 use serde_json::{Map, Value, json};
 
-use crate::common::{encode_uri_component, field, truthy};
+use crate::common::{encode_uri_component, field};
 
 const FCSI_API: &str = "https://fgsi.dpdns.org/api/ai/image/img2img";
 
-/// `Uguu(buffer, filename)` (`img2img.js:7-21`).
 fn uguu(http: &dyn HttpGet, buffer: &[u8], filename: &str) -> Result<String, HttpError> {
     let res = http.call(
         &HttpCall::post("https://uguu.se/upload.php").multipart(vec![
@@ -28,21 +25,31 @@ fn uguu(http: &dyn HttpGet, buffer: &[u8], filename: &str) -> Result<String, Htt
         ]),
     )?;
     let data = res.json().unwrap_or(Value::Null);
-    let url = data
-        .get("files")
+    data.get("files")
         .and_then(Value::as_array)
         .and_then(|berkas| berkas.first())
-        .and_then(|berkas| berkas.get("url"));
-    match url {
-        Some(Value::String(s)) if !s.is_empty() => Ok(s.clone()),
-        Some(v) if truthy(v) => Ok(v.to_string()),
-        _ => Err(HttpError {
+        .and_then(|berkas| berkas.get("url"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .ok_or_else(|| HttpError {
             message: "Upload ke Uguu gagal".to_string(),
-        }),
+        })
+}
+
+fn status_polling_ok(v: Option<&Value>) -> bool {
+    match v {
+        Some(Value::Bool(b)) => *b,
+        Some(Value::Number(n)) => n.as_u64().is_some_and(|n| n != 0),
+        _ => false,
     }
 }
 
-/// `Img2Img(prompt, imageBuffer, filename = "upload.png")` (`img2img.js:23-66`).
+fn result_ada(v: &Value) -> bool {
+    !v.is_null() && v.as_str() != Some("")
+}
+
+/// Proses img2img: unggah gambar, mulai job FGSI, lalu polling hasil.
 pub fn img2img(
     http: &dyn HttpGet,
     prompt: &str,
@@ -69,8 +76,9 @@ pub fn img2img(
         let mut out = Map::new();
         out.insert("status".to_string(), Value::Bool(false));
         let pesan = field(&start_data, "error")
-            .filter(|v| truthy(v))
-            .cloned()
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(Value::from)
             .unwrap_or_else(|| json!("Gagal memulai proses img2img"));
         out.insert("error".to_string(), pesan);
         return Ok(Value::Object(out));
@@ -80,14 +88,13 @@ pub fn img2img(
     for _ in 0..60 {
         let poll = http.get(&poll_url)?;
         let poll_data = poll.json().unwrap_or(Value::Null);
-        if !poll_data.get("status").map(truthy).unwrap_or(false) {
+        if !status_polling_ok(poll_data.get("status")) {
             return Ok(json!({"status": false, "error": "Polling gagal"}));
         }
         let status = field(&poll_data, "data.status").and_then(Value::as_str);
         if status == Some("Success") {
-            // `result` yang falsy tetap berarti timeout setelah loop, JS.
             result = field(&poll_data, "data.result")
-                .filter(|v| truthy(v))
+                .filter(|v| result_ada(v))
                 .cloned();
             break;
         }
@@ -109,13 +116,13 @@ pub fn img2img(
     }))
 }
 
-/// `await new Promise(r => setTimeout(r, 2000))`.
+/// Jeda antar polling.
 #[cfg(not(test))]
 fn jeda_polling() {
     std::thread::sleep(std::time::Duration::from_millis(2000));
 }
 
-/// Di test tidak menunggu — perilaku selain jeda tetap sama.
+/// Di test tidak menunggu.
 #[cfg(test)]
 fn jeda_polling() {}
 
@@ -324,7 +331,7 @@ mod tests {
         let hasil = img2img(&http, "p", b"x", None).unwrap();
         assert_eq!(hasil["error"], "Proses img2img gagal");
 
-        // `data.result` falsy (di sini null) → timeout, bukan sukses.
+        // `data.result` null → timeout, bukan sukses.
         let http = dasar(r#"{"status":true,"data":{"status":"Success","result":null}}"#);
         let hasil = img2img(&http, "p", b"x", None).unwrap();
         assert_eq!(hasil["error"], "Timeout menunggu hasil");

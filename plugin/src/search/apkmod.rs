@@ -1,25 +1,14 @@
 //! Cari APK MOD Premium lewat `api.neoxr.eu`.
 //!
-//! `Keterbatasan:` versi awal mengirim daftar lewat `sock.sendButton` dengan picker
-//! `single_select` plus thumbnail `getAssetBuffer("foto")`. `Reply::Interactive` hanya
-//! membawa teksnya, jadi tombol (judul, deskripsi, `id` untuk `apkmod-get`) dan thumbnail
-//! tidak ikut — persis teks.
-//!
-//! `Keterbatasan:` label tombol `${app.name.substring(0, 24)}` bisa melempar TypeError
-//! kalau `name` bukan string. Karena tombol tidak bisa dikirim, pemotongan 24 karakter itu
-//! tidak ikut, dan `name` yang hilang dirender `undefined` lewat [`interp`] — bukan error.
-//!
-//! `Keterbatasan:` `ctx.sessions` tidak punya padanan map session tingkat-atas yang dipakai
-//! tombol, jadi tidak ada state yang ditulis di sini.
+//! Daftar dikirim sebagai teks lewat `Reply::Interactive` tanpa tombol/thumbnail.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 use serde_json::Value;
 
-use crate::common::js_truthy;
+use crate::search::nilai_terisi;
 use crate::tools::phisingataubukan::encode_uri_component;
 
-/// `config.APIkey?.neoxr || ''` — lihat catatan `Keterbatasan:`
-/// `search/android1.rs`.
+/// Kunci API Neoxr; kosong sampai `Ctx` menyediakan konfigurasi.
 const NEOXR_APIKEY: &str = "";
 
 /// Endpoint pencarian.
@@ -46,11 +35,7 @@ pub(crate) fn not_found(text: &str) -> String {
     )
 }
 
-/// `${value}` di versi awal — `undefined` untuk field yang hilang, `null`
-/// `null`, string apa adanya, nilai lain sebagai JSON kompak.
-///
-/// Sama dengan `search/android1.rs`; dipindah ke `common.rs` kalau orkestrator
-/// setuju.
+/// Nilai JSON untuk ditampilkan; field hilang menjadi `-`.
 pub(crate) fn interp(v: Option<&Value>) -> String {
     match v {
         None => "-".to_string(),
@@ -61,7 +46,7 @@ pub(crate) fn interp(v: Option<&Value>) -> String {
 }
 
 /// Caption daftar aplikasi. Dipanggil dengan `apps`
-/// SUDAH di-`slice(0, 15)`, jadi tidak ada pemotongan kedua di sini.
+/// Sudah dibatasi maksimal 15 item, jadi tidak ada pemotongan kedua.
 pub(crate) fn format_list(apps: &[Value], text: &str) -> String {
     let mut caption = crate::common::i18n_tr_fill(
         "plugins.apkmod.k85b80b793f",
@@ -75,8 +60,7 @@ pub(crate) fn format_list(apps: &[Value], text: &str) -> String {
     caption
 }
 
-/// `data.data` yang lolos `!data?.data?.length` — array/string tak kosong,
-/// bentuk lain dianggap gagal (`.length` numeric di versi awal, bukan array).
+/// Respons dianggap berisi bila `data` berupa array atau string tidak kosong.
 pub(crate) fn has_items(data: Option<&Value>) -> bool {
     match data {
         Some(Value::Array(a)) => !a.is_empty(),
@@ -113,11 +97,10 @@ pub fn apkmod(ctx: Ctx) -> Reply {
     };
     let data = resp.json().unwrap_or(Value::Null);
 
-    if !js_truthy(data.get("status")) || !has_items(data.get("data")) {
+    if !nilai_terisi(data.get("status")) || !has_items(data.get("data")) {
         return Reply::text(not_found(text)).with_reaction("❌");
     }
-    // String non-kosong lolos guard lalu `apps.forEach` melempar TypeError
-    // di versi awal -> `catch` -> template error.
+    // String non-kosong lolos guard tetapi bukan daftar aplikasi → template error.
     let Some(apps) = data.get("data").and_then(Value::as_array) else {
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     };
@@ -223,7 +206,7 @@ mod tests {
     }"#;
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("apkmod").unwrap();
         assert_eq!(p.meta.name, "apkmod");
         assert_eq!(p.meta.alias, ["modapk2", "apkpremium"]);
@@ -377,8 +360,8 @@ mod tests {
             out.starts_with("📱 *Hasil pencarian dari 🚀 \u{0} ñ*\n\n"),
             "{out}"
         );
-        // versi awal: `app.name` pada string primitif = undefined; `null.name`
-        // melempar TypeError, di sini diturunkan jadi undefined supaya helper
+        // `app.name` pada string primitif atau `null` bukan field valid;
+        // gagal diakses, di sini diturunkan menjadi `None` supaya helper
         // tidak panik; `{name: 7}` -> string "7".
         assert!(out.contains("*1.* -\n"), "{out}");
         assert!(out.contains("*2.* -\n"), "{out}");

@@ -158,7 +158,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("setname").unwrap();
         assert_eq!(p.meta.name, "setname");
         assert_eq!(p.meta.alias, ["setnamebot", "setbotnama"]);
@@ -183,8 +183,8 @@ mod tests {
             "tepat 25 masih sah"
         );
         assert_eq!(run(&"a".repeat(MAX + 1)), out_of_range());
-        // `""` sudah ditangkap kartu usage lebih dulu — `length < 1` di versi awal
-        // tidak bisa terjadi karena `!newName` sudah keluar duluan.
+        // `""` sudah ditangkap kartu usage lebih dulu — `length < 1` di plugin ini
+        // tidak bisa terjadi karena nama kosong sudah ditolak lebih dulu.
         assert_eq!(run(&"a".repeat(0)), usage("."));
     }
 

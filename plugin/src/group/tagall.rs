@@ -5,14 +5,11 @@ use oktz_plugin_api::{Ctx, Reply, plugin};
 
 use crate::common::{mention_peserta, tag_peserta};
 
-/// `m.text || 'Tag All Members'` — string kosong itu falsy.
 pub(crate) const DEFAULT_TEXT: &str = "Tag All Members";
 
 pub(crate) const NO_MEMBER: &str = "❌ *ɢᴀɢᴀʟ*\n\n> Tidak ada member di grup ini.";
 pub(crate) const NO_OTHER: &str = "❌ *ɢᴀɢᴀʟ*\n\n> Tidak ada member lain yang bisa di-tag.";
 
-/// Peserta selain pengirim, urutan roster apa adanya — `participants.filter(
-/// p => getParticipantJid(p) !== m.sender)`.
 pub(crate) fn tag_targets<'a>(
     participants: &'a [Participant],
     sender: &str,
@@ -23,7 +20,6 @@ pub(crate) fn tag_targets<'a>(
         .collect()
 }
 
-/// `@<nomor>` per baris, dipisah newline — `map(p => '@' + jid.split('@')[0])`.
 pub(crate) fn member_list(targets: &[&Participant]) -> String {
     targets
         .iter()
@@ -136,7 +132,7 @@ mod tests {
     // - registrasi & meta ------------------------------------------------
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("tagall").unwrap();
         assert_eq!(p.meta.name, "tagall");
         assert_eq!(p.meta.alias, ["all", "everyone"]);
@@ -149,7 +145,6 @@ mod tests {
         assert!(p.meta.is_enabled);
         assert!(p.meta.is_group);
         assert!(!p.meta.is_private);
-        // `isAdmin: true` tapi `isBotAdmin: false` — bot TIDAK boleh auto-tag.
         assert!(p.meta.is_admin);
         assert!(!p.meta.is_bot_admin);
         assert!(!p.meta.is_owner && !p.meta.is_premium);
@@ -207,7 +202,6 @@ mod tests {
 
     #[test]
     fn admin_and_member_flags_do_not_change_who_gets_tagged() {
-        // versi awal tidak memfilter admin; yang penting bukan pengirim.
         let base = ctx(vec![
             p("628111@s.whatsapp.net", false, false),
             p("628222@s.whatsapp.net", false, false),
@@ -222,7 +216,6 @@ mod tests {
 
     #[test]
     fn is_bot_admin_false_still_tags_the_same_way() {
-        // `isBotAdmin: false` itu gate router, bukan gate plugin — handler
         // tidak pernah membacanya. Menandainya di sini memastikan port tidak
         // diam-diam menambah exemption.
         let mut c = ctx(vec![
@@ -238,7 +231,7 @@ mod tests {
     // - cabang teks -------------------------------------------------------
 
     #[test]
-    fn empty_text_falls_back_to_the_js_default() {
+    fn empty_text_falls_back_to_the_default() {
         let mut c = ctx(vec![
             p("628111@s.whatsapp.net", false, false),
             p("628222@s.whatsapp.net", false, false),
@@ -262,14 +255,14 @@ mod tests {
     }
 
     #[test]
-    fn device_suffix_is_kept_in_the_displayed_number_like_js_split() {
+    fn device_suffix_is_kept_in_the_displayed_number_like_expected_split() {
         let r = run(ctx(vec![
             p("628111@s.whatsapp.net", false, false),
             p("628999:12@s.whatsapp.net", false, false),
         ]));
         assert!(
             text_of(&r).ends_with("@628999:12"),
-            "`jid.split('@')[0]` di JS juga menyimpan `:device`"
+            "nomor JID juga menyimpan :device"
         );
         assert_eq!(mentions_of(&r), &["628999:12@s.whatsapp.net"]);
     }

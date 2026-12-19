@@ -1,25 +1,12 @@
-//! `src/scraper/gsmarena.js` — katalog HP GSMArena.
+//! Katalog HP GSMArena: pencarian, detail, daftar brand, dan daftar perangkat
+//! per brand. Permintaan berupa GET polos dan HTML diurai dengan parser ringan.
 //!
-//! JS membungkus paket npm `gsmarena-api`
-//! (`node_modules/gsmarena-api/src/services/{search,catalog,utils}.js`); di sini
-//! permintaan HTTP dan penguraian HTML-nya ditulis ulang karena cheerio tidak
-//! tersedia di crate ini. Empat fungsi yang diekspor JS dipetakan satu-satu.
-//!
-//! Yang ikut disalin dari paket itu:
-//! - `axios({ method: 'get', url })` tanpa header khusus → `HttpCall::get` polos.
-//! - `getBrands`/`getDevices` memakai `$(el).find('a').attr('href').replace('.php','')`;
-//!   `attr`/`html` yang `undefined`/`null` membuat JS melempar `TypeError`, dan itu
-//!   jadi `Err` dengan pesan V8 yang sama.
-//! - `.replace(' devices','')` hanya kemunculan PERTAMA; `.replace(/[0-9]/g,'')`
-//!   membuang semua angka; `parseInt(...)` yang `NaN` menjadi `null` di
-//!   `JSON.stringify`.
-//! - `getBrand` mengikuti halaman berikutnya selama ada
-//!   `a.prevnextbutton[title="Next page"]`.
-//!
-//! Beda yang diketahui: `while (getNextPage($))` di JS tidak punya batas halaman,
-//! jadi tautan "Next page" yang tidak pernah maju membuat JS berputar tanpa henti.
-//! Di sini halaman yang sudah diambil dilewati supaya scraper tidak mengunci
-//! worker.
+//! `search` dan `brand_devices` mengambil id perangkat dari atribut `href`
+//! anchor tanpa suffix `.php`. `brands` membuang kemunculan pertama
+//! `" devices"` dan semua angka dari nama, serta mengubah jumlah perangkat
+//! menjadi angka atau `null` bila tidak bisa diparse. `brand_devices` mengikuti
+//! tautan `a.prevnextbutton[title="Next page"]` dan berhenti bila halaman
+//! berikutnya sudah pernah diambil.
 #![allow(clippy::too_many_lines)]
 
 use std::sync::{LazyLock, Mutex};
@@ -27,14 +14,11 @@ use std::sync::{LazyLock, Mutex};
 use oktz_plugin_api::{HttpCall, HttpError, HttpGet};
 use serde_json::{Map, Value, json};
 
-use crate::common::parse_int_js;
-
-/// `utils.js:6` — prefix semua permintaan.
+/// Prefix semua permintaan.
 const BASE: &str = "https://www.gsmarena.com";
 
-/// `search(query)` (`gsmarena.js:3-5` → `search.js:4`).
+/// Cari perangkat berdasarkan query.
 pub fn search(http: &dyn HttpGet, query: &str) -> Result<Value, HttpError> {
-    // `searchValue` disisipkan apa adanya — JS tidak melakukan encode.
     let html = ambil(
         http,
         &format!("/results.php3?sQuickSearch=yes&sName={query}"),
@@ -53,13 +37,12 @@ pub fn search(http: &dyn HttpGet, query: &str) -> Result<Value, HttpError> {
         let id = id_dari_a(&html, &e)?;
         let src = img.as_ref().and_then(|i| atribut(&i.isi_tag, "src"));
         let title = img.as_ref().and_then(|i| atribut(&i.isi_tag, "title"));
-        // `.find('span').html()` menghasilkan `null` untuk pilihan kosong, jadi
-        // `.split` di JS melempar TypeError.
         let Some(span) = span_pertama(&html, &e) else {
-            return Err(tipe_error("split", true));
+            return Err(HttpError {
+                message: "hasil pencarian tanpa elemen span".to_string(),
+            });
         };
-        // `.html().split('<br>').join(' ')` — Unlike `getDevices` yang memakai
-        // `.text()`, `<br>` di sini diganti spasi, bukan dibuang.
+        // Pada hasil pencarian, <br> diganti spasi.
         let name = html_dalam(&html, &span)
             .split("<br>")
             .collect::<Vec<_>>()
@@ -74,11 +57,11 @@ pub fn search(http: &dyn HttpGet, query: &str) -> Result<Value, HttpError> {
     Ok(Value::Array(hasil))
 }
 
-/// `detail(deviceId)` (`gsmarena.js:7-9` → `catalog.js:65`).
+/// Ambil detail perangkat.
 pub fn detail(http: &dyn HttpGet, device_id: &str) -> Result<Value, HttpError> {
     let html = ambil(http, &format!("/{device_id}.php"))?;
 
-    // `quickSpec` (`catalog.js:78-86`) — urutan pushes ikut, termasuk yang kosong.
+    // Delapan baris quickSpec selalu ada, termasuk yang nilainya kosong.
     let quick: Vec<Value> = [
         (
             "Display size",
@@ -130,7 +113,6 @@ pub fn detail(http: &dyn HttpGet, device_id: &str) -> Result<Value, HttpError> {
     .map(|(name, value)| json!({ "name": name, "value": value }))
     .collect();
 
-    // `detailSpec` (`catalog.js:91-111`).
     let mut detail_spec: Vec<Value> = Vec::new();
     for tabel in semua_di(&html, &|nama, _| nama.eq_ignore_ascii_case("table")) {
         let category = teks_semua(
@@ -139,7 +121,7 @@ pub fn detail(http: &dyn HttpGet, device_id: &str) -> Result<Value, HttpError> {
                 nama.eq_ignore_ascii_case("th")
             }),
         );
-        // `if (category)` — tabel tanpa `th` tidak jadi kategori.
+        // Tabel tanpa `th` dilewati.
         if category.is_empty() {
             continue;
         }
@@ -147,8 +129,7 @@ pub fn detail(http: &dyn HttpGet, device_id: &str) -> Result<Value, HttpError> {
         for tr in semua_elemen(&html, tabel.isi_awal, tabel.isi_akhir, &|nama, _| {
             nama.eq_ignore_ascii_case("tr")
         }) {
-            // `$('td.ttl', ele)` dan `$('td.nfo', ele)` — cakupannya `tr` itu,
-            // dan `.text()` digabung dari semua `td` yang cocok di dalamnya.
+            // Gabungan teks td bertipe ttl dan nfo di dalam baris ini.
             spesifikasi.push(json!({
                 "name": teks_td(&html, tr.isi_awal, tr.isi_akhir, "ttl"),
                 "value": teks_td(&html, tr.isi_awal, tr.isi_akhir, "nfo"),
@@ -157,7 +138,7 @@ pub fn detail(http: &dyn HttpGet, device_id: &str) -> Result<Value, HttpError> {
         detail_spec.push(json!({ "category": category, "specifications": spesifikasi }));
     }
 
-    // `.specs-photo-main a img` — img di dalam `a`, bukan img langsung di div.
+    // Ambil gambar di dalam anchor pada blok foto.
     let foto = semua_di(&html, &|_, isi| punya_kelas(isi, "specs-photo-main"))
         .iter()
         .flat_map(|d| {
@@ -187,10 +168,10 @@ pub fn detail(http: &dyn HttpGet, device_id: &str) -> Result<Value, HttpError> {
     Ok(Value::Object(o))
 }
 
-/// `brands()` (`gsmarena.js:11-13` → `catalog.js:4`).
+/// Ambil daftar brand dari halaman makers.
 pub fn brands(http: &dyn HttpGet) -> Result<Value, HttpError> {
     let html = ambil(http, "/makers.php3")?;
-    // `$('table').find('td')` — td di dalam tabel mana pun yang cocok.
+    // Semua td di dalam tabel.
     let td = di_dalam(
         &html,
         &semua_elemen(&html, 0, html.len(), &|nama, _| {
@@ -205,37 +186,36 @@ pub fn brands(http: &dyn HttpGet) -> Result<Value, HttpError> {
             nama.eq_ignore_ascii_case("a")
         });
         let Some(href) = anchors.first().and_then(|a| atribut(&a.isi_tag, "href")) else {
-            return Err(tipe_error("replace", false));
+            return Err(HttpError {
+                message: "brand tanpa anchor href".to_string(),
+            });
         };
         let mut nama_brand: String = anchors
             .iter()
             .map(|a| teks_elemen(&html, a))
             .collect::<Vec<_>>()
             .concat();
-        // `.replace(' devices','')` kemunculan pertama, lalu semua angka.
         nama_brand = nama_brand.replacen(" devices", "", 1);
-        let jumlah = span_pertama(&html, &e).map(|s| {
+        let jumlah = span_pertama(&html, &e).and_then(|s| {
             let t = teks_elemen(&html, &s).replacen(" devices", "", 1);
-            parse_int_js(&Value::String(t))
+            parse_jumlah(&t)
         });
         hasil.push(json!({
             "id": href.replacen(".php", "", 1),
             "name": nama_brand.chars().filter(|c| !c.is_ascii_digit()).collect::<String>(),
-            // `parseInt` yang `NaN` diserialisasi `null` oleh `JSON.stringify`.
-            "devices": jumlah.flatten().map_or(Value::Null, angka_js),
+            "devices": jumlah.map_or(Value::Null, Value::from),
         }));
     }
     Ok(Value::Array(hasil))
 }
 
-/// `brandDevices(brandId)` (`gsmarena.js:15-17` → `catalog.js:46`).
+/// Ambil semua perangkat untuk satu brand, mengikuti halaman berikutnya.
 pub fn brand_devices(http: &dyn HttpGet, brand_id: &str) -> Result<Value, HttpError> {
     let mut halaman = brand_id.to_string();
     let mut sudah: Vec<String> = Vec::new();
     let mut hasil: Vec<Value> = Vec::new();
     loop {
-        // Tanpa ini `while (getNextPage($))` di JS tidak pernah berhenti kalau
-        // situs mengembalikan tautan halaman berikutnya yang sama terus-menerus.
+        // Cegah loop bila tautan halaman berikutnya menunjuk halaman yang sama.
         if sudah.contains(&halaman) {
             break;
         }
@@ -250,7 +230,7 @@ pub fn brand_devices(http: &dyn HttpGet, brand_id: &str) -> Result<Value, HttpEr
     Ok(Value::Array(hasil))
 }
 
-/// `getDevices($, $('.makers').find('li'))` (`catalog.js:31-44`).
+/// Parse daftar perangkat dari HTML halaman brand.
 fn perangkat(html: &str) -> Result<Vec<Value>, HttpError> {
     let li = di_dalam(
         html,
@@ -282,8 +262,7 @@ fn perangkat(html: &str) -> Result<Vec<Value>, HttpError> {
     Ok(hasil)
 }
 
-/// `getNextPage($)` (`catalog.js:23`) — `href` tanpa `.php`; `None` =
-/// `false` di JS.
+/// Ambil nama halaman berikutnya tanpa `.php`; `None` bila tidak ada.
 fn berikutnya(html: &str) -> Option<String> {
     let e = pertama_elemen(html, 0, html.len(), &|nama, isi| {
         nama.eq_ignore_ascii_case("a")
@@ -297,42 +276,39 @@ fn berikutnya(html: &str) -> Option<String> {
     Some(href.replacen(".php", "", 1))
 }
 
-/// `$(el).find('a').attr('href').replace('.php','')` — `attr` yang `undefined`
-/// melempar `TypeError` di JS.
+/// Ambil id perangkat dari anchor pertama tanpa suffix `.php`.
 fn id_dari_a(html: &str, e: &Elemen) -> Result<String, HttpError> {
     let href = pertama_elemen(html, e.isi_awal, e.isi_akhir, &|nama, _| {
         nama.eq_ignore_ascii_case("a")
     })
     .and_then(|a| atribut(&a.isi_tag, "href"))
-    .ok_or_else(|| tipe_error("replace", false))?;
+    .ok_or_else(|| HttpError {
+        message: "perangkat tanpa anchor href".to_string(),
+    })?;
     Ok(href.replacen(".php", "", 1))
 }
 
-/// Hasil `parseInt` sebagai JSON.
-///
-/// `parseInt` di JS selalu mengembalikan bilangan bulat, jadi `1234` harus
-/// ditulis `1234`, bukan `1234.0`. `serde_json` menyimpan `f64` sebagai float
-/// dan mencetaknya dengan titik desimal, jadi nilainya harus dicasting ke `i64`.
-fn angka_js(n: f64) -> Value {
-    if n.is_finite() && n.fract() == 0.0 && n.abs() < 9.007_199_254_740_992e15 {
-        Value::from(n as i64)
-    } else {
-        Value::from(n)
+/// Parse awalan angka dari teks jumlah perangkat.
+fn parse_jumlah(teks: &str) -> Option<i64> {
+    let s = teks.trim_start();
+    let akhir = s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len());
+    if akhir == 0 {
+        return None;
     }
+    s[..akhir].parse().ok()
 }
 
-/// `$(selector)` di seluruh dokumen.
+/// Semua elemen yang cocok di seluruh dokumen.
 fn semua_di(html: &str, cocok: &dyn Fn(&str, &str) -> bool) -> Vec<Elemen> {
     semua_elemen(html, 0, html.len(), cocok)
 }
 
-/// `$(selector).text()` di seluruh dokumen.
+/// Gabungan teks semua elemen yang cocok di seluruh dokumen.
 fn teks_selector(html: &str, cocok: &dyn Fn(&str, &str) -> bool) -> String {
     teks_semua(html, &semua_di(html, cocok))
 }
 
-/// Teks `$('td.ttl', ele)` / `$('td.nfo', ele)` — gabungan seluruh `td` yang
-/// cocok di dalam `tr`.
+/// Gabungan teks td dengan kelas tertentu di dalam rentang elemen.
 fn teks_td(html: &str, dari: usize, sampai: usize, kelas: &str) -> String {
     teks_semua(
         html,
@@ -342,29 +318,19 @@ fn teks_td(html: &str, dari: usize, sampai: usize, kelas: &str) -> String {
     )
 }
 
-/// `getDataFromUrl(url)` (`utils.js:3-10`) — axios GET polos.
+/// GET halaman pada path tertentu dan kembalikan teksnya.
 fn ambil(http: &dyn HttpGet, jalur: &str) -> Result<String, HttpError> {
     Ok(http.call(&HttpCall::get(format!("{BASE}{jalur}")))?.text())
 }
 
-/// `TypeError` V8 untuk membaca properti dari `undefined`/`null`.
-fn tipe_error(properti: &str, dari_null: bool) -> HttpError {
-    HttpError {
-        message: format!(
-            "Cannot read properties of {} (reading '{properti}')",
-            if dari_null { "null" } else { "undefined" }
-        ),
-    }
-}
-
-/// Kunci dengan `attr` yang `undefined` tidak ikut, seperti `JSON.stringify`.
+/// Sisipkan atribut hanya bila nilainya ada.
 fn sisipkan_atribut(o: &mut Map<String, Value>, kunci: &str, nilai: Option<String>) {
     if let Some(v) = nilai {
         o.insert(kunci.to_string(), json!(v));
     }
 }
 
-// ── bedah HTML kecil (pengganti cheerio) ────────────────────────────────────
+// ── bedah HTML kecil ─────────────────────────────────────────────────────────
 
 struct Elemen {
     /// Indeks setelah `>` pembuka.
@@ -436,7 +402,7 @@ fn buat_elemen(html: &str, awal: usize, isi_awal: usize, nama: &str, isi_tag: St
     }
 }
 
-/// Nilai atribut dari teks tag, entitas HTML didekode seperti cheerio.
+/// Nilai atribut dari teks tag; entitas HTML didekode.
 fn atribut(tag: &str, nama: &str) -> Option<String> {
     static CACHE: LazyLock<Mutex<std::collections::HashMap<String, regex::Regex>>> =
         LazyLock::new(|| Mutex::new(std::collections::HashMap::new()));
@@ -462,14 +428,12 @@ fn punya_kelas(tag: &str, kelas: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// `[data-spec=displaysize-hl]` — nilai atribut tanpa tanda kutip, persis
-/// seperti penulisan selector di `catalog.js`.
+/// Cocokkan nilai atribut tertentu tanpa operator selector.
 fn atribut_bernilai(tag: &str, nama: &str, nilai: &str) -> bool {
     atribut(tag, nama).as_deref() == Some(nilai)
 }
 
-/// Semua elemen di `[dari, sampai)` yang cocok, termasuk yang di dalam elemen
-/// lain — padanan `$(...)` untuk selector yang dipakai file ini.
+/// Semua elemen yang cocok di `[dari, sampai)`, termasuk yang bersarang.
 fn semua_elemen(
     html: &str,
     dari: usize,
@@ -503,7 +467,7 @@ fn pertama_elemen(
     semua_elemen(html, dari, sampai, cocok).into_iter().next()
 }
 
-/// Gabungan hasil pencarian di dalam tiap elemen induk — `$(induk).find(...)`.
+/// Gabungan hasil pencarian di dalam tiap elemen induk.
 fn di_dalam(html: &str, induk: &[Elemen], cocok: &dyn Fn(&str, &str) -> bool) -> Vec<Elemen> {
     induk
         .iter()
@@ -517,14 +481,14 @@ fn span_pertama(html: &str, e: &Elemen) -> Option<Elemen> {
     })
 }
 
-/// `$(el).html()` — HTML dalam elemen apa adanya.
+/// HTML di dalam elemen apa adanya.
 fn html_dalam(html: &str, e: &Elemen) -> String {
     html.get(e.isi_awal..e.isi_akhir)
         .unwrap_or_default()
         .to_string()
 }
 
-/// `$(...).text()` — buang tag, dekode entitas, gabungkan semua yang cocok.
+/// Buang tag, dekode entitas, lalu gabungkan semua teks yang cocok.
 fn teks_semua(html: &str, daftar: &[Elemen]) -> String {
     daftar.iter().map(|e| teks_elemen(html, e)).collect()
 }
@@ -643,7 +607,7 @@ mod tests {
         let arr = hasil.as_array().unwrap();
         assert_eq!(arr.len(), 2);
         assert_eq!(arr[0]["id"], "samsung_galaxy_s24-12345");
-        // `.html().split('<br>').join(' ')` — `<br>` jadi spasi, bukan dibuang.
+        // `<br>` menjadi spasi.
         assert_eq!(arr[0]["name"], "Samsung Galaxy S24 Ultra 2024");
         assert_eq!(arr[0]["img"], "//f/1.jpg");
         assert_eq!(arr[0]["description"], "Flagship 2024");
@@ -657,7 +621,7 @@ mod tests {
             p[0].url,
             "https://www.gsmarena.com/results.php3?sQuickSearch=yes&sName=galaxy s24"
         );
-        assert!(p[0].headers.is_empty(), "axios tanpa header khusus");
+        assert!(p[0].headers.is_empty(), "tanpa header khusus");
         assert!(p[0].body.is_none());
     }
 
@@ -668,23 +632,17 @@ mod tests {
     }
 
     #[test]
-    fn search_tanpa_anchor_melempar_type_error_js() {
+    fn search_tanpa_anchor_melempar_error() {
         let http = stub(&[r#"<div class="makers"><ul><li><span>x</span></li></ul></div>"#]);
         let err = search(&http, "x").unwrap_err();
-        assert_eq!(
-            err.message,
-            "Cannot read properties of undefined (reading 'replace')"
-        );
+        assert_eq!(err.message, "perangkat tanpa anchor href");
     }
 
     #[test]
-    fn search_tanpa_span_melempar_type_error_dari_null() {
+    fn search_tanpa_span_melempar_error() {
         let http = stub(&[r#"<div class="makers"><ul><li><a href="x.php">x</a></li></ul></div>"#]);
         let err = search(&http, "x").unwrap_err();
-        assert_eq!(
-            err.message,
-            "Cannot read properties of null (reading 'split')"
-        );
+        assert_eq!(err.message, "hasil pencarian tanpa elemen span");
     }
 
     #[test]
@@ -697,12 +655,11 @@ mod tests {
         let arr = hasil.as_array().unwrap();
         assert_eq!(arr.len(), 2);
         assert_eq!(arr[0]["id"], "samsung");
-        // `.replace(' devices','')` hanya kemunculan PERTAMA, dan
-        // `.replace(/[0-9]/g,'')` membuang semua angka.
+        // Kemunculan pertama " devices" dibuang dan semua angka dibuang dari nama.
         assert_eq!(arr[0]["name"], "Samsung");
         assert_eq!(arr[0]["devices"], 1234);
         assert_eq!(arr[1]["name"], "Xiaomi ");
-        // `parseInt("abc")` = NaN -> `null` di JSON.stringify.
+        // Jumlah yang tidak bisa diparse menjadi `null`.
         assert_eq!(arr[1]["devices"], Value::Null);
 
         let p = http.permintaan.lock().unwrap();
@@ -733,7 +690,7 @@ mod tests {
 
     #[test]
     fn brand_devices_berhenti_kalau_tautan_halaman_berputar() {
-        // Tanpa pengaman ini scraper akan looping tanpa akhir seperti JS.
+        // Tautan yang menunjuk halaman sama tidak diikuti lagi.
         let halaman = r#"<div class="makers"><ul></ul></div>
 <a class="prevnextbutton" title="Next page" href="samsung.php">Next</a>"#;
         let http = stub(&[halaman, halaman]);
@@ -778,7 +735,7 @@ mod tests {
         assert_eq!(quick[6]["value"], "4000 mAh");
         assert_eq!(quick[7]["value"], "Li-Ion");
 
-        // Tabel tanpa `th` tidak jadi kategori (`if (category)` di `catalog.js:105`).
+        // Tabel tanpa `th` dilewati.
         let spec = hasil["detailSpec"].as_array().unwrap();
         assert_eq!(spec.len(), 1);
         assert_eq!(spec[0]["category"], "Body");
@@ -800,7 +757,10 @@ mod tests {
     fn detail_tanpa_foto_tidak_menghasilkan_kunci_img() {
         let http = stub(&[r#"<div class="specs-phone-name-title">X</div>"#]);
         let hasil = detail(&http, "x").unwrap();
-        assert!(hasil.get("img").is_none(), "attr undefined tidak ikut JSON");
+        assert!(
+            hasil.get("img").is_none(),
+            "atribut tidak ada tidak ikut JSON"
+        );
         assert_eq!(hasil["quickSpec"].as_array().unwrap().len(), 8);
         assert_eq!(hasil["detailSpec"], json!([]));
     }

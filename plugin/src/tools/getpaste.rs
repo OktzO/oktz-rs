@@ -6,9 +6,9 @@ const BASE: &str = "https://pastebin.com/raw/";
 
 pub(crate) const USAGE_TMPL: &str = "📋 *ɢᴇᴛ ᴘᴀsᴛᴇʙɪɴ*\n\n> Masukkan link Pastebin yang valid\n\n> Contoh: `{prefix}getpaste https://pastebin.com/Gu8RZaqv`";
 
-/// Ekstrak ID paste dari link, padanan `_id` di versi awal:
+/// Ekstrak ID paste dari link, setara dengan `_id` di plugin ini:
 /// `/pastebin\.com\/(?:raw\/)?([a-zA-Z0-9]+)/` — kalau tidak cocok, pakai
-/// input apa adanya (versi awal melakukan hal yang sama).
+/// input apa adanya (plugin ini melakukan hal yang sama).
 pub(crate) fn paste_id(link: &str) -> String {
     let Some(start) = link.find("pastebin.com/") else {
         return link.to_string();

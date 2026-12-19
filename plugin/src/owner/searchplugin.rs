@@ -39,7 +39,6 @@ fn ya_tidak(v: bool) -> &'static str {
 }
 
 /// Kartu info plugin.
-// Parameter mengikuti field metadata plugin di versi awal; kartu tetap mirroring `plugin.info`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn kartu_info(
     nama: &str,
@@ -92,7 +91,6 @@ pub(crate) fn kartu_info(
     is_bot_admin = false
 )]
 pub fn searchplugin(ctx: Ctx) -> Reply {
-    // `m.text?.trim()`.
     let name = ctx.text.trim();
     if name.is_empty() {
         return Reply::text(bantuan(&ctx.prefix));
@@ -153,7 +151,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_dan_alias_sama_dengan_js() {
+    fn meta_dan_alias_sesuai() {
         let p = oktz_plugin_api::find("searchplugin").unwrap();
         assert_eq!(p.meta.name, "searchplugin");
         assert_eq!(p.meta.alias, ["splugin", "findplugin", "infoplugin"]);

@@ -1,15 +1,9 @@
 //! Fake developer (Python Theme).
 //!
-//! `Keterbatasan:` inti plugin versi awal adalah render pixel `@napi-rs/canvas` 1080x1080
-//! (background kode Python acak, gradien radial, avatar lingkaran dari gambar yang diunduh,
-//! teks melingkar, badge crown/leaf/blue tick). `Kanvas` (`oktz_plugin_api::kanvas`) tidak
-//! punya compositing gambar/gradien radial terhadap gambar/font ganda, dan `Gambar` tidak
-//! membuka akses piksel mentah — render 1:1 mustahil tanpa dependensi baru (`Cargo.toml` di
-//! luar jangkauan port ini). Yang diport: seluruh cabang sebelum render persis versi awal
-//! (help, sumber avatar, pp-kosong); langkah render jatuh ke cabang `catch` versi awal.
-//!
-//! `Keterbatasan:` reaksi `🕕` hilang — `Reply` hanya membawa satu reaksi; yang dipegang
-//! reaksi catch (`❌`).
+//! `oktz_plugin_api::kanvas` belum mendukung compositing gambar, gradien radial,
+//! dan akses piksel mentah yang dibutuhkan renderer penuh. Validasi input, sumber
+//! avatar, dan aset `pp-kosong` tetap berjalan; langkah render berakhir di pesan
+//! gagal + reaksi `❌`.
 
 use oktz_plugin_api::{Ctx, IncomingKind, Reply, plugin};
 
@@ -27,12 +21,10 @@ pub(crate) fn help(prefix: &str) -> String {
 /// Dipakai kalau buffer tetap kosong setelah fallback.
 pub(crate) const AVATAR_KOSONG: &str = "❌ Kirim/reply gambar untuk dijadikan avatar!";
 
-/// Pesan cabang `catch`.
+/// Pesan kegagalan.
 pub(crate) const GAGAL: &str = "❌ Terjadi kesalahan saat memproses gambar.";
 
-/// `getAssetBuffer("pp-kosong")` — baca
-/// `config.assets["pp-kosong"]` kalau bukan URL, lewat `ctx.berkas()`.
-/// Cache versi awal sengaja tidak ditiru (di Rust setiap panggilan membaca ulang).
+/// Baca aset `pp-kosong` dari `config.assets` bila berupa path lokal.
 pub(crate) fn aset_pp_kosong(ctx: &Ctx) -> Option<Vec<u8>> {
     let jalur = ctx.config().assets.get("pp-kosong")?;
     if jalur.starts_with("http") {
@@ -42,13 +34,9 @@ pub(crate) fn aset_pp_kosong(ctx: &Ctx) -> Option<Vec<u8>> {
     ctx.berkas().baca(rel).ok()
 }
 
-/// Sumber avatar: quoted image → trigger image →
-/// foto profil → aset pp-kosong.
-///
-/// `Err(())` untuk dua bentuk kegagalan yang di versi awal berbeda jalur:
-/// unduhan quoted/trigger yang gagal langsung `return m.reply(te(...))`
-/// , sedangkan kegagalan jalur foto profil jatuh
-/// pp-kosong dan `!buffer` bila asetnya tidak ada.
+/// Sumber avatar: gambar kutipan → gambar pemicu → foto profil → aset pp-kosong.
+/// Kegagalan unduhan gambar eksplisit dilaporkan; kegagalan foto profil jatuh ke
+/// aset cadangan.
 pub(crate) enum Avatar {
     Bytes(Vec<u8>),
     UnduhanGagal,
@@ -70,8 +58,7 @@ pub(crate) fn avatar(ctx: &Ctx) -> Avatar {
             Err(_) => Avatar::UnduhanGagal,
         };
     }
-    // Jalur foto profil: kegagalan `profilePictureUrl` maupun unduhan
-    // ditelan versi awal → pp-kosong.
+    // Kegagalan foto profil atau unduhannya jatuh ke aset pp-kosong.
     if let Ok(Some(url)) = ctx.sock().foto_profil(&ctx.sender, "image")
         && let Ok(res) = ctx.http.get(&url)
     {
@@ -100,7 +87,6 @@ pub(crate) fn avatar(ctx: &Ctx) -> Avatar {
     is_bot_admin = false
 )]
 pub fn fakedev7(ctx: Ctx) -> Reply {
-    // `const name = m.text?.trim()`.
     let nama = ctx.text.trim();
     if nama.is_empty() {
         return Reply::text(help(&ctx.prefix));
@@ -109,15 +95,14 @@ pub fn fakedev7(ctx: Ctx) -> Reply {
     let buffer = match avatar(&ctx) {
         Avatar::Bytes(b) => b,
         Avatar::UnduhanGagal => {
-            // `catch (e) { return m.reply(te(m.prefix, m.command, m.pushName)) }`
-            // Sebelum `m.react("🕕")`, jadi tanpa reaksi.
+            // Pengunduhan gagal dibalas template error tanpa reaksi.
             return Reply::text(crate::common::error_template(&ctx));
         }
         Avatar::TidakAda => return Reply::text(AVATAR_KOSONG),
     };
     let _ = buffer;
 
-    // Render canvas tidak tersedia — cabang catch versi awal.
+    // Renderer canvas belum tersedia.
     Reply::text(GAGAL).with_reaction("❌")
 }
 
@@ -294,7 +279,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_sesuai_config_js() {
+    fn metadata_sesuai_kontrak() {
         let p = oktz_plugin_api::find("fakedev7").unwrap();
         assert_eq!(p.meta.name, "fakedev7");
         assert!(p.meta.alias.is_empty());
@@ -355,7 +340,7 @@ mod tests {
 
     #[test]
     fn tanpa_gambar_dan_tanpa_pp_aset_membalas_pesan_avatar() {
-        // SockMati default + BerkasPalsu default → pp gagal → pp-kosong tidak ada.
+        // Tanpa foto profil dan aset pp-kosong, helper mengembalikan pesan avatar kosong.
         let r = run(ctx_of("Misaki"));
         assert_eq!(teks(&r), AVATAR_KOSONG);
         assert_eq!(reaksi(&r), None);
@@ -379,11 +364,10 @@ mod tests {
     #[test]
     fn aset_pp_kosong_dibaca_dari_config_assets() {
         let mut ctx = ctx_of("Misaki");
-        // Runtime::default() di test tidak punya kunci aset → getAssetBuffer
-        // versi awal dengan config tanpa kunci juga mengembalikan null.
+        // Tanpa kunci aset, helper mengembalikan None.
         assert_eq!(aset_pp_kosong(&ctx), None);
 
-        // Kunci yang menunjuk URL diabaikan getAssetBuffer versi awal (`!startsWith("http")`).
+        // Nilai yang menunjuk URL diabaikan.
         let mut rt = ctx.config().clone();
         rt.assets
             .0

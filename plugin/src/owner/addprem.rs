@@ -5,17 +5,15 @@ use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use oktz_wa::bot::status_expired;
 use serde_json::Value;
 
-/// Energi default yang dipakai versi awal saat mempromosikan user ke premium
-/// (`config.energi?.premium || 999999`).
+/// Energi default yang dipakai plugin ini saat mempromosikan user ke premium
 const PREMIUM_ENERGI_DEFAULT: i64 = 999999;
 
 /// Durasi bawaan saat tidak ada argumen waktu: 30 hari.
 const DURASI_DEFAULT_MS: i64 = 30 * 24 * 60 * 60 * 1000;
 const DURASI_DEFAULT_LABEL: &str = "30 hari";
 
-/// `formatDate(ts)` — `id-ID`, hari numerik, bulan panjang,
-/// tahun numerik. Padanan [`crate::common::date_long`].
-#[allow(dead_code)] // padanan JS `formatDate`; dipakai dari test saja
+/// Format tanggal panjang Indonesia dari epoch milidetik.
+#[allow(dead_code)] // dipakai dari test saja
 pub(crate) fn format_tanggal(ms: i64) -> String {
     crate::common::date_long(ms)
 }
@@ -82,7 +80,6 @@ pub(crate) fn is_arg_waktu(s: &str) -> bool {
         || unit == "detik"
 }
 
-/// `parseInt(match[1])` + pemilihan unit.
 pub(crate) fn parse_durasi(args: &[String]) -> Durasi {
     let time_arg = args.iter().find(|a| is_arg_waktu(a));
     let Some(teks) = time_arg else {
@@ -102,7 +99,7 @@ pub(crate) fn parse_durasi(args: &[String]) -> Durasi {
     }
     let angka: i64 = lowercase[..digit_len].parse().unwrap_or(0);
     let unit = &lowercase[digit_len..];
-    // versi awal Number = double, tak pernah overflow; i64 iya. saturating = perilaku
+    // plugin ini Number = double, tak pernah overflow; i64 iya. saturating = perilaku
     // "durasi hampir permanen" tetap, tanpa panic.
     let (ms, label) = if unit == "d" || unit == "detik" {
         (
@@ -259,7 +256,6 @@ fn tambah_premium(ctx: &Ctx, target_number: &str) -> Reply {
         "addedAt": now,
     }));
 
-    // `user.energi === -1` tidak ditimpa.
     let energi_sekarang = user_entry(ctx, target_number)
         .and_then(|u| u.get("energi").and_then(Value::as_i64))
         == Some(-1);
@@ -390,7 +386,7 @@ mod tests {
     }
 
     #[test]
-    fn terdaftar_dengan_meta_js() {
+    fn terdaftar_dengan_meta_yang_diharapkan() {
         let p = oktz_plugin_api::find("addprem").unwrap();
         assert_eq!(p.meta.name, "addprem");
         assert_eq!(

@@ -49,7 +49,6 @@ pub fn ngojek(ctx: Ctx) -> Reply {
     // `distance` hanya muncul di pesan antara yang tidak bisa dikirim di sini.
     let (kind, _distance, min, max) = ORDERS[crate::common::random_index(ORDERS.len())];
     let earning = roll_incl(min, max);
-    // `Math.random() > 0.7` — 30% dapat tip.
     let tips = if math_random() > 0.7 {
         roll_incl(1000, 5999)
     } else {
@@ -124,7 +123,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("ngojek").unwrap();
         assert_eq!(p.meta.name, "ngojek");
         assert_eq!(p.meta.alias, ["ojek", "gojek", "ojol"]);

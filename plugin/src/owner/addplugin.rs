@@ -2,10 +2,9 @@
 
 use oktz_plugin_api::{Ctx, QuotedKind, Reply, plugin};
 
-/// Batas panjang kode versi awal.
+/// Batas panjang kode plugin ini.
 const MIN_KODE: usize = 50;
 
-/// `m.pushName` selalu string di versi awal: `"Unknown"` kalau
 /// kosong. `Ctx::push_name` boleh kosong, jadi fallback-nya dipasang di sini.
 pub(crate) fn push_name(ctx: &Ctx) -> &str {
     if ctx.push_name.is_empty() {
@@ -43,7 +42,7 @@ pub(crate) fn ambil_label(code: &str, label: &str) -> Option<String> {
     None
 }
 
-/// `fileName.toLowerCase().replace(/[^a-z0-9\-_]/g, "")`.
+/// Nama file huruf kecil berisi `a-z`, `0-9`, `-`, dan `_` saja.
 pub(crate) fn bersihkan_nama(nama: &str) -> String {
     nama.to_lowercase()
         .chars()
@@ -117,7 +116,6 @@ pub(crate) fn sukses(file: &str, folder: &str, ukuran: usize) -> String {
     )
 }
 
-/// Isi balasan: `quoted.text || quoted.body`, atau isi berkas media
 /// di-reply.
 fn kode_dari_ctx(ctx: &Ctx) -> String {
     if let Some(q) = ctx.quoted() {
@@ -131,7 +129,6 @@ fn kode_dari_ctx(ctx: &Ctx) -> String {
     String::new()
 }
 
-/// `quoted.isDocument || quoted.type === "documentMessage" || quoted.isMedia`.
 fn quoted_adalah_media(ctx: &Ctx) -> bool {
     ctx.quoted()
         .is_some_and(|q| matches!(q.kind, QuotedKind::Document) || q.kind.is_media())
@@ -162,7 +159,6 @@ pub fn addplugin(ctx: Ctx) -> Reply {
 
     let kode = kode_dari_ctx(&ctx);
     if quoted_adalah_media(&ctx) && kode.trim().is_empty() {
-        // Berkas media gagal diunduh — versi awal menangkap error dan membalas
         // pesan unduhan gagal.
         if ctx.download_quoted_media().is_err() {
             return Reply::text(ctx.tr_fill("plugins.addplugin.kc6537f7ecf", &[("p0", nama)]));
@@ -206,7 +202,7 @@ pub fn addplugin(ctx: Ctx) -> Reply {
         return Reply::text(nama_file_tidak_valid(nama));
     }
 
-    // Path sama dengan versi awal.
+    // Path sama dengan plugin ini.
     let folder_path = format!("plugins/{folder_name}");
     let file_path = format!("{folder_path}/{file_name}.js");
 
@@ -264,7 +260,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_dan_alias_sama_dengan_js() {
+    fn meta_dan_alias_sesuai() {
         let p = oktz_plugin_api::find("addplugin").unwrap();
         assert_eq!(p.meta.name, "addplugin");
         assert_eq!(p.meta.alias, ["addpl", "tambahplugin"]);
@@ -325,7 +321,7 @@ mod tests {
     }
 
     #[test]
-    fn label_ekstraksi_sama_dengan_regex_js() {
+    fn label_ekstraksi_sama_dengan_regex() {
         assert_eq!(
             ambil_label("name: 'demo', category: 'owner'", "name:").as_deref(),
             Some("demo")
@@ -347,7 +343,7 @@ mod tests {
     }
 
     #[test]
-    fn nama_file_dibersihkan_seperti_js() {
+    fn nama_file_dibersihkan_sesuai_format() {
         assert_eq!(bersihkan_nama("Demo File.js"), "demofilejs");
         assert_eq!(bersihkan_nama("keep-me_ok"), "keep-me_ok");
         assert_eq!(bersihkan_nama("!!!"), "");
@@ -361,7 +357,7 @@ mod tests {
     }
 
     #[test]
-    fn pesan_sesuai_dengan_pola_js() {
+    fn pesan_sesuai_dengan_pola() {
         let t = sukses("demo", "owner", 1234);
         assert!(t.starts_with("Proses selesai! Plugin berhasil ditambahkan ke dalam sistem.\n\n"));
         assert!(t.contains("- File: demo.js\n"));

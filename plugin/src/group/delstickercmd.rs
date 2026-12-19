@@ -1,16 +1,11 @@
 //! Hapus satu entri sticker-command.
 //!
-//! `Keterbatasan:` dua hal TIDAK diimplementasikan. Pertama, `getQuotedStickerHash(m)`
-//! membaca `fileSha256`/`mediaKey` dari `quoted.message.stickerMessage`, dan
 //! `QuotedMessage` tidak punya keduanya — jadi cabang "reply sticker" selalu jatuh ke pesan
 //! "Gagal menghapus!". Kedua, menyimpan ke `database/stickerCommands.json`; satu-satunya
-//! operasi tulis yang tersedia di `Mutation` adalah `SetSetting`, jadi pemetaannya disimpan
-//! di `setting("stickerCommands")` dengan bentuk yang sama (hash → `{command, addedBy,
 //! addedAt}`). Plugin yang menambah entri (`addcmdsticker`) harus menulis ke key yang sama.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
-/// `database/stickerCommands.json` → `setting("stickerCommands")`.
 const STORE: &str = "stickerCommands";
 
 const EMPTY: &str = "🖼️ *sᴛɪᴄᴋᴇʀ ᴄᴏᴍᴍᴀɴᴅs*\n\n\
@@ -51,14 +46,12 @@ const FAILED: &str = "❌ Gagal menghapus!\n\n\
      > Reply sticker yang ingin dihapus, atau\n\
      > Ketik nama command: `.delstickercmd menu`";
 
-/// `commandName.toLowerCase().replace(/^\./, '')` — satu titik di depan saja.
 fn clean_cmd(raw: &str) -> String {
     let lower = raw.to_lowercase();
     lower.strip_prefix('.').unwrap_or(&lower).to_string()
 }
 
 /// Nama command yang terdaftar, sesuai urutan key di store (persis urutan
-/// iterasi `Object.entries` di versi awal).
 fn registered(ctx: &Ctx) -> Vec<String> {
     ctx.setting_entries(STORE)
         .map(|(_, v)| {
@@ -102,7 +95,6 @@ pub fn delstickercmd(ctx: Ctx) -> Reply {
         });
     }
 
-    // Cabang quoted tidak bisa diimplementasikan (lihat `Keterbatasan:` modul) — hanya
     // jalur nama yang bisa menghapus apa pun.
     if let Some(raw) = &command_name {
         let clean = clean_cmd(raw);
@@ -168,7 +160,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("delstickercmd").unwrap();
         assert_eq!(p.meta.name, "delstickercmd");
         assert_eq!(
@@ -232,8 +224,6 @@ mod tests {
     fn a_known_command_is_deleted_from_the_store() {
         let r = run(&["menu"], full());
         assert_eq!(body(&r), deleted_msg("menu"));
-        // `SetSetting` menulis peta hash→entri itu sendiri sebagai nilai
-        // setting, jadi tidak ada lapisan `stickerCommands` kedua.
         let after = store_after(&r);
         assert_eq!(
             after.as_object().unwrap().len(),

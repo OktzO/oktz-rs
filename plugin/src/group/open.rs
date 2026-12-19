@@ -8,12 +8,10 @@ const SUDAH_TERBUKA: &str = "⚠️ *ᴠᴀʟɪᴅᴀsɪ ɢᴀɢᴀʟ*\n\n\
      > Grup sudah dalam keadaan `terbuka`.\n\
      > Semua member sudah bisa mengirim pesan.";
 
-/// Cabang `catch`.
 fn gagal(pesan: &str) -> String {
     crate::common::i18n_tr_fill("plugins.open.k070ea215b3", &[("p0", &format!("{}", pesan))])
 }
 
-/// `m.groupMetadata.announce`.
 fn sudah_terbuka(ctx: &Ctx) -> Option<bool> {
     let meta = ctx.sock().metadata_grup(&ctx.chat).ok()?;
     Some(
@@ -48,10 +46,6 @@ pub fn open(ctx: Ctx) -> Reply {
         Some(true) => {}
     }
 
-    // `sock.groupSettingUpdate(m.chat, 'not_announcement')`.
-    // Lihat catatan modul: operasi ini belum ada di `Sock`.
-
-    // `const senderNum = m.sender.split('@')[0]`.
     Reply::text_mention(
         ctx.tr_fill("plugins.open.k7d71d7bfe4", &[("p0", ctx.sender_number())]),
         ctx.sender.clone(),
@@ -187,7 +181,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("open").unwrap();
         assert_eq!(p.meta.name, "open");
         assert_eq!(p.meta.alias, ["buka", "opengroup", "bukagrup"]);
@@ -216,7 +210,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js_saat_grup_sudah_terbuka() {
+    fn output_sesuai_perilaku_saat_grup_sudah_terbuka() {
         let sock = Arc::new(StubSock {
             announce: Some(false),
             ..Default::default()
@@ -231,7 +225,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js_saat_grup_masih_tertutup() {
+    fn output_sesuai_perilaku_saat_grup_masih_tertutup() {
         let sock = Arc::new(StubSock {
             announce: Some(true),
             ..Default::default()
@@ -245,7 +239,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js_saat_metadata_gagal() {
+    fn output_sesuai_perilaku_saat_metadata_gagal() {
         let sock = Arc::new(StubSock {
             gagal: true,
             ..Default::default()

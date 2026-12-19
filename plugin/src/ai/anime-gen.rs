@@ -1,21 +1,11 @@
 //! Generate gambar anime AI lewat `api.neoxr.eu`.
-//!
-//! `Keterbatasan:` dua hal tidak ditulis di sini:
-//! 1. Header `User-Agent` per-request — `HttpGet` tidak punya
-//! setter header. `UreqHttp` sudah mengirim UA sendiri.
-//! 2. Cabang `catch`. `f()` menelan semua
-//! error dan mengembalikan `null`, jadi `data` selalu `null` saat gagal
-//! plugin masuk cabang "ɢᴀɢᴀʟ" di `:47`, bukan `catch`. Menulis `catch`
-//! berarti menambah jalur yang tidak pernah tercapai di versi awal.
 
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 use serde_json::Value;
 
-use crate::common::js_truthy;
+use crate::ai::bernilai;
 use crate::tools::phisingataubukan::encode_uri_component;
 
-/// `config.APIkey.neoxr` dibaca dari `ctx.config()`; nilai kosong
-/// produksi sama dengan `process.env.APIKEY_NEOXR || ""`.
 fn url(prompt: &str, api_key: &str) -> String {
     format!(
         "https://api.neoxr.eu/api/ai-anime?q={}&apikey={api_key}",
@@ -52,31 +42,29 @@ fn help(prefix: &str) -> String {
     is_bot_admin = false
 )]
 pub fn anime_gen(ctx: Ctx) -> Reply {
-    // memakai `m.text` apa adanya, bukan `.trim()`.
     let prompt = ctx.text.clone();
     if prompt.is_empty() {
         return Reply::text(help(&ctx.prefix));
     }
 
     let url = url(&prompt, &ctx.config().api_keys.neoxr);
-    // `f()` mengembalikan `null` untuk status >= 400 maupun error jaringan,
-    // jadi `ctx.http.get(..).ok().and_then(|r| r.json())` meniru keduanya.
     let fail =
         || Reply::text(ctx.tr("plugins.anime-gen.kf443a8c668").to_string()).with_reaction("❌");
     let Some(data) = ctx.http.get(&url).ok().and_then(|r| r.json()) else {
         return fail();
     };
 
-    // `!data?.status || !data?.data?.url`.
-    if !js_truthy(data.get("status")) || !js_truthy(data.pointer("/data/url")) {
+    let Some(image) = data
+        .pointer("/data/url")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+    else {
+        return fail();
+    };
+    if !bernilai(data.get("status")) {
         return fail();
     }
 
-    // `sock.sendMedia(m.chat, result.url, null, m, { type: 'image' })`.
-    let image = data
-        .pointer("/data/url")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
     Reply::image(MediaSource::url(image), "").with_reaction("✅")
 }
 
@@ -161,7 +149,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("anime-gen").unwrap();
         assert_eq!(p.meta.name, "anime-gen");
         assert_eq!(p.meta.alias, ["animegen", "aianimegen", "genai-anime"]);
@@ -257,7 +245,6 @@ mod tests {
 
     #[test]
     fn a_transport_failure_also_lands_on_the_gagal_branch() {
-        // `f()` menelan error dan mengembalikan `null` — bukan masuk `catch`.
         let r = run(Stub::offline(), "girl");
         assert_eq!(
             body(&r),
@@ -266,7 +253,7 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_url_string_counts_as_missing_like_javascript() {
+    fn an_empty_url_is_treated_as_missing() {
         let r = run(Stub::ok(r#"{"status":true,"data":{"url":""}}"#), "girl");
         assert!(body(&r).contains("Gagal generate gambar"), "{}", body(&r));
     }

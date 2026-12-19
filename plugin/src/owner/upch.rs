@@ -11,26 +11,25 @@ pub(crate) fn bantuan(prefix: &str) -> String {
 }
 
 ///
-#[allow(dead_code)] // teks sukses JS; kirim ke saluran belum ada di `Ctx`
+#[allow(dead_code)] // kirim ke saluran belum ada di `Ctx`
 pub(crate) const TEKS_BERHASIL: &str = "✅ Teks berhasil dikirim ke saluran";
 
 ///
-#[allow(dead_code)] // teks sukses JS; kirim ke saluran belum ada di `Ctx`
+#[allow(dead_code)] // kirim ke saluran belum ada di `Ctx`
 pub(crate) const GAMBAR_BERHASIL: &str = "✅ Gambar berhasil dikirim ke saluran";
 
 ///
-#[allow(dead_code)] // teks sukses JS; kirim ke saluran belum ada di `Ctx`
+#[allow(dead_code)] // kirim ke saluran belum ada di `Ctx`
 pub(crate) const VIDEO_BERHASIL: &str = "✅ Video berhasil dikirim ke saluran";
 
 ///
-#[allow(dead_code)] // teks sukses JS; kirim ke saluran belum ada di `Ctx`
+#[allow(dead_code)] // kirim ke saluran belum ada di `Ctx`
 pub(crate) const AUDIO_BERHASIL: &str = "✅ Audio berhasil dikirim ke saluran";
 
 ///
-#[allow(dead_code)] // teks sukses JS; kirim ke saluran belum ada di `Ctx`
+#[allow(dead_code)] // kirim ke saluran belum ada di `Ctx`
 pub(crate) const TIPE_TIDAK_DIDUKUNG: &str = "❌ Tipe media tidak didukung";
 
-/// `m.text?.replace(/^\.upch\s+/i, '')`.
 pub(crate) fn buang_perintah(teks: &str) -> String {
     let lower = teks.to_lowercase();
     if lower.starts_with(".upch") {
@@ -65,7 +64,6 @@ pub fn upch(ctx: Ctx) -> Reply {
         teks.split_whitespace().map(str::to_string).collect()
     };
 
-    // `args[0]?.includes("@newsletter") ? args.shift(): config.saluran.id`
     //
     let ch_id = if args.first().is_some_and(|a| a.contains("@newsletter")) {
         args.remove(0)
@@ -89,9 +87,7 @@ pub fn upch(ctx: Ctx) -> Reply {
         return Reply::text(bantuan(&ctx.prefix));
     }
 
-    // `await m.react("🕕")` lalu pengiriman ke saluran.
     if !is_media && !caption.is_empty() {
-        // `sock.sendMessage(chId, { text: caption })` tidak ada padanannya.
         return Reply::sequence(vec![
             Reply::None.with_reaction("🕕"),
             Reply::None.with_reaction("☢"),
@@ -153,7 +149,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_dan_alias_sama_dengan_js() {
+    fn meta_dan_alias_sesuai() {
         let p = oktz_plugin_api::find("upch").unwrap();
         assert_eq!(p.meta.name, "upch");
         assert_eq!(p.meta.alias, ["uploadch", "uploadsaluran", "uch"]);

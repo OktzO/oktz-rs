@@ -1,11 +1,8 @@
 //! Putar video YouTube via WebSocket player.
 //!
-//! `Keterbatasan:` streaming WebSocket `wss://stream.kanara.my.id/?url=…` tidak bisa
-//! dicapai dari API plugin (tidak ada klien WebSocket) — player HTML memakai URL direct
-//! 360p (`getYoutubeDirectUrl`, sama seperti `search/playvid.rs`) sebagai `<video src>`,
-//! dan URL WS ditampilkan sebagai teks di dalam player untuk pemutar eksternal. Upgrade
-//! path: tambah klien WebSocket di `oktz-plugin-api`, atau varian HTML RichAi di sana bila
-//! klien butuh `wsUrl` terstruktur.
+//! Klien WebSocket belum tersedia, sehingga player HTML memakai URL direct 360p
+//! (`getYoutubeDirectUrl`, sama seperti `search/playvid.rs`) sebagai `<video src>` dan
+//! menampilkan URL WS sebagai teks untuk pemutar eksternal.
 
 use oktz_plugin_api::{AiSubMessage, Ctx, Reply, RichAi, plugin};
 use serde_json::json;
@@ -44,9 +41,9 @@ pub(crate) fn format_durasi(detik: u64) -> String {
     format!("{}:{:02}", detik / 60, detik % 60)
 }
 
-/// `escapeHtmlJs` — escape untuk string di
-/// template HTML: `\`, `"`, backtick, `${`, dan `<`.
-pub(crate) fn escape_js(value: &str) -> String {
+/// Escape string untuk disisipkan ke template skrip HTML: `\`, `"`, backtick,
+/// `${`, dan `<`.
+pub(crate) fn escape_script(value: &str) -> String {
     value
         .replace('\\', "\\\\")
         .replace('"', "\\\"")
@@ -55,12 +52,10 @@ pub(crate) fn escape_js(value: &str) -> String {
         .replace('<', "\\x3C")
 }
 
-/// `buildPlayerHtml` versi ringkas: title, channel,
-/// durasi, poster base64, `<video controls src=direct>` + ganti kualitas
-/// 360p/720p (`hd_url` kosong = tanpa tombol), dan `wsUrl` sebagai teks
-/// fallback (streaming WS tidak tercapai — lihat `Keterbatasan:` di header
-/// modul). Pause/seek/mute pakai kontrol native `<video controls>` (versi awal
-/// custom bar tidak disalin ulang).
+/// Template player ringkas: title, channel, durasi, poster base64,
+/// `<video controls src=direct>` + ganti kualitas 360p/720p (`hd_url` kosong = tanpa
+/// tombol), dan `ws_url` sebagai teks fallback. Pause/seek/mute memakai kontrol native
+/// `<video controls>`.
 pub(crate) fn build_player_html(
     title: &str,
     channel: &str,
@@ -70,12 +65,12 @@ pub(crate) fn build_player_html(
     poster: &str,
     hd_url: &str,
 ) -> String {
-    let t = escape_js(title);
-    let c = escape_js(channel);
-    let d = escape_js(durasi);
-    let v = escape_js(direct_url);
-    let w = escape_js(ws_url);
-    let hd = escape_js(hd_url);
+    let t = escape_script(title);
+    let c = escape_script(channel);
+    let d = escape_script(durasi);
+    let v = escape_script(direct_url);
+    let w = escape_script(ws_url);
+    let hd = escape_script(hd_url);
     let tombol = if hd_url.is_empty() {
         String::new()
     } else {
@@ -148,7 +143,7 @@ pub fn ytplay(ctx: Ctx) -> Reply {
     };
 
     let Some(video) = videos.first().cloned() else {
-        // `throw new Error("Video tidak ditemukan.")`.
+        // Video tidak ditemukan.
         return Reply::text(gagal("Video tidak ditemukan.")).with_reaction("☢");
     };
 
@@ -164,7 +159,7 @@ pub fn ytplay(ctx: Ctx) -> Reply {
         }
     };
     let Some(direct_url) = direct.get("url").and_then(|v| v.as_str()) else {
-        // `throw new Error("Gagal mendapatkan direct link video.")`.
+        // Direct link video gagal didapatkan.
         return Reply::text(gagal("Gagal mendapatkan direct link video.")).with_reaction("☢");
     };
 
@@ -362,7 +357,7 @@ mod tests {
         }
     }
 
-    /// Hasil `yt-search` satu video (jalur URL YouTube).
+    /// Hasil pencarian satu video (jalur URL YouTube).
     const HASIL_VIDEO: &str = r#"{"contents":{"tabs":[{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[
       {"itemSectionRenderer":{"contents":[
         {"videoRenderer":{
@@ -407,7 +402,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("ytplay").unwrap();
         assert_eq!(p.meta.name, "ytplay");
         assert_eq!(p.meta.alias, ["ytp", "playvideo"]);
@@ -423,7 +418,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js() {
+    fn output_sesuai_kontrak() {
         // Judul kosong.
         assert_eq!(
             tanpa_judul("."),

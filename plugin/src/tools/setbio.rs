@@ -31,7 +31,6 @@ fn gagal(e: &str) -> String {
     crate::common::i18n_tr_fill("plugins.setbio.k71de000eea", &[("p0", &format!("{}", e))])
 }
 
-/// `newBio?.toLowerCase() === 'clear' ? '': (newBio || '')`.
 fn bio_to_set(new_bio: &str) -> &str {
     if new_bio.eq_ignore_ascii_case("clear") {
         ""
@@ -179,7 +178,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("setbio").unwrap();
         assert_eq!(p.meta.name, "setbio");
         assert_eq!(p.meta.alias, ["setbiobot", "setstatus", "setabout"]);
@@ -198,7 +197,7 @@ mod tests {
     }
 
     #[test]
-    fn valid_bio_is_set_and_confirmed_with_the_js_text() {
+    fn valid_bio_is_set_and_confirmed_with_the_text() {
         assert_eq!(run("halo dunia"), sukses_ubah("halo dunia"));
     }
 
@@ -215,7 +214,7 @@ mod tests {
     }
 
     #[test]
-    fn the_limit_counts_utf16_units_like_the_js_string_length() {
+    fn the_limit_counts_utf16_units_like_the_string_length() {
         // U+1F642 = 2 unit UTF-16: 69 emoji = 138 (sah), 70 = 140 (tolak).
         assert_eq!(
             run(&"\u{1F642}".repeat(69)),

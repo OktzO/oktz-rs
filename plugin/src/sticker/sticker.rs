@@ -346,7 +346,7 @@ mod tests {
     }
 
     #[test]
-    fn plugin_registers_sticker_with_js_aliases_and_cooldown() {
+    fn plugin_registers_sticker_with_aliases_and_cooldown() {
         let p = oktz_plugin_api::find("sticker").unwrap();
         assert_eq!(p.meta.name, "sticker");
         assert_eq!(p.meta.alias, ["s", "stiker", "stickergif"]);
@@ -361,7 +361,7 @@ mod tests {
     }
 
     #[test]
-    fn option_parser_matches_js_first_two_named_tokens() {
+    fn option_parser_takes_first_two_named_tokens() {
         let (opsi, packname, author) =
             oktz_plugin_api::opsi_s("--resize 256x256 Pack Author ketiga");
         assert_eq!(opsi, vec![OpsiS::Resize(256, 256)]);
@@ -370,7 +370,7 @@ mod tests {
     }
 
     #[test]
-    fn image_sticker_metadata_and_context_match_js() {
+    fn image_sticker_metadata_and_context() {
         let r = sticker(ctx_media(IncomingKind::Image, png(), Vec::new()));
         let Reply::Sequence(list) = r else {
             panic!("harus sequence: {r:?}")
@@ -379,7 +379,7 @@ mod tests {
             panic!("harus sticker: {list:?}")
         };
         assert!(media.is_some());
-        // Tanpa contextInfo, sticker tetap tampil.
+        // Sticker tetap tampil tanpa metadata forwarded.
         assert!(!opsi.forwarded);
         assert_eq!(opsi.packname.as_deref(), Some("Foto-AI"));
     }
@@ -417,7 +417,7 @@ mod tests {
     }
 
     #[test]
-    fn over_ten_second_video_is_rejected_with_js_text() {
+    fn over_ten_second_video_is_rejected_with_expected_text() {
         let _guard = STICKER_TEST_LOCK.lock().unwrap();
         let path = ffmpeg_palsu("10.5");
         unsafe { std::env::set_var("OTKZ_FFMPEG_PATH", &path) };
@@ -450,7 +450,7 @@ mod tests {
     }
 
     #[test]
-    fn no_media_shows_js_usage_card() {
+    fn no_media_shows_usage_card() {
         let ctx = Ctx {
             prefix: ".".into(),
             command: "s".into(),
@@ -481,7 +481,7 @@ mod tests {
     }
 
     #[test]
-    fn config_defaults_follow_js_truthy_chain() {
+    fn metadata_uses_config_fallback_chain() {
         let mut cfg = Runtime::default();
         cfg.sticker.packname.clear();
         cfg.sticker.author.clear();
@@ -498,8 +498,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js() {
-        // Kartu pakai, literal versi awal baris-per-baris.
+    fn output_sesuai_kontrak() {
         assert_eq!(
             pakai("."),
             "🖼️ *sᴛɪᴄᴋᴇʀ ᴍᴀᴋᴇʀ*\n\n\
@@ -518,9 +517,7 @@ Kirim/reply gambar atau video dengan caption:\n\
 *ᴀʟʙᴜᴍ:*\n\
 > Reply pesan foto/video yang banyak → semua jadi sticker dalam 1 pesan"
         );
-        // Gagal download, literal versi awal.
         assert_eq!(gagal_kirim(), "❌ Gagal mendownload media!");
-        // Video kepanjangan, `toFixed(1)` versi awal.
         assert_eq!(
             terlalu_panjang(10.5),
             "❌ Video terlalu panjang!\n\n> Durasi: 10.5 detik\n> Maksimal: 10 detik"

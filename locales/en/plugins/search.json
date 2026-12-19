@@ -189,7 +189,7 @@
   "plugins.playch.k6570c8460b": "📌 *Title:* {p0}\n\n",
   "plugins.playch.kc16a52da28": "🎵 *NOW PLAYING (CHANNEL)*\n\n",
   "plugins.playch.kcc46c4d2e5": "❌ Video not found",
-  "plugins.playch.k7fd8214921": "❌ The channel is not set. Use `--idch <id>` or set it in config.js",
+  "plugins.playch.k7fd8214921": "❌ The channel is not set. Use `--idch <id>` or set it in config",
   "plugins.playch.k83ec816986": "🎵 *PLAY CHANNEL*\n\n`{p0}playch <judul lagu>`\n`{p1}playch --idch <id_saluran> <judul lagu>`",
   "plugins.playsoundcloud.kdde3823c86": "🎉 *SUCCESSFULLY DOWNLOAD SONG!* 🎉\n\n{p0}\n\n_Audio MP3 is being sent, wait for it, sis!_ 🎶",
   "plugins.playsoundcloud.k99c0afcc7f": "🎵 *Title :* {p0}\n👤 *Uploader :* {p1}\n⏱️ *Duration :* {p2}\n👁️ *Views :* {p3}\n❤️ *Likes :* {p4}\n📦 *Size :* {p5}",

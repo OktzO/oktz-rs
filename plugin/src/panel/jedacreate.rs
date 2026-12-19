@@ -9,11 +9,8 @@ pub(crate) const LAST_USED_KEY: &str = "panelCreateLastUsed";
 /// `DEFAULT_JEDA = 5 * 60 * 1000`.
 pub(crate) const DEFAULT_JEDA: i64 = 5 * 60 * 1000;
 
-/// `parseTime(input)` — regex `^(\d+)(s|m|h)?$` dengan flag `i`.
 ///
 /// `""` dan `"0"` → 0 (jeda mati, sebelum regex dijalankan). Tidak cocok regex
-/// → `None` (format salah). Angka yang melimpah `i64` tetap dianggap valid —
-/// versi awal tidak punya batas integer — jadi hasilnya disaturasi, bukan ditolak.
 pub(crate) fn parse_time(input: &str) -> Option<i64> {
     let t = input.trim();
     if t.is_empty() || t == "0" {
@@ -24,7 +21,6 @@ pub(crate) fn parse_time(input: &str) -> Option<i64> {
         return None;
     }
     // Unit TIDAK boleh di-`trim`: regex `^(\d+)(s|m|h)?$` menolak spasi
-    // tengah, jadi `"5 m"` format salah — bukan `5m`.
     let unit = &t[digits.len()..];
     let factor = match unit.to_ascii_lowercase().as_str() {
         "" | "s" => 1_000,
@@ -36,7 +32,6 @@ pub(crate) fn parse_time(input: &str) -> Option<i64> {
     Some(value.saturating_mul(factor))
 }
 
-/// `formatTime(ms)` — bentuknya sendiri: jam tidak
 /// menyertakan detik.
 pub(crate) fn format_time(ms: i64) -> String {
     if ms <= 0 {
@@ -116,8 +111,6 @@ pub(crate) fn saved(ms: i64) -> String {
 pub fn jedacreate(ctx: Ctx) -> Reply {
     let input = ctx.text.trim().to_string();
 
-    // `db.setting('panelCreateJeda') ?? DEFAULT_JEDA` — `??` hanya usherkan
-    // `null`/`undefined`, jadi `0` (jeda dimatikan) tetap `0`.
     let current = match ctx.setting(JEDA_KEY) {
         Some(Value::Number(n)) => n.as_i64().unwrap_or(0),
         _ => DEFAULT_JEDA,
@@ -169,7 +162,6 @@ mod tests {
         r.without_mutations().text_body().expect("harus ada teks")
     }
 
-    /// Varian dimiliki: untuk `owned(run(..))` di dalam assert.
     fn owned(r: Reply) -> String {
         r.text_body().map(str::to_string).unwrap_or_default()
     }
@@ -185,7 +177,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("jedacreate").unwrap();
         assert_eq!(p.meta.name, "jedacreate");
         assert_eq!(p.meta.alias, ["setjeda", "paneljeda", "jedapanel"]);
@@ -235,7 +227,6 @@ mod tests {
 
     #[test]
     fn a_zero_setting_is_not_replaced_by_the_default() {
-        // `??` hanya usherkan null/undefined — `0` berarti "jeda dimatikan".
         let t = owned(run("", serde_json::json!({ JEDA_KEY: 0 })));
         assert!(t.contains("Jeda saat ini: *Tanpa jeda*"), "{t}");
     }
@@ -280,7 +271,6 @@ mod tests {
 
     #[test]
     fn an_empty_whitespace_input_is_the_info_branch_not_an_error() {
-        // `!input` menang sebelum `parseTime`, jadi `" "` tidak jadi format salah.
         let r = run("   ", Value::Null);
         assert!(text_of(&r).starts_with("⏱️ *ᴊᴇᴅᴀ ᴘᴀɴᴇʟ ᴄʀᴇᴀᴛᴇ*"));
         assert!(r.mutations().is_empty());
@@ -297,8 +287,6 @@ mod tests {
 
     #[test]
     fn an_overlong_number_is_accepted_and_saturated() {
-        // versi awal `parseInt` tidak punya batas integer, jadi angka sepanjang ini
-        // tetap FORMAT VALID — hanya nilainya yang tidak muat i64.
         let r = run("99999999999999999999", Value::Null);
         assert!(!text_of(&r).starts_with("❌"), "{}", text_of(&r));
         assert_eq!(
@@ -309,7 +297,7 @@ mod tests {
     }
 
     #[test]
-    fn the_helper_contract_matches_the_js_regex() {
+    fn the_helper_contract_matches_the_regex() {
         assert_eq!(parse_time(""), Some(0));
         assert_eq!(parse_time("0"), Some(0));
         assert_eq!(parse_time("7"), Some(7_000));

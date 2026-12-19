@@ -2,14 +2,14 @@
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
-use crate::common::{first_keyword, js_truthy};
+use crate::common::first_keyword;
+use crate::owner::bernilai;
 
-/// `db.setting("energi") !== undefined ? db.setting("energi"): true` —
 /// default-nya `true`, bukan `false`. Bedanya penting: energi yang belum pernah
 /// di-set berarti bot masih memotong energi, persis default pipeline.
 pub(crate) fn current_enabled(ctx: &Ctx) -> bool {
     match ctx.setting("energi") {
-        Some(v) => js_truthy(Some(v)),
+        Some(v) => bernilai(Some(v)),
         None => true,
     }
 }
@@ -71,7 +71,6 @@ pub(crate) fn applied(is_enabled: bool) -> String {
 )]
 pub fn sistemenergi(ctx: Ctx) -> Reply {
     let current = current_enabled(&ctx);
-    // `!mode || (mode !== 'on' && mode !== 'off')` — satu cabang
     // ketiadaan argumen DAN untuk nilai yang bukan on/off.
     let is_enabled = match first_keyword(&ctx).as_deref() {
         Some("on") => true,
@@ -124,7 +123,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("sistemenergi").unwrap();
         assert_eq!(p.meta.name, "sistemenergi");
         assert_eq!(p.meta.alias, ["sistemlimit", "energimode", "limitmode"]);
@@ -150,7 +149,6 @@ mod tests {
 
     #[test]
     fn the_default_when_the_setting_is_absent_is_enabled_not_disabled() {
-        // `db.setting("energi") !== undefined ?...: true` — sudah tidak
         // pernah di-set berarti AKTIF. Default `false` di sini akan
         // mengarang "unlimited" untuk instalasi yang tidak pernah menyetel.
         assert!(current_enabled(&Ctx::default()));
@@ -181,7 +179,6 @@ mod tests {
 
     #[test]
     fn an_unrecognised_mode_shows_status_instead_of_writing() {
-        // `m.args[0]?.toLowerCase()` sudah ada di versi awal, jadi huruf besar TIDAK
         // termasuk di sini — `ON` sah. Yang tidak sah adalah kata lain.
         for bad in ["aktif", "1", "yes", "enable", "onn"] {
             let r = run(serde_json::json!({}), bad);
@@ -241,8 +238,7 @@ mod tests {
     }
 
     #[test]
-    fn both_reactions_are_emitted_in_the_js_order() {
-        // `m.react('🕕')` lalu `m.react('✅')` — `with_reaction` dirangkai
+    fn both_reactions_are_emitted_in_the_order() {
         // dua kali, jadi `Reaction` terluar adalah yang kedua.
         match run(serde_json::json!({}), "on").without_mutations() {
             Reply::Reaction { emoji, .. } => assert_eq!(emoji, "✅"),

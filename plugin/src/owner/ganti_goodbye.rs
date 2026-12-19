@@ -1,6 +1,5 @@
 //! Ganti gambar goodbye.jpg (thumbnail goodbye).
 //!
-//! `Keterbatasan:` `m.download()` / `m.quoted.download()` dan `updateAssetUrl('goodbye',
 //! buffer...)` tidak ada di `Ctx` API, jadi unduh + upload tidak dapat dijalankan. Yang
 //! dipindah: deteksi gambar (trigger atau quoted) dan teks balasan.
 
@@ -71,7 +70,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("ganti-goodbye.jpg").unwrap();
         assert_eq!(p.meta.name, "ganti-goodbye.jpg");
         assert_eq!(p.meta.alias, ["gantigoodbye", "setfotogoodbye"]);

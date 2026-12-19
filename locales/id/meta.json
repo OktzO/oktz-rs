@@ -1864,7 +1864,7 @@
   "meta.sc.description": "Link script bot wa terbaru",
   "meta.sc.example": ".sc",
   "meta.sc.usage": ".sc",
-  "meta.schedule.description": "Bikin reminder atau jadwal bebas dengan text custom (DIBLOKIR: scheduler.js belum tersedia di Rust)",
+  "meta.schedule.description": "Bikin reminder atau jadwal bebas dengan text custom (scheduler belum tersedia)",
   "meta.schedule.example": ".schedule preset sekolah 06:30",
   "meta.schedule.usage": ".schedule <add/edit/list/kategori/preset/detail/del/status> [options]",
   "meta.searchplugin.description": "Cari dan tampilkan info plugin",

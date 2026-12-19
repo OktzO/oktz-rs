@@ -42,9 +42,6 @@ impl Stats {
     }
 }
 
-/// `user.inventory[itemKey]--` — sisa nol tetap TERSIMPAN di objek, bukan
-/// dihapus. versi awal hanya mengurangi angka; guard `count <= 0` di atasnya
-/// membuat nilai negatif tidak pernah terjadi.
 fn consume(inv: &mut Map<String, Value>, key: &str) {
     let left = inv.get(key).and_then(Value::as_i64).unwrap_or(0) - 1;
     inv.insert(key.to_string(), serde_json::json!(left));
@@ -158,7 +155,6 @@ pub fn use_item(ctx: Ctx) -> Reply {
         }
         "mysterybox" => {
             consume(&mut inv, &item_key);
-            // rewards[3] — `potion` dan `diamond` punya qty, dua lainnya nominal.
             match crate::common::random_index(4) {
                 0 => {
                     let amount = roll_excl(1000, 50000);
@@ -250,7 +246,6 @@ pub fn use_item(ctx: Ctx) -> Reply {
         "common" | "uncommon" | "mythic" | "legendary" => {
             consume(&mut inv, &item_key);
             let legendary = item_key == "legendary";
-            // `Math.floor(Math.random() * (legendary ? 100000: 10000)) + 1000`
             let money = roll_excl(1000, if legendary { 101_000 } else { 11_000 });
             let exp = roll_excl(100, if legendary { 5100 } else { 600 });
             koin_gain = money;
@@ -345,7 +340,6 @@ mod tests {
     }
 
     /// Bar stat kosong di semua resource — supaya guard "sudah penuh" tidak
-    /// memblokir. Semua nilai default tetap dibaca lewat `||`.
     fn weak(item: &str, n: i64) -> Value {
         serde_json::json!({
             "inventory": { (item): n },
@@ -354,7 +348,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("use").unwrap();
         assert_eq!(p.meta.name, "use");
         assert_eq!(p.meta.alias, ["pake", "makan"]);
@@ -428,8 +422,6 @@ mod tests {
 
     #[test]
     fn healing_caps_at_max_health_and_leaves_the_last_stack_at_zero() {
-        // `health` tidak ada -> `|| 100` = 100, sama dengan `maxHealth` 100, jadi
-        // clamp kicked in dan potion tetap dimakan.
         let r = run(&["potion"], weak("potion", 1));
         let d = written(&r);
         assert_eq!(
@@ -610,7 +602,6 @@ mod tests {
 
     #[test]
     fn exp_from_a_crate_does_not_rebuild_the_rpg_stats() {
-        // `db.updateExp` tidak punya `checkAndNotifyLevelUp`, jadi tidak ada
         // `rpg.level` / `rpg.maxHealth` yang ditulis ulang walau level naik.
         let mut crossed = false;
         for _ in 0..400 {
@@ -648,7 +639,6 @@ mod tests {
 
     #[test]
     fn stats_are_written_back_even_when_the_item_does_not_touch_them() {
-        // `user.rpg.* =... || default` dijalankan sebelum switch, jadi baris
         // `rpg` selalu berisi enam field setelah pemakaian item apa pun.
         let r = run(&["leather"], bag("leather", 1));
         let rpg = written(&r)["rpg"].as_object().unwrap().clone();

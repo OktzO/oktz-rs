@@ -1,20 +1,12 @@
-//! `src/scraper/likee.js` — unduh video Likee lewat `likeedownloader.com`.
+//! Unduh video Likee lewat `likeedownloader.com`.
 //!
-//! Yang ikut disalin dari JS:
-//! - Validasi URL `/likee\.video|likee\.com|likee\.video/` — tanpa jangkar, jadi
-//!   cukup substring itu ada di mana saja; kegagalan melempar
-//!   `new Error('Invalid url')`.
-//! - Body `new URLSearchParams({ id: url, locale: 'en' })` di-encode sebagai
-//!   form-urlencoded: spasi jadi `+`, bukan `%20`. Ini beda dari
-//!   `encode_uri_component` dan tidak boleh tertukar.
-//! - Empat regex diambil dari `res.data.template` dengan `.match()`; yang tidak
-//!   cocok berarti `null`, dan kuncinya tetap ada di objek hasil.
-//! - `catch` melempar ulang (`throw new Error(e.message)`), jadi fungsi ini
-//!   mengembalikan `Err`, bukan objek error.
-//!
-//! Beda yang diketahui: `timeout: 15000` dan `maxRedirects: 3` milik
-//! `httpAxios` (`src/lib/http.js`) tidak ditiru; `UreqHttp` memakai timeout
-//! global 20 detik dan mengikuti redirect sendiri.
+//! - URL harus mengandung `likee.video` atau `likee.com`; selain itu
+//!   `Err("Invalid url")` tanpa permintaan jaringan.
+//! - Body POST form-urlencoded (`id=<url>&locale=en`): spasi menjadi `+`.
+//! - Empat field hasil (`thumbnail`, `with_watermark`, `without_watermark`,
+//!   `stats`) diambil dengan regex; yang tidak cocok bernilai `null`.
+//! - `template` yang hilang/kosong/non-string menghasilkan `Err("Fetch failed")`.
+//! - Kegagalan transport diteruskan dengan pesan aslinya.
 
 use std::sync::OnceLock;
 
@@ -22,18 +14,8 @@ use oktz_plugin_api::{HttpCall, HttpError, HttpGet};
 use regex::Regex;
 use serde_json::{Value, json};
 
-use crate::common::truthy;
-
-/// `likee(url)` (`likee.js:2-41`).
+/// Unduh video Likee.
 pub fn likee(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
-    match alur(http, url) {
-        Ok(v) => Ok(v),
-        // `throw new Error(e.message)` — pesan asli diteruskan tanpa dibungkus.
-        Err(e) => Err(HttpError { message: e.message }),
-    }
-}
-
-fn alur(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     if !host_likee().is_match(url) {
         return Err(HttpError {
             message: "Invalid url".to_string(),
@@ -53,21 +35,13 @@ fn alur(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     )?;
     let data = res.json().unwrap_or(Value::Null);
 
-    // `res.data && res.data.template ? res.data.template : null`.
-    let html = match data.get("template").filter(|v| truthy(v)) {
-        None => {
-            return Err(HttpError {
-                message: "Fetch failed".to_string(),
-            });
-        }
-        Some(Value::String(s)) => s.as_str(),
-        // `html.match(re)` pada nilai truthy non-string melempar TypeError.
-        Some(_) => {
-            return Err(HttpError {
-                message: "html.match is not a function".to_string(),
-            });
-        }
-    };
+    let html = data
+        .get("template")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| HttpError {
+            message: "Fetch failed".to_string(),
+        })?;
 
     Ok(json!({
         "thumbnail": ambil_tangkapan(html, pola_thumbnail()),
@@ -77,22 +51,19 @@ fn alur(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     }))
 }
 
-/// `/likee\.video|likee\.com|likee\.video/` (`likee.js:4`).
+/// Cocokkan substring host Likee.
 fn host_likee() -> &'static Regex {
     static P: OnceLock<Regex> = OnceLock::new();
-    P.get_or_init(|| Regex::new(r"likee\.video|likee\.com|likee\.video").expect("pola host likee"))
+    P.get_or_init(|| Regex::new(r"likee\.(?:video|com)").expect("pola host likee"))
 }
 
-/// `/<img[^>]+src="([^"]+)"/` (`likee.js:30`).
 fn pola_thumbnail() -> &'static Regex {
     static P: OnceLock<Regex> = OnceLock::new();
     P.get_or_init(|| Regex::new(r#"<img[^>]+src="([^"]+)""#).expect("pola thumbnail"))
 }
 
-/// `/with_watermark[^>]+href="([^"]+)"/` (`likee.js:31`).
-///
-/// Pola ini tanpa jangkar kata, jadi di JS ia juga cocok di dalam teks
-/// `without_watermark`. Pola di sini tetap dipakai apa adanya, sama seperti JS.
+/// Pola tanpa batas kata, sehingga dapat cocok juga di dalam teks
+/// `without_watermark`; perilaku ini dipertahankan untuk kompatibilitas data.
 fn pola_with_watermark() -> &'static Regex {
     static P: OnceLock<Regex> = OnceLock::new();
     P.get_or_init(|| {
@@ -100,7 +71,6 @@ fn pola_with_watermark() -> &'static Regex {
     })
 }
 
-/// `/without_watermark[^>]+href="([^"]+)"/` (`likee.js:32`).
 fn pola_without_watermark() -> &'static Regex {
     static P: OnceLock<Regex> = OnceLock::new();
     P.get_or_init(|| {
@@ -108,13 +78,12 @@ fn pola_without_watermark() -> &'static Regex {
     })
 }
 
-/// `/(\d{1,2}\.\d{1,2}K[^<]+)/` (`likee.js:33`).
 fn pola_stats() -> &'static Regex {
     static P: OnceLock<Regex> = OnceLock::new();
     P.get_or_init(|| Regex::new(r"(\d{1,2}\.\d{1,2}K[^<]+)").expect("pola stats"))
 }
 
-/// `pick(re)` (`likee.js:24-27`) — kelompok tangkapan pertama, atau `null`.
+/// Kelompok tangkapan pertama, atau `null`.
 fn ambil_tangkapan(html: &str, re: &Regex) -> Value {
     match re.captures(html).and_then(|c| c.get(1)) {
         Some(m) => json!(m.as_str()),
@@ -122,10 +91,8 @@ fn ambil_tangkapan(html: &str, re: &Regex) -> Value {
     }
 }
 
-/// Serialisasi `URLSearchParams` (`application/x-www-form-urlencoded`).
-///
-/// BEDA dari `encode_uri_component`: spasi jadi `+`, dan `!'()~` ikut di-encode;
-/// yang dibiarkan hanya `*-._` dan alnum.
+/// Serialisasi `application/x-www-form-urlencoded`: alfanumerik dan `*-._`
+/// dibiarkan, spasi menjadi `+`, sisanya persen huruf besar.
 fn encode_form(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
@@ -312,15 +279,14 @@ mod tests {
     }
 
     #[test]
-    fn template_non_string_melempar_type_error_js() {
-        // `html.match` tidak ada di angka -> TypeError yang diteruskan ulang.
+    fn template_non_string_memberi_fetch_failed() {
         let http = Stub::baru(r#"{"template":123}"#);
         let err = likee(&http, "https://likee.video/x").unwrap_err();
-        assert_eq!(err.message, "html.match is not a function");
+        assert_eq!(err.message, "Fetch failed");
     }
 
     #[test]
-    fn encode_form_sama_dengan_urlsearchparams() {
+    fn encode_form_mengikuti_aturan_form_urlencoded() {
         // `*-._` dibiarkan apa adanya; `!'()~` di-encode; spasi jadi `+`.
         assert_eq!(encode_form("a b!'()*~-_."), "a+b%21%27%28%29*%7E-_.");
         assert_eq!(

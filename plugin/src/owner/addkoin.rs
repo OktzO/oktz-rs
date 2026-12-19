@@ -2,7 +2,7 @@
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
-use crate::common::{jid_number, parse_int};
+use crate::common::jid_number;
 
 const MAX_KOIN: i64 = 9_000_000_000_000;
 
@@ -27,12 +27,11 @@ fn format_koin(num: i64) -> String {
     crate::tools::kalkulatormbg::thousands_id(n)
 }
 
-/// `args.find(a => !isNaN(a) && !a.startsWith('@'))`.
 fn numeric_arg(ctx: &Ctx) -> Option<i64> {
     ctx.args
         .iter()
-        .find(|a| !a.starts_with('@') && a.parse::<f64>().is_ok())
-        .and_then(|a| parse_int(a))
+        .filter(|a| !a.starts_with('@'))
+        .find_map(|a| a.trim().parse::<i64>().ok())
 }
 
 fn help(prefix: &str) -> String {
@@ -84,7 +83,6 @@ pub fn addkoin(ctx: Ctx) -> Reply {
         _ if amount > 0 => ctx.sender.clone(),
         _ => return Reply::text(help(&ctx.prefix)),
     };
-    // `!targetJid || amount <= 0` — OR, jadi mention tanpa jumlah juga kena
     // cabang help, bukan lolos ke sender.
     if amount <= 0 {
         return Reply::text(help(&ctx.prefix));
@@ -155,7 +153,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("addkoin").unwrap();
         assert_eq!(p.meta.name, "addkoin");
         assert_eq!(

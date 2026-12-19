@@ -8,7 +8,6 @@ use crate::common::{date_dmy, jid_number, non_empty_map_entries};
 const EMPTY_TARGET: &str = "✅ Tidak ada member dengan warning di grup ini.";
 const NONE: &str = "tidak memiliki warning.";
 
-/// `groupData.maxWarnings || 3` — `0` falsy jadi kembali ke 3.
 pub(crate) fn max_warnings(ctx: &Ctx) -> i64 {
     match ctx.group_field("maxWarnings").and_then(Value::as_i64) {
         Some(0) | None => 3,
@@ -19,15 +18,11 @@ pub(crate) fn max_warnings(ctx: &Ctx) -> i64 {
 /// `{ reason, time }` untuk satu entri warning, dengan tanggal Jakarta.
 pub(crate) fn warning_line(v: &Value, i: usize) -> String {
     let reason = v.get("reason").and_then(Value::as_str).unwrap_or("-");
-    // `timeHelper.fromTimestamp(w.time, 'DD/MM/YYYY')` — `undefined` jadi
-    // `new Date(undefined)` = Invalid Date, `formatPattern` apa adanya, tapi
-    // tidak pernah jadi crash di versi awal. Di sini timestamp rusak ditampilkan
     // sebagai epoch supaya barisnya tetap utuh.
     let ts = v.get("time").and_then(Value::as_i64).unwrap_or(0);
     format!("*{}.* {reason}\n   └ _{}_\n", i + 1, date_dmy(ts))
 }
 
-/// `warnings[jid] || []` — array apa adanya kalau ada dan memang array.
 pub(crate) fn warnings_of<'a>(ctx: &'a Ctx, jid: &str) -> &'a [Value] {
     ctx.group_field("warnings")
         .and_then(|w| w.get(jid))
@@ -51,7 +46,6 @@ pub(crate) fn warnings_of<'a>(ctx: &'a Ctx, jid: &str) -> &'a [Value] {
 pub fn listwarn(ctx: Ctx) -> Reply {
     let max = max_warnings(&ctx);
 
-    // `Keterbatasan:` versi awal memilih `m.quoted` sebelum `m.mentionedJid[0]`;
     // `Ctx` tidak membawa pesan yang di-reply, jadi reply-mode tidak
     // terjangkau. Tambahkan `quoted_sender: Option<String>` ke `Ctx` kalau
     // router menyediakannya.
@@ -134,7 +128,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("listwarn").unwrap();
         assert_eq!(p.meta.name, "listwarn");
         assert_eq!(p.meta.alias, ["warnings", "cekwarn", "warnlist"]);
@@ -203,7 +197,7 @@ mod tests {
         );
         assert!(
             text_of(&r).contains("*1/3* warning"),
-            "0 falsy -> default 3"
+            "nilai 0 tidak valid -> default 3"
         );
     }
 
@@ -269,8 +263,6 @@ mod tests {
         assert!(text_of(&r).starts_with("⚠️ *ᴡᴀʀɴɪɴɢ @628333*"));
         assert!(!text_of(&r).contains("628222"));
     }
-
-    // - format tanggal ----------------------------------------------------
 
     #[test]
     fn warning_dates_render_dd_mm_yyyy_in_jakarta() {

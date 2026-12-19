@@ -17,27 +17,9 @@ fn kartu_pakai(prefix: &str) -> String {
     )
 }
 
-/// `isNaN(x)` versi awal — setara `Number(x)` yang NaN.
-///
-/// Bukan `parse::<f64>()` polos: Rust menerima `"nan"` dan `"inf"` yang
-/// versi awal justru NaN, dan Rust menolak `"0x10"` yang di versi awal bernilai 16.
-fn is_nan_js(s: &str) -> bool {
-    let t = s.trim();
-    // Number("") === 0, bukan NaN.
-    if t.is_empty() {
-        return false;
-    }
-    // Number("NaN")/Number("inf") === NaN; Rust malah menerimanya.
-    if t.eq_ignore_ascii_case("nan") || t.eq_ignore_ascii_case("inf") {
-        return true;
-    }
-    if let Some(h) = t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
-        return h.is_empty() || !h.chars().all(|c| c.is_ascii_hexdigit());
-    }
-    match t.parse::<f64>() {
-        Ok(v) => v.is_nan(),
-        Err(_) => true,
-    }
+/// Angka valid: bilangan real hingga yang bisa di-parse dari seluruh token.
+fn angka_valid(s: &str) -> bool {
+    s.trim().parse::<f64>().is_ok_and(|v| v.is_finite())
 }
 
 /// Susun teks hasil dari `data.result`.
@@ -78,15 +60,12 @@ pub fn hitungwrmlbb(ctx: Ctx) -> Reply {
     let wr_now = &ctx.args[1];
     let wr_target = &ctx.args[2];
 
-    // versi awal: `isNaN(totalMatch) || isNaN(wrNow) || isNaN(wrTarget)`.
-    if is_nan_js(total_match) || is_nan_js(wr_now) || is_nan_js(wr_target) {
+    if !angka_valid(total_match) || !angka_valid(wr_now) || !angka_valid(wr_target) {
         return Reply::text(
             "❌ Angka tidak valid. Pastikan semua yang dimasukkan adalah angka (tanpa %).\n\n\
              Contoh: `.hitungwrmlbb 4242 22 88`",
         );
     }
-
-    // `m.react("🕕")` — dilewatkan, satu reaksi saja yang dapat dibawa Reply.
 
     let url = format!(
         "{}?total_match={}&wr_now={}&wr_target={}",
@@ -106,10 +85,7 @@ pub fn hitungwrmlbb(ctx: Ctx) -> Reply {
             .with_reaction("❌"),
         };
 
-    // versi awal: `if (!data.status || !data.result)`.
-    let status_ok = data
-        .get("status")
-        .is_some_and(|v| v.is_boolean() && v.as_bool().unwrap_or(false));
+    let status_ok = data.get("status").and_then(Value::as_bool) == Some(true);
     let Some(result) = data.get("result").and_then(Value::as_str) else {
         return Reply::text(
             "⚠️ Gagal menghitung Win Rate. Pastikan angkanya masuk akal atau coba lagi nanti.",
@@ -230,20 +206,22 @@ mod tests {
     }
 
     #[test]
-    fn isnan_js_meniru_number_coercion() {
-        // isNaN(x) = Number(x) NaN: "50px" invalid, angka turun valid,
-        // string kosong jadi 0 (bukan NaN), sama seperti versi awal.
-        assert!(is_nan_js("50px"), "50px harus NaN di JS");
-        assert!(is_nan_js("abc"), "abc harus NaN di JS");
-        assert!(!is_nan_js(""), "kosong jadi 0, bukan NaN di JS");
-        assert!(!is_nan_js("  22 "), "spasi diabaikan di JS");
-        assert!(!is_nan_js("4242"), "angka utuh bukan NaN");
-        assert!(!is_nan_js("22"), "angka utuh bukan NaN");
-        assert!(!is_nan_js("0x10"), "heksadesimal valid di Number() JS");
-        assert!(!is_nan_js("Infinity"), "Infinity bukan NaN di JS");
-        assert!(!is_nan_js("-Infinity"), "-Infinity bukan NaN di JS");
-        assert!(is_nan_js("NaN"), "teks NaN adalah NaN di JS");
-        assert!(is_nan_js("inf"), "JS tidak mengenal inf");
+    fn angka_valid_menolak_teks_dan_nilai_tak_hingga() {
+        for bad in [
+            "50px",
+            "abc",
+            "",
+            "NaN",
+            "inf",
+            "0x10",
+            "Infinity",
+            "-Infinity",
+        ] {
+            assert!(!angka_valid(bad), "{bad:?} harus ditolak");
+        }
+        for good in ["4242", "22", " 22 ", "22.5"] {
+            assert!(angka_valid(good), "{good:?} harus diterima");
+        }
     }
 
     #[test]

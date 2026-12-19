@@ -3,7 +3,7 @@
 use oktz_plugin_api::{Ctx, Reply, plugin};
 use serde_json::Value;
 
-use crate::primbon::artinama::{display, truthy};
+use crate::primbon::artinama::{display, has_content};
 
 const ASMA_ENDPOINT: &str = "https://islamic-api-zhirrr.vercel.app/api/asmaulhusna";
 const NIAT_ENDPOINT: &str = "https://islamic-api-zhirrr.vercel.app/api/niatshalat";
@@ -13,7 +13,6 @@ const ARTIKEL_ENDPOINT: &str = "https://artikel-islam.netlify.app/.netlify/funct
 
 const SYSTEM_ERROR: &str = "❌ Terjadi kesalahan pada sistem.";
 
-/// `arr.map(item => `- ${item[key]}`).join('\n')`.
 fn bullets(list: &[Value], key: &str) -> String {
     list.iter()
         .map(|item| format!("- {}", display(item.get(key))))
@@ -21,7 +20,6 @@ fn bullets(list: &[Value], key: &str) -> String {
         .join("\n")
 }
 
-/// `jir.data.map(...).join('\n')`.
 fn asmaul_husna(hasil: &[Value]) -> String {
     let blok: Vec<String> = hasil
         .iter()
@@ -42,7 +40,6 @@ fn asmaul_husna(hasil: &[Value]) -> String {
     )
 }
 
-/// `!text` → daftar; selain itu cari via `name.toLowerCase().includes(...)`.
 fn niat_sholat(list: &[Value], text: &str, prefix: &str) -> String {
     if text.is_empty() {
         return crate::common::i18n_tr_fill(
@@ -76,7 +73,6 @@ fn niat_sholat(list: &[Value], text: &str, prefix: &str) -> String {
     )
 }
 
-/// `doa` → daftar; selain itu cari via `doa.toLowerCase().includes(...)`.
 fn doa(list: &[Value], text: &str, prefix: &str) -> String {
     if text.is_empty() {
         return crate::common::i18n_tr_fill(
@@ -106,7 +102,6 @@ fn doa(list: &[Value], text: &str, prefix: &str) -> String {
     )
 }
 
-/// `String.length` di versi awal = unit kode UTF-16, bukan byte.
 fn utf16_len(s: &str) -> usize {
     s.encode_utf16().count()
 }
@@ -127,7 +122,7 @@ fn surah(data: &[Value]) -> String {
 }
 
 fn artikel(body: &Value, text: &str) -> String {
-    if !body.get("success").is_some_and(truthy) {
+    if !body.get("success").is_some_and(has_content) {
         return crate::common::i18n_tr("plugins.islami.kcdc3b9fb05");
     }
     let list = body
@@ -183,7 +178,6 @@ pub fn islami(ctx: Ctx) -> Reply {
     let text = ctx.text.clone();
     let prefix = ctx.prefix.clone();
 
-    // Dua guard versi awal (`!text`) yang tidak butuh jaringan, jadi dicek lebih dulu.
     match command.as_str() {
         "surah" if text.is_empty() => {
             return Reply::text(
@@ -195,12 +189,10 @@ pub fn islami(ctx: Ctx) -> Reply {
                 ctx.tr_fill("plugins.islami.k6c57efc744", &[("p0", &prefix.to_string())]),
             );
         }
-        // Tanpa `default` di switch versi awal: command lain tidak membalas apa pun.
         "asmaulhusna" | "niatsholat" | "niatshalat" | "surah" | "doa" | "berdoa" | "gislam" => {}
         _ => return Reply::None,
     }
 
-    // `fetchJson` + `catch` luar.
     let fetch = |url: String| ctx.http.get(&url).ok().and_then(|r| r.json());
     let Some(body) = fetch(match command.as_str() {
         "asmaulhusna" => ASMA_ENDPOINT.to_string(),
@@ -268,7 +260,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("islami").unwrap();
         assert_eq!(p.meta.name, "islami");
         assert_eq!(
@@ -285,7 +277,6 @@ mod tests {
         );
         assert_eq!(p.meta.category, "religi");
         assert_eq!(p.meta.usage, ".islami <fitur>");
-        // `example` tidak ada di pluginConfig versi awal.
         assert_eq!(p.meta.example, "");
         assert_eq!(p.meta.cooldown, 5);
         assert_eq!(p.meta.energi, 1);
@@ -309,7 +300,6 @@ mod tests {
         }
     }
 
-    /// Switch versi awal tidak punya `default`, jadi command di luar 5 fiturnya diam.
     #[test]
     fn an_unmatched_command_replies_nothing() {
         for cmd in ["islami", "lain"] {
@@ -412,10 +402,8 @@ mod tests {
             "۝ Ayat 1:\nbismi\nbismi\n_Dengan nama_\n\n۝ Ayat 2:\nallah\nallah\n_Allah_"
         );
 
-        // `surahText.length > 60000` — batasnya inklusif: tepat 60000 lolos.
         assert_eq!(utf16_len(&"a".repeat(60_000)), 60_000);
         assert!(utf16_len(&"a".repeat(60_001)) > 60_000);
-        // Emoji di luar BMP = 2 unit di versi awal, bukan 4 byte seperti `str::len()`.
         assert_eq!(utf16_len("😀"), 2);
         assert_eq!("😀".len(), 4);
     }
@@ -472,7 +460,6 @@ mod tests {
         }
     }
 
-    /// Command ditulis kapital di chat — switch versi awal sudah `toLowerCase()`.
     #[test]
     fn the_command_is_lowercased_before_the_switch() {
         let r = run_with(Arc::new(NoHttp), "SURAH", "");

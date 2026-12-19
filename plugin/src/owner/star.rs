@@ -1,8 +1,5 @@
 //! Beri/hapus bintang pada pesan.
 //!
-//! `Keterbatasan:` `sock.chatModify` dengan field `star` tidak ada di `Ctx` API, dan
-//! `m.react('⭐')` tidak bisa digabung dengan teks balasan karena `Reply::with_reaction`
-//! hanya satu emoji. Yang dipindah: deteksi quoted, penanganan argumen `hapus`/`unstar`,
 //! dan teks balasan. Perubahan state bintang tidak dapat dilakukan di sini.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
@@ -78,7 +75,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("star").unwrap();
         assert_eq!(p.meta.name, "star");
         assert_eq!(p.meta.alias, ["bintang"]);

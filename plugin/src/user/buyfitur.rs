@@ -1,6 +1,5 @@
 //! Beli fitur premium dengan koin (3000/fitur).
 //!
-//! `Keterbatasan:` `config.isPremium(m.sender)` TIDAK diimplementasikan: itu memanggil,
 //! bukan store, dan `Ctx` hanya membawa `is_owner` (kepemilikan bot). Jadi hanya
 //! pemeriksaan `user.isPremium` yang tersisa — user premium yang secondhand diabaikan, dan
 //! angka koinnya tidak terpakai.
@@ -18,7 +17,6 @@ const FEATURES: [(&str, &str, &str); 5] = [
     ("game", "Game Bonus", "2x rewards game"),
 ];
 
-/// `num.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.')` — pemisah ribuan
 /// titik. Bentuknya sama dengan `beli.rs` `rupiah`, tapi tanpa awalan `Rp`.
 fn dots(n: i64) -> String {
     let digits = n.abs().to_string();
@@ -101,7 +99,10 @@ fn unlocked_msg(name: &str, desc: &str, left: i64) -> String {
     is_private = false
 )]
 pub fn buyfitur(ctx: Ctx) -> Reply {
-    let is_premium = crate::common::js_truthy(ctx.user_field("isPremium"));
+    let is_premium = ctx
+        .user_field("isPremium")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
     if is_premium {
         return Reply::text(ALREADY_PREMIUM);
     }
@@ -112,7 +113,6 @@ pub fn buyfitur(ctx: Ctx) -> Reply {
         .unwrap_or(0);
     let mut unlocked = crate::common::string_list(ctx.user_field("unlockedFeatures"));
 
-    // `m.args[0]?.toLowerCase()` — bukan `ctx.text`, supaya kata kedua tidak
     // ikut jadi id fitur.
     let feature_name = ctx.args.first().map(|a| a.to_lowercase());
 
@@ -183,7 +183,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("buyfitur").unwrap();
         assert_eq!(p.meta.name, "buyfitur");
         assert_eq!(p.meta.alias, ["belifitur", "purchasefeature", "buyfeature"]);
@@ -255,7 +255,6 @@ mod tests {
 
     #[test]
     fn an_unknown_feature_id_is_reported_and_nothing_is_charged() {
-        // Balasan versi awal memakai `featureName` yang sudah `toLowerCase()`, jadi
         // `STICKERX` dibalas `stickerx`.
         for (input, echoed) in [
             ("gakada", "gakada"),
@@ -345,7 +344,7 @@ mod tests {
     }
 
     #[test]
-    fn the_thousand_separator_matches_the_js_regex() {
+    fn the_thousand_separator_matches_the_regex() {
         assert_eq!(dots(0), "0");
         assert_eq!(dots(7), "7");
         assert_eq!(dots(999), "999");
@@ -356,7 +355,6 @@ mod tests {
 
     #[test]
     fn only_the_first_argument_is_read_as_the_feature_id() {
-        // `m.args[0]?.toLowerCase()` — `lagi` diabaikan, `ai` yang dibeli.
         let r = run(&["ai", "lagi"], serde_json::json!({"koin": 99999}));
         let t = text_of(&r);
         assert!(t.contains("┃ 🎁 ꜰɪᴛᴜʀ: *AI Access*"), "{t}");

@@ -1,18 +1,15 @@
 //! Toggle `groups[chat].notifCloseGroup`.
 //!
-//! `Keterbatasan:` `m.isAdmin` tidak ada di `Ctx`; guard memakainya
 //! `ctx.roster.is_admin(sender)`, roster grup untuk pesan yang sama.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
 use serde_json::Value;
 
-/// `!m.isAdmin && !m.isOwner` — balasan bersama untuk keempat plugin.
 pub(crate) const ADMIN_ONLY: &str = "❌ Hanya admin grup yang bisa menggunakan fitur ini";
 
 /// Satu-satunya beda antara `notifclosegroup`/`demote`/`opengroup`/`promote`.
 pub(crate) struct NotifToggle {
-    /// Kunci di `db.getGroup(m.chat)`.
     pub field: &'static str,
     /// Judul tanpa `*`; balasan status dan on/off merakit dari sini.
     pub title: &'static str,
@@ -20,8 +17,6 @@ pub(crate) struct NotifToggle {
     pub emoji: &'static str,
 }
 
-/// `group[field] === true ? '✅ Aktif': '❌ Nonaktif'` — `===`, bukan
-/// truthiness, jadi `1` atau `"true"` tetap tampil Nonaktif.
 fn status_text(enabled: bool) -> &'static str {
     if enabled { "✅ Aktif" } else { "❌ Nonaktif" }
 }
@@ -141,7 +136,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("notifclosegroup").unwrap();
         assert_eq!(p.meta.name, "notifclosegroup");
         assert_eq!(p.meta.alias, ["notifclose"]);
@@ -152,7 +147,6 @@ mod tests {
         assert_eq!(p.meta.cooldown, 5);
         assert_eq!(p.meta.energi, 0);
         assert!(p.meta.is_group && !p.meta.is_private);
-        // `isAdmin`/`isBotAdmin` tidak ada di pluginConfig versi awal.
         assert!(!p.meta.is_admin && !p.meta.is_bot_admin);
     }
 

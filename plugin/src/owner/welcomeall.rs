@@ -1,7 +1,5 @@
 //! Nyalakan/matikan welcome di semua grup.
 //!
-//! `Keterbatasan:` sama seperti: `sock.groupFetchAllParticipating()` tidak
-//! diimplementasikan, jadi daftar grup tidak bisa diambil dan `db.setGroup(.., { welcome
 //! })` tidak punya target. Lihat catatan di `goodbyeall.rs`.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
@@ -80,7 +78,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = find("welcomeall").unwrap();
         assert_eq!(p.meta.name, "welcomeall");
         assert_eq!(p.meta.alias, ["wcall", "globalwelcome"]);
@@ -112,7 +110,6 @@ mod tests {
         assert!(usage(".").contains("┃ .welcomeall off"));
     }
 
-    /// versi awal memakai `${m.prefix}welcomeall on`, bukan titik literal.
     #[test]
     fn the_usage_box_carries_the_live_prefix() {
         let out = run_with("!", &[]).text_body().unwrap().to_string();

@@ -2,13 +2,12 @@
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
-use crate::common::{js_truthy, text_keyword};
+use crate::common::text_keyword;
 
 pub(crate) fn current(ctx: &Ctx) -> bool {
-    match ctx.group_field("rpg") {
-        Some(v) => js_truthy(Some(v)),
-        None => true,
-    }
+    ctx.group_field("rpg")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(true)
 }
 
 pub(crate) fn help(prefix: &str) -> String {
@@ -124,7 +123,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("rpg").unwrap();
         assert_eq!(p.meta.name, "rpg");
         assert_eq!(p.meta.alias, ["togglerpg"]);
@@ -175,7 +174,6 @@ mod tests {
 
     #[test]
     fn a_fresh_group_defaults_to_rpg_enabled() {
-        // `setGroup` default `rpg: true` — `on` pada grup baru itu no-op.
         assert!(current(&Ctx::default()));
         let r = run(serde_json::json!({}), "on");
         assert_eq!(text_of(&r), already(true));
@@ -206,22 +204,20 @@ mod tests {
     }
 
     #[test]
-    fn a_key_that_exists_but_is_falsy_is_not_treated_as_missing() {
+    fn non_bool_values_fall_back_to_default_enabled() {
         let g = |v: Value| Ctx {
             group_data: serde_json::json!({ "rpg": v }),
             ..Default::default()
         };
-        assert!(!current(&g(serde_json::json!(0))));
-        assert!(!current(&g(serde_json::json!(""))));
+        assert!(current(&g(serde_json::json!(0))));
+        assert!(current(&g(serde_json::json!(""))));
         assert!(!current(&g(serde_json::json!(false))));
         assert!(current(&Ctx::default()));
     }
 
     #[test]
     fn the_option_is_lowercased_before_comparison() {
-        // `m.text?.trim()?.toLowerCase()` — jadi "ON" dikenali, bukan help.
         // Diuji dari state yang berlawanan supaya "dikenali" berarti
-        // "menulis"; dari state default `true`, "on" adalah no-op.
         for arg in ["ON", "On", "on"] {
             let r = run(serde_json::json!({"rpg": false}), arg);
             assert_eq!(

@@ -1,13 +1,10 @@
-//! Ganti code scraper yang sudah ada
+//! Ganti code scraper yang sudah ada.
 //!
-//! `Keterbatasan:` hot reload (`import()` dinamis + `hotReloadPlugin`,) MUSTAHIL di Rust:
-//! registry plugin/scraper didaftarkan saat compile (linkme), tidak ada evaluasi versi awal
-//! saat runtime. Jadi berkas scraper tetap ditulis dan di-backup, tapi bagian "Hot Reload"
-//! diganti pemberitahuan bahwa bot perlu restart.
+//! Registry plugin/scraper didaftarkan saat compile, jadi tidak ada hot reload runtime:
+//! berkas scraper tetap ditulis dan di-backup, lalu bot perlu restart.
 //!
-//! `Keterbatasan:` `ctx.berkas()` berakar ke direktori kerja (cwd) — sama dengan
-//! `process.cwd()` di versi awal, jadi `./src/scraper` dan `./backup/scraper` punya padanan
-//! persis.
+//! `ctx.berkas()` berakar ke direktori kerja (cwd); path relatif `./src/scraper` dan
+//! `./backup/scraper` dipakai apa adanya.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
@@ -90,8 +87,6 @@ fn ident_awal(s: &str) -> Option<&str> {
     if end == 0 { None } else { Some(&s[..end]) }
 }
 
-/// `code.includes("module.exports") || code.includes("export ") ||
-/// code.includes("export default") || code.includes("export {")`
 ///
 fn punya_export(code: &str) -> bool {
     code.contains("module.exports")
@@ -109,7 +104,6 @@ fn bersihkan_nama(nama: &str) -> String {
         .collect()
 }
 
-/// `new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19)`
 /// Timestamp UTC `YYYY-MM-DDTHH-MM-SS`.
 fn stempel() -> String {
     let ms = crate::common::now_ms();
@@ -302,7 +296,7 @@ mod tests {
     }
 
     #[test]
-    fn terdaftar_dengan_meta_js() {
+    fn terdaftar_dengan_meta_yang_diharapkan() {
         let p = find("gantiscraper").unwrap();
         assert_eq!(p.meta.name, "gantiscraper");
         assert_eq!(
@@ -450,7 +444,7 @@ mod tests {
     }
 
     #[test]
-    fn parser_nama_ekspor_sama_dengan_js() {
+    fn parser_nama_ekspor_sesuai_format() {
         assert_eq!(
             nama_default_export("export default async function foo() {}").as_deref(),
             Some("foo")

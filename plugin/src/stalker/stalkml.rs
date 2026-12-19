@@ -28,7 +28,6 @@ const REGION: &[(&str, &str)] = &[
 ];
 
 /// `getRegion(sid)`:
-/// `REGION_MAP[s.slice(0,2)] ?? REGION_MAP[s.slice(0,1)] ?? "Unknown"`.
 /// Dua digit DULU — `starts_with("1")` akan salah untuk "15139" (Myanmar).
 fn get_region(sid: &str) -> &'static str {
     let dua = sid.get(..2).unwrap_or(sid);
@@ -89,9 +88,7 @@ fn parse_input(text: &str) -> (String, String) {
     (user_id, server_id)
 }
 
-/// Padanan `text.match(/(\d+)\s*\(\s*(\d+)\s*\)/)` tanpa
 /// dependensi `regex`: `(` paling kiri yang didahului digit (boleh dipisah
-/// spasi) dan diikuti digit lalu `)` menang — sama dengan pencarian regex versi awal
 /// dari kiri, karena digit selalu runtut dan tak bisa menyeberangi `(`.
 fn regex_capture(text: &str) -> Option<(String, String)> {
     let b = text.as_bytes();
@@ -158,7 +155,6 @@ pub fn stalkml(ctx: Ctx) -> Reply {
     }
     let (user_id, server_id) = parse_input(text);
     if user_id.is_empty() || server_id.is_empty() {
-        // `${m.prefix}stalkml...` — jangan hardcode `.`.
         return Reply::text(ctx.tr_fill(
             "plugins.stalkml.kc2bf0e224c",
             &[("p0", &ctx.prefix.to_string())],
@@ -176,10 +172,9 @@ pub fn stalkml(ctx: Ctx) -> Reply {
         }
     };
 
-    // `if (json.success)` — truthy, bukan cuma `true`.
     if json
         .get("success")
-        .is_some_and(crate::common::js_truthy_value)
+        .is_some_and(crate::stalker::bernilai_ref)
     {
         let region = get_region(&server_id);
         let nama = json.get("name").and_then(Value::as_str).unwrap_or("-");

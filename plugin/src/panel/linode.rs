@@ -1,10 +1,7 @@
 //! Manajemen VPS Linode (13 command).
 //!
-//! `Keterbatasan:` versi awal memakai `fetch` global dengan header `Authorization: Bearer`,
 //! jadi semua permintaan lewat [`oktz_plugin_api::HttpCall`] + `ctx.http.call` (bukan
 //! `http.get` polos yang membuang header). Semua kegagalan — fetch error, JSON rusak,
-//! `!res.ok` — jatuh ke `catch` yang sama: `m.react('☢')` + `te(prefix, command,
-//! pushName)`.
 
 use oktz_plugin_api::{Ctx, HttpCall, HttpMethod, Reply, plugin};
 use rand::Rng;
@@ -52,7 +49,6 @@ const KARAKTER: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz";
 /// Tanpa `0`, `1`.
 const NOMOR: &[u8] = b"23456789";
 
-/// `randomKarakter(length)` — `Math.floor(Math.random() * chars.length)`,
 /// batas atas eksklusif.
 fn random_karakter(panjang: usize) -> String {
     (0..panjang)
@@ -60,7 +56,6 @@ fn random_karakter(panjang: usize) -> String {
         .collect()
 }
 
-/// `randomNomor(length)`.
 fn random_nomor(panjang: usize) -> String {
     (0..panjang)
         .map(|_| NOMOR[rand::rng().random_range(0..NOMOR.len())] as char)
@@ -68,7 +63,6 @@ fn random_nomor(panjang: usize) -> String {
 }
 
 /// Pesan saat token belum diset — string kosong itu
-/// falsy di versi awal, sama seperti `String::is_empty()` di sini.
 fn token_kosong() -> String {
     "❌ Linode API Token tidak dikonfigurasi!\n\n\
      Tambahkan di config.js:\n\
@@ -112,27 +106,32 @@ fn minta_id(prefix: &str, cmd: &str, contoh_id: &str) -> String {
     )
 }
 
-/// `${nilai}` di dalam template literal versi awal — `undefined` untuk null/hilang,
-/// angka dan bool diratakan, array digabung koma (dipakai `ipv4`).
-fn js_str(v: Option<&Value>) -> String {
+fn field_text(v: Option<&Value>) -> String {
     match v {
-        None | Some(Value::Null) => String::from("-"),
         Some(Value::String(s)) => s.clone(),
         Some(Value::Bool(b)) => b.to_string(),
         Some(Value::Number(n)) => n.to_string(),
-        Some(Value::Array(a)) => a
-            .iter()
-            .map(|x| match x {
-                Value::Null => String::new(),
-                other => js_str(Some(other)),
-            })
-            .collect::<Vec<_>>()
-            .join(","),
-        Some(Value::Object(_)) => String::from("[object Object]"),
+        _ => String::from("-"),
     }
 }
 
-/// `${l.ipv4?.[0] || '-'}` — string kosong itu falsy, jadi jatuh ke `'-'`.
+fn join_strings(v: Option<&Value>) -> String {
+    let Some(items) = v.and_then(Value::as_array) else {
+        return String::from("-");
+    };
+    let values: Vec<String> = items
+        .iter()
+        .filter_map(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .collect();
+    if values.is_empty() {
+        String::from("-")
+    } else {
+        values.join(",")
+    }
+}
+
 fn ipv4_pertama(info: &Value) -> String {
     let s = info
         .get("ipv4")
@@ -153,12 +152,10 @@ fn headers(req: HttpCall, token: &str) -> HttpCall {
         .header("Authorization", format!("Bearer {token}"))
 }
 
-/// `res.ok` versi awal — status 200-299.
 fn res_ok(status: u16) -> bool {
     (200..300).contains(&status)
 }
 
-/// `catch` bersama: `m.react('☢')` + `te(m.prefix, m.command, m.pushName)`.
 fn gagal(ctx: &Ctx) -> Reply {
     Reply::text(error_template(ctx)).with_reaction("☢")
 }
@@ -196,7 +193,6 @@ pub fn linode(ctx: Ctx) -> Reply {
     }
 }
 
-/// Dispatch satu command; `Err` = jalur `catch` versi awal.
 fn kerjakan(ctx: &Ctx, token: &str) -> Result<Reply, ()> {
     let cmd = ctx.command.as_str();
 
@@ -215,7 +211,6 @@ fn kerjakan(ctx: &Ctx, token: &str) -> Result<Reply, ()> {
         "sisalinode" => sisalinode(ctx, token),
         "cekvpslinode" => cekvpslinode(ctx, token),
         // Tidak terjangkau lewat registry (semua nama terdaftar), dibawa
-        // untuk perilaku dengan `else` terakhir di versi awal.
         _ => Ok(Reply::text(menu_bantuan())),
     }
 }
@@ -230,7 +225,6 @@ fn buat_linode(ctx: &Ctx, token: &str, spec: &Spec) -> Result<Reply, ()> {
     };
     let label = label.clone();
 
-    // `randomKarakter(5) + randomNomor(3)`.
     let root_pass = format!("{}{}", random_karakter(5), random_nomor(3));
 
     let body = serde_json::json!({
@@ -252,11 +246,9 @@ fn buat_linode(ctx: &Ctx, token: &str, spec: &Spec) -> Result<Reply, ()> {
     let res = ctx.http.call(&req).map_err(|_| ())?;
     let data = res.json().ok_or(())?;
     if !res_ok(res.status) {
-        // `throw new Error(createData.errors?.[0]?.reason || '...')` — semua
-        // error lewat catch yang sama.
         return Err(());
     }
-    let linode_id = js_str(data.get("id"));
+    let linode_id = field_text(data.get("id"));
 
     let tunggu = Reply::text(ctx.tr("plugins.linode2gb.k116818fee5").to_string());
     let mut ip = "Pending".to_string();
@@ -269,13 +261,14 @@ fn buat_linode(ctx: &Ctx, token: &str, spec: &Spec) -> Result<Reply, ()> {
         );
         let res = ctx.http.call(&req).map_err(|_| ())?;
         let info = res.json().ok_or(())?;
-        let kandidat = js_str(
-            info.get("ipv4")
-                .and_then(Value::as_array)
-                .and_then(|a| a.first()),
-        );
-        if !kandidat.is_empty() && kandidat != "null" && kandidat != "-" {
-            ip = kandidat;
+        let kandidat = info
+            .get("ipv4")
+            .and_then(Value::as_array)
+            .and_then(|a| a.first())
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty());
+        if let Some(kandidat) = kandidat {
+            ip = kandidat.to_string();
             break;
         }
         std::thread::sleep(std::time::Duration::from_secs(2));
@@ -293,7 +286,6 @@ fn buat_linode(ctx: &Ctx, token: &str, spec: &Spec) -> Result<Reply, ()> {
         ],
     );
 
-    // Urutan versi awal: react 🚀 → reply 🕕 → (tunggu) → reply final → react ✅.
     Ok(Reply::sequence(vec![
         Reply::reaction("🚀"),
         tunggu,
@@ -334,15 +326,14 @@ fn listlinode(ctx: &Ctx, token: &str) -> Result<Reply, ()> {
         .iter()
         .enumerate()
     {
-        msg.push_str(&format!("*{}. {}*\n", i + 1, js_str(l.get("label"))));
-        msg.push_str(&format!("> ID: `{}`\n", js_str(l.get("id"))));
+        msg.push_str(&format!("*{}. {}*\n", i + 1, field_text(l.get("label"))));
+        msg.push_str(&format!("> ID: `{}`\n", field_text(l.get("id"))));
         msg.push_str(&format!("> IP: `{}`\n", ipv4_pertama(l)));
         msg.push_str(&ctx.tr_fill(
             "plugins.linode2gb.k402ab6f3d1",
-            &[("p0", &js_str(l.get("status")).to_string())],
+            &[("p0", &field_text(l.get("status")))],
         ));
     }
-    // `m.reply(msg.trim())` — trim sebelum kirim.
     Ok(Reply::sequence(vec![
         Reply::text(msg.trim().to_string()),
         Reply::reaction("✅"),
@@ -350,7 +341,6 @@ fn listlinode(ctx: &Ctx, token: &str) -> Result<Reply, ()> {
 }
 
 /// `onlinode` / `offlinode` / `rebootlinode` — POST ke sub-resource aksi
-/// . `m.react(emoji)` mendahului request; urutan kirim
 /// tetap dijaga lewat `Sequence`.
 fn aksi_id(ctx: &Ctx, token: &str, aksi: &str, emoji: &str, sukses: &str) -> Result<Reply, ()> {
     let Some(id) = ctx.args.first() else {
@@ -388,7 +378,6 @@ fn rebuild(ctx: &Ctx, token: &str) -> Result<Reply, ()> {
         )));
     };
     let id = id.clone();
-    // `const image = args[1] || 'linode/ubuntu20.04'`.
     let image = ctx
         .args
         .get(1)
@@ -423,7 +412,6 @@ fn rebuild(ctx: &Ctx, token: &str) -> Result<Reply, ()> {
     ]))
 }
 
-/// `delinode` — DELETE.
 fn delinode(ctx: &Ctx, token: &str) -> Result<Reply, ()> {
     let Some(id) = ctx.args.first() else {
         return Ok(Reply::text(minta_id(&ctx.prefix, "delinode", "12345")));
@@ -449,7 +437,6 @@ fn delinode(ctx: &Ctx, token: &str) -> Result<Reply, ()> {
 }
 
 /// `saldolinode` — `data.koin`
-/// `data.credit_remaining` dibagi 100, `toFixed(2)`.
 fn saldo(ctx: &Ctx, token: &str) -> Result<Reply, ()> {
     let req = headers(HttpCall::get("https://api.linode.com/v4/account"), token);
     let res = ctx.http.call(&req).map_err(|_| ())?;
@@ -520,20 +507,16 @@ fn cekvpslinode(ctx: &Ctx, token: &str) -> Result<Reply, ()> {
         return Err(());
     }
 
-    // `${l.ipv4?.join(', ') || '-'}` — array kosong ikut jatuh ke `'-'`.
-    let ip = {
-        let s = js_str(l.get("ipv4"));
-        if s.is_empty() { "-".to_string() } else { s }
-    };
+    let ip = join_strings(l.get("ipv4"));
     let msg = ctx.tr_fill(
         "plugins.linode2gb.k627432e8aa",
         &[
-            ("p0", &js_str(l.get("id")).to_string()),
-            ("p1", &js_str(l.get("label")).to_string()),
-            ("p2", &js_str(l.get("status")).to_string()),
-            ("p3", &js_str(l.get("region")).to_string()),
-            ("p4", &js_str(l.get("type")).to_string()),
-            ("p5", &ip.to_string()),
+            ("p0", &field_text(l.get("id"))),
+            ("p1", &field_text(l.get("label"))),
+            ("p2", &field_text(l.get("status"))),
+            ("p3", &field_text(l.get("region"))),
+            ("p4", &field_text(l.get("type"))),
+            ("p5", &ip),
         ],
     );
     Ok(Reply::sequence(vec![
@@ -576,7 +559,7 @@ mod tests {
     }
 
     #[test]
-    fn semua_13_kunci_js_terdaftar() {
+    fn semua_13_kunci_terdaftar() {
         for kunci in [
             "linode2gb",
             "linode4gb",
@@ -602,8 +585,8 @@ mod tests {
             );
         }
         let m = &find("linode2gb").unwrap().meta;
-        assert_eq!(m.category, "linode", "kategori JS: 'linode'");
-        assert!(m.alias.is_empty(), "alias JS: []");
+        assert_eq!(m.category, "linode", "kategori linode");
+        assert!(m.alias.is_empty(), "alias kosong");
         assert_eq!(m.cooldown, 10);
         assert_eq!(m.energi, 0);
         assert!(m.is_owner);
@@ -611,8 +594,7 @@ mod tests {
     }
 
     #[test]
-    fn random_mengikuti_alphabet_js() {
-        // `randomKarakter(5) + randomNomor(3)` — 8 karakter, tanpa 0/1/I/O/l.
+    fn random_mengikuti_alphabet() {
         for _ in 0..50 {
             let pass = format!("{}{}", random_karakter(5), random_nomor(3));
             assert_eq!(pass.len(), 8, "{pass}");
@@ -620,7 +602,7 @@ mod tests {
                 pass.chars()
                     .all(|c| KARAKTER.contains(&(c as u32 as u8))
                         || NOMOR.contains(&(c as u32 as u8))),
-                "{pass} memuat karakter di luar alphabet JS"
+                "{pass} memuat karakter di luar alphabet"
             );
         }
         // randomNomor hanya angka '2'..'9'.
@@ -644,7 +626,6 @@ mod tests {
 
     #[test]
     fn http_gagal_jatuh_ke_catch_reaksi_radioaktif() {
-        // NoHttp (default) selalu gagal — padanan `fetch` melempar di versi awal.
         let c = ctx("listlinode", &[], "token-test");
         let r = linode(c);
         assert!(matches!(
@@ -699,17 +680,22 @@ mod tests {
     }
 
     #[test]
-    fn js_str_mengikuti_semantik_template_literal() {
-        assert_eq!(js_str(None), "-");
-        assert_eq!(js_str(Some(&Value::Null)), "-");
-        assert_eq!(js_str(Some(&serde_json::json!(12345))), "12345");
-        assert_eq!(js_str(Some(&serde_json::json!(["a", "b"]))), "a,b");
-        assert_eq!(js_str(Some(&serde_json::json!({}))), "[object Object]");
+    fn field_text_and_join_strings_handle_scalars_and_arrays() {
+        assert_eq!(field_text(None), "-");
+        assert_eq!(field_text(Some(&Value::Null)), "-");
+        assert_eq!(field_text(Some(&serde_json::json!(12345))), "12345");
+        assert_eq!(field_text(Some(&serde_json::json!(["a", "b"]))), "-");
+        assert_eq!(field_text(Some(&serde_json::json!({}))), "-");
+        assert_eq!(
+            join_strings(Some(&serde_json::json!(["1.2.3.4", "5.6.7.8"]))),
+            "1.2.3.4,5.6.7.8"
+        );
+        assert_eq!(join_strings(Some(&serde_json::json!([]))), "-");
+        assert_eq!(join_strings(None), "-");
     }
 
     #[test]
     fn command_tak_dikenal_menampilkan_menu_bantuan() {
-        // Jalur `else` terakhir versi awal — tidak terjangkau lewat registry (semua
         // nama terdaftar sebagai command), diuji langsung lewat dispatch.
         let c = ctx("bukanlinode", &[], "token-test");
         match kerjakan(&c, "token-test") {

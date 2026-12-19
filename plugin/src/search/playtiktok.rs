@@ -11,11 +11,7 @@ pub(crate) fn help(prefix: &str) -> String {
     )
 }
 
-/// `formatNumber(n)`.
-///
-/// `Number(n) || 0`: non-angka → 0. `>= 1e6` → `x.x M`, `>= 1e3` → `x.x K`,
-// sisanya angka bulat apa adanya. Rust `format!("{:.1}")` dan versi awal `toFixed(1)`
-// keduanya pakai pembulatan ke-even pada representasi desimal.
+/// Format angka statistik: `1.2M`, `34.0K`, atau angka biasa.
 pub(crate) fn format_number(value: f64) -> String {
     if value >= 1_000_000.0 {
         format!("{:.1}M", value / 1_000_000.0)
@@ -65,8 +61,7 @@ pub fn playtiktok(ctx: Ctx) -> Reply {
         }
     };
 
-    // `tiktokSearchVideo` mengembalikan array item yang SUDAH dinormalisasi
-    // , bukan objek ber-`result` — `videos[0]` di versi awal.
+    // Scraper mengembalikan array item yang sudah dinormalisasi.
     let items = match hasil.as_array() {
         Some(arr) if !arr.is_empty() => arr,
         _ => {
@@ -82,13 +77,13 @@ pub fn playtiktok(ctx: Ctx) -> Reply {
     let title = video
         .get("title")
         .and_then(Value::as_str)
-        .filter(|s| !s.is_empty()) // `video.title || "-"`
+        .filter(|s| !s.is_empty())
         .unwrap_or("-");
     let author = video
         .get("author")
         .and_then(|a| a.get("nickname"))
         .and_then(Value::as_str)
-        .filter(|s| !s.is_empty()) // `video.author?.nickname || "-"` (`:48`)
+        .filter(|s| !s.is_empty())
         .unwrap_or("-");
     let stats = video.get("stats").and_then(Value::as_object);
     let plays = angka_stats(stats.and_then(|s| s.get("plays")));
@@ -98,7 +93,7 @@ pub fn playtiktok(ctx: Ctx) -> Reply {
     let music = video
         .get("music")
         .and_then(Value::as_str)
-        .filter(|s| !s.is_empty()) // `video.music || "-"`
+        .filter(|s| !s.is_empty())
         .unwrap_or("-");
     let link = video.get("link").and_then(Value::as_str).unwrap_or("");
 
@@ -299,10 +294,8 @@ mod tests {
     }
 
     #[test]
-    fn format_number_mengikuti_js() {
+    fn format_number_ringkas() {
         assert_eq!(format_number(1_200_000.0), "1.2M");
-        // `(34_000 / 1000).toFixed(1)` = "34.0" — ".0"
-        // TIDAK dibuang, jadi bukan "34K".
         assert_eq!(format_number(34_000.0), "34.0K");
         assert_eq!(format_number(450.0), "450");
         assert_eq!(format_number(0.0), "0");

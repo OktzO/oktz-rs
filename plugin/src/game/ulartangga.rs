@@ -21,11 +21,11 @@ pub fn ulartangga(ctx: Ctx) -> Reply {
     let _ = ctx;
     Reply::text(
         "❌ *ULAR TANGGA — TIDAK TERSEDIA*\n\n\
-         Port Rust tertunda karena butuh:\n\
-         • render board kustom (`drawBoard`)\n\
-         • `sock.sendPreview`\n\
+         Fitur ini belum tersedia karena membutuhkan:\n\
+         • render board kustom\n\
+         • pengiriman preview\n\
          • state game global antar pesan\n\
          • DB koin/energi/user\n\n\
-         Contoh JS: `.ulartangga create`",
+         Contoh: `.ulartangga create`",
     )
 }

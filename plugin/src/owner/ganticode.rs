@@ -4,7 +4,7 @@ use oktz_plugin_api::{Ctx, Reply, plugin};
 
 use super::addplugin::{ambil_label, bersihkan_nama, push_name};
 
-/// Batas panjang kode versi awal.
+/// Batas panjang kode plugin ini.
 const MIN_KODE: usize = 50;
 
 /// Root folder plugin, sama seperti `path.join(process.cwd(), "plugins")`.
@@ -89,7 +89,6 @@ pub(crate) fn sukses(
     out
 }
 
-/// `new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19)` —
 /// cap waktu ISO UTC dengan tanda baca `:` dan `.` diganti `-`.
 pub(crate) fn cap_waktu(ms: i64) -> String {
     let total_detik = ms.div_euclid(1000);
@@ -104,7 +103,6 @@ pub(crate) fn cap_waktu(ms: i64) -> String {
     )
 }
 
-/// `civil_from_days` (Howard Hinnant) — hari sejak epoch → `(y, m, d)`.
 fn civil_dari_hari(hari: i64) -> (i64, u32, u32) {
     let z = hari + 719_468;
     let era = z.div_euclid(146_097);
@@ -154,7 +152,6 @@ fn kode_dari_ctx(ctx: &Ctx) -> String {
     String::new()
 }
 
-/// `quoted.mimetype === "application/javascript" || quoted.filename?.endsWith`.
 fn quoted_adalah_js(ctx: &Ctx) -> bool {
     ctx.quoted().is_some_and(|q| {
         q.mimetype.as_deref() == Some("application/javascript")
@@ -302,7 +299,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_dan_alias_sama_dengan_js() {
+    fn meta_dan_alias_sesuai() {
         let p = oktz_plugin_api::find("ganticode").unwrap();
         assert_eq!(p.meta.name, "ganticode");
         assert_eq!(

@@ -1,19 +1,13 @@
 //! Bersihkan chat grup.
 //!
-//! `Keterbatasan:` seluruh badan plugin adalah operasi Baileys: `sock.chatModify({ delete,
-//! lastMessages })` dan, kalau itu gagal, `sock.chatModify({ clear, messages })`
 //! (`:38-46`). Keduanya tidak ada di API plugin, jadi tidak ada pesan yang dihapus dan
 //! tidak ada balasan sukses yang dikirim — plugin diam, bukan melapor chat sudah bersih.
-//! `m.react('🗑️')`/`'☢'` ikut hilang karena menempel pada percakapan yang sama.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
-// `pluginConfig.name` di versi awal adalah array 5 nama.
 // Sisa array masuk `PluginMeta::commands`, bukan alias:
-// lookup versi awal mengecek map `commands` dulu, jadi `.cc`
 // membuka `clearchat`, bukan alias `cc` milik plugin lain.
 // `PluginMeta.name` hanya `String`, jadi elemen pertama jadi `name` dan sisanya
-// jadi `alias` — registry `matches()` tetap menerima kelima nama.
 #[plugin(
     name = "clearchat",
     commands = [
@@ -56,7 +50,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = find("clearchat").unwrap();
         assert_eq!(p.meta.name, "clearchat");
         assert_eq!(p.meta.category, "group");
@@ -71,7 +65,7 @@ mod tests {
     }
 
     #[test]
-    fn every_name_from_the_js_array_resolves_back_here() {
+    fn every_name_from_the_array_resolves_back_here() {
         // `name: ['clearchat','cc','cleangc','deletechat','delchat']`.
         for n in ["clearchat", "cc", "cleangc", "deletechat", "delchat"] {
             assert_eq!(
@@ -80,13 +74,12 @@ mod tests {
                 "nama {n}"
             );
         }
-        // versi awal menaruh kelima nama di `name` (array) dengan `alias` kosong.
         // Rust hanya punya satu string `name`, jadi empat sisanya jadi
         // command tambahan.
         assert_eq!(
             find("clearchat").unwrap().meta.commands,
             ["cc", "cleangc", "deletechat", "delchat"],
-            "nama array JS dipetakan ke command tambahan"
+            "nama command dipetakan ke command tambahan"
         );
     }
 

@@ -1,9 +1,4 @@
 //! Duel PvP di grup sampai 10 ronde.
-//!
-//! `Keterbatasan:` `db.getUser(mentioned)` tidak ada di `Ctx` untuk private chat dan roster
-//! yang tidak memuat target — `other_user` mengembalikan `None` dan plugin membalas "belum
-//! terdaftar" untuk row yang memang belum ada (`db.getUser` juga `null` di sana). Di
-//! private chat (`isGroup: false`) roster selalu kosong, jadi duel hanya jalan di grup.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::{Map, Value};
@@ -13,27 +8,22 @@ use crate::tools::kalkulatormbg::thousands_id;
 
 const MAX_ROUNDS: i64 = 10;
 
-/// `Math.max(5, atk - def + Math.floor(Math.random() * 10))`.
 fn damage(attack: i64, defense: i64) -> i64 {
     (attack - defense + crate::common::roll(10) as i64).max(5)
 }
 
-/// `(rpg.attack || 10) + level * 2` — `user.level`, bukan `rpg.level`.
 fn attack_of(rpg: &Map<String, Value>, level: i64) -> i64 {
     or_default(rpg.get("attack").and_then(Value::as_i64), 10) + level * 2
 }
 
-/// `(rpg.defense || 5) + level`.
 fn defense_of(rpg: &Map<String, Value>, level: i64) -> i64 {
     or_default(rpg.get("defense").and_then(Value::as_i64), 5) + level
 }
 
-/// `rpg.health || 100`.
 fn health_of(rpg: &Map<String, Value>) -> i64 {
     or_default(rpg.get("health").and_then(Value::as_i64), 100)
 }
 
-/// Satu baris `battleLog`.
 struct Round {
     my_damage: i64,
     their_damage: Option<i64>,
@@ -73,7 +63,6 @@ fn battle(
     (mine, theirs, log)
 }
 
-/// `const isWin = myHp > oppHp` — SERI berarti kalah.
 fn wins(my_hp: i64, their_hp: i64) -> bool {
     my_hp > their_hp
 }
@@ -113,7 +102,6 @@ fn log_lines(log: &[Round]) -> String {
     is_private = false
 )]
 pub fn arena(ctx: Ctx) -> Reply {
-    // `m.mentionedJid?.[0] || m.quoted?.sender`
     let opponent_jid = ctx
         .mentioned
         .first()
@@ -262,7 +250,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("arena").unwrap();
         assert_eq!(p.meta.name, "arena");
         assert_eq!(p.meta.alias, ["battle"]);
@@ -431,7 +419,6 @@ mod tests {
         assert!(theirs <= 0, "HP lawan {theirs}");
         assert_eq!(log.len(), 1);
         // HP yang belum mencapai 0 tidak pernah dibulatkan di sini; hanya
-        // balasan yang memakai `Math.max(0, hp)`.
         let (_, raw, _) = battle(5, 0, 5, 0, 1000, 1000);
         assert!(raw < 1000, "kerusakan menumpuk, HP boleh negatif");
         assert!(

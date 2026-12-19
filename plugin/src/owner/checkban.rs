@@ -2,8 +2,7 @@
 //!
 //! `Keterbatasan:` `config.isOwner(target)` hanya bisa dijawab untuk pengirim di `Ctx`,
 //! jadi baris `isOwner()` pada balasannya dicetak sebagai `?`. Selain itu
-//! `config.bannedUsers` di versi awal adalah cache in-memory yang diisi oleh
-//! `config.isBanned()`; di sini hanya sumber `db.setting('bannedUsers')` yang dibaca,
+//! `config.bannedUsers` di plugin ini adalah cache in-memory yang diisi oleh
 //! karena itu satu-satunya yang benar-benar persisten.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
@@ -27,7 +26,6 @@ fn normalize_number(value: &str) -> String {
         .collect()
 }
 
-/// `c === n || c.endsWith(n) || n.endsWith(c)` — dipakai, bukan
 /// `matchesNumber` yang dipakai `config.isBanned`.
 fn loose_match(clean: &str, clean_banned: &str) -> bool {
     clean == clean_banned || clean.ends_with(clean_banned) || clean_banned.ends_with(clean)
@@ -57,7 +55,6 @@ pub fn checkban(ctx: Ctx) -> Reply {
         .flat_map(|v| joined_strings(std::slice::from_ref(v)))
         .collect();
 
-    // `new Set([...configList...savedList])` — dupe pertama yang menang,
     // jadi urutan gabungan = config dulu, baru yang baru dari db.
     let mut combined: Vec<String> = Vec::new();
     for v in saved.iter().cloned() {
@@ -70,7 +67,6 @@ pub fn checkban(ctx: Ctx) -> Reply {
         .iter()
         .any(|b| loose_match(&clean, &normalize_number(b)));
 
-    // `config.isBanned` = `!isOwner(n) && bannedList.some(matchesNumber)`,
     // dengan `matchesNumber` = kesamaan ketat setelah normalisasi.
     let is_banned = saved.iter().any(|b| normalize_number(b) == clean);
 
@@ -108,14 +104,14 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("checkban").unwrap();
         assert_eq!(p.meta.name, "checkban");
         assert!(p.meta.alias.is_empty());
         assert_eq!(p.meta.category, "owner");
         assert_eq!(p.meta.description, "Check actual ban state");
         assert_eq!(p.meta.usage, ".checkban");
-        // `pluginConfig` versi awal tidak punya `example` maupun `cooldown`, jadi
+        // `pluginConfig` plugin ini tidak punya `example` maupun `cooldown`, jadi
         // keduanya memakai default router (`example: ""`, `cooldown: 3`).
         assert_eq!(p.meta.example, "");
         assert_eq!(p.meta.cooldown, 3);

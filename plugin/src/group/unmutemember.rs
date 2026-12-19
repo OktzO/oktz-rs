@@ -159,7 +159,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("unmutemember").unwrap();
         assert_eq!(p.meta.name, "unmutemember");
         assert_eq!(
@@ -250,7 +250,6 @@ mod tests {
 
     #[test]
     fn only_the_first_matching_entry_is_removed() {
-        // `findIndex` di versi awal — duplikat nama tidak dibersihkan semua.
         let r = run(
             "unmutemember",
             serde_json::json!({"mutedMembers": ["628333@s.whatsapp.net", "628333:1@s.whatsapp.net"]}),
@@ -310,7 +309,6 @@ mod tests {
 
     #[test]
     fn the_list_branch_ignores_a_present_target() {
-        // versi awal mengecek `m.command` DULUAN, sebelum `resolveTarget`.
         let r = run(
             "listmutemember",
             serde_json::json!({"mutedMembers": ["628222@s.whatsapp.net"]}),

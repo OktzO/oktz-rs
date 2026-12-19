@@ -2,9 +2,7 @@
 //!
 //! `Keterbatasan:` scraping sebenarnya ada di crate `oktz_scraper` (modul `img2prompt`),
 //! jadi plugin ini cuma panggil fungsi itu — tidak menyalin logika scraper ke sini. Unduh
-//! media: `m.download()`/`m.quoted.download()` → `ctx.download_media()` /
 //! `download_quoted_media()`. `Buffer.isBuffer` / validasi kosong → cek `bytes.len() > 0`.
-//! `result.status === 'eror' || !result.prompt` → teks gagal. `te(...)` →
 //! `crate::common::error_template(&ctx)`.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
@@ -40,7 +38,6 @@ pub(crate) fn sukses(prompt: &str, generated_at: &str) -> String {
     )
 }
 
-/// `new Date().toISOString()` — UTC `YYYY-MM-DDTHH:mm:ss.sssZ`.
 ///
 /// `jakarta_parts` mengembalikan waktu WIB; kurangi offset supaya
 /// keluar komponen UTC, bukan WIB.
@@ -105,7 +102,6 @@ pub fn imgtoprompt(ctx: Ctx) -> Reply {
         return Reply::text(gagal_generasi(msg));
     }
 
-    // `result.generatedAt || new Date().toISOString()` — string kosong ikut fallback.
     let generated_at = hasil
         .get("generatedAt")
         .and_then(|v| v.as_str())
@@ -204,7 +200,6 @@ mod tests {
         }
     }
 
-    /// `m.download()` / `m.quoted.download()` palsu; `origin` diabaikan
     /// seperti stub lainnya.
     #[derive(Debug)]
     struct MediaStub(Result<Vec<u8>, MediaError>);
@@ -260,7 +255,6 @@ mod tests {
         imgtoprompt(ctx_dengan_media(http, is_trigger, Ok(vec![1, 2, 3])))
     }
 
-    /// Unduhan gagal (`m.download()` menolak) — default `NoMediaFetch` juga
     /// begitu, jadi ini menjalankan cabang `GAGAL_UNDUH`.
     fn run_unduh_gagal(http: Arc<Stub>) -> Reply {
         imgtoprompt(ctx_dengan_media(

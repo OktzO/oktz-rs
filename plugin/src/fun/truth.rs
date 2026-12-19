@@ -103,7 +103,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let m = &find("truth").unwrap().meta;
         assert_eq!(m.name, "truth");
         assert_eq!(m.alias, ["truthq"]);
@@ -123,12 +123,12 @@ mod tests {
             let t = text_of(&run("")).to_string();
             assert!(t.starts_with("```") && t.ends_with("```"), "{t}");
             let inner = &t[3..t.len() - 3];
-            assert!(TRUTH.contains(&inner), "di luar daftar JS: {inner}");
+            assert!(TRUTH.contains(&inner), "di luar daftar: {inner}");
         }
     }
 
     #[test]
-    fn the_table_is_the_sixty_one_entries_of_truth_json() {
+    fn truth_table_has_sixty_one_entries() {
         assert_eq!(TRUTH.len(), 61);
         assert_eq!(
             TRUTH[0],

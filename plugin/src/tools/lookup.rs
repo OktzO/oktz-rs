@@ -12,7 +12,6 @@ fn bersihkan_domain(input: &str) -> String {
     tanpa_www.split('/').next().unwrap_or(tanpa_www).to_string()
 }
 
-/// Padanan regex versi awal
 /// `/^[a-zA-Z0-9][a-zA-Z0-9-]{0,61}[a-zA-Z0-9]?(\.[a-zA-Z]{2,})+$/`
 /// tanpa dependensi `regex`.
 fn valid_domain(domain: &str) -> bool {
@@ -261,7 +260,7 @@ mod tests {
     fn valid_domain_terima_domain_bener() {
         assert!(valid_domain("google.com"));
         assert!(valid_domain("sub.domain.co.id"));
-        // versi awal menolak `a-b.c`: TLD-nya cuma 1 huruf, sedangkan regex minta
+        // plugin ini menolak `a-b.c`: TLD-nya cuma 1 huruf, sedangkan regex minta
         // `[a-zA-Z]{2,}`.
         assert!(!valid_domain("a-b.c"));
     }

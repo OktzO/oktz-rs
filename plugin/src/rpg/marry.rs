@@ -191,7 +191,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("marry").unwrap();
         assert_eq!(p.meta.name, "marry");
         assert_eq!(p.meta.alias, ["nikah", "wedding", "propose"]);

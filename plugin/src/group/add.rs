@@ -1,9 +1,5 @@
 //! Menambahkan member ke grup (dukungan multiple).
 //!
-//! `Keterbatasan:` `sock.groupParticipantsUpdate` di Rust mengembalikan `()` tanpa detail
-//! status per-nomor (versi awal: `res.status 200/408/lain`). Akibatnya cabang
-//! sukses/undang/gagal per-nomor dari versi awal disatukan: pada `Ok` semua nomor valid
-//! dilaporkan berhasil, pada `Err` dilaporkan gagal. Reaksi `🕕` dari versi awal dihilangkan
 //! karena `Reply::with_reaction` hanya membawa satu emoji — hanya reaksi penutup (`✅`/`❌`)
 //! yang dikirim.
 
@@ -28,7 +24,6 @@ const ERR_NO_NUMBER: &str = "❌ *ɢᴀɢᴀʟ*\n\n> Masukkan nomor yang valid!"
 const MAX_TAMBAH: usize = 3;
 const ERR_ALL_IN_GROUP: &str = "❌ *ɢᴀɢᴀʟ*\n\n> Semua nomor sudah ada di grup!";
 
-/// `arg.replace(/[^0-9]/g, '')` lalu awalan `0` diganti `62`; terima jika
 /// panjang >= 10 — persis.
 fn bersihkan_nomor(arg: &str) -> Option<String> {
     let num: String = arg.chars().filter(|c| c.is_ascii_digit()).collect();
@@ -39,7 +34,6 @@ fn bersihkan_nomor(arg: &str) -> Option<String> {
     if num.len() >= 10 { Some(num) } else { None }
 }
 
-/// `arg.match(/chat\.whatsapp\.com\/([a-zA-Z0-9]+)/)` — kode undangan.
 fn kode_undangan(arg: &str) -> Option<String> {
     let needle = "chat.whatsapp.com/";
     let mulai = arg.find(needle)? + needle.len();
@@ -75,7 +69,6 @@ pub fn add(ctx: Ctx) -> Reply {
         return Reply::text(help(&ctx.prefix));
     }
 
-    // `let targetGroup = m.isGroup ? m.chat: null`.
     let mut target_group: Option<String> = ctx.is_group.then(|| ctx.chat.clone());
     let mut target_numbers: Vec<String> = Vec::new();
 
@@ -118,7 +111,6 @@ pub fn add(ctx: Ctx) -> Reply {
         );
     };
 
-    // Metadata grup — padanan `sock.groupMetadata(targetGroup)`.
     let Ok(meta) = ctx.sock().metadata_grup(&target_group) else {
         return Reply::text(
             "❌ *ɢᴀɢᴀʟ*\n\n> Jalankan di grup atau sertakan link grup!\n\n\
@@ -130,7 +122,6 @@ pub fn add(ctx: Ctx) -> Reply {
         .and_then(|v| v.as_str())
         .unwrap_or("grup");
 
-    // Bot harus admin — padanan cek `botParticipant.admin`.
     if !ctx.roster.is_bot_admin {
         return Reply::text(ctx.tr_fill("plugins.add.k1460a19e7e", &[("p0", subject)]));
     }

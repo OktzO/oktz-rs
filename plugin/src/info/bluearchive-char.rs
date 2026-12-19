@@ -1,12 +1,6 @@
 //! Info character Blue Archive.
 //!
-//! `Keterbatasan:`
-//! 1. `contextInfo` `{forwardingScore, isForwarded, forwardedNewsletter…}`
-//! yang ditempel pada `sock.sendMessage`
 //! tidak punya field di `Reply` — badge forwarded-newsletter hilang.
-//! `config.saluran?.id` / `config.saluran?.name`
-//! hanya dipakai di `contextInfo` itu, jadi ikut tidak terjangkau.
-//! 2. `char.bio.substring(0, 200)` dihitung per unit UTF-16 di versi awal; di sini
 //! per `char`, jadi batasnya bergeser untuk emoji.
 //! 3. Reaksi `🕕` (`:91`) dan `✅` (`:159`) tidak bisa dua-duanya: satu
 //! `Reply` hanya membawa satu `Reaction`. Yang dipasang adalah reaksi
@@ -15,20 +9,16 @@
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 use serde_json::Value;
 
-use super::gempa::js_str;
+use super::gempa::field_text;
 
 const URL_LIST: &str = "https://api.dotgg.gg/bluearchive/characters";
 const URL_CHAR: &str = "https://api.dotgg.gg/bluearchive/characters/";
 const CDN: &str = "https://images.dotgg.gg/bluearchive/characters/";
 
-/// Semua kegagalan di plugin ini berakhir di teks yang sama: `throw` apa pun
-/// langsung ditangkap `catch` yang hanya
-/// memanggil `te(...)`, tanpa menyertakan `error.message`.
 fn gagal(ctx: &Ctx) -> Reply {
     Reply::text(crate::common::error_template(ctx)).with_reaction("☢")
 }
 
-/// `if (!name)` — teks literal, bukan `te`.
 fn cara_pakai(prefix: &str) -> String {
     crate::common::i18n_tr_fill(
         "plugins.bluearchive-char.k937673bae5",
@@ -42,11 +32,8 @@ fn cara_pakai(prefix: &str) -> String {
 
 /// `BluArchive.findUrl`.
 ///
-/// `urls.includes(clean)` dulu; kalau tidak, setiap kata harus muncul
-/// `url` dan yang pertama menang. `Err` = `null` di versi awal, artinya `char()`
 /// melempar.
 fn find_url(input: &str, urls: &[Value]) -> Result<String, ()> {
-    // `input.toLowerCase().replace(/\s+/g, "_")` — satu rune whitespace
     // berurutan jadi satu `_`, termasuk di awal dan akhir string.
     let mut clean = String::with_capacity(input.len());
     let mut prev_ws = false;
@@ -68,7 +55,6 @@ fn find_url(input: &str, urls: &[Value]) -> Result<String, ()> {
 
     let words: Vec<&str> = clean.split('_').collect();
     for url in urls {
-        // `url.toLowerCase()` pada entri non-string melempar TypeError di versi awal,
         // jadi tidak bisa dilewati diam-diam.
         let Some(asli) = url.as_str() else {
             return Err(());
@@ -83,7 +69,6 @@ fn find_url(input: &str, urls: &[Value]) -> Result<String, ()> {
     Err(())
 }
 
-/// `const urls = listc.map((c) => c.url)` — daftar `url` apa adanya.
 fn urls_of(list: &Value) -> Option<Vec<Value>> {
     let arr = list.as_array()?;
     Some(
@@ -93,28 +78,26 @@ fn urls_of(list: &Value) -> Option<Vec<Value>> {
     )
 }
 
-/// `char(...)` — `list()`, `findUrl()`, lalu `GET /characters/<url>`.
+fn has_value(v: &Value) -> bool {
+    match v {
+        Value::Null => false,
+        Value::String(s) => !s.is_empty(),
+        _ => true,
+    }
+}
+
 ///
-/// Satu-satunya teks "Character … tidak ditemukan" di versi awal
-/// tidak pernah tampil: `char()` melempar,
-/// `catch` menggantinya dengan `te(...)`.
 fn fetch_char(http: &dyn oktz_plugin_api::HttpGet, name: &str) -> Option<Value> {
     let list = http.get(URL_LIST).ok()?.json()?;
-    // `data.map(..)` melempar kalau `data` bukan array — `urls_of` mengembalikan
-    // `None` untuk kasus itu, persis seperti catch.
     let urls = urls_of(&list)?;
     let found = find_url(name, &urls).ok()?;
     // Sebaliknya `...data` di `:66` tidak melempar untuk non-objek: hasilnya
-    // objek kosong, jadi semua field-nya jadi `undefined` di caption.
     http.get(&format!("{URL_CHAR}{found}")).ok()?.json()
 }
-/// `let caption =...`.
 fn caption(c: &Value) -> String {
-    let s = |v: Option<&Value>| js_str(v);
-    // `char.name?.toUpperCase()` — `?.` membuat `undefined` lolos, lalu
-    // template literal berubah jadi teks "undefined".
+    let s = |v: Option<&Value>| field_text(v);
     let name = match c.get("name") {
-        Some(Value::String(n)) => n.to_uppercase(),
+        Some(Value::String(n)) if !n.is_empty() => n.to_uppercase(),
         other => s(other),
     };
     let mut t = crate::common::i18n_tr_fill(
@@ -122,8 +105,11 @@ fn caption(c: &Value) -> String {
         &[("p0", &format!("{}", name))],
     );
 
-    if let Some(Value::String(bio)) = c.get("bio").filter(|v| crate::common::js_truthy_value(v)) {
-        // `substring(0, 200)` dihitung per unit UTF-16 di versi awal.
+    if let Some(bio) = c
+        .get("bio")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+    {
         let cut: String = bio.chars().take(200).collect();
         let dots = if bio.chars().count() > 200 { "..." } else { "" };
         t.push_str(&format!("> {cut}{dots}\n\n"));
@@ -133,7 +119,7 @@ fn caption(c: &Value) -> String {
     let pf = |k: &str| {
         profile
             .and_then(|p| p.get(k))
-            .filter(|v| crate::common::js_truthy_value(v))
+            .filter(|v| has_value(v))
             .map(|v| s(Some(v)))
     };
 
@@ -183,22 +169,19 @@ fn caption(c: &Value) -> String {
     t.push_str("╰┈┈┈┈┈┈┈┈⬡\n\n");
 
     t.push_str("╭┈┈⬡「 ⚔️ *ʙᴀᴛᴛʟᴇ* 」\n");
-    if let Some(v) = c.get("type").filter(|v| crate::common::js_truthy_value(v)) {
+    if let Some(v) = c.get("type").filter(|v| has_value(v)) {
         t.push_str(&crate::common::i18n_tr_fill(
             "plugins.bluearchive-char.kf40788eab1",
             &[("p0", &format!("{}", s(Some(v))))],
         ));
     }
-    if let Some(v) = c.get("role").filter(|v| crate::common::js_truthy_value(v)) {
+    if let Some(v) = c.get("role").filter(|v| has_value(v)) {
         t.push_str(&crate::common::i18n_tr_fill(
             "plugins.bluearchive-char.k4c940ad52e",
             &[("p0", &format!("{}", s(Some(v))))],
         ));
     }
-    if let Some(v) = c
-        .get("position")
-        .filter(|v| crate::common::js_truthy_value(v))
-    {
+    if let Some(v) = c.get("position").filter(|v| has_value(v)) {
         t.push_str(&crate::common::i18n_tr_fill(
             "plugins.bluearchive-char.k9c1a0394fb",
             &[("p0", &format!("{}", s(Some(v))))],
@@ -264,11 +247,11 @@ pub fn bluearchive_char(ctx: Ctx) -> Reply {
     };
 
     let cap = caption(&char);
-    // `char.img = data.img ? CDN + data.img: null`.
     let img = char
         .get("img")
-        .filter(|v| crate::common::js_truthy_value(v))
-        .map(|v| format!("{CDN}{}", js_str(Some(v))));
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(|img| format!("{CDN}{img}"));
 
     match img {
         Some(url) => Reply::image(MediaSource::url(url), cap).with_reaction("✅"),
@@ -388,7 +371,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("bluearchive-char").unwrap();
         assert_eq!(p.meta.name, "bluearchive-char");
         assert_eq!(p.meta.alias, ["bachar"]);
@@ -527,14 +510,13 @@ mod tests {
 
     #[test]
     fn an_unknown_name_falls_into_the_shared_error_text() {
-        // `char()` melempar; `catch` hanya memanggil `te(..)`, jadi teks
         // "Character … tidak ditemukan" tidak pernah tampil.
         let stub = Stub::new(DAFTAR, DETAIL);
         let r = run(stub.clone(), "sinkronisasi");
         assert_eq!(
             teks(&r),
             crate::common::error_template_bawaan(".", "bluearchive-char"),
-            "saran dari JS juga tidak ikut — thrown sebelum sampai ke sana"
+            "error sebelum saran ditampilkan"
         );
         assert_eq!(
             stub.seen.lock().unwrap().len(),
@@ -562,7 +544,7 @@ mod tests {
     }
 
     #[test]
-    fn a_catalog_entry_without_url_errors_like_the_js_typeerror() {
+    fn a_catalog_entry_without_url_returns_an_error() {
         let r = run(Stub::new(r#"[{"name":"Tanpa URL"}]"#, DETAIL), "apa saja");
         assert_eq!(
             teks(&r),
@@ -584,7 +566,6 @@ mod tests {
         let bio = "a".repeat(250);
         let detail = serde_json::json!({"name":"Aru", "bio": bio}).to_string();
         let t = teks(&run(Stub::new(DAFTAR, &detail), "aru"));
-        // `substring(0, 200)` + `...`, lalu baris ditutup `\n\n`.
         assert!(
             t.contains(&format!("> {}...\n\n", "a".repeat(200))),
             "potongannya 200 lalu titik tiga"
@@ -617,15 +598,15 @@ mod tests {
     }
 
     #[test]
-    fn falsy_profile_fields_drop_their_row() {
+    fn present_profile_fields_keep_their_row() {
         let detail = serde_json::json!({
             "name":"Aru",
             "profile":{"familyName":"", "age":0, "height":"154cm"}
         })
         .to_string();
         let t = teks(&run(Stub::new(DAFTAR, &detail), "aru"));
-        assert!(!t.contains("Family:"), "string kosong itu falsy");
-        assert!(!t.contains("Age:"), "0 itu falsy");
+        assert!(!t.contains("Family:"), "string kosong tidak ditampilkan");
+        assert!(t.contains("Age: *0*"), "angka nol tetap ditampilkan");
         assert!(t.contains("Height: *154cm*"));
     }
 

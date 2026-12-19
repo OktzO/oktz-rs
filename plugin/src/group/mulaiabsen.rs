@@ -1,18 +1,10 @@
-//! Buka sesi absen di `global.absensi[chat]`.
 //!
-//! `Keterbatasan:` `pruneAbsensi()` membaca `createdAt` yang di versi awal berupa string
-//! ISO dari `new Date().toISOString()`. `Ctx` tidak punya parser tanggal, jadi string itu
-//! diurai dengan fungsi lokal di bawah (bentuknya tetap `Date#toISOString`, persis seperti
-//! yang ditulis versi awal).
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 use serde_json::Value;
 
-use crate::common::{
-    JAKARTA_OFFSET_SECS, days_from_civil, jakarta_parts, jid_number, js_truthy_value, now_ms,
-};
+use crate::common::{JAKARTA_OFFSET_SECS, days_from_civil, jakarta_parts, jid_number, now_ms};
 
-/// Kunci session untuk `global.absensi`.
 pub(crate) const ABSENSI: &str = "absensi";
 
 /// `ABSENSI_MAX_CHATS = 500`.
@@ -27,7 +19,6 @@ pub(crate) const STILL_RUNNING: &str = "❌ *ᴍᴀsɪʜ ᴀᴅᴀ ᴀʙsᴇɴ*\
 > Ketik *.hapusabsen* untuk menghapus\n\
 > atau *.cekabsen* untuk melihat daftar";
 
-/// `new Date().toISOString()` untuk milidetik yang sama — bentuk yang
 /// persis dengan yang ditulis, hanya tanpa milidetik (
 /// tidak pernah dibaca: satu-satunya konsumennya `pruneAbsensi`).
 fn iso_utc(ms: i64) -> String {
@@ -35,8 +26,6 @@ fn iso_utc(ms: i64) -> String {
     format!("{y:04}-{mo:02}-{d:02}T{h:02}:{mi:02}:{s:02}.000Z")
 }
 
-/// `new Date(str).getTime()` untuk bentuk `Date#toISOString`. `None` kalau
-/// bentuknya bukan itu — `|| 0` di versi awal menutupi kasus yang sama.
 fn iso_ms(s: &str) -> Option<i64> {
     let (date, time) = s.split_once('T')?;
     let mut it = date.split('-');
@@ -57,7 +46,6 @@ fn iso_ms(s: &str) -> Option<i64> {
     Some(days_from_civil(y, mo as u32, d as u32) * 86_400_000 + (h * 3_600 + mi * 60 + sec) * 1000)
 }
 
-/// `pruneAbsensi()` — buang entri yang sudah lebih tua
 /// dari TTL, tapi hanya kalau peta sudah melewati batas 500 chat.
 pub(crate) fn prune_absensi(ctx: &Ctx) {
     let cutoff = now_ms() - TTL_MS;
@@ -71,9 +59,9 @@ pub(crate) fn prune_absensi(ctx: &Ctx) {
         map.retain(|_, entry| {
             let created = entry
                 .get("createdAt")
-                .filter(|v| js_truthy_value(v))
-                .or_else(|| entry.get("lastUpdate").filter(|v| js_truthy_value(v)))
-                .or_else(|| entry.get("lastActive").filter(|v| js_truthy_value(v)));
+                .filter(|v| !v.is_null())
+                .or_else(|| entry.get("lastUpdate").filter(|v| !v.is_null()))
+                .or_else(|| entry.get("lastActive").filter(|v| !v.is_null()));
             let ms = match created {
                 Some(Value::Number(n)) => n.as_f64().map(|f| f as i64),
                 Some(Value::String(s)) => iso_ms(s),
@@ -104,7 +92,7 @@ pub fn mulaiabsen(ctx: Ctx) -> Reply {
 
     let mut already_open = false;
     ctx.session_update(ABSENSI, |v| {
-        if v.get(&ctx.chat).is_some_and(js_truthy_value) {
+        if v.get(&ctx.chat).is_some_and(|entry| !entry.is_null()) {
             already_open = true;
         }
     });
@@ -187,7 +175,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("mulaiabsen").unwrap();
         assert_eq!(p.meta.name, "mulaiabsen");
         assert_eq!(p.meta.alias, ["startabsen", "bukaabsen", "openabsen"]);

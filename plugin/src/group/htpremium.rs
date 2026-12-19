@@ -1,11 +1,6 @@
 //! Hidetag dengan pemisah `|` untuk custom tag.
 //!
-//! `Keterbatasan:`
-//! 1. Cabang media di reply-mode butuh `quoted.download()`
-//! (`downloadContentMessage`) yang tidak ada di `Ctx`, jadi berhenti
 //! `Reply::None`.
-//! 2. `contextInfo.groupMentions: [{ groupJid, groupSubject: cmd }]` di mode
-//! teks tidak punya padanan di `Reply::TextQuoted` — teks tetap `@chat` +
 //! body dan mention per-jid, tapi tag `@everyone`/custom subject hilang.
 //! Upgrade path: tambah field group-mention ke `oktz-plugin-api` kalau
 //! klien lokal benar-benar relies pada `groupSubject`.
@@ -42,15 +37,11 @@ pub(crate) fn help(prefix: &str) -> String {
 )]
 pub fn htpremium(ctx: Ctx) -> Reply {
     let mentions = roster_jids(&ctx);
-    // Destructure versi awal: `const [cmd, text] = (m.text || '').split('|')`.
-    // Tanpa trim, segmen tambahan diabaikan, `undefined` = tidak ada.
-    // `cmd` hanya jadi `groupSubject` yang tidak bisa diimplementasikan — lihat `Keterbatasan:`.
     let mut it = ctx.text.split('|');
     let _cmd = it.next().unwrap_or_default();
     let text = it.next().map(str::to_string);
 
     if let Some(quoted) = ctx.quoted() {
-        // Cabang media tidak bisa diimplementasikan (lihat `Keterbatasan:` modul).
         if quoted.is_media() {
             return Reply::None;
         }
@@ -61,7 +52,6 @@ pub fn htpremium(ctx: Ctx) -> Reply {
         if final_text.is_empty() {
             return Reply::text(EMPTY);
         }
-        // `sock.sendMessage` tanpa `{ quoted }` di versi awal — teks polos.
         return Reply::Text {
             text: final_text,
             mentions,
@@ -146,7 +136,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("htpremium").unwrap();
         assert_eq!(p.meta.name, "htpremium");
         assert_eq!(p.meta.alias, ["hidetagpremium", "htprem"]);
@@ -160,12 +150,12 @@ mod tests {
         assert_eq!(p.meta.cooldown, 30);
         assert_eq!(p.meta.energi, 0);
         assert!(p.meta.is_group && p.meta.is_admin);
-        assert!(!p.meta.is_bot_admin, "isBotAdmin: false di JS");
+        assert!(!p.meta.is_bot_admin, "is_bot_admin false");
         assert!(!p.meta.is_private && !p.meta.is_owner && !p.meta.is_premium);
     }
 
     #[test]
-    fn the_other_js_names_resolve_to_the_same_plugin() {
+    fn the_other_names_resolve_to_the_same_plugin() {
         assert_eq!(
             oktz_plugin_api::find("hidetagpremium").unwrap().meta.name,
             "htpremium"
@@ -178,8 +168,6 @@ mod tests {
 
     #[test]
     fn text_mode_tags_the_chat_and_quotes_the_trigger() {
-        // `split('|')` tanpa trim: spasi setelah `|` ikut terbawa,
-        // seperti di versi awal.
         let r = run("everyone | hai semua", None);
         assert!(
             matches!(r, Reply::TextQuoted { .. }),

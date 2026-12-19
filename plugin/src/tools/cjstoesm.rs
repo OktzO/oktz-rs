@@ -1,8 +1,6 @@
 //! Ubah `require()`/`module.exports` jadi ESM.
 //!
-//! `Keterbatasan:` `sock.sendCodeBlock` tidak ada di API port, jadi hasil konversi dikirim
-//! sebagai teks biasa. Cabang `catch` versi awal tidak diport — konversi string di Rust
-//! tidak bisa gagal di tengah jalan seperti `replace` versi awal.
+//! Hasil konversi dikirim sebagai teks biasa.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
@@ -19,7 +17,7 @@ fn next_boundary(s: &str, i: usize) -> usize {
     }
 }
 
-/// `\w+` — versi awal `\w` = `[A-Za-z0-9_]`, tanpa `$`.
+/// Identifier `[A-Za-z0-9_]+`.
 fn ident_at(s: &str, i: usize) -> Option<usize> {
     let mut j = i;
     while let Some(c) = s[j..].chars().next() {
@@ -31,9 +29,7 @@ fn ident_at(s: &str, i: usize) -> Option<usize> {
     (j > i).then_some(j)
 }
 
-/// `\b` di depan posisi `i`: regex versi awal di sini tidak pakainya, tapi pemindai
-/// `const|let|var` dan `require` butuh batas agar `constant`/`myrequire` tidak
-/// ikut cocok.
+/// Batas kata sebelum posisi `i` agar `constant`/`myrequire` tidak ikut cocok.
 fn word_start_before(s: &str, i: usize) -> bool {
     s[..i].chars().next_back().is_none_or(|c| !is_word(c))
 }
@@ -72,7 +68,7 @@ fn async_prefix(s: &str, i: usize) -> (String, usize) {
     (String::new(), i)
 }
 
-/// `\(([^)]*)\)` — regex versi awal tidak bisa nesting, ini juga tidak.
+/// Ambil isi tanda kurung tanpa dukungan nesting.
 fn paren(s: &str, i: usize) -> Option<(String, usize)> {
     if !s[i..].starts_with('(') {
         return None;
@@ -193,7 +189,7 @@ fn obj_to_export(list: &str) -> String {
         .join(", ")
 }
 
-// --------- aturan 1..15, urutannya sama dengan versi awal ----------
+// --------- aturan konversi ----------
 
 /// `(?:const|let|var)\s*\{\s*([^}]+)\s*\}\s*=\s*require\(...\)\s*;?`
 fn r1(s: &str, i: usize) -> Option<(usize, String)> {
@@ -214,7 +210,6 @@ fn r1(s: &str, i: usize) -> Option<(usize, String)> {
 }
 
 /// `(?:const|let|var)\s+(\w+)\s*=\s*require\(...\)\.(\w+)\s*;?` — aturan ini
-/// yang menangkap `….default` (aturan `.default` di versi awal tidak pernah jalan).
 fn r2(s: &str, i: usize) -> Option<(usize, String)> {
     let k = decl_kw(s, i)?;
     let j = ws_fwd(s, k);
@@ -304,7 +299,7 @@ fn r6(s: &str, i: usize) -> Option<(usize, String)> {
 
 /// `(async\s+)?(function|class)\s*(\w*)\s*(\([^)]*\))?\s*\{`
 ///
-/// `params` dikembalikan INCLUDING tanda kurung — `(\([^)]*\))` di versi awal ikut
+/// `params` dikembalikan termasuk tanda kurung.
 /// ditulis apa adanya ke hasil. `classes` menolak `class`: hanya aturan
 /// `module.exports` (r7) yang memperbolehkannya, `exports.*` (r10) tidak.
 fn decl_tail(
@@ -348,7 +343,6 @@ fn r7(s: &str, i: usize) -> Option<(usize, String)> {
     Some((end, body))
 }
 
-/// `module.exports\s*=\s*(async\s+)?\(([^)]*)\)\s*=>`
 fn r8(s: &str, i: usize) -> Option<(usize, String)> {
     let j = eq_after(s, mod_exports(s, i)?)?;
     let (aw, k) = async_prefix(s, j);
@@ -392,7 +386,6 @@ fn r10(s: &str, i: usize) -> Option<(usize, String)> {
     Some((end, body))
 }
 
-/// `exports\.(\w+)\s*=\s*(async\s+)?\(([^)]*)\)\s*=>\s*\{`
 fn r11(s: &str, i: usize) -> Option<(usize, String)> {
     let p = exports_prop(s, i)?;
     let ke = ident_at(s, p)?;
@@ -614,7 +607,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("cjstoesm").unwrap();
         assert_eq!(p.meta.name, "cjstoesm");
         assert_eq!(p.meta.alias, ["cjs2esm", "cjsconvert"]);
@@ -649,10 +642,8 @@ mod tests {
         assert_eq!(text_of(&r), "import axios from 'axios';");
     }
 
-    // Semua hasil di bawah dicocokkan keluar dari `convertCjsToEsm` Node,
-    // bukan dikarang.
     #[test]
-    fn conversions_match_the_js_regex_pipeline() {
+    fn conversions_match_expected_output() {
         for (src, want) in [
             (
                 "const axios = require('axios')",
@@ -663,7 +654,7 @@ mod tests {
                 "const { a, b: c } = require('x')",
                 "import { a, b as c } from 'x';",
             ),
-            // `d: e: f` punya tiga bagian, jadi aturan versi awal jatuh ke `parts[0]`.
+            // Bagian dengan lebih dari dua token memakai token pertama.
             (
                 "var { a, b: c, d: e: f } = require('z')",
                 "import { a, b as c, d } from 'z';",

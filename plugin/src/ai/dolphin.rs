@@ -39,9 +39,7 @@ fn split_template(text: &str) -> (Option<&'static str>, &str) {
 
 /// `dolphinAI`.
 ///
-/// `data.split('\n\n').filter(l => l.startsWith('data: {'))` lalu
-/// `JSON.parse(l.substring(6))`. Parse yang gagal melempar keluar
-/// `.map` di versi awal — jadi di sini juga jadi `Err`, bukan dilewati diam-diam.
+/// `.map` di plugin ini — jadi di sini juga jadi `Err`, bukan dilewati diam-diam.
 fn dolphin_ai(http: &dyn HttpGet, question: &str, template: &str) -> Result<String, String> {
     let body = serde_json::json!({
         "messages": [{ "role": "user", "content": question }],
@@ -203,7 +201,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("dolphin").unwrap();
         assert_eq!(p.meta.name, "dolphin");
         assert_eq!(p.meta.alias, ["dolphinai", "dphn"]);
@@ -310,7 +308,7 @@ mod tests {
     }
 
     #[test]
-    fn a_stream_without_content_is_the_same_error_the_js_throws() {
+    fn a_stream_without_content_is_the_same_error_the_throws() {
         let http = Stub::ok("data: {\"choices\":[]}\n\n");
         let r = run(http.clone(), "x");
         assert_eq!(

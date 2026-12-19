@@ -1,6 +1,5 @@
 //! Atur variant tampilan menucat.
 //!
-//! `Keterbatasan:` `db.setting(key, value)` + `db.save()` (penulisan) dan `sock.sendButton`
 //! tidak diekspos ke plugin di registry Rust. Hanya baca `ctx.setting("menucatVariant")`
 //! yang tersedia. Cabang tulis (dengan argumen) dan kirim tombol interaktif (tanpa argumen)
 //! jatuh ke error / placeholder.
@@ -40,11 +39,8 @@ const VARIANTS: &[Variant] = &[
 /// Kunci setting untuk variant menucat.
 const SETTING_KEY: &str = "menucatVariant";
 
-/// Default variant saat tidak ada setting dan tidak ada config.ui.
 const DEFAULT_VARIANT: i64 = 2;
 
-/// Baca variant aktif: `db.setting("menucatVariant") || config.ui?.menucatVariant || 2`.
-/// `config.ui` tidak ada di `Runtime`, jadi defaultnya 2.
 fn variant_aktif(ctx: &Ctx) -> i64 {
     ctx.setting(SETTING_KEY)
         .and_then(serde_json::Value::as_i64)
@@ -85,7 +81,6 @@ pub fn setmenucat(ctx: Ctx) -> Reply {
 
     let Some(key) = variant.as_deref() else {
         // Tanpa argumen: tampilkan daftar variant (placeholder — tombol
-        // interaktif tidak dapat dikirim tanpa `sock.sendButton`).
         let current = variant_aktif(&ctx);
         return Reply::text(pesan_variant_aktif(current));
     };
@@ -95,7 +90,6 @@ pub fn setmenucat(ctx: Ctx) -> Reply {
         return Reply::text(ctx.tr("plugins.setmenucat.kf6ef388c3a").to_string());
     }
 
-    // `Keterbatasan:` `db.setting("menucatVariant", selected.id)` + `db.save()`
     // (penulisan database) tidak tersedia di registry Rust, jadi perubahan
     // tidak dapat disimpan.
     Reply::text(crate::common::error_template(&ctx)).with_reaction("☢")

@@ -1,9 +1,5 @@
 //! Hidetag dengan support reply pesan.
 //!
-//! `Keterbatasan:` cabang media (gambar/video/sticker/audio/dokumen) butuh
-//! `quoted.download()` (`downloadContentMessage`) yang tidak ada di `Ctx`, jadi hanya mode
-//! teks yang hidup. Reply-mode teks memakai `sock.sendMessage` tanpa `{ quoted: m }`
-//! (polos), sedangkan mode teks murni memakai `{ quoted: m }` — perbedaan itu dipertahankan
 //! lewat `Reply::Text` vs `Reply::TextQuoted`.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
@@ -42,7 +38,6 @@ pub fn ht(ctx: Ctx) -> Reply {
     mentions.truncate(MAX_MENTION);
 
     if let Some(quoted) = ctx.quoted() {
-        // Cabang media tidak bisa diimplementasikan (lihat `Keterbatasan:` modul).
         if quoted.is_media() {
             return Reply::None;
         }
@@ -134,10 +129,10 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("ht").unwrap();
         assert_eq!(p.meta.name, "ht");
-        assert_eq!(p.meta.alias, ["hidetag"], "elemen kedua name JS jadi alias");
+        assert_eq!(p.meta.alias, ["hidetag"], "elemen kedua name jadi alias");
         assert_eq!(p.meta.category, "group");
         assert_eq!(
             p.meta.description,
@@ -148,7 +143,7 @@ mod tests {
         assert_eq!(p.meta.cooldown, 300);
         assert_eq!(p.meta.energi, 0);
         assert!(p.meta.is_group && p.meta.is_admin);
-        assert!(!p.meta.is_bot_admin, "isBotAdmin: false di JS");
+        assert!(!p.meta.is_bot_admin, "is_bot_admin false");
         assert!(!p.meta.is_private && !p.meta.is_owner && !p.meta.is_premium);
     }
 
@@ -174,7 +169,7 @@ mod tests {
     }
 
     #[test]
-    fn the_second_js_name_resolves_to_the_same_plugin() {
+    fn the_second_name_resolves_to_the_same_plugin() {
         assert_eq!(oktz_plugin_api::find("hidetag").unwrap().meta.name, "ht");
         // `htprem` milik plugin `htpremium`, bukan milik `ht`.
         assert_eq!(

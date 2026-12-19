@@ -1,18 +1,16 @@
 //! Toggle global `settings.autoRead`.
 //!
-//! `Keterbatasan:` status tanpa argumen membaca `config.features.autoRead` sebagai fallback
 //! terakhir. `Ctx` tidak membawa config, jadi nilainya ikut yang di-hardcode — persis
 //! seperti `panel/cpanel.rs` melakukan untuk `config.pterodactyl.*`.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::Value;
 
-use crate::common::{js_truthy, text_keyword};
+use crate::common::text_keyword;
+use crate::owner::bernilai;
 
-/// Kunci `db.setting` yang dibaca dan ditulis.
 pub(crate) const KEY: &str = "autoRead";
 
-/// `config.features.autoRead` — nilai untuk `??` terakhir.
 pub(crate) const CONFIG_DEFAULT: bool = true;
 
 pub(crate) const STATUS: &str = "📖 *Auto Read*\n\n\
@@ -41,14 +39,12 @@ pub(crate) fn invalid(prefix: &str) -> String {
     INVALID.replace("{prefix}", prefix)
 }
 
-/// `db.setting("autoRead") ?? config.features?.autoRead ?? false`.
 ///
-/// `??` hanya jatuh ke default pada `null`/`undefined`, jadi `false`
 /// tersimpan tetap dipakai dan hanya menentukan teks status lewat `!m0`.
 pub(crate) fn current(settings: &Value) -> bool {
     match settings.get(KEY) {
         Some(Value::Null) | None => CONFIG_DEFAULT,
-        Some(v) => js_truthy(Some(v)),
+        Some(v) => bernilai(Some(v)),
     }
 }
 
@@ -116,7 +112,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("autoread").unwrap();
         assert_eq!(p.meta.name, "autoread");
         assert_eq!(p.meta.alias, ["readchat", "autobaca"]);
@@ -154,14 +150,12 @@ mod tests {
         assert_eq!(stored(&r), &serde_json::json!(true));
         let r = run(".", "\tOff\t", Value::Null);
         assert_eq!(stored(&r), &serde_json::json!(false));
-        // `m.text?.toLowerCase()?.trim()` — newline di ujung ikut hilang.
         let r = run(".", "on\n", Value::Null);
         assert_eq!(stored(&r), &serde_json::json!(true));
     }
 
     #[test]
     fn anything_else_falls_to_the_invalid_option_branch() {
-        // versi awal membandingkan `m.text` utuh tanpa parsing per kata, jadi
         // "on off" bukan "on" — ia jatuh ke cabang invalid dan tidak menulis.
         for text in ["on off", "enable", "1", "on.", "-", "😔"] {
             let r = run("!", text, Value::Null);
@@ -194,7 +188,6 @@ mod tests {
 
     #[test]
     fn a_missing_setting_falls_back_to_the_config_value() {
-        // `config.features.autoRead` = true di — kebalikan
         // anticall, jadi keduanya harus punya default sendiri.
         let r = run(".", "", Value::Null);
         assert!(
@@ -209,7 +202,6 @@ mod tests {
 
     #[test]
     fn a_stored_false_is_not_overwritten_by_the_config_default() {
-        // `??` hanya reacts ke null/undefined — `false` yang tersimpan tetap
         // dipakai, tidak ditimpa `true` dari config.
         let r = run(".", "", serde_json::json!({KEY: false}));
         assert!(
@@ -222,14 +214,14 @@ mod tests {
 
     #[test]
     fn a_stored_value_is_read_back_as_the_status() {
-        for truthy in [
+        for aktif in [
             serde_json::json!(true),
             serde_json::json!(1),
             serde_json::json!("ya"),
             serde_json::json!({}),
         ] {
-            let r = run(".", "", serde_json::json!({KEY: truthy.clone()}));
-            assert!(text_of(&r).contains("Status: *Aktif ✅*"), "{truthy}");
+            let r = run(".", "", serde_json::json!({KEY: aktif.clone()}));
+            assert!(text_of(&r).contains("Status: *Aktif ✅*"), "{aktif}");
         }
     }
 }

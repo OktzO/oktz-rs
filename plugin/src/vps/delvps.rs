@@ -44,7 +44,6 @@ pub fn delvps(ctx: Ctx) -> Reply {
         ));
     }
 
-    // `await m.reply('🗑️ *ᴍᴇɴɢʜᴀᴘᴜs ᴠᴘs...*\n\n> ID: `...`')`.
     let progres = Reply::text(ctx.tr_fill("plugins.delvps.k7504ac8aec", &[("p0", droplet_id)]));
 
     let url = format!("https://api.digitalocean.com/v2/droplets/{droplet_id}");
@@ -147,11 +146,11 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("delvps").unwrap();
         assert_eq!(p.meta.name, "delvps");
         assert_eq!(p.meta.commands, ["deldroplet", "deletevps"]);
-        assert!(p.meta.alias.is_empty(), "alias JS: []");
+        assert!(p.meta.alias.is_empty(), "alias kosong");
         assert_eq!(p.meta.category, "vps");
         assert_eq!(p.meta.description, "Hapus VPS DigitalOcean");
         assert_eq!(p.meta.usage, ".delvps <id>");
@@ -161,7 +160,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js() {
+    fn output_sesuai_perilaku() {
         let r = run(Stub::baru(), "123");
         assert_eq!(
             semua_teks(&r),

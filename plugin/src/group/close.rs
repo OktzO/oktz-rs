@@ -9,7 +9,6 @@ const SUDAH_TERTUTUP: &str = "⚠️ *ᴠᴀʟɪᴅᴀsɪ ɢᴀɢᴀʟ*\n\
      > Grup sudah dalam keadaan `tertutup`.\n\
      > Hanya admin yang bisa mengirim pesan.";
 
-/// Cabang `catch`.
 fn gagal(pesan: &str) -> String {
     crate::common::i18n_tr_fill(
         "plugins.close.k315b34d922",
@@ -17,7 +16,6 @@ fn gagal(pesan: &str) -> String {
     )
 }
 
-/// `m.groupMetadata.announce`.
 fn sudah_tertutup(ctx: &Ctx) -> Option<bool> {
     let meta = ctx.sock().metadata_grup(&ctx.chat).ok()?;
     Some(
@@ -44,9 +42,6 @@ fn sudah_tertutup(ctx: &Ctx) -> Option<bool> {
     is_bot_admin = true
 )]
 pub fn close(ctx: Ctx) -> Reply {
-    // Kalau metadata tidak terbaca, versi awal tetap memakai
-    // `groupMetadata` yang sudah menempel di pesan; di Rust sumbernya
-    // `sock`, jadi kegagalan di sini sama dengan kegagalan `catch`.
     match sudah_tertutup(&ctx) {
         Some(true) => return Reply::text(SUDAH_TERTUTUP),
         None => {
@@ -55,10 +50,6 @@ pub fn close(ctx: Ctx) -> Reply {
         Some(false) => {}
     }
 
-    // `sock.groupSettingUpdate(m.chat, 'announcement')`.
-    // Lihat catatan modul: operasi ini belum ada di `Sock`.
-
-    // `const senderNum = m.sender.split('@')[0]`.
     Reply::text_mention(
         ctx.tr_fill("plugins.close.kfbc12a1392", &[("p0", ctx.sender_number())]),
         ctx.sender.clone(),
@@ -194,7 +185,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("close").unwrap();
         assert_eq!(p.meta.name, "close");
         assert_eq!(p.meta.alias, ["tutup", "closegroup", "tutupgroup"]);
@@ -223,7 +214,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js_saat_grup_sudah_tertutup() {
+    fn output_sesuai_perilaku_saat_grup_sudah_tertutup() {
         let sock = Arc::new(StubSock {
             announce: Some(true),
             ..Default::default()
@@ -238,7 +229,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js_saat_grup_masih_terbuka() {
+    fn output_sesuai_perilaku_saat_grup_masih_terbuka() {
         let sock = Arc::new(StubSock {
             announce: Some(false),
             ..Default::default()
@@ -249,7 +240,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js_saat_metadata_gagal() {
+    fn output_sesuai_perilaku_saat_metadata_gagal() {
         let sock = Arc::new(StubSock {
             gagal: true,
             ..Default::default()

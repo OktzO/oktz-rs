@@ -393,7 +393,7 @@ impl ChallengeRuntime {
     }
 }
 
-/// Jalankan challenge JS di `ChallengeRuntime` sementara lalu langsung bebaskan
+/// Jalankan challenge JavaScript di `ChallengeRuntime` sementara lalu langsung bebaskan
 /// seluruh heap C QuickJS begitu selesai (tidak dipin di `thread_local!` selamanya).
 fn jalankan_challenge(js: &str) -> Option<Value> {
     ChallengeRuntime::baru()?.jalankan(js)

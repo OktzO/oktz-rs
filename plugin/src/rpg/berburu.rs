@@ -22,8 +22,6 @@ const ANIMALS: [Animal; 6] = [
     ("🦁 Singa", "taring_singa", 5, 1, 1, 1000, 25000),
 ];
 
-/// `animals.filter((a) => Math.random() * 100 <= a.chance)` — semua hewan
-/// dievaluasi, tidak ada short-circuit.
 fn caught() -> Vec<&'static Animal> {
     ANIMALS
         .iter()
@@ -62,7 +60,6 @@ pub fn berburu(ctx: Ctx) -> Reply {
     }
     rpg.insert("stamina".into(), serde_json::json!(stamina - STAMINA_COST));
 
-    // Pesan sebelum jeda `setTimeout`.
     let berburu = "Mengendap-endap masuk ke hutan... 🤫🌳\n\
                   Siapin panah dan bidik dengan teliti! 🏹👀"
         .to_string();
@@ -164,7 +161,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = plugin();
         assert_eq!(p.meta.name, "berburu");
         assert_eq!(p.meta.alias, ["huntanimal", "buru"]);
@@ -184,7 +181,6 @@ mod tests {
         }
     }
 
-    /// `stamina < 25` — nol TIDAK di-default ke 100 karena `??`, bukan `||`.
     #[test]
     fn no_stamina_at_all_blocks_the_hunt_and_costs_nothing() {
         for stamina in [0, 1, 24] {
@@ -212,7 +208,6 @@ mod tests {
         assert!(went, "25 harus lolos");
     }
 
-    /// `?? 100` — key yang hilang berarti 100, key yang 0 berarti kehabisan.
     #[test]
     fn a_missing_stamina_reads_as_one_hundred_but_zero_stays_zero() {
         assert_eq!(stamina_or_100(&Map::new()), 100);
@@ -281,7 +276,7 @@ mod tests {
     }
 
     #[test]
-    fn the_animal_table_keeps_every_js_row() {
+    fn animal_table_contains_all_entries() {
         assert_eq!(ANIMALS.len(), 6);
         assert_eq!(
             ANIMALS[0],
@@ -293,10 +288,8 @@ mod tests {
         );
     }
 
-    /// Pesan sebelum jeda persis sama dengan versi awal,
-    /// selalu mendahului pesan hasil.
     #[test]
-    fn output_sama_dengan_js() {
+    fn output_matches_expected() {
         for _ in 0..300 {
             let r = run(serde_json::json!({ "rpg": { "stamina": 100 }, "koin": 0, "exp": 0 }));
             let semua = crate::rpg::heal::reply_texts(&r);

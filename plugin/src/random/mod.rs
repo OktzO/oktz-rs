@@ -18,5 +18,5 @@ pub mod meme;
 pub mod lahelu;
 pub mod quotesimage;
 
-// Port (kunci `loli` + 29 tipe Nexray).
+// Gambar anime acak untuk 29 tipe.
 pub mod anime;

@@ -1,8 +1,7 @@
 //! Sticker meme dari gambar (memegen.link).
 //!
-//! `Keterbatasan:` versi awal mengunggah gambar 512x512 `contain` transparan ke Telegraph;
-//! `gambar` Rust tidak punya mode itu, jadi gambar diunggah apa adanya (dikonversi PNG
-//! kalau bisa) — memegen menyesuaikan ukuran latar sendiri.
+//! Gambar diunggah apa adanya (dikonversi PNG bila memungkinkan); memegen
+//! menyesuaikan ukuran latar sendiri.
 
 use oktz_plugin_api::registry::{IncomingKind, MultipartPart};
 use oktz_plugin_api::{Ctx, EXIF_EMOJIS, HttpCall, MediaSource, Reply, StickerOpsi, plugin};
@@ -148,7 +147,7 @@ pub fn smeme(ctx: Ctx) -> Reply {
         return Reply::text(format_salah(&ctx.prefix, &ctx.command));
     }
 
-    // `input.split("|").map(s => s.trim())` — hanya dua bagian pertama
+    // Pisahkan dengan `|` lalu trim; hanya dua bagian pertama
     // dipakai.
     let mut bagian = input.split('|');
     let top = bagian.next().unwrap_or("").trim().to_string();
@@ -329,7 +328,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js() {
+    fn output_sesuai_kontrak() {
         assert_eq!(
             pakai(".", "smeme"),
             "😂 *ᴍᴇᴍᴇ sᴛɪᴄᴋᴇʀ*\n\n> Reply atau kirim gambar/sticker/video dengan caption\n\n`Contoh: .smeme Top|Bottom`"
@@ -346,7 +345,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_sama_dengan_js() {
+    fn metadata_sesuai_kontrak() {
         let p = oktz_plugin_api::find("smeme").unwrap();
         assert_eq!(p.meta.name, "smeme");
         assert_eq!(p.meta.alias, ["memesticker", "memes"]);
@@ -368,7 +367,7 @@ mod tests {
     }
 
     #[test]
-    fn encode_text_mengikuti_aturan_js() {
+    fn encode_text_mengikuti_aturan_memegen() {
         assert_eq!(encode_text(""), "_");
         assert_eq!(encode_text("a-b"), "a--b");
         assert_eq!(encode_text("a_b"), "a__b");
@@ -377,7 +376,7 @@ mod tests {
     }
 
     #[test]
-    fn url_meme_mengikuti_pola_js() {
+    fn url_meme_mengikuti_pola_endpoint() {
         assert_eq!(
             url_meme("atas", "bawah", "https://telegra.ph/file/a.jpg"),
             "https://api.memegen.link/images/custom/atas/bawah.png?background=https%3A%2F%2Ftelegra.ph%2Ffile%2Fa.jpg"

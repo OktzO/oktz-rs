@@ -1,17 +1,15 @@
 //! Cari grup WhatsApp lewat `api.cuki.biz.id`.
 //!
-//! `Keterbatasan:` kunci API ada di `config.APIkey?.cuki`, dan `Ctx` tidak membawa config,
-//! jadi nilainya ikut yang di-hardcode — persis `search/android1.rs`. Effect-nya cabang
-//! "API key belum dikonfigurasi" jadi jalur yang benar-benar terpakai sampai router
-//! menyediakan config.
+//! Kunci API Cuki masih kosong sampai konfigurasi disediakan, sehingga cabang
+//! "API key belum dikonfigurasi" menjadi jalur utama.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 use serde_json::Value;
 
-use crate::common::js_truthy;
+use crate::search::nilai_terisi;
 use crate::tools::phisingataubukan::encode_uri_component;
 
-/// `config.APIkey?.cuki || ''` = `process.env.APIKEY_CUKI || ""`.
+/// Kunci API Cuki; kosong sampai konfigurasi tersedia.
 const CUKI_APIKEY: &str = "";
 
 /// Endpoint pencarian grup.
@@ -41,11 +39,7 @@ pub(crate) fn not_found(text: &str) -> String {
     )
 }
 
-/// `${value}` di versi awal — `undefined` untuk field yang hilang, `null`
-/// `null`, string apa adanya, nilai lain sebagai JSON kompak.
-///
-/// Sama dengan `search/apkmod.rs` dan `search/android1.rs`; kandidat
-/// `common.rs`.
+/// Nilai JSON untuk ditampilkan; field hilang menjadi `-`.
 pub(crate) fn interp(v: Option<&Value>) -> String {
     match v {
         None => "-".to_string(),
@@ -55,10 +49,7 @@ pub(crate) fn interp(v: Option<&Value>) -> String {
     }
 }
 
-/// Deskripsi dipotong 150 karakter UTF-16 lalu `...`.
-///
-/// `Keterbatasan:` batas versi awal dihitung per kode unit UTF-16; di sini per `char`, jadi
-/// emoji di dekat batas bisa berbeda satu karakter dari versi awal.
+/// Deskripsi dipotong 150 karakter lalu ditambah `...`.
 pub(crate) fn short_description(group: &Value) -> String {
     match group.get("description") {
         Some(Value::String(d)) if !d.is_empty() => {
@@ -72,14 +63,10 @@ pub(crate) fn short_description(group: &Value) -> String {
     }
 }
 
-/// `!data.status || !data.data?.groups?.length` —
-/// `(data.data, groups)` kalau ada hasil, `None` untuk cabang "tidak
-/// ditemukan".
-///
-/// Dipisah dari handler karena kunci API belum terbawa `Ctx`: tanpa fungsi ini
-/// jalur HTTP-nya mustahil diuji.
+/// Ambil `(data, groups)` bila status benar dan daftar grup tidak kosong;
+/// `None` berarti "tidak ditemukan".
 pub(crate) fn found_groups(data: &Value) -> Option<(&Value, &[Value])> {
-    if !js_truthy(data.get("status")) {
+    if !nilai_terisi(data.get("status")) {
         return None;
     }
     let head = data.get("data")?;
@@ -242,7 +229,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("carigrup").unwrap();
         assert_eq!(p.meta.name, "carigrup");
         assert_eq!(p.meta.alias, ["searchgrup", "findgrup", "grupwa"]);
@@ -293,7 +280,7 @@ mod tests {
     }
 
     #[test]
-    fn the_url_keeps_the_cuki_shape_of_the_js_endpoint() {
+    fn the_url_keeps_the_cuki_endpoint_shape() {
         assert_eq!(
             api_url("gb isian"),
             "https://api.cuki.biz.id/api/search/whatsapp-group?apikey=&query=gb%20isian"
@@ -358,7 +345,7 @@ mod tests {
     }
 
     #[test]
-    fn a_falsy_status_or_an_empty_group_list_is_not_found() {
+    fn an_invalid_status_or_an_empty_group_list_is_not_found() {
         // Jalur ini tidak bisa diuji lewat handler: kunci API belum terbawa
         // `Ctx`, jadi handler selalu berhenti lebih dulu.
         let body = r#"{"status": true, "data": {"query": "q", "total": 0, "groups": []}}"#;

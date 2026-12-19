@@ -23,7 +23,6 @@ const DOLLAR_RATE: i64 = 16_000;
 )]
 pub fn freelance(ctx: Ctx) -> Reply {
     let mut rpg = rpg_map(&ctx);
-    // `user.rpg.stamina ?? 100` — `??`, bukan `||`.
     let stamina = coalesce(rpg_int(&rpg, "stamina"), 100);
     if stamina < STAMINA_COST {
         return Reply::text(ctx.tr_fill(
@@ -39,7 +38,6 @@ pub fn freelance(ctx: Ctx) -> Reply {
     let koin = crate::common::int_field(&ctx, "koin");
     let gacha = math_random();
 
-    // Pesan sebelum jeda `setTimeout`.
     let ngetik = "Ngetik kode / nggambar di laptop... ⌨️\n\
                   Semoga klien nggak minta revisi! 🙏"
         .to_string();
@@ -121,8 +119,6 @@ mod tests {
         (oktz_plugin_api::find("freelance").unwrap().handler)(ctx)
     }
 
-    /// Teks balasan TERAKHIR — pesan hasil. Plugin ini mengirim satu pesan
-    /// lagi sebelum jeda `setTimeout`, jadi `Reply::Sequence` berisi dua teks.
     fn text_of(r: &Reply) -> String {
         let semua = crate::rpg::heal::reply_texts(r);
         assert!(!semua.is_empty(), "harus ada teks");
@@ -141,7 +137,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("freelance").unwrap();
         assert_eq!(p.meta.name, "freelance");
         assert_eq!(p.meta.alias, ["desain", "koding"]);
@@ -212,10 +208,9 @@ mod tests {
         );
     }
 
-    /// `user.rpg.stamina ?? 100` — `??` hanya menutup null/undefined, jadi nol
-    /// TETAP nol dan langsung memblokir (beda dari fishing/hunt yang pakai `||`).
+    /// Stamina nol tersimpan apa adanya dan langsung memblokir.
     #[test]
-    fn a_zero_stamina_stays_zero_because_nullish_coalescing_keeps_it() {
+    fn a_zero_stamina_is_preserved() {
         let r = run(serde_json::json!({ "rpg": { "stamina": 0 } }));
         let t = text_of(&r);
         assert!(t.starts_with("Otak ngebul mikirin error!"), "{t}");

@@ -1,6 +1,6 @@
 //! Set flag berhenti untuk broadcast private.
 //!
-//! `Keterbatasan:` versi awal memakai global mutable `global.statusBcpc` /
+//! Status bcpc disimpan di setting global.
 //! `global.stopBcpc`. `Ctx` hanya membawa `sessions`, jadi keduanya dipindah ke sana DENGAN
 //! KEY YANG SAMA — yang diimplementasikan harus memakai `session_set("statusBcpc"..)` dan
 //! `session_take("stopBcpc")`, kalau tidak kedua plugin tidak pernah melihat satu sama
@@ -16,7 +16,7 @@ pub(crate) const STOPPING: &str = "⏹️ Menghentikan broadcast private...";
 
 pub(crate) fn is_running(ctx: &Ctx) -> bool {
     ctx.session_get(STATUS_KEY)
-        .is_some_and(|v| crate::common::js_truthy_value(&v))
+        .is_some_and(|v| crate::owner::bernilai_ref(&v))
 }
 
 #[plugin(
@@ -65,7 +65,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("stopbcpc").unwrap();
         assert_eq!(p.meta.name, "stopbcpc");
         assert_eq!(p.meta.alias, ["stopbroadcastpc"]);
@@ -103,7 +103,7 @@ mod tests {
         assert_eq!(
             ctx.session_get(STOP_KEY),
             Some(serde_json::json!(true)),
-            "bcpc.js yang di-port harus membaca key ini"
+            "semua saluran bcpc harus membaca key ini"
         );
     }
 
@@ -120,7 +120,7 @@ mod tests {
     }
 
     #[test]
-    fn the_status_flag_is_read_with_js_truthiness() {
+    fn the_status_flag_is_read_with_truthiness() {
         for (stored, running) in [
             (serde_json::json!(true), true),
             (serde_json::json!(1), true),

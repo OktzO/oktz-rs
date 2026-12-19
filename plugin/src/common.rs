@@ -55,9 +55,7 @@ macro_rules! tanya_plugin {
 
 pub(crate) use tanya_plugin;
 
-/// `Math.floor(Math.random() * 101)` — inklusif 0..=100, bukan 0..100.
 pub(crate) fn percent_101() -> u32 {
-    use rand::Rng as _;
     rand::rng().random_range(0..101)
 }
 
@@ -104,36 +102,30 @@ pub(crate) fn cek_reply(ctx: &Ctx, percent: u32, label: &str, tiers: [&str; 5]) 
     }
 }
 
-/// `Math.floor(Math.random() * n)` — 0..=n-1, jadi range Rust `0..n` (n eksklusif).
+/// Bilangan acak 0..n (n eksklusif).
 pub(crate) fn roll(n: u32) -> u32 {
-    use rand::Rng as _;
     rand::rng().random_range(0..n)
 }
 
-/// `mentioned.split('@')[0]` + apakah target = sender.
+/// Nomor tampilan target dan apakah target sama dengan sender.
 ///
-/// Dua kalimat tiap plugin (self "kamu" vs orang lain "dia") ditentukan oleh
-/// `is_self`; nomor yang ditampilkan sudah dibuang `@server` dan `:device`.
+/// `is_self` memilih kalimat "kamu" vs "dia"; nomor yang ditampilkan sudah
+/// dibuang `@server` dan `:device`.
 pub(crate) fn num_and_self(ctx: &Ctx) -> (String, bool) {
     let target = ctx.mention_or_sender();
     let is_self = target == ctx.sender || ctx.mention_of(target) == ctx.mention_of(&ctx.sender);
     (tampil_jid(ctx, target), is_self)
 }
 
-/// Indeks acak seragam di `[0, len)` — padanan
-/// `Math.floor(Math.random() * len)`. Upper eksklusif.
+/// Indeks acak seragam di `[0, len)`.
 pub(crate) fn random_index(len: usize) -> usize {
     rand::rng().random_range(0..len)
 }
 
-/// `config.command?.prefix || '.'` — `config.command` tidak ada
-/// untuk field prefix, jadi yang tampil selalu `.`.
+/// Prefix tampilan command.
 pub(crate) const CONFIG_PREFIX: &str = ".";
 
-/// Ubah nama-nama command jadi baris `• *.<name>*`, buang duplikat, sort.
-///
-/// versi awal: `seen` Set + `commandList.sort()` (default sort = lexicographic).
-/// Rust `String` sort = byte order; sama untuk nama command ASCII.
+/// Ubah nama command jadi baris `• *.<name>*`, buang duplikat, urutkan.
 pub(crate) fn command_lines(names: impl Iterator<Item = String>) -> Vec<String> {
     let mut seen: Vec<String> = Vec::new();
     for name in names {
@@ -148,8 +140,7 @@ pub(crate) fn command_lines(names: impl Iterator<Item = String>) -> Vec<String> 
         .collect()
 }
 
-/// Baris daftar command dari registry yang lolos `pred` — padanan
-/// `getAllPlugins().filter(pred)` di versi awal.
+/// Baris daftar command dari registry yang lolos `pred`.
 pub(crate) fn registry_command_lines(pred: impl Fn(&PluginMeta) -> bool) -> Vec<String> {
     command_lines(
         all_plugins()
@@ -159,23 +150,11 @@ pub(crate) fn registry_command_lines(pred: impl Fn(&PluginMeta) -> bool) -> Vec<
     )
 }
 
-/// Balasan saat data bundled kosong — cabang `if (!item)` di versi awal.
-///
-/// Dengan const 63/61 baris di atas, cabang ini tidak mungkin terjadi
-/// produksi; tetap dibawa supaya logika `getRandomItem` (yang mengembalikan
-/// `null` untuk array kosong) tidak hilang, dan supaya bisa diuji.
+/// Balasan saat data kosong; dipertahankan untuk menguji cabang kosong.
 #[cfg(test)]
 pub(crate) const DATA_UNAVAILABLE: &str = "❌ Data tidak tersedia!";
 
-/// `getRandomItem(file)`:
-///
-/// ```js
-/// if (!data || data.length === 0) return null
-/// return data[Math.floor(Math.random() * data.length)]
-/// ```
-///
-/// Indeks `floor(r * len)` berarti batas ATAS eksklusif — padanan
-/// `random_range(0..len)`, bukan `0..=len`.
+/// Pilih item acak dari daftar; `None` bila daftar kosong.
 pub(crate) fn random_item(data: &[&'static str]) -> Option<&'static str> {
     if data.is_empty() {
         return None;
@@ -184,8 +163,7 @@ pub(crate) fn random_item(data: &[&'static str]) -> Option<&'static str> {
     Some(data[idx])
 }
 
-/// Satu-satunya output kedua plugin: `` ```<item>``` `` atau pesan
-/// data-tidak-tersedia. Tanpa mention — versi awal `m.reply` polos.
+/// Balasan data: item dalam code fence atau pesan data tidak tersedia.
 pub(crate) fn data_reply(ctx: &Ctx, data: &[&'static str]) -> Reply {
     match random_item(data) {
         Some(item) => Reply::text(format!("```{}```", item)),
@@ -193,12 +171,9 @@ pub(crate) fn data_reply(ctx: &Ctx, data: &[&'static str]) -> Reply {
     }
 }
 
-/// Rekonstruksi `m.body` lalu buang **satu** karakter pertama (`m.body.slice(1)`
-/// di versi awal — char itu adalah prefix).
+/// Rekonstruksi body command lalu buang satu karakter pertama (prefix).
 ///
-/// `Keterbatasan:` `Ctx` tidak membawa `body` mentah, jadi spasi ganda di tengah
-/// pesan akan dinormalkan jadi satu spasi. Tambahkan `body: String` ke `Ctx`
-/// kalau router nanti mau kesetiaan byte-per-byte.
+/// `Ctx` tidak membawa body mentah, jadi spasi ganda di tengah dinormalkan.
 pub(crate) fn body_stripped(ctx: &Ctx) -> String {
     let mut body = String::with_capacity(ctx.prefix.len() + ctx.command.len() + ctx.text.len() + 1);
     body.push_str(&ctx.prefix);
@@ -210,8 +185,7 @@ pub(crate) fn body_stripped(ctx: &Ctx) -> String {
     body.chars().skip(1).collect()
 }
 
-/// Bentuk balasan yang dipakai 10 plugin `?`:
-/// `` `${m.body.slice(1)}?\n*${answer}*` ``.
+/// Format balasan tanya: `<pertanyaan>?\n*<jawaban>*`.
 pub(crate) fn render_tanya(question: &str, answer: &str) -> String {
     format!("{question}?\n*{answer}*")
 }
@@ -242,9 +216,7 @@ pub(crate) fn tanya_reply_key(ctx: &Ctx, answers: &[&str], help: &str, key: &str
 // State tersimpan + roster — helper untuk batch plugin roster/state
 // =============================================================================
 
-/// `jid.split('@')[0]` — sama seperti versi awal. Device `:9` sengaja TIDAK dibuang:
-/// itu bentuk JID yang dipakai `m.sender`/mention, dan membuangnya membuat
-/// teks yang tampil tidak sama dengan yang di-mention.
+/// Bagian JID sebelum `@`; device `:9` dipertahankan agar sama dengan mention.
 pub(crate) fn jid_number(jid: &str) -> &str {
     jid.split('@').next().unwrap_or(jid)
 }
@@ -276,7 +248,7 @@ pub(crate) fn mention_jid(ctx: &Ctx, jid: &str) -> Option<String> {
     None
 }
 
-/// `[m.mentionedJid[0] || m.sender]` dalam bentuk yang aman di-mention.
+/// Mention target: mention pertama atau sender, dalam bentuk JID aman.
 pub(crate) fn mention_target(ctx: &Ctx) -> Vec<String> {
     mention_jid(ctx, ctx.mention_or_sender())
         .into_iter()
@@ -334,12 +306,7 @@ pub(crate) fn mentions_dari(ctx: &Ctx, jids: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// Target plugin "cek user": `m.mentionedJid[0]` kalau ada, selain itu sender.
-///
-/// `Keterbatasan:` versi awal pakai `m.quoted` lebih dulu dan `m.pushName` untuk nama.
-/// `Ctx` tidak membawa keduanya, jadi reply-mode dan nama push tidak bisa
-/// dicerminkan. Tambahkan `quoted: Option<...>` + `push_name: String`
-/// `Ctx` kalau router mau keduanya.
+/// Target plugin "cek user": mention pertama kalau ada, selain itu sender.
 pub(crate) struct UserTarget {
     pub jid: String,
     pub name: String,
@@ -358,16 +325,14 @@ pub(crate) fn user_target(ctx: &Ctx) -> UserTarget {
     }
 }
 
-/// `Number.isFinite(user[k] ?? default)` → i64. Field yang bukan angka dibaca
-/// sebagai `0` kalau ada, sama seperti `|| 0` di versi awal untuk `NaN`/`undefined`.
+/// Field integer user; nilai yang bukan angka dianggap 0.
 pub(crate) fn int_field(user: &Ctx, key: &str) -> i64 {
     user.user_field(key)
         .and_then(serde_json::Value::as_i64)
         .unwrap_or(0)
 }
 
-/// `arr || []` lalu dirender `${el}` per baris. String apa adanya; nilai lain
-/// sebagai JSON kompak — persis apa yang `${el}` lakukan di versi awal untuk objek.
+/// Render array JSON: string apa adanya, nilai lain sebagai JSON kompak.
 pub(crate) fn joined_strings(list: &[serde_json::Value]) -> Vec<String> {
     list.iter()
         .map(|v| match v.as_str() {
@@ -444,9 +409,8 @@ pub(crate) fn id_dari_target(value: &str) -> String {
     oktz_wa::bot::status_id(&serde_json::Value::String(value.to_string())).unwrap_or_default()
 }
 
-/// `Object.entries(map).filter(([, v]) => v.length > 0)` untuk peta roster-ish
-/// milik grup (`warnings`, `chatStats`). Urutan = urutan dokumen, sama
-/// `Object.entries` untuk key string.
+/// Entri peta dengan array tidak kosong (`warnings`, `chatStats`); urutan
+/// dokumen dipertahankan.
 pub(crate) fn non_empty_map_entries(
     value: Option<&serde_json::Value>,
 ) -> Vec<(String, serde_json::Value)> {
@@ -465,7 +429,7 @@ pub(crate) fn non_empty_map_entries(
 // Album gacha — `albumStats`
 // =============================================================================
 
-/// `TIER_VALUE`.
+/// Nilai tiap tier.
 pub(crate) const TIER_VALUE: [(&str, i64); 5] = [
     ("Common", 1),
     ("Rare", 2),
@@ -474,15 +438,11 @@ pub(crate) const TIER_VALUE: [(&str, i64); 5] = [
     ("Mythic", 16),
 ];
 
-/// `TIER_EXPECTED` =
+/// Nilai harapan per pull:
 /// `0.55*1 + 0.25*2 + 0.13*4 + 0.055*8 + 0.015*16` = 1.255.
-///
-/// Angka ditulis hasil hitung versi awal, bukan diturunkan ulang dari bobot, supaya
-/// ini persis pembanding yang dipakai versi awal dan tidak mengambang.
 pub(crate) const TIER_EXPECTED: f64 = 1.255;
 
-/// `tierEmoji` yang di-hardcode dua-duanya (,
-/// ) — tier yang tidak dikenal dapat `""`, bukan fallback.
+/// Emoji tiap tier; tier yang tidak dikenal menghasilkan string kosong.
 pub(crate) fn tier_emoji(tier: &str) -> &'static str {
     match tier {
         "Common" => "🟢",
@@ -494,8 +454,7 @@ pub(crate) fn tier_emoji(tier: &str) -> &'static str {
     }
 }
 
-/// Hasil [`album_stats`]. Field-nya mengikuti bentuk yang dikembalikan versi awal
-/// persis, termasuk `rarest` yang boleh `null`.
+/// Hasil [`album_stats`]; `rarest` boleh `null`.
 pub(crate) struct AlbumStats {
     pub total: i64,
     pub by_tier: serde_json::Map<String, serde_json::Value>,
@@ -506,8 +465,7 @@ pub(crate) struct AlbumStats {
     pub last10: Vec<serde_json::Value>,
 }
 
-/// `Number(byTier[t] || 0)` — `||` versi awal membuat `0`, `""`, `false`, dan `null`
-/// semua jadi 0, jadi `as_i64` yang gagal harus ikut jadi 0.
+/// Baca jumlah tier; nilai yang bukan angka dianggap 0.
 fn tier_count(by_tier: &serde_json::Map<String, serde_json::Value>, tier: &str) -> f64 {
     by_tier
         .get(tier)
@@ -515,9 +473,7 @@ fn tier_count(by_tier: &serde_json::Map<String, serde_json::Value>, tier: &str) 
         .unwrap_or(0.0)
 }
 
-/// Port `albumStats`. Fungsi ini ada DUA KALI di versi awal (husbu + waifu)
-/// tubuh yang persis sama dan konstanta yang sama, jadi satu implementasi
-/// melayani keduanya — bukan dua salinan yang bisa menyimpang diam-diam.
+/// Hitung statistik album dari riwayat dan statistik tersimpan.
 pub(crate) fn album_stats(history: &[serde_json::Value], stats: &serde_json::Value) -> AlbumStats {
     let num = |k: &str| {
         stats
@@ -543,7 +499,7 @@ pub(crate) fn album_stats(history: &[serde_json::Value], stats: &serde_json::Val
         0.0
     };
 
-    // `history.slice(-10).reverse()` — 10 terakhir, newest first.
+    // 10 terakhir, terbaru dulu.
     let start = history.len().saturating_sub(10);
     let last10 = history[start..].iter().rev().cloned().collect();
 
@@ -553,13 +509,13 @@ pub(crate) fn album_stats(history: &[serde_json::Value], stats: &serde_json::Val
         pity_counter: num("pityCounter") as i64,
         rarest: stats.get("rarest").filter(|v| !v.is_null()).cloned(),
         married_count: num("marriedCount") as i64,
-        // `Number(luck.toFixed(2))` — dua desimal, dibulatkan, bukan dipotong.
+        // Bulatkan dua desimal.
         luck: (luck * 100.0).round() / 100.0,
         last10,
     }
 }
 
-/// `String(count).padStart(3)` untuk angka bulat.
+/// Format angka bulat dengan lebar minimum 3.
 pub(crate) fn pad_start3(n: i64) -> String {
     let s = n.to_string();
     if s.len() >= 3 {
@@ -586,8 +542,7 @@ pub(crate) fn nama_perintah(meta: &oktz_plugin_api::PluginMeta) -> Vec<&str> {
     }
 }
 
-/// `bar(count)` dari album husbu/waifu: 20 sel, `Math.round(count/total*20)`
-/// terisi. `total == 0` → semua kosong (versi awal short-circuit, tidak NaN).
+/// Bar 20 sel proporsional `count/total`; `total == 0` menghasilkan semua kosong.
 pub(crate) fn album_bar(count: f64, total: f64) -> String {
     let pct = if total > 0.0 {
         (count / total * 20.0).round().clamp(0.0, 20.0) as usize
@@ -597,8 +552,7 @@ pub(crate) fn album_bar(count: f64, total: f64) -> String {
     format!("{}{}", "█".repeat(pct), "░".repeat(20 - pct))
 }
 
-/// Baris tier yang identik di dua album (,
-/// ) — label, padding, bar, semuanya sama.
+/// Baris tier album: tier, emoji, dan label ber-padding.
 pub(crate) const TIER_ROWS: [(&str, &str, &str); 5] = [
     ("Common", "🟢", "🟢 Common     "),
     ("Rare", "🔵", "🔵 Rare       "),
@@ -607,9 +561,7 @@ pub(crate) const TIER_ROWS: [(&str, &str, &str); 5] = [
     ("Mythic", "🔴", "🔴 Mythic     "),
 ];
 
-/// Tubuh render yang sama untuk album husbu dan waifu. Yang berbeda cuma
-/// judulnya — perintah gacha dan cabang "album kosong" tetap di plugin masing-
-/// masing karena keduanya memeriksa `history`, bukan `stats`.
+/// Render album dari statistik; judul ditentukan pemanggil.
 pub(crate) fn render_album(stats: &AlbumStats, title: &str) -> String {
     let total = stats.total as f64;
     let mut text = format!("📚 *{title}* 📚\n\n");
@@ -672,12 +624,9 @@ pub(crate) fn render_album(stats: &AlbumStats, title: &str) -> String {
     text
 }
 
-/// Member grup sebagai JID, apa adanya urutannya.
+/// Member grup sebagai JID dengan urutan asli.
 ///
-/// `Keterbatasan:` beberapa plugin versi awal memfilter JID bot sendiri
-/// (`id !== sock.user?.id`), dan `GroupRoster` tidak punya JID bot — hanya
-/// flag `is_bot_admin`. Pemanggil yang butuh filter itu harus menambahkan
-/// `bot_jid` ke `GroupRoster` lebih dulu.
+/// Roster tidak menyediakan JID bot, hanya `is_bot_admin`.
 pub(crate) fn roster_jids(ctx: &Ctx) -> Vec<String> {
     ctx.roster.member_jids()
 }
@@ -686,11 +635,10 @@ pub(crate) fn roster_jids(ctx: &Ctx) -> Vec<String> {
 // Waktu — Asia/Jakarta
 // =============================================================================
 
-/// `Asia/Jakarta` = UTC+7 sepanjang tahun, tanpa DST. Angka tetap, jadi
-/// konversi civil bisa ditulis tanpa dependensi tanggal.
+/// `Asia/Jakarta` = UTC+7 sepanjang tahun, tanpa DST.
 pub(crate) const JAKARTA_OFFSET_SECS: i64 = 7 * 60 * 60;
 
-/// `Date.now()` dalam milidetik.
+/// Waktu sekarang dalam milidetik.
 pub(crate) fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -731,8 +679,8 @@ pub(crate) fn rapikan_sesi_game(sesi: &mut serde_json::Value) {
 
 /// `(tahun, bulan 1-12, hari, jam, menit, detik)` di Asia/Jakarta.
 ///
-/// Implementasi algoritma civil-calendar Howard Hinnant (`days_from_civil` /
-/// `civil_from_days`) supaya crate ini tidak perlu dependensi tanggal.
+/// Implementasi algoritma civil-calendar Howard Hinnant supaya crate ini tidak
+/// perlu dependensi tanggal.
 pub(crate) fn jakarta_parts(ms: i64) -> (i64, u32, u32, u32, u32, u32) {
     let local = ms.div_euclid(1000) + JAKARTA_OFFSET_SECS;
     let days = local.div_euclid(86_400);
@@ -774,13 +722,12 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
     (if m <= 2 { y + 1 } else { y }, m, d)
 }
 
-/// `String(n).padStart(2, '0')`.
+/// Format dua digit.
 pub(crate) fn pad2(n: u32) -> String {
     format!("{n:02}")
 }
 
-/// `MMMM` versi `Intl.DateTimeFormat('id-ID')` — sama dengan array bulan
-/// panjang yang dip-hardcode.
+/// Nama bulan panjang bahasa Indonesia.
 pub(crate) const MONTHS_ID: [&str; 12] = [
     "Januari",
     "Februari",
@@ -796,19 +743,19 @@ pub(crate) const MONTHS_ID: [&str; 12] = [
     "Desember",
 ];
 
-/// `formatPattern(date, 'D MMMM YYYY')`.
+/// Format tanggal panjang `D MMMM YYYY`.
 pub(crate) fn date_long(ms: i64) -> String {
     let (y, m, d, ..) = jakarta_parts(ms);
     format!("{d} {} {y}", MONTHS_ID[(m - 1) as usize])
 }
 
-/// `formatPattern(date, 'DD/MM/YYYY')`.
+/// Format tanggal `DD/MM/YYYY`.
 pub(crate) fn date_dmy(ms: i64) -> String {
     let (y, m, d, ..) = jakarta_parts(ms);
     format!("{}/{}/{}", pad2(d), pad2(m), y)
 }
 
-/// `formatPattern(date, 'HH:mm')`.
+/// Format jam `HH:mm`.
 pub(crate) fn time_hm(ms: i64) -> String {
     let (_, _, _, h, mi, _) = jakarta_parts(ms);
     format!("{}:{}", pad2(h), pad2(mi))
@@ -818,10 +765,8 @@ pub(crate) fn time_hm(ms: i64) -> String {
 // Probe registry —
 // =============================================================================
 
-/// Loop atas `m.args` yang dipakai kedua plugin probe: header, lalu
-/// `getPlugin(cmd)` + satu blok per argumen. Argumen tak dikenal dapet baris
-/// "Tidak ditemukan!", dan seluruh hasil di-`trim()`
-/// `m.reply(responseText.trim())`.
+/// Render hasil probe registry: header diikuti satu blok per argumen; argumen
+/// tak dikenal menjadi baris "Tidak ditemukan!". Hasil di-trim.
 pub(crate) fn render_probe(
     ctx: &Ctx,
     header: &str,
@@ -846,13 +791,8 @@ pub(crate) fn render_probe(
 // Helper batch owner/group/rpg — `on/off`, list-of-strings, group flags
 // =============================================================================
 
-/// Kebenaran JavaScript untuk satu nilai JSON — padanan `!value` / `if (value)`
-/// yang dipakai seluruh plugin guard.
-///
-/// Bedanya dari `Option::is_some` dan dari `as_bool`: `null`, `false`, `0`,
-/// `""` semuanya falsy, sementara `{}` dan `[]` truthy. Plugin yang menulis
-/// `if (!user.x)` di versi awal tidak boleh memperlakukan objek kosong sebagai "tidak
-/// ada".
+/// Nilai JSON dianggap truthy kecuali `null`, `false`, `0`, dan string kosong;
+/// objek serta array kosong tetap truthy.
 pub(crate) fn js_truthy(v: Option<&serde_json::Value>) -> bool {
     match v {
         None | Some(serde_json::Value::Null) => false,
@@ -863,38 +803,27 @@ pub(crate) fn js_truthy(v: Option<&serde_json::Value>) -> bool {
     }
 }
 
-/// Bentuk single-argument untuk pemanggilan method-chain
-/// `Option<&Value>::is_some_and`, yang meneruskan
-/// `&Value` (bukan `Option<&Value>`).
+/// Bentuk `&Value` untuk `Option::is_some_and`.
 pub(crate) fn js_truthy_value(v: &serde_json::Value) -> bool {
     js_truthy(Some(v))
 }
 
-/// `!value` — bentuk yang dipakai plugin guard.
+/// Kebalikan [`js_truthy`].
 pub(crate) fn js_falsy(v: Option<&serde_json::Value>) -> bool {
     !js_truthy(v)
 }
 
-/// `m.args[0]?.toLowerCase()` — argumen pertama sebagai kata kunci.
-///
-/// `None` kalau tidak ada argumen. Plugin yang cabangnya `if (!args[0])`
-/// memakai ini sebagai pemisah cabang status-vs-tulis.
+/// Argumen pertama dalam huruf kecil; `None` bila tidak ada argumen.
 pub(crate) fn first_keyword(ctx: &Ctx) -> Option<String> {
     ctx.args.first().map(|a| a.to_lowercase())
 }
 
-/// `m.text?.toLowerCase()?.trim()` — SELURUH teks setelah command, bukan hanya
-/// token pertama. Plugin yang cabangnya `if (!args[0])`
-/// memakai ini sebagai pemisah cabang status-vs-tulis.
+/// Seluruh teks setelah command dalam huruf kecil dan trim.
 pub(crate) fn text_keyword(ctx: &Ctx) -> String {
     ctx.text.trim().to_lowercase()
 }
 
-/// `arr || []` dari store, dipakai saat menulis balik daftar.
-///
-/// Membaca JSON array; bentuk lain (termasuk `null` dari grup yang belum pernah
-/// ada) menjadi vektor kosong — persis `|| []` di versi awal, bukan `as_array`
-/// diam-diam homeowner data lain.
+/// Daftar string dari nilai JSON array; bentuk lain menjadi vektor kosong.
 pub(crate) fn string_list(value: Option<&serde_json::Value>) -> Vec<String> {
     value
         .and_then(serde_json::Value::as_array)
@@ -902,7 +831,6 @@ pub(crate) fn string_list(value: Option<&serde_json::Value>) -> Vec<String> {
             a.iter()
                 .map(|v| match v.as_str() {
                     Some(s) => s.to_string(),
-                    // `${el}` di versi awal: objek jadi JSON kompak, bukan error.
                     None => v.to_string(),
                 })
                 .collect()
@@ -910,9 +838,8 @@ pub(crate) fn string_list(value: Option<&serde_json::Value>) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// `parseInt(x)` — `Option<i64>`: `None` untuk string yang tidak diawali
-/// angka, sama seperti `NaN`. String `"50px"` jadi `50`, bukan error, karena
-/// `parseInt` berhenti di karakter non-digit pertama.
+/// Parse integer di awal string; sisa token setelah angka diabaikan.
+/// `None` bila tidak ada angka di awal.
 pub(crate) fn parse_int(raw: &str) -> Option<i64> {
     let t = raw.trim_start();
     let mut end = 0;
@@ -926,17 +853,12 @@ pub(crate) fn parse_int(raw: &str) -> Option<i64> {
     t[..end].parse::<i64>().ok()
 }
 
-/// `Number.isInteger(parseInt(args[i]) || 0)` untuk indeks berbasis-1
-/// argumen: `hapusstok 1 3` → produk 0, item 2. Argumen yang bukan angka
-/// menjadi `0`, sama seperti `|| 0` di versi awal.
+/// Indeks argumen berbasis 1; argumen yang bukan angka menjadi `0`.
 pub(crate) fn arg_index(ctx: &Ctx, pos: usize) -> i64 {
     ctx.args.get(pos).and_then(|a| parse_int(a)).unwrap_or(0) - 1
 }
 
-/// `new URL(...)` yang dipakai plugin hanya untuk `protocol` + `hostname`.
-/// `https://user@SFILE.MOBI:8443/x?y#z` -> `Some("sfile.mobi")`; skema selain
-/// http/https, host kosong, dan URL tanpa `://` -> `None` (padanan `URL`
-/// melempar).
+/// Ambil hostname dari URL http/https; `None` bila skema/host tidak valid.
 pub(crate) fn host_dari(url: &str) -> Option<String> {
     let (scheme, rest) = url.trim().split_once("://")?;
     let scheme = scheme.to_ascii_lowercase();
@@ -955,22 +877,17 @@ pub(crate) fn host_dari(url: &str) -> Option<String> {
     Some(host.to_ascii_lowercase())
 }
 
-/// `filename.replace(/[<>:"/\\|?*]/g, "")` — karakternya **dihapus**, bukan
-/// diganti.mis. `"a<b>c.mp4"` -> `"abc.mp4"`.
+/// Buang karakter terlarang nama berkas: `< > : " / \ | ? *`.
 pub(crate) fn scrub_nama_berkas(nama: &str) -> String {
     nama.chars()
         .filter(|c| !matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*'))
         .collect()
 }
 
-/// `te(m.prefix, m.command, m.pushName)`.
+/// Render template error dari config runtime dan `Ctx`.
 ///
-/// `config.errorTemplate` selalu terisi di produksi, jadi
-/// teks fallback `☢ *ᴇʀʀᴏʀ*` adalah kode mati. Template
-/// runtime dibaca dari [`oktz_core::config::Runtime::error_template`];
-/// kosong berarti template bawaan di bawah.
-/// Keterbatasan: fallback ini tsundere, beda dari template versi awal (lihat catatan
-/// `oktz_core::config::Messages`).
+/// Template dibaca dari [`oktz_core::config::Runtime::error_template`]; bila
+/// bahasa tidak cocok atau template kosong, pakai katalog bawaan.
 pub(crate) fn error_template(ctx: &oktz_plugin_api::Ctx) -> String {
     let config = ctx.config();
     let lang = ctx.lang();
@@ -1013,10 +930,7 @@ pub(crate) fn error_template(ctx: &oktz_plugin_api::Ctx) -> String {
     )
 }
 
-/// Template bawaan dengan `{pushName}` sudah jadi `User`.
-///
-/// Dipakai test dan helper yang belum punya `Ctx`; jalur produksi memakai
-/// [`error_template`] supaya `config.errorTemplate` + `m.pushName` ikut.
+/// Template error bawaan untuk test dan helper tanpa `Ctx`.
 #[cfg(test)]
 pub(crate) fn error_template_bawaan(prefix: &str, command: &str) -> String {
     format!(
@@ -1026,9 +940,7 @@ pub(crate) fn error_template_bawaan(prefix: &str, command: &str) -> String {
     )
 }
 
-/// `formatDuration` — jam/hari ke-atas diturunkan
-/// Menit ke-atas, bukan dari detik ke-atas, jadi `1 jam 0 menit` bukan
-/// `60 menit 0 detik`.
+/// Format durasi hari/jam/menit/detik; menit ke-atas diturunkan, bukan detik.
 pub(crate) fn format_duration_lang(lang: &str, ms: i64) -> String {
     use oktz_core::i18n::keys::router as k;
     let unit = |one: &'static str, many: &'static str, n: i64| {
@@ -1075,11 +987,6 @@ pub(crate) fn format_duration(ms: i64) -> String {
     format_duration_lang(oktz_core::i18n::DEFAULT_LANG, ms)
 }
 
-#[allow(dead_code)]
-pub(crate) fn format_duration_ctx(ctx: &Ctx, ms: i64) -> String {
-    format_duration_lang(&ctx.lang(), ms)
-}
-
 #[cfg(test)]
 mod tests_durasi {
     use super::*;
@@ -1113,8 +1020,8 @@ mod tests_cek {
 
     #[test]
     fn percent_can_reach_both_ends() {
-        // Math.random()*101 inklusif 100 — kalau range-nya 0..100, nilai 100
-        // tak akan pernah muncul dan tier teratas jadi dead branch.
+        // Range inklusif 0..=100; kalau 0..100, nilai 100 tidak pernah muncul
+        // dan tier teratas jadi dead branch.
         let mut saw_high = false;
         for _ in 0..2000 {
             let p = percent_101();
@@ -1152,7 +1059,7 @@ mod tests_cek {
 
     #[test]
     fn tier_thresholds_match_js_bands_exactly() {
-        // Batas inklusif, persis seperti `percent >= N` di versi awal.
+        // Batas inklusif `percent >= N`.
         for (percent, expected) in [
             (100, "tier-a"),
             (90, "tier-a"),
@@ -1388,7 +1295,7 @@ mod tests_cek2 {
 
     #[test]
     fn roll_is_zero_inclusive_and_n_exclusive() {
-        // Penegak aturan `Math.floor(Math.random() * N)` = 0..=N-1.
+        // Nilai acak 0..=N-1.
         let (lo, hi) = observed(SAMPLES, || roll(101));
         assert_eq!(lo, 0, "0 harus mungkin terjadi");
         assert_eq!(hi, 100, "batas atas = n-1, bukan n");
@@ -1783,18 +1690,15 @@ mod tests_cek2 {
     }
 
     #[test]
-    fn cektinggi_other_variant_keeps_the_js_inconsistent_wording() {
-        // versi awal: kalimat self = "Tinggi badan", kalimat other = "tingkat ketinggian".
-        // Bukan typo yang perlu dirapikan — itu isi file aslinya.
+    fn cektinggi_other_variant_keeps_distinct_wording() {
+        // Self memakai "Tinggi badan", other memakai "tingkat ketinggian".
         assert!(tinggi_text(&ctx_self(), 180).contains("Tinggi badan kamu"));
         assert!(tinggi_text(&ctx_other(false), 180).contains("tingkat ketinggian"));
     }
 
-    /// `mentioned.split('@')[0]` membuang `@server`, TAPI tidak membuang `:3`.
+    /// `jid_number` membuang `@server`, tapi tidak membuang `:3`.
     ///
-    /// Jadi `628999:3@s.whatsapp.net` ditampilkan sebagai `@628999:3` — persis
-    /// seperti versi awal. Tes ini menjaga itu; kalau suatu saat `:3` ikut dibuang,
-    /// berarti port sudah menyimpang dari versi awal.
+    /// `628999:3@s.whatsapp.net` ditampilkan sebagai `@628999:3`.
     #[test]
     fn mention_drops_server_but_keeps_device_in_both_display_and_mentions() {
         let ctx = ctx_other(true);
@@ -1804,7 +1708,7 @@ mod tests_cek2 {
         };
         assert!(
             text_reply(&reply).contains("berat badan @628999:3 yak?"),
-            "display harus menyisakan device seperti JS: {:?}",
+            "display harus menyisakan device: {:?}",
             text_reply(&reply)
         );
         assert_eq!(mentions_of(&reply), ["628999:3@s.whatsapp.net"]);
@@ -1839,8 +1743,7 @@ mod tests_cek2 {
 
     // ------------------------------------------------------------ registry
 
-    /// Tiap plugin didaftarkan dengan meta yang benar-benar tertulis
-    /// `pluginConfig` masing-masing — bukan nilai default macro.
+    /// Tiap plugin didaftarkan dengan meta masing-masing — bukan nilai default macro.
     #[test]
     fn all_six_register_with_their_real_meta() {
         let expected: [(&str, &[&str], &str); 6] = [
@@ -1863,7 +1766,7 @@ mod tests_cek2 {
             assert_eq!(p.meta.category, "cek", "{name} category");
             assert_eq!(p.meta.alias, alias, "{name} alias");
             assert_eq!(p.meta.description, description, "{name} description");
-            // Semua enam menulis `cooldown: 5, energi: 0` eksplisit di versi awal.
+            // Semua enam menulis `cooldown: 5, energi: 0` eksplisit.
             assert_eq!(p.meta.cooldown, 5, "{name} cooldown");
             assert_eq!(p.meta.energi, 0, "{name} energi");
             assert!(!p.meta.is_private, "{name} isPrivate=false");
@@ -1875,7 +1778,7 @@ mod tests_cek2 {
     }
 
     #[test]
-    fn usage_and_example_match_js_verbatim() {
+    fn usage_and_example_match_expected_values() {
         for (name, usage, example) in [
             ("cekkarma", ".cekkarma <nama>", ".cekkarma Budi"),
             ("cekumur", ".cekumur <nama>", ".cekumur Budi"),
@@ -1895,9 +1798,9 @@ mod tests_cek2 {
         for (alias, name) in ALIAS_OWNERS {
             let found = oktz_plugin_api::find(alias)
                 .unwrap_or_else(|| panic!("alias {alias} tidak resolve"));
-            // Alias yang namanya sama dengan command plugin lain kalah di versi awal
+            // Alias yang namanya sama dengan command plugin lain kalah oleh command;
             // `pintar` milik `siapa` (`bego`).
-            let owner = super::tests_roster_state::js_owner_of_alias(alias, name);
+            let owner = super::tests_roster_state::owner_of_alias(alias, name);
             assert_eq!(found.meta.name, owner, "alias {alias} salah resolve");
         }
     }
@@ -1905,12 +1808,12 @@ mod tests_cek2 {
     /// Kalau plugin dari batch lain memakai alias yang sama, `find()` mengembalikan
     /// yang menang duluan —alias hilang tanpa error. Test ini yang menangkapnya.
     ///
-    /// Pengecualian: key yang memang bentrok di versi awal (lihat `JS_COLLISIONS`). Di
-    /// sana duplikasi memang terjadi juga di versi awal, jadi yang diuji hanya
-    /// "plugin pemilik batch ini masih ikut tercantum", bukan keunikannya.
+    /// Pengecualian: key yang memang bentrok (lihat `KNOWN_COLLISIONS`). Di
+    /// sana duplikasi memang ada, jadi yang diuji hanya "plugin pemilik batch
+    /// ini masih ikut tercantum", bukan keunikannya.
     #[test]
     fn every_alias_of_this_batch_is_claimed_by_exactly_one_plugin() {
-        let collisions = super::tests_roster_state::JS_COLLISIONS;
+        let collisions = super::tests_roster_state::KNOWN_COLLISIONS;
         for (alias, name) in ALIAS_OWNERS {
             let owners: Vec<&str> = oktz_plugin_api::all_plugins()
                 .iter()
@@ -2013,8 +1916,7 @@ mod tests_batch_g {
         render_asmaul_page1,
     };
 
-    // TABEL META — dari rest.json (manifest plugin yang belum diimplementasikan). Field
-    // tidak di-set plugin memakai defaultConfig versi awal: cooldown 3, energi 0, example "".
+    // TABEL META — field yang tidak di-set memakai default: cooldown 3, energi 0, example "".
     type MetaRow = (
         &'static str,
         &'static [&'static str],
@@ -2330,7 +2232,7 @@ mod tests_batch_g {
     ];
 
     /// (nama, label, tier teratas, tier terbawah) — kata & deskripsi diambil
-    /// dari file versi awal aslinya.
+    /// dari definisi plugin.
     type FourTierRow = (&'static str, &'static str, &'static str, &'static str);
 
     const FOUR_TIER_CASES: [FourTierRow; 23] = [
@@ -2523,7 +2425,7 @@ mod tests_batch_g {
                 assert_eq!(p.meta.cooldown, cooldown);
                 assert_eq!(p.meta.energi, energi);
                 assert!(p.meta.is_enabled);
-                assert!(!p.meta.is_private, "defaultConfig JS isPrivate=false");
+                assert!(!p.meta.is_private, "isPrivate default false");
                 assert!(!p.meta.is_group);
                 assert!(!p.meta.is_admin);
                 assert!(!p.meta.is_bot_admin);
@@ -2575,8 +2477,7 @@ mod tests_batch_g {
 
     #[test]
     fn every_is_owner_plugin_is_known() {
-        // Dibuat dari catatan internal
-        // (`isOwner === true` di pluginConfig versi awal), difilter ke plugin
+        // Dibuat dari catatan internal (`is_owner = true`), difilter ke plugin
         // sudah ter-port. Tujuannya menangkap plugin baru yang diam-diam
         // menyalakan `is_owner` tanpa dihitung — bukan daftar plugin owner.
         const KNOWN: &[&str] = &[
@@ -2768,7 +2669,7 @@ mod tests_batch_g {
             "upch",
             // (isOwner: true).
             "autoanimewinbu",
-            // Diagnostik sementara, BUKAN plugin versi awal: uji 30 variasi payload/
+            // Diagnostik sementara, bukan plugin produksi: uji 30 variasi payload/
             // amplop/ukuran/audio kartu HTML AIRich (lihat `tools/cekkartu.rs`).
             "cekkartu",
         ];
@@ -2791,9 +2692,9 @@ mod tests_batch_g {
             for alias in aliases.iter() {
                 let found = oktz_plugin_api::find(alias)
                     .unwrap_or_else(|| panic!("alias {alias} tidak resolve"));
-                // Alias yang namanya sama dengan command plugin lain kalah
-                // versi awal — `kaya` milik `siapa` (`bego`).
-                let owner = super::tests_roster_state::js_owner_of_alias(alias, name);
+                // Alias yang namanya sama dengan command plugin lain kalah oleh
+                // command — `kaya` milik `siapa` (`bego`).
+                let owner = super::tests_roster_state::owner_of_alias(alias, name);
                 assert_eq!(&found.meta.name, owner, "alias {alias} salah resolve");
             }
         }
@@ -2802,11 +2703,10 @@ mod tests_batch_g {
     /// `find()` mengembalikan entri pertama yang cocok, jadi satu alias
     /// diklaim dua plugin akan membuat `find(alias)` mengembalikan plugin
     /// salah. Semua key (nama + alias) batch ini harus eksklusif — kecuali key
-    /// yang memang bentrok di versi awal, yang tidak bisa dipisah tanpa mengubah
-    /// perilaku yang sudah berjalan di produksi versi awal.
+    /// yang memang bentrok dan tidak bisa dipisah tanpa mengubah perilaku.
     #[test]
     fn no_key_collides_with_another_registered_plugin() {
-        let collisions = super::tests_roster_state::JS_COLLISIONS;
+        let collisions = super::tests_roster_state::KNOWN_COLLISIONS;
         for (name, aliases, ..) in META {
             for key in std::iter::once(name).chain(aliases.iter().copied()) {
                 let owners: Vec<&str> = all_plugins()
@@ -2955,7 +2855,7 @@ mod tests_batch_g {
     }
 
     #[test]
-    fn tier_bands_match_the_javascript_thresholds_exactly() {
+    fn tier_bands_match_thresholds_exactly() {
         for (percent, expected) in [
             (100, "tier-a"),
             (90, "tier-a"),
@@ -3017,10 +2917,9 @@ mod tests_batch_g {
         }
     }
 
-    /// versi awal `mentioned.split('@')[0]` hanya membuang bagian `@server`; device
-    /// `:3` ikut tertinggal karena itu bagian hasil split pertama.
+    /// `jid_number` hanya membuang bagian `@server`; device `:9` ikut tertinggal.
     #[test]
-    fn display_number_keeps_the_device_suffix_like_js_split() {
+    fn display_number_keeps_the_device_suffix() {
         let r = cek_reply(&ctx_with(Some("628999:3@s.whatsapp.net")), 75, "x", T);
         match &r {
             Reply::Text { text, mentions } => {
@@ -3033,8 +2932,7 @@ mod tests_batch_g {
 
     #[test]
     fn percent_101_can_reach_both_ends() {
-        // `Math.floor(Math.random() * 101)` inklusif 100. Kalau range-nya
-        // 0..100, tier teratas jadi cabang mati.
+        // Range inklusif 0..=100; kalau 0..100, tier teratas jadi cabang mati.
         let (mut saw_high, mut saw_low) = (false, false);
         for _ in 0..4000 {
             let p = percent_101();
@@ -3138,7 +3036,7 @@ mod tests_batch_g {
     }
 
     #[test]
-    fn jodoh_desc_bands_match_javascript() {
+    fn jodoh_desc_bands_match_thresholds() {
         for (percent, expected) in [
             (100, "Jodoh banget! Langsung nikah aja! 💍"),
             (90, "Jodoh banget! Langsung nikah aja! 💍"),
@@ -3174,7 +3072,7 @@ mod tests_batch_g {
     // - cekkepribadian -----------------------------------------------------
 
     #[test]
-    fn personalities_table_matches_the_javascript_order() {
+    fn personalities_table_matches_expected_order() {
         assert_eq!(PERSONALITIES.len(), 16);
         assert_eq!(
             PERSONALITIES[0],
@@ -3225,7 +3123,7 @@ mod tests_batch_g {
 
     #[test]
     fn benefitpartner_is_byte_exact_and_interpolates_the_prefix() {
-        // Output diambil dari menjalankan handler versi awal asli.
+        // Output acuan handler.
         let expected = concat!(
             "🤝 *BENEFIT PARTNER*\n\n",
             "Keuntungan menjadi partner Oktz Bot:\n\n",
@@ -3356,7 +3254,7 @@ mod tests_batch_g {
         assert!(out.ends_with("export { pluginConfig as config, handler }\n```"));
         assert!(out.contains("name: 'example'"));
         assert!(out.contains("await m.reply('This is an example plugin!')"));
-        // `\n\n` di dalam literal versi awal harus tetap dua karakter, bukan newline.
+        // `\n\n` di dalam literal template plugin harus tetap dua karakter, bukan newline.
         assert!(out.contains("await m.reply('❌ *GAGAL*\\n\\n> ' + error.message)"));
         assert!(!out.contains("*GAGAL*\n\n>"));
     }
@@ -3385,7 +3283,7 @@ mod tests_batch_g {
         for no in ["", " ", "1a", "a1", "-1", "1.0", "+1", "0x10"] {
             assert!(!is_all_digits(no), "{no}");
         }
-        // Non-ASCII digit tidak lolos `/\d/` di versi awal maupun `is_ascii_digit`.
+        // Non-ASCII digit tidak lolos `is_ascii_digit`.
         assert!(!is_all_digits("\u{661}\u{662}"));
     }
 
@@ -3417,8 +3315,7 @@ mod tests_batch_g {
 
     #[test]
     fn asmaulhusna_numeric_branch_survives_overflowing_numbers() {
-        // `parseInt` versi awal menghasilkan angka presisi ganda yang tetap > 99;
-        // `u32::from_str` gagal lalu jatuh ke 0 - kedua-duanya ditolak.
+        // Angka raksasa ditolak: `u32::from_str` gagal lalu jatuh ke 0.
         assert_eq!(
             text_of(&asmaulhusna(ctx_text("99999999999999999999"))),
             "❌ Nomor harus antara 1-99!"
@@ -3455,7 +3352,7 @@ mod tests_batch_g {
 
     #[test]
     fn asmaulhusna_search_returns_the_first_matching_entry() {
-        // "al" cocok dengan banyak entri; versi awal `find` ambil yang pertama.
+        // "al" cocok dengan banyak entri; `find` mengambil yang pertama.
         assert_eq!(asmaul_by_latin("al").unwrap().index, 3);
         assert_eq!(asmaul_by_latin("as").unwrap().index, 5);
     }
@@ -3736,7 +3633,7 @@ mod tests_batch_s {
         assert_eq!(m.example, ".dare");
         assert_eq!(m.cooldown, 3);
         assert_eq!(m.energi, 0);
-        // Default PluginMeta, sama seperti config versi awal yang tidak mengaturnya.
+        // Default PluginMeta bila tidak diatur.
         assert!(m.is_enabled);
         assert!(!m.is_private && !m.is_group && !m.is_owner && !m.is_premium);
         assert!(!m.is_admin && !m.is_bot_admin && !m.skip_registration);
@@ -3825,7 +3722,7 @@ mod tests_batch_s {
 
     #[test]
     fn reply_carries_no_mentions() {
-        // versi awal `m.reply(str)` tanpa opsi mentions.
+        // Balasan data tanpa mention.
         match data_reply(&Ctx::default(), &DARE) {
             Reply::Text { mentions, .. } => assert!(mentions.is_empty()),
             other => panic!("harus Text, dapat {other:?}"),
@@ -3834,8 +3731,8 @@ mod tests_batch_s {
 
     #[test]
     fn empty_table_takes_the_data_unavailable_branch() {
-        // Cabang `if (!item)` di versi awal. Tidak bisa terjadi dengan DARE/TRUTH
-        // non-kosong, jadi diuji lewat tabel kosong.
+        // Cabang data kosong. Tidak bisa terjadi dengan DARE/TRUTH non-kosong,
+        // jadi diuji lewat tabel kosong.
         assert_eq!(text_of(&data_reply(&Ctx::default(), &[])), DATA_UNAVAILABLE);
         assert_eq!(random_item(&[]), None);
     }
@@ -3853,12 +3750,11 @@ mod tests_batch_s {
         assert!(!TRUTH.iter().any(|s| s.contains('"') || s.contains('\\')));
     }
 
-    // ------------------------------------------------ RNG range (versi awal-implied)
+    // ------------------------------------------------ RNG range
 
     #[test]
     fn every_index_of_both_tables_is_reachable() {
-        // `Math.floor(Math.random() * len)` == `random_range(0..len)`:
-        // ujung atas eksklusif, jadi indeks terakhir harus mungkin muncul.
+        // Range 0..len: ujung atas eksklusif, indeks terakhir harus mungkin muncul.
         for data in [&DARE[..], &TRUTH[..]] {
             let n = data.len();
             let mut seen = vec![false; n];
@@ -3907,8 +3803,7 @@ mod tests_batch_s {
 
     #[test]
     fn handlers_are_deterministic_in_shape_regardless_of_arguments() {
-        // versi awal-nya `async function handler(m)` tanpa argumen sama sekali —
-        // `m` diabaikan. Semua input harus menghasilkan bentuk yang sama.
+        // Handler mengabaikan argumen; semua input harus menghasilkan bentuk yang sama.
         for name in ["dare", "truth"] {
             let p = find(name).unwrap();
             for sender in ["628111@s.whatsapp.net", ""] {
@@ -4173,9 +4068,8 @@ mod tests_umum {
 
     #[test]
     fn answer_branch_echoes_command_plus_question_with_a_question_mark() {
-        // Referensi dari menjalankan handler versi awal dengan body ".apakah aku bisa kaya?"
-        // > "apakah aku bisa kaya??\n*<jawaban>*" (dua tanda tanya, versi awal tidak
-        // mengecek apakah input sudah berakhir dengan `?`).
+        // Input ".apakah aku bisa kaya?" -> "apakah aku bisa kaya??\n*<jawaban>*"
+        // (dua tanda tanya; input yang sudah berakhir `?` tidak dicek).
         let expected = format!("apakah aku bisa kaya??\n*{}*", APAKAH[5]);
         let ctx = ctx_of("apakah", "aku bisa kaya?");
         // Reply acak, jadi hanya bisa diuji lewat `render_tanya` yang deterministik.
@@ -4204,8 +4098,7 @@ mod tests_umum {
 
     #[test]
     fn random_index_covers_every_slot_and_never_the_length() {
-        // `Math.floor(Math.random() * len)` -> [0, len). Kalau jadi 0..=len,
-        // slot terakhir jadi tidak pernah terpilih.
+        // Range 0..len; kalau jadi 0..=len, slot terakhir tidak pernah terpilih.
         for len in [APAKAH.len(), BERAPA.len(), RATE.len(), 1usize] {
             let mut seen = vec![false; len];
             for _ in 0..4000 {
@@ -4230,10 +4123,10 @@ mod tests_umum {
         assert_eq!(
             body_stripped(&ctx),
             "!apakah halo",
-            "slice(1) hanya satu char"
+            "hanya satu char terpotong"
         );
 
-        // Mode noprefix: `m.body.slice(1)` memotong command, bukan prefix.
+        // Mode noprefix: satu char pertama body adalah command, bukan prefix.
         ctx.prefix = String::new();
         assert_eq!(body_stripped(&ctx), "pakah halo");
     }
@@ -4276,7 +4169,7 @@ mod tests_umum {
     }
 
     #[test]
-    fn rate_render_matches_the_javascript_shape() {
+    fn rate_render_matches_expected_shape() {
         assert_eq!(
             render_rate("11/10", "Melebihi ekspektasi!"),
             "Rating dari aku: *11/10*\nMelebihi ekspektasi!"
@@ -4398,7 +4291,7 @@ mod tests_umum {
 
     #[test]
     fn compatibility_is_deterministic_and_inside_50_to_100() {
-        // Reference dari versi awal: "Raiden|Mei" -> 74.
+        // Acuan: "Raiden|Mei" -> 74.
         assert_eq!(compatibility("Raiden", "Mei"), 74);
         for _ in 0..50 {
             assert_eq!(compatibility("Raiden", "Mei"), 74, "harus deterministik");
@@ -4535,8 +4428,8 @@ mod tests_umum {
     }
 
     #[test]
-    fn kalkulatormbg_accepts_the_javascript_reference_inputs() {
-        // Output diambil persis dari menjalankan handler versi awal.
+    fn kalkulatormbg_accepts_reference_inputs() {
+        // Output acuan handler.
         assert_eq!(
             handler_text(&kalkulatormbg(ctx_of("kalkulatormbg", "1000000000"))),
             concat!(
@@ -4743,7 +4636,7 @@ mod tests_roster_state {
     #[test]
     fn no_new_plugin_shares_a_name_or_alias_with_the_previous_65() {
         for name in NEW_PLUGINS {
-            if JS_COLLISIONS.contains(&name) {
+            if KNOWN_COLLISIONS.contains(&name) {
                 continue;
             }
             for key in keys_of(name) {
@@ -4774,30 +4667,19 @@ mod tests_roster_state {
         }
     }
 
-    /// Key yang DIWUJUDKAN dua plugin di versi awal juga. Bukan bug port: baris
-    /// bawah disalin apa adanya, dan map plugin versi awal
-    /// menimpa diam-diam saat dua file punya alias yang sama.
+    /// Key yang diwarisi dari dua plugin lama sekaligus — bukan bug port:
+    /// map plugin lama menimpa diam-diam saat dua file punya alias yang sama.
     ///
-    /// Sembilan dari dua puluh dua muncul karena
-    /// mendeklarasikan `name` sebagai array 48 kata; kata-kata itu diklaim
-    /// plugin `cek*` juga sebagai alias. `beli`, `block`, `unblock`,
-    /// `heapsnap` sudah bentrok di versi awal tanpa lewat `siapa`.
+    /// Sembilan dari dua puluh dua muncul karena plugin lama mendeklarasikan
+    /// `name` sebagai array 48 kata; kata-kata itu diklaim plugin `cek*` juga
+    /// sebagai alias. `beli`, `block`, `unblock`, `heapsnap` sudah bentrok
+    /// tanpa lewat `siapa`.
     ///
-    /// Enam sisanya pola lain, semuanya salah satu file versi awal yang menabrak
-    /// dirinya sendiri: punya alias `asmaulhusna`
-    /// milik; alias `mimpi`
-    /// milik; alias `cekjodoh`
-    /// milik; alias `cc` milik
-    /// array `name`; dan,
-    /// , menaruh nama sendiri
-    /// dalam daftar alias-nya. memasang `film` sebagai
-    /// alias, padahal itu nama.
-    // Dihitung: setiap kunci yang muncul lebih
-    // sekali di seluruh daftar `name` + `alias` (termasuk sekali di
-    // berkas yang sama, mis. yang memakai nama sekaligus
-    // alias `attp2`, atau yang mengulang
-    // `leaderboard`). Tabrakan baru di luar daftar ini berarti port kita.
-    pub(crate) const JS_COLLISIONS: [&str; 52] = [
+    /// Enam sisanya pola lain: file lama menabrak dirinya sendiri karena
+    /// memakai nama sekaligus alias (`asmaulhusna`, `mimpi`, `cekjodoh`, `cc`,
+    /// `film`, `attp2`/`leaderboard`). Tabrakan baru di luar daftar ini
+    /// dianggap regresi.
+    pub(crate) const KNOWN_COLLISIONS: [&str; 52] = [
         "applemusic",
         "asmaulhusna",
         "attp2",
@@ -4852,15 +4734,15 @@ mod tests_roster_state {
         "wibu",
     ];
 
-    /// Alias yang kalah oleh command plugin lain di versi awal. Lookup versi awal mengecek map
-    /// `commands` dulu, baru `aliases`, jadi alias
-    /// namanya sama dengan nama plugin lain sebagai command tidak pernah
-    /// dipakai. Contoh: `cekcantik` punya alias `cantik`, tapi `siapa`
-    /// (`bego`) punya command `cantik` — `.cantik` membuka `siapa`.
+    /// Alias yang kalah oleh command plugin lain. Lookup mengecek map
+    /// `commands` dulu, baru `aliases`, jadi alias yang namanya sama dengan
+    /// command plugin lain tidak pernah dipakai. Contoh: `cekcantik` punya
+    /// alias `cantik`, tapi `siapa` (`bego`) punya command `cantik` — `.cantik`
+    /// membuka `siapa`.
     ///
-    /// Rust meniru ini lewat `PluginMeta::commands` (sisa array `name` versi awal),
-    /// yang dicek sebelum alias di `oktz_plugin_api::find`.
-    pub(crate) const JS_SHADOWED_ALIASES: [(&str, &str); 39] = [
+    /// Rust meniru urutan ini lewat `PluginMeta::commands` yang dicek sebelum
+    /// alias di `oktz_plugin_api::find`.
+    pub(crate) const SHADOWED_ALIASES: [(&str, &str); 39] = [
         ("admin", "admin"),
         ("applemusic", "applemusic"),
         ("asmaulhusna", "asmaulhusna"),
@@ -4902,11 +4784,10 @@ mod tests_roster_state {
         ("wibu", "bego"),
     ];
 
-    /// Owner yang benar untuk `alias` menurut versi awal: command menang atas alias.
-    /// Kalau plugin owners-nya belum diimplementasikan ke Rust, alias jatuh
-    /// pemiliknya (fallback).
-    pub(crate) fn js_owner_of_alias<'a>(alias: &str, fallback: &'a str) -> &'a str {
-        match JS_SHADOWED_ALIASES
+    /// Owner yang benar untuk `alias`: command menang atas alias. Kalau plugin
+    /// pemilik command belum ada di Rust, alias jatuh ke pemiliknya (fallback).
+    pub(crate) fn owner_of_alias<'a>(alias: &str, fallback: &'a str) -> &'a str {
+        match SHADOWED_ALIASES
             .iter()
             .find(|(a, _)| *a == alias)
             .map(|(_, owner)| *owner)
@@ -4926,8 +4807,8 @@ mod tests_roster_state {
     }
 
     #[test]
-    fn every_shadowed_alias_resolves_to_the_js_command_owner() {
-        for (alias, owner) in JS_SHADOWED_ALIASES {
+    fn every_shadowed_alias_resolves_to_the_command_owner() {
+        for (alias, owner) in SHADOWED_ALIASES {
             let found = oktz_plugin_api::find(alias)
                 .unwrap_or_else(|| panic!("alias {alias} tidak resolve"));
             // `find(owner)` bisa resolve ke plugin lain lewat alias, jadi
@@ -4942,8 +4823,8 @@ mod tests_roster_state {
                 );
                 continue;
             }
-            // Plugin owners versi awal belum diimplementasikan (`admin`, `pastebin`, `qrcustom`),
-            // jadi alias jatuh ke plugin yang mendeklarasikannya.
+            // Plugin pemilik command yang belum diimplementasikan (`admin`, `pastebin`,
+            // `qrcustom`), jadi alias jatuh ke plugin yang mendeklarasikannya.
             let pemilik = oktz_plugin_api::all_plugins()
                 .iter()
                 .find(|p| p.meta.alias.iter().any(|a| a == alias))
@@ -4954,7 +4835,7 @@ mod tests_roster_state {
     }
 
     #[test]
-    fn every_duplicate_key_is_one_we_inherited_from_js() {
+    fn every_duplicate_key_is_a_known_collision() {
         // Dibaca dari registry langsung, bukan lewat `find()`: `find` ikut
         // memperhitungkan alias, jadi satu plugin bisa terhitung dua kali
         // persis pada tabrakan yang justru sedang diuji.
@@ -4980,10 +4861,7 @@ mod tests_roster_state {
         }
         found.sort();
         found.dedup();
-        assert_eq!(
-            found, JS_COLLISIONS,
-            "tabrakan key baru yang tidak ada di JS"
-        );
+        assert_eq!(found, KNOWN_COLLISIONS, "tabrakan key baru di luar daftar");
     }
 
     // - meta_guard ---------------------------------------------------------
@@ -5017,7 +4895,7 @@ mod tests_roster_state {
     fn every_new_plugin_lands_in_the_mirrored_category() {
         for name in NEW_PLUGINS {
             // Cocokkan by NAMA, bukan `find`: `find` ikut memperhitungkan
-            // alias, dan `exp` jadi alias `expedition` di versi awal.
+            // alias, dan `exp` alias `expedition`.
             let p = oktz_plugin_api::all_plugins()
                 .iter()
                 .find(|p| p.meta.name == name)
@@ -5286,14 +5164,13 @@ mod tests_roster_state {
 ///
 /// ## Kenapa TIDAK ikut
 ///
-/// mendaftarkan 52 command lewat `name` berupa ARRAY, dan 8
+/// Plugin lama mendaftarkan 52 command lewat `name` berupa ARRAY, dan 8
 /// antaranya sudah dimiliki plugin `cek/*` yang sudah terport: `pintar`,
-/// `wibu`, `ganteng`, `cantik`, `cupu`, `noob`, `pro`, `kaya`. Di versi awal
-/// kedua plugin itu sama-sama terdaftar dan yang menang bergantung pada urutan
-/// load file — tidak ada jawaban yang benar. Di Rust `find()` mengembalikan
-/// entri PERTAMA, jadi satu plugin diam-diam mati. Menambahnya
-/// berarti 8 command yang sekarang bekerja jadi bergantung pada urutan
-/// `linkme`, jadi tidak dilakukan.
+/// `wibu`, `ganteng`, `cantik`, `cupu`, `noob`, `pro`, `kaya`. Keduanya
+/// sama-sama terdaftar dan pemenangnya bergantung pada urutan load file —
+/// tidak ada jawaban yang benar. Di Rust `find()` mengembalikan entri PERTAMA,
+/// jadi satu plugin diam-diam mati. Menambahkannya berarti 8 command yang
+/// sekarang bekerja jadi bergantung pada urutan `linkme`, jadi tidak dilakukan.
 #[cfg(test)]
 mod tests_batch_fun {
     use super::*;
@@ -5336,14 +5213,14 @@ mod tests_batch_fun {
         }
     }
 
-    /// Kunci yang versi awal-nya memang tabrakan harus dicatat, bukan hanya lolos
-    /// karena plugin pasangannya kebetulan belum diport. Kalau suatu saat
-    /// ikut diport, test ini yang akan menjatuhkan.
+    /// Kunci yang memang tabrakan harus dicatat, bukan hanya lolos karena
+    /// plugin pasangannya kebetulan belum diport. Kalau suatu saat ikut
+    /// diport, test ini yang akan menjatuhkan.
     #[test]
     fn every_key_of_this_batch_has_exactly_one_owner_in_the_rust_registry() {
-        // `mimpi` sudah bentrok di versi awal: mendaftarkan
-        // `mimpi` sebagai alias padahal sudah memakai nama itu.
-        let collisions = super::tests_roster_state::JS_COLLISIONS;
+        // `mimpi` sudah bentrok: mendaftarkan `mimpi` sebagai alias padahal
+        // sudah memakai nama itu.
+        let collisions = super::tests_roster_state::KNOWN_COLLISIONS;
         for name in NEW_PLUGINS {
             let entry = oktz_plugin_api::find(name).unwrap();
             for key in std::iter::once(&entry.meta.name).chain(entry.meta.alias.iter()) {
@@ -5410,8 +5287,7 @@ mod tests_error_template {
 
     #[test]
     fn tanpa_config_memakai_template_bawaan_dan_pushname_pengirim() {
-        // `te()` versi awal mengganti `{pushName}` dengan nama pengirim; `User`
-        // hanya saat nama kosong (`pushName || 'User'`).
+        // `{pushName}` diganti nama pengirim; `User` hanya saat nama kosong.
         assert_eq!(
             error_template(&ctx(".", "ping", "Zann")),
             "☢ Ehhh~ command `.ping` lagi ada kendala, Zann\nB-bukan karena kamu salah kok... coba lagi nanti ya (˃̣̣̥ᯅ˂̣̣̥)\n\n_Jika masalah berlanjut, hubungi owner bot_"
@@ -5434,7 +5310,7 @@ mod tests_error_template {
 
     #[test]
     fn prefix_dan_command_kosong_jadi_titik_dan_tanya() {
-        // `te()` versi awal: `prefix || '.'`, `command || '?'`.
+        // Nilai kosong fallback ke `.` dan `?`.
         assert!(error_template(&ctx("", "", "")).starts_with("☢ Ehhh~ command `.?` lagi"));
     }
 

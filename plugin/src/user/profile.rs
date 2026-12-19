@@ -1,21 +1,5 @@
 //! Profil lengkap user dengan RPG stats.
 //!
-//! `Keterbatasan:` Sembilan panggilan `sock`/lib versi awal dibungkus `safe()` di versi awal —
-//! gagal berarti `null` dan barisnya tetap dicetak dengan nilai kosong.
-//! Di `Ctx::sock` hanya dua yang tersedia, sisanya dianggap gagal
-//! `safe()` yang error (baris tampil `-` / nilai default):
-//! - `sock.onWhatsApp` → `sock().ada_whatsapp` (Eksistensi WA + JID kanonik).
-//! - `sock.profilePictureUrl` → `sock().foto_profil` (avatar + `ppMedia`).
-//! - `fetchStatus`, `getBusinessProfile`, `getCatalog`, `getCollections`,
-//! `getLidFromJid`, `getContact`, `getDevice` → tidak ada di `Sock`
-//! (Bio, Business Info, LID, Device ID, "Bot WhatsApp" selalu `null`).
-//! - `m.key?.id` (Device ID) dan `sock.user?.id` / `platform` / Node
-//! `process.version` (Bot Viewpoint) tidak diekspos `Ctx`.
-//! - `user.rpg` yang versi awal tulis-ulang (level/health/mana/stamina) dikirim
-//! lewat `Mutation::SetUser` dengan objek `rpg` utuh dari snapshot store.
-//! - `config.isOwner`/`config.isPremium` untuk TARGET ditiru
-//! `config().owner.number` + `db.data.owner` + flag `isPremium` user +
-//! `settings.premiumUsers` (salinan
 //! terjangkau `Ctx`).
 
 use oktz_plugin_api::{Ctx, MediaSource, Mutation, Reply, plugin};
@@ -24,15 +8,12 @@ use serde_json::Value;
 use crate::store::done::date_ke_ms;
 use crate::user::exp::{EXP_PER_LEVEL, role_of};
 
-/// `config.assets["pp-kosong"]` tidak terisi → fallback versi awal.
 pub(crate) const PP_KOSONG: &str = "https://i.imgur.com/TuItj4L.png";
 
-/// `formatNumber` — `toLocaleString("id-ID")`.
 pub(crate) fn format_number(num: i64) -> String {
     crate::tools::kalkulatormbg::thousands_id(num as f64)
 }
 
-/// `getLevelBar` — 10 kotak ▰/▱.
 pub(crate) fn level_bar(current: i64, target: i64) -> String {
     let total_bars = 10;
     let filled = if target > 0 {
@@ -55,7 +36,6 @@ fn phone_of(jid: &str) -> &str {
         .unwrap_or("")
 }
 
-/// `config.isOwner(target)` — bagian yang terjangkau Ctx.
 fn target_owner(ctx: &Ctx, target: &str) -> bool {
     let nomor = phone_of(target);
     ctx.config()
@@ -69,13 +49,15 @@ fn target_owner(ctx: &Ctx, target: &str) -> bool {
             .any(|o| o == target || o.split('@').next().unwrap_or(o) == nomor)
 }
 
-/// `config.isPremium(target)` — owner, flag user,
-/// daftar `settings.premiumUsers`.
 fn target_premium(ctx: &Ctx, target: &str, user: &Value) -> bool {
     if target_owner(ctx, target) {
         return true;
     }
-    if crate::common::js_truthy_value(user.get("isPremium").unwrap_or(&Value::Null)) {
+    if user
+        .get("isPremium")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
         return true;
     }
     let nomor = phone_of(target);
@@ -85,7 +67,6 @@ fn target_premium(ctx: &Ctx, target: &str, user: &Value) -> bool {
     })
 }
 
-/// Ambil objek user untuk `target` dari snapshot store (`db.getUser(target)`).
 fn user_of(ctx: &Ctx, target: &str) -> Value {
     if target == ctx.sender && !ctx.user_data.is_null() {
         return ctx.user_data.clone();
@@ -132,7 +113,6 @@ fn user_of(ctx: &Ctx, target: &str) -> Value {
     is_private = false
 )]
 pub fn profile(ctx: Ctx) -> Reply {
-    // `m.mentionedJid?.[0] || m.quoted?.sender || m.sender`.
     let target = ctx
         .mentioned
         .first()
@@ -145,7 +125,6 @@ pub fn profile(ctx: Ctx) -> Reply {
     let is_lid = target.ends_with("@lid");
     let _is_group = target.ends_with("@g.us");
 
-    // `sock.getJid` tidak ada — `resolvedJid = target`.
     let resolved_jid = target.clone();
     let phone = phone_of(&resolved_jid).to_string();
 
@@ -160,13 +139,11 @@ pub fn profile(ctx: Ctx) -> Reply {
         .map(|w| w.jid.clone())
         .unwrap_or_else(|| resolved_jid.clone());
 
-    // `safe(() => sock.profilePictureUrl(target, "image"))`.
     let pp_url = ctx.sock().foto_profil(&target, "image").ok().flatten();
 
     let is_owner_user = target_owner(&ctx, &target);
     let is_premium_user = target_premium(&ctx, &target, &user);
 
-    // --- RPG stats yang versi awal tulis-ulang ke db ----
     let user_exp = user.get("exp").and_then(Value::as_i64).unwrap_or(0);
     let user_level = user_exp.div_euclid(EXP_PER_LEVEL) + 1;
     let mut rpg = user.get("rpg").cloned().unwrap_or(Value::Null);
@@ -220,7 +197,8 @@ pub fn profile(ctx: Ctx) -> Reply {
     caption.push_str(&ctx.tr_fill("plugins.profile.kfd897a740c", &[("p0", &nama.to_string())]));
     if user
         .get("isRegistered")
-        .is_some_and(crate::common::js_truthy_value)
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
     {
         let reg_name = user.get("regName").and_then(Value::as_str).unwrap_or("");
         let reg_age = user
@@ -242,7 +220,6 @@ pub fn profile(ctx: Ctx) -> Reply {
         target.split('@').next().unwrap_or("")
     ));
 
-    // `${isOwnerUser ? "👑 Owner": isPremiumUser ? "💎 Premium": "🆓 Free User"}`
     let status_akun = if is_owner_user {
         "👑 Owner"
     } else if is_premium_user {
@@ -253,12 +230,13 @@ pub fn profile(ctx: Ctx) -> Reply {
     caption.push_str(&ctx.tr_fill("plugins.profile.k9fd4f9e134", &[("p0", status_akun)]));
     if user
         .get("isBanned")
-        .is_some_and(crate::common::js_truthy_value)
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
     {
         caption.push_str(&ctx.tr("plugins.profile.k3d2132b27a"));
     }
     if let Some(registered_at) = user.get("registeredAt")
-        && crate::common::js_truthy_value(registered_at)
+        && registered_at.as_str().is_some_and(|s| !s.is_empty())
     {
         let ms = date_ke_ms(registered_at);
         if ms != 0 {
@@ -366,7 +344,6 @@ pub fn profile(ctx: Ctx) -> Reply {
         if exists { "Ya" } else { "Tidak" }
     ));
     caption.push_str(&format!("- *JID:* {canonical_jid}\n"));
-    // lid: m.key?.participant / getLidFromJid / onWhatsApp().lid — tidak ada.
     caption.push_str("- *LID:* -\n");
     caption.push_str(&format!(
         "- *Tipe:* {}\n",
@@ -378,9 +355,7 @@ pub fn profile(ctx: Ctx) -> Reply {
             "S.WhatsApp.Net"
         }
     ));
-    // `contactQuery?.isBot` / deviceInfo — safe() gagal → false.
     caption.push_str(&ctx.tr("plugins.profile.ke97f02a756"));
-    // `m.quoted?.key?.id` / `m.key?.id` tidak diekspos Ctx.
     caption.push_str("- *Device ID:* -\n");
 
     caption.push_str(&ctx.tr("plugins.profile.k685d6e63bc"));
@@ -438,7 +413,6 @@ pub fn profile(ctx: Ctx) -> Reply {
         mentions.push(s.clone());
     }
 
-    // `ppMedia` — `sock.profilePictureUrl` sukses → url; gagal → fallback.
     let media = pp_url.map(MediaSource::url).unwrap_or_else(|| {
         ctx.config()
             .assets
@@ -486,7 +460,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_sama_dengan_js() {
+    fn meta_sesuai_definisi() {
         let p = oktz_plugin_api::find("profile").unwrap();
         assert_eq!(p.meta.name, "profile");
         assert_eq!(
@@ -502,7 +476,7 @@ mod tests {
     }
 
     #[test]
-    fn alias_stats_kalah_dari_main_stats_seperti_js() {
+    fn alias_stats_kalah_dari_main_stats_sesuai_format() {
         // `stats` milik (command) — lookup commands dulu.
         assert_eq!(
             oktz_plugin_api::find("stats").map(|p| p.meta.name.as_str()),

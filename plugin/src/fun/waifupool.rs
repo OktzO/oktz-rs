@@ -1,11 +1,4 @@
 //! Jelajahi pool waifu dengan paginasi.
-//!
-//! `Keterbatasan:` `searchPool` dan `sock.sendButton` (tombol interaktif) tidak tersedia di
-//! `Ctx`/`Reply`; handler diakhiri `error_template` + `☢` (pola `swm.rs`). Emoji tier,
-//! aritmatika paginasi, parsing nav/query, dan rendering satu entri diimplementasikan agar
-//! bisa diuji. Saat data pool + tombol tersedia, tambahkan `pub mod waifupool;` di
-//! `src/fun/mod.rs` secara manual (mod.rs milik plugin lain — dilarang menyentuh per
-//! brief).
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
@@ -22,7 +15,6 @@ pub(crate) struct Waifu {
     pub personality: String,
 }
 
-/// `tierEmoji(t)`. Dipakai hanya oleh test.
 #[cfg(test)]
 pub(crate) fn emoji_tier(tier: &str) -> &'static str {
     match tier {
@@ -65,7 +57,6 @@ pub(crate) fn hitung_halaman(page: usize, _total: usize, nav: &Option<String>) -
     }
 }
 
-/// Total halaman: `Math.max(1, Math.ceil(pool.length / 10))`.
 /// Dipakai hanya oleh test.
 #[cfg(test)]
 pub(crate) fn total_halaman(pool_len: usize) -> usize {
@@ -104,7 +95,6 @@ pub(crate) fn render_header(
     out
 }
 
-/// Tidak ada kecocokan. Dipakai hanya oleh test.
 #[cfg(test)]
 pub(crate) const TIDAK_ADA_WAIFU: &str =
     "🔍 Tidak ada waifu cocok dengan \"{query}\". Coba nama/tier/franchise lain.";
@@ -134,8 +124,6 @@ pub(crate) fn tidak_ada_waifu(query: &str) -> String {
     is_bot_admin = false
 )]
 pub fn waifupool(ctx: Ctx) -> Reply {
-    // `searchPool` data dan `sendButton` tidak tersedia — diakhiri error
-    // template seperti swm.rs.
     Reply::text(crate::common::error_template(&ctx)).with_reaction("☢")
 }
 
@@ -147,10 +135,9 @@ mod tests {
     fn meta_dan_alias() {
         let p = oktz_plugin_api::find("waifupool").unwrap();
         assert_eq!(p.meta.name, "waifupool");
-        // Alias ikut versi awal (`name: ["waifupool",
         // "poolwaifu"]`).
         assert_eq!(p.meta.commands, ["poolwaifu"]);
-        assert!(p.meta.alias.is_empty(), "alias JS: []");
+        assert!(p.meta.alias.is_empty(), "alias kosong");
         assert_eq!(p.meta.category, "fun");
         assert_eq!(p.meta.cooldown, 5);
         assert_eq!(p.meta.energi, 1);
@@ -182,8 +169,6 @@ mod tests {
 
         let nq = parse_nav_query(&["prev".into()]);
         assert_eq!(nq.nav, None);
-        // : tanpa argumen kedua `prev` bukan nav, jadi ikut
-        // masuk query — bukan dikonsumsi.
         assert_eq!(nq.query, "prev");
 
         let nq = parse_nav_query(&[]);
@@ -210,7 +195,7 @@ mod tests {
     }
 
     #[test]
-    fn render_entri_bentuk_js() {
+    fn render_entry_format() {
         let w = Waifu {
             tier: "Rare".into(),
             name: "Nagatoro".into(),

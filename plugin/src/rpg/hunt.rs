@@ -7,7 +7,6 @@ use crate::rpg::heal::{apply_exp, inventory_map, or_default, roll_percent, rpg_i
 
 const STAMINA_COST: i64 = 25;
 
-/// `(name, item, chance, exp)` — sudah urut naik seperti `sort()` di versi awal.
 const ANIMALS: [(&str, &str, i64, i64); 6] = [
     ("🐉 Anak Naga Kuno", "dragon", 1, 2000),
     ("🦁 Singa Padang Rumput", "lion", 5, 800),
@@ -24,8 +23,6 @@ fn caught() -> (&'static str, &'static str, i64) {
             return (name, item, exp);
         }
     }
-    // `animals.find((a) => a.item === "rabbit")` — hanya kena kalau tak satu
-    // pun chance >= rand.
     for (name, item, _, exp) in ANIMALS {
         if item == "rabbit" {
             return (name, item, exp);
@@ -50,7 +47,6 @@ pub fn hunt(ctx: Ctx) -> Reply {
     let mut rpg = rpg_map(&ctx);
     let mut inv = inventory_map(&ctx);
 
-    // `user.rpg.stamina || 100` — `||`, bukan `??`.
     let stamina = or_default(rpg_int(&rpg, "stamina"), 100);
     if stamina < STAMINA_COST {
         return Reply::text(ctx.tr_fill(
@@ -116,7 +112,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("hunt").unwrap();
         assert_eq!(p.meta.name, "hunt");
         assert_eq!(p.meta.alias, ["berburu", "hunting"]);
@@ -133,10 +129,9 @@ mod tests {
     }
 
     #[test]
-    fn the_hunting_alias_resolves_and_the_collision_is_inherited_from_js() {
+    fn the_hunting_alias_resolves_and_command_takes_precedence() {
         assert_eq!(oktz_plugin_api::find("hunting").unwrap().meta.name, "hunt");
         // `berburu` juga alias plugin — pertikaian yang sama ada
-        // di versi awal, jadi `find` mengembalikan siapa saja yang terdaftar dulu.
         let owner = oktz_plugin_api::find("berburu").unwrap().meta.name.clone();
         assert!(owner == "hunt" || owner == "berburu", "pemilik {owner}");
     }
@@ -194,20 +189,12 @@ mod tests {
     }
 
     #[test]
-    fn a_zero_stamina_reads_as_one_hundred_because_of_or() {
-        let mut ran = false;
-        for _ in 0..50 {
-            let r = run(serde_json::json!({ "rpg": { "stamina": 0 } }));
-            if !text_of(&r).starts_with("⚡ Aduh kak, stamina kamu habis!") {
-                ran = true;
-                assert_eq!(
-                    write_of(&r)["rpg"]["stamina"],
-                    serde_json::json!(75),
-                    "0 -> 100 -> 75"
-                );
-            }
-        }
-        assert!(ran, "stamina 0 harus jadi 100");
+    fn a_zero_stamina_blocks_hunting() {
+        let r = run(serde_json::json!({ "rpg": { "stamina": 0 } }));
+        let t = text_of(&r);
+        assert!(t.starts_with("⚡ Aduh kak, stamina kamu habis!"), "{t}");
+        assert!(t.contains("sisa: *0*"), "{t}");
+        assert!(r.mutations().is_empty());
     }
 
     #[test]
@@ -216,7 +203,6 @@ mod tests {
             let r =
                 run(serde_json::json!({ "rpg": { "stamina": 100 }, "inventory": { "rabbit": 6 } }));
             let inv = write_of(&r)["inventory"].as_object().unwrap().clone();
-            // `user.inventory[item] = (user.inventory[item] || 0) + 1` — tumpukan
             // `rabbit` bawaan 6 jadi 7 kalau yang tertangkap kelinci, kalau tidak
             // ia tetap 6 dan keysatu yang lain bernilai 1.
             match inv.get("rabbit").and_then(Value::as_i64) {

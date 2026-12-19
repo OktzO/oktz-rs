@@ -1,7 +1,7 @@
 //! Ganti packname/author sticker.
 //!
-//! `Keterbatasan:` `forwarded`/`premium` mati; kutipan `quoted: m` mengikuti default
-//! pipeline. Tag `☢` hanya di cabang `catch` versi awal (konversi gagal).
+//! Kutipan mengikuti default pipeline; konversi yang gagal dibalas template error
+//! dengan reaksi `☢`.
 
 use oktz_plugin_api::{Ctx, EXIF_EMOJIS, MediaSource, Reply, StickerOpsi, plugin};
 
@@ -19,13 +19,12 @@ pub(crate) fn usage_card(prefix: &str) -> String {
     )
 }
 
-/// `input.includes('|') ? [parts[0], parts[1]]: [input, '']`,
-/// tiap bagian `.trim()` dan yang kosong jadi `""`.
+/// Pisahkan input `packname|author`; bagian kosong menjadi string kosong.
 pub(crate) fn split_input(input: &str) -> (String, String) {
     let mut parts = input.split('|');
     let packname = parts.next().unwrap_or("").trim().to_string();
     match parts.next() {
-        // `parts[1]` saja — pipa ketiga diabaikan, bukan masuk author.
+        // Hanya dua bagian pertama yang dipakai.
         Some(second) => {
             let author = second.trim().to_string();
             (packname, author)
@@ -48,8 +47,7 @@ pub(crate) fn is_video(bytes: &[u8]) -> bool {
     bytes.len() >= 8 && (bytes[0..3] == [0u8; 3] || &bytes[4..8] == b"ftyp")
 }
 
-/// Tempel EXIF ke WebP, konversi gambar/video non-WebP
-/// dulu (pola `sticker::siapkan`). `Err` = cabang `catch` versi awal.
+/// Tempel EXIF ke WebP setelah konversi gambar/video non-WebP bila perlu.
 fn siapkan(bytes: &[u8], packname: &str, author: &str) -> Result<(Vec<u8>, bool), String> {
     let webp = if is_webp(bytes) {
         bytes.to_vec()
@@ -80,10 +78,9 @@ pub fn swm(ctx: Ctx) -> Reply {
         return Reply::text(usage_card(&ctx.prefix));
     };
 
-    // `quoted.type === 'stickerMessage' || quoted.isSticker`.
+    // Hanya pesan sticker yang bisa diproses.
     if !quoted.kind.is_sticker() {
-        // `.replace('Message', '')` lalu `|| 'media lain'` — jadi hanya string
-        // kosong (atau `Other("")`) yang jatuh ke fallback.
+        // Label tipe media untuk pesan error.
         let label = quoted.kind.wire_type().replace("Message", "");
         let label = if label.is_empty() {
             "media lain".to_string()
@@ -139,7 +136,7 @@ pub fn swm(ctx: Ctx) -> Reply {
             Reply::sticker_opsi(MediaSource::bytes(webp).with_mimetype("image/webp"), opsi)
                 .with_reaction("✅")
         }
-        // `catch` → template error + ☢.
+        // Konversi gagal → template error + ☢.
         Err(_) => Reply::text(crate::common::error_template(&ctx)).with_reaction("☢"),
     }
 }
@@ -256,7 +253,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("swm").unwrap();
         assert_eq!(p.meta.name, "swm");
         assert_eq!(p.meta.alias, ["wm", "stickerwm", "stickermark", "colong"]);
@@ -444,7 +441,7 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_or_empty_download_reports_the_js_message() {
+    fn a_failed_or_empty_download_reports_the_expected_message() {
         let r = run(
             "Foto-AI",
             quoted(QuotedKind::Sticker),
@@ -464,7 +461,7 @@ mod tests {
     }
 
     #[test]
-    fn signature_checks_follow_the_js_byte_rules() {
+    fn signature_checks_follow_byte_rules() {
         let webp = webp_bytes();
         assert!(is_webp(&webp));
         assert!(!is_webp(b"RIFFxxxxWEB"));

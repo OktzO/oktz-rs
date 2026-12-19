@@ -1,18 +1,17 @@
 //! Fake quote chat ala TikTok.
 //!
-//! `Keterbatasan:` kalau API canvas penuh tersedia di `Ctx` nanti, tambahkan `render`
-//! (canvas 1080x2280 @2x, PP bundar, bubble putih wrap 520px, menu 6 item Font Awesome).
+//! Renderer canvas penuh belum tersedia; validasi teks dilanjutkan ke template error.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
 use crate::common::error_template;
 
-/// `TEMPLATE_URL`.
+/// URL template.
 #[cfg(test)]
 pub(crate) const TEMPLATE_URL: &str =
     "https://raw.githubusercontent.com/Ditzzx-vibecoder/Assets/main/ttqc/qyzwa.png";
 
-/// `FONT_ASSETS`.
+/// Daftar font.
 #[cfg(test)]
 pub(crate) const FONT_ASSETS: [(&str, &str); 5] = [
     (
@@ -37,7 +36,7 @@ pub(crate) const FONT_ASSETS: [(&str, &str); 5] = [
     ),
 ];
 
-/// `MENU_ICONS` — `(unicode, teks, warna)`.
+/// Ikon menu — `(unicode, teks, warna)`.
 #[cfg(test)]
 pub(crate) const MENU_ICONS: [(&str, &str, &str); 6] = [
     ("\u{f3e5}", "Balas", "#000000"),
@@ -48,7 +47,7 @@ pub(crate) const MENU_ICONS: [(&str, &str, &str); 6] = [
     ("\u{f024}", "Laporkan", "#ea4335"),
 ];
 
-/// `canvasConfig`.
+/// Konfigurasi posisi kanvas.
 #[cfg(test)]
 pub(crate) const TOP_PP: (i32, i32, u32) = (183, 83, 42);
 #[cfg(test)]
@@ -81,7 +80,6 @@ fn pakai(prefix: &str) -> String {
     is_private = false
 )]
 pub fn ttqc(ctx: Ctx) -> Reply {
-    // `m.args.join(" ")` — Ctx::args sudah token split whitespace.
     let mut text = ctx.args.join(" ");
     let _target_jid = ctx.sender.clone();
 
@@ -92,15 +90,13 @@ pub fn ttqc(ctx: Ctx) -> Reply {
     {
         text = q.text.clone();
     }
-    // `m.quoted.pushName` tidak ada di `QuotedMessage`; nama diambil
-    // dari `sock.getName`, gagal → "User".
+    // Nama pengguna diambil dari `Ctx`; fallback `"User"` ditangani template error.
 
     if text.is_empty() {
         return Reply::text(pakai(&ctx.prefix));
     }
 
-    // Jalur render `@napi-rs/canvas` tidak tersedia — jatuh ke blok `catch`
-    // versi awal: reaksi ☢ + `te(m.prefix, m.command, m.pushName)`. Lihat catatan kepala.
+    // Renderer canvas belum tersedia.
     Reply::text(error_template(&ctx)).with_reaction("☢")
 }
 
@@ -150,7 +146,7 @@ mod tests {
     }
 
     #[test]
-    fn konstanta_render_sama_dengan_js() {
+    fn konstanta_render_sesuai() {
         assert!(TEMPLATE_URL.ends_with("ttqc/qyzwa.png"));
         assert_eq!(FONT_ASSETS.len(), 5);
         assert_eq!(FONT_ASSETS[3].0, "Font Awesome 6 Free");
@@ -174,7 +170,7 @@ mod tests {
     }
 
     #[test]
-    fn dengan_teks_jatuh_ke_catch_js() {
+    fn dengan_teks_menghasilkan_error() {
         let r = run("Hallo Dunia", None);
         // te(...) memakai template bawaan dengan pushName Budi.
         assert_eq!(
@@ -191,7 +187,7 @@ mod tests {
 
     #[test]
     fn teks_argumen_menang_dari_quote() {
-        // versi awal: argumen ada → teks argumen yang dipakai (cabang render, tetap
+        // Argumen teks dipakai lebih dulu.
         // error); argumen kosong + quote ada → teks quote.
         let r = run("argumen", Some("dari quote"));
         assert!(r.without_mutations().text_body().is_some());

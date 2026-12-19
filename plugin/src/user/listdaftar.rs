@@ -1,7 +1,5 @@
 //! Daftar user terdaftar dengan filter
 //!
-//! `Keterbatasan:` `contextInfo.forwardedNewsletterMessageInfo` (saluran) pada pengiriman
-//! versi awal tidak ada di `Reply::Text` — mentions tetap dikirim.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
@@ -16,7 +14,6 @@ const STOPWORDS: [&str; 8] = [
     "page", "hal", "halaman", "search", "cari", "nama", "sort", "urut",
 ];
 
-/// Opsi hasil parse `parseListOptions`.
 #[derive(Debug, PartialEq)]
 pub(crate) struct Opsi {
     page: usize,
@@ -34,8 +31,6 @@ impl Default for Opsi {
     }
 }
 
-/// `parseListOptions(m.text)` — port 1:1 termasuk perilaku `i += 1` di
-/// loop search versi awal yang melompati token terakhir yang diserap.
 pub(crate) fn parse_opsi(input: &str) -> Opsi {
     let tokens: Vec<&str> = input.split_whitespace().collect();
     let mut opsi = Opsi::default();
@@ -92,28 +87,28 @@ pub(crate) fn parse_opsi(input: &str) -> Opsi {
             continue;
         }
 
-        // `/^\d+$/` dan `page === 1` — hanya halaman pertama yang dioverride.
-        if !token.is_empty() && token.chars().all(|c| c.is_ascii_digit()) && opsi.page == 1 {
-            opsi.page = token.parse().unwrap_or(1);
+        if !token.is_empty()
+            && token.chars().all(|c| c.is_ascii_digit())
+            && opsi.page == 1
+            && let Ok(page) = token.parse::<usize>()
+            && page > 0
+        {
+            opsi.page = page;
         }
         i += 1;
     }
     opsi
 }
 
-/// `getRegistrationTime` — `lastRegisteredAt || registeredAt`, gagal parse = 0.
 pub(crate) fn waktu_daftar(user: &serde_json::Value) -> i64 {
-    // `user?.lastRegisteredAt || user?.registeredAt || null` — versi awal `||` jatuh
-    // ke registeredAt juga saat lastRegisteredAt null/kosong, bukan hanya
-    // saat field-nya absen.
-    let last = user
+    let nilai = user
         .get("lastRegisteredAt")
+        .filter(|v| v.as_str().is_some_and(|s| !s.is_empty()) || v.is_number())
+        .or_else(|| {
+            user.get("registeredAt")
+                .filter(|v| v.as_str().is_some_and(|s| !s.is_empty()) || v.is_number())
+        })
         .unwrap_or(&serde_json::Value::Null);
-    let nilai = if crate::common::js_truthy_value(last) {
-        last
-    } else {
-        user.get("registeredAt").unwrap_or(&serde_json::Value::Null)
-    };
     date_ke_ms(nilai)
 }
 
@@ -136,10 +131,11 @@ fn emoji_gender(user: &serde_json::Value) -> &'static str {
 }
 
 fn sudah_terdaftar(user: &serde_json::Value) -> bool {
-    crate::common::js_truthy_value(user.get("isRegistered").unwrap_or(&serde_json::Value::Null))
+    user.get("isRegistered")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false)
 }
 
-/// User terdaftar dari snapshot store (`db.getAllUsers()` + filter).
 fn user_terdaftar(ctx: &Ctx) -> Vec<(String, serde_json::Value)> {
     let mut out = Vec::new();
     if let Some(store) = ctx.store().filter(|s| s.user_count() > 0) {
@@ -346,7 +342,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_sama_dengan_js() {
+    fn meta_sesuai_definisi() {
         let p = oktz_plugin_api::find("listdaftar").unwrap();
         assert_eq!(p.meta.name, "listdaftar");
         assert_eq!(p.meta.alias, ["listuser", "registeredusers", "daftarlist"]);
@@ -369,7 +365,7 @@ mod tests {
     }
 
     #[test]
-    fn parse_opsi_mengikuti_js() {
+    fn parse_opsi_mengikuti_aturan() {
         assert_eq!(parse_opsi(""), Opsi::default());
         assert_eq!(
             parse_opsi("page 2"),
@@ -392,7 +388,6 @@ mod tests {
                 ..Default::default()
             }
         );
-        // `page === 1` saja yang dioverride angka telanjang.
         assert_eq!(
             parse_opsi("page 2 5"),
             Opsi {
@@ -429,15 +424,8 @@ mod tests {
                 ..Default::default()
             }
         );
-        // versi awal: `parseInt("0")` gagal `> 0` pada cabang `page <n>`, tetapi
-        // token telanjang "0" tetap masuk lewat cabang `/^\d+$/` — keduanya
-        // menghasilkan page 0 yang dijepit jadi 1 saat render (`Math.max`).
-        let nol = Opsi {
-            page: 0,
-            ..Default::default()
-        };
-        assert_eq!(parse_opsi("page 0"), nol);
-        assert_eq!(parse_opsi("0"), nol);
+        assert_eq!(parse_opsi("page 0"), Opsi::default());
+        assert_eq!(parse_opsi("0"), Opsi::default());
     }
 
     #[test]
@@ -551,7 +539,7 @@ mod tests {
     }
 
     #[test]
-    fn waktu_daftar_mengikuti_js() {
+    fn waktu_daftar_mengikuti_aturan() {
         assert_eq!(
             waktu_daftar(
                 &json!({"lastRegisteredAt": "2026-01-05T00:00:00.000Z", "registeredAt": "2026-01-01T00:00:00.000Z"})

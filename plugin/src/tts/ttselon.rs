@@ -1,9 +1,9 @@
 //! TTS suara Elon Musk lewat API Emilia.
 //!
 //! `Keterbatasan:` `m.react('🚀')` lalu `✅`/`❌`/`☢` — satu reaksi terakhir. `ctx.config()`
-//! tidak dibaca (API tidak butuh kunci). `sock.sendMessage({ audio, contextInfo:
-//! saluranCtx() })` → `Reply::voice_note` (contextInfo/saluran diabaikan, `Reply` tidak
-//! bawa contextInfo). `fs` temp + ffmpeg → `ctx.berkas()` + `oktz_plugin_api::ffmpeg`.
+//! tidak dibaca (API tidak butuh kunci). Balasan audio memakai `Reply::voice_note`;
+//! berkas sementara ditangani `ctx.berkas()` dan konversi memakai
+//! `oktz_plugin_api::ffmpeg`.
 //! `te(...)` → `crate::common::error_template(&ctx)`.
 
 use oktz_plugin_api::ffmpeg;
@@ -83,10 +83,10 @@ fn cari_suara_elon(data: &Value) -> Option<String> {
     for item in daftar {
         let elon_ada = item
             .get("elon_musk")
-            .is_some_and(crate::common::js_truthy_value);
+            .is_some_and(crate::tts::nilai_terisi_ref);
         let error_salah = item
             .get("error")
-            .is_none_or(|e| !crate::common::js_truthy_value(e));
+            .is_none_or(|e| !crate::tts::nilai_terisi_ref(e));
         if elon_ada && error_salah {
             return item
                 .get("elon_musk")

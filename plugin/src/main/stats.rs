@@ -4,10 +4,6 @@
 //! `generateTableContentV2` hanya memakainya sebagai `tableMetadata.title` dan menulis
 //! section heading dari `options.headerText || options.title`. Tidak ada `headerText` di
 //! `.stats`, jadi yang mendarat di wire adalah `title` (`📊 Berikut ini adalah statistik
-//! dari bot kami`) dan `table[0]` hilang — persis seperti produksi. `Keterbatasan:`
-//! `process.memoryUsage()` tidak ada; Heap memakai VmRSS/VmSize dari `/proc/self/status` —
-//! padanan terdekat. `Keterbatasan:` `process.version` tidak punya padanan di Rust; kolom
-//! Node diisi `N/A`.
 
 use std::fs;
 
@@ -18,13 +14,10 @@ fn platform() -> String {
     format!("{} {}", std::env::consts::OS, std::env::consts::ARCH)
 }
 
-/// `Number.prototype.toFixed(2)` — setengah menjauhi nol seperti versi awal, bukan
-/// setengah ke genap seperti format float bawaan Rust.
 fn fixed2(nilai: f64) -> String {
     format!("{:.2}", (nilai * 100.0).round() / 100.0)
 }
 
-/// `parseFloat(x.toFixed(2))` — nol ekor dan titik sisa dibuang.
 fn buang_nol_ekor(teks: &str) -> String {
     let bersih = teks.trim_end_matches('0').trim_end_matches('.');
     if bersih.is_empty() {
@@ -34,8 +27,6 @@ fn buang_nol_ekor(teks: &str) -> String {
     }
 }
 
-/// `formatBytes` — satuan sampai `GB`; di luar itu versi awal
-/// mencetak `undefined`.
 fn format_bytes(bytes: u64) -> String {
     if bytes == 0 {
         return "0 B".to_string();
@@ -120,7 +111,6 @@ fn baca_memori() -> (u64, u64) {
     (total, bebas)
 }
 
-/// `process.memoryUsage().heapUsed/.heapTotal` — `Keterbatasan:` padanan terdekat
 /// adalah VmRSS/VmSize proses ini (byte), bukan heap V8.
 fn baca_heap() -> (u64, u64) {
     let teks = fs::read_to_string("/proc/self/status").unwrap_or_default();
@@ -143,7 +133,6 @@ fn baca_heap() -> (u64, u64) {
     (dipakai, total)
 }
 
-/// `Object.keys(db.db.data.users/groups)` dan `u.premium` tidak ada di `Ctx`;
 /// `ctx.store_users`/`store_groups` dirangkum pipeline dari snapshot store
 /// sama dengan yang dipakai gate permission.
 ///
@@ -154,7 +143,6 @@ fn hitung_db(ctx: &Ctx) -> (usize, usize, usize) {
     (ctx.store_users, 0, ctx.store_groups)
 }
 
-/// `new Date().toLocaleTimeString("id-ID", { timeZone: "Asia/Jakarta" })`.
 fn jam_jakarta() -> String {
     let (_, _, _, jam, menit, detik) = crate::common::jakarta_parts(crate::common::now_ms());
     crate::common::i18n_tr_fill(
@@ -167,12 +155,10 @@ fn jam_jakarta() -> String {
     )
 }
 
-/// Susun tabel V2 — padanan `sock.sendTableV2` versi awal.
 ///
 /// `toTableMetadataV2` membaca `table[0]` sebagai
 /// `title`, tapi `generateTableContentV2` hanya mengirim `unified_rows` plus
 /// section heading `headerText || title` dan section `footer`. Karena itu
-/// judul di sini (`table[0]` versi awal) tidak pernah mendarat di wire, dan heading
 /// yang terkirim adalah `options.title`.
 fn reply(ctx: &Ctx) -> Reply {
     let cfg = ctx.config();
@@ -190,7 +176,6 @@ fn reply(ctx: &Ctx) -> Reply {
 
     let mut t = Reply::tabel_v2("📊 Bot Statistics")
         .with_table_header(["Key", "Value"])
-        // `options.title` versi awal — satu-satunya teks yang mendarat di wire sebagai
         // section heading.
         .with_table_header_text("📊 Berikut ini adalah statistik dari bot kami");
 
@@ -227,7 +212,6 @@ fn reply(ctx: &Ctx) -> Reply {
     ]);
     t = t.with_table_row(["Updated".to_string(), jam_jakarta()]);
 
-    // versi awal `footer: botConfig?.bot?.name` — string kosong berarti tanpa footer.
     if nama_bot.is_empty() {
         t
     } else {
@@ -271,7 +255,6 @@ mod tests {
 
     #[test]
     fn stats_uses_table_v2_exact_heading_footer() {
-        // `sock.sendTableV2(m.chat, table, m, { title, footer })`
         // Judul input `📊 Bot Statistics` (`table[0]`)
         // hanya jadi `tableMetadata.title` dan TIDAK dikirim ke wire;
         // mendarat sebagai section heading adalah `title`.
@@ -287,7 +270,6 @@ mod tests {
             t.heading.as_deref(),
             Some("📊 Berikut ini adalah statistik dari bot kami")
         );
-        // Config bawaan kosong, jadi footer hilang (`if (footer)`).
         assert_eq!(t.footer, None);
 
         assert_eq!(t.header, vec!["Key", "Value"]);
@@ -307,7 +289,6 @@ mod tests {
         assert_eq!(t.baris[1], vec!["Version", "v1.0.0"]);
         assert_eq!(t.baris[8][0], "CPU Load");
         assert!(t.baris[8][1].ends_with('%'));
-        // Waktu Asia/Jakarta `HH.MM.SS`.
         assert_eq!(
             t.baris[11][1].len(),
             8,
@@ -318,7 +299,6 @@ mod tests {
 
     #[test]
     fn footer_ikut_nama_bot_dan_hilang_kala_kosong() {
-        // Nama bot kosong -> tanpa footer (versi awal `if (footer)`).
         let r = stats(Ctx::default());
         assert_eq!(tabel_dari(&r).footer, None);
 
@@ -337,10 +317,8 @@ mod tests {
 
     #[test]
     fn jumlah_users_premium_groups_dari_seluruh_store_bukan_pengirim() {
-        // `Object.keys(db.data.users/groups)` — SELURUH store. Data pengirim
         // saja tidak boleh dihitung sebagai jumlah user.
         //
-        // Quirk `.stats`: `Object.values(users).filter((u) => u.premium)`
         // membaca field `premium` yang tidak ada di store (`isPremium`
         // ada), jadi produksi selalu menulis `0` — diuji apa adanya.
         let ctx = Ctx {
@@ -366,7 +344,7 @@ mod tests {
     }
 
     #[test]
-    fn format_bytes_sama_dengan_js() {
+    fn format_bytes_sesuai_perilaku() {
         assert_eq!(format_bytes(0), "0 B");
         assert_eq!(format_bytes(1), "1 B");
         assert_eq!(format_bytes(1023), "1023 B");
@@ -378,7 +356,7 @@ mod tests {
     }
 
     #[test]
-    fn format_uptime_sama_dengan_js() {
+    fn format_uptime_sesuai_perilaku() {
         assert_eq!(format_uptime(0), "0s");
         assert_eq!(format_uptime(999), "0s");
         assert_eq!(format_uptime(1000), "1s");

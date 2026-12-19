@@ -2,7 +2,6 @@
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
-/// `db.setting("selfGroups") || []` dan `db.setting("publicGroups") || []`.
 pub(crate) fn self_groups(ctx: &Ctx) -> Vec<String> {
     crate::common::string_list(ctx.setting("selfGroups"))
 }
@@ -122,7 +121,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("selfthisgc").unwrap();
         assert_eq!(p.meta.name, "selfthisgc");
         assert_eq!(p.meta.alias, ["selfgc", "selfgroup", "selfthisgroup"]);
@@ -210,8 +209,6 @@ mod tests {
 
     #[test]
     fn a_non_array_setting_reads_as_an_empty_list() {
-        // `db.setting("selfGroups") || []` — string/object bukan array,
-        // `.includes` di versi awal akan berperilaku aneh. Yang aman: perlakukan sebagai kosong.
         let r = run(serde_json::json!({"selfGroups": "bukan-array", "publicGroups": 5}));
         assert_eq!(list_of(&setting_of(&r, "selfGroups")), ["120363@g.us"]);
         assert!(list_of(&setting_of(&r, "publicGroups")).is_empty());

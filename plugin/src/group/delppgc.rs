@@ -2,7 +2,6 @@
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
-/// Cabang `catch`.
 fn gagal(pesan: &str) -> String {
     crate::common::i18n_tr_fill(
         "plugins.delppgc.kcf7d9efb20",
@@ -25,8 +24,6 @@ fn gagal(pesan: &str) -> String {
     is_bot_admin = true
 )]
 pub fn delppgc(ctx: Ctx) -> Reply {
-    // `sock.removeProfilePicture(m.chat)`.
-    // Lihat catatan modul: operasi penghapusan avatar belum ada di `Sock`.
     match ctx.sock().metadata_grup(&ctx.chat) {
         Ok(_) => Reply::text(ctx.tr("plugins.delppgc.k2da70bcd1c").to_string()),
         Err(e) => Reply::text(gagal(&e.pesan)),
@@ -147,7 +144,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("delppgc").unwrap();
         assert_eq!(p.meta.name, "delppgc");
         assert_eq!(p.meta.alias, ["delprofilegc", "delppgroup", "hapusppgc"]);
@@ -173,14 +170,14 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js() {
+    fn output_sesuai_perilaku() {
         let sock = Arc::new(StubSock::default());
         let r = delppgc(ctx_dengan(sock));
         assert_eq!(teks(&r), "✅ PP Grup sekarang sudah botak");
     }
 
     #[test]
-    fn output_sama_dengan_js_saat_grup_tidak_terjangkau() {
+    fn output_sesuai_perilaku_saat_grup_tidak_terjangkau() {
         let sock = Arc::new(StubSock { gagal: true });
         let r = delppgc(ctx_dengan(sock));
         assert_eq!(

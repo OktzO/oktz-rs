@@ -2,7 +2,6 @@
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
-/// `m.args.join(' ').trim().toLowerCase()` — sama seperti `addtoxic`.
 pub(crate) fn word(ctx: &Ctx) -> String {
     ctx.args.join(" ").trim().to_lowercase()
 }
@@ -103,7 +102,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("deltoxic").unwrap();
         assert_eq!(p.meta.name, "deltoxic");
         assert_eq!(p.meta.alias, ["hapustoxic", "remtoxic", "removetoxic"]);

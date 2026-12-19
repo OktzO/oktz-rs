@@ -1,11 +1,3 @@
-//! Tambah target ke clan dan tautkan `clanId`-nya.
-//!
-//! `Keterbatasan:` versi awal menolak target yang `getUser(target).clanId` sudah terisi —
-//! baris store milik user lain tidak bisa dibaca dari `Ctx`. Yang di sini dijequivalentkan
-//! dengan "target sudah jadi anggota clan mana pun" dari peta `clans`. Selisihnya satu:
-//! user dengan `clanId` menunjuk clan yang sudah dihapus lolos di Rust, sedangkan versi
-//! awal menolaknya.
-
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::Value;
 
@@ -41,7 +33,6 @@ pub(crate) fn invited(emblem: &str, target_num: &str, name: &str, total: usize) 
     )
 }
 
-/// `m.mentionedJid?.[0] || m.quoted?.sender` — mention menang atas reply.
 pub(crate) fn target_of(ctx: &Ctx) -> Option<String> {
     ctx.mentioned
         .first()
@@ -97,7 +88,6 @@ pub fn claninvite(ctx: Ctx) -> Reply {
     let name = field_str(clan, "name");
     let emb = emblem(clan);
 
-    // `if (targetUser?.clanId) return …` — lihat catatan `Keterbatasan:` di atas.
     if all.values().any(|c| members(c).contains(&target)) {
         return Reply::text(ctx.tr("plugins.claninvite.kbcae6c393a").to_string());
     }
@@ -196,7 +186,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("claninvite").unwrap();
         assert_eq!(p.meta.name, "claninvite");
         assert_eq!(p.meta.alias, ["inviteclan"]);
@@ -371,7 +361,7 @@ mod tests {
     }
 
     #[test]
-    fn the_target_helper_matches_the_js_falsy_semantics() {
+    fn the_target_helper_rejects_empty_mention() {
         let c = ctx_of(serde_json::json!({}), Some(""), None, serde_json::json!({}));
         assert_eq!(target_of(&c), None, "mention string kosong bukan target");
     }

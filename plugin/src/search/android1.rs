@@ -1,34 +1,18 @@
-//! Cari APK MOD dari Android1 lewat
+//! Cari APK MOD dari Android1.
 //!
-//! `Keterbatasan:` versi awal mengirim kartu `sock.sendButton` dengan picker
-//! `single_select` (judul "Pilih APK", footer "📱 Android1 Search", dan thumbnail
-//! `getAssetBuffer("foto")`). `Reply::Interactive` hanya membawa teksnya, jadi daftar yang
-//! sama terkirim tanpa tombol/thumbnail — persis teks.
-//!
-//! `Keterbatasan:` versi awal menyimpan hasil ke `db.db.data.sessions` (map sessions
-//! tingkat-atas, di luar `Mutation` yang tersedia) supaya tombol `android1-get` bisa
-//! membacanya. Tidak ada plugin di batch ini yang membaca map itu, jadi tulisannya
-//! dilewati.
-//!
-//! `Keterbatasan:` reaksi pertama (`🔍`) tidak ikut: `Reply::Reaction` hanya membawa satu
-//! emoji, dan reaksi terakhir (`✅`/`❌`/`☢`) yang menandai hasil akhir — sama seperti
-//! `info/jadwalbola.rs`.
+//! Daftar dikirim sebagai teks lewat `Reply::Interactive` tanpa tombol/thumbnail.
+//! Balasan hanya membawa reaksi hasil akhir (`✅`/`❌`/`☢`).
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 use serde_json::Value;
 
-use crate::common::js_truthy;
+use crate::search::nilai_terisi;
 use crate::tools::phisingataubukan::encode_uri_component;
 
-/// `config.APIkey.neoxr` = `process.env.APIKEY_NEOXR || ""`.
-///
-/// `Keterbatasan:` `Ctx` tidak membawa config, jadi kunci ikut
-/// di-hardcode — persis `info/jadwalbola.rs`. Begitu `.env` diisi, baris ini
-/// ikut stale sampai router menyediakannya lewat `Ctx`.
+/// Kunci API Neoxr; kosong sampai konfigurasi disediakan.
 pub(crate) const NEOXR_APIKEY: &str = "";
 
-/// `${value}` di versi awal — `undefined` untuk field yang hilang, `null`
-/// `null`, string apa adanya, nilai lain sebagai JSON kompak.
+/// Nilai JSON untuk ditampilkan; field hilang menjadi `-`.
 pub(crate) fn interp(v: Option<&Value>) -> String {
     match v {
         None => "-".to_string(),
@@ -72,9 +56,7 @@ pub(crate) fn error_reply(prefix: &str, command: &str) -> String {
 
 /// Caption daftar aplikasi.
 ///
-/// Dipanggil dengan `apps` yang SUDAH di-`slice(0, 10)`, jadi `apps.len()`
-/// di baris "aplikasi ditemukan" mengikuti panjang yang sudah dipotong —
-/// sama seperti `apps.length` di versi awal.
+/// Dipanggil dengan `apps` yang sudah dipotong maksimal 10 item.
 pub(crate) fn format_list(apps: &[Value], text: &str) -> String {
     let mut caption = format!("📱 Hasil dari pencarian apk mod *{text}*\n");
     caption.push_str(&format!("*{}* aplikasi ditemukan\n\n", apps.len()));
@@ -115,25 +97,23 @@ pub fn android1(ctx: Ctx) -> Reply {
     }
 
     let Some(resp) = ctx.http.get(&api_url(text)).ok() else {
-        // `catch (err)` — ☢ lalu template error.
+        // Kegagalan permintaan → template error + ☢.
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     };
-    // Body yang bukan JSON jadi string di axios; `.status`/`.data` undefined
-    // dan guard di bawah jatuh ke cabang "tidak ditemukan".
+    // Body yang bukan JSON menjadi `Null` dan jatuh ke cabang tidak ditemukan.
     let data = resp.json().unwrap_or(Value::Null);
 
     // `!data?.status || !data?.data?.length`: array/string non-kosong lolos.
     let block = data.get("data");
-    let length_truthy = match block {
+    let block_nonempty = match block {
         Some(Value::Array(a)) => !a.is_empty(),
         Some(Value::String(s)) => !s.is_empty(),
         _ => false,
     };
-    if !js_truthy(data.get("status")) || !length_truthy {
+    if !nilai_terisi(data.get("status")) || !block_nonempty {
         return Reply::text(not_found(text)).with_reaction("❌");
     }
-    // `data.data` string non-kosong lolos guard lalu `apps.forEach` melempar
-    // TypeError di versi awal -> `catch` -> ☢.
+    // `data.data` string non-kosong lolos guard tetapi bukan daftar aplikasi → error.
     let Some(apps) = block.and_then(Value::as_array) else {
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     };
@@ -239,7 +219,7 @@ mod tests {
     }"#;
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("android1").unwrap();
         assert_eq!(p.meta.name, "android1");
         assert_eq!(p.meta.alias, ["an1"]);
@@ -346,8 +326,8 @@ mod tests {
     }
 
     #[test]
-    fn a_non_array_payload_hits_the_catch_branch_like_the_foreach_type_error() {
-        // `"data": "x"` -> `"x".length` truthy -> `apps.forEach` bukan fungsi.
+    fn a_non_array_payload_returns_error_template() {
+        // `"data": "x"` lolos guard panjang tetapi bukan array aplikasi.
         let r = run(Stub::new(r#"{"status": true, "data": "x"}"#), "q");
         assert_eq!(body_of(&r), error_reply(".", "android1"));
         assert_eq!(reaction_of(&r), Some("☢"));

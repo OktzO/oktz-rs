@@ -8,12 +8,10 @@ pub(crate) const MIN_LIMIT: i64 = 1;
 pub(crate) const MAX_LIMIT: i64 = 1000;
 pub(crate) const RANGE_ERR: &str = "❌ *ɢᴀɢᴀʟ*\n\n> Limit harus antara 1 - 1000";
 
-/// `db.setting('defaultLimit') || config.limits?.default || 25` — nilai 0
-/// falsy di versi awal, jadi ikut jatuh ke default; `as_i64` meniru itu lewat
-/// `Option`, bukan lewat `unwrap_or`.
+/// Ambil `defaultLimit`; nilai kosong/null/0 memakai default konfigurasi.
 pub(crate) fn current_limit(ctx: &Ctx) -> i64 {
     match ctx.setting("defaultLimit") {
-        Some(v) if crate::common::js_truthy_value(v) => v
+        Some(v) if crate::owner::bernilai_ref(v) => v
             .as_i64()
             .or_else(|| v.as_f64().map(|f| f as i64))
             .unwrap_or(CONFIG_DEFAULT_LIMIT),
@@ -49,9 +47,7 @@ pub(crate) fn usage(ctx: &Ctx) -> String {
     is_bot_admin = false
 )]
 pub fn setlimitdefault(ctx: Ctx) -> Reply {
-    // `!args[0] || isNaN(parseInt(args[0]))` — `parseInt("50px")` = 50, jadi
-    // "50px" DITERIMA di sini, beda dari `dellevel` yang memakai `isNaN`.
-    let parsed = ctx.args.first().and_then(|a| crate::common::parse_int(a));
+    let parsed = ctx.args.first().and_then(|a| a.trim().parse::<i64>().ok());
 
     let Some(new_limit) = parsed else {
         return Reply::text(usage(&ctx));
@@ -100,7 +96,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("setlimitdefault").unwrap();
         assert_eq!(p.meta.name, "setlimitdefault");
         assert_eq!(p.meta.alias, ["setdefaultlimit", "limitdefault"]);

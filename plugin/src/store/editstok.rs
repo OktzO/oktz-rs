@@ -2,7 +2,6 @@
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
-use crate::common::parse_int;
 use crate::store::liststok::is_fisik;
 
 pub(crate) fn products(ctx: &Ctx) -> &[serde_json::Value] {
@@ -62,7 +61,6 @@ pub(crate) fn confirm(name: &str, item_no: usize, old: &str, new: &str) -> Strin
     is_owner = true
 )]
 pub fn editstok(ctx: Ctx) -> Reply {
-    // `m.isGroup` diperiksa PALING DULU, sebelum store dibaca.
     if ctx.is_group {
         return Reply::text(denied());
     }
@@ -73,7 +71,6 @@ pub fn editstok(ctx: Ctx) -> Reply {
     }
 
     let text = ctx.text.trim();
-    // `indexOf('|') === -1` → bantuan; bukan "isi kosong".
     let Some(pipe) = text.find('|') else {
         return Reply::text(help(&ctx.prefix));
     };
@@ -84,11 +81,11 @@ pub fn editstok(ctx: Ctx) -> Reply {
     let parts: Vec<&str> = before.split_whitespace().collect();
     let product_no = parts
         .first()
-        .and_then(|p| parse_int(p))
+        .and_then(|p| p.parse::<i64>().ok())
         .map_or(-1, |n| n - 1);
     let item_no = parts
         .get(1)
-        .and_then(|p| parse_int(p))
+        .and_then(|p| p.parse::<i64>().ok())
         .map_or(-1, |n| n - 1);
 
     if product_no < 0 || product_no >= products.len() as i64 {
@@ -137,7 +134,6 @@ pub fn editstok(ctx: Ctx) -> Reply {
     let mut next = products.to_vec();
     next[product_no as usize]["stockItems"][item_no as usize]["detail"] =
         serde_json::Value::String(new_detail.clone());
-    // `updatedAt = new Date().toISOString()` — stempel waktu wall-clock.
     next[product_no as usize]["stockItems"][item_no as usize]["updatedAt"] =
         serde_json::Value::String(iso_now());
     let name = product.get("name").and_then(|v| v.as_str()).unwrap_or("");
@@ -150,14 +146,10 @@ pub fn editstok(ctx: Ctx) -> Reply {
         })
 }
 
-/// `new Date().toISOString()` tanpa dependensi waktu — bentuk yang
-/// (`YYYY-MM-DDTHH:MM:SS.sssZ`) dari epoch ms, dihitung di zona UTC.
 fn iso_now() -> String {
     iso_from_ms(crate::common::now_ms())
 }
 
-/// `toISOString()` dari epoch ms, memakai algoritma civil yang sudah ada
-/// `common::days_from_civil`.
 fn iso_from_ms(ms: i64) -> String {
     let secs = ms.div_euclid(1000);
     let millis = ms.rem_euclid(1000);
@@ -233,7 +225,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("editstok").unwrap();
         assert_eq!(p.meta.name, "editstok");
         assert_eq!(p.meta.alias, ["editstock"]);
@@ -289,7 +281,6 @@ mod tests {
 
     #[test]
     fn input_without_a_pipe_shows_help_even_when_products_exist() {
-        // `indexOf('|') === -1` diperiksa SEBELUM validasi nomor.
         for input in ["", "1 1", "abc def"] {
             let r = run(sample(), input, false);
             assert!(

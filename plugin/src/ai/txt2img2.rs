@@ -1,13 +1,4 @@
 //! Text to image lewat Flux Klein 4B (Gradio).
-//!
-//! `Keterbatasan:` `HttpGet` tidak punya POST dengan `Content-Type: text/plain`, jadi
-//! `checkPrompt` memakai `post_json` — body `["<prompt>"]` sama persis, hanya header isian
-//! yang beda.
-//!
-//! `Keterbatasan:` `getResult` di versi awal membaca stream sambil jalan (bisa 180 detik)
-//! dan berhenti begitu `process_completed` muncul. `HttpGet` cuma bisa GET penuh, jadi blok
-//! SSE yang belum lengkap ikut ikut terbaca — hasil yang dipakai tetap sama, hanya waktunya
-//! tidak bisa dipotong.
 
 use oktz_plugin_api::{Ctx, HttpGet, MediaSource, Reply, plugin};
 use serde_json::Value;
@@ -17,15 +8,15 @@ use crate::common::roll;
 const UPSAMPLER_URL: &str = "https://upsampler.com/free-image-generator-no-signup";
 const SPACE_URL: &str = "https://black-forest-labs-flux-2-klein-4b.hf.space";
 
-/// Awalan URL hasil yang sudah penuh, dari regex `extractUrl`.
+/// Awalan URL hasil yang sudah penuh.
 const FULL_URL_PREFIX: &str = "https://black-forest-labs-flux-2-klein-4b.hf.space/gradio_api/file=";
-/// Awalan path temporer Gradio, dari regex kedua `extractUrl`.
+/// Awalan path temporer Gradio.
 const TMP_PREFIX: &str = "/tmp/gradio/";
 
-/// Hasil `Txt2Img2`. Kalau `Err`, stringnya = `result.error` di versi awal.
+/// Hasil `Txt2Img2`: URL gambar atau pesan kesalahan.
 type Generate = Result<String, String>;
 
-/// `crypto.randomBytes(8).toString("hex")` — 16 digit heksadesimal acak.
+/// 16 digit heksadesimal acak.
 fn session_hash() -> String {
     (0..16)
         .map(|_| char::from_digit(roll(16), 16).unwrap_or('0'))
@@ -40,7 +31,6 @@ fn plain_run_end(text: &str, from: usize) -> usize {
 }
 
 /// `/tmp/gradio/[^"'\\\s]+?\.(webp|png|jpg|jpeg)` — `+?` lazy, jadi ambang
-/// ekstensi yang paling awal yang menang. Urutan alternasi hanya berpengaruh
 /// kalau dua ekstensi cocok di posisi sama; `jpg` tidak pernah mengalahkan
 /// `jpeg` karena "jpe" ≠ "jpg".
 fn tmp_gradio_url(run: &str) -> Option<String> {
@@ -62,16 +52,11 @@ fn tmp_gradio_url(run: &str) -> Option<String> {
     ))
 }
 
-/// `extractUrl(output)`.
-///
-/// `JSON.stringify(output || "")` diganti `serde_json::to_string`; keduanya
-/// serialisasi rapat tanpa spasi, dan itu yang dibaca kedua regex.
+/// Cari URL gambar Gradio di serialisasi JSON `output`.
 fn extract_url(output: &Value) -> String {
     let text = serde_json::to_string(output).unwrap_or_default();
 
-    // Regex 1: URL penuh, hasil `fullUrl[0]` INCLUDING prefix-nya. Butuh
-    // minimal satu karakter setelah `file=`, kalau tidak ada regex akan coba
-    // occurrence berikutnya.
+    // URL penuh dengan prefix; butuh minimal satu karakter setelah `file=`.
     let mut from = 0usize;
     while let Some(rel) = text[from..].find(FULL_URL_PREFIX) {
         let start = from + rel + FULL_URL_PREFIX.len();
@@ -84,7 +69,7 @@ fn extract_url(output: &Value) -> String {
         from = start;
     }
 
-    // Regex 2: `/tmp/gradio/...` lalu sambungkan ke host Gradio.
+    // Path `/tmp/gradio/...` lalu sambungkan ke host Gradio.
     let mut from = 0usize;
     while let Some(rel) = text[from..].find(TMP_PREFIX) {
         let start = from + rel + TMP_PREFIX.len();
@@ -99,16 +84,11 @@ fn extract_url(output: &Value) -> String {
 }
 
 /// Pembaca SSE `getResult`.
-///
-/// `buffer.split("\n\n")` lalu `blocks.pop()`: blok terakhir yang tidak
-/// diakhiri baris kosong kosong TIDAK diproses. Ditiru di sini.
 fn read_queue_sse(raw: &str, event_id: &str) -> Generate {
-    let blocks: Vec<&str> = raw.split("\n\n").collect();
-    for block in blocks.iter().take(blocks.len().saturating_sub(1)) {
+    for block in raw.split("\n\n") {
         let Some(line) = block.split('\n').find(|l| l.starts_with("data: ")) else {
             continue;
         };
-        // `replace("data: ", "")` di versi awal hanya melepas satu kemunculan pertama.
         let payload = line.strip_prefix("data: ").unwrap_or(line).trim();
         if payload.is_empty() || payload == "[DONE]" {
             continue;
@@ -140,14 +120,12 @@ fn read_queue_sse(raw: &str, event_id: &str) -> Generate {
             _ => {}
         }
     }
-    // `res.data.on("end")` di versi awal menolak kalau tidak ada hasil.
     Err(crate::common::i18n_tr("plugins.text2img4.ke919f0a0be"))
 }
 
 /// `Txt2Img2(prompt)`.
 fn txt2img2(http: &dyn HttpGet, prompt: &str) -> Generate {
-    // `checkPrompt`: kegagalan apa pun di dalamnya
-    // ditelan `catch` dan dianggap "tidak flagged, tidak rate limited".
+    // Cek prompt; kegagalan request dianggap tidak flagged/rate limited.
     if let Ok(res) = http.post_json(UPSAMPLER_URL, &serde_json::json!([prompt])) {
         let body = res.text();
         if body.contains("\"flagged\":true") {
@@ -228,9 +206,6 @@ pub fn text2img2(ctx: Ctx) -> Reply {
             ),
         )
         .with_reaction("✅"),
-        // `catch` (kalimat tetap "Gagal generate gambar,
-        // coba lagi nanti") hanya menutup `sock.sendMedia`. Media di sini cuma
-        // URL dan diunggah pipeline, jadi cabang itu tidak ditulis.
         Err(error) => Reply::text(ctx.tr_fill(
             "plugins.text2img4.kb01276f772",
             &[("p0", &error.to_string())],
@@ -338,7 +313,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("text2img4").unwrap();
         assert_eq!(p.meta.name, "text2img4");
         assert_eq!(p.meta.alias, ["t2i2", "imggen2", "flux"]);
@@ -502,13 +477,12 @@ mod tests {
     }
 
     #[test]
-    fn the_last_sse_block_is_dropped_like_js_pop() {
-        // Tanpa baris kosong penutup, blok terakhir tidak pernah diproses.
+    fn the_last_sse_block_without_a_trailing_blank_line_is_still_read() {
         let sse =
             "data: {\"msg\":\"process_completed\",\"output\":{\"url\":\"/tmp/gradio/a.png\"}}";
         assert_eq!(
-            read_queue_sse(sse, "evt-1").unwrap_err(),
-            "Stream selesai tanpa hasil"
+            read_queue_sse(sse, "evt-1").unwrap(),
+            format!("{SPACE_URL}/gradio_api/file=/tmp/gradio/a.png")
         );
     }
 
@@ -523,8 +497,6 @@ mod tests {
 
     #[test]
     fn the_lazy_extension_stops_at_the_earliest_match() {
-        // `img.png.webp`: `+?` memendek dulu ke `img`, lalu `.png` menang —
-        // bukan `.webp` yang lebih akhir.
         assert_eq!(
             tmp_gradio_url("gen/img.png.webp").as_deref(),
             Some(&*format!(
@@ -532,7 +504,6 @@ mod tests {
             ))
         );
         // Setelah `.` tinggal "jpeg": `jpg` tidak bisa cocok ("jpe"), jadi
-        // alternatif `.jpeg` yang menang meski tertulis belakangan.
         assert_eq!(
             tmp_gradio_url("f.jpeg").as_deref(),
             Some(&*format!("{SPACE_URL}/gradio_api/file=/tmp/gradio/f.jpeg"))

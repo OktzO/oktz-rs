@@ -6,12 +6,10 @@ use crate::common::{int_field, user_target};
 
 pub(crate) const EXP_PER_LEVEL: i64 = 10_000;
 
-/// `Math.floor(exp / EXP_PER_LEVEL) + 1`.
 pub(crate) fn calculate_level(exp: i64) -> i64 {
     exp.div_euclid(EXP_PER_LEVEL) + 1
 }
 
-/// `getRole` — ambang dari yang tertinggi.
 pub(crate) fn role_of(level: i64) -> &'static str {
     if level >= 100 {
         "🐉 Mythic"
@@ -80,7 +78,6 @@ pub fn exp(ctx: Ctx) -> Reply {
 mod tests {
     use super::*;
 
-    /// `find("exp")` ambigu: `exp` juga alias plugin,
     /// `find` mengembalikan siapa pun yang terdaftar lebih dulu
     /// `distributed_slice`. Cari lewat `meta.name` supaya test ini selalu
     /// menguji plugin yang namanya `exp`.
@@ -109,7 +106,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = plugin();
         assert_eq!(p.meta.name, "exp");
         assert_eq!(p.meta.alias, ["cekexp", "myexp", "xp"]);
@@ -138,8 +135,7 @@ mod tests {
     }
 
     #[test]
-    fn negative_exp_floors_like_javascript_math_floor() {
-        // `Math.floor(-1 / 10000)` = -1 -> level 0. `div_euclid` memang
+    fn negative_exp_floors_toward_minus_infinity() {
         // untuk pembagi positif, tapi test ini menahan regresi ke truncate.
         assert_eq!(calculate_level(-1), 0);
         assert_eq!(calculate_level(-10_000), 0);
@@ -148,7 +144,7 @@ mod tests {
     }
 
     #[test]
-    fn role_bands_match_the_js_thresholds() {
+    fn role_bands_match_the_thresholds() {
         for (lvl, role) in [
             (0, "🛡️ Warrior"),
             (9, "🛡️ Warrior"),

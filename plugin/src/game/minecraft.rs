@@ -23,22 +23,6 @@ pub(crate) fn help(prefix: &str) -> String {
     is_bot_admin = false
 )]
 pub fn minecraft(ctx: Ctx) -> Reply {
-    // (1017 baris) butuh:
-    // 1. `getDatabase()` + seluruh operasi store user (`getOrCreateMCUser`,
-    // `db.setGroup`, `db.markDirty`, `db.getGroup`) — store tidak ada
-    // `Ctx`.
-    // 2. + — logika game
-    // penuh (tambang, craft, combat, gacha, jackpot, prestige, dll.)
-    // tidak ada di crate Rust.
-    // 3. `getAssetBuffer('minecraft')` — baca thumbnail dari disk, tidak ada
-    // di `Ctx`.
-    // 4. `sock.sendPreview` — kirim preview link, I/O WA yang belum ada
-    // `Ctx` class A.
-    //
-    // `Keterbatasan:` sediakan akses store user/grup + asset buffer + kirim
-    // preview ke `Ctx`, lalu port seluruh logika game
-    // ke fungsi-fungsi di berkas ini (atau modul pembantu
-    // yang di-copy, karena dilarang menyentuh berkas lain).
     Reply::text(help(&ctx.prefix))
 }
 

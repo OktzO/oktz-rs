@@ -1,11 +1,8 @@
 //! Hapus server (+ user) Pterodactyl.
 //!
-//! `Keterbatasan:` `config.pterodactyl.server1..3` TIDAK ada di
 //! `oktz_plugin_api::config::Runtime`, dan `Ctx::config()` read-only. Mengikuti pola
 //! `cpanel.rs`, nilai `domain`/`apikey` di-hardcode yang memang kosong untuk ketiga server
 //! — jadi cabang `validateServerConfig` selalu menemukan `['domain', 'apikey (PTLA)']` dan
-//! handler berakhir di kartu "sᴇʀᴠᴇʀ sX ʙᴇʟᴜᴍ ᴋᴏɴꜰɪɢ", persis perilaku produksi versi awal.
-//! Sisa alur (GET server → GET user → DELETE → opsi `full`) tetap diport lewat
 //! `ctx.http.call` supaya port penuh tinggal mengganti sumber konfigurasi; lewat
 //! konfigurasi kosong jalur itu tidak terjangkau, dan test menjangkau lewat
 //! `run_dengan_konfigurasi` dengan config palsu.
@@ -14,7 +11,6 @@ use oktz_plugin_api::{Ctx, HttpCall, Reply, plugin};
 
 use crate::common::error_template;
 
-/// `config.pterodactyl.serverN` — `domain`/`apikey` kosong.
 struct KonfigServer {
     domain: &'static str,
     apikey: &'static str,
@@ -79,7 +75,6 @@ pub fn delpanel(ctx: Ctx) -> Reply {
 
 /// Badan handler, diparameterisasi supaya test bisa memakai konfigurasi palsu.
 fn kerjakan(ctx: &Ctx, s1: &KonfigServer, s2: &KonfigServer, s3: &KonfigServer) -> Reply {
-    // `m.text?.trim().split(' ')` — `ctx.args` sudah token split-whitespace.
     let mut server_key = "s1";
     let mut rest: &[String] = &ctx.args;
     if let Some(first) = ctx.args.first() {
@@ -121,7 +116,6 @@ fn kerjakan(ctx: &Ctx, s1: &KonfigServer, s2: &KonfigServer, s3: &KonfigServer) 
     let option = rest.get(1).map(|s| s.to_ascii_lowercase());
     let server_label = server_key.to_uppercase();
 
-    // `if (isNaN(serverId))` — string yang gagal dipaksa jadi angka.
     if server_id.trim().parse::<f64>().is_err() {
         return Reply::text(ctx.tr("plugins.delpanel.k8d5841145d").to_string());
     }
@@ -159,7 +153,6 @@ fn server_tersedia_dari(
     out
 }
 
-/// Alur setelah validasi. `Err` = `catch` luar.
 fn alur_hapus(
     ctx: &Ctx,
     server_cfg: &KonfigServer,
@@ -189,7 +182,6 @@ fn alur_hapus(
         .map(|v| v.to_string().trim_matches('"').to_string())
         .unwrap_or_else(|| "-".to_string());
 
-    // GET user — kegagalan ditelan (`catch (e) {}`).
     let user_info = ctx
         .http
         .call(&headers(
@@ -216,7 +208,6 @@ fn alur_hapus(
         "Server saja"
     };
 
-    // `await m.reply('🗑️ *ᴍᴇɴɢʜᴀᴘᴜs ᴘᴀɴᴇʟ...*...')`.
     let tahap_satu = ctx.tr_fill(
         "plugins.delpanel.k378337fbe2",
         &[
@@ -297,7 +288,7 @@ mod tests {
     }
 
     #[test]
-    fn registrasi_meta_js() {
+    fn registrasi_meta() {
         let m = &find("delpanel").unwrap().meta;
         assert_eq!(m.name, "delpanel");
         assert_eq!(m.alias, ["hapuspanel", "deletepanel"]);
@@ -315,8 +306,7 @@ mod tests {
     }
 
     #[test]
-    fn konfigurasi_kosong_config_js_selalu_belum_konfig() {
-        // pterodactyl server1..3 domain/apikey kosong → versi awal produksi
+    fn konfigurasi_kosong_config_selalu_belum_konfig() {
         // selalu berhenti di kartu ini, apa pun argumennya.
         for args in [
             vec![],
@@ -366,7 +356,6 @@ mod tests {
 
     #[test]
     fn konfigurasi_palsu_tanpa_http_jatuh_ke_template_error() {
-        // `fetch`/`axios` gagal (NoHttp) → catch luar → `te(...)` tanpa reaksi.
         let cfg_ok = KonfigServer {
             domain: "http://panel.test",
             apikey: "k",

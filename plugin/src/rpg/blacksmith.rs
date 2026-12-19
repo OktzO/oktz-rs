@@ -5,7 +5,6 @@ use serde_json::{Map, Value};
 
 use crate::rpg::heal::{apply_exp, inventory_map, or_default, rpg_map};
 
-/// `(key, name, materials, result, exp, qty)` — `qty` = `recipe.qty || 1`.
 type Recipe = (
     &'static str,
     &'static str,
@@ -195,7 +194,6 @@ pub fn blacksmith(ctx: Ctx) -> Reply {
     let new_exp = apply_exp(&mut rpg, old_exp, exp);
 
     Reply::sequence_text([
-        // Pesan sebelum jeda `setTimeout`.
         ctx.tr_fill("plugins.blacksmith.k4d7c0d7d15", &[("p0", name)]),
         ctx.tr_fill(
             "plugins.blacksmith.k44b43d0038",
@@ -234,8 +232,6 @@ mod tests {
         (oktz_plugin_api::find("blacksmith").unwrap().handler)(ctx)
     }
 
-    /// Teks balasan TERAKHIR — pesan hasil. Plugin ini mengirim satu pesan
-    /// lagi sebelum jeda `setTimeout`, jadi `Reply::Sequence` berisi dua teks.
     fn text_of(r: &Reply) -> String {
         let semua = crate::rpg::heal::reply_texts(r);
         assert!(!semua.is_empty(), "harus ada teks");
@@ -253,7 +249,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("blacksmith").unwrap();
         assert_eq!(p.meta.name, "blacksmith");
         assert_eq!(p.meta.alias, ["tempa", "forge", "pandai"]);
@@ -310,7 +306,6 @@ mod tests {
         }
     }
 
-    /// `qty` hanya ada di `arrow`; sisanya `recipe.qty || 1`.
     #[test]
     fn arrow_is_the_only_recipe_that_yields_more_than_one() {
         let arrow = run(
@@ -378,7 +373,7 @@ mod tests {
     }
 
     #[test]
-    fn the_recipe_table_keeps_every_js_row() {
+    fn recipe_table_contains_all_entries() {
         assert_eq!(RECIPES.len(), 10);
         assert_eq!(RECIPES[0].1, "⚔️ Pedang Besi");
         let want: Recipe = (

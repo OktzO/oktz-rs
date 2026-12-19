@@ -47,7 +47,7 @@ pub fn aio(ctx: Ctx) -> Reply {
     }
     let judul = result.get("title").and_then(Value::as_str).unwrap_or("");
 
-    // versi awal: for (const item of result.media) — satu pesan per item.
+    // Setiap item media dikirim sebagai satu balasan.
     let mut urutan: Vec<Reply> = media
         .iter()
         .filter_map(|item| {

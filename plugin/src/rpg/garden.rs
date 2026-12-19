@@ -25,7 +25,6 @@ fn crop(key: &str) -> Option<&'static Crop> {
     CROPS.iter().find(|(k, ..)| *k == key)
 }
 
-/// `formatTime` — hanya menit dan detik.
 fn format_time(ms: i64) -> String {
     let ms = ms.max(0);
     let minutes = ms / 60_000;
@@ -37,9 +36,10 @@ fn format_time(ms: i64) -> String {
     }
 }
 
-/// `Math.max(1, parseInt(args[2]) || 1)`.
+/// Jumlah bibit minimal satu.
 fn buy_qty(raw: Option<&String>) -> i64 {
-    raw.map_or(0, |a| crate::common::parse_int(a).unwrap_or(0))
+    raw.and_then(|a| a.trim().parse::<i64>().ok())
+        .unwrap_or(1)
         .max(1)
 }
 
@@ -378,7 +378,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("garden").unwrap();
         assert_eq!(p.meta.name, "garden");
         assert_eq!(p.meta.alias, ["kebun", "farm", "tanam"]);
@@ -440,8 +440,7 @@ mod tests {
         assert!(text_of(&r).starts_with("Bibit itu nggak dijual di toko tani kita"));
     }
 
-    /// `Math.max(1, parseInt(args[2]) || 1)` — 0, negatif, dan bukan-angka
-    /// semuanya jadi satu.
+    /// 0, negatif, dan bukan-angka semuanya menjadi satu.
     #[test]
     fn the_buy_quantity_never_drops_below_one() {
         assert_eq!(buy_qty(None), 1);
@@ -449,7 +448,7 @@ mod tests {
         assert_eq!(buy_qty(Some(&"-4".into())), 1);
         assert_eq!(buy_qty(Some(&"abc".into())), 1);
         assert_eq!(buy_qty(Some(&"7".into())), 7);
-        assert_eq!(buy_qty(Some(&"3bushel".into())), 3, "parseInt memotong");
+        assert_eq!(buy_qty(Some(&"3bushel".into())), 1, "bukan angka utuh");
     }
 
     #[test]
@@ -636,7 +635,7 @@ mod tests {
     }
 
     #[test]
-    fn the_crop_table_keeps_every_js_row() {
+    fn crop_table_contains_all_entries() {
         assert_eq!(CROPS.len(), 8);
         assert_eq!(CROPS[0], ("carrot", "🥕 Wortel", 300_000, 50, 30, 10));
         assert_eq!(CROPS[7], ("pumpkin", "🎃 Labu", 7_200_000, 500, 500, 150));

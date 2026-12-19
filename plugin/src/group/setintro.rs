@@ -2,8 +2,6 @@
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
-/// `m.fullArgs?.trim() || m.text?.trim()` — `fullArgs` adalah sisa mentah
-/// termasuk spasi; `trim()` dilakukan di kedua cabang, jadi hasil selalu
 /// dipangkas.
 pub(crate) fn intro_text(ctx: &Ctx) -> String {
     ctx.text.trim().to_string()
@@ -83,7 +81,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("setintro").unwrap();
         assert_eq!(p.meta.name, "setintro");
         assert_eq!(p.meta.alias, ["setperkenalan", "introset"]);
@@ -106,8 +104,6 @@ mod tests {
 
     #[test]
     fn a_blank_message_shows_help_and_writes_nothing() {
-        // `.trim()` membuat pesan berisi spasi saja dianggap kosong — berbeda
-        // dari `setwelcome` yang TIDAK memangkas.
         for msg in ["", "   ", "\t\n"] {
             let r = run(serde_json::json!({}), msg);
             assert!(
@@ -136,7 +132,7 @@ mod tests {
         assert_eq!(
             group_write(&r)["intro"],
             serde_json::json!("halo dunia"),
-            "`m.text?.trim()` ada di kedua cabang JS"
+            "teks dipangkas di kedua cabang"
         );
     }
 

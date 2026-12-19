@@ -340,7 +340,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("spotifydl").unwrap();
         assert_eq!(p.meta.name, "spotifydl");
         assert_eq!(p.meta.alias, ["spdl", "spotify-dl", "spotdl"]);
@@ -568,7 +568,6 @@ mod tests {
     #[test]
     #[ignore = "uji jaringan Spotify; set OKTZ_TEST_SPOTIFY_URL"]
     fn live_spotifydl_mengambil_audio() {
-        // Uji live padanan.
         use crate::download::live_test::{assert_media, env_required, live_ctx};
 
         let url = env_required("OKTZ_TEST_SPOTIFY_URL");

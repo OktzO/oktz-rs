@@ -1,8 +1,6 @@
 //! Random video asupan.
 //!
-//! `Keterbatasan:` versi awal membaca 8 berkas JSON lalu mengambil byte video lewat HTTP.
 //! Di Rust berkas dibaca lewat `ctx.berkas()` dan byte video lewat `ctx.http.get()`. Reaksi
-//! `🕕` / `❌` dari versi awal diruntuhkan jadi satu reaksi terakhir karena
 //! `Reply::with_reaction` hanya boleh satu emoji.
 
 use oktz_plugin_api::{Ctx, HttpGet, MediaSource, Reply, plugin};
@@ -27,7 +25,6 @@ const FILES: [&str; 8] = [
 const ERR_DATA_EMPTY: &str = "❌ Data asupan tidak tersedia";
 const ERR_AMBIL: &str = "❌ *ᴇʀʀᴏʀ*\n\n> Video asupan tidak ditemukan";
 
-/// `loadJsonData` — gabungkan `url` dari semua berkas JSON —.
 fn muat_url(berkas: &dyn oktz_plugin_api::berkas::Berkas) -> Vec<String> {
     let mut urls: Vec<String> = Vec::new();
     for file in FILES {

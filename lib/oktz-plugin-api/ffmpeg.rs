@@ -39,9 +39,8 @@ fn ffmpeg_acquire() -> FfmpegPermit {
 /// Jalur biner ffmpeg.
 /// Urutan: env `OTKZ_FFMPEG_PATH` / `FFMPEG_PATH`, `bin/ffmpeg`, lalu `PATH`.
 pub fn jalur_ffmpeg() -> Option<PathBuf> {
-    // 1. override eksplisit dari operator melalui env. `FFMPEG_PATH` adalah
-    //    nama yang dipakai bot JS (`src/lib/ffmpeg.js`), jadi ikut dihormati
-    //    supaya operator tidak perlu menyetel dua variabel.
+    // Override eksplisit operator lewat env; `FFMPEG_PATH` ikut dihormati
+    // sebagai alias agar operator tidak perlu menyetel dua variabel.
     if let Some(j) = dari_env(&["OTKZ_FFMPEG_PATH", "FFMPEG_PATH"]) {
         return Some(j);
     }
@@ -51,9 +50,8 @@ pub fn jalur_ffmpeg() -> Option<PathBuf> {
         return Some(j);
     }
 
-    // 3. biner bawaan paket npm yang mungkin masih ada dari bot JS
-    //    (`@ffmpeg-installer` / `ffmpeg-static`) — panel umumnya belum
-    //    punya ffmpeg di PATH.
+    // Biner bawaan instalasi lama di `node_modules` — panel umumnya belum
+    // menyediakan ffmpeg di PATH.
     if let Some(j) = cari_di_node_modules("ffmpeg") {
         return Some(j);
     }
@@ -75,9 +73,8 @@ fn dari_env(kunci: &[&str]) -> Option<PathBuf> {
     None
 }
 
-/// Cari biner bawaan paket npm (`node_modules`) — JS bot memakai
-/// `@ffmpeg-installer/ffmpeg` dan `ffmpeg-static`, jadi berkasnya sering masih
-/// ada di akar panel tempat bot Rust dijalankan. Tidak ada unduhan di sini.
+/// Cari biner bawaan paket instalasi lama di `node_modules`. Tidak ada
+/// unduhan di sini.
 fn cari_di_node_modules(nama: &str) -> Option<PathBuf> {
     let kandidat = [
         format!("node_modules/ffmpeg-static/{nama}"),
@@ -107,8 +104,8 @@ fn cari_di_bin(nama: &str) -> Option<PathBuf> {
 /// yang mencetak baris `Duration: HH:MM:SS.ss` ke stderr sebelum keluar dengan
 /// galat. Satu biner lebih ringan (ffprobe tak perlu diunduh/disimpan).
 ///
-/// `None` kalau ffmpeg tidak tersedia atau header tak memuat durasi — sama
-/// seperti cabang `catch {}` JS yang melanjutkan tanpa menolak video.
+/// `None` kalau ffmpeg tidak tersedia atau header tidak memuat durasi;
+/// pemanggil dapat melanjutkan tanpa menolak video.
 pub fn durasi_dari_masukan(masukan: &[u8]) -> Option<f64> {
     if let Some(detik) = durasi_demux(masukan) {
         return Some(detik);
@@ -268,7 +265,7 @@ fn tunggu_terbatas(
 }
 
 /// Jalankan ffmpeg dengan argumen mentah, kembalikan stdout biner.
-/// `Err` memuat stderr supaya bisa ditampilkan seperti JS.
+/// `Err` memuat stderr ffmpeg.
 pub fn jalankan(argumen: &[&str]) -> Result<Vec<u8>, String> {
     let _permit = ffmpeg_acquire();
     let biner = jalur_ffmpeg().unwrap_or_else(|| PathBuf::from("ffmpeg"));
@@ -288,7 +285,7 @@ pub fn jalankan(argumen: &[&str]) -> Result<Vec<u8>, String> {
 /// Penulisan stdin dilakukan di thread terpisah: keluaran ffmpeg bisa jauh
 /// lebih besar dari buffer pipe (64 KiB), dan kalau thread pemanggil menulis
 /// 25 MB dulu sambil ffmpeg memblokir di stdout, keduanya saling menunggu
-/// (deadlock). JS memakai `spawn` + `end()` yang setara.
+/// (deadlock).
 pub fn jalankan_dengan_masukan(argumen: &[&str], masukan: &[u8]) -> Result<Vec<u8>, String> {
     let _permit = ffmpeg_acquire();
     let biner = jalur_ffmpeg().unwrap_or_else(|| PathBuf::from("ffmpeg"));
@@ -493,13 +490,6 @@ mod tests {
         if !sudah_ada {
             let _ = fs::remove_file(&dummy);
         }
-    }
-
-    #[test]
-    fn argumen_audio_ke_mp3_tidak_didefinisikan() {
-        // Tidak ada pola argumen ffmpeg yang berulang di seluruh plugin
-        // (toaudio mp3, tovn opus/ogg, sticker -vf, ttmp3 fluent-ffmpeg),
-        // jadi helper argumen_audio_ke_mp3 sengaja tidak dibuat.
     }
 
     fn wav_satu_detik() -> Vec<u8> {

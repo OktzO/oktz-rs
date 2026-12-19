@@ -1,16 +1,22 @@
 //! Gacha waifu, jaga perasaan, nikahi.
-//!
-//! Yang tidak bisa dicerminkan persis (semua ditandai `Keterbatasan:` di tempat
-//! pemakaiannya):
 
 use oktz_plugin_api::registry::{CardHeader, InteractiveButton};
 use oktz_plugin_api::{Ctx, MediaSource, Mutation, Reply, plugin};
 use serde_json::{Map, Value};
 
-use crate::common::{
-    JAKARTA_OFFSET_SECS, date_dmy, error_template, jakarta_parts, js_truthy, now_ms,
-};
+use crate::common::{JAKARTA_OFFSET_SECS, date_dmy, error_template, jakarta_parts, now_ms};
 use crate::rpg::heal::{MAX_KOIN, apply_exp, math_random, rpg_map, thousands_en};
+
+/// Nilai JSON dianggap ada bila bukan `null`, `false`, `0`, atau string kosong.
+pub(crate) fn has_value(v: Option<&Value>) -> bool {
+    match v {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(b)) => *b,
+        Some(Value::Number(n)) => n.as_f64().is_some_and(|f| f != 0.0 && !f.is_nan()),
+        Some(Value::String(s)) => !s.is_empty(),
+        Some(_) => true,
+    }
+}
 
 /// `TIER_ORDER`.
 const TIER_ORDER: [&str; 5] = ["Common", "Rare", "Epic", "Legendary", "Mythic"];
@@ -91,13 +97,10 @@ const EVENT_CHANCE: f64 = 0.18;
 /// `ANGER_THRESHOLD`.
 const ANGER_THRESHOLD: f64 = 50.0;
 
-/// Fallback `getWaifuImage` — dipakai kalau
-/// pencarian Pinterest gagal/kosong.
 const IMAGE_FALLBACK: &str =
     "https://i.pinimg.com/736x/8f/3e/2a/8f3e2a77ec65cdbcfad4ff3bc17e825f.jpg";
 
 /// Satu aksi `ACTIONS`. `text` memakai placeholder
-/// `{n}` yang di-`replace` dengan nama waifu, padanan `text: (n) =>...`.
 pub(crate) struct ActionDef {
     key: &'static str,
     phase: &'static str,
@@ -644,7 +647,6 @@ const PERSONALITY_TAG: [(&str, &[&str], &[&str]); 10] = [
 /// Varian `aff` di `EVENTS`.
 enum EventAff {
     Fixed(f64),
-    /// `aff: (p) => (p === "deredere" || p === "genki" ? 9: 4)` — id `cat`.
     Cat,
 }
 
@@ -1131,7 +1133,6 @@ const FOOTER_MENU: &str = "💭 Dia menunggu jawabanmu...";
 const FOOTER_MARRIED: &str = "❤️ Kamu sudah menikahinya!";
 const FOOTER_PANDUAN: &str = "Tekan tombol untuk mulai!";
 
-/// Rakit kartu interaktif waifu — padanan `sendWaifuMessage`
 ///
 ///
 /// `custom` = `Some(..)` berarti tombol khusus (menu), dan footernya jadi
@@ -1143,9 +1144,9 @@ fn kartu_waifu(
     body: &str,
     custom: Option<&[(&str, &str)]>,
 ) -> Reply {
-    let tier = js_str(w.get("tier"));
-    let nama = js_str(w.get("name"));
-    let married = js_truthy(w.get("married"));
+    let tier = display_value(w.get("tier"));
+    let nama = display_value(w.get("name"));
+    let married = has_value(w.get("married"));
     let affection = mnum_or(w.get("affection"), 50.0);
 
     let (footer, opsi): (&str, Vec<(&str, &str)>) = match custom {
@@ -1173,7 +1174,6 @@ fn kartu_waifu(
             &[("p0", &tier.to_uppercase().to_string())],
         ))
         .subtitle(nama.clone());
-    // `sendWaifuMessage` versi awal — header media hanya kalau byte terunduh.
     let header = match w.get("imageUrl").and_then(Value::as_str) {
         Some(url) if !url.is_empty() => match crate::fun::gachahusbu::gambar_bytes(ctx, url) {
             Some(data) => header.image(MediaSource::bytes(data)),
@@ -1227,7 +1227,6 @@ const VALID_PERSONALITIES: [&str; 10] = [
 /// memakai satu tipe yang sama.
 pub(crate) type RawWaifu = crate::fun::pool_data::RawPool;
 
-/// Hasil `buildPool`.
 pub(crate) struct Waifu {
     pub name: String,
     pub series: String,
@@ -1235,9 +1234,7 @@ pub(crate) struct Waifu {
     pub personality: String,
     pub keyword: String,
     pub age: i64,
-    /// Disimpan sebagai string ("160 cm") — versi awal menyimpan apa adanya.
     pub height: String,
-    /// Disimpan sebagai string ("45 kg") — versi awal menyimpan apa adanya.
     pub weight: String,
     pub roll_weight: f64,
 }
@@ -1245,7 +1242,6 @@ pub(crate) struct Waifu {
 /// 378 entri, urutan `FRANCHISES`.
 use crate::fun::pool_data::WAIFU_ENTRIES;
 
-/// `buildPool` — validasi, dedupe nama, trim, keyword default, bobot tier.
 pub(crate) fn build_pool(raw: &[RawWaifu]) -> Vec<Waifu> {
     let mut seen: Vec<String> = Vec::new();
     let mut all: Vec<Waifu> = Vec::new();
@@ -1311,8 +1307,6 @@ pub(crate) fn build_pool(raw: &[RawWaifu]) -> Vec<Waifu> {
     all
 }
 
-/// `rollWaifu`. `None` = pool kosong, padanan
-/// `undefined` yang bikin `picked.keyword` melempar di versi awal.
 pub(crate) fn roll_waifu<'a>(
     pool: &'a [Waifu],
     pity_counter: i64,
@@ -1334,7 +1328,6 @@ pub(crate) fn roll_waifu<'a>(
     eligible.last().copied()
 }
 
-/// `TIER_ORDER.indexOf(tier)` — `-1` untuk tier tak dikenal, seperti versi awal.
 pub(crate) fn tier_index(tier: &str) -> i64 {
     TIER_ORDER
         .iter()
@@ -1342,8 +1335,6 @@ pub(crate) fn tier_index(tier: &str) -> i64 {
         .map_or(-1, |i| i as i64)
 }
 
-/// `Number` JSON: integral disimpan integer (`JSON.stringify` menulis `50`,
-/// bukan `50.0`).
 pub(crate) fn jnum(f: f64) -> Value {
     if f.is_finite() && f.fract() == 0.0 && f.abs() < 9.0e15 {
         Value::from(f as i64)
@@ -1352,19 +1343,13 @@ pub(crate) fn jnum(f: f64) -> Value {
     }
 }
 
-/// `${n}` versi awal: integral tanpa desimal, selain itu apa adanya.
+/// Format angka: integral tanpa desimal, selain itu apa adanya.
 pub(crate) fn fmt_num(f: f64) -> String {
     if f.is_finite() && f.fract() == 0.0 && f.abs() < 9.0e15 {
         (f as i64).to_string()
     } else {
         format!("{f}")
     }
-}
-
-/// `Math.round` versi awal: setengah selalu ke ATAS (`-5.5` → `-5`), beda
-/// `f64::round` Rust yang menjauh dari nol (`-5.5` → `-6`).
-pub(crate) fn js_round(x: f64) -> f64 {
-    (x + 0.5).floor()
 }
 
 pub(crate) fn mnum(v: Option<&Value>) -> Option<f64> {
@@ -1379,13 +1364,10 @@ pub(crate) fn mstr(v: Option<&Value>) -> Option<String> {
     v.and_then(Value::as_str).map(str::to_string)
 }
 
-/// Objek JSON dari `Value`, kosong kalau bukan object (versi awal `{}` saat field
-/// hilang).
 pub(crate) fn map_of(v: Option<&Value>) -> Map<String, Value> {
     v.and_then(Value::as_object).cloned().unwrap_or_default()
 }
 
-/// `new Date(ms).toISOString()` — UTC dengan `Z`, bukan waktu Jakarta.
 pub(crate) fn iso_now(ms: i64) -> String {
     let (y, mo, d, h, mi, s) = jakarta_parts(ms - JAKARTA_OFFSET_SECS * 1000);
     format!(
@@ -1394,8 +1376,6 @@ pub(crate) fn iso_now(ms: i64) -> String {
     )
 }
 
-/// `new Date(iso).getTime()` untuk bentuk yang ditulis [`iso_now`]. `None`
-/// kalau tidak bisa diparse (versi awal: `NaN`, semua perbandingan `false`).
 pub(crate) fn iso_to_ms(iso: &str) -> Option<i64> {
     let b = iso.as_bytes();
     if b.len() < 20 || b[4] != b'-' || b[7] != b'-' || b[10] != b'T' {
@@ -1419,15 +1399,10 @@ pub(crate) fn iso_to_ms(iso: &str) -> Option<i64> {
     Some(days * 86_400_000 + (h * 3600 + mi * 60 + s) * 1000 + millis)
 }
 
-/// `todayStr()` — `toLocaleDateString("id-ID")`
-/// Asia/Jakarta, bentuk `DD/MM/YYYY` = [`date_dmy`].
 pub(crate) fn today_str(now: i64) -> String {
     date_dmy(now)
 }
 
-/// `marrageDay`.
-///
-/// `Keterbatasan:` tanggal yang tidak bisa diparse di versi awal jadi `NaN` dan hasilnya
 /// `NaN` juga; di sini jatuh ke `0`.
 pub(crate) fn marrage_day(married_date: Option<&str>, now: i64) -> i64 {
     let Some(date) = married_date else { return 0 };
@@ -1435,7 +1410,6 @@ pub(crate) fn marrage_day(married_date: Option<&str>, now: i64) -> i64 {
     (((now - a) as f64) / 86_400_000.0).floor() as i64 + 1
 }
 
-/// `'waifu_' + name.replace(/\s+/g, '') + '@s.whatsapp.net'`.
 fn waifu_jid(name: &str) -> String {
     let name: String = name.chars().filter(|c| !c.is_whitespace()).collect();
     format!("waifu_{name}@s.whatsapp.net")
@@ -1451,7 +1425,6 @@ pub(crate) struct ActionResult {
     pub dislike: bool,
 }
 
-/// `finalGain`.
 pub(crate) struct Gain {
     pub change: i64,
     pub drain: i64,
@@ -1459,7 +1432,6 @@ pub(crate) struct Gain {
     pub angry: bool,
 }
 
-/// Hasil `rollEvent`.
 pub(crate) struct EventRoll {
     pub text: String,
     pub aff: f64,
@@ -1471,13 +1443,10 @@ pub(crate) struct EventRoll {
 
 /// `diminish`.
 pub(crate) fn diminish(change: f64, current: f64) -> i64 {
-    // `(current || 50)`: affection `0` di versi awal jatuh ke 50, bukan 1.05.
-    let current = if current == 0.0 { 50.0 } else { current };
     let f = (1.05 - current / 100.0).max(0.15);
-    (js_round(change * f) as i64).max(1)
+    ((change * f).round() as i64).max(1)
 }
 
-/// `fatigueMult`.
 pub(crate) fn fatigue_mult(actions_today: i64) -> f64 {
     if actions_today <= 3 {
         return 1.0;
@@ -1485,10 +1454,8 @@ pub(crate) fn fatigue_mult(actions_today: i64) -> f64 {
     (1.0 - (actions_today - 3) as f64 * 0.12).max(0.25)
 }
 
-/// `neglectDecay` → `(decay, hours)`.
 pub(crate) fn neglect_decay(last_interaction: Option<i64>, now: i64) -> (i64, f64) {
-    // `if (!last)` — `0` ikut dianggap belum pernah interaksi, seperti versi awal.
-    let Some(last) = last_interaction.filter(|v| *v != 0) else {
+    let Some(last) = last_interaction else {
         return (0, 0.0);
     };
     let hours = (now - last) as f64 / 3_600_000.0;
@@ -1498,8 +1465,6 @@ pub(crate) fn neglect_decay(last_interaction: Option<i64>, now: i64) -> (i64, f6
     (((hours / 24.0).floor() as i64 * 3).min(20), hours)
 }
 
-/// `applyNeglect` — MUTASI `waifu`, kembalikan
-/// `decay`. Dipanggil walau aksi nanti tidak dikenal, persis versi awal.
 pub(crate) fn apply_neglect(waifu: &mut Map<String, Value>, now: i64) -> i64 {
     let last = mnum(waifu.get("lastInteractionAt")).map(|f| f as i64);
     let (decay, _) = neglect_decay(last, now);
@@ -1516,7 +1481,6 @@ pub(crate) fn apply_neglect(waifu: &mut Map<String, Value>, now: i64) -> i64 {
     decay
 }
 
-/// `finalGain` — `Math.round(change * fm)` setelah diminish, lalu drain anger.
 pub(crate) fn final_gain(raw_change: i64, affection: f64, actions_today: i64, anger: f64) -> Gain {
     let angry = anger >= ANGER_THRESHOLD;
     let mut extra = Vec::new();
@@ -1528,7 +1492,7 @@ pub(crate) fn final_gain(raw_change: i64, affection: f64, actions_today: i64, an
             &[("p0", &format!("{:.2}", fm))],
         ));
     }
-    change = js_round(change as f64 * fm) as i64;
+    change = (change as f64 * fm).round() as i64;
     let mut drain = 0;
     if angry {
         drain = (anger / 25.0).floor() as i64;
@@ -1542,7 +1506,6 @@ pub(crate) fn final_gain(raw_change: i64, affection: f64, actions_today: i64, an
     }
 }
 
-/// `angerUpdate`: dislike +12, like -8, clamp.
 pub(crate) fn anger_update(anger: f64, like: bool, dislike: bool) -> f64 {
     let mut a = anger;
     if dislike {
@@ -1553,7 +1516,6 @@ pub(crate) fn anger_update(anger: f64, like: bool, dislike: bool) -> f64 {
     a.clamp(0.0, 100.0)
 }
 
-/// `angerEffMood`.
 pub(crate) fn anger_eff_mood(mood: &str, anger: f64) -> String {
     if anger >= ANGER_THRESHOLD {
         "marah".to_string()
@@ -1562,8 +1524,6 @@ pub(crate) fn anger_eff_mood(mood: &str, anger: f64) -> String {
     }
 }
 
-/// `c.charCodeAt(0)`: unit UTF-16 pertama; emoji astral menyumbang high
-/// surrogate-nya saja.
 fn unit_utf16(c: char) -> u32 {
     let u = c as u32;
     if u > 0xFFFF {
@@ -1573,7 +1533,6 @@ fn unit_utf16(c: char) -> u32 {
     }
 }
 
-/// `getDailyMood`.
 pub(crate) fn get_daily_mood(sender_jid: &str, date_str: &str) -> &'static str {
     let seed = format!("{date_str}_{sender_jid}");
     let mut h: u32 = 0;
@@ -1595,7 +1554,6 @@ pub(crate) fn get_daily_mood(sender_jid: &str, date_str: &str) -> &'static str {
     }
 }
 
-/// `moodState`.
 pub(crate) fn mood_state(waifu: &Map<String, Value>, sender: &str, now: i64) -> String {
     if let Some(until) = mstr(waifu.get("moodUntil"))
         && iso_to_ms(&until).is_some_and(|t| now < t)
@@ -1609,7 +1567,6 @@ pub(crate) fn mood_state(waifu: &Map<String, Value>, sender: &str, now: i64) -> 
     get_daily_mood(sender, &today_str(now)).to_string()
 }
 
-/// `moodLabel`.
 pub(crate) fn mood_label(mood: &str) -> String {
     match mood {
         "ceria" => crate::common::i18n_tr("plugins.gachawaifu.k8f3fc0f3ce"),
@@ -1621,12 +1578,9 @@ pub(crate) fn mood_label(mood: &str) -> String {
     }
 }
 
-/// `angerMeter`.
 pub(crate) fn anger_meter(waifu: &Map<String, Value>) -> String {
     let a = mnum(waifu.get("anger")).unwrap_or(0.0);
-    // `Keterbatasan:` `repeat` versi awal melempar untuk n negatif (anger negatif
-    // tersimpan rusak); di sini n dijepit 0..=10.
-    let n = (js_round(a / 10.0) as i64).clamp(0, 10) as usize;
+    let n = (a / 10.0).round().clamp(0.0, 10.0) as usize;
     format!(
         "{}{} ({}/100)",
         "█".repeat(n),
@@ -1645,7 +1599,6 @@ pub(crate) fn backfill_personality(name: &str) -> &'static str {
     ["tsundere", "deredere", "kuudere", "dandere", "genki"][(h % 5) as usize]
 }
 
-/// `applyAction`.
 pub(crate) fn apply_action(
     key: &str,
     waifu: &Map<String, Value>,
@@ -1654,8 +1607,7 @@ pub(crate) fn apply_action(
     rng: &mut dyn FnMut() -> f64,
 ) -> Option<ActionResult> {
     let action = find_action(key)?;
-    // `!waifu.personality` — string kosong juga gugur, seperti versi awal.
-    if !js_truthy(waifu.get("personality")) {
+    if !has_value(waifu.get("personality")) {
         return None;
     }
     let personality = mstr(waifu.get("personality")).unwrap_or_default();
@@ -1681,7 +1633,7 @@ pub(crate) fn apply_action(
 
     Some(ActionResult {
         phase: action.phase,
-        change: (js_round(base * mult) as i64).max(1),
+        change: (base * mult).round().max(1.0) as i64,
         exp: action.exp,
         text: action.text.replace("{n}", &name),
         like: liked,
@@ -1689,7 +1641,6 @@ pub(crate) fn apply_action(
     })
 }
 
-/// `rollEvent`.
 pub(crate) fn roll_event(
     married: bool,
     phase: &str,
@@ -1723,7 +1674,6 @@ pub(crate) fn roll_event(
             }
         }
     };
-    // `if (e.id === "rival" && personality === "yandere") aff = e.yandereAff;`
     if e.id == "rival" && personality == "yandere" {
         aff = e.yandere_aff;
     }
@@ -1751,8 +1701,6 @@ pub(crate) fn roll_event(
     })
 }
 
-/// `initStats`: `{ totalGacha: 0, byTier: {},
-/// pityCounter: 0, rarest: null, marriedCount: 0 }`.
 pub(crate) fn default_stats() -> Map<String, Value> {
     let mut stats = Map::new();
     stats.insert("totalGacha".into(), jnum(0.0));
@@ -1763,16 +1711,13 @@ pub(crate) fn default_stats() -> Map<String, Value> {
     stats
 }
 
-/// `initStats(user)` — buat `user.waifuStats` kalau belum ada, kembalikan
-/// salinannya (pemanggil menulis balik lewat patch `SetUser`).
 pub(crate) fn init_stats(user: &mut Map<String, Value>) -> Map<String, Value> {
-    if !js_truthy(user.get("waifuStats")) {
+    if !has_value(user.get("waifuStats")) {
         user.insert("waifuStats".into(), Value::Object(default_stats()));
     }
     map_of(user.get("waifuStats"))
 }
 
-/// `recordPull` — MUTASI `stats` + `user.waifuHistory`.
 pub(crate) fn record_pull(
     stats: &mut Map<String, Value>,
     user: &mut Map<String, Value>,
@@ -1829,7 +1774,6 @@ pub(crate) fn dowry_of(tier: &str) -> Option<&'static Dowry> {
     DOWRY.iter().find(|(t, _)| *t == tier).map(|(_, d)| d)
 }
 
-/// `{ Common: 1, Rare: 1.2, Epic: 1.5, Legendary: 2, Mythic: 3 }[tier] || 1`
 ///
 pub(crate) fn tier_mult(tier: &str) -> f64 {
     match tier {
@@ -1842,10 +1786,6 @@ pub(crate) fn tier_mult(tier: &str) -> f64 {
     }
 }
 
-/// `db.updateEnergi` — `None` = tidak menulis.
-/// `unlimited` = `user.energi === -1` ATAU owner (`config.energi.owner`,
-/// default `-1`). Premium tidak masuk: default `config.energi.premium`
-/// `99999999`, bukan `-1` (lihat `buyenergi.rs`).
 pub(crate) fn energi_gain(user: &Map<String, Value>, amount: i64, unlimited: bool) -> Option<i64> {
     if mnum(user.get("energi")) == Some(-1.0) || unlimited {
         return None;
@@ -1853,7 +1793,6 @@ pub(crate) fn energi_gain(user: &Map<String, Value>, amount: i64, unlimited: boo
     Some((mnum_or(user.get("energi"), 0.0) as i64 + amount).max(0))
 }
 
-/// `db.updateKoin` — `None` = koin `-1` (tak terbatas).
 pub(crate) fn koin_gain(user: &Map<String, Value>, amount: i64) -> Option<i64> {
     if mnum(user.get("koin")) == Some(-1.0) {
         return None;
@@ -1861,12 +1800,10 @@ pub(crate) fn koin_gain(user: &Map<String, Value>, amount: i64) -> Option<i64> {
     Some((mnum_or(user.get("koin"), 0.0) as i64 + amount).clamp(0, MAX_KOIN))
 }
 
-/// `user.exp || 0` — `-1` tetap `-1` (truthy di versi awal).
 pub(crate) fn old_exp(user: &Map<String, Value>) -> i64 {
     mnum(user.get("exp")).unwrap_or(0.0) as i64
 }
 
-/// `db.setUser(jid, patch)`.
 pub(crate) fn set_user(jid: &str, patch: Map<String, Value>) -> Mutation {
     Mutation::SetUser {
         jid: jid.to_string(),
@@ -1891,9 +1828,8 @@ fn balas(
     }
 }
 
-/// `${v}` versi awal: number integral tanpa `.0`, string apa adanya, `undefined`
-/// untuk field hilang — bukan string kosong.
-pub(crate) fn js_str(v: Option<&Value>) -> String {
+/// Format nilai JSON untuk teks balasan; field hilang menjadi `-`.
+pub(crate) fn display_value(v: Option<&Value>) -> String {
     match v {
         None | Some(Value::Null) => "-".to_string(),
         Some(Value::String(s)) => s.clone(),
@@ -1903,10 +1839,8 @@ pub(crate) fn js_str(v: Option<&Value>) -> String {
     }
 }
 
-/// `handler` — urutan cabang persis versi awal.
 fn dispatch(ctx: &Ctx, rng: &mut dyn FnMut() -> f64) -> Reply {
     let Some(root) = ctx.user_data.as_object() else {
-        // `db.getUser(m.sender)` mengembalikan null → `if (!user) return`.
         return Reply::None;
     };
     let user = root.clone();
@@ -1922,7 +1856,7 @@ fn dispatch(ctx: &Ctx, rng: &mut dyn FnMut() -> f64) -> Reply {
 /// Cabang `waifuku`/`istriku`.
 fn status_waifu(ctx: &Ctx, user: &Map<String, Value>) -> Reply {
     let waifu_value = user.get("waifu");
-    if !js_truthy(waifu_value) {
+    if !has_value(waifu_value) {
         return Reply::text(ctx.tr_fill(
             "plugins.gachawaifu.k8a2530bf55",
             &[("p0", &ctx.prefix.to_string())],
@@ -1931,10 +1865,8 @@ fn status_waifu(ctx: &Ctx, user: &Map<String, Value>) -> Reply {
     let mut w = map_of(waifu_value);
     let now = now_ms();
     let mood = mood_state(&w, &ctx.sender, now);
-    // `applyNeglect` MUTASI `w` — ikut tertulis lewat patch di bawah, persis
-    // `db.setUser(m.sender, user)` setelahnya.
     let decay = apply_neglect(&mut w, now);
-    let married = js_truthy(w.get("married"));
+    let married = has_value(w.get("married"));
     let day = marrage_day(mstr(w.get("marriedDate")).as_deref(), now);
     let mood_line = if married {
         let badge = if day >= 100 {
@@ -1957,12 +1889,12 @@ fn status_waifu(ctx: &Ctx, user: &Map<String, Value>) -> Reply {
     let mut text = ctx.tr_fill(
         "plugins.gachawaifu.k8d922d8fea",
         &[
-            ("p0", &js_str(w.get("name")).to_string()),
-            ("p1", &js_str(w.get("tier")).to_string()),
-            ("p2", &js_str(w.get("personality")).to_string()),
+            ("p0", &display_value(w.get("name")).to_string()),
+            ("p1", &display_value(w.get("tier")).to_string()),
+            ("p2", &display_value(w.get("personality")).to_string()),
             ("p3", &mood_label(&mood).to_string()),
             ("p4", &anger_meter(&w).to_string()),
-            ("p5", &js_str(w.get("affection")).to_string()),
+            ("p5", &display_value(w.get("affection")).to_string()),
             (
                 "p6",
                 (if married {
@@ -1995,7 +1927,7 @@ fn status_waifu(ctx: &Ctx, user: &Map<String, Value>) -> Reply {
 /// Cabang `tinggalinwaifu`.
 fn tinggalin_waifu(ctx: &Ctx, user: &Map<String, Value>) -> Reply {
     let waifu_value = user.get("waifu");
-    if !js_truthy(waifu_value) {
+    if !has_value(waifu_value) {
         return Reply::text(ctx.tr("plugins.gachawaifu.k18a524b42c").to_string());
     }
     let w = map_of(waifu_value);
@@ -2003,7 +1935,7 @@ fn tinggalin_waifu(ctx: &Ctx, user: &Map<String, Value>) -> Reply {
     let jid = waifu_jid(&name);
     let mut mutations = Vec::new();
     let mut patch = Map::new();
-    if js_truthy(w.get("married")) {
+    if has_value(w.get("married")) {
         if map_of(user.get("fun"))
             .get("pasangan")
             .and_then(Value::as_str)
@@ -2019,7 +1951,6 @@ fn tinggalin_waifu(ctx: &Ctx, user: &Map<String, Value>) -> Reply {
         data.insert("fun".into(), Value::Object(fun));
         mutations.push(set_user(&jid, data));
     }
-    // `delete user.waifu` → `null` (SetUser merge, bukan delete).
     patch.insert("waifu".into(), Value::Null);
     mutations.push(set_user(&ctx.sender, patch));
 
@@ -2045,8 +1976,6 @@ fn guide(prefix: &str) -> String {
     )
 }
 
-/// `getWaifuImage` — satu URL Pinterest acak
-/// `imageUrl`; `IMAGE_FALLBACK` kalau pencarian gagal atau kosong.
 fn gambar_waifu(ctx: &Ctx, keyword: &str, rng: &mut dyn FnMut() -> f64) -> String {
     let Ok(urls) = oktz_scraper::rinn::pinterest(&*ctx.http, keyword, 5) else {
         return IMAGE_FALLBACK.to_string();
@@ -2062,16 +1991,16 @@ fn gambar_waifu(ctx: &Ctx, keyword: &str, rng: &mut dyn FnMut() -> f64) -> Strin
 
 /// Cabang `gachawaifu`/`gachaistri`.
 fn gacha_waifu(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f64) -> Reply {
-    if js_truthy(user.get("waifu")) {
+    if has_value(user.get("waifu")) {
         let w = map_of(user.get("waifu"));
         return balas(
             &ctx.sender,
             ctx.tr_fill(
                 "plugins.gachawaifu.k707a9d0751",
                 &[
-                    ("p0", &js_str(w.get("name")).to_string()),
-                    ("p1", &js_str(w.get("tier")).to_string()),
-                    ("p2", &js_str(w.get("affection")).to_string()),
+                    ("p0", &display_value(w.get("name")).to_string()),
+                    ("p1", &display_value(w.get("tier")).to_string()),
+                    ("p2", &display_value(w.get("affection")).to_string()),
                     ("p3", &ctx.prefix.to_string()),
                 ],
             ),
@@ -2099,9 +2028,6 @@ fn gacha_waifu(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f6
     let mut stats = init_stats(&mut user);
     let pool = build_pool(WAIFU_ENTRIES);
     let Some(picked) = roll_waifu(&pool, mnum_or(stats.get("pityCounter"), 0.0) as i64, rng) else {
-        // `picked.keyword` melempar di versi awal → cabang catch: `te()` + ☢.
-        // `Keterbatasan:` `initStats` sudah menulis `user.waifuStats` di memori versi awal
-        // yang ikut ter-flush nanti; di sini tidak ada mutasi.
         return Reply::text(error_template(ctx)).with_reaction("☢");
     };
 
@@ -2121,8 +2047,6 @@ fn gacha_waifu(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f6
     w.insert("rollWeight".into(), Value::from(picked.roll_weight));
     w.insert("affection".into(), jnum(50.0));
     w.insert("married".into(), Value::from(false));
-    // `getWaifuImage` — satu URL Pinterest segar,
-    // `IMAGE_FALLBACK` kalau gagal/kosong.
     w.insert(
         "imageUrl".into(),
         Value::from(gambar_waifu(ctx, &picked.keyword, rng)),
@@ -2149,13 +2073,13 @@ fn gacha_waifu(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f6
     let text = ctx.tr_fill(
         "plugins.gachawaifu.k020128c4c5",
         &[
-            ("p0", &js_str(w.get("name")).to_string()),
-            ("p1", &js_str(w.get("age")).to_string()),
-            ("p2", &js_str(w.get("height")).to_string()),
-            ("p3", &js_str(w.get("weight")).to_string()),
-            ("p4", &js_str(w.get("tier")).to_string()),
-            ("p5", &js_str(w.get("personality")).to_string()),
-            ("p6", &js_str(w.get("affection")).to_string()),
+            ("p0", &display_value(w.get("name")).to_string()),
+            ("p1", &display_value(w.get("age")).to_string()),
+            ("p2", &display_value(w.get("height")).to_string()),
+            ("p3", &display_value(w.get("weight")).to_string()),
+            ("p4", &display_value(w.get("tier")).to_string()),
+            ("p5", &display_value(w.get("personality")).to_string()),
+            ("p6", &display_value(w.get("affection")).to_string()),
         ],
     );
     kartu_waifu(ctx, &w, &text, None)
@@ -2172,7 +2096,7 @@ fn waifu_patch(w: &Map<String, Value>) -> Map<String, Value> {
 
 /// Cabang `waifuaction`.
 fn waifu_action(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f64) -> Reply {
-    if !js_truthy(user.get("waifu")) {
+    if !has_value(user.get("waifu")) {
         return balas(
             &ctx.sender,
             ctx.tr_fill(
@@ -2191,10 +2115,8 @@ fn waifu_action(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f
     let mut w = map_of(user.get("waifu"));
     let now = now_ms();
 
-    // Backfill personality — setUser langsung di versi awal;
-    // di sini ikut menempel ke balasan mana pun yang membawa patch `waifu`.
     let mut dirty = false;
-    if !js_truthy(w.get("personality")) {
+    if !has_value(w.get("personality")) {
         let name = mstr(w.get("name")).unwrap_or_default();
         w.insert(
             "personality".into(),
@@ -2207,7 +2129,6 @@ fn waifu_action(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f
     };
 
     if let Some((_, title, opsi)) = MENUS.iter().find(|(k, _, _)| *k == action) {
-        // `sendMenu` → `sendWaifuMessage(title, options)`.
         let opsi: Vec<(&str, &str)> = if opsi.is_empty() {
             menu_lainnya_options(mnum_or(w.get("affection"), 50.0)).to_vec()
         } else {
@@ -2227,7 +2148,7 @@ fn waifu_action(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f
         let text = ctx.tr_fill(
             "plugins.gachawaifu.k56ca953672",
             &[
-                ("p0", &js_str(w.get("name")).to_string()),
+                ("p0", &display_value(w.get("name")).to_string()),
                 ("p1", &format!("{}", drop)),
             ],
         );
@@ -2244,7 +2165,7 @@ fn waifu_action(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f
                 None,
             );
         }
-        if js_truthy(w.get("married")) {
+        if has_value(w.get("married")) {
             return balas(
                 &ctx.sender,
                 crate::common::i18n_tr("plugins.gachawaifu.kcd201c154b"),
@@ -2259,8 +2180,6 @@ fn waifu_action(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f
 
         let mut patch = Map::new();
         patch.insert("waifu".into(), Value::Object(w.clone()));
-        // `Keterbatasan:` tier tak dikenal bikin versi awal melempar (`DOWRY[tier]`
-        // undefined); di sini dowry-nya dilewati. Tier selalu valid dari pool.
         let (limit, koin, exp) = dowry_of(&tier).map_or((0, 0, 0), |d| (d.limit, d.koin, d.exp));
         if let Some(new_energi) = energi_gain(user, limit, ctx.is_owner) {
             patch.insert("energi".into(), jnum(new_energi as f64));
@@ -2322,13 +2241,13 @@ fn waifu_action(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f
         let text = ctx.tr_fill(
             "plugins.gachawaifu.kb1a82f942c",
             &[
-                ("p0", &js_str(w.get("name")).to_string()),
+                ("p0", &display_value(w.get("name")).to_string()),
                 ("p1", &format!("{}", g)),
             ],
         );
         balas(&ctx.sender, text, patch, Some("💝"))
     } else if action == "klaim" {
-        if !js_truthy(w.get("married")) {
+        if !has_value(w.get("married")) {
             return balas(
                 &ctx.sender,
                 crate::common::i18n_tr("plugins.gachawaifu.k14aaa1af26"),
@@ -2384,7 +2303,7 @@ fn waifu_action(ctx: &Ctx, user: &Map<String, Value>, rng: &mut dyn FnMut() -> f
         let text = ctx.tr_fill(
             "plugins.gachawaifu.k2845900aaa",
             &[
-                ("p0", &js_str(w.get("name")).to_string()),
+                ("p0", &display_value(w.get("name")).to_string()),
                 ("p1", &thousands_en(koin).to_string()),
                 ("p2", &format!("{}", exp)),
                 ("p3", &bonus.to_string()),
@@ -2417,8 +2336,6 @@ fn action_engine(
     let anger = mnum_or(w.get("anger"), 0.0);
     let mood = anger_eff_mood(&mood_state(w, &ctx.sender, now), anger);
     let Some(result) = apply_action(action, w, &mood, mult, rng) else {
-        // Aksi tak dikenal. `applyNeglect` sudah memutasi waifu sebelum ini
-        // dan di versi awal ikut ter-flush; mutasinya dibawa balasan ❓.
         return balas(
             &ctx.sender,
             crate::common::i18n_tr("plugins.gachawaifu.k39d0bf8727"),
@@ -2426,7 +2343,7 @@ fn action_engine(
             Some("❓"),
         );
     };
-    let married = js_truthy(w.get("married"));
+    let married = has_value(w.get("married"));
     if result.phase == "married" && !married {
         return balas(
             &ctx.sender,
@@ -2437,7 +2354,6 @@ fn action_engine(
     }
     let affection = mnum_or(w.get("affection"), 50.0);
     if result.phase == "intim" && !married && affection < 80.0 {
-        // versi awal `return;` — tanpa pesan, tapi mutasi `applyNeglect` tetap ada.
         return Reply::None.with_mutation(set_user(&ctx.sender, waifu_patch(w)));
     }
 
@@ -2807,8 +2723,6 @@ mod tests {
         patch_to(r, ME)
     }
 
-    /// Waifu siap pakai; mood dipatok `biasa` lewat `moodUntil` jauh di depan
-    /// supaya `getDailyMood` tidak ikut main.
     fn waifu_json(name: &str, tier: &str, affection: i64, personality: &str) -> Value {
         serde_json::json!({
             "name": name,
@@ -2834,7 +2748,7 @@ mod tests {
     // ------------------------------------------------------------ meta
 
     #[test]
-    fn meta_sesuai_config_js() {
+    fn metadata_matches_expected() {
         let p = oktz_plugin_api::find("gachawaifu").unwrap();
         assert_eq!(p.meta.name, "gachawaifu");
         assert_eq!(
@@ -2857,7 +2771,7 @@ mod tests {
     }
 
     #[test]
-    fn semua_alias_dan_command_js_resolve_ke_plugin_ini() {
+    fn all_aliases_and_commands_resolve_to_plugin() {
         for key in [
             "gachawaifu",
             "gachaistri",
@@ -2877,7 +2791,7 @@ mod tests {
     // ----------------------------------------------------------- tabel
 
     #[test]
-    fn tabel_actions_dan_konstanta_sesuai_waifu_js() {
+    fn action_tables_and_constants_match_expected() {
         assert_eq!(ACTIONS_APPROACH.len(), 34);
         assert_eq!(ACTIONS_INTIM.len(), 12);
         assert_eq!(ACTIONS_MARRIED.len(), 7);
@@ -2892,7 +2806,6 @@ mod tests {
 
     #[test]
     fn tiap_teks_aksi_memakai_placeholder_n() {
-        // Teks versi awal yang memang tidak memakai `${n}`.
         const TANPA_N: [&str; 3] = ["peluk_depan", "mesra", "bulanmadu_hotel"];
         for a in ACTIONS_APPROACH
             .iter()
@@ -2909,7 +2822,7 @@ mod tests {
     }
 
     #[test]
-    fn phase_tiap_aksi_sesuai_konstanta_js() {
+    fn phase_tiap_aksi_sesuai_konstanta() {
         for a in ACTIONS_APPROACH {
             assert_eq!(a.phase, "approach", "{}", a.key);
         }
@@ -2967,7 +2880,7 @@ mod tests {
         ]);
         let names: Vec<&str> = pool.iter().map(|w| w.name.as_str()).collect();
         assert_eq!(names, ["Yuki", "Miku"], "duplikat + invalid dibuang");
-        assert_eq!(pool[0].keyword, "Yuki Seri anime", "keyword default JS");
+        assert_eq!(pool[0].keyword, "Yuki Seri anime", "keyword default");
         assert_eq!(pool[0].roll_weight, 55.0 / 2.0, "Common dibagi 2 entri");
         assert_eq!(pool[1].roll_weight, 55.0 / 2.0);
     }
@@ -2984,10 +2897,8 @@ mod tests {
         // Pity aktif: Common difilter, hanya Epic yang tersisa.
         let mut rng = scripted(vec![0.0]);
         assert_eq!(roll_waifu(&pool, 20, &mut rng).unwrap().name, "Miku");
-        // r = 1.0 * total: semua bobot dikurangi, sisa 0 di entri terakhir.
         let mut rng = scripted(vec![1.0]);
         assert_eq!(roll_waifu(&pool, 0, &mut rng).unwrap().name, "Miku");
-        // Pool kosong = `undefined` di versi awal (picked.keyword melempar).
         let mut rng = scripted(vec![0.0]);
         assert!(roll_waifu(&[], 0, &mut rng).is_none());
     }
@@ -3002,11 +2913,7 @@ mod tests {
             1,
             "f = 0.15, hasil dibulatkan 0 → max(1)"
         );
-        assert_eq!(
-            diminish(100.0, 0.0),
-            55,
-            "affection 0 → `(current || 50)` → f 0.55"
-        );
+        assert_eq!(diminish(100.0, 0.0), 105, "affection 0 → f 1.05");
     }
 
     #[test]
@@ -3074,8 +2981,6 @@ mod tests {
 
     #[test]
     fn apply_action_urutan_mult_like_menang_atas_dislike() {
-        // rayu: `likes` memuat tsundere, TAPI tag tsundere men-dislike `rayu`
-        // Versi awal memakai `if (liked)... else if (disliked)`, jadi 1.2.
         let w = map_of(Some(
             &serde_json::json!({ "name": "Yuki", "personality": "tsundere" }),
         ));
@@ -3084,7 +2989,6 @@ mod tests {
         assert_eq!(r.change, 10, "8 * 1.2 = 9.6 → 10");
         assert!(r.like && r.dislike);
 
-        // himedere vs kafe_kopi: hanya dislike → 0.7.
         let w = map_of(Some(
             &serde_json::json!({ "name": "Yuki", "personality": "himedere" }),
         ));
@@ -3116,7 +3020,6 @@ mod tests {
 
     #[test]
     fn roll_event_gate_018_dan_index_pool() {
-        // r = 0.19 > 0.18: gugur tanpa undian indeks.
         let mut rng = scripted(vec![0.19]);
         assert!(roll_event(false, "approach", "genki", "Yuki", &mut rng).is_none());
         // Fase approach unmarried: 15 entri; 6.5/15 → index 6 = late.
@@ -3143,7 +3046,6 @@ mod tests {
 
     #[test]
     fn roll_event_rival_yandere_dan_cat_deredere() {
-        // rival index 2 → 2.5/15.
         let mut rng = scripted(vec![0.0, 2.5 / 15.0]);
         let ev = roll_event(false, "approach", "yandere", "Yuki", &mut rng).unwrap();
         assert!(ev.text.contains("Seorang rival mendekati"), "{}", ev.text);
@@ -3152,7 +3054,6 @@ mod tests {
         let ev = roll_event(false, "approach", "kuudere", "Yuki", &mut rng).unwrap();
         assert_eq!(ev.aff, -4.0);
 
-        // cat index 4 → 4.5/15.
         let mut rng = scripted(vec![0.0, 4.5 / 15.0]);
         let ev = roll_event(false, "approach", "deredere", "Yuki", &mut rng).unwrap();
         assert!(ev.text.contains("Seekor kucing lucu"), "{}", ev.text);
@@ -3164,19 +3065,16 @@ mod tests {
 
     #[test]
     fn roll_event_koin_dompet_dan_lotre() {
-        // wallet index 1 → 1.5/15; koin 1000 + floor(0 * 24001).
         let mut rng = scripted(vec![0.0, 1.5 / 15.0, 0.0]);
         let ev = roll_event(false, "approach", "genki", "Yuki", &mut rng).unwrap();
         assert!(ev.text.contains("menemukan dompet"), "{}", ev.text);
         assert_eq!(ev.koin, 1000);
 
-        // lottery index 5 → 5.5/15; menang (0.0 < 0.5) → 20000 + floor(0.5*40001).
         let mut rng = scripted(vec![0.0, 5.5 / 15.0, 0.0, 0.5]);
         let ev = roll_event(false, "approach", "genki", "Yuki", &mut rng).unwrap();
         assert!(ev.text.contains("Tiket lotre"), "{}", ev.text);
         assert_eq!(ev.koin, 40000);
 
-        // kalah: satu undian saja setelah cek menang.
         let mut rng = scripted(vec![0.0, 5.5 / 15.0, 0.9]);
         let ev = roll_event(false, "approach", "genki", "Yuki", &mut rng).unwrap();
         assert_eq!(ev.koin, 0);
@@ -3184,7 +3082,6 @@ mod tests {
 
     #[test]
     fn roll_event_marah_salahpaham_menambah_anger_12() {
-        // salahpaham index 10 → 10.5/15.
         let mut rng = scripted(vec![0.0, 10.5 / 15.0]);
         let ev = roll_event(false, "approach", "genki", "Yuki", &mut rng).unwrap();
         assert!(ev.text.contains("salah paham"), "{}", ev.text);
@@ -3281,7 +3178,7 @@ mod tests {
     }
 
     #[test]
-    fn dowry_dan_tier_mult_sesuai_romance_js() {
+    fn dowry_dan_tier_mult_sesuai_konstanta() {
         let d = dowry_of("Mythic").unwrap();
         assert_eq!((d.limit, d.koin, d.exp), (30000, 1_000_000, 30000));
         assert!(dowry_of("TidakAda").is_none());
@@ -3361,7 +3258,7 @@ mod tests {
     }
 
     #[test]
-    fn guard_energi_dan_koin_mengikuti_database_js() {
+    fn guard_energi_dan_koin_sesuai_aturan() {
         let user = map_of(Some(&serde_json::json!({ "energi": 5, "koin": 100 })));
         assert_eq!(energi_gain(&user, 1000, false), Some(1005));
         assert_eq!(energi_gain(&user, -100, false), Some(0), "clamp bawah");
@@ -3380,10 +3277,10 @@ mod tests {
     }
 
     #[test]
-    fn js_round_setengah_ke_atas_bukan_menjauh_dari_nol() {
-        assert_eq!(js_round(5.5), 6.0);
-        assert_eq!(js_round(-5.5), -5.0);
-        assert_eq!(js_round(2.4), 2.0);
+    fn rounding_uses_standard_half_away_from_zero() {
+        assert_eq!((5.5_f64).round(), 6.0);
+        assert_eq!((-5.5_f64).round(), -6.0);
+        assert_eq!((2.4_f64).round(), 2.0);
     }
 
     // --------------------------------------------------------- handler
@@ -3391,7 +3288,7 @@ mod tests {
     #[test]
     fn user_tidak_ada_berarti_diam_total() {
         let r = run("waifuku", &[], Value::Null, vec![]);
-        assert!(r.is_none(), "JS `if (!user) return`");
+        assert!(r.is_none(), "cabang user kosong tidak membalas");
         assert!(r.mutations().is_empty());
     }
 
@@ -3410,7 +3307,7 @@ mod tests {
             "⚠️ *Kamu belum memiliki waifu!*\nSilakan ketik *.gachawaifu* untuk memulainya!"
         );
         assert!(r.mutations().is_empty());
-        assert!(reaction_of(&r).is_none(), "JS tidak bereaksi di cabang ini");
+        assert!(reaction_of(&r).is_none(), "cabang ini tidak bereaksi");
     }
 
     #[test]
@@ -3562,7 +3459,6 @@ mod tests {
 
     #[test]
     fn gacha_start_memilih_dan_menyimpan_waifu() {
-        // `rollWaifu` versi awal tetap memanggil rng() sekali walau total bobot 0.
         let r = run(
             "gachawaifu",
             &["start"],
@@ -3672,7 +3568,7 @@ mod tests {
             user_with(waifu_json("Yuki", "Rare", 50, "genki")),
             vec![0.0],
         );
-        assert!(r.is_none(), "JS `return;` tanpa pesan");
+        assert!(r.is_none(), "cabang ini tidak mengirim pesan");
         assert_eq!(written_jids(&r), [ME.to_string()]);
         let patch = patch_of(&r);
         assert_eq!(patch["waifu"]["affection"], serde_json::json!(50));

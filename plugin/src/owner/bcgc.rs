@@ -1,14 +1,13 @@
 //! Broadcast pesan ke semua grup dengan media dan jeda.
 //!
-//! `Keterbatasan:` kalau `sock`, `db`, dan state global tersedia di `Ctx` nanti, tambahkan
 //! (guard `stopbcgc`/`jedabcgc`/`on`/ `off`, deteksi media quoted, loop grup dengan jeda,
 //! dan reaksi `📢`/`❌`/`✅`/`☢`).
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
 /// `5s`/`2m`/`1h`/`1d` ke milidetik (case-insensitive,
-/// mirip `/^(\d+)(s|m|h|d)$/i`); satuan gabung seperti `15ms` → `None`.
-#[allow(dead_code)] // disalin dari JS `bcgc.js`; dipakai dari test saja
+/// serupa `/^(\d+)(s|m|h|d)$/i`); satuan gabung seperti `15ms` → `None`.
+#[allow(dead_code)] // dipakai dari test saja
 pub(crate) fn parse_delay(input: &str) -> Option<i64> {
     let mut digits_end = 0;
     for (i, b) in input.bytes().enumerate() {
@@ -34,8 +33,7 @@ pub(crate) fn parse_delay(input: &str) -> Option<i64> {
 }
 
 /// Format milidetik ke teks bahasa Indonesia.
-/// `toFixed(0)` di versi awal membulatkan (1,5 menit → "2"), bukan memotong.
-#[allow(dead_code)] // disalin dari JS `bcgc.js`; dipakai dari test saja
+#[allow(dead_code)] // dipakai dari test saja
 pub(crate) fn format_delay(ms: i64) -> String {
     if ms >= 86_400_000 {
         crate::common::i18n_tr_fill(
@@ -95,7 +93,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("bcgc").unwrap();
         assert_eq!(p.meta.name, "bcgc");
         assert_eq!(
@@ -118,7 +116,7 @@ mod tests {
     }
 
     #[test]
-    fn parse_delay_mirip_js() {
+    fn parse_delay_sesuai_format() {
         assert_eq!(parse_delay("5s"), Some(5_000));
         assert_eq!(parse_delay("5S"), Some(5_000), "case-insensitive");
         assert_eq!(parse_delay("2m"), Some(120_000));
@@ -132,7 +130,7 @@ mod tests {
     }
 
     #[test]
-    fn format_delay_mirip_js() {
+    fn format_delay_sesuai_format() {
         assert_eq!(
             format_delay(90_000),
             "2 menit",
@@ -159,7 +157,6 @@ mod tests {
     #[test]
     fn handler_tidak_beri_reaksi_stim() {
         // `Reply::None` dikemas reaksi `⏹️` sebagai catatan sinyal stop;
-        // aslinya `m.react("⏹️")` lalu teks stop di versi awal.
         let r = bcgc(Ctx::default());
         assert!(!r.is_none());
     }

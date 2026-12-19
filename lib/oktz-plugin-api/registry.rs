@@ -48,26 +48,15 @@ pub fn i18n_tr_fill(key: &str, vars: &[(&str, &str)]) -> String {
     oktz_core::i18n::fill(&oktz_core::i18n::text(&current_lang(), key), vars)
 }
 
-/// Dari mana byte media [`Reply::Image`] / [`Reply::Sticker`] diambil.
+/// Asal byte media [`Reply::Image`] / [`Reply::Sticker`] dan media lain.
 ///
-/// Tiga bentuk, dipilih dari plugin JS yang benar-benar ada di repo — bukan
-/// tebakan. Bentuk JS tidak bisa dipakai apa adanya karena whatsapp-rust hanya
-/// menerima byte: `Client::upload` butuh `Vec<u8>`
-/// (`whatsapp-rust-0.7.0/src/upload.rs:409`), tidak ada "kirim dari URL".
+/// Implementasi transport hanya menerima byte, sehingga sumber dibedakan
+/// berdasarkan cara memperolehnya:
 ///
-/// - `Bytes` — hasil canvas/API yang sudah di-buffer di memori
-///   (`plugins/canvas/facepalm.js` `image: buffer`,
-///   `plugins/search/bingimage.js` `image: Buffer.from(res.data)`).
-/// - `Url` — `image: { url: ... }` dengan URL http(s): avatar, thumbnail, hasil
-///   API (`plugins/stalker/githubstalk.js`, `plugins/group/welcome.js`,
-///   `plugins/random/anime.js`).
-/// - `Path` — file lokal. Di JS path diteruskan sebagai `{ url: outPath }` dan
-///   Baileys yang membacanya dari disk (`plugins/canvas/buatquotes.js`,
-///   `plugins/canvas/kalender.js`, `plugins/panel/linode.js`
-///   `image: 'linode/ubuntu20.04'`). Dipisah dari `Url` karena jalurnya
-///   benar-benar berbeda — baca disk vs HTTP GET; menyatukannya berarti menebak
-///   yang mana yang dimaksud plugin, dan tebakan yang salah = file lokal
-///   terkirim lewat jaringan atau sebaliknya.
+/// - `Bytes` — byte sudah di memori (hasil canvas/API).
+/// - `Url` — URL http(s), di-fetch saat kirim.
+/// - `Path` — file lokal, dibaca dari disk saat kirim. Dipisah dari `Url`
+///   karena jalurnya berbeda: baca disk vs HTTP GET.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MediaSource {
     /// Byte sudah di memori.
@@ -141,24 +130,17 @@ impl MediaSource {
 
 /// Satu perubahan state yang diminta plugin.
 ///
-/// Setara salah satu dari pemanggilan tulis di `src/lib/database.js`:
-/// `setUser` (`:536`), `setGroup` (`:717`), `setting(key, value)` (`:753`).
-///
-/// Bentuknya disengaja mengikuti granularity yang benar-benar dipakai plugin,
-/// bukan "patch JSON bebas": hanya tiga operasi store yang ada di
-/// `database.js`, dan ketiganya punya semantik default sendiri
-/// (lihat [`Mutation`] di `oktz-wa`). Tidak ada `set_users`/arbitrary key
-/// karena tidak ada padanannya di JS.
+/// Hanya mencakup operasi store yang dipakai plugin: tulis user, grup, setting,
+/// serta hapus user/grup berdasarkan kunci apa adanya. Semantik default tiap
+/// operasi diterapkan di pipeline (`oktz-wa`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Mutation {
-    /// `db.setUser(jid, data)` (`database.js:536-603`).
-    ///
-    /// `data` adalah objek partial — field yang tidak ada di `data` memakai
-    /// nilai lama, persis operator `??` di JS.
+    /// Update partial data user `jid`; field yang tidak ada mempertahankan
+    /// nilai lama.
     SetUser { jid: String, data: Value },
-    /// `db.setGroup(jid, data)` (`database.js:717-746`).
+    /// Update partial data grup `jid`.
     SetGroup { jid: String, data: Value },
-    /// `db.setting(key, value)` (`database.js:753-758`).
+    /// Set nilai setting global berdasarkan key.
     SetSetting { key: String, value: Value },
     /// Hapus satu key `users` apa adanya, tanpa normalisasi JID.
     DeleteUser { key: String },
@@ -168,61 +150,50 @@ pub enum Mutation {
 
 /// Balasan plugin.
 ///
-/// JS tidak `return` apa pun — plugin memanggil `m.reply(...)` / `sock.sendMessage(...)`
-/// sebagai efek samping, lalu `return` `void`. Di sini dibalik jadi nilai balik supaya
-/// router yang decide mengirim apa (dan plugin tetap pure + mudah dites).
-///
-/// Varietas dipilih dari plugin nyata, bukan tebakan: 178 plugin memanggil
-/// `sock.sendMessage`, dan sebagian besar mengirim `text` + `mentions`.
-/// Media ada karena ~22 plugin mengirim image/sticker/document — variant
-/// `Image` dipakai class C (media), `Interactive` untuk card WA.
+/// Handler mengembalikan nilai `Reply`; router memutuskan apa yang dikirim.
+/// Varian mencakup teks, media, kartu, tabel/rich, reaksi, sequence, dan
+/// mutasi store.
 // `Eq` bisa: kartu native-flow memakai `kartu::Params`, wrapper JSON yang
 // `Eq` (lihat `kartu.rs`).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub enum Reply {
-    /// Tidak membalas (JS: handler yang hanya efek samping atau `return`).
+    /// Tidak membalas.
     #[default]
     None,
-    /// Balasan teks biasa. `mentions` diisijid yang harus di-mention (WA
+    /// Balasan teks biasa. `mentions` berisi JID yang di-mention (WA
     /// `contextInfo.mentionedJid`), bukan string — supaya router yang transmit.
     Text { text: String, mentions: Vec<String> },
-    /// Balasan teks + reply ke pesan yang memicu (JS `m.reply`).
+    /// Balasan teks yang mengutip pesan pemicu.
     TextQuoted { text: String, mentions: Vec<String> },
-    /// `quoted: false` (`serialize.js:1000`) — balasan TIDAK mengutip pesan
-    /// pemicu. Mention tetap mengikuti aturan default.
+    /// Balasan teks tanpa mengutip pesan pemicu. Mention tetap mengikuti
+    /// aturan default.
     NoQuote { text: String, mentions: Vec<String> },
-    /// `mentions: []` (`serialize.js:994`) — mengutip tapi TIDAK menyebut
-    /// pengirim. Plugin yang menulis `mentions: []` di JS/No, tapi JS tetap
-    /// mengutip; jadi ini bukan "tanpa quote".
+    /// Mengutip pesan pemicu tapi tidak menyebut pengirim.
     TextNoMention { text: String },
-    /// Kartu kontak (WA `contactMessage` / `contactsArrayMessage`) — padanan
-    /// `sock.sendMessage(chat, { contacts: { displayName, contacts } })`
-    /// (`plugins/main/owner.js:63-68`).
+    /// Kartu kontak (WA `contactMessage` / `contactsArrayMessage`).
     ///
-    /// `contacts` memuat vCard APA ADANYA: merakitnya tugas plugin karena
-    /// bentuknya persis milik JS (`FN:`/`TEL;type=CELL;type=VOICE;waid=`)
-    /// dan menurunkan nomor sendiri berarti menaruh aturan telepon di API.
-    /// Satu vCard → `contactMessage`; lebih dari satu → `contactsArrayMessage`
-    /// (`socket.js` mengirim keduanya, WA yang memilih tampilannya).
+    /// `contacts` memuat vCard apa adanya (mis. `FN:`/`TEL;type=CELL;...`);
+    /// plugin yang merakitnya karena menurunkan nomor sendiri berarti menaruh
+    /// aturan telepon di API. Satu vCard → `contactMessage`; lebih dari satu
+    /// → `contactsArrayMessage`.
     Contacts {
         display_name: String,
         contacts: Vec<String>,
     },
-    /// Balasan teks yang mengutip pesan yang BARU dikirim bot di balasan
-    /// sebelumnya — padanan `{ quoted: zanne }` di mana `zanne` adalah hasil
-    /// `sendMessage` (`plugins/main/owner.js:48-50`).
+    /// Balasan teks yang mengutip pesan yang baru dikirim bot di balasan
+    /// sebelumnya.
     ///
-    /// Bukan [`Self::TextQuoted`]: yang dikutip kiriman BOT sendiri, bukan
-    /// pesan pemicu. Tanpa ID kiriman itu balasan ini GAGAL eksplisit —
+    /// Bukan [`Self::TextQuoted`]: yang dikutip kiriman bot sendiri, bukan
+    /// pesan pemicu. Tanpa ID kiriman itu balasan ini gagal eksplisit —
     /// jatuh ke kutipan pemicu berarti mengutip pesan yang salah dan user
     /// melihat thread yang bukan miliknya.
     TextQuotedPrevious { text: String },
     /// Image dengan caption, dari sumber media nyata.
     ///
-    /// `media: None` = plugin tidak punya sumber yang bisa dikirim. Itu
-    ///Reported sebagai `PipelineError::MediaSourceMissing`, TIDAK diam-diam
-    /// dibuang. `Some` = pipeline baca byte-nya, upload ke CDN
-    /// (`Client::upload`), lalu kirim `imageMessage`.
+    /// `media: None` berarti plugin tidak punya sumber yang bisa dikirim;
+    /// pipeline melaporkannya sebagai error, bukan membuangnya diam-diam.
+    /// `Some` berarti pipeline membaca byte-nya, mengunggah ke CDN, lalu
+    /// mengirim `imageMessage`.
     Image {
         media: Option<MediaSource>,
         caption: String,
@@ -230,16 +201,16 @@ pub enum Reply {
     },
     /// Sticker (WA `stickerMessage`), dari sumber media nyata.
     ///
-    /// Sama seperti `Image`: `None` = error eksplisit, bukan drop senyap.
-    /// `opsi` membawa metadata wire/EXIF; bukan byte WebP-nya.
+    /// `None` = error eksplisit, bukan drop senyap. `opsi` membawa metadata
+    /// wire/EXIF, bukan byte WebP-nya.
     Sticker {
         media: Option<MediaSource>,
         opsi: StickerOpsi,
     },
     /// Sticker pack (`stickerPackMessage`).
     ///
-    /// Stiker pertama yang berhasil disiapkan jadi cover. Album tidak dipakai
-    /// di Task 6; transport pack datang pada Task 7.
+    /// Stiker pertama yang berhasil disiapkan jadi cover. Album belum dipakai;
+    /// transport pack ada di pipeline.
     StickerPack {
         stickers: Vec<Option<MediaSource>>,
         name: String,
@@ -247,46 +218,38 @@ pub enum Reply {
         description: String,
         emojis: Vec<String>,
     },
-    /// Video (WA `videoMessage`) — `sock.sendMedia(..., { type: 'video' })`
-    /// (`src/lib/socket.js:786-793`).
+    /// Video (WA `videoMessage`).
     ///
-    /// `gif_playback` = `options.gifPlayback` yang ikut tersebar ke payload
-    /// (`socket.js:793` — `...options`): WA memutar video berulang tanpa suara.
-    /// Dipakai `asupan/*` dan `cek/cekfemboy` (9 pemanggil di plugins/).
+    /// `gif_playback` = `gifPlayback`: WA memutar video berulang tanpa suara.
     Video {
         media: Option<MediaSource>,
         caption: String,
         mentions: Vec<String>,
         gif_playback: bool,
     },
-    /// Audio (WA `audioMessage`) — `{ type: 'audio' }` (`socket.js:795-805`).
+    /// Audio (WA `audioMessage`).
     ///
-    /// `ptt` = voice note (`options.ptt || false` di JS). Mimetype bawaannya
-    /// `audio/mpeg` kalau `MediaSource` tidak membawa mimetype sendiri —
-    /// `socket.js:798` mengganti `application/octet-stream` jadi itu.
+    /// `ptt` = voice note. Mimetype bawaannya `audio/mpeg` kalau
+    /// `MediaSource` tidak membawa mimetype sendiri.
     Audio {
         media: Option<MediaSource>,
         ptt: bool,
     },
-    /// Dokumen (WA `documentMessage`) — bentuk DEFAULT `sock.sendMedia` tanpa
-    /// `type` (`socket.js:805-812`): `fileName` bawaannya `"file"` dan
-    /// mimetype bawaannya `application/octet-stream`.
+    /// Dokumen (WA `documentMessage`). Mimetype bawaannya
+    /// `application/octet-stream` bila media tidak membawa mimetype.
     Document {
         media: Option<MediaSource>,
         file_name: String,
         caption: String,
         mentions: Vec<String>,
     },
-    /// Kartu pratinjau tautan (WA `extendedTextMessage` + thumbnail) —
-    /// padanan `sock.sendPreview(jid, {...}, { quoted: m })`
-    /// (`socket.js:1206-1274`).
+    /// Kartu pratinjau tautan (WA `extendedTextMessage` + thumbnail).
     ///
-    /// `url` = `matchedText`, `preview_type` = `previewType` JS (0 default,
-    /// `.play` memakai 1 = `VIDEO`). `thumbnail: Some` = byte/URL gambar yang
-    /// di-upload sebagai `thumbnail-link`; `None` = kartu teks tanpa gambar
-    /// (`title`/`description` kosong tidak dikirim, `socket.js:1212-1213`).
-    /// Kutipan pemicu ikut kontrak `contextInfo` pipeline, seperti
-    /// `{ quoted: m }` JS (`socket.js:1251-1260`).
+    /// `url` = `matchedText`, `preview_type` = 0 default atau 1 = `VIDEO`
+    /// (`.play`). `thumbnail: Some` = byte/URL gambar yang diunggah sebagai
+    /// `thumbnail-link`; `None` = kartu teks tanpa gambar (`title`/`description`
+    /// kosong tidak dikirim). Kutipan pemicu ikut kontrak `contextInfo`
+    /// pipeline.
     Preview {
         text: String,
         url: String,
@@ -301,44 +264,38 @@ pub enum Reply {
     /// tombol native-flow, `messageParamsJson`, dan mention. Pipeline yang
     /// memetakan ke proto dan mengirim; plugin cukup menyusun modelnya.
     Interactive { kartu: Box<crate::kartu::Kartu> },
-    /// Tabel AI (WA `richResponseMessage`) — padanan `sock.sendTable` JS
-    /// (`src/lib/socket.js:1298`).
+    /// Tabel AI (WA `richResponseMessage`).
     Tabel { tabel: crate::tabel::Tabel },
-    /// Tabel V2 (`generateTableContentV2`, `rich-messages.js:978`) —
-    /// `unifiedResponse` + outer `messageContextInfo`. JANGAN diratakan jadi
-    /// `Tabel`: wire-nya beda (context score 2, bot JID
-    /// `259786046210223@bot`), dan meratakan berarti tabel V1 ikut berubah.
+    /// Tabel V2 — `unifiedResponse` + outer `messageContextInfo`. Jangan
+    /// diratakan jadi `Tabel`: wire-nya beda (context score 2, bot JID
+    /// `259786046210223@bot`), dan perataan akan mengubah tabel V1.
     TabelV2(Box<crate::rich::RichV2>),
-    /// Daftar V1 (`generateListContent`, `rich-messages.js:638`) — tanpa
-    /// baris heading, context score 1, bot JID `867051314767696@bot`.
+    /// Daftar V1 — tanpa baris heading, context score 1, bot JID
+    /// `867051314767696@bot`.
     TabelList(Box<crate::rich::RichList>),
-    /// AIRich (`builder.js` `AIRich` — `deviceListMetadata` kosong,
-    /// `botMetadata` disclaimer tanpa proof, bot JID `0@bot`).
+    /// AIRich — `deviceListMetadata` kosong, `botMetadata` disclaimer tanpa
+    /// proof, bot JID `0@bot`.
     TabelAi(Box<crate::rich::RichAi>),
-    /// `prepareRichResponseMessage` (`rich-messages.js:1502`) — proof acak +
-    /// `botResponseId`, bot JID `867051314767696@bot`.
+    /// Prepared rich — proof acak + `botResponseId`, bot JID
+    /// `867051314767696@bot`.
     PreparedRich(Box<crate::rich::PreparedRich>),
-    /// Reaksi emoji pada pesan yang memicu (JS `m.react`).
+    /// Reaksi emoji pada pesan yang memicu.
     ///
-    /// 502 plugin JS memakainya, jadi absen di enum berarti setiap plugin itu
-    /// kehilangan konfirmasi. Reaksi tidak selalu mengirim teks balasan,
-    /// jadi ini berdiri sendiri, bukan tempelan pada `Text`.
+    /// Reaksi tidak selalu mengirim teks balasan, jadi ini berdiri sendiri,
+    /// bukan tempelan pada `Text`.
     Reaction { emoji: String, reply: Box<Reply> },
-    /// Beberapa pesan berurutan dari satu pemanggilan handler.
-    ///
-    /// Plugin JS yang memanggil `m.reply`/`sock.sendMedia` beberapa kali tidak
-    /// punya padanan sebelum ini — satu `Reply` hanya jadi satu pesan. Vektor
-    /// kosong berarti "tidak balas", sama seperti `None`.
+    /// Beberapa pesan berurutan dari satu pemanggilan handler. Vektor kosong
+    /// berarti "tidak balas", sama seperti `None`.
     ///
     /// Pipeline mengirim berurutan dan berhenti di error pertama, jadi pesan
-    /// setelahnya tidak terkirim — meniru `await` berurutan di JS.
+    /// setelahnya tidak terkirim.
     Sequence(Vec<Reply>),
     /// Balasan PLUS mutasi store yang harus ditulis pipeline.
     ///
     /// Dipisah dari variant lain supaya 87 plugin lama yang `-> Reply` tidak
     /// perlu berubah sama sekali, dan supaya "balas tapi tidak menyimpan"
     /// tetap mungkin: `Mutate { reply: None }` = simpan tanpa kirim pesan
-    /// (mis. `m.react('✅')` di JS yang tidak punya teks balasan).
+    /// (mis. reaksi tanpa teks balasan).
     ///
     /// Kotak di dalam kotak: `Reply` adalah enum tanpa pointer, jadi
     /// recursive tanpa alokasi tambahan butuh `Box`. `new`/`with_mutation`
@@ -352,10 +309,8 @@ pub enum Reply {
 impl Reply {
     /// Konstruktor yang paling sering dipakai — teks polos tanpa mention.
     ///
-    /// Mention dan kutipan TIDAK ditentukan di sini: `serialize.js` menambah
-    /// keduanya di sisi pengiriman (`mentionedJid: options?.mentions ||
-    /// [m.sender] || []` dan `quotedMsg = options.quoted !== false ? msg :
-    /// undefined`), jadi `render_reply` yang memutuskan.
+    /// Mention dan kutipan tidak ditentukan di sini: pipeline menambah
+    /// mention default dan memutuskan kutipan pemicu saat pengiriman.
     pub fn text(text: impl Into<String>) -> Self {
         Self::Text {
             text: text.into(),
@@ -372,7 +327,7 @@ impl Reply {
         Self::Sequence(list)
     }
 
-    /// Bentuk `m.reply` berulang: vektor teks polos, mention mengikuti default.
+    /// Balasan teks berulang: vektor teks polos, mention mengikuti default.
     pub fn sequence_text(list: impl IntoIterator<Item = impl Into<String>>) -> Self {
         Self::sequence(list.into_iter().map(|t| Reply::text(t.into())).collect())
     }
@@ -384,7 +339,7 @@ impl Reply {
         }
     }
 
-    /// `quoted: false` — plugin ini memang tidak mau mengutip pemicunya.
+    /// Plugin ini tidak mengutip pesan pemicu (`quoted: false`).
     pub fn text_quoted(text: impl Into<String>) -> Self {
         Self::NoQuote {
             text: text.into(),
@@ -392,14 +347,13 @@ impl Reply {
         }
     }
 
-    /// `mentions: []` — mengutip pemicu tapi tidak menyebut siapa pun.
+    /// Mengutip pemicu tapi tidak menyebut siapa pun.
     pub fn text_no_mention(text: impl Into<String>) -> Self {
         Self::TextNoMention { text: text.into() }
     }
 
-    /// `previewType: 1` (WA `VIDEO`) — bentuk yang dipakai `.play`
-    /// (`play.js:57-70`); `thumbnail` bisa `Some(MediaSource::url(...))`
-    /// seperti `image: video.thumbnail` JS.
+    /// `previewType: 1` (WA `VIDEO`); `thumbnail` bisa
+    /// `Some(MediaSource::url(...))`.
     pub fn preview(
         text: impl Into<String>,
         url: impl Into<String>,
@@ -417,13 +371,10 @@ impl Reply {
         }
     }
 
-    /// Reaksi yang berdiri sendiri, tanpa balasan lain — `m.react('✅')`
-    /// sebagai pernyataan terakhir handler
-    /// (`plugins/main/ping2.js:141`).
+    /// Reaksi yang berdiri sendiri, tanpa balasan lain.
     ///
     /// Dipisah dari [`Self::with_reaction`] karena yang ini mengirim reaksi
-    /// SESUDAH balasan lain, bukan mendahuluinya; keduanya jalan di satu
-    /// handler yang menunggu (`await`) di antara keduanya.
+    /// sesudah balasan lain, bukan mendahuluinya.
     pub fn reaction(emoji: impl Into<String>) -> Self {
         Self::Reaction {
             emoji: emoji.into(),
@@ -439,7 +390,7 @@ impl Reply {
         }
     }
 
-    /// `footer` pada kartu interaktif (JS `sendMessage({ footer })`).
+    /// `footer` pada kartu interaktif.
     pub fn with_footer(mut self, footer: impl Into<String>) -> Self {
         if let Self::Interactive { kartu } = &mut self {
             kartu.footer = Some(footer.into());
@@ -466,7 +417,7 @@ impl Reply {
         self
     }
 
-    /// Header kartu (judul, subjudul, media) — JS `interactiveMessage.header`.
+    /// Header kartu (judul, subjudul, media).
     pub fn with_header<H>(mut self, header: H) -> Self
     where
         H: Into<crate::kartu::KartuHeader>,
@@ -602,7 +553,7 @@ impl Reply {
     }
 
     /// `nativeFlowMessage.messageParamsJson` — `bottom_sheet`,
-    /// `limited_time_offer`, `tap_target_configuration` (JS `menu.js:755`).
+    /// `limited_time_offer`, `tap_target_configuration`.
     pub fn with_params(mut self, params: Value) -> Self {
         if let Self::Interactive { kartu } = &mut self {
             kartu.params = Some(crate::kartu::Params::baru(params));
@@ -615,11 +566,7 @@ impl Reply {
         self.with_params(params)
     }
 
-    /// `contextInfo.mentionedJid` — untuk kartu MAUPUN teks.
-    ///
-    /// Varian teks wajib ikut: sebelumnya fungsi ini hanya menyentuh
-    /// `Interactive`, sehingga `Reply::text(..).with_mentions(..)` diam-diam
-    /// mengirim tanpa `mentionedJid` dan mention tampil sebagai angka mentah.
+    /// `contextInfo.mentionedJid` untuk kartu maupun varian teks.
     pub fn with_mentions(mut self, mentions: Vec<String>) -> Self {
         match &mut self {
             Self::Interactive { kartu } => kartu.mentions = mentions,
@@ -631,7 +578,7 @@ impl Reply {
         self
     }
 
-    /// Kartu mengutip pesan pemicu (JS `quoted: m`).
+    /// Kartu mengutip pesan pemicu.
     pub fn with_quote(mut self) -> Self {
         if let Self::Interactive { kartu } = &mut self {
             kartu.quote = true;
@@ -639,7 +586,7 @@ impl Reply {
         self
     }
 
-    /// Kartu ditandai pesan ter-forward (JS `isForwarded: true`).
+    /// Kartu ditandai pesan ter-forward (`isForwarded: true`).
     pub fn with_forwarded(mut self) -> Self {
         if let Self::Interactive { kartu } = &mut self {
             kartu.forwarded = true;
@@ -647,7 +594,7 @@ impl Reply {
         self
     }
 
-    /// `contextInfo.forwardingScore` (JS `menucat.js:283`).
+    /// `contextInfo.forwardingScore`.
     pub fn with_forwarding_score(mut self, skor: u32) -> Self {
         if let Self::Interactive { kartu } = &mut self {
             kartu.forwarding_score = Some(skor);
@@ -655,7 +602,7 @@ impl Reply {
         self
     }
 
-    /// `contextInfo.participant` (JS: `"0@s.whatsapp.net"`).
+    /// `contextInfo.participant` (mis. `"0@s.whatsapp.net"`).
     pub fn with_participant(mut self, participant: impl Into<String>) -> Self {
         if let Self::Interactive { kartu } = &mut self {
             kartu.participant = Some(participant.into());
@@ -663,7 +610,7 @@ impl Reply {
         self
     }
 
-    /// Kartu mengutip teks tetap (JS `quotedMessage: { conversation }`).
+    /// Kartu mengutip teks tetap (`quotedMessage: { conversation }`).
     pub fn with_quote_teks(mut self, teks: impl Into<String>) -> Self {
         if let Self::Interactive { kartu } = &mut self {
             kartu.quote_teks = Some(teks.into());
@@ -671,7 +618,7 @@ impl Reply {
         self
     }
 
-    /// Teks cadangan kalau kartu gagal terkirim (JS `catch` → `m.reply`).
+    /// Teks cadangan kalau kartu gagal terkirim.
     pub fn with_fallback_teks(mut self, teks: impl Into<String>) -> Self {
         if let Self::Interactive { kartu } = &mut self {
             kartu.fallback_teks = Some(teks.into());
@@ -679,35 +626,32 @@ impl Reply {
         self
     }
 
-    /// Tabel AI baru (JS `sock.sendTable`).
+    /// Tabel AI (WA `richResponseMessage`).
     pub fn tabel(judul: impl Into<String>) -> Self {
         Self::Tabel {
             tabel: crate::tabel::Tabel::baru(judul),
         }
     }
 
-    /// Tabel V2 baru (`generateTableContentV2`, `rich-messages.js:978`).
+    /// Tabel V2.
     ///
-    /// Wire-nya BEDA dari [`Self::tabel`] (score 2 + bot JID lain +
-    /// `unifiedResponse`), jadi constructor terpisah — bukan varian builder
-    /// di atas model yang sama.
+    /// Wire-nya beda dari [`Self::tabel`] (score 2 + bot JID lain +
+    /// `unifiedResponse`), jadi constructor terpisah.
     pub fn tabel_v2(judul: impl Into<String>) -> Self {
         Self::TabelV2(Box::new(crate::rich::RichV2::baru(judul)))
     }
 
-    /// Daftar V1 baru (`generateListContent`, `rich-messages.js:638`) —
-    /// tanpa baris heading.
+    /// Daftar V1 — tanpa baris heading.
     pub fn tabel_list(judul: impl Into<String>) -> Self {
         Self::TabelList(Box::new(crate::rich::RichList::baru(judul)))
     }
 
-    /// AIRich baru (`builder.js` `AIRich`) — section + submessages mentah.
+    /// AIRich — section + submessages mentah.
     pub fn tabel_ai() -> Self {
         Self::TabelAi(Box::default())
     }
 
-    /// Prepared rich baru (`prepareRichResponseMessage`,
-    /// `rich-messages.js:1502`) — section + submessages mentah, plus proof.
+    /// Prepared rich — section + submessages mentah, plus proof.
     pub fn prepared_rich() -> Self {
         Self::PreparedRich(Box::default())
     }
@@ -731,8 +675,7 @@ impl Reply {
 
     /// Tambah baris isi tabel.
     ///
-    /// Untuk list V1, "baris" = satu item daftar (JS `generateListContent`
-    /// memetakan tiap item jadi satu baris tabel).
+    /// Untuk list V1, satu baris = satu item daftar.
     pub fn with_table_row(mut self, baris: impl IntoIterator<Item = impl Into<String>>) -> Self {
         let row: Vec<String> = baris.into_iter().map(Into::into).collect();
         match &mut self {
@@ -744,7 +687,7 @@ impl Reply {
         self
     }
 
-    /// Teks sebelum tabel (JS `options.headerText`).
+    /// Teks sebelum tabel.
     ///
     /// V2 memetakannya ke section heading; V1 ke submessage teks.
     pub fn with_table_header_text(mut self, teks: impl Into<String>) -> Self {
@@ -757,7 +700,7 @@ impl Reply {
         self
     }
 
-    /// Teks setelah tabel (JS `options.footer`).
+    /// Teks setelah tabel.
     pub fn with_table_footer(mut self, teks: impl Into<String>) -> Self {
         let teks = teks.into();
         match &mut self {
@@ -809,7 +752,7 @@ impl Reply {
         }
     }
 
-    /// Video biasa — `sock.sendMedia(..., { type: 'video' })`.
+    /// Video biasa.
     pub fn video(source: MediaSource, caption: impl Into<String>) -> Self {
         Self::Video {
             media: Some(source),
@@ -819,7 +762,7 @@ impl Reply {
         }
     }
 
-    /// Video mode GIF — `{ type: 'video', gifPlayback: true }`.
+    /// Video mode GIF (`gifPlayback: true`).
     pub fn video_gif(source: MediaSource, caption: impl Into<String>) -> Self {
         Self::Video {
             media: Some(source),
@@ -829,7 +772,7 @@ impl Reply {
         }
     }
 
-    /// Audio biasa — `{ type: 'audio' }`, bukan voice note.
+    /// Audio biasa, bukan voice note.
     pub fn audio(source: MediaSource) -> Self {
         Self::Audio {
             media: Some(source),
@@ -837,7 +780,7 @@ impl Reply {
         }
     }
 
-    /// Voice note — `{ type: 'audio', ptt: true }`.
+    /// Voice note (`ptt: true`).
     pub fn voice_note(source: MediaSource) -> Self {
         Self::Audio {
             media: Some(source),
@@ -858,9 +801,7 @@ impl Reply {
     /// Set caption pada balasan media.
     ///
     /// `Image`/`Video` menerima caption sejak konstruktor, tapi `Document`
-    /// tidak — JS sering mengirim `document` + `caption` sekaligus
-    /// (`socket.js:756-820`), jadi tanpa ini plugin harus membentuk varian
-    /// enum secara manual.
+    /// tidak; method ini menambahkan caption ke varian media.
     ///
     /// Caption kosong TIDAK dipasang (WA menolak `Some("")`), sama seperti
     /// konstruktor [`Reply::image`].
@@ -911,7 +852,7 @@ impl Reply {
         self.mutating(vec![mutation])
     }
 
-    /// Tambahkan reaksi pada pesan pemicu (JS `m.react(emoji)`).
+    /// Tambahkan reaksi pada pesan pemicu.
     ///
     /// Reaksi dibungkus `Mutate` yang sudah ada, jadi tidak menambah field
     /// baru dan tidak mengubah bentuk plugin mana pun.
@@ -1097,23 +1038,21 @@ impl Reply {
     }
 }
 
-/// Satu anggota grup — cerminan `m.groupMetadata.participants[]` di JS.
+/// Satu anggota grup (`participants[]` dari metadata grup).
 ///
-/// Datar, bukan struct bersarang, karena plugin JS hanya memakai tiga hal dari
-/// tiap peserta: `.jid`, `.admin === 'admin'`, `.admin === 'superadmin'`
-/// (`plugins/group/listadmin.js:25,32,33`). Bentuk wire-nya persis sama:
-/// `admin` string `null`/`"admin"`/`"superadmin"`
-/// (`wacore-0.7.0/src/iq/groups.rs:184` — `ParticipantType`).
+/// Datar karena plugin hanya memerlukan JID, status admin, dan data store.
+/// Status `admin` wire (`null`/`"admin"`/`"superadmin"`) dipetakan ke
+/// `is_admin` dan `is_owner`.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Participant {
     /// JID peserta persis seperti di wire (`…@s.whatsapp.net` atau `…@lid`).
     pub jid: String,
     /// `admin` atau `superadmin`.
     pub is_admin: bool,
-    /// Hanya `superadmin` — pemilik grup. JS: `a.admin === 'superadmin'`.
+    /// Hanya `superadmin` — pemilik grup.
     pub is_owner: bool,
-    /// `db.getUser(p.jid)` — di JS tiap iterasi roster memanggilnya sendiri.
-    /// `Null` kalau peserta belum pernah ada di store.
+    /// Data user untuk JID peserta. `Null` kalau peserta belum pernah ada di
+    /// store.
     ///
     /// Metadata grup menitipkan identitas yang tidak ada di store di kunci
     /// [`PN_KEY`]/[`NAME_KEY`]; pipeline yang menggabungkannya, jadi literal
@@ -1126,7 +1065,7 @@ pub struct Participant {
 pub const PN_KEY: &str = "_pn";
 pub const NAME_KEY: &str = "_name";
 
-/// `jid.replace(/@.+/g, "")` lalu buang suffix device `:N`.
+/// Ambil bagian user dari JID: buang `@server` lalu suffix device `:N`.
 pub fn jid_user(jid: &str) -> &str {
     let tanpa_server = jid.split('@').next().unwrap_or(jid);
     tanpa_server.split(':').next().unwrap_or(tanpa_server)
@@ -1177,15 +1116,13 @@ impl Participant {
 /// lain bisa berbeda dari yang dipakai gate permission untuk pesan yang sama.
 ///
 /// Kosong (`Default`) berarti "tidak diketahui" — bukan grup, metadata tidak
-/// bisa dibaca, atau `Client` belum tersambung. Plugin WAJIB memeriksa
-/// `.is_empty()`, sama seperti JS yang memeriksa `participants.length === 0`
-/// (`plugins/group/tagall.js:31`).
+/// bisa dibaca, atau `Client` belum tersambung. Plugin wajib memeriksa
+/// `.is_empty()`.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct GroupRoster {
     pub participants: Vec<Participant>,
-    /// Bot sendiri punya hak admin. JS: `!!botParticipant?.admin`
-    /// (`plugins/owner/onlythisgrup.js:43`). `false` berarti "tidak tahu atau
-    /// bukan admin" — bukan bukti bahwa bot pasti bukan admin.
+    /// Bot sendiri punya hak admin. `false` berarti "tidak tahu atau bukan
+    /// admin" — bukan bukti bahwa bot pasti bukan admin.
     pub is_bot_admin: bool,
 }
 
@@ -1200,18 +1137,17 @@ impl GroupRoster {
             .any(|p| p.is_admin && participant_matches(p, jid))
     }
 
-    /// JID semua anggota, urutan wire apa adanya. Bahan `tagall`
-    /// (`plugins/group/tagall.js:29-47`).
+    /// JID semua anggota, urutan wire apa adanya.
     pub fn member_jids(&self) -> Vec<String> {
         self.participants.iter().map(|p| p.jid.clone()).collect()
     }
 
-    /// Admin + superadmin — `participants.filter(p => p.admin)`.
+    /// Admin + superadmin.
     pub fn admins(&self) -> impl Iterator<Item = &Participant> {
         self.participants.iter().filter(|p| p.is_admin)
     }
 
-    /// Superadmin saja — `admins.find(a => a.admin === 'superadmin')`.
+    /// Superadmin saja.
     pub fn owners(&self) -> impl Iterator<Item = &Participant> {
         self.participants.iter().filter(|p| p.is_owner)
     }
@@ -1243,8 +1179,9 @@ impl GroupRoster {
     }
 }
 
-/// `m.quoted.type`. Baileys menyimpan nama field protobuf mentah dan plugin
-/// membandingkan persis string itu, jadi `wire_type()` tidak diterjemahkan.
+/// Jenis isi pesan yang dikutip. Nilai `wire_type()` adalah nama field
+/// protobuf mentah yang dibandingkan plugin apa adanya, jadi tidak
+/// diterjemahkan.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum QuotedKind {
     Text,
@@ -1302,10 +1239,10 @@ impl QuotedKind {
     }
 }
 
-/// `m.quoted` — pesan yang di-reply pengirim.
+/// Pesan yang di-reply pengirim.
 ///
-/// Bacaan saja: method Baileys (`download()`, `delete()`, `react()`) butuh I/O
-/// dan tidak ikut di-port.
+/// Representasi baca saja; operasi yang butuh I/O tersedia lewat
+/// [`Ctx::download_quoted_media`] dan varian [`Reply`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QuotedMessage {
     pub id: String,
@@ -1330,48 +1267,45 @@ impl QuotedMessage {
 
 /// Konteks yang diterima handler.
 ///
-/// Cerminan subset yang dipakai plugin class A. Field JS lain (`sock`, `db`,
-/// `config`) sengaja tidak ada di sini: plugin yang butuh I/O, jaringan, atau media
-/// belong ke class B/C/D dan akan dapat API sendiri nanti. Jangan diam-diam
-/// menambah field — kalau port plugin butuh,itu keputusan sadar.
+/// Field dibatasi pada input pesan dan kapabilitas yang diberikan pipeline.
+/// Penambahan field adalah keputusan kontrak yang harus disengaja.
 #[derive(Debug, Clone)]
 pub struct Ctx {
-    /// `m.text` — semua teks setelah command word.
+    /// Semua teks setelah command word.
     pub text: String,
-    /// `m.args` — token split whitespace, tidak pernah mengandung string kosong.
+    /// Token hasil split whitespace, tidak pernah mengandung string kosong.
     pub args: Vec<String>,
-    /// `m.sender` — jid pengirim.
+    /// JID pengirim.
     pub sender: String,
-    /// `m.chat` — jid tujuan (grup atau private).
+    /// JID tujuan (grup atau privat).
     pub chat: String,
     /// JID akun WhatsApp yang menangani pesan ini — satu proses bisa punya
     /// beberapa jadibot yang tersambung sekaligus.
     pub bot_number: String,
-    /// `m.mentionedJid` — jid yang di-mention di pesan.
+    /// JID yang di-mention di pesan.
     pub mentioned: Vec<String>,
-    /// `m.command` — sudah lowercase.
+    /// Command yang sudah lowercase.
     pub command: String,
-    /// `m.prefix` — prefix yang cocok, `""` kalau mode noprefix.
+    /// Prefix yang cocok, `""` kalau mode noprefix.
     pub prefix: String,
-    /// `m.quoted` — `None` kalau pengirim tidak me-reply.
+    /// Pesan yang di-reply, atau `None` kalau pengirim tidak me-reply.
     pub quoted: Option<QuotedMessage>,
-    /// Map globalSessions milik JS. Keyed bebas, bukan per-plugin: beberapa
-    /// plugin JS berbagi satu map yang sama.
+    /// Map sesi global. Keyed bebas, bukan per-plugin: beberapa plugin
+    /// berbagi satu map yang sama.
     pub sessions: SessionStore,
-    /// HTTP untuk plugin class B. Tidak pernah `None` — default-nya gagal dengan
+    /// Klien HTTP untuk plugin. Tidak pernah `None` — default-nya gagal dengan
     /// alasan jelas, bukan `Option` yang wajib di-unwrap di tiap plugin.
     pub http: Arc<dyn HttpGet>,
     pub is_group: bool,
     pub is_owner: bool,
-    /// `m.isPremium` — pengirim terdaftar di daftar premium
-    /// (`config.isPremium`, `src/lib/database.js:636`).
+    /// Pengirim terdaftar di daftar premium.
     pub is_premium: bool,
-    /// `m.pushName` — nama tampilan pengirim. Kosong kalau WA tidak
-    /// mengirimkan atribut `notify`.
+    /// Nama tampilan pengirim. Kosong kalau WA tidak mengirimkan atribut
+    /// `notify`.
     pub push_name: String,
     pub uptime_secs: u64,
-    /// `m.groupMetadata.participants` — roster grup untuk pesan ini.
-    /// Kosong kalau bukan grup atau metadata tidak bisa dibaca.
+    /// Roster grup untuk pesan ini (`participants`). Kosong kalau bukan grup
+    /// atau metadata tidak bisa dibaca.
     pub roster: GroupRoster,
     /// Seluruh objek user dari store untuk `sender`, apa adanya.
     /// `Null` kalau user belum pernah ada. Plugin membacanya lewat
@@ -1384,80 +1318,77 @@ pub struct Ctx {
     /// Seluruh objek settings global dari store (`settings.json`), apa adanya.
     /// `Null` kalau store belum punya key `settings`.
     ///
-    /// Ini padanan `db.setting(key)` (`database.js:753-758`) — plugin yang
-    /// butuh `storeLists`/`energi`/`capprem` membacanya lewat
+    /// Plugin yang butuh `storeLists`/`energi`/`capprem` membacanya lewat
     /// [`Ctx::setting`] dan turunan bertipe, bukan menggali JSON mentah.
     pub settings: Value,
-    /// `m.isMedia` dkk untuk pesan PEMICU. `None` = pesan pemicu bukan media
-    /// (teks biasa) — bukan berarti gagal dibaca.
+    /// Media untuk pesan PEMICU. `None` = pesan pemicu bukan media (teks
+    /// biasa) — bukan berarti gagal dibaca.
     pub media: Option<IncomingMedia>,
-    /// `m.download()` / `m.quoted.download()` (`serialize.js:1669`, `:543`).
-    /// Selalu terisi; default-nya [`NoMediaFetch`] yang menolak dengan alasan.
+    /// Akses unduh media pesan pemicu atau kutipan. Selalu terisi; default-nya
+    /// [`NoMediaFetch`] yang menolak dengan alasan.
     pub media_fetch: Arc<dyn MediaFetch>,
-    /// `config.js` yang boleh dibaca plugin (`bot`, `owner`, `APIkey`,
+    /// Nilai runtime yang boleh dibaca plugin (`bot`, `owner`, `APIkey`,
     /// `assets`, `sticker`, `payment`, `donasi`, `saluran`, `info`).
     ///
     /// Default-nya [`oktz_core::config::Runtime::default`] yang SEMUA stringnya
     /// kosong — bukan nilai produksi. Tanpa itu plugin yang salah baca kunci
     /// akan diam-diam memakai API key milik orang lain di test.
     pub config: Arc<oktz_core::config::Runtime>,
-    /// `sock.*` JS selain kirim pesan: cek nomor, foto profil, operasi grup.
-    /// Default-nya [`SockMati`] yang menolak dengan alasan — bukan `Option`
-    /// yang wajib di-unwrap di tiap plugin.
+    /// Operasi WhatsApp selain kirim pesan: cek nomor, foto profil, operasi
+    /// grup. Default-nya [`SockMati`] yang menolak dengan alasan.
     pub sock: Arc<dyn crate::sock::Sock>,
     /// Manajemen sesi jadibot (`start`/`info`/`stop`/`limit`).
     /// Default-nya [`JadibotMati`](crate::jadibot::JadibotMati).
     pub jadibot: Arc<dyn crate::jadibot::JadibotControl>,
-    /// Padanan `fs` Node. Default-nya [`BerkasPalsu`](crate::berkas::BerkasPalsu)
-    /// (di memori) supaya test tidak menyentuh berkas nyata; jalur produksi
-    /// memasang [`BerkasNyata`](crate::berkas::BerkasNyata) berakar ke folder aset.
+    /// Akses sistem berkas. Default-nya
+    /// [`BerkasPalsu`](crate::berkas::BerkasPalsu) (di memori) supaya test
+    /// tidak menyentuh berkas nyata; jalur produksi memasang
+    /// [`BerkasNyata`](crate::berkas::BerkasNyata) berakar ke folder aset.
     pub berkas: Arc<dyn crate::berkas::Berkas>,
-    /// `Object.keys(db.db.data.users).length` (`stats.js:54`, `ping2.js:100`).
+    /// Jumlah user di seluruh store.
     ///
     /// SELURUH store, bukan entri pengirim: `user_data` hanya berisi objek
     /// milik `sender`, jadi menghitung dari sana akan melaporkan "1 user"
     /// untuk database berisi ribuan. Pipeline yang merangkum dari snapshot
-    /// store yang SAMA dengan yang dibaca gate permission.
+    /// store yang sama dengan yang dibaca gate permission.
     pub store_users: usize,
-    /// `Object.values(db.data.users).filter(u => u.isPremium).length`
-    /// (`ping2.js:102`).
+    /// Jumlah user premium di store.
     pub store_premium: usize,
-    /// `Object.keys(db.db.data.groups).length` (`stats.js:55`, `ping2.js:101`).
+    /// Jumlah grup di store.
     pub store_groups: usize,
-    /// `db.data.owner` — array owner yang ditulis plugin `owner/*`.
+    /// Array owner yang ditulis plugin `owner/*`.
     ///
-    /// Terpisah dari [`Ctx::config`] dan dari daftar otorisasi [`Ctx::is_owner`]:
-    /// JS `.owner` menyatukan `botConfig.owner.number` + `db.data.owner`
-    /// (`plugins/main/owner.js:22-24`), sedangkan izin owner hanya butuh daftar
-    /// yang dikonfigurasi. Menggabungkannya akan membuat DB bisa menambah owner
-    /// tanpa izin owner benar-benar berubah.
+    /// Terpisah dari [`Ctx::config`] dan dari daftar otorisasi
+    /// [`Ctx::is_owner`]: izin owner hanya memakai daftar yang dikonfigurasi.
+    /// Menggabungkannya akan membuat DB bisa menambah owner tanpa izin owner
+    /// benar-benar berubah.
     pub db_owners: Vec<String>,
     /// Media masuk per chat untuk album `.s`.
     pub album_media: Vec<AlbumMedia>,
 }
 
 impl Ctx {
-    /// `m.isMedia` — pesan pemicu membawa media.
+    /// Pesan pemicu membawa media.
     pub fn is_media(&self) -> bool {
         self.media.is_some()
     }
 
-    /// `m.type` — `"imageMessage"` dst; `None` kalau pesan pemicu bukan media.
+    /// Tipe wire media pemicu (`"imageMessage"` dst); `None` kalau bukan media.
     pub fn media_type(&self) -> Option<&'static str> {
         self.media.as_ref().map(|m| m.kind.wire())
     }
 
-    /// `m.isImage` / `m.isVideo` / `m.isAudio` / `m.isSticker` / `m.isDocument`.
+    /// Cek jenis media pesan pemicu.
     pub fn is_media_kind(&self, kind: IncomingKind) -> bool {
         self.media.as_ref().is_some_and(|m| m.kind == kind)
     }
 
-    /// `await m.download()` — byte mentah media pesan pemicu.
+    /// Unduh byte mentah media pesan pemicu.
     pub fn download_media(&self) -> Result<Vec<u8>, MediaError> {
         self.media_fetch.download(MediaOrigin::Trigger)
     }
 
-    /// `await m.quoted.download()` — byte mentah media pesan yang di-reply.
+    /// Unduh byte mentah media pesan yang di-reply.
     pub fn download_quoted_media(&self) -> Result<Vec<u8>, MediaError> {
         self.media_fetch.download(MediaOrigin::Quoted)
     }
@@ -1467,7 +1398,7 @@ impl Ctx {
         self.media_fetch.download_quoted_audio()
     }
 
-    /// `config.js` — nilai runtime yang dibaca plugin.
+    /// Nilai runtime yang dibaca plugin.
     pub fn config(&self) -> &oktz_core::config::Runtime {
         &self.config
     }
@@ -1524,7 +1455,7 @@ impl Ctx {
         }
     }
 
-    /// `sock` JS: cek nomor, foto profil, operasi grup.
+    /// Operasi WhatsApp: cek nomor, foto profil, operasi grup.
     pub fn sock(&self) -> &dyn crate::sock::Sock {
         self.sock.as_ref()
     }
@@ -1534,7 +1465,7 @@ impl Ctx {
         self.jadibot.as_ref()
     }
 
-    /// Padanan `fs` Node, berakar ke folder aset.
+    /// Akses sistem berkas, berakar ke folder aset.
     pub fn berkas(&self) -> &dyn crate::berkas::Berkas {
         self.berkas.as_ref()
     }
@@ -1564,8 +1495,7 @@ impl Ctx {
 }
 
 impl Ctx {
-    /// Target mention pertama, atau sender — polanya yang dipakai plugin `cek*`
-    /// (`m.mentionedJid?.[0] || m.sender`).
+    /// Target mention pertama, atau sender.
     pub fn mention_or_sender(&self) -> &str {
         self.mentioned
             .first()
@@ -1573,7 +1503,7 @@ impl Ctx {
             .unwrap_or(&self.sender)
     }
 
-    /// `m.quoted` — pesan yang di-reply, `None` kalau tidak reply.
+    /// Pesan yang di-reply, atau `None` kalau tidak reply.
     pub fn quoted(&self) -> Option<&QuotedMessage> {
         self.quoted.as_ref()
     }
@@ -1602,8 +1532,8 @@ impl Ctx {
         None
     }
 
-    /// `global.sessions.get(key)` — clone, bukan referensi, supaya plugin
-    /// tidak bisa memegang borrow `Ctx` lintas `Mutex`.
+    /// Ambil nilai sesi (clone, bukan referensi, supaya plugin tidak memegang
+    /// borrow `Ctx` lintas `Mutex`).
     pub fn session_get(&self, key: &str) -> Option<Value> {
         self.sessions
             .lock()
@@ -1612,7 +1542,7 @@ impl Ctx {
             .cloned()
     }
 
-    /// `global.sessions.set(key, value)`.
+    /// Set nilai sesi.
     pub fn session_set(&self, key: &str, value: Value) {
         let mut g = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
         if !g.contains_key(key) {
@@ -1691,43 +1621,40 @@ impl Ctx {
             .map_or(&[], Vec::as_slice)
     }
 
-    /// `db.setting(key)` (`database.js:753`) — nilai mentah, `None` kalau
-    /// key tidak ada. Plugin yang butuh bentuk mentah pakai ini; yang butuh
-    /// bentuk bertipe pakai turunan di bawah.
+    /// Nilai setting mentah, `None` kalau key tidak ada. Plugin yang butuh
+    /// bentuk mentah pakai ini; yang butuh bentuk bertipe pakai turunan di
+    /// bawah.
     pub fn setting(&self, key: &str) -> Option<&Value> {
         self.settings.get(key)
     }
 
-    /// `db.setting(key)` sebagai bool, dengan `default` kalau key tidak ada
-    /// atau nilainya bukan bool.
+    /// Nilai setting sebagai bool, dengan `default` kalau key tidak ada atau
+    /// nilainya bukan bool.
     ///
-    /// `default` wajib diberikan, bukan hardcode `false`: `db.setting("energi")`
-    /// yang belum pernah di-set berarti "belum decided", dan memutuskan itu
-    /// hak caller — `energi_enabled_setting` di pipeline memakai default
-    /// yang BERBEDA (`EnergiSettings::enabled`) dari plugin mana pun.
+    /// `default` wajib diberikan, bukan hardcode `false`: key yang belum
+    /// pernah di-set berarti "belum diputuskan", dan default boleh berbeda
+    /// per pemanggil.
     pub fn setting_bool(&self, key: &str, default: bool) -> bool {
         self.setting(key)
             .and_then(Value::as_bool)
             .unwrap_or(default)
     }
 
-    /// `db.setting(key)` sebagai integer. `None` kalau bukan angka.
+    /// Nilai setting sebagai integer. `None` kalau bukan angka.
     pub fn setting_i64(&self, key: &str) -> Option<i64> {
         self.setting(key).and_then(Value::as_i64)
     }
 
-    /// `db.setting(key) || []` (`database.js`, plugin `store/*.js`).
-    /// Slice kosong kalau key tidak ada atau bukan array.
+    /// Nilai setting sebagai array. Slice kosong kalau key tidak ada atau
+    /// bukan array.
     pub fn setting_list(&self, key: &str) -> &[Value] {
         self.setting(key)
             .and_then(Value::as_array)
             .map_or(&[], Vec::as_slice)
     }
 
-    /// `db.setting(key) || {}` (`capfree.js`, `whatrolethis.js`).
-    /// Mengembalikan entry `(key, value)` dengan urutan key apa adanya —
-    /// persis urutan iterasi `Object.entries` di JS, yang dipakai plugin
-    /// untuk menyusun daftar fitur.
+    /// Entry `(key, value)` dari objek setting, dengan urutan key apa adanya
+    /// seperti di JSON.
     pub fn setting_entries(&self, key: &str) -> impl Iterator<Item = (&str, &Value)> {
         self.setting(key)
             .and_then(Value::as_object)
@@ -1736,7 +1663,7 @@ impl Ctx {
             .flatten()
     }
 
-    /// `db.setting("capprem")?.[name]` — `middleware.js:65-69`.
+    /// Nilai bool pada field `name` di objek setting `key`.
     pub fn setting_bool_at(&self, key: &str, name: &str) -> Option<bool> {
         self.setting(key)?.get(name)?.as_bool()
     }
@@ -1790,9 +1717,8 @@ pub fn count() -> usize {
 
 fn find_index(command: &str) -> Option<usize> {
     let semua = all_plugins();
-    // `plugins.js:539-544`: nama di `commands` dicek dulu, alias hanya dipakai
-    // kalau nama tidak ada. Alias tidak boleh menimpa plugin yang namanya
-    // persis sama (mis. alias `backupdb` di `savedb` vs nama `backupdb`).
+    // Nama di `name` dicek dulu, lalu `commands`, lalu `alias`. Alias tidak
+    // boleh menimpa plugin yang namanya persis sama.
     semua
         .iter()
         .position(|e| e.meta.name == command)
@@ -1819,12 +1745,10 @@ pub fn find_arc(command: &str) -> Option<Arc<PluginEntry>> {
 }
 
 // ---------------------------------------------------------------------------
-// Entry point kedua: `answerHandler(m, sock)` (`src/handler.js:435-473`).
+// Entry point kedua: answer handler untuk jawaban non-command (game).
 //
-// Plugin game memakai jalur ini: jawaban main bukan command, jadi router
-// biasa tidak akan pernah memanggilnya. Rantai berhenti di handler pertama
-// yang mengembalikan `Some`, jadi `None` berarti "tidak menangani" — padanan
-// `return false` di JS.
+// Rantai berhenti di handler pertama yang mengembalikan `Some`; `None`
+// berarti tidak menangani.
 // ---------------------------------------------------------------------------
 
 /// Handler answer menerima `&Ctx`: rantai menelusuri puluhan handler dan
@@ -1840,7 +1764,7 @@ pub static ANSWER_HANDLERS: [AnswerInit];
 
 static ANSWER_CACHE: OnceLock<Vec<&'static [AnswerHandlerFn]>> = OnceLock::new();
 
-/// Semua answer handler, urut tautan seperti urutan pemanggilan di JS.
+/// Semua answer handler dalam urutan tautan.
 pub fn all_answer_handlers() -> &'static [&'static [AnswerHandlerFn]] {
     ANSWER_CACHE.get_or_init(|| ANSWER_HANDLERS.iter().map(|f| f()).collect())
 }
@@ -1924,24 +1848,20 @@ pub enum HttpBody {
         mimetype: Option<String>,
     },
     Form(String),
-    /// `form-data` multipart — `form.append("file", buf, { filename })` +
-    /// `form.append("type", 13)`. Bentuk ini muncul di 10 scraper
-    /// (`src/scraper/hd.js`, `imglarger`, `imgdrop`, `seaart`, `videy`, …)
-    /// yang mengunggah buffer/gambar ke API pihak ketiga.
+    /// Body multipart/form-data: daftar part dengan nama field serta opsional
+    /// nama berkas dan mimetype.
     Multipart(Vec<MultipartPart>),
 }
 
 /// Satu bagian `multipart/form-data`.
 ///
-/// Field `file_name` adalah alasan variant ini ada: `post_multipart` lama
-/// menamai part dengan NAMA FIELD (`form.append("file", buf)` jadi part
-/// bernama `file`), sedangkan `form-data` JS mengirim `filename=` dari opsi
-/// ketiga. Server yang memeriksa nama berkas menolak bentuk lama.
+/// `file_name` membedakan part berkas dari field teks. Server yang memeriksa
+/// nama berkas membaca `filename=` dari field ini.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MultipartPart {
-    /// Nama field (`form.append("file", …)` → `"file"`).
+    /// Nama field.
     pub name: String,
-    /// `{ filename }` untuk part berkas; `None` = field biasa.
+    /// Nama berkas untuk part berkas; `None` = field biasa.
     pub file_name: Option<String>,
     /// `content-type` part; `None` = biarkan implementasi memilih.
     pub mimetype: Option<String>,
@@ -1949,7 +1869,7 @@ pub struct MultipartPart {
 }
 
 impl MultipartPart {
-    /// `form.append(nama, nilai)` — field teks.
+    /// Field teks.
     pub fn field(name: impl Into<String>, value: impl Into<String>) -> Self {
         let value: String = value.into();
         Self {
@@ -1963,7 +1883,7 @@ impl MultipartPart {
         }
     }
 
-    /// `form.append(nama, buf, { filename })` — part berkas.
+    /// Part berkas dengan nama berkas.
     pub fn file(
         name: impl Into<String>,
         file_name: impl Into<String>,
@@ -2035,7 +1955,7 @@ pub enum HttpMethod {
 }
 
 impl HttpMethod {
-    /// Nama wire, huruf besar seperti `axios` mengirimnya.
+    /// Nama wire huruf besar.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Get => "GET",
@@ -2048,22 +1968,19 @@ impl HttpMethod {
     }
 }
 
-/// Permintaan HTTP dengan kendali penuh — padanan objek config `axios({...})`.
+/// Permintaan HTTP lengkap: method, URL, header bebas, body, dan timeout.
 ///
-/// Empat method lama (`get`/`post_json`/`post_form`/`post_multipart`) cuma
-/// menjangkau bentuk yang dipakai plugin class B lama. Scraper di
-/// `src/scraper/` memakai `axios` dengan `headers: {...}` bebas
-/// (`X-CSRF-TOKEN`, `Cookie`, `Referer`, `X-Forwarded-For`), metode `PUT`, dan
-/// body mentah; semuanya lewat satu pintu ini.
+/// Empat method lama (`get`/`post_json`/`post_form`/`post_multipart`) hanya
+/// menjangkau bentuk dasar. Header kustom, metode `PUT`/`DELETE`/`PATCH`/
+/// `HEAD`, dan body mentah semuanya lewat satu pintu ini.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HttpCall {
     pub method: HttpMethod,
     pub url: String,
     pub headers: Vec<(String, String)>,
     pub body: Option<HttpBody>,
-    /// Padanan `validateStatus: () => true` di axios: status 4xx/5xx **tidak**
-    /// jadi error, isi bodinya tetap dibaca scraper. Bawaannya `false` — axios
-    /// melempar untuk 4xx/5xx, dan itu perilaku yang harus disalin.
+    /// Status 4xx/5xx tidak dijadikan error dan isi bodinya tetap dibaca.
+    /// Bawaannya `false` — status >= 400 menjadi error.
     pub terima_semua_status: bool,
     /// Timeout per request dalam ms. `None` = timeout global `UreqHttp`.
     pub timeout_ms: Option<u64>,
@@ -2081,7 +1998,7 @@ impl HttpCall {
         }
     }
 
-    /// `validateStatus: () => true` — lihat catatan di `terima_semua_status`.
+    /// Terima semua status — lihat catatan di `terima_semua_status`.
     pub fn terima_semua_status(mut self) -> Self {
         self.terima_semua_status = true;
         self
@@ -2104,9 +2021,8 @@ impl HttpCall {
         Self::new(HttpMethod::Put, url)
     }
 
-    /// Tambah header. Nama yang sama dua kali: yang lama dibuang — pemanggil
-    /// terakhir menang, sama seperti objek `headers` JS yang tidak bisa punya
-    /// kunci kembar.
+    /// Tambah header. Nama yang sama dua kali (tidak peka huruf besar-kecil):
+    /// yang lama dibuang, pemanggil terakhir menang.
     pub fn header(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
         let name = name.into();
         self.headers.retain(|(k, _)| !k.eq_ignore_ascii_case(&name));
@@ -2114,9 +2030,9 @@ impl HttpCall {
         self
     }
 
-    /// Body JSON (`data: {...}` di axios). Content-type sengaja TIDAK dipasang
-    /// di sini: implementasi klien yang memutuskan (lihat `UreqHttp::call`),
-    /// dan pemanggil yang menulis header eksplisit tetap menang.
+    /// Body JSON. Content-type sengaja tidak dipasang di sini: implementasi
+    /// klien yang memutuskan (lihat `UreqHttp::call`), dan header eksplisit
+    /// pemanggil tetap menang.
     pub fn json(mut self, value: &Value) -> Self {
         let data = serde_json::to_vec(value).unwrap_or_default();
         self.body = Some(HttpBody::Bytes {
@@ -2142,7 +2058,7 @@ impl HttpCall {
         self
     }
 
-    /// Body multipart — `form-data` JS (`form.append(...)`).
+    /// Body multipart.
     pub fn multipart(mut self, parts: Vec<MultipartPart>) -> Self {
         self.body = Some(HttpBody::Multipart(parts));
         self
@@ -2234,8 +2150,7 @@ impl HttpGet for NoHttp {
     }
 }
 
-/// Jenis media pada pesan pemicu — nilai `m.type` di JS
-/// (`serialize.js:getContentType`). Selalu media: tipe non-media tidak masuk
+/// Jenis media pada pesan pemicu. Selalu media: tipe non-media tidak masuk
 /// sini sama sekali, dan `None` di [`Ctx::media`] yang mewakilinya.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IncomingKind {
@@ -2247,7 +2162,7 @@ pub enum IncomingKind {
 }
 
 impl IncomingKind {
-    /// `m.type` — `"imageMessage"` dst, apa adanya seperti JS.
+    /// Nama field wire: `"imageMessage"` dst.
     pub fn wire(self) -> &'static str {
         match self {
             Self::Image => "imageMessage",
@@ -2259,18 +2174,16 @@ impl IncomingKind {
     }
 }
 
-/// Media yang menempel pada pesan pemicu — padanan `m.isMedia`, `m.isImage`,
-/// `m.mimetype`, `m.fileName`, `m.body` untuk pesan media.
+/// Media yang menempel pada pesan pemicu.
 ///
-/// Yang TIDAK ada di sini: byte-nya (itu tugas [`MediaFetch`]) dan jalur
-/// `m.type.replace("Message", "")` (pemanggil memakai [`IncomingKind`]).
+/// Yang tidak ada di sini: byte-nya (tugas [`MediaFetch`]) dan tipe tanpa
+/// akhiran `Message` (pemanggil memakai [`IncomingKind`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IncomingMedia {
     pub kind: IncomingKind,
-    /// `m.mimetype` — `None` kalau pesan tidak menyebutkannya (sticker JS
-    /// sering `image/webp` tanpa field, dan `socket.js:791` yang mengisinya).
+    /// Mimetype; `None` kalau pesan tidak menyebutkannya.
     pub mimetype: Option<String>,
-    /// `m.fileName` — hanya dokumen yang punya.
+    /// Nama berkas; hanya dokumen yang punya.
     pub file_name: Option<String>,
     /// `getMessageBody(m)` untuk pesan media: caption, `""` kalau tidak ada.
     pub caption: String,
@@ -2306,13 +2219,12 @@ pub fn pilih_album_media(
     (in_window, skipped)
 }
 
-/// Asal media yang diunduh — `m.download()` atau `m.quoted.download()`
-/// (`serialize.js:1669` dan `:543`).
+/// Asal media yang diunduh.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MediaOrigin {
-    /// Pesan yang memicu command (`m.download()`).
+    /// Pesan yang memicu command.
     Trigger,
-    /// Pesan yang di-reply (`m.quoted.download()`).
+    /// Pesan yang di-reply.
     Quoted,
     /// Pesan yang diindeks pipeline (`album `.s`).
     Indexed(String),
@@ -2336,11 +2248,10 @@ pub struct MediaError {
     pub message: String,
 }
 
-/// Unduh isi media pesan — kapabilitas `m.download()`.
+/// Unduh isi media pesan.
 ///
-/// JS mengembalikan `null` kalau pesannya bukan media; di sini pemanggil
-/// memeriksa [`Ctx::media`] lebih dulu (itu `m.isMedia`), dan `Err` muncul
-/// kalau memang tidak ada media atau CDN menolak.
+/// Pemanggil memeriksa [`Ctx::media`] lebih dulu; `Err` muncul kalau memang
+/// tidak ada media atau CDN menolak.
 pub trait MediaFetch: Send + Sync + std::fmt::Debug {
     fn download(&self, origin: MediaOrigin) -> Result<Vec<u8>, MediaError>;
 
@@ -2527,8 +2438,7 @@ mod tests {
         assert_eq!(muts.len(), 3);
     }
 
-    // `Reply::Mutate { reply: None }` = plugin menyimpan tanpa membalas
-    // (padanan `await m.react('✅')` di JS yang tidak punya teks).
+    // `Reply::Mutate { reply: None }` = plugin menyimpan tanpa membalas.
     #[test]
     fn storing_without_replying_is_still_a_reply_that_says_nothing() {
         let r = Reply::None.with_mutation(set_user("a@s.whatsapp.net", 1));
@@ -2586,8 +2496,7 @@ mod tests {
 
     #[test]
     fn missing_settings_yield_defaults_never_a_panic() {
-        // `Ctx::default()` = settings belum pernah ada di store — persis
-        // `db.setting("storeLists")` mengembalikan `undefined`.
+        // `Ctx::default()` = settings belum pernah ada di store.
         let ctx = Ctx::default();
         assert_eq!(ctx.setting("energi"), None);
         assert!(ctx.setting_bool("energi", true));
@@ -2596,8 +2505,8 @@ mod tests {
         assert_eq!(ctx.setting_entries("capprem").count(), 0);
         assert_eq!(ctx.setting_bool_at("capprem", "ping"), None);
 
-        // Tipe salah juga tidak boleh panic — plugin JS Mana pun yang
-        // menulis string ke key ini akan melihat `undefined`, bukan crash.
+        // Tipe salah juga tidak boleh panic — nilai yang tidak sesuai tipe
+        // menghasilkan default atau kosong.
         let ctx = Ctx {
             settings: serde_json::json!({"energi": "ya", "storeLists": 5}),
             ..Default::default()
@@ -3070,7 +2979,7 @@ mod tests {
         };
         assert_eq!(display_name, "Ini adalah owner kami");
         assert_eq!(contacts.len(), 2);
-        // VCard tidak diturunkan di sini — plugin yang merakit bentuk JS-nya.
+        // VCard tidak diturunkan di sini — plugin yang merakitnya.
         assert!(contacts.iter().all(|v| v.starts_with("BEGIN:VCARD")));
     }
 
@@ -3102,12 +3011,12 @@ mod tests {
     }
 }
 
-/// Satu tombol native-flow — `interactiveButtons[]` JS apa adanya.
+/// Satu tombol native-flow.
 ///
 /// `name` adalah nama aksi WA (`cta_copy`, `quick_reply`, `single_select`,
 /// `cta_url`, ...) dan `params` objek yang jadi `buttonParamsJson`. Bentuk
-/// params sudah ditentukan WA, jadi plugin yang mengirimkannya mentah —
-/// pipeline hanya memetakan `name`, bukan menafsir isi params.
+/// params sudah ditentukan WA, jadi plugin mengirimkannya mentah — pipeline
+/// hanya memetakan `name`, bukan menafsir isi params.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InteractiveButton {
     pub name: String,
@@ -3122,7 +3031,7 @@ impl InteractiveButton {
         }
     }
 
-    /// `{ name: "cta_copy", buttonParamsJson: JSON.stringify({display_text, id, copy_code}) }`.
+    /// `cta_copy` — `{display_text, id, copy_code}`.
     pub fn copy(
         display_text: impl Into<String>,
         id: impl Into<String>,
@@ -3138,11 +3047,10 @@ impl InteractiveButton {
         )
     }
 
-    /// `{ name: "quick_reply", buttonParamsJson: JSON.stringify({display_text, id}) }`.
+    /// `quick_reply` — `{display_text, id}`.
     ///
-    /// `id` adalah PERINTAH yang dijalankan saat tombol ditekan — jadi di sini
-    /// harus sudah berisi prefix, misalnya `.menucat tools`
-    /// (`plugins/main/menu.js:620-624`).
+    /// `id` adalah perintah yang dijalankan saat tombol ditekan — harus sudah
+    /// berisi prefix, misalnya `.menucat tools`.
     pub fn quick_reply(display_text: impl Into<String>, id: impl Into<String>) -> Self {
         Self::new(
             "quick_reply",
@@ -3150,7 +3058,7 @@ impl InteractiveButton {
         )
     }
 
-    /// `{ name: "cta_url", buttonParamsJson: JSON.stringify({display_text, url}) }`.
+    /// `cta_url` — `{display_text, url}`.
     pub fn url(display_text: impl Into<String>, url: impl Into<String>) -> Self {
         Self::new(
             "cta_url",
@@ -3158,8 +3066,7 @@ impl InteractiveButton {
         )
     }
 
-    /// `cta_url` dengan `merchant_url` — bentuk yang dipakai tombol "Owner"
-    /// (`plugins/main/menu.js:510-516`).
+    /// `cta_url` dengan `merchant_url`.
     pub fn url_merchant(
         display_text: impl Into<String>,
         url: impl Into<String>,
@@ -3175,7 +3082,7 @@ impl InteractiveButton {
         )
     }
 
-    /// `{ name: "single_select", buttonParamsJson: JSON.stringify(list) }`.
+    /// `single_select` — params JSON dari daftar.
     pub fn select(list: &CardList) -> Self {
         Self::new(
             "single_select",
@@ -3183,9 +3090,8 @@ impl InteractiveButton {
         )
     }
 
-    /// Tombol dengan nama aksi dan params kosong — dipakai `inapp_signup`
-    /// (`serialize.js:1189-1194`) dan slot kosong pada varian menu 5/6
-    /// (`plugins/main/menu.js:924-927`).
+    /// Tombol dengan nama aksi dan params string kosong — dipakai
+    /// `inapp_signup` dan slot kosong menu.
     pub fn empty(name: impl Into<String>) -> Self {
         Self::new(name, Value::String(String::new()))
     }
@@ -3257,10 +3163,10 @@ impl CardSection {
     }
 }
 
-/// Isi `buttonParamsJson` untuk `single_select` — `builder.js:607-633`.
+/// Isi `buttonParamsJson` untuk `single_select`.
 ///
-/// `icon` adalah penanda gaya tombol yang WhatsApp baca: `"DEFAULT"` atau
-/// `"REVIEW"` (`plugins/main/menu.js:413, 442, 627, 715`).
+/// `icon` adalah penanda gaya tombol yang dibaca WhatsApp: `"DEFAULT"` atau
+/// `"REVIEW"`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct CardList {
     pub title: String,
@@ -3286,10 +3192,9 @@ impl CardList {
 
 /// Media header kartu interaktif.
 ///
-/// `header` pada `interactiveMessage` bisa berisi gambar, video, atau lokasi
-/// (`plugins/main/menu.js:473-478` gambar, `:722-727` video, `:1013-1022`
-/// lokasi). Gambar dan video harus ter-upload ke CDN dulu seperti media biasa;
-/// lokasi tidak perlu.
+/// `header` pada `interactiveMessage` bisa berisi gambar, video, atau lokasi.
+/// Gambar dan video harus ter-upload ke CDN dulu seperti media biasa; lokasi
+/// tidak perlu.
 #[derive(Debug, Clone, PartialEq)]
 pub enum CardMedia {
     Image { source: MediaSource },
@@ -3346,8 +3251,7 @@ impl CardHeader {
         self
     }
 
-    /// Header video dengan `gifPlayback: true` — varian menu JS
-    /// (`allmenu.js:319`, `menu.js:695,857`, `menucat.js:317,505`).
+    /// Header video dengan `gifPlayback: true`.
     pub fn video_gif(mut self, source: MediaSource) -> Self {
         self.media = Some(CardMedia::Video { source });
         self.gif_playback = true;
@@ -3370,22 +3274,21 @@ pub struct NewsletterInfo {
 
 /// Pesan yang dirujuk kartu lewat `contextInfo.quotedMessage`.
 ///
-/// Di JS ini `quoted` pada `generateWAMessageFromContent` — dan karena
-/// `normalizeMessageContent` membuka wrapper `viewOnceMessage`, hasilnya
-/// mendarat di `interactiveMessage.contextInfo.quotedMessage`, bukan di
-/// `contextInfo` pesan luar (`onigis/lib/Utils/messages.js:558-610`).
+/// Karena `interactiveMessage` dibungkus `viewOnceMessage`, kutipan mendarat
+/// di `interactiveMessage.contextInfo.quotedMessage`, bukan di `contextInfo`
+/// pesan luar.
 #[derive(Debug, Clone, PartialEq)]
 pub enum CardQuote {
-    /// `contactMessage` — kartu "Yth. ..." (`plugins/main/menu.js:314-316`).
+    /// `contactMessage` — kartu kontak.
     Contact { display_name: String, vcard: String },
-    /// `locationMessage` — kartu cuaca (`plugins/main/menu.js:652-662`).
+    /// `locationMessage` — kartu lokasi.
     Location {
         latitude: f64,
         longitude: f64,
         name: String,
         thumbnail: Option<Vec<u8>>,
     },
-    /// `videoMessage` — video palsu tanpa upload (`plugins/main/menu.js:678-692`).
+    /// `videoMessage` — video tanpa upload.
     Video {
         caption: String,
         seconds: u32,
@@ -3393,10 +3296,9 @@ pub enum CardQuote {
         thumbnail: Option<Vec<u8>>,
         file_length: u64,
     },
-    /// `stickerMessage` — stiker palsu; gambarnya tetap perlu di-upload
-    /// (`plugins/main/menu.js:1151-1163`).
+    /// `stickerMessage` — stiker; gambarnya tetap perlu di-upload.
     Sticker { source: MediaSource },
-    /// `conversation` — teks biasa (`plugins/main/menucat.js:262-264`).
+    /// `conversation` — teks biasa.
     Text(String),
 }
 
@@ -3417,10 +3319,8 @@ pub struct CardContext {
     pub quote: Option<Box<CardQuote>>,
     /// `true` = kutip pesan yang memicu perintah ini, bukan pesan palsu.
     ///
-    /// Di JS ini `quoted: m` pada `generateWAMessageFromContent`
-    /// (`plugins/main/menu.js:1074` varian 6, `plugins/main/sc.js:63`).
     /// Berbeda dengan `quote` yang eksplisit: kalau ini aktif, pipeline yang
-    /// mengisi `quotedMessage` dari pemicunya.
+    /// mengisi `quotedMessage` dari pemicu.
     pub quote_trigger: bool,
     /// `true` = kutip `orderMessage` akun resmi WhatsApp.
     pub quote_order: bool,
@@ -3456,7 +3356,7 @@ impl CardContext {
         self
     }
 
-    /// Kutip pesan yang memicu perintah — `quoted: m` di JS.
+    /// Kutip pesan yang memicu perintah.
     pub fn quote_trigger(mut self) -> Self {
         self.quote_trigger = true;
         self

@@ -5,7 +5,7 @@
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
-use crate::common::js_truthy;
+use crate::ai::bernilai;
 use crate::tools::phisingataubukan::encode_uri_component;
 
 /// `NEXRAY_BASES[0]` + `nexrayPaths.wormgpt`.
@@ -49,7 +49,7 @@ pub fn wormgpt(ctx: Ctx) -> Reply {
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     };
 
-    if !js_truthy(body.get("status")) || !js_truthy(body.get("result")) {
+    if !bernilai(body.get("status")) || !bernilai(body.get("result")) {
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     }
 
@@ -149,7 +149,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("wormgpt").unwrap();
         assert_eq!(p.meta.name, "wormgpt");
         assert_eq!(p.meta.alias, ["worm"]);
@@ -210,7 +210,7 @@ mod tests {
     }
 
     #[test]
-    fn a_non_string_result_is_stringified_like_js() {
+    fn a_non_string_result_is_stringified_like() {
         let http = Stub::ok(r#"{"status":true,"result":42}"#);
         assert_eq!(body(&run(http.clone(), "x")), "42");
     }

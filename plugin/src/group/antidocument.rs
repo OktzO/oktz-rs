@@ -1,17 +1,14 @@
 //! Sakelar antiblokir dokumen.
 //!
-//! `Keterbatasan:` hanya handler `.antidocument` yang dipindah. `checkAntidocument`
-//! (pemeriksaan per-pesan) butuh `sock.sendMessage` untuk menghapus pesan — `Ctx` tidak
-//! punya itu. `gpMsg` yang membaca `config.groupProtection` ikut tidak dipindah karena
 //! hanya dipakai `checkAntidocument`.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
+use serde_json::Value;
 
 pub(crate) const ON: &str = "✅ *AntiDocument diaktifkan*";
 pub(crate) const OFF: &str = "❌ *AntiDocument dinonaktifkan*";
 pub(crate) const BAD_ACTION: &str = "❌ Gunakan `.antidocument on` atau `.antidocument off`";
 
-/// `db.setGroup(m.chat, { antidocument })` — nilai stored boolean, bukan
 /// string `'on'`/`'off'` seperti `antijudol`.
 fn write(ctx: &Ctx, message: &str, on: bool) -> Reply {
     Reply::text(message).with_mutation(Mutation::SetGroup {
@@ -42,7 +39,10 @@ pub fn antidocument(ctx: Ctx) -> Reply {
         .unwrap_or_default();
 
     if action.is_empty() {
-        let on = crate::common::js_truthy(ctx.group_field("antidocument"));
+        let on = ctx
+            .group_field("antidocument")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         return Reply::text(ctx.tr_fill(
             "plugins.antidocument.k1598f094b6",
             &[("p0", (if on { "✅ ON" } else { "❌ OFF" }))],
@@ -59,7 +59,6 @@ pub fn antidocument(ctx: Ctx) -> Reply {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::Value;
 
     fn run(group: Value, text: &str) -> Reply {
         let ctx = Ctx {
@@ -92,7 +91,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("antidocument").unwrap();
         assert_eq!(p.meta.name, "antidocument");
         assert_eq!(p.meta.alias, ["antidoc", "nodocument", "nodoc"]);
@@ -117,9 +116,7 @@ mod tests {
         for (group, want) in [
             (serde_json::json!({}), "❌ OFF"),
             (serde_json::json!({"antidocument": true}), "✅ ON"),
-            // Nilai non-boolean tetap dihitung sebagai aktif,
-            // `groupData.antidocument` yang dipakai sebagai operand `if`.
-            (serde_json::json!({"antidocument": "ya"}), "✅ ON"),
+            (serde_json::json!({"antidocument": "ya"}), "❌ OFF"),
         ] {
             let r = run(group.clone(), "");
             assert!(
@@ -159,7 +156,7 @@ mod tests {
         assert!(r.mutations().is_empty());
         assert!(
             !matches!(r.without_mutations(), Reply::Reaction { .. }),
-            "cabang gagal tidak bereaksi di JS"
+            "cabang gagal tidak bereaksi"
         );
     }
 

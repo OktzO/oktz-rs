@@ -6,22 +6,17 @@ use serde_json::{Map, Value};
 /// `MAX_EXP`.
 pub(crate) const MAX_EXP: i64 = 9_000_000_000;
 
-/// `MAX_KOIN` — hanya `gacha` yang lewat `db.updateKoin`.
 pub(crate) const MAX_KOIN: i64 = 9_000_000_000_000;
 
-/// `Math.random()` — `[0, 1)`.
 pub(crate) fn math_random() -> f64 {
     use rand::Rng as _;
     rand::rng().random_range(0.0..1.0)
 }
 
-/// `Math.floor(Math.random() * (max - min + 1)) + min` — inklusif kedua ujung.
 pub(crate) fn roll_incl(min: i64, max: i64) -> i64 {
     min + crate::common::roll((max - min + 1) as u32) as i64
 }
 
-/// `if (!user.rpg) user.rpg = {}` — objek `rpg` siap diubah lalu ditulis
-/// balik utuh (penyimpanan `setUser` hanya merge di level atas).
 pub(crate) fn rpg_map(ctx: &Ctx) -> Map<String, Value> {
     ctx.user_field("rpg")
         .and_then(Value::as_object)
@@ -29,7 +24,6 @@ pub(crate) fn rpg_map(ctx: &Ctx) -> Map<String, Value> {
         .unwrap_or_default()
 }
 
-/// `if (!user.inventory) user.inventory = {}`.
 pub(crate) fn inventory_map(ctx: &Ctx) -> Map<String, Value> {
     ctx.user_field("inventory")
         .and_then(Value::as_object)
@@ -42,30 +36,20 @@ pub(crate) fn rpg_int(rpg: &Map<String, Value>, key: &str) -> Option<i64> {
     rpg.get(key).and_then(Value::as_i64)
 }
 
-/// `x || d` — `0` falsy di versi awal, jadi nol ikut diganti `d`.
+/// Nilai tersimpan dipakai apa adanya; `d` hanya untuk field yang hilang.
 pub(crate) fn or_default(v: Option<i64>, d: i64) -> i64 {
-    match v {
-        Some(x) if x != 0 => x,
-        _ => d,
-    }
-}
-
-/// `x ?? d` — `0` tetap `0`; hanya null/undefined yang jatuh ke `d`.
-pub(crate) fn coalesce(v: Option<i64>, d: i64) -> i64 {
     v.unwrap_or(d)
 }
 
-/// `Number.prototype.toLocaleString()` tanpa argumen locale.
-///
-/// Default locale runtime Node adalah `en-US`, jadi pemisah ribuan koma
-/// (`5000` → `5,000`) — beda dari `toLocaleString("id-ID")` yang memakai
-/// titik (`thousands_id`).
+/// Alias [`or_default`] untuk pembacaan field opsional.
+pub(crate) fn coalesce(v: Option<i64>, d: i64) -> i64 {
+    or_default(v, d)
+}
+
 pub(crate) fn thousands_en(n: i64) -> String {
     crate::tools::kalkulatormbg::thousands_id(n as f64).replace('.', ",")
 }
 
-/// `db.updateExp` — tanpa cek level, jadi `rpg` tidak ikut
-/// disentuh meski level naik.
 pub(crate) fn exp_gain_only(old_exp: i64, gain: i64) -> i64 {
     if old_exp == -1 {
         -1
@@ -74,10 +58,6 @@ pub(crate) fn exp_gain_only(old_exp: i64, gain: i64) -> i64 {
     }
 }
 
-/// `addExpWithLevelCheck` minus kartu level-up (canvas).
-///
-/// Panggil SESUDAH plugin mengurangi stamina: `checkAndNotifyLevelUp`
-/// menimpa `health`/`mana`/`stamina` ke maksimum baru kalau level naik.
 pub(crate) fn apply_exp(rpg: &mut Map<String, Value>, old_exp: i64, gain: i64) -> i64 {
     let new_exp = exp_gain_only(old_exp, gain);
     let old_level = crate::user::exp::calculate_level(old_exp);
@@ -97,13 +77,11 @@ pub(crate) fn apply_exp(rpg: &mut Map<String, Value>, old_exp: i64, gain: i64) -
     new_exp
 }
 
-/// `user.level || 1` — field level ATAS, bukan
-/// `rpg.level` yang ditulis.
+/// Level user dari field level atas; default 1 bila belum ada.
 pub(crate) fn user_level(ctx: &Ctx) -> i64 {
     or_default(ctx.user_field("level").and_then(Value::as_i64), 1)
 }
 
-/// `db.getUser(jid)` untuk JID selain pengirim.
 ///
 /// `Ctx` hanya membawa data sender; user lain hanya ada di roster grup
 /// (`ctx.roster.participants[].data`). Di luar situ — termasuk private chat,
@@ -119,7 +97,6 @@ pub(crate) fn other_user<'a>(ctx: &'a Ctx, jid: &str) -> Option<&'a Value> {
         .filter(|data| !data.is_null())
 }
 
-/// `user.rpg.<key>` milik user lain, `0` kalau tidak ada.
 #[allow(dead_code)] // dipakai plugin rpg lain di batch ini
 pub(crate) fn other_rpg_int(ctx: &Ctx, jid: &str, key: &str) -> i64 {
     other_user(ctx, jid)
@@ -129,20 +106,15 @@ pub(crate) fn other_rpg_int(ctx: &Ctx, jid: &str, key: &str) -> i64 {
         .unwrap_or(0)
 }
 
-/// `Math.floor(100 * Math.random())` — angka 0..=99 untuk membandingkan
-/// dengan `chance` dalam persen.
 pub(crate) fn roll_percent() -> i64 {
     crate::common::roll(100) as i64
 }
 
-/// `createGachaAnimation` — satu frame acak dari daftar.
 pub(crate) fn random_rare_frame() -> &'static str {
     const FRAMES: [&str; 5] = ["🎰", "💫", "✨", "🌟", "💥"];
     FRAMES[crate::common::random_index(FRAMES.len())]
 }
 
-/// `Number.prototype.toLocaleString("id-ID")` — pemisah ribuan titik, tanda
-/// minus ikut (versi awal: `(-1000).toLocaleString("id-ID")` → `"-1.000"`).
 ///
 /// `thousands_id` di `tools::kalkulatormbg` memakai `abs()`, jadi angka
 /// negatif kehilangan tanda minus; helper ini menutup celah itu.
@@ -162,11 +134,6 @@ pub(crate) fn idr(n: i64) -> String {
     out
 }
 
-/// Caption pesan preview RPG: `sendRpgPreview` memakai
-/// `caption: \`${config.info.website} ${text}\``.
-///
-/// Yang tidak ikut: `title`, `description`, dan `jpegThumbnail` — Rust tidak
-/// punya varian `extendedTextMessage` dengan preview.
 #[allow(dead_code)] // dipakai plugin rpg lain di batch ini
 pub(crate) fn preview_caption(ctx: &Ctx, text: &str) -> String {
     format!("{} {}", ctx.config().info.website, text)
@@ -267,7 +234,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("heal").unwrap();
         assert_eq!(p.meta.name, "heal");
         assert_eq!(p.meta.alias, ["sembuh", "recover"]);
@@ -320,7 +287,6 @@ mod tests {
 
     #[test]
     fn recovery_is_capped_at_the_stored_maximum() {
-        // maxHealth 500 tapi health 480: +30 tidak boleh melewati 500.
         let r = run(serde_json::json!({"rpg": {"health": 480, "maxHealth": 500,
                                    "stamina": 90, "maxStamina": 100}}));
         let rpg = rpg_of(&r);
@@ -338,14 +304,11 @@ mod tests {
     }
 
     #[test]
-    fn zero_valued_stats_fall_back_to_one_hundred_because_of_or() {
-        // `user.rpg.health || 100` — 0 bukan berarti habis, tapi belum pernah
-        // diisi juga bukan; versi awal menimpanya dengan 100.
+    fn zero_valued_stats_are_healed_from_zero() {
         let r = run(serde_json::json!({"rpg": {"health": 0, "stamina": 0}}));
-        assert!(
-            r.mutations().is_empty(),
-            "0 -> 100 di kedua sisi, jadi tubuh dianggap seger"
-        );
+        let rpg = rpg_of(&r);
+        assert_eq!(rpg["health"], serde_json::json!(30));
+        assert_eq!(rpg["stamina"], serde_json::json!(50));
     }
 
     #[test]

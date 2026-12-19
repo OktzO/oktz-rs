@@ -1,18 +1,10 @@
-//! Buat clan baru, potong koin, simpan ke store global.
-//!
-//! `Keterbatasan:` versi awal menyimpan seluruh clan di `db.db.data.clans`, satu map global
-//! yang bukan milik user maupun grup. `Ctx` hanya membuka tiga wearer state (user, group,
-//! settings), jadi map itu dipindah ke key global `clans` di `settings` — satu-satunya map
-//! global yang bisa dibaca plugin. Bentuk isinya sama dengan versi awal; hanya lokasinya
-//! yang berbeda.
-
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::{Map, Value};
 
 use crate::common::jid_number;
 use crate::tools::kalkulatormbg::thousands_id;
 
-/// Key global tempat peta `clans` disimpan — lihat catatan `Keterbatasan:` di atas.
+/// Key global tempat peta `clans` disimpan.
 pub(crate) const CLANS_KEY: &str = "clans";
 
 /// Batas member per clan. tidak punya konstanta ini (ia
@@ -23,7 +15,6 @@ pub(crate) const CLAN_CREATE_COST: f64 = 50_000.0;
 
 pub(crate) const MAX_CLAN_NAME: usize = 20;
 
-/// `updateKoin` versi awal: `Math.min(MAX_KOIN, koin + amount)`
 /// `MAX_KOIN = 9000000000000`. Bulat di semua sisi, jadi
 /// clamp tidak pernah menghasilkan pecahan.
 pub(crate) const MAX_KOIN: i64 = 9_000_000_000_000;
@@ -32,7 +23,6 @@ pub(crate) const CLAN_EMBLEMS: [&str; 10] =
     ["🐉", "🦅", "🐺", "🦁", "🔥", "⚡", "🌙", "☀️", "💎", "🗡️"];
 
 /// Peta clan global, atau map kosong kalau key belum pernah ditulis —
-/// dengan `if (!db.db.data.clans) db.db.data.clans = {}` di tiap plugin.
 pub(crate) fn clans(ctx: &Ctx) -> Map<String, Value> {
     ctx.setting(CLANS_KEY)
         .and_then(Value::as_object)
@@ -47,8 +37,6 @@ pub(crate) fn save_clans(clans: Map<String, Value>) -> Mutation {
     }
 }
 
-/// `clans[id] || values.find(c => c.name.toLowerCase() === id.toLowerCase())
-/// || values.find(c => c.id.toLowerCase() === id.toLowerCase())`.
 ///
 /// Tiga langkah itu dipakai identik oleh `claninfo`, `clanjoin` dan `clanwar`,
 /// jadi urutannya tidak boleh diubah per plugin.
@@ -57,8 +45,6 @@ pub(crate) fn find_clan<'a>(clans: &'a Map<String, Value>, key: &str) -> Option<
 }
 
 /// Versi [`find_clan`] yang juga mengembalikan kunci peta. `clanjoin`
-/// `clanleave` butuh kunci itu: versi awal menulis `db.setUser(sender, { clanId })`
-/// dengan nilai yang sama persis dengan indeks `db.db.data.clans` yang dipakai
 /// untuk lookup, bukan dengan `clan.id`.
 pub(crate) fn find_clan_entry<'a>(
     clans: &'a Map<String, Value>,
@@ -78,7 +64,7 @@ pub(crate) fn find_clan_entry<'a>(
         })
 }
 
-/// `clan.x || default` untuk string — `""` dan `null` sama-sama falsy di versi awal.
+/// Field string clan; string kosong atau field hilang memakai `default`.
 pub(crate) fn field_str(clan: &Value, key: &str) -> String {
     match clan.get(key).and_then(Value::as_str) {
         Some(s) if !s.is_empty() => s.to_string(),
@@ -91,13 +77,9 @@ pub(crate) fn field_str_or(clan: &Value, key: &str, default: &str) -> String {
     if v.is_empty() { default.to_string() } else { v }
 }
 
-/// `Number(clan.x || 0)` — nilai non-angka jadi 0, sama seperti `|| 0`.
+/// Field numerik clan; nilai yang hilang atau bukan angka dibaca 0.
 pub(crate) fn field_num(clan: &Value, key: &str) -> f64 {
-    let raw = clan.get(key);
-    if !crate::common::js_truthy(raw) {
-        return 0.0;
-    }
-    raw.and_then(Value::as_f64).unwrap_or(0.0)
+    clan.get(key).and_then(Value::as_f64).unwrap_or(0.0)
 }
 
 pub(crate) fn field_i64(clan: &Value, key: &str) -> i64 {
@@ -105,7 +87,7 @@ pub(crate) fn field_i64(clan: &Value, key: &str) -> i64 {
 }
 
 /// `clan.members` sebagai daftar JID. Field yang bukan array diperlakukan
-/// sebagai array kosong, bukan `undefined` — pemanggil selalu meng-`len()`-nya.
+/// sebagai array kosong sehingga pemanggil selalu meng-`len()`-nya.
 pub(crate) fn members(clan: &Value) -> Vec<String> {
     clan.get("members")
         .and_then(Value::as_array)
@@ -121,18 +103,15 @@ pub(crate) fn members_value(list: &[String]) -> Value {
     Value::Array(list.iter().map(|s| Value::String(s.clone())).collect())
 }
 
-/// `clan.emblem || '🏰'`.
 pub(crate) fn emblem(clan: &Value) -> String {
     field_str_or(clan, "emblem", "🏰")
 }
 
-/// `Math.floor(Math.random() * CLAN_EMBLEMS.length)`.
+/// Emblem acak dari daftar.
 pub(crate) fn random_emblem() -> &'static str {
     CLAN_EMBLEMS[crate::common::random_index(CLAN_EMBLEMS.len())]
 }
 
-/// `name.replace(/[^a-zA-Z]/g, '').toUpperCase()` — angka dan spasi ikut hilang,
-/// jadi `Dragon Slayer 1` menjadi `DRAGONSLAYER`.
 pub(crate) fn clean_name(name: &str) -> String {
     name.chars()
         .filter(char::is_ascii_alphabetic)
@@ -144,8 +123,7 @@ fn take(clean: &str, n: usize) -> String {
     clean.chars().take(n).collect()
 }
 
-/// `Math.random().toString(36).slice(2, 5).toUpperCase()` — tiga digit base-36.
-/// versi awal memakai tiga digit pertama pecahan, yang tidak pernah `0` di depan;
+/// Tiga karakter base-36 acak untuk bagian ID clan;
 /// undian penuh 0..36³ di sini menyertakan Awalan `0` untuk 1 dari 36³ hasil.
 /// ID ini hanya dipakai sebagai cadangan saat 104 kandidat lain sudah terpakai.
 fn random_suffix() -> String {
@@ -158,8 +136,6 @@ fn random_suffix() -> String {
     out.to_uppercase()
 }
 
-/// `generateShortId(name, existingClans)`.
-///
 /// Berulang: 3 huruf, lalu 4 huruf, lalu 3 huruf + angka 1..99, lalu 3 huruf
 /// acak. Jumlah kandidat sudah pasti (3 + 1 + 99 + 1), jadi fungsi ini tidak
 /// pernah gagal dan tidak butuh `Option`.
@@ -191,10 +167,6 @@ pub(crate) fn short_id(name: &str, taken: impl Fn(&str) -> bool) -> String {
     format!("{}{}", take(&clean, 2), random_suffix())
 }
 
-/// `updateKoin(jid, amount)`.
-///
-/// Dua guard yang tidak boleh dilewati: `koin === -1` adalah sentinel
-/// "unlimited" yang Freeze, dan hasil dijepit ke `0..=MAX_KOIN`.
 pub(crate) fn add_koin(current: i64, amount: i64) -> i64 {
     if current == -1 {
         return -1;
@@ -259,8 +231,6 @@ pub fn clancreate(ctx: Ctx) -> Reply {
         return Reply::text(help());
     }
 
-    // `clanName.length` di versi awal menghitung UTF-16 code unit. `Keterbatasan:`
-    // nama clan Latin keduanya sama; nama astral (emoji) dihitung 2 di versi awal
     // 1 di Rust, jadi batas 20 EMU di sini longgar 20 char.
     if clan_name.chars().count() > MAX_CLAN_NAME {
         return Reply::text(ctx.tr_fill(
@@ -269,9 +239,6 @@ pub fn clancreate(ctx: Ctx) -> Reply {
         ));
     }
 
-    // `/^[a-zA-Z0-9\s]+$/` — `\s` versi awal adalah whitespace Unicode, hampir
-    // dengan `char::is_whitespace`; selisihnya cuma `\u{FEFF}` yang `\s` versi awal
-    // anggap spasi dan Rust tidak, dan itu tidak muncul di nama clan.
     if !clan_name
         .chars()
         .all(|c| c.is_ascii_alphanumeric() || c.is_whitespace())
@@ -279,7 +246,11 @@ pub fn clancreate(ctx: Ctx) -> Reply {
         return Reply::text(ctx.tr("plugins.clancreate.kc7115397c8").to_string());
     }
 
-    if crate::common::js_truthy(ctx.user_field("clanId")) {
+    if ctx
+        .user_field("clanId")
+        .and_then(Value::as_str)
+        .is_some_and(|s| !s.is_empty())
+    {
         return Reply::text(ctx.tr("plugins.clancreate.kbd2ca7eee5").to_string());
     }
 
@@ -341,7 +312,6 @@ pub fn clancreate(ctx: Ctx) -> Reply {
     })
 }
 
-/// `new Date().toISOString()` — format yang sama dengan yang ditulis versi awal, jadi
 /// `claninfo` bisa membacanya kembali. Timestamp di-shift -7h supaya
 /// `jakarta_parts` (yang selalu +7) mengembalikan dinding jam UTC.
 pub(crate) fn iso_now() -> String {
@@ -403,7 +373,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("clancreate").unwrap();
         assert_eq!(p.meta.name, "clancreate");
         assert_eq!(p.meta.alias, ["createclan", "guildcreate"]);
@@ -476,7 +446,6 @@ mod tests {
         assert_eq!(id, "DRA1");
         assert!(!id.starts_with("DRAG"), "4 huruf sudah dipakai");
 
-        // Semua kandidat dipakai → jatuh ke `clean.slice(0,2)` + 3 huruf acak.
         let mut taken: Vec<String> = vec!["DRA".into(), "DRAG".into()];
         taken.extend((1..=99).map(|i| format!("DRA{i}")));
         let id = short_id("DragonSlayer", |c| taken.iter().any(|t| t == c));
@@ -536,8 +505,6 @@ mod tests {
 
     #[test]
     fn a_member_of_another_clan_is_refused_before_the_coin_check() {
-        // `user.clanId` dicek sebelum koin, jadi guild member tanpa koin tetap
-        // dapat pesan "sudah punya clan".
         let r = run(
             serde_json::json!({"clanId": "XYZ"}),
             "Baru",
@@ -615,7 +582,7 @@ mod tests {
     }
 
     #[test]
-    fn field_readers_mirror_js_falsy_fallbacks() {
+    fn field_readers_apply_defaults() {
         let c = serde_json::json!({"name": "", "wins": 0, "level": null, "exp": 7, "isOpen": true});
         assert_eq!(field_str(&c, "name"), "");
         assert_eq!(field_str_or(&c, "name", "🏰"), "🏰");
@@ -623,7 +590,7 @@ mod tests {
         assert_eq!(field_num(&c, "level"), 0.0);
         assert_eq!(field_i64(&c, "exp"), 7);
         assert_eq!(field_num(&c, "tidak-ada"), 0.0);
-        assert!(crate::common::js_truthy(c.get("isOpen")));
+        assert_eq!(c.get("isOpen").and_then(Value::as_bool), Some(true));
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! Hapus background lewat dua API pixelcut lalu
 //!
-//! `Keterbatasan:` `pixa()` versi awal menormalkan gambar ke JPEG dengan `sharp` sebelum
+//! `Keterbatasan:` `pixa()` plugin ini menormalkan gambar ke JPEG dengan `sharp` sebelum
 //! dikirim (dan menyimpannya ke berkas sementara). `sharp` tidak ada di crate scraper, jadi
 //! byte dari WhatsApp dikirim apa adanya — gambar WA hampir selalu JPEG. Tambahkan
 //! normalisasi kalau suatu saat butuh webp/png/heic.
@@ -54,7 +54,7 @@ pub fn removebg(ctx: Ctx) -> Reply {
     };
 
     let Ok(buffer) = unduh else {
-        // versi awal: unduhan yang MELEMPAR ditangkap `catch` → `te()` tanpa reaksi
+        // plugin ini: unduhan yang MELEMPAR ditangkap `catch` → `te()` tanpa reaksi
         // tambahan; hanya reaksi `🕕` yang sudah terkirim.
         return Reply::sequence(vec![
             jam(),
@@ -66,7 +66,6 @@ pub fn removebg(ctx: Ctx) -> Reply {
         .or_else(|_| oktz_scraper::removebackground::bgninja_remove(ctx.http.as_ref(), &buffer));
 
     match hasil {
-        // versi awal tidak pernah `m.react('✅')` di plugin ini.
         Ok(gambar) => Reply::sequence(vec![
             jam(),
             Reply::image(
@@ -113,7 +112,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_sama_dengan_js() {
+    fn meta_sesuai_yang_diharapkan() {
         let p = oktz_plugin_api::find("removebg").unwrap();
         assert_eq!(p.meta.alias, ["rmbg", "nobg", "hapusbg"]);
         assert_eq!(p.meta.category, "tools");

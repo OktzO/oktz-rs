@@ -16,7 +16,6 @@ pub(crate) fn help(prefix: &str) -> String {
     )
 }
 
-/// `m.quoted.download()` didahulukan, lalu `m.download()` — urutan versi awal.
 fn ambil_buffer(ctx: &Ctx) -> Option<Vec<u8>> {
     if ctx.quoted().is_some_and(|q| q.is_media()) {
         return ctx.download_quoted_media().ok();
@@ -137,7 +136,6 @@ mod tests {
 
     #[test]
     fn gagal_unduh_tanpa_reaksi_jam_karena_react_nya_belakangan() {
-        // Unduh gagal → `m.react('❌')`; `🕕` baru setelahnya.
         let r = toanime(ctx_of(
             HttpRangkaian::offline(),
             Some(IncomingKind::Image),

@@ -1,8 +1,4 @@
-//! Jual SEMUA item yang punya harga jual.
-//!
-//! `Keterbatasan:` `SELL_PRICES` di versi awal hanya 22 kunci dan TIDAK memuat
-//! `potion`/`mpotion`/`stamina`/`kunai`/`shuriken`/`chakra`/`scroll`. Item yang tidak punya
-//! harga jual di sini tidak terjual dan TIDAK dikosongkan — persis seperti di versi awal.
+//! Jual semua item yang punya harga jual.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
@@ -93,9 +89,6 @@ pub fn sellall(ctx: Ctx) -> Reply {
     let total: i64 = items.iter().map(|(_, _, e)| e).sum();
     let koin = crate::common::int_field(&ctx, "koin") + total;
 
-    // Hanya item yang TERJUAL yang dikosongkan; `inventory.potion`
-    // walau ada di — jadi seluruh `inventory` ditulis ulang
-    // dari salinan dengan entri terjual di-nolkan.
     let mut inv = ctx
         .user_field("inventory")
         .cloned()
@@ -145,7 +138,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("sellall").unwrap();
         assert_eq!(p.meta.name, "sellall");
         assert_eq!(p.meta.alias, ["jualsemua", "quicksell"]);
@@ -233,7 +226,7 @@ mod tests {
     }
 
     #[test]
-    fn items_are_rendered_in_the_js_table_order_not_alphabetical() {
+    fn items_are_rendered_in_table_order_not_alphabetical() {
         // Dragon (index terakhir) harus tampil sebelum rock (index pertama)
         // kalau urutannya benar-benar mengikuti object literal.
         let r = run(serde_json::json!({"inventory": {"rock": 1, "trash": 1, "dragon": 1}}));
@@ -297,7 +290,7 @@ mod tests {
     }
 
     #[test]
-    fn the_price_table_matches_the_js_values() {
+    fn price_table_matches_expected_values() {
         assert_eq!(SELL_PRICES.len(), 22);
         assert_eq!(SELL_PRICES[0], ("rock", 20));
         assert_eq!(SELL_PRICES[6], ("trash", 10));

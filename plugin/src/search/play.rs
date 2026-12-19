@@ -24,29 +24,18 @@ pub(crate) fn help(prefix: &str) -> String {
 pub(crate) const GAGAL: &str =
     "Wahhh, fitur putar musiknya lagi ada kendala kak, coba lagi nanti yak, jangan spam";
 
-/// `formatViews`.
-///
-/// `n` datang dari `yt-search` sebagai angka; `!n` menangkap `0`, `NaN`,
-/// `undefined`, semuanya jadi `"0"`.
+/// Format jumlah tayangan: `999`, `1.5K`, `12.3M`.
 pub(crate) fn format_views(n: f64) -> String {
     if !n.is_finite() || n == 0.0 {
         return "0".to_string();
     }
     if n >= 1e6 {
-        return format!("{}M", satu_desimal(n / 1e6));
+        return format!("{:.1}M", n / 1e6);
     }
     if n >= 1e3 {
-        return format!("{}K", satu_desimal(n / 1e3));
+        return format!("{:.1}K", n / 1e3);
     }
-    format!("{n}")
-}
-
-/// `Number.prototype.toFixed(1)` — pembulatan ke atas untuk tepat `.5`.
-fn satu_desimal(n: f64) -> String {
-    let kali_seri = n * 10.0;
-    let bawah = kali_seri.floor();
-    let naik = if kali_seri - bawah >= 0.5 { 1.0 } else { 0.0 };
-    format!("{:.1}", (bawah + naik) / 10.0)
+    n.to_string()
 }
 
 /// Kartu `NOW PLAYING`. `desc` = deskripsi video.
@@ -86,7 +75,7 @@ pub(crate) fn now_playing(
         "plugins.play.kc222ae6254",
         &[("p0", &format!("{}", video_id))],
     ));
-    // `if (video.description)` — string kosong falsy, bloknya dilewati.
+    // Deskripsi kosong dilewati.
     if !description.is_empty() {
         let chars: Vec<char> = description.chars().collect();
         let desc: String = chars.iter().take(150).collect();
@@ -202,7 +191,6 @@ fn cari_dan_unduh(ctx: &Ctx, query: &str) -> Result<(Kartu, AudioBytes), ()> {
     is_enabled = true,
     is_group = false,
     is_private = false,
-    // Tidak ada di pluginConfig versi awal.
     is_owner = false,
     is_premium = false,
     is_admin = false,
@@ -221,7 +209,7 @@ pub fn play(ctx: Ctx) -> Reply {
         // `Reply::Sequence`, jadi 🕐/✅ jadi elemen urutan (pola `sticker.rs`).
         Ok((kartu, (data, mimetype))) => Reply::sequence(vec![
             Reply::reaction("🕐"),
-            // `if (preview.image)`: thumbnail kosong/falsy
+            // Thumbnail kosong dilewati.
             // = kartu tanpa gambar.
             Reply::preview(
                 kartu.0,
@@ -376,7 +364,7 @@ mod tests {
         }
     }
 
-    /// Hasil `yt-search` dengan satu video.
+    /// Hasil pencarian dengan satu video.
     const HASIL_VIDEO: &str = r#"{"contents":{"tabs":[{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[
       {"itemSectionRenderer":{"contents":[
         {"videoRenderer":{
@@ -408,7 +396,7 @@ mod tests {
         })
     }
 
-    /// `yt-search` lalu audio langsung InnerTube.
+    /// Pencarian YouTube lalu audio langsung InnerTube.
     fn stub_sukses() -> Arc<Stub> {
         Stub::dengan_audio(
             vec![
@@ -423,7 +411,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("play").unwrap();
         assert_eq!(p.meta.name, "play");
         assert_eq!(p.meta.alias, ["playaudio"]);
@@ -434,7 +422,6 @@ mod tests {
         assert_eq!(p.meta.cooldown, 15);
         assert_eq!(p.meta.energi, 1);
         assert!(p.meta.is_enabled);
-        // Tidak ada di pluginConfig versi awal.
         assert!(!p.meta.is_group && !p.meta.is_private);
         assert!(!p.meta.is_owner && !p.meta.is_premium);
     }
@@ -501,7 +488,7 @@ mod tests {
         assert_eq!(judul, "Lagu Uji");
         match &list[2] {
             Reply::Audio { media, ptt } => {
-                assert!(!ptt, "JS kirim ptt: false");
+                assert!(!ptt, "audio bukan voice note");
                 let m = media.as_ref().expect("audio harus punya sumber");
                 assert_eq!(m.mimetype(), Some("audio/mp4"));
             }
@@ -520,7 +507,7 @@ mod tests {
         assert!(
             seen.iter()
                 .any(|u| u.contains("www.youtube.com/youtubei/v1/search")),
-            "cadangan pencarian yt-search: {seen:?}"
+            "cadangan pencarian YouTube: {seen:?}"
         );
         assert!(
             seen.iter().any(|u| u.contains("youtubei/v1/player")),
@@ -571,7 +558,7 @@ mod tests {
 
     #[test]
     fn a_search_without_results_falls_into_the_catch_branch() {
-        // `throw new Error("Video tidak ditemukan")` → catch yang sama.
+        // Tidak ditemukan → jalur gagal yang sama.
         let http = Stub::per_url(vec![(
             "youtubei/v1/search",
             Some(serde_json::json!({"contents": {}})),
@@ -583,7 +570,7 @@ mod tests {
 
     #[test]
     fn a_backend_failure_falls_into_the_catch_branch() {
-        // Semua backend `.play` gagal → catch versi awal.
+        // Semua backend gagal mengembalikan hasil.
         let http = Stub::per_url(vec![
             (
                 "youtubei/v1/search",
@@ -641,7 +628,7 @@ mod tests {
     }
 
     #[test]
-    fn the_now_playing_card_carries_every_line_the_javascript_writes() {
+    fn now_playing_card_carries_all_sections() {
         let t = now_playing(
             "Komang",
             "Vidiomalay",
@@ -679,7 +666,7 @@ mod tests {
             .expect("ada baris deskripsi");
         assert!(baris.ends_with("..._"), "{baris}");
         assert!(!baris.contains('\n'));
-        // `substring(0, 150)` mengambil 150 karakter; `\n`-nya jadi spasi
+        // Ambil 150 karakter; newline diganti spasi
         // sesudahnya, jadi panjangnya tetap 150.
         let isi = baris.trim_matches('_').trim_end_matches("...");
         assert_eq!(isi.chars().count(), 150, "{baris}");

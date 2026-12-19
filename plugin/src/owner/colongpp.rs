@@ -55,7 +55,6 @@ fn resize_untuk_pp(buffer: &[u8]) -> Result<Vec<u8>, String> {
     is_bot_admin = false
 )]
 pub fn colongpp(ctx: Ctx) -> Reply {
-    // `m.quoted?.sender || m.mentions?.[0]`.
     let target = ctx
         .quoted()
         .map(|q| q.sender.clone())
@@ -65,7 +64,6 @@ pub fn colongpp(ctx: Ctx) -> Reply {
         return Reply::text(tanpa_target(&ctx.prefix));
     };
 
-    // `await m.react("🕵️")`.
     let mut pp_buffer: Option<Vec<u8>> = None;
     let mut source = SUMBER_PROFIL;
 
@@ -150,7 +148,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_dan_alias_sama_dengan_js() {
+    fn meta_dan_alias_sesuai() {
         let p = oktz_plugin_api::find("colongpp").unwrap();
         assert_eq!(p.meta.name, "colongpp");
         assert_eq!(p.meta.alias, ["stealpp", "malingpp", "ambilpp"]);
@@ -193,7 +191,7 @@ mod tests {
     }
 
     #[test]
-    fn pesan_sesuai_dengan_pola_js() {
+    fn pesan_sesuai_dengan_pola() {
         assert_eq!(
             sukses("628999", SUMBER_PROFIL),
             "✅ *ᴘᴘ ʙᴇʀʜᴀsɪʟ ᴅɪᴄᴏʟᴏɴɢ!*\n\n\

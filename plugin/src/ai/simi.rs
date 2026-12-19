@@ -7,7 +7,7 @@
 use oktz_plugin_api::{Ctx, Reply, plugin};
 use serde_json::Value;
 
-use crate::common::js_truthy;
+use crate::ai::bernilai;
 use crate::tools::phisingataubukan::encode_uri_component;
 
 const ENDPOINT: &str = "https://api.nexray.eu.cc/ai/simisimi";
@@ -30,7 +30,6 @@ const ENDPOINT: &str = "https://api.nexray.eu.cc/ai/simisimi";
     is_bot_admin = false
 )]
 pub fn simi(ctx: Ctx) -> Reply {
-    // `m.args.join(" ")` dulu, `m.text` cuma fallback.
     let text = if ctx.args.is_empty() {
         ctx.text.trim().to_string()
     } else {
@@ -45,13 +44,11 @@ pub fn simi(ctx: Ctx) -> Reply {
     let Ok(res) = ctx.http.get(&url) else {
         return Reply::text(ctx.tr("plugins.simi.k24fe3bfae4").to_string()).with_reaction("☢");
     };
-    // `axios` `silentJSONParsing` aktif secara default: body non-JSON tidak
     // melempar, tapi dipakai apa adanya sebagai string. Jadi `data.status`
     // tetap `undefined` dan jatuh ke cabang "ngambek" di bawah.
     let data = res.json().unwrap_or(Value::Null);
 
-    // `!data.status || !data.result`.
-    if !js_truthy(data.get("status")) || !js_truthy(data.get("result")) {
+    if !bernilai(data.get("status")) || !bernilai(data.get("result")) {
         return Reply::text(ctx.tr("plugins.simi.k7a3bb5dcba").to_string()).with_reaction("❌");
     }
 
@@ -144,7 +141,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("simi").unwrap();
         assert_eq!(p.meta.name, "simi");
         assert_eq!(p.meta.alias, ["simisimi"]);

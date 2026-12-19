@@ -1,15 +1,10 @@
 //! Gambar teks efek watercolor lewat Cuki.
-//!
-//! `Keterbatasan:` `config.APIkey.cuki` tidak ada di `Ctx`, jadi dikunci `""` — pola yang
-//! sama dengan `crate::ai::anime_gen` dan `crate::info::jadwalbola`. Efeknya cabang "API
-//! key belum diset" selalu benar dan jalur HTTP setelahnya tidak terjangkau sampai router
-//! menyediakan config.
 
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 
 use crate::tools::phisingataubukan::encode_uri_component;
 
-/// Cabang `if (!text)`.
+/// Kartu pakai saat teks kosong.
 fn help(prefix: &str) -> String {
     crate::common::i18n_tr_fill(
         "plugins.watercolorfx.kc5d7463851",
@@ -17,8 +12,7 @@ fn help(prefix: &str) -> String {
     )
 }
 
-/// `explainFailure(new MissingApiKeyError('cuki', 'APIKEY_CUKI')..)`
-///
+/// Pesan saat API key Cuki belum diset.
 fn missing_key_message(command: &str) -> String {
     crate::common::i18n_tr_fill(
         "plugins.watercolorfx.k7e91771cc8",
@@ -44,15 +38,13 @@ fn missing_key_message(command: &str) -> String {
     is_bot_admin = false
 )]
 pub fn watercolortext(ctx: Ctx) -> Reply {
-    // `m.args` tidak pernah berisi string kosong, jadi `join(" ")` kosong
-    // hanya terjadi saat `args` sendiri kosong.
+    // Gabungkan argumen; kosong bila tidak ada argumen.
     let text = ctx.args.join(" ");
     if text.is_empty() {
         return Reply::text(help(&ctx.prefix));
     }
 
-    // `m.react("🕕")` di `:31` terjadi sebelum cabang ini; reaksi terakhir
-    // yang dipegang adalah "❌" dari `:36`.
+    // Reaksi silang dikirim bersama pesan kunci API kosong.
     if ctx.config().api_keys.cuki.is_empty() {
         return Reply::text(missing_key_message(&format!(
             "{}watercolortext",
@@ -67,8 +59,7 @@ pub fn watercolortext(ctx: Ctx) -> Reply {
         encode_uri_component(&text)
     );
 
-    // `axios.get` melempar untuk status >= 400 maupun error jaringan,
-    // keduanya ditangkap `catch` yang sama.
+    // Kegagalan HTTP atau jaringan berakhir di template error.
     let Ok(res) = ctx.http.get(&url) else {
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     };
@@ -171,7 +162,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let meta = oktz_plugin_api::find("watercolorfx").unwrap().meta.clone();
         assert_eq!(meta.name, "watercolorfx");
         assert_eq!(meta.alias, ["watercolor", "wctext"]);
@@ -231,8 +222,8 @@ mod tests {
     }
 
     #[test]
-    fn the_help_and_missing_key_messages_keep_the_js_delimiters() {
-        // Backtick, bukan asterisk, di dalam blok `*...*`.
+    fn the_help_and_missing_key_messages_keep_delimiters() {
+        // Teks memakai delimiter backtick.
         assert_eq!(
             help("."),
             "🎨 *ᴡᴀᴛᴇʀᴄᴏʟᴏʀ ᴛᴇxᴛ*\n\n\
@@ -267,7 +258,7 @@ mod tests {
     }
 
     #[test]
-    fn error_template_falls_back_like_the_js_replacements() {
+    fn error_template_falls_back_with_defaults() {
         assert_eq!(
             error_template("", ""),
             "☢ Ehhh~ command `.?` lagi ada kendala, User\n\

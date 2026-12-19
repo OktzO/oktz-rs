@@ -2,7 +2,6 @@
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
-/// `new Date().toLocaleTimeString('id-ID')` — `HH.mm.ss` (locale Indonesia
 /// memakai titik sebagai pemisah waktu).
 pub(crate) fn waktu_id(ms: i64) -> String {
     let (_, _, _, h, mi, s) = crate::common::jakarta_parts(ms);
@@ -44,7 +43,6 @@ pub fn restart(ctx: Ctx) -> Reply {
     Reply::sequence(vec![
         Reply::None.with_reaction("🔄"),
         Reply::text(blok_info(&waktu, pid)),
-        // `catch` versi awal: `await m.react('☢')` + `await m.reply(te(...))`.
         Reply::None.with_reaction("☢"),
         Reply::text(crate::common::error_template(&ctx)),
     ])
@@ -73,7 +71,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_dan_alias_sama_dengan_js() {
+    fn meta_dan_alias_sesuai() {
         let p = oktz_plugin_api::find("restart").unwrap();
         assert_eq!(p.meta.name, "restart");
         assert_eq!(p.meta.alias, ["reset", "reboot", "restartbot"]);
@@ -93,7 +91,7 @@ mod tests {
     }
 
     #[test]
-    fn blok_info_pola_js() {
+    fn blok_info_pola() {
         let t = blok_info("05.13.20", 4242);
         assert!(t.starts_with("🔄 *ʀᴇsᴛᴀʀᴛɪɴɢ ʙᴏᴛ...*"));
         assert!(t.contains("┃ ⏰ Time: 05.13.20"));
@@ -109,7 +107,7 @@ mod tests {
     }
 
     #[test]
-    fn urutan_balasan_sama_dengan_js() {
+    fn urutan_balasan_sesuai_format() {
         let r = run(true);
         let Reply::Sequence(list) = r.without_mutations() else {
             panic!("harus Sequence");

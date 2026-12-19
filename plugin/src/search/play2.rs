@@ -10,13 +10,9 @@
 //! `crate::download::ytmp3::unduh_audio`
 //! (`ytdl-native → izuka → nexray`). Savetube dicopot karena `downloadUrl`-nya
 //! sudah mengarah ke HTML.
-//! - Kartu player HTML dikirim lewat `RichAi` (`Reply::TabelAi`)
-//! section `GenAIaeacdsnwHtmlPrimitive` — sama seperti `sendMusicPlayer`
-//! , submessage teksnya `"${title} - ${artist}"`.
-//! Amplop TIDAK lagi ikut versi awal: botJid `0@bot` + score 1 + edit susulan
-//! identik (adendum 8 — terbukti render di Android 2.26.45.99 lewat
-//! `.cekkartu` K/L/M; amplop versi awal `867051314767696@bot`/999 hanya bukti
-//! versi WA lama).
+//! - Kartu player HTML dikirim lewat `RichAi` (`Reply::TabelAi`) section
+//! `GenAIaeacdsnwHtmlPrimitive`, dengan submessage teks `"${title} - ${artist}"`.
+//! Amplop memakai botJid `0@bot`, score default, dan edit susulan.
 //! Lirik sinkron hidup di dalam player browser (JSON base64 + highlight
 //! `rAF`), bukan WS. Audio PENUH tertanam di kartu (opus 16k,
 //! langit-langit 768 KB terukur di klien owner — adendum 11) dan diputar
@@ -26,8 +22,8 @@
 //! kartu. Voice note opus (ffmpeg `libopus` 16k/24kHz/mono/ogg) tetap
 //! dikirim sebagai fallback untuk klien non-Android yang tidak merender
 //! primitif HTML.
-//! - Fallback lirik `ytm.getLyrics` (ytmusic-api) dilewati (`Keterbatasan:`;
-//! LRCLIB cukup; upgrade path: tambah InnerTube timedtext bila perlu).
+//! - Fallback lirik hanya memakai LRCLIB; InnerTube timedtext dapat ditambahkan
+//! bila diperlukan.
 
 #![allow(clippy::collapsible_if)]
 
@@ -53,7 +49,7 @@ pub(crate) fn help(prefix: &str) -> String {
     )
 }
 
-/// Pesan `catch`.
+/// Pesan kegagalan.
 pub(crate) fn gagal(message: &str) -> String {
     crate::common::i18n_tr_fill(
         "plugins.play2.k0bc15bf786",
@@ -72,8 +68,7 @@ pub(crate) const VIDEO_TIDAK_DITEMUKAN: &str = "Video tidak ditemukan";
 #[cfg(test)]
 pub(crate) const URL_TIDAK_VALID: &str = "URL YouTube tidak valid";
 
-/// / `:308` / `:327` / `:345` — pesan savetube; rantai resolver
-/// pengganti hanya memakai `Download gagal`, sisanya disimpan sebagai teks versi awal.
+/// Pesan error tahap unduhan; rantai resolver saat ini memakai `Download gagal`.
 #[allow(dead_code)]
 pub(crate) const CDN_TIDAK_TERSEDIA: &str = "CDN tidak tersedia";
 #[allow(dead_code)]
@@ -140,9 +135,7 @@ pub(crate) fn parse_synced_lyrics(lrc: &str) -> Vec<Baris> {
             continue;
         }
         let mut stamps: Vec<(f64, f64, String)> = Vec::new();
-        // `rawLine.replace(timestampRegex, "")` membuang SEMUA timestamp,
-        // termasuk yang muncul setelah teks — jadi sisanya dikumpulkan, bukan
-        // hanya potongan setelah bracket pertama.
+        // Semua timestamp dibuang dari baris, termasuk yang muncul setelah teks.
         let mut sisa = String::new();
         let mut cursor = 0;
         while let Some(open) = raw[cursor..].find('[') {
@@ -158,7 +151,7 @@ pub(crate) fn parse_synced_lyrics(lrc: &str) -> Vec<Baris> {
                     stamps.push((m, d, f));
                     cursor = close + 1;
                 }
-                // Kurung siku bukan timestamp: ikut dibuang oleh regex di versi awal.
+                // Kurung siku bukan timestamp: dibuang.
                 None => cursor = close + 1,
             }
         }
@@ -268,8 +261,7 @@ pub(crate) fn normalize_lyrics(mut lyrics: Vec<Baris>) -> Vec<Baris> {
     lyrics
 }
 
-/// `escapeHtml` — urutan penggantian penting: `&` dulu.
-/// Hanya dipakai kartu HTML versi awal yang tidak diport; disimpan untuk perilaku teks.
+/// Escape teks HTML; `&` diganti lebih dulu.
 #[allow(dead_code)]
 pub(crate) fn escape_html(text: &str) -> String {
     text.replace('&', "&amp;")
@@ -315,11 +307,8 @@ pub(crate) fn base64_encode(data: &[u8]) -> String {
 /// Batas ukuran unduhan thumbnail poster.
 const MAX_POSTER_BYTES: usize = 100 * 1024;
 
-/// `getThumb`: `sharp.resize(250,250,{fit:'cover'})
-/// .jpeg({quality:50})` → `data:image/jpeg;base64...` via
-/// `oktz_plugin_api::gambar::sharp` (tanpa dependensi baru). Gagal/unduhan
-/// di atas 100 KB/gambar tak dikenali → `""` (HTML memakai placeholder SVG,
-///
+/// Unduh thumbnail lalu ubah menjadi JPEG 250×250 (cover) kualitas 50 sebagai
+/// data URI; kegagalan atau ukuran di atas 100 KB menghasilkan string kosong.
 pub(crate) fn poster_base64(http: &dyn oktz_plugin_api::HttpGet, url: &str) -> String {
     if url.is_empty() {
         return String::new();
@@ -448,8 +437,8 @@ pub(crate) struct LirikLagu {
     pub synced: String,
 }
 
-/// `getLRCLyrics` — `None` = semua kegagalan (transport,
-/// status tidak ok, body rusak) di versi awal ditelan `catch`/pemeriksaan status.
+/// Ambil lirik dari LRCLIB; `None` untuk kegagalan transport, status non-2xx,
+/// atau body rusak.
 pub(crate) fn cari_lirik(
     http: &dyn oktz_plugin_api::HttpGet,
     judul: &str,
@@ -459,14 +448,13 @@ pub(crate) fn cari_lirik(
     if judul.is_empty() || artis.is_empty() {
         return None;
     }
-    // `new URLSearchParams({ track_name, artist_name })` — serialisasi
-    // x-www-form-urlencoded (spasi jadi `+`, persis `query_encode`).
+    // Parameter query memakai serialisasi x-www-form-urlencoded (spasi menjadi `+`).
     let mut url = format!(
         "{LRCLIB_API}/get?track_name={}&artist_name={}",
         query_encode(judul.trim()),
         query_encode(artis.trim())
     );
-    // `Number.isFinite && 1 <= n <= 3600` → `String(Math.round(n))`.
+    // Sertakan durasi hanya bila bernilai 1..=3600 detik, dibulatkan.
     if durasi.is_finite() && (1.0..=3600.0).contains(&durasi) {
         url.push_str(&format!("&duration={}", durasi.round() as i64));
     }
@@ -478,7 +466,7 @@ pub(crate) fn cari_lirik(
                 .header("user-agent", LRCLIB_USER_AGENT),
         )
         .ok()?;
-    // `if (res.status === 404 || res.status === 429 || !res.ok) return null`.
+    // Status 404, 429, atau non-2xx berarti tidak ada lirik.
     if res.status == 404 || res.status == 429 || !(200..300).contains(&res.status) {
         return None;
     }
@@ -508,7 +496,6 @@ fn ringkas(pesan: &str) -> String {
     }
 }
 
-/// `downloadAudioBuffer`.
 fn unduh_buffer(ctx: &Ctx, url: &str) -> Result<Vec<u8>, String> {
     if url.is_empty() {
         return Err("URL audio kosong".to_string());
@@ -537,10 +524,8 @@ fn unduh_buffer(ctx: &Ctx, url: &str) -> Result<Vec<u8>, String> {
     Ok(buffer)
 }
 
-/// Argumen `compressAudio` — opus 16k/24kHz/mono/ogg.
-/// `pipe:1` WAJIB: ffmpeg menolak jalan tanpa berkas keluaran
-/// (`At least one output file must be specified`), dan versi awal selalu
-/// mengirimkannya.
+/// Argumen ffmpeg untuk opus 16k/24kHz/mono/ogg. `pipe:1` wajib ada karena
+/// ffmpeg menolak berjalan tanpa berkas keluaran.
 const ARGUMEN_FFMPEG: [&str; 21] = [
     "-hide_banner",
     "-loglevel",
@@ -636,11 +621,10 @@ pub(crate) const POSTER_PLACEHOLDER: &str = "data:image/svg+xml;base64,PHN2ZyB4b
 /// build ini; zaileys malah menetapkan 256 KiB. 768_000 = tepi zona terbukti.
 pub(crate) const MAX_HTML_PAYLOAD_BYTES: usize = 768_000;
 
-/// `createMusicPlayer` versi Rust — port PENUH: bg
-/// poster blur + veil, header, heart, mini-lirik sinkron, progress bar,
-/// controls ±10s + play/pause, audio tertanam. Template verbatim versi awal
-/// token `__…__` (bukan `format!` — kurung kurawal CSS/versi awal tidak perlu
-/// di-escape, dan template bisa di-diff langsung terhadap oracle).
+/// Template kartu pemutar: latar poster blur + veil, header, heart, mini-lirik
+/// sinkron, progress bar, kontrol ±10s + play/pause, dan audio tertanam. Token
+/// `__…__` diganti setelah template dirakit sehingga kurung kurawal CSS tidak perlu
+/// di-escape.
 ///
 /// `audio_b64` = audio opus (hasil [`kompres_audio`]) dalam base64; kartu
 /// memuatnya lewat Web Audio `decodeAudioData`, BUKAN `<audio src>`. Kartu
@@ -1162,11 +1146,10 @@ pub(crate) fn section_html(html: &str) -> serde_json::Value {
 
 /* Handler. */
 
-/// Alur `try`. `Err` memuat `error.message`
-/// template `catch`.
+/// Alur utama. `Err` memuat pesan error yang dibungkus template gagal.
 fn proses(ctx: &Ctx, text: &str, kompres: Kompresor) -> Result<Reply, String> {
-    // versi awal: judul → `ytmusic.search`, URL → `yts(ytUrl)`; di sini judul →
-    // `ytmusic::search_lagu`, URL → `ytsearch::search` (lihat deviasi header).
+    // Judul dicari lewat `ytmusic::search_lagu`; URL dicari lewat
+    // `ytsearch::search`.
     let adalah_url = looks_like_youtube_url(text);
     let pesan_kosong = if adalah_url {
         VIDEO_TIDAK_DITEMUKAN
@@ -1200,8 +1183,7 @@ fn proses(ctx: &Ctx, text: &str, kompres: Kompresor) -> Result<Reply, String> {
     };
     let duration_sec = seconds_from_timestamp(duration);
 
-    // Lirik: LRCLIB sinkron → LRCLIB polos. Fallback `ytm.getLyrics` tidak ada
-    // padanannya (deviasi di header).
+    // Lirik: LRCLIB sinkron lalu LRCLIB polos.
     let mut synced: Vec<Baris> = Vec::new();
     if let Some(lrc) = cari_lirik(ctx.http.as_ref(), title, artist, duration_sec) {
         if !lrc.synced.is_empty() {
@@ -1314,10 +1296,8 @@ fn proses(ctx: &Ctx, text: &str, kompres: Kompresor) -> Result<Reply, String> {
         return Err("Kartu HTML terlalu besar untuk klien WhatsApp.".to_string());
     }
     let rich = RichAi {
-        // Amplop kartu HTML terbukti render di Android 2.26.45.99 (adendum 8,
-        // `.cekkartu` K/L/M ×3): botJid `0@bot` + edit susulan identik.
-        // Score 999 `sendMusicPlayer` versi awal ditinggalkan — itu bukti versi WA
-        // lama; envelope proven memakai score 1. Disclaimer "" tetap (versi awal).
+        // Amplop kartu HTML: botJid `0@bot`, score default, edit susulan, dan
+        // disclaimer kosong.
         submessages: vec![AiSubMessage::Teks {
             teks: format!("{title} - {artist}"),
         }],
@@ -1372,7 +1352,7 @@ fn jalankan(ctx: Ctx, kompres: Kompresor) -> Reply {
         return Reply::text(help(&ctx.prefix));
     }
 
-    // `await m.react('🎧')` di `:958`; `catch` menggantinya dengan ❌.
+    // Reaksi gagal menggantikan reaksi jam.
     match proses(&ctx, text, kompres) {
         Ok(reply) => reply,
         Err(message) => {
@@ -1612,7 +1592,7 @@ mod tests {
     /// Hasil YT Music dengan satu lagu (jalur judul).
     const HASIL: &str = r#"{"contents":{"tabbedSearchResultsRenderer":{"tabs":[{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[{"musicShelfRenderer":{"contents":[{"musicResponsiveListItemRenderer":{"flexColumns":[{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Lagu Uji"}]}}},{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Song"},{"text":" • "},{"text":"Channel Uji","navigationEndpoint":{"browseEndpoint":{"browseId":"UC123"}}},{"text":" • "},{"text":"Album Uji","navigationEndpoint":{"browseEndpoint":{"browseId":"MPREabc"}}},{"text":" • "},{"text":"3:33"}]}}}],"thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/vi/a/hq.jpg"}]}}},"overlay":{"musicItemThumbnailOverlayRenderer":{"content":{"musicPlayButtonRenderer":{"playNavigationEndpoint":{"watchEndpoint":{"videoId":"aaaaaaaaaaa"}}}}}}}}]}}]}}}}]}}}"#;
 
-    /// Hasil `yt-search` (jalur URL YouTube).
+    /// Hasil pencarian YouTube (jalur URL YouTube).
     #[allow(dead_code)]
     const HASIL_VIDEO: &str = r#"{"contents":{"tabs":[{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[
       {"itemSectionRenderer":{"contents":[
@@ -1814,7 +1794,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("play2").unwrap();
         assert_eq!(p.meta.name, "play2");
         assert_eq!(p.meta.alias, ["spotifywebui", "playweb"]);
@@ -1883,7 +1863,7 @@ mod tests {
         // Amplop proven adendum 8 (`.cekkartu` K/L/M render ×3 di 2.26.45.99).
         assert_eq!(rich.bot_jid.as_deref(), Some("0@bot"));
         assert!(rich.edit_susulan, "edit susulan identik wajib");
-        assert_eq!(rich.skor, None, "score 1 default; 999 JS = bukti WA lama");
+        assert_eq!(rich.skor, None, "score default");
         let prim = &rich.sections[0]["view_model"]["primitive"];
         assert_eq!(
             prim["__typename"],
@@ -1892,7 +1872,7 @@ mod tests {
         let payload = prim["payload"].as_str().expect("payload html");
         assert!(matches!(r.without_mutations(), Reply::Reaction { emoji, .. } if emoji == "✅"));
         assert!(payload.contains("Lagu Uji"), "{payload}");
-        // Audio penuh tertanam (base64 di const versi awal) dan diputar Web Audio —
+        // Audio penuh tertanam sebagai base64 dan diputar Web Audio —
         // `<audio src>` ditolak origin opaque (adendum 13). Voice note tetap
         // fallback non-Android.
         assert!(payload.contains("AUDIO_B64 = '"), "audio tertanam");
@@ -2020,7 +2000,7 @@ mod tests {
 
     #[test]
     fn audio_asli_terlalu_besar_ditolak_sebelum_ffmpeg() {
-        // > 25 MB → ditolak sebelum ffmpeg (`downloadAudioBuffer`, versi awal:384).
+        // > 25 MB → ditolak sebelum ffmpeg.
         let http = stub_dengan_audio(Some(vec![0u8; MAX_ORIGINAL_AUDIO_SIZE + 1]));
         let r = run_http(http, "lagu besar");
         let body = text_of(&r);
@@ -2330,9 +2310,9 @@ mod tests {
             "requestAnimationFrame",
             "AUDIO_B64",
         ] {
-            assert!(html.contains(penanda), "penanda JS hilang: {penanda}");
+            assert!(html.contains(penanda), "penanda player hilang: {penanda}");
         }
-        // Poster dipakai dua kali (bg blur + poster) seperti versi awal.
+        // Poster dipakai dua kali (bg blur + poster).
         assert_eq!(html.matches("data:image/svg+xml;base64,").count(), 2);
     }
 
@@ -2396,14 +2376,13 @@ mod tests {
 
     #[test]
     fn argumen_ffmpeg_menulis_ke_pipe_stdout() {
-        // ffmpeg menolak jalan tanpa berkas keluaran; versi awal mengakhiri
-        // `pipe:1`.
+        // ffmpeg menolak berjalan tanpa berkas keluaran, jadi argumen diakhiri `pipe:1`.
         assert_eq!(ARGUMEN_FFMPEG.last(), Some(&"pipe:1"));
         assert!(ARGUMEN_FFMPEG.contains(&"pipe:0"));
     }
 
     #[test]
-    fn the_javascript_error_messages_are_kept() {
+    fn error_messages_match_expected_text() {
         assert_eq!(gagal("X"), "❌ Gagal memproses lagu.\n\n> X");
         assert_eq!(URL_TIDAK_VALID, "URL YouTube tidak valid");
         assert_eq!(CDN_TIDAK_TERSEDIA, "CDN tidak tersedia");

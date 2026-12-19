@@ -1,7 +1,5 @@
 //! Tag semua member dengan meneruskan pesan ter-quote.
 //!
-//! `Keterbatasan:` inti plugin adalah `sock.sendMessage(chat, { forward: m.quoted.fakeObj
-//! || m.quoted })`. `Reply` tidak punya varian forward dan `QuotedMessage` tidak menyimpan
 //! `fakeObj`/`rawMessage`, jadi tidak ada payload yang bisa dikirim ulang. Yang bisa
 //! diimplementasikan adalah guard-nya: konteks reply, reaction 📢/✅, dan pemeriksaan roster
 //! kosong. Upgrade path: tambah `Reply::Forward` + `QuotedMessage::raw` kalau forward pesan
@@ -41,7 +39,6 @@ pub fn totag(ctx: Ctx) -> Reply {
         return Reply::text(NO_MEMBERS);
     }
 
-    // Forward tidak portable; reaction saja yang tersisa (lihat `Keterbatasan:`).
     Reply::None.with_reaction("✅")
 }
 
@@ -110,7 +107,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("totag").unwrap();
         assert_eq!(p.meta.name, "totag");
         assert_eq!(p.meta.alias, ["tagall2", "mentionall"]);

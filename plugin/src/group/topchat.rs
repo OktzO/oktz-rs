@@ -14,9 +14,7 @@ pub(crate) fn count_of(data: &Value) -> i64 {
     data.get("count").and_then(Value::as_i64).unwrap_or(0)
 }
 
-/// `Object.entries(chatStats).map(...).sort((a,b) => b.count - a.count)`.
 ///
-/// `sort` versi awal stabil, jadi urutannya `sort_by` + `Reverse` yang sama: seri
 /// tetap mengikuti urutan dokumen `chatStats`.
 pub(crate) fn sorted_stats(stats: Option<&Value>) -> Vec<(String, i64)> {
     let mut out: Vec<(String, i64)> = stats
@@ -31,7 +29,6 @@ pub(crate) fn sorted_stats(stats: Option<&Value>) -> Vec<(String, i64)> {
     out
 }
 
-/// `i === 0 ? '🥇': i === 1 ? '🥈': i === 2 ? '🥉': '▸'`.
 pub(crate) const MEDALS: [&str; 4] = ["🥇", "🥈", "🥉", "▸"];
 
 pub(crate) fn render(ctx: &Ctx) -> String {
@@ -112,7 +109,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("topchat").unwrap();
         assert_eq!(p.meta.name, "topchat");
         assert_eq!(p.meta.alias, ["chatstat", "chatstats", "totalchat"]);
@@ -179,7 +176,7 @@ mod tests {
     }
 
     #[test]
-    fn ties_keep_document_order_because_js_sort_is_stable() {
+    fn ties_keep_document_order_because_sort_is_stable() {
         let sorted = sorted_stats(Some(&serde_json::json!({
             "a@s.whatsapp.net": {"count": 3},
             "b@s.whatsapp.net": {"count": 3},
@@ -198,7 +195,6 @@ mod tests {
     #[test]
     fn a_missing_count_reads_as_zero_and_still_gets_a_row() {
         let r = run(serde_json::json!({"chatStats": {"628111@s.whatsapp.net": {"lastChat": 5}}}));
-        // Satu-satunya baris tetap dapat_medal emas — `i === 0`, bukan `▸`.
         assert!(text_of(&r).contains("🥇 @628111 — *0* pesan"));
         assert!(text_of(&r).ends_with("*Total Pesan: 0*"));
     }
@@ -214,10 +210,7 @@ mod tests {
     #[test]
     fn the_device_suffix_stays_in_the_displayed_number() {
         let r = run(serde_json::json!({"chatStats": {"628111:9@s.whatsapp.net": {"count": 1}}}));
-        assert!(
-            text_of(&r).contains("@628111:9 —"),
-            "`jid.split('@')[0]` di JS"
-        );
+        assert!(text_of(&r).contains("@628111:9 —"), "nomor JID");
         assert_eq!(mentions_of(&r), &["628111:9@s.whatsapp.net"]);
     }
 }

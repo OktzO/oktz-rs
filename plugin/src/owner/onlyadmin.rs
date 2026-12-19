@@ -7,19 +7,16 @@ const WARN_OFF: &str = "⚠️ OnlyAdmin sudah nonaktif.";
 const WARN_ON: &str = "⚠️ OnlyAdmin sudah aktif.";
 const INVALID: &str = "❌ Argumen tidak valid. Gunakan: `on` atau `off`";
 
-/// `readAdminFlag` — di grup, override grup menang HANYA kalau key-nya ada;
 /// key yang hilang jatuh ke setting global, bukan ke default.
 pub(crate) fn read_admin_flag(ctx: &Ctx, key: &str) -> bool {
     if ctx.is_group
         && let Some(v) = ctx.group_field(key)
     {
-        return crate::common::js_truthy_value(v);
+        return crate::owner::bernilai_ref(v);
     }
     ctx.setting_bool(key, false)
 }
 
-/// `writeAdminFlags` — grup dapat satu `setGroup` (Object.assign), private
-/// Chat dapat satu `db.setting` per key.
 pub(crate) fn flag_mutations(ctx: &Ctx, flags: &[(&str, bool)]) -> Vec<Mutation> {
     if ctx.is_group {
         let data = flags
@@ -97,7 +94,6 @@ pub fn onlyadmin(ctx: Ctx) -> Reply {
     let current = read_admin_flag(&ctx, "onlyAdmin");
     let args = crate::common::first_keyword(&ctx);
 
-    // `cmd === 'selfadmin' | 'publicadmin'` — alias yang sama-sama memaksa
     // hanyaAdmin aktif, beda hanya teks akses private-nya.
     if ctx.command == "selfadmin" || ctx.command == "publicadmin" {
         if current {
@@ -174,7 +170,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("onlyadmin").unwrap();
         assert_eq!(p.meta.name, "onlyadmin");
         assert_eq!(p.meta.alias, ["selfadmin", "publicadmin", "adminonly"]);

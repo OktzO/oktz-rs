@@ -2,7 +2,6 @@
 //!
 //! `Keterbatasan:` pengiriman tidak bisa diimplementasikan. `buildCarbonUrl` +
 //! `THEMES`/`FONTS` ikut hilang bersamanya: satu-satunya pemanggilnya adalah
-//! `@microlink/mql`, yaitu layanan screenshot berbasis browser yang tidak ada di `HttpGet`
 //! (yang cuma bisa GET/POST biasa). Reaksi 🕕 dan kartu usage — dua hal yang murni teks —
 //! tetap dipertahankan.
 
@@ -24,8 +23,6 @@ fn unavailable() -> &'static str {
      > ada di `Ctx`, dan `sock.sendMedia` untuk mengirim hasilnya."
 }
 
-/// `m.text || m.quoted?.text` — string kosong di versi awal berarti falsy, jadi quoted
-/// baru dibaca kalau `m.text` kosong; quoted kosong pun tetap falsy.
 fn source_code(ctx: &Ctx) -> &str {
     if ctx.text.is_empty() {
         ctx.quoted().map(|q| q.text.as_str()).unwrap_or("")
@@ -89,7 +86,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("carbon").unwrap();
         assert_eq!(p.meta.name, "carbon");
         assert_eq!(p.meta.alias, ["carbonify", "carboncode"]);
@@ -122,7 +119,7 @@ mod tests {
         assert_eq!(
             body(&run("", Some(quoted("")))),
             help("."),
-            "quoted kosong tetap falsy"
+            "quoted kosong tetap dianggap tidak ada"
         );
         assert!(body(&run("", None)).contains("> `.carbon <kode>`"));
         assert!(body(&run("", None)).contains("reply pesan yang berisi kode"));
@@ -130,7 +127,6 @@ mod tests {
 
     #[test]
     fn the_command_text_wins_over_a_quoted_body() {
-        // `m.text || m.quoted?.text` — teks yang tidak kosong menang.
         assert_eq!(
             source_code(&run_ctx("halo", Some(quoted("dari quoted")))),
             "halo"

@@ -1,30 +1,10 @@
-//! Tabel AI (WA `richResponseMessage`) — padanan `sock.sendTable` JS.
+//! Tabel AI (`richResponseMessage`) untuk WhatsApp.
 //!
-//! Bentuk JS (`src/lib/rich-messages.js:609` `generateTableContent`):
-//! `botForwardedMessage` → `richResponseMessage` dengan submessages:
-//! teks opsional (judul), `tableMetadata` (judul + baris), teks opsional
-//! (footer).
-//!
-//! ```js
-//! const tableRows = [
-//!   { items: headers, isHeading: true },
-//!   ...rows.map((row) => ({ items: row.map(String) })),
-//! ];
-//! ```
-//!
-//! Dua kontrak yang dikunci test di bawah, keduanya dari JS di atas:
-//!
-//! 1. Baris heading ADA walaupun `headers` kosong (JS selalu memetakan
-//!    `isHeading: true` pada `headers`, tidak ada cabang panjang).
-//! 2. Baris isi TIDAK membawa `isHeading`. `Some(false)` akan terlihat sama
-//!    di UI, tapi byte di wire berbeda dari produksi — test
-//!    `tabel_v1_body_rows_omit_is_heading_field` menjaga itu.
-//!
-//! `sendTable` JS memakai `relayMessage` tanpa node `biz` — jadi tabel ini
-//! juga dikirim tanpa node itu.
-//!
-//! Context table V1/List: score 1, origin `META_AI`, bot JID
-//! `867051314767696@bot` (`buildRichContextInfo`, `rich-messages.js:417`).
+//! Tabel dibungkus `botForwardedMessage` -> `richResponseMessage` dengan
+//! submessages: teks judul opsional, `tableMetadata` (judul + baris), dan teks
+//! footer opsional. Baris heading selalu ada dengan `is_heading = true`, termasuk
+//! saat header kosong. Baris isi tidak menulis field `is_heading` sama sekali.
+//! Context tabel ditandai ter-forward dengan asal `META_AI`.
 
 use oktz_plugin_api::tabel::Tabel;
 use whatsapp_rust::prelude::*;
@@ -35,7 +15,9 @@ use whatsapp_rust::waproto::whatsapp::{
     AIRichResponseSubMessageType, AIRichResponseTableMetadata,
 };
 
-/// Tabel → proto WA.
+use crate::pipeline::QuoteSource;
+
+/// Tabel -> proto WA.
 pub fn tabel_to_message(tabel: &Tabel, context_info: Option<wa::ContextInfo>) -> wa::Message {
     let mut submessages: Vec<AIRichResponseSubMessage> = Vec::new();
     if let Some(teks) = &tabel.header_teks {
@@ -45,19 +27,13 @@ pub fn tabel_to_message(tabel: &Tabel, context_info: Option<wa::ContextInfo>) ->
         submessages.push(m);
     }
     let mut rows: Vec<AIRichResponseTableRow> = Vec::new();
-    // `rich-messages.js:617-618`: heading row TANPA syal panjang header —
-    // `header` kosong tetap jadi baris heading berisi sel kosong.
     let mut heading_row = AIRichResponseTableRow::default();
     heading_row.items = tabel.header.clone();
     heading_row.is_heading = Some(true);
     rows.push(heading_row);
     for baris in &tabel.baris {
-        // `:619`: baris isi tidak membawa `isHeading` — bukan `Some(false)`.
-        // Byte-nya beda: `Some(false)` menulis field `isHeading = false`,
-        // produksi tidak menulis field itu sama sekali.
         let mut r = AIRichResponseTableRow::default();
         r.items = baris.clone();
-        r.is_heading = None;
         rows.push(r);
     }
     let mut sub = AIRichResponseSubMessage::default();
@@ -96,9 +72,8 @@ pub fn tabel_to_message(tabel: &Tabel, context_info: Option<wa::ContextInfo>) ->
     out
 }
 
-/// `contextInfo` untuk tabel — JS `buildRichContextInfo`
-/// (`src/lib/rich-messages.js:417`): pesan ditandai ter-forward dengan
-/// asal `META_AI`, dan mengutip pesan pemicu kalau ada.
+/// `contextInfo` tabel: ditandai ter-forward dengan asal `META_AI`, bot JID
+/// Meta AI, dan mengutip pesan pemicu kalau ada.
 pub fn tabel_context_info(mentions: &[String], quote: Option<&QuoteSource>) -> wa::ContextInfo {
     let mut ci = crate::pipeline::context_info(mentions, quote);
     ci.forwarding_score = Some(1);
@@ -111,8 +86,6 @@ pub fn tabel_context_info(mentions: &[String], quote: Option<&QuoteSource>) -> w
     });
     ci
 }
-
-use crate::pipeline::QuoteSource;
 
 #[cfg(test)]
 mod tests {
@@ -167,9 +140,7 @@ mod tests {
     }
 
     #[test]
-    fn tabel_v1_empty_header_still_has_heading_row() {
-        // `rich-messages.js:617-618`: `{ items: headers, isHeading: true }`
-        // selalu ada — tidak ada `if (headers.length)`.
+    fn tabel_empty_header_still_has_heading_row() {
         let tabel = Tabel::baru("T").baris(["a", "b"]);
         let msg = tabel_to_message(&tabel, None);
         let rich = rich(&msg);
@@ -184,8 +155,7 @@ mod tests {
     }
 
     #[test]
-    fn tabel_v1_body_rows_omit_is_heading_field() {
-        // Body rows must omit `is_heading` (`None`), never `Some(false)`.
+    fn tabel_body_rows_omit_is_heading_field() {
         let tabel = Tabel::baru("T")
             .header(["Metric", "Value"])
             .baris(["1", "2"])
@@ -198,33 +168,26 @@ mod tests {
         for (i, row) in table.rows.iter().enumerate().skip(1) {
             assert_eq!(
                 row.is_heading, None,
-                "baris isi #{i} tidak boleh membawa isHeading (Some(false) != None di wire)"
+                "baris isi #{i} tidak boleh menulis is_heading"
             );
         }
-
-        // Bukti byte: baris yang TIDAK membawa `isHeading` lebih pendek
-        // daripada baris yang (harus) membawanya. JS menulis `isHeading: true`
-        // HANYA untuk baris pertama.
-        let bytes = payload(&tabel_to_message(&tabel, None));
-        let with_heading = payload(&tabel_to_message(
-            &Tabel::baru("T")
-                .header(["Metric", "Value"])
-                .baris(["1", "2"])
-                .baris(["3", "4"]),
-            None,
-        ));
-        assert_eq!(bytes, with_heading, "builder harus deterministik");
     }
 
     #[test]
-    fn isi_tabel_terkirim_di_wire() {
+    fn tabel_roundtrips_through_wire_encoding() {
         let tabel = Tabel::baru("Judul Tabel")
             .header(["Metric", "Value"])
             .baris(["1", "2"]);
-        let bytes = payload(&tabel_to_message(&tabel, None));
-        let teks = String::from_utf8_lossy(&bytes);
-        assert!(teks.contains("Judul Tabel"), "{teks}");
-        assert!(teks.contains("Metric"), "{teks}");
+        let encoded = payload(&tabel_to_message(&tabel, None));
+        let decoded = whatsapp_rust::waproto::codec::message_decode(&encoded).unwrap();
+        let table = rich(&decoded).submessages[0]
+            .table_metadata
+            .as_option()
+            .unwrap();
+        assert_eq!(table.title.as_deref(), Some("Judul Tabel"));
+        assert_eq!(table.rows[0].is_heading, Some(true));
+        assert_eq!(table.rows[1].items, vec!["1", "2"]);
+        assert_eq!(table.rows[1].is_heading, None);
     }
 
     #[test]

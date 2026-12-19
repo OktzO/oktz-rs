@@ -25,7 +25,6 @@ fn link(kode: &str) -> String {
     is_bot_admin = true
 )]
 pub fn linkgc(ctx: Ctx) -> Reply {
-    // `m.react('🕕')`; reaksi terakhir di WA menggantikan
     // reaksi sebelumnya, jadi hanya reaksi penutup yang dikirim.
     match ctx.sock().kode_undangan(&ctx.chat) {
         Ok(kode) => {
@@ -36,7 +35,6 @@ pub fn linkgc(ctx: Ctx) -> Reply {
             ))
             .with_reaction("✅")
         }
-        // `m.react('☢')` + `te(...)`.
         Err(_) => Reply::text(crate::common::error_template(&ctx)).with_reaction("☢"),
     }
 }
@@ -162,7 +160,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let e = oktz_plugin_api::find("linkgc").unwrap();
         assert_eq!(e.meta.name, "linkgc");
         assert_eq!(e.meta.alias, ["linkgrup", "getlink", "gclink"]);
@@ -189,7 +187,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js_dengan_kode_invite() {
+    fn output_sesuai_perilaku_dengan_kode_invite() {
         let sock = Arc::new(StubSock {
             kode: Some("ABC123".into()),
         });
@@ -202,7 +200,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js_saat_gagal() {
+    fn output_sesuai_perilaku_saat_gagal() {
         let sock = Arc::new(StubSock { kode: None });
         let r = linkgc(ctx_dengan(sock));
         assert!(teks(&r).contains("coba lagi nanti ya"), "{:?}", teks(&r));

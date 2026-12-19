@@ -111,7 +111,7 @@ mod tests {
     }
 
     #[test]
-    fn terdaftar_dengan_meta_js() {
+    fn terdaftar_dengan_meta_yang_diharapkan() {
         let p = find("ganti-mp3.mp3").unwrap();
         assert_eq!(p.meta.name, "ganti-mp3.mp3");
         assert_eq!(p.meta.alias, ["gantimp3", "setmp3"]);

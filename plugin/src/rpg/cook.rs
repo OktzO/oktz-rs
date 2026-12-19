@@ -72,7 +72,6 @@ pub fn cook(ctx: Ctx) -> Reply {
     let mut rpg = rpg_map(&ctx);
     let mut inv = inventory_map(&ctx);
 
-    // `user.rpg.health || 100` dan `maxHealth || 100` — `||`, bukan `??`.
     let health = or_default(rpg_int(&rpg, "health"), 100);
     let max_health = or_default(rpg_int(&rpg, "maxHealth"), 100);
 
@@ -98,7 +97,6 @@ pub fn cook(ctx: Ctx) -> Reply {
     rpg.insert("health".into(), serde_json::json!(healed));
 
     Reply::sequence_text([
-        // Pesan sebelum jeda `setTimeout`.
         ctx.tr_fill("plugins.cook.kb1f4cfb990", &[("p0", name)]),
         ctx.tr_fill(
             "plugins.cook.k3009502011",
@@ -131,8 +129,6 @@ mod tests {
         (oktz_plugin_api::find("cook").unwrap().handler)(ctx)
     }
 
-    /// Teks balasan TERAKHIR — pesan hasil. Plugin ini mengirim satu pesan
-    /// lagi sebelum jeda `setTimeout`, jadi `Reply::Sequence` berisi dua teks.
     fn text_of(r: &Reply) -> String {
         let semua = crate::rpg::heal::reply_texts(r);
         assert!(!semua.is_empty(), "harus ada teks");
@@ -150,7 +146,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("cook").unwrap();
         assert_eq!(p.meta.name, "cook");
         assert_eq!(p.meta.alias, ["masak"]);
@@ -207,7 +203,6 @@ mod tests {
         assert!(r.mutations().is_empty());
     }
 
-    /// Resep PERTAMA yang bisa dibuat menang — `Object.entries` lalu `break`.
     #[test]
     fn the_first_cookable_recipe_wins_even_when_a_healthier_one_is_possible() {
         let r = run(serde_json::json!({
@@ -255,7 +250,6 @@ mod tests {
         assert_eq!(write_of(&r)["rpg"]["health"], serde_json::json!(100));
     }
 
-    /// Bahan habis TIDAK dihapus dari tas — `user.inventory[mat] -= qty` saja.
     #[test]
     fn a_depleted_material_stays_in_the_bag_as_zero() {
         let r = run(serde_json::json!({
@@ -280,7 +274,7 @@ mod tests {
     }
 
     #[test]
-    fn the_recipe_table_keeps_every_js_row() {
+    fn recipe_table_contains_all_entries() {
         assert_eq!(RECIPES.len(), 4);
         let want: Recipe = ("fish_soup", "🍲 Sup Ikan", &[("fish", 2)], 30);
         assert_eq!(RECIPES[0], want);

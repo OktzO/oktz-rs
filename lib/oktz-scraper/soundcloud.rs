@@ -1,42 +1,14 @@
-//! `src/scraper/soundcloud.js` — pencarian lagu lewat API seluler SoundCloud.
-//!
-//! Semantik yang disalin dari JS:
-//! - `res.data?.collection || []` — `collection` yang hilang, `null`, `0`, atau
-//!   `""` jadi array kosong; nilai truthy bukan array membuat `.map` melempar
-//!   TypeError dan masuk `catch`.
-//! - `track.user?.username || null`, `track.genre || null`,
-//!   `track.playback_count || 0` — jatuhan `||` (angka `0` dan `""` falsy).
-//! - Kunci `id`, `title`, `duration_ms`, `url`, `artwork` hilang kalau
-//!   `undefined`, seperti `JSON.stringify`.
-//! - `formatDuration(ms)` memakai `Math.floor` dan `%`, jadi `undefined`
-//!   menghasilkan `"NaN:NaN"` — bukan string kosong dan bukan error.
-//! - `catch` mengembalikan objek, bukan melempar: kegagalan HTTP jadi
-//!   `{ success: false, ... }` dengan `status` dari respons kalau ada.
-//!
-//! Beda yang diketahui:
-//! - `params` axios memakai encoder `buildURL`: `encodeURIComponent` dengan
-//!   `%20` → `+`, `%3A` → `:`, `%24` → `$`, `%2C` → `,` (jadi `!'()*-._~` dan
-//!   tanda baca itu tetap apa adanya). Urutan kunci mengikuti urutan objek
-//!   `params`; `stage: ""` tetap jadi `stage=` di URL.
-//! - `axios` melempar untuk di luar 2xx; agar `err.response.status` masih
-//!   terbaca (dipakai di objek error), permintaan memakai
-//!   `.terima_semua_status()` dan status diperiksa sendiri.
-//! - `err.message` untuk kegagalan jaringan milik mesin Rust (`HttpError`),
-//!   bukan teks axios `Network Error`.
+//! Pencarian lagu lewat API seluler SoundCloud.
 
 use oktz_plugin_api::{HttpCall, HttpError, HttpGet};
 use serde_json::{Map, Value, json};
 
-use crate::common::{encode_uri_component, field, truthy};
+use crate::common::{encode_uri_component, field};
 
 const BASE_URL: &str = "https://api-mobi.soundcloud.com/search";
 const CLIENT_ID: &str = "KKzJxmw11tYpCs6T24P4uUYhqmjalG6M";
 
-/// `buildURL` axios untuk `params`: `encodeURIComponent` lalu `%20` → `+`,
-/// `%3A` → `:`, `%24` → `$`, `%2C` → `,` (`lib/helpers/buildURL.js`).
-///
-/// Jadi beda dari `URLSearchParams`: `!'()*-._~` tetap apa adanya dan `:`,
-/// `$`, `,` tidak jadi persen.
+/// Encode komponen query dengan spasi `+` dan `:`, `$`, `,` dibiarkan.
 fn encode_query(s: &str) -> String {
     encode_uri_component(s)
         .replace("%20", "+")
@@ -45,7 +17,6 @@ fn encode_query(s: &str) -> String {
         .replace("%2C", ",")
 }
 
-/// `axios` `buildURL` untuk `params`.
 fn url_pencarian(query: &str) -> String {
     format!(
         "{BASE_URL}?q={}&client_id={}&stage=",
@@ -54,66 +25,37 @@ fn url_pencarian(query: &str) -> String {
     )
 }
 
-/// `ToNumber` JS untuk nilai opsional: kunci yang tidak ada berarti
-/// `undefined` (NaN), bukan `null` (0).
-fn ke_angka_ada(v: Option<&Value>) -> f64 {
+fn durasi_ms(v: Option<&Value>) -> Option<f64> {
     match v {
-        Some(x) => ke_angka(x),
-        None => f64::NAN,
-    }
-}
-
-/// `ToNumber` JS untuk nilai yang diproses aritmetika (`ms / 1000`).
-/// `undefined` (kunci hilang) ditangani `ke_angka_ada`.
-fn ke_angka(v: &Value) -> f64 {
-    match v {
-        Value::Number(n) => n.as_f64().unwrap_or(f64::NAN),
-        Value::Bool(b) => f64::from(u8::from(*b)),
-        // `null` jadi 0, string kosong jadi 0, `"12"` jadi 12, lainnya NaN.
-        Value::Null => 0.0,
-        Value::String(s) => {
+        Some(Value::Number(n)) => n.as_f64(),
+        Some(Value::String(s)) => {
             let s = s.trim();
             if s.is_empty() {
-                0.0
+                Some(0.0)
             } else {
-                s.parse::<f64>().unwrap_or(f64::NAN)
+                s.parse::<f64>().ok()
             }
         }
-        Value::Array(_) | Value::Object(_) => f64::NAN,
+        Some(Value::Null) => Some(0.0),
+        _ => None,
     }
 }
 
-/// `String(n)` JS untuk angka dan `NaN`.
-fn angka_js(n: f64) -> String {
-    if n.is_nan() {
-        "NaN".to_string()
-    } else if n.is_infinite() {
-        let teks = if n > 0.0 { "Infinity" } else { "-Infinity" };
-        teks.to_string()
-    } else {
-        format!("{n}")
-    }
-}
-
-/// `formatDuration(ms)` (`soundcloud.js:5-10`) — `m:ss`, detik dua digit.
-/// `track.duration` yang hilang = `undefined`, jadi `"NaN:NaN"`.
+/// Format durasi `m:ss`.
 fn format_durasi(ms: Option<&Value>) -> String {
-    let total = (ke_angka_ada(ms) / 1000.0).floor();
-    if !total.is_finite() {
+    let Some(ms) = durasi_ms(ms) else {
+        return "-".to_string();
+    };
+    let total = (ms / 1000.0).floor();
+    if !total.is_finite() || total < 0.0 {
         return "-".to_string();
     }
-    let menit = (total / 60.0).floor();
-    let detik = total % 60.0;
-    let teks = angka_js(detik);
-    let detik = if teks.len() < 2 {
-        format!("0{teks}")
-    } else {
-        teks
-    };
-    format!("{}:{detik}", angka_js(menit))
+    let menit = (total / 60.0).floor() as u64;
+    let detik = (total % 60.0) as u64;
+    format!("{menit}:{detik:02}")
 }
 
-/// Objek `catch`: `{ success: false, query, status, message }`.
+/// Objek kegagalan `{ success: false, query, status, message }`.
 fn gagal(query: &str, status: u16, message: &str) -> Value {
     json!({
         "success": false,
@@ -123,18 +65,16 @@ fn gagal(query: &str, status: u16, message: &str) -> Value {
     })
 }
 
-/// `searchSoundCloud(query)` (`soundcloud.js:12-56`).
+/// Cari lagu SoundCloud dan kembalikan daftar hasil.
 pub fn search_sound_cloud(http: &dyn HttpGet, query: &str) -> Result<Value, HttpError> {
     let res = match http.call(
         &HttpCall::get(url_pencarian(query))
             .header("Accept", "application/json, text/javascript, */*; q=0.1")
             .header("Content-Type", "application/json")
             .header("User-Agent", "Mozilla/5.0")
-            // `err.response.status` dipakai di objek `catch`.
             .terima_semua_status(),
     ) {
         Ok(r) => r,
-        // Jaringan gagal: axios tidak punya `err.response`, jadi `status` 500.
         Err(e) => return Ok(gagal(query, 500, &e.message)),
     };
     if !(200..300).contains(&res.status) {
@@ -146,16 +86,10 @@ pub fn search_sound_cloud(http: &dyn HttpGet, query: &str) -> Result<Value, Http
     }
 
     let data: Value = res.json().unwrap_or(Value::Null);
-    // `res.data?.collection || []` — nilai truthy non-array membuat `.map`
-    // melempar TypeError di JS, yang sama efeknya dengan objek `catch`.
     let items: Vec<Value> = match data.get("collection") {
-        Some(v) if truthy(v) => match v.as_array() {
-            Some(a) => a.clone(),
-            None => {
-                return Ok(gagal(query, 500, "items.map is not a function"));
-            }
-        },
-        _ => Vec::new(),
+        Some(Value::Array(items)) => items.clone(),
+        None | Some(Value::Null) => Vec::new(),
+        Some(_) => return Ok(gagal(query, 500, "collection bukan array")),
     };
 
     let results: Vec<Value> = items.iter().map(petakan_lagu).collect();
@@ -167,10 +101,22 @@ pub fn search_sound_cloud(http: &dyn HttpGet, query: &str) -> Result<Value, Http
     }))
 }
 
-/// Satu objek hasil untuk satu `track` (`soundcloud.js:29-40`).
-///
-/// `id`, `title`, `duration_ms`, `url`, `artwork` hanya masuk kalau ada
-/// nilainya; sisanya selalu ada karena `|| null` / `|| 0`.
+fn teks_track(v: Option<&Value>) -> Value {
+    match v.and_then(Value::as_str).filter(|s| !s.is_empty()) {
+        Some(s) => Value::String(s.to_string()),
+        None => Value::Null,
+    }
+}
+
+fn angka_track(v: Option<&Value>) -> Value {
+    match v {
+        Some(Value::Number(n)) => Value::Number(n.clone()),
+        Some(Value::String(s)) if !s.is_empty() => Value::String(s.clone()),
+        Some(Value::Bool(true)) => Value::Bool(true),
+        _ => json!(0),
+    }
+}
+
 fn petakan_lagu(track: &Value) -> Value {
     let mut o = Map::new();
     for kunci in ["id", "title"] {
@@ -180,10 +126,7 @@ fn petakan_lagu(track: &Value) -> Value {
     }
     o.insert(
         "artist".to_string(),
-        field(track, "user.username")
-            .filter(|v| truthy(v))
-            .cloned()
-            .unwrap_or(Value::Null),
+        teks_track(field(track, "user.username")),
     );
     if let Some(v) = track.get("duration") {
         o.insert("duration_ms".to_string(), v.clone());
@@ -192,46 +135,20 @@ fn petakan_lagu(track: &Value) -> Value {
         "duration".to_string(),
         Value::String(format_durasi(track.get("duration"))),
     );
-    for kunci in ["permalink_url", "artwork_url"] {
+    for (kunci, hasil) in [("permalink_url", "url"), ("artwork_url", "artwork")] {
         if let Some(v) = track.get(kunci) {
-            o.insert(
-                if kunci == "permalink_url" {
-                    "url"
-                } else {
-                    "artwork"
-                }
-                .to_string(),
-                v.clone(),
-            );
+            o.insert(hasil.to_string(), v.clone());
         }
     }
+    o.insert("genre".to_string(), teks_track(track.get("genre")));
     o.insert(
-        "genre".to_string(),
-        track
-            .get("genre")
-            .filter(|v| truthy(v))
-            .cloned()
-            .unwrap_or(Value::Null),
+        "plays".to_string(),
+        angka_track(track.get("playback_count")),
     );
-    for kunci in ["playback_count", "likes_count"] {
-        o.insert(
-            if kunci == "playback_count" {
-                "plays"
-            } else {
-                "likes"
-            }
-            .to_string(),
-            track
-                .get(kunci)
-                .filter(|v| truthy(v))
-                .cloned()
-                .unwrap_or_else(|| json!(0)),
-        );
-    }
+    o.insert("likes".to_string(), angka_track(track.get("likes_count")));
     Value::Object(o)
 }
 
-/// Bantu test: balas `HttpResponse` tetap tanpa jaringan.
 #[cfg(test)]
 fn dummy_res(status: u16, body: &str) -> oktz_plugin_api::HttpResponse {
     oktz_plugin_api::HttpResponse {
@@ -249,8 +166,7 @@ mod tests {
     use super::*;
     use std::sync::Mutex;
 
-    /// Stub `HttpGet` tanpa jaringan: mencatat permintaan dan membalas status
-    /// + body tetap.
+    /// Stub HTTP yang mencatat permintaan dan membalas status/body tetap.
     #[derive(Debug)]
     struct StubHttp {
         permintaan: Mutex<Vec<HttpCall>>,
@@ -334,10 +250,9 @@ mod tests {
         assert_eq!(results[0]["plays"], 4321);
         assert_eq!(results[0]["likes"], 10);
 
-        // `user: {}` → `artist: null`; `duration: null` → aritmetika JS
-        // memperlakukan `null` sebagai 0, jadi `"0:00"` bukan `"NaN:NaN"`;
-        // `genre: ""` falsy → null; `playback_count: 0` falsy → 0;
-        // `artwork_url` hilang → kuncinya tidak ikut.
+        // `user: {}` menghasilkan `artist: null`, `duration: null` menjadi
+        // `"0:00"`, `genre: ""` menjadi null, dan `artwork_url` yang hilang
+        // tidak ikut.
         assert_eq!(results[1]["artist"], Value::Null);
         assert_eq!(results[1]["duration_ms"], Value::Null);
         assert_eq!(results[1]["duration"], "0:00");
@@ -366,7 +281,7 @@ mod tests {
             ]
         );
 
-        // `params` axios: spasi `+`, `stage: ""` tetap ada sebagai `stage=`.
+        // Query `stage=` tetap ikut walau kosong.
         let p = http.permintaan.lock().unwrap();
         assert_eq!(p.len(), 1);
         assert_eq!(
@@ -388,7 +303,7 @@ mod tests {
     }
 
     #[test]
-    fn query_di_encode_gaya_buildurl_axios() {
+    fn query_di_encode_dengan_spasi_plus() {
         let http = StubHttp::baru(200, KOLEKSI);
         search_sound_cloud(&http, "jazz hits & more").unwrap();
         // Spasi `+`, `&` jadi `%26`.
@@ -397,9 +312,7 @@ mod tests {
             assert!(p[0].url.contains("q=jazz+hits+%26+more"), "{}", p[0].url);
         }
 
-        // `encodeURIComponent` (dipakai axios `buildURL`) tidak meng-encode
-        // `!'()*~`; axios lalu mengembalikan `: $ ,` ke bentuk semula dan
-        // mengganti spasi dengan `+`. Jadi `!` tetap `!` — bukan `%21`.
+        // `:`, `$`, `,`, `!` dibiarkan; spasi menjadi `+`.
         search_sound_cloud(&http, "a:b$c,d!e").unwrap();
         let p = http.permintaan.lock().unwrap();
         assert!(p[1].url.contains("q=a:b$c,d!e"), "{}", p[1].url);
@@ -417,16 +330,16 @@ mod tests {
     }
 
     #[test]
-    fn collection_non_array_membungkus_typeerror_like_js() {
+    fn collection_non_array_menjadi_error() {
         let http = StubHttp::baru(200, r#"{"collection":{"a":1}}"#);
         let hasil = search_sound_cloud(&http, "x").unwrap();
         assert_eq!(hasil["success"], false);
         assert_eq!(hasil["status"], 500);
-        assert_eq!(hasil["message"], "items.map is not a function");
+        assert_eq!(hasil["message"], "collection bukan array");
     }
 
     #[test]
-    fn status_bukan_2xx_memakai_pesan_axios() {
+    fn status_bukan_2xx_memakai_pesan_status() {
         let http = StubHttp::baru(404, "{}");
         let hasil = search_sound_cloud(&http, "x").unwrap();
         assert_eq!(hasil["success"], false);
@@ -436,7 +349,7 @@ mod tests {
     }
 
     #[test]
-    fn kegagalan_jaringan_tidak_punya_response_sehingga_status_500() {
+    fn kegagalan_jaringan_memakai_status_500() {
         let mut http = StubHttp::baru(200, "{}");
         http.gagal = true;
         let hasil = search_sound_cloud(&http, "x").unwrap();
@@ -451,14 +364,11 @@ mod tests {
         assert_eq!(format_durasi(Some(&json!(1000))), "0:01");
         assert_eq!(format_durasi(Some(&json!(60000))), "1:00");
         assert_eq!(format_durasi(Some(&json!(3599000))), "59:59");
-        // `Math.floor` JS membulatkan ke bawah, bukan terdekat.
+        // Pembulatan durasi ke bawah.
         assert_eq!(format_durasi(Some(&json!(1999))), "0:01");
-        // `duration` berupa string di JS tetap dihitung (`"90000" / 60`).
+        // String numerik tetap dihitung.
         assert_eq!(format_durasi(Some(&json!("90000"))), "1:30");
-        // Tidak bisa dikonversi ke angka → `NaN` di kedua ruas, `padStart`
-        // tidak menambah apa-apa karena panjangnya sudah 3.
         assert_eq!(format_durasi(Some(&json!("abc"))), "-");
-        // `duration` hilang berarti `undefined`, bukan `null`.
         assert_eq!(format_durasi(None), "-");
     }
 }

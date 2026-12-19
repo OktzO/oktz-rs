@@ -1,23 +1,4 @@
-//! `src/scraper/ytdl.js` — konversi YouTube lewat `d.ymcdn.org`.
-//!
-//! Yang ikut disalin dari JS:
-//! - `ytdl` dibungkus `try/catch` yang mengembalikan
-//!   `{ status: false, mess: "System Error: " + e.message }` — jadi semua
-//!   kegagalan, termasuk yang tidak diharapkan, TIDAK jadi `Err`.
-//! - `params` axios diserialisasi gaya `URLSearchParams` (spasi `+`), urutan
-//!   kunci mengikuti urutan objek `params` di JS.
-//! - Polling: `while (progress < 3 && attempts < 20)`, jeda 250 ms hanya kalau
-//!   progress masih di bawah 3, lalu cek `attempts >= 20 && progress < 3`.
-//! - `Number(data?.progress || 0)` bisa `NaN`; `NaN < 3` false di JS, jadi
-//!   polling berhenti lebih awal dan hasilnya tetap dianggap sukses.
-//!
-//! Beda yang diketahui:
-//! - `timeout: 60000` milik instance axios tidak ditiru (batas mesin, bukan
-//!   tampilan); `UreqHttp` memakai batas global 20 detik.
-//! - `setTimeout(250)` jadi `std::thread::sleep`, jadi fungsi ini memblokir
-//!   thread selama polling.
-//! - `Math.random()` jadi `rand::random::<f64>()`; bentuk keduanya angka desimal
-//!   terpendek yang bolak-balik tepat, jadi query `_=` punya bentuk sama.
+//! Konversi YouTube lewat d.ymcdn.org dengan polling progres.
 
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -26,59 +7,53 @@ use oktz_plugin_api::{HttpCall, HttpError, HttpGet};
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
-use crate::common::truthy;
-
 const UA: &str = "Mozilla/5.0 (Linux; Android 16; NX729J) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.7271.123 Mobile Safari/537.36";
 
 const REFERER: &str = "https://id.ytmp3.mobi/";
 
 const INIT_URL: &str = "https://d.ymcdn.org/api/v1/init";
 
-/// `CONVERT_FAILURE_MESSAGE` (`ytdl.js:10`).
+/// Pesan bawaan saat konversi gagal.
 const GAGAL_KONVERSI: &str = "Gagal mendapatkan data konversi.";
 
-/// `this.CREATED_BY` / `this.NOTE` (`ytdl.js:112-113`).
+/// Metadata respons unduhan.
 const CREATED_BY: &str = "Ditzzy";
 const CATATAN: &str = "Thank you for using this scrape";
 
-/// `axios.create({ headers })` — dipakai ketiga permintaan.
+/// Header umum untuk semua permintaan.
 fn header_klient(req: HttpCall) -> HttpCall {
     req.header("user-agent", UA).header("referer", REFERER)
 }
 
-/// `String(v)` untuk nilai JSON — dipakai di templat pesan error.
-fn teks_js(v: &Value) -> String {
-    match v {
-        Value::String(s) => s.clone(),
-        Value::Null => "null".to_string(),
-        Value::Bool(b) => b.to_string(),
-        Value::Number(n) => n.to_string(),
-        Value::Array(a) => a.iter().map(teks_js).collect::<Vec<_>>().join(","),
-        Value::Object(_) => "[object Object]".to_string(),
-    }
-}
-
-/// `Number(v)` — hanya bentuk yang dipakai `progress` dan `error`. Nilai lain
-/// (objek/array) mengembalikan `NaN` seperti JS untuk kasus yang muncul di sini.
-fn angka_js(v: Option<&Value>) -> f64 {
-    match v {
-        None | Some(Value::Null) => 0.0,
-        Some(Value::Bool(b)) => f64::from(u8::from(*b)),
-        Some(Value::Number(n)) => n.as_f64().unwrap_or(f64::NAN),
-        Some(Value::String(s)) => {
+fn pick_number(v: Option<&Value>) -> Option<f64> {
+    match v? {
+        Value::Null => Some(0.0),
+        Value::Bool(b) => Some(f64::from(u8::from(*b))),
+        Value::Number(n) => n.as_f64(),
+        Value::String(s) => {
             let s = s.trim();
             if s.is_empty() {
-                0.0
+                Some(0.0)
             } else {
-                s.parse::<f64>().unwrap_or(f64::NAN)
+                s.parse::<f64>().ok()
             }
         }
-        Some(Value::Array(_)) | Some(Value::Object(_)) => f64::NAN,
+        Value::Array(_) | Value::Object(_) => None,
     }
 }
 
-/// `encodeURIComponent` gaya `URLSearchParams` axios: alfanumerik + `*-._`
-/// dibiarkan, spasi `+`, sisanya persen huruf besar.
+fn error_text(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.clone(),
+        Value::Number(n) => n.to_string(),
+        Value::Bool(b) => b.to_string(),
+        Value::Null => "null".to_string(),
+        other => other.to_string(),
+    }
+}
+
+/// Encode `application/x-www-form-urlencoded`: alfanumerik dan `* - . _`
+/// dibiarkan, spasi `+`, sisanya `%XX`.
 fn encode_query(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
@@ -94,7 +69,7 @@ fn encode_query(s: &str) -> String {
     out
 }
 
-/// `axios` `buildURL`: `?` kalau URL belum punya query, `&` kalau sudah punya.
+/// Tambah query dengan `?` atau `&` sesuai URL dasar.
 fn tambah_query(base: &str, bagian: &[(&str, String)]) -> String {
     let query = bagian
         .iter()
@@ -111,12 +86,12 @@ fn tambah_query(base: &str, bagian: &[(&str, String)]) -> String {
     }
 }
 
-/// `Math.random()` untuk parameter `_`.
+/// Nilai acak untuk parameter `_`.
 fn acak() -> String {
     rand::random::<f64>().to_string()
 }
 
-/// `YOUTUBE_ID_REGEX` (`ytdl.js:3-4`).
+/// Pola ID video YouTube.
 fn pola_id_youtube() -> &'static Regex {
     static P: OnceLock<Regex> = OnceLock::new();
     P.get_or_init(|| {
@@ -127,7 +102,7 @@ fn pola_id_youtube() -> &'static Regex {
     })
 }
 
-/// `extractVideoId(url)`.
+/// Ambil ID video dari URL YouTube.
 fn ambil_id_youtube(url: &str) -> Option<String> {
     pola_id_youtube()
         .captures(url)
@@ -135,27 +110,23 @@ fn ambil_id_youtube(url: &str) -> Option<String> {
         .map(|m| m.as_str().to_string())
 }
 
-/// `v` yang dipakai sebagai URL: falsy → `None`, non-string truthy → error
-/// (di JS axios melempar karena URL-nya bukan string).
 fn ambil_url(v: Option<&Value>, nama: &str) -> Result<Option<String>, HttpError> {
     match v {
-        Some(x) if truthy(x) => x
-            .as_str()
-            .map(|s| Some(s.to_string()))
-            .ok_or_else(|| HttpError {
-                message: format!("{nama} bukan string"),
-            }),
-        _ => Ok(None),
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) if s.is_empty() => Ok(None),
+        Some(Value::String(s)) => Ok(Some(s.clone())),
+        Some(_) => Err(HttpError {
+            message: format!("{nama} bukan string"),
+        }),
     }
 }
 
-/// `describeConvertFailure(convert)` (`ytdl.js:12-18`) tanpa argumen HTTP.
 fn deskripsi_gagal(convert: &Value) -> String {
     let kode = convert.get("error");
     let kosong = match kode {
         None | Some(Value::Null) => true,
         Some(Value::Number(n)) => n.as_f64() == Some(0.0),
-        Some(Value::String(s)) => s == "0",
+        Some(Value::String(s)) => s.is_empty() || s == "0",
         Some(_) => false,
     };
     if kosong {
@@ -163,18 +134,16 @@ fn deskripsi_gagal(convert: &Value) -> String {
     }
     format!(
         "{GAGAL_KONVERSI} (upstream error {})",
-        teks_js(kode.unwrap_or(&Value::Null))
+        error_text(kode.unwrap_or(&Value::Null))
     )
 }
 
-/// `describeConvertFailure(convert)` — diekspor JS; tidak melakukan permintaan
-/// apa pun, tapi tetap menerima `&dyn HttpGet` supaya semua scraper punya
-/// bentuk argumen yang sama.
+/// Deskripsi kegagalan konversi tanpa melakukan permintaan HTTP.
 pub fn describe_convert_failure(_http: &dyn HttpGet, convert: &Value) -> String {
     deskripsi_gagal(convert)
 }
 
-/// `ytdl(url, format = "mp3")` tanpa `try/catch` — `ytdl_inti` yang dibungkus.
+/// Jalur internal `ytdl` sebelum kegagalan dibungkus objek error.
 fn ytdl_inti(http: &dyn HttpGet, url: &str, format: Option<&str>) -> Result<Value, HttpError> {
     let Some(video_id) = ambil_id_youtube(url) else {
         return Ok(json!({
@@ -183,7 +152,6 @@ fn ytdl_inti(http: &dyn HttpGet, url: &str, format: Option<&str>) -> Result<Valu
         }));
     };
 
-    // `String(format || "mp3")` — string kosong ikut jatuh ke bawaan.
     let format = format.filter(|f| !f.is_empty()).unwrap_or("mp3");
     let normalized = if format.eq_ignore_ascii_case("mp4") {
         "mp4"
@@ -235,10 +203,11 @@ fn ytdl_inti(http: &dyn HttpGet, url: &str, format: Option<&str>) -> Result<Valu
     };
 
     let mut progress = 0.0f64;
-    let mut title = match convert.get("title") {
-        Some(t) if truthy(t) => t.clone(),
-        _ => Value::String(String::new()),
-    };
+    let mut title = convert
+        .get("title")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
     let mut attempts = 0;
     let max_attempts = 20;
 
@@ -247,16 +216,25 @@ fn ytdl_inti(http: &dyn HttpGet, url: &str, format: Option<&str>) -> Result<Valu
             .call(&header_klient(HttpCall::get(&progress_url)))?
             .json()
             .unwrap_or(Value::Null);
-        // `(data?.error || 0) > 0` — `|| 0` dulu, baru dibandingkan.
-        if angka_js(data.get("error").filter(|v| truthy(v))) > 0.0 {
+        if data
+            .get("error")
+            .filter(|v| !v.is_null())
+            .and_then(|v| pick_number(Some(v)))
+            .is_some_and(|n| n > 0.0)
+        {
+            let err = data.get("error").unwrap_or(&Value::Null);
             return Ok(json!({
                 "status": false,
-                "mess": format!("Error dari server: {}", teks_js(data.get("error").unwrap_or(&Value::Null))),
+                "mess": format!("Error dari server: {}", error_text(err)),
             }));
         }
-        progress = angka_js(data.get("progress"));
-        if let Some(t) = data.get("title").filter(|v| truthy(v)) {
-            title = t.clone();
+        progress = pick_number(data.get("progress")).unwrap_or(0.0);
+        if let Some(t) = data
+            .get("title")
+            .and_then(Value::as_str)
+            .filter(|t| !t.is_empty())
+        {
+            title = t.to_string();
         }
         if progress < 3.0 {
             attempts += 1;
@@ -273,13 +251,12 @@ fn ytdl_inti(http: &dyn HttpGet, url: &str, format: Option<&str>) -> Result<Valu
 
     let mut out = Map::new();
     out.insert("status".to_string(), Value::Bool(true));
-    out.insert("title".to_string(), title);
+    out.insert("title".to_string(), Value::String(title));
     out.insert("dl".to_string(), Value::String(download_url));
     Ok(Value::Object(out))
 }
 
-/// `ytdl(url, format = "mp3")` (`ytdl.js:20-108`) — `catch` mengubah semua
-/// kegagalan jadi `{ status: false, mess: "System Error: …" }`.
+/// Konversi YouTube; kegagalan dikembalikan sebagai `{ status: false, mess }`.
 pub fn ytdl(http: &dyn HttpGet, url: &str, format: Option<&str>) -> Result<Value, HttpError> {
     match ytdl_inti(http, url, format) {
         Ok(v) => Ok(v),
@@ -290,8 +267,7 @@ pub fn ytdl(http: &dyn HttpGet, url: &str, format: Option<&str>) -> Result<Value
     }
 }
 
-/// `new Youtube().download(url, format = "audio")` (`ytdl.js:110-143`) —
-/// `wrapResponse` digabung ke sini karena hanya dipakai sekali.
+/// Unduh YouTube dan bungkus hasil dalam `{ created_by, note, results }`.
 pub fn youtube_download(
     http: &dyn HttpGet,
     url: &str,
@@ -305,19 +281,24 @@ pub fn youtube_download(
     };
     let result = ytdl(http, url, Some(output_format))?;
 
-    let ada = result.get("status").map(truthy).unwrap_or(false)
-        && result.get("dl").map(truthy).unwrap_or(false);
-    if !ada {
-        let mess = match result.get("mess") {
-            Some(m) if truthy(m) => teks_js(m),
-            _ => "Gagal mengunduh konten YouTube".to_string(),
-        };
-        return Err(HttpError { message: mess });
+    let status_ok = result.get("status").and_then(Value::as_bool) == Some(true);
+    let dl_ok = result
+        .get("dl")
+        .and_then(Value::as_str)
+        .is_some_and(|s| !s.is_empty());
+    if !status_ok || !dl_ok {
+        let mess = result
+            .get("mess")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("Gagal mengunduh konten YouTube");
+        return Err(HttpError {
+            message: mess.to_string(),
+        });
     }
 
     let dl = result.get("dl").cloned().unwrap_or(Value::Null);
     let mut results = Map::new();
-    // `title: result.title` — `undefined` tidak ikut di `JSON.stringify`.
     if let Some(t) = result.get("title") {
         results.insert("title".to_string(), t.clone());
     }
@@ -343,8 +324,7 @@ mod tests {
     use super::*;
     use std::sync::Mutex;
 
-    /// Stub `HttpGet` dengan antrean balasan: scraper ini memanggil beberapa
-    /// URL berbeda dalam satu alur, jadi balasan tidak bisa satu goolector.
+    /// Stub HTTP dengan antrean balasan untuk beberapa URL.
     #[derive(Debug)]
     struct StubHttp {
         permintaan: Mutex<Vec<oktz_plugin_api::HttpCall>>,
@@ -425,8 +405,7 @@ mod tests {
             p[0].url
                 .starts_with("https://d.ymcdn.org/api/v1/init?p=y&23=1llum1n471&_=")
         );
-        // `convertURL` dari fixture sudah punya `?`, jadi axios `buildURL`
-        // menambah `&` — bukan `?` kedua.
+        // `convertURL` sudah punya `?`, jadi query ditambahkan dengan `&`.
         assert!(
             p[1].url
                 .starts_with("https://d.ymcdn.org/api/v1/convert?token=abc&v=dQw4w9WgXcQ&f=mp3&_="),
@@ -472,9 +451,7 @@ mod tests {
         let hasil = ytdl(&tanpa_url, "https://youtu.be/dQw4w9WgXcQ", None).unwrap();
         assert_eq!(hasil["mess"], "Gagal mendapatkan data konversi.");
 
-        // `error: "0"` (string) tetap dianggap gagal; `error: 5` memakai
-        // keterangan upstream. `describeConvertFailure` sendiri tidak
-        // melakukan permintaan apa pun.
+        // `error: "0"` dianggap gagal; `error: 5` memakai keterangan upstream.
         assert_eq!(deskripsi_gagal(&json!({"error": "0"})), GAGAL_KONVERSI);
         assert_eq!(deskripsi_gagal(&json!({"error": null})), GAGAL_KONVERSI);
         assert_eq!(deskripsi_gagal(&json!({})), GAGAL_KONVERSI);
@@ -489,7 +466,7 @@ mod tests {
     }
 
     #[test]
-    fn error_dari_server_dan_kegagalan_jaringan_ikut_format_js() {
+    fn error_dari_server_dan_kegagalan_jaringan_memakai_format_pesan() {
         let http = stub(&[
             r#"{"convertURL":"https://konv/convert"}"#,
             r#"{"progressURL":"https://konv/p","downloadURL":"https://konv/d","title":"x"}"#,
@@ -498,11 +475,10 @@ mod tests {
         let hasil = ytdl(&http, "https://youtu.be/dQw4w9WgXcQ", Some("MP4")).unwrap();
         assert_eq!(hasil["status"], false);
         assert_eq!(hasil["mess"], "Error dari server: 3");
-        // Format `mp4` diteruskan apa adanya ke upstream.
+
         assert!(http.permintaan.lock().unwrap()[1].url.contains("&f=mp4&_="));
 
-        // Balasan bukan JSON = `data` berupa string di axios → `convertURL`
-        // kosong → init gagal.
+        // Balasan bukan JSON membuat `convertURL` kosong dan init gagal.
         let bukan_json = stub(&["bukan json sama sekali"]);
         let hasil = ytdl(&bukan_json, "https://youtu.be/dQw4w9WgXcQ", None).unwrap();
         assert_eq!(
@@ -526,7 +502,6 @@ mod tests {
         assert_eq!(hasil["results"]["url"], "https://konv/d.mp4");
         assert_eq!(hasil["results"]["format"], "mp4");
 
-        // Kegagalan `ytdl` diteruskan sebagai `Err` dengan teks `mess`.
         let gagal = stub(&[r#"{}"#]);
         let err = youtube_download(&gagal, "https://vimeo.com/1", None).unwrap_err();
         assert_eq!(

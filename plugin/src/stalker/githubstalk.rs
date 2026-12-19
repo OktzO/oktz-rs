@@ -1,15 +1,13 @@
 //! Stalk akun GitHub lewat Firefly
 //!
-//! `Keterbatasan:` `m.react('🔍')` terjadi sebelum permintaan, jadi pada cabang gagal reaksi
 //! terakhir yang ikut adalah `☢`.
 
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 use serde_json::Value;
 
-use super::npmstalk::{FIREFLY, NEXRAY, js_str, or_dash};
+use super::npmstalk::{FIREFLY, NEXRAY, or_dash, teks_json};
 use crate::tools::phisingataubukan::encode_uri_component;
 
-/// Kartu pakai saat `m.args[0]` kosong.
 pub(crate) fn help(prefix: &str) -> String {
     crate::common::i18n_tr_fill(
         "plugins.githubstalk.k2b68de808c",
@@ -35,7 +33,7 @@ pub(crate) struct Profil {
 /// Firefly.
 pub(crate) fn dari_firefly(d: &Value) -> Profil {
     Profil {
-        username: js_str(&d["username"]),
+        username: teks_json(&d["username"]),
         name: d["name"].clone(),
         company: d["company"].clone(),
         location: d["location"].clone(),
@@ -51,7 +49,7 @@ pub(crate) fn dari_firefly(d: &Value) -> Profil {
 /// Nexray — nama fieldnya berbeda.
 pub(crate) fn dari_nexray(r: &Value) -> Profil {
     Profil {
-        username: js_str(&r["username"]),
+        username: teks_json(&r["username"]),
         name: r["nickname"].clone(),
         company: r["company"].clone(),
         location: r["location"].clone(),
@@ -64,17 +62,15 @@ pub(crate) fn dari_nexray(r: &Value) -> Profil {
     }
 }
 
-/// `v ?? 0` — hanya `null` dan `undefined` yang jadi nol; `0` tetap `0`.
 fn nullish(v: &Value) -> String {
     if v.is_null() {
         "0".to_string()
     } else {
-        js_str(v)
+        teks_json(v)
     }
 }
 
 /// Caption. `name`/`company`/`location`/`bio`
-/// memakai `|| '-'`, tiga angka Repo/Followers/Following memakai `?? 0`.
 pub(crate) fn caption(p: &Profil) -> String {
     crate::common::i18n_tr_fill(
         "plugins.githubstalk.k0dddc0e416",
@@ -87,7 +83,7 @@ pub(crate) fn caption(p: &Profil) -> String {
             ("p5", &format!("{}", nullish(&p.followers))),
             ("p6", &format!("{}", nullish(&p.following))),
             ("p7", &format!("{}", or_dash(&p.bio))),
-            ("p8", &format!("{}", js_str(&p.url))),
+            ("p8", &format!("{}", teks_json(&p.url))),
         ],
     )
 }
@@ -124,9 +120,7 @@ pub fn githubstalk(ctx: Ctx) -> Reply {
         ))
     {
         let body = res.json().unwrap_or(Value::Null);
-        if body
-            .get("status")
-            .is_some_and(crate::common::js_truthy_value)
+        if body.get("status").is_some_and(crate::stalker::bernilai_ref)
             && body.get("data").is_some_and(|v| !v.is_null())
         {
             profil = Some(dari_firefly(&body["data"]));
@@ -140,9 +134,7 @@ pub fn githubstalk(ctx: Ctx) -> Reply {
         ))
     {
         let body = res.json().unwrap_or(Value::Null);
-        if body
-            .get("status")
-            .is_some_and(crate::common::js_truthy_value)
+        if body.get("status").is_some_and(crate::stalker::bernilai_ref)
             && body.get("result").is_some_and(|v| !v.is_null())
         {
             profil = Some(dari_nexray(&body["result"]));
@@ -154,14 +146,11 @@ pub fn githubstalk(ctx: Ctx) -> Reply {
     };
 
     let teks = caption(&profil);
-    // `if (d.avatar)` di versi awal: `undefined` itu falsy. `js_str` akan
-    // menulis `"null"` untuk JSON null, jadi yang dicek truthiness-nya, bukan
-    // string kosongnya.
-    let ada_avatar = crate::common::js_truthy_value(&profil.avatar);
+    let ada_avatar = crate::stalker::bernilai_ref(&profil.avatar);
     if !ada_avatar {
         Reply::text(teks).with_reaction("✅")
     } else {
-        Reply::image(MediaSource::url(js_str(&profil.avatar)), teks).with_reaction("✅")
+        Reply::image(MediaSource::url(teks_json(&profil.avatar)), teks).with_reaction("✅")
     }
 }
 

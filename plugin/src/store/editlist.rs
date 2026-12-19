@@ -1,10 +1,5 @@
-//! Ubah satu field entri `storeLists`.
-//!
-//! `Keterbatasan:` field `gambar` dan `video` tidak bisa dipindah — keduanya butuh
-//! reply/download media lalu upload, dan `Ctx` tidak membawa media. Percabangan itu
-//! dikembalikan sebagai pesan eksplisit (branch yang sama seperti di versi awal ketika
-//! tidak ada media), bukan diam-diam menyatakan berhasil. Kalau `Ctx` nanti membawa
-//! `quoted`, tinggal isi dua cabang itu.
+//! Field `gambar` dan `video` membutuhkan media/upload; tanpa media plugin membalas pesan
+//! eksplisit dan tidak menulis apa pun.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::Value;
@@ -79,13 +74,11 @@ pub fn editlist(ctx: Ctx) -> Reply {
                 .collect::<String>()
                 .replace('\n', " ");
             obj.insert("content".into(), Value::from(content));
-            // : `description` ikut dihitung ulang.
             obj.insert("description".into(), Value::from(preview));
         }
         "deskripsi" => {
             obj.insert("description".into(), Value::from(value.replace(";;", " ")));
         }
-        // Dua cabang ini di versi awal butuh media; lihat `Keterbatasan:` modul.
         "gambar" => return Reply::text(NO_MEDIA),
         "video" => {
             return Reply::text(
@@ -119,7 +112,6 @@ pub fn editlist(ctx: Ctx) -> Reply {
 }
 
 /// `(\d+)\s+(nama|isi|deskripsi|gambar|video)\s*(.*)` —.
-/// Field dikembalikan lowercase karena versi awal memakai flag `i`.
 fn parse_edit_command(text: &str) -> Option<(i64, &'static str, String)> {
     let t = text.trim_start();
     let digits: String = t.chars().take_while(char::is_ascii_digit).collect();
@@ -188,7 +180,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("editlist").unwrap();
         assert_eq!(p.meta.name, "editlist");
         assert_eq!(p.meta.alias, ["editinfo"]);
@@ -270,7 +262,6 @@ mod tests {
         assert!(text_of(&r).contains("✅ *INFORMASI DIPERBARUI*"));
     }
 
-    // : mengubah `isi` harus MENGHITUNG ULANG `description`.
     #[test]
     fn editing_content_also_recomputes_the_description_preview() {
         let r = run(
@@ -328,7 +319,7 @@ mod tests {
     }
 
     #[test]
-    fn field_matching_is_case_insensitive_like_the_js_regex() {
+    fn field_matching_is_case_insensitive() {
         let (_, field, value) = parse_edit_command("1 NAMA Baru").unwrap();
         assert_eq!(field, "nama");
         assert_eq!(value, "Baru", "nilai harus mempertahankan kapitalisasi");

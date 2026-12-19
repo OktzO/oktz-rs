@@ -1,19 +1,13 @@
 //! Model kartu interaktif WhatsApp (native flow) untuk plugin.
 //!
-//! Padanan JS-nya:
-//! - `src/lib/builder.js:544` — kelas `Button` (tombol + header + footer).
-//! - `src/lib/socket.js:358` — `sendInteractiveCard` (kirim kartu).
-//! - `src/lib/rich-messages.js:454` — `wrapInteractive` (pembungkus kartu ke
-//!   `viewOnceMessage` + `deviceListMetadata`).
+//! Bentuk yang dirender WA: `interactiveMessage` dibungkus `viewOnceMessage`
+//! (tipe `FutureProofMessage`) + `messageContextInfo` berisi
+//! `deviceListMetadata` versi 2 + stanza node `biz`. Bentuk legacy
+//! (`ListMessage`, `interactiveButtons` telanjang) relay-nya sukses tapi
+//! dibuang WA — jangan dipakai.
 //!
-//! Bentuk yang WA benar-benar render: `interactiveMessage` dibungkus
-//! `viewOnceMessage` (tipe `FutureProofMessage`) + `messageContextInfo`
-//! berisi `deviceListMetadata` versi 2 + extra stanza node `biz`. Bentuk
-//! legacy (`ListMessage`, `interactiveButtons` telanjang) relay-nya sukses
-//! tapi WA membuangnya diam-diam — jangan dipakai.
-//!
-//! `ponytail:` yang belum ada di sini: `AIRich` (kartu unifiedResponse) dan
-//! `templateMessage`. Carousel horizontal memakai [`Kartu::cards`].
+//! `ponytail:` `AIRich` (kartu unifiedResponse) dan `templateMessage` belum
+//! ada di sini. Carousel horizontal memakai [`Kartu::cards`].
 
 use serde::Serialize;
 use serde_json::Value;
@@ -23,8 +17,7 @@ use crate::registry::MediaSource;
 /// Parameter tombol native-flow — JSON mentah yang jadi `buttonParamsJson`.
 ///
 /// `serde_json::Value` biasa tidak bisa `Eq` (angka bisa NaN), padahal
-/// `Reply` harus `Eq` supaya router bisa memakainya sebagai nilai enum
-/// biasa. Wrapper ini tetap bisa diindeks seperti JSON biasa
+/// `Reply` harus `Eq`. Wrapper ini tetap bisa diindeks
 /// (`params["display_text"]`) dan dibandingkan lewat isi JSON-nya.
 #[derive(Debug, Clone, Default)]
 pub struct Params(Value);
@@ -71,8 +64,9 @@ impl std::ops::Index<&str> for Params {
 /// nama yang salah membuat tombol hilang tanpa error sama sekali, jadi
 /// daftar ini enum dan bukan string bebas.
 ///
-/// Daftarnya diambil dari `src/lib/builder.js` dan pemakaian nyata di
-/// `plugins/` (quick_reply ~105, single_select ~32, cta_url ~15, cta_copy ~8).
+/// Daftar aksi yang dikenali WA: `quick_reply`, `single_select`, `cta_url`,
+/// `cta_copy`, `cta_call`, `cta_reminder`, `cta_cancel_reminder`,
+/// `address_message`, `send_location`, dan slot kosong.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AksiTombol {
     /// `quick_reply` — balasan cepat: isi `id` = command yang dijalankan.
@@ -94,9 +88,8 @@ pub enum AksiTombol {
     Alamat,
     /// `send_location` — kirim lokasi.
     Lokasi,
-    /// `""` — slot tombol tanpa aksi. WA butuh minimal satu tombol yang
-    /// tidak berisi aksi agar native-flow dirender
-    /// (`plugins/main/allmenu.js:343` — `{ name: "", buttonParamsJson: "" }`).
+    /// `""` — slot tombol tanpa aksi. WA memerlukan minimal satu tombol
+    /// non-aksi agar native-flow dirender.
     Kosong,
 }
 
@@ -117,8 +110,7 @@ impl AksiTombol {
         }
     }
 
-    /// `name` string dari `interactiveButtons[]` JS. `None` = nama di luar
-    /// daftar yang dikenal WA.
+    /// Nama aksi wire. `None` = nama di luar daftar yang dikenal WA.
     pub fn from_name(name: &str) -> Option<Self> {
         Some(match name {
             "quick_reply" => Self::BalasanCepat,
@@ -155,14 +147,14 @@ impl Tombol {
         }
     }
 
-    /// Tombol dari `name` string (JS `interactiveButtons[].name`).
+    /// Tombol dari nama aksi wire.
     /// `None` = nama di luar daftar yang dikenal WA.
     pub fn dari_nama(name: &str, params: Value) -> Option<Self> {
         Some(Self::baru(AksiTombol::from_name(name)?, params))
     }
 
     /// `quick_reply` — `{"display_text", "id"}`. `id` = command yang
-    /// dijalankan saat tombol ditekan (JS `menu.js:520`).
+    /// dijalankan saat tombol ditekan.
     pub fn balas_cepat(display_text: impl Into<String>, id: impl Into<String>) -> Self {
         Self::baru(
             AksiTombol::BalasanCepat,
@@ -173,8 +165,7 @@ impl Tombol {
         )
     }
 
-    /// `cta_copy` — `{"display_text", "id", "copy_code"}` (JS
-    /// `styleteks.js`, `tools/`).
+    /// `cta_copy` — `{"display_text", "id", "copy_code"}`.
     pub fn salin(
         display_text: impl Into<String>,
         id: impl Into<String>,
@@ -190,8 +181,7 @@ impl Tombol {
         )
     }
 
-    /// `cta_url` — `{"display_text", "url", "merchant_url"}` (JS
-    /// `plugins/main/sc.js:44`).
+    /// `cta_url` — `{"display_text", "url", "merchant_url"}`.
     pub fn buka_url(display_text: impl Into<String>, url: impl Into<String>) -> Self {
         let url = url.into();
         Self::baru(
@@ -215,7 +205,7 @@ impl Tombol {
         )
     }
 
-    /// `single_select` — `{"title", "sections", "icon"}` (JS `menu.js:598`).
+    /// `single_select` — `{"title", "sections", "icon"}`.
     pub fn pilih(daftar: &Daftar) -> Self {
         Self::baru(
             AksiTombol::PilihSatuan,
@@ -257,7 +247,7 @@ impl Baris {
     }
 }
 
-/// Satu section `single_select` (JS `builder.js:617` `makeSection`).
+/// Satu section `single_select`.
 #[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
 pub struct Bagian {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -287,12 +277,12 @@ impl Bagian {
     }
 }
 
-/// Isi `buttonParamsJson` untuk `single_select` (JS `menu.js:598`).
+/// Isi `buttonParamsJson` untuk `single_select`.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct Daftar {
     pub title: String,
     pub sections: Vec<Bagian>,
-    /// `icon` — WA cuma kenal `"DEFAULT"` dan `"REVIEW"` (JS `menu.js:700`).
+    /// `icon` — WA mengenal `"DEFAULT"` dan `"REVIEW"`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
 }
@@ -317,10 +307,8 @@ impl Daftar {
     }
 }
 
-/// Header kartu: judul, subjudul, dan media (gambar) yang jadi sampul.
-///
-/// JS: `interactiveMessage.header` (`menu.js:598` — `title: ""`,
-/// `subtitle: config.bot.name`, `hasMediaAttachment: true`, `imageMessage`).
+/// Header kartu: judul, subjudul, dan media yang jadi sampul
+/// (`interactiveMessage.header`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct KartuHeader {
     pub title: Option<String>,
@@ -330,8 +318,7 @@ pub struct KartuHeader {
     /// `true` = media header video. Harus terpisah dari `media` karena
     /// upload/kirim video beda jalur.
     pub video: bool,
-    /// `gifPlayback: true` untuk header video. Hanya varian menu JS yang
-    /// memakainya; `sendButton` video biasa tidak.
+    /// `gifPlayback: true` untuk header video.
     pub gif_playback: bool,
 }
 
@@ -386,7 +373,7 @@ impl KartuHeader {
 }
 
 /// Kartu native-flow: body, footer, header, tombol, `messageParamsJson`, dan
-/// mention (JS `interactiveMessage`).
+/// mention.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Kartu {
     /// `body.text` — teks utama kartu.
@@ -405,37 +392,31 @@ pub struct Kartu {
     /// pipeline. Native-flow `single_select` tidak dirender di WA iOS/Business.
     pub list_message: bool,
     /// `nativeFlowMessage.messageParamsJson` — `bottom_sheet`,
-    /// `limited_time_offer`, `tap_target_configuration` (JS `menu.js:755`).
+    /// `limited_time_offer`, `tap_target_configuration`.
     pub params: Option<Params>,
     /// `contextInfo.mentionedJid` — mention di dalam kartu.
     pub mentions: Vec<String>,
-    /// `true` = kartu mengutip pesan pemicu (JS `quoted: m`).
+    /// `true` = kartu mengutip pesan pemicu.
     ///
-    /// Default `false`: sebagian plugin JS mengutip pesan lain (atau tidak
-    /// mengutip apa pun), jadi mengutip pemicu selalu bukan perilaku yang
-    /// benar.
+    /// Default `false`: mengutip pemicu harus diminta eksplisit.
     pub quote: bool,
-    /// `contextInfo.isForwarded` (JS `menucat.js:283`).
+    /// `contextInfo.isForwarded`.
     pub forwarded: bool,
-    /// `contextInfo.forwardingScore` (JS `menucat.js:283`).
+    /// `contextInfo.forwardingScore`.
     pub forwarding_score: Option<u32>,
-    /// `contextInfo.participant` (JS: `"0@s.whatsapp.net"`).
+    /// `contextInfo.participant` (mis. `"0@s.whatsapp.net"`).
     pub participant: Option<String>,
-    /// `contextInfo.quotedMessage` — teks yang dikutip. JS `menucat.js:290`
-    /// mengutip `conversation` berisi nama bot, bukan pesan pemicu.
+    /// `contextInfo.quotedMessage` — teks yang dikutip (`conversation`).
     pub quote_teks: Option<String>,
     /// `true` = kartu mengutip `orderMessage` dari akun resmi WhatsApp
-    /// (`0@s.whatsapp.net`). Dipakai menu Rubby.
+    /// (`0@s.whatsapp.net`).
     pub quote_order: bool,
-    /// `contextInfo.forwardedNewsletterMessageInfo` — badge saluran
-    /// (`saluranCtx()`).
+    /// `contextInfo.forwardedNewsletterMessageInfo` — badge saluran.
     pub newsletter: Option<crate::registry::NewsletterInfo>,
     /// `contextInfo` model lama (kompatibilitas tes/plugin).
     pub context_card: Option<Box<crate::registry::CardContext>>,
-    /// Teks cadangan kalau kartu gagal terkirim.
-    ///
-    /// JS melakukan hal yang sama di `menu.js:1379` (catch → `m.reply(text)`):
-    /// user tetap dapat isi menu walau WA menolak merender kartunya.
+    /// Teks cadangan kalau kartu gagal terkirim, supaya user tetap mendapat
+    /// isi pesan walau WA menolak merender kartunya.
     pub fallback_teks: Option<String>,
     /// Kartu-kartu carousel horizontal (`interactiveMessage.carouselMessage`).
     ///
@@ -492,31 +473,31 @@ impl Kartu {
         self
     }
 
-    /// Kartu mengutip pesan pemicu (JS `quoted: m`).
+    /// Kartu mengutip pesan pemicu.
     pub fn with_quote(mut self) -> Self {
         self.quote = true;
         self
     }
 
-    /// Kartu ditandai sebagai pesan ter-forward (JS `isForwarded: true`).
+    /// Kartu ditandai sebagai pesan ter-forward (`isForwarded: true`).
     pub fn forwarded(mut self) -> Self {
         self.forwarded = true;
         self
     }
 
-    /// `contextInfo.forwardingScore` (JS `menucat.js:283`).
+    /// `contextInfo.forwardingScore`.
     pub fn forwarding_score(mut self, skor: u32) -> Self {
         self.forwarding_score = Some(skor);
         self
     }
 
-    /// `contextInfo.participant` (JS: `"0@s.whatsapp.net"`).
+    /// `contextInfo.participant` (mis. `"0@s.whatsapp.net"`).
     pub fn participant(mut self, participant: impl Into<String>) -> Self {
         self.participant = Some(participant.into());
         self
     }
 
-    /// Kartu mengutip teks tertentu (JS `quotedMessage: { conversation }`).
+    /// Kartu mengutip teks tertentu (`quotedMessage: { conversation }`).
     pub fn quote_teks(mut self, teks: impl Into<String>) -> Self {
         self.quote_teks = Some(teks.into());
         self
@@ -528,13 +509,13 @@ impl Kartu {
         self
     }
 
-    /// Teks cadangan kalau kartu gagal terkirim (JS `catch` → `m.reply`).
+    /// Teks cadangan kalau kartu gagal terkirim.
     pub fn fallback_teks(mut self, teks: impl Into<String>) -> Self {
         self.fallback_teks = Some(teks.into());
         self
     }
 
-    /// Badge saluran (`saluranCtx()` — welcome.js:334-339).
+    /// Badge saluran.
     pub fn saluran(
         mut self,
         jid: impl Into<String>,
@@ -591,7 +572,7 @@ mod tests {
     }
 
     #[test]
-    fn single_select_menghasilkan_params_ala_js() {
+    fn single_select_menghasilkan_params() {
         let daftar = Daftar::baru("🍃 List Menu")
             .bagian(
                 Bagian::baru("Berikut adalah pilihan nya (1 kategori)")

@@ -1,14 +1,12 @@
-//! (`lirik`) — cari lirik lewat
+//! Cari lirik lagu.
 //!
-//! `Keterbatasan:` `fetchLyrics` menelan semua error axios dan mengembalikan `null`, jadi
-//! kegagalan jaringan berakhir di cabang "tidak ditemukan", bukan di `catch` handler.
-//! Cabang `catch` handler karena itu tidak bisa dicapai dari `Ctx` mana pun — sama seperti
-//! di versi awal — dan tetap ditulis supaya tidak hilang tanpa jejak.
+//! Kegagalan jaringan diperlakukan sebagai "tidak ditemukan"; cabang error handler
+//! tetap disediakan untuk kegagalan di luar pengambilan lirik.
 
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 use serde_json::Value;
 
-use crate::common::js_truthy;
+use crate::search::nilai_terisi;
 use crate::tools::phisingataubukan::encode_uri_component;
 
 /// Endpoint lirik.
@@ -39,7 +37,7 @@ pub(crate) fn not_found(query: &str) -> String {
 pub(crate) const SERVER_DOWN: &str =
     "Yah, server liriknya lagi ngambek nih kak 😭 Coba lagi nanti ya! 🛠️✨";
 
-/// Ambil nilai di jalur titik — padanan `a?.b?.c`.
+/// Ambil nilai menurut path bertitik.
 fn dig<'a>(v: &'a Value, path: &str) -> Option<&'a Value> {
     let mut cur = v;
     for seg in path.split('.') {
@@ -48,11 +46,7 @@ fn dig<'a>(v: &'a Value, path: &str) -> Option<&'a Value> {
     Some(cur)
 }
 
-/// `${value}` di versi awal — `undefined` untuk field yang hilang, `null`
-/// `null`, string apa adanya, nilai lain sebagai JSON kompak.
-///
-/// Sama dengan `search/apkmod.rs` dan `search/android1.rs`; kandidat
-/// `common.rs`.
+/// Nilai JSON untuk ditampilkan; field hilang menjadi `-`.
 pub(crate) fn interp(v: Option<&Value>) -> String {
     match v {
         None => "-".to_string(),
@@ -62,25 +56,24 @@ pub(crate) fn interp(v: Option<&Value>) -> String {
     }
 }
 
-/// `!data || !data.lyrics || !data.lyrics.plain_lyrics` + teks jawaban
-/// . `None` berarti cabang "tidak ditemukan".
+/// Susun jawaban lirik; `None` berarti "tidak ditemukan".
 pub(crate) fn lyrics_text(data: &Value, query: &str) -> Option<String> {
-    if !js_truthy(dig(data, "lyrics")) {
+    if !nilai_terisi(dig(data, "lyrics")) {
         return None;
     }
     let plain = dig(data, "lyrics.plain_lyrics")?;
-    if !js_truthy(Some(plain)) {
+    if !nilai_terisi(Some(plain)) {
         return None;
     }
 
     let title = match data.get("title") {
-        Some(v) if js_truthy(Some(v)) => interp(Some(v)),
+        Some(v) if nilai_terisi(Some(v)) => interp(Some(v)),
         _ => query.to_string(),
     };
     let artist = match data
         .get("artist")
-        .filter(|v| js_truthy(Some(*v)))
-        .or_else(|| dig(data, "lyrics.artist_name").filter(|v| js_truthy(Some(*v))))
+        .filter(|v| nilai_terisi(Some(*v)))
+        .or_else(|| dig(data, "lyrics.artist_name").filter(|v| nilai_terisi(Some(*v))))
     {
         Some(v) => interp(Some(v)),
         None => crate::common::i18n_tr("plugins.lirik.k8827e76f82"),
@@ -128,16 +121,16 @@ pub fn lirik(ctx: Ctx) -> Reply {
         return Reply::text(help(&ctx.prefix));
     }
 
-    // `fetchLyrics` mengembalikan `null` untuk status falsy, `result` kosong,
+    // Respons tanpa data atau berstatus gagal menghasilkan `None`,
     // dan error apa pun — jadi satu cabang "tidak ditemukan" untuk semuanya.
     let Ok(resp) = ctx.http.get(&api_url(query)) else {
         return Reply::text(not_found(query)).with_reaction("❌");
     };
     let root = resp.json().unwrap_or(Value::Null);
     // `fetchLyrics`: hanya `result` yang dipakai, dan hanya
-    // kalau `status` truthy. Tanpa `status`, hasilnya `null` seperti gagal.
+    // hanya respons dengan status benar dan `result` terisi yang dipakai.
     let data = match root.get("result") {
-        Some(v) if js_truthy(root.get("status")) && js_truthy(Some(v)) => v.clone(),
+        Some(v) if nilai_terisi(root.get("status")) && nilai_terisi(Some(v)) => v.clone(),
         _ => return Reply::text(not_found(query)).with_reaction("❌"),
     };
 
@@ -151,10 +144,10 @@ pub fn lirik(ctx: Ctx) -> Reply {
     }
 }
 
-/// Cabang `catch` handler.
+/// Pesan kegagalan handler.
 ///
 /// `Keterbatasan:` tidak bisa dicapai: satu-satunya pemanggilan jaringan dibungkus
-/// `try {} catch { return null }` di `fetchLyrics`, dan setelah itu tidak ada
+/// Pengambilan lirik mengembalikan `None` untuk semua kegagalan, dan setelah itu tidak ada
 /// lagi yang bisa melempar. Ditulis supaya teks aslinya tidak hilang.
 #[allow(dead_code)]
 pub(crate) fn server_down() -> Reply {
@@ -260,7 +253,7 @@ mod tests {
     }"#;
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("lirik").unwrap();
         assert_eq!(p.meta.name, "lirik");
         assert_eq!(p.meta.alias, ["lyric", "lyrics", "liriklagu"]);
@@ -367,8 +360,8 @@ mod tests {
     }
 
     #[test]
-    fn a_transport_failure_reads_as_not_found_like_the_js_catch() {
-        // `fetchLyrics` mengembalikan `null` untuk error axios.
+    fn a_transport_failure_reads_as_not_found() {
+        // Error transport pada pengambilan lirik diperlakukan sebagai tidak ditemukan.
         let r = run(Stub::empty(), "laguku");
         assert_eq!(body_of(&r), not_found("laguku"));
         assert_eq!(reaction_of(&r), Some("❌"));

@@ -23,7 +23,7 @@ fn galat_kadaluarsa() -> &'static str {
 }
 
 /// Deteksi galat unduh yang mengindikasikan media hangus dari server
-/// . Dua keyword terakhir tidak ada di versi awal tapi perlu di Rust:
+/// . Dua keyword terakhir ditambahkan untuk runtime Rust:
 /// wacore melempar galat internal seperti "Missing file_sha256 for unencrypted
 /// media" / "Missing media_key" untuk media yang kuncinya sudah dibakar server.
 fn galat_mengarah_ke_kadaluarsa(msg: &str) -> bool {
@@ -220,7 +220,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("rvo").unwrap();
         assert_eq!(p.meta.name, "rvo");
         assert_eq!(p.meta.alias, ["readvo", "readviewonce", "readview"]);
@@ -358,7 +358,7 @@ mod tests {
 
     #[test]
     fn empty_download_is_reported_as_expired() {
-        // versi awal: `if (!buffer) throw new Error("Gagal download media")` → catch
+        // plugin ini: `if (!buffer) throw new Error("Gagal download media")` → catch
         // match "Gagal download" → teks kadaluarsa. Unduhan kosong = sama.
         let stub = Stub {
             unduhan: Arc::new(Mutex::new(vec![])),
@@ -495,7 +495,7 @@ mod tests {
     }
 
     #[test]
-    fn other_incoming_media_is_ignored_like_js() {
+    fn other_incoming_media_is_ignored_like() {
         // Media trigger (bukan quoted) diabaikan — rvo hanya baca quoted.
         let ctx = Ctx {
             prefix: ".".into(),

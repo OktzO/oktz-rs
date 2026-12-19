@@ -1,15 +1,10 @@
-//! Nama command di versi awal adalah `gaycheck`, bukan `gay`
+//! Menunjuk member paling gay di grup.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
 use crate::common::{jid_number, random_index, roster_jids};
 
-/// `m.reply(text, { mentions: [orang1, orang2] })` — Router yang transmit
-/// mention ke `contextInfo`; di sini cukup dikembalikan sebagai JID.
 fn build(members: &[String]) -> Option<(String, Vec<String>)> {
-    // Dicek SEBELUM `random_index`: helper itu mengasumsikan `len > 0` (versi awal juga
-    // begitu — `participants[NaN]` = undefined, bukan crash). Mengacak dulu
-    // akan panic, dan "grup tanpa member" bukan kondisi yang boleh jadi panic.
     if members.is_empty() {
         return None;
     }
@@ -80,9 +75,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
-        // persis. `example` tidak ada di pluginConfig versi awal
-        // juga tidak ada di sini — jangan mengarang.
+    fn registers_with_expected_config() {
         let p = meta();
         assert_eq!(p.name, "gaycheck");
         assert_eq!(p.alias, ["howgay"]);
@@ -121,8 +114,6 @@ mod tests {
 
     #[test]
     fn the_reply_always_names_two_members_and_strips_the_server() {
-        // Dua anggota acak dari dua orang bisa sama (versi awal juga begitu), jadi
-        // yang diuji adalah bentuknya, bukan kombinasi spesifiknya.
         let ctx = ctx_of(&["628111@s.whatsapp.net", "628222@s.whatsapp.net"]);
         for _ in 0..50 {
             let (text, mentions) = build(&roster_jids(&ctx)).unwrap();
@@ -141,9 +132,8 @@ mod tests {
     }
 
     #[test]
-    fn a_single_member_may_be_picked_twice_exactly_like_js() {
+    fn a_single_member_may_be_picked_twice() {
         // `orang1` dan `orang2` diindependenkan, jadi satu anggota tunggal
-        // menghasilkan "X *Nge gay sama* X". Ini perilaku versi awal, bukan kebetulan.
         let only = vec!["628999@s.whatsapp.net".to_string()];
         let (text, mentions) = build(&only).unwrap();
         assert_eq!(text, "@628999 *Nge gay sama* @628999");
@@ -152,9 +142,6 @@ mod tests {
 
     #[test]
     fn an_empty_roster_reports_instead_of_panicking() {
-        // versi awal tidak mengecek roster kosong; `participants[NaN]` = undefined
-        // hasilnya `@undefined`. Di sini ditolak eksplisit supaya tidak pernah
-        // keluar teks berisi "undefined".
         assert!(build(&[]).is_none());
         let reply = gaycheck(ctx_of(&[]));
         assert_eq!(reply.text_body(), Some("❌ Tidak ada member di grup!"));

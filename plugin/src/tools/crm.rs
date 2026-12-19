@@ -19,7 +19,7 @@ const JENIS_TIDAK_DIDUKUNG: &str = "❌ Jenis pesan ini belum didukung untuk di-
 /// `toJsLiteral`.
 fn to_js_literal(value: &Value, indent: usize) -> String {
     match value {
-        Value::Null => "null".to_string(),
+        Value::Null => String::new(),
         Value::Bool(b) => b.to_string(),
         Value::Number(n) => n.to_string(),
         Value::String(s) => serde_json::to_string(s).unwrap_or_else(|_| "\"\"".to_string()),
@@ -69,7 +69,7 @@ fn is_valid_ident(k: &str) -> bool {
     chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$')
 }
 
-/// Bangun isi pesan dari `QuotedMessage` — padanan `normalizeForRelay`.
+/// Bangun isi pesan dari `QuotedMessage` — setara dengan `normalizeForRelay`.
 fn konten_dari_quoted(q: &QuotedMessage) -> Value {
     let mut map: Map<String, Value> = Map::new();
     match q.kind {
@@ -224,7 +224,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js_tanpa_quote() {
+    fn output_sesuai_format_tanpa_quote() {
         let r = crm(ctx_dengan(None, "crm", &[]));
         assert_eq!(
             body(&r),
@@ -233,7 +233,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js_jenis_tidak_didukung() {
+    fn output_sesuai_format_jenis_tidak_didukung() {
         let q = QuotedMessage {
             id: "q1".into(),
             sender: ME.into(),
@@ -250,7 +250,7 @@ mod tests {
     }
 
     #[test]
-    fn kode_teks_sama_dengan_js() {
+    fn kode_teks_sesuai_format() {
         let konten = konten_dari_quoted(&quoted_teks("Halo"));
         assert_eq!(
             kode_relay(&konten),
@@ -259,7 +259,7 @@ mod tests {
     }
 
     #[test]
-    fn nama_tipe_sama_dengan_js() {
+    fn nama_tipe_sesuai_format() {
         let konten = konten_dari_quoted(&quoted_teks("Halo"));
         assert_eq!(nama_tipe(&konten), "ExtendedTextMessage");
     }

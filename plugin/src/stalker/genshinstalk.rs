@@ -1,8 +1,7 @@
 //! Stalk akun Genshin Impact berdasarkan UID.
 //!
-//! `Keterbatasan:` versi awal bereaksi dua kali (`🕕` lalu `✅`/`❌`), sementara
+//! `Keterbatasan:` plugin ini bereaksi dua kali (`🕕` lalu `✅`/`❌`), sementara
 //! `Reply::with_reaction` hanya satu emoji — hanya reaksi akhir (`✅` / `❌`/`☢`) yang
-//! dibawa. Header `User-Agent` dikirim lewat `HttpCall::call`. `sock.sendMessage` dengan
 //! `quoted: m` tidak tersedia; image dikirim tanpa quote.
 
 use oktz_plugin_api::{Ctx, HttpCall, MediaSource, Reply, plugin};
@@ -43,8 +42,8 @@ pub fn genshinstalk(ctx: Ctx) -> Reply {
     };
 
     let data = res.json().unwrap_or(Value::Null);
-    if !crate::common::js_truthy(data.get("status"))
-        || !crate::common::js_truthy(data.get("result"))
+    if !crate::stalker::bernilai(data.get("status"))
+        || !crate::stalker::bernilai(data.get("result"))
     {
         return Reply::text(ctx.tr_fill(
             "plugins.genshinstalk.kbd6d980678",
@@ -207,7 +206,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("genshinstalk").unwrap();
         assert_eq!(p.meta.name, "genshinstalk");
         assert_eq!(p.meta.alias, ["genshin", "stalkgenshin", "gi"]);

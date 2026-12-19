@@ -1,9 +1,7 @@
-//! Sticker teks animasi lewat API Neoxr attp3,
+//! Sticker teks animasi lewat API Neoxr attp3.
 //!
-//! `Keterbatasan:` versi awal memiliki dua fallback yang tidak tersedia di registry Rust:
-//! (1) canvas `@napi-rs/canvas` untuk teks animasi lokal, dan (2) `addExifToWebp`. Keduanya
-//! tidak dapat dicerminkan, sehingga saat API gagal plugin jatuh ke balasan error (mirip
-//! cabang `catch` versi awal) dan frame animasi lokal tidak dikirim.
+//! Saat API gagal, plugin membalas template error; fallback canvas lokal tidak
+//! tersedia di runtime ini.
 
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 use serde_json::Value;
@@ -16,7 +14,7 @@ pub(crate) fn help(prefix: &str) -> String {
     )
 }
 
-/// Endpoint attp3 Neoxr (warna tetap `FF5733` seperti versi awal).
+/// Endpoint attp3 Neoxr dengan warna tetap `FF5733`.
 pub(crate) fn api_url(text: &str, api_key: &str) -> String {
     format!(
         "https://api.neoxr.eu/api/attp3?text={}&color=FF5733&apikey={api_key}",
@@ -41,7 +39,6 @@ pub(crate) fn api_url(text: &str, api_key: &str) -> String {
     is_bot_admin = false
 )]
 pub fn attp(ctx: Ctx) -> Reply {
-    // `text || m.quoted?.text`.
     let mut text = ctx.text.trim().to_string();
     if text.is_empty()
         && let Some(q) = ctx.quoted()
@@ -53,7 +50,7 @@ pub fn attp(ctx: Ctx) -> Reply {
         return Reply::text(help(&ctx.prefix));
     }
 
-    // versi awal `text.length` menghitung unit UTF-16; `chars().count()` yang terdekat.
+    // Batas panjang teks 100 karakter.
     if text.chars().count() > 100 {
         return Reply::text(ctx.tr("plugins.attp.kf9239101d9").to_string());
     }

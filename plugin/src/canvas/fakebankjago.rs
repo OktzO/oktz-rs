@@ -1,8 +1,4 @@
 //! Gambar tampilan saldo Bank Jago palsu.
-//!
-//! `Keterbatasan:` `Number(saldoClean).toLocaleString("id-ID")` memakai pemisah ribuan
-//! titik. Saldo sepanjang puluhan digit meleset: `Number` jadi `1e+20` (dan V8 menulis
-//! `100.000.000.000.000.000.000`), sedangkan `thousands_id` memformat digit apa adanya.
 
 use crate::tools::kalkulatormbg::thousands_id;
 use crate::tools::phisingataubukan::encode_uri_component;
@@ -10,10 +6,7 @@ use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 
 const MAKER_URL: &str = "https://api.nexray.eu.cc/maker/fakebank-jago";
 
-/// `(nama, saldo)` hasil pemecahan input.
-///
-/// Pemisah `|` didahulukan daripada `,` — sama seperti `if/else if` di versi awal.
-/// Saat tidak ada pemisah, keduanya kosong dan plugin jatuh ke kartu bantuan.
+/// Pecah input `nama|saldo` (atau `nama,saldo`); tanpa pemisah keduanya kosong.
 fn split_input(raw: &str) -> (String, String) {
     let raw = raw.trim();
     let sep = if raw.contains('|') {
@@ -30,7 +23,7 @@ fn split_input(raw: &str) -> (String, String) {
     )
 }
 
-/// `saldo.replace(/[^0-9]/g, "")`.
+/// Sisakan digit ASCII saja.
 fn digits_only(raw: &str) -> String {
     raw.chars().filter(char::is_ascii_digit).collect()
 }
@@ -185,7 +178,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("fakebankjago").unwrap();
         assert_eq!(p.meta.name, "fakebankjago");
         assert_eq!(p.meta.alias, ["fakebank-jago", "fakejago", "bankjago"]);
@@ -302,7 +295,6 @@ mod tests {
 
     #[test]
     fn an_empty_image_body_is_still_forwarded_as_bytes() {
-        // versi awal tidak mengecek panjang buffer; `Buffer.from([])` tetap terkirim.
         let http = Arc::new(Stub {
             resp: Some(Vec::new()),
             seen: Mutex::new(Vec::new()),

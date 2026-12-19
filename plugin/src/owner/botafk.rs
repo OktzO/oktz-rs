@@ -4,12 +4,11 @@ use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
 use crate::common::{format_duration, now_ms};
 
-/// `currentAfk && currentAfk.active` — `active` WAJIB true; objek yang ada
 /// tapi `active: false` berarti sudah offline.
 pub(crate) fn is_afk(ctx: &Ctx) -> bool {
     ctx.setting("botAfk")
         .and_then(|v| v.get("active"))
-        .is_some_and(crate::common::js_truthy_value)
+        .is_some_and(crate::owner::bernilai_ref)
 }
 
 /// `formatNow('HH:mm:ss')` — `common::time_hm` hanya memberi HH:mm, jadi detik
@@ -63,7 +62,6 @@ pub fn botafk(ctx: Ctx) -> Reply {
 
     if is_afk(&ctx) {
         // `Date.now() - currentAfk.since` — `since` yang tidak ada berarti
-        // NaN di versi awal; `unwrap_or(now)` supaya tidak jadi durasi gila.
         let since = ctx
             .setting("botAfk")
             .and_then(|v| v.get("since"))
@@ -83,7 +81,6 @@ pub fn botafk(ctx: Ctx) -> Reply {
             });
     }
 
-    // `m.args.join(' ') || 'AFK'` — string kosong (atau whitespace-only
     // sudah jadi satu token) jatuh ke default.
     let reason = ctx.args.join(" ");
     let reason = if reason.is_empty() {
@@ -141,7 +138,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("botafk").unwrap();
         assert_eq!(p.meta.name, "botafk");
         assert_eq!(p.meta.alias, ["afkbot", "afkmode"]);
@@ -253,7 +250,7 @@ mod tests {
         assert_eq!(
             write_of(&r)["active"],
             serde_json::json!(true),
-            "`currentAfk && currentAfk.active` exige active === true"
+            "hanya `active: true` yang dianggap aktif"
         );
     }
 

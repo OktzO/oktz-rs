@@ -1,13 +1,9 @@
-//! Port `parseCommand` (`src/lib/serialize.js:380-435`) + `getMessageBody`
-//! (`serialize.js:327-372`).
+//! Command body parsing for the router.
 //!
-//! Catatan yang perlu dijaga saat port:
-//! - Parameter `prefix` di JS adalah dead code — fungsi membaca daftar prefix
-//!   dari cache global. Di sini prefix jadi input eksplisit (lebih jujur), dan
-//!   caller yang controlling.`getCachedPrefixes` (serialize.js:45-63).
-//! - `config.command.caseSensitive` default false → command di-lowercase.
+//! Prefix matching follows the caller-provided order; an empty prefix is
+//! ignored. Case-insensitive mode lowercases only the command token.
 
-/// Hasil `parseCommand` JS.
+/// Parsed command body.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ParsedCommand {
     pub is_command: bool,
@@ -18,14 +14,14 @@ pub struct ParsedCommand {
     pub full_args: String,
 }
 
-/// Opsi parse yang memengaruhi perilaku.
+/// Parsing options.
 #[derive(Debug, Clone)]
 pub struct ParseOptions {
-    /// Prefix yang dicoba, berurutan. `config.command.prefix` selalu pertama.
+    /// Prefixes tried in order. Order matters when prefixes overlap.
     pub prefixes: Vec<String>,
-    /// Aktifkan branch noprefix (`database/prefix.json` `noprefix: true`).
+    /// Treat the first token as a command even without a configured prefix.
     pub no_prefix: bool,
-    /// Default false → command di-lowercase.
+    /// When false, the command token is lowercased.
     pub case_sensitive: bool,
 }
 
@@ -39,77 +35,76 @@ impl Default for ParseOptions {
     }
 }
 
-/// Prefix kosong akan match SEMUA pesan (JS punya bug ini juga karena
-/// `body.startsWith("")` selalu true). Guard di sini: prefix kosong dilewati.
 fn usable_prefix(p: &str) -> bool {
     !p.is_empty()
 }
 
-/// `parse.split(/\s+/)` setelah `.trim()` — hasilnya tidak pernah berisi
-/// string kosong, sama seperti JS.
 fn split_ws(s: &str) -> Vec<String> {
     s.split_whitespace().map(str::to_string).collect()
 }
 
-/// Port persis `parseCommand`.
+/// Parse a message body into command, args, and normalized/raw argument text.
+///
+/// Prefix matching stops at the first configured prefix that matches. If no
+/// prefix matches and `no_prefix` is enabled, a bare word is accepted when it
+/// is at most 20 ASCII characters of `[A-Za-z0-9_-]`.
 pub fn parse_command(body: &str, opts: &ParseOptions) -> ParsedCommand {
     let mut result = ParsedCommand::default();
     if body.is_empty() {
         return result;
     }
 
-    // Loop prefix. Panjang lebih panjang dulu? JS memakai urutan cache —
-    // jadi JANGAN reorder, "." dan "," bisa tumpang tindih.
     for p in &opts.prefixes {
         if !usable_prefix(p) || !body.starts_with(p.as_str()) {
             continue;
         }
         let without_prefix = body[p.len()..].trim();
         let parts = split_ws(without_prefix);
+        let first = parts.first().cloned().unwrap_or_default();
 
         result.is_command = true;
         result.prefix = p.clone();
-        // `parts[0]` bisa "" kalau body persis sama dengan prefix.
-        let first = parts.first().cloned().unwrap_or_default();
         result.command = if opts.case_sensitive {
-            first
+            first.clone()
         } else {
             first.to_lowercase()
         };
         result.args = parts.into_iter().skip(1).collect();
-        result.text = without_prefix[result.command.len().min(without_prefix.len())..]
-            .trim()
-            .to_string();
+        let rest = if first.is_empty() {
+            ""
+        } else {
+            without_prefix.strip_prefix(first.as_str()).unwrap_or("")
+        };
+        result.text = rest.trim().to_string();
         result.full_args = result.text.clone();
         return result;
     }
 
-    // Branch noprefix.
     if opts.no_prefix {
-        let parts = split_ws(body.trim());
-        if let Some(potential) = parts.first() {
+        let trimmed = body.trim();
+        let parts = split_ws(trimmed);
+        if let Some(potential) = parts.first().cloned() {
             let candidate = if opts.case_sensitive {
                 potential.clone()
             } else {
                 potential.to_lowercase()
             };
-            // Guard JS: `/^[a-z0-9_-]+$/i` dan `length <= 20`.
             let valid_chars = !candidate.is_empty()
+                && candidate.len() <= 20
                 && candidate
                     .chars()
                     .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
-            if valid_chars && candidate.len() <= 20 {
+            if valid_chars {
                 result.is_command = true;
                 result.prefix = String::new();
                 result.command = candidate;
-                result.args = parts.into_iter().skip(1).collect();
-                // JS: `text = args.join(" ")` (re-normalized).
-                result.text = result.args.join(" ");
-                // JS: `fullArgs = body.slice(cmd.length).trim()` (raw slice) —
-                // BEDA dari text. Pertahankan perbedaan ini.
-                result.full_args = body[result.command.len().min(body.len())..]
+                result.text = parts[1..].join(" ");
+                result.full_args = trimmed
+                    .strip_prefix(potential.as_str())
+                    .unwrap_or("")
                     .trim()
                     .to_string();
+                result.args = parts.into_iter().skip(1).collect();
             }
         }
     }
@@ -193,14 +188,13 @@ mod tests {
     }
 
     #[test]
-    fn empty_prefix_does_not_match_everything() {
-        // Guard: prefix "" harus di-skip, bukan match semua pesan.
+    fn empty_prefix_is_ignored() {
         let o = ParseOptions {
             prefixes: vec!["".into(), ".".into()],
             ..opts()
         };
         let r = parse_command("apapun", &o);
-        assert!(!r.is_command, "prefix kosong tidak boleh match semua");
+        assert!(!r.is_command, "empty prefix must not match every message");
     }
 
     #[test]
@@ -230,9 +224,8 @@ mod tests {
     }
 
     #[test]
-    fn noprefix_text_and_full_args_differ_preserved() {
-        // JS: text=args.join(" ") (re-normalized), fullArgs=body.slice(cmd).trim()
-        // (raw slice). Untuk input dengan spasi berlebih, keduanya berbeda.
+    fn noprefix_text_and_full_args_differ() {
+        // `text` is whitespace-normalized; `full_args` keeps the raw tail.
         let o = ParseOptions {
             no_prefix: true,
             ..opts()
@@ -245,9 +238,17 @@ mod tests {
 
     #[test]
     fn body_equal_to_prefix_yields_empty_command() {
-        // JS: parts[0] = "" → command="", isCommand=true. Menuju not-found path.
         let r = parse_command(".", &opts());
         assert!(r.is_command);
         assert_eq!(r.command, "");
+    }
+
+    #[test]
+    fn unicode_command_lowercasing_preserves_text() {
+        let r = parse_command(".İ x", &opts());
+        assert!(r.is_command);
+        assert_eq!(r.command, "i\u{307}");
+        assert_eq!(r.text, "x");
+        assert_eq!(r.args, vec!["x"]);
     }
 }

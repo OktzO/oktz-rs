@@ -7,22 +7,24 @@ fn help() -> String {
     crate::common::i18n_tr("plugins.hapusgrup.kf0892ba410")
 }
 
-/// Membersihkan JID: hanya menyimpan digit, `@`, dan titik (mirip `/[^0-9@.]/g` di versi awal).
+/// Bersihkan JID: hanya sisakan digit, `@`, dan titik.
 fn bersihkan_jid(raw: &str) -> String {
     raw.chars()
         .filter(|c| c.is_ascii_digit() || *c == '@' || *c == '.')
         .collect()
 }
 
-/// `m.args[0].replace(/[^0-9@.]/g, '')` lalu `if (!x.endsWith('@g.us')) x += '@g.us'`.
-/// Argumen yang tersaring habis jadi `"@g.us"` — versi awal tidak menolaknya, jadi
-/// penolakan hanya terjadi saat guard `!targetJid || !endsWith('@g.us')`.
-fn target_jid_dari_arg(raw: &str) -> String {
+/// Bentuk JID grup dari argumen; `None` bila tidak ada karakter yang tersisa.
+fn target_jid_dari_arg(raw: &str) -> Option<String> {
     let cleaned = bersihkan_jid(raw);
-    if cleaned.ends_with("@g.us") {
-        cleaned
+    let inti = cleaned.trim_end_matches(['@', '.']);
+    if inti.is_empty() {
+        return None;
+    }
+    if inti.ends_with("@g.us") {
+        Some(inti.to_string())
     } else {
-        cleaned + "@g.us"
+        Some(format!("{inti}@g.us"))
     }
 }
 
@@ -44,7 +46,10 @@ fn target_jid_dari_arg(raw: &str) -> String {
 )]
 pub fn hapusgrup(ctx: Ctx) -> Reply {
     let target_jid = match ctx.args.first() {
-        Some(raw) => target_jid_dari_arg(raw),
+        Some(raw) => match target_jid_dari_arg(raw) {
+            Some(jid) => jid,
+            None => return Reply::text(help()),
+        },
         None => {
             if ctx.is_group {
                 ctx.chat.clone()
@@ -112,8 +117,7 @@ mod tests {
     fn argumen_tanpa_gus_ditambahi_gus() {
         let ctx = ctx_sock_ok(vec!["1234567890".into()], false, "x");
         let r = hapusgrup(ctx);
-        // SockMati: `groupMetadata` gagal → `groupName = targetJid`, lalu
-        // `groupLeave` gagal → cabang catch versi awal `❌ Gagal keluar dari grup:...`
+        // SockMati: metadata dan groupLeave gagal sehingga keluar jalur error.
         assert_eq!(
             r.text_body().unwrap(),
             "❌ Gagal keluar dari grup: sock tidak tersedia"
@@ -122,22 +126,22 @@ mod tests {
 
     #[test]
     fn argumen_dibersihkan_dan_ditambahi_gus() {
-        // `replace(/[^0-9@.]/g, '')` membuang huruf, jadi `123-456@g.us` jadi
-        // `123456@.` lalu ditambahi `@g.us` — kuirk versi awal, bukan bug port.
-        assert_eq!(target_jid_dari_arg("123-456@g.us"), "123456@.@g.us");
-        assert_eq!(target_jid_dari_arg("1234567890"), "1234567890@g.us");
-        // Argumen yang tersaring habis jadi "@g.us" (mirip versi awal), bukan kartu bantuan.
-        assert_eq!(target_jid_dari_arg("abc"), "@g.us");
+        assert_eq!(
+            target_jid_dari_arg("123-456@g.us"),
+            Some("123456@g.us".to_string())
+        );
+        assert_eq!(
+            target_jid_dari_arg("1234567890"),
+            Some("1234567890@g.us".to_string())
+        );
+        assert_eq!(target_jid_dari_arg("abc"), None);
     }
 
     #[test]
-    fn argumen_tak_layak_tetap_masuk_cabang_catch() {
+    fn argumen_tak_layak_menampilkan_bantuan() {
         let ctx = ctx_sock_ok(vec!["abc".into()], false, "x");
         let r = hapusgrup(ctx);
-        assert_eq!(
-            r.text_body().unwrap(),
-            "❌ Gagal keluar dari grup: sock tidak tersedia"
-        );
+        assert!(r.text_body().unwrap().contains("ʜᴀᴘᴜs ɢʀᴜᴘ"));
     }
 
     #[test]
@@ -151,9 +155,7 @@ mod tests {
     }
 
     #[test]
-    fn terdaftar_dengan_semua_kunci_js() {
-        // versi awal `name: ['hapusgrup', 'deletegrup', 'delgrup']` — entri kedua
-        // ketiga masuk `commands`, `alias` versi awal kosong.
+    fn terdaftar_dengan_semua_kunci() {
         let p = oktz_plugin_api::find("hapusgrup").expect("hapusgrup terdaftar");
         assert_eq!(p.meta.name, "hapusgrup");
         assert_eq!(p.meta.commands, ["deletegrup", "delgrup"]);

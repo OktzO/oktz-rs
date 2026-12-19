@@ -2,7 +2,6 @@
 //!
 //! `Keterbatasan:` `TempMailCreate()` / `TempMailInbox()` dipanggil lewat crate
 //! `oktz_scraper::tempmail` (bukan menyalin logika scraper). Simpan email ke store user
-//! lewat `Mutation::SetUser`. `m.react("🕕")` / `✅` / `❌` / `☢` / `📭` — satu reaksi saja
 //! yang dibawa (`✅` atau error).
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
@@ -60,7 +59,6 @@ pub fn tempmail(ctx: Ctx) -> Reply {
                     .to_string();
 
                 let mut user_data = ctx.user_data.clone();
-                // versi awal: `db.getUser(sender) || {}` lalu `.tempmail = email`.
                 if let Some(obj) = user_data.as_object_mut() {
                     obj.insert("tempmail".to_string(), json!(email.clone()));
                 } else {
@@ -275,7 +273,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("tempmail").unwrap();
         assert_eq!(p.meta.name, "tempmail");
         assert_eq!(p.meta.alias, ["tmpmail", "tmp", "trashmail"]);
@@ -319,7 +317,6 @@ mod tests {
 
     #[test]
     fn create_gagal_tanpa_status() {
-        // `TempMailCreate` cuma mengembalikan `status:false` kalau axios
         // melempar; body 200 berisi `"status":false`
         // tetap dianggap sukses oleh scraper. Jadi kegagalan disimulasikan
         // lewat error transport.

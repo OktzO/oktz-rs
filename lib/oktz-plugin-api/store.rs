@@ -10,16 +10,16 @@ use serde_json::Value;
 /// profil user lain) menggandakan puncak memori. Implementasi produksi
 /// membungkus `Arc` snapshot yang sama dengan pipeline.
 pub trait StoreView: Send + Sync + std::fmt::Debug {
-    /// `db.getUser(key)` untuk kunci store apa adanya.
+    /// Nilai user untuk kunci store apa adanya.
     fn user(&self, key: &str) -> Option<Value>;
 
-    /// `Object.keys(db.data.users).length`.
+    /// Jumlah user di store.
     fn user_count(&self) -> usize;
 
     /// Iterasi seluruh user tanpa menyalin nilainya.
     fn for_each_user(&self, f: &mut dyn FnMut(&str, &Value));
 
-    /// `Object.keys(db.data.groups).length`.
+    /// Jumlah grup di store.
     fn group_count(&self) -> usize {
         0
     }

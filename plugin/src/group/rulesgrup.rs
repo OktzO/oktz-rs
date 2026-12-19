@@ -1,7 +1,5 @@
 //! `groups[chat].groupRules` + teks default.
 //!
-//! `Keterbatasan:` versi awal mengirim gambar asset `rules` + caption kalau
-//! `getAssetBuffer('rules')` ada, dan teks polos kalau tidak. `Ctx` tidak punya jalur
 //! asset, jadi port ini selalu cabang teks. Naik ke `Reply::Image` + `MediaSource::path`
 //! begitu router punya asset store.
 
@@ -53,7 +51,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("rulesgrup").unwrap();
         assert_eq!(p.meta.name, "rulesgrup");
         assert_eq!(p.meta.alias, ["grouprules", "aturangrup", "grules"]);

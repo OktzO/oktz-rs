@@ -4,9 +4,8 @@ use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
 use crate::common::first_keyword;
 
-/// `db.setting('cmdVn') || false`.
 pub(crate) fn current_enabled(ctx: &Ctx) -> bool {
-    crate::common::js_truthy(ctx.setting("cmdVn"))
+    crate::owner::bernilai(ctx.setting("cmdVn"))
 }
 
 pub(crate) const ON_MSG: &str = "✅ *ᴄᴍᴅ ᴠɴ ᴀᴋᴛɪꜰ*\n\n> Kirim voice note berisi nama command\n> Bot akan transkrip dan jalankan otomatis\n> Contoh: VN \"menu\" → trigger .menu";
@@ -55,7 +54,6 @@ pub(crate) fn invalid(prefix: &str) -> String {
 )]
 pub fn cmdvn(ctx: Ctx) -> Reply {
     match first_keyword(&ctx).as_deref() {
-        // `subCmd === 'status'` ikut cabang status bersama ketiadaan argumen.
         None | Some("status") => Reply::text(status_text(&ctx)),
         Some("on") => Reply::text(crate::common::i18n_tr("plugins.cmdvn.k8a59bdfc8b"))
             .with_mutation(Mutation::SetSetting {
@@ -105,7 +103,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("cmdvn").unwrap();
         assert_eq!(p.meta.name, "cmdvn");
         assert_eq!(p.meta.alias, ["voicecommand", "vncmd"]);
@@ -157,7 +155,6 @@ mod tests {
         let on = run(serde_json::json!({}), "on");
         assert_eq!(stored(&on), serde_json::json!(true));
         assert_eq!(text_of(&on), ON_MSG);
-        // Plugin ini TIDAK memanggil m.react — tidak boleh ada Reaction.
         assert!(matches!(
             on.without_mutations().tanpa_reaksi(),
             Reply::Text { .. }
@@ -183,7 +180,7 @@ mod tests {
     }
 
     #[test]
-    fn the_status_reply_uses_the_live_prefix_except_where_the_js_hardcodes_it() {
+    fn the_status_reply_uses_the_live_prefix_except_where_the_hardcodes_it() {
         let t = status_text(&Ctx {
             prefix: "#".into(),
             settings: serde_json::json!({}),
@@ -191,7 +188,7 @@ mod tests {
         });
         assert!(t.contains("#cmdvn on"), "prefix substitusi: {t}");
         assert!(t.contains("#cmdvn off"));
-        // `VN "menu" → trigger.menu` — literal di versi awal, bukan `{prefix}menu`.
+        // `VN "menu" → trigger.menu` — literal di plugin ini, bukan `{prefix}menu`.
         // Menempelkan prefix di sini akan mengubah teks yang ditampilkan.
         assert!(t.contains("VN \"menu\" → trigger .menu"), "{t}");
         assert!(!t.contains("trigger #menu"));

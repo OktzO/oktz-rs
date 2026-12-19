@@ -1,14 +1,10 @@
 //! GPT-4.1 Nano via OverChat.
-//!
-//! `Keterbatasan:` header per-request dan `salunanCtx()` tidak punya padanan di
-//! `Ctx`/`Reply` — lihat catatan di `claudehaiku.rs`.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
 use super::aiassist::{AiFailure, clip, failed};
 use super::claudehaiku::overchat_chat;
 
-/// `,30`.
 const MODEL: &str = "openai/gpt-4.1-nano-2025-04-14";
 const PERSONA: &str = "gpt-4o-landing";
 
@@ -141,7 +137,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("gpt5").unwrap();
         assert_eq!(p.meta.name, "gpt5");
         assert_eq!(p.meta.alias, ["gpt5nano", "gpt41"]);
@@ -193,7 +189,7 @@ mod tests {
         assert_eq!(sent["model"], MODEL);
         assert_eq!(sent["personaId"], PERSONA);
         let msgs = sent["messages"].as_array().unwrap();
-        assert_eq!(msgs.len(), 1, "gpt5.js tidak menambah pesan sistem");
+        assert_eq!(msgs.len(), 1, "tidak ada pesan sistem tambahan");
         assert_eq!(msgs[0]["role"], "user");
         assert_eq!(msgs[0]["content"], "Apa itu quantum computing?");
     }

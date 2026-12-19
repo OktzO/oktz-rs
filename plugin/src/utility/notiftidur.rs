@@ -3,14 +3,13 @@
 use oktz_plugin_api::{Ctx, Reply, plugin};
 use serde_json::Value;
 
-use crate::common::{joined_strings, js_truthy};
+use crate::common::joined_strings;
 use crate::utility::notifmakan::{
     entry_key, get_notif, jadwal_of, parse_jadwal, put_notif, status_of, store_of,
 };
 
 const SETTING_KEY: &str = "notifTidur";
 
-/// `setNotifTidur` — `lastSent` dan `createdAt` lama dipertahankan.
 fn set_notif_tidur(
     ctx: &Ctx,
     jadwal: &[String],
@@ -21,13 +20,13 @@ fn set_notif_tidur(
     let last_sent = prev
         .as_ref()
         .and_then(|p| p.get("lastSent"))
-        .filter(|v| js_truthy(Some(v)))
+        .filter(|v| !v.is_null())
         .cloned()
         .unwrap_or_else(|| serde_json::json!({}));
     let created_at = prev
         .as_ref()
         .and_then(|p| p.get("createdAt"))
-        .filter(|v| js_truthy(Some(v)))
+        .filter(|v| !v.is_null())
         .cloned()
         .unwrap_or_else(|| serde_json::json!(crate::common::now_ms()));
     put_notif(
@@ -62,7 +61,6 @@ fn jadwal_bold(existing: Option<&Value>) -> String {
     }
 }
 
-/// `existing.jadwal.map(j => `*${j}*`).join(', ')` — dipakai dua balasan
 /// "sudah aktif"/"diaktifkan kembali".
 fn jadwal_inline(existing: &Value) -> String {
     joined_strings(jadwal_of(existing))
@@ -147,7 +145,10 @@ pub fn notiftidur(ctx: Ctx) -> Reply {
 
     let bare = ctx.args.len() == 1;
     if sub.as_deref() == Some("on") && bare {
-        if let Some(entry) = existing.clone().filter(|e| js_truthy(e.get("enabled"))) {
+        if let Some(entry) = existing
+            .clone()
+            .filter(|e| e.get("enabled").and_then(Value::as_bool).unwrap_or(false))
+        {
             return Reply::text(ctx.tr_fill(
                 "plugins.notiftidur.kd6ec680f24",
                 &[
@@ -255,7 +256,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("notiftidur").unwrap();
         assert_eq!(p.meta.name, "notiftidur");
         assert_eq!(
@@ -271,10 +272,7 @@ mod tests {
         assert_eq!(p.meta.example, ".notiftidur on 22.00");
         assert_eq!(p.meta.cooldown, 5);
         assert_eq!(p.meta.energi, 0);
-        assert!(
-            !p.meta.is_group && !p.meta.is_private,
-            "keduanya false di JS"
-        );
+        assert!(!p.meta.is_group && !p.meta.is_private, "keduanya false");
     }
 
     #[test]

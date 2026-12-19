@@ -1,7 +1,5 @@
 //! Mencari fitur berdasarkan keyword
 //!
-//! `Keterbatasan:` `sock.sendButton` dengan header gambar `getAssetBuffer("foto")`
-//! dipetakan ke `Reply::interactive` + `CardHeader` image dari `config.assets["foto"]`
 //! (idiom `main/menu.rs`). Reaksi `🕕`/`✅`/`❌` dibuang: membungkus kartu dengan
 //! `with_reaction` membuat header media tidak pernah di-upload.
 
@@ -9,7 +7,6 @@ use oktz_core::i18n::{fill, keys::menu as mk};
 use oktz_plugin_api::registry::{CardHeader, CardList, CardRow, CardSection, InteractiveButton};
 use oktz_plugin_api::{Ctx, MediaSource, Reply, all_plugins, plugin};
 
-/// Aset `foto` — `getAssetBuffer("foto")` (idiom `main/menu.rs`).
 fn aset_foto(ctx: &Ctx) -> MediaSource {
     MediaSource::path(
         ctx.config()
@@ -43,7 +40,6 @@ pub(crate) fn levenshtein(s1: &str, s2: &str) -> usize {
     dp[m][n]
 }
 
-/// `getSimilarity`.
 pub(crate) fn similarity(s1: &str, s2: &str) -> f64 {
     let max_len = s1.chars().count().max(s2.chars().count());
     if max_len == 0 {
@@ -71,7 +67,6 @@ pub(crate) fn cocok_keyword(teks: &str, keyword: &str) -> bool {
     similarity(&teks_lower, &keyword_lower) >= 0.6
 }
 
-/// Satu fitur dari registry — cerminan objek plugin versi awal.
 struct Fitur {
     name: String,
     alias: Vec<String>,
@@ -114,7 +109,6 @@ fn tanpa_hasil(ctx: &Ctx, keyword: &str) -> String {
     fill(&ctx.tr(mk::CARIFITUR_NOT_FOUND), &[("keyword", keyword)])
 }
 
-/// Potongan `slice(0, n)` versi awal dengan elipsis.
 fn potong(teks: &str, n: usize) -> String {
     let jumlah = teks.chars().count();
     if jumlah > n {
@@ -246,7 +240,6 @@ pub fn carifitur(ctx: Ctx) -> Reply {
         ));
     }
 
-    // Kartu single_select: 10 hasil teratas.
     let rows: Vec<CardRow> = sorted[..sorted.len().min(10)]
         .iter()
         .map(|(_, _, p)| {
@@ -288,7 +281,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_sama_dengan_js() {
+    fn meta_sesuai_definisi() {
         let p = oktz_plugin_api::find("carifitur").unwrap();
         assert_eq!(p.meta.name, "carifitur");
         assert_eq!(p.meta.alias, ["searchcmd", "findcmd", "cari", "search"]);
@@ -304,7 +297,7 @@ mod tests {
     }
 
     #[test]
-    fn levenshtein_dan_similarity_mengikuti_js() {
+    fn levenshtein_dan_similarity_mengikuti_aturan() {
         assert_eq!(levenshtein("kitten", "sitting"), 3);
         assert_eq!(levenshtein("", "abc"), 3);
         assert_eq!(levenshtein("abc", "abc"), 0);
@@ -316,7 +309,7 @@ mod tests {
     }
 
     #[test]
-    fn cocok_keyword_mengikuti_js() {
+    fn cocok_keyword_mengikuti_aturan() {
         assert!(cocok_keyword("sticker", "stic"));
         assert!(cocok_keyword("stic", "sticker"));
         assert!(cocok_keyword("cek khodam", "khodam"));
@@ -391,11 +384,9 @@ mod tests {
     #[test]
     fn tidak_ada_hasil_pesannya_tepat() {
         // `zzzzqqqq` justru cocok dengan plugin `q` (inclusion dua arah
-        // `matchesKeyword`) — persis perilaku versi awal. Keyword simbol harusnya
         // tidak menemukan apa pun.
         let r = carifitur(ctx_of("!!!"));
         assert_eq!(r.text_body().unwrap(), tanpa_hasil(&ctx_of("!!!"), "!!!"));
-        // ...dan inclusion itu memang memproduksi hasil di versi awal juga.
         let q = carifitur(ctx_of("zzzzqqqq"));
         let body = match q.without_mutations() {
             Reply::Interactive { kartu } => kartu.body.clone(),

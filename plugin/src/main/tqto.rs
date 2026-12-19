@@ -1,17 +1,14 @@
 //! Daftar kontributor bot.
 //!
-//! `Keterbatasan:` `config.bot.name` tidak ada di `Ctx`, jadi nama bot di-hardcode — sama
 //! seperti `info/benefitpartner.rs`.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
-/// `config.bot.name`.
 pub(crate) const BOT_NAME: &str = "Oktz Bot";
 
 /// `(name, role, icon)`.
 pub(crate) const CREDITS: [(&str, &str, &str); 1] = [("Oktz", "Creator & Developer", "👨‍💻")];
 
-/// `credits.map((c, i) => `*${i + 1}*. *${c.name}* [ ${c.icon} ${c.role} ]`)`.
 pub(crate) fn credit_lines() -> Vec<String> {
     CREDITS
         .iter()
@@ -60,7 +57,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("tqto").unwrap();
         assert_eq!(p.meta.name, "tqto");
         assert_eq!(p.meta.alias, ["thanksto", "credits", "kredit"]);
@@ -107,10 +104,7 @@ mod tests {
             )),
             "{out}"
         );
-        assert!(
-            out.ends_with('}'),
-            "penutup kurung kurawal dari template JS: {out}"
-        );
+        assert!(out.ends_with('}'), "penutup kurung kurawal: {out}");
         for (i, line) in credit_lines().iter().enumerate() {
             assert!(out.contains(line.as_str()), "baris hilang: {line}");
             if i == 0 {
@@ -127,10 +121,9 @@ mod tests {
     }
 
     #[test]
-    fn the_header_keeps_the_js_whitespace_between_the_title_and_the_list() {
-        // `\n \n` di versi awal — spasi ikut ke pengguna.
+    fn the_header_keeps_the_whitespace_between_the_title_and_the_list() {
         let out = run();
-        let idx = out.find("\n        \n").expect("jarak kosong JS hilang");
+        let idx = out.find("\n        \n").expect("jarak kosong hilang");
         assert!(out[idx + 10..].starts_with("*1. *Oktz*"), "{out}");
     }
 

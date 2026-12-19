@@ -72,7 +72,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("notifopengroup").unwrap();
         assert_eq!(p.meta.name, "notifopengroup");
         assert_eq!(p.meta.alias, ["notifopen"]);

@@ -1,25 +1,11 @@
-//! `src/scraper/spotify.js` — POST JSON ke `spotyloader.com`.
-//!
-//! Yang disalin persis:
-//! - Respons non-2xx: pesan `spotyloader gagal: <detail>` dengan
-//!   `detail = error.response?.data || error.message`. Body diparse JSON
-//!   seperti `transformResponse` bawaan axios; body kosong/falsy jatuh ke
-//!   pesan axios `Request failed with status code NNN` (dibuat di sini karena
-//!   klien Rust tidak membawa pesan itu).
-//! - `!data?.downloadLink` — falsy (termasuk `""`), bukan hanya hilang, tetap
-//!   melempar.
-//! - `data.post.name` saat `data.post` nullish melempar TypeError; teksnya
-//!   disalin huruf per huruf.
-//!
-//! Tidak ada padanannya di `HttpGet`: `signal` (pembatalan) dan
-//! `wrapped.status` — `HttpError` cuma punya `message`.
+//! Unduh lagu Spotify lewat API spotyloader.com.
 
 use oktz_plugin_api::{HttpCall, HttpError, HttpGet};
 use serde_json::{Map, Value, json};
 
-use crate::common::{field, truthy};
+use crate::common::field;
 
-/// `downloadSpotify(spotifyUrl, { signal })` (`spotify.js:8-53`).
+/// Ambil metadata dan tautan unduhan lagu Spotify.
 pub fn download_spotify(http: &dyn HttpGet, spotify_url: &str) -> Result<Value, HttpError> {
     let res = http
         .call(
@@ -34,7 +20,6 @@ pub fn download_spotify(http: &dyn HttpGet, spotify_url: &str) -> Result<Value, 
                 .json(&json!({ "url": spotify_url })),
         )
         .map_err(|e| HttpError {
-            // Jaringan gagal: `detail = error.message` di JS.
             message: format!("spotyloader gagal: {}", e.message),
         })?;
 
@@ -46,26 +31,20 @@ pub fn download_spotify(http: &dyn HttpGet, spotify_url: &str) -> Result<Value, 
     }
 
     let data = res.json().unwrap_or_else(|| Value::String(res.text()));
-    if !data.get("downloadLink").map(truthy).unwrap_or(false) {
+    let Some(download_link) = data
+        .get("downloadLink")
+        .and_then(Value::as_str)
+        .filter(|url| !url.is_empty())
+    else {
         return Err(HttpError {
-            message: format!(
-                "spotyloader tidak mengembalikan downloadLink: {}",
-                serde_json::to_string(&data).unwrap_or_default()
-            ),
+            message: format!("spotyloader tidak mengembalikan downloadLink: {}", data),
         });
-    }
-
-    if matches!(data.get("post"), None | Some(Value::Null)) {
-        // `data.post.name` di JS melempar TypeError dengan teks ini.
-        let jenjang = if data.get("post").is_none() {
-            "undefined"
-        } else {
-            "null"
-        };
+    };
+    let Some(post) = data.get("post").filter(|p| p.is_object()) else {
         return Err(HttpError {
-            message: format!("Cannot read properties of {jenjang} (reading 'name')"),
+            message: "spotyloader tidak mengembalikan data post".to_string(),
         });
-    }
+    };
 
     let mut out = Map::new();
     for (kunci, jalur) in [("title", "post.name"), ("artist", "post.artist")] {
@@ -73,33 +52,28 @@ pub fn download_spotify(http: &dyn HttpGet, spotify_url: &str) -> Result<Value, 
             out.insert(kunci.to_string(), v.clone());
         }
     }
-    out.insert(
-        "url".to_string(),
-        data.get("downloadLink").cloned().unwrap_or(Value::Null),
-    );
-    if let Some(v) = field(&data, "post.mime") {
+    out.insert("url".to_string(), Value::String(download_link.to_string()));
+    if let Some(v) = post.get("mime") {
         out.insert("mime".to_string(), v.clone());
     }
     Ok(Value::Object(out))
 }
 
-/// `error.response?.data || error.message` untuk respons non-2xx.
 fn detail_galat(status: u16, isi: &str) -> String {
-    // axios mencoba JSON.parse dan membiarkan string apa adanya kalau gagal.
-    let diparse = match serde_json::from_str::<Value>(isi) {
-        Ok(v) => v,
-        Err(_) => Value::String(isi.to_string()),
-    };
-    let nilai = if truthy(&diparse) {
-        diparse
-    } else {
-        // Tanpa body: axios memakai `error.message`.
-        Value::String(format!("Request failed with status code {status}"))
-    };
-    match nilai {
-        // `typeof detail === "string" ? detail : JSON.stringify(detail)`
-        Value::String(s) => s,
-        lain => serde_json::to_string(&lain).unwrap_or_default(),
+    let isi_bersih = isi.trim();
+    if isi_bersih.is_empty() {
+        return format!("Request failed with status code {status}");
+    }
+    match serde_json::from_str::<Value>(isi) {
+        Ok(Value::String(s)) if !s.is_empty() => s,
+        Ok(Value::Null) | Ok(Value::Bool(false)) | Ok(Value::String(_)) => {
+            format!("Request failed with status code {status}")
+        }
+        Ok(Value::Number(n)) if n.as_f64() == Some(0.0) => {
+            format!("Request failed with status code {status}")
+        }
+        Ok(lain) => lain.to_string(),
+        Err(_) => isi.to_string(),
     }
 }
 
@@ -108,8 +82,7 @@ mod tests {
     use super::*;
     use std::sync::{Arc, Mutex};
 
-    /// Stub `HttpGet`: mencatat permintaan, membalas status/body tetap, atau
-    /// galat jaringan kalau `galat` diisi.
+    /// Stub HTTP yang mencatat permintaan dan membalas status/body tetap.
     #[derive(Debug, Default)]
     struct StubHttp {
         permintaan: Mutex<Vec<HttpCall>>,
@@ -207,7 +180,7 @@ mod tests {
     }
 
     #[test]
-    fn kunci_hasil_yang_undefined_tidak_ikut() {
+    fn kunci_hasil_yang_tidak_ada_tidak_ikut() {
         let http = stub(200, r#"{"downloadLink":"https://dl","post":{}}"#);
         let hasil = download_spotify(&http, "https://x").unwrap();
         assert!(hasil.get("title").is_none());
@@ -216,7 +189,7 @@ mod tests {
     }
 
     #[test]
-    fn tanpa_download_link_melempar_pesan_js() {
+    fn tanpa_download_link_mengembalikan_error() {
         let http = stub(200, r#"{"post":{"name":"x"}}"#);
         let salah = download_spotify(&http, "https://x").unwrap_err();
         assert_eq!(
@@ -247,7 +220,7 @@ mod tests {
     }
 
     #[test]
-    fn tanpa_body_memakai_pesan_axios() {
+    fn tanpa_body_memakai_pesan_status() {
         let http = stub(403, "");
         let salah = download_spotify(&http, "https://x").unwrap_err();
         assert_eq!(
@@ -265,19 +238,15 @@ mod tests {
     }
 
     #[test]
-    fn post_nullish_meniru_type_error() {
-        let http = stub(200, r#"{"downloadLink":"https://dl"}"#);
-        let salah = download_spotify(&http, "https://x").unwrap_err();
-        assert_eq!(
-            salah.message,
-            "Cannot read properties of undefined (reading 'name')"
-        );
-
-        let http = stub(200, r#"{"downloadLink":"https://dl","post":null}"#);
-        let salah = download_spotify(&http, "https://x").unwrap_err();
-        assert_eq!(
-            salah.message,
-            "Cannot read properties of null (reading 'name')"
-        );
+    fn post_hilang_atau_null_mengembalikan_error() {
+        for balasan in [
+            r#"{"downloadLink":"https://dl"}"#,
+            r#"{"downloadLink":"https://dl","post":null}"#,
+            r#"{"downloadLink":"https://dl","post":"x"}"#,
+        ] {
+            let http = stub(200, balasan);
+            let salah = download_spotify(&http, "https://x").unwrap_err();
+            assert_eq!(salah.message, "spotyloader tidak mengembalikan data post");
+        }
     }
 }

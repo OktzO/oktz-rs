@@ -1,6 +1,5 @@
 //! Manajemen prefix bot (simpan ke database/prefix.json).
 //!
-//! `Keterbatasan:` `m.command?.toLowerCase()` di versi awal sudah lowercase lewat router,
 //! jadi `ctx.command` dipakai langsung.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
@@ -9,7 +8,7 @@ use serde_json::{Map, Value};
 const PREF_DB_PATH: &str = "database/prefix.json";
 const CONFIG_PREFIX: &str = ".";
 
-/// PluginConfig. Nama pertama array versi awal = "addprefix";
+/// PluginConfig. Nama pertama array plugin ini = "addprefix";
 /// sisanya alias (pencocokan nama/alias sama-sama lewat `PluginMeta::matches`).
 #[plugin(
     name = "addprefix",
@@ -386,8 +385,8 @@ mod tests {
     }
 
     #[test]
-    fn semua_kunci_js_resolve_di_registry() {
-        // versi awal `name: ['addprefix', 'gantiprefix', 'setprefix', 'delprefix',
+    fn semua_kunci_resolve_di_registry() {
+        // plugin ini `name: ['addprefix', 'gantiprefix', 'setprefix', 'delprefix',
         // 'listprefix', 'resetprefix']` — satu plugin, enam pintu masuk.
         for kunci in [
             "addprefix",
@@ -408,7 +407,7 @@ mod tests {
         assert_eq!(p.meta.cooldown, 5);
         assert_eq!(p.meta.energi, 0);
         assert!(p.meta.is_owner);
-        assert!(p.meta.alias.is_empty(), "alias JS: []");
+        assert!(p.meta.alias.is_empty(), "alias kosong");
     }
 
     #[test]

@@ -22,7 +22,7 @@ const JALUR_ANTON: &str = "media/fonts/Anton-Regular.ttf";
 
 // Canvas memakai Inter variabel dengan optical sizing otomatis: sumbu `opsz`
 // mengikuti ukuran px (mentok 32). `ab_glyph` tidak bisa memilih sumbu, jadi
-// tiap teks memakai instance statis (opsz, wght) yang dipakai persis oleh versi awal.
+// tiap teks memakai instance statis (opsz, wght).
 const FONT_NAMA: &[u8] = include_bytes!("../../../assets/fonts/inter/Inter-Nama.ttf");
 const FONT_DESKRIPSI: &[u8] = include_bytes!("../../../assets/fonts/inter/Inter-Deskripsi.ttf");
 const FONT_KOLASE: &[u8] = include_bytes!("../../../assets/fonts/inter/Inter-Kolase.ttf");
@@ -44,7 +44,7 @@ fn help(panggilan: &str) -> String {
     )
 }
 
-/// `text.split('|').map(trim)` — maks 4 bagian, sisanya diabaikan.
+/// Pecah teks dengan `|` lalu trim, maksimal 4 bagian.
 pub(crate) fn split_args(text: &str) -> [String; 4] {
     let mut out = [const { String::new() }; 4];
     for (slot, part) in out.iter_mut().zip(text.split('|')) {

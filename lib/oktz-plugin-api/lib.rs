@@ -15,22 +15,22 @@ pub use ureq_http::{UreqHttp, agent_publik};
 pub mod kartu;
 pub use kartu::{AksiTombol, Bagian, Baris, Daftar, Kartu, KartuHeader, Tombol};
 
-// Tabel AI (WA `richResponseMessage`) — padanan `sock.sendTable` JS.
+// Tabel AI (WA `richResponseMessage`).
 pub mod tabel;
 pub use tabel::Tabel;
 
-// Balasan rich: V2, list, AI rich, prepared rich. Empat wire contract yang
-// BERBEDA di JS, jadi empat model yang berdiri sendiri di sini.
+// Balasan rich: V2, list, AI rich, prepared rich. Empat wire contract berbeda,
+// jadi empat model yang berdiri sendiri di sini.
 pub mod rich;
 pub use rich::{AiSubMessage, PreparedRich, RichAi, RichList, RichV2};
 
-// Port `extractIE` (builder.js) — inline entity link/sitasi/LaTeX untuk
+// Ekstraksi inline entity (link/sitasi/LaTeX) dan tokenisasi kode untuk
 // builder kartu AI.
 pub mod airich;
 pub use airich::{Flag, HasilEkstrak, Highlight, KodeToken, extract_ie, tokenize_kode};
 
-// `sock` JS (cek nomor, foto profil, operasi grup). Kontraknya di sini,
-// implementasinya di crate `oktz-wa`.
+// Kontrak operasi WhatsApp (cek nomor, foto profil, operasi grup).
+// Implementasinya di crate `oktz-wa`.
 pub mod sock;
 pub use sock::{AdaWhatsapp, AksiPeserta, Sock, SockError, SockMati};
 
@@ -39,8 +39,7 @@ pub use sock::{AdaWhatsapp, AksiPeserta, Sock, SockError, SockMati};
 pub mod jadibot;
 pub use jadibot::{InfoJadibot, JadibotControl, JadibotMati};
 
-// Padanan `fs` dan ffmpeg Node untuk plugin yang menulis berkas atau
-// memotong media.
+// API berkas, ffmpeg, gambar, kanvas, dan stiker untuk plugin.
 pub mod berkas;
 pub mod ffmpeg;
 pub mod gambar;

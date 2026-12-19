@@ -6,10 +6,6 @@ use serde_json::{Value, json};
 /// `SESSION_TIMEOUT` — 5 menit.
 pub(crate) const SESSION_TIMEOUT_MS: i64 = 5 * 60 * 1000;
 
-/// `Date.now() - session.time > SESSION_TIMEOUT` — strict, jadi sesi
-/// umurnya persis 5 menit masih hidup. Dipisah dari handler karena batasnya
-/// hanya bisa dikunci persis kalau `now` dikontrol test; lewat handler,
-/// `now_ms()` di dalam selalu beberapa ms lebih besar dari yang dibaca test.
 pub(crate) fn session_still_alive(now: i64, at: i64) -> bool {
     now - at <= SESSION_TIMEOUT_MS
 }
@@ -30,14 +26,11 @@ pub(crate) const DUNGEONS: [(i64, &str, i64); 10] = [
 
 pub(crate) const SESSION_FIELD: &str = "rpg.dungeon_session";
 
-/// `if (!user.rpg.X) user.rpg.X = default` — `0` dan `null` ikut memakai default.
+/// Nilai field `rpg` atau `default` bila field belum ada/bukan angka.
 fn default_field(rpg: Option<&Value>, key: &str, default: i64) -> i64 {
-    let v = rpg.and_then(|r| r.get(key));
-    if crate::common::js_truthy(v) {
-        v.and_then(Value::as_i64).unwrap_or(default)
-    } else {
-        default
-    }
+    rpg.and_then(|r| r.get(key))
+        .and_then(Value::as_i64)
+        .unwrap_or(default)
 }
 
 /// Balasan blokir selama ada sesi yang belum kedaluwarsa.
@@ -45,9 +38,6 @@ pub(crate) const ACTIVE: &str = "⚔️ *SESI DUNGEON MASIH AKTIF*\n\n\
      Kamu sedang berada di pertengahan eksplorasi!\n\
      > Balas chat terakhir bot untuk membatalkan (ketik `batal`) atau melanjutkan aksi (ketik `serang` / `lari`).";
 
-/// Cabang `available.length === 0`. Tidak terjangkau lewat handler: `levelReq`
-/// paling rendah adalah 1 dan `user.level || 1` minimal 1. Tetap dibawa agar
-/// ambang level tidak bisa diam-diam berubah tanpa guard.
 pub(crate) fn too_low(user_level: i64) -> String {
     crate::common::i18n_tr_fill(
         "plugins.dungeon.k5a23d0520e",
@@ -107,14 +97,10 @@ pub(crate) fn lobby(user_level: i64, stamina: i64) -> String {
     is_bot_admin = false
 )]
 pub fn dungeon(ctx: Ctx) -> Reply {
-    // `user.level || 1` — `0`, `null`, dan `NaN` jadi 1; level negatif
-    // TIDAK, karena angka negatif truthy di versi awal dan harus jatuh ke guard level.
-    let raw_level = crate::common::int_field(&ctx, "level");
-    let user_level = if raw_level == 0 { 1 } else { raw_level };
+    // Level tersimpan dipakai apa adanya; hanya field yang hilang memakai default 1.
+    let user_level = ctx.user_field("level").and_then(Value::as_i64).unwrap_or(1);
     let rpg = ctx.user_field("rpg");
 
-    // `if (!user.rpg.X) user.rpg.X = 10/100` — dievaluasi ulang di bawah saat
-    // menulis, karena versi awal menyimpan objeknya in-place lalu `db.save()`.
     let stamina = default_field(rpg, "stamina", 100);
 
     if let Some(session) = ctx.user_field(SESSION_FIELD)
@@ -124,8 +110,6 @@ pub fn dungeon(ctx: Ctx) -> Reply {
         if session_still_alive(crate::common::now_ms(), at) {
             return Reply::text(ACTIVE);
         }
-        // `delete user.rpg.dungeon_session` lalu jatuh ke lobby — penulisan
-        // terjadi di bawah bersama sesi barunya.
     }
 
     if !DUNGEONS.iter().any(|(_, _, req)| user_level >= *req) {
@@ -152,7 +136,11 @@ pub fn dungeon(ctx: Ctx) -> Reply {
 
     let mut data = serde_json::Map::new();
     data.insert("rpg".into(), Value::Object(block));
-    if !crate::common::js_truthy(ctx.user_field("inventory")) {
+    if ctx
+        .user_field("inventory")
+        .and_then(Value::as_object)
+        .is_none()
+    {
         data.insert("inventory".into(), Value::Object(Default::default()));
     }
 
@@ -280,8 +268,6 @@ fn exp_after(ctx: &Ctx, gain: i64) -> i64 {
     }
 }
 
-/// `dungeonAnswerHandler` — balasan lokasi atau aksi
-/// tempur, bukan command.
 #[answer_handler]
 pub fn dungeon_answer(ctx: &Ctx) -> Option<Reply> {
     let text = ctx.text.trim().to_lowercase();
@@ -306,8 +292,7 @@ pub fn dungeon_answer(ctx: &Ctx) -> Option<Reply> {
         );
     }
 
-    let raw_level = crate::common::int_field(ctx, "level");
-    let level = if raw_level == 0 { 1 } else { raw_level };
+    let level = ctx.user_field("level").and_then(Value::as_i64).unwrap_or(1);
 
     if matches!(text.as_str(), "batal" | "cancel" | "keluar") {
         return Some(
@@ -319,7 +304,7 @@ pub fn dungeon_answer(ctx: &Ctx) -> Option<Reply> {
     match sesi.get("stage").and_then(Value::as_str) {
         Some("lobi") => {
             use rand::Rng as _;
-            let choice = crate::common::parse_int(&text)?;
+            let choice = text.trim().parse::<i64>().ok()?;
             let Some(d) = data(choice) else {
                 return Some(Reply::text(ctx.tr_fill(
                     "plugins.dungeon.kc2b4cdbea9",
@@ -547,7 +532,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("dungeon").unwrap();
         assert_eq!(p.meta.name, "dungeon");
         assert_eq!(p.meta.alias, ["dg", "labirin"]);
@@ -597,20 +582,12 @@ mod tests {
     }
 
     #[test]
-    fn existing_rpg_values_are_preserved_and_zero_falls_back_to_the_default() {
+    fn existing_rpg_values_are_preserved_including_zero() {
         let r = run(serde_json::json!({"rpg": {"attack": 55, "stamina": 0, "health": 30}}));
         let data = written(&r);
-        assert_eq!(
-            data["rpg"]["attack"],
-            serde_json::json!(55),
-            "nilai ada tidak ditimpa"
-        );
+        assert_eq!(data["rpg"]["attack"], serde_json::json!(55));
         assert_eq!(data["rpg"]["health"], serde_json::json!(30));
-        assert_eq!(
-            data["rpg"]["stamina"],
-            serde_json::json!(100),
-            "`!0` → default"
-        );
+        assert_eq!(data["rpg"]["stamina"], serde_json::json!(0));
     }
 
     #[test]
@@ -703,16 +680,14 @@ mod tests {
     }
 
     #[test]
-    fn level_zero_is_read_as_one_because_of_the_js_or_fallback() {
-        let t = owned(run(serde_json::json!({"level": 0})));
-        assert!(t.contains("> Level: *1*"), "{t}");
-        assert!(t.contains("🔓 *1.*"), "{t}");
+    fn level_zero_falls_through_to_the_level_guard() {
+        let r = run(serde_json::json!({"level": 0}));
+        assert_eq!(text_of(&r), too_low(0));
+        assert!(r.mutations().is_empty());
     }
 
     #[test]
     fn a_negative_level_falls_through_to_the_level_guard() {
-        // `-5 || 1` = -5 di versi awal, jadi level negatif bukan 1 dan guard level
-        // yang menangkapnya.
         let r = run(serde_json::json!({"level": -5}));
         assert_eq!(text_of(&r), too_low(-5));
         assert!(r.mutations().is_empty());

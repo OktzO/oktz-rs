@@ -1,6 +1,6 @@
 //! Claude Haiku 4.5 via OverChat.
 //!
-//! `Keterbatasan:` tiga hal tidak bisa diimplementasikan dan tidak ada padanannya di `Ctx`/
+//! `Keterbatasan:` tiga hal tidak bisa diimplementasikan dan tidak ada setara dengannya di `Ctx`/
 //! `Reply`, jadi tidak ditulis (bukan di shortcut):
 //! 1. Header per-request (`x-device-uuid`, `sec-ch-ua*`, `origin`, `referer`).
 //! 2. `saluranCtx()` yang ditempel sebagai
@@ -20,13 +20,9 @@ const MODEL: &str = "claude-haiku-4-5-20251001";
 const PERSONA: &str = "claude-haiku-4-5-landing";
 
 /// Parser SSE OpenAI-compatible.
-///
-/// `buffer.split("\n")` + `lines.pop()`: potongan terakhir dibuang kalau body
-/// tidak diakhiri newline. Ditiru di sini.
 pub(crate) fn sse_answer(raw: &str) -> String {
-    let lines: Vec<&str> = raw.split('\n').collect();
     let mut answer = String::new();
-    for line in lines.iter().take(lines.len() - 1) {
+    for line in raw.lines() {
         let line = line.trim();
         let Some(data) = line.strip_prefix("data:") else {
             continue;
@@ -215,7 +211,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("claudehaiku").unwrap();
         assert_eq!(p.meta.name, "claudehaiku");
         assert_eq!(p.meta.alias, ["claude", "haiku", "chiku"]);
@@ -268,12 +264,12 @@ mod tests {
     }
 
     #[test]
-    fn the_last_unterminated_line_is_dropped_like_the_js_buffer() {
+    fn the_last_unterminated_line_is_still_read() {
         assert_eq!(
             sse_answer(
                 "data: {\"choices\":[{\"delta\":{\"content\":\"a\"}}]}\ndata: {\"choices\":[{\"delta\":{\"content\":\"b\"}}]}"
             ),
-            "a"
+            "ab"
         );
     }
 

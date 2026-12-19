@@ -65,7 +65,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let m = &find("coba").unwrap().meta;
         assert_eq!(m.name, "coba");
         assert_eq!(m.alias, ["try"]);
@@ -87,17 +87,17 @@ mod tests {
     }
 
     #[test]
-    fn the_argument_is_echoed_and_the_guess_is_one_of_the_js_entries() {
+    fn argument_is_echoed_and_guess_is_one_of_entries() {
         for _ in 0..50 {
             let t = text_of(&run("aku lagi mikirin")).to_string();
             let guess = t.strip_prefix("coba aku lagi mikirin?\n*").unwrap();
             let guess = guess.strip_suffix('*').unwrap();
-            assert!(COBA.contains(&guess), "di luar daftar JS: {guess}");
+            assert!(COBA.contains(&guess), "di luar daftar: {guess}");
         }
     }
 
     #[test]
-    fn the_table_matches_the_js_answer_list() {
+    fn table_matches_answer_list() {
         assert_eq!(COBA.len(), 20);
         assert_eq!(COBA[0], "Hmm, aku coba ya... Kamu lagi mikirin makanan!");
         assert_eq!(COBA[19], "Hmm, tebakan aku: kamu butuh temen ngobrol!");

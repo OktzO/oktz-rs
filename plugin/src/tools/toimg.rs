@@ -4,7 +4,7 @@
 //! decode webp, encode PNG, kirim `Reply::image`. Sticker animasi tidak bisa dibedakan dari
 //! statis di `Ctx` (`isAnimated` tidak terekspos) — `Keterbatasan:` sticker animasi tetap
 //! diproses sebagai gambar; upgrade path: ekspos `isAnimated` di `IncomingMedia` untuk
-//! menyarankan `.tovideo` seperti versi awal.
+//! menyarankan `.tovideo` seperti plugin ini.
 
 use oktz_plugin_api::{Ctx, IncomingKind, MediaOrigin, Reply, plugin};
 
@@ -51,7 +51,7 @@ fn gagal_proses(e: &str) -> String {
     is_private = false
 )]
 pub fn toimg(ctx: Ctx) -> Reply {
-    // Sumber: quoted sticker dulu (versi awal `quotedIsSticker`), lalu sticker
+    // Sumber: quoted sticker dulu (plugin ini `quotedIsSticker`), lalu sticker
     // caption (`selfIsSticker`).
     let asal = match (&ctx.quoted, &ctx.media) {
         (Some(q), _) if q.kind == oktz_plugin_api::QuotedKind::Sticker => MediaOrigin::Quoted,
@@ -71,7 +71,6 @@ pub fn toimg(ctx: Ctx) -> Reply {
     }
 
     // Sticker WA = webp; `sharp` decode + `ke_png` encode — persis
-    // `sock.sendMedia(..., { type: 'image' })` di versi awal.
     match oktz_plugin_api::gambar::sharp(&buffer) {
         Ok(gambar) => match gambar.ke_png() {
             Ok(png) => Reply::image(
@@ -158,7 +157,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("toimg").unwrap();
         assert_eq!(p.meta.name, "toimg");
         assert_eq!(p.meta.alias, ["toimage", "stickertoimage", "stimg"]);
@@ -210,7 +209,7 @@ mod tests {
     }
 
     #[test]
-    fn quoted_wins_over_caption_sticker_like_js() {
+    fn quoted_wins_over_caption_sticker_like() {
         let stub = stub_ok(PNG_FIXTURE);
         let ctx = Ctx {
             quoted: Some(quoted_sticker()),

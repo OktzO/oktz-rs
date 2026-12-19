@@ -27,8 +27,6 @@ pub(crate) fn help(prefix: &str) -> String {
 )]
 pub fn ganti_asset(ctx: Ctx) -> Reply {
     // butuh:
-    // 1. `config.assets` — daftar kunci asset, ada di `ctx.config().assets`.
-    // 2. `m.download()` / `m.quoted.download()` — byte media, tersedia via
     // `ctx.media_fetch.download(...)`.
     // 3. `updateAssetUrl(key, buffer, filename)` — tulis file ke disk +
     // rewrite (regex replace) + `fs.writeFileSync`. I/O

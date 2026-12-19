@@ -13,20 +13,20 @@ const UNKNOWN: &str =
     "❌ Sub-command tidak dikenal.\n> Ketik `.antitoxic` untuk melihat daftar command.";
 
 fn status(ctx: &Ctx) -> String {
-    let on = crate::common::js_truthy(ctx.group_field("antitoxic"));
-    // `toxicWords?.length || 20` — array kosong (len 0) juga falsy, jadi
+    let on = ctx
+        .group_field("antitoxic")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
     // balik ke daftar bawaan, bukan menampilkan "0".
     let mut count = ctx.group_list("toxicWords").len();
     if count == 0 {
         count = DEFAULT_TOXIC_WORDS.len();
     }
-    // `toxicMaxWarn || 3` — 0 falsy.
     let max_warn = ctx
         .group_field("toxicMaxWarn")
         .and_then(serde_json::Value::as_i64)
-        .filter(|v| *v != 0)
+        .filter(|v| (1..=10).contains(v))
         .unwrap_or(3);
-    // `toxicMethod || 'kick'` — string kosong falsy.
     let method = ctx
         .group_field("toxicMethod")
         .and_then(serde_json::Value::as_str)
@@ -75,7 +75,6 @@ pub fn antitoxic(ctx: Ctx) -> Reply {
         "on" => write(&ctx, serde_json::json!({ "antitoxic": true }), ON).with_reaction("✅"),
         "off" => write(&ctx, serde_json::json!({ "antitoxic": false }), OFF).with_reaction("❌"),
         "warn" => {
-            // `parseInt(args[1])`, `NaN` jadi 0 lewat `!count`.
             let count = ctx
                 .args
                 .get(1)
@@ -150,7 +149,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("antitoxic").unwrap();
         assert_eq!(p.meta.name, "antitoxic");
         assert_eq!(p.meta.alias, ["toxic", "antitoxik"]);
@@ -162,7 +161,6 @@ mod tests {
         assert_eq!(p.meta.energi, 0);
         assert!(p.meta.is_group && !p.meta.is_private);
         assert!(p.meta.is_admin);
-        // `isBotAdmin` tidak ada di pluginConfig versi awal.
         assert!(!p.meta.is_bot_admin);
         assert!(!p.meta.is_owner && !p.meta.is_premium);
     }
@@ -210,8 +208,7 @@ mod tests {
     }
 
     #[test]
-    fn falsy_stored_values_fall_back_to_the_defaults() {
-        // `toxicWords?.length || 20`, `toxicMaxWarn || 3`, `toxicMethod || 'kick'`
+    fn invalid_stored_values_fall_back_to_defaults() {
         let r = run(
             serde_json::json!({ "toxicWords": [], "toxicMaxWarn": 0, "toxicMethod": "" }),
             "",
@@ -259,7 +256,6 @@ mod tests {
 
     #[test]
     fn warn_outside_the_range_is_refused_and_writes_nothing() {
-        // `!count || count < 1 || count > 10` — "abc" jadi NaN -> !count.
         for text in ["warn", "warn 0", "warn -3", "warn 11", "warn abc"] {
             let r = run(serde_json::json!({}), text);
             assert_eq!(text_of(&r), BAD_WARN, "input {text:?}");
@@ -276,7 +272,7 @@ mod tests {
         assert_eq!(written(&r), &serde_json::json!({ "toxicMaxWarn": 5 }));
         assert!(
             text_of(&r).contains("*5*"),
-            "angka yang tampil harus hasil parseInt: {}",
+            "angka yang tampil harus hasil parser: {}",
             text_of(&r)
         );
     }

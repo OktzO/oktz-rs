@@ -168,7 +168,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js_bukan_gambar() {
+    fn output_sesuai_format_bukan_gambar() {
         let r = ocr(ctx_kosong());
         assert_eq!(
             body(&r),
@@ -180,7 +180,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js_hasil_ocr() {
+    fn output_sesuai_format_hasil_ocr() {
         assert_eq!(
             render_teks("Halo\nDunia"),
             "📖 *ᴏᴄʀ ʀᴇsᴜʟᴛ*\n\n\
@@ -193,7 +193,7 @@ mod tests {
     }
 
     #[test]
-    fn pesan_gagal_sama_dengan_js() {
+    fn pesan_gagal_sesuai_format() {
         assert_eq!(gagal_unduh(), "❌ *ɢᴀɢᴀʟ*\n\n> Tidak dapat download gambar");
         assert_eq!(
             tidak_ada_teks(),
@@ -203,7 +203,6 @@ mod tests {
 
     #[test]
     fn quote_bukan_gambar_tidak_meloloskan_ke_balasan_berikutnya() {
-        // `m.quoted.type === "imageMessage"` — teks biasa tidak boleh dianggap
         // gambar.
         let ctx = Ctx {
             quoted: Some(QuotedMessage {

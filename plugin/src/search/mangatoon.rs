@@ -1,10 +1,4 @@
-//! Cari komik di Mangatoon lewat API Cuki.
-//!
-//! `Keterbatasan:` `sock.sendMedia(m.chat, cover, caption.trim(), m, {type:'image'})` ada
-//! padanannya: `Reply::Image` dengan `MediaSource::url`.
-//!
-//! `Keterbatasan:` `trimText` memakai `value.length` dan `value.slice`, yaitu satuan UTF-16
-//! V8. Di sini dipakai `.chars()` — beda hanya untuk emoji dan karakter astral di luar BMP.
+//! Cari komik di Mangatoon lewat API Cuki; cover dikirim lewat `Reply::Image`.
 
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 use serde_json::Value;
@@ -19,7 +13,7 @@ pub(crate) fn help(prefix: &str) -> String {
     )
 }
 
-/// Teks literal, bukan lewat `explainFailure`.
+/// Pesan saat API key Cuki belum diset.
 pub(crate) const MISSING_KEY: &str =
     "❌ *API Key belum diset!*\n\n> Isi `APIKEY_CUKI` di file `.env`, lalu restart bot";
 
@@ -37,8 +31,7 @@ pub(crate) fn trim_text(text: Option<&str>, max: usize) -> String {
     chars.into_iter().take(max).collect::<String>() + "..."
 }
 
-/// `String.prototype.replace(/\s+/g, " ")` — hanya whitespace ASCII
-/// Unicode yang dikenal Rust; hasil `trim()` diambil dari sisanya.
+/// Rapatkan semua whitespace menjadi satu spasi dan trim hasilnya.
 fn collapse_spaces(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     let mut in_ws = false;
@@ -59,35 +52,39 @@ fn collapse_spaces(raw: &str) -> String {
     out.trim().to_string()
 }
 
-/// `x || fallback` untuk nilai yang masuk ke template literal.
-fn or_truthy(value: Option<&Value>, fallback: &str) -> String {
+/// Pakai nilai JSON apa adanya; field kosong memakai fallback.
+fn or_fallback(value: Option<&Value>, fallback: &str) -> String {
     match value {
         Some(Value::String(s)) if !s.is_empty() => s.clone(),
-        Some(Value::Number(n)) if n.as_f64().is_some_and(|f| f != 0.0) => n.to_string(),
-        Some(Value::Bool(true)) => "true".to_string(),
-        _ => fallback.to_string(),
+        Some(Value::String(_)) | Some(Value::Null) | None => fallback.to_string(),
+        Some(Value::Bool(b)) => b.to_string(),
+        Some(Value::Number(n)) => n.to_string(),
+        Some(other) => other.to_string(),
     }
 }
 
-/// Caption hasil, sudah di-`trim()` seperti di versi awal.
+/// Susun caption hasil yang sudah dirapikan.
 pub(crate) fn caption(items: &[Value], data: &Value, query: &str) -> String {
     let mut txt = crate::common::i18n_tr("plugins.mangatoon.kd5fafb58f2");
     txt.push_str(&crate::common::i18n_tr_fill(
         "plugins.mangatoon.k3e6a6c8337",
-        &[("p0", &format!("{}", or_truthy(data.get("query"), query)))],
+        &[("p0", &format!("{}", or_fallback(data.get("query"), query)))],
     ));
     txt.push_str(&crate::common::i18n_tr_fill(
         "plugins.mangatoon.k2fb2f8174f",
         &[(
             "p0",
-            &format!("{}", or_truthy(data.get("total"), &items.len().to_string())),
+            &format!(
+                "{}",
+                or_fallback(data.get("total"), &items.len().to_string())
+            ),
         )],
     ));
     txt.push_str(&crate::common::i18n_tr_fill(
         "plugins.mangatoon.k52d0568194",
         &[(
             "p0",
-            &format!("{}", or_truthy(data.get("source"), "mangatoon.mobi")),
+            &format!("{}", or_fallback(data.get("source"), "mangatoon.mobi")),
         )],
     ));
     for (i, item) in items.iter().enumerate() {
@@ -101,8 +98,7 @@ pub(crate) fn caption(items: &[Value], data: &Value, query: &str) -> String {
     txt.trim().to_string()
 }
 
-/// `${value}` di versi awal — `undefined` untuk field yang hilang, `null`
-/// `null`, string apa adanya, nilai lain sebagai JSON kompak.
+/// Nilai JSON untuk ditampilkan; field hilang menjadi `-`.
 pub(crate) fn interp(value: Option<&Value>) -> String {
     match value {
         None => "-".to_string(),
@@ -166,8 +162,7 @@ pub fn mangatoon(ctx: Ctx) -> Reply {
         return Reply::text(MISSING_KEY);
     }
 
-    // `axios.get` melempar untuk status >= 400 dan error transport; keduanya
-    // ditangkap `catch` yang sama.
+    // Status >= 400 dan error transport berakhir di jalur gagal yang sama.
     let Ok(res) = ctx.http.call(
         &oktz_plugin_api::HttpCall::get(api_url(query, &ctx.config().api_keys.cuki))
             .header("x-api-key", &ctx.config().api_keys.cuki)
@@ -176,14 +171,14 @@ pub fn mangatoon(ctx: Ctx) -> Reply {
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     };
 
-    // `if (!data?.status || !data?.data?.results) throw` (`:39`) — `results`
+    // Respons valid harus berstatus benar dan memiliki `results` — `results`
     // harus ada, tapi `status`/`data` yang salah bentuk hanya menilai
     // `results`-nya.
     let body = res.json().unwrap_or(Value::Null);
     let Some(data) = body.get("data") else {
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     };
-    if !crate::common::js_truthy(body.get("status")) || data.get("results").is_none() {
+    if !crate::search::nilai_terisi(body.get("status")) || data.get("results").is_none() {
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     }
 
@@ -212,8 +207,8 @@ mod tests {
 
     const ME: &str = "628111@s.whatsapp.net";
 
-    // Selalu gagal: jalur HTTP di versi awal tidak terjangkau selama kunci kosong,
-    // jadi stub hanya dipakai untuk membuktikan tidak ada request yang dikirim.
+    // Selama kunci kosong jalur HTTP tidak terjangkau; stub membuktikan tidak ada
+    // request yang dikirim.
     #[derive(Debug, Default)]
     struct Stub {
         seen: Mutex<Vec<String>>,
@@ -282,7 +277,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("mangatoon").unwrap();
         assert_eq!(p.meta.name, "mangatoon");
         assert_eq!(
@@ -412,7 +407,7 @@ mod tests {
     }
 
     #[test]
-    fn missing_caption_fields_fall_back_the_way_js_does() {
+    fn missing_caption_fields_use_fallback_values() {
         let data = serde_json::json!({ "query": "", "total": 0, "source": "", "results": {} });
         let items = flat_items(&data);
         assert!(items.is_empty());
@@ -455,8 +450,6 @@ mod tests {
 
     #[test]
     fn a_missing_results_key_flattens_to_nothing() {
-        // `data.results` ada tapi bukan objek dengan `komik` — `flatMap` versi awal
-        // menolak `entry?.items` yang bukan array.
         let data = serde_json::json!({ "results": { "komik": "bukan array" } });
         assert!(flat_items(&data).is_empty());
         assert!(flat_items(&serde_json::json!({})).is_empty());

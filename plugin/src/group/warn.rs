@@ -1,8 +1,5 @@
 //! Peringatan member + kick otomatis di batas.
 //!
-//! `Keterbatasan:` gerbang "jangan warn bot sendiri" membandingkan target dengan
-//! `sock.user?.id`; `Ctx` tidak punya JID bot, jadi gerbang itu dilewati — pola yang sama
-//! dengan `kick.rs`/`delete.rs`.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::Value;
@@ -40,7 +37,6 @@ fn cara_pakai(prefix: &str) -> String {
     )
 }
 
-/// `m.text.replace(/@\d+/g, '')` — buang semua `@` yang diikuti digit.
 fn buang_mention_angka(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut chars = s.chars().peekable();
@@ -56,9 +52,7 @@ fn buang_mention_angka(s: &str) -> String {
     out
 }
 
-/// `replace(/^\s*warn\s*/i, '')` — buang whitespace awal, kata `warn` (huruf
 /// bebas), lalu whitespace sesudahnya. `warn` dicocokkan sebagai awalan
-/// (tanpa batas kata), persis regex versi awal: `warning` ikut terbuang jadi `ing`.
 fn buang_awalan_warn(s: &str) -> String {
     let t = s.trim_start();
     let mut it = t.chars();
@@ -93,8 +87,6 @@ fn alasan_dari_kutipan(text: &str) -> String {
 }
 
 /// Pencatatan warning: satu entri `{reason, by, time}`
-/// ditambahkan, lalu `db.setGroup(m.chat, {...groupData, warnings })`.
-/// Peta `warnings` dikirim utuh seperti spread versi awal; field grup lain tidak
 /// disentuh karena mutasi Rust merge parsial.
 fn catat_warning(ctx: &Ctx, target: &str, reason: &str) -> Mutation {
     let mut warnings = ctx
@@ -131,7 +123,6 @@ fn catat_warning(ctx: &Ctx, target: &str, reason: &str) -> Mutation {
 pub fn warn(ctx: Ctx) -> Reply {
     let max = max_warnings(&ctx);
 
-    // `!args[0] && !m.quoted && (!m.mentionedJid || length === 0)`.
     if ctx.args.is_empty() && ctx.quoted().is_none() && ctx.mentioned.is_empty() {
         return Reply::text(help_text(&ctx.prefix, max));
     }
@@ -153,7 +144,6 @@ pub fn warn(ctx: Ctx) -> Reply {
             });
     }
 
-    // `m.quoted ? m.quoted.sender: m.mentionedJid[0]`.
     let target = match ctx.quoted() {
         Some(q) => q.sender.clone(),
         None => match ctx.mentioned.first() {
@@ -162,14 +152,10 @@ pub fn warn(ctx: Ctx) -> Reply {
         },
     };
 
-    // Gerbang admin target: `participant?.admin` truthy =
-    // admin atau superadmin. Roster kosong = metadata tidak terbaca; versi awal
-    // menelan errornya lewat catch kosong dan melanjutkan.
     if find_participant(&ctx.roster.participants, &target).is_some_and(|p| p.is_admin) {
         return Reply::text(ctx.tr("plugins.warn.k930e6770b2").to_string());
     }
 
-    // Gerbang bot sendiri dilewati — lihat `Keterbatasan:`
     // header modul.
 
     let reason = if ctx.quoted().is_some() {
@@ -188,7 +174,6 @@ pub fn warn(ctx: Ctx) -> Reply {
 
     if count >= max {
         // Kick otomatis tidak diimplementasikan — plugin diam, warning tetap tercatat
-        // (urutan versi awal: pencatatan sebelum kick). Lihat header modul.
         return Reply::None.with_mutation(mutation);
     }
 
@@ -269,7 +254,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = find("warn").unwrap();
         assert_eq!(p.meta.name, "warn");
         assert_eq!(p.meta.alias, ["warning", "peringatan"]);
@@ -503,7 +488,7 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_roster_skips_the_admin_gate_like_the_js_empty_catch() {
+    fn an_empty_roster_skips_the_admin_gate_like_empty_catch() {
         let ctx = Ctx {
             args: vec!["@628999".into(), "spam".into()],
             text: "@628999 spam".into(),
@@ -516,7 +501,6 @@ mod tests {
 
     #[test]
     fn the_reason_strips_mentions_then_a_leading_warn_word() {
-        // `.warn warn @628999 spam` → teks setelah command = "warn @628999 spam".
         let ctx = Ctx {
             args: vec!["warn".into(), "@628999".into(), "spam".into()],
             text: "warn @628999 spam".into(),
@@ -528,7 +512,7 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_reason_falls_back_to_the_js_default() {
+    fn an_empty_reason_falls_back_to_the_default() {
         let ctx = Ctx {
             args: vec!["@628999".into()],
             text: "@628999".into(),
@@ -540,7 +524,6 @@ mod tests {
 
     #[test]
     fn a_quoted_reason_keeps_the_raw_text_including_mentions() {
-        // Jalur kutipan hanya `m.text.trim()` — token mention TIDAK dibuang.
         let ctx = Ctx {
             args: vec!["kasar".into()],
             text: "@628999 kasar".into(),
@@ -560,7 +543,7 @@ mod tests {
     }
 
     #[test]
-    fn reaching_the_max_stays_silent_but_still_records_like_the_js_order() {
+    fn reaching_the_max_stays_silent_but_still_records_like_order() {
         // mencatat warning DULU, baru kick. Kick tidak diimplementasikan, jadi
         // hasilnya: tercatat + tanpa balasan (pola kick.rs).
         let ctx = Ctx {

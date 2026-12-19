@@ -47,8 +47,6 @@ fn settings_text(prefix: &str, on: bool) -> String {
     )
 }
 
-/// Cabang `* all`: gerbang owner, lalu jalur `catch` milik versi awal sendiri karena
-/// `groupFetchAllParticipating` tidak ada di `Ctx`.
 fn global_unavailable(ctx: &Ctx) -> Reply {
     Reply::text(crate::common::error_template(ctx)).with_reaction("☢")
 }
@@ -71,7 +69,6 @@ fn global_unavailable(ctx: &Ctx) -> Reply {
 pub fn goodbye(ctx: Ctx) -> Reply {
     let sub = ctx.args.first().map(|a| a.to_lowercase());
     let sub2 = ctx.args.get(1).map(|a| a.to_lowercase());
-    // `groupData.goodbye === true` — perbandingan ketat, nilai `"true"`
     // `1` di store tidak dihitung aktif.
     let current = ctx.group_field("goodbye") == Some(&serde_json::Value::Bool(true));
 
@@ -153,7 +150,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = find("goodbye").unwrap();
         assert_eq!(p.meta.name, "goodbye");
         assert_eq!(p.meta.alias, ["bye", "leave"]);
@@ -164,8 +161,8 @@ mod tests {
         assert_eq!(p.meta.cooldown, 5);
         assert_eq!(p.meta.energi, 0);
         assert!(p.meta.is_group && !p.meta.is_private);
-        assert!(p.meta.is_admin, "isAdmin:true di JS");
-        assert!(!p.meta.is_bot_admin, "tidak ada di JS");
+        assert!(p.meta.is_admin, "is_admin true");
+        assert!(!p.meta.is_bot_admin, "tidak diatur");
         assert!(!p.meta.is_owner && !p.meta.is_premium);
     }
 
@@ -229,8 +226,7 @@ mod tests {
     }
 
     #[test]
-    fn a_non_boolean_goodbye_flag_counts_as_off() {
-        // `groupData.goodbye === true` — string `"true"` bukan `true`.
+    fn a_non_bool_goodbye_flag_counts_as_off() {
         for stored in [
             serde_json::json!("true"),
             serde_json::json!(1),
@@ -294,7 +290,6 @@ mod tests {
 
     #[test]
     fn the_global_branches_never_claim_to_have_changed_any_group() {
-        // `groupFetchAllParticipating` tidak ada di `Ctx`; jalur `catch` versi awal
         // yang dipakai, bukan pesan sukses "diaktifkan di N grup".
         for args in [vec!["on", "all"], vec!["off", "all"]] {
             let r = run(&args, serde_json::json!({}), true);

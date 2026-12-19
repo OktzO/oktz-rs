@@ -1,14 +1,10 @@
 //! Buka pesan 1x lihat yang di-reply.
 //!
-//! `Keterbatasan:` pemeriksaan `content.viewOnce` tidak bisa dilakukan karena
-//! `QuotedMessage` tidak membawa flag itu, dan pengunduhannya `downloadContentFromMessage`
 //! (`:78`) tidak ada di API plugin. Jadi media yang dikenali (image/video/audio) berakhir
 //! tanpa balasan apa pun — bukan video yang dikirim.
 
 use oktz_plugin_api::{Ctx, QuotedKind, Reply, plugin};
 
-/// `type.includes('image'|'video'|'audio')` pada kunci
-/// pesan, bukan pada nama enum. `wire_type()` mengembalikan nama itu.
 pub(crate) fn media_type(kind: &QuotedKind) -> Option<&'static str> {
     let wire = kind.wire_type();
     if wire.contains("image") {
@@ -101,10 +97,10 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let e = find("openvo").unwrap();
         assert_eq!(e.meta.name, "openvo");
-        assert!(e.meta.alias.is_empty(), "alias di JS kosong");
+        assert!(e.meta.alias.is_empty(), "alias kosong");
         assert_eq!(e.meta.category, "group");
         assert_eq!(e.meta.description, "Membuka pesan 1x lihat yang di-reply");
         assert_eq!(e.meta.usage, ".openvo (reply pesan 1x lihat)");

@@ -1,16 +1,10 @@
 //! Acak satu member grup untuk kategori tertentu.
-//!
-//! `Keterbatasan:` dua langkah versi awal TIDAK diimplementasikan: penyaringan `id !==
-//! sock.user?.id?.split(':')[0] + '@s.whatsapp.net'` (butuh `sock`, bot sendiri bisa ikut
-//! terundi) dan cabang `catch` yang memanggil `te(m.prefix, m.command, m.pushName)` —
-//! handler Rust tidak bisa melempar, jadi tidak ada error yang perlu ditangkap.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
 use crate::common::{jid_number, random_index};
 
 /// `name` (kategori pertama) + sisa array `name` sebagai command tambahan.
-/// Dipakai tes untuk membandingkan attribute `#[plugin]` dengan array versi awal.
 #[cfg(test)]
 pub(crate) const COMMANDS: [&str; 52] = [
     "bego", "goblok", "janda", "perawan", "babi", "tolol", "pekok", "jancok", "pinter", "pintar",
@@ -21,7 +15,6 @@ pub(crate) const COMMANDS: [&str; 52] = [
     "miskin", "kaya", "siapa",
 ];
 
-/// `positiveWords.includes(command)` — Only these get the "Yang paling" label.
 const POSITIVE: [&str; 9] = [
     "ganteng", "cantik", "keren", "pro", "sultan", "kaya", "pinter", "pintar", "mastah",
 ];
@@ -103,7 +96,6 @@ mod tests {
 
     /// `find(kategori)` selalu mengembalikan plugin ini: `pintar`, `ganteng`,
     /// `cantik`, `cupu`, `kaya`, `noob`, `pro` juga alias plugin `cek*`, tapi
-    /// di versi awal command menang atas alias — persis
     /// di sini. Test tetap memanggil handler lewat `name` + `category`.
     fn entry() -> &'static oktz_plugin_api::PluginEntry {
         oktz_plugin_api::all_plugins()
@@ -140,7 +132,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = entry();
         assert_eq!(p.meta.name, "bego");
         assert_eq!(p.meta.category, "fun");
@@ -157,10 +149,9 @@ mod tests {
     }
 
     #[test]
-    fn every_category_from_the_js_name_array_resolves() {
+    fn every_category_resolves() {
         // `find(c)` tidak boleh jadi kriteria: `pintar`/`ganteng`/`kaya`/dst
         // juga alias plugin `cek*`, tapi command menang di registry — persis
-        // seperti di versi awal. Yang diuji di sini: seluruh
         // 52 kategori terdaftar sebagai command plugin ini.
         let meta = &entry().meta;
         for c in COMMANDS {

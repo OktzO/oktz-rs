@@ -112,7 +112,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("cekabsen").unwrap();
         assert_eq!(p.meta.name, "cekabsen");
         assert_eq!(p.meta.alias, ["listabsen", "daftarabsen", "lihathadir"]);
@@ -124,7 +124,7 @@ mod tests {
         assert_eq!(p.meta.energi, 0);
         assert!(p.meta.is_group);
         assert!(!p.meta.is_private);
-        assert!(!p.meta.is_admin, "tidak ada di pluginConfig");
+        assert!(!p.meta.is_admin, "tidak diatur di metadata");
     }
 
     #[test]
@@ -159,7 +159,6 @@ mod tests {
 
     #[test]
     fn the_creator_is_not_mentioned_twice_when_also_absent() {
-        // `createdBy` ada di `peserta` — versi awal menambahkannya tanpa cek duplikat,
         // tapi mention ganda tidak merusak apa pun; daftar yang diuji tetap utuh.
         let r = run(Some(session(vec![OWNER])));
         assert!(text_of(&r).contains("┃ 1. @628999"));

@@ -1,19 +1,6 @@
 //! Event `group-participants.update` -> model murni + gerbang welcome/goodbye.
 //!
-//! Port dari JS produksi:
-//! - `src/connection.js:1199-1328` handler `group-participants.update`
-//!   (satu event = satu aksi + daftar peserta; `p.phoneNumber || p.id`
-//!   di `connection.js:1218`).
-//! - `src/handler.js:1981-2088` `groupHandler`: default grup
-//!   (`handler.js:1997-2005`), pemilihan JID peserta (`handler.js:2048-2078`),
-//!   pelaku dari `update.author` (`handler.js:2117`).
-//! - `src/lib/lid.js:208-211` `extractNumber`, `lid.js:223-258`
-//!   `resolveLidFromParticipants`, `lid.js:267-338` `resolveAnyLidToJid`.
-//! - `src/lib/time.js:8,47-73` `formatPattern` (TZ Asia/Jakarta, locale id-ID).
-//! - `plugins/group/welcome.js:127-128`, `plugins/group/goodbye.js:129-130`
-//!   gerbang `welcome`/`goodbye` + `welcomeType`/`goodbyeType`.
-//!
-//! MURNI: tanpa I/O, tanpa async, tanpa cache global. Pengiriman pesan dan
+//! Modul ini bebas I/O, async, dan cache global. Pengiriman pesan dan
 //! pembacaan store dilakukan orkestrator (`pipeline.rs`).
 
 use chrono::{Datelike, Local, Timelike, Weekday};
@@ -56,10 +43,8 @@ pub struct UpdateGrup {
 impl UpdateGrup {
     /// `None` kalau event bukan `Event::GroupUpdate`.
     ///
-    /// Satu `GroupUpdate` wacore = satu aksi, sama seperti event
-    /// `group-participants.update` Baileys (`src/connection.js:1199`).
-    /// Varian aksi di luar add/remove/promote/demote/modify jadi
-    /// [`AksiGrup::Lain`] (JS hanya menangani lima itu, `handler.js:2082-2116`).
+    /// Satu `GroupUpdate` membawa satu aksi dan daftar peserta. Varian aksi di
+    /// luar add/remove/promote/demote/modify dipetakan ke [`AksiGrup::Lain`].
     pub fn dari_event(ev: &Event) -> Option<Self> {
         let Event::GroupUpdate(u) = ev else {
             return None;
@@ -103,29 +88,23 @@ fn peserta_dari(daftar: &[GroupParticipantInfo]) -> Vec<PesertaGrup> {
         .collect()
 }
 
-/// Nomor dari JID: buang `@...` dan `:device`.
-///
-/// `extractNumber` (`src/lib/lid.js:208-211`) membuang `@...`; bagian
-/// `:device` dibuang seperti `connection.js:1221` (`split("@")[0].split(":")[0]`).
+/// Nomor dari JID: buang `@...` dan suffix `:device`.
 pub fn nomor_jid(jid: &str) -> String {
     let tanpa_server = jid.split('@').next().unwrap_or("");
     tanpa_server.split(':').next().unwrap_or("").to_string()
 }
 
-/// `resolveAnyLidToJid` (`src/lib/lid.js:267-338`) untuk satu peserta event.
+/// JID final untuk satu peserta event.
 ///
-/// `peserta_metadata` = array `groupMeta.participants` bentuk Baileys/JSON
-/// (kunci `id`, `lid`, `jid`, `phoneNumber`), sumber tabel `lid -> pn`
-/// (`lid.js:75-108`, `lid.js:223-258`).
+/// `peserta_metadata` = array peserta grup berisi objek JSON dengan kunci
+/// `id`, `lid`, `jid`, dan `phoneNumber`.
 ///
-/// Urutan: nomor telepon wire dulu (`connection.js:1218`), lalu JID non-LID
-/// apa adanya (`handler.js:2057`), lalu terjemahkan LID lewat metadata,
-/// terakhir input apa adanya.
+/// Urutan: nomor telepon wire lebih dulu, lalu JID non-LID apa adanya, lalu
+/// terjemahkan LID lewat metadata, terakhir input apa adanya.
 ///
-/// ponytail: tanpa cache LID global (`lid.js:5,270-283`) dan tanpa
-/// `isLidConverted` (`lid.js:150-168`, tabel kode negara) — modul murni tidak
-/// punya state itu; tambahkan kalau JID `@s.whatsapp.net` berisi nomor LID
-/// terbukti lolos ke sapaan.
+/// ponytail: tanpa cache LID global dan tanpa tabel kode negara; modul murni
+/// tidak punya state itu. Tambahkan cache kalau JID `@s.whatsapp.net` berisi
+/// nomor LID terbukti lolos ke sapaan.
 pub fn jid_peserta(p: &PesertaGrup, peserta_metadata: &Value) -> String {
     if let Some(nomor) = p.nomor.as_deref()
         && !nomor.is_empty()
@@ -137,8 +116,7 @@ pub fn jid_peserta(p: &PesertaGrup, peserta_metadata: &Value) -> String {
         return p.jid.clone();
     }
 
-    // Pencocokan persis `resolveLidFromParticipants` (`lid.js:227-255`):
-    // `pLid === lidFormat || pLid === jid || pLidNumber === lidNumber`.
+    // Cocokkan `lid@lid`, JID penuh, atau bagian nomor LID.
     let lid_num = nomor_jid(&p.jid);
     let lid_format = format!("{lid_num}@lid");
     if let Some(daftar) = peserta_metadata.as_array() {
@@ -153,14 +131,12 @@ pub fn jid_peserta(p: &PesertaGrup, peserta_metadata: &Value) -> String {
         }
     }
 
-    // JS jatuh ke `lidToJid(jid)` (`lid.js:257`); spec modul ini: input apa
-    // adanya. Orkestrator yang memutuskan JID final untuk mention/kirim.
+    // Tanpa terjemahan yang cocok, kembalikan input apa adanya; orkestrator
+    // yang memutuskan JID final untuk mention/kirim.
     p.jid.clone()
 }
 
-/// Pasangan `(lid, jid)` dari satu entri metadata, mengikuti cabang
-/// `cacheParticipantLids`/`resolveLidFromParticipants` (`src/lib/lid.js:76-92`,
-/// `lid.js:230-246`).
+/// Pasangan `(lid, jid)` dari satu entri metadata peserta.
 fn lid_pn_metadata(m: &Value) -> (String, String) {
     let teks = |kunci: &str| {
         m.get(kunci)
@@ -189,45 +165,34 @@ fn lid_pn_metadata(m: &Value) -> (String, String) {
     }
 }
 
-/// Default grup baru, persis `db.setGroup(groupJid, {...})`
-/// (`src/handler.js:1999-2003`): `welcome`/`goodbye`/`leave` =
-/// `config.welcome?.defaultEnabled ?? true` (goodbye juga untuk `leave`).
-///
-/// `config.js:186-187` memasang `defaultEnabled: false` untuk dua-duanya, jadi
-/// nilai produksi bot JS yang ditiru adalah `false`. Modul ini murni (tanpa
-/// config), jadi angkanya di-hardcode; kalau `config.json` Rust nanti punya
-/// blok `welcome`/`goodbye`, ganti sumbernya ke situ.
+/// Default grup baru: `welcome`/`goodbye`/`leave` semuanya `false`.
 pub fn default_grup() -> Value {
     json!({ "welcome": false, "goodbye": false, "leave": false })
 }
 
-/// `groupData?.welcome !== true` -> tidak dikirim
-/// (`plugins/group/welcome.js:127`).
+/// Welcome hanya dikirim kalau `groupData.welcome` bertipe boolean `true`.
 pub fn boleh_welcome(grup: &Value) -> bool {
     grup.get("welcome").and_then(Value::as_bool) == Some(true)
 }
 
-/// `groupData?.goodbye !== true && groupData?.leave !== true` -> tidak
-/// dikirim (`plugins/group/goodbye.js:129`); jadi cukup salah satu `true`.
+/// Goodbye atau leave yang bernilai boolean `true` sudah cukup.
 pub fn boleh_goodbye(grup: &Value) -> bool {
     grup.get("goodbye").and_then(Value::as_bool) == Some(true)
         || grup.get("leave").and_then(Value::as_bool) == Some(true)
 }
 
-/// `db.setting("welcomeType") || 1` (`plugins/group/welcome.js:128`).
-/// Nilai falsy (0/null/tipe salah) jadi 1.
+/// Tipe welcome dari setting; nilai `0`, null, atau tipe salah menjadi 1.
 pub fn tipe_welcome(setting: &Value) -> i64 {
     tipe_setting(setting, "welcomeType")
 }
 
-/// `db.setting("goodbyeType") || 1` (`plugins/group/goodbye.js:130`).
+/// Tipe goodbye dari setting; nilai `0`, null, atau tipe salah menjadi 1.
 pub fn tipe_goodbye(setting: &Value) -> i64 {
     tipe_setting(setting, "goodbyeType")
 }
 
-/// `nilai_setting` menerima peta settings utuh (`pipeline.rs`
-/// `settings_entry()`, sumber `db.setting` di `src/lib/database.js:753`)
-/// maupun nilai mentah satu kunci.
+/// Menerima peta settings utuh (`pipeline.rs` `settings_entry()`) maupun
+/// nilai mentah satu kunci.
 fn tipe_setting(setting: &Value, kunci: &str) -> i64 {
     setting
         .get(kunci)
@@ -238,16 +203,12 @@ fn tipe_setting(setting: &Value, kunci: &str) -> i64 {
 }
 
 /// Waktu lokal host.
-///
-/// JS memformat `new Date()` lewat `formatPattern` dengan TZ `Asia/Jakarta`
-/// (`src/lib/time.js:8,69-73`); di Rust dipakai `Local::now()`, jadi TZ host
-/// harus `Asia/Jakarta` supaya identik.
 pub struct WaktuLokal {
-    /// Pola `DD/MM/YYYY` (`time.js:58-60`).
+    /// Tanggal `DD/MM/YYYY`.
     pub tanggal: String,
-    /// Pola `HH:mm` dua digit (`time.js:53-54,62`).
+    /// Jam `HH:mm` dua digit.
     pub jam: String,
-    /// Pola `dddd`, nama hari locale `id-ID` (`time.js:16-19,59`).
+    /// Nama hari `Minggu`..`Sabtu`.
     pub hari: String,
     pub jam_angka: u32,
 }
@@ -262,8 +223,7 @@ pub fn waktu_lokal() -> WaktuLokal {
     }
 }
 
-/// Nama hari `Intl.DateTimeFormat('id-ID', { weekday: 'long' })`
-/// (`src/lib/time.js:16-19`): Minggu..Sabtu.
+/// Nama hari Indonesia: Minggu..Sabtu.
 fn nama_hari(hari: Weekday) -> &'static str {
     match hari.num_days_from_sunday() {
         0 => "Minggu",
@@ -353,7 +313,7 @@ mod tests {
     }
 
     #[test]
-    fn tipe_welcome_falsy_dan_tipe_salah_jadi_satu() {
+    fn tipe_welcome_nol_dan_tipe_salah_jadi_satu() {
         assert_eq!(tipe_welcome(&json!(null)), 1);
         assert_eq!(tipe_welcome(&json!(0)), 1);
         assert_eq!(tipe_welcome(&json!(2)), 2);
@@ -366,7 +326,7 @@ mod tests {
     }
 
     #[test]
-    fn default_grup_tiga_kunci_false_mengikuti_config_js() {
+    fn default_grup_tiga_kunci_false() {
         let g = default_grup();
         assert_eq!(g.get("welcome"), Some(&json!(false)));
         assert_eq!(g.get("goodbye"), Some(&json!(false)));

@@ -48,7 +48,6 @@ pub fn custompayment(ctx: Ctx) -> Reply {
         return Reply::text(help(&ctx, current));
     }
 
-    // `input.toLowerCase() === 'reset'` — "RESET" juga kena.
     if input.to_lowercase() == "reset" {
         return Reply::text(RESET_MSG).with_mutation(Mutation::SetSetting {
             key: "customPaymentText".into(),
@@ -99,7 +98,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("custompayment").unwrap();
         assert_eq!(p.meta.name, "custompayment");
         assert_eq!(p.meta.alias, ["setpayment", "setpaytext"]);
@@ -109,7 +108,7 @@ mod tests {
             "Atur teks custom untuk .payment dengan placeholder"
         );
         assert_eq!(p.meta.usage, ".custompayment <teks> / .custompayment reset");
-        // `pluginConfig` versi awal tidak punya `example`.
+        // `pluginConfig` plugin ini tidak punya `example`.
         assert_eq!(p.meta.example, "");
         assert_eq!(p.meta.cooldown, 5);
         assert_eq!(p.meta.energi, 0);
@@ -163,7 +162,6 @@ mod tests {
 
     #[test]
     fn a_word_containing_reset_is_kept_as_text() {
-        // Guard: `=== 'reset'`, bukan `.includes('reset')`.
         let r = run("reset dulu ya", serde_json::json!({}));
         assert_eq!(stored(&r), serde_json::json!("reset dulu ya"));
     }

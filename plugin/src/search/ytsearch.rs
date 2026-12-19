@@ -1,4 +1,4 @@
-//! Padanan paket npm `yt-search` untuk plugin `search/*`.
+//! Pencarian video YouTube untuk plugin `search/*`.
 
 use oktz_plugin_api::{HttpCall, HttpError, HttpGet};
 use serde_json::{Value, json};
@@ -9,7 +9,7 @@ const INNER_KEY: &str = "AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8";
 /// `innertubeUa`.
 const INNER_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 
-/// Satu hasil video — bentuk `yt-search`.
+/// Satu hasil video YouTube.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Video {
     pub url: String,
@@ -17,7 +17,7 @@ pub(crate) struct Video {
     pub thumbnail: String,
     pub description: String,
     pub video_id: String,
-    /// Jumlah penonton — DIANGKA seperti `yt-search` (angka, bukan teks).
+    /// Jumlah penonton.
     pub views: u64,
     /// Teks waktu unggah, mis. "2 years ago".
     pub ago: String,
@@ -33,32 +33,21 @@ pub(crate) struct Video {
     pub author_url: String,
 }
 
-/// `formatViews(n)` — dipakai dan.
+/// Format jumlah penonton dengan satu angka desimal untuk ribuan/jutaan.
 pub(crate) fn format_views(n: u64) -> String {
     if n == 0 {
         return "0".to_string();
     }
     if n >= 1_000_000 {
-        return format!("{}M", trim_float(n as f64 / 1_000_000.0));
+        return format!("{:.1}M", n as f64 / 1_000_000.0);
     }
     if n >= 1_000 {
-        return format!("{}K", trim_float(n as f64 / 1_000.0));
+        return format!("{:.1}K", n as f64 / 1_000.0);
     }
     n.to_string()
 }
 
-/// `Number.prototype.toFixed(1)` — satu desimal, dengan pembulatan banker's
-/// yang sama seperti V8 (ECMAScript `Number::toFixed` memakai pembulatan
-/// representasi desimal terdekat, bukan pembulatan ke-even).
-fn trim_float(v: f64) -> String {
-    let s = format!("{v:.1}");
-    s
-}
-
-/// `yts(query)` — pencarian video YouTube.
-///
-/// Mengembalikan daftar kosong kalau tidak ada video; error jaringan dilempar
-/// apa adanya (versi awal `yts` melempar, dan plugin memanggilnya di dalam `try`).
+/// Cari video YouTube. Daftar kosong jika tidak ada hasil; error jaringan diteruskan.
 pub(crate) fn search(http: &dyn HttpGet, q: &str) -> Result<Vec<Video>, HttpError> {
     let res = http.call(
         &HttpCall::post(format!(
@@ -96,9 +85,7 @@ pub(crate) fn search(http: &dyn HttpGet, q: &str) -> Result<Vec<Video>, HttpErro
         .collect())
 }
 
-/// Menelusuri `videoRenderer` — sama seperti `findVideoRenderer`
-/// , tapi WITHOUT berhenti di node pertama:
-/// `yt-search` mengembalikan SEMUA video, bukan cuma yang pertama.
+/// Kumpulkan semua `videoRenderer` di dalam respons secara rekursif.
 fn kumpulkan_renderer<'a>(node: Option<&'a Value>, out: &mut Vec<&'a Value>) {
     let Some(node) = node.filter(|v| v.is_object() || v.is_array()) else {
         return;
@@ -122,7 +109,7 @@ fn kumpulkan_renderer<'a>(node: Option<&'a Value>, out: &mut Vec<&'a Value>) {
     }
 }
 
-/// `videoRenderer` → bentuk `yt-search`.
+/// Ubah `videoRenderer` menjadi [`Video`].
 fn video_dari_renderer(r: &Value) -> Option<Video> {
     let video_id = r
         .get("videoId")
@@ -149,7 +136,7 @@ fn video_dari_renderer(r: &Value) -> Option<Video> {
         format!("https://www.youtube.com/{}", author_username)
     };
 
-    // `viewCountText` = "1,234,567 views" — `yt-search` mengubahnya jadi angka.
+    // Format teks contoh: "1,234,567 views".
     let views = parse_views(&teks_sederhana(r.get("viewCountText")));
     let ago = teks_sederhana(r.get("publishedTimeText"));
     let timestamp = teks_sederhana(r.get("lengthText"));
@@ -323,8 +310,7 @@ mod tests {
     }
 
     #[test]
-    fn format_views_seperti_js() {
-        //
+    fn format_views_ringkas() {
         assert_eq!(format_views(0), "0");
         assert_eq!(format_views(999), "999");
         assert_eq!(format_views(1_000), "1.0K");

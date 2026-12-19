@@ -1,9 +1,7 @@
-//! UI log terminal gaya badge (desain baru owner): `[jam] [TIPE] nama(id) [REPLY] » isi`
-//! + baris status `↳ ✓ Terkirim → X · ms`. Warna lewat `owo-colors`.
+//! UI log terminal bergaya badge: `[jam] [TIPE] nama(id) [REPLY] » isi`
+//! diikuti baris status `↳ ✓ Terkirim → X · ms`. Warna memakai `owo-colors`.
 //!
-//! ponytail: desain khusus Rust — JS referensi (gaya blok ▣) sengaja TIDAK
-//! diikuti karena ini permintaan desain baru owner. Paritas pesan WhatsApp tidak
-//! tersentuh; ini murni console UI.
+//! Modul ini murni tampilan console dan tidak menyentuh format pesan WhatsApp.
 //!
 //! Semua cetakan aktif kalau stdout tty ATAU console produksi diaktifkan
 //! lewat [`aktifkan_log_console`] (dipanggil `oktz run`/`boot` supaya panel

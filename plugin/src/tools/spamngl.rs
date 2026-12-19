@@ -62,7 +62,7 @@ pub fn spamngl(ctx: Ctx) -> Reply {
         );
     }
 
-    // versi awal tidak menunggu setiap axios.get; di Rust loop sinkron tanpa jeda.
+    // Loop sinkron tanpa jeda antarpengiriman.
     for _ in 0..jumlah {
         let _ = ctx.http.get(&format!(
             "https://api.cuki.biz.id/api/tools/sendngl?apikey={}&link={}&text={}",
@@ -150,10 +150,10 @@ mod tests {
     }
 
     #[test]
-    fn meta_sama_dengan_js() {
+    fn meta_sesuai_yang_diharapkan() {
         let p = oktz_plugin_api::find("spamngl").unwrap();
         assert_eq!(p.meta.name, "spamngl");
-        assert!(p.meta.alias.is_empty(), "alias JS: []");
+        assert!(p.meta.alias.is_empty(), "alias kosong");
         assert_eq!(p.meta.category, "tools");
         assert_eq!(p.meta.cooldown, 5);
         assert_eq!(p.meta.energi, 0);

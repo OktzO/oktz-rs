@@ -1,6 +1,6 @@
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
-/// Template versi awal yang dibungkus ```` ``` ````. Diawali dan diakhiri newline
+/// Template plugin ini yang dibungkus ```` ``` ````. Diawali dan diakhiri newline
 /// persis seperti literal.
 pub(crate) const TEMPLATE: &str = r#"
 const pluginConfig = {

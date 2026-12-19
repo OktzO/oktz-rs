@@ -1,9 +1,8 @@
 //! Mencari detail lagu dari lirik/potongan kata.
 //!
-//! `Keterbatasan:` dua permintaan HTTP berturut-turut dengan cookie sesi (`route-preview`
-//! lalu full search) dan pengiriman image + teks lirik + audio berurutan. `Reply::sequence`
-//! digunakan, tetapi `quoted: m` pada tiap pesan tidak tersedia di `Ctx`, jadi pesan tidak
-//! mengutip pemicu. Header kustom (Cookie, User-Agent) dikirim lewat `HttpCall::call`.
+//! Dua permintaan HTTP berurutan dengan cookie sesi (`route-preview` lalu full search),
+//! lalu image + teks lirik + audio dikirim lewat `Reply::sequence`. Header kustom
+//! (`Cookie`, `User-Agent`) dikirim lewat `HttpCall::call`.
 
 use oktz_plugin_api::{Ctx, HttpCall, MediaSource, Reply, plugin};
 use serde_json::Value;
@@ -110,7 +109,7 @@ fn search(
 
 fn build_result(raw: &Value) -> Value {
     let a = raw.get("answer").unwrap_or(raw);
-    // Nilai kosong dan "n/a" jadi null, sama seperti versi awal.
+    // Nilai kosong dan "n/a" menjadi null.
     let teks_atau_null = |kunci: &str| {
         let v = a.get(kunci).and_then(Value::as_str).unwrap_or("");
         if v.is_empty() || v == "n/a" {
@@ -335,7 +334,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js() {
+    fn output_sesuai_kontrak() {
         // Tanpa query.
         let r = run(Stub::ordered(vec![]), "");
         assert_eq!(
@@ -381,7 +380,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("searchthatsong").unwrap();
         assert_eq!(p.meta.name, "searchthatsong");
         assert_eq!(p.meta.alias, ["sts", "carilagu"]);

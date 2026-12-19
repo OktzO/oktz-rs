@@ -1,11 +1,7 @@
 //! Bot hanya aktif di grup ini saja.
-
-//
-//! Perbedaan sengaja dari JS: JS mencari bot di `groupMetadata.participants`
-//! melalui `findParticipantByNumber` (penanganan LID). Di Rust,
-//! `ctx.roster.is_bot_admin` sudah memberikan apakah bot admin, jadi pencarian
-//! peserta bot tidak diperlukan. `sock.user.id` (nomor bot sendiri) juga tidak
-//! ada di `Sock`, jadi tidak digunakan.
+//!
+//! Status admin bot dibaca dari `ctx.roster.is_bot_admin`, jadi tidak perlu
+//! mencari peserta bot di metadata grup.
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::Value;
 
@@ -57,7 +53,7 @@ pub fn onlythisgrup(ctx: Ctx) -> Reply {
 
     let invite_link = format!("https://chat.whatsapp.com/{invite_code}");
     // `group_metadata.subject` tidak tersedia lewak `roster`; gunakan `ctx.chat`
-    // sebagai nama pengganti, mirip perilaku versi awal saat metadata tidak terbaca.
+    // sebagai nama pengganti, serupa perilaku plugin ini saat metadata tidak terbaca.
 
     let mut r = Reply::text(ctx.tr_fill(
         "plugins.onlythisgrup.k5db28c3e09",

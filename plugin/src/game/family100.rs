@@ -1,23 +1,14 @@
 //! Tebak jawaban teratas survei.
 //!
-//! `Keterbatasan:` `family100AnswerHandler` bukan command; router global yang memanggilnya.
-//! Yang dipindah di sini `handler`.
-//!
-//! `Keterbatasan:` `setSessionTimer` butuh event loop, sedangkan `Reply` tidak punya timer.
-//! Sesi yang lewat 120 detik dianggap habis saat dibaca berikutnya — efek yang sama dengan
-//! sweeper 5-menit, tanpa timer yang benar-benar memanggil `endSession`.
+//! Sesi yang lewat 120 detik dianggap habis saat dibaca berikutnya.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, answer_handler, plugin};
 use serde_json::{Value, json};
 
 use crate::common::rapikan_sesi_game;
 
-/// `createSession(..., 120000)`.
 pub(crate) const SESSION_TIMEOUT_MS: i64 = 120_000;
 
-/// `gameSessions` — satu map bersama untuk semua game,
-/// di-key `chatId`. Nama key dipertahankan supaya plugin game lain yang juga
-/// memakainya tidak membuat sesi kedua untuk chat yang sama.
 pub(crate) const SESSIONS_KEY: &str = "gameSessions";
 
 const BANK: &str = include_str!("../../../data/family100.json");
@@ -59,8 +50,6 @@ fn bank() -> &'static Vec<Question> {
     })
 }
 
-/// `getRandomItem("family100.json")` — `None` kalau bank kosong
-///
 pub(crate) fn random_question() -> Option<&'static Question> {
     use rand::Rng as _;
     let b = bank();
@@ -70,7 +59,6 @@ pub(crate) fn random_question() -> Option<&'static Question> {
     b.get(rand::rng().random_range(0..b.len()))
 }
 
-/// `formatRemainingTime`.
 pub(crate) fn format_remaining_time(seconds: i64) -> String {
     if seconds <= 0 {
         return crate::common::i18n_tr("plugins.family100.kf1d0054bb9");
@@ -84,7 +72,6 @@ pub(crate) fn format_remaining_time(seconds: i64) -> String {
     format!("{}m {}s", seconds / 60, seconds % 60)
 }
 
-/// `getRemainingTime` — detik, `Math.ceil`, tidak negatif.
 pub(crate) fn remaining_time(end_time: i64, now: i64) -> i64 {
     (((end_time - now) as f64) / 1000.0).ceil().max(0.0) as i64
 }
@@ -191,8 +178,6 @@ pub fn family100(ctx: Ctx) -> Reply {
         if remaining > 0 {
             return Reply::text(in_progress(&session, remaining));
         }
-        // Lewat waktu. Di versi awal `setSessionTimer` yang memanggil `endSession`;
-        // tanpa timer, sesi chat ini dibuang tanpa menghapus grup lain.
         ctx.session_remove_field(SESSIONS_KEY, &ctx.chat);
     }
 
@@ -202,8 +187,6 @@ pub fn family100(ctx: Ctx) -> Reply {
 
     let chat = ctx.chat.clone();
     ctx.session_update(SESSIONS_KEY, |sessions| {
-        // `session_update` memberi `Value::Null` untuk key baru, sedangkan versi awal
-        // menulis ke objek `gameSessions` yang sudah ada.
         if !sessions.is_object() {
             *sessions = serde_json::json!({});
         }
@@ -227,7 +210,6 @@ pub fn family100(ctx: Ctx) -> Reply {
     Reply::text(question_card(question))
 }
 
-/// `isSurrender`.
 const SURRENDER_WORDS: [&str; 15] = [
     "nyerah",
     "aku nyerah",
@@ -250,8 +232,6 @@ pub(crate) fn is_surrender(text: &str) -> bool {
     SURRENDER_WORDS.contains(&text)
 }
 
-/// `getSimilarity` — Levenshtein yang dinormalkan
-/// panjang kata lebih panjang.
 fn similarity(a: &str, b: &str) -> f64 {
     let (longer, shorter): (Vec<char>, Vec<char>) = if a.chars().count() > b.chars().count() {
         (a.chars().collect(), b.chars().collect())
@@ -278,7 +258,6 @@ fn similarity(a: &str, b: &str) -> f64 {
     (longer.len() - costs[shorter.len()]) as f64 / longer.len() as f64
 }
 
-/// `getRandomReward`.
 fn random_reward() -> (i64, i64) {
     use rand::Rng as _;
     let mut rng = rand::rng();
@@ -339,8 +318,6 @@ fn correct_card(soal: &str, jawaban: &[String], answered: &[String]) -> String {
     text
 }
 
-/// `family100AnswerHandler` — jawaban main, bukan
-/// command. `None` = `return false` (biarkan plugin lain menangani).
 #[answer_handler]
 pub fn family100_answer(ctx: &Ctx) -> Option<Reply> {
     let user_answer = ctx.text.trim().to_lowercase();
@@ -356,16 +333,12 @@ pub fn family100_answer(ctx: &Ctx) -> Option<Reply> {
     let now = crate::common::now_ms();
     let end_time = sesi.get("endTime").and_then(Value::as_i64).unwrap_or(0);
     if remaining_time(end_time, now) <= 0 {
-        // versi awal `setSessionTimer` mengirim kartu waktu habis; tanpa timer, sesi
-        // basi chat ini dibuang di sini dan jawaban tidak dianggap milik game.
         ctx.session_remove_field(SESSIONS_KEY, &ctx.chat);
         return None;
     }
 
     let jawaban = jawaban_of(&sesi);
     let answered = answered_of(&sesi);
-    // `isReplyToGame` membandingkan id pesan game.
-    // Id kiriman bot tidak tersedia di `Ctx`, jadi `fromMe` yang dipakai.
     let quoting = ctx.quoted().is_some_and(|q| q.from_me);
 
     if is_surrender(&user_answer) {
@@ -565,7 +538,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("family100").unwrap();
         assert_eq!(p.meta.name, "family100");
         assert_eq!(p.meta.alias, ["f100"]);
@@ -592,7 +565,7 @@ mod tests {
     }
 
     #[test]
-    fn the_bank_is_the_original_json_not_a_trimmed_copy() {
+    fn question_bank_contains_all_entries() {
         assert!(bank().len() > 1000, "bank soal terpotong: {}", bank().len());
         let q = &bank()[0];
         assert_eq!(q.soal, "Hotel Bintang 5 Jakarta");
@@ -709,9 +682,6 @@ mod tests {
         );
     }
 
-    // `createSession` hanya membersihkan timer sesi lama lalu
-    // `gameSessions.set(chatId, session)` tanpa mengecek `gameType` — sesi game
-    // lain memang DITIMPA, bukan dipertahankan.
     #[test]
     fn a_running_session_of_another_game_is_replaced_by_the_new_one() {
         let now = crate::common::now_ms();
@@ -752,7 +722,7 @@ mod tests {
     }
 
     #[test]
-    fn the_remaining_time_labels_follow_the_js_bands() {
+    fn remaining_time_labels_follow_time_bands() {
         assert_eq!(format_remaining_time(0), "0 detik");
         assert_eq!(format_remaining_time(1), "1 detik");
         assert_eq!(format_remaining_time(59), "59 detik");

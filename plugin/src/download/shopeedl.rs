@@ -1,12 +1,9 @@
 //! Unduh video dari Shopee.
-//!
-//! `Keterbatasan:` `Reply` tidak punya variant video, jadi hasil `sendMessage` hanya
-//! terkirim sebagai caption teks; URL videonya tidak ikut.
 
 use oktz_plugin_api::{Ctx, HttpBody, HttpGet, MediaSource, Reply, plugin};
 use serde_json::Value;
 
-use crate::common::js_truthy_value;
+use crate::download::nilai_terisi_ref;
 
 /// Host scraper pihak ketiga.
 pub(crate) const BASE_URL: &str = "https://shopeenowatermark.com";
@@ -31,11 +28,10 @@ pub(crate) const BAD_URL: &str =
 pub(crate) const NO_STREAM: &str =
     "⚠️ Gagal mengekstrak video. Pastikan link video Shopee sudah benar dan bersifat publik.";
 
-/// Cabang `catch`.
+/// Pesan gagal saat pengunduhan ekstraksi gagal.
 pub(crate) const SEND_FAILED: &str = "😔 Gagal mengunduh video dari Shopee.";
 
-/// `` `${value}` `` di versi awal — field yang hilang tercetak `undefined`, `null`
-/// tercetak `null`.
+/// Nilai JSON untuk ditampilkan; field hilang menjadi `-`.
 fn template_value(value: Option<&Value>) -> String {
     match value {
         None => "-".to_string(),
@@ -45,7 +41,7 @@ fn template_value(value: Option<&Value>) -> String {
     }
 }
 
-/// `bestStream`.
+/// Pilih stream terbaik sesuai urutan kualitas.
 pub(crate) fn best_stream(streams: &[Value]) -> Option<&Value> {
     for quality in ORDER {
         if let Some(found) = streams
@@ -61,7 +57,7 @@ pub(crate) fn best_stream(streams: &[Value]) -> Option<&Value> {
 ///
 pub(crate) fn caption(data: &Value, best: &Value) -> String {
     let mut out = crate::common::i18n_tr("plugins.shopeedl.kcdd6d8562b");
-    if let Some(username) = data.get("username").filter(|v| js_truthy_value(v)) {
+    if let Some(username) = data.get("username").filter(|v| nilai_terisi_ref(v)) {
         out.push_str(&format!("*Username:* {}\n", template_value(Some(username))));
     }
     out.push_str(&format!(
@@ -72,16 +68,15 @@ pub(crate) fn caption(data: &Value, best: &Value) -> String {
     out
 }
 
-/// `extract(url)` — `Err` = lempar, jadi cabang `catch` plugin yang menyala.
+/// Ekstrak data video; `Err` bila respons gagal atau bukan JSON.
 pub(crate) fn extract(url: &str, http: &dyn HttpGet) -> Result<Value, ()> {
     let target = format!("{BASE_URL}/api/extract");
     let response = http
         .post_multipart(&target, &[("url", HttpBody::Form(url.into()))])
         .map_err(|_| ())?;
-    // `if (!res.ok) throw new Error(...)` sudah ditangani trait: status di atas
-    // 399 jadi `Err`.
+    // Status HTTP non-2xx sudah menjadi `Err` dari trait.
     let data = response.json().ok_or(())?;
-    if !data.get("success").is_some_and(js_truthy_value) {
+    if !data.get("success").is_some_and(nilai_terisi_ref) {
         return Err(());
     }
     Ok(data)
@@ -104,7 +99,6 @@ pub(crate) fn extract(url: &str, http: &dyn HttpGet) -> Result<Value, ()> {
     is_bot_admin = false
 )]
 pub fn shopeedl(ctx: Ctx) -> Reply {
-    // `m.args[0] || m.text?.trim()`
     let url = ctx
         .args
         .first()
@@ -122,7 +116,7 @@ pub fn shopeedl(ctx: Ctx) -> Reply {
 
     let streams = data
         .get("streams_array")
-        .filter(|s| js_truthy_value(s))
+        .filter(|s| nilai_terisi_ref(s))
         .and_then(Value::as_array)
         .map_or(&[][..], Vec::as_slice);
     if streams.is_empty() {
@@ -133,7 +127,7 @@ pub fn shopeedl(ctx: Ctx) -> Reply {
         return Reply::text(NO_STREAM).with_reaction("❌");
     };
 
-    // `sendMessage` video dengan caption, lalu centang
+    // Kirim video dengan caption, lalu centang
     // hijau. URL mentah dikirim, pipeline yang mengunduh saat kirim.
     Reply::video(MediaSource::url(url_stream(best)), caption(&data, best)).with_reaction("✅")
 }
@@ -239,7 +233,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("shopeedl").unwrap();
         assert_eq!(p.meta.name, "shopeedl");
         assert_eq!(p.meta.alias, ["shopeevideo", "shopeevid"]);
@@ -291,7 +285,7 @@ mod tests {
     }
 
     #[test]
-    fn the_quality_order_of_the_js_is_kept() {
+    fn the_quality_order_is_kept() {
         let semua = vec![
             stream("V360P_H265"),
             stream("V1080P"),
@@ -305,7 +299,7 @@ mod tests {
         assert_eq!(best_stream(&tanpa_hd).unwrap()["quality"], "V720P");
 
         let h265_saja = vec![stream("V1080P_H265"), stream("V360P")];
-        // menaruh `V360P` sebelum `V1080P_H265`, jadi versi awal
+        // menaruh `V360P` sebelum `V1080P_H265`, jadi urutan tetap
         // memilih yang lebih kecil lebih dulu kalau `V1080P` tidak ada.
         assert_eq!(best_stream(&h265_saja).unwrap()["quality"], "V360P");
 
@@ -337,7 +331,7 @@ mod tests {
     }
 
     #[test]
-    fn the_username_line_is_skipped_when_it_is_falsy() {
+    fn the_username_line_is_skipped_when_empty() {
         for body in [
             serde_json::json!({ "success": true, "streams_array": [stream("V720P")] }),
             serde_json::json!({ "success": true, "username": "", "streams_array": [stream("V720P")] }),
@@ -381,7 +375,6 @@ mod tests {
     #[test]
     #[ignore = "uji jaringan Shopee; set OKTZ_TEST_SHOPEE_URL"]
     fn live_shopeedl_mengambil_video() {
-        // Uji live padanan.
         use crate::download::live_test::{assert_media, env_required, live_ctx};
 
         let url = env_required("OKTZ_TEST_SHOPEE_URL");

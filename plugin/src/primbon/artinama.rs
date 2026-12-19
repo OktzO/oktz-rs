@@ -7,9 +7,7 @@ use crate::tools::phisingataubukan::encode_uri_component;
 
 pub(crate) const ENDPOINT: &str = "https://api.siputzx.my.id/api/primbon/artinama";
 
-/// `${v}` — interpolasi string literal versi awal. String lewat apa adanya, angka jadi
-/// digit versi awal-nya, field yang tidak ada jadi `"undefined"` — persis yang dicetak
-/// template literal, bukan string kosong.
+/// Teks field JSON; field hilang menjadi `-`, nilai lain diformat apa adanya.
 pub(crate) fn display(value: Option<&Value>) -> String {
     match value {
         None => "-".to_string(),
@@ -21,9 +19,9 @@ pub(crate) fn display(value: Option<&Value>) -> String {
     }
 }
 
-/// Kebenaran versi awal: `null`, `false`, `0`, `""`, `NaN`, dan array/object kosong
-/// semuanya falsy.
-pub(crate) fn truthy(v: &Value) -> bool {
+/// Nilai dianggap berisi bila bukan `null`, `false`, `0`, string kosong, atau
+/// array/objek kosong.
+pub(crate) fn has_content(v: &Value) -> bool {
     match v {
         Value::Null | Value::Bool(false) => false,
         Value::Bool(true) => true,
@@ -34,10 +32,10 @@ pub(crate) fn truthy(v: &Value) -> bool {
     }
 }
 
-/// `!data?.status || !data?.data` → `None` kalau salah satunya falsy.
+/// Ambil `data` hanya bila `status` dan `data` sama-sama berisi.
 pub(crate) fn payload(body: &Value) -> Option<&Value> {
-    let data = body.get("data").filter(|v| truthy(v))?;
-    body.get("status").filter(|v| truthy(v)).map(|_| data)
+    let data = body.get("data").filter(|v| has_content(v))?;
+    body.get("status").filter(|v| has_content(v)).map(|_| data)
 }
 
 #[plugin(
@@ -155,7 +153,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("artinama").unwrap();
         assert_eq!(p.meta.name, "artinama");
         assert_eq!(p.meta.alias, ["namameaning", "artinamaku"]);
@@ -191,7 +189,6 @@ mod tests {
         assert!(t.ends_with("> _catatan dari primbon_"), "{t}");
     }
 
-    /// `!data?.status || !data?.data` — kedua cabang sama-sama "GAGAL" + ❌.
     #[test]
     fn a_missing_status_or_data_falls_into_the_failure_branch() {
         for body in [

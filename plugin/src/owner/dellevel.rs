@@ -1,9 +1,7 @@
 //! Kurangi level user lewat exp.
 //!
-//! `Keterbatasan:` versi awal baca `db.getUser(targetJid)` untuk JID yang bukan sender.
-//! `Ctx` hanyabringakan data sender, jadi user lain diambil dari roster
-//! (`ctx.roster.participants[].data`) — entry yang tidak ada di sana dianggap user baru
-//! (`exp = 0`), sama seperti `db.getUser(x) || db.setUser(x)`.
+//! Data pengirim dibaca dari `ctx.user_data`; data user lain diambil dari roster
+//! (`ctx.roster.participants[].data`). User yang tidak ada dianggap baru (`exp = 0`).
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
@@ -11,8 +9,7 @@ use crate::common::jid_number;
 use crate::tools::kalkulatormbg::thousands_id;
 use crate::user::exp::{EXP_PER_LEVEL, calculate_level, role_of};
 
-/// Dua baris "Cara pakai" di-hardcode `.dellevel` di versi awal; hanya baris contoh
-/// yang memakai `m.prefix`.
+/// Teks bantuan; baris contoh memakai prefix aktif.
 pub(crate) fn usage(prefix: &str) -> String {
     crate::common::i18n_tr_fill(
         "plugins.dellevel.kb64fc8f5fc",
@@ -20,26 +17,14 @@ pub(crate) fn usage(prefix: &str) -> String {
     )
 }
 
-/// `args.find(a => !isNaN(a) && !a.startsWith('@'))` — `isNaN` dipakai
-/// string, jadi bentuk `"5px"` TIDAK lolos (Number("5px") = NaN), berbeda
-/// `parseInt` yang memotong di karakter non-digit pertama.
+/// Token angka bulat pertama yang bukan mention.
 pub(crate) fn levels_from(args: &[String]) -> Option<i64> {
-    args.iter().find(|a| {
-        if a.starts_with('@') {
-            return false;
-        }
-        let t = a.trim();
-        // `Number("inf")` = NaN di versi awal; `f64::from_str` justru menerimanya,
-        // jadi nama non-numerik harus dikunci sebelum parse.
-        let numeric_start =
-            matches!(t.chars().next(), Some(c) if c.is_ascii_digit() || c == '+' || c == '-' || c == '.');
-        numeric_start && t.parse::<f64>().is_ok()
-    })
-    .and_then(|a| crate::common::parse_int(a))
+    args.iter()
+        .filter(|a| !a.starts_with('@'))
+        .find_map(|a| a.trim().parse::<i64>().ok())
 }
 
-/// `extractTarget` — reply lebih dulu dari mention, tapi keduanya kalah
-/// `levels > 0` yang membuat target mundur ke sender.
+/// Target dari reply atau mention; target bisa mundur ke pengirim saat jumlah valid.
 pub(crate) fn target_of(ctx: &Ctx) -> Option<String> {
     if let Some(q) = ctx.quoted() {
         return Some(q.sender.clone());
@@ -47,8 +32,7 @@ pub(crate) fn target_of(ctx: &Ctx) -> Option<String> {
     ctx.mentioned.first().cloned()
 }
 
-/// `db.getUser(targetJid)` — data user lain hanya ada di roster; di luar
-/// situ versi awal akan membuat user baru dengan exp 0.
+/// Ambil exp target dari pengirim atau roster; user baru dianggap exp 0.
 pub(crate) fn user_exp(ctx: &Ctx, target: &str) -> i64 {
     if target == ctx.sender {
         return crate::common::int_field(ctx, "exp");
@@ -63,7 +47,7 @@ pub(crate) fn user_exp(ctx: &Ctx, target: &str) -> i64 {
         .unwrap_or(0)
 }
 
-/// `Math.max(0, exp - levels * EXP_PER_LEVEL)`.
+/// Exp setelah dikurangi, minimal 0.
 pub(crate) fn exp_after(exp: i64, levels: i64) -> i64 {
     (exp - levels * EXP_PER_LEVEL).max(0)
 }
@@ -192,7 +176,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("dellevel").unwrap();
         assert_eq!(p.meta.name, "dellevel");
         assert_eq!(p.meta.alias, ["kuranglevel", "removelevel", "dellvl"]);
@@ -258,7 +242,7 @@ mod tests {
         assert_eq!(
             levels_from(&["5px".to_string()]),
             None,
-            "isNaN, bukan parseInt"
+            "angka dengan akhiran huruf ditolak"
         );
     }
 

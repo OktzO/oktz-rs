@@ -3,12 +3,11 @@
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 use serde_json::Value;
 
-/// `nexrayWeb`.
+/// Endpoint Nexray.
 pub(crate) const ENDPOINT: &str = "https://api.nexray.eu.cc/downloader/douyin";
 
-/// `URLSearchParams.set` meng-encode sebagai
-/// `application/x-www-form-urlencoded` — spasi jadi `+`, byte lain jadi `%XX`
-/// uppercase. Dipakai juga `spotifydl` dan `instagramdl` di direktori ini.
+/// Encode `application/x-www-form-urlencoded`: spasi menjadi `+`, byte lain
+/// menjadi `%XX` huruf besar. Dipakai juga `spotifydl` dan `instagramdl`.
 pub(crate) fn query_encode(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     for b in raw.as_bytes() {
@@ -23,11 +22,7 @@ pub(crate) fn query_encode(raw: &str) -> String {
     out
 }
 
-/// Host Douyin yang sah —.
-///
-/// Guard host, bukan `includes`: `douyin.com.evil.example` dan `notdouyin.com`
-/// lolos pemeriksaan substring; meneruskannya berarti satu request ke host
-/// tidak sengaja PLUS satu kegagalan di breaker kapabilitas untuk semua orang.
+/// Validasi host `douyin.com`/`iesdouyin.com` beserta subdomainnya.
 pub(crate) fn host_douyin(url: &str) -> bool {
     let url = url.trim();
     let Some((scheme, rest)) = url.split_once("://") else {
@@ -36,7 +31,7 @@ pub(crate) fn host_douyin(url: &str) -> bool {
     if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
         return false;
     }
-    // `new URL()` reading hostAuthority: userinfo dibuang, port dibuang,
+    // Parsing authority URL: userinfo dan port dibuang,
     // host berhenti di `/`, `?`, atau `#`.
     let authority = rest
         .split(['/', '?', '#'])
@@ -71,11 +66,10 @@ pub(crate) fn help(prefix: &str) -> String {
 pub(crate) const BAD_HOST: &str =
     "❌ URL tidak valid. Gunakan link dari douyin.com atau v.douyin.com";
 
-/// Cabang `catch`.
+/// Pesan kegagalan.
 pub(crate) const FAILED: &str = "❌ Gagal mengambil data Douyin, coba lagi nanti";
 
-/// `urlMedia` — hanya `http(s)` yang lolos.
-/// Regex versi awal memakai flag `i`, jadi huruf besar pada skema tetap valid.
+/// Ambil URL media hanya bila berskema http/https (tidak peka huruf besar).
 fn url_media(value: Option<&Value>) -> String {
     let s = value
         .and_then(Value::as_str)
@@ -383,7 +377,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("douyindl").unwrap();
         assert_eq!(p.meta.name, "douyindl");
         assert_eq!(p.meta.alias, ["douyin", "dydl"]);
@@ -574,7 +568,6 @@ mod tests {
     #[test]
     #[ignore = "uji jaringan Douyin; set OKTZ_TEST_DOUYIN_URL"]
     fn live_douyindl_mengambil_video() {
-        // Uji live padanan.
         use crate::download::live_test::{assert_media, env_required, live_ctx};
 
         let url = env_required("OKTZ_TEST_DOUYIN_URL");

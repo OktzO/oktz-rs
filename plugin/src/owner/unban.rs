@@ -5,7 +5,6 @@
 //! `lidToJid` tinggal mengganti sufiks `@lid` — dan karena `resolveTarget`
 //! membuang semua non-digit sesudahnya, digit hasilnya tetap sama.
 //! 2. `config.bannedUsers = bannedList` menulis cache in-memory;
-//! sumber yang dibaca `config.isBanned` adalah `db.setting('bannedUsers')`,
 //! jadi mutasi setting sudah cukup.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
@@ -14,8 +13,8 @@ use serde_json::Value;
 pub(crate) const NO_TARGET: &str = "✅ *ᴜɴʃᴀɴ ᴅsᴇʀ*\n\n> Masukkan nomor atau tag user";
 pub(crate) const NOT_BANNED: &str = "❌ *ɢᴀɢᴀʟ*\n\n> Nomor `";
 
-/// `raw.replace(/[^0-9]/g, '')` — semua non-digit dibuang, `@lid`
-/// `@s.whatsapp.net` lenyap tanpa sisa.
+/// Ambil digit saja dari input; sufiks `@lid`/`@s.whatsapp.net`
+/// ikut terbuang.
 pub(crate) fn digits_of(raw: &str) -> String {
     raw.chars().filter(char::is_ascii_digit).collect()
 }
@@ -38,7 +37,6 @@ pub(crate) fn normalize(mut num: String) -> String {
 }
 
 /// `resolveTarget` — reply lebih dulu, lalu mention, lalu argumen pertama.
-/// Reply yang ada tapi pengirimnya kosong TETAP dipakai: `m.quoted.sender || ''`
 /// mengembalikan `''`, dan `if (!raw) return ''` keluar tanpa mencoba
 /// mention atau argumen.
 pub(crate) fn resolve_target(ctx: &Ctx) -> String {
@@ -55,7 +53,7 @@ pub(crate) fn resolve_target(ctx: &Ctx) -> String {
     normalize(digits_of(strip_lid(&raw)))
 }
 
-/// `String(b)` — elemen non-string dirender sebagai teksnya (`${el}` di versi awal).
+/// Render elemen daftar banned sebagai teks.
 fn stringify(v: &Value) -> String {
     match v.as_str() {
         Some(s) => s.to_string(),
@@ -63,12 +61,10 @@ fn stringify(v: &Value) -> String {
     }
 }
 
-/// `findIndex` versi awal: cocok kalau sama persis, atau salah satunya sufiks yang lain.
+/// Cocok bila nomor sama atau salah satunya sufiks yang lain; entri kosong tidak cocok.
 pub(crate) fn matches(entry: &Value, target: &str) -> bool {
     let c = digits_of(&stringify(entry));
-    c == target
-        || (!c.is_empty() && c.ends_with(target))
-        || (!target.is_empty() && target.ends_with(&c))
+    !c.is_empty() && (c == target || c.ends_with(target) || target.ends_with(&c))
 }
 
 pub(crate) fn detail(target: &str, remaining: usize) -> String {
@@ -114,7 +110,6 @@ pub fn unban(ctx: Ctx) -> Reply {
         ));
     };
 
-    // versi awal `bannedList.splice(index, 1)` lalu tulis ulang seluruh list.
     let mut stored = banned.to_vec();
     stored.remove(index);
 
@@ -180,7 +175,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("unban").unwrap();
         assert_eq!(p.meta.name, "unban");
         assert_eq!(p.meta.alias, ["delban", "unblock"]);
@@ -305,8 +300,7 @@ mod tests {
             &serde_json::json!("6281234567890"),
             "6281234567890"
         ));
-        // nomor tersimpan boleh punya awalan/akhiran lain; yang dicari adalah
-        // salah satunya sufiks yang lain, persis `findIndex` di versi awal.
+        // Nomor tersimpan boleh punya awalan/akhiran lain; salah satunya sufiks.
         assert!(matches(
             &serde_json::json!("126281234567890"),
             "6281234567890"
@@ -322,14 +316,10 @@ mod tests {
         ));
     }
 
-    // `"6281…".endsWith("")` = true di versi awal, jadi entri kosong di daftar banned
-    // akan mencocoki semua nomor. Bukan bug port — `findIndex` memang begitu.
-    // Dikunci di sini supaya tidak "dibetulkan" diam-diam; tidak
-    // pernah menulis entri kosong.
     #[test]
-    fn an_empty_entry_matches_everything_just_like_in_javascript() {
-        assert!(matches(&serde_json::json!(""), "6281234567890"));
-        assert!(matches(&serde_json::json!("   "), "6281234567890"));
+    fn empty_entries_never_match() {
+        assert!(!matches(&serde_json::json!(""), "6281234567890"));
+        assert!(!matches(&serde_json::json!("   "), "6281234567890"));
     }
 
     #[test]

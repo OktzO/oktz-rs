@@ -1,9 +1,4 @@
 //! `plugins/fun/tod.rs` — putar botol: pilih satu member grup lalu undi
-//!
-//! `Keterbatasan:` versi awal memanggil `sock.groupMetadata(m.chat)` dan, kalau roster
-//! kosong, `randomMember.jid` melempar `TypeError` yang ditangkap `catch`. Di sini roster
-//! kosong langsung menghasilkan balasan template error yang sama — tidak ada jalur yang
-//! bisa "diam-diam" membalas tanpa target.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
@@ -45,7 +40,6 @@ const DARES: [&str; 15] = [
     "Jadikan foto profil bot ini sebagai foto profil WhatsApp kamu selama 30 menit.",
 ];
 
-/// `Math.random() > 0.5` — undian 50/50 antara TRUTH dan DARE.
 fn draw_challenge() -> (bool, String) {
     if rand_bool() {
         (true, TRUTHS[random_index(TRUTHS.len())].to_string())
@@ -54,7 +48,6 @@ fn draw_challenge() -> (bool, String) {
     }
 }
 
-/// `Math.random() > 0.5`. Bool dari RNG yang sama dengan sisa plugin.
 fn rand_bool() -> bool {
     use rand::Rng as _;
     rand::rng().random_bool(0.5)
@@ -139,10 +132,9 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("tod").unwrap();
         assert_eq!(p.meta.name, "tod");
-        // `name` di versi awal berupa array; tiga elemen pertama jadi name + alias.
         assert_eq!(p.meta.commands, ["spin", "putarbotol"]);
         assert_eq!(p.meta.alias, ["todgame"]);
         assert_eq!(p.meta.category, "fun");
@@ -241,8 +233,6 @@ mod tests {
 
     #[test]
     fn an_empty_roster_takes_the_error_branch() {
-        // `sock.groupMetadata` + `randomMember.jid` di versi awal melempar TypeError,
-        // jadi catch memanggil `te(...)`.
         let out = run(GroupRoster::default(), "tod");
         assert_eq!(
             out.text_body(),

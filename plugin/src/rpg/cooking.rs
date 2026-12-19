@@ -100,7 +100,6 @@ fn materials_line(materials: &[(&'static str, i64)]) -> String {
         .join(", ")
 }
 
-/// `Object.entries(recipe.effect)` — urutan pasangan = urutan field di versi awal.
 fn effect_lines(effect: Effect) -> Vec<(&'static str, i64)> {
     [
         ("STAMINA", effect.0),
@@ -224,7 +223,6 @@ pub fn cooking(ctx: Ctx) -> Reply {
         .join("\n");
 
     Reply::sequence_text([
-        // Pesan sebelum jeda `setTimeout`.
         ctx.tr_fill("plugins.cooking.k908983ff8f", &[("p0", name)]),
         ctx.tr_fill(
             "plugins.cooking.k0205a64184",
@@ -263,8 +261,6 @@ mod tests {
         (oktz_plugin_api::find("cooking").unwrap().handler)(ctx)
     }
 
-    /// Teks balasan TERAKHIR — pesan hasil. Plugin ini mengirim satu pesan
-    /// lagi sebelum jeda `setTimeout`, jadi `Reply::Sequence` berisi dua teks.
     fn text_of(r: &Reply) -> String {
         let semua = crate::rpg::heal::reply_texts(r);
         assert!(!semua.is_empty(), "harus ada teks");
@@ -282,7 +278,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("cooking").unwrap();
         assert_eq!(p.meta.name, "cooking");
         assert_eq!(p.meta.alias, ["chef"]);
@@ -370,7 +366,6 @@ mod tests {
 
     #[test]
     fn each_effect_stat_is_written_with_its_own_ceiling() {
-        // smoothie: stamina 30, mana 20, health TIDAK disentuh.
         let r = run(
             serde_json::json!({ "inventory": { "strawberry": 3, "watermelon": 1 },
                     "rpg": { "stamina": 80, "mana": 40, "health": 33 }, "exp": 0 }),
@@ -394,8 +389,7 @@ mod tests {
         );
     }
 
-    /// `maxHealth = 100 + userLevel * 5` — BUKAN `100 + (level - 1) * 10`
-    /// seperti. Level 1 → 105, bukan 100.
+    /// `maxHealth = 100 + userLevel * 5`. Level 1 → 105, bukan 100.
     #[test]
     fn the_health_ceiling_scales_with_level() {
         let r = run(
@@ -433,7 +427,7 @@ mod tests {
     }
 
     #[test]
-    fn the_recipe_table_keeps_every_js_row() {
+    fn recipe_table_contains_all_entries() {
         assert_eq!(RECIPES.len(), 10);
         let want: Recipe = ("bread", "🍞 Roti", &[("wheat", 2)], (10, 5, 0), 30);
         assert_eq!(RECIPES[0], want);

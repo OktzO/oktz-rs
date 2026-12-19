@@ -191,7 +191,7 @@
   "plugins.playch.k6570c8460b": "📌 *Judul:* {p0}\n\n",
   "plugins.playch.kc16a52da28": "🎵 *NOW PLAYING (SALURAN)*\n\n",
   "plugins.playch.kcc46c4d2e5": "❌ Video tidak ditemukan",
-  "plugins.playch.k7fd8214921": "❌ Saluran belum diatur. Gunakan `--idch <id>` atau atur di config.js",
+  "plugins.playch.k7fd8214921": "❌ Saluran belum diatur. Gunakan `--idch <id>` atau atur di config",
   "plugins.playch.k83ec816986": "🎵 *PLAY SALURAN*\n\n`{p0}playch <judul lagu>`\n`{p1}playch --idch <id_saluran> <judul lagu>`",
   "plugins.playsoundcloud.kdde3823c86": "🎉 *BERHASIL DOWNLOAD LAGU!* 🎉\n\n{p0}\n\n_Audio MP3 sedang dikirim, ditunggu ya kak!_ 🎶",
   "plugins.playsoundcloud.k99c0afcc7f": "🎵 *Judul :* {p0}\n👤 *Uploader :* {p1}\n⏱️ *Durasi :* {p2}\n👁️ *Views :* {p3}\n❤️ *Likes :* {p4}\n📦 *Ukuran :* {p5}",

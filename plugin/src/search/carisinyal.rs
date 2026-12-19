@@ -1,18 +1,9 @@
-//! (`spekhp`) — cari spesifikasi HP
+//! Cari spesifikasi HP dari Carisinyal.
 //!
-//! `Keterbatasan:` versi awal memakai `cheerio` (paket npm). `oktz-plugins` tidak punya
-//! parser HTML dan menambah dependency baru dilarang, jadi markup yang dibaca plugin —
+//! Markup halaman diparse secara manual karena crate ini tidak memakai parser HTML:
 //! `.oxy-post`, `.oxy-post-title`, `.oxy-post-meta`, `table.box-info tr.box-baris`,
-//! `td.kolom-satu`, `td.kolom-dua`, `h1`, dan dua `<meta>` — diparse manual, sama seperti
-//! `search/gsmarena.rs`.
-//!
-//! `Keterbatasan:` `.text()` di cheerio membaca teks turunan dan membuang markup;
-//! `text_content` di bawah melakukan hal yang sama. Entitas HTML yang lazim (`&amp;`,
-//! `&nbsp;`, dst) diterjemahkan, sisanya dibiarkan apa adanya.
-//!
-//! `Keterbatasan:` `sock.sendMessage({ image: { url }, caption })` tidak punya masalah apa
-//! pun di sini — `Reply::image` membawa URL sebagai `MediaSource::Url`, sama seperti
-//! wire-nya.
+//! `td.kolom-satu`, `td.kolom-dua`, `h1`, dan dua `<meta>`. Teks turunan diambil
+//! tanpa markup dan entitas HTML lazim diterjemahkan.
 
 #![allow(clippy::needless_lifetimes)]
 
@@ -264,8 +255,8 @@ pub(crate) fn parse_search(html: &str) -> Vec<Hit> {
     hits
 }
 
-/// `specs` hasil `detail(url)` — urutan kemunculan baris, nilai duplikat menimpa
-/// baris sebelumnya seperti penugasan objek di versi awal.
+/// Spesifikasi hasil `detail(url)`; urutan kemunculan dipertahankan dan nilai
+/// duplikat menimpa baris sebelumnya.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Specs {
     pairs: Vec<(String, String)>,
@@ -313,7 +304,7 @@ pub(crate) fn parse_specs(html: &str) -> Specs {
     specs
 }
 
-/// `results.find(r => (r.type || "").toLowerCase().includes("ponsel")) ||
+/// Pilih hasil bertipe ponsel terlebih dahulu, atau
 /// results[0]`.
 pub(crate) fn pick_phone<'a>(hits: &'a [Hit]) -> &'a Hit {
     hits.iter()
@@ -386,7 +377,7 @@ pub(crate) fn format_caption(title: &str, specs: &Specs) -> String {
     c
 }
 
-/// Balasan kegagalan — semua jalur `catch` di plugin ini berakhir di sini.
+/// Balasan kegagalan — semua jalur gagal di plugin ini berakhir di sini.
 fn failed() -> Reply {
     Reply::text(FETCH_FAILED).with_reaction("❌")
 }
@@ -415,8 +406,7 @@ pub fn spekhp(ctx: Ctx) -> Reply {
         return Reply::text(help(&ctx.prefix));
     }
 
-    // `axios.get` di versi awal melempar untuk status 4xx/5xx, jadi `terima_semua_status`
-    // sengaja tidak dipakai: halaman 404 harus masuk `catch` seperti di versi awal.
+    // Status 4xx/5xx harus berakhir di jalur gagal.
     let get = |url: &str| {
         ctx.http
             .call(&HttpCall::get(url).header("User-Agent", USER_AGENT))
@@ -433,8 +423,7 @@ pub fn spekhp(ctx: Ctx) -> Reply {
     }
 
     let phone = pick_phone(&hits);
-    // `detail(phone.url)` dengan `url` undefined memanggil axios tanpa URL ->
-    // error -> `catch` -> pesan gagal.
+    // `detail(phone.url)` tanpa URL valid berakhir di pesan gagal.
     let Some(url) = phone.url.as_deref() else {
         return failed();
     };
@@ -576,7 +565,7 @@ mod tests {
     </body></html>"#;
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("spekhp").unwrap();
         assert_eq!(p.meta.name, "spekhp");
         assert_eq!(p.meta.alias, ["spek"]);
@@ -704,8 +693,7 @@ mod tests {
     #[test]
     fn an_empty_spec_table_still_renders_every_heading() {
         let c = format_caption("HP Tanpa Data", &Specs::default());
-        // versi awal men-uppercase judul, dan baris 159 menambah
-        // satu `\n` kosong sebelum heading LAYAR meski data kosong.
+        // Judul di-uppercase dan ada satu baris kosong sebelum heading LAYAR.
         assert_eq!(
             c,
             format!(

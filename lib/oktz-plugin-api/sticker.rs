@@ -101,8 +101,9 @@ pub fn opsi_s(teks: &str) -> (Vec<OpsiS>, Option<String>, Option<String>) {
             "--circle" => opsi.push(OpsiS::Circle),
             "--rounded" => opsi.push(OpsiS::Rounded),
             "--resize" | "-r" => {
-                if let Some(nilai) = tokens.get(i + 1).filter(|n| is_resize_value(n)) {
-                    let (w, h) = nilai.split_once('x').unwrap();
+                if let Some(nilai) = tokens.get(i + 1).filter(|n| is_resize_value(n))
+                    && let Some((w, h)) = nilai.split_once('x')
+                {
                     if let (Ok(w), Ok(h)) = (w.parse(), h.parse())
                         && w <= MAX_RESIZE_SISI
                         && h <= MAX_RESIZE_SISI
@@ -333,10 +334,9 @@ fn argumen_webp_dari_video<'a>(
 }
 
 fn webp_dari_video(data: &[u8], vf: &str, detik: u32, q: &str) -> Result<Vec<u8>, String> {
-    // Output HARUS ke berkas, bukan `pipe:1`: muxer webp ffmpeg menulis
-    // RIFF size = 0 dan VP8X tanpa bit ANIM kalau output non-seekable —
-    // WA menolak hasilnya. Bot JS menulis ke file temp juga
-    // (`videoToWebp`, `socket.js:226`).
+    // Output harus ke berkas, bukan `pipe:1`: muxer WebP ffmpeg menulis
+    // RIFF size = 0 dan VP8X tanpa bit ANIM pada output non-seekable,
+    // sehingga WA menolaknya.
     let keluar = nama_unik("oktz-stiker", "webp");
     let t = detik.to_string();
     let args = argumen_webp_dari_video(vf, &t, q, keluar.to_str().unwrap_or("out.webp"));
@@ -634,7 +634,7 @@ mod tests {
     }
 
     #[test]
-    fn option_parser_matches_js_first_two_named_tokens() {
+    fn option_parser_takes_first_two_free_tokens() {
         let (opsi, packname, author) = opsi_s("--resize 256x256 Pack Author ketiga");
         assert_eq!(opsi, vec![OpsiS::Resize(256, 256)]);
         assert_eq!(packname.as_deref(), Some("Pack"));
@@ -822,10 +822,7 @@ mod tests {
             .find(|(id, _)| id == b"VP8X")
             .map(|(_, payload)| payload)
             .unwrap();
-        assert_eq!(
-            vp8x[0], 0x1A,
-            "VP8X ffmpeg 0x12 | EXIF 0x08 — `exif.js:188`"
-        );
+        assert_eq!(vp8x[0], 0x1A, "VP8X ffmpeg 0x12 | EXIF 0x08");
     }
 
     #[test]

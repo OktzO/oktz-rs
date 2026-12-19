@@ -121,7 +121,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("woodcut").unwrap();
         assert_eq!(p.meta.name, "woodcut");
         assert_eq!(p.meta.alias, ["chop", "nebang", "kayu"]);
@@ -143,19 +143,14 @@ mod tests {
     }
 
     #[test]
-    fn fourteen_stamina_is_refused_and_zero_is_not() {
-        let r = run(serde_json::json!({"rpg": {"stamina": 14}}));
-        let t = text_of(&r);
-        assert!(t.starts_with("Tangan kamu udah lecet kak"), "{t}");
-        assert!(t.contains("kamu cuma punya *14*"), "{t}");
-        assert!(r.mutations().is_empty());
-
-        let r = run(serde_json::json!({"rpg": {"stamina": 0}, "exp": 0}));
-        assert_eq!(
-            written(&r)["rpg"]["stamina"],
-            serde_json::json!(85),
-            "0 || 100 -> 100 - 15"
-        );
+    fn fourteen_stamina_and_zero_are_refused() {
+        for stamina in [0, 14] {
+            let r = run(serde_json::json!({"rpg": {"stamina": stamina}}));
+            let t = text_of(&r);
+            assert!(t.starts_with("Tangan kamu udah lecet kak"), "{t}");
+            assert!(t.contains(&format!("kamu cuma punya *{stamina}*")), "{t}");
+            assert!(r.mutations().is_empty());
+        }
     }
 
     #[test]
@@ -173,8 +168,6 @@ mod tests {
                     "{item} = {got} tapi barisnya beda"
                 );
             }
-            // noletiap item bisa gagal drop — yang pasti ada kayu, entah
-            // drop 2..=5 atau dari fallback 1.
             assert!(lines > 0, "tidak boleh nol drop sama sekali: {t}");
         }
     }

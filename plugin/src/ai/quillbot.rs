@@ -9,11 +9,10 @@ use serde_json::Value;
 
 use crate::tools::phisingataubukan::encode_uri_component;
 
-///
 const ENDPOINT: &str = "https://api.nexray.eu.cc/ai/quillbot";
 
-/// Nilai falsy versi awal (`!v`) —.
-fn falsy(v: Option<&Value>) -> bool {
+/// Nilai dianggap gagal bila tidak ada, null, false, nol, atau string kosong.
+fn tidak_ada_nilai(v: Option<&Value>) -> bool {
     match v {
         None | Some(Value::Null) => true,
         Some(Value::Bool(b)) => !b,
@@ -41,7 +40,6 @@ fn falsy(v: Option<&Value>) -> bool {
     is_bot_admin = false
 )]
 pub fn quilbot(ctx: Ctx) -> Reply {
-    // `m.args.join(' ')` jatuh ke `m.text` kalau kosong.
     let text = if ctx.args.is_empty() {
         ctx.text.trim().to_string()
     } else {
@@ -56,12 +54,11 @@ pub fn quilbot(ctx: Ctx) -> Reply {
     }
 
     let url = format!("{ENDPOINT}?text={}", encode_uri_component(&text));
-    // memakai pesan sendiri, bukan template error global.
     let Some(body) = ctx.http.get(&url).ok().and_then(|r| r.json()) else {
         return Reply::text(ctx.tr("plugins.quilbot.kda95fa6877").to_string()).with_reaction("☢");
     };
 
-    if falsy(body.get("status")) || falsy(body.get("result")) {
+    if tidak_ada_nilai(body.get("status")) || tidak_ada_nilai(body.get("result")) {
         return Reply::text(ctx.tr("plugins.quilbot.k5591f0dcae").to_string()).with_reaction("❌");
     }
 
@@ -157,12 +154,9 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("quilbot").unwrap();
-        assert_eq!(
-            p.meta.name, "quilbot",
-            "typo nama di JS harus dipertahankan"
-        );
+        assert_eq!(p.meta.name, "quilbot");
         assert_eq!(p.meta.alias, ["quillbot", "parafrase"]);
         assert_eq!(p.meta.category, "ai");
         assert_eq!(
@@ -178,7 +172,7 @@ mod tests {
     }
 
     #[test]
-    fn the_alias_is_what_users_type_while_the_name_stays_the_js_typo() {
+    fn the_alias_resolves_while_the_registered_name_stays_quilbot() {
         for k in ["quilbot", "quillbot", "parafrase"] {
             assert_eq!(
                 oktz_plugin_api::find(k).map(|p| p.meta.name.as_str()),
@@ -262,7 +256,7 @@ mod tests {
     }
 
     #[test]
-    fn a_non_json_body_lands_in_the_catch_branch() {
+    fn a_non_json_body_reports_the_transport_error_message() {
         let r = run(Stub::ok("<html>gateway</html>"), "", "teks");
         assert_eq!(
             body(&r),

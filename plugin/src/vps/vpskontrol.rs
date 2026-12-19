@@ -3,7 +3,7 @@
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
 use crate::common::error_template;
-use crate::vps::{has_access, js_str, token};
+use crate::vps::{field_text, has_access, token};
 
 /// Satu baris `actions`.
 pub(crate) struct Aksi {
@@ -15,7 +15,6 @@ pub(crate) struct Aksi {
     pub(crate) teks: &'static str,
 }
 
-/// `actions[m.command]`.
 pub(crate) fn aksi(command: &str) -> Option<Aksi> {
     Some(match command {
         "turnon" => Aksi {
@@ -165,7 +164,7 @@ fn kontrol(ctx: Ctx, command: &str) -> Reply {
         .json()
         .as_ref()
         .and_then(|v| v.pointer("/action/status"))
-        .map(|v| js_str(Some(v)))
+        .map(|v| field_text(Some(v)))
         .unwrap_or_else(|| "-".to_string());
 
     Reply::sequence(vec![
@@ -260,7 +259,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         for (nama, usage) in [
             ("turnon", ".turnon <id>"),
             ("turnoff", ".turnoff <id>"),
@@ -278,8 +277,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js() {
-        // Tanpa token env -> guard pertama, sama seperti versi awal.
+    fn output_sesuai_perilaku() {
         let r = run(
             "turnon",
             Stub::with(r#"{"action":{"status":"in-progress"}}"#),

@@ -1,24 +1,12 @@
 //! Gambar PAPTT acak dari API `kyzznekoo`.
 //!
-//! `Keterbatasan:` plugin dimatikan (`is_enabled = false`) karena endpoint
-//! `kyzznekoo.zone.id/api/asupan/paptt` balas 404 sejak 2026-11-15 dan tidak ada
-//! penggantinya — API pengganti (`apiii-xrina.my.id`) tidak punya route NSFW. Nyalakan lagi
-//! kalau endpoint aslinya hidup.
-//!
-//! `Keterbatasan:` axios di versi awal mengirim dua header per-request (`User-Agent`
-//! Chrome/150 dan `Content-Type: application/json`). `HttpGet` tidak punya setter header,
-//! jadi keduanya tidak ikut — `UreqHttp` sudah memasang UA-nya sendiri untuk GET.
-//!
-//! `Keterbatasan:` `console.error("[PAPTT Error]", e)` di cabang `catch` tidak punya
-//! padanan — `Reply` tidak membawa log.
+//! Plugin dimatikan (`is_enabled = false`) karena endpoint saat ini membalas 404.
 
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 
 /// URL tanpa query, templatenya tidak pernah berubah.
 pub(crate) const API_URL: &str = "https://kyzznekoo.zone.id/api/asupan/paptt";
 
-/// Caption di `sock.sendMessage`. Asterisk di dalamnya itu
-/// markdown WA, bukan karakter biasa.
 const CAPTION: &str = "🔞 *PAPTT*";
 
 #[plugin(
@@ -39,8 +27,6 @@ const CAPTION: &str = "🔞 *PAPTT*";
     is_bot_admin = false
 )]
 pub fn paptt(ctx: Ctx) -> Reply {
-    // `await m.react("🕕")` pembuka di versi awal digantikan reaksi penutup: `Reply`
-    // hanya menyimpan satu reaksi, jadi yang terakhir (`✅`/`❌`) yang pegang.
     let Ok(res) = ctx.http.get(API_URL) else {
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("❌");
     };
@@ -130,14 +116,14 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let meta = oktz_plugin_api::find("paptt").unwrap().meta.clone();
         assert_eq!(meta.name, "paptt");
         assert_eq!(meta.alias, ["paptt"]);
         assert_eq!(meta.category, "nsfw");
         assert_eq!(meta.description, "Random paptt NSFW");
         assert_eq!(meta.usage, ".paptt");
-        assert!(meta.is_premium, "paptt premium di JS");
+        assert!(meta.is_premium, "metadata premium aktif");
         assert_eq!(meta.cooldown, 5);
         assert_eq!(meta.energi, 2);
         assert!(!meta.is_enabled, "endpoint 404 sejak 2026-11-15");
@@ -147,16 +133,13 @@ mod tests {
     }
 
     #[test]
-    fn example_is_empty_because_js_has_no_example_field() {
-        // `pluginConfig` versi awal berhenti di `isEnabled` — tidak ada `example`.
+    fn example_field_is_empty() {
         let meta = oktz_plugin_api::find("paptt").unwrap().meta.clone();
         assert_eq!(meta.example, "");
     }
 
     #[test]
     fn the_alias_is_the_name_itself_and_resolves_to_the_same_plugin() {
-        // Alias `"paptt"` identik dengan nama di versi awal, jadi lookup-nya satu
-        // entri saja — bukan dua plugin.
         let meta = oktz_plugin_api::find("paptt").unwrap().meta.clone();
         assert_eq!(meta.alias, ["paptt"]);
         assert_eq!(oktz_plugin_api::find("paptt").unwrap().meta.name, "paptt");
@@ -190,8 +173,7 @@ mod tests {
     }
 
     #[test]
-    fn extra_arguments_are_ignored_like_in_js() {
-        // `m.args` tidak pernah dibaca di handler versi awal.
+    fn extra_arguments_are_ignored() {
         let s = stub(vec![1, 2]);
         let ctx = Ctx {
             text: "apa saja 123".into(),
@@ -206,8 +188,6 @@ mod tests {
 
     #[test]
     fn an_empty_body_still_becomes_an_image_reply() {
-        // versi awal tidak mengecek panjang buffer — `Buffer.from(res.data)` selalu
-        // jalan, walau body kosong.
         let s = stub(Vec::new());
         let r = run(ctx_with(s.clone()));
         assert!(r.has_media());
@@ -252,7 +232,6 @@ mod tests {
             command: String::new(),
             ..Default::default()
         });
-        // `te()` versi awal: `prefix || '.'`, `command || '?'`.
         assert_eq!(text_of(&r), crate::common::error_template_bawaan(".", "?"));
         assert_eq!(reaction_of(&r), Some("❌"));
     }

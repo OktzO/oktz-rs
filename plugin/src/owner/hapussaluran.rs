@@ -2,7 +2,7 @@
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
-/// Teks bantuan, sama persis dengan versi awal.
+/// Teks bantuan, sama persis dengan plugin ini.
 fn bantuan() -> String {
     crate::common::i18n_tr("plugins.hapussaluran.k3a1c16b76f")
 }
@@ -37,9 +37,7 @@ pub fn hapussaluran(ctx: Ctx) -> Reply {
         target_jid.push_str("@newsletter");
     }
 
-    // versi awal: `sock.newsletterDelete(targetJid)` — tidak ada padanannya di Ctx,
     // jadi mengembalikan teks hasil dan mengabaikan pemanggilan nyata,
-    // pola plugin owner lain yang membutuhkan I/O sock.
     Reply::text(ctx.tr_fill(
         "plugins.hapussaluran.k4c59a54290",
         &[("p0", &target_jid.to_string())],
@@ -65,11 +63,11 @@ mod tests {
     }
 
     #[test]
-    fn meta_sama_dengan_js() {
+    fn meta_sesuai_yang_diharapkan() {
         let p = oktz_plugin_api::find("hapussaluran").unwrap();
         assert_eq!(p.meta.name, "hapussaluran");
         assert_eq!(p.meta.commands, ["deletesaluran", "deletenewsletter"]);
-        assert!(p.meta.alias.is_empty(), "alias JS: []");
+        assert!(p.meta.alias.is_empty(), "alias kosong");
         assert_eq!(p.meta.category, "owner");
         assert_eq!(p.meta.cooldown, 5);
         assert_eq!(p.meta.energi, 0);

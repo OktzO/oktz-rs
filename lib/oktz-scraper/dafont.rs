@@ -1,29 +1,11 @@
-//! `src/scraper/dafont.js` — cari font di dafont.com lalu bedah HTML-nya.
+//! Cari font di dafont.com lalu ekstrak daftar hasil dari HTML.
 //!
-//! JS memakai `cheerio`, di sini diganti pengurai pohon HTML kecil yang
-//! disalin dari `sfiledl.rs` (yang butuh `nextAll`, jadi pohon, bukan
-//! pengindeks `reddit.rs`). Batasnya jujur: parser HTML penuh tidak ditiru —
-//! tag yang tidak ditutup tidak ditebak, dan entitas yang di-decode hanya yang
-//! dikenal `common::decode_entitas`.
-//!
-//! Semantik yang disalin dari JS:
-//! - `base.text().replace(/\s+/g, " ").trim()` — semua rentang spasi jadi satu
-//!   spasi, lalu trim. `"by ..."` di ujung dibuang dari `name` dengan pola
-//!   `/\s*by\s*.+$/i` (huruf besar-kecil tidak berpengaruh).
-//! - `$(...).text()` pada himpunan kosong = `""` (bukan `undefined`), jadi
-//!   `name`, `author`, dan `license` selalu string.
-//! - `.match(...)?.[0] || null` — `downloads`, `yesterday` bisa `null`;
-//!   string kosong ikut jadi `null`.
-//! - `dl ? "https:" + dl : null` dan `style ? ... : null` — `href` atau `style`
-//!   kosong itu falsy, jadi `null`.
-//! - `timeout: 15000` milik axios tidak ditiru (batas mesin); `UreqHttp` punya
-//!   timeout global 20 detik.
-//!
-//! Beda yang diketahui:
-//! - `axios` melempar untuk di luar 2xx; agar `e.message` sama dengan axios,
-//!   permintaan memakai `.terima_semua_status()` dan status diperiksa sendiri
-//!   (`Request failed with status code NNN`).
-//! - `err.message` untuk kegagalan jaringan milik mesin Rust (`HttpError`).
+//! Penguraian memakai pohon HTML ringan: komentar dan deklarasi dibuang, tag
+//! yang tidak ditutup tidak ditebak, dan entitas yang didekode hanya yang
+//! dikenal `common::decode_entitas`. Rentang spasi dipadatkan menjadi satu
+//! spasi dan `name`, `author`, serta `license` selalu berupa string.
+//! `downloads`, `yesterday`, `download`, dan `preview` bernilai `null` bila
+//! kosong. Respons non-2xx dikembalikan sebagai `{ status: false, error }`.
 
 use std::sync::OnceLock;
 
@@ -36,7 +18,7 @@ use crate::common::{decode_entitas, encode_uri_component};
 const HOST: &str = "https://www.dafont.com";
 
 // ---------------------------------------------------------------------------
-// Pengurai HTML mini (pengganti `cheerio`; disalin dari `sfiledl.rs`)
+// Pengurai HTML mini
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Default)]
@@ -179,8 +161,8 @@ fn cari_penutup(sisa: &str, tag: &str) -> Option<(usize, usize)> {
     None
 }
 
-/// Urai HTML jadi pohon sederhana. Komentar dan `<!DOCTYPE>` dibuang; `<` yang
-/// tidak diikuti huruf dianggap teks biasa seperti htmlparser2.
+/// Urai HTML menjadi pohon sederhana. Komentar dan `<!DOCTYPE>` dibuang; `<`
+/// yang tidak diikuti huruf dianggap teks biasa.
 fn urai(html: &str) -> Elemen {
     let mut tumpukan: Vec<Elemen> = vec![Elemen::default()];
     let mut i = 0;
@@ -213,7 +195,7 @@ fn urai(html: &str) -> Elemen {
             }
         }
 
-        // Tag penutup: tutup frame sampai nama yang cocok (parser lenient).
+        // Tag penutup: tutup frame sampai nama yang cocok.
         if html[i..].starts_with("</") {
             let Some(pos) = html[i..].find('>') else {
                 break;
@@ -314,7 +296,7 @@ fn urai(html: &str) -> Elemen {
     tumpukan.pop().expect("akar")
 }
 
-/// `$(el).text()` — teks semua keturunan, entitas HTML di-decode.
+/// Teks semua keturunan, entitas HTML didekode.
 fn teks_dari(el: &Elemen) -> String {
     let mut out = String::new();
     for simpul in &el.anak {
@@ -326,7 +308,7 @@ fn teks_dari(el: &Elemen) -> String {
     out
 }
 
-/// `$(el).attr(nama)`.
+/// Nilai atribut pertama yang cocok.
 fn atribut(el: &Elemen, nama: &str) -> Option<String> {
     el.attrs
         .iter()
@@ -334,14 +316,14 @@ fn atribut(el: &Elemen, nama: &str) -> Option<String> {
         .map(|(_, v)| decode_entitas(v))
 }
 
-/// `.kelas` — token di atribut `class` dipisah spasi.
+/// Apakah elemen memiliki token kelas tersebut.
 fn punya_kelas(el: &Elemen, kelas: &str) -> bool {
     atribut(el, "class")
         .map(|c| c.split_whitespace().any(|k| k == kelas))
         .unwrap_or(false)
 }
 
-/// `$(induk).find(...)` — keturunan pertama (urutan dokumen) yang cocok.
+/// Keturunan pertama dalam urutan dokumen yang cocok.
 fn turunan<'a>(el: &'a Elemen, cocok: &dyn Fn(&Elemen) -> bool) -> Option<&'a Elemen> {
     for simpul in &el.anak {
         if let Simpul::Elemen(e) = simpul {
@@ -362,7 +344,7 @@ struct Posisi<'a> {
     indeks: usize,
 }
 
-/// Semua elemen yang punya SEMUA kelas di `daftar` (selector `.a.b`).
+/// Semua elemen yang memiliki semua kelas di `daftar`.
 fn semua_kelas<'a>(akar: &'a Elemen, daftar: &[&str], keluar: &mut Vec<Posisi<'a>>) {
     for (indeks, simpul) in akar.anak.iter().enumerate() {
         if let Simpul::Elemen(el) = simpul {
@@ -377,7 +359,7 @@ fn semua_kelas<'a>(akar: &'a Elemen, daftar: &[&str], keluar: &mut Vec<Posisi<'a
     }
 }
 
-/// `$(pos).nextAll(".kelas").first()` — saudara setelah elemen yang cocok.
+/// Saudara berikutnya setelah elemen yang memiliki kelas tersebut.
 fn saudara_berikut<'a>(pos: &Posisi<'a>, kelas: &str) -> Option<&'a Elemen> {
     pos.induk
         .anak
@@ -390,17 +372,17 @@ fn saudara_berikut<'a>(pos: &Posisi<'a>, kelas: &str) -> Option<&'a Elemen> {
 }
 
 // ---------------------------------------------------------------------------
-// Pola regex JS (dikompilasi sekali)
+// Pola regex (dikompilasi sekali)
 // ---------------------------------------------------------------------------
 
 struct Pola {
-    /// `/\s+by\s*.+$/i` — bagian yang dibuang dari nama font.
+    /// Bagian `by ...` di ujung yang dibuang dari nama font.
     buang_by: Regex,
-    /// `/[\d,]+ downloads/`
+    /// Pola jumlah unduhan.
     unduhan: Regex,
-    /// `/\((.*?)\)/`
+    /// Pola keterangan dalam tanda kurung.
     kurung: Regex,
-    /// `/url\((.*?)\)/`
+    /// Pola URL di dalam style.
     url_gambar: Regex,
 }
 
@@ -414,8 +396,8 @@ fn pola() -> &'static Pola {
     })
 }
 
-/// `String#trim` JS (termasuk NBSP dan spasi Unicode lain).
-fn spasi_js(c: char) -> bool {
+/// Spasi Unicode, termasuk NBSP dan ideographic space.
+fn spasi_unicode(c: char) -> bool {
     matches!(
         c,
         '\t' | '\n' | '\u{0B}' | '\u{0C}' | '\r' | ' ' | '\u{00A0}' | '\u{1680}' | '\u{2000}'
@@ -429,17 +411,16 @@ fn spasi_js(c: char) -> bool {
     )
 }
 
-fn trim_js(s: &str) -> &str {
-    s.trim_matches(spasi_js)
+fn trim_unicode(s: &str) -> &str {
+    s.trim_matches(spasi_unicode)
 }
 
-/// `s.replace(/\s+/g, " ").trim()` — ditulis tangan, bukan regex, supaya
-/// karakter `$` di teks font tidak dibaca sebagai GroupRef.
+/// Padatkan rentang spasi menjadi satu spasi, lalu trim di pemanggil.
 fn rapatkan_spasi(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut ada_spasi = false;
     for c in s.chars() {
-        if spasi_js(c) {
+        if spasi_unicode(c) {
             ada_spasi = true;
         } else {
             if ada_spasi {
@@ -459,7 +440,7 @@ fn rapatkan_spasi(s: &str) -> String {
 // Alur
 // ---------------------------------------------------------------------------
 
-/// `DaFont(query)` (`dafont.js:4-52`).
+/// Cari font berdasarkan query dan kembalikan daftar hasil.
 pub fn dafont(http: &dyn HttpGet, query: &str) -> Result<Value, HttpError> {
     let url = format!("{HOST}/search.php?q={}", encode_uri_component(query));
     let res = http.call(
@@ -488,17 +469,17 @@ pub fn dafont(http: &dyn HttpGet, query: &str) -> Result<Value, HttpError> {
             _ => continue,
         };
 
-        let raw = trim_js(&rapatkan_spasi(&teks_dari(base))).to_string();
+        let raw = trim_unicode(&rapatkan_spasi(&teks_dari(base))).to_string();
         let author = turunan(base, &|el| el.tag == "a")
-            .map(|el| trim_js(&teks_dari(el)).to_string())
+            .map(|el| trim_unicode(&teks_dari(el)).to_string())
             .unwrap_or_default();
-        // `raw.replace(/\s*by\s*.+$/i, "").trim()`
-        let name = trim_js(&pola().buang_by.replace(&raw, "")).to_string();
+        // Buang bagian "by ..." dari ujung nama.
+        let name = trim_unicode(&pola().buang_by.replace(&raw, "")).to_string();
 
         let lv2 = saudara_berikut(pos, "lv2right");
         let info = lv2
             .and_then(|lv2| turunan(lv2, &|el| punya_kelas(el, "light")))
-            .map(|el| trim_js(&teks_dari(el)).to_string())
+            .map(|el| trim_unicode(&teks_dari(el)).to_string())
             .unwrap_or_default();
 
         let downloads = pola()
@@ -515,19 +496,19 @@ pub fn dafont(http: &dyn HttpGet, query: &str) -> Result<Value, HttpError> {
 
         let license = lv2
             .and_then(|lv2| turunan(lv2, &|el| el.tag == "a" && punya_kelas(el, "help")))
-            .map(|el| trim_js(&teks_dari(el)).to_string())
+            .map(|el| trim_unicode(&teks_dari(el)).to_string())
             .unwrap_or_default();
 
         let dl = saudara_berikut(pos, "dlbox")
             .and_then(|dlbox| turunan(dlbox, &|el| el.tag == "a" && punya_kelas(el, "dl")))
             .and_then(|el| atribut(el, "href"))
-            // `dl ? ... : null` — `href` kosong itu falsy, jadi `null`.
+            // `href` kosong menjadi `null`.
             .filter(|h| !h.is_empty());
         let download = dl.map(|h| format!("https:{h}"));
 
         let preview = saudara_berikut(pos, "preview")
             .and_then(|el| atribut(el, "style"))
-            // `style ? ... : null` — `style` kosong juga falsy.
+            // `style` kosong menjadi `null`.
             .filter(|s| !s.is_empty())
             .map(|style| {
                 let dalam = pola()
@@ -762,7 +743,7 @@ mod tests {
     }
 
     #[test]
-    fn status_bukan_2xx_mengikuti_pesan_axios() {
+    fn status_bukan_2xx_menjadi_objek_error() {
         let http = StubHttp::baru(403, "");
         let hasil = dafont(&http, "x").unwrap();
         assert_eq!(hasil["status"], false);
@@ -776,7 +757,7 @@ mod tests {
         );
         let mut isi = Vec::new();
         semua_kelas(&dok, &["a"], &mut isi);
-        assert_eq!(isi.len(), 2, "li di dalam komentar ikut terhitung");
+        assert_eq!(isi.len(), 2, "li di dalam komentar diabaikan");
         let (_, indeks) = (isi[0].induk, isi[0].indeks);
         let el = match &isi[0].induk.anak[indeks] {
             Simpul::Elemen(el) => el,

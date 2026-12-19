@@ -1,11 +1,4 @@
 //! Suit (batu gunting kertas) dengan player lain.
-//!
-//! `Keterbatasan:` `answerHandler` bukan command; router global yang memanggilnya. Yang
-//! dipindah di sini `handler` saja — sama seperti `kyubigame.rs`.
-//!
-//! `Keterbatasan:` versi awal memakai `setTimeout` untuk mengakhiri ruang duel. Tanpa
-//! timer, ruang yang sudah lewat `TIMEOUT` diabaikan saat handler dipanggil berikutnya —
-//! efek yang sama, tanpa pengusir yang berjalan sendiri.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 use serde_json::Value;
@@ -13,8 +6,6 @@ use serde_json::Value;
 /// `TIMEOUT` — 90 detik.
 pub(crate) const TIMEOUT_MS: i64 = 90_000;
 
-/// `global.suitGames` dipetakan ke session store
-/// nama yang sama supaya whoever mem-port router suit tidak perlu tahu.
 pub(crate) const GAMES_KEY: &str = "suitGames";
 
 /// Sender masih punya duel yang belum selesai.
@@ -40,7 +31,6 @@ pub(crate) fn challenge(target: &str) -> String {
 }
 
 /// Kamar yang masih hidup untuk `jid`, di-scan pada urutan key yang sama
-/// `Object.values(global.suitGames)` di versi awal.
 pub(crate) fn room_of(sessions: Option<&Value>, jid: &str, now: i64) -> Option<String> {
     let games = sessions?.as_object()?;
     for (id, room) in games {
@@ -81,7 +71,6 @@ pub fn suitpvp(ctx: Ctx) -> Reply {
         return Reply::text(BUSY);
     }
 
-    // `m.quoted.sender` menang atas mention —.
     let target = ctx
         .quoted()
         .map(|q| q.sender.clone())
@@ -108,8 +97,6 @@ pub fn suitpvp(ctx: Ctx) -> Reply {
         let Some(map) = sessions.as_object_mut() else {
             return;
         };
-        // Bersihkan kamar yang sudah jauh lewat TTL agar map `suitGames` tidak tumbuh tanpa batas.
-        // (`room_of` tetap memakai `TIMEOUT_MS` 90 detik untuk keputusan blokir pemain.)
         const WAITING_GC_TTL_MS: i64 = 10 * 60 * 1000;
         const PLAYING_TTL_MS: i64 = 30 * 60 * 1000;
         const MAX_ROOMS: usize = 256;
@@ -215,7 +202,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("suitpvp").unwrap();
         assert_eq!(p.meta.name, "suitpvp");
         assert_eq!(p.meta.alias, ["suit", "rps", "janken"]);
@@ -248,8 +235,6 @@ mod tests {
 
     #[test]
     fn a_sender_still_in_a_room_is_refused_before_the_target_is_read() {
-        // Urutan guard di versi awal: "masih dalam game" diperiksa lebih dulu, jadi
-        // comando tanpa target pun tetap kena_branch ini.
         let now = crate::common::now_ms();
         let r = run(ctx_with(
             serde_json::json!({ "suit_1": room(SENDER, OTHER, now) }),
@@ -333,7 +318,6 @@ mod tests {
 
     #[test]
     fn the_quoted_sender_wins_over_the_mention() {
-        // : `m.quoted` dicek lebih dulu.
         let mut ctx = ctx_with(serde_json::json!({}));
         ctx.mentioned = vec!["628000@s.whatsapp.net".into()];
         ctx.quoted = Some(QuotedMessage {
@@ -355,8 +339,6 @@ mod tests {
 
     #[test]
     fn a_room_older_than_ninety_seconds_no_longer_blocks_anyone() {
-        // Tanpa `setTimeout`, kamar basi harus tetap bisa dibuang — kalau
-        // tidak, satu duel yang ditinggalkan membekukan kedua pemainnya.
         let now = crate::common::now_ms();
         let stale = room(SENDER, OTHER, now - TIMEOUT_MS - 1_000);
         let mut ctx = ctx_with(serde_json::json!({ "suit_1": stale }));

@@ -1,10 +1,7 @@
 //! Gabungkan 2 emoji menjadi 1 sticker via API Neoxr.
 //!
-//! `Keterbatasan:` versi awal memiliki fallback canvas (`@napi-rs/canvas`) saat API gagal,
-//! tetapi tidak ada API canvas yang diekspos ke plugin di registry Rust, dan crate `regex`
-//! tidak tersedia (tidak boleh mengubah Cargo.toml). Deteksi emoji menggunakan pendekatan
-//! non-ASCII sederhana; fallback canvas tidak dapat dicerminkan dan jatuh ke balasan error
-//! (mirip cabang `catch` versi awal).
+//! Deteksi emoji memakai pendekatan non-ASCII sederhana; saat API gagal, plugin
+//! membalas template error karena fallback canvas tidak tersedia.
 
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 use serde_json::Value;
@@ -26,14 +23,10 @@ pub(crate) fn api_url(emoji1: &str, emoji2: &str, api_key: &str) -> String {
     )
 }
 
-/// Deteksi dua emoji pertama mirip `/\p{Extended_Pictographic}/gu` di versi awal.
-/// Hasil `text.match(regex)` hanya dipakai di indeks `0` dan `1`
-/// , jadi kelebihannya dibuang.
+/// Ambil dua karakter non-ASCII pertama sebagai emoji.
 ///
-/// Tanpa crate `regex`, pendekatan ini menganggap setiap karakter non-ASCII
-/// (`> '\u{7F}'`) sebagai emoji. Ini menangkap kebanyakan emoji tetapi juga
-/// karakter non-ASCII lain — catatan disengaja, karena tidak ada jalan lain
-/// tanpa menambah dependensi yang dilarang.
+/// Pendekatan ini menangkap kebanyakan emoji tetapi juga karakter non-ASCII
+/// lain; dipilih agar tidak menambah dependensi regex.
 fn emojis(teks: &str) -> Vec<char> {
     teks.chars().filter(|c| *c > '\u{7F}').take(2).collect()
 }
@@ -84,7 +77,6 @@ pub fn emojimix(ctx: Ctx) -> Reply {
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     };
     let body = res.json().unwrap_or(Value::Null);
-    // versi awal — `data?.status && data?.data?.url` (data = body).
     let data = body.get("data").filter(|_| {
         body.get("status")
             .is_some_and(|s| s.as_bool() == Some(true) || s.as_i64().unwrap_or(0) != 0)

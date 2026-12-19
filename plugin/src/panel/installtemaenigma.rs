@@ -1,8 +1,6 @@
 //! Install tema Enigma lewat SSH.
 //!
-//! `Keterbatasan:` sama seperti dua installer tema lain: guard + validasi dipindah,
 //! `execSSHInteractive` (yang menulis `AKSES TOKEN`, pilihan tema, lalu link
-//! WA/group/channel) butuh klien SSH yang tidak ada di `Ctx`.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
@@ -15,8 +13,6 @@ pub(crate) const USAGE: &str = "╭┈┈⬡「 🎨 *ɪɴsᴛᴀʟʟ ᴛᴇᴍ�
 pub(crate) const BAD_FORMAT: &str =
     "❌ Format salah!\n\n> Gunakan: `ip|password|link_wa|link_group|link_channel`";
 
-/// Lima bagian yang di-`trim`; `None` kalau kurang dari lima (versi awal:
-/// `parts.length < 5`).
 pub(crate) fn parse_input(text: &str) -> Option<[String; 5]> {
     let parts: Vec<&str> = text.split('|').collect();
     if parts.len() < 5 {
@@ -94,7 +90,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let m = &find("installtemaenigma").unwrap().meta;
         assert_eq!(m.name, "installtemaenigma");
         assert_eq!(m.alias, ["installthemaenigma", "temaenigma"]);

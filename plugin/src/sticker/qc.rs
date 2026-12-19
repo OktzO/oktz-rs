@@ -1,14 +1,11 @@
 //! Sticker quote chat dengan warna custom.
 //!
-//! `Keterbatasan:` render quote-nya memakai `@napi-rs/canvas`: kanvas 512x512 diisi warna
-//! latar, teks putih dibungkus baris (lebar maksimal 460px, font 36px), lalu `~ <nama>` di
-//! pojok kanan bawah. Tidak ada renderer teks di Rust dan dependensi repo tidak boleh
-//! diubah, jadi jalur setelah guard berakhir di cabang `catch` versi awal: `error_template`
-//! + `☢`.
+//! Render quote (kanvas 512x512, teks putih terbungkus, `~ <nama>` di kanan bawah)
+//! belum tersedia; setelah validasi input, handler membalas template error + `☢`.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
-/// Nama warna → hex. Urutan = urutan penyisipan di versi awal.
+/// Nama warna → hex dalam urutan tampilan.
 pub(crate) const WARNA: [(&str, &str); 46] = [
     ("pink", "#f68ac9"),
     ("blue", "#6cace4"),
@@ -58,7 +55,7 @@ pub(crate) const WARNA: [(&str, &str); 46] = [
     ("silver", "#C0C0C0"),
 ];
 
-/// `Object.keys(COLORS).join(', ')`.
+/// Daftar nama warna dipisah koma.
 pub(crate) fn daftar_warna() -> String {
     WARNA
         .iter()
@@ -126,7 +123,7 @@ pub fn qc(ctx: Ctx) -> Reply {
         return Reply::text(warna_tidak_dikenal(&warna));
     }
 
-    // `args.slice(1).join(' ')`.
+    // Gabungkan argumen setelah command.
     let mut pesan = ctx.args[1..].join(" ");
 
     // `if (m.quoted && !message) message = m.quoted.text || m.quoted.body || ''`
@@ -193,7 +190,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js() {
+    fn output_sesuai_kontrak() {
         // Warna tidak dikenal.
         assert_eq!(
             warna_tidak_dikenal("pinkk"),
@@ -209,7 +206,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_sama_dengan_js() {
+    fn metadata_sesuai_kontrak() {
         let p = oktz_plugin_api::find("qc").unwrap();
         assert_eq!(p.meta.name, "qc");
         assert_eq!(
@@ -237,7 +234,7 @@ mod tests {
     }
 
     #[test]
-    fn daftar_warna_ikut_urutan_js() {
+    fn daftar_warna_ikut_urutan_tabel() {
         let daftar = daftar_warna();
         assert!(daftar.starts_with("pink, blue, red, green, yellow, purple, darkblue"));
         assert!(daftar.ends_with("darkishpurple, gold, silver"));
@@ -276,7 +273,7 @@ mod tests {
     #[test]
     fn teks_dari_pesan_yang_direply_dipakai() {
         let r = qc(ctx_of(&["pink", ""], Some("halo dunia")));
-        // Lanjut ke render (canvas) → cabang catch.
+        // Lanjut ke render (canvas) yang belum tersedia.
         assert_eq!(teks(&r), crate::common::error_template_bawaan(".", "qc"));
         assert_eq!(reaksi(&r), Some("☢"));
     }

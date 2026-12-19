@@ -90,7 +90,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("cekgabut").unwrap();
         assert_eq!(p.meta.name, "cekgabut");
         assert_eq!(p.meta.alias, ["gabut", "bored"]);
@@ -150,8 +150,6 @@ mod tests {
 
     #[test]
     fn every_percent_value_picks_exactly_one_tier() {
-        // `Math.floor(Math.random() * 101)` = 0..=100 inklusif; semua nilai
-        // ditutup supaya ambang yang bergeser langsung ketahuan.
         let ctx = base();
         for percent in 0..=100u32 {
             let (text, _) = text_of(&cek_reply(&ctx, percent, LABEL, TIERS));
@@ -211,13 +209,12 @@ mod tests {
         assert_eq!(seen.len(), 5, "tier yang tidak terjangkau: {seen:?}");
     }
 
-    /// Kunci output: template versi awal persis.
     ///
     /// Persennya dikunci (bukan acak) supaya teks yang dibandingkan
     /// deterministik; jalur handler dicek terpisah di bawah.
     #[test]
-    fn output_sama_dengan_js() {
-        let tier_js = |percent: u32| -> &'static str {
+    fn output_matches_expected() {
+        let expected_tier = |percent: u32| -> &'static str {
             match percent {
                 90..=100 => TIERS[0],
                 70..=89 => TIERS[1],
@@ -237,7 +234,7 @@ mod tests {
             ..diri.clone()
         };
         for percent in [0u32, 29, 30, 49, 50, 69, 70, 89, 90, 100] {
-            let desc = tier_js(percent);
+            let desc = expected_tier(percent);
             let Reply::Text { text, mentions } = cek_reply(&diri, percent, "kegabutan", TIERS)
             else {
                 panic!("harus Reply::Text");
@@ -272,7 +269,7 @@ mod tests {
 
     /// Jalur handler: persennya acak, tapi kerangka teksnya tetap sama.
     #[test]
-    fn output_sama_dengan_js_di_jalur_handler() {
+    fn handler_output_matches_expected() {
         let diri = Ctx {
             prefix: ".".into(),
             command: "cekgabut".into(),
@@ -294,7 +291,7 @@ mod tests {
                 .expect("persen di balasan");
             assert!(
                 (0..=100).contains(&percent),
-                "persen di luar rentang JS: {percent}"
+                "persen di luar rentang 0..=100: {percent}"
             );
             let desc = match percent {
                 90..=100 => TIERS[0],

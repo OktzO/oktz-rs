@@ -147,9 +147,7 @@ pub fn playsoundcloud(ctx: Ctx) -> Reply {
         .and_then(|v| v.as_str())
         .or_else(|| track.get("artwork").and_then(|v| v.as_str()));
 
-    // versi awal memakai `downloadInfo.title` sebagai caption audio
-    // , tapi `Reply::Audio` tidak punya caption —
-    // variabel `title` lokal di sini cuma memicu peringatan, jadi dihapus.
+    // `Reply::Audio` tidak punya caption, jadi judul tidak dilampirkan.
     let download_url = download_info
         .get("download_url")
         .and_then(|v| v.as_str())
@@ -363,7 +361,7 @@ mod tests {
     }
 
     #[test]
-    fn info_lagu_bentuk_js() {
+    fn info_lagu_sesuai_bentuk() {
         let di = serde_json::json!({
             "title": "Judul Lagu",
             "uploader": "Artis",
@@ -379,7 +377,7 @@ mod tests {
     }
 
     #[test]
-    fn teks_berhasil_bentuk_js() {
+    fn teks_berhasil_sesuai_bentuk() {
         let out = teks_berhasil("🎵 *Judul :* X");
         assert!(out.starts_with("🎉 *BERHASIL DOWNLOAD LAGU!* 🎉\n\n🎵 *Judul :* X"));
         assert!(out.contains("_Audio MP3 sedang dikirim, ditunggu ya kak!_ 🎶"));

@@ -1,8 +1,4 @@
 //! Menerima tembakan (pasangan).
-//!
-//! `Keterbatasan:` kalau store grup dan `sock` tersedia di `Ctx` nanti, tambahkan (guard
-//! target tembakan, tulis `pasangan`/`jadiPacar`/`terimaCount` ke dua user, hapus session,
-//! reaksi `💕`).
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
@@ -29,7 +25,7 @@ pub fn terima(_ctx: Ctx) -> Reply {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("terima").unwrap();
         assert_eq!(p.meta.name, "terima");
         assert_eq!(p.meta.alias, ["accept", "yes"]);

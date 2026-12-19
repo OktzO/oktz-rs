@@ -1,8 +1,4 @@
-//! Validasi format polling.
 //!
-//! `Keterbatasan:` `sock.sendMessage(m.chat, { poll: {...} })` tidak ada di API plugin
-//! (poll native WA), jadi validasi dipindah penuh tetapi pembuatan poll-nya tidak. Plugin
-//! diam setelah validasi lolos — bukan menulis "✅ Success membuat poll" untuk poll yang
 //! tidak pernah dikirim.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
@@ -23,7 +19,6 @@ pub(crate) const QUESTION_TOO_LONG: &str =
 
 /// Hasil parsing.
 pub(crate) struct Parsed {
-    /// `isMultiple` hanya dipakai untuk `selectableCount` di `sendMessage`
     /// yang tidak ada di `Ctx` — jadi hanya tes parser yang membacanya.
     #[cfg(test)]
     pub is_multiple: bool,
@@ -31,8 +26,6 @@ pub(crate) struct Parsed {
     pub options: Vec<String>,
 }
 
-/// `text.split('|').map(trim)` + prefiks `multi` + `parts[1].split(',')`
-/// dengan `.filter(o => o)`.
 pub(crate) fn parse(text: &str) -> Option<Parsed> {
     let mut parts: Vec<&str> = text.split('|').map(str::trim).collect();
     let is_multiple = parts.first().is_some_and(|p| p.to_lowercase() == "multi");
@@ -88,7 +81,6 @@ pub fn poll(ctx: Ctx) -> Reply {
         return Reply::text(QUESTION_TOO_LONG);
     }
 
-    // `sock.sendMessage({ poll })` tidak ada di `Ctx` (lihat `Keterbatasan:`).
     let _ = parsed;
     Reply::None
 }
@@ -116,7 +108,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("poll").unwrap();
         assert_eq!(p.meta.name, "poll");
         assert_eq!(p.meta.alias, ["voting", "vote", "survei"]);
@@ -164,7 +156,6 @@ mod tests {
 
     #[test]
     fn a_single_segment_is_a_format_error() {
-        // Hanya `parts.length < 2` yang kena BAD_FORMAT; satu opsi selalu TOO_FEW.
         assert_eq!(body(&run("makan apa")), BAD_FORMAT);
         for t in ["makan|apa", "a|b|c"] {
             assert_eq!(body(&run(t)), TOO_FEW, "input {t:?}");
@@ -174,7 +165,6 @@ mod tests {
 
     #[test]
     fn the_multi_prefix_is_case_insensitive_and_stripped() {
-        // versi awal hanya membaca `parts[1]` sebagai sumber opsi, jadi segmen ketiga
         // ke bawah diabaikan meski teks usage menyebutnya.
         let p = parse("MULTI |mobil| ya, tidak | aba").unwrap();
         assert!(p.is_multiple);
@@ -190,10 +180,9 @@ mod tests {
     }
 
     #[test]
-    fn empty_option_slots_are_dropped_like_the_js_filter() {
+    fn empty_option_slots_are_dropped_like_filter() {
         let p = parse("makan | nasi ,, , Goreng , ").unwrap();
         assert_eq!(p.options, ["nasi", "Goreng"]);
-        // Setelah filter tersisa dua → lolos validasi, poll-nya yang tidak portable.
         assert!(run("makan | nasi ,, Goreng").is_none());
         // Satu slot kosong saja → tersisa satu opsi.
         assert_eq!(body(&run("makan | ,, Goreng ,,")), TOO_FEW);
@@ -237,7 +226,6 @@ mod tests {
 
     #[test]
     fn the_too_many_check_runs_before_the_question_length_check() {
-        // versi awal: amount > 12 dicek sebelum panjang pertanyaan.
         let long = "q".repeat(MAX_QUESTION_CHARS + 1);
         let many = (1..=13)
             .map(|i| format!("o{i}"))

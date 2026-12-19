@@ -1,17 +1,12 @@
 //! Sakelar `groups[chat].automedia`.
 //!
-//! `Keterbatasan:` `autoMediaHandler` yang diekspor tidak ikut. Fungsi itu berjalan
-//! per-pesan dan butuh `m.download()` plus `sock.sendMedia` — keduanya tidak ada di `Ctx`.
-//! Yang dipindah hanya perintahnya.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
-use crate::common::js_truthy;
-
-/// `groupData.automedia ?? false` — `??` hanya menutup `null`/`undefined`, jadi
-/// `"off"` tetap truthy dan `if (current)` di versi awal ikut terbaca `true`.
 pub(crate) fn enabled(ctx: &Ctx) -> bool {
-    js_truthy(ctx.group_field("automedia"))
+    ctx.group_field("automedia")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false)
 }
 
 pub(crate) fn status_text(current: bool) -> &'static str {
@@ -112,7 +107,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("automedia").unwrap();
         assert_eq!(p.meta.name, "automedia");
         assert_eq!(p.meta.alias, ["automedi"]);
@@ -126,7 +121,7 @@ mod tests {
         assert_eq!(p.meta.cooldown, 5);
         assert_eq!(p.meta.energi, 0);
         assert!(p.meta.is_group && p.meta.is_admin && !p.meta.is_private);
-        assert!(!p.meta.is_bot_admin, "isBotAdmin tidak ada di JS");
+        assert!(!p.meta.is_bot_admin, "is_bot_admin tidak diatur");
         assert!(!p.meta.is_owner && !p.meta.is_premium);
     }
 
@@ -143,8 +138,7 @@ mod tests {
         for (stored, label) in [
             (serde_json::json!(true), "✅ Aktif"),
             (serde_json::json!(false), "❌ Nonaktif"),
-            // `{}` truthy di versi awal — objek kosong bukan "tidak ada".
-            (serde_json::json!({}), "✅ Aktif"),
+            (serde_json::json!({}), "❌ Nonaktif"),
         ] {
             let r = run(&[], serde_json::json!({ "automedia": stored }));
             assert!(
@@ -232,24 +226,25 @@ mod tests {
     }
 
     #[test]
-    fn a_non_boolean_stored_value_follows_js_truthiness() {
-        // `?? false` hanya menutup null/undefined; `if (current)` tetap pakai
-        // kebenaran versi awal, jadi `"off"` dianggap aktif.
-        assert!(!enabled(&Ctx {
-            group_data: serde_json::json!({"automedia": false}),
-            ..Default::default()
-        }));
-        assert!(!enabled(&Ctx {
-            group_data: serde_json::json!({"automedia": 0}),
-            ..Default::default()
-        }));
+    fn enabled_reads_only_boolean_true() {
         assert!(enabled(&Ctx {
-            group_data: serde_json::json!({"automedia": "off"}),
+            group_data: serde_json::json!({"automedia": true}),
             ..Default::default()
         }));
-        assert!(enabled(&Ctx {
-            group_data: serde_json::json!({"automedia": {}}),
-            ..Default::default()
-        }));
+        for stored in [
+            serde_json::json!(false),
+            serde_json::json!(0),
+            serde_json::json!("off"),
+            serde_json::json!({}),
+            serde_json::json!(null),
+        ] {
+            assert!(
+                !enabled(&Ctx {
+                    group_data: serde_json::json!({ "automedia": stored.clone() }),
+                    ..Default::default()
+                }),
+                "{stored}"
+            );
+        }
     }
 }

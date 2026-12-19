@@ -1,16 +1,12 @@
 //! Live score sepak bola dari `goal.com`.
 //!
-//! `Keterbatasan:` reaksi hilang sebagian. versi awal bereaksi `🕕`, lalu `✅` atau `❌`;
 //! `Reply::Reaction` hanya bisa membawa satu emoji, jadi hanya reaksi terakhir yang ikut.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 use serde_json::Value;
 
-use crate::common::js_truthy_value;
-
 pub(crate) const URL: &str = "https://www.goal.com/id/livescore";
 
-/// Penanda sebelum payload JSON — sama persis dengan regex versi awal.
 const MARKER: &str = "__NEXT_DATA__\" type=\"application/json\">";
 
 pub(crate) const NO_MATCH: &str = "⚽ *LIVESCORE BOLA* ⚽\n\n\
@@ -20,7 +16,6 @@ pub(crate) const NO_MATCH: &str = "⚽ *LIVESCORE BOLA* ⚽\n\n\
 pub(crate) const NO_SCORE: &str = "❌ *GAGAL MENGAMBIL SKOR*\n\n\
     Maaf, sistem gagal mengambil data live score saat ini.";
 
-/// `${value}` di versi awal — `undefined` untuk field yang hilang, `null` untuk null.
 fn interp(v: Option<&Value>) -> String {
     match v {
         None => "-".to_string(),
@@ -30,7 +25,6 @@ fn interp(v: Option<&Value>) -> String {
     }
 }
 
-/// `_statusIndo(status)` — kunci yang tidak dikenal
 /// diteruskan apa adanya.
 pub(crate) fn status_indo(status: Option<&Value>) -> String {
     let key = match status {
@@ -49,10 +43,8 @@ pub(crate) fn status_indo(status: Option<&Value>) -> String {
     .to_string()
 }
 
-/// Rantai `??` pada `m.score.teamA`.
 ///
 /// objek → `current` / `normalTime` / `score` / `'-'`; selain itu nilai itu
-/// sendiri, atau `'-'` kalau null/undefined.
 fn score_side(m: &Value, side: &str) -> String {
     match m.get("score").and_then(|s| s.get(side)) {
         Some(Value::Object(o)) => ["current", "normalTime", "score"]
@@ -67,7 +59,6 @@ fn score_side(m: &Value, side: &str) -> String {
     }
 }
 
-/// `m.redCards?.teamA ?? 0`, dipakai hanya lewat `> 0`.
 fn red_cards(m: &Value, side: &str) -> i64 {
     m.get("redCards")
         .and_then(|r| r.get(side))
@@ -75,8 +66,6 @@ fn red_cards(m: &Value, side: &str) -> i64 {
         .unwrap_or(0)
 }
 
-/// `m.period`: objek → `name`/`short`/`long`/`'-'`,
-/// selain itu `m.period || ''`.
 pub(crate) fn period(m: &Value) -> String {
     match m.get("period") {
         Some(Value::Object(o)) => ["name", "short", "long"]
@@ -86,15 +75,13 @@ pub(crate) fn period(m: &Value) -> String {
                 Some(v) => Some(interp(Some(v))),
             })
             .unwrap_or_else(|| "-".to_string()),
-        Some(v) if js_truthy_value(v) => interp(Some(v)),
+        Some(v) if crate::info::present(Some(v)) => interp(Some(v)),
         _ => String::new(),
     }
 }
 
 /// Ambil `props.pageProps.content.liveScores` dari HTML `goal.com`.
 ///
-/// Pesan `Err` mengikuti `throw` di `ambilLivescore` dan dipakai verbatim
-/// teks `catch`.
 pub(crate) fn extract(html: &str) -> Result<Value, &'static str> {
     let start = html.find(MARKER).ok_or("Gagal menemukan data skor")? + MARKER.len();
     let rest = &html[start..];
@@ -106,7 +93,7 @@ pub(crate) fn extract(html: &str) -> Result<Value, &'static str> {
         .and_then(|p| p.get("pageProps"))
         .and_then(|p| p.get("content"))
         .and_then(|c| c.get("liveScores"))
-        .filter(|v| js_truthy_value(v))
+        .filter(|v| crate::info::present(Some(*v)))
         .cloned()
         .ok_or("Data liveScores kosong")
 }
@@ -116,9 +103,9 @@ pub(crate) fn extract(html: &str) -> Result<Value, &'static str> {
 fn render_competition(group: &Value) -> (String, Vec<String>) {
     let name = group
         .get("competition")
-        .filter(|c| js_truthy_value(c))
+        .filter(|c| c.is_object())
         .and_then(|c| c.get("name"))
-        .filter(|n| js_truthy_value(n))
+        .filter(|n| crate::info::present(Some(*n)))
         .map_or_else(|| "-".to_string(), |n| interp(Some(n)));
     let matches = group.get("matches").and_then(Value::as_array);
 
@@ -263,7 +250,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("livescore").unwrap();
         assert_eq!(p.meta.name, "livescore");
         assert_eq!(p.meta.alias, ["skorbola", "livebola", "skor"]);
@@ -340,7 +327,7 @@ mod tests {
     }
 
     #[test]
-    fn the_status_map_covers_every_js_key_and_passes_unknowns_through() {
+    fn the_status_map_covers_every_key_and_passes_unknowns_through() {
         for (wire, indo) in [
             ("FIXTURE", "Belum Mulai"),
             ("LIVE", "Berlangsung"),
@@ -401,7 +388,7 @@ mod tests {
         assert_eq!(
             period(&serde_json::json!({"period": ""})),
             "",
-            "falsy → string kosong"
+            "nilai kosong -> string kosong"
         );
         assert_eq!(period(&serde_json::json!({})), "");
         assert_eq!(period(&serde_json::json!({"period": {}})), "-");

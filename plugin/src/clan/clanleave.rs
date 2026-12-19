@@ -50,8 +50,6 @@ pub fn clanleave(ctx: Ctx) -> Reply {
     };
 
     let Some(clan) = all.get(&clan_id).cloned() else {
-        // `db.setUser(m.sender, { clanId: null })` lalu balas — clan hilang
-        // tapi pointer user tidak, jadi ini cabang yang benar-benar membersihkan.
         return Reply::text(cleaned()).with_mutation(clear);
     };
 
@@ -62,7 +60,6 @@ pub fn clanleave(ctx: Ctx) -> Reply {
         }
         let name = field_str(&clan, "name");
         let emb = emblem(&clan);
-        // `delete db.db.data.clans[user.clanId]` — clan hilang sepenuhnya.
         all.remove(&clan_id);
         return Reply::text(disbanded(&emb, &name))
             .with_mutation(save_clans(all))
@@ -150,7 +147,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("clanleave").unwrap();
         assert_eq!(p.meta.name, "clanleave");
         assert_eq!(p.meta.alias, ["leaveclan", "guildleave"]);
@@ -232,7 +229,6 @@ mod tests {
 
     #[test]
     fn a_member_missing_from_the_list_still_clears_the_pointer() {
-        // versi awal `filter` tidak melempar; hasilnya tetap daftar lama.
         let r = run(
             serde_json::json!({"clanId": "DRG"}),
             serde_json::json!({ "DRG": clan(OTHER, serde_json::json!([OTHER])) }),

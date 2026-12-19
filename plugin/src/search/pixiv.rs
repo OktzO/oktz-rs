@@ -24,7 +24,7 @@ pub(crate) fn api_url(query: &str) -> String {
     format!("{PIXIV_SEARCH}/{q}?word={q}&order=date_d&mode=all&p=1&s_mode=s_tag&type=all&lang=en")
 }
 
-/// `${value}` di versi awal.
+/// Nilai JSON untuk ditampilkan; field hilang menjadi `-`.
 fn interp(value: Option<&Value>) -> String {
     match value {
         None => "-".to_string(),
@@ -34,7 +34,7 @@ fn interp(value: Option<&Value>) -> String {
     }
 }
 
-/// `body.illustManga.data.slice(0, 10)`.
+/// Ambil maksimal 10 artwork dari `body.illustManga.data`.
 pub(crate) fn artworks(data: &Value) -> Vec<Value> {
     data.get("body")
         .and_then(|b| b.get("illustManga"))
@@ -95,8 +95,7 @@ pub(crate) fn kartu(results: &[Value], query: &str, prefix: &str) -> Reply {
         .with_button_card(InteractiveButton::new("single_select", params))
 }
 
-/// `n > 0` — `ToNumber` versi awal: string angka ikut, `"abc"` jadi `NaN` (false),
-/// `null` jadi `0` (false), `true` jadi `1` (true).
+/// Nilai dianggap ya bila angka positip, string angka positif, atau `true`.
 fn number_at_least_one(value: Option<&Value>) -> bool {
     let n = match value {
         None => return false,
@@ -258,7 +257,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("pixiv").unwrap();
         assert_eq!(p.meta.name, "pixiv");
         assert_eq!(p.meta.alias, ["pixivsearch", "caripixiv"]);

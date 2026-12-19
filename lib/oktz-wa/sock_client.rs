@@ -5,7 +5,7 @@
 //! current-thread tidak boleh memblokir worker, pemanggil di jalur itu WAJIB
 //! sudah di thread blocking — lihat [`crate::bridge`].
 //!
-//! Bentuk hasil mengikuti Baileys karena plugin JS membaca kunci itu apa adanya.
+//! Bentuk JSON hasil mengikuti skema yang dibaca plugin.
 
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -97,7 +97,7 @@ fn jid_nomor(nomor: &str, konteks: &str) -> Result<Jid, SockError> {
         })
 }
 
-/// `admin` Baileys: `"superadmin"`, `"admin"`, atau `null`.
+/// Peran peserta dalam format JSON: `"superadmin"`, `"admin"`, atau `null`.
 fn admin_kata(tipe: ParticipantType) -> Value {
     match tipe {
         ParticipantType::SuperAdmin => json!("superadmin"),
@@ -122,8 +122,8 @@ fn peserta_json(p: &GroupParticipant) -> Value {
     })
 }
 
-/// Metadata grup dalam bentuk Baileys. Waktu dikali 1000 karena Baileys
-/// memakai milidetik, klien mengembalikan detik.
+/// Metadata grup dalam format JSON. Waktu dikali 1000 karena JSON memakai
+/// milidetik, klien mengembalikan detik.
 pub fn metadata_json(m: &GroupMetadata) -> Value {
     let peserta: Vec<Value> = m.participants.iter().map(peserta_json).collect();
     json!({
@@ -201,7 +201,7 @@ impl Sock for SockKlien {
 
     fn foto_profil(&self, jid: &str, tipe: &str) -> Result<Option<String>, SockError> {
         let j = ke_jid(jid, "profilePictureUrl")?;
-        // Baileys: "image" (penuh) atau "preview"; selain itu dianggap preview.
+        // "image" (penuh) atau "preview"; selain itu dianggap preview.
         let tipe_gambar = if tipe == "image" {
             ProfilePictureType::Full
         } else {
@@ -224,16 +224,14 @@ impl Sock for SockKlien {
     }
 
     fn semua_grup(&self) -> Result<Value, SockError> {
-        // 0.8 menghapus `get_participating` (HashMap berisi metadata penuh);
-        // `list_participating` hanya memberi overview tanpa participants.
-        // Bentuk JSON Baileys dipertahankan: metadata penuh di-fetch per grup.
+        // JSON memuat metadata penuh per grup; `list_participating` hanya
+        // memberi ringkasan tanpa peserta, jadi metadata di-fetch per grup.
         let daftar = self.jalan(
             self.client.groups().list_participating(),
             "groupFetchAllParticipating",
         )?;
         let jids: Vec<Jid> = daftar.iter().map(|g| g.id.clone()).collect();
-        // 0.8 tidak menyediakan jalur batch metadata; fetch per grup cukup
-        // untuk ukuran roster bot ini.
+        // Tidak ada jalur batch metadata; fetch per grup cukup untuk roster bot ini.
         let mut out = serde_json::Map::new();
         for j in jids {
             match self.jalan(
@@ -410,8 +408,8 @@ impl Sock for SockKlien {
     }
 
     fn nama_kontak(&self, _jid: &str) -> Result<String, SockError> {
-        // `sock.getName` di Baileys membaca toko kontak lokal. Klien Rust tidak
-        // menyimpannya, jadi lebih jujur error daripada mengarang nama.
+        // Nama kontak tidak disimpan klien ini; lebih baik error daripada
+        // mengarang nama.
         Err(SockError::baru(
             i18n::log_text(i18n_log::SOCK_NO_CONTACT_STORE).to_string(),
         ))
@@ -478,8 +476,7 @@ impl Sock for SockKlien {
         participant: &str,
         from_me: bool,
     ) -> Result<(), SockError> {
-        // `sendMessage(chat, { delete: key })` (`delete.js:49`): pesan bot
-        // sendiri = `RevokeType::Sender`, pesan orang lain = `Admin`.
+        // Pesan bot sendiri = `RevokeType::Sender`, pesan orang lain = `Admin`.
         let to = ke_jid(chat, "sendMessage{delete}")?;
         let tipe = if from_me {
             RevokeType::Sender
@@ -518,7 +515,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn admin_kata_mengikuti_baileys() {
+    fn admin_kata_memakai_label_wire() {
         assert_eq!(admin_kata(ParticipantType::SuperAdmin), json!("superadmin"));
         assert_eq!(admin_kata(ParticipantType::Admin), json!("admin"));
         assert_eq!(admin_kata(ParticipantType::Member), Value::Null);

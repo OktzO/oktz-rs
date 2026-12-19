@@ -1,4 +1,3 @@
-//! Pencarian gambar rule34.xxx (image board) via DAPI JSON.
 //!
 //! Butuh kredensial dari https://rule34.xxx/index.php?page=account&s=options:
 //! env `RULE34_USER_ID` + `RULE34_API_KEY`, atau config `apiKeys.rule34UserId/rule34ApiKey`.
@@ -49,7 +48,6 @@ pub(crate) fn normalisasi_query(input: &str) -> Result<String, String> {
             _ if !kunci.is_empty()
                 && kunci.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') =>
             {
-                // unknown key-like prefix: treat as key if it looks intentional, else as value
                 &kunci
             }
             _ => {

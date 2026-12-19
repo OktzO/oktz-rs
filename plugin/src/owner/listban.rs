@@ -1,15 +1,13 @@
 //! Daftar `bannedUsers`.
 //!
-//! `Keterbatasan:` versi awal membaca `config.bannedUsers` dulu dan baru jatuh ke
-//! `db.setting('bannedUsers')` kalau cache itu kosong. `config.bannedUsers` adalah cache
-//! in-memory milik, tidak ada di `Ctx`, jadi yang dipakai selalu setting.
+//! Daftar banned dibaca dari setting `bannedUsers`.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
 use crate::common::joined_strings;
 
-/// `(i + 1). `${bannedUsers[i]}`` — `${el}` di versi awal, jadi elemen non-string
-/// dirender sebagai teksnya, bukan `[object Object]` gaya versi awal yang sebenarnya.
+/// Daftar bernomor untuk `bannedUsers`; elemen non-string dirender sebagai teks.
+
 pub(crate) fn numbered(items: &[String]) -> Vec<String> {
     items
         .iter()
@@ -78,7 +76,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("listban").unwrap();
         assert_eq!(p.meta.name, "listban");
         assert_eq!(p.meta.alias, ["listbanned", "banlist"]);

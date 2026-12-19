@@ -50,7 +50,6 @@ pub fn kurir(ctx: Ctx) -> Reply {
     let old_exp = or_default(ctx.user_field("exp").and_then(Value::as_i64), 0);
     let gacha = math_random();
 
-    // Pesan sebelum jeda `setTimeout`.
     let paket = crate::common::i18n_tr("plugins.kurir.k6c3661de93");
 
     if gacha < 0.2 {
@@ -129,8 +128,6 @@ mod tests {
         (oktz_plugin_api::find("kurir").unwrap().handler)(ctx)
     }
 
-    /// Teks balasan TERAKHIR — pesan hasil. Plugin ini mengirim satu pesan
-    /// lagi sebelum jeda `setTimeout`, jadi `Reply::Sequence` berisi dua teks.
     fn text_of(r: &Reply) -> String {
         let semua = crate::rpg::heal::reply_texts(r);
         assert!(!semua.is_empty(), "harus ada teks");
@@ -149,7 +146,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("kurir").unwrap();
         assert_eq!(p.meta.name, "kurir");
         assert_eq!(p.meta.alias, ["antar", "paket"]);
@@ -235,7 +232,6 @@ mod tests {
             }
             if t.contains("Tips Tambahan") {
                 with_tips += 1;
-                // tips 2000..=11999, ongkir 5000..=14999.
                 let koin = written(&r)["koin"].as_i64().unwrap();
                 assert!((7000..=26998).contains(&koin), "total dengan tips {koin}");
             } else {
@@ -265,7 +261,6 @@ mod tests {
 
     #[test]
     fn the_extra_stamina_penalty_never_dips_below_zero() {
-        // stamina 15 -> 0 setelah biaya 15, penalti 10 tidak boleh menjatuhkannya.
         for _ in 0..3000 {
             let r = run(serde_json::json!({"rpg": {"stamina": 15}, "koin": 0, "exp": 0}));
             let d = written(&r);

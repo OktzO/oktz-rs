@@ -1,28 +1,23 @@
-//! `m.download()` — unduh media pesan dari CDN WhatsApp.
+//! Unduh media pesan dari CDN WhatsApp (`m.download()` dan
+//! `m.quoted.download()`).
 //!
-//! Padanan `downloadContentFromMessage` di `serialize.js:1669` (`m.download`)
-//! dan `:543` (`m.quoted.download`). Di Rust jalurnya `Client::download`
-//! (`whatsapp-rust/src/download.rs:531`) yang menerima proto media
-//! mentah sebagai `Downloadable`.
+//! Jalurnya lewat `Client::download` yang menerima proto media mentah sebagai
+//! `Downloadable`.
 //!
 //! Tiga hal yang perlu diketahui pembaca modul ini:
 //!
 //! - Handler plugin sinkron, sedangkan `Client::download` async. Unduhan
-//!   terjadi DI DALAM handler (JS juga `await` di situ: bufernya dipakai untuk
-//!   resize/tulis sebelum balasan dikirim), jadi jalurnya menunggu I/O dari
-//!   thread blocking lewat [`crate::bridge::blokir`] — pola yang sama dengan
-//!   `UreqHttp` yang memblokir selama request
-//!   (`oktz-plugin-api/src/ureq_http.rs:1-7`). Handler plugin dijalankan di
-//!   thread blocking (router), jadi `blokir` sah di kedua flavor runtime;
-//!   test tidak pernah masuk sini karena pengirimnya stub — `Ctx` memakai
-//!   `NoMediaFetch` dan gagal dengan alasan jelas.
-//! - JS mengulang unduhan lewat `sock.updateMediaMessage` kalau CDN menjawab
-//!   400/404/410/428/429/500/870 (`serialize.js:1684-1707`). Itu butuh
-//!   re-enkripsi sisi klien yang belum ada di Rust: kegagalan CDN langsung
-//!   jadi `Err`.
-//! - `m.download(filename)` yang menulis ke `storage/temp` TIDAK di-port
-//!   (butuh `fs`); pemanggil menerima byte-nya dan yang berurusan dengan
-//!   berkas lokal tetap terblokir seperti sebelumnya.
+//!   terjadi di dalam handler karena bufernya dipakai untuk resize/tulis
+//!   sebelum balasan dikirim, jadi jalurnya menunggu I/O dari thread blocking
+//!   lewat [`crate::bridge::blokir`] — pola yang sama dengan `UreqHttp` yang
+//!   memblokir selama request (`oktz-plugin-api/src/ureq_http.rs:1-7`).
+//!   Handler plugin dijalankan di thread blocking (router), jadi `blokir` sah
+//!   di kedua flavor runtime; test tidak pernah masuk sini karena pengirimnya
+//!   stub — `Ctx` memakai `NoMediaFetch` dan gagal dengan alasan jelas.
+//! - Kegagalan CDN langsung menjadi `Err`; belum ada re-enkripsi sisi klien.
+//! - `download(filename)` yang menulis ke `storage/temp` tidak disediakan;
+//!   pemanggil menerima byte-nya dan yang berurusan dengan berkas lokal tetap
+//!   terblokir seperti sebelumnya.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -39,7 +34,7 @@ use crate::pipeline::extract_body;
 /// `InboundMessage` (handler plugin dipanggil setelah `m` tidak lagi dipinjam).
 #[derive(Debug, Clone)]
 pub struct MediaData {
-    /// `m.isImage`/`m.mimetype`/dll yang dibaca plugin.
+    /// Field info yang dibaca plugin.
     pub info: IncomingMedia,
     direct_path: Option<String>,
     static_url: Option<String>,
@@ -95,10 +90,8 @@ impl MediaData {
 
     /// Baca media dari proto pesan; `None` kalau pesannya bukan media.
     ///
-    /// Urutannya mengikuti `getContentType`: image → video → audio → sticker →
-    /// document. Satu pesan hanya boleh punya satu media (WA tidak pernah
-    /// mengirim dua), jadi urutan ini tidak pernah "kalah cepat" satu sama
-    /// lain seperti di JS.
+    /// Urutannya: image → video → audio → sticker → document. Satu pesan hanya
+    /// boleh punya satu media (WA tidak pernah mengirim dua).
     pub fn of(m: &wa::Message) -> Option<Self> {
         let b = m.get_base_message();
         let caption = extract_body(m).unwrap_or_default();
@@ -192,7 +185,7 @@ impl MediaData {
     }
 }
 
-/// `m.download()` + `m.quoted.download()` untuk satu pesan masuk.
+/// Unduhan media pesan masuk (pemicu dan kutipan).
 pub struct WaMediaFetch {
     client: Arc<Client>,
     trigger: Option<MediaData>,
@@ -390,7 +383,7 @@ mod tests {
     }
 
     #[test]
-    fn media_gambar_membawa_field_cdn_dan_info_js() {
+    fn media_gambar_membawa_field_cdn_dan_info_wire() {
         let d = MediaData::of(&gambar()).expect("harus media");
         assert_eq!(d.info.kind, IncomingKind::Image);
         assert_eq!(d.info.mimetype.as_deref(), Some("image/jpeg"));
@@ -400,7 +393,7 @@ mod tests {
         assert_eq!(d.media_key(), Some([1u8, 2, 3].as_slice()));
         assert_eq!(d.file_length(), Some(1234));
         assert_eq!(d.app_info(), MediaType::Image);
-        // `m.type` — nilai wire yang dipakai plugin JS.
+        // Nilai tipe wire yang dipakai plugin.
         assert_eq!(d.info.kind.wire(), "imageMessage");
     }
 
@@ -484,7 +477,7 @@ mod tests {
         let e = validasi_kunci(&d, MediaOrigin::Quoted).expect_err("harus gagal");
         assert!(
             e.message.starts_with("Gagal download"),
-            "pesan harus dipetakan .rvo ke kadaluarsa: {}",
+            "pesan harus dipetakan ke kadaluarsa: {}",
             e.message
         );
         // E2EE: lolos.

@@ -37,7 +37,7 @@ fn ok(prefix: &str, style: i64) -> String {
     )
 }
 
-/// `db.setting(k) || 1` — nilai falsy (tidak ada, `null`, `0`) jadi `1`.
+/// Ambil gaya tersimpan; nilai kosong/null/0 memakai default 1.
 fn current(ctx: &Ctx) -> i64 {
     match ctx.setting_i64(STORE) {
         Some(n) if n != 0 => n,
@@ -64,8 +64,7 @@ pub fn setaudioallmenu(ctx: Ctx) -> Reply {
         return Reply::text(info(&ctx.prefix, current(&ctx)));
     }
 
-    // `parseInt`, bukan parse-angka-penuh: "2x" sah dan berarti varian 2.
-    let Some(style) = crate::common::parse_int(text) else {
+    let Some(style) = text.parse::<i64>().ok() else {
         return Reply::text(bad(&ctx.prefix));
     };
     if !(MIN..=MAX).contains(&style) {
@@ -114,7 +113,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("setaudioallmenu").unwrap();
         assert_eq!(p.meta.name, "setaudioallmenu");
         assert_eq!(p.meta.alias, ["setaudioam", "audioallmenu"]);
@@ -122,7 +121,7 @@ mod tests {
         assert_eq!(p.meta.description, "Mengatur gaya audio untuk All Menu");
         assert_eq!(p.meta.usage, ".setaudioallmenu <1-4>");
         assert_eq!(p.meta.example, ".setaudioallmenu 1");
-        assert_eq!(p.meta.cooldown, 0, "JS cooldown: 0");
+        assert_eq!(p.meta.cooldown, 0);
         assert_eq!(p.meta.energi, 0);
         assert!(p.meta.is_owner);
         assert!(!p.meta.is_group && !p.meta.is_private);
@@ -154,8 +153,7 @@ mod tests {
     }
 
     #[test]
-    fn a_falsy_stored_style_is_displayed_as_one() {
-        // `db.setting(...) || 1` — `0` dan `null` jadi 1.
+    fn nilai_tersimpan_nol_atau_null_ditampilkan_sebagai_satu() {
         for s in [
             serde_json::json!({"allmenuAudioStyle": 0}),
             serde_json::json!({"allmenuAudioStyle": null}),
@@ -198,9 +196,17 @@ mod tests {
 
     #[test]
     fn non_numeric_input_is_rejected() {
-        // `parseInt` versi awal: hanya yang benar-benar bukan angka yang ditolak —
-        // `"1-4"` bukan salah satunya, dia mulai dari `1`.
-        for input in ["abc", "x2", "--3", "e4", "+"] {
+        for input in [
+            "abc",
+            "x2",
+            "--3",
+            "e4",
+            "+",
+            "2x",
+            "2 apa pun",
+            "1-4",
+            "3px",
+        ] {
             let r = run(input, serde_json::json!({}));
             assert!(
                 body(&r).starts_with("❌ *GAGAL*"),
@@ -208,29 +214,6 @@ mod tests {
                 body(&r)
             );
             assert!(r.mutations().is_empty(), "input {input}");
-        }
-    }
-
-    #[test]
-    fn a_leading_number_wins_like_parse_int_does() {
-        // `parseInt("2 apa pun")` = 2 di versi awal, bukan NaN.
-        let r = run("2 apa pun", serde_json::json!({}));
-        assert!(body(&r).contains("*Varian 2*"), "{}", body(&r));
-        assert_eq!(written(&r), serde_json::json!(2));
-    }
-
-    #[test]
-    fn parse_int_keeps_only_the_digits_before_the_first_rubbish() {
-        // `parseInt("1-4")` = 1 dan `parseInt("3px")` = 3 — keduanya sah,
-        // meski kelihatannya bukan angka bulat utuh.
-        for (input, style) in [("1-4", 1), ("3px", 3), ("  4  ", 4)] {
-            let r = run(input, serde_json::json!({}));
-            assert!(
-                body(&r).contains(&format!("*Varian {style}*")),
-                "input {input:?}: {}",
-                body(&r)
-            );
-            assert_eq!(written(&r), serde_json::json!(style), "input {input:?}");
         }
     }
 

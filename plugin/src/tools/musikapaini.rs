@@ -27,7 +27,6 @@ fn mengidentifikasi() -> &'static str {
     "🔍 *ᴍᴇɴɢɪᴅᴇɴᴛɪꜰɪᴋᴀsɪ...*\n\n> Mencari info lagu..."
 }
 
-/// `process.env.TERMAI_UPLOAD_KEY || ""`.
 fn termai_key() -> String {
     std::env::var("TERMAI_UPLOAD_KEY").unwrap_or_default()
 }
@@ -243,9 +242,7 @@ pub fn musikapaini(ctx: Ctx) -> Reply {
         .with_reaction("❌");
     };
 
-    let status = body
-        .get("status")
-        .is_some_and(crate::common::js_truthy_value);
+    let status = body.get("status").is_some_and(crate::tools::bernilai_ref);
     let Some(music) = body.get("data").filter(|v| status && !v.is_null()) else {
         return Reply::sequence(vec![
             Reply::text(mengunggah()),
@@ -288,7 +285,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js_tanpa_audio() {
+    fn output_sesuai_format_tanpa_audio() {
         let r = musikapaini(ctx_kosong());
         assert_eq!(
             body(&r),
@@ -301,7 +298,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js_api_gagal() {
+    fn output_sesuai_format_api_gagal() {
         assert_eq!(
             gagal(),
             "❌ *ɢᴀɢᴀʟ*\n\n> Lagu tidak dikenali atau API error"
@@ -309,7 +306,7 @@ mod tests {
     }
 
     #[test]
-    fn teks_hasil_sama_dengan_js() {
+    fn teks_hasil_sesuai_format() {
         let music = json!({
             "title": "Judul Lagu",
             "artist": "Penyanyi",

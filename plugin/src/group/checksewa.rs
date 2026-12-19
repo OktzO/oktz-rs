@@ -1,17 +1,12 @@
 //! Sisa waktu sewa bot di grup ini.
 //!
-//! `Keterbatasan:` versi awal menyimpan data sewa di `db.db.data.sewa`, yaitu tabel
 //! top-level yang bukan milik user maupun grup. `Mutation` hanya punya
-//! `SetUser`/`SetGroup`/`SetSetting`, jadi tabel itu dipetakan ke key global `sewa` di
-//! `settings` — persis yang dilakukan `clan/clancreate.rs` untuk `db.db.data.clans` dan
-//! `rpg/guild.rs` untuk `db.db.data.guilds`. Bentuk isinya sama dengan versi awal, hanya
 //! lokasinya yang berbeda.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
 use serde_json::Value;
 
-/// Key global tempat `db.db.data.sewa` dipetakan.
 const SEWA_KEY: &str = "sewa";
 
 const DAY_MS: f64 = 86_400_000.0;
@@ -20,12 +15,10 @@ const MINUTE_MS: f64 = 60_000.0;
 /// `diff <= 259200000` — tiga hari.
 const ALMOST_MS: f64 = 259_200_000.0;
 
-/// `db.db.data.sewa` — `Value::Null` kalau tabel belum pernah dibuat.
 fn sewa(ctx: &Ctx) -> Value {
     ctx.setting(SEWA_KEY).cloned().unwrap_or(Value::Null)
 }
 
-/// `if (!db.db.data.sewa) { db.db.data.sewa = {...}; db.db.write() }`.
 fn init_if_missing(ctx: &Ctx) -> Option<Mutation> {
     sewa(ctx).is_null().then(|| Mutation::SetSetting {
         key: SEWA_KEY.to_string(),
@@ -33,8 +26,6 @@ fn init_if_missing(ctx: &Ctx) -> Option<Mutation> {
     })
 }
 
-/// `new Date(x)` -> epoch ms. `None` berarti `Invalid Date` di versi awal,
-/// `Intl.DateTimeFormat.formatToParts` melempar `RangeError` atasnya.
 fn epoch_ms(v: Option<&Value>) -> Option<i64> {
     let v = v?;
     if let Some(n) = v.as_i64() {
@@ -46,7 +37,6 @@ fn epoch_ms(v: Option<&Value>) -> Option<i64> {
     v.as_str()?.trim().parse::<f64>().ok().map(|n| n as i64)
 }
 
-/// `formatCountdown(expiredAt)` — teks + flag expired.
 fn format_countdown(expired_at: i64, now: i64) -> (String, bool) {
     let diff = (expired_at - now) as f64;
     if diff <= 0.0 {
@@ -77,12 +67,10 @@ fn format_countdown(expired_at: i64, now: i64) -> (String, bool) {
     (text.trim().to_string(), false)
 }
 
-/// `fromTimestamp(ts, 'D MMMM YYYY')`.
 fn tanggal(ms: i64) -> String {
     crate::common::date_long(ms)
 }
 
-/// `fromTimestamp(ts, 'D MMMM YYYY HH:mm')`.
 fn tanggal_jam(ms: i64) -> String {
     format!(
         "{} {}",
@@ -159,13 +147,13 @@ pub fn checksewa(ctx: Ctx) -> Reply {
     let init = init_if_missing(&ctx);
     let table = sewa(&ctx);
 
-    if !crate::common::js_truthy(table.get("enabled")) {
+    if table.get("enabled").and_then(Value::as_bool) != Some(true) {
         let reply = Reply::text(ctx.tr("plugins.checksewa.ke7dbc47f65").to_string());
         return with_init(reply, init);
     }
 
     let entry = table.get("groups").and_then(|g| g.get(&ctx.chat));
-    if !crate::common::js_truthy(entry) {
+    if !entry.is_some_and(Value::is_object) {
         let reply = Reply::text(
             "❌ Grup ini tidak terdaftar dalam sistem sewa\n\nHubungi owner bot untuk info sewa.",
         );
@@ -173,25 +161,22 @@ pub fn checksewa(ctx: Ctx) -> Reply {
     }
     let entry = entry.cloned().unwrap_or(Value::Null);
 
-    let group_name = match entry.get("name") {
-        Some(name) if crate::common::js_truthy_value(name) => {
-            name.as_str().unwrap_or("").to_string()
-        }
-        _ => crate::common::jid_number(&ctx.chat).to_string(),
-    };
-    let added = match entry.get("addedAt") {
-        Some(v) if crate::common::js_truthy_value(v) => tanggal(epoch_ms(Some(v)).unwrap_or(0)),
-        _ => "-".to_string(),
+    let group_name = entry
+        .get("name")
+        .and_then(Value::as_str)
+        .filter(|name| !name.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| crate::common::jid_number(&ctx.chat).to_string());
+    let added = match entry.get("addedAt").filter(|v| !v.is_null()) {
+        Some(v) => tanggal(epoch_ms(Some(v)).unwrap_or(0)),
+        None => "-".to_string(),
     };
 
-    if crate::common::js_truthy(entry.get("isLifetime")) {
+    if entry.get("isLifetime").and_then(Value::as_bool) == Some(true) {
         let reply = Reply::text(lifetime_text(&group_name, &added)).with_reaction("♾️");
         return with_init(reply, init);
     }
 
-    // `timeHelper.fromTimestamp` atas `Invalid Date` melempar `RangeError`, jadi
-    // versi awal tidak pernah sampai ke balasan mana pun untuk tenant tanpa
-    // `expiredAt`. `Reply::None` + diam adalah padanan terdekat; teks fallback
     // "Sepertinya ada kendala, coba hubungi owner" milik, bukan
     // milik plugin ini.
     let Some(expired_at) = epoch_ms(entry.get("expiredAt")) else {
@@ -261,7 +246,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = find("checksewa").unwrap();
         assert_eq!(p.meta.name, "checksewa");
         assert_eq!(p.meta.alias, ["ceksewa", "sisasewa"]);
@@ -273,8 +258,8 @@ mod tests {
         assert_eq!(p.meta.energi, 0);
         assert!(p.meta.is_group && !p.meta.is_private);
         assert!(!p.meta.is_owner && !p.meta.is_premium);
-        assert!(!p.meta.is_admin, "isAdmin:false di JS");
-        assert!(!p.meta.is_bot_admin, "tidak ada di JS");
+        assert!(!p.meta.is_admin, "is_admin false");
+        assert!(!p.meta.is_bot_admin, "tidak diatur");
     }
 
     #[test]
@@ -365,12 +350,11 @@ mod tests {
     }
 
     #[test]
-    fn the_countdown_drops_units_that_are_zero_like_the_js_template() {
+    fn the_countdown_drops_units_that_are_zero_like_template() {
         let now = 1_700_000_000_000i64;
         let hour = 3_600_000i64;
         let minute = 60_000i64;
         let day = 86_400_000i64;
-        // `minutes` hanya ikut kalau `days === 0`.
         assert_eq!(
             format_countdown(now + 24 * hour + 30 * minute, now).0,
             "1 hari"
@@ -390,7 +374,6 @@ mod tests {
 
     #[test]
     fn a_tenant_without_expiry_never_reaches_a_reply() {
-        // versi awal: `fromTimestamp(undefined)` melempar RangeError sebelum balasan
         // mana pun terkirim.
         let r = run(CHAT, tenant(serde_json::json!({ "name": "Grupku" })));
         assert!(r.is_none(), "tidak ada teks yang boleh dikirim");
@@ -400,7 +383,6 @@ mod tests {
     #[test]
     fn a_tenant_inside_three_days_gets_the_amber_reaction_and_the_warning() {
         // Toleransi 1 jam: handler menghitung sisa dari `now` sendiri, jadi
-        // selisih beberapa milidetik pun memotong hasil `Math.floor`.
         let soon = crate::common::now_ms() + 2 * 86_400_000i64 + 3_600_000;
         let r = run(CHAT, tenant(serde_json::json!({ "expiredAt": soon })));
         let t = text_of(&r);
@@ -419,8 +401,6 @@ mod tests {
     #[test]
     fn a_tenant_far_from_expiring_uses_the_clock_reaction() {
         // Buffer 30 menit: handler menghitung `now`-nya sendiri, dan selisih
-        // beberapa milidetik dengan `now_ms()` di sini sudah memotong
-        // `Math.floor` ke "399 hari 23 jam" kalau sisa tepat 400 hari.
         let far = crate::common::now_ms() + 400 * 86_400_000i64 + 1_800_000;
         let r = run(CHAT, tenant(serde_json::json!({ "expiredAt": far })));
         let t = text_of(&r);

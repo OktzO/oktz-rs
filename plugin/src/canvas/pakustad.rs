@@ -1,16 +1,11 @@
 //! Tanya "pak ustad" (gambar) lewat Cuki.
-//!
-//! `Keterbatasan:` `config.APIkey?.cuki` tidak ada di `Ctx`, jadi dikunci `""` — pola yang
-//! sama dengan `crate::ai::anime_gen` dan `crate::info::jadwalbola`. Efeknya cabang "API
-//! Key belum diset" selalu benar dan jalur HTTP setelahnya tidak terjangkau sampai router
-//! menyediakan config.
 
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 use serde_json::Value;
 
 use crate::tools::phisingataubukan::encode_uri_component;
 
-/// Cabang `if (!text)`.
+/// Kartu pakai saat teks kosong.
 fn help(prefix: &str) -> String {
     crate::common::i18n_tr_fill(
         "plugins.pakustad.kf04197f7a6",
@@ -21,11 +16,11 @@ fn help(prefix: &str) -> String {
     )
 }
 
-/// Teks literal, bukan lewat `explainFailure`.
+/// Pesan saat API key Cuki belum diset.
 const MISSING_KEY: &str =
     "❌ *API Key belum diset!*\n\n> Isi `APIKEY_CUKI` di file `.env`, lalu restart bot";
 
-/// `m.text || m.quoted?.text`.
+/// Teks utama, fallback ke teks kutipan.
 pub(crate) fn effective_text(ctx: &Ctx) -> String {
     if !ctx.text.is_empty() {
         return ctx.text.clone();
@@ -57,8 +52,7 @@ pub fn pakustad(ctx: Ctx) -> Reply {
         return Reply::text(help(&ctx.prefix));
     }
 
-    // `await m.react('🕕')` di `:32` sudah jalan sebelum cabang ini, jadi reaksi
-    // satu-satunya pada cabang ini adalah "🕕".
+    // Reaksi jam dikirim bersamaan dengan kartu kunci API.
     if ctx.config().api_keys.cuki.is_empty() {
         return Reply::text(MISSING_KEY).with_reaction("🕕");
     }
@@ -69,13 +63,7 @@ pub fn pakustad(ctx: Ctx) -> Reply {
         encode_uri_component(&text)
     );
 
-    // `f()` mengembalikan `null` untuk status >= 400 dan error jaringan, jadi
-    // `ctx.http.get(..)` yang `Err` meniru keduanya.
-    //
-    // `const { results } = await f(apiUrl)` melempar `TypeError` kalau `f`
-    // mengembalikan `null`, dan `results.url` melempor kalau `results` tidak
-    // punya `url`. Keduanya jatuh ke `catch` yang sama, jadi satu syarat
-    // di sini sudah cukup.
+    // Respons yang gagal atau tanpa `results.url` berakhir di template error.
     let image = ctx
         .http
         .get(&url)
@@ -90,7 +78,6 @@ pub fn pakustad(ctx: Ctx) -> Reply {
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     };
 
-    // `sock.sendMedia(m.chat, results.url, text, m, { type: 'image' })`.
     Reply::image(MediaSource::url(image), text).with_reaction("✅")
 }
 
@@ -155,7 +142,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let meta = oktz_plugin_api::find("pakustad").unwrap().meta.clone();
         assert_eq!(meta.name, "pakustad");
         assert_eq!(meta.alias, ["pak-ustad", "tanyaustad"]);
@@ -175,8 +162,7 @@ mod tests {
     }
 
     #[test]
-    fn every_name_from_the_js_array_resolves_here() {
-        // `name: ['pakustad', 'pak-ustad', 'tanyaustad']` di versi awal.
+    fn every_registered_name_resolves_here() {
         for a in ["pakustad", "pak-ustad", "tanyaustad"] {
             assert_eq!(
                 oktz_plugin_api::find(a).unwrap().meta.name,
@@ -191,7 +177,7 @@ mod tests {
         let r = run(ctx_of("kenapa aku ganteng", None));
         assert!(!r.has_media());
         assert_eq!(text_of(&r), MISSING_KEY);
-        // `m.react('🕕')` di `:32` tetap reaksi terakhir pada cabang ini.
+        // Reaksi jam tetap dikirim pada cabang kunci API kosong.
         assert_eq!(reaction_of(&r), Some("🕕"));
     }
 
@@ -207,7 +193,7 @@ mod tests {
 
     #[test]
     fn the_quoted_text_is_used_when_there_is_no_own_text() {
-        // `m.text || m.quoted?.text` — teks sendiri menang kalau ada.
+        // Teks sendiri menang kalau ada.
         assert_eq!(
             effective_text(&ctx_of("", Some("apakah aku hebat"))),
             "apakah aku hebat"
@@ -225,8 +211,7 @@ mod tests {
     }
 
     #[test]
-    fn the_help_message_keeps_the_backtick_delimiters_from_js() {
-        // versi awal memakai backtick di dalam blok bold, bukan asterisk.
+    fn the_help_message_keeps_backtick_delimiters() {
         assert_eq!(
             help("."),
             "⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*\n\n\
@@ -257,7 +242,7 @@ mod tests {
     }
 
     #[test]
-    fn error_template_falls_back_like_the_js_replacements() {
+    fn error_template_falls_back_with_defaults() {
         assert_eq!(
             error_template("", ""),
             "☢ Ehhh~ command `.?` lagi ada kendala, User\n\

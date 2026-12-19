@@ -1,24 +1,13 @@
 //! Semua command lengkap per kategori.
 //!
-//! `Keterbatasan:` yang berbeda dari versi awal, beserta alasannya:
-//! - "case" tidak ada di registry Rust, jadi hanya
 //! plugin yang bisa dihitung. Angka "fitur" = jumlah plugin aktif saja —
-//! persis seperti versi awal kalau `casesByCategory` kosong.
-//! - Urutan command di dalam satu kategori: versi awal memakai urutan registrasi
-//! plugin, Rust memakai urutan alfabetis. `all_plugins()` tidak menjamin
 //! urutan registrasi, dan hasil yang bisa diulang lebih berguna.
-//! - `createBracketBox` di versi awal menerima `emoji` tapi TIDAK memakainya
 //! Judul kotak cuma `${title} MENU `. Parameternya
 //! tetap dibawa di sini supaya tanda tangannya sama, tapi ditandai
 //! `_emoji` supaya tidak ada peringatan compiler.
 //! - Varian 2/5/6 butuh aset header (`foto` / `mp4`). Kalau asetnya hilang,
 //! kartu tidak bisa dibangun → jatuh ke balasan cadangan, sama
-//! `catch` versi awal.
-//! - Audio menu: versi awal mengubah MP3 jadi Opus (voice note) lewat ffmpeg
 //! gaya 1 & 2. Di sini MP3 dikirim apa adanya
-//! (`Reply::audio`), yaitu cabang cadangan versi awal.
-//! - `Reply::Image` di API Rust tidak punya `contextInfo`, jadi forwarded +
-//! surat berita dari `getContextInfo` tidak ikut pada balasan cadangan
 //! gambar; mention pemicunya tetap dibawa.
 
 use oktz_core::i18n::{fill, keys::menu as mk};
@@ -28,7 +17,6 @@ use oktz_plugin_api::registry::{
 use oktz_plugin_api::{Ctx, PluginMeta, Reply, all_plugins, plugin};
 
 // --------------------------------------------------------------------------
-// Konstanta dari versi awal
 // --------------------------------------------------------------------------
 
 /// `CATEGORY_EMOJIS` — 28 kunci, disalin apa adanya.
@@ -65,7 +53,6 @@ const CATEGORY_EMOJIS: &[(&str, &str)] = &[
 
 /// `categoryOrder` — urutan kategori di daftar menu.
 /// Kategori di luar daftar ini dapat indeks 999, sama
-/// `indexOf(...) === -1 ? 999` di versi awal.
 const URUTAN_KATEGORI: &[&str] = &[
     "owner", "main", "utility", "tools", "fun", "game", "download", "search", "sticker", "media",
     "ai", "group", "religi", "info", "cek", "economy", "user", "canvas", "random", "premium",
@@ -75,7 +62,6 @@ const URUTAN_KATEGORI: &[&str] = &[
 /// `MODES` yang dipakai:
 /// (mode, `allowedCategories`, `excludeCategories`).
 ///
-/// `None` berarti "tidak ada batas" — persis `null` di versi awal, yang berarti
 /// seluruh kategori lolos.
 type ModeKatori = (
     &'static str,
@@ -108,15 +94,11 @@ const MODE: &[ModeKatori] = &[
     ),
 ];
 
-/// `db.setting("allmenuVariant") || botConfig.ui?.allmenuVariant || 2`
-/// . `config.ui` cuma punya
 /// `menuVariant`, jadi tidak ada `allmenuVariant` — default-nya literal `2`.
 const DEFAULT_VARIANT: i64 = 2;
 
-/// Nama setting varian allmenu.
 const SETTING_VARIANT: &str = "allmenuVariant";
 
-/// `db.setting("audioMenu")`.
 const SETTING_AUDIO: &str = "audioMenu";
 
 /// `newsletterJid` cadangan.
@@ -138,9 +120,7 @@ const VERSI_BOT_CADANGAN: &str = "11.0.0";
 // Teks
 // --------------------------------------------------------------------------
 
-/// `createBracketBox(emoji, title, lines)`.
 ///
-/// `emoji` sengaja tidak dipakai: di versi awal pun parameternya tidak masuk
 /// badan fungsi — kotak cuma berisi judul dan baris
 /// command.
 fn kotak(_emoji: &str, judul: &str, baris: &[String]) -> String {
@@ -152,11 +132,8 @@ fn kotak(_emoji: &str, judul: &str, baris: &[String]) -> String {
     teks
 }
 
-/// `getCommandSymbols(cmdName)`.
 ///
-/// `🅛` butuh `plugin.config.limit` — `PluginMeta` Rust
 /// tidak punya field itu, jadi simbolnya tidak pernah ditulis. `🅟🅡`
-/// (private) ditulis sebagai SATU entri, persis seperti di versi awal.
 fn simbol(meta: &PluginMeta) -> String {
     let mut simbol_urut: Vec<&str> = Vec::new();
     if meta.is_owner {
@@ -180,7 +157,6 @@ fn simbol(meta: &PluginMeta) -> String {
     format!(" {}", simbol_urut.join(" "))
 }
 
-/// `CATEGORY_EMOJIS[cat] || "📋"`.
 fn emoji_kategori(kategori: &str) -> &'static str {
     CATEGORY_EMOJIS
         .iter()
@@ -193,7 +169,6 @@ fn emoji_kategori(kategori: &str) -> &'static str {
 // Koleksi kategori & command
 // --------------------------------------------------------------------------
 
-/// `getCommandsByCategory()` — nama command aktif per kategori.
 /// Plugin bergrup (`meta.commands`) dipecah jadi command individual.
 fn plugin_kategori(kategori: &str) -> Vec<(String, &'static PluginMeta)> {
     let mut daftar: Vec<(String, &'static PluginMeta)> = Vec::new();
@@ -212,7 +187,6 @@ fn plugin_kategori(kategori: &str) -> Vec<(String, &'static PluginMeta)> {
     daftar
 }
 
-/// `getCategories()` — kategori unik yang ada
 /// registry.
 fn semua_kategori() -> Vec<&'static str> {
     let mut kategori: Vec<&'static str> = Vec::new();
@@ -227,7 +201,6 @@ fn semua_kategori() -> Vec<&'static str> {
     kategori
 }
 
-/// `groupData.botMode || "md"`.
 fn mode_grup(ctx: &Ctx) -> String {
     if !ctx.is_group {
         return "md".to_string();
@@ -239,11 +212,9 @@ fn mode_grup(ctx: &Ctx) -> String {
         .to_string()
 }
 
-/// `modeAllowedMap[botMode]` / `modeExcludeMap[botMode] || []`
 ///
 ///
 /// Mode yang tidak ada di `MODES` tidak menyaring apa pun — persis
-/// `undefined` di versi awal yang lolos ke `includes`/`|| []`.
 fn aturan_mode(mode: &str) -> (Option<&'static [&'static str]>, &'static [&'static str]) {
     MODE.iter()
         .find(|(kunci, _, _)| *kunci == mode)
@@ -269,7 +240,6 @@ fn indeks_urutan(kategori: &str) -> i32 {
 fn kategori_terlihat(ctx: &Ctx) -> Vec<&'static str> {
     let (allowed, exclude) = aturan_mode(&mode_grup(ctx));
     let mut kategori = semua_kategori();
-    // `Array.prototype.sort` di versi awal stabil, jadi kategori dengan indeks
     // urutan yang sama tetap ikut urutan aslinya. Rust tidak punya urutan
     // registrasi yang dijamin, jadi nama kategori jadi pemutus seri.
     kategori.sort_by(|a, b| {
@@ -302,7 +272,6 @@ fn kategori_terlihat(ctx: &Ctx) -> Vec<&'static str> {
 }
 
 /// `totalCommands` — jumlah plugin aktif di semua
-/// kategori (kategori `owner` ikut dihitung, sama seperti versi awal).
 fn total_perintah() -> usize {
     all_plugins().iter().filter(|p| p.meta.is_enabled).count()
 }
@@ -311,7 +280,6 @@ fn total_perintah() -> usize {
 // Nilai runtime
 // --------------------------------------------------------------------------
 
-/// `getTimeGreeting()`, jam Asia/Jakarta.
 fn sapa(ctx: &Ctx) -> String {
     let (kunci, emoji) = match crate::common::jakarta_parts(crate::common::now_ms()).3 {
         4..=9 => (mk::GREET_MORNING, "🌅"),
@@ -322,7 +290,6 @@ fn sapa(ctx: &Ctx) -> String {
     format!("{} {emoji}", ctx.tr(kunci))
 }
 
-/// `botConfig.bot?.name || "Remi AI"`.
 fn nama_bot(ctx: &Ctx) -> String {
     let nama = &ctx.config().bot.name;
     if nama.is_empty() {
@@ -332,7 +299,6 @@ fn nama_bot(ctx: &Ctx) -> String {
     }
 }
 
-/// `botConfig.bot?.developer || "Ell"`.
 fn nama_dev(ctx: &Ctx) -> String {
     let nama = &ctx.config().bot.developer;
     if nama.is_empty() {
@@ -342,7 +308,6 @@ fn nama_dev(ctx: &Ctx) -> String {
     }
 }
 
-/// `botConfig.bot?.version || "11.0.0"`.
 fn versi_bot(ctx: &Ctx) -> String {
     let versi = &ctx.config().bot.version;
     if versi.is_empty() {
@@ -352,7 +317,6 @@ fn versi_bot(ctx: &Ctx) -> String {
     }
 }
 
-/// `m.pushName || "User"`.
 fn nama_pengguna(ctx: &Ctx) -> String {
     if ctx.push_name.is_empty() {
         "User".to_string()
@@ -361,10 +325,7 @@ fn nama_pengguna(ctx: &Ctx) -> String {
     }
 }
 
-/// `new Date().toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta' })`
-/// lalu `.replace(/\./g, ':')`.
 ///
-/// Format `id-ID` memakai titik sebagai pemisah (`23.13.14`), jadi setelah
 /// digantititik sama dengan `HH:MM:SS`.
 fn waktu_sekarang() -> String {
     let (_, _, _, jam, menit, detik) = crate::common::jakarta_parts(crate::common::now_ms());
@@ -393,7 +354,6 @@ fn limit_pengguna(ctx: &Ctx) -> String {
         .to_string()
 }
 
-/// `botConfig.saluran?.id || "120363400911374213@newsletter"`
 ///
 fn jid_saluran(ctx: &Ctx) -> String {
     let id = &ctx.config().saluran.id;
@@ -404,7 +364,6 @@ fn jid_saluran(ctx: &Ctx) -> String {
     }
 }
 
-/// `botConfig.saluran?.name || botConfig.bot?.name || "Bot"`
 ///
 fn nama_saluran(ctx: &Ctx) -> String {
     let saluran = &ctx.config().saluran.name;
@@ -419,9 +378,7 @@ fn nama_saluran(ctx: &Ctx) -> String {
     }
 }
 
-/// `getContextInfo(botConfig, m)`.
 ///
-/// `mentionedJid: [m.sender]`, `forwardingScore: 9999`, dan info surat
 /// berita dengan `serverMessageId: 127`.
 fn konteks_info(ctx: &Ctx) -> CardContext {
     let mut context = CardContext::new()
@@ -433,9 +390,7 @@ fn konteks_info(ctx: &Ctx) -> CardContext {
     context
 }
 
-/// `contextInfo` varian 5 & 6.
 ///
-/// `forwardingScore: 9` + info surat berita.
 fn konteks_saluran(ctx: &Ctx) -> CardContext {
     let mut context = CardContext::new()
         .forwarded(9)
@@ -446,9 +401,7 @@ fn konteks_saluran(ctx: &Ctx) -> CardContext {
     context
 }
 
-/// `contextInfo` varian 2.
 ///
-/// `fprwardingScore` di versi awal itu TYPO (huruf `p` kelewat), jadi skor
 /// forwarding tidak ikut terisi di sana; di sini dipakai `9` supaya
 /// kartu tetap ditandai forwarded.
 fn konteks_varian_2(ctx: &Ctx) -> CardContext {
@@ -462,7 +415,6 @@ fn konteks_varian_2(ctx: &Ctx) -> CardContext {
     context
 }
 
-/// `thumbnail = sharp(getAssetBuffer("foto")).resize(300, 300)`
 ///
 ///
 /// Thumbnail 300x300 dari aset `foto`; kalau asetnya tidak ada atau bukan
@@ -563,7 +515,6 @@ fn teks_menu(ctx: &Ctx, prefix: &str) -> String {
 // Kartu per varian
 // --------------------------------------------------------------------------
 
-/// Varian aktif: `db.setting("allmenuVariant") || config.ui?.allmenuVariant
 /// || 2`.
 fn variant_aktif(ctx: &Ctx) -> i64 {
     ctx.setting_i64(SETTING_VARIANT)
@@ -667,7 +618,6 @@ fn kartu_varian_5(ctx: &Ctx, txt: &str) -> Option<Reply> {
             )
             .with_context(context)
             .with_message_params(params)
-            // Slot kosong pertama — WA butuh minimal satu
             // tombol yang tidak berisi aksi.
             .with_button_card(InteractiveButton::empty(""))
             .with_button_card(InteractiveButton::quick_reply(
@@ -693,7 +643,6 @@ fn kartu_varian_6(ctx: &Ctx, txt: &str) -> Option<Reply> {
     });
 
     let mut context = konteks_saluran(ctx);
-    // `wrapInteractive(..., { quoted: m })` — kartu
     // mengutip pesan pemicu.
     context = context.quote_trigger();
 
@@ -704,14 +653,9 @@ fn kartu_varian_6(ctx: &Ctx, txt: &str) -> Option<Reply> {
     )
 }
 
-/// Jalur cadangan `catch`: gambar + caption kalau
 /// aset `foto` ada, kalau tidak teks polos.
 ///
-/// `contextInfo: getContextInfo(botConfig, m)` tidak bisa
-/// ditempelkan utuh: `Reply::Image` di API Rust tidak punya `contextInfo`.
-/// Yang bisa dibawa adalah `mentionedJid: [m.sender]`, jadi itu
 /// diambil dari konteks itu; `forwarded` + surat berita hilang (
-/// `Keterbatasan:` di modul).
 fn cadangan(ctx: &Ctx, txt: &str) -> Reply {
     let context = konteks_info(ctx);
     if let Some(aset) = ctx.config().assets.get("foto")
@@ -730,9 +674,7 @@ fn cadangan(ctx: &Ctx, txt: &str) -> Reply {
 // Audio menu
 // --------------------------------------------------------------------------
 
-/// `db.setting("audioMenu") !== false`.
 ///
-/// Hanya `false` yang mematikan; bentuk lain (termasuk tidak ada) lolos.
 fn audio_aktif(ctx: &Ctx) -> bool {
     !matches!(
         ctx.setting(SETTING_AUDIO),
@@ -763,7 +705,6 @@ fn audio_menu(ctx: &Ctx) -> Option<Reply> {
     is_private = false
 )]
 pub fn allmenu(ctx: Ctx) -> Reply {
-    // `botConfig.command?.prefix || "."`.
     let prefix = if ctx.prefix.is_empty() {
         ".".to_string()
     } else {
@@ -771,17 +712,14 @@ pub fn allmenu(ctx: Ctx) -> Reply {
     };
     let txt = teks_menu(&ctx, &prefix);
 
-    // `switch (allmenuVariant)`.
     let isi = match variant_aktif(&ctx) {
         1 => Reply::text(txt.clone()),
         2 => kartu_varian_2(&ctx, &txt).unwrap_or_else(|| cadangan(&ctx, &txt)),
         5 => kartu_varian_5(&ctx, &txt).unwrap_or_else(|| cadangan(&ctx, &txt)),
         6 => kartu_varian_6(&ctx, &txt).unwrap_or_else(|| cadangan(&ctx, &txt)),
-        // `default: break` — tidak ada yang dikirim.
         _ => Reply::None,
     };
 
-    // Audio menu dikirim SETELAH varian.
     match audio_menu(&ctx) {
         Some(audio) if audio_aktif(&ctx) => match isi {
             Reply::None => audio,
@@ -829,7 +767,6 @@ mod tests {
     }
 
     /// Konteks dengan aset sungguhan ada di `BerkasPalsu` supaya varian
-    /// kartu bisa dibangun. Audio menu aktif (default versi awal).
     fn ctx_dengan_aset(variant: i64) -> Ctx {
         let berkas = BerkasPalsu::baru();
         berkas
@@ -882,7 +819,7 @@ mod tests {
     // - meta ---------------------------------------------------------------
 
     #[test]
-    fn meta_sama_dengan_js() {
+    fn meta_sesuai_definisi() {
         let p = oktz_plugin_api::find("allmenu").unwrap();
         assert_eq!(p.meta.name, "allmenu");
         assert_eq!(
@@ -913,10 +850,9 @@ mod tests {
 
     // - teks ---------------------------------------------------------------
 
-    /// `createBracketBox` versi awal — emoji tidak masuk
     /// badan fungsi, judulnya cuma `${title} MENU `.
     #[test]
-    fn bracket_box_punya_bentuk_yang_sama_dengan_js() {
+    fn bracket_box_punya_bentuk_yang_sesuai_perilaku() {
         let baris = vec![".menu".to_string(), ".tools".to_string()];
         assert_eq!(
             kotak("🏠", "MAIN", &baris),
@@ -933,7 +869,7 @@ mod tests {
     }
 
     #[test]
-    fn simbol_mengikuti_urutan_dan_kondisi_js() {
+    fn simbol_mengikuti_urutan_dan_kondisi() {
         let meta = PluginMeta {
             is_owner: true,
             is_premium: true,
@@ -955,7 +891,7 @@ mod tests {
     }
 
     #[test]
-    fn emoji_kategori_memakai_peta_dari_js() {
+    fn emoji_kategori_memakai_peta() {
         assert_eq!(emoji_kategori("main"), "🏠");
         assert_eq!(emoji_kategori("pushkontak"), "📱");
         assert_eq!(emoji_kategori("store"), "🏪");
@@ -1006,16 +942,13 @@ mod tests {
 
     #[test]
     fn variant_default_dua_bila_setting_tidak_ada() {
-        // Setting yang ada dipakai apa adanya.
         assert_eq!(variant_aktif(&ctx(1)), 1);
-        // Setting 0 falsy di versi awal (`||`), jadi bukan varian 0.
         let mut c = ctx(1);
         c.settings = serde_json::json!({ "allmenuVariant": 0 });
         assert_eq!(variant_aktif(&c), DEFAULT_VARIANT);
         let mut c = ctx(1);
         c.settings = serde_json::json!({ "allmenuVariant": 5 });
         assert_eq!(variant_aktif(&c), 5);
-        // Tanpa setting sama sekali → `config.ui?.allmenuVariant || 2`.
         let mut c = ctx(1);
         c.settings = serde_json::json!({});
         assert_eq!(variant_aktif(&c), DEFAULT_VARIANT);
@@ -1167,7 +1100,6 @@ mod tests {
 
     #[test]
     fn audio_menu_menempel_setelah_kartu() {
-        // Tanpa `audioMenu: false` → audio ikut (default versi awal `!== false`).
         let r = allmenu(ctx_dengan_aset(2));
         let Reply::Sequence(list) = r.without_mutations() else {
             panic!("harus sequence, dapat {:?}", r.without_mutations());
@@ -1202,7 +1134,6 @@ mod tests {
     #[test]
     fn audio_menu_aktif_secara_bawaan() {
         assert!(audio_aktif(&Ctx::default()));
-        // `!== false` — bentuk lain tetap aktif.
         for nilai in [
             serde_json::json!(true),
             serde_json::json!(0),
@@ -1239,7 +1170,7 @@ mod tests {
     // - konteks ------------------------------------------------------------
 
     #[test]
-    fn konteks_info_mirip_get_context_info_js() {
+    fn konteks_info_sesuai_get_context_info() {
         let c = ctx(1);
         let context = konteks_info(&c);
         assert!(context.is_forwarded);

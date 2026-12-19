@@ -2,15 +2,14 @@
 //!
 //! `Keterbatasan:` registry plugin Rust bersifat STATIS — mendaftarkan plugin lewat
 //! `linkme::distributed_slice` saat compile, dan tidak ada `import()` dinamis seperti di
-//! versi awal. Karena itu plugin yang sudah terdaftar tidak bisa dilepas saat runtime.
+//! plugin ini. Karena itu plugin yang sudah terdaftar tidak bisa dilepas saat runtime.
 //! Balasan_success replaced dengan penjelasan bahwa penghapusan butuh build/restart atau
-//! versi versi awal. Pencarian plugin memakai registry (`oktz_plugin_api::find`) — padanan
-//! paling dekat dari `findPluginFile` versi awal yang mencocokkan nama/alias plugin.
+//! versi plugin ini. Pencarian plugin memakai registry (`oktz_plugin_api::find`) — setara dengan
+//! paling dekat dari `findPluginFile` plugin ini yang mencocokkan nama/alias plugin.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
 /// Teks bantuan — prefiks `.` di sini ditulis keras
-/// versi awal, bukan `m.prefix`.
 fn bantuan(push_name: &str) -> String {
     crate::common::i18n_tr_fill(
         "plugins.delplugin.k2d37a42820",
@@ -18,7 +17,6 @@ fn bantuan(push_name: &str) -> String {
     )
 }
 
-/// `m.pushName` — kalau kosong, versi awal tetap menulis string kosong; di sini
 /// dipakai apa adanya supaya teksnya sama.
 fn push_name(ctx: &Ctx) -> String {
     ctx.push_name.clone()
@@ -41,7 +39,6 @@ fn push_name(ctx: &Ctx) -> String {
     is_bot_admin = false
 )]
 pub fn delplugin(ctx: Ctx) -> Reply {
-    // `m.fullArgs?.trim() || m.args?.[0]`.
     let name = {
         let full = ctx.text.trim();
         if full.is_empty() {
@@ -115,7 +112,7 @@ mod tests {
     }
 
     #[test]
-    fn terdaftar_dengan_meta_js() {
+    fn terdaftar_dengan_meta_yang_diharapkan() {
         let p = find("delplugin").unwrap();
         assert_eq!(p.meta.name, "delplugin");
         assert_eq!(p.meta.alias, ["delpl", "hapusplugin", "removeplugin"]);

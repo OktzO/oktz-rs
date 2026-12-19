@@ -1,25 +1,18 @@
-//! Mencari daftar lagu di Spotify.
+//! Mencari daftar lagu di Spotify lewat backend agregator Nexray
+//! (`GET https://api.nexray.eu.cc/search/spotify?q=…`, tanpa prefix `/api`).
 //!
-//! `Keterbatasan:` versi awal memakai `resolver.resolve("spotify", { q })`, yang hanya
-//! dilayani backend agregator `nexray`: `GET https://api.nexray.eu.cc/search/spotify?q=…`.
-//! Path-nya TANPA prefix `/api` — menambahkannya membuat host menjawab 404 (sama seperti
-//! `search/applemusic.rs`).
-//!
-//! `Keterbatasan:` tombol "Unduh Lagu Pertama" hanya dikirim kalaucover pertama bisa
-//! diambil (dikecilkan ke 300×170 lewat `sharp`) DAN tautannya cocok
-//! `open.spotify.com/track/`. Kalau salah satu tidak terpenuhi, plugin mengirim teks polos
-//! — persis.
+//! Tombol "Unduh Lagu Pertama" hanya dikirim bila cover pertama dapat diambil
+//! (dikecilkan ke 300×170) dan tautannya cocok `open.spotify.com/track/`; bila tidak,
+//! plugin mengirim teks polos.
 
 use oktz_plugin_api::registry::{CardContext, CardHeader, CardLocation, InteractiveButton};
 use oktz_plugin_api::{Ctx, HttpError, HttpGet, Reply, plugin};
 use serde_json::Value;
 
-/// `aggregator.hit("nexray", "/search/spotify", { params: { q } })`
-/// . Path tanpa prefix `/api`.
+/// Endpoint pencarian Spotify di Nexray (tanpa prefix `/api`).
 pub(crate) const ENDPOINT: &str = "https://api.nexray.eu.cc/search/spotify";
 
-/// Satu lagu hasil pencarian — bentuk `trackCari`
-///
+/// Satu lagu hasil pencarian.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Track {
     pub title: String,
@@ -29,23 +22,20 @@ pub(crate) struct Track {
     pub duration: String,
 }
 
-/// Pencarian lagu di Spotify.
-///
-/// `isiAmplop` + `normalize`.
+/// Cari lagu di Spotify dan normalisasi respons aggregator.
 pub(crate) fn cari_lagu(http: &dyn HttpGet, q: &str) -> Result<Vec<Track>, HttpError> {
     let url = format!("{ENDPOINT}?q={}", encode_q(q));
     let res = http.get(&url)?;
     let raw = res.json().unwrap_or(Value::Null);
 
-    // `isiAmplop`.
     let isi = if raw.is_array() || !(raw.get("status").is_some() || raw.get("result").is_some()) {
         raw
     } else {
-        if !crate::common::js_truthy_value(raw.get("status").unwrap_or(&Value::Null)) {
+        if !crate::search::nilai_terisi_ref(raw.get("status").unwrap_or(&Value::Null)) {
             let alasan = raw
                 .get("msg")
                 .or_else(|| raw.get("error"))
-                .map(teks_js)
+                .map(teks_nilai)
                 .unwrap_or_else(|| "tanpa alasan".to_string());
             return Err(HttpError {
                 message: crate::common::i18n_tr_fill(
@@ -65,7 +55,7 @@ pub(crate) fn cari_lagu(http: &dyn HttpGet, q: &str) -> Result<Vec<Track>, HttpE
         }
     };
 
-    // `normalize`: `Array.isArray(isi) ? isi: isi.tracks`.
+    // Respons array langsung dipakai; objek dibaca dari `tracks`.
     let daftar = if isi.is_array() {
         isi.as_array().cloned().unwrap_or_default()
     } else {
@@ -84,13 +74,13 @@ fn track_cari(entri: &Value) -> Option<Track> {
     }
     let judul = entri
         .get("title")
-        .map(teks_js)
+        .map(teks_nilai)
         .unwrap_or_default()
         .trim()
         .to_string();
     let url = entri
         .get("url")
-        .map(teks_js)
+        .map(teks_nilai)
         .unwrap_or_default()
         .trim()
         .to_string();
@@ -99,13 +89,13 @@ fn track_cari(entri: &Value) -> Option<Track> {
     }
     let artist = entri
         .get("artist")
-        .map(teks_js)
+        .map(teks_nilai)
         .unwrap_or_default()
         .trim()
         .to_string();
     let cover = entri
         .get("thumbnail")
-        .map(teks_js)
+        .map(teks_nilai)
         .unwrap_or_default()
         .trim()
         .to_string();
@@ -123,20 +113,19 @@ fn track_cari(entri: &Value) -> Option<Track> {
     })
 }
 
-/// `String(value)` versi awal untuk nilai JSON.
-fn teks_js(v: &Value) -> String {
+/// Nilai JSON untuk teks track.
+fn teks_nilai(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
         Value::Null => "null".to_string(),
         Value::Bool(b) => b.to_string(),
         Value::Number(n) => n.to_string(),
-        Value::Array(a) => a.iter().map(teks_js).collect::<Vec<_>>().join(","),
+        Value::Array(a) => a.iter().map(teks_nilai).collect::<Vec<_>>().join(","),
         Value::Object(_) => "[object Object]".to_string(),
     }
 }
 
-/// `URLSearchParams.set` meng-encode query sebagai
-/// `application/x-www-form-urlencoded` — spasi jadi `+`.
+/// Encode query `application/x-www-form-urlencoded` (spasi menjadi `+`).
 fn encode_q(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     for b in raw.as_bytes() {
@@ -380,7 +369,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("spotify").unwrap();
         assert_eq!(p.meta.name, "spotify");
         assert_eq!(p.meta.alias, ["spotifysearch", "spsearch"]);
@@ -398,7 +387,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js() {
+    fn output_sesuai_kontrak() {
         // Kata kunci kosong.
         assert_eq!(
             text_of(&run(Stub::offline(), "")),
@@ -424,7 +413,7 @@ mod tests {
     }
 
     #[test]
-    fn daftar_lagu_tertampilkan_seperti_js() {
+    fn daftar_lagu_tertampilkan() {
         let http = Stub::body(respons(serde_json::json!({
             "title": "Grateful",
             "artist": "Neffex",

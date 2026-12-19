@@ -76,7 +76,6 @@ mod tests {
     fn folder_temp_kosong_mengembalikan_pesan() {
         let b = BerkasPalsu::baru();
         // BerkasPalsu tidak punya folder nyata; entri "temp" dipakai sebagai
-        // penanda keberadaannya (`ada("temp")`).
         b.tulis_teks("temp", "").unwrap();
         let r = sampah(ctx_sampah(std::sync::Arc::new(b)));
         assert_eq!(r.text_body().unwrap(), "📁 Folder temp sudah kosong!");

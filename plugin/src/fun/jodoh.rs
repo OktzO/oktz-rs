@@ -1,6 +1,4 @@
 //! Jodohkan dua member grup acak.
-//!
-//! `Keterbatasan:` dua hal tidak bisa dicerminkan persis:
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
@@ -19,13 +17,10 @@ const LOVE_QUOTES: [&str; 8] = [
 
 pub(crate) const ERR_META: &str = "❌ *ɢᴀɢᴀʟ*";
 pub(crate) const ERR_MIN_TWO: &str = "> Minimal ada 2 member untuk dijodohkan!";
-/// `m.groupMetadata` melempar, jadi metadata grup tidak
-/// bisa diambil sama sekali.
 pub(crate) const ERR_NO_GROUP: &str = "> Tidak bisa mengambil data grup!";
 pub(crate) const ERR_REGISTRATION: &str =
     "> Mode wajib daftar aktif. Minimal harus ada 2 member yang sudah terdaftar di grup ini!";
 
-/// `compatibilityEmoji` — 5 ambang dari `>= 90` turun ke `>= 30`.
 pub(crate) fn compatibility_emoji(percent: u32) -> &'static str {
     match percent {
         90.. => "💕💕💕💕💕",
@@ -36,7 +31,6 @@ pub(crate) fn compatibility_emoji(percent: u32) -> &'static str {
     }
 }
 
-/// `compatibilityText`.
 pub(crate) fn compatibility_text(percent: u32) -> &'static str {
     match percent {
         90.. => "JODOH SEJATI! 💍",
@@ -53,9 +47,7 @@ pub(crate) fn progress_bar(percent: u32) -> String {
     "█".repeat(filled) + &"░".repeat(10 - filled)
 }
 
-/// Truthiness JavaScript untuk `user.isRegistered`. Objek dan array kosong
-/// tetap truthy di versi awal, jadi keduanya tidak boleh ikut jadi `false`.
-fn truthy(v: Option<&serde_json::Value>) -> bool {
+fn is_registered_flag(v: Option<&serde_json::Value>) -> bool {
     match v {
         None | Some(serde_json::Value::Null) => false,
         Some(serde_json::Value::Bool(b)) => *b,
@@ -69,7 +61,7 @@ fn gender(data: &serde_json::Value) -> Option<&str> {
     data.get("regGender").and_then(serde_json::Value::as_str)
 }
 
-/// `allUsers[clean].regName` — hanya dipakai kalau truthy.
+/// Nama terdaftar; hanya dipakai bila string tidak kosong.
 fn reg_name(data: &serde_json::Value) -> Option<&str> {
     match data.get("regName") {
         Some(serde_json::Value::String(s)) if !s.is_empty() => Some(s),
@@ -78,10 +70,9 @@ fn reg_name(data: &serde_json::Value) -> Option<&str> {
 }
 
 fn is_registered(data: &serde_json::Value) -> bool {
-    truthy(data.get("isRegistered"))
+    is_registered_flag(data.get("isRegistered"))
 }
 
-/// Fisher-Yates untuk `sort(() => Math.random() - 0.5)`.
 fn shuffle(items: &[String]) -> Vec<String> {
     use rand::Rng as _;
     let mut out = items.to_vec();
@@ -92,13 +83,11 @@ fn shuffle(items: &[String]) -> Vec<String> {
     out
 }
 
-/// `Math.floor(Math.random() * 100) + 1` → `1..=100`.
 pub(crate) fn roll_compatibility() -> u32 {
     use rand::Rng as _;
     rand::rng().random_range(1..=100)
 }
 
-/// Label gender, dengan fallback acak persis seperti versi awal.
 fn label_for(data: &serde_json::Value, fallback: Option<&str>) -> &'static str {
     match gender(data) {
         Some("Laki-laki") => "👨",
@@ -181,9 +170,6 @@ pub(crate) fn render(
     is_private = false
 )]
 pub fn jodoh(ctx: Ctx) -> Reply {
-    // `m.groupMetadata` melempar → "Tidak bisa mengambil
-    // data grup!". Di Rust roster kosong berarti metadata grup tidak terbaca
-    // (bukan "grup dengan 0 member"), jadi cabang ini yang dipakai.
     if ctx.roster.is_empty() {
         return Reply::text(format!("{ERR_META}\n\n{ERR_NO_GROUP}"));
     }
@@ -318,7 +304,6 @@ mod tests {
         (oktz_plugin_api::find("jodoh").unwrap().handler)(ctx)
     }
 
-    /// `Reply::Text` polos untuk cabang guard (versi awal reply tanpa `m.react`),
     /// `Reply::Reaction` untuk cabang yang memutar botol.
     fn split(r: &Reply) -> (String, Vec<String>) {
         let inner = match r.without_mutations() {
@@ -332,7 +317,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("jodoh").unwrap();
         assert_eq!(p.meta.name, "jodoh");
         assert_eq!(p.meta.alias, ["match", "shipcouple", "ship"]);
@@ -363,7 +348,6 @@ mod tests {
 
     #[test]
     fn an_unreadable_group_roster_takes_the_group_error_branch() {
-        // `m.groupMetadata` melempar.
         let ctx = ctx_of(plain(0), serde_json::json!({}));
         let (text, mentions) = split(&run(ctx));
         assert_eq!(text, format!("{ERR_META}\n\n{ERR_NO_GROUP}"));

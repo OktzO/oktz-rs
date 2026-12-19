@@ -1,9 +1,6 @@
 //! Buat/gabung/keluar guild, donasi kas.
 //!
-//! `Keterbatasan:` tabel guild ada di `db.db.data.guilds` — key TOP-LEVEL store, bukan
-//! `settings` dan bukan milik user. `Mutation` hanya punya SetUser / SetGroup / SetSetting,
-//! jadi di sini guild disimpan sebagai setting `guilds` (`ctx.setting("guilds")` untuk
-//! baca). Perilaku plugin tetap sama karena hanya satu writer.
+//! Tabel guild disimpan sebagai setting `guilds`.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::{Map, Value};
@@ -25,8 +22,8 @@ fn guilds(ctx: &Ctx) -> Map<String, Value> {
 
 fn guild_id(rpg: &Map<String, Value>) -> Option<String> {
     rpg.get("guildId")
-        .filter(|v| crate::common::js_truthy(Some(v)))
         .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
         .map(str::to_string)
 }
 
@@ -52,13 +49,9 @@ fn level_of(guild: &Value) -> i64 {
 }
 
 fn or(v: Option<i64>, d: i64) -> i64 {
-    match v {
-        Some(x) if x != 0 => x,
-        _ => d,
-    }
+    v.unwrap_or(d)
 }
 
-/// `Object.values(guilds).find(g => g.name.toLowerCase() === name.toLowerCase())`.
 fn find_named(guilds: &Map<String, Value>, name: &str) -> Option<(String, Value)> {
     guilds
         .iter()
@@ -70,7 +63,6 @@ fn find_named(guilds: &Map<String, Value>, name: &str) -> Option<(String, Value)
         .map(|(k, v)| (k.clone(), v.clone()))
 }
 
-/// `args.slice(1).join(" ")` — nama guild boleh berisi spasi.
 fn guild_name(ctx: &Ctx) -> String {
     ctx.args
         .iter()
@@ -170,7 +162,6 @@ pub fn guild(ctx: Ctx) -> Reply {
                     "Rakus lu! Kan udah punya guild. Leave dulu sana kalau mau bikin baru!",
                 );
             }
-            // `guildName.length` di versi awal = jumlah UTF-16 unit, bukan byte.
             let len = name.chars().count() as i64;
             if name.is_empty() || len < 3 {
                 return Reply::text(ctx.tr("plugins.guild.k5aa39706f2").to_string());
@@ -252,7 +243,6 @@ pub fn guild(ctx: Ctx) -> Reply {
                 obj.insert("members".into(), serde_json::json!(members));
             }
             all.insert(id.clone(), target);
-            // versi awal: `user.rpg.guildId = targetGuild.id`, bukan nama yang diketik.
             rpg.insert("guildId".into(), serde_json::json!(id));
 
             let target_name = all
@@ -408,7 +398,7 @@ pub fn guild(ctx: Ctx) -> Reply {
             let amount = ctx
                 .args
                 .get(1)
-                .and_then(|a| crate::common::parse_int(a))
+                .and_then(|a| a.trim().parse::<i64>().ok())
                 .unwrap_or(0);
             if amount < 100 {
                 return Reply::text("Pelit amat! Minimal donasi kas *Rp 100* lah!");
@@ -497,7 +487,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("guild").unwrap();
         assert_eq!(p.meta.name, "guild");
         assert_eq!(p.meta.alias, ["clan", "team", "kelompok"]);
@@ -654,7 +644,6 @@ mod tests {
             guild["members"],
             serde_json::json!(["628222@s.whatsapp.net", "628111@s.whatsapp.net"])
         );
-        // `user.rpg.guildId = targetGuild.id` — bukan nama yang diketik.
         assert_eq!(
             user_of(&r, "628111@s.whatsapp.net")["rpg"]["guildId"],
             serde_json::json!("guild_1")

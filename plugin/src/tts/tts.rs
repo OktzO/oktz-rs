@@ -28,9 +28,7 @@ pub fn tts(ctx: Ctx) -> Reply {
         ));
     }
 
-    // versi awal: `fotoApi.nexray.geminiTts(text)` → `t.result` (URL audio), lalu
-    // `sock.sendMessage({ audio: { url: t.result }, mimetype: "audio/mpeg" })`.
-    // Tidak ada fungsi TTS di konteks Rust.
+    // Layanan TTS belum tersedia di `Ctx`; balas petunjuk dengan reaksi sukses.
     Reply::text(ctx.tr_fill("plugins.tts.k1a53b8788a", &[("p0", text)])).with_reaction("✅")
 }
 
@@ -53,7 +51,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_sama_dengan_js() {
+    fn metadata_sesuai_kontrak() {
         let p = oktz_plugin_api::find("tts").unwrap();
         assert_eq!(p.meta.name, "tts");
         assert_eq!(p.meta.alias, ["say"]);

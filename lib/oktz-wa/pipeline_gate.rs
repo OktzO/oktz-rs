@@ -2,32 +2,27 @@
 //! `oktz_router::gates` / `oktz_router::group`.
 //!
 //! Dipisah dari [`crate::pipeline`] supaya `pipeline.rs` tetap soal routing dan
-//! pengiriman, sementara file ini squarely soal "data mana yang hidup di mana".
+//! pengiriman, sementara file ini soal "data mana yang hidup di mana".
 //!
 //! ## Kenapa state-nya in-memory, bukan ke disk
 //!
-//! Di JS, `db.setCooldown` menulis ke `user.cooldowns` lalu `setUser` → file
-//! JSON (`database.js:701-709`), dan `updateEnergi` melakukan hal sama pada
-//! `user.energi` (`database.js:627-644`). Jadi **JS memang persist ke disk**.
-//!
-//! Menirunya di sini akan salah. `StoreContext` memegang `Arc<JsonStore>` yang
-//! dibaca lewat `&self`, dan `JsonStore::write(&self)` menulis SELURUH
-//! dokumen. Dipanggil per command, itu berarti tiap pesan men-write seluruh
-//! `database.json` — hammering disk di hot path, dan lebih buruk lagi,
-//! menimpa perubahan yang ditulis jalur lain (pairing/registrasi) karena
-//! salinan di memori bisa basi.
+//! `StoreContext` memegang `Arc<JsonStore>` yang dibaca lewat `&self`, dan
+//! `JsonStore::write(&self)` menulis seluruh dokumen. Dipanggil per command,
+//! itu berarti tiap pesan men-write seluruh `database.json` — hammering disk
+//! di hot path, dan lebih buruk lagi, menimpa perubahan yang ditulis jalur
+//! lain (pairing/registrasi) karena salinan di memori bisa basi.
 //!
 //! Yang benar untuk satu proses: **state gate hidup di dalam `Pipeline`**,
 //! di bawah `Mutex`, seperti `RateLimiter` yang sudah ada di sana.
-//! Konsekuensinya jujur dan dibatasi: restart bot menghapus cooldown yang
-//! belum kedaluwarsa dan mengembalikan saldo energi ke default tier. Tidak ada
-//! user yang kehilangan kredit, dan charge tetap terjadi sebelum dispatch —
-//! jadi tidak ada command gratis akibat restart.
+//! Konsekuensinya: restart bot menghapus cooldown yang belum kedaluwarsa dan
+//! mengembalikan saldo energi ke default tier. Tidak ada user yang kehilangan
+//! kredit, dan charge tetap terjadi sebelum dispatch — jadi tidak ada command
+//! gratis akibat restart.
 //!
 //! Trade-off itu dibalik begitu ada jalur tulis store yang bisa dipakai dari
 //! sini: ganti dua store di bawah dengan implementasi `CooldownStore` /
 //! `EnergiBalance` yang menulis `user.cooldowns` / `user.energi`. Titik
-//! sambungnya sudah sempit karena keduanya cuma bicara lewat trait.
+//! sambungnya sempit karena keduanya cuma bicara lewat trait.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard};
@@ -60,10 +55,9 @@ pub struct GateState {
 struct GateData {
     cooldowns: InMemoryCooldowns,
     energi: InMemoryEnergi,
-    /// `lastMessageTime` (`slowmode.js:135`) — `chat_sender` → ms terakhir.
-    /// Toda del chain, bukan store: JS juga menyimpannya di memori.
+    /// Waktu pesan terakhir per `chat_sender` (ms).
     last_message_ms: HashMap<String, i64>,
-    /// `spamTracker` (`plugins/group/antispam.js:93`) — `chat_sender` → state.
+    /// State antispam per `chat_sender`.
     spam: HashMap<String, SpamEntry>,
     /// Command yang sedang dieksekusi. Mencegah dua chat menjalankan
     /// `(sender, plugin)` yang sama sebelum cooldown ditulis.
@@ -99,15 +93,14 @@ impl GateState {
         Self::default()
     }
 
-    /// `PoisonError::into_inner`: state gate yang sudah stalk_selector tidak
-    /// Tricky untuk dipulihkan, dan membiarkan panic berbulan-bulan lebih
-    /// buruk daripada saturala yang korup.
+    /// Lock state gate; pulihkan guard dari panic poison supaya bot tetap
+    /// hidup.
     fn lock(&self) -> MutexGuard<'_, GateData> {
         self.data.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// `db.checkCooldown` (`handler.js:1839-1849`). `Some(sisa_detik)` = masih
-    /// aktif → caller harus bereaksi dan membatalkan dispatch.
+    /// Sisa cooldown dalam detik. `Some(sisa_detik)` = masih aktif → caller
+    /// harus bereaksi dan membatalkan dispatch.
     pub fn cooldown_remaining(
         &self,
         caller: &Caller,
@@ -120,8 +113,8 @@ impl GateState {
         check_cooldown(&data.cooldowns, caller, cmd_key, cooldown_secs, now_ms)
     }
 
-    /// `db.setCooldown` (`handler.js:1922-1924`) — dipanggil SETELAH handler
-    /// selesai, jadi command yang gagal di tengah tidak membekukan cooldown.
+    /// Mulai cooldown — dipanggil setelah handler selesai, jadi command yang
+    /// gagal di tengah tidak membekukan cooldown.
     pub fn start_cooldown(&self, caller: &Caller, cmd_key: &str, cooldown_secs: u32, now_ms: i64) {
         let mut data = self.lock();
         data.cooldowns.prune_expired(now_ms);
@@ -169,12 +162,11 @@ impl GateState {
         }
     }
 
-    /// Gate energi (`handler.js:1851-1890`) termasuk potongannya.
+    /// Gate energi termasuk potongannya.
     ///
-    /// Saldo yang belum pernah tercatat ikut ditulis di sini dengan tier
-    /// caller, persis `user?.energi ?? (isOwner ? ownerEnergi : ...)`
-    /// (`handler.js:1871-1877`) — kalau tidak, charge kedua akan membaca
-    /// `None` lagi dan membebankan biaya dua kali ke saldo default.
+    /// Saldo yang belum pernah tercatat diisi tier caller — kalau tidak, charge
+    /// kedua akan membaca `None` lagi dan membebankan biaya dua kali ke saldo
+    /// default.
     pub fn charge_energi(
         &self,
         caller: &Caller,
@@ -198,14 +190,14 @@ impl GateState {
         self.lock().energi.set_energy(user, value);
     }
 
-    /// `lastMessageTime.get(key) || 0` — `0` berarti "tidak pernah", yang
-    /// membuat gate slowmode selalu lolos untuk pesan pertama.
+    /// `0` berarti "tidak pernah", yang membuat gate slowmode selalu lolos
+    /// untuk pesan pertama.
     pub fn last_message_ms(&self, key: &str) -> i64 {
         self.lock().last_message_ms.get(key).copied().unwrap_or(0)
     }
 
-    /// `lastMessageTime.set(key, now)` — dipanggil HANYA saat rantai grup
-    /// lolos, supaya pesan yang dibuang tidak memperlambat pesan berikutnya.
+    /// Dipanggil hanya saat rantai grup lolos, supaya pesan yang dibuang tidak
+    /// memperlambat pesan berikutnya.
     pub fn record_message(&self, key: &str, now_ms: i64) {
         const SLOWMODE_RETAIN_MS: i64 = 3_600_000;
         const SLOWMODE_MAX_KEYS: usize = 4_096;
@@ -356,17 +348,14 @@ fn custom_rules_from(entry: &Value) -> Vec<oktz_router::group::CustomRule> {
 }
 
 /// `groups[chat]` → [`oktz_router::group::GroupSettings`] untuk rantai
-/// group-protection.
+/// proteksi grup.
 ///
-/// Peta persis ke bentuk yang dibaca `group-protection.js`:
 /// - field `"on"` → `Some("on")`, `null`/hilang → `None`. Gate membandingkan
-///   dengan `!== "on"` (`group-protection.js:1315`), jadi `None` = mati dan
-///   `Some("true")` juga mati — boolean `true` tidak menyalakan apa pun.
+///   dengan `"on"`, jadi `None` = mati dan `Some("true")` juga mati — boolean
+///   `true` tidak menyalakan apa pun.
 /// - `*Mode` string mentah; `None` = default `"remove"` di sisi gate.
 ///
-/// `Value::Null` (grup tidak ada di store) menghasilkan semua `None`, sama
-/// seperti `db.getGroup()` yang `undefined` lalu `group.antilink !== "on"`
-/// benar di JS.
+/// `Value::Null` (grup tidak ada di store) menghasilkan semua `None`.
 pub fn group_settings_from(entry: &Value) -> oktz_router::group::GroupSettings {
     use oktz_router::group::{GroupSettings, Slowmode};
     let g = |k: &str| entry.get(k).and_then(Value::as_str).map(str::to_string);
@@ -554,7 +543,7 @@ mod tests {
 
     #[test]
     fn on_literal_is_required_not_truthiness() {
-        // `true` boolean tidak menyalakan antilink: JS membandingkan dengan "on".
+        // Boolean `true` tidak menyalakan antilink; nilainya harus string "on".
         let s = group_settings_from(&json!({"antilink": true, "antilinkMode": "kick"}));
         assert!(s.antilink.is_none(), "boolean true bukan \"on\"");
         assert_eq!(s.antilink_mode.as_deref(), Some("kick"));

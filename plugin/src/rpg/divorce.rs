@@ -1,9 +1,4 @@
 //! Cerai dari pasangan, biaya 25.000.
-//!
-//! `Keterbatasan:` `db.getUser(spouseJid)` hanya terbaca lewat roster grup, dan plugin ini
-//! `isGroup: false` — jadi di private chat pasangan tidak pernah ditemukan dan hanya sisi
-//! pemanggil yang dibersihkan. `spouse` dan `marriedAt` ditulis `null`, bukan `delete`,
-//! jadi tetap terbaca sebagai "tidak punya pasangan" (`!user.rpg.spouse`).
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::Value;
@@ -28,11 +23,10 @@ const DIVORCE_COST: i64 = 25_000;
 pub fn divorce(ctx: Ctx) -> Reply {
     let mut rpg = rpg_map(&ctx);
 
-    // `!user.rpg.spouse` — string apa pun (termasuk "") dianggap pasangan.
     let spouse = rpg
         .get("spouse")
-        .filter(|s| crate::common::js_truthy(Some(s)))
         .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
         .map(str::to_string);
     let Some(spouse) = spouse else {
         return Reply::text(
@@ -58,7 +52,7 @@ pub fn divorce(ctx: Ctx) -> Reply {
     // Sisi pasangan hanya boleh ditulis kalau barisnya memang terbaca.
     let partner_mutation = other_user(&ctx, &spouse)
         .and_then(|u| u.get("rpg"))
-        .filter(|r| crate::common::js_truthy(Some(r)))
+        .filter(|r| r.is_object())
         .map(|_| {
             let mut partner_rpg = rpg.clone();
             partner_rpg.clear();
@@ -131,7 +125,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("divorce").unwrap();
         assert_eq!(p.meta.name, "divorce");
         assert_eq!(p.meta.alias, ["cerai", "pisah"]);
@@ -190,7 +184,6 @@ mod tests {
 
     #[test]
     fn an_unknown_partner_leaves_only_the_callers_side_cleared() {
-        // Private chat: roster kosong, `db.getUser(spouseJid)` tak terbaca.
         let r = run(married(50_000), None);
         assert_eq!(r.mutations().len(), 1);
         assert_eq!(
@@ -266,8 +259,6 @@ mod tests {
     #[test]
     fn both_sides_are_mentioned_in_the_reply() {
         let r = run(married(50_000), None);
-        // versi awal: `m.react("💔")` lalu `m.reply(txt, { mentions })` — reaksi
-        // membungkus balasan, jadi mentions ada di `Text` di dalam `Reaction`.
         let Reply::Reaction { emoji, reply } = r.without_mutations() else {
             panic!("harus Reaction, dapat {:?}", r.without_mutations());
         };

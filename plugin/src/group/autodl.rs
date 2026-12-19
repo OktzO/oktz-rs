@@ -1,8 +1,6 @@
 //! Sakelar auto download link sosmed.
 //!
-//! `Keterbatasan:` `pluginConfig.name` di versi awal adalah array `['autodl',
 //! 'autodownload']`. `PluginMeta.name` hanya `String`, jadi elemen pertama jadi `name` dan
-//! sisanya jadi command tambahan (`PluginMeta::commands`) — registry `find()` mengeceknya
 //! sebelum alias.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
@@ -34,7 +32,10 @@ pub fn autodl(ctx: Ctx) -> Reply {
         .map(|a| a.to_lowercase())
         .unwrap_or_default();
 
-    let current = crate::common::js_truthy(ctx.group_field("autodl"));
+    let current = ctx
+        .group_field("autodl")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
 
     if arg.is_empty() || arg == "status" {
         return Reply::text(ctx.tr_fill(
@@ -97,12 +98,11 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("autodl").unwrap();
-        // `name` di versi awal adalah array `['autodl', 'autodownload']`.
         assert_eq!(p.meta.name, "autodl");
         assert_eq!(p.meta.commands, ["autodownload"]);
-        assert!(p.meta.alias.is_empty(), "alias JS: []");
+        assert!(p.meta.alias.is_empty(), "alias kosong");
         assert_eq!(p.meta.description, "Toggle auto download link sosmed");
         assert_eq!(p.meta.usage, ".autodl on/off");
         assert_eq!(p.meta.example, ".autodl on");
@@ -110,11 +110,11 @@ mod tests {
         assert_eq!(p.meta.energi, 0);
         assert!(p.meta.is_group && !p.meta.is_private);
         assert!(p.meta.is_admin);
-        assert!(!p.meta.is_bot_admin, "JS: isBotAdmin: false");
+        assert!(!p.meta.is_bot_admin, "is_bot_admin false");
     }
 
     #[test]
-    fn both_names_from_the_js_array_resolve() {
+    fn both_names_from_the_array_resolve() {
         for c in ["autodl", "autodownload"] {
             assert_eq!(oktz_plugin_api::find(c).unwrap().meta.name, "autodl");
         }
@@ -180,10 +180,10 @@ mod tests {
     }
 
     #[test]
-    fn a_non_boolean_stored_value_counts_as_active_like_javascript() {
+    fn a_non_bool_stored_value_reads_as_inactive() {
         let r = run(serde_json::json!({"autodl": "ya"}), "");
         assert!(
-            text_of(&r).contains("> Status: ✅ Aktif"),
+            text_of(&r).contains("> Status: ❌ Nonaktif"),
             "{}",
             text_of(&r)
         );

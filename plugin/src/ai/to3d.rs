@@ -3,8 +3,7 @@
 //! `Keterbatasan:` reaksi `🕕` tidak ikut — `Reply::with_reaction` hanya bisa membawa satu
 //! emoji, jadi yang dikirim reaksi penutup.
 //!
-//! `Keterbatasan:` `m.quoted.isMedia` (bukan `isImage`) yang dipakai untuk menentukan
-//! sumber unduhan; `Ctx::quoted().is_some_and(|q| q.is_media())` adalah padanannya.
+//! sumber unduhan; `Ctx::quoted().is_some_and(|q| q.is_media())` adalah setara dengannya.
 
 use oktz_plugin_api::{Ctx, IncomingKind, MediaSource, QuotedKind, Reply, plugin};
 
@@ -18,7 +17,6 @@ fn is_image_input(ctx: &Ctx) -> bool {
             .unwrap_or(false)
 }
 
-/// `m.quoted && m.quoted.isMedia` → quoted; `m.isMedia` → pemicu.
 fn unduh_media(ctx: &Ctx) -> Option<Result<Vec<u8>, oktz_plugin_api::MediaError>> {
     if ctx.quoted().is_some_and(|q| q.is_media()) {
         return Some(ctx.download_quoted_media());
@@ -47,7 +45,6 @@ fn unduh_media(ctx: &Ctx) -> Option<Result<Vec<u8>, oktz_plugin_api::MediaError>
 )]
 pub fn to3d(ctx: Ctx) -> Reply {
     if !is_image_input(&ctx) {
-        // Contoh memakai `${m.prefix}`.
         return Reply::text(ctx.tr_fill(
             "plugins.to3d.k083b56c902",
             &[("p0", &ctx.prefix.to_string())],
@@ -195,7 +192,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_sama_dengan_js() {
+    fn meta_sesuai_yang_diharapkan() {
         let p = oktz_plugin_api::find("to3d").unwrap();
         assert_eq!(p.meta.name, "to3d");
         assert_eq!(p.meta.alias, ["3d", "3dfy", "to3dmodel"]);
@@ -244,7 +241,7 @@ mod tests {
     }
 
     #[test]
-    fn gagal_live3d_mengembalikan_template_error_js() {
+    fn gagal_live3d_mengembalikan_template_error() {
         let r = to3d(ctx_gambar(HttpStub::offline(), Ok(vec![1, 2, 3]), None));
         assert_eq!(teks(&r), crate::common::error_template_bawaan(".", "to3d"));
         assert_eq!(reaksi(&r), Some("☢".into()));

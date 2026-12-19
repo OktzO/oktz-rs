@@ -42,8 +42,10 @@ fn write(ctx: &Ctx, message: &str, on: bool) -> Reply {
 )]
 pub fn antibot(ctx: Ctx) -> Reply {
     let arg = ctx.args.first().map(|a| a.to_lowercase());
-    // `groupData.antibot || false` — `||`, jadi nilai falsy apa pun jadi false.
-    let current = crate::common::js_truthy(ctx.group_field("antibot"));
+    let current = ctx
+        .group_field("antibot")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
 
     match arg.as_deref() {
         None => Reply::text(status(current)),
@@ -90,11 +92,11 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("antibot").unwrap();
         assert_eq!(p.meta.name, "antibot");
         assert_eq!(p.meta.commands, ["botdetect"]);
-        assert!(p.meta.alias.is_empty(), "alias JS: []");
+        assert!(p.meta.alias.is_empty(), "alias kosong");
         assert_eq!(p.meta.category, "group");
         assert_eq!(
             p.meta.description,
@@ -110,7 +112,7 @@ mod tests {
     }
 
     #[test]
-    fn the_second_entry_of_the_js_name_array_is_the_alias() {
+    fn the_second_entry_of_the_name_array_is_the_alias() {
         assert_eq!(
             oktz_plugin_api::find("botdetect").unwrap().meta.name,
             "antibot"
@@ -138,8 +140,7 @@ mod tests {
     }
 
     #[test]
-    fn a_falsy_stored_value_reports_nonaktif() {
-        // `groupData.antibot || false` — `0`, `""`, dan `null` semuanya falsy.
+    fn an_invalid_stored_value_reports_nonaktif() {
         for stored in [
             serde_json::json!(null),
             serde_json::json!(false),

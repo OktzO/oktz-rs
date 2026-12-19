@@ -11,7 +11,7 @@ pub(crate) fn help() -> String {
     crate::common::i18n_tr("plugins.ganti-demote.jpg.kd6579fbe0b")
 }
 
-/// Cek apakah pemicu atau quoted adalah image, sama urutan dengan versi awal.
+/// Cek apakah pemicu atau quoted adalah image, sama urutan dengan plugin ini.
 fn is_image(ctx: &Ctx) -> bool {
     ctx.is_media_kind(IncomingKind::Image)
         || ctx

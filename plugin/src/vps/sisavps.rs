@@ -4,13 +4,11 @@ use oktz_plugin_api::{Ctx, Reply, plugin};
 use serde_json::Value;
 
 use crate::common::error_template;
-use crate::vps::{has_access, js_str, token};
+use crate::vps::{field_text, has_access, token};
 
 /// Render.
 fn teks_kuota(account: &Value, droplets_used: usize) -> String {
-    let limit = js_str(account.get("droplet_limit"));
-    // `dropletLimit - dropletsUsed` — aritmetika number versi awal, jadi `10 - 2`
-    // = `8` (bukan "10 - 2"). Kalau limit bukan angka, hasilnya `NaN`.
+    let limit = field_text(account.get("droplet_limit"));
     let remaining = match account.get("droplet_limit").and_then(Value::as_f64) {
         Some(l) => crate::vps::fmt_num(l - droplets_used as f64),
         None => "-".to_string(),
@@ -32,11 +30,11 @@ fn teks_kuota(account: &Value, droplets_used: usize) -> String {
     t.push_str("╰─────────────\n\n");
     t.push_str(&crate::common::i18n_tr_fill(
         "plugins.sisavps.k29d3997af3",
-        &[("p0", &format!("{}", js_str(account.get("email"))))],
+        &[("p0", &format!("{}", field_text(account.get("email"))))],
     ));
     t.push_str(&crate::common::i18n_tr_fill(
         "plugins.sisavps.k187296d5dc",
-        &[("p0", &format!("{}", js_str(account.get("status"))))],
+        &[("p0", &format!("{}", field_text(account.get("status"))))],
     ));
     t
 }
@@ -191,11 +189,11 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("sisavps").unwrap();
         assert_eq!(p.meta.name, "sisavps");
         assert_eq!(p.meta.commands, ["sisadroplet", "vpsquota"]);
-        assert!(p.meta.alias.is_empty(), "alias JS: []");
+        assert!(p.meta.alias.is_empty(), "alias kosong");
         assert_eq!(p.meta.category, "vps");
         assert_eq!(p.meta.description, "Cek sisa kuota VPS");
         assert_eq!(p.meta.usage, ".sisavps");
@@ -205,7 +203,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js() {
+    fn output_sesuai_perilaku() {
         let r = run_token(Stub::with(&[
             r#"{"account":{"droplet_limit":10,"email":"a@b.c","status":"active"}}"#,
         ]));

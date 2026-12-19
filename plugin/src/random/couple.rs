@@ -1,9 +1,4 @@
 //! Random gambar pp couple.
-//!
-//! `Keterbatasan:` versi awal mengirim `albumMessage` dengan `quoted: m`. `Reply::sequence`
-//! tidak membawa `quoted`, dan tiap elemen sequence adalah satu `Reply` tersendiri.
-//! Catatan: baris `pub mod couple;` perlu ditambah ke `random/mod.rs` secara manual (mod.rs
-//! sudah milik plugin lain, dilarang disentuh).
 
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 use serde_json::Value;
@@ -118,7 +113,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("ppcouple").unwrap();
         assert_eq!(p.meta.name, "ppcouple");
         assert_eq!(p.meta.alias, ["cp", "ppcp"]);

@@ -1,13 +1,10 @@
 //! Tambah stok produk digital atau fisik.
 //!
-//! `Keterbatasan:` cabang import dari file `.txt` (reply `documentMessage` `.txt`) TIDAK
-//! diimplementasikan: `m.quoted.download()` butuh `downloadContentMessage`, yang tidak ada
-//! di `QuotedMessage`. Input `.addstok <nomor>` dengan reply file karena itu jatuh ke kartu
-//! bantuan, sama seperti file yang bukan `.txt`.
+//! Import dari berkas `.txt` belum didukung; input tanpa format yang dikenal memakai kartu
+//! bantuan.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
-use crate::common::parse_int;
 use crate::store::liststok::is_fisik;
 
 const DENIED: &str = "🚫 *Akses Ditolak*\n\n\
@@ -56,8 +53,6 @@ fn physical_hint(prefix: &str, product_no: i64, name: &str, stock: &str) -> Stri
     )
 }
 
-/// `product.stock === -1 ? '♾️ Unlimited': stock + ' pcs'` — `stock` sudah
-/// berupa string siap tampil.
 fn physical_added(prefix: &str, product_no: i64, name: &str, added: i64, total: i64) -> String {
     crate::common::i18n_tr_fill(
         "plugins.addstok.kb2e23406ca",
@@ -83,8 +78,6 @@ fn digital_added(prefix: &str, product_no: i64, name: &str, total: usize) -> Str
     )
 }
 
-/// `product.stock = (stock === -1 ? 0: stock) + add` — `-1` = unlimited,
-/// jadi stok tak Terbaca dianggap 0 sebelum penambahan pertama.
 fn bumped_stock(p: &serde_json::Value, add: i64) -> i64 {
     let stock = p.get("stock").and_then(|v| v.as_i64()).unwrap_or(0);
     (if stock == -1 { 0 } else { stock }) + add
@@ -150,7 +143,6 @@ fn add_physical(ctx: &Ctx, idx: usize, add: i64) -> Reply {
     is_owner = true
 )]
 pub fn addstok(ctx: Ctx) -> Reply {
-    // `m.isGroup` diperiksa PALING DULU, sebelum store dibaca.
     if ctx.is_group {
         return Reply::text(crate::common::i18n_tr("plugins.addstok.kbd03865acc"));
     }
@@ -163,7 +155,7 @@ pub fn addstok(ctx: Ctx) -> Reply {
     let text = ctx.text.trim();
 
     if let Some(pipe) = text.find('|') {
-        let product_no = parse_int(text[..pipe].trim()).map_or(-1, |n| n - 1);
+        let product_no = text[..pipe].trim().parse::<i64>().map_or(-1, |n| n - 1);
         let detail = text[pipe + 1..].trim().replace(";;", "\n");
 
         if product_no < 0 || product_no >= products.len() as i64 {
@@ -172,7 +164,7 @@ pub fn addstok(ctx: Ctx) -> Reply {
         let idx = product_no as usize;
 
         if is_fisik(&products[idx]) {
-            let Some(add) = parse_int(&detail).filter(|n| *n > 0) else {
+            let Some(add) = detail.trim().parse::<i64>().ok().filter(|n| *n > 0) else {
                 return Reply::text(ctx.tr_fill(
                     "plugins.addstok.kf6eee47491",
                     &[
@@ -204,7 +196,6 @@ pub fn addstok(ctx: Ctx) -> Reply {
         let mut item = serde_json::json!({});
         item["detail"] = serde_json::json!(detail);
         item["addedAt"] = serde_json::json!(crate::common::now_ms());
-        // `if (!product.stockItems) product.stockItems = []`.
         if next[idx]
             .get("stockItems")
             .and_then(|v| v.as_array())
@@ -236,12 +227,12 @@ pub fn addstok(ctx: Ctx) -> Reply {
     let parts: Vec<&str> = text.split_whitespace().collect();
     let product_no = parts
         .first()
-        .and_then(|p| parse_int(p))
+        .and_then(|p| p.parse::<i64>().ok())
         .map_or(-1, |n| n - 1);
     if product_no >= 0 && product_no < products.len() as i64 {
         let idx = product_no as usize;
         if is_fisik(&products[idx]) {
-            match parts.get(1).and_then(|p| parse_int(p)) {
+            match parts.get(1).and_then(|p| p.parse::<i64>().ok()) {
                 Some(add) if add > 0 => return add_physical(&ctx, idx, add),
                 _ => {
                     let name = products[idx]
@@ -309,7 +300,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("addstok").unwrap();
         assert_eq!(p.meta.name, "addstok");
         assert_eq!(p.meta.alias, ["addstock", "importstok", "importstock"]);
@@ -390,8 +381,6 @@ mod tests {
 
     #[test]
     fn a_duplicate_detail_is_refused_and_nothing_is_written() {
-        // Perbandingan versi awal terjadi SETELAH `;;`→`\n` dan `trim()`, jadi hanya
-        // detail yang benar-benar sama string-nya yang dianggap duplikat.
         for input in ["1|lama@mail", "1|  lama@mail  ", "1| lain@mail"] {
             let r = run(input, sample(), false);
             let t = text_of(&r);
@@ -428,7 +417,6 @@ mod tests {
 
     #[test]
     fn a_product_without_a_stock_items_array_gets_one_created() {
-        // `if (!product.stockItems) product.stockItems = []`.
         let s = serde_json::json!({"storeProducts": [{"name": "Netflix", "type": "digital", "price": 1}]});
         let r = run("1|baru@mail", s, false);
         let p = &products_write(&r)[0];
@@ -491,8 +479,6 @@ mod tests {
 
     #[test]
     fn an_unlimited_physical_stock_starts_from_zero_on_the_first_add() {
-        // `stock === -1` = unlimited; penambahan pertama meng regards 0 sebagai
-        // basis, jadi hasilnya 3 — bukan -1 + 3.
         let s = serde_json::json!({"storeProducts": [
             {"name": "Kaos", "type": "fisik", "price": 1, "stock": -1}
         ]});

@@ -2,9 +2,9 @@
 
 use oktz_plugin_api::Ctx;
 
-/// Path aset lokal seperti yang dikembalikan versi awal.
+/// Path aset lokal seperti yang dikembalikan plugin ini.
 ///
-/// Mengembalikan string dengan awalan `./` — persis bentuk `localPath` versi awal.
+/// Mengembalikan string dengan awalan `./` — persis bentuk `localPath` plugin ini.
 pub(crate) fn path_aset(ctx: &Ctx, asset_key: &str, filename: &str) -> String {
     let configured = ctx.config().assets.get(asset_key).unwrap_or_default();
     if configured.is_empty() || configured.starts_with("http") {
@@ -63,7 +63,7 @@ pub(crate) fn tulis_aset(
 
 /// Kartu "kirim/reply media" untuk plugin `ganti-*`.
 ///
-/// Bentuknya persis sama dengan tiap plugin versi awal, hanya judul dan path-nya
+/// Bentuknya persis sama dengan tiap plugin plugin ini, hanya judul dan path-nya
 /// berbeda.
 pub(crate) fn pakai(judul: &str, path: &str) -> String {
     pakai_media(judul, path, "gambar")
@@ -82,13 +82,11 @@ pub(crate) fn pakai_media(judul: &str, path: &str, jenis: &str) -> String {
     )
 }
 
-/// `m.isImage || (m.quoted && m.quoted.type === 'imageMessage')`.
 pub(crate) fn adalah_gambar(ctx: &Ctx) -> bool {
     ctx.is_media_kind(oktz_plugin_api::IncomingKind::Image)
         || ctx.quoted().is_some_and(|q| q.kind.is_image())
 }
 
-/// `m.type === 'audioMessage' || (m.quoted && m.quoted.type === 'audioMessage')`.
 pub(crate) fn adalah_audio(ctx: &Ctx) -> bool {
     ctx.is_media_kind(oktz_plugin_api::IncomingKind::Audio)
         || ctx.quoted().is_some_and(|q| q.kind.is_audio())

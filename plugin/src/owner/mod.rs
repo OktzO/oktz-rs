@@ -128,7 +128,7 @@ pub mod clearsessions;
 // Ditambahkan.
 pub mod ganti_large;
 
-// Ditambahkan untuk perilaku 1:1 dengan bot versi awal (kategori owner).
+// Ditambahkan untuk perilaku 1:1 dengan bot plugin ini (kategori owner).
 pub mod addplugin;
 pub mod backupsc;
 pub mod bcgc;
@@ -162,7 +162,7 @@ pub mod swgcall;
 pub mod swgcv2;
 pub mod upch;
 
-// Ditambahkan untuk perilaku 1:1 dengan bot versi awal (kategori owner, bagian 2).
+// Ditambahkan untuk perilaku 1:1 dengan bot plugin ini (kategori owner, bagian 2).
 pub mod addsewa;
 pub mod aset;
 pub mod bcpc;
@@ -188,7 +188,7 @@ pub mod srt;
 pub mod swgc;
 pub mod swgcv2all;
 
-// Ditambahkan untuk perilaku 1:1 dengan bot versi awal (kategori owner, bagian 3):
+// Ditambahkan untuk perilaku 1:1 dengan bot plugin ini (kategori owner, bagian 3):
 // file yang sudah ada di disk tapi belum dideklarasikan (orphan).
 pub mod addowner;
 pub mod addprem;
@@ -197,3 +197,21 @@ pub mod baca;
 pub mod cekschedule;
 pub mod schedule;
 pub mod stopalljadibot;
+
+pub(crate) fn bernilai(v: Option<&serde_json::Value>) -> bool {
+    match v {
+        None | Some(serde_json::Value::Null) => false,
+        Some(serde_json::Value::Bool(b)) => *b,
+        Some(serde_json::Value::Number(n)) => n.as_f64().is_some_and(|f| f != 0.0 && f.is_finite()),
+        Some(serde_json::Value::String(s)) => !s.is_empty(),
+        Some(_) => true,
+    }
+}
+
+pub(crate) fn bernilai_ref(v: &serde_json::Value) -> bool {
+    bernilai(Some(v))
+}
+
+pub(crate) fn tidak_bernilai(v: Option<&serde_json::Value>) -> bool {
+    !bernilai(v)
+}

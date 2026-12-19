@@ -2,7 +2,6 @@
 //!
 //! `Keterbatasan:` `updateAssetUrl` untuk unggah dan mendapatkan URL baru tidak tersedia di
 //! `Ctx`/`Reply`; setelah unduh media berhasil, handler diakhiri `error_template` + `☢`
-//! (pola `swm.rs`). Unduh media itu sendiri (`m.download` / `m.quoted.download`)
 //! diimplementasikan melalui `Ctx::download_media` / `download_quoted_media`.
 
 use oktz_plugin_api::{Ctx, IncomingKind, Reply, plugin};

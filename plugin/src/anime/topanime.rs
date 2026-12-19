@@ -1,17 +1,12 @@
 //! 10 karakter anime terpopuler dari izuka-api.
-//!
-//! `Keterbatasan:` versi awal mengirim gambar dengan `{ quoted: m }`. `Reply::Image` tidak
-//! punya penanda kutipan, jadi pipeline yang menentukan.
 
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 use serde_json::Value;
 
-use crate::common::js_truthy;
-
 /// Endpoint tunggal.
 const ENDPOINT: &str = "https://my.izuka-api.xyz/api/anime/top-anime";
 
-/// Batas `Math.min(list.length, 10)`.
+/// Jumlah maksimum karakter yang ditampilkan.
 const MAX_ITEMS: usize = 10;
 
 /// Kalimat saat data tidak lengkap.
@@ -20,7 +15,7 @@ const NO_DATA: &str = "Maaf, sistem gagal mengambil daftar Top Anime.";
 /// Kalimat saat request-nya sendiri gagal.
 const SERVER_ERROR: &str = "Maaf, terjadi kesalahan saat menghubungi server. Silakan coba lagi.";
 
-/// `${nilai}` di versi awal: string apa adanya, sisanya JSON kompak.
+/// Nilai teks apa adanya; nilai JSON lain dirender kompak, field hilang `-`.
 fn interp(value: Option<&Value>) -> String {
     match value {
         Some(Value::String(s)) => s.clone(),
@@ -29,41 +24,23 @@ fn interp(value: Option<&Value>) -> String {
     }
 }
 
-/// `Math.min(list.length, 10)`.
-///
-/// `Keterbatasan:` hanya array dan string yang punya `.length`; objek, angka,
-/// boolean mengembalikan `undefined`, jadi `Math.min(undefined, 10)` = `NaN`
-/// dan loop `i < NaN` tidak pernah jalan. `None` di sini berarti `NaN` itu.
-fn max_items(list: &Value) -> Option<usize> {
-    let n = match list {
-        Value::Array(a) => a.len(),
-        Value::String(s) => s.chars().count(),
-        _ => return None,
-    };
-    Some(n.min(MAX_ITEMS))
-}
-
-/// `list[i]` di versi awal. String terindeks jadi karakter satu huruf — bukan objek —
-/// jadi semua `.field`-nya `undefined`.
-fn js_items(list: &Value, max: usize) -> Vec<Value> {
-    match list {
-        Value::Array(a) => a.iter().take(max).cloned().collect(),
-        Value::String(s) => s
-            .chars()
-            .take(max)
-            .map(|c| Value::String(c.to_string()))
-            .collect(),
-        _ => Vec::new(),
+/// Nilai JSON dianggap ada bila bukan `null`, `false`, `0`, atau string kosong.
+fn has_value(v: Option<&Value>) -> bool {
+    match v {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(b)) => *b,
+        Some(Value::Number(n)) => n.as_f64().is_some_and(|f| f != 0.0 && !f.is_nan()),
+        Some(Value::String(s)) => !s.is_empty(),
+        Some(_) => true,
     }
 }
 
-///
 fn render_list(list: &Value) -> String {
     let mut txt = crate::common::i18n_tr("plugins.topanime.k74d09a5e42");
     txt.push_str(&crate::common::i18n_tr("plugins.topanime.k54774de27c"));
 
-    let max = max_items(list);
-    for character in js_items(list, max.unwrap_or(0)) {
+    let entries = list.as_array().map(Vec::as_slice).unwrap_or(&[]);
+    for character in entries.iter().take(MAX_ITEMS) {
         txt.push_str(&format!(
             "*{} - {}*\n",
             interp(character.get("rank")),
@@ -81,20 +58,17 @@ fn render_list(list: &Value) -> String {
         ));
     }
 
-    // `NaN` masuk ke template literal apa adanya.
-    let tampil = max.map_or_else(|| "0".to_string(), |n| n.to_string());
+    let tampil = entries.len().min(MAX_ITEMS);
     txt.push_str(&format!("_Menampilkan {tampil} karakter teratas._"));
     txt
 }
 
-/// `list.length > 0 && list[0].image` — `&&` ter-short
-/// circuit, jadi `list[0]` tidak pernah dibaca saat `.length` bukan positif.
 fn first_image(list: &Value) -> Option<String> {
-    let first = js_items(list, 1).into_iter().next()?;
-    first
+    list.as_array()?
+        .first()?
         .get("image")
-        .filter(|v| js_truthy(Some(*v)))
         .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
         .map(str::to_string)
 }
 
@@ -122,22 +96,17 @@ pub fn topanime(ctx: Ctx) -> Reply {
         return Reply::text(SERVER_ERROR).with_reaction("❌");
     };
 
-    // `!data.status || !data.result || !data.result.result` → kartu "gagal".
-    if !js_truthy(data.get("status")) {
+    if !has_value(data.get("status")) {
         return Reply::text(NO_DATA).with_reaction("❌");
     }
-    let Some(result) = data.get("result").filter(|v| js_truthy(Some(*v))) else {
+    let Some(result) = data.get("result").filter(|v| has_value(Some(v))) else {
         return Reply::text(NO_DATA).with_reaction("❌");
     };
-    let Some(list) = result.get("result").filter(|v| js_truthy(Some(*v))) else {
+    let Some(list) = result.get("result").filter(|v| has_value(Some(v))) else {
         return Reply::text(NO_DATA).with_reaction("❌");
     };
 
-    // `list` yang truthy tapi bukan array TIDAK melempar di versi awal: `.length`
-    // `[0]` cuma `undefined`, jadi yang terjadi frame kosong berisi `NaN`.
     let txt = render_list(list);
-    // `list.length > 0 && list[0].image` truthy -> kirim gambar; selain itu
-    // teks polos.
     match first_image(list) {
         Some(url) => Reply::image(MediaSource::url(url), txt).with_reaction("✅"),
         None => Reply::text(txt).with_reaction("✅"),
@@ -243,7 +212,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("topanime").unwrap();
         assert_eq!(p.meta.name, "topanime");
         assert_eq!(p.meta.alias, ["top-anime", "waifutop"]);
@@ -253,7 +222,7 @@ mod tests {
             "Melihat daftar karakter anime / waifu terpopuler"
         );
         assert_eq!(p.meta.usage, ".topanime");
-        assert_eq!(p.meta.example, "", "JS tidak punya example");
+        assert_eq!(p.meta.example, "");
         assert_eq!(p.meta.cooldown, 5);
         assert_eq!(p.meta.energi, 1);
         assert!(!p.meta.is_group && !p.meta.is_private);
@@ -325,7 +294,7 @@ mod tests {
     }
 
     #[test]
-    fn missing_or_falsy_status_reports_the_gagal_branch() {
+    fn missing_or_false_status_reports_failure() {
         for payload in [
             serde_json::json!({ "status": false, "result": { "result": [] } }),
             serde_json::json!({ "status": true }),
@@ -340,8 +309,6 @@ mod tests {
 
     #[test]
     fn a_dead_server_or_a_non_json_body_reports_the_server_error() {
-        // `catch` hanya tersentuh kegagalan request
-        // atau JSON yang tidak bisa dibaca axios.
         let r = run(Stub::offline());
         assert_eq!(body(&r), SERVER_ERROR);
         assert_eq!(emoji(&r), "❌");
@@ -350,23 +317,18 @@ mod tests {
         assert_eq!(body(&r), SERVER_ERROR);
     }
 
-    /// `list` truthy tapi bukan array tidak melempar di versi awal: `list.length`
-    /// `list[0]` sama-sama `undefined`, jadi yang dicetak frame `NaN` polos.
     #[test]
-    fn a_truthy_non_array_list_renders_an_empty_frame() {
-        let r = run(Stub::ok(r#"{"status":true,"result":{"result":{"a":1}}}"#));
-        assert!(!r.has_media(), "list[0] undefined jadi tidak ada gambar");
-        let t = body(&r);
-        assert!(t.ends_with("_Menampilkan 0 karakter teratas._"), "{t}");
-        assert_eq!(emoji(&r), "✅");
-
-        // String punya `.length`, jadi `Math.min(3, 10)` = 3 dan `list[0]`
-        // adalah karakter — bukan objek, jadi field-nya semua `undefined`.
-        let r = run(Stub::ok(r#"{"status":true,"result":{"result":"abc"}}"#));
-        let t = body(&r);
-        assert!(t.contains("*- - -*"), "{t}");
-        assert!(t.ends_with("_Menampilkan 3 karakter teratas._"), "{t}");
-        assert!(!r.has_media());
+    fn non_array_list_renders_an_empty_frame() {
+        for payload in [
+            r#"{"status":true,"result":{"result":{"a":1}}}"#,
+            r#"{"status":true,"result":{"result":"abc"}}"#,
+        ] {
+            let r = run(Stub::ok(payload));
+            assert!(!r.has_media(), "bukan array tidak punya gambar");
+            let t = body(&r);
+            assert!(t.ends_with("_Menampilkan 0 karakter teratas._"), "{t}");
+            assert_eq!(emoji(&r), "✅");
+        }
     }
 
     #[test]

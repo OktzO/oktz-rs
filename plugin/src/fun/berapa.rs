@@ -55,7 +55,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("berapa").unwrap();
         assert_eq!(p.meta.name, "berapa");
         assert_eq!(p.meta.alias, ["howmuch", "howmany"]);
@@ -90,7 +90,6 @@ mod tests {
 
     #[test]
     fn a_question_is_echoed_with_one_of_the_bundled_answers() {
-        // `m.body.slice(1)` membuang prefix, jadi "berapa" ikut echoed.
         let t = run("umur jodohku").text_body().unwrap().to_string();
         let (question, answer) = t
             .split_once("\n*")
@@ -104,7 +103,7 @@ mod tests {
     fn every_answer_can_be_reached_and_none_is_empty() {
         assert!(!BERAPA.is_empty());
         for a in BERAPA {
-            assert!(!a.is_empty(), "jawaban kosong tidak mungkin di JS");
+            assert!(!a.is_empty(), "jawaban kosong tidak mungkin terjadi");
         }
         let mut seen = std::collections::HashSet::new();
         for _ in 0..500 {

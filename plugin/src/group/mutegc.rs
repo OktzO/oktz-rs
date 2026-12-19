@@ -1,14 +1,9 @@
-//! `groups[chat].mutegc = true`.
 //!
-//! `Keterbatasan:` `m.groupMetadata.subject` diambil dari `groups[chat].name` (pola yang
 //! sama dengan `mute.rs`). `Ctx` tidak membawa subject langsung.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::Value;
 
-use crate::common::js_truthy_value;
-
-/// `m.groupMetadata?.subject || "grup ini"` — nilai cadangan dari versi awal.
 pub(crate) const NO_GROUP_NAME: &str = "grup ini";
 
 /// Sudah aktif.
@@ -31,10 +26,12 @@ pub(crate) fn now_on(prefix: &str, group_name: &str) -> String {
     )
 }
 
-/// `isMutegc(groupJid, db)` — middleware cuma butuh
 /// kebenaran flag grup, jadi cukup menerima objek grup dari store.
 pub(crate) fn is_mutegc(group_data: &Value) -> bool {
-    group_data.get("mutegc").is_some_and(js_truthy_value)
+    group_data
+        .get("mutegc")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
 }
 
 #[plugin(
@@ -99,7 +96,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("mutegc").unwrap();
         assert_eq!(p.meta.name, "mutegc");
         assert_eq!(p.meta.alias, ["mutegrup", "mutebot", "blockbot", "lockbot"]);
@@ -113,7 +110,7 @@ mod tests {
         assert_eq!(p.meta.cooldown, 5);
         assert_eq!(p.meta.energi, 0);
         assert!(p.meta.is_group && p.meta.is_admin && !p.meta.is_private);
-        assert!(!p.meta.is_bot_admin, "isBotAdmin: false di JS");
+        assert!(!p.meta.is_bot_admin, "is_bot_admin false");
         assert!(!p.meta.is_owner && !p.meta.is_premium);
     }
 
@@ -140,41 +137,31 @@ mod tests {
 
     #[test]
     fn a_group_already_muted_is_left_alone() {
-        // `if (groupData.mutegc)` = `!m0`, jadi `1`/`"ya"`/`{}` ikut truthy.
-        for truthy in [
-            serde_json::json!(true),
+        let r = run(serde_json::json!({"mutegc": true, "name": "G"}));
+        assert_eq!(text_of(&r), already_on("."));
+        assert!(r.mutations().is_empty());
+    }
+
+    #[test]
+    fn an_inactive_stored_flag_lets_the_write_through() {
+        for stored in [
+            serde_json::json!(false),
+            serde_json::json!(null),
             serde_json::json!(1),
             serde_json::json!("ya"),
             serde_json::json!({}),
         ] {
-            let r = run(serde_json::json!({"mutegc": truthy.clone(), "name": "G"}));
-            assert_eq!(text_of(&r), already_on("."), "input mutegc={truthy}");
-            assert!(
-                r.mutations().is_empty(),
-                "tidak boleh menulis ulang: {truthy}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_falsy_stored_flag_still_lets_the_write_through() {
-        for falsy in [
-            serde_json::json!(false),
-            serde_json::json!(0),
-            serde_json::json!(""),
-            serde_json::json!(null),
-        ] {
-            let r = run(serde_json::json!({"mutegc": falsy.clone()}));
+            let r = run(serde_json::json!({"mutegc": stored.clone()}));
             assert_eq!(
                 group_write(&r),
                 &serde_json::json!({"mutegc": true}),
-                "mutegc={falsy}"
+                "mutegc={stored}"
             );
         }
     }
 
     #[test]
-    fn a_group_row_without_a_name_falls_back_instead_of_printing_undefined() {
+    fn a_group_row_without_a_name_uses_default_name() {
         for row in [
             serde_json::json!({}),
             serde_json::json!({"name": ""}),
@@ -202,27 +189,18 @@ mod tests {
     }
 
     #[test]
-    fn the_exported_helper_matches_the_truthiness_the_handler_uses() {
-        for truthy in [
-            serde_json::json!(true),
+    fn exported_helper_accepts_only_boolean_true() {
+        assert!(is_mutegc(&serde_json::json!({ "mutegc": true })));
+        for stored in [
+            serde_json::json!(false),
             serde_json::json!(1),
             serde_json::json!("ya"),
             serde_json::json!({}),
-        ] {
-            assert!(
-                is_mutegc(&serde_json::json!({ "mutegc": truthy.clone() })),
-                "{truthy}"
-            );
-        }
-        for falsy in [
-            serde_json::json!(false),
-            serde_json::json!(0),
-            serde_json::json!(""),
             serde_json::json!(null),
         ] {
             assert!(
-                !is_mutegc(&serde_json::json!({ "mutegc": falsy.clone() })),
-                "{falsy}"
+                !is_mutegc(&serde_json::json!({ "mutegc": stored.clone() })),
+                "{stored}"
             );
         }
         assert!(

@@ -7,21 +7,17 @@ use crate::tools::kalkulatormbg::thousands_id;
 
 pub(crate) use crate::user::exp::{EXP_PER_LEVEL, calculate_level, role_of};
 
-/// `expForLevel(level)` = `(level - 1) * EXP_PER_LEVEL`.
 pub(crate) fn exp_for_level(level: i64) -> i64 {
     (level - 1) * EXP_PER_LEVEL
 }
 
-/// `expToNextLevel(exp)` = `expForLevel(level + 1) - exp`.
 pub(crate) fn exp_to_next_level(exp: i64) -> i64 {
     exp_for_level(calculate_level(exp) + 1) - exp
 }
 
-/// `getLevelBar` — 10 slot, `Math.min` di atas jumlah slot
 /// supaya bar tidak pernah melebihi 10.
 pub(crate) fn level_bar(current: i64, target: i64) -> String {
     let filled = if target <= 0 {
-        // `Math.floor(x / 0)` = Infinity, `Math.min(Infinity, 10)` = 10.
         10
     } else {
         ((current as f64 / target as f64 * 10.0).floor() as i64).min(10)
@@ -127,7 +123,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("level").unwrap();
         assert_eq!(p.meta.name, "level");
         assert_eq!(p.meta.alias, ["lvl", "ceklevel"]);
@@ -161,7 +157,6 @@ mod tests {
         assert_eq!(level_bar(0, 10_000), "▱▱▱▱▱▱▱▱▱▱");
         assert_eq!(level_bar(5_000, 10_000), "▰▰▰▰▰▱▱▱▱▱");
         assert_eq!(level_bar(10_000, 10_000), "▰▰▰▰▰▰▰▰▰▰");
-        // `Math.min` menahan nilai di atas target.
         assert_eq!(level_bar(99_999, 10_000), "▰▰▰▰▰▰▰▰▰▰");
         for (c, t) in [(0, 10_000), (1, 10_000), (3_333, 10_000), (9_999, 10_000)] {
             assert_eq!(level_bar(c, t).chars().count(), 10, "({c}, {t})");
@@ -170,7 +165,6 @@ mod tests {
 
     #[test]
     fn level_bar_survives_a_zero_target() {
-        // `current / 0` = Infinity di versi awal, `Math.min(Infinity, 10)` = 10.
         assert_eq!(level_bar(0, 0), "▰▰▰▰▰▰▰▰▰▰");
     }
 
@@ -216,10 +210,7 @@ mod tests {
             vec!["628999:5@s.whatsapp.net"],
         );
         let out = text_of(&r);
-        assert!(
-            out.contains("┃ 🏷️ Name: *628999:5*\n"),
-            "`jid.split('@')[0]` di JS"
-        );
+        assert!(out.contains("┃ 🏷️ Name: *628999:5*\n"), "nomor JID");
         assert!(out.contains("┃ 🆔 Tag: @628999:5\n"));
         match r {
             Reply::Text { mentions, .. } => assert_eq!(mentions, &["628999:5@s.whatsapp.net"]),

@@ -2,14 +2,12 @@
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
-use crate::common::{first_keyword, js_truthy_value};
+use crate::common::first_keyword;
 
 pub(crate) fn current_enabled(ctx: &Ctx) -> bool {
-    match ctx.user_field("settings.rpgLevelupNotif") {
-        // `!== false`: key yang HILANG berarti aktif, bukan nonaktif.
-        None => true,
-        Some(v) => js_truthy_value(v),
-    }
+    ctx.user_field("settings.rpgLevelupNotif")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(true)
 }
 
 pub(crate) fn settings_with(ctx: &Ctx, on: bool) -> serde_json::Value {
@@ -110,7 +108,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("leveluprpg").unwrap();
         assert_eq!(p.meta.name, "leveluprpg");
         assert_eq!(p.meta.alias, ["lvluprpg", "rpglevelup"]);

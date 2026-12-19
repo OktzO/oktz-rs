@@ -6,12 +6,10 @@ pub mod listvps;
 pub mod sisavps;
 pub mod vpskontrol;
 
-/// `config.digitalocean.token`.
 pub(crate) fn token(ctx: &oktz_plugin_api::Ctx) -> String {
     ctx.config().digitalocean.token.clone()
 }
 
-/// `hasAccess(sender, isOwner)` — sama persis di kelima plugin `vps`.
 pub(crate) fn has_access(ctx: &oktz_plugin_api::Ctx) -> bool {
     if ctx.is_owner {
         return true;
@@ -24,37 +22,20 @@ pub(crate) fn has_access(ctx: &oktz_plugin_api::Ctx) -> bool {
     dc.sellers.iter().any(|s| s == clean) || dc.owner_panels.iter().any(|s| s == clean)
 }
 
-/// `${nilai}` di dalam template literal versi awal — `String(x)`.
-///
-/// Field DigitalOcean diinterpolasi apa adanya, jadi nilai yang hilang ikut
-/// tampil sebagai `undefined`, bukan sebagai string kosong.
-pub(crate) fn js_str(v: Option<&serde_json::Value>) -> String {
+pub(crate) fn field_text(v: Option<&serde_json::Value>) -> String {
     use serde_json::Value;
     match v {
-        None | Some(Value::Null) => String::from("-"),
         Some(Value::String(s)) => s.clone(),
         Some(Value::Bool(b)) => b.to_string(),
         Some(Value::Number(n)) => n.to_string(),
-        Some(Value::Array(a)) => a
-            .iter()
-            .map(|x| match x {
-                Value::Null => String::new(),
-                other => js_str(Some(other)),
-            })
-            .collect::<Vec<_>>()
-            .join(","),
-        Some(Value::Object(_)) => String::from("[object Object]"),
+        _ => String::from("-"),
     }
 }
 
-/// `String(number)` versi awal — angka bulat tanpa desimal, pecahan dengan desimal
 /// yang tidak berbunga nol.
 pub(crate) fn fmt_num(n: f64) -> String {
-    if n.is_nan() {
+    if !n.is_finite() {
         return "-".to_string();
-    }
-    if n.is_infinite() {
-        return if n > 0.0 { "Infinity" } else { "-Infinity" }.to_string();
     }
     if n == n.trunc() && n.abs() < 1e21 {
         return format!("{}", n as i64);
@@ -66,7 +47,6 @@ pub(crate) fn fmt_num(n: f64) -> String {
     s
 }
 
-/// Nama bulan panjang bahasa Indonesia — `Intl.DateTimeFormat('id-ID', {
 /// month: 'long' })`.
 pub(crate) const BULAN: [&str; 12] = [
     "Januari",
@@ -85,7 +65,6 @@ pub(crate) const BULAN: [&str; 12] = [
 
 /// Ubah timestamp ISO-8601 menjadi bagian waktu Asia/Jakarta (UTC+7).
 ///
-/// `new Date(iso)` di versi awal memakai ISO-8601 yang bawaan offset; kalau stringnya
 /// berakhiran `Z` berarti UTC, kalau tidak ada offset berarti waktu lokal
 /// server — yang di produksi selalu UTC. Offset eksplisit (`+07:00`) juga
 /// dihormati.
@@ -166,11 +145,8 @@ fn dari_epoch(epoch: i64) -> (i64, u32, u32, u32, u32, u32) {
     (y, m, d, jam, menit, detik)
 }
 
-/// `fromTimestamp(iso, "DD MMMM YYYY HH:mm:ss")`.
 pub(crate) fn format_tanggal(iso: &str) -> String {
     let Some((y, m, d, h, mi, s)) = jakarta(iso) else {
-        // `new Date("bukan tanggal")` = Invalid Date; `Intl` lalu melempar
-        // `RangeError`, dan `catch` di plugin DigitalOcean menutupnya jadi
         // template error. Nilai fallback dipakai hanya supaya tidak panic.
         return "Invalid Date".to_string();
     };

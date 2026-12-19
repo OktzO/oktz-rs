@@ -3,7 +3,6 @@
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::Value;
 
-/// `config.messages.ownerOnly` — literal statis di config,
 /// sama seperti `CONFIG_PREFIX` di `common.rs`.
 const OWNER_ONLY: &str = "*Akses Ditolak!* Fitur ini khusus untuk Owner bot.";
 
@@ -50,8 +49,6 @@ fn settings_text(prefix: &str, on: bool) -> String {
     )
 }
 
-/// Cabang `* all`: gerbang owner, lalu jalur `catch` milik versi awal sendiri karena
-/// `groupFetchAllParticipating` tidak ada di `Ctx`.
 fn global_unavailable(ctx: &Ctx) -> Reply {
     Reply::text(crate::common::error_template(ctx)).with_reaction("☢")
 }
@@ -72,7 +69,6 @@ fn global_unavailable(ctx: &Ctx) -> Reply {
 pub fn welcome(ctx: Ctx) -> Reply {
     let sub = ctx.args.first().map(|a| a.to_lowercase());
     let sub2 = ctx.args.get(1).map(|a| a.to_lowercase());
-    // `groupData.welcome === true` — perbandingan ketat, nilai `"true"`
     // `1` di store tidak dihitung aktif.
     let current = ctx.group_field("welcome") == Some(&Value::Bool(true));
 
@@ -148,7 +144,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = find("welcome").unwrap();
         assert_eq!(p.meta.name, "welcome");
         assert_eq!(p.meta.alias, ["wc"]);
@@ -224,7 +220,6 @@ mod tests {
 
     #[test]
     fn the_active_check_is_strict_equality_with_true() {
-        // `"true"` (string) dan `1` tidak dihitung aktif, persis `=== true`.
         for weird in [serde_json::json!("true"), serde_json::json!(1)] {
             assert!(
                 text_of(&run(
@@ -239,7 +234,7 @@ mod tests {
     }
 
     #[test]
-    fn global_on_for_an_owner_lands_on_the_js_catch_path() {
+    fn global_on_for_an_owner_lands_on_the_catch_path() {
         let r = run(serde_json::json!({}), &["on", "all"], true);
         assert_eq!(reaction_of(&r), "☢");
         assert_eq!(
@@ -250,7 +245,7 @@ mod tests {
     }
 
     #[test]
-    fn global_off_for_an_owner_lands_on_the_js_catch_path_too() {
+    fn global_off_for_an_owner_lands_on_the_catch_path_too() {
         let r = run(serde_json::json!({}), &["off", "all"], true);
         assert_eq!(reaction_of(&r), "☢");
         assert!(r.mutations().is_empty());

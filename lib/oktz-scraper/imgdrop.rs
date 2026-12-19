@@ -1,37 +1,23 @@
-//! `src/scraper/imgdrop.js` — unggah gambar ke `imgdrop.web.id`.
+//! Unggah gambar ke `imgdrop.web.id`.
 //!
-//! Alur JS (`imgdrop.js:175-204`):
-//! 1. ambil cookie sesi (dari `IMGDROP_COOKIE`, atau dari halaman `?i=1`
+//! Alur:
+//! 1. Ambil cookie sesi (dari env `IMGDROP_COOKIE`, atau dari halaman `?i=1`
 //!    digabung dengan cookie challenge),
 //! 2. unggah lewat multipart ke `upload.php`,
 //! 3. kalau respons memuat challenge (`slowAES.decrypt` atau `__test=`),
 //!    selesaikan challenge, gabungkan ke cookie, lalu unggah sekali lagi.
 //!
-//! Beda yang diketahui dari JS:
-//! - **TERBLOKIR — dekripsi AES-128-CBC.** `solveJsChallenge` memakai
-//!   `crypto.createDecipheriv("aes-128-cbc", …)`. Crate `oktz-scraper` hanya
-//!   boleh memakai `oktz-plugin-api`, `serde_json`, `rand`, `regex`, `md-5`,
-//!   `sha1` (`Cargo.toml`) — tidak ada implementasi AES, dan menambah
-//!   dependency bukan wewenang modul ini. Jadi `solve_js_challenge` bisa
-//!   MENDETEKSI challenge (regex berjalan) tapi tidak bisa menyelesaikannya,
-//!   dan itu dilaporkan sebagai galat, bukan diam-diam mengembalikan cookie
-//!   palsu. Konsekuensi: imgdrop hanya bisa dipakai kalau situs tidak
-//!   accordion challenge — yaitu ketika operator sudah menyetel
-//!   `IMGDROP_COOKIE`, atau kalau challenge hanya muncul di respons POST
-//!   (itu tetap fatal di JS juga). Jalan lain: sediakan dependency AES lalu
-//!   isi fungsi ini.
-//! - `fetch(..., { redirect: "manual" })` tidak punya padanan di `HttpCall`
-//!   (field redirect tidak ada). Permintaan tetap dikirim; kalau server
-//!   membalas 3xx, `UreqHttp` yang memutuskan.
-//! - `process.env.IMGDROP_COOKIE` dibaca lewat `std::env::var` di
-//!   `upload_image`. Supaya test tidak bergantung pada lingkungan, fungsi
-//!   privatnya menerima nilai cookie manual sebagai argumen.
-//! - Header `content-length` dihitung ulang dari body yang benar-benar dikirim
-//!   (JS menghitungnya dari `body.length`); angkanya sama karena
-//!   body multipart dibangun manual, sama seperti di JS — bukan lewat
-//!   `MultipartPart`.
-//! - `FILE_PATH` (`imgdrop.js:8`) tidak pernah dipakai di file JS itu sendiri,
-//!   jadi tidak ikut.
+//! Batasan:
+//! - Challenge memerlukan dekripsi AES-128-CBC, sedangkan crate ini tidak
+//!   memiliki implementasi AES. Challenge terdeteksi dilaporkan sebagai `Err`
+//!   yang jelas, bukan diam-diam memakai cookie palsu. Tanpa challenge, unggah
+//!   berjalan normal; operator dapat menyetel `IMGDROP_COOKIE`.
+//! - Redirect manual tidak tersedia di `HttpCall`; respons 3xx ditangani
+//!   lapisan HTTP.
+//! - `IMGDROP_COOKIE` dibaca di `upload_image`; fungsi internal menerima nilai
+//!   cookie sebagai argumen supaya test tidak bergantung lingkungan.
+//! - Header `content-length` dihitung dari body multipart yang benar-benar
+//!   dikirim.
 
 use std::sync::OnceLock;
 
@@ -39,31 +25,22 @@ use oktz_plugin_api::{HttpCall, HttpError, HttpGet};
 use regex::Regex;
 use serde_json::{Map, Value};
 
-use crate::common::truthy;
-
 const BASE_URL: &str = "https://imgdrop.web.id";
 const UPLOAD_URL: &str = "https://imgdrop.web.id/upload.php";
 const REFERER: &str = "https://imgdrop.web.id/?i=1";
 
 const UA: &str = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Mobile Safari/537.36";
 
-/// `randomBoundary()` (`imgdrop.js:10-13`) — 12 byte acak jadi base64url,
-/// karakter non-alfanumerik dibuang, lalu 16 karakter pertama.
+/// Boundary multipart acak: prefiks WebKit + 16 karakter alfanumerik.
 fn random_boundary() -> String {
-    const AB: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-    let mentah: Vec<u8> = (0..16)
-        .map(|_| AB[rand::random_range(0..64usize)])
+    const AB: &[u8; 62] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    let potong: String = (0..16)
+        .map(|_| AB[rand::random_range(0..AB.len())] as char)
         .collect();
-    let acak: String = String::from_utf8_lossy(&mentah)
-        .chars()
-        .filter(char::is_ascii_alphanumeric)
-        .collect();
-    let potong: String = acak.chars().take(16).collect();
     format!("----WebKitFormBoundary{potong}")
 }
 
-/// `guessMime(filename)` (`imgdrop.js:15-29`) — ekstensi huruf kecil, daftar
-/// persis seperti di JS (tanpa `heic`/`tiff` yang ada di `imglarger.rs`).
+/// Tebak MIME dari ekstensi berkas.
 fn guess_mime(filename: &str) -> &'static str {
     let ext = extname(filename);
     match ext.as_str() {
@@ -77,8 +54,8 @@ fn guess_mime(filename: &str) -> &'static str {
     }
 }
 
-/// `path.extname` — bagian setelah titik terakhir, titik di depan tidak
-/// dihitung (`.bashrc` -> `""`).
+/// Ekstensi berkas (termasuk titik); titik di depan tidak dihitung
+/// (`.bashrc` → `""`).
 fn extname(filename: &str) -> String {
     let dasar = filename.rsplit('/').next().unwrap_or(filename);
     match dasar.rfind('.') {
@@ -87,7 +64,7 @@ fn extname(filename: &str) -> String {
     }
 }
 
-/// Pola challenge (`imgdrop.js:37`).
+/// Pola challenge challenge-response di halaman.
 fn pola_challenge() -> &'static Regex {
     static P: OnceLock<Regex> = OnceLock::new();
     P.get_or_init(|| {
@@ -98,15 +75,11 @@ fn pola_challenge() -> &'static Regex {
     })
 }
 
-/// `solveJsChallenge(html)` (`imgdrop.js:35-55`).
+/// Deteksi challenge di HTML.
 ///
-/// Hasil JS: `__test=<hex>` kalau challenge ditemukan, `""` kalau tidak.
-///
-/// Beda yang diketahui: bagian dekripsi tidak ada (lihat catatan modul soal
-/// AES-128-CBC). Kalau challenge DIDAPATKAN, fungsi ini mengembalikan `Err`
-/// dengan alasan — bukan `Ok("")`, karena `""` berarti "tidak ada challenge"
-/// dan itu akan membuat unggahan gagal diam-diam dengan pesan yang menyesatkan.
-fn solve_js_challenge(html: &str) -> Result<String, HttpError> {
+/// Mengembalikan `Ok("")` kalau tidak ada challenge dan `Err` kalau challenge
+/// ditemukan tetapi tidak bisa didekripsi (lihat catatan modul).
+fn solve_challenge(html: &str) -> Result<String, HttpError> {
     if pola_challenge().is_match(html) {
         return Err(HttpError {
             message: "challenge imgdrop (AES-128-CBC) tidak bisa diselesaikan: \
@@ -117,8 +90,7 @@ fn solve_js_challenge(html: &str) -> Result<String, HttpError> {
     Ok(String::new())
 }
 
-/// `parseSetCookie(headers)` (`imgdrop.js:57-72`) — jalur `getSetCookie()`:
-/// setiap nilai dipotong sebelum `;` lalu disambung `; `.
+/// Ambil semua `Set-Cookie`, potong sebelum `;`, lalu gabung dengan `; `.
 fn parse_set_cookie(headers: &[(String, String)]) -> String {
     headers
         .iter()
@@ -128,8 +100,8 @@ fn parse_set_cookie(headers: &[(String, String)]) -> String {
         .join("; ")
 }
 
-/// `mergeCookies(...)` (`imgdrop.js:74-87`) — nama cookie jadi kunci, nilai
-/// terakhir menang; urutan sisipan pertama dipertahankan (perilaku `Map` JS).
+/// Gabungkan cookie per nama; nilai terakhir menang, urutan kemunculan pertama
+/// dipertahankan.
 fn merge_cookies(terpisah: &[&str]) -> String {
     let mut urutan: Vec<String> = Vec::new();
     let mut nilai: Vec<String> = Vec::new();
@@ -154,8 +126,7 @@ fn merge_cookies(terpisah: &[&str]) -> String {
     nilai.join("; ")
 }
 
-/// `getSessionCookie()` (`imgdrop.js:89-110`), dengan cookie manual
-/// (`process.env.IMGDROP_COOKIE`) dibaca di luar supaya bisa diuji.
+/// Ambil cookie sesi dari nilai manual atau halaman referer.
 fn get_session_cookie(
     http: &dyn HttpGet,
     cookie_manual: Option<&str>,
@@ -173,13 +144,11 @@ fn get_session_cookie(
             .header("accept-language", "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7"),
     )?;
     let header_cookie = parse_set_cookie(&res.headers);
-    let challenge = solve_js_challenge(&res.text())?;
+    let challenge = solve_challenge(&res.text())?;
     Ok(merge_cookies(&[&header_cookie, &challenge]))
 }
 
-/// `createMultipartBody(...)` (`imgdrop.js:112-123`) — body multipart
-/// dirakit tangan supaya `boundary` yang sama bisa dipakai di header dan di
-/// body, persis seperti JS.
+/// Rakit body multipart dengan boundary yang sama dengan header.
 fn create_multipart_body(
     field: &str,
     filename: &str,
@@ -198,16 +167,14 @@ fn create_multipart_body(
     out
 }
 
-/// Hasil `requestUpload` (`imgdrop.js:168-172`) — butuh `res.ok`, status, dan
-/// teks respons. Field `cookie` di JS juga tidak pernah dibaca oleh
-/// `uploadImage`, jadi tidak ikut.
+/// Hasil unggah: status HTTP, `ok` (2xx), dan teks respons.
 struct HasilUnggah {
     ok: bool,
     status: u16,
     teks: String,
 }
 
-/// `requestUpload(fileBuffer, filename, cookie)` (`imgdrop.js:125-173`).
+/// Kirim satu permintaan unggah multipart.
 fn request_upload(
     http: &dyn HttpGet,
     file_buffer: &[u8],
@@ -240,7 +207,6 @@ fn request_upload(
         .header("sec-fetch-dest", "empty")
         .header("priority", "u=1, i")
         .raw(body, "multipart/form-data");
-    // `if (cookie) headers.cookie = cookie`
     if !cookie.is_empty() {
         req = req.header("cookie", cookie);
     }
@@ -248,21 +214,19 @@ fn request_upload(
     let res = http.call(&req)?;
     let status = res.status;
     Ok(HasilUnggah {
-        // `res.ok` = status 200..299.
         ok: (200..300).contains(&status),
         status,
         teks: res.text(),
     })
 }
 
-/// `uploadImage(buffer, filename)` (`imgdrop.js:175-204`).
+/// Unggah gambar ke imgdrop.web.id.
 pub fn upload_image(http: &dyn HttpGet, buffer: &[u8], filename: &str) -> Result<Value, HttpError> {
     let cookie_manual = std::env::var("IMGDROP_COOKIE").ok();
     upload_image_dengan_cookie(http, buffer, filename, cookie_manual.as_deref())
 }
 
-/// `uploadImage` dengan cookie manual yang disuntik (bikin `process.env`
-/// bisa diuji tanpa bergantung pada lingkungan).
+/// `upload_image` dengan cookie manual yang disuntik.
 fn upload_image_dengan_cookie(
     http: &dyn HttpGet,
     buffer: &[u8],
@@ -272,9 +236,8 @@ fn upload_image_dengan_cookie(
     let mut cookie = get_session_cookie(http, cookie_manual)?;
     let mut result = request_upload(http, buffer, filename, &cookie)?;
 
-    // Kalau respons masih challenge: selesaikan, gabungkan, unggah sekali lagi.
     if result.teks.contains("slowAES.decrypt") || result.teks.contains("__test=") {
-        let challenge_cookie = solve_js_challenge(&result.teks)?;
+        let challenge_cookie = solve_challenge(&result.teks)?;
         if !challenge_cookie.is_empty() {
             cookie = merge_cookies(&[&cookie, &challenge_cookie]);
             result = request_upload(http, buffer, filename, &cookie)?;
@@ -291,7 +254,7 @@ fn upload_image_dengan_cookie(
                 && json
                     .as_ref()
                     .and_then(|j| j.get("success"))
-                    .map(truthy)
+                    .and_then(Value::as_bool)
                     .unwrap_or(false),
         ),
     );
@@ -299,14 +262,12 @@ fn upload_image_dengan_cookie(
         "code".to_string(),
         Value::Number(serde_json::Number::from(result.status)),
     );
-    // `json?.url || ""` — nilai bukan string juga ikut apa adanya kalau truthy.
     for kunci in ["url", "size", "filename"] {
-        let nilai = json
-            .as_ref()
-            .and_then(|j| j.get(kunci))
-            .filter(|v| truthy(v))
-            .cloned()
-            .unwrap_or(Value::String(String::new()));
+        let nilai = match json.as_ref().and_then(|j| j.get(kunci)) {
+            Some(Value::String(s)) if !s.is_empty() => Value::String(s.clone()),
+            Some(v) if !v.is_null() && !v.is_boolean() => v.clone(),
+            _ => Value::String(String::new()),
+        };
         out.insert(kunci.to_string(), nilai);
     }
     Ok(Value::Object(out))
@@ -443,14 +404,14 @@ mod tests {
         );
         assert_eq!(cari_header(&p[0], "priority").as_deref(), Some("u=1, i"));
 
-        // Body: header part + byte berkas + penutup, persis seperti JS.
+        // Body: header part + byte berkas + penutup.
         let body = p[0].body.as_ref().unwrap().bytes().to_vec();
         let kepala = format!(
             "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"foto.PNG\"\r\nContent-Type: image/png\r\n\r\n"
         );
         let ekor = format!("\r\n--{boundary}--\r\n");
         let handelt = body.starts_with(kepala.as_bytes()) && body.ends_with(ekor.as_bytes());
-        assert!(handelt, "bentuk body harus sama dengan createMultipartBody");
+        assert!(handelt, "bentuk body multipart tidak sesuai");
         let isi = &body[kepala.len()..body.len() - ekor.len()];
         assert_eq!(isi, &[0xAA, 0xBB][..]);
         assert_eq!(
@@ -498,9 +459,8 @@ mod tests {
 
     #[test]
     fn challenge_tanpa_pola_tonumbers_tidak_mengulang_unggahan() {
-        // JS: `solveJsChallenge` balas `""` kalau regex `toNumbers` tidak
-        // cocok, dan `if (challengeCookie)` falsehood → tidak ada percobaan
-        // ulang. Persis itu yang harus terjadi di port.
+        // Respons memuat `slowAES.decrypt` tetapi tidak memuat pola `toNumbers`,
+        // jadi tidak ada challenge yang diselesaikan dan unggahan tidak diulang.
         let http = StubHttp::baru(vec![
             (
                 200,
@@ -521,13 +481,9 @@ mod tests {
 
     #[test]
     fn challenge_di_respons_post_yang_punya_pola_menghasilkan_galat() {
-        // Bentuk respons challenge sungguhan: halaman yang memanggil
-        // `slowAES.decrypt` (itu juga syarat JS `imgdrop.js:180`) dan memuat
-        // variabel `toNumbers`. Tanpa `slowAES.decrypt`/`__test=` di body,
-        // JS pun tidak akan mencoba challenge — jadi fixture lama salah.
-        // Di sini pola `toNumbers` cocok, jadi JS benar-benar mendekripsi
-        // (dan mengunggah ulang). Port tidak punya AES, jadi dilaporkan
-        // sebagai galat — bukan cookie palsu.
+        // Respons memuat `slowAES.decrypt` dan variabel `toNumbers`, jadi
+        // challenge terdeteksi. Tanpa implementasi AES, unggahan dilaporkan
+        // sebagai galat tanpa percobaan ulang.
         let pola = r#"<script>slowAES.decrypt();var a=toNumbers("00"),b=toNumbers("11"),c=toNumbers("22")</script>"#;
         let http = StubHttp::baru(vec![
             (
@@ -573,15 +529,15 @@ mod tests {
 
     #[test]
     fn status_http_gagal_tetap_mengembalikan_objek_bukan_err() {
-        // `fetch` tidak melempar untuk 4xx, dan `status` dibentuk dari
-        // `res.ok && …` — jadi objek lengkap tetap dikembalikan.
+        // Status non-2xx tidak membuat unggahan melempar: objek lengkap tetap
+        // dikembalikan dengan `status: false`.
         let http = StubHttp::baru(vec![(
             503,
             r#"{"success":true,"url":"u"}"#.to_string(),
             Vec::new(),
         )]);
         let hasil = upload_image_dengan_cookie(&http, &[1], "a.png", Some("c=1")).unwrap();
-        assert_eq!(hasil["status"], false, "503 bukan res.ok");
+        assert_eq!(hasil["status"], false, "503 bukan respons 2xx");
         assert_eq!(hasil["code"], 503);
         assert_eq!(hasil["url"], "u", "payload tetap dibaca");
     }
@@ -605,7 +561,7 @@ mod tests {
     }
 
     #[test]
-    fn extname_dan_mime_mengikuti_js() {
+    fn extname_dan_mime() {
         assert_eq!(guess_mime("a/b/foto.JPG"), "image/jpeg");
         assert_eq!(guess_mime("foto.jpeg"), "image/jpeg");
         assert_eq!(guess_mime("foto.png"), "image/png");
@@ -620,16 +576,15 @@ mod tests {
     }
 
     #[test]
-    fn boundary_mengikuti_bentuk_webkit_dan_panjang_maksimal_16() {
+    fn boundary_berbentuk_webkit_dengan_16_karakter_acak() {
         for _ in 0..20 {
             let b = random_boundary();
             assert!(b.starts_with("----WebKitFormBoundary"));
             let sufiks = &b["----WebKitFormBoundary".len()..];
-            assert!(!sufiks.is_empty());
-            assert!(sufiks.len() <= 16, "slice(0, 16): {}", sufiks);
+            assert_eq!(sufiks.len(), 16, "{sufiks}");
             assert!(
                 sufiks.chars().all(|c| c.is_ascii_alphanumeric()),
-                "base64url lalu filter non-alnum: {sufiks}"
+                "sufiks harus alfanumerik: {sufiks}"
             );
         }
     }

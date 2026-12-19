@@ -1,7 +1,6 @@
 //! Mute/unmute chat.
 //!
-//! `Keterbatasan:` `sock.chatModify({ mute: 1 | null }, targetJid)` dan `m.react('✅')`
-//! tidak ada di `Ctx` API, jadi tidak dapat meniru perilaku versi awal apa adanya. Yang
+//! tidak tersedia di `Ctx`; yang diimplementasikan adalah bagian yang bisa dipetakan.
 //! dipindah: resolusi target (mention / quoted / nomor argumen / chat saat private) dan
 //! teks balasan. Aksi chatModify sendiri tidak dapat dilakukan di sini.
 
@@ -113,7 +112,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("mutechat").unwrap();
         assert_eq!(p.meta.name, "mutechat");
         assert_eq!(p.meta.alias, ["mute"]);
@@ -123,7 +122,6 @@ mod tests {
 
     #[test]
     fn without_target_and_in_group_shows_help() {
-        // versi awal: tanpa mention/quote/argumen, target hanya terisi saat `!m.isGroup`.
         // Di grup tanpa target, `targetJid` tetap null → kartu bantuan.
         let r = run(&[], None, false, true);
         assert!(body(&r).starts_with("🔇 *ᴍᴜᴛᴇ ᴄʜᴀᴛ*"));
@@ -131,7 +129,6 @@ mod tests {
 
     #[test]
     fn private_chat_without_target_mutes_the_chat_itself() {
-        // versi awal: `else if (!m.isGroup) targetJid = m.chat`.
         let r = run(&[], None, false, false);
         assert_eq!(body(&r), "🔇 *ᴄʜᴀᴛ ᴅɪᴍᴜᴛᴇ*\n\n> Target: 628111");
     }

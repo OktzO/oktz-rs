@@ -1,6 +1,6 @@
 //! Post Group Status V2 ke SEMUA grup.
 //!
-//! `Keterbatasan:` pesan `groupStatusMessageV2` (ring pink) tidak ada padanannya di `Reply`
+//! `Keterbatasan:` pesan `groupStatusMessageV2` (ring pink) tidak ada setara dengannya di `Reply`
 //! — tidak ada varian yang bisa mengirim status grup ke JID lain. Karena itu tidak ada grup
 //! yang berhasil dikirimi; jumlahnya dilaporkan apa adanya (Sukses 0, Gagal = jumlah grup),
 //! dan alasannya dijelaskan di doc-comment modul ini.
@@ -224,7 +224,7 @@ mod tests {
     }
 
     #[test]
-    fn terdaftar_dengan_meta_js() {
+    fn terdaftar_dengan_meta_yang_diharapkan() {
         let p = find("swgcv2all").unwrap();
         assert_eq!(p.meta.name, "swgcv2all");
         assert_eq!(p.meta.alias, ["statusgrupv2all"]);
@@ -294,7 +294,7 @@ mod tests {
     }
 
     #[test]
-    fn ringkasan_sama_dengan_js() {
+    fn ringkasan_sesuai_format() {
         assert_eq!(
             ringkasan(3, 0, 3),
             "✅ *sᴡɢᴄᴠ2 ᴀʟʠ sᴇʟᴇsᴀɪ*\n\n\

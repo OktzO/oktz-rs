@@ -1,7 +1,5 @@
 //! Status dan mode deteksi konten judol.
 //!
-//! `Keterbatasan:` `checkJudol` (deteksi per-pesan) tidak ikut — butuh `sock.sendMessage`
-//! untuk menghapus pesan dan melempar kicked, dan `Ctx` tidak punya keduanya. Yang dipindah
 //! di sini hanya handler `.antijudol`.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
@@ -15,10 +13,8 @@ pub(crate) const BAD_METHOD: &str = "❌ Metode tidak valid! Gunakan: `kick` ata
 pub(crate) const BAD_OPTION: &str =
     "❌ Opsi tidak valid! Gunakan: `on`, `off`, `metode kick`, `metode remove`";
 
-/// `db.setGroup(m.chat, { antijudol })` atau `{ antijudol, antijudolMode }`.
 ///
 /// Kedua field disimpan sebagai string `'on'`/`'off'` — bukan boolean
-/// `antimedia` — jadi `status.toUpperCase()` di versi awal selalu berlaku.
 fn write(ctx: &Ctx, message: &str, status: &str, mode: Option<&str>) -> Reply {
     let mut data = serde_json::json!({ "antijudol": status });
     if let Some(m) = mode {
@@ -72,7 +68,6 @@ pub fn antijudol(ctx: Ctx) -> Reply {
     match option.as_str() {
         "on" => return write(&ctx, ON, "on", None),
         "off" => return write(&ctx, OFF, "off", None),
-        // Shortcut versi awal: `kick` dan `remove` tanpa kata `metode` menulis pair
         // yang sama persis dengan `metode kick` / `metode remove`.
         "kick" => return write(&ctx, MODE_KICK, "on", Some("kick")),
         "remove" | "delete" => return write(&ctx, MODE_DELETE, "on", Some("remove")),
@@ -130,7 +125,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("antijudol").unwrap();
         assert_eq!(p.meta.name, "antijudol");
         assert_eq!(p.meta.alias, ["antijudi", "nojudi", "antislot"]);

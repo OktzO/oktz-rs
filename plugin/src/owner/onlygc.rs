@@ -4,10 +4,7 @@ use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
 use crate::common::first_keyword;
 
-/// `db.setting("onlyGc") || false` — nilai setting apa pun yang falsy (termasuk
-/// `undefined`) menjadi `false` untuk ditampilkan. Pelaporan TIDAK memakai
-/// `setting_bool(.., true)`: default di versi awal adalah `false`, bukan "belum
-/// diputuskan".
+/// Nilai non-boolean ditampilkan sebagai `false`. Default status adalah `false`.
 pub(crate) fn current_enabled(ctx: &Ctx) -> bool {
     ctx.setting("onlyGc")
         .and_then(serde_json::Value::as_bool)
@@ -46,7 +43,6 @@ pub(crate) fn invalid(prefix: &str) -> String {
     )
 }
 
-/// `db.setting("onlyGc", X)` + `db.setting("onlyGc", false)` pada cabang `on`
 /// Dua mutasi, dua key.
 pub(crate) fn set_only_gc(enabled: bool) -> Reply {
     let reply = if enabled { ON_MSG } else { OFF_MSG };
@@ -138,7 +134,7 @@ mod tests {
     // - registrasi & meta ------------------------------------------------
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("onlygc").unwrap();
         assert_eq!(p.meta.name, "onlygc");
         assert_eq!(p.meta.alias, ["onlygroup", "grouponly"]);
@@ -180,10 +176,8 @@ mod tests {
     }
 
     #[test]
-    fn a_non_boolean_setting_falls_back_to_the_js_default_false() {
-        // `db.setting("onlyGc") || false` — string apa pun yang truthy di versi awal
-        // sebenarnya akan tampil "Aktif", tapi `as_bool` tidak bisa meniru
-        // kejujuran `||`; yang diuji adalah fallback tidak panic.
+    fn a_non_boolean_setting_falls_back_to_the_default_false() {
+        // sebenarnya akan tampil "Aktif", tapi `as_bool` tidak bisa mengikuti
         let r = run(serde_json::json!({"onlyGc": "ya"}), "");
         assert!(text_of(&r).contains("Nonaktif ❌"));
         assert_eq!(count_of(&r), 0);
@@ -263,7 +257,6 @@ mod tests {
 
     #[test]
     fn matching_is_case_insensitive_because_the_command_is_lowercased() {
-        // versi awal: `m.text?.toLowerCase()` — jadi "ON" dan "on" sama.
         assert_eq!(
             setting_of(&run(serde_json::json!({}), "ON"), "onlyGc"),
             Some(serde_json::json!(true))

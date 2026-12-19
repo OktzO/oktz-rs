@@ -1,6 +1,5 @@
 //! Status cooldown panel create.
 //!
-//! `Keterbatasan:` `formatTime` di sini BUKAN milik `jedacreate.rs` — versi awal punya dua
 //! fungsi dengan nama sama dan bentuk berbeda: yang menyertakan detik pada level jam dan
 //! menulis `"0 detik"` untuk nilai non-positif.
 
@@ -11,7 +10,6 @@ use crate::panel::jedacreate::{DEFAULT_JEDA, JEDA_KEY, LAST_USED_KEY};
 
 pub(crate) const NO_ACCESS: &str = "❌ *ɢᴀɢᴀʟ*\n\n> Kamu tidak memiliki akses ke CPanel!";
 
-/// `formatTime(ms)` — berbeda dari padanannya
 /// `jedacreate.rs`: jam tetap membawa detik, dan nilai non-positif jadi
 /// `"0 detik"` (bukan `"Tanpa jeda"`).
 pub(crate) fn format_time(ms: i64) -> String {
@@ -53,14 +51,10 @@ fn clock_hms(ms: i64) -> String {
     format!("{}:{}:{}", pad2(h), pad2(m), pad2(s))
 }
 
-/// Guard versi awal: `hasAccessToServer` membaca file role di `database/cpanel/`
-/// Tidak ada padanannya di `Ctx`. Yang
-/// tersisa adalah cabang owner; lihat catatan batch.
 fn has_access(ctx: &Ctx) -> bool {
     ctx.is_owner
 }
 
-/// Badan balasan, dipisah dari handler supaya setting bisa diuji langsung.
 pub(crate) fn status_text(
     jeda_ms: i64,
     last_used: i64,
@@ -99,7 +93,6 @@ pub(crate) fn status_text(
     text.push_str(&format!("┃ {status_desc}\n"));
     text.push_str("╰┈┈⬡\n\n");
 
-    // `jedaMs === 0 ? 'OFF': formatTime(jedaMs)` — `OFF` tidak diformat ulang.
     let jeda_label = if jeda_ms == 0 {
         "OFF".to_string()
     } else {
@@ -148,8 +141,6 @@ pub fn cekjeda(ctx: Ctx) -> Reply {
         return Reply::text(NO_ACCESS);
     }
 
-    // `db.setting('panelCreateJeda') ?? DEFAULT_JEDA` — `??` hanya usherkan
-    // null/undefined, jadi `0` (jeda dimatikan) tetap `0`.
     let jeda_ms = match ctx.setting(JEDA_KEY) {
         Some(serde_json::Value::Number(n)) => n.as_i64().unwrap_or(0),
         _ => DEFAULT_JEDA,
@@ -196,7 +187,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let m = &find("cekjeda").unwrap().meta;
         assert_eq!(m.name, "cekjeda");
         assert_eq!(m.alias, ["jedastatus", "statusjeda"]);
@@ -215,7 +206,6 @@ mod tests {
     #[test]
     fn a_sender_without_cpanel_access_is_refused() {
         // Role owner/ceo/reseller dibaca dari file `database/cpanel/*.json`;
-        // tanpa akses itu, hanya owner yang lolos — sama seperti versi awal saat semua
         // file role kosong.
         let r = run(Value::Null, false);
         assert_eq!(text_of(&r), NO_ACCESS);

@@ -46,8 +46,6 @@ pub(crate) fn find_food(key: &str) -> Option<&'static (&'static str, &'static st
     FOODS.iter().find(|f| f.0 == key)
 }
 
-/// `pet.name`, `pet.level || 1`, `pet.exp || 0`, `pet.hunger` — semua pembacaan
-/// defensif karena bar bisa dibuat plugin lain.
 fn num(pet: &Map<String, Value>, key: &str) -> i64 {
     pet.get(key).and_then(Value::as_i64).unwrap_or(0)
 }
@@ -56,9 +54,6 @@ fn num_or(pet: &Map<String, Value>, key: &str, default: i64) -> i64 {
     crate::rpg::jualan::or_default(pet.get(key).and_then(Value::as_i64), default)
 }
 
-/// `expNeeded = (pet.level || 1) * 100` + blok naik level. Mengembalikan
-/// pesan level-up (bisa kosong). Satu kali naik per panggilan — sama
-/// versi awal yang hanya memeriksa sekali tanpa `while`.
 pub(crate) fn level_up(pet: &mut Map<String, Value>, base: (i64, i64, i64), shout: &str) -> String {
     let needed = num_or(pet, "level", 1) * 100;
     if num(pet, "exp") < needed {
@@ -107,7 +102,6 @@ pub(crate) fn level_up(pet: &mut Map<String, Value>, base: (i64, i64, i64), shou
 pub fn pet(ctx: Ctx) -> Reply {
     let mut rpg = rpg_map(&ctx);
 
-    // `if (!user.rpg.pet)` — `null` falsy, jadi pet null sama dengan belum punya.
     let Some(raw_pet) = ctx.user_field("rpg.pet").filter(|v| !v.is_null()).cloned() else {
         return Reply::text(ctx.tr_fill(
             "plugins.pet.kae45f0dc2a",
@@ -119,9 +113,6 @@ pub fn pet(ctx: Ctx) -> Reply {
     };
     let mut pet = raw_pet.as_object().cloned().unwrap_or_default();
 
-    // `PET_TYPES[pet.type]` di versi awal adalah `undefined` kalau jenis asing,
-    // baris berikutnya langsung accessing `.name` — TypeError. Di sini jenis
-    // asing ditolak eksplisit supaya tidak menggagalkan seluruh handler.
     let kind = pet
         .get("type")
         .and_then(Value::as_str)
@@ -385,7 +376,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("pet").unwrap();
         assert_eq!(p.meta.name, "pet");
         assert_eq!(p.meta.alias, ["mypet", "hewanku", "peliharaan"]);
@@ -455,8 +446,6 @@ mod tests {
 
     #[test]
     fn an_unknown_action_prints_the_card_instead_of_falling_silent() {
-        // `handler` di versi awal mengembalikan `undefined` untuk aksi tak dikenal
-        // lolos daftar aksi — sama seperti tanpa-balas. Di sini tetap kartu.
         let r = run(&["terbang"], with_pet(serde_json::json!({})));
         assert!(text_of(&r).starts_with("🐾 *Buku Identitas Peliharaan*"));
         assert!(r.mutations().is_empty());

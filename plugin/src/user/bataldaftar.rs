@@ -1,16 +1,10 @@
 //! Batalkan sesi pendaftaran yang aktif.
 //!
-//! `Keterbatasan:` `getRegistrationSessionKey` di versi awal menormalkan `@lid` lebih dulu
-//! lewat `lidToJid`, jadi kunci di sini cukup digit dari `m.sender` penuh (suffix `:device`
-//! ikut terhitung, sama seperti `replace(/[^0-9]/g,"")`). Plugin `daftar` yang menulis sesi
-//! harus memakai kunci yang sama; lihat `Keterbatasan:` di modul itu.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
 const NONE: &str = "❌ Kamu tidak punya sesi pendaftaran aktif.";
 
-/// `getRegistrationSessionKey` + kunci legacy yang dicoba
-/// `getRegistrationSessionEntry`.
 fn keys_for(ctx: &Ctx) -> Vec<String> {
     let raw = ctx.sender.trim();
     let digits: String = raw.chars().filter(char::is_ascii_digit).collect();
@@ -78,7 +72,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("bataldaftar").unwrap();
         assert_eq!(p.meta.name, "bataldaftar");
         assert_eq!(p.meta.alias, ["cancelreg", "canceldaftar", "regcancel"]);
@@ -93,10 +87,7 @@ mod tests {
         assert_eq!(p.meta.energi, 0);
         assert!(!p.meta.is_group && !p.meta.is_private);
         assert!(!p.meta.is_owner && !p.meta.is_premium);
-        assert!(
-            p.meta.skip_registration,
-            "JS set skipRegistration: true — tanpa ini pluginnya tak terjangkau"
-        );
+        assert!(p.meta.skip_registration, "skip_registration true");
     }
 
     #[test]
@@ -168,7 +159,6 @@ mod tests {
         assert!(store.lock().unwrap().contains_key("628999"));
     }
 
-    // `getRegistrationSessionKey` = `jid.replace(/[^0-9]/g, "")` Applied
     // JID PENUH, jadi `628111:5@s.whatsapp.net` → `6281115`, bukan `628111`.
     #[test]
     fn the_key_is_digits_only_so_a_device_suffix_shifts_it() {
@@ -207,7 +197,6 @@ mod tests {
         );
     }
 
-    // `getRegistrationSessionEntry` jatuh ke kunci legacy
     // berupa JID mentah apa adanya kalau kunci digit tidak ada.
     #[test]
     fn a_session_stored_under_the_raw_jid_is_still_found() {

@@ -2,7 +2,7 @@
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
-use crate::common::{akses_aktif, akses_entries, akses_id, id_dari_target, now_ms, parse_int};
+use crate::common::{akses_aktif, akses_entries, akses_id, id_dari_target, now_ms};
 use oktz_wa::bot::status_expired;
 
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
@@ -50,12 +50,12 @@ fn to_number(jid: &str) -> String {
     jid.chars().take_while(|c| *c != '@').collect()
 }
 
-/// `m.args.find(a => /^\d+$/.test(a) && a.length <= 4)`.
+/// Argumen hari: angka 1-4 digit pertama.
 fn days_arg(ctx: &Ctx) -> i64 {
     ctx.args
         .iter()
         .find(|a| !a.is_empty() && a.chars().count() <= 4 && a.chars().all(|c| c.is_ascii_digit()))
-        .and_then(|a| parse_int(a))
+        .and_then(|a| a.parse::<i64>().ok())
         .unwrap_or(DEFAULT_DAYS)
 }
 
@@ -275,7 +275,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("addpartner").unwrap();
         assert_eq!(p.meta.name, "addpartner");
         assert_eq!(p.meta.alias, ["delpartner", "listpartner"]);

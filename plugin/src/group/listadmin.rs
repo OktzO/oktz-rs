@@ -8,13 +8,10 @@ use crate::common::tampil_peserta;
 pub(crate) const NO_ADMIN: &str = "❌ *ɢᴀɢᴀʟ*\n\n> Tidak ada admin di grup ini.";
 const HEAD: &str = "👑 *ʟɪsᴛ ᴀᴅᴍɪɴ*\n\n";
 
-/// `admins.find(a => a.admin === 'superadmin')` — yang PERTAMA, dan `find`
-/// mengembalikan `undefined` kalau tidak ada.
 pub(crate) fn owner_of<'a>(admins: &[&'a Participant]) -> Option<&'a Participant> {
     admins.iter().copied().find(|a| a.is_owner)
 }
 
-/// `admins.filter(a => a.admin === 'admin')` — superadmin TIDAK ikut, karena
 /// di wire `admin` itu string berbeda (`'admin'` vs `'superadmin'`), bukan
 /// boolean yang menumpuk.
 pub(crate) fn regular_admins<'a>(admins: &[&'a Participant]) -> Vec<&'a Participant> {
@@ -119,7 +116,7 @@ mod tests {
     // - registrasi & meta ------------------------------------------------
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("listadmin").unwrap();
         assert_eq!(p.meta.name, "listadmin");
         assert_eq!(p.meta.alias, ["admins", "adminlist"]);
@@ -130,7 +127,6 @@ mod tests {
         assert_eq!(p.meta.cooldown, 10);
         assert_eq!(p.meta.energi, 0);
         assert!(p.meta.is_group && !p.meta.is_private);
-        // `isAdmin: false` dan `isBotAdmin: false` — siapa pun boleh melihat.
         assert!(!p.meta.is_admin);
         assert!(!p.meta.is_bot_admin);
         assert!(p.meta.is_enabled);
@@ -251,7 +247,6 @@ mod tests {
         assert_eq!(out.matches("👑 @").count(), 1, "owner hanya yang pertama");
         assert!(out.contains("👑 @628111"));
         // Superadmin kedua TIDAK jadi admin biasa: di wire `admin`-nya string
-        // `'superadmin'`, dan filter versi awal cuma mengambil `'admin'`.
         assert!(!out.contains("```1. @628222```"));
         assert!(
             !out.contains("━━━ ᴀᴅᴍɪɴ ━━━"),

@@ -1,8 +1,5 @@
 //! Sakelar antiblokir gambar/video/audio/dokumen.
 //!
-//! `Keterbatasan:` hanya handler `.antimedia` yang dipindah. `checkAntimedia` (pemeriksaan
-//! per-pesan) butuh `sock.sendMessage` untuk menghapus pesan — `Ctx` tidak punya itu.
-//! `gpMsg` yang membaca `config.groupProtection` ikut tidak dipindah karena hanya dipakai
 //! `checkAntimedia`.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
@@ -40,7 +37,10 @@ pub fn antimedia(ctx: Ctx) -> Reply {
         .unwrap_or_default();
 
     if action.is_empty() {
-        let on = crate::common::js_truthy(ctx.group_field("antimedia"));
+        let on = ctx
+            .group_field("antimedia")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
         return Reply::text(ctx.tr_fill(
             "plugins.antimedia.kd8e5c6609f",
             &[("p0", (if on { "✅ ON" } else { "❌ OFF" }))],
@@ -90,7 +90,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("antimedia").unwrap();
         assert_eq!(p.meta.name, "antimedia");
         assert_eq!(p.meta.alias, ["nomedia"]);

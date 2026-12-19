@@ -33,13 +33,10 @@ fn enchant_level(rpg: &Map<String, Value>, key: &str) -> i64 {
         .unwrap_or(0)
 }
 
-/// `Math.max(20, successRate - currentLevel * 5)` — lantai 20%.
 fn adjusted_rate(rate: i64, level: i64) -> i64 {
     (rate - level * 5).max(20)
 }
 
-/// `Math.random() * 100 < adjustedRate` — sumber acak tunggal plugin ini.
-/// `rate` dalam persen, `roll` dalam 0..1. `<` ketat, sama seperti versi awal.
 fn roll_succeeds(rate: i64, roll: f64) -> bool {
     roll * 100.0 < rate as f64
 }
@@ -139,7 +136,6 @@ pub fn enchant(ctx: Ctx) -> Reply {
             .unwrap_or_default();
         enchants.insert(key.clone(), serde_json::json!(level + 1));
         rpg.insert("enchants".into(), Value::Object(enchants));
-        // `user.rpg[item.stat] = (user.rpg[item.stat] || 0) + item.bonus`
         let cur = or_default(rpg.get(stat).and_then(Value::as_i64), 0);
         rpg.insert(stat.to_string(), serde_json::json!(cur + bonus));
 
@@ -219,7 +215,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("enchant").unwrap();
         assert_eq!(p.meta.name, "enchant");
         assert_eq!(p.meta.alias, ["upgrade", "tingkatkan"]);
@@ -308,7 +304,6 @@ mod tests {
 
     #[test]
     fn the_cost_scales_with_the_current_level_and_blocks_an_empty_purse() {
-        // level 2 -> cost = 500 * 3 = 1.500.
         let r = run(
             serde_json::json!({ "inventory": { "sword": 1 }, "rpg": { "enchants": { "sword": 2 } },
                     "koin": 1_499 }),
@@ -382,7 +377,6 @@ mod tests {
             }
             lost += 1;
             let data = write_of(&r);
-            // level 9 -> cost 500 * 10 = 5.000, rate max(20, 70 - 45) = 25%.
             assert_eq!(data["koin"], serde_json::json!(5_000));
             assert!(data.get("exp").is_none(), "gagal tak dapat exp");
             assert!(data.get("rpg").is_none(), "gagal tak menyentuh rpg");
@@ -394,7 +388,6 @@ mod tests {
         );
     }
 
-    /// `Math.max(20, rate - level * 5)` — tidak pernah di bawah 20.
     #[test]
     fn the_success_rate_never_falls_below_twenty_percent() {
         assert_eq!(adjusted_rate(70, 0), 70);

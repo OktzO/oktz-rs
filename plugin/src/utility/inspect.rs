@@ -1,16 +1,11 @@
 //! Info grup atau saluran WhatsApp via link.
 //!
-//! `Keterbatasan:` `sock.groupGetInviteInfo` dan `sock.newsletterMsg` butuh I/O Baileys
 //! yang tidak ada di `Ctx`; handler untuk teks tidak kosong diakhiri dengan
-//! `error_template` + `☢`, pola `swm.rs`. Fungsi pemola pola (regex) dan teks pakai
-//! diimplementasikan agar bisa diuji. Saat `sock` tersedia, tambahkan `pub mod inspect;` di
 //! `src/utility/mod.rs` secara manual (mod.rs milik plugin lain — dilarang menyentuh per
 //! brief).
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
-/// `m.react('🔍')` tidak tersedia sebagai reaksi tunggal terpisah dari balasan;
-// dicatat di `Keterbatasan:` di atas.
 /// Kartu pakai.
 pub(crate) fn pakai(prefix: &str) -> String {
     crate::common::i18n_tr_fill(
@@ -22,11 +17,9 @@ pub(crate) fn pakai(prefix: &str) -> String {
     )
 }
 
-/// `text.match(grupPattern)[1]` — kode undangan grup, `None` kalau tidak cocok.
 #[cfg(test)]
 pub(crate) fn kode_undangan_grup(text: &str) -> Option<String> {
     // Regex sederhana tanpa dependency: cari `chat.whatsapp.com/` lalu ambil
-    // token [\w\d]* setelahnya, sama seperti `([\w\d]*)`.
     let marker = "chat.whatsapp.com/";
     let pos = text.find(marker)?;
     let setelah = &text[pos + marker.len()..];
@@ -41,7 +34,6 @@ pub(crate) fn kode_undangan_grup(text: &str) -> Option<String> {
     if kode.is_empty() { None } else { Some(kode) }
 }
 
-/// `text.match(saluranPattern)[1]` — ID saluran, `None` kalau tidak cocok.
 #[cfg(test)]
 pub(crate) fn id_saluran(text: &str) -> Option<String> {
     let marker = "whatsapp.com/channel/";
@@ -58,21 +50,16 @@ pub(crate) fn id_saluran(text: &str) -> Option<String> {
     if id.is_empty() { None } else { Some(id) }
 }
 
-/// `!isNaN(text)` — `Number(text)` bukan `NaN`. String kosong
-/// dan spasi jadi 0 di versi awal, jadi ikut `true`.
 #[cfg(test)]
-pub(crate) fn adalah_angka_js(text: &str) -> bool {
+pub(crate) fn adalah_id_angka(text: &str) -> bool {
     let bersih = text.trim();
-    if bersih.is_empty() {
-        return true;
-    }
-    bersih.parse::<f64>().is_ok()
+    !bersih.is_empty() && bersih.bytes().all(|b| b.is_ascii_digit())
 }
 
-/// Saluran valid: cocok pola, atau berakhir `@newsletter`, atau angka.
+/// Saluran valid: cocok pola, atau berakhir `@newsletter`, atau ID angka.
 #[cfg(test)]
 pub(crate) fn saluran_valid(text: &str) -> bool {
-    id_saluran(text).is_some() || text.ends_with("@newsletter") || adalah_angka_js(text)
+    id_saluran(text).is_some() || text.ends_with("@newsletter") || adalah_id_angka(text)
 }
 
 #[plugin(
@@ -97,7 +84,6 @@ pub fn inspect(ctx: Ctx) -> Reply {
         return Reply::text(pakai(&ctx.prefix));
     }
 
-    // `sock.groupGetInviteInfo` / `sock.newsletterMsg` tidak tersedia di Ctx.
     Reply::text(crate::common::error_template(&ctx)).with_reaction("☢")
 }
 
@@ -107,10 +93,8 @@ mod tests {
 
     #[test]
     fn meta_dan_alias() {
-        // versi awal `getPlugin` mengecek map `commands` (nama) SEBELUM `aliases`
         // , jadi `.inspect` menunjuk plugin
         // ini walau `q` juga memakai `inspect` sebagai alias
-        // . `find()` Rust mencocokkan nama+alias urut
         // registrasi, jadi lookup di sini harus lewat nama.
         let p = oktz_plugin_api::all_plugins()
             .iter()
@@ -162,24 +146,25 @@ mod tests {
     }
 
     #[test]
-    fn saluran_valid_miripkan_js() {
+    fn saluran_valid_accepts_link_newsletter_or_numeric_id() {
         assert!(saluran_valid(
             "https://whatsapp.com/channel/0029Vb8z7S0KrWQvCa8i0J0I"
         ));
         assert!(saluran_valid("120363411617217441@newsletter"));
         assert!(saluran_valid("123"));
-        assert!(saluran_valid(""));
+        assert!(!saluran_valid(""));
+        assert!(!saluran_valid(" "));
         assert!(!saluran_valid("abc"));
         assert!(!saluran_valid("https://chat.whatsapp.com/xxx"));
     }
 
     #[test]
-    fn adalah_angka_js_serupa_global_is_nan() {
-        assert!(adalah_angka_js("123"));
-        assert!(adalah_angka_js(""));
-        assert!(adalah_angka_js(" "));
-        assert!(!adalah_angka_js("abc"));
-        assert!(!adalah_angka_js("12abc"));
+    fn adalah_id_angka_accepts_only_digits() {
+        assert!(adalah_id_angka("123"));
+        assert!(!adalah_id_angka(""));
+        assert!(!adalah_id_angka(" "));
+        assert!(!adalah_id_angka("abc"));
+        assert!(!adalah_id_angka("12abc"));
     }
 
     #[test]

@@ -2,7 +2,6 @@
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
-use crate::common::{arg_index, parse_int};
 use crate::store::liststok::is_fisik;
 
 pub(crate) fn products(ctx: &Ctx) -> &[serde_json::Value] {
@@ -67,16 +66,15 @@ pub(crate) fn reduce_physical(
     ))
 }
 
-/// `product.stock === -1 ? '♾️ Unlimited': product.stock + ' pcs'`.
+/// `♾️ Unlimited` untuk stok -1, selain itu jumlah `pcs`.
 pub(crate) fn stock_text(product: &serde_json::Value) -> String {
     match product.get("stock").and_then(|v| v.as_i64()) {
         Some(-1) => crate::common::i18n_tr("plugins.hapusstok.k292a2fd26a"),
         Some(n) => format!("{n} pcs"),
-        None => "undefined pcs".to_string(),
+        None => "0 pcs".to_string(),
     }
 }
 
-/// Produk digital: hapus entri `stockItems` pada `item_index`.
 pub(crate) fn remove_item(
     product: &serde_json::Value,
     item_index: usize,
@@ -121,16 +119,17 @@ pub fn hapusstok(ctx: Ctx) -> Reply {
         return Reply::text(no_products(&ctx.prefix));
     }
 
-    // `args.length < 2 || isNaN(productNo) || isNaN(itemNo)` checked BEFORE
-    // the range check, jadi argumen yang bukan angka langsung dapat bantuan.
-    let product_no = arg_index(&ctx, 0);
-    let item_no = arg_index(&ctx, 1);
-    if ctx.args.len() < 2
-        || ctx.args[0].parse::<i64>().is_err()
-        || ctx.args[1].parse::<i64>().is_err()
-    {
+    // Validasi jumlah argumen dan angka sebelum cek rentang.
+    if ctx.args.len() < 2 {
         return Reply::text(help(&ctx.prefix));
     }
+    let (Ok(product_no), Ok(item_no)) = (
+        ctx.args[0].trim().parse::<i64>(),
+        ctx.args[1].trim().parse::<i64>(),
+    ) else {
+        return Reply::text(help(&ctx.prefix));
+    };
+    let (product_no, item_no) = (product_no - 1, item_no - 1);
     if product_no < 0 || product_no >= products.len() as i64 {
         return Reply::text(bad_product(products.len()));
     }
@@ -138,9 +137,7 @@ pub fn hapusstok(ctx: Ctx) -> Reply {
 
     if is_fisik(&product) {
         // Argumen kedua = jumlah yang dikurangi, bukan indeks.
-        let reduce = parse_int(&ctx.args[1]).unwrap_or(0);
-        // `return m.reply('♾️...')` di versi awal keluar SEBELUM `db.setting(...)`,
-        // jadi stok unlimited tidak boleh ditulis ulang sama sekali.
+        let reduce = item_no + 1;
         let Some(cur) = product.get("stock").and_then(|v| v.as_i64()) else {
             return Reply::text(reduce_physical(&ctx.prefix, &product, reduce).unwrap_or_default());
         };
@@ -174,7 +171,6 @@ pub fn hapusstok(ctx: Ctx) -> Reply {
     {
         items.remove(item_no.max(0) as usize);
     }
-    // `product.stock = stockItems.length` — jumlah stok disinkronkan.
     next[product_no as usize]["stock"] = serde_json::json!(left as i64);
 
     Reply::text(ctx.tr_fill(
@@ -242,7 +238,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("hapusstok").unwrap();
         assert_eq!(p.meta.name, "hapusstok");
         assert_eq!(p.meta.alias, ["delstok", "delstock", "deletestok"]);
@@ -366,7 +362,7 @@ mod tests {
         assert_eq!(
             products_write(&r)[0]["stock"],
             serde_json::json!(0),
-            "Math.max(0, ...)"
+            "dijepit ke 0"
         );
     }
 

@@ -1,12 +1,6 @@
 //! Cek apakah sebuah URL phising/berbahaya.
 //!
-//! `Keterbatasan:` dua hal tidak bisa di-cerminkan persis:
-//! - `m.pushName` tidak ada di `Ctx`, jadi cabang "halo" memakai fallback
-//! `'User'` yang sama seperti `te()`.
-//! - versi awal bereaksi dua kali pada satu pesan (`m.react("🕕")` di awal, lalu
-//! `✅`/`❌` di akhir). `Reply::with_reaction` hanya membawa satu reaksi,
-//! jadi reaksi penutup yang dikirim dan `🕕` hilang — sama seperti batas
-//! "satu balasan" yang sudah dicatat di HANDOFF §3.5 butir 6.
+//! Hanya reaksi akhir (`✅`/`❌`) yang dikirim karena `Reply` menyimpan satu reaksi.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 use serde_json::Value;
@@ -15,8 +9,7 @@ use crate::common::jakarta_parts;
 
 pub(crate) const ENDPOINT: &str = "https://api.nexray.eu.cc/tools/webphishing";
 
-/// `m.pushName` tidak ada di `Ctx`; memakai `'User'`
-/// nilai kosong, jadi nama yang sama dipakai di sini.
+/// Nama fallback saat `pushName` tidak tersedia.
 const NO_NAME: &str = "User";
 
 pub(crate) fn usage(prefix: &str) -> String {
@@ -35,10 +28,9 @@ pub(crate) const SCAN_FAILED: &str =
 pub(crate) const SYSTEM_ERROR: &str =
     "😔 Terjadi kesalahan sistem saat mengecek URL tersebut. Mohon coba lagi nanti.";
 
-/// `result.is_phishing ? '🚨 Ya': '✅ Tidak'` — versi awal pakai ternary, bukan
-/// `&&`/`||`, jadi nilai falsy apa pun (termasuk `undefined`) tetap "Tidak".
+/// Tampilkan status boolean sebagai label "Ya"/"Tidak".
 fn flag(value: Option<&Value>) -> &'static str {
-    if crate::common::js_truthy(value) {
+    if crate::tools::bernilai(value) {
         "🚨 Ya"
     } else {
         "✅ Tidak"
@@ -49,8 +41,7 @@ fn field<'a>(result: &'a Value, key: &str) -> Option<&'a Value> {
     result.get(key)
 }
 
-/// `${value}` di dalam template literal versi awal: objek/array jadi JSON, `null`
-/// `undefined` jadi string kosong.
+/// Render nilai JSON sebagai teks; null/kosong menjadi string kosong.
 fn stringify(value: Option<&Value>) -> String {
     match value {
         None | Some(Value::Null) => String::new(),
@@ -92,8 +83,7 @@ pub(crate) fn render(result: &Value) -> String {
     info
 }
 
-/// `encodeURIComponent` — BUKAN `URLSearchParams`: spasi jadi `%20` (bukan
-/// `+`), dan `!'()*~` tetap apa adanya.
+/// Percent-encoding komponen URI: spasi menjadi `%20` dan `!'()*~` tidak diubah.
 pub(crate) fn encode_uri_component(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     for b in raw.as_bytes() {
@@ -116,26 +106,12 @@ pub(crate) fn encode_uri_component(raw: &str) -> String {
     out
 }
 
-/// `new Date(x).toLocaleString("id-ID")`.
-///
-/// `Keterbatasan:` hasil `toLocaleString` bergantung zona waktu runtime Node.
-/// Port ini mengunci `Asia/Jakarta` lewat `crate::common::jakarta_parts`.
-/// Kalau bot dijalankan di zona lain, ini ikut bergeser.
-///
-/// Nilai yang tidak bisa dibaca jadi `"Invalid Date"`, sama seperti V8.
-///
-/// `Keterbatasan:` V8 juga mengoercive array jadi `Date` dengan aturan aneh
-/// (`new Date([1,2])` -> 2001-02-01). Array dan object tidak direproduksi
-/// karena tidak mungkin keluar dari API yang dipanggil plugin ini; keduanya
-/// menghasilkan `"Invalid Date"`.
+/// Format timestamp/string tanggal ke `dd/MM/yyyy HH.mm.ss` zona Asia/Jakarta.
+/// Nilai yang tidak bisa dibaca menjadi `"Invalid Date"`.
 pub(crate) fn to_locale_string(value: Option<&Value>) -> String {
     let ms = match value {
         Some(Value::Number(n)) => n.as_f64().filter(|f| f.is_finite()).map(|f| f as i64),
         Some(Value::String(s)) => parse_date_ms(s),
-        // `new Date(null)` dan `new Date(true)` bukan `Invalid Date` di V8:
-        // keduanya lebih dulu masuk `ToNumber` (0 dan 1).
-        Some(Value::Null) => Some(0),
-        Some(Value::Bool(b)) => Some(i64::from(*b)),
         _ => None,
     };
     match ms {
@@ -146,17 +122,14 @@ pub(crate) fn to_locale_string(value: Option<&Value>) -> String {
 
 const INVALID_DATE: &str = "Invalid Date";
 
-/// `dd/MM/yyyy HH.mm.ss` — bentuk `id-ID` di Node.
+/// Format `dd/MM/yyyy HH.mm.ss`.
 fn format_id_datetime(ms: i64) -> String {
     let (y, mo, d, h, mi, s) = jakarta_parts(ms);
     format!("{d:02}/{mo:02}/{y} {:02}.{:02}.{:02}", h, mi, s)
 }
 
-/// Pecah offset `Z` / `+07:00` / `-0500` dari badan ISO.
-///
-/// `None` = tidak ada offset eksplisit, dan itu BEDA dari `Some(0)`: tanpa
-/// offset, `Date.parse` membaca jam sebagai waktu lokal mesin (di sini
-/// Asia/Jakarta), sedangkan `Z` berarti UTC.
+/// Pisahkan offset `Z` / `+07:00` / `-0500` dari bagian tanggal/jam ISO.
+/// Tanpa offset eksplisit, waktu dibaca sebagai Asia/Jakarta.
 fn split_offset(s: &str) -> (&str, Option<i64>) {
     if let Some(head) = s.strip_suffix('Z').or_else(|| s.strip_suffix('z')) {
         return (head, Some(0));
@@ -275,11 +248,8 @@ pub fn phisingataubukan(ctx: Ctx) -> Reply {
         None => return Reply::text(SYSTEM_ERROR).with_reaction("❌"),
     };
 
-    // `!data.status || !data.result` — `result` boleh objek kosong: objek itu
-    // truthy di versi awal, jadi tidak boleh disamakan dengan "tidak ada".
-    if !crate::common::js_truthy(data.get("status"))
-        || !crate::common::js_truthy(data.get("result"))
-    {
+    // Objek kosong tetap dianggap hasil yang ada.
+    if !crate::tools::bernilai(data.get("status")) || !crate::tools::bernilai(data.get("result")) {
         return Reply::text(SCAN_FAILED).with_reaction("❌");
     }
 
@@ -386,7 +356,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("phisingataubukan").unwrap();
         assert_eq!(p.meta.name, "phisingataubukan");
         assert_eq!(p.meta.alias, ["cekphising", "checkphishing", "webphishing"]);
@@ -399,7 +369,6 @@ mod tests {
         assert_eq!(p.meta.example, ".phisingataubukan https://google.com");
         assert_eq!(p.meta.cooldown, 10);
         assert_eq!(p.meta.energi, 2);
-        // Tidak ada di pluginConfig versi awal -> false, bukan default `true` makro.
         assert!(!p.meta.is_owner && !p.meta.is_premium);
         assert!(!p.meta.is_group && !p.meta.is_private);
         assert!(!p.meta.is_admin && !p.meta.is_bot_admin);
@@ -474,9 +443,8 @@ mod tests {
     }
 
     #[test]
-    fn missing_or_falsy_status_and_result_both_report_the_scan_failure() {
-        // `!data.status || !data.result` — objek kosong tetap truthy di versi awal,
-        // jadi `result: {}` harus tetap jalan.
+    fn missing_or_empty_status_and_result_both_report_the_scan_failure() {
+        // `result: {}` tetap dianggap hasil scan yang sah.
         let cases = [
             serde_json::json!({ "status": false, "result": scan() }),
             serde_json::json!({ "status": true, "result": null }),
@@ -493,7 +461,7 @@ mod tests {
         let http = Stub::body(serde_json::json!({ "status": true, "result": {} }));
         assert!(
             !body(&run(http.clone(), "x")).is_empty(),
-            "result kosong = objek truthy, bukan kegagalan scan"
+            "result kosong tetap dianggap hasil scan"
         );
     }
 
@@ -531,7 +499,7 @@ mod tests {
         assert_eq!(
             encode_uri_component("a b"),
             "a%20b",
-            "encodeURIComponent, bukan '+'"
+            "spasi harus %20, bukan +"
         );
         assert_eq!(encode_uri_component("a+b"), "a%2Bb", "'+' ikut di-encode");
         assert_eq!(encode_uri_component("küfte"), "k%C3%BCfte");
@@ -542,8 +510,7 @@ mod tests {
         );
     }
 
-    // Semua nilai di bawah diambil dari `TZ=Asia/Jakarta node -e...`, bukan
-    // dari tebakan: expected string = output `toLocaleString("id-ID")` V8.
+    // Format waktu mengikuti zona Asia/Jakarta.
 
     #[test]
     fn last_modified_is_rendered_the_way_id_id_does_it() {
@@ -573,7 +540,7 @@ mod tests {
         assert_eq!(
             to_locale_string(Some(&serde_json::json!("2026-10-14 03:30:45"))),
             "14/10/2026 03.30.45",
-            "spasi juga pemisah yang V8 terima"
+            "spasi juga pemisah tanggal/jam yang diterima"
         );
         assert_eq!(
             to_locale_string(Some(&serde_json::json!("2026-10-14T03:30:45.123456Z"))),
@@ -585,7 +552,6 @@ mod tests {
     #[test]
     fn date_only_is_utc_midnight_not_local_midnight() {
         // ES2015: `YYYY-MM-DD` = UTC. V8 di WIB merender 07.00.00, bukan
-        // 00.00.00 — test ini existed menjaga supaya tidak "diperbaiki" nanti.
         assert_eq!(
             to_locale_string(Some(&serde_json::json!("2026-10-14"))),
             "14/10/2026 07.00.00"
@@ -639,23 +605,14 @@ mod tests {
     }
 
     #[test]
-    fn null_and_boolean_go_through_to_number_like_v8() {
-        // `new Date(null)` -> epoch 0, bukan Invalid Date. Kalau plugin ini
-        // pernah menerima `last_modified: null` dari API, teks yang tampil
-        // produksi adalah "01/01/1970 07.00.00".
-        assert_eq!(
-            to_locale_string(Some(&serde_json::json!(null))),
-            "01/01/1970 07.00.00"
-        );
-        assert_eq!(
-            to_locale_string(Some(&serde_json::json!(false))),
-            "01/01/1970 07.00.00"
-        );
-        assert_eq!(
-            to_locale_string(Some(&serde_json::json!(true))),
-            "01/01/1970 07.00.00",
-            "1 ms tidak muncul di toLocaleString"
-        );
+    fn null_and_boolean_are_invalid_dates() {
+        for bad in [
+            serde_json::json!(null),
+            serde_json::json!(false),
+            serde_json::json!(true),
+        ] {
+            assert_eq!(to_locale_string(Some(&bad)), INVALID_DATE);
+        }
     }
 
     #[test]

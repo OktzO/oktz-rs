@@ -1,47 +1,30 @@
-//! `src/scraper/mconverter.js` — konversi berkas lewat mconverter.eu: init
-//! session, unggah bertahap 10 MB, lalu polling sampai `finished`.
+//! Konversi berkas lewat `mconverter.eu`: init session, unggah bertahap 10 MB,
+//! lalu polling sampai selesai.
 //!
-//! Yang ikut disalin dari JS:
-//! - Header tetap `CONFIG.HEADERS` (User-Agent, Origin, Referer,
-//!   X-Requested-With) untuk semua permintaan AJAX; `initSession` Setting
-//!   `"X-Requested-With": undefined` berarti header itu TIDAK dikirim pada
-//!   GET beranda.
-//! - `mime.lookup(inputPath) || "application/octet-stream"` — `mime.lookup`
-//!   mengembalikan `false` untuk ekstensi tak dikenal.
-//! - Unggah pertama hanya 1 byte (`start: 0, end: 0`), lalu potongan 10 MB
-//!   mulai byte 1. `awaiting_chunks` yang falsy menghentikan loop lebih awal.
-//! - Polling maksimal 100 kali dengan `await sleep(2000)` DI AWAL tiap
-//!   percobaan; `status === "error"` melempar `error_reason` (atau
-//!   `"Unknown error"`), `status === "finished"` mengembalikan URL unduhan.
-//! - Kegagalan apa pun setelah file ada dikembalikan sebagai
-//!   `{ error: e.message }`, bukan dilempar — hanya "File tidak ada" yang
-//!   kembali tanpa menyentuh jaringan.
-//!
-//! Beda yang diketahui (bukan hal yang bisa disembunyikan):
-//! - **Cookie jar disederhanakan.** `tough-cookie` + `axios-cookiejar-support`
-//!   menyimpan atribut lengkap (domain, path, kedaluwarsa) dan memilih cookie
-//!   per domain. Di sini cookie disimpan sebagai pasangan `k=v` per nama lalu
-//!   dikirim sebagai satu header `k=v; k=v`, tanpa atribut.
-//!
-//!   Persisnya: satu cookie per nama (nilai terbaru menimpa), seluruhnya dikirim
-//!   ke semua permintaan scraper ini — semuanya juga hanya ke `mconverter.eu`.
-//!   Perbedaan nyata hanya cookie bertanda `Expires` yang sudah kedaluwarsa.
-//! - **`sessionInitialized` jadi per-panggilan.** JS memakai flag modul jadi
-//!   beranda hanya diambil sekali per proses; port ini mengambilnya di awal tiap
-//!   panggilan karena crate ini tidak punya state global. Jalur jaringan jadi
-//!   satu permintaan ekstra per pemanggilan.
-//! - `fs.createReadStream(..., {start, end})` jadi potongan dari
-//!   `std::fs::read`; seluruh isi berkas masuk memori. Tidak ada bedanya pada
-//!   isi yang dikirim.
-//! - `localeCompare` tidak ada di Rust; urutan target memakai perbandingan
-//!   huruf-kecil lalu huruf-asing sebagai pemutus seri (lihat `urut_nama`).
+//! - Header AJAX tetap (User-Agent, Origin, Referer, X-Requested-With) untuk
+//!   endpoint AJAX; GET beranda tidak mengirim `X-Requested-With`.
+//! - Unggah pertama 1 byte, lalu potongan 10 MB mulai byte 1. Respons dengan
+//!   `awaiting_chunks` false menghentikan unggahan bertahap.
+//! - Polling maksimal 100 kali dengan jeda 2 detik antar percobaan. Status
+//!   `"error"` memakai `error_data.error_reason` (fallback `"Unknown error"`),
+//!   `"finished"` mengembalikan URL unduhan.
+//! - Kegagalan setelah berkas ditemukan dikembalikan sebagai
+//!   `{ error: pesan }`; berkas tidak ada mengembalikan `{ error: "File tidak ada" }`
+//!   tanpa request jaringan.
+//! - Cookie disimpan per nama (nilai terakhir menimpa), dikirim sebagai satu
+//!   header ke semua permintaan scraper ini.
+//! - Sesi diinisialisasi per panggilan karena crate tidak menyimpan state
+//!   global.
+//! - Seluruh isi berkas dibaca ke memori sebelum dipecah menjadi potongan.
+//! - Urutan target memakai perbandingan huruf-kecil lalu huruf-asing sebagai
+//!   pemutus seri.
 
 use std::sync::Arc;
 
 use oktz_plugin_api::{HttpBody, HttpCall, HttpError, HttpGet, HttpResponse, MultipartPart};
 use serde_json::{Map, Value, json};
 
-use crate::common::{field, truthy};
+use crate::common::field;
 
 const BASE_URL: &str = "https://mconverter.eu";
 const HOME: &str = "https://mconverter.eu/";
@@ -55,7 +38,7 @@ const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (
 const CHUNK_SIZE: u64 = 10 * 1024 * 1024;
 const PERCOBAAN: u32 = 100;
 
-/// Cookie jar disederhanakan — lihat catatan bedanya di kepala file.
+/// Cookie jar per nama.
 #[derive(Debug, Default)]
 struct CookieSederhana {
     pasangan: Vec<(String, String)>,
@@ -95,7 +78,7 @@ impl CookieSederhana {
     }
 }
 
-/// `CONFIG.HEADERS` — header yang dikirim ke setiap endpoint AJAX.
+/// Header yang dikirim ke setiap endpoint AJAX.
 fn header_ajax(req: HttpCall, jar: &CookieSederhana) -> HttpCall {
     let req = req
         .header("User-Agent", UA)
@@ -108,7 +91,8 @@ fn header_ajax(req: HttpCall, jar: &CookieSederhana) -> HttpCall {
     }
 }
 
-/// `new URLSearchParams({...}).toString()` — spasi `+`, hanya `*-._` lolos.
+/// Encode `application/x-www-form-urlencoded`: spasi menjadi `+`, hanya
+/// `*-._` dan alfanumerik yang dibiarkan.
 fn encode_form(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
@@ -124,8 +108,7 @@ fn encode_form(s: &str) -> String {
     out
 }
 
-/// `initSession()` (`mconverter.js:43-58`) — GET beranda,umbnail cookie
-/// sekalian. Kegagalan diabaikan (`catch` hanya `console.log`).
+/// Ambil beranda untuk cookie sesi; kegagalan jaringan diabaikan.
 fn init_session(http: &dyn HttpGet, jar: &mut CookieSederhana) {
     let req = HttpCall::get(HOME)
         .header("User-Agent", UA)
@@ -141,11 +124,7 @@ fn init_session(http: &dyn HttpGet, jar: &mut CookieSederhana) {
     }
 }
 
-/// `mime.lookup(path)` — ekstensi terakhir, huruf kecil. `None` berarti
-/// `false` di JS, jadi pemanggil memakai `application/octet-stream`.
-///
-/// Daftar ini hanya format yang masuk `SUPPORTED_SOURCES` dan lazim dipakai;
-/// `mime-types` asli punya database jauh lebih besar. Lihat laporan.
+/// MIME berdasarkan ekstensi terakhir (huruf kecil); `None` kalau tidak dikenal.
 fn mime_lookup(path: &str) -> Option<&'static str> {
     let ext = path.rsplit('.').next()?.to_lowercase();
     Some(match ext.as_str() {
@@ -215,13 +194,13 @@ fn mime_lookup(path: &str) -> Option<&'static str> {
     })
 }
 
-/// `path.basename(p)` — komponen terakhir setelah `/`.
+/// Komponen terakhir path setelah `/`.
 fn basename(p: &str) -> String {
     p.rsplit('/').next().unwrap_or(p).to_string()
 }
 
-/// Part `form.append("file", stream)` — stream tanpa opsi filename, jadi
-/// `form-data` mengirim `application/octet-stream` dan TANPA `filename=`.
+/// Part multipart berkas tanpa `filename`, dengan mimetype
+/// `application/octet-stream`.
 fn part_berkas(nama: &str, isi: Vec<u8>) -> MultipartPart {
     MultipartPart {
         name: nama.to_string(),
@@ -234,17 +213,15 @@ fn part_berkas(nama: &str, isi: Vec<u8>) -> MultipartPart {
     }
 }
 
-/// `a.name.localeCompare(b.name)` — tidak ada padanan persis di Rust.
-/// Huruf-kecil dulu supaya `MP4` dan `mp4` tidak jauh, huruf-asing sebagai
-/// pemutus seri supaya urutan tetap total (stabil).
+/// Urutan target: case-insensitive, lalu case-sensitive sebagai pemutus seri.
 fn urut_nama(a: &str, b: &str) -> std::cmp::Ordering {
     a.to_lowercase()
         .cmp(&b.to_lowercase())
         .then_with(|| a.cmp(b))
 }
 
-/// Kumpulkan objek yang punya `name` dan `mime` truthy dari pohon apa pun
-/// (`extractTargets`, `mconverter.js:76-85`). Array diproses berurutan.
+/// Kumpulkan objek yang punya `name` dan `mime` string tidak kosong dari pohon
+/// JSON apa pun. Array diproses berurutan.
 fn kumpulkan_target(node: &Value, keluar: &mut Vec<Value>) {
     match node {
         Value::Array(a) => {
@@ -253,8 +230,14 @@ fn kumpulkan_target(node: &Value, keluar: &mut Vec<Value>) {
             }
         }
         Value::Object(o) => {
-            let ada_nama = o.get("name").map(truthy).unwrap_or(false);
-            let ada_mime = o.get("mime").map(truthy).unwrap_or(false);
+            let ada_nama = o
+                .get("name")
+                .and_then(Value::as_str)
+                .is_some_and(|s| !s.is_empty());
+            let ada_mime = o
+                .get("mime")
+                .and_then(Value::as_str)
+                .is_some_and(|s| !s.is_empty());
             if ada_nama && ada_mime {
                 keluar.push(node.clone());
             }
@@ -266,15 +249,13 @@ fn kumpulkan_target(node: &Value, keluar: &mut Vec<Value>) {
     }
 }
 
-/// `getAvailableTargets(filename)` (`mconverter.js:62-98`).
+/// Daftar format target yang tersedia untuk ekstensi berkas.
 ///
-/// Balikan `array` target; `catch` di JS mengembalikan `[]`, jadi kegagalan
-/// juga `Ok([])` — bukan `Err`.
+/// Kegagalan jaringan atau respons tidak valid menghasilkan `Ok([])`.
 pub fn get_available_targets(http: &dyn HttpGet, filename: &str) -> Result<Value, HttpError> {
     let mut jar = CookieSederhana::default();
     init_session(http, &mut jar);
 
-    // `filename.split('.').pop().toLowerCase()`
     let ext = filename
         .rsplit('.')
         .next()
@@ -287,7 +268,6 @@ pub fn get_available_targets(http: &dyn HttpGet, filename: &str) -> Result<Value
     );
 
     let Ok(res) = res else {
-        // `catch` JS: `console.error` lalu `return []`.
         return Ok(json!([]));
     };
     jar.serap(&res);
@@ -297,8 +277,7 @@ pub fn get_available_targets(http: &dyn HttpGet, filename: &str) -> Result<Value
         kumpulkan_target(&formats, &mut semua);
     }
 
-    // `new Map(...)` menyimpan urutan kemunculan pertama tetapi nilai TERAKHIR
-    // untuk kunci yang sama — jadi entri sama menimpa isinya, bukan diduplikasi.
+    // Nama kembar menimpa isi tetapi mempertahankan posisi kemunculan pertama.
     let mut unik: Vec<Value> = Vec::new();
     for item in semua {
         let Some(nama) = item.get("name").and_then(Value::as_str) else {
@@ -321,31 +300,28 @@ pub fn get_available_targets(http: &dyn HttpGet, filename: &str) -> Result<Value
     Ok(Value::Array(unik))
 }
 
-/// `convert(inputPath, targetFormat)` (`mconverter.js:100-202`).
+/// Konversi berkas lokal ke format target.
 ///
-/// `inputPath` path lokal seperti di JS; seluruh isinya dibaca ke memori lalu
-/// dipecah jadi potongan yang persis sama dengan `createReadStream`.
+/// Seluruh isi berkas dibaca ke memori lalu diunggah bertahap. Kegagalan
+/// setelah berkas ditemukan dikembalikan sebagai `{ error: pesan }`.
 pub fn convert(
     http: &dyn HttpGet,
     input_path: &str,
     target_format: &str,
 ) -> Result<Value, HttpError> {
-    // `await initSession()` berjalan SEBELUM cek berkas di JS, jadi beranda
-    // tetap diambil walau berkasnya tidak ada.
-    let mut jar = CookieSederhana::default();
-    init_session(http, &mut jar);
-
     if !std::path::Path::new(input_path).exists() {
         return Ok(json!({ "error": "File tidak ada" }));
     }
+    let mut jar = CookieSederhana::default();
+    init_session(http, &mut jar);
+
     match alur(http, input_path, target_format, &mut jar) {
         Ok(v) => Ok(v),
-        // `catch` JS mengembalikan `{ error: e.message }`.
         Err(e) => Ok(json!({ "error": e.message })),
     }
 }
 
-/// Badan `convert` tanpa pembungkus `catch`.
+/// Badan `convert` tanpa pembungkus error.
 fn alur(
     http: &dyn HttpGet,
     input_path: &str,
@@ -359,7 +335,6 @@ fn alur(
     let filename = basename(input_path);
     let mime_type = mime_lookup(input_path).unwrap_or("application/octet-stream");
 
-    // Unggah pertama: hanya byte 0 (`start: 0, end: 0`).
     let params = format!(
         "target_format={}&total_size={}&source_mime={}&filename={}&abd=false&captcha=",
         encode_form(target_format),
@@ -374,20 +349,22 @@ fn alur(
     )?;
     jar.serap(&res);
     let data = res.json().unwrap_or(Value::Null);
-    if let Some(pesan) = field(&data, "error").filter(|v| truthy(v)) {
-        return Err(HttpError {
-            message: field(pesan, "message").map(teks_js).unwrap_or_default(),
-        });
+    if let Some(error) = data.get("error").filter(|v| !v.is_null()) {
+        let pesan = field(error, "message")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        return Err(HttpError { message: pesan });
     }
-    let token = data.get("token").cloned().unwrap_or(Value::Null);
-    if !truthy(&token) {
-        return Err(HttpError {
+    let token = data
+        .get("token")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| HttpError {
             message: "Gagal dapet token upload".to_string(),
-        });
-    }
-    let token = teks_js(&token);
+        })?
+        .to_string();
 
-    // Potongan 10 MB mulai byte 1.
     let mut start_byte: u64 = 1;
     while start_byte < ukuran {
         let end_byte = (start_byte + CHUNK_SIZE).min(ukuran);
@@ -399,21 +376,25 @@ fn alur(
         )?;
         jar.serap(&res);
         let data = res.json().unwrap_or(Value::Null);
-        if let Some(pesan) = field(&data, "error").filter(|v| truthy(v)) {
-            return Err(HttpError {
-                message: field(pesan, "message").map(teks_js).unwrap_or_default(),
-            });
+        if let Some(error) = data.get("error").filter(|v| !v.is_null()) {
+            let pesan = field(error, "message")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            return Err(HttpError { message: pesan });
         }
-        if !data.get("awaiting_chunks").map(truthy).unwrap_or(false) {
+        if !data
+            .get("awaiting_chunks")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        {
             break;
         }
         start_byte = end_byte;
     }
 
-    // Polling: `await sleep(2000)` di awal tiap percobaan.
     let url_progress = format!("{BASE_URL}{PROGRESS}?token={token}");
-    for _ in 0..PERCOBAAN {
-        jeda_polling();
+    for percobaan in 0..PERCOBAAN {
         let res = http.call(&header_ajax(HttpCall::get(&url_progress), jar))?;
         jar.serap(&res);
         let data = res.json().unwrap_or(Value::Null);
@@ -424,9 +405,10 @@ fn alur(
         if status == "error" {
             return Err(HttpError {
                 message: field(&data, "error_data.error_reason")
-                    .filter(|v| truthy(v))
-                    .map(teks_js)
-                    .unwrap_or_else(|| "Unknown error".to_string()),
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("Unknown error")
+                    .to_string(),
             });
         }
 
@@ -443,30 +425,22 @@ fn alur(
             );
             return Ok(Value::Object(out));
         }
+
+        if percobaan + 1 < PERCOBAAN {
+            jeda_polling();
+        }
     }
 
     Ok(json!({ "error": "Timeout waiting for conversion" }))
 }
 
-/// `String(v)` untuk nilai JSON.
-fn teks_js(v: &Value) -> String {
-    match v {
-        Value::String(s) => s.clone(),
-        Value::Bool(b) => b.to_string(),
-        Value::Number(n) => n.to_string(),
-        Value::Array(a) => a.iter().map(teks_js).collect::<Vec<_>>().join(","),
-        Value::Object(_) => "[object Object]".to_string(),
-        Value::Null => "null".to_string(),
-    }
-}
-
-/// `await new Promise(r => setTimeout(r, 2000))`.
+/// Jeda antar polling.
 #[cfg(not(test))]
 fn jeda_polling() {
     std::thread::sleep(std::time::Duration::from_millis(2000));
 }
 
-/// Di test tidak menunggu — perilaku selain jeda tetap sama.
+/// Di test tidak menunggu.
 #[cfg(test)]
 fn jeda_polling() {}
 
@@ -563,13 +537,11 @@ mod tests {
         path
     }
 
-    /// URL unggah pertama persis seperti yang dibangun `alur`.
+    /// URL unggah pertama yang dibangun `alur`.
     ///
-    /// `filename` di query diambil dari `path.basename(path)` berkas yang
-    /// BENAR-BENAR ada, dan berkas uji tinggal di temp dir dengan prefix
-    /// `oktz-test-<pid>-<n>-`. Jadi nama di fixture harus dihitung dari
-    /// `path`, bukan dari nama yang diminta test — kalau tidak, stub tidak
-    /// pernah kena dan hasilnya "tidak ada balasan untuk ...".
+    /// `filename` di query diambil dari nama berkas di `path`; berkas uji
+    /// tinggal di temp dir dengan prefix `oktz-test-<pid>-<n>-`, jadi nama di
+    /// fixture harus dihitung dari `path`.
     fn url_unggah_awal(path: &std::path::Path, target: &str, mime: &str, ukuran: usize) -> String {
         let nama = path.file_name().unwrap().to_string_lossy();
         format!(
@@ -598,8 +570,8 @@ mod tests {
         );
         assert_eq!(arr[0]["name"], "jpg", "urutan locale: jpg sebelum PNG");
         assert_eq!(arr[1]["name"], "PNG");
-        // `new Map` menyimpan nilai TERAKHIR untuk kunci kembar pada posisi
-        // kemunculan pertama, jadi entri PNG adalah objek `other` yang punya `x`.
+        // Nilai terakhir untuk nama kembar menimpa isi pada posisi kemunculan
+        // pertama, jadi entri PNG adalah objek `other` yang punya `x`.
         assert_eq!(arr[1]["mime"], "image/png");
         assert_eq!(arr[1]["x"], 1, "penimpaan pakai objek terbaru");
 
@@ -609,7 +581,7 @@ mod tests {
         assert_eq!(p[0].url, HOME);
         assert!(
             cari_header(&p[0], "x-requested-with").is_none(),
-            "X-Requested-With undefined tidak dikirim"
+            "X-Requested-With tidak dikirim"
         );
         assert_eq!(
             cari_header(&p[0], "sec-fetch-mode"),
@@ -642,7 +614,7 @@ mod tests {
         let up = url_unggah_awal(&path, "jpg", "image/png", 8);
         let http = StubHttp::baru(&[
             (up.as_str(), r#"{"token":"TOK"}"#),
-            // Potongan sisanya: `awaiting_chunks` falsy menghentikan loop.
+            // `awaiting_chunks` false menghentikan loop.
             (
                 "https://mconverter.eu/cf_nocache/ajax/upload.php?token=TOK&start_byte=1",
                 r#"{"awaiting_chunks":false}"#,
@@ -661,7 +633,7 @@ mod tests {
         );
 
         let p = http.permintaan.lock().unwrap();
-        // Urutan JS: beranda (cookie) → unggah 1 byte → potongan → polling.
+        // Urutan: beranda (cookie) → unggah 1 byte → potongan → polling.
         assert_eq!(p.len(), 4, "beranda, unggah awal, 1 potongan, 1 polling");
         assert_eq!(p[0].url, HOME, "permintaan pertama ambil cookie");
         let unggah = &p[1];
@@ -670,7 +642,7 @@ mod tests {
             panic!("body bukan multipart");
         };
         assert_eq!(parts[0].name, "file");
-        assert_eq!(parts[0].file_name, None, "createReadStream tanpa filename");
+        assert_eq!(parts[0].file_name, None, "part berkas tanpa filename");
         assert_eq!(
             parts[0].body.bytes(),
             b"A",
@@ -680,7 +652,7 @@ mod tests {
     }
 
     #[test]
-    fn token_kosong_mengembalikan_pesan_js() {
+    fn token_kosong_mengembalikan_pesan_gagal() {
         let path = nama_berkas_sementara("a.bin", b"xx");
         let up = url_unggah_awal(&path, "zip", "application/octet-stream", 2);
         let http = StubHttp::baru(&[(up.as_str(), r#"{"ok":true}"#)]);
@@ -758,15 +730,11 @@ mod tests {
     }
 
     #[test]
-    fn berkas_tidak_ada_setelah_init_session() {
-        // `initSession()` jalan lebih dulu di JS, jadi beranda tetap diambil
-        // walau berkasnya tidak ada — tapi tidak ada permintaan unggah.
+    fn berkas_tidak_ada_tanpa_request() {
         let http = StubHttp::baru(&[]);
         let hasil = convert(&http, "/tmp/tidak-ada-oktz-12345.zip", "jpg").unwrap();
         assert_eq!(hasil["error"], "File tidak ada");
-        let p = http.permintaan.lock().unwrap();
-        assert_eq!(p.len(), 1, "hanya init session");
-        assert_eq!(p[0].url, HOME);
+        assert!(http.permintaan.lock().unwrap().is_empty());
     }
 
     #[test]

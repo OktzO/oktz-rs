@@ -1,14 +1,9 @@
-//! Cari daftar drama pendek per kategori
+//! Cari daftar drama pendek per kategori.
 //!
-//! `Keterbatasan:` `config.APIkey?.covenant` tidak ada di `Ctx`, jadi guard selalu benar
-//! dan `explainFailure(MissingApiKeyError(..))` yang jadi balasan — sama seperti
-//! `download::sfiledl`.
-//!
-//! `Keterbatasan:` `fotoApi.covenant.meloloCategory` tidak diimplementasikan; jalur HTTP
-//! setelahnya tidak terjangkau selama kunci kosong, jadi hanya logika plugin yang dipindah:
-//! normalisasi hasil, pemotongan teks, dan susunan caption.
+//! Jalur HTTP belum aktif karena kunci covenant tidak tersedia di `Ctx`; normalisasi
+//! hasil, pemotongan teks, dan susunan caption tetap tersedia untuk pengujian.
 
-#![allow(dead_code)] // jalur HTTP tidak terjangkau tanpa kunci covenant
+#![allow(dead_code)] // jalur HTTP menunggu kunci covenant
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 use serde_json::Value;
@@ -17,15 +12,12 @@ use serde_json::Value;
 /// sekelasnya.
 pub(crate) const DEFAULT_MAX: usize = 90;
 
-/// `String(text || "")`, spasi dirapatkan, kosong jadi `-`.
+/// Rapikan whitespace dan potong teks; nilai kosong menjadi `-`.
 pub(crate) fn trim_text(text: Option<&Value>, max: usize) -> String {
     let raw = match text {
         None | Some(Value::Null) => String::new(),
         Some(Value::String(s)) => s.clone(),
-        // `String({})` = "[object Object]", `String(12)` = "12".
-        Some(Value::Bool(b)) => b.to_string(),
-        Some(Value::Number(n)) => n.to_string(),
-        Some(Value::Array(_)) | Some(Value::Object(_)) => String::from("[object Object]"),
+        Some(other) => other.to_string(),
     };
     let mut value = String::new();
     let mut in_ws = false;
@@ -62,9 +54,7 @@ pub(crate) fn help(prefix: &str) -> String {
     )
 }
 
-/// `explainFailure(new MissingApiKeyError("covenant", "APIKEY_COVENANT"), …)`
-/// . `command` sudah dirangkai jadi
-/// `` `${prefix}melolo` `` oleh pemanggil.
+/// Pesan kunci API belum diset; `command` sudah berisi prefix + nama command.
 pub(crate) fn api_key_belum_diset(command: &str) -> String {
     crate::common::i18n_tr_fill(
         "plugins.melolo.k3f4c7b2b96",
@@ -91,9 +81,7 @@ pub(crate) struct Drama {
     pub episodes: String,
 }
 
-/// `normalizeResults(data)` — `Object.entries(data || {})`, lalu tiap
-/// elemen array diratakan jadi satu drama. Urutan = urutan key objek, persis
-/// seperti `for..of Object.entries`.
+/// Ratakan setiap array pada objek hasil menjadi daftar drama.
 pub(crate) fn normalize_results(data: &Value) -> Vec<Drama> {
     let mut out = Vec::new();
     let Some(obj) = data.as_object() else {
@@ -121,31 +109,23 @@ pub(crate) fn normalize_results(data: &Value) -> Vec<Drama> {
     out
 }
 
-/// `item?.x || "-"` — `0` dan `""` falsy di versi awal.
+/// Nilai kolom; field hilang atau string kosong menjadi `-`.
 fn or_dash(value: Option<&Value>) -> String {
     match value {
         Some(Value::String(s)) if !s.is_empty() => s.clone(),
-        Some(Value::Number(n)) if n.as_f64().is_some_and(|f| f != 0.0) => n.to_string(),
-        Some(Value::Bool(true)) => "true".to_string(),
-        _ => "-".to_string(),
+        Some(Value::String(_)) | Some(Value::Null) | None => "-".to_string(),
+        Some(Value::Bool(b)) => b.to_string(),
+        Some(Value::Number(n)) => n.to_string(),
+        Some(other) => other.to_string(),
     }
 }
 
-/// `value ?? "-"` lalu `${..}` — `??` hanya kena `null`/`undefined`, jadi `0`
-/// dan `""` tetap tampil apa adanya (beda dari `||`).
+/// Nilai kolom; hanya `null`/field hilang yang menjadi `-`.
 fn null_coalesce(value: Option<&Value>) -> String {
     match value {
         None | Some(Value::Null) => "-".to_string(),
         Some(Value::String(s)) => s.clone(),
-        Some(Value::Bool(b)) => b.to_string(),
-        Some(Value::Number(n)) => n.to_string(),
-        // `${[1,2]}` = "1,2", `${[a:1]}` = "[object Object]".
-        Some(Value::Array(a)) => a
-            .iter()
-            .map(|v| null_coalesce(Some(v)))
-            .collect::<Vec<_>>()
-            .join(","),
-        Some(Value::Object(_)) => "[object Object]".to_string(),
+        Some(other) => other.to_string(),
     }
 }
 
@@ -250,7 +230,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("melolo").unwrap();
         assert_eq!(p.meta.name, "melolo");
         assert_eq!(p.meta.alias, ["melolodrama", "dramamelolo"]);
@@ -311,7 +291,7 @@ mod tests {
     }
 
     #[test]
-    fn trim_text_defaults_to_ninety_and_uses_string_coercion() {
+    fn trim_text_defaults_to_ninety_and_formats_json_values() {
         assert_eq!(DEFAULT_MAX, 90);
         assert_eq!(trim_text(None, DEFAULT_MAX), "-");
         assert_eq!(trim_text(Some(&Value::Null), DEFAULT_MAX), "-");
@@ -322,8 +302,7 @@ mod tests {
         );
         assert_eq!(
             trim_text(Some(&serde_json::json!({"a": 1})), DEFAULT_MAX),
-            "[object Object]",
-            "String(obj) di JS"
+            "{\"a\":1}"
         );
         assert_eq!(
             trim_text(Some(&Value::String(" a  b\n c ".into())), DEFAULT_MAX),
@@ -399,8 +378,7 @@ mod tests {
     }
 
     #[test]
-    fn zero_usage_cost_survives_because_the_js_uses_null_coalescing() {
-        // `result?.usage?.cost ?? "-"` — `0` bukan null, jadi tetap "0".
+    fn zero_usage_cost_is_displayed() {
         let items = vec![Drama {
             section: "s".into(),
             title: "t".into(),

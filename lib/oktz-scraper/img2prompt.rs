@@ -1,37 +1,31 @@
-//! `src/scraper/img2prompt.js` — kirim gambar ke `imageprompt.org` untuk
-//! mendapat prompt.
+//! Kirim gambar ke `imageprompt.org` untuk mendapat prompt.
 //!
-//! Yang ikut disalin dari JS:
-//! - `base64Url` SELALU diawali `data:image/webp;base64,` apa pun tipe
-//!   berkas sebenarnya (`img2prompt.js:10`) — plugin menulis `.webp` ke disk
-//!   supaya ini kebetulan benar.
-//! - `imageModelId: 0` dan `language: 'en'` ikut, dan urutan kunci body itu.
-//! - `catch` mengembalikan `{ status: 'eror', msg: e.message }` — ejaan
-//!   `'eror'` itu milik JS dan plugin Rails membacanya (`imgtoprompt.js:57`),
-//!   jadi tidak boleh dibetulkan.
-//! - Kunci `prompt`/`generatedAt` yang `undefined` tidak ikut hasil, persis
-//!   seperti `JSON.stringify`.
-//!
-//! Beda yang diketahui: JS membaca berkas dari disk (`fs.readFileSync(media)`)
-//! dan scraper Rust tidak menyentuh berkas. Byte gambar masuk sebagai argumen
-//! (`gambar`), base64-nya dihitung di sini. Kalau pemanggil salah handing MIME,
-//! body-nya tetap menyebut `image/webp` — sama seperti JS.
+//! - `base64Url` selalu diawali `data:image/webp;base64,` apa pun tipe byte
+//!   sebenarnya; `imageModelId: 0` dan `language: "en"` ikut di body JSON.
+//! - Hasil hanya memuat kunci `prompt`/`generatedAt` yang ada di respons.
+//! - Kegagalan transport atau HTTP dikembalikan sebagai objek
+//!   `{ status: "eror", msg }`; ejaan `eror` dipertahankan karena dibaca
+//!   pemanggil.
+//! - Body non-JSON menghasilkan objek kosong, bukan error.
 
+use base64::Engine;
 use oktz_plugin_api::{HttpCall, HttpError, HttpGet};
 use serde_json::{Map, Value, json};
 
-/// `imgtoprompt(media)` (`img2prompt.js:3-32`).
+/// Kirim byte gambar dan kembalikan prompt hasil.
 pub fn imgtoprompt(http: &dyn HttpGet, gambar: &[u8]) -> Result<Value, HttpError> {
     match alur(http, gambar) {
         Ok(v) => Ok(v),
-        // `catch(e){ return { status:'eror', msg: e.message } }`.
         Err(e) => Ok(json!({ "status": "eror", "msg": e.message })),
     }
 }
 
 fn alur(http: &dyn HttpGet, gambar: &[u8]) -> Result<Value, HttpError> {
     let body = json!({
-        "base64Url": format!("data:image/webp;base64,{}", base64(gambar)),
+        "base64Url": format!(
+            "data:image/webp;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(gambar)
+        ),
         "imageModelId": 0,
         "language": "en",
     });
@@ -43,11 +37,9 @@ fn alur(http: &dyn HttpGet, gambar: &[u8]) -> Result<Value, HttpError> {
             .header("referer", "https://imageprompt.org/image-to-prompt")
             .json(&body),
     )?;
-    // Body non-JSON di axios menjadi string; `r.data.prompt` lalu `undefined`,
-    // jadi hasilnya objek KOSONG — bukan error.
+    // Body non-JSON dianggap tidak punya field hasil.
     let data = res.json().unwrap_or(Value::Null);
 
-    // `r.data.prompt` / `r.data.generatedAt` — `undefined` tidak ikut hasil.
     let mut o = Map::new();
     for kunci in ["prompt", "generatedAt"] {
         if let Some(v) = data.get(kunci) {
@@ -55,33 +47,6 @@ fn alur(http: &dyn HttpGet, gambar: &[u8]) -> Result<Value, HttpError> {
         }
     }
     Ok(Value::Object(o))
-}
-
-/// `Buffer.toString('base64')` — abjad standar dengan padding `=`.
-fn base64(data: &[u8]) -> String {
-    const ABJAD: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
-    for blok in data.chunks(3) {
-        let b = [
-            blok[0],
-            *blok.get(1).unwrap_or(&0),
-            *blok.get(2).unwrap_or(&0),
-        ];
-        let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
-        out.push(ABJAD[(n >> 18) as usize & 63] as char);
-        out.push(ABJAD[(n >> 12) as usize & 63] as char);
-        out.push(if blok.len() > 1 {
-            ABJAD[(n >> 6) as usize & 63] as char
-        } else {
-            '='
-        });
-        out.push(if blok.len() > 2 {
-            ABJAD[n as usize & 63] as char
-        } else {
-            '='
-        });
-    }
-    out
 }
 
 #[cfg(test)]
@@ -165,15 +130,6 @@ mod tests {
     }
 
     #[test]
-    fn base64_sama_dengan_buffer_node() {
-        assert_eq!(base64(b""), "");
-        assert_eq!(base64(b"a"), "YQ==");
-        assert_eq!(base64(b"ab"), "YWI=");
-        assert_eq!(base64(b"abc"), "YWJj");
-        assert_eq!(base64(b"Mozilla/5.0"), "TW96aWxsYS81LjA=");
-    }
-
-    #[test]
     fn sukses_mengembalikan_prompt_dan_generated_at() {
         let http = Stub::baru(r#"{"prompt":"a cat","generatedAt":"2024-01-01"}"#);
         let hasil = imgtoprompt(&http, b"abc").unwrap();
@@ -221,8 +177,7 @@ mod tests {
     }
 
     #[test]
-    fn galat_4xx_kembali_sebagai_objek_eror_bukan_lempar() {
-        // axios melempar untuk 4xx dan `catch` hanya membungkusnya jadi objek.
+    fn galat_4xx_dikembalikan_sebagai_objek_eror() {
         let http = Stub::gagal("Request failed with status code 400");
         let hasil = imgtoprompt(&http, b"a").unwrap();
         assert_eq!(hasil["status"], "eror");
@@ -231,8 +186,6 @@ mod tests {
 
     #[test]
     fn badan_bukan_json_memberi_objek_kosong_bukan_error() {
-        // `r.data` jadi string, `r.data.prompt` jadi `undefined`, dan
-        // `JSON.stringify` membuangnya -> `{}`.
         let http = Stub::baru("<html>halo</html>");
         let hasil = imgtoprompt(&http, b"a").unwrap();
         assert_eq!(hasil, json!({}));

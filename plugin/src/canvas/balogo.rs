@@ -1,8 +1,6 @@
 //! Logo Blue Archive dua kolom dari maker API.
 //!
-//! `Keterbatasan:` `catch` di versi awal hanya menempel pada `sock.sendMedia`, satu-satunya
-//! operasi yang bisa melempar. Di sini media cuma URL dan upload-nya dikerjakan pipeline,
-//! jadi cabang `☢` + tidak punya sumber kegagalan dan tidak ditulis.
+//! Handler hanya menyusun URL media; pengunduhan dan pengiriman dikerjakan pipeline.
 
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 
@@ -10,8 +8,7 @@ use crate::tools::phisingataubukan::encode_uri_component;
 
 const MAKER_URL: &str = "https://api.nexray.eu.cc/maker/balogo?text=";
 
-/// `input.split(/[&,]/).map(s => s.trim()).filter(s => s)`
-/// Pemisah bisa `&` atau `,`, bagian kosong dibuang.
+/// Pisahkan input dengan `&` atau `,`, trim, dan buang bagian kosong.
 fn split_parts(input: &str) -> Vec<&str> {
     input
         .split(['&', ','])
@@ -81,7 +78,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("balogo").unwrap();
         assert_eq!(p.meta.name, "balogo");
         assert_eq!(p.meta.alias, ["bluearchivelogo"]);
@@ -139,7 +136,7 @@ mod tests {
 
     #[test]
     fn only_the_first_two_usable_parts_are_used() {
-        // `A & & B & C` -> ["A","B","C"]; teks ketiga dibuang seperti versi awal.
+        // `A & & B & C` -> ["A","B","C"]; teks ketiga dibuang.
         let r = run("A &  & B & C");
         assert_eq!(
             r.media_source(),

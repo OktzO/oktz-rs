@@ -2,7 +2,6 @@
 //!
 //! `Keterbatasan:` dua sumber runtime tidak ada di `Ctx`:
 //! 1. `config.mode` — variabel mutable. Yang dipakai adalah
-//! `db.setting('botMode')`, cermin durable-nya yang juga dibaca router
 //! (`mode_settings_from`, `pipeline.rs:250`).
 //! 2. `m.fromMe` — tidak ada di `Ctx`, jadi jalur `if (m.fromMe) return true`
 //! hilang; owner tetap harus lolos cek nomor di bawah.
@@ -11,14 +10,12 @@ use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
 use serde_json::Value;
 
-/// `config.owner.number` — cek kedua setelah `isOwner`.
 pub(crate) const OWNER_NUMBERS: [&str; 1] = ["6285608953677"];
 
 pub(crate) const DENIED: &str = "🚫 *ᴀᴋsᴇs ᴅɪᴛᴏʟᴀᴋ*\n\n> Hanya owner yang bisa mengubah mode bot!";
 pub(crate) const PUBLIC_TEXT: &str = "🌐 *ᴍᴏᴅᴇ ᴘᴜʙʟɪᴄ ᴀᴋᴛɪꜰ*\n\n> Bot sekarang merespon semua user!\n\n_Gunakan .self untuk menutup akses_";
 pub(crate) const ALREADY: &str = "ℹ️ Bot sudah dalam mode *public*";
 
-/// `db.setting('botMode') || config.mode || 'public'` — nilai kosong dibiarkan
 /// jatuh ke default, sama seperti `mode.rs:73-77`.
 pub(crate) fn current_mode(ctx: &Ctx) -> String {
     ctx.setting("botMode")
@@ -106,7 +103,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("public").unwrap();
         assert_eq!(p.meta.name, "public");
         assert_eq!(p.meta.alias, ["publicmode"]);
@@ -154,7 +151,7 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_or_empty_setting_falls_back_to_the_js_default_mode() {
+    fn a_missing_or_empty_setting_falls_back_to_the_default_mode() {
         for settings in [serde_json::json!({}), serde_json::json!({"botMode": ""})] {
             let r = run("6285608953677@s.whatsapp.net", true, settings);
             assert_eq!(text_of(&r), ALREADY, "config.mode default 'public'");
@@ -171,7 +168,7 @@ mod tests {
 
     #[test]
     fn an_owner_flagged_sender_outside_the_number_list_is_rejected() {
-        // `isOwner` di versi awal sudah berarti cfg, tapi `validateOwner` cek ulang —
+        // `isOwner` di plugin ini sudah berarti cfg, tapi `validateOwner` cek ulang —
         // dua-duanya harus benar.
         let r = run("628999999999@s.whatsapp.net", true, serde_json::json!({}));
         assert_eq!(text_of(&r), DENIED);

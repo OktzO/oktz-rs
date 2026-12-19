@@ -65,7 +65,6 @@ pub fn beg(ctx: Ctx) -> Reply {
     } else if money < 0 {
         serde_json::json!({ "koin": (koin + money).max(0) })
     } else {
-        // `db.save()` tanpa perubahan — tak ada yang perlu ditulis.
         return Reply::sequence_text(["🙏 *sᴇᴅᴀɴɢ ᴍᴇɴɢᴇᴍɪs...*".to_string(), text]);
     };
 
@@ -112,7 +111,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("beg").unwrap();
         assert_eq!(p.meta.name, "beg");
         assert_eq!(p.meta.alias, ["ngemis"]);
@@ -133,7 +132,7 @@ mod tests {
     }
 
     #[test]
-    fn the_outcome_table_keeps_every_js_row() {
+    fn outcome_table_contains_all_entries() {
         assert_eq!(RESPONSES.len(), 7);
         assert_eq!(
             RESPONSES[0],
@@ -189,7 +188,6 @@ mod tests {
 
     #[test]
     fn a_win_pays_exactly_one_of_the_three_paying_rows() {
-        // (koin, exp) dari tabel: (500, 10), (1000, 20), (2000, 50), (100, 5).
         let allowed = [(100, 5), (500, 10), (1000, 20), (2000, 50)];
         let mut seen = std::collections::BTreeSet::new();
         for _ in 0..900 {
@@ -216,11 +214,7 @@ mod tests {
         for _ in 0..900 {
             let r = run(serde_json::json!({ "koin": 100 }));
             if text_of(&r).contains("💸 Lost:") {
-                assert_eq!(
-                    write_of(&r)["koin"],
-                    serde_json::json!(0),
-                    "Math.max(0, 100 - 500)"
-                );
+                assert_eq!(write_of(&r)["koin"], serde_json::json!(0), "dijepit ke 0");
             }
         }
     }
@@ -237,10 +231,8 @@ mod tests {
         }
     }
 
-    /// Pesan sebelum jeda persis sama dengan versi awal dan selalu
-    /// mendahului pesan hasil.
     #[test]
-    fn output_sama_dengan_js() {
+    fn output_matches_expected() {
         for _ in 0..300 {
             let r = run(serde_json::json!({ "koin": 1_000, "exp": 0 }));
             let semua = crate::rpg::heal::reply_texts(&r);

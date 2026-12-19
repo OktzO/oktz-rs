@@ -1,97 +1,58 @@
-//! Pesan teks welcome & goodbye + `resolvePlaceholders` untuk grup.
+//! Teks welcome/goodbye grup dan substitusi placeholder untuk template kustom.
 //!
-//! Sumber JS yang diport apa adanya:
-//! - `plugins/group/welcome.js:9-32` resolvePlaceholders
-//! - `plugins/group/welcome.js:58-93` greetings/quotes/emojis/headers + undian acak
-//! - `plugins/group/welcome.js:107-122` susunan teks default
-//! - `plugins/group/welcome.js:96-106` cabang custom (groupData.welcomeMsg)
-//! - `plugins/group/welcome.js:365-370` cabang TEKS default (sendMessage text + mentions)
-//! - `plugins/group/goodbye.js:16-39` resolvePlaceholders
-//! - `plugins/group/goodbye.js:65-100` farewells/quotes/emojis/headers + undian acak
-//! - `plugins/group/goodbye.js:114-123` susunan teks default
-//! - `plugins/group/goodbye.js:103-113` cabang custom (groupData.goodbyeMsg)
-//! - `plugins/group/goodbye.js:415-420` fallback TEKS saat kartu canvas gagal
-//! - `src/lib/formatter.js:508-515` getTimeGreeting -> [`salam`]
-//! - `src/lib/time.js:47-73` pola `DD/MM/YYYY`, `HH:mm`, `dddd` (locale id-ID:
-//!   nama hari & bulan bahasa Indonesia). Pemanggil yang memformat tanggal/jam/hari,
-//!   sama seperti `formatPattern(now, ...)` di JS.
-//!
-//! `salam` mengikuti `getTimeGreeting` (formatter.js), BUKAN `greetings` di
-//! welcome.js:58-66: daftar itu dipilih acak (`welcome.js:90`), bukan per jam.
-//!
-//! Batas — sengaja tidak diport, butuh data/objek di luar [`KonteksPesan`] atau
-//! jalur pengiriman socket:
-//! - `welcomeType`/`goodbyeType` 2..8: kartu carousel + upload PP
-//!   (welcome.js:152-231, goodbye.js:173-252), teks + forwardedNewsletterMessageInfo
-//!   (welcome.js:232-254, goodbye.js:253-275), preview link (welcome.js:263-279,
-//!   goodbye.js:284-300), video gif (welcome.js:280-288, goodbye.js:301-309),
-//!   tombol interactive + qFake (welcome.js:289-359, goodbye.js:310-380), teks
-//!   pendek type 8 (welcome.js:360-364, goodbye.js:381-385).
-//! - Type 4 (welcome.js:255-262, goodbye.js:276-283) mengirim teks yang SAMA
-//!   dengan [`welcome`]/[`goodbye`] lewat sendText + contextInfo; bagian
-//!   pengiriman/context di luar modul ini.
-//! - Kartu canvas goodbye (goodbye.js:387-414, createGoodbyeCard) dan foto profil
-//!   (welcome.js:136-140, goodbye.js:157-161) — butuh socket/upload/kanvas.
-//! - Identitas JID/LID: resolveAnyLidToJid (welcome.js:129-132),
-//!   cacheParticipantLids/lidToJid (goodbye.js:131-153); pemanggil menyerahkan
-//!   nomor final lewat [`KonteksPesan::nomor`].
-//! - Deskripsi: welcome.js:144 & goodbye.js:165 memakai `groupMeta.descOwner`
-//!   untuk teks default, kartu type 2/3 memakai `groupMeta.desc`
-//!   (welcome.js:158,238). `KonteksPesan.deskripsi` = pilihan pemanggil;
-//!   `None`/`""` melewati blok deskripsi (welcome.js:115).
-//! - Quirk `String.replace` JS: replacement yang mengandung pola dolar khusus
-//!   diperlakukan istimewa oleh JS; di sini selalu literal. Nomor WA tidak
-//!   mengandung dolar.
+//! `salam` memilih sapaan berdasarkan jam lokal. Daftar greeting, quote, emoji,
+//! dan header dipilih acak oleh pemanggil lewat seed `acak`. Tanggal, jam, dan
+//! nama hari sudah diformat pemanggil supaya modul ini tidak membaca jam sistem.
+//! Media, kartu, dan upload ditangani lapisan pipeline di luar modul ini.
 
 use oktz_core::i18n::{self, DEFAULT_LANG, keys::pipeline as kp};
 
 /// Konteks teks untuk satu peserta yang baru masuk/keluar.
 #[derive(Debug, Clone, Copy)]
 pub struct KonteksPesan<'a> {
-    /// Nomor peserta tanpa akhiran JID (`participant.split("@")[0]`, welcome.js:94).
+    /// Nomor peserta tanpa akhiran JID.
     pub nomor: &'a str,
     pub nama_grup: &'a str,
-    /// `groupMeta.desc`/`descOwner`; `None` kalau tidak ada.
+    /// Deskripsi grup; `None` kalau tidak ada.
     pub deskripsi: Option<&'a str>,
     pub jumlah_member: usize,
-    /// Nomor owner grup; `""` kalau tidak ada -> `{owner}` jadi "Admin".
+    /// Nomor owner grup; string kosong membuat `{owner}` menjadi "Admin".
     pub owner_grup: &'a str,
     pub prefix: &'a str,
     pub bot_nama: &'a str,
-    /// Sudah diformat pemanggil: `DD/MM/YYYY` (time.js:59-60).
+    /// Sudah diformat pemanggil, mis. `DD/MM/YYYY`.
     pub tanggal: &'a str,
-    /// Sudah diformat pemanggil: `HH:mm` (time.js:53).
+    /// Sudah diformat pemanggil, mis. `HH:mm`.
     pub jam: &'a str,
-    /// Sudah diformat pemanggil: `dddd` nama hari Indonesia (time.js:59).
+    /// Sudah diformat pemanggil, mis. nama hari Indonesia.
     pub hari: &'a str,
 }
 
-/// `greetings` welcome.js:58-66.
+/// Sapaan welcome yang dipilih acak.
 const GREETING: [&str; 7] = kp::WELCOME_GREETING;
 
-/// `quotes` welcome.js:67-74.
+/// Kutipan/tips welcome yang dipilih acak.
 const QUOTE_WELCOME: [&str; 6] = kp::WELCOME_QUOTE;
 
-/// `emojis` welcome.js:75.
+/// Emoji welcome yang dipilih acak.
 const EMOJI_WELCOME: [&str; 7] = ["🎐", "🌸", "✨", "💫", "🪸", "🔥", "💖"];
 
-/// `headers` welcome.js:76-89.
+/// Header welcome yang dipilih acak.
 const HEADER_WELCOME: [&str; 4] = kp::WELCOME_HEADER;
 
-/// `farewells` goodbye.js:65-73.
+/// Sapaan perpisahan yang dipilih acak.
 const FAREWELL: [&str; 7] = kp::GOODBYE_FAREWELL;
 
-/// `quotes` goodbye.js:74-81.
+/// Kutipan perpisahan yang dipilih acak.
 const QUOTE_GOODBYE: [&str; 6] = kp::GOODBYE_QUOTE;
 
-/// `emojis` goodbye.js:82.
+/// Emoji perpisahan yang dipilih acak.
 const EMOJI_GOODBYE: [&str; 6] = ["🌙", "👋", "🥀", "💫", "😢", "🤍"];
 
-/// `headers` goodbye.js:83-96.
+/// Header perpisahan yang dipilih acak.
 const HEADER_GOODBYE: [&str; 4] = kp::GOODBYE_HEADER;
 
-/// Sapaan per jam lokal, meniru `getTimeGreeting` (src/lib/formatter.js:508-515).
-/// Jam di luar 0..23 (data rusak) jatuh ke jalur terakhir, sama seperti JS.
+/// Sapaan sesuai jam lokal; jam di luar 0..23 dianggap malam.
 pub fn salam(jam: u32) -> String {
     salam_lang(DEFAULT_LANG, jam)
 }
@@ -115,14 +76,12 @@ pub fn welcome(custom: Option<&str>, k: &KonteksPesan<'_>, acak: u64) -> String 
 }
 
 pub fn welcome_lang(lang: &str, custom: Option<&str>, k: &KonteksPesan<'_>, acak: u64) -> String {
-    // `if (customMsg)` (welcome.js:96): string kosong juga falsy -> template default.
     if let Some(c) = custom
         && !c.is_empty()
     {
         return ganti_placeholder_lang(c, k, lang);
     }
 
-    // Urutan undian sama dengan JS (welcome.js:90-93): greeting, quote, emoji, header.
     let greeting = pilih(&GREETING, acak, 0);
     let quote = pilih(&QUOTE_WELCOME, acak, 1);
     let emoji = pilih(&EMOJI_WELCOME, acak, 2);
@@ -130,9 +89,7 @@ pub fn welcome_lang(lang: &str, custom: Option<&str>, k: &KonteksPesan<'_>, acak
     susun_welcome(lang, greeting, quote, emoji, header, k)
 }
 
-/// Susun teks default (welcome.js:107-122) dari pilihan yang sudah ditentukan.
-/// Dipisah dari [`welcome`] supaya test bisa mengunci urutan baris dan pemisah
-/// persisnya tanpa ikut mengundi.
+/// Susun teks welcome default dari pilihan yang sudah ditentukan.
 fn susun_welcome(
     lang: &str,
     greeting: &'static str,
@@ -176,14 +133,12 @@ pub fn goodbye(custom: Option<&str>, k: &KonteksPesan<'_>, acak: u64) -> String 
 }
 
 pub fn goodbye_lang(lang: &str, custom: Option<&str>, k: &KonteksPesan<'_>, acak: u64) -> String {
-    // `if (customMsg)` (goodbye.js:103): string kosong juga falsy.
     if let Some(c) = custom
         && !c.is_empty()
     {
         return ganti_placeholder_lang(c, k, lang);
     }
 
-    // Urutan undian sama dengan JS (goodbye.js:97-100): farewell, quote, emoji, header.
     let farewell = pilih(&FAREWELL, acak, 0);
     let quote = pilih(&QUOTE_GOODBYE, acak, 1);
     let emoji = pilih(&EMOJI_GOODBYE, acak, 2);
@@ -191,7 +146,7 @@ pub fn goodbye_lang(lang: &str, custom: Option<&str>, k: &KonteksPesan<'_>, acak
     susun_goodbye(lang, farewell, quote, emoji, header, k)
 }
 
-/// Susun teks default (goodbye.js:114-123) dari pilihan yang sudah ditentukan.
+/// Susun teks goodbye default dari pilihan yang sudah ditentukan.
 fn susun_goodbye(
     lang: &str,
     farewell: &'static str,
@@ -217,55 +172,45 @@ fn susun_goodbye(
     )
 }
 
-/// `resolvePlaceholders` (welcome.js:9-32, goodbye.js:16-39) untuk template
-/// custom: `gi` = case-insensitive dan ganti semua. Loop sendiri, tanpa crate regex.
-///
-/// JS merantai 11 `.replace` BERURUTAN (user, number, group, desc, count, owner,
-/// date, time, day, bot, prefix), jadi hasil satu penggantian masih bisa cocok
-/// dengan pola sesudahnya — mis. nama grup `{desc}` ikut diganti. Urutan pass di
-/// sini persis urutan rantai `.replace` itu.
+/// Ganti placeholder `{nama}` secara case-insensitive pada template kustom.
+/// Placeholder yang tidak dikenal dibiarkan apa adanya; nilai pengganti selalu
+/// literal dan tidak diproses ulang.
 pub fn ganti_placeholder(template: &str, k: &KonteksPesan<'_>) -> String {
     ganti_placeholder_lang(template, k, DEFAULT_LANG)
 }
 
 fn ganti_placeholder_lang(template: &str, k: &KonteksPesan<'_>, lang: &str) -> String {
-    let mut out = template.to_string();
-    for nama in [
+    const NAMA: [&str; 11] = [
         "user", "number", "group", "desc", "count", "owner", "date", "time", "day", "bot", "prefix",
-    ] {
-        out = ganti_satu(&out, nama, k, lang);
-    }
-    out
-}
-
-/// Satu pass `.replace(/{nama}/gi, nilai)`.
-fn ganti_satu(teks: &str, nama: &str, k: &KonteksPesan<'_>, lang: &str) -> String {
-    let b = teks.as_bytes();
-    let mut out = String::with_capacity(teks.len());
-    let mut i = 0usize;
-    while i < b.len() {
-        // Placeholder selalu `{` + nama ASCII + `}`.
-        if b[i] == b'{'
-            && let Some(tutup) = teks[i + 1..].find('}')
+    ];
+    let mut out = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some(start) = rest.find('{') {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 1..];
+        let Some(end) = after.find('}') else {
+            out.push_str(&rest[start..]);
+            return out;
+        };
+        let kandidat = &after[..end];
+        if let Some(nama) = NAMA
+            .into_iter()
+            .find(|nama| kandidat.eq_ignore_ascii_case(nama))
+            && let Some(v) = nilai_placeholder(nama, k, lang)
         {
-            let kandidat = &teks[i + 1..i + 1 + tutup];
-            if kandidat.eq_ignore_ascii_case(nama)
-                && let Some(v) = nilai_placeholder(nama, k, lang)
-            {
-                out.push_str(&v);
-                i += tutup + 2; // lewati '{' + nama + '}'.
-                continue;
-            }
+            out.push_str(&v);
+        } else {
+            out.push('{');
+            out.push_str(kandidat);
+            out.push('}');
         }
-        let c = teks[i..].chars().next().unwrap_or('\u{FFFD}');
-        out.push(c);
-        i += c.len_utf8();
+        rest = &after[end + 1..];
     }
+    out.push_str(rest);
     out
 }
 
-/// Satu placeholder -> nilai pengganti. `nama` sudah pasti lowercase & salah satu
-/// dari daftar di [`ganti_placeholder`]; `None` kalau tidak dikenal.
+/// Satu placeholder -> nilai pengganti; `None` kalau tidak dikenal.
 fn nilai_placeholder<'a>(
     nama: &str,
     k: &'a KonteksPesan<'a>,
@@ -275,17 +220,13 @@ fn nilai_placeholder<'a>(
     let v = match nama {
         "user" => Cow::Owned(format!("@{}", nama_tampilan(k.nomor))),
         "number" => Cow::Borrowed(nama_tampilan(k.nomor)),
-        // `groupName || "Grup"` (welcome.js:23).
         "group" => Cow::Borrowed(if k.nama_grup.is_empty() {
             "Grup"
         } else {
             k.nama_grup
         }),
-        // `groupDesc || ""` (welcome.js:24) — tanpa potong 120.
         "desc" => Cow::Borrowed(k.deskripsi.unwrap_or("")),
-        // `memberCount?.toString() || "0"` (welcome.js:25).
         "count" => Cow::Owned(k.jumlah_member.to_string()),
-        // `groupOwner || "Admin"` (welcome.js:26).
         "owner" => Cow::Borrowed(if k.owner_grup.is_empty() {
             "Admin"
         } else {
@@ -294,14 +235,11 @@ fn nilai_placeholder<'a>(
         "date" => Cow::Borrowed(k.tanggal),
         "time" => Cow::Borrowed(k.jam),
         "day" => hari_lang(lang, k.hari),
-        // `config.bot?.name || "Bot"` (welcome.js:30).
         "bot" => Cow::Borrowed(if k.bot_nama.is_empty() {
             "Bot"
         } else {
             k.bot_nama
         }),
-        // Tanpa fallback di JS (welcome.js:31); pemanggil sudah memberi "." kalau
-        // kosong (welcome.js:148 `config.command?.prefix || "."`).
         "prefix" => Cow::Borrowed(k.prefix),
         _ => return None,
     };
@@ -327,18 +265,14 @@ fn hari_lang<'a>(lang: &str, hari: &'a str) -> std::borrow::Cow<'a, str> {
     std::borrow::Cow::Owned(i18n::text(lang, kunci).to_string())
 }
 
-/// Nomor tampilan: `participant?.split("@")[0] || "User"` (welcome.js:94,
-/// goodbye.js:101). Kontrak `KonteksPesan.nomor` sudah tanpa JID; split di sini
-/// tetap dilakukan supaya perilakunya sama kalau pemanggil lupa.
+/// Nomor tampilan tanpa akhiran JID; kosong menjadi "User".
 fn nama_tampilan(nomor: &str) -> &str {
     let n = nomor.split('@').next().unwrap_or("");
     if n.is_empty() { "User" } else { n }
 }
 
-/// `daftar[Math.floor(Math.random() * daftar.length)]` (welcome.js:90-93,
-/// goodbye.js:97-100). Modul ini tanpa crate RNG: pemanggil menyuplai `acak`,
-/// indeks = hash(acak, langkah) % panjang. SplitMix64 memisahkan undian
-/// berurutan supaya empat pilihan tidak saling berkorelasi.
+/// Pilih satu elemen daftar secara deterministik dari seed `acak` dan nomor
+/// langkah, memakai SplitMix64 agar pilihan berurutan tidak berkorelasi.
 fn pilih(daftar: &[&'static str], acak: u64, langkah: u64) -> &'static str {
     let mut x = acak.wrapping_add(langkah.wrapping_mul(0x9E37_79B9_7F4A_7C15));
     x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
@@ -347,30 +281,19 @@ fn pilih(daftar: &[&'static str], acak: u64, langkah: u64) -> &'static str {
     daftar[(x % daftar.len() as u64) as usize]
 }
 
-/// `groupDesc.slice(0, 120)` + `...` kalau `groupDesc.length > 120`
-/// (welcome.js:116). JS menghitung 120 satuan UTF-16 dan BISA membelah emoji;
-/// separuh surrogate itu jadi U+FFFD saat dikirim UTF-8, jadi batasnya dijaga di
-/// batas karakter dan U+FFFD ditulis eksplisit supaya hasil yang user lihat sama.
-/// `ponytail:` beda yang tersisa cuma representasi di memori JS (surrogate
-/// tunggal), dan itu tidak mungkin masuk dari sisi Rust karena input selalu UTF-8
-/// valid. Naikkan ke crate unicode-segmentation hanya kalau WA ternyata menampilkan
-/// hal lain saat deskripsi kepotong di tengah emoji.
+/// Batasi deskripsi ke 120 karakter Unicode; jika terpotong tambahkan `...`.
+/// Pemotongan selalu di batas karakter sehingga emoji tidak terbelah.
 fn potong_120(desc: &str) -> String {
-    let mut out = String::with_capacity(desc.len().min(124));
-    let mut unit = 0usize;
-    for c in desc.chars() {
-        let w = c.len_utf16();
-        if unit + w > 120 {
-            // Hanya mungkin untuk karakter astral di unit ke-119 (pair terbelah).
-            if unit < 120 {
-                out.push('\u{FFFD}');
-            }
-            break;
-        }
-        unit += w;
+    const MAX: usize = 120;
+    let mut chars = desc.chars();
+    let mut out = String::with_capacity(desc.len().min(MAX * 4 + 3));
+    for _ in 0..MAX {
+        let Some(c) = chars.next() else {
+            return out;
+        };
         out.push(c);
     }
-    if desc.encode_utf16().count() > 120 {
+    if chars.next().is_some() {
         out.push_str("...");
     }
     out
@@ -471,20 +394,20 @@ mod uji {
             ganti_placeholder("{user}|{group}|{desc}|{owner}|{bot}", &kosong),
             "@User|Grup||Admin|Bot"
         );
-        // Rantai replace JS berurutan: `{group}` diisi "{desc}" lalu pass desc
-        // menggantinya; sebaliknya "{user}" yang muncul dari `{group}` TIDAK
-        // diganti karena pass user sudah lewat.
-        let quirk = KonteksPesan {
+        let literal = KonteksPesan {
             nama_grup: "{desc}",
             deskripsi: Some("D"),
             ..K
         };
-        assert_eq!(ganti_placeholder("{group}", &quirk), "D");
-        let quirk2 = KonteksPesan {
+        assert_eq!(ganti_placeholder("{group}", &literal), "{desc}");
+        assert_eq!(ganti_placeholder("{group}-{desc}", &literal), "{desc}-D");
+        let literal2 = KonteksPesan {
             nama_grup: "{user}",
             ..K
         };
-        assert_eq!(ganti_placeholder("{group}", &quirk2), "{user}");
+        assert_eq!(ganti_placeholder("{group}", &literal2), "{user}");
+        assert_eq!(ganti_placeholder("{{user}}", &K), "{{user}}");
+        assert_eq!(ganti_placeholder("{ missing", &K), "{ missing");
     }
 
     #[test]
@@ -540,7 +463,7 @@ mod uji {
             goodbye(Some("{BOT} pamit dari {GROUP}"), &K, 0),
             "BotUji pamit dari Grup Uji"
         );
-        // String kosong = falsy di JS -> template default.
+        // String kosong memakai template default.
         assert!(welcome(Some(""), &K, 7).starts_with("👋🏻 *WELCOME MEMBER BARU* 👋🏻\n\n"));
         assert!(goodbye(Some(""), &K, 7).starts_with("👋🏻 *SAYONARA MEMBER* 👋🏻\n\n"));
     }
@@ -550,11 +473,12 @@ mod uji {
         let d = "a".repeat(130);
         let p = potong_120(&d);
         assert_eq!(p, format!("{}...", "a".repeat(120)));
-        // 119 ASCII + emoji (2 satuan UTF-16): JS `slice(0,120)` menyisakan
-        // surrogate atas (jadi U+FFFD saat dikirim), dan panjang asli 121 > 120
-        // sehingga `...` tetap ditambahkan.
-        let d2 = format!("{}👋", "b".repeat(119));
-        assert_eq!(potong_120(&d2), format!("{}\u{FFFD}...", "b".repeat(119)));
-        assert_eq!(potong_120(&"b".repeat(120)).len(), 120);
+        // Emoji tidak boleh terbelah dan truncation dihitung per karakter.
+        let pas = format!("{}👋", "b".repeat(119));
+        assert_eq!(potong_120(&pas), pas);
+        let lewat = format!("{}👋", "b".repeat(120));
+        assert_eq!(potong_120(&lewat), format!("{}...", "b".repeat(120)));
+        assert_eq!(potong_120(&"b".repeat(120)), "b".repeat(120));
+        assert!(!potong_120(&lewat).contains('\u{FFFD}'));
     }
 }

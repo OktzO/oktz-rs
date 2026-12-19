@@ -4,7 +4,6 @@ use oktz_plugin_api::{AksiPeserta, Ctx, Reply, plugin};
 
 use crate::group::kick::find_participant;
 
-/// `m.quoted ? m.quoted.sender: m.mentionedJid[0]`.
 fn promote_target(ctx: &Ctx) -> Option<String> {
     if let Some(q) = ctx.quoted() {
         return Some(q.sender.clone());
@@ -130,7 +129,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let e = find("promote").unwrap();
         assert_eq!(e.meta.name, "promote");
         assert_eq!(e.meta.alias, ["jadiadmin", "admin"]);
@@ -175,14 +174,13 @@ mod tests {
 
     #[test]
     fn an_existing_admin_is_refused() {
-        // Owner juga admin — di versi awal `participant.admin` truthy juga, jadi
         // cabang "sudah admin" yang capturing, bukan ada cabang owner.
         let r = run(ctx_with(Some("628999@s.whatsapp.net")));
         assert_eq!(body(&r), ALREADY_ADMIN);
     }
 
     #[test]
-    fn a_plain_member_gets_promoted_with_js_text() {
+    fn a_plain_member_gets_promoted_with_text() {
         let sock = Arc::new(CatatSock::default());
         let r = run(ctx_with_sock(Some("628111@s.whatsapp.net"), sock.clone()));
         assert_eq!(body(&r), "✅ @628111 sekarang menjadi admin!");

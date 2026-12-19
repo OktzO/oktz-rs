@@ -1,105 +1,67 @@
-//! `src/scraper/youtube.js` — SaveTube (link langsung YouTube) dan pencarian
-//! InnerTube.
-//!
-//! Yang ikut disalin dari JS:
-//! - `getYoutubeDirectUrl` mencoba `[format, '480', '720', '240', '144']` dengan
-//!   buang duplikat `indexOf` (bukan `Set`, jadi urutan tetap), lalu melempar
-//!   error percobaan TERAKHIR kalau semua gagal.
-//! - `SaveTube.download` memeriksa format terhadap
-//!   `['144','240','360','480','720','1080','mp3']` SEBELUM percobaan pertama,
-//!   lalu mengulang sampai 4 kali dengan jeda `800 * attempt` ms.
-//! - `decode()` memecrypt AES-128-CBC: 16 byte pertama payload base64 adalah
-//!   IV, sisanya ciphertext, kunci dari `this.ky` (hex). Padding PKCS#7 dilepas
-//!   OpenJS — padding rusak melempar, bukan dipotong diam-diam.
-//! - Kunci hasil `JSON.stringify` yang tidak ada TIDAK ikut: `rawTitle` dan
-//!   `duration` hilang kalau `info` tidak punya field itu.
-//! - `searchYoutube` mengembalikan string, bukan objek, jadi tipe balikannya
-//!   `Result<String, _>`; `toBuffer` mengembalikan byte mentah, jadi
-//!   `Result<Vec<u8>, _>`.
-//!
-//! Beda yang diketahui:
-//! - `timeout: 10000/15000/30000` milik axios TIDAK ditiru (batas mesin, bukan
-//!   tampilan); `UreqHttp` memakai batas global 20 detik.
-//! - `await this.sleep(...)` jadi `std::thread::sleep`, jadi percobaan ulang
-//!   memblokir thread — sama seperti yang sudah dilakukan `ytdl.rs`.
-//! - `fetch` + `AbortSignal.timeout(15000)` di `searchYoutube` tidak punya
-//!   padanan; yang dipakai `HttpCall`.
-//! - Teks error dari `crypto` Node (`error:1C800064:Provider routines::bad
-//!   decrypt`) disalin karena muncul di `SaveTube gagal: …`, tapi teks
-//!   `JSON.parse` milik V8 tidak direkonstruksi — pesannya ditulis ulang dan
-//!   karena itu beda dari JS.
-//!
-//! Bagian yang TIDAK di-port: `remuxVideoBuffer` (`youtube.js:315-353`) dan
-//! `downloadWithFallback` (`youtube.js:369-377`). Keduanya memanggil
-//! `ffprobe`/`ffmpeg` lewat `child_process` dan menulis berkas sementara di
-//! `os.tmpdir()`, dan `downloadWithFallback` mengembalikan `_buffer` berupa
-//! `Buffer` yang tidak bisa masuk `serde_json::Value`. Stub yang mengembalikan
-//! hasil palsu lebih berbahaya daripada tidak ada.
+//! SaveTube (link langsung YouTube), pencarian InnerTube, dan dekripsi
+//! payload SaveTube dengan AES-128-CBC.
 
 use oktz_plugin_api::{HttpCall, HttpError, HttpGet};
 use regex::{Captures, Regex};
 use serde_json::{Map, Value, json};
 
-use crate::common::{field, truthy};
+use crate::common::field;
 
 // ---------------------------------------------------------------------------
 // Konstanta
 // ---------------------------------------------------------------------------
 
-/// `this.ky` (`youtube.js:6`) — kunci AES-128 SaveTube, 16 byte dalam hex.
+/// Kunci AES-128 SaveTube, 16 byte dalam hex.
 const KY: &str = "C5D58EF67A7584E4A29F6C35BBC4EB12";
 
-/// `this.fmt` (`youtube.js:7`) — format yang diterima `SaveTube.download`.
+/// Format yang diterima SaveTube.
 const FMT: [&str; 7] = ["144", "240", "360", "480", "720", "1080", "mp3"];
 
-/// `this.ua` SaveTube (`youtube.js:10-11`).
+/// User-Agent SaveTube.
 const UA_SAVETUBE: &str = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Mobile Safari/537.36";
 
-/// `this.maxTry` (`youtube.js:12`).
+/// Jumlah percobaan maksimum SaveTube.
 const MAX_COB: u32 = 4;
 
 const REFERER_SAVETUBE: &str = "https://save-tube.com/";
 
-/// `innertubeKey` (`youtube.js:264`).
+/// API key InnerTube.
 const INNER_KEY: &str = "AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8";
 
-/// `innertubeUa` (`youtube.js:265-266`).
+/// User-Agent InnerTube.
 const INNER_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 
 // ---------------------------------------------------------------------------
 // Pola regex (dikompilasi sekali)
 // ---------------------------------------------------------------------------
 
-/// `lp` (`youtube.js:36`). Sumber yang sama juga disisipkan ke
-/// `new RegExp(...)` di baris 43, jadi dua pola di bawah harus berasal dari
-/// satu teks ini.
+/// Pola kata kunci judul yang dipakai dua regex turunan.
 const LP: &str = r"lyrics?|official\s*(music\s*)?video|audio|visualizer|mv|m/v|hd|4k|8k|full\s*song|original\s*mix|remaster(ed)?|live|cover|clean|explicit|extended|radio\s*edit|slowed|reverb|sped\s*up|color\s*coded|sub\s*indo|terjemahan|lyric\s*video";
 
 struct Pola {
-    /// `this.re` (`youtube.js:8-9`) — grup 3 = ID video.
+    /// Grup tangkapan 3 adalah ID video.
     id_video: Regex,
-    /// Uji "sudah URL YouTube" di `searchYoutube` (`youtube.js:278`).
+    /// Uji apakah query sudah berupa URL YouTube.
     url_youtube: Regex,
-    /// `lp` polos untuk `lp.test(m)` di baris 38.
+    /// Pola kata kunci tanpa batas kata.
     lp: Regex,
-    /// Kata `lp` dengan batas kata: `new RegExp('\\b(' + lp.source + ')\\b', 'gi')`.
+    /// Pola kata kunci dengan batas kata.
     lp_kata: Regex,
-    /// Emoji dan simbol yang dibuang `cleanTitle` (`youtube.js:37`). Rentang
-    /// `A-B` ditulis dengan `\x{...}`, bukan `\u{...}`.
+    /// Emoji dan simbol yang dibuang dari judul.
     simbol: Regex,
-    /// `[\(\[\{][^\)\]\}]*[\)\]\}]` (`youtube.js:38`).
+    /// Grup dalam tanda kurung.
     kurung: Regex,
-    /// `//+` (`youtube.js:40`).
+
     garis_miring: Regex,
-    /// `[|:]{1,2}` (`youtube.js:41`).
+
     pisah: Regex,
-    /// `[#@]\S+` (`youtube.js:42`).
+
     tag: Regex,
-    /// `\s{2,}` (`youtube.js:45`).
+
     spasi_panjang: Regex,
-    /// `\s+-\s*$` (`youtube.js:46`).
+
     ekor: Regex,
-    /// `^\s*-\s+` (`youtube.js:47`).
+
     kepala: Regex,
 }
 
@@ -132,7 +94,8 @@ fn pola() -> &'static Pola {
 // Fungsi publik
 // ---------------------------------------------------------------------------
 
-/// `searchYoutube(q)` (`youtube.js:277-299`) — mengembalikan URL video.
+/// Cari video YouTube dan kembalikan URL watch-nya, atau kembalikan query
+/// yang sudah berupa URL YouTube.
 pub fn search_youtube(http: &dyn HttpGet, q: &str) -> Result<String, HttpError> {
     if pola().url_youtube.is_match(q) {
         return Ok(q.to_string());
@@ -157,8 +120,7 @@ pub fn search_youtube(http: &dyn HttpGet, q: &str) -> Result<String, HttpError> 
             "query": q
         })),
     )?;
-    // `fetch` tidak melempar untuk status 4xx; `!res.ok` yang melempar, jadi
-    // statusnya harus terbaca di sini dan tidak boleh jadi `Err` lebih dulu.
+
     if !(200..300).contains(&res.status) {
         return Err(HttpError {
             message: format!("Pencarian gagal HTTP {}", res.status),
@@ -173,13 +135,14 @@ pub fn search_youtube(http: &dyn HttpGet, q: &str) -> Result<String, HttpError> 
             message: "video tidak ditemukan".to_string(),
         });
     }
-    Ok(format!(
-        "https://www.youtube.com/watch?v={}",
-        teks_js(ketemu[0].get("videoId").unwrap_or(&Value::Null))
-    ))
+    let video_id = ketemu[0]
+        .get("videoId")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    Ok(format!("https://www.youtube.com/watch?v={video_id}"))
 }
 
-/// `toBuffer(url, retries = 3)` (`youtube.js:301-313`).
+/// Unduh byte dari URL dengan beberapa percobaan.
 pub fn to_buffer(http: &dyn HttpGet, url: &str, retries: u32) -> Result<Vec<u8>, HttpError> {
     let mut terakhir: Option<HttpError> = None;
     for i in 0..retries {
@@ -193,22 +156,20 @@ pub fn to_buffer(http: &dyn HttpGet, url: &str, retries: u32) -> Result<Vec<u8>,
             }
         }
     }
-    // `throw lastErr` dengan `retries = 0` melempar `null`; tidak ada teks pesan
-    // yang bisa disalin dari sana.
+
     Err(terakhir.unwrap_or(HttpError {
         message: String::new(),
     }))
 }
 
-/// `getYoutubeDirectUrl(url, format = '360')` (`youtube.js:355-367`).
+/// Ambil URL video langsung YouTube dengan format yang diminta.
 pub fn get_youtube_direct_url(
     http: &dyn HttpGet,
     url: &str,
     format: Option<&str>,
 ) -> Result<Value, HttpError> {
     let format = format.unwrap_or("360");
-    // `filter((v, i, a) => a.indexOf(v) === i)` membuang kemunculan kedua,
-    // bukan kiramah yang berbeda.
+
     let mut formats: Vec<&str> = Vec::new();
     for f in [format, "480", "720", "240", "144"] {
         if !formats.contains(&f) {
@@ -219,7 +180,13 @@ pub fn get_youtube_direct_url(
     let mut terakhir: Option<HttpError> = None;
     for fmt in formats {
         match savetube_download(http, url, fmt) {
-            Ok(v) if truthy(v.get("url").unwrap_or(&Value::Null)) => return Ok(v),
+            Ok(v)
+                if v.get("url")
+                    .and_then(Value::as_str)
+                    .is_some_and(|u| !u.is_empty()) =>
+            {
+                return Ok(v);
+            }
             Ok(_) => {}
             Err(e) => terakhir = Some(e),
         }
@@ -233,17 +200,18 @@ pub fn get_youtube_direct_url(
 // SaveTube
 // ---------------------------------------------------------------------------
 
-/// `getCdn()` (`youtube.js:24-27`) — `res.data.cdn`, tanpa header khusus.
+/// Ambil host CDN acak SaveTube.
 fn ambil_cdn(http: &dyn HttpGet) -> Result<String, HttpError> {
     let res = http.get("https://media.savetube.vip/api/random-cdn")?;
     let data = res.json().unwrap_or(Value::Null);
     Ok(data
         .get("cdn")
-        .map(teks_js)
-        .unwrap_or_else(|| "-".to_string()))
+        .and_then(Value::as_str)
+        .unwrap_or("-")
+        .to_string())
 }
 
-/// `SaveTube.download(url, format = 'mp3')` (`youtube.js:52-100`).
+/// Unduh lewat SaveTube dengan retry.
 fn savetube_download(http: &dyn HttpGet, url: &str, format: &str) -> Result<Value, HttpError> {
     let Some(id) = pola()
         .id_video
@@ -281,7 +249,7 @@ fn savetube_download(http: &dyn HttpGet, url: &str, format: &str) -> Result<Valu
     })
 }
 
-/// Satu percobaan di dalam `SaveTube.download` (`youtube.js:58-93`).
+/// Satu percobaan SaveTube.
 fn coba_savetube(http: &dyn HttpGet, id: &str, format: &str) -> Result<Value, HttpError> {
     let cdn = ambil_cdn(http)?;
 
@@ -299,8 +267,6 @@ fn coba_savetube(http: &dyn HttpGet, id: &str, format: &str) -> Result<Value, Ht
             .unwrap_or(&Value::Null),
     )?;
 
-    // `key: info.key` — `JSON.stringify` membuang `undefined`, jadi `key`
-    // tidak ikut di body kalau `info` tidak punya field itu.
     let mut body = Map::new();
     body.insert(
         "downloadType".to_string(),
@@ -313,8 +279,6 @@ fn coba_savetube(http: &dyn HttpGet, id: &str, format: &str) -> Result<Value, Ht
     if let Some(k) = info.get("key") {
         body.insert("key".to_string(), k.clone());
     }
-    // `id` membuat endpoint membalas tautan `/file/` yang 302 ke HTML;
-    // tanpa `id` tautan `/media/` langsung bisa diunduh.
 
     let dl_res = http.call(
         &HttpCall::post(format!("https://{cdn}/download"))
@@ -327,7 +291,7 @@ fn coba_savetube(http: &dyn HttpGet, id: &str, format: &str) -> Result<Value, Ht
     let dl_url = field(&dl, "data.downloadUrl")
         .cloned()
         .unwrap_or(Value::Null);
-    if !truthy(&dl_url) {
+    if !dl_url.as_str().is_some_and(|u| !u.is_empty()) {
         return Err(HttpError {
             message: "downloadUrl tidak ditemukan".to_string(),
         });
@@ -336,17 +300,18 @@ fn coba_savetube(http: &dyn HttpGet, id: &str, format: &str) -> Result<Value, Ht
     let mut out = Map::new();
     out.insert(
         "title".to_string(),
-        Value::String(clean_title(info.get("title"))),
+        Value::String(clean_title(
+            info.get("title").and_then(Value::as_str).unwrap_or(""),
+        )),
     );
-    // `rawTitle: info.title` dan `duration: info.duration` hilang kalau
-    // fieldnya tidak ada di `info`, seperti `JSON.stringify`.
     if let Some(v) = info.get("title") {
         out.insert("rawTitle".to_string(), v.clone());
     }
     let thumb = info
         .get("thumbnail")
-        .filter(|v| truthy(v))
-        .map(teks_js)
+        .and_then(Value::as_str)
+        .filter(|u| !u.is_empty())
+        .map(str::to_string)
         .unwrap_or_else(|| format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg"));
     out.insert("thumb".to_string(), Value::String(thumb));
     if let Some(v) = info.get("duration") {
@@ -361,22 +326,20 @@ fn coba_savetube(http: &dyn HttpGet, id: &str, format: &str) -> Result<Value, Ht
 // Pencarian InnerTube
 // ---------------------------------------------------------------------------
 
-/// `findVideoRenderer(node, out)` (`youtube.js:268-275`).
-///
-/// Kalau `node.videoRenderer.videoId` truthy, node itu langsung dimasukkan dan
-/// penelusuran berhenti di sana (tidak turun ke dalam `videoRenderer`), sama
-/// seperti `return` di JS.
-fn kumpulkan_video_renderer<'a>(node: Option<&'a Value>, out: &mut Vec<&'a Value>) {
-    let Some(node) = node.filter(|v| v.is_object() || v.is_array()) else {
+/// Kumpulkan simpul `videoRenderer` dengan `videoId` yang tidak kosong.
+fn kumpulkan_video_renderer<'a>(simpul: Option<&'a Value>, out: &mut Vec<&'a Value>) {
+    let Some(simpul) = simpul.filter(|v| v.is_object() || v.is_array()) else {
         return;
     };
-    if let Some(r) = node.get("videoRenderer")
-        && truthy(r.get("videoId").unwrap_or(&Value::Null))
+    if let Some(r) = simpul.get("videoRenderer")
+        && r.get("videoId")
+            .and_then(Value::as_str)
+            .is_some_and(|id| !id.is_empty())
     {
         out.push(r);
         return;
     }
-    match node {
+    match simpul {
         Value::Array(a) => {
             for v in a {
                 kumpulkan_video_renderer(Some(v), out);
@@ -392,22 +355,18 @@ fn kumpulkan_video_renderer<'a>(node: Option<&'a Value>, out: &mut Vec<&'a Value
 }
 
 // ---------------------------------------------------------------------------
-// `cleanTitle`
+// `clean_title`
 // ---------------------------------------------------------------------------
 
-/// `String#trim` JS — `char::is_whitespace` Rust tidak memotong `U+FEFF`.
-fn trim_js(s: &str) -> &str {
+/// Trim spasi Unicode termasuk BOM.
+fn trim_spasi(s: &str) -> &str {
     s.trim_matches(|c: char| c.is_whitespace() || c == '\u{FEFF}')
 }
 
-/// `cleanTitle(raw = '')` (`youtube.js:33-50`). Argumen `None` berarti
-/// `undefined`, yang kena nilai bawaan `''`.
-fn clean_title(raw: Option<&Value>) -> String {
-    let sumber = match raw {
-        None => String::new(),
-        Some(v) => teks_js(v),
-    };
+/// Bersihkan judul video: buang simbol, tag, dan kata kunci umum.
+fn clean_title(raw: &str) -> String {
     let p = pola();
+    let sumber = raw.to_string();
     let mut t: String = sumber.clone();
 
     t = p.simbol.replace_all(&t, "").into_owned();
@@ -432,39 +391,22 @@ fn clean_title(raw: Option<&Value>) -> String {
     t = p.spasi_panjang.replace_all(&t, " ").into_owned();
     t = p.ekor.replace_all(&t, "").into_owned();
     t = p.kepala.replace_all(&t, "").into_owned();
-    let t = trim_js(&t);
+    let t = trim_spasi(&t);
 
     if t.is_empty() {
-        trim_js(&sumber).to_string()
+        trim_spasi(&sumber).to_string()
     } else {
         t.to_string()
     }
 }
 
 // ---------------------------------------------------------------------------
-// `String(x)` JS untuk nilai JSON
+// Base64 dan hex
 // ---------------------------------------------------------------------------
 
-fn teks_js(v: &Value) -> String {
-    match v {
-        Value::String(s) => s.clone(),
-        Value::Null => "null".to_string(),
-        Value::Bool(b) => b.to_string(),
-        Value::Number(n) => n.to_string(),
-        Value::Array(a) => a.iter().map(teks_js).collect::<Vec<_>>().join(","),
-        Value::Object(_) => "[object Object]".to_string(),
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Base64 dan hex — aturan `Buffer.from(x, …)` Node
-// ---------------------------------------------------------------------------
-
-/// Decoder base64 yang meniru `Buffer.from(s, 'base64')` Node, bukan decoder
-/// ketat: alfabet URL-safe (`-` ke `+`, `_` ke `/`) diterima, karakter di luar
-/// alfabet dilewati bukan dianggap error, padding kurang tidak apa-apa, sisa
-/// bit dibuang, dan hasil berhenti begitu `=` pertama ditemukan.
-fn base64_node(s: &str) -> Vec<u8> {
+/// Decoder base64 toleran: alfabet URL-safe diterima, karakter asing dilewati,
+/// padding boleh kurang, dan parsing berhenti di `=` pertama.
+fn base64_decode(s: &str) -> Vec<u8> {
     const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = Vec::with_capacity(s.len() * 3 / 4);
     let mut acc: u32 = 0;
@@ -491,7 +433,7 @@ fn base64_node(s: &str) -> Vec<u8> {
     out
 }
 
-/// `Buffer.from(hex, 'hex')` Node: pasangan digit, digit ganjil diabaikan.
+/// Decode heksa per pasangan digit; digit ganjil diabaikan.
 fn dari_hex(s: &str) -> Vec<u8> {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len() / 2);
@@ -654,21 +596,17 @@ fn dekrip_blok(rk: &[u8; 176], blok: &[u8]) -> [u8; 16] {
     xor16(&sub, &rk[..16])
 }
 
-/// `crypto.createDecipheriv('aes-128-cbc', key, iv)` lalu `update` dan `final`.
-///
-/// `final` melempar kalau panjang ciphertext bukan kelipatan 16 (`wrong final
-/// block length`) atau padding PKCS#7 rusak (`bad decrypt`); teks keduanya ikut
-/// disalin karena muncul di pesan `SaveTube gagal: …`. Dipakai lintas modul
-/// oleh `playytmp3.rs` (sistem `.play` baru).
+/// Dekripsi AES-128-CBC dengan pemotongan padding PKCS#7. Dipakai lintas
+/// modul oleh `playytmp3.rs`.
 pub(crate) fn aes128_cbc_dekrip(key: &[u8], iv: &[u8], ct: &[u8]) -> Result<Vec<u8>, HttpError> {
     if iv.len() != 16 {
         return Err(HttpError {
-            message: "Invalid initialization vector".to_string(),
+            message: "IV AES harus 16 byte".to_string(),
         });
     }
     if ct.is_empty() || !ct.len().is_multiple_of(16) {
         return Err(HttpError {
-            message: "error:1C80006B:Provider routines::wrong final block length".to_string(),
+            message: "panjang ciphertext AES bukan kelipatan 16".to_string(),
         });
     }
     let rk = kunci_ronde(key);
@@ -684,8 +622,7 @@ pub(crate) fn aes128_cbc_dekrip(key: &[u8], iv: &[u8], ct: &[u8]) -> Result<Vec<
         out.extend_from_slice(&p);
         sebelum = b;
     }
-    // PKCS#7: OpenJS juga menolak byte terakhir 0, lebih dari 16, atau
-    // isi padding yang tidak semuanya sama.
+    // PKCS#7: byte terakhir harus 1..=16 dan seluruh padding bernilai sama.
     let n = usize::from(*out.last().unwrap_or(&0));
     if n == 0
         || n > 16
@@ -693,48 +630,26 @@ pub(crate) fn aes128_cbc_dekrip(key: &[u8], iv: &[u8], ct: &[u8]) -> Result<Vec<
         || out[out.len() - n..].iter().any(|b| usize::from(*b) != n)
     {
         return Err(HttpError {
-            message: "error:1C800064:Provider routines::bad decrypt".to_string(),
+            message: "padding PKCS#7 tidak valid".to_string(),
         });
     }
     out.truncate(out.len() - n);
     Ok(out)
 }
 
-/// `this.decode(enc)` (`youtube.js:15-22`) — base64, lalu AES-128-CBC, lalu
-/// `JSON.parse`.
+/// Decode payload base64, dekripsi AES-128-CBC, lalu parse JSON.
 fn dekrip(enc: &Value) -> Result<Value, HttpError> {
     let Value::String(s) = enc else {
         return Err(HttpError {
-            message: format!(
-                "The first argument must be of type string or an instance of Buffer, \
-                 ArrayBuffer, or Array or an Array-like Object. Received {}",
-                deskripsi_node(enc)
-            ),
+            message: "data SaveTube bukan string base64".to_string(),
         });
     };
-    let data = base64_node(s);
-    // `data.slice(0, 16)` dan `data.slice(16)` tidak pernah melempar; IV yang
-    // bukan 16 byte baru ditolak `createDecipheriv`.
+    let data = base64_decode(s);
     let batas = data.len().min(16);
     let polos = aes128_cbc_dekrip(&dari_hex(KY), &data[..batas], &data[batas..])?;
-    // `JSON.parse` di JS melempar dengan pesan V8; teks itu tidak
-    // direkonstruksi (lihat catatan beda di kepala modul).
     serde_json::from_slice::<Value>(&polos).map_err(|e| HttpError {
         message: format!("JSON tidak valid dari SaveTube: {e}"),
     })
-}
-
-/// Bagian `Received …` dari pesan `Buffer.from`, mengikuti `util.inspect`.
-fn deskripsi_node(v: &Value) -> String {
-    match v {
-        Value::Null => "null".to_string(),
-        Value::Bool(true) => "type boolean (true)".to_string(),
-        Value::Bool(false) => "type boolean (false)".to_string(),
-        Value::Number(n) => format!("type number ({n})"),
-        Value::Array(_) => "an instance of Array".to_string(),
-        Value::Object(_) => "an instance of Object".to_string(),
-        Value::String(_) => "a string".to_string(),
-    }
 }
 
 #[cfg(test)]
@@ -743,8 +658,7 @@ mod tests {
     use oktz_plugin_api::{HttpBody, HttpMethod, HttpResponse};
     use std::sync::{Arc, Mutex};
 
-    /// Stub `HttpGet` tanpa jaringan: mencatat `HttpCall` dan membalas
-    /// (status, body) berurutan; setelah habis, balasan terakhir diulang.
+    /// Stub HTTP yang mencatat permintaan dan membalas berurutan.
     #[derive(Debug)]
     struct StubHttp {
         permintaan: Mutex<Vec<HttpCall>>,
@@ -772,8 +686,6 @@ mod tests {
             }
         }
 
-        /// Balasan berikutnya sesuai urutan pemanggilan; `get` dan `call`
-        /// memakai jalur yang sama supaya `getCdn` ikut terhitung.
         fn balasan_berikut(&self) -> HttpResponse {
             let mut h = self.hitung.lock().unwrap();
             let b = self.balasan.lock().unwrap();
@@ -796,7 +708,6 @@ mod tests {
 
     impl HttpGet for StubHttp {
         fn get(&self, _url: &str) -> Result<HttpResponse, HttpError> {
-            // Sengaja lewat `call` supaya catatan permintaan tetap lengkap.
             let req = HttpCall::get(_url);
             self.permintaan.lock().unwrap().push(req);
             match &self.gagal {
@@ -833,8 +744,7 @@ mod tests {
             .map(|(_, v)| v.clone())
     }
 
-    /// Payload SaveTube hasil `AES-128-CBC(ky, iv=00112233…eeff)` dari
-    /// `{"id":"dQw4w9WgXcQ","key":"K3Y9x","title":"Lagu Uji ‹Official Video› [HD]", …}`.
+    /// Payload SaveTube terenkripsi AES-128-CBC untuk fixture test.
     const INFO_B64: &str = "ABEiM0RVZneImaq7zN3u/33XuKRoAeUtQx6uzFXIvimKBQ7KIM8Bg8jvJsoHEK8ZpSDihPcQdy6w4i783IM+BfN/BfIMUDA4h4niWJKLPMCJiGNA45WwXLrtvdxt6iVZhu2nbuWtKkIlg6pXvBHyLA==";
 
     #[test]
@@ -850,17 +760,13 @@ mod tests {
         let hex: String = p.iter().map(|b| format!("{b:02x}")).collect();
         assert_eq!(hex, "00112233445566778899aabbccddeeff");
 
-        // Ciphertext blok 1 SP 800-38A F.2.1 di-dekripsi ECB (tanpa XOR IV),
-        // jadi hasilnya BUKAN plaintext tabel yang hanya berlaku kalau blok
-        // itu langsung di-XOR IV-nya. Nilai di bawah dihitung dengan
-        // `crypto.createDecipheriv('aes-128-ecb', …)` Node.
+        // Ciphertext blok 1 SP 800-38A F.2.1 didekripsi tanpa XOR IV.
         let rk = kunci_ronde(&dari_hex("2b7e151628aed2a6abf7158809cf4f3c"));
         let d = dekrip_blok(&rk, &dari_hex("7649abac8119b246cee98e9b12e9197d"));
         let hex: String = d.iter().map(|b| format!("{b:02x}")).collect();
         assert_eq!(hex, "6bc0bce12a459991e134741a7f9e1925");
 
-        // Jalur CBC + PKCS#7 penuh, dua blok, diacak Node dengan kunci dan IV
-        // yang sama supaya rantai XOR dan pemotongan padding ikut terukur.
+        // Jalur CBC + PKCS#7 penuh, dua blok.
         let polos = aes128_cbc_dekrip(
             &dari_hex("2b7e151628aed2a6abf7158809cf4f3c"),
             &dari_hex("000102030405060708090a0b0c0d0e0f"),
@@ -876,27 +782,27 @@ mod tests {
             )
             .unwrap_err()
             .message,
-            "error:1C80006B:Provider routines::wrong final block length"
+            "panjang ciphertext AES bukan kelipatan 16"
         );
 
-        // Syarat yang OpenJS tolak.
+        // Validasi panjang blok dan IV.
         assert_eq!(
             aes128_cbc_dekrip(&dari_hex(KY), &[0u8; 16], &[0u8; 20])
                 .unwrap_err()
                 .message,
-            "error:1C80006B:Provider routines::wrong final block length"
+            "panjang ciphertext AES bukan kelipatan 16"
         );
         assert_eq!(
             aes128_cbc_dekrip(&dari_hex(KY), &[0u8; 8], &[0u8; 16])
                 .unwrap_err()
                 .message,
-            "Invalid initialization vector"
+            "IV AES harus 16 byte"
         );
     }
 
     #[test]
     fn dekrip_membaca_payload_savetube() {
-        let data = base64_node(INFO_B64);
+        let data = base64_decode(INFO_B64);
         // 16 byte IV + 96 byte ciphertext (6 blok) + padding PKCS#7.
         assert_eq!(data.len(), 112);
         assert_eq!(data.len() - 16, 6 * 16);
@@ -904,54 +810,44 @@ mod tests {
         assert_eq!(info["key"], "K3Y9x");
         assert_eq!(info["title"], "Lagu Uji ‹Official Video› [HD]");
         assert_eq!(info["duration"], 213);
-        // `data` bukan string -> pesan `Buffer.from` yang disalin.
-        assert!(
-            dekrip(&Value::Null)
-                .unwrap_err()
-                .message
-                .ends_with("Received null")
+        assert_eq!(
+            dekrip(&Value::Null).unwrap_err().message,
+            "data SaveTube bukan string base64"
         );
     }
 
     #[test]
-    fn base64_node_meniru_buffer_dari_base64() {
-        // Padding kurang, karakter asing, dan URL-safe semuanya diterima Node.
-        assert_eq!(base64_node("YWJj"), b"abc");
-        assert_eq!(base64_node("YWJj="), b"abc");
-        assert_eq!(base64_node("YWJ"), b"ab");
-        assert_eq!(base64_node("YW"), b"a");
-        assert_eq!(base64_node("Y"), b"");
-        assert_eq!(base64_node("YWJj\nZGVm"), b"abcdef");
-        assert_eq!(base64_node("YW-j_jg=="), [0x61, 0x6F, 0xA3, 0xFE, 0x38]);
-        assert_eq!(base64_node("YW!@#j"), [0x61, 0x68]);
-        assert_eq!(base64_node("===="), b"");
-        assert_eq!(base64_node(""), b"");
+    fn base64_decode_toleran_terhadap_variasi() {
+        assert_eq!(base64_decode("YWJj"), b"abc");
+        assert_eq!(base64_decode("YWJj="), b"abc");
+        assert_eq!(base64_decode("YWJ"), b"ab");
+        assert_eq!(base64_decode("YW"), b"a");
+        assert_eq!(base64_decode("Y"), b"");
+        assert_eq!(base64_decode("YWJj\nZGVm"), b"abcdef");
+        assert_eq!(base64_decode("YW-j_jg=="), [0x61, 0x6F, 0xA3, 0xFE, 0x38]);
+        assert_eq!(base64_decode("YW!@#j"), [0x61, 0x68]);
+        assert_eq!(base64_decode("===="), b"");
+        assert_eq!(base64_decode(""), b"");
     }
 
     #[test]
-    fn clean_title_membuang_simbol_dan_kata_lp() {
-        // Setiap masukan dibungkus `Value` yang hidup selama assertion,
-        // karena `clean_title` hanya-pinjam.
-        fn s(v: &str) -> String {
-            clean_title(Some(&Value::String(v.to_string())))
-        }
-        assert_eq!(s("Lagu Uji ‹Official Video› [HD]"), "Lagu Uji ‹›");
-        // Kurung dibuang hanya kalau isinya cocok `lp`; kurung lain tetap.
+    fn clean_title_membuang_simbol_dan_kata_kunci() {
+        assert_eq!(clean_title("Lagu Uji ‹Official Video› [HD]"), "Lagu Uji ‹›");
         assert_eq!(
-            s("  -  Artist   -   Title (Official Music Video) [4K] -  "),
+            clean_title("  -  Artist   -   Title (Official Music Video) [4K] -  "),
             "Artist - Title"
         );
-        assert_eq!(s("SONG//NAME :: LIVE @GORENG  #tag"), "SONG - NAME");
-        assert_eq!(s("Dj - Judul (Lyrics)"), "Dj - Judul");
-        assert_eq!(s("Halo Dunia"), "Halo Dunia");
-        assert_eq!(s("M/V - Judul (Audio)"), "Judul");
-        assert_eq!(s("Judul | Outro"), "Judul Outro");
-        assert_eq!(s("\u{1F600} Emoji Lagu"), "Emoji Lagu");
-        // Judul kosong: `t || String(raw).trim()` jatuh ke teks asal.
-        assert_eq!(s("   "), "");
-        // `raw = ''` hanya berlaku untuk `undefined`; `null` jadi teks "null".
-        assert_eq!(clean_title(None), "");
-        assert_eq!(clean_title(Some(&Value::Null)), "null");
+        assert_eq!(
+            clean_title("SONG//NAME :: LIVE @GORENG  #tag"),
+            "SONG - NAME"
+        );
+        assert_eq!(clean_title("Dj - Judul (Lyrics)"), "Dj - Judul");
+        assert_eq!(clean_title("Halo Dunia"), "Halo Dunia");
+        assert_eq!(clean_title("M/V - Judul (Audio)"), "Judul");
+        assert_eq!(clean_title("Judul | Outro"), "Judul Outro");
+        assert_eq!(clean_title("\u{1F600} Emoji Lagu"), "Emoji Lagu");
+        assert_eq!(clean_title("   "), "");
+        assert_eq!(clean_title(""), "");
     }
 
     #[test]
@@ -993,7 +889,7 @@ mod tests {
             cari_header(&p[1], "user-agent").as_deref(),
             Some(UA_SAVETUBE)
         );
-        // SaveTube menolak `/v2/info` yang membawa `referer`/`origin` asing.
+
         assert_eq!(cari_header(&p[1], "referer"), None);
         assert_eq!(p[2].url, "https://cdn.savetube.vip/download");
         assert_eq!(
@@ -1034,9 +930,6 @@ mod tests {
 
     #[test]
     fn format_tidak_valid_memberi_pesan_yang_pasti() {
-        // `savetube_download` dipanggil langsung: `get_youtube_direct_url`
-        // akan mencoba lima format dan setiap format yang valid mengulang
-        // empat kali dengan jeda, jadi test-nya jadi beberapa detik.
         let http = StubHttp::baru(vec![]);
         let err = savetube_download(&http, "https://youtu.be/abcdefghijk", "mp4").unwrap_err();
         assert_eq!(
@@ -1048,10 +941,7 @@ mod tests {
 
     #[test]
     fn semua_percobaan_gagal_membungkus_pesan_save_tube() {
-        // `downloadUrl` tidak ada -> empat percobaan, lalu `SaveTube gagal:`.
-        // Balasannya diulang empat kali: stub mengulang balasan terakhir saat
-        // daftar habis, jadi satu blok saja membuat tiga permintaan berikutnya
-        // dapat `{"data":{}}` untuk `random-cdn` juga dan pesan errornya berubah.
+        // `downloadUrl` tidak ada membuat empat percobaan gagal.
         let info = format!(r#"{{"data":"{INFO_B64}"}}"#);
         let mut balasan = Vec::new();
         for _ in 0..4 {
@@ -1067,7 +957,7 @@ mod tests {
     }
 
     #[test]
-    fn kegagalan_transport_dilewatkan_seperti_catch_js() {
+    fn kegagalan_transport_dibungkus_pesan_savetube() {
         let http = StubHttp::gagal_selalu("HTTP 403");
         let err = savetube_download(&http, "https://youtu.be/abcdefghijk", "480").unwrap_err();
         assert_eq!(err.message, "SaveTube gagal: HTTP 403");

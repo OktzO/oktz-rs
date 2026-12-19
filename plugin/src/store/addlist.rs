@@ -1,10 +1,4 @@
-//! Tambah entri ke `db.setting('storeLists')`.
-//!
-//! `Keterbatasan:` cabang upload media (`m.quoted?.isMedia` / `m.isMedia` + `uploadImage`)
-//! TIDAK dipindah — `Ctx` tidak membawa media terkirim dan tidak ada API upload. Tanpa
-//! media, `imageUrl`/`videoUrl` tetap `null` dan plugin tetap menyimpan produk/informasi
-//! TEKS dengan benar; yang hilang hanya thumbnail. Reply yang menyebut media pun tidak
-//! muncul karena keduanya `null`.
+//! Tambah informasi ke daftar toko.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
@@ -40,8 +34,6 @@ fn usage(prefix: &str) -> String {
     is_owner = true
 )]
 pub fn addlist(ctx: Ctx) -> Reply {
-    // `m.isGroup` diperiksa TERLEBIH DAHULU, sebelum store dibaca
-    // Jadi command di grup tidak pernah menyentuh data.
     if ctx.is_group {
         return Reply::text(denied(&ctx.prefix));
     }
@@ -70,10 +62,8 @@ pub fn addlist(ctx: Ctx) -> Reply {
     let item = serde_json::json!({
         "name": name,
         "content": content,
-        // `content.substring(0, 80)` dihitung dari character code unit versi awal;
-        // untuk teks ASCII sama dengan `chars().take(80)`.
         "description": content.chars().take(80).collect::<String>().replace('\n', " "),
-        // `image`/`video` tetap null — lihat catatan `Keterbatasan:` di modul.
+        // `image`/`video` tetap null.
         "image": serde_json::Value::Null,
         "video": serde_json::Value::Null,
     });
@@ -136,7 +126,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("addlist").unwrap();
         assert_eq!(p.meta.name, "addlist");
         assert_eq!(p.meta.alias, ["addinfo"]);

@@ -105,7 +105,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let m = &find("dare").unwrap().meta;
         assert_eq!(m.name, "dare");
         assert_eq!(m.alias, ["dareq", "tantang"]);
@@ -123,13 +123,12 @@ mod tests {
 
     #[test]
     fn the_reply_wraps_the_dare_in_a_code_fence_without_quotes() {
-        // versi awal: `` ````${challenge}```` — tanpa kutip, beda.
         for _ in 0..50 {
             let t = text_of(&run("")).to_string();
             assert!(t.starts_with("```") && t.ends_with("```"), "{t}");
             assert!(!t.starts_with("```\""), "tidak ada kutip: {t}");
             let inner = &t[3..t.len() - 3];
-            assert!(DARE.contains(&inner), "di luar daftar JS: {inner}");
+            assert!(DARE.contains(&inner), "di luar daftar: {inner}");
         }
     }
 
@@ -141,7 +140,7 @@ mod tests {
     }
 
     #[test]
-    fn the_table_is_the_sixty_three_entries_of_dare_json() {
+    fn dare_table_has_sixty_three_entries() {
         assert_eq!(DARE.len(), 63);
         assert_eq!(
             DARE[0],

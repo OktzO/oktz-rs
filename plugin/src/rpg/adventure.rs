@@ -15,10 +15,8 @@ const LOCATIONS: [&str; 6] = [
     "🌊 Pantai Misterius",
 ];
 
-/// `Math.random() < 0.6` — 60 dari 100 hasil undian, bukan 60 dari 99.
 const WIN_PERCENT: i64 = 60;
 
-/// `user.rpg.health = user.rpg.health || 100` — nol ikut jadi 100.
 fn current_health(rpg: &Map<String, Value>) -> i64 {
     or_default(rpg_int(rpg, "health"), 100)
 }
@@ -48,7 +46,6 @@ pub fn adventure(ctx: Ctx) -> Reply {
 
     let location = LOCATIONS[crate::common::random_index(LOCATIONS.len())];
 
-    // Pesan sebelum jeda `setTimeout`.
     let persiapan = ctx.tr_fill("plugins.adventure.k3f0f9f78a6", &[("p0", location)]);
 
     if roll_percent() < WIN_PERCENT {
@@ -87,8 +84,6 @@ pub fn adventure(ctx: Ctx) -> Reply {
         ],
     );
 
-    // `user.exp = Math.floor((user.exp || 0) / 2)` jalan DI LUAR
-    // `addExpWithLevelCheck`, jadi tidak ada cek level dan tak pernah naik level.
     let exp_after = if left <= 0 {
         msg.push_str(
             "💀 *KAMU MATI!*\n\
@@ -153,7 +148,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("adventure").unwrap();
         assert_eq!(p.meta.name, "adventure");
         assert_eq!(p.meta.alias, ["adv", "petualangan"]);
@@ -178,7 +173,6 @@ mod tests {
 
     #[test]
     fn a_weak_body_is_turned_away_without_writing_anything() {
-        // `user.rpg.health || 100`: 0 berarti "belum diisi" -> 100, bukan sekarat.
         for health in [1, 10, 29] {
             let r = run(serde_json::json!({ "rpg": { "health": health }, "koin": 100 }));
             let t = text_of(&r);
@@ -292,7 +286,7 @@ mod tests {
             assert_eq!(
                 data["exp"],
                 serde_json::json!(450),
-                "Math.floor(901 / 2), bukan 451"
+                "pembagian bulat 901 / 2, bukan 451"
             );
             assert!(
                 data.get("koin").is_none(),
@@ -317,9 +311,8 @@ mod tests {
     }
 
     /// Pesan sebelum jeda dan teks hasil harus persis
-    /// sama dengan versi awal.
     #[test]
-    fn output_sama_dengan_js() {
+    fn output_matches_expected() {
         for _ in 0..400 {
             let r = run(serde_json::json!({ "rpg": { "health": 100 }, "koin": 0, "exp": 0 }));
             let semua = semua_teks(&r);
@@ -339,9 +332,8 @@ mod tests {
         }
     }
 
-    /// Kalimat kematian persis seperti versi awal.
     #[test]
-    fn kalimat_kematian_sama_dengan_js() {
+    fn kalimat_kematian_matches_expected() {
         for _ in 0..600 {
             let r = run(serde_json::json!({ "rpg": { "health": 30 }, "koin": 7, "exp": 901 }));
             let t = text_of(&r);

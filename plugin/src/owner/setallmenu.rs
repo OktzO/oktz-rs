@@ -46,7 +46,6 @@ const VARIANTS: &[Variant] = &[
 /// Kunci setting untuk variant allmenu.
 const SETTING_KEY: &str = "allmenuVariant";
 
-/// `config.ui?.allmenuVariant || 2` — `config.ui` tidak ada di `Runtime`.
 const DEFAULT_VARIANT: i64 = 2;
 
 /// `❌ *VARIANT TIDAK VALID*`.
@@ -66,7 +65,6 @@ pub(crate) fn pesan_diubah(v: &Variant) -> String {
     )
 }
 
-/// Nama variant aktif — `VARIANTS[`v${current}`]?.name || "Unknown"`.
 pub(crate) fn nama_variant(id: i64) -> &'static str {
     VARIANTS
         .iter()
@@ -101,10 +99,9 @@ pub(crate) fn baris(prefix: &str, current: i64) -> Vec<CardRow> {
         .collect()
 }
 
-/// Variant aktif: `db.setting("allmenuVariant") || config.ui?.allmenuVariant || 2`.
 fn variant_aktif(ctx: &Ctx) -> i64 {
     match ctx.setting(SETTING_KEY) {
-        Some(v) if crate::common::js_truthy(Some(v)) => v
+        Some(v) if crate::owner::bernilai(Some(v)) => v
             .as_i64()
             .or_else(|| v.as_f64().map(|f| f as i64))
             .unwrap_or(DEFAULT_VARIANT),
@@ -184,7 +181,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_dan_alias_sama_dengan_js() {
+    fn meta_dan_alias_sesuai() {
         let p = oktz_plugin_api::find("setallmenu").unwrap();
         assert_eq!(p.meta.name, "setallmenu");
         assert_eq!(p.meta.alias, ["allmenuvariant", "allmenustyle"]);

@@ -1,7 +1,6 @@
 //! Set mode bot ke `self`.
 //!
 //! `Keterbatasan:` sama seperti `public.rs`: `config.mode` dibaca lewat
-//! `db.setting('botMode')` dan `m.fromMe` tidak ada di `Ctx`. Cek owner dan pembacaan mode
 //! dipinjam dari `public.rs` supaya kedua plugin tidak menyimpang diam-diam.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
@@ -75,7 +74,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("self").unwrap();
         assert_eq!(p.meta.name, "self");
         assert_eq!(p.meta.alias, ["selfmode", "private-mode"]);

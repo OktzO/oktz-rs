@@ -1,30 +1,8 @@
-//! `src/scraper/txt2img2.js` — text to image lewat Gradio (Flux Klein 4B).
+//! Text-to-image lewat Gradio (Flux Klein 4B).
 //!
-//! Tiga langkah, semuanya ikut disalin apa adanya dari JS:
-//! 1. `checkPrompt` — POST ke server action `upsampler.com`; kegagalan apa pun
-//!    di dalamnya ditelan `catch` dan dibaca sebagai "tidak flagged, tidak rate
-//!    limited" (`txt2img2.js:36-38`), jadi request yang gagal tidak menghentikan
-//!    scraper.
-//! 2. `join` — POST body JSON ke `gradio_api/queue/join?`, ambil `event_id`.
-//! 3. `getResult` — GET stream SSE `gradio_api/queue/data`, blok demi blok
-//!    sampai `process_completed` memberi URL.
-//!
-//! `Txt2Img2` sendiri tidak pernah melempar: `catch` terakhir mengubah semua
-//! kegagalan jadi objek `{ status: false, code, prompt, error }`. Karena itu
-//! fungsi publik ini selalu `Ok` — `Err` tidak pernah terjadi, sama seperti
-//! `return` JS yang tidak pernah menolak.
-//!
-//! Beda yang diketahui:
-//! - `responseType: "stream"` tidak ada padanannya di `HttpGet`: SSE dibaca
-//!   utuh setelah respons selesai, bukan sedikit demi sedikit. Hasil yang
-//!   dipakai tetap sama; yang hilang hanya Kemampuan berhenti di event pertama
-//!   (`res.data.destroy()`), dan `setTimeout` 180 detik.
-//! - `timeout: 30000/180000` milik axios tidak ditiru — batas mesin, bukan
-//!   tampilan; `UreqHttp` punya batas global sendiri.
-//! - `e.response?.status` pada cabang `catch` tidak selalu bisa dipulihkan:
-//!   status yang bukan 2xx di sini dibuat sendiri dari respons yang sudah
-//!   diterima (`.terima_semua_status()`), sedangkan kegagalan transport
-//!   (`e.response` undefined) selalu jadi `500` seperti di JS.
+//! Alur: cek prompt ke upsampler.com, join antrean Gradio, lalu baca stream
+//! SSE sampai `process_completed` memberi URL hasil. Semua kegagalan
+//! dikembalikan sebagai objek `{ status: false, code, prompt, error }`.
 
 use std::sync::LazyLock;
 
@@ -32,33 +10,24 @@ use oktz_plugin_api::{HttpCall, HttpError, HttpGet};
 use regex::Regex;
 use serde_json::{Value, json};
 
-use crate::common::truthy;
-
 const UPSAMPLER_URL: &str = "https://upsampler.com/free-image-generator-no-signup";
 const SPACE_URL: &str = "https://black-forest-labs-flux-2-klein-4b.hf.space";
 
 const UA: &str = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Mobile Safari/537.36";
 
-/// `next-action` server action yang dipakai `checkPrompt` (`txt2img2.js:26`).
+/// ID server action untuk pemeriksaan prompt.
 const NEXT_ACTION: &str = "315bc26dade9ed14e1a168a4d9f7cea08869133d";
 
-/// `crypto.randomBytes(8).toString("hex")` — 16 digit heksa.
+/// Session hash acak 16 digit heksa.
 fn session_hash() -> String {
     (0..8)
         .map(|_| format!("{:02x}", rand::random::<u8>()))
         .collect()
 }
 
-/// `extractUrl(output)` (`txt2img2.js:125-143`). `JSON.stringify(output || "")`
-/// diganti `serde_json::to_string`; keduanya rapat tanpa spasi, dan itu yang
-/// dibaca kedua regex.
+/// Ekstrak URL hasil dari nilai `output` Gradio.
 fn extract_url(output: &Value) -> String {
-    let text = if truthy(output) {
-        serde_json::to_string(output).unwrap_or_default()
-    } else {
-        // `JSON.stringify("")` — dua tanda kutip, bukan string kosong.
-        "\"\"".to_string()
-    };
+    let text = serde_json::to_string(output).unwrap_or_default();
 
     if let Some(m) = RE_URL_PENUH.find(&text) {
         return m.as_str().replace("\\u0026", "&").replace("\\/", "/");
@@ -78,27 +47,28 @@ static RE_TMP_GRADIO: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"/tmp/gradio/[^"'\\\s]+?\.(webp|png|jpg|jpeg)"#).expect("regex /tmp/gradio")
 });
 
-/// Pembaca SSE `getResult` (`txt2img2.js:41-123`).
+/// Baca stream SSE antrean Gradio sampai event selesai.
 ///
-/// `buffer.split("\n\n")` lalu `blocks.pop()`: blok terakhir yang tidak diakhiri
-/// baris kosong TIDAK diproses. Ditiru apa adanya di sini.
-fn read_queue_sse(raw: &str, event_id: &Value) -> Result<String, String> {
+/// Blok terakhir tanpa pemisah baris kosong dianggap belum lengkap.
+fn read_queue_sse(raw: &str, event_id: &str) -> Result<String, String> {
     let blocks: Vec<&str> = raw.split("\n\n").collect();
     for block in blocks.iter().take(blocks.len().saturating_sub(1)) {
         let Some(line) = block.split('\n').find(|l| l.starts_with("data: ")) else {
             continue;
         };
-        // `replace("data: ", "")` di JS hanya melepas kemunculan pertama.
         let payload = line.strip_prefix("data: ").unwrap_or(line).trim();
         if payload.is_empty() || payload == "[DONE]" {
             continue;
         }
         let Ok(json) = serde_json::from_str::<Value>(payload) else {
-            // `JSON.parse` melempar SyntaxError, dan `catch` di dalam
-            // `on("data")` meneruskannya apa adanya ke promise yang ditolak.
-            return Err(format!("SyntaxError: JSON tidak terbaca: {payload}"));
+            return Err(format!("JSON tidak terbaca: {payload}"));
         };
-        if json.get("event_id").is_some_and(truthy) && json.get("event_id") != Some(event_id) {
+        if let Some(id) = json
+            .get("event_id")
+            .and_then(Value::as_str)
+            .filter(|id| !id.is_empty())
+            && id != event_id
+        {
             continue;
         }
         match json.get("msg").and_then(Value::as_str) {
@@ -113,13 +83,12 @@ fn read_queue_sse(raw: &str, event_id: &Value) -> Result<String, String> {
             _ => {}
         }
     }
-    // `res.data.on("end")` menolak kalau stream selesai tanpa hasil.
     Err("Stream selesai tanpa hasil".to_string())
 }
 
-/// `checkPrompt(prompt)` (`txt2img2.js:16-39`) — `(flagged, rateLimited)`.
+/// Periksa apakah prompt ditandai tidak aman atau terkena rate limit.
 fn check_prompt(http: &dyn HttpGet, prompt: &str) -> (bool, bool) {
-    let body = serde_json::to_string(&json!([prompt])).unwrap_or_else(|_| "[]".to_string());
+    let body = json!([prompt]).to_string();
     let Ok(res) = http.call(
         &HttpCall::post(UPSAMPLER_URL)
             .header("user-agent", UA)
@@ -132,7 +101,6 @@ fn check_prompt(http: &dyn HttpGet, prompt: &str) -> (bool, bool) {
     ) else {
         return (false, false);
     };
-    // `String(res.data || "")` — respons dibaca sebagai teks apa adanya.
     let text = res.text();
     (
         text.contains("\"flagged\":true"),
@@ -140,17 +108,16 @@ fn check_prompt(http: &dyn HttpGet, prompt: &str) -> (bool, bool) {
     )
 }
 
-/// Bentuk `catch` di `Txt2Img2`: `{ status: false, code, prompt, error }`.
+/// Objek kegagalan `{ status: false, code, prompt, error }`.
 fn gagal(prompt: &str, code: u16, error: String) -> Value {
     json!({ "status": false, "code": code, "prompt": prompt, "error": error })
 }
 
-/// Pesan axios untuk status di luar 2xx (`Request failed with status code N`).
 fn pesan_status(status: u16) -> String {
     format!("Request failed with status code {status}")
 }
 
-/// `Txt2Img2(prompt)` (`txt2img2.js:145-195`) — tidak pernah `Err`.
+/// Buat gambar lewat Gradio; kegagalan dikembalikan dalam objek hasil.
 pub fn txt2img2(http: &dyn HttpGet, prompt: &str) -> Result<Value, HttpError> {
     Ok(alur(http, prompt))
 }
@@ -191,11 +158,13 @@ fn alur(http: &dyn HttpGet, prompt: &str) -> Value {
         return gagal(prompt, join.status, pesan_status(join.status));
     }
 
-    // `joinRes.data?.event_id` lalu `if (!eventId)` — nilai falsy (termasuk
-    // string kosong) ikut memicu cabang 500.
     let body = join.json().unwrap_or(Value::Null);
-    let Some(event_id) = body.get("event_id").filter(|v| truthy(v)).cloned() else {
-        // `event_id` string kosong juga falsy, jadi ikut ke sini.
+    let Some(event_id) = body
+        .get("event_id")
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty())
+        .map(str::to_string)
+    else {
         return gagal(prompt, 500, "event_id tidak ditemukan".to_string());
     };
 
@@ -225,7 +194,6 @@ fn alur(http: &dyn HttpGet, prompt: &str) -> Value {
     }
 }
 
-/// `e.message || "Unknown error"` — pesan kosong jadi teks bawaan.
 fn pesan_teks_atau(pesan: String, bawaan: &str) -> String {
     if pesan.is_empty() {
         bawaan.to_string()
@@ -240,8 +208,7 @@ mod tests {
     use oktz_plugin_api::{HttpBody, HttpResponse};
     use std::sync::{Arc, Mutex};
 
-    /// Stub `HttpGet` tanpa jaringan: memilih balasan lewat potongan URL, jadi
-    /// tiga langkah scraper bisa punya balasan berbeda.
+    /// Stub HTTP yang memilih balasan berdasarkan potongan URL.
     #[derive(Debug)]
     struct StubHttp {
         rute: Vec<(String, u16, String)>,
@@ -302,7 +269,6 @@ mod tests {
         }
     }
 
-    /// Rute lengkap: cek prompt bersih, join dengan `event_id`, lalu SSE.
     fn stub_sse(sse: &str) -> StubHttp {
         StubHttp::baru(vec![
             (UPSAMPLER_URL, 200, r#"{"ok":1}"#),
@@ -341,7 +307,6 @@ mod tests {
         let p = http.permintaan.lock().unwrap();
         assert_eq!(p.len(), 3, "cek prompt, join, baca antrean");
 
-        // Langkah 1: POST server action dengan header khasnya.
         assert_eq!(p[0].method, oktz_plugin_api::HttpMethod::Post);
         assert_eq!(p[0].url, UPSAMPLER_URL);
         assert_eq!(p[0].body.as_ref().unwrap().bytes(), br#"["kucing"]"#);
@@ -354,7 +319,6 @@ mod tests {
         assert_eq!(cari(&p[0], "referer"), Some(UPSAMPLER_URL));
         assert_eq!(cari(&p[0], "origin"), Some("https://upsampler.com"));
 
-        // Langkah 2: body join — urutan kunci dan nilai sama seperti objek JS.
         assert_eq!(p[1].url, format!("{SPACE_URL}/gradio_api/queue/join?"));
         let body: Value = serde_json::from_slice(p[1].body.as_ref().unwrap().bytes()).unwrap();
         assert_eq!(
@@ -381,7 +345,6 @@ mod tests {
         assert_eq!(cari(&p[1], "x-gradio-user"), Some("api"));
         assert_eq!(cari(&p[1], "content-type"), Some("application/json"));
 
-        // Langkah 3: GET antrean memakai session hash yang sama dengan join.
         assert_eq!(
             p[2].url,
             format!("{SPACE_URL}/gradio_api/queue/data?session_hash={hash}")
@@ -409,9 +372,7 @@ mod tests {
     }
 
     #[test]
-    fn kegagalan_cek_prompt_ditelan_seperti_js() {
-        // `catch` di `checkPrompt` membuat request yang gagal terbaca sebagai
-        // "tidak flagged, tidak rate limited", jadi alur tetap jalan.
+    fn kegagalan_cek_prompt_tidak_menggagalkan_alur() {
         let mut http = stub_sse(SSE_SUKSES);
         http.rute.retain(|(f, _, _)| f != UPSAMPLER_URL);
         let hasil = txt2img2(&http, "kucing").unwrap();
@@ -422,7 +383,7 @@ mod tests {
     }
 
     #[test]
-    fn join_tanpa_event_id_mengembalikan_500_dengan_pesan_js() {
+    fn join_tanpa_event_id_mengembalikan_500() {
         let http = StubHttp::baru(vec![
             (UPSAMPLER_URL, 200, "{}"),
             ("queue/join", 200, r#"{"event_id":""}"#),
@@ -438,7 +399,7 @@ mod tests {
     }
 
     #[test]
-    fn stream_gagal_dan_kosong_memakai_pesan_js_masing_masing() {
+    fn stream_gagal_dan_kosong_memiliki_pesan_masing_masing() {
         let gagal = StubHttp::baru(vec![
             (UPSAMPLER_URL, 200, "{}"),
             ("queue/join", 200, r#"{"event_id":"evt-1"}"#),
@@ -459,7 +420,7 @@ mod tests {
     }
 
     #[test]
-    fn proses_selesai_tanpa_url_melempar_pesan_js() {
+    fn proses_selesai_tanpa_url_menjadi_error() {
         let http = stub_sse(concat!(
             "data: {\"msg\":\"process_completed\",\"event_id\":\"evt-1\",\
              \"output\":{\"url\":\"/tmp/gradio/tidak-ada-ekstensi\"}}\n\n",
@@ -471,7 +432,7 @@ mod tests {
     }
 
     #[test]
-    fn status_bukan_2xx_membawa_kode_status_seperti_axios() {
+    fn status_bukan_2xx_membawa_kode_status() {
         let http = StubHttp::baru(vec![
             (UPSAMPLER_URL, 200, "{}"),
             ("queue/join", 502, "<html>bad gateway</html>"),
@@ -498,7 +459,7 @@ mod tests {
             "data: {\"msg\":\"process_completed\",\"event_id\":\"evt-1\",\
              \"output\":{\"url\":\"/tmp/gradio/benar.webp\"}}\n\n"
         );
-        let url = read_queue_sse(sse, &json!("evt-1")).unwrap();
+        let url = read_queue_sse(sse, "evt-1").unwrap();
         assert_eq!(
             url,
             format!("{SPACE_URL}/gradio_api/file=/tmp/gradio/benar.webp")
@@ -506,11 +467,11 @@ mod tests {
     }
 
     #[test]
-    fn blok_sse_terakhir_tanpa_baris_kosong_dibuang_seperti_pop() {
+    fn blok_sse_terakhir_tanpa_baris_kosong_diabaikan() {
         let sse =
             "data: {\"msg\":\"process_completed\",\"output\":{\"url\":\"/tmp/gradio/a.png\"}}";
         assert_eq!(
-            read_queue_sse(sse, &json!("evt-1")).unwrap_err(),
+            read_queue_sse(sse, "evt-1").unwrap_err(),
             "Stream selesai tanpa hasil"
         );
     }
@@ -525,11 +486,7 @@ mod tests {
             extract_url(&keluaran),
             format!("{SPACE_URL}/gradio_api/file=aaa.webp?x=1&y=2")
         );
-        // Slash yang di-escape tidak bisa kena. `JSON.stringify` menggandakan
-        // tiap backslash, jadi teks berisi `https:\\/\\/` sedangkan regex JS
-        // mencari `https://`; `replaceAll("\/","/")` di `txt2img2.js:132` juga
-        // tidak menolong karena `"\/"` sudah sama dengan `"/"`. Hasilnya kosong,
-        // sama seperti yang diberi Node untuk masukan ini.
+        // String yang berisi backslash ganda tidak cocok dengan pola URL penuh.
         let terbalik = json!(
             "https:\\/\\/black-forest-labs-flux-2-klein-4b.hf.space\\/gradio_api\\/file=z.webp"
         );
@@ -538,7 +495,7 @@ mod tests {
     }
 
     #[test]
-    fn session_hash_enam_awal_dan_enam_belas_panjang() {
+    fn session_hash_enam_belas_karakter_hex() {
         let h = session_hash();
         assert_eq!(h.len(), 16);
         assert!(h.chars().all(|c| c.is_ascii_hexdigit()), "{h}");

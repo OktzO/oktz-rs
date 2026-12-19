@@ -3,11 +3,7 @@
 use oktz_plugin_api::registry::{CardHeader, CardList, CardRow, CardSection, InteractiveButton};
 use oktz_plugin_api::{Ctx, MediaSource, Mutation, Reply, plugin};
 
-/// `VARIANTS` — `(key, id, name, desc, emoji)`.
-///
-/// `v16` tambahan dari sesi ini: varian Rubby (menu utama ala
-/// ) yang tata letaknya ditulis
-/// `plugin/src/main/menu.rs` `varian_rubby`.
+/// `(key, id, name, desc, emoji)`.
 const VARIANTS: &[(&str, i64, &str, &str, &str)] = &[
     ("v1", 1, "BASIC", "", "🖼️"),
     ("v2", 2, "PREMIUM", "", "✅"),
@@ -26,8 +22,8 @@ const VARIANTS: &[(&str, i64, &str, &str, &str)] = &[
     (
         "v16",
         16,
-        "RUBBY",
-        "Menu utama ala Rubby-MD (smallcaps + tombol kategori)",
+        "SMALLCAPS",
+        "Menu utama dengan smallcaps + tombol kategori",
         "🎀",
     ),
 ];
@@ -35,11 +31,10 @@ const VARIANTS: &[(&str, i64, &str, &str, &str)] = &[
 /// Kunci setting untuk variant menu.
 const SETTING_KEY: &str = "menuVariant";
 
-/// `config.ui.menuVariant` = 3.
+/// Variant bawaan bila belum ada setting.
 const DEFAULT_VARIANT: i64 = 3;
 
-/// `❌ *VARIANT TIDAK VALID*` — teks versi awal menyebut `v7`
-/// padahal `v8` ada; quirk itu dibiarkan.
+/// Pesan variant tidak valid.
 pub(crate) const TIDAK_VALID: &str = "❌ *VARIANT TIDAK VALID*\n\nGunakan: *v1* s/d *v7*";
 
 /// Pesan sukses.
@@ -55,7 +50,7 @@ pub(crate) fn pesan_diubah(emoji: &str, id: i64, name: &str, desc: &str) -> Stri
     )
 }
 
-/// Nama variant aktif — `VARIANTS[`v${current}`]?.name || "Unknown"`.
+/// Nama variant aktif, "Unknown" bila id tidak dikenal.
 pub(crate) fn nama_variant(id: i64) -> &'static str {
     VARIANTS
         .iter()
@@ -64,8 +59,7 @@ pub(crate) fn nama_variant(id: i64) -> &'static str {
         .unwrap_or("Unknown")
 }
 
-/// Teks body kartu — gaya (penjelasan
-/// per variant, supaya tampilan kartu mirip allmenu).
+/// Teks body kartu berisi penjelasan singkat variant aktif.
 pub(crate) fn body_teks(current: i64) -> String {
     crate::common::i18n_tr_fill(
         "plugins.setmenu.k5a59c3a6c0",
@@ -91,7 +85,7 @@ pub(crate) fn baris(prefix: &str, current: i64) -> Vec<CardRow> {
         .collect()
 }
 
-/// Variant aktif: `db.setting("menuVariant") || config.ui?.menuVariant`.
+/// Variant aktif dari setting, fallback ke default.
 fn variant_aktif(ctx: &Ctx) -> i64 {
     match ctx.setting(SETTING_KEY) {
         Some(v) if crate::common::js_truthy(Some(v)) => v
@@ -119,7 +113,6 @@ fn variant_aktif(ctx: &Ctx) -> i64 {
     is_bot_admin = false
 )]
 pub fn setmenu(ctx: Ctx) -> Reply {
-    // `const variant = args[0]?.toLowerCase()`.
     let variant = ctx.args.first().map(|s| s.to_lowercase());
 
     if let Some(key) = variant.as_deref() {
@@ -191,7 +184,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_dan_alias_sama_dengan_js() {
+    fn meta_dan_alias_sesuai() {
         let p = oktz_plugin_api::find("setmenu").unwrap();
         assert_eq!(p.meta.name, "setmenu");
         assert_eq!(p.meta.alias, ["menuvariant", "menustyle"]);
@@ -210,12 +203,16 @@ mod tests {
     }
 
     #[test]
-    fn variant_rubby_v16_terdaftar() {
+    fn variant_v16_terdaftar() {
         let r = run(&[], serde_json::json!({}));
         let baris = baris_kartu(&r);
         assert_eq!(baris.len(), 9, "v1..v8 + v16");
         assert_eq!(baris[8]["id"], ".setmenu v16");
-        assert!(baris[8]["title"].as_str().unwrap().contains("V16"));
+        assert_eq!(baris[8]["title"], "🎀 V16 — SMALLCAPS");
+        assert_eq!(
+            baris[8]["description"],
+            "Menu utama dengan smallcaps + tombol kategori"
+        );
     }
 
     #[test]
@@ -228,7 +225,7 @@ mod tests {
     }
 
     #[test]
-    fn variant_tidak_valid_ditolak_dengan_teks_js() {
+    fn variant_tidak_valid_ditolak() {
         let r = run(&["v9"], serde_json::json!({}));
         assert_eq!(
             teks(&r),

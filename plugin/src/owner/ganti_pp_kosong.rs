@@ -72,7 +72,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_sama_dengan_js() {
+    fn meta_sesuai_yang_diharapkan() {
         let p = oktz_plugin_api::find("ganti-pp-kosong.jpg").unwrap();
         assert_eq!(p.meta.name, "ganti-pp-kosong.jpg");
         assert_eq!(p.meta.alias, ["gantippkosong", "setppkosong"]);

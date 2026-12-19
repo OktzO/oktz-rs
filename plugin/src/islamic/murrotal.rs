@@ -1,15 +1,7 @@
 //! Audio murottal Al-Quran dari islamipedia.id.
 //!
-//! `Keterbatasan:` versi awal memakai `cheerio` untuk parse `.surah-item` dan atribut
-//! `data-title`/`data-audio`. `oktz-plugins` tidak punya parser HTML, jadi markup —
-//! `.surah-item`, `h5`, `p`, atribut — dipakai manual di bawah.
-//!
-//! `Keterbatasan:` `sock.sendMedia(..., { type: 'audio' })` menjadi
-//! `Reply::audio(MediaSource::Url)`; URL di-fetch oleh pipeline pada saat kirim, tidak
-//! di-download plugin terlebih dahulu.
-//!
-//! `Keterbatasan:` `m.react` dua kali (`🔍` lalu `✅`/`❌`) — `Reply::with_reaction` hanya
-//! membawa satu emoji, jadi reaksi akhir saja yang terkirim.
+//! HTML diparse manual untuk `.surah-item`, `h5`, `p`, dan atribut `data-title`/`data-audio`.
+//! Audio dikirim lewat `MediaSource::url`; byte diunduh pipeline saat kirim.
 
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 
@@ -122,7 +114,6 @@ fn tag_text(html: &str, nama: &str) -> Option<String> {
     None
 }
 
-/// Normalisasi query seperti versi awal: lowercase, hapus non-alphanumeric.
 fn normalisasi(q: &str) -> String {
     q.to_ascii_lowercase()
         .chars()
@@ -157,7 +148,6 @@ fn help(prefix: &str) -> String {
     is_bot_admin = false
 )]
 pub fn murrotal(ctx: Ctx) -> Reply {
-    // `m.args?.join(" ")?.trim()` — `join` menghasilkan
     // `String` baru, jadi hasil `trim()` harus menyimpan string itu dulu
     // (kalau langsung, temporer-nya jatuh sebelum dipakai).
     let gabung = ctx.args.join(" ");
@@ -169,7 +159,6 @@ pub fn murrotal(ctx: Ctx) -> Reply {
     let daftar = match fetch_surah_list(ctx.http.as_ref()) {
         Ok(d) => d,
         Err(_) => {
-            // `m.react("☢")` lalu `m.reply(te(...))`.
             return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
         }
     };
@@ -178,7 +167,6 @@ pub fn murrotal(ctx: Ctx) -> Reply {
     let found = daftar.iter().find(|v| normalisasi(&v.surah).contains(&q));
 
     let Some(s) = found.filter(|v| !v.audio.is_empty()) else {
-        // `m.react("❌")`.
         return Reply::text(ctx.tr_fill("plugins.murrotal.kca7045958a", &[("p0", query)]))
             .with_reaction("❌");
     };

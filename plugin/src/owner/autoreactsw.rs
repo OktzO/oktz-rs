@@ -4,11 +4,10 @@ use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
 use crate::common::first_keyword;
 
-/// `db.setting('autoReactSW') || { enabled: false, emoji: '🔥' }`.
 pub(crate) fn current_enabled(ctx: &Ctx) -> bool {
     ctx.setting("autoReactSW")
         .and_then(|v| v.get("enabled"))
-        .is_some_and(crate::common::js_truthy_value)
+        .is_some_and(crate::owner::bernilai_ref)
 }
 
 /// `current.emoji` — nilai yang sudah tersimpan. Kalau key `emoji` hilang
@@ -62,7 +61,6 @@ pub(crate) fn status_text(ctx: &Ctx) -> String {
 )]
 pub fn autoreactsw(ctx: Ctx) -> Reply {
     let action = first_keyword(&ctx);
-    // `args[1] || '🔥'` — argumen kedua, default emoji bila kosong.
     let emoji = ctx
         .args
         .get(1)
@@ -132,7 +130,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("autoreactsw").unwrap();
         assert_eq!(p.meta.name, "autoreactsw");
         assert_eq!(p.meta.alias, ["autoreaksi", "reactsw", "autoreactstory"]);
@@ -173,7 +171,6 @@ mod tests {
 
     #[test]
     fn off_preserves_the_previously_stored_emoji() {
-        // `db.setting('autoReactSW', { enabled: false, emoji: current.emoji })`
         // Emoji lama ikut ditulis, bukan dikosongkan.
         let r = run(
             serde_json::json!({"autoReactSW": {"enabled": true, "emoji": "😍"}}),
@@ -190,7 +187,7 @@ mod tests {
     fn off_with_no_stored_value_writes_an_empty_emoji() {
         // `current` = default `{ enabled: false, emoji: '🔥' }`, jadi
         // `current.emoji` sebenarnya '🔥'. Menulis string kosong di sini akan
-        // berbeda dari versi awal — test ini mengunci apa yang sebenarnya terjadi.
+        // berbeda dari plugin ini — test ini mengunci apa yang sebenarnya terjadi.
         let r = run(serde_json::json!({}), "off");
         let v = stored(&r);
         assert_eq!(v["enabled"], serde_json::json!(false));
@@ -214,7 +211,7 @@ mod tests {
     }
 
     #[test]
-    fn the_status_falls_back_to_the_js_default_object() {
+    fn the_status_falls_back_to_the_default_object() {
         let r = run(serde_json::json!({}), "");
         let t = text_of(&r);
         assert!(t.contains("> Status: *❌ OFF*"), "`|| {{enabled:false}}`");

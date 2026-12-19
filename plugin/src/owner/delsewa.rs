@@ -3,7 +3,6 @@
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::Value;
 
-/// Key global tempat `db.db.data.sewa` dipetakan.
 const SEWA_KEY: &str = "sewa";
 
 /// Teks bantuan.
@@ -89,9 +88,8 @@ fn id_dari_masukan(ctx: &Ctx, input: &str) -> Option<(String, Option<String>)> {
     is_bot_admin = false
 )]
 pub fn delsewa(ctx: Ctx) -> Reply {
-    // `if (!db.db.data.sewa) { db.db.data.sewa = {...}; db.db.write() }`
     //
-    let init = crate::common::js_falsy(ctx.setting(SEWA_KEY)).then(|| Mutation::SetSetting {
+    let init = crate::owner::tidak_bernilai(ctx.setting(SEWA_KEY)).then(|| Mutation::SetSetting {
         key: SEWA_KEY.to_string(),
         value: serde_json::json!({ "enabled": false, "groups": {} }),
     });
@@ -189,7 +187,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_dan_alias_sama_dengan_js() {
+    fn meta_dan_alias_sesuai() {
         let p = oktz_plugin_api::find("delsewa").unwrap();
         assert_eq!(p.meta.name, "delsewa");
         assert_eq!(p.meta.alias, ["sewadel", "hapussewa", "removesewa"]);

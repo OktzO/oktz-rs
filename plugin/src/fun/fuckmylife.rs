@@ -1,22 +1,19 @@
 //! Cerita FML random dari `api.neoxr.eu`.
-//!
-//! `Keterbatasan:` `Reply::Reaction` hanya bisa membawa satu emoji, sedangkan versi awal
-//! bereaksi `🕕` lebih dulu lalu menggantinya dengan `❌`/`✅`/`☢`. Yang ikut hanya reaksi
-//! terakhir.
-//!
-//! `Keterbatasan:` `config.APIkey?.neoxr` tidak dibawa `Ctx`, jadi kuncinya dikunci kosong
-//! — pola yang sama dipakai `info/jadwalbola.rs` dan `ai/anime-gen.rs`.
-//!
-//! `Keterbatasan:` `Ctx` tidak membawa `m.pushName`, jadi `{pushName}` pada template error
-//! selalu jatuh ke `User` seperti `pushName || 'User'` di versi awal saat `pushName`
-//! kosong.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 use serde_json::Value;
 
-use crate::common::js_truthy;
+/// Nilai JSON dianggap ada bila bukan `null`, `false`, `0`, atau string kosong.
+pub(crate) fn has_value(v: Option<&Value>) -> bool {
+    match v {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(b)) => *b,
+        Some(Value::Number(n)) => n.as_f64().is_some_and(|f| f != 0.0 && !f.is_nan()),
+        Some(Value::String(s)) => !s.is_empty(),
+        Some(_) => true,
+    }
+}
 
-/// `config.APIkey?.neoxr || ''`.
 const NEOXR_APIKEY: &str = "";
 
 /// `❌ Gagal mengambil FML story`.
@@ -36,7 +33,6 @@ fn error_reply(prefix: &str, command: &str) -> String {
 }
 
 /// `data.data.text` — string dipakai apa adanya, nilai lain dirender
-/// `${value}` di versi awal (pola yang sama dipakai `common::joined_strings`).
 pub(crate) fn text_value(v: &Value) -> String {
     v.as_str().map_or_else(|| v.to_string(), str::to_string)
 }
@@ -59,16 +55,14 @@ pub(crate) fn text_value(v: &Value) -> String {
     is_bot_admin = false
 )]
 pub fn fuckmylife(ctx: Ctx) -> Reply {
-    // `data?.status` memakai optional chaining, jadi `null` dari `f()` tidak
-    // melempar — justru masuk ke cabang `❌ Gagal` di bawah.
     let payload = ctx.http.get(&url()).ok().and_then(|r| r.json());
 
     let text = payload
         .as_ref()
-        .filter(|d| js_truthy(d.get("status")))
+        .filter(|d| has_value(d.get("status")))
         .and_then(|d| d.get("data"))
         .and_then(|d| d.get("text"))
-        .filter(|t| js_truthy(Some(*t)));
+        .filter(|t| has_value(Some(*t)));
 
     match text {
         Some(t) => Reply::text(text_value(t)).with_reaction("✅"),
@@ -161,7 +155,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let m = &find("fuckmylife").unwrap().meta;
         assert_eq!(m.name, "fuckmylife");
         assert_eq!(m.alias, ["fml"]);
@@ -192,8 +186,6 @@ mod tests {
 
     #[test]
     fn an_offline_request_falls_into_the_failed_branch_not_the_error_template() {
-        // versi awal pakai `data?.status`, jadi `f()` yang mengembalikan `null` tidak
-        // melempar — ia masuk cabang `❌ Gagal`, bukan `catch`.
         let r = run(Stub::offline());
         assert_eq!(text_of(&r), "❌ Gagal mengambil FML story");
         assert_eq!(reaction_of(&r), "❌");
@@ -229,8 +221,7 @@ mod tests {
     }
 
     #[test]
-    fn the_error_template_keeps_the_js_fallbacks_for_empty_prefix_and_command() {
-        // `prefix || '.'` dan `command || '?'`.
+    fn error_template_uses_fallbacks_for_empty_prefix_and_command() {
         assert!(
             error_reply("", "").contains("command `.?`"),
             "prefix/command kosong"

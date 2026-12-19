@@ -10,7 +10,7 @@
 use oktz_plugin_api::{HttpCall, HttpError, HttpGet};
 use serde_json::{Value, json};
 
-use crate::common::{encode_uri_component, truthy};
+use crate::common::encode_uri_component;
 
 pub const BASE: &str = "https://apiii-xrina.my.id";
 
@@ -44,7 +44,7 @@ fn json(http: &dyn HttpGet, jalur: &str) -> Result<Value, HttpError> {
     let data = res.json().unwrap_or(Value::Null);
     // Semua route memakai amplop `{ status, creator, data }`; `status: false`
     // membawa penjelasan di `message`.
-    if !data.get("status").map(truthy).unwrap_or(false) {
+    if data.get("status").and_then(Value::as_bool) != Some(true) {
         let pesan = data
             .get("message")
             .and_then(Value::as_str)
@@ -78,8 +78,9 @@ fn bytes_ms(
 fn teks(v: Option<&Value>) -> String {
     match v {
         Some(Value::String(s)) => s.clone(),
-        Some(Value::Null) | None => String::new(),
-        Some(other) => other.to_string(),
+        Some(Value::Number(n)) => n.to_string(),
+        Some(Value::Bool(b)) => b.to_string(),
+        _ => String::new(),
     }
 }
 

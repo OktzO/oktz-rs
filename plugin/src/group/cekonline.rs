@@ -27,7 +27,6 @@ fn info_grup(subject: &str, total: usize, online: usize) -> String {
 
 /// Kotak member yang online.
 ///
-/// `members` berisi `(nomor, admin, ikon_presence)`. `presences` di versi awal berisi
 /// `lastKnownPresence` per JID: `available` → `🟢`, `composing` → `⌨️`,
 /// `recording` → `🎤`.
 fn member_online(members: &[(String, bool, &str)]) -> String {
@@ -56,10 +55,7 @@ fn tanpa_member_online() -> String {
     )
 }
 
-/// `m.groupMetadata.subject` — nama grup dari metadata WA.
 ///
-/// `None` kalau metadata tidak terbaca; di versi awal ini melempar dan jatuh
-/// cabang `catch` (`te(...)`).
 fn subject_grup(ctx: &Ctx) -> Option<String> {
     ctx.sock().metadata_grup(&ctx.chat).ok().and_then(|meta| {
         meta.get("subject")
@@ -70,8 +66,6 @@ fn subject_grup(ctx: &Ctx) -> Option<String> {
 
 /// Daftar member yang terdeteksi online.
 ///
-/// Selalu kosong di Rust: `sock.presenceSubscribe` + `sock.ev.on('presence.
-/// update')` tidak ada padanannya di `Sock` (lihat doc-comment modul).
 fn presence_online(_ctx: &Ctx) -> Vec<(String, bool, &'static str)> {
     Vec::new()
 }
@@ -93,14 +87,12 @@ fn presence_online(_ctx: &Ctx) -> Vec<(String, bool, &'static str)> {
     is_bot_admin = false
 )]
 pub fn cekonline(ctx: Ctx) -> Reply {
-    // `m.groupMembers` = roster pesan ini.
     let total = ctx.roster.participants.len();
 
     if total == 0 {
         return Reply::text(TANPA_MEMBER).with_reaction("❌");
     }
 
-    // `m.groupMetadata.subject`.
     let Some(subject) = subject_grup(&ctx) else {
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     };
@@ -269,7 +261,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("cekonline").unwrap();
         assert_eq!(p.meta.name, "cekonline");
         assert_eq!(
@@ -298,14 +290,14 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js_kosong_member() {
+    fn output_sesuai_perilaku_kosong_member() {
         let r = cekonline(ctx_dengan(sock_dengan_subject("Grup"), 0, "Budi"));
         assert_eq!(teks(&r), TANPA_MEMBER);
         assert_eq!(reaksi(&r), Some("❌".to_string()));
     }
 
     #[test]
-    fn output_sama_dengan_js_laporan_kosong_online() {
+    fn output_sesuai_perilaku_laporan_kosong_online() {
         let r = cekonline(ctx_dengan(sock_dengan_subject("Grup Official"), 3, "Budi"));
         let t = teks(&r);
         assert!(t.contains("🔍 *ᴍᴇɴᴄᴀʀɪ ᴍᴇᴍʙᴇʀ ᴏɴʟɪɴᴇ...*"), "{t}");
@@ -349,7 +341,7 @@ mod tests {
     }
 
     #[test]
-    fn ikon_presence_ikut_mewarisi_status_js() {
+    fn ikon_presence_ikut_mewarisi_status() {
         let members = vec![
             ("628111".to_string(), false, "⌨️"),
             ("628222".to_string(), false, "🎤"),

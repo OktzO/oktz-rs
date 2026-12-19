@@ -1,5 +1,3 @@
-//! `users[sender].birthday` (format `DD-MM`).
-
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
 use crate::common::MONTHS_ID;
@@ -76,7 +74,6 @@ pub fn setbirthday(ctx: Ctx) -> Reply {
         ));
     }
 
-    // `day.toString().padStart(2,'0')` — selalu dua digit.
     let stored = format!("{day:02}-{month:02}");
     let month_name = MONTHS_ID[(month - 1) as usize];
 
@@ -145,7 +142,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("setbirthday").unwrap();
         assert_eq!(p.meta.name, "setbirthday");
         assert_eq!(p.meta.alias, ["setbday", "setultah", "settgl"]);
@@ -239,8 +236,7 @@ mod tests {
     }
 
     #[test]
-    fn february_always_allows_29_because_javascript_ignores_the_year() {
-        // `daysInMonth[1] = 29` tanpa lookup tahun — 29-02 diterima setiap
+    fn february_always_allows_29_because_ignores_the_year() {
         // tahun, termasuk tahun bukan tahun kabisat.
         assert_eq!(stored(&run(serde_json::json!({}), "29-02")), "29-02");
         assert_eq!(stored(&run(serde_json::json!({}), "28-02")), "28-02");

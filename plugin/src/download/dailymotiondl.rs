@@ -16,8 +16,7 @@ pub(crate) fn help(prefix: &str) -> String {
     )
 }
 
-/// Cabang `!result.status`. `error` sudah di-string-kan
-/// lebih dulu supaya `undefined` ikut tercetak apa adanya seperti di versi awal.
+/// Pesan gagal dengan alasan dari backend.
 pub(crate) fn gagal_pakai(error: &str) -> String {
     crate::common::i18n_tr_fill(
         "plugins.dailymotiondl.ke11b8b2cc5",
@@ -25,14 +24,10 @@ pub(crate) fn gagal_pakai(error: &str) -> String {
     )
 }
 
-/// Cabang `catch`.
+/// Pesan kegagalan.
 pub(crate) const GAGAL: &str = "❌ Gagal mengambil data Dailymotion, coba lagi nanti";
 
-/// Bentuk objek yang `DailymotionDL` kembalikan.
-///
-/// Field opsional `None` berarti tidak ada di respons; pemanggil
-/// menulis `${…}` harus memperlakukannya sebagai `undefined`, bukan string
-/// kosong — itu sebabnya ada test khusus untuk itu.
+/// Hasil scraper Dailymotion; field opsional mengikuti ada/tidaknya kunci respons.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct HasilDailymotion {
     pub status: bool,
@@ -44,7 +39,7 @@ pub(crate) struct HasilDailymotion {
     pub video: Option<String>,
 }
 
-/// Baca hasil scraper. Kunci yang tidak ada di JSON berarti `undefined` di versi awal.
+/// Baca hasil scraper menjadi struct.
 fn hasil_dari(data: &Value) -> HasilDailymotion {
     let teks = |k: &str| data.get(k).and_then(Value::as_str).map(str::to_string);
     HasilDailymotion {
@@ -58,8 +53,7 @@ fn hasil_dari(data: &Value) -> HasilDailymotion {
     }
 }
 
-/// Caption. `result.error` yang `undefined` ikut jadi
-/// teks `"undefined"`, bukan string kosong.
+/// Caption judul, durasi, dan kualitas.
 pub(crate) fn caption(hasil: &HasilDailymotion) -> String {
     crate::common::i18n_tr_fill(
         "plugins.dailymotiondl.k0602a43591",
@@ -77,8 +71,8 @@ pub(crate) fn caption(hasil: &HasilDailymotion) -> String {
     )
 }
 
-/// `(result.title || "video").replace(/[<>:"\/\\|?*]/g, "")
-/// + ".mp4"`. `||` bukan `??`: title kosong ikut jadi `"video"`.
+/// Nama berkas dari judul (fallback `"video"`), karakter terlarang dibuang,
+/// ditambah ekstensi `.mp4`.
 pub(crate) fn nama_berkas(title: Option<&str>) -> String {
     let dasar = match title {
         Some(t) if !t.is_empty() => t,
@@ -116,13 +110,11 @@ pub fn dailymotiondl(ctx: Ctx) -> Reply {
     };
 
     if !hasil.status {
-        // `result.error` boleh `undefined`.
         let teks = hasil.error.as_deref().unwrap_or("-");
         return Reply::text(gagal_pakai(teks)).with_reaction("☢");
     }
 
-    // Tanpa `video` versi awal mengirim apa saja (thumbnail
-    // saja), jadi di sini tidak ada pesan sama sekali.
+    // Tanpa URL video, balas pesan gagal.
     let Some(video) = hasil.video.as_deref() else {
         return Reply::text(GAGAL).with_reaction("☢");
     };
@@ -227,7 +219,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = find("dailymotiondl").unwrap();
         assert_eq!(p.meta.name, "dailymotiondl");
         assert_eq!(p.meta.alias, ["dailymotion", "dmdl"]);
@@ -292,7 +284,7 @@ mod tests {
     #[test]
     fn scraper_gagal_adalah_cabang_catch() {
         // Stub menjawab 200 tapi `medias` kosong tanpa `status` → scraper
-        // mengembalikan `{status:false, error}`; untuk menguji `catch`sebenarnya
+        // mengembalikan `{status:false, error}`; untuk menguji jalur gagal sebenarnya
         // dipakai respons yang bukan JSON di test terpisah di bawah.
         let ctx = ctx_dengan("https://dailymotion.com/video/x", "bukan json");
         let r = (find("dailymotiondl").unwrap().handler)(ctx);
@@ -330,14 +322,13 @@ mod tests {
         assert_eq!(hasil.video.as_deref(), Some("https://cdn/v.mp4"));
         assert_eq!(hasil.title, None);
         assert_eq!(hasil.quality, None);
-        // Field hilang → `undefined` di caption, bukan string kosong.
+        // Field hilang ditampilkan sebagai `-`.
         assert!(caption(&hasil).contains("> 📌 -"));
     }
 
     #[test]
     fn the_status_false_branch_prints_the_fallback_message() {
-        // memakai `${result.error}`; field yang tidak ada
-        // tercetak literal sebagai "undefined" di versi awal. Bukan string kosong.
+        // Respons gagal tanpa `error` memakai fallback `-`.
         assert_eq!(
             gagal_pakai("Tidak ada media yang tersedia"),
             "❌ *Dailymotion Gagal*\n\n> Tidak ada media yang tersedia"

@@ -7,14 +7,12 @@
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 use serde_json::Value;
 
-use crate::common::js_truthy;
+use crate::ai::bernilai;
 use crate::tools::phisingataubukan::encode_uri_component;
 
 const ENDPOINT: &str = "https://api.nexray.eu.cc/ai/sologo";
 
-/// `${obj.k}` di versi awal: objek jadi JSON kompak. Field yang tidak ada jadi string
-/// kosong — bukan `"undefined"` seperti di versi awal, mengikuti konvensi plugin
-/// sekelas di folder ini (`quillbot.rs`).
+/// Ubah field JSON menjadi teks; field yang tidak ada menjadi string kosong.
 fn field(value: &Value, key: &str) -> String {
     match value.get(key) {
         Some(Value::String(s)) => s.clone(),
@@ -41,7 +39,6 @@ fn field(value: &Value, key: &str) -> String {
     is_bot_admin = false
 )]
 pub fn sologo(ctx: Ctx) -> Reply {
-    // `m.text` di-`trim()` dulu, `m.args.join(" ")` fallback.
     let prompt = if ctx.text.trim().is_empty() {
         ctx.args.join(" ")
     } else {
@@ -58,24 +55,21 @@ pub fn sologo(ctx: Ctx) -> Reply {
     let Ok(res) = ctx.http.get(&url) else {
         return Reply::text(ctx.tr("plugins.sologo.ke2ac0006ed").to_string()).with_reaction("☢");
     };
-    // `axios` `silentJSONParsing` default: body non-JSON dipakai apa adanya,
-    // jadi `data.status` undefined → cabang "⚠️ AI gagal" di bawah.
     let data = res.json().unwrap_or(Value::Null);
 
-    // `!data.status || !data.result || data.result.length === 0`.
-    let first = data
+    let Some(logo) = data
         .get("result")
         .and_then(Value::as_array)
-        .filter(|a| !a.is_empty())
-        .and_then(|a| a.first());
-    if !js_truthy(data.get("status")) || first.is_none() {
+        .and_then(|a| a.first())
+    else {
+        return Reply::text(ctx.tr("plugins.sologo.kadbae3587c").to_string()).with_reaction("❌");
+    };
+    if !bernilai(data.get("status")) {
         return Reply::text(ctx.tr("plugins.sologo.kadbae3587c").to_string()).with_reaction("❌");
     }
-    let logo = first.expect("dijamin Some oleh guard di atas");
 
-    // `logo.logo_type || "origin"`.
     let logo_type = match logo.get("logo_type") {
-        Some(v) if js_truthy(Some(v)) => field(logo, "logo_type"),
+        Some(v) if bernilai(Some(v)) => field(logo, "logo_type"),
         _ => "origin".to_string(),
     };
 
@@ -89,7 +83,6 @@ pub fn sologo(ctx: Ctx) -> Reply {
         ],
     );
 
-    // `sock.sendMessage(m.chat, { image: { url: logo.thumbnail }, caption })`.
     Reply::image(MediaSource::url(field(logo, "thumbnail")), caption).with_reaction("✅")
 }
 
@@ -178,7 +171,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("sologo").unwrap();
         assert_eq!(p.meta.name, "sologo");
         assert_eq!(p.meta.alias, ["ailogo", "bikinlogo"]);

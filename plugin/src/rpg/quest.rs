@@ -43,7 +43,6 @@ pub(crate) fn find_quest(
     QUESTS.iter().find(|q| q.0 == id)
 }
 
-/// `user.quest[id]` — `None` kalau misi belum pernah diambil.
 fn quest_of<'a>(user: &'a Value, id: &str) -> Option<&'a Value> {
     user.get("quest")?.get(id)
 }
@@ -91,7 +90,11 @@ pub fn quest(ctx: Ctx) -> Reply {
                 ],
             ));
         }
-        if crate::common::js_truthy(entry.get("claimed")) {
+        if entry
+            .get("claimed")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        {
             return Reply::text(ctx.tr("plugins.quest.k5ee6cee2be").to_string());
         }
 
@@ -156,7 +159,12 @@ pub fn quest(ctx: Ctx) -> Reply {
     );
     for (id, name, desc, target, money, exp_reward) in QUESTS {
         let status = match quest_of(user, id) {
-            Some(entry) if crate::common::js_truthy(entry.get("claimed")) => {
+            Some(entry)
+                if entry
+                    .get("claimed")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false) =>
+            {
                 crate::common::i18n_tr("plugins.quest.k4692b64d18")
             }
             Some(entry) if entry.get("progress").and_then(Value::as_i64).unwrap_or(0) >= target => {
@@ -235,7 +243,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("quest").unwrap();
         assert_eq!(p.meta.name, "quest");
         assert_eq!(p.meta.alias, ["misi", "mission", "bounty"]);
@@ -343,8 +351,6 @@ mod tests {
             "Misi nggak ketemu! Liat daftar lengkapnya di `.quest`"
         );
 
-        // Row-nya ADA tapi id-nya tak dikenal di `QUESTS`: `!user.quest[id]`
-        // lolos, jadi yang menolak adalah `QUESTS.find`.
         let r = run(
             &["claim", "boss9"],
             serde_json::json!({"quest": {"boss9": {"progress": 99}}}),

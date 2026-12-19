@@ -8,7 +8,6 @@ pub mod jedacreate;
 pub mod rolemanager;
 pub mod uninstalltema;
 
-// Ditambahkan untuk perilaku 1:1 dengan bot versi awal (kategori panel):
 // file yang sudah ada di disk tapi belum dideklarasikan (orphan)
 // port baru dari `plugins/panel/`.
 pub mod createserver;

@@ -1,18 +1,17 @@
 //! Kalender Indonesia 2026 per bulan/setahun.
 //!
-//! `Keterbatasan:` kalau API canvas penuh tersedia di `Ctx` nanti, tambahkan
-//! `renderTahun`/`renderBulan` (3 kolom, skala kartu 1.6/2.1, statistik 17/8/25).
+//! Renderer gambar kalender belum tersedia; validasi mode dilanjutkan ke pesan gagal.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
 #[cfg(test)]
 use crate::common::days_from_civil;
 
-/// `TAHUN`.
+/// Tahun kalender.
 #[cfg(test)]
 pub(crate) const TAHUN: i64 = 2026;
 
-/// `NAMA_BULAN`.
+/// Nama bulan.
 #[cfg(test)]
 pub(crate) const NAMA_BULAN: [&str; 12] = [
     "Januari",
@@ -29,11 +28,11 @@ pub(crate) const NAMA_BULAN: [&str; 12] = [
     "Desember",
 ];
 
-/// `NAMA_HARI`.
+/// Nama hari.
 #[cfg(test)]
 pub(crate) const NAMA_HARI: [&str; 7] = ["SEN", "SEL", "RAB", "KAM", "JUM", "SAB", "MIN"];
 
-/// Hari libur 2026 — `LIBUR`, kunci `"bulan-tanggal"`.
+/// Hari libur 2026 dengan kunci `"bulan-tanggal"`.
 #[cfg(test)]
 pub(crate) const LIBUR: [(&str, &str, &str); 25] = [
     ("1-1", "Tahun Baru Masehi", "nasional"),
@@ -86,7 +85,7 @@ pub(crate) fn nama_ke_nomor(nama: &str) -> Option<u32> {
     }
 }
 
-/// `jumlahHariDiBulan` — `new Date(2026, bulan, 0)`.
+/// Jumlah hari dalam bulan pada tahun 2026.
 #[cfg(test)]
 pub(crate) fn jumlah_hari_di_bulan(bulan: u32) -> u32 {
     match bulan {
@@ -97,14 +96,14 @@ pub(crate) fn jumlah_hari_di_bulan(bulan: u32) -> u32 {
     }
 }
 
-/// `offsetHariPertama` — indeks SEN=0.
+/// Offset hari pertama bulan dengan SEN=0.
 #[cfg(test)]
 pub(crate) fn offset_hari_pertama(bulan: u32) -> u32 {
     let days = days_from_civil(TAHUN, bulan, 1);
     ((days + 3).rem_euclid(7)) as u32
 }
 
-/// Satu libur bulan tertentu — `liburDiBulan`, urut tgl.
+/// Daftar hari libur bulan tertentu, terurut tanggal.
 #[cfg(test)]
 pub(crate) fn libur_di_bulan(bulan: u32) -> Vec<(u32, &'static str, &'static str)> {
     let mut out: Vec<(u32, &'static str, &'static str)> = LIBUR
@@ -118,7 +117,7 @@ pub(crate) fn libur_di_bulan(bulan: u32) -> Vec<(u32, &'static str, &'static str
     out
 }
 
-/// `hitungTinggiKartuBulan`.
+/// Hitung tinggi kartu bulan untuk skala tertentu.
 #[cfg(test)]
 pub(crate) fn hitung_tinggi_kartu_bulan(bulan: u32, skala: f64) -> f64 {
     let tinggi_head = 58.0 * skala;
@@ -150,7 +149,7 @@ pub(crate) fn caption_tahun() -> String {
 /// Caption hasil render bulan.
 #[cfg(test)]
 pub(crate) fn caption_bulan(nama: &str) -> String {
-    // `charAt(0).toUpperCase() + slice(1)` — input selalu huruf kecil.
+    // Kapitalisasi huruf pertama; input selalu huruf kecil.
     let mut chars = nama.chars();
     let proper = match chars.next() {
         Some(c) => c.to_uppercase().collect::<String>() + chars.as_str(),
@@ -166,7 +165,7 @@ pub(crate) fn caption_bulan(nama: &str) -> String {
 /// Pesan format salah.
 const FORMAT_SALAH: &str = "❌ *FORMAT BULAN TIDAK VALID*\n\nSilakan masukkan nama bulan yang benar (contoh: *januari*, *februari*, dll) atau biarkan kosong untuk melihat kalender penuh selama setahun.";
 
-/// Pesan `catch`.
+/// Pesan kegagalan.
 const GAGAL: &str = "❌ *GAGAL MEMBUAT KALENDER*\n\nMaaf, sistem mengalami gangguan saat mencoba membuat gambar kalender. Silakan coba lagi nanti.";
 
 #[plugin(
@@ -189,8 +188,7 @@ pub fn kalender(ctx: Ctx) -> Reply {
         return Reply::text(FORMAT_SALAH);
     }
 
-    // Jalur render `@napi-rs/canvas` tidak tersedia — jatuh ke blok `catch`
-    // versi awal: reaksi ❌ + pesan gagal. Lihat catatan kepala.
+    // Renderer gambar kalender belum tersedia.
     Reply::text(GAGAL).with_reaction("❌")
 }
 
@@ -237,17 +235,15 @@ mod tests {
     }
 
     #[test]
-    fn tabel_libur_sama_dengan_js() {
+    fn tabel_libur_sesuai() {
         assert_eq!(LIBUR.len(), 25);
-        // Statistik header versi awal: 17 nasional? (label "Libur Nasional" = 17,
-        // "Cuti Bersama" = 8, total 25). Hitung dari tabel:
+        // Statistik hari libur dihitung dari tabel:
         let nasional = LIBUR.iter().filter(|(.., t)| *t == "nasional").count();
         let cuti = LIBUR.iter().filter(|(.., t)| *t == "cuti").count();
         let keagamaan = LIBUR.iter().filter(|(.., t)| *t == "keagamaan").count();
         let budaya = LIBUR.iter().filter(|(.., t)| *t == "budaya").count();
         assert_eq!(nasional + cuti + keagamaan + budaya, 25);
-        // Statistik versi awal: "17" Libur Nasional (nasional + keagamaan + budaya?),
-        // "8" Cuti Bersama. Yang pasti: cuti = 8 dan total = 25.
+        // Total 25 dengan 8 cuti bersama.
         assert_eq!(cuti, 8);
         assert_eq!(nasional, 4);
         assert_eq!(keagamaan, 12);
@@ -255,7 +251,7 @@ mod tests {
     }
 
     #[test]
-    fn jumlah_hari_dan_offset_sama_dengan_js() {
+    fn jumlah_hari_dan_offset_sesuai() {
         // 2026: Jan 31, Feb 28, Apr 30...
         assert_eq!(jumlah_hari_di_bulan(1), 31);
         assert_eq!(jumlah_hari_di_bulan(2), 28);
@@ -306,7 +302,7 @@ mod tests {
     }
 
     #[test]
-    fn caption_mengikuti_js() {
+    fn caption_sesuai_format() {
         assert!(caption_tahun().starts_with("📅 *KALENDER INDONESIA 2026*"));
         assert_eq!(
             caption_bulan("januari"),
@@ -319,8 +315,7 @@ mod tests {
         // Bulan tidak dikenal → FORMAT_SALAH.
         assert_eq!(teks(&run("januarijuga")), FORMAT_SALAH);
         assert_eq!(teks(&run("2027")), FORMAT_SALAH);
-        // Mode valid (tahun/kosong/2026/nama bulan) → jalur render gagal →
-        // blok catch versi awal.
+        // Mode valid berakhir di jalur render yang belum tersedia.
         for teks in ["", "tahun", "2026", "januari", "  Desember  "] {
             let r = run(teks);
             assert_eq!(

@@ -1,6 +1,6 @@
 //! Masukkan nomor ke `setting('bannedUsers')`.
 //!
-//! `Keterbatasan:` `config.bannedUsers = bannedList` di versi awal hanya mengisi objek
+//! Daftar banned disimpan di setting `bannedUsers`.
 //! config in-memory (dipakai `config.isBanned`), bukan store — jadi tidak ada mutasi untuk
 //! itu. `config.isOwner(target)` juga tidak ikut: `Ctx` hanya membawa satu flag untuk
 //! pengirim, bukan untuk sembarang nomor, sehingga ban owner tidak dicegah di port ini.
@@ -11,7 +11,6 @@ fn bad_input(prefix: &str) -> String {
     crate::common::i18n_tr_fill("plugins.ban.ka50c57aa3e", &[("p0", &format!("{}", prefix))])
 }
 
-/// `m.quoted` → `mentionedJid[0]` → `args[0]`; lalu `lidToJid` kalau berakhiran
 /// `@lid` — tanpa cache, `lidToJid` hanya mengganti suffix itu
 /// , jadi cukup mengganti akhirannya.
 fn raw_target(ctx: &Ctx) -> String {
@@ -41,7 +40,6 @@ fn normalize_number(raw: &str) -> String {
     num
 }
 
-/// `String(banned).replace(/[^0-9]/g, '')` — entri bisa string atau objek.
 fn digits_of(entry: &serde_json::Value) -> String {
     crate::common::joined_strings(std::slice::from_ref(entry))
         .into_iter()
@@ -52,7 +50,6 @@ fn digits_of(entry: &serde_json::Value) -> String {
         .collect()
 }
 
-/// `c === n || c.endsWith(n) || n.endsWith(c)`.
 fn already_banned(list: &[serde_json::Value], target: &str) -> bool {
     list.iter().any(|b| {
         let c = digits_of(b);
@@ -144,7 +141,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("ban").unwrap();
         assert_eq!(p.meta.name, "ban");
         assert_eq!(p.meta.alias, ["addban", "block"]);
@@ -223,7 +220,6 @@ mod tests {
 
     #[test]
     fn a_suffix_or_prefix_overlap_counts_as_already_banned() {
-        // `c === n || c.endsWith(n) || n.endsWith(c)` — perbandingan SUFFIX,
         // bukan normalisasi nomor. Jadi hanya entri yang benar-benar berakhian
         // sama yang cocok; "081234567890" TIDAK cocok dengan "6281234567890".
         for existing in ["81234567890", "126281234567890", "6281234567890"] {
@@ -241,7 +237,7 @@ mod tests {
     #[test]
     fn a_prefix_overlap_that_is_not_a_real_suffix_does_not_block_the_ban() {
         // Guard batas: "081234567890" share digit AWAL dengan target tapi bukan
-        // suffix, jadi versi awal tetap memban. Menahan ini menjaga `endsWith`
+        // suffix, jadi plugin ini tetap memban. Menahan ini menjaga `endsWith`
         // berubah jadi `startsWith` atau normalisasi diam-diam.
         let settings = serde_json::json!({ "bannedUsers": ["081234567890"] });
         let r = run("6281234567890", None, settings);

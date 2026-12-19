@@ -1,14 +1,9 @@
 //! Cari spesifikasi HP di GSMArena.
 //!
-//! `Keterbatasan:` versi awal memakai paket npm `gsmarena-api` yang mem-parse HTML dengan
-//! cheerio. Yang dipindah di sini bentuk respons yang dibaca plugin (hasil pencarian +
-//! detail perangkat) dengan selector yang sama persis, ditulis manual karena crate ini
-//! tidak punya parser HTML dan menambah dependency baru dilarang.
-//!
-//! `Keterbatasan:` `www.gsmarena.com` menyajikan halaman "Turnstile check" untuk klien
-//! tanpa browser. Kalau itu yang masuk, `parse_search` mengembalikan daftar kosong dan
-//! plugin menjawab "HP tidak ditemukan" — persis apa yang terjadi di versi awal ketika
-//! cheerio tidak menemukan satu pun `<li>`.
+//! Respons pencarian dan detail perangkat diparse manual dengan selector yang sama
+//! (`.makers li`, `a`, `span`, `img`, `td.ttl`, `td.nfo`, `th`, delapan selector
+//! `quickSpec`). Bila GSMArena menyajikan halaman "Turnstile check", `parse_search`
+//! mengembalikan daftar kosong dan plugin menjawab "HP tidak ditemukan".
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 use serde_json::Value;
@@ -41,9 +36,8 @@ pub(crate) fn error_reply(prefix: &str, command: &str) -> String {
 
 // ── SELECTOR MINIMAL ────────────────────────────────────────────────────────
 //
-// cheerio tidak ada. Yang dipakai di bawah hanya operasi yang sama
-// selector yang dibaca `gsmarena-api`: `.makers li`, `a`, `span`, `img`,
-// `td.ttl`, `td.nfo`, `th`, dan delapan selector `quickSpec`.
+// Scanner HTML manual untuk `.makers li`, `a`, `span`, `img`, `td.ttl`, `td.nfo`,
+// `th`, dan delapan selector `quickSpec`.
 
 /// `<tag` yang benar-benar membuka tag — batas setelah nama tag wajib `>`,
 /// spasi, atau `/`, supaya `<link` tidak tertangkap sebagai `<li`.
@@ -239,8 +233,7 @@ pub(crate) fn parse_detail_spec(html: &str) -> Vec<Value> {
     out
 }
 
-/// `formatList`. Deskripsi dipotong pada 80 karakter
-/// (`desc.slice(0, 80) + "..."`), bukan 83.
+/// `formatList`. Deskripsi dipotong pada 80 karakter lalu ditambah `...`.
 pub(crate) fn format_list(devices: &[Device], query: &str, prefix: &str) -> String {
     let mut txt = format!("📱 *ʜᴀsɪʟ ᴘᴇɴᴄᴀʀɪᴀɴ*\n> *{query}*\n\n");
     for (i, d) in devices.iter().take(10).enumerate() {
@@ -451,7 +444,7 @@ mod tests {
     <table><tr><th>Body</th><td class="ttl">Dimensions</td><td class="nfo">164 x 75 x 8 mm</td></tr></table>"#;
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("gsmarena").unwrap();
         assert_eq!(p.meta.name, "gsmarena");
         assert_eq!(p.meta.alias, ["gsm", "phonespec", "spesifikasi"]);

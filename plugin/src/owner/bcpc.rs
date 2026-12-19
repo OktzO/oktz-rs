@@ -1,14 +1,10 @@
 //! Broadcast pesan ke semua kontak private chat.
 //!
-//! `Keterbatasan:` versi awal collects kontak dari `sock.store.chats`,
-//! `sock.store.messages`, dan `sock.store.contacts` (`:79-113`). `Ctx` tidak punya daftar
 //! kontak global — `ctx.user_data` hanya memuat data pengirim, dan `sock` hanya bisa
 //! melihat grup. Karena itu daftar kontak selalu kosong dan handler berakhir di balasan
-//! "Tidak ada kontak ditemukan" — persis seperti versi awal ketika tidak ada kontak yang
-//! terdeteksi. Broadcast sungguhan (yang butuh `sock.sendMedia`/`sock.sendText` ke JID
+//! "Tidak ada kontak ditemukan" — persis seperti plugin ini ketika tidak ada kontak yang
 //! lain) juga tidak bisa jalan: `Reply` hanya sampai ke `caller.chat`.
 //!
-//! `Keterbatasan:` `jedaBcpc` dibaca dari `db.setting("jedaBcpc") || 5000` (`:42`) —
 //! dipetakan ke key setting `jedaBcpc`.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
@@ -16,7 +12,6 @@ use oktz_plugin_api::{Ctx, Reply, plugin};
 /// `global.statusBcpc` — key yang sama dipakai `owner/stopbcpc.rs`.
 const STATUS_KEY: &str = "statusBcpc";
 
-/// `db.setting("jedaBcpc") || 5000`.
 fn jeda(ctx: &Ctx) -> i64 {
     ctx.setting_i64("jedaBcpc")
         .filter(|v| *v != 0)
@@ -37,7 +32,6 @@ fn panduan(ctx: &Ctx) -> String {
     )
 }
 
-/// `(jeda / 1000).toFixed(1)`.
 fn format_jeda_detik(jeda: i64) -> String {
     let detik = jeda as f64 / 1000.0;
     crate::common::i18n_tr_fill(
@@ -71,7 +65,7 @@ pub fn bcpc(ctx: Ctx) -> Reply {
 
     if ctx
         .session_get(STATUS_KEY)
-        .is_some_and(|v| crate::common::js_truthy_value(&v))
+        .is_some_and(|v| crate::owner::bernilai_ref(&v))
     {
         return Reply::text(ctx.tr_fill(
             "plugins.bcpc.k0d5e7f91ae",
@@ -79,9 +73,8 @@ pub fn bcpc(ctx: Ctx) -> Reply {
         ));
     }
 
-    // `m.react("📱")` (`:60`) — reaksi jadi satu-satunya reaksi balasan.
     // Tidak ada kontak yang bisa dikumpulkan (lihat catatan modul), jadi
-    // jalurnya sama dengan versi awal saat daftar kontak kosong.
+    // jalurnya sama dengan plugin ini saat daftar kontak kosong.
     Reply::text(
         "❌ Tidak ada kontak ditemukan.\n\n\
          Pastikan bot sudah pernah menerima pesan dari kontak tersebut.",
@@ -129,7 +122,7 @@ mod tests {
     }
 
     #[test]
-    fn terdaftar_dengan_meta_js() {
+    fn terdaftar_dengan_meta_yang_diharapkan() {
         let p = find("bcpc").unwrap();
         assert_eq!(p.meta.name, "bcpc");
         assert_eq!(p.meta.alias, ["broadcastpc", "bcprivate"]);

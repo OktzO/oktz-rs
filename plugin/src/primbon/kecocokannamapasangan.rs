@@ -127,7 +127,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("kecocokannamapasangan").unwrap();
         assert_eq!(p.meta.name, "kecocokannamapasangan");
         assert_eq!(p.meta.alias, ["cocoknama", "matchname"]);
@@ -140,7 +140,6 @@ mod tests {
         assert!(!p.meta.is_group && !p.meta.is_private);
     }
 
-    /// `m.args.length < 2` — satu argumen—even yang panjang—tetap ditolak.
     #[test]
     fn fewer_than_two_names_prints_the_format_and_skips_http() {
         let panjang = "a".repeat(5000);
@@ -148,7 +147,6 @@ mod tests {
             Vec::new(),
             vec!["putu"],
             vec![panjang.as_str()],
-            // Emoji tidak menambah argumen: `m.args` sudah token whitespace.
             vec!["😀😀"],
         ] {
             let r = run_with(Arc::new(NoHttp), &args);
@@ -187,7 +185,7 @@ mod tests {
     }
 
     #[test]
-    fn a_falsy_status_or_data_gives_the_failure_message() {
+    fn false_or_missing_status_or_data_gives_failure_message() {
         for body in [
             serde_json::json!({ "data": {} }),
             serde_json::json!({ "status": true }),

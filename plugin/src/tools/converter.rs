@@ -23,7 +23,6 @@ fn tanpa_format(prefix: &str) -> String {
     )
 }
 
-/// `filename.split(".").pop() || "bin"`.
 fn ekstensi(nama_berkas: &str) -> String {
     match nama_berkas.rsplit_once('.') {
         Some((_, ext)) if !ext.is_empty() => ext.to_string(),
@@ -53,7 +52,6 @@ pub fn converter(ctx: Ctx) -> Reply {
     let quoted_media = ctx.quoted().is_some_and(|q| q.is_media());
     let has_media = ctx.is_media();
 
-    // `if (!m.quoted && !m.isMedia)` — pesan
     // di-reply ADA tapi bukan media belum disqualifikasi di sini; disqualifikasi
     // Nya terjadi di bawah, setelah cek format.
     if ctx.quoted().is_none() && !has_media {
@@ -68,7 +66,6 @@ pub fn converter(ctx: Ctx) -> Reply {
         return Reply::text(ctx.tr("plugins.converter.k2d04922278").to_string());
     }
 
-    // `quoted?.isMedia` menang atas `m.isMedia`.
     let (nama_berkas, unduhan) = if quoted_media {
         let q = ctx.quoted().expect("sudah dicek");
         let nama = q
@@ -183,7 +180,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js_tanpa_media() {
+    fn output_sesuai_format_tanpa_media() {
         let r = converter(Ctx {
             quoted: None,
             ..ctx_dengan_quoted("")
@@ -205,20 +202,20 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js_tanpa_format() {
+    fn output_sesuai_format_tanpa_format() {
         let r = converter(ctx_dengan_quoted(""));
         assert_eq!(body(&r), tanpa_format("."));
     }
 
     #[test]
-    fn ekstensi_sama_dengan_js() {
+    fn ekstensi_sesuai_format() {
         assert_eq!(ekstensi("a.mp3"), "mp3");
         assert_eq!(ekstensi("video.tar.gz"), "gz");
         assert_eq!(ekstensi("tanpa_ext"), "bin");
     }
 
     #[test]
-    fn pesan_format_kosong_sama_dengan_js() {
+    fn pesan_format_kosong_sesuai_format() {
         assert_eq!(
             tanpa_format("."),
             "❌ Masukkan format tujuan!\n\n> Contoh: `.converter mp3`"

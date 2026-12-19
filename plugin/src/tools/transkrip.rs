@@ -110,7 +110,6 @@ fn transcribe(
     is_bot_admin = false
 )]
 pub fn transkrip(ctx: Ctx) -> Reply {
-    // `const quoted = m.quoted || m`.
     let (is_audio, dari_pemicu, mimetype) = match ctx.quoted() {
         Some(q) => {
             let audio = matches!(q.kind, oktz_plugin_api::QuotedKind::Audio)
@@ -159,7 +158,6 @@ pub fn transkrip(ctx: Ctx) -> Reply {
         return Reply::text(tidak_terdeteksi()).with_reaction("❌");
     }
 
-    // `(buffer.length / 1024).toFixed(1)`.
     let ukuran = format!("{:.1}", buffer.len() as f64 / 1024.0);
     let balasan = ctx.tr_fill(
         "plugins.transkrip.k51402e7556",
@@ -366,7 +364,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js_bukan_audio() {
+    fn output_sesuai_format_bukan_audio() {
         let r = transkrip(ctx_dengan(Stub::offline(), None, ""));
         assert_eq!(
             body(&r),
@@ -377,7 +375,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js_tanpa_kunci_groq() {
+    fn output_sesuai_format_tanpa_kunci_groq() {
         let q = QuotedMessage {
             id: "q1".into(),
             sender: ME.into(),

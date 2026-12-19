@@ -1,8 +1,4 @@
 //! Meracik ramuan dari bahan di `inventory`.
-//!
-//! `Keterbatasan:` `user.inventory[material] -= needed` lalu `delete` kalau `<= 0`, jadi
-//! bahan habis HILANG dari tas — bukan disimpan sebagai 0 seperti `sellall`. Itu yang bikin
-//! `sellall` dan `alchemy` tidak bisa saling menimpa.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::{Map, Value};
@@ -103,7 +99,6 @@ fn have(inv: &Map<String, Value>, material: &str) -> i64 {
     inv.get(material).and_then(Value::as_i64).unwrap_or(0)
 }
 
-/// `Object.entries(pot.materials).map(([m, qty]) => `${qty}x ${m}`)`.
 fn materials_line(materials: &[(&'static str, i64)]) -> String {
     materials
         .iter()
@@ -132,8 +127,6 @@ fn book() -> String {
     txt
 }
 
-/// `missingMaterials` — bahan yang masih kurang,
-/// dalam urutan object literal.
 fn missing(inv: &Map<String, Value>, materials: &[(&'static str, i64)]) -> Vec<String> {
     materials
         .iter()
@@ -194,7 +187,6 @@ pub fn alchemy(ctx: Ctx) -> Reply {
     let new_exp = apply_exp(&mut rpg, old_exp, exp);
 
     Reply::sequence_text([
-        // Pesan sebelum jeda `setTimeout`.
         ctx.tr_fill("plugins.alchemy.kd2ce537114", &[("p0", name)]),
         ctx.tr_fill(
             "plugins.alchemy.k90b5ae8bcf",
@@ -249,7 +241,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("alchemy").unwrap();
         assert_eq!(p.meta.name, "alchemy");
         assert_eq!(p.meta.alias, ["potion", "brew", "ramuan"]);
@@ -308,8 +300,6 @@ mod tests {
         assert!(text_of(&r).contains("CLLINGGG"), "{}", text_of(&r));
     }
 
-    /// `user.inventory[material] -= needed; if (<= 0) delete` — bahan habis
-    /// hilang dari tas, bukan jadi 0.
     #[test]
     fn a_spent_material_disappears_from_the_bag_while_a_surplus_stays() {
         let r = run(
@@ -371,7 +361,7 @@ mod tests {
     }
 
     #[test]
-    fn the_table_keeps_every_js_row() {
+    fn table_contains_all_entries() {
         assert_eq!(POTIONS.len(), 9);
         assert_eq!(POTIONS[0].1, "❤️ Health Potion");
         assert_eq!(POTIONS[8].1, "🧪 Elixir");
@@ -380,10 +370,8 @@ mod tests {
         assert!(potion("tidak-ada").is_none());
     }
 
-    /// Pesan sebelum jeda persis sama dengan versi awal
-    /// selalu mendahului pesan hasil.
     #[test]
-    fn output_sama_dengan_js() {
+    fn output_matches_expected() {
         let r = run(
             serde_json::json!({ "inventory": { "herb": 3 }, "exp": 0 }),
             "healthpotion",

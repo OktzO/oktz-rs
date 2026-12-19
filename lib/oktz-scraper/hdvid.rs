@@ -1,43 +1,12 @@
-//! `src/scraper/hdvid.js` — penajam video lewat `fgsi.dpdns.org`.
+//! Penajam video lewat `fgsi.dpdns.org`.
 //!
-//! Tiga lapis: `createEnhanceTask` (unggah multipart), `pollEnhanceTask` (tunggu
-//! sampai selesai), dan `videoenhancer` yang merangkai keduanya. Yang disalin
-//! apa adanya:
-//!
-//! - `form.append("file", fs.createReadStream(filePath), path.basename(filePath))`
-//!   → part bernama `file` dengan `filename` = basename dan content-type dari
-//!   `mime.lookup` berkas itu (`_getContentType` di `form-data` memakai
-//!   `options.filename` kalau ada). Tidak ada part field lain.
-//! - `if (!payload?.status || !payload?.data?.pollUrl)` melempar dengan
-//!   `payload?.message || "Gagal membuat task HD video"`.
-//! - `throw new Error("HD video selesai tetapi url hasil tidak ditemukan")`
-//!   **bukan** terminal: ia dilempar di dalam `try` setelah respons terbaca.
-//!   Karena `transientErrors = 0` dijalankan SEBELUM status dinilai, tiap
-//!   putaran menyetel ulang penghitung lalu menaikkan lagi — jadi penghitung
-//!   tidak pernah mencapai `maxTransientErrors`. Polling berjalan sampai
-//!   `timeoutMs`, lalu melempar `lastPayload?.message || "Timeout menunggu
-//!   hasil HD video"`. Kekhasan ini sengaja ditiru.
-//! - Status `failed`/`error`/`cancelled`/`canceled` dan respons tanpa
-//!   `payload.status` dengan status di luar daftar `PENDING_STATUSES` menandai
-//!   `isTerminal`, jadi langsung dilempar tanpa dihitung sebagai transient.
-//! - `while (Date.now() - startedAt < timeoutMs)` dan `delay(pollIntervalMs)`
-//!   setelah tiap percobaan, termasuk setelah percobaan terakhir.
-//!
-//! Beda yang diketahui karena scraper tidak boleh melakukan I/O:
-//! - `fs.existsSync` + `fs.createReadStream` + tulis/`unlink` berkas temporer
-//!   dihapus. Byte video masuk sebagai argumen `video`, dan `filename` masuk
-//!   sebagai argumen terpisah, jadi `path.basename` tetap sama tanpa perlu
-//!   `os.tmpdir()`.
-//! - `videoenhancer(video)` di JS menerima Buffer ATAU string path. Bentuk
-//!   path itu tidak ada di sini: pemanggil yang membaca berkas dan mengirim
-//!   byte-nya, lalu menulis ke `os.tmpdir()` sendiri kalau memang perlu.
-//! - `apiKey = process.env.FGSI_API_KEY` jadi argumen: crate scraper tidak membaca
-//!   environment. Nilai kosong tetap dikirim sebagai header `apikey: ""`,
-//!   persis seperti JS.
-//! - `timeout: 120000/30000` dan `maxBodyLength: Infinity` milik axios tidak
-//!   ditiru — batas mesin, bukan tampilan.
-//! - `error?.response?.data?.message` tidak ada di `HttpError` (hanya `message`),
-//!   jadi kegagalan HTTP/transport memakai pesan klien itu sendiri.
+//! Alur: `create_enhance_task` mengunggah berkas multipart (part `file` dengan
+//! nama basename dan MIME dari ekstensi), `poll_enhance_task` menunggu status
+//! selesai, dan `video_enhancer` merangkai keduanya. Status
+//! `failed`/`error`/`cancelled`/`canceled` langsung menghentikan polling;
+//! status pending mengulang sampai timeout. Kegagalan transient dihitung sampai
+//! `max_transient_errors`. Byte video diterima langsung dan `api_key` kosong
+//! tetap dikirim sebagai header `apikey: ""`.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -45,81 +14,60 @@ use std::time::{Duration, Instant};
 use oktz_plugin_api::{HttpBody, HttpCall, HttpError, HttpGet, MultipartPart};
 use serde_json::{Map, Value};
 
-use crate::common::truthy;
-
 const API_URL: &str = "https://fgsi.dpdns.org/api/tools/enchantVideo";
 
-/// `PENDING_STATUSES` (`hdvid.js:10-15`).
+/// Status yang berarti tugas masih berjalan.
 const PENDING: [&str; 4] = ["pending", "processing", "queued", "running"];
 
-/// Status yang langsung-stop polling (`hdvid.js:88-98`).
+/// Status yang langsung menghentikan polling.
 const GAGAL: [&str; 4] = ["failed", "error", "cancelled", "canceled"];
 
-/// Kegagalan di dalam polling: `isTerminal` pada objek error di JS.
-///
-/// `respons_terbaca` meniru posisi `transientErrors = 0` di JS: penugasan itu
-/// ada SEBELUM status dinilai, jadi kegagalan setelah respons terbaca ikut
-/// menyetel ulang hitungan — bukan hanya yang "masuk antrean".
+/// Kegagalan di dalam polling: terminal langsung berhenti, sementara dihitung.
 struct PollingGagal {
     pesan: String,
     terminal: bool,
-    respons_terbaca: bool,
 }
 
 impl PollingGagal {
-    /// `isTerminal = true` — langsung dilempar oleh `catch`, tanpa dihitung.
     fn terminal(pesan: String) -> Self {
         Self {
             pesan,
             terminal: true,
-            respons_terbaca: true,
         }
     }
 
-    /// Kegagalan sementara yang_thrown setelah respons terbaca.
     fn sementara(pesan: String) -> Self {
         Self {
             pesan,
             terminal: false,
-            respons_terbaca: true,
         }
     }
 
-    /// Kegagalan transport: `lastPayload` dan `transientErrors` tidak berubah.
     fn transport(pesan: String) -> Self {
         Self {
             pesan,
             terminal: false,
-            respons_terbaca: false,
         }
     }
 }
 
-/// `payload?.message` sebagai teks; nilai non-string ikut di-`String()` seperti
-/// `new Error(nonString)` di JS.
 fn pesan_teks(v: Option<&Value>) -> Option<String> {
-    v.filter(|x| truthy(x)).map(|x| match x {
-        Value::String(s) => s.clone(),
-        other => other.to_string(),
-    })
+    v.and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
 }
 
-/// `String(payload?.data?.status || "")` lalu `.trim()`.
 fn status_poll(payload: &Value) -> String {
-    let mentah = payload
+    payload
         .get("data")
         .and_then(|d| d.get("status"))
-        .filter(|v| truthy(v))
-        .map(|v| match v {
-            Value::String(s) => s.clone(),
-            other => other.to_string(),
-        })
-        .unwrap_or_default();
-    mentah.trim().to_string()
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string()
 }
 
-/// `crypto.randomUUID()` (`hdvid.js:140`; fallback `randomBytes(16)` tidak
-/// pernah terpakai di Node yang memakai `randomUUID?.()`).
+/// UUID v4 huruf kecil.
 fn uuid_v4() -> String {
     let mut b: [u8; 16] = rand::random();
     b[6] = (b[6] & 0x0f) | 0x40; // versi 4
@@ -135,10 +83,8 @@ fn uuid_v4() -> String {
     )
 }
 
-/// `createEnhanceTask(filePath, apiKey)` (`hdvid.js:19-47`).
-///
-/// Byte video dan `file_path` masuk sebagai argumen (scraper tidak menyentuh
-/// disk); `path.basename(file_path)` tetap dipakai untuk `filename`.
+/// Buat task penajam dari byte video. `file_path` hanya dipakai untuk nama
+/// basename dan penentuan MIME.
 pub fn create_enhance_task(
     http: &dyn HttpGet,
     file_path: &str,
@@ -148,9 +94,7 @@ pub fn create_enhance_task(
     let nama = basename(file_path);
     let res = http.call(
         &HttpCall::post(API_URL)
-            // `...form.getHeaders()` tidak disalin: boundary dibuat klien Rust,
-            // dan `Content-Type: multipart/form-data` dari pemanggil dibuang
-            // untuk body multipart (sama seperti `hd.rs`).
+            // Boundary multipart dibuat klien HTTP.
             .header("apikey", api_key)
             .multipart(vec![MultipartPart {
                 name: "file".to_string(),
@@ -167,15 +111,16 @@ pub fn create_enhance_task(
     let poll_url = payload
         .get("data")
         .and_then(|d| d.get("pollUrl"))
-        .filter(|v| truthy(v));
-    if !payload.get("status").map(truthy).unwrap_or(false) || poll_url.is_none() {
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty());
+    if payload.get("status").and_then(Value::as_bool) != Some(true) || poll_url.is_none() {
         return Err(HttpError {
             message: pesan_teks(payload.get("message"))
                 .unwrap_or_else(|| "Gagal membuat task HD video".to_string()),
         });
     }
 
-    // Kunci yang `undefined` di JS tidak ikut `JSON.stringify`.
+    // Hanya kunci yang ada pada respons yang disertakan.
     let mut out = Map::new();
     for kunci in ["taskId", "createdAt", "pollUrl"] {
         if let Some(v) = payload.get("data").and_then(|d| d.get(kunci)) {
@@ -185,11 +130,8 @@ pub fn create_enhance_task(
     Ok(Value::Object(out))
 }
 
-/// `pollEnhanceTask(pollUrl, {…})` (`hdvid.js:49-125`).
-///
-/// Mengembalikan `{ taskId, createdAt, ...result }` persis seperti objek yang
-/// dikembalikan JS. `poll_interval_ms` dan `timeout_ms` adalah argumen supaya
-/// test bisa memakai nilai kecil.
+/// Polling task sampai selesai. Hasil berupa `{ taskId, createdAt, ...result }`.
+/// `poll_interval_ms` dan `timeout_ms` dapat diatur oleh pemanggil.
 pub fn poll_enhance_task(
     http: &dyn HttpGet,
     poll_url: &str,
@@ -201,15 +143,12 @@ pub fn poll_enhance_task(
     let mulai = Instant::now();
     let batas = Duration::from_millis(timeout_ms);
     let mut transient = 0u32;
-    // `lastPayload` hanya diisi setelah respons berhasil dibaca; kegagalan
-    // transport tidak menyentuhnya.
+    // `last_payload` hanya diisi setelah respons berhasil dibaca.
     let mut last_payload: Option<Value> = None;
 
     while mulai.elapsed() < batas {
         match percobaan(http, poll_url, api_key) {
-            // `lastPayload = payload; transientErrors = 0` terjadi begitu
-            // respons terbaca, sebelum status dinilai — jadi respons yang
-            // menunggu pun menyetel ulang hitungan transient.
+            // Respons yang berhasil dibaca menyetel ulang hitungan transient.
             Ok((hasil, payload)) => {
                 last_payload = Some(payload);
                 transient = 0;
@@ -219,17 +158,8 @@ pub fn poll_enhance_task(
             }
             Err(e) if e.terminal => return Err(HttpError { message: e.pesan }),
             Err(e) => {
-                // `transientErrors = 0` di JS sudah dieksekusi sebelum status
-                // dinilai, jadi kegagalan yang terjadi sesudah respons terbaca
-                // ikut menyetel ulang penghitung.
-                if e.respons_terbaca {
-                    transient = 0;
-                }
                 transient += 1;
                 if transient >= max_transient_errors {
-                    // `error?.response?.data?.message || error?.message ||
-                    //  "Polling HD video gagal"` — `HttpError` tidak punya
-                    // `response`, jadi yang dipakai adalah `message`.
                     return Err(HttpError {
                         message: if e.pesan.is_empty() {
                             "Polling HD video gagal".to_string()
@@ -240,7 +170,7 @@ pub fn poll_enhance_task(
                 }
             }
         }
-        // `await delay(pollIntervalMs)` — juga setelah percobaan terakhir.
+        // Jeda setelah tiap percobaan.
         std::thread::sleep(Duration::from_millis(poll_interval_ms));
     }
 
@@ -254,16 +184,14 @@ pub fn poll_enhance_task(
 
 /// Satu putaran polling: satu GET plus penilaian status.
 ///
-/// Balikan `Ok((hasil, payload))`: `hasil` adalah objek yang dikembalikan JS
-/// kalau task selesai, atau `Value::Null` kalau masih menunggu; `payload` adalah
-/// respons mentah untuk `lastPayload`.
+/// `Ok((hasil, payload))` dengan `hasil` objek akhir atau `Value::Null` bila
+/// masih menunggu; `payload` adalah respons mentah.
 fn percobaan(
     http: &dyn HttpGet,
     poll_url: &str,
     api_key: &str,
 ) -> Result<(Value, Value), PollingGagal> {
-    // Kegagalan transport (dan 4xx/5xx, karena `HttpGet` melempar seperti axios)
-    // masuk `catch` sebagai transient — `lastPayload` tidak berubah.
+    // Kegagalan transport diperlakukan transient.
     let payload = match http.call(&HttpCall::get(poll_url).header("apikey", api_key)) {
         Ok(res) => res.json().unwrap_or(Value::Null),
         Err(e) => return Err(PollingGagal::transport(e.message)),
@@ -275,10 +203,12 @@ fn percobaan(
 
     if normalized == "success" {
         let result = data.get("result").cloned().unwrap_or(Value::Null);
-        if !result.get("res_url").map(truthy).unwrap_or(false) {
-            // Dilempar di dalam `try` JS: transient, bukan terminal. Karena
-            // `transientErrors = 0` sudah berjalan, penghitung selalu kembali
-            // ke 1 dan batasnya tidak tercapai.
+        if result
+            .get("res_url")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .is_none()
+        {
             return Err(PollingGagal::sementara(
                 "HD video selesai tetapi url hasil tidak ditemukan".to_string(),
             ));
@@ -289,7 +219,7 @@ fn percobaan(
                 out.insert(kunci.to_string(), v.clone());
             }
         }
-        // `...result` menimpa kunci di atas kalau punya nama yang sama.
+        // Field `result` menimpa kunci di atas bila namanya sama.
         if let Some(obj) = result.as_object() {
             for (k, v) in obj {
                 out.insert(k.clone(), v.clone());
@@ -306,7 +236,7 @@ fn percobaan(
         ));
     }
 
-    if !payload.get("status").map(truthy).unwrap_or(false)
+    if payload.get("status").and_then(Value::as_bool) != Some(true)
         && !PENDING.contains(&normalized.as_str())
     {
         return Err(PollingGagal::terminal(
@@ -318,11 +248,10 @@ fn percobaan(
     Ok((Value::Null, payload))
 }
 
-/// `videoenhancer(video, { filename, apiKey, pollIntervalMs, timeoutMs })`
-/// (`hdvid.js:127-172`).
+/// Rangkai pembuatan task, polling, dan penggabungan hasil.
 ///
-/// `video` adalah byte video, bukan path: `None` berarti `!video` di JS.
-/// `filename` `None`/kosong memunculkan nama bawaan `hdvid-<uuid>.mp4`.
+/// `video` berupa byte; `None` menghasilkan error. `filename` `None` atau
+/// kosong memakai nama bawaan `hdvid-<uuid>.mp4`.
 pub fn video_enhancer(
     http: &dyn HttpGet,
     video: Option<&[u8]>,
@@ -362,14 +291,14 @@ pub fn video_enhancer(
             out.insert(k.clone(), v.clone());
         }
     }
-    // `resultUrl: result.res_url` — kunci `undefined` tidak ikut `JSON.stringify`.
+    // Sertakan resultUrl hanya bila res_url ada.
     if let Some(v) = result.get("res_url") {
         out.insert("resultUrl".to_string(), v.clone());
     }
     Ok(Value::Object(out))
 }
 
-/// `path.basename(filePath)` (POSIX): garis miring di ujung diabaikan.
+/// Basename POSIX: garis miring di ujung diabaikan.
 fn basename(jalur: &str) -> String {
     let mut s = jalur;
     while s.len() > 1 && s.ends_with('/') {
@@ -384,8 +313,7 @@ fn basename(jalur: &str) -> String {
     }
 }
 
-/// `mime.lookup(filename)` untuk berkas video; di luar daftar ini `form-data`
-/// memakai `DEFAULT_CONTENT_TYPE` (`application/octet-stream`).
+/// MIME untuk berkas video; ekstensi lain menjadi `application/octet-stream`.
 fn mime_dari_nama(nama: &str) -> &'static str {
     let ext = nama
         .rsplit_once('.')
@@ -480,8 +408,7 @@ mod tests {
             .map(|(_, v)| v.as_str())
     }
 
-    /// Poll membaca `payload.data.status`, bukan `payload.status`
-    /// (`hdvid.js:70`) — jadi fixture harus menaruh status di dalam `data`.
+    /// Status polling dibaca dari `payload.data.status`.
     const SUKSES: &str = r#"{"status":true,"data":{"taskId":"t1","createdAt":"2024-01-01",
         "status":"success",
         "pollUrl":"https://fgsi.dpdns.org/api/poll/t1",
@@ -506,7 +433,7 @@ mod tests {
         let Some(HttpBody::Multipart(parts)) = &p[0].body else {
             panic!("body bukan multipart: {:?}", p[0].body);
         };
-        assert_eq!(parts.len(), 1, "tidak ada part field lain di JS");
+        assert_eq!(parts.len(), 1, "tidak ada part field lain");
         assert_eq!(parts[0].name, "file");
         assert_eq!(parts[0].file_name.as_deref(), Some("klip.mp4"));
         assert_eq!(parts[0].mimetype.as_deref(), Some("video/mp4"));
@@ -537,7 +464,7 @@ mod tests {
     }
 
     #[test]
-    fn kunci_undefined_tidak_masuk_hasil_create_task() {
+    fn kunci_tidak_ada_tidak_masuk_hasil_create_task() {
         let http = StubHttp::baru(vec![(
             200,
             r#"{"status":true,"data":{"pollUrl":"https://fgsi/poll/x"}}"#,
@@ -612,22 +539,17 @@ mod tests {
     }
 
     #[test]
-    fn url_hilang_saat_sukses_jatuh_ke_timeout_bukan_ke_batas_transient() {
-        // `transientErrors = 0` terjadi sebelum `res_url` dicek, jadi setiap
-        // putaran: reset ke 0 lalu naik ke 1. Tidak pernah mencapai 3.
+    fn url_hilang_saat_sukses_dihitung_sampai_batas_transient() {
         let http = StubHttp::baru(vec![(
             200,
             r#"{"status":true,"data":{"status":"success","result":{}}}"#,
         )]);
-        let err = poll_enhance_task(&http, "u", "k", 0, 5, 3).unwrap_err();
+        let err = poll_enhance_task(&http, "u", "k", 0, 60_000, 3).unwrap_err();
         assert_eq!(
-            err.message, "Timeout menunggu hasil HD video",
-            "batas transient tidak terjangkau untuk error ini"
+            err.message,
+            "HD video selesai tetapi url hasil tidak ditemukan"
         );
-        assert!(
-            http.permintaan.lock().unwrap().len() > 1,
-            "polling harus tetap berputar sampai waktu habis"
-        );
+        assert_eq!(http.permintaan.lock().unwrap().len(), 3);
     }
 
     #[test]
@@ -663,8 +585,7 @@ mod tests {
 
     #[test]
     fn batas_waktu_memakai_pesan_payload_terakhir() {
-        // `timeout_ms: 0` membuat `while` tidak pernah jalan, jadi `lastPayload`
-        // masih `null` dan pesan bawaannya yang keluar.
+        // `timeout_ms: 0` membuat loop tidak pernah berjalan.
         let http = StubHttp::baru(vec![(
             200,
             r#"{"status":true,"data":{"status":"pending"}}"#,
@@ -719,7 +640,7 @@ mod tests {
     }
 
     #[test]
-    fn tanpa_video_melempar_pesan_js_tanpa_request() {
+    fn tanpa_video_melempar_error_tanpa_request() {
         let http = StubHttp::baru(vec![(200, SUKSES)]);
         let err = video_enhancer(&http, None, None, "k", 0, 60_000).unwrap_err();
         assert_eq!(err.message, "video is required");
@@ -727,7 +648,7 @@ mod tests {
     }
 
     #[test]
-    fn basename_dan_mime_mengikuti_form_data() {
+    fn basename_dan_mime_dari_nama_berkas() {
         assert_eq!(basename("/tmp/a/b.mp4"), "b.mp4");
         assert_eq!(basename("b.mp4"), "b.mp4");
         assert_eq!(basename("/tmp/a/b/"), "b");

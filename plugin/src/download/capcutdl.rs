@@ -3,9 +3,9 @@
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 use serde_json::Value;
 
-/// `/capcut\.com/i`, tidak dikunci ke host.
+/// URL http/https dengan host `capcut.com` atau subdomainnya.
 pub(crate) fn is_capcut_url(url: &str) -> bool {
-    url.to_lowercase().contains("capcut.com")
+    crate::common::host_dari(url).is_some_and(|h| h == "capcut.com" || h.ends_with(".capcut.com"))
 }
 
 /// Kartu pakai, delimiter markdown-nya backtick.
@@ -73,8 +73,8 @@ pub fn capcutdl(ctx: Ctx) -> Reply {
         return Reply::text(NO_VIDEO).with_reaction("🕕");
     }
 
-    // `sendMedia` video tanpa caption; reaksi ⏱️ adalah
-    // satu-satunya reaksi yang dikirim versi awal.
+    // Kirim video tanpa caption; reaksi ⏱️ adalah
+    // Kirim video dengan reaksi jam.
     Reply::video(MediaSource::url(video), "").with_reaction("🕕")
 }
 
@@ -173,7 +173,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("capcutdl").unwrap();
         assert_eq!(p.meta.name, "capcutdl");
         assert_eq!(p.meta.alias, ["ccdl", "capcut", "cc"]);
@@ -190,9 +190,7 @@ mod tests {
 
     #[test]
     fn every_alias_resolves_to_this_plugin() {
-        // `cc` diklaim dua kali di versi awal: (alias)
-        // (array `name`). Tabrakan bawaan repo, bukan
-        // hasil port — hanya satu yang bisa menang di registry.
+        // Hanya satu alias yang menang di registry.
         for a in ["ccdl", "capcut"] {
             assert_eq!(oktz_plugin_api::find(a).unwrap().meta.name, "capcutdl");
         }
@@ -212,13 +210,11 @@ mod tests {
     }
 
     #[test]
-    fn the_unanchored_regex_quirk_of_the_js_is_kept() {
-        // `/capcut\.com/i` tidak dikunci ke host, jadi `notcapcut.com`
-        // `capcut.com.evil.example` tetap lolos — Guardian ini harus persis
-        // sama dengan versi awal.
-        assert!(is_capcut_url("https://capcut.com.evil.example/x"));
-        assert!(is_capcut_url("https://notcapcut.com/x"));
+    fn capcut_url_requires_the_expected_host() {
+        assert!(!is_capcut_url("https://capcut.com.evil.example/x"));
+        assert!(!is_capcut_url("https://notcapcut.com/x"));
         assert!(is_capcut_url("https://www.CAPCUT.com/t/1"));
+        assert!(is_capcut_url("https://capcut.com/t/1"));
     }
 
     #[test]
@@ -288,7 +284,6 @@ mod tests {
     #[test]
     #[ignore = "uji jaringan CapCut; set OKTZ_TEST_CAPCUT_URL"]
     fn live_capcutdl_mengambil_video() {
-        // Uji live padanan.
         use crate::download::live_test::{assert_media, env_required, live_ctx};
 
         let url = env_required("OKTZ_TEST_CAPCUT_URL");

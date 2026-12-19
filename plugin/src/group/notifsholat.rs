@@ -5,30 +5,18 @@ use serde_json::Value;
 
 use crate::group::notifclosegroup::ADMIN_ONLY;
 
-/// `Keterbatasan:` `m.isAdmin` tidak ada di `Ctx`; guard memakainya
 /// `ctx.roster.is_admin(sender)`, roster grup untuk pesan yang sama.
-/// `group.autoSholat ?? setting('autoSholat') ?? false` — `??` hanya
-/// null/undefined, jadi `false` milik grup tidak ditimpa global.
 fn group_auto(ctx: &Ctx) -> bool {
     ctx.group_field("autoSholat")
-        .filter(|v| !v.is_null())
-        .map(crate::common::js_truthy_value)
-        .unwrap_or_else(|| {
-            ctx.setting("autoSholat")
-                .map(crate::common::js_truthy_value)
-                .unwrap_or(false)
-        })
+        .and_then(Value::as_bool)
+        .or_else(|| ctx.setting("autoSholat").and_then(Value::as_bool))
+        .unwrap_or(false)
 }
 
-/// `group.autoSholatKota || setting('autoSholatKota') || { nama: 'KOTA JAKARTA' }`
-/// `||` bukan `??`, jadi nilai falsy apa pun jatuh ke global.
 fn kota(ctx: &Ctx) -> Value {
     ctx.group_field("autoSholatKota")
-        .filter(|v| crate::common::js_truthy_value(v))
-        .or_else(|| {
-            ctx.setting("autoSholatKota")
-                .filter(|v| crate::common::js_truthy_value(v))
-        })
+        .filter(|v| v.is_object())
+        .or_else(|| ctx.setting("autoSholatKota").filter(|v| v.is_object()))
         .cloned()
         .unwrap_or_else(|| serde_json::json!({ "nama": "KOTA JAKARTA" }))
 }
@@ -154,7 +142,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("notifsholat").unwrap();
         assert_eq!(p.meta.name, "notifsholat");
         assert_eq!(p.meta.alias, ["notifsolat"]);
@@ -170,7 +158,7 @@ mod tests {
         assert!(p.meta.is_group && !p.meta.is_private);
         assert!(
             !p.meta.is_admin && !p.meta.is_bot_admin,
-            "tidak ada di pluginConfig JS"
+            "tidak diatur di metadata"
         );
     }
 
@@ -223,7 +211,6 @@ mod tests {
 
     #[test]
     fn an_explicit_false_in_the_group_is_not_overwritten_by_the_global_value() {
-        // `??` di versi awal: `false` bukan nullish, jadi tetap nonaktif walau global aktif.
         let r = run(
             serde_json::json!({"autoSholat": false}),
             serde_json::json!({"autoSholat": true}),

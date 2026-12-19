@@ -1,14 +1,12 @@
-//! `src/scraper/qwen3.js` — overchat.ai (`api.overchat.ai`), balasan SSE.
+//! Klien overchat.ai (`api.overchat.ai`) dengan balasan SSE.
 //!
-//! Yang ikut disalin dari JS:
-//! - `fetch` tidak melempar untuk 4xx/5xx; `response.ok` dicek sendiri →
+//! - Respons non-2xx dikembalikan sebagai
 //!   `{ status: false, code, model, error }`.
-//! - Sisa buffer terakhir TIDAK diproses (beda dari `feeb.js`): di JS loop
-//!   berhenti saat stream habis dan `buffer` tidak pernah dipakai lagi, jadi
-//!   baris `data:` terakhir yang belum diakhiri `\n` ikut terbuang.
-//! - `crypto.randomUUID()` → UUID v4 acak dengan bentuk yang sama.
-//! - `options.history` yang bukan array: JS melempar `TypeError`; port ini
-//!   memperlakukannya seperti daftar kosong (beda yang diketahui).
+//! - Body SSE diproses per baris `data:`; `[DONE]`, komentar, dan baris yang
+//!   gagal di-parse diabaikan. Baris terakhir tanpa newline tetap diproses.
+//! - `chatId`/`deviceId` yang kosong/tidak ada dibuat sebagai UUID v4.
+//! - `history` yang bukan array diperlakukan sebagai daftar kosong.
+//! - Potongan `choices[0].delta.content` digabung menjadi `answer`.
 
 use oktz_plugin_api::{HttpCall, HttpError, HttpGet};
 use serde_json::{Map, Value, json};
@@ -19,11 +17,11 @@ const UA: &str = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, 
 
 const MODEL: &str = "alibaba/qwen3-next-80b-a3b-instruct";
 
-/// `crypto.randomUUID()` — UUID v4 huruf kecil (`qwen3.js:9-10`).
+/// UUID v4 huruf kecil.
 fn uuid_v4() -> String {
     let mut b: [u8; 16] = rand::random();
-    b[6] = (b[6] & 0x0f) | 0x40; // versi 4
-    b[8] = (b[8] & 0x3f) | 0x80; // varian RFC 4122
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
     let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();
     format!(
         "{}-{}-{}-{}-{}",
@@ -35,31 +33,15 @@ fn uuid_v4() -> String {
     )
 }
 
-/// `options.<kunci> || ...` untuk nilai primitif (`""`, `0`, `false`, `null`
-/// falsy di JS).
 fn opsi_teks(options: &Value, kunci: &str) -> Option<String> {
-    let v = options.get(kunci)?;
-    if !crate::common::truthy(v) {
-        return None;
-    }
-    Some(teks_js(v))
+    options
+        .get(kunci)
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
 }
 
-/// `String(v)` untuk nilai JSON. Dipakai nilai yang sudah dipastikan truthy,
-/// jadi `null` tidak sampai ke sini.
-fn teks_js(v: &Value) -> String {
-    match v {
-        Value::String(s) => s.clone(),
-        Value::Bool(b) => b.to_string(),
-        Value::Number(n) => n.to_string(),
-        // `[1,2].toString()` = "1,2"; `({}).toString()` = "[object Object]".
-        Value::Array(a) => a.iter().map(teks_js).collect::<Vec<_>>().join(","),
-        Value::Object(_) => "[object Object]".to_string(),
-        Value::Null => "null".to_string(),
-    }
-}
-
-/// `Qwen3(prompt, options = {})` (`qwen3.js:8-102`).
+/// Kirim prompt ke Qwen3 lewat overchat.ai.
 pub fn qwen3(http: &dyn HttpGet, prompt: &str, options: &Value) -> Result<Value, HttpError> {
     let chat_id = opsi_teks(options, "chatId").unwrap_or_else(uuid_v4);
     let device_id = opsi_teks(options, "deviceId").unwrap_or_else(uuid_v4);
@@ -72,8 +54,6 @@ pub fn qwen3(http: &dyn HttpGet, prompt: &str, options: &Value) -> Result<Value,
             }
             let mut pesan = Map::new();
             pesan.insert("id".to_string(), json!(uuid_v4()));
-            // `{role: item.role, content: item.content}` — kunci `undefined`
-            // tidak ikut `JSON.stringify`.
             if let Some(v) = item.get("role") {
                 pesan.insert("role".to_string(), v.clone());
             }
@@ -123,7 +103,6 @@ pub fn qwen3(http: &dyn HttpGet, prompt: &str, options: &Value) -> Result<Value,
             .header("accept-language", "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7")
             .header("priority", "u=1, i")
             .json(&body)
-            // `fetch` tidak melempar untuk 4xx/5xx.
             .terima_semua_status(),
     )?;
 
@@ -137,12 +116,8 @@ pub fn qwen3(http: &dyn HttpGet, prompt: &str, options: &Value) -> Result<Value,
     }
 
     let teks = res.text();
-    let mut baris: Vec<&str> = teks.split('\n').collect();
-    // Sisa buffer terakhir dibuang, sama seperti JS yang tidak memprosesnya.
-    baris.pop();
-
     let mut jawaban = String::new();
-    for raw_line in baris {
+    for raw_line in teks.split('\n') {
         let line = raw_line.trim();
         let Some(sisa) = line.strip_prefix("data:") else {
             continue;
@@ -151,7 +126,6 @@ pub fn qwen3(http: &dyn HttpGet, prompt: &str, options: &Value) -> Result<Value,
         if data.is_empty() || data == "[DONE]" {
             continue;
         }
-        // `catch {}` — baris yang gagal di-parse diam-diam dilewati.
         if let Ok(json) = serde_json::from_str::<Value>(data)
             && let Some(content) = json
                 .get("choices")
@@ -355,8 +329,7 @@ mod tests {
     }
 
     #[test]
-    fn baris_terakhir_tanpa_newline_tidak_diproses_seperti_js() {
-        // Di JS loop berhenti sebelum buffer terakhir diolah, jadi "B" hilang.
+    fn baris_terakhir_tanpa_newline_tetap_diproses() {
         let http = StubHttp::new(vec![(
             200,
             "data: {\"choices\":[{\"delta\":{\"content\":\"A\"}}]}\n\
@@ -364,11 +337,11 @@ mod tests {
                 .to_string(),
         )]);
         let hasil = qwen3(&http, "hai", &json!({})).unwrap();
-        assert_eq!(hasil["answer"], "A");
+        assert_eq!(hasil["answer"], "AB");
     }
 
     #[test]
-    fn status_4xx_dikembalikan_sebagai_objek_error_seperti_fetch() {
+    fn status_4xx_dikembalikan_sebagai_objek_error() {
         let http = StubHttp::new(vec![(401, "kunci salah".to_string())]);
         let hasil = qwen3(&http, "hai", &json!({})).unwrap();
         assert_eq!(hasil["status"], false);

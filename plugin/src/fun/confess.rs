@@ -54,23 +54,17 @@ fn success_text(target_number: &str) -> String {
     )
 }
 
-/// Hasil pemeriksaan nomor di WhatsApp — padanan tiga cabang versi awal
 ///
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum StatusWa {
-    /// `onWa.exists === true` — boleh proceed.
     Terdaftar,
-    /// `onWa.exists === false` — nomor tidak terdaftar.
     TidakTerdaftar,
-    /// `onWa.exists === undefined` — belum bisa dipastikan.
     BelumPasti,
 }
 
-/// `sock.onWhatsApp(targetNumber)`.
 ///
 /// `Sock::ada_whatsapp` mengembalikan `Vec<AdaWhatsapp>`; daftar kosong
 /// berarti tidak ada entri untuk nomor itu — dipetakan
-/// [`StatusWa::BelumPasti`] (setara `exists === undefined`).
 pub(crate) fn cek_whatsapp(hasil: &[oktz_plugin_api::AdaWhatsapp], jid: &str) -> StatusWa {
     match hasil.iter().find(|a| a.jid == jid) {
         Some(a) if a.ada => StatusWa::Terdaftar,
@@ -184,10 +178,6 @@ pub fn confess(ctx: Ctx) -> Reply {
 /// Answer handler untuk balasan ke pesan menfess.
 ///
 /// Dipanggil untuk pesan non-command. `None` berarti "tidak menangani".
-///
-/// versi awal asli mengirim balasan ke `confessInfo.senderChat` (bukan `m.chat`),
-/// yang tidak dapat direplikasi dengan `Reply` karena semua balasan
-/// mengikuti `ctx.chat`. Sini hanya mengonfirmasi di chat saat ini.
 #[oktz_plugin_api::answer_handler]
 pub fn confess_reply(ctx: &Ctx) -> Option<Reply> {
     ctx.quoted()?;
@@ -231,7 +221,6 @@ mod tests {
 
     const ME: &str = "628111@s.whatsapp.net";
 
-    /// `Sock` yang selalu gagal — meniru timeout `onWhatsApp` di versi awal.
     #[derive(Debug)]
     struct SockGagal;
 
@@ -365,7 +354,7 @@ mod tests {
 
     /// Teks bantuan persis, dengan prefix hidup.
     #[test]
-    fn output_sama_dengan_js() {
+    fn output_matches_expected() {
         let t = text_of(&run(""));
         assert_eq!(
             t,

@@ -118,7 +118,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("onlypc").unwrap();
         assert_eq!(p.meta.name, "onlypc");
         assert_eq!(p.meta.alias, ["onlyprivate", "privateonly"]);
@@ -154,7 +154,7 @@ mod tests {
     }
 
     #[test]
-    fn a_non_boolean_setting_reads_as_the_js_default() {
+    fn a_non_boolean_setting_reads_as_the_default() {
         let r = run(serde_json::json!({"onlyPc": 7}), "");
         assert!(text_of(&r).contains("Nonaktif ❌"));
         assert!(r.mutations().is_empty());

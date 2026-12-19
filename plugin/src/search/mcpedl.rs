@@ -1,16 +1,12 @@
 //! Cari map dan addon Minecraft PE lewat API Cuki.
-//!
-//! `Keterbatasan:` `trimText` memakai satuan UTF-16 V8 (`length`/`slice`); di sini
-//! `.chars()`. Sama seperti `search::mangatoon`.
 
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 use serde_json::Value;
 
-use crate::common::js_truthy;
+use crate::search::nilai_terisi;
 use crate::tools::phisingataubukan::encode_uri_component;
 
-/// Kartu pakai; contoh memakai command `mcpe`, bukan
-/// `mcpedl`, persis seperti di versi awal.
+/// Kartu pakai; contoh memakai command `mcpe`.
 pub(crate) fn help(prefix: &str) -> String {
     crate::common::i18n_tr_fill(
         "plugins.mcpedl.k499619dc59",
@@ -51,7 +47,7 @@ pub(crate) fn trim_text(text: Option<&str>, max: usize) -> String {
     chars.into_iter().take(max).collect::<String>() + "..."
 }
 
-/// `${value}` di versi awal — `undefined` untuk field yang hilang.
+/// Nilai JSON untuk ditampilkan; field hilang menjadi `-`.
 fn interp(value: Option<&Value>) -> String {
     match value {
         None => "-".to_string(),
@@ -61,17 +57,18 @@ fn interp(value: Option<&Value>) -> String {
     }
 }
 
-/// `x || fallback` di template literal.
-fn or_truthy(value: Option<&Value>, fallback: &str) -> String {
+/// Pakai nilai JSON apa adanya; field kosong memakai fallback.
+fn or_fallback(value: Option<&Value>, fallback: &str) -> String {
     match value {
         Some(Value::String(s)) if !s.is_empty() => s.clone(),
-        Some(Value::Number(n)) if n.as_f64().is_some_and(|f| f != 0.0) => n.to_string(),
-        Some(Value::Bool(true)) => "true".to_string(),
-        _ => fallback.to_string(),
+        Some(Value::Bool(b)) => b.to_string(),
+        Some(Value::Number(n)) => n.to_string(),
+        Some(Value::Null) | None => fallback.to_string(),
+        Some(other) => other.to_string(),
     }
 }
 
-/// `result.results` harus array; `slice(0, 10)`.
+/// Ambil maksimal 10 item dari `results` yang berbentuk array.
 pub(crate) fn take_items(data: &Value) -> Vec<Value> {
     let mut items = data
         .get("results")
@@ -82,25 +79,28 @@ pub(crate) fn take_items(data: &Value) -> Vec<Value> {
     items
 }
 
-/// Caption hasil sudah di-`trim()` seperti di versi awal.
+/// Susun caption hasil yang sudah dirapikan.
 pub(crate) fn caption(items: &[Value], data: &Value, query: &str) -> String {
     let mut txt = crate::common::i18n_tr("plugins.mcpedl.k4c5ca2b203");
     txt.push_str(&crate::common::i18n_tr_fill(
         "plugins.mcpedl.k3e6a6c8337",
-        &[("p0", &format!("{}", or_truthy(data.get("query"), query)))],
+        &[("p0", &format!("{}", or_fallback(data.get("query"), query)))],
     ));
     txt.push_str(&crate::common::i18n_tr_fill(
         "plugins.mcpedl.k2fb2f8174f",
         &[(
             "p0",
-            &format!("{}", or_truthy(data.get("total"), &items.len().to_string())),
+            &format!(
+                "{}",
+                or_fallback(data.get("total"), &items.len().to_string())
+            ),
         )],
     ));
     txt.push_str(&crate::common::i18n_tr_fill(
         "plugins.mcpedl.k52d0568194",
         &[(
             "p0",
-            &format!("{}", or_truthy(data.get("source"), "mcpedl.org")),
+            &format!("{}", or_fallback(data.get("source"), "mcpedl.org")),
         )],
     ));
     for (i, item) in items.iter().enumerate() {
@@ -115,7 +115,7 @@ pub(crate) fn caption(items: &[Value], data: &Value, query: &str) -> String {
                         trim_text(item.get("title").and_then(Value::as_str), 60)
                     ),
                 ),
-                ("p2", &format!("{}", or_truthy(item.get("rating"), "-"))),
+                ("p2", &format!("{}", or_fallback(item.get("rating"), "-"))),
                 ("p3", &format!("{}", interp(item.get("link")))),
             ],
         ));
@@ -161,8 +161,7 @@ pub fn mcpedl(ctx: Ctx) -> Reply {
         return Reply::text(MISSING_KEY);
     }
 
-    // `axios.get` melempar untuk status >= 400 dan error transport; keduanya
-    // masuk `catch` yang sama.
+    // Status >= 400 dan error transport berakhir di jalur gagal yang sama.
     let Ok(res) = ctx.http.call(
         &oktz_plugin_api::HttpCall::get(api_url(query, &ctx.config().api_keys.cuki))
             .header("x-api-key", &ctx.config().api_keys.cuki)
@@ -171,10 +170,10 @@ pub fn mcpedl(ctx: Ctx) -> Reply {
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     };
 
-    // `if (!data?.status || !Array.isArray(data?.data?.results)) throw` (`:39`).
+    // Respons valid harus berstatus benar dan memiliki daftar `results`.
     // `results` WAJIB array: bentuk lain melempar, bukan jadi daftar kosong.
     let body = res.json().unwrap_or(Value::Null);
-    let sah = js_truthy(body.get("status"))
+    let sah = nilai_terisi(body.get("status"))
         && body
             .get("data")
             .and_then(|d| d.get("results"))
@@ -275,7 +274,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("mcpedl").unwrap();
         assert_eq!(p.meta.name, "mcpedl");
         assert_eq!(p.meta.alias, ["mcpe", "mcpesearch", "searchmcpe"]);
@@ -338,7 +337,7 @@ mod tests {
     }
 
     #[test]
-    fn trim_text_matches_the_javascript_helper() {
+    fn trim_text_merapikan_dan_memotong() {
         assert_eq!(trim_text(None, 60), "-");
         assert_eq!(trim_text(Some("  \n "), 60), "-");
         assert_eq!(trim_text(Some(" a  b\tc "), 60), "a b c");
@@ -371,20 +370,18 @@ mod tests {
     }
 
     #[test]
-    fn a_rating_of_zero_still_falls_back_to_the_dash() {
-        // `item.rating || '-'` — `0` falsy di versi awal.
+    fn a_rating_of_zero_is_displayed_as_zero() {
         let data = serde_json::json!({ "results": [ { "title": "M", "link": "l", "rating": 0 } ] });
         let items = take_items(&data);
         assert!(
-            caption(&items, &data, "q").contains("⭐ Rating: -"),
-            "0 falsy"
+            caption(&items, &data, "q").contains("⭐ Rating: 0"),
+            "rating nol tetap ditampilkan"
         );
     }
 
     #[test]
     fn a_non_array_results_field_is_never_treated_as_a_hit() {
-        // Handler menolak bentuk ini sebelum `take_items` dipanggil, karena
-        // versi awal `!Array.isArray(..)` melempar.
+        // Handler menolak bentuk ini sebelum `take_items` dipanggil.
         let data = serde_json::json!({ "results": "bukan array" });
         assert!(!data.get("results").is_some_and(Value::is_array));
         assert!(take_items(&data).is_empty(), "fungsi murni tetap defensif");

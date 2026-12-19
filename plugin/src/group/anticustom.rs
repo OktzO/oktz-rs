@@ -4,7 +4,6 @@ use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
 use serde_json::Value;
 
-/// Awalan key session — `global.anticustomSessions` punya peta sendiri di versi awal,
 /// sedangkan `Ctx::sessions` satu map global untuk semua plugin.
 const SESSION_PREFIX: &str = "anticustomSessions";
 
@@ -12,7 +11,6 @@ fn session_key(ctx: &Ctx) -> String {
     format!("{SESSION_PREFIX}:{}:{}", ctx.chat, ctx.sender)
 }
 
-/// `normalizeRules`.
 fn rules(group_data: &Value) -> Vec<Value> {
     group_data
         .get("anticustomRules")
@@ -20,7 +18,10 @@ fn rules(group_data: &Value) -> Vec<Value> {
         .map(|list| {
             list.iter()
                 .filter(|r| {
-                    crate::common::js_truthy_value(r) && crate::common::js_truthy(r.get("pattern"))
+                    r.is_object()
+                        && r.get("pattern")
+                            .and_then(Value::as_str)
+                            .is_some_and(|s| !s.is_empty())
                 })
                 .cloned()
                 .collect()
@@ -28,10 +29,7 @@ fn rules(group_data: &Value) -> Vec<Value> {
         .unwrap_or_default()
 }
 
-/// `normalizeAction(action, fallback)`.
 ///
-/// `String(action || fallback)` berarti argumen kosong/null ikut `fallback`;
-/// `delete`/`hapus` diseragamkan jadi `remove`.
 fn normalize_action(action: Option<&str>, fallback: &str) -> String {
     let value = action
         .filter(|a| !a.is_empty())
@@ -45,21 +43,24 @@ fn normalize_action(action: Option<&str>, fallback: &str) -> String {
     }
 }
 
-/// `formatRule(rule, index)`.
 fn format_rule(rule: &Value, index: usize) -> String {
     let title = ["groupName", "name"]
         .iter()
-        .find_map(|k| rule.get(*k).filter(|v| crate::common::js_truthy_value(v)))
-        .and_then(|v| v.as_str())
+        .find_map(|k| {
+            rule.get(*k)
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+        })
         .unwrap_or("-");
     let rule_type = match rule.get("type").and_then(Value::as_str) {
         Some("regex") => "regex",
         _ => "contains",
     };
-    let action = match rule.get("action") {
-        Some(v) if crate::common::js_truthy_value(v) => v.as_str().unwrap_or(""),
-        _ => "remove",
-    };
+    let action = rule
+        .get("action")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("remove");
     let pattern = rule.get("pattern").and_then(Value::as_str).unwrap_or("");
     format!(
         "{}. *{title}*\n> pattern: `{pattern}`\n> type: *{rule_type}*\n> action: *{action}*",
@@ -67,7 +68,6 @@ fn format_rule(rule: &Value, index: usize) -> String {
     )
 }
 
-/// `buildGuideMessage(m, status, mode, rules)`.
 fn guide(prefix: &str, status: &str, mode: &str, total: usize) -> String {
     crate::common::i18n_tr_fill(
         "plugins.anticustom.k910bbb093a",
@@ -127,8 +127,6 @@ fn start_wizard(ctx: &Ctx, mode: &str, first_setup: bool) -> Reply {
             "type": "contains",
             "patterns": [],
             "action": normalize_action(Some(mode), "remove"),
-            // `sent.key.id` tidak bisa dilihat dari `Reply`, dan hanya
-            // `replyHandler` yang membacanya.
             "promptId": Value::Null,
             "startedAt": crate::common::now_ms(),
             "timeout": Value::Null,
@@ -157,14 +155,18 @@ fn start_wizard(ctx: &Ctx, mode: &str, first_setup: bool) -> Reply {
 pub fn anticustom(ctx: Ctx) -> Reply {
     let sub = ctx.args.first().map(|a| a.to_lowercase());
     let list = rules(&ctx.group_data);
-    let mode = match ctx.group_field("anticustomMode") {
-        Some(v) if crate::common::js_truthy_value(v) => v.as_str().unwrap_or("").to_string(),
-        _ => "remove".to_string(),
-    };
-    let status = match ctx.group_field("anticustom") {
-        Some(v) if crate::common::js_truthy_value(v) => v.as_str().unwrap_or("").to_string(),
-        _ => "off".to_string(),
-    };
+    let mode = ctx
+        .group_field("anticustomMode")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("remove")
+        .to_string();
+    let status = ctx
+        .group_field("anticustom")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("off")
+        .to_string();
 
     let Some(sub) = sub else {
         if list.is_empty() {
@@ -251,7 +253,6 @@ pub fn anticustom(ctx: Ctx) -> Reply {
     }
 }
 
-/// `rules.filter(...)` di cabang `del`: rule hilang kalau nama atau groupName
 /// sama persis dengan judul yang diketik, atau nama mulai dengan `"{judul} #"`
 /// (suffix yang ditambahkan wizard saat satu rule punya banyak pattern).
 fn rule_matches(rule: &Value, name: &str) -> bool {
@@ -321,7 +322,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = find("anticustom").unwrap();
         assert_eq!(p.meta.name, "anticustom");
         assert_eq!(p.meta.alias, ["antiaddcustom", "customanti"]);
@@ -435,7 +436,6 @@ mod tests {
         assert!(t.contains("> Status: *ON*"), "{t}");
         assert!(t.contains("> Mode default: *KICK*"), "{t}");
 
-        // `delete` diseragamkan jadi `remove` oleh `normalizeAction`.
         let g =
             serde_json::json!({ "anticustomMode": "delete", "anticustomRules": [rule("a", "b")] });
         let t = text_of(&run(&[], g, None));
@@ -618,7 +618,6 @@ mod tests {
 
         let key = format!("{SESSION_PREFIX}:{CHAT}:{ME}");
         for sub in ["cancel", "batal"] {
-            // `clearSession` menghapus sesinya, jadi tiap sub perlu sesi baru.
             sessions
                 .lock()
                 .unwrap()

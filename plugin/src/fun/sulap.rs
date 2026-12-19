@@ -5,14 +5,12 @@ use serde_json::json;
 
 use crate::common::{jid_number, now_ms, random_index};
 
-/// Peta sesi versi awal punya sendiri (`global.sulapSessions`), sedangkan
 /// `Ctx::sessions` satu map global — makanya diberi awalan.
 const SESSION_PREFIX: &str = "sulapSessions";
 
 /// Umur sesi 120 detik.
 const EXPIRED_MS: i64 = 120_000;
 
-/// `successLines`.
 const SUCCESS_LINES: [&str; 4] = [
     "💨 *POOF!* Dan... dia menghilang!",
     "🌟 Sulap berhasil! Sampai jumpa lagi~",
@@ -39,7 +37,6 @@ fn prompt() -> String {
         .to_string()
 }
 
-/// Baris sukses acak — `successLines[Math.floor(Math.random() * len)]`.
 fn success_line() -> &'static str {
     SUCCESS_LINES[random_index(SUCCESS_LINES.len())]
 }
@@ -79,12 +76,9 @@ pub fn sulap(ctx: Ctx) -> Reply {
             "timestamp": now_ms(),
         }),
     );
-    // `await m.react('🎩')` lalu `await m.reply(prompt)`.
     Reply::text(prompt()).with_reaction("🎩")
 }
 
-/// Padanan `replyHandler` — dijalankan untuk pesan
-/// non-command yang me-quote prompt sulap.
 #[oktz_plugin_api::answer_handler]
 pub fn sulap_reply(ctx: &Ctx) -> Option<Reply> {
     let quoted = ctx.quoted()?;
@@ -92,8 +86,6 @@ pub fn sulap_reply(ctx: &Ctx) -> Option<Reply> {
     let key = session_key(&ctx.chat, &ctx.sender);
     let session = ctx.session_get(&key)?;
 
-    // Kedaluwarsa 120 detik — padanan `setTimeout(..., 120000)` yang menghapus
-    // sesi; di sini dicek malas lalu sesi dibuang.
     let timestamp = session
         .get("timestamp")
         .and_then(|v| v.as_i64())
@@ -112,9 +104,6 @@ pub fn sulap_reply(ctx: &Ctx) -> Option<Reply> {
 
     let target_jid = match ctx.mentioned.first() {
         Some(jid) => jid.clone(),
-        // versi awal: `m.quoted?.sender && m.quoted.sender !== sock.user?.id` → return
-        // false. JID bot tidak tersedia, jadi cabang ini dipakai untuk semua
-        // quoted yang punya sender (kasus umum: bukan bot).
         None if !quoted.sender.is_empty() => return None,
         None => {
             return Some(Reply::text(ctx.tr("plugins.sulap.ke89323fd25").to_string()));
@@ -130,7 +119,6 @@ pub fn sulap_reply(ctx: &Ctx) -> Option<Reply> {
         return Some(Reply::text(ctx.tr("plugins.sulap.k93d61bc589").to_string()));
     }
 
-    // `groupMetadata.participants.find(...)` — roster grup pesan ini.
     let target = ctx
         .roster
         .participants
@@ -144,8 +132,6 @@ pub fn sulap_reply(ctx: &Ctx) -> Option<Reply> {
         return Some(Reply::text(ctx.tr("plugins.sulap.kee19b1d2f1").to_string()));
     }
 
-    // `sock.groupParticipantsUpdate(m.chat, [targetJid], 'remove')`; kegagalan
-    // jatuh ke `catch` versi awal: "😅 Sulapnya gagal...".
     if let Err(e) = ctx.sock().ubah_peserta(
         &ctx.chat,
         std::slice::from_ref(&target_jid),
@@ -334,7 +320,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("sulap").unwrap();
         assert_eq!(p.meta.name, "sulap");
         assert_eq!(p.meta.alias, ["magic", "magictrick"]);
@@ -380,10 +366,8 @@ mod tests {
 
     #[test]
     fn tanpa_sesi_atau_bukan_quoted_alur_reply_menolak() {
-        // Tidak ada sesi → None.
         let r = sulap_reply(&reply_ctx(oktz_plugin_api::new_session_store(), "bot@x"));
         assert!(r.is_none());
-        // Tidak me-reply apa pun → None.
         let sessions = oktz_plugin_api::new_session_store();
         sulap(ctx_prompt(sessions.clone()));
         let mut c = reply_ctx(sessions, "bot@x");
@@ -430,7 +414,7 @@ mod tests {
     }
 
     #[test]
-    fn baris_sukses_selalu_dari_daftar_js() {
+    fn baris_sukses_selalu_dari_daftar() {
         for _ in 0..200 {
             let text = success_text("628222", "628111");
             assert!(
@@ -478,7 +462,7 @@ mod tests {
     }
 
     #[test]
-    fn kick_gagal_jatuh_ke_pesan_catch_js() {
+    fn kick_gagal_jatuh_ke_pesan_error() {
         let sessions = oktz_plugin_api::new_session_store();
         sulap(ctx_prompt(sessions.clone()));
         let mut c = reply_ctx(sessions, "bot@x");
@@ -498,7 +482,6 @@ mod tests {
             "❌ Mention orangnya dong!"
         );
 
-        // Quoted punya sender (orang lain) → versi awal `return false`.
         let sessions = oktz_plugin_api::new_session_store();
         sulap(ctx_prompt(sessions.clone()));
         let mut c = reply_ctx(sessions, "628333@s.whatsapp.net");

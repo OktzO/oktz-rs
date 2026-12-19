@@ -7,7 +7,7 @@
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 use serde_json::Value;
 
-use super::npmstalk::{NEXRAY, js_str, or_dash};
+use super::npmstalk::{NEXRAY, or_dash, teks_json};
 use crate::tools::phisingataubukan::encode_uri_component;
 
 /// Header khusus plugin ini.
@@ -35,22 +35,20 @@ pub(crate) fn api_url(username: &str) -> String {
     )
 }
 
-/// `v || 0` untuk statistik — Bedakan dari `?? 0` di `githubstalk`: di sini
-/// nilai `0` pun ditulis `0`, dan string kosong pun jadi `0`.
+/// Tampilkan statistik; nilai kosong menjadi `"0"`.
 fn or_zero(v: &Value) -> String {
-    if crate::common::js_truthy_value(v) {
-        js_str(v)
+    if crate::stalker::bernilai_ref(v) {
+        teks_json(v)
     } else {
         "0".to_string()
     }
 }
 
-/// `r.image?.original || … || r.image?.small` — empat kandidat, yang pertama
-/// truthy menang.
+/// Pilih kandidat gambar pertama yang berisi.
 pub(crate) fn pilih_gambar(image: &Value) -> String {
     for kunci in ["original", "large", "medium", "small"] {
-        if crate::common::js_truthy_value(&image[kunci]) {
-            return js_str(&image[kunci]);
+        if crate::stalker::bernilai_ref(&image[kunci]) {
+            return teks_json(&image[kunci]);
         }
     }
     String::new()
@@ -75,7 +73,7 @@ pub(crate) fn caption(r: &Value, username: &str) -> String {
             ("p7", &format!("{}", or_zero(&s["following"]))),
             ("p8", &format!("{}", or_zero(&s["pins"]))),
             ("p9", &format!("{}", or_zero(&s["boards"]))),
-            ("p10", &format!("{}", js_str(&r["profile_url"]))),
+            ("p10", &format!("{}", teks_json(&r["profile_url"]))),
         ],
     );
     txt
@@ -98,7 +96,6 @@ pub(crate) fn caption(r: &Value, username: &str) -> String {
     is_bot_admin = false
 )]
 pub fn pintereststalk(ctx: Ctx) -> Reply {
-    // `m.text?.trim() || m.args[0]` — teks mentah lebih dulu, baru argumen.
     let dari_teks = ctx.text.trim();
     let username = if dari_teks.is_empty() {
         ctx.args.first().cloned().unwrap_or_default()
@@ -117,9 +114,7 @@ pub fn pintereststalk(ctx: Ctx) -> Reply {
     };
 
     let body = res.json().unwrap_or(Value::Null);
-    let ok = body
-        .get("status")
-        .is_some_and(crate::common::js_truthy_value)
+    let ok = body.get("status").is_some_and(crate::stalker::bernilai_ref)
         && body.get("result").is_some_and(|v| !v.is_null());
     if !ok {
         return Reply::text(not_found(&username)).with_reaction("❌");
@@ -236,7 +231,7 @@ mod tests {
     }
 
     #[test]
-    fn url_dan_user_agent_sesuai_js() {
+    fn url_dan_user_agent_sesuai() {
         let http = Stub::body(serde_json::json!({"status": false}));
         pintereststalk(ctx(http.clone(), "dims"));
         let p = http.seen.lock().unwrap();
@@ -293,7 +288,7 @@ mod tests {
     }
 
     #[test]
-    fn gambar_memilih_kandidat_pertama_yang_truthy() {
+    fn gambar_memilih_kandidat_pertama_yang_berisi() {
         assert_eq!(pilih_gambar(&serde_json::json!({})), "");
         assert_eq!(
             pilih_gambar(&serde_json::json!({"original": "o", "large": "l"})),

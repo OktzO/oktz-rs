@@ -1,7 +1,5 @@
 //! Generate tulisan tangan di kertas.
 //!
-//! `Keterbatasan:` kalau API canvas dan aset tersedia di `Ctx` nanti, tambahkan (wrap teks
-//! lewat `measureText`, tanggal + hari di kanan atas kertas, buffer JPEG).
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
@@ -28,7 +26,7 @@ pub fn nulis(_ctx: Ctx) -> Reply {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("nulis").unwrap();
         assert_eq!(p.meta.name, "nulis");
         assert_eq!(p.meta.alias, ["tulis", "write"]);

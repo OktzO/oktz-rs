@@ -2,7 +2,7 @@
 //!
 //! `Keterbatasan:` `withTimeout(..., 20000)` per provider tidak bisa disalin ke mesin
 //! sinkron ini (tidak ada timer). `UreqHttp` sudah memasang timeout global 20 detik
-//! (`ureq_http.rs:24`), kebetulan sama dengan `PROVIDER_TIMEOUT_MS` di versi awal.
+//! (`ureq_http.rs:24`), kebetulan sama dengan `PROVIDER_TIMEOUT_MS` di plugin ini.
 
 use oktz_plugin_api::{HttpCall, HttpGet, HttpResponse, MultipartPart};
 use serde_json::Value;
@@ -12,18 +12,17 @@ use crate::tools::phisingataubukan::encode_uri_component;
 /// UA browser untuk host yang menolaknya.
 const UA_UPLOAD: &str = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Mobile Safari/537.36";
 
-/// Nama berkas + content-type: versi awal selalu memanggil
+/// Nama berkas + content-type upload gambar.
 /// `uploadImage(buffer, 'image.jpg')`, dan `mime.lookup('image.jpg')` =
 /// `image/jpeg`.
 const NAMA_BERKAS: &str = "image.jpg";
 const MIME_BERKAS: &str = "image/jpeg";
 
-/// `res.ok` — padanan `if (!res.ok) throw`.
+/// Status 2xx dianggap sukses.
 pub(crate) fn respons_ok(res: &HttpResponse) -> bool {
     (200..300).contains(&res.status)
 }
 
-/// `typeof url !== 'string' || !url`.
 pub(crate) fn url_dari(value: Option<&Value>) -> Option<String> {
     value
         .and_then(Value::as_str)
@@ -101,7 +100,7 @@ pub(crate) fn uguu(http: &dyn HttpGet, buffer: &[u8]) -> Result<String, String> 
         .and_then(Value::as_array)
         .and_then(|files| files.first())
         .and_then(|f| f.get("url"));
-    if !crate::common::js_truthy(data.get("success")) {
+    if !crate::ai::bernilai(data.get("success")) {
         return Err("Invalid response".into());
     }
     url_dari(url).ok_or_else(|| "Invalid response".into())
@@ -121,7 +120,6 @@ pub(crate) fn nekohime(http: &dyn HttpGet, buffer: &[u8]) -> Result<String, Stri
         return Err("Nekohime gagal".into());
     }
     let data = res.json().unwrap_or(Value::Null);
-    // `Array.isArray(f) ? f[0]?.url: f?.url`.
     let url = match data.get("files") {
         Some(Value::Array(list)) => list.first().and_then(|f| f.get("url")),
         Some(f) => f.get("url"),
@@ -160,8 +158,7 @@ pub(crate) fn tautan_leopard(html: &str) -> Option<String> {
 pub(crate) fn leopard(http: &dyn HttpGet, buffer: &[u8]) -> Result<String, String> {
     const HALAMAN: &str = "https://leopard.hosting.pecon.us/upload.php";
     // Pemanasan: status tidak diperiksa, tapi kegagalan jaringan tetap
-    // menggagalkan provider ini (`await fetch(...)` tanpa catch di versi awal).
-    // `terima_semua_status` = `fetch` versi awal yang tidak melempar untuk 4xx/5xx.
+    // Status 4xx/5xx tidak menggagalkan panggilan ini.
     http.call(
         &HttpCall::get(HALAMAN)
             .header("User-Agent", UA_UPLOAD)
@@ -295,8 +292,8 @@ pub(crate) fn upload_ee(http: &dyn HttpGet, buffer: &[u8]) -> Result<String, Str
     let is_image =
         ["jpg", "jpeg", "png", "webp", "gif", "bmp", "svg", "avif"].contains(&ext.as_str());
 
-    // Pemanasan GET — versi awal tidak memeriksa status, hanya gagal jaringan.
-    // `terima_semua_status` = `fetch` versi awal yang tidak melempar untuk 4xx/5xx.
+    // Pemanasan GET; hanya kegagalan jaringan yang diperiksa.
+    // Status 4xx/5xx tidak menggagalkan panggilan ini.
     http.call(
         &HttpCall::get("https://www.upload.ee/?")
             .header("User-Agent", UA_UPLOAD)
@@ -356,10 +353,8 @@ pub(crate) fn upload_ee(http: &dyn HttpGet, buffer: &[u8]) -> Result<String, Str
         .or_else(|| view_file_upload_ee(&html))
         .ok_or("Upload.ee gagal")?;
 
-    // `replaceAll("&amp;", "&")` lalu `replaceAll("&quot;", "\"")`.
     let mut url = raw.replace("&amp;", "&").replace("&quot;", "\"");
     if is_image {
-        // `String.replace("/files/", …)` versi awal mengganti kemunculan PERTAMA.
         url = url.replacen("/files/", "/image/", 1);
         if let Some(tanpa_html) = url.strip_suffix(".html") {
             url = tanpa_html.to_string();
@@ -414,7 +409,6 @@ pub(crate) fn looks_like_image(buf: &[u8]) -> bool {
 }
 
 /// `applyImageEffect(effect, imageUrl)` — daftar provider
-/// `config.effectApi.providers` tidak ada di `oktz_core::config::Runtime`, jadi
 /// hanya host fallback `faa` yang dipakai.
 ///
 /// `Keterbatasan:` `withTimeout(..., 45000)` dan loop provider

@@ -3,7 +3,7 @@
 //! `Keterbatasan:` MD5 (`crypto.createHash("md5")`) tidak punya crate yang tersedia di
 //! `oktz-plugins`, jadi implementasinya diletakkan di berkas ini (lihat [`md5_hex`]).
 //! Hasilnya identik dengan MD5 standar, sehingga nama berkas `srt_<hash>.jpeg` sama dengan
-//! yang dipakai versi awal.
+//! yang dipakai plugin ini.
 //!
 //! `Keterbatasan:` album gambar tidak ada di `Reply`; jadi gambarnya dikirim berurutan
 //! sebagai pesan terpisah lewat `Reply::sequence`.
@@ -325,7 +325,6 @@ pub fn srt(ctx: Ctx) -> Reply {
     Reply::text(ctx.tr_fill("plugins.srt.kb21cf07edc", &[("p0", &action.to_string())]))
 }
 
-/// `srtAnswerHandler` — menangkap gambar selama sesi aktif.
 #[answer_handler]
 pub fn srt_answer(ctx: &Ctx) -> Option<Reply> {
     if !ctx.command.is_empty() {
@@ -421,7 +420,7 @@ mod tests {
     }
 
     #[test]
-    fn terdaftar_dengan_meta_js() {
+    fn terdaftar_dengan_meta_yang_diharapkan() {
         let p = find("srt").unwrap();
         assert_eq!(p.meta.name, "srt");
         assert_eq!(p.meta.alias, ["shufflereplythumb", "shufflereply"]);

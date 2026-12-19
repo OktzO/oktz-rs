@@ -1,10 +1,4 @@
 //! Riwayat gacha waifu + statistik luck.
-//!
-//! `Keterbatasan:` versi awal memanggil `db.getUser(m.sender)` dan `if (!user) return;`
-//! tanpa balasan sama sekali. `Ctx::user_data` = `Value::Null` untuk user yang belum pernah
-//! ada, jadi user null diperlakukan sebagai "album kosong" — pesan yang diberikan versi
-//! awal, bukan diam. Bedanya nyata (user baru dapat cara mulai gacha) dan disengaja: diam
-//! tidak pernah bisa dit touted.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
@@ -69,9 +63,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
-        // `name` di versi awal adalah ARRAY ["waifualbum", "albumwaifu"] dengan alias
-        // kosong; elemen kedua jadi command tambahan.
+    fn registers_with_expected_config() {
         let p = meta();
         assert_eq!(p.name, "waifualbum");
         assert_eq!(p.commands, ["albumwaifu"]);
@@ -110,8 +102,6 @@ mod tests {
 
     #[test]
     fn an_absent_or_empty_history_takes_the_empty_album_branch() {
-        // `if (!user) return;` versi awal tidak membalas apa pun; di sini user null
-        // ikut diberi cara mulai (lihat doc modul).
         for user in [
             serde_json::json!(null),
             serde_json::json!({}),
@@ -151,7 +141,6 @@ mod tests {
 
     #[test]
     fn the_tier_counts_are_right_aligned_in_three_columns() {
-        // `String(n).padStart(3)` — ini yang membuat kolom rata kanan.
         let out = reply_text(&ctx_of(serde_json::json!({
             "waifuHistory": [pull("Common", "A")],
             "waifuStats": {"totalGacha": 12, "byTier": {"Common": 9, "Mythic": 3}}
@@ -193,7 +182,6 @@ mod tests {
 
     #[test]
     fn a_zero_total_never_produces_a_nan_or_a_full_bar() {
-        // versi awal: `stats.total ?...: 0` — short-circuit, bukan NaN.
         let out = reply_text(&ctx_of(serde_json::json!({
             "waifuHistory": [pull("Common", "A")],
             "waifuStats": {"byTier": {"Common": 5}}
@@ -215,8 +203,6 @@ mod tests {
         })));
         assert!(out.contains("🍀 *Luck Score:* 12.75 🔥"), "{out}");
 
-        // 1 Common: (1 / 1) / 1.255 = 0.7968... → 0.8 (bukan 0.80 — `toFixed`
-        // menjaga trailing zero-nya, `Number(...)` membuangnya).
         let out = reply_text(&ctx_of(serde_json::json!({
             "waifuHistory": [pull("Common", "A")],
             "waifuStats": {"totalGacha": 1, "byTier": {"Common": 1}}
@@ -276,7 +262,6 @@ mod tests {
 
     #[test]
     fn an_unknown_tier_renders_with_no_emoji_rather_than_panicking() {
-        // `tierEmoji[tier] || ""` — tier asing jadi string kosong.
         let out = reply_text(&ctx_of(serde_json::json!({
             "waifuHistory": [pull("Legend", "X")],
             "waifuStats": {"totalGacha": 1, "byTier": {}}

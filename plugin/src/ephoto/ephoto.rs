@@ -1,18 +1,14 @@
 //! Efek teks dari en.ephoto360.com.
 //!
-//! `Keterbatasan:` versi awal melempar di langkah 3 kalau `set-cookie` kosong
-//! (`initialResponse.headers['set-cookie'].join`), dan `sendMedia` di dalam `try` gagal
-//! kalau URL hasilnya tidak bisa diunduh — keduanya jatuh ke template error yang sama, jadi
-//! di sini keduanya `Err`.
+//! Header cookie wajib ada pada langkah final; kegagalan langkah mana pun
+//! berakhir dengan template error.
 
 use oktz_plugin_api::{
     Ctx, HttpCall, HttpGet, HttpResponse, MediaSource, MultipartPart, Reply, plugin,
 };
 use serde_json::Value;
 
-/// `EFFECT_URLS` — urutan objek versi awal dipertahankan karena
-/// `Object.keys(...).map(...)` ikut bergantung padanya.
-/// Kunci bukan identifier Rust yang sah (`1917style`), jadi tabel bukan map.
+/// Daftar efek dan URL template; urutan dipertahankan untuk pendaftaran command.
 pub(crate) const EFEK: [(&str, &str); 32] = [
     (
         "glitchtext",
@@ -144,8 +140,8 @@ pub(crate) const EFEK: [(&str, &str); 32] = [
     ),
 ];
 
-/// `name` (efek pertama) + sisa array `name` + alias versi awal `ephoto` — urutan ini
-/// dipakai tes untuk membandingkan attribute `#[plugin]` dengan array versi awal.
+/// Nama command yang didaftarkan: efek pertama sebagai nama plugin, sisanya
+/// sebagai command tambahan, ditambah alias `ephoto`.
 #[cfg(test)]
 pub(crate) const COMMANDS: [&str; 33] = [
     "glitchtext",
@@ -217,7 +213,7 @@ pub(crate) fn tanpa_teks(prefix: &str, command: &str) -> String {
 pub(crate) const EFEK_TAK_ADA: &str = "❌ Efek tidak ditemukan";
 
 /// `initialResponse.headers['set-cookie']?.join('; ')` —
-/// axios menyimpan `set-cookie` sebagai array, jadi semua entri digabung.
+/// Semua entri `set-cookie` digabung dengan `; `.
 fn cookie_header(headers: &[(String, String)]) -> Option<String> {
     let cookies: Vec<&str> = headers
         .iter()
@@ -289,7 +285,7 @@ fn atribut(tag: &str, nama: &str) -> Option<String> {
 }
 
 /// HTML-escape: `&quot;` `&amp;` `&#39;` `&apos;` `&lt;` `&gt;` `&nbsp;`
-/// entri numerik (`&#68;` / `&#x44;`). `cheerio` men-decode entitas ini saat
+/// entri numerik (`&#68;` / `&#x44;`). Entitas ini di-decode saat
 /// membaca nilai atribut, jadi `.val()` hasilnya sudah polos.
 fn decode_entities(s: &str) -> String {
     if !s.contains('&') {
@@ -339,10 +335,8 @@ fn decode_entities(s: &str) -> String {
 /// `$('input[name=X]').val()` — cari tag `<input>`
 /// pertama dengan atribut `name` yang cocok, lalu baca `value`-nya.
 ///
-/// `Keterbatasan:` elemen tanpa atribut `value` menghasilkan string kosong
-/// (`cheerio` `.val()`), sedangkan `input` tidak ditemukan sama sekali
-/// menghasilkan `undefined` di versi awal — di sini jadi `Err` agar jatuh ke template
-/// error, bukan mengirim `"undefined"` ke server.
+/// Elemen tanpa atribut `value` menghasilkan string kosong; input yang tidak
+/// ditemukan sama sekali menjadi `None` agar berakhir di template error.
 fn input_value(html: &str, nama: &str) -> Option<String> {
     let mut rest = html;
     while let Some(mulai) = rest.find("<input") {
@@ -359,15 +353,12 @@ fn input_value(html: &str, nama: &str) -> Option<String> {
     None
 }
 
-/// `String(nilai)` di versi awal — koersi yang dipakai `new URLSearchParams(obj)`
-/// untuk tiap nilai properti.
-fn js_string(v: &Value) -> String {
+/// Ubah nilai JSON form menjadi string; angka bulat ditulis tanpa `.0`.
+fn ke_teks_form(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
         Value::Bool(b) => b.to_string(),
         Value::Number(n) => {
-            // `String(1917)` = `"1917"`, bukan `"1917.0"` — angka bulat versi awal
-            // tidak punya bagian pecahan.
             if let Some(i) = n.as_i64() {
                 i.to_string()
             } else if let Some(f) = n.as_f64()
@@ -379,16 +370,14 @@ fn js_string(v: &Value) -> String {
                 n.to_string()
             }
         }
-        Value::Null => "null".into(),
-        // `String([1,2])` = `"1,2"` — elemen array dikoersi satu per satu.
-        Value::Array(a) => a.iter().map(js_string).collect::<Vec<_>>().join(","),
-        Value::Object(_) => "[object Object]".into(),
+        Value::Null => String::new(),
+        Value::Array(a) => a.iter().map(ke_teks_form).collect::<Vec<_>>().join(","),
+        Value::Object(_) => v.to_string(),
     }
 }
 
-/// Serializer `application/x-www-form-urlencoded` milik
-/// `new URLSearchParams(...)` — spasi jadi `+`, sisanya (kecuali
-/// `A-Za-z0-9*-._`) di-escape sebagai byte UTF-8.
+/// Serializer `application/x-www-form-urlencoded`: spasi menjadi `+`,
+/// karakter di luar `A-Za-z0-9*-._` di-escape sebagai byte UTF-8.
 fn encode_komponen(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.as_bytes() {
@@ -411,8 +400,7 @@ fn form_encode(pasangan: &[(String, String)]) -> String {
         .join("&")
 }
 
-/// `axios` menolak status non-2xx (`validateStatus` bawaan) — semua `catch`
-/// di handler versi awal berasal dari sini atau dari field yang hilang.
+/// Hanya status 2xx yang dianggap berhasil.
 fn periksa_status(res: &HttpResponse) -> Result<(), String> {
     if (200..300).contains(&res.status) {
         Ok(())
@@ -421,11 +409,10 @@ fn periksa_status(res: &HttpResponse) -> Result<(), String> {
     }
 }
 
-/// `ephoto(url, textInput)` — tiga langkah scraper:
-/// GET halaman efek, POST multipart ber-cookie, POST final ke endpoint
-/// `create-image`. Hasil: `buildServer + image`.
+/// Tiga langkah pengambilan efek: GET halaman efek, POST multipart ber-cookie,
+/// lalu POST final ke `create-image`. Hasil: `buildServer + image`.
 fn ephoto(http: &dyn HttpGet, url: &str, text: &str) -> Result<String, String> {
-    // Langkah 1: GET halaman efek dengan UA Chrome.
+    // Langkah 1: GET halaman efek.
     let awal = http
         .call(
             &HttpCall::get(url)
@@ -443,9 +430,7 @@ fn ephoto(http: &dyn HttpGet, url: &str, text: &str) -> Result<String, String> {
     let build_server_id =
         input_value(&html, "build_server_id").ok_or("input build_server_id tidak ditemukan")?;
 
-    // Langkah 2: POST multipart ke URL yang sama.
-    // `formData.append('text[]', textInput)` dulu, baru token dst — urutan
-    // part dipertahankan.
+    // Langkah 2: POST multipart ke URL yang sama; `text[]` dikirim lebih dulu.
     let mut panggilan = HttpCall::post(url)
         .terima_semua_status()
         .multipart(vec![
@@ -457,8 +442,7 @@ fn ephoto(http: &dyn HttpGet, url: &str, text: &str) -> Result<String, String> {
         .header("Accept", "*/*")
         .header("Accept-Language", "en-US,en;q=0.9")
         .header("user-agent", USER_AGENT);
-    // `'cookie': initialResponse.headers['set-cookie']?.join('; ')` — opsional:
-    // kalau kosong, axios tidak mengirim header cookie sama sekali.
+    // Kirim header cookie bila ada.
     if let Some(c) = &cookie {
         panggilan = panggilan.header("cookie", c);
     }
@@ -466,31 +450,27 @@ fn ephoto(http: &dyn HttpGet, url: &str, text: &str) -> Result<String, String> {
     periksa_status(&post)?;
     let post_html = post.text();
 
-    // `JSON.parse($$('input[name=form_value_input]').val())`.
     let nilai_form = input_value(&post_html, "form_value_input")
         .ok_or("input form_value_input tidak ditemukan")?;
     let parsed: Value = serde_json::from_str(&nilai_form)
         .map_err(|e| format!("form_value_input bukan JSON: {e}"))?;
     let obj = parsed.as_object().ok_or("form_value_input bukan objek")?;
 
-    // `formValueInput['text[]'] = formValueInput.text; delete
-    // formValueInput.text` — kunci lain tetap urut asli,
-    // `text[]` ditambahkan di akhir.
+    // Salin semua field selain `text`; `text[]` ditambahkan di akhir.
     let mut pasangan: Vec<(String, String)> = Vec::with_capacity(obj.len());
     for (k, v) in obj {
         if k == "text" {
             continue;
         }
-        pasangan.push((k.clone(), js_string(v)));
+        pasangan.push((k.clone(), ke_teks_form(v)));
     }
-    // `obj.text` yang hilang jadi `undefined` → `"undefined"` setelah
-    // koersi `URLSearchParams`.
-    let teks_akhir = obj.get("text").map(js_string).unwrap_or_else(|| "-".into());
+    let teks_akhir = obj
+        .get("text")
+        .map(ke_teks_form)
+        .unwrap_or_else(|| "-".into());
     pasangan.push(("text[]".into(), teks_akhir));
 
     // Langkah 3: POST urlencoded ke endpoint create-image.
-    // versi awal tanpa `.?` di sini — `set-cookie` kosong melempar dan jatuh
-    // template error.
     let cookie = cookie.ok_or("set-cookie kosong")?;
     let akhir = http
         .call(
@@ -503,7 +483,6 @@ fn ephoto(http: &dyn HttpGet, url: &str, text: &str) -> Result<String, String> {
         .map_err(|e| e.message)?;
     periksa_status(&akhir)?;
 
-    // `finalResponseData.image`.
     let image = akhir
         .json()
         .and_then(|v| v.get("image")?.as_str().map(str::to_string))
@@ -559,7 +538,7 @@ pub fn glitchtext(ctx: Ctx) -> Reply {
     };
 
     match ephoto(&*ctx.http, effect_url, text) {
-        // `sock.sendMedia(..., null, m, { type: 'image' })` — caption null,
+        // Kirim gambar tanpa caption.
         // jadi caption kosong dan yang dibawa hanya URL gambarnya.
         Ok(image_url) => Reply::image(MediaSource::url(image_url), "").with_reaction("✅"),
         Err(_) => Reply::text(crate::common::error_template(&ctx)).with_reaction("☢"),
@@ -755,7 +734,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_expected_metadata() {
         let p = oktz_plugin_api::find("glitchtext").unwrap();
         assert_eq!(p.meta.name, "glitchtext");
         assert_eq!(p.meta.commands.len(), 31);
@@ -794,7 +773,7 @@ mod tests {
     }
 
     #[test]
-    fn the_effect_map_keeps_the_js_key_order_and_urls() {
+    fn effect_map_keeps_key_order_and_urls() {
         assert_eq!(EFEK.len(), 32);
         assert_eq!(EFEK[0].0, "glitchtext");
         assert_eq!(
@@ -828,12 +807,12 @@ mod tests {
         assert_eq!(url_efek("tidak-ada"), None);
     }
 
-    /// Semua 32 URL template sama persis dengan `EFFECT_URLS` versi awal
+    /// Semua 32 URL template sama dengan tabel efek.
     /// Diulang utuh di sini supaya pergeseran satu baris
     /// saja ketahuan.
     #[test]
-    fn every_effect_url_matches_the_js_table_verbatim() {
-        let js: &[(&str, &str)] = &[
+    fn every_effect_url_matches_expected_table() {
+        let expected: &[(&str, &str)] = &[
             (
                 "glitchtext",
                 "https://en.ephoto360.com/create-digital-glitch-text-effects-online-767.html",
@@ -963,7 +942,7 @@ mod tests {
                 "https://en.ephoto360.com/light-effects-74.html",
             ),
         ];
-        assert_eq!(EFEK.as_slice(), js);
+        assert_eq!(EFEK.as_slice(), expected);
     }
 
     #[test]
@@ -1037,7 +1016,7 @@ mod tests {
     }
 
     #[test]
-    fn the_get_step_uses_the_js_user_agent_and_the_effect_url() {
+    fn get_step_uses_user_agent_and_effect_url() {
         let s = Arc::new(stub());
         run_with(s.clone(), "glitchtext", "Foto-AI");
         let panggilan = s.panggilan.lock().unwrap();
@@ -1108,7 +1087,7 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_set_cookie_fails_like_the_js_join() {
+    fn a_missing_set_cookie_fails() {
         // `initialResponse.headers['set-cookie'].join('; ')` di langkah 3
         // melempar kalau tidak ada cookie.
         let s = Arc::new(ScraperStub {
@@ -1122,8 +1101,7 @@ mod tests {
 
     #[test]
     fn a_missing_image_field_reports_the_error_template() {
-        // `sendMedia` dengan URL rusak melempar di dalam `try` — hasil akhirnya
-        // tetap template error.
+        // URL rusak berakhir di template error.
         let s = Arc::new(ScraperStub {
             image: None,
             ..stub()
@@ -1161,21 +1139,20 @@ mod tests {
     }
 
     #[test]
-    fn js_string_coerces_like_javascript() {
-        assert_eq!(js_string(&Value::String("x".into())), "x");
-        assert_eq!(js_string(&serde_json::json!(1917)), "1917");
-        assert_eq!(js_string(&serde_json::json!(true)), "true");
-        assert_eq!(js_string(&Value::Null), "null");
-        assert_eq!(js_string(&serde_json::json!([1, 2])), "1,2");
-        assert_eq!(js_string(&serde_json::json!({})), "[object Object]");
+    fn nilai_form_serializes_json_values() {
+        assert_eq!(ke_teks_form(&Value::String("x".into())), "x");
+        assert_eq!(ke_teks_form(&serde_json::json!(1917)), "1917");
+        assert_eq!(ke_teks_form(&serde_json::json!(true)), "true");
+        assert_eq!(ke_teks_form(&Value::Null), "");
+        assert_eq!(ke_teks_form(&serde_json::json!([1, 2])), "1,2");
+        assert_eq!(ke_teks_form(&serde_json::json!({})), "{}");
     }
 
     #[test]
-    fn form_encoding_follows_urlsearchparams() {
+    fn form_encoding_uses_percent_escaping() {
         assert_eq!(encode_komponen("text[]"), "text%5B%5D");
         assert_eq!(encode_komponen("Foto AI"), "Foto+AI");
         assert_eq!(encode_komponen("a&b=c"), "a%26b%3Dc");
-        // `!*'()` ikut di-escape (beda dari `encodeURIComponent`).
         assert_eq!(encode_komponen("a!b'c(d)e"), "a%21b%27c%28d%29e");
         assert_eq!(
             form_encode(&[("a".into(), "1".into()), ("b c".into(), "d&e".into())]),

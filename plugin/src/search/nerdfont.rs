@@ -1,9 +1,8 @@
 //! Daftar font Nerd Font untuk dipilih.
 //!
-//! `Keterbatasan:` versi awal memakai cheerio. Crate ini tidak punya parser HTML dan
-//! menambah dependency baru dilarang, jadi yang dipakai di sini hanya operasi yang sama
-//! dengan selector yang dibaca plugin: `div.item`, `span.nerd-font-invisible-text`, `div`
-//! pertama, `a.font-preview`, `a.nf-oct-link_external`, dan `a.nf-fa-download`.
+//! Markup diparse manual untuk selector `div.item`, `span.nerd-font-invisible-text`,
+//! `div` pertama, `a.font-preview`, `a.nf-oct-link_external`, dan `a.nf-fa-download`
+//! tanpa parser HTML eksternal.
 
 use oktz_plugin_api::registry::InteractiveButton;
 use oktz_plugin_api::{Ctx, Reply, plugin};
@@ -23,7 +22,7 @@ pub(crate) struct Font {
     pub download_url: String,
 }
 
-/// Satu baris tombol. Bentuk JSON yang dibaca Baileys.
+/// Satu baris tombol dalam bentuk JSON kartu.
 pub(crate) fn baris(font: &Font, prefix: &str) -> (String, String, String, String) {
     (
         format!("Font {}", font.name),
@@ -39,8 +38,7 @@ pub(crate) fn baris(font: &Font, prefix: &str) -> (String, String, String, Strin
     )
 }
 
-/// `/Version:\s*([^\n\r]+)/` lalu `.trim()`. `null` kalau
-/// pola tidak ada — pemanggilnya melempar `TypeError`.
+/// Ambil nilai sesudah label sampai akhir baris; `None` bila label tidak ada.
 fn setelah_label(teks: &str, label: &str) -> Option<String> {
     let at = teks.find(label)?;
     let rest = &teks[at + label.len()..];
@@ -51,10 +49,8 @@ fn setelah_label(teks: &str, label: &str) -> Option<String> {
     Some(value.trim().to_string())
 }
 
-/// `/background-image\s*:\s*url\s*\(\s*['"]?([^'"]+)['"]?\s*\)/i`.
-///
-/// Regex versi awal memakai flag `i`, jadi pencocokan dilakukan pada huruf kecil;
-/// spasi di sekitar `:` dan `(` diizinkan.
+/// Ambil URL dari `background-image: url(...)` tanpa membedakan huruf besar/kecil
+/// dan mengizinkan spasi di sekitar `:` dan `(`.
 fn url_dari_style(style: &str) -> Option<String> {
     let low = style.to_lowercase();
     let at = low.find("background-image")?;
@@ -129,9 +125,8 @@ fn link_dengan_kelas(block: &str, class: &str) -> Option<(usize, Option<String>)
 /// berada di luar blok. HTML yang dipakai `nerdfonts.com` tidak bersarang item, jadi
 /// batas ini setara dengan "`$(…)` berikutnya".
 ///
-/// `Err` berarti `textContent.match(..)[1]` melempar `TypeError`, persis
-/// seperti di versi awal: satu item yang tidak punya `Version:`, `Info:`,
-/// `background-image` menggagalkan seluruh permintaan.
+/// `Err` bila satu item tidak memiliki `Version:`, `Info:`, `background-image`,
+/// atau tautan unduhan yang wajib; seluruh permintaan dianggap gagal.
 pub(crate) fn parse_fonts(html: &str) -> Result<Vec<Font>, String> {
     // Posisi semua `div class="item"`.
     let mut starts = Vec::new();
@@ -166,7 +161,7 @@ pub(crate) fn parse_fonts(html: &str) -> Result<Vec<Font>, String> {
             link_dengan_kelas(block, "nf-oct-link_external").and_then(|(_, href)| href);
         let download_url = link_dengan_kelas(block, "nf-fa-download").and_then(|(_, href)| href);
 
-        // `if (name && download_url)` — `download_url` undefined tidak lolos.
+        // Item tanpa nama atau URL unduhan dilewati.
         if !name.is_empty()
             && let Some(download_url) = download_url
         {
@@ -183,17 +178,15 @@ pub(crate) fn parse_fonts(html: &str) -> Result<Vec<Font>, String> {
     Ok(out)
 }
 
-/// `TypeError: textContent.match(..) is not a function` — pesan yang
-/// untuk keempat kegagalan, karena semuanya dari ekspresi yang sama.
+/// Pesan error parsing untuk item yang tidak memiliki label wajib.
 fn gagal() -> String {
     "Cannot read properties of undefined (reading '1')".to_string()
 }
 
 /// Tag yang dibuka di `pos` punya kelas `class` di daftar kelasnya.
 ///
-/// `class="item active"` juga cocok — cheerio memakai selector kelas, bukan
-/// kecocokan string utuh. Atribut dibaca dari teks tag utuh supaya urutan
-/// atribut tidak berpengaruh.
+/// `class="item active"` juga cocok karena pencocokan per token kelas;
+/// atribut dibaca dari teks tag utuh sehingga urutan atribut tidak berpengaruh.
 fn tag_punya_kelas(html: &str, pos: usize, class: &str) -> bool {
     let Some(open_end) = html[pos..].find('>') else {
         return false;
@@ -362,10 +355,10 @@ Creator: Arthur Deng</div>
     </div>"#;
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("nerdfont").unwrap();
         assert_eq!(p.meta.name, "nerdfont");
-        assert!(p.meta.alias.is_empty(), "alias JS kosong");
+        assert!(p.meta.alias.is_empty(), "alias kosong");
         assert_eq!(p.meta.category, "search");
         assert_eq!(p.meta.description, "Cari font di DaFont");
         assert_eq!(p.meta.usage, ".nerdfont <query>");
@@ -412,9 +405,7 @@ Creator: Arthur Deng</div>
 
     #[test]
     fn a_quoted_style_url_is_still_extracted() {
-        // `&quot;` di HTML adalah hasil entity-decode; cheerio melihatnya
-        // sebagai `"`, sementara parser manual di sini tidak meng-decode
-        // entity. Yang dijamin adalah kedua bentuk kutip yang ditulis langsung.
+        // Parser manual menerima kedua bentuk kutip yang ditulis langsung.
         assert_eq!(
             url_dari_style(r#"background-image: url('/p.png')"#),
             Some("/p.png".to_string())
@@ -426,7 +417,7 @@ Creator: Arthur Deng</div>
         assert_eq!(
             url_dari_style("BACKGROUND-IMAGE:   URL( '/p.png' )"),
             Some("/p.png".to_string()),
-            "pola JS memakai flag `i` dan mengizinkan spasi"
+            "pencocokan tidak peka huruf besar/kecil dan mengizinkan spasi"
         );
         assert!(url_dari_style("background-color: red").is_none());
         assert!(url_dari_style("").is_none());
@@ -473,9 +464,8 @@ Info: Y</div>
     }
 
     #[test]
-    fn a_missing_version_label_kills_the_whole_page_like_the_javascript_match() {
-        // `textContent.match(/Version:…/)[1]` = `TypeError` di versi awal, jadi
-        // `nerdfonts()` melempar dan handler menjawab template error.
+    fn a_missing_version_label_makes_the_page_invalid() {
+        // Label Version yang hilang membuat halaman gagal diparse.
         let html = r#"<div class="item">
       <span class="nerd-font-invisible-text">X</span>
       <div>Info: Y</div>

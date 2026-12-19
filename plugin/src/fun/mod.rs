@@ -41,16 +41,13 @@ pub mod waifupool;
 // Ditambahkan.
 pub mod gachawaifu;
 
-// Data pool gacha (dihasilkan dari data/waifu + data/husbu versi versi awal).
 pub mod pool_data;
 
 // Plugin gacha husbu (sub-command husbuku/tinggalinhusbu/husbuaction).
 pub mod gachahusbu;
 
-// Port batch perilaku: confess.
 pub mod confess;
 
-// Port batch: sulap (kick dramatis), tembak/tolak (pasangan).
 pub mod sulap;
 pub mod tembak;
 pub mod tolak;

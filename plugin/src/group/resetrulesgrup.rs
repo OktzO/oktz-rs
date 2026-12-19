@@ -1,5 +1,3 @@
-//! `groups[chat].groupRules = null`.
-
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
 pub(crate) fn confirm(prefix: &str) -> String {
@@ -63,7 +61,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("resetrulesgrup").unwrap();
         assert_eq!(p.meta.name, "resetrulesgrup");
         assert_eq!(p.meta.alias, ["resetgrouprules"]);
@@ -90,7 +88,6 @@ mod tests {
 
     #[test]
     fn it_always_writes_even_when_nothing_was_set() {
-        // Tidak ada pemeriksaan state di versi awal — reset tetap menulis.
         for g in [
             serde_json::json!(null),
             serde_json::json!({}),

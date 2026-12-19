@@ -21,7 +21,7 @@ pub(crate) const BUKAN_GAMBAR: &str = "❌ *ɢᴀɢᴀʟ*\n\n> Reply gambar untu
 /// Unduhan gambar kosong/gagal.
 pub(crate) const GAGAL_UNDUH: &str = "❌ *ɢᴀɢᴀʟ*\n\n> Tidak bisa download gambar";
 
-/// `input.split("|").map(trim)`; username =
+/// Pecah input dengan `|` lalu trim; username =
 /// `parts[0] || m.pushName || "User"` (part kosong jatuh ke pushName);
 /// `text1`/`text2` kosong bila tidak ada.
 pub(crate) fn pisah_input(ctx: &Ctx) -> (String, String, String) {
@@ -59,7 +59,7 @@ pub(crate) fn pisah_input(ctx: &Ctx) -> (String, String, String) {
     is_bot_admin = false
 )]
 pub fn fakestory3(ctx: Ctx) -> Reply {
-    // `if (!input || !input.includes("|"))`.
+    // Input wajib memuat pemisah `|`.
     let input = ctx.args.join(" ");
     if input.is_empty() || !input.contains('|') {
         return Reply::text(help(&ctx.prefix));
@@ -152,7 +152,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_dan_alias_sesuai_js() {
+    fn metadata_dan_alias_sesuai() {
         let p = oktz_plugin_api::find("fakestory3").unwrap();
         assert_eq!(p.meta.name, "fakestory3");
         assert_eq!(p.meta.alias, ["fstory3", "igstory3", "quotestory"]);
@@ -183,7 +183,7 @@ mod tests {
     }
 
     #[test]
-    fn pisah_input_mengikuti_js() {
+    fn pisah_input_sesuai_aturan() {
         let mut ctx = ctx_of("Misaki|Tersenyumlah|untuk menutupi kesedihan");
         assert_eq!(
             pisah_input(&ctx),

@@ -4,7 +4,6 @@ use oktz_plugin_api::{AksiPeserta, Ctx, Reply, plugin};
 
 use crate::group::kick::find_participant;
 
-/// `m.quoted ? m.quoted.sender: m.mentionedJid[0]`.
 fn demote_target(ctx: &Ctx) -> Option<String> {
     if let Some(q) = ctx.quoted() {
         return Some(q.sender.clone());
@@ -137,7 +136,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let e = find("demote").unwrap();
         assert_eq!(e.meta.name, "demote");
         assert_eq!(e.meta.alias, ["unadmin", "turunkan"]);
@@ -193,7 +192,7 @@ mod tests {
     }
 
     #[test]
-    fn a_real_admin_is_demoted_with_js_text() {
+    fn a_real_admin_is_demoted_with_text() {
         let sock = Arc::new(CatatSock::default());
         let r = run(ctx_with_sock(Some("628999@s.whatsapp.net"), sock.clone()));
         assert_eq!(body(&r), "@628999 sekarang bukan admin lagi.");

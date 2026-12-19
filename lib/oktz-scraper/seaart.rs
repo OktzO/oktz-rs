@@ -1,67 +1,31 @@
-//! `src/scraper/seaart.js` — unggah gambar lewat `node-upload-images`
-//! (`pixhost.to`), sunting lewat `api-faa.my.id/faa/nano-banana`, dan pembuat
-//! gambar flux (`api.yuulabs.web.id`).
-//!
-//! `seaart.js` mengimpor `config.js` dan `OBS_KEY`, tapi keduanya tidak dipakai
-//! di file itu — tidak ada kunci yang perlu jadi argumen tambahan.
-//!
-//! Yang ikut disalin dari JS:
-//! - `live3d` di JS mengembalikan `{ image: Buffer }`; di Rust balikannya byte
-//!   gambar mentah (`Vec<u8>`) karena `serde_json::Value` tidak bisa membawa
-//!   buffer dan pemanggil JS memakai `.image` langsung sebagai media.
-//! - `uploadBuf` memakai `ImageUploadService("pixhost.to")` dari
-//!   `node-upload-images`: POST `api.pixhost.to/images`, lalu GET `show_url`
-//!   dan mengambil `src` dari `class="image-img"`.
-//! - `live3d` tidak memeriksa `status`/JSON: `responseType: "arraybuffer"`
-//!   dijadikan byte mentah apa adanya.
-//! - Jatuhan pesan `data?.message || data?.error || "Gagal membuat gambar"`
-//!   huruf per huruf untuk `fluxImage`.
-//!
-//! Argumen yang perlu diisi plugin: `prompt` di JS punya nilai bawaan
-//! (`"Make this person the skin is very black, but skin tone still natural"`)
-//! dan `ratio` bawaan `"1:1"`; Rust tidak punya argumen bawaan, jadi pemanggil
-//! yang mengirim nilai bawaannya.
+//! Unggah gambar ke pixhost.to, sunting lewat api-faa.my.id, dan pembuat
+//! gambar flux lewat api.yuulabs.web.id.
 
 use oktz_plugin_api::{HttpCall, HttpError, HttpGet, MultipartPart};
 use regex::Regex;
 use serde_json::{Value, json};
 use std::sync::LazyLock;
 
-use crate::common::{encode_uri_component, truthy};
+use crate::common::encode_uri_component;
 
-/// UA `this.headers` (`pixhostTO.ts` / `genericImageUploadService.ts`).
+/// User-Agent untuk permintaan pixhost.
 const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/110.0.0.0 Safari/537.36";
 
 static DIRECT_LINK: LazyLock<Result<Regex, regex::Error>> =
     LazyLock::new(|| Regex::new(r#"class="image-img" src="(.+?)""#));
 
-/// `String(v)` untuk nilai JSON (`form-data` meng-`String()`-kan nilai yang
-/// bukan string/buffer/stream).
-fn teks_js(v: &Value) -> String {
-    match v {
-        Value::String(s) => s.clone(),
-        Value::Bool(b) => b.to_string(),
-        Value::Number(n) => n.to_string(),
-        Value::Array(a) => a.iter().map(teks_js).collect::<Vec<_>>().join(","),
-        Value::Object(_) => "[object Object]".to_string(),
-        Value::Null => "null".to_string(),
-    }
-}
-
-/// `data?.message || data?.error || "Gagal membuat gambar"` — nilai truthy
-/// pertama yang menang, lalu di-`String()`-kan oleh `new Error(...)`.
 fn pesan_galat(data: &Value) -> String {
     for kunci in ["message", "error"] {
-        if let Some(v) = data.get(kunci)
-            && truthy(v)
+        if let Some(pesan) = data.get(kunci).and_then(Value::as_str)
+            && !pesan.is_empty()
         {
-            return teks_js(v);
+            return pesan.to_string();
         }
     }
     "Gagal membuat gambar".to_string()
 }
 
-/// `uploadBuf(buf)` (`seaart.js:23-33`) → `directLink` dari `pixhost.to`.
+/// Unggah byte gambar ke pixhost dan kembalikan tautan langsungnya.
 fn upload_buf(http: &dyn HttpGet, buf: &[u8]) -> Result<String, HttpError> {
     let res = http.call(
         &HttpCall::post("https://api.pixhost.to/images")
@@ -81,7 +45,6 @@ fn upload_buf(http: &dyn HttpGet, buf: &[u8]) -> Result<String, HttpError> {
             message: "respons pixhost tanpa show_url".to_string(),
         })?;
 
-    // `getUploadedImageDirectUrl` — regex `imageDirectLinkRx` dari `pixhostTO.ts`.
     let halaman = http.call(&HttpCall::get(show_url).header("User-Agent", UA))?;
     let pola = DIRECT_LINK.as_ref().map_err(|e| HttpError {
         message: e.to_string(),
@@ -94,8 +57,7 @@ fn upload_buf(http: &dyn HttpGet, buf: &[u8]) -> Result<String, HttpError> {
         })
 }
 
-/// `live3d(imageBuffer, prompt)` (`seaart.js:36-50`) — byte gambar dari
-/// `api-faa.my.id`, tanpa memeriksa `status` seperti di JS.
+/// Ubah gambar lewat api-faa.my.id dan kembalikan byte gambar mentah.
 pub fn live3d(http: &dyn HttpGet, image_buffer: &[u8], prompt: &str) -> Result<Vec<u8>, HttpError> {
     let img_url = upload_buf(http, image_buffer)?;
 
@@ -108,7 +70,7 @@ pub fn live3d(http: &dyn HttpGet, image_buffer: &[u8], prompt: &str) -> Result<V
     Ok(res.body.bytes().to_vec())
 }
 
-/// `fluxImage(message, ratio = "1:1")` (`seaart.js:72-91`) → `data.result`.
+/// Buat gambar flux dan kembalikan nilai `result` dari respons.
 pub fn flux_image(http: &dyn HttpGet, message: &str, ratio: &str) -> Result<Value, HttpError> {
     let res = http.call(
         &HttpCall::post("https://api.yuulabs.web.id/api/ai/flux-img")
@@ -117,13 +79,12 @@ pub fn flux_image(http: &dyn HttpGet, message: &str, ratio: &str) -> Result<Valu
     )?;
 
     let data = res.json().unwrap_or(Value::Null);
-    if !data.get("status").map(truthy).unwrap_or(false)
-        || !data
-            .get("result")
-            .and_then(|r| r.get("url"))
-            .map(truthy)
-            .unwrap_or(false)
-    {
+    let status_ok = data.get("status").and_then(Value::as_bool) == Some(true);
+    let url_ok = data
+        .pointer("/result/url")
+        .and_then(Value::as_str)
+        .is_some_and(|url| !url.is_empty());
+    if !status_ok || !url_ok {
         return Err(HttpError {
             message: pesan_galat(&data),
         });
@@ -137,8 +98,7 @@ mod tests {
     use oktz_plugin_api::{HttpBody, HttpCall, HttpMethod, HttpResponse};
     use std::sync::Mutex;
 
-    /// Stub `HttpGet` tanpa jaringan: mencatat permintaan dan membalas
-    /// (status, body) berurutan; setelah habis, balasan terakhir dipakai lagi.
+    /// Stub HTTP tanpa jaringan yang mencatat permintaan.
     #[derive(Debug)]
     struct StubHttp {
         permintaan: Mutex<Vec<HttpCall>>,
@@ -223,7 +183,6 @@ mod tests {
         let p = http.permintaan.lock().unwrap();
         assert_eq!(p.len(), 3);
 
-        // 1. `uploadFromBinary`: multipart `content_type=0` + `img` = `img.jpg`.
         assert_eq!(p[0].method, HttpMethod::Post);
         assert_eq!(p[0].url, "https://api.pixhost.to/images");
         assert_eq!(
@@ -246,7 +205,6 @@ mod tests {
         assert_eq!(parts[1].mimetype.as_deref(), Some("image/jpeg"));
         assert_eq!(parts[1].body.bytes(), &[1u8, 2, 3][..]);
 
-        // 2. `getUploadedImageDirectUrl`: GET `show_url`, teks HTML diparsing.
         assert_eq!(p[1].url, "https://pixhost.example/show/1");
         assert!(
             cari_header(&p[1], "user-agent")
@@ -254,7 +212,6 @@ mod tests {
                 .contains("Chrome/110")
         );
 
-        // 3. `live3d`: byte mentah dari api-faa, url & prompt di-encode.
         assert_eq!(
             p[2].url,
             "https://api-faa.my.id/faa/nano-banana?url=https%3A%2F%2Fcdn.example%2Fimg.jpg&prompt=ubah%20warna%20rambut%20jadi%20biru"
@@ -335,7 +292,6 @@ mod tests {
             "Gagal membuat gambar"
         );
 
-        // `status` benar tapi `result.url` kosong → tetap pesan bawaan.
         let http = StubHttp::new(vec![(
             200,
             r#"{"status":true,"result":{"url":""}}"#.to_string(),

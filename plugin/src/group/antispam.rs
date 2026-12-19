@@ -37,17 +37,13 @@ fn split_delay(action: &str) -> Option<(&str, &str)> {
     (!digits.is_empty()).then_some((digits, unit))
 }
 
-/// `parseInt(digits)` dengan saturasi, supaya digit raksasa tidak `None`
-/// (versi awal menghasilkan angka besar yang lalu di-clamp, bukan `NaN`).
 fn parse_delay_digits(digits: &str) -> i64 {
     digits.bytes().fold(0i64, |acc, b| {
         acc.saturating_mul(10).saturating_add(i64::from(b - b'0'))
     })
 }
 
-/// `(delayMs / 1000).toFixed(1)`.
 ///
-/// `toFixed` versi awal memilih n terbesar saat seri, jadi 1.25 jadi "1.3". Karena
 /// `delayMs` sudah di-clamp ke 500..=10000, pembagiannya cukup dihitung bulat:
 /// desimal pertama = `delayMs / 100`, naik satu saat sisa >= 50.
 fn one_decimal_second(delay_ms: i64) -> String {
@@ -84,7 +80,6 @@ pub fn antispam(ctx: Ctx) -> Reply {
 
     if let Some((digits, unit)) = delay {
         let mut delay_ms = parse_delay_digits(digits);
-        // Syarat dievaluasi terhadap nilai SEBELUM dikali, sama seperti versi awal.
         if unit == "s" || (1..=10).contains(&delay_ms) {
             delay_ms = delay_ms.saturating_mul(1000);
         }
@@ -113,8 +108,6 @@ pub fn antispam(ctx: Ctx) -> Reply {
 
     if action == "on" || action == "off" {
         let is_enable = action == "on";
-        // `groupData.antispam === isEnable` — perbandingan ketat dengan bool,
-        // jadi nilai yang bukan `true`/`false` (mis. angka) tidak pernah sama.
         let stored = ctx
             .group_field("antispam")
             .and_then(serde_json::Value::as_bool);
@@ -201,7 +194,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("antispam").unwrap();
         assert_eq!(p.meta.name, "antispam");
         assert_eq!(p.meta.alias, ["antispamgc"]);
@@ -219,7 +212,6 @@ mod tests {
         assert_eq!(p.meta.energi, 0);
         assert!(p.meta.is_group && !p.meta.is_private);
         assert!(p.meta.is_admin);
-        // `isPrivate` dan `isBotAdmin` tidak ada di pluginConfig versi awal.
         assert!(!p.meta.is_bot_admin);
         assert!(!p.meta.is_owner && !p.meta.is_premium);
     }
@@ -275,7 +267,6 @@ mod tests {
 
     #[test]
     fn a_small_bare_number_is_multiplied_even_with_the_ms_suffix() {
-        // `delayMatch[2] === "s" || (delayMs >= 1 && delayMs <= 10)` — syarat
         // angka tidak pernah melihat satuan, jadi "9ms" jadi 9000 juga.
         assert_eq!(delay_ms_of(&run(serde_json::json!({}), "9ms")), 9000);
         assert_eq!(delay_ms_of(&run(serde_json::json!({}), "10ms")), 10_000);
@@ -292,13 +283,12 @@ mod tests {
         assert_eq!(
             delay_ms_of(&run(serde_json::json!({}), "99999999999999999999999999")),
             10_000,
-            "digit raksasa harus di-clamp, bukan jadi NaN"
+            "digit raksasa harus di-clamp"
         );
     }
 
     #[test]
-    fn tofixed_one_rounds_half_up_like_js() {
-        // versi awal: (1.25).toFixed(1) === "1.3" — seri memilih n terbesar.
+    fn one_decimal_rounding_rounds_half_up() {
         assert_eq!(one_decimal_second(500), "0.5");
         assert_eq!(one_decimal_second(750), "0.8");
         assert_eq!(one_decimal_second(1250), "1.3");
@@ -362,8 +352,7 @@ mod tests {
     }
 
     #[test]
-    fn a_non_boolean_stored_flag_is_not_equal_to_the_new_value() {
-        // `1 === true` false di versi awal, jadi angka tidak boleh dianggap "sudah on".
+    fn a_non_bool_stored_flag_does_not_match_the_new_state() {
         let r = run(serde_json::json!({ "antispam": 1 }), "on");
         assert_eq!(written(&r), &serde_json::json!({ "antispam": true }));
 
@@ -387,13 +376,11 @@ mod tests {
             ("delete", "DELETE", "Menghapus pesan spam yang mengganggu"),
         ] {
             let r = run(serde_json::json!({}), input);
-            // mentohkan `args[0]` lebih dulu, jadi
             // ditulis ke store adalah bentuk huruf kecil.
             assert_eq!(
                 written(&r),
                 &serde_json::json!({ "antispamAction": input.to_lowercase() })
             );
-            // versi awal membungkus deskripsi di dalam asterisk,
             // jadi yang dibandingkan termasuk tandanya.
             assert!(
                 text_of(&r).contains(&format!("> Metode Hukuman: *{label}*")),

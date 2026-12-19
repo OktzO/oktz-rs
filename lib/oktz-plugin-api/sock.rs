@@ -1,34 +1,25 @@
-//! Padanan `sock` Baileys yang dipakai plugin JS.
+//! Operasi klien WhatsApp untuk plugin.
 //!
-//! Plugin JS memanggil `sock.*` untuk hal-hal yang bukan sekadar mengirim
-//! balasan: cek nomor punya akun WhatsApp, ambil foto profil, baca metadata
-//! grup, naik/turunkan admin, keluar dari grup, dan set foto profil bot.
-//! Di Rust, `Reply` sudah menutup jalur kirim pesan, tapi sisanya belum ada —
-//! dan itu yang memblokir puluhan plugin.
+//! Selain mengirim balasan, plugin memerlukan operasi seperti cek nomor
+//! terdaftar, ambil foto profil, baca metadata grup, ubah admin, keluar dari
+//! grup, dan set foto profil bot.
 //!
-//! Kontrak di sini SENGAJA memakai `serde_json::Value` untuk bentuk yang
-//! kompleks (metadata grup), supaya port bisa mengikuti bentuk JS apa adanya
-//! tanpa menerjemahkan dulu. Yang mengembalikan `Value` harus mempertahankan
-//! nama kunci yang sama dengan Baileys; plugin yang membaca
-//! `metadata.participants[i].admin` tidak perlu diubah.
-//!
-//! Implementasi nyatanya ada di crate `oktz-wa`, memakai klien WhatsApp;
-//! di sini hanya kontrak supaya plugin bisa diuji dengan stub, sama seperti
-//! [`HttpGet`](crate::HttpGet).
+//! Kontrak sengaja memakai `serde_json::Value` untuk bentuk kompleks
+//! (metadata grup) agar nama kunci wire tetap apa adanya. Implementasi nyata
+//! ada di crate `oktz-wa`; di sini hanya kontrak supaya plugin bisa diuji
+//! dengan stub, sama seperti [`HttpGet`](crate::HttpGet).
 
 use std::fmt;
 
 use serde_json::Value;
 
-/// Kegagalan pemanggilan `sock.*`.
+/// Kegagalan pemanggilan operasi `sock`.
 ///
-/// JS membedakan "request gagal" (lempar) dari "hasil kosong" (`null`).
-/// Yang kedua bukan error: `profilePictureUrl` mengembalikan `Err` hanya
-/// kalau WhatsApp menolak, sedangkan foto profil tidak ada dikembalikan
-/// sebagai `Ok(None)`.
+/// Permintaan yang ditolak WhatsApp menjadi `Err`; hasil kosong yang sah
+/// seperti foto profil tidak ada dikembalikan sebagai `Ok(None)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SockError {
-    /// Pesan yang bisa ditampilkan; sudah meniru `err.message` JS.
+    /// Pesan yang bisa ditampilkan ke pengguna.
     pub pesan: String,
 }
 
@@ -48,14 +39,14 @@ impl fmt::Display for SockError {
 
 impl std::error::Error for SockError {}
 
-/// Satu entri hasil `sock.onWhatsApp` (Baileys: `{ jid, exists }`).
+/// Satu entri hasil cek nomor WhatsApp: `{ jid, exists }`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AdaWhatsapp {
     pub jid: String,
     pub ada: bool,
 }
 
-/// Perubahan keanggotaan grup, memetakan `sock.groupParticipantsUpdate`.
+/// Perubahan keanggotaan grup.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AksiPeserta {
     Tambah,
@@ -65,7 +56,7 @@ pub enum AksiPeserta {
 }
 
 impl AksiPeserta {
-    /// Kata yang dipakai Baileys (`"add"`, `"remove"`, `"promote"`, `"demote"`).
+    /// Kata wire untuk aksi peserta: `"add"`, `"remove"`, `"promote"`, `"demote"`.
     pub fn kata(&self) -> &'static str {
         match self {
             Self::Tambah => "add",
@@ -76,26 +67,26 @@ impl AksiPeserta {
     }
 }
 
-/// Padanan objek `sock`. Sinkron, sama seperti [`HttpGet`](crate::HttpGet):
-/// implementasi yang memakai klien asinkron bertanggung jawab menunggu di
-/// dalam (lihat jembatan `oktz-wa::bridge`, flavor runtime-aware).
+/// Kontrak operasi klien WhatsApp. Sinkron, sama seperti
+/// [`HttpGet`](crate::HttpGet): implementasi yang memakai klien asinkron
+/// menunggu di dalam (lihat jembatan `oktz-wa::bridge`).
 pub trait Sock: Send + Sync + std::fmt::Debug {
-    /// `sock.onWhatsApp(...nomor)` — bentuk `[(nomor, ada)]` mengikuti
-    /// Baileys, termasuk entri `jid` yang sudah dinormalkan.
+    /// Cek daftar nomor: hasil `[(nomor, ada)]` dengan `jid` yang sudah
+    /// dinormalkan.
     fn ada_whatsapp(&self, nomor: &[String]) -> Result<Vec<AdaWhatsapp>, SockError>;
 
-    /// `sock.profilePictureUrl(jid, "image" | "preview")`.
-    /// `Ok(None)` = nomor/grup tidak punya foto (JS: `undefined`).
+    /// URL foto profil untuk tipe `"image"` atau `"preview"`.
+    /// `Ok(None)` = nomor/grup tidak punya foto.
     fn foto_profil(&self, jid: &str, tipe: &str) -> Result<Option<String>, SockError>;
 
-    /// `sock.groupMetadata(jid)` — `Value` dengan kunci Baileys
-    /// (`subject`, `participants`, `id`, ...).
+    /// Metadata grup sebagai `Value` dengan kunci wire (`subject`,
+    /// `participants`, `id`, ...).
     fn metadata_grup(&self, jid: &str) -> Result<Value, SockError>;
 
-    /// `sock.groupFetchAllParticipating()` — peta `jid -> metadata`.
+    /// Peta `jid -> metadata` untuk semua grup yang diikuti bot.
     fn semua_grup(&self) -> Result<Value, SockError>;
 
-    /// `sock.groupParticipantsUpdate(jid, [...], aksi)`.
+    /// Ubah keanggotaan peserta grup.
     fn ubah_peserta(
         &self,
         jid: &str,
@@ -103,60 +94,58 @@ pub trait Sock: Send + Sync + std::fmt::Debug {
         aksi: AksiPeserta,
     ) -> Result<(), SockError>;
 
-    /// `sock.updateProfilePicture(jid, isi)`.
+    /// Perbarui foto profil untuk `jid`.
     fn set_foto_profil(&self, jid: &str, isi: &[u8]) -> Result<(), SockError>;
 
-    /// `sock.groupLeave(jid)`.
+    /// Keluar dari grup.
     fn keluar_grup(&self, jid: &str) -> Result<(), SockError>;
 
-    /// `sock.groupInviteCode(jid)`.
+    /// Kode undangan grup.
     fn kode_undangan(&self, jid: &str) -> Result<String, SockError>;
 
-    /// `sock.groupGetInviteInfo(kode)`.
+    /// Info undangan dari kode.
     fn info_undangan(&self, kode: &str) -> Result<Value, SockError>;
 
-    /// `sock.groupCreate(subject, peserta)` — hasilnya metadata grup baru.
+    /// Buat grup baru; hasilnya metadata grup.
     fn buat_grup(&self, subjek: &str, peserta: &[String]) -> Result<Value, SockError>;
 
-    /// `sock.groupAcceptInvite(kode)`.
+    /// Terima undangan grup.
     fn terima_undangan(&self, kode: &str) -> Result<String, SockError>;
 
-    /// `sock.readMessages([...])` — array `{ remoteJid, id, participant }`.
+    /// Tandai pesan dibaca; tiap entri `{ remoteJid, id, participant }`.
     fn tandai_dibaca(&self, pesan: &[Value]) -> Result<(), SockError>;
 
-    /// `sock.sendPresenceUpdate(jenis, jid)`.
+    /// Kirim status presence ke `jid`.
     fn presence(&self, jenis: &str, jid: &str) -> Result<(), SockError>;
 
-    /// `sock.fetchStatus(jid)` — `{ status, setAt }`.
+    /// Status teks `{ status, setAt }` kontak.
     fn status_teks(&self, jid: &str) -> Result<Value, SockError>;
 
-    /// `sock.getName(jid)` — nama kontak dari kontak tersimpan.
+    /// Nama kontak tersimpan.
     fn nama_kontak(&self, jid: &str) -> Result<String, SockError>;
 
-    /// `sock.getBusinessProfile(jid)` — `Value` atau `None` kalau bukan
-    /// akun bisnis.
+    /// Profil bisnis, atau `None` bila bukan akun bisnis.
     fn profil_bisnis(&self, jid: &str) -> Result<Option<Value>, SockError>;
 
-    /// `sock.updateProfileStatus(status)` — bio/status teks bot sendiri.
+    /// Perbarui bio/status teks bot.
     fn set_bio(&self, status: &str) -> Result<(), SockError>;
 
-    /// `sock.updateProfileName(nama)` — nama tampilan (push name) bot.
+    /// Perbarui nama tampilan bot.
     fn set_nama(&self, nama: &str) -> Result<(), SockError>;
 
-    /// `sock.removeProfilePicture()` — hapus foto profil bot sendiri.
+    /// Hapus foto profil bot.
     fn hapus_foto_bot(&self) -> Result<(), SockError>;
 
-    /// `sock.updateBlockStatus(jid, blockAction)` — `true` = blokir,
-    /// `false` = buka blokir.
+    /// Blokir atau buka blokir `jid`.
     fn blokir(&self, jid: &str, blokir: bool) -> Result<(), SockError>;
 
-    /// `sock.sendMessage(chat, { delete: key })` — hapus pesan untuk semua
-    /// orang di chat (`delete.js:49`). `participant` = `rawParticipant || sender`
-    /// (pengirim asli dalam addressing LID); `from_me` = pesan bot sendiri
-    /// (`RevokeType::Sender`), selain itu `RevokeType::Admin { original_sender }`.
+    /// Hapus pesan untuk semua orang di chat. `participant` = pengirim
+    /// asli dalam addressing LID; `from_me` = pesan bot sendiri
+    /// (`RevokeType::Sender`), selain itu `RevokeType::Admin` dengan
+    /// `original_sender`.
     ///
     /// Default error: stub tanpa klien tidak bisa menghapus, dan diam berarti
-    /// pesan tetap terlihat — persis alasan default `delete_message` pipeline.
+    /// pesan tetap terlihat.
     fn hapus_pesan(
         &self,
         _chat: &str,
@@ -167,15 +156,15 @@ pub trait Sock: Send + Sync + std::fmt::Debug {
         Err(SockError::baru("sock tidak mendukung hapus pesan"))
     }
 
-    /// `sock.sendMessage(jid, { text })` — kirim teks ke JID mana pun, bukan
-    /// hanya balasan ke pengirim. Dipakai jadibot untuk mengirim kode pairing.
+    /// Kirim teks ke JID mana pun, bukan hanya balasan ke pengirim.
+    /// Dipakai jadibot untuk mengirim kode pairing.
     fn kirim_ke(&self, _jid: &str, _teks: &str) -> Result<(), SockError> {
         Err(SockError::baru("sock tidak mendukung kirim ke jid lain"))
     }
 }
 
-/// `Sock` yang selalu gagal — dipakai kalau bot berjalan tanpa klien
-/// WhatsApp (test, atau jalur `--offline`).
+/// `Sock` yang selalu gagal — dipakai tanpa klien WhatsApp (test atau jalur
+/// `--offline`).
 #[derive(Debug)]
 pub struct SockMati;
 
@@ -271,9 +260,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn aksi_peserta_memakai_kata_baileys() {
-        // Berkas plugin JS menulis "add"/"remove"/"promote"/"demote";
-        // kalau kata ini berubah, port-nya ikut salah.
+    fn aksi_peserta_memakai_kata_wire() {
         assert_eq!(AksiPeserta::Tambah.kata(), "add");
         assert_eq!(AksiPeserta::Keluar.kata(), "remove");
         assert_eq!(AksiPeserta::Naikkan.kata(), "promote");

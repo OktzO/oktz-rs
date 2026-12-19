@@ -3,7 +3,7 @@
 //! `Keterbatasan:` objek config live (`config.bot.name = newName`) tidak bisa dimutasi di
 //! `Ctx` (`config` berupa `Arc`), sama seperti `ganti-namadev`. Yang ditulis hanya berkas.
 //!
-//! `Keterbatasan:` regex versi awal `/bot:\s*\{[\s\S]*?name:\s*['"]([^'"]*)['"]/`
+//! `Keterbatasan:` regex plugin ini `/bot:\s*\{[\s\S]*?name:\s*['"]([^'"]*)['"]/`
 //! digantikan pemindai sederhana — crate `regex` tidak ada di `oktz-plugins`.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
@@ -32,7 +32,6 @@ pub(crate) fn sukses(nama_baru: &str) -> String {
 
 /// Ganti nilai `name` di dalam blok `bot: { … }`.
 ///
-/// Padanan `/bot:\s*\{[\s\S]*?name:\s*['"]([^'"]*)['"]/` +
 /// penggantian dengan `'nama baru'`.
 fn ganti_nama_bot(content: &str, nama_baru: &str) -> Option<String> {
     let bot_idx = content.find("bot:")?;
@@ -153,7 +152,7 @@ mod tests {
     }
 
     #[test]
-    fn terdaftar_dengan_meta_js() {
+    fn terdaftar_dengan_meta_yang_diharapkan() {
         let p = find("ganti-namabot").unwrap();
         assert_eq!(p.meta.name, "ganti-namabot");
         assert_eq!(p.meta.alias, ["setnamabot", "gantibot"]);
@@ -203,7 +202,7 @@ mod tests {
     }
 
     #[test]
-    fn nama_baru_ditulis_ke_config_js() {
+    fn nama_baru_ditulis_ke_config() {
         let b = berkas_dengan("bot: {\n  name: 'Oktz',\n  version: '1.0'\n}");
         let r = run(b.clone(), &["Bot", "Baru"], "Oktz");
         assert_eq!(

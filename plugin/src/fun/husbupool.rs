@@ -29,18 +29,6 @@ pub(crate) fn help(prefix: &str) -> String {
     is_bot_admin = false
 )]
 pub fn husbupool(ctx: Ctx) -> Reply {
-    // butuh `searchPool(query)`,
-    // yang menggabungkan 36 file franchise dan membangun pool dengan rollWeight.
-    // Data tersebut hidup di sisi versi awal (`data/husbu/`), bukan di crate Rust.
-    // Tanpa data pool yang sama, hasil pencarian tidak akan cocok dengan versi awal.
-    //
-    // Juga butuh status halaman per (sender, query) (`pages: Map`)
-    // `sock.sendButton` untuk navigasi prev/next — keduanya I/O yang tidak
-    // ada di `Ctx` class A.
-    //
-    // `Keterbatasan:` pindahkan data husbu ke Rust (atau sertakan sebagai embedded
-    // data di crate ini), lalu implementasikan pencarian + paginasi
-    // `Reply::Text` / `Reply::Interactive`.
     Reply::text(help(&ctx.prefix))
 }
 

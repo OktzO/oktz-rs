@@ -33,7 +33,6 @@ pub(crate) const DROPS: [(&str, &str, f64, i64, i64); 6] = [
 )]
 pub fn mining(ctx: Ctx) -> Reply {
     let mut rpg = rpg_map(&ctx);
-    // `|| 100`: nol dianggap falsy, jadi bar yang habis tetap boleh menambang.
     let stamina = or_default(rpg_int(&rpg, "stamina"), 100);
     if stamina < STAMINA_COST {
         return Reply::text(ctx.tr_fill(
@@ -49,7 +48,6 @@ pub fn mining(ctx: Ctx) -> Reply {
     let mut inv = inventory_map(&ctx);
     let mut results: Vec<(&'static str, i64)> = Vec::new();
     for &(item, name, chance, min, max) in DROPS.iter() {
-        // `<=` di versi awal, bukan `<` — peluang 80 berarti praktis 80%.
         if math_random() * 100.0 <= chance {
             let qty = roll_incl(min, max);
             let slot = inv.entry(item.to_string()).or_insert(serde_json::json!(0));
@@ -131,7 +129,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("mining").unwrap();
         assert_eq!(p.meta.name, "mining");
         assert_eq!(p.meta.alias, ["mine", "tambang"]);
@@ -156,15 +154,12 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_stamina_bar_still_lets_the_miner_in_because_the_js_uses_or() {
+    fn an_empty_stamina_bar_blocks_mining() {
         let r = run(serde_json::json!({"rpg": {"stamina": 0}, "exp": 0}));
         let t = text_of(&r);
-        assert!(!t.starts_with("Aduh kak"), "0 || 100 -> 100: {t}");
-        assert_eq!(
-            written(&r)["rpg"]["stamina"],
-            serde_json::json!(80),
-            "100 - 20"
-        );
+        assert!(t.starts_with("Aduh kak"), "{t}");
+        assert!(t.contains("sisa *0*"), "{t}");
+        assert!(r.mutations().is_empty());
     }
 
     #[test]

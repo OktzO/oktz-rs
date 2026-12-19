@@ -2,7 +2,6 @@
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
-/// `config.limits?.premium || 100` — `config.limits` tidak ada.
 const PREMIUM_LIMIT: i64 = 100;
 
 pub(crate) const NO_MEMBER: &str = "❌ *ɢᴀɢᴀʟ*\n\n> Tidak ada member di grup ini";
@@ -83,7 +82,6 @@ pub fn addpremall(ctx: Ctx) -> Reply {
         added += 1;
     }
 
-    // `db.data.premium.length` — store premium global tidak ada di `Mutation`,
     // jadi total di sini = member grup yang sudah premium (added + already).
     let premium_total = added + already;
     Reply::text(report(
@@ -144,7 +142,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("addpremall").unwrap();
         assert_eq!(p.meta.name, "addpremall");
         assert_eq!(p.meta.alias, ["addpremiumall", "setpremall"]);
@@ -257,7 +255,7 @@ mod tests {
     }
 
     #[test]
-    fn the_final_reaction_is_the_one_from_the_js_order() {
+    fn the_final_reaction_is_the_one_from_the_order() {
         let roster = GroupRoster {
             participants: vec![member("1@s.whatsapp.net", serde_json::json!({}))],
             is_bot_admin: false,

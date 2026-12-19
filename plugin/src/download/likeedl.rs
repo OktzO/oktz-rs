@@ -3,10 +3,13 @@
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 use serde_json::Value;
 
-/// `/likee\.(video|com)/i`, tidak dikunci ke host.
+/// URL http/https dengan host `likee.video`, `likee.com`, atau subdomainnya.
 pub(crate) fn is_likee_url(url: &str) -> bool {
-    let lower = url.to_lowercase();
-    lower.contains("likee.video") || lower.contains("likee.com")
+    crate::common::host_dari(url).is_some_and(|h| {
+        ["likee.video", "likee.com"]
+            .iter()
+            .any(|d| h == *d || h.ends_with(&format!(".{d}")))
+    })
 }
 
 /// Kartu pakai, delimiter markdown-nya backtick.
@@ -26,12 +29,10 @@ pub(crate) const BAD_URL: &str = "❌ URL tidak valid. Gunakan link Likee.";
 /// Kedua field watermark kosong.
 pub(crate) const NO_VIDEO: &str = "❌ Video tidak ditemukan.";
 
-/// Scraper mengembalikan `null`/falsy.
+/// Scraper gagal mengembalikan data.
 pub(crate) const GAGAL_AMBIL: &str = "❌ Gagal mengambil video. Coba link lain.";
 
-/// Bagian hasil `likee` yang dibaca plugin.
-/// Regex yang tidak cocok mengisi `null` di scraper, yang oleh `||`
-/// diperlakukan sama dengan string kosong.
+/// Bagian hasil Likee yang dibaca plugin.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Likee {
     pub without_watermark: String,
@@ -89,9 +90,7 @@ pub fn likeedl(ctx: Ctx) -> Reply {
         return Reply::text(crate::common::i18n_tr("plugins.likeedl.k5a97a71d8e"));
     }
 
-    // melempar `Fetch failed` kalau `template`
-    // kosong, dan `catch` di plugin ikut membawa `te(...)` dengan reaksi jam
-    // yang sudah menyala sejak baris 35.
+    // Kegagalan scraper dibalas template error dengan reaksi jam.
     let Ok(value) = oktz_scraper::likee::likee(ctx.http.as_ref(), url) else {
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("🕕");
     };
@@ -99,7 +98,7 @@ pub fn likeedl(ctx: Ctx) -> Reply {
     // `!data`. Scraper `likee` hanya melempar
     // mengembalikan objek, jadi cabang ini praktis tidak terjangkau; tetap
     // ditulis supaya teksnya tidak hilang.
-    if !crate::common::js_truthy(Some(&value)) {
+    if !crate::download::nilai_terisi(Some(&value)) {
         return Reply::text(GAGAL_AMBIL).with_reaction("🕕");
     }
 
@@ -109,7 +108,7 @@ pub fn likeedl(ctx: Ctx) -> Reply {
         return Reply::text(NO_VIDEO).with_reaction("🕕");
     }
 
-    // `sendMedia` video tanpa caption, lalu centang hijau.
+    // Kirim video tanpa caption dengan reaksi sukses.
     Reply::video(MediaSource::url(video), "").with_reaction("✅")
 }
 
@@ -213,7 +212,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("likeedl").unwrap();
         assert_eq!(p.meta.name, "likeedl");
         assert_eq!(p.meta.alias, ["lkdl", "likee", "lk"]);
@@ -351,7 +350,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js() {
+    fn output_sesuai_kontrak() {
         // Pesan "gagal mengambil video".
         assert_eq!(GAGAL_AMBIL, "❌ Gagal mengambil video. Coba link lain.");
         // Video tidak ditemukan.

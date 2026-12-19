@@ -1,15 +1,4 @@
-//! `src/scraper/txt2img.js` — generator gambar unrestrictedaiimagegenerator.com.
-//!
-//! Yang disalin dari JS:
-//! - Argumen `style` punya bawaan `"anime"`; di Rust jadi `Option<&str>`
-//!   (`None` = `undefined`, `Some("")` tetap ditolak seperti JS).
-//! - `if (!prompt)` dan `if (!styles.includes(style))` melempar sebelum
-//!   request apa pun; teks pesan sama huruf per huruf.
-//! - Cookie dari `headers["set-cookie"]?.join("; ")` (utuh, termasuk
-//!   atribut) dipasang sebagai header `Cookie` di POST berikutnya.
-//! - Body POST adalah `URLSearchParams.toString()`: spasi `+`, dan
-//!   `!'()~` ikut di-encode (BEDA dari `encodeURIComponent`).
-//! - Fungsi mengembalikan string URL gambar, bukan objek JSON.
+//! Generator gambar unrestrictedaiimagegenerator.com.
 
 use std::sync::LazyLock;
 
@@ -27,7 +16,7 @@ const STYLES: [&str; 7] = [
     "vintage",
 ];
 
-/// `unrestrictedai(prompt, style = "anime")` (`txt2img.js:13-62`).
+/// Buat gambar dengan prompt dan style yang tersedia, lalu kembalikan URL-nya.
 pub fn unrestrictedai(
     http: &dyn HttpGet,
     prompt: &str,
@@ -45,9 +34,7 @@ pub fn unrestrictedai(
         });
     }
 
-    // `client` punya header bawaan origin/referer/user-agent untuk semua
-    // request; denganCredentials + jar cookie ditiru dengan meneruskan
-    // set-cookie pertama secara manual.
+    // Cookie dari halaman awal diteruskan manual ke POST berikutnya.
     let res = http.call(
         &HttpCall::get(format!("{BASE}/"))
             .header("origin", BASE)
@@ -78,8 +65,7 @@ pub fn unrestrictedai(
         .header("referer", format!("{BASE}/"))
         .header("user-agent", UA)
         .header("content-type", "application/x-www-form-urlencoded");
-    // `if (cookies) client.defaults.headers.Cookie = cookies` — join array
-    // kosong juga falsy, jadi header tidak dipasang.
+    // Jangan kirim header cookie kosong.
     if !cookie.is_empty() {
         post = post.header("cookie", &cookie);
     }
@@ -91,7 +77,7 @@ pub fn unrestrictedai(
     Ok(img)
 }
 
-/// `$('input[name="_wpnonce"]').val()` — input pertama dengan `name` itu.
+/// Input pertama dengan atribut `name="_wpnonce"`.
 static RE_INPUT: LazyLock<regex::Regex> =
     LazyLock::new(|| regex::Regex::new(r"(?i)<input\b[^>]*>").unwrap());
 
@@ -104,21 +90,20 @@ fn nonce_dari(html: &str) -> Option<String> {
     None
 }
 
-/// `$$("img#resultImage").attr("src")` — img pertama ber-id `resultImage`.
+/// Atribut `src` dari elemen `img` pertama ber-id `resultImage`.
 static RE_IMG: LazyLock<regex::Regex> =
     LazyLock::new(|| regex::Regex::new(r"(?i)<img\b[^>]*>").unwrap());
 
 fn img_hasil(html: &str) -> Option<String> {
     for tag in RE_IMG.find_iter(html).map(|m| m.as_str()) {
         if atribut(tag, "id").as_deref() == Some("resultImage") {
-            // `!img` juga benar saat `src` hilang (undefined) atau "".
             return atribut(tag, "src").filter(|s| !s.is_empty());
         }
     }
     None
 }
 
-/// Nilai atribut dari teks tag, entitas HTML didekode seperti cheerio.
+/// Nilai atribut dari teks tag; entitas HTML didekode.
 /// Mendukung `nama="x"`, `nama='x'`, dan `nama=x`; nama atribut tidak peka
 /// huruf besar-kecil, nilainya peka.
 fn atribut(tag: &str, nama: &str) -> Option<String> {
@@ -132,8 +117,7 @@ fn atribut(tag: &str, nama: &str) -> Option<String> {
     Some(crate::common::decode_entitas(nilai.as_str()))
 }
 
-/// `URLSearchParams` (`application/x-www-form-urlencoded`): alfanumerik +
-/// `*-._` dibiarkan, spasi `+`, sisanya persen (huruf besar).
+/// Encode `application/x-www-form-urlencoded`.
 fn encode_form(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
@@ -156,7 +140,6 @@ mod tests {
     use std::collections::VecDeque;
     use std::sync::{Arc, Mutex};
 
-    /// Satu balasan stub: (body, header).
     type BalasanStub = (String, Vec<(String, String)>);
 
     #[derive(Debug, Default)]
@@ -243,7 +226,6 @@ mod tests {
         assert_eq!(p.len(), 2);
         assert_eq!(p[0].url, "https://unrestrictedaiimagegenerator.com/");
         assert_eq!(p[1].url, "https://unrestrictedaiimagegenerator.com/");
-        // `URLSearchParams`: spasi jadi `+`, `!` jadi `%21`, urutan sama.
         assert_eq!(
             p[1].body,
             Some(oktz_plugin_api::HttpBody::Form(
@@ -266,7 +248,6 @@ mod tests {
             cari("content-type").unwrap(),
             "application/x-www-form-urlencoded"
         );
-        // Header GET juga memakai default client yang sama.
         let cari_get = |nama: &str| {
             p[0].headers
                 .iter()
@@ -304,7 +285,7 @@ mod tests {
     }
 
     #[test]
-    fn prompt_kosong_melempar_pesan_js() {
+    fn prompt_kosong_melempar_error() {
         let http = stub(Vec::new());
         let err = unrestrictedai(&http, "", None).unwrap_err();
         assert_eq!(err.message, "Prompt is required");
@@ -323,7 +304,7 @@ mod tests {
     }
 
     #[test]
-    fn nonce_hilang_melempar_pesan_js() {
+    fn nonce_hilang_melempar_error() {
         let http = stub(vec![("<html><body></body></html>".to_string(), Vec::new())]);
         let err = unrestrictedai(&http, "x", None).unwrap_err();
         assert_eq!(err.message, "Nonce not found");
@@ -332,7 +313,7 @@ mod tests {
     }
 
     #[test]
-    fn gambar_hilang_melempar_pesan_js() {
+    fn gambar_hilang_melempar_error() {
         let http = stub(vec![
             (
                 r#"<input name="_wpnonce" value="n">"#.to_string(),

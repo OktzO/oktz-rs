@@ -1,8 +1,5 @@
 //! Daftar ulang tahun member grup.
 //!
-//! `Keterbatasan:` `ctx.roster.participants[i].data` dipakai, bukan `db.getUser`: pipeline
-//! mengisi `data` hanya untuk baris yang ada di store, jadi `Value::Null` = "user belum
-//! pernah ada" seperti `db.getUser` mengembalikan `undefined`.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
@@ -27,8 +24,6 @@ const NONE: &str = "❌ *ᴛɪᴅᴀᴋ ᴀᴅᴀ ᴅᴀᴛᴀ*\n\n\
      > Belum ada member yang set birthday\n\n\
      > Gunakan: .setbirthday DD-MM";
 
-/// `user.birthday.split('-').map(Number)` → `(day, month)`. Field yang rusak
-/// (bukan `DD-MM`) menghasilkan `NaN` di versi awal, yang membuat baris itu tidak
 /// pernah sama dengan `currentDay/currentMonth` — di sini diabaikan, hasil
 /// _visible identik karena baris rusak tidak akan pernah ditandai "HARI INI".
 fn parse(value: Option<&str>) -> Option<(u32, u32)> {
@@ -37,7 +32,6 @@ fn parse(value: Option<&str>) -> Option<(u32, u32)> {
     Some((d.trim().parse().ok()?, m.trim().parse().ok()?))
 }
 
-/// `aNext`/`bNext` di versi awal, lalu `month`, lalu `day`. `sort` di versi awal stabil,
 /// jadi urutan roster dipertahankan untuk kunci yang sama.
 fn collect(ctx: &Ctx) -> (Vec<Birthday>, u32, u32) {
     let (_, month_now, day_now, ..) = jakarta_parts(now_ms());
@@ -152,7 +146,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("birthdaylist").unwrap();
         assert_eq!(p.meta.name, "birthdaylist");
         assert_eq!(p.meta.alias, ["bdaylist", "listultah", "ultahlist"]);
@@ -206,7 +200,6 @@ mod tests {
         assert_eq!(mentioned(&r), ["628111@s.whatsapp.net"]);
     }
 
-    // `birthdays.sort` di versi awal menaruh yang BELUM ulang tahun
     // tahun ini di depan, baru bulan lalu tanggal. Karena tiap baris punya
     // status "belum" sendiri, urutannya memang bergantung tanggal hari test
     // jalan — jadi harapan dihitung dari helper yang sama, bukan angka tebakan.
@@ -314,10 +307,10 @@ mod tests {
     }
 
     #[test]
-    fn the_short_month_names_are_the_js_ones() {
+    fn the_short_month_names_are_the_ones() {
         assert_eq!(MONTHS[0], "Jan");
         assert_eq!(MONTHS[4], "Mei");
-        assert_eq!(MONTHS[7], "Agu", "Agustus disingkat jadi Agu di JS");
+        assert_eq!(MONTHS[7], "Agu", "Agustus disingkat jadi Agu");
         assert_eq!(MONTHS[9], "Okt");
         assert_eq!(MONTHS[11], "Des");
     }

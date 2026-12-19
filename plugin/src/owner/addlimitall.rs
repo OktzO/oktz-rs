@@ -2,9 +2,6 @@
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
-use crate::common::parse_int;
-
-/// `config.energi.default`.
 const DEFAULT_ENERGI: i64 = 99_999;
 
 fn bad_input(prefix: &str) -> String {
@@ -44,8 +41,11 @@ fn next_energy(current: i64, amount: i64) -> i64 {
     is_bot_admin = false
 )]
 pub fn addlimitall(ctx: Ctx) -> Reply {
-    // `parseInt(m.args[0])` — tanpa argumen `undefined` jadi `NaN`.
-    let amount = ctx.args.first().and_then(|a| parse_int(a)).unwrap_or(0);
+    let amount = ctx
+        .args
+        .first()
+        .and_then(|a| a.trim().parse::<i64>().ok())
+        .unwrap_or(0);
     if amount <= 0 {
         return Reply::text(bad_input(&ctx.prefix));
     }
@@ -76,9 +76,6 @@ pub fn addlimitall(ctx: Ctx) -> Reply {
 
     Reply::text(format!(
         "✅ Berhasil menambahkan limit ke semua member ( Total *{success}* Member ) di grup *{}*",
-        // `Keterbatasan:` `gb?.subject` diambil dari metadata grup yang tidak ada
-        // di `Ctx` (lihat `group/intro.rs`), jadi nama grup
-        // `group_data.subject` — atau teks cadangan kalau tidak ada.
         ctx.group_field("subject")
             .and_then(|v| v.as_str())
             .unwrap_or("Grup")
@@ -137,7 +134,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_under_the_js_plugin_name_not_the_file_name() {
+    fn registers_under_the_plugin_name_not_the_file_name() {
         let p = oktz_plugin_api::find("addenergiall").unwrap();
         assert_eq!(p.meta.name, "addenergiall");
         assert_eq!(p.meta.alias, ["addenergianall", "bonusenergiall"]);
@@ -255,7 +252,7 @@ mod tests {
     }
 
     #[test]
-    fn the_final_reaction_is_the_one_from_the_js_order() {
+    fn the_final_reaction_is_the_one_from_the_order() {
         let roster = GroupRoster {
             participants: vec![member("628111@s.whatsapp.net", serde_json::json!(10))],
             is_bot_admin: false,

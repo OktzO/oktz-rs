@@ -1,9 +1,6 @@
 //! Baca `users[sender].energi` + `isPremium`.
 //!
-//! `Keterbatasan:` `db.setting('energi')` adalah toggle GLOBAL di store, dan `Ctx` hanya
 //! membawa `users[sender]` + `groups[chat]`. Handler ini karena itu selalu memakai cabang
-//! "energi aktif" (`config.energi.enabled === true`). Cabang "OFF" tetap diuji lewat
-//! [`render`], yang menerima flag-nya sebagai argumen — begitu router expose settings,
 //! cukup teruskan nilainya.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
@@ -12,7 +9,6 @@ use serde_json::Value;
 use crate::common::user_target;
 use crate::tools::kalkulatormbg::thousands_id;
 
-/// `config.energi`.
 pub(crate) const ENERGI_ENABLED: bool = true;
 pub(crate) const ENERGI_DEFAULT: i64 = 99_999;
 pub(crate) const ENERGI_PREMIUM: i64 = 99_999_999;
@@ -27,7 +23,6 @@ pub(crate) fn format_energi(num: i64) -> String {
     }
 }
 
-/// `!energiEnabled || isOwner` → `-1`; premium → saldo sendiri atau tier
 /// premium; selain itu saldo sendiri atau tier default.
 pub(crate) fn final_energi(ctx: &Ctx, energi_enabled: bool, is_owner: bool) -> i64 {
     if !energi_enabled || is_owner {
@@ -141,7 +136,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("energi").unwrap();
         assert_eq!(p.meta.name, "energi");
         assert_eq!(
@@ -194,7 +189,6 @@ mod tests {
     #[test]
     fn the_disabled_flag_is_the_only_thing_that_reaches_that_branch() {
         // `ENERGI_ENABLED` mengikat apa yang dilihat handler sungguhan; kalau
-        // nilainya dibalik ke false, cabang OFF harus muncul di output nyata.
         let out = render(
             &ctx_with(serde_json::json!({"energi": 3}), false),
             ENERGI_ENABLED,
@@ -275,8 +269,6 @@ mod tests {
         assert_eq!(user_status(true, true, true), "Owner", "owner menang");
         assert_eq!(user_status(true, true, false), "Owner (Energi OFF)");
     }
-
-    // - format ------------------------------------------------------------
 
     #[test]
     fn minus_one_renders_as_infinity_and_numbers_are_dotted() {

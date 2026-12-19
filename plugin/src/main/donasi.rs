@@ -1,11 +1,8 @@
 //! Informasi donasi dengan QRIS (nama command:
 //!
-//! `Keterbatasan:` versi awal mengirim tombol interaktif
 //! (`sendButton`/`interactiveButtons`) yang tidak ada dalam enum `Reply`; kirimannya
 //! disederhanakan jadi teks, atau gambar QRIS dengan teks sebagai caption kalau `qrisUrl`
-//! terisi. Footer dan `contextInfo` (newsletter) tidak dapat dicerminkan di API plugin —
 //! `saluran.id`/`saluran.name` (default id `120363400911374213@newsletter`) hanya dipakai
-//! untuk `contextInfo` itu, jadi tidak dibaca di sini.
 
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 
@@ -309,7 +306,7 @@ mod tests {
     }
 
     #[test]
-    fn ikon_link_mirip_js() {
+    fn ikon_link_sesuai() {
         assert_eq!(ikon_link("Saweria"), "☕");
         assert_eq!(ikon_link("TRAkteer"), "🍵");
         assert_eq!(ikon_link("PayPal"), "💰");

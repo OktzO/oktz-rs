@@ -124,7 +124,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_sama_dengan_js() {
+    fn meta_sesuai_yang_diharapkan() {
         let p = oktz_plugin_api::find("ganti-large.jpg").unwrap();
         assert_eq!(p.meta.name, "ganti-large.jpg");
         assert_eq!(p.meta.alias, ["gantilarge", "setlarge"]);

@@ -1,13 +1,7 @@
-//! Clanvs clan: power, hasil acak, hadiah.
+//! Clan vs clan: power, hasil acak, hadiah.
 //!
-//! `Keterbatasan:` versi awal memanggil `db.getUser(jid)` untuk SETIAP member kedua clan
-//! (power, lalu `updateKoin`/`updateExp`/`updateEnergi`). Baris store milik orang lain
-//! tidak bisa dibaca dari `Ctx` — yang tersedia cuma baris sender (`ctx.user_data`) dan
-//! baris peserta grup yang sudah dimuat (`ctx.roster.participants[].data`), sama seperti
-//! yang dicatat di `clanmembers.rs`. Member di luar dua sumber itu dihitung dengan default
-//! versi awal (level 1, exp 0) untuk power, dan TIDAK bisa diberi hadiah karena nilai lama
-//! `koin`/`exp`/`energi`-nya tidak diketahui. Jumlah yang terlewat disebut di balasan
-//! supaya hadiah hilang tidak senyap.
+//! Data member berasal dari sender (`ctx.user_data`) dan peserta roster grup. Member di
+//! luar dua sumber itu memakai default; jumlah yang terlewat disebut di balasan.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::{Map, Value};
@@ -27,9 +21,7 @@ pub(crate) const ENERGI_LOSE: f64 = 3.0;
 pub(crate) const CLAN_EXP_WIN: f64 = 5_000.0;
 pub(crate) const CLAN_EXP_LOSE: f64 = 1_000.0;
 
-/// `updateExp` clamp: `MAX_EXP = 9000000000`.
 pub(crate) const MAX_EXP: i64 = 9_000_000_000;
-/// `level = Math.floor(exp / 10000) + 1`.
 pub(crate) const EXP_PER_LEVEL: f64 = 10_000.0;
 pub(crate) const MIN_MEMBERS: usize = 3;
 
@@ -40,7 +32,6 @@ pub(crate) struct Rewards {
     pub energi: f64,
 }
 
-/// `getScaledRewards(clan)` — `mult = 1 + level * 0.1`, tiap angka di-floor.
 pub(crate) fn scaled_rewards(clan: &Value, win: bool) -> Rewards {
     let level = {
         let l = field_num(clan, "level");
@@ -59,24 +50,19 @@ pub(crate) fn scaled_rewards(clan: &Value, win: bool) -> Rewards {
     }
 }
 
-/// `user?.rpg?.exp || user?.exp || 0` — `rpg.exp` menang, nilai falsy jatuh
-/// ke `exp` biasa lalu ke 0.
+/// EXP dari `rpg.exp`, lalu `exp`, dengan default 0.
 pub(crate) fn exp_of(user: &Value) -> f64 {
     let rpg = user
         .get("rpg")
         .and_then(|r| r.get("exp"))
-        .filter(|v| crate::common::js_truthy(Some(v)))
         .and_then(Value::as_f64);
     let plain = user.get("exp").and_then(Value::as_f64);
     rpg.or(plain).unwrap_or(0.0)
 }
 
-/// `calculatePower(db, clan)`, di-floor di akhir.
 pub(crate) fn calculate_power(ctx: &Ctx, clan: &Value) -> f64 {
     let mut total = 0.0f64;
     for jid in members(clan) {
-        // Baris yang tak terbaca → default versi awal, bukan 0: clan minimal 3 member
-        // supaya ini tidak pernah menghasilkan power negatif.
         let (level, exp) = match user_row(ctx, &jid) {
             Some(u) => (level_of(u) as f64, exp_of(u)),
             None => (1.0, 0.0),
@@ -91,9 +77,6 @@ pub(crate) fn calculate_power(ctx: &Ctx, clan: &Value) -> f64 {
     total.floor()
 }
 
-/// `Math.random() < power1 / total` — `Math.random()` seragam di `[0,1)`, jadi
-/// undian memakai 1 juta undian seragam dan dibandingkan sebagai pecahan.
-/// `total` tidak pernah 0 (level >= 1 menambah 500), tapi tetap dijaga.
 pub(crate) fn simulate_war(power1: f64, power2: f64) -> bool {
     let total = power1 + power2;
     if total <= 0.0 {
@@ -103,7 +86,6 @@ pub(crate) fn simulate_war(power1: f64, power2: f64) -> bool {
     (crate::common::random_index(1_000_000) as f64) / TICKS < power1 / total
 }
 
-/// `Math.round((p1 / total) * 10)` lalu 10 kotak hijau + merah.
 pub(crate) fn power_bar(p1: f64, p2: f64) -> String {
     let total = p1 + p2;
     let ratio = if total <= 0.0 {
@@ -114,7 +96,6 @@ pub(crate) fn power_bar(p1: f64, p2: f64) -> String {
     "🟩".repeat(ratio) + &"🟥".repeat(10 - ratio)
 }
 
-/// `Math.floor(exp / 10000) + 1`.
 pub(crate) fn level_from_exp(exp: f64) -> i64 {
     (exp / EXP_PER_LEVEL).floor() as i64 + 1
 }
@@ -184,10 +165,8 @@ pub(crate) fn result_text(
     txt
 }
 
-/// `db.updateKoin/updateExp/updateEnergi` untuk satu member.
 ///
 /// `koin`/`exp`/`energi` bernilai `-1` adalah sentinel "tidak pernah
-/// dibatasi"; kalau sudah `-1`, fungsi versi awal mengembalikan
 /// `-1` tanpa menulis apa pun. Nilai `-1` karena alasan lain (owner/premium)
 /// tidak bisa dievaluasi di sini — `config` tidak terbuka lewat `Ctx`.
 ///
@@ -210,9 +189,6 @@ fn reward_member(ctx: &Ctx, jid: &str, r: &Rewards) -> Option<Mutation> {
     })
 }
 
-/// `clan.wins || 0` sebagai bulat. Semua penghitung clan di versi awal berupa
-/// bilangan bulat, jadi hasilnya ditulis sebagai integer JSON — `serde_json::json!(1.0)`
-/// akan jadi `1.0` dan plugin lain yang baca `as_i64` ikut salah.
 fn field_int(clan: &Value, key: &str) -> i64 {
     let v = field_num(clan, key);
     if v.is_finite() { v as i64 } else { 0 }
@@ -267,14 +243,13 @@ fn settle(clan: &mut Value, win: bool) {
 pub fn clanwar(ctx: Ctx) -> Reply {
     let my_clan_id = ctx
         .user_field("clanId")
-        .filter(|v| crate::common::js_truthy(Some(v)))
         .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
         .map(str::to_string);
     let Some(my_clan_id) = my_clan_id else {
         return Reply::text(ctx.tr("plugins.clanwar.k4ae7ab6a3e").to_string());
     };
 
-    // versi awal: `m.text?.trim()` — SELURUH teks, bukan `args[0]`.
     let target = ctx.text.trim().to_string();
     if target.is_empty() {
         return Reply::text(crate::common::i18n_tr("plugins.clanwar.k59f5cb7483"));
@@ -287,9 +262,6 @@ pub fn clanwar(ctx: Ctx) -> Reply {
     else {
         return Reply::text(ctx.tr("plugins.clanwar.k394873d2a3").to_string());
     };
-    // `enemyKey` bisa sama dengan `myKey`: `target` yang cocok lewat nama
-    // `clan.id` (bukan lewat kunci peta) lolos dari cek "war melawan diri
-    // sendiri" di versi awal. Kasus itu ditangani di bawah, bukan dicegah.
     let Some((enemy_key, enemy)) = find_clan_entry(&all, &target) else {
         return Reply::text(ctx.tr("plugins.clanwar.kf5874ed815").to_string());
     };
@@ -314,9 +286,6 @@ pub fn clanwar(ctx: Ctx) -> Reply {
 
     let mut my_new = my_clan.clone();
     settle(&mut my_new, is_win);
-    // Kalau lawan ternyata clan sendiri (cocok lewat nama), versi awal memakai satu
-    // objek yang sama untuk `myClan` dan `enemyClan`, jadi kedua `settle`
-    // menumpuk di satu baris. Menyalin `my_new` mempertahankan itu.
     let mut enemy_new = if enemy_key == my_key {
         my_new.clone()
     } else {
@@ -429,7 +398,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = find("clanwar").unwrap();
         assert_eq!(p.meta.name, "clanwar");
         assert_eq!(p.meta.alias, ["war", "guildwar"]);
@@ -584,15 +553,12 @@ mod tests {
 
     #[test]
     fn rewards_scale_by_one_tenth_of_the_clan_level_and_floor() {
-        // level 1 -> mult 1.1 -> 30000*1.1 = 33000
         assert_eq!(
             scaled_rewards(&serde_json::json!({ "level": 1 }), true).koin,
             33_000.0
         );
-        // level 10 -> mult 2.0 -> 60000; exp 30000; energi 30
         let r = scaled_rewards(&serde_json::json!({ "level": 10 }), true);
         assert_eq!((r.koin, r.exp, r.energi), (60_000.0, 30_000.0, 30.0));
-        // level 0 -> default 1
         assert_eq!(
             scaled_rewards(&serde_json::json!({ "level": 0 }), false).koin,
             6_600.0
@@ -639,7 +605,6 @@ mod tests {
             "satu menang satu kalah"
         );
         assert_eq!(field_num(a, "losses") == 1.0, !a_won);
-        // exp = 5000 -> level 1; exp = 1000 -> level 1
         assert_eq!(
             field_num(a, "exp"),
             if a_won { CLAN_EXP_WIN } else { CLAN_EXP_LOSE }
@@ -729,7 +694,7 @@ mod tests {
                 &scaled_rewards(&clan_v, true)
             ),
             None,
-            "koin = -1 berarti tak pernah dibatasi; JS tidak menulis apa pun"
+            "koin = -1 berarti tak pernah dibatasi; tidak ada nilai koin yang ditulis"
         );
         assert!(reward_member(&ctx, "2@s", &scaled_rewards(&clan_v, true)).is_some());
         assert_eq!(
@@ -754,13 +719,15 @@ mod tests {
         .expect("ada mutasi");
         match m {
             Mutation::SetUser { data, .. } => {
-                assert_eq!(data["energi"], serde_json::json!(16), "Math.max(0, 0 + 16)");
+                assert_eq!(
+                    data["energi"],
+                    serde_json::json!(16),
+                    "energi 0 + 16, dijepit ke 0"
+                );
                 assert_eq!(data["koin"], serde_json::json!(5 + 33_000));
             }
             _ => unreachable!(),
         }
-        // `Math.max(0, energi + amount)` — hanya `energi == -1` yang lolos
-        // sebagai sentinel; nilai negatif lain tetap dijepit ke 0.
         ctx.user_data = serde_json::json!({ "clanId": "A", "koin": 0, "exp": 0, "energi": -100 });
         match reward_member(
             &ctx,
@@ -775,11 +742,7 @@ mod tests {
                     serde_json::json!(0),
                     "max(0, -100 + 16) = 0"
                 );
-                assert_eq!(
-                    data["koin"],
-                    serde_json::json!(33_000),
-                    "Math.max(0, ..) di updateKoin"
-                );
+                assert_eq!(data["koin"], serde_json::json!(33_000), "dijepit ke 0");
             }
             _ => unreachable!(),
         }
@@ -828,9 +791,6 @@ mod tests {
 
     #[test]
     fn a_target_that_resolves_back_to_my_own_clan_still_settles_once_per_side() {
-        // `.clanwar Alpha` — "Alpha" bukan `clanId`, jadi cek "diri sendiri"
-        // di versi awal tidak menangkapnya dan `myClan`/`enemyClan` menunjuk objek
-        // yang sama: wins dan losses naik dua-duanya, exp dapat 5000+1000.
         let map = serde_json::json!({
             "A": clan("A", "Alpha", &["628111@s.whatsapp.net", "2@s", "3@s"], 1.0, 0.0, 0.0),
         });
@@ -884,8 +844,6 @@ mod tests {
         );
     }
 
-    /// Balok kedua: `winnerClan` danReward/Consolasi benar-benar bergantung
-    /// pada cabang, bukan pada isi `mine`.
     #[test]
     fn the_printed_amounts_follow_the_set_handed_in() {
         let win_r = scaled_rewards(&serde_json::json!({ "level": 1 }), true);

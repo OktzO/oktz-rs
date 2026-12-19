@@ -2,9 +2,6 @@
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
-/// `group.anticulik ?? db.setting("anticulik") ?? "off"`, lalu `=== "on"`.
-/// `??` melompati `null`/`undefined` saja, jadi nilai falsy lain (`false`, `""`)
-/// TIDAK membuat status jatuh ke setting — persisoperator `??` di versi awal.
 fn mode_on(ctx: &Ctx) -> bool {
     let value = ctx
         .group_field("anticulik")
@@ -132,7 +129,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = find("anticulik").unwrap();
         assert_eq!(p.meta.name, "anticulik");
         assert_eq!(p.meta.alias, ["antikidnap", "antiileng", "anticulikgc"]);
@@ -145,10 +142,10 @@ mod tests {
         assert_eq!(p.meta.example, ".anticulik on");
         assert_eq!(p.meta.cooldown, 5);
         assert_eq!(p.meta.energi, 0);
-        assert!(p.meta.is_owner, "isOwner:true di JS");
+        assert!(p.meta.is_owner, "is_owner true");
         assert!(!p.meta.is_premium);
         assert!(p.meta.is_group && !p.meta.is_private);
-        assert!(!p.meta.is_admin && !p.meta.is_bot_admin, "tidak ada di JS");
+        assert!(!p.meta.is_admin && !p.meta.is_bot_admin, "tidak diatur");
     }
 
     #[test]
@@ -178,7 +175,6 @@ mod tests {
         );
         assert!(text_of(&r).contains("> Mode: *Aktif ✅*"));
 
-        // Group belum punya key, setting global yang menentukan.
         let r = run("", serde_json::json!({}), serde_json::json!("on"));
         assert!(text_of(&r).contains("> Mode: *Aktif ✅*"));
 
@@ -192,9 +188,7 @@ mod tests {
     }
 
     #[test]
-    fn a_falsy_group_value_does_not_fall_through_to_the_setting() {
-        // `??` hanya melompati null/undefined; `false` tetap dipakai, jadi
-        // status nonaktif walau setting global `on`.
+    fn a_non_null_group_value_does_not_fall_through_to_the_setting() {
         let r = run(
             "",
             serde_json::json!({ "anticulik": false }),

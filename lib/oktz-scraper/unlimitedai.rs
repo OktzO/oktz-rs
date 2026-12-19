@@ -1,30 +1,7 @@
-//! `src/scraper/unlimitedai.js` — app.unlimitedai.chat, `fetch` + stream NDJSON.
+//! Chat lewat app.unlimitedai.chat dengan streaming NDJSON.
 //!
-//! Yang ikut disalin dari JS:
-//! - Paket ini memakai `fetch`, bukan axios: `fetch` TIDAK melempar untuk status
-//!   4xx/5xx, jadi `.terima_semua_status()` dipakai dan `response.ok` dicek
-//!   sendiri. Kalau tidak ok, hasilnya `{ status: false, code, error }` dengan
-//!   `error` = teks body mentah.
-//! - Stream dibaca per baris dengan sisa buffer: `lines.pop()` membuang
-//!   potongan terakhir yang belum diakhiri `\n`, dan `buffer` tidak pernah
-//!   diproses lagi setelah loop selesai. Jadi baris `data:` terakhir yang tidak
-//!   diakhiri newline ikut terbuang (sama seperti `qwen3.js`, berbeda dari
-//!   `feeb.js` yang memprosesnya).
-//! - `json.type === "delta" && typeof json.delta === "string"` — perbandingan
-//!   ketat, jadi `delta` angka atau `type` selain `"delta"` diabaikan diam-diam.
-//! - `CHARACTERS[character] || CHARACTERS["ai-assistant"]` — kunci tak dikenal
-//!   jatuh ke `ai-assistant`.
-//!
-//! Beda yang diketahui:
-//! - `new Date().toISOString()` dihitung dari jam mesin (`civil` dihitung
-//!   tangan, tanpa crate tanggal).
-//! - `parseSetCookie` (`unlimitedai.js:8-24`) tidak pernah dipanggil di JS.
-//!   Tetap ditulis supaya port utuh, jadi ditandai `#[allow(dead_code)]`.
-//! - `CHARACTERS` dibaca sebagai objek biasa. Di JS, kunci warisan prototipe
-//!   (`character = "constructor"`) akan menghasilkan objek falsy yang bukan
-//!   karakter; kasus itu tidak ditiru.
-//! - `CHARACTERS` sendiri diekspor sebagai fungsi `characters()` karena nilai
-//!   konstanta tidak bisa jadi `pub fn`; isinya identik dengan objek JS.
+//! Respons non-2xx dikembalikan sebagai `{ status: false, code, error }`.
+//! Baris NDJSON terakhir tanpa newline diabaikan, dan baris rusak dilewati.
 
 use oktz_plugin_api::{HttpCall, HttpError, HttpGet};
 use serde_json::{Map, Value, json};
@@ -33,11 +10,10 @@ const API: &str = "https://app.unlimitedai.chat/api/chat";
 
 const UA: &str = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Mobile Safari/537.36";
 
-/// `selectedChatModel` (`unlimitedai.js:89`) dan juga `model` di hasil.
+/// Model chat yang dipakai.
 const MODEL: &str = "chat-model-reasoning";
 
-/// `CHARACTERS` (`unlimitedai.js:37-58`) — urutan kunci sama seperti di JS.
-/// Teks prompt memakai raw string karena isinya mengandung `"` (`"DAJOOR!"`).
+/// Daftar karakter bawaan dalam urutan tetap.
 const KARAKTER: [(&str, &str, &str); 5] = [
     (
         "ai-assistant",
@@ -66,11 +42,11 @@ const KARAKTER: [(&str, &str, &str); 5] = [
     ),
 ];
 
-/// `crypto.randomUUID()` (`unlimitedai.js:61-62,71,78`).
+/// UUID v4 acak.
 fn uuid_v4() -> String {
     let mut b: [u8; 16] = rand::random();
-    b[6] = (b[6] & 0x0f) | 0x40; // versi 4
-    b[8] = (b[8] & 0x3f) | 0x80; // varian RFC 4122
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
     let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();
     format!(
         "{}-{}-{}-{}-{}",
@@ -82,7 +58,7 @@ fn uuid_v4() -> String {
     )
 }
 
-/// `Date.now()` dalam milidetik.
+/// Milidetik sejak epoch.
 fn milidetik_sekarang() -> u128 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -90,7 +66,7 @@ fn milidetik_sekarang() -> u128 {
         .unwrap_or(0)
 }
 
-/// `new Date().toISOString()` — `YYYY-MM-DDTHH:MM:SS.mmmZ`.
+/// Format waktu ISO `YYYY-MM-DDTHH:MM:SS.mmmZ`.
 fn iso_dari_ms(ms: u128) -> String {
     let detik = (ms / 1000) as i64;
     let milidetik = (ms % 1000) as u32;
@@ -106,9 +82,9 @@ fn iso_dari_ms(ms: u128) -> String {
 }
 
 /// Tanggal kalender dari jumlah hari sejak 1970-01-01 (algoritma Howard
-/// Hinnant). Tidak ada crate tanggal di `Cargo.toml`.
+/// Hinnant).
 fn civil_dari_hari(hari: i64) -> (i64, u32, u32) {
-    let z = hari + 719_468; // geser ke epoch 0000-03-01
+    let z = hari + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z.rem_euclid(146_097);
     let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
@@ -124,10 +100,7 @@ fn civil_dari_hari(hari: i64) -> (i64, u32, u32) {
     )
 }
 
-/// `buildCookie(deviceId, chatId, cookies = {})` (`unlimitedai.js:26-35`).
-///
-/// Selalu dipanggil tanpa `cookies` (`unlimitedai.js:107`), jadi cookie hanya
-/// tiga bagian: `NEXT_LOCALE`, `u_device_id`, `home_chat_id`.
+/// Susun cookie `NEXT_LOCALE`, `u_device_id`, dan `home_chat_id`.
 fn build_cookie(device_id: &str, chat_id: &str) -> String {
     [
         ("NEXT_LOCALE", "id"),
@@ -140,27 +113,7 @@ fn build_cookie(device_id: &str, chat_id: &str) -> String {
     .join("; ")
 }
 
-/// `parseSetCookie(headers)` (`unlimitedai.js:8-24`) — tidak pernah dipanggil
-/// di JS; ditulis supaya port utuh. Ambil tiap `set-cookie`, pakai bagian
-/// sebelum `;` pertama, lalu pisahkan di `=` pertama.
-#[allow(dead_code)]
-fn parse_set_cookie(headers: &[(String, String)]) -> Value {
-    let mut hasil = Map::new();
-    for (nama, nilai) in headers {
-        if !nama.eq_ignore_ascii_case("set-cookie") {
-            continue;
-        }
-        let pertama = nilai.split(';').next().unwrap_or("");
-        let Some((k, v)) = pertama.split_once('=') else {
-            continue;
-        };
-        hasil.insert(k.trim().to_string(), Value::String(v.trim().to_string()));
-    }
-    Value::Object(hasil)
-}
-
-/// `CHARACTERS` (`unlimitedai.js:37-58`) — diekspor JS sebagai nilai, jadi di
-/// sini jadi fungsi yang mengembalikan objek dengan isi dan urutan sama.
+/// Objek karakter dengan isi dan urutan tetap.
 pub fn characters() -> Value {
     let mut out = Map::new();
     for (kunci, nama, prompt) in KARAKTER {
@@ -169,7 +122,7 @@ pub fn characters() -> Value {
     Value::Object(out)
 }
 
-/// `CHARACTERS[character] || CHARACTERS["ai-assistant"]` — `(nama, prompt)`.
+/// Cari karakter berdasarkan kunci, jatuh ke `ai-assistant`.
 fn karakter(nama: Option<&str>) -> (&'static str, &'static str) {
     for (kunci, nama_karakter, prompt) in KARAKTER {
         if Some(kunci) == nama {
@@ -179,7 +132,7 @@ fn karakter(nama: Option<&str>) -> (&'static str, &'static str) {
     (KARAKTER[0].1, KARAKTER[0].2)
 }
 
-/// `UnlimitedAI(prompt, character = "ai-assistant")` (`unlimitedai.js:60-161`).
+/// Kirim prompt ke UnlimitedAI dengan karakter yang dipilih.
 pub fn unlimited_ai(
     http: &dyn HttpGet,
     prompt: &str,
@@ -189,7 +142,6 @@ pub fn unlimited_ai(
     let device_id = uuid_v4();
     let (nama, prompt_karakter) = karakter(character);
 
-    // Template literal `${char.prompt}\n\nPertanyaan user: ${prompt}`.
     let system_prompt = format!("{prompt_karakter}\n\nPertanyaan user: {prompt}");
     let created_at = iso_dari_ms(milidetik_sekarang());
 
@@ -238,7 +190,6 @@ pub fn unlimited_ai(
             .header("cookie", build_cookie(&device_id, &chat_id))
             .header("priority", "u=1, i")
             .json(&body)
-            // `fetch` tidak melempar untuk 4xx/5xx — status dibaca sendiri.
             .terima_semua_status(),
     )?;
 
@@ -250,8 +201,7 @@ pub fn unlimited_ai(
         }));
     }
 
-    // `buffer += …; const lines = buffer.split("\n"); buffer = lines.pop() || ""`
-    // — potongan terakhir tidak pernah diproses karena loop berhenti duluan.
+    // Abaikan baris terakhir yang belum diakhiri newline.
     let teks = res.text();
     let baris: Vec<&str> = teks.split('\n').collect();
     let mut answer = String::new();
@@ -260,7 +210,7 @@ pub fn unlimited_ai(
         if baris.is_empty() {
             continue;
         }
-        // `try { JSON.parse(line) } catch {}` — baris rusak dilewati.
+        // Baris rusak dilewati.
         let Ok(v) = serde_json::from_str::<Value>(baris) else {
             continue;
         };
@@ -285,8 +235,7 @@ mod tests {
     use super::*;
     use std::sync::Mutex;
 
-    /// Stub `HttpGet` tanpa jaringan: mencatat permintaan, membalas status +
-    /// body yang ditentukan test.
+    /// Stub HTTP yang mencatat permintaan dan membalas status/body tetap.
     #[derive(Debug)]
     struct StubHttp {
         permintaan: Mutex<Vec<oktz_plugin_api::HttpCall>>,
@@ -371,22 +320,21 @@ mod tests {
     }
 
     #[test]
-    fn iso_dari_ms_sama_dengan_toisostring_node() {
-        // `new Date(ms).toISOString()`.
+    fn iso_dari_ms_memformat_utc() {
         assert_eq!(iso_dari_ms(0), "1970-01-01T00:00:00.000Z");
         assert_eq!(iso_dari_ms(1_000), "1970-01-01T00:00:01.000Z");
         assert_eq!(iso_dari_ms(1_765_962_059_039), "2025-12-17T09:00:59.039Z");
-        // Tahun kabisat dan pergantian hari.
+
         assert_eq!(iso_dari_ms(1_709_164_800_123), "2024-02-29T00:00:00.123Z");
         assert_eq!(iso_dari_ms(951_782_400_000), "2000-02-29T00:00:00.000Z");
         assert_eq!(iso_dari_ms(4_102_444_800_000), "2100-01-01T00:00:00.000Z");
     }
 
     #[test]
-    fn characters_sama_dengan_objek_js_dan_urutannya() {
+    fn characters_memiliki_isi_dan_urutan_tetap() {
         let c = characters();
         let kunci: Vec<&str> = c.as_object().unwrap().keys().map(String::as_str).collect();
-        // `Object.keys(CHARACTERS)` — urutan juga bagian dari kontrak.
+        // Urutan kunci juga bagian dari kontrak.
         assert_eq!(
             kunci,
             [
@@ -431,14 +379,14 @@ mod tests {
         assert_eq!(hasil["code"], 200);
         assert_eq!(hasil["character"], "AI Assistant");
         assert_eq!(hasil["model"], "chat-model-reasoning");
-        // Potongan terakhir tidak diakhiri `\n` → dibuang `lines.pop()`.
+        // Potongan terakhir tanpa newline diabaikan.
         assert_eq!(hasil["answer"], "Halo dunia");
 
         let p = http.permintaan.lock().unwrap();
         assert_eq!(p.len(), 1);
         assert_eq!(p[0].method, oktz_plugin_api::HttpMethod::Post);
         assert_eq!(p[0].url, "https://app.unlimitedai.chat/api/chat");
-        assert!(p[0].terima_semua_status, "fetch tidak melempar untuk 4xx");
+        assert!(p[0].terima_semua_status, "status 4xx/5xx dibaca sendiri");
         assert_eq!(
             cari_header(&p[0], "origin").as_deref(),
             Some("https://app.unlimitedai.chat")
@@ -478,7 +426,7 @@ mod tests {
         assert_eq!(pesan[0]["role"], "user");
         assert_eq!(pesan[1]["role"], "assistant");
         assert_eq!(pesan[1]["content"], "");
-        // Prompt karakter + pertanyaan user, persis seperti template literal.
+        // Prompt berisi prompt karakter dan pertanyaan user.
         assert!(
             pesan[0]["content"]
                 .as_str()
@@ -490,7 +438,7 @@ mod tests {
         assert_eq!(pesan[0]["parts"][0]["text"], pesan[0]["content"]);
         assert_eq!(pesan[0]["id"].as_str().unwrap().len(), 36);
         assert_eq!(pesan[0]["createdAt"], pesan[1]["createdAt"]);
-        // `createdAt` = `toISOString()`.
+        // `createdAt` berformat ISO UTC.
         let created = pesan[0]["createdAt"].as_str().unwrap();
         assert!(
             created.ends_with('Z') && created.contains('T') && created.len() == 24,
@@ -538,26 +486,5 @@ mod tests {
         assert_eq!(hasil["code"], 500);
         assert_eq!(hasil["error"], "server tumbang");
         assert!(hasil.get("answer").is_none(), "tidak ada kunci answer");
-    }
-
-    #[test]
-    fn parse_set_cookie_mengambil_nilai_sebelum_titik_koma() {
-        let headers = vec![
-            (
-                "set-cookie".to_string(),
-                "a=1; Path=/; HttpOnly".to_string(),
-            ),
-            ("Set-Cookie".to_string(), " b = 2 ; Secure".to_string()),
-            ("set-cookie".to_string(), "tanpa-tanda-sama".to_string()),
-            ("content-type".to_string(), "application/json".to_string()),
-        ];
-        let hasil = parse_set_cookie(&headers);
-        assert_eq!(hasil["a"], "1");
-        assert_eq!(hasil["b"], "2");
-        assert!(
-            hasil.get("tanpa-tanda-sama").is_none(),
-            "tanpa `=` dilewati"
-        );
-        assert_eq!(parse_set_cookie(&[]), json!({}));
     }
 }

@@ -41,7 +41,6 @@ pub(crate) fn find_pet(
     PETS.iter().find(|p| p.0 == key)
 }
 
-/// `petToBuy.name.split(" ")[1] || "My Pet"` — namaFamili tanpa emote.
 pub(crate) fn pet_name(name: &str) -> String {
     name.split(' ')
         .nth(1)
@@ -133,8 +132,6 @@ pub fn petshop(ctx: Ctx) -> Reply {
             "stats": Value::Null,
         }),
     );
-    // `if (!user.inventory) user.inventory = {}` ada di versi awal tapi tak pernah
-    // dibaca atau ditulis setelahnya, jadi tidak ikut dibawa ke mutasi.
     Reply::text(ctx.tr_fill(
         "plugins.petshop.k1c3326864b",
         &[
@@ -189,7 +186,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("petshop").unwrap();
         assert_eq!(p.meta.name, "petshop");
         assert_eq!(p.meta.alias, ["tokopet", "buypet", "belipet"]);
@@ -248,7 +245,6 @@ mod tests {
 
     #[test]
     fn a_null_pet_still_counts_as_the_default_empty_bag() {
-        // `if (user.rpg.pet)` — `null` falsy, jadi adopsi boleh jalan.
         let r = run(
             &["buy", "cat"],
             serde_json::json!({"koin": 9999, "rpg": {"pet": null}}),
@@ -286,7 +282,7 @@ mod tests {
     #[test]
     fn the_display_name_drops_the_leading_emoji() {
         assert_eq!(pet_name("🐱 Kucing"), "Kucing");
-        assert_eq!(pet_name("Kucing"), "My Pet", "`|| \"My Pet\"` di JS");
+        assert_eq!(pet_name("Kucing"), "My Pet", "fallback nama default");
         assert_eq!(pet_name("🐱 "), "My Pet", "spesies kosong");
     }
 }

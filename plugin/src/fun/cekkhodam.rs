@@ -154,12 +154,7 @@ fn tts_url(teks: &str) -> String {
     )
 }
 
-/// Target nama — urutan cabang versi awal persis:
-/// `quoted` → `mentionedJid[0]` → `m.text` → `m.pushName` → nomor sender.
 ///
-/// `m.pushName` ada di `Ctx` (`ctx.push_name`), jadi dipakai apa adanya.
-/// `m.quoted.pushName` tidak ada di `Ctx` — untuk quote dipakai nomor
-/// pengirim, sama seperti cabang fallback versi awal.
 fn target_name(ctx: &Ctx) -> String {
     if let Some(q) = ctx.quoted() {
         q.sender.split('@').next().unwrap_or(&q.sender).to_string()
@@ -210,8 +205,6 @@ pub fn cekkhodam(ctx: Ctx) -> Reply {
         return Reply::text(ctx.tr("plugins.cekkhodam.k0997deda9e").to_string());
     }
 
-    // versi awal tidak memanggil `m.react` sama sekali, jadi
-    // balasan audio ini TIDAK diberi reaksi.
     Reply::audio(MediaSource::bytes(buf))
 }
 
@@ -316,7 +309,6 @@ mod tests {
     #[test]
     fn khodam_terpilih_dari_daftar() {
         let _ = run(Stub::bytes(b"audio".to_vec()), "");
-        // Hanya memastikan tidak panic dan mengembalikan audio.
     }
 
     #[test]
@@ -340,11 +332,9 @@ mod tests {
     fn mention_digunakan_sebagai_target() {
         let r = run_dengan_mention(Stub::bytes(b"x".to_vec()), "628999@s.whatsapp.net");
         assert!(r.has_media());
-        // versi awal tidak bereaksi di plugin ini.
         assert!(reaction_of(&r).is_none());
     }
 
-    /// `m.pushName` dipakai kalau tidak ada quote/mention/teks.
     #[test]
     fn push_name_dipakai_sebagai_target_bawaan() {
         let ctx = Ctx {

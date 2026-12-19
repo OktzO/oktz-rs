@@ -1,14 +1,9 @@
 //! Kirim foto profil target (mention/reply).
 //!
-//! `Keterbatasan:` pengambilan avatar `sock.profilePictureUrl(target, 'image')` dan
-//! pengirimannya `sock.sendMedia(...)` (`:39`) tidak ada di API plugin, jadi tidak ada
 //! gambar yang dikirim — termasuk fallback `https://files.catbox.moe/ejy4ky.jpg` yang di
-//! versi awal hanya dipakai kalau avatar target gagal diambil.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
-/// . `num.startsWith('0')` → `62` + sisa digit, persis
-/// konversi awalan `0` ala Indonesia.
 pub(crate) fn resolve_target(ctx: &Ctx) -> String {
     if let Some(q) = ctx.quoted() {
         return q.sender.clone();
@@ -44,7 +39,6 @@ pub(crate) fn resolve_target(ctx: &Ctx) -> String {
     is_bot_admin = false
 )]
 pub fn getpp(ctx: Ctx) -> Reply {
-    // `let target = …` + `const targetNum = …` tetap dihitung supaya pilihan
     // target tidak ikut hilang, tapi tidak ada yang bisa dikirim.
     let _target_num = resolve_target(&ctx)
         .split('@')
@@ -72,7 +66,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let e = find("getpp").unwrap();
         assert_eq!(e.meta.name, "getpp");
         assert_eq!(e.meta.alias, ["pp", "profilepic", "avatar"]);
@@ -86,7 +80,6 @@ mod tests {
         assert_eq!(e.meta.cooldown, 5);
         assert_eq!(e.meta.energi, 0);
         assert!(e.meta.is_enabled);
-        // `isGroup: false` dan `isPrivate: false` di versi awal — plugin ini tidak
         // boleh jalan di mana pun sampai ada jalur avatar.
         assert!(!e.meta.is_group && !e.meta.is_private);
         assert!(!e.meta.is_admin && !e.meta.is_bot_admin);

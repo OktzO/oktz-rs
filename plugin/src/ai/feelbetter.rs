@@ -1,8 +1,4 @@
 //! Chat dengan FeelBetterBot.
-//!
-//! `Keterbatasan:` header `cookie: feelbet-memory=…` tidak bisa dikirim (`HttpGet` tidak
-//! punya setter header per-request), jadi `makeMemoryId()` sengaja tidak ditulis — id-nya
-//! cuma dipakai untuk header itu. `saluranCtx()` juga tidak ada padanannya di `Reply`.
 
 use oktz_plugin_api::{Ctx, HttpGet, Reply, plugin};
 use serde_json::Value;
@@ -16,9 +12,7 @@ const SYSTEM: &str = "Kamu adalah asisten AI yang dibuat oleh Ditzzx. Ikuti baha
 
 const GREETING: &str = "Hi, I'm FeelBetterBot — I'm here to listen and help you carry whatever feels heavy, without judgment. I draw on gentle, proven ways of work through hard things, but mostly I just want to understand what you're going through. So, how are you doing right now?";
 
-/// `parseChunk`.
-///
-/// `JSON.parse` gagal → `catch` mengembalikan `data` mentah, bukan string kosong.
+/// Ambil potongan teks dari satu baris respons; JSON rusak dikembalikan mentah.
 fn parse_chunk(line: &str) -> String {
     let mut data = line.trim();
     if data.is_empty() || data == "[DONE]" {
@@ -62,15 +56,7 @@ fn feel_better(http: &dyn HttpGet, prompt: &str) -> Result<String, AiFailure> {
         .post_json(ENDPOINT, &body)
         .map_err(|_| AiFailure::Transport)?;
     let raw = res.text();
-    // `lines.pop()` menyisakan potongan terakhir di buffer,
-    // dan memproses sisa itu kalau tidak kosong.
-    let mut parts: Vec<&str> = raw.split('\n').collect();
-    let buffer = parts.pop().unwrap_or("");
-    let mut answer: String = parts.iter().map(|l| parse_chunk(l)).collect();
-    if !buffer.trim().is_empty() {
-        answer.push_str(&parse_chunk(buffer));
-    }
-    Ok(answer)
+    Ok(raw.lines().map(parse_chunk).collect())
 }
 
 ///
@@ -203,7 +189,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("feelbetter").unwrap();
         assert_eq!(p.meta.name, "feelbetter");
         assert_eq!(p.meta.alias, ["feelbetterbot", "healing"]);

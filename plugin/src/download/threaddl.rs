@@ -1,24 +1,16 @@
 //! Unduh foto dan video dari Threads.
 //!
-//! `Keterbatasan:` `he.decode` dari paket npm `he` punya tabel ~2000 entitas. Yang dipindah
-//! di sini subset yang lazim muncul pada teks Threads plus semua entitas numerik (`&#123;`
-//! / `&#x7B;`); entitas di luar subset itu dibiarkan apa adanya — sama seperti `he.decode`
-//! pada entity yang tidak dikenal.
-//!
-//! `Keterbatasan:` axios di sini memakai `validateStatus: () => true`, jadi status 4xx/5xx
-//! tidak melempar. `HttpGet` justru mengembalikan `Err` di atas 399, sehingga 4xx/5xx
-//! sekarang masuk ke cabang `catch` (`☢`), bukan ke cabang "gagal mengambil data" (`❌`).
-//! Perbaiki di `HttpGet` kalau bedanya penting.
-//!
-//! `Keterbatasan:` `Reply` tidak punya variant album maupun video. Postinggan banyak media
-//! hanya mengirim teks caption-nya; satu video juga hanya teks caption; satu foto masih
-//! terkirim sebagai gambar.
+//! Dekoder entitas HTML mencakup entitas yang lazim pada teks Threads dan semua
+//! entitas numerik; entitas tak dikenal dibiarkan apa adanya. Permintaan HTTP
+//! berstatus 4xx/5xx berakhir di template error (`☢`). Karena `Reply` hanya membawa
+//! satu media per pesan, postingan multi-media dikirim sebagai teks caption dan
+//! foto tunggal dikirim sebagai gambar.
 
 use oktz_plugin_api::{Ctx, HttpCall, MediaSource, Reply, plugin};
 use serde_json::Value;
 
 use super::facebookdl::axios_query;
-use crate::common::js_truthy_value;
+use crate::download::nilai_terisi_ref;
 
 /// Worker pihak ketiga.
 pub(crate) const BASE_URL: &str =
@@ -35,7 +27,7 @@ pub(crate) fn failed(reason: &str) -> String {
     )
 }
 
-/// Cabang `catch`.
+/// Pesan kegagalan sistem.
 pub(crate) const SYSTEM_FAILED: &str = "😔 *Sepertinya ada gangguan di sistemku.* \n\nTerjadi kesalahan fatal saat mencoba memproses link Threads tersebut. Silakan coba lagi nanti ya!";
 
 /// Entitas bernama yang dipakai teks Threads, ditulis tanpa `&` dan `;`.
@@ -71,7 +63,7 @@ const ENTITIES: [(&str, char); 28] = [
     ("auml", 'ä'),
 ];
 
-/// `he.decode` — subset, lihat catatan modul.
+/// Dekode entitas HTML yang didukung.
 pub(crate) fn he_decode(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     let mut rest = raw;
@@ -85,10 +77,8 @@ pub(crate) fn he_decode(raw: &str) -> String {
     out
 }
 
-/// Satu entitas di depan `raw`: tulis hasil ke `out`, lalu
-/// kembalikan berapa byte yang termakan. `regexDecode` membaca
-/// entitas bernama lama TANPA titik dua juga — `he.decode('&amp b')` =
-/// `'& b'` — jadi nama entitas dicari lebih dulu, baru angka.
+/// Dekode satu entitas di depan `raw`, tulis ke `out`, dan kembalikan jumlah
+/// byte yang termakan. Nama entitas dicocokkan lebih dulu, lalu numerik.
 fn decode_entity(raw: &str, out: &mut String) -> usize {
     let tail = &raw[1..];
 
@@ -134,9 +124,9 @@ fn decode_entity(raw: &str, out: &mut String) -> usize {
     1 + name_len
 }
 
-/// `cleanText`.
+/// Rapikan teks Threads: dekode entitas, buang CR, dan rapikan newline.
 pub(crate) fn clean_text(raw: Option<&Value>) -> String {
-    // `String(text || "")`: null/undefined/number 0/string kosong semua jadi "".
+    // Nilai selain string atau string kosong dianggap kosong.
     let text = match raw {
         Some(Value::String(s)) if !s.is_empty() => s.as_str(),
         _ => "",
@@ -204,7 +194,7 @@ fn unique_by_url(list: Option<&Value>) -> Vec<&Value> {
     for item in items {
         let Some(url) = item
             .get("url")
-            .filter(|u| js_truthy_value(u))
+            .filter(|u| nilai_terisi_ref(u))
             .and_then(Value::as_str)
         else {
             continue;
@@ -246,7 +236,7 @@ pub(crate) fn normalize_result(data: &Value) -> Vec<Item> {
 pub(crate) fn caption(info: &Value, count: usize) -> String {
     let author = info
         .get("author")
-        .filter(|a| js_truthy_value(a))
+        .filter(|a| nilai_terisi_ref(a))
         .and_then(Value::as_str)
         .unwrap_or("Unknown");
     let text = {
@@ -296,7 +286,7 @@ pub fn threaddl(ctx: Ctx) -> Reply {
 
     let target = format!("{BASE_URL}?url={}&action=info", axios_query(url));
     // Worker hanya menerima profil browser dan origin
-    // threadsvid, jadi header axios wajib diteruskan lewat `HttpCall`.
+    // threadsvid, jadi header yang sama diteruskan lewat `HttpCall`.
     let request = HttpCall::get(&target)
         .header("sec-ch-ua-platform", "\"Android\"")
         .header(
@@ -327,7 +317,7 @@ pub fn threaddl(ctx: Ctx) -> Reply {
     // `const info = data.data || {}`
     let info = data
         .get("data")
-        .filter(|v| js_truthy_value(v))
+        .filter(|v| nilai_terisi_ref(v))
         .cloned()
         .unwrap_or_default();
     let result = normalize_result(&info);
@@ -336,11 +326,11 @@ pub fn threaddl(ctx: Ctx) -> Reply {
     if !success_ok || result.is_empty() {
         let reason = data
             .get("message")
-            .filter(|m| js_truthy_value(m))
+            .filter(|m| nilai_terisi_ref(m))
             .and_then(Value::as_str)
             .or_else(|| {
                 data.get("error")
-                    .filter(|e| js_truthy_value(e))
+                    .filter(|e| nilai_terisi_ref(e))
                     .and_then(Value::as_str)
             })
             .unwrap_or("Tidak diketahui");
@@ -350,7 +340,7 @@ pub fn threaddl(ctx: Ctx) -> Reply {
     let text = caption(&info, result.len());
     if result.len() > 1 {
         // Teks dulu lalu album (banyak pesan). Kontrak
-        // `Reply` satu media per pesan; tanpa `albumMessage` di pipeline,
+        // `Reply` hanya membawa satu media per pesan,
         // terkirim hanya teksnya — sama seperti catatan sebelumnya.
         return Reply::text(text).with_reaction("✅");
     }
@@ -460,7 +450,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("threaddl").unwrap();
         assert_eq!(p.meta.name, "threaddl");
         assert_eq!(p.meta.alias, ["tdl", "threads", "threadsdl"]);
@@ -599,7 +589,7 @@ mod tests {
     }
 
     #[test]
-    fn the_caption_uses_the_js_fallback_chain() {
+    fn the_caption_uses_fallback_values() {
         let info =
             serde_json::json!({ "author": "zuck", "title": "Halo", "description": "Cadangan" });
         let text = caption(&info, 2);
@@ -623,7 +613,7 @@ mod tests {
     }
 
     #[test]
-    fn the_query_string_keeps_the_param_order_of_the_js() {
+    fn the_query_string_keeps_param_order() {
         let http = Stub::body(
             serde_json::json!({ "success": true, "data": { "images": { "urls": [] } } }),
         );
@@ -644,7 +634,7 @@ mod tests {
     }
 
     #[test]
-    fn metadata_request_memakai_header_js() {
+    fn metadata_request_memakai_header() {
         // mengirim header browser dan origin threadsvid.
         let http = Stub::body(
             serde_json::json!({ "success": true, "data": { "images": { "urls": [] } } }),
@@ -768,7 +758,7 @@ mod tests {
                 "Tidak diketahui",
             ),
             // `res.data || {}` menerima string, lalu `data.success !== true`
-            // dan `result.length === 0` menyalakan cabang gagal — bukan catch.
+            // dan `result.length === 0` menyalakan cabang gagal.
             (serde_json::json!("bukan objek"), "Tidak diketahui"),
         ] {
             let r = run(
@@ -782,8 +772,8 @@ mod tests {
 
     #[test]
     fn a_transport_failure_or_bad_json_reports_the_system_error() {
-        // `Stub::offline()` = axios melempar. Body `{` gagal di-parse JSON,
-        // jadi axios juga melempar SyntaxError ke cabang catch.
+        // `Stub::offline()` = error transport. Body `{` gagal di-parse JSON,
+        // sehingga keduanya berakhir di pesan kegagalan sistem.
         for http in [Stub::offline(), Stub::raw("{")] {
             let r = run(http, "https://www.threads.net/@zuck/post/1");
             assert_eq!(text_of(&r), SYSTEM_FAILED);
@@ -794,7 +784,6 @@ mod tests {
     #[test]
     #[ignore = "uji jaringan Threads; set OKTZ_TEST_THREADS_URL"]
     fn live_threaddl_mengambil_video() {
-        // Uji live padanan.
         use crate::download::live_test::{assert_media, env_required, live_ctx};
 
         let url = env_required("OKTZ_TEST_THREADS_URL");

@@ -2,7 +2,6 @@
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
-/// `m.args.join(' ').trim().toLowerCase()` — digabung, dipangkas, lowercase.
 pub(crate) fn word(ctx: &Ctx) -> String {
     ctx.args.join(" ").trim().to_lowercase()
 }
@@ -52,9 +51,6 @@ pub fn addtoxic(ctx: Ctx) -> Reply {
     if word.is_empty() {
         return Reply::text(help(&ctx.prefix));
     }
-    // `word.length` di versi awal menghitung UTF-16 code unit; untuk kata Latin
-    // `chars().count()` sama. Unicode astral (emoji) dihitung 2 di versi awal
-    // 1 di Rust — `Keterbatasan:` perbedaan itu tidak materiel untuk daftar
     // kata, tapi batas 30EMU bukan 30 byte.
     let len = word.chars().count();
     if len < 2 {
@@ -120,7 +116,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("addtoxic").unwrap();
         assert_eq!(p.meta.name, "addtoxic");
         assert_eq!(p.meta.alias, ["tambahtoxic", "addkata"]);
@@ -143,7 +139,6 @@ mod tests {
 
     #[test]
     fn an_empty_word_shows_help_and_writes_nothing() {
-        // Input whitespace-only jadi args kosong, jadi `join(' ').trim()`
         // menghasilkan string kosong → cabang help.
         for msg in ["", "   ", "\t\n"] {
             let r = run(serde_json::json!({}), msg);
@@ -176,7 +171,6 @@ mod tests {
 
     #[test]
     fn the_length_limit_counts_characters_not_bytes() {
-        // 30 emoji = 120 byte UTF-8 tapi hanya 30 char; versi awal `length` juga 30
         // untuk BMP. Yang diuji: tidak ada yang terpotong oleh batas byte.
         let emoji = "😀".repeat(30);
         let r = run(serde_json::json!({}), &emoji);

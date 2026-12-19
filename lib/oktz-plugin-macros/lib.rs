@@ -52,8 +52,7 @@ pub fn plugin(attr: TokenStream, item: TokenStream) -> TokenStream {
             "usage" => usage = lit_str(&nv.value).unwrap_or_default(),
             "example" => example = lit_str(&nv.value).unwrap_or_default(),
             "alias" => alias = lit_str_array(&nv.value),
-            // Nama command tambahan — sisa array `name` di plugin JS
-            // (`plugins.js:207-209`).
+            // Nama command tambahan yang dipetakan router ke `commands`.
             "commands" => commands = lit_str_array(&nv.value),
             "cooldown" => cooldown = lit_u32(&nv.value).unwrap_or(0),
             "energi" => energi = lit_i64(&nv.value).unwrap_or(0),
@@ -100,8 +99,7 @@ pub fn plugin(attr: TokenStream, item: TokenStream) -> TokenStream {
                         is_admin: #is_admin,
                         is_bot_admin: #is_bot_admin,
                         skip_registration: #skip_registration,
-                        // `customTrigger` hanya dipakai 1 plugin (eval.js) dan
-                        // butuh trigger bebas-prefix — belum ada di router.
+                        // Trigger bebas-prefix belum didukung router.
                         custom_trigger: ::std::option::Option::None,
                     },
                     handler: ::std::sync::Arc::new(|ctx: ::oktz_plugin_api::Ctx| {
@@ -117,10 +115,9 @@ pub fn plugin(attr: TokenStream, item: TokenStream) -> TokenStream {
 
 /// `#[answer_handler]` — mendaftarkan fungsi sebagai entry point kedua.
 ///
-/// Padanan `answerHandler` di JS (`src/handler.js:435-473`): dipanggil
-/// untuk pesan yang BUKAN command, jadi fungsi ini harus menerima `Ctx` dan
-/// mengembalikan `Option<Reply>`. `None` berarti "tidak menangani" dan
-/// rantai lanjut ke handler berikutnya.
+/// Handler untuk pesan yang bukan command. Menerima `Ctx` dan mengembalikan
+/// `Option<Reply>`; `None` berarti tidak menangani dan rantai lanjut ke
+/// handler berikutnya.
 #[proc_macro_attribute]
 pub fn answer_handler(_attr: TokenStream, item: TokenStream) -> TokenStream {
     let func: ItemFn = match syn::parse(item) {

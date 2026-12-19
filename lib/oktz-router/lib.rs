@@ -1,15 +1,7 @@
-//! Router: pipeline pesan dari parse command sampai dispatch plugin.
+//! Router: message pipeline from command parsing through plugin dispatch.
 //!
-//! Port dari `src/handler.js` (2404 baris) dan `src/lib/middleware.js`.
-//! Scope saat ini HANYA logika murni yang bisa diuji tanpa koneksi WA:
-//! parsing command, permission, mode. Gate yang butuh I/O (dedup 100ms,
-//! rate limiter, energi, group protection) TIDAK di sini — lihat README crate
-//! dan `TODO` di tiap modul. Menambahkannya tanpa bukti hanya menambah
-//! kode mati.
-//!
-//! Yang TIDAK bisa dilemarkan: urutan. `check_mode` jalan sebelum
-//! `check_permission`, dan keduanya sebelum lookup plugin — sama seperti
-//! handler.js:879 → 1709 → 1810 → 1896.
+//! Ordering is part of the contract: global mode check runs before plugin
+//! lookup and permission check, which both run before dispatch.
 
 pub mod command;
 pub mod gates;
@@ -69,8 +61,7 @@ pub enum Decision {
     /// Bukan command — biarkan pipeline lain (smart trigger, game) yang
     /// mencoba. Router tidak balas apa pun.
     NotACommand,
-    /// Command tapi tidak ada plugin yang cocok — senyap, seperti JS
-    /// (`getPlugin` miss → `return` tanpa reply).
+    /// No plugin matched the command; drop silently without replying.
     NoPlugin,
     /// Ditolak permission — router kirim `reason`.
     DeniedPermission(String),
@@ -135,7 +126,7 @@ impl<'a, C: RouterContext> Router<'a, C> {
         }
         caller.command = parsed.command.clone();
 
-        // 1. Mode global (handler.js:879) — SEBELUM permission.
+        // 1. Global access mode check runs before permission checks.
         let overrides = if caller.is_group {
             self.ctx.group_overrides(&caller.chat)
         } else {
@@ -154,7 +145,7 @@ impl<'a, C: RouterContext> Router<'a, C> {
 
         let user = self.ctx.user_state(&caller.sender);
 
-        // 3. Permission (handler.js:1810).
+        // 3. Permission check.
         let input = permission::PermissionInput {
             meta: &entry.plugin().meta,
             now_ms: self.now_ms,
@@ -176,7 +167,7 @@ impl<'a, C: RouterContext> Router<'a, C> {
             return Decision::DeniedPermission(reason.message_with(&messages));
         }
 
-        // 4. botMode per-grup (handler.js:1709). Non-group: skip.
+        // 4. Per-group feature mode. Group messages only.
         if caller.is_group && !caller.is_owner && !caller.is_admin {
             let bot_mode = self.ctx.group_bot_mode(&caller.chat);
             if mode::group_feature_mode(caller, &entry.plugin().meta, None, &bot_mode, false)
@@ -227,12 +218,11 @@ impl<'a, C: RouterContext> Router<'a, C> {
         }
     }
 
-    /// Entry point kedua: `answerHandler(m, sock)` (`src/handler.js:440-473`).
+    /// Run the registered answer handlers in order, stopping at the first
+    /// handler that returns `Some`.
     ///
-    /// Rantai answer handler dijalankan berurutan dan berhenti di yang
-    /// pertama mengembalikan `Some`. Tidak ada gate permission atau mode
-    /// di sini, sama seperti JS: `handleGameAnswer` dipanggil dari
-    /// `try` yang menutupi galat, dan memang tidak mengecek izin.
+    /// Answer handlers are for conversational replies (for example game
+    /// answers) and intentionally bypass command permission and mode gates.
     pub async fn answer(&self, caller: &Caller, body: &str) -> Option<Reply> {
         self.answer_with(caller, body, |_| {}).await
     }
@@ -249,8 +239,8 @@ impl<'a, C: RouterContext> Router<'a, C> {
             return None;
         }
         let parsed = parse_command(body, &self.parse_opts);
-        // `answerHandler` menerima `m` apa adanya, bukan hasil parse command,
-        // jadi `Ctx.text` isi mentah dan `command` kosong.
+        // Answer handlers receive the raw message body rather than a parsed
+        // command, so `command` stays empty and `text` is the raw body.
         let parsed = ParsedCommand {
             command: String::new(),
             text: body.to_string(),
@@ -278,7 +268,7 @@ impl<'a, C: RouterContext> Router<'a, C> {
             prefix: parsed.prefix.clone(),
             quoted: caller.quoted.clone(),
             // Media pesan pemicu + jalur unduhnya ikut ke `Ctx`: handler yang
-            // memanggil `m.download()`/`ctx.download_media()` butuh keduanya,
+            // memanggil media download butuh keduanya,
             // dan router-lah satu-satunya tempat `caller` bertemu `Ctx`.
             media: caller.media.clone(),
             media_fetch: caller
@@ -560,8 +550,7 @@ mod tests {
             }))
         };
         let d = r.route(&mut c, ".secret", |_| Some(owner_only)).await;
-        // `config.js:198`, bukan fallback `"🚫 Owner only!"` dari
-        // `middleware.js:57` — fallback cuma aktif kalau config kosong.
+        // The configured language catalog supplies the denial message.
         assert!(
             matches!(&d, Decision::DeniedPermission(msg) if msg == "🔒 *Owner Only!* Hmph! Fitur ini cuma buat Owner bot. Kamu mana cukup? (｡•ˇ‸ˇ•｡)")
         );

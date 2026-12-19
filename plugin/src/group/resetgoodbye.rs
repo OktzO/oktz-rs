@@ -1,8 +1,4 @@
-//! `groups[chat].goodbyeMsg = null`.
-
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
-
-use crate::common::js_falsy;
 
 pub(crate) const ALREADY_DEFAULT: &str = "❌ *ɢᴀɢᴀʟ*\n\n> Goodbye message sudah default";
 
@@ -22,7 +18,11 @@ pub(crate) const DONE: &str = "✅ *ɢᴏᴏᴅʙʏᴇ ᴅɪʀᴇsᴇᴛ*\nKemba
     is_admin = true
 )]
 pub fn resetgoodbye(ctx: Ctx) -> Reply {
-    if js_falsy(ctx.group_field("goodbyeMsg")) {
+    if ctx
+        .group_field("goodbyeMsg")
+        .and_then(serde_json::Value::as_str)
+        .is_none_or(str::is_empty)
+    {
         return Reply::text(ALREADY_DEFAULT);
     }
     Reply::text(DONE)
@@ -68,7 +68,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("resetgoodbye").unwrap();
         assert_eq!(p.meta.name, "resetgoodbye");
         assert_eq!(p.meta.alias, ["delgoodbye", "cleargoodbye"]);
@@ -81,7 +81,7 @@ mod tests {
         assert!(p.meta.is_group && p.meta.is_admin && !p.meta.is_private);
         assert!(
             !p.meta.is_bot_admin,
-            "isBotAdmin tidak ada di pluginConfig JS"
+            "is_bot_admin tidak diatur di metadata"
         );
     }
 
@@ -93,7 +93,7 @@ mod tests {
     }
 
     #[test]
-    fn an_absent_or_falsy_message_is_reported_as_default() {
+    fn an_absent_or_empty_message_is_reported_as_default() {
         for g in [
             serde_json::json!(null),
             serde_json::json!({}),
@@ -110,10 +110,10 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_object_is_truthy_in_js_so_the_reset_still_runs() {
+    fn a_non_string_message_value_is_treated_as_default() {
         let r = run(serde_json::json!({"goodbyeMsg": {}}));
-        assert_eq!(text_of(&r), DONE);
-        assert_eq!(group_write(&r)["goodbyeMsg"], Value::Null);
+        assert_eq!(text_of(&r), ALREADY_DEFAULT);
+        assert!(r.mutations().is_empty());
     }
 
     #[test]

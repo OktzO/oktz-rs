@@ -1,13 +1,7 @@
 //! Cari gambar Pinterest lalu jadikan sticker pack.
 //!
-//! `Keterbatasan:`
-//! - `sock.sendStickerPack` tidak ada di `Reply`, jadi sticker dikirim satu per
-//! satu lewat `Reply::sequence`; percabangan "Pack gagal, mengirim satu per
-//! satu..." (`:115-119`) tidak pernah tersentuh.
-//! - `sharp(...).resize(512, 512, { fit: "contain", background: transparent })`
-//! tidak punya padanan persis di `oktz_plugin_api::gambar`; gambar
-//! dikonversi ke WebP apa adanya.
-//! - `addExifToWebp` tidak ada, jadi metadata packname/author tidak ikut.
+//! Sticker dikirim satu per satu lewat `Reply::sequence` dan dikonversi ke WebP
+//! apa adanya tanpa resize khusus atau metadata EXIF.
 
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 use serde_json::Value;
@@ -77,7 +71,7 @@ pub(crate) fn url_gambar(body: &Value) -> Vec<String> {
         .collect()
 }
 
-/// Ubah gambar jadi WebP — padanan `.webp({ quality: 80 })`.
+/// Ubah gambar menjadi WebP kualitas 80.
 fn ke_webp(media: &[u8]) -> Option<Vec<u8>> {
     oktz_plugin_api::gambar::sharp(media)
         .ok()
@@ -106,7 +100,6 @@ pub fn pinpack(ctx: Ctx) -> Reply {
         return Reply::text(pakai(&ctx.prefix));
     }
 
-    // Query tidak di-encode di versi awal.
     let Ok(res) = ctx.http.get(&url_pinterest(&query)) else {
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("✘");
     };
@@ -132,13 +125,11 @@ pub fn pinpack(ctx: Ctx) -> Reply {
     }
 
     if sticker_bytes.is_empty() {
-        // `Keterbatasan:` `Reply::Sequence` tidak boleh dibungkus `Reaction`
-        // (pipeline merender `Sequence` lewat loop, bukan `render_reply`), jadi
-        // reaksi ✘ tidak ikut — sama seperti `download/tiktokdl2.rs`.
+        // `Reply::Sequence` tidak bisa dibungkus reaksi.
         return Reply::sequence(vec![laporan, Reply::text(UNDUH_GAGAL)]);
     }
 
-    // Versi awal mengirim paket; di sini satu per satu.
+    // Kirim sticker satu per satu.
     let packname = format!("Pinterest: {query}");
     let mut balasan: Vec<Reply> = vec![laporan];
     let terkirim = sticker_bytes.len();
@@ -146,8 +137,7 @@ pub fn pinpack(ctx: Ctx) -> Reply {
         balasan.push(Reply::sticker(MediaSource::bytes(bytes)));
     }
     balasan.push(Reply::text(berhasil_kirim(terkirim, &packname)));
-    // `Keterbatasan:` reaksi ✓ tidak bisa menempel pada `Reply::Sequence` —
-    // catatan di atas.
+    // Reaksi tidak bisa menempel pada `Reply::Sequence`.
     Reply::sequence(balasan)
 }
 
@@ -225,7 +215,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js() {
+    fn output_sesuai_kontrak() {
         assert_eq!(
             tidak_ditemukan("kucing"),
             "── .✦ ──\n\n> Tidak ditemukan hasil untuk: *kucing* .☘︎ ݁˖"
@@ -247,7 +237,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_sama_dengan_js() {
+    fn metadata_sesuai_kontrak() {
         let p = oktz_plugin_api::find("pinpack").unwrap();
         assert_eq!(p.meta.name, "pinpack");
         assert_eq!(p.meta.alias, ["ppack", "pinsticker", "pinsearchpack"]);

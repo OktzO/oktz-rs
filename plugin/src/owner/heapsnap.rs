@@ -12,7 +12,6 @@ pub(crate) const RSS_CEILING: f64 = 400.0 * 1024.0 * 1024.0;
 /// `HEAP_SNAP_PROJECTED_CEILING = 800 * 1024 * 1024`.
 pub(crate) const PROJECTED_CEILING: f64 = 800.0 * 1024.0 * 1024.0;
 
-/// `(bytes / 1024 / 1024).toFixed(1) + "MB"` — `toFixed` mengambil integer
 /// terdekat dari `nilai * 10` dan mengikat ke atas saat sama saja, jadi
 /// `1.99MB` -> `"2.0MB"` (bukan `"1.9MB"` seperti `floor`).
 pub(crate) fn format_mb(bytes: f64) -> String {
@@ -88,13 +87,13 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = find("heapsnap").unwrap();
         assert_eq!(p.meta.name, "heapsnap");
         assert_eq!(
             p.meta.alias,
             ["heapsnapshot", "heapsnap", "snapheap"],
-            "alias JS memuat nama sendiri; dibiarkan apa adanya"
+            "alias memuat nama sendiri; dibiarkan apa adanya"
         );
         assert_eq!(p.meta.category, "owner");
         assert_eq!(
@@ -122,7 +121,6 @@ mod tests {
         assert_eq!(format_mb(1024.0 * 1024.0), "1.0MB");
         assert_eq!(format_mb(RSS_CEILING), "400.0MB");
         assert_eq!(format_mb(PROJECTED_CEILING), "800.0MB");
-        // `toFixed` membulatkan ke terdekat: 1,99 -> "2.0", 1,94 -> "1.9".
         assert_eq!(format_mb(1.99 * 1024.0 * 1024.0), "2.0MB");
         assert_eq!(format_mb(1.94 * 1024.0 * 1024.0), "1.9MB");
         // 1024 * 1024 * 0.05 -> 0,05MB -> "0.1" (0,05 * 10 = 0,5 -> atas).
@@ -130,7 +128,7 @@ mod tests {
     }
 
     #[test]
-    fn the_two_ceilings_are_the_ones_from_profiler_js() {
+    fn the_two_ceilings_are_the_ones_from_profiler() {
         assert_eq!(RSS_CEILING, 419_430_400.0);
         assert_eq!(PROJECTED_CEILING, 838_860_800.0);
     }

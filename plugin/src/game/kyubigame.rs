@@ -31,9 +31,6 @@ pub(crate) const ACTIVE: &str = "⚔️ *MISI SHINOBI MASIH AKTIF*\n\n\
      Kamu masih berada di medan pertempuran!\n\
      > Balas pesan terakhir bot dengan (`serang` / `lari`) atau batalkan misi (ketik `batal`).";
 
-/// Cabang `available.length === 0`. Tidak terjangkau lewat handler — lokasi
-/// termurah butuh level 1 dan `user.level || 1` minimal 1 — tapi tetap dibawa
-/// supaya ambang level tidak bisa berubah diam-diam.
 pub(crate) fn too_low(user_level: i64) -> String {
     crate::common::i18n_tr_fill(
         "plugins.kyubigame.kb65910f4b0",
@@ -77,12 +74,9 @@ pub(crate) fn lobby(user_level: i64, stamina: i64) -> String {
 }
 
 fn default_field(rpg: Option<&Value>, key: &str, default: i64) -> i64 {
-    let v = rpg.and_then(|r| r.get(key));
-    if crate::common::js_truthy(v) {
-        v.and_then(Value::as_i64).unwrap_or(default)
-    } else {
-        default
-    }
+    rpg.and_then(|r| r.get(key))
+        .and_then(Value::as_i64)
+        .unwrap_or(default)
 }
 
 #[plugin(
@@ -102,9 +96,8 @@ fn default_field(rpg: Option<&Value>, key: &str, default: i64) -> i64 {
     is_bot_admin = false
 )]
 pub fn kyubigame(ctx: Ctx) -> Reply {
-    // `user.level || 1` — `0`/`null` jadi 1, negatif tetap negatif (truthy).
-    let raw_level = crate::common::int_field(&ctx, "level");
-    let user_level = if raw_level == 0 { 1 } else { raw_level };
+    // Level tersimpan dipakai apa adanya; hanya field yang hilang memakai default 1.
+    let user_level = ctx.user_field("level").and_then(Value::as_i64).unwrap_or(1);
     let rpg = ctx.user_field("rpg");
     let stamina = default_field(rpg, "stamina", 100);
 
@@ -141,7 +134,11 @@ pub fn kyubigame(ctx: Ctx) -> Reply {
 
     let mut data = serde_json::Map::new();
     data.insert("rpg".into(), Value::Object(block));
-    if !crate::common::js_truthy(ctx.user_field("inventory")) {
+    if ctx
+        .user_field("inventory")
+        .and_then(Value::as_object)
+        .is_none()
+    {
         data.insert("inventory".into(), Value::Object(Default::default()));
     }
 
@@ -291,8 +288,6 @@ fn exp_after(ctx: &Ctx, gain: i64) -> i64 {
     }
 }
 
-/// `kyubigameAnswerHandler` — balasan lokasi misi
-/// atau aksi tempur, bukan command.
 #[answer_handler]
 pub fn kyubigame_answer(ctx: &Ctx) -> Option<Reply> {
     let text = ctx.text.trim().to_lowercase();
@@ -317,8 +312,7 @@ pub fn kyubigame_answer(ctx: &Ctx) -> Option<Reply> {
         );
     }
 
-    let raw_level = crate::common::int_field(ctx, "level");
-    let level = if raw_level == 0 { 1 } else { raw_level };
+    let level = ctx.user_field("level").and_then(Value::as_i64).unwrap_or(1);
 
     if matches!(text.as_str(), "batal" | "cancel" | "keluar") {
         return Some(
@@ -330,7 +324,7 @@ pub fn kyubigame_answer(ctx: &Ctx) -> Option<Reply> {
     match sesi.get("stage").and_then(Value::as_str) {
         Some("lobi") => {
             use rand::Rng as _;
-            let choice = crate::common::parse_int(&text)?;
+            let choice = text.trim().parse::<i64>().ok()?;
             let Some(loc) = lokasi(choice) else {
                 return Some(Reply::text(ctx.tr_fill(
                     "plugins.kyubigame.k507a4e2145",
@@ -562,7 +556,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("kyubigame").unwrap();
         assert_eq!(p.meta.name, "kyubigame");
         assert_eq!(p.meta.alias, ["kyubi", "naruto", "shinobi"]);
@@ -607,11 +601,11 @@ mod tests {
     }
 
     #[test]
-    fn existing_rpg_values_survive_and_zero_falls_back_to_the_default() {
+    fn existing_rpg_values_survive_including_zero() {
         let r = run(serde_json::json!({"rpg": {"attack": 77, "stamina": 0}}));
         let data = written(&r);
         assert_eq!(data["rpg"]["attack"], serde_json::json!(77));
-        assert_eq!(data["rpg"]["stamina"], serde_json::json!(100));
+        assert_eq!(data["rpg"]["stamina"], serde_json::json!(0));
     }
 
     #[test]
@@ -688,13 +682,12 @@ mod tests {
     }
 
     #[test]
-    fn level_zero_becomes_one_and_a_negative_level_hits_the_guard() {
-        let t = owned(run(serde_json::json!({"level": 0})));
-        assert!(t.contains("> Level: *1*"), "{t}");
-
-        let r = run(serde_json::json!({"level": -3}));
-        assert_eq!(text_of(&r), too_low(-3));
-        assert!(r.mutations().is_empty());
+    fn zero_and_negative_levels_hit_the_guard() {
+        for level in [0, -3] {
+            let r = run(serde_json::json!({"level": level}));
+            assert_eq!(text_of(&r), too_low(level));
+            assert!(r.mutations().is_empty());
+        }
     }
 
     #[test]

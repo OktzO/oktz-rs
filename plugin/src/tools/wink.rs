@@ -360,7 +360,6 @@ mod tests {
     }
 
     fn video_url(r: &Reply) -> String {
-        // membalas lewat `m.react("✅")` + `m.reply(video)`, jadi
         // balasan datang terbungkus Reaction.
         match r.without_mutations().tanpa_reaksi() {
             Reply::Video { media, .. } => match media {

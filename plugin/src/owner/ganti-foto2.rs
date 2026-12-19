@@ -111,7 +111,7 @@ mod tests {
     }
 
     #[test]
-    fn terdaftar_dengan_meta_js() {
+    fn terdaftar_dengan_meta_yang_diharapkan() {
         let p = find("ganti-foto2.jpg").unwrap();
         assert_eq!(p.meta.name, "ganti-foto2.jpg");
         assert_eq!(p.meta.alias, ["gantifoto2", "setfoto2"]);

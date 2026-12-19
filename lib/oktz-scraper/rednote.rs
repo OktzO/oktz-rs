@@ -1,25 +1,19 @@
-//! `src/scraper/rednote.js` — unduh post Xiaohongshu lewat
-//! `rednote.savevideodown.com`.
+//! Unduh post Xiaohongshu lewat `rednote.savevideodown.com`.
 //!
-//! Yang ikut disalin dari JS:
-//! - `generateRandomIP()` = empat oktet `Math.floor(Math.random() * 255)`, jadi
-//!   rentang 0-254 (bukan 0-255) dan dipakai sebagai header apa adanya.
-//! - `if (!resData.success)` — dicek truthy, bukan `=== true`.
-//! - `resData.error || "Gagal mengambil data"` — string kosong ikut jatuh ke
-//!   bawaan karena `||`.
-//! - `resData.directVideoUrl || resData.downloadUrl` di dalam array: kalau
-//!   keduanya hilang, hasilnya `[undefined]`, yang `JSON.stringify` tulis
-//!   `[null]` — jadi kunci `results` tetap ada dengan satu elemen `null`.
-//! - Kunci `title`/`author`/`type` yang `undefined` tidak ikut hasil.
-//! - Tidak ada `try`/`catch` di JS: kegagalan transport apa pun melempar, jadi
-//!   di sini `Err`.
+//! - Setiap permintaan membawa IP acak (empat oktet 0..=255) pada header
+//!   `X-Forwarded-For`, `X-Real-IP`, dan `Client-IP`.
+//! - `success` harus `true`. Error memakai field `error` (string tidak kosong)
+//!   atau fallback `"Gagal mengambil data"`.
+//! - `type == "video"` → `results` berisi `[directVideoUrl || downloadUrl]`;
+//!   kalau keduanya tidak ada, `[null]`. Tipe lain → `directImages` array atau
+//!   array kosong.
+//! - Kunci `title`/`author`/`type` hanya disertakan kalau ada.
+//! - Kegagalan transport mengembalikan `Err`.
 
 use oktz_plugin_api::{HttpCall, HttpError, HttpGet};
 use serde_json::{Map, Value, json};
 
-use crate::common::truthy;
-
-/// `RedNoteDL(xhsUrl)` (`rednote.js:6-45`).
+/// Unduh media Xiaohongshu dari URL bersama.
 pub fn red_note_dl(http: &dyn HttpGet, xhs_url: &str) -> Result<Value, HttpError> {
     let fake_ip = ip_acak();
     let res = http.call(
@@ -39,33 +33,33 @@ pub fn red_note_dl(http: &dyn HttpGet, xhs_url: &str) -> Result<Value, HttpError
             .header("Client-IP", &fake_ip)
             .json(&json!({ "url": xhs_url })),
     )?;
-    // Body non-JSON di axios menjadi string, jadi `resData.success` dan
-    // `resData.error` sama-sama `undefined` — hasil sama seperti data kosong.
     let data = res.json().unwrap_or(Value::Null);
 
-    if !data.get("success").map(truthy).unwrap_or(false) {
-        // `resData.error || "Gagal mengambil data"` — nilai yang bukan string
-        // ikut apa adanya, bukan dipaksa jadi teks.
-        let pesan = match data.get("error").filter(|v| truthy(v)) {
-            Some(v) => v.clone(),
-            None => json!("Gagal mengambil data"),
-        };
+    if data.get("success").and_then(Value::as_bool) != Some(true) {
+        let pesan = data
+            .get("error")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("Gagal mengambil data");
         return Ok(json!({ "status": false, "error": pesan }));
     }
 
-    // `resData.type === "video"` — perbandingan ketat, nilai `true` di `type`
-    // tidak ikut cabang video.
     let results = if data.get("type").and_then(Value::as_str) == Some("video") {
         let url = data
             .get("directVideoUrl")
-            .filter(|v| truthy(v))
-            .or_else(|| data.get("downloadUrl").filter(|v| truthy(v)))
-            .cloned()
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                data.get("downloadUrl")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+            })
+            .map(Value::from)
             .unwrap_or(Value::Null);
         Value::Array(vec![url])
     } else {
-        match data.get("directImages").filter(|v| truthy(v)) {
-            Some(v) => v.clone(),
+        match data.get("directImages").and_then(Value::as_array) {
+            Some(v) => Value::Array(v.clone()),
             None => Value::Array(Vec::new()),
         }
     };
@@ -81,10 +75,10 @@ pub fn red_note_dl(http: &dyn HttpGet, xhs_url: &str) -> Result<Value, HttpError
     Ok(Value::Object(o))
 }
 
-/// `generateRandomIP()` (`rednote.js:3-4`) — `Math.random()*255` di-floor.
+/// IP acak empat oktet `0..=255`.
 fn ip_acak() -> String {
     (0..4)
-        .map(|_| rand::random_range(0..255).to_string())
+        .map(|_| rand::random_range(0..=255).to_string())
         .collect::<Vec<_>>()
         .join(".")
 }
@@ -192,14 +186,17 @@ mod tests {
                 mimetype: Some("application/json".to_string()),
             })
         );
-        // Tiga header IP memakai nilai yang sama dan tiap oktet 0-254.
+        // Tiga header IP memakai nilai yang sama dan tiap oktet 0..=255.
         let ip = cari_header(&p[0], "x-forwarded-for").unwrap();
         let oktet: Vec<u32> = ip
             .split('.')
             .map(|o| o.parse::<u32>().expect("oktet bukan angka"))
             .collect();
         assert_eq!(oktet.len(), 4, "harus empat oktet: {ip}");
-        assert!(oktet.iter().all(|o| *o < 255), "oktet di luar 0-254: {ip}");
+        assert!(
+            oktet.iter().all(|o| *o <= 255),
+            "oktet di luar 0..=255: {ip}"
+        );
         assert_eq!(cari_header(&p[0], "x-real-ip"), Some(ip));
         assert_eq!(cari_header(&p[0], "client-ip"), Some(ip));
     }
@@ -220,7 +217,6 @@ mod tests {
     fn video_tanpa_url_memberi_array_dengan_null() {
         let http = Stub::baru(r#"{"success":true,"type":"video"}"#);
         let hasil = red_note_dl(&http, "u").unwrap();
-        // `[undefined]` diserialisasi `[null]` oleh JSON.stringify.
         assert_eq!(hasil["results"], json!([null]));
     }
 
@@ -250,7 +246,6 @@ mod tests {
 
     #[test]
     fn error_kosong_ikut_jatuh_ke_pesan_bawaan() {
-        // `resData.error || "Gagal mengambil data"` — string kosong falsy.
         for balasan in [r#"{"success":false}"#, r#"{"success":false,"error":""}"#] {
             let http = Stub::baru(balasan);
             let hasil = red_note_dl(&http, "u").unwrap();
@@ -261,14 +256,12 @@ mod tests {
 
     #[test]
     fn galat_transport_lempar_tanpa_bungkus() {
-        // Tidak ada try/catch di JS, jadi tidak jadi objek status false.
         let err = red_note_dl(&Stub::gagal("HTTP 502"), "u").unwrap_err();
         assert_eq!(err.message, "HTTP 502");
     }
 
     #[test]
     fn badan_bukan_json_ikut_pesan_bawaan() {
-        // `resData` jadi string, `success` dan `error` keduanya `undefined`.
         let http = Stub::baru("<html>halo</html>");
         let hasil = red_note_dl(&http, "u").unwrap();
         assert_eq!(

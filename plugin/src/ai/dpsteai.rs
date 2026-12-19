@@ -31,9 +31,7 @@ fn sesi_baru() -> String {
     format!("dpste_ai_{acak}")
 }
 
-/// `httpsPost(pathname, body)`.
-///
-/// Balikan JSON; body non-JSON dibungkus `{"raw": teks}` persis versi awal.
+/// POST JSON ke server; body non-JSON dibungkus `{"raw": teks}`.
 fn https_post(ctx: &Ctx, path: &str, body: &Value) -> Result<Value, String> {
     let res = ctx
         .http
@@ -63,15 +61,15 @@ fn muat_sesi(ctx: &Ctx) -> Value {
     }
 }
 
-/// `saveSessions()` — `JSON.stringify(data, null, 2)`, kegagalan diabaikan.
+/// Simpan sesi sebagai JSON rapi; kegagalan diabaikan.
 fn simpan_sesi(ctx: &Ctx, sesi: &Value) {
     let teks = serde_json::to_string_pretty(sesi).unwrap_or_default();
     let _ = ctx.berkas().tulis_teks(FILE_SESI, &teks);
 }
 
-/// Nilai sesi yang "truthy" versi versi awal (`sessions[userJid]`).
+/// Ambil ID sesi yang tersimpan untuk satu pengguna.
 fn teks_dari(v: &Value) -> Option<String> {
-    crate::common::js_truthy(Some(v)).then(|| v.as_str().unwrap_or_default().to_string())
+    v.as_str().map(str::to_string)
 }
 
 #[plugin(
@@ -143,7 +141,7 @@ pub fn dpsteai(ctx: Ctx) -> Reply {
         }
     };
 
-    let sukses = crate::common::js_truthy(hasil.get("success"));
+    let sukses = crate::ai::bernilai(hasil.get("success"));
     let balasan = hasil.get("reply").and_then(Value::as_str);
     if !sukses && balasan.is_none() {
         let alasan = hasil
@@ -172,7 +170,6 @@ pub fn dpsteai(ctx: Ctx) -> Reply {
 
     let centang = Reply::None.with_reaction("✅");
     match balasan {
-        // `m.reply(undefined)` di versi awal tidak mengirim apa pun, hanya reaksi.
         None => Reply::sequence(vec![jam, centang]),
         Some(isi) => Reply::sequence(vec![jam, centang, Reply::text(isi)]),
     }
@@ -199,7 +196,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_sama_dengan_js() {
+    fn meta_sesuai_yang_diharapkan() {
         let p = oktz_plugin_api::find("dpsteai").unwrap();
         assert_eq!(p.meta.alias, ["dpste", "dipasteai"]);
         assert_eq!(p.meta.category, "ai");
@@ -245,7 +242,7 @@ mod tests {
         // Permintaan membawa pesan + sessionId 22 karakter.
         assert_eq!(http.terlihat().len(), 1);
         assert_eq!(http.terlihat()[0], "https://dipastebin.web.id/api/ai/chat");
-        // Sesi tersimpan ke berkas yang sama dengan versi awal, pretty-print 2 spasi.
+        // Sesi tersimpan sebagai JSON indentasi 2 spasi.
         let isi = b.baca_teks(FILE_SESI).expect("sesi harus tersimpan");
         assert!(
             isi.contains("\"628111@s.whatsapp.net\": \"dpste_ai_baru\""),

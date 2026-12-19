@@ -2,12 +2,11 @@
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
-use crate::common::js_truthy;
+use crate::owner::bernilai;
 
 pub(crate) const VALID_MODES: [&str; 6] = ["md", "cpanel", "store", "pushkontak", "otp", "all"];
 
-/// `MODE_DESCRIPTIONS` dalam urutan deklarasi — versi awal
-/// mengiterasi `Object.entries`, jadi urutan ini yang tampil.
+/// `MODE_DESCRIPTIONS` dalam urutan deklarasi — plugin ini
 pub(crate) const MODE_DESCRIPTIONS: [(&str, &str); 6] = [
     (
         "md",
@@ -32,7 +31,6 @@ pub(crate) const MODE_DESCRIPTIONS: [(&str, &str); 6] = [
     ("all", "Mode full, SEMUA fitur dari semua mode bisa diakses"),
 ];
 
-/// `db.setting('botMode') || 'all'` — string kosong ikut jadi `all`.
 pub(crate) fn global_mode(ctx: &Ctx) -> String {
     match ctx.setting("botMode").and_then(|v| v.as_str()) {
         Some(m) if !m.is_empty() => m.to_string(),
@@ -44,7 +42,7 @@ fn status_text(ctx: &Ctx) -> String {
     let global = global_mode(ctx);
     let group_mode = ctx
         .group_field("botMode")
-        .filter(|v| js_truthy(Some(v)))
+        .filter(|v| bernilai(Some(v)))
         .and_then(|v| v.as_str());
     let current = if ctx.is_group {
         group_mode.unwrap_or(&global)
@@ -214,7 +212,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("botmode").unwrap();
         assert_eq!(p.meta.name, "botmode");
         assert_eq!(p.meta.alias, ["setmode", "mode"]);

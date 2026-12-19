@@ -1,42 +1,26 @@
-//! `src/scraper/pindl.js` — Pinterest lewat proxy `ilovepin.net/proxy.php`.
+//! Pinterest lewat proxy `ilovepin.net/proxy.php`.
 //!
-//! Yang ikut disalin dari JS:
-//! - Dua permintaan berantai: halaman `/id` hanya diambil untuk cookie, lalu
-//!   cookie itu dikirim pada POST kedua.
-//! - Tubuh POST dibangun `qs.stringify({ url: pinUrl })`. Enkode `qs` itu
-//!   RFC 3986 ketat: hanya `A-Za-z0-9-_.~` dibiarkan, spasi `%20`. Beda dari
-//!   `encodeURIComponent` dan dari `URLSearchParams` (yang memakai `+`).
-//! - `api.mediaItems || []` disaring `i.type === "Video"` / `"Image"`; kalau
-//!   tidak ada video, gambar yang dipakai. Tipe `Audio` dihitung JS tapi tidak
-//!   pernah dipakai, jadi tidak ada efeknya.
-//! - Urutan video memakai `parseFloat(ukuran) * (ukuran.includes("MB") ? 1024
-//!   : 1)`. Satuan KB dan GB tidak dikonversi di JS, jadi perbandingan ikut
-//!   campuran seperti di JS (menyalin apa adanya, bukan memperbaiki).
-//! - `catch` mengembalikan `null` — termasuk saat `api.status !== "OK"`, jadi
-//!   teks `Gagal mengambil data atau URL tidak valid.` tidak pernah sampai ke
-//!   pemanggil; ia hanya masuk `console.error`.
-//!
-//! Beda yang diketahui:
-//! - `{ signal }` (pembatalan) tidak punya padanan di `HttpGet`, dan timeout 15
-//!   detik milik `httpAxios` tidak ditiru — `UreqHttp` memakai batas global
-//!   20 detik.
-//! - Nilai `set-cookie` digabung apa adanya dengan `"; "`. Kalau lapisan HTTP
-//!   menggabungkan beberapa header `Set-Cookie` menjadi satu nilai yang dipisah
-//!   koma, string cookie bisa berbeda dari Node.
+//! - GET halaman `/id` untuk mengambil cookie, lalu POST `/proxy.php` dengan
+//!   body `url=<pinUrl>` (encoding RFC 3986: `A-Za-z0-9-_.~` dibiarkan,
+//!   spasi `%20`).
+//! - Respons harus `api.status == "OK"`. `api.mediaItems` dipisah menjadi video
+//!   dan gambar; kalau ada video, video yang dipakai dan diurutkan dari ukuran
+//!   terbesar. Kalau tidak ada video, gambar dipakai.
+//! - `mediaFileSize` diparse sebagai angka + satuan KB/MB/GB untuk pengurutan.
+//! - Kegagalan apa pun (transport, status API, respons rusak) dikembalikan
+//!   sebagai `Value::Null`.
 
 use std::cmp::Ordering;
 
 use oktz_plugin_api::{HttpCall, HttpError, HttpGet};
 use serde_json::{Map, Value};
 
-use crate::common::truthy;
-
 const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 
 const BAHASA: &str = "id,en;q=0.9,en-GB;q=0.8,en-US;q=0.7";
 
-/// `qs.stringify` (`qs@6.16`, encoder RFC 3986): `A-Za-z0-9-_.~` dibiarkan,
-/// spasi `%20`, sisanya persen huruf besar.
+/// Encode RFC 3986 untuk body form: `A-Za-z0-9-_.~` dibiarkan, spasi `%20`,
+/// sisanya persen huruf besar.
 fn encode_qs(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
@@ -50,78 +34,52 @@ fn encode_qs(s: &str) -> String {
     out
 }
 
-/// `parseFloat(s)` — baca bagian depan, sisanya diabaikan; `NaN` kalau tidak
-/// ada digit sama sekali.
-fn parse_float_js(s: &str) -> f64 {
-    let s = s.trim_start();
-    let bytes = s.as_bytes();
+/// Parse ukuran seperti `760.32 KB` / `2.16 MB` / `1.2 GB` menjadi satuan KB.
+fn ukuran_video(v: &Value) -> Option<f64> {
+    let ukuran = v.get("mediaFileSize")?.as_str()?.trim();
+    let bytes = ukuran.as_bytes();
     let mut i = 0;
-    let mut ada_titik = false;
-    while i < bytes.len() {
-        match bytes[i] {
-            b'0'..=b'9' => i += 1,
-            b'.' if !ada_titik => {
-                ada_titik = true;
-                i += 1;
-            }
-            _ => break,
-        }
+    while i < bytes.len() && (bytes[i].is_ascii_digit() || bytes[i] == b'.') {
+        i += 1;
     }
-    s[..i].parse::<f64>().unwrap_or(f64::NAN)
+    let angka = ukuran[..i].parse::<f64>().ok()?;
+    let satuan = ukuran[i..]
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .to_ascii_uppercase();
+    let faktor = match satuan.as_str() {
+        "KB" => 1024.0,
+        "MB" => 1024.0 * 1024.0,
+        "GB" => 1024.0 * 1024.0 * 1024.0,
+        "TB" => 1024.0 * 1024.0 * 1024.0 * 1024.0,
+        _ => 1.0,
+    };
+    Some(angka * faktor)
 }
 
-/// `parseFloat(ukuran) * (ukuran.includes("MB") ? 1024 : 1)`. Nilai non-string
-/// membuat `.includes` melempar di JS; itu ditangani pemanggil sebagai `null`.
-fn ukuran_video(v: &Value) -> Result<f64, HttpError> {
-    let ukuran = v
-        .get("mediaFileSize")
+/// Urutkan ukuran menurun; nilai yang tidak diketahui diletakkan di akhir.
+fn banding_ukuran(a: Option<f64>, b: Option<f64>) -> Ordering {
+    match (a, b) {
+        (Some(x), Some(y)) => y.partial_cmp(&x).unwrap_or(Ordering::Equal),
+        (Some(_), None) => Ordering::Less,
+        (None, Some(_)) => Ordering::Greater,
+        (None, None) => Ordering::Equal,
+    }
+}
+
+/// Deskripsi yang di-trim, fallback `"-"` kalau kosong/tidak ada/bukan string.
+fn deskripsi(v: Option<&Value>) -> Value {
+    let isi = v
         .and_then(Value::as_str)
-        .ok_or_else(|| HttpError {
-            message: "mediaFileSize bukan string".to_string(),
-        })?;
-    let kalikan = if ukuran.contains("MB") { 1024.0 } else { 1.0 };
-    Ok(parse_float_js(ukuran) * kalikan)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("-");
+    Value::String(isi.to_string())
 }
 
-/// Komparator `sizeB - sizeA`; `NaN` dianggap `0` oleh `Array#sort` (stabil).
-fn banding_ukuran(a: &f64, b: &f64) -> Ordering {
-    b.partial_cmp(a).unwrap_or(Ordering::Equal)
-}
-
-/// `String(v)` — dipakai hanya untuk `SD (${mediaRes})`.
-fn teks_js(v: &Value) -> String {
-    match v {
-        Value::String(s) => s.clone(),
-        Value::Null => "null".to_string(),
-        Value::Bool(b) => b.to_string(),
-        Value::Number(n) => n.to_string(),
-        Value::Array(a) => a.iter().map(teks_js).collect::<Vec<_>>().join(","),
-        Value::Object(_) => "[object Object]".to_string(),
-    }
-}
-
-/// `api.description?.trim() || "-"`. Nilai non-string yang bukan null membuat
-/// `.trim` melempar di JS — itu berarti hasil akhirnya `null`.
-fn deskripsi(v: Option<&Value>) -> Result<Value, HttpError> {
-    match v {
-        None | Some(Value::Null) => Ok(Value::String("-".to_string())),
-        Some(Value::String(s)) => {
-            let potong = s.trim();
-            Ok(if potong.is_empty() {
-                Value::String("-".to_string())
-            } else {
-                Value::String(potong.to_string())
-            })
-        }
-        Some(_) => Err(HttpError {
-            message: "description bukan string".to_string(),
-        }),
-    }
-}
-
-/// `extension` / `size` / `url` — nama kunci hasil berbeda dari nama field di
-/// respons (`mediaExtension`, `mediaFileSize`, `mediaUrl`). Field yang tidak ada
-/// di respons tidak ikut, sama seperti `JSON.stringify`.
+/// Pindahkan `mediaExtension`/`mediaFileSize`/`mediaUrl` ke kunci keluaran;
+/// field yang tidak ada tidak disertakan.
 fn sisip_tiga_field(m: &mut Map<String, Value>, v: &Value) {
     for (keluaran, sumber) in [
         ("extension", "mediaExtension"),
@@ -134,8 +92,7 @@ fn sisip_tiga_field(m: &mut Map<String, Value>, v: &Value) {
     }
 }
 
-/// `scrapePinterest(pinUrl)` tanpa `try/catch` — `null` dihasilkan oleh
-/// pembungkus yang memanggilnya.
+/// Inti scraper Pinterest.
 fn scrape_inti(http: &dyn HttpGet, pin_url: &str) -> Result<Value, HttpError> {
     let halaman = http.call(&HttpCall::get("https://ilovepin.net/id").header("user-agent", UA))?;
     let cookie = halaman
@@ -167,51 +124,32 @@ fn scrape_inti(http: &dyn HttpGet, pin_url: &str) -> Result<Value, HttpError> {
     )?;
     let data = res.json().unwrap_or(Value::Null);
 
-    // `if (!data.api || data.api.status !== "OK")`
-    let gagal = match data.get("api") {
-        Some(api) => api.get("status").and_then(Value::as_str) != Some("OK"),
-        None => true,
-    };
-    if gagal {
-        return Err(HttpError {
+    let api = data
+        .get("api")
+        .filter(|api| api.get("status").and_then(Value::as_str) == Some("OK"))
+        .ok_or_else(|| HttpError {
             message: "Gagal mengambil data atau URL tidak valid.".to_string(),
-        });
-    }
-    let api = data.get("api").cloned().unwrap_or(Value::Null);
+        })?;
 
-    // `const items = api.mediaItems || []` — nilai truthy non-array membuat
-    // `.filter` melempar di JS, itu berarti `catch` lalu `null`.
-    let items: Vec<Value> = match api.get("mediaItems") {
-        Some(v) if truthy(v) => match v.as_array() {
-            Some(a) => a.clone(),
-            None => {
-                return Err(HttpError {
-                    message: "mediaItems bukan array".to_string(),
-                });
-            }
-        },
-        _ => Vec::new(),
-    };
-    let videos: Vec<Value> = items
+    let items: &[Value] = api
+        .get("mediaItems")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let videos: Vec<&Value> = items
         .iter()
         .filter(|i| i.get("type").and_then(Value::as_str) == Some("Video"))
-        .cloned()
         .collect();
-    let images: Vec<Value> = items
+    let images: Vec<&Value> = items
         .iter()
         .filter(|i| i.get("type").and_then(Value::as_str) == Some("Image"))
-        .cloned()
         .collect();
 
     let mut result = Map::new();
-    // `title: api.title` — `undefined` tidak ikut di `JSON.stringify`.
     if let Some(t) = api.get("title") {
         result.insert("title".to_string(), t.clone());
     }
-    result.insert(
-        "description".to_string(),
-        deskripsi(api.get("description"))?,
-    );
+    result.insert("description".to_string(), deskripsi(api.get("description")));
 
     let mut author = Map::new();
     for (keluaran, sumber) in [
@@ -234,29 +172,22 @@ fn scrape_inti(http: &dyn HttpGet, pin_url: &str) -> Result<Value, HttpError> {
     result.insert("stats".to_string(), Value::Object(stats));
 
     let media: Vec<Value> = if !videos.is_empty() {
-        // `sort_by` Rust juga stabil, jadi ukuran sama tetap urut seperti JS.
-        let mut berukuran: Vec<(f64, Value)> = Vec::with_capacity(videos.len());
-        for v in &videos {
-            berukuran.push((ukuran_video(v)?, v.clone()));
-        }
-        berukuran.sort_by(|a, b| banding_ukuran(&a.0, &b.0));
+        let mut berukuran: Vec<(Option<f64>, &Value)> =
+            videos.iter().map(|v| (ukuran_video(v), *v)).collect();
+        berukuran.sort_by(|a, b| banding_ukuran(a.0, b.0));
         berukuran
             .iter()
             .map(|(_, v)| {
                 let mut m = Map::new();
                 m.insert("type".to_string(), Value::String("video".to_string()));
                 let hd = v.get("mediaQuality").and_then(Value::as_str) == Some("HD");
-                m.insert(
-                    "quality".to_string(),
-                    Value::String(if hd {
-                        "HD".to_string()
-                    } else {
-                        format!(
-                            "SD ({})",
-                            v.get("mediaRes").map(teks_js).unwrap_or_default()
-                        )
-                    }),
-                );
+                let quality = if hd {
+                    "HD".to_string()
+                } else {
+                    let res = v.get("mediaRes").and_then(Value::as_str).unwrap_or("");
+                    format!("SD ({res})")
+                };
+                m.insert("quality".to_string(), Value::String(quality));
                 sisip_tiga_field(&mut m, v);
                 Value::Object(m)
             })
@@ -280,8 +211,7 @@ fn scrape_inti(http: &dyn HttpGet, pin_url: &str) -> Result<Value, HttpError> {
     Ok(Value::Object(result))
 }
 
-/// `scrapePinterest(pinUrl, { signal } = {})` (`pindl.js:17-104`) — `catch`
-/// mengembalikan `null`, jadi fungsi ini tidak pernah gagal.
+/// Cari media Pinterest. Semua kegagalan dikembalikan sebagai `Value::Null`.
 pub fn scrape_pinterest(http: &dyn HttpGet, pin_url: &str) -> Result<Value, HttpError> {
     match scrape_inti(http, pin_url) {
         Ok(v) => Ok(v),
@@ -395,8 +325,8 @@ mod tests {
 
         let media = hasil["media"].as_array().unwrap();
         assert_eq!(media.len(), 3, "gambar diabaikan karena ada video");
-        // 2.16 MB (2.16*1024) lebih besar dari 760.32 KB (760.32), dan dua
-        // "HD" berukuran sama tetap urut input karena sort JS stabil.
+        // 2.16 MB lebih besar dari 760.32 KB, dan dua "HD" berukuran sama
+        // tetap urut input karena sort stabil.
         assert_eq!(media[0]["url"], "https://s15/720p");
         assert_eq!(media[0]["quality"], "HD");
         assert_eq!(media[1]["url"], "https://s15/480p");
@@ -454,51 +384,48 @@ mod tests {
     }
 
     #[test]
-    fn gagal_selalu_menghasilkan_null_seperti_catch_js() {
-        // Status API bukan "OK" → teks hanya masuk `console.error`, hasilnya
-        // tetap `null`.
+    fn gagal_menghasilkan_null() {
+        // Status API bukan "OK" → `null`.
         let bukan_ok = stub(&["<html>", r#"{"api":{"status":"ERROR"}}"#]);
         assert!(scrape_pinterest(&bukan_ok, "https://x").unwrap().is_null());
 
         let tanpa_api = stub(&["<html>", "{}"]);
         assert!(scrape_pinterest(&tanpa_api, "https://x").unwrap().is_null());
 
-        // Body bukan JSON → `!data.api` → `null`.
+        // Body bukan JSON → `null`.
         let bukan_json = stub(&["<html>", "<html>gaben"]);
         assert!(
             scrape_pinterest(&bukan_json, "https://x")
                 .unwrap()
                 .is_null()
         );
-
-        // `mediaItems` truthy tapi bukan array → `.filter` melempar → `null`.
-        let media_items_aneh = stub(&["<html>", r#"{"api":{"status":"OK","mediaItems":{"a":1}}}"#]);
-        assert!(
-            scrape_pinterest(&media_items_aneh, "https://x")
-                .unwrap()
-                .is_null()
-        );
-
-        // `mediaFileSize` bukan string pada salah satu video → `.includes`
-        // melempar → `null`.
-        let ukuran_aneh = stub(&[
-            "<html>",
-            r#"{"api":{"status":"OK","mediaItems":[{"type":"Video","mediaFileSize":216}]}}"#,
-        ]);
-        assert!(
-            scrape_pinterest(&ukuran_aneh, "https://x")
-                .unwrap()
-                .is_null()
-        );
     }
 
     #[test]
-    fn encode_qs_meniru_encoder_strict_paket_qs() {
+    fn media_items_bukan_array_dianggap_kosong() {
+        let media_items_aneh = stub(&["<html>", r#"{"api":{"status":"OK","mediaItems":{"a":1}}}"#]);
+        let hasil = scrape_pinterest(&media_items_aneh, "https://x").unwrap();
+        assert_eq!(hasil["description"], "-");
+        assert_eq!(hasil["media"], Value::Array(Vec::new()));
+    }
+
+    #[test]
+    fn ukuran_bukan_string_tidak_menggagalkan_hasil() {
+        let ukuran_aneh = stub(&[
+            "<html>",
+            r#"{"api":{"status":"OK","mediaItems":[{"type":"Video","mediaFileSize":216,"mediaUrl":"https://v/1.mp4"}]}}"#,
+        ]);
+        let hasil = scrape_pinterest(&ukuran_aneh, "https://x").unwrap();
+        assert_eq!(hasil["media"][0]["url"], "https://v/1.mp4");
+        assert_eq!(hasil["media"][0]["quality"], "SD ()");
+    }
+
+    #[test]
+    fn encode_qs_rfc3986() {
         assert_eq!(
             encode_qs("https://x.com/a b?c=1&d=!*()~'"),
             "https%3A%2F%2Fx.com%2Fa%20b%3Fc%3D1%26d%3D%21%2A%28%29~%27"
         );
-        // Tidak seperti `encodeURIComponent`, yang membiarkan `!'()*`.
         assert_eq!(encode_qs("a!*()~'-_."), "a%21%2A%28%29~%27-_.");
     }
 }

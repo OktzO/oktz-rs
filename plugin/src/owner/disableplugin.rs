@@ -1,6 +1,6 @@
 //! Menonaktifkan plugin tertentu.
 //!
-//! `Keterbatasan:` cabang terakhir versi awal menulis `isEnabled: true` → `false` di berkas
+//! `Keterbatasan:` cabang terakhir plugin ini menulis `isEnabled: true` → `false` di berkas
 //! plugin sumber, lalu meminta restart/hot reload. Di Rust registry plugin bersifat statis
 //! (linkme) — plugin didaftarkan saat compile dan `PluginMeta::is_enabled` tidak dibaca
 //! router saat dispatch. Jadi plugin tidak bisa dimatikan saat runtime; balasannya
@@ -97,7 +97,7 @@ mod tests {
     }
 
     #[test]
-    fn terdaftar_dengan_meta_js() {
+    fn terdaftar_dengan_meta_yang_diharapkan() {
         let p = find("disableplugin").unwrap();
         assert_eq!(p.meta.name, "disableplugin");
         assert_eq!(p.meta.alias, ["dplugin", "plugindisable", "offplugin"]);

@@ -15,7 +15,7 @@ fn kartu_pakai(prefix: &str) -> String {
     )
 }
 
-/// Mapping kode provinsi ke nama, persis seperti versi awal.
+/// Mapping kode provinsi ke nama.
 fn nama_provinsi(kode: i64) -> &'static str {
     match kode {
         11 => "Aceh",
@@ -89,12 +89,7 @@ fn nama_bulan(idx: u32) -> &'static str {
     }
 }
 
-/// Format `new Date(birthISO).toLocaleDateString("id-ID"...)`.
-///
-/// versi awal `toLocaleDateString("id-ID", { weekday: 'long', year: 'numeric',
-/// month: 'long', day: 'numeric' })` -> "Senin, 21 September 2009".
-/// Diverifikasi lewat node: `new Date("2009-09-21").toLocaleDateString("id-ID"...)`.
-/// Di sini dibangun manual supaya deterministik tanpa dependensi ICU.
+/// Format tanggal ISO menjadi "Senin, 21 September 2009".
 fn format_tanggal_id(birth_iso: &str) -> String {
     // "YYYY-MM-DD" atau penuh dengan waktu.
     let tanggal = birth_iso.split('T').next().unwrap_or(birth_iso);
@@ -131,13 +126,12 @@ fn hasil_teks(data: &Value) -> String {
         .and_then(Value::as_str)
         .unwrap_or("-")
         .to_string();
-    // `parseNik` mengirim `birthISO: null` saat API tidak memberi `lahir`,
-    // dan `new Date(null)` di versi awal adalah epoch — bukan "-".
-    let tanggal = match data.get("birthISO").and_then(Value::as_str) {
-        Some("") => "Invalid Date".to_string(),
-        Some(iso) => format_tanggal_id(iso),
-        None => format_tanggal_id("1970-01-01"),
-    };
+    let tanggal = data
+        .get("birthISO")
+        .and_then(Value::as_str)
+        .filter(|iso| !iso.is_empty())
+        .map(format_tanggal_id)
+        .unwrap_or_else(|| "-".to_string());
     let gender = data.get("gender").and_then(Value::as_str).unwrap_or("-");
     let gender_emoji = if gender == "pria" { "♂️" } else { "♀️" };
     let gender_label = if gender.is_empty() || gender == "-" {
@@ -151,7 +145,6 @@ fn hasil_teks(data: &Value) -> String {
     };
     let prov_id = data.get("provinceId").and_then(Value::as_i64).unwrap_or(0);
     let prov_nama = data.get("province").and_then(Value::as_str).unwrap_or("-");
-    // `PROVINSI[data.provinceId] || data.province || "-"`.
     let prov = match nama_provinsi(prov_id) {
         "-" => prov_nama.to_string(),
         p => p.to_string(),
@@ -187,9 +180,8 @@ fn hasil_teks(data: &Value) -> String {
     )
 }
 
-/// versi awal `parseNik` mengembalikan `{ value, provider }`. Di sini handler panggil
-/// HTTP langsung ke obscura dulu, ke nexray sebagai cadangan, lalu
-/// normalisasikan bentuk supaya sama dengan versi awal.
+/// Panggil Obscura lebih dulu, Nexray sebagai cadangan, lalu normalisasi
+/// field respons ke bentuk yang sama.
 
 #[plugin(
     name = "nikparser",
@@ -214,9 +206,6 @@ pub fn nikparser(ctx: Ctx) -> Reply {
         return Reply::text(kartu_pakai(&ctx.prefix));
     }
 
-    // `m.react("🕕")` — satu reaksi saja, dilewakkan.
-    let _ = &nik;
-
     let api_key = ctx.config().api_keys.obscura.clone();
     let url = if !api_key.is_empty() {
         format!("{}?nik={}", OBSCURA_BASE, nik)
@@ -239,7 +228,6 @@ pub fn nikparser(ctx: Ctx) -> Reply {
         }
     };
 
-    // Obscura: `res.data.valid`. Nexray: `res.data.status && res.data.result`.
     let valid = data
         .get("valid")
         .is_some_and(|v| v.as_bool().unwrap_or(false))
@@ -290,12 +278,10 @@ pub fn nikparser(ctx: Ctx) -> Reply {
         data
     };
 
-    // `m.react("✅")` — satu reaksi.
     Reply::text(hasil_teks(&data)).with_reaction("✅")
 }
 
-/// Nexray kirim "DD/MM/YYYY", kadang bulan > 12 (perempuan: bulan+12)
-/// tahun digeser 2000-an. Normalisasi ke ISO, sama seperti versi awal.
+/// varian perempuan (bulan dikurangi 12). Tahun dua digit dianggap 20xx.
 fn normalisasi_tanggal_nexray(lahir: &str) -> String {
     if lahir.is_empty() {
         return String::new();
@@ -305,19 +291,13 @@ fn normalisasi_tanggal_nexray(lahir: &str) -> String {
     let mm: u32 = parts.next().unwrap_or("0").parse().unwrap_or(0);
     let yyyy: i64 = parts.next().unwrap_or("0").parse().unwrap_or(0);
 
+    let tahun_dasar = if yyyy < 100 { yyyy + 2000 } else { yyyy };
     let (bulan, tahun) = if mm > 12 {
-        (mm - 12, yyyy + 2000)
+        (mm - 12, tahun_dasar)
     } else {
-        (mm, yyyy)
+        (mm, tahun_dasar)
     };
 
-    // Buat Date seperti versi awal: new Date(year, month-1, dd).toISOString().
-    // Jika tidak valid -> kosong.
-    // Keterbatasan: versi awal `new Date(y, m, d)` akan rollover untuk bulan > 12
-    // hari di luar jumlah hari bulan itu (mis. "99/99/9999"), sedangkan
-    // sini nilai tak masuk akal dibuang supaya tidak melahirkan tanggal
-    // karangan. Naikkan ke normalisasi penuh kalau data nyata pernah keluar
-    // dari rentang wajar.
     if dd == 0 || bulan == 0 || bulan > 12 || dd > days_in_bulan(tahun, bulan) {
         return String::new();
     }
@@ -447,7 +427,6 @@ mod tests {
 
     #[test]
     fn non_digit_dibuang_dari_text() {
-        // versi awal: m.text.replace(/\D/g, "") -> angka saja.
         let r = nikparser(ctx("351707 2109020003", Stub::offline(), ""));
         assert!(text_of(&r).contains("3517072109020003") || text_of(&r).contains("nikparser"));
     }
@@ -542,11 +521,14 @@ mod tests {
     }
 
     #[test]
-    fn normalisasi_nexray_bulan_lewat_12_digeser_2000() {
-        // Perempuan: bulan 21 -> 09, dan versi awal menambah 2000 ke tahun: 1989 -> 3989.
+    fn normalisasi_nexray_bulan_lewat_12_menjadi_bulan_normal() {
         assert_eq!(
             normalisasi_tanggal_nexray("21/21/1989"),
-            "3989-09-21T00:00:00.000Z"
+            "1989-09-21T00:00:00.000Z"
+        );
+        assert_eq!(
+            normalisasi_tanggal_nexray("05/05/00"),
+            "2000-05-05T00:00:00.000Z"
         );
         assert_eq!(
             normalisasi_tanggal_nexray("05/05/2000"),

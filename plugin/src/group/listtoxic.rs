@@ -82,7 +82,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("listtoxic").unwrap();
         assert_eq!(p.meta.name, "listtoxic");
         assert_eq!(p.meta.alias, ["toxiclist", "katatoxic", "lihatkata"]);
@@ -102,7 +102,7 @@ mod tests {
     }
 
     #[test]
-    fn the_default_table_is_the_js_list_verbatim() {
+    fn the_default_table_is_the_list_verbatim() {
         assert_eq!(DEFAULT_TOXIC_WORDS.len(), 20);
         assert_eq!(DEFAULT_TOXIC_WORDS[0], "anjing");
         assert_eq!(DEFAULT_TOXIC_WORDS[12], "jancok");

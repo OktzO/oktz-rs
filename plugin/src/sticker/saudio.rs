@@ -1,4 +1,4 @@
-//! Sound sticker (sticker + audio), port.
+//! Sound sticker (sticker + audio).
 
 use oktz_plugin_api::{
     Ctx, EXIF_EMOJIS, HttpCall, IncomingKind, MediaSource, QuotedKind, Reply, StickerOpsi,
@@ -23,8 +23,7 @@ fn kartu_bantuan(prefix: &str) -> String {
     )
 }
 
-/// Foto/video/stiker yang dikirim BERSAMA caption sama-sama jadi target,
-/// seperti `const target = m.quoted || m` di versi awal.
+/// Foto/video/stiker yang dikirim bersama caption dapat menjadi target.
 fn kind_dari_media(kind: IncomingKind) -> QuotedKind {
     match kind {
         IncomingKind::Image => QuotedKind::Image,
@@ -65,7 +64,7 @@ pub(crate) fn webp_beranimasi(data: &[u8]) -> bool {
 /// WAJIB 512 (kanvas penuh, sama seperti `.s`) supaya sticker tidak mengecil
 /// tanpa perlu; rung berikutnya hanya dipakai kalau byte masih di atas
 /// [`MAKS_ANIMASI`]. Enam rung awal menurunkan kanvas/kualitas dengan durasi
-/// penuh; sisanya menurunkan durasi sampai pasti muat, seperti bot JS
+/// penuh; sisanya menurunkan durasi sampai pasti muat
 /// (`duration -= 1` sampai WebP ≤ 1 MB). Tanpa ekor ini WebP 25 detik bisa
 /// tetap 1,2 MB dan WA menolak download stiker animasi.
 const TANGGA_WEBP: [(u32, u32, u32, u32); 12] = [

@@ -5,9 +5,7 @@ use serde_json::{Map, Value};
 
 pub(crate) const NO_QUOTE: &str = "❌ *Reply pesan yang ingin di-inspect*";
 
-/// `JSON.stringify(m.quoted, null, 2)`.
 ///
-/// `QuotedMessage` adalah subset terstruktur dari `m.quoted` Baileys, jadi
 /// stringify harus dibangun ulang dari field yang benar-benar ada. Kunci
 /// memakai nama protobuf yang dipakai plugin lain di repo (`participant`,
 /// `remoteJid`, `fileName`) supaya bentuknya masih recognizable.
@@ -21,7 +19,6 @@ pub(crate) fn quoted_json(q: &QuotedMessage) -> String {
     map.insert("mimetype".into(), serde_json::json!(q.mimetype));
     map.insert("fileName".into(), serde_json::json!(q.file_name));
     map.insert("fromMe".into(), serde_json::json!(q.from_me));
-    // `JSON.stringify` dengan indent 2 — pretty printer yang sama.
     serde_json::to_string_pretty(&Value::Object(map)).unwrap_or_default()
 }
 
@@ -86,11 +83,14 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = find("q").unwrap();
         assert_eq!(p.meta.name, "q");
         assert_eq!(p.meta.alias, ["quoted", "inspect"]);
-        assert_eq!(p.meta.category, "tools", "nilai JS menang atas nama folder");
+        assert_eq!(
+            p.meta.category, "tools",
+            "nilai plugin menang atas nama folder"
+        );
         assert_eq!(
             p.meta.description,
             "Ambil JSON message dari pesan yang direply"

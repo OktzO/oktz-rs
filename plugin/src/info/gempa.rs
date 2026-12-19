@@ -1,57 +1,31 @@
 //! Info gempa terkini dari BMKG.
 //!
-//! `Keterbatasan:`
-//! 1. `sock.sendMedia(m.chat, Buffer.from(imgRes.data), text, m, {type:'image'})`
 //! dijawab `Reply::image(MediaSource::url(..), text)`.
-//! `MediaSource::Url` baru di-fetch saat pipeline mengirim, sedangkan versi awal
-//! men-download dulu di `:52-55`; akibatnya `catch` di `:59` yang turun
-//! `m.reply(text..)` tidak bisa terjadi di sini.
-//! 2. `contextInfo: saluranCtx()` tidak punya field
 //! di `Reply` — badge forwarded-newsletter hilang.
-//! 3. `m.react('🕕')` di `:21` tidak ikut: `Reply::Reaction` hanya bisa
 //! membawa satu emoji, jadi yang dipasang adalah reaksi cabang akhir
 //! (`✅` atau `☢`). Sama seperti `crate::info::jadwalbola`.
 
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 use serde_json::Value;
 
-use crate::common::js_truthy;
-
 const URL_JSON: &str = "https://data.bmkg.go.id/DataMKG/TEWS/autogempa.json";
 const URL_SHAKEMAP: &str = "https://data.bmkg.go.id/DataMKG/TEWS/";
 
-/// `const g = response.data.Infogempa.gempa` lalu `g.Shakemap`
 /// di `:30`. Kalau `gempa` tidak ada di payload, baris pertama tidak melempar
 /// Yang melempar adalah pembacaan properti di baris berikutnya, jadi
-/// pesannya adalah `TypeError` V8 itu, bukan teks buatan plugin.
 const MISSING_PAYLOAD: &str = "Cannot read properties of undefined (reading 'Shakemap')";
 
-/// `${nilai}` di dalam template literal versi awal — `String(x)`.
-///
-/// Field BMKG diinterpolasi apa adanya, jadi nilai yang hilang ikut tampil
-/// sebagai `undefined`, bukan sebagai string kosong.
-pub(crate) fn js_str(v: Option<&Value>) -> String {
+pub(crate) fn field_text(v: Option<&Value>) -> String {
     match v {
-        None | Some(Value::Null) => String::from("-"),
         Some(Value::String(s)) => s.clone(),
         Some(Value::Bool(b)) => b.to_string(),
         Some(Value::Number(n)) => n.to_string(),
-        // `String([1, 2])` = `"1,2"`, dan elemen null/undefined jadi "".
-        Some(Value::Array(a)) => a
-            .iter()
-            .map(|x| match x {
-                Value::Null => String::new(),
-                other => js_str(Some(other)),
-            })
-            .collect::<Vec<_>>()
-            .join(","),
-        Some(Value::Object(_)) => String::from("[object Object]"),
+        _ => String::from("-"),
     }
 }
 
-/// `const text =...`.
 fn caption(g: &Value) -> String {
-    let f = |k: &str| js_str(g.get(k));
+    let f = |k: &str| field_text(g.get(k));
     let mut t = crate::common::i18n_tr("plugins.gempa.k77488fbf9d");
     t.push_str(&crate::common::i18n_tr_fill(
         "plugins.gempa.k9b60cad6e6",
@@ -97,7 +71,6 @@ fn caption(g: &Value) -> String {
     t
 }
 
-/// `catch (e)`: `❌ *Gagal…*\n\n> ${e.message || "Coba lagi nanti"}`.
 fn gagal(pesan: &str) -> Reply {
     let pesan = if pesan.is_empty() {
         "Coba lagi nanti"
@@ -143,12 +116,11 @@ pub fn gempa(ctx: Ctx) -> Reply {
     };
 
     let text = caption(&g);
-    // `g.Shakemap ? `…/${g.Shakemap}`: null` — nilai
-    // kosong itu falsy, jadi tidak jadi URL.
     let shakemap = g
         .get("Shakemap")
-        .filter(|v| js_truthy(Some(*v)))
-        .map(|v| js_str(Some(v)));
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
 
     match shakemap {
         Some(file) => Reply::image(MediaSource::url(format!("{URL_SHAKEMAP}{file}")), text)
@@ -243,7 +215,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("gempa").unwrap();
         assert_eq!(p.meta.name, "gempa");
         assert_eq!(p.meta.alias, ["bmkg", "infogempa", "earthquake"]);
@@ -307,10 +279,7 @@ mod tests {
         let r = run(Stub::with(
             r#"{"Infogempa":{"gempa":{"Tanggal":"X","Shakemap":""}}}"#,
         ));
-        assert!(
-            !r.has_media(),
-            "string kosong itu falsy -> tidak ada gambar"
-        );
+        assert!(!r.has_media(), "Shakemap kosong berarti tidak ada gambar");
         assert!(teks(&r).ends_with("_Sumber: BMKG Indonesia_"));
     }
 
@@ -331,7 +300,7 @@ mod tests {
     }
 
     #[test]
-    fn a_payload_without_the_gempa_node_takes_the_error_branch() {
+    fn a_payload_without_the_gempa_object_takes_the_error_branch() {
         let r = run(Stub::with(r#"{"Infogempa":{}}"#));
         assert!(!r.has_media());
         assert_eq!(
@@ -360,26 +329,25 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_error_message_falls_back_to_the_js_default() {
+    fn an_empty_error_message_falls_back_to_the_default() {
         assert_eq!(
             teks(&gagal("")),
             "❌ *Gagal mengambil data gempa*\n\n> Coba lagi nanti",
-            "`e.message || \"Coba lagi nanti\"`"
         );
     }
 
     #[test]
-    fn js_str_mirrors_string_coercion_for_the_shapes_bmkg_can_send() {
-        assert_eq!(js_str(None), "-");
-        assert_eq!(js_str(Some(&Value::Null)), "-");
+    fn field_text_handles_scalar_and_missing_values() {
+        assert_eq!(field_text(None), "-");
+        assert_eq!(field_text(Some(&Value::Null)), "-");
         assert_eq!(
-            js_str(Some(&serde_json::json!("-7.42, 110.12"))),
+            field_text(Some(&serde_json::json!("-7.42, 110.12"))),
             "-7.42, 110.12"
         );
-        assert_eq!(js_str(Some(&serde_json::json!(4))), "4");
-        assert_eq!(js_str(Some(&serde_json::json!(true))), "true");
-        assert_eq!(js_str(Some(&serde_json::json!([1, "a", null]))), "1,a,");
-        assert_eq!(js_str(Some(&serde_json::json!({}))), "[object Object]");
+        assert_eq!(field_text(Some(&serde_json::json!(4))), "4");
+        assert_eq!(field_text(Some(&serde_json::json!(true))), "true");
+        assert_eq!(field_text(Some(&serde_json::json!([1, "a", null]))), "-");
+        assert_eq!(field_text(Some(&serde_json::json!({}))), "-");
     }
 
     #[test]

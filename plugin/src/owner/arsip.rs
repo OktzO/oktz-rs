@@ -3,7 +3,7 @@
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
 /// Membuang karakter non-digit dari nomor telepon,
-/// `num.replace(/[^0-9]/g, "")` di versi awal.
+/// Ambil digit saja dari nomor.
 fn digits_only(s: &str) -> String {
     s.chars().filter(|c| c.is_ascii_digit()).collect()
 }
@@ -27,7 +27,7 @@ fn target_jid_dari_quoted(q: &oktz_plugin_api::QuotedMessage) -> Option<String> 
     }
 }
 
-/// Teks bantuan untuk cabang yang tidak menemukan target, sama persis dengan versi awal.
+/// Teks bantuan untuk cabang yang tidak menemukan target, sama persis dengan plugin ini.
 fn bantuan(prefix: &str) -> String {
     crate::common::i18n_tr_fill(
         "plugins.arsip.k6da2c046de",
@@ -93,7 +93,6 @@ pub fn arsip(ctx: Ctx) -> Reply {
     }
 
     // Cabang "semua" — arsipkan semua grup. Tidak ada daftar grup di Ctx,
-    // jadi tidak bisa mencerminkan `sock.groupFetchAllParticipating` secara
     // utuh. Kembalikan teks bantuan dengan catatan.
     if action == "semua" {
         return Reply::text(
@@ -154,7 +153,7 @@ mod tests {
         let p = oktz_plugin_api::find("arsip").unwrap();
         assert_eq!(p.meta.name, "arsip");
         assert_eq!(p.meta.commands, ["archive"]);
-        assert!(p.meta.alias.is_empty(), "alias JS: []");
+        assert!(p.meta.alias.is_empty(), "alias kosong");
         assert_eq!(p.meta.category, "owner");
         assert_eq!(p.meta.cooldown, 3);
         assert_eq!(p.meta.energi, 0);
@@ -165,7 +164,7 @@ mod tests {
     #[test]
     fn tanpa_target_mengembalikan_bantuan() {
         let mut c = ctx();
-        c.is_group = true; // JS: private chat tanpa argumen mengarsipkan chat itu sendiri
+        c.is_group = true; // private chat tanpa argumen mengarsipkan chat itu sendiri
         let r = arsip(c);
         assert!(text_of(&r).contains("📁 *ᴀʀsɪᴘ ᴄʜᴀᴛ*"));
         assert!(text_of(&r).contains(".arsip 628xxx"));

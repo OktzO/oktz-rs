@@ -3,7 +3,7 @@
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 use serde_json::Value;
 
-use crate::common::js_falsy;
+use crate::common::host_dari;
 
 /// Endpoint aggregator neoxr.
 pub(crate) const ENDPOINT: &str = "https://api.neoxr.eu/api/pixeldrain";
@@ -31,30 +31,25 @@ pub(crate) fn terlalu_besar(size: &str) -> String {
     )
 }
 
-/// `/^(https?:\/\/[\w.-]*\.?pixeldrain\.com\/)/`.
-///
-/// Regex versi awal ini TIDAK punya flag `i`, jadi `HTTPS://PIXELDRAIN.COM/` ditolak.
-/// `[\w.-]*` juga tidak dikunci ke batas label, jadi `evilpixeldrain.com/`
-/// tetap lolos — dua keanehan itu ikut dipertahankan, bukan diperbaiki.
+/// URL http/https dengan host `pixeldrain.com` atau subdomainnya.
 pub(crate) fn is_pixeldrain_url(url: &str) -> bool {
-    let rest = if let Some(r) = url.strip_prefix("https://") {
-        r
-    } else if let Some(r) = url.strip_prefix("http://") {
-        r
-    } else {
+    if url.trim() != url {
+        return false;
+    }
+    let Some(host) = host_dari(url) else {
         return false;
     };
-    let Some(ix) = rest.find("pixeldrain.com/") else {
+    if host != "pixeldrain.com" && !host.ends_with(".pixeldrain.com") {
+        return false;
+    }
+    let Some((_, rest)) = url.split_once("://") else {
         return false;
     };
-    // `\w` di versi awal ASCII saja: `A-Za-z0-9_`.
-    rest[..ix]
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.' || c == '-')
+    let authority_len = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    rest[authority_len..].starts_with('/')
 }
 
-/// `encodeURIComponent` — BEDA dari `searchParams.set`
-/// milik `douyindl::query_encode`: spasi jadi `%20`, bukan `+`.
+/// Encode komponen query URL (spasi menjadi `%20`, bukan `+`).
 pub(crate) fn encode_uri_component(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     for b in raw.bytes() {
@@ -86,9 +81,8 @@ pub(crate) fn api_url(url: &str, apikey: &str) -> String {
     )
 }
 
-/// `String(x)` untuk nilai JSON — dipakai untuk `file.url` yang masuk
-/// `sendMedia`. `null` ikut jadi string kosong, sama seperti di versi awal.
-fn js_to_string(v: &Value) -> String {
+/// Nilai JSON untuk field URL/nama berkas; null/objek menjadi string kosong.
+fn teks_nilai(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
         Value::Number(n) => n.to_string(),
@@ -97,39 +91,21 @@ fn js_to_string(v: &Value) -> String {
     }
 }
 
-/// `file.size?.match(/([\d.]+)\s*(MB|GB|KB)/i)`.
-///
-/// `?.` hanya short-circuit kalau `size` `null`/`undefined`. Kalau `size` ada
-/// tapi BUKAN string (angka, objek, array), `.match` bukan method dan versi awal melempar
-/// `TypeError` — itu masuk cabang `catch`. Bentuk itu dipisah di sini lewat
-/// [`SizeField`] supaya tidak hilang.
-#[derive(Debug, Clone, Copy)]
-pub(crate) enum SizeField<'a> {
-    /// `null` atau `undefined` — `?.` berhenti, `sizeMatch` jadi `undefined`.
-    Absent,
-    /// String — `String.prototype.match` dipanggil.
-    Text(&'a str),
-    /// Ada tapi bukan string — versi awal melempar `TypeError`.
-    BukanTeks,
+/// Nilai `file.size` bila berupa teks.
+pub(crate) fn size_text<'a>(file: Option<&'a Value>) -> Option<&'a str> {
+    file.and_then(|f| f.get("size")).and_then(Value::as_str)
 }
 
-/// `/([\d.]+)\s*(MB|GB|KB)/i` + konversi ke MB.
-///
-/// Hanya kemunculan PERTAMA yang dipakai. Nilai dibaca dengan `parseFloat`, jadi
-/// `"1.2.3"` terbaca `1.2`; `"."` jadi `NaN` dan perbandingan mana pun
-/// NaN bernilai false, jadi `sizeInMB` praktis tetap 0.
-pub(crate) fn size_in_mb(size: SizeField<'_>) -> f64 {
-    let SizeField::Text(raw) = size else {
-        return 0.0;
-    };
+/// Konversi teks ukuran berisi angka + satuan KB/MB/GB ke MB.
+pub(crate) fn size_in_mb(raw: &str) -> Option<f64> {
     let Some((value, unit)) = ukuran_dalam(raw) else {
-        return 0.0;
+        return raw.trim().trim_end_matches('.').parse::<f64>().ok();
     };
-    match unit {
+    Some(match unit {
         Unit::Gb => value * 1024.0,
         Unit::Mb => value,
         Unit::Kb => value / 1024.0,
-    }
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -161,7 +137,8 @@ fn ukuran_dalam(raw: &str) -> Option<(f64, Unit)> {
         let Some(unit) = unit_dari(&raw[k..]) else {
             continue;
         };
-        return Some((parse_float_js(&raw[i..j]), unit));
+        let value = raw[i..j].trim_end_matches('.').parse::<f64>().ok()?;
+        return Some((value, unit));
     }
     None
 }
@@ -180,46 +157,23 @@ fn unit_dari(raw: &str) -> Option<Unit> {
     }
 }
 
-/// `parseFloat` untuk potongan yang hanya berisi digit dan titik: berhenti
-/// karakter pertama yang bukan bagian angka. `"1.2.3"` -> 1.2, `"5."` -> 5,
-/// `"."` -> NaN (dan NaN membuat semua perbandingan di handler bernilai false).
-fn parse_float_js(raw: &str) -> f64 {
-    let mut teks = String::new();
-    let mut sudah_titik = false;
-    for c in raw.chars() {
-        if c == '.' {
-            if sudah_titik {
-                break;
-            }
-            sudah_titik = true;
-        }
-        teks.push(c);
-    }
-    while teks.ends_with('.') {
-        teks.pop();
-    }
-    if teks.is_empty() {
-        return f64::NAN;
-    }
-    teks.parse().unwrap_or(f64::NAN)
-}
-
-/// `f()` — selalu resolve, tidak pernah melempar. Status
-/// `>= 400` dan error transport keduanya jadi `null`.
-fn f_equivalent(ctx: &Ctx, url: &str) -> Value {
+/// Ambil JSON dari GET; error transport/status menjadi `null`.
+fn ambil_json(ctx: &Ctx, url: &str) -> Value {
     match ctx.http.get(url) {
         Ok(res) => res.json().unwrap_or(Value::Null),
         Err(_) => Value::Null,
     }
 }
 
-/// Klasifikasi `file.size` sesuai perilaku `?.match` di versi awal.
-fn size_field(file: Option<&Value>) -> SizeField<'_> {
-    match file.and_then(|f| f.get("size")) {
-        None | Some(Value::Null) => SizeField::Absent,
-        Some(Value::String(s)) => SizeField::Text(s.as_str()),
-        Some(_) => SizeField::BukanTeks,
-    }
+fn respons_valid(data: &Value) -> bool {
+    let status_ok = match data.get("status") {
+        Some(Value::Bool(b)) => *b,
+        Some(Value::Number(n)) => n.as_f64().is_some_and(|f| f != 0.0),
+        Some(Value::String(s)) => !s.is_empty(),
+        _ => false,
+    };
+    let data_ok = data.get("data").is_some_and(|v| !v.is_null());
+    status_ok && data_ok
 }
 
 #[plugin(
@@ -246,46 +200,31 @@ pub fn pixeldraindl(ctx: Ctx) -> Reply {
         return Reply::text(help(&ctx.prefix));
     }
 
-    let data = f_equivalent(&ctx, &api_url(url, &ctx.config().api_keys.neoxr));
+    let data = ambil_json(&ctx, &api_url(url, &ctx.config().api_keys.neoxr));
 
-    // `!data?.status || !data?.data` — keduanya pakai falsiness versi awal, bukan
-    // `=== true` atau sekadar "key tidak ada".
-    if js_falsy(data.get("status")) || js_falsy(data.get("data")) {
+    if !respons_valid(&data) {
         return Reply::text(TIDAK_ADA).with_reaction("❌");
     }
 
     let file = data.get("data");
-
-    // `file.size?.match(...)` pada nilai non-string melempar `TypeError`,
-    // itu satu-satunya jalan yang masih hidup ke cabang `catch`.
-    let size = size_field(file);
-    let mb = size_in_mb(size);
-    let size_teks = match size {
-        SizeField::Absent => String::new(),
-        SizeField::Text(s) => s.to_string(),
-        SizeField::BukanTeks => {
-            return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
-        }
-    };
+    let size_teks = size_text(file).unwrap_or_default();
+    let mb = size_in_mb(size_teks).unwrap_or(0.0);
 
     if mb > 0.0 && mb <= 100.0 {
-        // `sendMedia` document dari URL, nama berkas
-        // dari `file.filename`, mimetype bawaan `application/octet-stream`.
         let url_file = file
             .and_then(|f| f.get("url"))
-            .map(js_to_string)
+            .map(teks_nilai)
             .unwrap_or_default();
         let nama = file
             .and_then(|f| f.get("filename"))
-            .map(js_to_string)
+            .map(teks_nilai)
             .unwrap_or_default();
         return Reply::document(MediaSource::url(url_file), nama).with_reaction("✅");
     }
     if mb > 100.0 {
-        return Reply::text(terlalu_besar(&size_teks)).with_reaction("✅");
+        return Reply::text(terlalu_besar(size_teks)).with_reaction("✅");
     }
 
-    // `mb == 0`: tidak ada cabang yang menyala, tapi `m.react("✅")` tetap jalan.
     Reply::None.with_reaction("✅")
 }
 
@@ -391,7 +330,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = find("pixeldraindl").unwrap();
         assert_eq!(p.meta.name, "pixeldraindl");
         assert_eq!(p.meta.alias, ["pddl", "pixeldrain", "pddownload"]);
@@ -448,21 +387,18 @@ mod tests {
     }
 
     #[test]
-    fn the_unanchored_regex_quirks_of_the_js_are_kept() {
+    fn pixeldrain_url_uses_exact_host_validation() {
         for good in [
             "https://pixeldrain.com/u/x",
             "http://pixeldrain.com/u/x",
+            "HTTPS://PIXELDRAIN.COM/u/x",
             "https://sub.pixeldrain.com/u/x",
             "https://a-b.pixeldrain.com/u/x",
-            // `[\w.-]*` tidak dikunci ke batas label.
-            "https://evilpixeldrain.com/u/x",
         ] {
             assert!(is_pixeldrain_url(good), "harus lolos: {good}");
         }
         for bad in [
-            // Regex tidak punya flag `i`.
-            "HTTPS://PIXELDRAIN.COM/u/x",
-            "Https://pixeldrain.com/u/x",
+            "https://evilpixeldrain.com/u/x",
             "https://pixeldrain.com.evil.example/u/x",
             "https://pixeldrain.com",
             "pixeldrain.com/u/x",
@@ -475,15 +411,13 @@ mod tests {
 
     #[test]
     fn the_first_argument_is_trimmed_before_the_guard() {
-        // `args[0]?.trim()` — spasi di tepi hilang sebelum regex, jadi URL
-        // sama menolak sebagai mentah tapi lolos setelah di-trim.
+        // Spasi di tepi dibuang sebelum validasi URL.
         assert!(!is_pixeldrain_url("  https://pixeldrain.com/u/x  "));
         let r = run(
             Stub::json(ok_file(serde_json::json!("5 MB"))),
             &["  https://pixeldrain.com/u/x  "],
         );
         assert_eq!(reaksi(&r), Some("✅"));
-        // Dokumen terkirim — bukan URL teks seperti port lama.
         let isi = match r.without_mutations() {
             Reply::Reaction { reply, .. } => reply.as_ref(),
             lain => lain,
@@ -493,8 +427,7 @@ mod tests {
 
     #[test]
     fn api_key_neoxr_dibaca_dari_runtime() {
-        // `config.APIkey?.neoxr` dibaca saat runtime,
-        // bukan konstanta kosong hasil port lama.
+        // Kunci API dibaca dari runtime.
         let http = Stub::json(ok_file(serde_json::json!("5 MB")));
         run_with_key(
             http.clone(),
@@ -523,52 +456,32 @@ mod tests {
     }
 
     #[test]
-    fn the_size_regex_reads_the_first_unit_it_finds() {
-        let mb = |s: &str| size_in_mb(SizeField::Text(s));
+    fn size_parser_reads_known_units() {
+        let mb = |s: &str| size_in_mb(s).unwrap_or(0.0);
         assert_eq!(mb("5 MB"), 5.0);
         assert_eq!(mb("5MB"), 5.0);
-        assert_eq!(mb("12 mb"), 12.0, "flag i, lalu di-upper");
+        assert_eq!(mb("12 mb"), 12.0);
         assert_eq!(mb("abc 7 GB"), 7168.0);
         assert_eq!(mb("2048 KB"), 2.0);
         assert_eq!(mb("1024 KB"), 1.0);
-        assert_eq!(mb("5  MB"), 5.0, "spasi di \\s* boleh nol");
-        assert_eq!(mb("1.2.3 MB"), 1.2, "parseFloat berhenti di titik kedua");
-        // `([\d.]+)\s*(MB|GB|KB)` mewajibkan satuan, jadi angka tanpa unit tidak cocok.
-        assert_eq!(mb("5."), 0.0);
-        assert_eq!(mb("5 MB extra GB"), 5.0, "hanya kemunculan pertama");
-        for tanpa in ["12345 bytes", "5 XB", "MB", "", "abc"] {
-            assert_eq!(mb(tanpa), 0.0, "{tanpa:?}");
+        assert_eq!(mb("5  MB"), 5.0);
+        assert_eq!(mb("5."), 5.0);
+        assert_eq!(mb("5 MB extra GB"), 5.0);
+        for tanpa in ["12345 bytes", "5 XB", "MB", "", "abc", "1.2.3 MB", ". MB"] {
+            assert_eq!(size_in_mb(tanpa), None, "{tanpa:?}");
         }
-        // `parseFloat(".")` = NaN: semua perbandingan dengan NaN false, jadi
-        // `sizeInMB` praktis 0 dan tidak ada cabang yang menyala.
-        assert!(mb(". MB").is_nan());
-        assert!(mb(". MB").partial_cmp(&0.0).is_none());
-        assert!(mb(". MB").partial_cmp(&100.0).is_none());
     }
 
     #[test]
-    fn a_size_field_that_is_not_text_is_a_type_error_in_js() {
-        assert_eq!(size_in_mb(SizeField::Absent), 0.0);
-        assert_eq!(size_in_mb(SizeField::BukanTeks), 0.0);
+    fn a_non_text_size_is_ignored_as_unknown_size() {
         for nilai in [
             serde_json::json!(5),
             serde_json::json!(true),
             serde_json::json!([]),
             serde_json::json!({}),
+            serde_json::json!("5 MB"),
+            serde_json::json!(null),
         ] {
-            let r = run(
-                Stub::json(ok_file(nilai.clone())),
-                &["https://pixeldrain.com/u/x"],
-            );
-            assert_eq!(
-                text_of(&r).as_deref(),
-                Some(crate::common::error_template_bawaan(".", "pixeldraindl").as_str()),
-                "{nilai}"
-            );
-            assert_eq!(reaksi(&r), Some("☢"), "{nilai}");
-        }
-        // String dan null tidak melempar — keduanya jalan biasa.
-        for nilai in [serde_json::json!("5 MB"), serde_json::json!(null)] {
             let r = run(
                 Stub::json(ok_file(nilai.clone())),
                 &["https://pixeldrain.com/u/x"],
@@ -659,13 +572,11 @@ mod tests {
     }
 
     #[test]
-    fn a_truthy_non_boolean_status_is_accepted_like_in_js() {
-        // `!data?.status` memakai falsiness versi awal, bukan `status === true`.
+    fn non_boolean_status_values_are_accepted() {
         for status in [
+            serde_json::json!(true),
             serde_json::json!(1),
             serde_json::json!("true"),
-            serde_json::json!([]),
-            serde_json::json!({}),
         ] {
             let body = serde_json::json!({ "status": status, "data": { "url": "https://cdn/f", "size": "1 MB" } });
             let r = run(Stub::json(body.clone()), &["https://pixeldrain.com/u/x"]);
@@ -698,7 +609,6 @@ mod tests {
     #[test]
     #[ignore = "uji jaringan Pixeldrain; set OKTZ_TEST_PIXELDRAIN_URL dan APIKEY_NEOXR bila perlu"]
     fn live_pixeldraindl_mengambil_dokumen() {
-        // Uji live padanan.
         use crate::download::live_test::{assert_media, env_required, live_ctx};
 
         let url = env_required("OKTZ_TEST_PIXELDRAIN_URL");

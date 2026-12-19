@@ -1,10 +1,7 @@
 //! Gambar pemutar Apple Music dari foto.
 //!
-//! `Keterbatasan:` kunci upload `TERMAI_UPLOAD_KEY` dibaca dari `process.env` di versi
-//! awal, yang tidak ada di `Ctx`; port menggunakan `""` (mirip `|| ""` di versi awal).
-//! Tambahkan kolom kunci ke `Runtime` kalau router mengeksposnya nanti. Catatan: baris `pub
-//! mod applemusic;` perlu ditambah ke `src/canvas/mod.rs` secara manual (mod.rs milik
-//! plugin lain).
+//! Kunci upload `TERMAI_UPLOAD_KEY` belum tersedia di `Ctx`/`Runtime`, sehingga
+//! permintaan unggah memakai string kosong sampai konfigurasi menyediakannya.
 
 use oktz_plugin_api::{
     Ctx, HttpCall, HttpError, HttpGet, IncomingKind, MediaSource, MultipartPart, Reply, plugin,
@@ -26,14 +23,12 @@ fn help(prefix: &str) -> String {
     )
 }
 
-/// `TERMAI_UPLOAD_KEY` hanya ada di `process.env` versi awal; `Ctx` tidak mengekspos
-// env, jadi `""` — sama dengan `process.env.TERMAI_UPLOAD_KEY || ""`.
+/// Kunci unggah Termai; kosong sampai `Runtime` mengekspos konfigurasi tersebut.
 fn termai_key() -> &'static str {
     ""
 }
 
-/// Unggah cover ke termai, ambil `path`
-// `files[0].url`; kalau keduanya tidak ada → `Error('Upload gagal')`.
+/// Unggah cover ke Termai dan ambil `path` atau `files[0].url`.
 fn upload_cover(http: &dyn HttpGet, buffer: &[u8]) -> Result<String, String> {
     let url = format!("https://c.termai.cc/api/upload?key={}", termai_key());
     let res = http
@@ -74,7 +69,7 @@ fn apple_music_url(title: &str, artist: &str, cover_url: &str) -> String {
     )
 }
 
-/// Pesan gagal gabung (versi awal `catch` tangkap semua: upload, API).
+/// Pesan gagal saat unggah atau API canvas gagal.
 const GAGAL_CANVAS: &str = "Maaf, gagal membuat canvas Apple Music. Coba lagi beberapa saat.";
 
 #[plugin(
@@ -410,7 +405,7 @@ mod tests {
     }
 
     #[test]
-    fn terdaftar_dengan_meta_js() {
+    fn terdaftar_dengan_metadata() {
         let p = oktz_plugin_api::find("applemusic-canvas").unwrap();
         assert_eq!(p.meta.name, "applemusic-canvas");
         assert_eq!(p.meta.alias, ["applemusic", "applecanvas"]);

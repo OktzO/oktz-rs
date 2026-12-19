@@ -1,13 +1,10 @@
 //! Stok GAG2 Watch dari `my.izuka-api.xyz`.
 //!
-//! `Keterbatasan:` reaksi hilang sebagian. versi awal bereaksi `🕕` di awal lalu `✅`, `❌`,
 //! atau `☢`; `Reply::Reaction` hanya bisa membawa satu emoji, jadi hanya reaksi terakhir
 //! yang ikut.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 use serde_json::Value;
-
-use crate::common::{js_falsy, js_truthy_value};
 
 pub(crate) const URL: &str = "https://my.izuka-api.xyz/api/tools/gag2-watch?watchItems=Seed";
 
@@ -15,10 +12,8 @@ pub(crate) const URL: &str = "https://my.izuka-api.xyz/api/tools/gag2-watch?watc
 ///
 pub(crate) const NO_DATA: &str = "Maaf, data GAG2 tidak ditemukan atau sistem sedang bermasalah.";
 
-/// Cabang `catch`.
 pub(crate) const FAILED: &str = "Terjadi kesalahan saat mengambil data GAG. Coba lagi nanti.";
 
-/// `${value}` di versi awal — `undefined` untuk field yang hilang.
 fn interp(v: Option<&Value>) -> String {
     match v {
         None => "-".to_string(),
@@ -28,9 +23,8 @@ fn interp(v: Option<&Value>) -> String {
     }
 }
 
-/// `arr || '-'` — fallback kalau nilai falsy.
 fn or_dash(v: Option<&Value>) -> String {
-    if v.is_some_and(js_truthy_value) {
+    if crate::info::present(v) {
         interp(v)
     } else {
         "-".to_string()
@@ -38,8 +32,6 @@ fn or_dash(v: Option<&Value>) -> String {
 }
 
 /// `*TITLE:*\n` + `- {name}: {quantity}\n` per item, lalu baris kosong.
-/// . `Err` kalau `arr` bukan array — di versi awal `.forEach`
-/// melempar TypeError yang ditangkap `catch`.
 fn item_list(arr: Option<&Value>, title: &str) -> Result<String, String> {
     let items = arr
         .and_then(Value::as_array)
@@ -68,12 +60,9 @@ pub(crate) fn render(stock: &Value) -> Result<String, String> {
         or_dash(stock.get("restockInLabel"))
     ));
 
-    // `if (weather && weather.active)` — `weather.active` pada nilai non-objek
-    // selalu `undefined`, jadi tidak pernah salah masuk ke blok ini.
-    if let Some(weather) = stock.get("weather").filter(|w| js_truthy_value(w))
-        && weather.get("active").is_some_and(js_truthy_value)
+    if let Some(weather) = stock.get("weather").filter(|w| w.is_object())
+        && weather.get("active").and_then(Value::as_bool) == Some(true)
     {
-        // `weather.type.toUpperCase()` melempar kalau `type` hilang.
         let kind = weather
             .get("type")
             .and_then(Value::as_str)
@@ -93,7 +82,7 @@ pub(crate) fn render(stock: &Value) -> Result<String, String> {
 
     txt.push_str(&item_list(stock.get("seeds"), "SEEDS")?);
     txt.push_str(&item_list(stock.get("gear"), "GEAR")?);
-    let crates = item_list(stock.get("crates"), "CRATES")?; // Blok terakhir JS tidak menambah baris kosong sebelum `reply(txt)`.
+    let crates = item_list(stock.get("crates"), "CRATES")?;
     txt.push_str(crates.trim_end_matches('\n'));
     Ok(txt)
 }
@@ -116,16 +105,15 @@ pub fn gagwatch(ctx: Ctx) -> Reply {
         Err(_) => return Reply::text(FAILED).with_reaction("☢"),
     };
     let data = res.json().unwrap_or(Value::Null);
-    if js_falsy(data.get("status"))
-        || js_falsy(data.get("data"))
-        || js_falsy(data.get("data").and_then(|d| d.get("stock")))
+    if !crate::info::present(data.get("status"))
+        || !crate::info::present(data.get("data"))
+        || !crate::info::present(data.get("data").and_then(|d| d.get("stock")))
     {
         return Reply::text(NO_DATA).with_reaction("❌");
     }
-    let stock = data
-        .get("data")
-        .and_then(|d| d.get("stock"))
-        .expect("sudah dijaga js_falsy");
+    let Some(stock) = data.get("data").and_then(|d| d.get("stock")) else {
+        return Reply::text(NO_DATA).with_reaction("❌");
+    };
     match render(stock) {
         Ok(text) => Reply::text(text).with_reaction("✅"),
         Err(_) => Reply::text(FAILED).with_reaction("☢"),
@@ -168,14 +156,14 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("gag2watch").unwrap();
         assert_eq!(p.meta.name, "gag2watch");
         assert_eq!(p.meta.alias, ["gag2-watch"]);
         assert_eq!(p.meta.category, "info");
         assert_eq!(p.meta.description, "Cek informasi stok GAG2 Watch");
         assert_eq!(p.meta.usage, ".gag2-watch");
-        assert_eq!(p.meta.example, "", "tidak ada `example` di pluginConfig JS");
+        assert_eq!(p.meta.example, "", "example kosong");
         assert_eq!(p.meta.cooldown, 5);
         assert_eq!(p.meta.energi, 1);
         assert!(!p.meta.is_group && !p.meta.is_private && !p.meta.is_owner);
@@ -198,7 +186,7 @@ mod tests {
     }
 
     #[test]
-    fn the_header_uses_a_dash_when_the_value_is_falsy() {
+    fn the_header_uses_a_dash_when_the_value_is_missing_or_empty() {
         let s = serde_json::json!({"message": "", "restockInLabel": null, "seeds": [], "gear": [], "crates": []});
         assert_eq!(
             render(&s).unwrap(),
@@ -262,7 +250,6 @@ mod tests {
 
     #[test]
     fn a_missing_list_is_an_error_not_a_silent_empty_section() {
-        // `stock.seeds.forEach` melempar TypeError di versi awal → cabang catch.
         let mut s = stock();
         s.as_object_mut().unwrap().remove("gear");
         assert_eq!(render(&s).unwrap_err(), FAILED);

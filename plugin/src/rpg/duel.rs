@@ -3,12 +3,8 @@
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::{Value, json};
 
-use crate::common::parse_int;
 use crate::rpg::heal::other_user;
 
-/// `db.getUser(target) || db.setUser(target)` — data lawan
-/// store; row yang belum ada dibuat dengan default `setUser` (`koin` 0,
-/// `rpg` {}).
 fn opponent(ctx: &Ctx, target: &str) -> Value {
     other_user(ctx, target)
         .cloned()
@@ -67,7 +63,6 @@ fn rpg_koin(user: &Value) -> i64 {
     is_bot_admin = false
 )]
 pub fn duel(ctx: Ctx) -> Reply {
-    // `m.mentionedJid?.[0] || m.quoted?.sender`.
     let target = ctx
         .mentioned
         .first()
@@ -93,13 +88,10 @@ pub fn duel(ctx: Ctx) -> Reply {
         );
     }
 
-    // `args[1] ? parseInt(args[1]): 1000` — `parseInt`
-    // gagal berarti `NaN`, dan `isNaN(bet)` menolaknya; di sini
-    // `NaN` jatuh ke 0 supaya gerbang `< 1000` yang sama menolak.
     let bet = ctx
         .args
         .get(1)
-        .map(|s| parse_int(s).unwrap_or(0))
+        .map(|s| s.trim().parse::<i64>().unwrap_or(0))
         .unwrap_or(1000);
 
     if bet < 1000 {
@@ -213,7 +205,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_sama_dengan_js() {
+    fn metadata_matches_expected() {
         let p = oktz_plugin_api::find("duel").unwrap();
         assert_eq!(p.meta.name, "duel");
         assert_eq!(p.meta.alias, ["pvp", "fight"]);
@@ -273,10 +265,6 @@ mod tests {
         let mut c = ctx();
         c.user_data = serde_json::json!({ "koin": 5000, "rpg": { "level": 5, "health": 20 } });
         c.args = vec!["@628999".into(), "1000".into()];
-        // `db.getUser(target) || db.setUser(target)`: row lawan
-        // yang belum ada dibuat default `koin` 0, jadi gerbang saldo lawan
-        // menangkap lebih dulu. Data user lain hanya terbaca
-        // dari roster, jadi lawan harus punya row di situ.
         c.roster.participants.push(Participant {
             jid: "628999@s.whatsapp.net".into(),
             data: serde_json::json!({ "koin": 5000, "rpg": { "level": 5, "health": 100 } }),

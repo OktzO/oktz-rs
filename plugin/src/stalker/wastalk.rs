@@ -87,7 +87,7 @@ const KODE_NEGARA_1: [(&str, &str); 4] = [
 ];
 
 /// `PhoneNum('+' + num).getRegionCode('mobile')` + `regionNames.of(...)`.
-/// `None` = kode tak dikenal (versi awal: catch → `country = 'Unknown'`).
+/// `None` = kode tak dikenal (plugin ini: catch → `country = 'Unknown'`).
 pub(crate) fn negara_dari_digits(digits: &str) -> Option<(&'static str, &'static str)> {
     // Prefix 4 digit dulu (kasus `1xxx` Karibia), lalu 3/2/1.
     for len in [4, 3, 2, 1] {
@@ -232,7 +232,6 @@ fn caption_bisnis(business: &Json) -> String {
     is_admin = false
 )]
 pub fn wastalk(ctx: Ctx) -> Reply {
-    // `m.quoted?.sender || m.mentionedJid?.[0] || text`.
     let sumber = if let Some(q) = ctx.quoted() {
         (!q.sender.is_empty()).then(|| q.sender.clone())
     } else if let Some(m) = ctx.mentioned.first() {
@@ -251,12 +250,11 @@ pub fn wastalk(ctx: Ctx) -> Reply {
         ));
     };
 
-    // `num.replace(/\D/g, '') + '@s.whatsapp.net'`.
+    // Ambil digit nomor lalu bentuk JID `@s.whatsapp.net`.
     let digits: String = sumber.chars().filter(|c| c.is_ascii_digit()).collect();
     let jid = format!("{digits}@s.whatsapp.net");
     let number = digits.clone();
 
-    // `sock.onWhatsApp(num)` — entri pertama saja.
     match ctx.sock().ada_whatsapp(std::slice::from_ref(&digits)) {
         Ok(list) => {
             let ada = list.first().is_some_and(|a| a.ada);
@@ -466,7 +464,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("wastalk").unwrap();
         assert_eq!(p.meta.name, "wastalk");
         assert_eq!(p.meta.alias, ["whatsappstalk", "stalkwa"]);
@@ -533,7 +531,7 @@ mod tests {
     }
 
     #[test]
-    fn bio_dan_nama_kosong_jadi_fallback_js() {
+    fn bio_dan_nama_kosong_jadi_fallback() {
         let sock = SockStub {
             ada: true,
             foto: None,
@@ -605,7 +603,6 @@ mod tests {
             negara_dari_digits("12125550123"),
             Some(("US", "United States"))
         );
-        // 4 digit Karibia menang atas prefix 1.
         assert_eq!(negara_dari_digits("12425551234"), Some(("US", "Bahamas")));
         assert_eq!(
             negara_dari_digits("447911123456"),
@@ -623,7 +620,7 @@ mod tests {
     }
 
     #[test]
-    fn format_llll_meniru_time_js() {
+    fn format_llll_menampilkan_hari_dan_waktu_jakarta() {
         // 2026-01-01T00:00:00Z → 07:00 WIB, hari Kamis.
         let ms = 1_767_225_600_000i64;
         assert_eq!(format_llll(ms), "Kamis, 1 Januari 2026 pukul 07.00");
@@ -634,7 +631,6 @@ mod tests {
 
     #[test]
     fn quoted_dan_mention_dipakai_sebelum_teks() {
-        // Quoted sender menang.
         let ctx = Ctx {
             prefix: ".".into(),
             command: "wastalk".into(),

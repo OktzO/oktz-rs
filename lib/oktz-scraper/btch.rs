@@ -1,27 +1,25 @@
-//! Klien resmi `btch-downloader@6.3.6` untuk scraper yang dipakai plugin JS.
-//!
-//! Padanan file JS: paket npm `btch-downloader` dan `btch-http`, lalu
-//! `plugins/download/{capcutdl,cocofundl,snackvideodl}.js`. Klien ini
-//! sengaja memakai `HttpGet` workspace, bukan membuat koneksi sendiri.
+//! Klien backend `btch` (`backend1.tioo.eu.org`) untuk CapCut, CocoFun, dan
+//! SnackVideo. Klien memakai `HttpGet` workspace tanpa koneksi jaringan
+//! sendiri.
 
 use std::fmt;
 
 use oktz_plugin_api::{HttpCall, HttpError, HttpGet};
 use serde_json::{Map, Value, json};
 
-/// Base URL dari `btch-downloader/dist/Defaults/site.js`.
+/// Base URL backend `btch`.
 pub const BASE_URL: &str = "https://backend1.tioo.eu.org";
 
-/// Versi paket yang_header dan versi klien yang dikirim.
+/// Versi klien yang dikirim lewat header.
 pub const VERSION: &str = "6.3.6";
 
-/// Watermark developer dari `btch-downloader/dist/Watermark/config.js`.
+/// Nama developer pada envelope respons.
 pub const DEVELOPER: &str = "BOTCAHX";
 
-/// Tujuan laporan masalah dari `btch-downloader/dist/Defaults/site.js`.
+/// Tujuan pelaporan masalah pada envelope kegagalan.
 pub const ISSUES: &str = "https://github.com/hostinger-bot/btch-downloader/issues";
 
-/// Kegagalan request `btch-http`, setara error yang ditangkap SDK Node.
+/// Kegagalan request ke backend `btch`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BtchError {
     /// Request gagal sebelum body JSON bisa dibaca.
@@ -49,7 +47,7 @@ impl From<HttpError> for BtchError {
     }
 }
 
-/// GET mentah ke backend `btch`, setara fungsi `HttpGet` dari `btch-http`.
+/// GET ke endpoint backend `btch` dengan query `url`.
 pub fn get(http: &dyn HttpGet, endpoint: &str, target_url: &str) -> Result<Value, BtchError> {
     let url = format!("{BASE_URL}/{endpoint}?url={}", form_encode(target_url));
     let request = HttpCall::get(url)
@@ -70,7 +68,7 @@ pub fn get(http: &dyn HttpGet, endpoint: &str, target_url: &str) -> Result<Value
         .map_err(|error| BtchError::InvalidJson(error.to_string()))
 }
 
-/// `URLSearchParams.append` Node: form-urlencoded, spasi menjadi `+`.
+/// Encode form-urlencoded: spasi menjadi `+`.
 fn form_encode(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     for byte in raw.as_bytes() {
@@ -85,7 +83,7 @@ fn form_encode(raw: &str) -> String {
     out
 }
 
-/// Envelope kegagalan dari `formatErrorResponse` pada SDK Node.
+/// Envelope respons kegagalan.
 fn failure(error: &BtchError) -> Value {
     json!({
         "developer": DEVELOPER,
@@ -95,7 +93,7 @@ fn failure(error: &BtchError) -> Value {
     })
 }
 
-/// `capcut(url)` dari `btch-downloader`: data CapCut disebar ke envelope utama.
+/// Ambil data CapCut dan sebar field hasilnya ke envelope utama.
 pub fn capcut(http: &dyn HttpGet, target_url: &str) -> Value {
     match get(http, "capcut", target_url) {
         Ok(data) => {
@@ -116,7 +114,7 @@ pub fn capcut(http: &dyn HttpGet, target_url: &str) -> Value {
     }
 }
 
-/// `cocofun(url)` dari `btch-downloader`: data CocoFun berada di `result`.
+/// Ambil data CocoFun dan simpan di field `result`.
 pub fn cocofun(http: &dyn HttpGet, target_url: &str) -> Value {
     match get(http, "cocofun", target_url) {
         Ok(data) => json!({
@@ -128,7 +126,7 @@ pub fn cocofun(http: &dyn HttpGet, target_url: &str) -> Value {
     }
 }
 
-/// `snackvideo(url)` dari `btch-downloader`: data SnackVideo berada di `result`.
+/// Ambil data SnackVideo dan simpan di field `result`.
 pub fn snackvideo(http: &dyn HttpGet, target_url: &str) -> Value {
     match get(http, "snackvideo", target_url) {
         Ok(data) => json!({

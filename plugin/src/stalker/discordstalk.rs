@@ -1,8 +1,6 @@
 //! Stalk akun Discord berdasarkan User ID.
 //!
-//! `Keterbatasan:` `m.react("🔍")` terjadi sebelum pemanggilan API, sementara
 //! `Reply::with_reaction` hanya mampu membawa satu reaksi — yang ikut ke balasan hanyalah
-//! reaksi penutup (`✅`/`❌`/`☢`), `🔍` hilang. Begitu pula `sock.sendMessage(..., { quoted: m
 //! })` untuk avatar tidak tersedia di `Ctx`; kirim avatar jadi `Reply::image` tanpa quoted.
 
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
@@ -22,15 +20,14 @@ fn api_url(user_id: &str, api_key: &str) -> String {
     format!("https://api.neoxr.eu/api/dcstalk?id={user_id}&apikey={api_key}")
 }
 
-/// `String(v)` untuk nilai JSON yang masuk ke template literal: objek/array
-/// jadi `[object Object]`, angka/boolean/null pakai representasinya.
-fn js_str(v: &Value) -> String {
+/// Menampilkan angka, boolean, dan nilai lain sebagai teks.
+fn teks_json(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
-        Value::Null => "null".to_string(),
+        Value::Null => String::new(),
         Value::Bool(b) => b.to_string(),
         Value::Number(_) => v.to_string(),
-        _ => "[object Object]".to_string(),
+        other => other.to_string(),
     }
 }
 
@@ -52,11 +49,10 @@ fn created_at_text(value: Option<&Value>) -> String {
     }
 }
 
-/// `${d.key || "-"}` — nilai falsy versi awal (`null`, `0`, `""`, `false`, hilang)
 /// jadi `-`.
 fn field_str(d: &Value, key: &str) -> String {
     match d.get(key) {
-        Some(v) if crate::common::js_truthy_value(v) => js_str(v),
+        Some(v) if crate::stalker::bernilai_ref(v) => teks_json(v),
         _ => "-".to_string(),
     }
 }
@@ -64,7 +60,7 @@ fn field_str(d: &Value, key: &str) -> String {
 /// Caption hasil stalk.
 fn caption(d: &Value) -> String {
     let discriminator = match d.get("discriminator") {
-        Some(v) if crate::common::js_truthy_value(v) => js_str(v),
+        Some(v) if crate::stalker::bernilai_ref(v) => teks_json(v),
         _ => "0".to_string(),
     };
     let created_date = created_at_text(d.get("created_at"));
@@ -76,7 +72,7 @@ fn caption(d: &Value) -> String {
             ("p2", &format!("{}", discriminator)),
             (
                 "p3",
-                &format!("{}", js_str(d.get("id").unwrap_or(&Value::Null))),
+                &format!("{}", teks_json(d.get("id").unwrap_or(&Value::Null))),
             ),
             ("p4", &format!("{}", created_date)),
         ],
@@ -110,24 +106,21 @@ pub fn discordstalk(ctx: Ctx) -> Reply {
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     };
     let body = res.json().unwrap_or(Value::Null);
-    let status_ok = body
-        .get("status")
-        .is_some_and(crate::common::js_truthy_value);
-    // `!res.data?.status || !res.data?.data` — data falsy ikut gagal.
+    let status_ok = body.get("status").is_some_and(crate::stalker::bernilai_ref);
     let Some(d) = body
         .get("data")
-        .filter(|v| status_ok && crate::common::js_truthy_value(v))
+        .filter(|v| status_ok && crate::stalker::bernilai_ref(v))
     else {
         return Reply::text(ctx.tr_fill("plugins.discordstalk.k9a7734a0bc", &[("p0", user_id)]))
             .with_reaction("❌");
     };
 
     let caption_text = caption(d);
-    // `if (d.avatar_url)` — nilai falsy versi awal tidak dikirim sebagai gambar.
+    // `if (d.avatar_url)` — nilai kosong plugin ini tidak dikirim sebagai gambar.
     let avatar = d
         .get("avatar_url")
-        .filter(|v| crate::common::js_truthy_value(v))
-        .map(js_str);
+        .filter(|v| crate::stalker::bernilai_ref(v))
+        .map(teks_json);
 
     if let Some(url) = avatar {
         Reply::image(MediaSource::url(url), caption_text).with_reaction("✅")
@@ -227,7 +220,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("discordstalk").unwrap();
         assert_eq!(p.meta.name, "discordstalk");
         assert_eq!(p.meta.alias, ["dcstalk", "dsstalk", "stalkdc"]);
@@ -249,8 +242,7 @@ mod tests {
                 "alias {a}"
             );
         }
-        // versi awal cek map `commands` dulu, baru `aliases`:
-        // command `stalkdc` (plugin `stalkdc`) menang atas alias plugin ini.
+        // plugin ini cek map `commands` dulu, baru `aliases`:
         assert_eq!(
             oktz_plugin_api::find("stalkdc").unwrap().meta.name,
             "stalkdc",

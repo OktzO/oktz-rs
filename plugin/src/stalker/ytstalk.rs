@@ -1,6 +1,5 @@
 //! Stalk channel YouTube lewat API Firefly.
 //!
-//! `Keterbatasan:` `m.react('🔍')` terjadi sebelum guard kunci, jadi pada cabang "kunci
 //! kosong" reaksi terakhir yang ikut adalah `❌`. `Reply::Reaction` hanya bisa membawa satu
 //! emoji, jadi hanya yang terakhir.
 
@@ -9,7 +8,6 @@ use serde_json::Value;
 
 use crate::tools::phisingataubukan::encode_uri_component;
 
-/// Kartu pakai saat `m.args[0]` kosong.
 pub(crate) fn help(prefix: &str) -> String {
     crate::common::i18n_tr_fill(
         "plugins.ytstalk.ke1a1b52025",
@@ -29,30 +27,24 @@ pub(crate) fn api_url(username: &str, api_key: &str) -> String {
     )
 }
 
-/// `String(v)` untuk nilai JSON yang masuk ke template literal. Objek
-/// array tidak punya `toString` yang berguna di sini, jadi `String({})` versi awal
-/// juga menghasilkan `[object Object]`; kedua bentuk disalin apa adanya.
-fn js_str(v: &Value) -> String {
+/// Render nilai JSON sebagai teks datar.
+fn teks_json(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
-        Value::Null => "null".to_string(),
+        Value::Null => String::new(),
         Value::Bool(b) => b.to_string(),
         Value::Number(_) => v.to_string(),
-        _ => "[object Object]".to_string(),
+        other => other.to_string(),
     }
 }
 
-/// Caption hasil. `about` kosong jatuh ke `-`,
-/// `verified` truthy jadi "Ya".
+/// Caption hasil; `about` kosong menjadi `-`.
 pub(crate) fn caption(c: &Value, username: &str) -> String {
     let about = match c.get("about") {
         Some(Value::String(s)) if !s.is_empty() => s.clone(),
         _ => "-".to_string(),
     };
-    let verified = if c
-        .get("verified")
-        .is_some_and(crate::common::js_truthy_value)
-    {
+    let verified = if c.get("verified").is_some_and(crate::stalker::bernilai_ref) {
         "Ya"
     } else {
         "Tidak"
@@ -60,13 +52,13 @@ pub(crate) fn caption(c: &Value, username: &str) -> String {
     crate::common::i18n_tr_fill(
         "plugins.ytstalk.kf464154648",
         &[
-            ("p0", &format!("{}", js_str(&c["name"]))),
+            ("p0", &format!("{}", teks_json(&c["name"]))),
             ("p1", &format!("{}", username)),
             ("p2", &format!("{}", verified)),
-            ("p3", &format!("{}", js_str(&c["subscribers"]))),
-            ("p4", &format!("{}", js_str(&c["video_count"]))),
+            ("p3", &format!("{}", teks_json(&c["subscribers"]))),
+            ("p4", &format!("{}", teks_json(&c["video_count"]))),
             ("p5", &format!("{}", about)),
-            ("p6", &format!("{}", js_str(&c["url"]))),
+            ("p6", &format!("{}", teks_json(&c["url"]))),
         ],
     )
 }
@@ -102,11 +94,8 @@ pub fn ytstalk(ctx: Ctx) -> Reply {
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     };
     let body = res.json().unwrap_or(Value::Null);
-    // `!res.data?.status || !res.data?.data` — dua-duanya menghasilkan teks
-    // yang sama, jadi satu syarat cukup: `status` truthy DAN `data` ada.
-    let status_ok = body
-        .get("status")
-        .is_some_and(crate::common::js_truthy_value);
+    // yang sama, jadi satu syarat cukup: `status` bernilai DAN `data` ada.
+    let status_ok = body.get("status").is_some_and(crate::stalker::bernilai_ref);
     let Some(c) = body.get("data").filter(|v| status_ok && !v.is_null()) else {
         return Reply::text(ctx.tr_fill(
             "plugins.ytstalk.k2b4636058a",
@@ -116,7 +105,7 @@ pub fn ytstalk(ctx: Ctx) -> Reply {
     };
 
     Reply::image(
-        MediaSource::url(js_str(&c["thumbnail"])),
+        MediaSource::url(teks_json(&c["thumbnail"])),
         caption(c, &username),
     )
     .with_reaction("✅")
@@ -302,12 +291,12 @@ mod tests {
     }
 
     #[test]
-    fn string_nilai_json_meniru_to_string_js() {
-        assert_eq!(js_str(&serde_json::json!("teks")), "teks");
-        assert_eq!(js_str(&serde_json::json!(42)), "42");
-        assert_eq!(js_str(&serde_json::json!(true)), "true");
-        assert_eq!(js_str(&Value::Null), "null");
-        assert_eq!(js_str(&serde_json::json!({"a": 1})), "[object Object]");
+    fn nilai_json_dirender_sebagai_teks() {
+        assert_eq!(teks_json(&serde_json::json!("teks")), "teks");
+        assert_eq!(teks_json(&serde_json::json!(42)), "42");
+        assert_eq!(teks_json(&serde_json::json!(true)), "true");
+        assert_eq!(teks_json(&Value::Null), "");
+        assert_eq!(teks_json(&serde_json::json!({"a": 1})), "{\"a\":1}");
     }
 
     #[test]

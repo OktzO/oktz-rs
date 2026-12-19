@@ -1,12 +1,7 @@
 //! Aksi malam Werewolf: pilih target untuk dibunuh.
-//!
-//! `Keterbatasan:` router hanya mendaftarkan handler plugin, bukan "answer handler"
-//! terpisah. Yang dipindah di sini murni jalur aksi malam; fase siang, vote, dan pengaturan
-//! ulang malam tetap milik.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 use serde_json::{Map, Value};
-// const dipakai jalur non-test juga; jangan disaring cfg(test).
 pub(crate) const GAMES_KEY: &str = "werewolfGames";
 
 /// `ROLES`: kunci, emoji, nama, tim.
@@ -25,13 +20,11 @@ fn lookup(key: &str) -> Option<(&'static str, &'static str, &'static str)> {
         .map(|(_, emoji, name, team)| (*emoji, *name, *team))
 }
 
-/// `ROLES[role]?.name || "Unknown"`.
 pub(crate) fn role_name(key: &str) -> &'static str {
     lookup(key).map_or("Unknown", |(_, name, _)| name)
 }
 
 /// `te(prefix, command, pushName)`.
-/// `Ctx` tidak membawa `pushName`, jadi `{pushName}` jadi `User` seperti di versi awal.
 pub(crate) fn error_reply(ctx: &Ctx) -> Reply {
     Reply::text(crate::common::error_template(ctx))
 }
@@ -68,7 +61,6 @@ pub(crate) fn players(game: &Value) -> Vec<Value> {
         .unwrap_or_default()
 }
 
-/// `ww[id].players.some(p => p.id === m.sender && p.alive) && phase === "night"`.
 pub(crate) fn in_night(game: &Value, sender: &str) -> bool {
     game.get("phase").and_then(Value::as_str) == Some("night")
         && players(game).iter().any(|p| {
@@ -77,11 +69,6 @@ pub(crate) fn in_night(game: &Value, sender: &str) -> bool {
         })
 }
 
-/// `nightActionHandler` setelah game ditemukan.
-///
-/// Urutan guard di sini persis versi awal dan tidak boleh ditukar: `skillUsed`
-/// diperiksa SEBELUM target dibaca, jadi player yang sudah memakai skill
-/// dapat pesan "sudah menggunakan skill", bukan "Masukkan nomor target".
 pub(crate) fn plan(
     game: &Value,
     sender: &str,
@@ -102,7 +89,11 @@ pub(crate) fn plan(
     if player.get("alive") != Some(&Value::Bool(true)) {
         return Err(Refusal::Message("❌ Kamu sudah mati atau bukan player!"));
     }
-    if crate::common::js_truthy(player.get("skillUsed")) {
+    if player
+        .get("skillUsed")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
         return Err(Refusal::Message(
             "❌ Kamu sudah menggunakan skill malam ini!",
         ));
@@ -248,14 +239,13 @@ pub(crate) fn apply(game: &Value, sender: &str, plan: &Plan) -> Value {
 pub(crate) const NOT_IN_GAME: &str =
     "❌ Kamu tidak sedang dalam game werewolf atau bukan fase malam!";
 
-/// Badan penuh `nightActionHandler`: cari game, rencanakan, tulis balik.
 pub(crate) fn night_action(ctx: &Ctx, cmd: &str) -> Reply {
     let prefix = if ctx.prefix.is_empty() {
         "."
     } else {
         &ctx.prefix
     };
-    let target_num = ctx.args.first().and_then(|a| crate::common::parse_int(a));
+    let target_num = ctx.args.first().and_then(|a| a.trim().parse::<i64>().ok());
 
     let mut out: Option<Reply> = None;
     ctx.session_update(GAMES_KEY, |slot| {
@@ -294,7 +284,6 @@ pub(crate) fn night_action(ctx: &Ctx, cmd: &str) -> Reply {
     out.unwrap_or_else(|| Reply::text(NOT_IN_GAME))
 }
 
-// const dipakai jalur non-test juga; jangan disaring cfg(test).
 pub(crate) fn game_fixture(phase: &str, players: Value) -> Value {
     serde_json::json!({
         "chat": "120363@g.us",
@@ -304,7 +293,6 @@ pub(crate) fn game_fixture(phase: &str, players: Value) -> Value {
     })
 }
 
-// const dipakai jalur non-test juga; jangan disaring cfg(test).
 pub(crate) fn player(id: &str, number: i64, role: &str, alive: bool, skill_used: bool) -> Value {
     serde_json::json!({
         "id": id,
@@ -316,7 +304,6 @@ pub(crate) fn player(id: &str, number: i64, role: &str, alive: bool, skill_used:
 }
 
 /// Bangun `Ctx` untuk aksi malam atas state game tertentu.
-// const dipakai jalur non-test juga; jangan disaring cfg(test).
 pub(crate) fn night_ctx(sender: &str, cmd: &str, arg: &str, games: Map<String, Value>) -> Ctx {
     Ctx {
         prefix: ".".into(),
@@ -361,7 +348,6 @@ pub fn wwkill(ctx: Ctx) -> Reply {
     night_action(&ctx, "wwkill")
 }
 
-// const dipakai jalur non-test juga; jangan disaring cfg(test).
 mod tests {
     #![allow(dead_code)]
     use super::*;
@@ -402,7 +388,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("wwkill").unwrap();
         assert_eq!(p.meta.name, "wwkill");
         assert_eq!(p.meta.alias, ["wolfkill", "wk"]);
@@ -601,7 +587,7 @@ mod tests {
     }
 
     #[test]
-    fn the_role_table_matches_werewolf_js() {
+    fn role_table_matches_expected() {
         assert_eq!(role_name("villager"), "Villager");
         assert_eq!(role_name("wizard"), "Unknown");
         assert_eq!(ROLES.len(), 5);
@@ -611,10 +597,15 @@ mod tests {
     }
 
     #[test]
-    fn parse_int_target_semantics_follow_the_helper() {
-        // `parseInt("2abc")` = 2 di versi awal, bukan NaN — target-nya tetap ditemukan.
-        let ctx = night_ctx(WOLF, "wwkill", "2abc", games(Some(night_game())));
-        let r = night_action(&ctx, "wwkill");
-        assert!(text_of(&r).contains("TARGET TERPILIH"), "{}", text_of(&r));
+    fn malformed_target_numbers_are_rejected() {
+        for bad in ["2abc", "2.5", "abc"] {
+            let ctx = night_ctx(WOLF, "wwkill", bad, games(Some(night_game())));
+            let r = night_action(&ctx, "wwkill");
+            assert!(
+                text_of(&r).starts_with("❌ Masukkan nomor target!"),
+                "{bad}: {}",
+                text_of(&r)
+            );
+        }
     }
 }

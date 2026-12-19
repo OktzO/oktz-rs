@@ -34,22 +34,10 @@ pub fn bratextra(ctx: Ctx) -> Reply {
         return Reply::text(help(&ctx.prefix, cmd));
     }
 
-    // butuh:
-    // 1. `@napi-rs/canvas` (createCanvas, loadImage, GlobalFonts) — render
-    // teks di atas template gambar. Tidak ada crate canvas di dependensi
-    // `oktz-plugins`.
-    // 2. `fetch(url)` → buffer template + font dari GitHub — bisa via
-    // `ctx.http`, tapi rendering ulang pixel-per-pixel harus sama persis
-    // dengan versi awal (tokenisasi emoji, line wrap, rotasi, menurunkan fontSize
-    // 2-2 sampai muat).
-    // 3. `sock.sendImageAsSticker` — kirim sticker, bisa `Reply::Sticker`.
-    //
-    // `brathd` juga memakai endpoint eksternal `aqul-brat.hf.space` (bukan
-    // scraper yang tersedia di `oktz_scraper`).
-    //
-    // `Keterbatasan:` tambahkan crate canvas (atau port renderer teks
-    // `oktz_scraper`) dan unggah byte sticker, lalu replikasikan semua 13
-    // template + loop perkecil font.
+    // Render teks di atas template gambar membutuhkan rasterizer teks/canvas
+    // yang belum tersedia di crate ini; `brathd` juga memakai endpoint eksternal
+    // `aqul-brat.hf.space`. Sampai renderer tersedia, plugin mengembalikan kartu
+    // pakai.
     Reply::text(help(&ctx.prefix, cmd))
 }
 

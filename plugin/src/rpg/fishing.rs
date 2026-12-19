@@ -9,7 +9,6 @@ use crate::rpg::heal::{
 
 const STAMINA_COST: i64 = 15;
 
-/// `(item, chance, name, exp)` — setelah `drops.sort(chance)` di versi awal.
 const DROPS: [(&str, i64, &str, i64); 6] = [
     ("whale", 1, "🐳 Paus", 2000),
     ("shark", 5, "🦈 Hiu", 800),
@@ -47,8 +46,7 @@ pub fn fishing(ctx: Ctx) -> Reply {
     let mut rpg = rpg_map(&ctx);
     let mut inv = inventory_map(&ctx);
 
-    // `user.rpg.stamina || 100` — `||`, bukan `??`, jadi nol jadi 100.
-    let stamina = or_default(rpg_int(&rpg, "stamina"), 100);
+    let stamina = coalesce(rpg_int(&rpg, "stamina"), 100);
     if stamina < STAMINA_COST {
         return Reply::text(ctx.tr_fill(
             "plugins.fishing.k920bfaf22b",
@@ -80,7 +78,6 @@ pub fn fishing(ctx: Ctx) -> Reply {
     };
 
     Reply::sequence_text([
-        // Pesan sebelum jeda `setTimeout`.
         "Melempar kail ke air yang tenang... 🌊🎣\n\
          Sssttt, jangan berisik biar ikannya makan umpan! 🤫👀"
             .to_string(),
@@ -114,8 +111,6 @@ mod tests {
         (oktz_plugin_api::find("fishing").unwrap().handler)(ctx)
     }
 
-    /// Teks balasan TERAKHIR — pesan hasil. Plugin ini mengirim satu pesan
-    /// lagi sebelum jeda `setTimeout`, jadi `Reply::Sequence` berisi dua teks.
     fn text_of(r: &Reply) -> String {
         let semua = crate::rpg::heal::reply_texts(r);
         assert!(!semua.is_empty(), "harus ada teks");
@@ -134,7 +129,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("fishing").unwrap();
         assert_eq!(p.meta.name, "fishing");
         assert_eq!(p.meta.alias, ["rpgfish", "mancing"]);
@@ -170,7 +165,6 @@ mod tests {
 
     #[test]
     fn the_drop_table_is_stored_in_the_order_the_sort_produces() {
-        // `drops.sort((a, b) => a.chance - b.chance)` di versi awal.
         assert_eq!(DROPS[0], ("whale", 1, "🐳 Paus", 2000));
         assert_eq!(DROPS[5], ("fish", 50, "🐟 Ikan", 100));
         assert!(
@@ -239,21 +233,12 @@ mod tests {
     }
 
     #[test]
-    fn a_zero_stamina_reads_as_one_hundred_because_of_or() {
-        // `user.rpg.stamina || 100` — bukan `??` seperti berburu/berladang.
-        let mut ran = false;
-        for _ in 0..50 {
-            let r = run(serde_json::json!({ "rpg": { "stamina": 0 } }));
-            if !text_of(&r).starts_with("Aduh kak, stamina kamu abis") {
-                ran = true;
-                assert_eq!(
-                    write_of(&r)["rpg"]["stamina"],
-                    serde_json::json!(85),
-                    "0 -> 100 -> 85"
-                );
-            }
-        }
-        assert!(ran, "stamina 0 harus jadi 100");
+    fn a_zero_stamina_blocks_fishing() {
+        let r = run(serde_json::json!({ "rpg": { "stamina": 0 } }));
+        let t = text_of(&r);
+        assert!(t.starts_with("Aduh kak, stamina kamu abis"), "{t}");
+        assert!(t.contains("sisa *0*"), "{t}");
+        assert!(r.mutations().is_empty());
     }
 
     #[test]
@@ -262,7 +247,6 @@ mod tests {
             let r =
                 run(serde_json::json!({ "rpg": { "stamina": 100 }, "inventory": { "fish": 4 } }));
             let inv = write_of(&r)["inventory"].as_object().unwrap().clone();
-            // `user.inventory[item] = (user.inventory[item] || 0) + 1` — tumpukan
             // `fish` bawaan 4 jadi 5 kalau yang tertangkap ikan, kalau tidak ia
             // tetap 4 dan keysatu yang lain bernilai 1.
             match inv.get("fish").and_then(Value::as_i64) {

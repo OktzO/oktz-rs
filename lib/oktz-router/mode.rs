@@ -1,12 +1,9 @@
-//! Port `checkMode` (`src/lib/middleware.js:141-268`) + gating `botMode` per-grup
-//! (`src/handler.js:1709-1808`).
+//! Global access mode checks and per-group feature-mode gating.
 //!
-//! Dua mekanisme berbeda dengan nama mirip — pertahankan pemisahan ini:
-//!
-//!   - `check_mode`: mode AKSES global (`public`/`self`, AFK, only-group).
-//!   - `group_feature_mode`: mode FITUR per-grup (`botMode` = all/md/cpanel/…).
-//!
-//! Mencampur keduanya adalah sumber bug yang sulit dicari.
+//! Keep these two mechanisms separate:
+//! - `check_mode`: global access policy (`public`/`self`, AFK, group filters).
+//! - `group_feature_mode`: per-group plugin category filtering (`all`, `md`,
+//!   `cpanel`, ...).
 
 use oktz_plugin_api::PluginMeta;
 
@@ -17,7 +14,7 @@ pub enum BotMode {
     #[default]
     Public,
     SelfOnly,
-    /// Nilai tak dikenal — JS `return {allowed:true}` di akhir (fail-open).
+    /// Unrecognized mode values fail open for backward compatibility.
     Unknown,
 }
 
@@ -31,22 +28,21 @@ impl BotMode {
     }
 }
 
-/// Setting global yang dibaca `checkMode`.
+/// Global settings read by [`check_mode`].
 #[derive(Debug, Clone, Default)]
 pub struct ModeSettings {
     pub mode: String,
     pub afk_active: bool,
     pub only_gc: bool,
     pub only_pc: bool,
-    /// `Some(jid)` = hanya grup ini. String di JS; object di-normalkan ke jid
-    /// di sisi caller.
+    /// When set, only this group chat is allowed (owners bypass).
     pub only_this_group: Option<String>,
-    /// `botAfk.reason` — disisipkan ke balasan AFK (`middleware.js:169`).
+    /// Reason included in the AFK denial reply.
     pub afk_reason: String,
-    /// `botAfk.since` dalam ms — durasi dihitung dari sini (`middleware.js:162`).
+    /// AFK start time in epoch milliseconds.
     pub afk_since_ms: i64,
-    /// `onlyThisGroup.name` dan `.link` — keduanya disisipkan ke balasan
-    /// (`middleware.js:183-185`). Kosong kalau setting-nya string biasa.
+    /// Display name and link for the allowed group, included in its denial
+    /// reply.
     pub only_this_group_name: String,
     pub only_this_group_link: String,
     pub self_groups: Vec<String>,
@@ -56,7 +52,7 @@ pub struct ModeSettings {
     pub only_admin: bool,
 }
 
-/// Setting grup yang bisaoverride global (`groupFlags.X ?? db.setting("X")`).
+/// Per-group overrides that take precedence over global mode settings.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct GroupOverrides {
     pub self_admin: Option<bool>,
@@ -67,14 +63,13 @@ pub struct GroupOverrides {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DenyMode {
     Silent,
-    /// `middleware.js:158-172`. Membawa `botAfk.reason` dan durasi, karena
-    /// keduanya ditulis ke teks balasan — enum tanpa payload berarti
-    /// menampilkan kalimat yang tidak sama dengan yang produksi.
+    /// Blocked while AFK; carries the configured reason and elapsed time for
+    /// the denial reply.
     Afk {
         reason: String,
         elapsed_ms: i64,
     },
-    /// `middleware.js:178-187`. Membawa nama dan link grup utama.
+    /// Blocked outside the configured primary group; carries its name/link.
     OnlyThisGroup {
         name: String,
         link: String,
@@ -82,7 +77,7 @@ pub enum DenyMode {
     SelfGroup,
 }
 
-/// `middleware.js:22-32`. Satu-satunya tempat durasi diformat.
+/// Default-language AFK duration formatter.
 pub fn format_afk_duration(ms: i64) -> String {
     format_afk_duration_lang(oktz_core::i18n::DEFAULT_LANG, ms)
 }
@@ -126,7 +121,7 @@ pub fn format_afk_duration_lang(lang: &str, ms: i64) -> String {
     )
 }
 
-/// Aturan 1-10 `checkMode`, urutan preservasi.
+/// Check global access policy in rule order.
 pub fn check_mode(
     caller: &Caller,
     settings: &ModeSettings,
@@ -139,7 +134,7 @@ pub fn check_mode(
         &settings.mode
     });
 
-    // `??` semantics: override grup yang eksplisit menang, termasuk `false`.
+    // Explicit per-group overrides win, including `false`.
     let resolve = |global: bool, group: Option<bool>| group.unwrap_or(global);
     let (self_admin, public_admin, only_admin) = match group_overrides {
         Some(g) => (
@@ -230,12 +225,12 @@ pub fn check_mode(
                 Ok(())
             }
         }
-        // JS jatuh-through `return {allowed:true}` untuk mode tak dikenal.
+        // Unknown modes fail open.
         BotMode::Unknown => Ok(()),
     }
 }
 
-// ---------- Gate botMode per-grup (handler.js:1709-1808) ----------
+// ---------- Per-group feature-mode gate ----------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GroupBotMode {
@@ -255,7 +250,7 @@ impl GroupBotMode {
             "pushkontak" => Self::Pushkontak,
             "store" => Self::Store,
             "otp" => Self::Otp,
-            // `modeConfig[botMode] || modeConfig.all` — permissive.
+            // Unknown values fall back to permissive `All`.
             _ => Self::All,
         }
     }
@@ -271,7 +266,7 @@ impl GroupBotMode {
         }
     }
 
-    /// `modeConfig[mode].excluded` — hanya `md` yang punya deny-list.
+    /// Categories excluded by this mode (only `md` uses a deny-list).
     fn excluded(&self) -> Option<&'static [&'static str]> {
         match self {
             Self::Md => Some(&["pushkontak", "store", "panel", "otp"]),
@@ -279,7 +274,7 @@ impl GroupBotMode {
         }
     }
 
-    /// `modeConfig[mode].allowed` — mode selain `all`/`md` pakai allow-list.
+    /// Categories allowed by this mode; `All` and `Md` use no allow-list.
     fn allowed(&self) -> Option<Vec<&'static str>> {
         let base = ["main", "group", "sticker", "owner"];
         match self {
@@ -292,7 +287,7 @@ impl GroupBotMode {
     }
 }
 
-/// `categoryModeMap` (16 entri) — untuk saran mode di pesan denied.
+/// Suggested mode for a category in denial messages.
 fn suggested_mode(category: &str) -> &'static str {
     match category {
         "download" | "search" | "ai" | "fun" | "game" | "media" | "utility" | "tools"
@@ -317,15 +312,15 @@ pub fn group_feature_mode(
     bot_mode: &str,
     is_jadibot: bool,
 ) -> Result<(), GroupFeatureDenied> {
-    // Jadibot selalu `all` — JS: `if (isJadibot) botMode = "all"`.
+    // Jadibot sessions always use permissive `All` mode.
     let mode = if is_jadibot {
         GroupBotMode::All
     } else {
         GroupBotMode::parse(bot_mode)
     };
 
-    // Group toggle (game/rpg) checked terpisah di `permission`; di sini hanya
-    // category gating. `handler.js:1790` sudah menolak `isAdmin || isOwner`.
+    // Game/RPG toggles are handled by permission; this gate only filters
+    // plugin categories. Admin and owner callers never reach this gate.
     let _ = group;
 
     let category = meta.category.to_lowercase();
@@ -349,7 +344,7 @@ pub fn group_feature_mode(
     }
 }
 
-/// Pesan deny untuk gate botMode — port dari handler.js:1770-1782.
+/// Denial message for the feature-mode gate (default language).
 pub fn group_mode_denied_message(
     mode: &GroupBotMode,
     category: &str,
@@ -517,7 +512,7 @@ mod tests {
 
     #[test]
     fn group_override_false_beats_global_true() {
-        // `groupFlags.X ?? db.setting("X")`: false eksplisit di grup menang.
+        // An explicit `false` group override wins over global `true`.
         let s = ModeSettings {
             mode: "public".into(),
             only_admin: true,

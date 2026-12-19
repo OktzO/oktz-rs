@@ -1,25 +1,17 @@
 //! Teks ke gambar/stiker (kanvas 512x512).
 //!
-//! `Keterbatasan:` render teks`) butuh rasterizer teks + font; `oktz_plugin_api::gambar`
-//! hanya bisa resize/grayscale/encode. Jadi jalur teks berakhir di teks error versi awal +
-//! `☢`, sama seperti `sticker/attp2.rs`. Reaksi `🕕` tidak dikirim: `with_reaction` hanya
-//! membawa satu reaksi dan versi awal menimpanya dengan `☢`. `console.error("[TTP Maker]",
-//! err.message)` tidak punya padanan log di kontrak plugin. Saat rasterizer teks ada:
-//! kanvas 512x512 → `Reply::sticker(...)` + `✅`. `packname`/`author` (`config.sticker`)
-//! tidak ada di `Reply::Sticker`.
+//! Renderer teks dan font belum tersedia di `oktz_plugin_api::gambar`, jadi jalur
+//! teks berakhir di pesan gagal + reaksi `☢`. Saat rasterizer tersedia, hasilnya
+//! dapat dikirim lewat `Reply::sticker(...)`.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
-/// Kartu pakai saat teks kosong.
-///
-/// Prefix di versi awal TIDAK diinterpolasi — teksnya literal `.ttp`, bukan
-/// `${m.prefix}ttp`, jadi biarkan apa adanya.
+/// Kartu pakai saat teks kosong; command ditulis literal `.ttp`.
 pub(crate) const PAKAI: &str = "❌ *Waduh, teksnya mana nih?*\n\n\
 Kamu harus memasukkan teks yang ingin dijadikan stiker.\n\n\
 Contoh: `.ttp Hai Cantik`";
 
-/// Teks gagal render — perhatikan spasi sebelum `\n` pertama,
-/// versi awal menulis `* \n\n`.
+/// Teks gagal render.
 pub(crate) const GAGAL: &str = "😔 *Terjadi masalah di sistem kami.* \n\n\
 Sistem gagal menghubungi server pembuat stiker. Silakan coba beberapa saat lagi ya.";
 
@@ -40,7 +32,6 @@ Sistem gagal menghubungi server pembuat stiker. Silakan coba beberapa saat lagi 
     is_bot_admin = false
 )]
 pub fn ttp(ctx: Ctx) -> Reply {
-    // `m.args.join(" ") || m.text?.trim()`.
     let dari_args = ctx.args.join(" ");
     let text = if dari_args.is_empty() {
         ctx.text.trim().to_string()
@@ -52,7 +43,7 @@ pub fn ttp(ctx: Ctx) -> Reply {
         return Reply::text(crate::common::i18n_tr("plugins.ttp.k2da418573b"));
     }
 
-    // Rasterizer teks belum ada di Rust — lihat `Keterbatasan:` di atas.
+    // Renderer teks belum tersedia.
     Reply::text(GAGAL).with_reaction("☢")
 }
 
@@ -84,7 +75,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_sama_dengan_js() {
+    fn metadata_sesuai_kontrak() {
         let p = oktz_plugin_api::find("ttp").unwrap();
         assert_eq!(p.meta.name, "ttp");
         assert_eq!(p.meta.alias, ["texttopicture"]);
@@ -119,7 +110,7 @@ mod tests {
     }
 
     #[test]
-    fn kartu_pakai_tidak_mengikuti_prefix_karena_js_literal() {
+    fn kartu_pakai_memakai_command_literal() {
         let mut c = ctx_of("ttp", "");
         c.prefix = "!".into();
         assert_eq!(teks(&ttp(c)), PAKAI);

@@ -1,15 +1,11 @@
 //! Atur variant tampilan reply.
 //!
-//! `Keterbatasan:` tombol `single_select` + `sock.sendButton` tidak punya padanan di
-//! `Ctx`/`Reply`. Baris tombol versi awal dirender jadi daftar teks di dalam body
-//! (`Reply::Interactive`), pola yang sama dengan `owner/setgoodbyetype.rs`; penanda ` ✓`
-//! dan urutan varian dipertahankan. `config.ui?.replyVariant` tidak ada di `Runtime`, jadi
-//! nilai awal variant hanya `db.setting("replyVariant")` (`:108`).
+//! Baris tombol dirender sebagai daftar teks di dalam body (`Reply::Interactive`)
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::Value;
 
-/// `VARIANTS` — `(key, id, name, desc, emoji)`.
+/// Daftar varian `(key, id, name, desc, emoji)`.
 const VARIANTS: &[(&str, i64, &str, &str, &str)] = &[
     ("v1", 1, "BASIC", "", "✨"),
     ("v2", 2, "PREMIUM", "", "🖼️"),
@@ -67,12 +63,12 @@ const VARIANTS: &[(&str, i64, &str, &str, &str)] = &[
     ),
 ];
 
-/// `VARIANTS[key]` — pencarian persis, bukan case-insensitive.
+/// Cari varian berdasarkan key secara case-sensitive.
 fn cari(key: &str) -> Option<(&'static str, i64, &'static str, &'static str, &'static str)> {
     VARIANTS.iter().find(|(k, ..)| *k == key).copied()
 }
 
-/// `${v}` versi awal untuk satu nilai JSON — string apa adanya, angka tanpa `.0`.
+/// Render satu nilai JSON sebagai teks; angka bulat tanpa `.0`.
 fn teks(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
@@ -84,13 +80,11 @@ fn teks(v: &Value) -> String {
     }
 }
 
-/// `val.id === current` — strict: hanya angka yang sama.
+/// Apakah ID varian sama dengan nilai tersimpan.
 fn id_sama(id: i64, current: &Value) -> bool {
     current.as_f64().is_some_and(|c| c == id as f64)
 }
 
-/// Body daftar: teks versi awal apa adanya (`:129-132`) + baris tombol jadi teks
-/// (`:110-118`) + petunjuk memilih.
 fn daftar(prefix: &str, current: &Value) -> String {
     let kunci_aktif = format!("v{}", teks(current));
     let nama_aktif = cari(&kunci_aktif).map_or("Unknown", |(_, _, nama, ..)| nama);
@@ -138,7 +132,6 @@ fn daftar(prefix: &str, current: &Value) -> String {
     is_bot_admin = false
 )]
 pub fn setreply(ctx: Ctx) -> Reply {
-    // `const variant = m.text` — TIDAK di-trim dan TIDAK di-lowercase (`:89`).
     let variant = ctx.text.clone();
 
     if !variant.is_empty() {
@@ -160,13 +153,16 @@ pub fn setreply(ctx: Ctx) -> Reply {
         });
     }
 
-    // `db.setting("replyVariant") || config.ui?.replyVariant || 1` (`:108`) —
-    // `config.ui` tidak ada, jadi nilai falsy jatuh ke 1.
     let current = ctx
         .setting("replyVariant")
-        .filter(|v| crate::common::js_truthy_value(v))
+        .filter(|v| crate::owner::bernilai_ref(v))
         .cloned()
         .unwrap_or(serde_json::json!(1));
+    let current = if cari(&format!("v{}", teks(&current))).is_some() {
+        current
+    } else {
+        serde_json::json!(1)
+    };
 
     Reply::interactive(daftar(&ctx.prefix, &current))
 }
@@ -206,7 +202,7 @@ mod tests {
     }
 
     #[test]
-    fn terdaftar_dengan_meta_js() {
+    fn terdaftar_dengan_meta_yang_diharapkan() {
         let p = find("setreply").unwrap();
         assert_eq!(p.meta.name, "setreply");
         assert_eq!(p.meta.alias, ["replyvariant", "replystyle"]);
@@ -218,7 +214,7 @@ mod tests {
         assert_eq!(p.meta.energi, 0);
         assert!(p.meta.is_owner);
         assert!(!p.meta.is_group && !p.meta.is_private);
-        assert!(!p.meta.is_admin, "isAdmin tidak ada di JS");
+        assert!(!p.meta.is_admin);
     }
 
     #[test]
@@ -233,7 +229,7 @@ mod tests {
     }
 
     #[test]
-    fn v5_menyimpan_id_dan_membalas_persis_js() {
+    fn v5_menyimpan_id_dan_membalas_sesuai_format() {
         let r = run("v5", Value::Null);
         assert_eq!(
             text_of(&r),
@@ -246,7 +242,6 @@ mod tests {
 
     #[test]
     fn v9_punya_desc_dengan_spasi_di_dalam_kurung() {
-        // versi awal menulis "( gak direkomendasikan)" apa adanya (`:71`).
         let r = run("v9", Value::Null);
         assert!(
             text_of(&r)
@@ -259,7 +254,7 @@ mod tests {
 
     #[test]
     fn desc_kosong_tetap_menulis_dua_garis_bawah() {
-        // V1–V4 `desc: ""` -> `_${desc}_` jadi `__`.
+        // V1-V4 punya deskripsi kosong sehingga tetap ada garis bawah ganda.
         let r = run("v1", Value::Null);
         assert_eq!(
             text_of(&r),
@@ -280,7 +275,7 @@ mod tests {
 
     #[test]
     fn pencocokan_variant_case_sensitive() {
-        // `VARIANTS["V5"]` = undefined di versi awal (`:92`).
+        // Pencocokan variant case-sensitive.
         let r = run("V5", Value::Null);
         assert_eq!(
             text_of(&r),
@@ -323,7 +318,6 @@ mod tests {
 
     #[test]
     fn tanda_aktif_hanya_kalau_nilainya_angka_yang_sama() {
-        // `val.id === current` strict: 3 menandai V3.
         let r = run("", serde_json::json!({"replyVariant": 3}));
         let body = text_of(&r);
         assert!(body.contains("📨 V3 ✓ — TITANIUM"), "{body}");
@@ -333,7 +327,6 @@ mod tests {
             "{body}"
         );
 
-        // `"3"` string tidak === 3, jadi tidak ada tanda, tapi nama tetap kebaca.
         let r = run("", serde_json::json!({"replyVariant": "3"}));
         let body = text_of(&r);
         assert!(!body.contains('✓'), "string tidak menandai apa pun: {body}");
@@ -344,23 +337,23 @@ mod tests {
     }
 
     #[test]
-    fn nilai_tersimpan_bukan_variant_memberi_unknown() {
+    fn nilai_tersimpan_bukan_variant_jatuh_ke_v1() {
         let r = run("", serde_json::json!({"replyVariant": "9x"}));
         let body = text_of(&r);
         assert!(
-            body.contains("Variant aktif saat ini: *V9x — Unknown* 🎯"),
+            body.contains("Variant aktif saat ini: *V1 — BASIC* 🎯"),
             "{body}"
         );
-        assert!(!body.contains('✓'), "{body}");
+        assert!(body.contains("✓"), "{body}");
     }
 
     #[test]
-    fn nilai_falsy_jatuh_ke_v1() {
-        for falsy in [Value::Null, serde_json::json!(0), serde_json::json!("")] {
-            let r = run("", serde_json::json!({ "replyVariant": falsy }));
+    fn nilai_kosong_atau_nol_jatuh_ke_v1() {
+        for kosong in [Value::Null, serde_json::json!(0), serde_json::json!("")] {
+            let r = run("", serde_json::json!({ "replyVariant": kosong }));
             assert!(
                 text_of(&r).contains("Variant aktif saat ini: *V1 — BASIC* 🎯"),
-                "{falsy:?}"
+                "{kosong:?}"
             );
         }
     }

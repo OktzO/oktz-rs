@@ -1,15 +1,8 @@
 //! Fake Instagram story (kartu 2 gambar).
 //!
-//! `Keterbatasan:` inti plugin versi awal adalah render pixel `@napi-rs/canvas` 720x1150
-//! (background blur `ctx.filter`, kartu rounded-rect + clip, avatar lingkaran, ikon
-//! `Path2D` SVG, teks dengan shadow). `Kanvas` tidak punya compositing gambar, blur, clip,
-//! maupun `Path2D` — render 1:1 mustahil tanpa dependensi baru (`Cargo.toml` di luar
-//! jangkauan port ini). Yang diport: seluruh alur sebelum render persis versi awal
-//! (username, avatar, cek gambar, unduhan); langkah render jatuh ke cabang `catch` versi
-//! awal.
-//!
-//! `Keterbatasan:` reaksi `🕕` hilang — `Reply` hanya membawa satu reaksi; yang dipegang
-//! reaksi cabang terakhir (`❌`/`☢`).
+//! `oktz_plugin_api::kanvas` belum mendukung compositing, blur, clip, dan `Path2D`
+//! yang dibutuhkan renderer penuh. Alur validasi (username, avatar, cek gambar,
+//! unduhan) tetap berjalan; langkah render berakhir di template error + reaksi `☢`.
 
 use oktz_plugin_api::{Ctx, IncomingKind, Reply, plugin};
 
@@ -27,8 +20,7 @@ pub(crate) fn help(prefix: &str) -> String {
 /// Unduhan gambar kosong/gagal.
 pub(crate) const GAGAL_UNDUH: &str = "❌ *ɢᴀɢᴀʟ*\n\n> Tidak bisa download gambar";
 
-/// `getAssetBuffer("pp-kosong")` — baca
-/// `config.assets["pp-kosong"]` kalau bukan URL, lewat `ctx.berkas()`.
+/// Baca aset `pp-kosong` dari `config.assets` bila berupa path lokal.
 pub(crate) fn aset_pp_kosong(ctx: &Ctx) -> Option<Vec<u8>> {
     let jalur = ctx.config().assets.get("pp-kosong")?;
     if jalur.starts_with("http") {
@@ -39,7 +31,7 @@ pub(crate) fn aset_pp_kosong(ctx: &Ctx) -> Option<Vec<u8>> {
 }
 
 /// `getAvatarBuffer`: foto profil → unduh →
-/// pp-kosong; kalau semuanya gagal, `throw` → cabang catch.
+/// pp-kosong; kalau semuanya gagal, hasilnya `None`.
 pub(crate) fn get_avatar(ctx: &Ctx) -> Option<Vec<u8>> {
     if let Ok(Some(url)) = ctx.sock().foto_profil(&ctx.sender, "image")
         && let Ok(res) = ctx.http.get(&url)
@@ -49,7 +41,7 @@ pub(crate) fn get_avatar(ctx: &Ctx) -> Option<Vec<u8>> {
     aset_pp_kosong(ctx)
 }
 
-/// `m.args.join(" ").trim() || m.pushName || "User"`.
+/// Nama pengguna: argumen, `push_name`, atau teks default `"User"`.
 pub(crate) fn username_args(ctx: &Ctx) -> String {
     let gabung = ctx.args.join(" ");
     let nama = gabung.trim();
@@ -62,12 +54,12 @@ pub(crate) fn username_args(ctx: &Ctx) -> String {
     crate::common::i18n_tr("plugins.fakestory.k9f8a2389a2")
 }
 
-/// Cabang catch versi awal: template error + reaksi `☢`.
+/// Balasan gagal: template error + reaksi `☢`.
 pub(crate) fn gagal(ctx: &Ctx) -> Reply {
     Reply::text(crate::common::error_template(ctx)).with_reaction("☢")
 }
 
-/// `m.isImage || (m.quoted && m.quoted.isImage)`.
+/// Deteksi media gambar pada pesan atau kutipan.
 pub(crate) fn is_image(ctx: &Ctx) -> bool {
     ctx.is_media_kind(IncomingKind::Image) || ctx.quoted().is_some_and(|q| q.kind.is_image())
 }
@@ -91,7 +83,7 @@ pub(crate) fn is_image(ctx: &Ctx) -> bool {
 pub fn fakestory(ctx: Ctx) -> Reply {
     let _username = username_args(&ctx);
 
-    // `avatarBuffer = await getAvatarBuffer(...)` — kegagalan → catch.
+    // Avatar gagal → template error.
     let Some(_avatar) = get_avatar(&ctx) else {
         return gagal(&ctx);
     };
@@ -100,8 +92,7 @@ pub fn fakestory(ctx: Ctx) -> Reply {
         return Reply::text(help(&ctx.prefix)).with_reaction("❌");
     }
 
-    // `m.isImage && m.download` lebih dulu, baru quoted;
-    // top dan bottom memakai gambar yang sama.
+    // Media pemicu didahulukan, lalu kutipan; bagian atas dan bawah memakai gambar yang sama.
     let top = if ctx.is_media_kind(IncomingKind::Image) {
         ctx.download_media().ok()
     } else if ctx.quoted().is_some_and(|q| q.kind.is_image()) {
@@ -114,7 +105,7 @@ pub fn fakestory(ctx: Ctx) -> Reply {
     };
     let _bottom = top;
 
-    // Render canvas tidak tersedia — cabang catch versi awal.
+    // Renderer canvas belum tersedia.
     gagal(&ctx)
 }
 
@@ -307,7 +298,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn meta_dan_alias_sesuai_js() {
+    fn metadata_dan_alias_sesuai() {
         let p = oktz_plugin_api::find("fakestory").unwrap();
         assert_eq!(p.meta.name, "fakestory");
         assert_eq!(p.meta.alias, ["fstory", "fakeinsta"]);
@@ -327,7 +318,7 @@ pub(crate) mod tests {
 
     #[test]
     fn avatar_gagal_membalas_template_error_dan_radiasi() {
-        // SockMati default + aset kosong → getAvatarBuffer throw → catch.
+        // Tanpa foto profil dan aset kosong, avatar gagal → template error.
         let r = run(ctx_of("Misaki"));
         assert_eq!(
             teks(&r),
@@ -376,7 +367,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn username_args_mengikuti_rantai_js() {
+    fn username_args_mengikuti_fallback() {
         let mut ctx = ctx_of("Misaki Extra");
         assert_eq!(username_args(&ctx), "Misaki Extra");
         ctx = ctx_of("");
@@ -397,7 +388,7 @@ pub(crate) mod tests {
     #[test]
     fn aset_pp_kosong_mengikuti_get_asset_buffer() {
         let ctx = ctx_of("");
-        // Runtime::default() tanpa kunci → null (seperti versi awal tanpa kunci).
+        // Tanpa kunci aset, helper mengembalikan None.
         assert_eq!(aset_pp_kosong(&ctx), None);
     }
 }

@@ -1,6 +1,6 @@
 //! Enhance gambar jadi HD.
 //!
-//! `Keterbatasan:` reaksi `🕕` pembuka di versi awal tidak dibawa; `Reply` hanya menyimpan
+//! `Keterbatasan:` reaksi `🕕` pembuka di plugin ini tidak dibawa; `Reply` hanya menyimpan
 //! satu reaksi, jadi yang dikirim `✅`/`❌`. API `ihancer.com` mati, jadi ada tiga
 //! jalur berurutan: `rinn::hd` (butuh URL, gambar diunggah dulu lewat
 //! `unggah::gambar`), `imglarger` (`get1.imglarger.com`, byte langsung), lalu
@@ -70,7 +70,6 @@ pub fn hd(ctx: Ctx) -> Reply {
         return Reply::text(help(&ctx.prefix));
     }
 
-    // `m.quoted?.isMedia ? quoted.download(): m.download()` —
     // quoted diperiksa lebih dulu, bukan gambar trigger.
     let unduhan = if ctx.quoted().is_some_and(|q| q.kind.is_image()) {
         ctx.download_quoted_media()

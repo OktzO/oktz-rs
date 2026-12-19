@@ -1,13 +1,12 @@
-//! Port `plugins/tools/swhd.js`: kirim media/link sebagai HD tanpa kompres
-//! WhatsApp.
+//! Kirim media/link sebagai HD tanpa kompres WhatsApp.
 //!
-//! `Keterbatasan:` ffprobe tidak ikut dirilis, jadi info hanya ukuran + durasi
+//! ffprobe tidak ikut dirilis, jadi info hanya ukuran + durasi
 //! (`ffmpeg::durasi_dari_masukan`), tanpa resolusi/codec/bitrate. Link http(s)
 //! diteruskan ke pipeline sebagai `MediaSource::Url` (batas 100 MB) supaya
 //! tidak kena batas body `HttpGet` 25 MB; remux `+faststart` hanya untuk media
 //! yang diunduh dari pesan (reply/caption), karena byte link tidak pernah masuk
 //! plugin. Kalau kirim-sebagai-video gagal di tahap upload, pipeline tidak
-//! menyediakan fallback dokumen seperti `try/catch` JS.
+//! menyediakan fallback dokumen.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;

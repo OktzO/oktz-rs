@@ -16,7 +16,7 @@ fn find_premium(ctx: &Ctx, number: &str) -> Option<serde_json::Value> {
         .find(|p| akses_id(p).as_deref() == Some(number))
 }
 
-/// `user.exp ?? 0` dengan `toLocaleString('id-ID')`.
+/// EXP user dengan pemisah ribuan Indonesia; default 0.
 fn exp_of(user: &serde_json::Value) -> String {
     thousands_id(
         user.get("exp")
@@ -188,7 +188,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("cekprem").unwrap();
         assert_eq!(p.meta.name, "cekprem");
         assert_eq!(p.meta.alias, ["cekpremium", "preminfo"]);
@@ -306,8 +306,6 @@ mod tests {
 
     #[test]
     fn an_owner_always_reports_the_permanent_owner_role_first() {
-        // `isConfigOwner` diperiksa sebelum `premData`, dan owner selalu
-        // lolos guard walau tidak ada di daftar premium.
         let ctx = ctx_with(
             serde_json::json!({ "ownerNumbers": ["628111"] }),
             serde_json::json!({}),
@@ -345,7 +343,7 @@ mod tests {
     }
 
     #[test]
-    fn missing_store_fields_use_the_js_defaults() {
+    fn missing_store_fields_use_defaults() {
         let ctx = ctx_with(
             serde_json::json!({ "premium": ["628111"] }),
             serde_json::json!({}),
@@ -383,18 +381,16 @@ mod tests {
         assert!(find_premium(&ctx, "628333").is_none());
     }
 
-    /// Prefiks normalisasi nomor di versi awal:
-    /// `targetNumber = '62' + targetNumber.slice(1)`.
-    const PREFIX_NOL_JS: &str = "62";
+    /// Prefiks pengganti nol di depan nomor.
+    const PREFIX_NOL: &str = "62";
 
-    /// Locale tanggal di versi awal:
-    /// `toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })`.
-    const LOCALE_TANGGAL_JS: &str = "id-ID";
+    /// Locale tanggal tampilan.
+    const LOCALE_TANGGAL: &str = "id-ID";
 
     #[test]
-    fn nomor_berawalan_nol_dinormalisasi_pakai_aturan_js() {
+    fn nomor_berawalan_nol_dinormalisasi() {
         let raw = "0812";
-        let expect = format!("{PREFIX_NOL_JS}{}", &raw[1..]);
+        let expect = format!("{PREFIX_NOL}{}", &raw[1..]);
         assert_eq!(normalize(raw.to_string()), expect);
         // Nomor tanpa awalan nol tidak boleh disentuh.
         assert_eq!(normalize("62812".to_string()), "62812");
@@ -404,7 +400,7 @@ mod tests {
     fn tanggal_dicetak_seperti_locale_id_id() {
         // `id-ID` + hari numerik (tanpa nol di depan), bulan nama panjang,
         // tahun numerik -> "1 Januari 2026".
-        assert_eq!(LOCALE_TANGGAL_JS, "id-ID");
+        assert_eq!(LOCALE_TANGGAL, "id-ID");
         assert_eq!(date_long(1_767_225_600_000), "1 Januari 2026");
     }
 }

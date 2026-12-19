@@ -107,11 +107,11 @@ mod tests {
     }
 
     #[test]
-    fn meta_dan_alias_sama_dengan_js() {
+    fn meta_dan_alias_sesuai() {
         let p = oktz_plugin_api::find("sprem").unwrap();
         assert_eq!(p.meta.name, "sprem");
         assert_eq!(p.meta.commands, ["stickerpremium", "premiumsticker"]);
-        assert!(p.meta.alias.is_empty(), "alias JS: []");
+        assert!(p.meta.alias.is_empty(), "alias kosong");
         assert_eq!(p.meta.category, "owner");
         assert_eq!(
             p.meta.description,

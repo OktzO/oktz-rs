@@ -137,7 +137,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("prabowo-ai").unwrap();
         assert_eq!(p.meta.name, "prabowo-ai");
         assert_eq!(p.meta.alias, ["prabowoi", "prabowo", "pakprabowo"]);

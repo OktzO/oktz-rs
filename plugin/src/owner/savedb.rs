@@ -19,7 +19,6 @@ pub(crate) fn nama_backup(ms: i64) -> String {
     )
 }
 
-/// `(stats.size / 1024).toFixed(2)`.
 fn ukuran_kb(bytes: usize) -> String {
     format!("{:.2}", bytes as f64 / 1024.0)
 }
@@ -104,7 +103,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_sama_dengan_js() {
+    fn meta_sesuai_yang_diharapkan() {
         let p = oktz_plugin_api::find("savedb").unwrap();
         assert_eq!(p.meta.name, "savedb");
         assert_eq!(p.meta.alias, ["backupdb", "downloaddb", "getdb"]);
@@ -150,7 +149,6 @@ mod tests {
             lain => panic!("harus byte, dapat {lain:?}"),
         }
         assert!(caption.contains("📁 File: `db.json`"));
-        // 7 byte / 1024 = 0.01 (dua desimal, seperti toFixed(2)).
         assert!(caption.contains("📊 Size: `0.01 KB`"), "{caption}");
         assert!(caption.contains("╰┈┈┈┈┈┈┈┈⬡"));
     }
@@ -170,7 +168,7 @@ mod tests {
     }
 
     #[test]
-    fn nama_backup_memakai_pola_js() {
+    fn nama_backup_memakai_pola() {
         // 2025-10-21 12:34:56 WIB = 2025-10-21T05:34:56Z.
         let ms = 1_761_024_896_000;
         let nama = nama_backup(ms);

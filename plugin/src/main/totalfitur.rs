@@ -52,25 +52,21 @@ struct Rekap {
 
 /// Galat saat menghitung distribusi.
 ///
-/// Di versi awal blok perhitungan dibungkus `try` dan `catch`
 /// (`:74-77`) membalas template error + reaksi `☢`. Penghitungan Rust tidak
 /// melakukan I/O dan praktis tidak pernah gagal; penhitungnya memakai
 /// `checked_add` supaya luapan jadi galat biasa — bukan panic — dan ikut
-/// masuk cabang `catch` yang sama.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct GagalHitung;
 
 /// Hitung total dan jumlah aktif per kategori, lalu urutkan total menurun.
 ///
 /// `sort_by_key` stabil, jadi kategori dengan jumlah sama tetap mengikuti urutan
-/// registry seperti `Object.entries(...).sort(...)` di versi awal.
 fn rekap() -> Result<(Vec<Rekap>, usize, usize), GagalHitung> {
     let mut daftar: Vec<Rekap> = Vec::new();
     let (mut total, mut aktif) = (0usize, 0usize);
 
     for p in all_plugins() {
         let meta = &p.meta;
-        // Plugin tanpa config dilewati di versi awal; setiap entri
         // registry punya meta, jadi tidak ada yang dilewati di sini.
         let kategori = if meta.category.is_empty() {
             "other"
@@ -91,7 +87,6 @@ fn rekap() -> Result<(Vec<Rekap>, usize, usize), GagalHitung> {
 
         daftar[i].total = daftar[i].total.checked_add(1).ok_or(GagalHitung)?;
         total = total.checked_add(1).ok_or(GagalHitung)?;
-        // `p.config.isEnabled !== false` — aktif kecuali
         // dinonaktifkan eksplisit; `meta.is_enabled` sudah embody itu.
         if meta.is_enabled {
             daftar[i].aktif = daftar[i].aktif.checked_add(1).ok_or(GagalHitung)?;
@@ -99,21 +94,17 @@ fn rekap() -> Result<(Vec<Rekap>, usize, usize), GagalHitung> {
         }
     }
 
-    // `Object.entries(cats).sort((a, b) => b[1].total - a[1].total)`
     // Total menurun.
     daftar.sort_by_key(|r| std::cmp::Reverse(r.total));
     Ok((daftar, total, aktif))
 }
 
-/// `ICONS[cat] || '📦'` — kategori tanpa ikon pakai 📦.
 fn ikon(kategori: &str) -> &'static str {
     IKON.iter()
         .find(|(nama, _)| *nama == kategori)
         .map_or("📦", |(_, emoji)| *emoji)
 }
 
-/// `((bagian / total) * 100).toFixed(1)` — dibulatkan
-/// setengah ke atas seperti `toFixed`, bukan setengah ke genap seperti format
 /// float Rust.
 fn persen(bagian: usize, total: usize) -> String {
     if total == 0 {
@@ -123,12 +114,10 @@ fn persen(bagian: usize, total: usize) -> String {
     format!("{}.{}", sepuluh / 10, sepuluh % 10)
 }
 
-/// `sock.sendTable(...)` — tabel WhatsApp asli.
 ///
 /// Judul `Distribusi Fitur`, baris judul `Kategori | Jumlah | Persen`, lalu
 /// satu baris per kategori: ikon + nama besar, jumlah, dan persen. `headerText`
 /// dan `footer` mengikuti `options`.
-/// Wire V2 dipakai (bukan V1) karena format itulah yang terbukti dirender
 /// WhatsApp produksi.
 fn tabel(daftar: &[Rekap], total: usize, aktif: usize) -> Reply {
     // `tableData`.
@@ -163,7 +152,6 @@ fn tabel(daftar: &[Rekap], total: usize, aktif: usize) -> Reply {
         ))
 }
 
-/// `catch` — `m.react('☢')` lalu `m.reply(te(...))`.
 fn balas_gagal(ctx: &Ctx) -> Reply {
     Reply::text(crate::common::error_template(ctx)).with_reaction("☢")
 }
@@ -187,10 +175,8 @@ fn balas_gagal(ctx: &Ctx) -> Reply {
 )]
 pub fn totalfitur(ctx: Ctx) -> Reply {
     match rekap() {
-        // `m.react('📊')` lalu `sock.sendTable(...)`
         //
         Ok((daftar, total, aktif)) => tabel(&daftar, total, aktif).with_reaction("📊"),
-        // `catch` — reaksi `☢` + template error.
         Err(_) => balas_gagal(&ctx),
     }
 }
@@ -200,7 +186,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn meta_sama_dengan_js() {
+    fn meta_sesuai_definisi() {
         let p = oktz_plugin_api::find("totalfitur").unwrap();
         assert_eq!(p.meta.name, "totalfitur");
         assert_eq!(

@@ -1,43 +1,29 @@
 //! Handler pengingat waktu sholat.
-//!
-//! `Keterbatasan:`
 
 use oktz_plugin_api::{Ctx, HttpError, Mutation, Reply, plugin};
 use serde_json::Value;
 
-use crate::common::{jakarta_parts, js_truthy, js_truthy_value, now_ms, pad2, parse_int};
+use crate::common::{jakarta_parts, now_ms, pad2};
 use crate::download::pixeldraindl::encode_uri_component;
+use crate::owner::{bernilai, bernilai_ref};
 
-///
 const BASE_URL: &str = "https://api.myquran.com/v2/sholat";
 
-/// `extractPrayerTimes`. Urutannya penting: loop
-/// status memakai `Object.entries(times)`, jadi baris
-/// jadwal harus keluar dalam urutan objek itu, bukan alphabetic.
-///
-/// Key hasil dan field sumber sama-sama nama yang sama untuk kedelapan
-/// waktu sholat, jadi satu daftar cukup untuk dua arah.
+/// Urutan baku delapan waktu sholat untuk tampilan jadwal.
 const WAKTU: [&str; 8] = [
     "imsak", "subuh", "terbit", "dhuha", "dzuhur", "ashar", "maghrib", "isya",
 ];
 
-/// `${value}` di versi awal untuk nilai yang datang dari store atau API.
-///
-/// Beda dari `Display` Rust untuk `null` (`"null"`, bukan string kosong)
-/// untuk field yang benar-benar tidak ada (`"undefined"`), dan `extractPrayerTimes`
-/// bisa menyimpan waktu `"-"` yang perlu melewati utuh.
+/// Tampilkan nilai setting/API sebagai teks; kosong atau null menjadi `"-"`.
 fn interp(value: Option<&Value>) -> String {
     match value {
-        None => "-".into(),
+        None | Some(Value::Null) => "-".into(),
         Some(Value::String(s)) => s.clone(),
         Some(v) => v.to_string(),
     }
 }
 
-/// `groupSetting(key, fallback)`.
-///
-/// Di grup nilai grup menang kalau field-nya ADA (`!== undefined`) — termasuk
-/// `null`, yang tetap falsy nanti. Di private selalu jatuh ke fallback.
+/// Setting grup hanya berlaku di dalam grup; private memakai setting global.
 fn group_setting<'a>(ctx: &'a Ctx, key: &str) -> Option<&'a Value> {
     if ctx.is_group {
         ctx.group_field(key)
@@ -46,13 +32,12 @@ fn group_setting<'a>(ctx: &'a Ctx, key: &str) -> Option<&'a Value> {
     }
 }
 
-/// `groupSetting(key, database.setting(key))` — nilai grup, lalu global.
+/// Nilai grup bila ada, lalu fallback global.
 fn setting_or_group<'a>(ctx: &'a Ctx, key: &str) -> Option<&'a Value> {
     group_setting(ctx, key).or_else(|| ctx.setting(key))
 }
 
-/// `writeSetting`: di grup tulis ke store grup,
-/// private ke settings global.
+/// Tulis setting ke store grup saat di grup, selain itu ke settings global.
 fn write_setting(ctx: &Ctx, key: &str, value: Value) -> Mutation {
     if ctx.is_group {
         Mutation::SetGroup {
@@ -67,29 +52,25 @@ fn write_setting(ctx: &Ctx, key: &str, value: Value) -> Mutation {
     }
 }
 
-/// `|| { id: "1301", nama: "KOTA JAKARTA" }`.
 fn default_kota() -> Value {
     serde_json::json!({ "id": "1301", "nama": "KOTA JAKARTA" })
 }
 
-/// Fallback cabang `on` TIDAK punya `id` — objeknya
-/// terpisah dari [`default_kota`], jadi tidak boleh dipakai di sini.
 fn kota_for_on(ctx: &Ctx) -> Value {
     match setting_or_group(ctx, "autoSholatKota") {
-        Some(v) if js_truthy(Some(v)) => v.clone(),
+        Some(v) if bernilai(Some(v)) => v.clone(),
         _ => serde_json::json!({ "nama": "KOTA JAKARTA" }),
     }
 }
 
 fn kota_for_status(ctx: &Ctx) -> Value {
     match setting_or_group(ctx, "autoSholatKota") {
-        Some(v) if js_truthy(Some(v)) => v.clone(),
+        Some(v) if bernilai(Some(v)) => v.clone(),
         _ => default_kota(),
     }
 }
 
-/// `getTodaySchedule` memakai tanggal Asia/Jakarta,
-/// bukan tanggal lokal mesin.
+/// URL jadwal untuk tanggal Asia/Jakarta.
 fn jadwal_url(kota_id: &str, (year, month, day): (i64, u32, u32)) -> String {
     crate::common::i18n_tr_fill(
         "plugins.autosholat.kfa3d01c9ba",
@@ -103,7 +84,7 @@ fn jadwal_url(kota_id: &str, (year, month, day): (i64, u32, u32)) -> String {
     )
 }
 
-/// `nama.charAt(0).toUpperCase() + nama.slice(1)`.
+/// Kapitalkan huruf pertama.
 fn capitalize(s: &str) -> String {
     let mut chars = s.chars();
     match chars.next() {
@@ -112,17 +93,16 @@ fn capitalize(s: &str) -> String {
     }
 }
 
-/// Loop `Object.entries(times)`
-/// `j.jadwal || j` dan `j.<waktu> || '-'`.
+/// Render jadwal dalam urutan baku; waktu kosong ditampilkan `"-"`.
 fn render_jadwal(jadwal_data: &Value) -> String {
     let j = match jadwal_data.get("jadwal") {
-        Some(v) if js_truthy_value(v) => v,
+        Some(v) if bernilai_ref(v) => v,
         _ => jadwal_data,
     };
     let mut out = String::new();
     for key in WAKTU {
         let value = j.get(key);
-        let waktu = if js_truthy(value) {
+        let waktu = if bernilai(value) {
             interp(value)
         } else {
             "-".to_string()
@@ -133,10 +113,7 @@ fn render_jadwal(jadwal_data: &Value) -> String {
     out
 }
 
-/// `getTodaySchedule` + `extractPrayerTimes` digabung.
-///
-/// `None` = cabang `throw` (request gagal,
-/// `status`/`data` kosong), yang ditangkap `catch`.
+/// Ambil dan render jadwal hari ini; `None` bila request/gagal data kosong.
 fn jadwal_hari_ini(ctx: &Ctx, kota_id: &str) -> Option<String> {
     let (year, month, day, ..) = jakarta_parts(now_ms());
     let body = ctx
@@ -144,27 +121,22 @@ fn jadwal_hari_ini(ctx: &Ctx, kota_id: &str) -> Option<String> {
         .get(&jadwal_url(kota_id, (year, month, day)))
         .ok()?
         .json()?;
-    if !js_truthy(body.get("status")) {
+    if !bernilai(body.get("status")) {
         return None;
     }
-    let jadwal = body.get("data").filter(|d| js_truthy(Some(d)))?;
+    let jadwal = body.get("data").filter(|d| bernilai(Some(d)))?;
     Some(render_jadwal(jadwal))
 }
 
-/// `searchKota`.
-///
-/// `Err` = axios melempar (timeout, 4xx/5xx) → ditangkap `catch`
-/// . `Ok(None)` = 200 tapi `status` falsy atau `data`
-/// kosong → cabang "tidak dapat kutemukan".
+/// Cari kota; `Err` untuk kegagalan transport, `Ok(None)` bila hasil kosong.
 fn search_kota(ctx: &Ctx, query: &str) -> Result<Option<Value>, HttpError> {
     let url = format!("{BASE_URL}/kota/cari/{}", encode_uri_component(query));
     let res = ctx.http.get(&url)?;
-    // axios `silentJSONParsing` tidak melempar saat body bukan JSON — `data`
-    // tetap string apa adanya, jadi `data?.status` falsy dan hasilnya `null`.
+    // Body non-JSON dianggap tidak menemukan kota.
     let Some(body) = res.json() else {
         return Ok(None);
     };
-    if !js_truthy(body.get("status")) {
+    if !bernilai(body.get("status")) {
         return Ok(None);
     }
     Ok(body
@@ -175,19 +147,19 @@ fn search_kota(ctx: &Ctx, query: &str) -> Result<Option<Value>, HttpError> {
 }
 
 fn status_reply(ctx: &Ctx) -> String {
-    let status = if js_truthy(setting_or_group(ctx, "autoSholat")) {
+    let status = if bernilai(setting_or_group(ctx, "autoSholat")) {
         "Aktif ✅"
     } else {
         "Nonaktif ❌"
     };
-    let close = if js_truthy(setting_or_group(ctx, "autoSholatCloseGroup")) {
+    let close = if bernilai(setting_or_group(ctx, "autoSholatCloseGroup")) {
         "Ya ✅"
     } else {
         "Tidak ❌"
     };
-    // `|| 5` — angka 0 yang tersimpan tetap jadi 5 menit, bukan 0.
+    // Durasi kosong/0 memakai default 5 menit.
     let duration = match setting_or_group(ctx, "autoSholatDuration") {
-        Some(v) if js_truthy(Some(v)) => interp(Some(v)),
+        Some(v) if bernilai(Some(v)) => interp(Some(v)),
         _ => "5".to_string(),
     };
     let kota = kota_for_status(ctx);
@@ -230,7 +202,6 @@ fn status_reply(ctx: &Ctx) -> String {
 pub fn autosholat(ctx: Ctx) -> Reply {
     let args = ctx.args.first().map(|a| a.to_lowercase());
 
-    // `if (!args || args === 'status')`
     if matches!(args.as_deref(), None | Some("status")) {
         return Reply::text(status_reply(&ctx));
     }
@@ -264,9 +235,7 @@ pub fn autosholat(ctx: Ctx) -> Reply {
         },
 
         "duration" => {
-            // `parseInt(m.args[1])` — argumen yang bukan angka jadi `NaN`
-            // ditolak, `parseInt` juga berhenti di karakter non-digit pertama.
-            let minutes = ctx.args.get(1).and_then(|a| parse_int(a));
+            let minutes = ctx.args.get(1).and_then(|a| a.trim().parse::<i64>().ok());
             match minutes {
                 Some(d) if (1..=60).contains(&d) => Reply::text(ctx.tr_fill("plugins.autosholat.kc7f29bb024", &[("p0", &format!("{}", d))]))
                 .with_reaction("⏱️")
@@ -278,8 +247,7 @@ pub fn autosholat(ctx: Ctx) -> Reply {
         }
 
         "kota" => {
-            // `m.args.slice(1).join(' ').trim()` — slicing harus aman
-            // args kosong, jadi bukan `ctx.args[1..]`.
+            // Slice aman walau args pendek.
             let tail: &[String] = if ctx.args.len() > 1 { &ctx.args[1..] } else { &[] };
             let nama = tail.join(" ").trim().to_string();
             if nama.is_empty() {
@@ -329,7 +297,7 @@ mod tests {
             args: args.iter().map(|a| (*a).to_string()).collect(),
             is_group,
             // `Ctx::default()` memakai `NoHttp`, jadi semua jalur API diuji
-            // lewat cabang gagalnya — tidak ada jaringan di test.
+            // lewat cabang gagalnya.
             ..Default::default()
         }
     }
@@ -382,7 +350,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("autosholat").unwrap();
         assert_eq!(p.meta.name, "autosholat");
         assert_eq!(p.meta.alias, ["autoadzan"]);
@@ -423,7 +391,6 @@ mod tests {
 
     #[test]
     fn an_unreachable_api_falls_back_to_the_failed_schedule_line() {
-        // `catch { jadwalText = '- Gagal memuat jadwal dari MyQuran\n' }`
         let r = run(&[]);
         let t = text_of(&r);
         assert!(
@@ -434,7 +401,6 @@ mod tests {
 
     #[test]
     fn the_default_schedule_reads_the_hardcoded_jakarta_id() {
-        // Tidak ada setting kota → `|| { id: '1301', nama: 'KOTA JAKARTA' }`.
         let r = run(&[]);
         let t = text_of(&r);
         assert!(
@@ -477,7 +443,7 @@ mod tests {
     }
 
     #[test]
-    fn a_null_group_field_still_wins_because_the_check_is_not_equals_undefined() {
+    fn a_null_group_field_overrides_the_global_setting() {
         let r = run_group(
             &[],
             serde_json::json!({ "autoSholat": null }),
@@ -491,7 +457,7 @@ mod tests {
     }
 
     #[test]
-    fn a_zero_duration_falls_back_to_five_because_of_the_or_operator() {
+    fn a_zero_duration_falls_back_to_five_minutes() {
         let r = run_with(&[], serde_json::json!({ "autoSholatDuration": 0 }));
         assert!(
             text_of(&r).contains("- **Durasi Penutupan**: 5 menit"),
@@ -629,13 +595,16 @@ mod tests {
     }
 
     #[test]
-    fn duration_stops_at_the_first_non_digit_like_parse_int() {
-        // `parseInt('30menit')` = 30 dan `parseInt('1.5')` = 1 — keduanya
-        // sah, bukan error.
-        let r = run_with(&["duration", "30menit"], serde_json::json!({}));
-        assert_eq!(setting_of(&r, "autoSholatDuration"), serde_json::json!(30));
-        let r = run_with(&["duration", "1.5"], serde_json::json!({}));
-        assert_eq!(setting_of(&r, "autoSholatDuration"), serde_json::json!(1));
+    fn duration_rejects_partial_or_fractional_numbers() {
+        for bad in ["30menit", "1.5", "30x", "x30"] {
+            let r = run_with(&["duration", bad], serde_json::json!({}));
+            assert!(
+                text_of(&r).contains("angka antara 1 sampai 60"),
+                "input {bad:?} -> {}",
+                text_of(&r)
+            );
+            assert!(r.mutations().is_empty(), "input {bad:?}");
+        }
     }
 
     #[test]
@@ -724,14 +693,13 @@ mod tests {
 
     #[test]
     fn a_schedule_without_the_jadwal_wrapper_is_read_as_the_schedule_itself() {
-        // `jadwalData.jadwal || jadwalData`.
         let out = render_jadwal(&serde_json::json!({ "maghrib": "17:55 (WIB)" }));
         assert!(out.contains("- **Maghrib**: 17:55 (WIB)"), "{out}");
         assert!(out.starts_with("- **Imsak**: -"), "{out}");
     }
 
     #[test]
-    fn a_falsy_time_becomes_a_dash_not_an_empty_cell() {
+    fn an_empty_time_becomes_a_dash() {
         let out = render_jadwal(
             &serde_json::json!({ "jadwal": { "subuh": "", "ashar": "15:10 (WIB)" } }),
         );
@@ -747,9 +715,9 @@ mod tests {
     }
 
     #[test]
-    fn interpolation_mirrors_the_js_template_literal() {
+    fn interpolation_renders_optional_scalar_values() {
         assert_eq!(interp(None), "-");
-        assert_eq!(interp(Some(&Value::Null)), "null");
+        assert_eq!(interp(Some(&Value::Null)), "-");
         assert_eq!(
             interp(Some(&serde_json::json!("KOTA JAKARTA"))),
             "KOTA JAKARTA"

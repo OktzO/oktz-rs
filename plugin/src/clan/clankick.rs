@@ -57,8 +57,6 @@ pub fn clankick(ctx: Ctx) -> Reply {
         return Reply::text(ctx.tr("plugins.clankick.k8068490108").to_string());
     };
 
-    // `clan.leader !== m.sender` — perbandingan string persis, bukan
-    // perbandingan nomor; device suffix pada JID tidak dinormalkan.
     if field_str(&clan, "leader") != ctx.sender {
         return Reply::text(ctx.tr("plugins.clankick.k8d4e19dbe0").to_string());
     }
@@ -95,7 +93,6 @@ pub fn clankick(ctx: Ctx) -> Reply {
     .with_mutation(save_clans(all))
     .with_mutation(Mutation::SetUser {
         jid: target,
-        // `db.setUser(target, { clanId: null })` — `null`, bukan `delete`.
         data: serde_json::json!({ "clanId": Value::Null }),
     })
 }
@@ -166,7 +163,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("clankick").unwrap();
         assert_eq!(p.meta.name, "clankick");
         assert_eq!(p.meta.alias, ["kickclan"]);
@@ -180,7 +177,7 @@ mod tests {
     }
 
     #[test]
-    fn the_guard_order_matches_js() {
+    fn the_guard_order_is_enforced() {
         // Tanpa clan → pesan "belum punya clan".
         let r = run(ctx_of(
             serde_json::json!({}),
@@ -293,7 +290,6 @@ mod tests {
 
     #[test]
     fn the_device_suffix_is_not_stripped_when_matching_the_leader() {
-        // `clan.leader !== m.sender` di versi awal membandingkan string penuh; JID
         // `628111:3@s.whatsapp.net` tidak dianggap leader yang sama.
         let r = run(ctx_of(
             serde_json::json!({"clanId": "DRG"}),

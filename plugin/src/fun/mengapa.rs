@@ -65,7 +65,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let m = &find("mengapa").unwrap().meta;
         assert_eq!(m.name, "mengapa");
         assert_eq!(m.alias, ["kenapa", "why"]);
@@ -89,26 +89,24 @@ mod tests {
     }
 
     #[test]
-    fn the_question_is_echoed_and_the_reason_is_one_of_the_js_entries() {
+    fn question_is_echoed_and_reason_is_one_of_entries() {
         for _ in 0..50 {
             let t = text_of(&run("langit biru")).to_string();
             let reason = t.strip_prefix("mengapa langit biru?\n*").unwrap();
             let reason = reason.strip_suffix('*').unwrap();
-            assert!(MENGAPA.contains(&reason), "di luar daftar JS: {reason}");
+            assert!(MENGAPA.contains(&reason), "di luar daftar: {reason}");
         }
     }
 
     #[test]
     fn the_question_mark_is_appended_even_when_the_input_already_has_one() {
-        // versi awal: `${m.body.slice(1)}?` — `?` ditambahkan tanpa syarat, jadi
-        // input yang sudah berakhir `?` jadi `??`. Bukan salah port.
         let __balasan = run("langit biru?");
         let t = text_of(&__balasan);
         assert!(t.starts_with("mengapa langit biru??\n*"), "{t}");
     }
 
     #[test]
-    fn the_table_matches_the_js_answer_list() {
+    fn table_matches_answer_list() {
         assert_eq!(MENGAPA.len(), 20);
         assert_eq!(MENGAPA[0], "Karena memang sudah takdirnya begitu.");
         assert_eq!(MENGAPA[19], "Nah itu aku juga mikir!");

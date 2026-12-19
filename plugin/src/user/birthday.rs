@@ -1,10 +1,7 @@
 //! Baca `users[sender].birthday`, hitung hari
 //!
-//! `Keterbatasan:` `Ctx::user_data` hanya diisi untuk `sender`, sedangkan versi awal
-//! membaca `db.getUser(target)` setelah mention. Port ini karena itu selalu membaca dan
 //! menampilkan birthday PENGIRIM — nama dan mention juga mengikuti pengirim supaya tidak
 //! ada baris yang mencampur nama orang lain dengan tanggal orang ini. Jalankan tanpa
-//! mention (`.birthday`) kalau butuh hasil yang persis sama dengan versi awal. Perbaiki di
 //! `Ctx` lebih dulu kalau mention harus didukung.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
@@ -14,9 +11,6 @@ use crate::common::{MONTHS_ID, days_from_civil, jakarta_parts};
 const NO_SELF: &str = "❌ Kamu belum set birthday!\n\n";
 const NO_OTHER: &str = "❌ User belum set birthday!";
 
-/// `(hari, bulan)` dari `"DD-MM"` hasil `setbirthday`. `Number('xx')` = NaN
-/// versi awal, dan `new Date(y, NaN - 1, day)` jadi Invalid Date — tidak crash, tapi
-/// semua perhitungan jadi NaN. Di sini yang tidak terbaca jadi `None` supaya
 /// plugin tidak pernah mengetag nonsense nonsense.
 pub(crate) fn parse_birthday(raw: &str) -> Option<(u32, u32)> {
     let (d, m) = raw.split_once('-')?;
@@ -30,14 +24,11 @@ pub(crate) fn parse_birthday(raw: &str) -> Option<(u32, u32)> {
 
 /// `(next_bday_ms, diff_days, is_today)` untuk `now` dalam ms.
 ///
-/// versi awal: `nextBday = new Date(y, month - 1, day)`; kalau sudah lewat, maju satu
-/// tahun. `Math.ceil(diff / 86400000)` — jadi besok masih "1 hari lagi".
 pub(crate) fn next_birthday(now: i64, day: u32, month: u32) -> (i64, i64, bool) {
     let (year, cur_month, cur_day, ..) = jakarta_parts(now);
     let is_today = cur_day == day && cur_month == month;
 
     // Semua dalam milidetik: `now` dari `Date.now()`, `midnight`
-    // `days_from_civil(...)*86400*1000`. Mengcampur detik dan milidetik di sini
     // membuat hitung mundur meleset ribuan hari.
     let midnight =
         days_from_civil(year, month, day) * 86_400_000 - crate::common::JAKARTA_OFFSET_SECS * 1000;
@@ -49,7 +40,6 @@ pub(crate) fn next_birthday(now: i64, day: u32, month: u32) -> (i64, i64, bool) 
         midnight
     };
 
-    // `Math.ceil(diff / 86400000)` — `div_ceil` butuh Rust 1.73, MSRV crate
     // ini lebih tua, jadi pembulatan ke atas ditulis eksplisit.
     let delta = next - now;
     let diff_days = delta.div_euclid(86_400_000) + i64::from(delta.rem_euclid(86_400_000) > 0);
@@ -179,7 +169,7 @@ mod tests {
     const JUNE_15: i64 = 1_781_481_600_000;
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("birthday").unwrap();
         assert_eq!(p.meta.name, "birthday");
         assert_eq!(p.meta.alias, ["bday", "ultah", "ulangtahun"]);

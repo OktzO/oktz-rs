@@ -1,13 +1,8 @@
 //! Download audio TikTok.
 //!
-//! `Keterbatasan:` yang berbeda dari versi awal, beserta alasannya:
-//! - versi awal menulis berkas sementara di `tmp/` lalu menghapusnya; di sini
-//! video dan audio mengalir lewat pipe ffmpeg, jadi tidak ada berkas
-//! yang perlu dibersihkan.
-//! - `fileName: TikTok_Audio_${Date.now()}.mp3` tidak bisa
-//! ditulis: kontrak `Reply::Audio` tidak punya nama berkas.
-//! - `Referer` saat mengunduh MP3 memakai origin URL; di sini
-//! memakai origin yang sama persis.
+//! Video dan audio dialirkan lewat pipe ffmpeg sehingga tidak perlu berkas
+//! sementara. `Reply::Audio` tidak membawa nama berkas, dan unduhan MP3 memakai
+//! origin URL yang sama sebagai `Referer`.
 
 use oktz_plugin_api::{Ctx, HttpCall, MediaSource, Reply, plugin};
 use serde_json::Value;
@@ -168,10 +163,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn meta_sama_dengan_js() {
+    fn metadata_sesuai_kontrak() {
         let p = oktz_plugin_api::find("ttmp3").unwrap();
         assert_eq!(p.meta.name, "ttmp3");
-        // versi awal `name: ["ttmp3"]` + `alias: ["ttmusic", "tiktokmusic"]`.
         assert_eq!(p.meta.alias, ["ttmusic", "tiktokmusic"]);
         assert_eq!(p.meta.category, "download");
         assert_eq!(p.meta.description, "Download audio TikTok");
@@ -189,7 +183,7 @@ mod tests {
     }
 
     #[test]
-    fn url_tiktok_valid_menurut_regex_js() {
+    fn url_tiktok_valid_menerima_host_tiktok() {
         // `/tiktok\.com|vt\.tiktok/i` — `vm.tiktok.com` tetap cocok karena
         // mengandung `tiktok.com`.
         assert!(url_tiktok_valid("https://vt.tiktok.com/ZSxxxx/"));
@@ -217,7 +211,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js() {
+    fn output_sesuai_kontrak() {
         // Judul error memakai small-caps "mengunduh".
         // Jalur gagal dipancing dengan `Ctx::default()`: `http`-nya `NoHttp`
         // sehingga scraper gagal dan plugin melaporkan pesan error.

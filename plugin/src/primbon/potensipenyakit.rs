@@ -113,7 +113,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("potensipenyakit").unwrap();
         assert_eq!(p.meta.name, "potensipenyakit");
         assert_eq!(p.meta.alias, ["cekpenyakit", "penyakit"]);
@@ -130,7 +130,6 @@ mod tests {
     }
 
     /// Argumen tidak di-parse sebagai angka: `tgl`/`bln`/`thn` ikut mentah
-    /// query dan ke teks balasan, persis template literal versi awal.
     #[test]
     fn three_arguments_are_passed_through_verbatim() {
         let r = run_with(
@@ -168,8 +167,6 @@ mod tests {
             assert!(t.starts_with("🏥 *ᴘᴏᴛᴇɴsɪ ᴘᴇɴʏᴀᴋɪᴛ*"), "{args:?}: {t}");
             assert!(t.contains("Format: tgl bln thn"), "{args:?}: {t}");
         }
-        // Argumen keempat TIDAK memicu kartu format: `m.args.length < 3` sudah
-        // terpenuhi, jadi request tetap dikirim (dan di sini gagal).
         let r = run_with(Arc::new(NoHttp), &["a", "b", "c", "d"]);
         assert!(
             reply_text(&r).starts_with("☢ Ehhh~ command "),
@@ -179,7 +176,7 @@ mod tests {
     }
 
     #[test]
-    fn a_falsy_status_or_data_gives_the_failure_message() {
+    fn false_or_missing_status_or_data_gives_failure_message() {
         for body in [
             serde_json::json!({ "data": {} }),
             serde_json::json!({ "status": true }),

@@ -1,27 +1,17 @@
-//! `src/scraper/dailymotion.js` — POST ke `vidomon.com`, pilih media terbaik.
+//! Scraper Dailymotion lewat `vidomon.com`.
 //!
-//! Port contoh untuk seluruh crate ini: satu fungsi JS → satu fungsi Rust,
-//! `&dyn HttpGet` sebagai argumen pertama, hasil `serde_json::Value` dengan
-//! bentuk objek yang SAMA seperti `return` JS (kunci yang `undefined` tidak
-//! ikut, seperti `JSON.stringify`).
-//!
-//! Perhatian khusus yang ikut disalin dari JS:
-//! - `data.medias` bisa tidak ada → `!data.medias || data.medias.length === 0`.
-//! - `filter(m => m.videoAvailable && m.extension === "mp4")` — `videoAvailable`
-//!   dicek truthy, bukan `=== true`.
-//! - `sort((a, b) => parseInt(b.quality) - parseInt(a.quality))` — di JS
-//!   komparator yang `NaN` diperlakukan sebagai `0` (urutan stabil), jadi
-//!   `quality` yang tidak bisa diparse TIDAK dibuang, cuma tidak mengubah urutan.
-//! - `best ? best.url : data.medias[0].url` — jatuhan ke media pertama.
+//! POST form ke endpoint video-data, lalu pilih media mp4 yang tersedia dengan
+//! kualitas tertinggi. Kualitas yang tidak bisa diparse tidak mengubah urutan
+//! kandidat.
 
 use std::cmp::Ordering;
 
 use oktz_plugin_api::{HttpCall, HttpError, HttpGet};
 use serde_json::{Map, Value, json};
 
-use crate::common::{encode_uri_component, parse_int_js, truthy};
+use crate::common::encode_uri_component;
 
-/// `getRndIP` (`dailymotion.js:3-4`) — empat oktet `Math.floor(Math.random()*255)`.
+/// Empat oktet IP acak untuk header proxy.
 fn ip_acak() -> String {
     (0..4)
         .map(|_| rand::random_range(0..255).to_string())
@@ -29,18 +19,31 @@ fn ip_acak() -> String {
         .join(".")
 }
 
-/// `parseInt(b.quality) - parseInt(a.quality)`; `NaN` → urutan tidak berubah.
+fn kualitas(v: Option<&Value>) -> Option<f64> {
+    let v = v?;
+    if let Some(n) = v.as_f64() {
+        return Some(n);
+    }
+    let s = v.as_str()?.trim_start();
+    let akhir = s
+        .find(|c: char| !c.is_ascii_digit() && c != '.' && c != '-')
+        .unwrap_or(s.len());
+    if akhir == 0 {
+        return None;
+    }
+    s[..akhir].parse::<f64>().ok()
+}
+
 fn banding_kualitas(a: &Value, b: &Value) -> Ordering {
-    let ka = parse_int_js(a.get("quality").unwrap_or(&Value::Null));
-    let kb = parse_int_js(b.get("quality").unwrap_or(&Value::Null));
+    let ka = kualitas(a.get("quality"));
+    let kb = kualitas(b.get("quality"));
     match (ka, kb) {
         (Some(ka), Some(kb)) => kb.partial_cmp(&ka).unwrap_or(Ordering::Equal),
-        // `NaN` di JS diperlakukan `Array#sort` sebagai 0.
         _ => Ordering::Equal,
     }
 }
 
-/// `DailymotionDL(url)` (`dailymotion.js:6-38`).
+/// Ambil media Dailymotion dan pilih mp4 terbaik.
 pub fn dailymotion_dl(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     let fake_ip = ip_acak();
     let body = format!("url={}", encode_uri_component(url));
@@ -50,7 +53,10 @@ pub fn dailymotion_dl(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError>
                 "user-agent",
                 "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 Chrome/148.0.0.0 Mobile Safari/537.36",
             )
-            .header("referer", format!("https://vidomon.com/dailymotion-video-downloader/#url={url}"))
+            .header(
+                "referer",
+                format!("https://vidomon.com/dailymotion-video-downloader/#url={url}"),
+            )
             .header("x-forwarded-for", &fake_ip)
             .header("x-real-ip", &fake_ip)
             .form(body),
@@ -72,15 +78,13 @@ pub fn dailymotion_dl(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError>
     let mut kandidat: Vec<&Value> = medias
         .iter()
         .filter(|m| {
-            m.get("videoAvailable").map(truthy).unwrap_or(false)
+            m.get("videoAvailable").and_then(Value::as_bool) == Some(true)
                 && m.get("extension").and_then(Value::as_str) == Some("mp4")
         })
         .collect();
     kandidat.sort_by(|a, b| banding_kualitas(a, b));
     let best = kandidat.first().copied();
 
-    // Kunci opsional hanya masuk kalau JS punya nilainya — `undefined` tidak
-    // muncul di `JSON.stringify`.
     let mut out = Map::new();
     out.insert("status".to_string(), Value::Bool(true));
     for kunci in ["title", "thumbnail", "duration", "source"] {
@@ -106,8 +110,7 @@ mod tests {
     use super::*;
     use std::sync::Mutex;
 
-    /// Stub `HttpGet` yang mencatat permintaan dan membalas JSON tetap —
-    /// pola yang dipakai semua test scraper: tidak ada jaringan di test.
+    /// Stub `HttpGet` yang mencatat permintaan dan membalas JSON tetap.
     #[derive(Debug, Default)]
     struct StubHttp {
         permintaan: Mutex<Vec<oktz_plugin_api::HttpCall>>,
@@ -180,7 +183,6 @@ mod tests {
         assert_eq!(hasil["quality"], "720");
         assert_eq!(hasil["medias"].as_array().unwrap().len(), 4);
 
-        // Permintaan yang dikirim: POST form dengan header khas JS.
         let p = http.permintaan.lock().unwrap();
         assert_eq!(p.len(), 1);
         assert_eq!(p[0].method, oktz_plugin_api::HttpMethod::Post);
@@ -206,7 +208,7 @@ mod tests {
     }
 
     #[test]
-    fn tanpa_media_mengembalikan_status_false_seperti_js() {
+    fn tanpa_media_mengembalikan_status_false() {
         let http = stub(r#"{"medias":[]}"#);
         let hasil = dailymotion_dl(&http, "https://x").unwrap();
         assert_eq!(hasil["status"], false);
@@ -215,7 +217,6 @@ mod tests {
 
     #[test]
     fn kualitas_tidak_terparse_tidak_mengubah_urutan() {
-        // `parseInt("abc")` = NaN → komparator 0 → urutan tetap seperti JS.
         let http = stub(
             r#"{"medias":[
                  {"videoAvailable":true,"extension":"mp4","url":"https://a"},
@@ -224,5 +225,17 @@ mod tests {
         );
         let hasil = dailymotion_dl(&http, "https://x").unwrap();
         assert_eq!(hasil["video"], "https://a");
+    }
+
+    #[test]
+    fn video_available_wajib_boolean_true() {
+        let http = stub(
+            r#"{"medias":[
+                 {"videoAvailable":1,"extension":"mp4","quality":"1080","url":"https://a"},
+                 {"videoAvailable":true,"extension":"mp4","quality":"720","url":"https://b"}
+               ]}"#,
+        );
+        let hasil = dailymotion_dl(&http, "https://x").unwrap();
+        assert_eq!(hasil["video"], "https://b");
     }
 }

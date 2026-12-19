@@ -92,7 +92,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_sama_dengan_js() {
+    fn meta_sesuai_yang_diharapkan() {
         let p = oktz_plugin_api::find("clearsessions").unwrap();
         assert_eq!(p.meta.alias, ["clearsession", "delsession", "delsessions"]);
         assert_eq!(p.meta.category, "owner");

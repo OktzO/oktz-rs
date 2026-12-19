@@ -1,13 +1,10 @@
 use crate::common::{CONFIG_PREFIX, registry_command_lines};
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
-// `config.limits` tidak ada, jadi `|| 25` dan `|| 100`
-// selalu dipakai — angka di bawah bukan tebakan, itu hasil runtime versi awal.
 pub(crate) const LIMIT_DEFAULT: u32 = 25;
 
 pub(crate) const LIMIT_PREMIUM: u32 = 100;
 
-// `Keterbatasan:` `config.owner.number` di-hardcode.
 pub(crate) const OWNER_NUMBERS: [&str; 1] = ["6285608953677"];
 
 /// Badan pesan `benefitpremium` — cabang `total > 0`vs`total == 0` di sini,

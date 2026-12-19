@@ -1,16 +1,12 @@
-//! Kirim foto dari Pinterest sesuai tipe.
-//!
-//! `Keterbatasan:` tombol `nativeFlowMessage`, `viewOnceMessage`, `prepareWAMessageMedia`,
-//! dan `sock.relayMessage` dari versi awal tidak punya padanan di `Reply` — jadi yang
-//! dikirim cuma gambarnya, tanpa kartu interaktif.
+//! Kirim foto dari Pinterest sesuai tipe; hanya gambarnya yang dikirim tanpa kartu
+//! interaktif.
 
 #![allow(dead_code)] // `GAGAL_MENYIAPKAN` cuma dipakai test (tak ada prepare media)
 
 use oktz_plugin_api::{Ctx, HttpCall, HttpGet, MediaSource, Reply, plugin};
 use oktz_scraper::rinn;
 
-/// `QUERIES` — urutan query per tipe; yang pertama
-/// menjawab dengan pin dipakai.
+/// Urutan query per tipe; query pertama yang menjawab dengan pin dipakai.
 pub(crate) const QUERIES_CEWE: [&str; 3] = [
     "cewe cantik indonesia",
     "gadis cantik",
@@ -20,11 +16,10 @@ pub(crate) const QUERIES_COWO: [&str; 3] =
     ["cowo ganteng indonesia", "pria tampan", "cowok ganteng"];
 pub(crate) const QUERIES_FEMBOY: [&str; 3] = ["femboy", "femboy anime", "femboy aesthetic"];
 
-/// `VALID_TYPES = Object.keys(QUERIES)` — urutan itu penting
-/// karena juga menjadi daftar yang dicetak di pesan error.
+/// Tipe valid; urutannya juga menjadi daftar di pesan error.
 pub(crate) const VALID_TYPES: [&str; 3] = ["cewe", "cowo", "femboy"];
 
-/// `QUERIES[type] || []`.
+/// Daftar query untuk tipe tertentu.
 pub(crate) fn queries_for(tipe: &str) -> &'static [&'static str] {
     match tipe {
         "cewe" => &QUERIES_CEWE,
@@ -34,8 +29,7 @@ pub(crate) fn queries_for(tipe: &str) -> &'static [&'static str] {
     }
 }
 
-/// Guard argumen. `m.args?.[0]` di-`trim().toLowerCase()`,
-/// jadi spasi excess dan huruf besar tidak menggagalkan.
+/// Normalisasi argumen tipe (`trim` + huruf kecil).
 pub(crate) fn pesan_tipe_invalid() -> String {
     crate::common::i18n_tr("plugins.pap.k19c1a00eb7")
 }
@@ -48,7 +42,7 @@ pub(crate) fn kosong(arg: &str) -> String {
 /// Tidak ada satu pun URL yang bisa diunduh.
 pub(crate) const GAMBAR_TIDAK_TERSEDIA: &str = "⚠️ Gambar tidak tersedia. Coba lagi nanti.";
 
-/// `prepareWAMessageMedia` tidak mengembalikan `imageMessage`.
+/// Pesan saat gambar gagal disiapkan.
 pub(crate) const GAGAL_MENYIAPKAN: &str = "⚠️ Gagal menyiapkan gambar. Coba lagi nanti.";
 
 /// Ambang ukuran minimum, terpisah dari magic number supaya
@@ -85,8 +79,8 @@ pub(crate) fn download_request(url: &str) -> HttpCall {
     HttpCall::get(url).header("Referer", "https://www.pinterest.com/")
 }
 
-/// `fetchImageUrls` — loop query per tipe lewat
-/// `rinn::pinterest`; query pertama yang mengembalikan pin dipakai.
+/// Cari URL gambar lewat `rinn::pinterest`; query pertama yang mengembalikan
+/// pin dipakai.
 ///
 /// `Err` hanya kalau tidak ada satu pun query yang menjawab. Query
 /// menjawab tapi kosong tetap dianggap hasil kosong yang sah (`:115-116`),
@@ -123,7 +117,7 @@ fn ambil_gambar(http: &dyn HttpGet, urls: &[String]) -> Option<Vec<u8>> {
     None
 }
 
-/// Fisher-Yates untuk `sort(() => Math.random() - 0.5)`.
+/// Fisher-Yates untuk mengacak urutan.
 fn acak(urls: &[String]) -> Vec<&str> {
     use rand::Rng as _;
     let mut out: Vec<&str> = urls.iter().map(String::as_str).collect();
@@ -311,7 +305,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("pap").unwrap();
         assert_eq!(p.meta.name, "pap");
         assert_eq!(p.meta.alias, ["papcewe", "papcowo", "papfemboy"]);

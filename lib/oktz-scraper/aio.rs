@@ -1,29 +1,16 @@
-//! `src/scraper/aio.js` — pengenal platform lalu deleter per platform.
+//! Downloader serba-platform.
 //!
-//! Alur `aiodl` disalin apa adanya: `detectPlatform` lebih dulu, handler
-//! sesuai platform, dan kalau handler gagal maka `handleSavefbs` dicoba lagi
-//! sebagai cadangan — kecuali untuk `twitter`, `threads`, dan `reddit` yang
-//! memang memakai `handleSavefbs` sebagai handler utama. Kalau cadangan juga
-//! gagal, error PERTAMA yang dilempar, bukan error cadangan.
+//! Alur `aiodl`: deteksi platform dari URL, jalankan handler utamanya, lalu
+//! bila handler gagal coba `handle_savefbs` sebagai cadangan. `twitter`,
+//! `threads`, dan `reddit` langsung memakai `handle_savefbs`. Bila cadangan
+//! juga gagal, error pertama yang dikembalikan. `handle_tiktok` mencoba TikWM
+//! lalu SaveTT dan mengembalikan error TikWM bila keduanya gagal.
 //!
-//! Yang ikut disalin dari JS:
-//! - Semua `throw new Error(...)` jadi `Err(HttpError)` dengan teks persis.
-//! - `platform`, `title`, `thumbnail`, `author`, `media` beserta urutan
-//!   kuncinya mengikuti objek literal di JS; `undefined` tidak ikut.
-//! - `handleTiktok` mencoba TikWM lalu SaveTT; kalau keduanya gagal, yang
-//!   dilempar error TikWM.
-//!
-//! Beda yang diketahui:
-//! - `cheerio` diganti pengurai HTML mini yang dipakai di `sfiledl.rs`: parser
-//!   HTML penuh tidak ditiru. Selector yang dipakai file ini (`h3.text-sm`,
-//!   `img.aio-thumbnail`, `.aio-format-btn`, `.carousel-item[data-data]`,
-//!   `#formatselect option`, `#video-info h3`) semuanya ditangani; entitas
-//!   HTML yang di-decode hanya yang dikenal `common::decode_entitas`.
-//! - `console.warn` / `console.error` tidak ada padanannya; percobaan yang
-//!   gagal diam-diam, sama seperti kalau `console` tidak di-stub.
-//! - `fetch` tidak melempar untuk status 4xx/5xx, jadi kedua permintaan
-//!   Savefbs memakai `.terima_semua_status()`. axios di modul lain tetap
-//!   melempar seperti aslinya.
+//! Respons memuat `platform`, `title`, `thumbnail`, opsional `author`, dan
+//! `media`; field opsional yang tidak ada tidak disertakan. HTML SaveTT dan
+//! Savefbs diurai dengan parser ringan untuk selector yang dipakai modul ini.
+//! Permintaan Savefbs memakai `.terima_semua_status()` agar respons 4xx/5xx
+//! tetap bisa dibaca.
 
 use std::sync::OnceLock;
 
@@ -31,12 +18,12 @@ use oktz_plugin_api::{HttpCall, HttpError, HttpGet};
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
-use crate::common::{decode_entitas, encode_uri_component, truthy};
+use crate::common::{decode_entitas, encode_uri_component};
 
-/// `config.baseUrl` (`btch-downloader/dist/Defaults/site.js:15`).
+/// Base URL backend `btch`.
 const BTCH_BASE: &str = "https://backend1.tioo.eu.org";
 
-/// Versi paket `btch-downloader` yang terpasang — dipakai `X-Client-Version`.
+/// Versi klien untuk header `X-Client-Version`.
 const BTCH_VERSI: &str = "6.3.6";
 
 const UA_TIKWM: &str = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Mobile Safari/537.36";
@@ -49,41 +36,22 @@ const UA_SAVEFBS: &str = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 
 // Utilitas kecil
 // ---------------------------------------------------------------------------
 
-/// `String(v)` — dipakai untuk `String(v)` dan `String(best)` di JS.
-fn teks_js(v: &Value) -> String {
-    match v {
-        Value::String(s) => s.clone(),
-        Value::Null => "null".to_string(),
-        Value::Bool(b) => b.to_string(),
-        Value::Number(n) => n.to_string(),
-        Value::Array(a) => a.iter().map(teks_js).collect::<Vec<_>>().join(","),
-        Value::Object(_) => "[object Object]".to_string(),
-    }
-}
-
-/// `v || null` / `v || bawaan` — nilai falsy JS jatuh ke bawaan.
-fn nilai_atau(v: Option<&Value>, bawaan: Value) -> Value {
-    match v {
-        Some(x) if truthy(x) => x.clone(),
-        _ => bawaan,
-    }
-}
-
-/// `v || "teks"` sebagai string.
 fn teks_atau(v: Option<&Value>, bawaan: &str) -> String {
-    match v {
-        Some(x) if truthy(x) => teks_js(x),
-        _ => bawaan.to_string(),
-    }
+    v.and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(bawaan)
+        .to_string()
 }
 
-/// `v ? "teks" : null` — `|| null` di JS bentuknya begini.
 fn teks_atau_null(v: Option<&Value>) -> Value {
-    nilai_atau(v, Value::Null)
+    v.and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(|s| Value::String(s.to_string()))
+        .unwrap_or(Value::Null)
 }
 
-/// Enkode query `URLSearchParams` (dipakai axios): alfanumerik + `*-._`
-/// dibiarkan, spasi `+`, sisanya persen huruf besar.
+/// Encode query form-urlencoded: alfanumerik dan `*-._` dipertahankan, spasi
+/// menjadi `+`, sisanya persen huruf besar.
 fn encode_query(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
@@ -99,7 +67,7 @@ fn encode_query(s: &str) -> String {
     out
 }
 
-/// `axios` `buildURL`: `?` kalau URL belum punya query, `&` kalau sudah punya.
+/// Tambahkan query ke URL dengan `?` atau `&` sesuai keberadaan query lama.
 fn tambah_query(base: &str, bagian: &[(&str, String)]) -> String {
     let query = bagian
         .iter()
@@ -118,9 +86,7 @@ fn tambah_query(base: &str, bagian: &[(&str, String)]) -> String {
 
 /// Pola regex yang dipakai beberapa kali dalam file ini.
 struct Pola {
-    /// `/name="csrf_token" value="([^"]+)"/`
     csrf: Regex,
-    /// `/'([^']+)'/`
     kutip: Regex,
 }
 
@@ -132,23 +98,20 @@ fn pola() -> &'static Pola {
     })
 }
 
-/// `json.URL[0] || json.URL` — indeks nol untuk array maupun string (string
-/// diambil karakter pertamanya), lalu jatuh ke nilai asal kalau falsy.
-fn indeks_nol_atau_nilai(v: &Value) -> Value {
-    let pertama = match v {
-        Value::Array(a) => a.first().cloned().unwrap_or(Value::Null),
-        Value::String(s) => s
-            .chars()
-            .next()
-            .map(|c| Value::String(c.to_string()))
-            .unwrap_or(Value::Null),
-        _ => Value::Null,
-    };
-    if truthy(&pertama) { pertama } else { v.clone() }
+/// Ambil URL pertama dari nilai array atau string; `None` bila kosong.
+fn url_pertama(v: &Value) -> Option<Value> {
+    match v {
+        Value::Array(a) => a
+            .first()
+            .filter(|x| !x.is_null() && x.as_str().is_none_or(|s| !s.is_empty()))
+            .cloned(),
+        Value::String(s) if !s.is_empty() => Some(Value::String(s.clone())),
+        _ => None,
+    }
 }
 
 // ---------------------------------------------------------------------------
-// Pengurai HTML mini (pengganti `cheerio` untuk selector yang dipakai file ini)
+// Pengurai HTML mini
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Default)]
@@ -354,7 +317,7 @@ fn urai(html: &str) -> Elemen {
             continue;
         }
 
-        // `<` yang tidak diikuti huruf dianggap teks biasa, seperti htmlparser2.
+        // `<` yang tidak diikuti huruf dianggap teks biasa.
         if !html[i + 1..]
             .chars()
             .next()
@@ -424,7 +387,7 @@ fn urai(html: &str) -> Elemen {
     tumpukan.pop().expect("akar")
 }
 
-/// `$(el).attr(nama)` — atribut pertama yang cocok, entitas di-decode.
+/// Atribut pertama yang cocok, entitas didekode.
 fn atribut(el: &Elemen, nama: &str) -> Option<String> {
     el.attrs
         .iter()
@@ -432,7 +395,7 @@ fn atribut(el: &Elemen, nama: &str) -> Option<String> {
         .map(|(_, v)| decode_entitas(v))
 }
 
-/// `$(el).text()` — teks semua keturunan.
+/// Teks semua keturunan.
 fn teks_dari(el: &Elemen) -> String {
     let mut out = String::new();
     for simpul in &el.anak {
@@ -444,7 +407,7 @@ fn teks_dari(el: &Elemen) -> String {
     out
 }
 
-/// Elemen punya kelas itu (`class="aio-format-btn aktif"`).
+/// Apakah elemen memiliki token kelas tersebut.
 fn punya_kelas(el: &Elemen, kelas: &str) -> bool {
     el.attrs
         .iter()
@@ -453,7 +416,7 @@ fn punya_kelas(el: &Elemen, kelas: &str) -> bool {
         .any(|c| c == kelas)
 }
 
-/// `$('#id')` — elemen pertama dengan `id` itu.
+/// Elemen pertama dengan id tersebut.
 fn cari_id<'a>(akar: &'a Elemen, id: &str) -> Option<&'a Elemen> {
     for simpul in &akar.anak {
         if let Simpul::Elemen(el) = simpul {
@@ -468,7 +431,7 @@ fn cari_id<'a>(akar: &'a Elemen, id: &str) -> Option<&'a Elemen> {
     None
 }
 
-/// Keturunan pertama dengan nama tag itu (`$('#id').find('h3')`).
+/// Keturunan pertama dengan nama tag tersebut.
 fn turunan_tag<'a>(akar: &'a Elemen, tag: &str) -> Option<&'a Elemen> {
     for simpul in &akar.anak {
         if let Simpul::Elemen(el) = simpul {
@@ -483,7 +446,7 @@ fn turunan_tag<'a>(akar: &'a Elemen, tag: &str) -> Option<&'a Elemen> {
     None
 }
 
-/// Semua keturunan dengan nama tag, urutan dokumen.
+/// Semua keturunan dengan nama tag dalam urutan dokumen.
 fn dengan_tag<'a>(akar: &'a Elemen, tag: &str, keluar: &mut Vec<&'a Elemen>) {
     for simpul in &akar.anak {
         if let Simpul::Elemen(el) = simpul {
@@ -495,7 +458,7 @@ fn dengan_tag<'a>(akar: &'a Elemen, tag: &str, keluar: &mut Vec<&'a Elemen>) {
     }
 }
 
-/// Semua keturunan dengan kelas itu, apa pun tag-nya (`$('.aio-format-btn')`).
+/// Semua keturunan dengan kelas tersebut, apa pun tag-nya.
 fn dengan_kelas<'a>(akar: &'a Elemen, kelas: &str, keluar: &mut Vec<&'a Elemen>) {
     for simpul in &akar.anak {
         if let Simpul::Elemen(el) = simpul {
@@ -507,7 +470,7 @@ fn dengan_kelas<'a>(akar: &'a Elemen, kelas: &str, keluar: &mut Vec<&'a Elemen>)
     }
 }
 
-/// Elemen pertama dengan tag + kelas (`$('h3.text-sm')`).
+/// Elemen pertama dengan tag dan kelas tersebut.
 fn cari_kelas<'a>(akar: &'a Elemen, tag: &str, kelas: &str) -> Option<&'a Elemen> {
     for simpul in &akar.anak {
         if let Simpul::Elemen(el) = simpul {
@@ -526,8 +489,8 @@ fn cari_kelas<'a>(akar: &'a Elemen, tag: &str, kelas: &str) -> Option<&'a Elemen
 // Handler per platform
 // ---------------------------------------------------------------------------
 
-/// `PLATFORM_DETECT` (`aio.js:7-17`) — urutan menentukan platform yang dipilih
-/// kalau URL-nya cocok lebih dari satu.
+/// Urutan pencocokan menentukan platform yang dipilih bila URL cocok lebih
+/// dari satu.
 const PLATFORM_DETECT: [(&str, &[&str]); 9] = [
     ("instagram", &["instagram.com"]),
     ("youtube", &["youtube.com", "youtu.be"]),
@@ -540,7 +503,7 @@ const PLATFORM_DETECT: [(&str, &[&str]); 9] = [
     ("reddit", &["reddit.com"]),
 ];
 
-/// `detectPlatform(url)` tanpa argumen HTTP.
+/// Deteksi platform tanpa memakai HTTP.
 fn deteksi_platform(url: &str) -> Option<&'static str> {
     let kecil = url.to_lowercase();
     PLATFORM_DETECT
@@ -549,15 +512,12 @@ fn deteksi_platform(url: &str) -> Option<&'static str> {
         .map(|(kunci, _)| *kunci)
 }
 
-/// `detectPlatform(url)` (`aio.js:19-25`) — diekspor JS; tidak melakukan
-/// permintaan apa pun, tapi tetap menerima `&dyn HttpGet` supaya semua scraper
-/// punya bentuk argumen yang sama.
+/// Deteksi platform dari URL tanpa melakukan permintaan HTTP.
 pub fn detect_platform(_http: &dyn HttpGet, url: &str) -> Option<&'static str> {
     deteksi_platform(url)
 }
 
-/// `HttpGet(endpoint, url, …)` dari SDK btch-downloader: satu GET ke
-/// `{baseUrl}/{endpoint}?url=…` dengan header versi.
+/// GET ke `{base}/{endpoint}?url=...` dengan header versi klien.
 fn btch_get(http: &dyn HttpGet, endpoint: &str, url: &str) -> Result<Value, HttpError> {
     let alamat = format!("{BTCH_BASE}/{endpoint}?url={}", encode_query(url));
     let res = http.call(
@@ -571,7 +531,7 @@ fn btch_get(http: &dyn HttpGet, endpoint: &str, url: &str) -> Result<Value, Http
     })
 }
 
-/// `handleInstagram(url)` (`aio.js:27-39`).
+/// Handler Instagram.
 fn handle_instagram(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     let result = crate::ig::instagram_download(http, url)?;
     let mut media = Vec::new();
@@ -604,26 +564,24 @@ fn handle_instagram(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     Ok(Value::Object(out))
 }
 
-/// `hasil.results.download` — jalur unduhan yang dipakai kedua konversi.
-/// Fungsi biasa, bukan closure, supaya pemanggil `&video` dan `&audio` yang
-/// dua nilai berbeda bisa memakai helper yang sama.
-fn unduh_hasil(hasil: &Value) -> Option<&Value> {
+fn unduh_hasil(hasil: &Value) -> Option<&str> {
     hasil
         .get("results")
         .and_then(|r| r.get("download"))
-        .filter(|v| truthy(v))
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
 }
 
-/// `hasil.results.title`.
-fn judul_hasil(hasil: &Value) -> Option<&Value> {
+fn judul_hasil(hasil: &Value) -> Option<&str> {
     hasil
         .get("results")
         .and_then(|r| r.get("title"))
-        .filter(|v| truthy(v))
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
 }
 
-/// `handleYoutube(url)` (`aio.js:41-67`) — dua konversi terpisah: mp4 lalu mp3.
-/// Kalau yang pertama gagal, yang kedua tidak dijalankan.
+/// Handler YouTube: dua konversi terpisah, mp4 lalu mp3. Bila konversi
+/// pertama gagal, yang kedua tidak dijalankan.
 fn handle_youtube(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     let video = crate::ytdl::youtube_download(http, url, Some("mp4"))?;
     let audio = crate::ytdl::youtube_download(http, url, Some("mp3"))?;
@@ -636,41 +594,43 @@ fn handle_youtube(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     }
     let mut out = Map::new();
     out.insert("platform".to_string(), Value::String("youtube".to_string()));
-    let title = match judul_hasil(&video) {
-        Some(t) => teks_js(t),
-        None => match judul_hasil(&audio) {
-            Some(t) => teks_js(t),
-            None => "YouTube".to_string(),
-        },
-    };
+    let title = judul_hasil(&video)
+        .or_else(|| judul_hasil(&audio))
+        .unwrap_or("YouTube")
+        .to_string();
     out.insert("title".to_string(), Value::String(title));
     out.insert("thumbnail".to_string(), Value::Null);
     out.insert("media".to_string(), Value::Array(media));
     Ok(Value::Object(out))
 }
 
-/// `handleFacebook(url)` (`aio.js:192-204`) — `fbdown` menangkap kesalahannya
-/// sendiri jadi `status: false`, jadi kegagalan jaringan berakhir pada teks
-/// "Facebook API returned no data", bukan pesan klien HTTP.
+/// Handler Facebook lewat backend `btch`. Kegagalan jaringan atau status
+/// gagal menghasilkan `Facebook API returned no data`.
 fn handle_facebook(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     let gagal = || HttpError {
         message: "Facebook API returned no data".to_string(),
     };
     let data = btch_get(http, "fbdown", url).map_err(|_| gagal())?;
-    if !data.get("status").map(truthy).unwrap_or(false) {
+    if data.get("status").and_then(Value::as_bool) != Some(true) {
         return Err(gagal());
     }
-    // `data.HD || data.Normal_video`
-    let hd = data.get("HD").filter(|v| truthy(v));
-    let video_url = hd.cloned().or_else(|| data.get("Normal_video").cloned());
-    if !video_url.as_ref().map(truthy).unwrap_or(false) {
+    let hd = data
+        .get("HD")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty());
+    let video_url = hd.or_else(|| {
+        data.get("Normal_video")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+    });
+    let Some(video_url) = video_url else {
         return Err(HttpError {
             message: "No video URL".to_string(),
         });
-    }
+    };
     let mut media = Map::new();
     media.insert("type".to_string(), Value::String("video".to_string()));
-    media.insert("url".to_string(), video_url.unwrap_or(Value::Null));
+    media.insert("url".to_string(), Value::String(video_url.to_string()));
     media.insert(
         "quality".to_string(),
         Value::String((if hd.is_some() { "HD" } else { "SD" }).to_string()),
@@ -698,23 +658,25 @@ fn handle_facebook(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     Ok(Value::Object(out))
 }
 
-/// `handleCapcut(url)` (`aio.js:221-232`).
+/// Handler CapCut.
 fn handle_capcut(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     let gagal = || HttpError {
         message: "No CapCut video".to_string(),
     };
     let data = btch_get(http, "capcut", url).map_err(|_| gagal())?;
-    if !data.get("status").map(truthy).unwrap_or(false)
-        || !data.get("originalVideoUrl").map(truthy).unwrap_or(false)
-    {
+    if data.get("status").and_then(Value::as_bool) != Some(true) {
         return Err(gagal());
     }
+    let Some(video_url) = data
+        .get("originalVideoUrl")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+    else {
+        return Err(gagal());
+    };
     let mut media = Map::new();
     media.insert("type".to_string(), Value::String("video".to_string()));
-    media.insert(
-        "url".to_string(),
-        data.get("originalVideoUrl").cloned().unwrap_or(Value::Null),
-    );
+    media.insert("url".to_string(), Value::String(video_url.to_string()));
 
     let mut out = Map::new();
     out.insert("platform".to_string(), Value::String("capcut".to_string()));
@@ -733,7 +695,7 @@ fn handle_capcut(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     Ok(Value::Object(out))
 }
 
-/// `handlePinterest(url)` (`aio.js:206-219`).
+/// Handler Pinterest.
 fn handle_pinterest(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     let result = crate::pindl::scrape_pinterest(http, url)?;
     let daftar = result.get("media").and_then(Value::as_array);
@@ -764,7 +726,7 @@ fn handle_pinterest(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     Ok(Value::Object(out))
 }
 
-/// `tryTikWM(u)` (`aio.js:70-119`) — bagian dalam `handleTiktok`.
+/// Coba TikWM untuk URL TikTok.
 fn try_tikwm(http: &dyn HttpGet, u: &str) -> Result<Value, HttpError> {
     let alamat = tambah_query(
         "https://www.tikwm.com/api/",
@@ -787,60 +749,62 @@ fn try_tikwm(http: &dyn HttpGet, u: &str) -> Result<Value, HttpError> {
             .header("referer", "https://www.tikwm.com/")
             .header("user-agent", UA_TIKWM)
             .header("x-requested-with", "XMLHttpRequest")
-            // `data: {}` axios — body-nya object kosong, tapi content-type
-            // ditulis eksplisit jadi menimpa bawaan axios.
+            // Body JSON kosong dengan content-type form-urlencoded.
             .raw(
                 b"{}".to_vec(),
                 "application/x-www-form-urlencoded; charset=UTF-8",
             ),
     )?;
-    // axios mem-parse JSON; body lain dianggap string oleh axios, dan string
-    // tidak punya `code`/`data` sehingga jatuh ke jalur "no media".
     let raw = match res.json() {
         Some(v) => v,
         None => Value::String(res.text()),
     };
 
-    // `if (raw?.code !== undefined && raw.code !== 0)` — hanya angka nol yang
-    // lolos; string "0" justru dianggap error.
-    if let Some(code) = raw.get("code")
-        && !(code.is_number() && code.as_f64() == Some(0.0))
-    {
-        return Err(HttpError {
-            message: teks_atau(raw.get("msg"), "TikWM error"),
-        });
+    if let Some(code) = raw.get("code") {
+        if code.as_f64() != Some(0.0) {
+            return Err(HttpError {
+                message: teks_atau(raw.get("msg"), "TikWM error"),
+            });
+        }
     }
-    // `const res = raw?.data || raw` lalu `if (!res) throw`
-    let isi = nilai_atau(raw.get("data"), raw.clone());
-    if !truthy(&isi) {
+    let isi = raw.get("data").filter(|v| !v.is_null()).unwrap_or(&raw);
+    if !isi.is_object() {
         return Err(HttpError {
             message: "TikWM no data".to_string(),
         });
     }
 
     let mut media: Vec<Value> = Vec::new();
-    // `res?.duration === 0` — perbandingan ketat, string "0" tidak ikut.
-    if isi
-        .get("duration")
-        .is_some_and(|d| d.is_number() && d.as_f64() == Some(0.0))
-    {
-        if let Some(gambar) = isi.get("images").filter(|v| truthy(v)) {
-            for v in gambar.as_array().map_or(&[][..], Vec::as_slice) {
-                media.push(json!({ "type": "image", "url": teks_js(v) }));
+    if isi.get("duration").and_then(Value::as_f64) == Some(0.0) {
+        if let Some(gambar) = isi.get("images").and_then(Value::as_array) {
+            for v in gambar
+                .iter()
+                .filter_map(Value::as_str)
+                .filter(|s| !s.is_empty())
+            {
+                media.push(json!({ "type": "image", "url": v }));
             }
         }
     } else {
-        if let Some(hd) = isi.get("hdplay").filter(|v| truthy(v)) {
+        if let Some(hd) = isi
+            .get("hdplay")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+        {
             media.push(json!({
                 "type": "video",
-                "url": format!("https://www.tikwm.com{}", teks_js(hd)),
+                "url": format!("https://www.tikwm.com{hd}"),
                 "quality": "HD",
             }));
         }
-        if let Some(play) = isi.get("play").filter(|v| truthy(v)) {
+        if let Some(play) = isi
+            .get("play")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+        {
             media.push(json!({
                 "type": "video",
-                "url": format!("https://www.tikwm.com{}", teks_js(play)),
+                "url": format!("https://www.tikwm.com{play}"),
                 "quality": "NoWM",
             }));
         }
@@ -859,8 +823,12 @@ fn try_tikwm(http: &dyn HttpGet, u: &str) -> Result<Value, HttpError> {
     );
     out.insert(
         "thumbnail".to_string(),
-        match isi.get("cover").filter(|v| truthy(v)) {
-            Some(c) => Value::String(format!("https://www.tikwm.com{}", teks_js(c))),
+        match isi
+            .get("cover")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+        {
+            Some(c) => Value::String(format!("https://www.tikwm.com{c}")),
             None => Value::Null,
         },
     );
@@ -872,7 +840,7 @@ fn try_tikwm(http: &dyn HttpGet, u: &str) -> Result<Value, HttpError> {
     Ok(Value::Object(out))
 }
 
-/// `trySaveTT(u)` (`aio.js:121-177`) — bagian kedua `handleTiktok`.
+/// Coba SaveTT untuk URL TikTok.
 fn try_savett(http: &dyn HttpGet, u: &str) -> Result<Value, HttpError> {
     let token_res = http
         .call(&HttpCall::get("https://savett.cc/en1/download").header("user-agent", UA_SAVETT))?;
@@ -882,7 +850,7 @@ fn try_savett(http: &dyn HttpGet, u: &str) -> Result<Value, HttpError> {
         .captures(&html)
         .and_then(|c| c.get(1))
         .map(|m| m.as_str().to_string());
-    // `(headers["set-cookie"] || []).map(v => v.split(";")[0]).join("; ")`
+    // Gabungkan pasangan pertama semua header set-cookie.
     let cookie = token_res
         .headers
         .iter()
@@ -949,20 +917,20 @@ fn try_savett(http: &dyn HttpGet, u: &str) -> Result<Value, HttpError> {
             let Ok(nilai) = serde_json::from_str::<Value>(&raw.replace("&quot;", "\"")) else {
                 continue;
             };
-            // `Array.isArray(json.URL) && json.URL.length`
             let Some(daftar) = nilai.get("URL").and_then(Value::as_array) else {
                 continue;
             };
-            if daftar.is_empty() {
-                continue;
-            }
-            // `[...json.URL].sort((a, b) => String(b).length - String(a).length)[0]`
-            let mut urls: Vec<String> = daftar.iter().map(teks_js).collect();
+            let mut urls: Vec<&str> = daftar
+                .iter()
+                .filter_map(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .collect();
             urls.sort_by_key(|s| std::cmp::Reverse(s.len()));
-            media
-                .push(json!({ "type": "image", "url": urls.first().cloned().unwrap_or_default() }));
+            if let Some(url) = urls.first() {
+                media.push(json!({ "type": "image", "url": url }));
+            }
         }
-        // MP3 dari `formatselect` untuk unggahan foto.
+        // MP3 dari formatselect untuk unggahan foto.
         for el in &opsi {
             if !teks_dari(el).to_lowercase().contains("mp3") {
                 continue;
@@ -973,12 +941,12 @@ fn try_savett(http: &dyn HttpGet, u: &str) -> Result<Value, HttpError> {
             let Ok(nilai) = serde_json::from_str::<Value>(&raw.replace("&quot;", "\"")) else {
                 continue;
             };
-            let Some(url) = nilai.get("URL") else {
+            let Some(url) = nilai.get("URL").and_then(url_pertama) else {
                 continue;
             };
             media.push(json!({
                 "type": "audio",
-                "url": indeks_nol_atau_nilai(url),
+                "url": url,
                 "quality": "mp3",
             }));
         }
@@ -991,21 +959,23 @@ fn try_savett(http: &dyn HttpGet, u: &str) -> Result<Value, HttpError> {
             let Ok(nilai) = serde_json::from_str::<Value>(&raw.replace("&quot;", "\"")) else {
                 continue;
             };
-            let Some(url) = nilai.get("URL").filter(|v| truthy(v)) else {
+            let Some(daftar) = nilai.get("URL").and_then(Value::as_array) else {
                 continue;
             };
-            // `json.URL.forEach` melemparkan untuk non-array; di situ `try`
-            // di dalam perulangan yang menelan error-nya.
-            let Some(daftar) = url.as_array() else {
+            let video = label.contains("mp4") && !label.contains("watermark");
+            let audio = label.contains("mp3");
+            if !video && !audio {
                 continue;
-            };
-            if label.contains("mp4") && !label.contains("watermark") {
-                for v in daftar {
-                    media.push(json!({ "type": "video", "url": v.clone(), "quality": "NoWM" }));
-                }
-            } else if label.contains("mp3") {
-                for v in daftar {
-                    media.push(json!({ "type": "audio", "url": v.clone(), "quality": "mp3" }));
+            }
+            for v in daftar
+                .iter()
+                .filter_map(Value::as_str)
+                .filter(|s| !s.is_empty())
+            {
+                if video {
+                    media.push(json!({ "type": "video", "url": v, "quality": "NoWM" }));
+                } else {
+                    media.push(json!({ "type": "audio", "url": v, "quality": "mp3" }));
                 }
             }
         }
@@ -1026,8 +996,8 @@ fn try_savett(http: &dyn HttpGet, u: &str) -> Result<Value, HttpError> {
     Ok(Value::Object(out))
 }
 
-/// `handleTiktok(url)` (`aio.js:69-190`) — TikWM dulu, SaveTT kedua; kalau
-/// keduanya gagal, error TikWM yang dilempar.
+/// Handler TikTok: TikWM lebih dulu, SaveTT bila gagal; bila keduanya gagal,
+/// error TikWM yang dikembalikan.
 fn handle_tiktok(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     match try_tikwm(http, url) {
         Ok(v) => Ok(v),
@@ -1035,8 +1005,7 @@ fn handle_tiktok(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     }
 }
 
-/// `handleSavefbs(url)` (`aio.js:242-294`) — dipakai sebagai handler
-/// twitter/threads/reddit sekaligus cadangan semua platform lain.
+/// Handler Savefbs untuk twitter/threads/reddit dan cadangan platform lain.
 fn handle_savefbs(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     let base = "https://savefbs.com/api/v1/aio";
     let info = http.call(
@@ -1114,17 +1083,23 @@ fn handle_savefbs(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
             .json(&json!({ "token": token, "format": format })),
     )?;
     let dl_data = dl.json().unwrap_or(Value::Null);
-    let unduh = match dl_data.get("url").filter(|v| truthy(v)) {
-        Some(v) => Some(v.clone()),
-        None => match dl_data.get("download").filter(|v| truthy(v)) {
-            Some(v) => Some(v.clone()),
-            None => dl_data
+    let unduh = dl_data
+        .get("url")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            dl_data
+                .get("download")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+        })
+        .or_else(|| {
+            dl_data
                 .get("data")
                 .and_then(|d| d.get("url"))
-                .filter(|v| truthy(v))
-                .cloned(),
-        },
-    };
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+        });
     let Some(unduh) = unduh else {
         return Err(HttpError {
             message: "Savefbs no download URL".to_string(),
@@ -1137,7 +1112,7 @@ fn handle_savefbs(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
         "type".to_string(),
         Value::String((if is_audio { "audio" } else { "video" }).to_string()),
     );
-    media.insert("url".to_string(), unduh);
+    media.insert("url".to_string(), Value::String(unduh.to_string()));
     media.insert("quality".to_string(), Value::String(format));
 
     let mut out = Map::new();
@@ -1164,7 +1139,7 @@ fn handle_savefbs(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     Ok(Value::Object(out))
 }
 
-/// `aiodl(url)` (`aio.js:308-329`).
+/// Unduh media dari URL platform yang dikenali.
 pub fn aiodl(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     let Some(platform) = deteksi_platform(url) else {
         return Err(HttpError {
@@ -1186,7 +1161,7 @@ pub fn aiodl(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     match hasil {
         Ok(v) => Ok(v),
         Err(err) => {
-            // Cadangan Savefbs, kecuali tiga platform yang memang memakainya.
+            // Cadangan Savefbs, kecuali tiga platform yang sudah memakainya.
             if !matches!(platform, "twitter" | "threads" | "reddit")
                 && let Ok(v) = handle_savefbs(http, url)
             {
@@ -1202,8 +1177,7 @@ mod tests {
     use super::*;
     use std::sync::Mutex;
 
-    /// Stub `HttpGet` yang mencatat permintaan dan membalas berurutan sesuai
-    /// antrean — `aiodl` bisa memanggil banyak URL berbeda dalam satu alur.
+    /// Stub `HttpGet` yang mencatat permintaan dan membalas berurutan.
     #[derive(Debug)]
     struct StubHttp {
         permintaan: Mutex<Vec<oktz_plugin_api::HttpCall>>,
@@ -1267,7 +1241,7 @@ mod tests {
     }
 
     #[test]
-    fn platform_dikenali_sesuai_urutan_pola_js() {
+    fn platform_dikenali_sesuai_urutan_pola() {
         let h = oktz_plugin_api::NoHttp;
         assert_eq!(
             detect_platform(&h, "https://WWW.Instagram.com/p/abc"),
@@ -1295,7 +1269,7 @@ mod tests {
     }
 
     #[test]
-    fn platform_tidak_dikenali_melempar_teks_js() {
+    fn platform_tidak_dikenali_melempar_error() {
         let http = stub(&[]);
         let err = aiodl(&http, "https://contoh.example/nope").unwrap_err();
         assert_eq!(err.message, "Platform tidak dikenali");
@@ -1340,9 +1314,7 @@ mod tests {
 
     #[test]
     fn pinterest_mengambil_dari_modul_scraper_lain() {
-        // `mediaFileSize` wajib ada: `pindl` menyortir video dengan
-        // `parseFloat(a.mediaFileSize) * (…includes("MB") ? 1024 : 1)`, dan
-        // field yang hilang membuat `.includes` melempar TypeError di JS.
+        // `mediaFileSize` wajib ada untuk sortir video di modul pindl.
         let http = stub(&[
             "<html>",
             r#"{"api":{"status":"OK","title":"Pin","mediaItems":[{"type":"Video","mediaQuality":"HD","mediaRes":"720p","mediaFileSize":"12.5 MB","mediaUrl":"https://s/v.mp4"}]}}"#,
@@ -1412,8 +1384,7 @@ mod tests {
         assert_eq!(hasil["title"], "Video Savett");
         assert_eq!(hasil["author"], "Video Savett");
         let media = hasil["media"].as_array().unwrap();
-        // Opsi berlabel "with watermark" dilewati JS, jadi hanya video HD
-        // pertama dan audio MP3 yang masuk.
+        // Opsi berlabel "with watermark" dilewati.
         assert_eq!(media.len(), 2);
         assert_eq!(media[0]["type"], "video");
         assert_eq!(media[0]["url"], "https://sv/hd.mp4");
@@ -1429,7 +1400,7 @@ mod tests {
         assert_eq!(
             String::from_utf8_lossy(&body),
             "csrf_token=abc&url=https%3A%2F%2Fwww.tiktok.com%2F%40x%2Fvideo%2F1",
-            "csrf dan url di-encode dengan encodeURIComponent"
+            "csrf dan url di-encode untuk form"
         );
         let cari = |nama: &str| {
             p[2].headers
@@ -1489,16 +1460,24 @@ mod tests {
                 mimetype: Some("application/json".to_string()),
             })
         );
-        assert!(p[4].terima_semua_status, "fetch tidak melempar untuk 4xx");
+        assert!(p[4].terima_semua_status, "status 4xx tetap dibaca");
     }
 
     #[test]
-    fn savefbs_tanpa_token_melempar_teks_js() {
+    fn savefbs_tanpa_token_melempar_error() {
         let http = stub(&[
             "<html><body><button class=\"aio-format-btn\" onclick=\"dl('360')\"></button></body></html>",
         ]);
         let err = aiodl(&http, "https://x.com/satu/status/1").unwrap_err();
         assert_eq!(err.message, "Savefbs returned no data");
+    }
+
+    #[test]
+    fn url_pertama_mendukung_array_dan_string() {
+        assert_eq!(url_pertama(&json!(["https://a"])), Some(json!("https://a")));
+        assert_eq!(url_pertama(&json!("https://b")), Some(json!("https://b")));
+        assert_eq!(url_pertama(&json!([])), None);
+        assert_eq!(url_pertama(&json!("")), None);
     }
 
     #[test]

@@ -7,7 +7,6 @@ use crate::group::mulaiabsen::ABSENSI;
 
 pub(crate) const NO_SESSION: &str = "❌ *ᴛɪᴅᴀᴋ ᴀᴅᴀ ᴀʙsᴇɴ*\n\n> Tidak ada sesi absen di grup ini!";
 
-/// Ambil lalu hapus entri `chat` — `delete global.absensi[chatId]` dalam satu
 /// lock. `None` kalau memang tidak ada sesi.
 pub(crate) fn take_session(ctx: &Ctx) -> Option<Value> {
     let mut taken = None;
@@ -92,7 +91,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("hapusabsen").unwrap();
         assert_eq!(p.meta.name, "hapusabsen");
         assert_eq!(

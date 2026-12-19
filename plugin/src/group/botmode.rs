@@ -1,13 +1,10 @@
 //! Sakelar mode bot per grup.
 //!
-//! `Keterbatasan:` hanya `handler` yang dipindah. `getGroupMode`, `getModeCategories`, dan
 //! `filterCategoriesByMode` dipakai middleware untuk menyembunyikan command, bukan oleh
-//! handler ini, jadi tidak ikut — lihat laporan batch.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::Value;
 
-/// `(key, nama, deskripsi)` — urutan `Object.entries(MODES)` di versi awal,
 /// menentukan urutan baris pada balasan tanpa argumen.
 pub(crate) const MODES: [(&str, &str, &str); 6] = [
     (
@@ -37,7 +34,6 @@ pub(crate) const MODES: [(&str, &str, &str); 6] = [
 pub(crate) const BAD_MODE: &str =
     "❌ Mode tidak valid. Pilihan: `md, all, cpanel, pushkontak, store, otp`";
 
-/// `MODES[currentMode]?.name || 'Unknown'` — mode yang tersimpan tapi tidak
 /// ada di tabel (mis. dihapus manual) tidak boleh membuat plugin gagal.
 fn mode_name(key: &str) -> &str {
     MODES
@@ -97,10 +93,7 @@ pub fn botmodegrup(ctx: Ctx) -> Reply {
     }
 
     let mut data = serde_json::json!({ "botMode": mode });
-    // `mode === 'store'` juga ensured `storeConfig.products` ada, supaya mode
-    // toko tidak setengah jadi. `Mutation::SetGroup` adalah patch dangkal,
     // jadi `storeConfig` ikut ditulis utuh — field lain di dalamnya harus
-    // ikut disalin seperti `{...groupData.storeConfig }` di versi awal.
     let product_count = if mode == "store" {
         let mut config = ctx
             .group_field("storeConfig")
@@ -185,7 +178,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config_not_the_file_name() {
+    fn registers_plugin_metadata_from_definition() {
         let p = oktz_plugin_api::find("botmodegrup").unwrap();
         assert_eq!(p.meta.name, "botmodegrup");
         assert_eq!(p.meta.alias, ["setmodegrup", "modegrup"]);
@@ -199,7 +192,7 @@ mod tests {
         assert_eq!(p.meta.energi, 0);
         assert!(p.meta.is_group && !p.meta.is_private);
         assert!(p.meta.is_admin);
-        assert!(!p.meta.is_bot_admin, "tidak ada di pluginConfig");
+        assert!(!p.meta.is_bot_admin, "tidak diatur di metadata");
     }
 
     #[test]

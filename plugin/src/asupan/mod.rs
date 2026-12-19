@@ -1,7 +1,7 @@
 pub mod asupantiktok;
 
 // Ditambahkan.
-#[allow(clippy::module_inception)] // struktur folder mengikuti plugin JS
+#[allow(clippy::module_inception)] // nama modul sama dengan nama folder
 pub mod asupan;
 pub mod ukhty;
 

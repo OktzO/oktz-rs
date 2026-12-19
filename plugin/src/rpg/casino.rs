@@ -8,17 +8,16 @@ use crate::tools::kalkulatormbg::thousands_id;
 
 const MIN_BET: i64 = 1_000;
 
-/// `Math.floor(Math.random() * 100)` — 0..=99.
 fn score() -> i64 {
     crate::common::roll(100) as i64
 }
 
-/// `isNaN(bet) || bet < 1000`.
+/// Taruhan minimal 1000; `"all"` memakai seluruh koin.
 fn bet_of(raw: &str, koin: i64) -> Option<i64> {
     let bet = if raw.eq_ignore_ascii_case("all") {
         koin
     } else {
-        crate::common::parse_int(raw)?
+        raw.trim().parse::<i64>().ok()?
     };
     (bet >= MIN_BET).then_some(bet)
 }
@@ -146,7 +145,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("casino").unwrap();
         assert_eq!(p.meta.name, "casino");
         assert_eq!(p.meta.alias, ["judi", "gamble"]);
@@ -175,7 +174,6 @@ mod tests {
         assert!(r.mutations().is_empty());
     }
 
-    /// `isNaN(bet) || bet < 1000` — batasnya inklusif: tepat 1000 lolos.
     #[test]
     fn a_bet_below_one_thousand_is_refused() {
         for bad in ["999", "0", "-5000", "abc", "1e3"] {
@@ -200,12 +198,12 @@ mod tests {
         assert!(played, "1000 harus lolos");
     }
 
-    /// `parseInt("1000abc")` = 1000 — bukan NaN.
     #[test]
-    fn parse_int_lets_a_numeric_prefix_through() {
-        assert_eq!(bet_of("1000abc", 0), Some(1000));
-        assert_eq!(bet_of("2000px", 0), Some(2000));
+    fn malformed_bets_are_rejected() {
+        assert_eq!(bet_of("1000abc", 0), None);
+        assert_eq!(bet_of("2000px", 0), None);
         assert_eq!(bet_of("abc", 0), None);
+        assert_eq!(bet_of("1000", 0), Some(1000));
     }
 
     #[test]
@@ -219,12 +217,10 @@ mod tests {
 
     #[test]
     fn all_bets_the_whole_purse_and_is_still_subject_to_the_minimum() {
-        // koin 500 < 1000 -> "modal receh", bukan "jangan ngutang".
         let small = run(serde_json::json!({ "koin": 500 }), Some("all"));
         assert!(text_of(&small).starts_with("Hadeh"), "{}", text_of(&small));
         assert_eq!(bet_of("all", 500), None);
 
-        // koin 0 juga jatuh ke cabang minimum.
         assert_eq!(bet_of("ALL", 10_000), Some(10_000));
         assert_eq!(bet_of("AlL", 10_000), Some(10_000));
     }

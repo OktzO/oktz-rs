@@ -3,9 +3,9 @@
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 use serde_json::Value;
 
-/// `/cocofun\.com/i`, tidak dikunci ke host.
+/// URL http/https dengan host `cocofun.com` atau subdomainnya.
 pub(crate) fn is_cocofun_url(url: &str) -> bool {
-    url.to_lowercase().contains("cocofun.com")
+    crate::common::host_dari(url).is_some_and(|h| h == "cocofun.com" || h.ends_with(".cocofun.com"))
 }
 
 /// Kartu pakai, delimiter markdown-nya backtick.
@@ -72,7 +72,7 @@ pub fn cocofundl(ctx: Ctx) -> Reply {
         return Reply::text(crate::common::i18n_tr("plugins.cocofundl.k0d9c9bf476"));
     }
 
-    // memakai SDK Node yang menangkap error transport
+    // Scraper menangkap error transport dan mengembalikan status gagal.
     // mengembalikan envelope `status: false`.
     let data = oktz_scraper::btch::cocofun(ctx.http.as_ref(), url);
 
@@ -85,8 +85,7 @@ pub fn cocofundl(ctx: Ctx) -> Reply {
         return Reply::text(NO_VIDEO).with_reaction("🕕");
     }
 
-    // `sendMedia` video tanpa caption; reaksi ⏱️ adalah
-    // satu-satunya reaksi yang dikirim versi awal.
+    // Kirim video tanpa caption dengan reaksi jam.
     Reply::video(MediaSource::url(video), "").with_reaction("🕕")
 }
 
@@ -181,7 +180,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("cocofundl").unwrap();
         assert_eq!(p.meta.name, "cocofundl");
         assert_eq!(p.meta.alias, ["cfdl", "cocofun"]);
@@ -219,10 +218,11 @@ mod tests {
     }
 
     #[test]
-    fn the_unanchored_regex_quirk_of_the_js_is_kept() {
-        assert!(is_cocofun_url("https://cocofun.com.evil.example/x"));
-        assert!(is_cocofun_url("https://notcocofun.com/x"));
+    fn cocofun_url_requires_the_expected_host() {
+        assert!(!is_cocofun_url("https://cocofun.com.evil.example/x"));
+        assert!(!is_cocofun_url("https://notcocofun.com/x"));
         assert!(is_cocofun_url("https://www.CocoFun.com/share/post/1"));
+        assert!(is_cocofun_url("https://cocofun.com/share/post/1"));
     }
 
     #[test]
@@ -309,7 +309,6 @@ mod tests {
     #[test]
     #[ignore = "uji jaringan CocoFun; set OKTZ_TEST_COCOFUN_URL"]
     fn live_cocofundl_mengambil_video() {
-        // Uji live padanan.
         use crate::download::live_test::{assert_media, env_required, live_ctx};
 
         let url = env_required("OKTZ_TEST_COCOFUN_URL");

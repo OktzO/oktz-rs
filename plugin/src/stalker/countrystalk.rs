@@ -7,7 +7,7 @@
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 use serde_json::Value;
 
-use super::npmstalk::{js_str, or_dash};
+use super::npmstalk::{or_dash, teks_json};
 use crate::tools::phisingataubukan::encode_uri_component;
 
 /// Pesan tanpa negara.
@@ -97,13 +97,13 @@ fn gabung(v: &Value) -> String {
     if arr.is_empty() {
         return "-".to_string();
     }
-    arr.iter().map(js_str).collect::<Vec<_>>().join(", ")
+    arr.iter().map(teks_json).collect::<Vec<_>>().join(", ")
 }
 
 /// Caption.
 pub(crate) fn caption(c: &Value, nama_mentah: &str) -> String {
     let name = {
-        let n = js_str(&c["names"]["common"]);
+        let n = teks_json(&c["names"]["common"]);
         if n.is_empty() || n == "null" {
             nama_mentah.to_string()
         } else {
@@ -115,11 +115,11 @@ pub(crate) fn caption(c: &Value, nama_mentah: &str) -> String {
     } else {
         "-".to_string()
     };
-    let capitals = gabung_objek(&c["capitals"], |x| js_str(&x["name"]));
+    let capitals = gabung_objek(&c["capitals"], |x| teks_json(&x["name"]));
     let currencies = gabung_objek(&c["currencies"], |x| {
-        format!("{} ({})", js_str(&x["name"]), js_str(&x["symbol"]))
+        format!("{} ({})", teks_json(&x["name"]), teks_json(&x["symbol"]))
     });
-    let languages = gabung_objek(&c["languages"], |x| js_str(&x["name"]));
+    let languages = gabung_objek(&c["languages"], |x| teks_json(&x["name"]));
     let timezones = gabung(&c["timezones"]);
 
     let mut txt = crate::common::i18n_tr_fill(
@@ -163,7 +163,7 @@ pub(crate) fn caption(c: &Value, nama_mentah: &str) -> String {
     ));
     // `c.flag?.emoji` — hanya ditambahkan kalau ada.
     if crate::common::js_truthy_value(&c["flag"]["emoji"]) {
-        txt.push_str(&format!("\n*Bendera:* {}", js_str(&c["flag"]["emoji"])));
+        txt.push_str(&format!("\n*Bendera:* {}", teks_json(&c["flag"]["emoji"])));
     }
     txt
 }
@@ -209,7 +209,7 @@ pub fn countrystalk(ctx: Ctx) -> Reply {
     let c = &body["data"];
     let teks = caption(c, &text);
     let balasan = if crate::common::js_truthy_value(&c["flag"]["url_png"]) {
-        Reply::image(MediaSource::url(js_str(&c["flag"]["url_png"])), teks)
+        Reply::image(MediaSource::url(teks_json(&c["flag"]["url_png"])), teks)
     } else {
         Reply::text(teks)
     };

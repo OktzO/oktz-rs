@@ -1,8 +1,6 @@
 //! Ubah `import`/`export` ESM jadi CommonJS.
 //!
-//! `Keterbatasan:` `sock.sendCodeBlock` tidak ada di API port, jadi hasil konversi dikirim
-//! sebagai teks biasa. Cabang `catch` versi awal tidak diport — konversi string di Rust
-//! tidak bisa gagal di tengah jalan.
+//! Hasil konversi dikirim sebagai teks biasa.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
@@ -25,7 +23,7 @@ fn has(s: &str, i: usize, lit: &str) -> bool {
     s.get(i..).is_some_and(|t| t.starts_with(lit))
 }
 
-/// `\w+` — versi awal `\w` = `[A-Za-z0-9_]`, tanpa `$`.
+/// Identifier `[A-Za-z0-9_]+`.
 fn ident_at(s: &str, i: usize) -> Option<usize> {
     let mut j = i.min(s.len());
     while let Some(c) = s[j..].chars().next() {
@@ -52,8 +50,7 @@ fn semi(s: &str, i: usize) -> usize {
     if s[i..].starts_with(';') { i + 1 } else { i }
 }
 
-/// `\s*=` setelah `i`; posisi tepat SETELAH `=`. Spasi setelah `=` bukan bagian
-/// regex versi awal, jadi harus tetap ikut di hasil.
+/// Lewati spasi lalu `=`; posisi tepat setelah `=` (spasi sesudahnya dipertahankan).
 fn eq_after(s: &str, i: usize) -> Option<usize> {
     let j = ws_fwd(s, i);
     has(s, j, "=").then_some(j + 1)
@@ -136,7 +133,7 @@ where
     out
 }
 
-// --------- aturan 1..13, urutannya sama dengan versi awal ----------
+// --------- aturan konversi ----------
 
 /// Satu nama yang diekspor: `a` atau `b as c` pada `export { … }`.
 pub(crate) struct Exported {
@@ -154,8 +151,6 @@ impl Exported {
     }
 }
 
-/// `i.trim().split(/\s+as\s+/)` — `parts.length === 2 ? `${parts[0]}: ${parts[1]}`
-/// : `parts[0]`. Regex itu memakan spasi di kiri-kanan `as`, jadi hanya bentuk
 /// tiga kata `x as y` yang terpecah dua.
 fn split_as(item: &str) -> String {
     let p: Vec<&str> = item.split_whitespace().collect();
@@ -277,8 +272,34 @@ fn e5(s: &str, i: usize) -> Option<(usize, String)> {
     Some((end, format!("require('{path}')")))
 }
 
-/// `export\s+default\s+(\w+)\s*;?` — juga menelan `export default function …`
-/// (`\w+` bisa makan `function`), jadi aturan `function|class` di versi awal mati.
+/// `export default function/class …` tetap mempertahankan deklarasinya.
+fn e6_deklarasi(s: &str, i: usize) -> Option<(usize, String)> {
+    if !has(s, i, "export") {
+        return None;
+    }
+    let j = ws_fwd(s, i + 6);
+    if j == i + 6 || !has(s, j, "default") {
+        return None;
+    }
+    let k = ws_fwd(s, j + 7);
+    if k == j + 7 {
+        return None;
+    }
+    let deklarasi = if has(s, k, "function") || has(s, k, "class") {
+        true
+    } else if has(s, k, "async") {
+        let m = ws_fwd(s, k + 5);
+        m > k + 5 && has(s, m, "function")
+    } else {
+        false
+    };
+    if !deklarasi {
+        return None;
+    }
+    Some((k, "module.exports = ".to_string()))
+}
+
+/// `export\s+default\s+(\w+)\s*;?`.
 fn e6(s: &str, i: usize) -> Option<(usize, String)> {
     if !has(s, i, "export") {
         return None;
@@ -482,6 +503,7 @@ pub(crate) fn convert_esm_to_cjs(code: &str) -> String {
     r = replace_pass(&r, e3);
     r = replace_pass(&r, e4);
     r = replace_pass(&r, e5);
+    r = replace_pass(&r, e6_deklarasi);
     r = replace_pass(&r, e6);
     r = replace_pass(&r, e8);
     r = replace_pass(&r, |s, i| e9(s, i, &mut items));
@@ -598,7 +620,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("esmtocjs").unwrap();
         assert_eq!(p.meta.name, "esmtocjs");
         assert_eq!(p.meta.alias, ["esm2cjs", "esmconvert"]);
@@ -635,7 +657,7 @@ mod tests {
 
     // Semua hasil di bawah dicocokkan keluar dari `convertEsmToCjs` Node.
     #[test]
-    fn conversions_match_the_js_regex_pipeline() {
+    fn conversions_match_expected_output() {
         for (src, want) in [
             (
                 "import axios from 'axios'",
@@ -693,13 +715,19 @@ mod tests {
         }
     }
 
-    // `export default (\w+)` jalan lebih dulu dan `\w+` makan kata `function`,
-    // jadi badan `export default function …` ikut hilang (bug versi awal yang diport).
     #[test]
-    fn the_default_function_branch_is_eaten_by_the_word_rule() {
+    fn a_default_function_declaration_keeps_its_body() {
         assert_eq!(
             convert_esm_to_cjs("export default function foo() {}"),
-            "foo() {}\nmodule.exports = function"
+            "module.exports = function foo() {}"
+        );
+        assert_eq!(
+            convert_esm_to_cjs("export default class Bar {}"),
+            "module.exports = class Bar {}"
+        );
+        assert_eq!(
+            convert_esm_to_cjs("export default async function baz() {}"),
+            "module.exports = async function baz() {}"
         );
     }
 

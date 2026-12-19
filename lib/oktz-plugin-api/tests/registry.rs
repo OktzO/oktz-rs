@@ -10,7 +10,7 @@ fn echo(ctx: Ctx) -> Reply {
     Reply::text(ctx.text)
 }
 
-/// Nama array JS (`plugins.js:207-209`) masuk map `commands`, bukan `aliases`.
+/// Nama command tambahan masuk map `commands`, bukan `aliases`.
 #[plugin(
     name = "cmd",
     commands = ["cb"],
@@ -54,10 +54,7 @@ fn macro_populates_meta_fields() {
     let echo = find("echo").unwrap();
     assert!(echo.meta.is_owner);
     assert_eq!(echo.meta.energi, 3);
-    assert!(
-        !echo.meta.is_private,
-        "default is_private harus false seperti JS"
-    );
+    assert!(!echo.meta.is_private, "default is_private harus false");
 }
 
 #[test]
@@ -85,8 +82,8 @@ fn unknown_command_returns_none() {
     assert!(find("command-yang-tidak-ada").is_none());
 }
 
-/// `plugins.js:539-544`: lookup mengecek map `commands` dulu, baru `aliases`.
-/// Jadi command menang atas alias plugin lain yang namanya sama.
+/// Lookup mengecek map `commands` dulu, baru `aliases`; command menang atas
+/// alias plugin lain yang namanya sama.
 #[test]
 fn command_menang_atas_alias_plugin_lain() {
     let cmd = find("cmd").unwrap();
@@ -94,6 +91,6 @@ fn command_menang_atas_alias_plugin_lain() {
     assert_eq!(cmd.meta.alias, ["ca"]);
     assert_eq!(find("cb").unwrap().meta.name, "cmd");
     assert_eq!(find("ca").unwrap().meta.name, "cmd");
-    // Alias plugin `ali` untuk key `cb` kalah, persis seperti di JS.
+    // Alias plugin `ali` untuk key `cb` kalah.
     assert_eq!(find("ali").unwrap().meta.name, "ali");
 }

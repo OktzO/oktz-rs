@@ -1,17 +1,14 @@
-//! `groups[chat].mute = true`.
 //!
-//! `Keterbatasan:` `m.groupMetadata.subject` diambil dari `groups[chat].name`, yang isi
 //! dari `meta.subject`. Kalau store belum pernah menyimpan nama, teksnya jatuh ke nilai
 //! cadangan.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
-use crate::common::{jid_number, js_truthy};
+use crate::common::jid_number;
 
 /// Nilai cadangan ketika `groups[chat].name` belum ada.
 pub(crate) const NO_GROUP_NAME: &str = "Grup";
 
-/// `m.groupMetadata.subject` → `groups[chat].name`.
 pub(crate) fn group_name(ctx: &Ctx) -> &str {
     ctx.group_field("name")
         .and_then(serde_json::Value::as_str)
@@ -46,7 +43,11 @@ pub(crate) fn muted_now(prefix: &str, group: &str, sender_num: &str) -> String {
     is_admin = true
 )]
 pub fn mute(ctx: Ctx) -> Reply {
-    if js_truthy(ctx.group_field("mute")) {
+    if ctx
+        .group_field("mute")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false)
+    {
         return Reply::text(ALREADY_MUTED);
     }
     Reply::Text {
@@ -92,7 +93,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("muteanggota").unwrap();
         assert_eq!(p.meta.name, "muteanggota");
         assert_eq!(p.meta.alias, ["bisukan"]);
@@ -106,7 +107,7 @@ mod tests {
         assert_eq!(p.meta.cooldown, 5);
         assert_eq!(p.meta.energi, 0);
         assert!(p.meta.is_group && p.meta.is_admin && !p.meta.is_private);
-        assert!(!p.meta.is_bot_admin, "isBotAdmin: false di JS");
+        assert!(!p.meta.is_bot_admin, "is_bot_admin false");
     }
 
     #[test]
@@ -142,41 +143,31 @@ mod tests {
 
     #[test]
     fn a_group_that_is_already_muted_is_left_alone() {
-        for truthy in [
-            serde_json::json!(true),
+        let r = run(serde_json::json!({ "mute": true }));
+        assert_eq!(text_of(&r), ALREADY_MUTED);
+        assert!(r.mutations().is_empty());
+    }
+
+    #[test]
+    fn an_inactive_stored_flag_lets_the_mute_through() {
+        for stored in [
+            serde_json::json!(false),
+            serde_json::json!(null),
             serde_json::json!(1),
             serde_json::json!("ya"),
             serde_json::json!({}),
         ] {
-            let r = run(serde_json::json!({ "mute": truthy.clone() }));
-            assert_eq!(text_of(&r), ALREADY_MUTED, "input mute={truthy}");
-            assert!(
-                r.mutations().is_empty(),
-                "tidak boleh menulis ulang: {truthy}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_falsy_stored_flag_still_lets_the_mute_through() {
-        // `if (group.mute)` di versi awal = `!m0`, jadi `false`/`0`/`""`/`null` lolos.
-        for falsy in [
-            serde_json::json!(false),
-            serde_json::json!(0),
-            serde_json::json!(""),
-            serde_json::json!(null),
-        ] {
-            let r = run(serde_json::json!({ "mute": falsy.clone() }));
+            let r = run(serde_json::json!({ "mute": stored.clone() }));
             assert_eq!(
                 group_write(&r),
                 &serde_json::json!({"mute": true}),
-                "input mute={falsy}"
+                "input mute={stored}"
             );
         }
     }
 
     #[test]
-    fn a_group_row_without_a_name_falls_back_instead_of_printing_undefined() {
+    fn a_group_row_without_a_name_uses_default_name() {
         let r = run(serde_json::json!({}));
         assert!(
             text_of(&r).starts_with(&format!("✅ Grup *{NO_GROUP_NAME}* berhasil di-mute")),

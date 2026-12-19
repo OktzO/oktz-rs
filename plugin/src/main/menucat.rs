@@ -1,18 +1,9 @@
 //! Daftar command per kategori.
 //!
-//! `Keterbatasan:` yang berbeda dari versi awal, beserta alasannya:
-//! - "case" tidak ada di registry Rust, jadi hanya
-//! plugin yang bisa dihitung. Angka `(X plugin + Y case)`
 //! karena itu tidak pernah ditulis — persis
-//! versi awal kalau `casesByCategory` kosong.
-//! - Urutan command di dalam satu kategori: versi awal memakai urutan registrasi
-//! plugin, Rust memakai urutan alfabetis. `all_plugins()` tidak menjamin
 //! urutan registrasi, dan hasil yang bisa diulang lebih berguna.
 //! - Cuaca gagal diambil (open-meteo tidak bisa dihubungi) → teks
 //! `"Cuaca tidak tersedia"` dan kartu tetap
-//! terkirim, sama seperti versi awal. Command tidak pernah gagal karena jaringan.
-//! - Varian 6 di versi awal hanya terpasang di cabang "pakai kategori"; di sini
-//! kedua cabangnya memakai kartu yang sama, supaya satu setting
 //! `menucatVariant` berperilaku sama di mana pun.
 
 use oktz_core::i18n::{fill, keys::menu as mk};
@@ -22,7 +13,6 @@ use oktz_plugin_api::registry::{
 use oktz_plugin_api::{Ctx, PluginMeta, Reply, all_plugins, plugin};
 
 // --------------------------------------------------------------------------
-// Konstanta dari versi awal
 // --------------------------------------------------------------------------
 
 /// `CATEGORY_EMOJIS`.
@@ -59,7 +49,6 @@ const CATEGORY_EMOJIS: &[(&str, &str)] = &[
 
 /// `categoryOrder` — urutan kategori di daftar menu.
 /// Kategori di luar daftar ini dapat indeks 999, sama
-/// `indexOf(...) === -1 ? 999` di versi awal.
 const URUTAN_KATEGORI: &[&str] = &[
     "owner",
     "main",
@@ -91,7 +80,6 @@ const URUTAN_KATEGORI: &[&str] = &[
 
 /// `modeExcludeMap` — dibangun dari `MODES`
 /// oleh. Hanya mode `md` punya `excludeCategories`; mode
-/// lain bernilai `null`, jadi `modeExcludeMap[botMode] || modeExcludeMap.md`
 /// selalu jatuh ke daftar `md`.
 const MODE_EXCLUDE: &[(&str, Option<&[&str]>)] = &[
     ("md", Some(&["cpanel", "pushkontak", "store"])),
@@ -118,12 +106,9 @@ const CUACA_KODE: &[(i64, &str)] = &[
     (95, mk::WEATHER_THUNDER),
 ];
 
-/// `db.setting("menucatVariant") || config.ui?.menucatVariant || 2`
-/// . `config.ui` tidak ada di `Runtime` Rust, jadi
 /// default-nya `2`.
 const DEFAULT_VARIANT: i64 = 2;
 
-/// Nama setting varian menucat.
 const SETTING_VARIANT: &str = "menucatVariant";
 
 /// `newsletterJid` cadangan.
@@ -136,10 +121,8 @@ const KOTA_CUACA: &str = "Jakarta";
 // Teks
 // --------------------------------------------------------------------------
 
-/// `toSmallCaps(text)`.
 ///
 /// Tabelnya disalin apa adanya — termasuk `s` dan `x` yang memang memetakan
-/// ke dirinya sendiri di versi awal.
 fn ke_small_caps(text: &str) -> String {
     text.to_lowercase()
         .chars()
@@ -175,7 +158,6 @@ fn ke_small_caps(text: &str) -> String {
         .collect()
 }
 
-/// `createBracketBox(emoji, title, lines)`.
 fn kotak(emoji: &str, judul: &str, baris: &[String]) -> String {
     let mut teks = format!("╭─〔 {emoji} `{judul}`\n");
     for baris in baris {
@@ -185,9 +167,7 @@ fn kotak(emoji: &str, judul: &str, baris: &[String]) -> String {
     teks
 }
 
-/// `getCommandSymbols(cmdName)`.
 ///
-/// `Ⓛ` butuh `plugin.config.limit` — `PluginMeta` Rust
 /// tidak punya field itu, jadi simbolnya tidak pernah ditulis.
 fn simbol(meta: &PluginMeta) -> String {
     let mut simbol_urut: Vec<&str> = Vec::new();
@@ -225,7 +205,6 @@ fn emoji_kategori(kategori: &str, cadangan: &'static str) -> &'static str {
 // Koleksi kategori & command
 // --------------------------------------------------------------------------
 
-/// `getCommandsByCategory()` — nama command aktif per kategori.
 /// Plugin bergrup (`meta.commands`) dipecah jadi command individual.
 fn plugin_kategori(kategori: &str) -> Vec<(String, &'static PluginMeta)> {
     let mut daftar: Vec<(String, &'static PluginMeta)> = Vec::new();
@@ -256,7 +235,6 @@ fn semua_kategori() -> Vec<&'static str> {
     kategori
 }
 
-/// `allCategories.find(c => c.toLowerCase() === categoryArg)`
 ///
 fn cocok_kategori(argumen: &str) -> Option<&'static str> {
     semua_kategori()
@@ -279,7 +257,6 @@ fn exclude_kategori(mode: &str) -> &'static [&'static str] {
         .unwrap_or(&[])
 }
 
-/// `groupData.botMode || "md"`.
 fn mode_grup(ctx: &Ctx) -> String {
     if !ctx.is_group {
         return "md".to_string();
@@ -304,7 +281,6 @@ fn indeks_urutan(kategori: &str) -> i32 {
 fn kategori_terlihat(ctx: &Ctx) -> Vec<&'static str> {
     let exclude = exclude_kategori(&mode_grup(ctx));
     let mut kategori = semua_kategori();
-    // `Array.prototype.sort` di versi awal stabil, jadi kategori dengan indeks
     // urutan yang sama tetap ikut urutan aslinya. Rust tidak punya urutan
     // registrasi yang dijamin, jadi nama kategori jadi pemutus seri.
     kategori.sort_by(|a, b| {
@@ -333,7 +309,6 @@ fn kategori_terlihat(ctx: &Ctx) -> Vec<&'static str> {
 // Cuaca & thumbnail
 // --------------------------------------------------------------------------
 
-/// `getTimeGreeting()`, jam Asia/Jakarta.
 fn sapa(ctx: &Ctx) -> String {
     let (kunci, emoji) = match crate::common::jakarta_parts(crate::common::now_ms()).3 {
         4..=9 => (mk::GREET_MORNING, "🌅"),
@@ -344,7 +319,6 @@ fn sapa(ctx: &Ctx) -> String {
     format!("{} {emoji}", ctx.tr(kunci))
 }
 
-/// `weatherMenu(city)`.
 ///
 /// Kegagalan apa pun (jaringan, JSON, hasil kosong) menghasilkan
 /// `"Cuaca tidak tersedia"` — command tidak pernah gagal karena jaringan.
@@ -399,10 +373,8 @@ fn geocode(ctx: &Ctx) -> Option<(f64, f64, String)> {
     Some((lat, lon, nama))
 }
 
-/// `safeThumbnail(getAssetBuffer("foto"), 300)`.
 ///
 /// Thumbnail 300x300 dari aset `foto`; kalau asetnya tidak ada atau bukan
-/// gambar, hasilnya `None` (versi awal: `safeThumbnail` mengembalikan `null`).
 fn thumbnail(ctx: &Ctx) -> Option<Vec<u8>> {
     let aset = ctx.config().assets.get("foto")?;
     let byte = ctx.berkas().baca(aset).ok()?;
@@ -417,7 +389,6 @@ fn thumbnail(ctx: &Ctx) -> Option<Vec<u8>> {
 // Kartu per varian
 // --------------------------------------------------------------------------
 
-/// Varian aktif: `db.setting("menucatVariant") || config.ui?.menucatVariant || 2`
 ///
 fn variant_aktif(ctx: &Ctx) -> i64 {
     ctx.setting_i64(SETTING_VARIANT)
@@ -425,7 +396,6 @@ fn variant_aktif(ctx: &Ctx) -> i64 {
         .unwrap_or(DEFAULT_VARIANT)
 }
 
-/// Nama bot; versi awal pakai `config.bot?.name`.
 fn nama_bot(ctx: &Ctx) -> String {
     let nama = &ctx.config().bot.name;
     if nama.is_empty() {
@@ -459,7 +429,6 @@ fn nama_saluran(ctx: &Ctx) -> String {
     }
 }
 
-/// `contextInfo` varian 2.
 fn konteks_varian_2(ctx: &Ctx) -> CardContext {
     let mut context = CardContext::new()
         .forwarded(9)
@@ -471,7 +440,6 @@ fn konteks_varian_2(ctx: &Ctx) -> CardContext {
     context
 }
 
-/// `contextInfo` varian 5 & 6.
 fn konteks_saluran(ctx: &Ctx) -> CardContext {
     let mut context = CardContext::new()
         .forwarded(9)
@@ -572,7 +540,6 @@ fn kartu_varian_5(ctx: &Ctx, teks: &str, dengan_kategori: bool) -> Option<Reply>
         )
         .with_context(context)
         .with_message_params(params)
-        // Slot kosong pertama — WA butuh minimal satu
         // tombol yang tidak berisi aksi.
         .with_button_card(InteractiveButton::empty(""));
 
@@ -601,7 +568,6 @@ fn kartu_varian_6(ctx: &Ctx, teks: &str) -> Option<Reply> {
     });
 
     let mut context = konteks_saluran(ctx);
-    // versi awal: `wrapInteractive(..., { quoted: m })` — kartu
     // mengutip pesan pemicu.
     if !ctx.text.is_empty() {
         context = context.quote(CardQuote::Text(ctx.text.clone()));
@@ -615,7 +581,6 @@ fn kartu_varian_6(ctx: &Ctx, teks: &str) -> Option<Reply> {
 }
 
 /// Kirim sesuai varian aktif; jatuh ke teks polos kalau kartu tidak bisa
-/// dibangun (aset hilang) — sama seperti `catch` versi awal.
 fn kirim(ctx: &Ctx, teks: &str, dengan_kategori: bool) -> Reply {
     let teks_polos = || Reply::text(teks.to_string());
     match variant_aktif(ctx) {
@@ -680,7 +645,6 @@ fn teks_semua_kategori(ctx: &Ctx, prefix: &str) -> String {
     is_private = false
 )]
 pub fn menucat(ctx: Ctx) -> Reply {
-    // `config.command?.prefix || "."`.
     let prefix = if ctx.prefix.is_empty() {
         ".".to_string()
     } else {
@@ -729,7 +693,6 @@ pub fn menucat(ctx: Ctx) -> Reply {
         &[("count", &perintah.len().to_string())],
     ));
     // `caseCommands` tidak ada di registry Rust, jadi bagian
-    // `(X plugin + Y case)` tidak pernah ditulis.
 
     kirim(&ctx, &teks, true)
 }
@@ -823,10 +786,9 @@ mod tests {
     // - teks ---------------------------------------------------------------
 
     #[test]
-    fn small_caps_memakai_tabel_dari_js() {
+    fn small_caps_memakai_tabel() {
         assert_eq!(ke_small_caps("abc"), "ᴀʙᴄ");
         assert_eq!(ke_small_caps("ABC"), "ᴀʙᴄ");
-        // `s` dan `x` memetakan ke dirinya sendiri di tabel versi awal.
         assert_eq!(ke_small_caps("sx"), "sx");
         assert_eq!(ke_small_caps("tools"), "ᴛᴏᴏʟs");
         // Angka dan tanda baca tidak berubah.
@@ -834,7 +796,7 @@ mod tests {
     }
 
     #[test]
-    fn bracket_box_punya_bentuk_yang_sama_dengan_js() {
+    fn bracket_box_punya_bentuk_yang_sesuai_perilaku() {
         let baris = vec![".menu".to_string(), ".tools".to_string()];
         assert_eq!(
             kotak("🤖", "KETERANGAN", &baris),
@@ -842,12 +804,10 @@ mod tests {
         );
     }
 
-    /// Keluaran `createBracketBox` versi awal untuk legend `KETERANGAN` — diambil
-    /// yang dijalankan di Node. `toLowerCase` ikut
     /// menurunkan huruf bulat (Ⓞ -> ⓞ), jadi string ini juga menguji
     /// keakuratan tabel small caps.
     #[test]
-    fn legend_sama_dengan_keluaran_js() {
+    fn legend_sama_dengan_keluaran() {
         let baris: Vec<String> = [
             "Ⓞ = Hanya untuk owner",
             "ⓟ = Hanya untuk premium",
@@ -873,7 +833,7 @@ mod tests {
     }
 
     #[test]
-    fn simbol_mengikuti_urutan_dan_kondisi_js() {
+    fn simbol_mengikuti_urutan_dan_kondisi() {
         let meta = PluginMeta {
             is_owner: true,
             is_premium: true,
@@ -898,8 +858,6 @@ mod tests {
     fn daftar_kategori_berisi_legend_dan_kotak_kategori() {
         let t = teks(&menucat(ctx(&[])));
         assert!(t.contains("╭─〔 🤖 `KETERANGAN`"), "{t}");
-        // `toLowerCase` versi awal ikut menurunkan huruf bulat (Ⓞ -> ⓞ), persis
-        // seperti yang dilakukan `toSmallCaps` di versi awal.
         assert!(t.contains("ⓞ = ʜᴀɴʏᴀ ᴜɴᴛᴜᴋ ᴏᴡɴᴇʀ"), "{t}");
         assert!(t.contains("ⓟ = ʜᴀɴʏᴀ ᴅɪ ᴘʀɪᴠᴀᴛᴇ ᴄʜᴀᴛ"), "{t}");
         assert!(t.contains("ⓛ = ᴍᴇᴍʙᴜᴛᴜʜᴋᴀɴ ʟɪᴍɪᴛ"), "{t}");
@@ -914,7 +872,6 @@ mod tests {
         assert!(t.contains("╭─〔 🏠 `ᴍᴀɪɴ`"), "{t}");
         assert!(t.contains("Total: `"), "{t}");
         assert!(t.contains("commands"), "{t}");
-        // Tidak ada "case" di registry Rust, jadi bagian `(X plugin + Y case)`
         // tidak ditulis.
         assert!(!t.contains("plugin +"), "{t}");
     }
@@ -1089,16 +1046,14 @@ mod tests {
         let mut c = ctx_dengan_aset(1, &["main"]);
         c.settings = serde_json::Value::Null;
         assert_eq!(variant_aktif(&c), DEFAULT_VARIANT);
-        // Setting 0 falsy di versi awal (`||`), jadi bukan varian 0.
         c.settings = serde_json::json!({ "menucatVariant": 0 });
         assert_eq!(variant_aktif(&c), DEFAULT_VARIANT);
-        // Setting yang ada dipakai apa adanya.
         c.settings = serde_json::json!({ "menucatVariant": 5 });
         assert_eq!(variant_aktif(&c), 5);
     }
 
     #[test]
-    fn meta_sama_dengan_js() {
+    fn meta_sesuai_definisi() {
         let p = oktz_plugin_api::find("menucat").unwrap();
         assert_eq!(p.meta.name, "menucat");
         assert_eq!(

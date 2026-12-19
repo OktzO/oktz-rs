@@ -11,7 +11,6 @@ const MAX_COBA: usize = 5;
 const ERR_KOSONG: &str = "❌ Data tidak tersedia";
 const ERR_VIDEO: &str = "❌ *ᴇʀʀᴏʀ*\n\n> Video tidak ditemukan";
 
-/// `m.reply` cabang premium.
 pub(crate) fn pesan_premium(prefix: &str) -> String {
     crate::common::i18n_tr_fill(
         "plugins.bocil.kc12253e79b",
@@ -19,8 +18,6 @@ pub(crate) fn pesan_premium(prefix: &str) -> String {
     )
 }
 
-/// `loadJsonData('bocil.json')` — item dibiarkan utuh supaya `item.url`
-/// hilang tetap jatuh ke cabang `catch` seperti di versi awal.
 fn muat_data(berkas: &dyn oktz_plugin_api::berkas::Berkas) -> Vec<Value> {
     let Ok(teks) = berkas.baca_teks(PATH) else {
         return Vec::new();
@@ -70,7 +67,6 @@ pub fn bocil(ctx: Ctx) -> Reply {
             Reply::video(MediaSource::bytes(bytes), ""),
             reaksi("✅"),
         ]),
-        // `sock.sendMedia` melempar di versi awal (URL mati/hilang) → `catch`.
         None => Reply::sequence(vec![reaksi("🕕"), reaksi("❌"), Reply::text(ERR_VIDEO)]),
     }
 }
@@ -229,7 +225,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_sama_dengan_js() {
+    fn metadata_matches_expected() {
         let p = oktz_plugin_api::find("bocil").unwrap();
         assert_eq!(p.meta.name, "bocil");
         assert_eq!(p.meta.alias, ["bocilvid"]);
@@ -255,7 +251,6 @@ mod tests {
             )
         );
         assert_eq!(bagian(&r).len(), 2);
-        // Tidak ada media yang dikirim.
         assert!(!r.has_media());
     }
 

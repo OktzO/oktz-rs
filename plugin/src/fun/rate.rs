@@ -84,7 +84,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let m = &find("rate").unwrap().meta;
         assert_eq!(m.name, "rate");
         assert_eq!(m.alias, ["nilai", "rating"]);
@@ -99,7 +99,7 @@ mod tests {
 
     /// Teks bantuan memakai "Dinilai" (bukan "Dinilai").
     #[test]
-    fn output_sama_dengan_js() {
+    fn output_matches_expected() {
         for kosong in ["", "   ", "\t"] {
             assert_eq!(
                 text_of(&run(kosong)),
@@ -111,14 +111,14 @@ mod tests {
 
     /// `Rating dari aku: *<score>*` lalu komentar.
     #[test]
-    fn rating_dibatasi_ke_daftar_js() {
+    fn rating_dibatasi_ke_daftar() {
         for _ in 0..80 {
             let t = text_of(&run("wajahku"));
             let sisa = t.strip_prefix("Rating dari aku: *").expect("prefix rating");
             let (score, comment) = sisa.split_once("*\n").expect("pola <score>*\\n<komentar>");
             assert!(
                 RATE.iter().any(|(sc, cm)| *sc == score && *cm == comment),
-                "rating di luar tabel JS: {score} / {comment}"
+                "rating di luar tabel: {score} / {comment}"
             );
         }
     }

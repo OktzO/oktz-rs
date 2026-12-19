@@ -1,6 +1,5 @@
 //! Daftar command `isPremium` di registry.
 //!
-//! `Keterbatasan:` `db.setting('capprem')` adalah override global di store dan `Ctx` tidak
 //! membawanya, jadi syaratnya selalu `PluginMeta::is_premium`.
 
 use oktz_plugin_api::{Ctx, Reply, all_plugins, plugin};
@@ -9,7 +8,6 @@ use oktz_plugin_api::{Ctx, Reply, all_plugins, plugin};
 const EMPTY: &str = "📝 *DAFTAR FITUR PREMIUM*\n\nSaat ini belum ada fitur yang terdaftar sebagai fitur premium eksklusif.";
 
 /// Nama-nama command premium apa adanya (urut registry) — `render`
-/// mengurutkannya, seperti `premiumFeatures.sort()` di versi awal.
 pub(crate) fn premium_lines() -> Vec<String> {
     all_plugins()
         .iter()
@@ -78,7 +76,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("fiturpremium").unwrap();
         assert_eq!(p.meta.name, "fiturpremium");
         assert_eq!(p.meta.alias, ["listpremium", "fiturprem"]);

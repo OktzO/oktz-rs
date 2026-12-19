@@ -1,15 +1,10 @@
-//! Peraturan bot, dari setting atau bawaan.
 //!
-//! `Keterbatasan:` `getAssetBuffer("rules")` membaca gambar dari disk lalu mengirimnya
 //! sebagai `image` + caption. Plugin tidak punya `fs`, dan `MediaSource::Path` butuh path
-//! yang sudah diketahui router — sedangkan `getAssetBuffer` tidak pernah mengembalikan
-//! path, hanya buffer. Jadi gambar tidak bisa dikirim dan balasan selalu teks.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
 use crate::common::joined_strings;
 
-/// `config.bot?.name || "Bot"` — `Ctx` tidak membawa config.
 pub(crate) const BOT_NAME: &str = "Oktz Bot";
 
 /// `buildDefaultRules` dengan `botName` dan `prefix` diisi.
@@ -82,7 +77,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("rules").unwrap();
         assert_eq!(p.meta.name, "rules");
         assert_eq!(p.meta.alias, ["aturanbot", "botrules", "peraturanbot"]);

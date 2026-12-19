@@ -1,6 +1,6 @@
 //! Lihat data project Alight Motion dari link share
 //!
-//! `Keterbatasan:` versi awal mengirim header `Authorization: Bearer ${KEY}` dan
+//! `Keterbatasan:` plugin ini mengirim header `Authorization: Bearer ${KEY}` dan
 //! `Content-Type: application/json`; `UreqHttp::call` mempertahankan header kustom melalui
 //! `HttpCall::call`. Stub bawaan (`NoHttp`) tidak pernah jaringan, jadi jalur gagal diuji
 //! lewat `Err`.
@@ -36,9 +36,8 @@ fn fmt_size(b: &Value) -> String {
     }
 }
 
-/// `new Date(ts._seconds * 1000).toLocaleDateString("id-ID", { dateStyle: "long" })`.
 ///
-/// `Keterbatasan:` tanpa `icu4x` tidak bisa meniru locale id-ID byte-per-byte;
+/// `Keterbatasan:` tanpa `icu4x` tidak bisa mengikuti locale id-ID byte-per-byte;
 /// format yang dihasilkan adalah representasi yang sama secara struktur
 /// (`DD Month YYYY`). Bulan dalam Bahasa Indonesia.
 fn fmt_date(ts: &Value) -> String {
@@ -88,7 +87,7 @@ pub fn am_data(ctx: Ctx) -> Reply {
     let body = res.json().unwrap_or(Value::Null);
     let info = body.get("data").and_then(|d| d.get("info"));
 
-    if !crate::common::js_truthy(body.get("status")) || !crate::common::js_truthy(info) {
+    if !crate::tools::bernilai(body.get("status")) || !crate::tools::bernilai(info) {
         return Reply::text(GAGAL).with_reaction("❌");
     }
 
@@ -333,7 +332,7 @@ mod tests {
     }
 
     #[test]
-    fn fmt_size_dan_fmt_date_mirip_js() {
+    fn fmt_size_dan_fmt_date_sesuai_format() {
         assert_eq!(fmt_size(&serde_json::json!(0)), "-");
         assert_eq!(fmt_size(&serde_json::json!(500)), "500 B");
         assert_eq!(fmt_size(&serde_json::json!(2048)), "2.0 KB");

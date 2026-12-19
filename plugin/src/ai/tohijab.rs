@@ -10,7 +10,6 @@ use super::efek::{apply_image_effect, upload_image};
 /// Efek di `applyImageEffect`.
 const EFEK: &str = "tohijab";
 
-/// Kartu pakai — memakai `${m.prefix}`.
 fn help(prefix: &str) -> String {
     crate::common::i18n_tr_fill(
         "plugins.tohijab.kafdedfa074",
@@ -18,7 +17,6 @@ fn help(prefix: &str) -> String {
     )
 }
 
-/// `m.isImage || (m.quoted && m.quoted.type === 'imageMessage')`
 ///
 fn is_image(ctx: &Ctx) -> bool {
     ctx.is_media_kind(IncomingKind::Image)
@@ -28,7 +26,6 @@ fn is_image(ctx: &Ctx) -> bool {
             .unwrap_or(false)
 }
 
-/// `m.quoted && m.quoted.isMedia` → quoted; `m.isMedia` → pemicu
 ///
 fn unduh_media(ctx: &Ctx) -> Option<Result<Vec<u8>, MediaError>> {
     if ctx.quoted().is_some_and(|q| q.is_media()) {
@@ -229,7 +226,7 @@ mod tests {
     }
 
     #[test]
-    fn terdaftar_dengan_meta_js() {
+    fn terdaftar_dengan_meta_yang_diharapkan() {
         let p = oktz_plugin_api::find("tohijab").unwrap();
         assert_eq!(p.meta.name, "tohijab");
         assert_eq!(p.meta.alias, ["hijab", "hijabstyle", "addhijab"]);
@@ -247,7 +244,6 @@ mod tests {
 
     #[test]
     fn kartu_pakai_pakai_prefix_ctx() {
-        // memakai `${m.prefix}`.
         let http = Stub::baru(vec![], Ok(Vec::new()));
         let r = tohijab(ctx_stub(http.clone(), None, None, "!"));
         assert_eq!(

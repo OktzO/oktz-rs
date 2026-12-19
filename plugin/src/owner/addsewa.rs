@@ -1,10 +1,8 @@
 //! Tambah grup ke whitelist sewa + auto join.
 //!
-//! `Keterbatasan:` tabel `db.db.data.sewa` adalah tabel top-level, bukan milik user/grup —
 //! dipetakan ke key global `sewa` di `settings`, sama seperti `owner/sewabot.rs` dan
 //! `owner/listsewa.rs`.
 //!
-//! `Keterbatasan:` `sock.sendText(groupId...)` tidak punya padanan: `Reply` hanya sampai ke
 //! `caller.chat`. Teks balasan tetap utuh karena `sendText` dibungkus `try {} catch {}`
 //! yang tidak mengubah teks.
 //!
@@ -15,13 +13,11 @@
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::{Map, Value};
 
-/// Key global tempat `db.db.data.sewa` dipetakan.
 const SEWA_KEY: &str = "sewa";
 
 /// `["lifetime","permanent","forever","unlimited"]`.
 const LIFETIME: [&str; 4] = ["lifetime", "permanent", "forever", "unlimited"];
 
-/// `const multiplier = { i: 60000, h: 3600000, d: 86400000, m: 2592000000,
 /// y: 31536000000 }` dalam milidetik.
 fn multiplier(unit: char) -> Option<i64> {
     match unit {
@@ -57,7 +53,7 @@ fn cocok_durasi(s: &str) -> Option<(i64, char)> {
 /// `parseDuration(str)`.
 ///
 /// `Ok(Some(ms))` = durasi normal, `Ok(None)` = `Infinity` (lifetime),
-/// `Err(())` = format tidak valid (`null` di versi awal).
+/// `Err(())` = format tidak valid (`null` di plugin ini).
 fn parse_durasi(s: &str) -> Result<Option<i64>, ()> {
     let lower = s.to_lowercase();
     if LIFETIME.contains(&lower.as_str()) {
@@ -104,7 +100,7 @@ fn expired_str(ms: i64) -> String {
 /// Tabel `sewa` setelah init.
 fn tabel_sewa(ctx: &Ctx) -> Value {
     match ctx.setting(SEWA_KEY) {
-        Some(v) if crate::common::js_truthy_value(v) => v.clone(),
+        Some(v) if crate::owner::bernilai_ref(v) => v.clone(),
         _ => serde_json::json!({ "enabled": false, "groups": {} }),
     }
 }
@@ -137,7 +133,7 @@ fn simpan_grup(ctx: &Ctx, group_id: &str, nama: &str, expired_at: i64, lifetime:
 
 /// Mutasi init tabel `sewa` kalau belum ada.
 fn init_kalau_kosong(ctx: &Ctx) -> Option<Mutation> {
-    crate::common::js_falsy(ctx.setting(SEWA_KEY)).then(|| Mutation::SetSetting {
+    crate::owner::tidak_bernilai(ctx.setting(SEWA_KEY)).then(|| Mutation::SetSetting {
         key: SEWA_KEY.to_string(),
         value: serde_json::json!({ "enabled": false, "groups": {} }),
     })
@@ -352,7 +348,7 @@ mod tests {
     }
 
     #[test]
-    fn terdaftar_dengan_meta_js() {
+    fn terdaftar_dengan_meta_yang_diharapkan() {
         let p = find("addsewa").unwrap();
         assert_eq!(p.meta.name, "addsewa");
         assert_eq!(p.meta.alias, ["sewaadd", "tambahsewa"]);
@@ -408,7 +404,7 @@ mod tests {
     }
 
     #[test]
-    fn format_durasi_sama_dengan_js() {
+    fn format_durasi_sesuai_format() {
         assert_eq!(format_durasi("30i"), "30 menit");
         assert_eq!(format_durasi("12h"), "12 jam");
         assert_eq!(format_durasi("7d"), "7 hari");
@@ -429,7 +425,6 @@ mod tests {
 
     #[test]
     fn grup_tanpa_metadata_dipakai_dengan_nama_unknown() {
-        // `sock.groupMetadata` gagal → nama "Unknown", invite code null.
         let r = run(&["120363", "30d"], Value::Null);
         let t = teks(&r);
         assert!(t.starts_with("✅ *SEWA BERHASIL DITAMBAHKAN*"), "{t}");

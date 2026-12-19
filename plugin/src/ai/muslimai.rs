@@ -6,39 +6,22 @@
 use oktz_plugin_api::{Ctx, Reply, plugin};
 use serde_json::Value;
 
-///
 const ENDPOINT: &str = "https://www.muslimai.io/api/chat";
 
 /// Id statis, bukan `distinctId` per pengguna.
 const DISTINCT_ID: &str = "019e7d1d-e8a4-702d-96b8-defd87522114";
 
-/// `String(v)` versi awal untuk nilai yang ditempel dengan `+=`.
-fn js_string(v: Option<&Value>) -> String {
-    match v {
-        None => "-".into(),
-        Some(Value::Null) => "null".into(),
-        Some(Value::String(s)) => s.clone(),
-        Some(Value::Bool(b)) => b.to_string(),
-        Some(Value::Number(n)) => n.to_string(),
-        Some(Value::Array(a)) => a
-            .iter()
-            .map(|v| js_string(Some(v)))
-            .collect::<Vec<_>>()
-            .join(","),
-        Some(Value::Object(_)) => "[object Object]".into(),
-    }
-}
-
-/// `_parse`.
+/// Gabungkan potongan `data` bertipe `text` dari body NDJSON.
 fn parse(res: &str) -> String {
     let mut txt = String::new();
-    for line in res.split('\n') {
-        // `catch {}` di versi awal: baris yang bukan JSON (termasuk baris kosong) dilewati.
+    for line in res.lines() {
         let Ok(p) = serde_json::from_str::<Value>(line) else {
             continue;
         };
-        if p.get("type").and_then(Value::as_str) == Some("text") {
-            txt.push_str(&js_string(p.get("data")));
+        if p.get("type").and_then(Value::as_str) == Some("text")
+            && let Some(Value::String(s)) = p.get("data")
+        {
+            txt.push_str(s);
         }
     }
     if txt.is_empty() { res.to_string() } else { txt }
@@ -75,9 +58,6 @@ pub fn muslimai(ctx: Ctx) -> Reply {
         return Reply::text(help(&ctx.prefix));
     }
 
-    // `_body` — `fetch`, bukan axios, jadi status HTTP
-    // tidak diperiksa; `HttpGet` justru mengembalikan `Err` untuk >=400
-    // itu masuk `catch`, sama seperti `fetch` yang melempar untuk status itu.
     let body = serde_json::json!({ "query": text, "distinctId": DISTINCT_ID });
     let Ok(res) = ctx.http.post_json(ENDPOINT, &body) else {
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
@@ -172,7 +152,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("muslimai").unwrap();
         assert_eq!(p.meta.name, "muslimai");
         assert_eq!(p.meta.alias, ["islamai", "quranai"]);
@@ -212,7 +192,7 @@ mod tests {
 
     #[test]
     fn text_chunks_are_concatenated_in_order() {
-        // `res.split("\n")` — tiap baris harus JSON utuh,
+        // Tiap baris harus JSON utuh,
         // jadi antar chunk wajib ada newline.
         let raw = concat!(
             r#"{"type":"text","data":"Sholat adalah "}"#,
@@ -256,12 +236,15 @@ mod tests {
     }
 
     #[test]
-    fn string_coercion_follows_javascript_for_missing_data() {
-        assert_eq!(parse("{\"type\":\"text\"}"), "-");
-        assert_eq!(parse("{\"type\":\"text\",\"data\":null}"), "null");
-        assert_eq!(parse("{\"type\":\"text\",\"data\":5}"), "5");
-        assert_eq!(parse("{\"type\":\"text\",\"data\":{}}"), "[object Object]");
-        assert_eq!(parse("{\"type\":\"text\",\"data\":[1,2]}"), "1,2");
+    fn non_string_text_data_is_skipped() {
+        for raw in [
+            "{\"type\":\"text\"}",
+            "{\"type\":\"text\",\"data\":null}",
+            "{\"type\":\"text\",\"data\":5}",
+            "{\"type\":\"text\",\"data\":{}}",
+        ] {
+            assert_eq!(parse(raw), raw);
+        }
     }
 
     #[test]

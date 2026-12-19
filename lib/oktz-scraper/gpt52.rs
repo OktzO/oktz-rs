@@ -1,24 +1,11 @@
-//! `src/scraper/gpt52.js` — ChatGPT tanpa login lewat `backend-anon`.
+//! Klien ChatGPT anonim lewat endpoint `backend-anon`.
 //!
-//! Alur JS (`gpt52.js:44-95`): dua token sentinel (`chat-requirements/
-//! prepare` + `finalize`, dengan proof-of-work FNV-1a kalau diminta) lalu
-//! token conduit dari `f/conversation/prepare`, baru POST ke
-//! `backend-anon/f/conversation` dan isi SSE-nya dipatch.
-//!
-//! Penyimpangan yang dicatat apa adanya:
-//!
-//! - **Tanpa unggah gambar dari berkas.** JS menulis buffer ke
-//!   `temp/gpt52_<uuid><ext>` lalu membacanya untuk `_uploadImage`;
-//!   di sini byte gambar langsung dipakai, tanpa `fs`.
-//! - **Tanpa streaming.** `HttpGet` mengembalikan body utuh, jadi SSE dibaca
-//!   sekaligus setelah diterima, bukan per chunk. Opsi `stream`/`onChunk`
-//!   di JS tidak punya padanan dan tidak dipakai di sini.
-//! - **Waktu lokal jadi UTC.** `new Date()` memakai zona waktu host JS;
-//!   di sini format `String(new Date)`, `getTimezoneOffset()` dan
-//!   `Intl…timeZone` dihitung untuk UTC. Nilai sentinel diacak server,
-//!   jadi selisihnya tidak mengubah bentuk hasil.
-//! - `performance.now()` jadi milidetik sejak mulai proses, dan
-//!   `performance.timeOrigin` jadi milidetik sejak epoch.
+//! Alur: minta dua token sentinel (`chat-requirements/prepare` lalu
+//! `finalize`, dengan proof-of-work FNV-1a bila diminta), ambil token conduit
+//! dari `f/conversation/prepare`, lalu POST ke `backend-anon/f/conversation`
+//! dan rakit patch SSE-nya. Byte gambar dipakai langsung tanpa berkas
+//! sementara. Body HTTP dibaca utuh sehingga SSE di-parse setelah respons
+//! diterima. Semua tanggal dan waktu dikirim dalam UTC.
 
 use oktz_plugin_api::{HttpCall, HttpError, HttpGet};
 use rand::Rng;
@@ -31,7 +18,7 @@ const DEFAULT_UA: &str = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 
 
 const BUILD_NUMBER: &str = "prod-69a06c53754594935887d6c16b844885964a78fc";
 
-/// `new ChatGPT({ lang: "id-ID" })` (`gpt52.js:561`).
+/// Klien ChatGPT dengan konfigurasi perangkat dan bahasa.
 pub struct ChatGpt {
     pub user_agent: String,
     pub oai_did: String,
@@ -43,8 +30,7 @@ pub struct ChatGpt {
 }
 
 impl Default for ChatGpt {
-    /// `lang` bawaan konstruktor adalah `"id-ID"`, sama seperti instans
-    /// global di `gpt52.js:561`.
+    /// Bahasa bawaan adalah `"id-ID"`.
     fn default() -> Self {
         Self {
             user_agent: DEFAULT_UA.to_string(),
@@ -58,7 +44,7 @@ impl Default for ChatGpt {
     }
 }
 
-/// Opsi `send(message, opts)` (`gpt52.js:44-57`).
+/// Opsi pengiriman pesan.
 #[derive(Default)]
 pub struct Opsi<'a> {
     pub conversation_id: Option<&'a str>,
@@ -67,7 +53,7 @@ pub struct Opsi<'a> {
     pub web_search: bool,
 }
 
-/// Hasil `_uploadImage` (`gpt52.js:166`).
+/// Metadata gambar yang sudah diunggah.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Image {
     pub file_id: String,
@@ -78,13 +64,13 @@ pub struct Image {
     pub height: u32,
 }
 
-/// Hasil `chat()` (`gpt52.js:649-656`).
+/// Hasil percakapan.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hasil {
     pub text: String,
     pub raw: String,
     pub model: String,
-    /// Dari event `title_generation`; `chat()` JS tidak memakainya lagi.
+    /// Judul dari event `title_generation`.
     pub title: Option<String>,
     pub conversation_id: Option<String>,
     pub message_id: Option<String>,
@@ -114,7 +100,7 @@ fn basis64(bytes: &[u8]) -> String {
     out
 }
 
-/// `crypto.randomUUID()` (`gpt52.js:29`).
+/// UUID v4 huruf kecil.
 fn uuid_v4() -> String {
     let mut b: [u8; 16] = rand::rng().random();
     b[6] = (b[6] & 0x0F) | 0x40;
@@ -140,9 +126,9 @@ fn epoch_secs() -> f64 {
     epoch_ms() as f64 / 1000.0
 }
 
-/// `String(new Date())` untuk zona UTC — `"Sat Oct 17 2026 08:20:31 GMT+0000
-/// (Coordinated Universal Time)"` (`gpt52.js:222`).
-fn tanggal_js(ms: u128) -> String {
+/// Format tanggal UTC seperti `"Sat Oct 17 2026 08:20:31 GMT+0000
+/// (Coordinated Universal Time)"`.
+fn tanggal_utc(ms: u128) -> String {
     const HARI: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
     const BULAN: [&str; 12] = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -181,7 +167,7 @@ fn tanggal_kalender(total_detik: i64) -> (i64, usize, i64) {
     (tahun, m as usize, d)
 }
 
-/// `this._fnv1a(str)` (`gpt52.js:196-206`).
+/// Hash FNV-1a 32-bit atas unit UTF-16 lalu finalisasi avalanche.
 pub fn fnv1a_js(s: &str) -> String {
     let mut h: u32 = 2_166_136_261;
     for u in s.encode_utf16() {
@@ -197,7 +183,7 @@ pub fn fnv1a_js(s: &str) -> String {
 }
 
 impl ChatGpt {
-    /// `_headers(extra)` (`gpt52.js:179-200`).
+    /// Susun header dasar lalu timpa/tambah pasangan dari `extra`.
     fn header_pairs(&self, extra: &[(&str, String)]) -> Vec<(String, String)> {
         let mut pairs: Vec<(String, String)> = vec![
             ("User-Agent".into(), self.user_agent.clone()),
@@ -234,11 +220,11 @@ impl ChatGpt {
         pairs
     }
 
-    /// `_makeBrowserConfig()` (`gpt52.js:212-234`).
+    /// Susun array konfigurasi perangkat untuk token sentinel.
     fn browser_config(&self, mulai: Instant) -> Value {
         json!([
             self.screen_width + self.screen_height,
-            tanggal_js(epoch_ms()),
+            tanggal_utc(epoch_ms()),
             2172649472_u32,
             0,
             self.user_agent,
@@ -271,12 +257,12 @@ impl ChatGpt {
         ])
     }
 
-    /// `_encodeConfig(cfg)` (`gpt52.js:208-210`).
+    /// Encode konfigurasi menjadi base64.
     fn encode_config(cfg: &Value) -> String {
         basis64(cfg.to_string().as_bytes())
     }
 
-    /// `_computePow(seed, difficulty, cfg)` (`gpt52.js:239-255`).
+    /// Cari proof-of-work yang hash-nya berawalan `difficulty`.
     fn compute_pow(&self, seed: &str, difficulty: &str, cfg: &mut Value, mulai: Instant) -> String {
         let _ = mulai;
         for i in 0..500_000u32 {
@@ -290,7 +276,7 @@ impl ChatGpt {
         "wQ8Lk5FbGpA2NcR9dShT6gYjU7VxZ4De".to_string()
     }
 
-    /// `_generateSentinelTokens()` (`gpt52.js:257-291`).
+    /// Ambil token sentinel dari prepare dan finalize.
     fn sentinel_tokens(&self, http: &dyn HttpGet) -> Result<Sentinel, HttpError> {
         let mulai = Instant::now();
         let mut cfg = self.browser_config(mulai);
@@ -306,7 +292,7 @@ impl ChatGpt {
         let prepare = http.call(&call)?.json().unwrap_or(Value::Null);
 
         let mut pow = None;
-        if crate::common::truthy(&prepare["proofofwork"]["required"]) {
+        if prepare["proofofwork"]["required"].as_bool() == Some(true) {
             let seed = prepare["proofofwork"]["seed"]
                 .as_str()
                 .unwrap_or_default()
@@ -319,8 +305,7 @@ impl ChatGpt {
             pow = Some(self.compute_pow(&seed, &difficulty, &mut cfg2, mulai));
         }
 
-        // `crypto.randomBytes(Math.floor((2256 / 4) * 3))` lalu base64, potong
-        // 2256 karakter.
+        // Hasilkan 2256 karakter base64 acak untuk turnstile.
         let n = (2256_f64 / 4.0 * 3.0).floor() as usize;
         let acak: Vec<u8> = (0..n).map(|_| rand::rng().random::<u8>()).collect();
         let turnstile = basis64(&acak).chars().take(2256).collect::<String>();
@@ -328,9 +313,8 @@ impl ChatGpt {
         let mut finalize_body = json!({
             "prepare_token": prepare
                 .get("prepare_token")
-                .filter(|v| crate::common::truthy(v))
-                .cloned()
-                .unwrap_or_else(|| json!("")),
+                .and_then(Value::as_str)
+                .unwrap_or(""),
         });
         if let Some(p) = &pow {
             finalize_body["proofofwork"] = json!(p);
@@ -349,13 +333,13 @@ impl ChatGpt {
             turnstile,
             chat_requirements_token: finalize
                 .get("token")
-                .filter(|v| crate::common::truthy(v))
                 .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
                 .map(str::to_string),
         })
     }
 
-    /// `_getConduitToken(...)` (`gpt52.js:293-336`).
+    /// Ambil token conduit dari endpoint prepare percakapan.
     fn conduit_token(
         &self,
         http: &dyn HttpGet,
@@ -369,7 +353,7 @@ impl ChatGpt {
             "fork_from_shared_post": false,
             "parent_message_id": parent,
             "model": "auto",
-            // `getTimezoneOffset()` untuk UTC = 0.
+            // Offset zona waktu UTC = 0.
             "timezone_offset_min": 0,
             "timezone": "UTC",
             "conversation_mode": { "kind": "primary_assistant" },
@@ -401,7 +385,7 @@ impl ChatGpt {
             .to_string())
     }
 
-    /// `_buildMessageBody(...)` (`gpt52.js:338-441`).
+    /// Susun body pesan percakapan beserta metadata lampiran.
     fn message_body(&self, message: &str, msg_id: &str, opsi: &Opsi<'_>, parent: &str) -> Value {
         let (content, meta) = match &opsi.image {
             Some(img) => (
@@ -492,7 +476,7 @@ impl ChatGpt {
         body
     }
 
-    /// `_uploadImage(filePath, ctx)` (`gpt52.js:96-176`).
+    /// Daftarkan dan unggah gambar ke backend anonim.
     fn upload_image(
         &self,
         http: &dyn HttpGet,
@@ -514,15 +498,26 @@ impl ChatGpt {
             "reset_rate_limits": false,
         }));
         let register = http.call(&call)?.json().unwrap_or(Value::Null);
-        let upload_url = register.get("upload_url").cloned().unwrap_or(Value::Null);
-        let file_id = register.get("file_id").cloned().unwrap_or(Value::Null);
-        if !crate::common::truthy(&upload_url) || !crate::common::truthy(&file_id) {
+        let Some(upload_url) = register
+            .get("upload_url")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+        else {
             return Err(HttpError {
                 message: format!("Gagal mendaftar file: {}", register),
             });
-        }
+        };
+        let Some(file_id) = register
+            .get("file_id")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+        else {
+            return Err(HttpError {
+                message: format!("Gagal mendaftar file: {}", register),
+            });
+        };
 
-        let mut blob = HttpCall::new(oktz_plugin_api::HttpMethod::Put, js_str(&upload_url));
+        let mut blob = HttpCall::new(oktz_plugin_api::HttpMethod::Put, upload_url);
         blob.headers = vec![
             ("Content-Type".into(), mime.to_string()),
             ("x-ms-blob-type".into(), "BlockBlob".into()),
@@ -558,14 +553,10 @@ impl ChatGpt {
         ));
         call.headers = self.header_pairs(&[]);
         call = call.json(&process_body);
-        let proses = http.call(&call)?;
-        if !proses.text().contains("file.processing.completed") {
-            // JS-readable streamberhenti saat marker muncul; kalau marker
-            // tidak pernah datang, JS tetap lanjut dengan hasil yang sama.
-        }
+        let _ = http.call(&call)?;
 
         Ok(Image {
-            file_id: js_str(&file_id),
+            file_id: file_id.to_string(),
             file_name: file_name.to_string(),
             mime_type: mime.to_string(),
             size_bytes: bytes.len(),
@@ -574,7 +565,7 @@ impl ChatGpt {
         })
     }
 
-    /// `send(message, opts)` (`gpt52.js:44-95`).
+    /// Kirim satu pesan ke ChatGPT anonim.
     pub fn send(
         &self,
         http: &dyn HttpGet,
@@ -635,7 +626,7 @@ struct Sentinel {
     chat_requirements_token: Option<String>,
 }
 
-/// `_getMimeType(fileName)` (`gpt52.js:504-515`).
+/// Tentukan MIME gambar dari ekstensi nama berkas.
 fn ext_to_mime(file_name: &str) -> &'static str {
     let k = file_name.to_ascii_lowercase();
     if k.ends_with(".png") {
@@ -651,7 +642,7 @@ fn ext_to_mime(file_name: &str) -> &'static str {
     }
 }
 
-/// `_getImageDimensions(buffer, mimeType)` (`gpt52.js:516-540`).
+/// Baca dimensi gambar dari header PNG atau JPEG; selain itu `(0, 0)`.
 fn image_dimensions(buffer: &[u8], mime: &str) -> (u32, u32) {
     if mime == "image/png" && buffer.len() >= 24 {
         return (
@@ -679,7 +670,7 @@ fn image_dimensions(buffer: &[u8], mime: &str) -> (u32, u32) {
     (0, 0)
 }
 
-/// `_parseSSE(body, …)` (`gpt52.js:443-501`).
+/// Parse body SSE menjadi teks, model, judul, dan metadata percakapan.
 pub fn parse_sse(body: &str) -> Result<Hasil, HttpError> {
     let mut full_text = String::new();
     let mut title: Option<String> = None;
@@ -687,33 +678,38 @@ pub fn parse_sse(body: &str) -> Result<Hasil, HttpError> {
     let mut conv_id: Option<String> = None;
     let mut assistant_msg_id: Option<String> = None;
 
-    // `lines.pop()` membuang baris terakhir yang belum diakhiri baris baru.
-    let baris: Vec<&str> = body.split('\n').collect();
-    for line in &baris[..baris.len().saturating_sub(1)] {
-        if !line.starts_with("data:") {
+    for line in body.lines() {
+        let Some(raw) = line.strip_prefix("data:") else {
             continue;
-        }
-        let raw = line[5..].trim();
+        };
+        let raw = raw.trim();
         if raw.is_empty() || raw == "[DONE]" {
             continue;
         }
         let Ok(json) = serde_json::from_str::<Value>(raw) else {
             continue;
         };
-        if crate::common::truthy(&json["conversation_id"]) {
-            conv_id = json["conversation_id"].as_str().map(str::to_string);
-        } else if crate::common::truthy(&json["v"]["conversation_id"]) {
-            conv_id = json["v"]["conversation_id"].as_str().map(str::to_string);
-        }
-        let v_obj = json.get("v").filter(|v| v.is_object());
-        if let Some(v) = v_obj
-            && v["message"]["author"]["role"].as_str() == Some("assistant")
-            && crate::common::truthy(&v["message"]["id"])
+        if let Some(id) = json
+            .get("conversation_id")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
         {
-            assistant_msg_id = v["message"]["id"].as_str().map(str::to_string);
+            conv_id = Some(id.to_string());
+        } else if let Some(id) = json
+            .pointer("/v/conversation_id")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+        {
+            conv_id = Some(id.to_string());
+        }
+        if let Some(v) = json.get("v").filter(|v| v.is_object())
+            && v["message"]["author"]["role"].as_str() == Some("assistant")
+            && let Some(id) = v["message"]["id"].as_str().filter(|s| !s.is_empty())
+        {
+            assistant_msg_id = Some(id.to_string());
         }
         if json["type"].as_str() == Some("title_generation") {
-            title = Some(js_str(&json["title"]));
+            title = json["title"].as_str().map(str::to_string);
         }
         if json["type"].as_str() == Some("server_ste_metadata") {
             model = json["metadata"]["model_slug"].as_str().map(str::to_string);
@@ -726,7 +722,9 @@ pub fn parse_sse(body: &str) -> Result<Hasil, HttpError> {
                     .and_then(Value::as_str)
                     .is_some_and(|s| s.contains("/message/content/parts/0"));
                 if appends && jalan {
-                    full_text.push_str(&js_str(&p["v"]));
+                    if let Some(teks) = p.get("v").and_then(Value::as_str) {
+                        full_text.push_str(teks);
+                    }
                 }
             }
         }
@@ -742,7 +740,7 @@ pub fn parse_sse(body: &str) -> Result<Hasil, HttpError> {
     })
 }
 
-/// `buildPrompt({ message, instruction, history })` (`gpt52.js:562-608`).
+/// Rakit prompt dari instruksi, sepuluh entri riwayat terakhir, dan pesan.
 pub fn build_prompt(message: &str, instruction: &str, history: &[(String, String)]) -> String {
     let mut parts: Vec<String> = Vec::new();
 
@@ -763,7 +761,7 @@ pub fn build_prompt(message: &str, instruction: &str, history: &[(String, String
     }
 
     if !history.is_empty() {
-        // `.slice(-10)` — sepuluh entri terakhir.
+        // Sepuluh entri terakhir dipakai.
         let start = history.len().saturating_sub(10);
         let baris: Vec<String> = history[start..]
             .iter()
@@ -809,10 +807,9 @@ pub fn build_prompt(message: &str, instruction: &str, history: &[(String, String
         .join("\n\n")
 }
 
-/// `chat({ message, instruction, imageBuffer, history })` (`gpt52.js:619-657`).
+/// Kirim pesan dan rakit hasil percakapan.
 ///
-/// `**teks**` menjadi `*teks*` (`gpt52.js:644`), hasil mentah disimpan
-/// terpisah supaya plugin bisa memakai bentuk aslinya.
+/// Penanda `**teks**` diubah menjadi `*teks*`; hasil mentah disimpan terpisah.
 pub fn chat(
     http: &dyn HttpGet,
     message: &str,
@@ -844,16 +841,14 @@ pub fn chat(
     })
 }
 
-/// `replace(/\*\*(.+?)\*\*/g, "*$1*")` (`gpt52.js:644`) — non-greedy, tanpa
-/// benturan `*`, dan tidak menyalin `\n`.
+/// Ubah `**teks**` menjadi `*teks*` pada satu baris.
 fn bintang_gada_jadi_satu(kasar: &str) -> String {
     let b: Vec<char> = kasar.chars().collect();
     let mut out = String::with_capacity(kasar.len());
     let mut i = 0;
     while i < b.len() {
         if b[i] == '*' && b.get(i + 1) == Some(&'*') {
-            // Cari penutup `**` pertama yang tidak diikuti newline dan tidak
-            //didahului `*` (meniru `.` yang tidak melewati newline).
+            // Cari penutup `**` pertama pada baris yang sama.
             let mut j = i + 2;
             let mut tutup = None;
             while j < b.len() {
@@ -878,14 +873,6 @@ fn bintang_gada_jadi_satu(kasar: &str) -> String {
         i += 1;
     }
     out.trim().to_string()
-}
-
-fn js_str(v: &Value) -> String {
-    match v {
-        Value::String(s) => s.clone(),
-        Value::Null => String::new(),
-        other => other.to_string(),
-    }
 }
 
 #[cfg(test)]
@@ -971,9 +958,8 @@ mod tests {
     }
 
     #[test]
-    fn fnv1a_cocok_dengan_js() {
-        // Dihitung dengan implementasi JS yang sama persis.
-        fn js(s: &str) -> String {
+    fn fnv1a_konsisten_dengan_referensi() {
+        fn acuan(s: &str) -> String {
             let mut h: u32 = 2166136261;
             for u in s.encode_utf16() {
                 h ^= u as u32;
@@ -987,21 +973,20 @@ mod tests {
             format!("{h:08x}")
         }
         for s in ["", "a", "abc", "seed+config", "chatgpt.com"] {
-            assert_eq!(fnv1a_js(s), js(s), "input {s:?}");
+            assert_eq!(fnv1a_js(s), acuan(s), "input {s:?}");
         }
     }
 
     #[test]
-    fn tanggal_utc_punya_bentuk_string_date_js() {
-        // 2026-10-17T08:20:31Z dihitung dengan `Date.UTC` Node.
+    fn tanggal_utc_mengikuti_format_string_tanggal() {
         assert_eq!(
-            tanggal_js(1_792_225_231_000),
+            tanggal_utc(1_792_225_231_000),
             "Sat Oct 17 2026 08:20:31 GMT+0000 (Coordinated Universal Time)"
         );
     }
 
     #[test]
-    fn basis64_sama_dengan_buffer_js() {
+    fn basis64_standar_dengan_padding() {
         assert_eq!(basis64(b""), "");
         assert_eq!(basis64(b"a"), "YQ==");
         assert_eq!(basis64(b"ab"), "YWI=");
@@ -1022,6 +1007,13 @@ mod tests {
         assert_eq!(hasil.model, "gpt-5");
         assert_eq!(hasil.conversation_id.as_deref(), Some("conv-1"));
         assert_eq!(hasil.message_id.as_deref(), Some("asst-9"));
+    }
+
+    #[test]
+    fn baris_terakhir_tanpa_newline_tetap_diproses() {
+        let body =
+            "data: {\"v\":[{\"o\":\"append\",\"p\":\"/message/content/parts/0\",\"v\":\"akhir\"}]}";
+        assert_eq!(parse_sse(body).unwrap().text, "akhir");
     }
 
     #[test]
@@ -1071,12 +1063,12 @@ mod tests {
         assert_eq!(
             bintang_gada_jadi_satu("**a\nb**"),
             "**a\nb**",
-            "`.` tidak melewati newline"
+            "penanda tidak melintasi baris"
         );
     }
 
     #[test]
-    fn pesan_kosong_ditolak_dua_kalimat_sesuai_js() {
+    fn pesan_kosong_ditolak() {
         let http = Stub::baru(&[]);
         let err = chat(http.as_ref(), "   ", "", &[], None).unwrap_err();
         assert_eq!(err.message, "Message is required.");
@@ -1090,10 +1082,7 @@ mod tests {
         png[20..24].copy_from_slice(&600u32.to_be_bytes());
         assert_eq!(image_dimensions(&png, "image/png"), (800, 600));
 
-        // JPEG: SOI + APP0 (panjang 16) + dua byte sisipan + SOF0. Dua byte
-        // sisipan itu bukan gaya penulisan, tapi meniru lompatan `i += 2 +
-        // segLen` dari JS yang menghitung ulang penanda 0xff, jadi penanda
-        // SOF0 harus ada di indeks 20.
+        // JPEG: SOI + APP0 (panjang 16) + dua byte sisipan + SOF0 di indeks 20.
         let mut jpg: Vec<u8> = vec![0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10];
         jpg.extend_from_slice(&[0u8; 14]);
         jpg.extend_from_slice(&[0xff, 0xc0, 0x00, 0x11, 0x08, 0x02, 0x58, 0x03, 0x20]);
@@ -1147,7 +1136,7 @@ mod tests {
         assert!(urls[2].ends_with("/backend-anon/f/conversation/prepare"));
         assert!(urls[3].ends_with("/backend-anon/f/conversation"));
 
-        // Prepare mengirim token awal berawalan `gAAAAAC` (`gpt52.js:259`).
+        // Prepare mengirim token awal berawalan `gAAAAAC`.
         let badan = String::from_utf8(p[0].body.as_ref().unwrap().bytes().to_vec()).unwrap();
         assert!(badan.contains(r#""p":"gAAAAAC"#), "{badan}");
         assert_eq!(header(&p[0], "accept").as_deref(), Some("*/*"));

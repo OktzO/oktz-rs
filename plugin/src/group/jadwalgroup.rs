@@ -1,8 +1,5 @@
 //! `groups[chat].scheduleOpen`/`scheduleClose`.
 //!
-//! `Keterbatasan:` `delete group.scheduleOpen` jadi `scheduleOpen = null`, karena
-//! `Mutation::SetGroup` merge (`{...existing...data}`) dan tidak bisa menghapus key.
-//! Pembaca di versi awal semuanya `group.scheduleOpen || null`, jadi `null` dan key yang
 //! hilang tidak bisa dibedakan.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
@@ -40,7 +37,6 @@ pub(crate) fn cleared(kind: &str) -> String {
     )
 }
 
-/// `parseTime` — `^(\d{1,2}):(\d{2})$` setelah semua
 /// spasi dibuang. `None` kalau tidak cocok atau di luar rentang jam/menit.
 pub(crate) fn parse_time(raw: &str) -> Option<(u32, u32)> {
     let cleaned: String = raw.trim().chars().filter(|c| !c.is_whitespace()).collect();
@@ -59,13 +55,10 @@ pub(crate) fn parse_time(raw: &str) -> Option<(u32, u32)> {
     Some((hours, minutes))
 }
 
-/// `group[field] || null` lalu di-`${}`-kan di templat status.
 fn shown(ctx: &Ctx, field: &str) -> String {
     match ctx.group_field(field) {
-        Some(v) if crate::common::js_truthy_value(v) => match v.as_str() {
-            Some(s) => s.to_string(),
-            None => v.to_string(),
-        },
+        Some(Value::String(s)) if !s.is_empty() => s.to_string(),
+        Some(Value::Number(n)) => n.to_string(),
         _ => crate::common::i18n_tr("plugins.jadwalgroup.kc5f1e8e203"),
     }
 }
@@ -80,7 +73,6 @@ fn status(ctx: &Ctx) -> String {
     )
 }
 
-/// `time` dari `m.args`: `06: 00` digabung, sisanya `args.slice(1).join('')`.
 /// `None` kalau tidak ada argumen kedua.
 fn time_arg(args: &[String]) -> Option<String> {
     if args.len() >= 4 && args[2] == ":" {
@@ -198,7 +190,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("jadwalgroup").unwrap();
         assert_eq!(p.meta.name, "jadwalgroup");
         assert_eq!(p.meta.alias, ["schedulegroup", "jdwlgrup", "autoopenclose"]);
@@ -275,7 +267,6 @@ mod tests {
 
     #[test]
     fn a_time_split_into_three_tokens_is_joined_again() {
-        // `.jadwalgroup open 6: 00` — `args[2] === ':'`.
         let r = run(serde_json::json!({}), &["open", "6", ":", "00"]);
         assert_eq!(
             group_write(&r),
@@ -312,7 +303,6 @@ mod tests {
 
     #[test]
     fn hapus_with_a_wrong_or_missing_kind_is_rejected() {
-        // `args[1]?.toLowerCase()` — "OPEN" tetap sah, "JADWAL" tidak.
         for args in [&["hapus"][..], &["remove", "jadwal"][..]] {
             let r = run(serde_json::json!({}), args);
             assert_eq!(text_of(&r), BAD_HAPUS, "args {args:?}");
@@ -365,7 +355,7 @@ mod tests {
     }
 
     #[test]
-    fn parse_time_matches_the_js_regex() {
+    fn parse_time_matches_the_regex() {
         assert_eq!(parse_time("06:00"), Some((6, 0)));
         assert_eq!(parse_time(" 6 : 30 "), Some((6, 30)));
         assert_eq!(parse_time("23:59"), Some((23, 59)));

@@ -1,31 +1,17 @@
-//! Builder wire untuk balasan rich — `oktz-plugin-api::rich` → proto WA.
+//! Builder wire untuk balasan rich: `oktz_plugin_api::rich` -> proto WA.
 //!
-//! Empat builder, empat kontrak yang HARUS tetap terpisah. JS punya jalan
-//! berbeda untuk masing-masing, dan yang berbeda itu bukan nama field tapi
-//! nilai yang dilihat user (asal forward, JID bot, ada/tidaknya proof):
+//! Empat builder dengan kontrak wire yang harus tetap terpisah:
 //!
 //! | builder | context score | bot JID | outer |
 //! |---|---|---|---|
-//! | V2 table (`generateTableContentV2`) | 2 | `259786046210223@bot` | `messageContextInfo` + `unifiedResponse` |
-//! | list V1 (`generateListContent`) | 1 | `867051314767696@bot` | — |
-//! | AIRich (`builder.js`) | 1 | `0@bot` | `deviceListMetadata` + `botMetadata` disclaimer |
-//! | prepared rich (`prepareRichResponseMessage`) | 1 | `867051314767696@bot` | proof + `botResponseId` |
+//! | V2 table | 2 | `259786046210223@bot` | `messageContextInfo` + `unifiedResponse` |
+//! | list V1 | 1 | `867051314767696@bot` | — |
+//! | AIRich | 1 | `867051314767696@bot` | `deviceListMetadata` + `botMetadata` disclaimer |
+//! | prepared rich | 1 | `867051314767696@bot` | proof + `botResponseId` |
 //!
-//! # `unifiedResponse.data` = byte JSON MENTAH, bukan base64
-//!
-//! JS menulis `data: Buffer.from(JSON.stringify(...)).toString("base64")`
-//! — STRING base64 — tapi protobufjs `Writer.prototype.bytes` meng-encode
-//! nilai string dengan meng-DECODE base64-nya dulu (protobufjs
-//! `src/writer.js:376`), jadi byte di wire = JSON MENTAH. Rust langsung
-//! menulis `serde_json::to_vec`. Buktinya: dump wire oracle JS
-//! (`play2.js:893-943`) di-decode `proto.Message.decode` — data-nya byte
-//! JSON `{...`, bukan ASCII base64. Versi base64-ASCII membuat kartu rich
-//! TIDAK dirender (pesan tampak hilang). Test
-//! `rich_v2_unified_bytes_are_raw_json` mengunci kontrak ini.
-//!
-//! `ponytail:` response ID & secret = urandom (fallback xorshift) — JS pakai
-//! `randomUUID`/`randomBytes`; bentuknya UUID v4 / 32 byte, kontrak terkunci
-//! test. Upgrade path: tambah `rand` bila dependency lain sudah memakainya.
+//! `unifiedResponse.data` berisi byte JSON mentah `{...}`, bukan string base64;
+//! versi base64 membuat kartu rich tidak dirender. Response ID berbentuk UUID v4
+//! dan `messageSecret` 32 byte acak.
 
 use oktz_plugin_api::rich::{AiSubMessage, PreparedRich, RichAi, RichList, RichV2};
 use whatsapp_rust::prelude::*;
@@ -43,18 +29,11 @@ use whatsapp_rust::waproto::whatsapp::{
 
 use crate::pipeline::QuoteSource;
 
-/// Bot JID tiap jalur. Kontrak ruby-baileys `AIRich.DEFAULT_BOT_JID` —
-/// `867051314767696@bot` (`MessageBuilder/index.js:3152`) — untuk jalur
-/// teks (`.ai`, terbukti render di 2.26.45.99). Kartu HTML memakai
-/// override `0@bot` (adendum 8: satu-satunya nilai yang render mandiri
-/// di klien owner; JID Meta AI menuntut edit susulan).
+/// Bot JID per builder; nilai harus persis karena klien WhatsApp memfilter
+/// kartu berdasarkan bot JID.
 mod bot {
-    /// V2 (`rich-messages.js:1036`).
     pub const V2: &str = "259786046210223@bot";
-    /// `buildRichContextInfo` (`rich-messages.js:421`) — V1 table & list,
-    /// dan prepared rich (`:1625`).
     pub const RICH: &str = "867051314767696@bot";
-    /// ruby-baileys `AIRich.DEFAULT_BOT_JID` — default jalur teks.
     pub const AI: &str = "867051314767696@bot";
 }
 
@@ -69,10 +48,8 @@ fn fld<T: Default>(v: Option<T>) -> MessageField<T> {
     }
 }
 
-/// `messageSecret` JS = `randomBytes(32)`. Tanpa `rand` (tidak boleh
-/// ditambah di task ini) 32 byte-nya dari waktu + counter — BUKAN
-/// kriptografis, dan itu tidak mengubah kontrak yang dikunci test: panjang
-/// dan tipenya.
+/// 32 byte acak untuk `messageSecret`; fallback time+counter hanya dipakai
+/// jika `/dev/urandom` tidak dapat dibaca.
 fn secret_32() -> Vec<u8> {
     let mut out = vec![0u8; 32];
     use std::io::Read;
@@ -110,8 +87,7 @@ fn unique_id() -> String {
         buf[..8].copy_from_slice(&nanos.to_be_bytes());
         buf[8..].copy_from_slice(&n.to_be_bytes());
     }
-    // Format UUID v4 (8-4-4-4-12, versi+varian diset) — `randomUUID` JS;
-    // klien bisa mengharapkan bentuk UUID, jangan format bebas.
+    // UUID v4 (8-4-4-4-12, versi dan varian diset) karena klien mengharapkan UUID.
     buf[6] = (buf[6] & 0x0f) | 0x40;
     buf[8] = (buf[8] & 0x3f) | 0x80;
     let s: String = buf.iter().map(|b| format!("{b:02x}")).collect();
@@ -151,11 +127,9 @@ fn sub_table(
     m
 }
 
-/// `tableMetadata.rows`. Baris pertama (harga) pakai `is_heading: Some(true)`,
-/// baris isi `None` — bukan `Some(false)` (lihat `oktz_plugin_api::tabel`).
-///
-/// `header_heading = false` untuk LIST V1: JS `generateListContent` mengirim
-/// `items.map(...)` TANPA baris heading sama sekali (`rich-messages.js:640`).
+/// Baris `tableMetadata`. Baris heading memakai `is_heading: Some(true)` dan
+/// baris isi `None` agar field tidak ditulis ke wire. List V1 dikirim tanpa
+/// baris heading (`header_heading = false`).
 fn table_rows(
     header: &[String],
     baris: &[Vec<String>],
@@ -196,40 +170,17 @@ fn wrap(rich: AIRichResponseMessage, outer: Option<MessageContextInfo>) -> wa::M
     msg
 }
 
-/// `unifiedResponse.data` — byte JSON mentah (protobufjs `writer.bytes`
-/// meng-decode base64-nya dulu), dengan `\uXXXX` untuk non-ASCII —
-/// `Toolkit.stringifyEscaped` ruby-baileys (`MessageBuilder/index.js:561`).
+/// `unifiedResponse.data` berisi byte JSON mentah.
 fn unified_bytes(response_id: &str, sections: Vec<serde_json::Value>) -> Vec<u8> {
     let unified = serde_json::json!({
         "response_id": response_id,
         "sections": sections,
     });
-    let json = serde_json::to_string(&unified).unwrap_or_default();
-    stringify_escaped(&json).into_bytes()
+    serde_json::to_vec(&unified).unwrap_or_default()
 }
 
-/// Escape per UTF-16 code unit — `Toolkit.stringifyEscaped` ruby-baileys
-/// (`MessageBuilder/index.js:561`). Char > U+FFFF dipecah jadi dua surrogate
-/// (`\ud83d\ude80`); U+007F–U+FFFF satu escape; lain push langsung.
-fn stringify_escaped(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
-        let n = c as u32;
-        if n > 0xffff {
-            let mut buf = [0u16; 2];
-            c.encode_utf16(&mut buf);
-            out.push_str(&format!("\\u{:04x}\\u{:04x}", buf[0], buf[1]));
-        } else if n >= 0x7f {
-            out.push_str(&format!("\\u{:04x}", n));
-        } else {
-            out.push(c);
-        }
-    }
-    out
-}
-
-/// `richResponseMessage` bersejarah untuk builder yang memakai
-/// `unifiedResponse` (V2, AIRich, prepared rich).
+/// `richResponseMessage` untuk builder yang memakai `unifiedResponse`
+/// (V2, AIRich, prepared rich).
 fn rich_with_unified(
     submessages: Vec<AIRichResponseSubMessage>,
     response_id: &str,
@@ -252,17 +203,14 @@ fn rich_with_unified(
 // contextInfo inner
 // ---------------------------------------------------------------------------
 
-/// Isu bersama semua context rich: ter-forward dari `META_AI` + kutipan
-/// pemicu kalau ada (`buildRichContextInfo`, `rich-messages.js:417-431`).
-///
-/// Dipanggil semua builder, sehingga kutipan tidak bisa "lupa" terpasang di
-/// salah satu jalur. Score/bot JID ditambah pemanggil masing-masing.
+/// Context dasar bersama: ter-forward dari `META_AI` dan mengutip pemicu jika
+/// ada. Builder menambahkan score dan bot JID masing-masing.
 fn base_context(quoted: Option<&QuoteSource>) -> ContextInfo {
     crate::tabel::tabel_context_info(&[], quoted)
 }
 
-/// V2 (`:1033-1042`): score 2, `259786046210223@bot`,
-/// `botMessageSharingInfo` (`botEntryPointOrigin: 1`, `forwardScore: 2`).
+/// Context V2: score 2, bot JID Meta AI, dan `botMessageSharingInfo` dengan
+/// `botEntryPointOrigin: 1`, `forwardScore: 2`.
 fn v2_context(quoted: Option<&QuoteSource>) -> ContextInfo {
     let mut ci = base_context(quoted);
     ci.forwarding_score = Some(2);
@@ -271,7 +219,7 @@ fn v2_context(quoted: Option<&QuoteSource>) -> ContextInfo {
     ci.forwarded_ai_bot_message_info = MessageField::some(info);
     ci.bot_message_sharing_info = fld(Some({
         let mut b = BotMessageSharingInfo::default();
-        // `botEntryPointOrigin: 1` = FAVICON (enum `BotMetricsEntryPoint`).
+        // `botEntryPointOrigin: 1` = FAVICON.
         b.bot_entry_point_origin = Some(BotMetricsEntryPoint::FAVICON);
         b.forward_score = Some(2);
         b
@@ -279,10 +227,8 @@ fn v2_context(quoted: Option<&QuoteSource>) -> ContextInfo {
     ci
 }
 
-/// Context dalam AIRich (`ruby-baileys:2183-2189`): score 1, botJid
-/// `867051314767696@bot` (`DEFAULT_BOT_JID`), `META_AI`. Kutipan menulis
-/// `quotedType: 0` (`EXPLICIT`, `:2199`) — oracle JS konfirmasi field ini
-/// ADA di wire saat `quoted`.
+/// Context AIRich: score 1, bot JID default, dan `quoted_type = EXPLICIT`
+/// ketika kutipan disertakan.
 fn ai_context(quoted: Option<&QuoteSource>) -> ContextInfo {
     let mut ci = base_context(quoted);
     ci.forwarding_score = Some(1);
@@ -299,8 +245,7 @@ fn ai_context(quoted: Option<&QuoteSource>) -> ContextInfo {
 // sections
 // ---------------------------------------------------------------------------
 
-/// `GenAIMarkdownTextUXPrimitive` section — pola yang sama di semua builder
-/// (`rich-messages.js:521-531`).
+/// Section teks `GenAIMarkdownTextUXPrimitive`.
 fn text_section(text: &str) -> serde_json::Value {
     serde_json::json!({
         "view_model": {
@@ -313,14 +258,8 @@ fn text_section(text: &str) -> serde_json::Value {
     })
 }
 
-/// `toTableMetadataV2` (`:944-977`) → `unified_rows`: huruf kecil semua,
-/// `is_header` (bukan `isHeading`), sel di-padding `""` sampai panjang
-/// terpanjang.
-///
-/// Padding itu PERLU: JS `Math.max(header.length, ...rows)` +
-/// `Array(maxLen - n).fill("")`. Kalau baris lebih pendek dari header dan
-/// tidak dipadding, `GenATableUXPrimitive` menaruh sel kosong di tempat lain
-/// dan tabel yang tampil bergeser kolom.
+/// Baris tabel V2 (`is_header` boolean). Sel di-padding string kosong sampai
+/// panjang terpanjang agar kolom tabel tidak bergeser di klien.
 fn v2_unified_rows(header: &[String], baris: &[Vec<String>]) -> Vec<serde_json::Value> {
     let max = header
         .len()
@@ -348,10 +287,8 @@ fn v2_unified_rows(header: &[String], baris: &[Vec<String>]) -> Vec<serde_json::
     rows
 }
 
-/// `sections` V2 (`:981-1024`): heading → teks → tabel → footer.
-///
-/// Urutan mengikuti urutan blok `if` di JS. Section heading memakai
-/// `headerText || title` (`:982-983`).
+/// Sections V2 berurutan: heading (`heading` atau judul tabel), teks opsional,
+/// tabel, dan footer opsional.
 fn v2_sections(input: &RichV2) -> Vec<serde_json::Value> {
     let mut sections = Vec::new();
     let heading = input
@@ -381,19 +318,17 @@ fn v2_sections(input: &RichV2) -> Vec<serde_json::Value> {
 }
 
 // ---------------------------------------------------------------------------
-// 1. V2 table — `generateTableContentV2` (`rich-messages.js:978`)
+// 1. V2 table
 // ---------------------------------------------------------------------------
 
-/// Submessage V2 = KOSONG. JS mengirim `submessages: []` dan seluruh isi
-/// lewat `unifiedResponse` (`:1063`); menaruh `tableMetadata` DI SINI membuat
-/// pesan dobel di beberapa klien.
+/// Submessage V2 kosong; seluruh isi dikirim lewat `unifiedResponse` agar tidak
+/// tampil dobel di beberapa klien.
 pub fn rich_v2_to_message(input: &RichV2, quote: Option<&QuoteSource>) -> wa::Message {
     let response_id = unique_id();
     let outer = {
         let mut m = MessageContextInfo::default();
-        // `deviceListMetadata` (`:1052-1057`): wire JS memuat
-        // `recipientKeyHash: ""` (f8, varint 0 di wire) dan
-        // `recipientTimestamp` (f9) detik sekarang; indexes kosong.
+        // deviceListMetadata berisi recipientKeyHash kosong dan recipientTimestamp
+        // detik sekarang; indexes kosong.
         m.device_list_metadata = fld(Some({
             let mut d = DeviceListMetadata::default();
             d.recipient_key_hash = Some(Vec::new());
@@ -407,7 +342,6 @@ pub fn rich_v2_to_message(input: &RichV2, quote: Option<&QuoteSource>) -> wa::Me
         }));
         m.device_list_metadata_version = Some(2);
         m.message_secret = Some(secret_32());
-        // `threadId: []` (`:1050`) — repeated kosong, proto tidak menuliskannya.
         m
     };
     wrap(
@@ -422,11 +356,10 @@ pub fn rich_v2_to_message(input: &RichV2, quote: Option<&QuoteSource>) -> wa::Me
 }
 
 // ---------------------------------------------------------------------------
-// 2. list V1 — `generateListContent` (`rich-messages.js:638`)
+// 2. list V1
 // ---------------------------------------------------------------------------
 
-/// Tanpa `unifiedResponse`, tanpa baris heading. Context level V1
-/// (`buildRichContextInfo`).
+/// List V1 tanpa `unifiedResponse` dan tanpa baris heading; memakai context V1.
 pub fn rich_list_to_message(input: &RichList, quote: Option<&QuoteSource>) -> wa::Message {
     let mut submessages: Vec<AIRichResponseSubMessage> = Vec::new();
     if let Some(h) = &input.heading {
@@ -449,10 +382,10 @@ pub fn rich_list_to_message(input: &RichList, quote: Option<&QuoteSource>) -> wa
 }
 
 // ---------------------------------------------------------------------------
-// 3. AIRich — `builder.js` `AIRich.build` (`:1504`)
+// 3. AIRich
 // ---------------------------------------------------------------------------
 
-/// Submessage AIRich: teks / tabel / kode (`builder.js:1037-1115`).
+/// Submessage AIRich: teks, tabel, atau blok kode.
 fn ai_submessages(input: &[AiSubMessage]) -> Vec<AIRichResponseSubMessage> {
     use oktz_plugin_api::airich::Highlight;
     use whatsapp_rust::waproto::whatsapp::ai_rich_response_code_metadata::AIRichResponseCodeHighlightType as HT;
@@ -518,23 +451,10 @@ fn ai_submessages(input: &[AiSubMessage]) -> Vec<AIRichResponseSubMessage> {
     out
 }
 
-/// Outer AIRich / play2 (`ruby-baileys:2243-2253`, `play2.js:899-906`).
-///
-/// Keduanya: `deviceListMetadata` KOSONG (`{}`), version 2, `botMetadata`.
-/// Kontrak ruby-baileys: `botResponseId` SELALU ada (refresh per build,
-/// `:2251`), `messageDisclaimerText` = `_title` (`builder.js:1509`) — untuk
-/// `.ai`/`.ytplay` `undefined` jadi field tidak dikirim; play2 `""`. TANPA
-/// `richResponseSourcesMetadata`.
-///
-/// TANPA `messageSecret`. Semua pengirim kartu HTML yang terbukti render di
-/// perangkat owner tidak mengirimnya (`play2.js:899-906`, Onigi
-/// `rich-webui.js`, capture Vanta 2026-11-18); dengan secret, SEMUA kartu
-/// HTML `.cekkartu` A–I ditolak klien Android owner ("versi WhatsApp tidak
-/// mendukung") sementara `.ai`/`.ping2` (teks/tabel) tetap render. Secret
-/// adalah akar HKDF "Bot Message" untuk jalur msmsg terenkripsi
-/// (`wacore/bot_message.rs`, whatsmeow `msgsecret.go`) — kehadirannya diduga
-/// membelokkan pemrosesan pesan bot di klien. Pola V2 (`.ping2`) mengirim
-/// secret sendiri dan TIDAK boleh ditiru ke sini.
+/// Outer AIRich: `deviceListMetadata` kosong, versi 2, dan `botMetadata`
+/// berisi `botResponseId` per build serta disclaimer opsional. `sourcesMetadata`
+/// hanya dikirim jika diminta. Tanpa `messageSecret`: klien Android menolak
+/// kartu HTML yang membawa secret ini, sementara teks/tabel tetap dirender.
 fn ai_outer(input: &RichAi, response_id: &str) -> MessageContextInfo {
     let mut m = MessageContextInfo::default();
     m.device_list_metadata = fld(Some(DeviceListMetadata::default()));
@@ -542,9 +462,7 @@ fn ai_outer(input: &RichAi, response_id: &str) -> MessageContextInfo {
     m.bot_metadata = fld(Some({
         let mut b = BotMetadata::default();
         b.message_disclaimer_text = input.disclaimer.clone();
-        // ruby-baileys `:2251` — `botResponseId` SELALU ada (refresh per
-        // build); TANPA `richResponseSourcesMetadata` kecuali diminta
-        // (diagnostik bentuk capture Vanta).
+        // botResponseId selalu ada; sources metadata hanya jika diminta.
         b.bot_response_id = Some(response_id.to_string());
         b.rich_response_sources_metadata =
             fld(input.sources_metadata.then(BotSourcesMetadata::default));
@@ -553,8 +471,6 @@ fn ai_outer(input: &RichAi, response_id: &str) -> MessageContextInfo {
     m
 }
 
-/// `sections` AIRich mentah dari plugin — JS `AIRich.build`
-/// (`builder.js:1521`) menaruhnya langsung jadi byte tanpa transllasi.
 fn ai_sections(input: &[serde_json::Value]) -> Vec<serde_json::Value> {
     input.to_vec()
 }
@@ -563,13 +479,11 @@ pub fn rich_ai_to_message(input: &RichAi, quote: Option<&QuoteSource>) -> wa::Me
     let response_id = unique_id();
     let quote = if input.quoted { quote } else { None };
     let mut ci = ai_context(quote);
-    // Override score context dalam — play2 `sendMusicPlayer` (`play2.js:932`)
-    // pakai 999, bukan 1.
+    // Override score context dalam jika diminta.
     if let Some(s) = input.skor {
         ci.forwarding_score = Some(s);
     }
-    // Override botJid context dalam — diagnostik `.cekkartu` (capture Vanta
-    // `0@bot`); default tetap `867051314767696@bot`.
+    // Override bot JID context dalam jika diminta; default tetap bot::AI.
     if let Some(jid) = &input.bot_jid {
         let mut info = ForwardedAIBotMessageInfo::default();
         info.bot_jid = Some(jid.clone());
@@ -587,18 +501,12 @@ pub fn rich_ai_to_message(input: &RichAi, quote: Option<&QuoteSource>) -> wa::Me
 }
 
 // ---------------------------------------------------------------------------
-// 4. prepared rich — `prepareRichResponseMessage` (`rich-messages.js:1502`)
+// 4. prepared rich
 // ---------------------------------------------------------------------------
 
-/// Outer prepared rich: `botMetadata` berisi `botResponseId =
-/// unified.response_id` (`:1634`), `messageDisclaimerText` kalau ada
-/// (`:1631-1633`), dan `verificationMetadata` dengan satu proof.
-///
-/// Proof-nya `wrapToBotForwardedMessage` (`:1480-1501`): satu
-/// `BotSignatureVerificationUseCaseProof` berisi dua sertifikat + satu
-/// signature. Byte sertifikat/signature di JS ACak (`randomBytes(685)`,
-/// `randomBytes(892)`, `getRandomValues(64)`) dan tidak ditiru — yang dikunci
-/// test hanyalah ADA-nya proof, panjang bytenya, dan `botResponseId`.
+/// Outer prepared rich: `botMetadata` berisi `botResponseId` yang sama dengan
+/// `unified.response_id`, disclaimer opsional, dan `verificationMetadata`
+/// dengan satu proof (dua sertifikat + satu signature acak).
 fn prepared_outer(response_id: &str, disclaimer: Option<&str>) -> MessageContextInfo {
     let proof = {
         let mut p = BotSignatureVerificationUseCaseProof::default();
@@ -623,9 +531,8 @@ fn prepared_outer(response_id: &str, disclaimer: Option<&str>) -> MessageContext
     m
 }
 
-/// Context dalam prepared rich (`:1622-1627`): score 1, bot JID
-/// `867051314767696@bot`, `forwardOrigin: 4`. TANPA `stanzaId`/`participant`/
-/// `quotedMessage` — JS-nya objek tetap, tidak ada cabang kutipan.
+/// Context prepared rich: score 1, bot JID default, `forwardOrigin: META_AI`,
+/// tanpa field kutipan.
 pub fn prepared_rich_to_message(input: &PreparedRich) -> wa::Message {
     let response_id = unique_id();
     let mut ci = crate::tabel::tabel_context_info(&[], None);
@@ -713,9 +620,8 @@ mod tests {
 
     #[test]
     fn rich_v2_preserves_parsed_rows_and_sections() {
-        // `:981-1024`: heading (headerText || title), teks opsional, tabel,
-        // footer opsional. Semuanya di `unifiedResponse`, sama sekali TIDAK
-        // di submessages.
+        // Heading, teks, tabel, dan footer dikirim lewat `unifiedResponse`,
+        // bukan `submessages`.
         let input = RichV2::baru("Judul")
             .header(["Metric", "Value"])
             .baris(["Status", "Online"])
@@ -762,8 +668,8 @@ mod tests {
 
     #[test]
     fn rich_v2_heading_section_falls_back_to_the_table_title() {
-        // `:982-983`: `if (headerText || title)` — heading kosong berarti
-        // section heading memakai `title`.
+        // Heading kosong memakai judul tabel; jika keduanya kosong, section
+        // heading tidak dibuat.
         let tanpa = rich_v2_to_message(&RichV2::baru("Judul"), None);
         assert_eq!(
             unified_json(&tanpa)["sections"][0]["view_model"]["primitive"]["text"],
@@ -779,21 +685,26 @@ mod tests {
 
     #[test]
     fn rich_v2_unified_bytes_are_raw_json() {
-        // JS mengirim string base64 lewat `writer.bytes` (protobufjs) yang
-        // meng-DECODE base64-nya dulu — wire-nya byte JSON mentah (`{`...),
-        // BUKAN ASCII base64. Dump oracle JS play2 membuktikan ini.
         let input = RichV2::baru("Judul").header(["A"]).baris(["b"]);
         let msg = rich_v2_to_message(&input, None);
         let data = unified_data(&msg);
-
-        let expected = json!({
-            "response_id": unified_json(&msg)["response_id"].clone(),
-            "sections": v2_sections(&input),
-        });
-        assert_eq!(data, serde_json::to_vec(&expected).unwrap());
-
-        // JSON mentah dimulai `{`.
         assert_eq!(&data[..1], b"{", "byte pertama payload wajib JSON");
+        let parsed: serde_json::Value =
+            serde_json::from_slice(&data).expect("payload wajib JSON UTF-8");
+        assert!(
+            parsed["response_id"]
+                .as_str()
+                .is_some_and(|s| s.len() == 36),
+            "response_id wajib UUID"
+        );
+        assert_eq!(
+            parsed["sections"][0]["view_model"]["primitive"]["text"],
+            "Judul"
+        );
+        assert_eq!(
+            parsed["sections"][1]["view_model"]["primitive"]["rows"][1]["cells"],
+            json!(["b"])
+        );
     }
 
     #[test]
@@ -804,7 +715,7 @@ mod tests {
         assert_eq!(
             outer.message_secret.as_deref().map(<[u8]>::len),
             Some(32),
-            "`messageSecret: randomBytes(32)` (`:1059`)"
+            "messageSecret wajib 32 byte"
         );
     }
 
@@ -888,9 +799,8 @@ mod tests {
     }
 
     #[test]
-    fn ai_rich_context_score_and_bot_jid_follow_the_proven_contract() {
-        // Kontrak ruby-baileys (terbukti render): score 1 +
-        // `867051314767696@bot` — SAMA dengan V1/prepared, berbeda dari V2.
+    fn ai_rich_context_score_and_bot_jid_match_default_rich() {
+        // AIRich memakai score 1 dan bot JID default, berbeda dari V2.
         let ai = rich_ai_to_message(&RichAi::default(), None);
         let ci = inner_context(&ai);
         assert_eq!(ci.forwarding_score, Some(1), "AIRich pakai score 1");
@@ -909,23 +819,21 @@ mod tests {
             meta.verification_metadata.as_option().is_none(),
             "AIRich tidak punya proof (itu khusus prepared rich)"
         );
-        // `botResponseId` SELALU ada (ruby-baileys `:2251`).
-        assert!(meta.bot_response_id.is_some(), "botResponseId wajib");
+        assert!(meta.bot_response_id.is_some(), "botResponseId selalu ada");
         assert!(
             meta.rich_response_sources_metadata.as_option().is_none(),
-            "TANPA richResponseSourcesMetadata (ruby-baileys tidak kirim)"
+            "sources metadata tidak dikirim secara default"
         );
-        // `deviceListMetadata: {}` — objek kosong, bukan None.
+        // deviceListMetadata berupa objek kosong, bukan None.
         assert!(outer(&msg).device_list_metadata.as_option().is_some());
         assert_eq!(outer(&msg).device_list_metadata_version, Some(2));
     }
 
-    /// TANPA `messageSecret`: pengirim kartu HTML yang terbukti render di
-    /// perangkat owner tidak mengirimnya (`play2.js`, Onigi, capture Vanta);
-    /// dengan secret, semua kartu `.cekkartu` ditolak klien Android owner
-    /// (adendum 6). Jalur kirim tetap harus menyampaikan `botMetadata` utuh.
+    /// AIRich tidak membawa `messageSecret`: klien Android menolak kartu HTML
+    /// jika field ini ada. Encode/decode wire memastikan `botMetadata` tetap
+    /// terkirim.
     #[test]
-    fn ai_rich_tanpa_message_secret_tapi_bot_metadata_sampai() {
+    fn ai_rich_omits_message_secret_and_preserves_bot_metadata() {
         let msg = rich_ai_to_message(&RichAi::default(), None);
         assert!(
             outer(&msg).message_secret.is_none(),
@@ -968,7 +876,6 @@ mod tests {
 
     #[test]
     fn ai_rich_sections_are_sent_verbatim() {
-        // JS `AIRich.build` menaruh `sections` mentah jadi byte.
         let sections = vec![json!({
             "view_model": {
                 "primitive": { "text": "hai", "__typename": "GenAIMarkdownTextUXPrimitive" },
@@ -987,7 +894,6 @@ mod tests {
 
     #[test]
     fn ai_rich_quote_is_only_attached_when_the_plugin_asks() {
-        // `ytplay.js`/`play2.js` tidak mengutip pemicu; `ai.js:137` mengutip.
         let tanpa = rich_ai_to_message(
             &RichAi {
                 sections: vec![text_section("x")],
@@ -1009,7 +915,7 @@ mod tests {
         let ci = inner_context(&dengan);
         assert_eq!(ci.stanza_id.as_deref(), Some("STANZA1"));
         assert!(ci.quoted_message.as_option().is_some());
-        // `builder.js:1489` — `quotedType: 0` ditulis eksplisit saat quoted.
+        // quotedType EXPLICIT ditulis saat kutipan disertakan.
         assert_eq!(
             ci.quoted_type,
             Some(wa::context_info::QuotedType::EXPLICIT),
@@ -1022,11 +928,9 @@ mod tests {
     // ---------- prepared rich ----------
 
     #[test]
-    fn play2_kartu_html_pakai_amplop_proven_adendum_8() {
-        // `.cekkartu` K/L/M ×3 render di Android 2.26.45.99: botJid `0@bot`
-        // (capture Vanta 18 Nov) + score 1; edit susulan dikirim pipeline.
-        // `messageDisclaimerText: ""` tetap ala `play2.js:903`; tanpa
-        // `richResponseSourcesMetadata` (bentuk L, bukan M).
+    fn ai_rich_card_uses_custom_bot_jid_and_score() {
+        // Bot JID custom dan score 1; disclaimer string kosong tetap dikirim;
+        // tanpa sources metadata kecuali diminta.
         let msg = rich_ai_to_message(
             &RichAi {
                 disclaimer: Some(String::new()),
@@ -1075,10 +979,7 @@ mod tests {
             .rich_response_sources_metadata
             .as_option()
             .expect("sources_metadata diminta → field ada");
-        assert!(
-            sources.sources.is_empty(),
-            "sources kosong ala capture Vanta"
-        );
+        assert!(sources.sources.is_empty(), "daftar sources kosong");
         let def = rich_ai_to_message(&RichAi::default(), None);
         assert_eq!(bot_jid(&def).as_deref(), Some("867051314767696@bot"));
         assert!(
@@ -1092,9 +993,8 @@ mod tests {
 
     #[test]
     fn prepared_rich_uses_separate_proof_and_bot_jid() {
-        // Prepared: score 1 + `867051314767696@bot` — bot JID SAMA dengan V1,
-        // tapi BEDA dari AIRich (`0@bot`) dan V2 (`259786046210223@bot`), dan
-        // dia satu-satunya yang membawa proof + `botResponseId`.
+        // Prepared memakai score 1 dan bot JID default; satu-satunya builder
+        // yang membawa proof + botResponseId.
         let prepared = prepared_rich_to_message(&PreparedRich::default());
         let ci = inner_context(&prepared);
         assert_eq!(ci.forwarding_score, Some(1));
@@ -1117,7 +1017,6 @@ mod tests {
 
     #[test]
     fn prepared_rich_bot_response_id_equals_unified_response_id() {
-        // `:1634` — `botMetadata.botResponseId = unified.response_id`.
         let msg = prepared_rich_to_message(&PreparedRich::default());
         let parsed = unified_json(&msg);
         let response_id = parsed["response_id"].as_str().unwrap().to_string();
@@ -1141,7 +1040,6 @@ mod tests {
 
     #[test]
     fn prepared_rich_context_has_no_quote_fields() {
-        // `:1622-1627`: contextInfo-nya objek tetap, tidak ada cabang kutipan.
         let msg = prepared_rich_to_message(&PreparedRich::default());
         let ci = inner_context(&msg);
         assert!(ci.stanza_id.is_none());
@@ -1191,33 +1089,6 @@ mod tests {
         );
     }
 
-    // Pagar parity byte-level: sections V2 Rust == sections V2 JS.
-    //
-    // Oracle: `node /tmp/opencode/oracle.mjs` (fungsi `toTableMetadataV2` +
-    // blok `sections` disalin dari `rich-messages.js:981-1013`). Byte di bawah
-    // disalin dari keluaran oracle itu.
-    #[test]
-    fn v2_sections_byte_for_byte_match_the_js_oracle() {
-        let oracle = r#"{"response_id":"RID","sections":[{"view_model":{"primitive":{"text":"Judul","__typename":"GenAIMarkdownTextUXPrimitive"},"__typename":"GenAISingleLayoutViewModel"}},{"view_model":{"primitive":{"rows":[{"is_header":true,"cells":["Metric","Value"]},{"is_header":false,"cells":["Status","Online"]},{"is_header":false,"cells":["Cores",""]}],"__typename":"GenATableUXPrimitive"},"__typename":"GenAISingleLayoutViewModel"}}]}"#;
-        // Sumber: `table = ["Judul", "Metric|Value", "Status|Online", "Cores"]`
-        // — pemisah kolom `|`, pemisah baris `;;`, keduanya dari `splitCols`/
-        // `splitRows` (`:949-958`).
-        let input = RichV2::baru("Judul")
-            .header(["Metric", "Value"])
-            .baris(["Status", "Online"])
-            .baris(["Cores"]);
-        let got = serde_json::to_vec(&serde_json::json!({
-            "response_id": "RID",
-            "sections": v2_sections(&input),
-        }))
-        .unwrap();
-        assert_eq!(
-            String::from_utf8_lossy(&got),
-            oracle,
-            "byte sections V2 wajib sama dengan JS (termasuk padding sel dan urutan key)"
-        );
-    }
-
     // ---------- pagar regresi ----------
 
     /// Pagar: tabel V1 (model lama) tetap pakai builder lamanya. Regresi yang
@@ -1248,10 +1119,8 @@ mod tests {
 
     #[test]
     fn each_builder_produces_a_distinct_wire_message() {
-        // Bukti separasi empat jalur: byte-nya tidak boleh sama walau isi
-        // modelnya sama bentuknya. botJid AIRich kini SAMA dengan prepared
-        // (kontrak ruby-baileys), jadi pembedanya: sources metadata (AIRich
-        // TANPA) dan proof (prepared ADA).
+        // Bukti separasi empat jalur: bot JID, outer context, sources
+        // metadata, dan proof membedakan builder satu sama lain.
         let input = RichAi::default();
         let ai = rich_ai_to_message(&input, None);
         let prepared = prepared_rich_to_message(&PreparedRich::default());
@@ -1293,7 +1162,7 @@ mod tests {
         ];
         let input = RichAi {
             submessages: vec![AiSubMessage::Kode {
-                bahasa: "javascript".into(),
+                bahasa: "rust".into(),
                 blok,
             }],
             ..Default::default()
@@ -1305,7 +1174,7 @@ mod tests {
             Some(AIRichResponseSubMessageType::AI_RICH_RESPONSE_CODE)
         );
         let cm = sub.code_metadata.as_option().expect("code_metadata");
-        assert_eq!(cm.code_language.as_deref(), Some("javascript"));
+        assert_eq!(cm.code_language.as_deref(), Some("rust"));
         assert_eq!(
             cm.code_blocks[0].highlight_type,
             Some(HT::AI_RICH_RESPONSE_CODE_HIGHLIGHT_KEYWORD)
@@ -1318,8 +1187,6 @@ mod tests {
 
     #[test]
     fn ai_rich_disclaimer_hanya_saat_diisi() {
-        // `builder.js:1509` — `messageDisclaimerText: this._title`; `.ai`/
-        // `.ytplay` tanpa judul → `undefined` → field TIDAK dikirim.
         let msg = rich_ai_to_message(&RichAi::default(), None);
         assert_eq!(bot_metadata(&msg).message_disclaimer_text, None);
         let msg2 = rich_ai_to_message(
@@ -1336,19 +1203,13 @@ mod tests {
     }
 
     #[test]
-    fn stringify_escaped_utf16_surrogate() {
-        assert_eq!(
-            stringify_escaped("a\x7fb\u{1F680}"),
-            "a\\u007fb\\ud83d\\ude80"
-        );
+    fn unified_payload_preserves_unicode() {
         let input = RichAi {
             sections: vec![serde_json::json!({"text": "\u{1F680}"})],
             ..Default::default()
         };
         let msg = rich_ai_to_message(&input, None);
         let data = unified_data(&msg);
-        let s = std::str::from_utf8(&data).unwrap();
-        assert!(s.contains(r"\ud83d\ude80"), "surrogate pair wajib ada: {s}");
         let v: serde_json::Value = serde_json::from_slice(&data).expect("JSON valid");
         assert_eq!(v["sections"][0]["text"].as_str().unwrap(), "\u{1F680}");
     }

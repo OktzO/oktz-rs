@@ -1,14 +1,9 @@
 //! Cari film di Movieku beserta link download.
 //!
-//! `Keterbatasan:` versi awal memakai cheerio untuk mem-parse halaman detail. Crate ini
-//! tidak punya parser HTML dan menambah dependency baru dilarang, jadi yang dipakai di sini
-//! hanya operasi yang sama dengan selector yang dibaca plugin: `h1`, `.entry-content p`,
+//! Halaman detail diparse manual untuk `h1`, `.entry-content p`,
 //! `img[src*="wp-content/uploads"]`, `ul li`, `a` di dalam `li`, `a[href*="abyssplayer"]`,
-//! `strong`, dan `a` di dalam `parent()`.
-//!
-//! `Keterbatasan:` versi awal mengirim DUA pesan saat ada lebih dari satu hasil: kartu
-//! poster dulu, lalu daftar "HASIL LAINNYA". `Reply` hanya satu pesan, jadi yang terkirim
-//! kartu pertamanya; teks daftar tetap ditulis sebagai fungsi murni.
+//! `strong`, dan `a` di dalam `parent()`. `Reply` hanya satu pesan, jadi kartu film pertama
+//! yang dikirim; teks "HASIL LAINNYA" tetap tersedia sebagai fungsi murni.
 
 #![allow(clippy::needless_range_loop)]
 
@@ -48,8 +43,7 @@ pub(crate) fn hasil_lainnya(movies: &[Value]) -> String {
         "plugins.movieku.k24abde9efb",
         &[("p0", &format!("{}", movies.len()))],
     ));
-    // `for (let i = 1; i < maxShow; i++)` — maxShow = min(len, 10), dan i mulai
-    // dari 1, jadi film PERTAMA tidak pernah ikut (sudah jadi kartu utama).
+    // Maksimal 10 film; indeks mulai 1 karena film pertama menjadi kartu utama.
     let max_show = movies.len().min(10);
     for i in 1..max_show {
         let m = &movies[i];
@@ -68,7 +62,7 @@ pub(crate) fn hasil_lainnya(movies: &[Value]) -> String {
     list.trim().to_string()
 }
 
-/// `${value}` di versi awal.
+/// Nilai JSON untuk ditampilkan; field hilang menjadi `-`.
 fn interp(value: Option<&Value>) -> String {
     match value {
         None => "-".to_string(),
@@ -114,7 +108,7 @@ fn atribut(html: &str, from: usize, name: &str) -> Option<String> {
     Some(tag[start..end].to_string())
 }
 
-/// `$(el).text()` — gabungan semua text node, tag dibuang.
+/// Gabungan semua text node di rentang, tag dibuang.
 fn teks_dalam(html: &str, from: usize, to: usize) -> String {
     /// Tag HTML tanpa pasangan penutup; isinya tidak pernah di-rekursi.
     const KOSONG: [&str; 7] = ["br", "img", "hr", "input", "meta", "link", "source"];
@@ -231,7 +225,7 @@ pub(crate) fn parse_detail(html: &str) -> Detail {
         at = pos + 4;
     }
 
-    // `a[href*="abyssplayer"]` pertama.
+    // Tautan pertama dengan `href` memuat `abyssplayer`.
     let mut at = 0;
     while let Some(pos) = buka_tag(html, at, "a") {
         if atribut(html, pos, "href").is_some_and(|h| h.contains("abyssplayer")) {
@@ -241,8 +235,7 @@ pub(crate) fn parse_detail(html: &str) -> Detail {
         at = pos + 2;
     }
 
-    // `$("ul li").each(..)` — hanya `<li>` PERTAMA yang ada di setiap `<ul>`,
-    // tapi versi awal memproses semua; di sini semua `<li>` diproses.
+    // Proses semua `<li>` di setiap `<ul>`.
     let mut cursor = 0;
     while let Some(ul) = buka_tag(html, cursor, "ul") {
         let Some(ul_end) = html[ul..].find("</ul>").map(|i| ul + i) else {
@@ -259,8 +252,7 @@ pub(crate) fn parse_detail(html: &str) -> Detail {
             row = li_end + 5;
             let text = teks_dalam(block, 0, block.len());
             if let Some(rest) = text.strip_prefix("Genre:") {
-                // versi awal memakai `$(el).find("a")`, bukan sisa teks; sisa teks
-                // dipakai hanya sebagai penanda bahwa baris ini genre.
+                // Genre diambil dari tautan di dalam baris; teks hanya penanda.
                 if !rest.trim().is_empty() {
                     d.genre = teks_link(block);
                 }
@@ -284,8 +276,7 @@ pub(crate) fn parse_detail(html: &str) -> Detail {
         }
     }
 
-    // `$("strong").each(..)` — label kualitas, lalu `<a>` di
-    // `$(el).parent()`.
+    // Label kualitas di `<strong>`, lalu `<a>` di elemen induknya.
     let mut at = 0;
     while let Some(pos) = buka_tag(html, at, "strong") {
         at = pos + 7;
@@ -317,13 +308,8 @@ pub(crate) fn parse_detail(html: &str) -> Detail {
     d
 }
 
-/// `$(el).parent()` — rentang isi tag yang masih terbuka di `pos`.
-///
-/// Tanpa DOM, tag pembuka terdekat yang tag penutupnya berada SETELAH `pos`
-/// dipakai. Hanya tag blok yang diperiksa; `<strong>` dan `<a>` sendiri
-/// selalu lebih kurung dari `<p>`/`<li>` yang memuatnya, jadi tidak mungkin
-/// menjadi induk yang benar. Tag yang tidak punya pasangan penutup (HTML
-/// rusak) diabaikan — persis `parent()` cheerio pada dokumen yang sama.
+/// Rentang isi tag induk yang masih terbuka di `pos`. Hanya tag blok yang
+/// diperiksa; tag tanpa pasangan penutup diabaikan.
 fn induk_dari(html: &str, pos: usize) -> Option<(usize, usize)> {
     const BLOK: [&str; 6] = ["p", "div", "li", "td", "section", "article"];
     let mut terbaik: Option<(usize, usize, usize)> = None;
@@ -638,7 +624,7 @@ mod tests {
     </body></html>"#;
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("movieku").unwrap();
         assert_eq!(p.meta.name, "movieku");
         assert_eq!(p.meta.alias, ["movie", "film", "carifilm", "carimovie"]);
@@ -924,7 +910,7 @@ mod tests {
     }
 
     #[test]
-    fn the_search_is_a_form_post_with_the_two_javascript_headers() {
+    fn the_search_is_a_form_post_with_expected_headers() {
         let call = search_request("one piece");
         assert_eq!(call.method, oktz_plugin_api::HttpMethod::Post);
         assert_eq!(call.url, ENDPOINT);

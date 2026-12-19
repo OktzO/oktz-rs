@@ -63,7 +63,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("wwprotect").unwrap();
         assert_eq!(p.meta.name, "wwprotect");
         assert_eq!(p.meta.alias, ["protect", "guardian", "wpr"]);

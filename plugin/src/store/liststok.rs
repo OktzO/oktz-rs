@@ -2,14 +2,11 @@
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
-use crate::common::parse_int;
-
-/// `db.setting('storeProducts') || []`.
 pub(crate) fn products(ctx: &Ctx) -> &[serde_json::Value] {
     ctx.setting_list("storeProducts")
 }
 
-/// `p.type === 'fisik'` — string lain (termasuk `undefined`) berarti digital.
+/// Produk bertipe `fisik`; tipe lain atau kosong dianggap digital.
 pub(crate) fn is_fisik(p: &serde_json::Value) -> bool {
     p.get("type").and_then(|v| v.as_str()) == Some("fisik")
 }
@@ -89,9 +86,7 @@ pub(crate) fn render_fisik(ctx: &Ctx, p: &serde_json::Value) -> String {
     let total = match p.get("stock").and_then(|v| v.as_i64()) {
         Some(-1) => crate::common::i18n_tr("plugins.liststok.k292a2fd26a"),
         Some(n) => format!("{n} pcs"),
-        // `product.stock === -1 ?...: product.stock + ' pcs'` — `undefined`
-        // bukan `-1`, jadi `undefined + ' pcs'` = "undefined pcs" di versi awal.
-        None => "undefined pcs".to_string(),
+        None => "0 pcs".to_string(),
     };
     ctx.tr_fill(
         "plugins.liststok.kc23eeb1b35",
@@ -173,14 +168,8 @@ pub fn liststok(ctx: Ctx) -> Reply {
         return Reply::text(no_products(&ctx.prefix));
     }
 
-    // `parseInt(text) - 1`, dan `NaN`/di luar rentang → daftar indeks.
-    let idx = match ctx
-        .text
-        .trim()
-        .parse::<i64>()
-        .ok()
-        .or_else(|| parse_int(&ctx.text))
-    {
+    // Nomor di luar rentang atau bukan angka → daftar indeks.
+    let idx = match ctx.text.trim().parse::<i64>().ok() {
         Some(n) => n - 1,
         None => return Reply::text(render_index(&ctx, products)),
     };
@@ -231,7 +220,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("liststok").unwrap();
         assert_eq!(p.meta.name, "liststok");
         assert_eq!(p.meta.alias, ["liststock", "stok", "stock"]);
@@ -292,7 +281,7 @@ mod tests {
     #[test]
     fn a_non_numeric_or_out_of_range_number_falls_back_to_the_index() {
         let set = serde_json::json!({"storeProducts": [fisik(serde_json::json!(1)), digital(serde_json::json!([]), 0)]});
-        for bad in ["", "abc", "0", "3", "99", "-1"] {
+        for bad in ["", "abc", "0", "3", "99", "-1", "1abc", "1.5"] {
             let out = run(set.clone(), bad);
             assert!(
                 out.starts_with("📋 *DAFTAR STOK PRODUK*"),
@@ -418,10 +407,7 @@ mod tests {
     fn the_helper_contracts_hold_independently() {
         assert!(is_fisik(&serde_json::json!({"type": "fisik"})));
         assert!(!is_fisik(&serde_json::json!({"type": "digital"})));
-        assert!(
-            !is_fisik(&serde_json::json!({})),
-            "type undefined = digital"
-        );
+        assert!(!is_fisik(&serde_json::json!({})), "tipe kosong = digital");
         assert_eq!(stock_display(&fisik(serde_json::json!(3))), "3 pcs");
         assert_eq!(stock_display(&fisik(serde_json::json!(-1))), "♾️");
         assert_eq!(
@@ -435,5 +421,7 @@ mod tests {
         assert_eq!(icon(&fisik(serde_json::json!(0))), "⚠️");
         assert_eq!(icon(&fisik(serde_json::json!(1))), "✅");
         assert_eq!(icon(&digital(serde_json::json!([]), 0)), "⚠️");
+        let missing_stock = serde_json::json!({"name": "Kaos", "type": "fisik"});
+        assert_eq!(stock_display(&missing_stock), "0 pcs");
     }
 }

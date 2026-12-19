@@ -3,7 +3,7 @@
 use oktz_plugin_api::{Ctx, Reply, Tombol, plugin};
 use serde_json::Value;
 
-#[allow(dead_code)] // padanan `handler.help` JS; dipakai plugin lain di batch ini
+#[allow(dead_code)]
 pub(crate) fn help(prefix: &str) -> String {
     crate::common::i18n_tr_fill(
         "plugins.leaderboard.k6bf8e1ae96",
@@ -18,7 +18,7 @@ struct UserRow {
     exp: i64,
     energi: i64,
     level: i64,
-    #[allow(dead_code)] // data `name` JS masih disimpan; dipakai plugin lain di batch ini
+    #[allow(dead_code)]
     name: String,
     /// `users[key].lid` — entri berkunci PN menyimpan LID-nya di sini, jadi
     /// pasangan PN↔LID bisa dipulihkan tanpa roster grup.
@@ -54,8 +54,6 @@ fn format_number(num: i64) -> String {
 }
 
 /// Direktori store: `DATABASE_PATH` (dibaca `Config::from_env`) atau default.
-/// Store Rust menaruh SELURUH data di `<dir>/settings.json` di bawah kunci
-/// `users`; DB hasil salinan versi awal memisahkannya di `<dir>/users.json`. Keduanya
 /// dibaca supaya leaderboard tidak lagi kosong di salah satu layout.
 fn db_dir() -> String {
     std::env::var("DATABASE_PATH")
@@ -226,7 +224,6 @@ pub fn leaderboard(ctx: Ctx) -> Reply {
             .collect::<Vec<_>>();
         let text = "🏆 *LEADERBOARD OVERVIEW* 🏆\n\n_Pilih tombol di bawah untuk melihat ranking!_"
             .to_string();
-        // tombol quick_reply
         let buttons = vec![
             Tombol::baru(
                 oktz_plugin_api::AksiTombol::BalasanCepat,
@@ -311,7 +308,6 @@ pub fn leaderboard(ctx: Ctx) -> Reply {
         };
         let (label, mention, is_me) = sebutan(&ctx, u, &peta);
         let me = if is_me { " *(You)*" } else { "" };
-        // Nomor tetap ditulis `@nomor` seperti versi awal; nama tidak diberi `@`
         // karena bukan token mention.
         let tampil = if label.bytes().all(|b| b.is_ascii_digit()) {
             format!("@{label}")
@@ -347,9 +343,7 @@ pub fn leaderboard(ctx: Ctx) -> Reply {
 
 /// Peta LID-digit → PN-digit dari store dan `database/lid-cache.json`.
 ///
-/// Dua sumber, karena user yang belum pernah muncul di grup mana pun setelah
 /// bot jalan tetap punya pasangan PN dari entri lamanya (`users[pn].lid`)
-/// dari cache milik versi versi awal.
 fn peta_lid(ctx: &Ctx, users: &[UserRow]) -> std::collections::HashMap<String, String> {
     let mut peta = std::collections::HashMap::new();
     for u in users {
@@ -379,7 +373,6 @@ fn peta_lid(ctx: &Ctx, users: &[UserRow]) -> std::collections::HashMap<String, S
     peta
 }
 
-/// Nama yang layak tampil — `"Unknown"` adalah default `setUser`
 /// , bukan nama orang.
 fn nama_layak<'a>(nama: &'a str, kunci: &str) -> Option<&'a str> {
     let nama = nama.trim();
@@ -555,7 +548,7 @@ mod tests {
     }
 
     #[test]
-    fn lid_dipetakan_dari_file_lid_cache_milik_js() {
+    fn lid_dipetakan_dari_file_lid_cache_milik() {
         let b = oktz_plugin_api::berkas::BerkasPalsu::baru();
         let dir = db_dir();
         b.tulis_teks(

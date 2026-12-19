@@ -179,12 +179,11 @@ mod tests {
 
     #[test]
     fn is_animated_webp_mendeteksi_penanda() {
-        // menolak buffer < 50 byte walau penandanya ada.
         assert!(!is_animated_webp(&[
             0, 0, 0, 0, b'A', b'N', b'I', b'M', 0, 0
         ]));
 
-        // `Buffer.includes` versi awal memindai seluruh buffer,
+        // `Buffer.includes` plugin ini memindai seluruh buffer,
         // bukan hanya offset 0.
         let mut anim = vec![0u8; 60];
         anim[25..29].copy_from_slice(b"ANIM");
@@ -199,7 +198,6 @@ mod tests {
 
     #[test]
     fn ffmpeg_dipanggil_saat_animasi_meskipun_output_salah() {
-        // Webp palsu dengan penanda ANIM -> jalur animasi (ffmpeg). Di
         // lingkungan tanpa biner ffmpeg ini gagal dengan pesan ffmpeg, bukan
         // panic.
         let buffer = vec![1u8; 100];

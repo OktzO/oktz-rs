@@ -1,7 +1,7 @@
 //! Jembatan future async → thread sinkron.
 //!
-//! Trait `Sock`/`MediaFetch` sinkron (mengikuti Baileys), klien WhatsApp
-//! asinkron. Implementasinya memakai [`blokir`] untuk menunggu.
+//! Trait `Sock`/`MediaFetch` sinkron di atas klien WhatsApp asinkron.
+//! Implementasinya memakai [`blokir`] untuk menunggu.
 //!
 //! Dua flavor runtime diperlakukan beda:
 //! - Multi-thread: `block_in_place` mengembalikan worker ke pool selagi

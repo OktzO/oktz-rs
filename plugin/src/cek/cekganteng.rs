@@ -48,7 +48,6 @@ mod tests {
         "Mungkin inner beauty? 🤭",
     ];
 
-    /// Rentang inklusif tiap tier, dibaca dari ambang `percent >= N` di versi awal.
     const BANDS: [(u32, u32); 5] = [(90, 100), (70, 89), (50, 69), (30, 49), (0, 29)];
 
     const ME: &str = "628111@s.whatsapp.net";
@@ -115,7 +114,6 @@ mod tests {
             );
         }
         // `ganteng` juga command plugin `siapa` (`bego`) — command didahulukan
-        // , jadi alias `ganteng` kalah, persis seperti versi awal.
         assert_eq!(find("ganteng").map(|p| p.meta.name.as_str()), Some("bego"));
     }
 
@@ -143,8 +141,6 @@ mod tests {
     fn device_ikut_teks_tapi_mention_penuh() {
         let jid = "628999:3@s.whatsapp.net";
         let (text, mentions) = split(&run(ctx_with(Some(jid))));
-        // versi awal `mentioned.split('@')[0]` membuang server saja; `:device` tetap
-        // tampil (lihat `jid_number_strips_the_server_but_keeps_the_device`).
         assert!(text.contains("@628999:3 yak?"), "display: {text}");
         assert_eq!(mentions, vec![jid.to_string()]);
     }
@@ -176,8 +172,6 @@ mod tests {
 
     #[test]
     fn mention_yang_sama_dengan_sender_mengambil_cabang_kamu() {
-        // versi awal: `mentioned === m.sender`, jadi mention milik diri sendiri bukan
-        // "orang lain" meski `mentionedJid` terisi.
         let (text, mentions) = split(&run(ctx_with(Some(ME))));
         assert!(text.contains("Tingkat"), "{text}");
         assert!(!text.contains("yak?"), "harus cabang self: {text}");
@@ -190,13 +184,12 @@ mod tests {
         assert!(run(ctx_with(Some(OTHER))).mutations().is_empty());
     }
 
-    /// Kunci output: template versi awal persis.
     ///
     /// Persennya dikunci (bukan acak) supaya teks yang dibandingkan
     /// deterministik; jalur handler dicek terpisah di bawah.
     #[test]
-    fn output_sama_dengan_js() {
-        let tier_js = |percent: u32| -> &'static str {
+    fn output_matches_expected() {
+        let expected_tier = |percent: u32| -> &'static str {
             match percent {
                 90..=100 => TIERS[0],
                 70..=89 => TIERS[1],
@@ -216,7 +209,7 @@ mod tests {
             ..diri.clone()
         };
         for percent in [0u32, 29, 30, 49, 50, 69, 70, 89, 90, 100] {
-            let desc = tier_js(percent);
+            let desc = expected_tier(percent);
             let Reply::Text { text, mentions } = cek_reply(&diri, percent, "kegantengan", TIERS)
             else {
                 panic!("harus Reply::Text");
@@ -251,7 +244,7 @@ mod tests {
 
     /// Jalur handler: persennya acak, tapi kerangka teksnya tetap sama.
     #[test]
-    fn output_sama_dengan_js_di_jalur_handler() {
+    fn handler_output_matches_expected() {
         let diri = Ctx {
             prefix: ".".into(),
             command: "cekganteng".into(),
@@ -273,7 +266,7 @@ mod tests {
                 .expect("persen di balasan");
             assert!(
                 (0..=100).contains(&percent),
-                "persen di luar rentang JS: {percent}"
+                "persen di luar rentang 0..=100: {percent}"
             );
             let desc = match percent {
                 90..=100 => TIERS[0],

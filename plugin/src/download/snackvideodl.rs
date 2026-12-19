@@ -4,9 +4,10 @@ use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 
 use serde_json::Value;
 
-/// `/snackvideo\.com/i`, tidak dikunci ke host.
+/// URL http/https dengan host `snackvideo.com` atau subdomainnya.
 pub(crate) fn is_snackvideo_url(url: &str) -> bool {
-    url.to_lowercase().contains("snackvideo.com")
+    crate::common::host_dari(url)
+        .is_some_and(|h| h == "snackvideo.com" || h.ends_with(".snackvideo.com"))
 }
 
 /// Kartu pakai, delimiter markdown-nya backtick.
@@ -83,8 +84,8 @@ pub fn snackvideodl(ctx: Ctx) -> Reply {
         return Reply::text(NO_VIDEO).with_reaction("🕕");
     }
 
-    // `sendMedia` video tanpa caption; reaksi ⏱️
-    // adalah satu-satunya reaksi yang dikirim versi awal.
+    // Kirim video tanpa caption; reaksi ⏱️
+    // Kirim video dengan reaksi jam.
     Reply::video(MediaSource::url(video_url(&data)), "").with_reaction("🕕")
 }
 
@@ -179,7 +180,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("snackvideodl").unwrap();
         assert_eq!(p.meta.name, "snackvideodl");
         assert_eq!(p.meta.alias, ["svdl", "snackvideo"]);
@@ -217,10 +218,11 @@ mod tests {
     }
 
     #[test]
-    fn the_unanchored_regex_quirk_of_the_js_is_kept() {
-        assert!(is_snackvideo_url("https://snackvideo.com.evil.example/x"));
-        assert!(is_snackvideo_url("https://notsnackvideo.com/x"));
+    fn snackvideo_url_requires_the_expected_host() {
+        assert!(!is_snackvideo_url("https://snackvideo.com.evil.example/x"));
+        assert!(!is_snackvideo_url("https://notsnackvideo.com/x"));
         assert!(is_snackvideo_url("https://www.SnackVideo.com/@a/video/1"));
+        assert!(is_snackvideo_url("https://snackvideo.com/@a/video/1"));
     }
 
     #[test]
@@ -278,7 +280,6 @@ mod tests {
     #[test]
     #[ignore = "uji jaringan SnackVideo; set OKTZ_TEST_SNACKVIDEO_URL"]
     fn live_snackvideodl_mengambil_video() {
-        // Uji live padanan.
         use crate::download::live_test::{assert_media, env_required, live_ctx};
 
         let url = env_required("OKTZ_TEST_SNACKVIDEO_URL");

@@ -1,6 +1,6 @@
 //! Ubah foto menjadi gaya kartun lewat nanobanana.
 //!
-//! `Keterbatasan:` reaksi ganda versi awal (`🕕` lalu `✅`) disatukan jadi satu reaksi akhir
+//! Reaksi ganda (`🕕` lalu `✅`) disatukan jadi satu reaksi akhir
 //! (`✅`) karena `Reply::with_reaction` hanya satu emoji. `live3d` berasal dari
 //! `oktz_scraper::seaart` (bukan disalin ke sini).
 

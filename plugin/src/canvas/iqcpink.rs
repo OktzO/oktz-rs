@@ -1,16 +1,8 @@
 //! Fake Quote iOS style versi pink.
 //!
-//! `Keterbatasan:` inti plugin versi awal adalah render pixel `@napi-rs/canvas` (background
-//! catbox 906x1736, font Inter yang diunduh, emoji Apple dari JSON GitHub, bubble
-//! rounded-rect + shadow, wrapping dengan `measureText`). `Kanvas`
-//! (`oktz_plugin_api::kanvas`) tidak punya compositing gambar, font ganda, shadow, maupun
-//! `measureText`, dan `Gambar` tidak membuka akses piksel mentah — render 1:1 mustahil
-//! tanpa dependensi baru (`Cargo.toml` di luar jangkauan port ini). Yang diport: cabang
-//! validasi persis versi awal; langkah render jatuh ke cabang `catch` versi awal.
-//!
-//! `Keterbatasan:` reaksi `🕕` hilang — `Reply` hanya membawa satu reaksi, jadi yang
-//! dipegang reaksi penutup (`❌` pada cabang catch; `✅` tidak terjangkau selama render belum
-//! ada).
+//! `oktz_plugin_api::kanvas` belum mendukung compositing, font ganda, shadow, dan
+//! `measureText` yang dibutuhkan renderer penuh. Validasi input tetap berjalan;
+//! langkah render berakhir di pesan gagal + reaksi `❌`.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
@@ -25,11 +17,10 @@ pub(crate) fn help(prefix: &str) -> String {
     )
 }
 
-/// Pesan cabang `catch`.
+/// Pesan kegagalan.
 pub(crate) const GAGAL: &str = "❌ *GAGAL MEMPROSES QUOTE*\n\nMaaf, terjadi kesalahan saat mencoba membuat gambar quote pink. Silakan coba lagi beberapa saat.";
 
-/// `text || (m.quoted && m.quoted.text ? m.quoted.text: "")`
-///
+/// Teks utama, fallback ke teks kutipan.
 pub(crate) fn target_text(ctx: &Ctx) -> String {
     if !ctx.text.is_empty() {
         return ctx.text.clone();
@@ -37,11 +28,8 @@ pub(crate) fn target_text(ctx: &Ctx) -> String {
     ctx.quoted().map(|q| q.text.clone()).unwrap_or_default()
 }
 
-/// Quoted MEDIA dulu, baru media pesan pemicu.
-/// Media bukan gambar diabaikan (versi awal `m.quoted.download` hanya untuk isMedia,
-/// dan video/foto pemicu yang bukan gambar tetap dipakai apa adanya oleh versi awal —
-/// `loadImage` akan gagal dan masuk catch, jadi di sini unduhan apa pun
-/// diterima dan kegagalannya jatuh ke cabang yang sama).
+/// Media kutipan didahulukan, lalu media pesan pemicu; kegagalan unduhan
+/// menghasilkan `None`.
 pub(crate) fn target_image(ctx: &Ctx) -> Option<Vec<u8>> {
     if let Some(q) = &ctx.quoted
         && q.kind.is_media()
@@ -69,12 +57,11 @@ pub fn iqcpink(ctx: Ctx) -> Reply {
     let text = target_text(&ctx);
     let gambar = target_image(&ctx);
 
-    // `if (!targetText && !targetImgBuffer)`.
     if text.is_empty() && gambar.is_none() {
         return Reply::text(help(&ctx.prefix));
     }
 
-    // Render canvas tidak tersedia — cabang catch versi awal.
+    // Renderer canvas belum tersedia.
     let _ = (&text, &gambar);
     Reply::text(GAGAL).with_reaction("❌")
 }
@@ -130,7 +117,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_sesuai_config_js() {
+    fn metadata_sesuai_kontrak() {
         let p = oktz_plugin_api::find("iqcpink").unwrap();
         assert_eq!(p.meta.name, "iqcpink");
         assert!(p.meta.alias.is_empty());
@@ -160,7 +147,7 @@ mod tests {
 
     #[test]
     fn teks_spasi_bukan_kosong() {
-        // versi awal `text ||` — spasi adalah truthy, jadi masuk jalur render.
+        // Teks berisi spasi tetap dianggap terisi.
         let r = run(ctx_of(" ", None));
         assert_eq!(teks(&r), GAGAL);
     }
@@ -173,8 +160,7 @@ mod tests {
 
     #[test]
     fn quoted_media_yang_unduhannya_gagal_jatuh_ke_help() {
-        // versi awal menelan error `m.quoted.download()` —
-        // targetImgBuffer tetap null → help.
+        // Unduhan kutipan gagal → target gambar kosong → help.
         let r = run(ctx_of("", Some(QuotedKind::Image)));
         assert_eq!(teks(&r), help("."));
         assert_eq!(reaksi(&r), None);
@@ -182,14 +168,13 @@ mod tests {
 
     #[test]
     fn gambar_pemicu_tanpa_teks_jalan() {
-        // Unduhan gagal (default NoMediaFetch) → targetImgBuffer tetap None,
-        // tapi teks kosong → help, sesuai `!targetText && !targetImgBuffer`.
+        // Tanpa media dan teks kosong → help.
         let r = run(ctx_of("", None));
         assert_eq!(teks(&r), help("."));
     }
 
     #[test]
-    fn target_text_mengikuti_prioritas_js() {
+    fn target_text_mengikuti_prioritas() {
         let mut ctx = ctx_of("teks sendiri", Some(QuotedKind::Text));
         if let Some(q) = ctx.quoted.as_mut() {
             q.text = "teks kutipan".into();

@@ -9,11 +9,11 @@
 //! `Ctx` (`settings` dan `sewa`); `users`/`groups`/`stats`/`premium`/
 //! `owner`/`partner` tidak bisa dienumerasi dari API plugin.
 //! - reset yang bisa dilakukan hanya menyetel ulang key `settings`
-//! `sewa` ke default versi awal (`defaultSettings`, `defaultSewa`).
+//! `sewa` ke default plugin ini (`defaultSettings`, `defaultSewa`).
 //!
 //! `Keterbatasan:` backup folder (`database/backups/pre-reset-<ts>`) tidak bisa dibuat
 //! karena lokasi berkas store Rust tidak diekspos ke plugin; path-nya tetap ditulis supaya
-//! teksnya sama dengan versi awal.
+//! teksnya sama dengan plugin ini.
 
 use oktz_plugin_api::registry::{CardContext, InteractiveButton};
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
@@ -33,7 +33,6 @@ fn pending_key(ctx: &Ctx) -> String {
     format!("{PENDING_PREFIX}{}", ctx.sender)
 }
 
-/// `pendingReset.get(m.sender)` +amp; TTL 60 detik.
 fn pending(ctx: &Ctx) -> bool {
     let key = pending_key(ctx);
     let Some(v) = ctx.session_get(&key) else {
@@ -58,7 +57,6 @@ fn jumlah_entri(v: &Value) -> usize {
     }
 }
 
-/// `Buffer.byteLength(JSON.stringify(data))`.
 fn ukuran_byte(v: &Value) -> usize {
     serde_json::to_string(v).map(|s| s.len()).unwrap_or(0)
 }
@@ -66,18 +64,18 @@ fn ukuran_byte(v: &Value) -> usize {
 /// Tabel yang bisa dilihat dari `Ctx`: label + nilai.
 fn tabel_terlihat(ctx: &Ctx) -> Vec<(&'static str, Value)> {
     let mut out: Vec<(&'static str, Value)> = Vec::new();
-    if crate::common::js_truthy_value(&ctx.settings) {
+    if crate::owner::bernilai_ref(&ctx.settings) {
         out.push(("⚙️ Settings", ctx.settings.clone()));
     }
     if let Some(sewa) = ctx.setting(DEFAULT_SEWA)
-        && crate::common::js_truthy_value(sewa)
+        && crate::owner::bernilai_ref(sewa)
     {
         out.push(("🏪 Sewa", sewa.clone()));
     }
     out
 }
 
-/// Mutasi reset: setel ulang `settings` dan `sewa` ke default versi awal.
+/// Mutasi reset: setel ulang `settings` dan `sewa` ke default plugin ini.
 fn mutasi_reset(ctx: &Ctx) -> Vec<Mutation> {
     let mut out = Vec::new();
     let self_mode = ctx
@@ -218,7 +216,7 @@ mod tests {
     }
 
     #[test]
-    fn terdaftar_dengan_meta_js() {
+    fn terdaftar_dengan_meta_yang_diharapkan() {
         let p = find("hapusdata").unwrap();
         assert_eq!(p.meta.name, "hapusdata");
         assert_eq!(p.meta.alias, ["resetdata", "cleardata", "wipedata"]);
@@ -282,7 +280,7 @@ mod tests {
     }
 
     #[test]
-    fn konfirmasi_menjalankan_reset_dan_balasan_sesuai_js() {
+    fn konfirmasi_menjalankan_reset_dan_balasan_sesuai() {
         let mut ctx = Ctx {
             text: String::new(),
             sender: ME.into(),

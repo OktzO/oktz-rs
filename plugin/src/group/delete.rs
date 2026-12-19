@@ -1,8 +1,5 @@
 //! Hapus pesan yang di-reply.
 //!
-//! `Keterbatasan:` `botJids` tidak terbaca dari API plugin, jadi `isBotMessage` hanya bisa
-//! `true` lewat `fromMe`. Dampaknya hanya melonggarkan gerbang izin: pesan bot yang bukan
-//! `fromMe` diperlakukan seperti pesan orang lain (perlu admin).
 
 use oktz_plugin_api::{Ctx, Participant, Reply, plugin};
 
@@ -18,7 +15,6 @@ pub(crate) fn pesan_hilang(error: &str) -> bool {
     e.contains("not found") || e.contains("forbidden")
 }
 
-/// `normalizeComparableJid` — buang device `:N` hanya
 /// untuk JID `@s.whatsapp.net`.
 fn normalize(jid: &str) -> String {
     if let Some(base) = jid.trim().strip_suffix("@s.whatsapp.net")
@@ -94,7 +90,6 @@ pub fn delete(ctx: Ctx) -> Reply {
 
     let is_own_message = quoted.from_me
         || is_same_group_member(&ctx.roster.participants, &quoted.sender, &ctx.sender);
-    // `botJids.includes(...)` butuh `sock.user` — lihat `Keterbatasan:` modul.
     let is_bot_message = quoted.from_me;
 
     if !is_own_message && !is_bot_message {
@@ -106,7 +101,6 @@ pub fn delete(ctx: Ctx) -> Reply {
         }
     }
 
-    // Key `remoteJid/id/fromMe/participant` disusun sini:
     // `participant` = `rawParticipant || quotedSender`; di Rust `sender`
     // sudah `ci.participant` (lihat `quoted_of` pipeline).
     // Sukses: reaksi ✅.
@@ -289,7 +283,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("delete").unwrap();
         assert_eq!(p.meta.name, "delete");
         assert_eq!(p.meta.alias, ["del", "hapus", "d"]);
@@ -300,7 +294,7 @@ mod tests {
         assert_eq!(p.meta.cooldown, 3);
         assert_eq!(p.meta.energi, 0);
         assert!(p.meta.is_group && p.meta.is_admin);
-        assert!(!p.meta.is_bot_admin, "isBotAdmin: false di JS");
+        assert!(!p.meta.is_bot_admin, "is_bot_admin false");
         assert!(!p.meta.is_private && !p.meta.is_owner && !p.meta.is_premium);
     }
 
@@ -339,7 +333,6 @@ mod tests {
 
     #[test]
     fn a_member_who_is_also_the_roster_sender_passes_the_own_check() {
-        // `fromMe` false, tapi JID sama persis dengan pengirim.
         let r = (oktz_plugin_api::find("delete").unwrap().handler)(ctx_with(Opts {
             quoted_sender: Some("628111@s.whatsapp.net"),
             from_me: false,
@@ -386,7 +379,7 @@ mod tests {
     }
 
     #[test]
-    fn participant_matching_follows_the_js_number_rules() {
+    fn participant_matching_follows_the_number_rules() {
         let roster = vec![p("628999@lid", false)];
         assert!(is_same_participant("628999@s.whatsapp.net", "628999@lid"));
         assert!(is_same_participant(
@@ -410,7 +403,6 @@ mod tests {
             "628111@s.whatsapp.net"
         ));
         // Roster kosong tidak mengubah apa pun: `isSameParticipant` memutuskan
-        // lebih dulu, persis seperti versi awal sebelum menyentuh participants.
         assert!(is_same_group_member(
             &[],
             "628999@s.whatsapp.net",
@@ -420,7 +412,7 @@ mod tests {
     }
 
     #[test]
-    fn hapus_gagal_karena_hilang_menampilkan_teks_js() {
+    fn hapus_gagal_karena_hilang_menampilkan_teks() {
         let r = (oktz_plugin_api::find("delete").unwrap().handler)(ctx_with_sock(
             Opts {
                 quoted_sender: Some("628999@s.whatsapp.net"),

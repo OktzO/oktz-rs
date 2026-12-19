@@ -1,17 +1,13 @@
-//! Gambar saldo/bukti transaksi DANA palsu
+//! Gambar saldo/bukti transaksi DANA palsu.
 //!
-//! `Keterbatasan:` `nominal` dibersihkan jadi digit saja sebelum masuk URL, jadi
-//! `encodeURIComponent` di versi awal tidak pernah mengubah apa pun. Di sini pemanggilan
-//! itu dilewati, bukan ditiru.
-//!
-//! `Keterbatasan:` `te()` memakai `m.pushName`, yang tidak ada di `Ctx` — teks balasan
-//! memakai fallback `'User'`, sama seperti saat `pushName` kosong.
+//! Nominal dibersihkan menjadi digit saja sebelum masuk URL; teks balasan memakai
+//! fallback `User` dari template error.
 
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 
 use crate::tools::kalkulatormbg::thousands_id;
 
-/// Cabang `if (!nominal)`.
+/// Kartu pakai saat nominal kosong.
 pub(crate) fn help(prefix: &str) -> String {
     crate::common::i18n_tr_fill(
         "plugins.fakedana.k1fc7890981",
@@ -23,21 +19,14 @@ pub(crate) fn help(prefix: &str) -> String {
     )
 }
 
-/// `(text || m.text || "").trim().replace(/[^0-9]/g, "")`.
-///
-/// `[^0-9]` di versi awal ASCII, jadi `char::is_ascii_digit` — bukan `is_numeric`,
-/// yang menerima angka non-Latin.
+/// Ambil digit ASCII saja dari teks nominal.
 pub(crate) fn nominal_of(text: &str) -> String {
     text.trim().chars().filter(char::is_ascii_digit).collect()
 }
 
-/// `Number(nominal).toLocaleString("id-ID")`.
-///
-/// `Keterbatasan:` di atas `1e21` V8 beralih ke notasi eksponensial
-/// (`1e+30`); `thousands_id` tidak, jadi angka sepanjang itu akan tampil
-/// berbeda. Praktis tidak terjadi untuk nominal.
+/// Format nominal dengan pemisah ribuan titik.
 pub(crate) fn nominal_formatted(nominal: &str) -> String {
-    thousands_id(nominal.parse::<f64>().unwrap_or(f64::NAN))
+    thousands_id(nominal.parse::<f64>().unwrap_or(0.0))
 }
 
 /// Caption sukses.
@@ -76,9 +65,7 @@ pub fn fakedana(ctx: Ctx) -> Reply {
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     };
 
-    // `await m.react("🕕")` lalu `await m.react("✅")` — dua reaksi pada pesan
-    // yang sama. `Reply` hanya menyimpan satu, jadi reaksi terakhir
-    // dipegang, sama seperti yang dilakukan plugin lain di crate ini.
+    // Satu balasan hanya membawa satu reaksi; pakai reaksi sukses.
     Reply::image(
         MediaSource::bytes(res.body.bytes().to_vec()),
         success_caption(&nominal),
@@ -174,7 +161,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let meta = oktz_plugin_api::find("fakedana").unwrap().meta.clone();
         assert_eq!(meta.name, "fakedana");
         assert_eq!(meta.alias, ["danafake", "fakedana"]);
@@ -288,7 +275,7 @@ mod tests {
     }
 
     #[test]
-    fn error_template_falls_back_like_the_js_replacements() {
+    fn error_template_falls_back_with_defaults() {
         assert_eq!(
             error_template("", ""),
             "☢ Ehhh~ command `.?` lagi ada kendala, User\n\

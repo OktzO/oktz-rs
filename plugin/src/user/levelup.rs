@@ -1,20 +1,13 @@
-//! `users[sender].settings.levelupNotif`.
-
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
 use crate::common::first_keyword;
-use crate::common::js_truthy_value;
 
-/// `user.settings.levelupNotif !== false`.
 pub(crate) fn current_enabled(ctx: &Ctx) -> bool {
-    match ctx.user_field("settings.levelupNotif") {
-        // `!== false`: key yang HILANG berarti aktif, bukan nonaktif.
-        None => true,
-        Some(v) => js_truthy_value(v),
-    }
+    ctx.user_field("settings.levelupNotif")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(true)
 }
 
-/// Objek `settings` yang ada, dengan `levelupNotif` di-set.
 pub(crate) fn settings_with(ctx: &Ctx, on: bool) -> serde_json::Value {
     let mut settings = ctx
         .user_field("settings")
@@ -116,7 +109,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("levelup").unwrap();
         assert_eq!(p.meta.name, "levelup");
         assert_eq!(p.meta.alias, ["lvlup", "levelnotif"]);
@@ -139,7 +132,6 @@ mod tests {
 
     #[test]
     fn the_default_when_the_flag_is_absent_is_on() {
-        // `user.settings.levelupNotif !== false` — undefined !== false.
         assert!(current_enabled(&Ctx::default()));
         for user in [
             serde_json::json!(null),
@@ -195,8 +187,6 @@ mod tests {
 
     #[test]
     fn a_settings_field_that_is_not_an_object_is_replaced_not_merged() {
-        // `!user.settings` hanya berlaku untuk null/undefined; kalau `settings`
-        // sudah berisi string, versi awal akan menambah properti ke String (diam).
         // Yang aman dan konsisten: perlakukan sebagai objek kosong.
         let __balasan = run(serde_json::json!({"settings": "bukan-objek"}), "on");
         let s = settings_of(&__balasan);

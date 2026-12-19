@@ -1,11 +1,11 @@
 //! Reset semua data database.
 //!
-//! `Keterbatasan:` versi awal menyalin `database/db.json` ke `database/db_backup_<ts>.json`
+//! `Keterbatasan:` plugin ini menyalin `database/db.json` ke `database/db_backup_<ts>.json`
 //! lalu mengosongkan tabel `users`, `groups`, dan `clans`. Store Rust adalah satu basis
 //! data (SQLite/JSON) dengan tabel terpisah dan `Mutation` hanya punya
 //! `SetUser`/`SetGroup`/ `SetSetting` — tidak ada "kosongkan tabel" maupun "hapus semua
 //! user". Karena itu jumlah user/group/clan yang dilaporkan selalu `0` dan hanya key
-//! `settings`/`sewa` yang bisa disetel ulang ke default versi awal.
+//! `settings`/`sewa` yang bisa disetel ulang ke default plugin ini.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::Value;
@@ -19,7 +19,6 @@ fn pending_key(ctx: &Ctx) -> String {
     format!("{PENDING_PREFIX}{}", ctx.sender)
 }
 
-/// `global.resetDbPending[m.sender]` + TTL 60 detik.
 fn pending(ctx: &Ctx) -> bool {
     let key = pending_key(ctx);
     let Some(v) = ctx.session_get(&key) else {
@@ -143,7 +142,7 @@ mod tests {
     }
 
     #[test]
-    fn terdaftar_dengan_meta_js() {
+    fn terdaftar_dengan_meta_yang_diharapkan() {
         let p = find("resetdb").unwrap();
         assert_eq!(p.meta.name, "resetdb");
         assert_eq!(p.meta.alias, ["cleardb", "wipedb"]);

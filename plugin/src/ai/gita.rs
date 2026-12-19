@@ -8,11 +8,10 @@ use serde_json::Value;
 
 use crate::tools::phisingataubukan::encode_uri_component;
 
-/// `NEXRAY_BASES[0]` + `nexrayPaths.gita`.
 const ENDPOINT: &str = "https://api.nexray.eu.cc/ai/gitagpt";
 
-/// Nilai falsy versi awal (`!v`) —.
-fn falsy(v: Option<&Value>) -> bool {
+/// Nilai dianggap gagal bila tidak ada, null, false, nol, atau string kosong.
+fn tidak_ada_nilai(v: Option<&Value>) -> bool {
     match v {
         None | Some(Value::Null) => true,
         Some(Value::Bool(b)) => !b,
@@ -22,7 +21,6 @@ fn falsy(v: Option<&Value>) -> bool {
     }
 }
 
-///
 fn help(prefix: &str) -> String {
     crate::common::i18n_tr_fill(
         "plugins.gita.kb3cfeed079",
@@ -54,13 +52,11 @@ pub fn gita(ctx: Ctx) -> Reply {
     }
 
     let url = format!("{ENDPOINT}?text={}", encode_uri_component(&text));
-    // Semua kegagalan provider (termasuk cuki yang key-nya
-    // kosong) berakhir di satu `catch` yang sama, jadi pesannya sama.
     let Some(body) = ctx.http.get(&url).ok().and_then(|r| r.json()) else {
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     };
 
-    if falsy(body.get("status")) || falsy(body.get("result")) {
+    if tidak_ada_nilai(body.get("status")) || tidak_ada_nilai(body.get("result")) {
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     }
 
@@ -155,7 +151,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("gita").unwrap();
         assert_eq!(p.meta.name, "gita");
         assert_eq!(p.meta.alias, ["gitagpt", "bhagavadgita"]);

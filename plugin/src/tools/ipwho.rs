@@ -65,7 +65,7 @@ pub fn ipwho(ctx: Ctx) -> Reply {
     let url = format!("https://ipwho.is/{ip}");
     let Some(data) = ctx.http.get(&url).ok().and_then(|r| r.json()) else {
         // `fetch` gagal ATAU `res.json()` gagal (badan kosong/bukan JSON)
-        // sama-sama masuk `catch` versi awal.
+        // sama-sama masuk `catch` plugin ini.
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     };
 

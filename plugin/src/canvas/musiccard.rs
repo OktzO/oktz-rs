@@ -1,17 +1,12 @@
 //! Kartu musik dari gambar + judul/artis.
 //!
-//! `Keterbatasan:` `ImageUploadService` (pixhost.to) dan
-//! `api.nexray.eu.cc/canvas/musiccard` untuk menghasilkan gambar kartu tidak tersedia di
-//! `Ctx`/`Reply`; handler untuk gambar+teks lengkap diakhiri `error_template` + `☢` (pola
-//! `swm.rs`). Unduh gambar (tersedia via `Ctx::download_media`) dan pemisahan judul/artis
-//! diimplementasikan agar bisa diuji. Saat unggah + API kartu tersedia, tambahkan `pub mod
-//! musiccard;` di `src/canvas/mod.rs` secara manual (mod.rs milik plugin lain — dilarang
-//! menyentuh per brief).
+//! Layanan unggah gambar dan API kartu belum tersedia; handler untuk gambar + teks
+//! lengkap berakhir di template error + reaksi `☢`. Unduh gambar dan pemisahan
+//! judul/artis tetap diuji.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
-/// `m.pushName` tidak tersedia di `Ctx`; fallback nama artis seperti versi awal
-/// (`parts[1].trim() || m.pushName` → `"Unknown Artist"`).
+/// Nama artis default bila input tidak menyertakan nama.
 #[cfg(test)]
 const NAMA_ARTIS_DEFAULT: &str = "Unknown Artist";
 
@@ -33,9 +28,8 @@ pub(crate) fn unduh_media(ctx: &Ctx) -> Option<Vec<u8>> {
     }
 }
 
-/// Pisahkan `judul|nama``, ambil
-/// `parts[0]` dan `parts[1]` — pipa ketiga dst. dibuang). Tanpa `|`: nama =
-/// `NAMA_ARTIS_DEFAULT` (karena `m.pushName` tidak ada di `Ctx`).
+/// Pisahkan `judul|nama`; bagian setelah pipa kedua diabaikan dan nama kosong
+/// memakai `NAMA_ARTIS_DEFAULT`.
 #[cfg(test)]
 pub(crate) fn pisah_judul_nama(text: &str) -> (String, String) {
     let mut bagian = text.split('|');
@@ -75,8 +69,7 @@ pub fn musiccard(ctx: Ctx) -> Reply {
         return Reply::text(JUDUL_BELUM_DIISI);
     }
 
-    // `ImageUploadService` (pixhost.to) dan `api.nexray.eu.cc/canvas/musiccard`
-    // tidak tersedia — diakhiri error_template seperti swm.rs.
+    // Layanan unggah/API kartu belum tersedia.
     Reply::text(crate::common::error_template(&ctx)).with_reaction("☢")
 }
 
@@ -176,7 +169,7 @@ mod tests {
     }
 
     #[test]
-    fn pisah_judul_nama_mirip_js() {
+    fn pisah_judul_nama_merapikan_input() {
         assert_eq!(
             pisah_judul_nama("Rewrite The Stars|James Arthur"),
             ("Rewrite The Stars".to_string(), "James Arthur".to_string())
@@ -192,7 +185,7 @@ mod tests {
         assert_eq!(
             pisah_judul_nama("A|B|C"),
             ("A".to_string(), "B".to_string()),
-            "musiccard.js:68 — split(\"|\") lalu ambil parts[0] dan parts[1]"
+            "hanya dua bagian pertama yang dipakai"
         );
     }
 

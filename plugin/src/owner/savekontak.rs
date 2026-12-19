@@ -1,12 +1,10 @@
 //! Menyimpan kontak dari grup menjadi file VCF.
 //!
-//! `Keterbatasan:` daftar grup diambil dari `sock.groupFetchAllParticipating()` yang
 //! tersedia sebagai `Sock::semua_grup()`.
 //!
-//! `Keterbatasan:` nomor bot sendiri tidak bisa disaring — `sock.user.id` tidak ada di
 //! `Ctx` — jadi semua peserta grup ikut masuk ke VCF.
 //!
-//! `Keterbatasan:` pesan kedua versi awal adalah `contactsMessage` WA; `Reply` tidak punya
+//! `Keterbatasan:` pesan kedua plugin ini adalah `contactsMessage` WA; `Reply` tidak punya
 //! varian itu, jadi hanya dokumen VCF yang dikirim.
 
 use oktz_plugin_api::registry::{CardContext, CardList, CardRow, CardSection, InteractiveButton};
@@ -16,7 +14,6 @@ use serde_json::Value;
 /// Footer kartu.
 const FOOTER: &str = "Powered by ReviewBot";
 
-/// `Object.values(chats)` — daftar metadata grup.
 fn daftar_grup(ctx: &Ctx) -> Vec<(String, Value)> {
     let Ok(all) = ctx.sock().semua_grup() else {
         return Vec::new();
@@ -45,7 +42,7 @@ fn peserta(metadata: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// `participant.id.split("@")[0]`.
+/// Ambil bagian lokal JID sebelum `@`.
 fn nomor(jid: &str) -> String {
     jid.split('@').next().unwrap_or(jid).to_string()
 }
@@ -316,7 +313,7 @@ mod tests {
     }
 
     #[test]
-    fn terdaftar_dengan_meta_js() {
+    fn terdaftar_dengan_meta_yang_diharapkan() {
         let p = find("savekontak").unwrap();
         assert_eq!(p.meta.name, "savekontak");
         assert_eq!(p.meta.alias, ["sv", "svkontak"]);
@@ -330,7 +327,7 @@ mod tests {
         assert_eq!(p.meta.cooldown, 5);
         assert_eq!(p.meta.energi, 0);
         assert!(p.meta.is_owner);
-        assert!(p.meta.is_private, "isPrivate true di JS");
+        assert!(p.meta.is_private, "isPrivate true di plugin ini");
         assert!(!p.meta.is_group);
     }
 
@@ -408,7 +405,7 @@ mod tests {
     }
 
     #[test]
-    fn vcard_sesuai_format_js() {
+    fn vcard_sesuai_format() {
         assert_eq!(
             vcard("Fulan 1", "628111"),
             "BEGIN:VCARD\nVERSION:3.0\nFN:Fulan 1\nTEL;type=CELL;type=VOICE;waid=628111:+628111\nEND:VCARD"

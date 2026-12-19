@@ -1,6 +1,5 @@
 //! Uninstall tema Pterodactyl lewat SSH.
 //!
-//! `Keterbatasan:` `pluginConfig.name` di versi awal adalah array
 //! `['uinstalltema','uninstalltema','removetema','hapustema']` dengan `alias: []`, jadi
 //! elemen pertama jadi `name` dan sisanya jadi command tambahan (`PluginMeta::commands`) —
 //! pola yang sama dengan `group/autodl.rs`.
@@ -9,7 +8,6 @@ use oktz_plugin_api::{Ctx, Reply, plugin};
 
 use crate::panel::installtemabilling::{BAD_FORMAT, parse_input};
 
-/// Kunci global yang diisi versi awal — dipakai plugin lain sebagai sumber kredensial.
 pub(crate) const SESSION_KEY: &str = "installtema";
 
 pub(crate) const USAGE: &str = "╭┈┈⬡「 🗑️ *ᴜɴɪɴsᴛᴀʟʟ ᴛᴇᴍᴀ* 」\n\
@@ -48,7 +46,6 @@ pub fn uninstalltema(ctx: Ctx) -> Reply {
         return Reply::text(BAD_FORMAT);
     };
 
-    // `global.installtema = { vps: ipvps, pwvps: passwd }`
     ctx.session_set(
         SESSION_KEY,
         serde_json::json!({ "vps": ipvps, "pwvps": passwd }),
@@ -91,9 +88,8 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let m = &find("uinstalltema").unwrap().meta;
-        // versi awal `name` adalah array; elemen pertama jadi name, sisanya command.
         assert_eq!(m.name, "uinstalltema");
         assert_eq!(m.commands, ["uninstalltema", "removetema", "hapustema"]);
         assert!(m.alias.is_empty());
@@ -138,7 +134,6 @@ mod tests {
         assert!(t.contains("192.168.1.1"), "{t}");
         assert!(r.mutations().is_empty(), "session bukan store mutation");
 
-        // `global.installtema = { vps, pwvps }` dengan nilai yang sudah di-trim.
         let saved = ctx.session_get(SESSION_KEY).expect("session harus terisi");
         assert_eq!(
             saved,

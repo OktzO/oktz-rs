@@ -2,8 +2,6 @@
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
-/// `newName.length > 100` (batas bawahnya sudah lewat
-/// `if (!newName)` di baris 22).
 pub(crate) const MAX_NAME: usize = 100;
 
 ///
@@ -41,8 +39,6 @@ pub fn setnamegc(ctx: Ctx) -> Reply {
         return Reply::text(help(&ctx.prefix));
     }
 
-    // `Keterbatasan:` versi awal menghitung `.length` sebagai unit UTF-16, Rust menghitung
-    // scalar; emoji di luar BMP terhitung 1 di sini dan 2 di versi awal.
     if new_name.chars().count() > MAX_NAME {
         return Reply::text(TOO_LONG);
     }
@@ -81,7 +77,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let e = find("setnamegc").unwrap();
         assert_eq!(e.meta.name, "setnamegc");
         assert_eq!(

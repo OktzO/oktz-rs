@@ -32,10 +32,10 @@ pub fn txt2qr(ctx: Ctx) -> Reply {
         return Reply::text(help(&ctx.prefix));
     }
 
-    // `Keterbatasan:` `Ctx` tidak bawa kan QR renderer (qrcode versi awal). Pembuatan QR
+    // `Keterbatasan:` `Ctx` tidak bawa kan QR renderer (qrcode plugin ini). Pembuatan QR
     // membutuhkan crate gambar yang belum ada di dependensi crate ini.
     // Tambahkan renderer QR di sini (atau panggil lewat `oktz_scraper`) bila
-    // tersedia. Sementara, balas pesan teks yang meniru output versi awal.
+    // tersedia. Sementara, balas pesan teks yang mengikuti output plugin ini.
     Reply::text(format!(
         "📱 *Qʀ ᴄᴏᴅᴇ*\n\n> {}",
         &text[..text.len().min(100)]

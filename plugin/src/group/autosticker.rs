@@ -1,6 +1,7 @@
 //! Sakelar ubah gambar/video jadi sticker.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
+use serde_json::Value;
 
 const ALREADY_ON: &str = "🖼️ *ᴀᴜᴛᴏsᴛɪᴄᴋᴇʀ*\n\n> Sudah aktif!";
 const ALREADY_OFF: &str = "🖼️ *ᴀᴜᴛᴏsᴛɪᴄᴋᴇʀ*\n\n> Sudah nonaktif!";
@@ -29,9 +30,11 @@ fn write(ctx: &Ctx, text: &str, on: bool) -> Reply {
     is_admin = true
 )]
 pub fn autosticker(ctx: Ctx) -> Reply {
-    // `groupData.autosticker ?? false` — `??`, bukan `||`, tapi untuk flag
     // boolean keduanya berakhir sama karena `current` dipakai sebagai kondisi.
-    let current = crate::common::js_truthy(ctx.group_field("autosticker"));
+    let current = ctx
+        .group_field("autosticker")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let arg = ctx.args.first().map(|a| a.to_lowercase());
 
     match arg.as_deref() {
@@ -67,7 +70,6 @@ pub fn autosticker(ctx: Ctx) -> Reply {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::Value;
 
     fn run(group: Value, text: &str) -> Reply {
         let ctx = Ctx {
@@ -100,7 +102,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("autosticker").unwrap();
         assert_eq!(p.meta.name, "autosticker");
         assert_eq!(p.meta.alias, ["autostiker", "as"]);
@@ -115,7 +117,6 @@ mod tests {
         assert_eq!(p.meta.energi, 0);
         assert!(p.meta.is_group && !p.meta.is_private);
         assert!(p.meta.is_admin);
-        // `isBotAdmin` tidak ada di pluginConfig versi awal.
         assert!(!p.meta.is_bot_admin);
         assert!(!p.meta.is_owner && !p.meta.is_premium);
     }

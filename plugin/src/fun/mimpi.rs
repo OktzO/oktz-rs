@@ -1,9 +1,3 @@
-//! Port 1:1, termasuk data inline-nya.
-//!
-//! `Keterbatasan:` `m.pushName` tidak ada di `Ctx`, jadi nama bawaannya hanya nomor
-//! pengirim (`m.sender.split('@')[0]`), sama seperti cabang yang tidak punya args di versi
-//! awal.
-
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
 use crate::common::jid_number;
@@ -74,22 +68,14 @@ const MESSAGES: [&str; 8] = [
     "Misi penting akan segera dimulai",
 ];
 
-/// `Array.from(seed).reduce((acc, c) => acc + c.charCodeAt(0), 0)`.
-///
-/// Rust mengiterasi `char` (UTF-8 scalar), versi awal mengiterasi unit UTF-16. Untuk
-/// nama Indonesia keduanya sama; untuk emoji atau Tuits (supes plan), satu
-/// emoji di versi awal = 2 unit surrogate dan di Rust = 1 char, sehingga seed-nya
-/// berbeda dan dreamworld-nya berbeda.
 pub(crate) fn seed_num(seed: &str) -> u32 {
     seed.chars().fold(0u32, |acc, c| acc.wrapping_add(c as u32))
 }
 
-/// `pick(arr) = arr[seedNum % arr.length]`
 fn pick_by_seed<T>(arr: &[T], seed: u32) -> &T {
     &arr[(seed % arr.len() as u32) as usize]
 }
 
-/// `pickMulti(arr, n)` — n elemen berbeda, urutan acak.
 fn pick_multi<T: Clone>(arr: &[T], n: usize) -> Vec<T> {
     use rand::Rng as _;
     let mut pool: Vec<T> = arr.to_vec();
@@ -138,13 +124,6 @@ pub(crate) fn render(name: &str) -> String {
     t
 }
 
-/// Nama yang dipakai: `m.args.join(' ')`, kalau kosong `m.pushName`, kalau
-/// masih kosong nomor pengirim.
-///
-/// Penting: bukan [`crate::common::body_stripped`]. Helper itu merekonstruksi
-/// `m.body.slice(1)` yang MASIH memuat kata command — benar untuk plugin `?`
-/// yang memang menulis ulang command-nya, tapi salah di sini: tanpa argumen
-/// hasilnya `"mimpi"`, bukan nomor pengirim.
 pub(crate) fn explorer_name(ctx: &Ctx) -> String {
     let body = ctx.args.join(" ");
     if body.is_empty() {
@@ -173,8 +152,6 @@ pub(crate) const MASUK_MIMPI: &str = "🌙 *Memasuki alam dream...*";
     is_private = false
 )]
 pub fn mimpi(ctx: Ctx) -> Reply {
-    // versi awal mengirim dua pesan berurutan: "Memasuki alam dream..." lalu kartunya,
-    // dengan reaksi `🌙` di awal.
     Reply::sequence(vec![Reply::text(MASUK_MIMPI), Reply::text(reply_for(&ctx))])
         .with_reaction("🌙")
 }
@@ -210,8 +187,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
-        // persis, termasuk `energi: 1`.
+    fn registers_with_expected_config() {
         let p = meta();
         assert_eq!(p.name, "mimpi");
         assert_eq!(p.alias, ["dream", "dreamworld"]);
@@ -241,12 +217,12 @@ mod tests {
                 .map(|e| e.meta.name.as_str())
                 .collect();
             owners.sort_unstable();
-            // `mimpi` bukan punya kita saja:
-            // mendaftarkan `mimpi` sebagai alias (baris 5) padahal file ini
-            // memakai nama itu sebagai `name`. Warisan versi awal, bukan bug port —
-            // sudah dicatat di `common::tests_roster_state::JS_COLLISIONS`.
             if key == "mimpi" {
-                assert_eq!(owners, ["mimpi", "tafsirmimpi"], "tabrakan JS hilang");
+                assert_eq!(
+                    owners,
+                    ["mimpi", "tafsirmimpi"],
+                    "tabrakan nama tetap terjaga"
+                );
                 continue;
             }
             assert_eq!(owners, ["mimpi"], "key {key} diklaim oleh {owners:?}");
@@ -258,7 +234,7 @@ mod tests {
     /// Dua pesan berurutan: "Memasuki alam dream..."
     /// lalu kartu dreamworld, dengan reaksi `🌙` di awal.
     #[test]
-    fn output_sama_dengan_js() {
+    fn output_matches_expected() {
         let r = (oktz_plugin_api::find("mimpi").unwrap().handler)(ctx_of(&["Keisya"]));
         match r.without_mutations() {
             Reply::Reaction { emoji, reply } => {
@@ -292,8 +268,6 @@ mod tests {
 
     #[test]
     fn the_seeded_pick_never_leaves_the_table() {
-        // Hanya 5 slot level tapi seed bisa nilai apa pun — ini yang membuat
-        // `mod` (bukan `random_index`) wajib dipakai.
         for name in ["", "a", "Keisya", "😀 emoji", "nama panjang sekali"] {
             let seed = seed_num(name);
             assert!(
@@ -425,9 +399,6 @@ mod tests {
 
     #[test]
     fn an_empty_argument_is_the_fallback_case_not_a_blank_name() {
-        // `m.args.join(' ')` = "" → `pushName` → nomor pengirim. `Ctx` tidak
-        // punya pushName, jadi lompatan kedua yang hilang; nomor pengirim
-        // dipakai, sama seperti cabang versi awal yang tidak punya args.
         assert_eq!(explorer_name(&ctx_of(&[])), "628111");
     }
 

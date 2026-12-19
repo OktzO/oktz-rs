@@ -1,8 +1,7 @@
-//! REPL JavaScript milik owner.
+//! Perintah eval milik owner (kode tidak dieksekusi di runtime Rust).
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
-/// `config.isOwner(m.sender)` gagal →.
 pub(crate) const BUKAN_OWNER: &str = "❌ *Owner Only!*";
 
 /// Teks bantuan.
@@ -45,7 +44,6 @@ pub fn eval(ctx: Ctx) -> Reply {
         return Reply::text(BUKAN_OWNER);
     }
 
-    // `m.fullArgs?.trim() || m.text?.trim()`.
     let code = ctx.text.trim();
     if code.is_empty() {
         return Reply::text(bantuan());
@@ -81,7 +79,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_dan_alias_sama_dengan_js() {
+    fn meta_dan_alias_sesuai() {
         let p = oktz_plugin_api::find("eval").unwrap();
         assert_eq!(p.meta.name, "eval");
         assert_eq!(p.meta.alias, ["$", "ev", "evaluate", "=>"]);
@@ -96,13 +94,13 @@ mod tests {
     }
 
     #[test]
-    fn bukan_owner_menolak_dengan_teks_js() {
+    fn bukan_owner_menolak_dengan_teks() {
         let r = run("1+1", false);
         assert_eq!(teks(&r), "❌ *Owner Only!*");
     }
 
     #[test]
-    fn tanpa_kode_menampilkan_bantuan_js() {
+    fn tanpa_kode_menampilkan_bantuan() {
         for text in ["", "   "] {
             let r = run(text, true);
             assert_eq!(teks(&r), bantuan());

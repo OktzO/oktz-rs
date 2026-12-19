@@ -23,9 +23,7 @@ pub(crate) const BUKAN_HOST: &str = "❌ URL harus dari sfile.mobi atau sfile.co
 pub(crate) const NORMALISASI_GAGAL: &str =
     "❌ Gagal mendapatkan link download. File mungkin tidak tersedia.";
 
-/// `explainFailure(new MissingApiKeyError("aggregator", envName), …)`
-/// . `command` sudah dirangkai jadi
-/// `` `${prefix}sfiledl` `` oleh pemanggil.
+/// Pesan kunci API belum diset; `command` sudah berisi prefix + nama command.
 pub(crate) fn api_key_belum_diset(command: &str, env_name: &str) -> String {
     crate::common::i18n_tr_fill(
         "plugins.sfiledl.k5d2ed65a55",
@@ -64,11 +62,11 @@ pub(crate) struct SfileData {
 /// `normalize` untuk backend lokal —
 /// bentuk scraper: `{file_name, size_from_text, author_name, upload_date,
 /// download_count, download_url}` dengan `null` untuk yang tidak ketemu.
-/// Ampel aggregator (`{status, data:{url...}}`) dibuka juga, mengikuti versi awal.
+/// Amplop aggregator (`{status, data:{url...}}`) juga dibuka.
 ///
 /// URL kosong/bukan http = kegagalan: `sfile()` mengembalikan
 /// `download_url: null` pada tiga jalur keluar, dan meneruskannya berarti
-/// `sendMedia(undefined)` sambil memberi centang hijau.
+/// URL kosong tidak boleh dikirim dengan reaksi sukses.
 fn normalize_sfile(raw: &Value) -> Result<SfileData, ()> {
     // `raw.status === false` — bentuk lokal tidak punya `status`, jadi
     // pemeriksaannya eksplisit.
@@ -83,7 +81,7 @@ fn normalize_sfile(raw: &Value) -> Result<SfileData, ()> {
     let ambil = |kunci: &str| -> String {
         match isi.get(kunci) {
             Some(Value::String(s)) => s.trim().to_string(),
-            // `null` dan bentuk lain dianggap kosong, bukan "undefined".
+            // `null` dan bentuk lain dianggap kosong.
             _ => String::new(),
         }
     };
@@ -115,7 +113,7 @@ enum ResolveFailure {
     Process,
 }
 
-/// `resolver.resolve("sfile", { url })`: backend lokal dulu, lalu aggregator
+/// Resolve lewat backend lokal dulu, lalu aggregator
 /// `neoxr`. `aggregator.hit` melewati
 /// aggregator tanpa request bila key kosong.
 fn resolve_sfile(http: &dyn HttpGet, url: &str, apikey: &str) -> Result<SfileData, ResolveFailure> {
@@ -171,7 +169,7 @@ pub fn sfiledl(ctx: Ctx) -> Reply {
     }
 
     match resolve_sfile(ctx.http.as_ref(), url, &ctx.config().api_keys.neoxr) {
-        // `sendMedia` document dari URL, nama
+        // Kirim dokumen dari URL, nama
         // `data.filename`. Mime lokal selalu kosong (scraper tidak membaca
         // mime), jadi `MediaSource` tidak membawa mimetype — pipeline memakai
         // bawaan `application/octet-stream` seperti.
@@ -231,7 +229,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = find("sfiledl").unwrap();
         assert_eq!(p.meta.name, "sfiledl");
         assert_eq!(p.meta.alias, ["sfile", "sfiledownload"]);
@@ -297,7 +295,7 @@ mod tests {
             "https://example.com/?u=sfile.mobi",
             "sfile.mobi/x",
             "ftp://sfile.mobi/x",
-            "javascript:alert(1)",
+            "ftp://example.invalid/file",
             "",
         ] {
             assert!(!host_sfile(bad), "harus ditolak: {bad}");
@@ -544,7 +542,7 @@ mod tests {
     }
 
     #[test]
-    fn aggregator_neoxr_menggunakan_key_runtime_dan_query_seperti_js() {
+    fn aggregator_neoxr_menggunakan_key_runtime_dan_query() {
         let http = StubAggregate::baru(
             Vec::new(),
             Some(serde_json::json!({
@@ -630,7 +628,6 @@ mod tests {
     #[test]
     #[ignore = "uji jaringan Sfile; set OKTZ_TEST_SFILE_URL dan APIKEY_NEOXR bila perlu"]
     fn live_sfiledl_mengambil_dokumen() {
-        // Uji live padanan.
         use crate::download::live_test::{assert_media, env_required, live_ctx};
 
         let url = env_required("OKTZ_TEST_SFILE_URL");

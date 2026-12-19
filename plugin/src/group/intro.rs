@@ -1,8 +1,5 @@
 //! `groups[chat].intro` + placeholder parsing.
 //!
-//! `Keterbatasan:` `@group` dan `@desc` diambil dari `m.groupMetadata.subject` / `.desc` —
-//! metadata WA, bukan `groups[chat]`. `Ctx` tidak membawa keduanya, jadi kedua placeholder
-//! itu selalu jatuh ke nilai cadangan versi awal. Tambahkan `group_subject` / `group_desc`
 //! ke `Ctx` kalau router mau keduanya; sisanya (`@user`, `@count`, `@date`, `@time`,
 //! `@botname`) sudah tercermin.
 
@@ -10,23 +7,19 @@ use oktz_plugin_api::{Ctx, Reply, plugin};
 
 use crate::common::{date_long, jid_number, time_hm};
 
-/// `config.bot.name`.
 pub(crate) const BOT_NAME: &str = "Oktz Bot";
 
-/// Nilai cadangan untuk `groupMeta?.subject` dan `groupMeta?.desc`.
 pub(crate) const UNKNOWN_GROUP: &str = "Grup";
 pub(crate) const NO_DESC: &str = "Tidak ada deskripsi";
 
 pub(crate) const DEFAULT_INTRO: &str = "halo kak @user 🖐\n\nKenalan dulu yukk\n- Nama : \n- Umur : \n- Asal : \n- Hobi : \n- Status : \n\nSemoga betah yahh, di grup @group\n\n> Untuk Owner:\nganti intro bawaan dengan .setintro <text>";
 
 /// Urutan token harus sama dengan `parsePlaceholders` —
-/// versi awal menjalankan tujuh `.replace` berurutan, jadi `@user` ditulis sebelum
 /// `@count`, dan nilai pengganti ikut bisa tersentuh pola berikutnya.
 const TOKENS: [&str; 7] = [
     "@user", "@group", "@count", "@date", "@time", "@desc", "@botname",
 ];
 
-/// `text.replace(/@token/gi, value)` untuk ketujuh token, satu kali lintasan.
 pub(crate) fn parse_placeholders(
     text: &str,
     now: i64,
@@ -144,7 +137,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("intro").unwrap();
         assert_eq!(p.meta.name, "intro");
         assert_eq!(p.meta.alias, ["perkenalan", "selamatdatang"]);
@@ -218,7 +211,7 @@ mod tests {
         assert_eq!(
             parse_placeholders("@COUNT @count", now, 5, "628111@s.whatsapp.net"),
             "5 5",
-            "flag `i` di regex JS"
+            "flag i regex"
         );
     }
 

@@ -1,6 +1,5 @@
 //! Deploy HTML atau file ZIP ke Vercel.
 //!
-//! `Keterbatasan:` kalau `config.vercel` ditambahkan ke `Runtime` nanti, tambahkan (guard
 //! token, reaksi `🕕`, ekstrak ZIP/HTML, POST ke `https://api.vercel.com/v13/deployments`,
 //! GET domains, fallback ke `${name}.vercel.app`).
 

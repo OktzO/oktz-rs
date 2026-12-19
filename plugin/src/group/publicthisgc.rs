@@ -35,7 +35,6 @@ pub(crate) fn public_groups_after(ctx: &Ctx) -> Vec<serde_json::Value> {
 }
 
 /// Daftar `selfGroups` dengan `chat` dibuang — SELALU, bahkan kalau grup ini
-/// tidak ada di sana (`filter` di versi awal berjalan pada array kosong dengan hasil
 /// kosong, dan hasilnya tetap ditulis).
 pub(crate) fn self_groups_after(ctx: &Ctx) -> Vec<serde_json::Value> {
     self_groups(ctx)
@@ -119,7 +118,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("publicthisgc").unwrap();
         assert_eq!(p.meta.name, "publicthisgc");
         assert_eq!(p.meta.alias, ["publicgc", "publicgroup", "publicthisgroup"]);

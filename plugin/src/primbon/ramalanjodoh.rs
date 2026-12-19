@@ -3,7 +3,7 @@
 use oktz_plugin_api::{Ctx, Reply, plugin};
 use serde_json::Value;
 
-use crate::primbon::artinama::{display, truthy};
+use crate::primbon::artinama::{display, has_content};
 use crate::tools::phisingataubukan::encode_uri_component;
 
 const ENDPOINT: &str = "https://api.siputzx.my.id/api/primbon/ramalanjodoh";
@@ -69,17 +69,16 @@ pub fn ramalanjodoh(ctx: Ctx) -> Reply {
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     };
 
-    // `!data?.status || !data?.data?.result` — cek satu tingkat lebih
-    // dibanding plugin primbon lain.
     let Some(body) = resp.json() else {
         return Reply::text(ctx.tr("plugins.ramalanjodoh.kf4dcef316b").to_string())
             .with_reaction("❌");
     };
-    let Some(data) = body.get("data").filter(|v| truthy(v)) else {
+    let Some(data) = body.get("data").filter(|v| has_content(v)) else {
         return Reply::text(ctx.tr("plugins.ramalanjodoh.kf4dcef316b").to_string())
             .with_reaction("❌");
     };
-    if !body.get("status").is_some_and(truthy) || !data.get("result").is_some_and(truthy) {
+    if !body.get("status").is_some_and(has_content) || !data.get("result").is_some_and(has_content)
+    {
         return Reply::text(ctx.tr("plugins.ramalanjodoh.kf4dcef316b").to_string())
             .with_reaction("❌");
     }
@@ -157,7 +156,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("ramalanjodoh").unwrap();
         assert_eq!(p.meta.name, "ramalanjodoh");
         assert_eq!(p.meta.alias, ["cekjodoh"]);
@@ -203,7 +202,6 @@ mod tests {
         assert!(t.ends_with("> ⚠️ _ramalan ini untuk hiburan_"), "{t}");
     }
 
-    /// `!data?.status || !data?.data?.result` — `result` kosong = falsy.
     #[test]
     fn a_missing_status_data_or_result_gives_the_failure_message() {
         for body in [
@@ -218,7 +216,6 @@ mod tests {
         }
     }
 
-    /// `hasil_ramalan` bukan array — `forEach` versi awal di-skip, daftar kosong saja.
     #[test]
     fn a_non_array_hasil_ramalan_leaves_the_numbered_list_empty() {
         let mut body = payload();

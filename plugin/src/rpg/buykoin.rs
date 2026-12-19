@@ -5,7 +5,6 @@ use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use crate::common::int_field;
 use crate::tools::kalkulatormbg::thousands_id;
 
-/// `const EXP_PER_KOIN = 2`.
 pub(crate) const EXP_PER_KOIN: i64 = 2;
 
 pub(crate) fn info(exp: i64, koin: i64) -> String {
@@ -23,14 +22,13 @@ pub(crate) fn info(exp: i64, koin: i64) -> String {
     )
 }
 
-/// `amountStr === 'all' || 'max'` → semua EXP, dibulatkan ke bawah.
+/// `"all"` atau `"max"` memakai seluruh EXP; selain itu angka bulat positif.
 pub(crate) fn koin_amount(arg: &str, exp: i64) -> Option<i64> {
     let raw = if arg == "all" || arg == "max" {
         exp.div_euclid(EXP_PER_KOIN)
     } else {
-        crate::common::parse_int(arg)?
+        arg.trim().parse::<i64>().ok()?
     };
-    // `if (!koinAmount || koinAmount <= 0)` — 0 dan negatif ditolak.
     (raw > 0).then_some(raw)
 }
 
@@ -139,7 +137,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("buykoin").unwrap();
         assert_eq!(p.meta.name, "buykoin");
         assert_eq!(
@@ -254,8 +252,6 @@ mod tests {
 
     #[test]
     fn no_argument_at_all_shows_info_because_args_is_empty() {
-        // `amountStr = args[0]` undefined -> cabang info. Token whitespace
-        // bukan "tanpa argumen" di versi awal karena router sudah memecahnya.
         let r = run(serde_json::json!({"exp": 100000}), "");
         assert!(text_of(&r).starts_with("💱 *Buy Koin*"));
         assert!(r.mutations().is_empty());
@@ -269,26 +265,16 @@ mod tests {
     }
 
     #[test]
-    fn parse_int_takes_the_leading_integer_and_ignores_the_rest() {
-        // `parseInt("1.5.2")` = 1, `parseInt("12abc")` = 12 — bukan NaN.
-        // Jadi string ini justru MENJUAL 1 koin, bukan ditolak.
-        for (arg, expected_koin) in [("1.5.2", 1), ("10abc", 10), ("7px", 7)] {
+    fn partial_numeric_input_is_rejected() {
+        for arg in ["1.5.2", "10abc", "7px", "1000abc"] {
             let r = run(serde_json::json!({"exp": 100000, "koin": 0}), arg);
             assert_eq!(
-                write_of(&r)["koin"],
-                serde_json::json!(expected_koin),
-                "parseInt({arg:?}) harus jadi {expected_koin}"
+                text_of(&r),
+                "❌ Masukkan jumlah koin yang valid!",
+                "input {arg:?}"
             );
+            assert!(r.mutations().is_empty(), "input {arg:?}");
         }
-    }
-
-    #[test]
-    fn parse_int_accepts_a_numeric_prefix_but_stops_at_the_first_letter() {
-        // `parseInt("1000abc")` = 1000 di versi awal.
-        let r = run(serde_json::json!({"exp": 100000, "koin": 0}), "1000abc");
-        let data = write_of(&r);
-        assert_eq!(data["exp"], serde_json::json!(98000));
-        assert_eq!(data["koin"], serde_json::json!(1000));
     }
 
     #[test]
@@ -333,10 +319,8 @@ mod tests {
         assert_eq!(koin_amount("abc", 100), None);
     }
 
-    /// Balasan "EXP tidak cukup" persis sama dengan versi awal:
-    /// satuan EXP/Koin DI DALAM bold.
     #[test]
-    fn output_sama_dengan_js() {
+    fn output_matches_expected() {
         let r = run(serde_json::json!({"exp": 100, "koin": 0}), "100");
         assert_eq!(
             text_of(&r),

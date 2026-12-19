@@ -1,14 +1,7 @@
-//! Cari dan kirim sticker pack
+//! Cari dan kirim sticker pack.
 //!
-//! `Keterbatasan:`
-//! - `sock.sendStickerPack` tidak ada di `Reply`, jadi sticker dikirim satu per
-//! satu lewat `Reply::sequence`. Konsekuensinya pesan "Pack gagal, mengirim
-//! satu per satu..." (percabangan `catch` versi awal) tidak pernah muncul — paket
-//! selalu dikirim per satu.
-//! - `sharp(...).resize(512, 512, { fit: "contain", background: transparent })`
-//! tidak punya padanan persis di `oktz_plugin_api::gambar` (hanya `cover`
-//! dan `inside`); gambar dikonversi ke WebP apa adanya.
-//! - `addExifToWebp` tidak ada, jadi metadata packname/author tidak ikut.
+//! Sticker dikirim satu per satu lewat `Reply::sequence` dan dikonversi ke WebP
+//! apa adanya tanpa resize khusus atau metadata EXIF.
 
 use oktz_plugin_api::{Ctx, HttpCall, MediaSource, Reply, plugin};
 use serde_json::Value;
@@ -111,7 +104,7 @@ pub(crate) fn sticker_dari_detail(body: &Value) -> Vec<String> {
         .collect()
 }
 
-/// Ubah gambar jadi WebP — padanan `.webp({ quality: 80 })`.
+/// Ubah gambar menjadi WebP kualitas 80.
 fn ke_webp(media: &[u8]) -> Option<Vec<u8>> {
     oktz_plugin_api::gambar::sharp(media)
         .ok()
@@ -192,7 +185,7 @@ pub fn stickerpack(ctx: Ctx) -> Reply {
         return Reply::sequence(vec![laporan, Reply::text(UNDUH_GAGAL)]);
     }
 
-    // Versi awal mengirim paket; di sini satu per satu.
+    // Kirim sticker satu per satu.
     // `randPick.name || config.sticker?.packname || "Bot"`.
     let cfg = ctx.config();
     let packname = if nama.is_empty() {
@@ -300,7 +293,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js() {
+    fn output_sesuai_kontrak() {
         assert_eq!(
             tidak_ditemukan("kucing"),
             "── .✦ ──\n\n> Tidak ada sticker pack untuk: *kucing* .☘︎ ݁˖"
@@ -326,7 +319,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_sama_dengan_js() {
+    fn metadata_sesuai_kontrak() {
         let p = oktz_plugin_api::find("stickerpack").unwrap();
         assert_eq!(p.meta.name, "stickerpack");
         assert_eq!(p.meta.alias, ["sp", "stickersearch", "searchsticker"]);

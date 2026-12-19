@@ -1,13 +1,11 @@
 //! `groups[chat].slowmode = { enabled, delay, mode }`.
 //!
-//! `Keterbatasan:` `Mutation::SetGroup` merge, jadi `slowmode: { enabled: false }` menimpa
-//! objek lama secara utuh — persis seperti `{...groupData, slowmode}` di versi awal, bukan
 //! patch di dalam objek.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::Value;
 
-use crate::common::{js_truthy, parse_int};
+use crate::common::parse_int;
 
 /// `PRESETS` — urutan object literal, dipakai
 /// daftar di layar status dan untuk mencari label delay.
@@ -29,7 +27,6 @@ pub(crate) fn preset_of(name: &str) -> Option<i64> {
     PRESETS.iter().find(|(n, _)| *n == name).map(|(_, s)| *s)
 }
 
-/// `Object.entries(PRESETS).find(([, v]) => v === delay)?.[0]`.
 fn preset_label(delay: i64) -> Option<&'static str> {
     PRESETS.iter().find(|(_, v)| *v == delay).map(|(n, _)| *n)
 }
@@ -48,14 +45,16 @@ pub(crate) const BAD_DELAY: &str = "❌ Delay harus antara 5–600 detik";
 
 pub(crate) fn status(ctx: &Ctx) -> String {
     let sm = ctx.group_field("slowmode");
-    let enabled = js_truthy(sm.and_then(|s| s.get("enabled")));
-    let delay = match sm.and_then(|s| s.get("delay")) {
-        Some(v) if js_truthy(Some(v)) => match v.as_str() {
-            Some(s) => s.to_string(),
-            None => v.to_string(),
-        },
-        _ => "30".to_string(),
-    };
+    let enabled = sm
+        .and_then(|s| s.get("enabled"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let delay = sm
+        .and_then(|s| s.get("delay"))
+        .and_then(Value::as_i64)
+        .filter(|d| *d > 0)
+        .map(|d| d.to_string())
+        .unwrap_or_else(|| "30".to_string());
     let mode = match sm.and_then(|s| s.get("mode")) {
         Some(Value::String(m)) if !m.is_empty() => m.clone(),
         _ => "all".to_string(),
@@ -139,13 +138,10 @@ pub fn slowmode(ctx: Ctx) -> Reply {
         }
     }
 
-    // `if (!delay)` — `undefined` dan `0` dua-duanya minta delayArg. Di
-    // dalamnya `parseInt(x) || 30`, jadi `0` dari argumen pun jatuh ke 30.
-    if delay.is_none_or(|d| d == 0) {
+    if delay.is_none() {
         delay = delay_arg
             .and_then(preset_of)
             .or_else(|| delay_arg.and_then(parse_int))
-            .filter(|d| *d != 0)
             .or(Some(30));
     }
     let delay = delay.unwrap_or(30);
@@ -208,7 +204,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("slowmode").unwrap();
         assert_eq!(p.meta.name, "slowmode");
         assert_eq!(p.meta.alias, ["slow", "setslowmode"]);
@@ -232,7 +228,7 @@ mod tests {
     }
 
     #[test]
-    fn the_status_branch_lists_every_preset_in_js_order() {
+    fn the_status_branch_lists_every_preset_in_order() {
         let r = run(serde_json::json!({}), &[]);
         let t = text_of(&r);
         assert!(
@@ -401,15 +397,11 @@ mod tests {
     }
 
     #[test]
-    fn a_zero_delay_is_falsy_in_js_so_it_falls_back_to_thirty() {
-        // `parseInt('0') || 30` — bukan error.
+    fn a_zero_delay_is_rejected_as_out_of_range() {
         for args in [&["on", "0"][..], &["0"][..]] {
             let r = run(serde_json::json!({}), args);
-            assert_eq!(
-                slowmode_write(&r)["delay"],
-                serde_json::json!(30),
-                "args {args:?}"
-            );
+            assert_eq!(text_of(&r), BAD_DELAY, "args {args:?}");
+            assert!(r.mutations().is_empty(), "args {args:?}");
         }
     }
 
@@ -424,7 +416,6 @@ mod tests {
 
     #[test]
     fn set_is_an_alias_for_on_inside_the_plugin_body() {
-        // `set` bukan alias yang terdaftar, tapi tubuh versi awal memperlakukannya
         // sama dengan `on`.
         let r = run(serde_json::json!({}), &["set", "20"]);
         assert_eq!(

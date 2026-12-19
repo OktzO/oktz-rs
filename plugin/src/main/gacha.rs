@@ -1,7 +1,5 @@
 //! Undian berbobot untuk koin/exp.
 //!
-//! `Keterbatasan:` kartu level-up `addExpWithLevelCheck` tidak ikut (butuh canvas +
-//! `sock.sendMedia`).
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::Value;
@@ -41,7 +39,6 @@ const RARITY_COLORS: [(&str, &str); 6] = [
     ("mythic", "🌟 MYTHIC"),
 ];
 
-/// `rarity === "mythic" | "legendary" | "epic"` → banner, selain itu `""`.
 fn banner(rarity: &str) -> &'static str {
     match rarity {
         "mythic" => "🎊🎊🎊 *JACKPOT!* 🎊🎊🎊\n\n",
@@ -76,7 +73,6 @@ pub fn gacha(ctx: Ctx) -> Reply {
     );
     text.push_str(banner(rarity));
 
-    // `switch (reward.type)` — `limit` dan apa pun yang tidak dikenal TIDAK
     // menulis ke store dan TIDAK memberi emoji/jumlah.
     let mutation = match kind {
         "balance" | "jackpot" => {
@@ -133,10 +129,8 @@ fn rarity_color(rarity: &str) -> &'static str {
         .map_or("", |(_, v)| *v)
 }
 
-/// `getRandomReward` — undian berbobot linear, bukan
 /// tabel Rufle: `random` dikurangi chance tiap entri dan yang pertama
 /// membuat `random <= 0` menang. cabang fallback hanya mungkin kalau
-/// `Math.random()` persis 1.0, jadi di sini tetap ditulis sebagai jaring.
 fn pick_reward() -> (&'static str, i64, i64, &'static str, &'static str, f64) {
     let total: f64 = REWARDS.iter().map(|(_, _, _, _, _, c)| *c).sum();
     let mut random = math_random() * total;
@@ -150,7 +144,6 @@ fn pick_reward() -> (&'static str, i64, i64, &'static str, &'static str, f64) {
     (kind, min, max, rarity, emoji, chance)
 }
 
-/// `db.updateKoin` — `koin === -1` berarti tak terbatas
 /// dan tidak boleh disentuh sama sekali.
 fn update_koin(ctx: &Ctx, amount: i64) -> (&'static str, Value) {
     let koin = ctx.user_field("koin").and_then(Value::as_i64).unwrap_or(0);
@@ -161,7 +154,6 @@ fn update_koin(ctx: &Ctx, amount: i64) -> (&'static str, Value) {
     }
 }
 
-/// `db.updateExp`.
 fn update_exp(ctx: &Ctx, amount: i64) -> (&'static str, Value) {
     let exp = ctx.user_field("exp").and_then(Value::as_i64).unwrap_or(0);
     ("exp", Value::from(exp_gain_only(exp, amount)))
@@ -188,11 +180,10 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("gacha").unwrap();
         assert_eq!(p.meta.name, "gacha");
         assert_eq!(p.meta.alias, ["pull", "lucky"]);
-        // `category` di versi awal adalah "rpg" walau berkasnya di `plugins/main/`.
         assert_eq!(p.meta.category, "rpg");
         assert_eq!(p.meta.description, "Gacha untuk dapat hadiah random");
         assert_eq!(p.meta.usage, ".gacha");
@@ -210,7 +201,7 @@ mod tests {
     }
 
     #[test]
-    fn the_reward_table_keeps_the_js_rows_and_its_total_weight() {
+    fn the_reward_table_keeps_the_rows_and_its_total_weight() {
         assert_eq!(REWARDS.len(), 16);
         assert_eq!(REWARDS[0], ("balance", 100, 500, "common", "⚪", 35.0));
         assert_eq!(
@@ -219,7 +210,6 @@ mod tests {
         );
         let total: f64 = REWARDS.iter().map(|(_, _, _, _, _, c)| *c).sum();
         assert_eq!(total, 195.1);
-        // Limtype yang tidak punya `case` itu bobotnya nol kumulatif != nol:
         // justru lima baris `limit` yang tidak tertulis sama sekali.
         let limit: f64 = REWARDS
             .iter()
@@ -293,7 +283,6 @@ mod tests {
                 saw_koin = true;
                 let gained = koin.as_i64().unwrap() - 1_000;
                 let t = text_of(&r);
-                // `case "jackpot"` juga `updateKoin`, tapi rentangnya 100rb+
                 // Bukan branch `balance` yang 100..50.000.
                 if t.contains("*Rarity:* 🌟 MYTHIC") {
                     assert!((100_000..=500_000).contains(&gained), "jackpot {gained}");
@@ -325,7 +314,6 @@ mod tests {
 
     #[test]
     fn an_unlimited_balance_or_exp_of_minus_one_is_left_alone() {
-        // `user.koin === -1` → `updateKoin`/`updateExp` return -1 tanpa
         // menambah apa pun.
         assert_eq!(
             update_koin(
@@ -363,7 +351,6 @@ mod tests {
     fn a_pull_writes_the_sender_and_nothing_else() {
         let r = run(serde_json::json!({"koin": 0, "exp": 0}));
         match r.mutations() {
-            // `switch` di versi awal tak punya `case "limit"`, jadi tarikan itu
             // sengaja tidak menulis apa pun.
             [] => assert!(text_of(&r).contains("*Hadiah:*  \n"), "tarikan limit"),
             [Mutation::SetUser { jid, .. }] => assert_eq!(jid, "628111@s.whatsapp.net"),

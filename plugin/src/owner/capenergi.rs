@@ -2,8 +2,6 @@
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
-use crate::common::parse_int;
-
 fn help(prefix: &str) -> String {
     crate::common::i18n_tr_fill(
         "plugins.capenergi.k31b5fa6522",
@@ -27,7 +25,7 @@ fn canonical(cmd: &str) -> Option<String> {
 /// biayanya, jadi satu fitur saja tetap butuh dua argumen.
 pub(crate) fn split_args(args: &[String]) -> Option<(&[String], i64)> {
     let (last, commands) = args.split_last()?;
-    let cost = parse_int(last)?;
+    let cost = last.trim().parse::<i64>().ok()?;
     (cost >= 0).then_some((commands, cost))
 }
 
@@ -166,7 +164,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("capenergi").unwrap();
         assert_eq!(p.meta.name, "capenergi");
         assert_eq!(p.meta.alias, ["setenergi"]);
@@ -264,7 +262,6 @@ mod tests {
 
     #[test]
     fn a_non_object_setting_is_replaced_rather_than_merged() {
-        // `db.setting("capenergi") || {}` tidak dijamin objek di versi awal; Rust
         // memakai objek kosong supaya tidak menimpa data lain diam-diam.
         let r = run("baik 5", serde_json::json!({ "capenergi": 5 }));
         assert_eq!(stored(&r), serde_json::json!({ "cekbaik": 5 }));

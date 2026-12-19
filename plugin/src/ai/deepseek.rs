@@ -1,14 +1,4 @@
 //! DeepSeek V4 thinking/reasoning (notegpt.io).
-//!
-//! `Keterbatasan:` header `Cookie` (analytics `_ga`/`_gid`/`sbox-guid` +
-//! `anonymous_user_id`) tidak bisa dikirim, jadi `makeCookieHeader`, `makeSboxGuid`, dan
-//! `randomNumber` sengaja tidak ditulis — kodenya hanya dipakai untuk header itu. `history`
-//! juga selalu kosong: satu-satunya pemanggil tidak pernah mengirimnya.
-//!
-//! `Keterbatasan:` versi awal memakai `validateStatus: () => true`, jadi respons 4xx/5xx
-//! tetap dibaca dan biasanya berakhir sebagai `success:false`. `UreqHttp` membalik itu jadi
-//! `Err`, sehingga jalur 403 yang paling mungkin terjadi jatuh ke template error `catch` —
-//! bukan `❌ *DeepSeek Gagal*`.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 use serde_json::Value;
@@ -18,17 +8,11 @@ use super::aiassist::uuid_v4;
 /// `BASE` + path.
 const ENDPOINT: &str = "https://notegpt.io/api/v2/chat/stream";
 
-/// `reasoningPreview` —.
 const REASONING_PREVIEW: usize = 800;
 
-/// `reply.slice(0, 4096) + "\n\n... (dipotong)"`.
 const MAX_LEN: usize = 4096;
 
-/// `parseSSE`.
-///
-/// Bedanya dari parser OverChat: `history_messages` selalu kosong
-/// `rawBody.split(/\r?\n/)` memecah SELURUH body — tidak ada `lines.pop()`,
-/// jadi potongan terakhir yang tidak diakhiri newline tetap ikut dibaca.
+/// Parse respons SSE menjadi `(jawaban, penalaran)`.
 fn parse_sse(raw: &str) -> (String, String) {
     let mut answer = String::new();
     let mut reasoning = String::new();
@@ -49,17 +33,13 @@ fn parse_sse(raw: &str) -> (String, String) {
         if let Some(t) = v.get("text").and_then(Value::as_str) {
             answer.push_str(t);
         }
-        // `if (json.done) break` — versi awal truthy, jadi `false`/null/0 tidak break.
-        match v.get("done") {
-            None | Some(Value::Null) | Some(Value::Bool(false)) => {}
-            _ => break,
+        if v.get("done").and_then(Value::as_bool) == Some(true) {
+            break;
         }
     }
     (answer, reasoning)
 }
 
-/// `reply += "💭 *Proses Berpikir:*\n" + preview.replace(/\n/g, "\n> ") + "\n\n"`
-///
 fn reasoning_block(reasoning: &str) -> String {
     let preview: String = if reasoning.chars().count() > REASONING_PREVIEW {
         let head: String = reasoning.chars().take(REASONING_PREVIEW).collect();
@@ -230,7 +210,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("deepseek").unwrap();
         assert_eq!(p.meta.name, "deepseek");
         assert_eq!(p.meta.alias, ["ds", "dsv4", "deepthink"]);
@@ -281,17 +261,18 @@ mod tests {
     }
 
     #[test]
-    fn a_done_flag_stops_the_loop_but_false_does_not() {
+    fn a_true_done_flag_stops_the_loop_and_non_boolean_done_is_ignored() {
         let (a, _) =
             parse_sse("data: {\"text\":\"a\"}\ndata: {\"done\":true}\ndata: {\"text\":\"b\"}\n");
-        assert_eq!(a, "a", "setelah done parsing berhenti");
+        assert_eq!(a, "a", "setelah done=true parsing berhenti");
         let (a2, _) = parse_sse("data: {\"text\":\"a\",\"done\":false}\ndata: {\"text\":\"b\"}\n");
-        assert_eq!(a2, "ab", "done:false bukan break");
+        assert_eq!(a2, "ab", "done:false tidak menghentikan parsing");
+        let (a3, _) = parse_sse("data: {\"text\":\"a\",\"done\":0}\ndata: {\"text\":\"b\"}\n");
+        assert_eq!(a3, "ab", "done non-boolean diabaikan");
     }
 
     #[test]
     fn the_last_line_without_a_newline_is_still_read() {
-        // Tidak ada `lines.pop()` di `parseSSE` — seluruh body dipecah.
         assert_eq!(parse_sse("data: {\"text\":\"akhir\"}").0, "akhir");
     }
 
@@ -303,8 +284,7 @@ mod tests {
         let t = body(&run(http.clone(), "Jelaskan black hole")).to_string();
         assert_eq!(
             t,
-            // `replace(/\n/g, "\n> ")` hanya menyisipkan `> ` SETELAH newline,
-            // jadi baris pertama tidak dapat `> `.
+            // Baris lanjutan penalaran diberi awalan `> `.
             "💭 *Proses Berpikir:*\nlangkah 1\n> langkah 2\n\nJawaban"
         );
         assert!(matches!(

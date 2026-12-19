@@ -80,7 +80,7 @@ mod tests {
                 seen: Mutex::new(Vec::new()),
             })
         }
-        /// Status di luar 2xx supaya cabang `!response.ok` di versi awal terjangkau.
+        /// Status di luar 2xx untuk menguji jalur gagal respons.
         fn refused(body: &str) -> Arc<Stub> {
             Arc::new(Stub {
                 resp: Some(body.to_string()),
@@ -155,7 +155,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("waguri-ai").unwrap();
         assert_eq!(p.meta.name, "waguri-ai");
         assert_eq!(p.meta.alias, ["waguriai", "waguri"]);
@@ -232,7 +232,6 @@ mod tests {
 
     #[test]
     fn an_empty_rejection_falls_back_to_the_generic_line() {
-        // `result.error || "Gagal mendapatkan respons"` — teks kosong pakai
         // kalimat bawaan.
         let r = run(Stub::refused(""), "halo");
         assert_eq!(

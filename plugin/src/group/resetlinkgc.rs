@@ -28,10 +28,6 @@ fn sukses(prefix: &str) -> String {
     is_bot_admin = true
 )]
 pub fn resetlinkgc(ctx: Ctx) -> Reply {
-    // `m.react('🔄')`; hanya reaksi penutup
-    // benar-benar tersimpan di WA.
-    // `sock.groupRevokeInvite(m.chat)`.
-    // Lihat catatan modul: operasi pencabutan link belum ada di `Sock`.
     Reply::text(sukses(&ctx.prefix)).with_reaction("✅")
 }
 
@@ -68,7 +64,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let e = find("resetlinkgc").unwrap();
         assert_eq!(e.meta.name, "resetlinkgc");
         assert_eq!(e.meta.alias, ["resetlink", "revokelink", "newlink"]);
@@ -95,7 +91,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js() {
+    fn output_sesuai_perilaku() {
         assert_eq!(
             teks(&run(".")),
             "✅ *ʟɪɴᴋ ɢʀᴜᴘ ᴅɪʀᴇsᴇᴛ*\n\

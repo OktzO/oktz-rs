@@ -7,7 +7,6 @@ use oktz_plugin_api::{Ctx, IncomingKind, MediaError, MediaSource, QuotedKind, Re
 
 const PROMPT: &str = "Transform this image into a classical oil painting style. \nApply thick brushstrokes, rich colors, and the texture of traditional oil paint on canvas. \nKeep the original composition but make it look like a masterpiece painting \nwith visible brushwork, artistic color blending, and that timeless gallery-quality aesthetic.";
 
-/// Kartu pakai — memakai `${m.prefix}`.
 fn help(prefix: &str) -> String {
     crate::common::i18n_tr_fill(
         "plugins.tooilpainting.k0a8eeb2025",
@@ -15,7 +14,6 @@ fn help(prefix: &str) -> String {
     )
 }
 
-/// `m.isImage || (m.quoted && (m.quoted.isImage || m.quoted.type === 'imageMessage'))`
 ///
 fn is_image(ctx: &Ctx) -> bool {
     ctx.is_media_kind(IncomingKind::Image)
@@ -25,7 +23,6 @@ fn is_image(ctx: &Ctx) -> bool {
             .unwrap_or(false)
 }
 
-/// `m.quoted && m.quoted.isMedia` → quoted; `m.isMedia` → pemicu
 ///
 fn unduh_media(ctx: &Ctx) -> Option<Result<Vec<u8>, MediaError>> {
     if ctx.quoted().is_some_and(|q| q.is_media()) {
@@ -202,7 +199,7 @@ mod tests {
     }
 
     #[test]
-    fn terdaftar_dengan_meta_js() {
+    fn terdaftar_dengan_meta_yang_diharapkan() {
         let p = oktz_plugin_api::find("tooilpainting").unwrap();
         assert_eq!(p.meta.name, "tooilpainting");
         assert_eq!(p.meta.alias, ["oilpainting", "tooil", "oil"]);
@@ -223,7 +220,7 @@ mod tests {
     }
 
     #[test]
-    fn prompt_sama_dengan_js() {
+    fn prompt_sesuai_format() {
         assert_eq!(
             PROMPT,
             "Transform this image into a classical oil painting style. \nApply thick brushstrokes, rich colors, and the texture of traditional oil paint on canvas. \nKeep the original composition but make it look like a masterpiece painting \nwith visible brushwork, artistic color blending, and that timeless gallery-quality aesthetic."
@@ -258,7 +255,7 @@ mod tests {
     }
 
     #[test]
-    fn gagal_live3d_mengembalikan_template_error_js() {
+    fn gagal_live3d_mengembalikan_template_error() {
         let r = tooilpainting(ctx_gambar(HttpStub::offline(), Ok(vec![1, 2, 3]), None));
         assert_eq!(
             teks(&r),

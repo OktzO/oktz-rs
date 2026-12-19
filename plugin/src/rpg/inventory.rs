@@ -69,7 +69,6 @@ pub(crate) fn item(key: &str) -> Option<(&'static str, &'static str)> {
         .map(|(_, emote, name)| (*emote, *name))
 }
 
-/// `user.inventory[key] || 0`.
 pub(crate) fn qty(ctx: &Ctx, key: &str) -> i64 {
     ctx.user_field("inventory")
         .and_then(|inv| inv.get(key))
@@ -159,7 +158,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("inventory").unwrap();
         assert_eq!(p.meta.name, "inventory");
         assert_eq!(p.meta.alias, ["inv", "tas", "bag"]);
@@ -222,7 +221,7 @@ mod tests {
     }
 
     #[test]
-    fn categories_render_in_the_js_object_order() {
+    fn categories_render_in_defined_order() {
         let out = run(serde_json::json!({"inventory": {
             "kunai": 1, "potion": 2, "herb": 3, "fish": 4, "iron": 5, "common": 6
         }}));
@@ -253,7 +252,7 @@ mod tests {
     }
 
     #[test]
-    fn item_names_and_emotes_come_from_the_js_table() {
+    fn item_names_and_emotes_come_from_table() {
         let out = run(serde_json::json!({"inventory": {"fish": 7, "bowlramen": 1, "diamond": 2}}));
         assert!(out.contains("🐟 Ikan: *7x*"));
         assert!(out.contains("💠 Berlian: *2x*"));

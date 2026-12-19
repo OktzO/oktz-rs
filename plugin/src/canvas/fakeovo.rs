@@ -1,23 +1,18 @@
-//! Gambar aplikasi OVO palsu dari API
+//! Gambar aplikasi OVO palsu dari API.
 //!
-//! `Keterbatasan:` axios di versi awal mengirim dua header (`User-Agent` dan
-//! `Content-Type`). `HttpGet` tidak punya setter header per-request, jadi dua header itu
-//! tidak ikut.
-//!
-//! `Keterbatasan:` `console.error("[FakeOvo Error]", e)` di cabang `catch` tidak punya
-//! padanan — `Reply` tidak membawa log.
+//! Permintaan memakai `HttpGet`; kegagalan dibalas template error dengan reaksi `❌`.
 
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 
 use crate::tools::phisingataubukan::encode_uri_component;
 
-/// Cabang `if (!text)`.
+/// Kartu format salah.
 const FORMAT_SALAH: &str = "Format salah!\n\n> Contoh: .fake-ovo Budi";
 
 /// Caption sukses.
 const CAPTION: &str = "✅ Berhasil membuat fake ovo";
 
-/// `https://kyzznekoo.zone.id/api/canvas/fake-ovo?q=<text>`.
+/// URL API fake OVO.
 pub(crate) fn api_url(text: &str) -> String {
     format!(
         "https://kyzznekoo.zone.id/api/canvas/fake-ovo?q={}",
@@ -46,8 +41,7 @@ pub fn fakeovo(ctx: Ctx) -> Reply {
         return Reply::text(crate::common::i18n_tr("plugins.fakeovo.ka3b1cf3a00"));
     }
 
-    // `await m.react("🕕")` lalu `await m.react("✅")` / `"❌"` — `Reply` hanya
-    // menyimpan satu reaksi, jadi yang dipegang adalah reaksi terakhir.
+    // Satu balasan hanya membawa satu reaksi; pakai reaksi sukses/gagal.
     let Ok(res) = ctx.http.get(&api_url(&ctx.text)) else {
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("❌");
     };
@@ -133,7 +127,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let meta = oktz_plugin_api::find("fakeovo").unwrap().meta.clone();
         assert_eq!(meta.name, "fakeovo");
         assert_eq!(meta.alias, ["fake-ovo", "fakeovo"]);
@@ -200,8 +194,8 @@ mod tests {
     }
 
     #[test]
-    fn whitespace_only_text_is_still_sent_like_in_js() {
-        // `if (!text)` hanya menolak string kosong; spasi masih truthy.
+    fn whitespace_only_text_is_still_sent() {
+        // Teks berisi spasi tetap dikirim.
         let s = stub();
         let r = run(s.clone(), "   ");
         assert!(r.has_media());

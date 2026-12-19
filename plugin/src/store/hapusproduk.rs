@@ -1,11 +1,8 @@
-//! Hapus satu produk dari `storeProducts`.
-
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
 use crate::store::liststok::{is_fisik, stock_display};
 use crate::tools::kalkulatormbg::thousands_id;
 
-/// `db.setting("storeProducts") || []`.
 pub(crate) fn products(ctx: &Ctx) -> &[serde_json::Value] {
     ctx.setting_list("storeProducts")
 }
@@ -38,12 +35,11 @@ pub(crate) fn confirm(p: &serde_json::Value) -> String {
     let type_icon = if is_fisik(p) { "📦" } else { "🔑" };
     let name = p.get("name").and_then(|v| v.as_str()).unwrap_or("");
     let price = p.get("price").and_then(|v| v.as_i64()).unwrap_or(0);
-    // `deleted.stock + ' pcs'` — `undefined` jadi "undefined" di versi awal.
     let stock = if is_fisik(p) {
-        match p.get("stock").and_then(|v| v.as_i64()) {
-            Some(n) => format!("{n} pcs"),
-            None => "undefined pcs".to_string(),
-        }
+        format!(
+            "{} pcs",
+            p.get("stock").and_then(|v| v.as_i64()).unwrap_or(0)
+        )
     } else {
         crate::common::i18n_tr_fill(
             "plugins.hapusproduk.k22e5645c28",
@@ -88,8 +84,8 @@ pub fn hapusproduk(ctx: Ctx) -> Reply {
         return Reply::text(no_products(&ctx.prefix));
     }
 
-    // `parseInt(text) - 1`; NaN atau di luar rentang -> daftar pilih.
-    let idx = match crate::common::parse_int(ctx.text.trim()) {
+    // Bukan angka atau di luar rentang → daftar pilih.
+    let idx = match ctx.text.trim().parse::<i64>().ok() {
         Some(n) => n - 1,
         None => return Reply::text(render_picker(products)),
     };
@@ -152,7 +148,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("hapusproduk").unwrap();
         assert_eq!(p.meta.name, "hapusproduk");
         assert_eq!(p.meta.alias, ["delproduk", "delproduct", "deleteproduk"]);
@@ -263,10 +259,9 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_stock_field_shows_the_javascript_stringification() {
-        // `deleted.stock + ' pcs'` dengan `stock` undefined -> "undefined".
+    fn a_missing_stock_field_defaults_to_zero_pcs() {
         let s = serde_json::json!({"storeProducts": [{"name": "X", "type": "fisik", "price": 10}]});
         let r = run(s.clone(), "1");
-        assert!(text_of(&r).contains("undefined pcs"), "{}", text_of(&r));
+        assert!(text_of(&r).contains("0 pcs"), "{}", text_of(&r));
     }
 }

@@ -1,7 +1,5 @@
 //! Sakelar auto forward pesan masuk ke grup.
 //!
-//! `Keterbatasan:` penerusan pesan nyata ada di middleware dan butuh
-//! `sock.sendMessage`/`sock.sendMessage` grup lain, yang tidak ada di `Ctx`. Yang dipindah
 //! hanya sakelar `.autoforward`.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
@@ -25,7 +23,10 @@ pub fn autoforward(ctx: Ctx) -> Reply {
     let option = ctx.text.to_lowercase().trim().to_string();
 
     if option.is_empty() {
-        let on = crate::common::js_truthy(ctx.group_field("autoforward"));
+        let on = ctx
+            .group_field("autoforward")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
         return Reply::text(ctx.tr_fill(
             "plugins.autoforward.k4bba9518fe",
             &[
@@ -106,7 +107,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("autoforward").unwrap();
         assert_eq!(p.meta.name, "autoforward");
         assert_eq!(p.meta.alias, ["autofw", "autofwd"]);
@@ -120,7 +121,7 @@ mod tests {
         assert_eq!(p.meta.energi, 0);
         assert!(p.meta.is_group && !p.meta.is_private);
         assert!(p.meta.is_admin);
-        assert!(!p.meta.is_bot_admin, "tidak ada di pluginConfig");
+        assert!(!p.meta.is_bot_admin, "tidak diatur di metadata");
     }
 
     #[test]
@@ -150,10 +151,10 @@ mod tests {
     }
 
     #[test]
-    fn a_non_boolean_stored_value_counts_as_active_like_javascript() {
+    fn a_non_bool_stored_value_reads_as_off() {
         let r = run(serde_json::json!({"autoforward": "ya"}), "");
         assert!(
-            text_of(&r).contains("┃ ◦ Status: *✅ ON*"),
+            text_of(&r).contains("┃ ◦ Status: *❌ OFF*"),
             "{}",
             text_of(&r)
         );

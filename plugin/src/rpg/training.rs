@@ -21,9 +21,6 @@ pub(crate) fn find_training(
     TRAINING.iter().find(|t| t.0 == key)
 }
 
-/// Nilai stat di papan Thermal — literal `|| x` per baris.
-/// BEDA dari [`base_stat`]: speed di papan 10, tapi jadi 5 kalau belum pernah
-/// dilatih (`currentStat`).
 pub(crate) fn board_stat(stat: &str) -> i64 {
     match stat {
         "attack" => 10,
@@ -33,9 +30,6 @@ pub(crate) fn board_stat(stat: &str) -> i64 {
     }
 }
 
-/// Nilai awal stat saat belum pernah dilatih — `training.stat === "health"
-/// ? 100: stat === "attack" ? 10: 5`. `|| 0` juga ikut memperlakukan
-/// `0` sebagai belum ada, jadi zeroes ikut di-backfill.
 pub(crate) fn base_stat(stat: &str) -> i64 {
     match stat {
         "health" => 100,
@@ -84,7 +78,6 @@ pub fn training(ctx: Ctx) -> Reply {
             "plugins.training.k3f6e039730",
             &[("p0", &format!("{}", stat("luck")))],
         );
-        // Baris stamina tetap `?? 100` — nol tidak di-backfill di sini.
         txt += &ctx.tr_fill(
             "plugins.training.kc02b3f446f",
             &[(
@@ -185,7 +178,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("training").unwrap();
         assert_eq!(p.meta.name, "training");
         assert_eq!(p.meta.alias, ["train", "latihan", "workout"]);
@@ -230,17 +223,11 @@ mod tests {
     }
 
     #[test]
-    fn a_zero_stat_is_backfilled_because_the_board_uses_or() {
+    fn zero_stats_are_displayed_as_zero() {
         let r = run(&[], serde_json::json!({"rpg": {"attack": 0, "stamina": 0}}));
         let t = text_of(&r);
-        assert!(
-            t.contains("> ⚔️ Attack: *10*"),
-            "`|| 10` mengembalikan 0 ke 10: {t}"
-        );
-        assert!(
-            t.contains("> ⚡ Stamina: *0*"),
-            "`?? 100` tidak ada di baris ini: {t}"
-        );
+        assert!(t.contains("> ⚔️ Attack: *0*"), "{t}");
+        assert!(t.contains("> ⚡ Stamina: *0*"), "{t}");
     }
 
     #[test]

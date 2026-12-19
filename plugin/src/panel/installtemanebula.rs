@@ -1,7 +1,5 @@
 //! `plugins/panel/installtemanebula.rs` — install tema Nebula (AtasBawahCantik)
 //!
-//! `Keterbatasan:` sama seperti `installtemabilling.rs`: guard + validasi dipindah, tiga
-//! `execSSH` (Node 22, Blueprint, `blueprint -install nebula`) tidak bisa jalan tanpa klien
 //! SSH yang tidak ada di `Ctx`.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
@@ -70,7 +68,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let m = &find("installtemanebula").unwrap().meta;
         assert_eq!(m.name, "installtemanebula");
         assert_eq!(m.alias, ["installthemanebula", "temanebula", "nebulatheme"]);

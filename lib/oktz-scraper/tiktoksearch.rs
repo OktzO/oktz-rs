@@ -1,96 +1,82 @@
-//! `src/scraper/tiktoksearch.js` — GET pencarian TikTok via `api.nexray.eu.cc`.
-//!
-//! Semantik yang disalin:
-//! - `normalizeUrl` — kalau ada lebih dari satu `http` di dalam URL, potong
-//!   dari kemunculan terakhir (`lastIndexOf("http")`).
-//! - `normalizeNumber` — `"1.2M"`/`"3K"`/`"1B"` pakai `String(value)`,
-//!   `parseFloat`, lalu `Math.round`; angka mentah dilewatkan apa adanya.
-//! - `!data?.status || !Array.isArray(data?.result)` → throw dengan
-//!   `data?.message || "TikTok search gagal"`.
-//! - Item hasil tanpa `link` (setelah normalisasi) dibuang.
+//! Pencarian video TikTok lewat api.nexray.eu.cc.
 
 use oktz_plugin_api::{HttpCall, HttpError, HttpGet};
-use regex::Regex;
 use serde_json::{Map, Value, json};
 
-use crate::common::{encode_uri_component, field, truthy};
+use crate::common::{encode_uri_component, field};
 
 const TTSEARCH_API: &str = "https://api.nexray.eu.cc/search/tiktok?q=";
 
-/// `tiktokSearchVideo(query)` (`tiktoksearch.js:52-65`).
+/// Cari video TikTok dan kembalikan daftar item yang dinormalisasi.
 pub fn tiktok_search_video(http: &dyn HttpGet, query: &str) -> Result<Value, HttpError> {
     let url = format!("{TTSEARCH_API}{}", encode_uri_component(query));
     let res = http.call(&HttpCall::get(&url).header("user-agent", "Mozilla/5.0"))?;
-    let data = res.json().unwrap_or_else(|| Value::String(res.text()));
+    let data = res.json().unwrap_or(Value::Null);
 
-    if !data.get("status").map(truthy).unwrap_or(false)
-        || !matches!(data.get("result"), Some(Value::Array(_)))
-    {
-        let pesan = match data.get("message") {
-            Some(m) if truthy(m) => string_js(m),
-            _ => "TikTok search gagal".to_string(),
-        };
-        return Err(HttpError { message: pesan });
-    }
+    let status_ok = data.get("status").is_some_and(|v| {
+        v.as_bool() == Some(true)
+            || v.as_i64().is_some_and(|n| n != 0)
+            || v.as_str().is_some_and(|s| !s.is_empty())
+    });
+    let items = data
+        .get("result")
+        .and_then(Value::as_array)
+        .filter(|_| status_ok);
+    let Some(items) = items else {
+        let pesan = data
+            .get("message")
+            .and_then(Value::as_str)
+            .filter(|m| !m.is_empty())
+            .unwrap_or("TikTok search gagal");
+        return Err(HttpError {
+            message: pesan.to_string(),
+        });
+    };
 
-    let mut hasil = Vec::new();
-    if let Some(items) = data.get("result").and_then(Value::as_array) {
-        for item in items {
-            let norm = normalisasi_item(item);
-            if norm.get("link").map(truthy).unwrap_or(false) {
-                hasil.push(norm);
-            }
-        }
-    }
+    let hasil = items
+        .iter()
+        .map(normalisasi_item)
+        .filter(|item| {
+            item.get("link")
+                .and_then(Value::as_str)
+                .is_some_and(|link| !link.is_empty())
+        })
+        .collect();
     Ok(Value::Array(hasil))
 }
 
-/// `normalizeItem(item)` (`tiktoksearch.js:26-50`).
 fn normalisasi_item(item: &Value) -> Value {
     let author = item.get("author");
     let stats = item.get("stats");
+    let fullname = teks_terisi(author.and_then(|a| a.get("fullname"))).unwrap_or("");
+    let nickname = teks_terisi(author.and_then(|a| a.get("nickname")))
+        .or((!fullname.is_empty()).then_some(fullname))
+        .unwrap_or("");
 
     let mut penulis = Map::new();
-    penulis.insert(
-        "nickname".to_string(),
-        atau(
-            author.and_then(|a| a.get("nickname")),
-            atau(author.and_then(|a| a.get("fullname")), json!("")),
-        ),
-    );
-    penulis.insert(
-        "fullname".to_string(),
-        atau(author.and_then(|a| a.get("fullname")), json!("")),
-    );
+    penulis.insert("nickname".to_string(), json!(nickname));
+    penulis.insert("fullname".to_string(), json!(fullname));
     penulis.insert(
         "avatar".to_string(),
         normalisasi_url(author.and_then(|a| a.get("avatar"))),
     );
 
     let mut statistik = Map::new();
-    statistik.insert(
-        "plays".to_string(),
-        normalisasi_angka(stats.and_then(|s| s.get("views"))),
-    );
-    statistik.insert(
-        "likes".to_string(),
-        normalisasi_angka(stats.and_then(|s| s.get("likes"))),
-    );
-    statistik.insert(
-        "comments".to_string(),
-        normalisasi_angka(stats.and_then(|s| s.get("comment"))),
-    );
-    statistik.insert(
-        "shares".to_string(),
-        normalisasi_angka(stats.and_then(|s| s.get("share"))),
-    );
-    statistik.insert(
-        "downloads".to_string(),
-        normalisasi_angka(stats.and_then(|s| s.get("download"))),
-    );
+    for (kunci, sumber) in [
+        ("plays", "views"),
+        ("likes", "likes"),
+        ("comments", "comment"),
+        ("shares", "share"),
+        ("downloads", "download"),
+    ] {
+        statistik.insert(
+            kunci.to_string(),
+            normalisasi_angka(stats.and_then(|s| s.get(sumber))),
+        );
+    }
 
     let mut out = Map::new();
-    out.insert("title".to_string(), atau(item.get("title"), json!("")));
+    out.insert("title".to_string(), nilai_atau_kosong(item.get("title")));
     out.insert("cover".to_string(), normalisasi_url(item.get("cover")));
     out.insert(
         "originCover".to_string(),
@@ -107,92 +93,75 @@ fn normalisasi_item(item: &Value) -> Value {
     );
     out.insert(
         "duration".to_string(),
-        atau(item.get("duration"), json!("")),
+        nilai_atau_kosong(item.get("duration")),
     );
-    out.insert("region".to_string(), atau(item.get("region"), json!("")));
-    out.insert("id".to_string(), atau(item.get("id"), json!("")));
+    out.insert("region".to_string(), nilai_atau_kosong(item.get("region")));
+    out.insert("id".to_string(), nilai_atau_kosong(item.get("id")));
     out.insert("author".to_string(), Value::Object(penulis));
     out.insert("stats".to_string(), Value::Object(statistik));
     Value::Object(out)
 }
 
-/// `normalizeUrl(url)` (`tiktoksearch.js:5-11`).
-fn normalisasi_url(url: Option<&Value>) -> Value {
-    let Some(Value::String(s)) = url else {
-        return Value::Null;
-    };
-    if s.is_empty() {
-        return Value::Null;
-    }
-    static RE: std::sync::LazyLock<Regex> =
-        std::sync::LazyLock::new(|| Regex::new(r"https?://").unwrap());
-    if RE.find_iter(s).count() <= 1 {
-        return Value::String(s.clone());
-    }
-    // `url.slice(url.lastIndexOf("http"))` — potong dari kemunculan terakhir.
-    match s.rfind("http") {
-        Some(i) => Value::String(s[i..].to_string()),
-        None => Value::String(s.clone()),
+fn teks_terisi(v: Option<&Value>) -> Option<&str> {
+    v.and_then(Value::as_str).filter(|s| !s.is_empty())
+}
+
+fn nilai_atau_kosong(v: Option<&Value>) -> Value {
+    match v {
+        None | Some(Value::Null) => json!(""),
+        Some(v) => v.clone(),
     }
 }
 
-/// `normalizeNumber(value)` (`tiktoksearch.js:13-24`).
+fn normalisasi_url(url: Option<&Value>) -> Value {
+    let Some(s) = teks_terisi(url) else {
+        return Value::Null;
+    };
+    let mut mulai = 0usize;
+    let mut jumlah = 0usize;
+    for (i, _) in s.match_indices("http") {
+        if s[i..].starts_with("http://") || s[i..].starts_with("https://") {
+            jumlah += 1;
+            mulai = i;
+        }
+    }
+    if jumlah <= 1 {
+        Value::String(s.to_string())
+    } else {
+        Value::String(s[mulai..].to_string())
+    }
+}
+
 fn normalisasi_angka(value: Option<&Value>) -> Value {
     let Some(v) = value else {
         return json!(0);
     };
-    if !truthy(v) {
-        return json!(0);
-    }
-    // `typeof value === "number"` → dikembalikan apa adanya.
     if let Value::Number(n) = v {
         return Value::Number(n.clone());
     }
-
-    let teks = string_js(v);
-    let dibersihkan: String = teks
-        .chars()
-        .filter(|c| {
-            c.is_ascii_digit() || *c == '.' || matches!(c.to_ascii_uppercase(), 'K' | 'M' | 'B')
-        })
-        .collect();
-    let Some(num) = parse_float_js(&dibersihkan) else {
+    let Some(teks) = v.as_str() else {
         return json!(0);
     };
-    let upper = teks.to_uppercase();
-    let faktor = if upper.contains('B') {
-        1_000_000_000.0
-    } else if upper.contains('M') {
-        1_000_000.0
-    } else if upper.contains('K') {
-        1_000.0
-    } else {
-        1.0
+    let teks = teks.trim();
+    if teks.is_empty() {
+        return json!(0);
+    }
+    let bagian: String = teks
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '.')
+        .collect();
+    let Ok(num) = bagian.trim_end_matches('.').parse::<f64>() else {
+        return json!(0);
     };
-    angka_bulat(num * faktor)
+    let faktor = match teks.chars().last().map(|c| c.to_ascii_uppercase()) {
+        Some('B') => 1_000_000_000.0,
+        Some('M') => 1_000_000.0,
+        Some('K') => 1_000.0,
+        _ => 1.0,
+    };
+    angka_bulat((num * faktor).round())
 }
 
-/// `parseFloat` JS untuk string yang cuma berisi digit dan titik.
-fn parse_float_js(s: &str) -> Option<f64> {
-    let mut potongan = String::new();
-    for c in s.trim_start().chars() {
-        // Digit selalu masuk, titik hanya yang pertama; sisanya menghentikan.
-        let diterima = c.is_ascii_digit() || (c == '.' && !potongan.contains('.'));
-        if !diterima {
-            break;
-        }
-        potongan.push(c);
-    }
-    // `parseFloat(".")` = NaN; `parseFloat("1.")` = 1.
-    let potongan = potongan.trim_end_matches('.');
-    if potongan.is_empty() {
-        return None;
-    }
-    potongan.parse::<f64>().ok()
-}
-
-/// `Math.round(...)` sebagai angka JSON; integer ditulis tanpa `.0` supaya
-/// sama dengan `JSON.stringify` JS.
 fn angka_bulat(f: f64) -> Value {
     if f.fract() == 0.0 && f >= i64::MIN as f64 && f <= i64::MAX as f64 {
         Value::Number(serde_json::Number::from(f as i64))
@@ -200,26 +169,6 @@ fn angka_bulat(f: f64) -> Value {
         serde_json::Number::from_f64(f)
             .map(Value::Number)
             .unwrap_or(Value::Null)
-    }
-}
-
-/// `String(value)` JS untuk nilai JSON.
-fn string_js(v: &Value) -> String {
-    match v {
-        Value::String(s) => s.clone(),
-        Value::Bool(b) => b.to_string(),
-        Value::Number(n) => n.to_string(),
-        Value::Null => "null".to_string(),
-        Value::Array(items) => items.iter().map(string_js).collect::<Vec<_>>().join(","),
-        Value::Object(_) => "[object Object]".to_string(),
-    }
-}
-
-/// `a || bawaan` JS.
-fn atau(nilai: Option<&Value>, bawaan: Value) -> Value {
-    match nilai {
-        Some(v) if truthy(v) => v.clone(),
-        _ => bawaan,
     }
 }
 
@@ -342,7 +291,7 @@ mod tests {
     }
 
     #[test]
-    fn status_palsu_melempar_pesan_data_atau_bawaan() {
+    fn status_palsu_melempar_pesan_dari_data_atau_bawaan() {
         let http = stub(r#"{"status":false,"message":"batas tercapai"}"#);
         assert_eq!(
             tiktok_search_video(&http, "q").unwrap_err().message,
@@ -355,7 +304,6 @@ mod tests {
             "TikTok search gagal"
         );
 
-        // body bukan JSON → data string → status undefined → teks bawaan.
         let http = stub("bukan json");
         assert_eq!(
             tiktok_search_video(&http, "q").unwrap_err().message,
@@ -364,12 +312,9 @@ mod tests {
     }
 
     #[test]
-    fn parse_float_dan_sufiks_mengikuti_js() {
-        assert_eq!(parse_float_js("1.2"), Some(1.2));
-        assert_eq!(parse_float_js("1..2"), Some(1.0));
-        assert_eq!(parse_float_js(".5"), Some(0.5));
-        assert_eq!(parse_float_js("."), None);
-        assert_eq!(parse_float_js(""), None);
+    fn normalisasi_angka_membaca_sufiks() {
+        assert_eq!(normalisasi_angka(Some(&json!("1.2"))), json!(1));
+        assert_eq!(normalisasi_angka(Some(&json!(".5"))), json!(1));
         assert_eq!(normalisasi_angka(Some(&json!("3.7K"))), json!(3700));
         assert_eq!(normalisasi_angka(Some(&json!("1MB"))), json!(1_000_000_000));
         assert_eq!(normalisasi_angka(Some(&json!("abc"))), json!(0));

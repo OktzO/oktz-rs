@@ -1,14 +1,10 @@
 //! Kirim URL gambar fake quote iOS ke WhatsApp.
-//!
-//! `Keterbatasan:` cabang `catch` di versi awal menangkap kegagalan `sock.sendMessage`.
-//! Pengiriman sekarang dikerjakan pipeline, jadi cabang itu tidak lagi punya pemicu di
-//! dalam handler.
 
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 
 use crate::tools::phisingataubukan::encode_uri_component;
 
-/// Cabang `if (!targetText)`.
+/// Kartu pakai saat teks kosong.
 pub(crate) fn help(prefix: &str) -> String {
     crate::common::i18n_tr_fill(
         "plugins.iqc.kb1f0248837",
@@ -19,10 +15,7 @@ pub(crate) fn help(prefix: &str) -> String {
     )
 }
 
-/// `text || (m.quoted && m.quoted.text ? m.quoted.text: "")`.
-///
-/// `m.quoted.text` kosong (`""`) diperlakukan sama dengan tidak ada quote —
-/// itu yang membuat `m.quoted.text ?` Guard di versi awal.
+/// Teks utama, fallback ke teks kutipan yang tidak kosong.
 pub(crate) fn target_text(text: &str, quoted: Option<&str>) -> String {
     if !text.is_empty() {
         return text.to_string();
@@ -30,7 +23,7 @@ pub(crate) fn target_text(text: &str, quoted: Option<&str>) -> String {
     quoted.filter(|q| !q.is_empty()).unwrap_or("").to_string()
 }
 
-/// `https://my.izuka-api.xyz/api/canvas/iqc?text=<text>`.
+/// URL API fake quote.
 pub(crate) fn api_url(target: &str) -> String {
     format!(
         "https://my.izuka-api.xyz/api/canvas/iqc?text={}",
@@ -61,8 +54,7 @@ pub fn iqc(ctx: Ctx) -> Reply {
         return Reply::text(help(&ctx.prefix));
     }
 
-    // `await m.react('🕕')` lalu `await m.react('✅')` — `Reply` hanya menyimpan
-    // satu reaksi, jadi yang dipegang adalah reaksi terakhir.
+    // Satu balasan hanya membawa satu reaksi; pakai reaksi sukses.
     Reply::image(MediaSource::url(api_url(&target)), "").with_reaction("✅")
 }
 
@@ -114,7 +106,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let meta = oktz_plugin_api::find("iqc").unwrap().meta.clone();
         assert_eq!(meta.name, "iqc");
         assert_eq!(meta.alias, ["qc2"]);
@@ -130,8 +122,7 @@ mod tests {
         assert!(!meta.is_private);
         assert!(!meta.is_owner);
         assert!(!meta.is_premium);
-        // `pluginConfig` versi awal tidak punya key `example`.
-        assert_eq!(meta.example, "");
+        assert!(meta.example.is_empty());
     }
 
     #[test]
@@ -183,10 +174,9 @@ mod tests {
     }
 
     /// sudah mem-trim `m.text`, jadi teks spasi-tifu tidak
-    /// pernah sampai ke handler. Kalau tetap dipaksakan, `text ||...` di versi awal
-    /// memakai string spasi itu apa adanya (truthy) — bukan help.
+    /// Teks berisi spasi tetap dianggap terisi dan membangun URL.
     #[test]
-    fn a_whitespace_only_text_is_truthy_in_js_and_still_builds_the_url() {
+    fn a_whitespace_only_text_still_builds_the_url() {
         let r = run("   ", None);
         assert_eq!(
             r.media_source(),

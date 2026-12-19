@@ -26,9 +26,7 @@ pub(crate) fn help(prefix: &str) -> String {
     is_bot_admin = false
 )]
 pub fn pinchat(ctx: Ctx) -> Reply {
-    // butuh `sock.chatModify({ pin }, targetJid)` — operasi WA
     // langsung yang belum ada di `Ctx` class A. Juga butuh `m.mentionedJid`,
-    // `m.quoted.sender/participant`, `m.args` — sebagian ada, tapi kiriman
     // ke WA tidak tersedia.
     //
     // `Keterbatasan:` sediakan operasi chatModify lewat `Ctx` (atau router),

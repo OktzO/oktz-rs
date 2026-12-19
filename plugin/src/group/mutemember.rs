@@ -1,6 +1,5 @@
 //! Tambah JID ke `groups[chat].mutedMembers`.
 //!
-//! `Keterbatasan:` `lidToJid`/`findParticipantByNumber` di versi awal membaca `lidCache`
 //! (pemetaan LID → nomor) yang tidak ada di `Ctx`. Yang dipakai di sini cukup penggantian
 //! sufiks `@lid` dan pencocokan `jid` roster, yang selalu berisi nomor telepon asli.
 
@@ -14,12 +13,10 @@ fn is_lid(jid: &str) -> bool {
     jid.ends_with("@lid")
 }
 
-/// `lidToJid` tanpa cache: `jid.replace("@lid", "@s.whatsapp.net")`.
 fn lid_to_jid(jid: &str) -> String {
     jid.replacen("@lid", "@s.whatsapp.net", 1)
 }
 
-/// `raw.replace(/[^0-9]/g, '')` — hanya digit ASCII.
 fn digits_only(raw: &str) -> String {
     raw.chars().filter(char::is_ascii_digit).collect()
 }
@@ -51,19 +48,16 @@ pub(crate) fn resolve_target(ctx: &Ctx) -> String {
     raw
 }
 
-/// `c === n || c.endsWith(n) || n.endsWith(c)` setelah kedua sisi dibuang
 /// bagian `@...` — dipakai untuk mencocokkan nomor dengan/suffix, bukan JID
 /// persis, karena grup bisa menyimpan nomor dengan/tanpa device.
 pub(crate) fn same_number(a: &str, b: &str) -> bool {
     a == b || a.ends_with(b) || b.ends_with(a)
 }
 
-/// `mutedMembers || []`.
 pub(crate) fn muted_members(ctx: &Ctx) -> Vec<String> {
     string_list(ctx.group_field("mutedMembers"))
 }
 
-/// `findParticipantByNumber(...)` — versi roster: `Participant.jid` sudah
 /// nomor telepon, jadi cukup cocokkan bagian sebelum `@`.
 fn is_target_admin(ctx: &Ctx, target_number: &str) -> bool {
     ctx.roster.find(target_number).is_some_and(|p| p.is_admin)
@@ -240,7 +234,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("mutemember").unwrap();
         assert_eq!(p.meta.name, "mutemember");
         assert_eq!(p.meta.alias, ["mutmember", "silentmember", "bisukanmember"]);
@@ -324,7 +318,6 @@ mod tests {
 
     #[test]
     fn a_leading_zero_number_is_not_rewritten_to_62_here() {
-        // `getpp` melakukan normalisasi `0` → `62`; `mutemember` tidak,
         // teks harus mengikuti apa adanya.
         let r = plain(serde_json::json!({}), &["0812345"], &[]);
         assert_eq!(
@@ -399,7 +392,6 @@ mod tests {
 
     #[test]
     fn the_same_number_with_a_device_suffix_counts_as_a_different_entry() {
-        // `endsWith` di versi awal membandingkan string apa adanya, `628333:9` tidak
         // berakhir dengan `628333` dan sebaliknya.
         let r = plain(
             serde_json::json!({"mutedMembers": ["628333@s.whatsapp.net"]}),

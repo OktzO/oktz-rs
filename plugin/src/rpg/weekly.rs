@@ -10,7 +10,6 @@ use crate::tools::kalkulatormbg::thousands_id;
 /// `WEEKLY_COOLDOWN = 7 * 24 * 60 * 60 * 1000`.
 pub(crate) const WEEKLY_COOLDOWN: i64 = 7 * 24 * 60 * 60 * 1000;
 
-/// Sisa cooldown dipecah jadi hari + jam, dipotong ke bawah seperti `Math.floor`.
 pub(crate) fn remaining_text(remaining_ms: i64) -> String {
     let day = 24 * 60 * 60 * 1000;
     let hour = 60 * 60 * 1000;
@@ -42,7 +41,6 @@ pub fn weekly(ctx: Ctx) -> Reply {
         .and_then(Value::as_object)
         .cloned()
         .unwrap_or_default();
-    // `user.cooldowns.weekly || 0` — nol ikut jadi 0, sama saja.
     let last = or_default(cooldowns.get("weekly").and_then(Value::as_i64), 0);
     let now = now_ms();
 
@@ -122,7 +120,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("weekly").unwrap();
         assert_eq!(p.meta.name, "weekly");
         assert_eq!(p.meta.alias, ["mingguan"]);

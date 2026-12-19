@@ -1,17 +1,15 @@
-//! Port `src/scraper/` (JS) ke Rust — dipakai plugin `download/*`, `stalker/*`,
+//! Kumpulan scraper HTTP — dipakai plugin `download/*`, `stalker/*`,
 //! `search/*`, dan `ai/*`.
 //!
-//! Aturan seluruh crate ini:
+//! Aturan crate ini:
 //!
-//! - Satu file JS = satu modul Rust dengan nama snake_case
-//!   (`geminiVision.js` → `gemini_vision.rs`, `logic-bell.js` → `logic_bell.rs`).
+//! - Satu layanan atau fitur = satu modul Rust dengan nama snake_case.
 //! - Fungsi scraper menerima `&dyn HttpGet` sebagai argumen pertama dan
-//!   mengembalikan `Result<serde_json::Value, HttpError>` yang bentuknya sama
-//!   dengan objek yang di-`return` JS. Tidak ada klien jaringan sendiri, tidak
-//!   ada state global.
-//! - Acuan tunggal adalah file JS-nya: kalau JS menelan error dan
-//!   mengembalikan `{ status: false, error }`, port-nya melakukan hal yang
-//!   sama; kalau JS melempar, port-nya `Err`.
+//!   mengembalikan `Result<serde_json::Value, HttpError>`. Tidak ada klien
+//!   jaringan sendiri dan tidak ada state global.
+//! - Kegagalan transport atau parsing menjadi `Err(HttpError)`. Kegagalan
+//!   layanan yang memang dilaporkan sebagai data tetap dikembalikan dalam
+//!   bentuk objek JSON yang disepakati pemanggil.
 //!
 //! Daftar modul di bawah ini dikelola orkestrator.
 

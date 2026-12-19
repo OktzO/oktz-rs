@@ -18,7 +18,7 @@ pub(crate) fn bantuan(nama: &str) -> String {
 /// Nama plugin tidak valid.
 pub(crate) const NAMA_INVALID: &str = "❌ Nama plugin tidak valid.";
 
-/// Plugin tidak ditemukan + daftar mirip.
+/// Plugin tidak ditemukan + daftar serupa.
 pub(crate) fn tidak_ditemukan(nama: &str, push: &str, mirip: &[String]) -> String {
     let mut out = crate::common::i18n_tr_fill(
         "plugins.getplugin.k698007ee0f",
@@ -197,7 +197,6 @@ pub fn getplugin(ctx: Ctx) -> Reply {
         return Reply::text(ctx.tr("plugins.getplugin.k813f6db72b").to_string());
     }
 
-    // `m.args?.[0]?.trim()`.
     let plugin_name = ctx
         .args
         .first()
@@ -294,7 +293,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_dan_alias_sama_dengan_js() {
+    fn meta_dan_alias_sesuai() {
         let p = oktz_plugin_api::find("getplugin").unwrap();
         assert_eq!(p.meta.name, "getplugin");
         assert_eq!(p.meta.alias, ["gp", "getcode", "plugincode", "sourcecode"]);
@@ -361,7 +360,7 @@ mod tests {
     }
 
     #[test]
-    fn caption_pola_js() {
+    fn caption_pola() {
         assert_eq!(
             caption("owner", "menu.js", 1234),
             "📁 *owner/menu.js*\n1234 bytes"

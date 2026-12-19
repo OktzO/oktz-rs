@@ -21,8 +21,7 @@ pub(crate) fn parse_delay(input: &str) -> Option<i64> {
     Some(ms)
 }
 
-/// `formatDelay` — satuan terbesar yang masih muat, `toFixed(0)` jadi
-/// `round-half-up` di versi awal.
+/// `round-half-up` di plugin ini.
 pub(crate) fn format_delay(ms: i64) -> String {
     let n = ms as f64;
     if ms >= 86_400_000 {
@@ -81,8 +80,6 @@ pub(crate) const BAD_FORMAT: &str = "❌ Format salah. Contoh: `5s`, `2m`, `1h`,
     is_bot_admin = false
 )]
 pub fn bcpcjeda(ctx: Ctx) -> Reply {
-    // `db.setting('jedaBcpc') || 5000` — nilai 0 ikut menjadi 5000 karena
-    // `||`, bukan `??`.
     let stored = ctx.setting_i64("jedaBcpc").unwrap_or(0);
     let current = if stored == 0 {
         DEFAULT_DELAY_MS
@@ -96,7 +93,6 @@ pub fn bcpcjeda(ctx: Ctx) -> Reply {
     }
 
     let ms = match parse_delay(input) {
-        // `!ms || ms < 1000` — `!ms` juga menangkap `0`, yang mustahil
         // `parseDelay` karena `\d+` minimal satu digit.
         Some(ms) if ms >= 1000 => ms,
         _ => return Reply::text(crate::common::i18n_tr("plugins.bcpcjeda.k1650855afd")),
@@ -150,14 +146,14 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("bcpcjeda").unwrap();
         assert_eq!(p.meta.name, "bcpcjeda");
         assert_eq!(p.meta.alias, ["delaybcpc", "jedabcpc", "setjedabcpc"]);
         assert_eq!(p.meta.category, "owner");
         assert_eq!(p.meta.description, "Atur jeda broadcast private chat");
         assert_eq!(p.meta.usage, ".bcpcjeda <waktu> (contoh: 5s, 2m, 1h)");
-        // `pluginConfig` versi awal tidak punya `example`, jadi default router
+        // `pluginConfig` plugin ini tidak punya `example`, jadi default router
         // dipakai — bukan tebakan.
         assert_eq!(p.meta.example, "");
         assert_eq!(p.meta.cooldown, 5);
@@ -186,8 +182,7 @@ mod tests {
     }
 
     #[test]
-    fn a_stored_zero_falls_back_to_the_default_like_js_or_does() {
-        // `|| 5000`, bukan `?? 5000` — 0 yang tersimpan jadi 5 detik.
+    fn a_stored_zero_falls_back_to_the_default_like_or_does() {
         assert!(text_of(&run("", serde_json::json!({"jedaBcpc": 0}))).contains("5 detik"));
     }
 

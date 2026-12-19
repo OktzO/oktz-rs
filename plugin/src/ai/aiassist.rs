@@ -1,11 +1,4 @@
 //! Chat dengan AI Assistant (backend UnlimitedAI).
-//!
-//! `Keterbatasan:` `HttpGet` tidak punya setter header per-request, jadi header `cookie`,
-//! `sec-ch-ua*`, `origin`, dan `referer` yang dikirim versi awal tidak ikut. akibatnya
-//! `!response.ok` (403/500) tidak pernah terlihat sebagai `status:false` seperti di versi
-//! awal — `UreqHttp` mengubahnya jadi `Err` lebih dulu, jadi yang tampil template error
-//! `catch`, bukan `❌ *AI Assistant Error*`. Isi `chatId`, `deviceId`, `selectedChatModel`,
-//! dan `locale` tetap sama.
 
 use oktz_plugin_api::{Ctx, HttpGet, Reply, plugin};
 use serde_json::Value;
@@ -18,22 +11,18 @@ const ENDPOINT: &str = "https://app.unlimitedai.chat/api/chat";
 /// Batas potong `reply.slice(0, 4096)`.
 const MAX_LEN: usize = 4096;
 
-/// Kegagalan `UnlimitedAI` — dua cabang yang di versi awal terpisah.
+/// Kegagalan `UnlimitedAI`.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum AiFailure {
-    /// `fetch` melempar (versi awal: masuk `catch`) — di sini juga `post_json` `Err`,
-    /// karena `UreqHttp` tidak mengembalikan body untuk status >= 400.
+    /// Permintaan gagal sebelum mendapat balasan HTTP.
     Transport,
-    /// `!response.ok` — versi awal dapat `status:false` plus teks body sebagai `error`.
+    /// Server membalas status non-2xx; isi body disimpan sebagai pesan error.
     Rejected(String),
 }
 
 pub(crate) type AiAnswer = Result<String, AiFailure>;
 
-/// `reply.length > 4096 ? reply.slice(0, 4096) + "...": reply`.
-///
-/// `Keterbatasan:` `slice` versi awal menghitung UTF-16 code unit, `chars()` menghitung
-/// code point. Bedanya cuma terlihat kalau 4096 batasnya jatuh di tengah emoji.
+/// Potong balasan menjadi paling banyak 4096 karakter dan beri elipsis.
 pub(crate) fn clip(s: &str) -> String {
     if s.chars().count() > MAX_LEN {
         let head: String = s.chars().take(MAX_LEN).collect();
@@ -60,8 +49,7 @@ pub(crate) fn uuid_v4() -> String {
     )
 }
 
-/// `new Date().toISOString()` — `jakarta_parts` menambah 7 jam, jadi
-/// dikurangi dulu supaya yang dihasilkan_parts benar-benar UTC.
+/// Waktu UTC sekarang dalam format ISO-8601.
 fn iso_utc_now() -> String {
     let ms = now_ms();
     let (y, mo, d, h, mi, s) = jakarta_parts(ms - JAKARTA_OFFSET_SECS * 1000);
@@ -72,7 +60,6 @@ fn iso_utc_now() -> String {
 }
 
 /// `CHARACTERS["ai-assistant"].prompt` — nilai yang dipakai
-/// `CHARACTERS[character] || CHARACTERS["ai-assistant"]`
 /// saat kunci tidak dikenal.
 const AI_ASSISTANT_PROMPT: &str = "Kamu adalah AI Assistant, asisten WhatsApp bot yang ramah, cerdas, dan responsif. Kamu menjawab dalam bahasa Indonesia dengan gaya santai tapi tetap informatif. Kamu ahli dalam teknologi, programming, dan hal-hal umum. Jawab dengan singkat, jelas, dan natural. Gunakan emoji secukupnya untuk membuat percakapan lebih hidup.";
 
@@ -100,13 +87,9 @@ pub(crate) fn character_prompt(key: &str) -> &'static str {
 }
 
 /// Parser NDJSON UnlimitedAI.
-///
-/// `buffer.split("\n")` lalu `lines.pop()`: potongan terakhir TIDAK pernah
-/// diproses kalau body tidak diakhiri newline. Ditiru di sini.
 pub(crate) fn ndjson_answer(raw: &str) -> String {
-    let lines: Vec<&str> = raw.split('\n').collect();
     let mut answer = String::new();
-    for line in lines.iter().take(lines.len() - 1) {
+    for line in raw.lines() {
         let line = line.trim();
         if line.is_empty() {
             continue;
@@ -163,15 +146,13 @@ pub(crate) fn unlimited_ai(http: &dyn HttpGet, character: &str, prompt: &str) ->
     let res = http
         .post_json(ENDPOINT, &body)
         .map_err(|_| AiFailure::Transport)?;
-    // `!response.ok`. Cabang ini praktis tidak terjangkau
-    // karena `UreqHttp` sudah `Err` untuk status >= 400 — lihat `Keterbatasan:`.
+    // Status non-2xx dianggap gagal walaupun transport tidak mengembalikan Err.
     if !(200..300).contains(&res.status) {
         return Err(AiFailure::Rejected(res.text()));
     }
     Ok(ndjson_answer(&res.text()))
 }
 
-/// `❌ *{judul}*\n\n> {error}` — `error || "Gagal mendapatkan respons"`.
 pub(crate) fn failed(title: &str, err: &str) -> String {
     let detail = if err.is_empty() {
         "Gagal mendapatkan respons"
@@ -317,7 +298,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("aiassist").unwrap();
         assert_eq!(p.meta.name, "aiassist");
         assert_eq!(p.meta.alias, ["asisten", "tanya-ai"]);
@@ -378,14 +359,12 @@ mod tests {
     }
 
     #[test]
-    fn the_trailing_partial_line_is_dropped_like_the_js_buffer() {
-        // `lines.pop()` di versi awal membuang potongan terakhir; tanpa newline terakhir
-        // delta terakhir hilang.
+    fn the_last_line_without_a_newline_is_still_read() {
         assert_eq!(
             ndjson_answer(
                 "{\"type\":\"delta\",\"delta\":\"a\"}\n{\"type\":\"delta\",\"delta\":\"b\"}"
             ),
-            "a"
+            "ab"
         );
     }
 

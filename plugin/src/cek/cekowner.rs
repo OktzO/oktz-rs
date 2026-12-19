@@ -4,7 +4,6 @@ use oktz_plugin_api::{Ctx, Reply, plugin};
 
 use crate::common::{akses_aktif, akses_entries, akses_id, id_dari_target, joined_strings, now_ms};
 
-/// `Number.prototype.toLocaleString('id-ID')` untuk bilangan bulat.
 pub(crate) fn thousands_id(n: i64) -> String {
     let digits = n.abs().to_string();
     let mut out = String::with_capacity(digits.len() + digits.len() / 3);
@@ -31,7 +30,7 @@ pub(crate) fn resolve_target(ctx: &Ctx) -> (String, String) {
     (jid.clone(), id_dari_target(&jid))
 }
 
-/// `targetNumber.startsWith('0') → '62' + slice(1)`.
+/// Nomor berawalan `0` dinormalisasi ke prefiks `62`.
 pub(crate) fn normalize(mut number: String) -> String {
     if let Some(rest) = number.strip_prefix('0') {
         number = format!("62{rest}");
@@ -76,7 +75,6 @@ pub(crate) fn is_premium_gate(ctx: &Ctx, number: &str) -> bool {
             .any(|n| n == number)
 }
 
-/// `user.energi === -1 ? '∞': (user.energi ?? 0)`.
 pub(crate) fn energi(user: &serde_json::Value) -> String {
     match user.get("energi").and_then(serde_json::Value::as_i64) {
         Some(-1) => "∞".to_string(),
@@ -85,7 +83,6 @@ pub(crate) fn energi(user: &serde_json::Value) -> String {
     }
 }
 
-/// `user.koin === -1 ? '∞': (user.koin ?? 0).toLocaleString('id-ID')`.
 pub(crate) fn koin(user: &serde_json::Value) -> String {
     match user.get("koin").and_then(serde_json::Value::as_i64) {
         Some(-1) => "∞".to_string(),
@@ -94,7 +91,6 @@ pub(crate) fn koin(user: &serde_json::Value) -> String {
     }
 }
 
-/// `user.level ?? 1`.
 pub(crate) fn level(user: &serde_json::Value) -> String {
     user.get("level")
         .and_then(serde_json::Value::as_i64)
@@ -153,8 +149,6 @@ pub fn cekowner(ctx: Ctx) -> Reply {
         )],
     ));
 
-    // `db.getUser(targetJid)` hanya terbaca untuk `sender` atau member grup,
-    // dan mengembalikan `null` untuk user yang belum pernah ada.
     let user = if target_jid == ctx.sender {
         (!ctx.user_data.is_null()).then_some(&ctx.user_data)
     } else {
@@ -219,7 +213,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("cekowner").unwrap();
         assert_eq!(p.meta.name, "cekowner");
         assert_eq!(p.meta.alias, ["ownerinfo"]);
@@ -229,7 +223,7 @@ mod tests {
         assert_eq!(p.meta.example, ".cekowner");
         assert_eq!(p.meta.cooldown, 5);
         assert_eq!(p.meta.energi, 0);
-        assert!(p.meta.is_premium, "isPremium: true di JS");
+        assert!(p.meta.is_premium, "metadata premium aktif");
         assert!(!p.meta.is_group && !p.meta.is_private);
         assert!(!p.meta.is_owner && !p.meta.is_admin && p.meta.is_enabled);
     }
@@ -378,7 +372,7 @@ mod tests {
         assert!(text.contains("👤 User: @628111"), "{text}");
         assert!(
             text.contains("🏷️ Role: *👑 Owner • 🤝 Partner • 💎 Premium*"),
-            "urutan role harus sama seperti push di JS: {text}"
+            "urutan role harus sesuai: {text}"
         );
         assert!(text.contains("📊 Owner DB: *Ya*"), "{text}");
         assert_eq!(mentions, vec![ME.to_string()]);
@@ -408,7 +402,7 @@ mod tests {
     }
 
     #[test]
-    fn missing_store_fields_use_the_js_defaults() {
+    fn missing_store_fields_use_defaults() {
         let ctx = Ctx {
             user_data: serde_json::json!({"koin": 12500}),
             ..base()

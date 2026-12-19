@@ -1,9 +1,7 @@
 //! Unduh project/preset Alight Motion.
 //!
-//! `Keterbatasan:` versi awal mengirim `document: { url }` (sumber `Url`, bukan byte), dan
-//! nama berkas memakai `config.bot.name`. Di `Ctx::default()` nama bot kosong, jadi tes di
-//! bawah menghasilkan `AlightMotion_.zip`; produksi (lebih `Runtime::from_config`)
-//! menghasilkan `AlightMotion_Oktz Bot.zip` seperti versi awal.
+//! Dokumen dikirim sebagai URL dan nama berkas memakai `config.bot.name`; bila nama
+//! bot kosong hasilnya `AlightMotion_.zip`.
 
 use oktz_plugin_api::{Ctx, HttpCall, MediaSource, Reply, plugin};
 use serde_json::Value;
@@ -35,13 +33,12 @@ fn api_url(target_url: &str) -> String {
     )
 }
 
-/// `data.status` truthy, `data.data` ada,
-/// `data.data.url` string tidak kosong. `||` versi awal membuat `0`/`""`/`null` gagal,
-// jadi `as_str` yang kosong ikut ditolak.
+/// Respons valid bila `status` bernilai benar, `data` ada, dan `data.url`
+/// berupa string tidak kosong.
 fn download_url(body: &Value) -> Option<String> {
     let status_ok = body
         .get("status")
-        .is_some_and(crate::common::js_truthy_value);
+        .is_some_and(crate::download::nilai_terisi_ref);
     let d = body.get("data").filter(|v| status_ok && !v.is_null())?;
     d.get("url")
         .and_then(Value::as_str)
@@ -49,10 +46,7 @@ fn download_url(body: &Value) -> Option<String> {
         .map(String::from)
 }
 
-/// + `config.errorTemplate`.
-///
-/// `pushName || 'User'` jadi `'User'` karena `m.pushName` tidak ada di `Ctx`;
-// `prefix || '.'` dan `command || '?'` tetap dihormati.
+/// Template error dengan fallback `User`, prefix `.`, dan command `?`.
 #[plugin(
     name = "alightmotiondl",
     alias = ["alightmotion", "amdl"],
@@ -71,8 +65,7 @@ pub fn alightmotion(ctx: Ctx) -> Reply {
         return Reply::text(help(&ctx.prefix));
     }
 
-    // `m.react("🕕")` di `:31` terjadi sebelum pemeriksaan; `Reply` hanya mampu
-    // membawa satu reaksi, jadi yang ikut ke balasan hanyalah reaksi penutup.
+    // Satu balasan hanya membawa reaksi penutup.
     let Ok(res) = ctx.http.call(
         &HttpCall::get(api_url(text))
             .header("User-Agent", UA)
@@ -196,7 +189,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("alightmotiondl").unwrap();
         assert_eq!(p.meta.name, "alightmotiondl");
         assert_eq!(p.meta.alias, ["alightmotion", "amdl"]);
@@ -230,7 +223,7 @@ mod tests {
     }
 
     #[test]
-    fn url_di_encode_seperti_encode_uri_component_js() {
+    fn url_di_encode_sebagai_komponen_uri() {
         assert_eq!(
             api_url("https://alight.link/abc"),
             "https://kyzznekoo.zone.id/api/alightmotion/download?url=https%3A%2F%2Falight.link%2Fabc"

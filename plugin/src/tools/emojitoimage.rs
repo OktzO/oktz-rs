@@ -33,15 +33,14 @@ fn api_url(emoji: &str, style: &str, api_key: &str) -> String {
     )
 }
 
-/// `String(v)` untuk nilai JSON yang masuk ke template literal — sama
-/// : objek/array jadi `"[object Object]"`.
-fn js_str(v: &Value) -> String {
+/// Mengubah nilai JSON menjadi teks.
+fn teks_json(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
-        Value::Null => "null".to_string(),
+        Value::Null => String::new(),
         Value::Bool(b) => b.to_string(),
         Value::Number(_) => v.to_string(),
-        _ => "[object Object]".to_string(),
+        other => other.to_string(),
     }
 }
 
@@ -78,9 +77,7 @@ pub fn emojitoimage(ctx: Ctx) -> Reply {
     };
     let body = res.json().unwrap_or(Value::Null);
 
-    let status_ok = body
-        .get("status")
-        .is_some_and(crate::common::js_truthy_value);
+    let status_ok = body.get("status").is_some_and(crate::tools::bernilai_ref);
     let url = body
         .get("data")
         .and_then(|d| d.get("url"))
@@ -92,14 +89,13 @@ pub fn emojitoimage(ctx: Ctx) -> Reply {
     }
     let url = url.unwrap();
 
-    // `${data.data.code || "-"}`: nilai falsy versi awal jadi `-`.
     let code_val = body
         .get("data")
         .and_then(|d| d.get("code"))
         .cloned()
         .unwrap_or(Value::Null);
-    let code = if crate::common::js_truthy_value(&code_val) {
-        js_str(&code_val)
+    let code = if crate::tools::bernilai_ref(&code_val) {
+        teks_json(&code_val)
     } else {
         "-".to_string()
     };

@@ -1,9 +1,5 @@
 //! `groups[chat].groupRules`.
 //!
-//! `Keterbatasan:` sumber teks di versi awal adalah `m.text?.trim() || (m.quoted?.body ||
-//! m.quoted?.text || '')`. `Ctx` tidak membawa pesan yang di-reply, jadi cabang kedua tidak
-//! bisa dipindah; plugin hanya menerima teks yang ikut diketik. Kalau quotes di
-//! Instrumentasikan nanti, tambahkan `quoted: Option<Quoted>` ke `Ctx` dan pulihkan cabang
 //! itu.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
@@ -86,7 +82,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("setrulesgrup").unwrap();
         assert_eq!(p.meta.name, "setrulesgrup");
         assert_eq!(p.meta.alias, ["setgrouprules", "setaturangrup"]);
@@ -149,7 +145,7 @@ mod tests {
         let p = oktz_plugin_api::find("setrulesgrup").unwrap();
         assert!(
             p.meta.example.contains('\n'),
-            "contoh di JS itu multibaris: {:?}",
+            "contoh multibaris: {:?}",
             p.meta.example
         );
     }

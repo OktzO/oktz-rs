@@ -1,16 +1,10 @@
 //! Mencari artikel Wikipedia bahasa Indonesia.
 //!
-//! `Keterbatasan:` versi awal memakai `cheerio` untuk parse halaman artikel Wikipedia
-//! (`#firstHeading`, `.tagline`, `.mw-parser-output > section`, `.infobox tr`,
-//! `.mw-parser-output img`). `oktz-plugins` tidak punya parser HTML, jadi semua dipakai
-//! manual di bawah. Elemen yang di-remove di versi awal (`script`, `style`, `.infobox` dll)
-//! dilewati saat ekstraksi teks.
-//!
-//! `Keterbatasan:` `fixUrl` untuk URL protokol-relatif (`//`) dan relativ (`/`). `uniqueBy`
-//! untuk dedup gambar berdasarkan URL.
-//!
-//! `Keterbatasan:` `sock.sendMessage({ image, caption })` menjadi
-//! `Reply::image(MediaSource::Url)` dengan caption.
+//! Halaman artikel diparse manual (`#firstHeading`, `.tagline`,
+//! `.mw-parser-output > section`, `.infobox tr`, `.mw-parser-output img`) tanpa
+//! parser HTML; `script`, `style`, `.infobox` dll dilewati saat ekstraksi teks.
+//! URL protokol-relatif/relatif dinormalisasi, gambar dideduplikasi berdasarkan URL,
+//! dan hasil dikirim lewat `Reply::image`.
 
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 use serde_json::Value;
@@ -98,7 +92,7 @@ fn get_full_article(http: &dyn oktz_plugin_api::HttpGet, title: &str) -> Result<
     })
 }
 
-/// Hapus elemen yang di-remove di versi awal: script, style, noscript, sup.reference,
+/// Hapus elemen yang tidak relevan: script, style, noscript, sup.reference,
 /// .mw-editsection.navbox.metadata.ambox.hatnote.toc, #toc,
 /// table.vertical-navbox. Pendekatan sederhana: hapus sejumlah pasang tag.
 fn remove_unwanted(html: &str) -> String {
@@ -194,7 +188,7 @@ fn remove_by_class_or_id(html: &str, selector: &str) -> String {
 /// Ekstraksi teks dari elemen dengan id tertentu.
 fn extract_by_id(html: &str, id: &str) -> Option<String> {
     let pola = format!("id=\"{id}\"");
-    // Elemen pertama saja, sama seperti selector `cheerio` di versi awal.
+    // Elemen pertama saja.
     if let Some(abs) = html.find(&pola) {
         let tag_end = abs + html[abs..].find('>')? + 1;
         let after = &html[tag_end..];
@@ -207,7 +201,7 @@ fn extract_by_id(html: &str, id: &str) -> Option<String> {
 /// Ekstraksi teks dari elemen pertama dengan class tertentu.
 fn extract_by_class(html: &str, class: &str) -> Option<String> {
     let pola = format!("class=\"{class}\"");
-    // Elemen pertama saja, sama seperti selector `cheerio` di versi awal.
+    // Elemen pertama saja.
     if let Some(abs) = html.find(&pola) {
         let tag_start = html[..abs].rfind('<').unwrap_or(abs);
         let tag_end = abs + html[abs..].find('>')? + 1;
@@ -427,7 +421,7 @@ fn collapse_whitespace(text: &str) -> String {
     out.trim().to_string()
 }
 
-/// `fixUrl` — URL protokol-relatif dan relativ. versi awal mengabaikan `base`
+/// `fixUrl` — URL protokol-relatif dan relatif diselesaikan terhadap `base`
 /// selalu memakai `BASE`.
 fn fix_url(url: &str, _base_url: &str) -> Option<String> {
     if url.is_empty() {

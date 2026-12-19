@@ -1,10 +1,7 @@
-//! Status hubungan `user.fun.pasangan`.
+//! Cek status hubungan dengan pasangan tersimpan.
 //!
-//! `Keterbatasan:` `Ctx` hanya membawa store untuk `sender` (`user_data`) dan untuk member
-//! grup (`Participant::data`). Target dari quote/mention/angka yang TIDAK ada di roster
-//! diperlakukan seperti `db.getUser(...) || {}` — sama dengan user yang belum pernah ada,
-//! jadi jawabannya "tidak punya pasangan". Akibatnya `isMutual` hanya bisa `true` untuk
-//! pasangan yang ada di roster.
+//! `Ctx` hanya membawa data milik sender dan peserta roster grup; target di luar roster
+//! dilaporkan belum punya pasangan.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
@@ -14,7 +11,6 @@ const HEADER: &str = "*sᴛᴀᴛᴜs ʜᴜʙᴜɴɢᴀɴ*";
 
 pub(crate) const NO_PAIR_REACT: &str = "💔";
 
-/// Target + flag `isOther`, urutan cabang versi awal persis:
 /// `quoted` → `mentionedJid[0]` → `args[0]` (hanya 6..19 digit).
 pub(crate) fn resolve_target(ctx: &Ctx) -> (String, bool) {
     if let Some(q) = ctx.quoted() {
@@ -41,7 +37,6 @@ fn nama(target: &str, is_other: bool) -> String {
     }
 }
 
-/// `db.getUser(jid).fun?.pasangan` — `None` kalau tidak ada pasangannya.
 pub(crate) fn pasangan_of(ctx: &Ctx, jid: &str) -> Option<String> {
     let fun = if jid == ctx.sender {
         ctx.user_field("fun")
@@ -172,7 +167,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("cekpacar").unwrap();
         assert_eq!(p.meta.name, "cekpacar");
         assert_eq!(p.meta.alias, ["pacar", "pasangan", "gebetan"]);
@@ -233,7 +228,6 @@ mod tests {
     #[test]
     fn a_numeric_argument_is_only_accepted_between_6_and_19_digits() {
         let mut ctx = base();
-        // `num.length > 5 && num.length < 20` — batas dikecualikan.
         for (arg, expected_other) in [
             ("12345", false),
             ("123456", true),

@@ -6,18 +6,16 @@
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
-use crate::common::js_truthy_value;
+use crate::owner::bernilai_ref;
 
-/// `db.setting('autoTyping') ?? config.features?.autoTyping ?? true`.
 ///
-/// Rantai `??` hanya jatuh ke ruas berikutnya saat nilainya `null`/`undefined`,
 /// jadi nilai `false` yang tersimpan tetap terbaca `false`. Ruas terakhir
 /// selalu `true`: `features.autoTyping = true` dan `Ctx`
 /// tidak membawa `config`, jadi konstantanya memang tidak bisa berubah.
 fn current(ctx: &Ctx) -> bool {
     match ctx.setting("autoTyping") {
         None | Some(serde_json::Value::Null) => true,
-        Some(v) => js_truthy_value(v),
+        Some(v) => bernilai_ref(v),
     }
 }
 
@@ -38,7 +36,6 @@ fn current(ctx: &Ctx) -> bool {
     is_bot_admin = false
 )]
 pub fn autotyping(ctx: Ctx) -> Reply {
-    // `m.text?.toLowerCase()?.trim()` — lowercase dulu,
     // baru trim. Urutannya tidak bisa dibalik tanpa mengubah hasil
     // input berisi huruf besar non-ASCII.
     let lowered = ctx.text.to_lowercase();
@@ -92,7 +89,7 @@ pub fn autotyping(ctx: Ctx) -> Reply {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::common::js_truthy;
+    use crate::owner::bernilai;
     use serde_json::Value;
 
     fn run(text: &str, settings: Value) -> Reply {
@@ -125,7 +122,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("autotyping").unwrap();
         assert_eq!(p.meta.name, "autotyping");
         assert_eq!(p.meta.alias, ["typing", "autoketik"]);
@@ -166,7 +163,6 @@ mod tests {
 
     #[test]
     fn a_missing_setting_falls_through_to_the_config_default() {
-        // `?? config.features?.autoTyping ?? true` dengan `autoTyping: true`
         // Key yang belum pernah ditulis tetap AKTIF.
         assert!(text_of(&run("", serde_json::json!({}))).contains("*Aktif ✅*"));
         assert!(
@@ -177,7 +173,6 @@ mod tests {
 
     #[test]
     fn a_stored_false_is_not_overwritten_by_the_default() {
-        // `??` hanya menangkap null/undefined — `false` harus tetap Nonaktif.
         assert!(
             text_of(&run("", serde_json::json!({"autoTyping": false}))).contains("*Nonaktif ❌*")
         );
@@ -236,7 +231,6 @@ mod tests {
 
     #[test]
     fn the_option_is_lowercased_and_trimmed_before_matching() {
-        // `m.text?.toLowerCase()?.trim()` — " ON " tetap kena cabang `on`.
         for text in ["ON", "  on  ", "On"] {
             assert_eq!(
                 stored(&run(text, serde_json::json!({}))),
@@ -255,7 +249,6 @@ mod tests {
 
     #[test]
     fn switching_does_not_react() {
-        // versi awal tidak memanggil `m.react` di kedua cabang; `saluranCtx()` pun
         // bukan reaksi. Reply harus polos.
         for text in ["on", "off"] {
             match run(text, serde_json::json!({})).without_mutations() {
@@ -266,10 +259,8 @@ mod tests {
     }
 
     #[test]
-    fn a_non_boolean_stored_value_keeps_the_js_truthiness() {
-        // `${current ?...}` memakai operator ternary, bukan perbandingan
-        // `=== true` — string non-kosong tetap truthy seperti di versi awal.
-        assert!(js_truthy(Some(&serde_json::json!("ya"))));
+    fn a_non_boolean_stored_value_keeps_the_truthiness() {
+        assert!(bernilai(Some(&serde_json::json!("ya"))));
         assert!(text_of(&run("", serde_json::json!({"autoTyping": "ya"}))).contains("*Aktif ✅*"));
         assert!(text_of(&run("", serde_json::json!({"autoTyping": ""}))).contains("*Nonaktif ❌*"));
         assert!(text_of(&run("", serde_json::json!({"autoTyping": 0}))).contains("*Nonaktif ❌*"));

@@ -1,15 +1,7 @@
 //! Buat nomor transaksi untuk satu produk.
-//!
-//! `Keterbatasan:` TIGA langkah versi awal TIDAK diimplementasikan, semuanya di luar `Ctx`:
-//! `config.owner.number`, `config.store.payment`, dan `config.store.qris`; pengiriman
-//! gambar/video produk lewat `sock.sendMessage`; dan notifikasi ke admin lewat
-//! `sock.sendMessage(ownerJid...)`. Reply hanya boleh satu, jadi blok instruksi pembayaran
-//! digabung ke balasan pesanan — nomor transaksi, yang justru bagian penting, tetap utuh.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
-/// `String(n).padStart(3, '0')`.
-///
 /// BUKAN `common::pad_start3` — itu alat sel kolom album yang mengisi
 /// spasi di kanan, bukan nol di kiri.
 fn pad3(n: i64) -> String {
@@ -21,13 +13,9 @@ fn pad3(n: i64) -> String {
     }
 }
 
-/// `storeTrxCounter`.
 const COUNTER: &str = "storeTrxCounter";
-/// `storeTransactions` — objek `{ trxId → transaksi }`.
 const TRX: &str = "storeTransactions";
 
-/// `(Rp " + n.toLocaleString("id-ID"))` — pemisah ribuan titik, sama
-/// `formatNumber` yang dipakai.
 pub(crate) fn rupiah(n: i64) -> String {
     let digits = n.abs().to_string();
     let mut out = String::new();
@@ -40,7 +28,6 @@ pub(crate) fn rupiah(n: i64) -> String {
     format!("Rp {}{}", if n < 0 { "-" } else { "" }, out)
 }
 
-/// `typeIcon` produk.
 fn icon(p: &serde_json::Value) -> &'static str {
     if crate::store::liststok::is_fisik(p) {
         "📦"
@@ -49,7 +36,6 @@ fn icon(p: &serde_json::Value) -> &'static str {
     }
 }
 
-/// `type === 'fisik' ? 'Fisik': 'Digital'`.
 fn type_label(p: &serde_json::Value) -> &'static str {
     if crate::store::liststok::is_fisik(p) {
         "Fisik"
@@ -59,7 +45,6 @@ fn type_label(p: &serde_json::Value) -> &'static str {
 }
 
 /// Stok `-1` = unlimited. Fisik dilihat dari `stock`, digital
-/// `stockItems` — `undefined > 0` = false, jadi digital tanpa `stockItems`
 /// selalu habis kecuali unlimited.
 fn available(p: &serde_json::Value) -> bool {
     if p.get("stock").and_then(|v| v.as_i64()) == Some(-1) {
@@ -112,7 +97,6 @@ fn out_of_stock(p: &serde_json::Value) -> String {
     )
 }
 
-/// Dua blok `m.reply` di versi awal digabung jadi satu balasan.
 fn receipt(trx_id: &str, p: &serde_json::Value) -> String {
     let mut txt = crate::common::i18n_tr("plugins.beli.k0a7b1d087e");
     txt.push_str(&crate::common::i18n_tr_fill(
@@ -130,7 +114,6 @@ fn receipt(trx_id: &str, p: &serde_json::Value) -> String {
         &[("p0", &format!("{}", rupiah(price_of(p))))],
     ));
     if let Some(orig) = p.get("originalPrice").and_then(|v| v.as_i64()) {
-        // `if (product.originalPrice)` — 0 falsy, jadi tidak dicetak.
         txt.push_str(&format!("🏷️ ~~{}~~\n", rupiah(orig)));
     }
     if let Some(desc) = p.get("description").and_then(|v| v.as_str()) {
@@ -176,7 +159,7 @@ pub fn beli(ctx: Ctx) -> Reply {
         .text
         .split_whitespace()
         .next()
-        .and_then(crate::common::parse_int)
+        .and_then(|s| s.trim().parse::<i64>().ok())
         .map_or(-1, |n| n - 1);
 
     if idx < 0 || idx >= products.len() as i64 {
@@ -242,8 +225,6 @@ mod tests {
     use super::*;
     use serde_json::Value;
 
-    /// `beli` juga alias di versi awal, jadi `find("beli")`
-    /// mengembalikan shop lebih dulu. Lookup by name, bukan by key.
     fn plugin() -> &'static oktz_plugin_api::PluginEntry {
         oktz_plugin_api::all_plugins()
             .iter()
@@ -291,7 +272,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = plugin();
         assert_eq!(p.meta.name, "beli");
         assert_eq!(p.meta.alias, ["order", "pesan", "buy"]);

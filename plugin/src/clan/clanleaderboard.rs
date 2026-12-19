@@ -5,8 +5,7 @@ use serde_json::Value;
 
 use crate::clan::clancreate::{clans, emblem, field_num, field_str, members};
 
-/// `getRankTitle(level)` — emblem saja, tanpa nama tier
-/// seperti. Dua fungsi itu berbeda dan tidak boleh disatukan.
+/// Emblem pangkat clan berdasarkan level.
 pub(crate) fn rank_emoji(level: i64) -> &'static str {
     match level {
         l if l >= 50 => "👑",
@@ -18,8 +17,6 @@ pub(crate) fn rank_emoji(level: i64) -> &'static str {
     }
 }
 
-/// `(wins * 100) + exp + (level * 500)` — `|| 1` untuk level, jadi clan tanpa
-/// level dihitung sebagai level 1.
 pub(crate) fn score(clan: &Value) -> f64 {
     let level = field_num(clan, "level");
     let level = if level == 0.0 { 1.0 } else { level };
@@ -31,8 +28,6 @@ fn level_of(clan: &Value) -> i64 {
     if l == 0 { 1 } else { l }
 }
 
-/// `((wins / total) * 100).toFixed(0)` — TANPA desimal, berbeda
-/// `claninfo` yang `toFixed(1)`.
 fn win_rate0(wins: i64, losses: i64) -> String {
     let total = wins + losses;
     if total > 0 {
@@ -42,7 +37,6 @@ fn win_rate0(wins: i64, losses: i64) -> String {
     }
 }
 
-/// `medals[i] || `${i + 1}.`` — tiga medali, sisanya nomor.
 fn medal(index: usize) -> String {
     match index {
         0 => "🥇".to_string(),
@@ -52,10 +46,6 @@ fn medal(index: usize) -> String {
     }
 }
 
-/// Urutan `Array.prototype.sort` versi awal: V8 stabilize, jadi comparator
-/// mengembalikan 0 tidak mengubah urutan asli. `slice::sort_by` di Rust tidak
-/// dijamin stable, jadi indeks asli ikut disimpan dan dipakai sebagai
-/// tie-break — urutan clan dengan skor kembar jadi sama dengan versi awal.
 pub(crate) fn ranked<'a>(all: &[(&'a String, &'a Value)]) -> Vec<(&'a String, &'a Value)> {
     let mut idx: Vec<usize> = (0..all.len()).collect();
     idx.sort_by(|a, b| {
@@ -172,7 +162,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("clanleaderboard").unwrap();
         assert_eq!(p.meta.name, "clanleaderboard");
         assert_eq!(p.meta.alias, ["clanlb", "topclan", "guildrank"]);
@@ -204,11 +194,9 @@ mod tests {
 
     #[test]
     fn the_score_ordering_and_every_tier_boundary_hold() {
-        // wins=1 (100) vs exp=99 → wins menang meski level jauh lebih tinggi.
         let a = clan("A", 1, 0, 99, 1, 1);
         let b = clan("B", 0, 0, 100, 1, 1);
         assert!(score(&a) > score(&b));
-        // level menambah 500 per tingkat.
         let hi = clan("A", 0, 0, 0, 2, 1);
         let lo = clan("B", 0, 0, 400, 1, 1);
         assert!(score(&hi) > score(&lo), "level 2 = 1000 vs exp 400");
@@ -255,7 +243,6 @@ mod tests {
         let line = row(0, &clan("A", 7, 3, 0, 5, 2));
         assert!(line.contains("🥈 Lv.5 · 7W/3L (70%) · 👥 2"), "{line}");
 
-        // `totalGames === 0` → `—`, bukan `NaN%`.
         let line = row(3, &clan("B", 0, 0, 0, 1, 1));
         assert!(line.contains("(—%)"), "tanpa war: {line}");
         assert!(line.starts_with("4. "), "medali habis → nomor: {line}");

@@ -8,8 +8,8 @@ use oktz_core::error::{Error, Result};
 /// Skema tabel Turso yang dipakai bot:
 /// - `stores(key TEXT PRIMARY KEY, data TEXT, updated_at INTEGER)` — blob JSON
 ///   per store (`users`, `groups`, `settings`, ...).
-/// - `session_creds(scope TEXT PRIMARY KEY, creds TEXT, updated_at INTEGER)`.
-/// - `session_keys(scope, category, id, data, updated_at, PK(scope,category,id))`.
+/// - `session_state(scope TEXT PRIMARY KEY, creds TEXT, db TEXT, ident TEXT, updated_at INTEGER)`
+///   — snapshot sesi utuh per scope.
 pub struct TursoStore {
     pub url: String,
     pub auth_token: String,
@@ -98,12 +98,10 @@ impl TursoStore {
         }
     }
 
-    /// Membuat tabel bila belum ada — idempoten.
+    /// Membuat tabel yang dipakai runtime bila belum ada — idempoten.
     pub async fn ensure_tables(&self, conn: &libsql::Connection) -> Result<()> {
         for sql in [
             "CREATE TABLE IF NOT EXISTS stores (key TEXT PRIMARY KEY, data TEXT, updated_at INTEGER)",
-            "CREATE TABLE IF NOT EXISTS session_creds (scope TEXT PRIMARY KEY, creds TEXT, updated_at INTEGER)",
-            "CREATE TABLE IF NOT EXISTS session_keys (scope TEXT, category TEXT, id TEXT, data TEXT, updated_at INTEGER, PRIMARY KEY (scope, category, id))",
             "CREATE TABLE IF NOT EXISTS session_state (scope TEXT PRIMARY KEY, creds TEXT, db TEXT, ident TEXT, updated_at INTEGER)",
         ] {
             conn.execute(sql, ())
@@ -185,101 +183,8 @@ impl TursoStore {
         Ok(out)
     }
 
-    /// Statistik `session_keys` per kategori.
-    pub async fn session_key_stats(
-        &self,
-        conn: &libsql::Connection,
-        scope: &str,
-    ) -> Result<Vec<(String, i64, i64)>> {
-        let mut rows = conn
-            .query(
-                "SELECT category, COUNT(*), SUM(LENGTH(data)) FROM session_keys WHERE scope = ?1 GROUP BY category",
-                [scope],
-            )
-            .await
-            .map_err(turso_err("session_key_stats"))?;
-        let mut out = Vec::new();
-        while let Some(row) = rows
-            .next()
-            .await
-            .map_err(turso_err("session_key_stats next"))?
-        {
-            out.push((
-                row.get::<String>(0).map_err(turso_err("stats cat"))?,
-                row.get::<i64>(1).map_err(turso_err("stats cnt"))?,
-                row.get::<i64>(2).map_err(turso_err("stats bytes"))?,
-            ));
-        }
-        Ok(out)
-    }
-
-    /// UPSERT generik tabel mirror session — `v` = seluruh row sebagai JSON.
-    ///
-    /// `pub(crate)` juga dipakai `oktz-wa` yang membaca SQLite lokal via
-    /// diesel lalu menyalinnya ke sini (mirror per-baris, plan Task 3).
-    ///
-    /// Nama tabel divalidasi `[a-zA-Z0-9_]` sebelum masuk SQL — pemanggil
-    /// memakai konstanta, tapi fungsi ini `pub` (review M5).
-    pub async fn upsert_mirror_rows(
-        &self,
-        conn: &libsql::Connection,
-        table: &str,
-        rows: &[(i64, &serde_json::Value)],
-    ) -> Result<()> {
-        if rows.is_empty() {
-            return Ok(());
-        }
-        if !table
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_')
-            || table.is_empty()
-        {
-            return Err(Error::Config(format!(
-                "turso: nama tabel mirror tidak sah: {table:?}"
-            )));
-        }
-        conn.execute(
-            &format!("CREATE TABLE IF NOT EXISTS {table} (k INTEGER PRIMARY KEY, v TEXT)"),
-            (),
-        )
-        .await
-        .map_err(turso_err(&format!("buat tabel {table}")))?;
-        // Satu statement multi-VALUES per chunk — N round-trip jadi N/chunk
-        // (review I2; ribuan row session = ribuan HTTP request kalau per-baris).
-        const CHUNK: usize = 100;
-        for chunk in rows.chunks(CHUNK) {
-            let mut sql = format!("INSERT INTO {table} (k, v) VALUES ");
-            for (i, (_, json)) in chunk.iter().enumerate() {
-                if i > 0 {
-                    sql.push_str(", ");
-                }
-                // Escaping satu-satunya: kutip ganda di dalam JSON string.
-                let data = serde_json::to_string(json).map_err(Error::from)?;
-                let escaped = data.replace('\'', "''");
-                sql.push_str(&format!("({}, '{}')", chunk[i].0, escaped));
-            }
-            sql.push_str(" ON CONFLICT(k) DO UPDATE SET v = excluded.v");
-            conn.execute(&sql, ())
-                .await
-                .map_err(turso_err(&format!("upsert {table}")))?;
-        }
-        Ok(())
-    }
-
-    /// UPSERT satu baris (pembungkus `upsert_mirror_rows`).
-    pub async fn upsert_mirror_row(
-        &self,
-        conn: &libsql::Connection,
-        table: &str,
-        k: i64,
-        row_json: &serde_json::Value,
-    ) -> Result<()> {
-        self.upsert_mirror_rows(conn, table, &[(k, row_json)]).await
-    }
-
     /// Snapshot sesi utuh: creds.json + db SQLite (gzip+base64) + sidik
-    /// identitas — satu row per scope. Pengganti `session_creds` +
-    /// `session_keys` + tabel mirror per-baris.
+    /// identitas — satu row per scope.
     pub async fn put_session_state(
         &self,
         conn: &libsql::Connection,
@@ -365,16 +270,15 @@ impl TursoStore {
         Ok(out)
     }
 
-    /// Bersihkan snapshot basi: scope non-`main` + isi tabel legacy
-    /// `session_creds`/`session_keys`. `main` (sesi aktif) TIDAK disentuh.
-    /// Backup `purged-<ms>` yang lebih muda dari 24 jam dipertahankan karena
-    /// masih jadi satu-satunya jalur pulih manual.
-    /// `(jumlah backup terhapus, legacy ada isinya)`.
+    /// Bersihkan snapshot basi: scope non-`main`. `main` (sesi aktif) TIDAK
+    /// disentuh. Backup `purged-<ms>` yang lebih muda dari 24 jam dipertahankan
+    /// karena masih jadi satu-satunya jalur pulih manual.
+    /// Mengembalikan jumlah backup yang terhapus.
     pub async fn clear_session_backups(
         &self,
         conn: &libsql::Connection,
         now_ms: i64,
-    ) -> Result<(usize, bool)> {
+    ) -> Result<usize> {
         let batas = now_ms - 24 * 3_600_000;
         let mut removed = 0usize;
         for scope in self.list_session_scopes(conn).await? {
@@ -392,15 +296,7 @@ impl TursoStore {
                 removed += 1;
             }
         }
-        let mut legacy = false;
-        for sql in ["DELETE FROM session_creds", "DELETE FROM session_keys"] {
-            let n = conn
-                .execute(sql, ())
-                .await
-                .map_err(turso_err("clear_session_backups legacy"))?;
-            legacy = legacy || n > 0;
-        }
-        Ok((removed, legacy))
+        Ok(removed)
     }
 }
 
@@ -544,62 +440,45 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn upsert_mirror_row_upserts_not_duplicates() {
+    async fn ensure_tables_creates_only_active_schema() {
         let (store, conn) = mem().await;
-        store
-            .upsert_mirror_row(
-                &conn,
-                "identities",
-                0,
-                &serde_json::json!({"a":"satu","b":"0102"}),
-            )
-            .await
-            .unwrap();
-        store
-            .upsert_mirror_row(&conn, "identities", 1, &serde_json::json!({"a":"dua"}))
-            .await
-            .unwrap();
-        store
-            .upsert_mirror_row(
-                &conn,
-                "identities",
-                1,
-                &serde_json::json!({"a":"dua-revisi"}),
-            )
-            .await
-            .unwrap();
         let mut rows = conn
-            .query("SELECT COUNT(*) FROM identities", ())
+            .query(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+                (),
+            )
             .await
             .unwrap();
-        let cnt: i64 = rows.next().await.unwrap().unwrap().get(0).unwrap();
-        assert_eq!(cnt, 2, "upsert tidak boleh menduplikasi row");
-        let mut rows2 = conn
-            .query("SELECT v FROM identities WHERE k = 1", ())
-            .await
-            .unwrap();
-        let v: serde_json::Value = serde_json::from_str(
-            &rows2
-                .next()
+        let mut names = Vec::new();
+        while let Some(row) = rows.next().await.unwrap() {
+            names.push(row.get::<String>(0).unwrap());
+        }
+        assert_eq!(names, vec!["session_state", "stores"]);
+
+        // Tabel legacy dari database lama tidak dibuat ulang.
+        for table in ["session_creds", "session_keys"] {
+            let mut check = conn
+                .query(
+                    "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
+                    [table],
+                )
                 .await
-                .unwrap()
-                .unwrap()
-                .get::<String>(0)
-                .unwrap(),
-        )
-        .unwrap();
-        assert_eq!(v["a"], "dua-revisi");
+                .unwrap();
+            let count: i64 = check.next().await.unwrap().unwrap().get(0).unwrap();
+            assert_eq!(count, 0, "{table} tidak boleh dibuat");
+        }
+        store
+            .put_store(&conn, "users", &serde_json::json!({}))
+            .await
+            .unwrap();
+        store
+            .put_session_state(&conn, "main", "c", "d", "i")
+            .await
+            .unwrap();
     }
 
     #[tokio::test]
-    async fn session_key_stats_empty() {
-        let (store, conn) = mem().await;
-        let s = store.session_key_stats(&conn, "main").await.unwrap();
-        assert!(s.is_empty());
-    }
-
-    #[tokio::test]
-    async fn clear_session_backups_keeps_main_and_legacy_untouched() {
+    async fn clear_session_backups_clears_old_scopes_and_keeps_main_and_legacy_data() {
         let (store, conn) = mem().await;
         store
             .put_session_state(&conn, "main", "c", "d", "i")
@@ -613,25 +492,25 @@ mod tests {
             .put_session_state(&conn, "purged-200", "c2", "d2", "i2")
             .await
             .unwrap();
+        // Database lama bisa masih punya tabel legacy; data itu tidak disentuh.
+        conn.execute(
+            "CREATE TABLE session_creds (scope TEXT PRIMARY KEY, creds TEXT, updated_at INTEGER)",
+            (),
+        )
+        .await
+        .unwrap();
         conn.execute(
             "INSERT INTO session_creds (scope, creds, updated_at) VALUES ('main', 'x', 1)",
             (),
         )
         .await
         .unwrap();
-        conn.execute(
-            "INSERT INTO session_keys (scope, category, id, data, updated_at) VALUES ('main', 'session', 'k', 'v', 1)",
-            (),
-        )
-        .await
-        .unwrap();
 
-        let (backups, legacy) = store
+        let backups = store
             .clear_session_backups(&conn, 2_000_000_000_000)
             .await
             .unwrap();
         assert_eq!(backups, 2, "dua scope purged-* terhapus");
-        assert!(legacy, "tabel legacy dibersihkan");
 
         // main UTUH — sesi aktif tidak tersentuh.
         assert!(
@@ -646,13 +525,19 @@ mod tests {
             vec!["main".to_string()],
             "hanya main yang tersisa"
         );
+        let mut legacy = conn
+            .query("SELECT COUNT(*) FROM session_creds", ())
+            .await
+            .unwrap();
+        let legacy_count: i64 = legacy.next().await.unwrap().unwrap().get(0).unwrap();
+        assert_eq!(legacy_count, 1, "data tabel legacy lama dipertahankan");
 
         // Kedua kali = no-op.
-        let (b2, l2) = store
+        let backups = store
             .clear_session_backups(&conn, 2_000_000_000_000)
             .await
             .unwrap();
-        assert_eq!((b2, l2), (0, false));
+        assert_eq!(backups, 0);
         assert!(
             store
                 .get_session_state(&conn, "main")
@@ -689,7 +574,7 @@ mod tests {
             .await
             .unwrap();
 
-        let (removed, _) = store.clear_session_backups(&conn, now).await.unwrap();
+        let removed = store.clear_session_backups(&conn, now).await.unwrap();
         assert_eq!(removed, 2, "backup lebih tua dari 24 jam ikut terhapus");
         assert!(
             store

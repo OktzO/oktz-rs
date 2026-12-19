@@ -292,7 +292,7 @@ mod tests {
     }
 
     #[test]
-    fn terdaftar_dengan_meta_js() {
+    fn terdaftar_dengan_metadata() {
         let p = oktz_plugin_api::find("tiktokchat").unwrap();
         assert_eq!(p.meta.name, "tiktokchat");
         assert_eq!(p.meta.alias, ["tiktok-chat", "ttchat"]);

@@ -1,43 +1,26 @@
-//! Kemampuan gambar (padanan `sharp`) untuk oktz-plugin-api.
-//!
-//! Pembungkus ringan di atas crate `image` (0.24, fitur jpeg/png/webp/gif)
-//! yang sudah ditambahkan orkestrator ke `Cargo.toml`. Tidak ada dependensi
-//! baru. API 0.24 dipakai karena di sinilah `ImageOutputFormat` masih ada.
+//! Utilitas gambar untuk plugin, di atas crate `image` (fitur jpeg/png/webp/gif).
 //!
 //! Tersedia:
-//!   - `sharp(data)` — buat `Gambar` dari byte gambar (jpeg/png/webp/gif).
-//!   - `ubah_ukuran(w, h)` — padanan `resize(w, h)` dengan `fit: 'cover'`
-//!     (potong ke tengah agar mengisi, lalu ubah ukuran) seperti sharp default.
-//!   - `pas_di_dalam()` — `fit: 'inside'` terhadap ukuran terakhir dari
-//!     `ubah_ukuran` (masuk tanpa melebihi sisi, rasio aspek dipertahankan).
-//!   - `tanpa_memperbesar()` — `withoutEnlargement: true` terhadap ukuran
-//!     terakhir (hanya memperkecil, tidak memperbesar).
-//!   - `putar_otomatis()` — `rotate()` tanpa argumen (saat ini placeholder,
-//!     EXIF belum diparsing).
-//!   - `pastikan_alfa()` — `ensureAlpha()` (saat ini placeholder, alfa standar
-//!     dari format gambar).
-//!   - `skala_abu()` — `grayscale()`.
-//!   - `metadata()` — lebar/tinggi/format.
-//!   - `ke_jpeg(kualitas)`, `ke_png()`, `ke_webp(kualitas)` — encode ke `Vec<u8>`.
+//!   - [`sharp`] — buka `Gambar` dari byte gambar (jpeg/png/webp/gif).
+//!   - [`Gambar::ubah_ukuran`] — crop tengah ke rasio target lalu ubah ukuran.
+//!   - [`Gambar::pas_di_dalam`] — masuk tanpa melebihi ukuran target, rasio
+//!     aspek dipertahankan.
+//!   - [`Gambar::tanpa_memperbesar`] — hanya memperkecil, tidak memperbesar.
+//!   - [`Gambar::putar_otomatis`] — placeholder rotasi EXIF.
+//!   - [`Gambar::pastikan_alfa`] — placeholder kanal alfa.
+//!   - [`Gambar::skala_abu`] — ubah ke skala abu-abu.
+//!   - [`Gambar::metadata`] — lebar/tinggi/format.
+//!   - [`Gambar::ke_jpeg`], [`Gambar::ke_png`], [`Gambar::ke_webp`] — encode.
 //!
-//! Belum tercakup (jalan naik untuk orchestrator/plugin lain):
-//!   - komposit gambar (overlap/blend).
-//!   - ekstensi metode baru di luar yang tercantum di atas.
-//!   - GIF animasi (hanya frame pertama dibaca).
-//!   - putar dengan sudut bebas (hanya `putar_otomatis` tanpa argumen).
-//!   - kernel resize `nearest` (hanya filter default image).
-//!
-//! Komentar dalam bahasa Indonesia. Tidak ada huruf CJK.
+//! Belum tercakup: komposit gambar, GIF animasi (hanya frame pertama), rotasi
+//! sudut bebas, dan kernel resize lain.
 
 use image::imageops::FilterType;
 use image::io::Reader as ImageReader;
 use image::{GenericImageView, ImageFormat, ImageOutputFormat};
 use std::io::Cursor;
 
-/// Batas decode = default `limitInputPixels` sharp (16383²). Semua titik
-/// `sharp(buffer)` JS memakai default ini; satu-satunya pengecualian
-/// `.topixel` (`topixel.js:27`, `limitInputPixels: false`) tidak lewat
-/// helper ini.
+/// Batas decode default: 16383² piksel.
 pub(crate) const BATAS_PX: u64 = 268_402_689;
 
 #[cfg_attr(not(test), allow(dead_code))]
@@ -87,7 +70,7 @@ pub fn dimensi(data: &[u8]) -> Result<(u32, u32), String> {
         .map_err(|e| format!("tidak bisa membaca dimensi gambar: {e}"))
 }
 
-/// [`sharp`] dengan batas [`BATAS_THUMB_PX`] — hanya untuk jalur thumbnail.
+/// Buka gambar dengan batas [`BATAS_THUMB_PX`] — hanya untuk jalur thumbnail.
 ///
 /// JPEG di atas batas tetap bisa dijadikan thumbnail: decoder diminta
 /// mengecilkan saat decode (1/2–1/8), bukan menolak seluruh gambar.
@@ -143,10 +126,10 @@ fn jpeg_skala(data: &[u8]) -> Result<Gambar, String> {
     })
 }
 
-/// Padanan `sharp(data)`.
+/// Buka gambar dari byte (jpeg/png/webp/gif).
 ///
-/// Mengembalikan `Err` bila `data` bukan berkas gambar yang dikenali
-/// (jpeg/png/webp/gif), bukan `panic`.
+/// Mengembalikan `Err` bila `data` bukan berkas gambar yang dikenali,
+/// bukan `panic`.
 pub fn sharp(data: &[u8]) -> Result<Gambar, String> {
     sharp_dgn(data, BATAS_PX)
 }
@@ -156,8 +139,7 @@ fn sharp_dgn(data: &[u8], batas: u64) -> Result<Gambar, String> {
     let reader = ImageReader::new(cursor)
         .with_guessed_format()
         .map_err(|e| format!("tidak bisa mendeteksi format gambar: {e}"))?;
-    // Nama format mengikuti sharp().metadata().format (huruf kecil, tanpa
-    // titik), bukan Debug enum.
+    // Format ditulis huruf kecil tanpa titik.
     let format = match reader.format() {
         Some(ImageFormat::Jpeg) => "jpeg",
         Some(ImageFormat::Png) => "png",
@@ -184,7 +166,7 @@ pub struct MetadataGambar {
     pub format: String,
 }
 
-/// Gambar yang dapat dirantai (padanan instance `sharp`).
+/// Gambar yang dapat dirantai.
 pub struct Gambar {
     dinamis: image::DynamicImage,
     format: String,
@@ -194,7 +176,7 @@ pub struct Gambar {
 }
 
 impl Gambar {
-    /// `resize(w, h)` — default `fit: 'cover'` seperti sharp.
+    /// Crop tengah ke rasio `lebar:tinggi` lalu ubah ukuran (mode cover).
     pub fn ubah_ukuran(mut self, lebar: u32, tinggi: u32) -> Self {
         let (lebar_sumber, tinggi_sumber) = self.dinamis.dimensions();
         if lebar == 0 || tinggi == 0 || lebar_sumber == 0 || tinggi_sumber == 0 {
@@ -225,7 +207,7 @@ impl Gambar {
         self
     }
 
-    /// `resize(w, h, { fit: 'inside' })` — masuk tanpa melebihi sisi.
+    /// Ubah ukuran agar masuk ke dalam target tanpa melebihi sisi.
     pub fn pas_di_dalam(mut self) -> Self {
         if let Some((target_lebar, target_tinggi)) = self.target {
             let (lebar_sumber, tinggi_sumber) = self.dinamis.dimensions();
@@ -243,7 +225,7 @@ impl Gambar {
         self
     }
 
-    /// `withoutEnlargement: true` (hanya memperkecil, tidak memperbesar).
+    /// Perkecil agar masuk target tanpa memperbesar gambar yang lebih kecil.
     pub fn tanpa_memperbesar(mut self) -> Self {
         if let Some((target_lebar, target_tinggi)) = self.target {
             let (lebar_sumber, tinggi_sumber) = self.dinamis.dimensions();
@@ -264,23 +246,22 @@ impl Gambar {
         self
     }
 
-    /// `rotate()` tanpa argumen — putar menurut EXIF.
+    /// Putar menurut orientasi EXIF.
     ///
     /// Saat ini placeholder: EXIF belum diparsing, mengembalikan `self` tanpa
-    /// perubahan. Jalan naik: tambah parsing EXIF orientation.
+    /// perubahan.
     pub fn putar_otomatis(self) -> Self {
         self
     }
 
-    /// `ensureAlpha()` — pastikan kanal alfa ada.
+    /// Pastikan kanal alfa ada.
     ///
-    /// Saat ini placeholder: alfa standar dari format gambar, mengembalikan
-    /// `self` tanpa perubahan. Jalan naik: konversi ke RGBA bila belum ada.
+    /// Saat ini placeholder: mengembalikan `self` tanpa perubahan.
     pub fn pastikan_alfa(self) -> Self {
         self
     }
 
-    /// `grayscale()` — ubah ke skala abu-abu.
+    /// Ubah ke skala abu-abu.
     pub fn skala_abu(mut self) -> Self {
         self.dinamis = image::DynamicImage::ImageLuma8(image::imageops::grayscale(&self.dinamis));
         self
@@ -312,9 +293,9 @@ impl Gambar {
         Ok(buf.into_inner())
     }
 
-    /// sharp().webp({ quality }) — crate image 0.24 tidak menerima
-    /// kualitas untuk WebP, jadi kualitas sengaja diabaikan. ponytail:
-    /// pindah ke encoder webp lain kalau kualitas benar-benar harus diatur.
+    /// Encode WebP. Crate `image` 0.24 tidak menerima parameter kualitas,
+    /// jadi `_kualitas` diabaikan. `ponytail:` pindah encoder bila kualitas
+    /// perlu diatur.
     pub fn ke_webp(self, _kualitas: u8) -> Result<Vec<u8>, String> {
         let mut buf = Cursor::new(Vec::new());
         self.dinamis
@@ -343,7 +324,7 @@ mod tests {
 
     #[test]
     fn dimensi_persis_batas_lolos() {
-        // sharp: "exceeds pixel limit" = > batas, bukan >= — 16383² lolos.
+        // Batas ditolak hanya jika lebih besar, bukan sama dengan — 16383² lolos.
         assert!(!lewat_batas_px(16383, 16383));
         assert!(!lewat_batas_px(0, 0));
     }
@@ -404,7 +385,7 @@ mod tests {
     }
 
     #[test]
-    fn sharp_resize_hasil_300x170() {
+    fn ubah_ukuran_cover_hasil_300x170() {
         let data = buat_png_lebar_tinggi(600, 400);
         let gambar = sharp(&data).unwrap().ubah_ukuran(300, 170);
         let meta = gambar.metadata();
@@ -429,7 +410,7 @@ mod tests {
     }
 
     #[test]
-    fn sharp_byte_sampah_err_bukan_panic() {
+    fn byte_sampah_err_bukan_panic() {
         let hasil = sharp(b"bukan gambar");
         assert!(hasil.is_err());
     }

@@ -1,13 +1,8 @@
 //! Set status AFK dengan alasan.
 //!
-//! `Keterbatasan:` dua beda yang dicatat, bukan disembunyikan:
-//! - versi awal memanggil `checkAfk` untuk SEMUA pesan, Rust hanya untuk non-command
-//! (jalur answer, `oktz-wa/src/pipeline.rs:4773`), jadi command tidak
 //! menghapus AFK.
-//! - `getAfkUser` versi awal jatuh ke `afkStorage` (memori) untuk JID `lid` yang tidak
 //! bisa dipersist; Rust tidak punya store memori itu, jadi AFK JID `lid`
 //! tidak terbaca. `notifyThrottle` dipetakan ke `Ctx::sessions`.
-//! - Sebutan AFK dibaca dari `ctx.roster` (`p.data` = `db.getUser(p.jid)`),
 //! jadi hanya berlaku di grup yang rosternya terisi.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, answer_handler, plugin};
@@ -18,7 +13,6 @@ pub(crate) const NO_REASON: &str = "Tidak ada alasan";
 /// `NOTIFY_TTL_MS` — throttle notifikasi sebutan AFK.
 const NOTIFY_TTL_MS: i64 = 60 * 60 * 1000;
 
-/// `canPersist(jid)` — JID yang aman ditulis ke store. Key `lid` (>15 digit)
 /// dan yang berawalan `120` tidak bisa dipakai sebagai key store, jadi AFK-nya
 /// hanya hidup selama ada di memori.
 pub(crate) fn can_persist(jid: &str) -> bool {
@@ -102,12 +96,10 @@ pub(crate) fn format_durasi(ms: i64) -> String {
     crate::common::i18n_tr_fill("plugins.afk.kad3e1c2fc3", &[("p0", &format!("{}", detik))])
 }
 
-/// `afk` user yang aktif (objek = truthy, `null`/hilang = tidak aktif).
 fn afk_aktif(data: &Value) -> Option<&Value> {
     data.get("afk").filter(|v| !v.is_null())
 }
 
-/// `db.getUser(jid)` untuk sebutan: data pengirim sudah ada di `Ctx`, peserta
 /// lain lewat roster (`p.data` diisi `PluginCtxSource::fill`).
 fn data_peserta<'a>(ctx: &'a Ctx, jid: &str) -> Option<&'a Value> {
     if jid == ctx.sender {
@@ -122,8 +114,6 @@ fn data_peserta<'a>(ctx: &'a Ctx, jid: &str) -> Option<&'a Value> {
 
 /// `checkAfk` — hook yang dipanggil SEBELUM plugin lain.
 ///
-/// Di versi awal ini berjalan untuk SEMUA pesan; jalur answer Rust cuma dipanggil
-/// untuk pesan non-command (`oktz-wa/src/pipeline.rs:4773`), jadi AFK tidak
 /// ikut terhapus saat pengirim mengetik command. Pengirim tetap menang atas
 /// rantai answer lain: begitu ada balasan, pipeline berhenti.
 #[answer_handler]
@@ -131,7 +121,6 @@ pub fn afk_answer(ctx: &Ctx) -> Option<Reply> {
     let mut urutan: Vec<Reply> = Vec::new();
     let mut mutasi: Option<Mutation> = None;
 
-    // `getAfkUser(m.sender)` lalu `removeAfkUser` + balasan "AFK BERAKHIR".
     if let Some(afk) = afk_aktif(&ctx.user_data).cloned() {
         let since = afk.get("since").and_then(Value::as_i64).unwrap_or(0);
         let durasi = format_durasi(crate::common::now_ms().saturating_sub(since));
@@ -235,7 +224,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("afk").unwrap();
         assert_eq!(p.meta.name, "afk");
         assert_eq!(p.meta.alias, ["away", "brb"]);
@@ -245,8 +234,8 @@ mod tests {
         assert_eq!(p.meta.example, ".afk lagi makan");
         assert_eq!(p.meta.cooldown, 5);
         assert_eq!(p.meta.energi, 0);
-        assert!(!p.meta.is_group, "JS: isGroup: false");
-        assert!(!p.meta.is_private, "JS: isPrivate: false");
+        assert!(!p.meta.is_group, "is_group false");
+        assert!(!p.meta.is_private, "is_private false");
     }
 
     #[test]
@@ -319,7 +308,6 @@ mod tests {
         assert!(can_persist("628123@lid"));
         assert!(!can_persist("120363123456789@g.us"), "prefix 120");
         assert!(!can_persist("1234567890123456@s.whatsapp.net"), ">15 digit");
-        // `"".replace(/@.+/g, '')` tetap `""` dan panjangnya 0, jadi versi awal
         // justru Menganggapnya boleh dipersist. Meng faithfully; sender
         // kosong tidak mungkin terjadi dari router.
         assert!(can_persist(""));
@@ -373,7 +361,7 @@ mod tests {
     }
 
     #[test]
-    fn format_durasi_mengikuti_middleware_js() {
+    fn format_durasi_mengikuti_aturan() {
         assert_eq!(format_durasi(30_000), "30 detik");
         assert_eq!(format_durasi(5 * 60_000), "5 menit");
         assert_eq!(format_durasi(2 * 3_600_000 + 3 * 60_000), "2 jam 3 menit");

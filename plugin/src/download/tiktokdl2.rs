@@ -29,9 +29,7 @@ pub(crate) fn bantuan(prefix: &str) -> String {
     )
 }
 
-/// Caption. Stats dibaca dari hasil scraper (`stats` dari TikWM/rinn);
-/// provider yang tidak membawa statistik tetap jatuh ke `-`.
-/// Baris komentar memakai U+FFFD apa adanya dari versi awal (byte `ef bf bd`).
+/// Caption dari hasil scraper; statistik yang tidak tersedia memakai `-`.
 pub(crate) fn caption(hasil: &Value) -> String {
     let username = hasil
         .get("author")
@@ -130,20 +128,16 @@ pub fn tiktokdl2(ctx: Ctx) -> Reply {
         return Reply::text(bantuan(&ctx.prefix));
     }
 
-    // `/tiktok\.com|vt\.tiktok/i` — pencocokan substring, bukan host.
+    // Validasi memakai pencocokan substring `tiktok.com`/`vt.tiktok`, bukan host.
     let kecil = url.to_lowercase();
     if !kecil.contains("tiktok.com") && !kecil.contains("vt.tiktok") {
         return Reply::text(crate::common::i18n_tr("plugins.tiktok2.k3d26fab256"));
     }
 
-    // Keterbatasan: reaksi ⏱️ hilang — `Reply` hanya
-    // membawa satu reaksi, jadi hanya reaksi penutup di bawah yang dikirim.
-
-    // Catch membalas template error + reaksi ☢.
+    // Kegagalan membalas template error + reaksi ☢.
     let gagal = || Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
 
-    // Keterbatasan: versi awal cuma memakai savett; `ttdown` ditambahkan sebagai cadangan
-    // (lihat header). Hapus `or_else` kalau ingin persis seperti versi awal.
+    // Coba savett lebih dulu, lalu ttdown sebagai cadangan.
     let hasil = match oktz_scraper::tiktok::ttdown_from_save_tt(&*ctx.http, url)
         .or_else(|_| oktz_scraper::tiktok::ttdown(&*ctx.http, url))
     {
@@ -152,8 +146,7 @@ pub fn tiktokdl2(ctx: Ctx) -> Reply {
     };
 
     if let Some(video) = unduhan_video(&hasil) {
-        // `axios.get(nowm[0])` dengan url kosong melempar di versi awal, jadi masuk
-        // catch — bukan lanjut ke cabang mp3.
+        // URL video kosong dianggap gagal, bukan lanjut ke cabang mp3.
         let Some(alamat) = video
             .get("url")
             .and_then(Value::as_str)
@@ -168,7 +161,7 @@ pub fn tiktokdl2(ctx: Ctx) -> Reply {
         ) else {
             return gagal();
         };
-        // axios melempar untuk 4xx/5xx.
+        // Status non-2xx dianggap gagal.
         if !(200..300).contains(&res.status) {
             return gagal();
         }
@@ -179,12 +172,7 @@ pub fn tiktokdl2(ctx: Ctx) -> Reply {
         .with_reaction("✅");
     }
 
-    // Cabang foto/slide.
-    //
-    // `Keterbatasan:` album slide butuh `albumMessage` + `relayMessage`
-    // , tidak ada di kontrak `Reply`; slide dikirim
-    // satu per satu sebagai gambar. Reaksi ✅ juga tidak bisa menempel
-    // `Sequence` (pipeline melewati varian `Reaction`).
+    // Cabang foto/slide dikirim satu per satu sebagai gambar.
     let foto = unduhan_foto(&hasil);
     if !foto.is_empty() {
         let mut balasan = vec![Reply::text(ctx.tr_fill(
@@ -202,8 +190,7 @@ pub fn tiktokdl2(ctx: Ctx) -> Reply {
             else {
                 continue;
             };
-            // `caption: i === 0 ? caption: ''` — caption
-            // menempel menurut indeks slide mentah, persis versi awal.
+            // Caption hanya menempel pada slide pertama.
             let teks = if i == 0 {
                 caption(&hasil)
             } else {
@@ -211,8 +198,7 @@ pub fn tiktokdl2(ctx: Ctx) -> Reply {
             };
             balasan.push(Reply::image(MediaSource::url(alamat.to_string()), teks));
         }
-        // Semua slide gagal punya URL → `throw new Error('Gagal mengunduh
-        // gambar slide')` → catch.
+        // Tidak ada slide berURL valid → gagal.
         if balasan.len() == 1 {
             return gagal();
         }
@@ -226,18 +212,12 @@ pub fn tiktokdl2(ctx: Ctx) -> Reply {
     }
 
     if let Some(mp3) = unduhan_mp3(&hasil) {
-        // Keterbatasan: album slide butuh `albumMessage` + `relayMessage`
-        // , tidak ada di kontrak `Reply`; cabang foto
-        // diperlakukan seperti album kosong sehingga mendarat di note + audio
-        // ini. Reaksi ✅ juga tidak bisa menempel
-        // `Sequence` (pipeline melewati varian `Reaction`).
         return Reply::sequence(vec![
             Reply::text(NOTE_MP3),
             Reply::audio(MediaSource::url(mp3).with_mimetype("audio/mpeg")),
         ]);
     }
 
-    // `throw new Error('Tidak ada media yang dapat diunduh')`.
     gagal()
 }
 
@@ -249,7 +229,7 @@ mod tests {
 
     const ME: &str = "628111@s.whatsapp.net";
 
-    /// Caption yang diharapkan; baris komentar memuat U+FFFD seperti versi awal.
+    /// Caption yang diharapkan.
     const CAPTION_BUDI: &str = "✅ *Done kak*\n\n👤 *Budi*\n👁️ Views: - | ❤️ Likes: -\n\u{fffd} Comments: - | 🔗 Shares: -\n⏱️ Duration: -";
     const CAPTION_TOK: &str = "✅ *Done kak*\n\n👤 *Tok*\n👁️ Views: 1.234 | ❤️ Likes: 56\n\u{fffd} Comments: 7 | 🔗 Shares: 8\n⏱️ Duration: 12 Seconds";
 
@@ -429,7 +409,7 @@ mod tests {
     }
 
     #[test]
-    fn terdaftar_dengan_config_js() {
+    fn terdaftar_dengan_konfigurasi() {
         let p = oktz_plugin_api::find("tiktok2").unwrap();
         assert_eq!(p.meta.name, "tiktok2");
         assert_eq!(p.meta.commands, ["tt2"]);
@@ -483,7 +463,7 @@ mod tests {
 
     #[test]
     fn url_hanya_perlu_memuat_penanda_tiktok_tanpa_peka_huruf_besar_kecil() {
-        // `/tiktok\.com|vt\.tiktok/i` — pencocokan substring di teks
+        // Validasi memakai pencocokan substring pada teks
         // sudah di-trim, jadi host aneh dan huruf besar pun lolos.
         for text in [
             "https://www.tiktok.com/@budi/video/1",
@@ -506,7 +486,7 @@ mod tests {
     }
 
     #[test]
-    fn video_savett_dikirim_dengan_caption_dan_header_js() {
+    fn video_savett_dikirim_dengan_caption_dan_header() {
         let http = Stub::baru(vec![
             halaman_token(),
             halaman_video(),
@@ -665,7 +645,7 @@ mod tests {
                 .as_bytes()
                 .windows(3)
                 .any(|w| w == b"\xef\xbf\xbd"),
-            "caption harus memuat U+FFFD seperti JS"
+            "caption harus memuat penanda komentar yang diharapkan"
         );
         for h in [
             serde_json::json!({}),
@@ -732,7 +712,6 @@ mod tests {
     #[test]
     #[ignore = "uji jaringan TikTok2; set OKTZ_TEST_TIKTOK2_URL"]
     fn live_tiktokdl2_mengambil_video() {
-        // Uji live padanan.
         use crate::download::live_test::{assert_media, env_required, live_ctx};
 
         let url = env_required("OKTZ_TEST_TIKTOK2_URL");

@@ -1,8 +1,8 @@
-//! Gate yang butuh state & waktu: rate limiter, kuota auto-work, cooldown, energi.
+//! Stateful and time-based gates: rate limiter, auto-work quota, cooldown, and
+//! energy.
 //!
-//! Waktu masuk sebagai `now_ms`; saldo keluar lewat trait yang diisi caller.
-//! Tanpa I/O, jadi semua test sinkron. Sumber JS: handler.js:358-422,
-//! handler.js:1837-1890, database.js:627-709.
+//! Time enters as `now_ms`; balances are read/written through caller-provided
+//! traits, so this module performs no I/O and its tests are synchronous.
 
 use std::cell::OnceCell;
 use std::collections::HashMap;
@@ -11,7 +11,7 @@ use oktz_plugin_api::PluginMeta;
 
 use crate::permission::Caller;
 
-/// Sentinel "energi tak terbatas" (`-1`) di JS.
+/// Sentinel for unlimited energy.
 pub const UNLIMITED: i64 = -1;
 
 #[derive(Debug, Clone, Copy)]
@@ -20,26 +20,24 @@ struct Entry {
     expires_at_ms: i64,
 }
 
-/// Hasil `consume` yang LOLOS — cerminan `RateLimiterRes` (`remainingPoints`).
+/// Result of a successful limiter `consume` call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ConsumeOk {
     pub remaining_points: u32,
 }
 
-/// Hasil `consume` yang DITOLAK — `rate-limiter-flexible` menolak dengan
-/// `reject(res)`, jadi `msBeforeNext` masih berguna untuk pesan "tunggu".
+/// Result of a rejected limiter `consume` call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ConsumeErr {
-    /// Titik yang sudah terpakai dalam jendela berjalan (dapat > `points`).
+    /// Points consumed in the current window (may exceed the limit).
     pub consumed_points: u32,
     pub ms_before_next: i64,
 }
 
-/// Window counter per key (port `RateLimiterMemory`).
+/// Fixed-window counter per key.
 ///
-/// Dua detail dari `rate-limiter-flexible@9.1.1` yang bikin test ini gagal kalau
-/// dibalik: `consume` menambah DULU baru check (jadi command ke-9 tetap
-/// increment walau ditolak), dan entri basi mulai dari 1, bukan menambah.
+/// `consume` increments before checking the limit, so rejected calls still
+/// consume a point. Expired entries restart from 1 instead of incrementing.
 #[derive(Debug, Clone)]
 pub struct RateLimiter {
     points: u32,
@@ -61,14 +59,12 @@ impl RateLimiter {
         }
     }
 
-    /// `handler.js:358-362` — limiter command global: 8 titik / 3 detik,
-    /// blokir 2 detik.
+    /// Global command limiter: 8 points per 3 seconds, 2-second block.
     pub fn command_global() -> Self {
         Self::new(8, 3_000, 2_000)
     }
 
-    /// `handler.js:373-376` + `config.js:170-175` — kuota auto-work: 10 titik
-    /// per 60 detik, tanpa `blockDuration` (JS tidak mengaturnya → default 0).
+    /// Auto-work quota: 10 points per 60 seconds, no block duration.
     pub fn auto_work() -> Self {
         Self::new(10, 60_000, 0)
     }
@@ -84,7 +80,7 @@ impl RateLimiter {
         duration_ms
     }
 
-    /// Port `MemoryStorage.incrby(key, 1, durationSec)` → `(value, msBeforeNext)`.
+    /// Increment `key` and return `(value, ms_before_next)`.
     fn incr(&mut self, key: &str, now_ms: i64) -> (i64, i64) {
         if let Some(entry) = self.entries.get_mut(key)
             && entry.expires_at_ms.saturating_sub(now_ms) > 0
@@ -123,7 +119,7 @@ impl RateLimiter {
         }
         let (consumed, _ms_before_next) = self.incr(key, now_ms);
         if consumed > i64::from(self.points) {
-            // `blockDuration > 0 && consumedPoints <= points + pointsToConsume`
+            // Apply the block only on the first rejected call beyond the limit.
             if self.block_ms > 0 && consumed <= i64::from(self.points) + 1 {
                 self.set(key, consumed, self.block_ms, now_ms);
             }
@@ -157,12 +153,10 @@ impl RateLimiter {
     }
 }
 
-/// `handler.js:643-652` + exemption di call site `handler.js:1508`:
-/// `if (!m.isOwner && !m.isPremium && (await isSpamming(spamKey))) return;`
+/// Returns `true` when the message should be dropped as spam.
 ///
-/// `true` berarti pesan dibuang (sedang spam). `anti_spam_enabled` =
-/// `config.features.antiSpam` (`config.js:158`) — kalau mati, JS `return false`
-/// tanpa menyentuh limiter.
+/// Owners and premium callers are exempt. When `anti_spam_enabled` is false
+/// the limiter is not touched at all.
 pub fn is_spamming(
     limiter: &mut RateLimiter,
     caller: &Caller,
@@ -176,13 +170,14 @@ pub fn is_spamming(
     limiter.consume(jid, now_ms).is_err()
 }
 
-/// Owner dan premium bebas limit command (`handler.js:1508`). Bandingkan dengan
-/// cooldown: yang-exempt di situ owner + partner, premium tidak.
+/// Owners and premium callers are exempt from the command rate limiter.
+///
+/// Cooldown exemptions differ: owners and partners are exempt, premium is not.
 pub fn is_spam_exempt(caller: &Caller) -> bool {
     caller.is_owner || caller.is_premium
 }
 
-/// Setting dari `consumeAutoWorkQuota` (handler.js:382-408).
+/// Settings for the auto-work quota gate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AutoWorkSettings {
     pub enabled: bool,
@@ -194,7 +189,7 @@ pub struct AutoWorkSettings {
 }
 
 impl Default for AutoWorkSettings {
-    /// `config.js:170-175` + `config.js:112-117`.
+    /// Production defaults for auto-work quota and energy.
     fn default() -> Self {
         Self {
             enabled: true,
@@ -212,9 +207,10 @@ impl Default for AutoWorkSettings {
 pub struct AutoWorkDecision {
     /// `true` = boleh jalan.
     pub allowed: bool,
-    /// Energi yang HARUS dipotong caller (`update_energi`, `database.js:627`).
-    /// `0` = tidak ada potongan. Catatan: pada saldo `-1` nilai ini tetap
-    /// `cost` — `updateEnergi` sendiri yang short-circuit, bukan gate ini.
+    /// Energy the caller must deduct via `update_energi`; `0` means no charge.
+    ///
+    /// With an unlimited balance (`-1`) this still reports `cost`;
+    /// `update_energi` is responsible for skipping the write.
     pub deduct: i64,
 }
 
@@ -229,19 +225,15 @@ impl AutoWorkDecision {
     };
 }
 
-/// Port `consumeAutoWorkQuota` (`handler.js:382-408`).
+/// Evaluate one auto-work quota attempt.
 ///
-/// Urutan WAJIB dipertahankan — ia yang menentukan apakah sebuah pesan
-/// membakar kuota:
-///
-/// 1. `autoWork.enabled === false` → lolos tanpa efek.
-/// 2. `m.isOwner || m.isPremium` → lolos tanpa efek. Keduanya skip
-///    limiter DAN cek energi; `is_partner` TIDAK ada di sini (asimetri dengan
-///    gate cooldown — itu disengaja di JS).
-/// 3. Cek saldo (`currentEnergi !== -1 && currentEnergi < cost` → tolak).
-///    `-1` berarti tak terbatas: cek dilewati, TAPI langkah 4 tetap jalan.
-/// 4. `autoWorkLimiter.consume(key)` → kalau melempar, tolak.
-/// 5. Potong energi.
+/// Order matters:
+/// 1. Disabled → allowed with no side effects.
+/// 2. Owner or premium → allowed with no side effects (no limiter or energy
+///    check). Partners are not exempt here.
+/// 3. Check balance unless it is unlimited (`-1`).
+/// 4. Consume a limiter point; rejection denies the request.
+/// 5. Return the energy cost to deduct.
 pub fn consume_auto_work(
     limiter: &mut RateLimiter,
     caller: &Caller,
@@ -273,18 +265,11 @@ pub fn consume_auto_work(
     }
 }
 
-/// Memoized decision per pesan — port `createAutoWorkGuard`
-/// (`handler.js:416-422`).
+/// Memoizes one `AutoWorkDecision` per message.
 ///
-/// Auto-AI, CAI chat, auto-download, auto-join, transkripsi CMD-VN, dan smart
-/// trigger semuanya memanggil `allowAutoWork()` pada pesan yang sama
-/// (`handler.js:984, 1129, 1136, 1143, 1149, 1422`). Tanpa memoization satu
-/// pesan bisa burned 6 kuota; JS karena itu menyimpan satu `decided` per pesan.
-///
-/// `OnceCell` memberi jaminan yang sama: closure `charge` dijalankan paling
-/// banyak sekali, hasilnya dikembalikan ulang apa adanya pada panggilan
-/// berikutnya — termasuk ketika hasilnya `false` (JS memakai sentinel `null`,
-/// bukan `falsy`, jadi penolakan juga di-memo).
+/// Several expensive work paths can ask for auto-work on the same message;
+/// without memoization a single message could spend several quota points.
+/// The first decision, including denial, is returned for every later call.
 #[derive(Debug)]
 pub struct AutoWorkGuard {
     decided: OnceCell<AutoWorkDecision>,
@@ -303,8 +288,7 @@ impl AutoWorkGuard {
         }
     }
 
-    /// Setara `allowAutoWork()`. `charge` hanya dijalankan pada panggilan
-    /// pertama; sisanya membaca hasil yang tersimpan.
+    /// Evaluate `charge` once; later calls return the stored decision.
     pub fn allow(&mut self, charge: impl FnOnce() -> AutoWorkDecision) -> AutoWorkDecision {
         *self.decided.get_or_init(charge)
     }
@@ -315,9 +299,7 @@ impl AutoWorkGuard {
     }
 }
 
-/// Sumber deadline cooldown per `(user, command)`. Di JS ini field
-/// `user.cooldowns` di DB (`database.js:701-709`) — trait supaya caller bisa
-/// isi dengan DB-nya sendiri tanpa gate ini melakukan I/O.
+/// Storage for cooldown deadlines keyed by `(user, command)`.
 pub trait CooldownStore {
     /// `user.cooldowns[command]` sebagai epoch ms; `None` = belum pernah.
     fn cooldown_end(&self, user: &str, cmd_key: &str) -> Option<i64>;
@@ -364,24 +346,18 @@ impl InMemoryCooldowns {
     }
 }
 
-/// Owner dan partner bebas cooldown (`handler.js:1839` dan `handler.js:1922`).
+/// Owners and partners are exempt from cooldowns.
 ///
-/// Perhatikan: premium TIDAK ada di exempt ini, padahal premium bebas dari
-/// rate limiter (`handler.js:1508`) dan bebas dari gate auto-work
-/// (`handler.js:384`). Asimetri ini berasal dari JS dan sengaja dipertahankan;
-/// jangan "menyamakan" tanpa alasan.
+/// Premium callers are not exempt here even though they are exempt from the
+/// rate limiter and auto-work gate.
 pub fn is_cooldown_exempt(caller: &Caller) -> bool {
     caller.is_owner || caller.is_partner
 }
 
-/// Port `db.checkCooldown` + siftanya (`handler.js:1839-1849`).
+/// Check an active cooldown and return the whole remaining seconds.
 ///
-/// `Some(sisa_detik)` = cooldown masih aktif dan `sisa_detik > 0` → penolakan.
-/// Penolakan di JS adalah REAKSI (`m.react("⏱️")`), bukan reply, jadi caller
-/// tidak perlu menulis pesan apa pun.
-///
-/// Pembulatan `Math.ceil((cooldownEnd - now) / 1000)` (`database.js:696`)
-/// dipertahankan — sisa 1 ms tetap dibulat jadi 1 detik.
+/// A positive result means the call is denied and the caller reacts instead of
+/// replying. Remaining time rounds up, so 1 ms still yields one second.
 pub fn check_cooldown<S: CooldownStore + ?Sized>(
     store: &S,
     caller: &Caller,
@@ -401,9 +377,9 @@ pub fn check_cooldown<S: CooldownStore + ?Sized>(
     Some((remaining_ms as u64).div_ceil(1000))
 }
 
-/// Port `db.setCooldown` (`database.js:701-709`), dipanggil SETELAH handler
-/// selesai (`handler.js:1922-1924`) — jadi command yang gagal di tengah tidak
-/// membekukan cooldown.
+/// Record a cooldown after a handler finishes successfully.
+///
+/// Failed handlers should not leave a cooldown behind.
 pub fn set_cooldown<S: CooldownStore + ?Sized>(
     store: &mut S,
     caller: &Caller,
@@ -420,7 +396,7 @@ pub fn set_cooldown<S: CooldownStore + ?Sized>(
 
 /// Sumber/penerima saldo energi. `None` = user tidak ada di DB.
 pub trait EnergiBalance {
-    /// `db.getUser(jid)?.energi`.
+    /// Stored energy balance, or `None` when the user has no record.
     fn energy(&self, user: &str) -> Option<i64>;
     /// Tulis saldo baru.
     fn set_energy(&mut self, user: &str, value: i64);
@@ -470,29 +446,25 @@ impl EnergiBalance for InMemoryEnergi {
     }
 }
 
-/// Resolve `energiEnabled` (`handler.js:1851-1854`):
-/// `db.setting("energi") !== undefined ? db.setting("energi") : config.energi.enabled !== false`.
-///
-/// Sisi config harus sudah di-resolve `!== false` oleh caller (`Option::None`
-/// → `true`, sama dengan `undefined !== false`).
+/// Resolve the energy-enabled flag: an explicit database setting overrides
+/// the configured default.
 pub fn resolve_energi_enabled(db_setting: Option<bool>, config_enabled: bool) -> bool {
     db_setting.unwrap_or(config_enabled)
 }
 
-/// Setting energi global (`config.js:112-117`).
+/// Global energy settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EnergiSettings {
     pub enabled: bool,
-    /// Dipakai owner DAN partner — JS tidak punya tier partner terpisah
-    /// (`handler.js:1873`: `m.isOwner || m.isPartner ? ownerEnergi : ...`).
+    /// Used by owners and partners alike.
     pub owner: i64,
     pub premium: i64,
     pub default: i64,
 }
 
 impl Default for EnergiSettings {
-    /// `config.js:112-117`: owner `-1` (tak terbatas), premium `99999999`,
-    /// default `99999`.
+    /// Owner is unlimited (`-1`), premium starts at `99_999_999`, default at
+    /// `99_999`.
     fn default() -> Self {
         Self {
             enabled: true,
@@ -504,7 +476,7 @@ impl Default for EnergiSettings {
 }
 
 impl EnergiSettings {
-    /// Tier yang berlaku untuk caller — `handler.js:1871-1877`.
+    /// Effective starting balance for a caller tier.
     pub fn tier_for(&self, caller: &Caller) -> i64 {
         if caller.is_owner || caller.is_partner {
             self.owner
@@ -516,12 +488,10 @@ impl EnergiSettings {
     }
 }
 
-/// Cost satu command. Override per-plugin menang atas `meta.energi`
-/// (`handler.js:1856-1857`):
-/// `capEnergiOverrides[name] !== undefined ? overrides[name] : (plugin.energi || 0)`.
+/// Effective energy cost for a command.
 ///
-/// Perhatikan operatornya `!== undefined`, bukan `||`: override bernilai `0`
-///Tetap menang dan mematikan biaya command itu.
+/// A per-plugin override wins over `meta.energi`, including an explicit `0`
+/// that makes the command free. Negative costs clamp to zero.
 pub fn energi_cost(meta: &PluginMeta, overrides: &HashMap<String, i64>) -> i64 {
     match overrides.get(&meta.name) {
         Some(v) => *v,
@@ -540,7 +510,7 @@ pub struct EnergiDecision {
     /// Potongan yang sudah diterapakan oleh `charge_energi` ke `balance`.
     pub deducted: i64,
     /// Saldo SETELAH potongan — caller yang memutuskan boleh tidak mengirim
-    /// notifikasi (`db.setting("notiflimit")` di `handler.js:1884`).
+    /// notification setting.
     pub remaining: Option<i64>,
 }
 
@@ -565,11 +535,10 @@ impl EnergiDecision {
     };
 }
 
-/// Port `updateEnergi` (`database.js:627-644`).
+/// Apply a positive or negative energy delta and return the new balance.
 ///
-/// `-1` selalu berarti tak terbatas dan TIDAK pernah ditulis ulang — entah di
-/// record user, entah karena tier owner/premium di-`-1`. Nilai diklem ke `0`
-/// (`Math.max(0, ...)`).
+/// Unlimited balances (`-1`), whether stored or from the caller tier, are
+/// never rewritten. Results clamp at zero.
 pub fn update_energi<B: EnergiBalance + ?Sized>(
     balance: &mut B,
     caller: &Caller,
@@ -584,17 +553,16 @@ pub fn update_energi<B: EnergiBalance + ?Sized>(
         return UNLIMITED;
     }
     let current = stored.unwrap_or(settings.tier_for(caller));
-    let next = (current + delta).max(0);
+    let next = current.saturating_add(delta).max(0);
     balance.set_energy(&caller.sender, next);
     next
 }
 
-/// Port gate energi (`handler.js:1851-1890`), termasuk potongannya.
+/// Charge energy for one dispatch, deducting immediately before the handler
+/// runs. Failed handlers are not refunded.
 ///
-/// Pemotongan terjadi DI DALAM fungsi ini, sebelum handler plugin jalan, dan
-/// tidak ada refund kalau handler gagal — sama seperti JS. Dipisah dari
-/// "cek" justru karena itu: `&mut balance` DIPAKAI tepat sekali per call,
-/// jadi `deducted` tak mungkin terpotong dua kali.
+/// The deduction is tied to the single `&mut balance` call so a dispatch can
+/// never be charged twice.
 pub fn charge_energi<B: EnergiBalance + ?Sized>(
     balance: &mut B,
     caller: &Caller,
@@ -610,9 +578,7 @@ pub fn charge_energi<B: EnergiBalance + ?Sized>(
     let stored = balance.energy(&caller.sender);
     let tier = settings.tier_for(caller);
 
-    // `handler.js:1865-1870`: dua cabang ini keluar tanpa cek dan tanpa potong.
-    // Salah satunya triggered `user?.energi === -1` — saldo tak terbatas
-    // user mana pun, bukan cuma owner/premium.
+    // Unlimited tier or stored balance bypasses both the check and the write.
     if tier == UNLIMITED || stored == Some(UNLIMITED) {
         return EnergiDecision::UNLIMITED;
     }
@@ -631,8 +597,7 @@ pub fn charge_energi<B: EnergiBalance + ?Sized>(
     }
 }
 
-/// Render pesan potong limit (`handler.js:1885-1887`):
-/// `limitMsg.replace("{amount}", ...).replace("{sisa}", ...)`.
+/// Fill `{amount}` and `{sisa}` placeholders in the limit message.
 pub fn render_limit_deducted(template: &str, amount: i64, remaining: i64) -> String {
     template
         .replace("{amount}", &amount.to_string())
@@ -706,8 +671,8 @@ mod tests {
             let _ = rl.consume(USER, T0);
         }
         assert!(rl.consume(USER, T0 + 1999).is_err(), "masih diblokir");
-        // `MemoryStorage.set` menimpa entri dengan TTL blokir 2 detik, jadi
-        // tepat di 2000 ms jendela baru mulai.
+        // The block overwrites the entry with a 2-second TTL, so a fresh
+        // window starts exactly at 2000 ms.
         assert!(
             rl.consume(USER, T0 + 2000).is_ok(),
             "setelah blockDuration harus boleh lagi"
@@ -716,8 +681,8 @@ mod tests {
 
     #[test]
     fn rate_limiter_rejected_calls_still_consume_points() {
-        // `handler.js:647` consume-then-check: command yang DITOLAK ikut
-        // membakar kuota, jadi spam lanjut bisa memperpanjang tekanan.
+        // Rejected calls still consume points, keeping sustained spam under
+        // pressure until the window expires.
         let mut rl = RateLimiter::command_global();
         for _ in 0..9 {
             let _ = rl.consume(USER, T0);
@@ -729,8 +694,7 @@ mod tests {
 
     #[test]
     fn rate_limiter_does_not_extend_block_on_extra_calls() {
-        // `consumedPoints <= points + pointsToConsume` — stroke 2 saat blokir
-        // hidup tidak memasang blokir baru.
+        // Extra calls while blocked do not install a new block period.
         let mut rl = RateLimiter::command_global();
         for _ in 0..9 {
             let _ = rl.consume(USER, T0);
@@ -766,10 +730,9 @@ mod tests {
     }
 
     #[test]
-    fn rate_limiter_partner_produksi_exempt_karena_premium() {
-        // `load_identity` memasukkan partner ke himpunan premium
-        // (`bot.rs:316-322`), jadi caller partner sungguhan melihat
-        // `is_premium = true` dan bebas spam seperti owner.
+    fn rate_limiter_partner_with_premium_flag_is_exempt() {
+        // Identity loading marks partners as premium, so real partner callers
+        // see `is_premium = true` and are exempt like owners.
         let mut p = partner();
         p.is_premium = true;
         let mut rl = RateLimiter::command_global();
@@ -903,7 +866,7 @@ mod tests {
         assert!(d.allowed);
         // ...tapi titik limiter tetap terpakai.
         assert_eq!(rl.peek("k", T0), Some(1));
-        // Dan `updateEnergi` sendiri yang.skip menulis ulang saldo -1.
+        // `update_energi` itself skips rewriting an unlimited balance.
         let mut bal = InMemoryEnergi::default();
         bal.set_energy(USER, UNLIMITED);
         assert_eq!(
@@ -964,8 +927,7 @@ mod tests {
         let mut guard = AutoWorkGuard::new();
         let mut charges = 0;
 
-        // Enam titik kerja mahal pada pesan yang sama (handler.js:984, 1129,
-        // 1136, 1143, 1149, 1422) — semuanya harus memakai SATU kuota.
+        // Six work paths on the same message must share one quota point.
         for _ in 0..6 {
             let d = guard.allow(|| {
                 charges += 1;
@@ -981,8 +943,7 @@ mod tests {
 
     #[test]
     fn auto_work_guard_memoizes_denial_too() {
-        // JS memakai sentinel `null`, bukan `falsy` — keputusan `false` juga
-        // disimpan, jadi 5 titik kerja gagal tetap membakar nol kuota tambahan.
+        // Denials are memoized as well, so repeated calls spend no more quota.
         let mut rl = RateLimiter::auto_work();
         let s = AutoWorkSettings {
             cost: 0,
@@ -1046,7 +1007,7 @@ mod tests {
     fn cooldown_rounds_up_partial_seconds() {
         let mut store = InMemoryCooldowns::default();
         set_cooldown(&mut store, &user(), "ping", 5, T0);
-        // `Math.ceil` — sisa 1 ms tetap 1 detik, bukan 0.
+        // Remaining milliseconds round up: 1 ms becomes 1 second.
         assert_eq!(
             check_cooldown(&store, &user(), "ping", 5, T0 + 4999),
             Some(1)
@@ -1117,9 +1078,8 @@ mod tests {
 
     #[test]
     fn cooldown_premium_is_not_exempt() {
-        // ASIMETRI dari JS: premium bebas rate limiter (handler.js:1508) dan
-        // bebas auto-work (handler.js:384), tapi TIDAK bebas cooldown
-        // (handler.js:1839 hanya mengecek isOwner/isPartner).
+        // Premium is exempt from the rate limiter and auto-work gate, but not
+        // from cooldowns.
         let mut store = InMemoryCooldowns::default();
         let p = premium();
         set_cooldown(&mut store, &p, "ping", 5, T0);
@@ -1202,8 +1162,8 @@ mod tests {
 
     #[test]
     fn energi_zero_override_disables_the_cost() {
-        // `capEnergiOverrides[name] !== undefined` — 0 di override tetap
-        // menang dan mematikan biaya, bukan jatuh ke meta.
+        // An explicit override of 0 disables the cost instead of falling back
+        // to `meta.energi`.
         let mut ov = HashMap::new();
         ov.insert("heavy".to_string(), 0);
         assert_eq!(energi_cost(&meta("heavy", 7), &ov), 0);
@@ -1378,8 +1338,7 @@ mod tests {
 
     #[test]
     fn update_energi_clamps_at_zero() {
-        // `Math.max(0, ...)` (database.js:641) — pengembalian (refund) lebih
-        // besar dari saldo tidak membuat saldo negatif.
+        // Refunds and charges clamp at zero.
         let mut bal = InMemoryEnergi::default();
         bal.set_energy(USER, 5);
         assert_eq!(
@@ -1391,8 +1350,7 @@ mod tests {
 
     #[test]
     fn update_energi_supports_refund_for_games() {
-        // `src/lib/games.js:249` memakai `updateEnergi` untuk memberi kembali
-        // limit — jadi delta positif harus tetap jalan.
+        // Positive deltas support refunds.
         let mut bal = InMemoryEnergi::default();
         bal.set_energy(USER, 5);
         assert_eq!(
@@ -1418,7 +1376,7 @@ mod tests {
         );
         assert_eq!(
             msg, "🔋 Limit berkurang 7. Sisa: 43. Jangan dihabiskan terus, b-baka! (˶˃𐃷˂˶)",
-            "handler.js:1886"
+            "limit message template"
         );
     }
 }

@@ -46,8 +46,6 @@ mod tests {
     fn meta_dan_alias_terdaftar() {
         let p = find("siapakahaku").expect("terdaftar");
         assert_eq!(p.meta.name, "siapakahaku");
-        // alias `siapa` = command plugin `bego` — alias hanya
-        // dipakai kalau nama tidak ada, jadi `.siapa` selalu ke `bego`.
         for a in ["whoami"] {
             assert_eq!(find(a).unwrap().meta.name, "siapakahaku");
         }

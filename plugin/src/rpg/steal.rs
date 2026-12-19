@@ -26,13 +26,10 @@ pub(crate) const TARGETS: [(&str, i64, i64, i64, i64); 6] = [
 pub(crate) const BONUS_ITEMS: [&str; 4] = ["potion", "key", "gem", "ring"];
 
 /// Target yang boleh approached user pada level tertentu — urutan `TARGETS`
-/// utuh, jadi `random_index` di atasnya sama dengan `filter` di versi awal.
 pub(crate) fn targets_for(level: i64) -> Vec<&'static (&'static str, i64, i64, i64, i64)> {
     TARGETS.iter().filter(|t| level >= t.1 * 3).collect()
 }
 
-/// `Math.max(5, target.catchChance - luck * 2)` — lantai 5 persen, jadi luck
-/// besar tidak pernah membuat pencuri kebal tertangkap.
 pub(crate) fn catch_chance(target_chance: i64, luck: i64) -> i64 {
     (target_chance - luck * 2).max(5)
 }
@@ -67,8 +64,6 @@ pub fn steal(ctx: Ctx) -> Reply {
     let level = or_default(ctx.user_field("level").and_then(Value::as_i64), 1);
     let available = targets_for(level);
 
-    // `db.save()` di cabang ini: stamina yang sudah dipotong tetap tersimpan
-    // walau tidak ada yang bisa dibobol.
     if available.is_empty() {
         return Reply::text(ctx.tr_fill(
             "plugins.steal.k6e9f4da186",
@@ -107,7 +102,6 @@ pub fn steal(ctx: Ctx) -> Reply {
         });
     }
 
-    // `Math.floor(Math.random() * (max - min)) + min` — batas atas eksklusif.
     let gold = roll_excl(min_gold, max_gold);
     let exp_reward = 50 + difficulty * 30;
     let old_exp = or_default(ctx.user_field("exp").and_then(Value::as_i64), 0);
@@ -166,7 +160,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("steal").unwrap();
         assert_eq!(p.meta.name, "steal");
         assert_eq!(p.meta.alias, ["mencuri", "curi", "pickpocket"]);

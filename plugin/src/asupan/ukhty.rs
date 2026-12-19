@@ -11,7 +11,6 @@ const MAX_COBA: usize = 5;
 const ERR_KOSONG: &str = "❌ Data tidak tersedia";
 const ERR_VIDEO: &str = "❌ *ᴇʀʀᴏʀ*\n\n> Video tidak ditemukan";
 
-/// `loadJsonData('ukhty.json')` —.
 fn muat_data(berkas: &dyn oktz_plugin_api::berkas::Berkas) -> Vec<String> {
     let Ok(teks) = berkas.baca_teks(PATH) else {
         return Vec::new();
@@ -50,15 +49,12 @@ fn muat_data(berkas: &dyn oktz_plugin_api::berkas::Berkas) -> Vec<String> {
 pub fn ukhty(ctx: Ctx) -> Reply {
     let urls = match muat_data(ctx.berkas()) {
         u if !u.is_empty() => u,
-        // `m.react('❌')` lalu `m.reply('❌ Data tidak tersedia')`
         //
         _ => return Reply::text(ERR_KOSONG).with_reaction("❌"),
     };
 
     match ambil_video(ctx.http.as_ref(), &urls) {
-        // `m.react('✅')` setelah `sock.sendMedia`.
         Some(data) => Reply::video(MediaSource::bytes(data), "").with_reaction("✅"),
-        // `sendMedia` melempar di versi awal (URL mati) → `catch`.
         None => Reply::text(ERR_VIDEO).with_reaction("❌"),
     }
 }
@@ -205,7 +201,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_sesuai_js() {
+    fn metadata_matches_expected() {
         let p = oktz_plugin_api::find("ukhty").unwrap();
         assert_eq!(p.meta.name, "ukhty");
         assert_eq!(p.meta.alias, ["ukht"]);

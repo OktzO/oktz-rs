@@ -1,9 +1,8 @@
 //! Cari dan putar audio Al-Quran dari mp3quran.
 
-//
-//! Semua pemanggilan API lewat `ctx.http.get` dengan `terima_semua_status()`
-//! (mirip `validateStatus: () => true` di axios). Header `Origin`/`Referer`
-//! dibawa pada setiap permintaan.
+//!
+//! Semua pemanggilan API lewat `ctx.http.get` dengan `terima_semua_status()`.
+//! Header `Origin`/`Referer` dibawa pada setiap permintaan.
 use oktz_plugin_api::{Ctx, Reply, plugin};
 use serde_json::Value;
 
@@ -49,7 +48,6 @@ const ALIASES: &[(&str, &[&str])] = &[
     ("thubaity", &["althubaity", "ibrahim althubaity"]),
 ];
 
-/// Jarak Levenshtein antara dua string (mirip fungsi `lev` di versi awal).
 fn levenshtein(a: &str, b: &str) -> usize {
     let m = a.len();
     let n = b.len();
@@ -487,11 +485,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn levenshtein_mirip_js() {
+    fn levenshtein_distance_is_computed() {
         assert_eq!(levenshtein("kitten", "sitting"), 3);
         assert_eq!(levenshtein("", ""), 0);
         assert_eq!(levenshtein("abc", "abc"), 0);
-        // : cuma i→e di posisi kelima → 1.
         assert_eq!(levenshtein("sudais", "sudaes"), 1);
     }
 

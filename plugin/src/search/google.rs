@@ -1,9 +1,8 @@
 //! Cari berita di Google News.
 //!
-//! `Keterbatasan:` versi awal memakai cheerio untuk mem-parse RSS. Di sini dokumen XML
-//! dibaca dengan pencarian tag sederhana — RSS Google News punya bentuk yang tetap
-//! (`<item>` dengan `<title>`, `<link>`, `<pubDate>`, `<source>`), jadi parser HTML tidak
-//! perlu dan menambah dependency baru dilarang.
+//! RSS Google News memiliki bentuk tetap (`<item>` dengan `<title>`, `<link>`,
+//! `<pubDate>`, `<source>`), sehingga dibaca dengan pencarian tag sederhana tanpa
+//! parser HTML.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
@@ -14,7 +13,7 @@ const TARGET_HOST_B64: &str = "bmV3cy5nb29nbGUuY29t";
 const DEFAULT_LANG: &str = "id";
 const DEFAULT_REGION: &str = "ID";
 
-/// `ITEM_COUNT` = `result.results.slice(0, 10)`.
+/// Jumlah hasil maksimal.
 const MAX_ITEM: usize = 10;
 
 fn resolver_host() -> String {
@@ -23,8 +22,7 @@ fn resolver_host() -> String {
         .unwrap_or_else(|| "news.google.com".to_string())
 }
 
-/// Satu `<item>` — urutan field mengikuti `Object.defineProperties`
-///
+/// Satu `<item>` RSS.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(crate) struct Item {
     /// `index_node` = `index + 1`, jadi mulai dari 1.
@@ -64,7 +62,7 @@ pub(crate) fn help(prefix: &str) -> String {
     )
 }
 
-/// `executeQueryPipeline` — URL RSS persis seperti di versi awal.
+/// URL RSS pencarian Google News.
 pub(crate) fn search_url(query: &str) -> String {
     format!(
         "https://{}/rss/search?q={}&hl={}&gl={}&ceid={}:{}",
@@ -96,9 +94,8 @@ fn transform_serialization(cipher: &str) -> String {
     s
 }
 
-/// `compileBinaryPayload`: token base64 di URL artikel
-/// concealing sebenarnya URL asli. Kalau decode atau pencocokan gagal, URL
-/// mentah dikembalikan — persis `catch` di versi awal.
+/// Dekode token base64 di URL artikel menjadi URL asli; bila gagal, URL mentah
+/// dikembalikan.
 pub(crate) fn compile_binary_payload(raw_url: &str) -> String {
     let Some(token) = extract_cipher_payload(raw_url) else {
         return raw_url.to_string();
@@ -201,11 +198,8 @@ fn decode_base64(input: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// `executeQueryPipeline(searchToken)`.
-///
-/// Mengembalikan `Err(pesan)` untuk cabang `status: false` — teksnya adalah
-/// `pipelineError.message` di versi awal, jadi pesan axios apa adanya. Plugin
-/// membungkusnya jadi `❌ *Google Gagal*`.
+/// Jalankan pencarian; `Err(pesan)` untuk status gagal atau HTTP error, yang
+/// kemudian dibungkus plugin menjadi `❌ *Google Gagal*`.
 pub(crate) fn jalankan_pipeline(
     http: &dyn oktz_plugin_api::HttpGet,
     query: &str,
@@ -374,7 +368,7 @@ mod tests {
 </channel></rss>"#;
 
     #[test]
-    fn output_sama_dengan_js() {
+    fn output_sesuai_kontrak() {
         // Kartu pakai.
         assert_eq!(
             help("."),
@@ -412,7 +406,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let meta = oktz_plugin_api::find("google").unwrap().meta.clone();
         assert_eq!(meta.name, "google");
         assert_eq!(meta.alias, ["gsearch", "googlenews"]);
@@ -443,7 +437,7 @@ mod tests {
     }
 
     #[test]
-    fn items_render_in_the_same_shape_as_the_js_loop() {
+    fn items_render_in_expected_shape() {
         let s = stub(FEED);
         let r = run(s.clone(), "gempa");
         let t = text_of(&r);

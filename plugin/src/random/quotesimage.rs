@@ -131,7 +131,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_sama_dengan_js() {
+    fn metadata_matches_expected() {
         let p = oktz_plugin_api::find("quotesimage").unwrap();
         assert_eq!(p.meta.name, "quotesimage");
         assert_eq!(p.meta.alias, ["quoteimg", "quotes-image", "qimg"]);

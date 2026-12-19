@@ -2,7 +2,7 @@
 //!
 //! `Keterbatasan:` `sendStoreBackup(sock)` TIDAK diimplementasikan: ia membaca `database/`,
 //! `db.json`, `storage/database.json` dari disk dan mengirimkannya lewat `sock`, dan tidak
-//! satu pun ada di `Ctx`. `Reply` hanya bisa satu pesan, sedangkan versi awal mengirim dua
+//! satu pun ada di `Ctx`. `Reply` hanya bisa satu pesan, sedangkan plugin ini mengirim dua
 //! (progres lalu hasil), jadi yang dipindah adalah pesan progres — satu-satunya bagian yang
 //! murni string. Balasan kedua (size/files/schema) butuh hasil `sendStoreBackup` yang tidak
 //! ada.
@@ -19,7 +19,6 @@ pub(crate) const BACKUP_CONTENTS: [&str; 6] = [
     "📋 backup_metadata.json (info schema)",
 ];
 
-/// `backupContents.map(c => `┃ ${c}`).join('\n')` di dalam kepala/ekor pesan.
 pub(crate) fn contents_list() -> String {
     BACKUP_CONTENTS
         .iter()
@@ -70,7 +69,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = find("backupdb").unwrap();
         assert_eq!(p.meta.name, "backupdb");
         assert_eq!(p.meta.alias, ["dbbackup", "backupstore", "storebackup"]);
@@ -80,7 +79,10 @@ mod tests {
             "Backup database/store dan kirim ke owner"
         );
         assert_eq!(p.meta.usage, ".backupdb");
-        assert_eq!(p.meta.cooldown, 3, "tidak ada di JS, jadi defaultConfig");
+        assert_eq!(
+            p.meta.cooldown, 3,
+            "tidak ada di plugin ini, jadi defaultConfig"
+        );
         assert_eq!(p.meta.energi, 0);
         assert!(p.meta.is_owner);
         assert!(!p.meta.is_group && !p.meta.is_private);
@@ -95,7 +97,7 @@ mod tests {
     }
 
     #[test]
-    fn all_six_sources_are_listed_in_js_order() {
+    fn all_six_sources_are_listed_in_order() {
         let out = run();
         let listed: Vec<&str> = out
             .lines()

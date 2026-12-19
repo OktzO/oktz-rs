@@ -1,24 +1,9 @@
-//! `src/scraper/wink.js` — pipeline Wink AI: enhancement video lewat
-//! `wink.ai`, unggah ke Qiniu (`strategy.app.meitudata.com`), transcode,
-//! lalu_polling hasil akhir.
+//! Pipeline Wink AI: enhancement video lewat wink.ai, unggah ke Qiniu
+//! (strategy.app.meitudata.com), transcode, lalu polling hasil akhir.
 //!
-//! Alur JS-nya (`wink.js:504-573`): `getMaatSign` -> `getUploadPolicy` ->
-//! `uploadToQiniu` -> `getVideoInfo` -> `startTranscode` -> `waitTranscode` ->
-//! `delivery` -> `waitResult`.
-//!
-//! Penyimpangan yang dicatat apa adanya:
-//!
-//! - **Tidak ada berkas temporer.** JS menulis buffer video ke `os.tmpdir()`
-//!   lalu membacanya sebagai `fs.createReadStream`; di sini byte-nya langsung
-//!   jadi isi part multipart. Nama berkas tetap melalui `safe_temp_name`
-//!   supaya nama yang dikirim ke Qiniu sama seperti JS.
-//! - **Cookie tidak butuh jar.** JS mengisi `CookieJar` dengan dua cookie
-//!   lokal (`_sm`, `meitustat`) sebelum ada permintaan dan tidak pernah
-//!   membaca `set-cookie` dari respons, jadi header `Cookie` dihitung langsung.
-//!   Cookie `wink.ai` juga tidak dikirim ke `strategy.app.meitudata.com`,
-//!   jadi `getUploadPolicy` dan `uploadToQiniu` tidak memakainya.
-//! - **Jeda polling** memakai `std::thread::sleep`. `Rencana` diambil dari
-//!   pemanggil supaya test bisa memakai `try = 1` tanpa menunggu.
+//! Byte video dikirim langsung sebagai part multipart tanpa berkas temporer.
+//! Header cookie dihitung dari ID tamu dan tidak memakai cookie jar. Jeda
+//! polling diatur lewat [`Rencana`].
 
 use oktz_plugin_api::{HttpCall, HttpError, HttpGet, MultipartPart};
 use rand::Rng;
@@ -44,9 +29,7 @@ const UA: &str = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, 
 const SEC_CH_UA: &str =
     "\"Google Chrome\";v=\"147\", \"Not.A/Brand\";v=\"8\", \"Chromium\";v=\"147\"";
 
-/// Anggaran polling (`wink.js:589-604`). Default lama 80x3s + 120x5s = 840
-/// detik (14 menit) padahal plugin menjanjikan "1-5 menit". Sekarang
-/// dibatasi total 4 menit 30 detik: transcode 150s, result 120s.
+/// Anggaran polling: transcode 150 detik dan result 120 detik.
 pub struct Rencana {
     pub transcode_tries: usize,
     pub transcode_delay_ms: u64,
@@ -54,7 +37,7 @@ pub struct Rencana {
     pub result_delay_ms: u64,
 }
 
-/// `planPollBudget()` (`wink.js:595-604`).
+/// Hitung anggaran polling transcode dan result.
 pub fn plan_poll_budget() -> Rencana {
     const TRANSCODE_MS: u64 = 150_000;
     const RESULT_MS: u64 = 120_000;
@@ -68,30 +51,27 @@ pub fn plan_poll_budget() -> Rencana {
     }
 }
 
-/// `totalWorstCaseMs()` (`wink.js:606-609`) — angka default lama, dipakai
-/// test untuk mengunci janji "1-5 menit".
+/// Total anggaran polling lama dalam milidetik.
 pub fn total_worst_case_ms() -> u64 {
     80 * 3000 + 120 * 5000
 }
 
-/// `isUsableUrl(value)` (`wink.js:406-408`).
+/// URL hasil hanya diterima kalau memakai skema https.
 pub fn is_usable_url(value: &str) -> bool {
     value.starts_with("https://")
 }
 
-/// `isStaleResponse(responseMsgId, currentMsgId)` (`wink.js:612-614`).
+/// True kalau ID respons berbeda dari ID saat ini.
 pub fn is_stale_response(response_msg_id: &str, current_msg_id: &str) -> bool {
     !response_msg_id.is_empty() && response_msg_id != current_msg_id
 }
 
-/// `safeTempName(input)` (`wink.js:577-587`). Tanpa sanitasi, nama dari luar
-/// bisa keluar dari direktori temp (path traversal).
+/// Sanitasi nama berkas agar aman dari path traversal dan selalu `.mp4`.
 pub fn safe_temp_name(input: &str) -> String {
     let mut base = String::new();
     let mut pendingslash = false;
     for c in input.chars() {
         if c == '/' || c == '\\' {
-            // `replace(/[/\\]+/g, "-")` — runtuhn digabung jadi satu `-`.
             pendingslash = true;
         } else if !pendingslash {
             base.push(c);
@@ -104,7 +84,7 @@ pub fn safe_temp_name(input: &str) -> String {
     if pendingslash {
         base.push('-');
     }
-    // `replace(/\.\./g, "")` lebih dulu, jadi ini setelah penggabungan slash.
+
     let base = base.replace("..", "");
     let cleaned: String = base
         .chars()
@@ -135,10 +115,8 @@ pub fn safe_temp_name(input: &str) -> String {
     format!("{stem}.mp4")
 }
 
-/// `extractResultUrl(data)` (`wink.js:410-424`).
-///
-/// Meitu kadang mengisi `media_data` dengan JSON dimensi, bukan URL. Kandidat
-/// yang bukan `https://` dilewati apa adanya.
+/// Ambil URL hasil yang valid dari respons Meitu. `media_data` kadang berisi
+/// JSON dimensi, bukan URL, jadi kandidat yang bukan https dilewati.
 pub fn extract_result_url(data: &Value) -> String {
     let item = &data["item_list"][0];
     let media = &item["result"]["media_info_list"][0];
@@ -158,7 +136,7 @@ pub fn extract_result_url(data: &Value) -> String {
     String::new()
 }
 
-/// `extractNextMsgId(data, currentMsgId)` (`wink.js:426-445`).
+/// Ambil ID pesan berikutnya dari respons polling.
 pub fn extract_next_msg_id(data: &Value, current_msg_id: &str) -> String {
     let item = &data["item_list"][0];
     let nilai = item["result"]
@@ -184,8 +162,7 @@ pub fn extract_next_msg_id(data: &Value, current_msg_id: &str) -> String {
     String::new()
 }
 
-/// Enkode `application/x-www-form-urlencoded` seperti `URLSearchParams`
-/// (spasi jadi `+`, `*` tidak di-escape).
+/// Encode `application/x-www-form-urlencoded`.
 fn form_encode(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
@@ -209,7 +186,7 @@ fn qs(pasangan: &[(&str, String)]) -> String {
         .join("&")
 }
 
-/// `crypto.randomUUID()` (`wink.js:28`).
+/// UUID v4 acak.
 fn uuid_v4() -> String {
     let mut bytes: [u8; 16] = rand::rng().random();
     bytes[6] = (bytes[6] & 0x0F) | 0x40;
@@ -237,7 +214,7 @@ fn guest_id() -> String {
     format!("{}-{}-{}-{}-{}", hex(15), hex(15), hex(8), hex(6), hex(15))
 }
 
-/// `makeTrace()` (`wink.js:93-95`).
+/// Trace ID Sentry.
 fn make_trace() -> String {
     let mut rng = rand::rng();
     let a: [u8; 16] = rng.random();
@@ -246,7 +223,7 @@ fn make_trace() -> String {
     format!("{}-{}-1", hex(&a), hex(&b))
 }
 
-/// `traceHeaders()` (`wink.js:97-113`).
+/// Header trace Sentry.
 fn trace_headers() -> Vec<(String, String)> {
     let trace = make_trace();
     let trace_id = trace.split('-').next().unwrap_or("").to_string();
@@ -267,8 +244,7 @@ fn trace_headers() -> Vec<(String, String)> {
     ]
 }
 
-/// Header default `axios.create` di `getApi()` (`wink.js:44-60`) ditambah
-/// cookie jar lokal (`wink.js:30-37`).
+/// Header API wink.ai, termasuk cookie tamu lokal.
 fn header_api(gnum: &str) -> Vec<(String, String)> {
     let meitustat = crate::common::encode_uri_component(&json!({ "wgid": gnum }).to_string());
     vec![
@@ -293,8 +269,7 @@ fn header_api(gnum: &str) -> Vec<(String, String)> {
     ]
 }
 
-/// Header untuk `httpAxios` — domain `strategy.app.meitudata.com`, tanpa
-/// cookie `wink.ai` (`wink.js:141-151`).
+/// Header untuk domain strategy.app.meitudata.com tanpa cookie wink.ai.
 fn header_strategy(referer: &str) -> Vec<(String, String)> {
     vec![
         ("accept".to_string(), "*/*".to_string()),
@@ -307,7 +282,7 @@ fn header_strategy(referer: &str) -> Vec<(String, String)> {
     ]
 }
 
-/// `baseParams(extra)` (`wink.js:115-129`).
+/// Parameter dasar bersama untuk request wink.ai.
 fn base_params(gnum: &str, extra: &[(&str, String)]) -> String {
     let mut pasangan: Vec<(&str, String)> = vec![
         ("client_id", CLIENT_ID.to_string()),
@@ -341,7 +316,7 @@ fn cek(res: Result<oktz_plugin_api::HttpResponse, HttpError>) -> Result<Value, H
     Ok(res.json().unwrap_or(Value::Null))
 }
 
-/// `getMaatSign()` (`wink.js:131-147`).
+/// Ambil tanda tangan unggah.
 fn get_maat_sign(http: &dyn HttpGet, gnum: &str) -> Result<Value, HttpError> {
     let params = base_params(
         gnum,
@@ -366,16 +341,16 @@ fn get_maat_sign(http: &dyn HttpGet, gnum: &str) -> Result<Value, HttpError> {
     Ok(data["data"].clone())
 }
 
-/// `getUploadPolicy(sign)` (`wink.js:149-178`).
+/// Ambil kebijakan unggah Qiniu.
 fn get_upload_policy(http: &dyn HttpGet, sign: &Value) -> Result<Value, HttpError> {
     let params = qs(&[
-        ("app", js_str(&sign["app"])),
-        ("count", js_str(&sign["count"])),
-        ("sig", js_str(&sign["sig"])),
-        ("sigTime", js_str(&sign["sig_time"])),
-        ("sigVersion", js_str(&sign["sig_version"])),
-        ("suffix", js_str(&sign["suffix"])),
-        ("type", js_str(&sign["type"])),
+        ("app", teks(&sign["app"]).to_string()),
+        ("count", teks(&sign["count"]).to_string()),
+        ("sig", teks(&sign["sig"]).to_string()),
+        ("sigTime", teks(&sign["sig_time"]).to_string()),
+        ("sigVersion", teks(&sign["sig_version"]).to_string()),
+        ("suffix", teks(&sign["suffix"]).to_string()),
+        ("type", teks(&sign["type"]).to_string()),
     ]);
     let mut call =
         HttpCall::get(format!("{STRATEGY_URL}/upload/policy?{params}")).terima_semua_status();
@@ -396,7 +371,7 @@ fn get_upload_policy(http: &dyn HttpGet, sign: &Value) -> Result<Value, HttpErro
     Ok(data[0]["qiniu"].clone())
 }
 
-/// `extToMime(file)` (`wink.js:74-82`).
+/// MIME dari ekstensi berkas.
 fn ext_to_mime(nama: &str) -> &'static str {
     let huruf_kecil = nama.to_ascii_lowercase();
     if huruf_kecil.ends_with(".mp4") {
@@ -412,20 +387,20 @@ fn ext_to_mime(nama: &str) -> &'static str {
     }
 }
 
-/// `uploadToQiniu(policy, filePath)` (`wink.js:180-217`).
+/// Unggah video ke Qiniu.
 fn upload_qiniu(
     http: &dyn HttpGet,
     policy: &Value,
     video: &[u8],
     nama: &str,
 ) -> Result<Value, HttpError> {
-    let url = js_str(&policy["url"]);
-    let key = js_str(&policy["key"]);
-    let token = js_str(&policy["token"]);
+    let url = teks(&policy["url"]).to_string();
+    let key = teks(&policy["key"]).to_string();
+    let token = teks(&policy["token"]).to_string();
     let fallback = policy.get("data").cloned().unwrap_or(Value::Null);
 
     let mut berkas = MultipartPart::file("file", nama.to_string(), video.to_vec());
-    // `contentType` dari `extToMime` ikut pada part berkas.
+
     berkas.mimetype = Some(ext_to_mime(nama).to_string());
 
     let mut call = HttpCall::post(&url)
@@ -441,7 +416,7 @@ fn upload_qiniu(
         call = call.header(&k, &v);
     }
     let data = cek(http.call(&call))?;
-    let ada_url = truthy_str(&js_str(&data["url"])) || truthy_str(&js_str(&data["data"]));
+    let ada_url = !teks(&data["url"]).is_empty() || !teks(&data["data"]).is_empty();
     if !ada_url {
         return Err(HttpError {
             message: format!("upload qiniu response tidak valid: {}", json_teks(&data)),
@@ -456,20 +431,16 @@ fn upload_qiniu(
 }
 
 fn pilih(a: &Value, b: &Value, bawaan: &Value) -> Value {
-    if crate::common::truthy(a) {
+    if !teks(a).is_empty() {
         a.clone()
-    } else if crate::common::truthy(b) {
+    } else if !teks(b).is_empty() {
         b.clone()
     } else {
         bawaan.clone()
     }
 }
 
-fn truthy_str(s: &str) -> bool {
-    !s.is_empty()
-}
-
-/// `getVideoInfo(fileKey)` (`wink.js:219-239`).
+/// Ambil info video setelah unggah.
 fn get_video_info(http: &dyn HttpGet, gnum: &str, file_key: &str) -> Result<Value, HttpError> {
     let body = base_params(gnum, &[("file_key", file_key.to_string())]);
     let mut call = HttpCall::post(format!(
@@ -493,7 +464,7 @@ fn get_video_info(http: &dyn HttpGet, gnum: &str, file_key: &str) -> Result<Valu
     Ok(data["data"].clone())
 }
 
-/// `startTranscode(fileKey)` (`wink.js:241-259`).
+/// Mulai transcode video.
 fn start_transcode(http: &dyn HttpGet, gnum: &str, file_key: &str) -> Result<String, HttpError> {
     let body = base_params(gnum, &[("file_key", file_key.to_string())]);
     let mut call = HttpCall::post(format!("{BASE_URL}/api/file/video_trans_start.json"))
@@ -508,15 +479,15 @@ fn start_transcode(http: &dyn HttpGet, gnum: &str, file_key: &str) -> Result<Str
     );
     let data = cek(http.call(&call))?;
     let id = data["data"]["id"].clone();
-    if data.get("code") != Some(&json!(0)) || !crate::common::truthy(&id) {
+    if data.get("code") != Some(&json!(0)) || teks(&id).is_empty() {
         return Err(HttpError {
             message: format!("transcode start gagal: {}", json_teks(&data)),
         });
     }
-    Ok(js_str(&id))
+    Ok(teks(&id).to_string())
 }
 
-/// `queryTranscode(id)` (`wink.js:261-277`).
+/// Query status transcode.
 fn query_transcode(http: &dyn HttpGet, gnum: &str, id: &str) -> Result<Value, HttpError> {
     let params = base_params(gnum, &[("id", id.to_string())]);
     let mut call = HttpCall::get(format!(
@@ -535,8 +506,7 @@ fn query_transcode(http: &dyn HttpGet, gnum: &str, id: &str) -> Result<Value, Ht
     Ok(data["data"].clone())
 }
 
-/// `waitTranscode(...)` (`wink.js:294-334`). Kalau lewat batas waktu, THROW
-/// — jangan kembalikan URL asli seolah-olah itu hasil enhance.
+/// Tunggu transcode selesai; lewat batas waktu adalah error.
 pub fn wait_transcode(
     http: &dyn HttpGet,
     gnum: &str,
@@ -551,9 +521,10 @@ pub fn wait_transcode(
 
         let video = [&data["video"], &data["url"], &data["source_url"]]
             .into_iter()
-            .map(js_str)
+            .map(teks)
             .find(|s| !s.is_empty())
-            .unwrap_or_default();
+            .unwrap_or_default()
+            .to_string();
         let eksplisit = [
             &data["video_transcoded"],
             &data["transcoded_video"],
@@ -561,11 +532,11 @@ pub fn wait_transcode(
             &data["video_url"],
         ]
         .into_iter()
-        .map(js_str)
+        .map(teks)
         .find(|s| !s.is_empty())
-        .unwrap_or_default();
+        .unwrap_or_default()
+        .to_string();
 
-        // API baru hanya mengisi `video` dan `status: 2` saat transcode selesai.
         let dari_status =
             eksplisit.is_empty() && data.get("status").and_then(Value::as_i64) == Some(2);
         let transcoded = if dari_status {
@@ -600,7 +571,7 @@ pub fn wait_transcode(
     })
 }
 
-/// `delivery(sourceUrl, videoTranscoded, taskName)` (`wink.js:336-374`).
+/// Kirim hasil transcode ke layanan delivery.
 fn delivery(
     http: &dyn HttpGet,
     gnum: &str,
@@ -665,19 +636,18 @@ fn delivery(
     }
     let d = &data["data"];
     Ok(json!({
-        "msg_id": js_str(&d["msg_id"]),
-        "prepare_msg_id": js_str(&d["prepare_msg_id"]),
+        "msg_id": teks(&d["msg_id"]),
+        "prepare_msg_id": teks(&d["prepare_msg_id"]),
         "raw": d,
     }))
 }
 
-/// `queryBatch(msgId)` (`wink.js:376-399`).
+/// Query status batch pesan.
 fn query_batch(http: &dyn HttpGet, gnum: &str, msg_id: &str) -> Result<Value, HttpError> {
     let params = base_params(gnum, &[("msg_ids", msg_id.to_string())]);
     let mut call = HttpCall::get(format!("{BASE_URL}/api/meitu_ai/query_batch.json?{params}"))
         .terima_semua_status();
-    // `referer` di `queryBatch` sama dengan default, jadi tidak ada penimpaan
-    // yang perlu disalin (lihat `wink.js:376-392`).
+
     for (k, v) in tambah(header_api(gnum), trace_headers()) {
         call = call.header(&k, &v);
     }
@@ -690,7 +660,7 @@ fn query_batch(http: &dyn HttpGet, gnum: &str, msg_id: &str) -> Result<Value, Ht
     Ok(data["data"].clone())
 }
 
-/// `waitResult(firstMsgId, maxTry, delayMs)` (`wink.js:458-502`).
+/// Tunggu hasil akhir sampai URL siap atau anggaran habis.
 pub fn wait_result(
     http: &dyn HttpGet,
     gnum: &str,
@@ -714,12 +684,18 @@ pub fn wait_result(
 
         let hasil = &data["item_list"][0]["result"];
         let kode = hasil.get("error_code").cloned().unwrap_or(Value::Null);
-        let pesan = js_str(&hasil["error_msg"]);
-        let kode_nilai = kode.as_i64().or_else(|| kode.as_f64().map(|f| f as i64));
-        // 29901 = masih diproses, jadi bukan error.
-        if crate::common::truthy(&kode) && kode_nilai != Some(29901) && kode_nilai != Some(0) {
+        let pesan = teks(&hasil["error_msg"]);
+        let kode_nilai = kode
+            .as_i64()
+            .or_else(|| kode.as_f64().map(|f| f as i64))
+            .or_else(|| kode.as_str().and_then(|s| s.parse::<i64>().ok()));
+        let kode_teks = kode
+            .as_str()
+            .map(str::to_string)
+            .unwrap_or_else(|| kode.to_string());
+        if !kode.is_null() && kode_nilai != Some(29901) && kode_nilai != Some(0) {
             return Err(HttpError {
-                message: format!("task gagal: {} {}", js_str(&kode), pesan),
+                message: format!("task gagal: {kode_teks} {pesan}"),
             });
         }
 
@@ -741,8 +717,7 @@ pub fn wait_result(
     })
 }
 
-/// `winkEnhance(video, { filename })` (`wink.js:504-573`). Balikan bentuk
-/// `{ resultUrl }` dari JS disederhanakan jadi `String` URL-nya saja.
+/// Enhance video dan kembalikan URL hasil.
 pub fn wink_enhance(
     http: &dyn HttpGet,
     video: &[u8],
@@ -757,7 +732,7 @@ pub fn wink_enhance(
     let bawaan = format!("wink-{}", uuid_v4());
     let nama = safe_temp_name(nama_berkas.unwrap_or(&bawaan));
     let gnum = guest_id();
-    // `path.parse(filePath).name` — `safe_temp_name` selalu berakhiran `.mp4`.
+
     let stem = nama[..nama.len() - 4].to_string();
     let task_name = format!("Enhancer-Ultra HD-{stem}");
 
@@ -765,8 +740,8 @@ pub fn wink_enhance(
     let policy = get_upload_policy(http, &sign)?;
     let uploaded = upload_qiniu(http, &policy, video, &nama)?;
 
-    let file_key = js_str(&uploaded["file_key"]);
-    let source_url = js_str(&uploaded["source_url"]);
+    let file_key = teks(&uploaded["file_key"]).to_string();
+    let source_url = teks(&uploaded["source_url"]).to_string();
     get_video_info(http, &gnum, &file_key)?;
 
     let transcode_id = start_transcode(http, &gnum, &file_key)?;
@@ -775,13 +750,13 @@ pub fn wink_enhance(
     let task = delivery(
         http,
         &gnum,
-        &js_str(&transcode["source_url"]),
-        &js_str(&transcode["video_transcoded"]),
+        teks(&transcode["source_url"]),
+        teks(&transcode["video_transcoded"]),
         &task_name,
     )?;
-    let mut first_msg_id = js_str(&task["msg_id"]);
+    let mut first_msg_id = teks(&task["msg_id"]).to_string();
     if first_msg_id.is_empty() {
-        first_msg_id = js_str(&task["prepare_msg_id"]);
+        first_msg_id = teks(&task["prepare_msg_id"]).to_string();
     }
     if first_msg_id.is_empty() {
         return Err(HttpError {
@@ -795,16 +770,11 @@ pub fn wink_enhance(
     wait_result(http, &gnum, &first_msg_id, rencana)
 }
 
-/// `String(v)` JS untuk nilai JSON: objek jadi teks JSON-nya, bukan `[object Object]`.
-fn js_str(v: &Value) -> String {
-    match v {
-        Value::String(s) => s.clone(),
-        Value::Null => String::new(),
-        other => other.to_string(),
-    }
+fn teks(v: &Value) -> &str {
+    v.as_str().unwrap_or("")
 }
 
-/// `JSON.stringify(v)` untuk pesan galat.
+/// Teks JSON untuk pesan galat.
 fn json_teks(v: &Value) -> String {
     v.to_string()
 }
@@ -815,15 +785,14 @@ mod tests {
     use oktz_plugin_api::{HttpBody, HttpResponse};
     use std::sync::{Arc, Mutex};
 
-    /// Stub `HttpGet` berbasis pola URL: mencatat permintaan, lalu membalas
-    /// dengan bodies yang cocok paling awal. `urutan` Override untuk satu
-    /// pola kalau polling perlu balasan berbeda tiap percobaan.
+    /// Stub HTTP berbasis pola URL; `urutan` memberi balasan berbeda untuk
+    /// satu pola polling.
     #[derive(Debug, Default)]
     struct Stub {
         seen: Mutex<Vec<HttpCall>>,
         pola: Mutex<Vec<(String, u16, String)>>,
         urutan: Mutex<Vec<(String, Vec<String>)>>,
-        /// Berapa kali tiap entri `urutan` sudah dipakai.
+
         pakai: Mutex<Vec<usize>>,
     }
 
@@ -1003,8 +972,8 @@ mod tests {
     }
 
     #[test]
-    fn parameter_dasar_ikut_urutan_js_dan_spasi_jadi_plus() {
-        // `URLSearchParams` menyandikan `/` jadi `%2F` dan spasi jadi `+`.
+    fn parameter_dasar_mengikuti_urutan_dan_spasi_plus() {
+        // `/` disandikan `%2F` dan spasi menjadi `+`.
         let s = base_params("G-1", &[("file_key", "a b.mp4".to_string())]);
         assert_eq!(
             s,
@@ -1077,7 +1046,7 @@ mod tests {
         );
         assert_eq!(urls[2], "https://upload.qiniu.com/");
         assert_eq!(urls[6], "https://wink.ai/api/meitu_ai/delivery.json");
-        // Cookie jar lokal ikut pada setiap permintaan ke wink.ai.
+        // Cookie tamu ikut pada setiap permintaan ke wink.ai.
         let cookie = header(&p[0], "cookie").expect("cookie");
         assert!(cookie.starts_with("_sm="), "{cookie}");
         assert!(cookie.contains("meitustat=%7B%22wgid%22%3A"), "{cookie}");
@@ -1090,7 +1059,7 @@ mod tests {
         assert_eq!(bagian[0].body.bytes(), b"VIDEO");
         assert_eq!(bagian[0].file_name.as_deref(), Some("klip-liar.mp4"));
         assert_eq!(bagian[3].name, "fname");
-        // Task name memakai nama berkas tanpa ekstensi.
+
         let badan = String::from_utf8(p[6].body.as_ref().unwrap().bytes().to_vec()).unwrap();
         assert!(badan.contains("Enhancer-Ultra+HD-klip-liar"), "{badan}");
     }
@@ -1109,7 +1078,7 @@ mod tests {
 
     #[test]
     fn transcode_berulang_melewati_url_sama_dengan_sumber() {
-        // URL hasil yang sama dengan sumber belum dianggap jadi enhance.
+        // URL hasil yang sama dengan sumber belum dianggap hasil enhance.
         let http = Stub::baru(&[(
             "video_trans_query",
             200,
@@ -1172,7 +1141,7 @@ mod tests {
 
     #[test]
     fn transcode_batal_melewati_tugas_yang_masih_antre() {
-        // 29901 = pending, jadi bukan error; tanpa URL finalYD harus habis percobaan.
+        // 29901 berarti pending; tanpa URL final percobaan harus habis.
         let http = Stub::baru(&[(
             "query_batch",
             200,

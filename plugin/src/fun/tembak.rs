@@ -5,8 +5,6 @@ use serde_json::{Value, json};
 
 use crate::common::{jid_number, now_ms};
 
-/// Peta sesi versi awal punya sendiri (`global.tembakSessions`) — awalan membedakannya
-/// di map global `Ctx::sessions`.
 const SESSION_PREFIX: &str = "tembakSessions";
 
 /// Umur sesi tembakan: 1 jam.
@@ -16,7 +14,6 @@ fn session_key(chat: &str, target: &str) -> String {
     format!("{SESSION_PREFIX}:{chat}_{target}")
 }
 
-/// `args[0].replace(/[^0-9]/g, '')` dengan syarat panjang `> 5 && < 20`
 ///
 fn target_dari_args(arg: Option<&String>) -> Option<String> {
     let arg = arg?;
@@ -28,7 +25,6 @@ fn target_dari_args(arg: Option<&String>) -> Option<String> {
     }
 }
 
-/// `db.getUser(targetJid) || {}` — hanya untuk JID yang ada di roster.
 fn data_user(ctx: &Ctx, jid: &str) -> Value {
     ctx.roster
         .participants
@@ -38,14 +34,12 @@ fn data_user(ctx: &Ctx, jid: &str) -> Value {
         .unwrap_or(Value::Null)
 }
 
-/// `data.fun?.pasangan`.
 fn pasangan(data: &Value) -> Option<&str> {
     data.get("fun")
         .and_then(|f| f.get("pasangan"))
         .and_then(Value::as_str)
 }
 
-/// `data.fun?.tembakTarget`.
 fn tembak_target(data: &Value) -> Option<&str> {
     data.get("fun")
         .and_then(|f| f.get("tembakTarget"))
@@ -93,7 +87,6 @@ pub fn tembak(ctx: Ctx) -> Reply {
     if target_jid == ctx.sender {
         return Reply::text(ctx.tr("plugins.tembak.k0e2c8a63f4").to_string());
     }
-    // Guard `targetJid === m.botNumber` dilewati — lihat catatan kepala.
 
     let sender_data = ctx.user_data.clone();
     let target_data = data_user(&ctx, &target_jid);
@@ -142,7 +135,6 @@ pub fn tembak(ctx: Ctx) -> Reply {
     if tembak_target(&target_data) == Some(ctx.sender.as_str())
         || pasangan(&target_data) == Some(ctx.sender.as_str())
     {
-        // `db.setUser` dua sisi.
         let mutations = vec![
             Mutation::SetUser {
                 jid: ctx.sender.clone(),
@@ -153,7 +145,6 @@ pub fn tembak(ctx: Ctx) -> Reply {
                 data: json!({ "fun": { "pasangan": ctx.sender } }),
             },
         ];
-        // `delete global.tembakSessions[...]` — menghapus kunci sesi balasan.
         ctx.session_take(&session_key(&ctx.chat, &target_jid));
         return Reply::Text {
             text: ctx.tr_fill(
@@ -213,8 +204,6 @@ pub fn tembak(ctx: Ctx) -> Reply {
     .with_reaction("💘")
 }
 
-/// Padanan `answerHandler`: teks persis `terima`/`tolak`
-/// (tanpa prefix) dari target tembakan yang me-reply pesan apa pun.
 #[oktz_plugin_api::answer_handler]
 pub fn tembak_answer(ctx: &Ctx) -> Option<Reply> {
     let text = ctx.text.trim().to_lowercase();
@@ -273,7 +262,6 @@ pub fn tembak_answer(ctx: &Ctx) -> Option<Reply> {
         );
     }
 
-    // text == "tolak"
     ctx.session_take(&kunci);
     let mutations = vec![
         Mutation::SetUser {
@@ -374,7 +362,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("tembak").unwrap();
         assert_eq!(p.meta.name, "tembak");
         assert_eq!(p.meta.alias, ["nembak"]);
@@ -421,7 +409,6 @@ mod tests {
 
     #[test]
     fn pengirim_yang_saling_dipasangan_ditolak() {
-        // Pasangan pengirim saling mencatat: partnerData.fun.pasangan === sender.
         let user = json!({ "fun": { "pasangan": OTHER } });
         let data_other = json!({ "fun": { "pasangan": ME }, "name": "Budi" });
         let ctx = Ctx {
@@ -567,8 +554,6 @@ mod tests {
     #[test]
     fn answer_menolak_teks_lain_dan_tanpa_quote() {
         let sessions = oktz_plugin_api::new_session_store();
-        // versi awal: body.trim().toLowerCase() harus persis "terima"/"tolak", plus
-        // wajib me-reply sesuatu.
         for teks_masuk in ["", "terima ya", "tolak.", "Terimakasih"] {
             let c = Ctx {
                 text: teks_masuk.into(),

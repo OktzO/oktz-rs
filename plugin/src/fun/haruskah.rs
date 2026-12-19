@@ -65,7 +65,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let m = &find("haruskah").unwrap().meta;
         assert_eq!(m.name, "haruskah");
         assert_eq!(m.alias, ["harus", "should"]);
@@ -89,26 +89,24 @@ mod tests {
     }
 
     #[test]
-    fn the_question_is_echoed_and_the_verdict_is_one_of_the_js_entries() {
+    fn question_is_echoed_and_verdict_is_one_of_entries() {
         for _ in 0..50 {
             let t = text_of(&run("aku nyanyi")).to_string();
             let verdict = t.strip_prefix("haruskah aku nyanyi?\n*").unwrap();
             let verdict = verdict.strip_suffix('*').unwrap();
-            assert!(HARUSKAH.contains(&verdict), "di luar daftar JS: {verdict}");
+            assert!(HARUSKAH.contains(&verdict), "di luar daftar: {verdict}");
         }
     }
 
     #[test]
     fn the_question_mark_is_appended_even_when_the_input_already_has_one() {
-        // versi awal: `${m.body.slice(1)}?` — `?` ditambahkan tanpa syarat, jadi
-        // input yang sudah berakhir `?` jadi `??`. Bukan salah port.
         let __balasan = run("aku nyanyi?");
         let t = text_of(&__balasan);
         assert!(t.starts_with("haruskah aku nyanyi??\n*"), "{t}");
     }
 
     #[test]
-    fn the_table_matches_the_js_answer_list() {
+    fn table_matches_answer_list() {
         assert_eq!(HARUSKAH.len(), 20);
         assert_eq!(HARUSKAH[0], "Ya, harus!");
         assert_eq!(HARUSKAH[19], "Lihat situasinya dulu.");

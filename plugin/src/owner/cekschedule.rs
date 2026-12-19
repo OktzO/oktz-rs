@@ -1,8 +1,6 @@
 //! Melihat status semua scheduler bot.
 //!
 //! `Keterbatasan:` `getFullSchedulerStatus()`, `getTodaySchedule()`,
-//! `extractPrayerTimes()`, dan `db.setting('autoSholatKota')` berasal dan, yang bukan
-//! bagian dari `Ctx` API. Hanya `db.setting('autoSholat')` (lewat `ctx.setting`) yang
 //! tersedia. Sisa tidak dapat diimplementasikan saat ini.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
@@ -71,7 +69,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("cekschedule").unwrap();
         assert_eq!(p.meta.name, "cekschedule");
         assert_eq!(

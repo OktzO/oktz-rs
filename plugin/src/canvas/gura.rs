@@ -1,7 +1,7 @@
 //! Efek canvas Gura dari foto lewat API Nexray.
 //!
-//! `Keterbatasan:` blok SALINAN `uploadImage` sama persis dengan `canvas/profileig.rs` dan
-//! empat berkas `ai/*`; angkat ke `crate::common` kalau plugin lain turut memakainya.
+//! Helper unggah gambar sama dengan `canvas/profileig.rs`; kandidat untuk dipindah ke
+//! `crate::common`.
 
 use oktz_plugin_api::{
     Ctx, HttpCall, HttpGet, HttpResponse, IncomingKind, MediaSource, MultipartPart, Reply, plugin,
@@ -11,8 +11,7 @@ use serde_json::Value;
 use crate::tools::phisingataubukan::encode_uri_component;
 
 // ===========================================================================
-// SALINAN +
-// (identik dengan blok di `canvas/profileig.rs` — lihat catatan di sana).
+// Helper unggah gambar (sama dengan `canvas/profileig.rs`).
 // ===========================================================================
 
 /// UA browser untuk host yang menolaknya.
@@ -21,7 +20,7 @@ const UA_UPLOAD: &str = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (
 const NAMA_BERKAS: &str = "image.jpg";
 const MIME_BERKAS: &str = "image/jpeg";
 
-/// `res.ok` — padanan `if (!res.ok) throw`.
+/// Status respons 2xx dianggap berhasil.
 fn respons_ok(res: &HttpResponse) -> bool {
     (200..300).contains(&res.status)
 }
@@ -103,7 +102,7 @@ fn uguu(http: &dyn HttpGet, buffer: &[u8]) -> Result<String, String> {
         .and_then(Value::as_array)
         .and_then(|files| files.first())
         .and_then(|f| f.get("url"));
-    if !crate::common::js_truthy(data.get("success")) {
+    if !crate::canvas::nilai_terisi(data.get("success")) {
         return Err("Invalid response".into());
     }
     url_dari(url).ok_or_else(|| "Invalid response".into())
@@ -435,7 +434,7 @@ pub(crate) fn ambil_media(ctx: &Ctx) -> Media {
     }
 }
 
-/// Kartu catch: template error + reaksi `☢`.
+/// Balasan gagal: template error + reaksi `☢`.
 pub(crate) fn gagal(ctx: &Ctx) -> Reply {
     Reply::text(crate::common::error_template(ctx)).with_reaction("☢")
 }
@@ -466,7 +465,7 @@ pub fn gura(ctx: Ctx) -> Reply {
         Media::TidakAda => return Reply::text(ctx.tr("plugins.gura.k0922481fc1").to_string()),
     };
 
-    // `try { uploadImage; fetch(apiUrl); send ✅ } catch { ☢ + te }`
+    // Kegagalan unggah atau API → template error + ☢.
     // . Reaksi `🕕` hilang — satu reaksi saja.
     let Some(img_url) = upload_image(&*ctx.http, &buffer).ok() else {
         return gagal(&ctx);
@@ -645,7 +644,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_dan_alias_sesuai_js() {
+    fn metadata_dan_alias_sesuai() {
         let p = oktz_plugin_api::find("gura").unwrap();
         assert_eq!(p.meta.name, "gura");
         assert_eq!(p.meta.alias, ["guracanvas"]);

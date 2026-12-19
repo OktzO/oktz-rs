@@ -1,15 +1,9 @@
-//! `groups[chat].welcomeMsg = null`.
-
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
-use crate::common::js_falsy;
-
-/// `if (!groupData?.welcomeMsg)` — `undefined`, `null`, dan `""` falsy, jadi
-/// ketiganya masuk cabang "sudah default". `js_falsy` juga menandai `0`
-/// `false`, sama seperti `!0`; objek dan array tetap truthy karena `!{}` =
-/// `false` di versi awal.
 pub(crate) fn is_default(ctx: &Ctx) -> bool {
-    js_falsy(ctx.group_field("welcomeMsg"))
+    ctx.group_field("welcomeMsg")
+        .and_then(serde_json::Value::as_str)
+        .is_none_or(str::is_empty)
 }
 
 pub(crate) fn already_default() -> &'static str {
@@ -77,7 +71,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("resetwelcome").unwrap();
         assert_eq!(p.meta.name, "resetwelcome");
         assert_eq!(p.meta.alias, ["delwelcome", "clearwelcome"]);
@@ -120,31 +114,18 @@ mod tests {
     }
 
     #[test]
-    fn js_falsiness_decides_the_branch_not_the_json_type() {
-        // `0` falsy → sudah default. `{}` TRUTHY di versi awal (`!{}` = false) →
-        // plugin mencoba mereset, dan menulis `null` di atasnya. Mengira
-        // "bukan string = tidak ada" akan salah untuk objek.
-        let zero = run(serde_json::json!({"welcomeMsg": 0}));
-        assert_eq!(text_of(&zero), already_default(), "0 falsy di JS");
-        assert!(zero.mutations().is_empty());
-
-        let obj = run(serde_json::json!({"welcomeMsg": {}}));
-        assert_eq!(text_of(&obj), DONE, "objek kosong truthy di JS");
-        assert_eq!(group_write(&obj)["welcomeMsg"], Value::Null);
-
-        let empty_arr = run(serde_json::json!({"welcomeMsg": []}));
-        assert_eq!(text_of(&empty_arr), DONE, "array kosong truthy di JS");
-
-        let empty_obj = run(serde_json::json!({"welcomeMsg": ""}));
-        assert_eq!(
-            text_of(&empty_obj),
-            already_default(),
-            "string kosong falsy"
-        );
-
-        for falsy in [serde_json::json!(false), serde_json::json!(null)] {
-            let r = run(serde_json::json!({ "welcomeMsg": falsy.clone() }));
-            assert_eq!(text_of(&r), already_default(), "input {falsy}");
+    fn only_a_non_empty_string_counts_as_a_stored_message() {
+        for default in [
+            serde_json::json!({"welcomeMsg": 0}),
+            serde_json::json!({"welcomeMsg": {}}),
+            serde_json::json!({"welcomeMsg": []}),
+            serde_json::json!({"welcomeMsg": ""}),
+            serde_json::json!({"welcomeMsg": false}),
+            serde_json::json!({"welcomeMsg": null}),
+        ] {
+            let r = run(default.clone());
+            assert_eq!(text_of(&r), already_default(), "input {default}");
+            assert!(r.mutations().is_empty(), "input {default}");
         }
     }
 
@@ -155,7 +136,7 @@ mod tests {
         assert_eq!(
             data["welcomeMsg"],
             Value::Null,
-            "JS menulis null, bukan menghapus key"
+            "reset menulis null, bukan menghapus key"
         );
         assert_eq!(
             data.as_object().unwrap().len(),

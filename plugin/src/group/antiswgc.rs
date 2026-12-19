@@ -99,7 +99,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("antiswgc").unwrap();
         assert_eq!(p.meta.name, "antiswgc");
         assert_eq!(
@@ -157,7 +157,7 @@ mod tests {
         assert_eq!(written(&on), &serde_json::json!({ "antiswgc": "on" }));
         assert!(
             !matches!(on.without_mutations(), Reply::Reaction { .. }),
-            "tidak ada m.react di JS untuk plugin ini"
+            "tidak ada reaksi untuk plugin ini"
         );
 
         let off = run(serde_json::json!({"antiswgc": "on"}), "off");

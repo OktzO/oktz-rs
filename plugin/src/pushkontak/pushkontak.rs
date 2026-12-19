@@ -27,12 +27,12 @@ pub fn pushkontak(ctx: Ctx) -> Reply {
     let _ = ctx;
     Reply::text(
         "❌ *PUSH KONTAK — TIDAK TERSEDIA*\n\n\
-         Port Rust tertunda karena butuh:\n\
-         • state sesi global antar pesan (`pushkontakSessions`)\n\
-         • resolusi LID (`resolveAnyLidToJid`)\n\
-         • `sock.user.id` (nomor bot sendiri)\n\
+         Fitur ini belum tersedia karena membutuhkan:\n\
+         • state sesi global antar pesan\n\
+         • resolusi LID untuk setiap target\n\
+         • identitas nomor bot sendiri\n\
          • interactive buttons / native flow\n\
          • kirim dokumen VCF per member dengan jeda\n\n\
-         Contoh JS: `.pushkontak`",
+         Contoh: `.pushkontak`",
     )
 }

@@ -194,7 +194,7 @@ mod tests {
     };
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = entry();
         assert_eq!(p.meta.name, "unblock");
         assert_eq!(p.meta.alias, ["unblocknomor"]);
@@ -205,19 +205,19 @@ mod tests {
     }
 
     #[test]
-    fn the_second_name_in_the_js_array_resolves_as_an_alias() {
+    fn the_second_name_in_the_array_resolves_as_an_alias() {
         assert_eq!(find("unblocknomor").unwrap().meta.name, "unblock");
     }
 
-    /// Tabrakan warisan versi awal: mendaftarkan `unblock` sebagai alias,
+    /// Tabrakan warisan plugin ini: mendaftarkan `unblock` sebagai alias,
     /// mendaftarkannya sebagai nama. `find("unblock")` mengembalikan
     /// salah satu dari keduanya. Tidak dirapikan diam-diam; lihat laporan batch.
     #[test]
-    fn the_unblock_command_is_shared_with_unban_just_like_in_javascript() {
+    fn the_unblock_command_is_shared_with_unban() {
         let owner = find("unblock").unwrap().meta.name.clone();
         assert!(
             owner == "unblock" || owner == "unban",
-            "pemilik `unblock` harus salah satu dari dua plugin JS: {owner}"
+            "pemilik `unblock` harus salah satu dari dua plugin: {owner}"
         );
     }
 

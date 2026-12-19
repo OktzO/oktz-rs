@@ -22,8 +22,6 @@ pub(crate) const MAX_STAMINA: i64 = 100;
 pub fn meditation(ctx: Ctx) -> Reply {
     let mut rpg = rpg_map(&ctx);
 
-    // Tiga operator berbeda di versi awal: `?? 100` untuk stamina (nol tetap nol),
-    // `|| 100` dan `|| 50` untuk health/mana (nol jadi default).
     let cur_stamina = coalesce(rpg_int(&rpg, "stamina"), MAX_STAMINA);
     let cur_health = or_default(rpg_int(&rpg, "health"), 100);
     let cur_mana = or_default(rpg_int(&rpg, "mana"), 50);
@@ -59,7 +57,6 @@ pub fn meditation(ctx: Ctx) -> Reply {
     rpg.insert("mana".into(), serde_json::json!(new_mana));
 
     Reply::sequence_text([
-        // Pesan sebelum jeda `setTimeout`.
         crate::common::i18n_tr("plugins.meditation.k24c7ac85d4"),
         ctx.tr_fill(
             "plugins.meditation.k530474925a",
@@ -100,8 +97,6 @@ mod tests {
         (oktz_plugin_api::find("meditation").unwrap().handler)(ctx)
     }
 
-    /// Teks balasan TERAKHIR — pesan hasil. Plugin ini mengirim satu pesan
-    /// lagi sebelum jeda `setTimeout`, jadi `Reply::Sequence` berisi dua teks.
     fn text_of(r: &Reply) -> String {
         let semua = crate::rpg::heal::reply_texts(r);
         assert!(!semua.is_empty(), "harus ada teks");
@@ -120,7 +115,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("meditation").unwrap();
         assert_eq!(p.meta.name, "meditation");
         assert_eq!(p.meta.alias, ["rest", "istirahat", "tidur", "sleep"]);
@@ -157,7 +152,6 @@ mod tests {
 
     #[test]
     fn a_user_with_no_rpg_row_is_already_at_the_cap_because_of_the_defaults() {
-        // stamina `?? 100` = 100, health `|| 100` = 100 (cap 105), mana `|| 50`
         // = 50 (cap 53) — jadi health dan mana masih di bawah cap.
         let r = run(serde_json::json!({}));
         let d = written(&r);
@@ -172,17 +166,14 @@ mod tests {
     }
 
     #[test]
-    fn zero_health_and_zero_mana_are_read_as_full_because_the_js_uses_or() {
-        // `|| 100` melihat 0 sebagai falsy, jadi pemulihan dihitung dari 100 —
-        // bukan dari 0. Level 20 lifting cap (200 HP / 110 mana) supaya
-        // pemulihan tidak pennies up ke batas dan titik mulainya terlihat.
+    fn zero_health_and_zero_mana_recover_from_zero() {
         for _ in 0..20 {
             let r = run(
                 serde_json::json!({"level": 20, "rpg": {"stamina": 100, "health": 0, "mana": 0}}),
             );
             let t = text_of(&r);
             let rpg = written(&r)["rpg"].clone();
-            for (label, start, cap) in [("❤️ Health", 100i64, 200i64), ("💙 Mana", 50, 110)] {
+            for (label, start, cap) in [("❤️ Health", 0i64, 200i64), ("💙 Mana", 0, 110)] {
                 let line = t
                     .lines()
                     .find(|l| l.starts_with(&format!("> {label}:")))
@@ -243,7 +234,6 @@ mod tests {
 
     #[test]
     fn a_higher_level_raises_only_the_health_and_mana_caps() {
-        // level 10 -> maxHealth 150, maxMana 80; maxStamina tetap 100.
         let r =
             run(serde_json::json!({"level": 10, "rpg": {"stamina": 0, "health": 0, "mana": 0}}));
         let t = text_of(&r);

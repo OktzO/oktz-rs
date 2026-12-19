@@ -26,7 +26,6 @@ fn gagal_proses() -> &'static str {
     "Maaf, AI gagal memproses gambarmu kali ini. Silakan coba lagi dalam beberapa saat!"
 }
 
-/// `normalize` di JS menolak amplop yang menandai gagal/belum selesai:
 /// `status: false` (izuka) dan `status: "waiting"` (CheckStatus imglarger).
 fn status_boleh_dikirim(bentuk: &Value) -> bool {
     match bentuk.get("status") {
@@ -133,7 +132,7 @@ pub(crate) fn ambil_gambar(ctx: &Ctx, url: &str) -> Option<(Vec<u8>, &'static st
 
 /// Backend lokal — `photoai.imglarger.com`. `CheckStatus` awalnya menjawab
 /// `status: "waiting"`, jadi hasil dibaca ulang sampai selesai seperti
-/// `waitForResult` di JS, bukan sekali lalu percaya `downloadUrls`.
+/// `waitForResult` di plugin ini, bukan sekali lalu percaya `downloadUrls`.
 fn lewat_photoai(ctx: &Ctx, path: &str) -> Option<String> {
     let unggahan = oktz_scraper::hd::upload(ctx.http.as_ref(), path).ok()?;
     let code = unggahan
@@ -279,7 +278,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js_bukan_gambar() {
+    fn output_sesuai_format_bukan_gambar() {
         let r = hd2(ctx_kosong());
         assert_eq!(
             body(&r),
@@ -293,7 +292,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js_gagal_unduh() {
+    fn output_sesuai_format_gagal_unduh() {
         assert_eq!(
             gagal_unduh(),
             "Maaf, sistem gagal mengunduh gambar yang kamu berikan. Silakan coba kirim ulang gambarnya!"
@@ -305,7 +304,7 @@ mod tests {
     }
 
     #[test]
-    fn url_hasil_sama_dengan_js() {
+    fn url_hasil_sesuai_format() {
         assert_eq!(
             url_hasil(&json!({ "status": "success", "downloadUrls": ["https://x/1.jpg"] })),
             "https://x/1.jpg"

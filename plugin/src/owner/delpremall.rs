@@ -53,11 +53,10 @@ pub fn delpremall(ctx: Ctx) -> Reply {
         if digits.is_empty() {
             continue;
         }
-        if !crate::common::js_truthy(p.data.get("isPremium")) {
+        if !crate::owner::bernilai(p.data.get("isPremium")) {
             not_prem += 1;
             continue;
         }
-        // `db.getUser(jid)` = `null` kalau user belum pernah ada — versi awal tetap
         // menaikkan `removedCount`, hanya penulisan flag-nya yang dilewati.
         if !p.data.is_null() {
             writes.push(Mutation::SetUser {
@@ -68,7 +67,6 @@ pub fn delpremall(ctx: Ctx) -> Reply {
         removed += 1;
     }
 
-    // `db.data.premium.length` — store premium global tidak ada di `Mutation`,
     // jadi sisa di sini = member grup yang masih premium di store user.
     Reply::text(report(
         total,
@@ -135,7 +133,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("delpremall").unwrap();
         assert_eq!(p.meta.name, "delpremall");
         assert_eq!(p.meta.alias, ["delpremiumall", "removepremall"]);
@@ -212,7 +210,7 @@ mod tests {
 
     #[test]
     fn a_member_with_no_stored_record_counts_as_not_premium() {
-        // versi awal bisa punya nomor di `premium.json` tanpa record di `users.json`
+        // plugin ini bisa punya nomor di `premium.json` tanpa record di `users.json`
         // dan tetap menghitungnya terhapus; dengan flag `isPremium` sebagai
         // pengganti, record yang tidak ada otomatis berarti bukan premium.
         let r = run(roster(vec![member("628111@s.whatsapp.net", Value::Null)]));
@@ -245,7 +243,7 @@ mod tests {
     }
 
     #[test]
-    fn the_jid_suffix_is_stripped_the_way_the_js_regex_did() {
+    fn the_jid_suffix_is_stripped_the_way_the_regex_did() {
         let r = run(roster(vec![member(
             "628111:12@s.whatsapp.net",
             serde_json::json!({ "isPremium": true }),
@@ -276,7 +274,7 @@ mod tests {
     }
 
     #[test]
-    fn the_final_reaction_is_the_delete_one_from_the_js_order() {
+    fn the_final_reaction_is_the_delete_one_from_the_order() {
         let r = run(roster(vec![member(
             "1@s.whatsapp.net",
             serde_json::json!({}),

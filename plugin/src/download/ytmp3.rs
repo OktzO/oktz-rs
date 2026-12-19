@@ -66,9 +66,8 @@ const TOKEN_FORMAT: [&str; 17] = [
     "3gp", "mov", "flv", "avi",
 ];
 
-/// `String(x)` untuk nilai JSON — `dasarMime`/`formatFromToken` di versi awal memanggil
-/// bentuk ini sebelum membaca apa pun, jadi `null` ikut jadi string kosong.
-pub(crate) fn js_to_string(v: &Value) -> String {
+/// Nilai JSON sebagai string; null/objek/array menjadi string kosong.
+pub(crate) fn teks_nilai(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
         Value::Number(n) => n.to_string(),
@@ -84,14 +83,14 @@ fn dasar_mime(raw: &str) -> String {
 
 /// `formatFromToken`.
 pub(crate) fn format_from_token(v: Option<&Value>) -> Option<String> {
-    let dasar = dasar_mime(&v.map(js_to_string).unwrap_or_default());
+    let dasar = dasar_mime(&v.map(teks_nilai).unwrap_or_default());
     let token = dasar.strip_prefix('.').unwrap_or(&dasar).to_string();
     TOKEN_FORMAT.contains(&token.as_str()).then_some(token)
 }
 
 /// `formatFromMime`.
 pub(crate) fn format_from_mime(v: Option<&Value>) -> Option<String> {
-    let dasar = dasar_mime(&v.map(js_to_string).unwrap_or_default());
+    let dasar = dasar_mime(&v.map(teks_nilai).unwrap_or_default());
     FORMAT_DARI_MIME
         .iter()
         .find(|(mime, _)| *mime == dasar)
@@ -177,12 +176,10 @@ pub(crate) fn is_http_url(s: &str) -> bool {
     lower.starts_with("http://") || lower.starts_with("https://")
 }
 
-/// `urlUnduhan` tiga nama pertama: `dl`, `download_url`,
-/// `download`. Dipisah dari cabang `video_normal`/`url` supaya `ytmp4` bisa
-/// menyisipkan cabangnya di posisi yang sama dengan versi awal.
+/// Cari URL dari field `dl`, `download_url`, atau `download`.
 pub(crate) fn url_nama(isi: &Value) -> String {
     for nama in ["dl", "download_url", "download"] {
-        let kandidat = isi.get(nama).map(js_to_string).unwrap_or_default();
+        let kandidat = isi.get(nama).map(teks_nilai).unwrap_or_default();
         let kandidat = kandidat.trim().to_string();
         if is_http_url(&kandidat) {
             return kandidat;
@@ -193,7 +190,7 @@ pub(crate) fn url_nama(isi: &Value) -> String {
 
 /// Cabang terakhir `urlUnduhan`: field `url` polos.
 pub(crate) fn url_field(isi: &Value) -> String {
-    let kandidat = isi.get("url").map(js_to_string).unwrap_or_default();
+    let kandidat = isi.get("url").map(teks_nilai).unwrap_or_default();
     let kandidat = kandidat.trim().to_string();
     if is_http_url(&kandidat) {
         kandidat
@@ -215,11 +212,8 @@ pub(crate) fn format_dilaporkan(isi: &Value, url: &str) -> Option<String> {
     query_param(url, "mime").and_then(|mime| format_from_mime(Some(&Value::String(mime))))
 }
 
-/// `normalize` — membuka ampel aggregator sendiri: `result`
-/// objek (bukan array) dibuka, dan `status` yang ada TAPI bukan `true` berarti
-/// gagal. Bentuk lokal `ytdl` membawa `status`-nya sendiri, jadi pemeriksaan
-/// ditulis eksplisit — `!raw.status` akan salah memblokir bentuk SaveTube
-/// tidak punya `status` sama sekali.
+/// Normalisasi respons aggregator: buka `result` bila objek; `status` yang ada
+/// tetapi bukan `true` berarti gagal. Bentuk tanpa `status` tetap diterima.
 pub(crate) fn normalize(raw: &Value) -> Result<AudioDownload, ()> {
     if let Some(status) = raw.get("status")
         && status.as_bool() != Some(true)
@@ -240,7 +234,7 @@ pub(crate) fn normalize(raw: &Value) -> Result<AudioDownload, ()> {
     if url.is_empty() {
         return Err(());
     }
-    let title = isi.get("title").map(js_to_string).unwrap_or_default();
+    let title = isi.get("title").map(teks_nilai).unwrap_or_default();
     Ok(AudioDownload {
         title: title.trim().to_string(),
         format: format_dilaporkan(isi, &url).unwrap_or_else(|| FORMAT_DEFAULT.to_string()),
@@ -248,9 +242,8 @@ pub(crate) fn normalize(raw: &Value) -> Result<AudioDownload, ()> {
     })
 }
 
-/// `urlUnduhan` cabang `video_normal` — HANYA bentuk
-/// array `[{ext, quality, url}]`; nilai `video_normal` string diabaikan
-/// `Array.isArray` di versi awal. `ext` bukan `"mp4"` tidak pernah dipilih.
+/// Pilih URL dari `video_normal` berbentuk array `[{ext, quality, url}]`
+/// dengan `ext = "mp4"` dan kualitas tertinggi.
 pub(crate) fn url_video_normal(isi: &Value) -> String {
     let Some(daftar) = isi.get("video_normal").and_then(Value::as_array) else {
         return String::new();
@@ -263,7 +256,7 @@ pub(crate) fn url_video_normal(isi: &Value) -> String {
         }
         let kualitas = item
             .get("quality")
-            .map(js_to_string)
+            .map(teks_nilai)
             .and_then(|raw| crate::common::parse_int(&raw))
             .unwrap_or(0);
         if terpilih.is_none() || kualitas > kualitas_terpilih {
@@ -273,7 +266,7 @@ pub(crate) fn url_video_normal(isi: &Value) -> String {
     }
     let kandidat = terpilih
         .and_then(|item| item.get("url"))
-        .map(js_to_string)
+        .map(teks_nilai)
         .unwrap_or_default();
     let kandidat = kandidat.trim().to_string();
     if is_http_url(&kandidat) {
@@ -291,12 +284,7 @@ pub(crate) struct AudioDownload {
     pub url: String,
 }
 
-/// `${title || "audio"}.${extensionFor(format)}`.
-///
-/// Di versi awal nama ini dioper sebagai `options.fileName` pada `sendMedia` audio,
-/// tetapi `sendMedia` audio tidak menyalin `fileName` ke payload
-/// , jadi `Reply::Audio` tidak membawanya. Fungsi ini
-/// tetap dipertahankan sebagai padanan teks versi awal + untuk test.
+/// Nama berkas audio `${title || "audio"}.${extensionFor(format)}`.
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn file_name(audio: &AudioDownload) -> String {
     let title = if audio.title.is_empty() {
@@ -307,15 +295,9 @@ pub(crate) fn file_name(audio: &AudioDownload) -> String {
     format!("{title}.{}", extension_for(&audio.format))
 }
 
-/// `kanonikDari(idVideo(url))` — semua
-/// backend versi awal menerima `https://www.youtube.com/watch?v=<id>`, bukan teks
-/// mentah user. Pola ID = 11 karakter `[A-Za-z0-9_-]` (`POLA_ID`,
-/// ); bentuk berbagi yang diterima: `youtu.be/<id>`,
-/// `watch?v=<id>` (dengan parameter lain di sekitarnya),
-/// `shorts|live|embed|v/<id>`.
-///
-/// `Err` = `idVideo` mengembalikan `null` — guard plugin `host_youtube` sudah
-/// lolos, jadi ini hanya bentuk yang host-nya YouTube tapi tidak ada ID-nya.
+/// Bentuk kanonik `https://www.youtube.com/watch?v=<id>` dari URL berbagi
+/// (`youtu.be/<id>`, `watch?v=<id>`, `shorts|live|embed|v/<id>`). `Err` bila ID
+/// 11 karakter valid tidak ditemukan.
 pub(crate) fn kanonik(url: &str) -> Result<String, ()> {
     // `kandidatTautan`: tautan lengkap dulu, lalu token
     // yang memuat "youtu".
@@ -401,7 +383,7 @@ fn unduh_izuka(http: &dyn HttpGet, kanonik: &str) -> Result<AudioDownload, ()> {
     let result = body.get("result").filter(|r| r.is_object()).ok_or(())?;
     let punya = result
         .get("download_url")
-        .map(crate::common::js_truthy_value)
+        .map(crate::download::nilai_terisi_ref)
         .unwrap_or(false);
     if !punya {
         return Err(());
@@ -410,8 +392,7 @@ fn unduh_izuka(http: &dyn HttpGet, kanonik: &str) -> Result<AudioDownload, ()> {
 }
 
 /// `lewatNexray` — backend mp3 terakhir. Nexray membawa
-/// `result.url`, dipetakan versi awal jadi `download` sebelum `normalize`; ampelnya
-/// dibuka [`normalize`], jadi di sini cukup status + `result.url`.
+/// Respons dengan `result.url` diteruskan ke [`normalize`].
 fn unduh_nexray(http: &dyn HttpGet, kanonik: &str) -> Result<AudioDownload, ()> {
     let target = format!(
         "https://api.nexray.eu.cc/downloader/ytmp3?url={}",
@@ -430,7 +411,7 @@ fn unduh_nexray(http: &dyn HttpGet, kanonik: &str) -> Result<AudioDownload, ()> 
     let result = body.get("result").filter(|r| r.is_object()).ok_or(())?;
     let punya = result
         .get("url")
-        .map(crate::common::js_truthy_value)
+        .map(crate::download::nilai_terisi_ref)
         .unwrap_or(false);
     if !punya {
         return Err(());
@@ -499,7 +480,7 @@ fn unduh_yotomp3(http: &dyn HttpGet, kanonik: &str) -> Result<AudioDownload, ()>
 }
 
 /// Backend `ytdl-native` — scraper lokal `d.ymcdn.org` (`ytdl.rs`).
-/// `ytdl` tidak pernah `Err` (catch di scraper), gagalnya jadi
+/// `ytdl` tidak pernah `Err` (kegagalan ditangani scraper), gagalnya jadi
 /// `{status:false}` yang ditolak [`normalize`].
 fn unduh_ytdl(http: &dyn HttpGet, kanonik: &str) -> Result<AudioDownload, ()> {
     let v = oktz_scraper::ytdl::ytdl(http, kanonik, Some("mp3")).map_err(|_| ())?;
@@ -537,7 +518,7 @@ fn backend_mp3() -> [BackendMp3; 5] {
     ]
 }
 
-/// `getAudioDownload` + resolver `resolve("youtube")` —
+/// `getAudioDownload` + resolver YouTube —
 /// backend mp3: player InnerTube → `ytdl-native` (lokal) → `izuka` →
 /// `nexray`. Keempatnya jalan paralel thread terpisah, yang pertama sukses
 /// menang (latensi = backend tercepat, bukan jumlah); semua gagal = `Err`.
@@ -589,7 +570,7 @@ pub(crate) fn contoh(prefix: &str) -> String {
 /// Bukan host YouTube.
 pub(crate) const BUKAN_YOUTUBE: &str = "❌ URL harus YouTube";
 
-/// Cabang `catch`.
+/// Pesan kegagalan.
 pub(crate) const GAGAL: &str = "Gagal mengunduh audio.";
 
 /// `hostYoutube` tanpa crate regex.
@@ -1119,7 +1100,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("ytmp3").unwrap();
         assert_eq!(p.meta.name, "ytmp3");
         assert_eq!(p.meta.alias, ["youtubemp3", "ytaudio"]);
@@ -1129,7 +1110,6 @@ mod tests {
         assert_eq!(p.meta.example, ".ytmp3 https://youtube.com/watch?v=xxx");
         assert_eq!(p.meta.cooldown, 20);
         assert_eq!(p.meta.energi, 2);
-        // versi awal tidak menyebut satu pun flag permission.
         assert!(!p.meta.is_group && !p.meta.is_private);
         assert!(!p.meta.is_owner && !p.meta.is_premium);
         assert!(!p.meta.is_admin && !p.meta.is_bot_admin);
@@ -1374,7 +1354,6 @@ mod tests {
     #[test]
     #[ignore = "uji jaringan YouTube MP3; set OKTZ_TEST_YTMP3_URL"]
     fn live_ytmp3_mengambil_audio() {
-        // Uji live padanan.
         use crate::download::live_test::{assert_media, env_required, live_ctx};
 
         let url = env_required("OKTZ_TEST_YTMP3_URL");

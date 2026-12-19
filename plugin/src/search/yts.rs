@@ -1,13 +1,7 @@
-//! Mencari video di YouTube.
+//! Mencari video di YouTube lewat data `ytInitialData` (`search/ytsearch.rs`).
 //!
-//! `Keterbatasan:` versi awal memakai paket npm `yt-search`; padanannya ada di
-//! `search/ytsearch.rs` (data sumbernya sama: `ytInitialData`).
-//!
-//! `Keterbatasan:` kartu yang dikirim adalah `buttonsMessage` (headerType 6) dengan
-//! `locationMessage` berisi thumbnail 300×170, judul, dan alamat `📺 Channel: … | ⏱️ Durasi:
-//! …`. Rust memakai `CardHeader::location`.
-//!
-//! `Keterbatasan:` `config.bot.name` jadi footer kartu.
+//! Hasil dikirim sebagai kartu dengan header lokasi berisi thumbnail 300×170, judul,
+//! dan alamat `📺 Channel: … | ⏱️ Durasi: …`; `config.bot.name` menjadi footer kartu.
 
 use oktz_plugin_api::registry::{CardContext, CardHeader, CardLocation, InteractiveButton};
 use oktz_plugin_api::{Ctx, Reply, plugin};
@@ -45,8 +39,7 @@ pub(crate) fn isi_kartu(text: &str, v: &Video) -> String {
     )
 }
 
-/// Ambil thumbnail 300×170 seperti `sharp(...).resize(300, 170).jpeg()`
-///
+/// Ambil thumbnail dan ubah menjadi JPEG 300×170.
 fn thumbnail(http: &dyn oktz_plugin_api::HttpGet, url: &str) -> Option<Vec<u8>> {
     if url.is_empty() {
         return None;
@@ -229,7 +222,7 @@ mod tests {
     ]}}}}]}}"#;
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("yts").unwrap();
         assert_eq!(p.meta.name, "yts");
         assert_eq!(p.meta.alias, ["ytsearch", "youtubesearch"]);
@@ -243,7 +236,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js() {
+    fn output_sesuai_kontrak() {
         // Kata kunci kosong.
         assert_eq!(
             text_of(&run(Stub::body("{}"), "")),

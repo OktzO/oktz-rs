@@ -6,7 +6,6 @@ use serde_json::Value;
 use crate::common::error_template;
 use crate::vps::{format_tanggal, has_access, token};
 
-/// `droplet.networks?.v4?.find(n => n.type === "public")?.ip_address || "-"`
 ///
 fn ipv4_publik(droplet: &Value) -> String {
     droplet
@@ -17,29 +16,27 @@ fn ipv4_publik(droplet: &Value) -> String {
                 .find(|n| n.get("type").and_then(Value::as_str) == Some("public"))
         })
         .and_then(|n| n.get("ip_address"))
-        .map(|v| crate::vps::js_str(Some(v)))
+        .map(|v| crate::vps::field_text(Some(v)))
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "-".to_string())
 }
 
-/// `droplet.networks?.v6?.[0]?.ip_address || "-"`.
 fn ipv6(droplet: &Value) -> String {
     droplet
         .pointer("/networks/v6")
         .and_then(Value::as_array)
         .and_then(|a| a.first())
         .and_then(|n| n.get("ip_address"))
-        .map(|v| crate::vps::js_str(Some(v)))
+        .map(|v| crate::vps::field_text(Some(v)))
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "-".to_string())
 }
 
-/// `droplet.status === "active" ? "🟢 Active": "🔴 " + droplet.status`
 ///
 fn status(droplet: &Value) -> String {
     let s = droplet
         .get("status")
-        .map(|v| crate::vps::js_str(Some(v)))
+        .map(|v| crate::vps::field_text(Some(v)))
         .unwrap_or_else(|| "-".to_string());
     if s == "active" {
         crate::common::i18n_tr("plugins.cekvps.k3f77cd12aa")
@@ -48,15 +45,14 @@ fn status(droplet: &Value) -> String {
     }
 }
 
-/// `droplet.region?.name || droplet.region?.slug`.
 fn region(droplet: &Value) -> String {
     let r = droplet.get("region");
     let name = r
         .and_then(|x| x.get("name"))
-        .map(|v| crate::vps::js_str(Some(v)));
+        .map(|v| crate::vps::field_text(Some(v)));
     let slug = r
         .and_then(|x| x.get("slug"))
-        .map(|v| crate::vps::js_str(Some(v)));
+        .map(|v| crate::vps::field_text(Some(v)));
     match name {
         Some(n) if !n.is_empty() && n != "-" => n,
         _ => match slug {
@@ -68,20 +64,20 @@ fn region(droplet: &Value) -> String {
 
 /// Render.
 fn teks_detail(droplet: &Value) -> String {
-    let s = |k: &str| crate::vps::js_str(droplet.get(k));
+    let s = |k: &str| crate::vps::field_text(droplet.get(k));
     let img = droplet
         .get("image")
         .and_then(|i| i.get("distribution"))
-        .map(|v| crate::vps::js_str(Some(v)))
+        .map(|v| crate::vps::field_text(Some(v)))
         .unwrap_or_else(|| "-".to_string());
     let nama_img = droplet
         .get("image")
         .and_then(|i| i.get("name"))
-        .map(|v| crate::vps::js_str(Some(v)))
+        .map(|v| crate::vps::field_text(Some(v)))
         .unwrap_or_else(|| "-".to_string());
     let created = droplet
         .get("created_at")
-        .map(|v| crate::vps::js_str(Some(v)))
+        .map(|v| crate::vps::field_text(Some(v)))
         .unwrap_or_else(|| "-".to_string());
 
     let mut t = String::from("📋 *ᴅᴇᴛᴀɪʟ ᴠᴘs*\n\n");
@@ -277,11 +273,11 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("cekvps").unwrap();
         assert_eq!(p.meta.name, "cekvps");
         assert_eq!(p.meta.commands, ["cekdroplet", "vpsstatus", "infovps"]);
-        assert!(p.meta.alias.is_empty(), "alias JS: []");
+        assert!(p.meta.alias.is_empty(), "alias kosong");
         assert_eq!(p.meta.category, "vps");
         assert_eq!(p.meta.description, "Cek detail VPS DigitalOcean");
         assert_eq!(p.meta.usage, ".cekvps <id>");
@@ -292,14 +288,13 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js() {
-        // `token` env tidak diisi di test -> guard "belum setup".
+    fn output_sesuai_perilaku() {
         let r = run(Stub::with(CONTOH), "123456789");
         assert_eq!(teks(&r), "⚠️ *ᴅɪɢɪᴛᴀʟᴏᴄᴇᴀɴ ʙᴇʟᴜᴍ ᴅɪsᴇᴛᴜᴘ*");
     }
 
     #[test]
-    fn detail_droplet_dirender_persis_seperti_js() {
+    fn detail_droplet_dirender_persis_sesuai_format() {
         let d: Value = serde_json::from_str(CONTOH).unwrap();
         let t = teks_detail(d.pointer("/droplet").unwrap());
         assert_eq!(

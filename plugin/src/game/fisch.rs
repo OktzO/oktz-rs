@@ -1,15 +1,4 @@
 //! Fishit, game memancing (`fisht`).
-//!
-//! `Keterbatasan:` TIGA hal versi awal tidak diimplementasikan:
-//! - `sock.sendPreview(...)` (link preview berjudul `𝗙𝗜𝗦𝗛 𝗜𝗧 𝗚𝗔𝗠𝗘𝗦`
-//! dengan `jpegThumbnail` aset `fishit`) tidak ada di `Reply` — semua
-//! keluaran dikirim sebagai teks biasa. Prefix
-//! `${config.info.website} ` dari `send()` tetap dipertahankan.
-//! - `setTimeout` jeda memancing — hasil langsung
-//! menyusul pesan pertama dalam satu balasan.
-//! - `db.markDirty("users")` → `Mutation::SetUser` di akhir handler; jalur
-//! yang di versi awal `return` lebih awal setelah refund (gacha duplikat rod)
-//! tidak menulis apa pun, sesuai state versi awal akhirnya.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::{Value, json};
@@ -20,7 +9,6 @@ use crate::store::done::ms_ke_iso;
 const FC: i64 = 15;
 
 // --------------------------------------------------------------------------
-// Data — (urutan entry dipertahankan seperti versi awal)
 // --------------------------------------------------------------------------
 
 /// Ikan: (name, rarity, avgValue, minKg, maxKg).
@@ -29,7 +17,6 @@ type Fish = (&'static str, &'static str, f64, f64, f64);
 /// Pulau: (key, nama, daftar ikan).
 type Island = (&'static str, &'static str, &'static [Fish]);
 
-/// (key, nama, [fish...]) — fish: (name, rarity, avgValue, minKg, maxKg).
 const ISLANDS: &[Island] = &[
     (
         "mousewood",
@@ -221,7 +208,6 @@ const ISLANDS: &[Island] = &[
     ),
 ];
 
-/// `travelRequirements` — (key, money, fish); mousewood tanpa syarat.
 const TRAVEL: &[(&str, f64, i64)] = &[
     ("mousewood", 0.0, 0),
     ("roslitbay", 5000.0, 5),
@@ -409,8 +395,6 @@ const RODS: &[Rod] = &[
 ];
 
 /// Enchant: (key, name, rarity, luck, mutationChance, sellMultiplier,
-/// fishSize, desc) — nilai 0.0 berarti `effect` TIDAK ada di versi awal
-/// (`enchant?.effect?.luck` → undefined → dilewati).
 type Enchant = (
     &'static str,
     &'static str,
@@ -697,8 +681,6 @@ const ENCHANTS: &[Enchant] = &[
     ),
 ];
 
-/// Mutasi: (nama, multiplier, chance) — URUTAN FILE
-/// dipertahankan karena `rollMutations` mengiterasi `Object.entries`.
 const MUTATIONS: &[(&str, f64, f64)] = &[
     ("Universe", 24.0, 0.00001),
     ("Frozen", 21.0, 0.00001),
@@ -804,7 +786,6 @@ fn rc(rarity: &str) -> &'static str {
     }
 }
 
-/// `encCost`.
 fn enc_cost(rarity: &str) -> f64 {
     match rarity {
         "rare" => 500000.0,
@@ -817,9 +798,6 @@ fn enc_cost(rarity: &str) -> f64 {
     }
 }
 
-/// `UPGRADES` — (key, name, desc, maxLevel, effect per level, baseCost,
-/// costMultiplier); `effect(lv) = lv*per_level`, `getCost(lv) =
-/// floor(baseCost * mult^lv)`.
 const UPGRADES: &[(&str, &str, &str, i64, f64, f64, f64)] = &[
     (
         "luck",
@@ -870,7 +848,6 @@ const DAILY_REWARDS: &[(i64, f64, i64)] = &[
 ];
 
 /// `TOKEN_SHOP` — (id, name, cost, type, value_str, value_i64).
-/// Rod memakai `value_str`, sisanya `value_i64` (lihat switch versi awal).
 const TOKEN_SHOP: &[(&str, &str, i64, &str, &str, i64)] = &[
     ("voidrod", "🌑 Void Rod", 300, "rod", "voidrod", 0),
     ("cosmicrod", "🌌 Cosmic Rod", 800, "rod", "cosmicrod", 0),
@@ -1084,7 +1061,6 @@ fn label_jackpot(tipe: &str) -> &str {
 // Lib —
 // --------------------------------------------------------------------------
 
-/// `formatMoney`.
 pub(crate) fn format_money(n: f64) -> String {
     if !n.is_finite() || n == 0.0 {
         return "0".to_string();
@@ -1112,7 +1088,6 @@ pub(crate) fn format_money(n: f64) -> String {
     format!("{teks}{}", S[t as usize])
 }
 
-/// `fishingRod[key]` sebagai objek versi awal baru (`{...fishingRod.basicrod }`).
 pub(crate) fn rod_def(key: &str) -> Value {
     let (_, name, luck, speed, combo, combo_mut, mut_luck, sell, price, desc, max_level) =
         RODS.iter().find(|(k, ..)| *k == key).expect("rod dikenal");
@@ -1129,7 +1104,6 @@ fn enchant_of(key: &str) -> Option<&Enchant> {
     ENCHANTS.iter().find(|(k, ..)| *k == key)
 }
 
-/// `getOrCreateFischUser`.
 pub(crate) fn default_fisch() -> Value {
     json!({
         "money": 200.0,
@@ -1162,7 +1136,6 @@ pub(crate) fn default_fisch() -> Value {
     })
 }
 
-/// Normalisasi `if (!f.fishingRods)` dst.
 fn normalisasi(f: &mut Value) {
     if f.get("fishingRods")
         .and_then(Value::as_object)
@@ -1183,7 +1156,6 @@ fn normalisasi(f: &mut Value) {
     }
 }
 
-/// `getRandomFish`.
 pub(crate) fn random_fish(rod: &Value, island_key: &str) -> Option<Value> {
     use rand::Rng as _;
     let (_, _, list) = ISLANDS.iter().find(|(k, ..)| *k == island_key)?;
@@ -1233,7 +1205,7 @@ pub(crate) fn random_fish(rod: &Value, island_key: &str) -> Option<Value> {
     {
         weight *= e.6; // effect.fishSize
     }
-    let weight = (weight * 100.0).round() / 100.0; // toFixed(2)
+    let weight = (weight * 100.0).round() / 100.0; // bulatkan dua desimal
 
     let mut total_price = (chosen.2 * weight).round();
     if let Some(sm) = rod.get("sellMultiplier").and_then(Value::as_f64)
@@ -1285,7 +1257,6 @@ pub(crate) fn random_fish(rod: &Value, island_key: &str) -> Option<Value> {
     }))
 }
 
-/// `rollMutations`.
 fn roll_mutations(max_count: i64, bonus: f64) -> Vec<String> {
     use rand::Rng as _;
     let mut found: Vec<String> = Vec::new();
@@ -1305,7 +1276,6 @@ fn roll_mutations(max_count: i64, bonus: f64) -> Vec<String> {
     }
 }
 
-/// `addRodExp` — None = tidak naik level.
 pub(crate) fn add_rod_exp(f: &mut Value, rod_key: &str, amount: i64) -> Option<String> {
     let rod = f.get_mut("fishingRods").and_then(|r| r.get_mut(rod_key))?;
     if rod["level"].as_i64().unwrap_or(1) >= rod["maxLevel"].as_i64().unwrap_or(5) {
@@ -1340,7 +1310,6 @@ pub(crate) fn add_rod_exp(f: &mut Value, rod_key: &str, amount: i64) -> Option<S
     }
 }
 
-/// `addPlayerExp` — true = level up.
 pub(crate) fn add_player_exp(f: &mut Value, amount: i64) -> bool {
     f["exp"] = json!(f["exp"].as_i64().unwrap_or(0) + amount);
     let mut naik = false;
@@ -1357,7 +1326,6 @@ pub(crate) fn add_player_exp(f: &mut Value, amount: i64) -> bool {
     naik
 }
 
-/// `getUpgradedStats` — (luck, speed, sellMultiplier).
 pub(crate) fn upgraded_stats(f: &Value, rod: &Value) -> (f64, f64, f64) {
     let luck_bonus = UPGRADES[0].4 * f["luckUpgrade"].as_f64().unwrap_or(0.0);
     let speed_bonus = UPGRADES[1].4 * f["speedUpgrade"].as_f64().unwrap_or(0.0);
@@ -1370,7 +1338,6 @@ pub(crate) fn upgraded_stats(f: &Value, rod: &Value) -> (f64, f64, f64) {
     )
 }
 
-/// `doGachaPull` — (item, isSSR, isPity).
 pub(crate) fn gacha_pull(f: &mut Value) -> (Value, bool, bool) {
     use rand::Rng as _;
     let is_pity = f["gachaPity"].as_i64().unwrap_or(0) >= GACHA_PITY_LIMIT;
@@ -1401,7 +1368,6 @@ pub(crate) fn gacha_pull(f: &mut Value) -> (Value, bool, bool) {
     )
 }
 
-/// `getStreakBonus` — (mult, luckAdd).
 pub(crate) fn streak_bonus(streak: i64) -> (f64, f64) {
     match streak {
         s if s >= 100 => (3.0, 0.15),
@@ -1414,7 +1380,6 @@ pub(crate) fn streak_bonus(streak: i64) -> (f64, f64) {
     }
 }
 
-/// `doJackpotPull` — (reward type, value).
 pub(crate) fn jackpot_pull(pool_id: &str) -> Option<(String, f64)> {
     use rand::Rng as _;
     let (_, _, _, _, rewards) = JACKPOT_POOLS.iter().find(|(id, ..)| *id == pool_id)?;
@@ -1432,8 +1397,6 @@ pub(crate) fn jackpot_pull(pool_id: &str) -> Option<(String, f64)> {
     Some((chosen.0.to_string(), value))
 }
 
-/// `applyJackpotReward` — mutasi `f` dan field user
-/// di luar fisch (energi/limit/premium/partner) → `(desc, fieldUser)`.
 fn apply_jackpot(f: &mut Value, user_luar: &mut Value, tipe: &str, val: f64) -> String {
     match tipe {
         "coins" => {
@@ -1497,8 +1460,6 @@ fn apply_jackpot(f: &mut Value, user_luar: &mut Value, tipe: &str, val: f64) -> 
     }
 }
 
-/// `new Date(value).getTime()` untuk string ISO / angka (
-/// `store/done.rs::date_ke_ms`).
 fn date_ms(v: &str) -> f64 {
     crate::store::done::date_ke_ms(&Value::String(v.to_string())) as f64
 }
@@ -1507,8 +1468,6 @@ fn date_ms(v: &str) -> f64 {
 // Handler
 // --------------------------------------------------------------------------
 
-/// `send()` — link preview tidak ada, teksnya saja:
-/// `${config.info.website} ${text}`.
 fn kirim(ctx: &Ctx, text: &str) -> Reply {
     Reply::text(format!("{} {}", ctx.config().info.website, text))
 }
@@ -1526,7 +1485,6 @@ fn i64_of(v: &Value) -> i64 {
     v.as_i64().unwrap_or(0)
 }
 
-/// Rod aktif (`f.usedFishingRod || 'basicrod'`).
 fn rod_aktif(f: &Value) -> Option<&Value> {
     let key = f["usedFishingRod"].as_str().unwrap_or("basicrod");
     f["fishingRods"].get(key)
@@ -1580,12 +1538,15 @@ pub fn fisht(ctx: Ctx) -> Reply {
                 data: gd,
             }]);
         }
-        let status =
-            if crate::common::js_truthy_value(gd.get("fishitEnabled").unwrap_or(&Value::Null)) {
-                "ON"
-            } else {
-                "OFF"
-            };
+        let status = if gd
+            .get("fishitEnabled")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        {
+            "ON"
+        } else {
+            "OFF"
+        };
         return Reply::text(ctx.tr_fill("plugins.fisht.k158aee843f", &[("p0", status)]));
     }
 
@@ -1597,7 +1558,6 @@ pub fn fisht(ctx: Ctx) -> Reply {
         return Reply::text(bantuan(&ctx));
     }
 
-    // --- state (`getOrCreateFischUser`) ----
     let mut user = if ctx.user_data.is_object() {
         ctx.user_data.clone()
     } else {
@@ -1699,7 +1659,6 @@ pub fn fisht(ctx: Ctx) -> Reply {
                 txt.push_str(&format!("\n_Streak: {streak}x_"));
             }
             txt.push_str(&ctx.tr("plugins.fisht.k284112c0ac"));
-            // versi awal: send("Memancing...") → setTimeout → send(hasil) — dua pesan.
             balasan_seq = Some(kirim(&ctx, &memancing));
             balasan = txt;
         }
@@ -1719,7 +1678,6 @@ pub fn fisht(ctx: Ctx) -> Reply {
             for fish in &catches {
                 let harga = fish["price"].as_f64().unwrap_or(0.0);
                 tv += harga;
-                // `te += Math.max(10, Math.floor(fish.price / 50))`
                 te += 10.max((harga / 50.0).floor() as i64);
                 let cn = strip_emoji(fish["name"].as_str().unwrap_or(""));
                 let sudah = f["fishFound"]
@@ -2224,7 +2182,6 @@ pub fn fisht(ctx: Ctx) -> Reply {
             let dasar =
                 (rod["price"].as_f64().unwrap_or(0.0) * 0.1 * rod["level"].as_f64().unwrap_or(1.0))
                     .floor() as i64;
-            // `... || 10000 * rod.level` — 0 jatuh ke fallback.
             let cost = if dasar == 0 {
                 10000 * rod["level"].as_i64().unwrap_or(1)
             } else {
@@ -2667,7 +2624,6 @@ pub fn fisht(ctx: Ctx) -> Reply {
         _ => return Reply::text(crate::common::i18n_tr("plugins.fisht.kb96f5f54e4")),
     }
 
-    // --- tulis state (`db.markDirty("users")`) ----
     user["fisch"] = f;
     let mut data = json!({ "fisch": user["fisch"] });
     if user_luar.as_object().is_some_and(|m| !m.is_empty()) {
@@ -2685,7 +2641,6 @@ pub fn fisht(ctx: Ctx) -> Reply {
     }])
 }
 
-/// `${name.replace(/[\u{1F300}-\u{1F9FF}]/gu, '').trim()}`.
 fn strip_emoji(nama: &str) -> String {
     nama.chars()
         .filter(|c| !('\u{1F300}'..='\u{1F9FF}').contains(c))
@@ -2718,7 +2673,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_sama_dengan_js() {
+    fn metadata_matches_expected() {
         let p = oktz_plugin_api::find("fisht").unwrap();
         assert_eq!(p.meta.name, "fisht");
         assert_eq!(p.meta.alias, ["fishit"]);
@@ -2739,7 +2694,7 @@ mod tests {
     }
 
     #[test]
-    fn format_money_mengikuti_js() {
+    fn format_money_uses_expected_separators() {
         assert_eq!(format_money(0.0), "0");
         assert_eq!(format_money(999.0), "999");
         assert_eq!(format_money(1500.0), "1.5K");
@@ -2784,7 +2739,6 @@ mod tests {
         let r = fisht(c);
         let t = r.text_body().unwrap().to_string();
         assert!(t.contains("*FISHIT ENABLED*"), "{t}");
-        // mutasi group data
         let mut ada = false;
         for m in r.mutations() {
             if let Mutation::SetGroup { data, .. } = m {
@@ -2833,7 +2787,6 @@ mod tests {
             }
             other => panic!("harus Sequence, dapat {other:?}"),
         }
-        // state: pending terisi, streak 1
         let mut ada_state = false;
         for m in r.mutations() {
             if let Mutation::SetUser { data, .. } = m {
@@ -2981,11 +2934,9 @@ mod tests {
         assert!(t.contains("[OK] *Mousewood* _< Now_"), "{t}");
         assert!(t.contains("[LOCK] *Roslit Bay*"));
 
-        // pindah tanpa uang
         let mut c = ctx_dengan_fisch(default_fisch());
         c.args = vec!["travel".into(), "roslitbay".into()];
         assert_eq!(fisht(c).text_body().unwrap(), "_Uang kurang! Butuh 5K_");
-        // pindah dengan uang cukup
         let mut fisch = default_fisch();
         fisch["money"] = json!(20000.0);
         fisch["fishCaught"] = json!(10);
@@ -3135,14 +3086,13 @@ mod tests {
         assert!(add_player_exp(&mut f, 100));
         assert_eq!(f["level"], 2);
         assert_eq!(f["expToNextLevel"], 130);
-        // max level tidak naik
         let mut f2 = default_fisch();
         f2["fishingRods"]["basicrod"]["level"] = json!(5);
         assert!(add_rod_exp(&mut f2, "basicrod", 1000).is_none());
     }
 
     #[test]
-    fn streak_bonus_mengikuti_js() {
+    fn streak_bonus_matches_expected() {
         assert_eq!(streak_bonus(0), (1.0, 0.0));
         assert_eq!(streak_bonus(3), (1.1, 0.0));
         assert_eq!(streak_bonus(5), (1.2, 0.0));
@@ -3160,7 +3110,6 @@ mod tests {
         assert!(is_pity);
         assert!(is_ssr, "pity memaksa pool SSR");
         assert_eq!(f["gachaPity"], 0);
-        // non-SSR menaikkan pity
         for _ in 0..500 {
             let mut f2 = default_fisch();
             let (_, ssr, _) = gacha_pull(&mut f2);
@@ -3179,7 +3128,7 @@ mod tests {
     }
 
     #[test]
-    fn strip_emoji_mengikuti_regex_js() {
+    fn strip_emoji_removes_emojis() {
         assert_eq!(strip_emoji("🧬 Trout"), "Trout");
         assert_eq!(strip_emoji("Red Snapper"), "Red Snapper");
         assert_eq!(strip_emoji("  Salmon "), "Salmon");

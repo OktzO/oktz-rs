@@ -1,31 +1,18 @@
-//! `src/scraper/removebackground.js` — hapus background lewat dua API
-//! (pixelcut lalu bgninja sebagai cadangan).
+//! Hapus background lewat dua API: pixelcut lalu bgninja sebagai cadangan.
 //!
-//! **Bagian yang terblokir: `pixa()` dan `normalizeToJpeg()`.** Keduanya butuh
-//! `sharp`: `normalizeToJpeg(img)` menjalankan `sharp(img).metadata()` dan
-//! `sharp(img).jpeg().toBuffer()` untuk menormalkan gambar (webp, heic, png,
-//! apa pun) menjadi JPEG sebelum dikirim. `sharp` adalah binding native
-//! libvips; crate `oktz-scraper` tidak punya dependency itu dan tidak boleh
-//! menambahkannya, jadi port ini **tidak** membuat stub yang mengarang JPEG.
-//! Yang diport di sini hanya jalur HTTP dua API — pemanggil wajib mengirim
-//! buffer yang sudah JPEG (lihat laporan).
+//! Pemanggil wajib mengirim byte JPEG; modul ini tidak menormalkan format
+//! gambar (tidak ada konversi webp/heic/png ke JPEG di crate ini).
 //!
-//! Yang ikut disalin dari JS:
-//! - `fetch` tidak melempar untuk 4xx/5xx, jadi `res.ok` dicek sendiri —
-//!   permintaan memakai `.terima_semua_status()`.
-//! - Syarat gagal: `!res.ok || !contentType.includes("image/")`. Header
-//!   `content-type` kosong juga membuat gagal.
-//! - Cabang JSON: `json.error || json.message || "pixelcut failed: {status}"`
-//!   (`json.error || json.detail || ...` untuk bgninja). Kalau body-nya bukan
-//!   JSON, yang kedua yang terpilih: `"{prefix} failed: {status} {teks 200
-//!   karakter}"`.
-//! - `text.slice(0, 200)` memakai karakter, bukan byte.
-//! - Balikan JS adalah `Buffer`; di sini `Vec<u8>`, karena `serde_json::Value`
-//!   tidak bisa membawa buffer gambar.
+//! - Respons dengan status non-2xx atau `content-type` tanpa `image/`
+//!   dianggap gagal.
+//! - Pesan gagal diambil dari string tidak kosong pada field JSON
+//!   (`error`/`message` untuk pixelcut, `error`/`detail` untuk bgninja); kalau
+//!   body bukan JSON, dipakai `"{prefix} failed: {status} {200 karakter pertama}"`.
+//! - Hasil sukses dikembalikan sebagai `Vec<u8>`.
 
 use oktz_plugin_api::{HttpCall, HttpError, HttpGet, HttpResponse, MultipartPart};
 
-/// Header pixelcut (`removebackground.js:17-30`).
+/// Header request pixelcut.
 fn header_pixelcut(req: HttpCall) -> HttpCall {
     req.header(
         "User-Agent",
@@ -48,7 +35,7 @@ fn header_pixelcut(req: HttpCall) -> HttpCall {
     )
 }
 
-/// `res.headers.get("content-type") || ""`.
+/// Nilai header `content-type`, atau string kosong.
 fn content_type(res: &HttpResponse) -> String {
     res.headers
         .iter()
@@ -57,32 +44,22 @@ fn content_type(res: &HttpResponse) -> String {
         .unwrap_or_default()
 }
 
-/// `String(v)` — `new Error(objek)` memakai `String(objek)`.
-fn teks_js(v: &serde_json::Value) -> String {
-    match v {
-        serde_json::Value::String(s) => s.clone(),
-        serde_json::Value::Bool(b) => b.to_string(),
-        serde_json::Value::Number(n) => n.to_string(),
-        serde_json::Value::Array(a) => a.iter().map(teks_js).collect::<Vec<_>>().join(","),
-        serde_json::Value::Object(_) => "[object Object]".to_string(),
-        serde_json::Value::Null => "null".to_string(),
-    }
-}
-
-/// Gabungan dua cabang error `removebackground.js:36-45` (dan `:61-70`):
-/// kembalikan pesan dari JSON kalau bisa, kalau tidak tempel 200 karakter teks.
+/// Ambil pesan error dari JSON, atau potongan 200 karakter pertama untuk body
+/// non-JSON.
 fn pesan_gagal(res: &HttpResponse, prefix: &str, kunci: [&str; 2]) -> String {
     let teks = res.text();
     let status = res.status;
     match serde_json::from_str::<serde_json::Value>(&teks) {
         Ok(json) => {
-            let terpilih = kunci
-                .iter()
-                .find_map(|k| json.get(*k).filter(|v| crate::common::truthy(v)))
-                .map(teks_js);
-            terpilih.unwrap_or_else(|| format!("{prefix} failed: {status}"))
+            let terpilih = kunci.iter().find_map(|k| {
+                json.get(*k)
+                    .and_then(serde_json::Value::as_str)
+                    .filter(|s| !s.is_empty())
+            });
+            terpilih
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("{prefix} failed: {status}"))
         }
-        // `SyntaxError` -> `"{prefix} failed: {status} {teks.slice(0, 200)}"`.
         Err(_) => format!(
             "{prefix} failed: {status} {}",
             teks.chars().take(200).collect::<String>()
@@ -90,8 +67,7 @@ fn pesan_gagal(res: &HttpResponse, prefix: &str, kunci: [&str; 2]) -> String {
     }
 }
 
-/// `pixelcutRemove(buf)` (`removebackground.js:9-47`) — balikan byte PNG hasil
-/// matte, atau `Err` dengan pesan yang sama seperti JS.
+/// Hapus background lewat pixelcut.
 pub fn pixelcut_remove(http: &dyn HttpGet, jpeg: &[u8]) -> Result<Vec<u8>, HttpError> {
     let res = http.call(
         &header_pixelcut(HttpCall::post("https://api2.pixelcut.app/image/matte/v1"))
@@ -113,7 +89,7 @@ pub fn pixelcut_remove(http: &dyn HttpGet, jpeg: &[u8]) -> Result<Vec<u8>, HttpE
     Ok(res.body.bytes().to_vec())
 }
 
-/// `bgninjaRemove(buf)` (`removebackground.js:49-72`).
+/// Hapus background lewat bgninja.
 pub fn bgninja_remove(http: &dyn HttpGet, jpeg: &[u8]) -> Result<Vec<u8>, HttpError> {
     let res = http.call(
         &HttpCall::post("https://bgninja.com/api/remove")
@@ -273,9 +249,8 @@ mod tests {
 
     #[test]
     fn status_gagal_tetap_gagal_walaupun_content_type_gambar() {
-        // `removebackground.js:36` — syaratnya `!res.ok || !ct.includes("image/")`.
-        // Status 502 membuat `!res.ok` benar, jadi content-type gambar
-        // tidak menolong: JS melempar di sini juga.
+        // Status 502 membuat pemeriksaan 2xx gagal; content-type gambar tidak
+        // menolong.
         let http = StubHttp::baru(&[(502, r#"{"error":"server tumbang"}"#, "image/png")]);
         assert_eq!(
             pixelcut_remove(&http, b"J").unwrap_err().message,

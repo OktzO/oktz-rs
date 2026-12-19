@@ -1,59 +1,31 @@
-//! `src/scraper/hdvid2.js` — unggah video ke `api.unwatermark.ai`, buat job
-//! penajam, lalu polling sampai selesai.
+//! Penajam video lewat `api.unwatermark.ai`: minta URL upload, PUT berkas ke
+//! signed URL, buat job, lalu polling sampai selesai.
 //!
-//! Yang disalin dari JS:
-//! - Tiga permintaan semuanya memakai `validateStatus: () => true`, jadi status
-//!   4xx/5xx **tidak** jadi error dan body-nya tetap dibaca —
-//!   `.terima_semua_status()` di ketiga permintaan.
-//! - `form.append(key, value)` tanpa opsi berkas, jadi `MultipartPart::field`.
-//!   `post_multipart` lama menamai part dengan NAMA FIELD, bukan `filename`,
-//!   jadi tidak boleh dipakai di sini.
-//! - `form.getHeaders()` berisi `content-type` multipart + boundary; boundary
-//!   dibuat klien Rust, jadi header itu tidak ikut (preseden `hd.rs`).
-//! - `maxBodyLength/maxContentLength: Infinity` dan `timeout` axios adalah batas
-//!   mesin, bukan tampilan — tidak ditiru.
-//! - `res.data` bukan `Option`: `transformResponse` axios mencoba `JSON.parse`
-//!   dan, kalau gagal (`silentJSONParsing`), mengembalikan string mentah. Jadi
-//!   pesan galat yang menyisipkan body respons tidak pernah berbunyi `undefined`
-//!   hanya karena body-nya bukan JSON. `data_axios()` menirukan itu.
-//! - Dua ekspresi pesan galat memang BERBEDA di JS dan tidak boleh disamakan:
-//!   `Gagal ambil upload url`/`Gagal create job`/`Job belum selesai` memakai
-//!   `JSON.stringify(result.data)` polos, sedangkan pesan PUT memakai
-//!   `typeof put.data === "string" ? put.data : JSON.stringify(put.data)`
-//!   (`hdvid2.js:204`) — string mentah tidak diapit tanda kutip.
-//! - `waitJob` 80 percobaan jeda 5 detik. Tidur ditiru apa adanya lewat
-//!   `std::thread::sleep`; ini memblokir worker selama polling, sama seperti
-//!   `imglarger.rs`.
-//!
-//! Beda yang disengaja: JS menerima `Buffer`, menulisnya ke `os.tmpdir()`, lalu
-//! menghapusnya di `finally`; port ini menerima path berkas. Penulisan dan
-//! penghapusan berkas lokal tidak ada di API scraper, dan pemanggil (plugin)
-//! sudah memegang path — lihat `hd.rs`.
+//! Semua permintaan memakai `.terima_semua_status()` agar body respons 4xx/5xx
+//! tetap bisa dibaca. Body yang bukan JSON dipertahankan sebagai string mentah
+//! untuk pesan galat. Multipart memakai field biasa tanpa filename; boundary
+//! dibuat klien HTTP. `wait_job` mencoba sampai 80 kali dengan jeda 5 detik.
+//! Fungsi menerima path berkas dan membaca isinya sendiri.
 
 use std::time::Duration;
 
 use oktz_plugin_api::{HttpCall, HttpError, HttpGet, HttpResponse, MultipartPart};
 use serde_json::{Map, Value};
 
-use crate::common::{field, truthy};
+use crate::common::field;
 
 const API: &str = "https://api.unwatermark.ai";
 const WEB: &str = "https://unblurimage.ai";
 
-/// `RESOLUTION` (`hdvid2.js:12`).
+/// Resolusi hasil yang diminta.
 const RESOLUTION: &str = "2k";
-/// `IS_PREVIEW` (`hdvid2.js:13`).
+/// Penanda mode preview.
 const IS_PREVIEW: &str = "false";
 
 const UA: &str = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Mobile Safari/537.36";
 
-/// `videoEnhancer(video, { filename })` (`hdvid2.js:178-224`).
-///
-/// `file_path` = `filePath` di JS setelah `Buffer` ditulis ke tmp. Option
-/// `filename` bawaan `hdvid2-<uuid>.mp4` hanya dipakai di cabang `Buffer`, jadi
-/// tidak ada parameterinya di sini.
+/// Unggah video dari `file_path`, buat job penajam, dan tunggu hasilnya.
 pub fn video_enhancer(http: &dyn HttpGet, file_path: &str) -> Result<Value, HttpError> {
-    // `fsp.stat(filePath)` + `fs.existsSync(filePath)`
     let stat = std::fs::metadata(file_path).map_err(|_| HttpError {
         message: format!("File tidak ditemukan: {file_path}"),
     })?;
@@ -63,9 +35,6 @@ pub fn video_enhancer(http: &dyn HttpGet, file_path: &str) -> Result<Value, Http
 
     let upload = create_upload_url(http, file_path)?;
     let Some(signed_url) = upload.get("url").and_then(Value::as_str) else {
-        // Di JS `upload.url` yang `undefined` membuat `axios.put` melempar
-        // "Invalid URL"; teks itu milik axios, jadi port menolak lebih awal
-        // dengan alasan sendiri yang di sini dicatat sebagai beda.
         return Err(HttpError {
             message: "Gagal ambil upload url: respons tidak punya result.url".to_string(),
         });
@@ -85,32 +54,37 @@ pub fn video_enhancer(http: &dyn HttpGet, file_path: &str) -> Result<Value, Http
             message: format!(
                 "Upload file gagal HTTP {}: {}",
                 put.status,
-                data_atau_teks(&put)
+                body_text_display(&put)
             ),
         });
     }
 
     let job = create_job(http, &public_url)?;
-    let job_id = field(&job, "job_id").cloned().unwrap_or(Value::Null);
+    let job_id = field(&job, "job_id")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| HttpError {
+            message: "Gagal create job: respons tidak punya result.job_id".to_string(),
+        })?
+        .to_string();
     let done = wait_job(http, &job_id)?;
 
-    // `done.result?.output_url?.[0] || ""`
     let result_url = field(&done, "result.output_url")
         .and_then(Value::as_array)
         .and_then(|a| a.first())
-        .filter(|v| truthy(v))
-        .cloned()
-        .unwrap_or_else(|| Value::String(String::new()));
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("")
+        .to_string();
 
     let mut out = Map::new();
-    out.insert("jobId".to_string(), job_id);
-    out.insert("resultUrl".to_string(), result_url);
+    out.insert("jobId".to_string(), Value::String(job_id));
+    out.insert("resultUrl".to_string(), Value::String(result_url));
     Ok(Value::Object(out))
 }
 
-/// `createUploadUrl(filePath)` (`hdvid2.js:117-129`).
+/// Minta URL upload video berdasarkan nama berkas.
 fn create_upload_url(http: &dyn HttpGet, file_path: &str) -> Result<Value, HttpError> {
-    // `path.basename(filePath)`
     let nama = std::path::Path::new(file_path)
         .file_name()
         .and_then(|s| s.to_str())
@@ -122,21 +96,18 @@ fn create_upload_url(http: &dyn HttpGet, file_path: &str) -> Result<Value, HttpE
         &[("video_file_name", nama)],
     )?;
 
-    // `result.data` — body non-JSON jadi string, dan `("x").code` di JS juga
-    // `undefined`, jadi jalur berakhir sama saja di `Value::Null`.
-    let body = data_axios(&res);
+    let body = body_json(&res);
 
-    // `result.status >= 400 || result.data?.code !== 100000`
     let code_ok = field(&body, "code").and_then(Value::as_i64) == Some(100000);
     if res.status >= 400 || !code_ok {
         return Err(HttpError {
-            message: format!("Gagal ambil upload url: {}", json_dari_body(&res)),
+            message: format!("Gagal ambil upload url: {}", body_json_display(&res)),
         });
     }
     Ok(field(&body, "result").cloned().unwrap_or(Value::Null))
 }
 
-/// `createJob(originalVideoUrl)` (`hdvid2.js:131-146`).
+/// Buat job penajam untuk URL video publik.
 fn create_job(http: &dyn HttpGet, original_video_url: &str) -> Result<Value, HttpError> {
     let res = post_form(
         http,
@@ -148,42 +119,38 @@ fn create_job(http: &dyn HttpGet, original_video_url: &str) -> Result<Value, Htt
         ],
     )?;
 
-    let body = data_axios(&res);
+    let body = body_json(&res);
 
-    // `result.status >= 400 || !result.data?.result?.job_id`
-    let ada_job = field(&body, "result.job_id").map(truthy).unwrap_or(false);
+    let ada_job = field(&body, "result.job_id")
+        .and_then(Value::as_str)
+        .is_some_and(|s| !s.is_empty());
     if res.status >= 400 || !ada_job {
         return Err(HttpError {
-            message: format!("Gagal create job: {}", json_dari_body(&res)),
+            message: format!("Gagal create job: {}", body_json_display(&res)),
         });
     }
     Ok(field(&body, "result").cloned().unwrap_or(Value::Null))
 }
 
-/// `waitJob(jobId, maxTry = 80, delayMs = 5000)` (`hdvid2.js:154-176`).
-fn wait_job(http: &dyn HttpGet, job_id: &Value) -> Result<Value, HttpError> {
+/// Polling status job sampai ada `output_url` atau `status == 1`.
+fn wait_job(http: &dyn HttpGet, job_id: &str) -> Result<Value, HttpError> {
     let max_try = 80;
     let delay_ms = 5000;
-    let id = teks_dalam_template(job_id);
-    // `let last = null` di JS (`hdvid2.js:155`).
     let mut last = Value::Null;
 
     for _ in 1..=max_try {
         let res = get_json(
             http,
-            &format!("/api/web/unblurimage/v1/video-enhancer/get-job/{id}"),
+            &format!("/api/web/unblurimage/v1/video-enhancer/get-job/{job_id}"),
         )?;
-        // `last = result.data` — body non-JSON tetap string, bukan `undefined`.
-        let data = data_axios(&res);
+        let data = body_json(&res);
         last = data.clone();
 
-        // `Array.isArray(outputUrl) && outputUrl.length > 0`
         if let Some(output) = field(&data, "result.output_url").and_then(Value::as_array)
             && !output.is_empty()
         {
             return Ok(data);
         }
-        // `status === 1`
         if field(&data, "result.status").and_then(Value::as_i64) == Some(1) {
             return Ok(data);
         }
@@ -198,7 +165,7 @@ fn wait_job(http: &dyn HttpGet, job_id: &Value) -> Result<Value, HttpError> {
     })
 }
 
-/// `postForm(endpoint, fields)` (`hdvid2.js:57-73`).
+/// POST multipart field ke endpoint API.
 fn post_form(
     http: &dyn HttpGet,
     endpoint: &str,
@@ -216,15 +183,14 @@ fn post_form(
     http.call(&call)
 }
 
-/// `getJson(endpoint)` (`hdvid2.js:75-87`).
+/// GET JSON dari endpoint API.
 fn get_json(http: &dyn HttpGet, endpoint: &str) -> Result<HttpResponse, HttpError> {
     let call = base_headers(HttpCall::get(format!("{API}{endpoint}")).terima_semua_status())
         .header("content-type", "application/json; charset=UTF-8");
     http.call(&call)
 }
 
-/// `putFileToSignedUrl(uploadUrl, filePath)` (`hdvid2.js:89-107`) — body biner
-/// mentah. `baseHeaders` tidak dipakai di sini, sama seperti JS.
+/// PUT body biner mentah ke signed URL tanpa header dasar API.
 fn put_file(
     http: &dyn HttpGet,
     upload_url: &str,
@@ -240,7 +206,7 @@ fn put_file(
     http.call(&call)
 }
 
-/// `baseHeaders(extra)` (`hdvid2.js:40-55`).
+/// Pasang header dasar API.
 fn base_headers(call: HttpCall) -> HttpCall {
     call.header("accept", "*/*")
         .header("origin", WEB)
@@ -257,7 +223,7 @@ fn base_headers(call: HttpCall) -> HttpCall {
         .header("sec-ch-ua-mobile", "?1")
 }
 
-/// `randomProductSerial()` (`hdvid2.js:18-27`).
+/// Serial produk acak enam karakter huruf kecil/angka.
 fn random_product_serial() -> String {
     const CHARS: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
     (0..6)
@@ -265,7 +231,7 @@ fn random_product_serial() -> String {
         .collect()
 }
 
-/// `crypto.randomUUID()` untuk header `x-request-id` dan nama berkas bawaan.
+/// UUID v4 huruf kecil untuk header `x-request-id`.
 fn uuid_v4() -> String {
     let mut b: [u8; 16] = rand::random();
     b[6] = (b[6] & 0x0f) | 0x40;
@@ -281,12 +247,12 @@ fn uuid_v4() -> String {
     )
 }
 
-/// `cleanPublicUrl(url)` (`hdvid2.js:109-111`) — buang setelah `?`.
+/// Buang query string setelah `?`.
 fn clean_public_url(url: &str) -> String {
     url.split_once('?').map_or(url, |(a, _)| a).to_string()
 }
 
-/// `extToMime(file)` (`hdvid2.js:29-38`) — hanya empat ekstensi video.
+/// MIME untuk empat ekstensi video; lainnya `application/octet-stream`.
 fn ext_to_mime(file: &str) -> &'static str {
     let ext = std::path::Path::new(file)
         .extension()
@@ -302,36 +268,23 @@ fn ext_to_mime(file: &str) -> &'static str {
     }
 }
 
-/// Nilai `v` di dalam template literal JS — `undefined` jadi teksnya, bukan
-/// JSON `null`.
-fn teks_dalam_template(v: &Value) -> String {
-    match v {
-        Value::String(s) => s.clone(),
-        Value::Null => "-".to_string(),
-        other => other.to_string(),
-    }
-}
-
-/// `res.data` versi `transformResponse` axios: `JSON.parse` dicoba lebih dulu,
-/// dan kalau GAGAL respons itu tetap string mentah — body HTML atau pesan teks
-/// server tidak pernah berubah jadi `undefined`.
-fn data_axios(res: &HttpResponse) -> Value {
+/// Body respons sebagai JSON bila valid, selain itu string mentah.
+fn body_json(res: &HttpResponse) -> Value {
     match res.json() {
         Some(v) => v,
         None => Value::String(res.text()),
     }
 }
 
-/// `JSON.stringify(res.data)` (`hdvid2.js:125`, `:142`, `:175`) — nilai string
-/// ikut diapit tanda kutip, persis seperti `JSON.stringify` JS.
-fn json_dari_body(res: &HttpResponse) -> String {
-    serde_json::to_string(&data_axios(res)).unwrap_or_default()
+/// Representasi JSON body untuk pesan galat; string ikut diberi tanda kutip.
+fn body_json_display(res: &HttpResponse) -> String {
+    serde_json::to_string(&body_json(res)).unwrap_or_default()
 }
 
-/// `typeof put.data === "string" ? put.data : JSON.stringify(put.data)`
-/// (`hdvid2.js:204`) — string mentah dipakai apa adanya, tanpa tanda kutip.
-fn data_atau_teks(res: &HttpResponse) -> String {
-    match data_axios(res) {
+/// Representasi body untuk pesan galat unggahan: string mentah tanpa tanda
+/// kutip, nilai lain sebagai JSON.
+fn body_text_display(res: &HttpResponse) -> String {
+    match body_json(res) {
         Value::String(s) => s,
         other => serde_json::to_string(&other).unwrap_or_default(),
     }
@@ -412,8 +365,7 @@ mod tests {
     #[test]
     fn alur_lengkap_mengirim_multipart_put_dan_polling() {
         let path = berkas_sementara("klip.mp4", &[1u8, 2, 3, 4]);
-        // Urutan balasan mengikuti urutan permintaan JS (`hdvid2.js:196-209`):
-        // upload url, PUT, create-job, get-job.
+        // Urutan balasan: upload url, PUT, create-job, get-job.
         let http = Stub::baru(vec![
             (
                 200,
@@ -461,8 +413,7 @@ mod tests {
             "path.basename, bukan path penuh: {nama_terkirim}"
         );
 
-        // 2) PUT biner ke signed URL lengkap dengan query — JADI SEBELUM
-        //    create-job, mengikuti `hdvid2.js:200` lalu `:208`.
+        // 2) PUT biner ke signed URL lengkap dengan query, sebelum create-job.
         assert_eq!(p[1].method, oktz_plugin_api::HttpMethod::Put);
         assert_eq!(p[1].url, "https://cdn/x/v.mp4?sig=abc");
         assert_eq!(cari_header(&p[1], "content-type"), Some("video/mp4"));
@@ -490,7 +441,7 @@ mod tests {
             "https://api.unwatermark.ai/api/web/unblurimage/v1/video-enhancer/get-job/job-7"
         );
 
-        // `validateStatus: () => true` di keempat permintaan.
+        // Semua permintaan menerima status 4xx/5xx.
         assert!(p.iter().all(|c| c.terima_semua_status));
 
         // Header `baseHeaders` hanya di POST/GET; PUT punya dua header sendiri.
@@ -539,7 +490,7 @@ mod tests {
     }
 
     #[test]
-    fn code_upload_bukan_100000_melempar_dengan_pesan_js() {
+    fn code_upload_bukan_100000_melempar_dengan_pesan_upload() {
         let path = berkas_sementara("a.mp4", &[0]);
         let http = Stub::baru(vec![(200, r#"{"code":1,"msg":"no"}"#.to_string())]);
         let galat = video_enhancer(&http, path.to_str().unwrap()).unwrap_err();
@@ -580,11 +531,10 @@ mod tests {
         let galat = video_enhancer(&http, path.to_str().unwrap()).unwrap_err();
         assert_eq!(
             galat.message, "Upload file gagal HTTP 500: server meltdown",
-            "body non-JSON: axios tinggallah string, `typeof` = string"
+            "body non-JSON dipakai sebagai string mentah"
         );
 
-        // Body JSON: axios mem-parse jadi objek, jadi yang ikut `JSON.stringify`
-        // adalah seluruh objek — bukan hanya field `message`.
+        // Body JSON ditampilkan sebagai objek JSON utuh.
         let http = Stub::baru(vec![
             (
                 200,
@@ -631,28 +581,25 @@ mod tests {
     }
 
     #[test]
-    fn helper_menenuhi_aturan_js() {
-        // `String(url||'').split('?')[0]`
+    fn helper_url_mime_serial_dan_uuid() {
         assert_eq!(
             clean_public_url("https://a/b.mp4?sig=1&x=2"),
             "https://a/b.mp4"
         );
         assert_eq!(clean_public_url("https://a/b.mp4"), "https://a/b.mp4");
         assert_eq!(clean_public_url("?x=1"), "");
-        // `extToMime`
         assert_eq!(ext_to_mime("/x/A.MP4"), "video/mp4");
         assert_eq!(ext_to_mime("a.mov"), "video/quicktime");
         assert_eq!(ext_to_mime("a.webm"), "video/webm");
         assert_eq!(ext_to_mime("a.mkv"), "video/x-matroska");
         assert_eq!(ext_to_mime("a.avi"), "application/octet-stream");
         assert_eq!(ext_to_mime("tanpa-ekstensi"), "application/octet-stream");
-        // `randomProductSerial` hanya huruf kecil dan angka.
+        // Serial hanya huruf kecil dan angka.
         let s = random_product_serial();
         assert!(
             s.chars()
                 .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
         );
-        // `crypto.randomUUID()` untuk `x-request-id`.
         let u = uuid_v4();
         assert_eq!(u.len(), 36);
         assert_eq!(u.as_bytes()[14], b'4', "versi UUID v4: {u}");

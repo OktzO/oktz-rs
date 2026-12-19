@@ -1,13 +1,10 @@
 //! Post Group Status/Story ke grup pilihan.
 //!
-//! `Keterbatasan:` `sock.sendMessage(jid, { groupStatusMessage })` — pesan status grup
-//! dengan border hijau — tidak punya padanan di `Reply` (tidak ada varian
-//! `groupStatusMessage`). Karena itu branch `--confirm` berakhir di bentuk `catch` versi
-//! awal: `❌ *ᴇʀʀᴏʀ*` dengan pesan gagalnya.
+//! Status grup dengan border hijau tidak tersedia di `Reply`, sehingga branch `--confirm`
+//! berakhir dengan balasan error.
 //!
-//! `Keterbatasan:` `pendingSwgc` (Map di memori) dipetakan ke `ctx.sessions` dengan key
-//! `swgc:pending:<sender>`; media disimpan ke `temp/swgc_<ts>.<ext>` — padanan persis dari
-//! `tempFile` versi awal.
+//! State pending disimpan di `ctx.sessions` dengan key `swgc:pending:<sender>`; media
+//! disimpan ke `temp/swgc_<ts>.<ext>`.
 
 use oktz_plugin_api::registry::{CardContext, CardList, CardRow, CardSection, InteractiveButton};
 use oktz_plugin_api::{Ctx, Reply, plugin};
@@ -22,7 +19,6 @@ fn pending_key(ctx: &Ctx) -> String {
     format!("{PENDING_PREFIX}{}", ctx.sender)
 }
 
-/// `Object.entries(groups)` — daftar (jid, metadata).
 fn daftar_grup(ctx: &Ctx) -> Vec<(String, Value)> {
     let Ok(all) = ctx.sock().semua_grup() else {
         return Vec::new();
@@ -97,8 +93,7 @@ pub fn swgc(ctx: Ctx) -> Reply {
         );
         ctx.session_take(&pending_key(&ctx));
 
-        // `sock.sendMessage(jid, { groupStatusMessage })` tidak ada padanannya,
-        // jadi hasilnya sama dengan `catch` versi awal.
+        // Hasilnya sama dengan jalur gagal.
         return Reply::text(
             "❌ *ᴇʀʀᴏʀ*\n\n\
              > Gagal posting story.\n\
@@ -201,7 +196,6 @@ pub fn swgc(ctx: Ctx) -> Reply {
         .with_context(CardContext::new().quote_trigger())
 }
 
-/// `m.quoted.isImage / isVideo / isAudio`.
 fn jenis_dari_quoted(ctx: &Ctx) -> String {
     let Some(q) = ctx.quoted() else {
         return "text".to_string();
@@ -342,7 +336,7 @@ mod tests {
     }
 
     #[test]
-    fn terdaftar_dengan_meta_js() {
+    fn terdaftar_dengan_meta_yang_diharapkan() {
         let p = find("swgc").unwrap();
         assert_eq!(p.meta.name, "swgc");
         assert_eq!(

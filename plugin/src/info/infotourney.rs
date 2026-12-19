@@ -1,17 +1,11 @@
 //! Info turnamen Mobile Legends dari infotourney.com.
 //!
-//! `Keterbatasan:` versi awal memakai `cheerio` untuk parse `.items-row.item`,
 //! `h2[itemprop="name"] a`, `p img`, `time[itemprop="datePublished"]`, dan
 //! `p[style="text-align: center;"]`. `oktz-plugins` tidak punya parser HTML, jadi semua
 //! dipakai manual di bawah.
 //!
-//! `Keterbatasan:` `timeHelper.fromTimestamp(datePublished, "DD/MM/YYYY HH:mm")` — tanpa
-//! crate tanggal, string datetime dikembalikan apa adanya kalau tidak bisa di-parse.
-//!
-//! `Keterbatasan:` `sock.sendMedia(..., { type: 'image' })` menjadi
 //! `Reply::image(MediaSource::Url)` dengan caption. URL di-fetch pipeline saat kirim.
 //!
-//! `Keterbatasan:` `m.react` dua kali (`🕕` lalu `✅`/`❌`) — hanya reaksi akhir yang
 //! terkirim.
 
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
@@ -27,7 +21,6 @@ struct Tournament {
     url: String,
 }
 
-/// Ambil halaman dan parse semua turnamen.
 fn fetch_tournaments(http: &dyn oktz_plugin_api::HttpGet) -> Result<Vec<Tournament>, String> {
     let res = http
         .get("https://infotourney.com/tournament/mobile-legends")
@@ -44,10 +37,8 @@ fn fetch_tournaments(http: &dyn oktz_plugin_api::HttpGet) -> Result<Vec<Tourname
     ))
 }
 
-/// Parse `.items-row.item` dari HTML.
 fn parse_tournaments(html: &str, base_url: &str) -> Vec<Tournament> {
     let mut turnamen = Vec::new();
-    // Cari setiap `.item` di dalam `.items-row`
     let mut i = 0;
     while i < html.len() {
         let Some(item_pos) = html[i..].find("class=\"item\"") else {
@@ -204,13 +195,11 @@ fn resolve_url(url: &str, base_url: &str) -> String {
     url.to_string()
 }
 
-/// Format tanggal dari string datetime. Tanpa crate tanggal, coba parsing sederhana
 /// atau balik apa adanya.
 fn format_tanggal(date_str: &str) -> String {
     if date_str.is_empty() {
         return String::new();
     }
-    // Coba parse ISO 8601 sederhana: "2024-01-01T12:00:00" atau "2024-01-01 12:00:00"
     let s = date_str.trim();
     if let Some(pos) = s.find('T') {
         let date_part = &s[..pos];
@@ -218,7 +207,6 @@ fn format_tanggal(date_str: &str) -> String {
         let time_part = time_part.split('.').next().unwrap_or(time_part);
         let time_part = time_part.split('+').next().unwrap_or(time_part);
         if date_part.contains('-') {
-            // Sudah format tanggal, gabungkan
             return format!("{} {}", date_part, time_part);
         }
     }

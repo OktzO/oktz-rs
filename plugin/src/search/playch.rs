@@ -1,8 +1,7 @@
 //! Putar musik ke saluran (convert opus).
 //!
-//! `Keterbatasan:` versi awal memakai paket npm `yt-search`; padanannya ada di
-//! `search/ytsearch.rs`. Unduhan audio memakai kapabilitas `youtube` format `mp3` →
-//! `oktz_scraper::youtube::get_youtube_direct_url`.
+//! Pencarian memakai `search/ytsearch.rs`; unduhan audio memakai
+//! `oktz_scraper::youtube::get_youtube_direct_url` format `mp3`.
 
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 
@@ -90,7 +89,7 @@ pub(crate) fn potong_deskripsi(deskripsi: &str) -> Option<(String, bool)> {
         return None;
     }
     let dipotong = deskripsi.chars().count() > 150;
-    // `substring(0, 150)` di versi awal memotong 160 unit UTF-16; untuk teks biasa
+    // Deskripsi dipotong 150 karakter; untuk teks biasa
     // batas karakter sama, jadi `char` dipakai.
     let potong: String = deskripsi.chars().take(150).collect();
     Some((potong.replace('\n', " "), dipotong))
@@ -237,7 +236,7 @@ pub fn playch(ctx: Ctx) -> Reply {
         }
     };
     if audio_buf.len() < MIN_AUDIO {
-        // `throw new Error("Audio terlalu kecil")`.
+        // Audio terlalu kecil dianggap gagal.
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     }
 
@@ -357,7 +356,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("playch").unwrap();
         assert_eq!(p.meta.name, "playch");
         assert_eq!(p.meta.alias, ["pch", "playsaluran"]);
@@ -373,7 +372,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js() {
+    fn output_sesuai_kontrak() {
         // Kartu pakai.
         assert_eq!(
             help("."),
@@ -382,7 +381,7 @@ mod tests {
         // Saluran belum diatur.
         assert_eq!(
             tanpa_saluran(),
-            "❌ Saluran belum diatur. Gunakan `--idch <id>` atau atur di config.js"
+            "❌ Saluran belum diatur. Gunakan `--idch <id>` atau atur di config"
         );
         // Video tidak ditemukan.
         assert_eq!(video_tidak_ditemukan(), "❌ Video tidak ditemukan");

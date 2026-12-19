@@ -146,8 +146,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js() {
-        // Template versi awal — penanda bold harus ditutup.
+    fn output_matches_expected() {
         for _ in 0..500 {
             let (text, mentions) = split(&run(ctx_with(Some(OTHER))));
             let (tahun, bulan, hari) = durasi_of(&text);
@@ -162,7 +161,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js_untuk_diri_sendiri() {
+    fn self_output_matches_expected() {
         for _ in 0..500 {
             let (text, mentions) = split(&run(ctx_with(None)));
             let (tahun, bulan, hari) = durasi_of(&text);
@@ -177,19 +176,16 @@ mod tests {
     }
 
     #[test]
-    fn rentang_undian_sama_dengan_js() {
+    fn rentang_undian_expected() {
         for _ in 0..2000 {
             let (text, _) = split(&run(ctx_with(Some(OTHER))));
             let (tahun, bulan, hari) = durasi_of(&text);
+            assert!((20..=99).contains(&tahun), "tahun di luar rentang: {tahun}");
+            assert!((0..=11).contains(&bulan), "bulan di luar rentang: {bulan}");
             assert!(
-                (20..=99).contains(&tahun),
-                "tahun di luar rentang JS: {tahun}"
+                (0..=29).contains(&hari),
+                "hari di luar rentang 0..=29: {hari}"
             );
-            assert!(
-                (0..=11).contains(&bulan),
-                "bulan di luar rentang JS: {bulan}"
-            );
-            assert!((0..=29).contains(&hari), "hari di luar rentang JS: {hari}");
             let hits: Vec<usize> = TIERS
                 .iter()
                 .enumerate()
@@ -211,7 +207,6 @@ mod tests {
 
     #[test]
     fn ambang_pakai_tanda_lebih_besar_bukan_lebih_besar_sama() {
-        // `tahun > 80` -> tier pertama, jadi 80 masih tier kedua (versi awal:27-34).
         assert_eq!(sisaumur_desc(99), "Panjang umur banget! 🎉");
         assert_eq!(sisaumur_desc(81), "Panjang umur banget! 🎉");
         assert_eq!(sisaumur_desc(80), "Lumayan panjang~ ✨");

@@ -1,7 +1,7 @@
 //! Ganti nama developer.
 //!
 //! `Keterbatasan:` objek config live (`config.bot.developer = newName`) tidak dapat
-//! dimutasi di `Ctx` — hanya berkas yang ditulis, sama seperti versi awal yang menimpa
+//! dimutasi di `Ctx` — hanya berkas yang ditulis, sama seperti plugin ini yang menimpa
 //! berkas lalu memuat ulang. `fs.readFileSync`/`writeFileSync` → `ctx.berkas().baca_teks()`
 //! / `tulis_teks()` jalur `""` (relatif ke akar aset = CWD). Regex tanpa crate `regex`
 //! (tidak ada di Cargo.toml): cari `developer:`, lewati spasi, ambil antiko cutip, ganti
@@ -35,7 +35,6 @@ pub(crate) fn sukses(nama_baru: &str) -> String {
 }
 
 /// Ganti nilai di dalam `developer: '...'` / `developer: "..."` (pertama
-/// saja, mirip `String.replace` tanpa flag `g` di versi awal).
 fn ganti_developer(content: &str, nama_baru: &str) -> String {
     let prefix = KUNCI;
     let Some(idx) = content.find(prefix) else {
@@ -146,7 +145,6 @@ mod tests {
 
     #[test]
     fn nama_kosong_menghasilkan_bantuan() {
-        // `config.bot?.developer` = objek config live;
         // di port ini `ctx.config()`, bukan isi berkas.
         let ctx = Ctx {
             sender: ME.into(),
@@ -194,7 +192,7 @@ mod tests {
 
     #[test]
     fn spasi_di_sekitar_colon_dipertahankan() {
-        // Regex versi awal `developer:\s*` menuntut titik dua
+        // Regex plugin ini `developer:\s*` menuntut titik dua
         // tepat setelah `developer:`; "developer:" tidak cocok, jadi isi
         // berkas TIDAK berubah (hanya config live yang berganti).
         let b = berkas_dengan("developer  :  'Zann'");

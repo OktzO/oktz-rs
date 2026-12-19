@@ -7,10 +7,7 @@ use crate::common::{akses_aktif, akses_entries, akses_id, date_long, now_ms};
 
 const DAY_MS: f64 = 1000.0 * 60.0 * 60.0 * 24.0;
 
-/// `new Date(ts).toLocaleDateString('id-ID', {day, month, year})`.
-///
-/// Timestamp yang bukan angka menghasilkan `Invalid Date` di versi awal, dan itu
-/// diteruskan apa adanya — bukan diganti tanggal Epoch.
+/// Tanggal panjang dari timestamp; nilai non-numerik menjadi `Invalid Date`.
 pub(crate) fn format_date(v: Option<&serde_json::Value>) -> String {
     match v.and_then(serde_json::Value::as_i64) {
         Some(ms) => date_long(ms),
@@ -18,8 +15,7 @@ pub(crate) fn format_date(v: Option<&serde_json::Value>) -> String {
     }
 }
 
-/// `Math.ceil((expired - from) / 86400000)` — `NaN` jadi 0, seperti `?? '?'`
-/// tidak pernah terpakai di versi awal tapi hasil render tetap harus berupa angka.
+/// Selisih hari dibulatkan ke atas; nilai hilang menjadi 0.
 pub(crate) fn days_between(expired: Option<i64>, from: i64) -> i64 {
     match expired {
         Some(e) => ((e - from) as f64 / DAY_MS).ceil() as i64,
@@ -27,7 +23,6 @@ pub(crate) fn days_between(expired: Option<i64>, from: i64) -> i64 {
     }
 }
 
-/// `totalDays` — `'?'` kalau `addedAt` kosong.
 pub(crate) fn total_days(info: &serde_json::Value) -> String {
     match (
         info.get("expired").and_then(serde_json::Value::as_i64),
@@ -39,8 +34,6 @@ pub(crate) fn total_days(info: &serde_json::Value) -> String {
     }
 }
 
-/// `info.addedAt ? formatDate(info.addedAt): 'Unknown'` — nilai kosong
-/// dicek sebelum `formatDate`, jadi tidak pernah jadi `Invalid Date`.
 pub(crate) fn added_at(info: &serde_json::Value) -> String {
     match info.get("addedAt") {
         Some(v) if !v.is_null() && v.as_i64().is_some() => format_date(Some(v)),
@@ -48,7 +41,7 @@ pub(crate) fn added_at(info: &serde_json::Value) -> String {
     }
 }
 
-/// `info.name || 'Unknown'`.
+/// Nama info; default `Unknown`.
 fn name_of(info: &serde_json::Value) -> &str {
     info.get("name")
         .and_then(serde_json::Value::as_str)
@@ -184,7 +177,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("cekpartner").unwrap();
         assert_eq!(p.meta.name, "cekpartner");
         assert_eq!(p.meta.alias, ["partnerinfo"]);
@@ -361,18 +354,16 @@ mod tests {
         );
     }
 
-    /// Prefiks normalisasi nomor di versi awal:
-    /// `targetNumber = '62' + targetNumber.slice(1)`.
-    const PREFIX_NOL_JS: &str = "62";
+    /// Prefiks pengganti nol di depan nomor.
+    const PREFIX_NOL: &str = "62";
 
-    /// Locale tanggal di versi awal:
-    /// `toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })`.
-    const LOCALE_TANGGAL_JS: &str = "id-ID";
+    /// Locale tanggal tampilan.
+    const LOCALE_TANGGAL: &str = "id-ID";
 
     #[test]
-    fn nomor_berawalan_nol_dinormalisasi_pakai_aturan_js() {
+    fn nomor_berawalan_nol_dinormalisasi() {
         let raw = "0812";
-        let expect = format!("{PREFIX_NOL_JS}{}", &raw[1..]);
+        let expect = format!("{PREFIX_NOL}{}", &raw[1..]);
         assert_eq!(normalize(raw.to_string()), expect);
         // Nomor tanpa awalan nol tidak boleh disentuh.
         assert_eq!(normalize("62812".to_string()), "62812");
@@ -382,7 +373,7 @@ mod tests {
     fn tanggal_dicetak_seperti_locale_id_id() {
         // `id-ID` + hari numerik (tanpa nol di depan), bulan nama panjang,
         // tahun numerik -> "1 Januari 2026".
-        assert_eq!(LOCALE_TANGGAL_JS, "id-ID");
+        assert_eq!(LOCALE_TANGGAL, "id-ID");
         assert_eq!(date_long(1_767_225_600_000), "1 Januari 2026");
     }
 }

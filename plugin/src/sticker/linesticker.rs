@@ -1,13 +1,8 @@
 //! Unduh sticker pack LINE lewat Neoxr.
 //!
-//! `Keterbatasan:` `sock.sendImageAsSticker` / `sendVideoAsSticker` dengan
-//! `packname`/`author` tidak tersedia di `Reply::Sticker`; metadata itu tidak punya kanal
-//! sama sekali di registry Rust. Sticker dikirim apa adanya lewat `Reply::Sticker`, dan
-//! video animasi juga dikirim sebagai sticker (tidak ada varian "video sticker").
-//!
-//! `Keterbatasan:` `Reply::Sequence` tidak boleh dibungkus `Reaction` — pipeline merender
-//! `Sequence` lewat loop, bukan `render_reply`, jadi reaksi ✅/☢ pada jalur multi-pesan
-//! tidak ikut (pola yang sama dipakai `download/tiktokdl2.rs`).
+//! Sticker dikirim lewat `Reply::Sticker` tanpa metadata packname/author; video
+//! animasi juga dikirim sebagai sticker. Balasan multi-pesan memakai
+//! `Reply::Sequence` tanpa reaksi.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
@@ -24,12 +19,12 @@ pub(crate) fn pakai(prefix: &str) -> String {
     )
 }
 
-/// `/^(https?:\/\/store\.line\.me\/)/`.
+/// URL toko LINE.
 pub(crate) fn is_url_line(url: &str) -> bool {
     url.starts_with("https://store.line.me/") || url.starts_with("http://store.line.me/")
 }
 
-/// `apiUrl`.
+/// URL API pencarian sticker.
 pub(crate) fn api_url(url: &str, apikey: &str) -> String {
     format!(
         "{API}?url={}&apikey={}",
@@ -38,9 +33,9 @@ pub(crate) fn api_url(url: &str, apikey: &str) -> String {
     )
 }
 
-/// `!res.data?.status || !res.data?.data`.
+/// Respons valid bila status benar dan field data ada.
 pub(crate) fn respons_valid(data: &serde_json::Value) -> bool {
-    crate::common::js_truthy(data.get("status")) && data.get("data").is_some()
+    crate::sticker::nilai_terisi(data.get("status")) && data.get("data").is_some()
 }
 
 /// `❌ Gagal mengambil sticker dari URL tersebut!`.
@@ -152,7 +147,7 @@ pub fn linesticker(ctx: Ctx) -> Reply {
         .unwrap_or("Unknown");
     let animated = pack
         .get("animated")
-        .is_some_and(|v| crate::common::js_truthy(Some(v)));
+        .is_some_and(|v| crate::sticker::nilai_terisi(Some(v)));
     let sticker_urls = url_sticker(pack, animated);
 
     // Pack tanpa sticker.
@@ -227,7 +222,7 @@ mod tests {
     }
 
     #[test]
-    fn respons_valid_miripkan_js() {
+    fn respons_valid_memeriksa_status_dan_data() {
         assert!(!respons_valid(&serde_json::json!({})));
         assert!(!respons_valid(&serde_json::json!({ "status": true })));
         assert!(!respons_valid(
@@ -239,7 +234,7 @@ mod tests {
     }
 
     #[test]
-    fn render_info_bentuk_js() {
+    fn render_info_sesuai_bentuk() {
         let out = render_info("Pack A", "Author B", true, 25);
         assert!(out.contains("📝 *Title:* Pack A"));
         assert!(out.contains("👤 *Author:* Author B"));
@@ -252,7 +247,7 @@ mod tests {
     }
 
     #[test]
-    fn berhasil_kirim_bentuk_js() {
+    fn berhasil_kirim_sesuai_bentuk() {
         assert_eq!(berhasil_kirim(3, 10), "✅ Berhasil kirim 3/10 sticker");
     }
 
@@ -375,7 +370,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js() {
+    fn output_sesuai_kontrak() {
         assert_eq!(TIDAK_ADA_STICKER, "❌ Tidak ada sticker ditemukan!");
         assert_eq!(GAGAL_KIRIM, "❌ Gagal mengirim sticker");
         assert_eq!(

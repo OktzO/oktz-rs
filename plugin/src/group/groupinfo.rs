@@ -5,9 +5,8 @@ use oktz_plugin_api::registry::{GroupRoster, Participant};
 use oktz_plugin_api::{Ctx, Reply, plugin};
 use serde_json::Value;
 
-use crate::common::{date_long, error_template, jid_number, js_truthy_value};
+use crate::common::{date_long, error_template, jid_number};
 
-/// `featureStatus`: hanya `true` atau string `"on"`.
 fn feature_status(value: Option<&Value>) -> &'static str {
     match value {
         Some(Value::Bool(true)) => "✅",
@@ -23,7 +22,6 @@ fn teks(value: Option<&Value>) -> Option<&str> {
         .filter(|s| !s.is_empty())
 }
 
-/// `getParticipantJid`/`resolveAnyLidToJid`: owner `@lid` dicari pasangannya
 /// daftar peserta metadata (`lid` → `id`/`phoneNumber`).
 fn resolve_jid(jid: &str, meta: &Value, roster: &GroupRoster) -> Option<String> {
     if !jid.ends_with("@lid") {
@@ -75,7 +73,11 @@ fn jumlah_peserta(meta: &Value, roster: &GroupRoster) -> (usize, usize) {
         Some(list) => {
             let admin = list
                 .iter()
-                .filter(|p| p.get("admin").is_some_and(js_truthy_value))
+                .filter(|p| {
+                    p.get("admin")
+                        .and_then(Value::as_str)
+                        .is_some_and(|a| a == "admin" || a == "superadmin")
+                })
                 .count();
             (list.len(), admin)
         }
@@ -109,14 +111,15 @@ fn susun_info(
         })
         .unwrap_or_else(|| crate::common::i18n_tr("plugins.groupinfo.k8827e76f82"));
 
-    let created = match meta.get("creation") {
-        Some(v) if js_truthy_value(v) => v
-            .as_i64()
-            .map(date_long)
-            .unwrap_or_else(|| crate::common::i18n_tr("plugins.groupinfo.k8827e76f82")),
-        _ => crate::common::i18n_tr("plugins.groupinfo.k8827e76f82"),
-    };
-    let is_open = !meta.get("announce").is_some_and(js_truthy_value);
+    let created = meta
+        .get("creation")
+        .and_then(Value::as_i64)
+        .map(date_long)
+        .unwrap_or_else(|| crate::common::i18n_tr("plugins.groupinfo.k8827e76f82"));
+    let is_open = !meta
+        .get("announce")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
 
     let mut text = crate::common::i18n_tr("plugins.groupinfo.kaeb89ea37b");
     text.push_str(&crate::common::i18n_tr_fill(
@@ -182,7 +185,6 @@ fn susun_info(
     ] {
         text.push_str(&format!("{label}: {}\n", feature_status(group.get(key))));
     }
-    // versi awal tidak menutup baris terakhir dengan newline.
     if text.ends_with('\n') {
         text.pop();
     }
@@ -304,7 +306,7 @@ mod tests {
     }
 
     #[test]
-    fn susun_info_mengikuti_baris_javascript() {
+    fn susun_info_mengikuti_baris() {
         let group = json!({"welcome": "on", "antilink": true});
         let text = susun_info(
             &meta(),

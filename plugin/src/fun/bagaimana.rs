@@ -65,7 +65,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let m = &find("bagaimana").unwrap().meta;
         assert_eq!(m.name, "bagaimana");
         assert_eq!(m.alias, ["gimana", "how"]);
@@ -90,7 +90,6 @@ mod tests {
 
     #[test]
     fn the_echo_uses_the_invoked_command_word_not_the_canonical_one() {
-        // versi awal `m.body.slice(1)` memakai kata yang diketik user.
         let __balasan = run("gimana", "cara belajar");
         let t = text_of(&__balasan);
         assert!(t.starts_with("gimana cara belajar?\n*"), "{t}");
@@ -100,17 +99,17 @@ mod tests {
     }
 
     #[test]
-    fn the_answer_is_one_of_the_twenty_js_entries() {
+    fn answer_is_one_of_twenty_entries() {
         for _ in 0..50 {
             let t = text_of(&run("bagaimana", "bisu")).to_string();
             let answer = t.strip_prefix("bagaimana bisu?\n*").unwrap();
             let answer = answer.strip_suffix('*').unwrap();
-            assert!(BAGAIMANA.contains(&answer), "di luar daftar JS: {answer}");
+            assert!(BAGAIMANA.contains(&answer), "di luar daftar: {answer}");
         }
     }
 
     #[test]
-    fn the_table_matches_the_js_answer_list() {
+    fn table_matches_answer_list() {
         assert_eq!(BAGAIMANA.len(), 20);
         assert_eq!(BAGAIMANA[0], "Caranya gampang, ya tinggal dilakuin aja!");
         assert_eq!(BAGAIMANA[19], "Hmm, aku juga masih belajar sih.");

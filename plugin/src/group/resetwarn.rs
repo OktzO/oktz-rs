@@ -14,7 +14,6 @@ pub(crate) fn no_target(prefix: &str) -> String {
     )
 }
 
-/// `groupData.maxWarnings || 3` — `0` falsy, jadi balik ke 3.
 pub(crate) fn max_warns(ctx: &Ctx) -> i64 {
     match ctx.group_field("maxWarnings").and_then(Value::as_i64) {
         Some(0) | None => 3,
@@ -22,7 +21,6 @@ pub(crate) fn max_warns(ctx: &Ctx) -> i64 {
     }
 }
 
-/// `warnings[jid] || []` — array apa adanya kalau ada dan memang array.
 fn warns_of<'a>(ctx: &'a Ctx, jid: &str) -> &'a [Value] {
     ctx.group_field("warnings")
         .and_then(|w| w.get(jid))
@@ -30,7 +28,6 @@ fn warns_of<'a>(ctx: &'a Ctx, jid: &str) -> &'a [Value] {
         .map_or(&[], Vec::as_slice)
 }
 
-/// `m.quoted` dulu, baru `m.mentionedJid[0]` — `None` kalau tidak ada
 /// keduanya.
 fn target_of(ctx: &Ctx) -> Option<String> {
     ctx.quoted()
@@ -71,7 +68,6 @@ pub fn resetwarn(ctx: Ctx) -> Reply {
         };
     }
 
-    // `delete warnings[targetUser]` — key hilang, jadi peta-nya ditulis ulang
     // utuh: mutasi merge, jadi key yang dibuang harus hilang dari payload.
     let mut next = ctx
         .group_field("warnings")
@@ -156,7 +152,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("resetwarn").unwrap();
         assert_eq!(p.meta.name, "resetwarn");
         assert_eq!(p.meta.alias, ["clearwarn", "hapuswarn", "delwarn"]);
@@ -246,7 +242,7 @@ mod tests {
         );
         assert!(
             text_of(&r).contains("Sebelumnya: *1/3*"),
-            "0 falsy -> default 3"
+            "nilai 0 tidak valid -> default 3"
         );
     }
 

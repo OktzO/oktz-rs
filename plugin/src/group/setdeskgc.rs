@@ -2,10 +2,8 @@
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
-/// `descToSet.length > 2048`.
 pub(crate) const MAX_DESC: usize = 2048;
 
-/// `const descToSet = newDesc.toLowerCase() === 'clear' ? '': newDesc`
 ///
 pub(crate) fn desc_to_set(new_desc: &str) -> String {
     if new_desc.to_lowercase() == "clear" {
@@ -49,12 +47,10 @@ const TOO_LONG: &str = "⚠️ *ᴠᴀʟɪᴅᴀsɪ*\n\n> Deskripsi maksimal 204
 pub fn setdeskgc(ctx: Ctx) -> Reply {
     let new_desc = ctx.text.trim();
 
-    if ctx.text.is_empty() && ctx.args.is_empty() {
+    if ctx.text.trim().is_empty() {
         return Reply::text(help(&ctx.prefix));
     }
 
-    // `Keterbatasan:` versi awal menghitung `.length` sebagai unit UTF-16, Rust menghitung
-    // scalar; emoji di luar BMP terhitung 1 di sini dan 2 di versi awal. Ambang 2048
     // jauh dari batas itu untuk deskripsi biasa.
     let desc = desc_to_set(new_desc);
     if desc.chars().count() > MAX_DESC {
@@ -95,7 +91,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let e = find("setdeskgc").unwrap();
         assert_eq!(e.meta.name, "setdeskgc");
         assert_eq!(
@@ -136,10 +132,10 @@ mod tests {
     }
 
     #[test]
-    fn whitespace_only_is_not_the_empty_command() {
-        // `!m.text` di versi awal: `" "` itu truthy, jadi cabang cara pakai dilewati
-        // walau `m.text?.trim()` kosong. Kesenjangan itu bawaan versi awal.
-        assert!(run("   ").is_none(), "spasi saja bukan cabang cara pakai");
+    fn whitespace_only_shows_help() {
+        let r = run("   ");
+        assert!(body(&r).starts_with("⚠️ *ᴄᴀʀᴀ ᴘᴀᴋᴀɪ*"));
+        assert!(r.mutations().is_empty());
         assert_eq!(desc_to_set(""), "");
     }
 
@@ -153,7 +149,6 @@ mod tests {
         for arg in ["clear", "CLEAR", "ClEaR"] {
             assert_eq!(desc_to_set(arg), "", "arg {arg:?}");
         }
-        // `" Clear "` hanya jadi `""` kalau `trim()` jalan lebih dulu; itu
         // tugas, bukan fungsi ini.
         assert_eq!(desc_to_set(" Clear "), " Clear ");
         assert_eq!(

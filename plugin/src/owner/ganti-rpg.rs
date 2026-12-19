@@ -27,8 +27,6 @@ pub(crate) fn help(prefix: &str) -> String {
 )]
 pub fn ganti_rpg(ctx: Ctx) -> Reply {
     // butuh:
-    // 1. `m.isImage` / `m.quoted` — cek media, sebagian ada di `Ctx`.
-    // 2. `m.download()` / `m.quoted.download()` — byte gambar, tersedia via
     // `ctx.media_fetch.download(...)`.
     // 3. `updateAssetUrl('rpg', buffer, 'rpg.jpeg')` — tulis file + rewrite
     // . I/O filesystem yang tidak ada di `Ctx`.

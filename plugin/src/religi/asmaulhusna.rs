@@ -707,13 +707,10 @@ pub(crate) const ASMAUL_HUSNA: [AsmaulHusna; 99] = [
     },
 ];
 
-/// `data.find(item => item.index === index)` — cari lewat nomor.
 pub(crate) fn asmaul_by_index(index: u32) -> Option<AsmaulHusna> {
     ASMAUL_HUSNA.iter().find(|n| n.index == index).copied()
 }
 
-/// `searchItem(..., 'latin')` — `item[field].toLowerCase().includes(query)`.
-/// `query` harus sudah lowercase (versi awal: `query.toLowerCase()`).
 pub(crate) fn asmaul_by_latin(query: &str) -> Option<AsmaulHusna> {
     ASMAUL_HUSNA
         .iter()
@@ -782,11 +779,8 @@ pub fn asmaulhusna(ctx: Ctx) -> Reply {
     let query = ctx.args.join(" ").trim().to_string();
 
     let name = if query.is_empty() {
-        // versi awal: `getRandomItem('asmaulhusna.json')`.
         ASMAUL_HUSNA.get(random_index(ASMAUL_HUSNA.len())).copied()
     } else if is_all_digits(&query) {
-        // versi awal `parseInt` di string yang sudah lolos `/^\d+$/`, jadi tidak pernah
-        // gagal parse. `.parse()` diasumsikan berhasil setelah dicek digits.
         let index: u32 = query.parse().unwrap_or(0);
         if !(1..=99).contains(&index) {
             return Reply::text(ctx.tr("plugins.asmaulhusna.k70df412078").to_string());

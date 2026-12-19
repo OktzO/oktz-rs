@@ -28,7 +28,7 @@ pub fn starboy(_ctx: Ctx) -> Reply {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("starboy").unwrap();
         assert_eq!(p.meta.name, "starboy");
         assert_eq!(p.meta.alias, ["canvasstarboy", "efekstarboy"]);

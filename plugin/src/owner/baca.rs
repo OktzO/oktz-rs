@@ -116,7 +116,7 @@ mod tests {
     }
 
     #[test]
-    fn tandai_dibaca_dipanggil_dan_balasan_sama_dengan_js() {
+    fn tandai_dibaca_dipanggil_dan_balasan_sesuai_format() {
         let (r, sock) = run();
         assert_eq!(
             r.without_mutations().text_body(),

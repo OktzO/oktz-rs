@@ -1,17 +1,4 @@
-//! `src/scraper/wwchar.js` — scraper karakter Wuthering Waves dari fandom.
-//!
-//! Yang disalin persis:
-//! - `slug = name.trim().replace(/\s+/g, "_")`; `clean` mengembalikan `null`
-//!   kalau kosong (beda dari hokinfo yang mengembalikan string kosong).
-//! - Kunci profil: `label.toLowerCase().replace(/[^a-z0-9]/g, "_")` lalu
-//!   `_` di ujung dibuang; label/nilai kosong dilewati.
-//! - Gambar: `img, noscript img`; `data-src || src`, jatuhan
-//!   `data-srcset || srcset` potongan pertama; hanya URL
-//!   `static.wikia.nocookie.net` yang memuat `pageSlug`; `/revision/`…
-//!   dinormalkan ke `/revision/latest`; duplikat dibuang (`Set`).
-//!
-//! Cheerio tidak ada di Rust: HTML dipindai regex sederhana (tag seimbang).
-//! Perbedaan yang diketahui ada di laporan.
+//! Scraper karakter Wuthering Waves dari fandom.
 
 use oktz_plugin_api::{HttpCall, HttpError, HttpGet};
 use regex::Regex;
@@ -19,7 +6,7 @@ use serde_json::{Map, Value};
 
 use crate::common::{decode_entitas, encode_uri_component};
 
-/// `scrapeWutheringWavesCharacter(name)` (`wwchar.js:2-75`).
+/// Ambil data karakter Wuthering Waves berdasarkan nama.
 pub fn scrape_wuthering_waves_character(
     http: &dyn HttpGet,
     name: &str,
@@ -150,7 +137,6 @@ pub fn scrape_wuthering_waves_character(
     Ok(Value::Object(out))
 }
 
-/// `clean` wwchar: `v?.replace(/\s+/g, " ").trim() || null`.
 fn clean(v: &str) -> Option<String> {
     let s = bersih(v);
     if s.is_empty() { None } else { Some(s) }
@@ -185,12 +171,12 @@ impl Elemen<'_> {
         &self.dokumen[self.isi_mulai..self.akhir]
     }
 
-    /// `$(...).attr("nama")` — nilai atribut (entitas HTML didekode).
+    /// Nilai atribut; entitas HTML didekode.
     fn attr(&self, nama: &str) -> Option<String> {
         attr(self.tag, nama)
     }
 
-    /// `$(...).hasClass("kelas")`.
+    /// True kalau token kelas ada di atribut `class`.
     fn kelas(&self, kelas: &str) -> bool {
         punya_kelas(self.tag, kelas)
     }
@@ -253,23 +239,21 @@ fn attr(tag: &str, nama: &str) -> Option<String> {
     Some(decode_entitas(nilai))
 }
 
-/// `$(...).hasClass(...)` — token kelas dipisah spasi.
+/// True kalau token kelas ada di atribut `class`.
 fn punya_kelas(tag: &str, kelas: &str) -> bool {
     attr(tag, "class")
         .map(|c| c.split_whitespace().any(|k| k == kelas))
         .unwrap_or(false)
 }
 
-/// `$(...).text()` — tag dibuang, entitas HTML didekode.
+/// Buang tag dan dekode entitas HTML.
 fn teks(isi: &str) -> String {
     let re = Regex::new(r"(?is)<[^>]*>").unwrap();
     decode_entitas(&re.replace_all(isi, ""))
 }
 
-/// `clean` hokinfo/wwchar: `replace(/\s+/g, " ").trim()`.
 fn bersih(s: &str) -> String {
-    let re = Regex::new(r"\s+").unwrap();
-    re.replace_all(s, " ").trim().to_string()
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Indeks elemen pertama yang cocok.
@@ -277,7 +261,7 @@ fn cari(els: &[Elemen], pred: impl Fn(&Elemen) -> bool) -> Option<usize> {
     els.iter().position(pred)
 }
 
-/// `e` berada di dalam elemen `wadah` (bukan wadah itu sendiri).
+/// True kalau `e` berada di dalam `wadah`, bukan wadah itu sendiri.
 fn dalam_isi(e: &Elemen, wadah: &Elemen) -> bool {
     e.isi_mulai > wadah.isi_mulai && e.akhir <= wadah.akhir
 }
@@ -407,7 +391,7 @@ mod tests {
     }
 
     #[test]
-    fn error_pesan_js() {
+    fn error_pesan_validasi() {
         let http = stub("<html></html>");
         assert_eq!(
             scrape_wuthering_waves_character(&http, "")

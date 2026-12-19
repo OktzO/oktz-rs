@@ -1,8 +1,7 @@
 //! Helper bersama untuk plugin `ganti-*.jpg` / `ganti-mp4.mp4`.
 //!
-//! `Keterbatasan:` `fit: inside` murni belum ada di `gambar` — `ubah_ukuran` memotong
-//! (cover) lebih dulu, lalu `pas_di_dalam()` mengecilkan ke dalam 1280x720. Hasil gambarnya
-//! sedikit berbeda dari versi awal, teks balasannya tidak.
+//! `fit: inside` belum ada di `gambar`: `ubah_ukuran` memotong (cover) lebih dulu, lalu
+//! `pas_di_dalam()` mengecilkan ke dalam 1280x720. Teks balasan tetap sama.
 
 use oktz_plugin_api::{Ctx, IncomingKind, Reply};
 
@@ -21,7 +20,6 @@ pub(crate) struct Aset {
     pub judul: &'static str,
     /// Path aset yang ditampilkan di kartu "pakai".
     pub file_tampil: &'static str,
-    /// Kunci aset di `config.assets`.
     pub key: &'static str,
     /// Nama berkas tujuan.
     pub nama_file: &'static str,
@@ -33,7 +31,6 @@ pub(crate) struct Aset {
     pub jenis: Jenis,
 }
 
-/// Kartu "pakai" — `m.reply(...)` saat bukan media yang benar.
 pub(crate) fn pakai(a: &Aset) -> String {
     let jenis = if a.jenis == Jenis::Gambar {
         crate::common::i18n_tr("plugins.ganti_gambar.media_gambar")
@@ -63,7 +60,7 @@ pub(crate) fn gagal_unduh(a: &Aset) -> String {
     )
 }
 
-/// Pesan "sedang mengupload" — di versi awal teksnya selalu "gambar", termasuk
+/// Pesan "sedang mengupload" selalu memakai kata "gambar", termasuk
 /// untuk plugin video.
 pub(crate) const SEDANG_UPLOAD: &str = "⏳ Sedang mengupload gambar...";
 
@@ -105,7 +102,6 @@ fn ambil_buffer(ctx: &Ctx) -> Option<Vec<u8>> {
     None
 }
 
-/// Jalur aset tujuan: `config.assets[key]`, atau fallback versi awal
 /// (`./assets/<folder>/<file>`).
 pub(crate) fn jalur_aset(ctx: &Ctx, a: &Aset) -> String {
     if let Some(p) = ctx.config().assets.get(a.key)
@@ -125,7 +121,7 @@ pub(crate) fn jalur_aset(ctx: &Ctx, a: &Aset) -> String {
 
 /// Resize ke JPEG 1280x720 (`sharp(buffer).resize(1280, 720, { fit: 'inside' })`).
 ///
-/// Kalau gagal, buffer asli dipakai — sama seperti `catch` di versi awal.
+/// Kalau gagal, buffer asli dipakai.
 fn perkecil_jpeg(buffer: &[u8]) -> Vec<u8> {
     match oktz_plugin_api::gambar::sharp(buffer) {
         Ok(gambar) => gambar
@@ -182,7 +178,7 @@ mod tests {
     };
 
     #[test]
-    fn kartu_pakai_pola_js() {
+    fn kartu_pakai_pola() {
         assert_eq!(
             pakai(&ASET_GAMBAR),
             "🖼️ *ɢᴀɴᴛɪ ᴅᴇᴍᴏᴛᴇ.ᴊᴘɢ*\n\n\
@@ -192,7 +188,7 @@ mod tests {
     }
 
     #[test]
-    fn pesan_sukses_pola_js() {
+    fn pesan_sukses_pola() {
         assert_eq!(
             sukses(&ASET_GAMBAR, "./assets/image/demote.jpeg"),
             "✅ *ʙᴇʀʜᴀsɪʟ*\n\n\
@@ -203,7 +199,7 @@ mod tests {
     }
 
     #[test]
-    fn pesan_gagal_pola_js() {
+    fn pesan_gagal_pola() {
         assert_eq!(
             gagal_upload(&ASET_GAMBAR, "boom"),
             "❌ Gagal mengupload gambar: boom"

@@ -1,16 +1,7 @@
 //! Profil Discord via dclookup.id.
 //!
-//! `Keterbatasan:` `randomCb()` memakai `rand` (versi awal `Math.random`) dan versi
-//! collector TIDAK di-cache antar panggilan seperti `_cachedV` — antrean plugin Rust tidak
-//! punya state modul. Biaya satu request kecil per panggilan.
-//!
-//! `Keterbatasan:` versi awal bereaksi `🕕` sebelum permintaan lalu `✅`/`❌` sesudahnya,
-//! sedangkan `Reply::with_reaction` hanya bisa membawa satu reaksi — jadi `🕕` hilang dan
-//! yang ikut ke balasan hanya reaksi penutup. Reaksi `✅` juga dikirim sebelum media avatar
-//! diunggah, jadi kegagalan upload tidak menambah balasan error.
-//!
-//! `Keterbatasan:` versi awal mengirim avatar dengan `{ quoted: m }`; `Reply::image` tidak
-//! bisa mengutip pesan pemicu, jadi avatar dikirim tanpa quote.
+//! Versi collector tidak di-cache antar panggilan; satu request kecil dilakukan
+//! per panggilan. Avatar dikirim tanpa mengutip pesan pemicu.
 
 use oktz_plugin_api::{Ctx, HttpCall, MediaSource, Reply, plugin};
 use serde_json::Value;
@@ -23,8 +14,7 @@ const UA: &str = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, 
 /// `sec-ch-ua` instance `gc`.
 const SEC_CH_UA: &str = "\"Chromium\";v=\"127\", \"Not)A;Brand\";v=\"99\", \"Microsoft Edge Simulate\";v=\"127\", \"Lemur\";v=\"127\"";
 
-/// Header bawaan instance `gc` axios — dipakai
-/// ketiga permintaan reCAPTCHA (versi collector, anchor, reload).
+/// Header bawaan untuk ketiga permintaan reCAPTCHA.
 fn dengan_header_gc(call: HttpCall) -> HttpCall {
     call.header("user-agent", UA)
         .header("accept-language", "id-ID")
@@ -33,11 +23,11 @@ fn dengan_header_gc(call: HttpCall) -> HttpCall {
         .header("sec-ch-ua-platform", "\"Android\"")
 }
 
-/// `String(x)` versi versi awal untuk field profil.
-fn teks_js(v: Option<&Value>) -> String {
+/// Render field profil sebagai teks; field hilang/null menjadi `"-"`.
+fn teks_json(v: Option<&Value>) -> String {
     match v {
         None => "-".to_string(),
-        Some(Value::Null) => "null".to_string(),
+        Some(Value::Null) => String::new(),
         Some(Value::String(s)) => s.clone(),
         Some(lain) => lain.to_string(),
     }
@@ -50,7 +40,7 @@ fn ambil_antara<'a>(s: &'a str, awal: &str, akhir: char) -> Option<&'a str> {
     Some(&sisa[..akhir_idx])
 }
 
-/// Base64 standar tanpa padding (`toString('base64').replace(/=/g, '')`).
+/// Base64 standar tanpa padding.
 fn base64_tanpa_padding(data: &[u8]) -> String {
     const ABJAD: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::new();
@@ -72,7 +62,7 @@ fn base64_tanpa_padding(data: &[u8]) -> String {
     out
 }
 
-/// `buildCo(url)` — base64 dari `origin:port`.
+/// Base64 `origin:port`.
 fn build_co(url: &str) -> String {
     let (skema, sisa) = url.split_once("://").unwrap_or(("https", url));
     let host = sisa.split('/').next().unwrap_or(sisa);
@@ -86,7 +76,7 @@ fn origin(url: &str) -> String {
     format!("{skema}://{host}")
 }
 
-/// `randomCb()` — 12 karakter `[a-z0-9]`.
+/// 12 karakter acak `[a-z0-9]`.
 fn random_cb() -> String {
     use rand::Rng;
     const ABJAD: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
@@ -245,7 +235,6 @@ fn lookup_user(ctx: &Ctx, id: &str, token: &str) -> Result<Value, String> {
         .form(pasangan(&[("id", id)]))
         .terima_semua_status();
     let r = ctx.http.call(&call).map_err(|e| e.message)?;
-    // `typeof res.data !== 'object'` → lempar.
     match r.json() {
         Some(v) if v.is_object() => Ok(v),
         _ => Err(ctx.tr_fill(
@@ -255,16 +244,16 @@ fn lookup_user(ctx: &Ctx, id: &str, token: &str) -> Result<Value, String> {
     }
 }
 
-/// `v || '-'` — nilai falsy versi awal (`null`, `false`, `0`, `""`, hilang) jadi `-`.
+/// Nilai kosong/null menjadi `"-"`.
 fn atau_minus(v: Option<&Value>) -> String {
     match v {
-        Some(x) if crate::common::js_truthy(Some(x)) => teks_js(Some(x)),
+        Some(x) if crate::stalker::bernilai(Some(x)) => teks_json(Some(x)),
         _ => "-".to_string(),
     }
 }
 
 fn caption_sukses(d: &Value) -> String {
-    let is_bot = if crate::common::js_truthy(d.get("is_bot")) {
+    let is_bot = if crate::stalker::bernilai(d.get("is_bot")) {
         "Ya (Bot)"
     } else {
         "Tidak (User)"
@@ -274,7 +263,7 @@ fn caption_sukses(d: &Value) -> String {
         .and_then(Value::as_array)
         .map(|arr| {
             arr.iter()
-                .map(|b| teks_js(b.get("name")))
+                .map(|b| teks_json(b.get("name")))
                 .collect::<Vec<_>>()
                 .join(", ")
         })
@@ -288,20 +277,20 @@ fn caption_sukses(d: &Value) -> String {
     caption.push_str(&crate::common::i18n_tr_fill(
         "plugins.stalkdc.kbf928a4699",
         &[
-            ("p0", &format!("{}", teks_js(d.get("username")))),
+            ("p0", &format!("{}", teks_json(d.get("username")))),
             ("p1", &format!("{}", atau_minus(d.get("global_name")))),
-            ("p2", &format!("{}", teks_js(d.get("id")))),
+            ("p2", &format!("{}", teks_json(d.get("id")))),
             ("p3", &format!("{}", is_bot)),
             ("p4", &format!("{}", atau_minus(d.get("creation_date")))),
             ("p5", &format!("{}", badges)),
         ],
     ));
-    if let Some(clan) = d.get("clan").filter(|c| crate::common::js_truthy(Some(c))) {
+    if let Some(clan) = d.get("clan").filter(|c| crate::stalker::bernilai(Some(c))) {
         caption.push_str(&crate::common::i18n_tr_fill(
             "plugins.stalkdc.kdcc22c4ace",
             &[
-                ("p0", &format!("{}", teks_js(clan.get("tag")))),
-                ("p1", &format!("{}", teks_js(clan.get("name")))),
+                ("p0", &format!("{}", teks_json(clan.get("tag")))),
+                ("p1", &format!("{}", teks_json(clan.get("name")))),
             ],
         ));
     }
@@ -354,11 +343,11 @@ pub fn stalkdc(ctx: Ctx) -> Reply {
         Err(pesan) => return gagal(&pesan),
     };
 
-    if !crate::common::js_truthy(resp.get("success")) {
+    if !crate::stalker::bernilai(resp.get("success")) {
         let pesan = resp
             .get("message")
-            .filter(|m| crate::common::js_truthy(Some(m)))
-            .map(|m| teks_js(Some(m)))
+            .filter(|m| crate::stalker::bernilai(Some(m)))
+            .map(|m| teks_json(Some(m)))
             .unwrap_or_else(|| "-".to_string());
         return Reply::text(ctx.tr_fill(
             "plugins.stalkdc.kba971c6275",
@@ -369,8 +358,6 @@ pub fn stalkdc(ctx: Ctx) -> Reply {
 
     let d = resp.get("data").cloned().unwrap_or(Value::Null);
     let caption = caption_sukses(&d);
-    // `d.avatar_url || d.default_avatar_url || d.avatar`
-    // String kosong di field pertama LALU ke field berikutnya.
     let avatar = ["avatar_url", "default_avatar_url", "avatar"]
         .iter()
         .find_map(|k| d.get(*k).and_then(Value::as_str).filter(|s| !s.is_empty()))
@@ -382,7 +369,7 @@ pub fn stalkdc(ctx: Ctx) -> Reply {
     }
 }
 
-/// `catch` versi awal — reaksi `❌` + pesan error.
+/// Balasan error dengan reaksi `❌`.
 fn gagal(pesan: &str) -> Reply {
     Reply::text(crate::common::i18n_tr_fill(
         "plugins.stalkdc.ke5ec5457e8",
@@ -512,7 +499,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_sama_dengan_js() {
+    fn meta_sesuai_yang_diharapkan() {
         let p = oktz_plugin_api::find("stalkdc").unwrap();
         assert_eq!(p.meta.alias, ["discordstalk", "cekkdc", "stalkdiscord"]);
         assert_eq!(
@@ -526,7 +513,7 @@ mod tests {
     }
 
     #[test]
-    fn base64_dan_build_co_sama_dengan_js() {
+    fn base64_dan_build_co_sesuai_format() {
         assert_eq!(
             base64_tanpa_padding(b"https://www.dclookup.id:443"),
             "aHR0cHM6Ly93d3cuZGNsb29rdXAuaWQ6NDQz"
@@ -598,7 +585,7 @@ mod tests {
     }
 
     #[test]
-    fn request_recaptcha_dan_lookup_sama_dengan_js() {
+    fn request_recaptcha_dan_lookup_sesuai_format() {
         let http = jalur_sukses(r#"{"success":true,"data":{"username":"budi","id":"123"}}"#);
         let _ = stalkdc(ctx_of(http.clone(), "1280009524941426700"));
         assert_eq!(http.jumlah(), 4);
@@ -681,7 +668,7 @@ mod tests {
     }
 
     #[test]
-    fn anchor_http_500_diulang_dua_kali_lalu_pesan_js() {
+    fn anchor_http_500_diulang_dua_kali_lalu_pesan() {
         let http = Stub::urutan(vec![
             (
                 200,
@@ -702,7 +689,7 @@ mod tests {
     }
 
     #[test]
-    fn respons_bukan_json_menghasilkan_pesan_js() {
+    fn respons_bukan_json_menghasilkan_pesan() {
         let http = Stub::urutan(vec![
             (
                 200,
@@ -747,15 +734,15 @@ mod tests {
     }
 
     #[test]
-    fn nilai_falsy_jadi_dash() {
-        let http = jalur_sukes_falsy();
+    fn nilai_kosong_jadi_dash() {
+        let http = jalur_sukes_kosong();
         let r = stalkdc(ctx_of(http, "9"));
         let t = teks(&r);
         assert!(t.contains("🏷️ *Global Name:* -"), "{t}");
         assert!(t.contains("🗓️ *Dibuat Sejak:* -"), "{t}");
     }
 
-    fn jalur_sukes_falsy() -> Arc<Stub> {
+    fn jalur_sukes_kosong() -> Arc<Stub> {
         jalur_sukses(
             r#"{"success":true,"data":{"username":"ani","id":"9","global_name":false,
                 "creation_date":0}}"#,

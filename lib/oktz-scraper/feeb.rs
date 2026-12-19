@@ -1,39 +1,32 @@
-//! `src/scraper/feeb.js` — FeelBetterBot (`feelbetterbot.com`), balasan SSE.
+//! Klien SSE FeelBetterBot (`feelbetterbot.com`).
 //!
-//! Yang ikut disalin dari JS:
-//! - `fetch` TIDAK melempar untuk status 4xx/5xx; `response.ok` dicek sendiri,
-//!   dan kalau tidak ok hasilnya `{ status: false, code, memoryId, error }`.
-//! - `parseChunk` mencoba `JSON.parse`; kalau gagal, baris itu dipakai apa
-//!   adanya sebagai teks.
-//! - JS membaca stream potong demi potong; di sini body dibaca utuh lalu
-//!   dipecah per baris. Rakitan akhirnya sama: di JS sisa buffer terakhir juga
-//!   diproses (`if (buffer.trim())`), jadi semua potongan ikut diproses.
-//! - `options.history` yang bukan array: JS melempar `TypeError`; port ini
-//!   memperlakukannya seperti daftar kosong (beda yang diketahui).
+//! Status non-2xx dikembalikan sebagai `{ status: false, code, memoryId, error }`.
+//! Tiap baris respons dicoba di-parse sebagai JSON; bila gagal, baris dipakai
+//! mentah sebagai teks. Opsi `history` yang bukan array dianggap kosong.
 
 use oktz_plugin_api::{HttpCall, HttpError, HttpGet};
 use serde_json::{Map, Value, json};
 
-/// Instruksi sistem (`feeb.js:5-6`), huruf per huruf.
+/// Instruksi sistem untuk model.
 const SISTEM: &str = "Kamu adalah asisten AI yang dibuat oleh Ditzzx. Ikuti bahasa yang digunakan user dalam percakapan. Jika user memakai bahasa Indonesia, jawab dalam bahasa Indonesia yang natural, santai, jelas, dan mudah dipahami. Jangan tiba-tiba pindah bahasa kecuali user memintanya. Jika user bertanya siapa pembuatmu, penciptamu, developermu, atau siapa yang membuatmu, jawab bahwa pembuatmu adalah Ditzzx.";
 
-/// Balasan asisten pembuka (`feeb.js:8-9`), huruf per huruf.
+/// Balasan asisten pembuka.
 const PEMBUKA: &str = "Hi, I'm FeelBetterBot — I'm here to listen and help you carry whatever feels heavy, without judgment. I draw on gentle, proven ways of working through hard things, but mostly I just want to understand what you're going through. So, how are you doing right now?";
 
 const API: &str = "https://feelbetterbot.com/";
 
-/// `makeMemoryId` (`feeb.js:11-18`) — `kata-hewan-<1000..9999>`.
+/// Buat ID memori acak berbentuk `kata-hewan-<1000..9999>`.
 fn id_memori_acak() -> String {
     const HEWAN: [&str; 8] = ["owl", "fox", "cat", "wolf", "bear", "lion", "deer", "bird"];
     const KATA: [&str; 7] = ["safe", "calm", "soft", "kind", "warm", "bright", "gentle"];
     let kata = KATA[rand::random_range(0..KATA.len())];
     let hewan = HEWAN[rand::random_range(0..HEWAN.len())];
-    // `Math.floor(1000 + Math.random() * 9000)`.
     let angka = rand::random_range(1000..10_000);
     format!("{kata}-{hewan}-{angka}")
 }
 
-/// `parseChunk` (`feeb.js:20-41`). Balikan kosong = falsy di JS.
+/// Ambil potongan teks dari satu baris SSE. String kosong berarti baris
+/// dilewati.
 fn parse_chunk(baris: &str) -> String {
     let mut data = baris.trim();
     if data.is_empty() || data == "[DONE]" {
@@ -51,7 +44,7 @@ fn parse_chunk(baris: &str) -> String {
             if let Some(s) = json.as_str() {
                 return s.to_string();
             }
-            // Urutan pengecekan kunci harus sama dengan JS.
+            // Urutan pengecekan kunci menentukan prioritas bila ada beberapa.
             for kunci in ["content", "text", "delta", "message", "response", "answer"] {
                 if let Some(s) = json.get(kunci).and_then(Value::as_str) {
                     return s.to_string();
@@ -68,41 +61,24 @@ fn parse_chunk(baris: &str) -> String {
             }
             String::new()
         }
-        // `catch { return data }`.
         Err(_) => data.to_string(),
     }
 }
 
-/// `options.<kunci> || ...` untuk nilai primitif: `""`, `0`, `false`, `null`
-/// itu falsy. Nilai truthy di-string-kan seperti template literal JS.
 fn opsi_teks(options: &Value, kunci: &str) -> Option<String> {
-    let v = options.get(kunci)?;
-    if !crate::common::truthy(v) {
-        return None;
-    }
-    Some(teks_js(v))
+    options
+        .get(kunci)
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
 }
 
-/// `String(v)` untuk nilai JSON. Dipakai nilai yang sudah dipastikan truthy,
-/// jadi `null` tidak sampai ke sini.
-fn teks_js(v: &Value) -> String {
-    match v {
-        Value::String(s) => s.clone(),
-        Value::Bool(b) => b.to_string(),
-        Value::Number(n) => n.to_string(),
-        // `[1,2].toString()` = "1,2"; `({}).toString()` = "[object Object]".
-        Value::Array(a) => a.iter().map(teks_js).collect::<Vec<_>>().join(","),
-        Value::Object(_) => "[object Object]".to_string(),
-        Value::Null => "null".to_string(),
-    }
-}
-
-/// `FeelBetter(prompt, options = {})` (`feeb.js:43-109`).
+/// Kirim prompt ke FeelBetterBot dan rakit balasan SSE.
 pub fn feel_better(http: &dyn HttpGet, prompt: &str, options: &Value) -> Result<Value, HttpError> {
     let memory_id = opsi_teks(options, "memoryId").unwrap_or_else(id_memori_acak);
     let history = options.get("history").and_then(Value::as_array);
 
-    // `messages`: sistem, pembuka, riwayat, lalu pertanyaan user.
+    // Urutan pesan: sistem, pembuka, riwayat, lalu pertanyaan user.
     let mut messages: Vec<Value> = vec![
         json!({ "role": "system", "content": SISTEM }),
         json!({ "role": "assistant", "content": PEMBUKA }),
@@ -112,8 +88,7 @@ pub fn feel_better(http: &dyn HttpGet, prompt: &str, options: &Value) -> Result<
             if !item.is_object() {
                 continue;
             }
-            // `{role: item.role, content: item.content}` — kunci `undefined`
-            // tidak ikut `JSON.stringify`, jadi cuma disisipkan kalau ada.
+            // Hanya field yang ada yang disisipkan.
             let mut pesan = Map::new();
             if let Some(v) = item.get("role") {
                 pesan.insert("role".to_string(), v.clone());
@@ -148,7 +123,6 @@ pub fn feel_better(http: &dyn HttpGet, prompt: &str, options: &Value) -> Result<
             .header("cookie", format!("feelbet-memory={memory_id}"))
             .header("priority", "u=1, i")
             .json(&body)
-            // `fetch` tidak melempar untuk 4xx/5xx — status dibaca sendiri.
             .terima_semua_status(),
     )?;
 
@@ -356,7 +330,7 @@ mod tests {
     }
 
     #[test]
-    fn status_4xx_dikembalikan_sebagai_objek_error_seperti_fetch() {
+    fn status_4xx_dikembalikan_sebagai_objek_error() {
         let http = StubHttp::new(vec![(503, "server tumbang".to_string())]);
         let hasil = feel_better(&http, "hai", &json!({"memoryId": "x-1"})).unwrap();
         assert_eq!(hasil["status"], false);
@@ -374,7 +348,7 @@ mod tests {
     }
 
     #[test]
-    fn parse_chunk_mengikuti_urutan_kunci_js() {
+    fn parse_chunk_memetapkan_kunci_sesuai_prioritas() {
         assert_eq!(parse_chunk(""), "");
         assert_eq!(parse_chunk("[DONE]"), "");
         assert_eq!(parse_chunk("  [DONE]  "), "");

@@ -1,19 +1,14 @@
-//! Cari film lewat `api.neoxr.eu`.
-//!
-//! `Keterbatasan:` versi awal mengirim daftar lewat `sock.sendButton` dengan picker
-//! `single_select` dan thumbnail `getAssetBuffer("foto")`. `Reply::Interactive` hanya
-//! membawa teksnya, jadi tombol (judul, deskripsi, `id` untuk `filmget`) dan thumbnail
-//! tidak ikut — persis teks.
+//! Cari film lewat `api.neoxr.eu`; daftar dikirim sebagai kartu pilihan lewat
+//! `Reply::Interactive` tanpa thumbnail.
 
 use oktz_plugin_api::registry::{CardList, CardRow, CardSection, InteractiveButton};
 use oktz_plugin_api::{Ctx, Reply, plugin};
 use serde_json::Value;
 
-use crate::common::js_truthy;
+use crate::search::nilai_terisi;
 use crate::tools::phisingataubukan::encode_uri_component;
 
-/// `config.APIkey?.neoxr || ''` — lihat catatan `Keterbatasan:`
-/// `search/android1.rs`.
+/// Kunci API Neoxr; kosong sampai konfigurasi tersedia.
 const NEOXR_APIKEY: &str = "";
 
 /// Endpoint pencarian film.
@@ -40,11 +35,7 @@ pub(crate) fn not_found(query: &str) -> String {
     crate::common::i18n_tr_fill("plugins.film.k646886b346", &[("p0", &format!("{}", query))])
 }
 
-/// `${value}` di versi awal — `undefined` untuk field yang hilang, `null`
-/// `null`, string apa adanya, nilai lain sebagai JSON kompak.
-///
-/// Sama dengan `search/apkmod.rs` dan `search/android1.rs`; kandidat
-/// `common.rs`.
+/// Nilai JSON untuk ditampilkan; field hilang menjadi `-`.
 pub(crate) fn interp(v: Option<&Value>) -> String {
     match v {
         None => "-".to_string(),
@@ -54,7 +45,7 @@ pub(crate) fn interp(v: Option<&Value>) -> String {
     }
 }
 
-/// Daftar film. Dipanggil dengan `films` yang sudah di-`slice(0, 10)`.
+/// Daftar film, sudah dibatasi maksimal 10 item.
 pub(crate) fn format_list(films: &[Value], query: &str) -> String {
     let mut text = String::from("🎬 *ʜᴀsɪʟ ᴘᴇɴᴄᴀʀɪᴀɴ*\n\n");
     text.push_str(&crate::common::i18n_tr_fill(
@@ -115,11 +106,10 @@ pub fn film(ctx: Ctx) -> Reply {
     };
     let data = resp.json().unwrap_or(Value::Null);
 
-    if !js_truthy(data.get("status")) || !has_items(data.get("data")) {
+    if !nilai_terisi(data.get("status")) || !has_items(data.get("data")) {
         return Reply::text(not_found(&query)).with_reaction("❌");
     }
-    // String non-kosong lolos guard lalu `films.forEach` melempar TypeError
-    // di versi awal -> `catch` -> template error.
+    // String non-kosong lolos guard tetapi bukan daftar film → template error.
     let Some(films) = data.get("data").and_then(Value::as_array) else {
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     };
@@ -251,7 +241,7 @@ mod tests {
     }"#;
 
     #[test]
-    fn output_sama_dengan_js() {
+    fn output_sesuai_kontrak() {
         // Kartu pakai.
         assert_eq!(
             help("."),
@@ -283,7 +273,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("film").unwrap();
         assert_eq!(p.meta.name, "film");
         assert_eq!(p.meta.alias, ["nonton", "lk21"]);
@@ -294,7 +284,6 @@ mod tests {
         assert_eq!(p.meta.cooldown, 10);
         assert_eq!(p.meta.energi, 1);
         assert!(p.meta.is_enabled);
-        // `pluginConfig` versi awal tidak menyebut flag permission sama sekali.
         assert!(!p.meta.is_group && !p.meta.is_private);
         assert!(!p.meta.is_owner && !p.meta.is_premium && !p.meta.is_admin);
     }

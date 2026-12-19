@@ -6,7 +6,7 @@ use serde_json::json;
 
 const BASE: &str = "https://whatsapp.com/channel/";
 
-/// `formatDate` — `—` kalau timestamp kosong/falsy.
+/// `formatDate` — `—` kalau timestamp kosong/kosong.
 fn format_date(timestamp: Option<i64>) -> String {
     let Some(ts) = timestamp else {
         return "—".to_string();
@@ -14,7 +14,6 @@ fn format_date(timestamp: Option<i64>) -> String {
     if ts == 0 {
         return "—".to_string();
     }
-    // `typeof timestamp === "number" && timestamp < 1e12 ? ts * 1000: ts`
     let ms = if ts < 1_000_000_000_000 {
         ts * 1000
     } else {
@@ -133,7 +132,6 @@ struct Metadata {
     verification: Option<String>,
 }
 
-/// `metadata.verification === 'VERIFIED' ? '✓ Verified': 'Unverified'`
 ///
 fn status_verifikasi(verification: Option<&str>) -> &'static str {
     if verification == Some("VERIFIED") {
@@ -280,7 +278,6 @@ pub fn cekidch(ctx: Ctx) -> Reply {
     } else {
         meta.description.clone()
     };
-    // `metadata.verification === 'VERIFIED'` — halaman web tidak memberi
     // status verifikasi, jadi nilainya selalu "Unverified".
     let ch_verified = status_verifikasi(meta.verification.as_deref());
     let ch_created = format_date(None);
@@ -422,7 +419,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js_kosong() {
+    fn output_sesuai_format_kosong() {
         assert_eq!(
             body(&run(Stub::offline(), "")),
             "ℹ️ *INFORMASI PENGGUNAAN*\n\n\
@@ -433,7 +430,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js_link_tidak_valid() {
+    fn output_sesuai_format_link_tidak_valid() {
         let r = run(Stub::offline(), "https://example.com/abc");
         assert_eq!(
             body(&r),
@@ -459,7 +456,7 @@ mod tests {
     }
 
     #[test]
-    fn format_subs_sama_dengan_js() {
+    fn format_subs_sesuai_format() {
         assert_eq!(format_subs(0), "0");
         assert_eq!(format_subs(999), "999");
         assert_eq!(format_subs(1000), "1K");

@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use super::douyindl::query_encode;
 use super::ytmp3::{
-    host_youtube, is_http_url, js_to_string, kanonik, url_field, url_nama, url_video_normal,
+    host_youtube, is_http_url, kanonik, teks_nilai, url_field, url_nama, url_video_normal,
 };
 
 /// `AGGREGATORS.izuka.base` + path.
@@ -27,13 +27,13 @@ pub(crate) fn contoh(prefix: &str) -> String {
 /// Bukan host YouTube.
 pub(crate) const BUKAN_YOUTUBE: &str = "❌ URL harus YouTube";
 
-/// Cabang `catch`.
+/// Pesan kegagalan.
 pub(crate) const GAGAL: &str = "Gagal mengunduh video.";
 
 /// `normalize` untuk jalur video — membuka
 /// amplop aggregator dan memeriksa `status`-nya dulu, lalu `urlUnduhan`:
 /// `dl`/`download_url`/`download` → `video_normal` (array, ext mp4) → `url`
-/// polos. `video_normal` non-array diabaikan seperti `Array.isArray` di versi awal.
+/// polos. `video_normal` non-array diabaikan.
 pub(crate) fn normalize(isi: &Value) -> Result<String, ()> {
     let mut url = url_nama(isi);
     if url.is_empty() {
@@ -67,12 +67,12 @@ fn media_izuka_dengan(isi: &Value, target: Option<u32>) -> Option<(String, u32)>
         }
         let format = item
             .get("format")
-            .map(js_to_string)
+            .map(teks_nilai)
             .unwrap_or_default()
             .to_lowercase();
         let url = item
             .get("url")
-            .map(js_to_string)
+            .map(teks_nilai)
             .unwrap_or_default()
             .trim()
             .to_string();
@@ -84,7 +84,7 @@ fn media_izuka_dengan(isi: &Value, target: Option<u32>) -> Option<(String, u32)>
         }
         let kualitas = item
             .get("quality")
-            .map(js_to_string)
+            .map(teks_nilai)
             .and_then(|raw| crate::common::parse_int(&raw))
             .unwrap_or(0);
         if target.is_some_and(|t| kualitas > i64::from(t)) {
@@ -98,7 +98,7 @@ fn media_izuka_dengan(isi: &Value, target: Option<u32>) -> Option<(String, u32)>
     let item = terpilih?;
     let url = item
         .get("url")
-        .map(js_to_string)
+        .map(teks_nilai)
         .unwrap_or_default()
         .trim()
         .to_string();
@@ -612,7 +612,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("ytmp4").unwrap();
         assert_eq!(p.meta.name, "ytmp4");
         assert_eq!(p.meta.alias, ["youtubemp4", "ytvideo"]);
@@ -625,7 +625,6 @@ mod tests {
         );
         assert_eq!(p.meta.cooldown, 20);
         assert_eq!(p.meta.energi, 2);
-        // versi awal tidak menyebut satu pun flag permission.
         assert!(!p.meta.is_group && !p.meta.is_private);
         assert!(!p.meta.is_owner && !p.meta.is_premium);
         assert!(!p.meta.is_admin && !p.meta.is_bot_admin);
@@ -721,10 +720,8 @@ mod tests {
     }
 
     #[test]
-    fn the_izuka_string_video_normal_shape_is_rejected_like_javascript() {
-        // `urlUnduhan` hanya memproses
-        // `video_normal` bila berbentuk array. Bentuk string harus gagal agar
-        // port sama persis dengan implementasi versi awal asli.
+    fn the_izuka_string_video_normal_shape_is_rejected() {
+        // `video_normal` hanya diproses bila berbentuk array.
         let isi = serde_json::json!({
             "status": true,
             "result": {
@@ -737,7 +734,7 @@ mod tests {
     }
 
     #[test]
-    fn ties_keep_the_first_entry_like_a_stable_javascript_sort() {
+    fn ties_keep_the_first_entry() {
         let isi = serde_json::json!({
             "video_normal": [
                 { "ext": "mp4", "quality": "720", "url": "https://a/1.mp4" },
@@ -1136,7 +1133,6 @@ mod tests {
     #[test]
     #[ignore = "uji jaringan YouTube MP4; set OKTZ_TEST_YTMP4_URL"]
     fn live_ytmp4_mengambil_video() {
-        // Uji live padanan.
         use crate::download::live_test::{assert_media, env_required, live_ctx};
 
         let url = env_required("OKTZ_TEST_YTMP4_URL");

@@ -14,7 +14,7 @@ pub(crate) fn help(prefix: &str) -> String {
     )
 }
 
-/// `result.status` falsy.
+/// `result.status` harus bernilai benar.
 pub(crate) fn rednote_failed(error: &str) -> String {
     crate::common::i18n_tr_fill(
         "plugins.rednotedl.kbc882ce066",
@@ -22,23 +22,21 @@ pub(crate) fn rednote_failed(error: &str) -> String {
     )
 }
 
-/// Cabang `catch`.
+/// Pesan kegagalan.
 pub(crate) const TRANSPORT_FAILED: &str = "❌ Gagal mengambil data RedNote, coba lagi nanti";
 
 /// Bentuk `status: true` dari `RedNoteDL`.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(crate) struct Rednote {
-    /// `title` tidak ikut keluar kalau `undefined`, jadi `None` = `undefined`.
+    /// `title` opsional; `None` bila field tidak ada.
     pub title: Option<String>,
     /// `type` — `"video"` berarti `results` cuma satu URL.
     pub kind: String,
     pub results: Vec<String>,
 }
 
-/// `String(v)` untuk nilai JSON — `${result.error}`
-/// saja mem-string-kan nilai apa adanya, bukan memaksa jadi teks. Kunci
-/// tidak ada berarti `undefined`, yang berbeda dari `null`.
-fn teks_js(value: Option<&Value>) -> String {
+/// Nilai JSON untuk pesan error; field hilang menjadi `-`.
+fn teks_nilai(value: Option<&Value>) -> String {
     match value {
         None => crate::common::i18n_tr("plugins.rednotedl.kdc0c883a42"),
         Some(Value::Null) => "null".to_string(),
@@ -50,7 +48,7 @@ fn teks_js(value: Option<&Value>) -> String {
 /// Baca hasil scraper. `Err` = `status: false` dengan pesan error siap tampil.
 pub(crate) fn hasil_dari(body: &Value) -> Result<Rednote, String> {
     if body.get("status").and_then(Value::as_bool) != Some(true) {
-        return Err(teks_js(body.get("error")));
+        return Err(teks_nilai(body.get("error")));
     }
     Ok(Rednote {
         title: body
@@ -62,7 +60,7 @@ pub(crate) fn hasil_dari(body: &Value) -> Result<Rednote, String> {
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_string(),
-        // `[directVideoUrl || downloadUrl]` bisa berisi `undefined`,
+        // `[directVideoUrl || downloadUrl]` bisa tidak terisi,
         // `directImages` bisa bukan array — keduanya jadi daftar kosong URL.
         results: body
             .get("results")
@@ -109,8 +107,7 @@ pub fn rednotedl(ctx: Ctx) -> Reply {
     }
 
     let data = match oktz_scraper::rednote::red_note_dl(ctx.http.as_ref(), url) {
-        // `RedNoteDL` tidak punya `try`, jadi kegagalan transport melempar
-        // masuk `catch`.
+        // Kegagalan transport masuk jalur gagal.
         Err(_) => return Reply::text(TRANSPORT_FAILED).with_reaction("☢"),
         Ok(value) => match hasil_dari(&value) {
             Ok(data) => data,
@@ -119,8 +116,8 @@ pub fn rednotedl(ctx: Ctx) -> Reply {
     };
 
     if data.kind == "video" {
-        // `results[0]` bisa `undefined` walau array-nya panjang satu; di versi awal
-        // `sendMedia(undefined)` melempar dan masuk `catch`.
+        // Entri pertama bisa tidak ada meski array-nya panjang satu;
+        // hasil kosong berakhir di jalur gagal.
         match data.results.first() {
             Some(video) if !video.is_empty() => {
                 // Video dengan caption `result.title`.
@@ -245,7 +242,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_expected_metadata() {
         let p = oktz_plugin_api::find("rednotedl").unwrap();
         assert_eq!(p.meta.name, "rednotedl");
         assert_eq!(p.meta.alias, ["rednote", "xhsdl", "xiaohongshu"]);
@@ -316,7 +313,7 @@ mod tests {
                 "body {body}"
             );
         }
-        // Nilai non-teks ikut ter-string-kan seperti `String(v)` di versi awal.
+        // Nilai non-teks juga dirubah menjadi string.
         assert_eq!(
             hasil_dari(&serde_json::json!({ "status": false, "error": 7 })).unwrap_err(),
             "7"
@@ -372,8 +369,8 @@ mod tests {
 
     #[test]
     fn a_video_without_any_url_falls_into_the_catch_branch() {
-        // `results` tetap panjang satu walau nilainya `undefined`,
-        // jadi `result.results?.[0]` falsy dan `sendMedia` melempar di versi awal.
+        // `results` tetap panjang satu walau nilainya kosong,
+        // jadi hasil kosong ditolak.
         for body in [
             serde_json::json!({ "success": true, "type": "video", "title": "x" }),
             serde_json::json!({ "success": true, "type": "video", "title": "x", "directVideoUrl": null, "downloadUrl": null }),

@@ -1,8 +1,4 @@
 //! "random top 5" dari roster grup.
-//!
-//! `Keterbatasan:` versi awal memfilter JID bot sendiri dari kandidat dan `GroupRoster`
-//! tidak menyimpan JID bot, jadi bot bisa ikut masuk daftar. Tambahkan `bot_jid` ke
-//! `GroupRoster` kalau ini terasa mengganggu.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
@@ -112,8 +108,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
-        // persis.
+    fn registers_with_expected_config() {
         let p = meta();
         assert_eq!(p.name, "top");
         assert_eq!(p.alias, ["top5", "toplist"]);
@@ -132,10 +127,6 @@ mod tests {
         for a in ["top5", "toplist"] {
             assert_eq!(oktz_plugin_api::find(a).unwrap().meta.name, "top");
         }
-        // `top` bentrok di versi awal sendiri: memakai `top`
-        // sebagai alias padahal sudah memakai nama itu. Karena
-        // `top` di sini sebuah command (bukan alias), aturan `getPlugin` versi awal
-        // (command menang) membuat `find("top")` tetap milik kita.
         assert_eq!(oktz_plugin_api::find("top").unwrap().meta.name, "top");
         for key in ["top5", "toplist"] {
             let owners: Vec<&str> = all_plugins()
@@ -149,7 +140,6 @@ mod tests {
 
     #[test]
     fn a_missing_category_answers_with_the_usage_hint_and_no_prefix_substitution() {
-        // `m.args.join(' ')` untuk `.top` saja = "" → cabang ini.
         for empty in [vec![], vec!["".to_string()]] {
             let reply = top(Ctx {
                 args: empty,
@@ -194,7 +184,6 @@ mod tests {
             5,
             "teks harus punya 5 baris nama: {text}"
         );
-        // Tidak ada anggota yang terulang di lima teratas.
         let mut uniq = mentions.clone();
         uniq.sort();
         uniq.dedup();
@@ -202,7 +191,7 @@ mod tests {
     }
 
     #[test]
-    fn a_roster_of_two_still_produces_a_list_because_js_only_checks_below_two() {
+    fn a_roster_of_two_still_produces_a_list() {
         let mut m: Vec<String> = roster_jids(&ctx_of(2, &[]));
         let (text, mentions) = build(&mut m, "x").unwrap();
         assert_eq!(mentions.len(), 2);
@@ -210,7 +199,7 @@ mod tests {
     }
 
     #[test]
-    fn zero_or_one_member_hits_the_error_branch_with_the_js_wording() {
+    fn zero_or_one_member_hits_error_branch() {
         for n in [0usize, 1] {
             let mut m: Vec<String> = roster_jids(&ctx_of(n, &[]));
             assert_eq!(

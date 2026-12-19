@@ -54,7 +54,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("kapan").unwrap();
         assert_eq!(p.meta.name, "kapan");
         assert_eq!(p.meta.alias, ["when"]);
@@ -93,8 +93,6 @@ mod tests {
 
     #[test]
     fn the_question_mark_is_appended_even_when_the_input_already_has_one() {
-        // versi awal: `${m.body.slice(1)}?` — `?` ditambahkan tanpa syarat, jadi
-        // input yang sudah berakhir `?` jadi `??`. Bukan salah port.
         let t = run("aku nikah?").text_body().unwrap().to_string();
         assert!(t.starts_with("kapan aku nikah??\n*"), "{t}");
     }

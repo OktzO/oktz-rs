@@ -72,10 +72,10 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("notifpromote").unwrap();
         assert_eq!(p.meta.name, "notifpromote");
-        assert!(p.meta.alias.is_empty(), "alias di JS kosong");
+        assert!(p.meta.alias.is_empty(), "alias kosong");
         assert_eq!(p.meta.category, "group");
         assert_eq!(
             p.meta.description,

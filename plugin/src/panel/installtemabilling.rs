@@ -1,10 +1,7 @@
 //! Install tema Billing Pterodactyl
 //!
-//! `Keterbatasan:` hanya guard + validasinya yang dipindah. Langkah versi awal setelah
-//! `m.react('🕕')` — `new ssh2.Client()`, `.connect()`, tiga `execSSH` — butuh soket TCP
 //! yang tidak ada di `Ctx`, jadi tidak bisa diimplementasikan; balasannya gantinya memberi
 //! tahu host mana yang tidak bisa disentuh. `parse_input` dipakai juga oleh
-//! `uninstalltema.rs` (lihat laporan batch).
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
@@ -15,7 +12,6 @@ pub(crate) const USAGE: &str = "╭┈┈⬡「 🎨 *ɪɴsᴛᴀʟʟ ᴛᴇᴍ�
 
 pub(crate) const BAD_FORMAT: &str = "❌ Format salah! Gunakan: `ip|password`";
 
-/// `text.split('|')` — versi awal tidak melimitasi jumlah bagian, hanya mensyaratkan
 /// minimal dua. bagianbeyond index 1 diabaikan.
 pub(crate) fn parse_input(text: &str) -> Option<(String, String)> {
     let parts: Vec<&str> = text.split('|').collect();
@@ -25,7 +21,6 @@ pub(crate) fn parse_input(text: &str) -> Option<(String, String)> {
     Some((parts[0].trim().to_string(), parts[1].trim().to_string()))
 }
 
-/// Balasan untuk langkah yang tidak bisa diimplementasikan: format sudah sah, IP sudah
 /// dibaca, tapi tidak ada klien SSH di `Ctx`.
 pub(crate) fn ssh_unavailable(ip: &str) -> String {
     crate::common::i18n_tr_fill(
@@ -88,7 +83,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let m = &find("installtemabilling").unwrap().meta;
         assert_eq!(m.name, "installtemabilling");
         assert_eq!(m.alias, ["installthemabilling", "temabilling"]);
@@ -99,9 +94,9 @@ mod tests {
         );
         assert_eq!(m.usage, ".installtemabilling <ip>|<password>");
         assert_eq!(m.example, ".installtemabilling 192.168.1.1|secretpass");
-        assert_eq!(m.cooldown, 60, "SSH — cooldown panjang seperti di JS");
+        assert_eq!(m.cooldown, 60, "SSH — cooldown panjang");
         assert_eq!(m.energi, 0);
-        assert!(m.is_owner, "isOwner: true di JS");
+        assert!(m.is_owner, "is_owner true");
         assert!(!m.is_private && !m.is_group && !m.is_premium);
         for a in ["installthemabilling", "temabilling"] {
             assert_eq!(

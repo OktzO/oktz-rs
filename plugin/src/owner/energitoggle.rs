@@ -7,7 +7,7 @@ pub(crate) const ON_MSG: &str =
 pub(crate) const OFF_MSG: &str =
     "🔌 *sɪsᴛᴇᴍ ᴇɴᴇʀɢɪ ᴅɪɴᴏɴᴀᴋᴛɪꜰᴋᴀɴ*\n\n> Command tidak lagi membutuhkan energi.";
 
-/// `['enableenergi', 'onenergi'].includes(m.command)` — daftar literal, bukan
+/// Dua nama perintah yang valid: `enableenergi` dan `onenergi`.
 /// `args`, jadi `enableenergi` di posisi lain tidak ikut recognized.
 pub(crate) fn is_enable_command(command: &str) -> bool {
     matches!(command, "enableenergi" | "onenergi")
@@ -79,13 +79,13 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("disableenergi").unwrap();
         assert_eq!(p.meta.name, "disableenergi");
         assert_eq!(
             p.meta.commands,
             ["enableenergi"],
-            "nama kedua pada array `name` JS ikut terdaftar"
+            "nama kedua pada array `name` ikut terdaftar"
         );
         assert_eq!(p.meta.alias, ["offenergi", "onenergi"]);
         assert_eq!(p.meta.category, "owner");
@@ -123,7 +123,7 @@ mod tests {
 
     #[test]
     fn an_unlisted_command_defaults_to_the_disable_branch() {
-        // versi awal tidak punya guard: `isEnable` false untuk semua command lain,
+        // plugin ini tidak punya guard: `isEnable` false untuk semua command lain,
         // jadi plugin ini HANYA aktif lewat empat nama terdaftar saja.
         assert!(!is_enable_command("energi"));
         assert!(!is_enable_command("enable"));

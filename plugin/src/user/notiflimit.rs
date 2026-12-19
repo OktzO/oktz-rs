@@ -7,18 +7,16 @@ pub(crate) const SETTING_KEY: &str = "notiflimit";
 pub(crate) const ON_LABEL: &str = "AKTIF ✅";
 pub(crate) const OFF_LABEL: &str = "MATI ❌";
 
-/// `db.setting('notiflimit') ?? false` lalu `!current` — `??` hanya usherkan
-/// `null`/`undefined`, jadi nilai `0` atau `""` ikut di-negasi apa adanya.
 pub(crate) fn toggled(ctx: &Ctx) -> Value {
-    let current = match ctx.setting(SETTING_KEY) {
-        None | Some(Value::Null) => false,
-        Some(v) => crate::common::js_truthy_value(v),
-    };
+    let current = ctx
+        .setting(SETTING_KEY)
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     Value::Bool(!current)
 }
 
 pub(crate) fn text(value: &Value) -> String {
-    let label = if crate::common::js_truthy_value(value) {
+    let label = if value.as_bool().unwrap_or(false) {
         ON_LABEL
     } else {
         OFF_LABEL
@@ -82,13 +80,13 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("notiflimit").unwrap();
         assert_eq!(p.meta.name, "notiflimit");
         assert_eq!(p.meta.alias, ["notifenergi"]);
         assert_eq!(
             p.meta.category, "owner",
-            "category dari pluginConfig, bukan dari folder"
+            "category dari metadata, bukan folder"
         );
         assert_eq!(
             p.meta.description,
@@ -134,7 +132,6 @@ mod tests {
 
     #[test]
     fn an_explicit_null_is_treated_like_a_missing_key() {
-        // `?? false` hanya usherkan null/undefined, jadi null -> false -> !false.
         assert_eq!(
             stored(&run(serde_json::json!({"notiflimit": null}))),
             serde_json::json!(true)
@@ -142,7 +139,7 @@ mod tests {
     }
 
     #[test]
-    fn falsy_non_null_values_are_negated_by_truthiness_not_replaced() {
+    fn non_bool_values_are_treated_as_off_before_toggling() {
         assert_eq!(
             stored(&run(serde_json::json!({"notiflimit": 0}))),
             serde_json::json!(true)

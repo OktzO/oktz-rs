@@ -1,11 +1,9 @@
-//! `groups[chat].mute = false`.
 //!
 //! Simetris dengan [`crate::group::mute`]: nama grup diambil dari `groups[chat].name`,
-//! lihat catatan `Keterbatasan:` di sana.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
-use crate::common::{jid_number, js_truthy};
+use crate::common::jid_number;
 use crate::group::mute::group_name;
 
 pub(crate) const NOT_MUTED: &str = "❌ Grup tidak sedang di-mute.";
@@ -24,7 +22,11 @@ pub(crate) const NOT_MUTED: &str = "❌ Grup tidak sedang di-mute.";
     is_admin = true
 )]
 pub fn unmute(ctx: Ctx) -> Reply {
-    if !js_truthy(ctx.group_field("mute")) {
+    if !ctx
+        .group_field("mute")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false)
+    {
         return Reply::text(NOT_MUTED);
     }
     Reply::Text {
@@ -73,7 +75,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("unmute").unwrap();
         assert_eq!(p.meta.name, "unmute");
         assert_eq!(p.meta.alias, ["unbisukan"]);
@@ -84,7 +86,7 @@ mod tests {
         assert_eq!(p.meta.cooldown, 5);
         assert_eq!(p.meta.energi, 0);
         assert!(p.meta.is_group && p.meta.is_admin && !p.meta.is_private);
-        assert!(!p.meta.is_bot_admin, "isBotAdmin: false di JS");
+        assert!(!p.meta.is_bot_admin, "is_bot_admin false");
     }
 
     #[test]
@@ -114,15 +116,15 @@ mod tests {
 
     #[test]
     fn a_group_that_is_not_muted_is_left_alone() {
-        for falsy in [
+        for stored in [
             serde_json::json!({}),
             serde_json::json!({"mute": false}),
             serde_json::json!({"mute": 0}),
             serde_json::json!({"mute": ""}),
         ] {
-            let r = run(falsy.clone());
-            assert_eq!(text_of(&r), NOT_MUTED, "input {falsy}");
-            assert!(r.mutations().is_empty(), "tidak boleh menulis: {falsy}");
+            let r = run(stored.clone());
+            assert_eq!(text_of(&r), NOT_MUTED, "input {stored}");
+            assert!(r.mutations().is_empty(), "tidak boleh menulis: {stored}");
         }
     }
 

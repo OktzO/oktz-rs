@@ -108,20 +108,15 @@ const RENUNGAN: [&str; 100] = [
     "https://telegra.ph/file/9487c11c728cd279b8da3.jpg",
 ];
 
-/// `getRandomItem('renungan.json')` — `None` kalau tabel kosong.
 pub(crate) fn random_image() -> Option<&'static str> {
     random_item(&RENUNGAN)
 }
 
-/// Cabang `catch` (gambar gagal dikirim).
 pub(crate) const ERR_GAGAL: &str = "❌ Gagal mengambil gambar. Coba lagi!";
 
 pub(crate) fn renungan_reply() -> Reply {
     match random_image() {
-        // versi awal bereaksi `🕕` lalu `✅` setelah `sendMedia` sukses.
         Some(url) => Reply::image(MediaSource::url(url), "").with_reaction("✅"),
-        // versi awal: `getRandomItem` mengembalikan `undefined` → `sendMedia` melempar
-        // → `catch` → reaksi `❌` + pesan ini.
         None => Reply::text(ERR_GAGAL).with_reaction("❌"),
     }
 }
@@ -157,7 +152,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("renungan").unwrap();
         assert_eq!(p.meta.name, "renungan");
         assert_eq!(p.meta.alias, ["motivasi", "mutiara"]);
@@ -199,8 +194,6 @@ mod tests {
 
     #[test]
     fn every_entry_of_the_table_is_reachable() {
-        // `Math.floor(Math.random() * len)` -> [0, len). Kalau range-nya
-        // jadi 0..=len, entri terakhir tidak akan pernah terpilih.
         let mut seen = vec![false; RENUNGAN.len()];
         for _ in 0..(RENUNGAN.len() * 20) {
             let u = random_image().expect("tabel non-kosong");
@@ -212,7 +205,6 @@ mod tests {
 
     #[test]
     fn the_fallback_branch_reports_that_no_image_is_available() {
-        // Cabang `if (!quote)` di versi awal. Tidak mungkin terjadi selama tabel
         // 100 entri ini utuh, jadi diuji lewat tabel kosong.
         assert_eq!(random_item(&[]), None);
         assert_eq!(
@@ -223,19 +215,18 @@ mod tests {
 
     /// Teks galat saat gambar tidak bisa diambil.
     #[test]
-    fn output_sama_dengan_js() {
+    fn output_matches_expected() {
         assert_eq!(ERR_GAGAL, "❌ Gagal mengambil gambar. Coba lagi!");
     }
 
     #[test]
-    fn the_table_is_the_real_json_and_reacts_with_a_check_mark() {
+    fn renungan_table_has_all_entries_and_reacts_with_check_mark() {
         assert_eq!(RENUNGAN.len(), 100, "src/data/renungan.json");
         assert!(
             RENUNGAN
                 .iter()
                 .all(|u| u.starts_with("https://telegra.ph/file/"))
         );
-        // Reaksi versi awal: `🕕` lalu `✅`/`❌`. Yang dibawa adalah reaksi terakhir.
         assert!(matches!(run().without_mutations(), Reply::Reaction { .. }));
     }
 }

@@ -9,11 +9,10 @@ use serde_json::Value;
 
 use crate::tools::phisingataubukan::encode_uri_component;
 
-///
 const ENDPOINT: &str = "https://api.nexray.eu.cc/ai/mathgpt";
 
-/// Nilai falsy versi awal (`!v`) —.
-fn falsy(v: Option<&Value>) -> bool {
+/// Nilai dianggap gagal bila tidak ada, null, false, nol, atau string kosong.
+fn tidak_ada_nilai(v: Option<&Value>) -> bool {
     match v {
         None | Some(Value::Null) => true,
         Some(Value::Bool(b)) => !b,
@@ -23,7 +22,6 @@ fn falsy(v: Option<&Value>) -> bool {
     }
 }
 
-///
 fn help(prefix: &str) -> String {
     crate::common::i18n_tr_fill(
         "plugins.matematika.k3473174271",
@@ -55,20 +53,18 @@ pub fn matematika(ctx: Ctx) -> Reply {
     }
 
     let url = format!("{ENDPOINT}?text={}", encode_uri_component(&text));
-    // Kegagalan jaringan dan HTTP alike berakhir
-    // `catch`, jadi keduanya dibedakan dari respons `status: false`.
+    // Kegagalan jaringan/HTTP maupun body non-JSON memakai template error.
     let Some(body) = ctx.http.get(&url).ok().and_then(|r| r.json()) else {
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     };
 
-    if falsy(body.get("status")) || falsy(body.get("result")) {
+    if tidak_ada_nilai(body.get("status")) || tidak_ada_nilai(body.get("result")) {
         return Reply::text(ctx.tr("plugins.matematika.k406b351335").to_string())
             .with_reaction("❌");
     }
 
     let answer = match body.get("result") {
         Some(Value::String(s)) => s.clone(),
-        // menempelkan nilai apa adanya lewat template literal.
         Some(other) => other.to_string(),
         None => String::new(),
     };
@@ -158,7 +154,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("matematika").unwrap();
         assert_eq!(p.meta.name, "matematika");
         assert_eq!(p.meta.alias, ["mathgpt", "math", "mathsolver"]);
@@ -194,16 +190,16 @@ mod tests {
     }
 
     #[test]
-    fn falsiness_follows_javascript() {
-        assert!(falsy(None));
-        assert!(falsy(Some(&Value::Null)));
-        assert!(falsy(Some(&Value::Bool(false))));
-        assert!(falsy(Some(&Value::String(String::new()))));
-        assert!(falsy(Some(&Value::from(0))));
-        assert!(!falsy(Some(&Value::from(true))));
-        assert!(!falsy(Some(&Value::from(1))));
-        assert!(!falsy(Some(&Value::from("x"))));
-        assert!(!falsy(Some(&Value::from(vec![1]))));
+    fn nilai_kosong_atau_nol_dianggap_gagal() {
+        assert!(tidak_ada_nilai(None));
+        assert!(tidak_ada_nilai(Some(&Value::Null)));
+        assert!(tidak_ada_nilai(Some(&Value::Bool(false))));
+        assert!(tidak_ada_nilai(Some(&Value::String(String::new()))));
+        assert!(tidak_ada_nilai(Some(&Value::from(0))));
+        assert!(!tidak_ada_nilai(Some(&Value::from(true))));
+        assert!(!tidak_ada_nilai(Some(&Value::from(1))));
+        assert!(!tidak_ada_nilai(Some(&Value::from("x"))));
+        assert!(!tidak_ada_nilai(Some(&Value::from(vec![1]))));
     }
 
     #[test]
@@ -251,7 +247,7 @@ mod tests {
     }
 
     #[test]
-    fn a_non_json_body_lands_in_the_catch_branch() {
+    fn a_non_json_body_reports_the_error_template() {
         let r = run(Stub::ok("<html>gateway</html>"), "soal");
         assert_eq!(
             body(&r),

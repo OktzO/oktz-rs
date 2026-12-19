@@ -1,11 +1,9 @@
 //! Sakelar antiblokir stiker.
 //!
-//! `Keterbatasan:` hanya handler `.antisticker` yang dipindah. `checkAntisticker`
-//! (pemeriksaan per-pesan) butuh `sock.sendMessage` untuk menghapus pesan — `Ctx` tidak
-//! punya itu. `gpMsg` yang membaca `config.groupProtection` ikut tidak dipindah karena
 //! hanya dipakai `checkAntisticker`.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
+use serde_json::Value;
 
 pub(crate) const ON: &str = "✅ *AntiSticker diaktifkan*";
 pub(crate) const OFF: &str = "❌ *AntiSticker dinonaktifkan*";
@@ -40,7 +38,10 @@ pub fn antisticker(ctx: Ctx) -> Reply {
         .unwrap_or_default();
 
     if action.is_empty() {
-        let on = crate::common::js_truthy(ctx.group_field("antisticker"));
+        let on = ctx
+            .group_field("antisticker")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         return Reply::text(ctx.tr_fill(
             "plugins.antisticker.kb93b91c5bd",
             &[("p0", (if on { "✅ ON" } else { "❌ OFF" }))],
@@ -57,7 +58,6 @@ pub fn antisticker(ctx: Ctx) -> Reply {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::Value;
 
     fn run(group: Value, text: &str) -> Reply {
         let ctx = Ctx {
@@ -90,7 +90,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("antisticker").unwrap();
         assert_eq!(p.meta.name, "antisticker");
         assert_eq!(p.meta.alias, ["nosticker"]);

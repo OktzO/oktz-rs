@@ -12,7 +12,6 @@ use crate::tools::kalkulatormbg::thousands_id;
 
 pub(crate) const STAMINA_COST: i64 = 20;
 
-/// `const extraCooldown = 300` dalam detik.
 pub(crate) const EXTRA_COOLDOWN_MS: i64 = 300 * 1000;
 
 #[plugin(
@@ -127,7 +126,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("streamer").unwrap();
         assert_eq!(p.meta.name, "streamer");
         assert_eq!(p.meta.alias, ["live", "vtuber"]);

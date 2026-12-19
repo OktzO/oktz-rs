@@ -5,8 +5,7 @@
 
 use serde_json::Value;
 
-/// Ambil `data.<jalur>` bertitik, `None` kalau bukan objek / tidak ada.
-/// Padanan `data?.a?.b` di JS tanpa `undefined` bocor ke luar.
+/// Ambil nilai bertingkat dengan jalur bertitik, `None` kalau tidak ada.
 pub fn field<'a>(data: &'a Value, jalur: &str) -> Option<&'a Value> {
     let mut cur = data;
     for bagian in jalur.split('.') {
@@ -20,15 +19,13 @@ pub fn teks<'a>(data: &'a Value, jalur: &str) -> Option<&'a str> {
     field(data, jalur).and_then(Value::as_str)
 }
 
-/// `data.<jalur> || bawaan` — string atau jatuhan, seperti `||` di JS.
+/// Ambil string pada jalur bertitik, atau `bawaan` kalau tidak ada.
 pub fn teks_atau(data: &Value, jalur: &str, bawaan: &str) -> String {
     teks(data, jalur).unwrap_or(bawaan).to_string()
 }
 
-/// `!!v` di JS — `undefined`, `null`, `false`, `0`, `""`, `NaN` itu falsy.
-///
-/// Dipakai untuk `if (m.videoAvailable)` dan `if (!data.status)`; di Rust
-/// tidak ada coercition, jadi harus satu pintu yang sama untuk semua scraper.
+/// Nilai JSON dianggap benar bila bukan `null`, `false`, nol, atau string
+/// kosong; array dan objek selalu dianggap benar.
 pub fn truthy(v: &Value) -> bool {
     match v {
         Value::Null => false,
@@ -39,12 +36,8 @@ pub fn truthy(v: &Value) -> bool {
     }
 }
 
-/// `parseInt(x)` JS: angka dipotong ke bawah, string diparse sampai karakter
-/// non-digit pertama, spasi di depan diabaikan. `None` = `NaN`.
-///
-/// Dipakai sortir `parseInt(b.quality) - parseInt(a.quality)` — di JS hasil
-/// `NaN` diperlakukan sebagai 0 oleh `Array#sort`, dan itu ikut dipertahankan
-/// pemanggil (lihat `dailymotion.rs`).
+/// Parse angka dari nilai JSON. String dibaca sampai karakter non-digit
+/// pertama setelah spasi di depan; `None` bila tidak ada angka.
 pub fn parse_int_js(v: &Value) -> Option<f64> {
     match v {
         Value::Number(n) => n.as_f64(),
@@ -72,9 +65,8 @@ pub fn parse_int_js(v: &Value) -> Option<f64> {
     }
 }
 
-/// `encodeURIComponent` JS — beda dari form-urlencoded: spasi jadi `%20`, dan
-/// `!'()*-._~` dibiarkan apa adanya (URLSearchParams mengubah spasi jadi `+`,
-/// jadi keduanya tidak boleh dicampur).
+/// Encode komponen URL: spasi menjadi `%20` dan `!'()*-._~` dibiarkan apa
+/// adanya. Berbeda dari form-urlencoded yang memakai `+` untuk spasi.
 pub fn encode_uri_component(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
@@ -90,11 +82,8 @@ pub fn encode_uri_component(s: &str) -> String {
     out
 }
 
-/// Decode entitas HTML yang benar-benar muncul di halaman situs target.
-///
-/// Bukan port lengkap `he.decode`: yang di luar daftar ini dibiarkan apa
-/// adanya, dan itu memang bedanya dengan JS — dicatat di laporan, bukan
-/// disembunyikan.
+/// Decode entitas HTML yang lazim muncul di halaman situs target. Entitas di
+/// luar daftar dikenal dibiarkan apa adanya.
 pub fn decode_entitas(teks: &str) -> String {
     let mut out = String::with_capacity(teks.len());
     let mut sisa = teks;
@@ -123,8 +112,8 @@ pub fn decode_entitas(teks: &str) -> String {
     out
 }
 
-/// Nama entitas jadi teksnya. Angka (`&#39;`, `&#x27;`) dihitung, dan poin
-/// di luar Unicode dibiarkan apa adanya — sama seperti `he`.
+/// Ubah nama entitas menjadi teksnya. Entitas numerik desimal dan heksadesimal
+/// didukung; code point di luar Unicode dibiarkan apa adanya.
 fn entitas(kode: &str) -> Option<String> {
     let ganti = match kode {
         "&amp;" => "&",
@@ -190,7 +179,7 @@ mod tests {
     }
 
     #[test]
-    fn truthy_meniru_konversi_boolean_js() {
+    fn truthy_mengikuti_kebenaran_nilai_json() {
         assert!(truthy(&json!(1)));
         assert!(truthy(&json!("x")));
         assert!(truthy(&json!([])));
@@ -201,7 +190,7 @@ mod tests {
     }
 
     #[test]
-    fn parse_int_js_mengikuti_aturan_parseint() {
+    fn parse_int_js_membaca_awalan_angka() {
         assert_eq!(parse_int_js(&json!("720p")), Some(720.0));
         assert_eq!(parse_int_js(&json!(" 1080")), Some(1080.0));
         assert_eq!(parse_int_js(&json!(3.9)), Some(3.9), "angka tidak dipotong");
@@ -217,8 +206,7 @@ mod tests {
             encode_uri_component("https://x/y?a=1&b=2"),
             "https%3A%2F%2Fx%2Fy%3Fa%3D1%26b%3D2"
         );
-        // Tanda yang DIBIARKAN `encodeURIComponent` — salah satu ini lolos
-        // pernah bikin URL beda dari JS.
+        // Karakter yang dipertahankan encoder komponen URL.
         assert_eq!(encode_uri_component("!'()*-._~"), "!'()*-._~");
     }
 }

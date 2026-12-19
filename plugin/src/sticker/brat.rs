@@ -150,7 +150,7 @@ pub fn brat(ctx: Ctx) -> Reply {
         let png = oktz_plugin_api::render_brat(parsed, oktz_plugin_api::BratTema::Putih, blur)
             .map_err(|_| ())?;
         let webp = oktz_plugin_api::gambar_ke_stiker_webp(&png, &[]).map_err(|_| ())?;
-        // `addExifToWebp` gagal di versi awal hanya di-log —
+        // Kegagalan menempel EXIF diabaikan.
         // webp polos tetap terkirim.
         match oktz_plugin_api::tempel_metadata_stiker(&webp, pn, au, &oktz_plugin_api::EXIF_EMOJIS)
         {
@@ -160,8 +160,8 @@ pub fn brat(ctx: Ctx) -> Reply {
     }
 
     // API (timeout 15s) gagal ATAU blank → fallback
-    // render. Konversi webp dari byte API gagal = `sendImageAsSticker`
-    // melempar → catch LUAR, bukan fallback.
+    // render. Konversi WebP dari byte API gagal → template error luar,
+    // bukan fallback.
     let hasil = match ctx
         .http
         .call(&HttpCall::get(api_url(&parsed)).with_timeout(15000))
@@ -216,13 +216,11 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js() {
-        // Kartu pakai, literal versi awal.
+    fn output_sesuai_kontrak() {
         assert_eq!(
             pakai("."),
             "🖼️ *ʙʀᴀᴛ ɪᴍᴀɢᴇ*\n\n> Masukkan teks\n\n`Contoh: .bratimg Hai semua`"
         );
-        // Caption menu, literal versi awal.
         assert_eq!(
             CAPTION_MENU,
             "🌿 *kamu mau buat brat yak, silahkan pilih variant brat tombol dibawah*"

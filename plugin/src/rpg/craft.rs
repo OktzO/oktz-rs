@@ -142,8 +142,6 @@ pub fn craft(ctx: Ctx) -> Reply {
         serde_json::json!(have(&inv, result) + qty),
     );
 
-    // `user.rpg[stat] = (user.rpg[stat] || 0) + value` — `||`, jadi stat 0
-    // diperlakukan sebagai belum ada dan hasilnya tetap sama.
     for (stat, value) in bonus {
         let cur = rpg.get(*stat).and_then(Value::as_i64).unwrap_or(0);
         rpg.insert((*stat).to_string(), serde_json::json!(cur + value));
@@ -167,7 +165,6 @@ pub fn craft(ctx: Ctx) -> Reply {
     }
 
     Reply::sequence_text([
-        // Pesan sebelum jeda `setTimeout`.
         ctx.tr_fill("plugins.craft.k921e7b15e0", &[("p0", name)]),
         txt,
     ])
@@ -199,8 +196,6 @@ mod tests {
         (oktz_plugin_api::find("craft").unwrap().handler)(ctx)
     }
 
-    /// Teks balasan TERAKHIR — pesan hasil. Plugin ini mengirim satu pesan
-    /// lagi sebelum jeda `setTimeout`, jadi `Reply::Sequence` berisi dua teks.
     fn text_of(r: &Reply) -> String {
         let semua = crate::rpg::heal::reply_texts(r);
         assert!(!semua.is_empty(), "harus ada teks");
@@ -218,7 +213,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("craft").unwrap();
         assert_eq!(p.meta.name, "craft");
         assert_eq!(p.meta.alias, ["buat", "create"]);
@@ -314,7 +309,6 @@ mod tests {
         );
     }
 
-    /// Bahan habis TIDAK dihapus dari tas — `user.inventory[mat] -= qty` saja.
     #[test]
     fn a_depleted_material_stays_in_the_bag_as_zero() {
         let r = run(
@@ -341,7 +335,7 @@ mod tests {
     }
 
     #[test]
-    fn the_recipe_table_keeps_every_js_row() {
+    fn recipe_table_contains_all_entries() {
         assert_eq!(RECIPES.len(), 5);
         let want: Recipe = (
             "sword",

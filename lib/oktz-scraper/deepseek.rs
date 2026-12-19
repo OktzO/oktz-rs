@@ -1,40 +1,20 @@
-//! `src/scraper/deepseek.js` — notegpt.io, balasan SSE (`/api/v2/chat/stream`).
+//! Klien SSE DeepSeek lewat notegpt.io (`/api/v2/chat/stream`).
 //!
-//! Yang ikut disalin dari JS:
-//! - `validateStatus: () => true` → `.terima_semua_status()`: status 4xx/5xx
-//!   TIDAK jadi error, body-nya tetap dibaca dan `status` ikut dikembalikan di
-//!   hasil. Di JS `success` biasanya `false` untuk respons seperti itu.
-//! - `parseSSE` memecah SELURUH body per baris (`rawBody.split(/\r?\n/)`) —
-//!   tidak ada `lines.pop()` seperti `qwen3.js`/`feeb.js`, jadi potongan
-//!   terakhir yang tidak diakhiri newline tetap ikut dibaca.
-//! - `raw` hanya ikut kalau `answer` DAN `reasoning` kosong (`undefined`
-//!   tidak ada di `JSON.stringify`).
-//! - `history_messages`: `history.slice(-5)`, lalu tiap item jadi dua pesan
-//!   (user lalu assistant). Kunci `item.user`/`item.assistant` yang `undefined`
-//!   tidak ikut.
-//!
-//! Beda yang diketahui:
-//! - `timeout: 60000` milik axios tidak ditiru (batas mesin, bukan tampilan);
-//!   `UreqHttp` memakai batas global 20 detik. Untuk SSE yang lambat ini bisa
-//!   jadi bedanya.
-//! - Header `Accept-Encoding: gzip, deflate, br, zstd` TIDAK dikirim.
-//!   `ureq` yang mengurus pemampatan sesuai namanya sendiri; menyebut header
-//!   itu lewat `HttpCall` berisiko_body terkompresi tidak terurai.
-//! - `res.data.on("error")` (stream putus) tidak ada padanannya: di sini body
-//!   dibaca utuh, jadi kegagalan stream jadi `Err` dari `http.call`.
-//! - `history` yang bukan array: JS melempar `TypeError` dari `.slice`; di sini
-//!   diperlakukan sebagai daftar kosong (beda yang diketahui).
+//! Status 4xx/5xx tetap dibaca sebagai body respons dan statusnya dikembalikan
+//! di hasil. Semua baris `data:` diproses; `raw` hanya disertakan bila jawaban
+//! dan reasoning kosong. Lima item riwayat terakhir dikirim sebagai pesan user
+//! dan assistant.
 
 use oktz_plugin_api::{HttpCall, HttpError, HttpGet};
 use serde_json::{Map, Value, json};
 
-use crate::common::{encode_uri_component, truthy};
+use crate::common::encode_uri_component;
 
 const BASE: &str = "https://notegpt.io";
 
 const UA: &str = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Mobile Safari/537.36";
 
-/// `crypto.randomUUID()` (`deepseek.js:9-11`).
+/// UUID v4 huruf kecil.
 fn uuid_v4() -> String {
     let mut b: [u8; 16] = rand::random();
     b[6] = (b[6] & 0x0f) | 0x40; // versi 4
@@ -50,7 +30,7 @@ fn uuid_v4() -> String {
     )
 }
 
-/// `Math.floor(Date.now() / 1000)` (`deepseek.js:20,26`).
+/// Detik sejak epoch Unix.
 fn detik_sekarang() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -58,16 +38,14 @@ fn detik_sekarang() -> u64 {
         .unwrap_or(0)
 }
 
-/// `randomNumber(length)` (`deepseek.js:13-17`) — `length` digit acak 0..9,
-/// bukan angka acak sepanjang `length`.
+/// Rangkaian `length` digit acak 0..9.
 fn angka_acak(jumlah: usize) -> String {
     (0..jumlah)
         .map(|_| char::from(b'0' + rand::random_range(0..10)))
         .collect()
 }
 
-/// `Buffer.from(x).toString("base64")` (`deepseek.js:23`) — tidak ada crate
-/// base64 di `Cargo.toml`, jadi tabel RFC 4648 ditulis di sini.
+/// Encode base64 RFC 4648 dengan padding.
 fn base64(bytes: &[u8]) -> String {
     const TABEL: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::new();
@@ -93,13 +71,13 @@ fn base64(bytes: &[u8]) -> String {
     out
 }
 
-/// `makeSboxGuid()` (`deepseek.js:19-23`).
+/// Token sbox-guid dalam base64.
 fn sbox_guid() -> String {
     let raw = format!("{}|762|{}", detik_sekarang(), angka_acak(9));
     base64(raw.as_bytes())
 }
 
-/// `makeCookieHeader()` (`deepseek.js:25-37`) — enam cookie digabung `"; "`.
+/// Rakit header cookie sesi dari enam pasangan cookie.
 fn cookie_header() -> String {
     let now = detik_sekarang();
     [
@@ -116,14 +94,13 @@ fn cookie_header() -> String {
     .join("; ")
 }
 
-/// `toHistoryMessages(history)` (`deepseek.js:39-50`) — `history.slice(-5)`
-/// lalu tiap item jadi dua pesan.
+/// Ubah lima item riwayat terakhir menjadi pesan user dan assistant.
 fn ke_pesan_history(history: &[Value]) -> Vec<Value> {
     let mulai = history.len().saturating_sub(5);
     let mut out = Vec::new();
     for item in &history[mulai..] {
         for kunci in ["user", "assistant"] {
-            // `{role, content}` — `item.user` yang `undefined` tidak ikut.
+            // Field content hanya disertakan bila ada.
             let mut pesan = Map::new();
             pesan.insert("role".to_string(), Value::String(kunci.to_string()));
             if let Some(v) = item.get(kunci) {
@@ -135,20 +112,13 @@ fn ke_pesan_history(history: &[Value]) -> Vec<Value> {
     out
 }
 
-/// `String(v)` untuk nilai yang sudah dipastikan truthy (`if (json.text)`),
-/// jadi hanya string/angka/boolean yang mungkin muncul.
-fn teks_js(v: &Value) -> String {
-    match v {
-        Value::String(s) => s.clone(),
-        Value::Bool(b) => b.to_string(),
-        Value::Number(n) => n.to_string(),
-        Value::Array(a) => a.iter().map(teks_js).collect::<Vec<_>>().join(","),
-        Value::Object(_) => "[object Object]".to_string(),
-        Value::Null => "null".to_string(),
-    }
+/// Ambil teks dari field JSON bertipe string.
+fn teks_str(v: Option<&Value>) -> Option<&str> {
+    v.and_then(Value::as_str).filter(|s| !s.is_empty())
 }
 
-/// `parseSSE(rawBody)` (`deepseek.js:52-76`) — `(answer, reasoning)`.
+/// Parse body SSE menjadi `(answer, reasoning)`.
+
 fn parse_sse(raw: &str) -> (String, String) {
     let mut answer = String::new();
     let mut reasoning = String::new();
@@ -157,30 +127,27 @@ fn parse_sse(raw: &str) -> (String, String) {
         let Some(data) = clean.strip_prefix("data:") else {
             continue;
         };
-        // `clean.replace(/^data:\s*/, "").trim()`.
-        let data = data.trim_start().trim();
+        let data = data.trim();
         if data.is_empty() || data == "[DONE]" {
             continue;
         }
-        // `catch {}` di JS: baris yang bukan JSON dilewati diam-diam.
         let Ok(v) = serde_json::from_str::<Value>(data) else {
             continue;
         };
-        if let Some(r) = v.get("reasoning").filter(|r| truthy(r)) {
-            reasoning.push_str(&teks_js(r));
+        if let Some(r) = teks_str(v.get("reasoning")) {
+            reasoning.push_str(r);
         }
-        if let Some(t) = v.get("text").filter(|t| truthy(t)) {
-            answer.push_str(&teks_js(t));
+        if let Some(t) = teks_str(v.get("text")) {
+            answer.push_str(t);
         }
-        // `if (json.done) break` — `false`/`null`/`0` tidak menghentikan.
-        if v.get("done").map(truthy).unwrap_or(false) {
+        if v.get("done").and_then(Value::as_bool) == Some(true) {
             break;
         }
     }
     (answer, reasoning)
 }
 
-/// `DeepSeekThinking(prompt, history = [])` (`deepseek.js:78-161`).
+/// Kirim prompt dan riwayat ke DeepSeek, lalu rakit hasil dari SSE.
 pub fn deepseek_thinking(
     http: &dyn HttpGet,
     prompt: &str,
@@ -219,14 +186,12 @@ pub fn deepseek_thinking(
             .header("cookie", cookie_header())
             .header("priority", "u=1, i")
             .json(&payload)
-            // `validateStatus: () => true`.
             .terima_semua_status(),
     )?;
 
     let raw_body = res.text();
     let (answer, reasoning) = parse_sse(&raw_body);
-    // `raw` hanya ikut kalau `answer` DAN `reasoning` kosong — dicek sebelum
-    // kedua string dipindahkan ke hasil.
+    // `raw` hanya ikut kalau jawaban dan reasoning kosong.
     let kosong = answer.is_empty() && reasoning.is_empty();
 
     let mut out = Map::new();
@@ -246,10 +211,9 @@ pub fn deepseek_thinking(
     out.insert("reasoning".to_string(), Value::String(reasoning));
     out.insert(
         "history_used".to_string(),
-        // `Math.min(history.length, 5)` — jumlah riwayatnya, bukan jumlah pesan.
+        // Jumlah item riwayat yang dipakai, bukan jumlah pesan.
         Value::from(std::cmp::min(history.len(), 5)),
     );
-    // `raw: answer || reasoning ? undefined : rawBody`.
     if kosong {
         out.insert("raw".to_string(), Value::String(raw_body));
     }
@@ -347,9 +311,7 @@ mod tests {
     }
 
     #[test]
-    fn base64_sama_dengan_buffer_node() {
-        // `Buffer.from(x).toString("base64")` — termasuk Padding `=` dan
-        // panjang yang bukan kelipatan 3.
+    fn base64_standar_dengan_padding() {
         assert_eq!(
             base64(b"1750000000|762|123456789"),
             "MTc1MDAwMDAwMHw3NjJ8MTIzNDU2Nzg5"
@@ -377,8 +339,7 @@ mod tests {
         assert!(bagian[1].starts_with("_ga=GA1.2."), "{}", bagian[1]);
         assert!(bagian[2].starts_with("_gid=GA1.2."), "{}", bagian[2]);
         assert_eq!(bagian[3], "_gat_gtag_UA_252982427_14=1");
-        // `sbox-guid` = base64 lalu `encodeURIComponent`; `=` jadi `%3D`,
-        // `|` (kalau ada) jadi `%7C`.
+        // `sbox-guid` = base64 lalu di-encode untuk URL.
         let sbox = bagian[4].trim_start_matches("sbox-guid=");
         assert!(!sbox.contains('='), "padding harus ter-escape: {sbox}");
         assert!(!sbox.contains('|'), "garis tegak harus ter-escape: {sbox}");
@@ -400,7 +361,7 @@ mod tests {
         );
         assert_eq!(answer, "jawab dua");
         assert_eq!(reasoning, "mikir ");
-        // Potongan terakhir tanpa newline tetap ikut (tidak ada `lines.pop()`).
+        // Potongan terakhir tanpa newline tetap ikut.
         assert_eq!(parse_sse("data: {\"text\":\"akhir\"}").0, "akhir");
         // `done:false` tidak menghentikan, baris rusak dilewati.
         assert_eq!(
@@ -411,8 +372,8 @@ mod tests {
             parse_sse("data: bukan json\ndata: {\"text\":\"x\"}\n").0,
             "x"
         );
-        // `text` non-string tapi truthy tetap disambung lewat `ToString`.
-        assert_eq!(parse_sse("data: {\"text\":5}\n").0, "5");
+        // Teks non-string diabaikan.
+        assert_eq!(parse_sse("data: {\"text\":5}\n").0, "");
         assert_eq!(parse_sse("data: {\"text\":\"\"}\n").0, "");
     }
 
@@ -447,7 +408,7 @@ mod tests {
         assert_eq!(p.len(), 1);
         assert_eq!(p[0].method, oktz_plugin_api::HttpMethod::Post);
         assert_eq!(p[0].url, "https://notegpt.io/api/v2/chat/stream");
-        assert!(p[0].terima_semua_status, "validateStatus: () => true");
+        assert!(p[0].terima_semua_status, "status 4xx/5xx tetap dibaca");
         assert_eq!(
             cari_header(&p[0], "content-type").as_deref(),
             Some("application/json")
@@ -473,7 +434,7 @@ mod tests {
             cari_header(&p[0], "accept-language").as_deref(),
             Some("id-ID,id;q=0.9")
         );
-        // `Accept-Encoding` sengaja tidak ikut: ureq yang mengurus pemampatan.
+        // Pemampatan diurus klien HTTP.
         assert!(cari_header(&p[0], "accept-encoding").is_none());
         let cookie = cari_header(&p[0], "cookie").expect("cookie wajib ada");
         assert!(cookie.contains("anonymous_user_id="), "{cookie}");
@@ -499,7 +460,7 @@ mod tests {
             .map(|i| json!({"user": format!("u{i}"), "assistant": format!("a{i}")}))
             .collect();
         let hasil = deepseek_thinking(&http, "p", &history).unwrap();
-        assert_eq!(hasil["history_used"], 5, "Math.min(8, 5)");
+        assert_eq!(hasil["history_used"], 5);
 
         let p = http.permintaan.lock().unwrap();
         let pesan = body_json(&p[0])["history_messages"].clone();
@@ -521,7 +482,7 @@ mod tests {
         assert_eq!(
             pesan[0],
             json!({"role": "user"}),
-            "content undefined hilang"
+            "content tidak ada tidak disertakan"
         );
         assert_eq!(pesan[1], json!({"role": "assistant"}));
         assert_eq!(pesan[2], json!({"role": "user", "content": "u"}));
@@ -538,8 +499,7 @@ mod tests {
     }
 
     #[test]
-    fn status_4xx_tetap_dibaca_karena_validate_status_true() {
-        // Tanpa `.terima_semua_status()` permintaan ini jadi `Err`.
+    fn status_4xx_tetap_dibaca() {
         let http = stub(403, "{\"error\":\"ditolak\"}");
         let hasil = deepseek_thinking(&http, "p", &[]).unwrap();
         assert_eq!(hasil["status"], 403);

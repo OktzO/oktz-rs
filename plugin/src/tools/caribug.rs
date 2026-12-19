@@ -1,6 +1,6 @@
 //! Cari bug di kode lewat API Cuki.
 //!
-//! `Keterbatasan:` versi awal bereaksi dua kali (`🕕` awal, lalu `✅`/`❌` akhir).
+//! `Keterbatasan:` plugin ini bereaksi dua kali (`🕕` awal, lalu `✅`/`❌` akhir).
 //! `Reply::with_reaction` cuma satu emoji, jadi cuma reaksi akhir yang ikut.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
@@ -152,9 +152,7 @@ pub fn caribug(ctx: Ctx) -> Reply {
     };
     let body = res.json().unwrap_or(Value::Null);
 
-    let success = body
-        .get("success")
-        .is_some_and(crate::common::js_truthy_value);
+    let success = body.get("success").is_some_and(crate::tools::bernilai_ref);
     let Some(data) = body.get("data").filter(|v| success && !v.is_null()) else {
         return Reply::text(SCAN_FAILED).with_reaction("❌");
     };

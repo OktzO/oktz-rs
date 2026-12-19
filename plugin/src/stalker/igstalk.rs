@@ -5,7 +5,6 @@ use serde_json::Value;
 
 use crate::tools::phisingataubukan::encode_uri_component;
 
-/// Kartu pakai saat `m.args[0]` kosong.
 pub(crate) fn help(prefix: &str) -> String {
     crate::common::i18n_tr_fill(
         "plugins.igstalk.kfb7968827f",
@@ -27,8 +26,7 @@ pub(crate) fn api_url(username: &str, api_key: &str) -> String {
     )
 }
 
-/// `shortNum(num)` — `parseInt`, lalu ambang miliar/jt/rb
-// dengan `toFixed(1)` kemudian hapus `.0`.
+/// Ringkas angka dengan akhiran miliar/jt/rb dan satu desimal.
 fn short_num(v: Option<&Value>) -> String {
     let n = v.and_then(|v| v.as_i64()).or_else(|| {
         v.and_then(Value::as_str)
@@ -37,17 +35,18 @@ fn short_num(v: Option<&Value>) -> String {
     let Some(n) = n else {
         return "0".to_string();
     };
-    if n >= 1_000_000_000 {
-        let s = format!("{:.1}", n as f64 / 1_000_000_000.0).replace(".0", "");
-        return format!("{s} miliar");
+    let fmt = |nilai: f64, satuan: &str| {
+        let s = format!("{nilai:.1}");
+        format!("{} {satuan}", s.strip_suffix(".0").unwrap_or(&s))
+    };
+    if n >= 999_950_000 {
+        return fmt(n as f64 / 1_000_000_000.0, "miliar");
     }
-    if n >= 1_000_000 {
-        let s = format!("{:.1}", n as f64 / 1_000_000.0).replace(".0", "");
-        return format!("{s} jt");
+    if n >= 999_950 {
+        return fmt(n as f64 / 1_000_000.0, "jt");
     }
     if n >= 1_000 {
-        let s = format!("{:.1}", n as f64 / 1_000.0).replace(".0", "");
-        return format!("{s} rb");
+        return fmt(n as f64 / 1_000.0, "rb");
     }
     n.to_string()
 }
@@ -61,11 +60,11 @@ fn caption(d: &Value, username: &str) -> String {
     let full_name = d
         .get("full_name")
         .and_then(Value::as_str)
-        .filter(|s| !s.is_empty()) // `d.full_name || '-'`
+        .filter(|s| !s.is_empty())
         .unwrap_or("-");
     let verified = if d
         .get("is_verified")
-        .is_some_and(crate::common::js_truthy_value)
+        .is_some_and(crate::stalker::bernilai_ref)
     {
         "Ya"
     } else {
@@ -73,7 +72,7 @@ fn caption(d: &Value, username: &str) -> String {
     };
     let is_private = if d
         .get("is_private")
-        .is_some_and(crate::common::js_truthy_value)
+        .is_some_and(crate::stalker::bernilai_ref)
     {
         "Ya"
     } else {
@@ -86,7 +85,7 @@ fn caption(d: &Value, username: &str) -> String {
     let bio = d
         .get("bio")
         .and_then(Value::as_str)
-        .filter(|s| !s.is_empty()) // `d.bio || '-'`
+        .filter(|s| !s.is_empty())
         .unwrap_or("-");
 
     format!(
@@ -123,7 +122,6 @@ pub fn igstalk(ctx: Ctx) -> Reply {
     let username = ctx
         .args
         .first()
-        // `m.args[0]?.replace('@', '')` — buang '@' PERTAMA,
         // bukan semua '@' di depan.
         .map(|s| s.replacen('@', "", 1))
         .unwrap_or_default();
@@ -148,9 +146,7 @@ pub fn igstalk(ctx: Ctx) -> Reply {
         ))
         .with_reaction("❌");
     };
-    if !body
-        .get("status")
-        .is_some_and(crate::common::js_truthy_value)
+    if !body.get("status").is_some_and(crate::stalker::bernilai_ref)
         || d.get("username")
             .and_then(Value::as_str)
             .is_none_or(|s| s.is_empty())
@@ -310,16 +306,14 @@ mod tests {
     }
 
     #[test]
-    fn short_num_mengikuti_ambang_js() {
+    fn short_num_memakai_ambang_satuan() {
         assert_eq!(short_num(None), "0");
         assert_eq!(short_num(Some(&serde_json::json!(null))), "0");
         assert_eq!(short_num(Some(&serde_json::json!(0))), "0");
         assert_eq!(short_num(Some(&serde_json::json!(999))), "999");
         assert_eq!(short_num(Some(&serde_json::json!(1000))), "1 rb");
         assert_eq!(short_num(Some(&serde_json::json!(1500))), "1.5 rb");
-        // `(999_999 / 1000).toFixed(1)` = "1000.0" → buang ".0" = "1000"
-        // , bukan naik ke ambang juta.
-        assert_eq!(short_num(Some(&serde_json::json!(999999))), "1000 rb");
+        assert_eq!(short_num(Some(&serde_json::json!(999999))), "1 jt");
         assert_eq!(short_num(Some(&serde_json::json!(1500000))), "1.5 jt");
         assert_eq!(short_num(Some(&serde_json::json!(1000000000))), "1 miliar");
         assert_eq!(short_num(Some(&serde_json::json!("2500"))), "2.5 rb");

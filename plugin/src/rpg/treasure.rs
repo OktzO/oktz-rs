@@ -93,7 +93,6 @@ pub(crate) fn find_chest(
     CHESTS.iter().find(|c| c.0 == key)
 }
 
-/// `LOOT_TABLE[rarity] || LOOT_TABLE.common`.
 pub(crate) fn loot_of(rarity: &str) -> &'static [(&'static str, i64, i64, f64)] {
     LOOT.iter()
         .find(|l| l.0 == rarity)
@@ -164,7 +163,6 @@ pub fn treasure(ctx: Ctx) -> Reply {
         inv.insert(key.clone(), serde_json::json!(left));
     }
 
-    // Dua undian punya ujung atas EKSKLUSIF di versi awal (`(max - min)`), bukan inklusif.
     let gold = roll_excl(min_gold, max_gold);
     let exp_reward = roll_excl(min_exp, max_exp);
 
@@ -254,7 +252,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("treasure").unwrap();
         assert_eq!(p.meta.name, "treasure");
         assert_eq!(p.meta.alias, ["chest", "peti", "openbox"]);

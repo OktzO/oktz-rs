@@ -1,37 +1,16 @@
-//! `src/scraper/google.js` — Google News RSS lewat host ter-resolve.
+//! Pencarian Google News RSS lewat host yang di-decode dari base64 saat
+//! runtime.
 //!
-//! Yang ikut disalin dari JS:
-//! - `TARGET_HOST` bukan nama host: `bmV3cy5nb29nbGUuY29t` adalah base64 dari
-//!   `news.google.com`, dan di-decode saat runtime, bukan ditulis langsung.
-//! - Query di-encode dengan `encodeURIComponent` (spasi `%20`, bukan `+`).
-//! - `compileBinaryPayload`: token diambil dari belakang `articles/`, dipisah
-//!   di `?`, `urlsafe` diubah ke base64 biasa, dipad ke kelipatan 4, di-decode
-//!   base64, lalu URL pertama yang cocok diambil. Kalau `articles/` tidak ada
-//!   atau tidak ada URL, `rawUrl` dikembalikan apa adanya —
-//!   `compileBinaryPayload` tidak pernah melempar ke luar (`try/catch` di
-//!   `google.js:57-59`).
-//! - Query kosong (setelah `trim`) -> `{ status: false, error }` dengan teks
-//!   yang persis, tanpa menyentuh jaringan.
-//! - Kesalahan apa pun di dalam pipeline, termasuk HTTP, jadi
-//!   `{ status: false, error }` — bukan `Err`.
-//! - `index_node` mulai dari 1 dan urutan kunci mengikuti
-//!   `Object.defineProperties`: `index_node`, `resource_title`,
-//!   `resolved_endpoint`, `temporal_stamp`, `origin_node`.
+//! Query di-encode dengan spasi `%20`. Token pada tautan `articles/` di-decode
+//! dari base64url (setelah `?` dipotong dan padding ditambah) lalu URL pertama
+//! yang ditemukan dipakai; bila tidak ada token atau URL, tautan asli
+//! dikembalikan. Query kosong dan semua kegagalan pipeline menghasilkan
+//! `{ status: false, error }` tanpa `Err`. Setiap item memuat kunci
+//! `index_node` (mulai 1), `resource_title`, `resolved_endpoint`,
+//! `temporal_stamp`, dan `origin_node`.
 //!
-//! Beda yang diketahui:
-//! - `cheerio.load(data, { xmlMode: true })` diganti pengurai XML mini milik
-//!   modul ini. Yang dijamin benar: urutan dokumen, tag yang tidak punya tag
-//!   penutup, CDATA, dan dekode entitas. Yang bisa beda: namespace dan
-//!   entitas di luar daftar `common::decode_entitas`.
-//! - `axios` di sini tidak memakai `validateStatus` khusus, jadi status bukan
-//!   2xx jadi `Err` di lapisan HTTP; teksnya milik `UreqHttp`, bukan
-//!   `"Request failed with status code …"` milik axios. Pesan `EngineException`
-//!   sendiri (`Network core rejected stream with status: …`) tetap disalin
-//!   karena itu yang keluar ke pengguna saat status 200 tapi body-nya aneh.
-//! - `timeout: 8500` tidak ditiru (batas mesin, bukan tampilan); `UreqHttp`
-//!   memakai batas global 20 detik.
-//! - `EngineException` hanya membawa `message` ke hasil; `coreCode` dan
-//!   `timestamp` tidak pernah dibaca, jadi tidak ada padanannya di sini.
+//! Pengurai XML ringan mempertahankan urutan dokumen, tag kosong, CDATA, dan
+//! entitas yang dikenal `common::decode_entitas`; namespace tidak ditangani.
 
 use std::sync::OnceLock;
 
@@ -42,24 +21,23 @@ use serde_json::{Map, Value, json};
 use crate::common::decode_entitas;
 
 // ---------------------------------------------------------------------------
-// Konfigurasi (`ENGINE_CONFIG`, `google.js:4-11`)
+// Konfigurasi
 // ---------------------------------------------------------------------------
 
-/// `TARGET_HOST` — base64, bukan host. Didecode saat runtime seperti di
-/// konstruktor `GoogleScraperKernel` (`google.js:24-27`).
+/// Host `news.google.com` dalam base64, di-decode saat runtime.
 const TARGET_HOST: &str = "bmV3cy5nb29nbGUuY29t";
 
 const DEFAULT_LANG: &str = "id";
 const DEFAULT_REGION: &str = "ID";
 
-/// `UA_POOL` (`google.js:9-10`).
+/// User agent untuk permintaan RSS.
 const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
-/// `X-Engine-Context` (`google.js:75`).
+/// Nilai header `X-Engine-Context`.
 const ENGINE_CONTEXT: &str = "Production-Kernel-v3.0.4";
 
 // ---------------------------------------------------------------------------
-// Pengurai XML mini (pengganti cheerio `xmlMode`)
+// Pengurai XML mini
 // ---------------------------------------------------------------------------
 
 struct Elemen {
@@ -74,10 +52,7 @@ enum Simpul {
     Elemen(Elemen),
 }
 
-/// Nama tag apa adanya, TANPA `to_ascii_lowercase`: `cheerio` `xmlMode`
-/// menyisakan `lowerCaseTags` mati, jadi `find("pubDate")` hanya cocok dengan
-/// `<pubDate>`. Menurunkan huruf di sini akan membuat `<PubDate>` ikut cocok —
-/// beda dari JS.
+/// Nama tag dipertahankan apa adanya agar pencarian peka huruf besar-kecil.
 fn nama_tag(potong: &str) -> String {
     potong
         .trim_start()
@@ -86,9 +61,8 @@ fn nama_tag(potong: &str) -> String {
         .collect::<String>()
 }
 
-/// Urai XML jadi pohon sederhana. Komentar, deklarasi, dan `CDATA` dipegang
-/// terpisah; tag yang tidak pernah ditutup tetap naik ke induknya (parser
-/// lenient, seperti htmlparser2).
+/// Urai XML menjadi pohon sederhana. Komentar, deklarasi, dan `CDATA`
+/// dipegang terpisah; tag yang tidak ditutup tetap naik ke induknya.
 fn urai(xml: &str) -> Elemen {
     let mut tumpukan: Vec<Elemen> = vec![Elemen {
         tag: String::new(),
@@ -126,7 +100,9 @@ fn urai(xml: &str) -> Elemen {
                 break;
             };
             if let Some(induk) = tumpukan.last_mut() {
-                induk.anak.push(Simpul::Cdata(xml[mulai..mulai + akhir].to_string()));
+                induk
+                    .anak
+                    .push(Simpul::Cdata(xml[mulai..mulai + akhir].to_string()));
             }
             i = mulai + akhir + 3;
             continue;
@@ -238,8 +214,8 @@ fn dengan_tag<'a>(akar: &'a Elemen, tag: &str, kumpulan: &mut Vec<&'a Elemen>) {
     }
 }
 
-/// `$(el).text()` — teks semua keturunan, entitas di-decode; isi `CDATA`
-/// taken verbatim.
+/// Gabungan teks semua keturunan; entitas didekode dan isi `CDATA` diambil
+/// apa adanya.
 fn teks_dari(el: &Elemen) -> String {
     let mut out = String::new();
     for simpul in &el.anak {
@@ -252,7 +228,7 @@ fn teks_dari(el: &Elemen) -> String {
     out
 }
 
-/// `$(el).find(nama).text()` — gabungan teks semua keturunan bernama itu.
+/// Gabungan teks semua keturunan dengan nama tag tertentu.
 fn teks_find(el: &Elemen, nama: &str) -> String {
     let mut semua = Vec::new();
     dengan_tag(el, nama, &mut semua);
@@ -267,10 +243,9 @@ fn teks_find(el: &Elemen, nama: &str) -> String {
 // Base64 dan URL
 // ---------------------------------------------------------------------------
 
-/// Decoder base64 yang meniru `Buffer.from(s, 'base64')` Node: alfabet
-/// URL-safe diterima, karakter asing dilewati, padding kurang tidak apa-apa,
-/// berhenti di `=` pertama.
-fn base64_node(s: &str) -> Vec<u8> {
+/// Decode base64 toleran: alfabet URL-safe diterima, karakter asing dilewati,
+/// padding tidak wajib, berhenti di `=` pertama.
+fn base64_decode(s: &str) -> Vec<u8> {
     const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = Vec::with_capacity(s.len() * 3 / 4);
     let mut acc: u32 = 0;
@@ -297,15 +272,13 @@ fn base64_node(s: &str) -> Vec<u8> {
     out
 }
 
-/// `/https?:\/\/[^\s"\><]+/g` (`google.js:55`) — hanya kemunculan pertama yang
-/// dipakai (`urlVector[0]`).
+/// Pola URL HTTP/HTTPS; hanya kemunculan pertama yang dipakai.
 fn pola_url() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
     R.get_or_init(|| Regex::new(r#"https?://[^\s"<>]+"#).expect("pola url"))
 }
 
-/// `String#trim` JS.
-fn trim_js(s: &str) -> &str {
+fn trim_query(s: &str) -> &str {
     s.trim_matches(|c: char| c.is_whitespace() || c == '\u{FEFF}')
 }
 
@@ -313,21 +286,19 @@ fn trim_js(s: &str) -> &str {
 // Alur
 // ---------------------------------------------------------------------------
 
-/// `GoogleSearch(query)` (`google.js:125-128`) — pembungkus tipis yang memanggil
-/// `executeQueryPipeline` pada kernel baru.
+/// Cari berita Google News untuk `query`.
 pub fn google_search(http: &dyn HttpGet, query: &str) -> Result<Value, HttpError> {
-    let host = String::from_utf8_lossy(&base64_node(TARGET_HOST)).to_string();
+    let host = String::from_utf8_lossy(&base64_decode(TARGET_HOST)).to_string();
     execute_query_pipeline(http, query, &host)
 }
 
-/// `executeQueryPipeline(searchToken)` (`google.js:62-122`).
+/// Jalankan pipeline pencarian dan ubah semua kegagalan menjadi objek status.
 fn execute_query_pipeline(
     http: &dyn HttpGet,
     search_token: &str,
     host: &str,
 ) -> Result<Value, HttpError> {
-    // `!searchToken || searchToken.trim().length === 0`
-    if search_token.is_empty() || trim_js(search_token).is_empty() {
+    if search_token.is_empty() || trim_query(search_token).is_empty() {
         return Ok(json!({ "status": false, "error": "Query tidak boleh kosong" }));
     }
 
@@ -342,7 +313,7 @@ fn execute_query_pipeline(
     }
 }
 
-/// Bagian `try` di `executeQueryPipeline` (`google.js:70-118`).
+/// Ambil dan parse RSS Google News.
 fn pipeline(http: &dyn HttpGet, endpoint: &str) -> Result<Vec<Value>, HttpError> {
     let res = http.call(
         &HttpCall::get(endpoint)
@@ -350,14 +321,10 @@ fn pipeline(http: &dyn HttpGet, endpoint: &str) -> Result<Vec<Value>, HttpError>
             .header("x-engine-context", ENGINE_CONTEXT),
     )?;
 
-    // `axios` melempar lebih dulu untuk status di luar 2xx, jadi cabang ini
-    // hanya terlihat untuk 2xx yang bukan 200 (mis. 204).
+    // Respons 2xx selain 200 ditolak.
     if res.status != 200 {
         return Err(HttpError {
-            message: format!(
-                "Network core rejected stream with status: {}",
-                res.status
-            ),
+            message: format!("Network core rejected stream with status: {}", res.status),
         });
     }
 
@@ -395,11 +362,9 @@ fn pipeline(http: &dyn HttpGet, endpoint: &str) -> Result<Vec<Value>, HttpError>
 // `GoogleScraperKernel`
 // ---------------------------------------------------------------------------
 
-/// `$extractCipherPayload(sourceUrl)` (`google.js:30-35`).
+/// Ambil token setelah `articles/` dan sebelum `?`.
 fn extract_cipher_payload(source_url: &str) -> Option<String> {
-    // `indexOf('articles/') === -1` -> `null`.
     let pointer = source_url.find("articles/")?;
-    // `substring(pointer + 9).split('?')[0]`
     Some(
         source_url[pointer + "articles/".len()..]
             .split('?')
@@ -409,8 +374,7 @@ fn extract_cipher_payload(source_url: &str) -> Option<String> {
     )
 }
 
-/// `$transformSerialization(cipherText)` (`google.js:37-44`) — base64url ke
-/// base64 biasa, lalu pad ke kelipatan 4.
+/// Ubah base64url menjadi base64 biasa dan tambahkan padding ke kelipatan 4.
 fn transform_serialization(cipher: &str) -> String {
     let mut s = cipher.replace('-', "+").replace('_', "/");
     let sisa = s.len() % 4;
@@ -420,16 +384,13 @@ fn transform_serialization(cipher: &str) -> String {
     s
 }
 
-/// `compileBinaryPayload(rawUrl)` (`google.js:46-60`) — selalu mengembalikan
-/// nilai; `try/catch` JS mengembalikan `rawUrl` kalau ada yang gagal.
+/// Dekode token artikel menjadi URL asli; bila gagal, kembalikan `raw_url`.
 fn compile_binary_payload(raw_url: &str) -> String {
-    // `if (!sourceUrl || typeof sourceUrl !== 'string') return null` ->
-    // `if (!token) return rawUrl`, dan string kosong ikut falsy.
     let Some(token) = extract_cipher_payload(raw_url).filter(|t| !t.is_empty()) else {
         return raw_url.to_string();
     };
     let matriks = transform_serialization(&token);
-    let teks = String::from_utf8_lossy(&base64_node(&matriks)).to_string();
+    let teks = String::from_utf8_lossy(&base64_decode(&matriks)).to_string();
     pola_url()
         .find(&teks)
         .map(|m| m.as_str().to_string())
@@ -492,9 +453,7 @@ mod tests {
         fn call(&self, req: &HttpCall) -> Result<HttpResponse, HttpError> {
             self.permintaan.lock().unwrap().push(req.clone());
             match &self.gagal {
-                Some(p) => Err(HttpError {
-                    message: p.clone(),
-                }),
+                Some(p) => Err(HttpError { message: p.clone() }),
                 None => Ok(HttpResponse {
                     status: self.status,
                     body: HttpBody::Bytes {
@@ -544,7 +503,7 @@ mod tests {
     #[test]
     fn host_didecode_dari_base64_bukan_ditulis_langsung() {
         assert_eq!(
-            String::from_utf8_lossy(&base64_node(TARGET_HOST)),
+            String::from_utf8_lossy(&base64_decode(TARGET_HOST)),
             "news.google.com"
         );
     }
@@ -569,8 +528,11 @@ mod tests {
         let results = hasil["results"].as_array().unwrap();
         assert_eq!(results.len(), 2);
         assert_eq!(results[0]["index_node"], 1);
-        // Entitas di-decode seperti cheerio.
-        assert_eq!(results[0]["resource_title"], "Gempa di 'Sulawesi' & tsunami");
+        // Entitas HTML didekode.
+        assert_eq!(
+            results[0]["resource_title"],
+            "Gempa di 'Sulawesi' & tsunami"
+        );
         assert_eq!(
             results[0]["resolved_endpoint"],
             "https://jurnal.example.com/berita?utm=1"
@@ -581,8 +543,7 @@ mod tests {
         );
         assert_eq!(results[0]["origin_node"], "Jurnal Example");
 
-        // Tanpa `articles/` -> `rawUrl` apa adanya, dan urutan kunci tetap
-        // seperti `Object.defineProperties`.
+        // Tanpa `articles/` -> tautan asli apa adanya.
         assert_eq!(results[1]["index_node"], 2);
         assert_eq!(results[1]["resource_title"], "Judul Kedua");
         assert_eq!(
@@ -590,7 +551,12 @@ mod tests {
             "https://news.google.com/rss/articles/plain"
         );
         assert_eq!(
-            results[1].as_object().unwrap().keys().map(String::as_str).collect::<Vec<_>>(),
+            results[1]
+                .as_object()
+                .unwrap()
+                .keys()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
             [
                 "index_node",
                 "resource_title",
@@ -616,7 +582,7 @@ mod tests {
 
     #[test]
     fn status_bukan_200_memberi_pesan_engine_exception() {
-        // Status 204 lolos ke axios tanpa melempar, lalu ditolak cek `!== 200`.
+        // Status 204 ditolak karena bukan 200.
         let http = StubHttp::baru(204, "");
         let hasil = google_search(&http, "gempa").unwrap();
         assert_eq!(hasil["status"], false);
@@ -625,7 +591,7 @@ mod tests {
             "Network core rejected stream with status: 204"
         );
 
-        // Kegagalan transport dibungkus `catch` jadi objek, bukan `Err`.
+        // Kegagalan transport dikembalikan sebagai objek status.
         let http = StubHttp::gagal("HTTP 403");
         let hasil = google_search(&http, "gempa").unwrap();
         assert_eq!(hasil["status"], false);
@@ -634,20 +600,23 @@ mod tests {
 
     #[test]
     fn rss_kosong_memberi_status_true_dengan_daftar_kosong() {
-        let http = StubHttp::baru(200, r#"<?xml version="1.0"?><rss><channel><title>x</title></channel></rss>"#);
+        let http = StubHttp::baru(
+            200,
+            r#"<?xml version="1.0"?><rss><channel><title>x</title></channel></rss>"#,
+        );
         let hasil = google_search(&http, "tidak ada").unwrap();
         assert_eq!(hasil["status"], true);
         assert_eq!(hasil["results"].as_array().unwrap().len(), 0);
     }
 
     #[test]
-    fn compile_binary_payload_meniru_aturan_javascript() {
+    fn compile_binary_payload_mendekode_url_artikel() {
         // Tidak ada `articles/` -> `rawUrl` apa adanya.
         assert_eq!(
             compile_binary_payload("https://a.example/x"),
             "https://a.example/x"
         );
-        // String kosong ikut falsy di `if (!token)`.
+        // String kosong dikembalikan apa adanya.
         assert_eq!(compile_binary_payload(""), "");
         // Token yang berisi `?` dipotong sebelum `?`.
         assert_eq!(

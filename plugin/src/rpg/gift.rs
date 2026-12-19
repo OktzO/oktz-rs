@@ -1,9 +1,6 @@
 //! Beri item ke pasangan; love naik 10 per unit.
 //!
-//! `Keterbatasan:` `db.getUser(spouseJid)` hanya terbaca lewat roster grup, dan plugin ini
-//! `isGroup: false` — jadi di private chat pasangan tidak pernah ditemukan dan baris
-//! partner tidak pernah ditulis. Capacitas hilang satu-directional: item keluar dari tas
-//! pengirim tapi tidak masuk ke pasangan.
+//! Baris pasangan hanya ditulis bila terbaca lewat roster.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::Value;
@@ -11,14 +8,9 @@ use serde_json::Value;
 use crate::common::jid_number;
 use crate::rpg::heal::{inventory_map, or_default, other_user, rpg_map};
 
-/// `Number.isInteger(parseInt(args[1]) || 1)` — `|| 1` membuat nilai selalu
-/// >= 1, jadi guard di bawah praktis tak pernah kena.
+/// Jumlah hadiah; argumen kosong atau tidak valid memakai satu.
 fn amount_of(raw: Option<&String>) -> i64 {
-    // `parseInt(args[1]) || 1` — undefined/NaN/0 semua jadi 1.
-    match raw {
-        None => 1,
-        Some(a) => crate::common::parse_int(a).filter(|n| *n != 0).unwrap_or(1),
-    }
+    raw.map_or(1, |a| a.trim().parse::<i64>().unwrap_or(1))
 }
 
 #[plugin(
@@ -39,8 +31,8 @@ pub fn gift(ctx: Ctx) -> Reply {
 
     let spouse = rpg
         .get("spouse")
-        .filter(|s| crate::common::js_truthy(Some(s)))
         .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
         .map(str::to_string);
     let Some(spouse) = spouse else {
         return Reply::text(
@@ -48,7 +40,6 @@ pub fn gift(ctx: Ctx) -> Reply {
         );
     };
 
-    // Cek urutan mengikuti versi awal: jumlah dulu, baru nama item.
     let amount = amount_of(ctx.args.get(1));
     if amount <= 0 {
         return Reply::text(ctx.tr("plugins.gift.kf92bab3597").to_string());
@@ -86,7 +77,7 @@ pub fn gift(ctx: Ctx) -> Reply {
 
     // Sisi pasangan hanya ditulis kalau barisnya terbaca lewat roster.
     let partner_mutation = partner.and_then(|p| {
-        p.get("rpg").filter(|r| crate::common::js_truthy(Some(r)))?;
+        p.get("rpg").filter(|r| r.is_object())?;
         Some(Mutation::SetUser {
             jid: spouse.clone(),
             data: serde_json::json!({ "rpg": { "love": love } }),
@@ -152,7 +143,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("gift").unwrap();
         assert_eq!(p.meta.name, "gift");
         assert_eq!(p.meta.alias, ["kasih", "hadiah"]);
@@ -195,28 +186,27 @@ mod tests {
         }
     }
 
-    /// `parseInt(args[1]) || 1` — `||` menutup `NaN` dan `0`, jadi jumlah tak
-    /// pernah nol. Negatif TETAP negatif (`-3` truthy) dan ditahan guard
-    /// `amount <= 0` di bawah, jadi guard itu terjangkau.
     #[test]
-    fn the_amount_is_never_zero_but_a_negative_one_is_refused() {
-        assert_eq!(amount_of(None), 1, "args kosong -> `|| 1` di JS");
-        assert_eq!(amount_of(Some(&"0".into())), 1);
+    fn zero_and_negative_amounts_are_refused() {
+        assert_eq!(amount_of(None), 1);
+        assert_eq!(amount_of(Some(&"0".into())), 0);
         assert_eq!(amount_of(Some(&"abc".into())), 1);
-        assert_eq!(amount_of(Some(&"-3".into())), -3, "truthy, jadi bukan 1");
+        assert_eq!(amount_of(Some(&"-3".into())), -3);
         assert_eq!(amount_of(Some(&"5".into())), 5);
 
-        let r = run(
-            married(serde_json::json!({ "diamond": 9 })),
-            Some(serde_json::json!({ "rpg": {} })),
-            &["diamond", "-3"],
-        );
-        assert!(
-            text_of(&r).starts_with("❌ Jumlah item tidak valid."),
-            "{}",
-            text_of(&r)
-        );
-        assert!(r.mutations().is_empty());
+        for bad in ["0", "-3"] {
+            let r = run(
+                married(serde_json::json!({ "diamond": 9 })),
+                Some(serde_json::json!({ "rpg": {} })),
+                &["diamond", bad],
+            );
+            assert!(
+                text_of(&r).starts_with("❌ Jumlah item tidak valid."),
+                "{bad}: {}",
+                text_of(&r)
+            );
+            assert!(r.mutations().is_empty());
+        }
     }
 
     #[test]

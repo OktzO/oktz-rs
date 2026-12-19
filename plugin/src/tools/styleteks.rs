@@ -1,6 +1,6 @@
 //! Ubah teks biasa jadi berbagai gaya font.
 //!
-//! `Keterbatasan:` tombol `cta_copy` tidak punya padanan di `Reply` (hanya teks yang bisa
+//! `Keterbatasan:` tombol `cta_copy` tidak punya setara dengan di `Reply` (hanya teks yang bisa
 //! dikirim), jadi hasil dikirim sebagai balasan teks biasa — kutipan `quoted: m` tetap ikut
 //! karena itu bawaan `Reply::Text`. Satu `Reply` juga hanya membawa satu reaksi; reaksi
 //! penutup `✅`/`❌` yang dipertahankan, reaksi pembuka `🕕` dilewatkan.
@@ -10,7 +10,7 @@ use oktz_plugin_api::{Ctx, Reply, plugin};
 const CONTOH: &str = "Zann";
 const GAYA_EKSTRA: [&str; 3] = ["Strike Through", "Underline", "Slash Through"];
 
-/// Peta `FONTS` dari versi awal: urutan gaya dan pasangan huruf sama persis.
+/// Peta `FONTS` dari plugin ini: urutan gaya dan pasangan huruf sama persis.
 static FONTS: [(&str, &[(&str, &str)]); 14] = [
     (
         "Cursive",
@@ -812,8 +812,7 @@ static FONTS: [(&str, &[(&str, &str)]); 14] = [
     ),
 ];
 
-/// `applyStyle(text, map)` — nilai peta kosong jatuh ke karakter asli,
-/// sama seperti cek truthy di versi awal.
+/// Terapkan peta pengganti karakter; karakter tanpa pemetaan dipertahankan.
 fn terapkan(teks: &str, peta: &[(&str, &str)]) -> String {
     let mut hasil = String::with_capacity(teks.len());
     for c in teks.chars() {
@@ -830,9 +829,7 @@ fn terapkan(teks: &str, peta: &[(&str, &str)]) -> String {
 /// `strikeThrough`/`underline`/`slashThrough` — sisipkan tanda setelah tiap
 /// karakter, lalu satu tanda lagi di akhir.
 ///
-/// `Keterbatasan:` versi awal memecah per code unit UTF-16 (emoji jadi surrogate tunggal
-/// yang hanya bisa dikirim sebagai CESU-8); di sini per `char` supaya hasilnya
-/// tetap UTF-8 valid.
+/// Diproses per `char` sehingga hasil tetap UTF-8 valid, termasuk emoji.
 fn gores(teks: &str, tanda: char) -> String {
     let mut hasil = String::with_capacity(teks.len() * 2);
     for c in teks.chars() {
@@ -950,7 +947,6 @@ pub fn styleteks(ctx: Ctx) -> Reply {
         .with_reaction("❌");
     };
 
-    // `sock.sendMessage(m.chat, { text: hasil, interactiveButtons: [{cta_copy}] })`
     // Teks masuk body kartu, tombol salin ikut.
     Reply::interactive(hasil.clone())
         .with_button_card(oktz_plugin_api::registry::InteractiveButton::copy(
@@ -996,7 +992,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_sama_dengan_js() {
+    fn meta_sesuai_yang_diharapkan() {
         let p = find("styleteks").unwrap();
         assert_eq!(p.meta.name, "styleteks");
         assert_eq!(
@@ -1027,7 +1023,7 @@ mod tests {
             "🔹 *Cursive* ➔ 𝓩𝓪𝓷𝓷\n",
             "🔹 *Double Struck* ➔ ℤ𝕒𝕟𝕟\n",
             "🔹 *Tiny* ➔ ᴢᴀɴɴ\n",
-            // versi awal menyisipkan tanda di antara huruf DAN satu di akhir.
+            // plugin ini menyisipkan tanda di antara huruf DAN satu di akhir.
             "🔹 *Strike Through* ➔ Z\u{0336}a\u{0336}n\u{0336}n\u{0336}\u{0336}\n",
             "🔹 *Underline* ➔ Z\u{0332}a\u{0332}n\u{0332}n\u{0332}\u{0332}\n",
             "🔹 *Slash Through* ➔ Z\u{0337}a\u{0337}n\u{0337}n\u{0337}\u{0337}\n",
@@ -1052,7 +1048,7 @@ mod tests {
     #[test]
     fn cursive_memakai_huruf_asli_untuk_peta_kosong() {
         let r = jalankan("Cursive | Halo Dunia");
-        // versi awal: `map["D"]` kosong → falsy → huruf asli "D" tetap dipakai.
+        // Karakter tanpa pengganti dipertahankan.
         assert_eq!(r.text_body().unwrap(), "𝓗𝓪𝓵𝓸 D𝓾𝓷𝓲𝓪");
         assert_eq!(reaksi(&r), Some("✅"));
         assert!(matches!(
@@ -1070,8 +1066,7 @@ mod tests {
 
     #[test]
     fn alias_garis_strike_underline_slash() {
-        // versi awal `text.split("").join(tanda) + tanda` → tanda di antara huruf DAN
-        // satu ekstra di akhir.
+        // Tanda disisipkan di antara huruf dan satu tanda lagi di akhir.
         assert_eq!(
             jalankan("strike | Halo").text_body().unwrap(),
             "H\u{0336}a\u{0336}l\u{0336}o\u{0336}\u{0336}"
@@ -1115,7 +1110,7 @@ mod tests {
     }
 
     #[test]
-    fn peta_font_lengkap_dan_nilai_khusus_sesuai_js() {
+    fn peta_font_lengkap_dan_nilai_khusus_sesuai() {
         assert_eq!(FONTS.len(), 14);
         let nama: Vec<&str> = FONTS.iter().map(|(n, _)| *n).collect();
         assert_eq!(
@@ -1169,5 +1164,12 @@ mod tests {
     fn karakter_tak_dikenal_dibiarkan() {
         let r = jalankan("Bold | 123 😀");
         assert_eq!(r.text_body().unwrap(), "123 😀");
+    }
+    #[test]
+    fn emoji_tidak_terpecah_dan_tetap_utf8_valid() {
+        let r = jalankan("Cursive | Halo 😀");
+        assert_eq!(r.text_body().unwrap(), "𝓗𝓪𝓵𝓸 😀");
+        let r = jalankan("strike | 😀");
+        assert_eq!(r.text_body().unwrap(), "😀\u{0336}\u{0336}");
     }
 }

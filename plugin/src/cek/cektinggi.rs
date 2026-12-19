@@ -23,9 +23,6 @@ pub(crate) fn tinggi_desc(cm: u32) -> &'static str {
     }
 }
 
-/// Kalimat "orang lain" di versi awal memang berbeda dari kalimat self: `tingkat
-/// ketinggian` vs `Tinggi badan`. Ketidakkonsistenan itu dibiarkan — itu isi
-/// file aslinya, bukan bug yang boleh dirapikan diam-diam.
 pub(crate) fn tinggi_text(ctx: &Ctx, cm: u32) -> String {
     let (number, is_self) = num_and_self(ctx);
     let desc = tinggi_desc(cm);
@@ -126,8 +123,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js() {
-        // Template versi awal — penanda bold harus ditutup.
+    fn output_matches_expected() {
         for _ in 0..500 {
             let (text, mentions) = split(&run(ctx_with(Some(OTHER))));
             let cm = cm_of(&text);
@@ -142,7 +138,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js_untuk_diri_sendiri() {
+    fn self_output_matches_expected() {
         for _ in 0..500 {
             let (text, mentions) = split(&run(ctx_with(None)));
             let cm = cm_of(&text);
@@ -161,7 +157,10 @@ mod tests {
         for _ in 0..2000 {
             let (text, _) = split(&run(ctx_with(Some(OTHER))));
             let cm = cm_of(&text);
-            assert!((150..=199).contains(&cm), "tinggi di luar rentang JS: {cm}");
+            assert!(
+                (150..=199).contains(&cm),
+                "tinggi di luar rentang 150..=199: {cm}"
+            );
             let hits: Vec<usize> = TIERS
                 .iter()
                 .enumerate()

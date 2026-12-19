@@ -1,36 +1,23 @@
 //! Buat/join room TicTacToe di grup.
 //!
-//! `Keterbatasan:` versi awal menghapus room `WAITING` lewat `setTimeout(..., 300000)`.
-//! Tanpa timer, room yang sudah lewat 5 menit diabaikan saat handler dipanggil lagi — efek
-//! yang sama, tanpa pengusir yang berjalan sendiri. Room `PLAYING` tidak pernah dihapus
-//! otomatis di versi awal, jadi tidak juga di sini.
-//!
-//! `Keterbatasan:` `safeReply`/`safeReact` membungkus `m.reply`/`m.react` dengan retry
-//! rate-limit dan `delay()`. `Ctx` sinkron tanpa I/O, jadi retry itu hilang; isi pesannya
-//! tidak berubah.
+//! Room yang sudah lewat 5 menit diabaikan saat handler dipanggil lagi. Room `PLAYING`
+//! tidak pernah dihapus otomatis.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, answer_handler, plugin};
 use serde_json::{Map, Value, json};
 
 use crate::common::{jid_number, now_ms};
 
-/// `global.tictactoeGames` dipetakan ke session store dengan nama yang sama,
-/// supaya whoever mem-port router tic-tac-toe tidak perlu tahu.
 pub(crate) const GAMES_KEY: &str = "tictactoeGames";
 
-/// Awalan `roomId` dan penentu
-/// "masih dalam game".
 pub(crate) const ROOM_PREFIX: &str = "ttt_";
 
-/// `setTimeout(..., 300000)` — 5 menit.
 pub(crate) const ROOM_TTL_MS: i64 = 300_000;
 
 /// Sender sudah punya room.
 pub(crate) const BUSY: &str = "❌ Kamu masih dalam game!\n\n> \
     Selesaikan game kamu atau ketik *nyerah* untuk menyerah.";
 
-/// `boardSymbols` — urutan tidak berpengaruh karena
-/// dicari per kunci.
 const BOARD_SYMBOLS: [(&str, &str); 11] = [
     ("X", "❌"),
     ("O", "⭕"),
@@ -45,7 +32,6 @@ const BOARD_SYMBOLS: [(&str, &str); 11] = [
     ("9", "9️⃣"),
 ];
 
-/// `boardSymbols[String(cell)] || cell`.
 pub(crate) fn board_symbol(cell: &str) -> String {
     BOARD_SYMBOLS
         .iter()
@@ -59,7 +45,6 @@ fn fresh_cells() -> [String; 9] {
     std::array::from_fn(|i| (i + 1).to_string())
 }
 
-/// `renderBoard(arr)`.
 pub(crate) fn render_board(cells: &[String; 9]) -> String {
     let c: Vec<String> = cells.iter().map(|s| board_symbol(s)).collect();
     format!(
@@ -78,19 +63,11 @@ pub(crate) fn fresh_board() -> String {
     render_board(&fresh_cells())
 }
 
-/// Room `WAITING` yang lewat TTL — diperlakukan sama seperti sudah dihapus
-/// `setTimeout`. Berlaku untuk SEMUA pencarian room, bukan cuma yang mencari
-/// room kosong: di versi awal room basi sudah hilang dari map, jadi tidak lagi
-/// menahan pemanggil di cabang "masih dalam game" maupun bisa di-join.
 fn is_expired(room: &Value, now: i64) -> bool {
     room.get("state").and_then(Value::as_str) == Some("WAITING")
         && now - room.get("createdAt").and_then(Value::as_i64).unwrap_or(0) > ROOM_TTL_MS
 }
 
-/// `room.id.startsWith("ttt_") && [playerX, playerO].filter(Boolean).includes(sender)`.
-///
-/// Room `PLAYING` tidak pernah dihapus `setTimeout`, jadi tidak ada cek TTL
-/// di sini — hanya `WAITING` basi yang dianggap sudah hilang.
 fn is_active_for(room: &Value, sender: &str, now: i64) -> bool {
     room.get("id")
         .and_then(Value::as_str)
@@ -103,10 +80,6 @@ fn is_active_for(room: &Value, sender: &str, now: i64) -> bool {
         && !is_expired(room, now)
 }
 
-/// `r.state === "WAITING" && r.chat === chat && (roomName ? r.name === roomName: true)`.
-///
-/// Tidak ada cek awalan `ttt_` di sini — versi awal juga tidak punya, jadi room
-/// waiting milik plugin lain di chat yang sama tetap bisa di-join.
 fn is_waiting(room: &Value, chat: &str, room_name: &str, now: i64) -> bool {
     room.get("state").and_then(Value::as_str) == Some("WAITING")
         && room.get("chat").and_then(Value::as_str) == Some(chat)
@@ -114,13 +87,6 @@ fn is_waiting(room: &Value, chat: &str, room_name: &str, now: i64) -> bool {
         && !is_expired(room, now)
 }
 
-/// `const roomId = "ttt_" + Date.now()`.
-///
-/// `Date.now()` Resolution milidetik: di versi awal dua room tidak mungkin dibuat
-/// milidetik yang sama (setiap panggilan lewat jaringan), tapi handler di sini
-/// sinkon dan dua perintah berurutan bisa jatuh di milideki yang sama — key
-/// yang sama menimpa room sebelumnya. Suffix hanya dipakai kalau key-nya sudah
-/// diambil supaya room pertama tidak hilang.
 fn new_room_id(rooms: &Map<String, Value>, now: i64) -> String {
     let base = format!("{ROOM_PREFIX}{now}");
     let mut id = base.clone();
@@ -271,8 +237,6 @@ pub fn tictactoe(ctx: Ctx) -> Reply {
         ))
         .with_reaction("🕕"),
         Decision::Joined { player_x, player_o } => Reply::Text {
-            // `game._currentTurn` masih `false` di room yang baru digabung,
-            // jadi `currentTurn` = `playerX`.
             text: ctx.tr_fill(
                 "plugins.tictactoe.k9a648aef70",
                 &[
@@ -336,8 +300,6 @@ fn koin_of(ctx: &Ctx, jid: &str) -> i64 {
         .unwrap_or(0)
 }
 
-/// `answerHandler` — balasan angka 1-9
-/// `nyerah` untuk room yang sedang berjalan.
 #[answer_handler]
 pub fn tictactoe_answer(ctx: &Ctx) -> Option<Reply> {
     let text = ctx.text.trim().to_lowercase();
@@ -390,7 +352,7 @@ pub fn tictactoe_answer(ctx: &Ctx) -> Option<Reply> {
         );
     }
 
-    let mv = crate::common::parse_int(&text)?;
+    let mv = text.trim().parse::<i64>().ok()?;
     if !(1..=9).contains(&mv) {
         return None;
     }
@@ -571,7 +533,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("tictactoe").unwrap();
         assert_eq!(p.meta.name, "tictactoe");
         assert_eq!(p.meta.alias, ["ttt", "xo"]);
@@ -643,8 +605,6 @@ mod tests {
             text_of(&r)
         );
         assert_eq!(reaction_of(&r), Some("🎮"));
-        // `safeReact` lalu `safeReply` dipetakan ke `Reply::Reaction`
-        // membungkus balasan teksnya — mention ada di balasan dalam.
         match r.without_mutations() {
             Reply::Reaction { reply, .. } => match reply.as_ref() {
                 Reply::Text { mentions, .. } => {
@@ -687,7 +647,7 @@ mod tests {
         let before = rooms(&s);
         let r = run(SENDER, "nama lain", &s);
         assert_eq!(text_of(&r), BUSY);
-        assert_eq!(reaction_of(&r), None, "JS tidak bereaksi di cabang ini");
+        assert_eq!(reaction_of(&r), None, "cabang ini tidak bereaksi");
         assert_eq!(rooms(&s), before, "tidak boleh ada perubahan state");
     }
 
@@ -727,14 +687,12 @@ mod tests {
     fn an_empty_name_matches_any_waiting_room_but_named_join_does_not() {
         let s = new_session_store();
         run(SENDER, "ruang 1", &s);
-        // Tanpa nama, filter dilewati (`roomName ?...: true`).
         let r = run(OTHER, "", &s);
         assert!(
             text_of(&r).contains("Partner ditemukan!"),
             "{}",
             text_of(&r)
         );
-        // Dengan nama yang tidak cocok, tidak ada yang di-join.
         let s2 = new_session_store();
         run(SENDER, "ruang 1", &s2);
         let r = run(OTHER, "ruang 9", &s2);
@@ -744,7 +702,6 @@ mod tests {
     #[test]
     fn an_expired_waiting_room_is_treated_as_deleted() {
         let s = new_session_store();
-        // `createdAt` 0 berarti sudah lewat 5 menit untuk `now_ms()` sekarang.
         seed(&s, waiting_room("ttt_1", SENDER, None, 0));
         let r = run(OTHER, "", &s);
         assert!(text_of(&r).contains("Room dibuat!"), "{}", text_of(&r));
@@ -766,9 +723,6 @@ mod tests {
     #[test]
     fn a_waiting_room_just_inside_the_ttl_can_still_be_joined() {
         let s = new_session_store();
-        // Buffer 30 detik (pola `7ec234b`): `createdAt` tepat `now - TTL`
-        // akan gugur saat handler membaca `now_ms()` 1 ms lebih lambat,
-        // karena ceknya strict `>`.
         seed(
             &s,
             waiting_room("ttt_1", SENDER, None, now_ms() - ROOM_TTL_MS + 30_000),
@@ -786,8 +740,6 @@ mod tests {
         let s = new_session_store();
         run(SENDER, "", &s);
         run(OTHER, "", &s);
-        // Setelah join, `createdAt` dipaksa tua tapi state PLAYING — versi awal tidak
-        // pernah menghapus room ini lewat setTimeout.
         let id = rooms(&s)[0].0.clone();
         s.lock()
             .unwrap()

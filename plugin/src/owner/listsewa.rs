@@ -1,75 +1,69 @@
 //! Lihat daftar grup yang terdaftar sewa.
 //!
-//! `Keterbatasan:` versi awal menyimpan data sewa di `db.db.data.sewa`, tabel top-level
-//! yang bukan milik user maupun grup. `Mutation` hanya punya `SetUser` / `SetGroup` /
-//! `SetSetting`, jadi tabel itu dipetakan ke key global `sewa` di `settings` — persis yang
-//! dilakukan `group/checksewa.rs:18` untuk plugin yang sama. Bentuk isinya sama dengan
-//! versi awal, hanya lokasinya yang berbeda.
+//! Tabel sewa disimpan di key global `sewa` pada `settings` agar bisa dimutasi
+//! lewat `Mutation::SetSetting`.
 
 use std::cmp::Ordering;
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::Value;
 
-/// Key global tempat `db.db.data.sewa` dipetakan.
 const SEWA_KEY: &str = "sewa";
 
 const DAY_MS: f64 = 86_400_000.0;
 const HOUR_MS: f64 = 3_600_000.0;
 const MINUTE_MS: f64 = 60_000.0;
-/// `diff <= 259200000` — tiga hari.
 const ALMOST_MS: f64 = 259_200_000.0;
 
-/// `db.db.data.sewa` — `Value::Null` kalau tabel belum pernah dibuat.
+/// Ambil tabel sewa; `Value::Null` bila belum pernah dibuat.
 fn sewa(ctx: &Ctx) -> Value {
     ctx.setting(SEWA_KEY).cloned().unwrap_or(Value::Null)
 }
 
-/// `if (!db.db.data.sewa) {...; db.db.write() }`.
+/// Siapkan mutasi inisialisasi saat tabel sewa belum ada.
 fn init_if_missing(ctx: &Ctx) -> Option<Mutation> {
-    crate::common::js_falsy(ctx.setting(SEWA_KEY)).then(|| Mutation::SetSetting {
+    crate::owner::tidak_bernilai(ctx.setting(SEWA_KEY)).then(|| Mutation::SetSetting {
         key: SEWA_KEY.to_string(),
         value: serde_json::json!({ "enabled": false, "groups": {} }),
     })
 }
 
-/// `ToNumber(v)` versi awal — `NaN` untuk nilai yang tidak bisa jadi angka.
-fn angka_js(v: Option<&Value>) -> f64 {
+fn angka(v: Option<&Value>) -> f64 {
     match v {
-        Some(Value::Number(n)) => n.as_f64().unwrap_or(f64::NAN),
-        // `Number(" 5 ")` = 5 — trim dulu, sama seperti versi awal.
-        Some(Value::String(s)) => s.trim().parse::<f64>().unwrap_or(f64::NAN),
-        // `true`/`[]` punya nilai ToNumber di versi awal, tapi bukan bentuk data sewa.
+        Some(Value::Number(n)) => n.as_f64().filter(|f| f.is_finite()).unwrap_or(f64::NAN),
+        Some(Value::String(s)) => s
+            .trim()
+            .parse::<f64>()
+            .ok()
+            .filter(|f| f.is_finite())
+            .unwrap_or(f64::NAN),
         _ => f64::NAN,
     }
 }
 
-/// `data.expiredAt || 0` — semua nilai falsy jadi 0.
+/// `expiredAt` untuk pengurutan; nilai kosong dianggap 0.
 fn expired_at_urut(data: &Value) -> f64 {
     let v = data.get("expiredAt");
-    if crate::common::js_truthy(v) {
-        angka_js(v)
+    if crate::owner::bernilai(v) {
+        angka(v)
     } else {
         0.0
     }
 }
 
-/// `data.expiredAt` apa adanya, untuk `> Date.now()` dan `diff` (`:22,68,69`).
 fn expired_raw(data: &Value) -> f64 {
-    angka_js(data.get("expiredAt"))
+    angka(data.get("expiredAt"))
 }
 
-/// `data.status === 'expired'`.
 fn status_expired(data: &Value) -> bool {
     data.get("status").and_then(Value::as_str) == Some("expired")
 }
 
-/// `data.isLifetime` sebagai kebenaran versi awal.
 fn lifetime(data: &Value) -> bool {
-    crate::common::js_truthy(data.get("isLifetime"))
+    crate::owner::bernilai(data.get("isLifetime"))
 }
 
-/// `formatCountdown(data)`.
+/// Hitung teks sisa waktu sewa.
 fn hitung_mundur(data: &Value, now: i64) -> String {
     if status_expired(data) {
         return crate::common::i18n_tr("plugins.listsewa.k907aae398f");
@@ -93,12 +87,9 @@ fn hitung_mundur(data: &Value, now: i64) -> String {
     if hours > 0.0 {
         return format!("{hours}h {minutes}m");
     }
-    // `NaN > 0` false di versi awal, jadi `expiredAt` yang bukan angka berakhir
-    // `"NaNm"` — Rust juga menulis `f64::NAN` sebagai "NaN".
     format!("{minutes}m")
 }
 
-/// `getStatusEmoji(data)`.
 fn emoji_status(data: &Value, now: i64) -> &'static str {
     if status_expired(data) {
         return "🚫";
@@ -116,19 +107,18 @@ fn emoji_status(data: &Value, now: i64) -> &'static str {
     "✅"
 }
 
-/// `data.name || 'Unknown'`.
+/// Nama grup; kosong/null menjadi `"Unknown"`.
 fn nama_grup(data: &Value) -> String {
     match data.get("name") {
-        Some(v) if crate::common::js_truthy_value(v) => match v.as_str() {
+        Some(v) if crate::owner::bernilai_ref(v) => match v.as_str() {
             Some(s) => s.to_string(),
-            // `${v}` versi awal untuk angka/boolean: serde_json juga menulis apa adanya.
             None => v.to_string(),
         },
         _ => "Unknown".to_string(),
     }
 }
 
-/// `groupIds.sort(...)`.
+/// Urutkan grup: lifetime di akhir, lalu berdasarkan `expiredAt`.
 fn urutkan(groups: &serde_json::Map<String, Value>) -> Vec<(String, Value)> {
     let mut daftar: Vec<(String, Value)> =
         groups.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
@@ -140,7 +130,6 @@ fn urutkan(groups: &serde_json::Map<String, Value>) -> Vec<(String, Value)> {
         }
         let d = expired_at_urut(a) - expired_at_urut(b);
         if d.is_nan() {
-            // Spec `SortCompare`: comparator yang `NaN` dianggap `+0`.
             Ordering::Equal
         } else {
             d.partial_cmp(&0.0).unwrap_or(Ordering::Equal)
@@ -149,8 +138,7 @@ fn urutkan(groups: &serde_json::Map<String, Value>) -> Vec<(String, Value)> {
     daftar
 }
 
-/// `new Date(x)` -> epoch ms. `None` berarti `Invalid Date` di versi awal,
-/// `Intl.DateTimeFormat.formatToParts` melempar `RangeError` atasnya.
+/// Konversi timestamp (angka atau string numerik) ke epoch milidetik.
 fn epoch_ms(v: Option<&Value>) -> Option<i64> {
     let v = v?;
     if let Some(n) = v.as_i64() {
@@ -186,13 +174,12 @@ fn dengan_init(reply: Reply, init: Option<Mutation>) -> Reply {
 pub fn listsewa(ctx: Ctx) -> Reply {
     let init = init_if_missing(&ctx);
     let tabel = sewa(&ctx);
-    // `db.db.data.sewa.groups || {}`.
     let groups = tabel
         .get("groups")
         .and_then(Value::as_object)
         .cloned()
         .unwrap_or_default();
-    let status_sistem = if crate::common::js_truthy(tabel.get("enabled")) {
+    let status_sistem = if crate::owner::bernilai(tabel.get("enabled")) {
         "✅ AKTIF"
     } else {
         "❌ NONAKTIF"
@@ -230,10 +217,10 @@ pub fn listsewa(ctx: Ctx) -> Reply {
     );
 
     for (i, (gid, data)) in daftar.iter().enumerate() {
-        let added = if crate::common::js_truthy(data.get("addedAt")) {
+        let added = if crate::owner::bernilai(data.get("addedAt")) {
             match epoch_ms(data.get("addedAt")) {
                 Some(ms) => crate::common::date_dmy(ms),
-                None => return dengan_init(Reply::None, init),
+                None => "-".to_string(),
             }
         } else {
             "-".to_string()
@@ -304,7 +291,7 @@ mod tests {
     }
 
     #[test]
-    fn terdaftar_dengan_meta_js() {
+    fn terdaftar_dengan_meta_yang_diharapkan() {
         let p = find("listsewa").unwrap();
         assert_eq!(p.meta.name, "listsewa");
         assert_eq!(p.meta.alias, ["sewalist", "daftarsewa"]);
@@ -317,7 +304,7 @@ mod tests {
         assert!(p.meta.is_owner);
         assert!(!p.meta.is_premium);
         assert!(!p.meta.is_group && !p.meta.is_private);
-        assert!(!p.meta.is_admin, "isAdmin tidak ada di JS");
+        assert!(!p.meta.is_admin);
     }
 
     #[test]
@@ -364,7 +351,7 @@ mod tests {
     }
 
     #[test]
-    fn daftar_grup_diformat_persis_seperti_js() {
+    fn daftar_grup_diformat_sesuai_kontrak() {
         let r = run(with_sewa(
             true,
             serde_json::json!({
@@ -419,8 +406,7 @@ mod tests {
 
     #[test]
     fn urutan_dipertahankan_saat_expired_at_sama_atau_rusak() {
-        // `Array#sort` stabil: key dengan `expiredAt` sama mengikuti urutan
-        // `Object.keys` (di Rust urutan dokumen karena `preserve_order`).
+        // Pengurutan stabil: `expiredAt` sama mempertahankan urutan dokumen.
         let r = run(with_sewa(
             true,
             serde_json::json!({
@@ -434,13 +420,16 @@ mod tests {
         let pos_a = t.find("*2. A*").expect("A");
         let pos_c = t.find("*3. C*").expect("C");
         assert!(pos_b < pos_a && pos_a < pos_c, "{t}");
-        // `(a.expiredAt || 0) - (b.expiredAt || 0)` = NaN -> urutan tetap.
+        // Nilai `expiredAt` non-numerik tidak mengubah urutan.
         assert!(t.contains("*3. C*"), "{t}");
-        assert!(t.contains("✅ *3. C*"), "NaN tidak pernah <= 0: {t}");
+        assert!(
+            t.contains("✅ *3. C*"),
+            "nilai non-numerik tidak dianggap kedaluwarsa: {t}"
+        );
     }
 
     #[test]
-    fn hitung_aktif_dan_expired_mengikuti_dua_filter_js() {
+    fn hitung_aktif_dan_expired_memakai_filter_yang_sama() {
         let now = crate::common::now_ms();
         let r = run(with_sewa(
             true,
@@ -487,12 +476,12 @@ mod tests {
         let t = text_of(&r);
         assert!(t.contains("🚫 *1. Habis*"), "{t}");
         assert!(t.contains("Sisa: 🚫 EXPIRED (left)"), "{t}");
-        // `isLifetime` tetap ikut filter aktif versi awal.
+        // `isLifetime` tetap dihitung aktif.
         assert!(t.contains("Total: *1* grup (1 aktif, 0 expired)"), "{t}");
     }
 
     #[test]
-    fn nama_kosong_dan_added_at_falsy_dapat_fallback() {
+    fn nama_kosong_dan_added_at_nol_dapat_fallback() {
         let r = run(with_sewa(
             true,
             serde_json::json!({
@@ -519,16 +508,14 @@ mod tests {
     }
 
     #[test]
-    fn added_at_yang_tidak_bisa_jadi_tanggal_tidak_membalas() {
-        // versi awal: `new Date("bukan angka")` = Invalid Date -> `formatToParts`
-        // melempar RangeError sebelum `m.reply` mana pun.
+    fn added_at_yang_tidak_bisa_jadi_tanggal_ditampilkan_sebagai_strip() {
         let r = run(tenant(serde_json::json!({ "addedAt": "bukan angka" })));
-        assert!(r.is_none(), "tidak ada teks yang boleh dikirim");
-        assert!(r.text_body().is_none());
+        let t = text_of(&r);
+        assert!(t.contains("Ditambah: -"), "{t}");
     }
 
     #[test]
-    fn countdown_kasus_batas_sama_dengan_math_floor_js() {
+    fn countdown_kasus_batas_pembulatan_ke_bawah() {
         let now = WAKTU;
         let d = |at: Value| serde_json::json!({ "expiredAt": at });
         assert_eq!(
@@ -568,7 +555,7 @@ mod tests {
             hitung_mundur(&d(serde_json::json!(now + 59_000i64)), now),
             "0m"
         );
-        // `expiredAt` hilang -> `NaN` -> `"NaNm"` plus emoji ✅ (`:30,35-38`).
+        // `expiredAt` hilang ditampilkan `"-"`.
         assert_eq!(hitung_mundur(&serde_json::json!({}), now), "-");
     }
 
@@ -591,7 +578,7 @@ mod tests {
             "batas inklusif"
         );
         assert_eq!(emoji_status(&d(now + 259_200_001), now), "✅");
-        // `NaN <= 259200000` false -> ✅, sama seperti versi awal.
+        // Nilai non-numerik tidak dianggap mendekati kedaluwarsa.
         assert_eq!(emoji_status(&serde_json::json!({}), now), "✅");
     }
 }

@@ -1,11 +1,9 @@
 //! `defaultLimit` kembali ke config.
 //!
-//! `Keterbatasan:` `config.limits` tidak ada, jadi `config.limits?.default || 25` selalu
-//! `25` — angka itu hasil runtime versi awal, bukan tebakan.
+//! `25` — angka itu hasil runtime plugin ini, bukan tebakan.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
-/// `config.limits?.default || 25`.
 pub(crate) const CONFIG_DEFAULT_LIMIT: i64 = 25;
 
 pub(crate) fn confirm() -> String {
@@ -54,7 +52,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("resetlimitdefault").unwrap();
         assert_eq!(p.meta.name, "resetlimitdefault");
         assert_eq!(p.meta.alias, ["defaultlimitreset"]);

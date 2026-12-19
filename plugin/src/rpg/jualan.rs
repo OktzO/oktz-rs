@@ -9,40 +9,30 @@ use crate::tools::kalkulatormbg::thousands_id;
 /// `MAX_EXP`.
 pub(crate) const MAX_EXP: i64 = 9_000_000_000;
 
-/// `Math.random()` — `[0, 1)`.
 pub(crate) fn math_random() -> f64 {
     use rand::Rng as _;
     rand::rng().random_range(0.0..1.0)
 }
 
-/// `Math.floor(Math.random() * (max - min + 1)) + min` — inklusif kedua ujung.
 pub(crate) fn roll_incl(min: i64, max: i64) -> i64 {
     min + crate::common::roll((max - min + 1) as u32) as i64
 }
 
-/// `Math.floor(Math.random() * (max - min)) + min` — ujung atas eksklusif:
 /// `max` tidak akan keluar.
 pub(crate) fn roll_excl(min: i64, max: i64) -> i64 {
     min + crate::common::roll((max - min) as u32) as i64
 }
 
-/// `x ?? d` — `0` tetap `0`; hanya null/undefined (dan bukan angka)
-/// jatuh ke `d`.
+/// Nilai tersimpan dipakai apa adanya; `d` hanya untuk field yang hilang.
 pub(crate) fn coalesce(v: Option<i64>, d: i64) -> i64 {
     v.unwrap_or(d)
 }
 
-/// `x || d` — `0` falsy di versi awal, jadi nol ikut diganti `d`.,
-/// , dan memakainya untuk stamina: nol berarti "belum
-/// pernah pakai", bukan "kehabisan".
+/// Alias [`coalesce`] untuk pembacaan field opsional.
 pub(crate) fn or_default(v: Option<i64>, d: i64) -> i64 {
-    match v {
-        Some(x) if x != 0 => x,
-        _ => d,
-    }
+    coalesce(v, d)
 }
 
-/// `if (!user.rpg) user.rpg = {}` — objek `rpg` siap diubah.
 pub(crate) fn rpg_map(ctx: &Ctx) -> Map<String, Value> {
     ctx.user_field("rpg")
         .and_then(Value::as_object)
@@ -50,7 +40,6 @@ pub(crate) fn rpg_map(ctx: &Ctx) -> Map<String, Value> {
         .unwrap_or_default()
 }
 
-/// `if (!user.inventory) user.inventory = {}`.
 pub(crate) fn inventory_map(ctx: &Ctx) -> Map<String, Value> {
     ctx.user_field("inventory")
         .and_then(Value::as_object)
@@ -58,15 +47,10 @@ pub(crate) fn inventory_map(ctx: &Ctx) -> Map<String, Value> {
         .unwrap_or_default()
 }
 
-/// `Number.prototype.toLocaleString()` tanpa argumen locale. Default runtime
-/// Node adalah `en-US`, jadi pemisah ribuan koma (`5000` → `5,000`) — beda
-/// dari `toLocaleString("id-ID")` yang memakai titik.
 pub(crate) fn thousands_en(n: i64) -> String {
     thousands_id(n as f64).replace('.', ",")
 }
 
-/// `db.updateExp` — TANPA cek level, jadi `rpg` tidak
-/// ikut disentuh meski level naik.
 pub(crate) fn exp_gain_only(old_exp: i64, gain: i64) -> i64 {
     if old_exp == -1 {
         -1
@@ -75,10 +59,6 @@ pub(crate) fn exp_gain_only(old_exp: i64, gain: i64) -> i64 {
     }
 }
 
-/// `addExpWithLevelCheck` minus kartu level-up (canvas +
-/// `sock.sendMedia`, tidak tersedia). Panggil SESUDAH plugin mengurangi
-/// stamina: `checkAndNotifyLevelUp` menimpa `stamina`/`health`/`mana`
-/// maksimum baru kalau level naik.
 pub(crate) fn apply_exp(rpg: &mut Map<String, Value>, old_exp: i64, gain: i64) -> i64 {
     let new_exp = exp_gain_only(old_exp, gain);
     let new_level = crate::user::exp::calculate_level(new_exp);
@@ -114,15 +94,6 @@ pub(crate) fn rpg_int(rpg: &Map<String, Value>, key: &str) -> Option<i64> {
     rpg.get(key).and_then(Value::as_i64)
 }
 
-/// `db.getUser(jid)` untuk JID orang lain, di luar `sender` — satu-satunya
-/// bar yang tersedia adalah `Participant.data` dari roster grup.
-///
-/// `Keterbatasan:` `Ctx` tidak punya pembacaan store untuk JID sembarang, jadi
-/// private chat (atau mention ke non-anggota) bar selalu `None` walau row-nya
-/// ada. Tambahkan `user_entry(jid)` ke `Ctx` kalau router mau menutup celah ini;
-/// sementara ini plugin yang butuh row target (`marry`, `transfer`) treating
-/// `None` sebagai "belum pernah ada", sama seperti `db.getUser` yang mengembalikan
-/// objek kosong lewat `db.setUser(target)`.
 pub(crate) fn roster_row<'a>(ctx: &'a Ctx, jid: &str) -> Option<&'a Value> {
     ctx.roster
         .participants
@@ -149,7 +120,6 @@ pub(crate) fn roster_inventory(ctx: &Ctx, jid: &str) -> Map<String, Value> {
         .unwrap_or_default()
 }
 
-/// `x.split("@")[0]`.
 pub(crate) fn jid_name(jid: &str) -> &str {
     jid.split('@').next().unwrap_or(jid)
 }
@@ -187,11 +157,9 @@ pub fn jualan(ctx: Ctx) -> Reply {
     let gacha = math_random();
 
     if gacha < 0.2 {
-        // Cabang rugi: TIDAK memanggil `addExpWithLevelCheck`, jadi exp utuh.
         let rugi = roll_incl(5000, 14999);
         let koin = (koin - rugi).max(0);
         return Reply::sequence_text([
-            // Pesan sebelum jeda `setTimeout`.
             "Cangcimen cangcimen! Kacang kuaci permen! 🍬\n\
              Nawarin dagangan ke orang lewat... 🗣️"
                 .to_string(),
@@ -217,8 +185,6 @@ pub fn jualan(ctx: Ctx) -> Reply {
     let exp_gain = earning / 20;
     let new_exp = apply_exp(&mut rpg, old_exp, exp_gain);
 
-    // (cabang laku keras) dan (cabang biasa)
-    // punya judul, baris omzet, dan penutup yang BERBEDA.
     let txt = if gacha > 0.85 {
         ctx.tr_fill(
             "plugins.jualan.ke0b090b7a2",
@@ -240,7 +206,6 @@ pub fn jualan(ctx: Ctx) -> Reply {
     };
 
     Reply::sequence_text([
-        // Pesan sebelum jeda `setTimeout`.
         "Cangcimen cangcimen! Kacang kuaci permen! 🍬\n\
          Nawarin dagangan ke orang lewat... 🗣️"
             .to_string(),
@@ -270,8 +235,6 @@ mod tests {
         (oktz_plugin_api::find("jualan").unwrap().handler)(ctx)
     }
 
-    /// Teks balasan TERAKHIR — pesan hasil. Plugin ini mengirim satu pesan
-    /// lagi sebelum jeda `setTimeout`, jadi `Reply::Sequence` berisi dua teks.
     fn text_of(r: &Reply) -> String {
         let semua = crate::rpg::heal::reply_texts(r);
         assert!(!semua.is_empty(), "harus ada teks");
@@ -290,7 +253,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("jualan").unwrap();
         assert_eq!(p.meta.name, "jualan");
         assert_eq!(p.meta.alias, ["dagang", "pedagang"]);
@@ -312,9 +275,7 @@ mod tests {
     }
 
     #[test]
-    fn zero_stamina_is_still_zero_because_the_js_guard_uses_nullish_coalescing() {
-        // `user.rpg.stamina ?? 100` — unlike `|| 100`, 0 survives, so a user
-        // who spent all stamina really is told off.
+    fn zero_stamina_is_preserved_and_blocks_selling() {
         let r = run(serde_json::json!({"rpg": {"stamina": 0}}));
         let t = text_of(&r);
         assert!(t.starts_with("Kaki lemes kebanyakan keliling!"), "{t}");
@@ -408,8 +369,6 @@ mod tests {
 
     #[test]
     fn losses_never_drive_the_balance_below_zero() {
-        // `Math.max(0, koin - rugi)` — koin 0 dan rugi besar tetap 0, bukan
-        // negatif.
         for _ in 0..200 {
             let r = run(serde_json::json!({"rpg": {"stamina": 100}, "koin": 0, "exp": 0}));
             assert!(written(&r)["koin"].as_i64().unwrap() >= 0);
@@ -418,7 +377,6 @@ mod tests {
 
     #[test]
     fn an_infinite_exp_user_stays_infinite() {
-        // `user.exp !== -1` jadi -1 berarti "exp dimatikan", bukan nol.
         for _ in 0..200 {
             let r = run(serde_json::json!({"rpg": {"stamina": 100}, "koin": 0, "exp": -1}));
             if let Some(exp) = written(&r).get("exp") {
@@ -429,8 +387,6 @@ mod tests {
 
     #[test]
     fn a_level_crossing_overwrites_the_stamina_we_just_spent() {
-        // 9999 EXP -> 10000 = level 2. `checkAndNotifyLevelUp` mengisi ulang
-        // stamina ke maxStamina = 105, menimpa pengurangan 18.
         let r = run(serde_json::json!({"rpg": {"stamina": 100}, "koin": 0, "exp": 9999}));
         let d = written(&r);
         if d.get("exp")
@@ -446,9 +402,9 @@ mod tests {
 
     #[test]
     fn the_helper_contracts_hold() {
-        assert_eq!(coalesce(Some(0), 100), 0, "?? tidak mengganti nol");
+        assert_eq!(coalesce(Some(0), 100), 0);
         assert_eq!(coalesce(None, 100), 100);
-        assert_eq!(or_default(Some(0), 100), 100, "|| mengganti nol");
+        assert_eq!(or_default(Some(0), 100), 0);
         assert_eq!(or_default(None, 100), 100);
         assert_eq!(exp_gain_only(-1, 999), -1);
         assert_eq!(exp_gain_only(9_999_999_500, 1000), MAX_EXP);

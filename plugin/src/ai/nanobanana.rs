@@ -1,6 +1,6 @@
 //! Edit gambar dengan prompt lewat `oktz_scraper::seaart::live3d` (api-faa).
 //!
-//! `Keterbatasan:` versi awal bereaksi `🕕` lalu `✅`/`❌`; `Reply::with_reaction` hanya satu
+//! `Keterbatasan:` plugin ini bereaksi `🕕` lalu `✅`/`❌`; `Reply::with_reaction` hanya satu
 //! emoji, jadi hanya reaksi penutup yang dibawa.
 
 use oktz_plugin_api::{Ctx, IncomingKind, MediaSource, Reply, plugin};

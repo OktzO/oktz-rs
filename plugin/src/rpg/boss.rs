@@ -96,8 +96,6 @@ fn available(level: i64) -> Vec<&'static Boss> {
         .collect()
 }
 
-/// `BOSSES.reduce((a, b) => (a.minLevel < b.minLevel ? a: b))` — tabel sudah
-/// urut, jadi `min_by_key` memberi hasil yang sama.
 fn lowest() -> &'static Boss {
     BOSSES
         .iter()
@@ -105,12 +103,10 @@ fn lowest() -> &'static Boss {
         .expect("tabel tidak kosong")
 }
 
-/// `Math.floor((user.koin || 0) * 0.15)` — penalti koin saat kalah.
 fn loss_gold(koin: i64) -> i64 {
     (koin as f64 * 0.15).floor() as i64
 }
 
-/// `Math.max(1, health - 50)` — lantai 1 HP, bukan 0.
 fn loss_health(health: i64) -> i64 {
     (health - 50).max(1)
 }
@@ -124,7 +120,6 @@ struct Fight {
 }
 
 /// `while (userHp > 0 && bossHp > 0 && round < 15)` — crit memakai
-/// `Math.random()` yang SAMA untuk multiplier dan penanda log.
 fn fight(user_attack: i64, user_defense: i64, max_hp: i64, boss: &Boss) -> Fight {
     let (mut user_hp, mut boss_hp, mut round) = (max_hp, boss.1, 0);
     let mut log = Vec::new();
@@ -200,7 +195,6 @@ pub fn boss(ctx: Ctx) -> Reply {
         ));
     }
 
-    // `user.rpg.stamina ?? 100` — `??`, bukan `||`.
     let stamina = coalesce(rpg_int(&rpg, "stamina"), 100);
     if stamina < STAMINA_COST {
         return Reply::text(ctx.tr_fill(
@@ -220,7 +214,6 @@ pub fn boss(ctx: Ctx) -> Reply {
 
     let f = fight(user_attack, user_defense, max_hp, chosen);
 
-    // Perkenalan boss sebelum jeda `setTimeout`.
     let intro = ctx.tr_fill(
         "plugins.boss.k71fe1a07b4",
         &[
@@ -289,7 +282,6 @@ pub fn boss(ctx: Ctx) -> Reply {
         });
     }
 
-    // Kalah: `Math.max(1, (health || 100) - 50)` — HP tidak boleh 0.
     let gold_loss = loss_gold(crate::common::int_field(&ctx, "koin"));
     let left_hp = loss_health(or_default(rpg_int(&rpg, "health"), 100));
     rpg.insert("health".into(), serde_json::json!(left_hp));
@@ -344,7 +336,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("boss").unwrap();
         assert_eq!(p.meta.name, "boss");
         assert_eq!(p.meta.alias, ["raidboss", "bigboss"]);
@@ -364,7 +356,6 @@ mod tests {
         }
     }
 
-    /// `user.level` default 1 dan `minLevel` terkecil 8 — level 1 gagal total.
     #[test]
     fn a_new_player_is_locked_out_of_every_boss() {
         for user in [
@@ -433,7 +424,7 @@ mod tests {
     #[test]
     fn a_loss_leaves_at_least_one_hp_and_fifteen_percent_of_the_purse() {
         // Penalti dihitung fungsi, bukan satu duel acak yang kebetulan kalah.
-        assert_eq!(loss_health(100), 50, "Math.max(1, 100 - 50)");
+        assert_eq!(loss_health(100), 50, "lantai 1 HP: 100 - 50");
         assert_eq!(loss_gold(10_000), 1_500, "floor(15% dari 10.000)");
         assert_eq!(loss_gold(999), 149, "floor, bukan round");
         assert_eq!(loss_gold(0), 0);
@@ -459,7 +450,6 @@ mod tests {
         assert!(data.get("inventory").is_none(), "kalah tak melepas loot");
     }
 
-    /// `Math.max(1...)` — HP 0 masih naik ke 1, bukan 0.
     #[test]
     fn the_loss_floor_is_one_hp_not_zero() {
         assert_eq!(loss_health(1), 1, "1 - 50 -> max(1, -49)");
@@ -468,10 +458,6 @@ mod tests {
         assert_eq!(loss_health(50), 1, "tepat 50 tidak nol");
         assert_eq!(loss_health(51), 1);
 
-        // health 1 = `max_hp` 1 + level 8 * 5, jadi bossPasti kill di ronde
-        // pertama — lantai 1 HP benar-benar tertulis ke store.
-        // (`attack` 1 + level 8 * 3 = 25, damage minimal 20 per ronde, jadi
-        // 350 HP boss mustahil habis dalam 15 ronde.)
         let r = run(
             serde_json::json!({ "level": 8, "rpg": { "stamina": 100, "attack": 1, "defense": 1, "health": 1 }, "koin": 0 }),
         );
@@ -488,7 +474,7 @@ mod tests {
     }
 
     #[test]
-    fn the_boss_table_keeps_every_js_row() {
+    fn boss_table_contains_all_entries() {
         assert_eq!(BOSSES.len(), 7);
         assert_eq!(
             BOSSES[0],
@@ -517,10 +503,8 @@ mod tests {
         assert_eq!(lowest().3, 8, "Undead King adalah minLevel paling rendah");
     }
 
-    /// , `:156-161`, `:184-192` — tiga pesan berurutan
-    /// teks persis sama seperti versi awal.
     #[test]
-    fn output_sama_dengan_js() {
+    fn output_matches_expected() {
         let r = run(
             serde_json::json!({ "level": 30, "rpg": { "stamina": 100, "attack": 5_000, "defense": 5_000, "health": 100 }, "koin": 0, "exp": 0 }),
         );

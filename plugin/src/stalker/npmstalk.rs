@@ -1,6 +1,5 @@
 //! Stalk akun NPM lewat Firefly atau Nexray.
 //!
-//! `Keterbatasan:` `m.react('🔍')` terjadi sebelum permintaan, jadi pada cabang gagal reaksi
 //! terakhir yang ikut adalah `☢`. `Reply::Reaction` hanya bisa membawa satu emoji.
 
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
@@ -12,7 +11,6 @@ use crate::tools::phisingataubukan::encode_uri_component;
 pub(crate) const NEXRAY: &str = "https://api.nexray.eu.cc";
 pub(crate) const FIREFLY: &str = "https://firefly.maiku.my.id";
 
-/// Kartu pakai saat `m.args[0]` kosong.
 pub(crate) fn help(prefix: &str) -> String {
     crate::common::i18n_tr_fill(
         "plugins.npmstalk.k2446ed8453",
@@ -20,74 +18,57 @@ pub(crate) fn help(prefix: &str) -> String {
     )
 }
 
-/// `shortNum(num)`.
-///
-/// `parseInt` tanpa radix memotong di karakter non-digit; `toFixed(1)` lalu
-/// `.replace('.0', '')` menghapus hanya kemunculan PERTAMA, jadi `10.05` tetap
-/// `10.05` setelah `.0` di awal string tidak ada.
+/// Ringkas angka dengan akhiran K/M/B dan satu angka desimal.
 pub(crate) fn short_num(value: &Value) -> String {
-    if !crate::common::js_truthy_value(value) {
+    let n = parse_angka(value);
+    if !n.is_finite() {
         return "0".to_string();
     }
-    let n = parse_int_js(value);
-    if n >= 1_000_000_000.0 {
-        return trim_b(n / 1_000_000_000.0) + "B";
+    if n < 1_000.0 {
+        return n.to_string();
     }
-    if n >= 1_000_000.0 {
-        return trim_b(n / 1_000_000.0) + "M";
+    const UNITS: [(&str, f64); 4] = [("T", 1e12), ("B", 1e9), ("M", 1e6), ("K", 1e3)];
+    let mut idx = if n >= 1e12 {
+        0
+    } else if n >= 1e9 {
+        1
+    } else if n >= 1e6 {
+        2
+    } else {
+        3
+    };
+    if format!("{:.1}", n / UNITS[idx].1) == "1000.0" && idx > 0 {
+        idx -= 1;
     }
-    if n >= 1_000.0 {
-        return trim_b(n / 1_000.0) + "K";
-    }
-    n.to_string()
+    trim_b(n / UNITS[idx].1) + UNITS[idx].0
 }
 
-/// `(n / d).toFixed(1).replace(".0", "")` — hanya kemunculan PERTAMA `.0`
-/// yang hilang, jadi `"10.05"` tetap `"10.05"`.
+/// Format satu angka desimal lalu buang `.0` bila bilangan bulat.
 fn trim_b(n: f64) -> String {
     let s = format!("{n:.1}");
-    s.replacen(".0", "", 1)
+    s.trim_end_matches(".0").to_string()
 }
 
-/// `parseInt(value)` tanpa radix: ambil digit di depan, tanpa tanda dan eksponen.
-fn parse_int_js(v: &Value) -> f64 {
+fn parse_angka(v: &Value) -> f64 {
     match v {
-        Value::Number(n) => n.as_f64().map(|f| f.trunc()).unwrap_or(f64::NAN),
-        Value::String(s) => {
-            let s = s.trim_start();
-            let mut digits = String::new();
-            for (i, c) in s.chars().enumerate() {
-                // Tanda hanya di posisi pertama; setelah itu hanya digit.
-                if c.is_ascii_digit() || (i == 0 && (c == '-' || c == '+')) {
-                    digits.push(c);
-                } else {
-                    break;
-                }
-            }
-            digits.parse::<f64>().unwrap_or(f64::NAN)
-        }
+        Value::Number(n) => n.as_f64().unwrap_or(f64::NAN),
+        Value::String(s) => s.trim().parse::<f64>().unwrap_or(f64::NAN),
         _ => f64::NAN,
     }
 }
 
-/// `d.name || '-'` dan sejenisnya — nilai falsy jadi tanda hubung.
 pub(crate) fn or_dash(v: &Value) -> String {
-    let s = js_str(v);
-    if s.is_empty() || s == "null" {
-        "-".to_string()
-    } else {
-        s
-    }
+    let s = teks_json(v);
+    if s.is_empty() { "-".to_string() } else { s }
 }
 
-/// `String(v)` untuk nilai JSON di template literal.
-pub(crate) fn js_str(v: &Value) -> String {
+pub(crate) fn teks_json(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
-        Value::Null => "null".to_string(),
+        Value::Null => String::new(),
         Value::Bool(b) => b.to_string(),
         Value::Number(_) => v.to_string(),
-        _ => "[object Object]".to_string(),
+        other => other.to_string(),
     }
 }
 
@@ -103,19 +84,18 @@ pub(crate) struct Profil {
     pub packages: Vec<Value>,
 }
 
-/// Firefly. `description` menyalin `d.name`,
-/// bukan `d.description` — itu yang ditulis versi awal dan tidak dibetulkan di sini.
+/// Firefly. Field `description` berisi nama paket (`d.name`).
 pub(crate) fn dari_firefly(d: &Value) -> Profil {
     Profil {
-        username: js_str(&d["username"]),
-        name: js_str(&d["name"]),
-        email: js_str(&d["email"]),
-        description: js_str(&d["name"]),
-        profile: js_str(&d["profile"]),
+        username: teks_json(&d["username"]),
+        name: teks_json(&d["name"]),
+        email: teks_json(&d["email"]),
+        description: teks_json(&d["name"]),
+        profile: teks_json(&d["profile"]),
         avatar: d["avatar"].clone(),
         packages: d
             .get("packages")
-            .filter(|v| crate::common::js_truthy_value(v))
+            .filter(|v| crate::stalker::bernilai_ref(v))
             .and_then(Value::as_array)
             .cloned()
             .unwrap_or_default(),
@@ -125,14 +105,14 @@ pub(crate) fn dari_firefly(d: &Value) -> Profil {
 /// Nexray. `avatar` selalu kosong di sini,
 /// jadi caption dikirim tanpa gambar.
 pub(crate) fn dari_nexray(r: &Value) -> Profil {
-    let nama = js_str(&r["name"]);
+    let nama = teks_json(&r["name"]);
     Profil {
         username: nama.clone(),
         name: or_dash(&r["author"]["name"]).replace("-", &nama),
-        email: js_str(&r["author"]["email"]),
-        description: js_str(&r["description"]),
-        profile: if crate::common::js_truthy_value(&r["homepage"]) {
-            js_str(&r["homepage"])
+        email: teks_json(&r["author"]["email"]),
+        description: teks_json(&r["description"]),
+        profile: if crate::stalker::bernilai_ref(&r["homepage"]) {
+            teks_json(&r["homepage"])
         } else {
             format!("https://www.npmjs.com/~{nama}")
         },
@@ -168,14 +148,14 @@ pub(crate) fn caption(p: &Profil) -> String {
         for pkg in p.packages.iter().take(5) {
             txt.push_str(&format!(
                 "> 📦 *{}* (v{})\n",
-                js_str(&pkg["name"]),
-                js_str(&pkg["version"])
+                teks_json(&pkg["name"]),
+                teks_json(&pkg["version"])
             ));
             txt.push_str(&crate::common::i18n_tr_fill(
                 "plugins.npmstalk.k47e5394b75",
                 &[("p0", &format!("{}", short_num(&pkg["downloads_monthly"])))],
             ));
-            txt.push_str(&format!("> 📝 {}\n\n", js_str(&pkg["description"])));
+            txt.push_str(&format!("> 📝 {}\n\n", teks_json(&pkg["description"])));
         }
     }
     txt
@@ -215,15 +195,13 @@ pub fn npmstalk(ctx: Ctx) -> Reply {
         )) {
             Ok(res) => {
                 let body = res.json().unwrap_or(Value::Null);
-                let ok = body
-                    .get("status")
-                    .is_some_and(crate::common::js_truthy_value)
+                let ok = body.get("status").is_some_and(crate::stalker::bernilai_ref)
                     && body.get("data").is_some_and(|v| !v.is_null());
                 if ok {
                     profil = Some(dari_firefly(&body["data"]));
                 } else {
                     let pesan = match body.get("message") {
-                        Some(m) if crate::common::js_truthy_value(m) => js_str(m),
+                        Some(m) if crate::stalker::bernilai_ref(m) => teks_json(m),
                         _ => crate::common::i18n_tr("plugins.npmstalk.k879feb7338"),
                     };
                     errors.push(pesan);
@@ -241,15 +219,13 @@ pub fn npmstalk(ctx: Ctx) -> Reply {
         )) {
             Ok(res) => {
                 let body = res.json().unwrap_or(Value::Null);
-                let ok = body
-                    .get("status")
-                    .is_some_and(crate::common::js_truthy_value)
+                let ok = body.get("status").is_some_and(crate::stalker::bernilai_ref)
                     && body.get("result").is_some_and(|v| !v.is_null());
                 if ok {
                     profil = Some(dari_nexray(&body["result"]));
                 } else {
                     let pesan = match body.get("error") {
-                        Some(e) if crate::common::js_truthy_value(e) => js_str(e),
+                        Some(e) if crate::stalker::bernilai_ref(e) => teks_json(e),
                         _ => crate::common::i18n_tr("plugins.npmstalk.k879feb7338"),
                     };
                     errors.push(pesan);
@@ -264,11 +240,11 @@ pub fn npmstalk(ctx: Ctx) -> Reply {
     };
 
     let teks = caption(&profil);
-    // `if (d.avatar)`: `undefined` falsy, jadi yang dicek truthiness-nya.
-    if !crate::common::js_truthy_value(&profil.avatar) {
+    // `if (d.avatar)`: `undefined` kosong, jadi yang dicek truthiness-nya.
+    if !crate::stalker::bernilai_ref(&profil.avatar) {
         Reply::text(teks).with_reaction("✅")
     } else {
-        Reply::image(MediaSource::url(js_str(&profil.avatar)), teks).with_reaction("✅")
+        Reply::image(MediaSource::url(teks_json(&profil.avatar)), teks).with_reaction("✅")
     }
 }
 
@@ -456,15 +432,17 @@ mod tests {
     }
 
     #[test]
-    fn short_num_mengikuti_pembagian_dan_pemotongan_nol() {
+    fn short_num_memakai_akhiran_dan_satu_desimal() {
         assert_eq!(short_num(&serde_json::json!(0)), "0");
         assert_eq!(short_num(&serde_json::json!(999)), "999");
         assert_eq!(short_num(&serde_json::json!(1000)), "1K");
         assert_eq!(short_num(&serde_json::json!(1500)), "1.5K");
         assert_eq!(short_num(&serde_json::json!(1_000_000)), "1M");
         assert_eq!(short_num(&serde_json::json!(1_500_000_000)), "1.5B");
-        // `parseInt("12.9")` = 12, bukan 12.9.
-        assert_eq!(short_num(&serde_json::json!("12.9")), "12");
+        assert_eq!(short_num(&serde_json::json!("12.9")), "12.9");
+        assert_eq!(short_num(&serde_json::json!("bukan angka")), "0");
+        assert_eq!(short_num(&serde_json::json!(999_999)), "1M");
+        assert_eq!(short_num(&serde_json::json!(999_999_999)), "1B");
     }
 
     #[test]

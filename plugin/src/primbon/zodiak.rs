@@ -142,7 +142,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("zodiak").unwrap();
         assert_eq!(p.meta.name, "zodiak");
         assert_eq!(p.meta.alias, ["horoscope", "ramalan"]);
@@ -169,7 +169,6 @@ mod tests {
             assert!(t.starts_with("⭐ *ᴢᴏᴅɪᴀᴋ*"), "{arg:?}: {t}");
             assert!(t.contains("• aries"), "{arg:?}: {t}");
             assert!(t.contains("• pisces"), "{arg:?}: {t}");
-            // Tidak ada reaksi: versi awal `return` sebelum `m.react`.
             assert!(matches!(
                 r.without_mutations().tanpa_reaksi(),
                 Reply::Text { .. }
@@ -177,7 +176,6 @@ mod tests {
         }
     }
 
-    /// `.zodiak Aries` — `toLowerCase()` sebelum cek ke `validZodiacs`.
     #[test]
     fn the_sign_is_lowercased_before_the_membership_check() {
         let r = run_with(Arc::new(NoHttp), Some("ARIES"));
@@ -216,7 +214,7 @@ mod tests {
     }
 
     #[test]
-    fn a_falsy_status_or_data_gives_the_failure_message() {
+    fn false_or_missing_status_or_data_gives_failure_message() {
         for body in [
             serde_json::json!({ "data": {} }),
             serde_json::json!({ "status": true }),

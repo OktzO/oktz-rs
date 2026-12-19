@@ -1,18 +1,7 @@
-//! Random gambar anime/reaksi (nekos.best).
+//! Random gambar anime/reaksi dari `nekos.best` (dan `otakugifs` untuk `lick`).
 //!
-//! `Keterbatasan:` sumber lama `api.nexray.eu.cc/random/anime` (500) dan
-//! `api.nexray.web.id/random/loli` (301 ke host mati) sudah mati sejak 2026-11-15; tipe
-//! yang didukung pindah ke `nekos.best/api/v2/<tipe>` dan `lick` ke `otakugifs.xyz`. Alur:
-//! unduh JSON (wajib UA browser — tanpa UA nekos.best balas 403), ambil
-//! `results[0].url`/`url`, lalu unduh byte-nya. 7 tipe tanpa sumber hidup dipetakan ke tipe
-//! terdekat — lihat [`tipe_efektif`].
-//!
-//! `Keterbatasan:` pengiriman view-once interaktif (`generateWAMessageFromContent` +
-//! `relayMessage`) dan tombol `quick_reply` "Lanjut Cari Lagi?" tidak ada di `Reply` —
-//! gambar dikirim biasa. Reaksi `🖼️` dibuang: membungkus media dengan `with_reaction`
-//! membuat gambar tidak pernah di-upload (lihat `random/cecanindo.rs`). Deteksi GIF tetap
-//! jalan: byte diambil lewat `ctx.http` lalu dicek magic `GIF` seperti, dan GIF dikirim
-//! sebagai video `gifPlayback`.
+//! Alur: unduh JSON dengan UA browser, ambil `results[0].url`/`url`, lalu unduh byte-nya.
+//! Tipe tanpa sumber hidup dipetakan ke tipe terdekat — lihat [`tipe_efektif`].
 
 use oktz_plugin_api::{Ctx, HttpCall, MediaSource, Reply, plugin};
 use serde_json::Value;
@@ -138,7 +127,6 @@ pub fn anime(ctx: Ctx) -> Reply {
     // Tipe Nexray: unduh byte, deteksi GIF dari magic-nya.
     if NEXRAY_TYPES.contains(&cmd.as_str()) {
         let Some(data) = ambil_gambar(&ctx, &url_json(&cmd)) else {
-            // `catch` → `m.react('☢')` + `te(...)`.
             return Reply::text(error_template(&ctx)).with_reaction("☢");
         };
         let is_gif = data.len() > 3 && data[0] == 0x47 && data[1] == 0x49 && data[2] == 0x46;
@@ -262,7 +250,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_sama_dengan_js() {
+    fn metadata_matches_expected() {
         let p = oktz_plugin_api::find("loli").unwrap();
         assert_eq!(p.meta.name, "loli");
         assert_eq!(p.meta.commands, NEXRAY_TYPES.to_vec());

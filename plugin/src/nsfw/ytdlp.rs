@@ -3,10 +3,6 @@
 //! URL dari pengirim divalidasi domain dulu, lalu metadata (`-j`) dicek
 //! (judul/tag terlarang, durasi), baru unduhan mp4 ≤ 360p ≤ 25 MB ke berkas
 //! temp unik; byte dibaca, berkas dihapus. Satu proses yt-dlp sekaligus.
-//!
-//! stdout/stderr proses diarahkan ke berkas temp, bukan pipe: keluaran `-j`
-//! bisa puluhan KB dan memenuhi buffer pipe (64 KiB) sebelum kita membacanya
-//! — proses akan menunggu selamanya, dan batas waktu salah menghukumnya.
 
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 use std::path::{Path, PathBuf};

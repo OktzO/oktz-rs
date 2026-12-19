@@ -1,14 +1,9 @@
-//! `src/scraper/reelsvideo.js` — POST form ke `reelsvideo.io` dengan
-//! tanda tangan md5.
+//! POST form ke `reelsvideo.io` dengan tanda tangan md5.
 //!
-//! Yang disalin persis:
-//! - `ts = Math.floor(Date.now() / 1000)`, `tt = md5(ts + "X-Fc-Pp-Ty-eZ")`.
-//! - Body `URLSearchParams` (spasi jadi `+`, encoding form-urlencoded —
-//!   bukan `encodeURIComponent`).
-//! - `type` ditentukan urutan carousel → video → photo → unknown.
-//!
-//! Cheerio tidak ada di Rust: HTML dipindai dengan regex sederhana
-//! (bukan parser HTML penuh); perbedaan yang diketahui ada di laporan.
+//! - `ts` = detik epoch, `tt = md5("{ts}X-Fc-Pp-Ty-eZ")`.
+//! - Body form-urlencoded (spasi menjadi `+`).
+//! - `type` ditentukan dengan urutan carousel → video → photo → unknown.
+//! - HTML dipindai dengan regex tag sederhana.
 
 use md5::{Digest, Md5};
 use oktz_plugin_api::{HttpCall, HttpError, HttpGet};
@@ -17,7 +12,7 @@ use serde_json::{Map, Value, json};
 
 use crate::common::decode_entitas;
 
-/// `reelsvideo(url)` (`reelsvideo.js:23-70`).
+/// Unduh media ReelsVideo dari URL Instagram.
 pub fn reelsvideo(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     let ts = detik_sekarang();
     let tt = md5_hex(&format!("{ts}X-Fc-Pp-Ty-eZ"));
@@ -107,7 +102,7 @@ pub fn reelsvideo(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     Ok(Value::Object(out))
 }
 
-/// `Math.floor(Date.now() / 1000)`.
+/// Detik sejak epoch UNIX.
 fn detik_sekarang() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -115,16 +110,15 @@ fn detik_sekarang() -> u64 {
         .unwrap_or(0)
 }
 
-/// `createHash("md5").update(teks).digest("hex")`.
+/// MD5 hex huruf kecil.
 fn md5_hex(teks: &str) -> String {
     let mut h = Md5::new();
     h.update(teks.as_bytes());
     h.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// `URLSearchParams.toString()` JS: spasi `+`, hanya alfanumerik dan
-/// `* - . _` dibiarkan — beda dari `encodeURIComponent` (spasi `%20`,
-/// `!'()~` dibiarkan).
+/// Encode form-urlencoded: spasi `+`, alfanumerik dan `* - . _` dibiarkan,
+/// sisanya persen huruf besar.
 fn form_urlencoded(bagian: &[(&str, String)]) -> String {
     bagian
         .iter()
@@ -175,7 +169,7 @@ impl Elemen<'_> {
         &self.dokumen[self.isi_mulai..self.akhir]
     }
 
-    /// `$(...).attr("nama")` — nilai atribut (entitas HTML didekode).
+    /// Nilai atribut `nama` (entitas HTML didekode).
     fn attr(&self, nama: &str) -> Option<String> {
         attr(self.tag, nama)
     }
@@ -185,7 +179,6 @@ impl Elemen<'_> {
         ada_attr(self.tag, nama)
     }
 
-    /// `$(...).hasClass("kelas")`.
     fn kelas(&self, kelas: &str) -> bool {
         punya_kelas(self.tag, kelas)
     }
@@ -256,14 +249,14 @@ fn ada_attr(tag: &str, nama: &str) -> bool {
     Regex::new(&pola).unwrap().is_match(tag)
 }
 
-/// `$(...).hasClass(...)` — token kelas dipisah spasi.
+/// Token kelas pada atribut `class`, dipisah spasi.
 fn punya_kelas(tag: &str, kelas: &str) -> bool {
     attr(tag, "class")
         .map(|c| c.split_whitespace().any(|k| k == kelas))
         .unwrap_or(false)
 }
 
-/// `$(...).text()` — tag dibuang, entitas HTML didekode.
+/// Teks elemen: tag dibuang, entitas HTML didekode.
 fn teks(isi: &str) -> String {
     static RE: std::sync::LazyLock<Regex> =
         std::sync::LazyLock::new(|| Regex::new(r"(?is)<[^>]*>").unwrap());

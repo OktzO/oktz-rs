@@ -1,9 +1,4 @@
 //! Kirim lagu dari koleksi `Rez4-3yz/Music-rd`.
-//!
-//! `Keterbatasan:` `sock.sendMedia(..., { type: 'audio' })` di versi awal menerima URL dan
-//! mengunduhnya sendiri. Di Rust `Reply::audio(MediaSource::url(..))` juga menampilkan URL,
-//! jadi bentuknya sama — bedanya hanya file_name: versi awal tidak menentukan nama berkas
-//! untuk audio ini, dan `Reply::Audio` juga tidak punya kolom itu.
 
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 
@@ -19,22 +14,10 @@ pub(crate) fn url_lagu(nomor: i64) -> String {
     format!("https://raw.githubusercontent.com/Rez4-3yz/Music-rd/master/music/music{nomor}.mp3")
 }
 
-/// `m.command.replace('music','')` lalu `parseInt`.
-///
-/// `replace` versi awal hanya mengganti kemunculan PERTAMA, jadi command
-/// `music1music2` jadi `1music2` — `parseInt` membaca `1` saja. Nomor di luar
-/// 1..65 ditolak.
+/// Ambil nomor lagu 1..65 dari nama command `music<N>`.
 pub(crate) fn nomor_lagu(command: &str) -> Option<i64> {
-    let sisa = match command.find("music") {
-        Some(i) => &command[i + "music".len()..],
-        None => command,
-    };
-    let angka = crate::common::parse_int(sisa)?;
-    if (1..=65).contains(&angka) {
-        Some(angka)
-    } else {
-        None
-    }
+    let angka = command.strip_prefix("music")?.parse::<i64>().ok()?;
+    (1..=65).contains(&angka).then_some(angka)
 }
 
 #[plugin(
@@ -66,9 +49,7 @@ pub fn music(ctx: Ctx) -> Reply {
         return Reply::text(DAFTAR);
     };
 
-    // `m.react('🕕')` lalu media lalu `m.react('✅')`
-    // `Reply::Reaction` hanya membawa satu reaksi, jadi
-    // ikut adalah reaksi penutup (konvensi repo).
+    // `Reply` hanya membawa satu reaksi; pakai reaksi sukses.
     Reply::audio(MediaSource::url(url_lagu(nomor))).with_reaction("✅")
 }
 
@@ -102,13 +83,11 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js() {
-        // Kartu "Tersedia" persis seperti versi awal.
+    fn teks_kartu_dan_gagal() {
         assert_eq!(
             DAFTAR,
             "🎵 *ᴍᴜsɪᴄ ᴄᴏʟʟᴇᴄᴛɪᴏɴ*\n\n> Tersedia: .music1 - .music65"
         );
-        // Pesan gagal persis seperti versi awal.
         assert_eq!(
             GAGAL,
             "❌ *ᴇʀʀᴏʀ*\n\n> Musik tidak ditemukan atau gagal diambil."
@@ -116,7 +95,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_sama_dengan_js() {
+    fn metadata_lengkap() {
         let p = oktz_plugin_api::find("music").unwrap();
         assert_eq!(p.meta.name, "music");
         assert_eq!(p.meta.category, "media");
@@ -153,6 +132,9 @@ mod tests {
         assert_eq!(nomor_lagu("music66"), None);
         assert_eq!(nomor_lagu("music"), None);
         assert_eq!(nomor_lagu("musik1"), None);
+        assert_eq!(nomor_lagu("music1music2"), None);
+        assert_eq!(nomor_lagu("2music"), None);
+        assert_eq!(nomor_lagu("music2abc"), None);
     }
 
     #[test]
@@ -185,7 +167,7 @@ mod tests {
     }
 
     #[test]
-    fn url_lagu_mengikuti_pola_js() {
+    fn url_lagu_mengikuti_nomor() {
         assert_eq!(
             url_lagu(1),
             "https://raw.githubusercontent.com/Rez4-3yz/Music-rd/master/music/music1.mp3"

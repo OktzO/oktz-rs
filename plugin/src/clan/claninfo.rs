@@ -1,17 +1,11 @@
 //! Tampilkan detail satu clan (level, exp bar, war stats).
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
+use serde_json::Value;
 
 use crate::clan::clancreate::{clans, emblem, field_i64, field_str_or, find_clan, members};
 use crate::common::jid_number;
 
-/// `expBar(exp, nextLevel)` — target `level * 10000`, isi dibulatkan ke 0..=10
-/// sel dari 10.
-///
-/// `progress` TIDAK dijaga untuk `target == 0`: di versi awal `exp / 0` jadi `Infinity`
-/// (atau `NaN` kalau `exp` juga 0) lalu `Math.min(…, 1)` tetap menghasilkan 1,
-/// dan `f64::min` Rust mengembalikan operand kedua saat satuannya NaN — jadi
-/// kedua kasus jatuh ke bar penuh, sama seperti versi awal.
 pub(crate) fn exp_bar(exp: f64, next_level: i64) -> String {
     let progress = (exp / (next_level as f64 * 10_000.0)).min(1.0);
     let filled = (progress * 10.0).round().clamp(0.0, 10.0) as usize;
@@ -23,7 +17,6 @@ pub(crate) fn exp_bar(exp: f64, next_level: i64) -> String {
     )
 }
 
-/// `getRankTitle(level)` — ambang inklusif, urut dari tertinggi.
 pub(crate) fn rank_title(level: i64) -> &'static str {
     match level {
         l if l >= 50 => "👑 Legendary",
@@ -35,9 +28,6 @@ pub(crate) fn rank_title(level: i64) -> &'static str {
     }
 }
 
-/// `((wins / totalGames) * 100).toFixed(1)` — satu desimal, atau `—` kalau
-/// belum pernah war. `toFixed` versi awal setengah ke atas; `f64::round`_set halfway
-/// ke atas juga, jadi keduanya cocok.
 pub(crate) fn win_rate(wins: i64, losses: i64) -> String {
     let total = wins + losses;
     if total > 0 {
@@ -68,7 +58,7 @@ pub(crate) fn detail(
 ) -> String {
     let leader = field_str_or(clan, "leader", "");
     let description = field_str_or(clan, "description", "Belum ada deskripsi");
-    let is_open = crate::common::js_truthy(clan.get("isOpen"));
+    let is_open = clan.get("isOpen").and_then(Value::as_bool).unwrap_or(false);
     let id = field_str_or(clan, "id", "");
     crate::common::i18n_tr_fill(
         "plugins.claninfo.kec8708d45c",
@@ -160,17 +150,11 @@ pub fn claninfo(ctx: Ctx) -> Reply {
     }
 }
 
-/// `new Date(clan.createdAt).toLocaleDateString('id-ID')` — format default
-/// `id-ID` adalah `d/M/yyyy` TANPA padding nol (`2/1/2026`, bukan
-/// `02/01/2026`), jadi `date_dmy` dari `common` tidak bisa dipakai di sini.
 fn locale_date_id(ms: i64) -> String {
     let (y, m, d, ..) = crate::common::jakarta_parts(ms);
     format!("{d}/{m}/{y}")
 }
 
-/// `new Date(clan.createdAt)` → epoch ms. String ISO milik versi awal
-/// (`2026-01-02T03:04:05.000Z`) dibaca lewat offset Jakarta supaya angkanya
-/// dengan `Date.parse` pada waktu yang sama.
 fn parse_created(raw: &str) -> i64 {
     let b = raw.as_bytes();
     if b.len() < 19 || b[4] != b'-' || b[7] != b'-' || b[10] != b'T' {
@@ -237,7 +221,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("claninfo").unwrap();
         assert_eq!(p.meta.name, "claninfo");
         assert_eq!(p.meta.alias, ["infoclan", "myclan", "guildinfo"]);
@@ -373,7 +357,6 @@ mod tests {
     #[test]
     fn exp_beyond_the_target_clamps_at_a_full_bar() {
         assert!(exp_bar(99_999.0, 1).starts_with("██████████"), "100%");
-        // Level 0 → target 0, versi awal `exp / 0` = Infinity lalu `Math.min(…, 1)` = 1.
         assert_eq!(exp_bar(0.0, 0), "██████████ 100%");
         assert_eq!(exp_bar(0.0, 1), "░░░░░░░░░░ 0%");
     }

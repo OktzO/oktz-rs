@@ -1,17 +1,12 @@
-//! Gambar saldo GoPay palsu dari API
+//! Gambar saldo GoPay palsu dari API.
 //!
-//! `Keterbatasan:` axios di versi awal mengirim dua header (`User-Agent` dan
-//! `Content-Type`). `HttpGet` tidak punya setter header per-request, jadi dua header itu
-//! tidak ikut. Dicatat supaya tidak hilang saat mekanismenya ditambahkan.
-//!
-//! `Keterbatasan:` `console.error("[FakeGopay Error]", e)` di cabang `catch` tidak punya
-//! padanan — `Reply` tidak membawa log.
+//! Permintaan memakai `HttpGet`; kegagalan dibalas template error dengan reaksi `❌`.
 
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 
 use crate::tools::phisingataubukan::encode_uri_component;
 
-/// Cabang `if (!text)`.
+/// Kartu format salah.
 const FORMAT_SALAH: &str = "Format salah!\n\n> Contoh: .fakegopay 100000|500|20000|Januari";
 
 /// Cabang argumen kurang.
@@ -20,11 +15,8 @@ const ARGUMEN_KURANG: &str = "Pastikan semua argumen diisi dengan benar, dipisah
 /// Caption sukses.
 const CAPTION: &str = "✅ Berhasil membuat fake gopay";
 
-/// Empat argumen hasil `text.split("|").map(v => v.trim())`.
-///
-/// Destructuring tanpa default: field yang tidak ada `undefined` dan lolos
-/// pemeriksaan `!saldo`, sama seperti di versi awal. Batasnya hanya empat — sisa
-/// `|` diabaikan persis seperti di versi awal.
+/// Pecah input menjadi empat argumen `|`; field kosong menjadi string kosong
+/// dan bagian setelah argumen keempat diabaikan.
 pub(crate) fn split_args(text: &str) -> [String; 4] {
     let mut out = [const { String::new() }; 4];
     for (slot, part) in out.iter_mut().zip(text.split('|')) {
@@ -70,8 +62,7 @@ pub fn fakegopay(ctx: Ctx) -> Reply {
         return Reply::text(ARGUMEN_KURANG);
     }
 
-    // `await m.react("🕕")` lalu `await m.react("✅")` / `"❌"` — `Reply` hanya
-    // menyimpan satu reaksi, jadi yang dipegang adalah reaksi terakhir.
+    // Satu balasan hanya membawa satu reaksi; pakai reaksi sukses/gagal.
     let Ok(res) = ctx.http.get(&api_url(&args)) else {
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("❌");
     };
@@ -157,7 +148,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let meta = oktz_plugin_api::find("fakegopay").unwrap().meta.clone();
         assert_eq!(meta.name, "fakegopay");
         assert_eq!(meta.alias, ["fakegopay"]);
@@ -237,7 +228,7 @@ mod tests {
 
     #[test]
     fn extra_segments_beyond_the_fourth_are_ignored() {
-        // Destructuring versi awal hanya mengambil empat elemen pertama, jadi segmen
+        // Hanya empat elemen pertama yang dipakai, jadi segmen
         // kelima tidak membuat guard gagal — request tetap terkirim.
         let args = split_args("1|2|3|4|5|6");
         assert_eq!(args, ["1", "2", "3", "4"]);

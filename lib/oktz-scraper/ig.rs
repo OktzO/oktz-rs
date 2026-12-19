@@ -1,47 +1,30 @@
-//! `src/scraper/ig.js` — `instagramDownloader` di atas `igdl()` dari paket npm
-//! `btch-downloader`.
+//! Scraper media Instagram lewat endpoint `igdl` BTCH.
 //!
-//! Yang ikut disalin dari JS:
-//! - `igdl` sendiri tidak pernah melempar: kegagalan jaringan / status bukan 2xx
-//!   / body bukan JSON semuanya berakhir di `catch` SDK dan jadi objek
-//!   `status: false` (`node_modules/btch-downloader/dist/index.js:103-125`).
-//!   Jadi `instagramDownloader` yang melempar, dengan teks yang persis sama
-//!   dua kali: `Gagal mengambil media dari Instagram`.
-//! - `filter(item => String(item?.url || "").trim() !== "")` terjadi SEBELUM
-//!   pemetaan, dan `media.length === 0` dicek lagi setelahnya — dua-duanya
-//!   melempar teks yang sama.
-//! - `url: item.url` menyimpan nilai mentah respons, bukan hasil `String(...)`.
+//! Semua kegagalan (transport, body bukan JSON, body bukan array, array kosong,
+//! atau tidak ada URL yang valid) menghasilkan `Err` dengan pesan yang sama:
+//! `Gagal mengambil media dari Instagram`.
 //!
-//! Beda yang diketahui:
-//! - Permintaan `igdl` Reproduksi `node_modules/btch-http/dist/HttpClient.js`:
-//!   `GET {baseUrl}/{endpoint}?url=…` dengan `url` di-encode gaya
-//!   `URLSearchParams` (bukan `encodeURIComponent`), header
-//!   `User-Agent: btch/<versi>` dan `X-Client-Version`. Timeout 60 detik milik
-//!   SDK tidak ditiru — `UreqHttp` punya batas global 20 detik.
-//! - `Buffer.from(x, "base64")` ditulis tangan (Node menerima alfabet
-//!   `base64url`, mengabaikan karakter lain, dan tidak butuh padding).
+//! Permintaan memakai query form-urlencoded (`+` untuk spasi) dan header
+//! `User-Agent: btch/<versi>` serta `X-Client-Version`. Ekstensi media dibaca
+//! dari parameter `token` (base64 longgar berisi JSON `{"url": ...}`), lalu
+//! `.mp4` pada URL juga dianggap video.
 
 use std::sync::OnceLock;
 
 use oktz_plugin_api::{HttpCall, HttpError, HttpGet};
 use regex::Regex;
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
-use crate::common::truthy;
-
-/// `config.baseUrl` (`btch-downloader/dist/Defaults/site.js:15`).
+/// Base URL endpoint BTCH.
 const BTCH_BASE: &str = "https://backend1.tioo.eu.org";
 
-/// `package.json` versi 6.3.6 — SDK memakai nilai ini untuk `X-Client-Version`.
+/// Versi klien untuk header `User-Agent` dan `X-Client-Version`.
 const BTCH_VERSI: &str = "6.3.6";
 
-/// `throw new Error("Gagal mengambil media dari Instagram")` — muncul dua kali
-/// di JS (`ig.js:20` dan `:36`), jadi memang satu konstanta.
 const GAGAL: &str = "Gagal mengambil media dari Instagram";
 
-/// `searchParams` Node (`URLSearchParams`): alfanumerik + `*-._` dibiarkan,
-/// spasi jadi `+`, sisanya persen huruf besar. Beda dari `encodeURIComponent`
-/// yang dipakai `common::encode_uri_component` (spasi `%20`, `!'()~` lolos).
+/// Encode `application/x-www-form-urlencoded`: alfanumerik + `*-._` dibiarkan,
+/// spasi jadi `+`, sisanya persen huruf besar.
 fn encode_query(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
@@ -57,38 +40,9 @@ fn encode_query(s: &str) -> String {
     out
 }
 
-/// `v || bawaan` untuk nilai JSON: falsy JS (`0`, `""`, `null`, `false`) jatuh
-/// ke bawaan, selain itu nilai mentahnya disalin apa adanya.
-fn nilai_atau(v: Option<&Value>, bawaan: Value) -> Value {
-    match v {
-        Some(x) if truthy(x) => x.clone(),
-        _ => bawaan,
-    }
-}
-
-/// `String(v || "")` — untuk penyaringan dan pencocokan `.mp4`.
-fn teks_js_atau_kosong(v: Option<&Value>) -> String {
-    let kosong = Value::String(String::new());
-    let x = nilai_atau(v, kosong);
-    teks_js(&x)
-}
-
-/// `String(v)` — hanya bentuk yang muncul di `ig.js`: string, dan objek/array
-/// yang jatuh ke bentuk string bawaan JS.
-fn teks_js(v: &Value) -> String {
-    match v {
-        Value::String(s) => s.clone(),
-        Value::Null => "null".to_string(),
-        Value::Bool(b) => b.to_string(),
-        Value::Number(n) => n.to_string(),
-        Value::Array(a) => a.iter().map(teks_js).collect::<Vec<_>>().join(","),
-        Value::Object(_) => "[object Object]".to_string(),
-    }
-}
-
-/// `Buffer.from(s, "base64").toString()` — Node mengabaikan karakter di luar
-/// abjad dan menerima `-_` (base64url) serta tanpa padding.
-fn base64_deskep(s: &str) -> Vec<u8> {
+/// Decode base64 longgar: menerima alfabet URL-safe, tanpa padding, dan
+/// mengabaikan karakter di luar alfabet.
+fn base64_decode(s: &str) -> Vec<u8> {
     let mut nilai = 0u32;
     let mut bit = 0u32;
     let mut out = Vec::with_capacity(s.len() * 3 / 4);
@@ -113,8 +67,7 @@ fn base64_deskep(s: &str) -> Vec<u8> {
     out
 }
 
-/// `new URL(u).searchParams.get(nama)` — nilai pertama yang cocok, sudah
-/// di-decode (`+` jadi spasi, `%XX` jadi byte). `None` = tidak ada.
+/// Ambil parameter query pertama (setelah decode form-urlencoded).
 fn parameter_url(u: &str, nama: &str) -> Option<String> {
     let tanpa_hash = u.split('#').next().unwrap_or(u);
     let (_, query) = tanpa_hash.split_once('?')?;
@@ -127,7 +80,7 @@ fn parameter_url(u: &str, nama: &str) -> Option<String> {
     None
 }
 
-/// Decode satu komponen `application/x-www-form-urlencoded`.
+/// Decode satu komponen form-urlencoded.
 fn decode_komponen(s: &str) -> String {
     let b = s.as_bytes();
     let mut out: Vec<u8> = Vec::with_capacity(b.len());
@@ -160,14 +113,14 @@ fn decode_komponen(s: &str) -> String {
     String::from_utf8_lossy(&out).to_string()
 }
 
-/// `/\.([a-z0-9]+)(?:\?|$)/i` — kemunculan pertama, sama seperti `.match()`.
+/// Pola ekstensi berkas: `.ext` diikuti `?` atau akhir string, case-insensitive.
 fn pola_ekstensi() -> &'static Regex {
     static P: OnceLock<Regex> = OnceLock::new();
     P.get_or_init(|| Regex::new(r"(?i)\.([a-z0-9]+)(?:\?|$)").expect("pola ekstensi"))
 }
 
-/// `extFromToken(mediaUrl)` (`ig.js:3-14`) — setiap kegagalan (URL rusak,
-/// token tanpa titik, base64 bukan JSON, `payload.url` kosong) berakhir `""`.
+/// Ambil ekstensi dari payload token `mediaUrl`; `""` kalau token tidak ada,
+/// base64/JSON rusak, atau `url` tidak punya ekstensi.
 fn ext_dari_token(media_url: &str) -> String {
     let Some(token) = parameter_url(media_url, "token") else {
         return String::new();
@@ -178,95 +131,87 @@ fn ext_dari_token(media_url: &str) -> String {
     let Some(bagian) = token.split('.').nth(1) else {
         return String::new();
     };
-    let isi = String::from_utf8_lossy(&base64_deskep(bagian)).to_string();
+    let isi = String::from_utf8_lossy(&base64_decode(bagian)).to_string();
     let Ok(payload) = serde_json::from_str::<Value>(&isi) else {
         return String::new();
     };
-    let url = teks_js_atau_kosong(payload.get("url"));
+    let url = payload.get("url").and_then(Value::as_str).unwrap_or("");
     pola_ekstensi()
-        .captures(&url)
+        .captures(url)
         .and_then(|c| c.get(1))
         .map(|m| m.as_str().to_lowercase())
         .unwrap_or_default()
 }
 
-/// `igdl(url)` (`ig.js:17`) dengan bentuk balikin SDK: objek selalu punya
-/// `status`, dan `result` hanya ada kalau pemanggilan berhasil.
-fn igdl(http: &dyn HttpGet, url: &str) -> Value {
-    let alamat = format!("{BTCH_BASE}/igdl?url={}", encode_query(url));
-    let Ok(res) = http.call(
-        &HttpCall::get(&alamat)
-            .header("content-type", "application/json")
-            .header("user-agent", format!("btch/{BTCH_VERSI}"))
-            .header("x-client-version", BTCH_VERSI),
-    ) else {
-        return json!({ "status": false });
-    };
-    // `JSON.parse` gagal / hasil bukan array / array kosong → `status: false`.
-    let Some(daftar) = res.json().and_then(|v| v.as_array().cloned()) else {
-        return json!({ "status": false });
-    };
-    if daftar.is_empty() {
-        return json!({ "status": false });
-    }
-    let result: Vec<Value> = daftar
-        .iter()
-        .map(|item| {
-            json!({
-                "thumbnail": nilai_atau(item.get("thumbnail"), Value::String(String::new())),
-                "url": nilai_atau(item.get("url"), Value::String(String::new())),
-            })
-        })
-        .collect();
-    json!({ "status": true, "result": result })
+struct Item {
+    thumbnail: String,
+    url: String,
 }
 
-/// `instagramDownloader(url)` (`ig.js:16-50`).
-pub fn instagram_download(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
-    let data = igdl(http, url);
-    let gagal = !data.get("status").is_some_and(truthy)
-        || data
-            .get("result")
-            .and_then(Value::as_array)
-            .is_none_or(|a| a.is_empty());
-    if gagal {
-        return Err(HttpError {
-            message: GAGAL.to_string(),
-        });
+/// Panggil endpoint `igdl`; `None` pada semua kegagalan transport/format.
+fn igdl(http: &dyn HttpGet, url: &str) -> Option<Vec<Item>> {
+    let alamat = format!("{BTCH_BASE}/igdl?url={}", encode_query(url));
+    let res = http
+        .call(
+            &HttpCall::get(&alamat)
+                .header("content-type", "application/json")
+                .header("user-agent", format!("btch/{BTCH_VERSI}"))
+                .header("x-client-version", BTCH_VERSI),
+        )
+        .ok()?;
+    let daftar = res.json()?;
+    let daftar = daftar.as_array()?;
+    if daftar.is_empty() {
+        return None;
     }
-    let items = data
-        .get("result")
-        .and_then(Value::as_array)
-        .expect("result sudah dicek di atas")
-        .clone();
+    Some(
+        daftar
+            .iter()
+            .map(|item| Item {
+                thumbnail: item
+                    .get("thumbnail")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string(),
+                url: item
+                    .get("url")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string(),
+            })
+            .collect(),
+    )
+}
+
+fn gagal() -> HttpError {
+    HttpError {
+        message: GAGAL.to_string(),
+    }
+}
+
+/// Unduh media Instagram lewat endpoint `igdl`.
+pub fn instagram_download(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
+    let items = igdl(http, url).ok_or_else(gagal)?;
 
     let mut media: Vec<Value> = Vec::new();
-    for item in &items {
-        let url_teks = teks_js_atau_kosong(item.get("url"));
-        if url_teks.trim().is_empty() {
+    for item in items {
+        let url_teks = item.url.trim();
+        if url_teks.is_empty() {
             continue;
         }
-        let ext = ext_dari_token(&url_teks);
+        let ext = ext_dari_token(url_teks);
         let video = matches!(ext.as_str(), "mp4" | "mov" | "m3u8") || url_teks.contains(".mp4");
         let mut m = Map::new();
         m.insert(
             "type".to_string(),
             Value::String((if video { "video" } else { "image" }).to_string()),
         );
-        m.insert(
-            "url".to_string(),
-            item.get("url").cloned().unwrap_or(Value::Null),
-        );
-        m.insert(
-            "thumbnail".to_string(),
-            nilai_atau(item.get("thumbnail"), Value::String(String::new())),
-        );
+        m.insert("url".to_string(), Value::String(item.url));
+        m.insert("thumbnail".to_string(), Value::String(item.thumbnail));
         media.push(Value::Object(m));
     }
     if media.is_empty() {
-        return Err(HttpError {
-            message: GAGAL.to_string(),
-        });
+        return Err(gagal());
     }
 
     let mut out = Map::new();
@@ -274,10 +219,12 @@ pub fn instagram_download(http: &dyn HttpGet, url: &str) -> Result<Value, HttpEr
     out.insert("username".to_string(), Value::String("-".to_string()));
     out.insert("title".to_string(), Value::String("Instagram".to_string()));
     out.insert("caption".to_string(), Value::String(String::new()));
-    // `media[0]?.thumbnail || ""` — nilai `thumbnail` sudah pernah di-`|| ""`.
     out.insert(
         "thumbnail".to_string(),
-        nilai_atau(media[0].get("thumbnail"), Value::String(String::new())),
+        media[0]
+            .get("thumbnail")
+            .cloned()
+            .unwrap_or_else(|| Value::String(String::new())),
     );
     out.insert("avatar".to_string(), Value::String(String::new()));
     out.insert("media".to_string(), Value::Array(media));
@@ -353,7 +300,7 @@ mod tests {
     }
 
     #[test]
-    fn memetakan_media_dan_meneruskan_permintaan_seperti_sdk() {
+    fn memetakan_media_dan_meneruskan_permintaan() {
         let http = stub(
             r#"[{"thumbnail":"https://cdn/t.jpg","url":"https://cdn/a.jpg"},
                 {"thumbnail":"","url":"https://cdn/b.mp4"}]"#,
@@ -408,9 +355,7 @@ mod tests {
     }
 
     #[test]
-    fn request_gagal_tetap_melempar_teks_yang_sama_seperti_js() {
-        // `igdl` menangkap error-nya sendiri jadi `status: false`, sehingga
-        // teks yang keluar tetap dari `instagramDownloader`.
+    fn request_gagal_melempar_pesan_gagal() {
         let http = StubHttp {
             permintaan: Mutex::new(Vec::new()),
             balasan: String::new(),
@@ -439,7 +384,7 @@ mod tests {
             "Gagal mengambil media dari Instagram"
         );
 
-        // Body bukan array → `for (const item of data)` melempar di dalam SDK.
+        // Body bukan array → dianggap kegagalan endpoint.
         let bukan_array = stub(r#"{"status":true}"#);
         assert_eq!(
             instagram_download(&bukan_array, "https://x")
@@ -450,11 +395,11 @@ mod tests {
     }
 
     #[test]
-    fn base64_meniru_node_untuk_token_rusak() {
-        // Node menerima base64 tanpa padding dan mengabaikan karakter lain.
-        let byte = base64_deskep("aGVsbG8gd29ybGQ");
+    fn base64_longgar_menerima_tanpa_padding() {
+        // Base64 tanpa padding dan karakter asing diabaikan.
+        let byte = base64_decode("aGVsbG8gd29ybGQ");
         assert_eq!(String::from_utf8_lossy(&byte), "hello world");
-        // Token tanpa titik kedua → `split(".")[1]` undefined → `""`.
+        // Token tanpa titik kedua → ekstensi kosong.
         assert_eq!(ext_dari_token("https://cdn/a.jpg?token=abc"), "");
         assert_eq!(ext_dari_token("bukan-url"), "");
     }

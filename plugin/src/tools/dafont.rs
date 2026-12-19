@@ -3,11 +3,8 @@
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 use serde_json::{Value, json};
 
-/// `SESSION_TIMEOUT`.
 const SESSION_TIMEOUT_MS: i64 = 120_000;
-/// `result.results.slice(0, 10)`.
 const MAKS_ITEM: usize = 10;
-/// Awalan kunci di store sesi bersama (versi awal-nya peta khusus dafont).
 const SESSION_PREFIX: &str = "dafont:";
 
 pub(crate) fn help(prefix: &str) -> String {
@@ -21,7 +18,6 @@ pub(crate) fn help(prefix: &str) -> String {
     )
 }
 
-/// `getSessionKey(jid)` + awalan milik plugin ini.
 fn kunci_sesi(jid: &str) -> String {
     let angka: String = jid.chars().filter(char::is_ascii_digit).collect();
     if angka.is_empty() {
@@ -31,10 +27,7 @@ fn kunci_sesi(jid: &str) -> String {
     }
 }
 
-/// `getSession(jid)` dengan TTL manual.
-///
-/// Sesi yang sudah lewat 120 detik ikut dihapus dari store, persis
-/// `setTimeout` di versi awal (`:23-26`).
+/// Ambil sesi aktif; sesi yang sudah lewat 120 detik dihapus dari store.
 fn sesi_aktif(ctx: &Ctx, sender: &str) -> Option<Value> {
     let key = kunci_sesi(sender);
     let sesi = ctx.session_get(&key)?;
@@ -46,17 +39,14 @@ fn sesi_aktif(ctx: &Ctx, sender: &str) -> Option<Value> {
     Some(sesi)
 }
 
-/// `${v}` versi awal untuk string yang scraper selalu isi (`name`, `author`).
+/// Ambil string dari field; field kosong/non-string menjadi string kosong.
 fn teks(v: Option<&Value>) -> String {
     v.and_then(Value::as_str).unwrap_or_default().to_string()
 }
 
-/// `v.downloads || "-"` / `v.license || "-"`.
-///
-/// Nilai falsy (`null`, `""`) jadi `"-"`; scraper hanya menghasilkan string
-/// atau `null` di dua field ini.
+/// Nilai `downloads`/`license`; kosong atau null menjadi `"-"`.
 fn atau_strip(v: Option<&Value>) -> String {
-    if crate::common::js_truthy(v) {
+    if crate::tools::bernilai(v) {
         teks(v)
     } else {
         "-".to_string()
@@ -82,7 +72,6 @@ fn atau_strip(v: Option<&Value>) -> String {
 pub fn dafont(ctx: Ctx) -> Reply {
     let text = ctx.args.join(" ");
     if text.is_empty() {
-        // `m.react("❌")` lalu `m.reply(...)`.
         return Reply::text(help(&ctx.prefix)).with_reaction("❌");
     }
 
@@ -97,8 +86,7 @@ pub fn dafont(ctx: Ctx) -> Reply {
         }
     };
 
-    if !crate::common::js_truthy(hasil.get("status")) {
-        // `m.react("☢")` + `❌ *DaFont Gagal*\n\n> ${result.error}`.
+    if !crate::tools::bernilai(hasil.get("status")) {
         let error = hasil
             .get("error")
             .and_then(Value::as_str)
@@ -135,7 +123,6 @@ pub fn dafont(ctx: Ctx) -> Reply {
     }
     txt.push_str(&ctx.tr("plugins.dafont.k0b1632e365"));
 
-    // `setSession(m.sender, items)` + `session.chat = m.chat`.
     ctx.session_set(
         &kunci_sesi(&ctx.sender),
         json!({ "data": items, "chat": ctx.chat, "startedAt": crate::common::now_ms() }),
@@ -144,25 +131,22 @@ pub fn dafont(ctx: Ctx) -> Reply {
     Reply::text(txt).with_reaction("✅")
 }
 
-/// `dafontAnswerHandler` — balasan nomor font.
-///
-/// `None` = `return false` di versi awal: bukan balasan angka yang sah, jadi rantai
-/// answer handler lain lanjut.
+/// Balasan nomor font; `None` bila sesi tidak ada atau nomor di luar daftar.
 #[oktz_plugin_api::answer_handler]
 pub fn dafont_answer(ctx: &Ctx) -> Option<Reply> {
     let sesi = sesi_aktif(ctx, &ctx.sender)?;
-    // `if (m.chat !== session.chat) return false;`.
     if sesi.get("chat").and_then(Value::as_str) != Some(ctx.chat.as_str()) {
         return None;
     }
 
-    // `parseInt(text) - 1` lalu `isNaN || < 0 || >= data.length`.
-    let index = crate::common::parse_int(ctx.text.trim())? - 1;
-    let data = sesi.get("data").and_then(Value::as_array)?;
-    if index < 0 || index as usize >= data.len() {
+    let raw = ctx.text.trim();
+    if raw.is_empty() || !raw.chars().all(|c| c.is_ascii_digit()) {
         return None;
     }
-    let v = &data[index as usize];
+    let nomor: usize = raw.parse().ok()?;
+    let index = nomor.checked_sub(1)?;
+    let data = sesi.get("data").and_then(Value::as_array)?;
+    let v = data.get(index)?;
 
     let nama = teks(v.get("name"));
     let detail = ctx.tr_fill(
@@ -176,7 +160,6 @@ pub fn dafont_answer(ctx: &Ctx) -> Option<Reply> {
     );
 
     let mut balasan = Vec::new();
-    // `if (v.preview) sendMedia(image) else m.reply(detail)`.
     match v
         .get("preview")
         .and_then(Value::as_str)
@@ -185,8 +168,6 @@ pub fn dafont_answer(ctx: &Ctx) -> Option<Reply> {
         Some(url) => balasan.push(Reply::image(MediaSource::url(url), detail)),
         None => balasan.push(Reply::text(detail)),
     }
-    // `if (v.download) sendMessage({ document, fileName: name + ".zip" })`
-    //
     if let Some(url) = v
         .get("download")
         .and_then(Value::as_str)
@@ -198,7 +179,6 @@ pub fn dafont_answer(ctx: &Ctx) -> Option<Reply> {
         ));
     }
 
-    // `clearSession(m.sender)`.
     ctx.session_take(&kunci_sesi(&ctx.sender));
     Some(Reply::sequence(balasan))
 }
@@ -306,7 +286,7 @@ mod tests {
     }
 
     #[test]
-    fn terdaftar_dengan_meta_js() {
+    fn terdaftar_dengan_meta_yang_diharapkan() {
         let p = find("dafont").unwrap();
         assert_eq!(p.meta.name, "dafont");
         assert_eq!(p.meta.alias, ["daffont", "carifont"]);
@@ -331,7 +311,7 @@ mod tests {
     }
 
     #[test]
-    fn hasil_pencarian_diformat_persis_seperti_js() {
+    fn hasil_pencarian_diformat_sesuai_format() {
         let sesi = oktz_plugin_api::new_session_store();
         let http = StubHttp::baru(HALAMAN);
         let r = dafont(ctx_of(&sesi, "bebas neue", http));
@@ -401,8 +381,7 @@ mod tests {
 
     #[test]
     fn galat_jaringan_memakai_kartu_gagal_yang_sama() {
-        // `Ctx` default memakai `NoHttp` (selalu `Err`) — di versi awal jalur ini
-        // `{status:false, error: e.message}` dari `DaFont`.
+        // `Ctx` default memakai `NoHttp` yang selalu gagal.
         let sesi = oktz_plugin_api::new_session_store();
         let r = dafont(ctx_of(&sesi, "arial", Arc::new(oktz_plugin_api::NoHttp)));
         assert!(
@@ -458,14 +437,14 @@ mod tests {
                 assert_eq!(url, "https://dl.dafont.com/dl.php?f=nunito");
                 assert_eq!(mimetype.as_deref(), Some("application/zip"));
                 assert_eq!(file_name, "Bebas Neue.zip");
-                assert_eq!(caption, "", "JS tidak mengirim caption dokumen");
+                assert_eq!(caption, "", "dokumen dikirim tanpa caption");
             }
             other => panic!("harus Document, dapat {other:?}"),
         }
 
         assert!(
             sesi_mentah(&sesi).is_none(),
-            "clearSession setelah balasan sukses (`dafont.js:140`)"
+            "sesi dihapus setelah balasan sukses"
         );
     }
 
@@ -485,14 +464,13 @@ mod tests {
     }
 
     #[test]
-    fn parse_int_berhenti_di_karakter_pertama_yang_bukan_angka() {
-        // `parseInt` versi awal: "1.5" dan "1xyz" sama-sama jadi 1.
-        for body in ["1.5", "1xyz"] {
+    fn balasan_angka_harus_berupa_bilangan_bulat_penuh() {
+        for body in ["1.5", "1xyz", "x1", "+1"] {
             let sesi = oktz_plugin_api::new_session_store();
             dafont(ctx_of(&sesi, "bebas neue", StubHttp::baru(HALAMAN)));
             assert!(
-                dafont_answer(&balasan_dari(&sesi, body)).is_some(),
-                "body {body:?} harus dianggap nomor 1"
+                dafont_answer(&balasan_dari(&sesi, body)).is_none(),
+                "body {body:?} bukan nomor yang sah"
             );
         }
     }
@@ -522,8 +500,7 @@ mod tests {
         let sesi = oktz_plugin_api::new_session_store();
         dafont(ctx_of(&sesi, "bebas neue", StubHttp::baru(HALAMAN)));
 
-        // Mundurkan `startedAt` sampai tepat TTL; `setTimeout` versi awal sudah
-        // menghapus sesi pada titik ini.
+        // Mundurkan `startedAt` sampai tepat TTL.
         sesi.lock()
             .unwrap()
             .entry(kunci_sesi(ME).to_string())

@@ -5,9 +5,10 @@ use serde_json::Value;
 
 use crate::common::now_ms;
 
-/// `/mediafire\.com/i`, tidak dikunci ke host.
+/// URL http/https dengan host `mediafire.com` atau subdomainnya.
 pub(crate) fn is_mediafire_url(url: &str) -> bool {
-    url.to_lowercase().contains("mediafire.com")
+    crate::common::host_dari(url)
+        .is_some_and(|h| h == "mediafire.com" || h.ends_with(".mediafire.com"))
 }
 
 /// Kartu pakai, delimiter markdown-nya backtick.
@@ -36,8 +37,7 @@ pub(crate) struct MediafireFile {
     pub mimetype: String,
 }
 
-/// Baca hasil scraper. Kunci yang tidak ada berarti string kosong di versi awal juga,
-/// karena scraper selalu mengisinya dengan `""` kalau meta tidak ada.
+/// Baca hasil scraper; kunci yang tidak ada menjadi string kosong.
 fn hasil_dari(data: &Value) -> MediafireFile {
     let teks = |path: &str| {
         data.pointer(path)
@@ -52,13 +52,8 @@ fn hasil_dari(data: &Value) -> MediafireFile {
     }
 }
 
-/// `decodeURIComponent` — hanya `%XX`, spasi tidak disentuh (beda
-/// `decodeURIComponent` versi form). Rangkaian `%` yang tidak sah dibiarkan
-/// apa adanya; di versi awal itu melempar `URIError`, yang tidak akan pernah terjadi
-/// karena string-nya berasal dari URL MediaFire.
-///
-/// Argumen byte per byte lalu didekode UTF-8 sekaligus: `from_utf8_lossy`
-/// satu kali menjaga urutan byte tetap sama seperti `decodeURIComponent`.
+/// Dekode `%XX` menjadi byte UTF-8; spasi tidak diubah dan escape tidak valid
+/// dibiarkan apa adanya.
 pub(crate) fn decode_uri_component(raw: &str) -> String {
     let bytes = raw.as_bytes();
     let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
@@ -79,8 +74,7 @@ pub(crate) fn decode_uri_component(raw: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// `getFileName`. Argumen `now_ms` menggantikan
-/// `Date.now()` supaya cabang cadangan bisa diuji.
+/// Susun nama berkas; `now_ms` dipakai pada nama cadangan.
 pub(crate) fn get_file_name(result: &MediafireFile, now_ms: i64) -> String {
     let direct_name = result.title.trim();
     let url_name = decode_uri_component(
@@ -144,7 +138,7 @@ pub fn mediafiredl(ctx: Ctx) -> Reply {
         return Reply::text(NO_LINK).with_reaction("❌");
     }
 
-    // `sendMessage` document dengan URL, mimetype
+    // Kirim dokumen dari URL, mimetype
     // scraper, dan nama dari `getFileName`.
     Reply::document(
         MediaSource::url(result.link_download.clone()).with_mimetype(result.mimetype.clone()),
@@ -257,7 +251,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("mediafiredl").unwrap();
         assert_eq!(p.meta.name, "mediafiredl");
         assert_eq!(p.meta.alias, ["mfdl", "mediafire", "mf"]);
@@ -292,10 +286,11 @@ mod tests {
     }
 
     #[test]
-    fn the_unanchored_regex_quirk_of_the_js_is_kept() {
-        assert!(is_mediafire_url("https://mediafire.com.evil.example/x"));
-        assert!(is_mediafire_url("https://notmediafire.com/x"));
+    fn mediafire_url_requires_the_expected_host() {
+        assert!(!is_mediafire_url("https://mediafire.com.evil.example/x"));
+        assert!(!is_mediafire_url("https://notmediafire.com/x"));
         assert!(is_mediafire_url("https://WWW.MEDIAFIRE.COM/file/x"));
+        assert!(is_mediafire_url("https://mediafire.com/file/x"));
     }
 
     #[test]
@@ -345,7 +340,7 @@ mod tests {
 
     #[test]
     fn the_scraper_failure_branch_is_the_error_template() {
-        // Halaman tanpa tombol unduh → melempar, persis
+        // Halaman tanpa tombol unduh → gagal, persis
         // terjadi kalau parsing HTML gagal di Node.
         let r = (oktz_plugin_api::find("mediafiredl").unwrap().handler)(ctx_dengan(
             "https://www.mediafire.com/file/xxx",

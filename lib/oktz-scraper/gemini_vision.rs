@@ -1,54 +1,19 @@
-//! `src/scraper/geminiVision.js` — pembungkus `gemini.js`: merakit riwayat
-//! dan pesan jadi satu teks, lalu menambahkan `raw`/`model` pada hasil.
+//! Pembungkus `gemini::chat` yang merakit riwayat dan pesan menjadi satu teks,
+//! lalu menambahkan `raw`, `model`, dan `sessionId` pada hasil.
 //!
-//! `geminiVision.js` memanggil `gemini()` yang sudah ada — di sini lewat
-//! `crate::gemini::chat`, bukan port ulang. Satu grup, satu implementasi.
-//!
-//! Yang ikut disalin dari JS:
-//! - `history` dipangkas ke 10 entri TERAKHIR (`slice(-10)`).
-//! - `item?.role === "assistant" ? "Assistant" : "User"` — peran lain (termasuk
-//!   `"user"` dan `undefined`) jadi `User`.
-//! - `String(item?.content || "").trim()` lalu entri kosong dibuang
-//!   (`filter(Boolean)`), jadi baris tanpa konten tidak ikut.
-//! - Blok riwayat hanya masuk kalau `historyText` tidak kosong.
-//! - `imageBuffer` tidak pernah dikirim sebagai gambar; ia hanya menambah satu
-//!   kalimat penanda. Ini perilaku JS dan ikut dipertahankan.
-//! - `parts.filter(Boolean).join("\n\n").trim()` — bagian kosong di buang.
-//!
-//! Beda dari JS yang perlu diketahui: `history` dan `imageBuffer` di JS datang
-//! dari objek tunggal; di sini keduanya argumen terpisah karena `Buffer` tidak
-//! punya padanan di `serde_json::Value`. Argumen `instruction` tidak punya nilai
-//! bawaan — pemanggil yang mengirim `""` seperti `geminiVision.js:37`.
+//! Sepuluh entri riwayat terakhir dipakai; peran `"assistant"` menjadi
+//! `Assistant` dan peran lain menjadi `User`. Konten harus string dan yang
+//! kosong dibuang. `image_buffer` tidak dikirim sebagai byte gambar, hanya
+//! menambah satu kalimat penanda. Bagian pesan digabung dengan pemisah baris
+//! ganda.
 
 use oktz_plugin_api::{HttpError, HttpGet};
 use serde_json::{Value, json};
 
-/// `String(item?.content || "")` — `false`/`0`/`""`/`null` jadi string kosong.
-fn teks_js(v: Option<&Value>) -> String {
-    let Some(v) = v.filter(|v| crate::common::truthy(v)) else {
-        return String::new();
-    };
-    match v {
-        Value::String(s) => s.clone(),
-        Value::Bool(b) => b.to_string(),
-        Value::Number(n) => n.to_string(),
-        Value::Array(a) => a
-            .iter()
-            .map(|x| teks_js(Some(x)))
-            .collect::<Vec<_>>()
-            .join(","),
-        Value::Object(_) => "[object Object]".to_string(),
-        Value::Null => String::new(),
-    }
-}
-
-/// `buildMessage({ message, history = [], imageBuffer = null })`
-/// (`geminiVision.js:3-31`).
+/// Rakit riwayat, penanda gambar, dan pesan menjadi satu teks.
 fn build_message(message: &str, image_buffer: Option<&[u8]>, history: &[Value]) -> String {
     let mut parts: Vec<String> = Vec::new();
 
-    // `Array.isArray(history) && history.length > 0` — `history` di sini slice,
-    // jadi syarat "bukan array" tidak mungkin terjadi.
     if !history.is_empty() {
         let mulai = history.len().saturating_sub(10);
         let history_text = history[mulai..]
@@ -58,7 +23,12 @@ fn build_message(message: &str, image_buffer: Option<&[u8]>, history: &[Value]) 
                     Some("assistant") => "Assistant",
                     _ => "User",
                 };
-                let content = teks_js(item.get("content")).trim().to_string();
+                let content = item
+                    .get("content")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
                 if content.is_empty() {
                     String::new()
                 } else {
@@ -74,8 +44,7 @@ fn build_message(message: &str, image_buffer: Option<&[u8]>, history: &[Value]) 
         }
     }
 
-    // `if (imageBuffer)` — buffer kosong tetap object dan tetap truthy di JS,
-    // jadi `Some(&[])` ikut menambah penanda.
+    // Byte kosong tetap dianggap gambar yang dikirim.
     if image_buffer.is_some() {
         parts.push(
             "User mengirim gambar. Jika model tidak bisa melihat gambar secara langsung, tetap jawab sebaik mungkin dari konteks teks yang ada."
@@ -94,8 +63,7 @@ fn build_message(message: &str, image_buffer: Option<&[u8]>, history: &[Value]) 
         .to_string()
 }
 
-/// `chat({ message, instruction = "", imageBuffer = null, history = [] })`
-/// (`geminiVision.js:33-50`).
+/// Kirim pesan dan riwayat ke Gemini, lalu faktor `raw`/`model`/`sessionId`.
 pub fn chat(
     http: &dyn HttpGet,
     message: &str,
@@ -109,24 +77,24 @@ pub fn chat(
     });
     let result = crate::gemini::chat(http, &payload)?;
 
-    // `result.raw || result.text` dan `result.model || "gemini"` — `gemini.js`
-    // tidak pernah mengisinya, jadi nilainya selalu jatuh ke bawaan.
     let text = result.get("text").cloned().unwrap_or(Value::Null);
     let raw = result
         .get("raw")
-        .filter(|v| crate::common::truthy(v))
-        .cloned()
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(|s| Value::String(s.to_string()))
         .unwrap_or_else(|| text.clone());
     let model = result
         .get("model")
-        .filter(|v| crate::common::truthy(v))
         .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
         .unwrap_or("gemini")
         .to_string();
     let session_id = result
         .get("sessionId")
-        .filter(|v| crate::common::truthy(v))
-        .cloned()
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(|s| Value::String(s.to_string()))
         .unwrap_or(Value::Null);
 
     Ok(json!({
@@ -173,7 +141,7 @@ mod tests {
 
     impl HttpGet for StubHttp {
         fn get(&self, _url: &str) -> Result<HttpResponse, HttpError> {
-            unreachable!("geminiVision cuma POST lewat gemini")
+            unreachable!("gemini_vision cuma POST lewat gemini")
         }
         fn post_json(&self, _url: &str, _body: &Value) -> Result<HttpResponse, HttpError> {
             unreachable!("lewat HttpCall::call")
@@ -280,7 +248,7 @@ mod tests {
             .collect();
         chat(&http, "lanjut", "", None, &history).unwrap();
         let pesan = pesan_terkirim(&http);
-        // `slice(-10)`: pesan 0 dan 1 terpotong.
+        // Sepuluh entri terakhir dipakai: pesan 0 dan 1 terpotong.
         assert!(!pesan.contains("pesan 0:"));
         assert!(!pesan.contains("pesan 1:"));
         assert!(pesan.contains("Assistant: pesan 2"));
@@ -299,7 +267,7 @@ mod tests {
         ];
         chat(&http, "hai", "", None, &history).unwrap();
         let pesan = pesan_terkirim(&http);
-        // Peran selain "assistant" jadi `User`.
+        // Peran selain "assistant" menjadi `User`.
         assert_eq!(pesan, "Riwayat percakapan:\nUser: sistem\n\nhai");
     }
 
@@ -321,27 +289,27 @@ mod tests {
     }
 
     #[test]
-    fn buffer_kosong_tetap_truthy_seperti_js() {
+    fn buffer_kosong_tetap_menambah_penanda() {
         let http = StubHttp::gemini("Oke");
         chat(&http, "x", "", Some(&[]), &[]).unwrap();
         assert!(
             pesan_terkirim(&http).contains("User mengirim gambar."),
-            "Buffer kosong tetap object di JS"
+            "buffer kosong tetap dianggap gambar"
         );
     }
 
     #[test]
     fn pesan_kosong_melempar_pesan_dari_gemini() {
         let http = StubHttp::gemini("Oke");
-        // Tidak ada riwayat dan pesan kosong -> `buildMessage` mengembalikan "",
-        // lalu `gemini` yang melempar.
+        // Tidak ada riwayat dan pesan kosong -> build_message menghasilkan "",
+        // lalu gemini mengembalikan error.
         let salah = chat(&http, "   ", "", None, &[]).unwrap_err();
         assert_eq!(salah.message, "Message is required.");
         assert!(http.permintaan.lock().unwrap().is_empty());
     }
 
     #[test]
-    fn konten_tidak_string_dijadi_string_seperti_js() {
+    fn konten_non_string_diabaikan() {
         let http = StubHttp::gemini("Oke");
         let history = vec![
             json!({"role": "assistant", "content": 42}),
@@ -349,10 +317,6 @@ mod tests {
             json!({"role": "user"}),
         ];
         chat(&http, "hai", "", None, &history).unwrap();
-        // `42` jadi "42"; `false` dan `undefined` jadi kosong lalu dibuang.
-        assert_eq!(
-            pesan_terkirim(&http),
-            "Riwayat percakapan:\nAssistant: 42\n\nhai"
-        );
+        assert_eq!(pesan_terkirim(&http), "hai");
     }
 }

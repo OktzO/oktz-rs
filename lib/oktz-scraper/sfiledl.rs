@@ -1,28 +1,5 @@
-//! `src/scraper/sfiledl.js` — sfile.co: tiga GET berantai (halaman masukan →
-//! halaman gerbang → halaman unduhan) lalu URL akhir dicari di dalam
-//! `<script>`.
-//!
-//! Yang ikut disalin dari JS:
-//! - `set-cookie` dari respons pertama (segmen sebelum `;`) dipakai sebagai
-//!   header `cookie` di permintaan kedua dan ketiga.
-//! - `referer` berubah: permintaan kedua = url masukan, ketiga = `og:url`.
-//! - Kalau `og:url` atau `#download` tidak ada, hasilnya tetap objek lengkap
-//!   dengan `download_url: null` dan tidak ada permintaan lanjutan.
-//! - Pola URL akhir menuntut bentuk JSON ter-escape (`https:\/\/...`) di dalam
-//!   `<script>`; `\/` diganti jadi `/` lewat `replace(/\\\//g, "/")`.
-//!
-//! Beda yang diketahui:
-//! - JS lewat `cheerio` (htmlparser2 penuh) + `he`. Di sini ada pengurai HTML
-//!   mini privat yang cukup untuk `h1`, `meta[property=...]`, `span`,
-//!   `#download`, dan isi mentah `script`. Entitas yang di-decode hanya yang
-//!   dikenal `common::decode_entitas`; di luar itu dibiarkan apa adanya, dan
-//!   serialisasi ulang `.html()` untuk `script` memakai tag pembuka apa adanya
-//!   dari sumber, bukan hasil normalisasi cheerio.
-//! - `axios` men-parse body JSON otomatis; port ini selalu memperlakukan body
-//!   sebagai teks HTML.
-//! - Argumen `{ signal }` (pembatalan) tidak punya padanan di `HttpGet`.
-//!   `httpAxios` juga memasang timeout 15 detik dan `maxRedirects: 3`;
-//!   di Rust timeout global 20 detik milik `UreqHttp`.
+//! sfile.co: tiga GET berantai (halaman masukan -> halaman gerbang ->
+//! halaman unduhan), lalu URL akhir dicari di dalam `<script>`.
 
 use std::sync::OnceLock;
 
@@ -37,7 +14,7 @@ const ACCEPT: &str = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;
 const BAHASA: &str = "id-ID,id;q=0.9,en;q=0.8";
 
 // ---------------------------------------------------------------------------
-// Pengurai HTML mini (pengganti `cheerio` untuk selector yang dipakai file ini)
+// Pengurai HTML mini
 // ---------------------------------------------------------------------------
 
 /// Satu elemen hasil penguraian.
@@ -46,8 +23,7 @@ struct Elemen {
     tag: String,
     attrs: Vec<(String, String)>,
     anak: Vec<Simpul>,
-    /// Tag pembuka apa adanya untuk elemen raw-text (`script`/`style`) —
-    /// dipakai saat meniru `cheerio.load(el).html()`.
+    /// Tag pembuka apa adanya untuk elemen raw-text (`script`/`style`).
     buka: String,
 }
 
@@ -194,8 +170,7 @@ fn cari_penutup(sisa: &str, tag: &str) -> Option<(usize, usize)> {
     None
 }
 
-/// Urai HTML jadi pohon sederhana. Parser HTML penuh tidak ditiru — ini cukup
-/// untuk selector yang dipakai `sfiledl.js`; komentar dan `<!DOCTYPE>` dibuang.
+/// Urai HTML jadi pohon sederhana; komentar dan `<!DOCTYPE>` dibuang.
 fn urai(html: &str) -> Elemen {
     let mut tumpukan: Vec<Elemen> = vec![Elemen::default()];
     let mut i = 0;
@@ -240,12 +215,16 @@ fn urai(html: &str) -> Elemen {
                 && let Some(idx) = tumpukan.iter().rposition(|el| el.tag == nama)
             {
                 while tumpukan.len() > idx + 1 {
-                    let anak = tumpukan.pop().expect("lebih dari satu frame");
+                    let Some(anak) = tumpukan.pop() else {
+                        break;
+                    };
                     if let Some(induk) = tumpukan.last_mut() {
                         induk.anak.push(Simpul::Elemen(anak));
                     }
                 }
-                let anak = tumpukan.pop().expect("frame yang cocok");
+                let Some(anak) = tumpukan.pop() else {
+                    break;
+                };
                 if let Some(induk) = tumpukan.last_mut() {
                     induk.anak.push(Simpul::Elemen(anak));
                 }
@@ -255,7 +234,7 @@ fn urai(html: &str) -> Elemen {
         }
 
         // `<` yang tidak diikuti huruf bukan awal tag (mis. "1 < 2"):
-        // dianggap teks biasa seperti htmlparser2, bukan tag kosong.
+        // dianggap teks biasa, bukan tag kosong.
         if !html[i + 1..]
             .chars()
             .next()
@@ -322,12 +301,14 @@ fn urai(html: &str) -> Elemen {
 
     // Elemen yang tidak pernah ditutup tetap naik ke induknya.
     while tumpukan.len() > 1 {
-        let anak = tumpukan.pop().expect("lebih dari satu frame");
+        let Some(anak) = tumpukan.pop() else {
+            break;
+        };
         if let Some(induk) = tumpukan.last_mut() {
             induk.anak.push(Simpul::Elemen(anak));
         }
     }
-    tumpukan.pop().expect("akar")
+    tumpukan.pop().unwrap_or_default()
 }
 
 /// Semua elemen dengan nama tag tertentu, urutan dokumen (pre-order).
@@ -342,7 +323,7 @@ fn dengan_tag<'a>(akar: &'a Elemen, tag: &str, kumpulan: &mut Vec<&'a Elemen>) {
     }
 }
 
-/// `$(el).text()` — teks semua keturunan, entitas HTML di-decode.
+/// Teks semua keturunan dengan entitas HTML didekode.
 fn teks_dari(el: &Elemen) -> String {
     let mut out = String::new();
     for simpul in &el.anak {
@@ -354,7 +335,7 @@ fn teks_dari(el: &Elemen) -> String {
     out
 }
 
-/// `$(el).attr(nama)` — atribut pertama yang cocok (nama atribut huruf kecil).
+/// Atribut pertama yang cocok (nama atribut huruf kecil).
 fn atribut(el: &Elemen, nama: &str) -> Option<String> {
     el.attrs
         .iter()
@@ -362,7 +343,7 @@ fn atribut(el: &Elemen, nama: &str) -> Option<String> {
         .map(|(_, v)| decode_entitas(v))
 }
 
-/// `.html()` untuk elemen raw-text: tag pembuka apa adanya + isi + penutup.
+/// Serialisasi elemen raw-text: tag pembuka + isi + penutup.
 fn html_dari(el: &Elemen) -> String {
     let mut out = String::new();
     out.push_str(&el.buka);
@@ -378,7 +359,7 @@ fn html_dari(el: &Elemen) -> String {
     out
 }
 
-/// `$('#id')` — elemen pertama (urutan dokumen) dengan `id` itu.
+/// Elemen pertama (urutan dokumen) dengan `id` itu.
 fn cari_id<'a>(akar: &'a Elemen, id: &str) -> Option<&'a Elemen> {
     for simpul in &akar.anak {
         if let Simpul::Elemen(el) = simpul {
@@ -393,7 +374,7 @@ fn cari_id<'a>(akar: &'a Elemen, id: &str) -> Option<&'a Elemen> {
     None
 }
 
-/// `$('meta[property="x"]').attr('content')` — elemen pertama yang cocok.
+/// Atribut `content` dari meta pertama dengan `property` itu.
 fn meta_konten(dok: &Elemen, property: &str) -> Option<String> {
     let mut semua = Vec::new();
     dengan_tag(dok, "meta", &mut semua);
@@ -404,7 +385,7 @@ fn meta_konten(dok: &Elemen, property: &str) -> Option<String> {
 }
 
 // ---------------------------------------------------------------------------
-// Pola regex JS (dikompilasi sekali)
+// Pola regex (dikompilasi sekali)
 // ---------------------------------------------------------------------------
 
 struct Pola {
@@ -418,15 +399,10 @@ struct Pola {
 fn pola() -> &'static Pola {
     static P: OnceLock<Pola> = OnceLock::new();
     P.get_or_init(|| Pola {
-        // `/(\d+(?:\.\d+)?\s?(?:KB|MB|GB))/i`
         ukuran: Regex::new(r"(?i)(\d+(?:\.\d+)?\s?(?:KB|MB|GB))").expect("pola ukuran"),
-        // `/uploaded by\s([^ ]+)/i`
         penulis: Regex::new(r"(?i)uploaded by\s([^ ]+)").expect("pola penulis"),
-        // `/on\s(\d+\s[A-Za-z]+\s\d{4})/i`
         tanggal: Regex::new(r"(?i)on\s(\d+\s[A-Za-z]+\s\d{4})").expect("pola tanggal"),
         angka: Regex::new(r"\d+").expect("pola angka"),
-        // JS: /https:\\\/\\\/download\d+\.sfile\.(?:co|mobi)\\\/downloadfile
-        //      \\\/\d+\\\/\d+\\\/[a-z0-9]+\\\/[^"'\\\s]+(\?[^"']+)?/i
         unduhan: Regex::new(
             r#"(?i)https:\\/\\/download\d+\.sfile\.(?:co|mobi)\\/downloadfile\\/\d+\\/\d+\\/[a-z0-9]+\\/[^"'\\\s]+(\?[^"']+)?"#,
         )
@@ -434,7 +410,6 @@ fn pola() -> &'static Pola {
     })
 }
 
-/// `teks.match(re)?.[grup]`.
 fn tangkapan(re: &Regex, teks: &str, grup: usize) -> Option<String> {
     re.captures(teks)
         .and_then(|c| c.get(grup))
@@ -445,7 +420,7 @@ fn tangkapan(re: &Regex, teks: &str, grup: usize) -> Option<String> {
 // Alur
 // ---------------------------------------------------------------------------
 
-/// `(r1.headers['set-cookie'] || []).map(v => v.split(';')[0]).join('; ')`.
+/// Gabungkan pasangan `set-cookie` sebelum titik koma pertama.
 fn cookie_dari(headers: &[(String, String)]) -> String {
     headers
         .iter()
@@ -455,7 +430,7 @@ fn cookie_dari(headers: &[(String, String)]) -> String {
         .join("; ")
 }
 
-/// GET dengan tiga header tetap JS, plus `cookie` dan `referer` kalau ada.
+/// GET dengan tiga header tetap, plus `cookie` dan `referer` kalau ada.
 fn ambil(
     http: &dyn HttpGet,
     url: &str,
@@ -475,7 +450,7 @@ fn ambil(
     http.call(&req)
 }
 
-/// `$('span').filter(teks memuat "download").first().text().match(/\d+/)`.
+/// Angka dari span pertama yang teksnya memuat "download".
 fn hitung_unduhan(dok: &Elemen) -> Option<String> {
     let mut semua = Vec::new();
     dengan_tag(dok, "span", &mut semua);
@@ -486,7 +461,7 @@ fn hitung_unduhan(dok: &Elemen) -> Option<String> {
     tangkapan(&pola().angka, &teks, 0)
 }
 
-/// Balikan JS: kunci selalu ada, `null` kalau tidak ketemu.
+/// Bentuk hasil: semua kunci selalu ada, `null` kalau tidak ditemukan.
 fn hasil(
     file_name: Option<String>,
     size_from_text: Option<String>,
@@ -512,7 +487,7 @@ fn hasil(
     Value::Object(out)
 }
 
-/// `sfile(url, { signal } = {})` (`sfiledl.js:7-84`).
+/// Ambil metadata dan tautan unduhan dari halaman sfile.
 pub fn sfile(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     let res1 = ambil(http, url, "", None)?;
     let cookie = cookie_dari(&res1.headers);
@@ -565,8 +540,6 @@ pub fn sfile(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     let res3 = ambil(http, &gate_url, &cookie, Some(pageurl.as_str()))?;
     let dok3 = urai(&res3.text());
 
-    // `cheerio.load(r3.data)('script').map(el => cheerio.load(el).html())
-    //  .get().join('\n')`
     let mut skrip = Vec::new();
     dengan_tag(&dok3, "script", &mut skrip);
     let gabungan = skrip
@@ -598,10 +571,7 @@ mod tests {
     use oktz_plugin_api::HttpBody;
     use std::sync::Mutex;
 
-    /// Stub `HttpGet` tanpa jaringan: mencatat permintaan dan membalas
-    /// (status, body, header) berurutan; setelah habis, balasan terakhir
-    /// dipakai lagi.
-    /// Satu balasan stub: (status, body, header).
+    /// Stub HTTP yang membalas `(status, body, header)` berurutan.
     type BalasanStub = (u16, String, Vec<(String, String)>);
 
     #[derive(Debug)]
@@ -720,13 +690,10 @@ mod tests {
                 Some(BAHASA.to_string())
             );
         }
-        // Permintaan pertama belum kirim cookie/referer.
         assert_eq!(cari_header(&p[0], "cookie"), None);
         assert_eq!(cari_header(&p[0], "referer"), None);
-        // Dua permintaan berikutnya membawa cookie dari respons pertama.
         assert_eq!(cari_header(&p[1], "cookie"), Some("sf=1".to_string()));
         assert_eq!(cari_header(&p[2], "cookie"), Some("sf=1".to_string()));
-        // Referer berganti: masukan → og:url.
         assert_eq!(
             cari_header(&p[1], "referer"),
             Some("https://sfile.co/abc".to_string())
@@ -751,12 +718,10 @@ mod tests {
         assert_eq!(hasil["size_from_text"], Value::Null);
         assert_eq!(hasil["author_name"], Value::Null);
         assert_eq!(hasil["upload_date"], Value::Null);
-        // Tanpa `og:url` JS berhenti sebelum permintaan kedua (`sfiledl.js:32-43`).
         assert_eq!(http.permintaan.lock().unwrap().len(), 1);
     }
 
-    /// Dua cabang sekaligus supaya tidak ada test yatim: tanpa `#download` berhenti
-    /// di permintaan kedua, dan URL polos di `<script>` (tanpa `https:\/\/`)
+    /// Tanpa `#download` berhenti di permintaan kedua; URL polos di `<script>`
     /// tetap menghasilkan `download_url: null` setelah tiga permintaan.
     #[test]
     fn gerbang_tanpa_tombol_dan_url_polos_keduanya_null() {
@@ -834,7 +799,6 @@ mod tests {
     #[test]
     fn atribut_dianggap_ada_walau_nilai_kosong_lalu_disaring_pemanggil() {
         let dok = urai(r#"<a id="download" href="">x</a><a id="download" href="https://b">y</a>"#);
-        // Elemen pertama yang cocok menang, walau href-nya kosong.
         assert_eq!(
             atribut(cari_id(&dok, "download").unwrap(), "href"),
             Some(String::new())

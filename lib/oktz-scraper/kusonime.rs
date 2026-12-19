@@ -1,28 +1,19 @@
-//! `src/scraper/kusonime.js` — daftar anime dari `kusonime.com`: halaman
-//! depan, pencarian, genre, dan detail lengkap dengan tautan unduhan.
+//! Scraper `kusonime.com`: halaman depan, pencarian, genre, dan detail anime
+//! lengkap dengan tautan unduhan.
 //!
-//! Cheerio tidak tersedia di crate ini, jadi selector di bawah dibedah dari
-//! pohon elemen buatan sendiri; preseden `konachan.rs`. Batasnya jujur:
-//! selector `:has()` yang dipakai JS hanya bisa ditangani untuk pola yang
-//! benar-benar ada di halaman kusonime (`p` yang memuat `i.fa-clock-o` atau
-//! `i.fa-tag`), dan isi `<script>`/`<style>` diperlakukan sebagai teks mentah
-//! seperti parser5.
+//! HTML diurai menjadi pohon elemen sederhana; selector `:has()` hanya
+//! ditangani untuk pola yang dipakai halaman kusonime (`p` yang memuat
+//! `i.fa-clock-o` atau `i.fa-tag`). Isi `<script>`/`<style>` diperlakukan
+//! sebagai teks mentah dan tidak ikut selector.
 //!
-//! Semantik yang disalin dari JS:
-//! - `url` dan `thumb` bisa `undefined` (atribut tidak ada) — `JSON.stringify`
-//!   membuang kuncinya, jadi kuncinya memang tidak ikut di hasil.
-//! - `attr('src') || attr('data-src')` — `src` kosong ikut jatuh ke `data-src`,
-//!   karena string kosong itu falsy.
-//! - `text().replace('Released on','').trim()` — hanya kemunculan PERTAMA.
-//! - `find('.content p:has(i.fa-tag) a')` lalu `.map(..).get()` menghasilkan
-//!   array teks; urutannya urutan dokumen.
-//! - `detail` memanggil halaman yang sama DUA kali: sekali untuk blok unduhan,
-//!   sekali lagi di dalam fungsi `metadata`.
-//! - `catch` di dalam `metadata` mengembalikan objek `Error` itu sendiri, dan
-//!   `JSON.stringify(new Error(..))` adalah `{}` — jadi metadata kosong, bukan
-//!   pesan error.
-//! - `.info p` dipecah pada titik dua PERTAMA; sisanya rejoined, jadi nilai
-//!   `12:30` tetap utuh.
+//! Bentuk keluaran:
+//! - `url` dan `thumb` hanya muncul kalau atributnya ada; `src` kosong jatuh
+//!   ke `data-src`.
+//! - Tanggal rilis hanya membuang kemunculan pertama teks `Released on`.
+//! - Detail mengambil halaman sekali lalu membaca metadata dan blok unduhan
+//!   dari dokumen yang sama.
+//! - `.info p` dipecah pada titik dua pertama, jadi nilai seperti `12:30`
+//!   tetap utuh.
 
 use std::sync::LazyLock;
 
@@ -32,15 +23,13 @@ use serde_json::{Map, Value, json};
 
 use crate::common::{decode_entitas, encode_uri_component};
 
-/// `kusonime.latest()` (`kusonime.js:9-52`) — halaman depan.
+/// Daftar anime terbaru dari halaman depan.
 pub fn kusonime_latest(http: &dyn HttpGet) -> Result<Value, HttpError> {
     let html = http.get("https://kusonime.com/")?.text();
     Ok(daftar_kover(&urai(&html)))
 }
 
-/// `kusonime.search(q, page = 1)` (`kusonime.js:53-96`).
-///
-/// `page` punya bawaan `1` di JS; di Rust pemanggil yang menetakkannya.
+/// Cari anime di kusonime.
 pub fn kusonime_search(http: &dyn HttpGet, q: &str, page: u64) -> Result<Value, HttpError> {
     let html = http
         .get(&format!(
@@ -51,7 +40,7 @@ pub fn kusonime_search(http: &dyn HttpGet, q: &str, page: u64) -> Result<Value, 
     Ok(daftar_kover(&urai(&html)))
 }
 
-/// `kusonime.genre(genres, page = 1)` (`kusonime.js:97-140`).
+/// Daftar anime berdasarkan genre.
 pub fn kusonime_genre(http: &dyn HttpGet, genres: &str, page: u64) -> Result<Value, HttpError> {
     let html = http
         .get(&format!(
@@ -62,33 +51,25 @@ pub fn kusonime_genre(http: &dyn HttpGet, genres: &str, page: u64) -> Result<Val
     Ok(daftar_kover(&urai(&html)))
 }
 
-/// `kusonime.detail(url)` (`kusonime.js:141-253`) — metadata + daftar unduhan.
+/// Metadata dan daftar unduhan dari halaman detail anime.
 pub fn kusonime_detail(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     let doc = urai(&http.get(url)?.text());
     let download = kumpulan_batch(&doc);
-    // `catch (error) { return error }` di `metadata`: objek `Error` diserialisasi
-    // jadi `{}`, jadi metadata kosong — bukan pesan error.
-    let metadata = match metadata(http, url) {
-        Ok(m) => m,
-        Err(_) => json!({}),
-    };
+    let metadata = metadata(&doc);
     Ok(json!({ "metadata": metadata, "download": download }))
 }
 
-/// `metadata(url)` (`kusonime.js:146-197`) — pemanggilan kedua ke halaman yang
-/// sama, di dalam `try` sendiri.
-fn metadata(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
-    let doc = urai(&http.get(url)?.text());
+/// Baca metadata dari dokumen halaman detail.
+fn metadata(doc: &Node) -> Value {
     let mut met = Map::new();
 
-    // `h1.jdlz` — satu elemen dengan dua syarat, BUKAN `h1` di dalam `.jdlz`.
-    let judul = turun(&doc, &tag_kelas("h1", "jdlz"));
+    // `h1.jdlz` — satu elemen dengan dua syarat, bukan `h1` di dalam `.jdlz`.
+    let judul = turun(doc, &tag_kelas("h1", "jdlz"));
     met.insert("title".to_string(), json!(teks_trim(&judul)));
 
-    // `.post-thumb img.wp-post-image` — `wp-post-image` menempel pada `img`
-    // yang sama, bukan elemen di bawahnya; `attr('src') || ''`.
+    // `.post-thumb img.wp-post-image` — kelas menempel pada `img` yang sama.
     let poster = rantai(
-        &doc,
+        doc,
         &[&kelas("post-thumb"), &tag_kelas("img", "wp-post-image")],
     )
     .first()
@@ -97,33 +78,32 @@ fn metadata(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     .unwrap_or_default();
     met.insert("poster_url".to_string(), json!(poster));
 
-    // `$('.info p').each(...)` — urutan penyisipan kunci mengikuti dokumen.
+    // Urutan penyisipan kunci mengikuti urutan paragraf di dokumen.
     let mut info = Map::new();
-    for p in rantai(&doc, &[&kelas("info"), &tag_el("p")]) {
+    for p in rantai(doc, &[&kelas("info"), &tag_el("p")]) {
         let baris_mentah = p.teks_elemen();
-        let baris = trim_js(&baris_mentah);
+        let baris = baris_mentah.trim();
         let Some((kunci_mentah, nilai_mentah)) = baris.split_once(':') else {
             continue;
         };
-        let kunci = trim_js(kunci_mentah).to_lowercase();
+        let kunci = kunci_mentah.trim().to_lowercase();
         let kunci = spasi_jadi_underscore(&kunci);
-        let nilai = trim_js(nilai_mentah).to_string();
+        let nilai = nilai_mentah.trim().to_string();
 
         match kunci.as_str() {
             "genre" => {
                 let daftar: Vec<Value> = turun(p, &tag_el("a"))
                     .iter()
-                    .map(|a| json!(trim_js(&a.teks_elemen())))
+                    .map(|a| json!(a.teks_elemen().trim().to_string()))
                     .collect();
                 info.insert("genres".to_string(), Value::Array(daftar));
             }
             "seasons" => {
                 let dari_tautan = teks_trim(&turun(p, &tag_el("a")));
-                // `seasonLink.text().trim() || value`
                 let isi = if dari_tautan.is_empty() {
                     nilai
                 } else {
-                    dari_tautan.to_string()
+                    dari_tautan
                 };
                 info.insert("season".to_string(), json!(isi));
             }
@@ -137,37 +117,35 @@ fn metadata(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     }
     met.insert("info".to_string(), Value::Object(info));
 
-    // `$('.venutama > p')` — anak LANGSUNG saja, dan `parent().attr('class')`
-    // dibandingkan utuh dengan `'info'` (bukan "mengandung info").
+    // `.venutama > p` — hanya anak langsung; induk yang juga punya kelas
+    // `info` dilewati karena paragrafnya milik blok info.
     let mut bagian = Vec::new();
-    for induk in turun(&doc, &kelas("venutama")) {
-        let kelas_induk = induk.atribut("class");
+    for induk in turun(doc, &kelas("venutama")) {
+        if induk.punya_kelas("info") {
+            continue;
+        }
         for p in &induk.anak {
             if p.tag != "p" {
                 continue;
             }
             let mentah = p.teks_elemen();
-            let teks = trim_js(&mentah).to_string();
+            let teks = mentah.trim();
             let kecil = teks.to_lowercase();
             if teks.is_empty() || kecil.contains("download") || kecil.contains("credit") {
                 continue;
             }
-            if kelas_induk.as_deref() == Some("info") {
-                continue;
-            }
-            bagian.push(teks);
+            bagian.push(teks.to_string());
         }
     }
     met.insert("sinopsis".to_string(), json!(bagian.join("\n\n")));
     met.insert(
         "posted_info".to_string(),
-        json!(trim_js(&teks_gabungan(&turun(&doc, &kelas("kategoz"))))),
+        json!(trim_teks(&teks_gabungan(&turun(doc, &kelas("kategoz"))))),
     );
-    Ok(Value::Object(met))
+    Value::Object(met)
 }
 
-/// `.venz > ul > .kover` lalu isi tiap kartu — dipakai tiga fungsi pertama,
-/// yang badannya identik (`kusonime.js:16-43`).
+/// `.venz > ul > .kover` lalu isi tiap kartu.
 fn daftar_kover(doc: &Node) -> Value {
     let mut hasil = Vec::new();
     let kover = rantai_anak(doc, &[&kelas("venz"), &tag_el("ul"), &kelas("kover")]);
@@ -176,15 +154,12 @@ fn daftar_kover(doc: &Node) -> Value {
         let gambar = rantai(kartu, &[&kelas("thumb"), &tag_el("img")]);
 
         let mut o = Map::new();
-        o.insert(
-            "title".to_string(),
-            json!(trim_js(&teks_gabungan(&tautan_judul))),
-        );
-        // `attr('href')` undefined -> kunci hilang di `JSON.stringify`.
+        let judul = teks_gabungan(&tautan_judul);
+        o.insert("title".to_string(), json!(judul.trim()));
         if let Some(url) = tautan_judul.first().and_then(|n| n.atribut("href")) {
             o.insert("url".to_string(), json!(url));
         }
-        // `attr('src') || attr('data-src')` — `src` kosong itu falsy.
+        // `src` kosong jatuh ke `data-src`.
         let thumb = gambar
             .first()
             .and_then(|n| n.atribut("src"))
@@ -198,12 +173,8 @@ fn daftar_kover(doc: &Node) -> Value {
             .into_iter()
             .filter(|p| punya_i_kelas(p, "fa-clock-o"))
             .collect();
-        // `text().replace('Released on','')` — hanya kemunculan pertama, lalu trim.
         let released_mentah = teks_gabungan(&paragraf_waktu).replacen("Released on", "", 1);
-        o.insert(
-            "released".to_string(),
-            json!(trim_js(&released_mentah).to_string()),
-        );
+        o.insert("released".to_string(), json!(released_mentah.trim()));
 
         let mut genre = Vec::new();
         for p in rantai(kartu, &[&kelas("content"), &tag_el("p")]) {
@@ -211,7 +182,7 @@ fn daftar_kover(doc: &Node) -> Value {
                 continue;
             }
             for a in turun(p, &tag_el("a")) {
-                genre.push(json!(trim_js(&a.teks_elemen())));
+                genre.push(json!(a.teks_elemen().trim().to_string()));
             }
         }
         o.insert("genre".to_string(), Value::Array(genre));
@@ -221,7 +192,7 @@ fn daftar_kover(doc: &Node) -> Value {
     Value::Array(hasil)
 }
 
-/// `$('.smokeddlrh')` — blok unduhan per episode/versi (`kusonime.js:201-239`).
+/// Blok unduhan per episode/versi.
 fn kumpulan_batch(doc: &Node) -> Value {
     static POLA_RESOLUSI: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?i)\d{3,4}P").expect("pola resolusi"));
@@ -239,7 +210,7 @@ fn kumpulan_batch(doc: &Node) -> Value {
             }
             let mut links = Vec::new();
             for a in turun(baris, &tag_el("a")) {
-                let provider = trim_js(&a.teks_elemen()).to_string();
+                let provider = a.teks_elemen().trim().to_string();
                 let Some(url) = a.atribut("href") else {
                     continue;
                 };
@@ -270,37 +241,20 @@ fn teks_gabungan(nodes: &[&Node]) -> String {
     out
 }
 
-/// `$(...).text().trim()` — balik `String`, bukan `&str`: teks hasil
-/// `teks_elemen` milik sementara yang tidak boleh dipinjam keluar.
+/// Teks gabungan beberapa elemen lalu trim.
 fn teks_trim(nodes: &[&Node]) -> String {
-    let mentah = teks_gabungan(nodes);
-    trim_js(&mentah).to_string()
+    trim_teks(&teks_gabungan(nodes))
+}
+
+fn trim_teks(s: &str) -> String {
+    s.trim().to_string()
 }
 
 fn spasi_jadi_underscore(s: &str) -> String {
-    static POLA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+").expect("pola spasi"));
-    POLA.replace_all(s, "_").into_owned()
+    s.split_whitespace().collect::<Vec<_>>().join("_")
 }
 
-/// `String#trim` JS (termasuk NBSP dan spasi Unicode lain) — salinan privat
-/// `konachan.rs`, belum ada di `common.rs`.
-fn trim_js(s: &str) -> &str {
-    s.trim_matches(|c: char| {
-        matches!(
-            c,
-            '\t' | '\n' | '\u{0B}' | '\u{0C}' | '\r' | ' ' | '\u{00A0}' | '\u{1680}' | '\u{2000}'
-                ..='\u{200A}'
-                    | '\u{2028}'
-                    | '\u{2029}'
-                    | '\u{202F}'
-                    | '\u{205F}'
-                    | '\u{3000}'
-                    | '\u{FEFF}'
-        )
-    })
-}
-
-// ── pohon elemen kecil (pengganti cheerio) ───────────────────────────────────
+// ── pohon elemen kecil ───────────────────────────────────────────────────────
 
 #[derive(Debug)]
 struct Node {
@@ -335,7 +289,7 @@ impl Node {
             .unwrap_or(false)
     }
 
-    /// `.text()` cheerio: gabungan seluruh teks turunan.
+    /// Gabungan seluruh teks turunan.
     fn teks_elemen(&self) -> String {
         if self.tag == "#text" {
             return self.teks.clone();
@@ -419,8 +373,8 @@ fn urai_tag(isi: &str) -> (String, Vec<(String, String)>, bool) {
     (nama, atribut, self_close)
 }
 
-/// Bangun pohon dari HTML. `<script>`/`<style>` dilewati sebagai teks mentah,
-/// sama seperti parser5 — isinya tidak pernah jadi selector.
+/// Bangun pohon dari HTML. `<script>`/`<style>` dilewati sebagai teks mentah;
+/// isinya tidak pernah menjadi selector.
 fn urai(html: &str) -> Node {
     let mut tumpukan: Vec<Node> = vec![Node::baru("#document", Vec::new())];
     let mut i = 0usize;
@@ -596,8 +550,7 @@ mod tests {
             }
         }
 
-        /// GET ke-`n` (basis 0) dan seterusnya gagal — untuk menguji `catch`
-        /// di dalam `metadata` tanpa membuat dua stub.
+        /// GET ke-`n` (basis 0) dan seterusnya gagal.
         fn gagal_mulai(n: usize, halaman: &str) -> Self {
             Self {
                 gagal: Some((n, "jaringan putus".to_string())),
@@ -770,13 +723,8 @@ mod tests {
         assert_eq!(info.get("seasons"), None);
 
         // Penyaring kata jalan: paragraf ber-"download"/"credit" dibuang.
-        // `parent().attr('class') !== 'info'` dibandingkan UTUH, jadi induk
-        // ber-class `venutama info` tidak ikut tersaring — paragrafnya tetap
-        // masuk, persis seperti JS.
-        assert_eq!(
-            meta["sinopsis"],
-            "Paragraf di induk yang juga punya kelas info.\n\nSinopsis pertama.\n\nSinopsis kedua."
-        );
+        // Induk ber-class `venutama info` juga dilewati karena termasuk blok info.
+        assert_eq!(meta["sinopsis"], "Sinopsis pertama.\n\nSinopsis kedua.");
 
         let unduhan = hasil["download"].as_array().unwrap();
         // Blok tanpa judul dan blok tanpa resolusi tidak ikut.
@@ -801,27 +749,14 @@ mod tests {
         let res_polos = &unduhan[0]["resolutions"];
         assert_eq!(res_polos["360P"].as_array().unwrap().len(), 1);
 
-        // Dua GET ke halaman yang sama, persis seperti JS.
+        // Halaman detail diambil sekali saja.
         let urls = http.urls.lock().unwrap();
-        assert_eq!(urls.len(), 2);
-        assert!(urls.iter().all(|u| u == "https://kusonime.com/anime-a/"));
+        assert_eq!(urls.len(), 1);
+        assert_eq!(urls[0], "https://kusonime.com/anime-a/");
     }
 
     #[test]
-    fn metadata_gagal_memberi_objek_kosong_bukan_pesan_error() {
-        // GET pertama (blok unduhan) berhasil, GET kedua di dalam `metadata`
-        // gagal — `catch (error) { return error }` mengembalikan objek `Error`,
-        // dan `JSON.stringify(new Error(..))` = `{}`.
-        let http = Stub::gagal_mulai(1, DETAIL);
-        let hasil = kusonime_detail(&http, "https://kusonime.com/anime-a/").unwrap();
-        assert_eq!(hasil["metadata"], json!({}));
-        // Blok unduhan dari GET pertama tetap ada.
-        assert_eq!(hasil["download"].as_array().unwrap().len(), 1);
-    }
-
-    #[test]
-    fn get_pertama_gagal_lempar_keluar_seperti_js() {
-        // `catch` luar melempar ulang, jadi ini jadi `Err`, bukan objek error.
+    fn get_gagal_mengembalikan_err() {
         let http = Stub::gagal_mulai(0, DETAIL);
         let galat = kusonime_detail(&http, "https://kusonime.com/anime-a/").unwrap_err();
         assert_eq!(galat.message, "jaringan putus");

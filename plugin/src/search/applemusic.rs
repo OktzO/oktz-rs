@@ -1,12 +1,6 @@
-//! Cari lagu di Apple Music (backend YT Music).
-//!
-//! `Keterbatasan:` versi awal memakai `resolver.resolve('ytmusic', …)` — lapisan backend
-//! berlapis: scraper lokal `ytmusic-api` dulu, baru agregator. Backend lokal itu modul npm
-//! dengan state internal, dan belum diimplementasikan, jadi yang dipakai di sini hanya
-//! backend agregator yang sudah menjadi cadangan di versi awal
-//! (`api.nexray.eu.cc/search/applemusic`, path tanpa prefix `/api` — menambahkannya
-//! membuatnya 404). Bentuk field sudah dinormalkan di `normalize`, jadi yang dibaca di sini
-//! bentuk yang sama dengan yang dibaca plugin versi awal.
+//! Cari lagu di Apple Music lewat backend agregator Nexray
+//! (`api.nexray.eu.cc/search/applemusic`, tanpa prefix `/api`). Field respons sudah
+//! dinormalkan sehingga hanya `subtitle`, `title`, dan `url` yang dibaca.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 use serde_json::Value;
@@ -35,8 +29,7 @@ pub(crate) fn error_reply(prefix: &str, command: &str) -> String {
     crate::common::error_template_bawaan(prefix, command)
 }
 
-/// `t.subtitle || 'Unknown'` — `normalize` tidak memetakan `artist`, jadi
-/// bentuk agregator hanya membawa `subtitle`.
+/// Nama artis diambil dari `subtitle`; kosong menjadi `"Unknown"`.
 pub(crate) fn artist(track: &Value) -> String {
     match track.get("subtitle").and_then(Value::as_str) {
         Some(s) if !s.is_empty() => s.to_string(),
@@ -44,8 +37,7 @@ pub(crate) fn artist(track: &Value) -> String {
     }
 }
 
-/// Lima hasil teratas, persis format. `m.reply(txt.trim())`
-/// membuang spasi akhir, jadi `render` juga.
+/// Susun teks lima hasil teratas tanpa spasi akhir.
 pub(crate) fn render(query: &str, tracks: &[Value]) -> String {
     let mut txt = format!("🍎 *ᴀᴘᴘʟᴇ ᴍᴜsɪᴄ sᴇᴀʀᴄʜ*\n\n> Query: *{query}*\n\n");
     for (i, t) in tracks.iter().take(5).enumerate() {
@@ -225,7 +217,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js() {
+    fn output_sesuai_kontrak() {
         // Kartu penggunaan persis, termasuk huruf
         // kecil-kecil `ᴄᴀʀᴀ ᴘᴀᴋᴀɪ` (bukan `ᴄᴀʀʀᴀ`).
         assert_eq!(
@@ -246,8 +238,8 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
-        // Key `applemusic` di versi awal bentrok dengan alias
+    fn plugin_registers_with_expected_metadata() {
+        // Key `applemusic` bentrok dengan alias
         // (name `applemusic-canvas`); tetap dipertahankan. Biar tidak ambigu,
         // plugin dicari lewat alias uniknya.
         let p = oktz_plugin_api::find("amusic").unwrap();

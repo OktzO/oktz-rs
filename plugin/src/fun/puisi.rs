@@ -1,20 +1,9 @@
 //! Puisi random dari `api.neoxr.eu`.
-//!
-//! `Keterbatasan:` `Reply::Reaction` hanya bisa membawa satu emoji, sedangkan versi awal
-//! bereaksi `🕕` lebih dulu lalu menggantinya dengan `❌`/`✅`/`☢`. Yang ikut hanya reaksi
-//! terakhir.
-//!
-//! `Keterbatasan:` `config.APIkey?.neoxr` tidak dibawa `Ctx`, jadi kuncinya dikunci kosong.
-//!
-//! `Keterbatasan:` `Ctx` tidak membawa `m.pushName`, jadi `{pushName}` pada template error
-//! selalu jatuh ke `User`.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
-use crate::common::js_truthy;
-use crate::fun::fuckmylife::text_value;
+use crate::fun::fuckmylife::{has_value, text_value};
 
-/// `config.APIkey?.neoxr || ''`.
 const NEOXR_APIKEY: &str = "";
 
 /// `❌ Gagal mengambil puisi`.
@@ -42,10 +31,6 @@ fn url() -> String {
     is_bot_admin = false
 )]
 pub fn puisi(ctx: Ctx) -> Reply {
-    // `f()` mengembalikan `null` untuk status >= 400 maupun request yang gagal
-    // , sedangkan baris berikutnya menulis
-    // `res.status` TANPA `?.` — jadi `null` melempar TypeError dan masuk
-    // `catch`. Berbeda yang pakai `data?.status`.
     let payload = match ctx.http.get(&url()) {
         Ok(res) => match res.json() {
             Some(v) => v,
@@ -54,14 +39,13 @@ pub fn puisi(ctx: Ctx) -> Reply {
         Err(_) => return error_branch(&ctx),
     };
 
-    // `!res.status || !res.data?.text`
-    if !js_truthy(payload.get("status")) {
+    if !has_value(payload.get("status")) {
         return Reply::text(GAGAL).with_reaction("❌");
     }
     let Some(text) = payload
         .get("data")
         .and_then(|d| d.get("text"))
-        .filter(|t| js_truthy(Some(*t)))
+        .filter(|t| has_value(Some(*t)))
     else {
         return Reply::text(GAGAL).with_reaction("❌");
     };
@@ -159,7 +143,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let m = &find("puisi").unwrap().meta;
         assert_eq!(m.name, "puisi");
         assert_eq!(m.alias, ["puisiku", "sajak"]);
@@ -189,7 +173,6 @@ mod tests {
 
     #[test]
     fn an_offline_request_reaches_the_catch_branch_with_the_config_template() {
-        // `res.status` tanpa `?.` pada `null` = TypeError -> `catch` -> `te()`.
         let r = run(Stub::offline());
         assert!(text_of(&r).starts_with("☢ Ehhh~ command `.puisi`"), "{r:?}");
         assert!(

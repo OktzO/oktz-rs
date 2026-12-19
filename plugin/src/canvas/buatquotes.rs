@@ -152,7 +152,7 @@ mod tests {
     }
 
     #[test]
-    fn background_delapan_sama_dengan_js() {
+    fn background_delapan_sesuai() {
         assert_eq!(BACKGROUNDS.len(), 8);
         assert_eq!(BACKGROUNDS[0].name, "l");
         assert_eq!(BACKGROUNDS[0].text_zone, (775, 56, 456, 1102));

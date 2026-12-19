@@ -1,14 +1,11 @@
 //! Pencarian YT Music (katalog musik) untuk `play`/`play2`.
 //!
-//! `Keterbatasan:` pengganti `ytmusic-api` (npm) — InnerTube `WEB_REMIX` langsung, tanpa
-//! dependensi baru. Padanan `ytmusicapi` python: `POST
-//! music.youtube.com/youtubei/v1/search` dengan `params` filter songs, parse
-//! `musicResponsiveListItemRenderer`. Ini fokus musik: tidak ada vlog/podcast/episode. Bila
-//! YT Music gagal/kosong, pemanggil jatuh ke `ytsearch` dengan filter durasi lagu.
+//! InnerTube `WEB_REMIX` dipanggil langsung ke `music.youtube.com/youtubei/v1/search`
+//! dengan filter songs, lalu `musicResponsiveListItemRenderer` diparse sebagai lagu.
+//! Bila YT Music gagal/kosong, pemanggil jatuh ke `ytsearch`.
 //!
-//! `Keterbatasan:` `X-Goog-Visitor-Id` dicache dengan TTL 24 jam + batas pakai 100x per ID;
-//! fetch kosong/tak-sahih tidak mengisi cache (cache basi yang sahih tetap dipakai).
-//! Upgrade path: refresh proaktif bila Google mulai menolak ID basi.
+//! `X-Goog-Visitor-Id` dicache dengan TTL 24 jam dan batas pakai 100 kali per ID;
+//! respons kosong/tidak sahih tidak mengisi cache.
 
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
@@ -145,7 +142,7 @@ fn ambil_visitor_data(html: &str) -> String {
     String::new()
 }
 
-/// `search_lagu(q)` — padanan `ytmusic.search(q, filter="songs")`.
+/// Cari lagu di YT Music.
 /// Mengembalikan daftar kosong bila tidak ada lagu; error jaringan dilempar.
 pub(crate) fn search_lagu(http: &dyn HttpGet, q: &str) -> Result<Vec<Video>, HttpError> {
     let visitor = visitor_id(http);

@@ -268,7 +268,7 @@ fn parse_attrs(raw: &str) -> Vec<(String, String)> {
     out
 }
 
-/// `text.replace(/\s+/g, " ").trim()`.
+/// Rapikan spasi berlebih lalu trim.
 fn rapatkan(s: &str) -> String {
     let mut out = String::new();
     let mut spasi = false;
@@ -630,7 +630,6 @@ pub fn bandingkan_hp(ctx: Ctx) -> Reply {
     };
     let mut sections = fetch_compare(&res.text());
 
-    // Kumpulkan gambar dan ganti nilainya dengan penanda.
     let mut images: Vec<String> = Vec::new();
     for sec in sections.iter_mut() {
         for row in sec.rows.iter_mut() {
@@ -704,7 +703,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js_tanpa_pemisah() {
+    fn output_sesuai_format_tanpa_pemisah() {
         let r = bandingkan_hp(ctx_kosong());
         assert_eq!(
             body(&r),
@@ -718,7 +717,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js_format_salah() {
+    fn output_sesuai_format_format_salah() {
         let ctx = Ctx {
             text: "oppo |".into(),
             ..ctx_kosong()
@@ -731,7 +730,7 @@ mod tests {
     }
 
     #[test]
-    fn score_sama_dengan_js() {
+    fn score_sesuai_format() {
         assert_eq!(score("iPhone 13", "iphone 13"), 100 + 80 + 60 + 20);
         assert!(score("OPPO A3S", "oppo a3s") > 0);
         assert_eq!(score("OPPO A3S", "vivo y91"), 0);

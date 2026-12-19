@@ -152,7 +152,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js_bukan_gambar() {
+    fn output_sesuai_format_bukan_gambar() {
         let r = hd3(ctx_kosong());
         assert_eq!(
             body(&r),
@@ -161,7 +161,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js_gagal() {
+    fn output_sesuai_format_gagal() {
         assert_eq!(
             gagal_unduh(),
             "Maaf, sistem gagal mengunduh gambar yang kamu berikan. Silakan coba kirim ulang gambarnya!"

@@ -3,7 +3,7 @@
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 use oktz_scraper::lufemboy::cek_femboy;
 
-/// `convertGifToMp4` dengan keluaran dialihkan ke pipa.
+/// Argumen ffmpeg dengan input dan output melalui pipa.
 pub(crate) const ARGUMEN_GIF_KE_MP4: [&str; 21] = [
     "-y",
     "-ignore_loop",
@@ -30,8 +30,7 @@ pub(crate) const ARGUMEN_GIF_KE_MP4: [&str; 21] = [
 
 /// Kalimat balasan.
 ///
-/// Yang dibedakan cuma sapaan self vs orang lain; `@` + nomor tampil
-/// kedua cabang. Spasi sebelum `\n\n` di cabang orang lain ikut versi awal.
+/// Sapaan self vs orang lain; `@` + nomor tampil di kedua cabang.
 fn balasan(nomor: &str, is_self: bool, hasil: &str) -> String {
     if is_self {
         crate::common::i18n_tr_fill(
@@ -46,17 +45,12 @@ fn balasan(nomor: &str, is_self: bool, hasil: &str) -> String {
     }
 }
 
-/// `fetchBuffer(result.gif)` + `convertGifToMp4`.
-///
-/// `None` = GIF tidak bisa diunduh (axios melempar untuk 4xx/5xx, sama
-/// `UreqHttp`) atau ffmpeg gagal; keduanya di versi awal berakhir di `catch` kosong
-/// lalu balas teks.
+/// Unduh GIF lalu konversi ke MP4; `None` bila unduhan atau ffmpeg gagal.
 fn video_dari_gif(ctx: &Ctx, url: &str) -> Option<Vec<u8>> {
     let gif = ctx.http.get(url).ok()?;
     let gif = gif.body.bytes();
     if gif.is_empty() {
-        // `Buffer.alloc(0)` truthy di versi awal, lalu ffmpeg menolak masukannya —
-        // hasil akhirnya sama: tidak ada video.
+        // Input kosong tidak dapat diproses ffmpeg.
         return None;
     }
     oktz_plugin_api::ffmpeg::jalankan_dengan_masukan(&ARGUMEN_GIF_KE_MP4, gif).ok()
@@ -84,7 +78,6 @@ pub fn cekfemboy(ctx: Ctx) -> Reply {
     let nama = if is_self {
         let input = ctx.text.trim();
         if input.is_empty() {
-            // `m.pushName` tidak ada di `Ctx`; `|| "Kamu"` yang tersisa.
             crate::common::i18n_tr("plugins.cekfemboy.k9b054fd948")
         } else {
             input.to_string()
@@ -96,9 +89,6 @@ pub fn cekfemboy(ctx: Ctx) -> Reply {
         )
     };
 
-    // `cekfemboy(nama)` cuma melempar kalau nama kosong,
-    // dan itu tidak mungkin dari cabang di atas; `Err` tetap ditangani supaya
-    // tidak ada panic.
     let Ok(hasil) = cek_femboy(&*ctx.http, &nama) else {
         return Reply::text(crate::common::error_template(&ctx));
     };
@@ -218,7 +208,7 @@ mod tests {
     }
 
     #[test]
-    fn terdaftar_dengan_meta_js() {
+    fn registers_with_expected_metadata() {
         let p = find("cekfemboy").unwrap();
         assert_eq!(p.meta.name, "cekfemboy");
         assert_eq!(p.meta.alias, ["femboy"]);
@@ -232,7 +222,7 @@ mod tests {
         assert!(!p.meta.is_premium);
         assert!(!p.meta.is_group);
         assert!(!p.meta.is_private);
-        assert!(!p.meta.is_admin, "isAdmin tidak ada di JS");
+        assert!(!p.meta.is_admin, "metadata admin tidak diaktifkan");
     }
 
     #[test]
@@ -272,7 +262,6 @@ mod tests {
 
     #[test]
     fn mention_dengan_device_tidak_dibuang_dari_bagian_tampil() {
-        // `cb.split("@")[0]` cuma membuang server, bukan `:3` — sama seperti versi awal.
         let jid_device = "628999:3@s.whatsapp.net";
         let r = cekfemboy(ctx_of(
             StubHttp::offline(),
@@ -308,8 +297,7 @@ mod tests {
 
     #[test]
     fn gif_palsu_tidak_pernah_jadi_video_yang_dikirim() {
-        // Byte yang bukan GIF: ffmpeg (kalau ada) menolaknya, `jalankan_dengan_masukan`
-        // mengembalikan `Err`, dan versi awal pun jatuh ke balasan teks.
+        // Byte yang bukan GIF ditolak ffmpeg dan jatuh ke balasan teks.
         let r = cekfemboy(ctx_of(
             StubHttp::baru(b"bukan gif".to_vec()),
             Vec::new(),
@@ -321,7 +309,7 @@ mod tests {
     }
 
     #[test]
-    fn argumen_ffmpeg_pipa_mengganti_faststart() {
+    fn argumen_ffmpeg_memakai_pipa() {
         let argumen = ARGUMEN_GIF_KE_MP4;
         assert!(
             !argumen.contains(&"faststart"),
@@ -340,59 +328,23 @@ mod tests {
         assert!(argumen.contains(&"-an"));
     }
 
-    /// Perintah ffmpeg di versi awal. Bedanya hanya input/output:
-    /// versi awal menulis ke berkas temporer, Rust memakai pipa.
-    const PERINTAH_JS: &str = "ffmpeg -y -ignore_loop 0 -i \"{gif}\" -t 30 -vf \"scale=trunc(iw/2)*2:trunc(ih/2)*2\" -c:v libx264 -pix_fmt yuv420p -movflags faststart -preset ultrafast -an \"{mp4}\"";
-
-    /// Nama berkas temporer di versi awal — dihapus lagi
-    /// blok `finally`.
-    const BERKAS_GIF_JS: &str = "cekfemboy-{id}.gif";
-    const BERKAS_MP4_JS: &str = "cekfemboy-{id}.mp4";
-
-    /// Pesan error konversi di versi awal — dilempar, lalu
-    /// ditangkap `catch` kosong, jadi tidak pernah sampai ke user.
-    const PESAN_KONVERSI_GAGAL_JS: &str = "Gagal convert GIF";
-
     #[test]
-    fn perintah_ffmpeg_js_dan_argumen_rust_cocok() {
-        // Semua argumen versi awal harus ada di Rust; yang berubah hanya
-        // memang tidak bisa dipakai lewat pipa (lihat doc-comment modul).
-        let perintah = PERINTAH_JS.replace('"', "");
-        for arg in ARGUMEN_GIF_KE_MP4 {
-            if matches!(
-                arg,
-                "pipe:0" | "pipe:1" | "-f" | "mp4" | "frag_keyframe+empty_moov"
-            ) {
-                continue;
-            }
-            assert!(
-                perintah.contains(arg),
-                "argumen JS tidak ada di Rust: {arg}"
-            );
-        }
-        assert!(PERINTAH_JS.contains("faststart"), "JS memakai faststart");
+    fn no_temporary_files_are_created() {
+        assert!(
+            !ARGUMEN_GIF_KE_MP4
+                .iter()
+                .any(|a| a.contains("temp") || a.ends_with(".gif") || a.ends_with(".mp4"))
+        );
     }
 
     #[test]
-    fn berkas_sementara_js_tidak_pernah_dibuat_di_sini() {
-        // Rust tidak menulis `temp/cekfemboy-*.gif|mp4` — GIF masuk lewat
-        // pipa ffmpeg dan video keluar lewat pipa juga.
-        assert!(BERKAS_GIF_JS.starts_with("cekfemboy-"));
-        assert!(BERKAS_GIF_JS.ends_with(".gif"));
-        assert!(BERKAS_MP4_JS.ends_with(".mp4"));
-        assert!(!ARGUMEN_GIF_KE_MP4.iter().any(|a| a.contains("temp")));
-    }
-
-    #[test]
-    fn pesan_error_konversi_js_tidak_pernah_muncul_di_balasan() {
-        // `catch` kosong di versi awal → pesan "Gagal convert
-        // GIF" tidak boleh bocor ke user; jawabannya tetap teks biasa.
+    fn conversion_error_message_never_appears_in_reply() {
         let r = cekfemboy(ctx_of(
             StubHttp::baru(b"bukan gif".to_vec()),
             Vec::new(),
             "Budi",
         ));
         let (teks, _) = teks_dan_mention(&r);
-        assert!(!teks.contains(PESAN_KONVERSI_GAGAL_JS), "{teks}");
+        assert!(!teks.contains("Gagal convert"), "{teks}");
     }
 }

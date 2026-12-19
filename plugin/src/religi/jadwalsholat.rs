@@ -1,18 +1,24 @@
 //! Jadwal sholat real-time dari myquran.com.
-//!
-//! `Keterbatasan:` `saluranCtx()` tidak tersedia di API plugin, jadi `contextInfo`
-//! (newsletter) diabaikan. Audio adzan dan teks dikirim berurutan lewat `Reply::sequence`
-//! (audio dulu, teks sesudahnya, mirip `await` berurutan di versi awal). Satu reaksi akhir
-//! (`✅`/`❌`/`☢`).
 
 use oktz_plugin_api::{Ctx, HttpError, MediaSource, Reply, plugin};
 use serde_json::Value;
 
-use crate::common::{MONTHS_ID, days_from_civil, jakarta_parts, js_truthy, js_truthy_value};
+use crate::common::{MONTHS_ID, days_from_civil, jakarta_parts};
 use crate::tools::phisingataubukan::encode_uri_component;
 
 const BASE_URL: &str = "https://api.myquran.com/v2/sholat";
 const ADZAN_URL: &str = "https://files.catbox.moe/z2bj5s.mp3";
+
+/// Nilai JSON dianggap ada bila bukan `null`, `false`, `0`, atau string kosong.
+fn has_value(v: &Value) -> bool {
+    match v {
+        Value::Null | Value::Bool(false) => false,
+        Value::Bool(true) => true,
+        Value::Number(n) => n.as_f64().is_some_and(|f| f != 0.0 && !f.is_nan()),
+        Value::String(s) => !s.is_empty(),
+        Value::Array(_) | Value::Object(_) => true,
+    }
+}
 
 const HARI_ID: [&str; 7] = [
     "Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu",
@@ -25,7 +31,6 @@ fn hari_index_ms(ms: i64) -> usize {
     ((days + 4) % 7) as usize
 }
 
-/// `formatNow("dddd, DD MMMM YYYY")` di Asia/Jakarta.
 fn tanggal_lengkap(ms: i64) -> String {
     let (y, m, d, ..) = jakarta_parts(ms);
     let hari = HARI_ID[hari_index_ms(ms)];
@@ -56,7 +61,6 @@ fn not_found_kota(city: &str) -> String {
     )
 }
 
-/// Nilai waktu sholat: `j.<waktu> || "-"`.
 fn waktu_val(jadwal: &Value, kunci: &str) -> String {
     jadwal
         .get(kunci)
@@ -74,7 +78,7 @@ fn waktu_val(jadwal: &Value, kunci: &str) -> String {
 /// Ambil objek jadwal (pakai `.jadwal` kalau ada, kalau tidak data itu sendiri).
 fn ambil_jadwal(data: &Value) -> &Value {
     match data.get("jadwal") {
-        Some(v) if js_truthy_value(v) => v,
+        Some(v) if has_value(v) => v,
         _ => data,
     }
 }
@@ -113,10 +117,10 @@ pub fn jadwalsholat(ctx: Ctx) -> Reply {
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     };
     let body = res.json().unwrap_or(serde_json::Value::Null);
-    if !js_truthy(body.get("status")) {
+    if !body.get("status").is_some_and(has_value) {
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     }
-    let jadwal_data = body.get("data").filter(|d| js_truthy_value(d));
+    let jadwal_data = body.get("data").filter(|d| has_value(d));
     let jadwal_data = match jadwal_data {
         Some(d) => d,
         None => {
@@ -166,14 +170,13 @@ pub fn jadwalsholat(ctx: Ctx) -> Reply {
     }
 }
 
-/// `searchKota`: `Ok(None)` kalau `status` falsy
 // `data` kosong; `Err` kalau request gagal.
 fn cari_kota(ctx: &Ctx, query: &str) -> Result<Option<serde_json::Value>, HttpError> {
     let res = ctx.http.get(&kota_url(query))?;
     let Some(body) = res.json() else {
         return Ok(None);
     };
-    if !js_truthy(body.get("status")) {
+    if !body.get("status").is_some_and(has_value) {
         return Ok(None);
     }
     Ok(body
@@ -307,7 +310,6 @@ mod tests {
 
     #[test]
     fn lokasi_fallback_ke_kota() {
-        // jadwal data tanpa `lokasi` → pakai `kota.lokasi`.
         let http = Stub::with_balasan(vec![
             kota_json(),
             r#"{"status":true,"data":{"jadwal":{"imsak":"04:10"},"daerah":"DKI Jakarta"}}"#
@@ -330,9 +332,6 @@ mod tests {
             t.starts_with("🕌 *ᴊᴀᴅᴡᴀʟ sʜᴏʟᴀᴛ*\n╭┈┈⬡「 📍 *KOTA JAKARTA* 」\n┃ 📅 "),
             "{t}"
         );
-        // Nama bulan tidak boleh di-hardcode ke awal tahun: `formatNow` versi awal
-        // memakai bulan tanggal berjalan,
-        // jadi test ini bisa dijalankan kapan saja.
         assert!(
             HARI_ID.iter().any(|h| t.contains(*h)) && MONTHS_ID.iter().any(|m| t.contains(*m)),
             "{t}"
@@ -340,11 +339,7 @@ mod tests {
     }
 
     #[test]
-    fn status_falsy_menggunakan_error_template() {
-        // `{"status":false}` di respons *kota* berarti `searchKota` → null
-        // . Yang masuk `catch`
-        // adalah status falsy dari `getTodaySchedule`
-        // , jadi stub kedua harus respons jadwal.
+    fn status_false_menggunakan_error_template() {
         let http = Stub::with_balasan(vec![kota_json(), r#"{"status":false}"#.to_string()]);
         let r = run(http, "Jakarta");
         assert_eq!(
@@ -371,7 +366,6 @@ mod tests {
     #[test]
     fn waktu_kosong_dijadikan_tanda_hubung() {
         // Stub lama bukan JSON valid (ada `\"` di dalam raw string), jadi kena
-        // cabang error sebelum sempat memeriksa `|| "-"`.
         let http = Stub::with_balasan(vec![
             kota_json(),
             r#"{"status":true,"data":{"jadwal":{"imsak":"","subuh":"04:20"},"lokasi":"X"}}"#

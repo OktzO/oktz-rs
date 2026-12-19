@@ -1,20 +1,13 @@
-//! `src/scraper/gpt5.js` — overchat.ai (`api.overchat.ai`), balasan SSE.
+//! Klien SSE GPT-5 lewat `api.overchat.ai`.
 //!
-//! Bedanya dari `claudehaiku.rs` (yang bodynya sama persis):
-//! - `model` boleh datang dari `options.model || "openai/gpt-4.1-nano-2025-04-14"`.
-//! - `personaId` `gpt-4o-landing`, dan tidak ada pesan `system` di `messages`.
-//! - `if (json.id)` / `if (json.model)` — NILAI TRUTHY apa pun (termasuk angka)
-//!   menimpa `responseId`/`responseModel`, bukan hanya string.
-//! - `accept-language` panjang (`id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7`).
-//! - Balikan tidak punya `question`.
-//!
-//! Sisa buffer terakhir tetap dibuang dan `catch {}` tetap diam, sama seperti
-//! JS.
+//! `options.model` menggantikan model bawaan. `personaId` memakai
+//! `gpt-4o-landing` dan tidak ada pesan sistem di `messages`; `accept-language`
+//! panjang, dan hasil tidak memuat field `question`. Semua baris `data:`
+//! diproses, termasuk baris terakhir tanpa newline. `id` dan `model` dari SSE
+//! hanya dipakai bila bertipe string.
 
 use oktz_plugin_api::{HttpCall, HttpError, HttpGet};
 use serde_json::{Map, Value, json};
-
-use crate::common::truthy;
 
 const API: &str = "https://api.overchat.ai/v1/chat/completions";
 
@@ -22,7 +15,7 @@ const UA: &str = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, 
 
 const MODEL_BAWAAN: &str = "openai/gpt-4.1-nano-2025-04-14";
 
-/// `crypto.randomUUID()` — UUID v4 huruf kecil (`gpt5.js:9-10`).
+/// UUID v4 huruf kecil.
 fn uuid_v4() -> String {
     let mut b: [u8; 16] = rand::random();
     b[6] = (b[6] & 0x0f) | 0x40; // versi 4
@@ -38,24 +31,25 @@ fn uuid_v4() -> String {
     )
 }
 
-/// `options.<kunci>` kalau truthy; `None` berarti `||` memakai nilai lain.
-fn opsi(options: &Value, kunci: &str) -> Option<Value> {
-    options.get(kunci).filter(|v| truthy(v)).cloned()
+fn opsi_teks(options: &Value, kunci: &str) -> Option<String> {
+    options
+        .get(kunci)
+        .and_then(Value::as_str)
+        .filter(|v| !v.is_empty())
+        .map(str::to_string)
 }
 
-/// `GPT5(prompt, options = {})` (`gpt5.js:8-115`).
+/// Kirim prompt ke overchat.ai dan rakit balasan SSE.
 pub fn gpt5(http: &dyn HttpGet, prompt: &str, options: &Value) -> Result<Value, HttpError> {
-    let chat_id = opsi(options, "chatId").unwrap_or_else(|| json!(uuid_v4()));
-    let device_id = opsi(options, "deviceId").unwrap_or_else(|| json!(uuid_v4()));
-    let model = opsi(options, "model").unwrap_or_else(|| json!(MODEL_BAWAAN));
+    let chat_id = opsi_teks(options, "chatId").unwrap_or_else(uuid_v4);
+    let device_id = opsi_teks(options, "deviceId").unwrap_or_else(uuid_v4);
+    let model = opsi_teks(options, "model").unwrap_or_else(|| MODEL_BAWAAN.to_string());
 
     let mut messages: Vec<Value> = Vec::new();
     if let Some(riwayat) = options.get("history").and_then(Value::as_array) {
         for item in riwayat {
             let mut pesan = Map::new();
             pesan.insert("id".to_string(), json!(uuid_v4()));
-            // `{role: item.role, content: item.content}` — kunci `undefined`
-            // tidak ikut `JSON.stringify`.
             for kunci in ["role", "content"] {
                 if let Some(v) = item.get(kunci) {
                     pesan.insert(kunci.to_string(), v.clone());
@@ -64,7 +58,7 @@ pub fn gpt5(http: &dyn HttpGet, prompt: &str, options: &Value) -> Result<Value, 
             messages.push(Value::Object(pesan));
         }
     }
-    // Tidak ada pesan `system`, beda dari claudehaiku.js.
+    // Tidak ada pesan sistem.
     messages.push(json!({ "id": uuid_v4(), "role": "user", "content": prompt }));
 
     let body = json!({
@@ -83,7 +77,7 @@ pub fn gpt5(http: &dyn HttpGet, prompt: &str, options: &Value) -> Result<Value, 
     let res = http.call(
         &HttpCall::post(API)
             .header("sec-ch-ua-platform", "\"Android\"")
-            .header("x-device-uuid", teks_js(&device_id))
+            .header("x-device-uuid", &device_id)
             .header(
                 "sec-ch-ua",
                 "\"Google Chrome\";v=\"147\", \"Not.A/Brand\";v=\"8\", \"Chromium\";v=\"147\"",
@@ -100,7 +94,6 @@ pub fn gpt5(http: &dyn HttpGet, prompt: &str, options: &Value) -> Result<Value, 
             .header("accept-language", "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7")
             .header("priority", "u=1, i")
             .json(&body)
-            // `fetch` tidak melempar untuk 4xx/5xx.
             .terima_semua_status(),
     )?;
 
@@ -126,18 +119,11 @@ pub fn gpt5(http: &dyn HttpGet, prompt: &str, options: &Value) -> Result<Value, 
 }
 
 /// Baris `data:` satu stream → (jawaban, id terakhir, model terakhir).
-///
-/// `if (json.id)` memakai `truthy`, jadi nilai apa pun yang bukan falsy
-/// menimpa nilai sebelumnya.
-fn rakit_sse(teks: &str) -> (String, Option<Value>, Option<Value>) {
-    let mut baris: Vec<&str> = teks.split('\n').collect();
-    // Sisa buffer terakhir dibuang, sama seperti JS yang tidak memprosesnya.
-    baris.pop();
-
+fn rakit_sse(teks: &str) -> (String, Option<String>, Option<String>) {
     let mut jawaban = String::new();
     let mut response_id = None;
     let mut response_model = None;
-    for raw_line in baris {
+    for raw_line in teks.lines() {
         let line = raw_line.trim();
         let Some(sisa) = line.strip_prefix("data:") else {
             continue;
@@ -146,15 +132,22 @@ fn rakit_sse(teks: &str) -> (String, Option<Value>, Option<Value>) {
         if data.is_empty() || data == "[DONE]" {
             continue;
         }
-        // `catch {}` — baris yang gagal di-parse diam-diam dilewati.
         let Ok(j) = serde_json::from_str::<Value>(data) else {
             continue;
         };
-        if let Some(v) = j.get("id").filter(|v| truthy(v)) {
-            response_id = Some(v.clone());
+        if let Some(s) = j
+            .get("id")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+        {
+            response_id = Some(s.to_string());
         }
-        if let Some(v) = j.get("model").filter(|v| truthy(v)) {
-            response_model = Some(v.clone());
+        if let Some(s) = j
+            .get("model")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+        {
+            response_model = Some(s.to_string());
         }
         if let Some(content) = j
             .get("choices")
@@ -167,18 +160,6 @@ fn rakit_sse(teks: &str) -> (String, Option<Value>, Option<Value>) {
         }
     }
     (jawaban, response_id, response_model)
-}
-
-/// `String(v)` untuk nilai JSON, dipakai saat nilai masuk ke header.
-fn teks_js(v: &Value) -> String {
-    match v {
-        Value::String(s) => s.clone(),
-        Value::Bool(b) => b.to_string(),
-        Value::Number(n) => n.to_string(),
-        Value::Array(a) => a.iter().map(teks_js).collect::<Vec<_>>().join(","),
-        Value::Object(_) => "[object Object]".to_string(),
-        Value::Null => "null".to_string(),
-    }
 }
 
 #[cfg(test)]
@@ -308,7 +289,7 @@ mod tests {
         assert_eq!(hasil["deviceId"], "dev-1");
         assert!(
             hasil.get("question").is_none(),
-            "JS tidak mengirim question"
+            "respons tidak memuat question"
         );
 
         let p = http.permintaan.lock().unwrap();
@@ -356,23 +337,21 @@ mod tests {
     }
 
     #[test]
-    fn id_dan_model_bola_diterima_karena_hanya_truthy_yang_diperiksa() {
-        // `if (json.id)` — angka 123 truthy, jadi menimpa responseId.
+    fn id_dan_model_non_string_diabaikan() {
         let http = StubHttp::new(vec![(
             200,
             "data: {\"id\":123,\"model\":456,\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n"
                 .to_string(),
         )]);
         let hasil = gpt5(&http, "hai", &json!({})).unwrap();
-        assert_eq!(hasil["responseId"], 123);
-        assert_eq!(hasil["model"], 456);
+        assert_eq!(hasil["responseId"], Value::Null);
+        assert_eq!(hasil["model"], MODEL_BAWAAN);
         assert_eq!(hasil["answer"], "ok");
 
-        // Nilai falsy TIDAK menimpa nilai sebelumnya.
         let http = StubHttp::new(vec![(
             200,
             "data: {\"id\":\"resp-1\"}\n\
-             data: {\"id\":0,\"model\":\"\"}\n"
+             data: {\"id\":\"\"}\n"
                 .to_string(),
         )]);
         let hasil = gpt5(&http, "hai", &json!({})).unwrap();
@@ -381,7 +360,7 @@ mod tests {
     }
 
     #[test]
-    fn baris_terakhir_tanpa_newline_dan_baris_rusak_dilewati() {
+    fn baris_terakhir_tanpa_newline_tetap_diproses_dan_baris_rusak_dilewati() {
         let http = StubHttp::new(vec![(
             200,
             "data: {rusak\n\
@@ -390,14 +369,11 @@ mod tests {
                 .to_string(),
         )]);
         let hasil = gpt5(&http, "hai", &json!({})).unwrap();
-        assert_eq!(
-            hasil["answer"], "A",
-            "sisa buffer terakhir dibuang seperti JS"
-        );
+        assert_eq!(hasil["answer"], "AB");
     }
 
     #[test]
-    fn status_4xx_dikembalikan_sebagai_objek_error_seperti_fetch() {
+    fn status_4xx_dikembalikan_sebagai_objek_error() {
         let http = StubHttp::new(vec![(500, "server meledak".to_string())]);
         let hasil = gpt5(&http, "hai", &json!({})).unwrap();
         assert_eq!(hasil["status"], false);

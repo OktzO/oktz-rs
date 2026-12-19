@@ -16,7 +16,7 @@ pub(crate) fn help(prefix: &str) -> String {
 }
 
 /// Ambil byte media dari pesan pemicu atau pesan yang di-reply, sama urutan
-// pengecekannya dengan versi awal.
+// pengecekannya dengan plugin ini.
 fn ambil_buffer(ctx: &Ctx) -> Option<Vec<u8>> {
     if ctx.quoted().is_some_and(|q| q.is_media()) {
         return ctx.download_quoted_media().ok();
@@ -53,12 +53,10 @@ pub fn toisland(ctx: Ctx) -> Reply {
         return Reply::text(help(&ctx.prefix));
     }
 
-    // `m.react('🕕')` sebelum unduh, jadi reaksi itu ikut
     // semua cabang setelah cek gambar.
     let jam = || Reply::None.with_reaction("🕕");
 
     let Some(buffer) = ambil_buffer(&ctx) else {
-        // `m.react('❌')` lalu `m.reply` pesan gagal unduh.
         return Reply::sequence(vec![
             jam(),
             Reply::None.with_reaction("❌"),
@@ -91,7 +89,6 @@ mod tests {
 
     const ME: &str = "628111@s.whatsapp.net";
 
-    /// Balasan berurutan per `call` (pola sama dengan test `bananagen.rs`);
     /// tiga balasan cukup untuk seluruh rangkaian `seaart::live3d`.
     #[derive(Debug, Default)]
     struct Stub {
@@ -155,7 +152,6 @@ mod tests {
         }
     }
 
-    /// `m.download()` palsu, tanpa jaringan.
     #[derive(Debug)]
     struct MediaStub(Result<Vec<u8>, MediaError>);
 
@@ -214,7 +210,6 @@ mod tests {
         }
     }
 
-    /// Emoji reaksi berurutan (`m.react` bisa dipanggil beberapa kali).
     fn reactions_of(r: &Reply) -> Vec<String> {
         match r.without_mutations() {
             Reply::Sequence(v) => v.iter().flat_map(reactions_of).collect(),
@@ -238,7 +233,6 @@ mod tests {
 
     #[test]
     fn download_gagal_mengembalikan_pesan_dan_reaksi_silang() {
-        // `m.react('❌')` lalu `m.reply` pesan gagal unduh.
         let r = toisland(ctx_media(
             Stub::offline(),
             Some(IncomingKind::Image),
@@ -253,7 +247,6 @@ mod tests {
 
     #[test]
     fn quoted_image_dilayani_sama_dengan_trigger_image() {
-        // `m.quoted` dicek duluan; unduh gagal → pesan
         // gagal unduh yang sama seperti jalur trigger.
         let r = toisland(ctx_media(
             Stub::offline(),

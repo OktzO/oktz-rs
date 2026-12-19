@@ -1,6 +1,6 @@
 //! Generate gambar dari teks via `api.neoxr.eu` (nama
 //!
-//! `Keterbatasan:` versi awal memakai `f()` yang tidak pernah melempar (status >= 400
+//! `Keterbatasan:` plugin ini memakai `f()` yang tidak pernah melempar (status >= 400
 //! kembali `null`); di sini `ctx.http.get` mengembalikan `Err` untuk status >= 400, jadi
 //! cabang gagal ditangani lewat `Err`/null. Satu reaksi akhir (`❌`/`✅`/`☢`) dipasang.
 
@@ -31,7 +31,7 @@ fn help(prefix: &str) -> String {
     )
 }
 
-/// `❌ *API Key belum diset!*...` (mirip `explainFailure(MissingApiKeyError)`).
+/// `❌ *API Key belum diset!*...` (serupa `explainFailure(MissingApiKeyError)`).
 fn missing_key(prefix: &str) -> String {
     crate::common::i18n_tr_fill(
         "plugins.text2img3.k2cad437eb6",

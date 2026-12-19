@@ -1,8 +1,8 @@
 //! Mengaktifkan kembali plugin
 //!
-//! `Keterbatasan:` cabang terakhir versi awal menulis `isEnabled: false` → `true` di berkas
+//! `Keterbatasan:` cabang terakhir plugin ini menulis `isEnabled: false` → `true` di berkas
 //! plugin lalu meminta restart. Di Rust registry bersifat statis (linkme) dan semua plugin
-//! bawaan `is_enabled = true`, jadi cabang itu tidak punya padanan yang berguna — plugin
+//! bawaan `is_enabled = true`, jadi cabang itu tidak punya setara dengan yang berguna — plugin
 //! yang ada di registry memang sudah aktif, dan hasilnya sama persis dengan balasan "sudah
 //! aktif".
 
@@ -51,7 +51,6 @@ pub fn enableplugin(ctx: Ctx) -> Reply {
         ));
     }
 
-    // `plugin.config.isEnabled !== false` — semua
     // plugin di registry Rust aktif, jadi cabang ini yang selalu terjadi.
     Reply::text(ctx.tr_fill(
         "plugins.enableplugin.kbfffcaac1d",
@@ -86,7 +85,7 @@ mod tests {
     }
 
     #[test]
-    fn terdaftar_dengan_meta_js() {
+    fn terdaftar_dengan_meta_yang_diharapkan() {
         let p = find("enableplugin").unwrap();
         assert_eq!(p.meta.name, "enableplugin");
         assert_eq!(p.meta.alias, ["eplugin", "pluginenable", "onplugin"]);

@@ -1,7 +1,5 @@
 //! Sakelar deteksi konten phising.
 //!
-//! `Keterbatasan:` hanya handler `.antiphising` yang dipindah; deteksi per-pesan ada di
-//! middleware dan butuh `sock.sendMessage` untuk menghapus pesan.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::Value;
@@ -123,7 +121,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("antiphising").unwrap();
         assert_eq!(p.meta.name, "antiphising");
         assert_eq!(p.meta.alias, ["antiphishing", "antiscamlink", "nophising"]);

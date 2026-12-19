@@ -42,11 +42,9 @@ pub(crate) fn caption(
     is_bot_admin = false
 )]
 pub fn backupsc(ctx: Ctx) -> Reply {
-    // `await m.react("🕕")` lalu `await m.reply(...)`.
     Reply::sequence(vec![
         Reply::None.with_reaction("🕕"),
         Reply::text(MEMPROSES),
-        // `catch` versi awal: `await m.react("☢")` + `await m.reply(te(...))`.
         Reply::None.with_reaction("☢"),
         Reply::text(crate::common::error_template(&ctx)),
     ])
@@ -67,7 +65,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_dan_alias_sama_dengan_js() {
+    fn meta_dan_alias_sesuai() {
         let p = oktz_plugin_api::find("backupsc").unwrap();
         assert_eq!(p.meta.name, "backupsc");
         assert_eq!(p.meta.alias, ["backup", "backupscript", "backupsource"]);
@@ -81,7 +79,7 @@ mod tests {
     }
 
     #[test]
-    fn urutan_balasan_sama_dengan_js() {
+    fn urutan_balasan_sesuai_format() {
         let r = run();
         let Reply::Sequence(list) = r.without_mutations() else {
             panic!("harus Sequence");
@@ -103,7 +101,7 @@ mod tests {
     }
 
     #[test]
-    fn caption_dokumen_pola_js() {
+    fn caption_dokumen_pola() {
         let t = caption("Bot_backup_2026-10-22.zip", "1.25".into(), 42, "22/10/2026");
         assert!(t.starts_with("✅ *ʙᴀᴄᴋᴜᴘ sᴇʟᴇsᴀɪ*"));
         assert!(t.contains("┃ 📝 ɴᴀᴍᴀ: `Bot_backup_2026-10-22.zip`"));

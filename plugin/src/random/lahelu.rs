@@ -142,7 +142,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_sama_dengan_js() {
+    fn metadata_matches_expected() {
         let p = oktz_plugin_api::find("lahelu").unwrap();
         assert_eq!(p.meta.name, "lahelu");
         assert_eq!(p.meta.alias, [] as [&str; 0]);
@@ -178,7 +178,7 @@ mod tests {
     }
 
     #[test]
-    fn encode_uri_component_mengikuti_js() {
+    fn encode_uri_component_escapes_special_chars() {
         assert_eq!(encode_uri_component("a b"), "a%20b");
         assert_eq!(encode_uri_component("a+b"), "a%2Bb");
     }

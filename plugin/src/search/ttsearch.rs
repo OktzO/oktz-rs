@@ -1,11 +1,7 @@
-//! Cari video TikTok.
+//! Cari video TikTok lewat `oktz_scraper::tiktoksearch::tiktok_search_video`.
 //!
-//! `Keterbatasan:` versi awal memakai scraper `tiktokSearchVideo`; padanannya sudah ada di
-//! crate scraper: `oktz_scraper::tiktoksearch::tiktok_search_video`.
-//!
-//! `Keterbatasan:` versi awal mengirim album berisi maksimal 5 video (`maxShow =
-//! Math.min(videos.length, 5)`) dengan `contextInfo` forwarded. `Reply::Video` tidak punya
-//! `contextInfo`, jadi penandaan forwarded tidak ikut — sisanya (video + caption) sama.
+//! Hasil dikirim sebagai video + caption; penanda forwarded/album tidak disertakan
+//! karena `Reply` hanya membawa satu media per pesan.
 
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 use serde_json::Value;
@@ -213,7 +209,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("ttsearch").unwrap();
         assert_eq!(p.meta.name, "ttsearch");
         assert_eq!(p.meta.alias, ["tiktoksearch", "tts", "searchtiktok"]);
@@ -226,7 +222,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js() {
+    fn output_sesuai_kontrak() {
         // Kartu pakai.
         assert_eq!(
             help("."),

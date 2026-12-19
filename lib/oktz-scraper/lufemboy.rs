@@ -1,21 +1,17 @@
-//! `src/scraper/lufemboy.js` — "cek seberapa femboy", acak dari 0 sampai 100.
+//! Cek acak "seberapa femboy", nilai 0 sampai 100 inklusif.
 //!
-//! Tidak ada HTTP sama sekali: skrip cuma melempar angka dan memilih salah satu
-//! dari lima pasang teks/gambar. `&dyn HttpGet` tetap jadi argumen pertama
-//! supaya pemanggil scraper tidak perlu cabang khusus; ditulis `_http`
-//! karena tidak dipakai.
+//! Tidak ada HTTP; `&dyn HttpGet` tetap menjadi argumen pertama supaya
+//! antarmuka scraper seragam.
 //!
-//! Semantik yang disalin dari JS:
-//! - `if (!nama)` — string kosong itu falsy, jadi `""` juga ditolak.
-//! - `Math.floor(Math.random() * 101)` → 0 sampai 100 **inklusif**.
-//! - `catch (error) { throw new Error(error.message) }` tidak mengubah teks
-//!   pesan, jadi pesannya sama persis.
-//! - Emoji di `desc` adalah keluaran program, bukan komentar.
+//! - Nama kosong → `Err("Masukkan nama dulu dong!")`.
+//! - Persentase acak `0..=100`, lalu dipetakan ke salah satu dari lima
+//!   pasangan teks/gambar.
+//! - Emoji di `desc` adalah keluaran program.
 
 use oktz_plugin_api::{HttpError, HttpGet};
 use serde_json::{Value, json};
 
-/// `cekfemboy(nama)` (`lufemboy.js:1-33`).
+/// Cek acak seberapa femboy.
 pub fn cek_femboy(_http: &dyn HttpGet, nama: &str) -> Result<Value, HttpError> {
     if nama.is_empty() {
         return Err(HttpError {
@@ -101,7 +97,7 @@ mod tests {
     ];
 
     #[test]
-    fn nama_kosong_melempar_pesan_yang_sama_dengan_js() {
+    fn nama_kosong_melempar_pesan() {
         let galat = cek_femboy(&TanpaHttp, "").unwrap_err();
         assert_eq!(galat.message, "Masukkan nama dulu dong!");
     }

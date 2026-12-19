@@ -5,10 +5,8 @@ use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use crate::common::{now_ms, time_hm};
 use crate::tools::kalkulatormbg::thousands_id;
 
-/// `const DAILY_COOLDOWN = 24 * 60 * 60 * 1000`.
 pub(crate) const DAILY_COOLDOWN: i64 = 24 * 60 * 60 * 1000;
 
-/// `Math.floor(Math.random() * n) + offset` → rentang inklusif
 /// `offset..offset+n-1`.
 pub(crate) fn reward(offset: i64, span: i64) -> i64 {
     offset + (crate::common::roll(span as u32) as i64)
@@ -25,7 +23,6 @@ pub(crate) fn remaining_text(remaining_ms: i64) -> String {
     )
 }
 
-/// `getTimeGreeting()` — jam lokal Asia/Jakarta.
 pub(crate) fn greeting(now: i64) -> &'static str {
     match jakarta_hour(now) {
         4..=9 => "Selamat Pagi 🌅",
@@ -133,7 +130,7 @@ pub fn daily(ctx: Ctx) -> Reply {
 /// `time_hm` dipakai ulang agar zona waktu di plugin ini sama dengan
 /// dipakai plugin lain (`common::jakarta_parts`).
 #[allow(dead_code)]
-fn _assert_same_timezone(now: i64) -> String {
+fn assert_same_timezone(now: i64) -> String {
     time_hm(now)
 }
 
@@ -177,7 +174,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("daily").unwrap();
         assert_eq!(p.meta.name, "daily");
         assert_eq!(p.meta.alias, ["claim", "harian", "bonus"]);
@@ -204,7 +201,6 @@ mod tests {
     fn a_recent_claim_is_blocked_and_writes_nothing() {
         let just_now = now_ms();
         // Batas bawah dipakai `DAILY_COOLDOWN - 1_000`, bukan `- 1`: handler
-        // memanggil `now_ms()` sendiri beberapa milidetik setelah baris ini,
         // jadi gap `- 1` bisa naik ke cooldown penuh di antara dua pembacaan
         // dan test jadi flaky.
         for gap in [0i64, 1000, 3_600_000, DAILY_COOLDOWN - 1_000] {
@@ -216,8 +212,6 @@ mod tests {
 
     #[test]
     fn the_cooldown_reply_reports_hours_and_minutes_floored() {
-        // Angka menitnya tidak bisa dikunci di level handler: `run()` memanggil
-        // `now_ms()` sendiri beberapa milidetik setelah test membacanya, dan 1
         // ms saja sudah memotong 60.000 → 59 dari hitungan menit. Bentuknya
         // yang dikunci di sini, angkanya dikunci di test `remaining_text_*`.
         let just_now = now_ms();
@@ -286,7 +280,7 @@ mod tests {
     }
 
     #[test]
-    fn the_rewards_stay_inside_the_javascript_ranges() {
+    fn the_rewards_stay_inside_the_ranges() {
         // 200 sampel per klaim; ranges: exp 1000-5999, money 5000-14999,
         // potion 1-3.
         for _ in 0..200 {
@@ -360,8 +354,7 @@ mod tests {
     }
 
     #[test]
-    fn the_greeting_bands_match_the_javascript_hours() {
-        // `getHour()` membaca jam LOKAL Asia/Jakarta, jadi jam yang diuji
+    fn the_greeting_bands_match_the_hours() {
         // adalah jam WIB. `jakarta_hour_utc_ms` membangun epoch ms
         // jatuh persis di jam WIB itu.
         let at = |h: u32| {

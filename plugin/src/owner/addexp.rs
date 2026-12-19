@@ -2,7 +2,7 @@
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
-use crate::common::{jid_number, parse_int};
+use crate::common::jid_number;
 use crate::user::exp::calculate_level;
 
 const MAX_EXP: i64 = 9_000_000_000;
@@ -22,12 +22,11 @@ fn format_exp(num: i64) -> String {
     crate::tools::kalkulatormbg::thousands_id(n)
 }
 
-/// `args.find(a => !isNaN(a) && !a.startsWith('@'))`.
 fn numeric_arg(ctx: &Ctx) -> Option<i64> {
     ctx.args
         .iter()
-        .find(|a| !a.starts_with('@') && a.parse::<f64>().is_ok())
-        .and_then(|a| parse_int(a))
+        .filter(|a| !a.starts_with('@'))
+        .find_map(|a| a.trim().parse::<i64>().ok())
 }
 
 fn help(prefix: &str) -> String {
@@ -70,21 +69,18 @@ pub fn addexp(ctx: Ctx) -> Reply {
         _ => return Reply::text(help(&ctx.prefix)),
     };
 
-    // Guard versi awal: `!targetJid || amount <= 0` (OR) — jadi mention tanpa jumlah
     // juga kena help, bukan lolos ke sender. Cabang `amount <= 0` kedua
-    // versi awal (balasan `ɢᴀɢᴀʟ`) mati karena guard pertama, jadi tidak diport.
+    // plugin ini (balasan `ɢᴀɢᴀʟ`) mati karena guard pertama, jadi tidak dipindahkan.
     if amount <= 0 {
         return Reply::text(help(&ctx.prefix));
     }
     let amount = amount.min(MAX_EXP);
 
-    // `addExpWithLevelCheck` menulis ke `m.sender`, bukan `targetJid`
-    // Bug di versi awal yang sengaja dibiarkan agar tidak
-    // "diperbaiki" diam-diam. Kartu level-up (canvas + `sock.sendMedia`)
+    // Bug di plugin ini yang sengaja dibiarkan agar tidak
     // tidak ada di port ini; `checkAndNotifyLevelUp` yang tersisa efeknya
     // cuma kolom `rpg` di bawah.
     //
-    // `Keterbatasan:` `user` di versi awal adalah row TARGET, sedangkan `Ctx` hanya
+    // `Keterbatasan:` `user` di plugin ini adalah row TARGET, sedangkan `Ctx` hanya
     // membawa row pengirim. Exp yang dijumlahkan dan ditulis di sini milik
     // pengirim; tambahkan `user_entry(jid)` ke `Ctx` kalau router mau
     // menghitung dari row target.
@@ -99,7 +95,6 @@ pub fn addexp(ctx: Ctx) -> Reply {
     };
 
     // `user.rpg = {}` dulu, lalu `user.rpg.level` +
-    // empat stat turunan hanya kalau level benar-benar naik.
     let mut rpg = ctx
         .user_field("rpg")
         .and_then(|v| v.as_object().cloned())
@@ -191,7 +186,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("addexp").unwrap();
         assert_eq!(p.meta.name, "addexp");
         assert_eq!(p.meta.alias, ["tambahexp", "giveexp", "addxp"]);
@@ -257,7 +252,6 @@ mod tests {
         };
         let r = (oktz_plugin_api::find("addexp").unwrap().handler)(ctx);
         assert!(text_of(&r).contains("ke *@628999*"), "{}", text_of(&r));
-        // versi awal tetap menulis ke `m.sender` — dijaga supaya
         // tidak "dikoreksi" tanpa sengaja.
         assert_eq!(written(&r).0, SENDER);
     }
@@ -271,7 +265,6 @@ mod tests {
 
     #[test]
     fn an_unlimited_exp_user_keeps_minus_one() {
-        // `user.exp === -1` → `newExp = oldExp`, jadi tidak naik.
         let r = run("500", serde_json::json!({ "exp": -1 }), None);
         assert_eq!(written(&r).1, -1);
     }

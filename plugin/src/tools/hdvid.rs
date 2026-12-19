@@ -1,6 +1,6 @@
 //! Meningkatkan kualitas video ke HD dengan FFmpeg.
 //!
-//! `Keterbatasan:` versi awal mengirim kartu `🎞️ *PROSES ENHANCE DIMULAI*` sebelum ffmpeg;
+//! `Keterbatasan:` plugin ini mengirim kartu `🎞️ *PROSES ENHANCE DIMULAI*` sebelum ffmpeg;
 //! di sini tidak dikirim supaya satu pemanggilan handler tetap satu balasan (pakai
 //! `Reply::Sequence` kalau balasan progres dibutuhkan). `fileName: HDVID-<ms>.mp4` tidak
 //! ada di `Reply::video`; `mimetype` sudah dipasang.
@@ -20,7 +20,6 @@ fn help(prefix: &str) -> String {
     )
 }
 
-/// `m.isVideo || (m.quoted && m.quoted.type === "videoMessage")`
 /// document video.
 fn is_video_input(ctx: &Ctx) -> bool {
     let dari_pemicu = match &ctx.media {
@@ -67,7 +66,6 @@ pub fn hdvid(ctx: Ctx) -> Reply {
         return Reply::text(help(&ctx.prefix));
     }
 
-    // `(await m?.quoted?.download?.()) || (await m.download?.())`
     let buffer = if ctx
         .quoted()
         .map(|q| {
@@ -140,7 +138,7 @@ pub fn hdvid(ctx: Ctx) -> Reply {
         }
     };
 
-    // `mimetype: "video/mp4"` dari versi awal; `fileName` tidak ada di `Reply::video`.
+    // `mimetype: "video/mp4"` dari plugin ini; `fileName` tidak ada di `Reply::video`.
     Reply::video(
         MediaSource::bytes(result).with_mimetype("video/mp4"),
         "✨ *PROSES SELESAI* ✨\n\nIni dia hasil videonya kak, udah jauh lebih mulus dan HD kan? 😍",

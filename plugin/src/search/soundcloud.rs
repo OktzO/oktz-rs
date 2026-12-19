@@ -1,16 +1,8 @@
 //! Cari lagu di SoundCloud lewat m.soundcloud.com.
 //!
-//! `Keterbatasan:` versi awal memakai `cheerio` untuk ambil teks `#__NEXT_DATA__` lalu
-//! `JSON.parse`. `oktz-plugins` tidak punya parser HTML, jadi elemen `#__NEXT_DATA__`
-//! dicari manual dan isi teksnya di-parse sebagai JSON.
-//!
-//! `Keterbatasan:` `new URL(image, url).href` untuk resolve gambar — di sini URL relatif
-//! diselesaikan terhadap base.
-//!
-//! `Keterbatasan:` `sock.sendMedia(..., { type: 'image' })` menjadi
-//! `Reply::image(MediaSource::Url)` dengan caption.
-//!
-//! `Keterbatasan:` `m.react` dua kali (`🕕` lalu `✅`) — hanya reaksi akhir.
+//! Elemen `#__NEXT_DATA__` diekstrak manual lalu di-parse sbg JSON, URL gambar relatif
+//! diselesaikan terhadap base, gambar dikirim lewat `Reply::image`, dan hanya reaksi
+//! akhir yang dibawa balasan.
 
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 use serde_json::Value;
@@ -66,7 +58,7 @@ fn sc_search(http: &dyn oktz_plugin_api::HttpGet, query: &str) -> Result<Vec<Tra
 /// Ekstraksi isi teks dari elemen `#__NEXT_DATA__`.
 fn extract_next_data(html: &str) -> String {
     let pola = r#"id="__NEXT_DATA__""#;
-    // Kemunculan pertama saja — versi awal `cheerio` mengambil elemen pertama.
+    // Kemunculan pertama saja.
     if let Some(abs) = html.find(pola) {
         // Cari `>` setelah atribut
         let after = &html[abs + pola.len()..];
@@ -86,14 +78,12 @@ fn extract_next_data(html: &str) -> String {
 
 /// Map satu objek track JSON ke struct Track.
 ///
-/// `.filter((v) => v && v.data && v.data.title)`: item
-/// tanpa `data.title` yang truthy dibuang SEBELUM pemetaan, jadi track tanpa
-/// judul tidak pernah sampai ke teks hasil.
+/// Buang item tanpa `data.title` yang terisi sebelum pemetaan.
 fn track_from_value(v: &Value) -> Option<Track> {
     let data = v.get("data")?;
     let judul = data
         .get("title")
-        .filter(|t| crate::common::js_truthy_value(t))?;
+        .filter(|t| crate::search::nilai_terisi_ref(t))?;
     let title = match judul {
         Value::String(s) => s.clone(),
         lain => lain.to_string(),
@@ -135,7 +125,7 @@ fn track_from_value(v: &Value) -> Option<Track> {
     })
 }
 
-/// Encode query parameter seperti `encodeURIComponent` versi awal.
+/// Encode query parameter dengan format `encodeURIComponent`.
 fn encode_query(q: &str) -> String {
     let mut out = String::with_capacity(q.len());
     for b in q.bytes() {
@@ -260,7 +250,7 @@ pub fn soundcloud(ctx: Ctx) -> Reply {
             content_txt.push_str("\n\n");
         }
     }
-    // `.trim().split("\n").map(line => line.trim() ? line: "")`
+    // Pecah per baris, trim tiap baris, dan buang baris kosong.
     // MEMPERTAHANKAN jumlah baris: baris kosong jadi string kosong, bukan
     // dihapus. Menghapus baris akan mengubah tinggi blok hasil.
     let lines: Vec<String> = content_txt
@@ -382,7 +372,7 @@ mod tests {
     const HTML_WITHOUT_DATA: &str = "<html><body>tidak ada data</body></html>";
 
     #[test]
-    fn output_sama_dengan_js() {
+    fn output_sesuai_kontrak() {
         // Kartu penggunaan.
         assert_eq!(
             help("."),
@@ -403,7 +393,7 @@ mod tests {
     }
 
     #[test]
-    fn track_tanpa_judul_dibuang_seperti_filter_js() {
+    fn track_tanpa_judul_dibuang() {
         // `.filter((v) => v && v.data && v.data.title)`.
         let json = serde_json::json!({
             "props": {"pageProps": {"initialStoreState": {"entities": {"tracks": {

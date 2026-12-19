@@ -12,7 +12,6 @@ fn session_key(chat: &str, target: &str) -> String {
     format!("{SESSION_PREFIX}:{chat}_{target}")
 }
 
-/// `db.getUser(jid) || {}` — hanya untuk JID yang ada di roster.
 fn data_user(ctx: &Ctx, jid: &str) -> Value {
     ctx.roster
         .participants
@@ -84,7 +83,6 @@ pub fn tolak(ctx: Ctx) -> Reply {
     if shooter_jid == ctx.sender {
         return Reply::text(ctx.tr("plugins.tolak.k5e9fa2fddc").to_string());
     }
-    // Guard `shooterJid === m.botNumber` dilewati — lihat catatan kepala.
 
     let shooter_data = data_user(&ctx, &shooter_jid);
     let shooter_num = jid_number(&shooter_jid).to_string();
@@ -126,7 +124,6 @@ pub fn tolak(ctx: Ctx) -> Reply {
         },
     ];
 
-    // `delete global.tembakSessions[`${m.chat}_${m.sender}`]`.
     ctx.session_take(&session_key(&ctx.chat, &ctx.sender));
 
     Reply::Text {
@@ -203,7 +200,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_config() {
         let p = oktz_plugin_api::find("tolak").unwrap();
         assert_eq!(p.meta.name, "tolak");
         assert_eq!(p.meta.alias, ["reject", "no", "gaktau"]);
@@ -230,7 +227,6 @@ mod tests {
     #[test]
     fn tanpa_quoted_mention_pakai_sesi_tembakan() {
         // Sesi ada → penembak dari sesi; data roster kosong berarti bukan
-        // `db.getUser` lengkap, tapi guard butuh tembakTarget/pasangan.
         let data = json!({ "fun": { "tembakTarget": ME } });
         let r = run(data, None, None, true);
         match r.without_mutations() {

@@ -1,8 +1,4 @@
-//! Cari foto TikTok dan kirim album gambar.
-
-//
-//! Pemanggilan API lewat `ctx.http.get`. Hasil gambar dikirim sebagai
-//! `Reply::Sequence` agar terkirim berurutan, mirip `albumMessage` di JS.
+//! Cari foto TikTok dan kirim album gambar lewat `Reply::Sequence`.
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 use serde_json::Value;
 
@@ -174,7 +170,7 @@ pub fn tiktokfoto(ctx: Ctx) -> Reply {
     Reply::sequence(replies)
 }
 
-/// `encodeURIComponent` — sama dengan versi awal.
+/// Encode komponen query URL (spasi menjadi `%20`).
 fn url_encode(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
@@ -195,7 +191,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn format_number_mirip_js() {
+    fn format_number_ringkas() {
         assert_eq!(format_number("0"), "0");
         assert_eq!(format_number("1500"), "1.5K");
         assert_eq!(format_number("1500000"), "1.5M");
@@ -203,7 +199,7 @@ mod tests {
     }
 
     #[test]
-    fn trim_text_mirip_js() {
+    fn trim_text_merapikan_dan_memotong() {
         assert_eq!(trim_text("  halo  dunia  ", 100), "halo dunia");
         assert_eq!(trim_text("", 100), "-");
         let panjang = "a".repeat(200);
@@ -211,7 +207,7 @@ mod tests {
     }
 
     #[test]
-    fn url_encode_mirip_encode_uri_component() {
+    fn url_encode_komponen_query() {
         assert_eq!(url_encode("cosplay"), "cosplay");
         assert_eq!(url_encode("hello world"), "hello%20world");
     }

@@ -3,10 +3,6 @@
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::Value;
 
-use crate::common::parse_int;
-
-/// `Number(x).toLocaleString("id-ID")` — pemisah ribuan dengan titik, tanpa
-/// desimal. Implementasi sendiri karena Rust tidak punya Intl di std.
 fn format_idr(n: i64) -> String {
     let s = n.abs().to_string();
     let mut out = String::new();
@@ -63,8 +59,11 @@ pub fn coinflip(ctx: Ctx) -> Reply {
         );
     }
 
-    let bet = parse_int(ctx.args.get(1).map(|s| s.as_str()).unwrap_or(""));
-    let bet = bet.unwrap_or(0);
+    let bet = ctx
+        .args
+        .get(1)
+        .and_then(|s| s.trim().parse::<i64>().ok())
+        .unwrap_or(0);
 
     if bet < 1000 {
         return Reply::text(ctx.tr("plugins.coinflip.k413632d24e").to_string());
@@ -158,7 +157,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_sama_dengan_js() {
+    fn metadata_matches_expected() {
         let p = oktz_plugin_api::find("coinflip").unwrap();
         assert_eq!(p.meta.name, "coinflip");
         assert_eq!(p.meta.alias, ["cf", "flip", "toss"]);
@@ -211,9 +210,17 @@ mod tests {
     }
 
     #[test]
-    fn parse_int_dari_args() {
-        assert_eq!(parse_int("5000"), Some(5000));
-        assert_eq!(parse_int("abc"), None);
-        assert_eq!(parse_int("50px"), Some(50));
+    fn malformed_bets_are_rejected() {
+        for bad in ["abc", "50px", "5000.5"] {
+            let mut c = ctx_sender();
+            c.args = vec!["heads".into(), bad.into()];
+            let r = coinflip(c);
+            assert!(
+                text_of(&r).contains("Taruhan receh ditolak!"),
+                "{bad}: {}",
+                text_of(&r)
+            );
+            assert!(r.mutations().is_empty(), "{bad}");
+        }
     }
 }

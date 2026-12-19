@@ -1,45 +1,36 @@
 //! Model balasan rich (V2, list, AI rich, prepared rich) untuk plugin.
 //!
-//! Padanan JS: `src/lib/rich-messages.js`
-//! (`generateTableContentV2`, `generateListContent`, `prepareRichResponseMessage`)
-//! dan `src/lib/builder.js` (`AIRich`).
+//! Bentuk plugin berupa model SEMANTIK: apa yang ditampilkan, bukan byte
+//! protobuf-nya. Pemetaan ke `wa::Message` ada di `oktz-wa::rich`.
+//! Batas itu disengaja — `oktz-plugin-api` tidak bergantung pada crate
+//! yang memegang protokol WA.
 //!
-//! Bentuk plugin sudah berupa model SEMANTIK: apa yang ditampilkan, bukan
-//! byte protobuf-nya. Pemetaan ke `wa::Message` ada di `oktz-wa::rich`.
-//! Batas itu disengaja — `oktz-plugin-api` tidak boleh bergantung pada crate
-//! yang memegang protokol WA (lihat komentar `kartu` di `lib.rs`).
+//! # Empat model terpisah
 //!
-//! # Kenapa empat model terpisah, bukan satu
+//! Empat jalur ini punya wire yang berbeda: V1 tabel/list (tanpa
+//! `unifiedResponse`), V2 (`unifiedResponse` + outer `messageContextInfo`),
+//! prepared rich (proof + `botResponseId`), dan AIRich (bot metadata tanpa
+//! proof). Menyatukannya jadi satu struct berisiko mengubah pesan jalur lain;
+//! karena itu tiap model berdiri sendiri, dan `botJid`+`forwardingScore`
+//! masing-masing dipegang di sisi `oktz-wa::rich`.
 //!
-//! JS punya empat jalur yang berbeda BESAR wire-nya: V1 tabel/list
-//! (tanpa `unifiedResponse`), V2 (`unifiedResponse` + outer
-//! `messageContextInfo`), `prepareRichResponseMessage` (proof +
-//! `botResponseId`), dan AIRich builder (bot metadata tanpa proof).
-//! Menyatukannya jadi satu struct berarti satu field yang salah isi bisa
-//! mengubah pesan yang terlihat user di jalur yang tak dimaksud. Karena itu
-//! tiap model berdiri sendiri, dan `botJid`+`forwardingScore` masing-masing
-//! dipegang di sisi `oktz-wa` (`oktz-wa::rich`).
-//!
-//! `sections` sengaja `Vec<serde_json::Value>`: isinya milik produksi JS
-//! (bentuk `view_model`/`primitive`/`__typename`) dan tidak ada satu pun
-//! plugin yang membangunnya selain menyalin. Memberinya tipe Rust berarti
-//! menebak bentuk yang belum dipakai.
+//! `sections` sengaja `Vec<serde_json::Value>`: bentuk `view_model`/
+//! `primitive`/`__typename` diteruskan apa adanya tanpa dimodelkan ulang.
 
-/// Tabel V2 — `generateTableContentV2` (`rich-messages.js:978`).
+/// Tabel V2 (`AI_RICH_RESPONSE_TABLE` + `GenATableUXPrimitive`).
 ///
 /// `header` + `baris` dipakai dua kali: sebagai baris `tableMetadata`
-/// (`AI_RICH_RESPONSE_TABLE`) dan sebagai `unified_rows` di
-/// `unifiedResponse` (`GenATableUXPrimitive`).
+/// dan sebagai `unified_rows` di `unifiedResponse`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RichV2 {
     /// `tableMetadata.title` / judul section heading.
     pub judul: String,
     /// Baris heading (`AI_RICH_RESPONSE_TABLE`, `isHeading`).
     pub header: Vec<String>,
-    /// Baris isi. Sel yang kosong ikut dikirim — JS tidak padding
-    /// sel, tapi `unified_rows` padding-kan max: itu bagian `oktz-wa`.
+    /// Baris isi. Sel yang kosong tetap dikirim di `tableMetadata`;
+    /// padding `unified_rows` sampai jumlah kolom maksimum dilakukan `oktz-wa`.
     pub baris: Vec<Vec<String>>,
-    /// Section heading (`headerText || title`).
+    /// Section heading.
     pub heading: Option<String>,
     /// Section teks terpisah.
     pub teks: Option<String>,
@@ -81,19 +72,18 @@ impl RichV2 {
     }
 }
 
-/// Daftar/list V1 — `generateListContent` (`rich-messages.js:638`).
+/// Daftar/list V1.
 ///
-/// Bedanya dengan tabel: TIDAK ADA baris heading. `items` yang bukan array
-/// dibungkus jadi satu sel (`[String(item)]`) di sisi JS.
+/// Berbeda dengan tabel: tidak ada baris heading.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RichList {
-    /// `tableMetadata.title`.
+    /// Judul daftar (`tableMetadata.title`).
     pub judul: String,
     /// Baris isi; tiap baris = sel per kolom.
     pub items: Vec<Vec<String>>,
-    /// Teks sebelum tabel (`messageType: 2`).
+    /// Teks sebelum daftar (`messageType: 2`).
     pub heading: Option<String>,
-    /// Teks setelah tabel (`messageType: 2`).
+    /// Teks setelah daftar (`messageType: 2`).
     pub footer: Option<String>,
 }
 
@@ -123,10 +113,10 @@ impl RichList {
 
 use crate::airich::KodeToken;
 
-/// Submessage untuk AIRich dan prepared rich — `builder.js:1037-1115`.
+/// Submessage untuk AIRich dan prepared rich.
 ///
-/// Tiga varian inilah yang dipakai `builder.js`: teks (`messageType: 2`),
-/// tabel (`messageType: 4`), kode (`messageType: 5`).
+/// Tiga varian: teks (`messageType: 2`), tabel (`messageType: 4`), dan kode
+/// (`messageType: 5`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AiSubMessage {
     Teks {
@@ -143,54 +133,44 @@ pub enum AiSubMessage {
     },
 }
 
-/// AI rich memakai kontrak ruby-baileys/rich-webui/play2 yang terbukti render:
-/// `botResponseId` selalu ada, `botJid` `867051314767696@bot`, tanpa
-/// `richResponseSourcesMetadata`. Satu stanza saja; edit streaming tidak
-/// diperlukan untuk render.
+/// AI rich dengan kontrak wire yang terbukti dirender: `botResponseId` selalu
+/// ada, `botJid` `867051314767696@bot`, tanpa `richResponseSourcesMetadata`.
+/// Satu stanza; edit streaming tidak diperlukan untuk render.
 ///
-/// `ponytail:` `RichAi.bot_response_id`/`bot_jid` dihapus — bukan lagi opsi,
-/// melainkan bagian kontrak tetap (`ai_outer`). Kalau butuh variasi, tambah
-/// field lagi.
+/// `ponytail:` `bot_response_id` dan `bot_jid` default adalah bagian kontrak
+/// tetap (`ai_outer`); variasi lewat field override bila diperlukan.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RichAi {
     pub submessages: Vec<AiSubMessage>,
     pub sections: Vec<serde_json::Value>,
-    /// `botMetadata.messageDisclaimerText` — `AIRich.send` menulis `_title`
-    /// (`builder.js:1509`) yang untuk `.ai`/`.ytplay` `undefined` → field
-    /// TIDAK dikirim; play2 (`sendMusicPlayer`) menulis `""` eksplisit.
+    /// `botMetadata.messageDisclaimerText`. `None` = field tidak dikirim;
+    /// `Some("")` mengirim string kosong eksplisit.
     pub disclaimer: Option<String>,
-    /// `AIRich.send(jid, { quoted })` (`ruby-baileys:2196-2204`): pasang
-    /// `stanzaId`/`participant`/`quotedType: 0`/`quotedMessage` pemicu ke
-    /// `contextInfo` dalam.
+    /// Pasang `stanzaId`/`participant`/`quotedType: 0`/`quotedMessage`
+    /// pesan pemicu ke `contextInfo` dalam.
     pub quoted: bool,
-    /// Override `forwardingScore` context dalam — play2 `sendMusicPlayer`
-    /// (`play2.js:932`) pakai 999, bukan 1.
+    /// Override `forwardingScore` context dalam. `None` = 1; pemutar musik
+    /// memakai 999.
     pub skor: Option<u32>,
     /// Override `forwardedAiBotMessageInfo.botJid` context dalam. `None` =
-    /// `867051314767696@bot` (kontrak teks `.ai`, terbukti render). Kartu
-    /// HTML wajib `0@bot`: satu-satunya nilai yang render mandiri di
-    /// Android 2.26.45.99 (`.cekkartu` L/M ×3, adendum 8; capture Vanta
-    /// 2026-11-18). Dengan JID Meta AI, kartu HTML hanya render lewat
-    /// edit susulan (`.cekkartu` K).
+    /// `867051314767696@bot`. Kartu HTML memerlukan `0@bot` agar render
+    /// mandiri di Android 2.26.45.99; dengan JID Meta AI kartu HTML baru
+    /// render lewat edit susulan.
     pub bot_jid: Option<String>,
     /// Kirim `botMetadata.richResponseSourcesMetadata = {sources: []}`.
-    /// Default tidak dikirim (ruby-baileys v4.7 menghapusnya); capture Vanta
-    /// memuatnya kosong. Diagnostik `.cekkartu`.
+    /// Default tidak dikirim.
     pub sources_metadata: bool,
-    /// Susulkan edit identik `protocolMessage type=14` setelah kartu
-    /// (zaileys `bypassDownload`, commit `35f9c7b4`): di Android 2.26.45.99
-    /// kartu HTML ber-botJid Meta AI hanya render setelah edit-relai
-    /// (`.cekkartu` K ×3, adendum 8). Edit dibungkus `botForwardedMessage`
-    /// seperti aslinya. Dipakai `.play2`/`.ytplay` bersama `bot_jid` `0@bot`.
+    /// Susulkan edit identik `protocolMessage type=14` setelah kartu.
+    /// Di Android 2.26.45.99 kartu HTML ber-botJid Meta AI baru render
+    /// setelah edit-relai; edit dibungkus `botForwardedMessage`. Dipakai
+    /// bersama `bot_jid` `0@bot`.
     pub edit_susulan: bool,
 }
 
-/// Prepared rich — `prepareRichResponseMessage` (`rich-messages.js:1502`).
-///
-/// `wrapToBotForwardedMessage` (`:1480`) menambahkan proof acak
+/// Prepared rich: `botForwardedMessage` dengan proof acak
 /// (`verificationMetadata`) dan `botResponseId = unified.response_id`.
-/// Context dalam: score 1, `867051314767696@bot` — SAMA dengan V1 list,
-/// tapi beda dari AIRich (`0@bot`) dan V2 (`259786046210223@bot`).
+/// Context dalam: score 1, `867051314767696@bot` — sama dengan V1 list,
+/// beda dari AIRich (`0@bot`) dan V2 (`259786046210223@bot`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PreparedRich {
     pub submessages: Vec<AiSubMessage>,
@@ -220,7 +200,7 @@ mod tests {
         assert_eq!(v.heading.as_deref(), Some("H"));
         assert_eq!(v.teks.as_deref(), Some("T"));
         assert_eq!(v.footer.as_deref(), Some("F"));
-        // Default cuma dipakai builder: tidak boleh memuat nilai karangan.
+        // Default tidak boleh memuat nilai tambahan.
         assert_eq!(RichV2::default(), RichV2::baru(""));
     }
 

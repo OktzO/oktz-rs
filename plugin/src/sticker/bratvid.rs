@@ -1,4 +1,4 @@
-//! Animated brat (simplified native port).
+//! Animated brat.
 
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -16,9 +16,8 @@ fn encode_mp4(raw: &[u8], width: u32, height: u32, fps: u32) -> Result<Vec<u8>, 
 
 /// Alirkan frame ke ffmpeg lalu baca hasilnya dari file temp.
 ///
-/// Output `pipe:1` tidak bisa dipakai: muxer MP4 butuh seekable
-/// (`muxer does not support non seekable output`) — versi awal juga menulis
-/// berkas temp. Frame dialirkan, bukan ditampung, supaya
+/// Output `pipe:1` tidak bisa dipakai karena muxer MP4 butuh seekable, jadi
+/// hasil ditulis ke berkas temp. Frame dialirkan, bukan ditampung, supaya
 /// animasi 1000×1000 tidak menelan ratusan MB RAM.
 fn encode_mp4_dengan<F>(width: u32, height: u32, fps: u32, mut isi: F) -> Result<Vec<u8>, String>
 where
@@ -120,13 +119,10 @@ fn kartu_pakai(ctx: &Ctx, cmd: &str) -> Reply {
 }
 
 fn gagal(ctx: &Ctx) -> Reply {
-    // ☢ dulu, lalu `te()` (react-reply order versi awal).
     Reply::text(crate::common::error_template(ctx)).with_reaction("☢")
 }
 
-/// MP4 → WebP animasi ber-EXIF sebagai sticker. versi awal:
-/// `sock.sendVideoAsSticker(...)`, bukan video biasa. Urutan
-/// : 🕐 → sticker → ✅.
+/// MP4 → WebP animasi ber-EXIF sebagai sticker. Urutan: 🕐 → sticker → ✅.
 fn jadi_stiker_video(ctx: &Ctx, mp4: Vec<u8>) -> Reply {
     let cfg = ctx.config();
     let (packname, author) = (
@@ -297,8 +293,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js() {
-        // Kartu pakai, literal versi awal.
+    fn output_sesuai_kontrak() {
         assert_eq!(
             kartu_pakai(&ctx(), "bratvid").text_body().unwrap(),
             "🎬 *ʙʀᴀᴛ ᴀɴɪᴍᴀᴛᴇᴅ*\n\n> Masukkan teks\n\n`Contoh: .bratvid Hai semua`"
@@ -316,7 +311,7 @@ mod tests {
             local.text_body().unwrap(),
             "⚠️ Harap masukkan teksnya!\nContoh: `.bratvid Halo semuanya`"
         );
-        // Alias tetap memakai command yang dipanggil (`m.command` versi awal).
+        // Alias tetap memakai command yang dipanggil.
         let alias = Ctx {
             prefix: ".".into(),
             command: "bratgojo".into(),

@@ -1,7 +1,5 @@
 //! Keluarkan member dari grup.
 //!
-//! `Keterbatasan:` dua gerbang "tidak bisa kick bot sendiri" membandingkan target dengan
-//! `sock.user?.id` dan `sock.user?.lid`; `Ctx` tidak punya JID bot, jadi keduanya dilewati.
 
 use oktz_plugin_api::{AksiPeserta, Ctx, Participant, Reply, plugin};
 
@@ -21,7 +19,6 @@ pub(crate) fn find_participant<'a>(
     })
 }
 
-/// `m.quoted ? m.quoted.sender: m.mentionedJid[0]`.
 fn kick_target(ctx: &Ctx) -> Option<String> {
     if let Some(q) = ctx.quoted() {
         return Some(q.sender.clone());
@@ -236,7 +233,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let e = find("kick").unwrap();
         assert_eq!(e.meta.name, "kick");
         assert_eq!(e.meta.alias, ["remove", "tendang", "dor"]);
@@ -318,7 +315,7 @@ mod tests {
                 vec!["628999@s.whatsapp.net".to_string()],
                 AksiPeserta::Keluar
             )],
-            "kick.js:84 — groupParticipantsUpdate(chat, [id], 'remove')"
+            "groupParticipantsUpdate(chat, [id], 'remove')"
         );
     }
 
@@ -336,7 +333,7 @@ mod tests {
     }
 
     #[test]
-    fn a_reply_wins_over_a_mention_just_like_the_js_order() {
+    fn a_reply_wins_over_a_mention_just_like_order() {
         let ctx = Ctx {
             quoted: Some(QuotedMessage {
                 id: "M1".into(),

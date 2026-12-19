@@ -4,10 +4,8 @@ use oktz_plugin_api::registry::{CardContext, InteractiveButton};
 use oktz_plugin_api::{Ctx, Reply, plugin};
 use serde_json::{Value, json};
 
-/// `config.saluran?.id || "120363400911374213@newsletter"`.
 const SALURAN_ID_DEFAULT: &str = "120363400911374213@newsletter";
 
-/// `config.bot?.name || "Bot"`.
 const BOT_NAMA_DEFAULT: &str = "Bot";
 
 /// Link invite kosong.
@@ -16,10 +14,8 @@ const LINK_TIDAK_VALID: &str = "── .✦ ──\n\n> Link grup tidak valid .�
 /// `groupGetInviteInfo` gagal.
 const LINK_EXPIRED: &str = "── .✦ ──\n\n> Link grup tidak valid atau sudah expired .☘︎ ݁˖";
 
-/// `groupMetadata` gagal untuk JID grup.
 const TIDAK_BISA_AKSES: &str = "── .✦ ──\n\n> Tidak bisa mengakses grup tersebut .☘︎ ݁˖";
 
-/// Metadata/JID kosong setelah semua percobaan.
 const TIDAK_DITEMUKAN: &str = "── .✦ ──\n\n> Tidak dapat menemukan info grup .☘︎ ݁˖";
 
 /// Cara pakai, dipakai kalau bukan di grup dan tanpa
@@ -49,7 +45,6 @@ fn format_date(ms: i64) -> String {
     format!("{d:02}/{m:02}/{y} {h:02}:{mi:02}")
 }
 
-/// `groupDesc.slice(0, 120) + "..."`.
 ///
 /// Tiga titik ASCII, bukan karakter `…`.
 fn potong_deskripsi(desc: &str) -> String {
@@ -61,9 +56,7 @@ fn potong_deskripsi(desc: &str) -> String {
     }
 }
 
-/// `participants.length || groupMeta.size || 0`.
 ///
-/// `||` versi awal: panjang 0 jatuh ke `size`, bukan mengambil yang lebih besar.
 fn jumlah_member(participants: &[Value], meta: &Value) -> usize {
     if !participants.is_empty() {
         return participants.len();
@@ -74,7 +67,6 @@ fn jumlah_member(participants: &[Value], meta: &Value) -> usize {
         .unwrap_or(0)
 }
 
-/// `admins.length`.
 fn jumlah_admin(participants: &[Value]) -> usize {
     participants
         .iter()
@@ -86,7 +78,6 @@ fn jumlah_admin(participants: &[Value]) -> usize {
         .count()
 }
 
-/// `groupOwner.replace(/@.+/g, "")`.
 fn owner_tanpa_server(owner: &str) -> String {
     owner.split('@').next().unwrap_or(owner).to_string()
 }
@@ -246,7 +237,6 @@ pub fn cekidgc(ctx: Ctx) -> Reply {
         }),
     );
 
-    // `contextInfo` kartu.
     let context = CardContext::new()
         .mention(ctx.sender.clone())
         .mention(group_owner.clone())
@@ -260,8 +250,6 @@ pub fn cekidgc(ctx: Ctx) -> Reply {
         .with_reaction("✓")
 }
 
-/// Hasil pencarian grup — dipisah supaya tiap cabang `return` di versi awal punya
-/// padanan yang jelas.
 enum CariGrup {
     /// JID + metadata grup.
     Found(String, Value),
@@ -274,7 +262,6 @@ enum CariGrup {
 /// Tentukan JID + metadata dari input / chat saat ini.
 fn cari_grup(ctx: &Ctx, input: &str) -> CariGrup {
     if input.contains("chat.whatsapp.com/") {
-        // Kode invite = bagian setelah `chat.whatsapp.com/`
         // sampai spasi/`?`.
         let kode = input
             .split("chat.whatsapp.com/")
@@ -448,7 +435,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("cekidgc").unwrap();
         assert_eq!(p.meta.name, "cekidgc");
         assert_eq!(p.meta.alias, ["idgc", "idgrup", "groupid"]);
@@ -480,7 +467,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js_info_grup() {
+    fn output_sesuai_perilaku_info_grup() {
         let r = run("621234567890@g.us", true, "");
         let t = teks(&r);
         assert!(t.contains("── .✦ 𝗚𝗥𝗢𝗨𝗣 𝗜𝗡𝗙𝗢 ✦. ── 𝜗ৎ"), "{t}");
@@ -507,7 +494,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js_kartu_interaktif() {
+    fn output_sesuai_perilaku_kartu_interaktif() {
         let r = run("621234567890@g.us", true, "");
         let Reply::Interactive { kartu } = r.without_mutations().tanpa_reaksi() else {
             panic!("harus Interactive");
@@ -545,7 +532,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js_bantuan_di_bukan_grup() {
+    fn output_sesuai_perilaku_bantuan_di_bukan_grup() {
         let r = run("628111@s.whatsapp.net", false, "");
         let t = teks(&r);
         assert_eq!(
@@ -558,7 +545,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js_link_tidak_valid() {
+    fn output_sesuai_perilaku_link_tidak_valid() {
         let r = run("628111@s.whatsapp.net", false, "https://chat.whatsapp.com/");
         assert_eq!(teks(&r), LINK_TIDAK_VALID);
         match r.without_mutations() {
@@ -568,7 +555,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js_link_expired() {
+    fn output_sesuai_perilaku_link_expired() {
         let sock = Arc::new(StubSock::default());
         *sock.undangan_gagal.lock().unwrap() = true;
         let ctx = Ctx {
@@ -585,7 +572,7 @@ mod tests {
     }
 
     #[test]
-    fn output_sama_dengan_js_grup_tidak_bisa_diakses() {
+    fn output_sesuai_perilaku_grup_tidak_bisa_diakses() {
         let sock = Arc::new(StubSock::default());
         *sock.meta_gagal.lock().unwrap() = true;
         let ctx = Ctx {
@@ -644,13 +631,12 @@ mod tests {
     }
 
     #[test]
-    fn jumlah_member_mengikuti_operator_or_js() {
-        // `participants.length || size || 0` — panjang 0 jatuh ke `size`.
+    fn jumlah_member_mengikuti_operator_or() {
         let meta = serde_json::json!({ "size": 12 });
         assert_eq!(jumlah_member(&[], &meta), 12);
         let meta = serde_json::json!({ "size": 12 });
         let parts = vec![Value::Null, Value::Null, Value::Null];
-        assert_eq!(jumlah_member(&parts, &meta), 3, "panjang !== 0 menang");
+        assert_eq!(jumlah_member(&parts, &meta), 3, "panjang tidak nol menang");
         let meta = serde_json::json!({});
         assert_eq!(jumlah_member(&[], &meta), 0);
     }

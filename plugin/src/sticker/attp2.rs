@@ -1,11 +1,8 @@
-//! Sticker animasi teks lewat canvas.
+//! Sticker animasi teks.
 //!
-//! `Keterbatasan:` `@napi-rs/canvas`, `addExifToWebp` (encoder WebP + EXIF), dan
-//! `sock.sendMessage({sticker})` tidak tersedia di `Ctx`/`Reply`; sticker animasi tidak
-//! dapat dihasilkan. Teks pakai dan jumlah frame diimplementasikan agar bisa diuji. Handler
-//! untuk teks diakhiri `error_template` + `☢` (pola `swm.rs`). Saat canvas + encoder WebP
-//! tersedia, tambahkan `pub mod attp2;` di `src/sticker/mod.rs` secara manual (mod.rs milik
-//! plugin lain — dilarang menyentuh per brief).
+//! Renderer canvas dan encoder WebP animasi belum tersedia, sehingga sticker animasi
+//! belum dapat dihasilkan. Teks pakai dan jumlah frame tetap tersedia untuk pengujian;
+//! handler berakhir dengan template error + reaksi `☢`.
 
 use oktz_plugin_api::{Ctx, Reply, plugin};
 
@@ -51,7 +48,6 @@ pub(crate) fn pakai(prefix: &str, command: &str) -> String {
     is_bot_admin = false
 )]
 pub fn attp2(ctx: Ctx) -> Reply {
-    // `m.text?.trim() || m.quoted?.text?.trim()`.
     let mut text = ctx.text.trim().to_string();
     if text.is_empty()
         && let Some(q) = ctx.quoted()
@@ -62,7 +58,7 @@ pub fn attp2(ctx: Ctx) -> Reply {
         return Reply::text(pakai(&ctx.prefix, &ctx.command));
     }
 
-    // `@napi-rs/canvas`, `addExifToWebp`, dan `sendMessage({sticker})`
+    // Renderer canvas/WebP animasi belum tersedia;
     // tidak tersedia di `Ctx`/`Reply` — diakhiri error_template
     // swm.rs.
     Reply::text(crate::common::error_template(&ctx)).with_reaction("☢")

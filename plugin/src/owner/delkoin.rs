@@ -2,14 +2,14 @@
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
-use crate::common::{jid_number, parse_int};
+use crate::common::jid_number;
 
 /// `db.updateKoin` menjepit antara 0 dan 9 triliun.
 const MAX_KOIN: i64 = 9_000_000_000_000;
 
 /// `formatKoin` — T/B/M/K dua desimal, lalu ribuan titik.
 /// Berbeda: tidak ada cabang `-1`, dan helper yang bernama
-/// `formatNumber` di file versi awal itu sama sekali tidak dipakai.
+/// `formatNumber` di file plugin ini itu sama sekali tidak dipakai.
 fn format_koin(num: i64) -> String {
     let n = num as f64;
     if n >= 1_000_000_000_000.0 {
@@ -27,12 +27,11 @@ fn format_koin(num: i64) -> String {
     crate::tools::kalkulatormbg::thousands_id(n)
 }
 
-/// `args.find(a => !isNaN(a) && !a.startsWith('@'))`.
 fn numeric_arg(ctx: &Ctx) -> Option<i64> {
     ctx.args
         .iter()
-        .find(|a| !a.starts_with('@') && a.parse::<f64>().is_ok())
-        .and_then(|a| parse_int(a))
+        .filter(|a| !a.starts_with('@'))
+        .find_map(|a| a.trim().parse::<i64>().ok())
 }
 
 fn help(prefix: &str) -> String {
@@ -112,7 +111,6 @@ pub fn delkoin(ctx: Ctx) -> Reply {
         _ => return Reply::text(help(&ctx.prefix)),
     };
 
-    // `!targetJid || amount <= 0` — OR, jadi mention tanpa jumlah juga kena
     // help, bukan lolos ke sender.
     if amount <= 0 {
         return Reply::text(help(&ctx.prefix));
@@ -125,7 +123,6 @@ pub fn delkoin(ctx: Ctx) -> Reply {
     let Some(current) = stored_koin(&ctx, &target) else {
         return Reply::text(ctx.tr("plugins.delkoin.k328e1bd51e").to_string());
     };
-    // `koin === -1` (unlimited) tidak diubah oleh `updateKoin`.
     let new_koin = if current == -1 {
         -1
     } else {
@@ -178,7 +175,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("delkoin").unwrap();
         assert_eq!(p.meta.name, "delkoin");
         assert_eq!(
@@ -230,7 +227,6 @@ mod tests {
 
     #[test]
     fn an_unlimited_koin_holder_is_left_alone() {
-        // `user.koin === -1` → `updateKoin` mengembalikan `-1` tanpa mengubah.
         let r = run("50000", serde_json::json!({ "koin": -1 }), None);
         assert_eq!(written(&r).1, -1);
         assert!(text_of(&r).contains("┃ 💰 sɪsᴀ: *0*"), "{}", text_of(&r));

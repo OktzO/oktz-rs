@@ -1,22 +1,15 @@
 //! Unduh satu APK MOD dari hasil pencarian.
 //!
-//! `Keterbatasan:` versi awal mengirim dokumen lewat `sock.sendMessage` dengan
-//! `contextInfo: { forwardingScore: 99, isForwarded: true }`; `Reply::Document` tidak punya
-//! context info, jadi penanda forwarded tidak ikut.
-//!
-//! `Keterbatasan:` cabang "URL tidak tersedia" mengirim `forwardedNewsletterMessageInfo`
-//! (`config.saluran?.id`, `config.saluran?.name || config.bot?.name`) — `Ctx` tidak membawa
-//! config, dan `Reply::Interactive` tidak punya context info, jadi yang terkirim hanya
-//! teksnya.
+//! Dokumen dikirim tanpa context info forwarded; cabang tanpa URL hanya mengirim
+//! teks peringatan.
 
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 use serde_json::Value;
 
-use crate::common::js_truthy;
+use crate::search::nilai_terisi;
 use crate::tools::phisingataubukan::encode_uri_component;
 
-/// `config.APIkey?.neoxr || ''` — lihat catatan `Keterbatasan:`
-/// `search/android1.rs`.
+/// Kunci API Neoxr; kosong sampai konfigurasi tersedia.
 const NEOXR_APIKEY: &str = "";
 
 /// Endpoint pencarian dengan nomor hasil.
@@ -38,11 +31,7 @@ pub(crate) fn bad_format(prefix: &str) -> String {
 /// Caption saat `file.url` tidak ada.
 pub(crate) const NO_DOWNLOAD_URL: &str = "> ⚠️ Download URL tidak tersedia";
 
-/// `${value}` di versi awal — `undefined` untuk field yang hilang, `null`
-/// `null`, string apa adanya, nilai lain sebagai JSON kompak.
-///
-/// Sama dengan `search/apkmod.rs` dan `search/android1.rs`; ketiganya
-/// kandidat untuk `common.rs`.
+/// Nilai JSON untuk ditampilkan; field hilang menjadi `-`.
 pub(crate) fn interp(v: Option<&Value>) -> String {
     match v {
         None => "-".to_string(),
@@ -52,18 +41,16 @@ pub(crate) fn interp(v: Option<&Value>) -> String {
     }
 }
 
-/// `file.filename || `${app.name}.apk``. `app.name`
-/// hilang jadi teks `undefined`, sama seperti template literal di versi awal.
+/// Nama berkas dari `file.filename`, fallback `<app.name>.apk`.
 pub(crate) fn file_name(file: &Value, app: &Value) -> String {
     match file.get("filename") {
         Some(Value::String(s)) if !s.is_empty() => s.clone(),
-        Some(v) if crate::common::js_truthy(Some(v)) => interp(Some(v)),
+        Some(v) if crate::search::nilai_terisi(Some(v)) => interp(Some(v)),
         _ => format!("{}.apk", interp(app.get("name"))),
     }
 }
 
-/// `file.url?.trim()` yang truthy — nilai non-string tidak bisa jadi sumber
-/// dokumen, jadi jatuh ke cabang "tidak tersedia".
+/// URL unduhan dari `file.url` berupa string tidak kosong.
 pub(crate) fn file_url(file: Option<&Value>) -> Option<String> {
     let raw = file?.get("url")?.as_str()?.trim();
     if raw.is_empty() {
@@ -100,8 +87,8 @@ pub fn apkmod_get(ctx: Ctx) -> Reply {
         .collect::<Vec<_>>()
         .join(" ");
 
-    // `!no` = argumen pertama bukan angka (`parseInt` -> NaN) atau 0.
-    let no_ok = crate::common::parse_int(&no).is_some_and(|n| n != 0);
+    // Nomor argumen pertama harus bilangan bulat bukan nol.
+    let no_ok = no.parse::<i64>().is_ok_and(|n| n != 0);
     if !no_ok || query.is_empty() {
         return Reply::text(bad_format(&ctx.prefix));
     }
@@ -111,8 +98,8 @@ pub fn apkmod_get(ctx: Ctx) -> Reply {
     };
     let data = resp.json().unwrap_or(Value::Null);
 
-    // `!data?.status || !data?.data` -> `throw new Error(...)` -> `catch`.
-    if !js_truthy(data.get("status")) || !js_truthy(data.get("data")) {
+    // Status atau data tidak valid → template error.
+    if !nilai_terisi(data.get("status")) || !nilai_terisi(data.get("data")) {
         return Reply::text(crate::common::error_template(&ctx)).with_reaction("☢");
     }
     let app = data.get("data").unwrap_or(&Value::Null);
@@ -244,7 +231,7 @@ mod tests {
     }"#;
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("apkmod-get").unwrap();
         assert_eq!(p.meta.name, "apkmod-get");
         assert_eq!(p.meta.alias, ["apkmodget", "getapkmod"]);
@@ -323,7 +310,7 @@ mod tests {
     }
 
     #[test]
-    fn a_falsy_status_or_missing_data_hits_the_catch_branch() {
+    fn an_invalid_status_or_missing_data_hits_the_error_branch() {
         for body in [
             r#"{"status": false, "data": {"name": "A"}, "file": {"url": "https://cdn/a.apk"}}"#,
             r#"{"status": true, "file": {"url": "https://cdn/a.apk"}}"#,
@@ -353,7 +340,7 @@ mod tests {
 
     #[test]
     fn the_number_and_query_are_sent_as_typed_by_the_user() {
-        // `no` ikut `parseInt` di guard tapi dikirim apa adanya di URL.
+        // Nomor dikirim apa adanya di URL setelah lolos guard.
         let http = Stub::new(ADA_FILE);
         let _ = run(http.clone(), "007 vpn pro max & co");
         assert_eq!(

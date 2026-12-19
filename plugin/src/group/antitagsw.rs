@@ -99,7 +99,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = oktz_plugin_api::find("antitagsw").unwrap();
         assert_eq!(p.meta.name, "antitagsw");
         assert_eq!(p.meta.alias, ["antitag", "antistatustag"]);

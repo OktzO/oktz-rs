@@ -33,9 +33,7 @@ fn help_text(prefix: &str) -> String {
 pub fn acc(ctx: Ctx) -> Reply {
     let sub = ctx.args.first().map(|a| a.to_lowercase());
     match sub.as_deref() {
-        // `!sub || !['list', 'approve', 'reject'].includes(sub)` → bantuan.
         Some("list") | Some("approve") | Some("reject") => {
-            // Jalur `catch` versi awal — `sock.*` tidak ada di Ctx.
             Reply::text(crate::common::error_template(&ctx)).with_reaction("☢")
         }
         _ => Reply::text(help_text(&ctx.prefix)),
@@ -75,7 +73,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_plugin_metadata() {
         let p = find("acc").unwrap();
         assert_eq!(p.meta.name, "acc");
         assert_eq!(p.meta.alias, ["accall", "joinrequest", "reqjoin"]);
@@ -119,7 +117,7 @@ mod tests {
     }
 
     #[test]
-    fn every_real_subcommand_lands_on_the_js_catch_path() {
+    fn every_real_subcommand_lands_on_the_catch_path() {
         for sub in ["list", "approve", "reject", "LIST"] {
             let r = run(&[sub], ".");
             assert_eq!(reaction_of(&r), "☢", "sub {sub}");

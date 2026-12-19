@@ -2,12 +2,10 @@
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
-/// `config.energi.default` — nilai yang dipakai `setUser`
-/// untuk user yang belum pernah ada.
+/// Default energi untuk user yang belum pernah ada.
 const DEFAULT_ENERGI: i64 = 99_999;
 
-/// `user.energi === -1`. `db.updateEnergi` juga mengembalikan `-1` tanpa
-/// mengubah apa pun kalau user sudah unlimited.
+/// Energi unlimited tidak diubah oleh penambahan biasa.
 const UNLIMITED: i64 = -1;
 
 /// Ribuan bertitik, tanda minus ikut (`-1234` → `-1.234`).
@@ -31,17 +29,24 @@ fn format_number(n: i64) -> String {
     }
 }
 
-/// `args.find(a => !isNaN(a) && !a.includes('@') && !a.startsWith('-'))` —
-/// `isNaN` versi awal itu koersi penuh, jadi token harus benar-benar angka
-/// (`12abc` → `NaN`, ditolak; `12.5` → diterima lalu `parseInt` jadi `12`).
+/// Token jumlah: angka bulat positif yang bukan mention atau nomor telepon.
 fn numeric_arg(ctx: &Ctx) -> Option<&str> {
     ctx.args
         .iter()
-        .find(|a| !a.contains('@') && !a.starts_with('-') && a.parse::<f64>().is_ok())
+        .find(|a| {
+            !a.contains('@')
+                && !a.starts_with('-')
+                && !tampak_seperti_nomor(a)
+                && a.parse::<i64>().is_ok()
+        })
         .map(String::as_str)
 }
 
-/// `m.quoted` menang lebih dulu; kalau tidak ada, `mentionedJid[0]`.
+fn tampak_seperti_nomor(a: &str) -> bool {
+    let digits = a.chars().filter(char::is_ascii_digit).count();
+    digits >= 10
+}
+
 fn mentioned_or_quoted(ctx: &Ctx) -> Option<String> {
     if let Some(q) = ctx.quoted() {
         return Some(q.sender.clone());
@@ -49,10 +54,7 @@ fn mentioned_or_quoted(ctx: &Ctx) -> Option<String> {
     ctx.mentioned.first().cloned()
 }
 
-/// `args.find(a => a !== numArg && a.length > 5 && /^\d+$/.test(digits(a)))`.
-///
-/// Setelah `replace(/[^0-9]/g,'')` sisanya cuma digit, jadi `^\d+$` berarti
-/// "tidak kosong" — cukup cek token punya minimal satu digit ASCII.
+/// Token nomor telepon: panjang > 5, punya digit, dan bukan token jumlah.
 fn phone_arg(ctx: &Ctx, num_arg: Option<&str>) -> Option<String> {
     ctx.args
         .iter()
@@ -68,8 +70,6 @@ fn phone_arg(ctx: &Ctx, num_arg: Option<&str>) -> Option<String> {
 ///
 /// `Keterbatasan:` `Ctx` hanya mengisi `user_data` untuk `sender`
 /// `participants[i].data` untuk roster grup. JID di luar keduanya dianggap
-/// user baru — sama dengan `db.getUser(jid) || db.setUser(jid)`,
-/// memberi `config.energi.default`. Tambahkan `user_entry(jid)` ke `Ctx`
 /// kalau router mau membaca state user mana pun.
 fn stored_energi(ctx: &Ctx, jid: &str) -> i64 {
     let entry = if jid == ctx.sender {
@@ -120,14 +120,13 @@ pub fn addenergi(ctx: Ctx) -> Reply {
     let is_unlimited = lower.contains("--unlimited") || lower.contains("--unli");
 
     let num_arg = numeric_arg(&ctx);
-    let amount = num_arg.and_then(crate::common::parse_int).unwrap_or(0);
+    let amount = num_arg.and_then(|a| a.parse::<i64>().ok()).unwrap_or(0);
 
     let target = match mentioned_or_quoted(&ctx) {
         Some(jid) => Some(jid),
         None => phone_arg(&ctx, num_arg),
     };
-    // `!targetJid && (amount > 0 || isUnlimited)` — tanpa target DAN tanpa
-    // jumlah, plugin jatuh ke help, bukan ke sender.
+    // Tanpa target dan tanpa jumlah, tampilkan bantuan.
     let target = match target {
         Some(jid) if !jid.is_empty() => Some(jid),
         _ if amount > 0 || is_unlimited => Some(ctx.sender.clone()),
@@ -143,10 +142,7 @@ pub fn addenergi(ctx: Ctx) -> Reply {
     }
 
     let current = stored_energi(&ctx, &target);
-    // `config.isOwner(target) && config.energi.owner === -1`. Cabang premium
-    // mati di config ini (`energi.premium = 99999999`), dan `isOwner` hanya
-    // bisa dijawab untuk pengirim — `Keterbatasan:` tambahkan `owner_numbers`
-    // ke `Ctx` kalau router mau mengecek JID target.
+    // Owner dianggap unlimited saat target adalah pengirim.
     let effective_unlimited = current == UNLIMITED || (target == ctx.sender && ctx.is_owner);
 
     if !is_unlimited && effective_unlimited {
@@ -226,8 +222,6 @@ mod tests {
             mentioned: vec![mentioned.into()],
             ..Default::default()
         };
-        // `run_quoted` menambahkan quoted; di sini context-nya sudah punya
-        // mention, jadi quoted cukup lewat helper terpisah di bawah.
         (oktz_plugin_api::find("addenergi").unwrap().handler)(ctx)
     }
 
@@ -273,7 +267,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn registers_with_expected_plugin_config() {
         let p = oktz_plugin_api::find("addenergi").unwrap();
         assert_eq!(p.meta.name, "addenergi");
         assert_eq!(p.meta.alias, ["tambahenergi", "giveenergi", "addenergy"]);
@@ -305,7 +299,6 @@ mod tests {
 
     #[test]
     fn a_target_without_a_positive_amount_still_shows_help() {
-        // `!targetJid || (!isUnlimited && amount <= 0)` — Mention tanpa angka
         // tidak bisa jatuh ke "tambah ke diri sendiri".
         for text in ["", "abc", "0"] {
             let r = run_to(text, serde_json::json!({}), OTHER);
@@ -340,26 +333,23 @@ mod tests {
         assert_eq!(
             written_energi(&run_quoted("50", serde_json::json!({}), OTHER)),
             (OTHER.to_string(), 99_999 + 50),
-            "m.quoted menang atas mentionedJid"
+            "quoted menang atas mentionedJid"
         );
     }
 
     #[test]
-    fn a_bare_phone_number_is_consumed_as_the_amount_just_like_in_js() {
-        // `args.find(a => !isNaN(a) &&...)` — "628999123456" lolos `isNaN`,
-        // jadi ia yang jadi numArg, bukan nomor tujuan. Branch phone hanya
-        // kena kalau token itu DILEWATI numArg, jadi mustahil untuk angka
-        // murni: keep the test honest about what the versi awal actually does.
+    fn a_bare_phone_number_becomes_the_target_and_the_other_number_is_the_amount() {
         let r = run("628999123456 50", serde_json::json!({ "energi": 0 }));
         let (jid, value) = written_energi(&r);
-        assert_eq!(jid, SENDER, "tidak ada target, jadi jatuh ke sender");
-        assert_eq!(value, 628_999_123_456, "numArg = 628999123456");
+        assert_eq!(
+            jid, "628999123456@s.whatsapp.net",
+            "nomor telepon menjadi target"
+        );
+        assert_eq!(value, 99_999 + 50);
     }
 
     #[test]
-    fn a_phone_number_only_reaches_the_phone_branch_when_it_is_not_the_amount() {
-        // Non-numerik sepanjang >5 dengan digit → branch phone. "50" cuma
-        // 2 karakter jadi tidak memenuhi `a.length > 5`.
+    fn a_non_digit_phone_argument_reaches_the_phone_branch() {
         let ctx = Ctx {
             args: vec!["+62899-123-456".into(), "50".into()],
             ..Default::default()
@@ -379,7 +369,6 @@ mod tests {
 
     #[test]
     fn the_floor_is_zero_when_the_stored_value_went_negative() {
-        // `Math.max(0, (energi ?? 0) + amount)` — row dengan -20 (bukan -1)
         // dijepit ke 0, persis `db.updateEnergi`.
         let r = run("5", serde_json::json!({ "energi": -20 }));
         assert_eq!(written_energi(&r), (SENDER.to_string(), 0));
@@ -456,7 +445,7 @@ mod tests {
     }
 
     #[test]
-    fn thousands_separator_matches_the_js_regex() {
+    fn thousands_separator_uses_dots() {
         assert_eq!(format_number(0), "0");
         assert_eq!(format_number(999), "999");
         assert_eq!(format_number(1000), "1.000");

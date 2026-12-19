@@ -1,12 +1,7 @@
 //! Tebak judul anime dari gambar.
 //!
-//! `Keterbatasan:` `sock.sendMessage({ image: { url }, caption })` dipetakan ke
-//! `Reply::image(MediaSource::Url, caption)`. `Reply::Image` tidak menyimpan status kutipan
-//! seperti `{ quoted: m }` di versi awal.
-//!
-//! `Keterbatasan:` `full_matches` kosong tetap lolos guard (`![]` falsy di versi awal),
-//! lalu `full_matches[0].anilist` melempar TypeError dan masuk `catch` — hasilnya template
-//! error, bukan "tidak ditemukan".
+//! `full_matches` kosong atau bukan array diperlakukan sebagai kegagalan data dan
+//! dibalas template error.
 
 use oktz_plugin_api::{
     Ctx, HttpCall, IncomingKind, MediaSource, MultipartPart, QuotedKind, QuotedMessage, Reply,
@@ -14,7 +9,7 @@ use oktz_plugin_api::{
 };
 use serde_json::Value;
 
-use crate::common::js_truthy;
+use crate::search::nilai_terisi;
 
 /// Endpoint cek anime.
 const ENDPOINT: &str = "https://my.izuka-api.xyz/api/anime/anime-checker";
@@ -37,7 +32,7 @@ pub(crate) fn help(prefix: &str) -> String {
     )
 }
 
-/// `m.isImage || (m.quoted && m.quoted.type === "imageMessage")`.
+/// Deteksi media gambar pada pesan atau kutipan.
 pub(crate) fn is_image(ctx: &Ctx) -> bool {
     ctx.media
         .as_ref()
@@ -45,8 +40,7 @@ pub(crate) fn is_image(ctx: &Ctx) -> bool {
         || ctx.quoted().is_some_and(|q| q.kind == QuotedKind::Image)
 }
 
-/// Ambil byte gambar sesuai urutan `if (m.quoted && m.quoted.isMedia) … else if
-/// (m.isMedia) …`.
+/// Ambil byte gambar: media kutipan didahulukan, lalu media pemicu.
 fn unduh_gambar(ctx: &Ctx) -> Option<Vec<u8>> {
     if ctx.quoted().is_some_and(QuotedMessage::is_media) {
         return ctx.download_quoted_media().ok();
@@ -57,8 +51,7 @@ fn unduh_gambar(ctx: &Ctx) -> Option<Vec<u8>> {
     None
 }
 
-/// Ambil nilai di jalur titik — padanan `a?.b?.c` yang tidak bisa ditulis
-/// dengan rantai `.get()`.
+/// Ambil nilai menurut path bertitik (mis. `anilist.title.romaji`).
 fn dig<'a>(v: &'a Value, path: &str) -> Option<&'a Value> {
     let mut cur = v;
     for seg in path.split('.') {
@@ -67,13 +60,12 @@ fn dig<'a>(v: &'a Value, path: &str) -> Option<&'a Value> {
     Some(cur)
 }
 
-/// `a || b` untuk nilai JSON: yang pertama kalau truthy, kalau tidak yang kedua.
+/// Pilih nilai JSON pertama yang terisi, atau nilai kedua.
 fn or<'a>(a: Option<&'a Value>, b: Option<&'a Value>) -> Option<&'a Value> {
-    if js_truthy(a) { a } else { b }
+    if nilai_terisi(a) { a } else { b }
 }
 
-/// `parseFloat` — hanya bagian depan yang dibaca (`"92.5%"` -> `92.5`).
-/// `None` = `NaN`.
+/// Baca angka di bagian depan teks (mis. `"92.5%"` menjadi `92.5`).
 pub(crate) fn parse_float(raw: &str) -> Option<f64> {
     let t = raw.trim_start();
     let mut end = 0;
@@ -91,11 +83,7 @@ pub(crate) fn parse_float(raw: &str) -> Option<f64> {
     t[..end].parse::<f64>().ok()
 }
 
-/// `${value}` di versi awal — `undefined` untuk field yang hilang, `null`
-/// `null`, string apa adanya, nilai lain sebagai JSON kompak.
-///
-/// Sama dengan `search/apkmod.rs` dan `search/android1.rs`; kandidat
-/// `common.rs`.
+/// Nilai JSON untuk ditampilkan; field hilang menjadi `-`.
 pub(crate) fn interp(v: Option<&Value>) -> String {
     match v {
         None => "-".to_string(),
@@ -105,15 +93,11 @@ pub(crate) fn interp(v: Option<&Value>) -> String {
     }
 }
 
-/// `resObj.similarity ? parseFloat(resObj.similarity): match.similarity * 100`
-/// lalu `isNaN(x) ? resObj.similarity: x.toFixed(2)`.
-///
-/// `Keterbatasan:` `toFixed(2)` versi awal membulatkan setengah ke arah luar sedangkan
-/// `{:.2}` Rust memakai pembulatan ke genap; angka tepat di tengah bisa
-/// berbeda satu digit terakhir. Teks asal (`"92.5%"`) tidak pernah terpengaruh.
+/// Tampilkan kemiripan dua desimal dari field `result`, fallback ke
+/// `match.similarity * 100`, atau teks aslinya bila tidak dapat di-parse.
 pub(crate) fn similarity_of(result: &Value, matched: &Value) -> String {
     let own = result.get("similarity");
-    let raw = if js_truthy(own) {
+    let raw = if nilai_terisi(own) {
         own.and_then(Value::as_str).and_then(parse_float)
     } else {
         matched
@@ -176,7 +160,7 @@ pub(crate) fn format_text(result: &Value, matched: &Value) -> String {
             "p0",
             &format!(
                 "{}",
-                if js_truthy(result.get("is_adult")) {
+                if nilai_terisi(result.get("is_adult")) {
                     "Ya"
                 } else {
                     "Tidak"
@@ -186,7 +170,7 @@ pub(crate) fn format_text(result: &Value, matched: &Value) -> String {
     ));
 
     // `match.anilist.siteUrl || `https://anilist.co/anime/${match.anilist.id}``
-    let site = match dig(matched, "anilist.siteUrl").filter(|v| js_truthy(Some(*v))) {
+    let site = match dig(matched, "anilist.siteUrl").filter(|v| nilai_terisi(Some(*v))) {
         Some(url) => interp(Some(url)),
         None => format!(
             "https://anilist.co/anime/{}",
@@ -211,16 +195,14 @@ pub(crate) fn image_of(result: &Value, matched: &Value) -> Option<String> {
 /// `!data || !data.status || !data.result || !data.result.full_matches`
 /// `false` = cabang "tidak ditemukan".
 pub(crate) fn guard_ok(data: &Value) -> bool {
-    js_truthy(data.get("status"))
-        && js_truthy(data.get("result"))
-        && js_truthy(data.get("result").and_then(|r| r.get("full_matches")))
+    nilai_terisi(data.get("status"))
+        && nilai_terisi(data.get("result"))
+        && nilai_terisi(data.get("result").and_then(|r| r.get("full_matches")))
 }
 
 /// `full_matches[0]`.
 ///
-/// Array kosong (lolos guard di versi awal) dan bentuk non-array — yang di versi awal membuat
-/// `matches[0].anilist` melempar TypeError dan masuk `catch` — keduanya
-/// `None` di sini.
+/// Array kosong dan bentuk non-array keduanya menghasilkan `None`.
 pub(crate) fn first_match(data: &Value) -> Option<&Value> {
     data.get("result")?.get("full_matches")?.as_array()?.first()
 }
@@ -439,7 +421,7 @@ mod tests {
     }"#;
 
     #[test]
-    fn registers_with_the_js_plugin_config() {
+    fn plugin_registers_with_expected_metadata() {
         let p = oktz_plugin_api::find("animeapaini").unwrap();
         assert_eq!(p.meta.name, "animeapaini");
         assert_eq!(
@@ -602,7 +584,7 @@ mod tests {
     }
 
     #[test]
-    fn similarity_follows_parse_float_then_to_fixed() {
+    fn similarity_parses_numeric_prefix_and_formats_two_decimals() {
         assert_eq!(parse_float("92.5%"), Some(92.5));
         assert_eq!(parse_float("  -3.25abc"), Some(-3.25));
         assert_eq!(parse_float("abc"), None);
@@ -621,7 +603,7 @@ mod tests {
                 &serde_json::json!({})
             ),
             "bukan angka",
-            "`parseFloat` NaN -> nilai aslinya ikut tampil"
+            "teks non-angka ditampilkan apa adanya"
         );
         assert_eq!(
             similarity_of(
@@ -629,7 +611,7 @@ mod tests {
                 &serde_json::json!({})
             ),
             "0",
-            "0 falsy -> bukan sumber, `match.similarity` juga tidak ada"
+            "nilai nol ditampilkan apa adanya"
         );
         assert_eq!(
             similarity_of(
@@ -641,7 +623,7 @@ mod tests {
     }
 
     #[test]
-    fn a_falsy_status_or_missing_result_reports_not_found() {
+    fn an_invalid_status_or_missing_result_reports_not_found() {
         for body in [
             r#"{"status": false, "result": {"full_matches": [{}]}}"#,
             r#"{"status": true}"#,
@@ -656,7 +638,7 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_match_list_hits_the_catch_branch_like_the_type_error() {
+    fn an_empty_or_invalid_match_list_returns_error_template() {
         for body in [
             r#"{"status": true, "result": {"full_matches": []}}"#,
             r#"{"status": true, "result": {"full_matches": "ab"}}"#,
@@ -693,8 +675,7 @@ mod tests {
 
     #[test]
     fn without_an_image_source_the_answer_is_plain_text() {
-        // Bagian pertama: `match.image` dipakai kalau preview kosong (versi awal
-        // `resObj.image_preview || match.image`).
+        // `match.image` dipakai kalau preview kosong.
         let data = serde_json::json!({
             "status": true,
             "result": {"full_matches": [{"anilist": {"id": 1, "siteUrl": "https://anilist.co/anime/1"}, "image": "https://cdn/scene.jpg"}]}
@@ -707,8 +688,7 @@ mod tests {
             "preview kosong -> pakai `match.image`"
         );
         let r = run(Api::new(&data.to_string()), true, None);
-        // versi awal: `if (resObj.image_preview || match.image)` -> kirim sebagai
-        // gambar meski preview kosong; `match.image` yang dipakai.
+        // Kirim gambar meski preview kosong; `match.image` yang dipakai.
         assert_eq!(
             r.media_source(),
             Some(&MediaSource::url("https://cdn/scene.jpg")),

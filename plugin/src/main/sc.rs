@@ -39,7 +39,7 @@ pub(crate) fn body(nama_pengirim: &str, bot: &oktz_plugin_api::config::BotInfo) 
 pub fn sc(ctx: Ctx) -> Reply {
     let bot = &ctx.config().bot;
     Reply::interactive(body(&ctx.push_name, bot))
-        .with_footer(format!("{} — Oktz-MD", bot.name))
+        .with_footer(format!("{} — oktz-rs", bot.name))
         .with_button_card(InteractiveButton::new(
             "cta_url",
             serde_json::json!({
@@ -48,7 +48,6 @@ pub fn sc(ctx: Ctx) -> Reply {
                 "merchant_url": REPO_URL,
             }),
         ))
-        // `quoted: m`, jadi kartu mengutip pesan pemicu.
         .with_context(CardContext::new().quote_trigger())
 }
 
@@ -66,11 +65,11 @@ mod tests {
     }
 
     #[test]
-    fn body_mengikuti_baris_javascript() {
+    fn body_mengikuti_baris() {
         assert_eq!(
             body("Zann", &bot()),
             "🌾 Halo kak *Zann*\n\n\
-             Script bot ini open source, kamu bisa dapatkan langsung di repo *Oktz-MD*\n\n\
+             Script bot ini open source, kamu bisa dapatkan langsung di repo *oktz-rs*\n\n\
              > 🤖 *Name*: Oktz Bot\n\
              > ⚙️ *Version*: 3.3.1\n\
              > 👨‍💻 *Developer*: Zann\n\
@@ -98,7 +97,7 @@ mod tests {
         let footer = &kartu.footer;
         let buttons = &kartu.buttons;
         assert!(isi.starts_with("🌾 Halo kak *Zann*"));
-        assert_eq!(footer.as_deref(), Some("Oktz Bot — Oktz-MD"));
+        assert_eq!(footer.as_deref(), Some("Oktz Bot — oktz-rs"));
         assert_eq!(buttons[0].name, "cta_url");
         assert_eq!(
             buttons[0].params["display_text"],
@@ -109,7 +108,7 @@ mod tests {
     }
 
     #[test]
-    fn meta_sama_dengan_js() {
+    fn meta_sesuai_definisi() {
         let p = oktz_plugin_api::find("sc").unwrap();
         assert_eq!(p.meta.name, "sc");
         assert_eq!(p.meta.alias, ["script"]);
