@@ -1,5 +1,7 @@
+use std::collections::HashMap;
+
 use oktz_plugin_api::kartu::{Kartu, KartuHeader, Tombol};
-use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
+use oktz_plugin_api::{Ctx, HttpGet, MediaSource, Reply, plugin};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -15,6 +17,7 @@ struct Hasil {
     id: String,
     title: String,
     url: String,
+    thumbnail: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -78,12 +81,65 @@ fn parse_hasil(arr: &[Value]) -> Vec<Hasil> {
         if title.is_empty() || !aman(&title) || !host_diizinkan(&url, &["nekopoi.care"]) {
             continue;
         }
-        out.push(Hasil { id, title, url });
+        let thumbnail = it
+            .get("thumbnail")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|u| url_media_diizinkan(u, &["nekopoi.care"]))
+            .map(str::to_string);
+        out.push(Hasil {
+            id,
+            title,
+            url,
+            thumbnail,
+        });
         if out.len() == BATAS_CARI {
             break;
         }
     }
     out
+}
+
+fn lengkapi_thumbnail(http: &dyn HttpGet, hasil: &mut [Hasil]) {
+    if hasil.iter().all(|h| h.thumbnail.is_some()) {
+        return;
+    }
+    let ids: Vec<String> = hasil
+        .iter()
+        .filter(|h| h.thumbnail.is_none() && h.id.chars().all(|c| c.is_ascii_digit()))
+        .map(|h| h.id.clone())
+        .collect();
+    if ids.is_empty() {
+        return;
+    }
+    let Ok(v) = api::get_json(http, &api::url_wp_posts(&ids)) else {
+        return;
+    };
+    let Some(arr) = v.as_array() else {
+        return;
+    };
+    let mut peta: HashMap<String, String> = HashMap::new();
+    for post in arr {
+        let id = match post.get("id") {
+            Some(Value::String(s)) => s.trim().to_string(),
+            Some(Value::Number(n)) => n.to_string(),
+            _ => continue,
+        };
+        let thumb = post
+            .pointer("/_embedded/wp:featuredmedia/0/source_url")
+            .and_then(Value::as_str)
+            .filter(|u| url_media_diizinkan(u, &["nekopoi.care"]));
+        if let Some(thumb) = thumb {
+            peta.insert(id, thumb.to_string());
+        }
+    }
+    for h in hasil.iter_mut() {
+        if h.thumbnail.is_none()
+            && let Some(thumb) = peta.get(&h.id)
+        {
+            h.thumbnail = Some(thumb.clone());
+        }
+    }
 }
 
 fn url_post(input: &str) -> Option<String> {
@@ -177,20 +233,25 @@ fn label_download(l: &Link) -> String {
 }
 
 fn kartu_cari(h: &Hasil, idx: usize, total: usize, prefix: &str) -> Kartu {
+    let media = match &h.thumbnail {
+        Some(thumb) => MediaSource::url(thumb.clone()),
+        None => api::gambar_placeholder(),
+    };
     Kartu::baru(format!(
-        "🎬 *{}*\n🆔 Post #{}\n\n👆 Geser untuk lihat hasil lainnya",
-        h.title, h.id
+        "🎬 *{}*\n🆔 Post #{}\n🔗 {}\n\n👆 Geser untuk lihat hasil lainnya",
+        h.title, h.id, h.url
     ))
     .header(
         KartuHeader::baru()
             .judul(format!("🔞 Hasil {} dari {total}", idx + 1))
-            .subjudul("Nekopoi"),
+            .subjudul("Nekopoi")
+            .media(media),
     )
+    .footer("Nekopoi • link bisa diklik / tombol detail 📖")
     .tombol(Tombol::balas_cepat(
         "📖 Lihat Detail",
         format!("{prefix}nekopoi detail {}", h.id),
     ))
-    .tombol(Tombol::buka_url("🌐 Buka di Nekopoi", h.url.clone()))
 }
 
 fn teks_cadangan_cari(hasil: &[Hasil], query: &str, prefix: &str) -> String {
@@ -217,19 +278,22 @@ fn cari(ctx: &Ctx, query: &str) -> Reply {
     }
     let results = match api::cari(ctx.http.as_ref(), "nekopoi", query, BATAS_CARI) {
         Ok(v) => v,
-        Err(e) => return galat(ctx, &e),
+        Err(e) if e.kosong() => {
+            return Reply::text(format!("⚠️ Tidak ada hasil untuk *{query}*.")).with_reaction("❌");
+        }
+        Err(e) => return galat(ctx, &e.to_string()),
     };
-    let hasil = parse_hasil(&results);
+    let mut hasil = parse_hasil(&results);
     if hasil.is_empty() {
         return Reply::text(format!("⚠️ Tidak ada hasil untuk *{query}*.")).with_reaction("❌");
     }
+    lengkapi_thumbnail(ctx.http.as_ref(), &mut hasil);
     let fallback = teks_cadangan_cari(&hasil, query, &ctx.prefix);
     let mut reply = Reply::interactive(format!(
         "🔞 *Nekopoi Search* 🔎\n🔍 Query: *{query}*\n\n👉 Geser kartu untuk melihat {} hasil teratas.",
         hasil.len()
     ))
     .with_footer("Nekopoi • 🌐 nekopoi.care")
-    .with_quote()
     .with_fallback_teks(fallback);
     for (i, h) in hasil.iter().enumerate() {
         reply = reply.with_card(kartu_cari(h, i, hasil.len(), &ctx.prefix));
@@ -284,52 +348,47 @@ fn kartu_detail(
         ))
 }
 
-fn kartu_link(downloads: &[&Link], streams: &[&Stream]) -> Option<Reply> {
-    let mut buttons: Vec<Tombol> = Vec::new();
+fn kartu_link(downloads: &[&Link], streams: &[&Stream]) -> Vec<Reply> {
+    let mut aksi: Vec<(String, String)> = Vec::new();
     for (i, s) in streams.iter().take(3).enumerate() {
-        if buttons.len() == BATAS_BUTTON {
-            break;
-        }
-        buttons.push(Tombol::buka_url(
+        aksi.push((
             format!("▶️ {}", label_stream(s, i)),
             s.url.trim().to_string(),
         ));
     }
     for l in downloads {
-        if buttons.len() == BATAS_BUTTON {
+        if aksi.len() == BATAS_BUTTON {
             break;
         }
-        buttons.push(Tombol::buka_url(
+        aksi.push((
             format!("📥 {}", label_download(l)),
             l.url.trim().to_string(),
         ));
     }
-    if buttons.is_empty() {
-        return None;
-    }
-    let mut kartu = Kartu::baru(format!(
-        "🎬 *Pilih Link Video* ({})\n\nKlik tombol untuk buka stream atau download.",
-        buttons.len()
-    ))
-    .footer("Nekopoi • link pihak ketiga 🎬");
-    let fallback = buttons
-        .iter()
-        .map(|b| {
-            format!(
-                "• {}: {}",
-                b.params["display_text"].as_str().unwrap_or("-"),
-                b.params["url"].as_str().unwrap_or("-")
-            )
+    let total = aksi.len();
+    aksi.chunks(3)
+        .enumerate()
+        .map(|(chunk_idx, chunk)| {
+            let mulai = chunk_idx * 3 + 1;
+            let selesai = mulai + chunk.len() - 1;
+            let mut kartu = Kartu::baru(format!(
+                "🎬 *Pilih Link Video* ({mulai}-{selesai} dari {total})\n\nKlik tombol untuk buka stream atau download."
+            ))
+            .footer("Nekopoi • link pihak ketiga 🎬");
+            let fallback = chunk
+                .iter()
+                .map(|(label, url)| format!("• {label}: {url}"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            for (label, url) in chunk {
+                kartu = kartu.tombol(Tombol::buka_url(label.clone(), url.clone()));
+            }
+            kartu.fallback_teks = Some(format!("🎬 *Link Video*\n{fallback}"));
+            Reply::Interactive {
+                kartu: Box::new(kartu),
+            }
         })
-        .collect::<Vec<_>>()
-        .join("\n");
-    for b in buttons {
-        kartu = kartu.tombol(b);
-    }
-    kartu.fallback_teks = Some(format!("🎬 *Link Video*\n{fallback}"));
-    Some(Reply::Interactive {
-        kartu: Box::new(kartu),
-    })
+        .collect()
 }
 
 fn detail(ctx: &Ctx, input: &str) -> Reply {
@@ -343,7 +402,10 @@ fn detail(ctx: &Ctx, input: &str) -> Reply {
     let body = serde_json::json!({ "url": post_url });
     let v = match api::post_json(ctx.http.as_ref(), "/download/nekopoi", &body) {
         Ok(v) => v,
-        Err(e) => return galat(ctx, &e),
+        Err(e) if matches!(e.kode.as_str(), "MEDIA_EMPTY" | "NOT_FOUND") => {
+            return Reply::text("⚠️ Post Nekopoi tidak ditemukan.").with_reaction("❌");
+        }
+        Err(e) => return galat(ctx, &e.to_string()),
     };
     let data = match v.get("data") {
         Some(d) => d,
@@ -379,9 +441,7 @@ fn detail(ctx: &Ctx, input: &str) -> Reply {
     let downloads = download_berguna(&detail.links);
     let streams = stream_berguna(&detail.streams);
     let mut daftar = vec![kartu_detail(&detail, &post_url, &downloads, &streams)];
-    if let Some(card) = kartu_link(&downloads, &streams) {
-        daftar.push(card);
-    }
+    daftar.extend(kartu_link(&downloads, &streams));
     Reply::sequence(daftar).with_reaction("✅")
 }
 
@@ -453,8 +513,12 @@ mod tests {
 
     impl Stub {
         fn json(body: &str) -> Arc<Self> {
+            Self::status_json(200, body)
+        }
+
+        fn status_json(status: u16, body: &str) -> Arc<Self> {
             Arc::new(Self {
-                status: 200,
+                status,
                 body: body.as_bytes().to_vec(),
                 seen: Mutex::new(Vec::new()),
             })
@@ -462,8 +526,16 @@ mod tests {
     }
 
     impl HttpGet for Stub {
-        fn get(&self, _: &str) -> Result<HttpResponse, HttpError> {
-            unreachable!("cuma POST")
+        fn get(&self, url: &str) -> Result<HttpResponse, HttpError> {
+            self.seen.lock().unwrap().push(url.to_string());
+            Ok(HttpResponse {
+                status: 404,
+                body: HttpBody::Bytes {
+                    data: Arc::from(Vec::new()),
+                    mimetype: None,
+                },
+                headers: vec![],
+            })
         }
         fn post_json(&self, url: &str, _: &Value) -> Result<HttpResponse, HttpError> {
             self.seen.lock().unwrap().push(url.to_string());
@@ -537,15 +609,12 @@ mod tests {
         assert!(kartu.is_carousel());
         assert_eq!(kartu.cards.len(), 5);
         let kartu0 = &kartu.cards[0];
-        assert_eq!(kartu0.buttons.len(), 2);
+        assert!(kartu0.header.as_ref().unwrap().media.is_some());
+        assert_eq!(kartu0.buttons.len(), 1);
         assert_eq!(kartu0.buttons[0].name, "quick_reply");
         assert_eq!(kartu0.buttons[0].params["display_text"], "📖 Lihat Detail");
         assert_eq!(kartu0.buttons[0].params["id"], ".nekopoi detail 65000");
-        assert_eq!(kartu0.buttons[1].name, "cta_url");
-        assert_eq!(
-            kartu0.buttons[1].params["url"],
-            "https://nekopoi.care/video-0/"
-        );
+        assert!(kartu0.body.contains("https://nekopoi.care/video-0/"));
         assert_eq!(
             http.seen.lock().unwrap()[0],
             "https://oktzofc.cv/api/v1/search/nekopoi"
@@ -593,9 +662,8 @@ mod tests {
         let http = Stub::json(&body);
         let r = inti(run(http.clone(), &["detail", "65088"]));
         let Reply::Sequence(daftar) = r else {
-            panic!("detail harus sequence 2 kartu, dapat {r:?}");
+            panic!("detail harus sequence kartu, dapat {r:?}");
         };
-        assert_eq!(daftar.len(), 2);
         let Reply::Interactive { kartu: detail } = &daftar[0] else {
             panic!("elemen pertama harus kartu detail");
         };
@@ -612,18 +680,23 @@ mod tests {
             "https://nekopoi.care/l2d-video/"
         );
 
-        let Reply::Interactive { kartu: link } = &daftar[1] else {
-            panic!("elemen kedua harus kartu link");
-        };
-        assert_eq!(link.buttons.len(), 10);
-        for b in &link.buttons {
-            assert_eq!(b.name, "cta_url");
-            let url = b.params["url"].as_str().unwrap();
-            assert!(url.starts_with("https://"), "{url}");
-            assert!(!url.contains("bit.ly"), "{url}");
-            assert!(!url.contains("nekopoi.care"), "{url}");
+        let mut semua = Vec::new();
+        for kartu in &daftar[1..] {
+            let Reply::Interactive { kartu } = kartu else {
+                panic!("elemen link harus kartu");
+            };
+            assert!(kartu.buttons.len() <= 3, "cta_url maks 3 per kartu");
+            for b in &kartu.buttons {
+                assert_eq!(b.name, "cta_url");
+                let url = b.params["url"].as_str().unwrap();
+                assert!(url.starts_with("https://"), "{url}");
+                assert!(!url.contains("bit.ly"), "{url}");
+                assert!(!url.contains("nekopoi.care"), "{url}");
+            }
+            semua.extend(kartu.buttons.iter().cloned());
         }
-        assert_eq!(link.buttons[0].params["url"], "https://playmogo.com/e/a");
+        assert_eq!(semua.len(), 10);
+        assert_eq!(semua[0].params["url"], "https://playmogo.com/e/a");
         assert_eq!(
             http.seen.lock().unwrap()[0],
             "https://oktzofc.cv/api/v1/download/nekopoi"
@@ -674,5 +747,15 @@ mod tests {
                 .contains("filter keamanan")
         );
         assert!(http.seen.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn cari_tanpa_hasil_tidak_menampilkan_error_template() {
+        let body = r#"{"success":false,"error":{"code":"ALL_PROVIDERS_FAILED","message":"All available providers failed."}}"#;
+        let http = Stub::status_json(502, body);
+        let r = inti(run(http, &["trstkek"]));
+        let teks = r.without_mutations().text_body().unwrap().to_string();
+        assert!(teks.contains("Tidak ada hasil"), "{teks}");
+        assert!(!teks.contains("kendala"), "{teks}");
     }
 }

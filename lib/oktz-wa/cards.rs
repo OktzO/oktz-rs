@@ -152,9 +152,10 @@ pub fn kartu_to_message(
 /// Carousel horizontal → proto WA (`interactiveMessage.carouselMessage`).
 ///
 /// `card_media[i]` = `imageMessage`/`videoMessage` yang sudah di-upload untuk
-/// kartu ke-`i`; `None` = kartu tanpa header media. Amplop `viewOnceMessage`
-/// dan `messageContextInfo` sama dengan kartu biasa karena WA membuang
-/// `interactiveMessage` telanjang.
+/// kartu ke-`i`; tiap kartu carousel WA wajib punya header media. Carousel
+/// dikirim sebagai `interactiveMessage` top-level tanpa `viewOnceMessage` —
+/// pola `Carousel` di `builder.js` (`oktz-md`), beda dari `sendButton` kartu
+/// biasa yang memakai `viewOnceMessage`.
 pub fn carousel_to_message(
     kartu: &Kartu,
     card_media: &[Option<wa::Message>],
@@ -169,7 +170,13 @@ pub fn carousel_to_message(
         .enumerate()
         .map(|(i, card)| {
             let media = card_media.get(i).and_then(Clone::clone);
-            kartu_interactive_proto(card, media)
+            let mut proto = kartu_interactive_proto(card, media);
+            if let Some(ImOneof::NativeFlowMessage(nf)) = proto.interactive_message.as_mut()
+                && nf.message_params_json.is_none()
+            {
+                nf.message_params_json = Some("{}".to_string());
+            }
+            proto
         })
         .collect();
 
@@ -191,8 +198,13 @@ pub fn carousel_to_message(
     carousel.cards = cards;
     carousel.message_version = Some(1);
     carousel.carousel_card_type = Some(CarouselCardType::HscrollCards);
+    if let Some(ci) = context_info {
+        outer.context_info = MessageField::some(ci);
+    }
     outer.interactive_message = Some(ImOneof::CarouselMessage(Box::new(carousel)));
-    bungkus_interactive(outer, context_info)
+    let mut out = wa::Message::default();
+    out.interactive_message = MessageField::some(outer);
+    out
 }
 
 /// Kartu teks tanpa tombol (`oktz --kind card`). Kartu dengan tombol
@@ -579,7 +591,14 @@ mod tests {
             );
         }
         let msg = carousel_to_message(&luar, &vec![None; 5], None);
-        let im = interactive(&msg);
+        assert!(
+            msg.view_once_message.as_option().is_none(),
+            "carousel dikirim top-level, bukan viewOnceMessage"
+        );
+        let im = msg
+            .interactive_message
+            .as_option()
+            .expect("carousel harus interactiveMessage top-level");
         assert_eq!(
             im.body.as_option().and_then(|b| b.text.as_deref()),
             Some("geser kartu")

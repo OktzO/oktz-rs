@@ -229,24 +229,29 @@ fn angka_chapter(n: Option<f64>, cadangan: usize) -> String {
 }
 
 fn kartu_cari(h: &Hasil, idx: usize, total: usize, prefix: &str) -> Kartu {
-    let mut header = KartuHeader::baru()
+    let media = match &h.thumbnail {
+        Some(thumb) => MediaSource::url(thumb.clone()),
+        None => api::gambar_placeholder(),
+    };
+    let header = KartuHeader::baru()
         .judul(format!("🔞 Hasil {} dari {total}", idx + 1))
-        .subjudul("Doujindesu");
-    if let Some(thumb) = &h.thumbnail {
-        header = header.media(MediaSource::url(thumb.clone()));
-    }
+        .subjudul("Doujindesu")
+        .media(media);
     let mut body = format!("📚 *{}*", h.title);
     if !h.description.is_empty() {
         body.push_str(&format!("\n🏷️ {}", h.description));
     }
-    body.push_str("\n\n👆 Geser untuk lihat hasil lainnya");
+    body.push_str(&format!(
+        "\n🔗 {}\n\n👆 Geser untuk lihat hasil lainnya",
+        h.url
+    ));
     Kartu::baru(body)
         .header(header)
+        .footer("Doujindesu • link bisa diklik / tombol detail 📖")
         .tombol(Tombol::balas_cepat(
             "📖 Lihat Detail",
             format!("{prefix}dd detail {}", h.id),
         ))
-        .tombol(Tombol::buka_url("🌐 Buka Doujindesu", h.url.clone()))
 }
 
 fn teks_cadangan_cari(hasil: &[Hasil], query: &str, prefix: &str) -> String {
@@ -274,7 +279,10 @@ fn cari(ctx: &Ctx, query: &str) -> Reply {
     }
     let results = match api::cari(ctx.http.as_ref(), "doujindesu", query, BATAS_CARI) {
         Ok(v) => v,
-        Err(e) => return galat(ctx, &e),
+        Err(e) if e.kosong() => {
+            return Reply::text(format!("⚠️ Tidak ada hasil untuk *{query}*.")).with_reaction("❌");
+        }
+        Err(e) => return galat(ctx, &e.to_string()),
     };
     let hasil = parse_hasil(&results);
     if hasil.is_empty() {
@@ -286,7 +294,6 @@ fn cari(ctx: &Ctx, query: &str) -> Reply {
         hasil.len()
     ))
     .with_footer("Doujindesu • 🌐 doujin.desu.xxx")
-    .with_quote()
     .with_fallback_teks(fallback);
     for (i, h) in hasil.iter().enumerate() {
         reply = reply.with_card(kartu_cari(h, i, hasil.len(), &ctx.prefix));
@@ -413,7 +420,10 @@ fn detail(ctx: &Ctx, input: &str) -> Reply {
     let body = serde_json::json!({ "url": format!("{WEB}/manga/{slug}") });
     let v = match api::post_json(ctx.http.as_ref(), "/download/doujindesu", &body) {
         Ok(v) => v,
-        Err(e) => return galat(ctx, &e),
+        Err(e) if matches!(e.kode.as_str(), "MEDIA_EMPTY" | "NOT_FOUND") => {
+            return Reply::text("⚠️ Manga tidak ditemukan.").with_reaction("❌");
+        }
+        Err(e) => return galat(ctx, &e.to_string()),
     };
     let data = match v.get("data") {
         Some(d) => d,
@@ -457,7 +467,7 @@ fn chapter(ctx: &Ctx, input: &str) -> Reply {
     let body = serde_json::json!({ "url": format!("{WEB}/reader/{id}") });
     let pdf = match api::post_pdf(ctx.http.as_ref(), "/download/doujindesu/pdf", &body) {
         Ok(p) => p,
-        Err(e) => return galat(ctx, &e),
+        Err(e) => return galat(ctx, &e.to_string()),
     };
     let nama = format!("doujindesu-{id}.pdf");
     Reply::document(
@@ -548,8 +558,12 @@ mod tests {
 
     impl Stub {
         fn json(body: &str) -> Arc<Self> {
+            Self::status_json(200, body)
+        }
+
+        fn status_json(status: u16, body: &str) -> Arc<Self> {
             Arc::new(Self {
-                status: 200,
+                status,
                 body: body.as_bytes().to_vec(),
                 seen: Mutex::new(Vec::new()),
             })
@@ -642,14 +656,14 @@ mod tests {
         assert_eq!(kartu.cards.len(), 5);
         let kartu0 = &kartu.cards[0];
         assert!(kartu0.header.as_ref().unwrap().media.is_some());
-        assert_eq!(kartu0.buttons.len(), 2);
+        assert_eq!(kartu0.buttons.len(), 1);
         assert_eq!(kartu0.buttons[0].name, "quick_reply");
         assert_eq!(kartu0.buttons[0].params["display_text"], "📖 Lihat Detail");
         assert_eq!(kartu0.buttons[0].params["id"], ".dd detail judul-0");
-        assert_eq!(kartu0.buttons[1].name, "cta_url");
-        assert_eq!(
-            kartu0.buttons[1].params["url"],
-            "https://doujin.desu.xxx/manga/judul-0"
+        assert!(
+            kartu0
+                .body
+                .contains("https://doujin.desu.xxx/manga/judul-0")
         );
         assert_eq!(
             http.seen.lock().unwrap()[0],
@@ -792,5 +806,15 @@ mod tests {
                 .contains("filter keamanan")
         );
         assert!(http.seen.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn cari_tanpa_hasil_tidak_menampilkan_error_template() {
+        let body = r#"{"success":false,"error":{"code":"ALL_PROVIDERS_FAILED","message":"All available providers failed."}}"#;
+        let http = Stub::status_json(502, body);
+        let r = inti(run(http, &["trstkek"]));
+        let teks = r.without_mutations().text_body().unwrap().to_string();
+        assert!(teks.contains("Tidak ada hasil"), "{teks}");
+        assert!(!teks.contains("kendala"), "{teks}");
     }
 }

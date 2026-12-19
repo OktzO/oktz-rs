@@ -2087,17 +2087,7 @@ impl MessageSender for ClientSender {
                     let media = kartu_header_pending(card);
                     match media {
                         None => hasil.push(None),
-                        Some(media) => match upload_card_header(&client, &media).await {
-                            Ok(msg) => hasil.push(Some(msg)),
-                            Err(e) => {
-                                tracing::warn!(
-                                    error = %e,
-                                    "{}",
-                                    i18n::log_text(i18n_log::PIPELINE_UPLOAD_HEADER_FAILED)
-                                );
-                                hasil.push(None);
-                            }
-                        },
+                        Some(media) => hasil.push(Some(upload_card_header(&client, &media).await?)),
                     }
                 }
                 Some(hasil)
