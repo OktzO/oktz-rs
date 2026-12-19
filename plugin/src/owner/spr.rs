@@ -248,9 +248,14 @@ fn avatar_bytes(ctx: &Ctx, p: &Anggota) -> Option<Vec<u8>> {
 
 fn hapus_pemicu(ctx: &Ctx) {
     if ctx.is_group && !ctx.trigger_id.is_empty() {
+        let pengirim = ctx
+            .roster
+            .find(&ctx.sender)
+            .map(|p| p.jid.as_str())
+            .unwrap_or(&ctx.sender);
         let _ = ctx
             .sock()
-            .hapus_pesan(&ctx.chat, &ctx.trigger_id, &ctx.sender, false);
+            .hapus_pesan(&ctx.chat, &ctx.trigger_id, pengirim, false);
     }
 }
 
@@ -502,7 +507,7 @@ mod tests {
     #[derive(Debug, Default)]
     struct StubSock {
         panggilan: Mutex<Vec<(String, Option<String>, Vec<TargetGrup>)>>,
-        hapus: Mutex<Vec<String>>,
+        hapus: Mutex<Vec<(String, String)>>,
         gambar: Mutex<Option<Vec<u8>>>,
     }
 
@@ -591,10 +596,13 @@ mod tests {
             &self,
             _chat: &str,
             message_id: &str,
-            _participant: &str,
+            participant: &str,
             _from_me: bool,
         ) -> Result<(), SockError> {
-            self.hapus.lock().unwrap().push(message_id.to_string());
+            self.hapus
+                .lock()
+                .unwrap()
+                .push((message_id.to_string(), participant.to_string()));
             Ok(())
         }
         fn kirim_grup_target(
@@ -742,7 +750,10 @@ mod tests {
         assert_eq!(p[0].2[0].teks, format!("pesan rahasia{}", zw_wm()));
         assert!(!p[0].2[0].teks.contains("Oktz."));
         assert!(p[0].2[0].teks.contains('\u{200b}') && p[0].2[0].teks.contains('\u{200c}'));
-        assert_eq!(sock.hapus.lock().unwrap().as_slice(), ["MSG1"]);
+        assert_eq!(
+            sock.hapus.lock().unwrap().as_slice(),
+            [("MSG1".to_string(), ME.to_string())]
+        );
     }
 
     #[test]
@@ -814,7 +825,23 @@ mod tests {
         assert!(p[0].2[0].teks.contains('\u{200b}') || p[0].2[0].teks.contains('\u{200c}'));
         assert!(!p[0].2[0].teks.contains("Oktz."));
         assert!(p[0].2[0].mentions.contains(&BUDI.to_string()));
-        assert_eq!(sock.hapus.lock().unwrap().as_slice(), ["MSG1"]);
+        assert_eq!(
+            sock.hapus.lock().unwrap().as_slice(),
+            [("MSG1".to_string(), ME.to_string())]
+        );
+    }
+
+    #[test]
+    fn sprc_hapus_pemicu_memakai_participant_wire_lid() {
+        let sock = Arc::new(StubSock::default());
+        let mut c = ctx("sprc", "rahasia banget @628222", sock.clone());
+        c.sender = "628333@s.whatsapp.net".into();
+        let r = spr(c);
+        assert!(r.is_none());
+        assert_eq!(
+            sock.hapus.lock().unwrap().as_slice(),
+            [("MSG1".to_string(), "100000000000002@lid".to_string())]
+        );
     }
 
     #[test]

@@ -611,9 +611,72 @@ fn attach_group_target_nodes(
     Ok(())
 }
 
+fn group_targeted_fallback_stanza(
+    group: &Jid,
+    request_id: &str,
+    addressing_mode: AddressingMode,
+    target_nodes: Vec<Node>,
+    device_identity: Option<Vec<u8>>,
+) -> Node {
+    let mut children = Vec::with_capacity(3);
+    children.push(
+        NodeBuilder::new("participants")
+            .children_vec(target_nodes)
+            .build(),
+    );
+    if let Some(bytes) = device_identity {
+        children.push(NodeBuilder::new("device-identity").bytes(bytes).build());
+    }
+    children.push(
+        NodeBuilder::new("enc")
+            .attr("v", "2")
+            .attr("type", "skmsg")
+            .build(),
+    );
+    NodeBuilder::new("message")
+        .attr("to", group)
+        .attr("id", request_id)
+        .attr("type", "text")
+        .attr("addressing_mode", addressing_mode.as_str())
+        .children_vec(children)
+        .build()
+}
+
 #[cfg(test)]
 mod targeted_stanza_tests {
     use super::*;
+
+    #[test]
+    fn fallback_none_stanza_has_skmsg_marker_and_addressing_mode() {
+        let group: Jid = "120363000000000001@g.us".parse().unwrap();
+        let stanza = group_targeted_fallback_stanza(
+            &group,
+            "TARGETED1",
+            AddressingMode::Lid,
+            vec![NodeBuilder::new("to").attr("jid", "1:0@lid").build()],
+            None,
+        );
+        assert_eq!(stanza.tag, "message");
+        assert_eq!(
+            stanza.attrs().optional_string("addressing_mode").as_deref(),
+            Some("lid")
+        );
+        assert_eq!(
+            stanza.attrs().optional_string("type").as_deref(),
+            Some("text")
+        );
+        let marker = stanza.get_optional_child("enc").expect("skmsg marker");
+        assert_eq!(
+            marker.attrs().optional_string("type").as_deref(),
+            Some("skmsg")
+        );
+        assert!(match marker.content.as_ref() {
+            None => true,
+            Some(NodeContent::Bytes(bytes)) => bytes.is_empty(),
+            _ => false,
+        });
+        assert!(stanza.get_optional_child("participants").is_some());
+    }
 
     #[test]
     fn attaches_targets_into_existing_participants_and_adds_identity() {
@@ -2030,23 +2093,13 @@ impl Client {
             }
             drop(distribution_guard);
         } else {
-            let mut children = Vec::with_capacity(2);
-            children.push(
-                NodeBuilder::new("participants")
-                    .children_vec(target_nodes)
-                    .build(),
+            let stanza = group_targeted_fallback_stanza(
+                group,
+                &request_id,
+                group_info.addressing_mode,
+                target_nodes,
+                device_identity,
             );
-            if let Some(bytes) = device_identity {
-                children.push(NodeBuilder::new("device-identity").bytes(bytes).build());
-            }
-            let mut builder = NodeBuilder::new("message")
-                .attr("to", group)
-                .attr("id", &request_id)
-                .attr("type", "text");
-            if is_lid_mode {
-                builder = builder.attr("addressing_mode", "lid");
-            }
-            let stanza = builder.children_vec(children).build();
             let pending =
                 wacore::session_engine::publication::PreparedSignal::new(stanza).begin_commit();
             let confirmation = self.confirm_signal_state_pre_wire().await?;
