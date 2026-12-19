@@ -63,15 +63,11 @@ fn header_proto(
     header
 }
 
-/// Kartu native-flow → proto WA.
-///
-/// `header_image` = `imageMessage` yang sudah di-upload; `None` = tanpa
-/// gambar header. `context_info` diisi pipeline (mention + quote).
-pub fn kartu_to_message(
+/// Satu kartu native-flow → proto `InteractiveMessage` (tanpa amplop).
+fn kartu_interactive_proto(
     kartu: &Kartu,
     header_media: Option<wa::Message>,
-    context_info: Option<wa::ContextInfo>,
-) -> wa::Message {
+) -> wa::message::InteractiveMessage {
     use wa::message::interactive_message::{Body, Footer, native_flow_message::NativeFlowButton};
 
     let buttons: Vec<NativeFlowButton> = kartu
@@ -107,6 +103,13 @@ pub fn kartu_to_message(
             footer
         });
     }
+    interactive
+}
+
+fn bungkus_interactive(
+    mut interactive: wa::message::InteractiveMessage,
+    context_info: Option<wa::ContextInfo>,
+) -> wa::Message {
     if let Some(c) = context_info {
         interactive.context_info = MessageField::some(c);
     }
@@ -132,6 +135,64 @@ pub fn kartu_to_message(
         fpm
     });
     out
+}
+
+/// Kartu native-flow → proto WA.
+///
+/// `header_image` = `imageMessage` yang sudah di-upload; `None` = tanpa
+/// gambar header. `context_info` diisi pipeline (mention + quote).
+pub fn kartu_to_message(
+    kartu: &Kartu,
+    header_media: Option<wa::Message>,
+    context_info: Option<wa::ContextInfo>,
+) -> wa::Message {
+    bungkus_interactive(kartu_interactive_proto(kartu, header_media), context_info)
+}
+
+/// Carousel horizontal → proto WA (`interactiveMessage.carouselMessage`).
+///
+/// `card_media[i]` = `imageMessage`/`videoMessage` yang sudah di-upload untuk
+/// kartu ke-`i`; `None` = kartu tanpa header media. Amplop `viewOnceMessage`
+/// dan `messageContextInfo` sama dengan kartu biasa karena WA membuang
+/// `interactiveMessage` telanjang.
+pub fn carousel_to_message(
+    kartu: &Kartu,
+    card_media: &[Option<wa::Message>],
+    context_info: Option<wa::ContextInfo>,
+) -> wa::Message {
+    use wa::message::interactive_message::carousel_message::CarouselCardType;
+    use wa::message::interactive_message::{Body, CarouselMessage, Footer};
+
+    let cards = kartu
+        .cards
+        .iter()
+        .enumerate()
+        .map(|(i, card)| {
+            let media = card_media.get(i).and_then(Clone::clone);
+            kartu_interactive_proto(card, media)
+        })
+        .collect();
+
+    let mut outer = wa::message::InteractiveMessage::default();
+    outer.header = MessageField::some(header_proto(kartu, None));
+    outer.body = MessageField::some({
+        let mut b = Body::default();
+        b.text = Some(kartu.body.clone());
+        b
+    });
+    if let Some(f) = &kartu.footer {
+        outer.footer = MessageField::some({
+            let mut footer = Footer::default();
+            footer.text = Some(f.clone());
+            footer
+        });
+    }
+    let mut carousel = CarouselMessage::default();
+    carousel.cards = cards;
+    carousel.message_version = Some(1);
+    carousel.carousel_card_type = Some(CarouselCardType::HscrollCards);
+    outer.interactive_message = Some(ImOneof::CarouselMessage(Box::new(carousel)));
+    bungkus_interactive(outer, context_info)
 }
 
 /// Kartu teks tanpa tombol (`oktz --kind card`). Kartu dengan tombol
@@ -503,6 +564,48 @@ mod tests {
         let msg = kartu_to_message(&kartu, None, Some(ci));
         let ctx = interactive(&msg).context_info.as_option().unwrap();
         assert_eq!(ctx.mentioned_jid, vec!["628@s.whatsapp.net".to_string()]);
+    }
+
+    #[test]
+    fn carousel_menyimpan_semua_kartu_dan_tipe_hscroll() {
+        use wa::message::interactive_message::carousel_message::CarouselCardType;
+
+        let mut luar = Kartu::baru("geser kartu");
+        for i in 0..5 {
+            luar = luar.kartu(
+                Kartu::baru(format!("kartu {i}"))
+                    .footer("kaki")
+                    .tombol(Tombol::balas_cepat("Detail", format!(".dd detail {i}"))),
+            );
+        }
+        let msg = carousel_to_message(&luar, &vec![None; 5], None);
+        let im = interactive(&msg);
+        assert_eq!(
+            im.body.as_option().and_then(|b| b.text.as_deref()),
+            Some("geser kartu")
+        );
+        let Some(ImOneof::CarouselMessage(carousel)) = im.interactive_message.as_ref() else {
+            panic!("oneof harus CarouselMessage");
+        };
+        assert_eq!(carousel.cards.len(), 5);
+        assert_eq!(
+            carousel.carousel_card_type,
+            Some(CarouselCardType::HscrollCards)
+        );
+        assert_eq!(carousel.message_version, Some(1));
+        assert_eq!(
+            carousel.cards[0]
+                .body
+                .as_option()
+                .and_then(|b| b.text.as_deref()),
+            Some("kartu 0")
+        );
+        let Some(ImOneof::NativeFlowMessage(nf)) = carousel.cards[4].interactive_message.as_ref()
+        else {
+            panic!("kartu carousel harus membawa tombol nativeFlow");
+        };
+        assert_eq!(nf.buttons.len(), 1);
+        assert_eq!(nf.buttons[0].name.as_deref(), Some("quick_reply"));
     }
 
     #[test]

@@ -1,6 +1,9 @@
 //! Plugin `plugins/nsfw/`.
 
+pub(crate) mod api;
+pub mod doujindesu;
 pub mod leaks;
+pub mod nekopoi;
 pub mod online;
 pub mod paptt;
 pub mod rule34;

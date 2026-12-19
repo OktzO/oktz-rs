@@ -1448,6 +1448,9 @@ pub trait MessageSender: Send + Sync {
             let ci = kartu_context_info(&kartu, quote.as_ref());
             let message = if kartu.list_message {
                 crate::cards::kartu_to_list_message(&kartu, ci)
+            } else if kartu.is_carousel() {
+                let media = vec![None; kartu.cards.len()];
+                crate::cards::carousel_to_message(&kartu, &media, ci)
             } else {
                 crate::cards::kartu_to_message(&kartu, None, ci)
             };
@@ -1619,6 +1622,75 @@ impl ClientSender {
             })
         })
     }
+}
+
+/// Helper upload header kartu (gambar/video) ke CDN WhatsApp.
+fn kartu_header_pending(kartu: &oktz_plugin_api::kartu::Kartu) -> Option<PendingMedia> {
+    let header = kartu.header.as_ref()?;
+    let source = header.media.clone()?;
+    Some(PendingMedia {
+        kind: if header.video {
+            MediaKind::Video
+        } else {
+            MediaKind::Image
+        },
+        source,
+        caption: String::new(),
+        mentions: Vec::new(),
+        quote: None,
+        gif_playback: header.gif_playback && header.video,
+        ptt: false,
+        file_name: None,
+        jpeg_thumbnail: None,
+        file_length: None,
+        preview: None,
+        sticker: None,
+        sticker_pack: None,
+        width: None,
+        height: None,
+    })
+}
+
+async fn upload_card_header(client: &Client, media: &PendingMedia) -> Result<wa::Message, String> {
+    let data = load_media(&media.source).await.map_err(|e| e.to_string())?;
+    let data_for_thumb = data.clone();
+    if media.kind == MediaKind::Video {
+        let up = client
+            .upload(data, MediaType::Video, UploadOptions::default())
+            .await
+            .map_err(|e| {
+                i18n::log_fill(
+                    i18n_log::PIPELINE_UPLOAD_HEADER_FAILED,
+                    &[("error", &e.to_string())],
+                )
+            })?;
+        return Ok(video_message(up, video_options(media, None, None)));
+    }
+    let up = client
+        .upload(data, MediaType::Image, UploadOptions::default())
+        .await
+        .map_err(|e| {
+            i18n::log_fill(
+                i18n_log::PIPELINE_UPLOAD_HEADER_FAILED,
+                &[("error", &e.to_string())],
+            )
+        })?;
+    let thumb = buat_thumbnail(&data_for_thumb, MediaKind::Image);
+    let mut msg = image_message(up, {
+        let mut o = ImageOptions::default();
+        o.mimetype = media.source.mimetype().map(str::to_string);
+        o.jpeg_thumbnail = thumb;
+        o
+    });
+    // Tanpa `width`/`height` klien WA merender kotak ABU sampai media
+    // diunduh; `prepareWAMessageMedia` JS selalu menyertakannya.
+    if let Some((w, h)) = dimensi_asli(&data_for_thumb)
+        && let Some(img) = msg.image_message.as_option_mut()
+    {
+        img.width = Some(w);
+        img.height = Some(h);
+    }
+    Ok(msg)
 }
 
 impl MessageSender for ClientSender {
@@ -2000,63 +2072,43 @@ impl MessageSender for ClientSender {
             })?;
             // `listMessage` hanya punya header teks; media header diabaikan.
             let is_list = kartu.list_message;
-            let header_media_msg = if is_list {
+            let is_carousel = kartu.is_carousel();
+            let header_media_msg = if is_list || is_carousel {
                 None
             } else {
                 match header_media {
-                    Some(media) => {
-                        let data = load_media(&media.source).await.map_err(|e| e.to_string())?;
-                        let data_for_thumb = data.clone();
-                        // JS `allmenu.js:319-329` — header video di-upload sebagai
-                        // video (`gifPlayback: true`) lalu masuk oneof
-                        // `videoMessage`, bukan `imageMessage`.
-                        let msg = if media.kind == MediaKind::Video {
-                            let up = client
-                                .upload(data, MediaType::Video, UploadOptions::default())
-                                .await
-                                .map_err(|e| {
-                                    i18n::log_fill(
-                                        i18n_log::PIPELINE_UPLOAD_HEADER_FAILED,
-                                        &[("error", &e.to_string())],
-                                    )
-                                })?;
-                            video_message(up, video_options(&media, None, None))
-                        } else {
-                            let up = client
-                                .upload(data, MediaType::Image, UploadOptions::default())
-                                .await
-                                .map_err(|e| {
-                                    i18n::log_fill(
-                                        i18n_log::PIPELINE_UPLOAD_HEADER_FAILED,
-                                        &[("error", &e.to_string())],
-                                    )
-                                })?;
-                            let thumb = buat_thumbnail(&data_for_thumb, MediaKind::Image);
-                            let mut msg = image_message(up, {
-                                let mut o = ImageOptions::default();
-                                o.mimetype = media.source.mimetype().map(str::to_string);
-                                o.jpeg_thumbnail = thumb;
-                                o
-                            });
-                            // Tanpa `width`/`height` klien WA merender kotak ABU
-                            // sampai media diunduh; `prepareWAMessageMedia` JS
-                            // selalu menyertakannya.
-                            if let Some((w, h)) = dimensi_asli(&data_for_thumb)
-                                && let Some(img) = msg.image_message.as_option_mut()
-                            {
-                                img.width = Some(w);
-                                img.height = Some(h);
-                            }
-                            msg
-                        };
-                        Some(msg)
-                    }
+                    Some(media) => Some(upload_card_header(&client, &media).await?),
                     None => None,
                 }
+            };
+            let card_media_msgs = if is_carousel && !is_list {
+                let mut hasil = Vec::with_capacity(kartu.cards.len());
+                for card in &kartu.cards {
+                    let media = kartu_header_pending(card);
+                    match media {
+                        None => hasil.push(None),
+                        Some(media) => match upload_card_header(&client, &media).await {
+                            Ok(msg) => hasil.push(Some(msg)),
+                            Err(e) => {
+                                tracing::warn!(
+                                    error = %e,
+                                    "{}",
+                                    i18n::log_text(i18n_log::PIPELINE_UPLOAD_HEADER_FAILED)
+                                );
+                                hasil.push(None);
+                            }
+                        },
+                    }
+                }
+                Some(hasil)
+            } else {
+                None
             };
             let ci = kartu_context_info(&kartu, quote.as_ref());
             let mut message = if is_list {
                 crate::cards::kartu_to_list_message(&kartu, ci)
+            } else if let Some(media) = card_media_msgs {
+                crate::cards::carousel_to_message(&kartu, &media, ci)
             } else {
                 crate::cards::kartu_to_message(&kartu, header_media_msg, ci)
             };
@@ -2469,7 +2521,13 @@ impl Rendered {
     /// `false` kalau yang perlu dikirim media. Kalau `false`, `message`
     /// guaranteed terisi.
     pub fn needs_media(&self) -> bool {
-        self.media.is_some() || self.card_header_media.is_some()
+        self.media.is_some()
+            || self.card_header_media.is_some()
+            || self.card.as_ref().is_some_and(|k| {
+                k.cards
+                    .iter()
+                    .any(|c| c.header.as_ref().is_some_and(|h| h.media.is_some()))
+            })
     }
 }
 
@@ -3361,39 +3419,13 @@ pub fn render_reply(
             // Header kartu boleh punya gambar/video, dan medianya harus
             // di-upload lebih dulu (JS `prepareWAMessageMedia`). Jadi kartu
             // tidak dirakit di sini: `send_card` yang meng-upload lalu
-            // menyusun proto-nya, persis urutan JS.
-            let header_video = kartu.header.as_ref().is_some_and(|h| h.video);
-            let header_gif = kartu
-                .header
-                .as_ref()
-                .is_some_and(|h| h.gif_playback && h.video);
-            let header_media = kartu
-                .header
-                .as_ref()
-                .and_then(|h| h.media.clone())
-                .map(|source| PendingMedia {
-                    kind: if header_video {
-                        MediaKind::Video
-                    } else {
-                        MediaKind::Image
-                    },
-                    source,
-                    caption: String::new(),
-                    mentions: Vec::new(),
-                    quote: None,
-                    // Hanya varian menu JS yang memakai `gifPlayback`
-                    // (`allmenu.js:319`); `sendButton` video biasa tidak.
-                    gif_playback: header_gif,
-                    ptt: false,
-                    file_name: None,
-                    jpeg_thumbnail: None,
-                    file_length: None,
-                    preview: None,
-                    sticker: None,
-                    sticker_pack: None,
-                    width: None,
-                    height: None,
-                });
+            // menyusun proto-nya, persis urutan JS. Carousel meng-upload
+            // media tiap kartu di `send_card`.
+            let header_media = if kartu.is_carousel() {
+                None
+            } else {
+                kartu_header_pending(kartu)
+            };
             // `listMessage` tidak mendapat `<biz>` otomatis dari library dan
             // ditolak 405 tanpa node `<biz><list type="product_list" v="2"/>`.
             // Native-flow tetap memakai `<biz>` hasil inferensi library.

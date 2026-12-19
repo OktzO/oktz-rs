@@ -457,6 +457,15 @@ impl Reply {
         self
     }
 
+    /// Tambah satu kartu carousel; begitu ada kartu, `Interactive` dikirim
+    /// sebagai `carouselMessage` horizontal.
+    pub fn with_card(mut self, card: crate::kartu::Kartu) -> Self {
+        if let Self::Interactive { kartu } = &mut self {
+            kartu.cards.push(card);
+        }
+        self
+    }
+
     /// Header kartu (judul, subjudul, media) — JS `interactiveMessage.header`.
     pub fn with_header<H>(mut self, header: H) -> Self
     where

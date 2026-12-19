@@ -12,9 +12,8 @@
 //! legacy (`ListMessage`, `interactiveButtons` telanjang) relay-nya sukses
 //! tapi WA membuangnya diam-diam — jangan dipakai.
 //!
-//! `ponytail:` yang belum ada di sini: `AIRich` (kartu unifiedResponse),
-//! `carouselMessage`, dan `templateMessage`. Semuanya butuh proto yang lebih
-//! dari native-flow dan belum dipakai plugin produksi.
+//! `ponytail:` yang belum ada di sini: `AIRich` (kartu unifiedResponse) dan
+//! `templateMessage`. Carousel horizontal memakai [`Kartu::cards`].
 
 use serde::Serialize;
 use serde_json::Value;
@@ -438,6 +437,12 @@ pub struct Kartu {
     /// JS melakukan hal yang sama di `menu.js:1379` (catch → `m.reply(text)`):
     /// user tetap dapat isi menu walau WA menolak merender kartunya.
     pub fallback_teks: Option<String>,
+    /// Kartu-kartu carousel horizontal (`interactiveMessage.carouselMessage`).
+    ///
+    /// Tidak kosong = kartu ini dikirim sebagai carousel; body/footer/context
+    /// milik kartu luar dipakai, sedangkan tiap elemen di sini jadi satu kartu
+    /// yang bisa digeser dan boleh punya header media + tombol sendiri.
+    pub cards: Vec<Kartu>,
 }
 
 impl Kartu {
@@ -461,6 +466,15 @@ impl Kartu {
     pub fn tombol(mut self, tombol: Tombol) -> Self {
         self.buttons.push(tombol);
         self
+    }
+
+    pub fn kartu(mut self, kartu: Kartu) -> Self {
+        self.cards.push(kartu);
+        self
+    }
+
+    pub fn is_carousel(&self) -> bool {
+        !self.cards.is_empty()
     }
 
     pub fn sebagai_list(mut self) -> Self {
@@ -623,5 +637,12 @@ mod tests {
         assert_eq!(kartu.buttons.len(), 1);
         assert!(kartu.params.is_some());
         assert_eq!(kartu.mentions, vec!["628@s.whatsapp.net"]);
+    }
+
+    #[test]
+    fn kartu_menyimpan_daftar_carousel() {
+        let kartu = Kartu::baru("geser").kartu(Kartu::baru("satu"));
+        assert!(kartu.is_carousel());
+        assert_eq!(kartu.cards.len(), 1);
     }
 }
