@@ -19,6 +19,7 @@ struct Hasil {
     url: String,
     description: String,
     thumbnail: Option<String>,
+    media: Option<MediaSource>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -125,6 +126,7 @@ fn parse_hasil(arr: &[Value]) -> Vec<Hasil> {
             url,
             description,
             thumbnail,
+            media: None,
         });
         if out.len() == BATAS_CARI {
             break;
@@ -228,11 +230,19 @@ fn angka_chapter(n: Option<f64>, cadangan: usize) -> String {
     }
 }
 
+fn lengkapi_media(http: &dyn oktz_plugin_api::HttpGet, hasil: &mut [Hasil]) {
+    std::thread::scope(|scope| {
+        for h in hasil.iter_mut() {
+            let thumb = h.thumbnail.clone();
+            scope.spawn(move || {
+                h.media = Some(api::gambar_card(http, thumb.as_deref()));
+            });
+        }
+    });
+}
+
 fn kartu_cari(h: &Hasil, idx: usize, total: usize, prefix: &str) -> Kartu {
-    let media = match &h.thumbnail {
-        Some(thumb) => MediaSource::url(thumb.clone()),
-        None => api::gambar_placeholder(),
-    };
+    let media = h.media.clone().unwrap_or_else(api::gambar_placeholder);
     let header = KartuHeader::baru()
         .judul(format!("🔞 Hasil {} dari {total}", idx + 1))
         .subjudul("Doujindesu")
@@ -284,10 +294,11 @@ fn cari(ctx: &Ctx, query: &str) -> Reply {
         }
         Err(e) => return galat(ctx, &e.to_string()),
     };
-    let hasil = parse_hasil(&results);
+    let mut hasil = parse_hasil(&results);
     if hasil.is_empty() {
         return Reply::text(format!("⚠️ Tidak ada hasil untuk *{query}*.")).with_reaction("❌");
     }
+    lengkapi_media(ctx.http.as_ref(), &mut hasil);
     let fallback = teks_cadangan_cari(&hasil, query, &ctx.prefix);
     let mut reply = Reply::interactive(format!(
         "🔞 *Doujindesu Search* 🔎\n🔍 Query: *{query}*\n\n👉 Geser kartu untuk melihat {} hasil teratas.",
@@ -301,7 +312,7 @@ fn cari(ctx: &Ctx, query: &str) -> Reply {
     reply.with_reaction("✅")
 }
 
-fn kartu_detail(m: &Manga) -> Reply {
+fn kartu_detail(m: &Manga, http: &dyn oktz_plugin_api::HttpGet) -> Reply {
     let judul = m.title.trim();
     let mut body = format!("🔞 *{judul}*");
     if let Some(alt) = m
@@ -337,16 +348,14 @@ fn kartu_detail(m: &Manga) -> Reply {
     {
         body.push_str(&format!("📖 *Sinopsis:*\n{}", ringkas(desc, 700)));
     }
-    let mut header = KartuHeader::baru()
-        .judul("🔞 Doujindesu")
-        .subjudul(format!("📚 {}", label_tipe(&m.kind)));
-    if let Some(cover) = m
+    let cover = m
         .cover
         .as_deref()
-        .filter(|u| url_media_diizinkan(u, HOSTS_GAMBAR))
-    {
-        header = header.media(MediaSource::url(cover.to_string()));
-    }
+        .filter(|u| url_media_diizinkan(u, HOSTS_GAMBAR));
+    let header = KartuHeader::baru()
+        .judul("🔞 Doujindesu")
+        .subjudul(format!("📚 {}", label_tipe(&m.kind)))
+        .media(api::gambar_card(http, cover));
     let url = if host_diizinkan(m.url.trim(), HOSTS_WEB) {
         m.url.trim().to_string()
     } else if valid_id(&m.slug) {
@@ -449,7 +458,7 @@ fn detail(ctx: &Ctx, input: &str) -> Reply {
     if !aman(&teks_cek) {
         return Reply::text("❌ Konten ditolak oleh filter keamanan.").with_reaction("❌");
     }
-    let mut daftar = vec![kartu_detail(&detail.manga)];
+    let mut daftar = vec![kartu_detail(&detail.manga, ctx.http.as_ref())];
     if let Some(card) = kartu_chapter(&detail.chapters, &ctx.prefix) {
         daftar.push(card);
     }
@@ -578,8 +587,16 @@ mod tests {
     }
 
     impl HttpGet for Stub {
-        fn get(&self, _: &str) -> Result<HttpResponse, HttpError> {
-            unreachable!("cuma POST")
+        fn get(&self, url: &str) -> Result<HttpResponse, HttpError> {
+            self.seen.lock().unwrap().push(url.to_string());
+            Ok(HttpResponse {
+                status: 404,
+                body: HttpBody::Bytes {
+                    data: Arc::from(Vec::new()),
+                    mimetype: None,
+                },
+                headers: vec![],
+            })
         }
         fn post_json(&self, url: &str, _: &Value) -> Result<HttpResponse, HttpError> {
             self.seen.lock().unwrap().push(url.to_string());

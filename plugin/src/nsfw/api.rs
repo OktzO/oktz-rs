@@ -124,6 +124,44 @@ pub(crate) fn url_wp_posts(ids: &[String]) -> String {
     )
 }
 
+pub(crate) fn ambil_gambar(http: &dyn HttpGet, url: &str) -> Option<MediaSource> {
+    if !url.starts_with("https://") {
+        return None;
+    }
+    let req = HttpCall::get(url)
+        .header(
+            "accept",
+            "image/avif,image/webp,image/png,image/jpeg,image/*,*/*;q=0.8",
+        )
+        .terima_semua_status()
+        .with_timeout(6_000);
+    let res = http.call(&req).ok()?;
+    if res.status != 200 {
+        return None;
+    }
+    let data = res.body.bytes();
+    if data.len() < 32 || data.len() > 8 * 1024 * 1024 {
+        return None;
+    }
+    let mime = if data.starts_with(&[0x89, b'P', b'N', b'G']) {
+        "image/png"
+    } else if data.starts_with(&[0xFF, 0xD8]) {
+        "image/jpeg"
+    } else if data.starts_with(b"RIFF") && data.get(8..12) == Some(b"WEBP") {
+        "image/webp"
+    } else if data.starts_with(b"GIF8") {
+        "image/gif"
+    } else {
+        return None;
+    };
+    Some(MediaSource::bytes(data.to_vec()).with_mimetype(mime))
+}
+
+pub(crate) fn gambar_card(http: &dyn HttpGet, url: Option<&str>) -> MediaSource {
+    url.and_then(|u| ambil_gambar(http, u))
+        .unwrap_or_else(gambar_placeholder)
+}
+
 pub(crate) fn gambar_placeholder() -> MediaSource {
     static BYTES: OnceLock<Vec<u8>> = OnceLock::new();
     let bytes = BYTES

@@ -18,6 +18,7 @@ struct Hasil {
     title: String,
     url: String,
     thumbnail: Option<String>,
+    media: Option<MediaSource>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -92,6 +93,7 @@ fn parse_hasil(arr: &[Value]) -> Vec<Hasil> {
             title,
             url,
             thumbnail,
+            media: None,
         });
         if out.len() == BATAS_CARI {
             break;
@@ -232,11 +234,19 @@ fn label_download(l: &Link) -> String {
     }
 }
 
+fn lengkapi_media(http: &dyn HttpGet, hasil: &mut [Hasil]) {
+    std::thread::scope(|scope| {
+        for h in hasil.iter_mut() {
+            let thumb = h.thumbnail.clone();
+            scope.spawn(move || {
+                h.media = Some(api::gambar_card(http, thumb.as_deref()));
+            });
+        }
+    });
+}
+
 fn kartu_cari(h: &Hasil, idx: usize, total: usize, prefix: &str) -> Kartu {
-    let media = match &h.thumbnail {
-        Some(thumb) => MediaSource::url(thumb.clone()),
-        None => api::gambar_placeholder(),
-    };
+    let media = h.media.clone().unwrap_or_else(api::gambar_placeholder);
     Kartu::baru(format!(
         "🎬 *{}*\n🆔 Post #{}\n🔗 {}\n\n👆 Geser untuk lihat hasil lainnya",
         h.title, h.id, h.url
@@ -288,6 +298,7 @@ fn cari(ctx: &Ctx, query: &str) -> Reply {
         return Reply::text(format!("⚠️ Tidak ada hasil untuk *{query}*.")).with_reaction("❌");
     }
     lengkapi_thumbnail(ctx.http.as_ref(), &mut hasil);
+    lengkapi_media(ctx.http.as_ref(), &mut hasil);
     let fallback = teks_cadangan_cari(&hasil, query, &ctx.prefix);
     let mut reply = Reply::interactive(format!(
         "🔞 *Nekopoi Search* 🔎\n🔍 Query: *{query}*\n\n👉 Geser kartu untuk melihat {} hasil teratas.",
@@ -306,6 +317,7 @@ fn kartu_detail(
     post_url: &str,
     downloads: &[&Link],
     streams: &[&Stream],
+    http: &dyn HttpGet,
 ) -> Reply {
     let mut body = format!("🔞 *{}*\n━━━━━━━━━━━━━━\n", detail.title);
     body.push_str(&format!(
@@ -328,14 +340,14 @@ fn kartu_detail(
     if streams.is_empty() && downloads.is_empty() {
         body.push_str("\n⚠️ Tidak ada link yang bisa dipakai.");
     }
-    let mut header = KartuHeader::baru().judul("🔞 Nekopoi").subjudul("🎬 Video");
-    if let Some(thumb) = detail
+    let thumb = detail
         .thumbnail
         .as_deref()
-        .filter(|u| url_media_diizinkan(u, &["nekopoi.care"]))
-    {
-        header = header.media(MediaSource::url(thumb.to_string()));
-    }
+        .filter(|u| url_media_diizinkan(u, &["nekopoi.care"]));
+    let header = KartuHeader::baru()
+        .judul("🔞 Nekopoi")
+        .subjudul("🎬 Video")
+        .media(api::gambar_card(http, thumb));
     Reply::interactive(body)
         .with_header(header)
         .with_footer("Nekopoi • pilih link lewat tombol 🎬")
@@ -440,7 +452,13 @@ fn detail(ctx: &Ctx, input: &str) -> Reply {
         .to_string();
     let downloads = download_berguna(&detail.links);
     let streams = stream_berguna(&detail.streams);
-    let mut daftar = vec![kartu_detail(&detail, &post_url, &downloads, &streams)];
+    let mut daftar = vec![kartu_detail(
+        &detail,
+        &post_url,
+        &downloads,
+        &streams,
+        ctx.http.as_ref(),
+    )];
     daftar.extend(kartu_link(&downloads, &streams));
     Reply::sequence(daftar).with_reaction("✅")
 }
