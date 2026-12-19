@@ -453,8 +453,6 @@ struct GroupBranchRequest<'a> {
     group_metadata_freshness: crate::cache::Freshness,
     device_freshness: crate::cache::Freshness,
     borrowed_message_id: bool,
-    group_target_nodes: Vec<Node>,
-    group_target_device_identity: Option<Vec<u8>>,
 }
 
 struct DmBranchRequest<'a> {
@@ -1242,10 +1240,6 @@ pub(crate) struct SendPipelineOptions<'a> {
     /// Capture the identity actually selected by the encryption branch, not a
     /// later metadata lookup that can change namespaces after the send.
     pub(crate) creation_sender: Option<&'a mut Option<Jid>>,
-    /// Extra per-device pairwise `<to><enc>` nodes injected into a group send.
-    pub(crate) group_target_nodes: Vec<Node>,
-    /// `<device-identity>` bytes when any target node carries a `pkmsg`.
-    pub(crate) group_target_device_identity: Option<Vec<u8>>,
 }
 
 /// The devices a freshly resolved fan-out holds that the sent stanza did not.
@@ -1933,18 +1927,108 @@ impl Client {
         };
 
         if let Some(fallback) = fallback {
-            self.send_message_impl(
-                group.clone(),
-                &fallback,
-                SendPipelineOptions {
-                    sent_at: Some(sent_at),
-                    request_id: Some(&request_id),
-                    group_target_nodes: target_nodes,
-                    group_target_device_identity: device_identity,
-                    ..Default::default()
-                },
-            )
-            .await?;
+            let send_generation = self
+                .connection_generation
+                .load(std::sync::atomic::Ordering::Acquire);
+            let group_identity = group_repair::GroupIdentitySnapshot::capture(self);
+            let mut branch = self
+                .send_group_branch(GroupBranchRequest {
+                    to: group,
+                    message: &fallback,
+                    request_id: &request_id,
+                    edit: None,
+                    extra_stanza_nodes: &[],
+                    group_metadata_freshness: crate::cache::Freshness::CachePreferred,
+                    device_freshness: crate::cache::Freshness::CachePreferred,
+                    borrowed_message_id: false,
+                })
+                .await?;
+            attach_group_target_nodes(branch.node.payload_mut(), target_nodes, device_identity)?;
+            if branch.group_devices.is_some()
+                && self
+                    .connection_generation
+                    .load(std::sync::atomic::Ordering::Acquire)
+                    != send_generation
+            {
+                return Err(SendInternalError::ConnectionChangedDuringGroupPrepare.into());
+            }
+            let SendBranchOutput {
+                node,
+                msg_secret,
+                group_sender_identity,
+                skdm_update,
+                distribution_guard,
+                ack_phash,
+                group_devices,
+                ..
+            } = branch;
+            let pending_stanza = node.begin_commit();
+            let confirmation = self.confirm_signal_state_pre_wire().await?;
+            let stanza = pending_stanza.confirm(confirmation).into_payload();
+            let ack_message_id = if let (Some(phash), Some(devices)) = (ack_phash, group_devices) {
+                let mut waiters = self.response_waiters_guard();
+                let registered_epoch = waiters.current_epoch();
+                waiters.insert(
+                    request_id.clone(),
+                    crate::client::ResponseWaiter::GroupPhash(
+                        crate::client::PhashWaiter {
+                            expected: phash,
+                            jid: group.clone(),
+                            invalidate_group_cache: true,
+                            dm_devices: None,
+                            dm_unreached: Vec::new(),
+                            registered_epoch,
+                        },
+                        group_repair::GroupSendSnapshot {
+                            connection_generation: send_generation,
+                            identity: group_identity,
+                            devices,
+                            message_secret: msg_secret,
+                            addressing_mode: group_sender_identity
+                                .as_ref()
+                                .is_some_and(Jid::is_lid)
+                                .then_some(AddressingMode::Lid)
+                                .unwrap_or(AddressingMode::Pn),
+                        },
+                    ),
+                );
+                Some(request_id.clone())
+            } else {
+                None
+            };
+            if let Err(e) = self.send_node(stanza).await {
+                if let Some(id) = ack_message_id {
+                    self.response_waiters_guard().remove(&id);
+                }
+                return Err(e.into());
+            }
+            if let Some(secret) = msg_secret
+                && let Some(sender) = group_sender_identity
+            {
+                let class = wacore::msg_secret::classify(&fallback, group.is_bot());
+                Box::pin(self.persist_outbound_msg_secret(
+                    group,
+                    &sender,
+                    &request_id,
+                    &secret,
+                    class,
+                    sent_at,
+                ))
+                .await;
+            }
+            if let Some(update) = skdm_update {
+                Box::pin(self.update_sender_key_devices(
+                    &update.to_str,
+                    &update.devices,
+                    update.topology_generation,
+                    Some(&update.group_info),
+                ))
+                .await;
+                for user in &update.stale_users {
+                    Box::pin(self.invalidate_device_cache(user)).await;
+                }
+            }
+            drop(distribution_guard);
         } else {
             let mut children = Vec::with_capacity(2);
             children.push(
@@ -3295,8 +3379,6 @@ impl Client {
             group_history_notice,
             history_expected_phash,
             mut creation_sender,
-            group_target_nodes,
-            group_target_device_identity,
         } = options;
         // Callers that already stamped their message hand the instant down; the
         // rest sample here so the pipeline below still has exactly one.
@@ -3310,11 +3392,6 @@ impl Client {
             group_repair::GroupIdentitySnapshot::default()
         };
         validate_extra_stanza_nodes(&extra_stanza_nodes)?;
-        if !group_target_nodes.is_empty() && !to.is_group() {
-            return Err(SendError::InvalidRequest(
-                "group-targeted nodes require a group JID".into(),
-            ));
-        }
         if expected_peer_identity.is_some() && (!peer || to.is_group()) {
             return Err(SendError::InvalidRequest(
                 "expected identity requires an individual peer send".into(),
@@ -3437,8 +3514,6 @@ impl Client {
                 group_metadata_freshness,
                 device_freshness,
                 borrowed_message_id,
-                group_target_nodes,
-                group_target_device_identity,
             }))
             .await?
         } else {
@@ -3716,8 +3791,6 @@ impl Client {
             group_metadata_freshness,
             device_freshness,
             borrowed_message_id,
-            group_target_nodes,
-            group_target_device_identity,
         } = request;
         let topology_generation = self.device_topology.current();
         // Every arm of the prepare match below assigns these four.
@@ -3732,7 +3805,7 @@ impl Client {
         let group_ack_phash: Option<wacore_binary::CompactString>;
         let group_devices;
         let mut distribution_guard: Option<async_lock::MutexGuardArc<()>> = None;
-        let mut node = {
+        let node = {
             // No send-level lock: encrypt_group_message serializes the
             // sender-key chain advance per (group, sender) at the cipher.
             let group_info = self
@@ -4120,7 +4193,6 @@ impl Client {
                 }
             }
         };
-        attach_group_target_nodes(&mut node, group_target_nodes, group_target_device_identity)?;
         Ok(SendBranchOutput {
             node: wacore::session_engine::publication::PreparedSignal::new(node),
             msg_secret: outbound_msg_secret,

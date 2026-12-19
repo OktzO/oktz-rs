@@ -40,6 +40,9 @@ impl<T> PreparedSignal<T> {
     pub fn begin_commit(self) -> CommittingSignal<T> {
         CommittingSignal(self.0)
     }
+    pub fn payload_mut(&mut self) -> &mut T {
+        &mut self.0
+    }
 }
 
 impl<T> CommittingSignal<T> {
