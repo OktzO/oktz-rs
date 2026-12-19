@@ -24,6 +24,7 @@ struct Anggota {
     mention: String,
     phone: Option<String>,
     lid: Option<String>,
+    is_admin: bool,
 }
 
 fn jid_user(jid: &str) -> &str {
@@ -43,6 +44,7 @@ fn dari_roster(ctx: &Ctx) -> Vec<Anggota> {
                 mention,
                 phone,
                 lid,
+                is_admin: p.is_admin,
             }
         })
         .collect()
@@ -74,11 +76,16 @@ fn dari_meta(meta: &Value) -> Vec<Anggota> {
                 .clone()
                 .or_else(|| lid.clone())
                 .unwrap_or_else(|| id.to_string());
+            let is_admin = v
+                .get("admin")
+                .and_then(Value::as_str)
+                .is_some_and(|a| a == "admin" || a == "superadmin");
             Some(Anggota {
                 jid: id.to_string(),
                 mention,
                 phone,
                 lid,
+                is_admin,
             })
         })
         .collect()
@@ -362,7 +369,7 @@ fn jalankan_spr(ctx: &Ctx, grup: &str, remote: bool, anggota: &[Anggota], isi: &
     } else if let Some(q) = ctx.quoted() {
         let teks = isi.trim();
         if teks.is_empty() {
-            return Reply::text(ctx.tr("plugins.spr.format_spr").to_string());
+            return Reply::text(ctx.tr_fill("plugins.spr.format_spr", &[("p0", &ctx.prefix)]));
         }
         let Some(p) = cari_anggota(anggota, &q.sender) else {
             return balas_gagal(ctx, ctx.tr("plugins.spr.target_tidak_valid").as_ref());
@@ -370,11 +377,11 @@ fn jalankan_spr(ctx: &Ctx, grup: &str, remote: bool, anggota: &[Anggota], isi: &
         publik = PUBLIK_DEFAULT.to_string();
         overrides.push((p.clone(), teks.to_string()));
     } else {
-        return Reply::text(ctx.tr("plugins.spr.format_spr").to_string());
+        return Reply::text(ctx.tr_fill("plugins.spr.format_spr", &[("p0", &ctx.prefix)]));
     }
 
     if overrides.is_empty() {
-        return Reply::text(ctx.tr("plugins.spr.format_spr").to_string());
+        return Reply::text(ctx.tr_fill("plugins.spr.format_spr", &[("p0", &ctx.prefix)]));
     }
     overrides.truncate(MAKS_TARGET);
     let mut seen = HashSet::new();
@@ -413,7 +420,7 @@ fn jalankan_sprc(ctx: &Ctx, grup: &str, remote: bool, anggota: &[Anggota], isi: 
             .collect();
     }
     if queries.is_empty() || teks.is_empty() {
-        return Reply::text(ctx.tr("plugins.spr.format_sprc").to_string());
+        return Reply::text(ctx.tr_fill("plugins.spr.format_sprc", &[("p0", &ctx.prefix)]));
     }
 
     let mut target_anggota = Vec::new();
@@ -453,11 +460,25 @@ fn jalankan_sprc(ctx: &Ctx, grup: &str, remote: bool, anggota: &[Anggota], isi: 
     kirim_dan_balas(ctx, grup, remote, None, &targets, "plugins.spr.sukses_sprc")
 }
 
+fn jalankan_spra(ctx: &Ctx, grup: &str, remote: bool, anggota: &[Anggota], isi: &str) -> Reply {
+    let template = if isi.trim().is_empty() {
+        TEMPLATE_DEFAULT
+    } else {
+        isi.trim()
+    };
+    let non_admin: Vec<Anggota> = anggota.iter().filter(|a| !a.is_admin).cloned().collect();
+    let targets = targets_batch(ctx, &non_admin, template, false);
+    if targets.is_empty() {
+        return balas_gagal(ctx, ctx.tr("plugins.spr.target_kosong").as_ref());
+    }
+    kirim_dan_balas(ctx, grup, remote, None, &targets, "plugins.spr.sukses_spra")
+}
+
 #[plugin(
     name = "spr",
-    alias = ["sbpr", "sprtag", "sprc"],
+    alias = ["sbpr", "sprtag", "sprc", "spra", "spradmin"],
     category = "owner",
-    description = "Pesan grup bertarget: sPR, sBPR, sPRTAG, dan sPRC",
+    description = "Pesan grup bertarget: sPR, sBPR, sPRTAG, sPRC, dan sPRA",
     usage = ".spr <publik> | @user pesan",
     example = ".spr Halo semua | @628xxx pesan rahasia",
     cooldown = 5,
@@ -475,7 +496,11 @@ pub fn spr(ctx: Ctx) -> Reply {
     let grup = match remote_grup {
         Some(g) => g,
         None if ctx.is_group && ctx.chat.ends_with("@g.us") => ctx.chat.clone(),
-        None => return Reply::text(ctx.tr("plugins.spr.bantuan").to_string()),
+        None => {
+            const KUNCI: [&str; 6] = ["p0", "p1", "p2", "p3", "p4", "p5"];
+            let vars: Vec<(&str, &str)> = KUNCI.iter().map(|k| (*k, ctx.prefix.as_str())).collect();
+            return Reply::text(ctx.tr_fill("plugins.spr.bantuan", &vars));
+        }
     };
     let remote = grup != ctx.chat;
 
@@ -489,6 +514,7 @@ pub fn spr(ctx: Ctx) -> Reply {
         "sprtag" => jalankan_sbpr(&ctx, &grup, remote, &anggota, &isi, true),
         "spr" => jalankan_spr(&ctx, &grup, remote, &anggota, &isi),
         "sprc" => jalankan_sprc(&ctx, &grup, remote, &anggota, &isi),
+        "spra" | "spradmin" => jalankan_spra(&ctx, &grup, remote, &anggota, &isi),
         _ => Reply::None,
     }
 }
@@ -537,7 +563,9 @@ mod tests {
                 "participants": [
                     {"id": ME, "phoneNumber": ME},
                     {"id": BUDI, "phoneNumber": BUDI},
-                    {"id": "100000000000002@lid", "phoneNumber": "628333@s.whatsapp.net"}
+                    {"id": "100000000000002@lid", "phoneNumber": "628333@s.whatsapp.net"},
+                    {"id": "628444@s.whatsapp.net", "phoneNumber": "628444@s.whatsapp.net", "admin": "admin"},
+                    {"id": "628555@s.whatsapp.net", "phoneNumber": "628555@s.whatsapp.net", "admin": "superadmin"}
                 ]
             }))
         }
@@ -707,13 +735,15 @@ mod tests {
     fn meta_dan_command_sesuai() {
         let p = oktz_plugin_api::find("spr").unwrap();
         assert_eq!(p.meta.name, "spr");
-        assert_eq!(p.meta.alias, ["sbpr", "sprtag", "sprc"]);
+        assert_eq!(p.meta.alias, ["sbpr", "sprtag", "sprc", "spra", "spradmin"]);
         assert_eq!(p.meta.category, "owner");
         assert!(p.meta.is_owner);
         assert!(!p.meta.is_group && !p.meta.is_private);
         assert!(oktz_plugin_api::find("sbpr").is_some());
         assert!(oktz_plugin_api::find("sprtag").is_some());
         assert!(oktz_plugin_api::find("sprc").is_some());
+        assert!(oktz_plugin_api::find("spra").is_some());
+        assert!(oktz_plugin_api::find("spradmin").is_some());
         assert!(
             oktz_plugin_api::find("ren").is_none(),
             "ren tidak boleh ada"
@@ -728,7 +758,8 @@ mod tests {
         c.chat = ME.into();
         let r = spr(c);
         let t = r.text_body().unwrap_or_default();
-        assert!(t.contains("spr") && t.contains("sprc"));
+        assert!(t.contains("spr") && t.contains("sprc") && t.contains("spra"));
+        assert!(!t.contains("{p"));
     }
 
     #[test]
@@ -855,6 +886,66 @@ mod tests {
         let t = r.text_body().unwrap_or_default();
         assert!(t.contains("120363000000000009@g.us"));
         assert!(t.contains("2"));
+    }
+
+    #[test]
+    fn spra_hanya_ke_nonadmin_tanpa_fallback() {
+        let sock = Arc::new(StubSock::default());
+        let mut c = ctx("spra", "Halo {name}!", sock.clone());
+        c.roster.participants[0].is_admin = true;
+        c.roster.participants.push(Participant {
+            jid: "628444@s.whatsapp.net".into(),
+            is_admin: true,
+            is_owner: false,
+            data: serde_json::json!({ "_pn": "628444@s.whatsapp.net" }),
+        });
+        let r = spr(c);
+        assert!(r.is_none());
+        let p = sock.panggilan.lock().unwrap();
+        assert_eq!(p.len(), 1);
+        assert_eq!(p[0].0, GRUP);
+        assert_eq!(p[0].1, None, "sPRA tanpa fallback grup");
+        let jids: Vec<&str> = p[0].2.iter().map(|t| t.jid.as_str()).collect();
+        assert_eq!(jids, [BUDI, "100000000000002@lid"]);
+        let budi = p[0].2.iter().find(|t| t.jid == BUDI).unwrap();
+        assert_eq!(budi.teks, format!("Halo @628222!{}", zw_wm()));
+        assert!(budi.mentions.contains(&BUDI.to_string()));
+        assert_eq!(
+            sock.hapus.lock().unwrap().as_slice(),
+            [("MSG1".to_string(), ME.to_string())]
+        );
+    }
+
+    #[test]
+    fn spra_remote_meta_saring_admin_dan_superadmin() {
+        let sock = Arc::new(StubSock::default());
+        let r = spr(ctx(
+            "spradmin",
+            "rahasia {name} | 120363000000000009@g.us",
+            sock.clone(),
+        ));
+        let t = r.text_body().unwrap_or_default();
+        assert!(t.contains("120363000000000009@g.us"));
+        assert!(t.contains("2"));
+        let p = sock.panggilan.lock().unwrap();
+        assert_eq!(p[0].1, None);
+        let jids: Vec<&str> = p[0].2.iter().map(|t| t.jid.as_str()).collect();
+        assert_eq!(jids, [ME, BUDI, "100000000000002@lid"]);
+        assert!(!jids.contains(&"628444@s.whatsapp.net"));
+        assert!(!jids.contains(&"628555@s.whatsapp.net"));
+    }
+
+    #[test]
+    fn spra_tanpa_nonadmin_gagal() {
+        let sock = Arc::new(StubSock::default());
+        let mut c = ctx("spra", "Halo", sock.clone());
+        for p in &mut c.roster.participants {
+            p.is_admin = true;
+        }
+        let r = spr(c);
+        let t = r.text_body().unwrap_or_default();
+        assert!(t.contains("target") || t.contains("Target"));
+        assert!(sock.panggilan.lock().unwrap().is_empty());
     }
 
     #[test]

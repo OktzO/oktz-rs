@@ -2484,7 +2484,7 @@
   "meta.zodiak.description": "Zodiac forecast",
   "meta.zodiak.example": ".zodiak aries",
   "meta.zodiak.usage": ".zodiak <nama zodiak>",
-  "meta.spr.description": "Targeted group messages: sPR, sBPR, sPRTAG, and sPRC",
+  "meta.spr.description": "Targeted group messages: sPR, sBPR, sPRTAG, sPRC, and sPRA",
   "meta.spr.example": ".spr Hello everyone | @628xxx secret message",
   "meta.spr.usage": ".spr <public> | @user message"
 }

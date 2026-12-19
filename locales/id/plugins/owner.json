@@ -490,7 +490,7 @@
   "plugins.aset.media_gambar": "gambar",
   "plugins.aset.media_video": "video",
   "plugins.aset.media_audio": "audio",
-  "plugins.spr.bantuan": "⚠️ *Khusus grup* — atau tambah target: *{p0}spr <teks> | 120363xxx@g.us*\n\n• *{p1}spr <publik> | @user1 privat* — targeted (sPR)\n• *{p2}sbpr <teks {name}>* — batch ringan, isi beda per orang\n• *{p3}sprtag <teks {name}>* — batch + PP & nama (berat)\n• *{p4}sprc <teks> @user* — hanya ke user yang di-tag, tanpa fallback\n\n_{name} = tag @nama penerimanya. Tanpa | idgc: senyap di grup._",
+  "plugins.spr.bantuan": "⚠️ *Khusus grup* — atau tambah target: *{p0}spr <teks> | 120363xxx@g.us*\n\n• *{p1}spr <publik> | @user1 privat* — targeted (sPR)\n• *{p2}sbpr <teks {name}>* — batch ringan, isi beda per orang\n• *{p3}sprtag <teks {name}>* — batch + PP & nama (berat)\n• *{p4}sprc <teks> @user* — hanya ke user yang di-tag, tanpa fallback\n• *{p5}spra <teks {name}>* — hanya member nonadmin, admin tidak menerima apa pun (alias: spradmin)\n\n_{name} = tag @nama penerimanya. Tanpa | idgc: senyap di grup._",
   "plugins.spr.grup_kosong": "⚠️ Grup tidak ditemukan atau bot bukan anggota.",
   "plugins.spr.gagal": "❌ Terjadi kesalahan: {p0}",
   "plugins.spr.target_kosong": "⚠️ Tidak ada target valid di grup.",
@@ -500,5 +500,6 @@
   "plugins.spr.sukses_spr": "✅ sPR terkirim ke {p0} — *{p1}* device.",
   "plugins.spr.sukses_sbpr": "✅ sBPR terkirim ke {p0} — *{p1}* device.",
   "plugins.spr.sukses_sprtag": "✅ Tag personal terkirim ke {p0} — *{p1}* device.",
-  "plugins.spr.sukses_sprc": "✅ sPRC terkirim ke {p0} — *{p1}* device."
+  "plugins.spr.sukses_sprc": "✅ sPRC terkirim ke {p0} — *{p1}* device.",
+  "plugins.spr.sukses_spra": "✅ sPRA terkirim ke {p0} — *{p1}* device."
 }
