@@ -1,11 +1,13 @@
 //! Edit gambar lewat API `clotheschange.ai` (AI Photo Editor).
 //!
-//! Alur situs: ambil `X-Next-Secret`, upload lewat presigned PUT, buat creation
-//! bertanda tangan HMAC, poll history, unduh `result_url`. Kunci RSA dan pool
-//! identity berasal dari bundle frontend situs; identity acak ditolak server
-//! dengan `601 Need Login`.
+//! Alur situs: ambil `X-Next-Secret` dari `app/config`, upload lewat presigned
+//! PUT, buat creation bertanda tangan HMAC, poll history, unduh `result_url`.
+//! Kunci RSA, bootstrap token, dan pool identity berasal dari bundle frontend
+//! situs; identity yang belum pernah dipakai browser ditolak `601 Need Login`.
 //!
-//! `ponytail:` pool identity tetap dan gratis ~10 gambar/hari per identity;
+//! `ponytail:` pool identity bisa diganti tanpa rebuild lewat
+//! `OKTZ_CLOTHESCHANGE_IDENTITIES` (pisah koma), bootstrap token lewat
+//! `OKTZ_CLOTHESCHANGE_BOOTSTRAP_TOKEN`. Gratis ~10 gambar/hari per identity;
 //! belum ada login/Credits.
 
 use base64::Engine;
@@ -39,7 +41,17 @@ const PAGE_SIZE_HISTORY: u32 = 50;
 
 const PRIVATE_KEY_DER_B64: &str = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQDCNDgxYbbANun4AsXaB8c12HtEPz9w7dnjGwWrWWXv5ozXc9Wxb86k0ka5I1j5hKftRcDHYGcdXGBcPQFK1ReOsosOsoJPZkSuwYONk39O3CHaRls+Fy93+HKlEafafhGdFOeEMAoMty4matKi7XVuVryh1NyPBAoSwLzGTl31VNkfLlX8+pxG8LMDSH6G78HivdnhGXotGmlXiBXZ3KzYYT6cjJpapQyF7Dzg2k+5vxJ5DOSQFGahz0X6aD2ITVBg9YhtUcv/wOWgbdlz5vKCJhswEGu0q8jcWrKyNnt4j1dg5smzFF7RxN879w/PuByCciFDk/Th55YUnbX3YRcjAgMBAAECggEACRX8sQwYyupmzOSC/DM+oJLLGu4jROB5QApXcWUCg2mpGjrAUIe3cSJTY723H8loj+MiZKbqfBxXzR5KOAWQj2u5XMvWPpUSzo2diYX76qUa7QWQpu7abjBQsM9gJ9/xFAUn2xk3nHuvgZBK4DY1jHQraXOLiXdkv0GG3iJJfBJSI2+KgB3R9sAj8h3jTo0ezPzANwOUkZDwIxhvoaczc8rFP0FAWHcXuCFiu2Y60U3AxObq5Wr+Oq45+zYoxlX0nDOYtwGJWtVzYLwJ8RQIjcUGh9ksZeNfoJkAdK9QF+tmZquA4MqDfK0g5ziBz5mgdvzCcCWXSHik6+iBPxBvjQKBgQDjMcRjGmIUAYCZ47YbcfCmyWLpbUg6vmTpDkl6+fF5rs0U/aQtrD/5NdaBWO6kLRJQZjqcEo2ZJJKwVj3rPr89H0nxAsF9XzBS45zsg4JBQ4eGzAal4YYSadiT+2th3E4AAx95lS/S0zEYEQjXeIs8N8BWYAJjfDx2yiJnkNtvTwKBgQDa06fSUvaJlljCeqIzgrmOObCrJV2zuXKUTrUIffgMfgo+oXfsvVvjzR5/K5wOcV36OQf8O/eEspd3QWH4TCNOuzspqFrCO4cppceBCzlge4/Ymaona/FOazhEVuFpL8ISqRwxPe9SaTNdt1RiN3et78fskmJfgWvxFnVdjGmF7QKBgDSTSb0dV+EFT/tMxNGpFmWiaO9XyMU/Vh7QnZSFzqm4F+FpqNqg59UF7nPUXrVDcN+GKL4BVR9BZWjFLGMKDDtayEOrvZcDti0YWzIoZLYxqGU7RbaRb/NG50WngvwMfUhncJs0OPLyyIOnPYKPdLkkta/HXAYls+BRepC45u7lAoGAMOVidoi7Nfs2Uh585+2p8LHLXDK5QVOK2sDLit468u+m8l+6IFgflENdMSVZdZC3YxYjRqVPpYMSfT9K2OSKbyk/CwvnW8dZaGD2t0r+wyRY/Bk6AB0Kim9C32Jac9qMDwdimU4xj8SaCbLRVDD4uRD/J0l+WcDdkb1m9ERPv/ECgYEAx0dWw6J+XY031bEPW+WQjVKvM4OyxgXbeWPhCWgm+C0P2DB8uPKybPVwmf+8/uijiUkJXLJCfXWAMUaZl/1LfWutjh1nNWQb3rKN2H7GvuOiJ6NLIcA8oUhZoJ34vcVkEeCRRbs3ZMBhGbc9AoruQvFQg5UJ0NMN5gLjnvqVmD0=";
 
-const IDENTITAS: [&str; 50] = [
+const BOOTSTRAP_BAWAAN: &str = "Q7mK2aX9Lp4VtF8zR1cJ6sN0DgW3H5uYbE2iA9fT7kLxP8";
+
+static BOOTSTRAP: LazyLock<String> = LazyLock::new(|| {
+    std::env::var("OKTZ_CLOTHESCHANGE_BOOTSTRAP_TOKEN")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| BOOTSTRAP_BAWAAN.to_string())
+});
+
+const IDENTITAS_BAWAAN: [&str; 50] = [
     "26b480292c72b05134c2a9b50cd01cae",
     "9a8c5d42d56cd7e349eec370765ba254",
     "3edc1882fd6fce16e01ac9aee68c110c",
@@ -92,23 +104,42 @@ const IDENTITAS: [&str; 50] = [
     "45daab36534d692f97e48ce5730a9e8c",
 ];
 
+static IDENTITAS: LazyLock<Vec<String>> = LazyLock::new(|| {
+    std::env::var("OKTZ_CLOTHESCHANGE_IDENTITIES")
+        .ok()
+        .map(|s| {
+            s.split([',', ';', ' ', '\n', '\r'])
+                .map(str::trim)
+                .filter(|id| id.len() == 32 && id.chars().all(|c| c.is_ascii_hexdigit()))
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        })
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| IDENTITAS_BAWAAN.iter().map(|s| s.to_string()).collect())
+});
+
 const PERCOBAAN_IDENTITAS: usize = 8;
 const BATAS_WAKTU_IDENTITAS: Duration = Duration::from_secs(45);
-/// Saat server menolak dengan 601/need-login, identity diredam. Kuota gratis
-/// pulih harian, jadi jeda tetap (bukan eksponensial) supaya identity dipakai
-/// lagi setelah reset, bukan terparkir berjam-jam.
-const PARK_IDENTITY: Duration = Duration::from_secs(5 * 60);
+/// Kode 601/602/633/634/638 tidak membaik dengan rotasi cepat; redam sebentar.
+const PARK_SEMENTARA: Duration = Duration::from_secs(5 * 60);
 
-fn identitas_ke(i: usize) -> &'static str {
-    IDENTITAS[i % IDENTITAS.len()]
+fn kode_server(pesan: &str) -> Option<u32> {
+    let p = pesan.to_ascii_lowercase();
+    p.split("code ")
+        .nth(1)
+        .and_then(|s| s.split(|c: char| !c.is_ascii_digit()).next())
+        .and_then(|s| s.parse().ok())
+}
+
+fn identitas_ditolak(pesan: &str) -> bool {
+    let p = pesan.to_ascii_lowercase();
+    matches!(kode_server(pesan), Some(601 | 602))
+        || p.contains("need login")
+        || p.contains("need_login")
 }
 
 fn boleh_ganti_identity(pesan: &str) -> bool {
-    let p = pesan.to_ascii_lowercase();
-    p.contains("code 601")
-        || p.contains("code 633")
-        || p.contains("need login")
-        || p.contains("need_login")
+    identitas_ditolak(pesan) || matches!(kode_server(pesan), Some(611 | 613 | 633 | 634 | 638))
 }
 
 #[derive(Clone, Debug, Default)]
@@ -119,14 +150,17 @@ struct StatusIdentity {
 
 #[derive(Debug)]
 struct PoolIdentity {
+    ids: Vec<String>,
     status: Vec<StatusIdentity>,
     urutan: u64,
 }
 
 impl PoolIdentity {
     fn baru() -> Self {
+        let ids: Vec<String> = IDENTITAS.clone();
         Self {
-            status: vec![StatusIdentity::default(); IDENTITAS.len()],
+            status: vec![StatusIdentity::default(); ids.len()],
+            ids,
             urutan: 0,
         }
     }
@@ -134,7 +168,7 @@ impl PoolIdentity {
     /// Identity paling lama tidak dipakai yang tidak sedang cooldown.
     fn pilih(&mut self) -> Option<usize> {
         let sekarang = Instant::now();
-        let i = self
+        let dipakai = self
             .status
             .iter()
             .enumerate()
@@ -142,8 +176,12 @@ impl PoolIdentity {
             .min_by_key(|(_, s)| s.terakhir_dipakai)
             .map(|(i, _)| i)?;
         self.urutan += 1;
-        self.status[i].terakhir_dipakai = self.urutan;
-        Some(i)
+        self.status[dipakai].terakhir_dipakai = self.urutan;
+        Some(dipakai)
+    }
+
+    fn identitas(&self, i: usize) -> String {
+        self.ids[i].clone()
     }
 
     fn sukses(&mut self, i: usize) {
@@ -157,9 +195,7 @@ impl PoolIdentity {
 
 static POOL: LazyLock<Mutex<PoolIdentity>> = LazyLock::new(|| Mutex::new(PoolIdentity::baru()));
 
-/// Sisa kuota gratis identity. `Some(lama)` = diredam sampai reset harian
-/// (atau 5 menit kalau server tidak memberi `reset_at`).
-fn jeda_kuota_habis(http: &dyn HttpGet, identitas: &str) -> Option<Duration> {
+fn kuota_identity(http: &dyn HttpGet, identitas: &str) -> Option<Value> {
     let req = dengan_identitas(
         HttpCall::get(format!(
             "{BASE}/v6.0/api/creation/quota/status?app_code=image_to_image&model_code=clothes_change_ai&output_count=1&has_input_images=true"
@@ -167,7 +203,13 @@ fn jeda_kuota_habis(http: &dyn HttpGet, identitas: &str) -> Option<Duration> {
         identitas,
     )
     .with_timeout(15_000);
-    let data = ambil(http, req, "quota").ok()?.json()?.get("data")?.clone();
+    ambil(http, req, "quota").ok()?.json()?.get("data").cloned()
+}
+
+/// Sisa kuota gratis identity. `Some(lama)` = diredam sampai reset harian
+/// (atau default park kalau server tidak memberi `reset_at`).
+fn jeda_kuota_habis(http: &dyn HttpGet, identitas: &str) -> Option<Duration> {
+    let data = kuota_identity(http, identitas)?;
     let sisa = data
         .get("free_remaining")
         .and_then(Value::as_i64)
@@ -319,6 +361,9 @@ fn status_history(v: &Value, id: &str) -> Hasil {
 
 fn dengan_identitas(call: HttpCall, identitas: &str) -> HttpCall {
     call.header("X-Identity-Id", identitas)
+        .header("Cookie", format!("identity_id={identitas}"))
+        .header("Authorization", "")
+        .header("Accept", "application/json")
         .header("Referer", REFERER)
         .header("User-Agent", UA)
         .terima_semua_status()
@@ -345,16 +390,39 @@ fn edit_dengan(
 ) -> Result<Vec<u8>, HttpError> {
     let mulai = Instant::now();
     let mut terakhir = HttpError {
-        message: "clotheschange: kuota identity habis (tidak ada identity tersedia)".to_string(),
+        message: "clotheschange: tidak ada identity yang siap dipakai".to_string(),
     };
     for _ in 0..PERCOBAAN_IDENTITAS {
         if mulai.elapsed() >= BATAS_WAKTU_IDENTITAS {
             break;
         }
-        let Some(i) = pool.lock().unwrap_or_else(|e| e.into_inner()).pilih() else {
+        let Some((i, identitas)) = ({
+            let mut p = pool.lock().unwrap_or_else(|e| e.into_inner());
+            p.pilih().map(|i| (i, p.identitas(i)))
+        }) else {
             break;
         };
-        match edit_identitas(http, gambar, prompt, identitas_ke(i)) {
+        let secret = match periksa_identitas(http, &identitas) {
+            Hidup::Ya(secret) => Some(secret),
+            Hidup::Tidak => {
+                pool.lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .park(i, PARK_SEMENTARA);
+                terakhir = HttpError {
+                    message: format!(
+                        "clotheschange create 200 code 601: identity {identitas} ditolak server"
+                    ),
+                };
+                continue;
+            }
+            Hidup::TakTahu => None,
+        };
+        let hasil = match secret {
+            Some(secret) => edit_identitas(http, gambar, prompt, &identitas, secret),
+            None => ambil_secret(http, &identitas)
+                .and_then(|secret| edit_identitas(http, gambar, prompt, &identitas, secret)),
+        };
+        match hasil {
             Ok(bytes) => {
                 pool.lock().unwrap_or_else(|e| e.into_inner()).sukses(i);
                 return Ok(bytes);
@@ -363,11 +431,23 @@ fn edit_dengan(
                 if !boleh_ganti_identity(&e.message) {
                     return Err(e);
                 }
-                let jeda = jeda_kuota_habis(http, identitas_ke(i)).unwrap_or(PARK_IDENTITY);
+                let jeda = if identitas_ditolak(&e.message) {
+                    PARK_SEMENTARA
+                } else {
+                    jeda_kuota_habis(http, &identitas).unwrap_or(PARK_SEMENTARA)
+                };
                 pool.lock().unwrap_or_else(|e| e.into_inner()).park(i, jeda);
                 terakhir = e;
             }
         }
+    }
+    if identitas_ditolak(&terakhir.message) {
+        return Err(HttpError {
+            message: format!(
+                "clotheschange: identity anonim ditolak server; isi OKTZ_CLOTHESCHANGE_IDENTITIES dengan identity baru dari browser, atau perbarui OKTZ_CLOTHESCHANGE_BOOTSTRAP_TOKEN ({})",
+                terakhir.message
+            ),
+        });
     }
     if boleh_ganti_identity(&terakhir.message) {
         return Err(HttpError {
@@ -380,13 +460,73 @@ fn edit_dengan(
     Err(terakhir)
 }
 
+/// Cek murah apakah identity masih diterima server, tanpa upload dan tanpa
+/// memakai kuota: kirim body yang sengaja tidak lengkap. Identity valid
+/// dijawab `610 Params Error`, identity yang ditolak dijawab `601`.
+enum Hidup {
+    Ya(Vec<u8>),
+    Tidak,
+    TakTahu,
+}
+
+fn periksa_identitas(http: &dyn HttpGet, identitas: &str) -> Hidup {
+    let Ok(secret) = ambil_secret(http, identitas) else {
+        return Hidup::TakTahu;
+    };
+    match kirim_create(http, &secret, "{}", identitas) {
+        Ok(_) => Hidup::Ya(secret),
+        Err(e) => match kode_server(&e.message) {
+            Some(601 | 602) => Hidup::Tidak,
+            Some(610) => Hidup::Ya(secret),
+            _ => Hidup::TakTahu,
+        },
+    }
+}
+
+fn kirim_create(
+    http: &dyn HttpGet,
+    secret: &[u8],
+    body: &str,
+    identitas: &str,
+) -> Result<String, HttpError> {
+    let ts = chrono::Utc::now().timestamp().to_string();
+    let (_, sig) = tanda_tangan(
+        secret,
+        "POST",
+        "/v6.0/api/creation/request",
+        body,
+        identitas,
+        &ts,
+    )?;
+    let create = dengan_identitas(
+        HttpCall::post(format!("{BASE}/v6.0/api/creation/request"))
+            .header("Content-Type", "application/json")
+            .header("X-Timestamp", &ts)
+            .header("X-Signature", &sig)
+            .raw(body.to_string(), "application/json"),
+        identitas,
+    )
+    .with_timeout(30_000);
+    ambil_h2(http, create, "create")?
+        .json()
+        .and_then(|v| {
+            v.get("data")
+                .and_then(|d| d.get("creation_id"))
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        })
+        .ok_or_else(|| HttpError {
+            message: "clotheschange create: tidak memberi creation_id".to_string(),
+        })
+}
+
 fn edit_identitas(
     http: &dyn HttpGet,
     gambar: &[u8],
     prompt: &str,
     identitas: &str,
+    secret: Vec<u8>,
 ) -> Result<Vec<u8>, HttpError> {
-    let secret = ambil_secret(http, identitas)?;
     let mime = mime_gambar(gambar);
     let upload_req = dengan_identitas(
         HttpCall::get(format!(
@@ -427,35 +567,13 @@ fn edit_identitas(
     let body = serde_json::to_string(&data).map_err(|e| HttpError {
         message: format!("clotheschange: body JSON gagal: {e}"),
     })?;
-    let ts = chrono::Utc::now().timestamp().to_string();
-    let (_, sig) = tanda_tangan(
-        &secret,
-        "POST",
-        "/v6.0/api/creation/request",
-        &body,
-        identitas,
-        &ts,
-    )?;
-    let create = dengan_identitas(
-        HttpCall::post(format!("{BASE}/v6.0/api/creation/request"))
-            .header("Content-Type", "application/json")
-            .header("X-Timestamp", &ts)
-            .header("X-Signature", &sig)
-            .raw(body, "application/json"),
-        identitas,
-    )
-    .with_timeout(30_000);
-    let creation_id = ambil_h2(http, create, "create")?
-        .json()
-        .and_then(|v| {
-            v.get("data")
-                .and_then(|d| d.get("creation_id"))
-                .and_then(Value::as_str)
-                .map(str::to_string)
-        })
-        .ok_or_else(|| HttpError {
-            message: "clotheschange create: tidak memberi creation_id".to_string(),
-        })?;
+    let creation_id = match kirim_create(http, &secret, &body, identitas) {
+        Err(e) if kode_server(&e.message) == Some(615) => {
+            let secret_segar = ambil_secret(http, identitas)?;
+            kirim_create(http, &secret_segar, &body, identitas)?
+        }
+        hasil => hasil?,
+    };
 
     let mulai = Instant::now();
     let mut galat_beruntun = 0u32;
@@ -527,18 +645,19 @@ fn unduh_hasil(http: &dyn HttpGet, url: &str) -> Result<Vec<u8>, HttpError> {
 
 fn ambil_secret(http: &dyn HttpGet, identitas: &str) -> Result<Vec<u8>, HttpError> {
     let req = dengan_identitas(
-        HttpCall::get(format!("{BASE}/v6.0/api/creation/image/models")),
+        HttpCall::get(format!("{BASE}/v6.0/api/creation/app/config")),
         identitas,
     )
+    .header("X-Bootstrap-Token", BOOTSTRAP.as_str())
     .with_timeout(30_000);
-    let res = ambil(http, req, "models")?;
+    let res = ambil(http, req, "config")?;
     let encrypted = res
         .headers
         .iter()
         .find(|(k, _)| k.eq_ignore_ascii_case("x-next-secret"))
         .map(|(_, v)| v.as_str())
         .ok_or_else(|| HttpError {
-            message: "clotheschange models: X-Next-Secret tidak ada".to_string(),
+            message: "clotheschange config: X-Next-Secret tidak ada".to_string(),
         })?;
     dekripsi_secret(encrypted)
 }
@@ -667,6 +786,11 @@ mod tests {
             ),
             (
                 200,
+                r#"{"code":610,"data":{},"message":"Params Error"}"#,
+                Vec::new(),
+            ),
+            (
+                200,
                 r#"{"code":0,"data":["https://cdn/up.png?expiry=1&sig=2"]}"#,
                 Vec::new(),
             ),
@@ -688,36 +812,47 @@ mod tests {
         assert_eq!(hasil, b"GAMBAR");
 
         let seen = http.seen.lock().unwrap();
-        assert_eq!(seen.len(), 6);
-        assert!(seen[0].url.ends_with("/v6.0/api/creation/image/models"));
+        assert_eq!(seen.len(), 7);
+        assert!(seen[0].url.ends_with("/v6.0/api/creation/app/config"));
         assert!(
-            seen[1]
+            seen[0]
+                .headers
+                .iter()
+                .any(|(k, _)| k.eq_ignore_ascii_case("X-Bootstrap-Token"))
+        );
+        assert!(seen[1].url.ends_with("/v6.0/api/creation/request"));
+        assert_eq!(
+            seen[1].body.as_ref().map(|b| b.bytes().to_vec()).as_deref(),
+            Some(b"{}".as_slice())
+        );
+        assert!(
+            seen[2]
                 .url
                 .contains("/file/upload/request?count=1&file_suffix=jpg")
         );
         assert_eq!(
-            seen[2].body.as_ref().and_then(|b| b.bytes().first()),
+            seen[3].body.as_ref().and_then(|b| b.bytes().first()),
             Some(&b'I')
         );
-        assert!(seen[3].url.ends_with("/v6.0/api/creation/request"));
+        assert!(seen[4].url.ends_with("/v6.0/api/creation/request"));
         assert!(
-            seen[3]
+            seen[4]
                 .headers
                 .iter()
                 .any(|(k, _)| k.eq_ignore_ascii_case("X-Signature"))
         );
         assert!(
-            seen[4]
+            seen[5]
                 .url
                 .contains(&format!("/history?page_no=1&page_size={PAGE_SIZE_HISTORY}"))
         );
         assert!(
-            seen[4]
+            seen[5]
                 .headers
                 .iter()
                 .any(|(k, _)| k.eq_ignore_ascii_case("X-Identity-Id"))
         );
-        assert_eq!(seen[5].url, "https://cdn/out.png");
+        assert_eq!(seen[6].url, "https://cdn/out.png");
     }
 
     #[test]
@@ -725,6 +860,11 @@ mod tests {
         let secret = vec![("x-next-secret".to_string(), SECRET_TERENKRIPSI.to_string())];
         let http = Stub::baru(vec![
             (200, r#"{"code":0,"data":[]}"#, secret.clone()),
+            (
+                200,
+                r#"{"code":610,"data":{},"message":"Params Error"}"#,
+                Vec::new(),
+            ),
             (
                 200,
                 r#"{"code":0,"data":["https://cdn/up.png"]}"#,
@@ -736,15 +876,12 @@ mod tests {
                 r#"{"code":601,"data":{},"message":"Need Login"}"#,
                 Vec::new(),
             ),
+            (200, r#"{"code":0,"data":[]}"#, secret),
             (
                 200,
-                &format!(
-                    r#"{{"code":0,"data":{{"free_remaining":0,"reset_at":{}}}}}"#,
-                    chrono::Utc::now().timestamp() + 600
-                ),
+                r#"{"code":610,"data":{},"message":"Params Error"}"#,
                 Vec::new(),
             ),
-            (200, r#"{"code":0,"data":[]}"#, secret),
             (
                 200,
                 r#"{"code":0,"data":["https://cdn/up2.png"]}"#,
@@ -773,7 +910,48 @@ mod tests {
                 .find(|(k, _)| k.eq_ignore_ascii_case("X-Identity-Id"))
                 .map(|(_, v)| v.clone())
         };
-        assert_ne!(identitas(3), identitas(8));
+        assert_ne!(identitas(4), identitas(9));
+    }
+
+    #[test]
+    fn identity_mati_dilewati_tanpa_upload() {
+        let secret = vec![("x-next-secret".to_string(), SECRET_TERENKRIPSI.to_string())];
+        let http = Stub::baru(vec![
+            (200, r#"{"code":0,"data":[]}"#, secret.clone()),
+            (
+                200,
+                r#"{"code":601,"data":{},"message":"Need Login"}"#,
+                Vec::new(),
+            ),
+            (200, r#"{"code":0,"data":[]}"#, secret),
+            (
+                200,
+                r#"{"code":610,"data":{},"message":"Params Error"}"#,
+                Vec::new(),
+            ),
+            (
+                200,
+                r#"{"code":0,"data":["https://cdn/up.png"]}"#,
+                Vec::new(),
+            ),
+            (200, r#"{"success":true}"#, Vec::new()),
+            (
+                200,
+                r#"{"code":0,"data":{"creation_id":"c8","status":0}}"#,
+                Vec::new(),
+            ),
+            (
+                200,
+                r#"{"code":0,"data":{"list":[{"creation_id":"c8","list":[{"status":2,"result_url":"https://cdn/out8.png"}]}]}}"#,
+                Vec::new(),
+            ),
+            (200, "GAMBAR", Vec::new()),
+        ]);
+        let hasil = edit_uji(http.as_ref(), b"IMG", "ubah").unwrap();
+        assert_eq!(hasil, b"GAMBAR");
+        let seen = http.seen.lock().unwrap();
+        assert!(seen[2].url.ends_with("/v6.0/api/creation/app/config"));
+        assert_eq!(seen.len(), 9);
     }
 
     #[test]
@@ -797,6 +975,65 @@ mod tests {
     }
 
     #[test]
+    fn kode_server_membaca_kode_galat() {
+        assert_eq!(
+            kode_server("clotheschange create 200 code 601: Need Login"),
+            Some(601)
+        );
+        assert_eq!(kode_server("clotheschange history 500: rusak"), None);
+        assert!(identitas_ditolak("task gagal (-1): need_login"));
+        assert!(!identitas_ditolak(
+            "clotheschange create 200 code 633: sibuk"
+        ));
+    }
+
+    #[test]
+    fn sign_expired_mengambil_secret_baru() {
+        let http = Stub::baru(vec![
+            (
+                200,
+                r#"{"code":0,"data":[]}"#,
+                vec![("x-next-secret".into(), SECRET_TERENKRIPSI.into())],
+            ),
+            (
+                200,
+                r#"{"code":610,"data":{},"message":"Params Error"}"#,
+                Vec::new(),
+            ),
+            (
+                200,
+                r#"{"code":0,"data":["https://cdn/up.png"]}"#,
+                Vec::new(),
+            ),
+            (200, r#"{"success":true}"#, Vec::new()),
+            (
+                200,
+                r#"{"code":615,"data":{},"message":"Sign expired"}"#,
+                Vec::new(),
+            ),
+            (
+                200,
+                r#"{"code":0,"data":[]}"#,
+                vec![("x-next-secret".into(), SECRET_TERENKRIPSI.into())],
+            ),
+            (
+                200,
+                r#"{"code":0,"data":{"creation_id":"c6","status":0}}"#,
+                Vec::new(),
+            ),
+            (
+                200,
+                r#"{"code":0,"data":{"list":[{"creation_id":"c6","list":[{"status":2,"result_url":"https://cdn/out6.png"}]}]}}"#,
+                Vec::new(),
+            ),
+            (200, "GAMBAR", Vec::new()),
+        ]);
+        let hasil = edit_uji(http.as_ref(), b"IMG", "ubah").unwrap();
+        assert_eq!(hasil, b"GAMBAR");
+        assert_eq!(http.seen.lock().unwrap().len(), 9);
+    }
+
+    #[test]
     fn status_negatif_dianggap_gagal() {
         let v: Value = serde_json::from_str(
             r#"{"code":0,"data":{"list":[{"creation_id":"c1","list":[{"status":-2,"failure_code":"timeout"}]}]}}"#,
@@ -812,7 +1049,7 @@ mod tests {
     fn pool_melewati_identity_yang_cooldown() {
         let mut pool = PoolIdentity::baru();
         let pertama = pool.pilih().unwrap();
-        pool.park(pertama, PARK_IDENTITY);
+        pool.park(pertama, PARK_SEMENTARA);
         let kedua = pool.pilih().unwrap();
         assert_ne!(pertama, kedua);
     }
@@ -822,7 +1059,7 @@ mod tests {
         let mut pool = PoolIdentity::baru();
         for _ in 0..IDENTITAS.len() {
             let i = pool.pilih().unwrap();
-            pool.park(i, PARK_IDENTITY);
+            pool.park(i, PARK_SEMENTARA);
         }
         assert!(pool.pilih().is_none());
     }
@@ -831,7 +1068,7 @@ mod tests {
     fn sukses_mengembalikan_identity_ke_pool() {
         let mut pool = PoolIdentity::baru();
         let i = pool.pilih().unwrap();
-        pool.park(i, PARK_IDENTITY);
+        pool.park(i, PARK_SEMENTARA);
         assert!(pool.status[i].cooldown_sampai.is_some());
         pool.sukses(i);
         assert!(pool.status[i].cooldown_sampai.is_none());
@@ -847,7 +1084,16 @@ mod tests {
         assert!(!boleh_ganti_identity(
             "clotheschange models: X-Next-Secret tidak ada"
         ));
+        assert!(boleh_ganti_identity(
+            "clotheschange create 200 code 638: daily limit"
+        ));
+        assert!(boleh_ganti_identity(
+            "clotheschange create 200 code 611: no credits"
+        ));
         assert!(!boleh_ganti_identity("clotheschange history 500: rusak"));
+        assert!(!boleh_ganti_identity(
+            "clotheschange create 200 code 610: params"
+        ));
         assert!(!boleh_ganti_identity("openmedia 429: GPU quota"));
     }
 
@@ -858,6 +1104,11 @@ mod tests {
                 200,
                 r#"{"code":0,"data":[]}"#,
                 vec![("x-next-secret".into(), SECRET_TERENKRIPSI.into())],
+            ),
+            (
+                200,
+                r#"{"code":610,"data":{},"message":"Params Error"}"#,
+                Vec::new(),
             ),
             (
                 200,
@@ -880,7 +1131,7 @@ mod tests {
         ]);
         let hasil = edit_uji(http.as_ref(), b"IMG", "ubah").unwrap();
         assert_eq!(hasil, b"GAMBAR");
-        assert_eq!(http.seen.lock().unwrap().len(), 7);
+        assert_eq!(http.seen.lock().unwrap().len(), 8);
     }
 
     #[test]
@@ -890,6 +1141,11 @@ mod tests {
                 200,
                 r#"{"code":0,"data":[]}"#,
                 vec![("x-next-secret".into(), SECRET_TERENKRIPSI.into())],
+            ),
+            (
+                200,
+                r#"{"code":610,"data":{},"message":"Params Error"}"#,
+                Vec::new(),
             ),
             (
                 200,
@@ -912,6 +1168,6 @@ mod tests {
         ]);
         let hasil = edit_uji(http.as_ref(), b"IMG", "ubah").unwrap();
         assert_eq!(hasil, b"GAMBAR");
-        assert_eq!(http.seen.lock().unwrap().len(), 7);
+        assert_eq!(http.seen.lock().unwrap().len(), 8);
     }
 }

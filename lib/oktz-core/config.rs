@@ -8,7 +8,7 @@ fn d(v: &str) -> String {
     v.to_string()
 }
 
-/// `config.js` `digitalocean` (`config.js:301-306`). `Default` sengaja kosong
+/// Konfigurasi DigitalOcean. `Default` sengaja kosong
 /// supaya `Ctx::default()` di test tidak membaca environment.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct DigitalOcean {
@@ -26,8 +26,8 @@ fn daftar_env(nama: &str) -> Vec<String> {
         .collect()
 }
 
-/// `config.js` `APIkey` — semua dari env, nilai kosong kalau tidak diisi
-/// (`config.js:326-335`). Field yang kosong tidak dihapus supaya nama kuncinya
+/// Kunci API eksternal — semua dari env, nilai kosong kalau tidak diisi.
+/// Field yang kosong tidak dihapus supaya nama kuncinya
 /// masih terlihat saat debugging.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -62,7 +62,7 @@ impl Default for ApiKeys {
     }
 }
 
-/// `config.js` `owner` (`config.js:13-16`).
+/// Identitas owner.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Owner {
     pub name: String,
@@ -78,7 +78,7 @@ impl Default for Owner {
     }
 }
 
-/// `config.js` `sticker` (`config.js:112-115`).
+/// Default packname/author sticker.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Sticker {
     pub packname: String,
@@ -88,14 +88,14 @@ pub struct Sticker {
 impl Default for Sticker {
     fn default() -> Self {
         Self {
-            // `config.js:113` — nama pack sticker produksi.
+            // Nama pack sticker produksi.
             packname: d("𝗢𝗞𝗧𝗭 𝗟𝗢𝗟"),
             author: d("Oktz"),
         }
     }
 }
 
-/// `config.js` `info` (`config.js:10-13`).
+/// Informasi publik bot.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Info {
     pub website: String,
@@ -126,7 +126,7 @@ pub struct DonasiLink {
     pub url: String,
 }
 
-/// `config.js` `payment` (`config.js:81-100`).
+/// Metode pembayaran.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Payment {
     pub qris_url: String,
@@ -153,7 +153,7 @@ impl Default for Payment {
     }
 }
 
-/// `config.js` `donasi` (`config.js:102-112`).
+/// Tautan dan benefit donasi.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Donasi {
     pub payment: Vec<PaymentMethod>,
@@ -194,10 +194,10 @@ impl Default for Donasi {
     }
 }
 
-/// `config.js` `assets` — peta nama ke path relatif (`config.js:44-66`).
+/// Peta nama ke path aset relatif.
 ///
-/// Disimpan apa adanya sebagai string, bukan `PathBuf`: plugin JS melakukan
-/// `fs.readFileSync(config.assets["mp4"])`, jadi yang dibutuhkan Hanya teks path.
+/// Disimpan sebagai string apa adanya supaya plugin dapat membaca path sesuai
+/// konfigurasi operator.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Assets(pub std::collections::BTreeMap<String, String>);
 
@@ -234,15 +234,13 @@ impl Default for Assets {
 }
 
 impl Assets {
-    /// `config.assets[nama]` — `None` kalau kuncinya tidak ada, supaya plugin
-    /// bisa membedakan `undefined` (jalur error) dari path kosong.
+    /// Ambil path aset; `None` kalau kunci tidak ada.
     pub fn get(&self, name: &str) -> Option<&str> {
         self.0.get(name).map(String::as_str)
     }
 }
 
-/// Yang boleh dibaca plugin lewat `ctx.config()`: cerminan `config.js` yang
-/// dipakai plugin, bukan seluruh objeknya.
+/// Konfigurasi runtime yang boleh dibaca plugin lewat `ctx.config()`.
 ///
 /// Yang TIDAK ada di sini sengaja: `session`, `database`, `turso`,
 /// `groupProtection`, `features`, `autoWork`, `registration`, `ui`, dan
@@ -330,9 +328,8 @@ impl Default for Runtime {
 }
 
 impl Runtime {
-    /// Bawaan `config.js`. `saluran.id` dan `name` mengikuti `config.js`
-    /// apa adanya; `Saluran::default()` sengaja kosong supaya unit test lain
-    /// tidak ikut terbawa nilai produksi.
+    /// Nilai bawaan produksi; `Saluran::default()` sengaja kosong supaya unit
+    /// test lain tidak ikut terbawa nilai produksi.
     pub fn from_config() -> Self {
         let info_defaults = Info::default();
         let bot_defaults = BotInfo::default();
@@ -388,7 +385,7 @@ impl Runtime {
     }
 }
 
-/// Mirror config.js (nilai default sama persis; env override bila ada).
+/// Pengaturan sesi dan pairing; env menimpakan nilai default.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Session {
     pub pairing_number: String,
@@ -406,10 +403,10 @@ impl Default for Session {
         Self {
             pairing_number: String::new(),
             use_pairing_code: true,
-            // `config.js:17` — tunggu 1 jam bila WhatsApp rate-limit pairing.
+            // Tunggu 1 jam bila WhatsApp rate-limit pairing.
             pairing_rate_limit_cooldown_ms: 3_600_000,
             pairing_fallback_to_qr: true,
-            // `config.js:18` — folder QR di dalam `storage/`.
+            // Folder QR di dalam `storage/`.
             qr_dir: d("qr"),
             qr_png_width: 320,
             qr_max_prints: 5,
@@ -499,11 +496,7 @@ impl Default for Turso {
     }
 }
 
-/// `config.js` `messages`. Field `snake_case`, nilai verbatim dari JS.
-///
-/// ponytail: teks tsundere disengaja beda dari `config.js` (permintaan owner,
-/// ganti gaya imut khusus bot Rust). Fixture `parity/config_text.json` tetap
-/// mengikuti nilai JS lama. Saat JS ikut diubah, samakan lagi keduanya.
+/// Pesan sistem yang di-resolve dari katalog bahasa.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Messages {
@@ -520,12 +513,12 @@ pub struct Messages {
     pub limit_deducted: String,
     pub banned: String,
     pub reject_call: String,
-    /// Tidak ada di `config.js` — `middleware.js:123,131` menulisnya langsung.
+    /// Pesan saat fitur game dinonaktifkan.
     pub game_disabled: String,
     pub rpg_disabled: String,
-    /// Gate NSFW per-grup — mengikuti pola game/rpg, bukan `config.js`.
+    /// Pesan saat gate NSFW grup menolak.
     pub nsfw_disabled: String,
-    /// `middleware.js:62` juga menulis langsung, bukan lewat `config.messages`.
+    /// Pesan saat fitur khusus partner.
     pub partner_only: String,
 }
 
@@ -536,8 +529,7 @@ impl Default for Messages {
 }
 
 impl Messages {
-    /// Nilai katalog `sys.*` untuk satu bahasa. `id` menghasilkan teks yang
-    /// sama persis dengan `config.js`; bahasa lain diterjemahkan.
+    /// Nilai katalog `sys.*` untuk satu bahasa.
     pub fn for_lang(lang: &str) -> Self {
         let t = |key: &'static str| crate::i18n::text(lang, key).to_string();
         use crate::i18n::keys as k;
@@ -659,7 +651,7 @@ impl Messages {
     }
 }
 
-/// `config.js` `bot` + `info.website`.
+/// Identitas bot.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BotInfo {
     pub name: String,
@@ -679,19 +671,19 @@ impl Default for BotInfo {
     }
 }
 
-/// `config.js` `saluran`.
+/// Info channel resmi.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Saluran {
     pub id: String,
     pub name: String,
-    /// `config.js:125` — link undangan saluran.
+    /// Link undangan saluran.
     pub link: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Config {
     pub owner_numbers: Vec<String>,
-    /// `config.js` `owner.name` — nama owner yang dipakai `getOwnerName`.
+    /// Nama owner default.
     pub owner_name: String,
     pub info: Info,
     pub sticker: Sticker,
@@ -709,8 +701,8 @@ pub struct Config {
     pub i18n_cache: usize,
     pub bot: BotInfo,
     pub saluran: Saluran,
-    /// `config.js` `errorTemplate` — template pesan galat `src/lib/error.js`.
-    /// Kosong = pakai teks bawaan (sama dengan nilai `config.js`).
+    /// Template pesan galat kustom.
+    /// Kosong = pakai katalog bahasa aktif.
     pub error_template: String,
 }
 
@@ -721,7 +713,7 @@ pub const CONFIG_ENV: &str = "OKTZ_CONFIG";
 pub const CONFIG_FILE: &str = "config.json";
 
 impl Config {
-    /// Bawaan dari env + `.env` saja (`config.js` versi lama).
+    /// Bawaan dari env + `.env`.
     pub fn from_env() -> Self {
         Env::load_dotenv();
         let env_bool = |name: &str, default: bool| {
@@ -868,7 +860,7 @@ impl Config {
             }
             Err(e) => return Err(Error::Config(format!("{path}: {e}"))),
         }
-        // Owner bawaan `config.js` dipakai kalau env DAN file sama-sama diam,
+        // Owner bawaan dipakai kalau env DAN file sama-sama diam,
         // supaya owner tetap dikenali tanpa mengisi apa pun.
         if cfg.owner_numbers.is_empty() {
             cfg.owner_numbers = Owner::default().number;
@@ -877,7 +869,7 @@ impl Config {
         Ok(cfg)
     }
 
-    /// Timpa field dari objek JSON bentuk `config.js`. Dipisah dari
+    /// Timpa field dari objek JSON konfigurasi. Dipisah dari
     /// [`Self::load`] supaya bisa diuji tanpa menyentuh cwd.
     pub fn apply_file(&mut self, root: &Value) -> Result<()> {
         let root = root
@@ -998,7 +990,7 @@ impl Config {
         Ok(())
     }
 
-    /// [`Runtime`] untuk plugin: bawaan `config.js`, ditimpa nilai config.
+    /// [`Runtime`] untuk plugin: bawaan produksi, ditimpa nilai config.
     /// `payment`/`donasi` masih bawaan.
     pub fn runtime(&self) -> Runtime {
         let mut rt = Runtime::from_config();
@@ -1168,7 +1160,7 @@ mod tests {
     }
 
     #[test]
-    fn defaults_match_config_js() {
+    fn defaults_are_stable() {
         let c = Config::default();
         assert_eq!(c.database.path, "./database/main");
         assert_eq!(c.session.qr_dir, "qr");
@@ -1242,7 +1234,7 @@ mod tests {
         assert_eq!(rt.saluran.name, "Saluran Uji");
         assert_eq!(rt.sticker.packname, "Pack Uji");
         assert_eq!(rt.api_keys.groq, "kunci-groq");
-        // Blok yang belum punya jalur file tetap bawaan `config.js`.
+        // Blok yang belum punya jalur file tetap memakai bawaan produksi.
         assert_eq!(rt.payment.methods.len(), 4);
         assert_eq!(rt.assets.get("mp4"), Some("./assets/video/mp4.mp4"));
     }
@@ -1264,11 +1256,9 @@ mod tests {
     }
 
     #[test]
-    fn denial_texts_match_config_js_not_the_middleware_fallback() {
+    fn denial_texts_use_catalog_values() {
         let m = Messages::default();
-        // `middleware.js:57` memakai fallback hanya kalau `config.messages`
-        // kosong; di produksi nilainya selalu ada, jadi yang tampil ke user
-        // adalah string dari `config.js`.
+        // Nilai default pesan berasal dari katalog bahasa aktif.
         assert_eq!(
             m.owner_only,
             "🔒 *Owner Only!* Hmph! Fitur ini cuma buat Owner bot. Kamu mana cukup? (｡•ˇ‸ˇ•｡)"
@@ -1288,7 +1278,7 @@ mod tests {
     }
 
     #[test]
-    fn bot_info_website_matches_config_js() {
+    fn bot_info_defaults_are_stable() {
         assert_eq!(BotInfo::default().website, "https://oktzz.xyz");
         assert_eq!(BotInfo::default().name, "Oktz Bot");
         assert_eq!(BotInfo::default().version, "3.3.1");

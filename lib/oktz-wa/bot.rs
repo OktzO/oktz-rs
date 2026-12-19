@@ -31,9 +31,8 @@ pub const CREDS_ENV: &str = "OKTZ_CREDS";
 /// Env yang menimpa lokasi settings store. Kosong = bukan override.
 pub const SETTINGS_ENV: &str = "OKTZ_SETTINGS";
 
-/// `bot_id` dipakai kalau creds tidak menyebut JID sendiri. Hanya jadi
-/// namespace prefiks pada kunci dedup/spam (`handler.js:926, 1508`), jadi nilai
-/// tetap yang penting, bukan formatnya.
+/// `bot_id` dipakai kalau creds tidak menyebut JID sendiri; nilainya menjadi
+/// namespace prefiks pada kunci dedup/spam.
 pub const DEFAULT_BOT_ID: &str = "oktz";
 
 /// Semua jalur dan identitas yang dipakai satu koneksi.
@@ -104,6 +103,31 @@ pub(crate) fn konfig_siap() -> bool {
     KONFIG.get().is_some()
 }
 
+pub fn init_config(cfg: oktz_core::config::Config) {
+    let _ = KONFIG.get_or_init(|| cfg);
+}
+
+pub fn connection_params_for(
+    creds_path: PathBuf,
+    settings_path: PathBuf,
+    store_path: PathBuf,
+) -> ConnectionParams {
+    let creds = load_guard_creds(Some(creds_path.to_str().unwrap_or_default()));
+    ConnectionParams {
+        creds_path,
+        settings_path,
+        store_path,
+        bot_id: bot_id_from(&creds),
+        session_scope: "main".to_string(),
+        purge_turso: true,
+        shared_store: None,
+        mirror_turso: true,
+        signal_cache_max_entries: None,
+        tahan_logout_sebelum_siap: false,
+        on_trusted_logout: None,
+    }
+}
+
 /// Lokasi settings store yang dibaca router: `users` / `groups` / `settings`.
 ///
 /// Default-nya mengikuti `oktz-bin` (`main.rs:166`), yaitu
@@ -118,10 +142,8 @@ pub fn settings_path(db_dir: &str, env: Option<&str>) -> PathBuf {
 
 /// Lokasi store `owner` yang dibaca `.owner`: `<database.path>/owner.json`.
 ///
-/// Sengaja TERPISAH dari [`settings_path`] — JS menyimpan daftar owner di
-/// `db.data.owner`, bukan di `settings.owner` (`plugins/main/owner.js:24`,
-/// `src/lib/database.js:173-181`). Menaruhnya di settings akan membuat plugin
-/// `owner/*` dan `.owner` membaca sumber yang berbeda.
+/// Sengaja terpisah dari [`settings_path`] agar plugin `owner/*` dan `.owner`
+/// membaca sumber yang sama.
 pub fn owner_path(db_dir: &str) -> PathBuf {
     PathBuf::from(db_dir).join("owner.json")
 }
@@ -130,7 +152,7 @@ pub fn owner_path(db_dir: &str) -> PathBuf {
 ///
 /// Berkas hilang atau rusak berarti daftar kosong, bukan bot gagal boot: daftar
 /// owner hanyalah salah satu sumber `.owner`, sumber utamanya tetap `config`.
-/// Bentuknya array string — sama seperti `database.js:127-153`.
+/// Bentuknya array string.
 pub fn owner_entries(path: &std::path::Path) -> Vec<String> {
     match JsonStore::open(path) {
         Ok(store) => store
@@ -245,14 +267,14 @@ pub fn status_file_entries(dir: &std::path::Path, file: &str) -> Vec<Value> {
     arr.cloned().unwrap_or_default()
 }
 
-/// Muat identitas owner/premium/partner dari berkas sumber yang sama dengan JS.
+/// Muat identitas owner/premium/partner dari config dan berkas store.
 ///
 /// Sumber:
 /// - owner: `config.owner_numbers` + `<db>/owner.json` + `settings.ownerNumbers`
 /// - premium: `<db>/premium.json` (bentuk `{premium:[...]}` atau array) + `settings.premiumUsers`
 /// - partner: `<db>/partner.json` + `settings.partnerUsers` (jika ada)
 ///
-/// Premium otomatis mencakup owner & partner, sama seperti `config.js`.
+/// Premium otomatis mencakup owner & partner.
 pub fn load_identity<I: IntoIterator<Item = String>>(
     settings: &std::path::Path,
     owners: I,
@@ -321,7 +343,7 @@ pub fn load_identity<I: IntoIterator<Item = String>>(
         partner_set.insert(id);
     }
 
-    // owner & partner ikut premium (sama seperti config.js)
+    // Owner dan partner termasuk premium.
     for o in owners_set.clone() {
         premium_set.insert(o);
     }
@@ -402,7 +424,7 @@ pub struct PipelineWiring {
     ctx: StoreContext,
     identity: Identity,
     bot_id: String,
-    /// `config.js` runtime untuk `ctx.config()`.
+    /// Runtime config untuk `ctx.config()`.
     config: oktz_core::config::Runtime,
     limits: LimitSettings,
     /// `db.data.owner` untuk `.owner`.
@@ -478,9 +500,7 @@ pub fn wiring_from(
     )
 }
 
-/// Seperti [`wiring_from`], tapi `config.js`-nya bisa diganti. Dipakai jalur
-/// produksi yang memang punya `config.js` sungguhan; test memakai varian
-/// bawaan yang kosong.
+/// Seperti [`wiring_from`], tapi runtime config bisa diganti untuk test.
 pub fn wiring_from_with_config(
     settings: &std::path::Path,
     owners: impl IntoIterator<Item = String>,
@@ -891,8 +911,8 @@ impl PipelineWiring {
                     .with_auto_work_settings(self.limits.auto_work)
                     // `Ctx.sock` + roster nyata dari klien yang sama.
                     .with_sock(crate::sock_client::SockKlien::baru(client.clone()))
-                    // `fs` Nyata berakar ke cwd — launcher sudah men-set cwd ke
-                    // akar repo, jadi jalur `./database/...` sama dengan JS.
+                    // `fs` nyata berakar ke cwd (akar repo), sehingga jalur
+                    // relatif `./database/...` stabil.
                     .with_berkas(Arc::new(BerkasNyata::baru(
                         std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
                     )))
@@ -945,9 +965,8 @@ pub fn device_props() -> whatsapp_rust::wacore::store::DevicePropsOverride {
 
 pub async fn build_device(c: &creds::Creds) -> Result<whatsapp_rust::wacore::store::Device> {
     use wacore_libsignal::core::{KeyPair, PrivateKey, PublicKey};
-    // onigis/Baileys menyimpan public key Curve25519 sebagai 32 byte POLOS.
-    // libsignal/wacore memakai bentuk kanonik 33 byte = 0x05 (KeyType::Djb) + 32.
-    // Kalau sudah 33 byte, biarkan apa adanya.
+    // Public key Curve25519 disimpan 32 byte polos; libsignal memakai bentuk
+    // kanonik 33 byte (0x05 + 32). Kalau sudah 33 byte, biarkan apa adanya.
     const DJB_PREFIX: u8 = 0x05;
 
     fn kp(j: &creds::KeyPairJson, label: &str) -> Result<KeyPair> {
@@ -1061,9 +1080,8 @@ fn sesi_lama_boleh_dipakai(db_ada: bool, marker: Option<&str>, sidik: &str) -> b
 /// Db sesi yang sudah ada dan ber-sidik sama DIPAKAI ULANG: di situ device
 /// yang sudah dirotasi library + sesi ratchet bertahan, jadi restart tidak
 /// memaksa dekripsi ulang dari nol. Db yang hilang atau ber-sidik beda
-/// dibangun ulang dari creds — restore ratchet dari Turso lewat launcher
-/// (`pulihkanTurso`: db utuh ditulis SEBELUM binary jalan, jadi di sini
-/// selalu sidik-match dan dipakai ulang).
+/// dibangun ulang dari creds. Restore ratchet Turso dilakukan oleh `oktz boot`
+/// sebelum `prepare_store`, sehingga DB hasil restore langsung dipakai ulang.
 pub async fn prepare_store(creds_path: &str, db_path: &str) -> Result<SqliteStore> {
     let raw = std::fs::read_to_string(creds_path).with_context(|| format!("baca {creds_path}"))?;
     let (_m, c) = crate::creds::inspect_creds(&raw)?;
@@ -1147,19 +1165,10 @@ pub fn resolve_creds_path(explicit: Option<&str>, env: Option<&str>) -> Option<P
 /// Creds di sini read-only untuk runtime. Tidak ada helper yang bisa menulis
 /// balik, dan mengarang satu akan lebih buruk daripada tidak menulis:
 ///
-/// * whatsapp-rust 0.7.0 tidak mengenal konsep creds/authState sama sekali
-///   (`grep -ri "authstate\|creds\.json" src/` di crate itu kosong). Device
-///   state yang dirotasi library disimpan lewat `PersistenceManager` →
-///   `DeviceStore::save` ke SQLite, dengan background saver 30 detik
-///   (`src/bot.rs:1394`). Jadi "menyalin creds JS balik ke disk" tidak punya
-///   padanan Rust.
-/// * `oktz_store` tidak punya helper creds; `JsonStore` itu key-value generik
-///   dan `oktz-wa` bahkan tidak depend ke `oktz-store` sama sekali.
-/// * Yang paling penting: rewrite `creds.json` dari snapshot in-memory
-///   akan menimpa prekey/advSecretKey yang SUDAH dirotasi library ke SQLite
-///   dengan nilai basi — key rollback senyap yang menetap. JS aman di sini
-///   karena `sock.authState.creds` adalah objek yang sama persis dengan yang
-///   diputar library, bukan salinan.
+/// * Device state yang dirotasi library disimpan lewat `PersistenceManager`
+///   dan `DeviceStore::save` ke SQLite.
+/// * Menulis ulang `creds.json` dari snapshot in-memory akan menimpa
+///   prekey/advSecretKey yang sudah dirotasi ke SQLite dengan nilai basi.
 ///
 /// Yang hilang akibat ini, dan hanya ini: `pairing::reset_pairing_creds` pada
 /// cabang `Apply(ResetPairing)` tidak bertahan lintas restart. Dampaknya

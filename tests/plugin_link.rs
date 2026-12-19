@@ -1,7 +1,7 @@
 //! Guard: binary harus benar-benar me-link crate plugin.
 //!
 //! `all_plugins()` mengembalikan slice yang bisa KOSONG tanpa error — kalau
-//! crate plugin tidak ter-link, `oktz boot` tetap exit 0 sambil melaporkan
+//! crate plugin tidak ter-link, `oktz plugins` tetap exit 0 sambil melaporkan
 //! `plugins: 0`. Ini persis kegagalan yang tidak terlihat sampai bot
 //! diam di grup. Test ini menjaganya.
 
@@ -9,23 +9,23 @@ use std::process::Command;
 
 /// Path binary `oktz` hasil build. `CARGO_BIN_EXE_oktz` diisi cargo untuk test
 /// integrasi pada crate yang punya bin target.
-fn boot_output() -> String {
+fn plugins_output() -> String {
     let exe = env!("CARGO_BIN_EXE_oktz");
     let out = Command::new(exe)
-        .arg("boot")
+        .arg("plugins")
         .output()
         .expect("binary oktz harus bisa dijalankan");
     assert!(
         out.status.success(),
-        "oktz boot gagal: {}",
+        "oktz plugins gagal: {}",
         String::from_utf8_lossy(&out.stderr)
     );
     String::from_utf8_lossy(&out.stdout).to_string()
 }
 
 #[test]
-fn boot_reports_a_non_zero_plugin_count() {
-    let stdout = boot_output();
+fn plugins_report_a_non_zero_plugin_count() {
+    let stdout = plugins_output();
     // Baris JSON terakhir yang memuat "plugins": N.
     let line = stdout
         .lines()
@@ -50,7 +50,7 @@ fn boot_reports_a_non_zero_plugin_count() {
 fn every_registered_plugin_has_a_name() {
     // Plugin yang nama-nya kosong lolos `count > 0` tapi tidak bisa dipanggil.
     // Ini regresi `Expr::Group` di macro — lindungi di sini.
-    let stdout = boot_output();
+    let stdout = plugins_output();
     assert!(
         !stdout.contains("\"plugins\":0"),
         "registry kosong: {stdout}"

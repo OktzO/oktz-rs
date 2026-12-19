@@ -379,7 +379,7 @@ mod tests {
             panic!("harus sticker: {list:?}")
         };
         assert!(media.is_some());
-        // Ponytail: tanpa contextInfo (Rubby-MD `.s` tampil, versi awal blank).
+        // Tanpa contextInfo, sticker tetap tampil.
         assert!(!opsi.forwarded);
         assert_eq!(opsi.packname.as_deref(), Some("Foto-AI"));
     }

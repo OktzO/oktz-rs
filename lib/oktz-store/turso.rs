@@ -137,7 +137,7 @@ impl TursoStore {
         key: &str,
         v: &serde_json::Value,
     ) -> Result<()> {
-        let data = crate::lowdb::stringify(v)?;
+        let data = serde_json::to_string(v).map_err(Error::from)?;
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
@@ -185,7 +185,7 @@ impl TursoStore {
         Ok(out)
     }
 
-    /// `sessionKeyStats` (`plugins/owner/sessionstats.js`) — per kategori.
+    /// Statistik `session_keys` per kategori.
     pub async fn session_key_stats(
         &self,
         conn: &libsql::Connection,
@@ -309,7 +309,7 @@ impl TursoStore {
     ) -> Result<Option<SessionState>> {
         let mut rows = conn
             .query(
-                "SELECT creds, db, ident FROM session_state WHERE scope = ?1",
+                "SELECT creds, db, ident, updated_at FROM session_state WHERE scope = ?1",
                 [scope],
             )
             .await
@@ -324,7 +324,13 @@ impl TursoStore {
         let creds: String = row.get(0).map_err(turso_err("get_session_state creds"))?;
         let db: String = row.get(1).map_err(turso_err("get_session_state db"))?;
         let ident: String = row.get(2).map_err(turso_err("get_session_state ident"))?;
-        Ok(Some(SessionState { creds, db, ident }))
+        let updated_at = row.get::<i64>(3).ok();
+        Ok(Some(SessionState {
+            creds,
+            db,
+            ident,
+            updated_at,
+        }))
     }
 
     /// `Ok(true)` = ada row yang terhapus.
@@ -406,6 +412,7 @@ pub struct SessionState {
     pub db: String,
     /// Sidik identitas (`registration_id:hex ident`) — isi marker `.ident`.
     pub ident: String,
+    pub updated_at: Option<i64>,
 }
 
 /// gzip + base64 — format kolom `db` di `session_state`.
@@ -736,6 +743,7 @@ mod tests {
         assert_eq!(st.creds, "creds-1b");
         assert_eq!(st.db, "db-b64-1b");
         assert_eq!(st.ident, "sidik-1b");
+        assert!(st.updated_at.is_some());
 
         let mut scopes = store.list_session_scopes(&conn).await.unwrap();
         scopes.sort();

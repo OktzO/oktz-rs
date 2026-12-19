@@ -118,7 +118,28 @@ fn resolve_db(explicit: Option<&str>, fallback: PathBuf) -> PathBuf {
         .unwrap_or(fallback)
 }
 
-/// `prepare_store` menerima `&str`, jadi path non-UTF8 harus jadi error.
+fn resolve_creds_arg(explicit: Option<&str>, env: Option<&str>, base: &std::path::Path) -> String {
+    if let Some(s) = explicit.map(str::trim).filter(|s| !s.is_empty()) {
+        return s.to_string();
+    }
+    if let Some(s) = env.map(str::trim).filter(|s| !s.is_empty()) {
+        return s.to_string();
+    }
+    oktz_wa::boot::resolve_creds_path(base)
+        .to_string_lossy()
+        .into_owned()
+}
+
+fn default_creds_arg() -> String {
+    let base = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
+    resolve_creds_arg(
+        None,
+        oktz_core::env::Env::get(oktz_wa::bot::CREDS_ENV).as_deref(),
+        &base,
+    )
+}
+
+// `prepare_store` menerima `&str`, jadi path non-UTF8 harus jadi error.
 /// `unwrap_or_default()` di sini menghasilkan `""` — sqlite lalu mencoba
 /// membuka path relatif kosong, yang errornya jauh lebih membingungkan
 /// daripada "path db bukan utf-8".
@@ -167,12 +188,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     oktz_core::env::Env::load_dotenv();
     let args: Vec<String> = std::env::args().collect();
     if args.get(1).map(|s| s.as_str()) == Some("run") {
-        let creds = args
-            .get(2)
-            .map(|s| s.as_str())
-            .unwrap_or("../storage/session/creds.json");
-        let settings = args.get(3).map(|s| s.as_str());
-        pasang_env_runtime(creds, settings);
+        let base = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        let creds = resolve_creds_arg(
+            args.get(2).map(String::as_str),
+            oktz_core::env::Env::get(oktz_wa::bot::CREDS_ENV).as_deref(),
+            &base,
+        );
+        let settings = args
+            .get(3)
+            .map(String::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        pasang_env_runtime(&creds, settings);
     }
 
     let cores = jumlah_core();
@@ -222,11 +249,31 @@ async fn async_main(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>>
         return verify_db(&dir);
     }
 
+    if mode == "boot" {
+        let base = std::env::current_dir()?;
+        let creds_path = oktz_wa::boot::resolve_creds_path(&base);
+        let db_path = data_dir(db_dir_env.as_deref()).join("oktz-run.db");
+        let opts = oktz_wa::boot::BootOptions {
+            cfg: &cfg,
+            creds_path: creds_path.clone(),
+            db_path: db_path.clone(),
+            pairing_hold_secs: 300,
+        };
+        let creds = oktz_wa::boot::ensure_session(&opts).await?;
+        oktz_wa::bot::init_config(cfg.clone());
+        let params = oktz_wa::bot::connection_params_for(
+            creds.clone(),
+            oktz_wa::bot::settings_path(
+                &cfg.database.path,
+                oktz_core::env::Env::get(oktz_wa::bot::SETTINGS_ENV).as_deref(),
+            ),
+            db_path,
+        );
+        return run_with_params(&creds.to_string_lossy(), 0, Some(params)).await;
+    }
+
     if mode.starts_with("send-") {
-        let creds = args
-            .get(2)
-            .cloned()
-            .unwrap_or_else(|| "../storage/session/creds.json".into());
+        let creds = args.get(2).cloned().unwrap_or_else(default_creds_arg);
         let to = args.get(3).cloned().unwrap_or_default();
         let hold: u64 = args.get(4).and_then(|s| s.parse().ok()).unwrap_or(60);
         let kind = mode.trim_start_matches("send-").to_string();
@@ -244,10 +291,7 @@ async fn async_main(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>>
     }
 
     if mode == "smoke" {
-        let creds = args
-            .get(2)
-            .cloned()
-            .unwrap_or_else(|| "../storage/session/creds.json".into());
+        let creds = args.get(2).cloned().unwrap_or_else(default_creds_arg);
         let hold: u64 = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(90);
         let db = db_arg(dev_db(
             &dev_dir(db_dir_env.as_deref()),
@@ -262,10 +306,7 @@ async fn async_main(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>>
     // plugin. `hold_secs` 0 (default) = daemon sampai SIGINT/SIGTERM. smoke/send
     // sengaja lewat pairing_run langsung dan tidak memakai pipeline.
     if mode == "run" {
-        let creds = args
-            .get(2)
-            .cloned()
-            .unwrap_or_else(|| "../storage/session/creds.json".into());
+        let creds = args.get(2).cloned().unwrap_or_else(default_creds_arg);
         let settings = args.get(3).cloned();
         // 0 = tanpa batas (daemon). Default lama (3600) mematikan bot produksi
         // setelah satu jam.
@@ -337,12 +378,8 @@ async fn async_main(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>>
 
     let store_path = PathBuf::from(&cfg.database.path).join("settings.json");
     let mut store = JsonStore::open(&store_path)?;
-    // JS: `settings: { file: "settings.json", defaults: defaultSettings }`
-    // dengan `defaultSettings = { selfMode: false }` (`database.js:19,130`) —
-    // file yang baru dibuat JUGA langsung ditulis isinya, bukan menunggu
-    // mutasi pertama. Tanpa ini `selfMode`/`replyVariant` dll terbaca `Null`
-    // sampai setting pertama diubah, dan balasan bot jatuh ke varian teks
-    // meskipun deployment memakai database hasil salinan JS.
+    // Store baru langsung berisi default agar `selfMode`/`replyVariant` tidak
+    // terbaca null sebelum mutasi pertama.
     if !store_path.exists() {
         store.set("settings", serde_json::json!({ "selfMode": false }))?;
         store.write()?;
@@ -402,8 +439,8 @@ async fn async_main(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>>
     Ok(())
 }
 
-/// Baca tiap file JSON di folder DB, parse lalu serialize ulang, bandingkan
-/// byte. differing byte = risiko kehilangan data user.
+/// Validasi tiap file JSON store di folder DB. File yang gagal diparse
+/// dilaporkan dan membuat exit code non-zero.
 fn verify_db(dir: &str) -> Result<(), Box<dyn std::error::Error>> {
     let path = PathBuf::from(dir);
     if !path.is_dir() {
@@ -426,25 +463,14 @@ fn verify_db(dir: &str) -> Result<(), Box<dyn std::error::Error>> {
             let Ok(raw) = std::fs::read_to_string(&p) else {
                 continue;
             };
-            let (identical, detail) = match oktz_store::lowdb::roundtrip_bytes(&raw) {
-                Ok(s) if s == raw => (true, String::new()),
-                Ok(s) => {
-                    let at = raw
-                        .bytes()
-                        .zip(s.bytes())
-                        .position(|(a, b)| a != b)
-                        .unwrap_or(raw.len().min(s.len()));
-                    (
-                        false,
-                        format!("beda mulai byte {at}; len {} vs {}", raw.len(), s.len()),
-                    )
-                }
+            let (valid, detail) = match serde_json::from_str::<serde_json::Value>(&raw) {
+                Ok(_) => (true, String::new()),
                 Err(e) => (false, format!("parse gagal: {e}")),
             };
             out.push(serde_json::json!({
                 "file": p.display().to_string(),
                 "bytes": raw.len(),
-                "identical": identical,
+                "valid": valid,
                 "detail": detail,
             }));
         }
@@ -453,13 +479,13 @@ fn verify_db(dir: &str) -> Result<(), Box<dyn std::error::Error>> {
     walk(&path, &mut results)?;
     // Path yang bukan direktori menghasilkan vektor kosong, dan `all()` pada
     // vektor kosong = true (false-green). Pastikan ada filenya.
-    let all_ok = !results.is_empty() && results.iter().all(|r| r["identical"] == true);
+    let all_ok = !results.is_empty() && results.iter().all(|r| r["valid"] == true);
     println!(
         "{}",
         serde_json::json!({
             "db": dir,
             "files": results.len(),
-            "all_identical": all_ok,
+            "all_valid": all_ok,
             "results": results,
         })
     );
@@ -621,14 +647,34 @@ async fn run(
     settings: Option<&str>,
     hold_secs: u64,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    run_inner(creds, settings, hold_secs, None).await
+}
+
+async fn run_with_params(
+    creds: &str,
+    hold_secs: u64,
+    params: Option<oktz_wa::bot::ConnectionParams>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    run_inner(creds, None, hold_secs, params).await
+}
+
+async fn run_inner(
+    creds: &str,
+    settings: Option<&str>,
+    hold_secs: u64,
+    params: Option<oktz_wa::bot::ConnectionParams>,
+) -> Result<(), Box<dyn std::error::Error>> {
     // Panel Docker/Pterodactyl sering berjalan non-TTY atau dengan NO_COLOR:
     // nyalakan log UI console eksplisit supaya log command & status sesi selalu tampil.
     ui::aktifkan_log_console(true);
 
-    let db = db_arg(resolve_db(
-        None,
-        data_dir(oktz_core::env::Env::get(DB_DIR_ENV).as_deref()).join("oktz-run.db"),
-    ))?;
+    let db_path = params
+        .as_ref()
+        .map(|p| p.store_path.clone())
+        .unwrap_or_else(|| {
+            data_dir(oktz_core::env::Env::get(DB_DIR_ENV).as_deref()).join("oktz-run.db")
+        });
+    let db = db_arg(db_path)?;
     let store = oktz_wa::prepare_store(creds, &db).await?;
     ui::sistem(
         "sesi",
@@ -655,7 +701,7 @@ async fn run(
 
     // Tahan `ops` (`OpsPenutup`) sampai shutdown agar task prune sesi berkala
     // (`spawn_prune_task`) tetap hidup selama uptime bot dan ikut dibersihkan rapi.
-    let (mut handle, ops) = oktz_wa::connect_device_managed(store, |client| async move {
+    let on_ready = |client| async move {
         // ponytail: fase JSON diganti gaya UI baru; launcher tidak mem-parse
         // stdout (pairing selesai dideteksi dari creds.json, exit code saja)
         ui::sistem(
@@ -673,8 +719,11 @@ async fn run(
         // cocokkan string ini apa adanya (lihat ui::PENANDA_ONLINE).
         println!("{}", ui::PENANDA_ONLINE);
         let _ = &client;
-    })
-    .await?;
+    };
+    let (mut handle, ops) = match params {
+        Some(p) => oktz_wa::bot::connect_device_with_params(&p, store, on_ready).await?,
+        None => oktz_wa::connect_device_managed(store, on_ready).await?,
+    };
 
     let akhir = tunggu_run(&mut handle, tunggu_sinyal(), hold_secs).await;
     let allocated = jemalloc_allocated_bytes();
@@ -791,8 +840,7 @@ async fn send(
                         return;
                     }
                 };
-                // Tabel/rich TIDAK pakai node biz (JS relayMessage pola);
-                // biz node hanya untuk kartu native-flow.
+                // Tabel/rich tidak memakai node biz; node biz hanya untuk kartu native-flow.
                 let biz_untuk = matches!(kind.as_str(), "card" | "list");
                 let opts = oktz_wa::SendOptions::default().with_extra_stanza_nodes(if biz_untuk {
                     vec![oktz_wa::biz_node()]
@@ -1012,6 +1060,23 @@ mod tests {
         let bg = unsafe { tikv_jemalloc_ctl::raw::read::<bool>(b"background_thread\0") }
             .expect("background_thread harus terbaca");
         assert!(bg, "purge otomatis jemalloc harus aktif");
+    }
+
+    #[test]
+    fn creds_arg_prefers_explicit_then_env_then_storage_layout() {
+        let base = std::env::temp_dir().join(format!("oktz-creds-arg-{}", std::process::id()));
+        assert_eq!(
+            resolve_creds_arg(Some("/a/creds.json"), Some("/b/creds.json"), &base),
+            "/a/creds.json"
+        );
+        assert_eq!(
+            resolve_creds_arg(None, Some("/b/creds.json"), &base),
+            "/b/creds.json"
+        );
+        assert!(
+            resolve_creds_arg(None, None, &base).ends_with("storage/session/creds.json"),
+            "default harus mengikuti layout storage/session"
+        );
     }
 
     #[test]

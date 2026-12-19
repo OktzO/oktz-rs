@@ -13,7 +13,7 @@
   <a href="Cargo.toml"><img src="https://img.shields.io/badge/rust-1.95%2B-ea580c?style=flat&logo=rust&logoColor=white&labelColor=18181b" alt="Rust 1.95+" /></a>
   <a href="package.json"><img src="https://img.shields.io/badge/node-18%2B-16a34a?style=flat&logo=nodedotjs&logoColor=white&labelColor=18181b" alt="Node.js 18+" /></a>
   <a href="lib/oktz-wa"><img src="https://img.shields.io/badge/WhatsApp-multi--device-25D366?style=flat&logo=whatsapp&logoColor=white&labelColor=18181b" alt="WhatsApp Multi-Device" /></a>
-  <a href="plugin/src"><img src="https://img.shields.io/badge/plugins-500%2B-8b5cf6?style=flat&labelColor=18181b" alt="500+ Plugins" /></a>
+  <a href="plugin/src"><img src="https://img.shields.io/badge/plugins-800%2B-8b5cf6?style=flat&labelColor=18181b" alt="800+ Plugins" /></a>
   <a href="locales"><img src="https://img.shields.io/badge/locales-id%20%7C%20en-f59e0b?style=flat&logo=googletranslate&logoColor=white&labelColor=18181b" alt="Locales ID | EN" /></a>
 </p>
 
@@ -37,7 +37,7 @@
 
 ## Overview
 
-`oktz-rs` is a ground-up Rust implementation of the legacy `ourin-md` WhatsApp bot. Rust is now the single source of truth for behavior—the legacy JavaScript codebase is no longer a compatibility target. Every command runs as a strongly typed plugin compiled directly into a single static binary with per-plugin permissions, cooldowns, and energy gates.
+`oktz-rs` is a standalone Rust WhatsApp bot engine. Rust is the single source of truth for behavior: every command runs as a strongly typed plugin compiled directly into a single static binary with per-plugin permissions, cooldowns, and energy gates. Node.js is only a thin bootstrap for hosting panels, not a plugin runtime.
 
 This repository **never commits compiled binaries**. On first boot, the zero-dependency `launcher.js` fetches the latest static Linux `x86_64` binary from GitHub Releases into `bin/oktz`, keeping clones lightweight and letting hosting panels run without a Rust toolchain.
 
@@ -45,7 +45,7 @@ This repository **never commits compiled binaries**. On first boot, the zero-dep
   <tr>
     <td width="50%" valign="top">
       <strong>Compile-Time Plugin Registry</strong><br />
-      Over <strong>500+ commands</strong> across 34 categories linked statically via <code>linkme</code>—zero runtime scanning or manifest files.
+      Over <strong>800 commands</strong> across 34 categories linked statically via <code>linkme</code>—zero runtime scanning or manifest files.
     </td>
     <td width="50%" valign="top">
       <strong>Zero-Toolchain Deployment</strong><br />
@@ -121,7 +121,7 @@ flowchart TD
 - **Compile-time registry.** `#[plugin]` expands into a `linkme` distributed slice—no dynamic loading and no manifest files. The root binary must reference the plugin crate (`use_plugin_crates()`), or the linker strips the slice and the registry becomes empty.
 - **One handler shape.** Every plugin is `fn(Ctx) -> Reply`; `Reply` is a strongly typed model (text, quote, image, video, audio, sticker, contacts, buttons, …), so wire serialization stays owned by the router and `oktz-wa`.
 - **Shared state via `Ctx`.** Download media, read/write user and group fields, send mentions, read config, translate strings, call HTTP, manage jadibot, and inspect quoted messages through explicit accessors.
-- **Write-behind persistence.** Bot stores are JSON blobs mirrored to Turso; the entire session (SQLite DB + creds + marker) is snapshotted so a panel can migrate machines without re-pairing.
+- **Write-behind persistence.** Bot stores are JSON blobs synced write-behind to Turso; the entire session (SQLite DB + creds + marker) is snapshotted so a panel can migrate machines without re-pairing.
 
 ---
 
@@ -143,13 +143,13 @@ node launcher.js          # local creds -> Turso restore -> pairing -> run
 | `node launcher.js` | Runs the default bootstrap flow (see below). |
 | `node launcher.js pair-code 628xxx` | Forces pairing code authentication for a specific phone number. |
 | `node launcher.js pair-qr` | Forces QR code pairing mode. |
-| `node launcher.js verify-db <path>` | Inspects and verifies an existing SQLite session database. |
+| `node launcher.js verify-db <path>` | Validates stored JSON data files in `<path>`. |
 
 ### Default Startup Flow
 
-1. **Local session found** — `storage/session/creds.json` exists and is paired → starts the bot immediately (`run`).
-2. **Turso restore** — No local session, but `TURSO_URL` and `TURSO_AUTH_TOKEN` are set → restores the `main` `session_state` snapshot (SQLite DB + creds + marker), writes `database/wa/oktz-run.db`, `creds.json`, and `.ident`, then starts (`run`).
-3. **Fresh pairing** — No local session and no Turso → initiates pairing code (or QR when `USE_PAIRING_CODE=false`), saves `creds.json`, then starts (`run`).
+1. **Local session found** — `storage/session/creds.json` exists and is paired → `oktz boot` starts the bot immediately.
+2. **Turso restore** — No local session, `TURSO_ENABLED=true`, and `TURSO_URL` + `TURSO_AUTH_TOKEN` are set → the Rust `boot` command restores the `main` `session_state` snapshot (SQLite DB + creds + marker), writes `database/wa/oktz-run.db`, `creds.json`, and `.ident`, then starts.
+3. **Fresh pairing** — No local session and no Turso → the Rust `boot` command runs pairing code (or QR when `USE_PAIRING_CODE=false`), saves `creds.json`, then starts.
 
 > [!IMPORTANT]
 > After pairing, credentials live in `storage/session/creds.json` and the Signal ratchet session lives in `database/wa/oktz-run.db`. Make sure **both directories are persistent** across restarts.
@@ -190,27 +190,24 @@ node launcher.js          # local creds -> Turso restore -> pairing -> run
 ```text
 oktz-rs/
 ├── src/main.rs                  # Binary entrypoint, jemalloc setup, subcommands
-├── launcher.js                  # Zero-dep Node launcher: download, pair, signal relay
+├── launcher.js                  # Thin zero-dep Node bootstrap: download, assets, signal relay
 ├── lib/
 │   ├── oktz-core/               # Config, env parsing, errors, i18n, logging
-│   ├── oktz-wa/                 # WhatsApp client wrapper, media, typed Reply variants
+│   ├── oktz-wa/                 # WhatsApp transport, boot/pairing, media, typed Reply variants
 │   ├── oktz-router/             # Event serializer, command parser, gates, permissions
 │   ├── oktz-plugin-api/         # Ctx, Reply, registry, sticker/ffmpeg/HTTP helpers
 │   ├── oktz-plugin-macros/      # #[plugin] procedural macro
-│   ├── oktz-store/              # JSON store, session DB, LowDB compatibility, Turso sync
+│   ├── oktz-store/              # JSON store, session DB, Turso snapshot sync
 │   └── oktz-scraper/            # Native Rust scrapers (YouTube, X/Twitter, Google, …)
 ├── plugin/
 │   ├── src/lib.rs               # 34 category modules + compile-time registry test
 │   ├── src/<category>/          # One self-contained module per command
 │   └── examples/dump_keys.rs    # Utility to dump all registered plugin keys
 ├── vendor/                      # Patched wacore, whatsapp-rust, libsql, waproto
-├── locales/                     # Embedded id.json & en.json catalogs
+├── locales/                     # Embedded modular id/en catalogs (locales/{id,en}/*.json)
 ├── assets/                      # Fonts, images, audio, video
 ├── tests/                       # Workspace integration tests
-├── docs/
-│   ├── superpowers/specs/       # Feature design specifications
-│   ├── superpowers/plans/       # Implementation plans
-│   └── arsip/                   # Archived design docs
+├── docs/                        # Architecture and developer documentation
 ├── database/                    # Runtime SQLite & store DB (gitignored, persistent)
 └── storage/session/             # Pairing creds & session markers (gitignored, persistent)
 ```
@@ -306,7 +303,7 @@ All runtime settings are loaded from `.env` (copy from `.env.example`) and share
 
 ## Internationalization
 
-System copy is powered by per-language JSON catalogs. Both `locales/id.json` and `locales/en.json` are embedded directly into the binary.
+System copy is powered by per-language JSON catalogs. The modular `locales/id/` and `locales/en/` catalogs are embedded directly into the binary.
 
 | Command | Action |
 | --- | --- |
@@ -314,7 +311,7 @@ System copy is powered by per-language JSON catalogs. Both `locales/id.json` and
 | `.lang en` / `.lang id` | Overrides the language for the current group (admin only). |
 | `.lang reset` | Resets the group back to the global `OKTZ_LANG` default. |
 
-- **Adding custom locales:** Drop `locales/<code>.json` (`{"key": "text"}`) next to the bot (or point `OKTZ_LOCALE_DIR` elsewhere).
+- **Adding custom locales:** Drop `locales/<code>.json` (`{"key": "text"}`) or `locales/<code>/*.json` next to the bot (or point `OKTZ_LOCALE_DIR` elsewhere).
 - **Lazy LRU caching:** External catalogs load on demand into an LRU cache (`OKTZ_I18N_CACHE`, default `4`); the startup default is pinned and never evicted.
 - **Zero-crash fallback chain:** Missing files or invalid JSON fall back cleanly (`custom → en → id`), and untranslated keys inherit the Indonesian string so new languages can be translated incrementally.
 
@@ -331,7 +328,7 @@ cargo clippy --release --all-targets
 cargo fmt --check
 
 # Rust test suites
-cargo test --workspace                  # all crates, including 500+ plugin tests
+cargo test --workspace                  # all crates, including plugin tests
 cargo test --release -p oktz-plugins    # optimized plugin suite
 cargo test --release cekbaik            # filter by single plugin name
 cargo test --test live_route            # workspace integration test
@@ -391,10 +388,10 @@ The `vendor/` directory holds patched upstream crates (static `wacore` with cust
 ## Known Limits
 
 - **Welcome / Goodbye banners:** Text-only (type `1`) is currently implemented; card/album types `2..8`, promote/demote banners, and newsletter badges are not yet implemented.
-- **Legacy plugin parity:** A subset of legacy JS plugins (specific AI, stalker, game, and archive commands) has not been ported; stub plugins are intentionally left unregistered.
+- **Plugin coverage:** Over 800 plugins are registered; commands that need unavailable external services or assets return their normal error path.
 - **QR pairing display:** QR pairing prints the raw pairing payload to the console rather than rendering an ASCII/image QR code.
 - **Jadibot guardrails:** Centralized and premium-only—max 2 numbers per user, global limit via `.setjadibotlimit` or `JADIBOT_MAX_TOTAL` (default `8`). Sessions live under `main:jadibot:<owner>:<number>` and auto-clean when premium expires. `JADIBOT_MEM_GUARD_MB` (default `700`, `0` = off) terminates sessions if RSS exceeds the cap. Pairing codes expire after 3 minutes with auto-logout on failure, and `.jadibot` replies include an interactive **Cancel** button (equivalent to `.bataljadibot <number>`).
-- **Turso schema:** Bot stores are persisted as JSON blobs in the `stores` table, and full session snapshots live under `session_state` scope `main` (gzipped + base64 SQLite DB, `creds.json`, `.ident`), written periodically by the Rust binary and restored by `launcher.js` on cold start. Logout removes the snapshot (retaining a 24-hour `purged-<ts>` backup). Legacy `session_creds` / `session_keys` tables are retired.
+- **Turso schema:** Bot stores are persisted as JSON blobs in the `stores` table, and full session snapshots live under `session_state` scope `main` (gzipped + base64 SQLite DB, `creds.json`, `.ident`), written periodically by the Rust binary and restored by `oktz boot` on cold start. Logout removes the snapshot (retaining a 24-hour `purged-<ts>` backup). The old `session_creds` / `session_keys` tables are no longer used for sync.
 
 ---
 
@@ -402,10 +399,8 @@ The `vendor/` directory holds patched upstream crates (static `wacore` with cust
 
 | Resource | Description |
 | --- | --- |
-| [`docs/superpowers/specs/`](docs/superpowers/specs) | Design specifications for implemented features |
-| [`docs/superpowers/plans/`](docs/superpowers/plans) | Step-by-step implementation plans |
-| [`docs/arsip/`](docs/arsip) | Archived architecture & design records kept for historical context |
-| [`AGENTS.md`](AGENTS.md) | Repository conventions and workflow rules for contributors and agents |
+| [`docs/architecture.md`](docs/architecture.md) | Rust architecture, boot flow, persistence, and contribution rules |
+| [`docs/ios-menu.md`](docs/ios-menu.md) | Notes on WhatsApp iOS menu rendering behavior |
 
 ---
 

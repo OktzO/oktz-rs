@@ -64,9 +64,8 @@ pub fn logout_status_code(info: &LoggedOut) -> u16 {
 
 /// Keputusan runtime untuk satu `Event::LoggedOut`.
 ///
-/// Susunannya sama dengan `src/connection.js:978-995`: `classify_close` dulu,
-/// dan `classify_logout_401` hanya dipercaya kalau `classify_close` sudah
-/// bilang "bukan reconnect" (yaitu memang 401).
+/// `classify_close` dijalankan dulu; `classify_logout_401` hanya dipercaya
+/// kalau `classify_close` menyatakan bukan reconnect (yaitu memang 401).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LogoutDecision {
     /// Bukan 401 — whatsapp-rust yang reconnect sendiri, kita tidak melakukan apa-apa.
@@ -240,28 +239,11 @@ impl FalseLogoutGuard {
 
 // ───────────────────────────── purge artefak sesi ─────────────────────────────
 //
-// Padanan `src/connection.js:1027-1055`. Bukti bentuknya:
-//
-// ```js
-// if (fs.existsSync(sessionPath)) {
-//   pruneBrokenSessions(storageRoot, path.basename(sessionPath), BROKEN_SESSION_KEEP);
-//   fs.renameSync(sessionPath, `${sessionPath}.broken-${Date.now()}`);
-// }
-// if (TURSO_ENABLED) { await deleteTursoSession("main"); }
-// ```
-//
-// Tiga hal yang harus selalu diingat soal kode ini:
-//
-// 1. **Rename, bukan hapus.** 401 yang dipercaya bisa tetap transien, dan isi
-//    folder `.broken-*` adalah satu-satunya salinan sesi lama. Menghapus akan
-//    membuang satu-satunya jalur pemulihan.
-// 2. **Prune SEBELUM rename, dan tidak pernah menghapus semua.** Baris
-//    `pruneBrokenSessions` muncul sebelum `renameSync` tepat supaya
-//    `excess = entries.length - keep` dihitung terhadap karantina yang masih
-//    ada — kalau ur dibalik, satu-satunya salinan ikut hilang.
-// 3. **Cooldown tidak boleh ikut terhapus.** `storageRoot` holding
-//    `.pairing-cooldown` sengaja DI LUAR `sessionPath`
-//    (`src/connection.js:624-627`), supaya purge tidak jadi cara untuk melewati cooldown.
+// Kontrak purge sesi:
+// 1. Rename artefak ke karantina `.broken-<now>`, bukan hapus langsung; isi
+//    karantina adalah jalur pemulihan sesi.
+// 2. Prune karantina lama sebelum membuat karantina baru, dan sisakan `keep`.
+// 3. Cooldown pairing berada di luar cakupan purge.
 
 /// Env yang menimpa lokasi db sesi untuk [`PurgePlan`].
 ///
@@ -322,12 +304,9 @@ pub fn remembered_store_path() -> Option<PathBuf> {
 /// warning, bukan diperlakukan sebagai purge sukses.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct PurgePlan {
-    /// Db SQLite: device row + session ratchet + prekey. Padanan
-    /// `sessionPath` JS.
+    /// DB SQLite: device row + session ratchet + prekey.
     pub store_db: Option<PathBuf>,
-    /// `creds.json`. Di JS file ini BERADA DI DALAM `sessionPath`, jadi ikut
-    /// ter-rename bersama folder; di Rust ia terpisah, jadi di-decompose
-    /// eksplisit.
+    /// `creds.json`; terpisah dari DB sehingga dihapus/dikarantina eksplisit.
     pub creds: Option<PathBuf>,
     pub keep: usize,
 }
@@ -378,17 +357,15 @@ pub struct PurgeReport {
     pub quarantined_sidecars: Vec<PathBuf>,
     /// `creds.json` yang di-rename ke `.broken-<now>`.
     pub quarantined_creds: Option<PathBuf>,
-    /// Kegagalan yang tidak menggagalkan yang lain — JS juga menelan error
-    /// (`} catch (e) { }`, src/connection.js:1046), jadi logout yang sudah
-    /// dipercaya TIDAK boleh gagal total hanya karena satu path bermasalah.
+    /// Kegagalan satu artefak tidak menggagalkan artefak lain; logout yang
+    /// sudah dipercaya tidak boleh gagal total karena satu path bermasalah.
     pub errors: Vec<String>,
 }
 
 /// Namakan artefak yang tidak ada lagi sebagai `<path>.broken-<now_ms>`.
 ///
-/// Timestamp milliseconds sama dengan `Date.now()` di JS, dan `prune`/
-/// `pruneBrokenSessions`antikjub mengurutkan nama secara leksikografis —
-/// lebarnya sudah tetap selama ini (13 digit) sejak 2001.
+/// Timestamp milidetik; `prune_broken_sessions` mengurutkan nama secara
+/// leksikografis sehingga lebar 13 digit dipertahankan.
 fn quarantine_name(path: &Path, now: u64) -> PathBuf {
     let mut name = path.file_name().unwrap_or_default().to_os_string();
     name.push(format!(".broken-{now}"));
@@ -417,8 +394,7 @@ fn move_into(path: &Path, dest_dir: &Path, errors: &mut Vec<String>) -> Option<P
 /// Pindahkan satu artefak ke karantina datar. `Some(path_karantina)` kalau
 /// benar-benar pindah.
 ///
-/// Dipakai untuk `creds.json`, yang di JS ikut ter-rename karena berada DI DALAM
-/// `sessionPath`; di Rust ia berdiri sendiri sehingga karantinanya juga datar.
+/// Dipakai untuk `creds.json` yang berdiri sendiri sehingga karantinanya datar.
 fn quarantine(path: &Path, now: u64, errors: &mut Vec<String>) -> Option<PathBuf> {
     if !path.exists() {
         return None;
@@ -433,19 +409,17 @@ fn quarantine(path: &Path, now: u64, errors: &mut Vec<String>) -> Option<PathBuf
     }
 }
 
-/// Kerjakan purge sesuai `src/connection.js:1031-1055`.
+/// Kerjakan purge sesi sesuai rencana.
 ///
 /// Murni filesystem + jam yang dikunci lewat `now`, jadi seluruhnya bisa
 /// diuji tanpa koneksi dan tanpa `/var/lib` milik orang lain.
 pub fn purge_session(plan: &PurgePlan, now: u64) -> PurgeReport {
     let mut r = PurgeReport::default();
 
-    // `if (fs.existsSync(sessionPath))` di JS. Prune dan rename hanya jalan
-    // kalau artefak sesi benar-benar ada — prune tanpa rename hanya menghapus
-    // karantina orang lain tanpa menambahkan yang baru.
+    // Prune dan rename hanya jalan kalau artefak sesi benar-benar ada.
     if let Some(db) = plan.store_db.as_deref().filter(|p| p.exists()) {
-        // Karantina = DIRECTORY `<db>.broken-<now>/`, persis seperti JS yang
-        // me-rename satu FOLDER. Bentuk direktori bukan sekadar formalitas:
+        // Karantina berupa direktori `<db>.broken-<now>/` agar DB dan sidecar
+        // tetap satu entri:
         // sidecar punya prefiks nama yang sama dengan db-nya, jadi kalau
         // dipipihkan sebagai `<db>.broken-<now>-wal`, `prune_broken_sessions`
         // menghitung db dan sidecar sebagai dua entri terpisah — lalu bisa
@@ -458,11 +432,8 @@ pub fn purge_session(plan: &PurgePlan, now: u64) -> PurgeReport {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
 
-        // Urutan WAJIB prune-lalu-rename (lihat catatan modul): prune menghitung
-        // `excess = n - keep` dari karantina yang masih ADA. Kalau folder
-        // karantina baru dibuat lebih dulu, ikut terhitung dan bot membuang satu
-        // backup ekstra tanpa dapat balasan — persis kesalahan yang kode JS
-        // komentari soal di src/connection.js:1033-1035.
+        // Urutan wajib prune-lalu-rename: prune menghitung excess dari
+        // karantina yang masih ada; folder baru tidak boleh ikut terhitung.
         if let Some(parent) = parent {
             r.pruned = pairing::prune_broken_sessions(parent, &base, plan.keep);
         }
@@ -487,9 +458,8 @@ pub fn purge_session(plan: &PurgePlan, now: u64) -> PurgeReport {
         }
     }
 
-    // Creds TIDAK digate oleh keberadaan db: tidak seperti JS, di sini creds
-    // berdiri sendiri, dan tertinggalkan yang berbahaya. Kalau creds
-    // tetap di tempat, `prepare_store` akan membangun device row
+    // Creds tidak digate oleh keberadaan DB; jika tertinggal, `prepare_store`
+    // akan membangun device row
     // dari identitas yang persis sama yang barusan ditolak WA — dan 401-nya
     // berulang selamanya tanpa chance untuk re-pair.
     if let Some(creds) = plan.creds.as_deref() {
@@ -556,7 +526,7 @@ pub async fn purge_turso_session_state(
 /// Handler yang dipasang ke [`FalseLogoutGuard::with_purge_handler`].
 ///
 /// Hanya `PurgeSession` yang menghapus apa pun. `ResetPairing` sengaja
-/// tidak menyentuh disk (src/connection.js:1003-1026) dan `Reconnect` cuma
+/// tidak menyentuh disk dan `Reconnect` cuma
 /// sampai ke sini lewat match gabung di guard, jadi keduanya dicatat lalu
 /// diabaikan — lebih aman daripada diam-diam menganggapnya purge.
 pub fn purge_handler(plan: PurgePlan) -> Arc<dyn Fn(CloseAction) + Send + Sync> {
@@ -616,8 +586,8 @@ pub fn purge_handler_gated(
                     }
                 }
             }
-            // Penanda logout: launcher memakainya untuk MENOLAK restore Turso
-            // kalau penghapusan di atas gagal / belum sampai.
+            // Penanda logout mencegah `oktz boot` memulihkan snapshot Turso
+            // bila penghapusan di atas gagal atau belum selesai.
             if let Some(creds) = plan.creds.as_deref()
                 && let Err(e) = std::fs::write(logout_marker_path(creds), now_ms().to_string())
             {
@@ -655,8 +625,8 @@ fn purge_turso_blocking(t: &oktz_store::turso::TursoStore, now: u64) -> anyhow::
     hasil.map_err(|_| anyhow::anyhow!("thread purge Turso panic"))?
 }
 
-/// `<creds>.loggedout` — penanda sesi sudah logout; dicek launcher sebelum
-/// memulihkan dari Turso supaya sesi yang baru di-purge tidak dibangkitkan.
+/// `<creds>.loggedout` — penanda sesi sudah logout; dicek `oktz boot` sebelum
+/// memulihkan dari Turso.
 pub fn logout_marker_path(creds: &Path) -> PathBuf {
     let mut nama = creds.file_name().unwrap_or_default().to_os_string();
     nama.push(".loggedout");
@@ -677,7 +647,7 @@ pub fn logout_marker_path(creds: &Path) -> PathBuf {
 ///    langsung lanjut — dua jalur itu menutup race-nya.
 ///
 /// Delay `FALSE_LOGOUT_GRACE_MS` supaya percobaan berikutnya jatuh di dalam
-/// grace window, persis seperti ritme retry JS.
+/// grace window.
 fn rearm_after_grace(client: Arc<Client>) {
     client.set_auto_reconnect(true);
     tokio::spawn(async move {
@@ -1050,14 +1020,11 @@ pub(crate) fn event_ke_pair_event(event: &Event, _phone: &str) -> Option<PairEve
 
 /// Tulis `creds.json` + marker `.ident` setelah pairing sukses.
 ///
-/// Launcher menuntut `creds.json` terisi sebelum menjalankan bot
-/// (`credsSiap`), dan `run` membangun store dari creds itu
-/// (`prepare_store`) — marker ber-sidik sama membuat db pairing yang
-/// sudah berisi prekey dipakai ulang, bukan dibangun ulang dari nol.
+/// Marker ber-sidik sama membuat DB pairing yang sudah berisi prekey dipakai
+/// ulang oleh `prepare_store`, bukan dibangun ulang dari nol.
 ///
 /// Jalur tujuan diambil dari [`ConnectionParams::creds_path`]; path kosong
-/// (pemakaian CLI manual / test) membuat fungsi ini no-op. Gagal menulis hanya
-/// memperingatkan: launcher akan gagal dengan pesan eksplisit miliknya.
+/// membuat fungsi ini no-op. Gagal menulis hanya memperingatkan.
 pub async fn ekspor_creds_ke(params: &ConnectionParams, store: &SqliteStore) {
     use whatsapp_rust::store::DeviceStore;
 
@@ -1097,7 +1064,7 @@ pub async fn ekspor_creds_ke(params: &ConnectionParams, store: &SqliteStore) {
     }
     match serde_json::to_string_pretty(&doc) {
         Ok(isi) => {
-            if let Err(e) = std::fs::write(tujuan, isi) {
+            if let Err(e) = crate::boot::atomic_write(tujuan, isi.as_bytes(), 0o600) {
                 tracing::warn!(error = %e, path = %tujuan.display(), "{}", i18n::log_text(i18n_log::PAIRING_CREDS_WRITE_FAILED));
                 return;
             }
@@ -1130,7 +1097,7 @@ pub async fn ekspor_creds_ke(params: &ConnectionParams, store: &SqliteStore) {
         ident.iter().map(|b| format!("{b:02x}")).collect::<String>()
     );
     let marker = params.store_path.with_extension("ident");
-    if let Err(e) = std::fs::write(&marker, &sidik) {
+    if let Err(e) = crate::boot::atomic_write(&marker, sidik.as_bytes(), 0o600) {
         tracing::warn!(error = %e, path = %marker.display(), "{}", i18n::log_text(i18n_log::PAIRING_CREDS_IDENT_WRITE_FAILED));
     }
 }
@@ -1154,13 +1121,23 @@ async fn fresh_store(db: &Path) -> anyhow::Result<SqliteStore> {
 
 /// Params CLI dari path db + env creds. Dipakai dua flow CLI; jadibot
 /// membangun [`ConnectionParams`] sendiri.
-fn params_cli(db_path: &str) -> ConnectionParams {
+fn params_cli(db_path: &str, creds_path: Option<&Path>) -> ConnectionParams {
+    let creds_path = creds_path
+        .map(Path::to_path_buf)
+        .or_else(|| {
+            crate::bot::resolve_creds_path(
+                None,
+                oktz_core::env::Env::get(crate::bot::CREDS_ENV).as_deref(),
+            )
+        })
+        .or_else(|| {
+            std::env::current_dir()
+                .ok()
+                .map(|base| crate::boot::resolve_creds_path(&base))
+        })
+        .unwrap_or_default();
     ConnectionParams {
-        creds_path: crate::bot::resolve_creds_path(
-            None,
-            oktz_core::env::Env::get(crate::bot::CREDS_ENV).as_deref(),
-        )
-        .unwrap_or_default(),
+        creds_path,
         settings_path: PathBuf::new(),
         store_path: PathBuf::from(db_path),
         bot_id: String::new(),
@@ -1287,7 +1264,7 @@ pub async fn pair_code_session(
     Ok((rx, handle))
 }
 
-/// Tunggu event pairing-by-code dan cetak baris JSON yang sama dengan CLI lama.
+/// Tunggu event pairing-by-code dan cetak baris JSON hasil.
 async fn tunggu_pair_event(
     rx: &std::sync::mpsc::Receiver<PairEvent>,
     phone: &str,
@@ -1338,13 +1315,22 @@ fn pesan_pairing_ditolak(teks: &str) -> Option<String> {
 /// Alur pairing-by-code CLI: pakai kode `OKTZ_PAIRING_CODE`/`OKTZMIAW`, tunggu
 /// konfirmasi dari HP, lalu ekspor creds.
 pub async fn pair_code_flow(db_path: &str, phone: &str, hold_secs: u64) -> anyhow::Result<Value> {
+    pair_code_flow_to(db_path, phone, None, hold_secs).await
+}
+
+pub async fn pair_code_flow_to(
+    db_path: &str,
+    phone: &str,
+    creds_path: Option<&Path>,
+    hold_secs: u64,
+) -> anyhow::Result<Value> {
     let Some(phone) = normalize_pairing_number(phone) else {
         anyhow::bail!(i18n::log_fill(
             i18n_log::PAIRING_NO_DIGITS,
             &[("phone", &format!("{phone:?}"))]
         ));
     };
-    let params = params_cli(db_path);
+    let params = params_cli(db_path, creds_path);
     let kode = match std::env::var("OKTZ_PAIRING_CODE") {
         Ok(c) if c.len() == 8 && c.chars().all(|ch| ch.is_ascii_alphanumeric()) => {
             c.to_ascii_uppercase()
@@ -1393,6 +1379,15 @@ pub async fn pair_code_flow(db_path: &str, phone: &str, hold_secs: u64) -> anyho
 /// Alur pairing via QR: print payload string yang harus di-render jadi gambar QR
 /// dan dipindai dari HP.
 pub async fn pair_qr_flow(db_path: &str, hold_secs: u64) -> anyhow::Result<Value> {
+    pair_qr_flow_to(db_path, None, hold_secs).await
+}
+
+pub async fn pair_qr_flow_to(
+    db_path: &str,
+    creds_path: Option<&Path>,
+    hold_secs: u64,
+) -> anyhow::Result<Value> {
+    let params = params_cli(db_path, creds_path);
     let store = fresh_store(Path::new(db_path)).await?;
     // Salinan untuk ekspor creds setelah PAIRED — pool Arc yang sama.
     let export_store = store.clone();
@@ -1475,7 +1470,7 @@ pub async fn pair_qr_flow(db_path: &str, hold_secs: u64) -> anyhow::Result<Value
 
     let outcome = wait_for_pairing(&done_rx, &code_rx, hold_secs).await;
     if outcome.as_ref().is_some_and(|v| v["phase"] == "PAIRED") {
-        ekspor_creds_ke(&params_cli(db_path), &export_store).await;
+        ekspor_creds_ke(&params, &export_store).await;
     }
     tutup_handle_terbatas(handle).await;
 
@@ -1589,8 +1584,8 @@ mod tests {
 
     #[test]
     fn pairing_pending_401_still_gets_the_grace_window() {
-        // `classifyLogout401` (dan padanannya di src/connection.js:978-995)
-        // tidak pernah mengecek `pairingPending` — hanya `isAuthenticated`.
+        // Klasifikasi logout 401 tidak mengecek `pairingPending` — hanya
+        // `isAuthenticated`.
         // Creds hasil pairing lama masih punya `registered: true`, jadi 401
         // pertama di dalam grace tetap Retry. Guard ini mengunci urutan itu,
         // supaya "tambahkan cek pairingPending" tidak diam-diam mengubah policy.
@@ -1607,7 +1602,7 @@ mod tests {
     fn pairing_pending_401_after_grace_resets_pairing_not_session() {
         // Inilah gunanya cabang ResetPairing: begitu grace habis, 401 yang
         // sekarang dipercaya me-reset creds pairing dan TIDAK menghapus folder
-        // sesi (src/connection.js:1002-1024).
+        // sesi.
         let mut c = authed();
         pairing::mark_pairing_pending(&mut c);
         let t0 = 1_000_000;
@@ -1983,7 +1978,7 @@ mod tests {
         let t0 = 1_000_000;
         guard.mark_connected(t0);
 
-        // 401 setelah grace habis = logout asli (src/connection.js:978-1031).
+        // 401 setelah grace habis = logout asli.
         assert_eq!(
             guard.handle_logged_out(&stream_error("401"), t0 + FALSE_LOGOUT_GRACE_MS + 1),
             LogoutDecision::Apply(CloseAction::PurgeSession)
@@ -2044,7 +2039,7 @@ mod tests {
         guard.handle_logged_out(&stream_error("401"), t0 + 2_000);
         assert!(seen.lock().unwrap().is_empty());
 
-        // Grace masih aktif tapi anggaran retry habis → percaya (src/connection.js:998).
+        // Grace masih aktif tapi anggaran retry habis → percaya logout.
         assert_eq!(
             guard.handle_logged_out(&stream_error("401"), t0 + 3_000),
             LogoutDecision::Apply(CloseAction::PurgeSession)
@@ -2095,7 +2090,7 @@ mod tests {
         );
         assert!(
             dir.join("oktz-run.db").exists(),
-            "src/connection.js:1006-1007"
+            "ResetPairing tidak menghapus db sesi"
         );
         assert!(dir.join("creds.json").exists());
         std::fs::remove_dir_all(&dir).ok();
@@ -2189,8 +2184,8 @@ mod tests {
 
     #[test]
     fn a_missing_store_skips_prune_and_leaves_the_existing_backups_alone() {
-        // JS: `if (fs.existsSync(sessionPath))` — tanpa store tidak ada yang
-        // dipurge, dan prune tanpa rename hanya membuang karantina orang lain.
+        // Tanpa store tidak ada yang dipurge, dan prune tanpa rename hanya
+        // membuang karantina orang lain.
         let dir = scratch("no-store");
         std::fs::create_dir_all(dir.join("oktz-run.db.broken-100")).unwrap();
         std::fs::create_dir_all(dir.join("oktz-run.db.broken-200")).unwrap();
@@ -2206,8 +2201,7 @@ mod tests {
 
     #[test]
     fn creds_are_quarantined_even_when_the_store_is_already_gone() {
-        // Tidak seperti JS (creds ada DI DALAM folder sesi), di Rust creds
-        // berdiri sendiri. Membiarkannya = `prepare_store` membangun device row
+        // Creds berdiri sendiri. Membiarkannya = `prepare_store` membangun device row
         // dari identitas yang persis ditolak WA, dan 401-nya berulang.
         let dir = scratch("creds-only");
         std::fs::write(dir.join("creds.json"), r#"{"registered":true}"#).unwrap();
@@ -2225,8 +2219,8 @@ mod tests {
 
     #[test]
     fn a_cooldown_marker_is_never_inside_the_purge_scope() {
-        // src/connection.js:624-627 — cooldown sengaja di luar `sessionPath`
-        // supaya purge tidak jadi cara untuk melewati cooldown.
+        // Cooldown sengaja di luar cakupan purge supaya purge tidak menjadi
+        // cara untuk melewati cooldown.
         let dir = scratch("cooldown");
         seed(&dir);
         std::fs::write(dir.join(".pairing-cooldown"), r#"{"until":123}"#).unwrap();

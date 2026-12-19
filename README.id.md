@@ -13,7 +13,7 @@
   <a href="Cargo.toml"><img src="https://img.shields.io/badge/rust-1.95%2B-ea580c?style=flat&logo=rust&logoColor=white&labelColor=18181b" alt="Rust 1.95+" /></a>
   <a href="package.json"><img src="https://img.shields.io/badge/node-18%2B-16a34a?style=flat&logo=nodedotjs&logoColor=white&labelColor=18181b" alt="Node.js 18+" /></a>
   <a href="lib/oktz-wa"><img src="https://img.shields.io/badge/WhatsApp-multi--device-25D366?style=flat&logo=whatsapp&logoColor=white&labelColor=18181b" alt="WhatsApp Multi-Device" /></a>
-  <a href="plugin/src"><img src="https://img.shields.io/badge/plugin-500%2B-8b5cf6?style=flat&labelColor=18181b" alt="500+ Plugin" /></a>
+  <a href="plugin/src"><img src="https://img.shields.io/badge/plugin-800%2B-8b5cf6?style=flat&labelColor=18181b" alt="800+ Plugin" /></a>
   <a href="locales"><img src="https://img.shields.io/badge/bahasa-id%20%7C%20en-f59e0b?style=flat&logo=googletranslate&logoColor=white&labelColor=18181b" alt="Bahasa ID | EN" /></a>
 </p>
 
@@ -37,7 +37,7 @@
 
 ## Ringkasan
 
-`oktz-rs` adalah implementasi ulang dari nol dalam bahasa Rust untuk bot WhatsApp `ourin-md` versi lama. Kode Rust kini menjadi acuan utama perilaku sistem—bot JavaScript lama bukan lagi target kompatibilitas. Setiap command berjalan sebagai plugin bertipe ketat yang dikompilasi langsung ke dalam satu binary statis lengkap dengan izin, cooldown, dan gate energi per plugin.
+`oktz-rs` adalah mesin bot WhatsApp mandiri berbasis Rust. Rust adalah sumber kebenaran perilaku: setiap command berjalan sebagai plugin bertipe ketat yang dikompilasi langsung ke dalam satu binary statis lengkap dengan izin, cooldown, dan gate energi per plugin. Node.js hanya bootstrap tipis untuk panel hosting, bukan runtime plugin.
 
 Repositori ini **tidak menyimpan binary hasil compile**. Saat pertama kali dijalankan, `launcher.js` tanpa dependensi otomatis mengunduh binary statis Linux `x86_64` terbaru dari GitHub Releases ke `bin/oktz`, menjaga ukuran clone tetap ringan sekaligus memungkinkan panel berjalan tanpa toolchain Rust.
 
@@ -45,7 +45,7 @@ Repositori ini **tidak menyimpan binary hasil compile**. Saat pertama kali dijal
   <tr>
     <td width="50%" valign="top">
       <strong>Registry Plugin Saat Compile</strong><br />
-      Lebih dari <strong>500+ command</strong> dalam 34 kategori yang di-link secara statis lewat <code>linkme</code>—tanpa pemindaian runtime maupun file manifest.
+      Lebih dari <strong>800 command</strong> dalam 34 kategori yang di-link secara statis lewat <code>linkme</code>—tanpa pemindaian runtime maupun file manifest.
     </td>
     <td width="50%" valign="top">
       <strong>Deploy Tanpa Toolchain</strong><br />
@@ -121,7 +121,7 @@ flowchart TD
 - **Registry saat compile.** `#[plugin]` menghasilkan distributed slice `linkme`—tidak ada dynamic loading maupun file manifest. Binary root wajib mereferensikan crate plugin (`use_plugin_crates()`), kalau tidak linker membuang slice-nya dan registry menjadi kosong.
 - **Satu bentuk handler.** Setiap plugin adalah `fn(Ctx) -> Reply`; `Reply` adalah model bertipe kuat (teks, kutipan, gambar, video, audio, stiker, kontak, tombol, …), sehingga serialisasi pesan tetap dikelola router dan `oktz-wa`.
 - **State lewat `Ctx`.** Unduh media, baca/tulis field user dan grup, kirim mention, baca config, terjemahkan teks, panggil HTTP, kelola jadibot, dan periksa pesan kutipan lewat accessor eksplisit.
-- **Persistensi write-behind.** Store bot berupa blob JSON yang dicerminkan ke Turso; seluruh sesi (DB SQLite + creds + marker) di-snapshot supaya panel bisa pindah mesin tanpa pairing ulang.
+- **Persistensi write-behind.** Store bot berupa blob JSON yang disinkronkan write-behind ke Turso; seluruh sesi (DB SQLite + creds + marker) di-snapshot supaya panel bisa pindah mesin tanpa pairing ulang.
 
 ---
 
@@ -143,13 +143,13 @@ node launcher.js          # creds lokal -> pulihkan Turso -> pairing -> run
 | `node launcher.js` | Menjalankan alur bootstrap bawaan (lihat di bawah). |
 | `node launcher.js pair-code 628xxx` | Memaksa autentikasi pairing code untuk nomor tertentu. |
 | `node launcher.js pair-qr` | Memaksa mode pairing lewat QR. |
-| `node launcher.js verify-db <path>` | Memeriksa dan memverifikasi database sesi SQLite. |
+| `node launcher.js verify-db <path>` | Memvalidasi file data JSON store di `<path>`. |
 
 ### Alur Startup Bawaan
 
-1. **Sesi lokal ditemukan** — `storage/session/creds.json` ada dan sudah paired → bot langsung berjalan (`run`).
-2. **Pemulihan dari Turso** — Belum ada sesi lokal, tetapi `TURSO_URL` dan `TURSO_AUTH_TOKEN` terisi → memulihkan snapshot `session_state` scope `main` (DB SQLite + creds + marker), menulis `database/wa/oktz-run.db`, `creds.json`, dan `.ident`, lalu menjalankan bot (`run`).
-3. **Pairing baru** — Belum ada sesi lokal maupun Turso → menjalankan pairing code (atau QR saat `USE_PAIRING_CODE=false`), menyimpan `creds.json`, lalu menjalankan bot (`run`).
+1. **Sesi lokal ditemukan** — `storage/session/creds.json` ada dan sudah paired → `oktz boot` langsung menjalankan bot.
+2. **Pemulihan dari Turso** — Belum ada sesi lokal, `TURSO_ENABLED=true`, dan `TURSO_URL` + `TURSO_AUTH_TOKEN` terisi → perintah Rust `boot` memulihkan snapshot `session_state` scope `main` (DB SQLite + creds + marker), menulis `database/wa/oktz-run.db`, `creds.json`, dan `.ident`, lalu menjalankan bot.
+3. **Pairing baru** — Belum ada sesi lokal maupun Turso → perintah Rust `boot` menjalankan pairing code (atau QR saat `USE_PAIRING_CODE=false`), menyimpan `creds.json`, lalu menjalankan bot.
 
 > [!IMPORTANT]
 > Setelah pairing berhasil, kredensial disimpan di `storage/session/creds.json` dan sesi ratchet Signal disimpan di `database/wa/oktz-run.db`. Pastikan **kedua direktori tersebut bersifat persisten** antar-restart.
@@ -190,27 +190,24 @@ node launcher.js          # creds lokal -> pulihkan Turso -> pairing -> run
 ```text
 oktz-rs/
 ├── src/main.rs                  # Entrypoint binary, setup jemalloc, subcommand
-├── launcher.js                  # Launcher Node nol dependensi: unduh, pairing, sinyal
+├── launcher.js                  # Bootstrap Node tipis: unduh, aset, relay sinyal
 ├── lib/
 │   ├── oktz-core/               # Config, parsing env, error, i18n, logging
 │   ├── oktz-wa/                 # Wrapper klien WhatsApp, media, varian Reply bertipe
 │   ├── oktz-router/             # Serializer event, parser command, gate, izin
 │   ├── oktz-plugin-api/         # Ctx, Reply, registry, helper stiker/ffmpeg/HTTP
 │   ├── oktz-plugin-macros/      # Procedural macro #[plugin]
-│   ├── oktz-store/              # JSON store, DB sesi, kompatibilitas LowDB, sync Turso
+│   ├── oktz-store/              # JSON store, DB sesi, sinkron snapshot Turso
 │   └── oktz-scraper/            # Scraper native Rust (YouTube, X/Twitter, Google, …)
 ├── plugin/
 │   ├── src/lib.rs               # 34 modul kategori + test registry compile-time
 │   ├── src/<kategori>/          # Satu modul mandiri per command
 │   └── examples/dump_keys.rs    # Utilitas cetak seluruh key plugin terdaftar
 ├── vendor/                      # wacore, whatsapp-rust, libsql, waproto hasil patch
-├── locales/                     # Katalog id.json & en.json (tertanam di binary)
+├── locales/                     # Katalog modular id/en (locales/{id,en}/*.json) tertanam di binary
 ├── assets/                      # Font, gambar, audio, video
 ├── tests/                       # Test integrasi workspace
-├── docs/
-│   ├── superpowers/specs/       # Dokumen spesifikasi desain fitur
-│   ├── superpowers/plans/       # Rencana implementasi bertahap
-│   └── arsip/                   # Arsip dokumen desain lama
+├── docs/                        # Dokumentasi arsitektur dan pengembangan
 ├── database/                    # DB SQLite & store runtime (gitignored, persisten)
 └── storage/session/             # Kredensial pairing & penanda sesi (gitignored, persisten)
 ```
@@ -306,7 +303,7 @@ Seluruh pengaturan runtime dibaca dari `.env` (salin dari `.env.example`) oleh b
 
 ## Internasionalisasi
 
-Teks sistem bersumber dari katalog JSON per bahasa. `locales/id.json` dan `locales/en.json` sudah tertanam langsung di dalam binary.
+Teks sistem bersumber dari katalog JSON per bahasa. Katalog modular `locales/id/` dan `locales/en/` sudah tertanam langsung di dalam binary.
 
 | Perintah | Fungsi |
 | --- | --- |
@@ -314,7 +311,7 @@ Teks sistem bersumber dari katalog JSON per bahasa. `locales/id.json` dan `local
 | `.lang en` / `.lang id` | Mengganti bahasa khusus untuk grup saat ini (khusus admin). |
 | `.lang reset` | Mengembalikan bahasa grup ke default global `OKTZ_LANG`. |
 
-- **Menambah bahasa kustom:** Letakkan file `locales/<kode>.json` (`{"key": "teks"}`) di sebelah bot (atau arahkan `OKTZ_LOCALE_DIR` ke folder lain).
+- **Menambah bahasa kustom:** Letakkan file `locales/<kode>.json` (`{"key": "teks"}`) atau `locales/<kode>/*.json` di sebelah bot (atau arahkan `OKTZ_LOCALE_DIR` ke folder lain).
 - **Cache LRU malas:** Katalog eksternal dimuat saat dibutuhkan ke dalam cache LRU (`OKTZ_I18N_CACHE`, default `4`); bahasa default startup tidak pernah diusir dari cache.
 - **Fallback tanpa crash:** File hilang atau JSON rusak otomatis fallback dengan aman (`kustom → en → id`), dan key yang belum diterjemahkan mewarisi teks Indonesia sehingga bahasa baru bisa dilengkapi bertahap.
 
@@ -331,7 +328,7 @@ cargo clippy --release --all-targets
 cargo fmt --check
 
 # Suite pengujian Rust
-cargo test --workspace                  # semua crate, termasuk 500+ test plugin
+cargo test --workspace                  # semua crate, termasuk test plugin
 cargo test --release -p oktz-plugins    # suite plugin teroptimasi
 cargo test --release cekbaik            # filter satu plugin lewat nama
 cargo test --test live_route            # test integrasi workspace
@@ -391,10 +388,10 @@ Direktori `vendor/` memuat crate upstream hasil patch (`wacore` statis dengan al
 ## Batas yang Diketahui
 
 - **Banner Welcome / Goodbye:** Saat ini baru mendukung tipe teks (`1`); tipe kartu/album `2..8`, banner promote/demote, serta badge newsletter belum diimplementasikan.
-- **Paritas plugin JS lama:** Sebagian plugin JS lawas (sejumlah command AI, stalker, game, dan arsip tertentu) belum diport; plugin stub sengaja tidak didaftarkan.
+- **Cakupan plugin:** Lebih dari 800 plugin terdaftar; command yang membutuhkan layanan atau aset eksternal yang tidak tersedia mengembalikan jalur error normalnya.
 - **Tampilan pairing QR:** Pairing QR mencetak payload mentah ke konsol, belum dirender menjadi gambar/ASCII QR.
 - **Batasan Jadibot:** Terpusat dan khusus premium—maksimal 2 nomor per pengguna, batas global lewat `.setjadibotlimit` atau `JADIBOT_MAX_TOTAL` (default `8`). Sesi disimpan di scope `main:jadibot:<owner>:<number>` dan dibersihkan otomatis saat premium habis. `JADIBOT_MEM_GUARD_MB` (default `700`, `0` = mati) menghentikan sesi bila RSS melampaui batas. Kode pairing berlaku 3 menit dengan auto-logout jika gagal, dan balasan `.jadibot` menyertakan tombol **Batalkan** (setara `.bataljadibot <nomor>`).
-- **Skema Turso:** Store bot disimpan sebagai blob JSON di tabel `stores`, dan snapshot sesi utuh berada di `session_state` scope `main` (DB SQLite gzip+base64, `creds.json`, `.ident`) yang ditulis berkala oleh bot Rust lalu dipulihkan `launcher.js` saat lokal kosong. Logout menghapus snapshot (menyimpan cadangan `purged-<ts>` selama 24 jam). Tabel lama `session_creds` / `session_keys` sudah tidak dipakai.
+- **Skema Turso:** Store bot disimpan sebagai blob JSON di tabel `stores`, dan snapshot sesi utuh berada di `session_state` scope `main` (DB SQLite gzip+base64, `creds.json`, `.ident`) yang ditulis berkala oleh bot Rust lalu dipulihkan `oktz boot` saat lokal kosong. Logout menghapus snapshot (menyimpan cadangan `purged-<ts>` selama 24 jam). Tabel lama `session_creds` / `session_keys` sudah tidak dipakai untuk sinkronisasi.
 
 ---
 
@@ -402,10 +399,8 @@ Direktori `vendor/` memuat crate upstream hasil patch (`wacore` statis dengan al
 
 | Referensi | Deskripsi |
 | --- | --- |
-| [`docs/superpowers/specs/`](docs/superpowers/specs) | Spesifikasi desain untuk fitur yang sudah diimplementasikan |
-| [`docs/superpowers/plans/`](docs/superpowers/plans) | Rencana implementasi bertahap |
-| [`docs/arsip/`](docs/arsip) | Arsip dokumen desain lama untuk konteks historis |
-| [`AGENTS.md`](AGENTS.md) | Konvensi repositori dan panduan kerja bagi kontributor & agent |
+| [`docs/architecture.md`](docs/architecture.md) | Arsitektur Rust, alur boot, persistensi, dan aturan kontribusi |
+| [`docs/ios-menu.md`](docs/ios-menu.md) | Catatan perilaku render menu WhatsApp iOS |
 
 ---
 

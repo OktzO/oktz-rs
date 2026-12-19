@@ -171,8 +171,7 @@ pub(crate) fn caption(c: &Value, nama_mentah: &str) -> String {
 #[plugin(
     name = "countrystalk",
     alias = ["stalknegara", "infonegara"],
-    // Dua spasi di belakang, sama seperti.
-    category = "stalker  ",
+    category = "stalker",
     description = "Mencari informasi detail tentang suatu negara",
     usage = ".country <nama negara>",
     example = ".country indonesia",
@@ -306,22 +305,9 @@ mod tests {
     }
 
     #[test]
-    fn category_dua_spasi_konus_javascript() {
-        // menulis "stalker ". Dibulatkan jadi satu
-        // spasi akaningen tidak cocok dengan produksi.
-        let teks = std::fs::read_to_string(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../test/fixtures/countrystalk.js"
-        ))
-        .expect("baca JS");
-        let baris = teks
-            .lines()
-            .find(|l| l.contains("category:"))
-            .expect("ada baris category");
-        assert!(
-            baris.contains("\"stalker  \""),
-            "dua spasi harus tetap: {baris}"
-        );
+    fn kategori_plugin_bersih() {
+        let p = oktz_plugin_api::find("countrystalk").unwrap();
+        assert_eq!(p.meta.category, "stalker");
     }
 
     #[test]

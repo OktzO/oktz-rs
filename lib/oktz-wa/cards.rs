@@ -153,9 +153,8 @@ pub fn kartu_to_message(
 ///
 /// `card_media[i]` = `imageMessage`/`videoMessage` yang sudah di-upload untuk
 /// kartu ke-`i`; tiap kartu carousel WA wajib punya header media. Carousel
-/// dikirim sebagai `interactiveMessage` top-level tanpa `viewOnceMessage` —
-/// pola `Carousel` di `builder.js` (`oktz-md`), beda dari `sendButton` kartu
-/// biasa yang memakai `viewOnceMessage`.
+/// dikirim sebagai `interactiveMessage` top-level tanpa `viewOnceMessage`,
+/// berbeda dari kartu biasa yang memakai `viewOnceMessage`.
 pub fn carousel_to_message(
     kartu: &Kartu,
     card_media: &[Option<wa::Message>],

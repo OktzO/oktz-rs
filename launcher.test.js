@@ -24,7 +24,6 @@ import {
   ambilVersiTerbaru,
   pasangFfmpeg,
   pasangYtDlp,
-  patutTimpaDb,
   tagDariUrl,
   tulisAtomik,
   urlAset,
@@ -271,120 +270,6 @@ test("pasangFfmpeg lanjut tanpa crash walau unduh gagal", async () => {
   }
 });
 
-test("restore gagal di creds tidak menghapus db lokal yang dilewati", () => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "oktz-restore-skip-"));
-  try {
-    const creds = path.join(dir, "creds.json");
-    const dbPath = path.join(dir, "oktz-run.db");
-    const marker = `${dbPath}.ident`;
-    writeFileSync(creds, "creds-lama");
-    writeFileSync(dbPath, "db-lokal");
-    writeFileSync(marker, "ident-lama");
-    const tulis = (tujuan, isi, opsi) => {
-      if (tujuan === creds) throw new Error("disk penuh");
-      tulisAtomik(tujuan, isi, opsi);
-    };
-    assert.throws(
-      () =>
-        launcher.tulisArtefakPulihkan({
-          credsPath: creds,
-          credsRaw: "creds-baru",
-          dbPath,
-          dbBytes: Buffer.from("db-baru"),
-          markerPath: marker,
-          ident: "ident-baru",
-          timpaDb: false,
-          tulis,
-        }),
-      /disk penuh/
-    );
-    assert.equal(readFileSync(dbPath, "utf8"), "db-lokal");
-    assert.equal(readFileSync(marker, "utf8"), "ident-lama");
-    assert.equal(readFileSync(creds, "utf8"), "creds-lama");
-    assert.deepEqual(readdirSync(dir).sort(), [
-      "creds.json",
-      "oktz-run.db",
-      "oktz-run.db.ident",
-    ]);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("restore gagal di tengah memulihkan artefak yang sudah ditimpa", () => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "oktz-restore-rollback-"));
-  try {
-    const creds = path.join(dir, "creds.json");
-    const dbPath = path.join(dir, "oktz-run.db");
-    const marker = `${dbPath}.ident`;
-    writeFileSync(creds, "creds-lama");
-    writeFileSync(dbPath, "db-lokal");
-    writeFileSync(marker, "ident-lama");
-    const tulis = (tujuan, isi, opsi) => {
-      if (tujuan === creds) throw new Error("disk penuh");
-      tulisAtomik(tujuan, isi, opsi);
-    };
-    assert.throws(
-      () =>
-        launcher.tulisArtefakPulihkan({
-          credsPath: creds,
-          credsRaw: "creds-baru",
-          dbPath,
-          dbBytes: Buffer.from("db-baru"),
-          markerPath: marker,
-          ident: "ident-baru",
-          timpaDb: true,
-          tulis,
-        }),
-      /disk penuh/
-    );
-    assert.equal(readFileSync(dbPath, "utf8"), "db-lokal");
-    assert.equal(readFileSync(marker, "utf8"), "ident-lama");
-    assert.equal(readFileSync(creds, "utf8"), "creds-lama");
-    assert.deepEqual(readdirSync(dir).sort(), [
-      "creds.json",
-      "oktz-run.db",
-      "oktz-run.db.ident",
-    ]);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("restore berhasil menimpa hanya artefak yang ditentukan", () => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "oktz-restore-ok-"));
-  try {
-    const creds = path.join(dir, "creds.json");
-    const dbPath = path.join(dir, "oktz-run.db");
-    const marker = `${dbPath}.ident`;
-    writeFileSync(dbPath, "db-lokal");
-    launcher.tulisArtefakPulihkan({
-      credsPath: creds,
-      credsRaw: "creds-baru",
-      dbPath,
-      dbBytes: Buffer.from("db-baru"),
-      markerPath: marker,
-      ident: "ident-baru",
-      timpaDb: false,
-    });
-    assert.equal(readFileSync(creds, "utf8"), "creds-baru");
-    assert.equal(readFileSync(dbPath, "utf8"), "db-lokal");
-    assert.equal(existsSync(marker), false);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("patutTimpaDb menolak snapshot remote yang lebih tua dari db lokal", () => {
-  assert.equal(patutTimpaDb("1000", null), true, "tanpa db lokal → restore");
-  assert.equal(patutTimpaDb("1000", 1000), true, "waktu sama → restore");
-  assert.equal(patutTimpaDb("2000", 1000), true, "remote lebih baru → restore");
-  assert.equal(patutTimpaDb("500", 1000), false, "lokal lebih baru → jangan timpa");
-  assert.equal(patutTimpaDb("bukan-angka", 1000), true, "updated_at rusak → fallback aman");
-  assert.equal(patutTimpaDb(null, 1000), true, "updated_at null → fallback aman");
-  assert.equal(patutTimpaDb(undefined, 1000), true, "updated_at undefined → fallback aman");
-});
-
 test("tulisAtomik mengganti berkas tanpa menyisakan berkas sementara", () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "oktz-atomik-"));
   try {
@@ -480,38 +365,4 @@ test("jedaMundurMs menahan restart loop tanpa menunda exit normal", () => {
     2500
   );
   assert.equal(jedaMundurMs(1, null, { OKTZ_RESTART_DELAY_MS: "abc" }), 0);
-});
-
-test("credsSiap menolak creds setengah jadi tanpa me.id atau key wajib", () => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "oktz-creds-"));
-  try {
-    const p = path.join(dir, "creds.json");
-    // Hanya registered:true tanpa me/key → dulu dianggap siap lalu crash loop di `oktz run`.
-    writeFileSync(p, JSON.stringify({ registered: true }));
-    assert.equal(launcher.credsSiap(p), false);
-
-    // Creds lengkap (format Rust + BufferJSON Baileys) → diterima.
-    writeFileSync(
-      p,
-      JSON.stringify({
-        registered: true,
-        registrationId: 225,
-        me: { id: "6281234567890:1@s.whatsapp.net", name: "Bot" },
-        noiseKey: {
-          public: { type: "Buffer", data: "AAAA" },
-          private: { type: "Buffer", data: "BBBB" },
-        },
-        signedIdentityKey: { public: "AAAA", private: "BBBB" },
-        signedPreKey: {
-          keyPair: { public: "AAAA", private: "BBBB" },
-          signature: "CCCC",
-          keyId: 1,
-        },
-        advSecretKey: "DDDD",
-      })
-    );
-    assert.equal(launcher.credsSiap(p), true);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
 });

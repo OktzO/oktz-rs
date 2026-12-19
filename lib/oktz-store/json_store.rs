@@ -85,18 +85,15 @@ impl JsonStore {
         &self.data
     }
 
-    /// Ganti SELURUH isi file.
-    ///
-    /// `set()` hanya bisa mengubah satu key di level atas. Layout multi-file
-    /// bot JS menyimpan satu KOLEKSI per file (`users.json` = objek users,
-    /// `groups.json` = objek groups — `database.js:127-136`), jadi menulis
-    /// koleksi itu butuh mengganti isi file, bukan menambah key.
+    /// Ganti seluruh isi file. Layout multi-file menyimpan satu koleksi per
+    /// file (`users.json`, `groups.json`), jadi menulis koleksi butuh
+    /// mengganti isi file, bukan menambah key di level atas.
     pub fn replace(&mut self, value: Value) -> Result<()> {
         self.data = value;
         Ok(())
     }
 
-    /// Tulis atomik: temp lalu rename (sama seperti `database.js:49`).
+    /// Tulis atomik: temp unik lalu rename.
     ///
     /// Nama temp WAJIB unik per writer. Dua proses yang menulis file yang
     /// sama (mis. dua `oktz boot` paralel, atau bot + `oktz boot`) akan
@@ -241,17 +238,14 @@ mod tests {
     }
 
     #[test]
-    fn write_is_byte_identical_to_lowdb_format() {
+    fn write_uses_compact_ordered_json() {
         let path = tmpfile("bytefmt");
         let mut s = JsonStore::open(&path).unwrap();
         s.set("z", Value::from(1)).unwrap();
         s.set("a", Value::from(2)).unwrap();
         s.write().unwrap();
         let after = std::fs::read_to_string(&path).unwrap();
-        assert_eq!(
-            after, r#"{"z":1,"a":2}"#,
-            "urutan + format harus sama lowdb"
-        );
+        assert_eq!(after, r#"{"z":1,"a":2}"#);
     }
 
     #[test]

@@ -1,9 +1,7 @@
-// Pemetaan creds.json onigis -> wacore::store::Device.
+// Pemetaan JSON kredensial perangkat ke `wacore::store::Device`.
 //
-// creds.json onigis BUKAN Baileys standar: field device identity bernama
-// `signedIdentityKey` (bukan `identityKey`), plus `routingInfo`,
-// `myAppStateKeyId`, `lastPropHash`, `platform` yang tidak ada di kredensial
-// Baileys biasa.
+// Format lama memakai field `signedIdentityKey`, `routingInfo`,
+// `myAppStateKeyId`, `lastPropHash`, dan `platform`.
 //
 // Device punya Default, jadi strategi: Device::default() lalu override field
 // yang bisa dipetakan. Field yang tidak ada di creds (login_counter,
@@ -57,9 +55,8 @@ pub struct KeyPairJson {
     pub public: String,
 }
 
-/// Di `creds.json` produksi nilai key berupa object BufferJSON
-/// (`{"type":"Buffer","data":"<b64>"}`), sedangkan di file pre-key berupa
-/// string base64 polos. Dua-duanya harus diterima.
+/// Nilai key dapat berupa objek BufferJSON (`{"type":"Buffer","data":"<b64>"}`)
+/// atau string base64 polos; keduanya diterima untuk kompatibilitas data lama.
 fn de_b64_any<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     #[derive(Deserialize)]
     #[serde(untagged)]
@@ -137,9 +134,8 @@ fn b64_encode(bytes: &[u8]) -> String {
 }
 
 fn kp_json(kp: &KeyPair) -> serde_json::Value {
-    // onigis menyimpan public key Curve25519 32 byte POLOS (bentuk kanonik
-    // libsignal 33 byte 0x05+32 dilepas kembali — kebalikan `kp()` di
-    // `bot.rs::build_device`).
+    // Simpan public key Curve25519 32 byte polos (lepas prefix 0x05), kebalikan
+    // `kp()` di `bot.rs::build_device`.
     let pub_bytes = kp.public_key.public_key_bytes();
     let pub_raw: &[u8] = if pub_bytes.len() == 33 && pub_bytes[0] == 0x05 {
         &pub_bytes[1..]
@@ -152,16 +148,11 @@ fn kp_json(kp: &KeyPair) -> serde_json::Value {
     })
 }
 
-/// Kebalikan [`crate::bot::build_device`]: Device hasil pairing → dokumen
-/// creds.json onigis yang bisa dibaca ulang `prepare_store`.
+/// Kebalikan [`crate::bot::build_device`]: Device hasil pairing → dokumen JSON
+/// kredensial yang bisa dibaca ulang `prepare_store`.
 ///
-/// Dipakai alur pairing (code & QR) setelah PAIRED supaya launcher menemukan
-/// `creds.json` (`credsSiap`) dan `run` memakai ulang db pairing — identitas
-/// yang sama persis dengan yang baru ter-daftar di server WA.
-///
-/// Field yang dibiarkan tidak ada = opsional bagi [`Creds`]: `platform`
-/// konstan "smba" seperti onigis; `account` (ADVSignedDeviceIdentity) di
-/// sisi Rust hidup di app-state, `inspect_creds` memang mendefault-kan.
+/// Dipakai alur pairing setelah PAIRED supaya `creds.json` tersimpan dan `run`
+/// memakai ulang DB pairing dengan identitas yang sama.
 pub fn device_ke_creds_json(d: &wacore::store::Device) -> serde_json::Value {
     let mut doc = serde_json::json!({
         "noiseKey": kp_json(&d.noise_key),
@@ -213,17 +204,14 @@ pub fn device_ke_creds_json(d: &wacore::store::Device) -> serde_json::Value {
     doc
 }
 
-/// Byte → bentuk `BufferJSON` Baileys (`{"type":"Buffer","data":"<b64>"}`),
-/// sehingga creds.json tetap bisa dibaca balik bot JS.
+/// Byte → bentuk BufferJSON (`{"type":"Buffer","data":"<b64>"}`) untuk
+/// kompatibilitas format kredensial lama.
 fn buf_json(bytes: &[u8]) -> serde_json::Value {
     serde_json::json!({ "type": "Buffer", "data": b64_encode(bytes) })
 }
 
-/// creds.json onigis menyimpan public key Curve25519 sebagai 32 byte POLOS.
-/// libsignal/wacore hanya menerima bentuk kanonik 33 byte = 0x05
-/// (`KeyType::Djb`) + 32; tanpa prefix, `PublicKey::deserialize` membaca byte
-/// pertama sebagai key type dan error. Aturan yang sama dipakai bot.rs dan
-/// session.rs — jangan deviate di sini.
+/// Kredensial menyimpan public key Curve25519 sebagai 32 byte polos.
+/// libsignal/wacore membutuhkan bentuk kanonik 33 byte (0x05 + 32).
 const DJB_PREFIX: u8 = 0x05;
 
 #[allow(dead_code)] // dipakai saat constructing Device pada tahap berikutnya
@@ -271,7 +259,7 @@ pub fn inspect_creds(raw: &str) -> Result<(DeviceMapping, Creds)> {
     let sig = b64(&c.signed_pre_key.signature)?;
 
     let mut defaulted = Vec::new();
-    // Tidak ada di creds.json onigis sama sekali.
+    // Field ini tidak ada di format kredensial -> wajib default.
     for f in [
         "login_counter",
         "pairing_epoch",
@@ -376,7 +364,7 @@ mod tests {
         };
 
         let doc = device_ke_creds_json(&d);
-        // Baileys menulis byte sebagai BufferJSON; kunci camelCase.
+        // Nilai byte ditulis sebagai BufferJSON; kunci camelCase.
         assert_eq!(doc["account"]["details"]["type"], "Buffer");
         assert_eq!(
             doc["account"]["accountSignatureKey"]["data"],
@@ -433,10 +421,8 @@ mod tests {
 
     #[test]
     fn kp_prefixes_plain_32_byte_public_key() {
-        // creds onigis menyimpan public key Curve25519 32 byte POLOS;
-        // libsignal/wacore hanya menerima 33 byte = 0x05 (KeyType::Djb) + 32.
-        // Tanpa prefix, `PublicKey::deserialize` membaca byte pertama sebagai
-        // key type dan error -> kunci Signal salah / tidak bisa dibangun.
+        // Public key 32 byte polos harus dikonversi ke 33 byte (0x05 + 32)
+        // agar `PublicKey::deserialize` membaca key type dengan benar.
         let j = KeyPairJson {
             private: b64_encode(&[0x03u8; 32]),
             public: b64_encode(&[0x09u8; 32]),
@@ -503,7 +489,7 @@ mod tests {
     #[test]
     fn reports_fields_that_must_default() {
         let (m, _) = inspect_creds(&fixture()).unwrap();
-        // Field ini tidak ada di creds.json onigis -> wajib default.
+        // Field ini tidak ada di format kredensial -> wajib default.
         assert!(m.defaulted_fields.contains(&"login_counter"));
         assert!(m.defaulted_fields.contains(&"server_cert_chain"));
         assert!(

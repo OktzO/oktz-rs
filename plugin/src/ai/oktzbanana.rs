@@ -78,6 +78,13 @@ pub fn oktzbanana(ctx: Ctx) -> Reply {
             ))
             .with_reaction("❌")
         }
+        Err(e)
+            if e.message
+                .to_ascii_lowercase()
+                .contains("identity anonim ditolak") =>
+        {
+            Reply::text(format!("🍌 *IDENTITY DITOLAK*\n\n> {}", e.message)).with_reaction("❌")
+        }
         Err(_) => Reply::text(GAGAL).with_reaction("❌"),
     }
 }
@@ -279,7 +286,7 @@ mod tests {
     fn fallback_ke_clotheschange_kalau_horde_gagal() {
         // Stub clotheschange tidak lengkap: cukup membuktikan jalurnya dicoba
         // setelah Horde gagal (keberhasilan clotheschange diuji di modulnya).
-        let http = HttpStub::urutan(vec![(500, "{}"), (500, "{}")]);
+        let http = HttpStub::urutan(vec![(500, "{}")]);
         let r = run(
             http.clone(),
             Some(gambar_uji()),
@@ -289,7 +296,7 @@ mod tests {
         let seen = http.seen.lock().unwrap();
         assert!(
             seen.iter()
-                .any(|u| u.contains("/v6.0/api/creation/image/models")),
+                .any(|u| u.contains("/v6.0/api/creation/app/config")),
             "{seen:?}"
         );
     }

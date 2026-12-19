@@ -1,0 +1,71 @@
+# Arsitektur oktz-rs
+
+Dokumen ini adalah rujukan arsitektur Rust saat ini. Perilaku bot ditentukan oleh
+kode Rust di repositori ini; jangan menyalin perilaku, quirk, komentar, atau
+pola lama dari implementasi JavaScript atau repositori referensi lain.
+
+## Prinsip
+
+- Rust adalah sumber kebenaran untuk perilaku, error, tipe data, dan alur runtime.
+- Kompatibilitas protokol WhatsApp, format data tersimpan yang sudah ada, dan
+  format kredensial lama hanya dipertahankan sebagai batas antarmuka eksplisit
+  (wire protobuf, pembacaan data lama), bukan sebagai alasan meniru semantik JS.
+- Gunakan tipe Rust yang jelas dan `Result`/`?`; jangan menambah helper coercition
+  gaya dinamis bila tipe eksplisit bisa menyelesaikan masalah.
+- Hindari komentar yang menjelaskan perilaku lama. Komentar hanya untuk invariant,
+  alasan non-obvious, atau batas kompatibilitas yang harus dipertahankan.
+
+## Peta Crate
+
+| Lokasi | Tanggung jawab |
+| --- | --- |
+| `src/main.rs` | Binary `oktz`: subcommand `boot`, `run`, `pair*`, `verify-db`, `plugins`, `smoke`, `send-*`; inisialisasi jemalloc, logging, tokio, dan registrasi plugin. |
+| `lib/oktz-core` | `Config` (env + `config.json` + override JSON), error, logging, i18n katalog modular, util env/observability. |
+| `lib/oktz-store` | `JsonStore` atomik, DB sesi SQLite (prune), `TursoStore` untuk blob store dan snapshot sesi (`session_state`), gzip/base64 snapshot. |
+| `lib/oktz-wa` | Transport WhatsApp (`wacore`/`whatsapp-rust`), kredensial, pairing, `boot`, pipeline pesan, media, reply variant, rich/card/table wire. |
+| `lib/oktz-router` | Serialisasi event, parser command, gate izin/cooldown/energi, proteksi grup. |
+| `lib/oktz-plugin-api` | `Ctx`, `Reply`, registry `linkme`, macro `#[plugin]`, helper HTTP/ffmpeg/sticker/kartu/tabel. |
+| `lib/oktz-plugin-macros` | Prosedural macro `#[plugin]`. |
+| `lib/oktz-scraper` | Scraper native Rust. |
+| `plugin/src` | Handler command per kategori; setiap file adalah modul mandiri yang diregistrasi compile-time. |
+| `launcher.js` | Bootstrap panel Node.js tanpa dependency: unduh/update binary, pasang ffmpeg/yt-dlp, teruskan sinyal, lalu jalankan `oktz boot` atau argumen operator. Bukan runtime bot. |
+
+## Alur Boot
+
+1. Panel menjalankan `node launcher.js`. Launcher menyiapkan binary dan aset.
+2. Tanpa argumen, launcher menjalankan `oktz boot`.
+3. `oktz_wa::boot::ensure_session` mengurus sesi sepenuhnya di Rust:
+   - memilih path creds (`storage/session/creds.json`, fallback layout tetangga);
+   - jika creds valid: bersihkan penanda logout dan lanjut;
+   - jika tidak ada sesi lokal dan Turso aktif: pulihkan snapshot `session_state`
+     scope `main` (validasi creds, gunzip DB, bandingkan `updated_at` dengan mtime
+     DB lokal, tulis artefak atomik dengan rollback);
+   - jika creds rusak: karantina ke `<creds>.broken-<ms>`;
+   - jika belum ada sesi: jalankan pairing code/QR lewat `pairing_run` dan ekspor
+     `creds.json` + marker `.ident`;
+   - lanjut ke jalur `run` dengan `ConnectionParams` eksplisit (tanpa mutasi env
+     setelah runtime tokio dimulai).
+4. `prepare_store` memakai ulang DB lokal bila sidik marker cocok; jika tidak,
+   DB dibangun ulang dari creds.
+
+## Persistensi
+
+- Store JSON ditulis atomik (temp unik + rename) dengan `serde_json`; urutan field
+  dipertahankan oleh `preserve_order`.
+- Turso menyimpan blob JSON store di tabel `stores` dan snapshot sesi utuh di
+  `session_state` (creds, DB SQLite gzip+base64, identitas marker).
+- Logout terpercaya mem-purge artefak lokal dan snapshot Turso, menyisakan
+  backup `purged-<ts>` selama 24 jam dan penanda `.loggedout` agar restore tidak
+  membangkitkan sesi yang sudah logout.
+
+## Aturan Kontribusi
+
+- Perubahan perilaku harus disertai test yang gagal sebelum implementasi dan lulus
+  sesudahnya.
+- Jangan menambah dokumen historis berisi instruksi paritas/porting perilaku lama;
+  perbarui dokumen ini bila arsitektur berubah.
+- Jangan menambah dependency baru tanpa alasan kuat; utamakan stdlib dan crate
+  workspace yang sudah ada.
+- Jalankan `cargo fmt`, `cargo clippy --release --all-targets`, dan `cargo check
+  --workspace`. Test penuh dijalankan di CI; di mesin terbatas gunakan target test
+  yang relevan dengan `CARGO_INCREMENTAL=0` dan `CARGO_PROFILE_DEV_DEBUG=0`.

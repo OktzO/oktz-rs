@@ -389,8 +389,8 @@ fn perbaiki_metadata_warna(data: &[u8]) -> Result<Vec<u8>, String> {
 }
 
 pub fn sticker_metadata_json(packname: &str, author: &str, emojis: &[&str]) -> Vec<u8> {
-    // Urutan & isi kunci persis `Rubby-MD/lib/exif.js:143-148` (empat kunci,
-    // pack-id dulu) — bot JS itu terbukti tampil normal di device yang sama.
+    // Empat kunci metadata sticker dengan pack-id lebih dulu; urutan ini
+    // kompatibel dengan klien WhatsApp.
     let q = |s: &str| serde_json::to_string(s).unwrap_or_else(|_| "\"\"".to_string());
     let emoji_list = emojis.iter().map(|e| q(e)).collect::<Vec<_>>().join(",");
     format!(
@@ -497,8 +497,7 @@ pub fn tempel_metadata_stiker(
             } else {
                 (512, 512)
             };
-            // `Rubby-MD/lib/exif.js:185-197` — bit RFC: EXIF 0x08, alpha 0x10,
-            // animasi 0x02.
+            // Bit flag VP8X RFC: EXIF 0x08, alpha 0x10, animasi 0x02.
             let flags =
                 0x08 | (if has_alpha { 0x10 } else { 0 }) | (if has_anim { 0x02 } else { 0 });
             let mut payload = vec![flags, 0, 0, 0];
@@ -514,7 +513,7 @@ pub fn tempel_metadata_stiker(
         }
     };
     put_chunk(&mut body, b"VP8X", &vp8x);
-    // copy non-exif/vp8x chunks (XMP dipertahankan — `Rubby-MD/lib/exif.js:179`)
+    // Salin chunk non-EXIF/VP8X; XMP dipertahankan.
     for (id, payload) in chunks
         .iter()
         .filter(|(id, _)| *id != *b"EXIF" && *id != *b"VP8X")
@@ -764,7 +763,7 @@ mod tests {
             .find(|(id, _)| id == b"VP8X")
             .map(|(_, payload)| payload)
             .unwrap();
-        // `Rubby-MD/lib/exif.js:187` — bit EXIF RFC 0x08; VP8L opaque tanpa alpha.
+        // Bit EXIF RFC 0x08; VP8L opaque tanpa alpha.
         assert_eq!(vp8x[0], 0x08);
     }
 
@@ -801,10 +800,7 @@ mod tests {
             .find(|(id, _)| id == b"VP8X")
             .map(|(_, payload)| payload)
             .unwrap();
-        assert_eq!(
-            vp8x[0], 0x18,
-            "EXIF 0x08 | alpha 0x10 — `Rubby-MD/lib/exif.js:197`"
-        );
+        assert_eq!(vp8x[0], 0x18, "EXIF 0x08 | alpha 0x10");
     }
 
     #[test]
