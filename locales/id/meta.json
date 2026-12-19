@@ -2483,5 +2483,8 @@
   "meta.ytstalk.usage": ".ytstalk <username>",
   "meta.zodiak.description": "Ramalan zodiak",
   "meta.zodiak.example": ".zodiak aries",
-  "meta.zodiak.usage": ".zodiak <nama zodiak>"
+  "meta.zodiak.usage": ".zodiak <nama zodiak>",
+  "meta.spr.description": "Pesan grup bertarget: sPR, sBPR, sPRTAG, dan sPRC",
+  "meta.spr.example": ".spr Halo semua | @628xxx pesan rahasia",
+  "meta.spr.usage": ".spr <publik> | @user pesan"
 }

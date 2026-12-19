@@ -4985,6 +4985,7 @@ impl Pipeline {
         Caller {
             sender: sender.clone(),
             chat: s.chat.to_string(),
+            trigger_id: m.info.id.as_str().to_string(),
             command: String::new(),
             is_group: s.is_group,
             is_owner: id.is_owner_any(&sender, alt),

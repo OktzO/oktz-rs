@@ -489,5 +489,16 @@
   "plugins.aset.pakai_media": "{p0}\n\n> Send/reply {p1} to replace\n> File: {p2}",
   "plugins.aset.media_gambar": "image",
   "plugins.aset.media_video": "video",
-  "plugins.aset.media_audio": "audio"
+  "plugins.aset.media_audio": "audio",
+  "plugins.spr.bantuan": "⚠️ *Group only* — or add target: *{p0}spr <text> | 120363xxx@g.us*\n\n• *{p1}spr <public> | @user1 private* — targeted (sPR)\n• *{p2}sbpr <text {name}>* — light batch, personalized\n• *{p3}sprtag <text {name}>* — batch + PP & name (heavy)\n• *{p4}sprc <text> @user* — only to the tagged user, no fallback\n\n_{name} = tag @recipient. Without | group id: silently inside group._",
+  "plugins.spr.grup_kosong": "⚠️ Group not found or bot is not a member.",
+  "plugins.spr.gagal": "❌ Error: {p0}",
+  "plugins.spr.target_kosong": "⚠️ No valid targets in the group.",
+  "plugins.spr.target_tidak_valid": "⚠️ Invalid target (make sure the tagged user is a group member)",
+  "plugins.spr.format_spr": "⚠️ Invalid target. Format:\n{p0}spr public message | @628xxx private message",
+  "plugins.spr.format_sprc": "⚠️ Format: {p0}sprc <text> @user",
+  "plugins.spr.sukses_spr": "✅ sPR sent to {p0} — *{p1}* device(s).",
+  "plugins.spr.sukses_sbpr": "✅ sBPR sent to {p0} — *{p1}* device(s).",
+  "plugins.spr.sukses_sprtag": "✅ Personal tag sent to {p0} — *{p1}* device(s).",
+  "plugins.spr.sukses_sprc": "✅ sPRC sent to {p0} — *{p1}* device(s)."
 }

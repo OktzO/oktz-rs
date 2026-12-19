@@ -16,6 +16,8 @@ use std::sync::Arc;
 pub struct Caller {
     pub sender: String,
     pub chat: String,
+    /// ID pesan pemicu, diteruskan ke `Ctx.trigger_id`.
+    pub trigger_id: String,
     /// Lowercased command name used by feature-mode exemptions.
     pub command: String,
     pub is_group: bool,

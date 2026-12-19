@@ -156,6 +156,7 @@ pub mod listjadibot;
 pub mod restart;
 pub mod searchplugin;
 pub mod setallmenu;
+pub mod spr;
 pub mod sprem;
 pub mod startschedule;
 pub mod swgcall;

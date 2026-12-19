@@ -430,6 +430,20 @@ struct SendBranchOutput {
     dm_unreached: Vec<Jid>,
 }
 
+/// One private payload delivered inside a group-targeted stanza.
+#[derive(Debug, Clone)]
+pub struct GroupTargetedMessage {
+    pub recipient: Jid,
+    pub message: wa::Message,
+}
+
+/// Result of a group-targeted send.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroupTargetedResult {
+    pub message_id: crate::MessageId,
+    pub device_count: usize,
+}
+
 struct GroupBranchRequest<'a> {
     to: &'a Jid,
     message: &'a wa::Message,
@@ -439,6 +453,8 @@ struct GroupBranchRequest<'a> {
     group_metadata_freshness: crate::cache::Freshness,
     device_freshness: crate::cache::Freshness,
     borrowed_message_id: bool,
+    group_target_nodes: Vec<Node>,
+    group_target_device_identity: Option<Vec<u8>>,
 }
 
 struct DmBranchRequest<'a> {
@@ -561,6 +577,120 @@ fn validate_extra_stanza_nodes(nodes: &[Node]) -> Result<(), SendError> {
         )));
     }
     Ok(())
+}
+
+fn attach_group_target_nodes(
+    node: &mut Node,
+    mut target_nodes: Vec<Node>,
+    device_identity: Option<Vec<u8>>,
+) -> Result<(), SendError> {
+    if target_nodes.is_empty() {
+        return Ok(());
+    }
+    let Some(NodeContent::Nodes(children)) = node.content.as_mut() else {
+        return Err(SendInternalError::MissingGroupDirectFanout.into());
+    };
+    if let Some(participants) = children
+        .iter_mut()
+        .find(|child| child.tag == "participants")
+    {
+        match participants.content.as_mut() {
+            Some(NodeContent::Nodes(list)) => list.append(&mut target_nodes),
+            _ => participants.content = Some(NodeContent::Nodes(target_nodes)),
+        }
+    } else {
+        children.push(
+            NodeBuilder::new("participants")
+                .children_vec(target_nodes)
+                .build(),
+        );
+    }
+    if let Some(bytes) = device_identity
+        && !children.iter().any(|child| child.tag == "device-identity")
+    {
+        children.push(NodeBuilder::new("device-identity").bytes(bytes).build());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod targeted_stanza_tests {
+    use super::*;
+
+    #[test]
+    fn attaches_targets_into_existing_participants_and_adds_identity() {
+        let mut node = NodeBuilder::new("message")
+            .children_vec(vec![
+                NodeBuilder::new("enc")
+                    .attr("v", "2")
+                    .attr("type", "skmsg")
+                    .build(),
+                NodeBuilder::new("participants")
+                    .children_vec(vec![
+                        NodeBuilder::new("to")
+                            .attr("jid", "1@s.whatsapp.net")
+                            .build(),
+                    ])
+                    .build(),
+            ])
+            .build();
+        attach_group_target_nodes(
+            &mut node,
+            vec![
+                NodeBuilder::new("to")
+                    .attr("jid", "2@s.whatsapp.net")
+                    .build(),
+            ],
+            Some(vec![9, 8, 7]),
+        )
+        .unwrap();
+        let Some(NodeContent::Nodes(children)) = node.content.as_ref() else {
+            panic!("message children");
+        };
+        let participants = children
+            .iter()
+            .find(|child| child.tag == "participants")
+            .unwrap();
+        let Some(NodeContent::Nodes(list)) = participants.content.as_ref() else {
+            panic!("participant children");
+        };
+        assert_eq!(list.len(), 2);
+        let identity = children
+            .iter()
+            .find(|child| child.tag == "device-identity")
+            .expect("device identity added");
+        assert!(matches!(
+            identity.content.as_ref(),
+            Some(NodeContent::Bytes(_))
+        ));
+    }
+
+    #[test]
+    fn creates_participants_when_absent() {
+        let mut node = NodeBuilder::new("message")
+            .children_vec(vec![
+                NodeBuilder::new("enc")
+                    .attr("v", "2")
+                    .attr("type", "skmsg")
+                    .build(),
+            ])
+            .build();
+        attach_group_target_nodes(
+            &mut node,
+            vec![
+                NodeBuilder::new("to")
+                    .attr("jid", "2@s.whatsapp.net")
+                    .build(),
+            ],
+            None,
+        )
+        .unwrap();
+        let Some(NodeContent::Nodes(children)) = node.content.as_ref() else {
+            panic!("message children");
+        };
+        assert!(children.iter().any(|child| child.tag == "participants"));
+        assert!(!children.iter().any(|child| child.tag == "device-identity"));
+    }
 }
 
 impl SendBranchOutput {
@@ -1112,6 +1242,10 @@ pub(crate) struct SendPipelineOptions<'a> {
     /// Capture the identity actually selected by the encryption branch, not a
     /// later metadata lookup that can change namespaces after the send.
     pub(crate) creation_sender: Option<&'a mut Option<Jid>>,
+    /// Extra per-device pairwise `<to><enc>` nodes injected into a group send.
+    pub(crate) group_target_nodes: Vec<Node>,
+    /// `<device-identity>` bytes when any target node carries a `pkmsg`.
+    pub(crate) group_target_device_identity: Option<Vec<u8>>,
 }
 
 /// The devices a freshly resolved fan-out holds that the sent stanza did not.
@@ -1665,6 +1799,181 @@ impl Client {
     ) -> impl Future<Output = Result<SendResult, SendError>> + '_ {
         use wacore::proto_helpers::MessageBuilderExt;
         self.send(SendRequest::from_owned(to.into(), wa::Message::text(text)))
+    }
+
+    /// Send a group stanza with per-recipient pairwise encrypted payloads.
+    ///
+    /// `fallback` is sender-key encrypted for every group member. Each target
+    /// message is pairwise encrypted only for that member's devices and placed
+    /// under `<participants><to>`. With `fallback: None` the stanza carries no
+    /// group ciphertext, so non-target members have no message body to show.
+    pub async fn send_group_targeted(
+        &self,
+        group: &Jid,
+        fallback: Option<wa::Message>,
+        targets: Vec<GroupTargetedMessage>,
+    ) -> Result<GroupTargetedResult, SendError> {
+        if !group.is_group() {
+            return Err(SendError::InvalidRequest(
+                "group-targeted send requires a group JID".into(),
+            ));
+        }
+        if targets.is_empty() {
+            return Err(SendError::InvalidRequest(
+                "group-targeted send requires at least one recipient".into(),
+            ));
+        }
+
+        let sent_at = SendInstant::from_runtime(&self.runtime);
+        let request_id = self.generate_message_id_at(sent_at.unix_secs_u64());
+        let group_info = self
+            .groups()
+            .routing_info_with_freshness(group, crate::cache::Freshness::CachePreferred)
+            .await?;
+        let is_lid_mode = group_info.addressing_mode == AddressingMode::Lid;
+        let device_snapshot = self.persistence_manager.get_device_snapshot();
+        let account = device_snapshot.account.as_deref();
+        if device_snapshot.pn.is_none() {
+            return Err(SendError::NotLoggedIn);
+        }
+        if device_snapshot.lid.is_none() {
+            return Err(SendInternalError::MissingOwnLidForGroup.into());
+        }
+
+        let mut pending_targets: Vec<(Vec<Jid>, Vec<u8>)> = Vec::with_capacity(targets.len());
+        for target in targets {
+            let Some(member) = group_info
+                .participants
+                .iter()
+                .find(|member| same_group_user(member, &target.recipient, &group_info))
+                .map(Jid::to_non_ad)
+            else {
+                return Err(SendError::InvalidRequest(format!(
+                    "group-targeted recipient {} is not a group member",
+                    target.recipient
+                )));
+            };
+            let query = if is_lid_mode
+                && member.is_lid()
+                && let Some(phone) = group_info.phone_jid_for_lid_user(&member.user)
+            {
+                phone.to_non_ad()
+            } else {
+                member
+            };
+            let mut devices = self
+                .get_group_user_devices_owned(vec![query])
+                .await
+                .map_err(|e| SendError::Internal(Box::new(e)))?
+                .0;
+            if is_lid_mode {
+                devices = devices
+                    .into_iter()
+                    .map(|device| group_info.phone_device_jid_into_lid(device))
+                    .collect();
+            }
+            devices.retain(|device| !device.is_hosted() && device.device != 99);
+            wacore::types::jid::sort_dedup_by_device(&mut devices);
+            if devices.is_empty() {
+                continue;
+            }
+            let plaintext = wacore::messages::MessageUtils::encode_and_pad(&target.message);
+            pending_targets.push((devices, plaintext));
+        }
+        if pending_targets.is_empty() {
+            return Err(SendError::InvalidRequest(
+                "no devices resolved for group-targeted recipients".into(),
+            ));
+        }
+
+        let all_devices: Vec<Jid> = pending_targets
+            .iter()
+            .flat_map(|(devices, _)| devices.iter().cloned())
+            .collect();
+        let mut lock_keys = self.build_session_lock_keys(&all_devices).await;
+        sort_session_lock_keys(&mut lock_keys);
+        let session_guards = self.session_guards_for(&lock_keys).await;
+        let mut store_adapter = self.signal_adapter().with_session_fence(session_guards);
+        let mut stores = store_adapter.as_signal_stores();
+
+        let mut target_nodes = Vec::new();
+        let mut includes_prekey = false;
+        let mut device_count = 0usize;
+        for (devices, plaintext) in pending_targets {
+            let result = wacore::send::encrypt_for_devices(
+                &*self.runtime,
+                &mut stores,
+                self,
+                &devices,
+                &plaintext,
+                false,
+                None,
+            )
+            .await
+            .map_err(|e| SendError::Internal(Box::new(e)))?;
+            includes_prekey |= result.includes_prekey_message;
+            device_count += result.encrypted_devices.len();
+            target_nodes.extend(result.participant_nodes);
+        }
+        if target_nodes.is_empty() {
+            return Err(SendError::InvalidRequest(
+                "encryption failed for all group-targeted recipients".into(),
+            ));
+        }
+
+        let device_identity = if includes_prekey {
+            wacore::send::needs_device_identity_for_role(
+                true,
+                account,
+                self.sending_identity_role(),
+            )
+            .map_err(|e| SendError::Internal(Box::new(e)))?
+        } else {
+            None
+        };
+
+        if let Some(fallback) = fallback {
+            self.send_message_impl(
+                group.clone(),
+                &fallback,
+                SendPipelineOptions {
+                    sent_at: Some(sent_at),
+                    request_id: Some(&request_id),
+                    group_target_nodes: target_nodes,
+                    group_target_device_identity: device_identity,
+                    ..Default::default()
+                },
+            )
+            .await?;
+        } else {
+            let mut children = Vec::with_capacity(2);
+            children.push(
+                NodeBuilder::new("participants")
+                    .children_vec(target_nodes)
+                    .build(),
+            );
+            if let Some(bytes) = device_identity {
+                children.push(NodeBuilder::new("device-identity").bytes(bytes).build());
+            }
+            let mut builder = NodeBuilder::new("message")
+                .attr("to", group)
+                .attr("id", &request_id)
+                .attr("type", "text");
+            if is_lid_mode {
+                builder = builder.attr("addressing_mode", "lid");
+            }
+            let stanza = builder.children_vec(children).build();
+            let pending =
+                wacore::session_engine::publication::PreparedSignal::new(stanza).begin_commit();
+            let confirmation = self.confirm_signal_state_pre_wire().await?;
+            let stanza = pending.confirm(confirmation).into_payload();
+            self.send_node(stanza).await?;
+        }
+
+        Ok(GroupTargetedResult {
+            message_id: crate::MessageId::try_from(request_id)?,
+            device_count,
+        })
     }
 
     /// Forward an existing message to a chat.
@@ -2986,6 +3295,8 @@ impl Client {
             group_history_notice,
             history_expected_phash,
             mut creation_sender,
+            group_target_nodes,
+            group_target_device_identity,
         } = options;
         // Callers that already stamped their message hand the instant down; the
         // rest sample here so the pipeline below still has exactly one.
@@ -2999,6 +3310,11 @@ impl Client {
             group_repair::GroupIdentitySnapshot::default()
         };
         validate_extra_stanza_nodes(&extra_stanza_nodes)?;
+        if !group_target_nodes.is_empty() && !to.is_group() {
+            return Err(SendError::InvalidRequest(
+                "group-targeted nodes require a group JID".into(),
+            ));
+        }
         if expected_peer_identity.is_some() && (!peer || to.is_group()) {
             return Err(SendError::InvalidRequest(
                 "expected identity requires an individual peer send".into(),
@@ -3121,6 +3437,8 @@ impl Client {
                 group_metadata_freshness,
                 device_freshness,
                 borrowed_message_id,
+                group_target_nodes,
+                group_target_device_identity,
             }))
             .await?
         } else {
@@ -3398,6 +3716,8 @@ impl Client {
             group_metadata_freshness,
             device_freshness,
             borrowed_message_id,
+            group_target_nodes,
+            group_target_device_identity,
         } = request;
         let topology_generation = self.device_topology.current();
         // Every arm of the prepare match below assigns these four.
@@ -3412,7 +3732,7 @@ impl Client {
         let group_ack_phash: Option<wacore_binary::CompactString>;
         let group_devices;
         let mut distribution_guard: Option<async_lock::MutexGuardArc<()>> = None;
-        let node = {
+        let mut node = {
             // No send-level lock: encrypt_group_message serializes the
             // sender-key chain advance per (group, sender) at the cipher.
             let group_info = self
@@ -3800,6 +4120,7 @@ impl Client {
                 }
             }
         };
+        attach_group_target_nodes(&mut node, group_target_nodes, group_target_device_identity)?;
         Ok(SendBranchOutput {
             node: wacore::session_engine::publication::PreparedSignal::new(node),
             msg_secret: outbound_msg_secret,

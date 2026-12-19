@@ -12,14 +12,19 @@ use std::future::Future;
 use std::sync::Arc;
 
 use oktz_core::i18n::{self, keys::log as i18n_log};
-use oktz_plugin_api::{AdaWhatsapp, AksiPeserta, Sock, SockError};
+use oktz_plugin_api::{AdaWhatsapp, AksiPeserta, HasilTargetGrup, Sock, SockError, TargetGrup};
 use serde_json::{Value, json};
 use whatsapp_rust::RevokeType;
+use whatsapp_rust::media::{ImageOptions, image_message};
 use whatsapp_rust::prelude::*;
+use whatsapp_rust::upload::{UploadOptions, UploadResponse};
+use whatsapp_rust::wacore::download::MediaType;
+use whatsapp_rust::wacore::proto_helpers::MessageBuilderExt;
 use whatsapp_rust::wacore_binary::JidExt;
 use whatsapp_rust::{
     ChatActivity, GroupCreateOptions, GroupMetadata, GroupParticipant, GroupParticipantOptions,
-    ParticipantType, ProfilePictureRequest, ProfilePictureTarget, ProfilePictureType,
+    GroupTargetedMessage, ParticipantType, ProfilePictureRequest, ProfilePictureTarget,
+    ProfilePictureType,
 };
 
 /// `Sock` produksi: meneruskan panggilan sinkron plugin ke klien WhatsApp.
@@ -507,6 +512,79 @@ impl Sock for SockKlien {
             },
             "sendMessage",
         )
+    }
+
+    fn kirim_grup_target(
+        &self,
+        grup: &str,
+        publik: Option<&str>,
+        target: &[TargetGrup],
+    ) -> Result<HasilTargetGrup, SockError> {
+        let group = ke_jid(grup, "groupTargeted")?;
+        if target.is_empty() {
+            return Err(SockError::baru("groupTargeted: target kosong"));
+        }
+        let mut daftar = Vec::with_capacity(target.len());
+        for t in target {
+            daftar.push((ke_jid(&t.jid, "groupTargeted")?, t.clone()));
+        }
+        let client = self.client.clone();
+        let publik = publik.map(str::to_string);
+        let hasil = self.tunggu(async move {
+            let fallback = publik.map(wa::Message::text);
+            let mut pesan = Vec::with_capacity(daftar.len());
+            let mut cache_upload: Vec<(Vec<u8>, UploadResponse)> = Vec::new();
+            for (jid, t) in daftar {
+                let ci = if t.mentions.is_empty() {
+                    None
+                } else {
+                    let mut c = wa::ContextInfo::default();
+                    c.mentioned_jid = t.mentions.clone();
+                    Some(c)
+                };
+                let teks_polos = || match &ci {
+                    Some(c) => wa::Message::text_with_context(t.teks.clone(), c.clone()),
+                    None => wa::Message::text(t.teks.clone()),
+                };
+                let mut message = teks_polos();
+                if let Some(bytes) = t.gambar {
+                    let upload =
+                        if let Some((_, up)) = cache_upload.iter().find(|(b, _)| b == &bytes) {
+                            Ok(up.clone())
+                        } else {
+                            match client
+                                .upload(bytes.clone(), MediaType::Image, UploadOptions::default())
+                                .await
+                            {
+                                Ok(up) => {
+                                    cache_upload.push((bytes, up.clone()));
+                                    Ok(up)
+                                }
+                                Err(e) => Err(e),
+                            }
+                        };
+                    if let Ok(up) = upload {
+                        let mut opts = ImageOptions::default().with_caption(t.teks.clone());
+                        if let Some(c) = &ci {
+                            opts = opts.with_context_info(Box::new(c.clone()));
+                        }
+                        message = image_message(up, opts);
+                    }
+                }
+                pesan.push(GroupTargetedMessage {
+                    recipient: jid,
+                    message,
+                });
+            }
+            let res = client
+                .send_group_targeted(&group, fallback, pesan)
+                .await
+                .map_err(|e| e.to_string())?;
+            Ok::<_, String>(HasilTargetGrup {
+                perangkat: res.device_count,
+            })
+        })?;
+        hasil.map_err(SockError::baru)
     }
 }
 

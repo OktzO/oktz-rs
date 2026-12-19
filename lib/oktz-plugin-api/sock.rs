@@ -46,6 +46,26 @@ pub struct AdaWhatsapp {
     pub ada: bool,
 }
 
+/// Satu target pesan privat di dalam grup.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct TargetGrup {
+    /// JID peserta grup (bentuk wire, bisa `@lid` atau `@s.whatsapp.net`).
+    pub jid: String,
+    /// Teks atau caption privat.
+    pub teks: String,
+    /// JID untuk `contextInfo.mentionedJid`.
+    pub mentions: Vec<String>,
+    /// Gambar opsional untuk pesan `imageMessage` personal.
+    pub gambar: Option<Vec<u8>>,
+}
+
+/// Hasil kirim pesan target grup.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct HasilTargetGrup {
+    /// Jumlah node `<to><enc>` yang berhasil dienkripsi.
+    pub perangkat: usize,
+}
+
 /// Perubahan keanggotaan grup.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AksiPeserta {
@@ -160,6 +180,19 @@ pub trait Sock: Send + Sync + std::fmt::Debug {
     /// Dipakai jadibot untuk mengirim kode pairing.
     fn kirim_ke(&self, _jid: &str, _teks: &str) -> Result<(), SockError> {
         Err(SockError::baru("sock tidak mendukung kirim ke jid lain"))
+    }
+
+    /// Kirim pesan grup bertarget: `publik` menjadi ciphertext grup biasa,
+    /// sedangkan tiap target mendapat ciphertext pairwise sendiri yang hanya
+    /// bisa dibaca perangkat target tersebut. `publik: None` berarti tanpa
+    /// fallback grup.
+    fn kirim_grup_target(
+        &self,
+        _grup: &str,
+        _publik: Option<&str>,
+        _target: &[TargetGrup],
+    ) -> Result<HasilTargetGrup, SockError> {
+        Err(SockError::baru("sock tidak mendukung pesan target grup"))
     }
 }
 

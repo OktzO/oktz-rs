@@ -1279,6 +1279,8 @@ pub struct Ctx {
     pub sender: String,
     /// JID tujuan (grup atau privat).
     pub chat: String,
+    /// ID pesan pemicu, dipakai plugin untuk menghapus pesan command.
+    pub trigger_id: String,
     /// JID akun WhatsApp yang menangani pesan ini — satu proses bisa punya
     /// beberapa jadibot yang tersambung sekaligus.
     pub bot_number: String,
@@ -2288,6 +2290,7 @@ impl Default for Ctx {
             args: Vec::new(),
             sender: String::new(),
             chat: String::new(),
+            trigger_id: String::new(),
             bot_number: String::new(),
             mentioned: Vec::new(),
             command: String::new(),

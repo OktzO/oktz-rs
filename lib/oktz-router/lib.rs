@@ -263,6 +263,7 @@ impl<'a, C: RouterContext> Router<'a, C> {
             args: parsed.args.clone(),
             sender: caller.sender.clone(),
             chat: caller.chat.clone(),
+            trigger_id: caller.trigger_id.clone(),
             mentioned: caller.mentioned.clone(),
             command: parsed.command.clone(),
             prefix: parsed.prefix.clone(),
