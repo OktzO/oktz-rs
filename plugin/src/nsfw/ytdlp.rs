@@ -51,12 +51,17 @@ pub(crate) fn argumen_metadata(url: &str) -> Vec<String> {
     ]
 }
 
-pub(crate) fn argumen_unduh(url: &str, tujuan: &Path) -> Vec<String> {
+pub(crate) fn argumen_unduh_format(
+    url: &str,
+    tujuan: &Path,
+    tinggi: u32,
+    max_mb: u32,
+) -> Vec<String> {
     vec![
         "-f".into(),
-        "best[height<=360][ext=mp4]/best[height<=360]/worst".into(),
+        format!("best[height<={tinggi}][ext=mp4]/best[height<={tinggi}]/worst"),
         "--max-filesize".into(),
-        "25M".into(),
+        format!("{max_mb}M"),
         "--no-part".into(),
         "--no-mtime".into(),
         "--no-cache-dir".into(),
@@ -73,6 +78,10 @@ pub(crate) fn argumen_unduh(url: &str, tujuan: &Path) -> Vec<String> {
         "--".into(),
         url.into(),
     ]
+}
+
+pub(crate) fn argumen_unduh(url: &str, tujuan: &Path) -> Vec<String> {
+    argumen_unduh_format(url, tujuan, 360, 25)
 }
 
 fn tujian_str(tujuan: &Path) -> String {
@@ -316,6 +325,41 @@ fn unduh_dengan(biner: &Path, url: &str, dir: &Path) -> Result<(Vec<u8>, String)
     hasil
 }
 
+pub(crate) fn unduh_langsung(url: &str, tinggi: u32, max_mb: u32) -> Result<Vec<u8>, String> {
+    let biner = jalur_ytdlp().ok_or("biner yt-dlp tidak tersedia (bin/yt-dlp)")?;
+    unduh_langsung_dengan(&biner, url, tinggi, max_mb, &std::env::temp_dir())
+}
+
+fn unduh_langsung_dengan(
+    biner: &Path,
+    url: &str,
+    tinggi: u32,
+    max_mb: u32,
+    dir: &Path,
+) -> Result<Vec<u8>, String> {
+    let tujuan = dir.join(format!(
+        "oktz-video-{}-{}-{}.mp4",
+        std::process::id(),
+        SystemNanos::get(),
+        URUT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    let batas_byte = u64::from(max_mb) << 20;
+    let hasil = jalankan(
+        biner,
+        &argumen_unduh_format(url, &tujuan, tinggi, max_mb),
+        TIMEOUT_UNDUH,
+    )
+    .and_then(|_| {
+        let info = std::fs::metadata(&tujuan).map_err(|e| format!("unduhan hilang: {e}"))?;
+        if info.len() == 0 || info.len() > batas_byte {
+            return Err(format!("ukuran video {} byte di luar batas", info.len()));
+        }
+        std::fs::read(&tujuan).map_err(|e| format!("baca unduhan: {e}"))
+    });
+    let _ = std::fs::remove_file(&tujuan);
+    hasil
+}
+
 /// Jalankan yt-dlp (resolusi biner internal) untuk pencarian.
 fn cari(arg: &str) -> Result<String, String> {
     let biner = jalur_ytdlp().ok_or("biner yt-dlp tidak tersedia (bin/yt-dlp)")?;
@@ -500,6 +544,18 @@ mod tests {
     }
 
     #[test]
+    fn argumen_unduh_format_memuat_kualitas_dan_batas() {
+        let a = argumen_unduh_format(
+            "https://example.com/v",
+            Path::new("/tmp/oktz-v.mp4"),
+            480,
+            95,
+        );
+        assert!(a.contains(&"best[height<=480][ext=mp4]/best[height<=480]/worst".to_string()));
+        assert!(a.contains(&"95M".to_string()));
+    }
+
+    #[test]
     fn argumen_metadata_memakai_dash_dash() {
         let a = argumen_metadata("https://www.eporner.com/video-abc/x/");
         assert_eq!(a[a.len() - 2], "--");
@@ -640,6 +696,37 @@ mod tests {
             .filter(|n| n != "yt-dlp")
             .collect();
         assert!(sisa.is_empty(), "mp4 temp tertinggal: {sisa:?}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unduh_langsung_membaca_dan_menghapus_temp() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = temp_uji("oktz-yt-langsung");
+        std::fs::create_dir_all(&dir).unwrap();
+        let biner = dir.join("yt-dlp");
+        std::fs::write(
+            &biner,
+            "#!/bin/sh\n\
+             prev=\"\"\n\
+             for a in \"$@\"; do\n\
+               if [ \"$prev\" = \"-o\" ]; then printf VIDEO > \"$a\"; fi\n\
+               prev=\"$a\"\n\
+             done\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&biner, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let hasil = unduh_langsung_dengan(&biner, "https://example.com/v", 480, 1, &dir).unwrap();
+        assert_eq!(hasil, b"VIDEO");
+        let sisa: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|d| d.ok())
+            .map(|d| d.file_name().to_string_lossy().into_owned())
+            .filter(|n| n != "yt-dlp")
+            .collect();
+        assert!(sisa.is_empty(), "video temp tertinggal: {sisa:?}");
         let _ = std::fs::remove_dir_all(dir);
     }
 

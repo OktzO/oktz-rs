@@ -1,4 +1,4 @@
-use oktz_plugin_api::kartu::{Kartu, KartuHeader, Tombol};
+use oktz_plugin_api::kartu::{Bagian, Baris, Daftar, Kartu, KartuHeader, Tombol};
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 use serde::Deserialize;
 use serde_json::Value;
@@ -177,6 +177,16 @@ fn id_chapter(input: &str) -> Option<String> {
         return None;
     }
     valid_id(raw).then(|| raw.to_string())
+}
+
+fn pisah_halaman(input: &str) -> (String, usize) {
+    let tokens: Vec<&str> = input.split_whitespace().collect();
+    if tokens.len() > 1
+        && let Ok(page) = tokens[tokens.len() - 1].parse::<usize>()
+    {
+        return (tokens[..tokens.len() - 1].join(" "), page);
+    }
+    (input.trim().to_string(), 0)
 }
 
 fn ribuan(n: u64) -> String {
@@ -365,7 +375,7 @@ fn kartu_detail(m: &Manga, http: &dyn oktz_plugin_api::HttpGet) -> Reply {
     };
     Reply::interactive(body)
         .with_header(header)
-        .with_footer("Doujindesu • pilih chapter lewat tombol PDF 📄")
+        .with_footer("Doujindesu • pilih chapter lewat menu PDF 📄")
         .with_button(Tombol::buka_url("🌐 Buka di Doujindesu", url))
         .with_fallback_teks(format!(
             "🔞 *{judul}*\n{}\n📖 {}",
@@ -374,23 +384,26 @@ fn kartu_detail(m: &Manga, http: &dyn oktz_plugin_api::HttpGet) -> Reply {
         ))
 }
 
-fn kartu_chapter(chapters: &[Chapter], prefix: &str) -> Option<Reply> {
-    let daftar: Vec<&Chapter> = chapters
-        .iter()
-        .filter(|c| valid_id(c.id.trim()))
-        .take(BATAS_CHAPTER)
-        .collect();
-    if daftar.is_empty() {
+fn kartu_chapter(chapters: &[Chapter], prefix: &str, slug: &str, page: usize) -> Option<Reply> {
+    let semua: Vec<&Chapter> = chapters.iter().filter(|c| valid_id(c.id.trim())).collect();
+    if semua.is_empty() {
         return None;
     }
-    let mut body = format!(
-        "📖 *Chapter Terbaru* ({}/{})\n",
-        daftar.len(),
-        chapters.len()
+    let total = semua.len();
+    let halaman_maks = total.saturating_sub(1) / BATAS_CHAPTER;
+    let page = page.min(halaman_maks);
+    let mulai = page * BATAS_CHAPTER;
+    let selesai = (mulai + BATAS_CHAPTER).min(total);
+    let daftar = &semua[mulai..selesai];
+    let body = format!(
+        "📖 *Daftar Chapter* ({}-{} dari {})\n> Pilih chapter dari menu untuk download PDF 📄",
+        mulai + 1,
+        selesai,
+        total
     );
-    let mut kartu = Kartu::baru(String::new()).footer("Klik tombol PDF untuk download chapter 📄");
+    let mut bagian = Bagian::baru("Pilih chapter untuk download PDF");
     for (i, c) in daftar.iter().enumerate() {
-        let nomor = angka_chapter(c.number, i + 1);
+        let nomor = angka_chapter(c.number, mulai + i + 1);
         let judul = c
             .title
             .as_deref()
@@ -398,55 +411,89 @@ fn kartu_chapter(chapters: &[Chapter], prefix: &str) -> Option<Reply> {
             .filter(|s| !s.is_empty())
             .map(str::to_string)
             .unwrap_or_else(|| format!("Chapter {nomor}"));
-        body.push_str(&format!(
-            "\n{}. 📄 *Ch. {nomor}* — {judul}\n   🆔 `{}`",
-            i + 1,
-            c.id.trim()
-        ));
+        let judul = ringkas(&judul, 60);
+        let mut deskripsi = String::from("📥 Download PDF");
         if let Some(views) = c.views {
-            body.push_str(&format!(" • 👁️ {}", ribuan(views)));
+            deskripsi.push_str(&format!(" • 👁️ {}", ribuan(views)));
         }
-        kartu = kartu.tombol(Tombol::balas_cepat(
-            format!("📄 PDF Ch.{nomor}"),
-            format!("{prefix}dd chapter {}", c.id.trim()),
-        ));
+        bagian = bagian.baris(
+            Baris::baru(
+                format!("📄 Ch. {nomor} — {judul}"),
+                format!("{prefix}dd chapter {}", c.id.trim()),
+            )
+            .description(deskripsi),
+        );
     }
-    kartu.fallback_teks = Some(body.clone());
-    kartu.body = body;
+    if page > 0 {
+        let baru_mulai = (page - 1) * BATAS_CHAPTER;
+        let baru_selesai = (baru_mulai + BATAS_CHAPTER).min(total);
+        bagian = bagian.baris(
+            Baris::baru(
+                "➡️ Chapter Lebih Baru",
+                format!("{prefix}dd chapters {slug} {}", page - 1),
+            )
+            .description(format!(
+                "Chapter {}-{} (lebih baru)",
+                baru_mulai + 1,
+                baru_selesai
+            )),
+        );
+    }
+    if selesai < total {
+        let lanjut_selesai = (selesai + BATAS_CHAPTER).min(total);
+        bagian = bagian.baris(
+            Baris::baru(
+                "⬅️ Chapter Sebelumnya",
+                format!("{prefix}dd chapters {slug} {}", page + 1),
+            )
+            .description(format!(
+                "Chapter {}-{} (lebih lama)",
+                selesai + 1,
+                lanjut_selesai
+            )),
+        );
+    }
+    let menu = Daftar::baru("📖 Chapter").bagian(bagian).icon("DEFAULT");
+    let mut kartu = Kartu::baru(body.clone())
+        .footer("Doujindesu • pilih chapter di menu untuk download PDF 📄")
+        .tombol(Tombol::pilih(&menu));
+    kartu.fallback_teks = Some(format!("{body}\n🆔 `{slug}`"));
     Some(Reply::Interactive {
         kartu: Box::new(kartu),
     })
 }
 
-fn detail(ctx: &Ctx, input: &str) -> Reply {
-    let Some(slug) = slug_detail(input) else {
-        return Reply::text(format!(
-            "❌ Slug/URL Doujindesu tidak valid.\n\n{}",
-            tempat_pakai(&ctx.prefix)
-        ))
-        .with_reaction("❌");
-    };
+fn ambil_detail(ctx: &Ctx, slug: &str) -> Result<Detail, Box<Reply>> {
     let body = serde_json::json!({ "url": format!("{WEB}/manga/{slug}") });
     let v = match api::post_json(ctx.http.as_ref(), "/download/doujindesu", &body) {
         Ok(v) => v,
         Err(e) if matches!(e.kode.as_str(), "MEDIA_EMPTY" | "NOT_FOUND") => {
-            return Reply::text("⚠️ Manga tidak ditemukan.").with_reaction("❌");
+            return Err(Box::new(
+                Reply::text("⚠️ Manga tidak ditemukan.").with_reaction("❌"),
+            ));
         }
-        Err(e) => return galat(ctx, &e.to_string()),
+        Err(e) => return Err(Box::new(galat(ctx, &e.to_string()))),
     };
     let data = match v.get("data") {
         Some(d) => d,
-        None => return galat(ctx, "respons detail tanpa data"),
+        None => return Err(Box::new(galat(ctx, "respons detail tanpa data"))),
     };
     let mut detail: Detail = match serde_json::from_value(data.clone()) {
         Ok(d) => d,
-        Err(e) => return galat(ctx, &format!("format detail tidak dikenal: {e}")),
+        Err(e) => {
+            return Err(Box::new(galat(
+                ctx,
+                &format!("format detail tidak dikenal: {e}"),
+            )));
+        }
     };
     if detail.manga.chapter_count.is_none() {
         detail.manga.chapter_count = Some(detail.chapters.len());
     }
     if detail.manga.title.trim().is_empty() {
-        return Reply::text("⚠️ Manga tidak ditemukan.").with_reaction("❌");
+        return Err(Box::new(
+            Reply::text("⚠️ Manga tidak ditemukan.").with_reaction("❌"),
+        ));
     }
     let teks_cek = format!(
         "{} {} {} {}",
@@ -456,13 +503,50 @@ fn detail(ctx: &Ctx, input: &str) -> Reply {
         detail.manga.genres.join(" ")
     );
     if !aman(&teks_cek) {
-        return Reply::text("❌ Konten ditolak oleh filter keamanan.").with_reaction("❌");
+        return Err(Box::new(
+            Reply::text("❌ Konten ditolak oleh filter keamanan.").with_reaction("❌"),
+        ));
     }
+    Ok(detail)
+}
+
+fn detail(ctx: &Ctx, input: &str) -> Reply {
+    let (slug_input, page) = pisah_halaman(input);
+    let Some(slug) = slug_detail(&slug_input) else {
+        return Reply::text(format!(
+            "❌ Slug/URL Doujindesu tidak valid.\n\n{}",
+            tempat_pakai(&ctx.prefix)
+        ))
+        .with_reaction("❌");
+    };
+    let detail = match ambil_detail(ctx, &slug) {
+        Ok(d) => d,
+        Err(r) => return *r,
+    };
     let mut daftar = vec![kartu_detail(&detail.manga, ctx.http.as_ref())];
-    if let Some(card) = kartu_chapter(&detail.chapters, &ctx.prefix) {
+    if let Some(card) = kartu_chapter(&detail.chapters, &ctx.prefix, &slug, page) {
         daftar.push(card);
     }
     Reply::sequence(daftar).with_reaction("✅")
+}
+
+fn chapters(ctx: &Ctx, input: &str) -> Reply {
+    let (slug_input, page) = pisah_halaman(input);
+    let Some(slug) = slug_detail(&slug_input) else {
+        return Reply::text(format!(
+            "❌ Slug/URL Doujindesu tidak valid.\n\n{}",
+            tempat_pakai(&ctx.prefix)
+        ))
+        .with_reaction("❌");
+    };
+    let detail = match ambil_detail(ctx, &slug) {
+        Ok(d) => d,
+        Err(r) => return *r,
+    };
+    match kartu_chapter(&detail.chapters, &ctx.prefix, &slug, page) {
+        Some(r) => r.with_reaction("✅"),
+        None => Reply::text("⚠️ Chapter tidak ditemukan.").with_reaction("❌"),
+    }
 }
 
 fn chapter(ctx: &Ctx, input: &str) -> Reply {
@@ -546,6 +630,17 @@ pub fn doujindesu(ctx: Ctx) -> Reply {
                 Reply::text(format!("📖 Pakai: {}dd detail <slug|url>", ctx.prefix))
             } else {
                 detail(&ctx, &sisa)
+            }
+        }
+        "chapters" => {
+            let sisa = args[1..].join(" ");
+            if sisa.trim().is_empty() {
+                Reply::text(format!(
+                    "📖 Pakai: {}dd chapters <slug> <halaman>",
+                    ctx.prefix
+                ))
+            } else {
+                chapters(&ctx, &sisa)
             }
         }
         _ => cari(&ctx, &args.join(" ")),
@@ -753,15 +848,73 @@ mod tests {
         let Reply::Interactive { kartu: chapter } = &daftar[1] else {
             panic!("elemen kedua harus kartu chapter");
         };
-        assert_eq!(chapter.buttons.len(), 10);
-        assert_eq!(chapter.buttons[0].name, "quick_reply");
-        assert_eq!(chapter.buttons[0].params["display_text"], "📄 PDF Ch.12");
-        assert_eq!(chapter.buttons[0].params["id"], ".dd chapter ch-12");
-        assert!(chapter.body.contains("ch-12"));
-        assert!(chapter.body.contains("Ch. 12"));
+        assert_eq!(chapter.buttons.len(), 1);
+        assert_eq!(chapter.buttons[0].name, "single_select");
+        assert_eq!(chapter.buttons[0].params["title"], "📖 Chapter");
+        let rows = chapter.buttons[0].params["sections"][0]["rows"]
+            .as_array()
+            .unwrap();
+        assert_eq!(rows.len(), 11);
+        assert!(
+            rows[0]["title"].as_str().unwrap().contains("Ch. 12"),
+            "{}",
+            rows[0]["title"]
+        );
+        assert_eq!(rows[0]["id"], ".dd chapter ch-12");
+        assert!(
+            rows[0]["description"]
+                .as_str()
+                .unwrap()
+                .contains("Download PDF")
+        );
+        assert_eq!(rows[9]["id"], ".dd chapter ch-3");
+        assert!(
+            rows[10]["title"]
+                .as_str()
+                .unwrap()
+                .contains("Chapter Sebelumnya")
+        );
+        assert_eq!(rows[10]["id"], ".dd chapters big-shot 1");
+        assert!(chapter.body.contains("1-10 dari 12"), "{}", chapter.body);
         assert_eq!(
             http.seen.lock().unwrap()[0],
             "https://oktzofc.cv/api/v1/download/doujindesu"
+        );
+    }
+
+    #[test]
+    fn chapter_halaman_sebelumnya_dan_lebih_baru() {
+        let chapters: Vec<Chapter> = (1..=12)
+            .rev()
+            .map(|n| Chapter {
+                id: format!("ch-{n}"),
+                number: Some(n as f64),
+                title: Some(format!("Big Shot! Chapter {n}")),
+                views: Some(15000 + n),
+            })
+            .collect();
+        let Reply::Interactive { kartu } = kartu_chapter(&chapters, ".", "big-shot", 1).unwrap()
+        else {
+            panic!("harus kartu chapter");
+        };
+        let rows = kartu.buttons[0].params["sections"][0]["rows"]
+            .as_array()
+            .unwrap();
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[0]["id"], ".dd chapter ch-2");
+        assert_eq!(rows[1]["id"], ".dd chapter ch-1");
+        assert!(rows[2]["title"].as_str().unwrap().contains("Lebih Baru"));
+        assert_eq!(rows[2]["id"], ".dd chapters big-shot 0");
+        assert!(kartu.body.contains("11-12 dari 12"), "{}", kartu.body);
+    }
+
+    #[test]
+    fn pisah_halaman_memisahkan_slug_dan_halaman() {
+        assert_eq!(pisah_halaman("big-shot"), ("big-shot".into(), 0));
+        assert_eq!(pisah_halaman("big-shot 2"), ("big-shot".into(), 2));
+        assert_eq!(
+            pisah_halaman("https://doujin.desu.xxx/manga/big-shot 1"),
+            ("https://doujin.desu.xxx/manga/big-shot".into(), 1)
         );
     }
 

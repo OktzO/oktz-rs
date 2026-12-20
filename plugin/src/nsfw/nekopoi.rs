@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use oktz_plugin_api::kartu::{Kartu, KartuHeader, Tombol};
+use oktz_plugin_api::kartu::{Bagian, Baris, Daftar, Kartu, KartuHeader, Tombol};
 use oktz_plugin_api::{Ctx, HttpGet, MediaSource, Reply, plugin};
 use serde::Deserialize;
 use serde_json::Value;
@@ -19,6 +19,13 @@ struct Hasil {
     url: String,
     thumbnail: Option<String>,
     media: Option<MediaSource>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Opsi {
+    label: String,
+    url: String,
+    stream: bool,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -157,6 +164,22 @@ fn url_post(input: &str) -> Option<String> {
     None
 }
 
+fn id_post(post_url: &str, input: &str) -> String {
+    if let Some(id) = post_url
+        .split("?p=")
+        .nth(1)
+        .and_then(|s| s.split(['&', '#']).next())
+        .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit()))
+    {
+        return id.to_string();
+    }
+    let input = input.trim();
+    if !input.is_empty() && input.chars().all(|c| c.is_ascii_digit()) {
+        return input.to_string();
+    }
+    post_url.to_string()
+}
+
 fn link_berguna(l: &Link) -> bool {
     let url = l.url.trim();
     let nama = l.name.trim().to_ascii_lowercase();
@@ -232,6 +255,28 @@ fn label_download(l: &Link) -> String {
         (true, false) => name.to_string(),
         (true, true) => "Download".to_string(),
     }
+}
+
+fn opsi_link(downloads: &[&Link], streams: &[&Stream]) -> Vec<Opsi> {
+    let mut out = Vec::new();
+    for (i, s) in streams.iter().take(3).enumerate() {
+        out.push(Opsi {
+            label: format!("▶️ {}", label_stream(s, i)),
+            url: s.url.trim().to_string(),
+            stream: true,
+        });
+    }
+    for l in downloads {
+        if out.len() == BATAS_BUTTON {
+            break;
+        }
+        out.push(Opsi {
+            label: format!("📥 {}", label_download(l)),
+            url: l.url.trim().to_string(),
+            stream: false,
+        });
+    }
+    out
 }
 
 fn lengkapi_media(http: &dyn HttpGet, hasil: &mut [Hasil]) {
@@ -312,33 +357,44 @@ fn cari(ctx: &Ctx, query: &str) -> Reply {
     reply.with_reaction("✅")
 }
 
+fn daftar_opsi(opsi: &[Opsi], post_ref: &str, prefix: &str) -> Daftar {
+    let mut bagian = Bagian::baru("Pilih video untuk dikirim ke WhatsApp");
+    for (i, o) in opsi.iter().enumerate() {
+        let deskripsi = if o.stream {
+            "Stream • kirim video ke WhatsApp"
+        } else {
+            "Download • kirim video ke WhatsApp"
+        };
+        bagian = bagian.baris(
+            Baris::baru(
+                o.label.clone(),
+                format!("{prefix}nekopoi dl {post_ref} {i}"),
+            )
+            .description(deskripsi),
+        );
+    }
+    Daftar::baru("📥 Download").bagian(bagian).icon("DEFAULT")
+}
+
 fn kartu_detail(
     detail: &Detail,
     post_url: &str,
-    downloads: &[&Link],
-    streams: &[&Stream],
+    post_ref: &str,
+    opsi: &[Opsi],
     http: &dyn HttpGet,
+    prefix: &str,
 ) -> Reply {
+    let total_download = download_berguna(&detail.links).len();
+    let total_stream = stream_berguna(&detail.streams).len();
     let mut body = format!("🔞 *{}*\n━━━━━━━━━━━━━━\n", detail.title);
     body.push_str(&format!(
         "🎬 *Tipe:* Video\n📥 *Download:* {} link\n📺 *Stream:* {} embed\n",
-        downloads.len(),
-        streams.len()
+        total_download, total_stream
     ));
-    if !streams.is_empty() {
-        body.push_str("\n🎞️ *Stream:*\n");
-        for (i, s) in streams.iter().enumerate() {
-            body.push_str(&format!("• ▶️ {}\n", label_stream(s, i)));
-        }
-    }
-    if !downloads.is_empty() {
-        body.push_str("\n📥 *Download:*\n");
-        for l in downloads {
-            body.push_str(&format!("• {} {}\n", "📄", label_download(l)));
-        }
-    }
-    if streams.is_empty() && downloads.is_empty() {
+    if opsi.is_empty() {
         body.push_str("\n⚠️ Tidak ada link yang bisa dipakai.");
+    } else {
+        body.push_str("\n👇 Pilih *Download* di menu bawah untuk mengirim video ke WhatsApp.");
     }
     let thumb = detail
         .thumbnail
@@ -348,87 +404,47 @@ fn kartu_detail(
         .judul("🔞 Nekopoi")
         .subjudul("🎬 Video")
         .media(api::gambar_card(http, thumb));
-    Reply::interactive(body)
+    let mut reply = Reply::interactive(body)
         .with_header(header)
-        .with_footer("Nekopoi • pilih link lewat tombol 🎬")
-        .with_button(Tombol::buka_url("🌐 Buka di Nekopoi", post_url.to_string()))
-        .with_fallback_teks(format!(
-            "🔞 *{}*\n🗒️ {} download, {} stream\n🔗 {post_url}",
-            detail.title,
-            downloads.len(),
-            streams.len()
-        ))
+        .with_footer("Nekopoi • pilih menu Download untuk kirim video 🎬")
+        .with_button(Tombol::buka_url("🌐 Buka di Nekopoi", post_url.to_string()));
+    if !opsi.is_empty() {
+        reply = reply.with_button(Tombol::pilih(&daftar_opsi(opsi, post_ref, prefix)));
+    }
+    reply.with_fallback_teks(format!(
+        "🔞 *{}*\n📥 {} download, {} stream\n🔗 {post_url}",
+        detail.title, total_download, total_stream
+    ))
 }
 
-fn kartu_link(downloads: &[&Link], streams: &[&Stream]) -> Vec<Reply> {
-    let mut aksi: Vec<(String, String)> = Vec::new();
-    for (i, s) in streams.iter().take(3).enumerate() {
-        aksi.push((
-            format!("▶️ {}", label_stream(s, i)),
-            s.url.trim().to_string(),
-        ));
-    }
-    for l in downloads {
-        if aksi.len() == BATAS_BUTTON {
-            break;
-        }
-        aksi.push((
-            format!("📥 {}", label_download(l)),
-            l.url.trim().to_string(),
-        ));
-    }
-    let total = aksi.len();
-    aksi.chunks(3)
-        .enumerate()
-        .map(|(chunk_idx, chunk)| {
-            let mulai = chunk_idx * 3 + 1;
-            let selesai = mulai + chunk.len() - 1;
-            let mut kartu = Kartu::baru(format!(
-                "🎬 *Pilih Link Video* ({mulai}-{selesai} dari {total})\n\nKlik tombol untuk buka stream atau download."
-            ))
-            .footer("Nekopoi • link pihak ketiga 🎬");
-            let fallback = chunk
-                .iter()
-                .map(|(label, url)| format!("• {label}: {url}"))
-                .collect::<Vec<_>>()
-                .join("\n");
-            for (label, url) in chunk {
-                kartu = kartu.tombol(Tombol::buka_url(label.clone(), url.clone()));
-            }
-            kartu.fallback_teks = Some(format!("🎬 *Link Video*\n{fallback}"));
-            Reply::Interactive {
-                kartu: Box::new(kartu),
-            }
-        })
-        .collect()
-}
-
-fn detail(ctx: &Ctx, input: &str) -> Reply {
-    let Some(post_url) = url_post(input) else {
-        return Reply::text(format!(
-            "❌ ID/URL Nekopoi tidak valid.\n\n{}",
-            tempat_pakai(&ctx.prefix)
-        ))
-        .with_reaction("❌");
-    };
+fn ambil_detail(ctx: &Ctx, post_url: &str) -> Result<Detail, Box<Reply>> {
     let body = serde_json::json!({ "url": post_url });
     let v = match api::post_json(ctx.http.as_ref(), "/download/nekopoi", &body) {
         Ok(v) => v,
         Err(e) if matches!(e.kode.as_str(), "MEDIA_EMPTY" | "NOT_FOUND") => {
-            return Reply::text("⚠️ Post Nekopoi tidak ditemukan.").with_reaction("❌");
+            return Err(Box::new(
+                Reply::text("⚠️ Post Nekopoi tidak ditemukan.").with_reaction("❌"),
+            ));
         }
-        Err(e) => return galat(ctx, &e.to_string()),
+        Err(e) => return Err(Box::new(galat(ctx, &e.to_string()))),
     };
     let data = match v.get("data") {
         Some(d) => d,
-        None => return galat(ctx, "respons detail tanpa data"),
+        None => return Err(Box::new(galat(ctx, "respons detail tanpa data"))),
     };
     let detail: Detail = match serde_json::from_value(data.clone()) {
         Ok(d) => d,
-        Err(e) => return galat(ctx, &format!("format detail tidak dikenal: {e}")),
+        Err(e) => {
+            return Err(Box::new(galat(
+                ctx,
+                &format!("format detail tidak dikenal: {e}"),
+            )));
+        }
     };
     if detail.title.trim().is_empty() {
-        return Reply::text("⚠️ Post Nekopoi tidak ditemukan.").with_reaction("❌");
+        return Err(Box::new(
+            Reply::text("⚠️ Post Nekopoi tidak ditemukan.").with_reaction("❌"),
+        ));
     }
     let teks_cek = format!(
         "{} {}",
@@ -442,25 +458,77 @@ fn detail(ctx: &Ctx, input: &str) -> Reply {
             .join(" ")
     );
     if !aman(&teks_cek) {
-        return Reply::text("❌ Konten ditolak oleh filter keamanan.").with_reaction("❌");
+        return Err(Box::new(
+            Reply::text("❌ Konten ditolak oleh filter keamanan.").with_reaction("❌"),
+        ));
     }
+    Ok(detail)
+}
+
+fn detail(ctx: &Ctx, input: &str) -> Reply {
+    let Some(post_url) = url_post(input) else {
+        return Reply::text(format!(
+            "❌ ID/URL Nekopoi tidak valid.\n\n{}",
+            tempat_pakai(&ctx.prefix)
+        ))
+        .with_reaction("❌");
+    };
+    let detail = match ambil_detail(ctx, &post_url) {
+        Ok(d) => d,
+        Err(r) => return *r,
+    };
     let post_url = detail
         .post_url
         .as_deref()
         .filter(|u| host_diizinkan(u, &["nekopoi.care"]))
         .unwrap_or(&post_url)
         .to_string();
+    let post_ref = id_post(&post_url, input);
     let downloads = download_berguna(&detail.links);
     let streams = stream_berguna(&detail.streams);
-    let mut daftar = vec![kartu_detail(
+    let opsi = opsi_link(&downloads, &streams);
+    kartu_detail(
         &detail,
         &post_url,
-        &downloads,
-        &streams,
+        &post_ref,
+        &opsi,
         ctx.http.as_ref(),
-    )];
-    daftar.extend(kartu_link(&downloads, &streams));
-    Reply::sequence(daftar).with_reaction("✅")
+        &ctx.prefix,
+    )
+    .with_reaction("✅")
+}
+
+fn unduh_pilihan(ctx: &Ctx, post_ref: &str, idx: usize) -> Reply {
+    let Some(post_url) = url_post(post_ref) else {
+        return Reply::text(format!(
+            "❌ ID/URL Nekopoi tidak valid.\n\n{}",
+            tempat_pakai(&ctx.prefix)
+        ))
+        .with_reaction("❌");
+    };
+    let detail = match ambil_detail(ctx, &post_url) {
+        Ok(d) => d,
+        Err(r) => return *r,
+    };
+    let downloads = download_berguna(&detail.links);
+    let streams = stream_berguna(&detail.streams);
+    let opsi = opsi_link(&downloads, &streams);
+    let Some(pilihan) = opsi.get(idx) else {
+        return Reply::text("❌ Pilihan download tidak ditemukan.").with_reaction("❌");
+    };
+    let bytes = match super::ytdlp::unduh_langsung(&pilihan.url, 480, 95) {
+        Ok(b) => b,
+        Err(e) => return galat(ctx, &format!("gagal download video: {e}")),
+    };
+    let label = pilihan.label.trim_start_matches(|c: char| {
+        c == '📥' || c == '▶' || c == '\u{fe0f}' || c.is_whitespace()
+    });
+    let caption = format!("🔞 *{}*\n📥 {}", detail.title, label);
+    Reply::video(
+        MediaSource::bytes(bytes).with_mimetype("video/mp4"),
+        caption,
+    )
+    .with_reaction("✅")
 }
 
 fn tempat_pakai(prefix: &str) -> String {
@@ -506,14 +574,36 @@ pub fn nekopoi(ctx: Ctx) -> Reply {
     let Some(first) = args.first() else {
         return Reply::text(tempat_pakai(&ctx.prefix));
     };
-    if first.eq_ignore_ascii_case("detail") {
-        let sisa = args[1..].join(" ");
-        if sisa.trim().is_empty() {
-            return Reply::text(format!("🎬 Pakai: {}nekopoi detail <id|url>", ctx.prefix));
+    match first.to_ascii_lowercase().as_str() {
+        "detail" => {
+            let sisa = args[1..].join(" ");
+            if sisa.trim().is_empty() {
+                return Reply::text(format!("🎬 Pakai: {}nekopoi detail <id|url>", ctx.prefix));
+            }
+            detail(&ctx, &sisa)
         }
-        return detail(&ctx, &sisa);
+        "dl" | "download" => {
+            let sisa = &args[1..];
+            if sisa.len() < 2 {
+                return Reply::text(format!(
+                    "📥 Pakai: {}nekopoi dl <id|url> <nomor>",
+                    ctx.prefix
+                ));
+            }
+            let Some(idx) = sisa.last().and_then(|s| s.parse::<usize>().ok()) else {
+                return Reply::text("❌ Nomor download tidak valid.").with_reaction("❌");
+            };
+            let post_ref = sisa[..sisa.len() - 1].join(" ");
+            if post_ref.trim().is_empty() {
+                return Reply::text(format!(
+                    "📥 Pakai: {}nekopoi dl <id|url> <nomor>",
+                    ctx.prefix
+                ));
+            }
+            unduh_pilihan(&ctx, post_ref.trim(), idx)
+        }
+        _ => cari(&ctx, &args.join(" ")),
     }
-    cari(&ctx, &args.join(" "))
 }
 
 #[cfg(test)]
@@ -640,7 +730,7 @@ mod tests {
     }
 
     #[test]
-    fn detail_menampilkan_thumbnail_dan_membatasi_sepuluh_button_link() {
+    fn detail_menampilkan_thumbnail_dan_list_menu_download() {
         let mut links = Vec::new();
         for quality in ["1080p", "720p", "480p", "360p"] {
             for name in ["Mp4Upload", "Pixeldrain", "Mirror"] {
@@ -679,45 +769,81 @@ mod tests {
         .to_string();
         let http = Stub::json(&body);
         let r = inti(run(http.clone(), &["detail", "65088"]));
-        let Reply::Sequence(daftar) = r else {
-            panic!("detail harus sequence kartu, dapat {r:?}");
-        };
-        let Reply::Interactive { kartu: detail } = &daftar[0] else {
-            panic!("elemen pertama harus kartu detail");
+        let Reply::Interactive { kartu: detail } = r else {
+            panic!("detail harus satu kartu interaktif, dapat {r:?}");
         };
         assert!(detail.header.as_ref().unwrap().media.is_some());
         assert!(detail.body.contains("Video Uji"));
         assert!(detail.body.contains("Download:* 12 link"));
         assert!(detail.body.contains("Stream:* 3 embed"));
-        assert!(detail.body.contains("1080p Mp4Upload"));
         assert!(!detail.body.contains("bit.ly"));
-        assert_eq!(detail.buttons.len(), 1);
+        assert_eq!(detail.buttons.len(), 2);
         assert_eq!(detail.buttons[0].name, "cta_url");
         assert_eq!(
             detail.buttons[0].params["url"],
             "https://nekopoi.care/l2d-video/"
         );
-
-        let mut semua = Vec::new();
-        for kartu in &daftar[1..] {
-            let Reply::Interactive { kartu } = kartu else {
-                panic!("elemen link harus kartu");
-            };
-            assert!(kartu.buttons.len() <= 3, "cta_url maks 3 per kartu");
-            for b in &kartu.buttons {
-                assert_eq!(b.name, "cta_url");
-                let url = b.params["url"].as_str().unwrap();
-                assert!(url.starts_with("https://"), "{url}");
-                assert!(!url.contains("bit.ly"), "{url}");
-                assert!(!url.contains("nekopoi.care"), "{url}");
-            }
-            semua.extend(kartu.buttons.iter().cloned());
-        }
-        assert_eq!(semua.len(), 10);
-        assert_eq!(semua[0].params["url"], "https://playmogo.com/e/a");
+        assert_eq!(detail.buttons[1].name, "single_select");
+        assert_eq!(detail.buttons[1].params["title"], "📥 Download");
+        let rows = detail.buttons[1].params["sections"][0]["rows"]
+            .as_array()
+            .unwrap();
+        assert_eq!(rows.len(), 10);
+        assert_eq!(rows[0]["title"], "▶️ Stream 1");
+        assert_eq!(rows[0]["id"], ".nekopoi dl 65088 0");
+        assert!(
+            rows.iter()
+                .all(|r| !r["id"].as_str().unwrap().contains("https://"))
+        );
+        assert_eq!(rows[9]["id"], ".nekopoi dl 65088 9");
+        assert!(
+            rows.iter()
+                .any(|r| r["title"].as_str().unwrap().contains("1080p Mp4Upload"))
+        );
         assert_eq!(
             http.seen.lock().unwrap()[0],
             "https://oktzofc.cv/api/v1/download/nekopoi"
+        );
+    }
+
+    #[test]
+    fn dl_menolak_pilihan_di_luar_daftar() {
+        let body = serde_json::json!({
+            "success": true,
+            "data": {
+                "post_url": "https://nekopoi.care/?p=65088",
+                "title": "Video Uji",
+                "links": [],
+                "streams": [{"name": "Stream 1", "url": "https://playmogo.com/e/a"}]
+            }
+        })
+        .to_string();
+        let http = Stub::json(&body);
+        let r = inti(run(http.clone(), &["dl", "65088", "99"]));
+        let teks = r.without_mutations().text_body().unwrap().to_string();
+        assert!(teks.contains("tidak ditemukan"), "{teks}");
+        assert_eq!(
+            http.seen.lock().unwrap()[0],
+            "https://oktzofc.cv/api/v1/download/nekopoi"
+        );
+    }
+
+    #[test]
+    fn id_post_mengutamakan_id_numerik() {
+        assert_eq!(
+            id_post(
+                "https://nekopoi.care/?p=8724",
+                "https://nekopoi.care/video/"
+            ),
+            "8724"
+        );
+        assert_eq!(id_post("https://nekopoi.care/l2d-video/", "65088"), "65088");
+        assert_eq!(
+            id_post(
+                "https://nekopoi.care/l2d-video/",
+                "https://nekopoi.care/l2d-video/"
+            ),
+            "https://nekopoi.care/l2d-video/"
         );
     }
 
