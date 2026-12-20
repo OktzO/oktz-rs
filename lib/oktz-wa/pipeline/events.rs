@@ -1,0 +1,367 @@
+//! Event loop dan lifecycle pipeline.
+
+use super::*;
+
+impl Pipeline {
+    /// Kapasitas antrean inbound. Fixed, bukan tak berbatas: `handle_event`
+    /// sinkron dan dipanggil INLINE di bus event (wacore-0.7.0
+    /// `src/types/events.rs:609-621`), jadi satu-satunya operasi yang aman di
+    /// sana adalah `try_send` — `send().await` akan menahan seluruh dispatch
+    /// event bot, dan `send_blocking` bisa deadlock kalau handler-nya jalan di
+    /// thread tokio worker. Channel tak berbatas (pola `ChannelEventHandler`,
+    /// `events.rs:362-370`) bebas deadlock tapi membiarkan memory tumbuh tanpa
+    /// batas saat bot tidak mampu mengikuti, jadi dipakai capacity tetap.
+    const INGEST_CAPACITY: usize = 256;
+
+    /// Drain antrean: satu pesan → satu [`Pipeline::process`].
+    ///
+    /// Dipisah dari [`Pipeline::attach`] supaya loop ini bisa diuji dengan
+    /// channel buatan sendiri — `attach` sendiri butuh `Arc<Client>` sungguhan.
+    ///
+    /// Berhenti hanya kalau semua `tx` di-drop, yaitu saat `Pipeline` beserta
+    /// task ini dijatuhkan.
+    pub async fn run(self: Arc<Self>, rx: IngestRx) {
+        use std::collections::HashMap;
+        use std::sync::Arc as StdArc;
+        // Batas pesan in-flight. Pemrosesan didominasi I/O (kirim WA, HTTP
+        // plugin, unduh media), bukan CPU, jadi 4× vCPU dengan lantai 8 dan
+        // plafon 32 — 1 vCPU tetap 8, cukup paralel tanpa thrash.
+        let sem = StdArc::new(tokio::sync::Semaphore::new(paralel_maks()));
+        let pending = StdArc::new(tokio::sync::Semaphore::new(Self::INGEST_CAPACITY));
+        let mut tails: HashMap<String, tokio::task::JoinHandle<()>> = HashMap::new();
+        while let Ok(m) = rx.recv().await {
+            let chat = m.info.source.chat.to_string();
+            let prev = tails.remove(&chat);
+            // Buang handle chat yang sudah selesai: tanpa ini peta tumbuh satu
+            // entri per JID unik selamanya — leak lambat di bot berumur
+            // panjang. Handle chat ini sudah di-`remove` di atas, jadi urutan
+            // per-chat tetap utuh.
+            tails.retain(|_, h| !h.is_finished());
+            if tails.capacity() > 4 * tails.len().max(64) {
+                tails.shrink_to_fit();
+            }
+            // Slot pending membatasi task yang menunggu antrean per-chat tanpa
+            // memakan permit proses — kalau tidak, satu chat lambat menyedot
+            // semua permit dan chat lain ikut mandek.
+            let Ok(slot) = pending.clone().acquire_owned().await else {
+                break;
+            };
+            let this = self.clone();
+            let sem = sem.clone();
+            let h = tokio::spawn(async move {
+                let _slot = slot;
+                if let Some(p) = prev {
+                    let _ = p.await;
+                }
+                let Ok(_permit) = sem.acquire_owned().await else {
+                    return;
+                };
+                match this.process(&m, now_ms()).await {
+                    Ok(o) => {
+                        tracing::debug!(id = %crate::observability::redaksi_log(&m.info.id), chat = %crate::observability::redaksi_log(&m.info.source.chat.to_string()), sender = %crate::observability::redaksi_log(&m.info.source.sender.to_string()), outcome = ?o, "pesan inbound diproses")
+                    }
+                    Err(e) => {
+                        tracing::error!(
+                            error = %e,
+                            id = %crate::observability::redaksi_log(&m.info.id),
+                            "{}",
+                            i18n::log_text(i18n_log::PIPELINE_MSG_FAILED)
+                        );
+                        this.kirim_pesan_error(&m, &e).await;
+                    }
+                }
+            });
+            tails.insert(chat, h);
+        }
+        for (_, h) in tails {
+            let _ = h.await;
+        }
+        tracing::debug!("antrean pesan ditutup; loop pipeline berhenti");
+    }
+
+    /// Lepas semua yang mengikat pipeline ke klien event dan hentikan worker.
+    ///
+    /// Tanpa ini `PipelineWiring::hentikan` hanya membuang `Arc<Pipeline>` dari
+    /// `live`; worker masih memegang `Arc<Pipeline>` → `Subscription` +
+    /// `ClientSender` (yang memegang `Arc<Client>`) tidak pernah di-drop.
+    pub async fn shutdown(&self) {
+        let sub = self
+            .subscription
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        drop(sub);
+        let lease = self
+            .enc_decrypt_failed_lease
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        drop(lease);
+        let tasks = {
+            let mut slot = self.worker_tasks.lock().unwrap_or_else(|e| e.into_inner());
+            std::mem::take(&mut *slot)
+        };
+        for t in &tasks {
+            t.abort();
+        }
+        for t in tasks {
+            let _ = t.await;
+        }
+        // Flush sisa EXP tertunda sebelum membersihkan cache memori.
+        self.flush_exp(now_ms()).await;
+        // Lepas seluruh cache RAM per-koneksi (penting terutama saat jadibot berhenti).
+        self.plugin_src
+            .rosters
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
+        {
+            let mut m = self
+                .plugin_src
+                .recent_media
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            m.clear();
+            m.shrink_to_fit();
+        }
+        {
+            let mut m = self
+                .plugin_src
+                .recent_media_data
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            m.clear();
+            m.shrink_to_fit();
+        }
+        {
+            let mut m = self
+                .plugin_src
+                .lid_cache
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            *m = None;
+        }
+        {
+            let mut m = self.wrapped.lock().unwrap_or_else(|e| e.into_inner());
+            m.map.clear();
+            m.map.shrink_to_fit();
+        }
+        {
+            self.dedup
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clear();
+        }
+        self.send_throttle.clear();
+    }
+
+    /// Daftarkan handler ke bus event dan mulai task async pemroses.
+    ///
+    /// Aman dipanggil lebih dari sekali: `Event::Connected` dikirim ulang per
+    /// generasi koneksi (`whatsapp-rust/src/client/lifecycle.rs:230`),
+    /// jadi reconnect menjalankan `on_ready` lagi. `Subscription` lama di-drop
+    /// (`wacore/src/types/events.rs:538-544`) → handler lama unsubscribe
+    /// → `tx`-nya hilang → task lama keluar dari [`Pipeline::run`]. Kalau tidak,
+    /// dua loop hidup dan satu pesan dibalas dua kali.
+    pub fn attach(self: &Arc<Self>, client: &Arc<Client>) {
+        let (tx, rx) = whatsapp_rust::async_channel::bounded(Self::INGEST_CAPACITY);
+        let (grup_tx, grup_rx) = whatsapp_rust::async_channel::bounded(Self::INGEST_CAPACITY);
+        let (spr_tx, spr_rx) = whatsapp_rust::async_channel::bounded(Self::INGEST_CAPACITY);
+        let handler = Arc::new(PipelineHandler {
+            tx,
+            grup: grup_tx,
+            spr: spr_tx,
+            ban: Arc::clone(&self.ban),
+        });
+        let sub = client.subscribe(
+            EventInterest::of(&[
+                EventKind::Messages,
+                EventKind::GroupUpdate,
+                EventKind::TemporaryBan,
+                EventKind::ReachoutTimelockUpdate,
+                EventKind::EncDecryptFailed,
+            ]),
+            handler,
+        );
+        {
+            let mut lease = self
+                .enc_decrypt_failed_lease
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            *lease = Some(client.acquire_enc_decrypt_failed_forwarding());
+        }
+        let mut slot = self.subscription.lock().unwrap_or_else(|e| e.into_inner());
+        *slot = Some(sub);
+        drop(slot);
+        // Batalkan worker generasi sebelumnya sebelum spawn baru, supaya
+        // reconnect/attach ulang tidak meninggalkan task yatim.
+        let mut tasks = self.worker_tasks.lock().unwrap_or_else(|e| e.into_inner());
+        for t in tasks.drain(..) {
+            t.abort();
+        }
+        drop(tasks);
+        let h1 = tokio::spawn(self.clone().run(rx));
+        let h2 = tokio::spawn(self.clone().run_grup(grup_rx));
+        let h3 = tokio::spawn(self.clone().run_spr_markers(spr_rx));
+        let mut tasks = self.worker_tasks.lock().unwrap_or_else(|e| e.into_inner());
+        tasks.push(h1);
+        tasks.push(h2);
+        tasks.push(h3);
+        tasks.push(tokio::spawn(
+            self.clone().run_exp_flush(Self::SELF_FLUSH_IDLE_TICKS),
+        ));
+    }
+
+    pub(super) async fn run_spr_markers(self: Arc<Self>, rx: SprRx) {
+        while let Ok(job) = rx.recv().await {
+            self.handle_spr_marker(job).await;
+        }
+    }
+
+}
+
+/// Sisi terima antrean inbound. Alias supaya tanda tangan `run`/`attach`
+/// tidak menulis ulang path crate.
+pub type IngestRx = whatsapp_rust::async_channel::Receiver<InboundMessage>;
+pub(super) type IngestTx = whatsapp_rust::async_channel::Sender<InboundMessage>;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SprMarkerJob {
+    pub chat: String,
+    pub sender: String,
+    pub sender_alt: Option<String>,
+    pub id: String,
+}
+
+pub type SprRx = whatsapp_rust::async_channel::Receiver<SprMarkerJob>;
+pub(super) type SprTx = whatsapp_rust::async_channel::Sender<SprMarkerJob>;
+
+/// Sisi terima antrean update peserta grup.
+pub type GrupRx = whatsapp_rust::async_channel::Receiver<UpdateGrup>;
+pub(super) type GrupTx = whatsapp_rust::async_channel::Sender<UpdateGrup>;
+
+pub(super) fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+/// Batas pesan diproses bersamaan. Didominasi I/O, jadi 4× vCPU dengan lantai 8
+/// dan plafon 32; satu vCPU tetap dapat 8 supaya tidak thrash.
+pub(super) fn paralel_maks() -> usize {
+    let n = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1);
+    n.saturating_mul(4).clamp(8, 32)
+}
+
+/// Menerima event dan mengantre ke task pemrosesan.
+///
+/// Satu-satunya pekerjaan di sini adalah `try_send`. Dipanggil inline di
+/// thread mana pun yang sedang memproses stanza, jadi tidak boleh-blocking,
+/// tidak boleh async, dan tidak boleh panik.
+pub(super) struct PipelineHandler {
+    pub(super) tx: IngestTx,
+    pub(super) grup: GrupTx,
+    pub(super) spr: SprTx,
+    pub(super) ban: Arc<crate::ban::BanState>,
+}
+
+impl EventHandler for PipelineHandler {
+    fn handle_event(&self, event: Arc<Event>) {
+        match &*event {
+            Event::TemporaryBan(ban) => {
+                tracing::warn!(
+                    code = %ban.code,
+                    detik = ban.expire.as_secs(),
+                    "{}",
+                    i18n::log_text(i18n_log::PIPELINE_WA_LIMITED)
+                );
+                self.ban
+                    .on_temporary_ban(ban.expire, std::time::Instant::now());
+                return;
+            }
+            Event::ReachoutTimelockUpdate(update) => {
+                tracing::info!(
+                    aktif = ?update.state.is_active,
+                    "{}",
+                    i18n::log_text(i18n_log::PIPELINE_REACHOUT_CHANGED)
+                );
+                self.ban.on_reachout(update.state.is_active);
+                return;
+            }
+            Event::EncDecryptFailed(failed) => {
+                if failed.enc_type.as_deref() == Some("skmsg")
+                    && matches!(
+                        failed.reason,
+                        whatsapp_rust::wacore::types::events::EncDecryptFailureReason::MalformedNode
+                    )
+                    && failed.info.source.is_group
+                    && !failed.info.source.is_from_me
+                {
+                    let chat = failed.info.source.chat.to_string();
+                    if chat.ends_with("@g.us") {
+                        let job = SprMarkerJob {
+                            chat,
+                            sender: failed.info.source.sender.to_string(),
+                            sender_alt: failed
+                                .info
+                                .source
+                                .sender_alt
+                                .as_ref()
+                                .map(|j| j.to_string()),
+                            id: failed.info.id.as_str().to_string(),
+                        };
+                        let _ = self.spr.try_send(job);
+                    }
+                }
+                return;
+            }
+            _ => {}
+        }
+        // Satu langganan dua bentuk: update grup dicoba dulu (murah, cuma
+        // cocokkan varian), sisanya jalur pesan seperti sebelumnya.
+        if let Some(u) = grup_event::UpdateGrup::dari_event(&event) {
+            if let Err(e) = self.grup.try_send(u) {
+                tracing::warn!(
+                    error = %e,
+                    queue = Pipeline::INGEST_CAPACITY,
+                    "{}",
+                    i18n::log_text(i18n_log::PIPELINE_GROUP_QUEUE_FULL)
+                );
+            }
+            return;
+        }
+        let Event::Messages(batch) = &*event else {
+            return;
+        };
+        for m in batch.iter() {
+            self.ban.note_inbound(&m.info.source.chat.to_string());
+            // Penuh = bot tidak mampu mengikuti. Menunggu di sini akan menahan
+            // bus, jadi yang tersisa adalah buang + catat: menelan perintah
+            // tanpa jejak jauh lebih sulit dicari daripada satu baris warn.
+            if let Err(e) = self.tx.try_send(m.clone()) {
+                tracing::warn!(
+                    error = %e,
+                    id = %m.info.id,
+                    chat = %m.info.source.chat,
+                    queue = Pipeline::INGEST_CAPACITY,
+                    "{}",
+                    i18n::log_text(i18n_log::PIPELINE_MSG_QUEUE_FULL)
+                );
+            }
+        }
+    }
+
+    fn interest(&self) -> EventInterest {
+        EventInterest::of(&[
+            EventKind::Messages,
+            EventKind::GroupUpdate,
+            EventKind::TemporaryBan,
+            EventKind::ReachoutTimelockUpdate,
+            EventKind::EncDecryptFailed,
+        ])
+    }
+}
+

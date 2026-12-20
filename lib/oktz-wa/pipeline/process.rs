@@ -1,0 +1,1104 @@
+//! Inti pemrosesan pesan inbound.
+
+use super::*;
+
+impl Pipeline {
+    /// Semburkan daftar premium/partner baru ke identity tanpa restart.
+    ///
+    /// Dipanggil setelah mutasi `SetSetting { premiumUsers | partnerUsers }`
+    /// diterapkan — `.addpremium` harus langsung berlaku pada pesan berikutnya.
+    pub(super) fn refresh_identity_premium(&self, premium: Vec<Value>, partner: Vec<Value>) {
+        let mut id = self.identity.write().unwrap_or_else(|e| e.into_inner());
+        let now = crate::bot::now_ms();
+        id.premium = crate::bot::status_active_ids(&premium, now)
+            .into_iter()
+            .collect();
+        id.partners = crate::bot::status_active_ids(&partner, now)
+            .into_iter()
+            .collect();
+        // Owner dan partner ikut premium.
+        let owners = id.owners.clone();
+        let partners = id.partners.clone();
+        for o in owners {
+            id.premium.insert(o);
+        }
+        for p in partners {
+            id.premium.insert(p);
+        }
+    }
+
+    pub(super) fn sweep_expired_status(&self, now_ms: i64) {
+        use std::sync::atomic::Ordering;
+        let prev = self.last_sweep_ms.load(Ordering::Acquire);
+        if prev != 0 && now_ms.saturating_sub(prev) < 60_000 {
+            return;
+        }
+        if self
+            .last_sweep_ms
+            .compare_exchange(prev, now_ms, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return;
+        }
+
+        let settings = self.ctx.settings_entry();
+        let premium_entries = crate::bot::status_entries(&settings, "premiumUsers", &["premium"]);
+        let partner_entries =
+            crate::bot::status_entries(&settings, "partnerUsers", &["partner", "partnerList"]);
+
+        let mut premium_active = Vec::new();
+        let mut premium_expired = Vec::new();
+        for v in premium_entries {
+            if crate::bot::status_is_active(&v, now_ms) {
+                premium_active.push(v);
+            } else if let Some(id) = crate::bot::status_id(&v) {
+                premium_expired.push(id);
+            }
+        }
+        let mut partner_active = Vec::new();
+        let mut partner_expired = Vec::new();
+        for v in partner_entries {
+            if crate::bot::status_is_active(&v, now_ms) {
+                partner_active.push(v);
+            } else if let Some(id) = crate::bot::status_id(&v) {
+                partner_expired.push(id);
+            }
+        }
+
+        let canonical_premium = settings
+            .get("premiumUsers")
+            .and_then(Value::as_array)
+            .is_some();
+        let canonical_partner = settings
+            .get("partnerUsers")
+            .and_then(Value::as_array)
+            .is_some();
+        if (!canonical_premium || !canonical_partner)
+            && let Some(dir) = self.ctx.path.parent()
+        {
+            let gabung = |out: &mut Vec<Value>, entries: Vec<Value>| {
+                for v in entries {
+                    if !crate::bot::status_is_active(&v, now_ms) {
+                        continue;
+                    }
+                    let dup = crate::bot::status_id(&v).is_some_and(|id| {
+                        out.iter()
+                            .any(|e| crate::bot::status_id(e).as_ref() == Some(&id))
+                    });
+                    if !dup {
+                        out.push(v);
+                    }
+                }
+            };
+            if !canonical_premium {
+                gabung(
+                    &mut premium_active,
+                    crate::bot::status_file_entries(dir, "premium.json"),
+                );
+            }
+            if !canonical_partner {
+                gabung(
+                    &mut partner_active,
+                    crate::bot::status_file_entries(dir, "partner.json"),
+                );
+            }
+        }
+
+        if premium_expired.is_empty() && partner_expired.is_empty() {
+            return;
+        }
+
+        let inherited: HashSet<String> = {
+            let owners = self
+                .identity
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .owners
+                .clone();
+            let partner_aktif: HashSet<String> = partner_active
+                .iter()
+                .filter_map(crate::bot::status_id)
+                .collect();
+            id_inherited(&premium_expired, &partner_expired, &owners, &partner_aktif)
+        };
+
+        let untuk_cleanup =
+            id_jadibot_untuk_cleanup(&premium_expired, &partner_expired, &inherited);
+
+        let mut mutations = Vec::new();
+        if !premium_expired.is_empty() {
+            mutations.push(Mutation::SetSetting {
+                key: "premiumUsers".into(),
+                value: Value::Array(premium_active.clone()),
+            });
+            for n in premium_expired {
+                if inherited.contains(&n) {
+                    continue;
+                }
+                mutations.push(Mutation::SetUser {
+                    jid: format!("{n}@s.whatsapp.net"),
+                    data: serde_json::json!({"isPremium": false}),
+                });
+            }
+        }
+        if !partner_expired.is_empty() {
+            mutations.push(Mutation::SetSetting {
+                key: "partnerUsers".into(),
+                value: Value::Array(partner_active.clone()),
+            });
+            for n in partner_expired {
+                if inherited.contains(&n) {
+                    continue;
+                }
+                mutations.push(Mutation::SetUser {
+                    jid: format!("{n}@s.whatsapp.net"),
+                    data: serde_json::json!({"isPartner": false}),
+                });
+            }
+        }
+        if let Err(e) = self.ctx.apply(&mutations, now_ms) {
+            tracing::warn!(
+                error = %e,
+                "{}",
+                i18n::log_text(i18n_log::PIPELINE_EXPIRED_SWEEP_FAILED)
+            );
+            return;
+        }
+        self.refresh_identity_premium(premium_active, partner_active);
+
+        if !untuk_cleanup.is_empty()
+            && let Some(manager) = self.jadibot.clone()
+            && let Ok(runtime) = tokio::runtime::Handle::try_current()
+        {
+            runtime.spawn(async move {
+                if let Err(e) = manager.cleanup_expired(&untuk_cleanup).await {
+                    tracing::warn!(
+                        error = %e,
+                        "{}",
+                        i18n::log_text(i18n_log::PIPELINE_JADIBOT_EXPIRED_FAILED)
+                    );
+                }
+            });
+        }
+    }
+
+    /// Kuota auto-work untuk fitur yang memang memakainya. Dipanggil per-fitur,
+    /// bukan per-pesan — lihat catatan modul.
+    ///
+    /// `message_id` mengikat keputusan ke satu pesan: panggilan kedua pada
+    /// pesan yang sama membaca hasil yang tersimpan, jadi kuota tidak dibakar
+    /// dua kali.
+    pub fn allow_auto_work(
+        &self,
+        message_id: &str,
+        caller: &Caller,
+        key: &str,
+        user_energi: Option<i64>,
+        now_ms: i64,
+    ) -> AutoWorkDecision {
+        let slot_key = format!("{}_{}", caller.chat, message_id);
+        let mut slot = self.auto_work.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(decision) = slot.decisions.get(&slot_key) {
+            return *decision;
+        }
+        let settings = self.auto_work_settings;
+        let decision = {
+            let mut limiter = self
+                .auto_work_limiter
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            consume_auto_work(&mut limiter, caller, key, &settings, user_energi, now_ms)
+        };
+        if slot.decisions.len() >= 256 {
+            slot.decisions.clear();
+        }
+        slot.decisions.insert(slot_key, decision);
+        decision
+    }
+
+    /// JID bot sendiri (PN + LID) — dipakai [`quoted_of`] untuk memutuskan
+    /// apakah pesan yang DIKUTIP dikirim bot. Kosong kalau pengirim tidak
+    /// memegang `Client` (stub test), dan itu membuat `from_me` selalu false.
+    pub(super) fn bot_jids(&self) -> Vec<String> {
+        let mut v = Vec::new();
+        if let Some(c) = self.sender.client() {
+            if let Some(pn) = c.pn() {
+                v.push(pn.to_string());
+            }
+            if let Some(lid) = c.lid() {
+                v.push(lid.to_string());
+            }
+        }
+        v
+    }
+
+    /// Caller dari `MessageInfo.source`.
+    pub fn caller_of(&self, m: &InboundMessage) -> Caller {
+        let s = &m.info.source;
+        let sender_asli = s.sender.to_string();
+        // Grup ber-addressing LID mengirim `sender` sebagai `NNNN@lid` dan
+        // menaruh PN asli di `sender_alt`. Roster owner/premium menyimpan PN,
+        // jadi deteksi tier wajib mencoba kedua identitas — tanpa itu owner
+        // terdeteksi Free di grup LID.
+        let sender_alt = s.sender_alt.as_ref().map(|j| j.to_string());
+        let alt = sender_alt.as_deref();
+        // Saat pesan datang dari LID, plugin dan kunci store memakai PN bila
+        // `sender_alt` tersedia.
+        let sender = match alt {
+            Some(a) if sender_asli.ends_with("@lid") && !a.is_empty() && !a.ends_with("@lid") => {
+                a.to_string()
+            }
+            _ => sender_asli,
+        };
+        let id = self.identity();
+        // Media pesan + jalur unduhnya. Pengirim stub (test) tidak punya
+        // `Client`, jadi `media_fetch` tetap `None` dan `Ctx` memakai
+        // `NoMediaFetch` — `Ctx::media` tetap terisi supaya plugin bisa
+        // memeriksa `m.isImage` tanpa sesi WA.
+        let (media, media_fetch) = crate::media_fetch::ctx_media(
+            self.sender.client(),
+            m,
+            &self.plugin_src.recent_media_data,
+        );
+        Caller {
+            sender: sender.clone(),
+            chat: s.chat.to_string(),
+            trigger_id: m.info.id.as_str().to_string(),
+            command: String::new(),
+            is_group: s.is_group,
+            is_owner: id.is_owner_any(&sender, alt),
+            is_partner: id.is_partner_any(&sender, alt),
+            is_premium: id.is_premium_any(&sender, alt),
+            is_admin: s.is_group && id.is_admin_any(&sender, alt),
+            is_bot_admin: false,
+            push_name: m.info.push_name.clone().into(),
+            mentioned: mentioned_jids(m),
+            quoted: quoted_of(m, &self.bot_jids()),
+            media,
+            media_fetch,
+        }
+    }
+
+    /// JID nomor bot untuk gate grup: pakai PN klien bila tersedia, atau
+    /// bentuk JID dari `bot_id` tanpa suffix device.
+    pub(super) fn bot_id_at(&self) -> String {
+        if let Some(pn) = self.sender.client().and_then(|client| client.pn()) {
+            return pn.to_string();
+        }
+        if self.bot_id.contains('@') {
+            let tanpa_device = self.bot_id.split(':').next().unwrap_or(&self.bot_id);
+            return tanpa_device.to_string();
+        }
+        let id = self.bot_id.split(':').next().unwrap_or(&self.bot_id);
+        format!("{id}@s.whatsapp.net")
+    }
+
+    /// Caller untuk rantai proteksi grup, dari flag yang sudah dibaca
+    /// [`Pipeline::caller_of`] plus sisa field yang cuma group.rs yang baca.
+    ///
+    /// `is_bot_admin` diisi dari roster, bukan `false` seperti di
+    /// [`Pipeline::caller_of`]: tanpa itu, gate yang butuh menghapus pesan akan
+    /// selalu melihat "bot bukan admin" dan membalas `NOT_ADMIN`.
+    pub(super) fn group_caller_of(
+        &self,
+        m: &InboundMessage,
+        caller: &Caller,
+        body: &str,
+        roster: &GroupRoster,
+    ) -> GroupCaller {
+        let sender = caller.sender.clone();
+        // `source.sender` di grup LID berisi LID apa adanya. Jangan baca
+        // `contextInfo.participant`: itu penulis pesan yang dikutip, sehingga
+        // member yang me-reply pesan admin/bot akan dianggap admin/bot oleh
+        // gate.
+        let participant = Some(sender.clone());
+        let parsed = parse_command(body, &self.parse_opts);
+        GroupCaller {
+            sender: sender.clone(),
+            participant,
+            chat: caller.chat.clone(),
+            is_group: caller.is_group,
+            // `is_newsletter` — grup tidak punya DialogType newsletter, dan
+            // `group_guard` sendiri sudah melewati apa pun yang bukan grup.
+            is_newsletter: false,
+            is_owner: caller.is_owner,
+            is_admin: caller.is_admin || roster.participant_is_admin(&sender),
+            is_partner: caller.is_partner,
+            is_bot_admin: roster.is_bot_admin,
+            from_me: m.info.source.is_from_me,
+            is_command: parsed.is_command,
+            is_document: wire_type_of(&m.message) == MessageKind::Document.wire_type(),
+            is_image: m
+                .message
+                .get_base_message()
+                .image_message
+                .as_option()
+                .is_some(),
+            is_video: m
+                .message
+                .get_base_message()
+                .video_message
+                .as_option()
+                .is_some(),
+            is_gif: m
+                .message
+                .get_base_message()
+                .video_message
+                .as_option()
+                .and_then(|v| v.gif_playback)
+                .unwrap_or(false),
+            is_audio: m
+                .message
+                .get_base_message()
+                .audio_message
+                .as_option()
+                .is_some(),
+            is_sticker: m
+                .message
+                .get_base_message()
+                .sticker_message
+                .as_option()
+                .is_some(),
+            message_id: m.info.id.as_str().to_string(),
+            push_name: caller.push_name.clone(),
+            message_type: wire_type_of(&m.message).to_string(),
+            body: body.to_string(),
+            mentioned_jid: m
+                .message
+                .get_base_message()
+                .extended_text_message
+                .as_option()
+                .and_then(|e| e.context_info.as_option())
+                .map(|c| c.mentioned_jid.clone())
+                .unwrap_or_default(),
+            participant_count: roster.participants.len(),
+            sw_group_type: sw_group_type_of(&m.message),
+            is_group_targeted: m.group_targeted,
+        }
+    }
+
+    /// Plugin yang AKAN dipanggil router untuk pesan ini, atau `None` kalau
+    /// router akan menolak/menolak diam sebelum dispatch.
+    ///
+    /// Mengulang langkah 1-4 [`Router::route`] (`oktz-router/src/lib.rs:94-139`)
+    /// dengan fungsi yang PERSAMA, jadi hasilnya tidak mungkin beda dari
+    /// keputusan router. Semua fungsi itu murni — tanpa I/O, tanpa efek
+    /// samping — jadi mengulangnya aman; yang tidak boleh diulang adalah
+    /// `handler(c)` di langkah 5, dan itulah yang tidak diulang.
+    ///
+    /// Mengembalikan `Some` berarti gate 4/5 boleh membakar kuota: state bisa
+    /// berubah di antara pengecekan dan dispatch, jadi keputusan akhir tetap
+    /// diambil router.
+    pub(super) fn dispatch_target(
+        &self,
+        caller: &mut Caller,
+        body: &str,
+        lookup: impl Fn(&str) -> Option<Arc<PluginEntry>>,
+        now_ms: i64,
+    ) -> Option<Arc<PluginEntry>> {
+        use oktz_router::{mode, permission};
+        let parsed = parse_command(body, &self.parse_opts);
+        if !parsed.is_command {
+            return None;
+        }
+        // `caller.command` diisi router di `route` (lib.rs:92); diisi di sini
+        // juga supaya `start_cooldown` setelah dispatch memakai nama yang
+        // sama dengan yang dilihat gate.
+        caller.command = parsed.command.clone();
+
+        // 1. Mode global.
+        let overrides = if caller.is_group {
+            self.ctx.group_overrides(&caller.chat)
+        } else {
+            None
+        };
+        mode::check_mode(caller, &self.ctx.mode_settings(), overrides, now_ms).ok()?;
+
+        let entry = lookup(&parsed.command)?;
+
+        // 2. Permission.
+        permission::check(
+            caller,
+            &self.ctx.user_state(&caller.sender),
+            &permission::PermissionInput {
+                meta: &entry.meta,
+                now_ms,
+                capprem: self.ctx.capprem(&entry.meta.name),
+                group: if caller.is_group {
+                    self.ctx.group_state(&caller.chat)
+                } else {
+                    None
+                },
+            },
+        )
+        .ok()?;
+
+        // 3. botMode per-grup.
+        if caller.is_group && !caller.is_owner && !caller.is_admin {
+            let bot_mode = self.ctx.group_bot_mode(&caller.chat);
+            mode::group_feature_mode(caller, &entry.meta, None, &bot_mode, false).ok()?;
+        }
+        Some(entry)
+    }
+
+
+    /// Satu pesan inbound → satu keputusan → satu pengiriman.
+    pub async fn process(&self, m: &InboundMessage, now_ms: i64) -> Result<Outcome, PipelineError> {
+        // Pesan tanpa body (stiker, media tanpa caption, wrapper tag-status)
+        // tetap harus melewati rantai gate grup: proteksi grup berjalan
+        // sebelum pembacaan body, dan gate media/stiker/tag-status tidak butuh
+        // teks. Tipe lain tanpa body (reaksi, dll) tetap `NoBody`.
+        let body = extract_body(&m.message);
+        let has_body = body.is_some();
+        let body = body.unwrap_or_default();
+        let body_less_di_grup = m.info.source.is_group
+            && (!wire_type_of(&m.message).is_empty() || sw_group_type_of(&m.message).is_some());
+        if !has_body && !body_less_di_grup {
+            return Ok(Outcome::NoBody);
+        }
+
+        if let Some(manager) = &self.jadibot {
+            let jid = self
+                .bot_jids()
+                .into_iter()
+                .next()
+                .unwrap_or_else(|| self.bot_id.clone());
+            manager.sentuh(&jid);
+        }
+
+        self.sweep_expired_status(now_ms);
+        let mut caller = self.caller_of(m);
+        self.record_recent_media(m);
+
+        // Pelajari timer disappearing per-chat dari pesan masuk
+        // (`m.info.ephemeral_expiration` = `contextInfo.expiration` pesan).
+        // Pesan tanpa info timer tidak boleh menimpa nilai yang sudah
+        // diketahui (reaksi dll. juga tak membawa expiration); chat baru
+        // dianggap tanpa timer (0).
+        let timers = self.sender.chat_timers();
+        {
+            let now = now_ms;
+            let mut timers = timers.lock().unwrap_or_else(|e| e.into_inner());
+            // Peta memo per-chat; tanpa prune tumbuh satu entri per chat unik
+            // selamanya (leak lambat di bot berumur panjang). Prune saat
+            // membesar: buang entri yang chat-nya tak mengirim >7 hari — nilai
+            // hilang hanya berarti "tanpa timer", sama seperti default.
+            if timers.len() >= 4096 {
+                timers.retain(|_, (_, terlihat)| now - *terlihat < 86_400_000 * 7);
+                if timers.len() >= 4096 {
+                    let mut urut: Vec<(String, i64)> =
+                        timers.iter().map(|(k, (_, t))| (k.clone(), *t)).collect();
+                    urut.sort_unstable_by_key(|(_, t)| *t);
+                    for (k, _) in urut.into_iter().take(512) {
+                        timers.remove(&k);
+                    }
+                }
+                if timers.capacity() > 4 * timers.len().max(64) {
+                    timers.shrink_to_fit();
+                }
+            }
+            match m.ephemeral_expiration {
+                Some(exp) => {
+                    timers.insert(caller.chat.clone(), (exp, now));
+                }
+                None => {
+                    timers.entry(caller.chat.clone()).or_insert((0, now));
+                }
+            }
+        }
+
+        // Filter replay: history-sync setelah (re)connect kirim pesan lama.
+        // Pesan >60s sebelum boot dibuang — perintah lama tidak dieksekusi ulang.
+        let boot_ms = self.boot_ms.load(std::sync::atomic::Ordering::Relaxed);
+        if boot_ms > 0 && Dedup::is_stale_replay(m.info.timestamp.as_secs(), boot_ms) {
+            return Ok(Outcome::Deduped);
+        }
+
+        // Dedup: bot, chat, pengirim, dan ID pesan.
+        let dedup_key = format!(
+            "{}_{}_{}_{}",
+            self.bot_id, caller.chat, caller.sender, m.info.id
+        );
+        if self
+            .dedup
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .debounce(&dedup_key, now_ms)
+        {
+            return Ok(Outcome::Deduped);
+        }
+
+        // ponytail: UI log rail (ui.rs, desain khusus Rust) — pesan masuk
+        // dicetak di sini (setelah dedup/replay) supaya pesan lama & duplikat
+        // tidak dobel. Status ✓/✕ menyusul di titik kirim.
+        let ui_t0 = Instant::now();
+        let tipe = tipe_chat_untuk(caller.is_group, &caller.chat);
+        let balasan =
+            context_info_of(&m.message).is_some_and(|ci| ci.quoted_message.as_option().is_some());
+        let isi = isi_log(parse_command(&body, &self.parse_opts).is_command, &body);
+        let nama_tampil = if caller.push_name.is_empty() {
+            ui::nomor(&caller.sender)
+        } else {
+            caller.push_name.clone()
+        };
+        let id = caller
+            .sender
+            .split(['@', ':'])
+            .next()
+            .unwrap_or(&caller.sender);
+        ui::pesan_masuk(
+            chrono::DateTime::from_timestamp(m.info.timestamp.as_secs(), 0).unwrap_or_default(),
+            tipe,
+            &nama_tampil,
+            id,
+            balasan,
+            isi,
+        );
+
+        // Semua pesan ber-body mendapat +15 EXP sebelum gate apa pun.
+        // Notifikasi level-up memakai teks.
+        self.tambah_exp_pesan(m, &caller, &body).await;
+
+        // Roster dimuat SEBELUM gate grup supaya `isBotAdmin` (yang menentukan
+        // boleh/tidaknya bot menghapus pesan) benar, dan supaya plugin pertama
+        // yang jalan melihat `Ctx` lengkap. Router tidak punya Client maupun
+        // store.
+        let roster = self.roster_of(&caller.chat, caller.is_group).await;
+
+        // Admin grup berasal dari metadata grup, bukan dari identity global.
+        // Samakan di sini supaya plugin `is_admin` bisa jalan untuk admin grup
+        // sungguhan.
+        if caller.is_group {
+            // Grup LID: `sender` bisa `NNNN@lid` sementara `participants[].jid`
+            // memakai PN — coba juga `sender_alt` (wacore `messages.rs:1110-1123`).
+            let sender_alt = m.info.source.sender_alt.as_ref().map(|j| j.to_string());
+            caller.is_admin = caller.is_admin
+                || roster.participant_is_admin(&caller.sender)
+                || sender_alt
+                    .as_deref()
+                    .map(|a| roster.participant_is_admin(a))
+                    .unwrap_or(false);
+            caller.is_bot_admin = roster.is_bot_admin;
+        }
+
+        // --- Gate 1: rantai proteksi grup -----------------------------------
+        // Dijalankan untuk setiap pesan grup, sebelum command apa pun. Ini
+        // yang membuat `DeleteAndStop` masuk akal: pesan sudah hilang dari
+        // grup sebelum plugin pernah melihatnya.
+        if caller.is_group {
+            let entry = self.ctx.group_entry(&caller.chat);
+            let settings = pipeline_gate::group_settings_from(&entry);
+            let spam_settings = pipeline_gate::group_spam_settings_from(&entry);
+            if pipeline_gate::group_spam_eligible(&caller, &settings) {
+                let spam_key = format!("{}_{}", caller.chat, caller.sender);
+                if let Some(action) =
+                    self.gates
+                        .group_spam_action(&spam_key, &spam_settings, now_ms)
+                {
+                    self.execute_group_spam(action, m, &caller, &roster, &spam_key)
+                        .await;
+                }
+            }
+            let env = GateEnv {
+                bot_number: self.bot_id_at(),
+                bot_lid: self
+                    .sender
+                    .client()
+                    .and_then(|client| client.lid())
+                    .map(|lid| lid.to_string()),
+                self_mode: self.ctx.mode_settings().mode.eq_ignore_ascii_case("self"),
+                metadata_available: !roster.is_empty(),
+                bot_admin: roster.is_bot_admin,
+                participants: pipeline_gate::participants_from(&roster),
+                now_ms,
+                lang: self.ctx.lang_for(&caller.chat),
+            };
+            let gcaller = self.group_caller_of(m, &caller, &body, &roster);
+            let slow_key = format!("{}_{}", caller.chat, caller.sender);
+            let input = group::GateInput {
+                caller: &gcaller,
+                settings: &settings,
+                env: &env,
+                last_message_ms: self.gates.last_message_ms(&slow_key),
+            };
+            let (decision, record) = self
+                .group_guard
+                .get_or_init(group::default_gate_chain)
+                .run_with_record(&input);
+            // Simpan waktu pesan terakhir hanya saat rantai lolos.
+            if record {
+                self.gates.record_message(&slow_key, now_ms);
+            }
+            if !matches!(decision, group::Decision::Allow) {
+                return self
+                    .execute_group_decision(decision, m, &caller, &roster)
+                    .await;
+            }
+            // Diagnostik lapangan: gate anti grup menyala tapi pesan lolos tanpa
+            // aksi. Membedakan setting mati / metadata gagal / bot bukan admin.
+            let anti_on = settings.antilinkgc.as_deref() == Some("on")
+                || settings.antilinkall.as_deref() == Some("on")
+                || settings.antilink.as_deref() == Some("on")
+                || settings.antitagsw.as_deref() == Some("on");
+            if anti_on {
+                tracing::debug!(
+                    chat = %caller.chat,
+                    sender = %caller.sender,
+                    metadata_available = env.metadata_available,
+                    bot_admin = env.bot_admin,
+                    is_bot_admin = gcaller.is_bot_admin,
+                    sender_admin = gcaller.is_admin,
+                    self_mode = env.self_mode,
+                    antilink = ?settings.antilink,
+                    antilinkgc = ?settings.antilinkgc,
+                    antilinkall = ?settings.antilinkall,
+                    antitagsw = ?settings.antitagsw,
+                    body = %gcaller.body,
+                    "gate anti grup: pesan lolos tanpa aksi (Allow)"
+                );
+            }
+        }
+
+        // Body-less hanya lolos sejauh rantai gate; tanpa gate yang memutus,
+        // perlakuannya tetap `NoBody` seperti sebelumnya.
+        if !has_body {
+            return Ok(Outcome::NoBody);
+        }
+
+        let parsed = parse_command(&body, &self.parse_opts);
+
+        let lookup = |cmd: &str| {
+            let real = (self.plugin_lookup)(cmd)?;
+            // Kunci hanya selama lookup cache; TIDAK dipegang lintas
+            // pemanggilan handler, jadi dua pesan paralel tidak saling blokir.
+            Some(
+                self.wrapped
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .get_or_insert(&real, &self.plugin_src),
+            )
+        };
+
+        // --- Entry point kedua: answer handler -----------------------------
+        // Answer handler dipanggil untuk jawaban main yang bukan command, jadi
+        // router biasa tidak melihatnya. Setiap answer handler memutuskan
+        // sendiri dan mengembalikan `None` kalau tidak ada sesi aktif.
+        //
+        // `ponytail:` kalau nanti sesi game punya store sendiri, pindahkan
+        // penjaga ini ke `if session_ada(&caller.chat)` supaya jalur non-game
+        // tidak pernah menyentuh rantai ini.
+        if !parsed.is_command {
+            let router = Router::new(&*self.ctx, self.parse_opts.clone(), now_ms);
+            let src = self.plugin_src.clone();
+            if let Some(reply) = router
+                .answer_with(&caller, &body, move |c| src.fill(c))
+                .await
+            {
+                let (reply, mutations) = reply.into_parts();
+                if !mutations.is_empty() {
+                    if let Err(e) = self.ctx.apply(&mutations, now_ms) {
+                        tracing::error!(
+                            error = %e,
+                            chat = %crate::observability::redaksi_log(&caller.chat),
+                            sender = %crate::observability::redaksi_log(&caller.sender),
+                            mutations = mutations.len(),
+                            "{}",
+                            i18n::log_text(i18n_log::PIPELINE_MUTATION_ANSWER_FAILED)
+                        );
+                        ui::status_kirim(
+                            chrono::DateTime::from_timestamp(m.info.timestamp.as_secs(), 0)
+                                .unwrap_or_default(),
+                            false,
+                            &nama_tampil,
+                            ui_t0.elapsed().as_secs_f64() * 1000.0,
+                            Some(&i18n::log_text(i18n_log::PIPELINE_STORE_SAVE_FAILED)),
+                        );
+                        return Ok(Outcome::StoreWriteFailed);
+                    }
+                    for m in &mutations {
+                        if let Mutation::SetSetting { key, .. } = m
+                            && (key == "premiumUsers" || key == "partnerUsers")
+                        {
+                            let s = self.ctx.settings_entry();
+                            let entries = |k: &str, legacy: &[&str]| {
+                                crate::bot::status_entries(&s, k, legacy)
+                            };
+                            self.refresh_identity_premium(
+                                entries("premiumUsers", &["premium"]),
+                                entries("partnerUsers", &["partner", "partnerList"]),
+                            );
+                        }
+                    }
+                }
+                let mut target = reply_target(m, &caller.sender);
+                let key = message_key_of(m);
+                target.bot_participant = self
+                    .sender
+                    .bot_addressing_jid(&caller.chat)
+                    .await
+                    .ok()
+                    .filter(|j| !j.is_empty());
+                let terkirim = self
+                    .deliver_reply(&caller.chat, &reply, &mut target, &key)
+                    .await?;
+                if terkirim {
+                    // ponytail: jawaban game/main non-command tetap kirim bot → ✓
+                    ui::status_kirim(
+                        chrono::DateTime::from_timestamp(m.info.timestamp.as_secs(), 0)
+                            .unwrap_or_default(),
+                        true,
+                        &nama_tampil,
+                        ui_t0.elapsed().as_secs_f64() * 1000.0,
+                        None,
+                    );
+                }
+                return Ok(Outcome::Sent);
+            }
+        }
+
+        // --- Gate 2: rate limiter spam --------------------------------------
+        // Hanya untuk command; answer handler sudah selesai di atas. Hanya
+        // untuk yang bukan owner/premium — dicek di `is_spamming`.
+        if parsed.is_command {
+            let spam_key = format!("{}_{}", self.bot_id, caller.sender);
+            if is_spamming(
+                &mut self.spam.lock().unwrap_or_else(|e| e.into_inner()),
+                &caller,
+                &spam_key,
+                now_ms,
+                self.anti_spam_enabled,
+            ) {
+                return Ok(Outcome::SpamBlocked);
+            }
+        }
+
+        // --- Gate 3: kuota auto-work + `AutoWorkGuard` ----------------------
+        // Gate-nya dibakar per-fitur yang memakainya, bukan per-pesan: auto-AI,
+        // CAI chat, auto-download, auto-join, transkripsi, dan smart trigger.
+        // Membakarnya per-pesan akan menguras kuota orang yang cuma mengetik
+        // `/menu`. Yang dijaga di sini adalah memoization-nya: satu pesan tidak
+        // boleh membakar kuota lebih dari sekali — itu yang
+        // [`Pipeline::allow_auto_work`] jamin.
+        //
+        // --- Gate 4 + 5: cooldown lalu energi, hanya untuk pesan yang akan
+        // benar-benar dispatch -------------------------------------------
+        // `Router::route` menyatukan permission dan pemanggilan handler. Gate
+        // 4/5 butuh `meta` plugin, jadi keduanya hanya jalan setelah router
+        // menyatakan pesan ini layak — kalau tidak, user yang permission-nya
+        // ditolak akan tetap kehilangan energi dan cooldown-nya dibakar untuk
+        // command yang tidak pernah dieksekusi.
+        // ------------------------------------------------------------------------
+        let mut cooldown_key: Option<(String, u32)> = None;
+        let mut command_permit: Option<pipeline_gate::CommandPermit<'_>> = None;
+        if let Some(entry) = self.dispatch_target(&mut caller, &body, lookup, now_ms) {
+            let meta = &entry.meta;
+            // Nama plugin, bukan command yang diketik user, jadi alias menulis
+            // cooldown yang sama.
+            let cmd_key = meta.name.as_str();
+            let Some(permit) = self
+                .gates
+                .begin_command(&caller, cmd_key, meta.cooldown, now_ms)
+            else {
+                // Reaksi ⏱️ dihapus: jalur reaksi tidak lewat throttle kirim,
+                // jadi saat banyak plugin berjalan ia balapan dengan reaksi ✅
+                // plugin di pesan yang sama — di WhatsApp reaksi terakhir
+                // menimpa yang sebelumnya. Cooldown cukup ditandai lewat
+                // [`Outcome::CooldownBlocked`], tanpa kiriman tambahan.
+                return Ok(Outcome::CooldownBlocked);
+            };
+            command_permit = Some(permit);
+            cooldown_key = Some((meta.name.clone(), meta.cooldown));
+
+            // Setting store menang atas config untuk saklar energi global.
+            let mut energi = self.energi_settings;
+            energi.enabled = resolve_energi_enabled(
+                self.ctx.energi_enabled_setting(),
+                self.energi_settings.enabled,
+            );
+            let energy =
+                self.charge_energi_store(&caller, meta, &energi, &self.cap_energi_overrides());
+            if !energy.allowed {
+                let teks = oktz_core::i18n::text(
+                    &self.ctx.lang_for(&caller.chat),
+                    oktz_core::i18n::keys::SYS_ENERGI_DENIED,
+                );
+                let reply = Reply::text(&*teks);
+                let target = reply_target(m, &caller.sender);
+                if let Some(rendered) = self.render_with_reply_variant(&reply, &target)? {
+                    self.deliver(&caller.chat, rendered).await?;
+                }
+                return Ok(Outcome::EnergiDenied);
+            }
+
+            // Composing sebelum plugin jalan. Setting store menang; tanpa
+            // setting, default `true`.
+            if self
+                .ctx
+                .settings_entry()
+                .get("autoTyping")
+                .and_then(Value::as_bool)
+                .unwrap_or(true)
+            {
+                let chat = caller.chat.clone();
+                let _ = self
+                    .sock_block(move |s| s.presence("composing", &chat))
+                    .await;
+            }
+        }
+
+        {
+            // `&*self.ctx`: trait-nya diimplementasikan untuk `StoreContext`, bukan
+            // `Arc<StoreContext>` — Arc cuma dipakai supaya bisa dipegang wrapper.
+            let router = Router::new(&*self.ctx, self.parse_opts.clone(), now_ms);
+            let decision = router.route(&mut caller, &body, lookup).await;
+            // Baca+reset tanda panik plugin — jendela antar route sempit,
+            // salah label ✕ hanya kosmetik (lihat ponytail di PLUGIN_GAGAL).
+            let plugin_gagal = PLUGIN_GAGAL.swap(false, std::sync::atomic::Ordering::Relaxed);
+            let reply = decision_to_reply_lang(&decision, &self.ctx.lang_for(&caller.chat));
+
+            // --- Tulis mutasi SEBELUM balasan dikirim --------------------
+            // Pada saat user membaca "✅ tersimpan", data harus sudah di disk.
+            // Kalau urutannya dibalik, user bisa melihat konfirmasi untuk
+            // data yang hilang kalau proses mati di antaranya.
+            //
+            // Kegagalan TIDAK ditelan: teks balasan plugin hampir selalu
+            // mengklaim berhasil ("PRODUK DITAMBAHKAN", "TERSIMPAN"), jadi
+            // mengirim pesan itu tanpa data = berbohong ke user. Yang
+            // dilakukan: log error dengan konteks penuh dan JANGAN kirim
+            // balasan yang menyesatkan. Pesan berikutnya dari user yang
+            // sama akan membaca store apa adanya, jadi tidak ada state
+            // setengah jadi.
+            let (reply, mutations) = reply.into_parts();
+            if !mutations.is_empty() {
+                let plugin = match &decision {
+                    Decision::Handled(_) => caller.command.clone(),
+                    _ => "<router>".to_string(),
+                };
+                if let Err(e) = self.ctx.apply(&mutations, now_ms) {
+                    tracing::error!(
+                        error = %e,
+                        plugin = %plugin,
+                        chat = %caller.chat,
+                        sender = %caller.sender,
+                        mutations = mutations.len(),
+                        "{}",
+                        i18n::log_text(i18n_log::PIPELINE_MUTATION_PLUGIN_FAILED)
+                    );
+                    // ponytail: mutasi gagal + balasan dibatalkan = error, tampil ✕
+                    ui::status_kirim(
+                        chrono::DateTime::from_timestamp(m.info.timestamp.as_secs(), 0)
+                            .unwrap_or_default(),
+                        false,
+                        &nama_tampil,
+                        ui_t0.elapsed().as_secs_f64() * 1000.0,
+                        Some(&i18n::log_text(i18n_log::PIPELINE_STORE_SAVE_FAILED)),
+                    );
+                    return Ok(Outcome::StoreWriteFailed);
+                }
+                // Daftar premium/partner berubah → identity langsung di-refresh,
+                // supaya `.addpremium` berlaku pada pesan berikutnya tanpa restart.
+                for m in &mutations {
+                    if let Mutation::SetSetting { key, .. } = m
+                        && (key == "premiumUsers" || key == "partnerUsers")
+                    {
+                        let s = self.ctx.settings_entry();
+                        let entries =
+                            |k: &str, legacy: &[&str]| crate::bot::status_entries(&s, k, legacy);
+                        self.refresh_identity_premium(
+                            entries("premiumUsers", &["premium"]),
+                            entries("partnerUsers", &["partner", "partnerList"]),
+                        );
+                    }
+                }
+            }
+
+            let mut target = reply_target(m, &caller.sender);
+            let key = message_key_of(m);
+            // `Reply::Sequence`/`Reply::Reaction` bersarang dikirim berurutan
+            // oleh satu jalur rekursif; balasan lain tetap satu render + satu
+            // kirim. Mutasi sudah ditulis di atas, jadi tiap elemen boleh
+            // langsung dikirim. Kegagalan di tengah menghentikan sisa elemen.
+            //
+            // `bot_addressing_jid` di-resolve SEKALI di sini: yang dikutip oleh
+            // `Reply::TextQuotedPrevious` adalah kiriman bot sendiri, jadi
+            // `participant` kutipannya harus jid bot, bukan pengirim pemicu.
+            target.bot_participant = self
+                .sender
+                .bot_addressing_jid(&caller.chat)
+                .await
+                .ok()
+                .filter(|j| !j.is_empty());
+
+            let terkirim = self
+                .deliver_reply(&caller.chat, &reply, &mut target, &key)
+                .await?;
+
+            // ponytail: status kirim — ✓ normal, ✕ kalau plugin panik.
+            // Chat tanpa balasan (Reply::None) sengaja tak ber-tanda.
+            if terkirim {
+                ui::status_kirim(
+                    chrono::DateTime::from_timestamp(m.info.timestamp.as_secs(), 0)
+                        .unwrap_or_default(),
+                    !plugin_gagal,
+                    &nama_tampil,
+                    ui_t0.elapsed().as_secs_f64() * 1000.0,
+                    plugin_gagal.then_some("plugin: error"),
+                );
+            }
+
+            // Paused setelah plugin selesai.
+            let chat = caller.chat.clone();
+            let _ = self.sock_block(move |s| s.presence("paused", &chat)).await;
+
+            // Cooldown baru mulai setelah handler selesai, jadi command yang
+            // gagal di tengah tidak membekukan cooldown.
+            if let Some(permit) = command_permit.take()
+                && matches!(decision, Decision::Handled(_))
+                && let Some((_name, secs)) = cooldown_key
+            {
+                permit.finish(secs, now_ms);
+            }
+
+            if !terkirim && !is_ordered(&reply) {
+                // `Reply::None`: `DeniedMode::Silent`, `SelfGroup`, `NoPlugin`,
+                // `NotACommand`, atau `Reply::None` dari plugin — semua sengaja diam.
+                return Ok(if matches!(decision, Decision::Handled(_)) {
+                    Outcome::Sent
+                } else {
+                    Outcome::NotACommand
+                });
+            }
+            Ok(if matches!(decision, Decision::Handled(_)) {
+                Outcome::Sent
+            } else {
+                Outcome::Denied
+            })
+        }
+    }
+
+    /// Kirim pesan error ke user, lalu dirender lewat jalur replyVariant yang
+    /// sama dengan balasan sukses.
+    ///
+    /// Error saat mengirim error dibiarkan jadi log (tidak rekursif): yang
+    /// penting user tahu command-nya gagal, kalau jaringan mati ya log.
+    pub(super) async fn kirim_pesan_error(&self, m: &InboundMessage, err: &PipelineError) {
+        let caller = self.caller_of(m);
+        // ponytail: error pipeline (media/kirim) selalu ✕ di UI, meski pesan
+        // "kendala"-nya sendiri terkirim ke user.
+        ui::status_kirim(
+            chrono::DateTime::from_timestamp(m.info.timestamp.as_secs(), 0).unwrap_or_default(),
+            false,
+            &if caller.push_name.is_empty() {
+                ui::nomor(&caller.sender)
+            } else {
+                caller.push_name.clone()
+            },
+            0.0,
+            Some(err.to_string().as_str()),
+        );
+        let body = extract_body(&m.message).unwrap_or_default();
+        let parsed = parse_command(&body, &self.parse_opts);
+        // Prefix yang benar-benar di-match oleh parse (bisa prefix kedua, mis.
+        // `!`), bukan selalu `prefixes[0]`.
+        let prefix = if parsed.is_command && !parsed.prefix.is_empty() {
+            parsed.prefix.clone()
+        } else {
+            self.parse_opts
+                .prefixes
+                .first()
+                .cloned()
+                .unwrap_or_else(|| ".".into())
+        };
+        let command = if parsed.command.is_empty() {
+            preview_command(&body)
+        } else {
+            parsed.command
+        };
+        let push_name = if caller.push_name.is_empty() {
+            "User".to_string()
+        } else {
+            caller.push_name.clone()
+        };
+        let lang = self.ctx.lang_for(&caller.chat);
+        let config = &self.plugin_src.config;
+        let tpl = if !config.error_template.is_empty()
+            && lang == oktz_core::i18n::normalize_lang(&config.lang)
+        {
+            std::sync::Arc::from(config.error_template.as_str())
+        } else {
+            oktz_core::i18n::text(&lang, oktz_core::i18n::keys::SYS_ERROR_TEMPLATE)
+        };
+        let text = oktz_core::i18n::fill(
+            &tpl,
+            &[
+                ("prefix", &prefix),
+                ("command", &command),
+                ("pushName", &push_name),
+            ],
+        );
+        let reply = Reply::text(text);
+        let target = reply_target(m, &caller.sender);
+        match self.render_with_reply_variant(&reply, &target) {
+            Ok(Some(rendered)) => {
+                if let Err(e2) = self.deliver(&caller.chat, rendered).await {
+                    tracing::error!(
+                        error = %e2,
+                        cause = %err,
+                        "{}",
+                        i18n::log_text(i18n_log::PIPELINE_ERROR_SEND_FAILED)
+                    );
+                }
+            }
+            Ok(None) => {}
+            Err(e2) => tracing::error!(
+                error = %e2,
+                cause = %err,
+                "{}",
+                i18n::log_text(i18n_log::PIPELINE_ERROR_RENDER_FAILED)
+            ),
+        }
+    }
+
+
+    pub(super) async fn tidur(&self, ms: u64) {
+        tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
+    }
+
+    /// Panggil `Sock` sinkron dari konteks async tanpa menahan worker tokio.
+    ///
+    /// Handler plugin sudah jalan di thread blocking (router); pipeline ikut
+    /// lewat `spawn_blocking` supaya `Sock` yang memakai `crate::bridge::blokir`
+    /// aman di runtime current-thread (1 vCPU). Tanpa ini `block_in_place`
+    /// panic di sana.
+    pub(super) async fn sock_block<T, F>(&self, f: F) -> Result<T, oktz_plugin_api::SockError>
+    where
+        F: FnOnce(&dyn Sock) -> Result<T, oktz_plugin_api::SockError> + Send + 'static,
+        T: Send + 'static,
+    {
+        let sock = self.plugin_src.sock.clone();
+        match tokio::task::spawn_blocking(move || f(&*sock)).await {
+            Ok(r) => r,
+            Err(e) => Err(oktz_plugin_api::SockError::baru(i18n::log_fill(
+                i18n_log::PIPELINE_SOCK_TASK_FAILED,
+                &[("error", &e.to_string())],
+            ))),
+        }
+    }
+
+
+}
+
+/// Kata command untuk pesan error — dari body mentah (parsed.command bisa
+/// kosong kalau parse gagal).
+pub(super) fn preview_command(body: &str) -> String {
+    body.split_whitespace()
+        .next()
+        .map(|w| {
+            w.trim_start_matches(|c: char| !c.is_alphanumeric() && c != '/')
+                .to_string()
+        })
+        .filter(|w| !w.is_empty())
+        .unwrap_or_else(|| "?".into())
+}
+
+
