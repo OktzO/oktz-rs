@@ -212,8 +212,8 @@ fn push_unik(daftar: &mut Vec<String>, jid: &str) {
     }
 }
 
-fn ambil_anggota(ctx: &Ctx, grup: &str) -> Result<Vec<Anggota>, String> {
-    if grup == ctx.chat && !ctx.roster.is_empty() {
+fn ambil_anggota(ctx: &Ctx, grup: &str, segar: bool) -> Result<Vec<Anggota>, String> {
+    if !segar && grup == ctx.chat && !ctx.roster.is_empty() {
         return Ok(dari_roster(ctx));
     }
     let meta = ctx
@@ -503,8 +503,9 @@ pub fn spr(ctx: Ctx) -> Reply {
         }
     };
     let remote = grup != ctx.chat;
-
-    let anggota = match ambil_anggota(&ctx, &grup) {
+    // Metadata roster cache bisa basi saat promote/demote; sPRA wajib query segar.
+    let segar = matches!(cmd.as_str(), "spra" | "spradmin");
+    let anggota = match ambil_anggota(&ctx, &grup, segar) {
         Ok(a) => a,
         Err(e) => return balas_gagal(&ctx, &e),
     };
@@ -535,12 +536,20 @@ mod tests {
         panggilan: Mutex<Vec<(String, Option<String>, Vec<TargetGrup>)>>,
         hapus: Mutex<Vec<(String, String)>>,
         gambar: Mutex<Option<Vec<u8>>>,
+        meta: Mutex<Option<Value>>,
     }
 
     impl StubSock {
         fn dengan_pp(byte: &[u8]) -> Arc<Self> {
             Arc::new(Self {
                 gambar: Mutex::new(Some(byte.to_vec())),
+                ..Default::default()
+            })
+        }
+
+        fn dengan_meta(meta: Value) -> Arc<Self> {
+            Arc::new(Self {
+                meta: Mutex::new(Some(meta)),
                 ..Default::default()
             })
         }
@@ -559,6 +568,9 @@ mod tests {
                 .map(|_| "https://pp.test/a.jpg".to_string()))
         }
         fn metadata_grup(&self, _: &str) -> Result<Value, SockError> {
+            if let Some(meta) = self.meta.lock().unwrap().clone() {
+                return Ok(meta);
+            }
             Ok(serde_json::json!({
                 "participants": [
                     {"id": ME, "phoneNumber": ME},
@@ -890,15 +902,15 @@ mod tests {
 
     #[test]
     fn spra_hanya_ke_nonadmin_tanpa_fallback() {
-        let sock = Arc::new(StubSock::default());
-        let mut c = ctx("spra", "Halo {name}!", sock.clone());
-        c.roster.participants[0].is_admin = true;
-        c.roster.participants.push(Participant {
-            jid: "628444@s.whatsapp.net".into(),
-            is_admin: true,
-            is_owner: false,
-            data: serde_json::json!({ "_pn": "628444@s.whatsapp.net" }),
-        });
+        let sock = StubSock::dengan_meta(serde_json::json!({
+            "participants": [
+                {"id": ME, "phoneNumber": ME, "admin": "admin"},
+                {"id": BUDI, "phoneNumber": BUDI},
+                {"id": "100000000000002@lid", "phoneNumber": "628333@s.whatsapp.net"},
+                {"id": "628444@s.whatsapp.net", "phoneNumber": "628444@s.whatsapp.net", "admin": "admin"}
+            ]
+        }));
+        let c = ctx("spra", "Halo {name}!", sock.clone());
         let r = spr(c);
         assert!(r.is_none());
         let p = sock.panggilan.lock().unwrap();
@@ -914,6 +926,45 @@ mod tests {
             sock.hapus.lock().unwrap().as_slice(),
             [("MSG1".to_string(), ME.to_string())]
         );
+    }
+
+    #[test]
+    fn spra_abaikan_roster_basi_admin_baru_tidak_dapat_pesan() {
+        let sock = StubSock::dengan_meta(serde_json::json!({
+            "participants": [
+                {"id": ME, "phoneNumber": ME},
+                {"id": BUDI, "phoneNumber": BUDI, "admin": "admin"},
+                {"id": "628666@s.whatsapp.net", "phoneNumber": "628666@s.whatsapp.net"}
+            ]
+        }));
+        let c = ctx("spra", "rahasia {name}", sock.clone());
+        assert!(
+            !c.roster
+                .participants
+                .iter()
+                .any(|p| p.jid == BUDI && p.is_admin)
+        );
+        let _ = spr(c);
+        let p = sock.panggilan.lock().unwrap();
+        let jids: Vec<&str> = p[0].2.iter().map(|t| t.jid.as_str()).collect();
+        assert_eq!(jids, [ME, "628666@s.whatsapp.net"]);
+        assert!(!jids.contains(&BUDI));
+    }
+
+    #[test]
+    fn spra_abaikan_roster_basi_admin_didemote_dapat_pesan() {
+        let sock = StubSock::dengan_meta(serde_json::json!({
+            "participants": [
+                {"id": ME, "phoneNumber": ME, "admin": "admin"},
+                {"id": BUDI, "phoneNumber": BUDI}
+            ]
+        }));
+        let mut c = ctx("spra", "rahasia {name}", sock.clone());
+        c.roster.participants[1].is_admin = true;
+        let _ = spr(c);
+        let p = sock.panggilan.lock().unwrap();
+        let jids: Vec<&str> = p[0].2.iter().map(|t| t.jid.as_str()).collect();
+        assert_eq!(jids, [BUDI]);
     }
 
     #[test]
@@ -937,11 +988,13 @@ mod tests {
 
     #[test]
     fn spra_tanpa_nonadmin_gagal() {
-        let sock = Arc::new(StubSock::default());
-        let mut c = ctx("spra", "Halo", sock.clone());
-        for p in &mut c.roster.participants {
-            p.is_admin = true;
-        }
+        let sock = StubSock::dengan_meta(serde_json::json!({
+            "participants": [
+                {"id": ME, "phoneNumber": ME, "admin": "admin"},
+                {"id": BUDI, "phoneNumber": BUDI, "admin": "superadmin"}
+            ]
+        }));
+        let c = ctx("spra", "Halo", sock.clone());
         let r = spr(c);
         let t = r.text_body().unwrap_or_default();
         assert!(t.contains("target") || t.contains("Target"));
