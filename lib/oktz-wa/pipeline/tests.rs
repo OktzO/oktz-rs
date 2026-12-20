@@ -1176,6 +1176,35 @@ fn mode_settings_read_every_documented_key() {
 }
 
 #[test]
+fn mode_settings_jadibot_terpisah_per_nomor() {
+    let s = store_with(
+        "modes-bot",
+        r#"{"settings":{"botMode":"self","selfGroups":["main@g.us"],
+            "botModes":{"628222":"self"},
+            "botSelfGroups":{"628222":["a@g.us"]},
+            "botPublicGroups":{"628222":["b@g.us"]}}}"#,
+    );
+    let ctx = StoreContext::new(s);
+    let main = ctx.mode_settings();
+    assert_eq!(main.mode, "self");
+    assert_eq!(main.self_groups, ["main@g.us"]);
+
+    let mut bot_lain = ctx.clone();
+    bot_lain.set_bot_context("628999@s.whatsapp.net", true);
+    let lain = bot_lain.mode_settings();
+    assert_eq!(lain.mode, "public");
+    assert!(lain.self_groups.is_empty());
+    assert!(lain.public_groups.is_empty());
+
+    let mut bot_aktif = ctx.clone();
+    bot_aktif.set_bot_context("628222@s.whatsapp.net", true);
+    let aktif = bot_aktif.mode_settings();
+    assert_eq!(aktif.mode, "self");
+    assert_eq!(aktif.self_groups, ["a@g.us"]);
+    assert_eq!(aktif.public_groups, ["b@g.us"]);
+}
+
+#[test]
 fn only_this_group_accepts_plain_string_form() {
     let s = store_with(
         "otgstr",
@@ -3569,6 +3598,7 @@ fn plugin_src_with(store: &str) -> PluginCtxSource {
         berkas: Arc::new(oktz_plugin_api::berkas::BerkasPalsu::baru()),
         db_owners: Vec::new(),
         bot_number: String::new(),
+        jadibot_owner: String::new(),
         recent_media: Arc::new(Mutex::new(HashMap::new())),
         recent_media_data: Arc::new(Mutex::new(HashMap::new())),
         lid_cache: Arc::new(Mutex::new(None)),

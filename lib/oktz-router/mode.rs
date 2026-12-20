@@ -149,8 +149,10 @@ pub fn check_mode(
         ),
     };
 
+    let elevated = caller.is_owner || caller.is_bot_controller;
+
     // 1. AFK — hanya owner lolos.
-    if settings.afk_active && !caller.is_owner {
+    if settings.afk_active && !elevated {
         let reason = if settings.afk_reason.is_empty() {
             "AFK".to_string()
         } else {
@@ -163,17 +165,17 @@ pub fn check_mode(
     }
 
     // 2/3. onlyGc / onlyPc.
-    if settings.only_gc && !caller.is_group && !caller.is_owner {
+    if settings.only_gc && !caller.is_group && !elevated {
         return Err(DenyMode::Silent);
     }
-    if settings.only_pc && caller.is_group && !caller.is_owner {
+    if settings.only_pc && caller.is_group && !elevated {
         return Err(DenyMode::Silent);
     }
 
     // 4. onlyThisGroup.
     if let Some(only) = &settings.only_this_group
         && caller.is_group
-        && !caller.is_owner
+        && !elevated
         && &caller.chat != only
     {
         return Err(DenyMode::OnlyThisGroup {
@@ -183,7 +185,7 @@ pub fn check_mode(
     }
 
     // 5. selfGroups: owner lolos, selain itu tolok diam.
-    if caller.is_group && settings.self_groups.contains(&caller.chat) && !caller.is_owner {
+    if caller.is_group && settings.self_groups.contains(&caller.chat) && !elevated {
         return Err(DenyMode::SelfGroup);
     }
 
@@ -195,7 +197,7 @@ pub fn check_mode(
     match mode {
         // 7. mode self: hanya owner.
         BotMode::SelfOnly => {
-            if caller.is_owner {
+            if elevated {
                 Ok(())
             } else {
                 Err(DenyMode::Silent)
@@ -204,19 +206,19 @@ pub fn check_mode(
         // 8/9/10. mode public + variant admin.
         BotMode::Public => {
             if only_admin {
-                if caller.is_owner || !caller.is_group || caller.is_admin {
+                if elevated || !caller.is_group || caller.is_admin {
                     Ok(())
                 } else {
                     Err(DenyMode::Silent)
                 }
             } else if self_admin {
-                if caller.is_owner || (caller.is_group && caller.is_admin) {
+                if elevated || (caller.is_group && caller.is_admin) {
                     Ok(())
                 } else {
                     Err(DenyMode::Silent)
                 }
             } else if public_admin {
-                if caller.is_owner || !caller.is_group || caller.is_admin {
+                if elevated || !caller.is_group || caller.is_admin {
                     Ok(())
                 } else {
                     Err(DenyMode::Silent)
@@ -482,6 +484,17 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(check_mode(&caller(), &s, None, 0), Err(DenyMode::Silent));
+    }
+
+    #[test]
+    fn self_mode_allows_jadibot_controller() {
+        let s = ModeSettings {
+            mode: "self".into(),
+            ..Default::default()
+        };
+        let mut c = caller();
+        c.is_bot_controller = true;
+        assert_eq!(check_mode(&c, &s, None, 0), Ok(()));
     }
 
     #[test]

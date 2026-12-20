@@ -895,6 +895,12 @@ impl PipelineWiring {
             Some(p) => p.clone(),
             None => {
                 let sender = Arc::new(ClientSender::new(client.clone()));
+                let jadibot_owner = self
+                    .session_scope
+                    .strip_prefix("main:jadibot:")
+                    .and_then(|s| s.split_once(':'))
+                    .map(|(owner, _)| owner.to_string())
+                    .unwrap_or_default();
                 let p = Arc::new(
                     Pipeline::new(
                         self.ctx.clone(),
@@ -902,6 +908,7 @@ impl PipelineWiring {
                         self.bot_id.clone(),
                         ParseOptions::default(),
                     )
+                    .with_jadibot_owner(jadibot_owner)
                     .with_identity(self.identity.clone())
                     .with_http(Arc::new(UreqHttp::new()))
                     .with_owner_store(self.db_owners.clone())
@@ -921,7 +928,8 @@ impl PipelineWiring {
                         self.jadibot
                             .lock()
                             .unwrap_or_else(|e| e.into_inner())
-                            .clone(),
+                            .clone()
+                            .or_else(|| crate::jadibot::manager().map(Arc::clone)),
                     ),
                 );
                 *slot = Some(p.clone());
@@ -1584,6 +1592,9 @@ where
         Ok(mut w) => {
             w.limits = limit_settings_from(&cfg);
             w.session_scope = params.session_scope.clone();
+            let bot_id = w.bot_id.clone();
+            w.ctx
+                .set_bot_context(&bot_id, params.session_scope.starts_with("main:jadibot:"));
             if !params.creds_path.as_os_str().is_empty() {
                 w.session_creds_path = Some(params.creds_path.clone());
             }

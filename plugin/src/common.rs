@@ -409,6 +409,93 @@ pub(crate) fn id_dari_target(value: &str) -> String {
     oktz_wa::bot::status_id(&serde_json::Value::String(value.to_string())).unwrap_or_default()
 }
 
+pub(crate) fn jadibot_owner_ctx(ctx: &Ctx) -> Option<String> {
+    if !ctx.jadibot_owner.is_empty() {
+        let owner = id_dari_target(&ctx.jadibot_owner);
+        if !owner.is_empty() {
+            return Some(owner);
+        }
+    }
+    let bot = id_dari_target(&ctx.bot_number);
+    if bot.is_empty() {
+        return None;
+    }
+    ctx.jadibot()
+        .jadibot_info(None)
+        .into_iter()
+        .find(|i| id_dari_target(&i.number) == bot)
+        .map(|i| id_dari_target(&i.owner))
+        .filter(|owner| !owner.is_empty())
+}
+
+pub(crate) fn is_jadibot_ctx(ctx: &Ctx) -> bool {
+    ctx.is_jadibot
+        || ctx.is_bot_controller
+        || !ctx.jadibot_owner.is_empty()
+        || jadibot_owner_ctx(ctx).is_some()
+}
+
+pub(crate) fn is_bot_controller_ctx(ctx: &Ctx) -> bool {
+    if !is_jadibot_ctx(ctx) {
+        return false;
+    }
+    if ctx.is_bot_controller {
+        return true;
+    }
+    let sender = id_dari_target(&ctx.sender);
+    if sender.is_empty() {
+        return false;
+    }
+    let bot = id_dari_target(&ctx.bot_number);
+    let owner = jadibot_owner_ctx(ctx).unwrap_or_default();
+    sender == bot || (!owner.is_empty() && sender == owner)
+}
+
+pub(crate) fn jadibot_terlihat(ctx: &Ctx) -> Vec<oktz_plugin_api::InfoJadibot> {
+    let semua = ctx.jadibot().jadibot_info(None);
+    if ctx.is_owner {
+        return semua;
+    }
+    let target = if is_jadibot_ctx(ctx) && is_bot_controller_ctx(ctx) {
+        jadibot_owner_ctx(ctx).unwrap_or_default()
+    } else {
+        id_dari_target(&ctx.sender)
+    };
+    if target.is_empty() {
+        return Vec::new();
+    }
+    semua
+        .into_iter()
+        .filter(|i| id_dari_target(&i.owner) == target)
+        .collect()
+}
+
+pub(crate) fn bot_modes_after(ctx: &Ctx, mode: &str) -> serde_json::Value {
+    let mut map = ctx
+        .setting("botModes")
+        .and_then(serde_json::Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    map.insert(
+        oktz_wa::pipeline::kunci_bot(&ctx.bot_number),
+        serde_json::Value::String(mode.to_string()),
+    );
+    serde_json::Value::Object(map)
+}
+
+pub(crate) fn peta_bot_list_after(
+    existing: Option<&serde_json::Value>,
+    bot_key: &str,
+    list: Vec<serde_json::Value>,
+) -> serde_json::Value {
+    let mut map = existing
+        .and_then(serde_json::Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    map.insert(bot_key.to_string(), serde_json::Value::Array(list));
+    serde_json::Value::Object(map)
+}
+
 /// Entri peta dengan array tidak kosong (`warnings`, `chatStats`); urutan
 /// dokumen dipertahankan.
 pub(crate) fn non_empty_map_entries(

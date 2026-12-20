@@ -1302,6 +1302,12 @@ pub struct Ctx {
     pub is_owner: bool,
     /// Pengirim terdaftar di daftar premium.
     pub is_premium: bool,
+    /// Koneksi ini adalah sesi jadibot, bukan bot utama.
+    pub is_jadibot: bool,
+    /// Nomor pemilik (premium) sesi jadibot ini; kosong di bot utama.
+    pub jadibot_owner: String,
+    /// Pengirim adalah nomor bot jadibot ini atau pemiliknya.
+    pub is_bot_controller: bool,
     /// Nama tampilan pengirim. Kosong kalau WA tidak mengirimkan atribut
     /// `notify`.
     pub push_name: String,
@@ -2301,6 +2307,9 @@ impl Default for Ctx {
             is_group: false,
             is_owner: false,
             is_premium: false,
+            is_jadibot: false,
+            jadibot_owner: String::new(),
+            is_bot_controller: false,
             push_name: String::new(),
             uptime_secs: 0,
             roster: GroupRoster::default(),

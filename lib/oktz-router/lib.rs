@@ -170,8 +170,14 @@ impl<'a, C: RouterContext> Router<'a, C> {
         // 4. Per-group feature mode. Group messages only.
         if caller.is_group && !caller.is_owner && !caller.is_admin {
             let bot_mode = self.ctx.group_bot_mode(&caller.chat);
-            if mode::group_feature_mode(caller, &entry.plugin().meta, None, &bot_mode, false)
-                .is_err()
+            if mode::group_feature_mode(
+                caller,
+                &entry.plugin().meta,
+                None,
+                &bot_mode,
+                caller.is_jadibot,
+            )
+            .is_err()
             {
                 let gm = mode::GroupBotMode::parse(&bot_mode);
                 let msg = mode::group_mode_denied_message_lang(
@@ -279,6 +285,8 @@ impl<'a, C: RouterContext> Router<'a, C> {
             is_group: caller.is_group,
             is_owner: caller.is_owner,
             is_premium: caller.is_premium,
+            is_jadibot: caller.is_jadibot,
+            is_bot_controller: caller.is_bot_controller,
             push_name: caller.push_name.clone(),
             uptime_secs: self.ctx.uptime_secs(),
             // Field `Ctx` yang lain (roster, state store, sessions, http) diisi

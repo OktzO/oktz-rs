@@ -2,7 +2,7 @@
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
-use crate::group::selfthisgc::{public_groups, self_groups};
+use crate::group::selfthisgc::{can_control_group, public_groups, self_groups};
 
 pub(crate) fn is_public_group(ctx: &Ctx) -> bool {
     public_groups(ctx).iter().any(|g| g == &ctx.chat)
@@ -55,24 +55,51 @@ pub(crate) fn self_groups_after(ctx: &Ctx) -> Vec<serde_json::Value> {
     energi = 0,
     is_group = true,
     is_private = false,
-    is_owner = true
+    is_owner = false
 )]
 pub fn publicthisgc(ctx: Ctx) -> Reply {
+    if !can_control_group(&ctx) {
+        return Reply::text(crate::owner::public::DENIED);
+    }
     let is_self = self_groups(&ctx).iter().any(|g| g == &ctx.chat);
     // `isPublicGroup && !isSelfGroup` — dua-duanya harus benar.
     if is_public_group(&ctx) && !is_self {
         return Reply::text(already_public(&ctx.prefix));
     }
 
+    let (self_key, self_value, public_key, public_value) = if crate::common::is_jadibot_ctx(&ctx) {
+        let key = oktz_wa::pipeline::kunci_bot(&ctx.bot_number);
+        (
+            "botSelfGroups",
+            crate::common::peta_bot_list_after(
+                ctx.setting("botSelfGroups"),
+                &key,
+                self_groups_after(&ctx),
+            ),
+            "botPublicGroups",
+            crate::common::peta_bot_list_after(
+                ctx.setting("botPublicGroups"),
+                &key,
+                public_groups_after(&ctx),
+            ),
+        )
+    } else {
+        (
+            "selfGroups",
+            serde_json::Value::Array(self_groups_after(&ctx)),
+            "publicGroups",
+            serde_json::Value::Array(public_groups_after(&ctx)),
+        )
+    };
     Reply::text(applied(&ctx.prefix))
         .with_reaction("🌐")
         .with_mutation(Mutation::SetSetting {
-            key: "selfGroups".into(),
-            value: serde_json::Value::Array(self_groups_after(&ctx)),
+            key: self_key.into(),
+            value: self_value,
         })
         .with_mutation(Mutation::SetSetting {
-            key: "publicGroups".into(),
-            value: serde_json::Value::Array(public_groups_after(&ctx)),
+            key: public_key.into(),
+            value: public_value,
         })
 }
 
@@ -88,6 +115,7 @@ mod tests {
             sender: "628111@s.whatsapp.net".into(),
             chat: "120363@g.us".into(),
             is_group: true,
+            is_owner: true,
             settings,
             ..Default::default()
         };
@@ -129,7 +157,7 @@ mod tests {
         assert_eq!(p.meta.cooldown, 3);
         assert_eq!(p.meta.energi, 0);
         assert!(p.meta.is_group && !p.meta.is_private);
-        assert!(p.meta.is_owner);
+        assert!(!p.meta.is_owner);
     }
 
     #[test]

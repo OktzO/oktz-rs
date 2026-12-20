@@ -26,6 +26,8 @@ pub struct Caller {
     pub is_premium: bool,
     pub is_admin: bool,
     pub is_bot_admin: bool,
+    pub is_jadibot: bool,
+    pub is_bot_controller: bool,
     /// Sender display name from the WhatsApp `notify` attribute; may be empty.
     pub push_name: String,
     /// Mentioned JIDs, forwarded unchanged to `Ctx`.

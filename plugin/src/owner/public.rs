@@ -18,11 +18,11 @@ pub(crate) const ALREADY: &str = "ℹ️ Bot sudah dalam mode *public*";
 
 /// jatuh ke default, sama seperti `mode.rs:73-77`.
 pub(crate) fn current_mode(ctx: &Ctx) -> String {
-    ctx.setting("botMode")
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("public")
-        .to_string()
+    oktz_wa::pipeline::mode_for_bot(
+        Some(&ctx.settings),
+        &ctx.bot_number,
+        crate::common::is_jadibot_ctx(ctx),
+    )
 }
 
 /// `validateOwner` — `m.fromMe` tidak ada di `Ctx`.
@@ -41,6 +41,11 @@ pub(crate) fn is_real_owner(ctx: &Ctx) -> bool {
     ctx.sender.contains('@')
 }
 
+pub(crate) fn can_control_mode(ctx: &Ctx) -> bool {
+    (crate::common::is_jadibot_ctx(ctx) && crate::common::is_bot_controller_ctx(ctx))
+        || is_real_owner(ctx)
+}
+
 #[plugin(
     name = "public",
     alias = ["publicmode"],
@@ -52,24 +57,30 @@ pub(crate) fn is_real_owner(ctx: &Ctx) -> bool {
     energi = 0,
     is_group = false,
     is_private = false,
-    is_owner = true,
+    is_owner = false,
     is_premium = false,
     is_admin = false,
     is_bot_admin = false
 )]
 pub fn public(ctx: Ctx) -> Reply {
-    if !is_real_owner(&ctx) {
+    if !can_control_mode(&ctx) {
         return Reply::text(DENIED);
     }
     if current_mode(&ctx) == "public" {
         return Reply::text(ALREADY);
     }
-    Reply::text(crate::common::i18n_tr("plugins.public.k841aaa60ae")).with_mutation(
-        Mutation::SetSetting {
+    let reply = Reply::text(crate::common::i18n_tr("plugins.public.k841aaa60ae"));
+    if crate::common::is_jadibot_ctx(&ctx) {
+        reply.with_mutation(Mutation::SetSetting {
+            key: "botModes".into(),
+            value: crate::common::bot_modes_after(&ctx, "public"),
+        })
+    } else {
+        reply.with_mutation(Mutation::SetSetting {
             key: "botMode".into(),
             value: Value::String("public".into()),
-        },
-    )
+        })
+    }
 }
 
 #[cfg(test)]
@@ -116,7 +127,7 @@ mod tests {
         assert_eq!(p.meta.example, ".public");
         assert_eq!(p.meta.cooldown, 3);
         assert_eq!(p.meta.energi, 0);
-        assert!(p.meta.is_owner);
+        assert!(!p.meta.is_owner);
         assert!(!p.meta.is_group && !p.meta.is_private);
     }
 
@@ -173,6 +184,35 @@ mod tests {
         let r = run("628999999999@s.whatsapp.net", true, serde_json::json!({}));
         assert_eq!(text_of(&r), DENIED);
         assert!(r.mutations().is_empty());
+    }
+
+    #[test]
+    fn pemilik_jadibot_bisa_public_hanya_untuk_bot_itu() {
+        let ctx = Ctx {
+            prefix: ".".into(),
+            command: "public".into(),
+            sender: "628111@s.whatsapp.net".into(),
+            chat: "628222@s.whatsapp.net".into(),
+            is_premium: true,
+            is_jadibot: true,
+            jadibot_owner: "628111".into(),
+            is_bot_controller: true,
+            bot_number: "628222@s.whatsapp.net".into(),
+            settings: serde_json::json!({"botModes": {"628222": "self", "628333": "self"}}),
+            ..Default::default()
+        };
+        let r = (oktz_plugin_api::find("public").unwrap().handler)(ctx);
+        assert_eq!(text_of(&r), PUBLIC_TEXT);
+        let value = r
+            .mutations()
+            .iter()
+            .find_map(|m| match m {
+                Mutation::SetSetting { key, value } if key == "botModes" => Some(value.clone()),
+                _ => None,
+            })
+            .expect("botModes harus ditulis");
+        assert_eq!(value["628222"], "public");
+        assert_eq!(value["628333"], "self");
     }
 
     #[test]

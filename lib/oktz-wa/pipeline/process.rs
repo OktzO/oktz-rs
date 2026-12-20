@@ -260,6 +260,23 @@ impl Pipeline {
             m,
             &self.plugin_src.recent_media_data,
         );
+        let jadibot_owner = self.plugin_src.jadibot_owner.as_str();
+        let is_jadibot = !jadibot_owner.is_empty();
+        let norm_owner = normalisasi_nomor(jadibot_owner);
+        let norm_bot = if is_jadibot {
+            normalisasi_nomor(&self.bot_id_at())
+        } else {
+            String::new()
+        };
+        let norm_sender = normalisasi_nomor(&sender);
+        let norm_alt = alt.map(normalisasi_nomor);
+        let is_bot_controller = is_jadibot
+            && !norm_sender.is_empty()
+            && (norm_sender == norm_owner
+                || norm_sender == norm_bot
+                || norm_alt
+                    .as_deref()
+                    .is_some_and(|a| !a.is_empty() && (a == norm_owner || a == norm_bot)));
         Caller {
             sender: sender.clone(),
             chat: s.chat.to_string(),
@@ -271,6 +288,8 @@ impl Pipeline {
             is_premium: id.is_premium_any(&sender, alt),
             is_admin: s.is_group && id.is_admin_any(&sender, alt),
             is_bot_admin: false,
+            is_jadibot,
+            is_bot_controller,
             push_name: m.info.push_name.clone().into(),
             mentioned: mentioned_jids(m),
             quoted: quoted_of(m, &self.bot_jids()),
@@ -436,7 +455,8 @@ impl Pipeline {
         // 3. botMode per-grup.
         if caller.is_group && !caller.is_owner && !caller.is_admin {
             let bot_mode = self.ctx.group_bot_mode(&caller.chat);
-            mode::group_feature_mode(caller, &entry.meta, None, &bot_mode, false).ok()?;
+            mode::group_feature_mode(caller, &entry.meta, None, &bot_mode, caller.is_jadibot)
+                .ok()?;
         }
         Some(entry)
     }

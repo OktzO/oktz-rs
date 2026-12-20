@@ -126,8 +126,9 @@ pub use self::sender::{
 };
 pub use self::store::{
     StoreContext, StoreWriteError, apply_set_group, apply_set_user, capprem_from,
-    group_bot_mode_from, group_overrides_from, group_state_from, iso_utc, mode_settings_from,
-    user_state_from,
+    group_bot_mode_from, group_overrides_from, group_state_from, iso_utc, kunci_bot, mode_for_bot,
+    mode_settings_for_bot, mode_settings_from, normalisasi_nomor, public_groups_for,
+    self_groups_for, user_state_from,
 };
 
 /// Hasil satu pesan masuk — dipakai test untuk memastikan tahap mana yang menahan.
@@ -279,6 +280,7 @@ impl Pipeline {
                 )),
                 db_owners: Vec::new(),
                 bot_number: bot_id.clone(),
+                jadibot_owner: String::new(),
                 recent_media: Arc::new(Mutex::new(HashMap::new())),
                 recent_media_data: Arc::new(Mutex::new(HashMap::new())),
                 lid_cache: Arc::new(Mutex::new(None)),
@@ -349,6 +351,11 @@ impl Pipeline {
             None => Arc::new(oktz_plugin_api::JadibotMati),
         };
         self.jadibot = manager;
+        self
+    }
+
+    pub fn with_jadibot_owner(mut self, owner: impl Into<String>) -> Self {
+        self.plugin_src.jadibot_owner = owner.into();
         self
     }
 

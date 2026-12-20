@@ -3,11 +3,24 @@
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
 pub(crate) fn self_groups(ctx: &Ctx) -> Vec<String> {
-    crate::common::string_list(ctx.setting("selfGroups"))
+    oktz_wa::pipeline::self_groups_for(
+        Some(&ctx.settings),
+        &ctx.bot_number,
+        crate::common::is_jadibot_ctx(ctx),
+    )
 }
 
 pub(crate) fn public_groups(ctx: &Ctx) -> Vec<String> {
-    crate::common::string_list(ctx.setting("publicGroups"))
+    oktz_wa::pipeline::public_groups_for(
+        Some(&ctx.settings),
+        &ctx.bot_number,
+        crate::common::is_jadibot_ctx(ctx),
+    )
+}
+
+pub(crate) fn can_control_group(ctx: &Ctx) -> bool {
+    ctx.is_owner
+        || (crate::common::is_jadibot_ctx(ctx) && crate::common::is_bot_controller_ctx(ctx))
 }
 
 pub(crate) fn is_self_group(ctx: &Ctx) -> bool {
@@ -60,22 +73,49 @@ pub(crate) fn public_groups_after(ctx: &Ctx) -> Vec<serde_json::Value> {
     energi = 0,
     is_group = true,
     is_private = false,
-    is_owner = true
+    is_owner = false
 )]
 pub fn selfthisgc(ctx: Ctx) -> Reply {
+    if !can_control_group(&ctx) {
+        return Reply::text(crate::owner::public::DENIED);
+    }
     if is_self_group(&ctx) {
         return Reply::text(already_self(&ctx.prefix));
     }
 
+    let (self_key, self_value, public_key, public_value) = if crate::common::is_jadibot_ctx(&ctx) {
+        let key = oktz_wa::pipeline::kunci_bot(&ctx.bot_number);
+        (
+            "botSelfGroups",
+            crate::common::peta_bot_list_after(
+                ctx.setting("botSelfGroups"),
+                &key,
+                self_groups_after(&ctx),
+            ),
+            "botPublicGroups",
+            crate::common::peta_bot_list_after(
+                ctx.setting("botPublicGroups"),
+                &key,
+                public_groups_after(&ctx),
+            ),
+        )
+    } else {
+        (
+            "selfGroups",
+            serde_json::Value::Array(self_groups_after(&ctx)),
+            "publicGroups",
+            serde_json::Value::Array(public_groups_after(&ctx)),
+        )
+    };
     Reply::text(applied(&ctx.prefix))
         .with_reaction("🔒")
         .with_mutation(Mutation::SetSetting {
-            key: "selfGroups".into(),
-            value: serde_json::Value::Array(self_groups_after(&ctx)),
+            key: self_key.into(),
+            value: self_value,
         })
         .with_mutation(Mutation::SetSetting {
-            key: "publicGroups".into(),
-            value: serde_json::Value::Array(public_groups_after(&ctx)),
+            key: public_key.into(),
+            value: public_value,
         })
 }
 
@@ -91,6 +131,7 @@ mod tests {
             sender: "628111@s.whatsapp.net".into(),
             chat: "120363@g.us".into(),
             is_group: true,
+            is_owner: true,
             settings,
             ..Default::default()
         };
@@ -132,7 +173,7 @@ mod tests {
         assert_eq!(p.meta.cooldown, 3);
         assert_eq!(p.meta.energi, 0);
         assert!(p.meta.is_group && !p.meta.is_private);
-        assert!(p.meta.is_owner, "isOwner: true");
+        assert!(!p.meta.is_owner, "dikontrol plugin/handler");
     }
 
     #[test]
@@ -226,6 +267,34 @@ mod tests {
     fn the_reply_names_the_counterpart_command_with_the_live_prefix() {
         assert!(text_of(&run(serde_json::json!({}))).contains(".publicthisgc"));
         assert!(already_self("~").contains("~publicthisgc"));
+    }
+
+    #[test]
+    fn jadibot_menulis_pengaturan_grup_per_bot_tanpa_menimpa_bot_lain() {
+        let ctx = Ctx {
+            prefix: ".".into(),
+            command: "selfthisgc".into(),
+            sender: "628111@s.whatsapp.net".into(),
+            chat: "120363@g.us".into(),
+            is_group: true,
+            is_premium: true,
+            is_jadibot: true,
+            jadibot_owner: "628111".into(),
+            is_bot_controller: true,
+            bot_number: "628222@s.whatsapp.net".into(),
+            settings: serde_json::json!({
+                "botSelfGroups": {"628999": ["x@g.us"]},
+                "botPublicGroups": {"628999": ["y@g.us"]}
+            }),
+            ..Default::default()
+        };
+        let r = (oktz_plugin_api::find("selfthisgc").unwrap().handler)(ctx);
+        assert!(!text_of(&r).starts_with("🚫"));
+        let self_map = setting_of(&r, "botSelfGroups");
+        assert_eq!(list_of(&self_map["628999"]), ["x@g.us"]);
+        assert_eq!(list_of(&self_map["628222"]), ["120363@g.us"]);
+        let public_map = setting_of(&r, "botPublicGroups");
+        assert!(list_of(&public_map["628222"]).is_empty());
     }
 
     #[test]

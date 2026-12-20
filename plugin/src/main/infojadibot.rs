@@ -18,14 +18,13 @@ const PREMIUM_ONLY: &str = "💎 *ᴘʀᴇᴍɪᴜᴍ ᴏɴʟʏ!*\n\n> `.infojad
     is_bot_admin = false
 )]
 pub fn infojadibot(ctx: Ctx) -> Reply {
-    if !ctx.is_owner && !ctx.is_premium {
+    let jadibot_ctx = crate::common::is_jadibot_ctx(&ctx);
+    let controller = jadibot_ctx && crate::common::is_bot_controller_ctx(&ctx);
+    if !ctx.is_owner && !ctx.is_premium && !controller {
         return Reply::text(PREMIUM_ONLY);
     }
-    let nomor = crate::common::id_dari_target(&ctx.sender);
-    let entri = ctx
-        .jadibot()
-        .jadibot_info(if ctx.is_owner { None } else { Some(&nomor) });
 
+    let entri = crate::common::jadibot_terlihat(&ctx);
     if entri.is_empty() {
         return Reply::text(if ctx.is_owner {
             "ℹ️ Belum ada jadibot yang tersimpan."
@@ -43,7 +42,71 @@ pub fn infojadibot(ctx: Ctx) -> Reply {
         ));
     }
     teks.push_str(&format!("┃ Sesi   : *{}*\n", entri.len()));
+    if jadibot_ctx {
+        let bot = crate::common::id_dari_target(&ctx.bot_number);
+        let bot = if bot.is_empty() {
+            crate::common::id_dari_target(&ctx.sender)
+        } else {
+            bot
+        };
+        let owner = crate::common::jadibot_owner_ctx(&ctx).unwrap_or_default();
+        let bot_display = if bot.is_empty() { "-".to_string() } else { bot };
+        let owner_display = if owner.is_empty() {
+            "-".to_string()
+        } else {
+            owner
+        };
+        teks.push_str(&ctx.tr_fill(
+            "plugins.infojadibot.current",
+            &[("p0", &bot_display), ("p1", &owner_display)],
+        ));
+    }
+    teks.push_str("╰┈┈⬡\n\n");
+
+    let mut pemilik: Vec<String> = Vec::new();
     for i in &entri {
+        let owner = crate::common::id_dari_target(&i.owner);
+        let owner = if owner.is_empty() {
+            i.owner.clone()
+        } else {
+            owner
+        };
+        if !pemilik.contains(&owner) {
+            pemilik.push(owner);
+        }
+    }
+    pemilik.sort();
+
+    teks.push_str(&format!(
+        "╭┈┈⬡「 {} 」\n",
+        ctx.tr("plugins.infojadibot.header_owner")
+    ));
+    for owner in &pemilik {
+        let jumlah = entri
+            .iter()
+            .filter(|i| {
+                let o = crate::common::id_dari_target(&i.owner);
+                (if o.is_empty() { i.owner.clone() } else { o }) == *owner
+            })
+            .count();
+        teks.push_str(&ctx.tr_fill(
+            "plugins.infojadibot.owner_row",
+            &[("p0", owner), ("p1", &jumlah.to_string())],
+        ));
+    }
+    teks.push_str("╰┈┈⬡\n\n");
+
+    teks.push_str(&format!(
+        "╭┈┈⬡「 {} 」\n",
+        ctx.tr("plugins.infojadibot.header_bot")
+    ));
+    for i in &entri {
+        let owner = crate::common::id_dari_target(&i.owner);
+        let owner = if owner.is_empty() {
+            i.owner.clone()
+        } else {
+            owner
+        };
         teks.push_str(&ctx.tr_fill(
             "plugins.infojadibot.msg_1",
             &[
@@ -54,7 +117,7 @@ pub fn infojadibot(ctx: Ctx) -> Reply {
                     "p3",
                     &crate::common::format_uptime_detik(i.uptime_secs).to_string(),
                 ),
-                ("p4", &i.scope.to_string()),
+                ("p4", &owner),
             ],
         ));
     }
@@ -111,6 +174,8 @@ mod tests {
         assert!(t.contains("online"));
         assert!(t.contains("offline"));
         assert!(t.contains("1h 1m"));
+        assert!(t.contains("PEMILIK"));
+        assert!(t.contains("NOMOR JADIBOT"));
     }
 
     #[test]
@@ -119,6 +184,8 @@ mod tests {
         let t = teks(&r);
         assert!(t.contains("628222"));
         assert!(t.contains("3/8"), "teks: {t}");
+        assert!(t.contains("PEMILIK"));
+        assert!(t.contains("NOMOR JADIBOT"));
     }
 
     #[test]
@@ -131,5 +198,41 @@ mod tests {
     fn kosong_memberi_pesan_jelas() {
         let r = infojadibot(ctx(false, true, Arc::new(StubJadibot::default())));
         assert!(teks(&r).to_lowercase().contains("belum ada jadibot"));
+    }
+
+    #[test]
+    fn nomor_jadibot_bisa_melihat_info_sesinya_sendiri() {
+        let c = Ctx {
+            sender: "628112@s.whatsapp.net".into(),
+            chat: "628112@s.whatsapp.net".into(),
+            bot_number: "628112@s.whatsapp.net".into(),
+            prefix: ".".into(),
+            command: "infojadibot".into(),
+            jadibot: stub(),
+            ..Default::default()
+        };
+        let r = infojadibot(c);
+        let t = teks(&r);
+        assert!(!t.contains("ᴘʀᴇᴍɪᴜᴍ ᴏɴʟʏ"), "{t}");
+        assert!(t.contains("628111"));
+        assert!(t.contains("628112"));
+        assert!(!t.contains("628222"), "{t}");
+    }
+
+    #[test]
+    fn pemilik_jadibot_melihat_kategori_terpisah() {
+        let c = Ctx {
+            sender: "628111@s.whatsapp.net".into(),
+            chat: "628111@s.whatsapp.net".into(),
+            is_premium: true,
+            prefix: ".".into(),
+            command: "infojadibot".into(),
+            jadibot: stub(),
+            ..Default::default()
+        };
+        let t = teks(&infojadibot(c));
+        let pemilik = t.find("PEMILIK").unwrap();
+        let nomor = t.find("NOMOR JADIBOT").unwrap();
+        assert!(pemilik < nomor, "{t}");
     }
 }

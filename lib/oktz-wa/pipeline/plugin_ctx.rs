@@ -40,6 +40,8 @@ pub(super) struct PluginCtxSource {
     pub(super) db_owners: Vec<String>,
     /// JID akun yang menangani pesan — diisi dari `Pipeline::bot_id`.
     pub(super) bot_number: String,
+    /// Nomor pemilik sesi jadibot; kosong untuk bot utama.
+    pub(super) jadibot_owner: String,
     pub(super) recent_media: Arc<Mutex<HashMap<String, VecDeque<AlbumMedia>>>>,
     pub(super) recent_media_data: Arc<Mutex<HashMap<String, crate::media_fetch::MediaData>>>,
     /// Peta LID-digit → PN-digit yang dipersist ke `database/lid-cache.json`.
@@ -175,6 +177,8 @@ impl PluginCtxSource {
         c.config = self.config.clone();
         c.sock = self.sock.clone();
         c.jadibot = self.jadibot.clone();
+        c.jadibot_owner = self.jadibot_owner.clone();
+        c.is_jadibot = !self.jadibot_owner.is_empty() || c.is_jadibot;
         c.berkas = self.berkas.clone();
         c.db_owners = self.db_owners.clone();
         c.bot_number = self.bot_number.clone();

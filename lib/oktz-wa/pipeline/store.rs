@@ -113,7 +113,87 @@ pub(super) fn flag(settings: Option<&Value>, key: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// `settings` → [`ModeSettings`]. Kunci mengikuti skema settings store.
+fn daftar_string(value: Option<&Value>) -> Vec<String> {
+    value
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn peta_daftar(settings: Option<&Value>, key: &str, bot: &str) -> Option<Vec<String>> {
+    let map = settings?.get(key)?;
+    let value = map.get(bot)?;
+    Some(daftar_string(Some(value)))
+}
+
+/// Nomor telepon dari JID/nomor mentah dengan normalisasi `0…` → `62…`.
+pub fn normalisasi_nomor(id: &str) -> String {
+    let s = id.split('@').next().unwrap_or(id);
+    let s = s.split(':').next().unwrap_or(s);
+    let digits: String = s.chars().filter(char::is_ascii_digit).collect();
+    if digits.is_empty() {
+        return digits;
+    }
+    if digits.starts_with('0') && digits.len() > 1 {
+        format!("62{}", &digits[1..])
+    } else {
+        digits
+    }
+}
+
+/// Kunci per-bot untuk peta setting; bot tanpa nomor memakai `"main"`.
+pub fn kunci_bot(bot_id: &str) -> String {
+    let nomor = normalisasi_nomor(bot_id);
+    if nomor.is_empty() {
+        "main".to_string()
+    } else {
+        nomor
+    }
+}
+
+/// Mode akses efektif satu bot. Bot utama memakai setting global lama; jadibot
+/// hanya memakai peta per-nomor supaya tidak saling memengaruhi.
+pub fn mode_for_bot(settings: Option<&Value>, bot_id: &str, is_jadibot: bool) -> String {
+    if !is_jadibot {
+        return settings
+            .and_then(|s| s.get("botMode"))
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("public")
+            .to_string();
+    }
+    let key = kunci_bot(bot_id);
+    settings
+        .and_then(|s| s.get("botModes"))
+        .and_then(|m| m.get(&key))
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("public")
+        .to_string()
+}
+
+pub fn self_groups_for(settings: Option<&Value>, bot_id: &str, is_jadibot: bool) -> Vec<String> {
+    if !is_jadibot {
+        return str_list(settings, "selfGroups");
+    }
+    let key = kunci_bot(bot_id);
+    peta_daftar(settings, "botSelfGroups", &key).unwrap_or_default()
+}
+
+pub fn public_groups_for(settings: Option<&Value>, bot_id: &str, is_jadibot: bool) -> Vec<String> {
+    if !is_jadibot {
+        return str_list(settings, "publicGroups");
+    }
+    let key = kunci_bot(bot_id);
+    peta_daftar(settings, "botPublicGroups", &key).unwrap_or_default()
+}
+
+/// `settings` → [`ModeSettings`] untuk bot utama (perilaku lama).
 pub fn mode_settings_from(settings: Option<&Value>) -> ModeSettings {
     ModeSettings {
         // String kosong dibiarkan kosong; `mode::check_mode` fallback ke
@@ -150,6 +230,22 @@ pub fn mode_settings_from(settings: Option<&Value>) -> ModeSettings {
         public_admin: flag(settings, "publicAdmin"),
         only_admin: flag(settings, "onlyAdmin"),
     }
+}
+
+/// [`ModeSettings`] efektif untuk satu koneksi bot.
+pub fn mode_settings_for_bot(
+    settings: Option<&Value>,
+    bot_id: &str,
+    is_jadibot: bool,
+) -> ModeSettings {
+    let mut m = mode_settings_from(settings);
+    if !is_jadibot {
+        return m;
+    }
+    m.mode = mode_for_bot(settings, bot_id, true);
+    m.self_groups = self_groups_for(settings, bot_id, true);
+    m.public_groups = public_groups_for(settings, bot_id, true);
+    m
 }
 
 /// `groups[chat].{selfAdmin,publicAdmin,onlyAdmin}` — `None` per field berarti
@@ -196,6 +292,10 @@ pub struct StoreContext {
     /// `OnceLock` karena config dipasang sekali saat boot lewat
     /// [`StoreContext::set_global_messages`].
     global_messages: Arc<std::sync::OnceLock<(String, oktz_core::config::Messages)>>,
+    /// Nomor bot untuk koneksi ini (bukan state bersama).
+    bot_id: String,
+    /// Prefix scope `main:jadibot:` — menentukan setting mode per-bot.
+    is_jadibot: bool,
 }
 
 impl StoreContext {
@@ -207,7 +307,14 @@ impl StoreContext {
             started: Instant::now(),
             dirty: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             global_messages: Arc::new(std::sync::OnceLock::new()),
+            bot_id: String::new(),
+            is_jadibot: false,
         }
+    }
+
+    pub fn set_bot_context(&mut self, bot_id: &str, is_jadibot: bool) {
+        self.bot_id = bot_id.to_string();
+        self.is_jadibot = is_jadibot;
     }
 
     /// Dengan titik mulai tetap — supaya `uptime_secs` bisa diuji.
@@ -805,7 +912,7 @@ impl RouterContext for StoreContext {
 
     fn mode_settings(&self) -> ModeSettings {
         let store = self.read();
-        mode_settings_from(top(&store, "settings"))
+        mode_settings_for_bot(top(&store, "settings"), &self.bot_id, self.is_jadibot)
     }
 
     fn group_overrides(&self, chat: &str) -> Option<GroupOverrides> {
