@@ -7773,11 +7773,28 @@ fn message_enc_selection_includes_only_the_local_device_envelopes() {
         ])
         .build();
     let own_jid: Jid = OWN_JID.parse().expect("local JID");
-    let counts = message_enc_nodes_for_device(&message.as_node_ref(), Some(&own_jid))
+    let counts = message_enc_nodes_for_device(&message.as_node_ref(), &[own_jid.clone()])
         .map(sender_retry_count)
         .collect::<Vec<_>>();
 
     assert_eq!(counts, [1, 2]);
+
+    let own_lid: Jid = "100000000000001:3@lid".parse().expect("local LID");
+    let lid_message = NodeBuilder::new("message")
+        .children([
+            NodeBuilder::new("enc").attr("count", "1").build(),
+            NodeBuilder::new("participants")
+                .children([NodeBuilder::new("to")
+                    .attr("jid", own_lid.to_string())
+                    .children([NodeBuilder::new("enc").attr("count", "3").build()])
+                    .build()])
+                .build(),
+        ])
+        .build();
+    let lid_counts = message_enc_nodes_for_device(&lid_message.as_node_ref(), &[own_jid, own_lid])
+        .map(sender_retry_count)
+        .collect::<Vec<_>>();
+    assert_eq!(lid_counts, [1, 3]);
 }
 
 #[tokio::test]
@@ -18474,7 +18491,12 @@ async fn classification_reports_every_enc_it_sets_aside() {
                 .build(),
             // 2: a known type with nothing to decrypt.
             NodeBuilder::new("enc").attr("type", "msg").build(),
-            // 3: usable, so classification does not bail before reporting.
+            // 3: empty bytes instead of absent content (server re-encoding).
+            NodeBuilder::new("enc")
+                .attr("type", "skmsg")
+                .bytes(Vec::<u8>::new())
+                .build(),
+            // 4: usable, so classification does not bail before reporting.
             NodeBuilder::new("enc")
                 .attr("type", "pkmsg")
                 .bytes(vec![4u8; 8])
@@ -18489,7 +18511,7 @@ async fn classification_reports_every_enc_it_sets_aside() {
             .iter()
             .map(|p| p.enc_index)
             .collect::<Vec<_>>(),
-        [3],
+        [4],
         "the usable enc keeps its stanza position",
     );
 
@@ -18507,6 +18529,11 @@ async fn classification_reports_every_enc_it_sets_aside() {
                 Some("msg".to_string()),
                 EncDecryptFailureReason::MalformedNode
             ),
+            (
+                3,
+                Some("skmsg".to_string()),
+                EncDecryptFailureReason::MalformedNode
+            ),
         ],
     );
     assert!(
@@ -18517,6 +18544,36 @@ async fn classification_reports_every_enc_it_sets_aside() {
             .iter()
             .all(|f| !f.reason.decryption_was_attempted()),
         "none of these reached a decryption; that is what separates them from a failed one",
+    );
+}
+
+#[tokio::test]
+async fn group_participants_without_direct_enc_report_skmsg_marker() {
+    let (client, _transport) = capturing_client("participants_marker").await;
+    let (recorder, _leases) = watch_enc_outcomes(&client);
+    let node = NodeBuilder::new("message")
+        .attr("from", "120363000000000001@g.us")
+        .attr("participant", "5511999998888@s.whatsapp.net")
+        .attr("id", "PARTICIPANTS_MARKER")
+        .attr("type", "text")
+        .children([NodeBuilder::new("participants")
+            .children([NodeBuilder::new("to")
+                .attr("jid", "5511000000002:1@s.whatsapp.net")
+                .children([NodeBuilder::new("enc")
+                    .attr("type", "pkmsg")
+                    .bytes(vec![1u8; 8])
+                    .build()])
+                .build()])
+            .build()])
+        .build();
+    assert!(classified(&client, node).await.is_none());
+    assert_eq!(
+        recorder.failures(),
+        vec![(
+            0,
+            Some("skmsg".to_string()),
+            EncDecryptFailureReason::MalformedNode
+        )]
     );
 }
 

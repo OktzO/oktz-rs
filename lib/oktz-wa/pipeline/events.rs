@@ -418,28 +418,69 @@ impl EventHandler for PipelineHandler {
                 return;
             }
             Event::EncDecryptFailed(failed) => {
-                if failed.enc_type.as_deref() == Some("skmsg")
-                    && matches!(
-                        failed.reason,
-                        whatsapp_rust::wacore::types::events::EncDecryptFailureReason::MalformedNode
-                    )
-                    && failed.info.source.is_group
+                let chat = failed.info.source.chat.to_string();
+                if failed.info.source.is_group
                     && !failed.info.source.is_from_me
+                    && chat.ends_with("@g.us")
                 {
-                    let chat = failed.info.source.chat.to_string();
-                    if chat.ends_with("@g.us") {
+                    let enc_type = failed.enc_type.as_deref().unwrap_or("-");
+                    let reason = format!("{:?}", failed.reason);
+                    tracing::info!(
+                        chat = %chat,
+                        sender = %failed.info.source.sender,
+                        id = %failed.info.id,
+                        enc_index = failed.enc_index,
+                        enc_type,
+                        reason = %reason,
+                        "{}",
+                        i18n::log_fill(
+                            i18n_log::PIPELINE_GROUP_DECRYPT_FAILED,
+                            &[
+                                ("chat", chat.as_str()),
+                                ("sender", failed.info.source.sender.to_string().as_str()),
+                                ("id", failed.info.id.as_str()),
+                                ("reason", reason.as_str()),
+                                ("enc_type", enc_type),
+                            ]
+                        )
+                    );
+                    if enc_type == "skmsg"
+                        && matches!(
+                            failed.reason,
+                            whatsapp_rust::wacore::types::events::EncDecryptFailureReason::MalformedNode
+                        )
+                    {
+                        let sender = failed.info.source.sender.to_string();
+                        let id = failed.info.id.as_str().to_string();
                         let job = SprMarkerJob {
-                            chat,
-                            sender: failed.info.source.sender.to_string(),
+                            chat: chat.clone(),
+                            sender: sender.clone(),
                             sender_alt: failed
                                 .info
                                 .source
                                 .sender_alt
                                 .as_ref()
                                 .map(|j| j.to_string()),
-                            id: failed.info.id.as_str().to_string(),
+                            id: id.clone(),
                         };
-                        let _ = self.spr.try_send(job);
+                        if self.spr.try_send(job).is_err() {
+                            tracing::warn!(
+                                chat = %chat,
+                                sender = %sender,
+                                id = %id,
+                                reason = "queue_full",
+                                "{}",
+                                i18n::log_fill(
+                                    i18n_log::PIPELINE_ANTISPR_SKIPPED,
+                                    &[
+                                        ("chat", chat.as_str()),
+                                        ("sender", sender.as_str()),
+                                        ("id", id.as_str()),
+                                        ("reason", "queue_full"),
+                                    ]
+                                )
+                            );
+                        }
                     }
                 }
                 return;

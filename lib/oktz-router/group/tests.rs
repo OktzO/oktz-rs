@@ -3205,12 +3205,14 @@ fn antispr_detects_spr_zw_watermark_and_clean_chat_text_passes() {
     assert!(!detect_hidden_watermark("می‌رود می‌آید خانه‌ها"));
     assert!(!detect_hidden_watermark("🏴󠁧󠁢󠁥󠁮󠁧󠁿"));
     assert!(!detect_hidden_watermark("🏴󠁧󠁢󠁳󠁣󠁴󠁿"));
+    assert!(!detect_hidden_watermark("abc\u{200e}def\u{200e}ghi"));
 }
 
 #[test]
 fn antispr_detects_tag_bidi_and_variation_selector_watermarks() {
     assert!(detect_hidden_watermark("abc\u{e0041}\u{e0042}"));
     assert!(detect_hidden_watermark("🏴\u{e0041}\u{e0042}"));
+    assert!(detect_hidden_watermark("abc\u{e0000}def"));
     assert!(detect_hidden_watermark("abc\u{202e}def"));
     assert!(detect_hidden_watermark("abc\u{e0100}\u{e0101}\u{e0102}"));
     assert!(detect_hidden_watermark("abc\u{2060}\u{2060}"));

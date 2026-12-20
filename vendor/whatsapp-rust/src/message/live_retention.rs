@@ -98,6 +98,7 @@ struct RetainedDelivery {
     message: std::sync::Weak<waproto::whatsapp::Message>,
     ephemeral_expiration: Option<u32>,
     comment_target: Option<bytes::Bytes>,
+    group_targeted: bool,
     carrier: Option<(Option<u32>, bytes::Bytes)>,
     origin: Option<super::raw_pending::DeliveryOrigin>,
     retention: Arc<Charge>,
@@ -116,6 +117,7 @@ impl Clone for RetainedDelivery {
             message: self.message.clone(),
             ephemeral_expiration: self.ephemeral_expiration,
             comment_target: self.comment_target.clone(),
+            group_targeted: self.group_targeted,
             carrier: self.carrier.clone(),
             origin: self.origin,
             retention: Arc::clone(&self.retention),
@@ -150,6 +152,7 @@ impl RetainedDelivery {
                 .comment_target
                 .as_ref()
                 .map(|key| waproto::codec::message_key_to_vec(key).into()),
+            group_targeted: item.group_targeted,
             carrier: item.carrier.clone(),
             origin: item.origin,
             retention: Arc::clone(charge),
@@ -177,6 +180,7 @@ impl RetainedDelivery {
             self.receipt.clone(),
         )?;
         item.item.ephemeral_expiration = self.ephemeral_expiration;
+        item.item.group_targeted = self.group_targeted;
         item.item.comment_target = self
             .comment_target
             .as_ref()

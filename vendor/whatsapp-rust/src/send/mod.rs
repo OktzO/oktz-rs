@@ -1943,35 +1943,57 @@ impl Client {
             ));
         }
 
-        let all_devices: Vec<Jid> = pending_targets
-            .iter()
-            .flat_map(|(devices, _)| devices.iter().cloned())
-            .collect();
-        let mut lock_keys = self.build_session_lock_keys(&all_devices).await;
-        sort_session_lock_keys(&mut lock_keys);
-        let session_guards = self.session_guards_for(&lock_keys).await;
-        let mut store_adapter = self.signal_adapter().with_session_fence(session_guards);
-        let mut stores = store_adapter.as_signal_stores();
+        let mut branch = match fallback.as_ref() {
+            Some(fallback) => {
+                let branch = self
+                    .send_group_branch(GroupBranchRequest {
+                        to: group,
+                        message: fallback,
+                        request_id: &request_id,
+                        edit: None,
+                        extra_stanza_nodes: &[],
+                        group_metadata_freshness: crate::cache::Freshness::CachePreferred,
+                        device_freshness: crate::cache::Freshness::CachePreferred,
+                        borrowed_message_id: false,
+                    })
+                    .await?;
+                Some(branch)
+            }
+            None => None,
+        };
 
-        let mut target_nodes = Vec::new();
-        let mut includes_prekey = false;
-        let mut device_count = 0usize;
-        for (devices, plaintext) in pending_targets {
-            let result = wacore::send::encrypt_for_devices(
-                &*self.runtime,
-                &mut stores,
-                self,
-                &devices,
-                &plaintext,
-                false,
-                None,
-            )
-            .await
-            .map_err(|e| SendError::Internal(Box::new(e)))?;
-            includes_prekey |= result.includes_prekey_message;
-            device_count += result.encrypted_devices.len();
-            target_nodes.extend(result.participant_nodes);
-        }
+        let (target_nodes, device_count, includes_prekey) = {
+            let all_devices: Vec<Jid> = pending_targets
+                .iter()
+                .flat_map(|(devices, _)| devices.iter().cloned())
+                .collect();
+            let mut lock_keys = self.build_session_lock_keys(&all_devices).await;
+            sort_session_lock_keys(&mut lock_keys);
+            let session_guards = self.session_guards_for(&lock_keys).await;
+            let mut store_adapter = self.signal_adapter().with_session_fence(session_guards);
+            let mut stores = store_adapter.as_signal_stores();
+
+            let mut target_nodes = Vec::new();
+            let mut includes_prekey = false;
+            let mut device_count = 0usize;
+            for (devices, plaintext) in pending_targets {
+                let result = wacore::send::encrypt_for_devices(
+                    &*self.runtime,
+                    &mut stores,
+                    self,
+                    &devices,
+                    &plaintext,
+                    false,
+                    None,
+                )
+                .await
+                .map_err(|e| SendError::Internal(Box::new(e)))?;
+                includes_prekey |= result.includes_prekey_message;
+                device_count += result.encrypted_devices.len();
+                target_nodes.extend(result.participant_nodes);
+            }
+            (target_nodes, device_count, includes_prekey)
+        };
         if target_nodes.is_empty() {
             return Err(SendError::InvalidRequest(
                 "encryption failed for all group-targeted recipients".into(),
@@ -1994,18 +2016,7 @@ impl Client {
                 .connection_generation
                 .load(std::sync::atomic::Ordering::Acquire);
             let group_identity = group_repair::GroupIdentitySnapshot::capture(self);
-            let mut branch = self
-                .send_group_branch(GroupBranchRequest {
-                    to: group,
-                    message: &fallback,
-                    request_id: &request_id,
-                    edit: None,
-                    extra_stanza_nodes: &[],
-                    group_metadata_freshness: crate::cache::Freshness::CachePreferred,
-                    device_freshness: crate::cache::Freshness::CachePreferred,
-                    borrowed_message_id: false,
-                })
-                .await?;
+            let mut branch = branch.take().expect("branch disiapkan untuk fallback");
             attach_group_target_nodes(branch.node.payload_mut(), target_nodes, device_identity)?;
             if branch.group_devices.is_some()
                 && self

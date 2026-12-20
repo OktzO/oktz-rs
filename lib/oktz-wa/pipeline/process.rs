@@ -620,25 +620,82 @@ impl Pipeline {
                 env: &env,
                 last_message_ms: self.gates.last_message_ms(&slow_key),
             };
-            let (decision, record) = self
+            let (decision, record, matched_gate) = self
                 .group_guard
                 .get_or_init(group::default_gate_chain)
-                .run_with_record(&input);
+                .run_with_record_gate(&input);
             // Simpan waktu pesan terakhir hanya saat rantai lolos.
             if record {
                 self.gates.record_message(&slow_key, now_ms);
             }
             if !matches!(decision, group::Decision::Allow) {
+                if matched_gate == Some("antispr") {
+                    let watermark = group::detect_hidden_watermark(&gcaller.body);
+                    let reason = if gcaller.is_group_targeted && watermark {
+                        "targeted+watermark"
+                    } else if gcaller.is_group_targeted {
+                        "targeted"
+                    } else {
+                        "watermark"
+                    };
+                    tracing::info!(
+                        chat = %caller.chat,
+                        sender = %caller.sender,
+                        id = %m.info.id,
+                        reason,
+                        "{}",
+                        i18n::log_fill(
+                            i18n_log::PIPELINE_ANTISPR_DETECTED,
+                            &[
+                                ("chat", caller.chat.as_str()),
+                                ("sender", caller.sender.as_str()),
+                                ("id", m.info.id.as_str()),
+                                ("reason", reason),
+                            ]
+                        )
+                    );
+                }
                 return self
-                    .execute_group_decision(decision, m, &caller, &roster)
+                    .execute_group_decision_gate(decision, m, &caller, &roster, matched_gate)
                     .await;
+            }
+            if settings.antispr.as_deref() == Some("on") {
+                let watermark = group::detect_hidden_watermark(&gcaller.body);
+                if gcaller.is_group_targeted || watermark {
+                    let reason = if gcaller.is_owner || gcaller.from_me {
+                        "owner_or_self"
+                    } else if !env.metadata_available {
+                        "metadata_unavailable"
+                    } else if !roster.is_bot_admin {
+                        "bot_not_admin"
+                    } else {
+                        "not_eligible"
+                    };
+                    tracing::info!(
+                        chat = %caller.chat,
+                        sender = %caller.sender,
+                        id = %m.info.id,
+                        reason,
+                        "{}",
+                        i18n::log_fill(
+                            i18n_log::PIPELINE_ANTISPR_SKIPPED,
+                            &[
+                                ("chat", caller.chat.as_str()),
+                                ("sender", caller.sender.as_str()),
+                                ("id", m.info.id.as_str()),
+                                ("reason", reason),
+                            ]
+                        )
+                    );
+                }
             }
             // Diagnostik lapangan: gate anti grup menyala tapi pesan lolos tanpa
             // aksi. Membedakan setting mati / metadata gagal / bot bukan admin.
             let anti_on = settings.antilinkgc.as_deref() == Some("on")
                 || settings.antilinkall.as_deref() == Some("on")
                 || settings.antilink.as_deref() == Some("on")
-                || settings.antitagsw.as_deref() == Some("on");
+                || settings.antitagsw.as_deref() == Some("on")
+                || settings.antispr.as_deref() == Some("on");
             if anti_on {
                 tracing::debug!(
                     chat = %caller.chat,
@@ -652,6 +709,11 @@ impl Pipeline {
                     antilinkgc = ?settings.antilinkgc,
                     antilinkall = ?settings.antilinkall,
                     antitagsw = ?settings.antitagsw,
+                    antispr = ?settings.antispr,
+                    is_owner = gcaller.is_owner,
+                    from_me = gcaller.from_me,
+                    group_targeted = gcaller.is_group_targeted,
+                    watermark = group::detect_hidden_watermark(&gcaller.body),
                     body = %gcaller.body,
                     "gate anti grup: pesan lolos tanpa aksi (Allow)"
                 );

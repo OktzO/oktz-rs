@@ -47,18 +47,16 @@ fn attr_matches_jid(value: &ValueRef<'_>, jid: &Jid) -> bool {
 
 fn message_enc_nodes_for_device<'node, 'data: 'node>(
     node: &'node NodeRef<'data>,
-    own_jid: Option<&'node Jid>,
+    own_jids: &'node [Jid],
 ) -> impl Iterator<Item = &'node NodeRef<'data>> + 'node {
     let per_device = node
         .get_optional_child("participants")
         .into_iter()
         .flat_map(|participants| participants.get_children_by_tag("to"))
         .filter(move |to_node| {
-            own_jid.is_some_and(|ours| {
-                to_node
-                    .get_attr("jid")
-                    .is_some_and(|value| attr_matches_jid(value, ours))
-            })
+            to_node
+                .get_attr("jid")
+                .is_some_and(|value| own_jids.iter().any(|ours| attr_matches_jid(value, ours)))
         })
         .flat_map(|to_node| to_node.get_children_by_tag("enc"));
 
@@ -98,6 +96,9 @@ impl EncPayload {
         // One attribute pass: the caller already classified `type`, so only the
         // remaining attributes are read here, through a single parser.
         let mut attrs = enc_node.attrs();
+        if ciphertext.is_empty() && enc_type == EncType::SenderKey {
+            return None;
+        }
         let padding_version = attrs.optional_u64("v").unwrap_or(2) as u8;
         Some(Self {
             ciphertext,

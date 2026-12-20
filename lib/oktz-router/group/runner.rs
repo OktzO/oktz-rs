@@ -85,8 +85,24 @@ impl GroupGuard {
     /// Like [`Self::run`], also reporting whether the caller should record
     /// the current timestamp for this chat/sender pair.
     pub fn run_with_record(&self, input: &GateInput<'_>) -> (Decision, bool) {
-        let d = self.run(input);
-        let record = d == Decision::Allow && slowmode_records_timestamp(input);
-        (d, record)
+        let (decision, record, _) = self.run_with_record_gate(input);
+        (decision, record)
+    }
+
+    /// Like [`Self::run_with_record`], also returning the gate that decided.
+    pub fn run_with_record_gate(
+        &self,
+        input: &GateInput<'_>,
+    ) -> (Decision, bool, Option<&'static str>) {
+        if !input.caller.is_group || input.caller.is_newsletter {
+            return (Decision::Allow, false, None);
+        }
+        for gate in &self.gates {
+            if let GateOutcome::Decide(d) = (gate.run)(input) {
+                let record = d == Decision::Allow && slowmode_records_timestamp(input);
+                return (d, record, Some(gate.name));
+            }
+        }
+        (Decision::Allow, slowmode_records_timestamp(input), None)
     }
 }

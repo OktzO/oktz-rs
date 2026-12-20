@@ -34,21 +34,36 @@ pub fn detect_hidden_watermark(text: &str) -> bool {
     let mut supplemental_vs = 0usize;
     let mut mark_count = 0usize;
     let mut emoji_tag_sequence = false;
+    let mut tag_buf = String::with_capacity(6);
     for (i, &c) in chars.iter().enumerate() {
         if matches!(c, '\u{E0020}'..='\u{E007F}') {
             if !emoji_tag_sequence {
-                if i.checked_sub(1).and_then(|j| chars.get(j)).copied() == Some('\u{1F3F4}') {
-                    emoji_tag_sequence = true;
-                } else {
+                if i.checked_sub(1).and_then(|j| chars.get(j)).copied() != Some('\u{1F3F4}') {
                     return true;
                 }
+                emoji_tag_sequence = true;
+                tag_buf.clear();
             }
             if c == '\u{E007F}' {
+                if !matches!(tag_buf.as_str(), "gbeng" | "gbsct" | "gbwls") {
+                    return true;
+                }
                 emoji_tag_sequence = false;
+                tag_buf.clear();
+            } else {
+                if tag_buf.len() >= 6 {
+                    return true;
+                }
+                let Some(ascii) = char::from_u32(c as u32 - 0xE0000) else {
+                    return true;
+                };
+                tag_buf.push(ascii);
             }
             zero_run = 0;
             vs_run = 0;
             blank_run = 0;
+            supplemental_vs = 0;
+            mark_count = 0;
             continue;
         }
         if emoji_tag_sequence {
@@ -64,6 +79,7 @@ pub fn detect_hidden_watermark(text: &str) -> bool {
                 | '\u{2061}'..='\u{2064}'
                 | '\u{202A}'..='\u{202E}'
                 | '\u{2066}'..='\u{2069}'
+                | '\u{E0000}'..='\u{E0001}'
         ) {
             return true;
         }
@@ -75,12 +91,15 @@ pub fn detect_hidden_watermark(text: &str) -> bool {
             zero_run = 0;
             vs_run = 0;
             blank_run = 0;
+            supplemental_vs = 0;
             continue;
         }
         if is_zero_width(c) {
             zero_run += 1;
             vs_run = 0;
             blank_run = 0;
+            supplemental_vs = 0;
+            mark_count = 0;
             if zero_run >= 2 {
                 return true;
             }
@@ -98,6 +117,7 @@ pub fn detect_hidden_watermark(text: &str) -> bool {
             vs_run += 1;
             zero_run = 0;
             blank_run = 0;
+            mark_count = 0;
             if vs_run >= 2 {
                 return true;
             }
@@ -113,6 +133,8 @@ pub fn detect_hidden_watermark(text: &str) -> bool {
             blank_run += 1;
             zero_run = 0;
             vs_run = 0;
+            supplemental_vs = 0;
+            mark_count = 0;
             if blank_run >= 2 {
                 return true;
             }
@@ -121,6 +143,8 @@ pub fn detect_hidden_watermark(text: &str) -> bool {
         zero_run = 0;
         vs_run = 0;
         blank_run = 0;
+        supplemental_vs = 0;
+        mark_count = 0;
     }
     if emoji_tag_sequence {
         return true;

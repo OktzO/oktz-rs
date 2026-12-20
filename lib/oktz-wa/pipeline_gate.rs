@@ -527,7 +527,10 @@ pub fn participants_from(
             } else {
                 p.phone_number().map(String::from).unwrap_or_default()
             },
-            phone_number: p.jid.clone(),
+            phone_number: p
+                .phone_number()
+                .map(String::from)
+                .unwrap_or_else(|| p.jid.clone()),
             admin: p.is_admin,
         })
         .collect()
