@@ -1,0 +1,1049 @@
+//! Adapter store untuk pipeline.
+
+use super::*;
+
+pub(super) fn top<'a>(store: &'a JsonStore, key: &str) -> Option<&'a Value> {
+    store.get(key)
+}
+
+/// Grant akses dari `user.access[]`.
+///
+/// `expired` punya tiga kasus: `null` berarti tidak pernah kedaluwarsa, field
+/// yang hilang dianggap sudah kedaluwarsa (epoch 0), dan angka adalah waktu
+/// kedaluwarsa dalam milidetik.
+pub(super) fn access_grants(user: &Value) -> Vec<AccessGrant> {
+    let Some(arr) = user.get("access").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    arr.iter()
+        .filter_map(|g| {
+            let cmd = g.get("cmd").and_then(Value::as_str)?;
+            let expired = match g.get("expired") {
+                None => Some(0),
+                Some(Value::Null) => None,
+                Some(v) => Some(v.as_i64().unwrap_or(0)),
+            };
+            Some(AccessGrant {
+                cmd: cmd.to_string(),
+                expired,
+            })
+        })
+        .collect()
+}
+
+/// `users[key]` → [`UserState`]. `key` harus sudah lewat [`normalize_user_key`].
+pub fn user_state_from(users: Option<&Value>, key: &str) -> UserState {
+    let Some(user) = users.and_then(|u| u.get(key)) else {
+        return UserState::default();
+    };
+    UserState {
+        access: access_grants(user),
+        is_registered: user
+            .get("isRegistered")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+    }
+}
+
+/// `groups[chat]` → `game` / `rpg` / `nsfw`.
+///
+/// Kunci dicocokkan apa adanya dengan JID mentah. `None` berarti grup tidak
+/// ada, dan `permission.rs` memperlakukannya sebagai aturan 8/9 dilewati,
+/// bukan ditolak.
+pub fn group_state_from(groups: Option<&Value>, chat: &str) -> Option<GroupState> {
+    let g = groups?.get(chat)?;
+    Some(GroupState {
+        game: g.get("game").and_then(Value::as_bool),
+        rpg: g.get("rpg").and_then(Value::as_bool),
+        nsfw: g.get("nsfw").and_then(Value::as_bool),
+    })
+}
+
+/// `groups[chat].botMode`, default `"all"`.
+pub fn group_bot_mode_from(groups: Option<&Value>, chat: &str) -> String {
+    groups
+        .and_then(|g| g.get(chat))
+        .and_then(|g| g.get("botMode"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("all")
+        .to_string()
+}
+
+/// `settings.onlyThisGroup` — string JID atau objek `{ jid, name, link }`.
+pub(super) fn only_this_group_jid(settings: Option<&Value>) -> Option<String> {
+    match settings?.get("onlyThisGroup")? {
+        Value::String(s) if !s.is_empty() => Some(s.clone()),
+        Value::Object(_) => settings?
+            .get("onlyThisGroup")?
+            .get("jid")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        _ => None,
+    }
+}
+
+/// `onlyThisGroup.name` / `.link`; string biasa tidak punya keduanya.
+pub(super) fn only_this_group_field(settings: Option<&Value>, key: &str) -> String {
+    settings
+        .and_then(|s| s.get("onlyThisGroup"))
+        .and_then(|v| v.get(key))
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string()
+}
+
+pub(super) fn str_list(settings: Option<&Value>, key: &str) -> Vec<String> {
+    settings
+        .and_then(|s| s.get(key))
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+pub(super) fn flag(settings: Option<&Value>, key: &str) -> bool {
+    settings
+        .and_then(|s| s.get(key))
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+}
+
+/// `settings` → [`ModeSettings`]. Kunci mengikuti skema settings store.
+pub fn mode_settings_from(settings: Option<&Value>) -> ModeSettings {
+    ModeSettings {
+        // String kosong dibiarkan kosong; `mode::check_mode` fallback ke
+        // "public".
+        mode: settings
+            .and_then(|s| s.get("botMode"))
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
+        afk_active: settings
+            .and_then(|s| s.get("botAfk"))
+            .and_then(|v| v.get("active"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        afk_reason: settings
+            .and_then(|s| s.get("botAfk"))
+            .and_then(|v| v.get("reason"))
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
+        afk_since_ms: settings
+            .and_then(|s| s.get("botAfk"))
+            .and_then(|v| v.get("since"))
+            .and_then(Value::as_i64)
+            .unwrap_or(0),
+        only_this_group_name: only_this_group_field(settings, "name"),
+        only_this_group_link: only_this_group_field(settings, "link"),
+        only_gc: flag(settings, "onlyGc"),
+        only_pc: flag(settings, "onlyPc"),
+        only_this_group: only_this_group_jid(settings),
+        self_groups: str_list(settings, "selfGroups"),
+        public_groups: str_list(settings, "publicGroups"),
+        self_admin: flag(settings, "selfAdmin"),
+        public_admin: flag(settings, "publicAdmin"),
+        only_admin: flag(settings, "onlyAdmin"),
+    }
+}
+
+/// `groups[chat].{selfAdmin,publicAdmin,onlyAdmin}` — `None` per field berarti
+/// tidak ada override, jadi `settings` global yang dipakai.
+pub fn group_overrides_from(groups: Option<&Value>, chat: &str) -> Option<GroupOverrides> {
+    let g = groups?.get(chat)?;
+    let f = |k: &str| g.get(k).and_then(Value::as_bool);
+    Some(GroupOverrides {
+        self_admin: f("selfAdmin"),
+        public_admin: f("publicAdmin"),
+        only_admin: f("onlyAdmin"),
+    })
+}
+
+/// `settings.capprem[name]`. `Some(false)` berarti override implisit dan
+/// harus menang atas `meta.is_premium`.
+pub fn capprem_from(settings: Option<&Value>, name: &str) -> Option<bool> {
+    settings?.get("capprem")?.get(name)?.as_bool()
+}
+
+/// [`RouterContext`] di atas `JsonStore`.
+///
+/// Snapshot dibaca lewat `RwLock` bukan `Arc` polos karena `JsonStore::set`
+/// butuh `&mut self` sementara store ini dipakai bersama: setelah mutasi
+/// ditulis, snapshot di-GANTI dengan `JsonStore` hasil baca ulang, bukan
+/// diubah in-place. Itu satu-satunya cara supaya pesan berikutnya membaca
+/// hasil yang sama dengan yang ada di disk.
+///
+/// `Clone` dipakai runtime: satu pipeline hidup sudah menempel ke bus event,
+/// jadi saat `Event::Connected` datang lagi (reconnect) pipeline itu yang
+/// dipakai ulang, bukan yang dibangun ulang dari store yang sudah terbaca.
+#[derive(Clone)]
+pub struct StoreContext {
+    /// Apa yang dibaca pipeline sekarang. Ditukar penuh oleh
+    /// [`StoreContext::apply`] setiap kali mutasi ditulis.
+    snapshot: Arc<RwLock<Arc<JsonStore>>>,
+    /// Lokasi dokumen. Tulis selalu lewat buka-ulang file ini, jadi proses
+    /// lain yang menulis file yang sama tidak diam-diam ditimpa.
+    pub path: PathBuf,
+    started: Instant,
+    /// Ada tulisan disk sejak flush Turso terakhir.
+    dirty: Arc<std::sync::atomic::AtomicBool>,
+    /// Bahasa + `config.messages` global (katalog + override operator).
+    /// `OnceLock` karena config dipasang sekali saat boot lewat
+    /// [`StoreContext::set_global_messages`].
+    global_messages: Arc<std::sync::OnceLock<(String, oktz_core::config::Messages)>>,
+}
+
+impl StoreContext {
+    pub fn new(store: Arc<JsonStore>) -> Self {
+        let path = store.path().to_path_buf();
+        Self {
+            snapshot: Arc::new(RwLock::new(store)),
+            path,
+            started: Instant::now(),
+            dirty: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            global_messages: Arc::new(std::sync::OnceLock::new()),
+        }
+    }
+
+    /// Dengan titik mulai tetap — supaya `uptime_secs` bisa diuji.
+    pub fn with_started_at(store: Arc<JsonStore>, started: Instant) -> Self {
+        let mut this = Self::new(store);
+        this.started = started;
+        this
+    }
+
+    /// Bahasa global + `config.messages` (katalog + override operator).
+    /// Dipanggil [`Pipeline::with_config`]; panggilan kedua diabaikan.
+    pub fn set_global_messages(&self, lang: String, messages: oktz_core::config::Messages) {
+        let _ = self.global_messages.set((lang, messages));
+    }
+
+    pub(super) fn read(&self) -> Arc<JsonStore> {
+        Arc::clone(&self.snapshot.read().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    /// Snapshot untuk test & boot-restore Turso.
+    pub fn snapshot(&self) -> Arc<JsonStore> {
+        self.read()
+    }
+
+    pub fn apply(&self, mutations: &[Mutation], now_ms: i64) -> Result<usize, StoreWriteError> {
+        if mutations.is_empty() {
+            return Ok(0);
+        }
+        let mut guard = self.snapshot.write().unwrap_or_else(|e| e.into_inner());
+        let inner: &mut JsonStore = match Arc::get_mut(&mut *guard) {
+            Some(s) => s,
+            None => {
+                let mut fresh = JsonStore::open(&self.path).map_err(|e| StoreWriteError {
+                    path: self.path.clone(),
+                    detail: i18n::log_fill(
+                        i18n_log::PIPELINE_OPEN_FAILED,
+                        &[("error", &e.to_string())],
+                    ),
+                })?;
+                for m in mutations {
+                    apply_mutation(&mut fresh, m, now_ms, self.path.clone())?;
+                }
+                fresh.write().map_err(|e| StoreWriteError {
+                    path: self.path.clone(),
+                    detail: i18n::log_fill(
+                        i18n_log::PIPELINE_WRITE_FAILED,
+                        &[("error", &e.to_string())],
+                    ),
+                })?;
+                *guard = Arc::new(fresh);
+                self.dirty.store(true, std::sync::atomic::Ordering::Release);
+                return Ok(mutations.len());
+            }
+        };
+        // `Arc::get_mut` menjamin tidak ada pembaca lain, jadi mutasi bisa
+        // dikerjakan langsung tanpa menyalin seluruh pohon JSON. Kalau gagal
+        // di tengah, state dikembalikan dari disk — disk belum ditulis.
+        for m in mutations {
+            if let Err(e) = apply_mutation(inner, m, now_ms, self.path.clone()) {
+                if let Ok(fresh) = JsonStore::open(&self.path) {
+                    *inner = fresh;
+                }
+                return Err(e);
+            }
+        }
+        if let Err(e) = inner.write() {
+            if let Ok(fresh) = JsonStore::open(&self.path) {
+                *inner = fresh;
+            }
+            return Err(StoreWriteError {
+                path: self.path.clone(),
+                detail: i18n::log_fill(
+                    i18n_log::PIPELINE_WRITE_FAILED,
+                    &[("error", &e.to_string())],
+                ),
+            });
+        }
+        self.dirty.store(true, std::sync::atomic::Ordering::Release);
+        Ok(mutations.len())
+    }
+
+    /// Ambil dan kosongkan flag kotor sinkronisasi Turso. `true` = ada tulisan
+    /// disk sejak take terakhir yang belum tentu sampai Turso.
+    pub fn take_dirty_turso(&self) -> bool {
+        self.dirty.swap(false, std::sync::atomic::Ordering::AcqRel)
+    }
+
+    /// Pasang lagi flag kotor — flush gagal, coba siklus berikutnya.
+    pub fn mark_dirty_turso(&self) {
+        self.dirty.store(true, std::sync::atomic::Ordering::Release);
+    }
+
+    /// Ganti snapshot pipeline (dipakai restore boot Turso).
+    pub fn swap_snapshot(&self, store: JsonStore) {
+        *self.snapshot.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(store);
+    }
+
+    /// Restore boot Turso: pasang semua `(store_key, value)` ke disk + snapshot
+    /// di bawah lock snapshot-write, satu buka+tulis file. `apply` yang bersamaan
+    /// menunggu lock ini, jadi tidak ada mutasi yang hilang.
+    ///
+    /// Mengembalikan jumlah store yang benar-benar dipasang.
+    pub fn restore_all(&self, loads: Vec<(String, serde_json::Value)>) -> anyhow::Result<usize> {
+        if loads.is_empty() {
+            return Ok(0);
+        }
+        let n = loads.len();
+        let mut guard = self.snapshot.write().unwrap_or_else(|e| e.into_inner());
+        let mut fresh = JsonStore::open(&self.path)?;
+        for (k, v) in loads {
+            fresh.set(&k, v)?;
+        }
+        fresh.write()?;
+        *guard = Arc::new(fresh);
+        Ok(n)
+    }
+
+    /// Kirim snapshot store ke Turso — blob JSON per store.
+    ///
+    /// Kegagalan dibiarkan ke pemanggil: flush task mem-bypass-nya dengan
+    /// memasang kembali flag kotor (coba lagi siklus berikutnya), boot sync
+    /// melaporkannya sebagai warning.
+    pub async fn flush_turso(
+        &self,
+        t: &oktz_store::turso::TursoStore,
+        conn: &libsql::Connection,
+    ) -> oktz_core::error::Result<()> {
+        // Ambil daftar key dulu lalu baca satu per satu agar `Arc<JsonStore>`
+        // tidak dipegang melintasi `.await` jaringan (kalau dipegang, `apply()`
+        // gagal `Arc::get_mut` dan terpaksa membaca+parse ulang seluruh file
+        // settings.json dari disk di bawah write lock).
+        let keys: Vec<String> = {
+            let store = self.read();
+            store
+                .all()
+                .as_object()
+                .map(|obj| obj.keys().cloned().collect())
+                .unwrap_or_default()
+        };
+        for key in keys {
+            let value = {
+                let store = self.read();
+                store.get(&key).cloned()
+            };
+            if let Some(value) = value {
+                t.put_store(conn, &key, &value).await?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Mutasi gagal ditulis. Path ikut dibawa supaya log menyebut file yang
+/// bermasalah, bukan cuma "write failed".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoreWriteError {
+    pub path: PathBuf,
+    pub detail: String,
+}
+
+impl fmt::Display for StoreWriteError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} ({})", self.detail, self.path.display())
+    }
+}
+
+impl std::error::Error for StoreWriteError {}
+
+/// Terapkan satu mutasi ke store yang SUDAH dibuka untuk tulis.
+///
+/// Tidak menyentuh disk, jadi semantik `setUser`/`setGroup` bisa diuji
+/// tanpa file sama sekali.
+pub(super) fn apply_mutation(
+    store: &mut JsonStore,
+    m: &Mutation,
+    now_ms: i64,
+    path: PathBuf,
+) -> Result<(), StoreWriteError> {
+    match m {
+        Mutation::SetUser { jid, data } => {
+            let Some(key) = normalize_user_key(jid) else {
+                return Ok(());
+            };
+            let users = store
+                .get_or_insert_object("users")
+                .map_err(|e| StoreWriteError {
+                    path: path.clone(),
+                    detail: i18n::log_fill(
+                        i18n_log::PIPELINE_SET_USER_FAILED,
+                        &[("key", key.as_str()), ("error", &e.to_string())],
+                    ),
+                })?;
+            apply_set_user(users, &key, data, now_ms);
+        }
+        Mutation::SetGroup { jid, data } => {
+            if jid.is_empty() {
+                return Ok(());
+            }
+            let groups = store
+                .get_or_insert_object("groups")
+                .map_err(|e| StoreWriteError {
+                    path: path.clone(),
+                    detail: i18n::log_fill(
+                        i18n_log::PIPELINE_SET_GROUP_FAILED,
+                        &[("jid", jid.as_str()), ("error", &e.to_string())],
+                    ),
+                })?;
+            apply_set_group(groups, jid, data);
+        }
+        Mutation::SetSetting { key, value } => {
+            let settings = store
+                .get_or_insert_object("settings")
+                .map_err(|e| StoreWriteError {
+                    path: path.clone(),
+                    detail: i18n::log_fill(
+                        i18n_log::PIPELINE_SETTING_FAILED,
+                        &[("key", key.as_str()), ("error", &e.to_string())],
+                    ),
+                })?;
+            settings[key] = value.clone();
+        }
+        Mutation::DeleteUser { key } => {
+            if let Some(users) = store.get_mut("users").ok().and_then(Value::as_object_mut) {
+                users.remove(key);
+            }
+        }
+        Mutation::DeleteGroup { key } => {
+            if let Some(groups) = store.get_mut("groups").ok().and_then(Value::as_object_mut) {
+                groups.remove(key);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Terapkan data user ke `users[key]`.
+///
+/// Map user yang ada dikloning, field default/legacy dihitung, lalu ditulis
+/// balik sekali di akhir. Dua invariant:
+///
+/// 1. Key di `USER_SET_OVERRIDDEN` tidak disalin mentah; nilainya dihitung
+///    ulang dari `data`/`existing`/default. `name` kosong jatuh ke existing
+///    atau `"Unknown"`.
+/// 2. `rpg`/`inventory` digabung satu level, bukan diganti, supaya plugin yang
+///    hanya menulis satu key tidak menghapus key lain.
+pub fn apply_set_user(users: &mut Value, key: &str, data: &Value, now_ms: i64) {
+    let mut u = users
+        .get(key)
+        .cloned()
+        .filter(Value::is_object)
+        .unwrap_or_else(|| Value::Object(Default::default()));
+    let u = u.as_object_mut().expect("dijamin object di atas");
+
+    // Field legacy `balance`/`limit` dimigrasikan ke `koin`/`energi` lalu
+    // dihapus supaya tidak ikut tersimpan.
+    let existing_balance = u.get("balance").and_then(Value::as_i64).unwrap_or(0);
+    let existing_limit = u
+        .get("limit")
+        .and_then(Value::as_i64)
+        .unwrap_or(DEFAULT_USER_LIMIT);
+    u.remove("balance");
+    u.remove("limit");
+
+    if let Some(d) = data.as_object() {
+        for (k, v) in d {
+            if k != ENERGI_DELTA_KEY
+                && k != ENERGI_FALLBACK_KEY
+                && !USER_SET_OVERRIDDEN.contains(&k.as_str())
+            {
+                u.insert(k.clone(), v.clone());
+            }
+        }
+    }
+
+    // Saldo sebelum default `energi` disuntikkan. Delta energi harus memakai
+    // fallback tier kalau user belum punya record.
+    let base_energi = u.get("energi").and_then(Value::as_i64);
+
+    // Null dianggap tidak ada; `0` dan string kosong tetap tersimpan.
+    let num_or = |field: &str, default: Value| -> Value {
+        let exist_v = u.get(field).cloned();
+        match data.get(field) {
+            Some(v) if !v.is_null() => v.clone(),
+            _ => match exist_v {
+                Some(v) if !v.is_null() => v,
+                _ => default,
+            },
+        }
+    };
+
+    // Gabung satu level bila kedua sisi objek; selain itu nilai baru menang.
+    let merged = |field: &str| -> Value {
+        let exist_v = u.get(field).cloned();
+        match (data.get(field), &exist_v) {
+            (Some(dv), Some(ev)) if dv != ev => {
+                let mut m = ev.clone();
+                match (m.as_object_mut(), dv.as_object()) {
+                    (Some(m), Some(dv)) => {
+                        for (k, v) in dv {
+                            m.insert(k.clone(), v.clone());
+                        }
+                    }
+                    _ => m = dv.clone(),
+                }
+                m
+            }
+            (Some(dv), None) => dv.clone(),
+            _ => exist_v.unwrap_or_else(|| Value::Object(Default::default())),
+        }
+    };
+
+    let is_lid = key.starts_with(USER_KEY_LID_PREFIX);
+    let clean = key.strip_prefix(USER_KEY_LID_PREFIX).unwrap_or(key);
+    let num = || {
+        if is_lid {
+            Value::Null
+        } else {
+            Value::from(clean)
+        }
+    };
+
+    let name = data
+        .get("name")
+        .filter(|v| is_filled(v))
+        .or_else(|| u.get("name").filter(|v| is_filled(v)))
+        .cloned()
+        .unwrap_or_else(|| Value::from("Unknown"));
+    let access = data
+        .get("access")
+        .filter(|v| is_filled(v))
+        .or_else(|| u.get("access").filter(|v| is_filled(v)))
+        .cloned()
+        .unwrap_or_else(|| Value::Array(Vec::new()));
+    let lid = if is_lid {
+        Value::from(clean)
+    } else {
+        u.get("lid").cloned().unwrap_or(Value::Null)
+    };
+    let rpg = merged("rpg");
+    let inventory = merged("inventory");
+
+    // Semua nilai dihitung dulu, lalu ditulis sekali; `num_or`/`merged` membaca
+    // `u`, jadi `u.insert` tidak boleh diselang di antara perhitungan.
+    let fields: Vec<(&str, Value)> = vec![
+        ("jid", num()),
+        ("lid", lid),
+        ("name", name),
+        ("number", num()),
+        ("energi", num_or("energi", Value::from(existing_limit))),
+        ("isPremium", num_or("isPremium", Value::from(false))),
+        ("isBanned", num_or("isBanned", Value::from(false))),
+        ("exp", num_or("exp", Value::from(0))),
+        ("level", num_or("level", Value::from(1))),
+        ("koin", num_or("koin", Value::from(existing_balance))),
+        ("saldo", num_or("saldo", Value::from(0))),
+        (
+            "unlockedFeatures",
+            num_or("unlockedFeatures", Value::Array(Vec::new())),
+        ),
+        ("registeredAt", num_or("registeredAt", Value::Null)),
+        ("lastRegisteredAt", num_or("lastRegisteredAt", Value::Null)),
+        (
+            "registrationCount",
+            num_or("registrationCount", Value::from(0)),
+        ),
+        (
+            "hasClaimedRegisterReward",
+            num_or("hasClaimedRegisterReward", Value::from(false)),
+        ),
+        ("unregisteredAt", num_or("unregisteredAt", Value::Null)),
+        ("lastSeen", Value::from(iso_utc(now_ms))),
+        (
+            "cooldowns",
+            num_or("cooldowns", Value::Object(Default::default())),
+        ),
+        ("clanId", num_or("clanId", Value::Null)),
+        ("isRegistered", num_or("isRegistered", Value::from(false))),
+        ("regName", num_or("regName", Value::Null)),
+        ("regAge", num_or("regAge", Value::Null)),
+        ("regGender", num_or("regGender", Value::Null)),
+        ("rpg", rpg),
+        ("inventory", inventory),
+        ("access", access),
+    ];
+    // Urutan penulisan field mengikuti skema user yang tersimpan.
+    for (k, v) in fields {
+        u.insert(k.to_string(), v);
+    }
+
+    if let Some(delta) = data.get(ENERGI_DELTA_KEY).and_then(Value::as_i64) {
+        let fallback = data
+            .get(ENERGI_FALLBACK_KEY)
+            .and_then(Value::as_i64)
+            .unwrap_or(DEFAULT_USER_LIMIT);
+        let current = data
+            .get("energi")
+            .and_then(Value::as_i64)
+            .or(base_energi)
+            .unwrap_or(fallback);
+        let next = if current == UNLIMITED {
+            UNLIMITED
+        } else {
+            current.saturating_add(delta).max(0)
+        };
+        u.insert("energi".to_string(), Value::from(next));
+    }
+
+    if let Some(root) = users.as_object_mut() {
+        root.insert(key.to_string(), Value::Object(u.clone()));
+    }
+}
+
+/// Terapkan data grup ke `groups[jid]`.
+pub fn apply_set_group(groups: &mut Value, jid: &str, data: &Value) {
+    let mut g = groups
+        .get(jid)
+        .cloned()
+        .filter(Value::is_object)
+        .unwrap_or_else(|| Value::Object(Default::default()));
+    let g = g.as_object_mut().expect("dijamin object di atas");
+
+    // Field yang dikirim digabung lebih dulu; field lain ikut diwarisi.
+    if let Some(d) = data.as_object() {
+        for (k, v) in d {
+            g.insert(k.clone(), v.clone());
+        }
+    }
+
+    // Nilai null dianggap tidak ada; field yang punya default diisi bila
+    // kosong. Dihitung semua dulu supaya tidak ada `&g` hidup sementara
+    // `g` di-`insert`.
+    let pick = |field: &str, default: Value| -> Value {
+        let exist_v = g.get(field).cloned();
+        match data.get(field) {
+            Some(v) if !v.is_null() => v.clone(),
+            _ => match exist_v {
+                Some(v) if !v.is_null() => v,
+                _ => default,
+            },
+        }
+    };
+    let toggles: Vec<(&str, Value)> = vec![
+        (
+            "welcome",
+            pick("welcome", Value::from(GROUP_TOGGLE_DEFAULT)),
+        ),
+        ("leave", pick("leave", Value::from(GROUP_TOGGLE_DEFAULT))),
+        (
+            "goodbye",
+            pick("goodbye", Value::from(GROUP_TOGGLE_DEFAULT)),
+        ),
+        ("antilink", pick("antilink", Value::from(false))),
+        ("antitoxic", pick("antitoxic", Value::from(false))),
+        ("mute", pick("mute", Value::from(false))),
+        ("game", pick("game", Value::from(true))),
+        ("rpg", pick("rpg", Value::from(true))),
+        ("warnings", pick("warnings", Value::Array(Vec::new()))),
+    ];
+    for (field, v) in toggles {
+        g.insert(field.to_string(), v);
+    }
+    // `welcomeMsg`/`goodbyeMsg`/`intro` tidak punya default; key yang tidak
+    // ada tetap `null` di JSON supaya bentuk skema stabil saat serialisasi.
+    for field in ["welcomeMsg", "goodbyeMsg", "intro"] {
+        g.entry(field.to_string()).or_insert(Value::Null);
+        if let Some(v) = data.get(field) {
+            g.insert(field.to_string(), v.clone());
+        }
+    }
+    g.entry("chat".to_string())
+        .or_insert_with(|| Value::Object(Default::default()));
+    // `name` dihitung dari objek yang sudah ter-merge, jadi `name` existing
+    // tidak hilang oleh default.
+    let name = data
+        .get("name")
+        .filter(|v| is_filled(v))
+        .or_else(|| g.get("name").filter(|v| is_filled(v)))
+        .cloned()
+        .unwrap_or_else(|| Value::from("Unknown Group"));
+    g.insert("jid".into(), Value::from(jid));
+    g.insert("name".into(), name);
+
+    if let Some(root) = groups.as_object_mut() {
+        root.insert(jid.to_string(), Value::Object(g.clone()));
+    }
+}
+
+/// Key internal untuk menerapkan potongan energi secara atomik saat
+/// `apply_set_user` berjalan. Tidak pernah ikut tersimpan ke user.
+pub(super) const ENERGI_DELTA_KEY: &str = "_energiDelta";
+pub(super) const ENERGI_FALLBACK_KEY: &str = "_energiFallback";
+
+/// Key yang ditulis ulang oleh `apply_set_user`; nilai yang dikirim plugin
+/// untuk key ini dihitung ulang dari `data`/existing/default, bukan disalin
+/// mentah lebih dulu.
+pub(super) const USER_SET_OVERRIDDEN: &[&str] = &[
+    "jid",
+    "name",
+    "number",
+    "energi",
+    "isPremium",
+    "isBanned",
+    "exp",
+    "level",
+    "koin",
+    "saldo",
+    "unlockedFeatures",
+    "registeredAt",
+    "lastRegisteredAt",
+    "registrationCount",
+    "hasClaimedRegisterReward",
+    "unregisteredAt",
+    "lastSeen",
+    "cooldowns",
+    "clanId",
+    "isRegistered",
+    "regName",
+    "regAge",
+    "regGender",
+    "rpg",
+    "inventory",
+    "access",
+];
+
+/// Prefiks kunci user untuk JID LID (`normalize_user_key`).
+pub(super) const USER_KEY_LID_PREFIX: &str = "lid:";
+
+/// Default `energi` untuk user baru tanpa field `limit` legacy.
+pub(super) const DEFAULT_USER_LIMIT: i64 = 99_999;
+
+/// Default toggle welcome/goodbye/leave untuk grup baru.
+pub(super) const GROUP_TOGGLE_DEFAULT: bool = false;
+
+/// Nilai JSON dianggap terisi bila bukan null, false, angka nol, atau string
+/// kosong. Array dan object dianggap terisi walau kosong.
+pub(super) fn is_filled(v: &Value) -> bool {
+    match v {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64().is_some_and(|f| f != 0.0),
+        Value::String(s) => !s.is_empty(),
+        _ => true,
+    }
+}
+
+/// Format timestamp ISO-8601 UTC dengan milidetik, kompatibel dengan nilai
+/// `lastSeen` yang tersimpan dan dibandingkan sebagai string ISO.
+pub fn iso_utc(ms: i64) -> String {
+    let (secs, milli) = (ms.div_euclid(1000), ms.rem_euclid(1000));
+    let days = secs.div_euclid(86_400);
+    let tod = secs.rem_euclid(86_400);
+    let (y, mo, da) = civil_from_days(days);
+    format!(
+        "{y:04}-{mo:02}-{da:02}T{:02}:{:02}:{:02}.{milli:03}Z",
+        tod / 3600,
+        (tod % 3600) / 60,
+        tod % 60
+    )
+}
+
+/// Hari sejak epoch → `(tahun, bulan, hari)`, algoritma Howard Hinnant.
+/// `chrono` tidak dipakai: satu fungsi 20 baris lebih murah daripada
+/// dependency untuk satu format string.
+pub(super) fn civil_from_days(z: i64) -> (i64, u32, u32) {
+    let z = z + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (if m <= 2 { y + 1 } else { y }, m as u32, d as u32)
+}
+
+impl RouterContext for StoreContext {
+    fn user_state(&self, sender: &str) -> UserState {
+        let store = self.read();
+        match normalize_user_key(sender) {
+            Some(key) => user_state_from(top(&store, "users"), &key),
+            None => UserState::default(),
+        }
+    }
+
+    fn group_state(&self, chat: &str) -> Option<GroupState> {
+        let store = self.read();
+        group_state_from(top(&store, "groups"), chat)
+    }
+
+    fn group_bot_mode(&self, chat: &str) -> String {
+        let store = self.read();
+        group_bot_mode_from(top(&store, "groups"), chat)
+    }
+
+    fn mode_settings(&self) -> ModeSettings {
+        let store = self.read();
+        mode_settings_from(top(&store, "settings"))
+    }
+
+    fn group_overrides(&self, chat: &str) -> Option<GroupOverrides> {
+        let store = self.read();
+        group_overrides_from(top(&store, "groups"), chat)
+    }
+
+    fn capprem(&self, name: &str) -> Option<bool> {
+        let store = self.read();
+        capprem_from(top(&store, "settings"), name)
+    }
+
+    /// Uptime proses sejak `StoreContext` dibuat.
+    fn uptime_secs(&self) -> u64 {
+        self.started.elapsed().as_secs()
+    }
+
+    /// `groups[chat].lang`, fallback bahasa default proses.
+    fn lang_for(&self, chat: &str) -> String {
+        self.read()
+            .get("groups")
+            .and_then(|g| g.get(chat))
+            .and_then(|g| g.get("lang"))
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.trim().is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(oktz_core::i18n::default_lang)
+    }
+
+    fn global_lang(&self) -> String {
+        self.global_messages
+            .get()
+            .map(|(lang, _)| lang.clone())
+            .unwrap_or_else(oktz_core::i18n::default_lang)
+    }
+
+    fn global_messages(&self) -> Option<&oktz_core::config::Messages> {
+        self.global_messages.get().map(|(_, messages)| messages)
+    }
+}
+
+impl StoreContext {
+    /// `users[key]` mentah untuk `sender` — objek yang di-Ctx jadi
+    /// `user_data`. `Value::Null` kalau tidak ada.
+    pub fn user_entry(&self, sender: &str) -> Value {
+        let Some(key) = normalize_user_key(sender) else {
+            return Value::Null;
+        };
+        self.read()
+            .get("users")
+            .and_then(|u| u.get(&key))
+            .cloned()
+            .unwrap_or(Value::Null)
+    }
+
+    /// `groups[chat]` mentah untuk `chat`, tanpa normalisasi JID.
+    pub fn group_entry(&self, chat: &str) -> Value {
+        self.read()
+            .get("groups")
+            .and_then(|g| g.get(chat))
+            .cloned()
+            .unwrap_or(Value::Null)
+    }
+
+    /// `settings` mentah — objek yang jadi `Ctx::settings`.
+    pub fn settings_entry(&self) -> Value {
+        self.read().get("settings").cloned().unwrap_or(Value::Null)
+    }
+
+    /// `settings.capenergi` — override biaya energi per plugin. Nilai `0`
+    /// berarti command gratis dan harus tetap menang atas
+    /// `plugin.config.energi`, jadi setiap key ikut dibaca. Key non-numerik
+    /// diabaikan, bukan diperlakukan `0`.
+    pub fn energy_overrides(&self) -> HashMap<String, i64> {
+        let store = self.read();
+        top(&store, "settings")
+            .and_then(|s| s.get("capenergi"))
+            .and_then(Value::as_object)
+            .map(|m| {
+                m.iter()
+                    .filter_map(|(k, v)| Some((k.clone(), v.as_i64()?)))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// `settings.energi`. `None` berarti setting tidak ada, jadi ikut
+    /// [`resolve_energi_enabled`] dengan nilai config.
+    pub fn energi_enabled_setting(&self) -> Option<bool> {
+        let store = self.read();
+        top(&store, "settings")
+            .and_then(|s| s.get("energi"))
+            .and_then(Value::as_bool)
+    }
+
+    /// Jumlah (users, premium, groups) dari seluruh store.
+    ///
+    /// Dipisah dari [`StoreContext::user_entry`] yang hanya membaca satu entri:
+    /// kalau plugin menghitung sendiri dari `user_data`, ia akan melaporkan
+    /// "1 user" untuk database berisi ribuan.
+    ///
+    /// Premium dihitung dari field `isPremium` yang tersimpan.
+    pub fn store_totals(&self) -> (usize, usize, usize) {
+        let store = self.read();
+        let users = top(&store, "users").and_then(Value::as_object);
+        let groups = top(&store, "groups").and_then(Value::as_object);
+        let total_users = users.map_or(0, serde_json::Map::len);
+        let total_groups = groups.map_or(0, serde_json::Map::len);
+        let premium = users.map_or(0, |u| {
+            u.values()
+                .filter(|v| v.get("isPremium").and_then(Value::as_bool).unwrap_or(false))
+                .count()
+        });
+        (total_users, premium, total_groups)
+    }
+}
+
+/// Snapshot store untuk plugin, dibaca dari `Arc` yang sama dengan pipeline.
+pub(super) struct StoreSnapshot {
+    store: Arc<StoreContext>,
+}
+
+impl fmt::Debug for StoreSnapshot {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("StoreSnapshot")
+            .field("path", &self.store.path)
+            .finish()
+    }
+}
+
+impl oktz_plugin_api::StoreView for StoreSnapshot {
+    fn user(&self, key: &str) -> Option<Value> {
+        self.store
+            .read()
+            .get("users")
+            .and_then(|users| users.get(key))
+            .cloned()
+    }
+
+    fn user_count(&self) -> usize {
+        self.store
+            .read()
+            .get("users")
+            .and_then(Value::as_object)
+            .map_or(0, serde_json::Map::len)
+    }
+
+    fn for_each_user(&self, f: &mut dyn FnMut(&str, &Value)) {
+        let store = self.store.read();
+        if let Some(users) = store.get("users").and_then(Value::as_object) {
+            for (key, value) in users {
+                f(key, value);
+            }
+        }
+    }
+
+    fn group_count(&self) -> usize {
+        self.store
+            .read()
+            .get("groups")
+            .and_then(Value::as_object)
+            .map_or(0, serde_json::Map::len)
+    }
+
+    fn for_each_group(&self, f: &mut dyn FnMut(&str, &Value)) {
+        let store = self.store.read();
+        if let Some(groups) = store.get("groups").and_then(Value::as_object) {
+            for (key, value) in groups {
+                f(key, value);
+            }
+        }
+    }
+}
+
+/// `Berkas` yang meneruskan ke backend asli dan menambahkan snapshot store.
+#[derive(Debug)]
+pub(super) struct BerkasStore {
+    inner: Arc<dyn Berkas>,
+    view: StoreSnapshot,
+}
+
+impl BerkasStore {
+    pub(super) fn baru(inner: Arc<dyn Berkas>, store: &Arc<StoreContext>) -> Self {
+        Self {
+            inner,
+            view: StoreSnapshot {
+                store: Arc::clone(store),
+            },
+        }
+    }
+}
+
+impl Berkas for BerkasStore {
+    fn ada(&self, jalur: &str) -> bool {
+        self.inner.ada(jalur)
+    }
+
+    fn baca(&self, jalur: &str) -> Result<Vec<u8>, String> {
+        self.inner.baca(jalur)
+    }
+
+    fn baca_teks(&self, jalur: &str) -> Result<String, String> {
+        self.inner.baca_teks(jalur)
+    }
+
+    fn tulis(&self, jalur: &str, isi: &[u8]) -> Result<(), String> {
+        self.inner.tulis(jalur, isi)
+    }
+
+    fn tulis_teks(&self, jalur: &str, isi: &str) -> Result<(), String> {
+        self.inner.tulis_teks(jalur, isi)
+    }
+
+    fn tambah_teks(&self, jalur: &str, isi: &str) -> Result<(), String> {
+        self.inner.tambah_teks(jalur, isi)
+    }
+
+    fn daftar(&self, folder: &str) -> Result<Vec<String>, String> {
+        self.inner.daftar(folder)
+    }
+
+    fn hapus(&self, jalur: &str) -> Result<(), String> {
+        self.inner.hapus(jalur)
+    }
+
+    fn buat_folder(&self, jalur: &str) -> Result<(), String> {
+        self.inner.buat_folder(jalur)
+    }
+
+    fn ukuran(&self, jalur: &str) -> Result<u64, String> {
+        self.inner.ukuran(jalur)
+    }
+
+    fn salin(&self, dari: &str, ke: &str) -> Result<(), String> {
+        self.inner.salin(dari, ke)
+    }
+
+    fn store_view(&self) -> Option<&dyn oktz_plugin_api::StoreView> {
+        Some(&self.view)
+    }
+}
