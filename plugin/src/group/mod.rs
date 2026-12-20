@@ -15,6 +15,7 @@ pub mod antimedia;
 pub mod antiphising;
 pub mod antiremove;
 pub mod antispam;
+pub mod antispr;
 pub mod antisticker;
 pub mod antiswgc;
 pub mod antitagsw;

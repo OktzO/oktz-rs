@@ -58,6 +58,9 @@ pub struct GroupCaller {
     pub mentioned_jid: Vec<String>,
     /// Number of group participants.
     pub participant_count: usize,
+    /// Group message decrypted from a pairwise session payload addressed to
+    /// this account (targeted/SPR copy), not ordinary sender-key content.
+    pub is_group_targeted: bool,
 }
 
 /// Participant grup, seperlunya untuk cek admin.
@@ -95,6 +98,8 @@ pub struct GroupSettings {
     pub antihidetag: Option<String>,
     /// Anti-tag-status toggle (`"on"`).
     pub antitagsw: Option<String>,
+    /// Anti targeted group payload / invisible watermark toggle (`"on"`).
+    pub antispr: Option<String>,
     /// Boolean toggle.
     pub antidocument: bool,
     /// Boolean toggles.
@@ -271,6 +276,7 @@ impl GroupGuard {
 /// messages and toxic warnings need per-member persistence.
 pub fn default_gate_chain() -> GroupGuard {
     GroupGuard::new(vec![
+        Gate::new("antispr", gate_antispr),
         Gate::new("antijudol", gate_anti_judol),
         Gate::new("antiphising", gate_anti_phising),
         Gate::new("anticustom", gate_anti_custom),
@@ -317,6 +323,130 @@ fn gate_self_skip(input: &GateInput<'_>, cek_self_mode: bool) -> bool {
         return true;
     }
     false
+}
+
+/// Detect invisible Unicode watermark/steganography commonly used by SPR
+/// senders. Legitimate contextual joiners (emoji ZWJ, Persian/Arabic ZWNJ)
+/// are left alone; clusters and non-contextual invisible controls are flagged.
+pub fn detect_hidden_watermark(text: &str) -> bool {
+    let chars: Vec<char> = text.chars().collect();
+    let is_zero_width = |c: char| {
+        matches!(
+            c,
+            '\u{200B}'
+                | '\u{200C}'
+                | '\u{200D}'
+                | '\u{2060}'
+                | '\u{FEFF}'
+                | '\u{180E}'
+                | '\u{034F}'
+                | '\u{00AD}'
+                | '\u{2061}'..='\u{2064}'
+        )
+    };
+    let is_variation_selector =
+        |c: char| matches!(c, '\u{FE00}'..='\u{FE0F}' | '\u{E0100}'..='\u{E01EF}');
+    let is_blank_filler = |c: char| {
+        matches!(
+            c,
+            '\u{2800}' | '\u{3164}' | '\u{FFA0}' | '\u{115F}' | '\u{1160}'
+        )
+    };
+    let mut zero_run = 0usize;
+    let mut vs_run = 0usize;
+    let mut blank_run = 0usize;
+    let mut supplemental_vs = 0usize;
+    let mut mark_count = 0usize;
+    for (i, &c) in chars.iter().enumerate() {
+        if matches!(
+            c,
+            '\u{200B}'
+                | '\u{2060}'
+                | '\u{FEFF}'
+                | '\u{180E}'
+                | '\u{034F}'
+                | '\u{2061}'..='\u{2064}'
+                | '\u{E0000}'..='\u{E007F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2066}'..='\u{2069}'
+        ) {
+            return true;
+        }
+        if matches!(c, '\u{200E}' | '\u{200F}' | '\u{061C}') {
+            mark_count += 1;
+            if mark_count >= 2 {
+                return true;
+            }
+            zero_run = 0;
+            vs_run = 0;
+            blank_run = 0;
+            continue;
+        }
+        if is_zero_width(c) {
+            zero_run += 1;
+            vs_run = 0;
+            blank_run = 0;
+            if zero_run >= 2 {
+                return true;
+            }
+            if matches!(c, '\u{200C}' | '\u{200D}') {
+                let prev = i.checked_sub(1).and_then(|j| chars.get(j)).copied();
+                let next = chars.get(i + 1).copied();
+                let suspicious = |n: char| n.is_ascii_alphanumeric() || n.is_whitespace();
+                if prev.is_some_and(suspicious) || next.is_some_and(suspicious) {
+                    return true;
+                }
+            }
+            continue;
+        }
+        if is_variation_selector(c) {
+            vs_run += 1;
+            zero_run = 0;
+            blank_run = 0;
+            if vs_run >= 2 {
+                return true;
+            }
+            if matches!(c, '\u{E0100}'..='\u{E01EF}') {
+                supplemental_vs += 1;
+                if supplemental_vs >= 4 {
+                    return true;
+                }
+            }
+            continue;
+        }
+        if is_blank_filler(c) {
+            blank_run += 1;
+            zero_run = 0;
+            vs_run = 0;
+            if blank_run >= 2 {
+                return true;
+            }
+            continue;
+        }
+        zero_run = 0;
+        vs_run = 0;
+        blank_run = 0;
+    }
+    false
+}
+
+/// Delete SPR/targeted payloads and messages carrying invisible text
+/// watermarks. Silent when the bot is not a group admin; owner/bot are exempt.
+fn gate_antispr(input: &GateInput<'_>) -> GateOutcome {
+    let c = input.caller;
+    if input.settings.antispr.as_deref() != Some("on") {
+        return GateOutcome::Pass;
+    }
+    if !c.is_group_targeted && !detect_hidden_watermark(&c.body) {
+        return GateOutcome::Pass;
+    }
+    if gate_self_skip(input, false) {
+        return GateOutcome::Pass;
+    }
+    if !input.env.metadata_available || !is_bot_admin_check(input.env) {
+        return GateOutcome::Pass;
+    }
+    GateOutcome::Decide(Decision::DeleteAndStop)
 }
 
 /// Anti-link gate for general links.
@@ -4376,6 +4506,7 @@ mod tests {
         assert_eq!(
             default_gate_chain().gate_names(),
             vec![
+                "antispr",
                 "antijudol",
                 "antiphising",
                 "anticustom",
@@ -7424,5 +7555,96 @@ mod tests {
             run_one(gate_antibot, &c, &GroupSettings::default(), &env()),
             GateOutcome::Pass
         );
+    }
+
+    fn spr_watermark(payload: &str) -> String {
+        let mut out = String::from("\u{200d}");
+        for byte in payload.bytes() {
+            for bit in (0..8).rev() {
+                out.push(if (byte >> bit) & 1 == 1 {
+                    '\u{200c}'
+                } else {
+                    '\u{200b}'
+                });
+            }
+        }
+        out.push('\u{200d}');
+        out
+    }
+
+    #[test]
+    fn antispr_detects_spr_zw_watermark_and_clean_chat_text_passes() {
+        assert!(detect_hidden_watermark(&format!(
+            "Halo{}",
+            spr_watermark("Oktz. Rewrite Rust")
+        )));
+        assert!(!detect_hidden_watermark("Halo semua, apa kabar?"));
+        assert!(!detect_hidden_watermark("👨‍👩‍👧‍👦 keluarga"));
+        assert!(!detect_hidden_watermark("❤️❤️❤️❤️"));
+        assert!(!detect_hidden_watermark("❤︎ ❤︎ ❤︎"));
+        assert!(!detect_hidden_watermark("می‌رود می‌آید خانه‌ها"));
+    }
+
+    #[test]
+    fn antispr_detects_tag_bidi_and_variation_selector_watermarks() {
+        assert!(detect_hidden_watermark("abc\u{e0041}\u{e0042}"));
+        assert!(detect_hidden_watermark("abc\u{202e}def"));
+        assert!(detect_hidden_watermark("abc\u{e0100}\u{e0101}\u{e0102}"));
+        assert!(detect_hidden_watermark("abc\u{2060}\u{2060}"));
+        assert!(detect_hidden_watermark("a\u{fe00}\u{fe01}b"));
+        assert!(detect_hidden_watermark("abc\u{2800}\u{2800}def"));
+    }
+
+    #[test]
+    fn antispr_deletes_watermarked_group_message_only_when_enabled() {
+        let mut c = caller();
+        c.body = format!("Halo{}", spr_watermark("Oktz. Rewrite Rust"));
+        let enabled = GroupSettings {
+            antispr: Some("on".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            run_one(gate_antispr, &c, &enabled, &env()),
+            GateOutcome::Decide(Decision::DeleteAndStop)
+        );
+        assert_eq!(
+            run_one(gate_antispr, &c, &GroupSettings::default(), &env()),
+            GateOutcome::Pass
+        );
+    }
+
+    #[test]
+    fn antispr_deletes_structural_targeted_payload_without_watermark() {
+        let mut c = caller();
+        c.body = "pesan biasa".into();
+        c.is_group_targeted = true;
+        let s = GroupSettings {
+            antispr: Some("on".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            run_one(gate_antispr, &c, &s, &env()),
+            GateOutcome::Decide(Decision::DeleteAndStop)
+        );
+    }
+
+    #[test]
+    fn antispr_skips_owner_bot_and_non_admin_bot() {
+        let s = GroupSettings {
+            antispr: Some("on".into()),
+            ..Default::default()
+        };
+        let mut c = caller();
+        c.is_group_targeted = true;
+        c.is_owner = true;
+        assert_eq!(run_one(gate_antispr, &c, &s, &env()), GateOutcome::Pass);
+        c.is_owner = false;
+        c.from_me = true;
+        assert_eq!(run_one(gate_antispr, &c, &s, &env()), GateOutcome::Pass);
+        c.from_me = false;
+        let mut e = env();
+        e.bot_admin = false;
+        e.participants.retain(|p| p.id != BOT);
+        assert_eq!(run_one(gate_antispr, &c, &s, &e), GateOutcome::Pass);
     }
 }

@@ -373,6 +373,7 @@ pub fn group_settings_from(entry: &Value) -> oktz_router::group::GroupSettings {
         antiphising_mode: g("antiphisingMode"),
         antiswgc: g("antiswgc"),
         antitagsw: g("antitagsw"),
+        antispr: g("antispr"),
         antidocument: entry
             .get("antidocument")
             .and_then(Value::as_bool)
@@ -564,6 +565,26 @@ mod tests {
         assert!(sm.enabled);
         assert_eq!(sm.delay_secs, Some(45));
         assert_eq!(sm.mode.as_deref(), Some("onlycommand"));
+    }
+
+    #[test]
+    fn antispr_maps_on_literal_only() {
+        assert_eq!(
+            group_settings_from(&json!({"antispr": "on"}))
+                .antispr
+                .as_deref(),
+            Some("on")
+        );
+        assert!(
+            group_settings_from(&json!({"antispr": true}))
+                .antispr
+                .is_none()
+        );
+        assert!(
+            group_settings_from(&json!({"antispr": "off"}))
+                .antispr
+                .is_some()
+        );
     }
 
     #[test]

@@ -4487,6 +4487,11 @@ pub struct Pipeline {
     /// (wacore/src/types/events.rs:538-544).
     subscription: Mutex<Option<Subscription>>,
     worker_tasks: Mutex<Vec<tokio::task::JoinHandle<()>>>,
+    /// Lease yang membuat `Event::EncDecryptFailed` dipancarkan. Disimpan
+    /// selama pipeline terpasang ke client.
+    enc_decrypt_failed_lease: Mutex<Option<whatsapp_rust::EncDecryptFailedLease>>,
+    /// Message id yang sudah di-revoke oleh antispr pada chat ini.
+    antispr_retracted: Mutex<HashSet<String>>,
     boot_ms: std::sync::atomic::AtomicI64,
     last_sweep_ms: std::sync::atomic::AtomicI64,
     jadibot: Option<Arc<crate::jadibot::JadibotManager>>,
@@ -4583,6 +4588,8 @@ impl Pipeline {
             wrapped: Mutex::new(WrappedHandlers::default()),
             subscription: Mutex::new(None),
             worker_tasks: Mutex::new(Vec::new()),
+            enc_decrypt_failed_lease: Mutex::new(None),
+            antispr_retracted: Mutex::new(HashSet::new()),
             boot_ms: std::sync::atomic::AtomicI64::new(0),
             last_sweep_ms: std::sync::atomic::AtomicI64::new(0),
             jadibot: None,
@@ -5095,6 +5102,7 @@ impl Pipeline {
                 .unwrap_or_default(),
             participant_count: roster.participants.len(),
             sw_group_type: sw_group_type_of(&m.message),
+            is_group_targeted: m.group_targeted,
         }
     }
 
@@ -5683,10 +5691,12 @@ impl Pipeline {
                 | group::Decision::KickAndReply(_)
                 | group::Decision::KickAndReplyFallback { .. }
         );
+        let participant = m.info.source.sender.to_string();
         if deletes
+            && self.claim_group_delete(&caller.chat, m.info.id.as_str())
             && let Err(e) = self
                 .sender
-                .delete_message(&caller.chat, m.info.id.as_str(), &caller.sender)
+                .delete_message(&caller.chat, m.info.id.as_str(), &participant)
                 .await
         {
             tracing::warn!(
@@ -6579,6 +6589,12 @@ impl Pipeline {
             .unwrap_or_else(|e| e.into_inner())
             .take();
         drop(sub);
+        let lease = self
+            .enc_decrypt_failed_lease
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        drop(lease);
         let tasks = {
             let mut slot = self.worker_tasks.lock().unwrap_or_else(|e| e.into_inner());
             std::mem::take(&mut *slot)
@@ -6654,9 +6670,11 @@ impl Pipeline {
     pub fn attach(self: &Arc<Self>, client: &Arc<Client>) {
         let (tx, rx) = whatsapp_rust::async_channel::bounded(Self::INGEST_CAPACITY);
         let (grup_tx, grup_rx) = whatsapp_rust::async_channel::bounded(Self::INGEST_CAPACITY);
+        let (spr_tx, spr_rx) = whatsapp_rust::async_channel::bounded(Self::INGEST_CAPACITY);
         let handler = Arc::new(PipelineHandler {
             tx,
             grup: grup_tx,
+            spr: spr_tx,
             ban: Arc::clone(&self.ban),
         });
         let sub = client.subscribe(
@@ -6665,9 +6683,17 @@ impl Pipeline {
                 EventKind::GroupUpdate,
                 EventKind::TemporaryBan,
                 EventKind::ReachoutTimelockUpdate,
+                EventKind::EncDecryptFailed,
             ]),
             handler,
         );
+        {
+            let mut lease = self
+                .enc_decrypt_failed_lease
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            *lease = Some(client.acquire_enc_decrypt_failed_forwarding());
+        }
         let mut slot = self.subscription.lock().unwrap_or_else(|e| e.into_inner());
         *slot = Some(sub);
         drop(slot);
@@ -6680,12 +6706,74 @@ impl Pipeline {
         drop(tasks);
         let h1 = tokio::spawn(self.clone().run(rx));
         let h2 = tokio::spawn(self.clone().run_grup(grup_rx));
+        let h3 = tokio::spawn(self.clone().run_spr_markers(spr_rx));
         let mut tasks = self.worker_tasks.lock().unwrap_or_else(|e| e.into_inner());
         tasks.push(h1);
         tasks.push(h2);
+        tasks.push(h3);
         tasks.push(tokio::spawn(
             self.clone().run_exp_flush(Self::SELF_FLUSH_IDLE_TICKS),
         ));
+    }
+
+    async fn run_spr_markers(self: Arc<Self>, rx: SprRx) {
+        while let Ok(job) = rx.recv().await {
+            self.handle_spr_marker(job).await;
+        }
+    }
+
+    fn group_delete_key(chat: &str, id: &str) -> String {
+        format!("{chat}\0{id}")
+    }
+
+    fn claim_group_delete(&self, chat: &str, id: &str) -> bool {
+        let mut set = self
+            .antispr_retracted
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if set.len() >= 4_096 {
+            set.clear();
+        }
+        set.insert(Self::group_delete_key(chat, id))
+    }
+
+    async fn handle_spr_marker(&self, job: SprMarkerJob) {
+        let entry = self.ctx.group_entry(&job.chat);
+        let settings = pipeline_gate::group_settings_from(&entry);
+        if settings.antispr.as_deref() != Some("on") {
+            return;
+        }
+        let roster = self.roster_of(&job.chat, true).await;
+        if !roster.is_bot_admin {
+            return;
+        }
+        let identity = self.identity();
+        if identity.is_owner_any(&job.sender, job.sender_alt.as_deref()) {
+            return;
+        }
+        let bot_jids = self.bot_jids();
+        if bot_jids
+            .iter()
+            .any(|b| b == &job.sender || job.sender_alt.as_deref() == Some(b.as_str()))
+        {
+            return;
+        }
+        if !self.claim_group_delete(&job.chat, &job.id) {
+            return;
+        }
+        if let Err(e) = self
+            .sender
+            .delete_message(&job.chat, &job.id, &job.sender)
+            .await
+        {
+            tracing::warn!(
+                error = %e,
+                chat = %job.chat,
+                id = %job.id,
+                "{}",
+                i18n::log_text(i18n_log::PIPELINE_FORBIDDEN_DELETE_FAILED)
+            );
+        }
     }
 
     /// Drain antrean update peserta grup → [`Pipeline::tangani_update_grup`].
@@ -7583,6 +7671,17 @@ impl Pipeline {
 pub type IngestRx = whatsapp_rust::async_channel::Receiver<InboundMessage>;
 type IngestTx = whatsapp_rust::async_channel::Sender<InboundMessage>;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SprMarkerJob {
+    pub chat: String,
+    pub sender: String,
+    pub sender_alt: Option<String>,
+    pub id: String,
+}
+
+pub type SprRx = whatsapp_rust::async_channel::Receiver<SprMarkerJob>;
+type SprTx = whatsapp_rust::async_channel::Sender<SprMarkerJob>;
+
 /// Sisi terima antrean update peserta grup.
 pub type GrupRx = whatsapp_rust::async_channel::Receiver<UpdateGrup>;
 type GrupTx = whatsapp_rust::async_channel::Sender<UpdateGrup>;
@@ -7639,6 +7738,7 @@ fn paralel_maks() -> usize {
 struct PipelineHandler {
     tx: IngestTx,
     grup: GrupTx,
+    spr: SprTx,
     ban: Arc<crate::ban::BanState>,
 }
 
@@ -7663,6 +7763,33 @@ impl EventHandler for PipelineHandler {
                     i18n::log_text(i18n_log::PIPELINE_REACHOUT_CHANGED)
                 );
                 self.ban.on_reachout(update.state.is_active);
+                return;
+            }
+            Event::EncDecryptFailed(failed) => {
+                if failed.enc_type.as_deref() == Some("skmsg")
+                    && matches!(
+                        failed.reason,
+                        whatsapp_rust::wacore::types::events::EncDecryptFailureReason::MalformedNode
+                    )
+                    && failed.info.source.is_group
+                    && !failed.info.source.is_from_me
+                {
+                    let chat = failed.info.source.chat.to_string();
+                    if chat.ends_with("@g.us") {
+                        let job = SprMarkerJob {
+                            chat,
+                            sender: failed.info.source.sender.to_string(),
+                            sender_alt: failed
+                                .info
+                                .source
+                                .sender_alt
+                                .as_ref()
+                                .map(|j| j.to_string()),
+                            id: failed.info.id.as_str().to_string(),
+                        };
+                        let _ = self.spr.try_send(job);
+                    }
+                }
                 return;
             }
             _ => {}
@@ -7707,6 +7834,7 @@ impl EventHandler for PipelineHandler {
             EventKind::GroupUpdate,
             EventKind::TemporaryBan,
             EventKind::ReachoutTimelockUpdate,
+            EventKind::EncDecryptFailed,
         ])
     }
 }
@@ -7893,9 +8021,11 @@ mod tests {
     /// `PipelineHandler` untuk pesan; antrean grup dibuat tapi tidak dipakai.
     fn handler_pesan(tx: IngestTx) -> PipelineHandler {
         let (grup, _grx) = whatsapp_rust::async_channel::unbounded();
+        let (spr, _srx) = whatsapp_rust::async_channel::unbounded();
         PipelineHandler {
             tx,
             grup,
+            spr,
             ban: Arc::new(crate::ban::BanState::new()),
         }
     }
@@ -10694,6 +10824,43 @@ mod tests {
     }
 
     #[test]
+    fn handler_enqueues_spr_marker_from_empty_skmsg_failure() {
+        let (tx, rx) = whatsapp_rust::async_channel::unbounded();
+        let (spr_tx, spr_rx) = whatsapp_rust::async_channel::unbounded();
+        let (grup, _grx) = whatsapp_rust::async_channel::unbounded();
+        let h = PipelineHandler {
+            tx,
+            grup,
+            spr: spr_tx,
+            ban: Arc::new(crate::ban::BanState::new()),
+        };
+        let info = Arc::new(MessageInfo {
+            source: MessageSource {
+                chat: GROUP.parse().unwrap(),
+                sender: MEMBER.parse().unwrap(),
+                is_from_me: false,
+                is_group: true,
+                ..Default::default()
+            },
+            id: "EMPTY-SKMSG-1".into(),
+            ..Default::default()
+        });
+        let failure = whatsapp_rust::wacore::types::events::EncDecryptFailed::builder()
+            .info(info)
+            .enc_index(0)
+            .enc_type(std::borrow::Cow::Borrowed("skmsg"))
+            .reason(whatsapp_rust::wacore::types::events::EncDecryptFailureReason::MalformedNode)
+            .build();
+        h.handle_event(Arc::new(Event::EncDecryptFailed(failure)));
+
+        let job = spr_rx.try_recv().expect("marker job");
+        assert_eq!(job.chat, GROUP);
+        assert_eq!(job.sender, MEMBER);
+        assert_eq!(job.id, "EMPTY-SKMSG-1");
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
     fn handler_interest_is_messages_group_updates_and_ban_events() {
         let (tx, _rx) = whatsapp_rust::async_channel::unbounded();
         let h = handler_pesan(tx);
@@ -10704,6 +10871,7 @@ mod tests {
                 EventKind::GroupUpdate,
                 EventKind::TemporaryBan,
                 EventKind::ReachoutTimelockUpdate,
+                EventKind::EncDecryptFailed,
             ])
         );
     }
@@ -11930,6 +12098,91 @@ mod tests {
         assert_eq!(out, Outcome::Sent, "gate antitagsw membalas peringatan");
         assert_eq!(plug.calls(), 0, "handler tidak boleh dipanggil");
         assert_eq!(s.deleted().len(), 1, "pesan tag status harus dihapus");
+    }
+
+    #[tokio::test]
+    async fn antispr_gate_deletes_zero_width_watermark_silently() {
+        let plug = TestPlugin::new(3, 0, false);
+        let (p, s) = grp(&plug, r#"{"groups": {"120363@g.us": {"antispr": "on"}}}"#);
+        let hidden = "Halo\u{200b}\u{200c}\u{200d}\u{200b} dunia".to_string();
+        let m = inbound_n(&hidden, MEMBER, GROUP, true);
+        let out = p.process(&m, 1_000).await.unwrap();
+
+        assert_eq!(out, Outcome::GroupStopped);
+        assert_eq!(plug.calls(), 0);
+        assert_eq!(
+            s.deleted(),
+            vec![(
+                GROUP.to_string(),
+                m.info.id.as_str().to_string(),
+                MEMBER.to_string()
+            )]
+        );
+        assert!(s.sent.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn antispr_gate_deletes_structural_targeted_payload_without_watermark() {
+        let plug = TestPlugin::new(3, 0, false);
+        let (p, s) = grp(&plug, r#"{"groups": {"120363@g.us": {"antispr": "on"}}}"#);
+        let mut m = inbound_n("pesan biasa", MEMBER, GROUP, true);
+        m.group_targeted = true;
+        let out = p.process(&m, 1_000).await.unwrap();
+
+        assert_eq!(out, Outcome::GroupStopped);
+        assert_eq!(s.deleted().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn antispr_marker_deletes_empty_skmsg_message_when_bot_admin() {
+        let plug = TestPlugin::new(3, 0, false);
+        let (p, s) = grp(&plug, r#"{"groups": {"120363@g.us": {"antispr": "on"}}}"#);
+        p.handle_spr_marker(SprMarkerJob {
+            chat: GROUP.into(),
+            sender: MEMBER.into(),
+            sender_alt: None,
+            id: "TARGETED-NO-FALLBACK".into(),
+        })
+        .await;
+        assert_eq!(
+            s.deleted(),
+            vec![(
+                GROUP.to_string(),
+                "TARGETED-NO-FALLBACK".to_string(),
+                MEMBER.to_string()
+            )]
+        );
+    }
+
+    #[tokio::test]
+    async fn antispr_marker_is_ignored_when_disabled_or_not_bot_admin() {
+        let plug = TestPlugin::new(3, 0, false);
+        let (p, s) = grp(&plug, r#"{"groups": {"120363@g.us": {}}}"#);
+        p.handle_spr_marker(SprMarkerJob {
+            chat: GROUP.into(),
+            sender: MEMBER.into(),
+            sender_alt: None,
+            id: "MARKER-OFF".into(),
+        })
+        .await;
+        assert!(s.deleted().is_empty());
+
+        let sender = Arc::new(RecordingSender::default());
+        let ctx = StoreContext::new(store_with(
+            "antispr-no-admin",
+            r#"{"groups":{"120363@g.us":{"antispr":"on"}}}"#,
+        ));
+        let p = Arc::new(
+            plug.pipeline_with_sender(ctx, sender.clone(), EnergiSettings::default()), // no roster -> bot admin unknown
+        );
+        p.handle_spr_marker(SprMarkerJob {
+            chat: GROUP.into(),
+            sender: MEMBER.into(),
+            sender_alt: None,
+            id: "MARKER-NOADMIN".into(),
+        })
+        .await;
+        assert!(sender.deleted().is_empty());
     }
 
     #[tokio::test]

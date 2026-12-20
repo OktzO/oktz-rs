@@ -370,10 +370,12 @@ impl Client {
             pre_decrypted,
             None,
             (None, None),
+            false,
         )
         .await
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) async fn dispatch_shared_message_with_carrier(
         self: &Arc<Self>,
         msg: Arc<wa::Message>,
@@ -385,9 +387,10 @@ impl Client {
             Option<raw_pending::DeliveryOrigin>,
             Option<Arc<live_retention::ReceiptScope>>,
         ),
+        group_targeted: bool,
     ) -> InboundCommitState {
         let item = self
-            .prepare_shared_inbound_message(msg, info, pre_decrypted)
+            .prepare_shared_inbound_message(msg, info, pre_decrypted, group_targeted)
             .await;
         // Newsletters were already transport-acked before the processing permit.
         if info.source.chat.is_newsletter() {
@@ -420,6 +423,7 @@ impl Client {
         msg: Arc<wa::Message>,
         info: &Arc<MessageInfo>,
         pre_decrypted: Option<Arc<wa::Message>>,
+        group_targeted: bool,
     ) -> wacore::types::events::InboundMessage {
         use wacore::proto_helpers::MessageExt;
         wacore::telemetry::recv("decrypted");
@@ -454,6 +458,7 @@ impl Client {
             .info(Arc::clone(info))
             .maybe_ephemeral_expiration(ephemeral_expiration)
             .maybe_comment_target(comment_target)
+            .group_targeted(group_targeted)
             .build()
     }
 

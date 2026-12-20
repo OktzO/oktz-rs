@@ -57,6 +57,10 @@ fn push_enc_payload(bucket: &mut Vec<EncPayload>, stanza_enc_count: usize, paylo
     bucket.push(payload);
 }
 
+fn is_group_targeted_plaintext(info: &MessageInfo, enc_type: &str, skdm_only: bool) -> bool {
+    info.source.is_group && !skdm_only && matches!(enc_type, "msg" | "pkmsg")
+}
+
 /// A `StdRng` that seeds itself on first draw.
 ///
 /// The decrypt loop needs a CSPRNG only on the DH-ratchet step, which most
@@ -3635,6 +3639,9 @@ impl Client {
                                         item: wacore::types::events::InboundMessage::builder()
                                             .message(decrypted.unwrap_or_else(|| Arc::new(msg)))
                                             .info(Arc::clone(info))
+                                            .group_targeted(is_group_targeted_plaintext(
+                                                info, enc_type, false,
+                                            ))
                                             .build(),
                                         carrier,
                                         origin: Some(raw_pending::DeliveryOrigin {
@@ -3703,6 +3710,7 @@ impl Client {
             // Only messages entering dispatch need an outer message Arc. Avoid
             // that allocation for SKDM carriers and suppressed resends; dispatch
             // still carries the event's final handle rather than a Message.
+            let group_targeted = is_group_targeted_plaintext(info, enc_type, skdm_only);
             let commit_state = self
                 .dispatch_shared_message_with_carrier(
                     Arc::new(msg),
@@ -3717,6 +3725,7 @@ impl Client {
                         }),
                         receipt,
                     ),
+                    group_targeted,
                 )
                 .await;
             let delivered = matches!(commit_state, InboundCommitState::Durable);
@@ -4599,5 +4608,30 @@ mod adv_tests {
             "revoked device identities must not retain the known-key shortcut"
         );
         client.signal_shutdown_sync();
+    }
+}
+
+#[cfg(test)]
+mod group_targeted_tests {
+    use super::is_group_targeted_plaintext;
+    use crate::types::message::{MessageInfo, MessageSource};
+
+    fn info(is_group: bool) -> MessageInfo {
+        MessageInfo {
+            source: MessageSource {
+                is_group,
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn group_pairwise_user_payload_is_targeted_but_skdm_and_skmsg_are_not() {
+        assert!(is_group_targeted_plaintext(&info(true), "msg", false));
+        assert!(is_group_targeted_plaintext(&info(true), "pkmsg", false));
+        assert!(!is_group_targeted_plaintext(&info(true), "pkmsg", true));
+        assert!(!is_group_targeted_plaintext(&info(true), "skmsg", false));
+        assert!(!is_group_targeted_plaintext(&info(false), "pkmsg", false));
     }
 }

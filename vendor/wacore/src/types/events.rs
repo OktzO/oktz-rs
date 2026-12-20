@@ -1525,6 +1525,11 @@ pub struct InboundMessage {
     /// threading link, so it surfaces here. Boxed: rare.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub comment_target: Option<Box<wa::MessageKey>>,
+    /// True when this group message was decrypted from a pairwise session
+    /// payload addressed to this account (targeted/SPR copy).
+    #[serde(default)]
+    #[builder(default)]
+    pub group_targeted: bool,
 }
 
 impl InboundMessage {
