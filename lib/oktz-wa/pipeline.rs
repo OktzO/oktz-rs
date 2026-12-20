@@ -1,12 +1,10 @@
 //! Pipeline live: pesan inbound → `oktz_router::Router` → balasan ke WhatsApp.
 //!
-//! Tiga bagian, dipisah supaya bagian yang bisa diuji offline tetap murni:
-//!
-//! 1. **Normalisasi JID** ([`normalize_user_key`]) dan klasifikasi JID LID
-//!    ([`is_lid_like_jid`]).
-//! 2. **Adapter store** ([`StoreContext`]) — `RouterContext` di atas
-//!    `oktz_store::JsonStore`; peta JSON dibaca langsung di sini.
-//! 3. **Pipeline** ([`Pipeline`]) — dedup → gate → route → render → kirim.
+//! File ini facade dan definisi [`Pipeline`] + [`Outcome`]; implementasi
+//! dipecah per tanggung jawab di submodul `pipeline/`:
+//! `jid`, `store`, `replay`, `rate_limit`, `sender`, `media`, `error`, `reply`,
+//! `message`, `roster`, `plugin_ctx`, `identity`, `delivery`, `process`,
+//! `events`, `exp`, dan `group_runtime`.
 //!
 //! - `DenyMode` tidak membawa payload, jadi pesan AFK/`onlyThisGroup` tidak
 //!   bisa menginterpolasi `botAfk.reason`/durasi/`onlyThisGroup.link`. Yang
@@ -18,7 +16,7 @@
 //! Media: `Reply::Image` / `Sticker` / `Video` / `Audio` / `Document` membawa
 //! [`MediaSource`]. Tidak ada "kirim dari URL" di whatsapp-rust — `Client::upload`
 //! (`whatsapp-rust/src/upload.rs:409`) hanya menerima `Vec<u8>`, jadi
-//! `Url`/`Path` di-resolve ke byte dulu ([`load_media`]) sebelum upload.
+//! `Url`/`Path` di-resolve ke byte dulu (`media::load_media`) sebelum upload.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
@@ -89,17 +87,17 @@ mod roster;
 mod sender;
 mod store;
 
-#[allow(unused_imports)]
-use self::jid::*;
-#[allow(unused_imports)]
-use self::replay::*;
 use self::events::*;
 use self::group_runtime::*;
 use self::identity::*;
+#[allow(unused_imports)]
+use self::jid::*;
 use self::media::*;
 use self::message::*;
 use self::plugin_ctx::*;
 use self::rate_limit::*;
+#[allow(unused_imports)]
+use self::replay::*;
 use self::reply::*;
 use self::roster::*;
 use self::sender::*;
@@ -109,14 +107,17 @@ pub use self::error::PipelineError;
 pub use self::events::{GrupRx, IngestRx, SprMarkerJob, SprRx};
 pub use self::identity::Identity;
 pub use self::jid::{is_lid_converted, is_lid_like_jid, normalize_user_key};
+pub(crate) use self::media::context_info;
 pub use self::message::extract_body;
 pub use self::plugin_ctx::PluginLookup;
 pub use self::replay::{DEBOUNCE_MS, Dedup};
+pub(crate) use self::reply::text_message;
 pub use self::reply::{
     MediaKind, PendingMedia, PendingPreview, PendingStickerPack, QuoteSource, Rendered,
     ReplyTarget, afk_text, afk_text_lang, decision_to_reply, decision_to_reply_lang,
     only_this_group_text, only_this_group_text_lang, render_reply, reply_target,
 };
+pub(crate) use self::roster::roster_identitas;
 pub use self::roster::{NoRoster, RosterSource, SendBoxRoster, roster_from};
 pub use self::sender::{
     AddressingBox, ClientSender, MessageSender, SendBox, SendMessageBox, SentMessage,
@@ -126,9 +127,6 @@ pub use self::store::{
     group_bot_mode_from, group_overrides_from, group_state_from, iso_utc, mode_settings_from,
     user_state_from,
 };
-pub(crate) use self::media::context_info;
-pub(crate) use self::reply::text_message;
-pub(crate) use self::roster::roster_identitas;
 
 /// Hasil satu pesan masuk — dipakai test untuk memastikan tahap mana yang menahan.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -442,8 +440,6 @@ impl Pipeline {
             .unwrap_or_else(|e| e.into_inner())
             .clone()
     }
-
-
 }
 
 #[cfg(test)]

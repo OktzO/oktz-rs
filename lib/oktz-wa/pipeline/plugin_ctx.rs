@@ -207,7 +207,11 @@ pub(super) struct WrappedHandlers {
 }
 
 impl WrappedHandlers {
-    pub(super) fn get_or_insert(&mut self, real: &PluginEntry, src: &PluginCtxSource) -> Arc<PluginEntry> {
+    pub(super) fn get_or_insert(
+        &mut self,
+        real: &PluginEntry,
+        src: &PluginCtxSource,
+    ) -> Arc<PluginEntry> {
         let key = std::ptr::from_ref(real) as usize;
         if let Some(e) = self.map.get(&key) {
             return e.clone();
@@ -225,4 +229,3 @@ impl WrappedHandlers {
         entry
     }
 }
-

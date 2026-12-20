@@ -2,6 +2,39 @@
 
 use super::*;
 
+pub(super) struct AbortOnDrop(Option<tokio::task::JoinHandle<()>>);
+
+impl AbortOnDrop {
+    pub(super) fn new(handle: tokio::task::JoinHandle<()>) -> Self {
+        Self(Some(handle))
+    }
+
+    pub(super) fn is_finished(&self) -> bool {
+        self.0.as_ref().is_some_and(|h| h.is_finished())
+    }
+
+    pub(super) async fn wait(mut self) {
+        if let Some(handle) = self.0.take() {
+            struct AbortOnCancel(tokio::task::AbortHandle);
+            impl Drop for AbortOnCancel {
+                fn drop(&mut self) {
+                    self.0.abort();
+                }
+            }
+            let _guard = AbortOnCancel(handle.abort_handle());
+            let _ = handle.await;
+        }
+    }
+}
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        if let Some(handle) = self.0.take() {
+            handle.abort();
+        }
+    }
+}
+
 impl Pipeline {
     /// Kapasitas antrean inbound. Fixed, bukan tak berbatas: `handle_event`
     /// sinkron dan dipanggil INLINE di bus event (wacore-0.7.0
@@ -28,7 +61,7 @@ impl Pipeline {
         // plafon 32 — 1 vCPU tetap 8, cukup paralel tanpa thrash.
         let sem = StdArc::new(tokio::sync::Semaphore::new(paralel_maks()));
         let pending = StdArc::new(tokio::sync::Semaphore::new(Self::INGEST_CAPACITY));
-        let mut tails: HashMap<String, tokio::task::JoinHandle<()>> = HashMap::new();
+        let mut tails: HashMap<String, AbortOnDrop> = HashMap::new();
         while let Ok(m) = rx.recv().await {
             let chat = m.info.source.chat.to_string();
             let prev = tails.remove(&chat);
@@ -48,10 +81,10 @@ impl Pipeline {
             };
             let this = self.clone();
             let sem = sem.clone();
-            let h = tokio::spawn(async move {
+            let h = AbortOnDrop::new(tokio::spawn(async move {
                 let _slot = slot;
                 if let Some(p) = prev {
-                    let _ = p.await;
+                    p.wait().await;
                 }
                 let Ok(_permit) = sem.acquire_owned().await else {
                     return;
@@ -70,11 +103,11 @@ impl Pipeline {
                         this.kirim_pesan_error(&m, &e).await;
                     }
                 }
-            });
+            }));
             tails.insert(chat, h);
         }
         for (_, h) in tails {
-            let _ = h.await;
+            h.wait().await;
         }
         tracing::debug!("antrean pesan ditutup; loop pipeline berhenti");
     }
@@ -147,12 +180,55 @@ impl Pipeline {
             m.map.shrink_to_fit();
         }
         {
-            self.dedup
+            self.dedup.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        }
+        self.send_throttle.clear();
+        self.gates.clear();
+        self.ban.clear_seen();
+        {
+            let timers = self.sender.chat_timers();
+            let mut t = timers.lock().unwrap_or_else(|e| e.into_inner());
+            t.clear();
+            t.shrink_to_fit();
+        }
+        {
+            let mut s = self
+                .plugin_src
+                .sessions
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            s.clear();
+            s.shrink_to_fit();
+        }
+        {
+            self.spam.lock().unwrap_or_else(|e| e.into_inner()).clear();
+            self.auto_work_limiter
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .clear();
+            let mut aw = self.auto_work.lock().unwrap_or_else(|e| e.into_inner());
+            aw.decisions.clear();
+            aw.decisions.shrink_to_fit();
         }
-        self.send_throttle.clear();
+        {
+            let mut set = self
+                .antispr_retracted
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            set.clear();
+            set.shrink_to_fit();
+        }
+        {
+            let mut g = self.exp_pending.lock().unwrap_or_else(|e| e.into_inner());
+            g.clear();
+            g.shrink_to_fit();
+            let mut g = self
+                .energi_pending
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            g.clear();
+            g.shrink_to_fit();
+        }
     }
 
     /// Daftarkan handler ke bus event dan mulai task async pemroses.
@@ -217,7 +293,6 @@ impl Pipeline {
             self.handle_spr_marker(job).await;
         }
     }
-
 }
 
 /// Sisi terima antrean inbound. Alias supaya tanda tangan `run`/`attach`
@@ -364,4 +439,3 @@ impl EventHandler for PipelineHandler {
         ])
     }
 }
-

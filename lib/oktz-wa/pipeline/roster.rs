@@ -221,4 +221,3 @@ impl RosterCache {
         self.map.shrink_to_fit();
     }
 }
-

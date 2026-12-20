@@ -21,10 +21,7 @@ impl SendThrottle {
             let mut g = self.last.lock().unwrap_or_else(|e| e.into_inner());
             let global = reserve_slot(&mut g, now, std::time::Duration::from_millis(300));
 
-            let mut per = self
-                .per_chat
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
+            let mut per = self.per_chat.lock().unwrap_or_else(|e| e.into_inner());
             if per.len() >= 2048 {
                 per.retain(|_, t| {
                     now.saturating_duration_since(*t) < std::time::Duration::from_secs(60)
@@ -58,6 +55,27 @@ impl SendThrottle {
         per.clear();
         per.shrink_to_fit();
     }
+
+    #[cfg(test)]
+    pub(super) fn is_empty(&self) -> bool {
+        self.last
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_none()
+            && self
+                .per_chat
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .is_empty()
+    }
+
+    #[cfg(test)]
+    pub(super) fn capacity(&self) -> usize {
+        self.per_chat
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .capacity()
+    }
 }
 
 /// Jeda minimum antar-kiriman di chat yang sama. Jitter supaya polanya tidak
@@ -82,7 +100,11 @@ pub(super) fn jeda_kirim(elapsed: std::time::Duration, seed: u64) -> std::time::
     std::time::Duration::from_millis(JEDA_CHAT_MS + jitter).saturating_sub(elapsed)
 }
 
-pub(super) fn reserve_slot(next: &mut Option<Instant>, now: Instant, gap: std::time::Duration) -> Instant {
+pub(super) fn reserve_slot(
+    next: &mut Option<Instant>,
+    now: Instant,
+    gap: std::time::Duration,
+) -> Instant {
     let slot = next.map(|t| t.max(now)).unwrap_or(now);
     *next = Some(slot + gap);
     slot

@@ -30,6 +30,36 @@ pola lama dari implementasi JavaScript atau repositori referensi lain.
 | `plugin/src` | Handler command per kategori; setiap file adalah modul mandiri yang diregistrasi compile-time. |
 | `launcher.js` | Bootstrap panel Node.js tanpa dependency: unduh/update binary, pasang ffmpeg/yt-dlp, teruskan sinyal, lalu jalankan `oktz boot` atau argumen operator. Bukan runtime bot. |
 
+## Modul Pipeline dan Proteksi Grup
+
+- `lib/oktz-wa/pipeline.rs` adalah facade `oktz_wa::pipeline`; struct `Pipeline`
+  dan re-export API publik tetap di sana.
+- Submodul pipeline: `jid` (normalisasi JID), `store` (adapter JSON store/mutasi),
+  `replay` (dedup 100ms + filter replay), `rate_limit` (throttle kirim per-chat
+  dan global), `sender`/`media` (kirim dan upload media), `error`, `reply`
+  (render `Reply` ke wire), `message` (ekstraksi body/quoted/mention),
+  `roster`, `plugin_ctx`, `identity`, `delivery`, `process`, `events`, `exp`,
+  `group_runtime` (gate grup, welcome/goodbye, anticulik, sewa, SPR marker).
+- `lib/oktz-router/group.rs` adalah facade; submodulnya: `types`, `runner`,
+  `helpers`, `antispr`, `links`, `text`, `status`, `media`, `moderation`,
+  `scanners`, `detection`, `mini_regex`, `custom`. Urutan
+  `default_gate_chain()` adalah kontrak perilaku.
+- `lib/oktz-router/gates.rs` adalah facade; submodulnya: `rate_limit`,
+  `auto_work`, `cooldown`, `energy`.
+
+## Lifecycle dan Memori
+
+- `Pipeline::shutdown` melepas subscription, lease, dan worker, lalu flush EXP
+  tertunda dan membersihkan/menyusutkan seluruh cache per-koneksi: roster,
+  media terakhir, LID cache, wrapped handler, dedup, jadwal kirim, session
+  plugin, chat timer, spam/auto-work limiter, `GateState`, pending EXP/energi,
+  `antispr_retracted`, serta `BanState` seen-cache.
+- Task per-pesan di `Pipeline::run` dibungkus abort-on-drop; membatalkan atau
+  menjatuhkan loop ikut membatalkan task anak sehingga tidak menahan
+  `Arc<Pipeline>` setelah reconnect/shutdown.
+- Batas cache tetap: roster 128 grup, recent media 512 chat/30 item per chat,
+  LID cache 8192, live-looking limiter 16k, custom regex cache 200.
+
 ## Alur Boot
 
 1. Panel menjalankan `node launcher.js`. Launcher menyiapkan binary dan aset.

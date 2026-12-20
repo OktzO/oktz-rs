@@ -317,7 +317,6 @@ impl Pipeline {
         }
     }
 
-
     pub(super) fn group_delete_key(chat: &str, id: &str) -> String {
         format!("{chat}\0{id}")
     }
@@ -391,7 +390,6 @@ impl Pipeline {
         }
         tracing::debug!("antrean update grup ditutup");
     }
-
 
     /// Bot sendiri ada di daftar peserta yang baru masuk?
     ///
@@ -955,7 +953,13 @@ pub(super) fn teks_antispam_not_admin(lang: &str, nomor: &str) -> String {
     )
 }
 
-pub(super) fn teks_levelup(lang: &str, nomor: &str, level: i64, rank: &str, prefix: &str) -> String {
+pub(super) fn teks_levelup(
+    lang: &str,
+    nomor: &str,
+    level: i64,
+    rank: &str,
+    prefix: &str,
+) -> String {
     let level = level.to_string();
     i18n::fill(
         &i18n::text(lang, i18n_pipeline::LEVELUP),
@@ -994,4 +998,3 @@ pub(super) fn teks_bot_bergabung(
         ],
     )
 }
-

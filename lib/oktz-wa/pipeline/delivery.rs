@@ -62,7 +62,11 @@ impl Pipeline {
     /// terakhir ([`ReplyTarget::previous_sent`]). Jalur media dan kartu TIDAK
     /// tahu ID-nya — byte-nya dirakit di dalam pengirim — jadi keduanya
     /// membawa ID KOSONG, bukan karangan.
-    pub(super) async fn deliver(&self, chat: &str, rendered: Rendered) -> Result<SentMessage, PipelineError> {
+    pub(super) async fn deliver(
+        &self,
+        chat: &str,
+        rendered: Rendered,
+    ) -> Result<SentMessage, PipelineError> {
         if !self.ban.may_send(chat, std::time::Instant::now()) {
             return Err(PipelineError::Other(
                 i18n::log_text(i18n_log::PIPELINE_ACCOUNT_RESTRICTED).to_string(),
@@ -301,7 +305,6 @@ impl Pipeline {
         }
     }
 
-
     /// Kirim teks ke sebuah chat; `mention` mengisi `mentions` (peserta yang
     /// baru masuk/keluar), `None` = tanpa mention.
     ///
@@ -334,5 +337,4 @@ impl Pipeline {
         }
         Ok(())
     }
-
 }

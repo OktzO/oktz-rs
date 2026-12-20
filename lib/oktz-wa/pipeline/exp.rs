@@ -68,7 +68,6 @@ impl Pipeline {
         decision
     }
 
-
     /// +15 EXP per pesan ber-body, sebelum gate apa pun. Level naik → tulis
     /// stat rpg, notifikasi teks kecuali `levelupNotif` bernilai `false` di
     /// `user.settings`.
@@ -347,5 +346,4 @@ impl Pipeline {
             ),
         }
     }
-
 }

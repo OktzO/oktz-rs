@@ -426,7 +426,6 @@ pub fn extract_body(m: &wa::Message) -> Option<String> {
     if body.is_empty() { None } else { Some(body) }
 }
 
-
 /// `MessageKey` untuk pesan inbound.
 ///
 /// `MessageContext` adalah struct yang butuh `Arc<Client>`, sedangkan pipeline
@@ -444,4 +443,3 @@ pub(super) fn message_key_of(m: &InboundMessage) -> wa::MessageKey {
     key.participant = needs_participant.then(|| m.info.source.sender.to_string());
     key
 }
-

@@ -57,7 +57,6 @@ impl Identity {
     }
 }
 
-
 pub(super) fn id_inherited(
     premium_expired: &[String],
     partner_expired: &[String],
@@ -86,4 +85,3 @@ pub(super) fn id_jadibot_untuk_cleanup(
     }
     out
 }
-

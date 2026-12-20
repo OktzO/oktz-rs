@@ -53,4 +53,9 @@ impl Dedup {
         self.entries.clear();
         self.entries.shrink_to_fit();
     }
+
+    #[cfg(test)]
+    pub(super) fn capacity(&self) -> usize {
+        self.entries.capacity()
+    }
 }

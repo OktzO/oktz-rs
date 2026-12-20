@@ -243,7 +243,6 @@ pub struct PendingPreview {
     pub favicon: bool,
 }
 
-
 /// Ubah `Reply` menjadi pesan yang bisa dikirim.
 ///
 /// `Ok(None)` = jangan kirim apa pun (`Reply::None`).
@@ -729,4 +728,3 @@ pub fn decision_to_reply_lang(d: &Decision, lang: &str) -> Reply {
         Decision::NotACommand | Decision::NoPlugin => Reply::None,
     }
 }
-

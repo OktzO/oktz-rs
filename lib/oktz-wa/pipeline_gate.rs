@@ -99,6 +99,18 @@ impl GateState {
         self.data.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    pub fn clear(&self) {
+        let mut data = self.lock();
+        data.cooldowns = InMemoryCooldowns::default();
+        data.energi = InMemoryEnergi::default();
+        data.last_message_ms.clear();
+        data.last_message_ms.shrink_to_fit();
+        data.spam.clear();
+        data.spam.shrink_to_fit();
+        data.in_flight.clear();
+        data.in_flight.shrink_to_fit();
+    }
+
     /// Sisa cooldown dalam detik. `Some(sisa_detik)` = masih aktif → caller
     /// harus bereaksi dan membatalkan dispatch.
     pub fn cooldown_remaining(
@@ -661,6 +673,19 @@ mod tests {
         assert_eq!(g.last_message_ms("chat@sender"), 0);
         g.record_message("chat@sender", 1_234);
         assert_eq!(g.last_message_ms("chat@sender"), 1_234);
+    }
+
+    #[test]
+    fn clear_mengosongkan_state_gate_dan_menyusutkan_map() {
+        let g = GateState::new();
+        let c = user();
+        g.start_cooldown(&c, "ping", 5, 1_000);
+        g.record_message("chat_sender", 1_000);
+        assert!(g.cooldown_remaining(&c, "ping", 5, 1_000).is_some());
+        g.clear();
+        assert_eq!(g.cooldown_remaining(&c, "ping", 5, 1_000), None);
+        assert_eq!(g.last_message_ms("chat_sender"), 0);
+        assert_eq!(g.data.lock().unwrap().last_message_ms.capacity(), 0);
     }
 
     #[test]

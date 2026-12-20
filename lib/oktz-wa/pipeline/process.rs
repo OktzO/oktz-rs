@@ -441,7 +441,6 @@ impl Pipeline {
         Some(entry)
     }
 
-
     /// Satu pesan inbound → satu keputusan → satu pengiriman.
     pub async fn process(&self, m: &InboundMessage, now_ms: i64) -> Result<Outcome, PipelineError> {
         // Pesan tanpa body (stiker, media tanpa caption, wrapper tag-status)
@@ -1059,7 +1058,6 @@ impl Pipeline {
         }
     }
 
-
     pub(super) async fn tidur(&self, ms: u64) {
         tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
     }
@@ -1084,8 +1082,6 @@ impl Pipeline {
             ))),
         }
     }
-
-
 }
 
 /// Kata command untuk pesan error — dari body mentah (parsed.command bisa
@@ -1100,5 +1096,3 @@ pub(super) fn preview_command(body: &str) -> String {
         .filter(|w| !w.is_empty())
         .unwrap_or_else(|| "?".into())
 }
-
-

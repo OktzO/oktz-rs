@@ -64,6 +64,14 @@ impl BanState {
         inner.seen.insert(owned);
     }
 
+    pub fn clear_seen(&self) {
+        let mut inner = lock(&self.inner);
+        inner.seen.clear();
+        inner.seen.shrink_to_fit();
+        inner.seen_order.clear();
+        inner.seen_order.shrink_to_fit();
+    }
+
     pub fn temporary_ban_active(&self, now: Instant) -> bool {
         lock(&self.inner)
             .banned_until
@@ -89,6 +97,20 @@ impl BanState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clear_seen_membuang_cache_chat_dan_menyusutkan_alokasi() {
+        let b = BanState::new();
+        b.note_inbound("chat1@s.whatsapp.net");
+        b.on_reachout(Some(true));
+        b.clear_seen();
+        assert!(!b.may_send("chat1@s.whatsapp.net", Instant::now()));
+        let inner = lock(&b.inner);
+        assert!(inner.seen.is_empty());
+        assert_eq!(inner.seen.capacity(), 0);
+        assert!(inner.seen_order.is_empty());
+        assert_eq!(inner.seen_order.capacity(), 0);
+    }
 
     #[test]
     fn ban_sementara_menahan_semua_kiriman_sampai_expire() {

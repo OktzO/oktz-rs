@@ -121,7 +121,6 @@ pub(super) async fn load_media(source: &MediaSource) -> Result<Vec<u8>, Pipeline
     }
 }
 
-
 /// Sound sticker WA wajib dibungkus `audioStickerMessage` (field 134 → 1);
 /// `stickerMessage.audioMessage` di pesan polos diabaikan klien.
 pub(super) fn bungkus_audio_sticker(pesan: wa::Message) -> wa::Message {
@@ -141,7 +140,11 @@ pub(super) fn bungkus_audio_sticker(pesan: wa::Message) -> wa::Message {
 /// `document_message`/`audio_message`), jadi `stickerMessage` dirakit dari
 /// `UploadResponse` dengan field yang sama seperti builder image
 /// (`waproto/src/whatsapp.proto:1584-1609`).
-pub(super) fn build_media_message(kind: MediaKind, up: UploadResponse, media: &PendingMedia) -> wa::Message {
+pub(super) fn build_media_message(
+    kind: MediaKind,
+    up: UploadResponse,
+    media: &PendingMedia,
+) -> wa::Message {
     let mut ci = if media.mentions.is_empty() && media.quote.is_none() {
         None
     } else {
@@ -417,7 +420,10 @@ pub(super) fn video_options(
 
 /// `audio_message`. Mimetype default `audio/mpeg` bila sumber tidak
 /// menyediakan mimetype.
-pub(super) fn audio_options(media: &PendingMedia, ci: Option<Box<wa::ContextInfo>>) -> AudioOptions {
+pub(super) fn audio_options(
+    media: &PendingMedia,
+    ci: Option<Box<wa::ContextInfo>>,
+) -> AudioOptions {
     let mut o = AudioOptions::default();
     o.mimetype = Some(media.source.mimetype().unwrap_or("audio/mpeg").to_string());
     o.duration_seconds = None;
@@ -546,4 +552,3 @@ pub(super) fn is_ordered(reply: &Reply) -> bool {
         Reply::Sequence(_) | Reply::Reaction { .. }
     )
 }
-
