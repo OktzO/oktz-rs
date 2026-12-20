@@ -38,7 +38,11 @@ impl Client {
             .ok_or(crate::features::RetryRequestError::MissingLocalIdentity)?;
         let info = wacore::messages::parse_message_info(stanza, own_pn, device.lid.as_ref())
             .map_err(crate::features::RetryRequestError::InvalidStanza)?;
-        let max_sender_retry_count = message_enc_nodes_for_device(stanza, Some(own_pn))
+        let own_jids: Vec<Jid> = [device.pn.clone(), device.lid.clone()]
+            .into_iter()
+            .flatten()
+            .collect();
+        let max_sender_retry_count = message_enc_nodes_for_device(stanza, &own_jids)
             .map(sender_retry_count)
             .max()
             .unwrap_or(0);

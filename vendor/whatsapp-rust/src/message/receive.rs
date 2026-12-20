@@ -589,15 +589,13 @@ impl Client {
         // holder of the Arc -- a custom enc handler, a per-node failure event,
         // the classified message -- then sees the same finished struct, which
         // finishing the field after the decrypt loop could not promise.
-        let own_jid = nr
-            .get_optional_child("participants")
-            .and_then(|_| self.pn());
+        let own_jids: Vec<Jid> = [self.pn(), self.lid()].into_iter().flatten().collect();
         // Four inline slots: a fan-out addressed to us carries one `<enc>` per
         // copy we can read (pkmsg/msg, plus the media-type variants), so the
         // stanza shapes that actually reach here never spill to the heap.
         let mut all_enc_nodes: SmallVec<[&NodeRef<'_>; 4]> = SmallVec::new();
         let mut media_type: Option<crate::types::message::EncMediaType> = None;
-        for enc_node in message_enc_nodes_for_device(nr, own_jid.as_ref()) {
+        for enc_node in message_enc_nodes_for_device(nr, &own_jids) {
             // The declared media type belongs to the message, not to a device
             // copy, so the first `<enc>` carrying one settles it for the whole
             // stanza and a divergent later value is dropped.
@@ -749,6 +747,17 @@ impl Client {
                 && self.connection_generation.load(Ordering::Acquire) == classification_generation
             {
                 self.spawn_stanza_nack(nr, NackReason::ParsingError, None);
+            }
+            if info.source.is_group
+                && !info.source.is_from_me
+                && nr.get_optional_child("participants").is_some()
+            {
+                self.report_raw_enc_decrypt_failure(
+                    &info,
+                    0,
+                    Some("skmsg"),
+                    EncDecryptFailureReason::MalformedNode,
+                );
             }
             return None;
         }

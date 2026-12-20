@@ -6081,7 +6081,8 @@ impl Pipeline {
             let anti_on = settings.antilinkgc.as_deref() == Some("on")
                 || settings.antilinkall.as_deref() == Some("on")
                 || settings.antilink.as_deref() == Some("on")
-                || settings.antitagsw.as_deref() == Some("on");
+                || settings.antitagsw.as_deref() == Some("on")
+                || settings.antispr.as_deref() == Some("on");
             if anti_on {
                 tracing::debug!(
                     chat = %caller.chat,
@@ -6095,6 +6096,11 @@ impl Pipeline {
                     antilinkgc = ?settings.antilinkgc,
                     antilinkall = ?settings.antilinkall,
                     antitagsw = ?settings.antitagsw,
+                    antispr = ?settings.antispr,
+                    is_owner = gcaller.is_owner,
+                    from_me = gcaller.from_me,
+                    group_targeted = gcaller.is_group_targeted,
+                    watermark = group::detect_hidden_watermark(&gcaller.body),
                     body = %gcaller.body,
                     "gate anti grup: pesan lolos tanpa aksi (Allow)"
                 );
