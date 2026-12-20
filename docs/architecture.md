@@ -49,11 +49,13 @@ pola lama dari implementasi JavaScript atau repositori referensi lain.
 
 ## Lifecycle dan Memori
 
-- `Pipeline::shutdown` melepas subscription, lease, dan worker, lalu flush EXP
-  tertunda dan membersihkan/menyusutkan seluruh cache per-koneksi: roster,
+- `Pipeline::shutdown` melepas subscription, lease, dan worker, menunggu task
+  pesan anak selesai di-drop, lalu flush EXP tertunda dan
+  membersihkan/menyusutkan seluruh cache per-koneksi: roster,
   media terakhir, LID cache, wrapped handler, dedup, jadwal kirim, session
   plugin, chat timer, spam/auto-work limiter, `GateState`, pending EXP/energi,
-  `antispr_retracted`, serta `BanState` seen-cache.
+  `antispr_retracted`, serta `BanState` seen-cache. Data EXP/energi pending yang
+  gagal di-flush dipertahankan, tidak dibuang.
 - Task per-pesan di `Pipeline::run` dibungkus abort-on-drop; membatalkan atau
   menjatuhkan loop ikut membatalkan task anak sehingga tidak menahan
   `Arc<Pipeline>` setelah reconnect/shutdown.

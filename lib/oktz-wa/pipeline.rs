@@ -119,6 +119,8 @@ pub use self::reply::{
 };
 pub(crate) use self::roster::roster_identitas;
 pub use self::roster::{NoRoster, RosterSource, SendBoxRoster, roster_from};
+#[allow(unused_imports)]
+pub(crate) use self::sender::terapkan_timer_ephemeral;
 pub use self::sender::{
     AddressingBox, ClientSender, MessageSender, SendBox, SendMessageBox, SentMessage,
 };
@@ -246,6 +248,8 @@ pub struct Pipeline {
     energi_pending: Mutex<HashMap<String, EnergyPending>>,
     /// Sinyal bangun untuk `run_exp_flush` saat ada EXP baru masuk setelah idle.
     exp_notify: Arc<tokio::sync::Notify>,
+    active_children: Arc<std::sync::atomic::AtomicUsize>,
+    children_notify: Arc<tokio::sync::Notify>,
 }
 
 impl Pipeline {
@@ -308,6 +312,8 @@ impl Pipeline {
             exp_pending: Mutex::new(HashMap::new()),
             energi_pending: Mutex::new(HashMap::new()),
             exp_notify: Arc::new(tokio::sync::Notify::new()),
+            active_children: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            children_notify: Arc::new(tokio::sync::Notify::new()),
         }
     }
 

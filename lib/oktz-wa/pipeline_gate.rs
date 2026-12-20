@@ -681,11 +681,23 @@ mod tests {
         let c = user();
         g.start_cooldown(&c, "ping", 5, 1_000);
         g.record_message("chat_sender", 1_000);
+        {
+            let mut data = g.data.lock().unwrap();
+            data.spam.insert("chat_sender".into(), SpamEntry::default());
+            data.in_flight.insert((c.sender.clone(), "ping".into()));
+            data.energi.set_energy(&c.sender, 5);
+        }
         assert!(g.cooldown_remaining(&c, "ping", 5, 1_000).is_some());
         g.clear();
         assert_eq!(g.cooldown_remaining(&c, "ping", 5, 1_000), None);
         assert_eq!(g.last_message_ms("chat_sender"), 0);
-        assert_eq!(g.data.lock().unwrap().last_message_ms.capacity(), 0);
+        assert!(g.energy(&c.sender).is_none());
+        let data = g.data.lock().unwrap();
+        assert!(data.spam.is_empty());
+        assert_eq!(data.spam.capacity(), 0);
+        assert!(data.in_flight.is_empty());
+        assert_eq!(data.in_flight.capacity(), 0);
+        assert_eq!(data.last_message_ms.capacity(), 0);
     }
 
     #[test]

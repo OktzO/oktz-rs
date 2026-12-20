@@ -35,6 +35,26 @@ impl Drop for AbortOnDrop {
     }
 }
 
+struct ActiveChild {
+    counter: Arc<std::sync::atomic::AtomicUsize>,
+    notify: Arc<tokio::sync::Notify>,
+}
+
+impl ActiveChild {
+    fn new(counter: Arc<std::sync::atomic::AtomicUsize>, notify: Arc<tokio::sync::Notify>) -> Self {
+        counter.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        Self { counter, notify }
+    }
+}
+
+impl Drop for ActiveChild {
+    fn drop(&mut self) {
+        self.counter
+            .fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+        self.notify.notify_waiters();
+    }
+}
+
 impl Pipeline {
     /// Kapasitas antrean inbound. Fixed, bukan tak berbatas: `handle_event`
     /// sinkron dan dipanggil INLINE di bus event (wacore-0.7.0
@@ -81,7 +101,12 @@ impl Pipeline {
             };
             let this = self.clone();
             let sem = sem.clone();
+            let active = ActiveChild::new(
+                Arc::clone(&self.active_children),
+                Arc::clone(&self.children_notify),
+            );
             let h = AbortOnDrop::new(tokio::spawn(async move {
+                let _active = active;
                 let _slot = slot;
                 if let Some(p) = prev {
                     p.wait().await;
@@ -112,6 +137,20 @@ impl Pipeline {
         tracing::debug!("antrean pesan ditutup; loop pipeline berhenti");
     }
 
+    pub(super) async fn wait_children_idle(&self) {
+        loop {
+            let notified = self.children_notify.notified();
+            if self
+                .active_children
+                .load(std::sync::atomic::Ordering::Acquire)
+                == 0
+            {
+                return;
+            }
+            notified.await;
+        }
+    }
+
     /// Lepas semua yang mengikat pipeline ke klien event dan hentikan worker.
     ///
     /// Tanpa ini `PipelineWiring::hentikan` hanya membuang `Arc<Pipeline>` dari
@@ -140,6 +179,7 @@ impl Pipeline {
         for t in tasks {
             let _ = t.await;
         }
+        self.wait_children_idle().await;
         // Flush sisa EXP tertunda sebelum membersihkan cache memori.
         self.flush_exp(now_ms()).await;
         // Lepas seluruh cache RAM per-koneksi (penting terutama saat jadibot berhenti).
@@ -220,14 +260,16 @@ impl Pipeline {
         }
         {
             let mut g = self.exp_pending.lock().unwrap_or_else(|e| e.into_inner());
-            g.clear();
-            g.shrink_to_fit();
+            if g.is_empty() {
+                g.shrink_to_fit();
+            }
             let mut g = self
                 .energi_pending
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
-            g.clear();
-            g.shrink_to_fit();
+            if g.is_empty() {
+                g.shrink_to_fit();
+            }
         }
     }
 
@@ -269,23 +311,32 @@ impl Pipeline {
         let mut slot = self.subscription.lock().unwrap_or_else(|e| e.into_inner());
         *slot = Some(sub);
         drop(slot);
-        // Batalkan worker generasi sebelumnya sebelum spawn baru, supaya
-        // reconnect/attach ulang tidak meninggalkan task yatim.
-        let mut tasks = self.worker_tasks.lock().unwrap_or_else(|e| e.into_inner());
-        for t in tasks.drain(..) {
-            t.abort();
-        }
-        drop(tasks);
-        let h1 = tokio::spawn(self.clone().run(rx));
-        let h2 = tokio::spawn(self.clone().run_grup(grup_rx));
-        let h3 = tokio::spawn(self.clone().run_spr_markers(spr_rx));
-        let mut tasks = self.worker_tasks.lock().unwrap_or_else(|e| e.into_inner());
-        tasks.push(h1);
-        tasks.push(h2);
-        tasks.push(h3);
-        tasks.push(tokio::spawn(
-            self.clone().run_exp_flush(Self::SELF_FLUSH_IDLE_TICKS),
-        ));
+        let old_tasks = {
+            let mut tasks = self.worker_tasks.lock().unwrap_or_else(|e| e.into_inner());
+            let old = std::mem::take(&mut *tasks);
+            for t in &old {
+                t.abort();
+            }
+            old
+        };
+        let this = Arc::clone(self);
+        let coordinator = tokio::spawn(async move {
+            for t in old_tasks {
+                let _ = t.await;
+            }
+            this.wait_children_idle().await;
+            let mut tasks = this.worker_tasks.lock().unwrap_or_else(|e| e.into_inner());
+            tasks.push(tokio::spawn(Arc::clone(&this).run(rx)));
+            tasks.push(tokio::spawn(Arc::clone(&this).run_grup(grup_rx)));
+            tasks.push(tokio::spawn(Arc::clone(&this).run_spr_markers(spr_rx)));
+            tasks.push(tokio::spawn(
+                Arc::clone(&this).run_exp_flush(Self::SELF_FLUSH_IDLE_TICKS),
+            ));
+        });
+        self.worker_tasks
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(coordinator);
     }
 
     pub(super) async fn run_spr_markers(self: Arc<Self>, rx: SprRx) {

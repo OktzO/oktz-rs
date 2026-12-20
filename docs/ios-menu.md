@@ -35,7 +35,7 @@ Kebutuhan wire untuk native flow SUDAH dipenuhi repo ini:
 
 - Node `<biz><interactive type=native_flow v=1><native_flow v=9 name=mixed/>`
   terkirim: `lib/oktz-wa/cards.rs:163` (`biz_node`), dipasang otomatis untuk
-  semua `Reply::Interactive` di `lib/oktz-wa/pipeline/reply.rs:600`.
+  semua `Reply::Interactive` di `lib/oktz-wa/pipeline/reply.rs:599`.
 - Kartu dibungkus `viewOnceMessage` (FutureProofMessage) + `messageContextInfo`
   dengan `deviceListMetadata`: `lib/oktz-wa/cards.rs:122-123, 215, 286`.
 

@@ -166,10 +166,14 @@ async fn shutdown_membersihkan_cache_semua_dan_menyusutkan_alokasi() {
     assert!(p.plugin_src.rosters.lock().unwrap().map.is_empty());
     assert_eq!(p.plugin_src.rosters.lock().unwrap().map.capacity(), 0);
     assert!(p.plugin_src.recent_media.lock().unwrap().is_empty());
+    assert_eq!(p.plugin_src.recent_media.lock().unwrap().capacity(), 0);
     assert!(p.plugin_src.recent_media_data.lock().unwrap().is_empty());
+    assert_eq!(p.plugin_src.recent_media_data.lock().unwrap().capacity(), 0);
     assert!(p.plugin_src.lid_cache.lock().unwrap().is_none());
     assert!(p.wrapped.lock().unwrap().map.is_empty());
     assert_eq!(p.wrapped.lock().unwrap().map.capacity(), 0);
+    assert_eq!(p.antispr_retracted.lock().unwrap().capacity(), 0);
+    assert_eq!(p.auto_work.lock().unwrap().decisions.capacity(), 0);
     assert_eq!(p.gates.cooldown_remaining(&caller, "ping", 5, 1_000), None);
     assert!(p.exp_pending.lock().unwrap().is_empty());
     assert_eq!(p.exp_pending.lock().unwrap().capacity(), 0);
@@ -283,6 +287,98 @@ async fn abort_run_membatalkan_task_pesan_anak_dan_melepas_arc() {
     .expect("task anak tidak boleh menahan Arc<Pipeline>");
 }
 
+struct DroppingSender {
+    started: Arc<std::sync::atomic::AtomicBool>,
+    dropped: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl MessageSender for DroppingSender {
+    fn send(&self, _to: &str, _message: wa::Message, _extra: Vec<Node>) -> SendBox<'_> {
+        let started = Arc::clone(&self.started);
+        let dropped = Arc::clone(&self.dropped);
+        Box::pin(async move {
+            started.store(true, std::sync::atomic::Ordering::SeqCst);
+            struct Flag(Arc<std::sync::atomic::AtomicBool>);
+            impl Drop for Flag {
+                fn drop(&mut self) {
+                    self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+                }
+            }
+            let _flag = Flag(dropped);
+            std::future::pending::<Result<(), String>>().await
+        })
+    }
+}
+
+#[tokio::test]
+async fn shutdown_menunggu_task_pesan_anak_dihentikan() {
+    let started = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let dropped = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let p = Arc::new(
+        Pipeline::new(
+            StoreContext::new(store_with("shutdown-wait-child", "{}")),
+            Arc::new(DroppingSender {
+                started: Arc::clone(&started),
+                dropped: Arc::clone(&dropped),
+            }),
+            BOT,
+            ParseOptions::default(),
+        )
+        .with_plugin_lookup(entry_named("ping", |_| Reply::text("pong"))),
+    );
+    let (tx, rx) = whatsapp_rust::async_channel::bounded(4);
+    let h = tokio::spawn(Arc::clone(&p).run(rx));
+    p.worker_tasks
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push(h);
+    tx.send(inbound_n(
+        ".ping",
+        "628111@s.whatsapp.net",
+        "628111@s.whatsapp.net",
+        false,
+    ))
+    .await
+    .unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        while !started.load(std::sync::atomic::Ordering::SeqCst) {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("task anak harus mulai mengirim");
+    p.shutdown().await;
+    assert!(
+        dropped.load(std::sync::atomic::Ordering::SeqCst),
+        "shutdown harus menunggu task anak selesai di-drop"
+    );
+}
+
+#[tokio::test]
+async fn shutdown_mempertahankan_pending_exp_jika_flush_gagal() {
+    let store = store_with("shutdown-flush-fail", "{}");
+    let path = store.path().to_path_buf();
+    let p = Pipeline::new(
+        StoreContext::new(store),
+        Arc::new(RecordingSender::default()),
+        BOT,
+        ParseOptions::default(),
+    );
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    p.exp_pending
+        .lock()
+        .unwrap()
+        .insert("628111@s.whatsapp.net".into(), (15, 1, 1));
+    p.shutdown().await;
+    assert_eq!(
+        p.exp_pending.lock().unwrap().len(),
+        1,
+        "pending yang gagal di-flush tidak boleh dibuang"
+    );
+    let _ = std::fs::remove_dir_all(&path);
+}
+
 #[test]
 fn paralel_maks_terikat_8_sampai_32() {
     let p = paralel_maks();
@@ -322,7 +418,10 @@ static SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new
 
 fn store_with(name: &str, body: &str) -> Arc<JsonStore> {
     let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let p = std::env::temp_dir().join(format!("oktz-pipeline-{name}-{n}.json"));
+    let p = std::env::temp_dir().join(format!(
+        "oktz-pipeline-{name}-{}-{n}.json",
+        std::process::id()
+    ));
     std::fs::write(&p, body).unwrap();
     Arc::new(JsonStore::open(&p).unwrap())
 }
