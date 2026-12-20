@@ -57,7 +57,8 @@ Perilaku runtime dan API publik tidak berubah.
   reconnect tidak meninggalkan task yatim yang memegang `Arc<Pipeline>`.
 - `Pipeline::shutdown` membersihkan `sender.chat_timers`, session plugin,
   dedup, throttle kirim, wrapped handlers, roster/media/lid cache, spam limiter,
-  auto-work state, dan `antispr_retracted`; map yang besar di-shrink.
+  auto-work state, `antispr_retracted`, `GateState`, pending EXP/energi, dan
+  `BanState` seen-cache; map yang besar di-shrink.
 - Tambah method `clear` terenkapsulasi pada `Dedup`, `SendThrottle`, dan
   `RateLimiter` agar pembersihan tidak membuka field internal.
 - Batas cache yang sudah ada dipertahankan (roster 128, recent media 512,
@@ -65,9 +66,12 @@ Perilaku runtime dan API publik tidak berubah.
 
 ## Verification
 
-- `cargo check --workspace`
+- `cargo check --workspace --all-targets`
+- `cargo fmt --check`
 - `cargo test -p oktz-router --lib group::tests`
+- `cargo test -p oktz-router --lib gates::tests`
 - `cargo test -p oktz-wa --lib pipeline::tests`
-- `cargo clippy -p oktz-wa -p oktz-router --all-targets`
+- `cargo test --workspace --no-run` dan `cargo test -p oktz-wa --test live_route --test menu_card`
+- `cargo clippy --release --all-targets`
 - Review independen oleh subagent: docs vs struktur, test coverage, potensi bug,
   performa hot path, dan lifecycle/RAM.

@@ -23,10 +23,12 @@
 ## Review Focus
 
 - Task per-pesan di `Pipeline::run` tidak boleh detached saat shutdown/reconnect (pegang `Arc<Pipeline>`/`ClientSender`).
-- `sender.chat_timers`, session plugin, dedup, dan throttle map harus bersih + shrink setelah `Pipeline::shutdown`.
+- `Pipeline::shutdown` harus membersihkan + shrink `chat_timers`, session plugin, dedup, throttle, wrapped handlers, roster/media/lid, `spam`/auto-work, `antispr_retracted`, `GateState`, dan pending EXP/energi; `BanState` seen-cache juga dibersihkan.
+- Tidak ada task per-pesan/child yang detached setelah reconnect (`attach`) atau shutdown; tidak ada `Arc<Pipeline>` tertahan.
 - Urutan dan keputusan gate grup harus identik dengan baseline; semua test `group::tests` lulus.
 - API lama tetap compile di `src/`, integration tests, `lib/oktz-wa/*`, `lib/oktz-router/*`.
 - Hot path tidak boleh menambah clone/alokasi signifikan; pemisahan modul tidak mengubah `Arc`/lock behavior.
+- Verifikasi akhir mencakup `cargo check --workspace --all-targets`, `cargo test --workspace --no-run`, test integrasi `live_route`/`menu_card`, `cargo fmt --check`, dan `cargo clippy --release --all-targets`.
 
 ---
 
@@ -42,7 +44,7 @@
 
 - [ ] **Step 1: Catat baseline build/test fokus**
 
-Run: `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 cargo check -p oktz-wa -p oktz-router`
+Run: `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 cargo check --workspace --all-targets`
 Expected: sukses sebelum perubahan.
 
 - [ ] **Step 2: Commit dokumen**
@@ -132,7 +134,7 @@ git commit -m "refactor(wa): split pipeline sender media reply and message"
 
 **Interfaces:**
 - Consumes: `ClientSender` dari `sender.rs`; `StoreContext`, `normalize_user_key`.
-- Produces: `RosterSource`, `NoRoster`, `roster_from`, `roster_identitas`, `PluginCtxSource`, `WrappedHandlers`, `Identity`; test internal tetap bisa membuat `RosterCache { map, ttl }` dan `PluginCtxSource { .. }` lewat visibilitas `pub(super)`.
+- Produces: `RosterSource`, `NoRoster`, `roster_from`, `roster_identitas`, `PluginCtxSource`, `WrappedHandlers`, `Identity`; semua field yang dipakai test (`RosterCache.map/ttl`, field `PluginCtxSource`, `WrappedHandlers.map`, `Dedup.entries`) ber-visibilitas `pub(super)` atau diakses lewat method `clear`.
 
 - [ ] **Step 1: Pindahkan roster dan plugin context**
 
@@ -168,7 +170,7 @@ git commit -m "refactor(wa): split pipeline roster plugin ctx and identity"
 
 **Interfaces:**
 - Consumes: seluruh modul pipeline sebelumnya.
-- Produces: `SendThrottle` dengan `wait(&self, chat: &str)`, `clear(&self)`, dan helper jeda; `Pipeline::shutdown`, `run`, `attach`, `process`, delivery, exp, group update tersebar di modul masing-masing; `pipeline::tests` memuat test lama.
+- Produces: `SendThrottle` dengan `wait(&self, chat: &str)`, `clear(&self)`, dan helper jeda; `process.rs` memuat `process`/`dispatch_target`/`caller_of`; `delivery.rs` memuat render/deliver/kirim; `events.rs` memuat `run`/`attach`/`shutdown`/handler; `exp.rs` memuat EXP/energi; `group_runtime.rs` memuat event grup/SPR; `pipeline::tests` memuat test lama.
 
 - [ ] **Step 1: Pindahkan throttle kirim ke `rate_limit.rs`**
 
@@ -219,11 +221,11 @@ git commit -m "refactor(wa): split pipeline runtime into focused modules"
 
 - [ ] **Step 1: Pindahkan tipe dan runner**
 
-`types.rs` berisi seluruh struct/enum data dan `Decision` impl. `runner.rs` berisi `GateFn`, `Gate`, `GroupGuard`, `default_gate_chain`, `SlowVerdict`/slowmode eval.
+``types.rs` berisi seluruh struct/enum data dan `Decision` impl. `runner.rs` berisi `GateFn`, `Gate`, `GroupGuard`, dan `default_gate_chain`; evaluasi slowmode tetap di `moderation.rs`.
 
 - [ ] **Step 2: Pindahkan gate per kategori**
 
-`antispr.rs`: watermark + gate. `links.rs`: tiga gate link. `text.rs`: judol, phising, custom. `status.rs`: antitagsw, antiswgc, hidetag. `media.rs`: antidocument/media/sticker. `moderation.rs`: antibot/analyze, mute/mutedmember/mutegc/slowmode. `helpers.rs`: self-skip, pesan, admin matching, mode normalization.
+`antispr.rs`: watermark + gate. `links.rs`: tiga gate link. `text.rs`: judol, phising, custom. `status.rs`: antitagsw, antiswgc, hidetag. `media.rs`: antidocument/media/sticker. `moderation.rs`: antibot/analyze, mute/mutedmember/mutegc, slowmode + `SlowVerdict`/`eval_slowmode`/helper delay. `helpers.rs`: self-skip, pesan, admin matching, mode normalization.
 
 - [ ] **Step 3: Pindahkan scanner, deteksi, regex, custom rule**
 
@@ -241,59 +243,94 @@ git add lib/oktz-router/group.rs lib/oktz-router/group
 git commit -m "refactor(router): split group protection into focused modules"
 ```
 
-### Task 7: Split router rate limit/gates dan hardening lifecycle
+### Task 7: Split `oktz-router/gates.rs`
 
 **Files:**
 - Create: `lib/oktz-router/gates/rate_limit.rs`
 - Create: `lib/oktz-router/gates/auto_work.rs`
 - Create: `lib/oktz-router/gates/cooldown.rs`
 - Create: `lib/oktz-router/gates/energy.rs`
+- Create: `lib/oktz-router/gates/tests.rs`
 - Modify: `lib/oktz-router/gates.rs`
-- Modify: `lib/oktz-wa/pipeline.rs`
-- Modify: `lib/oktz-wa/pipeline/events.rs`
-- Modify: `lib/oktz-wa/pipeline/replay.rs`
-- Modify: `lib/oktz-wa/pipeline/rate_limit.rs`
-- Modify: `lib/oktz-wa/pipeline/tests.rs`
-- Modify: `docs/architecture.md`
 
 **Interfaces:**
-- Consumes: `RateLimiter`, `is_spamming`, `is_spam_exempt`, `AutoWorkSettings`, `AutoWorkGuard`, cooldown traits, `EnergiSettings`.
-- Produces: `RateLimiter::clear(&mut self)`; facade `gates.rs` tetap mengekspor semua nama; task ingest abort-on-drop; shutdown membersihkan cache/session/timers; docs arsitektur memuat peta modul baru.
+- Consumes: semua item `oktz_router::gates::*` lama, termasuk `ConsumeOk`, `ConsumeErr`, `RateLimiter`, `AutoWorkSettings`, `AutoWorkDecision`, `AutoWorkGuard`, `InMemoryCooldowns`, `EnergyTxn`, `InMemoryEnergi`, `EnergiSettings`, `EnergiDecision`.
+- Produces: facade `gates.rs` dengan re-export lengkap; `RateLimiter::clear(&mut self)`; `gates/tests.rs` menggantikan `mod tests` lama sehingga filter `gates::tests` tetap ada.
 
-- [ ] **Step 1: Split `gates.rs` per kategori**
+- [ ] **Step 1: Pindahkan isi per kategori**
 
-`rate_limit.rs`: `Entry`, `ConsumeOk`, `ConsumeErr`, `RateLimiter` + `clear`, `is_spamming`, `is_spam_exempt`. `auto_work.rs`: settings/decision/guard. `cooldown.rs`: traits/check/set/in-memory. `energy.rs`: txn/settings/charge/render helper. `gates.rs` jadi facade re-export.
+`rate_limit.rs`: `Entry`, `ConsumeOk`, `ConsumeErr`, `RateLimiter` + `clear`, `is_spamming`, `is_spam_exempt`. `auto_work.rs`: settings/decision/guard. `cooldown.rs`: trait/check/set/in-memory. `energy.rs`: txn/settings/charge/render helper.
 
-- [ ] **Step 2: Tambah pembersihan lifecycle**
+- [ ] **Step 2: Facade dan pindahkan test**
 
-`Dedup::clear`, `SendThrottle::clear`, `RateLimiter::clear`. `Pipeline::shutdown` mengosongkan + shrink `chat_timers`, session plugin, spam, auto-work limiter/decisions, antispr retracted, dedup, throttle, wrapped handlers, roster/media/lid. `Pipeline::run` memakai wrapper abort-on-drop untuk task per-chat dan handle `prev`, sehingga drop/abort `run` membatalkan semua task anak.
+`gates.rs` hanya modul + `pub use`; pindahkan test utuh ke `gates/tests.rs`; `#[cfg(test)] mod tests;`.
 
-- [ ] **Step 3: Tambah test lifecycle**
+- [ ] **Step 3: Verifikasi dan commit**
 
-Test baru: shutdown mengosongkan `chat_timers` dan session plugin; `Dedup::clear`/`SendThrottle::clear`/`RateLimiter::clear` mengosongkan state; abort-on-drop membatalkan task pending; test lama shutdown tetap lulus. Jangan mengubah assertion perilaku lain.
+Run: `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 cargo test -p oktz-router --lib gates::tests`
+Expected: PASS.
 
-- [ ] **Step 4: Verifikasi penuh fokus**
+```bash
+git add lib/oktz-router/gates.rs lib/oktz-router/gates
+git commit -m "refactor(router): split rate limit auto-work cooldown and energy gates"
+```
+
+### Task 8: Hardening lifecycle, memory, dan docs
+
+**Files:**
+- Modify: `lib/oktz-wa/pipeline.rs`
+- Modify: `lib/oktz-wa/pipeline/{events,process,delivery,replay,rate_limit,exp,group_runtime}.rs`
+- Modify: `lib/oktz-wa/pipeline_gate.rs`
+- Modify: `lib/oktz-wa/ban.rs`
+- Modify: `lib/oktz-wa/pipeline/tests.rs`
+- Modify: `docs/architecture.md`
+- Modify: `docs/ios-menu.md`
+
+**Interfaces:**
+- Consumes: `Dedup::clear`, `SendThrottle::clear`, `RateLimiter::clear`, `GateState`, `Pipeline` fields.
+- Produces: `GateState::clear(&self)` (clear + shrink cooldown/energi/last_message/spam/in_flight), `BanState::clear_seen(&self)` (clear + shrink seen/seen_order), task ingest abort-on-drop, shutdown membersihkan semua cache per-koneksi.
+
+- [ ] **Step 1: Tulis test lifecycle RED**
+
+Test di `pipeline/tests.rs`:
+- `shutdown_membersihkan_cache_sesi_dan_timers`: isi `chat_timers`, session plugin, dedup, throttle (global+per-chat), wrapped handler, roster, recent media/data, lid cache, spam, auto-work decisions/limiter, antispr set, gate state; panggil `shutdown`; assert semua kosong dan kapasitas map yang relevan 0/`shrink_to_fit` (cek `capacity() == 0`).
+- `shutdown_membersihkan_pending_exp_dan_ban_seen`: isi `exp_pending`, `energi_pending`, `BanState::note_inbound`; shutdown; assert kosong/shrink.
+- `drop_ingest_membatalkan_task_anak`: task pending di `run` (termasuk saat menunggu `prev`/semaphore), abort/drop `run`, yield, assert `Weak::strong_count`/abort handle selesai dan tidak ada task hidup.
+- `attach_ulang_tidak_meninggalkan_worker_generasi_lama`: dua attach berturut-turut, pastikan worker lama selesai/aborted dan hanya satu generasi aktif.
+
+Run test baru → FAIL (RED).
+
+- [ ] **Step 2: Implementasi GREEN**
+
+`Dedup::clear`, `SendThrottle::clear`, `RateLimiter::clear`, `GateState::clear`, `BanState::clear_seen`. `Pipeline::shutdown` memanggil semua clear + shrink termasuk `GateState`, `exp_pending`/`energi_pending` setelah flush attempt, `ban.clear_seen()`, `chat_timers`, `sessions`, `spam`, `auto_work_limiter`, `auto_work.decisions`, `antispr_retracted`, dedup, throttle, wrapped, roster/media/lid. `Pipeline::run` bungkus handle task per-chat dan `prev` dengan abort-on-drop; pastikan drop/abort `run` membatalkan anak. Jangan ubah perilaku proses selain cleanup.
+
+- [ ] **Step 3: Update dokumentasi**
+
+Update `docs/architecture.md`: peta modul pipeline (`jid/store/replay/sender/media/error/reply/message/roster/plugin_ctx/identity/rate_limit/delivery/process/events/exp/group_runtime`), group (`types/runner/helpers/antispr/links/text/status/media/moderation/scanners/detection/mini_regex/custom`), gates (`rate_limit/auto_work/cooldown/energy`), dan kontrak shutdown/cache lifecycle. Update line ref `docs/ios-menu.md:38` agar tidak menunjuk nomor baris lama.
+
+- [ ] **Step 4: Verifikasi**
 
 Run:
 ```bash
-CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 cargo check --workspace
+CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 cargo fmt --check
+CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 cargo check --workspace --all-targets
 CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 cargo test -p oktz-router --lib group::tests
 CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 cargo test -p oktz-router --lib gates::tests
 CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 cargo test -p oktz-wa --lib pipeline::tests
-cargo clippy -p oktz-wa -p oktz-router --all-targets
+CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 cargo test --workspace --no-run
+CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 cargo test -p oktz-wa --test live_route --test menu_card
+cargo clippy --release --all-targets
 ```
-Expected: semuanya PASS.
+Expected: PASS; test lifecycle baru RED→GREEN.
 
-- [ ] **Step 5: Update docs dan commit**
-
-Perbarui `docs/architecture.md` dengan modul pipeline/group/rate limit dan lifecycle shutdown. Commit:
+- [ ] **Step 5: Commit**
 
 ```bash
-git add lib/oktz-router/gates.rs lib/oktz-router/gates lib/oktz-wa/pipeline.rs lib/oktz-wa/pipeline docs/architecture.md
-git commit -m "refactor: split router gates and harden pipeline lifecycle"
+git add lib/oktz-wa/pipeline.rs lib/oktz-wa/pipeline lib/oktz-wa/pipeline_gate.rs lib/oktz-wa/ban.rs docs/architecture.md docs/ios-menu.md
+git commit -m "refactor: harden pipeline lifecycle and document module layout"
 ```
 
-### Task 8: Reviewer subagent dan verifikasi docs
+### Task 9: Reviewer subagent dan verifikasi docs
 
 **Files:**
 - Modify: hanya jika reviewer menemukan bug/docs mismatch.
@@ -308,8 +345,12 @@ Minta reviewer membaca `docs/architecture.md`, spec, plan, dan diff branch; jala
 
 - [ ] **Step 2: Tindak lanjuti temuan**
 
-Perbaiki temuan valid, ulangi verifikasi Task 7 Step 4, commit perbaikan.
+Perbaiki temuan valid, ulangi verifikasi Task 8 Step 4, commit perbaikan.
 
-- [ ] **Step 3: Lapor**
+- [ ] **Step 3: Release setelah approval user**
+
+Jangan push/tag sebelum user menyetujui hasil review. Setelah disetujui: merge ke main, push, verifikasi CI, lalu push tag `v*` dan cek aset Release `oktz-linux-x64`/`oktz-linux-x64-static` sesuai `AGENTS.md`.
+
+- [ ] **Step 4: Lapor**
 
 Sebutkan hasil test, temuan reviewer, status branch/worktree, dan catatan rilis (belum push/tag sebelum review user).
