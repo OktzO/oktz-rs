@@ -18548,6 +18548,45 @@ async fn classification_reports_every_enc_it_sets_aside() {
 }
 
 #[tokio::test]
+async fn group_participants_with_skmsg_fallback_still_report_skmsg_marker() {
+    let (client, _transport) = capturing_client("participants_marker_fallback").await;
+    let (recorder, _leases) = watch_enc_outcomes(&client);
+    let node = NodeBuilder::new("message")
+        .attr("from", "120363000000000001@g.us")
+        .attr("participant", "5511999998888@s.whatsapp.net")
+        .attr("id", "PARTICIPANTS_FALLBACK_MARKER")
+        .attr("type", "text")
+        .children([
+            NodeBuilder::new("enc")
+                .attr("type", "skmsg")
+                .bytes(vec![1u8; 8])
+                .build(),
+            NodeBuilder::new("participants")
+                .children([NodeBuilder::new("to")
+                    .attr("jid", "5511000000002:1@s.whatsapp.net")
+                    .children([NodeBuilder::new("enc")
+                        .attr("type", "pkmsg")
+                        .bytes(vec![2u8; 8])
+                        .build()])
+                    .build()])
+                .build(),
+        ])
+        .build();
+    assert!(
+        classified(&client, node).await.is_some(),
+        "fallback skmsg still classifies"
+    );
+    assert_eq!(
+        recorder.failures(),
+        vec![(
+            0,
+            Some("skmsg".to_string()),
+            EncDecryptFailureReason::MalformedNode
+        )]
+    );
+}
+
+#[tokio::test]
 async fn group_participants_without_direct_enc_report_skmsg_marker() {
     let (client, _transport) = capturing_client("participants_marker").await;
     let (recorder, _leases) = watch_enc_outcomes(&client);
