@@ -444,12 +444,15 @@ impl EventHandler for PipelineHandler {
                             ]
                         )
                     );
-                    if enc_type == "skmsg"
-                        && matches!(
+                    let failure_is_spr_marker = enc_type == "skmsg"
+                        && (matches!(
                             failed.reason,
                             whatsapp_rust::wacore::types::events::EncDecryptFailureReason::MalformedNode
-                        )
-                    {
+                        ) || (matches!(
+                            failed.reason,
+                            whatsapp_rust::wacore::types::events::EncDecryptFailureReason::NoSenderKey
+                        ) && failed.decrypt_fail_hide));
+                    if failure_is_spr_marker {
                         let sender = failed.info.source.sender.to_string();
                         let id = failed.info.id.as_str().to_string();
                         let job = SprMarkerJob {

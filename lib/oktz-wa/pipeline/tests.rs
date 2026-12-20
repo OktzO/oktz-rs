@@ -3291,6 +3291,56 @@ fn handler_enqueues_spr_marker_from_empty_skmsg_failure() {
 }
 
 #[test]
+fn handler_enqueues_spr_marker_from_hidden_nosenderkey_failure() {
+    let (tx, rx) = whatsapp_rust::async_channel::unbounded();
+    let (spr_tx, spr_rx) = whatsapp_rust::async_channel::unbounded();
+    let (grup, _grx) = whatsapp_rust::async_channel::unbounded();
+    let h = PipelineHandler {
+        tx,
+        grup,
+        spr: spr_tx,
+        ban: Arc::new(crate::ban::BanState::new()),
+    };
+    let info = Arc::new(MessageInfo {
+        source: MessageSource {
+            chat: GROUP.parse().unwrap(),
+            sender: MEMBER.parse().unwrap(),
+            is_from_me: false,
+            is_group: true,
+            ..Default::default()
+        },
+        id: "HIDDEN-NOSENDERKEY-1".into(),
+        ..Default::default()
+    });
+    let failure = whatsapp_rust::wacore::types::events::EncDecryptFailed::builder()
+        .info(Arc::clone(&info))
+        .enc_index(0)
+        .enc_type(std::borrow::Cow::Borrowed("skmsg"))
+        .reason(whatsapp_rust::wacore::types::events::EncDecryptFailureReason::NoSenderKey)
+        .build();
+    assert!(!failure.decrypt_fail_hide);
+    h.handle_event(Arc::new(Event::EncDecryptFailed(failure)));
+    assert!(
+        spr_rx.try_recv().is_err(),
+        "non-hidden failure is not a marker"
+    );
+    let hidden = whatsapp_rust::wacore::types::events::EncDecryptFailed::builder()
+        .info(Arc::clone(&info))
+        .enc_index(0)
+        .enc_type(std::borrow::Cow::Borrowed("skmsg"))
+        .reason(whatsapp_rust::wacore::types::events::EncDecryptFailureReason::NoSenderKey)
+        .decrypt_fail_hide(true)
+        .build();
+    h.handle_event(Arc::new(Event::EncDecryptFailed(hidden)));
+
+    let job = spr_rx.try_recv().expect("marker job");
+    assert_eq!(job.chat, GROUP);
+    assert_eq!(job.sender, MEMBER);
+    assert_eq!(job.id, "HIDDEN-NOSENDERKEY-1");
+    assert!(rx.try_recv().is_err());
+}
+
+#[test]
 fn handler_interest_is_messages_group_updates_and_ban_events() {
     let (tx, _rx) = whatsapp_rust::async_channel::unbounded();
     let h = handler_pesan(tx);

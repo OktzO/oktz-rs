@@ -457,7 +457,7 @@ impl Pipeline {
             chat = %job.chat,
             sender = %job.sender,
             id = %job.id,
-            reason = "empty_skmsg_marker",
+            reason = "skmsg_marker",
             "{}",
             i18n::log_fill(
                 i18n_log::PIPELINE_ANTISPR_DETECTED,
@@ -465,7 +465,7 @@ impl Pipeline {
                     ("chat", job.chat.as_str()),
                     ("sender", job.sender.as_str()),
                     ("id", job.id.as_str()),
-                    ("reason", "empty_skmsg_marker"),
+                    ("reason", "skmsg_marker"),
                 ]
             )
         );

@@ -643,22 +643,6 @@ impl Client {
             }
         };
 
-        if info.source.is_group
-            && !info.source.is_from_me
-            && !info.is_status_stanza
-            && nr.get_optional_child("participants").is_some_and(|p| {
-                p.get_children_by_tag("to")
-                    .any(|to| to.get_children_by_tag("enc").next().is_some())
-            })
-        {
-            self.report_raw_enc_decrypt_failure(
-                &info,
-                0,
-                Some("skmsg"),
-                EncDecryptFailureReason::MalformedNode,
-            );
-        }
-
         if info.is_status_stanza {
             let is_user = |jid: &Jid| {
                 !jid.user.is_empty()
@@ -763,6 +747,20 @@ impl Client {
                 && self.connection_generation.load(Ordering::Acquire) == classification_generation
             {
                 self.spawn_stanza_nack(nr, NackReason::ParsingError, None);
+            }
+            if info.source.is_group
+                && !info.source.is_from_me
+                && !info.is_status_stanza
+                && nr
+                    .get_optional_child("participants")
+                    .is_some_and(|p| p.get_children_by_tag("to").next().is_some())
+            {
+                self.report_raw_enc_decrypt_failure(
+                    &info,
+                    0,
+                    Some("skmsg"),
+                    EncDecryptFailureReason::MalformedNode,
+                );
             }
             return None;
         }
@@ -3109,12 +3107,26 @@ impl Client {
                     // a protocol-only sibling's successful response.
                     skdm_only = false;
                     expired_only = false;
-                    self.report_enc_decrypt_failure(
-                        info,
-                        enc_index,
-                        enc_type,
-                        EncDecryptFailureReason::NoSenderKey,
-                    );
+                    let hidden_group_skmsg = decrypt_fail_mode
+                        == crate::types::events::DecryptFailMode::Hide
+                        && info.source.is_group
+                        && !info.source.is_from_me
+                        && !info.is_status_stanza;
+                    if hidden_group_skmsg {
+                        self.report_hidden_enc_decrypt_failure(
+                            info,
+                            enc_index,
+                            enc_type,
+                            EncDecryptFailureReason::NoSenderKey,
+                        );
+                    } else {
+                        self.report_enc_decrypt_failure(
+                            info,
+                            enc_index,
+                            enc_type,
+                            EncDecryptFailureReason::NoSenderKey,
+                        );
+                    }
 
                     let is_unknown_device = !self.is_from_known_device(&info.source.sender).await;
                     let retry_reason = if is_unknown_device {

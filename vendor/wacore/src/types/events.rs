@@ -2438,6 +2438,14 @@ pub struct EncDecryptFailed {
     /// build knows, owned for a `type` it does not.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub enc_type: Option<Cow<'static, str>>,
+    /// Whether the failing `<enc>` carried `decrypt-fail="hide"`.
+    ///
+    /// Hidden failures are how targeted/SPR messages hide from non-recipients:
+    /// they cannot derive the sender key, so decryption fails while the sender
+    /// asked clients not to surface a placeholder.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[builder(default)]
+    pub decrypt_fail_hide: bool,
     /// Where the client stopped.
     pub reason: EncDecryptFailureReason,
 }

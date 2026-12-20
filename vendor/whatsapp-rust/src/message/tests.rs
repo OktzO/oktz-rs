@@ -18548,13 +18548,13 @@ async fn classification_reports_every_enc_it_sets_aside() {
 }
 
 #[tokio::test]
-async fn group_participants_with_skmsg_fallback_still_report_skmsg_marker() {
+async fn group_participants_with_skmsg_fallback_are_not_marked_at_classification() {
     let (client, _transport) = capturing_client("participants_marker_fallback").await;
     let (recorder, _leases) = watch_enc_outcomes(&client);
     let node = NodeBuilder::new("message")
         .attr("from", "120363000000000001@g.us")
         .attr("participant", "5511999998888@s.whatsapp.net")
-        .attr("id", "PARTICIPANTS_FALLBACK_MARKER")
+        .attr("id", "PARTICIPANTS_FALLBACK")
         .attr("type", "text")
         .children([
             NodeBuilder::new("enc")
@@ -18576,13 +18576,9 @@ async fn group_participants_with_skmsg_fallback_still_report_skmsg_marker() {
         classified(&client, node).await.is_some(),
         "fallback skmsg still classifies"
     );
-    assert_eq!(
-        recorder.failures(),
-        vec![(
-            0,
-            Some("skmsg".to_string()),
-            EncDecryptFailureReason::MalformedNode
-        )]
+    assert!(
+        recorder.failures().is_empty(),
+        "normal SKDM participant fanout must not be marked as SPR"
     );
 }
 
