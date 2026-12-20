@@ -5677,12 +5677,25 @@ impl Pipeline {
     /// Urutan delete → kick → reply. Reply tanpa delete dikirim apa adanya;
     /// `DeleteAndStop` tidak mengirim apa pun. Kegagalan delete tidak
     /// membatalkan reply dan tidak menggagalkan pipeline.
+    #[cfg(test)]
     async fn execute_group_decision(
         &self,
         decision: group::Decision,
         m: &InboundMessage,
         caller: &Caller,
         roster: &GroupRoster,
+    ) -> Result<Outcome, PipelineError> {
+        self.execute_group_decision_gate(decision, m, caller, roster, None)
+            .await
+    }
+
+    async fn execute_group_decision_gate(
+        &self,
+        decision: group::Decision,
+        m: &InboundMessage,
+        caller: &Caller,
+        roster: &GroupRoster,
+        gate: Option<&'static str>,
     ) -> Result<Outcome, PipelineError> {
         let deletes = matches!(
             decision,
@@ -5692,20 +5705,74 @@ impl Pipeline {
                 | group::Decision::KickAndReplyFallback { .. }
         );
         let participant = m.info.source.sender.to_string();
-        if deletes
-            && self.claim_group_delete(&caller.chat, m.info.id.as_str())
-            && let Err(e) = self
-                .sender
-                .delete_message(&caller.chat, m.info.id.as_str(), &participant)
-                .await
-        {
-            tracing::warn!(
-                error = %e,
-                chat = %caller.chat,
-                id = %m.info.id,
-                "{}",
-                i18n::log_text(i18n_log::PIPELINE_FORBIDDEN_DELETE_FAILED)
-            );
+        if deletes {
+            if self.claim_group_delete(&caller.chat, &participant, m.info.id.as_str()) {
+                let result = self
+                    .sender
+                    .delete_message(&caller.chat, m.info.id.as_str(), &participant)
+                    .await;
+                if result.is_err() {
+                    self.release_group_delete(&caller.chat, &participant, m.info.id.as_str());
+                }
+                if gate == Some("antispr") {
+                    match result {
+                        Ok(()) => tracing::info!(
+                            chat = %caller.chat,
+                            sender = %participant,
+                            id = %m.info.id,
+                            "{}",
+                            i18n::log_fill(
+                                i18n_log::PIPELINE_ANTISPR_DELETED,
+                                &[
+                                    ("chat", caller.chat.as_str()),
+                                    ("sender", participant.as_str()),
+                                    ("id", m.info.id.as_str()),
+                                ]
+                            )
+                        ),
+                        Err(e) => tracing::warn!(
+                            error = %e,
+                            chat = %caller.chat,
+                            sender = %participant,
+                            id = %m.info.id,
+                            "{}",
+                            i18n::log_fill(
+                                i18n_log::PIPELINE_ANTISPR_DELETE_FAILED,
+                                &[
+                                    ("chat", caller.chat.as_str()),
+                                    ("id", m.info.id.as_str()),
+                                    ("error", &e.to_string()),
+                                ]
+                            )
+                        ),
+                    }
+                } else if let Err(e) = result {
+                    tracing::warn!(
+                        error = %e,
+                        chat = %caller.chat,
+                        id = %m.info.id,
+                        "{}",
+                        i18n::log_text(i18n_log::PIPELINE_FORBIDDEN_DELETE_FAILED)
+                    );
+                }
+            } else if gate == Some("antispr") {
+                tracing::info!(
+                    chat = %caller.chat,
+                    sender = %participant,
+                    id = %m.info.id,
+                    reason = "duplicate",
+                    "{}",
+                    i18n::log_fill(
+                        i18n_log::PIPELINE_ANTISPR_SKIPPED,
+                        &[
+                            ("chat", caller.chat.as_str()),
+                            ("sender", participant.as_str()),
+                            ("id", m.info.id.as_str()),
+                            ("reason", "duplicate"),
+                        ]
+                    )
+                );
+            }
         }
         // Urutan delete → kick → reply. Kegagalan kick ditelan supaya pesan
         // peringatan tetap terkirim.
@@ -6063,18 +6130,74 @@ impl Pipeline {
                 env: &env,
                 last_message_ms: self.gates.last_message_ms(&slow_key),
             };
-            let (decision, record) = self
+            let (decision, record, matched_gate) = self
                 .group_guard
                 .get_or_init(group::default_gate_chain)
-                .run_with_record(&input);
+                .run_with_record_gate(&input);
             // Simpan waktu pesan terakhir hanya saat rantai lolos.
             if record {
                 self.gates.record_message(&slow_key, now_ms);
             }
             if !matches!(decision, group::Decision::Allow) {
+                if matched_gate == Some("antispr") {
+                    let watermark = group::detect_hidden_watermark(&gcaller.body);
+                    let reason = if gcaller.is_group_targeted && watermark {
+                        "targeted+watermark"
+                    } else if gcaller.is_group_targeted {
+                        "targeted"
+                    } else {
+                        "watermark"
+                    };
+                    tracing::info!(
+                        chat = %caller.chat,
+                        sender = %caller.sender,
+                        id = %m.info.id,
+                        reason,
+                        "{}",
+                        i18n::log_fill(
+                            i18n_log::PIPELINE_ANTISPR_DETECTED,
+                            &[
+                                ("chat", caller.chat.as_str()),
+                                ("sender", caller.sender.as_str()),
+                                ("id", m.info.id.as_str()),
+                                ("reason", reason),
+                            ]
+                        )
+                    );
+                }
                 return self
-                    .execute_group_decision(decision, m, &caller, &roster)
+                    .execute_group_decision_gate(decision, m, &caller, &roster, matched_gate)
                     .await;
+            }
+            if settings.antispr.as_deref() == Some("on") {
+                let watermark = group::detect_hidden_watermark(&gcaller.body);
+                if gcaller.is_group_targeted || watermark {
+                    let reason = if gcaller.is_owner || gcaller.from_me {
+                        "owner_or_self"
+                    } else if !env.metadata_available {
+                        "metadata_unavailable"
+                    } else if !roster.is_bot_admin {
+                        "bot_not_admin"
+                    } else {
+                        "not_eligible"
+                    };
+                    tracing::info!(
+                        chat = %caller.chat,
+                        sender = %caller.sender,
+                        id = %m.info.id,
+                        reason,
+                        "{}",
+                        i18n::log_fill(
+                            i18n_log::PIPELINE_ANTISPR_SKIPPED,
+                            &[
+                                ("chat", caller.chat.as_str()),
+                                ("sender", caller.sender.as_str()),
+                                ("id", m.info.id.as_str()),
+                                ("reason", reason),
+                            ]
+                        )
+                    );
+                }
             }
             // Diagnostik lapangan: gate anti grup menyala tapi pesan lolos tanpa
             // aksi. Membedakan setting mati / metadata gagal / bot bukan admin.
@@ -6728,11 +6851,11 @@ impl Pipeline {
         }
     }
 
-    fn group_delete_key(chat: &str, id: &str) -> String {
-        format!("{chat}\0{id}")
+    fn group_delete_key(chat: &str, sender: &str, id: &str) -> String {
+        format!("{chat}\0{sender}\0{id}")
     }
 
-    fn claim_group_delete(&self, chat: &str, id: &str) -> bool {
+    fn claim_group_delete(&self, chat: &str, sender: &str, id: &str) -> bool {
         let mut set = self
             .antispr_retracted
             .lock()
@@ -6740,7 +6863,15 @@ impl Pipeline {
         if set.len() >= 4_096 {
             set.clear();
         }
-        set.insert(Self::group_delete_key(chat, id))
+        set.insert(Self::group_delete_key(chat, sender, id))
+    }
+
+    fn release_group_delete(&self, chat: &str, sender: &str, id: &str) {
+        let mut set = self
+            .antispr_retracted
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        set.remove(&Self::group_delete_key(chat, sender, id));
     }
 
     async fn handle_spr_marker(&self, job: SprMarkerJob) {
@@ -6749,12 +6880,32 @@ impl Pipeline {
         if settings.antispr.as_deref() != Some("on") {
             return;
         }
+        let log_skip = |reason: &str| {
+            tracing::info!(
+                chat = %job.chat,
+                sender = %job.sender,
+                id = %job.id,
+                reason,
+                "{}",
+                i18n::log_fill(
+                    i18n_log::PIPELINE_ANTISPR_SKIPPED,
+                    &[
+                        ("chat", job.chat.as_str()),
+                        ("sender", job.sender.as_str()),
+                        ("id", job.id.as_str()),
+                        ("reason", reason),
+                    ]
+                )
+            );
+        };
         let roster = self.roster_of(&job.chat, true).await;
         if !roster.is_bot_admin {
+            log_skip("bot_not_admin");
             return;
         }
         let identity = self.identity();
         if identity.is_owner_any(&job.sender, job.sender_alt.as_deref()) {
+            log_skip("owner");
             return;
         }
         let bot_jids = self.bot_jids();
@@ -6762,23 +6913,66 @@ impl Pipeline {
             .iter()
             .any(|b| b == &job.sender || job.sender_alt.as_deref() == Some(b.as_str()))
         {
+            log_skip("self");
             return;
         }
-        if !self.claim_group_delete(&job.chat, &job.id) {
+        if !self.claim_group_delete(&job.chat, &job.sender, &job.id) {
+            log_skip("duplicate");
             return;
         }
-        if let Err(e) = self
+        tracing::info!(
+            chat = %job.chat,
+            sender = %job.sender,
+            id = %job.id,
+            reason = "empty_skmsg_marker",
+            "{}",
+            i18n::log_fill(
+                i18n_log::PIPELINE_ANTISPR_DETECTED,
+                &[
+                    ("chat", job.chat.as_str()),
+                    ("sender", job.sender.as_str()),
+                    ("id", job.id.as_str()),
+                    ("reason", "empty_skmsg_marker"),
+                ]
+            )
+        );
+        match self
             .sender
             .delete_message(&job.chat, &job.id, &job.sender)
             .await
         {
-            tracing::warn!(
-                error = %e,
+            Ok(()) => tracing::info!(
                 chat = %job.chat,
+                sender = %job.sender,
                 id = %job.id,
                 "{}",
-                i18n::log_text(i18n_log::PIPELINE_FORBIDDEN_DELETE_FAILED)
-            );
+                i18n::log_fill(
+                    i18n_log::PIPELINE_ANTISPR_DELETED,
+                    &[
+                        ("chat", job.chat.as_str()),
+                        ("sender", job.sender.as_str()),
+                        ("id", job.id.as_str()),
+                    ]
+                )
+            ),
+            Err(e) => {
+                self.release_group_delete(&job.chat, &job.sender, &job.id);
+                tracing::warn!(
+                    error = %e,
+                    chat = %job.chat,
+                    sender = %job.sender,
+                    id = %job.id,
+                    "{}",
+                    i18n::log_fill(
+                        i18n_log::PIPELINE_ANTISPR_DELETE_FAILED,
+                        &[
+                            ("chat", job.chat.as_str()),
+                            ("id", job.id.as_str()),
+                            ("error", &e.to_string()),
+                        ]
+                    )
+                )
+            }
         }
     }
 
@@ -7772,28 +7966,69 @@ impl EventHandler for PipelineHandler {
                 return;
             }
             Event::EncDecryptFailed(failed) => {
-                if failed.enc_type.as_deref() == Some("skmsg")
-                    && matches!(
-                        failed.reason,
-                        whatsapp_rust::wacore::types::events::EncDecryptFailureReason::MalformedNode
-                    )
-                    && failed.info.source.is_group
+                let chat = failed.info.source.chat.to_string();
+                if failed.info.source.is_group
                     && !failed.info.source.is_from_me
+                    && chat.ends_with("@g.us")
                 {
-                    let chat = failed.info.source.chat.to_string();
-                    if chat.ends_with("@g.us") {
+                    let enc_type = failed.enc_type.as_deref().unwrap_or("-");
+                    let reason = format!("{:?}", failed.reason);
+                    tracing::info!(
+                        chat = %chat,
+                        sender = %failed.info.source.sender,
+                        id = %failed.info.id,
+                        enc_index = failed.enc_index,
+                        enc_type,
+                        reason = %reason,
+                        "{}",
+                        i18n::log_fill(
+                            i18n_log::PIPELINE_GROUP_DECRYPT_FAILED,
+                            &[
+                                ("chat", chat.as_str()),
+                                ("sender", failed.info.source.sender.to_string().as_str()),
+                                ("id", failed.info.id.as_str()),
+                                ("reason", reason.as_str()),
+                                ("enc_type", enc_type),
+                            ]
+                        )
+                    );
+                    if enc_type == "skmsg"
+                        && matches!(
+                            failed.reason,
+                            whatsapp_rust::wacore::types::events::EncDecryptFailureReason::MalformedNode
+                        )
+                    {
+                        let sender = failed.info.source.sender.to_string();
+                        let id = failed.info.id.as_str().to_string();
                         let job = SprMarkerJob {
-                            chat,
-                            sender: failed.info.source.sender.to_string(),
+                            chat: chat.clone(),
+                            sender: sender.clone(),
                             sender_alt: failed
                                 .info
                                 .source
                                 .sender_alt
                                 .as_ref()
                                 .map(|j| j.to_string()),
-                            id: failed.info.id.as_str().to_string(),
+                            id: id.clone(),
                         };
-                        let _ = self.spr.try_send(job);
+                        if self.spr.try_send(job).is_err() {
+                            tracing::warn!(
+                                chat = %chat,
+                                sender = %sender,
+                                id = %id,
+                                reason = "queue_full",
+                                "{}",
+                                i18n::log_fill(
+                                    i18n_log::PIPELINE_ANTISPR_SKIPPED,
+                                    &[
+                                        ("chat", chat.as_str()),
+                                        ("sender", sender.as_str()),
+                                        ("id", id.as_str()),
+                                        ("reason", "queue_full"),
+                                    ]
+                                )
+                            );
+                        }
                     }
                 }
                 return;

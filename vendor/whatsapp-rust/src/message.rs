@@ -96,7 +96,7 @@ impl EncPayload {
         // One attribute pass: the caller already classified `type`, so only the
         // remaining attributes are read here, through a single parser.
         let mut attrs = enc_node.attrs();
-        if ciphertext.is_empty() {
+        if ciphertext.is_empty() && enc_type == EncType::SenderKey {
             return None;
         }
         let padding_version = attrs.optional_u64("v").unwrap_or(2) as u8;

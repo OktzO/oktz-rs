@@ -750,7 +750,9 @@ impl Client {
             }
             if info.source.is_group
                 && !info.source.is_from_me
-                && nr.get_optional_child("participants").is_some()
+                && nr
+                    .get_optional_child("participants")
+                    .is_some_and(|p| p.get_children_by_tag("to").next().is_some())
             {
                 self.report_raw_enc_decrypt_failure(
                     &info,

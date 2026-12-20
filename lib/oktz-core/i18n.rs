@@ -191,6 +191,11 @@ pub mod keys {
         pub const PIPELINE_ANTISPAM_WARN_RENDER_FAILED: &str =
             "log.pipeline.antispam_warn_render_failed";
         pub const PIPELINE_FORBIDDEN_DELETE_FAILED: &str = "log.pipeline.forbidden_delete_failed";
+        pub const PIPELINE_ANTISPR_DETECTED: &str = "log.pipeline.antispr_detected";
+        pub const PIPELINE_ANTISPR_DELETED: &str = "log.pipeline.antispr_deleted";
+        pub const PIPELINE_ANTISPR_DELETE_FAILED: &str = "log.pipeline.antispr_delete_failed";
+        pub const PIPELINE_ANTISPR_SKIPPED: &str = "log.pipeline.antispr_skipped";
+        pub const PIPELINE_GROUP_DECRYPT_FAILED: &str = "log.pipeline.group_decrypt_failed";
         pub const PIPELINE_GROUP_KICK_FAILED: &str = "log.pipeline.group_kick_failed";
         pub const PIPELINE_ROSTER_FETCH_FAILED: &str = "log.pipeline.roster_fetch_failed";
         pub const PIPELINE_MUTATION_ANSWER_FAILED: &str = "log.pipeline.mutation_answer_failed";

@@ -358,21 +358,36 @@ pub fn detect_hidden_watermark(text: &str) -> bool {
     let mut supplemental_vs = 0usize;
     let mut mark_count = 0usize;
     let mut emoji_tag_sequence = false;
+    let mut tag_buf = String::with_capacity(6);
     for (i, &c) in chars.iter().enumerate() {
         if matches!(c, '\u{E0020}'..='\u{E007F}') {
             if !emoji_tag_sequence {
-                if i.checked_sub(1).and_then(|j| chars.get(j)).copied() == Some('\u{1F3F4}') {
-                    emoji_tag_sequence = true;
-                } else {
+                if i.checked_sub(1).and_then(|j| chars.get(j)).copied() != Some('\u{1F3F4}') {
                     return true;
                 }
+                emoji_tag_sequence = true;
+                tag_buf.clear();
             }
             if c == '\u{E007F}' {
+                if !matches!(tag_buf.as_str(), "gbeng" | "gbsct" | "gbwls") {
+                    return true;
+                }
                 emoji_tag_sequence = false;
+                tag_buf.clear();
+            } else {
+                if tag_buf.len() >= 6 {
+                    return true;
+                }
+                let Some(ascii) = char::from_u32(c as u32 - 0xE0000) else {
+                    return true;
+                };
+                tag_buf.push(ascii);
             }
             zero_run = 0;
             vs_run = 0;
             blank_run = 0;
+            supplemental_vs = 0;
+            mark_count = 0;
             continue;
         }
         if emoji_tag_sequence {
@@ -388,6 +403,7 @@ pub fn detect_hidden_watermark(text: &str) -> bool {
                 | '\u{2061}'..='\u{2064}'
                 | '\u{202A}'..='\u{202E}'
                 | '\u{2066}'..='\u{2069}'
+                | '\u{E0000}'..='\u{E0001}'
         ) {
             return true;
         }
@@ -399,12 +415,15 @@ pub fn detect_hidden_watermark(text: &str) -> bool {
             zero_run = 0;
             vs_run = 0;
             blank_run = 0;
+            supplemental_vs = 0;
             continue;
         }
         if is_zero_width(c) {
             zero_run += 1;
             vs_run = 0;
             blank_run = 0;
+            supplemental_vs = 0;
+            mark_count = 0;
             if zero_run >= 2 {
                 return true;
             }
@@ -422,6 +441,7 @@ pub fn detect_hidden_watermark(text: &str) -> bool {
             vs_run += 1;
             zero_run = 0;
             blank_run = 0;
+            mark_count = 0;
             if vs_run >= 2 {
                 return true;
             }
@@ -437,6 +457,8 @@ pub fn detect_hidden_watermark(text: &str) -> bool {
             blank_run += 1;
             zero_run = 0;
             vs_run = 0;
+            supplemental_vs = 0;
+            mark_count = 0;
             if blank_run >= 2 {
                 return true;
             }
@@ -445,6 +467,8 @@ pub fn detect_hidden_watermark(text: &str) -> bool {
         zero_run = 0;
         vs_run = 0;
         blank_run = 0;
+        supplemental_vs = 0;
+        mark_count = 0;
     }
     if emoji_tag_sequence {
         return true;
@@ -1201,9 +1225,25 @@ impl GroupGuard {
     /// Like [`Self::run`], also reporting whether the caller should record
     /// the current timestamp for this chat/sender pair.
     pub fn run_with_record(&self, input: &GateInput<'_>) -> (Decision, bool) {
-        let d = self.run(input);
-        let record = d == Decision::Allow && slowmode_records_timestamp(input);
-        (d, record)
+        let (decision, record, _) = self.run_with_record_gate(input);
+        (decision, record)
+    }
+
+    /// Like [`Self::run_with_record`], also returning the gate that decided.
+    pub fn run_with_record_gate(
+        &self,
+        input: &GateInput<'_>,
+    ) -> (Decision, bool, Option<&'static str>) {
+        if !input.caller.is_group || input.caller.is_newsletter {
+            return (Decision::Allow, false, None);
+        }
+        for gate in &self.gates {
+            if let GateOutcome::Decide(d) = (gate.run)(input) {
+                let record = d == Decision::Allow && slowmode_records_timestamp(input);
+                return (d, record, Some(gate.name));
+            }
+        }
+        (Decision::Allow, slowmode_records_timestamp(input), None)
     }
 }
 
@@ -7607,12 +7647,14 @@ mod tests {
         assert!(!detect_hidden_watermark("می‌رود می‌آید خانه‌ها"));
         assert!(!detect_hidden_watermark("🏴󠁧󠁢󠁥󠁮󠁧󠁿"));
         assert!(!detect_hidden_watermark("🏴󠁧󠁢󠁳󠁣󠁴󠁿"));
+        assert!(!detect_hidden_watermark("abc\u{200e}def\u{200e}ghi"));
     }
 
     #[test]
     fn antispr_detects_tag_bidi_and_variation_selector_watermarks() {
         assert!(detect_hidden_watermark("abc\u{e0041}\u{e0042}"));
         assert!(detect_hidden_watermark("🏴\u{e0041}\u{e0042}"));
+        assert!(detect_hidden_watermark("abc\u{e0000}def"));
         assert!(detect_hidden_watermark("abc\u{202e}def"));
         assert!(detect_hidden_watermark("abc\u{e0100}\u{e0101}\u{e0102}"));
         assert!(detect_hidden_watermark("abc\u{2060}\u{2060}"));
