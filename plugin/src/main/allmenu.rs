@@ -113,9 +113,6 @@ const NAMA_BOT_CADANGAN: &str = "Remi AI";
 /// Nama pengembang cadangan.
 const NAMA_DEV_CADANGAN: &str = "Ell";
 
-/// Versi bot cadangan.
-const VERSI_BOT_CADANGAN: &str = "11.0.0";
-
 // --------------------------------------------------------------------------
 // Teks
 // --------------------------------------------------------------------------
@@ -311,7 +308,7 @@ fn nama_dev(ctx: &Ctx) -> String {
 fn versi_bot(ctx: &Ctx) -> String {
     let versi = &ctx.config().bot.version;
     if versi.is_empty() {
-        VERSI_BOT_CADANGAN.to_string()
+        oktz_core::config::BotInfo::default().version
     } else {
         versi.clone()
     }
@@ -938,6 +935,13 @@ mod tests {
         assert!(t.contains("╭➤--「STICKER MENU 」"), "{t}");
         // `utility` tidak ada di `allowedCategories` mode cpanel.
         assert!(!t.contains("╭➤--「UTILITY MENU 」"), "{t}");
+    }
+
+    #[test]
+    fn versi_kosong_memakai_default_config() {
+        let c = Ctx::default();
+        assert_eq!(versi_bot(&c), oktz_core::config::BotInfo::default().version);
+        assert_eq!(versi_bot(&c), "3.3.1");
     }
 
     #[test]

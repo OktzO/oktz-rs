@@ -23,6 +23,8 @@ const SETTING_VARIANT: &str = "menuVariant";
 
 const DEFAULT_VARIANT: i64 = 3;
 
+const LIBRARY: &str = "oktz-wa";
+
 /// Urutan kategori (sama dengan `buildMenuText`).
 const URUTAN: &[&str] = &[
     "owner",
@@ -261,6 +263,15 @@ fn prefix(ctx: &Ctx) -> &str {
     }
 }
 
+fn versi_bot(ctx: &Ctx) -> String {
+    let bot = ctx.config();
+    if bot.bot.version.is_empty() {
+        oktz_core::config::BotInfo::default().version
+    } else {
+        bot.bot.version.clone()
+    }
+}
+
 /// `buildMenuText` — teks menu polos.
 fn build_menu_text(ctx: &Ctx) -> String {
     let pref = prefix(ctx);
@@ -282,11 +293,7 @@ fn build_menu_text(ctx: &Ctx) -> String {
     } else {
         bot.bot.developer.as_str()
     };
-    let versi = if bot.bot.version.is_empty() {
-        "1.2.0"
-    } else {
-        bot.bot.version.as_str()
-    };
+    let versi = versi_bot(ctx);
     let peran = if ctx.is_owner {
         ctx.tr(mk::ROLE_OWNER).to_string()
     } else if ctx.is_premium {
@@ -305,7 +312,7 @@ fn build_menu_text(ctx: &Ctx) -> String {
             ("role", &peran),
             ("number", nomor),
             ("time", &format!("{}:{}", pad2(jam), pad2(menit))),
-            ("version", versi),
+            ("version", &versi),
             ("uptime", &uptime(ctx.uptime_secs)),
         ],
     ));
@@ -472,6 +479,7 @@ fn readmore() -> String {
 
 fn varian_1(ctx: &Ctx) -> Reply {
     let bot = ctx.config();
+    let version = versi_bot(ctx);
     let push = if ctx.push_name.is_empty() {
         "User"
     } else {
@@ -509,8 +517,9 @@ fn varian_1(ctx: &Ctx) -> Reply {
         &[
             ("push", push),
             ("bot", &bot.bot.name),
-            ("version", &bot.bot.version),
+            ("version", &version),
             ("dev", &bot.bot.developer),
+            ("library", LIBRARY),
             ("member", &member),
             ("level", &level.to_string()),
             ("exp", &exp.to_string()),
@@ -573,6 +582,7 @@ fn varian_1(ctx: &Ctx) -> Reply {
 /// Kartu premium: daftar command per kategori.
 fn varian_2(ctx: &Ctx) -> Reply {
     let bot = ctx.config();
+    let version = versi_bot(ctx);
     let pref = prefix(ctx);
     let energy = ctx
         .user_field("energi")
@@ -616,8 +626,9 @@ fn varian_2(ctx: &Ctx) -> Reply {
             &ctx.tr(mk::V2_BODY),
             &[
                 ("bot", &bot.bot.name),
-                ("version", &bot.bot.version),
+                ("version", &version),
                 ("dev", &bot.bot.developer),
+                ("library", LIBRARY),
                 ("name", &ctx.push_name),
                 ("role", &peran),
                 ("level", &level.to_string()),
@@ -649,6 +660,7 @@ fn varian_2(ctx: &Ctx) -> Reply {
 /// Kartu list menu + cuaca (varian bawaan produksi).
 fn varian_3(ctx: &Ctx) -> Reply {
     let bot = ctx.config();
+    let version = versi_bot(ctx);
     let pref = prefix(ctx);
     let energy = ctx
         .user_field("energi")
@@ -682,8 +694,9 @@ fn varian_3(ctx: &Ctx) -> Reply {
         &[
             ("greet", &sapa(ctx)),
             ("bot", &bot.bot.name),
-            ("version", &bot.bot.version),
+            ("version", &version),
             ("dev", &bot.bot.developer),
+            ("library", LIBRARY),
             ("name", &ctx.push_name),
             ("role", &peran),
             ("level", &level.to_string()),
@@ -744,6 +757,7 @@ fn varian_3(ctx: &Ctx) -> Reply {
 
 fn varian_4(ctx: &Ctx) -> Reply {
     let bot = ctx.config();
+    let version = versi_bot(ctx);
     let pref = prefix(ctx);
     let body = fill(
         &ctx.tr(mk::V4_BODY),
@@ -752,7 +766,7 @@ fn varian_4(ctx: &Ctx) -> Reply {
             ("name", &ctx.push_name),
             ("bot", &bot.bot.name),
             ("dev", &bot.bot.developer),
-            ("version", &bot.bot.version),
+            ("version", &version),
         ],
     );
 
@@ -816,6 +830,7 @@ fn varian_4(ctx: &Ctx) -> Reply {
 /// Kartu video dengan badge `limited_time_offer`.
 fn varian_5(ctx: &Ctx) -> Reply {
     let bot = ctx.config();
+    let version = versi_bot(ctx);
     let pref = prefix(ctx);
     let status = if ctx.is_premium {
         ctx.tr(mk::STATUS_PREMIUM_BADGE).to_string()
@@ -832,7 +847,7 @@ fn varian_5(ctx: &Ctx) -> Reply {
             ("bot", &bot.bot.name),
             ("dev", &bot.bot.developer),
             ("runtime", &runtime(ctx, ctx.uptime_secs)),
-            ("version", &bot.bot.version),
+            ("version", &version),
             ("status", &status),
             (
                 "number",
@@ -1490,6 +1505,28 @@ mod tests {
         let mut c = ctx();
         c.settings = json!({ "menuVariant": 5 });
         assert_eq!(varian_aktif(&c), 5);
+    }
+
+    #[test]
+    fn library_dan_versi_mengikuti_config() {
+        for varian in [1, 2, 3] {
+            let mut c = ctx();
+            c.settings = json!({ "menuVariant": varian });
+            let r = menu(c);
+            let kartu = kartu_pertama(r.without_mutations());
+            let teks = format!("{}\n{}", kartu.body, kartu.footer.unwrap_or_default());
+            assert!(teks.contains("oktz-wa"), "varian {varian}: {teks}");
+            assert!(teks.contains("3.3.1"), "varian {varian}: {teks}");
+            assert!(!teks.contains("foto-baileys"), "varian {varian}: {teks}");
+            assert!(!teks.contains("OnigiS"), "varian {varian}: {teks}");
+        }
+    }
+
+    #[test]
+    fn versi_kosong_memakai_default_config() {
+        let c = Ctx::default();
+        assert_eq!(versi_bot(&c), oktz_core::config::BotInfo::default().version);
+        assert_eq!(versi_bot(&c), "3.3.1");
     }
 
     #[test]
