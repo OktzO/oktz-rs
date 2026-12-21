@@ -73,6 +73,7 @@ mod delivery;
 mod error;
 mod events;
 mod exp;
+mod github_monitor;
 mod group_runtime;
 mod identity;
 mod jid;

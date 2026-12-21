@@ -225,10 +225,18 @@ pub(super) fn dimensi_thumbnail(data: &[u8]) -> Option<(u32, u32)> {
 /// mengisi field thumbnail pesan (WA menampilkannya sebagai gambar preview
 /// link), varian 11 mengisi `faviconMMSMetadata` (ikon kecil di daftar chat).
 /// Menukar keduanya berarti preview link kehilangan gambarnya.
+pub(super) fn ukuran_pratinjau(
+    dims: Option<(u32, u32)>,
+    thumb: Option<&[u8]>,
+) -> Option<(u32, u32)> {
+    dims.or_else(|| thumb.and_then(dimensi_thumbnail))
+}
+
 pub(super) fn patch_preview(
     preview: PendingPreview,
     up: &UploadResponse,
     thumb: Option<Vec<u8>>,
+    dims: Option<(u32, u32)>,
 ) -> wa::Message {
     let mut message = preview.message;
     let Some(ext) = message.extended_text_message.as_option_mut() else {
@@ -251,16 +259,11 @@ pub(super) fn patch_preview(
         ext.thumbnail_enc_sha256 = Some(up.file_enc_sha256.to_vec());
         ext.media_key = Some(up.media_key.to_vec());
         ext.media_key_timestamp = Some(up.media_key_timestamp);
-        // `jpegThumbnail` ikut diisi dari thumbnail hasil upload.
+        if let Some((lebar, tinggi)) = ukuran_pratinjau(dims, thumb.as_deref()) {
+            ext.thumbnail_width = Some(lebar);
+            ext.thumbnail_height = Some(tinggi);
+        }
         if let Some(t) = thumb {
-            // Tanpa thumbnailWidth/Height sebagian klien WA merender
-            // pratinjau kecil — dimensi ikut dari thumbnail yang dibuat.
-            if ext.thumbnail_height.is_none()
-                && let Some((lebar, tinggi)) = dimensi_thumbnail(&t)
-            {
-                ext.thumbnail_width = Some(lebar);
-                ext.thumbnail_height = Some(tinggi);
-            }
             ext.jpeg_thumbnail = Some(t);
         }
     }

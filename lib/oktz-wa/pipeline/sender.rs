@@ -480,6 +480,7 @@ impl MessageSender for ClientSender {
                 };
                 // Upload thumbnail gagal bukan error fatal: pakai thumbnail
                 // mentah sebagai `jpegThumbnail` lalu tetap kirim pesannya.
+                let dims = dimensi_asli(&data);
                 let thumb = buat_thumbnail_pratinjau(&data);
                 let upload = client
                     .upload(
@@ -489,11 +490,15 @@ impl MessageSender for ClientSender {
                     )
                     .await;
                 match upload {
-                    Ok(up) => patch_preview(preview, &up, thumb),
+                    Ok(up) => patch_preview(preview, &up, thumb, dims),
                     Err(_) => {
                         let mut message = preview.message;
                         if let Some(ext) = message.extended_text_message.as_option_mut() {
-                            ext.jpeg_thumbnail = Some(data);
+                            if let Some((w, h)) = dims {
+                                ext.thumbnail_width = Some(w);
+                                ext.thumbnail_height = Some(h);
+                            }
+                            ext.jpeg_thumbnail = thumb.or(Some(data));
                         }
                         message
                     }

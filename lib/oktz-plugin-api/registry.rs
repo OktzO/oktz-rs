@@ -371,6 +371,25 @@ impl Reply {
         }
     }
 
+    /// Kartu preview link website (`previewType: 0` / NONE) dengan thumbnail
+    /// besar; `text` wajib memuat `url` di dalamnya.
+    pub fn link_preview(
+        text: impl Into<String>,
+        url: impl Into<String>,
+        title: impl Into<String>,
+        description: impl Into<String>,
+        thumbnail: Option<MediaSource>,
+    ) -> Self {
+        Self::Preview {
+            text: text.into(),
+            url: url.into(),
+            title: title.into(),
+            description: description.into(),
+            preview_type: 0,
+            thumbnail,
+        }
+    }
+
     /// Reaksi yang berdiri sendiri, tanpa balasan lain.
     ///
     /// Dipisah dari [`Self::with_reaction`] karena yang ini mengirim reaksi

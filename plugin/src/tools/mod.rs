@@ -17,6 +17,7 @@ pub mod toimg;
 // Ditambahkan.
 pub mod caribug;
 pub mod getpaste;
+pub mod ghwatch;
 pub mod hd;
 pub mod hitungwrmlbb;
 pub mod izen;

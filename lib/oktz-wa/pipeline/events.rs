@@ -332,6 +332,9 @@ impl Pipeline {
             tasks.push(tokio::spawn(
                 Arc::clone(&this).run_exp_flush(Self::SELF_FLUSH_IDLE_TICKS),
             ));
+            if this.plugin_src.jadibot_owner.is_empty() {
+                tasks.push(tokio::spawn(Arc::clone(&this).run_github_monitor()));
+            }
         });
         self.worker_tasks
             .lock()

@@ -1383,6 +1383,42 @@ fn preview_builds_extended_text_with_matched_text_title_and_video_type() {
 }
 
 #[test]
+fn link_preview_memakai_preview_type_none_dan_thumbnail() {
+    let r = render_reply(
+        &Reply::link_preview(
+            "isi\n\nhttps://github.com/a/b",
+            "https://github.com/a/b",
+            "Judul",
+            "Deskripsi",
+            Some(MediaSource::url("https://opengraph.githubassets.com/0/a/b")),
+        ),
+        &ReplyTarget::default(),
+    )
+    .unwrap()
+    .unwrap();
+    let media = r.media.expect("thumbnail harus lewat send_media");
+    let preview = media.preview.expect("harus preview");
+    assert!(!preview.favicon);
+    let ext = preview
+        .message
+        .extended_text_message
+        .as_option()
+        .expect("extended text");
+    assert_eq!(ext.preview_type, Some(PreviewType::NONE));
+    assert_eq!(ext.title.as_deref(), Some("Judul"));
+    assert_eq!(ext.description.as_deref(), Some("Deskripsi"));
+}
+
+#[test]
+fn ukuran_pratinjau_utamakan_dimensi_asli() {
+    assert_eq!(
+        media::ukuran_pratinjau(Some((1200, 600)), None),
+        Some((1200, 600))
+    );
+    assert_eq!(media::ukuran_pratinjau(None, None), None);
+}
+
+#[test]
 fn preview_with_thumbnail_waits_for_thumbnail_link_upload() {
     // Thumbnail lewat upload `thumbnail-link`.
     let r = render_reply(

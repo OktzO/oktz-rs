@@ -35,6 +35,7 @@ pola lama dari implementasi JavaScript atau repositori referensi lain.
 - `lib/oktz-wa/pipeline.rs` adalah facade `oktz_wa::pipeline`; struct `Pipeline`
   dan re-export API publik tetap di sana.
 - Submodul pipeline: `jid` (normalisasi JID), `store` (adapter JSON store/mutasi),
+  `github_monitor` (poller notifikasi GitHub per grup + saluran),
   `replay` (dedup 100ms + filter replay), `rate_limit` (throttle kirim per-chat
   dan global), `sender`/`media` (kirim dan upload media), `error`, `reply`
   (render `Reply` ke wire), `message` (ekstraksi body/quoted/mention),
