@@ -13,6 +13,7 @@ const BATAS_CARI: usize = 5;
 const BATAS_BUTTON: usize = 10;
 const UA_DOOD: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const BATAS_VIDEO: usize = 100 * 1024 * 1024;
+const SOLVER_TURNSTILE: &str = "https://api.nexray.eu.cc/tools/bypass/cf";
 
 #[derive(Clone, Debug, PartialEq)]
 struct Hasil {
@@ -456,6 +457,69 @@ fn token_dood(html: &str, pass: &str) -> Option<String> {
     (!token.is_empty()).then(|| token.to_string())
 }
 
+fn sitekey_turnstile(html: &str) -> Option<&str> {
+    let idx = html.find("sitekey")?;
+    let sisa = html[idx + "sitekey".len()..].trim_start();
+    let sisa = sisa
+        .strip_prefix(':')
+        .or_else(|| sisa.strip_prefix('='))?
+        .trim_start();
+    let kutip = sisa.chars().next()?;
+    if kutip != '"' && kutip != '\'' {
+        return None;
+    }
+    let sisa = &sisa[kutip.len_utf8()..];
+    let akhir =
+        sisa.find(|c: char| c == kutip || c.is_whitespace() || matches!(c, '<' | '>' | ';' | ','));
+    let key = &sisa[..akhir.unwrap_or(sisa.len())];
+    (key.starts_with("0x")
+        && key.len() <= 128
+        && key
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-')))
+    .then_some(key)
+}
+
+fn token_turnstile_valid(token: &str) -> bool {
+    !token.is_empty()
+        && token.len() <= 2048
+        && token
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+}
+
+fn selesaikan_turnstile(http: &dyn HttpGet, url: &str, sitekey: &str) -> Result<String, String> {
+    let body = serde_json::json!({
+        "url": url,
+        "siteKey": sitekey,
+        "mode": "turnstile-min",
+    });
+    let req = HttpCall::post(SOLVER_TURNSTILE)
+        .header("accept", "application/json")
+        .header("user-agent", UA_DOOD)
+        .json(&body)
+        .terima_semua_status()
+        .with_timeout(120_000);
+    let res = http
+        .call(&req)
+        .map_err(|e| format!("solver Turnstile: {}", e.message))?;
+    let v: Value = serde_json::from_slice(res.body.bytes())
+        .map_err(|_| "respons solver Turnstile bukan JSON".to_string())?;
+    if res.status != 200 || v.get("status").and_then(Value::as_bool) == Some(false) {
+        let pesan = v.get("error").and_then(Value::as_str).unwrap_or("gagal");
+        return Err(format!("solver Turnstile HTTP {}: {pesan}", res.status));
+    }
+    let token = v
+        .pointer("/result/token")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim();
+    if !token_turnstile_valid(token) {
+        return Err("solver Turnstile tidak mengembalikan token valid".to_string());
+    }
+    Ok(token.to_string())
+}
+
 fn ambil_teks_dood(
     http: &dyn HttpGet,
     url: &str,
@@ -471,9 +535,12 @@ fn ambil_teks_dood(
         )
         .terima_semua_status()
         .with_timeout(timeout);
-    let res = http
-        .call(&req)
-        .map_err(|e| format!("HTTP: {}", e.message))?;
+    let res = match http.call(&req) {
+        Ok(r) if r.status != 403 => r,
+        _ => http
+            .post_h2(&req)
+            .map_err(|e| format!("HTTP: {}", e.message))?,
+    };
     Ok((
         res.status,
         String::from_utf8_lossy(res.body.bytes()).into_owned(),
@@ -483,14 +550,32 @@ fn ambil_teks_dood(
 fn unduh_dood(http: &dyn HttpGet, url: &str) -> Result<Vec<u8>, String> {
     let origin = origin_dood(url).ok_or_else(|| "bukan link stream DoodStream".to_string())?;
     let referer = format!("{origin}/");
-    let (status, html) = ambil_teks_dood(http, url, &referer, 25_000)?;
+    let (status, mut html) = ambil_teks_dood(http, url, &referer, 25_000)?;
     if status != 200 {
         return Err(format!("halaman stream HTTP {status}"));
+    }
+    if path_pass_md5(&html).is_none() {
+        let kecil = html.to_ascii_lowercase();
+        if kecil.contains("turnstile") || kecil.contains("captcha") {
+            let sitekey = sitekey_turnstile(&html)
+                .ok_or_else(|| "sitekey Turnstile tidak ditemukan".to_string())?;
+            let token = selesaikan_turnstile(http, url, sitekey)?;
+            let validate = format!("{origin}/dood?op=validate&gc_response={token}");
+            let (vstatus, _) = ambil_teks_dood(http, &validate, url, 25_000)?;
+            if vstatus != 200 {
+                return Err(format!("validasi stream HTTP {vstatus}"));
+            }
+            let (status_baru, html_baru) = ambil_teks_dood(http, url, &referer, 25_000)?;
+            if status_baru != 200 {
+                return Err(format!("halaman stream HTTP {status_baru}"));
+            }
+            html = html_baru;
+        }
     }
     let Some(pass) = path_pass_md5(&html) else {
         let kecil = html.to_ascii_lowercase();
         if kecil.contains("turnstile") || kecil.contains("captcha") {
-            return Err("stream minta verifikasi Cloudflare Turnstile".to_string());
+            return Err("verifikasi Cloudflare Turnstile gagal".to_string());
         }
         return Err("link stream tidak ditemukan di halaman video".to_string());
     };
@@ -512,30 +597,48 @@ fn unduh_dood(http: &dyn HttpGet, url: &str) -> Result<Vec<u8>, String> {
             crate::common::now_ms()
         )
     };
-    let req = HttpCall::get(&direct)
-        .header("user-agent", UA_DOOD)
-        .header("referer", &referer)
-        .header("range", "bytes=0-")
-        .terima_semua_status()
-        .with_timeout(180_000);
-    let res = http
-        .call(&req)
-        .map_err(|e| format!("unduh video: {}", e.message))?;
-    if res.status != 200 && res.status != 206 {
-        return Err(format!("CDN video HTTP {}", res.status));
+    const POTONGAN: usize = 16 * 1024 * 1024;
+    let mut data = Vec::new();
+    loop {
+        let mulai = data.len();
+        let req = HttpCall::get(&direct)
+            .header("user-agent", UA_DOOD)
+            .header("referer", &referer)
+            .header("range", format!("bytes={mulai}-{}", mulai + POTONGAN - 1))
+            .terima_semua_status()
+            .with_timeout(180_000);
+        let res = match http.call(&req) {
+            Ok(r) if r.status != 403 => r,
+            _ => http
+                .post_h2(&req)
+                .map_err(|e| format!("unduh video: {}", e.message))?,
+        };
+        if res.status == 416 && !data.is_empty() {
+            break;
+        }
+        if res.status != 200 && res.status != 206 {
+            return Err(format!("CDN video HTTP {}", res.status));
+        }
+        let potongan = res.body.bytes();
+        if potongan.is_empty() {
+            if data.is_empty() {
+                return Err("CDN video mengembalikan data kosong".to_string());
+            }
+            break;
+        }
+        if data.len() + potongan.len() > BATAS_VIDEO {
+            return Err(format!(
+                "ukuran video {} MB melebihi batas {} MB",
+                (data.len() + potongan.len()) / (1024 * 1024),
+                BATAS_VIDEO / (1024 * 1024)
+            ));
+        }
+        data.extend_from_slice(potongan);
+        if res.status == 200 || potongan.len() < POTONGAN {
+            break;
+        }
     }
-    let data = res.body.bytes();
-    if data.is_empty() {
-        return Err("CDN video mengembalikan data kosong".to_string());
-    }
-    if data.len() > BATAS_VIDEO {
-        return Err(format!(
-            "ukuran video {} MB melebihi batas {} MB",
-            data.len() / (1024 * 1024),
-            BATAS_VIDEO / (1024 * 1024)
-        ));
-    }
-    Ok(data.to_vec())
+    Ok(data)
 }
 
 fn balas_video(detail: &Detail, label: &str, bytes: Vec<u8>) -> Reply {
@@ -995,6 +1098,19 @@ mod tests {
         assert_eq!(pass, "/pass_md5/abc/TOKEN123");
         assert_eq!(token_dood(html, pass).as_deref(), Some("TOKEN123"));
         assert_eq!(
+            sitekey_turnstile(
+                r##"turnstile.render("#x", { sitekey: "0x4AAAAAACFq32tMjwLTJaKk" })"##
+            ),
+            Some("0x4AAAAAACFq32tMjwLTJaKk")
+        );
+        assert_eq!(
+            sitekey_turnstile(r#"<div data-sitekey="0x4AAAAAACFq32tMjwLTJaKk"></div>"#),
+            Some("0x4AAAAAACFq32tMjwLTJaKk")
+        );
+        assert_eq!(sitekey_turnstile("tanpa sitekey"), None);
+        assert!(token_turnstile_valid("1.ab_c-d"));
+        assert!(!token_turnstile_valid("token/rusak"));
+        assert_eq!(
             origin_dood("https://playmogo.com/e/abcdef123").as_deref(),
             Some("https://playmogo.com")
         );
@@ -1093,6 +1209,133 @@ mod tests {
         let seen = http.seen.lock().unwrap();
         assert!(seen.iter().any(|u| u.contains("/pass_md5/")));
         assert!(seen.iter().any(|u| u.contains("cdn.test")));
+    }
+
+    #[derive(Debug)]
+    struct StubGate {
+        detail: Vec<u8>,
+        kunjungan: Mutex<usize>,
+        body_solver: Mutex<Option<Value>>,
+        seen: Mutex<Vec<String>>,
+    }
+
+    impl StubGate {
+        fn new(detail: &str) -> Arc<Self> {
+            Arc::new(Self {
+                detail: detail.as_bytes().to_vec(),
+                kunjungan: Mutex::new(0),
+                body_solver: Mutex::new(None),
+                seen: Mutex::new(Vec::new()),
+            })
+        }
+
+        fn jawab(status: u16, body: &[u8]) -> HttpResponse {
+            HttpResponse {
+                status,
+                body: HttpBody::Bytes {
+                    data: Arc::from(body.to_vec()),
+                    mimetype: None,
+                },
+                headers: vec![],
+            }
+        }
+    }
+
+    impl HttpGet for StubGate {
+        fn get(&self, url: &str) -> Result<HttpResponse, HttpError> {
+            self.seen.lock().unwrap().push(url.to_string());
+            if url.contains("playmogo.com/e/") {
+                let mut n = self.kunjungan.lock().unwrap();
+                *n += 1;
+                if *n == 1 {
+                    return Ok(Self::jawab(
+                        200,
+                        br##"<script>turnstile.render("#turnstile-container", { sitekey: "0x4AAAAAACFq32tMjwLTJaKk" })</script>"##,
+                    ));
+                }
+                return Ok(Self::jawab(
+                    200,
+                    br#"<script>$.get("/pass_md5/abc/TOKEN123", function(data){})</script>"#,
+                ));
+            }
+            if url.contains("/dood?op=validate") {
+                return Ok(Self::jawab(200, b""));
+            }
+            if url.contains("/pass_md5/") {
+                return Ok(Self::jawab(200, b"https://cdn.test/"));
+            }
+            if url.contains("cdn.test/") {
+                return Ok(Self::jawab(200, b"VIDEO"));
+            }
+            Ok(Self::jawab(404, b""))
+        }
+
+        fn post_json(&self, url: &str, body: &Value) -> Result<HttpResponse, HttpError> {
+            self.seen.lock().unwrap().push(url.to_string());
+            if url.contains("/download/nekopoi") {
+                return Ok(Self::jawab(200, &self.detail));
+            }
+            if url == SOLVER_TURNSTILE {
+                *self.body_solver.lock().unwrap() = Some(body.clone());
+                return Ok(Self::jawab(
+                    200,
+                    br#"{"status":true,"result":{"token":"TOKEN123"}}"#,
+                ));
+            }
+            Ok(Self::jawab(404, b""))
+        }
+
+        fn post_form(&self, _: &str, _: &str) -> Result<HttpResponse, HttpError> {
+            unreachable!("cuma JSON/GET")
+        }
+
+        fn post_multipart(
+            &self,
+            _: &str,
+            _: &[(&str, HttpBody)],
+        ) -> Result<HttpResponse, HttpError> {
+            unreachable!("cuma JSON/GET")
+        }
+    }
+
+    #[test]
+    fn dl_stream_dood_melewati_gate_turnstile() {
+        let detail = r#"{"success":true,"data":{"post_url":"https://nekopoi.care/?p=65088","title":"Video Uji","links":[],"streams":[{"name":"Stream 1","url":"https://playmogo.com/e/abcdef"}]}}"#;
+        let http = StubGate::new(detail);
+        let c = Ctx {
+            prefix: ".".into(),
+            command: "nekopoi".into(),
+            sender: "628111@s.whatsapp.net".into(),
+            chat: "628111@s.whatsapp.net".into(),
+            http: http.clone(),
+            args: vec!["dl".into(), "65088".into(), "0".into()],
+            text: "dl 65088 0".into(),
+            ..Default::default()
+        };
+        let r = inti((oktz_plugin_api::find("nekopoi").unwrap().handler)(c));
+        let Reply::Video {
+            media: Some(MediaSource::Bytes { data, mimetype }),
+            caption,
+            ..
+        } = r
+        else {
+            panic!("harus video, dapat {r:?}");
+        };
+        assert_eq!(mimetype.as_deref(), Some("video/mp4"));
+        assert_eq!(data.as_ref(), b"VIDEO");
+        assert!(caption.contains("Video Uji"), "{caption}");
+        let body = http.body_solver.lock().unwrap().clone().unwrap();
+        assert_eq!(body["url"], "https://playmogo.com/e/abcdef");
+        assert_eq!(body["siteKey"], "0x4AAAAAACFq32tMjwLTJaKk");
+        assert_eq!(body["mode"], "turnstile-min");
+        let seen = http.seen.lock().unwrap();
+        assert!(
+            seen.iter()
+                .any(|u| u.contains("/dood?op=validate&gc_response=TOKEN123"))
+        );
+        assert!(seen.iter().any(|u| u.contains("/pass_md5/")));
+        assert!(seen.iter().any(|u| u.contains("cdn.test")));
+        assert_eq!(*http.kunjungan.lock().unwrap(), 2);
     }
 
     #[test]
