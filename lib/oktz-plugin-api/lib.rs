@@ -19,10 +19,12 @@ pub use kartu::{AksiTombol, Bagian, Baris, Daftar, Kartu, KartuHeader, Tombol};
 pub mod tabel;
 pub use tabel::Tabel;
 
-// Balasan rich: V2, list, AI rich, prepared rich. Empat wire contract berbeda,
-// jadi empat model yang berdiri sendiri di sini.
+// Balasan rich: V2, list, AI rich, prepared rich, rich media. Wire contract
+// berbeda, jadi modelnya berdiri sendiri di sini.
 pub mod rich;
-pub use rich::{AiSubMessage, PreparedRich, RichAi, RichList, RichV2};
+pub use rich::{
+    AiSubMessage, PreparedRich, RichAi, RichList, RichMedia, RichMediaItem, RichMediaKind, RichV2,
+};
 
 // Ekstraksi inline entity (link/sitasi/LaTeX) dan tokenisasi kode untuk
 // builder kartu AI.

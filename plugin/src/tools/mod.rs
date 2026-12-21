@@ -54,6 +54,7 @@ pub mod styleteks;
 
 // Ditambahkan.
 pub mod removebg;
+pub mod richaudio;
 
 pub mod bandingkan_hp;
 pub mod cekidch;

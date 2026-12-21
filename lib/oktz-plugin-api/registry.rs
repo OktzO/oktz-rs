@@ -162,14 +162,25 @@ pub enum Reply {
     None,
     /// Balasan teks biasa. `mentions` berisi JID yang di-mention (WA
     /// `contextInfo.mentionedJid`), bukan string — supaya router yang transmit.
-    Text { text: String, mentions: Vec<String> },
+    Text {
+        text: String,
+        mentions: Vec<String>,
+    },
     /// Balasan teks yang mengutip pesan pemicu.
-    TextQuoted { text: String, mentions: Vec<String> },
+    TextQuoted {
+        text: String,
+        mentions: Vec<String>,
+    },
     /// Balasan teks tanpa mengutip pesan pemicu. Mention tetap mengikuti
     /// aturan default.
-    NoQuote { text: String, mentions: Vec<String> },
+    NoQuote {
+        text: String,
+        mentions: Vec<String>,
+    },
     /// Mengutip pesan pemicu tapi tidak menyebut pengirim.
-    TextNoMention { text: String },
+    TextNoMention {
+        text: String,
+    },
     /// Kartu kontak (WA `contactMessage` / `contactsArrayMessage`).
     ///
     /// `contacts` memuat vCard apa adanya (mis. `FN:`/`TEL;type=CELL;...`);
@@ -187,7 +198,9 @@ pub enum Reply {
     /// pesan pemicu. Tanpa ID kiriman itu balasan ini gagal eksplisit —
     /// jatuh ke kutipan pemicu berarti mengutip pesan yang salah dan user
     /// melihat thread yang bukan miliknya.
-    TextQuotedPrevious { text: String },
+    TextQuotedPrevious {
+        text: String,
+    },
     /// Image dengan caption, dari sumber media nyata.
     ///
     /// `media: None` berarti plugin tidak punya sumber yang bisa dikirim;
@@ -263,9 +276,13 @@ pub enum Reply {
     /// Isinya [`crate::kartu::Kartu`]: body, footer, header (judul + media),
     /// tombol native-flow, `messageParamsJson`, dan mention. Pipeline yang
     /// memetakan ke proto dan mengirim; plugin cukup menyusun modelnya.
-    Interactive { kartu: Box<crate::kartu::Kartu> },
+    Interactive {
+        kartu: Box<crate::kartu::Kartu>,
+    },
     /// Tabel AI (WA `richResponseMessage`).
-    Tabel { tabel: crate::tabel::Tabel },
+    Tabel {
+        tabel: crate::tabel::Tabel,
+    },
     /// Tabel V2 — `unifiedResponse` + outer `messageContextInfo`. Jangan
     /// diratakan jadi `Tabel`: wire-nya beda (context score 2, bot JID
     /// `259786046210223@bot`), dan perataan akan mengubah tabel V1.
@@ -279,11 +296,15 @@ pub enum Reply {
     /// Prepared rich — proof acak + `botResponseId`, bot JID
     /// `867051314767696@bot`.
     PreparedRich(Box<crate::rich::PreparedRich>),
+    RichMedia(Box<crate::rich::RichMedia>),
     /// Reaksi emoji pada pesan yang memicu.
     ///
     /// Reaksi tidak selalu mengirim teks balasan, jadi ini berdiri sendiri,
     /// bukan tempelan pada `Text`.
-    Reaction { emoji: String, reply: Box<Reply> },
+    Reaction {
+        emoji: String,
+        reply: Box<Reply>,
+    },
     /// Beberapa pesan berurutan dari satu pemanggilan handler. Vektor kosong
     /// berarti "tidak balas", sama seperti `None`.
     ///
@@ -948,6 +969,7 @@ impl Reply {
             | Self::TabelList { .. }
             | Self::TabelAi { .. }
             | Self::PreparedRich { .. }
+            | Self::RichMedia { .. }
             | Self::Preview { .. }
             | Self::Reaction { .. }
             | Self::Mutate { .. } => false,
@@ -977,6 +999,9 @@ impl Reply {
         }
         if let Self::StickerPack { stickers, .. } = self.payload() {
             return stickers.iter().any(Option::is_some);
+        }
+        if let Self::RichMedia(rich) = self.payload() {
+            return !rich.items.is_empty();
         }
         matches!(
             self.payload(),
@@ -1036,7 +1061,8 @@ impl Reply {
             Self::TabelV2 { .. }
             | Self::TabelList { .. }
             | Self::TabelAi { .. }
-            | Self::PreparedRich { .. } => None,
+            | Self::PreparedRich { .. }
+            | Self::RichMedia { .. } => None,
             // Kartu kontak: isinya vCard, bukan teks polos.
             Self::Contacts { .. } => None,
             Self::Reaction { reply, .. } => reply.text_body(),

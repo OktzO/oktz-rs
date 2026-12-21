@@ -112,6 +112,7 @@ impl RichList {
 }
 
 use crate::airich::KodeToken;
+use crate::registry::MediaSource;
 
 /// Submessage untuk AIRich dan prepared rich.
 ///
@@ -176,6 +177,63 @@ pub struct PreparedRich {
     pub submessages: Vec<AiSubMessage>,
     pub sections: Vec<serde_json::Value>,
     pub disclaimer: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RichMediaKind {
+    Audio,
+    Image,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RichMediaItem {
+    pub kind: RichMediaKind,
+    pub source: MediaSource,
+    pub path: String,
+    pub alt: String,
+    pub mimetype: String,
+}
+
+impl RichMediaItem {
+    pub fn audio(source: MediaSource, path: impl Into<String>, alt: impl Into<String>) -> Self {
+        Self {
+            kind: RichMediaKind::Audio,
+            source: source.with_mimetype("audio/mpeg"),
+            path: path.into(),
+            alt: alt.into(),
+            mimetype: "audio/mpeg".into(),
+        }
+    }
+
+    pub fn image(source: MediaSource, path: impl Into<String>, alt: impl Into<String>) -> Self {
+        Self {
+            kind: RichMediaKind::Image,
+            source: source.with_mimetype("image/jpeg"),
+            path: path.into(),
+            alt: alt.into(),
+            mimetype: "image/jpeg".into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RichMedia {
+    pub caption: String,
+    pub items: Vec<RichMediaItem>,
+}
+
+impl RichMedia {
+    pub fn baru(caption: impl Into<String>) -> Self {
+        Self {
+            caption: caption.into(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn item(mut self, item: RichMediaItem) -> Self {
+        self.items.push(item);
+        self
+    }
 }
 
 #[cfg(test)]

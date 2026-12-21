@@ -13,18 +13,24 @@
 //! versi base64 membuat kartu rich tidak dirender. Response ID berbentuk UUID v4
 //! dan `messageSecret` 32 byte acak.
 
-use oktz_plugin_api::rich::{AiSubMessage, PreparedRich, RichAi, RichList, RichV2};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use oktz_plugin_api::rich::{
+    AiSubMessage, PreparedRich, RichAi, RichList, RichMedia, RichMediaKind, RichV2,
+};
+use sha2::{Digest, Sha256};
 use whatsapp_rust::prelude::*;
 use whatsapp_rust::waproto::protobuf::MessageField;
 use whatsapp_rust::waproto::whatsapp::ai_rich_response_code_metadata::AIRichResponseCodeBlock;
 use whatsapp_rust::waproto::whatsapp::ai_rich_response_table_metadata::AIRichResponseTableRow;
 use whatsapp_rust::waproto::whatsapp::bot_signature_verification_use_case_proof::BotSignatureUseCase;
+use whatsapp_rust::waproto::whatsapp::bot_unified_response_mutation::MediaDetailsMetadata;
 use whatsapp_rust::waproto::whatsapp::{
     AIRichResponseCodeMetadata, AIRichResponseMessage, AIRichResponseMessageType,
     AIRichResponseSubMessage, AIRichResponseSubMessageType, AIRichResponseTableMetadata,
-    AIRichResponseUnifiedResponse, BotMessageSharingInfo, BotMetadata, BotMetricsEntryPoint,
-    BotSignatureVerificationMetadata, BotSignatureVerificationUseCaseProof, BotSourcesMetadata,
-    ContextInfo, DeviceListMetadata, ForwardedAIBotMessageInfo, MessageContextInfo,
+    AIRichResponseUnifiedResponse, BotMediaMetadata, BotMessageSharingInfo, BotMetadata,
+    BotMetricsEntryPoint, BotSignatureVerificationMetadata, BotSignatureVerificationUseCaseProof,
+    BotSourcesMetadata, BotUnifiedResponseMutation, ContextInfo, DeviceListMetadata,
+    ForwardedAIBotMessageInfo, LimitSharing, MessageContextInfo,
 };
 
 use crate::pipeline::QuoteSource;
@@ -69,6 +75,34 @@ fn secret_32() -> Vec<u8> {
         *b = seed as u8;
     }
     out
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+fn sha256_hex(data: &[u8]) -> String {
+    let digest = Sha256::digest(data);
+    let mut out = String::with_capacity(64);
+    for b in digest {
+        use std::fmt::Write as _;
+        let _ = write!(out, "{b:02x}");
+    }
+    out
+}
+
+fn verification_metadata() -> BotSignatureVerificationMetadata {
+    let mut p = BotSignatureVerificationUseCaseProof::default();
+    p.version = Some(1);
+    p.use_case = Some(BotSignatureUseCase::WA_BOT_MSG);
+    p.signature = Some(secret_32());
+    p.certificate_chain = vec![secret_32(), secret_32()];
+    let mut v = BotSignatureVerificationMetadata::default();
+    v.proofs = vec![p];
+    v
 }
 
 fn unique_id() -> String {
@@ -508,24 +542,12 @@ pub fn rich_ai_to_message(input: &RichAi, quote: Option<&QuoteSource>) -> wa::Me
 /// `unified.response_id`, disclaimer opsional, dan `verificationMetadata`
 /// dengan satu proof (dua sertifikat + satu signature acak).
 fn prepared_outer(response_id: &str, disclaimer: Option<&str>) -> MessageContextInfo {
-    let proof = {
-        let mut p = BotSignatureVerificationUseCaseProof::default();
-        p.version = Some(1);
-        p.use_case = Some(BotSignatureUseCase::WA_BOT_MSG);
-        p.signature = Some(secret_32());
-        p.certificate_chain = vec![secret_32(), secret_32()];
-        p
-    };
     let mut m = MessageContextInfo::default();
     m.bot_metadata = fld(Some({
         let mut b = BotMetadata::default();
         b.message_disclaimer_text = disclaimer.map(str::to_string);
         b.bot_response_id = Some(response_id.to_string());
-        b.verification_metadata = fld(Some({
-            let mut v = BotSignatureVerificationMetadata::default();
-            v.proofs = vec![proof];
-            v
-        }));
+        b.verification_metadata = fld(Some(verification_metadata()));
         b
     }));
     m
@@ -549,6 +571,206 @@ pub fn prepared_rich_to_message(input: &PreparedRich) -> wa::Message {
         ),
         Some(prepared_outer(&response_id, input.disclaimer.as_deref())),
     )
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UploadedRichMedia {
+    pub file_sha256: [u8; 32],
+    pub media_key: [u8; 32],
+    pub file_enc_sha256: [u8; 32],
+    pub direct_path: String,
+    pub media_key_timestamp: i64,
+    pub file_length: u64,
+}
+
+struct RichFile<'a> {
+    item: &'a oktz_plugin_api::RichMediaItem,
+    url: String,
+    id: String,
+    filename: String,
+    sha_b64: String,
+    enc_b64: String,
+    key_b64: String,
+    length: u64,
+    timestamp: i64,
+    media: BotMediaMetadata,
+}
+
+pub fn rich_media_to_message(input: &RichMedia, uploads: &[UploadedRichMedia]) -> wa::Message {
+    let files: Vec<RichFile<'_>> = input
+        .items
+        .iter()
+        .zip(uploads.iter())
+        .map(|(item, up)| {
+            let url = format!("jarvis-media://{}", sha256_hex(item.path.as_bytes()));
+            let id = sha256_hex(url.as_bytes());
+            let filename = item
+                .path
+                .rsplit('/')
+                .next()
+                .unwrap_or(item.path.as_str())
+                .to_string();
+            let sha_b64 = STANDARD.encode(up.file_sha256);
+            let enc_b64 = STANDARD.encode(up.file_enc_sha256);
+            let key_b64 = STANDARD.encode(up.media_key);
+            let mut media = BotMediaMetadata::default();
+            media.file_sha256 = Some(sha_b64.clone());
+            media.media_key = Some(key_b64.clone());
+            media.file_enc_sha256 = Some(enc_b64.clone());
+            media.direct_path = Some(up.direct_path.clone());
+            media.media_key_timestamp = Some(up.media_key_timestamp);
+            media.mimetype = Some(item.mimetype.clone());
+            RichFile {
+                item,
+                url,
+                id,
+                filename,
+                sha_b64,
+                enc_b64,
+                key_b64,
+                length: up.file_length,
+                timestamp: up.media_key_timestamp,
+                media,
+            }
+        })
+        .collect();
+
+    let mut display_text = input.caption.clone();
+    for f in &files {
+        display_text.push_str(&format!("\n\n![{}]({})", f.item.alt, f.item.path));
+    }
+
+    let mut sections = vec![text_section(&input.caption)];
+    for f in &files {
+        let prefix = match f.item.kind {
+            RichMediaKind::Audio => "Audio",
+            RichMediaKind::Image => "Photo",
+        };
+        sections.push(text_section(&format!(
+            "{prefix}: \u{2068}{}\u{2069}",
+            f.item.alt
+        )));
+    }
+    sections.push(text_section(
+        "Media in this message can be viewed in \u{2068}WhatsApp\u{2069} on a device that supports it.",
+    ));
+
+    let mut file_metadata = serde_json::Map::new();
+    for f in &files {
+        let kind = match f.item.kind {
+            RichMediaKind::Audio => "audio",
+            RichMediaKind::Image => "image",
+        };
+        file_metadata.insert(
+            f.item.path.clone(),
+            serde_json::json!({
+                "content_hash": f.sha_b64,
+                "encrypted_media": {
+                    "direct_path": f.media.direct_path,
+                    "file_enc_sha256_b64": f.enc_b64,
+                    "file_length": f.length,
+                    "file_sha256_b64": f.sha_b64,
+                    "media_key_b64": f.key_b64,
+                    "media_key_timestamp_ms": f.timestamp,
+                    "media_transport": "mmg",
+                    "media_type": kind,
+                    "mime_type": f.item.mimetype,
+                },
+                "filename": f.filename,
+                "mime_type": f.item.mimetype,
+                "size_bytes": f.length,
+                "url": f.url,
+            }),
+        );
+    }
+
+    let msg_id = unique_id();
+    let now = now_ms();
+    let envelope = serde_json::json!({
+        "envelope_version": 1,
+        "file_metadata": file_metadata,
+        "stream_event_row": {
+            "display_text": display_text,
+            "display_text_ready": true,
+            "display_text_updated_at_ms": now,
+            "event_name": "message.assistant",
+            "is_thread": true,
+            "message_id": format!("assistant-msg-{msg_id}"),
+            "occurred_at_ms": now,
+            "parent_agent_id": unique_id(),
+            "payload": {},
+            "reply_to_message_id": msg_id,
+            "resources": [],
+            "role": "assistant",
+            "seq": 1,
+            "session_id": unique_id(),
+            "transcript_surface": "main_chat",
+            "visibility": "public",
+        }
+    });
+    let jarvis_envelope = serde_json::to_string(&envelope).unwrap_or_default();
+
+    let response_id = {
+        use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+        URL_SAFE_NO_PAD.encode(&secret_32()[..9])
+    };
+    let unified = serde_json::json!({
+        "response_id": response_id,
+        "sections": sections,
+        "passthrough_payload": {
+            "__typename": "iEnzCommandTestAuthJobFetch",
+            "envelope_schema_version": "1",
+            "jarvis_envelope": jarvis_envelope,
+        }
+    });
+
+    let mut ci = ContextInfo::default();
+    ci.forwarding_score = Some(2);
+    ci.is_forwarded = Some(true);
+    ci.forward_origin = Some(wa::context_info::ForwardOrigin::UGC);
+    let mut info = ForwardedAIBotMessageInfo::default();
+    info.bot_jid = Some("1807055946647697@bot".to_string());
+    ci.forwarded_ai_bot_message_info = MessageField::some(info);
+    let mut sharing = BotMessageSharingInfo::default();
+    sharing.forward_score = Some(2);
+    ci.bot_message_sharing_info = MessageField::some(sharing);
+
+    let mut rich = rich_with_unified(Vec::new(), &response_id, Vec::new(), ci);
+    rich.unified_response = fld(Some({
+        let mut u = AIRichResponseUnifiedResponse::default();
+        u.data = Some(serde_json::to_vec(&unified).unwrap_or_default());
+        u
+    }));
+
+    let mut outer = MessageContextInfo::default();
+    outer.message_secret = Some(secret_32());
+    outer.bot_metadata = fld(Some({
+        let mut b = BotMetadata::default();
+        b.verification_metadata = fld(Some(verification_metadata()));
+        let mut mutation = BotUnifiedResponseMutation::default();
+        mutation.media_details_metadata_list = files
+            .iter()
+            .map(|f| {
+                let mut md = MediaDetailsMetadata::default();
+                md.id = Some(f.id.clone());
+                md.high_res_media = MessageField::some(f.media.clone());
+                md.preview_media = MessageField::some(f.media.clone());
+                md
+            })
+            .collect();
+        b.unified_response_mutation = MessageField::some(mutation);
+        b
+    }));
+    outer.limit_sharing_v2 = fld(Some({
+        let mut l = LimitSharing::default();
+        l.sharing_limited = Some(false);
+        l.trigger = Some(wa::limit_sharing::TriggerType::CHAT_SETTING);
+        l.limit_sharing_setting_timestamp = Some(now);
+        l.initiated_by_me = Some(true);
+        l
+    }));
+
+    wrap(rich, Some(outer))
 }
 #[cfg(test)]
 mod tests {
@@ -1212,5 +1434,158 @@ mod tests {
         let data = unified_data(&msg);
         let v: serde_json::Value = serde_json::from_slice(&data).expect("JSON valid");
         assert_eq!(v["sections"][0]["text"].as_str().unwrap(), "\u{1F680}");
+    }
+
+    fn rich_media_sample() -> (RichMedia, Vec<UploadedRichMedia>) {
+        use oktz_plugin_api::{MediaSource, RichMediaItem};
+        let input = RichMedia::baru("Podcast pilihan dari Artis.")
+            .item(RichMediaItem::audio(
+                MediaSource::bytes(b"audio".to_vec()),
+                "sandbox://workspace/your_files/jarvis/track-1.mp3",
+                "Lagu — Artis",
+            ))
+            .item(RichMediaItem::image(
+                MediaSource::bytes(b"cover".to_vec()),
+                "sandbox://workspace/podcasts/podcast-track-1/cover/cover.jpg",
+                "Custom Cover",
+            ));
+        let uploads = vec![
+            UploadedRichMedia {
+                file_sha256: [1; 32],
+                media_key: [2; 32],
+                file_enc_sha256: [3; 32],
+                direct_path: "/direct/audio".into(),
+                media_key_timestamp: 1_700_000_000,
+                file_length: 1234,
+            },
+            UploadedRichMedia {
+                file_sha256: [4; 32],
+                media_key: [5; 32],
+                file_enc_sha256: [6; 32],
+                direct_path: "/direct/cover".into(),
+                media_key_timestamp: 1_700_000_001,
+                file_length: 567,
+            },
+        ];
+        (input, uploads)
+    }
+
+    #[test]
+    fn rich_media_payload_carries_media_metadata_and_envelope() {
+        let (input, uploads) = rich_media_sample();
+        let msg = rich_media_to_message(&input, &uploads);
+        let ci = inner_context(&msg);
+        assert_eq!(ci.forwarding_score, Some(2));
+        assert_eq!(ci.is_forwarded, Some(true));
+        assert_eq!(
+            ci.forward_origin,
+            Some(wa::context_info::ForwardOrigin::UGC)
+        );
+        assert_eq!(bot_jid(&msg).as_deref(), Some("1807055946647697@bot"));
+        let sharing = ci
+            .bot_message_sharing_info
+            .as_option()
+            .expect("botMessageSharingInfo");
+        assert_eq!(sharing.forward_score, Some(2));
+
+        let parsed = unified_json(&msg);
+        let response_id = parsed["response_id"].as_str().unwrap();
+        assert_eq!(response_id.len(), 12);
+        let sections = parsed["sections"].as_array().unwrap();
+        assert_eq!(sections.len(), 4);
+        assert_eq!(
+            sections[0]["view_model"]["primitive"]["text"],
+            "Podcast pilihan dari Artis."
+        );
+        assert_eq!(
+            sections[1]["view_model"]["primitive"]["text"],
+            "Audio: \u{2068}Lagu — Artis\u{2069}"
+        );
+        assert_eq!(
+            sections[2]["view_model"]["primitive"]["text"],
+            "Photo: \u{2068}Custom Cover\u{2069}"
+        );
+        assert_eq!(
+            sections[3]["view_model"]["primitive"]["text"],
+            "Media in this message can be viewed in \u{2068}WhatsApp\u{2069} on a device that supports it."
+        );
+
+        let passthrough = &parsed["passthrough_payload"];
+        assert_eq!(passthrough["__typename"], "iEnzCommandTestAuthJobFetch");
+        assert_eq!(passthrough["envelope_schema_version"], "1");
+        let envelope: serde_json::Value =
+            serde_json::from_str(passthrough["jarvis_envelope"].as_str().unwrap()).unwrap();
+        assert_eq!(envelope["envelope_version"], 1);
+        let audio_path = input.items[0].path.as_str();
+        assert_eq!(
+            envelope["file_metadata"][audio_path]["encrypted_media"]["media_type"],
+            "audio"
+        );
+        assert_eq!(
+            envelope["file_metadata"][audio_path]["encrypted_media"]["direct_path"],
+            "/direct/audio"
+        );
+        assert_eq!(envelope["file_metadata"][audio_path]["size_bytes"], 1234);
+        assert_eq!(
+            envelope["file_metadata"][audio_path]["filename"],
+            "track-1.mp3"
+        );
+        assert_eq!(
+            envelope["file_metadata"][input.items[1].path.as_str()]["encrypted_media"]["media_type"],
+            "image"
+        );
+        assert_eq!(
+            envelope["file_metadata"][input.items[1].path.as_str()]["filename"],
+            "cover.jpg"
+        );
+        let expected_display = format!(
+            "Podcast pilihan dari Artis.\n\n![Lagu — Artis]({})\n\n![Custom Cover]({})",
+            input.items[0].path, input.items[1].path
+        );
+        assert_eq!(
+            envelope["stream_event_row"]["display_text"],
+            expected_display
+        );
+        assert_eq!(
+            envelope["stream_event_row"]["event_name"],
+            "message.assistant"
+        );
+
+        let outer = outer(&msg);
+        assert_eq!(outer.message_secret.as_deref().map(<[u8]>::len), Some(32));
+        let meta = bot_metadata(&msg);
+        assert!(meta.verification_metadata.as_option().is_some());
+        let list = meta
+            .unified_response_mutation
+            .as_option()
+            .unwrap()
+            .media_details_metadata_list
+            .clone();
+        assert_eq!(list.len(), 2);
+        let expected_url = format!(
+            "jarvis-media://{}",
+            sha256_hex(input.items[0].path.as_bytes())
+        );
+        assert_eq!(
+            list[0].id.as_deref(),
+            Some(sha256_hex(expected_url.as_bytes()).as_str())
+        );
+        let mut expected_media = BotMediaMetadata::default();
+        expected_media.file_sha256 = Some(STANDARD.encode([1u8; 32]));
+        expected_media.media_key = Some(STANDARD.encode([2u8; 32]));
+        expected_media.file_enc_sha256 = Some(STANDARD.encode([3u8; 32]));
+        expected_media.direct_path = Some("/direct/audio".into());
+        expected_media.media_key_timestamp = Some(1_700_000_000);
+        expected_media.mimetype = Some("audio/mpeg".into());
+        assert_eq!(list[0].high_res_media.as_option(), Some(&expected_media));
+        assert_eq!(list[0].preview_media.as_option(), Some(&expected_media));
+
+        let limit = outer.limit_sharing_v2.as_option().expect("limitSharingV2");
+        assert_eq!(limit.sharing_limited, Some(false));
+        assert_eq!(
+            limit.trigger,
+            Some(wa::limit_sharing::TriggerType::CHAT_SETTING)
+        );
+        assert_eq!(limit.initiated_by_me, Some(true));
     }
 }

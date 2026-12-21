@@ -136,6 +136,7 @@ pub struct Rendered {
     pub card_header_media: Option<PendingMedia>,
     /// Pesan yang perlu dikutip di dalam kartu.
     pub card_quote: Option<QuoteSource>,
+    pub rich_media: Option<oktz_plugin_api::RichMedia>,
 }
 
 impl Rendered {
@@ -148,6 +149,7 @@ impl Rendered {
             card_header_media: None,
             sticker_pack: None,
             card_quote: None,
+            rich_media: None,
         }
     }
 
@@ -155,6 +157,7 @@ impl Rendered {
     /// guaranteed terisi.
     pub fn needs_media(&self) -> bool {
         self.media.is_some()
+            || self.rich_media.is_some()
             || self.card_header_media.is_some()
             || self.card.as_ref().is_some_and(|k| {
                 k.cards
@@ -345,6 +348,7 @@ pub fn render_reply(
             card_header_media: None,
             sticker_pack: None,
             card_quote: None,
+            rich_media: None,
         })),
         Reply::StickerPack {
             stickers,
@@ -372,6 +376,7 @@ pub fn render_reply(
                     emojis: emojis.clone(),
                 }),
                 card_quote: None,
+                rich_media: None,
             }))
         }
         Reply::Image {
@@ -386,6 +391,7 @@ pub fn render_reply(
             card_header_media: None,
             sticker_pack: None,
             card_quote: None,
+            rich_media: None,
         })),
         Reply::Video {
             media: src,
@@ -403,6 +409,7 @@ pub fn render_reply(
                 card_header_media: None,
                 sticker_pack: None,
                 card_quote: None,
+                rich_media: None,
             }))
         }
         Reply::Audio { media: src, ptt } => {
@@ -416,6 +423,7 @@ pub fn render_reply(
                 card_header_media: None,
                 sticker_pack: None,
                 card_quote: None,
+                rich_media: None,
             }))
         }
         Reply::Document {
@@ -434,6 +442,7 @@ pub fn render_reply(
                 card_header_media: None,
                 sticker_pack: None,
                 card_quote: None,
+                rich_media: None,
             }))
         }
         // `quotedMsg = options.quoted !== false ? msg : undefined` — jadi
@@ -519,6 +528,7 @@ pub fn render_reply(
                     card_header_media: None,
                     sticker_pack: None,
                     card_quote: None,
+                    rich_media: None,
                 })),
             }
         }
@@ -622,6 +632,7 @@ pub fn render_reply(
                 card_header_media: header_media,
                 sticker_pack: None,
                 card_quote: if kartu.quote { quote.cloned() } else { None },
+                rich_media: None,
             }))
         }
         Reply::Tabel { tabel } => {
@@ -652,6 +663,16 @@ pub fn render_reply(
             crate::rich::prepared_rich_to_message(p),
             Vec::new(),
         ))),
+        Reply::RichMedia(rich) => Ok(Some(Rendered {
+            message: wa::Message::default(),
+            extra_nodes: Vec::new(),
+            media: None,
+            card: None,
+            card_header_media: None,
+            sticker_pack: None,
+            card_quote: None,
+            rich_media: Some((**rich).clone()),
+        })),
         // Reaksi bukan message; dikirim lewat `send_reaction`, bukan render.
         Reply::Reaction { .. } => Err(PipelineError::Unsupported(
             "Reaction harus lewat send_reaction, bukan render".into(),

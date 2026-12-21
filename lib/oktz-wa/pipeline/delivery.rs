@@ -51,6 +51,7 @@ impl Pipeline {
                 card_header_media: None,
                 sticker_pack: None,
                 card_quote: None,
+                rich_media: None,
             }),
         })
     }
@@ -137,6 +138,18 @@ impl Pipeline {
                         &[("error", &e.to_string())],
                     ))
                 })?;
+            return Ok(SentMessage {
+                message_id: String::new(),
+                message: wa::Message::default(),
+            });
+        }
+        if let Some(rich) = rendered.rich_media {
+            self.sender.send_rich_media(chat, rich).await.map_err(|e| {
+                PipelineError::Other(i18n::log_fill(
+                    i18n_log::PIPELINE_SEND_FAILED,
+                    &[("error", &e.to_string())],
+                ))
+            })?;
             return Ok(SentMessage {
                 message_id: String::new(),
                 message: wa::Message::default(),

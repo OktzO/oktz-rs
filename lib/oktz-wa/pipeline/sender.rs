@@ -112,6 +112,10 @@ pub trait MessageSender: Send + Sync {
         Box::pin(async move { Err(i18n::log_text(i18n_log::PIPELINE_SENDER_NO_MEDIA).to_string()) })
     }
 
+    fn send_rich_media(&self, _to: &str, _rich: oktz_plugin_api::RichMedia) -> SendBox<'_> {
+        Box::pin(async move { Err(i18n::log_text(i18n_log::PIPELINE_SENDER_NO_MEDIA).to_string()) })
+    }
+
     /// Sticker pack (`stickerPackMessage`) — upload ZIP + thumbnail.
     fn send_sticker_pack(&self, _to: &str, _pack: PendingStickerPack) -> SendBox<'_> {
         Box::pin(async move {
@@ -585,6 +589,59 @@ impl MessageSender for ClientSender {
                 pesan
             };
             let mut message = message;
+            let exp = self
+                .chat_timers
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(&to)
+                .map(|(detik, _)| *detik)
+                .unwrap_or(0);
+            terapkan_timer_ephemeral(&to, exp, &mut message);
+            kirim_ulang_grup(&client, &to, || {
+                client.send(SendRequest::new(&jid, message.clone()))
+            })
+            .await
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+        })
+    }
+
+    fn send_rich_media(&self, to: &str, rich: oktz_plugin_api::RichMedia) -> SendBox<'_> {
+        let client = self.client.clone();
+        let to = to.to_string();
+        Box::pin(async move {
+            let jid: Jid = to.parse::<Jid>().map_err(|e| {
+                i18n::log_fill(
+                    i18n_log::PIPELINE_JID_INVALID,
+                    &[("jid", &to), ("error", &e.to_string())],
+                )
+            })?;
+            let mut uploads = Vec::with_capacity(rich.items.len());
+            for item in &rich.items {
+                let data = load_media(&item.source).await.map_err(|e| e.to_string())?;
+                let kind = match item.kind {
+                    oktz_plugin_api::RichMediaKind::Audio => MediaType::Audio,
+                    oktz_plugin_api::RichMediaKind::Image => MediaType::Image,
+                };
+                let up = client
+                    .upload(data, kind, UploadOptions::default())
+                    .await
+                    .map_err(|e| {
+                        i18n::log_fill(
+                            i18n_log::PIPELINE_UPLOAD_MEDIA_FAILED,
+                            &[("error", &e.to_string())],
+                        )
+                    })?;
+                uploads.push(crate::rich::UploadedRichMedia {
+                    file_sha256: up.file_sha256,
+                    media_key: up.media_key,
+                    file_enc_sha256: up.file_enc_sha256,
+                    direct_path: up.direct_path,
+                    media_key_timestamp: up.media_key_timestamp,
+                    file_length: up.file_length,
+                });
+            }
+            let mut message = crate::rich::rich_media_to_message(&rich, &uploads);
             let exp = self
                 .chat_timers
                 .lock()
