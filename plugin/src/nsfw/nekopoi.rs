@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use oktz_plugin_api::kartu::{Bagian, Baris, Daftar, Kartu, KartuHeader, Tombol};
-use oktz_plugin_api::{Ctx, HttpGet, MediaSource, Reply, plugin};
+use oktz_plugin_api::{Ctx, HttpCall, HttpGet, MediaSource, Reply, plugin};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -11,6 +11,8 @@ use super::safety::{aman, host_diizinkan, url_media_diizinkan};
 const WEB: &str = "https://nekopoi.care";
 const BATAS_CARI: usize = 5;
 const BATAS_BUTTON: usize = 10;
+const UA_DOOD: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+const BATAS_VIDEO: usize = 100 * 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq)]
 struct Hasil {
@@ -417,6 +419,134 @@ fn kartu_detail(
     ))
 }
 
+fn origin_dood(url: &str) -> Option<String> {
+    let sisa = url.strip_prefix("https://")?;
+    let (host, path) = sisa.split_once('/')?;
+    let host = host.split(':').next()?.to_ascii_lowercase();
+    if host.is_empty() {
+        return None;
+    }
+    let id = path.strip_prefix("e/")?.split(['?', '#', '/']).next()?;
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric()) {
+        return None;
+    }
+    Some(format!("https://{host}"))
+}
+
+fn path_pass_md5(html: &str) -> Option<&str> {
+    let idx = html.find("/pass_md5/")?;
+    let sisa = &html[idx..];
+    let akhir = sisa
+        .find(|c: char| matches!(c, '\'' | '"' | '<' | '>' | '\\') || c.is_whitespace())
+        .unwrap_or(sisa.len());
+    (akhir > "/pass_md5/".len()).then_some(&sisa[..akhir])
+}
+
+fn token_dood(html: &str, pass: &str) -> Option<String> {
+    if let Some(idx) = html.find("token=") {
+        let token: String = html[idx + "token=".len()..]
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+            .collect();
+        if !token.is_empty() {
+            return Some(token);
+        }
+    }
+    let token = pass.rsplit('/').next()?.trim();
+    (!token.is_empty()).then(|| token.to_string())
+}
+
+fn ambil_teks_dood(
+    http: &dyn HttpGet,
+    url: &str,
+    referer: &str,
+    timeout: u64,
+) -> Result<(u16, String), String> {
+    let req = HttpCall::get(url)
+        .header("user-agent", UA_DOOD)
+        .header("referer", referer)
+        .header(
+            "accept",
+            "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        )
+        .terima_semua_status()
+        .with_timeout(timeout);
+    let res = http
+        .call(&req)
+        .map_err(|e| format!("HTTP: {}", e.message))?;
+    Ok((
+        res.status,
+        String::from_utf8_lossy(res.body.bytes()).into_owned(),
+    ))
+}
+
+fn unduh_dood(http: &dyn HttpGet, url: &str) -> Result<Vec<u8>, String> {
+    let origin = origin_dood(url).ok_or_else(|| "bukan link stream DoodStream".to_string())?;
+    let referer = format!("{origin}/");
+    let (status, html) = ambil_teks_dood(http, url, &referer, 25_000)?;
+    if status != 200 {
+        return Err(format!("halaman stream HTTP {status}"));
+    }
+    let Some(pass) = path_pass_md5(&html) else {
+        let kecil = html.to_ascii_lowercase();
+        if kecil.contains("turnstile") || kecil.contains("captcha") {
+            return Err("stream minta verifikasi Cloudflare Turnstile".to_string());
+        }
+        return Err("link stream tidak ditemukan di halaman video".to_string());
+    };
+    let token = token_dood(&html, pass).ok_or("token stream tidak ditemukan")?;
+    let pass_url = format!("{origin}{pass}");
+    let (status, base) = ambil_teks_dood(http, &pass_url, &referer, 25_000)?;
+    if status != 200 {
+        return Err(format!("pass_md5 HTTP {status}"));
+    }
+    let base = base.trim();
+    if base.is_empty() || base.eq_ignore_ascii_case("RELOAD") || !base.starts_with("https://") {
+        return Err("pass_md5 tidak mengembalikan URL video".to_string());
+    }
+    let direct = if base.to_ascii_lowercase().contains("cloudflarestorage.") {
+        base.to_string()
+    } else {
+        format!(
+            "{base}123456789?token={token}&expiry={}",
+            crate::common::now_ms()
+        )
+    };
+    let req = HttpCall::get(&direct)
+        .header("user-agent", UA_DOOD)
+        .header("referer", &referer)
+        .header("range", "bytes=0-")
+        .terima_semua_status()
+        .with_timeout(180_000);
+    let res = http
+        .call(&req)
+        .map_err(|e| format!("unduh video: {}", e.message))?;
+    if res.status != 200 && res.status != 206 {
+        return Err(format!("CDN video HTTP {}", res.status));
+    }
+    let data = res.body.bytes();
+    if data.is_empty() {
+        return Err("CDN video mengembalikan data kosong".to_string());
+    }
+    if data.len() > BATAS_VIDEO {
+        return Err(format!(
+            "ukuran video {} MB melebihi batas {} MB",
+            data.len() / (1024 * 1024),
+            BATAS_VIDEO / (1024 * 1024)
+        ));
+    }
+    Ok(data.to_vec())
+}
+
+fn balas_video(detail: &Detail, label: &str, bytes: Vec<u8>) -> Reply {
+    let caption = format!("🔞 *{}*\n📥 {}", detail.title, label);
+    Reply::video(
+        MediaSource::bytes(bytes).with_mimetype("video/mp4"),
+        caption,
+    )
+    .with_reaction("✅")
+}
+
 fn ambil_detail(ctx: &Ctx, post_url: &str) -> Result<Detail, Box<Reply>> {
     let body = serde_json::json!({ "url": post_url });
     let v = match api::post_json(ctx.http.as_ref(), "/download/nekopoi", &body) {
@@ -516,19 +646,35 @@ fn unduh_pilihan(ctx: &Ctx, post_ref: &str, idx: usize) -> Reply {
     let Some(pilihan) = opsi.get(idx) else {
         return Reply::text("❌ Pilihan download tidak ditemukan.").with_reaction("❌");
     };
-    let bytes = match super::ytdlp::unduh_langsung(&pilihan.url, 480, 95) {
-        Ok(b) => b,
-        Err(e) => return galat(ctx, &format!("gagal download video: {e}")),
-    };
     let label = pilihan.label.trim_start_matches(|c: char| {
         c == '📥' || c == '▶' || c == '\u{fe0f}' || c.is_whitespace()
     });
-    let caption = format!("🔞 *{}*\n📥 {}", detail.title, label);
-    Reply::video(
-        MediaSource::bytes(bytes).with_mimetype("video/mp4"),
-        caption,
-    )
-    .with_reaction("✅")
+    let mut galat_unduh = if origin_dood(&pilihan.url).is_some() {
+        match unduh_dood(ctx.http.as_ref(), &pilihan.url) {
+            Ok(bytes) => return balas_video(&detail, label, bytes),
+            Err(e) => e,
+        }
+    } else {
+        match super::ytdlp::unduh_langsung(&pilihan.url, 480, 95) {
+            Ok(bytes) => return balas_video(&detail, label, bytes),
+            Err(e) => e,
+        }
+    };
+    for s in &streams {
+        let url = s.url.trim();
+        if url == pilihan.url || origin_dood(url).is_none() {
+            continue;
+        }
+        match unduh_dood(ctx.http.as_ref(), url) {
+            Ok(bytes) => return balas_video(&detail, "Stream", bytes),
+            Err(e) => {
+                if galat_unduh.is_empty() {
+                    galat_unduh = e;
+                }
+            }
+        }
+    }
+    galat(ctx, &format!("gagal download video: {galat_unduh}"))
 }
 
 fn tempat_pakai(prefix: &str) -> String {
@@ -694,6 +840,20 @@ mod tests {
         (oktz_plugin_api::find("nekopoi").unwrap().handler)(ctx(http, args))
     }
 
+    fn run_rute(http: Arc<StubRute>, args: &[&str]) -> Reply {
+        let c = Ctx {
+            prefix: ".".into(),
+            command: "nekopoi".into(),
+            sender: "628111@s.whatsapp.net".into(),
+            chat: "628111@s.whatsapp.net".into(),
+            http,
+            args: args.iter().map(|s| s.to_string()).collect(),
+            text: args.join(" "),
+            ..Default::default()
+        };
+        (oktz_plugin_api::find("nekopoi").unwrap().handler)(c)
+    }
+
     #[test]
     fn cari_mengirim_carousel_lima_kartu_video() {
         let mut items = Vec::new();
@@ -826,6 +986,113 @@ mod tests {
             http.seen.lock().unwrap()[0],
             "https://oktzofc.cv/api/v1/download/nekopoi"
         );
+    }
+
+    #[test]
+    fn dood_mengambil_pass_md5_dan_token() {
+        let html = r#"<script>$.get("/pass_md5/abc/TOKEN123", function(data){})</script>"#;
+        let pass = path_pass_md5(html).unwrap();
+        assert_eq!(pass, "/pass_md5/abc/TOKEN123");
+        assert_eq!(token_dood(html, pass).as_deref(), Some("TOKEN123"));
+        assert_eq!(
+            origin_dood("https://playmogo.com/e/abcdef123").as_deref(),
+            Some("https://playmogo.com")
+        );
+        assert_eq!(
+            origin_dood("https://evil.example/e/x"),
+            Some("https://evil.example".into())
+        );
+        assert_eq!(origin_dood("https://playmogo.com/embed/abc"), None);
+    }
+
+    #[derive(Debug)]
+    struct StubRute {
+        routes: Vec<(String, u16, Vec<u8>)>,
+        seen: Mutex<Vec<String>>,
+    }
+
+    impl StubRute {
+        fn new(routes: Vec<(&str, u16, &[u8])>) -> Arc<Self> {
+            Arc::new(Self {
+                routes: routes
+                    .into_iter()
+                    .map(|(p, s, b)| (p.to_string(), s, b.to_vec()))
+                    .collect(),
+                seen: Mutex::new(Vec::new()),
+            })
+        }
+
+        fn jawab(&self, url: &str) -> HttpResponse {
+            self.seen.lock().unwrap().push(url.to_string());
+            let Some((_, status, body)) = self
+                .routes
+                .iter()
+                .find(|(pola, _, _)| url.contains(pola.as_str()))
+            else {
+                return HttpResponse {
+                    status: 404,
+                    body: HttpBody::Bytes {
+                        data: Arc::from(Vec::new()),
+                        mimetype: None,
+                    },
+                    headers: vec![],
+                };
+            };
+            HttpResponse {
+                status: *status,
+                body: HttpBody::Bytes {
+                    data: Arc::from(body.clone()),
+                    mimetype: None,
+                },
+                headers: vec![],
+            }
+        }
+    }
+
+    impl HttpGet for StubRute {
+        fn get(&self, url: &str) -> Result<HttpResponse, HttpError> {
+            Ok(self.jawab(url))
+        }
+        fn post_json(&self, url: &str, _: &Value) -> Result<HttpResponse, HttpError> {
+            Ok(self.jawab(url))
+        }
+        fn post_form(&self, _: &str, _: &str) -> Result<HttpResponse, HttpError> {
+            unreachable!("cuma JSON/GET")
+        }
+        fn post_multipart(
+            &self,
+            _: &str,
+            _: &[(&str, HttpBody)],
+        ) -> Result<HttpResponse, HttpError> {
+            unreachable!("cuma JSON/GET")
+        }
+    }
+
+    #[test]
+    fn dl_stream_dood_mengirim_video_ke_whatsapp() {
+        let detail = r#"{"success":true,"data":{"post_url":"https://nekopoi.care/?p=65088","title":"Video Uji","links":[],"streams":[{"name":"Stream 1","url":"https://playmogo.com/e/abcdef"}]}}"#;
+        let html = r#"<script>$.get("/pass_md5/abc/TOKEN123", function(data){})</script>"#;
+        let http = StubRute::new(vec![
+            ("/download/nekopoi", 200, detail.as_bytes()),
+            ("playmogo.com/e/", 200, html.as_bytes()),
+            ("/pass_md5/", 200, b"https://cdn.test/"),
+            ("cdn.test/", 200, b"VIDEO"),
+        ]);
+        let r = inti(run_rute(http.clone(), &["dl", "65088", "0"]));
+        let Reply::Video {
+            media: Some(MediaSource::Bytes { data, mimetype }),
+            caption,
+            ..
+        } = r
+        else {
+            panic!("harus video, dapat {r:?}");
+        };
+        assert_eq!(mimetype.as_deref(), Some("video/mp4"));
+        assert_eq!(data.as_ref(), b"VIDEO");
+        assert!(caption.contains("Video Uji"), "{caption}");
+        let seen = http.seen.lock().unwrap();
+        assert!(seen.iter().any(|u| u.contains("/pass_md5/")));
+        assert!(seen.iter().any(|u| u.contains("cdn.test")));
     }
 
     #[test]

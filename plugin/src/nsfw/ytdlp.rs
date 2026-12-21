@@ -119,12 +119,33 @@ pub(crate) fn jalankan(biner: &Path, arg: &[String], batas: Duration) -> Result<
     let jalur_err = std::env::temp_dir().join(format!("{unik}.err"));
     let hasil = jalankan_ke_berkas(biner, arg, batas, &jalur_out, &jalur_err);
     let keluar = baca_terbatas(&jalur_out);
+    let pesan_err = baca_err_ringkas(&jalur_err);
     let _ = std::fs::remove_file(&jalur_out);
     let _ = std::fs::remove_file(&jalur_err);
-    hasil?;
+    hasil.map_err(|e| match pesan_err {
+        Some(pesan) if !pesan.is_empty() => format!("{e}: {pesan}"),
+        _ => e,
+    })?;
     let keluar = keluar?;
     Ok(String::from_utf8(keluar)
         .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()))
+}
+
+fn baca_err_ringkas(jalur: &Path) -> Option<String> {
+    let data = std::fs::read(jalur).ok()?;
+    let teks = String::from_utf8_lossy(&data);
+    let baris = teks
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .rfind(|l| l.starts_with("ERROR:"))
+        .unwrap_or_else(|| {
+            teks.lines()
+                .map(str::trim)
+                .rfind(|l| !l.is_empty())
+                .unwrap_or("")
+        });
+    (!baris.is_empty()).then(|| baris.chars().take(280).collect())
 }
 
 fn baca_terbatas(jalur: &Path) -> Result<Vec<u8>, String> {
@@ -589,6 +610,21 @@ mod tests {
             url_cari_pornhub("big ass & tits"),
             "https://www.pornhub.com/video/search?search=big%20ass%20%26%20tits"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn error_menyertakan_stderr_ytdlp() {
+        let e = jalankan(
+            Path::new("/bin/sh"),
+            &[
+                "-c".into(),
+                "echo 'ERROR: URL tidak didukung' >&2; exit 1".into(),
+            ],
+            Duration::from_secs(5),
+        )
+        .unwrap_err();
+        assert!(e.contains("URL tidak didukung"), "{e}");
     }
 
     #[cfg(unix)]
