@@ -117,7 +117,7 @@ fn quota_error(chats: &Map<String, Value>, with_token: bool) -> Option<String> {
     };
     if per_hour > limit {
         return Some(format!(
-            "❌ *BATAS QUOTA GITHUB*\n\nEstimasi request: *{per_hour}/jam* (maks {limit}/jam{}).\nPerbesar interval atau pasang `GITHUB_TOKEN`.",
+            "❌ *BATAS QUOTA GITHUB*\n\nEstimasi request: *{per_hour}/jam* (maks {limit}/jam{}).\nPerbesar interval atau pasang `GITHUB_TOKEN` di `.env`.",
             if with_token { "" } else { " tanpa token" }
         ));
     }
@@ -186,7 +186,7 @@ fn info_text(ctx: &Ctx) -> String {
     };
     text.push_str(&format!("\nSaluran tujuan: `{saluran_text}`\n"));
     text.push_str(&format!(
-        "Token GitHub: *{}*\n\n",
+        "Token GitHub: *{}* (`GITHUB_TOKEN` di `.env`)\n\n",
         if has_token() { "ada" } else { "tidak ada" }
     ));
     text.push_str("> `.ghwatch <interval> <user/repo>`\n> Interval *1m*–*1h*");

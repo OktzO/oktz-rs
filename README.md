@@ -292,7 +292,7 @@ All runtime settings are loaded from `.env` (copy from `.env.example`) and share
 | **Energy & Anti-Spam** | `ENERGI_*`, `ANTI_SPAM_ENABLED`, `AUTO_WORK_*` |
 | **Logging** | `OKTZ_LOG` (`off\|error\|warn\|info\|debug\|trace`, default `info`), `RUST_LOG` |
 | **Language (i18n)** | `OKTZ_LANG`, `OKTZ_I18N_CACHE`, `OKTZ_LOCALE_DIR` |
-| **External API Keys** | `APIKEY_*`, `GROQ_API_KEY`, `OKTZ_HORDE_*`, `RULE34_*`, `DIGITALOCEAN_*` |
+| **External API Keys** | `APIKEY_*`, `GROQ_API_KEY`, `GITHUB_TOKEN`, `OKTZ_HORDE_*`, `RULE34_*`, `DIGITALOCEAN_*` |
 | **Custom Paths** | `OKTZ_BIN`, `OKTZ_ASSETS_JSON`, `OKTZ_PAYMENT_JSON`, `OKTZ_DONASI_JSON`, `OKTZ_MESSAGES_JSON` |
 
 > [!NOTE]

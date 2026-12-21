@@ -292,7 +292,7 @@ Seluruh pengaturan runtime dibaca dari `.env` (salin dari `.env.example`) oleh b
 | **Energi & Anti-Spam** | `ENERGI_*`, `ANTI_SPAM_ENABLED`, `AUTO_WORK_*` |
 | **Logging** | `OKTZ_LOG` (`off\|error\|warn\|info\|debug\|trace`, default `info`), `RUST_LOG` |
 | **Bahasa (i18n)** | `OKTZ_LANG`, `OKTZ_I18N_CACHE`, `OKTZ_LOCALE_DIR` |
-| **API Key Eksternal** | `APIKEY_*`, `GROQ_API_KEY`, `OKTZ_HORDE_*`, `RULE34_*`, `DIGITALOCEAN_*` |
+| **API Key Eksternal** | `APIKEY_*`, `GROQ_API_KEY`, `GITHUB_TOKEN`, `OKTZ_HORDE_*`, `RULE34_*`, `DIGITALOCEAN_*` |
 | **Path Kustom** | `OKTZ_BIN`, `OKTZ_ASSETS_JSON`, `OKTZ_PAYMENT_JSON`, `OKTZ_DONASI_JSON`, `OKTZ_MESSAGES_JSON` |
 
 > [!NOTE]
