@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use oktz_core::config::Config;
-use oktz_store::turso::{SessionState, TursoStore};
+use oktz_store::turso::SessionState;
 use serde_json::Value;
 
 use crate::pairing_run;
@@ -315,38 +315,14 @@ pub fn quarantine_broken_creds(creds_path: &Path) -> Result<Option<PathBuf>> {
     Ok(Some(tujuan))
 }
 
-async fn restore_from_turso(opts: &BootOptions<'_>) -> Result<()> {
-    let store = TursoStore::bare(
-        opts.cfg.turso.url.trim().to_string(),
-        opts.cfg.turso.auth_token.trim().to_string(),
-    );
-    let conn = store.connect().await?;
-    let snapshot = store
-        .get_session_state(&conn, "main")
-        .await?
-        .context("session_state kosong (scope main)")?;
-    restore_snapshot(&opts.creds_path, &opts.db_path, &snapshot)
-}
-
 pub async fn ensure_session(opts: &BootOptions<'_>) -> Result<PathBuf> {
     let logout = pairing_run::logout_marker_path(&opts.creds_path);
     if creds_ready_file(&opts.creds_path) {
         let _ = fs::remove_file(&logout);
         return Ok(opts.creds_path.clone());
     }
-    let turso_active = opts.cfg.turso.enabled && !opts.cfg.turso.url.trim().is_empty();
-    let marker_ada = logout.exists();
-    if marker_ada {
-        tracing::warn!("sesi terakhir logout; restore Turso dilewati");
-    }
-    if restore_allowed(false, marker_ada, turso_active) {
-        match restore_from_turso(opts).await {
-            Ok(()) => {
-                tracing::info!("sesi dipulihkan dari Turso");
-                return Ok(opts.creds_path.clone());
-            }
-            Err(e) => tracing::error!(error = %e, "restore Turso gagal"),
-        }
+    if logout.exists() {
+        tracing::warn!("sesi terakhir logout; pairing ulang diperlukan");
     }
     if let Some(tujuan) = quarantine_broken_creds(&opts.creds_path)? {
         tracing::warn!(path = %tujuan.display(), "creds tidak sah dikarantina");

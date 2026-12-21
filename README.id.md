@@ -2,7 +2,7 @@
 
 # oktz-rs
 
-**Mesin bot WhatsApp modular berbasis Rust dengan plugin compile-time, dukungan multi-bahasa, dan sinkronisasi sesi Turso.**
+**Mesin bot WhatsApp modular berbasis Rust dengan plugin compile-time, dukungan multi-bahasa, dan backup database Turso.**
 
 <p>
   <a href="https://github.com/OktzO/oktz-rs/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/OktzO/oktz-rs/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI&labelColor=18181b" alt="Status CI" /></a>
@@ -58,8 +58,8 @@ Repositori ini **tidak menyimpan binary hasil compile**. Saat pertama kali dijal
       Handler plugin dibungkus <code>catch_unwind</code> agar panic tidak mematikan bot, dipadukan dengan <code>jemalloc</code> (decay 5 detik) untuk menahan lonjakan RSS.
     </td>
     <td width="50%" valign="top">
-      <strong>Sinkronisasi Sesi Cloud</strong><br />
-      Database ratchet SQLite lokal &amp; JSON store dicerminkan write-behind ke Turso lengkap dengan snapshot sesi untuk pindah panel tanpa pairing ulang.
+      <strong>Backup Database Cloud</strong><br />
+      File database JSON &amp; tabel SQLite non-sesi dibackup otomatis ke Turso dengan retry, dedupe, dan flush final saat shutdown.
     </td>
   </tr>
   <tr>
@@ -98,7 +98,7 @@ flowchart TD
 
   subgraph DATA["Persistensi"]
     direction LR
-    STORE[("oktz-store<br/>JSON + SQLite")] <--> TURSO[("snapshot Turso")]
+    STORE[("oktz-store<br/>JSON + SQLite")] <--> TURSO[("backup database Turso")]
   end
 
   WA_CRATE --> ROUTER
@@ -121,7 +121,7 @@ flowchart TD
 - **Registry saat compile.** `#[plugin]` menghasilkan distributed slice `linkme`—tidak ada dynamic loading maupun file manifest. Binary root wajib mereferensikan crate plugin (`use_plugin_crates()`), kalau tidak linker membuang slice-nya dan registry menjadi kosong.
 - **Satu bentuk handler.** Setiap plugin adalah `fn(Ctx) -> Reply`; `Reply` adalah model bertipe kuat (teks, kutipan, gambar, video, audio, stiker, kontak, tombol, …), sehingga serialisasi pesan tetap dikelola router dan `oktz-wa`.
 - **State lewat `Ctx`.** Unduh media, baca/tulis field user dan grup, kirim mention, baca config, terjemahkan teks, panggil HTTP, kelola jadibot, dan periksa pesan kutipan lewat accessor eksplisit.
-- **Persistensi write-behind.** Store bot berupa blob JSON yang disinkronkan write-behind ke Turso; seluruh sesi (DB SQLite + creds + marker) di-snapshot supaya panel bisa pindah mesin tanpa pairing ulang.
+- **Persistensi write-behind.** Data database (JSON store/file + tabel SQLite non-sesi) dibackup write-behind ke Turso dengan retry, dedupe berbasis hash, dan flush final saat shutdown; kredensial/DB ratchet sesi WhatsApp tetap lokal.
 
 ---
 
@@ -133,7 +133,7 @@ flowchart TD
 git clone https://github.com/OktzO/oktz-rs
 cd oktz-rs
 cp .env.example .env      # isi minimal OWNER_NUMBERS dan PAIRING_NUMBER
-node launcher.js          # creds lokal -> pulihkan Turso -> pairing -> run
+node launcher.js          # creds lokal -> pairing -> run
 ```
 
 ### Mode Launcher
@@ -148,8 +148,7 @@ node launcher.js          # creds lokal -> pulihkan Turso -> pairing -> run
 ### Alur Startup Bawaan
 
 1. **Sesi lokal ditemukan** — `storage/session/creds.json` ada dan sudah paired → `oktz boot` langsung menjalankan bot.
-2. **Pemulihan dari Turso** — Belum ada sesi lokal, `TURSO_ENABLED=true`, dan `TURSO_URL` + `TURSO_AUTH_TOKEN` terisi → perintah Rust `boot` memulihkan snapshot `session_state` scope `main` (DB SQLite + creds + marker), menulis `database/wa/oktz-run.db`, `creds.json`, dan `.ident`, lalu menjalankan bot.
-3. **Pairing baru** — Belum ada sesi lokal maupun Turso → perintah Rust `boot` menjalankan pairing code (atau QR saat `USE_PAIRING_CODE=false`), menyimpan `creds.json`, lalu menjalankan bot.
+2. **Pairing baru** — Belum ada sesi lokal → perintah Rust `boot` menjalankan pairing code (atau QR saat `USE_PAIRING_CODE=false`), menyimpan `creds.json`, lalu menjalankan bot. Sesi WhatsApp tidak dibackup ke Turso.
 
 > [!IMPORTANT]
 > Setelah pairing berhasil, kredensial disimpan di `storage/session/creds.json` dan sesi ratchet Signal disimpan di `database/wa/oktz-run.db`. Pastikan **kedua direktori tersebut bersifat persisten** antar-restart.
@@ -177,7 +176,7 @@ node launcher.js          # creds lokal -> pulihkan Turso -> pairing -> run
 | **Start Configuration (`done`)** | `oktz bot online` (atau `{}` agar langsung berstatus Running) |
 
 1. Upload atau clone repositori ini ke direktori server.
-2. Salin `.env.example` menjadi `.env` lalu isi kredensial (`PAIRING_NUMBER` untuk pairing baru, atau `TURSO_*` untuk memulihkan sesi otomatis).
+2. Salin `.env.example` menjadi `.env` lalu isi kredensial (`PAIRING_NUMBER` untuk pairing baru, atau `TURSO_*` untuk backup database otomatis).
 3. Jalankan server—sinyal stop panel diteruskan bersih ke binary Rust, dan exit code binary menjadi exit code launcher.
 
 > [!TIP]
@@ -197,7 +196,7 @@ oktz-rs/
 │   ├── oktz-router/             # Serializer event, parser command, gate, izin
 │   ├── oktz-plugin-api/         # Ctx, Reply, registry, helper stiker/ffmpeg/HTTP
 │   ├── oktz-plugin-macros/      # Procedural macro #[plugin]
-│   ├── oktz-store/              # JSON store, DB sesi, sinkron snapshot Turso
+│   ├── oktz-store/              # JSON store, DB sesi, backup database Turso
 │   └── oktz-scraper/            # Scraper native Rust (YouTube, X/Twitter, Google, …)
 ├── plugin/
 │   ├── src/lib.rs               # 34 modul kategori + test registry compile-time
@@ -391,7 +390,7 @@ Direktori `vendor/` memuat crate upstream hasil patch (`wacore` statis dengan al
 - **Cakupan plugin:** Lebih dari 800 plugin terdaftar; command yang membutuhkan layanan atau aset eksternal yang tidak tersedia mengembalikan jalur error normalnya.
 - **Tampilan pairing QR:** Pairing QR mencetak payload mentah ke konsol, belum dirender menjadi gambar/ASCII QR.
 - **Batasan Jadibot:** Terpusat dan khusus premium—maksimal 2 nomor per pengguna, batas global lewat `.setjadibotlimit` atau `JADIBOT_MAX_TOTAL` (default `8`). Sesi disimpan di scope `main:jadibot:<owner>:<number>` dan dibersihkan otomatis saat premium habis. `JADIBOT_MEM_GUARD_MB` (default `700`, `0` = mati) menghentikan sesi bila RSS melampaui batas. Kode pairing berlaku 3 menit dengan auto-logout jika gagal, dan balasan `.jadibot` menyertakan tombol **Batalkan** (setara `.bataljadibot <nomor>`).
-- **Skema Turso:** Store bot disimpan sebagai blob JSON di tabel `stores`, dan snapshot sesi utuh berada di `session_state` scope `main` (DB SQLite gzip+base64, `creds.json`, `.ident`) yang ditulis berkala oleh bot Rust lalu dipulihkan `oktz boot` saat lokal kosong. Logout menghapus snapshot (menyimpan cadangan `purged-<ts>` selama 24 jam). Tabel lama `session_creds` / `session_keys` sudah tidak dipakai untuk sinkronisasi.
+- **Skema Turso:** Store bot disimpan sebagai blob JSON di tabel `stores` (upsert berbasis hash konten), dan file database JSON lain / snapshot SQLite non-sesi disimpan di `database_files`. Backup retry dengan backoff, skip hash yang sama, restore file yang hilang saat boot, dan flush final saat shutdown. Artefak sesi WhatsApp (`creds.json`, `oktz-run.db`, `session_state`) tidak dibackup/direstore; row `session_state` legacy dihapus saat logout tanpa membuat backup baru.
 
 ---
 

@@ -407,6 +407,10 @@ impl StoreContext {
         self.dirty.store(true, std::sync::atomic::Ordering::Release);
     }
 
+    pub fn is_dirty_turso(&self) -> bool {
+        self.dirty.load(std::sync::atomic::Ordering::Acquire)
+    }
+
     /// Ganti snapshot pipeline (dipakai restore boot Turso).
     pub fn swap_snapshot(&self, store: JsonStore) {
         *self.snapshot.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(store);

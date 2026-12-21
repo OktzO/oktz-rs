@@ -75,6 +75,10 @@ pub mod keys {
         pub const BOT_TURSO_CONNECT_FLUSH_FAILED: &str = "log.bot.turso_connect_flush_failed";
         pub const BOT_TURSO_SESSION_CHANGED: &str = "log.bot.turso_session_changed";
         pub const BOT_TURSO_CREDS_UNREADABLE: &str = "log.bot.turso_creds_unreadable";
+        pub const BOT_TURSO_FILES_FAILED: &str = "log.bot.turso_files_failed";
+        pub const BOT_TURSO_FILES_RESTORED: &str = "log.bot.turso_files_restored";
+        pub const BOT_TURSO_FINAL_FAILED: &str = "log.bot.turso_final_failed";
+        pub const BOT_TURSO_FINAL_DONE: &str = "log.bot.turso_final_done";
         pub const BOT_STORE_TC_PRUNED: &str = "log.bot.store_tc_pruned";
         pub const BOT_STORE_TC_PRUNE_FAILED: &str = "log.bot.store_tc_prune_failed";
         pub const BOT_SESSION_PRUNE_FAILED: &str = "log.bot.session_prune_failed";

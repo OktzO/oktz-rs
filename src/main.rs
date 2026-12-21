@@ -734,6 +734,7 @@ async fn run_inner(
             // sebelum proses keluar dan panel me-restart launcher.
             ops.tunggu_logout().await;
             metrik.abort();
+            let _ = handle.shutdown().await;
             ops.hentikan().await;
             match hasil_keluar_bot(&outcome) {
                 Ok(()) => {
@@ -776,8 +777,8 @@ async fn run_inner(
                 ),
             );
             metrik.abort();
-            ops.hentikan().await;
             let _ = handle.shutdown().await;
+            ops.hentikan().await;
             Ok(())
         }
     }

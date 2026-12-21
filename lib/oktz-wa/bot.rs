@@ -15,6 +15,7 @@ use whatsapp_rust::prelude::*;
 use crate::creds;
 use crate::pairing_run::{self, FalseLogoutGuard, PurgePlan};
 use crate::pipeline::{ClientSender, Identity, Pipeline, StoreContext};
+use crate::turso_backup::{backup_paths, collect_database_files, restore_missing_files};
 use crate::ui;
 
 /// Env yang memberi tahu jalur produksi di mana `creds.json` berada.
@@ -435,16 +436,14 @@ pub struct PipelineWiring {
     live: Mutex<Option<Arc<Pipeline>>>,
     turso: Mutex<Option<(oktz_store::turso::TursoStore, std::time::Duration)>>,
     turso_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
-    turso_boot: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    turso_boot_selesai: AtomicBool,
+    backup_root: PathBuf,
+    backup_settings_rel: String,
     jadibot: Mutex<Option<Arc<crate::jadibot::JadibotManager>>>,
     jadibot_guard: Mutex<Option<tokio::task::JoinHandle<()>>>,
     jadibot_restore: Mutex<Option<tokio::task::JoinHandle<()>>>,
     dihentikan: AtomicBool,
-    /// Mtime db session yang terakhir ter-snapshot ke Turso.
-    session_mtime_terakhir: Mutex<Option<u128>>,
     session_scope: String,
-    session_creds_path: Option<PathBuf>,
-    session_store_path: Option<PathBuf>,
 }
 
 pub struct OpsPenutup {
@@ -532,6 +531,7 @@ pub fn wiring_from_shared(
             StoreContext::new(Arc::new(store))
         }
     };
+    let (backup_root, backup_settings_rel) = backup_paths(settings);
     Ok(PipelineWiring {
         ctx,
         identity: load_identity(settings, owners),
@@ -548,15 +548,14 @@ pub fn wiring_from_shared(
         live: Mutex::new(None),
         turso: Mutex::new(None),
         turso_task: Mutex::new(None),
-        turso_boot: Mutex::new(None),
+        turso_boot_selesai: AtomicBool::new(false),
+        backup_root,
+        backup_settings_rel,
         jadibot: Mutex::new(None),
         jadibot_guard: Mutex::new(None),
         jadibot_restore: Mutex::new(None),
         dihentikan: AtomicBool::new(false),
-        session_mtime_terakhir: Mutex::new(None),
         session_scope: "main".to_string(),
-        session_creds_path: None,
-        session_store_path: None,
     })
 }
 
@@ -569,17 +568,9 @@ impl PipelineWiring {
         store: oktz_store::turso::TursoStore,
         interval: std::time::Duration,
     ) {
-        *self.turso.lock().unwrap_or_else(|e| e.into_inner()) = Some((store.clone(), interval));
-        // Boot sync butuh runtime async; `connect_device` selalu dipanggil di
-        // dalam tokio, jadi spawn task sekali-jalan cukup — wiring-nya `Arc`.
-        let this = Arc::clone(self);
-        let h = tokio::spawn(async move {
-            this.turso_boot_once(store).await;
-            if !this.dihentikan.load(Ordering::Acquire) {
-                this.spawn_flush_task();
-            }
-        });
-        *self.turso_boot.lock().unwrap_or_else(|e| e.into_inner()) = Some(h);
+        *self.turso.lock().unwrap_or_else(|e| e.into_inner()) = Some((store, interval));
+        self.turso_boot_selesai.store(false, Ordering::Release);
+        self.spawn_flush_task();
     }
 
     pub fn pasang_jadibot_manager(
@@ -636,15 +627,6 @@ impl PipelineWiring {
         if let Some(p) = live {
             p.shutdown().await;
         }
-        let boot = self
-            .turso_boot
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take();
-        if let Some(h) = boot {
-            h.abort();
-            let _ = h.await;
-        }
         let flush = self
             .turso_task
             .lock()
@@ -654,76 +636,35 @@ impl PipelineWiring {
             h.abort();
             let _ = h.await;
         }
+        let ada_turso = self
+            .turso
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_some();
+        if ada_turso {
+            match tokio::time::timeout(
+                std::time::Duration::from_secs(20),
+                self.sync_turso_once(true, true),
+            )
+            .await
+            {
+                Ok(true) => {
+                    tracing::info!("{}", i18n::log_text(i18n_log::BOT_TURSO_FINAL_DONE))
+                }
+                Ok(false) => {
+                    tracing::warn!("{}", i18n::log_text(i18n_log::BOT_TURSO_FINAL_FAILED))
+                }
+                Err(_) => {
+                    tracing::warn!("{}", i18n::log_text(i18n_log::BOT_TURSO_FINAL_FAILED))
+                }
+            }
+        }
         *self.live.lock().unwrap_or_else(|e| e.into_inner()) = None;
         *self.turso.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 
-    /// Boot sync sekali: seed/restore store JSON + snapshot session pertama.
-    /// Turso mati = warning.
-    async fn turso_boot_once(&self, store: oktz_store::turso::TursoStore) {
-        match store.connect().await {
-            Ok(conn) => {
-                if let Err(e) = store.ensure_tables(&conn).await {
-                    tracing::warn!(error = %e, "{}", i18n::log_text(i18n_log::BOT_TURSO_ENSURE_TABLES_FAILED));
-                    return;
-                }
-                if let Err(e) = self.boot_sync_turso(&store, &conn).await {
-                    tracing::warn!(error = %e, "{}", i18n::log_text(i18n_log::BOT_TURSO_BOOT_SYNC_FAILED));
-                }
-                // Snapshot session pertama (best-effort): db utuh → session_state.
-                if let Some(db_path) = self.session_db_path() {
-                    match self.snapshot_session(&store, &conn, &db_path).await {
-                        Ok(true) => {
-                            tracing::info!("{}", i18n::log_text(i18n_log::BOT_TURSO_SESSION_STORED))
-                        }
-                        Ok(false) => {}
-                        Err(e) => {
-                            tracing::warn!(error = %e, "{}", i18n::log_text(i18n_log::BOT_TURSO_SNAPSHOT_FAILED))
-                        }
-                    }
-                }
-            }
-            Err(e) => {
-                tracing::warn!(error = %e, "{}", i18n::log_text(i18n_log::BOT_TURSO_CONNECT_FAILED))
-            }
-        }
-    }
-
-    /// Lokasi db session SQLite, kalau ada. `database/wa/oktz-run.db` mengikuti
-    /// `main.rs::run`.
-    fn session_db_path(&self) -> Option<PathBuf> {
-        if let Some(path) = &self.session_store_path {
-            return path.exists().then(|| path.clone());
-        }
-        // Turunan settings.json → database dir → sibling `wa/oktz-run.db`.
-        // settings.json bisa di root `database/` (sibling `wa/`) atau di
-        // `database/main/` (parent berisi `wa/`).
-        let dir = self.ctx.path.parent()?;
-        let kandidat = [
-            dir.join("wa").join("oktz-run.db"),
-            dir.parent()
-                .map(|p| p.join("wa"))
-                .unwrap_or_default()
-                .join("oktz-run.db"),
-        ];
-        kandidat.into_iter().find(|p| p.exists())
-    }
-
-    async fn snapshot_session(
-        &self,
-        store: &oktz_store::turso::TursoStore,
-        conn: &libsql::Connection,
-        db_path: &Path,
-    ) -> Result<bool> {
-        match &self.session_creds_path {
-            Some(creds) => {
-                snapshot_session_to_turso_with(store, conn, db_path, creds, &self.session_scope)
-                    .await
-            }
-            None => snapshot_session_to_turso(store, conn, db_path).await,
-        }
-    }
-
+    /// Boot sync: seed/restore `stores` + restore file `database_files` yang
+    /// belum ada lokal. Turso mati = warning.
     /// Boot sync store JSON — tiga cabang (plan Review Focus #2/#3):
     /// Turso kosong + lokal terisi → seed Turso; Turso terisi + lokal kosong →
     /// restore ke lokal; keduanya terisi → lokal menang.
@@ -783,11 +724,31 @@ impl PipelineWiring {
             ),
             (false, false) => {}
         }
+        let metas = t.list_database_files(conn).await?;
+        if !metas.is_empty() {
+            let mut files = Vec::with_capacity(metas.len());
+            for meta in metas {
+                if let Some(file) = t.get_database_file(conn, &meta.path).await? {
+                    files.push(file);
+                }
+            }
+            let n = restore_missing_files(&self.backup_root, &files)?;
+            if n > 0 {
+                ui::sistem(
+                    "turso",
+                    ui::CYAN,
+                    &i18n::log_fill(
+                        i18n_log::BOT_TURSO_FILES_RESTORED,
+                        &[("n", &ui::f("", &n.to_string()))],
+                    ),
+                );
+            }
+        }
         Ok(())
     }
 
-    /// Task flush write-behind: tiap interval, kalau kotor → kirim ke Turso.
-    /// Gagal = warning + flag kotor dipasang lagi (coba siklus berikutnya).
+    /// Task sinkronisasi Turso: boot sync sekali, lalu flush berkala.
+    /// Gagal = warning; data tetap dibandingkan ulang siklus berikutnya.
     pub fn spawn_flush_task(self: &Arc<Self>) {
         if self.dihentikan.load(Ordering::Acquire) {
             return;
@@ -801,6 +762,10 @@ impl PipelineWiring {
         let this = Arc::clone(self);
         let h = tokio::spawn(async move {
             loop {
+                if this.dihentikan.load(Ordering::Acquire) {
+                    break;
+                }
+                this.sync_turso_once(true, false).await;
                 let interval = this
                     .turso
                     .lock()
@@ -809,83 +774,211 @@ impl PipelineWiring {
                     .map(|(_, iv)| *iv)
                     .unwrap_or(std::time::Duration::from_secs(15));
                 tokio::time::sleep(interval).await;
-                this.flush_once_turso().await;
             }
         });
         *self.turso_task.lock().unwrap_or_else(|e| e.into_inner()) = Some(h);
     }
 
-    /// Satu siklus flush. `pub(crate)` supaya test bisa memanggil langsung.
+    /// Satu siklus flush tanpa boot sync (dipakai test / kompatibilitas).
     pub async fn flush_once_turso(&self) {
+        let _ = self.sync_turso_once(false, false).await;
+    }
+
+    async fn sync_turso_once(&self, allow_boot: bool, force: bool) -> bool {
         let Some((store, _)) = self.turso.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
-            return;
-        };
-        let ada_tulisan_disk = self.ambil_tulisan_disk_session();
-        let kotor = self.ctx.take_dirty_turso();
-        if !kotor && !ada_tulisan_disk {
-            return;
-        }
-        match store.connect().await {
-            Ok(conn) => {
-                if let Err(e) = store.ensure_tables(&conn).await {
-                    tracing::warn!(error = %e, "{}", i18n::log_text(i18n_log::BOT_TURSO_ENSURE_TABLES_FLUSH_FAILED));
-                    self.ctx.mark_dirty_turso();
-                    self.kembalikan_tulisan_disk_session();
-                    return;
-                }
-                if kotor && let Err(e) = self.ctx.flush_turso(&store, &conn).await {
-                    tracing::warn!(error = %e, "{}", i18n::log_text(i18n_log::BOT_TURSO_FLUSH_FAILED));
-                    self.ctx.mark_dirty_turso();
-                }
-                // Snapshot session (db utuh) — hanya kalau db berubah sejak
-                // snapshot terakhir. ponytail: mtime cukup; upgrade path:
-                // hook tulisan store.
-                if ada_tulisan_disk
-                    && let Some(db_path) = self.session_db_path()
-                    && let Err(e) = self.snapshot_session(&store, &conn, &db_path).await
-                {
-                    tracing::warn!(error = %e, "{}", i18n::log_text(i18n_log::BOT_TURSO_SNAPSHOT_RETRY_FAILED));
-                    self.kembalikan_tulisan_disk_session();
-                }
-            }
-            Err(e) => {
-                tracing::warn!(error = %e, "{}", i18n::log_text(i18n_log::BOT_TURSO_CONNECT_FLUSH_FAILED));
-                self.ctx.mark_dirty_turso();
-                self.kembalikan_tulisan_disk_session();
-            }
-        }
-    }
-
-    fn kembalikan_tulisan_disk_session(&self) {
-        *self
-            .session_mtime_terakhir
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = None;
-    }
-
-    /// Mtime db session berubah sejak cek terakhir? Simpan mtime terakhir
-    /// yang terlihat; `true` = ada tulisan baru (atau pertama kali terlihat).
-    fn ambil_tulisan_disk_session(&self) -> bool {
-        let Some(db_path) = self.session_db_path() else {
             return false;
         };
-        let mtime = std::fs::metadata(&db_path)
-            .and_then(|m| m.modified())
-            .ok()
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|d| d.as_millis());
-        let mut slot = self
-            .session_mtime_terakhir
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        match (mtime, *slot) {
-            (Some(t), Some(last)) if t == last => false,
-            (Some(t), _) => {
-                *slot = Some(t);
-                true
+        let conn = match oktz_store::turso::with_retry(
+            4,
+            std::time::Duration::from_millis(300),
+            || async {
+                let conn = store.connect().await?;
+                store.ensure_tables(&conn).await?;
+                Ok(conn)
+            },
+        )
+        .await
+        {
+            Ok(c) => c,
+            Err(e) => {
+                tracing::warn!(
+                    error = %e,
+                    "{}",
+                    i18n::log_text(i18n_log::BOT_TURSO_CONNECT_FLUSH_FAILED)
+                );
+                return false;
             }
-            (None, _) => false,
+        };
+        if allow_boot && !self.turso_boot_selesai.load(Ordering::Acquire) {
+            match oktz_store::turso::with_retry(
+                3,
+                std::time::Duration::from_millis(300),
+                || async {
+                    self.boot_sync_turso(&store, &conn)
+                        .await
+                        .map_err(|e| oktz_core::error::Error::Config(e.to_string()))
+                },
+            )
+            .await
+            {
+                Ok(()) => self.turso_boot_selesai.store(true, Ordering::Release),
+                Err(e) => {
+                    tracing::warn!(
+                        error = %e,
+                        "{}",
+                        i18n::log_text(i18n_log::BOT_TURSO_BOOT_SYNC_FAILED)
+                    );
+                    return false;
+                }
+            }
         }
+        let stores_ok = self.flush_stores_turso(&store, &conn, force).await;
+        let files_ok = self.flush_files_turso(&store, &conn).await;
+        stores_ok && files_ok
+    }
+
+    async fn flush_stores_turso(
+        &self,
+        store: &oktz_store::turso::TursoStore,
+        conn: &libsql::Connection,
+        force: bool,
+    ) -> bool {
+        let kotor = self.ctx.take_dirty_turso();
+        if !kotor && !force {
+            return true;
+        }
+        let keys: Vec<String> = self
+            .ctx
+            .snapshot()
+            .all()
+            .as_object()
+            .map(|o| o.keys().cloned().collect())
+            .unwrap_or_default();
+        let remote = match oktz_store::turso::with_retry(
+            3,
+            std::time::Duration::from_millis(300),
+            || async { store.list_store_hashes(conn).await },
+        )
+        .await
+        {
+            Ok(v) => v,
+            Err(e) => {
+                self.ctx.mark_dirty_turso();
+                tracing::warn!(
+                    error = %e,
+                    "{}",
+                    i18n::log_text(i18n_log::BOT_TURSO_FLUSH_FAILED)
+                );
+                return false;
+            }
+        };
+        let mut ok = true;
+        let mut last_err = None;
+        for key in keys {
+            let Some(value) = self.ctx.snapshot().get(&key).cloned() else {
+                continue;
+            };
+            let Ok(data) = serde_json::to_string(&value) else {
+                ok = false;
+                continue;
+            };
+            let hash = oktz_store::turso::content_hash(data.as_bytes());
+            if remote.get(&key).is_some_and(|h| h == &hash) {
+                continue;
+            }
+            let res =
+                oktz_store::turso::with_retry(3, std::time::Duration::from_millis(300), || async {
+                    store.put_store_if_changed(conn, &key, &value).await
+                })
+                .await;
+            if let Err(e) = res {
+                last_err = Some(e.to_string());
+                ok = false;
+            }
+        }
+        if !ok {
+            self.ctx.mark_dirty_turso();
+            if let Some(e) = last_err {
+                tracing::warn!(error = %e, "{}", i18n::log_text(i18n_log::BOT_TURSO_FLUSH_FAILED));
+            }
+        }
+        ok
+    }
+
+    async fn flush_files_turso(
+        &self,
+        store: &oktz_store::turso::TursoStore,
+        conn: &libsql::Connection,
+    ) -> bool {
+        let root = self.backup_root.clone();
+        let settings_rel = self.backup_settings_rel.clone();
+        let entries = match tokio::task::spawn_blocking(move || {
+            collect_database_files(&root, Some(&settings_rel))
+        })
+        .await
+        {
+            Ok(entries) => entries,
+            Err(e) => {
+                tracing::warn!(
+                    error = %e,
+                    "{}",
+                    i18n::log_text(i18n_log::BOT_TURSO_FILES_FAILED)
+                );
+                return false;
+            }
+        };
+        if entries.is_empty() {
+            return true;
+        }
+        let remote: std::collections::HashMap<String, String> = match oktz_store::turso::with_retry(
+            3,
+            std::time::Duration::from_millis(300),
+            || async { store.list_database_files(conn).await },
+        )
+        .await
+        {
+            Ok(list) => list.into_iter().map(|m| (m.path, m.sha256)).collect(),
+            Err(e) => {
+                tracing::warn!(
+                    error = %e,
+                    "{}",
+                    i18n::log_text(i18n_log::BOT_TURSO_FILES_FAILED)
+                );
+                return false;
+            }
+        };
+        let mut ok = true;
+        let mut last_err = None;
+        for entry in entries {
+            if remote.get(&entry.path).is_some_and(|h| h == &entry.sha256) {
+                continue;
+            }
+            let res =
+                oktz_store::turso::with_retry(3, std::time::Duration::from_millis(300), || async {
+                    store
+                        .put_database_file(
+                            conn,
+                            &entry.path,
+                            entry.kind,
+                            &entry.data,
+                            &entry.sha256,
+                        )
+                        .await
+                })
+                .await;
+            if let Err(e) = res {
+                last_err = Some(e.to_string());
+                ok = false;
+            }
+        }
+        if let Some(e) = last_err {
+            tracing::warn!(
+                error = %e,
+                "{}",
+                i18n::log_text(i18n_log::BOT_TURSO_FILES_FAILED)
+            );
+        }
+        ok
     }
 
     /// Pasang pipeline ke bus event. Aman dipanggil berulang.
@@ -1595,13 +1688,8 @@ where
             let bot_id = w.bot_id.clone();
             w.ctx
                 .set_bot_context(&bot_id, params.session_scope.starts_with("main:jadibot:"));
-            if !params.creds_path.as_os_str().is_empty() {
-                w.session_creds_path = Some(params.creds_path.clone());
-            }
-            w.session_store_path = Some(params.store_path.clone());
-            // Mirror Turso (Task 2/4 plan): boot sync sekali, lalu flush
-            // write-behind tiap interval. Turso mati = warning, bukan gagal
-            // boot.
+            // Mirror Turso: backup database JSON + SQLite non-sesi, retry,
+            // flush final saat shutdown. Turso mati = warning, bukan gagal boot.
             if let Some(t) = turso_conn.as_ref() {
                 let wiring = Arc::new(w);
                 wiring.boot_and_spawn_turso(t.clone(), interval);
@@ -2169,80 +2257,178 @@ mod tests {
     }
 
     #[test]
-    fn session_db_path_sits_next_to_settings() {
-        let dir = std::env::temp_dir().join(format!(
-            "oktz-sessdb-{}",
-            SEQ_TEST.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(dir.join("wa")).unwrap();
-        std::fs::write(dir.join("settings.json"), "{}").unwrap();
-        std::fs::write(dir.join("wa").join("oktz-run.db"), "").unwrap();
-        let wiring = wiring_from(&dir.join("settings.json"), Vec::<String>::new(), "bot").unwrap();
+    fn backup_paths_derives_database_root_and_settings_rel() {
         assert_eq!(
-            wiring.session_db_path(),
-            Some(dir.join("wa").join("oktz-run.db"))
+            backup_paths(Path::new("./database/main/settings.json")),
+            (
+                PathBuf::from("./database"),
+                "main/settings.json".to_string()
+            )
         );
-    }
-
-    #[test]
-    fn snapshot_gagal_menandai_sesi_kotor_lagi() {
-        let dir = std::env::temp_dir().join(format!(
-            "oktz-retry-{}",
-            SEQ_TEST.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join("wa")).unwrap();
-        std::fs::write(dir.join("settings.json"), "{}").unwrap();
-        std::fs::write(dir.join("wa").join("oktz-run.db"), "db").unwrap();
-        let wiring = wiring_from(&dir.join("settings.json"), Vec::<String>::new(), "bot").unwrap();
-
-        assert!(
-            wiring.ambil_tulisan_disk_session(),
-            "tulisan pertama terdeteksi"
+        let tmp = std::env::temp_dir()
+            .join("oktz-root-test")
+            .join("settings.json");
+        assert_eq!(
+            backup_paths(&tmp),
+            (
+                std::env::temp_dir().join("oktz-root-test"),
+                "settings.json".to_string()
+            )
         );
-        assert!(!wiring.ambil_tulisan_disk_session(), "mtime sudah tercatat");
-        wiring.kembalikan_tulisan_disk_session();
-        assert!(
-            wiring.ambil_tulisan_disk_session(),
-            "snapshot gagal harus diulang"
-        );
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[tokio::test]
-    async fn flush_connect_gagal_menandai_sesi_kotor_lagi() {
+    async fn flush_backup_uploads_json_database_and_skips_session() {
+        use oktz_store::turso::TursoStore;
+        let root = std::env::temp_dir().join(format!(
+            "oktz-backup-flush-{}",
+            SEQ_TEST.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let db_dir = root.join("database");
+        std::fs::create_dir_all(db_dir.join("main")).unwrap();
+        std::fs::create_dir_all(db_dir.join("wa")).unwrap();
+        let settings = db_dir.join("main/settings.json");
+        std::fs::write(&settings, r#"{"users":{"628111":{"koin":3}}}"#).unwrap();
+        std::fs::write(db_dir.join("main/prefix.json"), r#"{"prefix":"!"}"#).unwrap();
+        std::fs::write(db_dir.join("wa/oktz-run.db"), "session").unwrap();
+        std::fs::write(db_dir.join("main/creds.json"), "{}").unwrap();
+        let wiring = Arc::new(wiring_from(&settings, Vec::<String>::new(), "bot").unwrap());
+        let db = libsql::Builder::new_local(":memory:")
+            .build()
+            .await
+            .unwrap();
+        let conn = db.connect().unwrap();
+        let t = TursoStore::with_conn(conn.clone());
+        t.ensure_tables(&conn).await.unwrap();
+        *wiring.turso.lock().unwrap() = Some((t.clone(), std::time::Duration::from_secs(15)));
+
+        wiring
+            .ctx
+            .apply(
+                &[oktz_plugin_api::Mutation::SetUser {
+                    jid: "628222@s.whatsapp.net".into(),
+                    data: serde_json::json!({ "koin": 7 }),
+                }],
+                1_000,
+            )
+            .unwrap();
+        wiring.flush_once_turso().await;
+
+        let users = t.load_store(&conn, "users").await.unwrap().unwrap();
+        assert_eq!(users["628222"]["koin"], 7);
+        let metas: Vec<String> = t
+            .list_database_files(&conn)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|m| m.path)
+            .collect();
+        assert_eq!(metas, vec!["main/prefix.json"]);
+        let prefix = t
+            .get_database_file(&conn, "main/prefix.json")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(prefix.kind, "json");
+        assert_eq!(prefix.data, r#"{"prefix":"!"}"#);
+        assert!(
+            t.list_session_scopes(&conn).await.unwrap().is_empty(),
+            "session tidak boleh ditulis ke Turso"
+        );
+
+        // Putaran kedua dengan isi sama: tidak ada tulis ulang.
+        wiring.ctx.mark_dirty_turso();
+        let before = t.list_store_hashes(&conn).await.unwrap();
+        wiring.flush_once_turso().await;
+        assert_eq!(before, t.list_store_hashes(&conn).await.unwrap());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn boot_sync_restores_missing_database_files_only() {
+        use oktz_store::turso::{TursoStore, content_hash};
+        let root = std::env::temp_dir().join(format!(
+            "oktz-backup-restore-{}",
+            SEQ_TEST.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let db_dir = root.join("database");
+        std::fs::create_dir_all(db_dir.join("main")).unwrap();
+        let settings = db_dir.join("main/settings.json");
+        std::fs::write(&settings, r#"{"settings":{"selfMode":false}}"#).unwrap();
+        std::fs::write(db_dir.join("main/ada.json"), r#"{"lokal":true}"#).unwrap();
+        let wiring = wiring_from(&settings, Vec::<String>::new(), "bot").unwrap();
+
+        let db = libsql::Builder::new_local(":memory:")
+            .build()
+            .await
+            .unwrap();
+        let conn = db.connect().unwrap();
+        let t = TursoStore::with_conn(conn.clone());
+        t.ensure_tables(&conn).await.unwrap();
+        t.put_database_file(
+            &conn,
+            "main/prefix.json",
+            "json",
+            r#"{"prefix":"!"}"#,
+            &content_hash(br#"{"prefix":"!"}"#),
+        )
+        .await
+        .unwrap();
+        t.put_database_file(
+            &conn,
+            "main/ada.json",
+            "json",
+            r#"{"remote":true}"#,
+            &content_hash(br#"{"remote":true}"#),
+        )
+        .await
+        .unwrap();
+
+        wiring.boot_sync_turso(&t, &conn).await.unwrap();
+        assert_eq!(
+            std::fs::read_to_string(db_dir.join("main/prefix.json")).unwrap(),
+            r#"{"prefix":"!"}"#
+        );
+        assert_eq!(
+            std::fs::read_to_string(db_dir.join("main/ada.json")).unwrap(),
+            r#"{"lokal":true}"#,
+            "file lokal yang ada tidak ditimpa"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn flush_connect_gagal_menandai_kotor_lagi() {
         let dir = std::env::temp_dir().join(format!(
             "oktz-retry-connect-{}",
             SEQ_TEST.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
-        std::fs::create_dir_all(dir.join("wa")).unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("settings.json"), "{}").unwrap();
-        std::fs::write(dir.join("wa").join("oktz-run.db"), "db").unwrap();
         let wiring = wiring_from(&dir.join("settings.json"), Vec::<String>::new(), "bot").unwrap();
         let store = oktz_store::turso::TursoStore::bare(":::".into(), "token".into());
         *wiring.turso.lock().unwrap_or_else(|e| e.into_inner()) =
             Some((store, std::time::Duration::from_secs(1)));
 
-        assert!(wiring.ambil_tulisan_disk_session());
-        assert!(!wiring.ambil_tulisan_disk_session());
         wiring.ctx.mark_dirty_turso();
         wiring.flush_once_turso().await;
         assert!(
-            wiring.ambil_tulisan_disk_session(),
-            "koneksi gagal harus mengulang snapshot"
+            wiring.ctx.is_dirty_turso(),
+            "koneksi gagal harus mempertahankan flag kotor untuk retry"
         );
         std::fs::remove_dir_all(&dir).ok();
     }
 
     #[tokio::test]
-    async fn flush_ensure_gagal_menandai_sesi_kotor_lagi() {
+    async fn flush_ensure_gagal_menandai_kotor_lagi() {
         let dir = std::env::temp_dir().join(format!(
             "oktz-retry-ensure-{}",
             SEQ_TEST.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
-        std::fs::create_dir_all(dir.join("wa")).unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("settings.json"), "{}").unwrap();
-        std::fs::write(dir.join("wa").join("oktz-run.db"), "db").unwrap();
         let wiring = wiring_from(&dir.join("settings.json"), Vec::<String>::new(), "bot").unwrap();
         let db = libsql::Builder::new_local(":memory:")
             .build()
@@ -2260,22 +2446,14 @@ mod tests {
         )))
         .unwrap();
         let store = oktz_store::turso::TursoStore::with_conn(conn);
-        assert!(
-            store
-                .ensure_tables(&store.connect().await.unwrap())
-                .await
-                .is_err()
-        );
         *wiring.turso.lock().unwrap_or_else(|e| e.into_inner()) =
             Some((store, std::time::Duration::from_secs(1)));
 
-        assert!(wiring.ambil_tulisan_disk_session());
-        assert!(!wiring.ambil_tulisan_disk_session());
         wiring.ctx.mark_dirty_turso();
         wiring.flush_once_turso().await;
         assert!(
-            wiring.ambil_tulisan_disk_session(),
-            "ensure_tables gagal harus mengulang snapshot"
+            wiring.ctx.is_dirty_turso(),
+            "ensure_tables gagal harus mempertahankan flag kotor"
         );
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -2526,20 +2704,34 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn ops_penutup_hentikan_membunuh_task_turso() {
-        let p = tmpfile("ops-stop");
-        std::fs::write(&p, "{}").unwrap();
-        let w = Arc::new(wiring_from(&p, Vec::new(), "botid").unwrap());
-        let boot = tokio::spawn(std::future::pending::<()>());
-        let flush = tokio::spawn(std::future::pending::<()>());
-        let boot_abort = boot.abort_handle();
-        let flush_abort = flush.abort_handle();
-        *w.turso_boot.lock().unwrap() = Some(boot);
-        *w.turso_task.lock().unwrap() = Some(flush);
-        *w.turso.lock().unwrap() = Some((
-            oktz_store::turso::TursoStore::bare("http://x".into(), "t".into()),
-            std::time::Duration::from_secs(15),
+    async fn ops_penutup_hentikan_flush_final_turso_dan_membunuh_task() {
+        let root = std::env::temp_dir().join(format!(
+            "oktz-ops-stop-{}",
+            SEQ_TEST.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
+        let _ = std::fs::remove_dir_all(&root);
+        let db_dir = root.join("database");
+        std::fs::create_dir_all(db_dir.join("main")).unwrap();
+        let settings = db_dir.join("main/settings.json");
+        std::fs::write(
+            &settings,
+            r#"{"users":{"628111":{"koin":3}},"settings":{"selfMode":false}}"#,
+        )
+        .unwrap();
+        std::fs::write(db_dir.join("main/prefix.json"), r#"{"prefix":"!"}"#).unwrap();
+        let w = Arc::new(wiring_from(&settings, Vec::new(), "botid").unwrap());
+        let db = libsql::Builder::new_local(":memory:")
+            .build()
+            .await
+            .unwrap();
+        let conn = db.connect().unwrap();
+        let t = oktz_store::turso::TursoStore::with_conn(conn.clone());
+        t.ensure_tables(&conn).await.unwrap();
+        let flush = tokio::spawn(std::future::pending::<()>());
+        let flush_abort = flush.abort_handle();
+        *w.turso_task.lock().unwrap() = Some(flush);
+        *w.turso.lock().unwrap() = Some((t.clone(), std::time::Duration::from_secs(15)));
+        w.ctx.mark_dirty_turso();
 
         OpsPenutup {
             wiring: Some(w.clone()),
@@ -2549,12 +2741,22 @@ mod tests {
         .hentikan()
         .await;
 
-        assert!(boot_abort.is_finished());
         assert!(flush_abort.is_finished());
-        assert!(w.turso_boot.lock().unwrap().is_none());
         assert!(w.turso_task.lock().unwrap().is_none());
         assert!(w.turso.lock().unwrap().is_none());
-        std::fs::remove_file(&p).ok();
+        assert_eq!(
+            t.load_store(&conn, "users").await.unwrap().unwrap()["628111"]["koin"],
+            3,
+            "flush final harus menyimpan stores"
+        );
+        assert!(
+            t.get_database_file(&conn, "main/prefix.json")
+                .await
+                .unwrap()
+                .is_some(),
+            "flush final harus menyimpan file database"
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

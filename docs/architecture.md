@@ -21,7 +21,7 @@ pola lama dari implementasi JavaScript atau repositori referensi lain.
 | --- | --- |
 | `src/main.rs` | Binary `oktz`: subcommand `boot`, `run`, `pair*`, `verify-db`, `plugins`, `smoke`, `send-*`; inisialisasi jemalloc, logging, tokio, dan registrasi plugin. |
 | `lib/oktz-core` | `Config` (env + `config.json` + override JSON), error, logging, i18n katalog modular, util env/observability. |
-| `lib/oktz-store` | `JsonStore` atomik, DB sesi SQLite (prune), `TursoStore` untuk blob store dan snapshot sesi (`session_state`), gzip/base64 snapshot. |
+| `lib/oktz-store` | `JsonStore` atomik, DB sesi SQLite (prune), `TursoStore` untuk blob store + backup file database (`database_files`), gzip/base64 snapshot. |
 | `lib/oktz-wa` | Transport WhatsApp (`wacore`/`whatsapp-rust`), kredensial, pairing, `boot`, pipeline pesan, media, reply variant, rich/card/table wire. |
 | `lib/oktz-router` | Serialisasi event, parser command, gate izin/cooldown/energi, proteksi grup. |
 | `lib/oktz-plugin-api` | `Ctx`, `Reply`, registry `linkme`, macro `#[plugin]`, helper HTTP/ffmpeg/sticker/kartu/tabel. |
@@ -69,12 +69,9 @@ pola lama dari implementasi JavaScript atau repositori referensi lain.
 3. `oktz_wa::boot::ensure_session` mengurus sesi sepenuhnya di Rust:
    - memilih path creds (`storage/session/creds.json`, fallback layout tetangga);
    - jika creds valid: bersihkan penanda logout dan lanjut;
-   - jika tidak ada sesi lokal dan Turso aktif: pulihkan snapshot `session_state`
-     scope `main` (validasi creds, gunzip DB, bandingkan `updated_at` dengan mtime
-     DB lokal, tulis artefak atomik dengan rollback);
    - jika creds rusak: karantina ke `<creds>.broken-<ms>`;
-   - jika belum ada sesi: jalankan pairing code/QR lewat `pairing_run` dan ekspor
-     `creds.json` + marker `.ident`;
+   - sesi WhatsApp tidak dipulihkan dari Turso; jika belum ada sesi lokal, jalankan
+     pairing code/QR lewat `pairing_run` dan ekspor `creds.json` + marker `.ident`;
    - lanjut ke jalur `run` dengan `ConnectionParams` eksplisit (tanpa mutasi env
      setelah runtime tokio dimulai).
 4. `prepare_store` memakai ulang DB lokal bila sidik marker cocok; jika tidak,
@@ -84,11 +81,13 @@ pola lama dari implementasi JavaScript atau repositori referensi lain.
 
 - Store JSON ditulis atomik (temp unik + rename) dengan `serde_json`; urutan field
   dipertahankan oleh `preserve_order`.
-- Turso menyimpan blob JSON store di tabel `stores` dan snapshot sesi utuh di
-  `session_state` (creds, DB SQLite gzip+base64, identitas marker).
-- Logout terpercaya mem-purge artefak lokal dan snapshot Turso, menyisakan
-  backup `purged-<ts>` selama 24 jam dan penanda `.loggedout` agar restore tidak
-  membangkitkan sesi yang sudah logout.
+- Turso menyimpan blob JSON store (key `settings.json`) di tabel `stores` dan
+  file database JSON lain / snapshot SQLite non-sesi di `database_files`;
+  backup retry/backoff, skip hash sama, restore file hilang saat boot, dan flush
+  final saat shutdown.
+- Sesi WhatsApp (`creds.json`, `database/wa/oktz-run.db`, jadibot) tidak
+  dibackup ke Turso. Logout terpercaya mem-purge artefak lokal dan menghapus
+  row `session_state` legacy tanpa membuat salinan `purged-<ts>` baru.
 
 ## Aturan Kontribusi
 

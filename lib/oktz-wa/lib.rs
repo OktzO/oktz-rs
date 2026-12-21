@@ -29,6 +29,7 @@ pub mod rich;
 pub mod rss;
 pub mod session_cleanup;
 pub mod sock_client;
+pub mod turso_backup;
 pub mod ui;
 
 pub use bot::{build_device, connect_device, connect_device_managed, prepare_store};

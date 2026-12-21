@@ -478,7 +478,7 @@ pub fn purge_session(plan: &PurgePlan, now: u64) -> PurgeReport {
 pub async fn purge_turso_session_state(
     t: &oktz_store::turso::TursoStore,
     _plan: &PurgePlan,
-    now: u64,
+    _now: u64,
 ) -> anyhow::Result<bool> {
     let conn = match t.connect().await {
         Ok(c) => c,
@@ -491,22 +491,6 @@ pub async fn purge_turso_session_state(
         tracing::warn!(error = %e, "{}", i18n::log_text(i18n_log::PAIRING_TURSO_PURGE_ENSURE_FAILED));
         return Ok(false);
     }
-    let Some(st) = t
-        .get_session_state(&conn, "main")
-        .await
-        .map_err(anyhow::Error::from)?
-    else {
-        return Ok(false);
-    };
-    t.put_session_state(
-        &conn,
-        &format!("purged-{now}"),
-        &st.creds,
-        &st.db,
-        &st.ident,
-    )
-    .await
-    .map_err(anyhow::Error::from)?;
     let deleted = t
         .delete_session_state(&conn, "main")
         .await
@@ -514,10 +498,7 @@ pub async fn purge_turso_session_state(
     if deleted {
         tracing::info!(
             "{}",
-            i18n::log_fill(
-                i18n_log::PAIRING_TURSO_SESSION_DELETED,
-                &[("now", &now.to_string())]
-            )
+            i18n::log_text(i18n_log::PAIRING_TURSO_SESSION_DELETED)
         );
     }
     Ok(deleted)
@@ -1798,7 +1779,7 @@ mod tests {
     // ---------- purge Turso session_state ----------
 
     #[tokio::test]
-    async fn purge_with_turso_moves_main_to_purged_backup_then_deletes() {
+    async fn purge_with_turso_menghapus_main_tanpa_salinan_purged() {
         let dir = scratch("turso");
         seed(&dir);
         let db = libsql::Builder::new_local(":memory:")
@@ -1823,14 +1804,10 @@ mod tests {
 
         assert!(report, "scope main harus terhapus");
         assert_eq!(t.get_session_state(&conn, "main").await.unwrap(), None);
-        let backup = t
-            .get_session_state(&conn, &format!("purged-{now}"))
-            .await
-            .unwrap()
-            .expect("backup purged-<ts> harus ada");
-        assert_eq!(backup.creds, "creds-json");
-        assert_eq!(backup.db, "db-b64");
-        assert_eq!(backup.ident, "sidik");
+        assert!(
+            t.list_session_scopes(&conn).await.unwrap().is_empty(),
+            "tidak boleh membuat salinan purged-<ts> duplikat"
+        );
 
         // Tanpa row main → kedua kalinya no-op, bukan error.
         assert!(

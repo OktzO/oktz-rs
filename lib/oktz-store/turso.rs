@@ -1,4 +1,8 @@
+use std::collections::HashMap;
+use std::time::Duration;
+
 use oktz_core::error::{Error, Result};
+use sha2::{Digest, Sha256};
 
 /// Koneksi Turso/LibSQL.
 ///
@@ -101,13 +105,17 @@ impl TursoStore {
     /// Membuat tabel yang dipakai runtime bila belum ada — idempoten.
     pub async fn ensure_tables(&self, conn: &libsql::Connection) -> Result<()> {
         for sql in [
-            "CREATE TABLE IF NOT EXISTS stores (key TEXT PRIMARY KEY, data TEXT, updated_at INTEGER)",
+            "CREATE TABLE IF NOT EXISTS stores (key TEXT PRIMARY KEY, data TEXT, updated_at INTEGER, sha256 TEXT)",
+            "CREATE TABLE IF NOT EXISTS database_files (path TEXT PRIMARY KEY, kind TEXT NOT NULL, data TEXT NOT NULL, sha256 TEXT NOT NULL, updated_at INTEGER NOT NULL)",
             "CREATE TABLE IF NOT EXISTS session_state (scope TEXT PRIMARY KEY, creds TEXT, db TEXT, ident TEXT, updated_at INTEGER)",
         ] {
             conn.execute(sql, ())
                 .await
                 .map_err(turso_err("ensure_tables"))?;
         }
+        let _ = conn
+            .execute("ALTER TABLE stores ADD COLUMN sha256 TEXT", ())
+            .await;
         Ok(())
     }
 
@@ -135,19 +143,154 @@ impl TursoStore {
         key: &str,
         v: &serde_json::Value,
     ) -> Result<()> {
+        self.put_store_if_changed(conn, key, v).await.map(|_| ())
+    }
+
+    /// Seperti [`Self::put_store`], tetapi `Ok(false)` kalau data sama persis
+    /// dengan row remote (tidak ada tulis ulang / duplikat).
+    pub async fn put_store_if_changed(
+        &self,
+        conn: &libsql::Connection,
+        key: &str,
+        v: &serde_json::Value,
+    ) -> Result<bool> {
         let data = serde_json::to_string(v).map_err(Error::from)?;
+        let sha256 = content_hash(data.as_bytes());
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_millis() as i64;
-        conn.execute(
-            "INSERT INTO stores (key, data, updated_at) VALUES (?1, ?2, ?3)
-             ON CONFLICT(key) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at",
-            [key, data.as_str(), &now.to_string()],
-        )
-        .await
-        .map_err(turso_err("put_store"))?;
-        Ok(())
+        let n = conn
+            .execute(
+                "INSERT INTO stores (key, data, updated_at, sha256) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(key) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at, sha256 = excluded.sha256
+                 WHERE stores.data IS NOT excluded.data OR stores.sha256 IS NOT excluded.sha256",
+                [key, data.as_str(), &now.to_string(), sha256.as_str()],
+            )
+            .await
+            .map_err(turso_err("put_store"))?;
+        Ok(n > 0)
+    }
+
+    /// Hash isi semua row `stores` (key → sha256). Row lama tanpa sha256
+    /// dihitung dari `data` agar migrasi tidak memicu tulis ulang sia-sia.
+    pub async fn list_store_hashes(
+        &self,
+        conn: &libsql::Connection,
+    ) -> Result<HashMap<String, String>> {
+        let mut rows = conn
+            .query("SELECT key, sha256, data FROM stores ORDER BY key", ())
+            .await
+            .map_err(turso_err("list_store_hashes"))?;
+        let mut out = HashMap::new();
+        while let Some(row) = rows
+            .next()
+            .await
+            .map_err(turso_err("list_store_hashes next"))?
+        {
+            let key: String = row.get(0).map_err(turso_err("list_store_hashes key"))?;
+            let sha: Option<String> = row.get(1).ok();
+            let data: String = row.get(2).unwrap_or_default();
+            let sha = sha
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| content_hash(data.as_bytes()));
+            out.insert(key, sha);
+        }
+        Ok(out)
+    }
+
+    /// UPSERT metadata+isi satu file database. `Ok(false)` = hash & kind sama
+    /// dengan remote (skip duplicate write).
+    pub async fn put_database_file(
+        &self,
+        conn: &libsql::Connection,
+        path: &str,
+        kind: &str,
+        data: &str,
+        sha256: &str,
+    ) -> Result<bool> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as i64;
+        let n = conn
+            .execute(
+                "INSERT INTO database_files (path, kind, data, sha256, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(path) DO UPDATE SET kind = excluded.kind, data = excluded.data, sha256 = excluded.sha256, updated_at = excluded.updated_at
+                 WHERE database_files.sha256 IS NOT excluded.sha256 OR database_files.kind IS NOT excluded.kind",
+                [path, kind, data, sha256, &now.to_string()],
+            )
+            .await
+            .map_err(turso_err("put_database_file"))?;
+        Ok(n > 0)
+    }
+
+    pub async fn get_database_file(
+        &self,
+        conn: &libsql::Connection,
+        path: &str,
+    ) -> Result<Option<DatabaseFile>> {
+        let mut rows = conn
+            .query(
+                "SELECT path, kind, data, sha256 FROM database_files WHERE path = ?1",
+                [path],
+            )
+            .await
+            .map_err(turso_err("get_database_file"))?;
+        let Some(row) = rows
+            .next()
+            .await
+            .map_err(turso_err("get_database_file next"))?
+        else {
+            return Ok(None);
+        };
+        Ok(Some(DatabaseFile {
+            path: row.get(0).map_err(turso_err("get_database_file path"))?,
+            kind: row.get(1).map_err(turso_err("get_database_file kind"))?,
+            data: row.get(2).map_err(turso_err("get_database_file data"))?,
+            sha256: row.get(3).map_err(turso_err("get_database_file sha256"))?,
+        }))
+    }
+
+    pub async fn list_database_files(
+        &self,
+        conn: &libsql::Connection,
+    ) -> Result<Vec<DatabaseFileMeta>> {
+        let mut rows = conn
+            .query(
+                "SELECT path, kind, sha256 FROM database_files ORDER BY path",
+                (),
+            )
+            .await
+            .map_err(turso_err("list_database_files"))?;
+        let mut out = Vec::new();
+        while let Some(row) = rows
+            .next()
+            .await
+            .map_err(turso_err("list_database_files next"))?
+        {
+            out.push(DatabaseFileMeta {
+                path: row.get(0).map_err(turso_err("list_database_files path"))?,
+                kind: row.get(1).map_err(turso_err("list_database_files kind"))?,
+                sha256: row
+                    .get(2)
+                    .map_err(turso_err("list_database_files sha256"))?,
+            });
+        }
+        Ok(out)
+    }
+
+    /// `Ok(true)` = ada row yang terhapus.
+    pub async fn delete_database_file(
+        &self,
+        conn: &libsql::Connection,
+        path: &str,
+    ) -> Result<bool> {
+        let n = conn
+            .execute("DELETE FROM database_files WHERE path = ?1", [path])
+            .await
+            .map_err(turso_err("delete_database_file"))?;
+        Ok(n > 0)
     }
 
     /// Seed guard: apakah tabel `stores` sudah berisi sesuatu.
@@ -300,7 +443,54 @@ impl TursoStore {
     }
 }
 
-/// Isi satu row `session_state`.
+/// Helai isi file/blob database — hash konten untuk skip duplikat.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DatabaseFileMeta {
+    pub path: String,
+    pub kind: String,
+    pub sha256: String,
+}
+
+/// Satu row `database_files`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DatabaseFile {
+    pub path: String,
+    pub kind: String,
+    pub data: String,
+    pub sha256: String,
+}
+
+/// SHA-256 hex lowercase (deterministik lintas proses/versi).
+pub fn content_hash(bytes: &[u8]) -> String {
+    let mut h = Sha256::new();
+    h.update(bytes);
+    h.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Retry operasi async dengan exponential backoff. `attempts` minimal 1;
+/// error terakhir dikembalikan setelah semua percobaan habis.
+pub async fn with_retry<T, F, Fut>(attempts: usize, base_delay: Duration, mut f: F) -> Result<T>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<T>>,
+{
+    let attempts = attempts.max(1);
+    let mut delay = base_delay.min(Duration::from_secs(2));
+    let mut last = None;
+    for i in 0..attempts {
+        match f().await {
+            Ok(v) => return Ok(v),
+            Err(e) if i + 1 == attempts => last = Some(e),
+            Err(_) => {
+                tokio::time::sleep(delay).await;
+                delay = (delay * 2).min(Duration::from_secs(30));
+            }
+        }
+    }
+    Err(last.unwrap_or_else(|| Error::Config("retry gagal".into())))
+}
+
+/// Isi satu row `session_state` (legacy — tidak ditulis runtime lagi).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionState {
     pub creds: String,
@@ -453,7 +643,7 @@ mod tests {
         while let Some(row) = rows.next().await.unwrap() {
             names.push(row.get::<String>(0).unwrap());
         }
-        assert_eq!(names, vec!["session_state", "stores"]);
+        assert_eq!(names, vec!["database_files", "session_state", "stores"]);
 
         // Tabel legacy dari database lama tidak dibuat ulang.
         for table in ["session_creds", "session_keys"] {
@@ -599,6 +789,222 @@ mod tests {
         let enc = gzip_b64(&data).unwrap();
         assert_ne!(enc.len(), 0);
         assert_eq!(gunzip_b64(&enc).unwrap(), data);
+    }
+
+    #[tokio::test]
+    async fn ensure_tables_migrates_stores_sha256_column() {
+        let db = libsql::Builder::new_local(":memory:")
+            .build()
+            .await
+            .unwrap();
+        let conn = db.connect().unwrap();
+        conn.execute(
+            "CREATE TABLE stores (key TEXT PRIMARY KEY, data TEXT, updated_at INTEGER)",
+            (),
+        )
+        .await
+        .unwrap();
+        conn.execute(
+            "INSERT INTO stores (key, data, updated_at) VALUES ('users', '{}', 1)",
+            (),
+        )
+        .await
+        .unwrap();
+        let store = TursoStore::with_conn(conn.clone());
+        store.ensure_tables(&conn).await.unwrap();
+        let hashes = store.list_store_hashes(&conn).await.unwrap();
+        assert_eq!(
+            hashes.get("users").map(String::as_str),
+            Some(content_hash(b"{}").as_str())
+        );
+    }
+
+    #[tokio::test]
+    async fn put_store_if_changed_skips_identical_content() {
+        let (store, conn) = mem().await;
+        let v = serde_json::json!({"a": 1});
+        assert!(
+            store
+                .put_store_if_changed(&conn, "users", &v)
+                .await
+                .unwrap()
+        );
+        let hash1 = store.list_store_hashes(&conn).await.unwrap()["users"].clone();
+        assert!(
+            !store
+                .put_store_if_changed(&conn, "users", &v)
+                .await
+                .unwrap(),
+            "isi sama tidak boleh ditulis ulang"
+        );
+        let hash2 = store.list_store_hashes(&conn).await.unwrap()["users"].clone();
+        assert_eq!(hash1, hash2);
+        assert!(
+            store
+                .put_store_if_changed(&conn, "users", &serde_json::json!({"a": 2}))
+                .await
+                .unwrap()
+        );
+        assert_ne!(
+            store.list_store_hashes(&conn).await.unwrap()["users"],
+            hash1
+        );
+    }
+
+    #[tokio::test]
+    async fn database_files_roundtrip_and_hash_skip() {
+        let (store, conn) = mem().await;
+        assert!(
+            store
+                .put_database_file(
+                    &conn,
+                    "main/prefix.json",
+                    "json",
+                    r#"{"p":"!"}"#,
+                    &content_hash(br#"{"p":"!"}"#)
+                )
+                .await
+                .unwrap()
+        );
+        assert!(
+            !store
+                .put_database_file(
+                    &conn,
+                    "main/prefix.json",
+                    "json",
+                    r#"{"p":"!"}"#,
+                    &content_hash(br#"{"p":"!"}"#)
+                )
+                .await
+                .unwrap(),
+            "hash sama = no-op"
+        );
+        let f = store
+            .get_database_file(&conn, "main/prefix.json")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(f.kind, "json");
+        assert_eq!(f.data, r#"{"p":"!"}"#);
+        let metas = store.list_database_files(&conn).await.unwrap();
+        assert_eq!(metas.len(), 1);
+        assert_eq!(metas[0].path, "main/prefix.json");
+        assert!(
+            store
+                .delete_database_file(&conn, "main/prefix.json")
+                .await
+                .unwrap()
+        );
+        assert!(
+            !store
+                .delete_database_file(&conn, "main/prefix.json")
+                .await
+                .unwrap()
+        );
+        assert!(
+            store
+                .get_database_file(&conn, "main/prefix.json")
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn with_retry_retries_until_success_and_gives_up() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let n = AtomicUsize::new(0);
+        let out: Result<u32> = with_retry(4, std::time::Duration::from_millis(1), || async {
+            let i = n.fetch_add(1, Ordering::SeqCst);
+            if i < 2 {
+                Err(Error::Config("sementara".into()))
+            } else {
+                Ok(7)
+            }
+        })
+        .await;
+        assert_eq!(out.unwrap(), 7);
+        assert_eq!(n.load(Ordering::SeqCst), 3);
+
+        let n2 = AtomicUsize::new(0);
+        let err: Result<u32> = with_retry(3, std::time::Duration::from_millis(1), || async {
+            n2.fetch_add(1, Ordering::SeqCst);
+            Err(Error::Config("gagal".into()))
+        })
+        .await;
+        assert!(err.is_err());
+        assert_eq!(n2.load(Ordering::SeqCst), 3);
+    }
+
+    #[test]
+    fn content_hash_stable_and_distinct() {
+        assert_eq!(content_hash(b"abc"), content_hash(b"abc"));
+        assert_ne!(content_hash(b"abc"), content_hash(b"abd"));
+        assert_eq!(
+            content_hash(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
+
+    #[tokio::test]
+    #[ignore = "akses Turso nyata; set TURSO_URL/TURSO_AUTH_TOKEN lalu jalankan --ignored"]
+    async fn live_turso_roundtrip_cleanup() {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        oktz_core::env::Env::load_dotenv();
+        let url = std::env::var("TURSO_URL").expect("TURSO_URL wajib");
+        let token = std::env::var("TURSO_AUTH_TOKEN").expect("TURSO_AUTH_TOKEN wajib");
+        let store = TursoStore::bare(url, token);
+        let conn = with_retry(3, Duration::from_millis(500), || async {
+            let c = store.connect().await?;
+            store.ensure_tables(&c).await?;
+            Ok(c)
+        })
+        .await
+        .expect("connect + ensure_tables ke Turso nyata");
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis();
+        let key = format!("__oktz_live_store_{}_{}", std::process::id(), stamp);
+        let path = format!("__oktz_live_{}_{}.json", std::process::id(), stamp);
+        let value = serde_json::json!({"live": true, "stamp": stamp});
+        store
+            .put_store_if_changed(&conn, &key, &value)
+            .await
+            .unwrap();
+        assert!(
+            !store
+                .put_store_if_changed(&conn, &key, &value)
+                .await
+                .unwrap(),
+            "isi sama = no-op"
+        );
+        assert_eq!(store.load_store(&conn, &key).await.unwrap(), Some(value));
+        let data = r#"{"ok":true}"#;
+        let hash = content_hash(data.as_bytes());
+        assert!(
+            store
+                .put_database_file(&conn, &path, "json", data, &hash)
+                .await
+                .unwrap()
+        );
+        assert!(
+            !store
+                .put_database_file(&conn, &path, "json", data, &hash)
+                .await
+                .unwrap()
+        );
+        let got = store
+            .get_database_file(&conn, &path)
+            .await
+            .unwrap()
+            .expect("row database_files kembali");
+        assert_eq!(got.data, data);
+        assert_eq!(got.sha256, hash);
+        conn.execute("DELETE FROM stores WHERE key = ?1", [key.as_str()])
+            .await
+            .unwrap();
+        assert!(store.delete_database_file(&conn, &path).await.unwrap());
     }
 
     #[tokio::test]

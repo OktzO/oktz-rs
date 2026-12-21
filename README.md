@@ -2,7 +2,7 @@
 
 # oktz-rs
 
-**Modular Rust WhatsApp bot engine with compile-time plugins, multi-language support, and Turso session sync.**
+**Modular Rust WhatsApp bot engine with compile-time plugins, multi-language support, and Turso database backup.**
 
 <p>
   <a href="https://github.com/OktzO/oktz-rs/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/OktzO/oktz-rs/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI&labelColor=18181b" alt="CI Status" /></a>
@@ -58,8 +58,8 @@ This repository **never commits compiled binaries**. On first boot, the zero-dep
       Plugin handlers run behind <code>catch_unwind</code> so panics never kill the bot, paired with <code>jemalloc</code> (5s decay) to stop RSS memory creep.
     </td>
     <td width="50%" valign="top">
-      <strong>Cloud-Backed Session Sync</strong><br />
-      Local SQLite ratchet &amp; JSON stores mirrored write-behind to Turso, with full session snapshots for zero-re-pairing panel migrations.
+      <strong>Cloud-Backed Database Backup</strong><br />
+      JSON database files &amp; non-session SQLite tables backed up to Turso with retry, dedupe, and final flush on shutdown.
     </td>
   </tr>
   <tr>
@@ -98,7 +98,7 @@ flowchart TD
 
   subgraph DATA["Persistence"]
     direction LR
-    STORE[("oktz-store<br/>JSON + SQLite")] <--> TURSO[("Turso snapshot")]
+    STORE[("oktz-store<br/>JSON + SQLite")] <--> TURSO[("Turso database backup")]
   end
 
   WA_CRATE --> ROUTER
@@ -121,7 +121,7 @@ flowchart TD
 - **Compile-time registry.** `#[plugin]` expands into a `linkme` distributed slice—no dynamic loading and no manifest files. The root binary must reference the plugin crate (`use_plugin_crates()`), or the linker strips the slice and the registry becomes empty.
 - **One handler shape.** Every plugin is `fn(Ctx) -> Reply`; `Reply` is a strongly typed model (text, quote, image, video, audio, sticker, contacts, buttons, …), so wire serialization stays owned by the router and `oktz-wa`.
 - **Shared state via `Ctx`.** Download media, read/write user and group fields, send mentions, read config, translate strings, call HTTP, manage jadibot, and inspect quoted messages through explicit accessors.
-- **Write-behind persistence.** Bot stores are JSON blobs synced write-behind to Turso; the entire session (SQLite DB + creds + marker) is snapshotted so a panel can migrate machines without re-pairing.
+- **Write-behind persistence.** Database data (JSON stores/files + non-session SQLite) is backed up write-behind to Turso with retry, hash-based dedupe, and a final flush on shutdown; WhatsApp session credentials/ratchet DB stay local-only.
 
 ---
 
@@ -133,7 +133,7 @@ flowchart TD
 git clone https://github.com/OktzO/oktz-rs
 cd oktz-rs
 cp .env.example .env      # configure at least OWNER_NUMBERS and PAIRING_NUMBER
-node launcher.js          # local creds -> Turso restore -> pairing -> run
+node launcher.js          # local creds -> pairing -> run
 ```
 
 ### Launcher Modes
@@ -148,8 +148,7 @@ node launcher.js          # local creds -> Turso restore -> pairing -> run
 ### Default Startup Flow
 
 1. **Local session found** — `storage/session/creds.json` exists and is paired → `oktz boot` starts the bot immediately.
-2. **Turso restore** — No local session, `TURSO_ENABLED=true`, and `TURSO_URL` + `TURSO_AUTH_TOKEN` are set → the Rust `boot` command restores the `main` `session_state` snapshot (SQLite DB + creds + marker), writes `database/wa/oktz-run.db`, `creds.json`, and `.ident`, then starts.
-3. **Fresh pairing** — No local session and no Turso → the Rust `boot` command runs pairing code (or QR when `USE_PAIRING_CODE=false`), saves `creds.json`, then starts.
+2. **Fresh pairing** — No local session → the Rust `boot` command runs pairing code (or QR when `USE_PAIRING_CODE=false`), saves `creds.json`, then starts. WhatsApp session is not backed up to Turso.
 
 > [!IMPORTANT]
 > After pairing, credentials live in `storage/session/creds.json` and the Signal ratchet session lives in `database/wa/oktz-run.db`. Make sure **both directories are persistent** across restarts.
@@ -177,7 +176,7 @@ node launcher.js          # local creds -> Turso restore -> pairing -> run
 | **Start Configuration (`done`)** | `oktz bot online` (or `{}` to mark Running immediately) |
 
 1. Upload or clone this repository into the server directory.
-2. Copy `.env.example` to `.env` and fill in your credentials (`PAIRING_NUMBER` for fresh pairing, or `TURSO_*` to auto-restore an existing session).
+2. Copy `.env.example` to `.env` and fill in your credentials (`PAIRING_NUMBER` for fresh pairing, or `TURSO_*` for automatic database backup).
 3. Start the server—panel stop signals are forwarded cleanly to the Rust binary, and the binary's exit code is mirrored as the launcher's exit code.
 
 > [!TIP]
@@ -197,7 +196,7 @@ oktz-rs/
 │   ├── oktz-router/             # Event serializer, command parser, gates, permissions
 │   ├── oktz-plugin-api/         # Ctx, Reply, registry, sticker/ffmpeg/HTTP helpers
 │   ├── oktz-plugin-macros/      # #[plugin] procedural macro
-│   ├── oktz-store/              # JSON store, session DB, Turso snapshot sync
+│   ├── oktz-store/              # JSON store, session DB, Turso database backup
 │   └── oktz-scraper/            # Native Rust scrapers (YouTube, X/Twitter, Google, …)
 ├── plugin/
 │   ├── src/lib.rs               # 34 category modules + compile-time registry test
@@ -391,7 +390,7 @@ The `vendor/` directory holds patched upstream crates (static `wacore` with cust
 - **Plugin coverage:** Over 800 plugins are registered; commands that need unavailable external services or assets return their normal error path.
 - **QR pairing display:** QR pairing prints the raw pairing payload to the console rather than rendering an ASCII/image QR code.
 - **Jadibot guardrails:** Centralized and premium-only—max 2 numbers per user, global limit via `.setjadibotlimit` or `JADIBOT_MAX_TOTAL` (default `8`). Sessions live under `main:jadibot:<owner>:<number>` and auto-clean when premium expires. `JADIBOT_MEM_GUARD_MB` (default `700`, `0` = off) terminates sessions if RSS exceeds the cap. Pairing codes expire after 3 minutes with auto-logout on failure, and `.jadibot` replies include an interactive **Cancel** button (equivalent to `.bataljadibot <number>`).
-- **Turso schema:** Bot stores are persisted as JSON blobs in the `stores` table, and full session snapshots live under `session_state` scope `main` (gzipped + base64 SQLite DB, `creds.json`, `.ident`), written periodically by the Rust binary and restored by `oktz boot` on cold start. Logout removes the snapshot (retaining a 24-hour `purged-<ts>` backup). The old `session_creds` / `session_keys` tables are no longer used for sync.
+- **Turso schema:** Bot stores are persisted as JSON blobs in the `stores` table (content-hash upsert), and other database JSON files / non-session SQLite snapshots are stored in `database_files`. Backups retry with backoff, skip unchanged hashes, restore missing files on boot, and run a final flush on shutdown. WhatsApp session artifacts (`creds.json`, `oktz-run.db`, `session_state`) are not backed up or restored; legacy `session_state` rows are deleted on logout without creating new backups.
 
 ---
 
