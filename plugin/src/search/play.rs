@@ -110,73 +110,75 @@ fn audio_dari_video(ctx: &Ctx, video_url: &str) -> Result<(Vec<u8>, String), ()>
     Ok((data, mimetype_for(&format).to_string()))
 }
 
-/// `(info, url, title, thumbnail)`.
-type Kartu = (String, String, String, String);
-/// `(audio bytes, mimetype)`.
-type AudioBytes = (Vec<u8>, String);
-
-/// Kartu + audio.
-fn cari_dan_unduh(ctx: &Ctx, query: &str) -> Result<(Kartu, AudioBytes), ()> {
-    let dari_video = |video: ytsearch::Video| {
-        let info = now_playing(
-            &video.title,
-            &video.author_name,
-            &video.timestamp,
-            video.views as f64,
-            &video.ago,
-            &video.video_id,
-            &video.description,
-            &video.url,
-        );
-        (
-            (
-                info,
-                video.url.clone(),
-                video.title.clone(),
-                video.thumbnail.clone(),
-            ),
-            video.url,
-        )
-    };
-    let kandidat = ytmusic::search_lagu(ctx.http.as_ref(), query)
+/// Candra pencarian: YT Music → playytmp3 → pencarian YouTube biasa.
+fn kandidat_video(ctx: &Ctx, query: &str) -> Option<ytsearch::Video> {
+    ytmusic::search_lagu(ctx.http.as_ref(), query)
         .ok()
         .and_then(|v| v.into_iter().next())
-        .map(dari_video)
         .or_else(|| {
             oktz_scraper::playytmp3::youtube_search(ctx.http.as_ref(), query)
                 .ok()
                 .and_then(|v| v.into_iter().next())
-                .map(|video| {
-                    let info = now_playing(
-                        &video.title,
-                        &video.author,
-                        &video.duration,
-                        0.0,
-                        &video.published,
-                        &video.id,
-                        "",
-                        &video.url,
-                    );
-                    (
-                        (
-                            info,
-                            video.url.clone(),
-                            video.title.clone(),
-                            video.thumbnail.clone(),
-                        ),
-                        video.url,
-                    )
+                .map(|video| ytsearch::Video {
+                    url: video.url,
+                    title: video.title,
+                    thumbnail: video.thumbnail,
+                    description: String::new(),
+                    video_id: video.id,
+                    views: 0,
+                    ago: video.published,
+                    timestamp: video.duration,
+                    seconds: 0,
+                    author_name: video.author,
+                    author_username: String::new(),
+                    author_url: String::new(),
                 })
         })
         .or_else(|| {
             ytsearch::search(ctx.http.as_ref(), query)
                 .ok()
                 .and_then(|v| v.into_iter().next())
-                .map(dari_video)
-        });
-    let (kartu, url) = kandidat.ok_or(())?;
-    let audio = audio_dari_video(ctx, &url)?;
+        })
+}
+
+/// `(info, url, title, thumbnail)`.
+type Kartu = (String, String, String, String);
+/// `(audio bytes, mimetype)`.
+type AudioBytes = (Vec<u8>, String);
+
+fn kartu_dari_video(video: &ytsearch::Video) -> Kartu {
+    let info = now_playing(
+        &video.title,
+        &video.author_name,
+        &video.timestamp,
+        video.views as f64,
+        &video.ago,
+        &video.video_id,
+        &video.description,
+        &video.url,
+    );
+    (
+        info,
+        video.url.clone(),
+        video.title.clone(),
+        video.thumbnail.clone(),
+    )
+}
+
+/// Kartu + audio.
+fn cari_dan_unduh(ctx: &Ctx, query: &str) -> Result<(Kartu, AudioBytes), ()> {
+    let video = kandidat_video(ctx, query).ok_or(())?;
+    let kartu = kartu_dari_video(&video);
+    let audio = audio_dari_video(ctx, &video.url)?;
     Ok((kartu, audio))
+}
+
+/// Metadata + audio untuk pemakai lain (mis. `.richaudio`), provider sama
+/// dengan `.play`.
+pub(crate) fn cari_audio(ctx: &Ctx, query: &str) -> Result<(ytsearch::Video, Vec<u8>, String), ()> {
+    let video = kandidat_video(ctx, query).ok_or(())?;
+    let (data, mimetype) = audio_dari_video(ctx, &video.url)?;
+    Ok((video, data, mimetype))
 }
 
 #[plugin(

@@ -3,7 +3,8 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use oktz_plugin_api::{
-    Ctx, HttpCall, IncomingKind, MediaSource, QuotedKind, Reply, RichMedia, RichMediaItem, plugin,
+    Ctx, HttpCall, IncomingKind, MediaSource, QuotedKind, Reply, RichMedia, RichMediaItem,
+    RichMediaKind, plugin,
 };
 
 const COVER_PATH: &str = "media/menu.jpg";
@@ -107,12 +108,39 @@ pub fn richaudio(ctx: Ctx) -> Reply {
         matches!(m.kind, IncomingKind::Audio) || is_audio_mimetype(m.mimetype.as_deref())
     });
 
+    let default_artist = if ctx.config().bot.name.is_empty() {
+        "Bot"
+    } else {
+        ctx.config().bot.name.as_str()
+    };
+
+    // `Judul | Artis` eksplisit; tanpa pipa, teks jadi query auto-play.
+    let explicit = title
+        .contains('|')
+        .then(|| split_title(&title, default_artist));
+    let query = explicit
+        .as_ref()
+        .map(|(t, a)| format!("{t} {a}"))
+        .unwrap_or_else(|| title.clone());
+
+    let mut auto_meta: Option<(String, String)> = None;
+    let mut audio_mime = "audio/mpeg".to_string();
+
     let audio = if quoted_audio {
         ctx.download_quoted_media().map_err(|e| e.message)
     } else if ctx.quoted().is_none() && trigger_audio {
         ctx.download_media().map_err(|e| e.message)
     } else if let Some(url) = url.as_deref() {
         fetch_url(&ctx, url)
+    } else if !query.is_empty() {
+        match crate::search::play::cari_audio(&ctx, &query) {
+            Ok((video, data, mime)) => {
+                auto_meta = Some((video.title, video.author_name));
+                audio_mime = mime;
+                Ok(data)
+            }
+            Err(()) => return Reply::text(crate::search::play::GAGAL).with_reaction("😭"),
+        }
     } else {
         Ok(Vec::new())
     };
@@ -129,26 +157,46 @@ pub fn richaudio(ctx: Ctx) -> Reply {
         return Reply::text(format!("Audio terlalu besar, maksimal {MAX_AUDIO_MB} MB."));
     }
 
-    let default_artist = if ctx.config().bot.name.is_empty() {
-        "Bot"
-    } else {
-        ctx.config().bot.name.as_str()
+    let (title, artist) = match (explicit, auto_meta) {
+        (Some(pair), _) => pair,
+        (None, Some((t, a))) => {
+            let t = t.trim();
+            let a = a.trim();
+            (
+                if t.is_empty() {
+                    "Audio".to_string()
+                } else {
+                    t.to_string()
+                },
+                if a.is_empty() {
+                    default_artist.to_string()
+                } else {
+                    a.to_string()
+                },
+            )
+        }
+        (None, None) => split_title(&title, default_artist),
     };
-    let (title, artist) = split_title(&title, default_artist);
 
     let stamp = now_ms();
     let alt = format!("{title} — {artist}");
-    let audio_source = MediaSource::bytes(audio_buf).with_mimetype("audio/mpeg");
+    let audio_source = MediaSource::bytes(audio_buf).with_mimetype(audio_mime.clone());
     let cover = ctx.berkas().baca(COVER_PATH).ok().filter(|b| !b.is_empty());
 
+    let audio_item = |path: String, alt: String| RichMediaItem {
+        kind: RichMediaKind::Audio,
+        source: audio_source.clone(),
+        path,
+        alt,
+        mimetype: audio_mime.clone(),
+    };
+
     let mut rich = RichMedia::baru(format!("Podcast pilihan dari {artist}."))
-        .item(RichMediaItem::audio(
-            audio_source.clone(),
+        .item(audio_item(
             format!("sandbox://workspace/your_files/jarvis/track-{stamp}.mp3"),
             alt.clone(),
         ))
-        .item(RichMediaItem::audio(
-            audio_source,
+        .item(audio_item(
             format!("sandbox://workspace/podcasts/podcast-track-{stamp}/podcast-track.mp3"),
             alt,
         ));
@@ -415,5 +463,131 @@ mod tests {
         };
         let r = richaudio(c);
         assert_eq!(r.text_body().unwrap(), "Gagal mengambil audio: HTTP 404");
+    }
+
+    /// Stub auto-play: YT Music kosong → pencarian YouTube → audio InnerTube.
+    #[derive(Debug, Default)]
+    struct AutoStub {
+        seen: Mutex<Vec<String>>,
+    }
+
+    impl AutoStub {
+        fn jawab(&self, url: &str) -> Result<HttpResponse, HttpError> {
+            let (body, mime): (Vec<u8>, &str) = if url.contains("googlevideo") {
+                (b"ID3data-audio-palsu".to_vec(), "audio/mpeg")
+            } else if url.contains("music.youtube.com/youtubei/v1/search") {
+                (br#"{"contents":{}}"#.to_vec(), "application/json")
+            } else if url.contains("youtubei/v1/search") {
+                (
+                    br#"{"contents":{"tabs":[{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[
+      {"itemSectionRenderer":{"contents":[
+        {"videoRenderer":{
+          "videoId":"aaaaaaaaaaa",
+          "title":{"runs":[{"text":"Lagu Uji"}]},
+          "ownerText":{"runs":[{"text":"Channel Uji"}]},
+          "viewCountText":{"simpleText":"1,234,567 views"},
+          "publishedTimeText":{"simpleText":"2 years ago"},
+          "lengthText":{"simpleText":"3:33"},
+          "thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/vi/aaaaaaaaaaa/hq.jpg"}]},
+          "detailedMetadataSnippets":[{"snippetText":{"runs":[{"text":"Deskripsi video."}]}}]
+        }}
+      ]}}
+    ]}}}}]}}"#.to_vec(),
+                    "application/json",
+                )
+            } else if url.contains("youtubei/v1/player") {
+                (
+                    br#"{"playabilityStatus":{"status":"OK"},"streamingData":{"formats":[],"adaptiveFormats":[{"itag":140,"mimeType":"audio/mp4; codecs=\"mp4a.40.2\"","contentLength":"3449447","url":"https://rr1.googlevideo.com/audioplayback?itag=140"}]}}"#.to_vec(),
+                    "application/json",
+                )
+            } else {
+                return Err(HttpError {
+                    message: "offline".into(),
+                });
+            };
+            Ok(HttpResponse {
+                status: 200,
+                body: HttpBody::Bytes {
+                    data: Arc::from(body.as_slice()),
+                    mimetype: Some(mime.into()),
+                },
+                headers: Vec::new(),
+            })
+        }
+    }
+
+    impl HttpGet for AutoStub {
+        fn get(&self, url: &str) -> Result<HttpResponse, HttpError> {
+            self.seen.lock().unwrap().push(url.to_string());
+            self.jawab(url)
+        }
+        fn post_json(&self, url: &str, _: &serde_json::Value) -> Result<HttpResponse, HttpError> {
+            self.seen.lock().unwrap().push(url.to_string());
+            self.jawab(url)
+        }
+        fn post_form(&self, _: &str, _: &str) -> Result<HttpResponse, HttpError> {
+            Err(HttpError {
+                message: "offline".into(),
+            })
+        }
+        fn post_multipart(
+            &self,
+            _: &str,
+            _: &[(&str, HttpBody)],
+        ) -> Result<HttpResponse, HttpError> {
+            Err(HttpError {
+                message: "offline".into(),
+            })
+        }
+        fn call(&self, req: &oktz_plugin_api::HttpCall) -> Result<HttpResponse, HttpError> {
+            self.seen.lock().unwrap().push(req.url.clone());
+            self.jawab(&req.url)
+        }
+    }
+
+    #[test]
+    fn teks_lagu_otomatis_dicari_dan_diunduh() {
+        let http = Arc::new(AutoStub::default());
+        let c = Ctx {
+            http: http.clone(),
+            text: "Lagu Uji".into(),
+            args: vec!["Lagu".into(), "Uji".into()],
+            ..ctx()
+        };
+        let r = richaudio(c);
+        let rm = rich(&r);
+        assert_eq!(rm.caption, "Podcast pilihan dari Channel Uji.");
+        assert_eq!(rm.items.len(), 2);
+        assert_eq!(rm.items[0].alt, "Lagu Uji — Channel Uji");
+        assert_eq!(rm.items[0].mimetype, "audio/mp4");
+        assert!(
+            http.seen
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|u| u.contains("googlevideo")),
+            "audio InnerTube diunduh"
+        );
+    }
+
+    #[test]
+    fn judul_pipa_eksplisit_tetap_dipakai_saat_auto_play() {
+        let http = Arc::new(AutoStub::default());
+        let c = Ctx {
+            http,
+            text: "Judul Pilihan | Artis Pilihan".into(),
+            args: vec![
+                "Judul".into(),
+                "Pilihan".into(),
+                "|".into(),
+                "Artis".into(),
+                "Pilihan".into(),
+            ],
+            ..ctx()
+        };
+        let rm_holder = richaudio(c);
+        let rm = rich(&rm_holder);
+        assert_eq!(rm.caption, "Podcast pilihan dari Artis Pilihan.");
+        assert_eq!(rm.items[0].alt, "Judul Pilihan — Artis Pilihan");
     }
 }
