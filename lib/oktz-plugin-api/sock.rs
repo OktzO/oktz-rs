@@ -182,6 +182,12 @@ pub trait Sock: Send + Sync + std::fmt::Debug {
         Err(SockError::baru("sock tidak mendukung kirim ke jid lain"))
     }
 
+    /// JID saluran (`...@newsletter`) dari JID langsung atau kode undangan
+    /// link (`whatsapp.com/channel/<kode>`).
+    fn jid_saluran(&self, _id_atau_kode: &str) -> Result<String, SockError> {
+        Err(SockError::baru("sock tidak mendukung jid saluran"))
+    }
+
     /// Kirim pesan grup bertarget: `publik` menjadi ciphertext grup biasa,
     /// sedangkan tiap target mendapat ciphertext pairwise sendiri yang hanya
     /// bisa dibaca perangkat target tersebut. `publik: None` berarti tanpa

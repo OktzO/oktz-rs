@@ -83,7 +83,7 @@ pub(super) fn normalize_repo(raw: &str) -> Option<String> {
     ))
 }
 
-pub(super) fn collect_watches(monitor: &Value, channel: &str) -> BTreeMap<String, RepoWatch> {
+pub(super) fn collect_watches(monitor: &Value) -> BTreeMap<String, RepoWatch> {
     let mut acc: BTreeMap<String, (i64, BTreeSet<String>)> = BTreeMap::new();
     if let Some(chats) = monitor.get("chats").and_then(Value::as_object) {
         for (jid, chat) in chats {
@@ -110,18 +110,23 @@ pub(super) fn collect_watches(monitor: &Value, channel: &str) -> BTreeMap<String
                     .or_insert_with(|| (interval, BTreeSet::new()));
                 entry.0 = entry.0.min(interval);
                 entry.1.insert(jid.clone());
+                for ch in cfg
+                    .get("channels")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                {
+                    let ch = ch.trim();
+                    if ch.ends_with("@newsletter") {
+                        entry.1.insert(ch.to_string());
+                    }
+                }
             }
         }
     }
-    let channel = channel.trim();
-    let channel = channel
-        .ends_with("@newsletter")
-        .then(|| channel.to_string());
     acc.into_iter()
-        .map(|(repo, (interval_ms, mut dests))| {
-            if let Some(ch) = &channel {
-                dests.insert(ch.clone());
-            }
+        .map(|(repo, (interval_ms, dests))| {
             (
                 repo,
                 RepoWatch {
@@ -807,8 +812,7 @@ impl Pipeline {
                 .get("githubMonitor")
                 .cloned()
                 .unwrap_or(Value::Null);
-            let channel = self.plugin_src.config.saluran.id.clone();
-            let watches = collect_watches(&monitor, &channel);
+            let watches = collect_watches(&monitor);
             let pruned = prune_state(&mut state, &watches);
             let mut dirty = pruned;
             if watches.is_empty() {
@@ -1115,13 +1119,13 @@ mod tests {
     fn collect_watches_menggabung_grup_interval_min_dan_saluran() {
         let monitor = json!({
             "chats": {
-                "111@g.us": {"enabled": true, "repos": {"Tulir/WhatsMeow": {"intervalMs": 300000}}},
+                "111@g.us": {"enabled": true, "repos": {"Tulir/WhatsMeow": {"intervalMs": 300000, "channels": ["120@newsletter"]}}},
                 "222@g.us": {"enabled": true, "repos": {"tulir/whatsmeow": {"intervalMs": 60000}}},
                 "333@g.us": {"enabled": false, "repos": {"tulir/whatsmeow": {"intervalMs": 60000}, "x/y": {"intervalMs": 60000}}},
                 "444@s.whatsapp.net": {"enabled": true, "repos": {"z/z": {"intervalMs": 60000}}}
             }
         });
-        let w = collect_watches(&monitor, "120@newsletter");
+        let w = collect_watches(&monitor);
         assert_eq!(w.len(), 1);
         let tw = &w["tulir/whatsmeow"];
         assert_eq!(tw.interval_ms, 60_000);
@@ -1133,8 +1137,7 @@ mod tests {
                 "222@g.us".to_string()
             ]
         );
-        let w2 = collect_watches(&monitor, "");
-        assert_eq!(w2["tulir/whatsmeow"].destinations.len(), 2);
+        assert_eq!(w["tulir/whatsmeow"].destinations.len(), 3);
     }
 
     #[test]

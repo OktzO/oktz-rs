@@ -514,6 +514,18 @@ impl Sock for SockKlien {
         )
     }
 
+    fn jid_saluran(&self, id_atau_kode: &str) -> Result<String, SockError> {
+        let nl = self.client.newsletter();
+        let meta = match id_atau_kode.parse::<Jid>() {
+            Ok(j) => self.jalan(nl.get_metadata(&j), "newsletterMetadata")?,
+            Err(_) => self.jalan(
+                nl.get_metadata_by_invite(id_atau_kode),
+                "newsletterMetadata",
+            )?,
+        };
+        Ok(meta.jid.to_string())
+    }
+
     fn kirim_grup_target(
         &self,
         grup: &str,

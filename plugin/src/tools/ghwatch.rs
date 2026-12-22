@@ -12,7 +12,7 @@ const MAX_REPOS_TOTAL: usize = 100;
 const NO_TOKEN_LIMIT: i64 = 60;
 const TOKEN_LIMIT: i64 = 4500;
 
-const HELP: &str = "*ɢɪᴛʜᴜʙ ᴡᴀᴛᴄʜ*\n\n> `.ghwatch <interval> <user/repo>`\n> Contoh: `.ghwatch 5m tulir/whatsmeow`\n\n• Interval: *1m* sampai *1h*\n• Notifikasi dikirim ke grup ini + saluran bot\n• `.ghwatch` — daftar watch\n• `.ghwatch del <user/repo>`\n• `.ghwatch off` / `.ghwatch on`";
+const HELP: &str = "*ɢɪᴛʜᴜʙ ᴡᴀᴛᴄʜ*\n\n> `.ghwatch <interval> <user/repo>`\n> Contoh: `.ghwatch 5m tulir/whatsmeow`\n> `.ghwatch 5m tulir/whatsmeow <link saluran>`\n\n• Interval: *1m* sampai *1h*\n• Tanpa arg ke-3: notifikasi hanya ke grup ini\n• Dengan link/ID saluran (`@newsletter`): grup ini + saluran itu\n• `.ghwatch` — daftar watch\n• `.ghwatch del <user/repo>`\n• `.ghwatch off` / `.ghwatch on`";
 
 pub(crate) fn parse_interval(raw: &str) -> Option<i64> {
     let raw = raw.trim().to_ascii_lowercase();
@@ -150,6 +150,44 @@ fn group_entry<'a>(root: &'a mut Value, chat: &str) -> &'a mut Map<String, Value
     obj
 }
 
+/// Ambil kode/id saluran dari link `whatsapp.com/channel/<kode>` atau
+/// teks JID/kode apa adanya.
+fn kode_saluran(raw: &str) -> String {
+    let raw = raw.trim();
+    for marker in ["whatsapp.com/channel/", "wa.me/channel/"] {
+        if let Some(pos) = raw.find(marker) {
+            let rest = &raw[pos + marker.len()..];
+            return rest
+                .split(['/', '?', '#'])
+                .next()
+                .unwrap_or("")
+                .trim()
+                .to_string();
+        }
+    }
+    raw.to_string()
+}
+
+/// Resolve argumen saluran jadi JID `@newsletter`. JID langsung dilewatkan
+/// tanpa jaringan; link/kode lewat `sock.jid_saluran`.
+fn resolve_saluran(ctx: &Ctx, raw: &str) -> Option<String> {
+    let kode = kode_saluran(raw);
+    if kode.is_empty() {
+        return None;
+    }
+    if kode.ends_with("@newsletter") {
+        return Some(kode);
+    }
+    let kode = if kode.bytes().all(|b| b.is_ascii_digit()) {
+        format!("{kode}@newsletter")
+    } else {
+        kode
+    };
+    let jid = ctx.sock().jid_saluran(&kode).ok()?;
+    let jid = jid.trim().to_string();
+    jid.ends_with("@newsletter").then_some(jid)
+}
+
 fn info_text(ctx: &Ctx) -> String {
     let root = ensure_root(ctx.setting(SETTING_KEY));
     let chat = root["chats"].get(&ctx.chat);
@@ -175,21 +213,27 @@ fn info_text(ctx: &Ctx) -> String {
                 .get("intervalMs")
                 .and_then(Value::as_i64)
                 .unwrap_or(MAX_INTERVAL_MS);
-            text.push_str(&format!("• `{repo}` — tiap *{}*\n", format_interval(iv)));
+            text.push_str(&format!("• `{repo}` — tiap *{}*", format_interval(iv)));
+            let channels: Vec<&str> = cfg
+                .get("channels")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect();
+            if channels.is_empty() {
+                text.push_str(" (grup saja)");
+            } else {
+                text.push_str(&format!(" → {}", channels.join(", ")));
+            }
+            text.push('\n');
         }
     }
-    let saluran = ctx.config().saluran.id.trim();
-    let saluran_text = if saluran.is_empty() {
-        "belum diatur"
-    } else {
-        saluran
-    };
-    text.push_str(&format!("\nSaluran tujuan: `{saluran_text}`\n"));
     text.push_str(&format!(
-        "Token GitHub: *{}* (`GITHUB_TOKEN` di `.env`)\n\n",
+        "\nToken GitHub: *{}* (`GITHUB_TOKEN` di `.env`)\n\n",
         if has_token() { "ada" } else { "tidak ada" }
     ));
-    text.push_str("> `.ghwatch <interval> <user/repo>`\n> Interval *1m*–*1h*");
+    text.push_str("> `.ghwatch <interval> <user/repo> [saluran]`\n> Interval *1m*–*1h*");
     text
 }
 
@@ -197,8 +241,8 @@ fn info_text(ctx: &Ctx) -> String {
     name = "ghwatch",
     alias = ["ghmonitor", "githubmonitor", "monitorgh"],
     category = "tools",
-    description = "Pantau repository GitHub dan kirim notifikasi event ke grup + saluran",
-    usage = ".ghwatch <interval> <user/repo>",
+    description = "Pantau repository GitHub dan kirim notifikasi event ke grup (+ saluran opsional)",
+    usage = ".ghwatch <interval> <user/repo> [saluran]",
     example = ".ghwatch 5m tulir/whatsmeow",
     cooldown = 5,
     energi = 0,
@@ -276,30 +320,64 @@ pub fn ghwatch(ctx: Ctx) -> Reply {
             "❌ Format repo salah. Gunakan `<user>/<repo>`, contoh `tulir/whatsmeow`.",
         );
     };
+    let saluran_arg = ctx.args.get(2).cloned();
+    let channel_jid = match &saluran_arg {
+        Some(raw) => match resolve_saluran(&ctx, raw) {
+            Some(jid) => Some(jid),
+            None => {
+                return Reply::text(
+                    "❌ Link/ID saluran tidak valid. Contoh `.ghwatch 5m tulir/whatsmeow https://whatsapp.com/channel/xxxxx`.",
+                );
+            }
+        },
+        None => None,
+    };
     let mut root = ensure_root(ctx.setting(SETTING_KEY));
+    let is_new;
     {
         let entry = group_entry(&mut root, &ctx.chat);
         let repos = entry["repos"].as_object_mut().expect("repos object");
-        let is_new = !repos.contains_key(&repo);
+        is_new = !repos.contains_key(&repo);
         if is_new && repos.len() >= MAX_REPOS_PER_GROUP {
             return Reply::text(format!(
                 "❌ *BATAS GRUP*\n\nMaksimal {MAX_REPOS_PER_GROUP} repo per grup."
             ));
         }
-        repos.insert(repo.clone(), json!({"intervalMs": interval_ms}));
+        let mut cfg = repos.get(&repo).cloned().unwrap_or_else(|| json!({}));
+        cfg["intervalMs"] = json!(interval_ms);
+        if let Some(ch) = &channel_jid {
+            let mut list: Vec<String> = cfg
+                .get("channels")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect();
+            if !list.iter().any(|c| c == ch) {
+                list.push(ch.clone());
+            }
+            cfg["channels"] = json!(list);
+            repos.insert(repo.clone(), cfg);
+        } else {
+            repos.insert(repo.clone(), json!({"intervalMs": interval_ms}));
+        }
         entry.insert("enabled".into(), json!(true));
     }
     if let Some(err) = quota_error(root["chats"].as_object().expect("chats"), has_token()) {
         return Reply::text(err);
     }
-    let saluran = ctx.config().saluran.id.trim().to_string();
-    let saluran_line = if saluran.is_empty() {
-        "tidak diatur".to_string()
+    let saluran_line = match &channel_jid {
+        Some(ch) => format!("`{ch}`"),
+        None => "tidak (grup ini saja)".to_string(),
+    };
+    let action = if channel_jid.is_some() {
+        "ditambah/diperbarui"
     } else {
-        format!("`{saluran}`")
+        "diperbarui"
     };
     Reply::text(format!(
-        "✅ *ɢɪᴛʜᴜʙ ᴡᴀᴛᴄʜ*\n\n> {repo}\n\n┌ *Interval* : {}\n├ *Grup* : aktif\n└ *Saluran* : {saluran_line}",
+        "✅ *ɢɪᴛʜᴜʙ ᴡᴀᴛᴄʜ*\n\n> {repo} {action}\n\n┌ *Interval* : {}\n├ *Grup* : aktif\n└ *Saluran* : {saluran_line}",
         format_interval(interval_ms)
     ))
     .with_reaction("✅")
@@ -351,7 +429,7 @@ mod tests {
         assert!(p.meta.is_group);
         assert!(!p.meta.is_private);
         assert!(p.meta.is_admin);
-        assert_eq!(p.meta.usage, ".ghwatch <interval> <user/repo>");
+        assert_eq!(p.meta.usage, ".ghwatch <interval> <user/repo> [saluran]");
     }
 
     #[test]
@@ -377,7 +455,152 @@ mod tests {
             value["chats"]["120363@g.us"]["repos"]["tulir/whatsmeow"]["intervalMs"],
             300_000
         );
+        assert!(
+            value["chats"]["120363@g.us"]["repos"]["tulir/whatsmeow"]
+                .get("channels")
+                .is_none(),
+            "tanpa arg saluran tidak ada channels"
+        );
         assert!(r.text_body().unwrap().contains("*Interval* : 5m"));
+    }
+
+    #[test]
+    fn add_repo_dengan_jid_saluran_menyimpan_channels() {
+        let r = run(json!({}), &["5m", "a/b", "120@newsletter"]);
+        let value = setting_mutation(&r);
+        assert_eq!(
+            value["chats"]["120363@g.us"]["repos"]["a/b"]["channels"],
+            json!(["120@newsletter"])
+        );
+        assert!(r.text_body().unwrap().contains("120@newsletter"));
+    }
+
+    #[test]
+    fn add_repo_tanpa_saluran_menghapus_channels_lama() {
+        let s1 = json!({
+            "chats": {
+                "120363@g.us": {
+                    "enabled": true,
+                    "repos": {"a/b": {"intervalMs": 300000, "channels": ["120@newsletter"]}}
+                }
+            }
+        });
+        let r = run(json!({"githubMonitor": s1}), &["5m", "a/b"]);
+        let value = setting_mutation(&r);
+        assert!(
+            value["chats"]["120363@g.us"]["repos"]["a/b"]
+                .get("channels")
+                .is_none()
+        );
+    }
+
+    #[derive(Debug)]
+    struct SockSaluran;
+
+    impl oktz_plugin_api::Sock for SockSaluran {
+        fn ada_whatsapp(
+            &self,
+            _: &[String],
+        ) -> Result<Vec<oktz_plugin_api::AdaWhatsapp>, oktz_plugin_api::SockError> {
+            Err(oktz_plugin_api::SockError::baru("x"))
+        }
+        fn foto_profil(
+            &self,
+            _: &str,
+            _: &str,
+        ) -> Result<Option<String>, oktz_plugin_api::SockError> {
+            Err(oktz_plugin_api::SockError::baru("x"))
+        }
+        fn metadata_grup(&self, _: &str) -> Result<Value, oktz_plugin_api::SockError> {
+            Err(oktz_plugin_api::SockError::baru("x"))
+        }
+        fn semua_grup(&self) -> Result<Value, oktz_plugin_api::SockError> {
+            Err(oktz_plugin_api::SockError::baru("x"))
+        }
+        fn ubah_peserta(
+            &self,
+            _: &str,
+            _: &[String],
+            _: oktz_plugin_api::AksiPeserta,
+        ) -> Result<(), oktz_plugin_api::SockError> {
+            Err(oktz_plugin_api::SockError::baru("x"))
+        }
+        fn set_foto_profil(&self, _: &str, _: &[u8]) -> Result<(), oktz_plugin_api::SockError> {
+            Err(oktz_plugin_api::SockError::baru("x"))
+        }
+        fn keluar_grup(&self, _: &str) -> Result<(), oktz_plugin_api::SockError> {
+            Err(oktz_plugin_api::SockError::baru("x"))
+        }
+        fn kode_undangan(&self, _: &str) -> Result<String, oktz_plugin_api::SockError> {
+            Err(oktz_plugin_api::SockError::baru("x"))
+        }
+        fn info_undangan(&self, _: &str) -> Result<Value, oktz_plugin_api::SockError> {
+            Err(oktz_plugin_api::SockError::baru("x"))
+        }
+        fn buat_grup(&self, _: &str, _: &[String]) -> Result<Value, oktz_plugin_api::SockError> {
+            Err(oktz_plugin_api::SockError::baru("x"))
+        }
+        fn terima_undangan(&self, _: &str) -> Result<String, oktz_plugin_api::SockError> {
+            Err(oktz_plugin_api::SockError::baru("x"))
+        }
+        fn tandai_dibaca(&self, _: &[Value]) -> Result<(), oktz_plugin_api::SockError> {
+            Err(oktz_plugin_api::SockError::baru("x"))
+        }
+        fn presence(&self, _: &str, _: &str) -> Result<(), oktz_plugin_api::SockError> {
+            Err(oktz_plugin_api::SockError::baru("x"))
+        }
+        fn status_teks(&self, _: &str) -> Result<Value, oktz_plugin_api::SockError> {
+            Err(oktz_plugin_api::SockError::baru("x"))
+        }
+        fn nama_kontak(&self, _: &str) -> Result<String, oktz_plugin_api::SockError> {
+            Err(oktz_plugin_api::SockError::baru("x"))
+        }
+        fn profil_bisnis(&self, _: &str) -> Result<Option<Value>, oktz_plugin_api::SockError> {
+            Err(oktz_plugin_api::SockError::baru("x"))
+        }
+        fn set_bio(&self, _: &str) -> Result<(), oktz_plugin_api::SockError> {
+            Err(oktz_plugin_api::SockError::baru("x"))
+        }
+        fn set_nama(&self, _: &str) -> Result<(), oktz_plugin_api::SockError> {
+            Err(oktz_plugin_api::SockError::baru("x"))
+        }
+        fn hapus_foto_bot(&self) -> Result<(), oktz_plugin_api::SockError> {
+            Err(oktz_plugin_api::SockError::baru("x"))
+        }
+        fn blokir(&self, _: &str, _: bool) -> Result<(), oktz_plugin_api::SockError> {
+            Err(oktz_plugin_api::SockError::baru("x"))
+        }
+        fn jid_saluran(&self, kode: &str) -> Result<String, oktz_plugin_api::SockError> {
+            if kode == "0029ABC" {
+                Ok("120363999@newsletter".to_string())
+            } else {
+                Err(oktz_plugin_api::SockError::baru("tidak ada"))
+            }
+        }
+    }
+
+    #[test]
+    fn link_saluran_diresolve_lewat_sock_dan_gagal_ditolak() {
+        let mut c = ctx(
+            json!({}),
+            &["5m", "a/b", "https://whatsapp.com/channel/0029ABC?x=1"],
+        );
+        c.sock = std::sync::Arc::new(SockSaluran);
+        let r = (oktz_plugin_api::find("ghwatch").unwrap().handler)(c);
+        let value = setting_mutation(&r);
+        assert_eq!(
+            value["chats"]["120363@g.us"]["repos"]["a/b"]["channels"],
+            json!(["120363999@newsletter"])
+        );
+
+        let mut c = ctx(
+            json!({}),
+            &["5m", "a/b", "https://whatsapp.com/channel/UNKNOWN"],
+        );
+        c.sock = std::sync::Arc::new(SockSaluran);
+        let r = (oktz_plugin_api::find("ghwatch").unwrap().handler)(c);
+        assert!(r.mutations().is_empty());
+        assert!(r.text_body().unwrap().contains("saluran tidak valid"));
     }
 
     #[test]
