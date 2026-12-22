@@ -986,6 +986,16 @@ impl StoreContext {
         self.read().get("settings").cloned().unwrap_or(Value::Null)
     }
 
+    /// Satu key `settings.<key>` saja — dipakai loop berkala supaya tidak
+    /// mengkloning seluruh settings tiap tick.
+    pub fn setting(&self, key: &str) -> Value {
+        self.read()
+            .get("settings")
+            .and_then(|s| s.get(key))
+            .cloned()
+            .unwrap_or(Value::Null)
+    }
+
     /// `settings.capenergi` — override biaya energi per plugin. Nilai `0`
     /// berarti command gratis dan harus tetap menang atas
     /// `plugin.config.energi`, jadi setiap key ikut dibaca. Key non-numerik

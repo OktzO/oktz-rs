@@ -9,10 +9,13 @@ const MIN_INTERVAL_MS: i64 = 60_000;
 const MAX_INTERVAL_MS: i64 = 3_600_000;
 const MAX_REPOS_PER_GROUP: usize = 20;
 const MAX_REPOS_TOTAL: usize = 100;
+const DEFAULT_INTERVAL_MS: i64 = 900_000;
+// Tiap siklus poll = 1 request events + 1 request commits.
+const REQUESTS_PER_POLL: i64 = 2;
 const NO_TOKEN_LIMIT: i64 = 60;
 const TOKEN_LIMIT: i64 = 4500;
 
-const HELP: &str = "*ɢɪᴛʜᴜʙ ᴡᴀᴛᴄʜ*\n\n> `.ghwatch <interval> <user/repo>`\n> Contoh: `.ghwatch 5m tulir/whatsmeow`\n> `.ghwatch 5m tulir/whatsmeow <link saluran>`\n\n• Interval: *1m* sampai *1h*\n• Tanpa arg ke-3: notifikasi hanya ke grup ini\n• Dengan link/ID saluran (`@newsletter`): grup ini + saluran itu\n• `.ghwatch` — daftar watch\n• `.ghwatch del <user/repo>`\n• `.ghwatch off` / `.ghwatch on`";
+const HELP: &str = "*ɢɪᴛʜᴜʙ ᴡᴀᴛᴄʜ*\n\n> `.ghwatch <interval> <user/repo>`\n> Contoh: `.ghwatch 5m tulir/whatsmeow`\n> `.ghwatch 5m tulir/whatsmeow <link saluran>`\n\n• Interval: *1m* sampai *1h*\n• Tanpa arg ke-3: notifikasi hanya ke grup ini\n• Dengan link/ID saluran (`@newsletter`): grup ini + saluran itu\n• `.ghwatch` — daftar watch\n• `.ghwatch delete <user/repo>`\n• `.ghwatch off` / `.ghwatch on`";
 
 pub(crate) fn parse_interval(raw: &str) -> Option<i64> {
     let raw = raw.trim().to_ascii_lowercase();
@@ -71,45 +74,66 @@ fn has_token() -> bool {
         .is_some_and(|v| !v.trim().is_empty())
 }
 
-fn unique_repos(chats: &Map<String, Value>) -> (HashMap<String, i64>, usize) {
+fn group_enabled(root: &Value, chat: &str) -> bool {
+    root["groups"][chat]["enabled"].as_bool().unwrap_or(false)
+}
+
+/// Daftar repo unik beserta interval efektif minimum dari grup enabled.
+fn unique_repos(root: &Value) -> HashMap<String, i64> {
     let mut min_iv: HashMap<String, i64> = HashMap::new();
-    for (jid, chat) in chats {
-        if !jid.ends_with("@g.us") {
-            continue;
-        }
-        if !chat.get("enabled").and_then(Value::as_bool).unwrap_or(true) {
-            continue;
-        }
-        let Some(repos) = chat.get("repos").and_then(Value::as_object) else {
+    let Some(repos) = root.get("repos").and_then(Value::as_object) else {
+        return min_iv;
+    };
+    for (repo, cfg) in repos {
+        let Some(repo) = normalize_repo(repo) else {
             continue;
         };
-        for (repo, cfg) in repos {
-            let Some(repo) = normalize_repo(repo) else {
-                continue;
-            };
-            let iv = cfg
-                .get("intervalMs")
-                .and_then(Value::as_i64)
-                .unwrap_or(MAX_INTERVAL_MS)
-                .clamp(MIN_INTERVAL_MS, MAX_INTERVAL_MS);
+        let iv = effective_interval(root, cfg);
+        if iv > 0 {
             min_iv
                 .entry(repo)
                 .and_modify(|v| *v = (*v).min(iv))
                 .or_insert(iv);
         }
     }
-    let count = min_iv.len();
-    (min_iv, count)
+    min_iv
 }
 
-fn quota_error(chats: &Map<String, Value>, with_token: bool) -> Option<String> {
-    let (min_iv, count) = unique_repos(chats);
+/// Interval efektif repo: minimum dari grup enabled yang menontonnya.
+/// `0` = tidak ada grup enabled.
+fn effective_interval(root: &Value, cfg: &Value) -> i64 {
+    let Some(groups) = cfg.get("groups").and_then(Value::as_object) else {
+        return 0;
+    };
+    let mut best = 0i64;
+    for (jid, g) in groups {
+        if !jid.ends_with("@g.us") || !group_enabled(root, jid) {
+            continue;
+        }
+        let iv = g
+            .get("intervalMs")
+            .and_then(Value::as_i64)
+            .unwrap_or(DEFAULT_INTERVAL_MS)
+            .clamp(MIN_INTERVAL_MS, MAX_INTERVAL_MS);
+        if best == 0 || iv < best {
+            best = iv;
+        }
+    }
+    best
+}
+
+fn quota_error(root: &Value, with_token: bool) -> Option<String> {
+    let min_iv = unique_repos(root);
+    let count = min_iv.len();
     if count > MAX_REPOS_TOTAL {
         return Some(format!(
             "❌ *BATAS REPO*\n\nMaksimal {MAX_REPOS_TOTAL} repo unik aktif."
         ));
     }
-    let per_hour: i64 = min_iv.values().map(|ms| (3_600_000 + ms - 1) / ms).sum();
+    let per_hour: i64 = min_iv
+        .values()
+        .map(|ms| ((3_600_000 + ms - 1) / ms) * REQUESTS_PER_POLL)
+        .sum();
     let limit = if with_token {
         TOKEN_LIMIT
     } else {
@@ -124,30 +148,129 @@ fn quota_error(chats: &Map<String, Value>, with_token: bool) -> Option<String> {
     None
 }
 
+fn push_unique(list: &mut Vec<Value>, item: &str) {
+    if !list.iter().any(|v| v.as_str() == Some(item)) {
+        list.push(json!(item));
+    }
+}
+
+fn jid_newsletter_valid(raw: &str) -> bool {
+    raw.strip_suffix("@newsletter")
+        .is_some_and(|u| !u.is_empty() && u.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Migrasi format lama `chats.<jid>.repos.<repo>` →
+/// `repos.<repo>.groups.<jid>.{intervalMs,channels}`; entri baru yang sudah ada
+/// dipertahankan (merge, bukan timpa).
+fn migrate_legacy(root: &mut Value) {
+    let Some(chats) = root.get("chats").and_then(Value::as_object).cloned() else {
+        return;
+    };
+    if let Some(obj) = root.as_object_mut() {
+        obj.remove("chats");
+    }
+    if !root.get("repos").is_some_and(Value::is_object) {
+        root["repos"] = json!({});
+    }
+    if !root.get("groups").is_some_and(Value::is_object) {
+        root["groups"] = json!({});
+    }
+    for (jid, chat) in chats {
+        if !jid.ends_with("@g.us") {
+            continue;
+        }
+        let enabled = chat.get("enabled").and_then(Value::as_bool).unwrap_or(true);
+        let groups = root["groups"].as_object_mut().expect("groups object");
+        groups
+            .entry(jid.clone())
+            .or_insert_with(|| json!({"enabled": enabled}));
+        let Some(rs) = chat.get("repos").and_then(Value::as_object) else {
+            continue;
+        };
+        for (repo, cfg) in rs {
+            let Some(repo) = normalize_repo(repo) else {
+                continue;
+            };
+            let iv = cfg
+                .get("intervalMs")
+                .and_then(Value::as_i64)
+                .unwrap_or(DEFAULT_INTERVAL_MS)
+                .clamp(MIN_INTERVAL_MS, MAX_INTERVAL_MS);
+            let obj = repo_entry(root, &repo);
+            let g = group_entry_mut(obj, &jid);
+            if !g.contains_key("intervalMs") {
+                g.insert("intervalMs".into(), json!(iv));
+            }
+            let channels = g["channels"].as_array_mut().expect("channels");
+            for ch in cfg
+                .get("channels")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+            {
+                let ch = ch.trim();
+                if jid_newsletter_valid(ch) {
+                    push_unique(channels, ch);
+                }
+            }
+        }
+    }
+}
+
 fn ensure_root(settings: Option<&Value>) -> Value {
     let mut root = settings.cloned().unwrap_or(Value::Null);
     if !root.is_object() {
         root = json!({});
     }
-    if !root.get("chats").is_some_and(Value::is_object) {
-        root["chats"] = json!({});
+    migrate_legacy(&mut root);
+    if !root.get("repos").is_some_and(Value::is_object) {
+        root["repos"] = json!({});
+    }
+    if !root.get("groups").is_some_and(Value::is_object) {
+        root["groups"] = json!({});
     }
     root
 }
 
-fn group_entry<'a>(root: &'a mut Value, chat: &str) -> &'a mut Map<String, Value> {
-    let chats = root["chats"].as_object_mut().expect("chats object");
-    let entry = chats
-        .entry(chat.to_string())
-        .or_insert_with(|| json!({"enabled": true, "repos": {}}));
+fn repo_entry<'a>(root: &'a mut Value, repo: &str) -> &'a mut Map<String, Value> {
+    let repos = root["repos"].as_object_mut().expect("repos object");
+    let entry = repos
+        .entry(repo.to_string())
+        .or_insert_with(|| json!({"groups": {}}));
     if !entry.is_object() {
-        *entry = json!({"enabled": true, "repos": {}});
+        *entry = json!({"groups": {}});
     }
-    let obj = entry.as_object_mut().expect("chat object");
-    if !obj.get("repos").is_some_and(Value::is_object) {
-        obj.insert("repos".into(), json!({}));
+    let obj = entry.as_object_mut().expect("repo object");
+    if !obj.get("groups").is_some_and(Value::is_object) {
+        obj.insert("groups".into(), json!({}));
     }
     obj
+}
+
+fn group_entry_mut<'a>(
+    repo_obj: &'a mut Map<String, Value>,
+    chat: &str,
+) -> &'a mut Map<String, Value> {
+    if !repo_obj.get("groups").is_some_and(Value::is_object) {
+        repo_obj.insert("groups".into(), json!({}));
+    }
+    let groups = repo_obj["groups"].as_object_mut().expect("groups object");
+    let g = groups.entry(chat.to_string()).or_insert_with(|| json!({}));
+    if !g.is_object() {
+        *g = json!({});
+    }
+    let gobj = g.as_object_mut().expect("group object");
+    if !gobj.get("channels").is_some_and(Value::is_array) {
+        gobj.insert("channels".into(), json!([]));
+    }
+    gobj
+}
+
+fn group_has_repo(root: &Value, chat: &str) -> bool {
+    root["repos"]
+        .as_object()
+        .is_some_and(|repos| repos.values().any(|cfg| cfg["groups"].get(chat).is_some()))
 }
 
 /// Ambil kode/id saluran dari link `whatsapp.com/channel/<kode>` atau
@@ -175,8 +298,11 @@ fn resolve_saluran(ctx: &Ctx, raw: &str) -> Option<String> {
     if kode.is_empty() {
         return None;
     }
-    if kode.ends_with("@newsletter") {
+    if jid_newsletter_valid(&kode) {
         return Some(kode);
+    }
+    if kode.ends_with("@newsletter") {
+        return None;
     }
     let kode = if kode.bytes().all(|b| b.is_ascii_digit()) {
         format!("{kode}@newsletter")
@@ -185,46 +311,40 @@ fn resolve_saluran(ctx: &Ctx, raw: &str) -> Option<String> {
     };
     let jid = ctx.sock().jid_saluran(&kode).ok()?;
     let jid = jid.trim().to_string();
-    jid.ends_with("@newsletter").then_some(jid)
+    jid_newsletter_valid(&jid).then_some(jid)
 }
 
 fn info_text(ctx: &Ctx) -> String {
     let root = ensure_root(ctx.setting(SETTING_KEY));
-    let chat = root["chats"].get(&ctx.chat);
-    let enabled = chat
-        .and_then(|c| c.get("enabled"))
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    let enabled = group_enabled(&root, &ctx.chat);
     let mut text = format!(
         "📡 *ɢɪᴛʜᴜʙ ᴡᴀᴛᴄʜ*\n\nStatus grup: *{}*\n",
         if enabled { "ON ✅" } else { "OFF ❌" }
     );
-    let repos = chat
-        .and_then(|c| c.get("repos"))
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default();
-    if repos.is_empty() {
+    let mine: Vec<(&String, &Value, &Value)> = root["repos"]
+        .as_object()
+        .into_iter()
+        .flat_map(|m| m.iter())
+        .filter_map(|(repo, cfg)| cfg["groups"].get(&ctx.chat).map(|g| (repo, cfg, g)))
+        .collect();
+    if mine.is_empty() {
         text.push_str("\nBelum ada repo dipantau.\n");
     } else {
         text.push('\n');
-        for (repo, cfg) in repos {
-            let iv = cfg
-                .get("intervalMs")
-                .and_then(Value::as_i64)
-                .unwrap_or(MAX_INTERVAL_MS);
+        for (repo, cfg, g) in mine {
+            let iv = g["intervalMs"].as_i64().unwrap_or(DEFAULT_INTERVAL_MS);
             text.push_str(&format!("• `{repo}` — tiap *{}*", format_interval(iv)));
-            let channels: Vec<&str> = cfg
-                .get("channels")
-                .and_then(Value::as_array)
+            let groups = cfg["groups"].as_object().map_or(0, Map::len);
+            let channels: Vec<&str> = g["channels"]
+                .as_array()
                 .into_iter()
                 .flatten()
                 .filter_map(Value::as_str)
                 .collect();
             if channels.is_empty() {
-                text.push_str(" (grup saja)");
+                text.push_str(&format!(" · {} grup", groups));
             } else {
-                text.push_str(&format!(" → {}", channels.join(", ")));
+                text.push_str(&format!(" · {} grup · {}", groups, channels.join(", ")));
             }
             text.push('\n');
         }
@@ -265,9 +385,9 @@ pub fn ghwatch(ctx: Ctx) -> Reply {
         "on" | "off" => {
             let on = first == "on";
             let mut root = ensure_root(ctx.setting(SETTING_KEY));
-            {
-                let entry = group_entry(&mut root, &ctx.chat);
-                entry.insert("enabled".into(), json!(on));
+            root["groups"][&ctx.chat] = json!({"enabled": on});
+            if on && let Some(err) = quota_error(&root, has_token()) {
+                return Reply::text(err);
             }
             return Reply::text(format!(
                 "📡 *ɢɪᴛʜᴜʙ ᴡᴀᴛᴄʜ*\n\nNotifikasi grup ini: *{}*",
@@ -279,24 +399,35 @@ pub fn ghwatch(ctx: Ctx) -> Reply {
                 value: root,
             });
         }
-        "del" | "hapus" | "remove" => {
+        "del" | "hapus" | "remove" | "delete" => {
             let Some(repo) = ctx.args.get(1).and_then(|r| normalize_repo(r)) else {
                 return Reply::text(HELP);
             };
             let mut root = ensure_root(ctx.setting(SETTING_KEY));
             let removed = {
-                let entry = group_entry(&mut root, &ctx.chat);
-                let repos = entry["repos"].as_object_mut().expect("repos object");
-                repos.remove(&repo).is_some()
+                let repos = root["repos"].as_object_mut().expect("repos object");
+                match repos.get_mut(&repo) {
+                    Some(cfg) => cfg["groups"]
+                        .as_object_mut()
+                        .is_some_and(|g| g.remove(&ctx.chat).is_some()),
+                    None => false,
+                }
             };
             if !removed {
                 return Reply::text(format!("❌ `{repo}` tidak ada di daftar grup ini."));
             }
-            let empty = root["chats"][&ctx.chat]["repos"]
-                .as_object()
+            // Bersihkan repo tanpa grup tersisa.
+            let empty = root["repos"]
+                .get(&repo)
+                .and_then(|cfg| cfg["groups"].as_object())
                 .is_some_and(Map::is_empty);
-            if empty && let Some(chats) = root["chats"].as_object_mut() {
-                chats.remove(&ctx.chat);
+            if empty && let Some(repos) = root["repos"].as_object_mut() {
+                repos.remove(&repo);
+            }
+            if !group_has_repo(&root, &ctx.chat)
+                && let Some(groups) = root["groups"].as_object_mut()
+            {
+                groups.remove(&ctx.chat);
             }
             return Reply::text(format!("✅ `{repo}` dihapus dari watch grup ini."))
                 .with_reaction("✅")
@@ -333,38 +464,33 @@ pub fn ghwatch(ctx: Ctx) -> Reply {
         None => None,
     };
     let mut root = ensure_root(ctx.setting(SETTING_KEY));
-    let is_new;
-    {
-        let entry = group_entry(&mut root, &ctx.chat);
-        let repos = entry["repos"].as_object_mut().expect("repos object");
-        is_new = !repos.contains_key(&repo);
-        if is_new && repos.len() >= MAX_REPOS_PER_GROUP {
+    let is_new = root["repos"]
+        .get(&repo)
+        .is_none_or(|cfg| cfg["groups"].get(&ctx.chat).is_none());
+    if is_new {
+        let per_group = root["repos"]
+            .as_object()
+            .into_iter()
+            .flat_map(|m| m.values())
+            .filter(|cfg| cfg["groups"].get(&ctx.chat).is_some())
+            .count();
+        if per_group >= MAX_REPOS_PER_GROUP {
             return Reply::text(format!(
                 "❌ *BATAS GRUP*\n\nMaksimal {MAX_REPOS_PER_GROUP} repo per grup."
             ));
         }
-        let mut cfg = repos.get(&repo).cloned().unwrap_or_else(|| json!({}));
-        cfg["intervalMs"] = json!(interval_ms);
-        if let Some(ch) = &channel_jid {
-            let mut list: Vec<String> = cfg
-                .get("channels")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-                .map(str::to_string)
-                .collect();
-            if !list.iter().any(|c| c == ch) {
-                list.push(ch.clone());
-            }
-            cfg["channels"] = json!(list);
-            repos.insert(repo.clone(), cfg);
-        } else {
-            repos.insert(repo.clone(), json!({"intervalMs": interval_ms}));
-        }
-        entry.insert("enabled".into(), json!(true));
     }
-    if let Some(err) = quota_error(root["chats"].as_object().expect("chats"), has_token()) {
+    {
+        let entry = repo_entry(&mut root, &repo);
+        let g = group_entry_mut(entry, &ctx.chat);
+        g.insert("intervalMs".into(), json!(interval_ms));
+        if let Some(ch) = &channel_jid {
+            let channels = g["channels"].as_array_mut().expect("channels");
+            push_unique(channels, ch);
+        }
+    }
+    root["groups"][&ctx.chat] = json!({"enabled": true});
+    if let Some(err) = quota_error(&root, has_token()) {
         return Reply::text(err);
     }
     let saluran_line = match &channel_jid {
@@ -392,12 +518,12 @@ mod tests {
     use super::*;
     use serde_json::Value;
 
-    fn ctx(settings: Value, args: &[&str]) -> Ctx {
+    fn ctx_chat(chat: &str, settings: Value, args: &[&str]) -> Ctx {
         Ctx {
             prefix: ".".into(),
             command: "ghwatch".into(),
             sender: "628111@s.whatsapp.net".into(),
-            chat: "120363@g.us".into(),
+            chat: chat.into(),
             is_group: true,
             text: args.join(" "),
             args: args.iter().map(|s| s.to_string()).collect(),
@@ -406,8 +532,16 @@ mod tests {
         }
     }
 
+    fn ctx(settings: Value, args: &[&str]) -> Ctx {
+        ctx_chat("120363@g.us", settings, args)
+    }
+
     fn run(settings: Value, args: &[&str]) -> Reply {
         (oktz_plugin_api::find("ghwatch").unwrap().handler)(ctx(settings, args))
+    }
+
+    fn run_in(chat: &str, settings: Value, args: &[&str]) -> Reply {
+        (oktz_plugin_api::find("ghwatch").unwrap().handler)(ctx_chat(chat, settings, args))
     }
 
     fn setting_mutation(r: &Reply) -> &Value {
@@ -450,17 +584,16 @@ mod tests {
     fn add_repo_menyimpan_interval_dan_mengaktifkan_grup() {
         let r = run(json!({}), &["5m", "Tulir/WhatsMeow"]);
         let value = setting_mutation(&r);
-        assert_eq!(value["chats"]["120363@g.us"]["enabled"], true);
+        assert_eq!(value["groups"]["120363@g.us"]["enabled"], true);
         assert_eq!(
-            value["chats"]["120363@g.us"]["repos"]["tulir/whatsmeow"]["intervalMs"],
+            value["repos"]["tulir/whatsmeow"]["groups"]["120363@g.us"]["intervalMs"],
             300_000
         );
-        assert!(
-            value["chats"]["120363@g.us"]["repos"]["tulir/whatsmeow"]
-                .get("channels")
-                .is_none(),
-            "tanpa arg saluran tidak ada channels"
+        assert_eq!(
+            value["repos"]["tulir/whatsmeow"]["groups"]["120363@g.us"]["channels"],
+            json!([])
         );
+        assert!(value.get("chats").is_none(), "format baru tanpa chats");
         assert!(r.text_body().unwrap().contains("*Interval* : 5m"));
     }
 
@@ -469,29 +602,153 @@ mod tests {
         let r = run(json!({}), &["5m", "a/b", "120@newsletter"]);
         let value = setting_mutation(&r);
         assert_eq!(
-            value["chats"]["120363@g.us"]["repos"]["a/b"]["channels"],
+            value["repos"]["a/b"]["groups"]["120363@g.us"]["channels"],
             json!(["120@newsletter"])
         );
         assert!(r.text_body().unwrap().contains("120@newsletter"));
     }
 
     #[test]
-    fn add_repo_tanpa_saluran_menghapus_channels_lama() {
+    fn add_repo_tanpa_saluran_mempertahankan_channels_repo() {
         let s1 = json!({
-            "chats": {
-                "120363@g.us": {
-                    "enabled": true,
-                    "repos": {"a/b": {"intervalMs": 300000, "channels": ["120@newsletter"]}}
+            "groups": {"120363@g.us": {"enabled": true}},
+            "repos": {
+                "a/b": {
+                    "groups": {
+                        "120363@g.us": {"intervalMs": 300000, "channels": ["120@newsletter"]}
+                    }
                 }
             }
         });
         let r = run(json!({"githubMonitor": s1}), &["5m", "a/b"]);
         let value = setting_mutation(&r);
+        assert_eq!(
+            value["repos"]["a/b"]["groups"]["120363@g.us"]["channels"],
+            json!(["120@newsletter"]),
+            "arg ke-3 absen tidak menghapus channel grup"
+        );
+    }
+
+    #[test]
+    fn multi_group_share_satu_repo_tanpa_duplikat() {
+        let a = setting_mutation(&run(json!({}), &["5m", "OktzO/oktz-rs"])).clone();
+        let r = run_in(
+            "222@g.us",
+            json!({"githubMonitor": a}),
+            &["10m", "oktzo/oktz-rs", "120@newsletter"],
+        );
+        let value = setting_mutation(&r);
+        assert_eq!(value["repos"].as_object().unwrap().len(), 1);
+        let repo = &value["repos"]["oktzo/oktz-rs"];
+        assert_eq!(repo["groups"]["120363@g.us"]["intervalMs"], 300_000);
+        assert_eq!(repo["groups"]["222@g.us"]["intervalMs"], 600_000);
+        assert_eq!(
+            repo["groups"]["222@g.us"]["channels"],
+            json!(["120@newsletter"])
+        );
+        assert_eq!(repo["groups"]["120363@g.us"]["channels"], json!([]));
+        assert_eq!(value["groups"]["120363@g.us"]["enabled"], true);
+        assert_eq!(value["groups"]["222@g.us"]["enabled"], true);
+
+        // Grup kedua tambah channel lain → channel per grup, bukan global.
+        let c = setting_mutation(&run_in(
+            "222@g.us",
+            json!({"githubMonitor": value}),
+            &["10m", "oktzo/oktz-rs", "999@newsletter"],
+        ))
+        .clone();
+        assert_eq!(
+            c["repos"]["oktzo/oktz-rs"]["groups"]["222@g.us"]["channels"],
+            json!(["120@newsletter", "999@newsletter"])
+        );
+        assert_eq!(
+            c["repos"]["oktzo/oktz-rs"]["groups"]["120363@g.us"]["channels"],
+            json!([])
+        );
+    }
+
+    #[test]
+    fn delete_hanya_grup_ini_dan_bersihkan_saat_kosong() {
+        let a = setting_mutation(&run(json!({}), &["5m", "oktzo/oktz-rs"])).clone();
+        let ab = setting_mutation(&run_in(
+            "222@g.us",
+            json!({"githubMonitor": a}),
+            &["10m", "oktzo/oktz-rs"],
+        ))
+        .clone();
+
+        // Grup A delete: repo tetap untuk grup B, entri grup A dibuang.
+        let del_a = run(json!({"githubMonitor": ab}), &["delete", "OktzO/oktz-rs"]);
+        let after_a = setting_mutation(&del_a).clone();
         assert!(
-            value["chats"]["120363@g.us"]["repos"]["a/b"]
-                .get("channels")
+            after_a["repos"]["oktzo/oktz-rs"]["groups"]
+                .get("120363@g.us")
                 .is_none()
         );
+        assert!(
+            !after_a["repos"]["oktzo/oktz-rs"]["groups"]["222@g.us"].is_null(),
+            "grup B masih pakai repo"
+        );
+        assert!(after_a["groups"].get("120363@g.us").is_none());
+        assert_eq!(after_a["groups"]["222@g.us"]["enabled"], true);
+
+        // Grup B delete terakhir: repo + grup dibersihkan.
+        let del_b = run_in(
+            "222@g.us",
+            json!({"githubMonitor": after_a}),
+            &["delete", "oktzo/oktz-rs"],
+        );
+        let after_b = setting_mutation(&del_b);
+        assert!(after_b["repos"].get("oktzo/oktz-rs").is_none());
+        assert!(after_b["groups"].get("222@g.us").is_none());
+    }
+
+    #[test]
+    fn delete_repo_tidak_terdaftar_ditolak_tanpa_mutation() {
+        let r = run(json!({}), &["delete", "a/b"]);
+        assert!(r.mutations().is_empty());
+        assert!(r.text_body().unwrap().contains("tidak ada"));
+    }
+
+    #[test]
+    fn migrasi_format_lama_chats_ke_repos_dan_groups() {
+        let legacy = json!({
+            "groups": {"333@g.us": {"enabled": true}},
+            "repos": {"keep/me": {"groups": {"333@g.us": {"intervalMs": 1200000}}}},
+            "chats": {
+                "111@g.us": {
+                    "enabled": true,
+                    "repos": {"a/b": {"intervalMs": 300000, "channels": ["120@newsletter"]}}
+                },
+                "222@g.us": {
+                    "enabled": false,
+                    "repos": {"a/b": {"intervalMs": 60000}, "c/d": {"intervalMs": 60000}}
+                }
+            }
+        });
+        let r = run(json!({"githubMonitor": legacy}), &["on"]);
+        let value = setting_mutation(&r);
+        assert!(value.get("chats").is_none());
+        assert_eq!(value["groups"]["111@g.us"]["enabled"], true);
+        assert_eq!(value["groups"]["222@g.us"]["enabled"], false);
+        assert_eq!(
+            value["repos"]["a/b"]["groups"]["111@g.us"]["intervalMs"],
+            300_000
+        );
+        assert_eq!(
+            value["repos"]["a/b"]["groups"]["222@g.us"]["intervalMs"],
+            60_000
+        );
+        assert_eq!(
+            value["repos"]["a/b"]["groups"]["111@g.us"]["channels"],
+            json!(["120@newsletter"])
+        );
+        assert!(value["repos"]["c/d"]["groups"]["222@g.us"].is_object());
+        assert!(
+            value["repos"].get("keep/me").is_some(),
+            "entri format baru yang sudah ada tidak boleh tertimpa migrasi"
+        );
+        assert_eq!(value["groups"]["333@g.us"]["enabled"], true);
     }
 
     #[derive(Debug)]
@@ -589,7 +846,7 @@ mod tests {
         let r = (oktz_plugin_api::find("ghwatch").unwrap().handler)(c);
         let value = setting_mutation(&r);
         assert_eq!(
-            value["chats"]["120363@g.us"]["repos"]["a/b"]["channels"],
+            value["repos"]["a/b"]["groups"]["120363@g.us"]["channels"],
             json!(["120363999@newsletter"])
         );
 
@@ -610,22 +867,23 @@ mod tests {
         let updated = run(json!({"githubMonitor": s1}), &["1h", "a/b"]);
         let s2 = setting_mutation(&updated).clone();
         assert_eq!(
-            s2["chats"]["120363@g.us"]["repos"]["a/b"]["intervalMs"],
+            s2["repos"]["a/b"]["groups"]["120363@g.us"]["intervalMs"],
             3_600_000
         );
 
         let off = run(json!({"githubMonitor": s2}), &["off"]);
         let s3 = setting_mutation(&off).clone();
-        assert_eq!(s3["chats"]["120363@g.us"]["enabled"], false);
+        assert_eq!(s3["groups"]["120363@g.us"]["enabled"], false);
         let on = run(json!({"githubMonitor": s3}), &["on"]);
         assert_eq!(
-            setting_mutation(&on)["chats"]["120363@g.us"]["enabled"],
+            setting_mutation(&on)["groups"]["120363@g.us"]["enabled"],
             true
         );
 
         let del = run(json!({"githubMonitor": s2}), &["del", "a/b"]);
         let s4 = setting_mutation(&del);
-        assert!(s4["chats"].get("120363@g.us").is_none());
+        assert!(s4["repos"].get("a/b").is_none());
+        assert!(s4["groups"].get("120363@g.us").is_none());
     }
 
     #[test]
@@ -666,19 +924,32 @@ mod tests {
 
     #[test]
     fn quota_tanpa_token_dan_dengan_token() {
-        let mut chats = Map::new();
-        let mut repos = Map::new();
-        repos.insert("a/b".into(), json!({"intervalMs": 60_000}));
-        chats.insert("1@g.us".into(), json!({"enabled": true, "repos": repos}));
-        assert!(quota_error(&chats, false).is_none());
-        assert!(quota_error(&chats, true).is_none());
+        let mut root = json!({"repos": {}, "groups": {}});
+        assert!(quota_error(&root, false).is_none());
+        assert!(quota_error(&root, true).is_none());
 
-        let mut many = Map::new();
+        root["groups"]["1@g.us"] = json!({"enabled": true});
+        root["repos"]["a/b"] = json!({
+            "groups": {"1@g.us": {"intervalMs": 300_000, "channels": []}}
+        });
+        assert!(
+            quota_error(&root, false).is_none(),
+            "1 repo 5m = 24 req/jam"
+        );
+
         for i in 0..2 {
-            many.insert(format!("a/r{i}"), json!({"intervalMs": 60_000}));
+            root["repos"][format!("a/r{i}")] = json!({
+                "groups": {"1@g.us": {"intervalMs": 300_000, "channels": []}}
+            });
         }
-        chats.insert("2@g.us".into(), json!({"enabled": true, "repos": many}));
-        assert!(quota_error(&chats, false).is_some());
-        assert!(quota_error(&chats, true).is_none());
+        assert!(
+            quota_error(&root, false).is_some(),
+            "3 repo 5m = 72 req/jam"
+        );
+        assert!(quota_error(&root, true).is_none());
+
+        // Grup OFF → repo tidak dihitung.
+        root["groups"]["1@g.us"]["enabled"] = json!(false);
+        assert!(quota_error(&root, false).is_none());
     }
 }

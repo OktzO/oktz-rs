@@ -1,7 +1,6 @@
 use super::*;
 use chrono::{DateTime, Utc};
 use oktz_plugin_api::{HttpCall, HttpGet, MediaSource, Reply};
-use oktz_store::json_store::JsonStore;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -13,7 +12,10 @@ const MIN_INTERVAL_MS: i64 = 60_000;
 const MAX_INTERVAL_MS: i64 = 3_600_000;
 const DEFAULT_INTERVAL_MS: i64 = 900_000;
 const DEFAULT_MAX_NOTICES: usize = 10;
-const MAX_SEEN: usize = 200;
+const MAX_SEEN: usize = 300;
+const MAX_SEEN_COMMITS: usize = 60;
+const MAX_COMMITS_PER_POLL: usize = 10;
+const MAX_PR_ENRICH_PER_POLL: usize = 8;
 const OG_BASE: &str = "https://opengraph.githubassets.com/0000000000000000000000000000000000000000000000000000000000000000";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -33,11 +35,23 @@ struct RepoState {
     #[serde(default)]
     seen: Vec<String>,
     #[serde(default)]
+    seen_commits: Vec<String>,
+    #[serde(default)]
     baseline: bool,
+    #[serde(default)]
+    commits_baseline: bool,
     #[serde(default)]
     last_poll_ms: i64,
     #[serde(default)]
     last_error: Option<String>,
+    #[serde(default)]
+    branch: Option<String>,
+    #[serde(default)]
+    branch_checked: bool,
+    #[serde(default)]
+    events_etag: Option<String>,
+    #[serde(default)]
+    commits_etag: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -53,9 +67,24 @@ pub(super) struct EventNotice {
 
 #[derive(Debug, PartialEq)]
 enum FetchOutcome {
-    Events(Vec<Value>),
-    RateLimited { until_ms: i64 },
+    Data {
+        value: Value,
+        etag: Option<String>,
+        next: Option<String>,
+    },
+    NotModified,
+    RateLimited {
+        until_ms: i64,
+    },
     Error(String),
+}
+
+struct PollResult {
+    branch: Option<String>,
+    branch_checked: bool,
+    rate_until: Option<i64>,
+    events: FetchOutcome,
+    commits: FetchOutcome,
 }
 
 pub(super) fn normalize_repo(raw: &str) -> Option<String> {
@@ -83,11 +112,69 @@ pub(super) fn normalize_repo(raw: &str) -> Option<String> {
     ))
 }
 
+fn jid_newsletter_valid(raw: &str) -> bool {
+    raw.strip_suffix("@newsletter")
+        .is_some_and(|user| !user.is_empty() && user.bytes().all(|b| b.is_ascii_digit()))
+}
+
 pub(super) fn collect_watches(monitor: &Value) -> BTreeMap<String, RepoWatch> {
     let mut acc: BTreeMap<String, (i64, BTreeSet<String>)> = BTreeMap::new();
+    // Format baru: groups.<jid>.enabled + repos.<repo>.groups.<jid>.{intervalMs,channels}.
+    // Format lama chats.<jid>.repos masih dibaca sampai plugin menulis ulang.
+    let groups_map = monitor.get("groups").and_then(Value::as_object);
+    let enabled: BTreeSet<&str> = groups_map
+        .into_iter()
+        .flat_map(|m| m.iter())
+        .filter(|(jid, g)| {
+            jid.ends_with("@g.us") && g.get("enabled").and_then(Value::as_bool).unwrap_or(false)
+        })
+        .map(|(jid, _)| jid.as_str())
+        .collect();
+    if let Some(repos) = monitor.get("repos").and_then(Value::as_object) {
+        for (repo, cfg) in repos {
+            let Some(repo) = normalize_repo(repo) else {
+                continue;
+            };
+            let Some(groups) = cfg.get("groups").and_then(Value::as_object) else {
+                continue;
+            };
+            // Channel per grup: kalau grup di-off, channel-nya ikut berhenti.
+            for (jid, g) in groups {
+                if !enabled.contains(jid.as_str()) {
+                    continue;
+                }
+                let interval = g
+                    .get("intervalMs")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(DEFAULT_INTERVAL_MS)
+                    .clamp(MIN_INTERVAL_MS, MAX_INTERVAL_MS);
+                let entry = acc
+                    .entry(repo.clone())
+                    .or_insert_with(|| (interval, BTreeSet::new()));
+                entry.0 = entry.0.min(interval);
+                entry.1.insert(jid.clone());
+                for ch in g
+                    .get("channels")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                {
+                    let ch = ch.trim();
+                    if jid_newsletter_valid(ch) {
+                        entry.1.insert(ch.to_string());
+                    }
+                }
+            }
+        }
+    }
     if let Some(chats) = monitor.get("chats").and_then(Value::as_object) {
         for (jid, chat) in chats {
             if !jid.ends_with("@g.us") {
+                continue;
+            }
+            // Jid yang sudah ada di format baru memakai status `groups` saja.
+            if groups_map.is_some_and(|g| g.contains_key(jid)) {
                 continue;
             }
             if !chat.get("enabled").and_then(Value::as_bool).unwrap_or(true) {
@@ -118,7 +205,7 @@ pub(super) fn collect_watches(monitor: &Value) -> BTreeMap<String, RepoWatch> {
                     .filter_map(Value::as_str)
                 {
                     let ch = ch.trim();
-                    if ch.ends_with("@newsletter") {
+                    if jid_newsletter_valid(ch) {
                         entry.1.insert(ch.to_string());
                     }
                 }
@@ -146,10 +233,13 @@ fn load_state(path: &Path) -> MonitorState {
 }
 
 fn save_state(path: &Path, state: &MonitorState) -> Result<(), String> {
-    let mut store = JsonStore::open(path).map_err(|e| e.to_string())?;
-    let value = serde_json::to_value(state).map_err(|e| e.to_string())?;
-    store.replace(value).map_err(|e| e.to_string())?;
-    store.write().map_err(|e| e.to_string())
+    let bytes = serde_json::to_vec(state).map_err(|e| e.to_string())?;
+    let tmp = path.with_extension(format!("json.tmp{}", std::process::id()));
+    std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, path).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        e.to_string()
+    })
 }
 
 fn prune_state(state: &mut MonitorState, watches: &BTreeMap<String, RepoWatch>) -> bool {
@@ -162,21 +252,25 @@ fn event_id(v: &Value) -> Option<String> {
     v.get("id").and_then(Value::as_str).map(str::to_string)
 }
 
-fn parse_notice_time(v: &Value) -> (i64, String) {
-    let raw = v
-        .get("created_at")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    let parsed = DateTime::parse_from_rfc3339(raw)
+fn parse_time_raw(raw: &str) -> (i64, String) {
+    match DateTime::parse_from_rfc3339(raw)
         .ok()
-        .map(|d| d.with_timezone(&Utc));
-    match parsed {
+        .map(|d| d.with_timezone(&Utc))
+    {
         Some(dt) => (
             dt.timestamp_millis(),
             dt.format("%d %b %Y, %H:%M UTC").to_string(),
         ),
         None => (0, "-".to_string()),
     }
+}
+
+fn parse_notice_time(v: &Value) -> (i64, String) {
+    parse_time_raw(
+        v.get("created_at")
+            .and_then(Value::as_str)
+            .unwrap_or_default(),
+    )
 }
 
 fn flat_excerpt(raw: &str, max: usize) -> Option<String> {
@@ -285,11 +379,18 @@ fn author_commit(name: &str, login: &str) -> String {
 }
 
 pub(super) fn notices_from_events(events: &[Value]) -> Vec<EventNotice> {
+    notices_from_events_filtered(events, |_| false)
+}
+
+fn notices_from_events_filtered(events: &[Value], skip: impl Fn(&str) -> bool) -> Vec<EventNotice> {
     let mut out = Vec::new();
     for ev in events {
         let Some(event_id) = event_id(ev) else {
             continue;
         };
+        if skip(&event_id) {
+            continue;
+        }
         let Some(kind) = ev.get("type").and_then(Value::as_str) else {
             continue;
         };
@@ -381,60 +482,6 @@ pub(super) fn notices_from_events(events: &[Value]) -> Vec<EventNotice> {
                     image_url: og_url(&fork_name),
                 });
             }
-            "PushEvent" => {
-                let branch = payload
-                    .get("ref")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .strip_prefix("refs/heads/")
-                    .unwrap_or_else(|| payload.get("ref").and_then(Value::as_str).unwrap_or("-"));
-                let commits = payload
-                    .get("commits")
-                    .and_then(Value::as_array)
-                    .cloned()
-                    .unwrap_or_default();
-                for commit in commits {
-                    let full_sha = commit.get("id").and_then(Value::as_str).unwrap_or_default();
-                    if full_sha.is_empty() {
-                        continue;
-                    }
-                    let message = commit
-                        .get("message")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default();
-                    let title = message.lines().next().unwrap_or_default().trim();
-                    let author_name = commit
-                        .pointer("/author/name")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default();
-                    let url = format!("https://github.com/{repo}/commit/{full_sha}");
-                    let sha_short: String = full_sha.chars().take(7).collect();
-                    let fields = [
-                        ("Author", author_commit(author_name, actor)),
-                        ("Branch", branch.to_string()),
-                        ("SHA", format!("`{sha_short}`")),
-                        ("Time", time.clone()),
-                    ];
-                    let text = compose(
-                        &header("📝", "COMMIT", None),
-                        &repo,
-                        Some(title),
-                        &fields,
-                        None,
-                        &url,
-                    );
-                    let desc = format!("{repo} · {sha_short}");
-                    out.push(EventNotice {
-                        event_id: event_id.clone(),
-                        created_ms,
-                        text,
-                        url: url.clone(),
-                        title: short_text(title, 120),
-                        description: desc,
-                        image_url: og_url(&format!("{repo}/commit/{full_sha}")),
-                    });
-                }
-            }
             "IssuesEvent" => {
                 if !matches!(action, "opened" | "closed" | "reopened") {
                     continue;
@@ -519,6 +566,11 @@ pub(super) fn notices_from_events(events: &[Value]) -> Vec<EventNotice> {
                     continue;
                 }
                 let pr = &payload["pull_request"];
+                if pr.get("title").and_then(Value::as_str).is_none() {
+                    // Events API memangkas payload PR (tanpa title/user/stat);
+                    // kalau enrichment gagal, lewati daripada kirim notif rusak.
+                    continue;
+                }
                 let merged = pr.get("merged").and_then(Value::as_bool).unwrap_or(false);
                 let action_label = if action == "closed" && merged {
                     "MERGED"
@@ -656,28 +708,181 @@ pub(super) fn notices_from_events(events: &[Value]) -> Vec<EventNotice> {
     out
 }
 
-fn process_events(state: &mut RepoState, events: Vec<Value>, now_ms: i64) -> Vec<EventNotice> {
-    let mut seen: HashSet<String> = state.seen.iter().cloned().collect();
-    let fetched_ids: Vec<String> = events.iter().filter_map(event_id).collect();
-    let mut notices = if !state.baseline {
-        Vec::new()
-    } else {
-        notices_from_events(&events)
-            .into_iter()
-            .filter(|n| !seen.contains(&n.event_id))
-            .collect::<Vec<_>>()
-    };
-    notices.truncate(DEFAULT_MAX_NOTICES);
-    for id in fetched_ids {
+/// Notifikasi commit dari `GET /repos/{repo}/commits` (Events API sudah tidak
+/// membawa `payload.commits`, dan kadang PushEvent tidak muncul sama sekali).
+pub(super) fn notices_from_commits(
+    repo: &str,
+    branch: &str,
+    commits: &[Value],
+) -> Vec<EventNotice> {
+    let branch = if branch.is_empty() { "-" } else { branch };
+    let mut out = Vec::new();
+    for commit in commits {
+        let sha = commit
+            .get("sha")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        if sha.is_empty() {
+            continue;
+        }
+        let message = commit
+            .pointer("/commit/message")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let title = message.lines().next().unwrap_or_default().trim();
+        let author_name = commit
+            .pointer("/commit/author/name")
+            .and_then(Value::as_str)
+            .or_else(|| {
+                commit
+                    .pointer("/commit/committer/name")
+                    .and_then(Value::as_str)
+            })
+            .unwrap_or_default();
+        let login = commit
+            .pointer("/author/login")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let date = commit
+            .pointer("/commit/committer/date")
+            .and_then(Value::as_str)
+            .or_else(|| {
+                commit
+                    .pointer("/commit/author/date")
+                    .and_then(Value::as_str)
+            })
+            .unwrap_or_default();
+        let (created_ms, time) = parse_time_raw(date);
+        let url = format!("https://github.com/{repo}/commit/{sha}");
+        let sha_short: String = sha.chars().take(7).collect();
+        let fields = [
+            ("Author", author_commit(author_name, login)),
+            ("Branch", branch.to_string()),
+            ("SHA", format!("`{sha_short}`")),
+            ("Time", time),
+        ];
+        let text = compose(
+            &header("📝", "COMMIT", None),
+            repo,
+            Some(title),
+            &fields,
+            None,
+            &url,
+        );
+        out.push(EventNotice {
+            event_id: format!("commit:{sha}"),
+            created_ms,
+            text,
+            url,
+            title: short_text(title, 120),
+            description: format!("{repo} · {sha_short}"),
+            image_url: og_url(&format!("{repo}/commit/{sha}")),
+        });
+    }
+    out
+}
+
+/// PR event terpangkas yang gagal di-enrich (title belum ada).
+fn is_unenriched_pr(ev: &Value) -> bool {
+    ev.get("type").and_then(Value::as_str) == Some("PullRequestEvent")
+        && matches!(
+            ev["payload"]["action"].as_str(),
+            Some("opened" | "closed" | "reopened")
+        )
+        && ev["payload"]["pull_request"]
+            .get("title")
+            .and_then(Value::as_str)
+            .is_none()
+}
+
+/// Gabungkan notice event + commit, dedupe lewat `state.seen`, dan pasang
+/// baseline terpisah supaya poll pertama (atau setelah fetch gagal) tidak
+/// membanjiri grup dengan notifikasi lama.
+fn collect_notices(
+    repo: &str,
+    state: &mut RepoState,
+    events: Option<&[Value]>,
+    commits: Option<&[Value]>,
+    now_ms: i64,
+) -> Vec<EventNotice> {
+    let mut seen: HashSet<String> = state
+        .seen
+        .iter()
+        .chain(state.seen_commits.iter())
+        .cloned()
+        .collect();
+    let mut notices = Vec::new();
+    let mut ids: Vec<String> = Vec::new();
+    let mut commit_ids: Vec<String> = Vec::new();
+    let was_baseline = state.baseline;
+
+    if let Some(events) = events {
+        // Urut lama→baru supaya drain(0..) membuang id tertua.
+        for ev in events.iter().rev() {
+            let Some(id) = event_id(ev) else {
+                continue;
+            };
+            // PR belum ter-enrich tidak ditandai seen supaya dicoba lagi poll
+            // berikutnya. Poll baseline tetap menandai semua (tanpa notif).
+            if was_baseline && is_unenriched_pr(ev) {
+                continue;
+            }
+            ids.push(id);
+        }
+        if was_baseline {
+            notices.extend(
+                notices_from_events_filtered(events, |id| seen.contains(id))
+                    .into_iter()
+                    .filter(|n| !seen.contains(n.event_id.as_str())),
+            );
+        }
+        state.baseline = true;
+    }
+    if let Some(commits) = commits {
+        for c in commits.iter().rev() {
+            if let Some(sha) = c.get("sha").and_then(Value::as_str) {
+                commit_ids.push(format!("commit:{sha}"));
+            }
+        }
+        if state.commits_baseline {
+            let branch = state.branch.as_deref().unwrap_or("-");
+            notices.extend(
+                notices_from_commits(repo, branch, commits)
+                    .into_iter()
+                    .filter(|n| !seen.contains(n.event_id.as_str())),
+            );
+        }
+        state.commits_baseline = true;
+    }
+    notices.sort_by(|a, b| {
+        a.created_ms
+            .cmp(&b.created_ms)
+            .then_with(|| a.event_id.cmp(&b.event_id))
+            .then_with(|| a.text.cmp(&b.text))
+    });
+    // >10 notice dalam satu siklus: buang yang paling lama, kirim yang terbaru.
+    if notices.len() > DEFAULT_MAX_NOTICES {
+        let buang = notices.len() - DEFAULT_MAX_NOTICES;
+        notices.drain(0..buang);
+    }
+    for id in ids {
         if seen.insert(id.clone()) {
             state.seen.push(id);
+        }
+    }
+    for id in commit_ids {
+        if seen.insert(id.clone()) {
+            state.seen_commits.push(id);
         }
     }
     if state.seen.len() > MAX_SEEN {
         let buang = state.seen.len() - MAX_SEEN;
         state.seen.drain(0..buang);
     }
-    state.baseline = true;
+    if state.seen_commits.len() > MAX_SEEN_COMMITS {
+        let buang = state.seen_commits.len() - MAX_SEEN_COMMITS;
+        state.seen_commits.drain(0..buang);
+    }
     state.last_poll_ms = now_ms;
     state.last_error = None;
     notices
@@ -720,50 +925,243 @@ fn rate_reset_ms(headers: &[(String, String)], now_ms: i64) -> i64 {
     (now_ms + 60_000).min(now_ms + 3_600_000)
 }
 
+fn http_json(
+    http: &dyn HttpGet,
+    url: &str,
+    token: Option<&str>,
+    now_ms: i64,
+    etag: Option<&str>,
+) -> FetchOutcome {
+    let mut req = HttpCall::get(url.to_string())
+        .header("Accept", "application/vnd.github+json")
+        .header("X-GitHub-Api-Version", "2026-03-10")
+        .header("User-Agent", "oktz-github-monitor")
+        .with_timeout(20_000)
+        .terima_semua_status();
+    if let Some(token) = token {
+        req = req.header("Authorization", format!("Bearer {token}"));
+    }
+    if let Some(etag) = etag {
+        req = req.header("If-None-Match", etag);
+    }
+    let res = match http.call(&req) {
+        Ok(res) => res,
+        Err(e) => return FetchOutcome::Error(e.message),
+    };
+    match res.status {
+        304 => FetchOutcome::NotModified,
+        403 | 429 => {
+            let limited = res.status == 429
+                || header_value(&res.headers, "retry-after").is_some()
+                || header_value(&res.headers, "x-ratelimit-remaining").map(str::trim) == Some("0");
+            if limited {
+                FetchOutcome::RateLimited {
+                    until_ms: rate_reset_ms(&res.headers, now_ms),
+                }
+            } else {
+                FetchOutcome::Error("HTTP 403".to_string())
+            }
+        }
+        s if s >= 400 => FetchOutcome::Error(format!("HTTP {s}")),
+        _ => {
+            let etag = header_value(&res.headers, "etag").map(str::to_string);
+            let next = next_link(&res.headers);
+            match res.json() {
+                Some(value) => FetchOutcome::Data { value, etag, next },
+                None => FetchOutcome::Error("respons GitHub bukan JSON".to_string()),
+            }
+        }
+    }
+}
+
 fn fetch_events_with(
     http: &dyn HttpGet,
     repo: &str,
     token: Option<&str>,
     now_ms: i64,
+    etag: Option<&str>,
 ) -> FetchOutcome {
     let mut url = format!("https://api.github.com/repos/{repo}/events?per_page=100");
     let mut events = Vec::new();
+    let mut first_etag = None;
     for page in 0..2 {
-        let mut req = HttpCall::get(url.clone())
-            .header("Accept", "application/vnd.github+json")
-            .header("X-GitHub-Api-Version", "2026-03-10")
-            .header("User-Agent", "oktz-github-monitor")
-            .with_timeout(20_000)
-            .terima_semua_status();
-        if let Some(token) = token {
-            req = req.header("Authorization", format!("Bearer {token}"));
+        match http_json(
+            http,
+            &url,
+            token,
+            now_ms,
+            if page == 0 { etag } else { None },
+        ) {
+            FetchOutcome::Data { value, etag, next } => {
+                let Value::Array(batch) = value else {
+                    return FetchOutcome::Error("respons GitHub bukan array".to_string());
+                };
+                if page == 0 {
+                    first_etag = etag;
+                }
+                events.extend(batch);
+                match next {
+                    Some(next) if page == 0 && next.starts_with("https://api.github.com/") => {
+                        url = next;
+                    }
+                    _ => break,
+                }
+            }
+            other => return other,
         }
-        let res = match http.call(&req) {
-            Ok(res) => res,
-            Err(e) => return FetchOutcome::Error(e.message),
-        };
-        if res.status == 403 || res.status == 429 {
-            return FetchOutcome::RateLimited {
-                until_ms: rate_reset_ms(&res.headers, now_ms),
-            };
-        }
-        if res.status >= 400 {
-            return FetchOutcome::Error(format!("HTTP {}", res.status));
-        }
-        let Some(Value::Array(batch)) = res.json() else {
-            return FetchOutcome::Error("respons GitHub bukan array".to_string());
-        };
-        events.extend(batch);
-        if page == 0
-            && let Some(next) = next_link(&res.headers)
-            && next.starts_with("https://api.github.com/")
-        {
-            url = next;
+    }
+    FetchOutcome::Data {
+        value: Value::Array(events),
+        etag: first_etag,
+        next: None,
+    }
+}
+
+fn fetch_commits_with(
+    http: &dyn HttpGet,
+    repo: &str,
+    branch: Option<&str>,
+    token: Option<&str>,
+    now_ms: i64,
+    etag: Option<&str>,
+) -> FetchOutcome {
+    let mut url =
+        format!("https://api.github.com/repos/{repo}/commits?per_page={MAX_COMMITS_PER_POLL}");
+    if let Some(branch) = branch {
+        url.push_str(&format!("&sha={}", encode_path_segment(branch)));
+    }
+    http_json(http, &url, token, now_ms, etag)
+}
+
+fn fetch_branch(http: &dyn HttpGet, repo: &str, token: Option<&str>, now_ms: i64) -> FetchOutcome {
+    let url = format!("https://api.github.com/repos/{repo}");
+    http_json(http, &url, token, now_ms, None)
+}
+
+/// Events API (sejak perubahan Okt 2025) memangkas `payload.pull_request`
+/// jadi tanpa title/user/stat. Ambil detail lewat REST supaya format notif
+/// tetap lengkap; gagal fetch → event dilewati di `notices_from_events`.
+fn enrich_pr_events(
+    http: &dyn HttpGet,
+    repo: &str,
+    events: &mut [Value],
+    token: Option<&str>,
+    now_ms: i64,
+    seen: &HashSet<&str>,
+) -> Option<i64> {
+    let mut cache: std::collections::HashMap<i64, Option<Value>> = std::collections::HashMap::new();
+    let mut budget = MAX_PR_ENRICH_PER_POLL;
+    let mut rate_until = None;
+    for ev in events {
+        if ev.get("type").and_then(Value::as_str) != Some("PullRequestEvent") {
             continue;
         }
-        break;
+        if ev
+            .get("id")
+            .and_then(Value::as_str)
+            .is_some_and(|id| seen.contains(id))
+        {
+            continue;
+        }
+        let action = ev["payload"]["action"].as_str().unwrap_or_default();
+        if !matches!(action, "opened" | "closed" | "reopened") {
+            continue;
+        }
+        let pr = &ev["payload"]["pull_request"];
+        if pr.get("title").and_then(Value::as_str).is_some() {
+            continue;
+        }
+        let Some(number) = pr.get("number").and_then(Value::as_i64) else {
+            continue;
+        };
+        if !cache.contains_key(&number) {
+            if budget == 0 {
+                continue;
+            }
+            budget -= 1;
+            let url = format!("https://api.github.com/repos/{repo}/pulls/{number}");
+            let fetched = match http_json(http, &url, token, now_ms, None) {
+                FetchOutcome::Data { value, .. } => Some(value),
+                FetchOutcome::RateLimited { until_ms } => {
+                    budget = 0;
+                    rate_until = Some(until_ms);
+                    None
+                }
+                _ => None,
+            };
+            cache.insert(number, fetched);
+        }
+        if let Some(Some(detail)) = cache.get(&number) {
+            ev["payload"]["pull_request"] = detail.clone();
+        }
     }
-    FetchOutcome::Events(events)
+    rate_until
+}
+
+fn poll_repo(
+    http: &dyn HttpGet,
+    repo: &str,
+    token: Option<&str>,
+    now_ms: i64,
+    state: &RepoState,
+) -> PollResult {
+    let mut branch = state.branch.clone();
+    let mut branch_checked = state.branch_checked || branch.is_some();
+    if branch.is_none() && !state.branch_checked {
+        branch_checked = true;
+        match fetch_branch(http, repo, token, now_ms) {
+            FetchOutcome::Data { value, .. } => {
+                branch = value
+                    .get("default_branch")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+                    .filter(|b| !b.is_empty());
+            }
+            FetchOutcome::RateLimited { until_ms } => {
+                return PollResult {
+                    branch,
+                    branch_checked,
+                    rate_until: Some(until_ms),
+                    events: FetchOutcome::RateLimited { until_ms },
+                    commits: FetchOutcome::RateLimited { until_ms },
+                };
+            }
+            _ => {}
+        }
+    }
+    let mut events = fetch_events_with(http, repo, token, now_ms, state.events_etag.as_deref());
+    let mut rate_until = None;
+    if let FetchOutcome::Data { value, etag, next } = events {
+        let mut value = value;
+        if state.baseline
+            && let Some(arr) = value.as_array_mut()
+        {
+            let seen: HashSet<&str> = state.seen.iter().map(String::as_str).collect();
+            rate_until = enrich_pr_events(http, repo, arr, token, now_ms, &seen);
+        }
+        events = FetchOutcome::Data { value, etag, next };
+    }
+    // Rate limit dari events/enrichment: jangan tambah request commits.
+    let commits = match &events {
+        FetchOutcome::RateLimited { until_ms } => FetchOutcome::RateLimited {
+            until_ms: *until_ms,
+        },
+        _ => fetch_commits_with(
+            http,
+            repo,
+            branch.as_deref(),
+            token,
+            now_ms,
+            state.commits_etag.as_deref(),
+        ),
+    };
+    PollResult {
+        branch,
+        branch_checked,
+        rate_until,
+        events,
+        commits,
+    }
 }
 
 pub(super) fn env_token() -> Option<String> {
@@ -807,11 +1205,7 @@ impl Pipeline {
         loop {
             ticker.tick().await;
             let now = now_ms();
-            let settings = self.ctx.settings_entry();
-            let monitor = settings
-                .get("githubMonitor")
-                .cloned()
-                .unwrap_or(Value::Null);
+            let monitor = self.ctx.setting("githubMonitor");
             let watches = collect_watches(&monitor);
             let pruned = prune_state(&mut state, &watches);
             let mut dirty = pruned;
@@ -832,47 +1226,131 @@ impl Pipeline {
                 if !due {
                     continue;
                 }
+                let prev = state.repos.get(repo).cloned().unwrap_or_default();
                 let http_req = Arc::clone(&http);
                 let repo_req = repo.clone();
                 let token_req = token.clone();
-                let outcome = tokio::task::spawn_blocking(move || {
-                    fetch_events_with(&*http_req, &repo_req, token_req.as_deref(), now)
+                let poll = tokio::task::spawn_blocking(move || {
+                    poll_repo(&*http_req, &repo_req, token_req.as_deref(), now, &prev)
                 })
                 .await
-                .unwrap_or_else(|e| FetchOutcome::Error(format!("task gagal: {e}")));
-                match outcome {
-                    FetchOutcome::Events(events) => {
-                        let entry = state.repos.entry(repo.clone()).or_default();
-                        let notices = process_events(entry, events, now);
+                .unwrap_or_else(|e| PollResult {
+                    branch: None,
+                    branch_checked: false,
+                    rate_until: None,
+                    events: FetchOutcome::Error(format!("task gagal: {e}")),
+                    commits: FetchOutcome::Error(format!("task gagal: {e}")),
+                });
+
+                let mut events_data: Option<(Vec<Value>, Option<String>)> = None;
+                let mut commits_data: Option<(Vec<Value>, Option<String>)> = None;
+                let mut error: Option<String> = None;
+                let mut rate: Option<i64> = None;
+                let mut unchanged = 0u8;
+
+                match poll.events {
+                    FetchOutcome::Data {
+                        value: Value::Array(v),
+                        etag,
+                        ..
+                    } => events_data = Some((v, etag)),
+                    FetchOutcome::Data { .. } => {
+                        error = Some("respons events bukan array".to_string());
+                    }
+                    FetchOutcome::NotModified => unchanged += 1,
+                    FetchOutcome::RateLimited { until_ms } => rate = Some(until_ms),
+                    FetchOutcome::Error(e) => error = Some(e),
+                }
+                match poll.commits {
+                    FetchOutcome::Data {
+                        value: Value::Array(v),
+                        etag,
+                        ..
+                    } => commits_data = Some((v, etag)),
+                    FetchOutcome::Data { .. } => {
+                        error.get_or_insert_with(|| "respons commits bukan array".to_string());
+                    }
+                    FetchOutcome::NotModified => unchanged += 1,
+                    FetchOutcome::RateLimited { until_ms } => {
+                        rate.get_or_insert(until_ms);
+                    }
+                    FetchOutcome::Error(e) => {
+                        if rate.is_none() {
+                            error.get_or_insert(e);
+                        }
+                    }
+                }
+                if let Some(branch) = poll.branch {
+                    let entry = state.repos.entry(repo.clone()).or_default();
+                    if entry.branch.as_deref() != Some(branch.as_str()) {
+                        entry.branch = Some(branch);
                         dirty = true;
-                        let _ = save_state(&state_path, &state);
-                        for notice in notices {
-                            for dest in &target.destinations {
-                                if let Err(e) = self.kirim_notifikasi_github(dest, &notice).await {
-                                    tracing::warn!(
-                                        repo = %repo,
-                                        dest = %dest,
-                                        error = %e,
-                                        "gagal kirim notifikasi github"
-                                    );
-                                }
+                    }
+                }
+                if poll.branch_checked {
+                    let entry = state.repos.entry(repo.clone()).or_default();
+                    if !entry.branch_checked {
+                        entry.branch_checked = true;
+                        dirty = true;
+                    }
+                }
+                if poll.rate_until.is_some() {
+                    rate = rate.or(poll.rate_until);
+                }
+                if events_data.is_some() || commits_data.is_some() {
+                    let entry = state.repos.entry(repo.clone()).or_default();
+                    if let Some((_, etag)) = &events_data {
+                        entry.events_etag = etag.clone();
+                    }
+                    if let Some((_, etag)) = &commits_data {
+                        entry.commits_etag = etag.clone();
+                    }
+                    let notices = collect_notices(
+                        repo,
+                        entry,
+                        events_data.as_ref().map(|(v, _)| v.as_slice()),
+                        commits_data.as_ref().map(|(v, _)| v.as_slice()),
+                        now,
+                    );
+                    dirty = true;
+                    if let Err(e) = save_state(&state_path, &state) {
+                        tracing::warn!(error = %e, "gagal simpan state github monitor");
+                    } else {
+                        dirty = false;
+                    }
+                    for notice in notices {
+                        for dest in &target.destinations {
+                            if let Err(e) = self.kirim_notifikasi_github(dest, &notice).await {
+                                tracing::warn!(
+                                    repo = %repo,
+                                    dest = %dest,
+                                    error = %e,
+                                    "gagal kirim notifikasi github"
+                                );
                             }
                         }
                     }
-                    FetchOutcome::RateLimited { until_ms } => {
-                        rate_until_ms = until_ms;
-                        let entry = state.repos.entry(repo.clone()).or_default();
-                        entry.last_error = Some("rate limited".to_string());
-                        dirty = true;
-                        break;
-                    }
-                    FetchOutcome::Error(e) => {
-                        let entry = state.repos.entry(repo.clone()).or_default();
-                        entry.last_poll_ms = now;
-                        entry.last_error = Some(e.clone());
-                        dirty = true;
-                        tracing::warn!(repo = %repo, error = %e, "gagal poll event github");
-                    }
+                }
+                if let Some(until_ms) = rate {
+                    rate_until_ms = until_ms;
+                    let entry = state.repos.entry(repo.clone()).or_default();
+                    entry.last_error = Some("rate limited".to_string());
+                    dirty = true;
+                    break;
+                }
+                if let Some(e) = error {
+                    let entry = state.repos.entry(repo.clone()).or_default();
+                    entry.last_poll_ms = now;
+                    entry.last_error = Some(e.clone());
+                    dirty = true;
+                    tracing::warn!(repo = %repo, error = %e, "gagal poll event github");
+                } else if unchanged == 2 {
+                    // 304 dua-duanya: tidak ada data baru, tapi interval poll
+                    // tetap harus maju supaya tidak poll tiap tick. Cukup di
+                    // memori (tidak perlu tulis state tiap siklus sepi).
+                    let entry = state.repos.entry(repo.clone()).or_default();
+                    entry.last_poll_ms = now;
+                    entry.last_error = None;
                 }
             }
             if dirty && save_state(&state_path, &state).is_err() {
@@ -929,20 +1407,13 @@ mod tests {
 
     fn ev_commit() -> Value {
         json!({
-            "id": "3",
-            "type": "PushEvent",
-            "actor": {"login": "JuanMCanchala"},
-            "repo": {"name": "oxidezap/whatsapp-rust"},
-            "payload": {
-                "ref": "refs/heads/main",
-                "head": "8ea869c416ffcf75b40c2a27e27817e72ccb3689",
-                "commits": [{
-                    "id": "8ea869c416ffcf75b40c2a27e27817e72ccb3689",
-                    "message": "fix(voip): validate STUN framing in is_whatsapp_pong (#2454)\n\nbody commit",
-                    "author": {"name": "Juan Manuel"}
-                }]
+            "sha": "8ea869c416ffcf75b40c2a27e27817e72ccb3689",
+            "commit": {
+                "author": {"name": "Juan Manuel", "date": "2026-12-20T22:27:00Z"},
+                "committer": {"name": "Juan Manuel", "date": "2026-12-20T22:27:00Z"},
+                "message": "fix(voip): validate STUN framing in is_whatsapp_pong (#2454)\n\nbody commit"
             },
-            "created_at": "2026-12-20T22:27:00Z"
+            "author": {"login": "JuanMCanchala"}
         })
     }
 
@@ -972,11 +1443,15 @@ mod tests {
 
     #[test]
     fn format_commit_sama_dengan_gaya_contoh_user_tanpa_excerpt() {
-        let n = notices_from_events(&[ev_commit()]);
+        let n = notices_from_commits("oxidezap/whatsapp-rust", "main", &[ev_commit()]);
         assert_eq!(n.len(), 1);
         assert_eq!(
             n[0].text,
             "『 📝 COMMIT 』\n> oxidezap/whatsapp-rust\n\n*fix(voip): validate STUN framing in is_whatsapp_pong (#2454)*\n\n┌ *Author* : Juan Manuel (@JuanMCanchala)\n├ *Branch* : main\n├ *SHA* : `8ea869c`\n└ *Time* : 20 Dec 2026, 22:27 UTC\n\nhttps://github.com/oxidezap/whatsapp-rust/commit/8ea869c416ffcf75b40c2a27e27817e72ccb3689"
+        );
+        assert_eq!(
+            n[0].event_id,
+            "commit:8ea869c416ffcf75b40c2a27e27817e72ccb3689"
         );
         assert!(!n[0].text.contains("body commit"));
         assert!(
@@ -1118,11 +1593,22 @@ mod tests {
     #[test]
     fn collect_watches_menggabung_grup_interval_min_dan_saluran() {
         let monitor = json!({
-            "chats": {
-                "111@g.us": {"enabled": true, "repos": {"Tulir/WhatsMeow": {"intervalMs": 300000, "channels": ["120@newsletter"]}}},
-                "222@g.us": {"enabled": true, "repos": {"tulir/whatsmeow": {"intervalMs": 60000}}},
-                "333@g.us": {"enabled": false, "repos": {"tulir/whatsmeow": {"intervalMs": 60000}, "x/y": {"intervalMs": 60000}}},
-                "444@s.whatsapp.net": {"enabled": true, "repos": {"z/z": {"intervalMs": 60000}}}
+            "groups": {
+                "111@g.us": {"enabled": true},
+                "222@g.us": {"enabled": true},
+                "333@g.us": {"enabled": false},
+                "444@s.whatsapp.net": {"enabled": true}
+            },
+            "repos": {
+                "Tulir/WhatsMeow": {
+                    "groups": {
+                        "111@g.us": {"intervalMs": 300000, "channels": ["120@newsletter", "bad"]},
+                        "222@g.us": {"intervalMs": 60000},
+                        "333@g.us": {"intervalMs": 60000, "channels": ["130@newsletter"]}
+                    }
+                },
+                "x/y": {"groups": {"333@g.us": {"intervalMs": 60000}}},
+                "z/z": {"groups": {"444@s.whatsapp.net": {"intervalMs": 60000}}}
             }
         });
         let w = collect_watches(&monitor);
@@ -1135,41 +1621,155 @@ mod tests {
                 "111@g.us".to_string(),
                 "120@newsletter".to_string(),
                 "222@g.us".to_string()
-            ]
+            ],
+            "channel grup OFF (130) tidak ikut; channel non-digit ditolak"
         );
-        assert_eq!(w["tulir/whatsmeow"].destinations.len(), 3);
+
+        // Format lama chats.* masih dibaca sampai plugin menulis ulang.
+        let legacy = json!({
+            "groups": {"222@g.us": {"enabled": false}},
+            "chats": {
+                "111@g.us": {"enabled": true, "repos": {"Tulir/WhatsMeow": {"intervalMs": 300000, "channels": ["120@newsletter"]}}},
+                "222@g.us": {"enabled": true, "repos": {"tulir/whatsmeow": {"intervalMs": 60000}}},
+                "333@g.us": {"enabled": false, "repos": {"tulir/whatsmeow": {"intervalMs": 60000}, "x/y": {"intervalMs": 60000}}},
+                "444@s.whatsapp.net": {"enabled": true, "repos": {"z/z": {"intervalMs": 60000}}}
+            }
+        });
+        let lw = collect_watches(&legacy);
+        assert_eq!(lw.len(), 1);
+        assert_eq!(lw["tulir/whatsmeow"].interval_ms, 300_000);
+        assert_eq!(
+            lw["tulir/whatsmeow"].destinations,
+            vec!["111@g.us".to_string(), "120@newsletter".to_string()],
+            "222 ada di groups (OFF) → entri chats lama diabaikan"
+        );
     }
 
     #[test]
     fn baseline_senyap_dedupe_dan_batas_sepuluh() {
         let mut st = RepoState::default();
-        let first = process_events(&mut st, vec![ev_star()], 1000);
+        let first = collect_notices("a/b", &mut st, Some(&[ev_star()]), None, 1000);
         assert!(first.is_empty());
         assert!(st.baseline);
         assert_eq!(st.seen, vec!["1"]);
-        let repeat = process_events(&mut st, vec![ev_star()], 2000);
+        let repeat = collect_notices("a/b", &mut st, Some(&[ev_star()]), None, 2000);
         assert!(repeat.is_empty());
         assert_eq!(st.seen.len(), 1);
 
-        let mut commits = Vec::new();
-        for i in 0..12 {
-            commits.push(json!({
-                "id": format!("{i:040}"),
-                "message": format!("commit {i}"),
-                "author": {"name": "A"}
-            }));
-        }
-        let push = json!({
-            "id": "9",
-            "type": "PushEvent",
-            "actor": {"login": "a"},
-            "repo": {"name": "a/b"},
-            "payload": {"ref": "refs/heads/main", "commits": commits},
-            "created_at": "2026-12-20T10:00:00Z"
-        });
-        let notices = process_events(&mut st, vec![push], 3000);
-        assert_eq!(notices.len(), 10);
+        let mk = |i: usize| {
+            json!({
+                "sha": format!("{i:040}"),
+                "commit": {
+                    "author": {"name": "A", "date": "2026-12-20T10:00:00Z"},
+                    "committer": {"name": "A", "date": "2026-12-20T10:00:00Z"},
+                    "message": format!("commit {i}")
+                }
+            })
+        };
+        let old: Vec<Value> = (0..12).map(mk).collect();
+        let baseline = collect_notices("a/b", &mut st, None, Some(&old), 2500);
+        assert!(baseline.is_empty(), "baseline commit tidak boleh notif");
+        assert!(st.commits_baseline);
+        let dedupe = collect_notices("a/b", &mut st, None, Some(&old), 2600);
+        assert!(dedupe.is_empty());
+
+        let mut fresh: Vec<Value> = (100..112).map(mk).collect();
+        let before = collect_notices("a/b", &mut st, None, Some(&fresh), 3000);
+        assert_eq!(before.len(), 10, "maksimal 10 notif per siklus");
         assert_eq!(st.last_poll_ms, 3000);
+
+        fresh.truncate(1);
+        fresh[0]["sha"] = json!("ffffffffffffffffffffffffffffffffffffffff");
+        let one = collect_notices("a/b", &mut st, None, Some(&fresh), 4000);
+        assert_eq!(one.len(), 1);
+        assert!(one[0].text.contains("『 📝 COMMIT 』"));
+    }
+
+    #[test]
+    fn multi_event_terpisah_per_notice() {
+        let mut st = RepoState {
+            baseline: true,
+            commits_baseline: true,
+            ..RepoState::default()
+        };
+        let release = json!({
+            "id": "20",
+            "type": "ReleaseEvent",
+            "actor": {"login": "OktzO"},
+            "repo": {"name": "tulir/whatsmeow"},
+            "payload": {
+                "action": "published",
+                "release": {
+                    "tag_name": "v9.9.9",
+                    "name": "Rilis",
+                    "author": {"login": "OktzO"},
+                    "assets": [],
+                    "html_url": "https://github.com/tulir/whatsmeow/releases/tag/v9.9.9"
+                }
+            },
+            "created_at": "2026-12-20T08:00:00Z"
+        });
+        let notices = collect_notices(
+            "tulir/whatsmeow",
+            &mut st,
+            Some(&[ev_star(), release]),
+            Some(&[ev_commit()]),
+            1_000,
+        );
+        assert_eq!(notices.len(), 3, "1 event/commit = 1 notice terpisah");
+        assert!(notices.iter().any(|n| n.text.contains("『 ⭐ STAR 』")));
+        assert!(notices.iter().any(|n| n.text.contains("『 🚀 RELEASE")));
+        assert!(notices.iter().any(|n| n.text.contains("『 📝 COMMIT 』")));
+        for n in &notices {
+            assert!(!n.text.contains("『 ⭐ STAR 』") || !n.text.contains("『 📝 COMMIT 』"));
+            assert_eq!(n.text.matches('』').count(), 1, "satu header per pesan");
+        }
+    }
+
+    #[test]
+    fn pr_belum_enrich_tidak_ditandai_seen_dan_dicoba_lagi() {
+        let trimmed = json!({
+            "id": "30",
+            "type": "PullRequestEvent",
+            "actor": {"login": "u"},
+            "repo": {"name": "tulir/whatsmeow"},
+            "payload": {
+                "action": "opened",
+                "number": 1448,
+                "pull_request": {
+                    "number": 1448,
+                    "url": "https://api.github.com/repos/tulir/whatsmeow/pulls/1448",
+                    "head": {"ref": "fix/x"},
+                    "base": {"ref": "main"}
+                }
+            },
+            "created_at": "2026-12-21T22:06:31Z"
+        });
+        let mut st = RepoState {
+            baseline: true,
+            commits_baseline: true,
+            ..RepoState::default()
+        };
+        let first = collect_notices(
+            "tulir/whatsmeow",
+            &mut st,
+            Some(std::slice::from_ref(&trimmed)),
+            None,
+            1_000,
+        );
+        assert!(first.is_empty());
+        assert!(
+            !st.seen.contains(&"30".to_string()),
+            "PR belum ter-enrich tidak boleh ditandai seen"
+        );
+
+        let mut enriched = trimmed.clone();
+        enriched["payload"]["pull_request"]["title"] = json!("judul");
+        enriched["payload"]["pull_request"]["user"] = json!({"login": "u"});
+        let second = collect_notices("tulir/whatsmeow", &mut st, Some(&[enriched]), None, 2_000);
+        assert_eq!(second.len(), 1);
+        assert!(second[0].text.contains("*#1448 judul*"));
+        assert!(st.seen.contains(&"30".to_string()));
     }
 
     #[test]
@@ -1248,20 +1848,28 @@ mod tests {
                 response(
                     200,
                     json!([ev_star()]),
-                    vec![(
-                        "Link",
-                        "<https://api.github.com/repos/a/b/events?per_page=100&page=2>; rel=\"next\"",
-                    )],
+                    vec![
+                        ("ETag", "\"e1\""),
+                        (
+                            "Link",
+                            "<https://api.github.com/repos/a/b/events?per_page=100&page=2>; rel=\"next\"",
+                        ),
+                    ],
                 ),
                 response(200, json!([ev_pr()]), vec![]),
             ],
             seen: std::sync::Mutex::new(vec![]),
         };
-        let FetchOutcome::Events(events) = fetch_events_with(&stub, "a/b", Some("TOKEN"), 1_000)
+        let FetchOutcome::Data {
+            value: Value::Array(events),
+            etag,
+            ..
+        } = fetch_events_with(&stub, "a/b", Some("TOKEN"), 1_000, Some("\"lama\""))
         else {
-            panic!("harus events");
+            panic!("harus data");
         };
         assert_eq!(events.len(), 2);
+        assert_eq!(etag.as_deref(), Some("\"e1\""));
         let seen = stub.seen.lock().unwrap();
         assert_eq!(seen.len(), 2);
         assert!(
@@ -1270,7 +1878,17 @@ mod tests {
                 .iter()
                 .any(|(k, v)| k == "Authorization" && v == "Bearer TOKEN")
         );
+        assert!(
+            seen[0]
+                .headers
+                .iter()
+                .any(|(k, v)| k == "If-None-Match" && v == "\"lama\"")
+        );
         assert!(seen[0].url.ends_with("/repos/a/b/events?per_page=100"));
+        assert!(
+            !seen[1].headers.iter().any(|(k, _)| k == "If-None-Match"),
+            "halaman 2 tidak membawa etag"
+        );
 
         let limited = StubHttp {
             responses: vec![response(
@@ -1283,9 +1901,136 @@ mod tests {
             )],
             seen: std::sync::Mutex::new(vec![]),
         };
-        match fetch_events_with(&limited, "a/b", None, 1_000_000) {
+        match fetch_events_with(&limited, "a/b", None, 1_000_000, None) {
             FetchOutcome::RateLimited { until_ms } => assert!(until_ms > 1_000_000),
             other => panic!("harus rate limited, dapat {other:?}"),
         }
+    }
+
+    #[test]
+    fn commits_dan_branch_difetch_dengan_etag_dan_sha() {
+        let stub = StubHttp {
+            responses: vec![
+                response(200, json!([ev_commit()]), vec![("ETag", "\"c1\"")]),
+                response(200, json!({"default_branch": "main"}), vec![]),
+            ],
+            seen: std::sync::Mutex::new(vec![]),
+        };
+        let outcome = fetch_commits_with(&stub, "a/b", Some("main"), None, 1_000, None);
+        let FetchOutcome::Data { value, etag, .. } = &outcome else {
+            panic!("harus data");
+        };
+        assert_eq!(value.as_array().map(Vec::len), Some(1));
+        assert_eq!(etag.as_deref(), Some("\"c1\""));
+        {
+            let seen = stub.seen.lock().unwrap();
+            assert!(
+                seen[0]
+                    .url
+                    .ends_with("/repos/a/b/commits?per_page=10&sha=main"),
+                "url: {}",
+                seen[0].url
+            );
+        }
+        assert_eq!(
+            fetch_branch(&stub, "a/b", None, 1_000),
+            FetchOutcome::Data {
+                value: json!({"default_branch": "main"}),
+                etag: None,
+                next: None,
+            }
+        );
+
+        let not_modified = StubHttp {
+            responses: vec![response(304, json!(null), vec![])],
+            seen: std::sync::Mutex::new(vec![]),
+        };
+        assert_eq!(
+            fetch_commits_with(&not_modified, "a/b", None, None, 1_000, Some("\"c1\"")),
+            FetchOutcome::NotModified
+        );
+    }
+
+    #[test]
+    fn pr_trimmed_dienrich_lewat_rest_dan_notif_lengkap() {
+        let mut ev = json!({
+            "id": "10",
+            "type": "PullRequestEvent",
+            "actor": {"login": "ThiagoBauken"},
+            "repo": {"name": "tulir/whatsmeow"},
+            "payload": {
+                "action": "closed",
+                "number": 1448,
+                "pull_request": {
+                    "url": "https://api.github.com/repos/tulir/whatsmeow/pulls/1448",
+                    "number": 1448,
+                    "head": {"ref": "fix/msmsg"},
+                    "base": {"ref": "main"}
+                }
+            },
+            "created_at": "2026-12-21T22:06:31Z"
+        });
+        // Tanpa enrich, payload terpangkas → tidak menghasilkan notif rusak.
+        assert!(notices_from_events(std::slice::from_ref(&ev)).is_empty());
+
+        let detail = json!({
+            "number": 1448,
+            "title": "title dari rest",
+            "user": {"login": "ThiagoBauken"},
+            "head": {"ref": "fix/msmsg"},
+            "base": {"ref": "main"},
+            "changed_files": 4,
+            "additions": 175,
+            "deletions": 6,
+            "commits": 1,
+            "body": "isi pr",
+            "html_url": "https://github.com/tulir/whatsmeow/pull/1448",
+            "merged": true
+        });
+        let stub = StubHttp {
+            responses: vec![response(200, detail, vec![])],
+            seen: std::sync::Mutex::new(vec![]),
+        };
+        let mut events = vec![ev.clone()];
+        let empty = HashSet::new();
+        let _ = enrich_pr_events(&stub, "tulir/whatsmeow", &mut events, None, 1_000, &empty);
+        assert_eq!(
+            events[0]["payload"]["pull_request"]["title"],
+            "title dari rest"
+        );
+        {
+            let seen = stub.seen.lock().unwrap();
+            assert_eq!(seen.len(), 1);
+            assert_eq!(
+                seen[0].url,
+                "https://api.github.com/repos/tulir/whatsmeow/pulls/1448"
+            );
+        }
+        let n = notices_from_events(&events);
+        assert_eq!(n.len(), 1);
+        assert!(n[0].text.contains("『 🔀 PULL REQUEST · MERGED 』"));
+        assert!(n[0].text.contains("*#1448 title dari rest*"));
+        assert!(n[0].text.contains("├ *Changes* : 4 files  +175  -6"));
+        assert!(n[0].text.contains("└ *Time* : 21 Dec 2026, 22:06 UTC"));
+
+        // Event lama yang sudah lengkap tidak memicu fetch tambahan.
+        let complete = StubHttp {
+            responses: vec![],
+            seen: std::sync::Mutex::new(vec![]),
+        };
+        let mut full = vec![ev_pr()];
+        let _ = enrich_pr_events(&complete, "tulir/whatsmeow", &mut full, None, 1_000, &empty);
+        assert!(complete.seen.lock().unwrap().is_empty());
+
+        // Event yang sudah pernah diproses (ada di seen) tidak di-fetch ulang.
+        let mut skip_events = vec![ev.clone()];
+        let _ = enrich_pr_events(&stub, "tulir/whatsmeow", &mut skip_events, None, 1_000, &{
+            let mut s = HashSet::new();
+            s.insert("10");
+            s
+        });
+        assert_eq!(stub.seen.lock().unwrap().len(), 1, "tidak ada fetch kedua");
+        ev["payload"]["pull_request"]["title"] = json!("x");
+        assert_eq!(notices_from_events(&[ev]).len(), 1);
     }
 }
