@@ -37,8 +37,8 @@ const TEMP_PREFIX: &str = "tts_";
 
 static TEMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// `ctx.berkas()` + ffmpeg: tulis WAV, konversi ke Opus/OGG, baca, bersihkan.
-fn konversi_ke_opus(
+/// `ctx.berkas()` + ffmpeg: tulis audio, konversi ke Opus/OGG, baca, bersihkan.
+pub(crate) fn konversi_ke_opus(
     berkas: &dyn oktz_plugin_api::berkas::Berkas,
     wav: &[u8],
 ) -> Result<Vec<u8>, String> {

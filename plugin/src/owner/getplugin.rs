@@ -1,8 +1,14 @@
-//! Kirim source code plugin sebagai dokumen.
+//! Kirim source code plugin dari repositori GitHub `OktzO/oktz-rs`.
 
-use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
+use oktz_plugin_api::{Ctx, HttpCall, MediaSource, Reply, plugin};
+use serde_json::Value;
 
 use super::addplugin::push_name;
+
+/// Repositori sumber plugin.
+pub(crate) const REPO: &str = "OktzO/oktz-rs";
+/// Cabang yang dibaca.
+pub(crate) const CABANG: &str = "main";
 
 /// Akar pohon plugin Rust.
 const AKAR: [(&str, &str); 1] = [("plugin/src", "rs")];
@@ -33,8 +39,7 @@ pub(crate) fn tidak_ditemukan(nama: &str, push: &str, mirip: &[String]) -> Strin
     out
 }
 
-/// `^[\w-]+$` untuk kategori dan `^[\w.-]+$` untuk nama berkas
-///
+/// `^[\\w-]+$` untuk kategori dan `^[\\w.-]+$` untuk nama berkas.
 fn nama_valid(kategori: &str, berkas: &str) -> bool {
     let kategori_ok = kategori
         .chars()
@@ -42,7 +47,17 @@ fn nama_valid(kategori: &str, berkas: &str) -> bool {
     let berkas_ok = berkas
         .chars()
         .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.');
-    kategori_ok && berkas_ok
+    kategori_ok && berkas_ok && !kategori.is_empty() && !berkas.is_empty()
+}
+
+/// URL raw GitHub untuk jalur relatif di dalam repo.
+pub(crate) fn raw_url(jalur: &str) -> String {
+    format!("https://raw.githubusercontent.com/{REPO}/{CABANG}/{jalur}")
+}
+
+/// URL API tree GitHub (satu permintaan untuk seluruh pohon repo).
+pub(crate) fn tree_url() -> String {
+    format!("https://api.github.com/repos/{REPO}/git/trees/{CABANG}?recursive=1")
 }
 
 /// Satu hasil pencarian: `(kategori, nama_berkas, jalur_lengkap)`.
@@ -52,116 +67,87 @@ struct Hasil {
     jalur: String,
 }
 
-/// `searchPlugin` — cari nama berkas persis, lalu
-/// alias yang tertulis di dalam berkas.
-fn cari_plugin(ctx: &Ctx, nama: &str) -> Option<Hasil> {
-    let target = nama.to_lowercase();
+/// Ambil daftar jalur `.rs` di bawah `plugin/src` dari GitHub.
+fn daftar_github(ctx: &Ctx) -> Result<Vec<String>, String> {
 
-    // Tahap 1: nama berkas persis.
-    for (akar, ekstensi) in AKAR {
-        let Ok(kategori_daftar) = ctx.berkas().daftar(akar) else {
-            continue;
-        };
-        for kategori in kategori_daftar {
-            let Ok(entri) = ctx.berkas().daftar(&format!("{akar}/{kategori}")) else {
-                continue;
-            };
-            for berkas in entri {
-                if !berkas.ends_with(&format!(".{ekstensi}")) {
-                    continue;
-                }
-                let base = berkas
-                    .trim_end_matches(&format!(".{ekstensi}"))
-                    .to_lowercase();
-                if base == target {
-                    return Some(Hasil {
-                        kategori: kategori.clone(),
-                        berkas: berkas.clone(),
-                        jalur: format!("{akar}/{kategori}/{berkas}"),
-                    });
-                }
-            }
-        }
+    let req = HttpCall::get(tree_url())
+        .header("User-Agent", "oktz-rs-bot")
+        .header("Accept", "application/vnd.github+json")
+        .terima_semua_status()
+        .with_timeout(15_000);
+    let res = ctx.http.call(&req).map_err(|e| e.message)?;
+    if res.status != 200 {
+        return Err(format!("HTTP {}", res.status));
     }
+    let data = res.json().ok_or_else(|| "respons bukan JSON".to_string())?;
+    Ok(daftar_dari_tree(&data))
+}
 
-    // Tahap 2: alias di dalam berkas (`/alias:\s*\[([^\]]+)\]/`).
-    for (akar, _) in AKAR {
-        let Ok(kategori_daftar) = ctx.berkas().daftar(akar) else {
+/// Ekstrak jalur `plugin/src/<kategori>/<berkas>.rs` dari respons tree GitHub.
+pub(crate) fn daftar_dari_tree(data: &Value) -> Vec<String> {
+    let Some(tree) = data.get("tree").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    tree.iter()
+        .filter_map(|item| item.get("path").and_then(Value::as_str))
+        .filter(|p| p.starts_with("plugin/src/") && p.ends_with(".rs"))
+        .map(str::to_string)
+        .collect()
+}
+
+/// Cari berkas plugin berdasarkan nama berkas (tanpa `.rs`) di daftar jalur.
+fn cari_di_daftar(daftar: &[String], nama: &str) -> Option<Hasil> {
+    let target = nama.to_lowercase();
+    for jalur in daftar {
+        let Some(sisa) = jalur.strip_prefix("plugin/src/") else {
             continue;
         };
-        for kategori in kategori_daftar {
-            let Ok(entri) = ctx.berkas().daftar(&format!("{akar}/{kategori}")) else {
-                continue;
-            };
-            for berkas in entri {
-                let Ok(isi) = ctx
-                    .berkas()
-                    .baca_teks(&format!("{akar}/{kategori}/{berkas}"))
-                else {
-                    continue;
-                };
-                if isi_has_alias(&isi, &target) {
-                    return Some(Hasil {
-                        kategori: kategori.clone(),
-                        berkas: berkas.clone(),
-                        jalur: format!("{akar}/{kategori}/{berkas}"),
-                    });
-                }
-            }
+        let Some((kategori, berkas)) = sisa.split_once('/') else {
+            continue;
+        };
+        let base = berkas.strip_suffix(".rs").unwrap_or(berkas);
+        if base.to_lowercase() == target {
+            return Some(Hasil {
+                kategori: kategori.to_string(),
+                berkas: berkas.to_string(),
+                jalur: jalur.clone(),
+            });
         }
     }
     None
 }
 
-/// `getSimilarPlugins` — base name yang saling
-/// memuat, maksimal 5.
-fn plugin_mirip(ctx: &Ctx, nama: &str) -> Vec<String> {
+/// Nama plugin mirip berdasarkan daftar jalur, maksimal 5.
+fn mirip_dari_daftar(daftar: &[String], nama: &str) -> Vec<String> {
     let target = nama.to_lowercase();
     let mut hasil = Vec::new();
-    for (akar, ekstensi) in AKAR {
-        let Ok(kategori_daftar) = ctx.berkas().daftar(akar) else {
+    for jalur in daftar {
+        let Some(sisa) = jalur.strip_prefix("plugin/src/") else {
             continue;
         };
-        for kategori in kategori_daftar {
-            let Ok(entri) = ctx.berkas().daftar(&format!("{akar}/{kategori}")) else {
-                continue;
-            };
-            for berkas in entri {
-                if !berkas.ends_with(&format!(".{ekstensi}")) {
-                    continue;
-                }
-                let base = berkas
-                    .trim_end_matches(&format!(".{ekstensi}"))
-                    .to_lowercase();
-                if base.contains(&target) || target.contains(&base) {
-                    hasil.push(format!("{kategori}/{berkas}"));
-                }
-            }
+        let Some((kategori, berkas)) = sisa.split_once('/') else {
+            continue;
+        };
+        let base = berkas.strip_suffix(".rs").unwrap_or(berkas).to_lowercase();
+        if base.contains(&target) || target.contains(&base) {
+            hasil.push(format!("{kategori}/{berkas}"));
         }
     }
     hasil.truncate(5);
     hasil
 }
 
-/// Apakah isi berkas memuat `alias: [...]` yang memuat alias dicari.
-fn isi_has_alias(isi: &str, target: &str) -> bool {
-    let Some(pos) = isi.find("alias:") else {
-        return false;
-    };
-    let Some(buka) = isi[pos..].find('[') else {
-        return false;
-    };
-    let Some(tutup) = isi[pos + buka..].find(']') else {
-        return false;
-    };
-    let daftar = &isi[pos + buka + 1..pos + buka + tutup];
-    for kutip in ['\'', '"', '`'] {
-        let needle = format!("{kutip}{target}{kutip}");
-        if daftar.contains(&needle) {
-            return true;
-        }
+/// Unduh isi berkas mentah dari GitHub.
+fn ambil_raw(ctx: &Ctx, jalur: &str) -> Result<Vec<u8>, String> {
+    let req = HttpCall::get(raw_url(jalur))
+        .header("User-Agent", "oktz-rs-bot")
+        .terima_semua_status()
+        .with_timeout(15_000);
+    let res = ctx.http.call(&req).map_err(|e| e.message)?;
+    if res.status != 200 {
+        return Err(format!("HTTP {}", res.status));
     }
-    false
+    Ok(res.body.bytes().to_vec())
 }
 
 /// Caption dokumen.
@@ -180,7 +166,7 @@ pub(crate) fn caption(kategori: &str, berkas: &str, ukuran: usize) -> String {
     name = "getplugin",
     alias = ["gp", "getcode", "plugincode", "sourcecode"],
     category = "owner",
-    description = "Dapatkan source code plugin",
+    description = "Dapatkan source code plugin dari GitHub",
     usage = ".getplugin <nama plugin>",
     example = ".getplugin menu",
     cooldown = 5,
@@ -207,6 +193,7 @@ pub fn getplugin(ctx: Ctx) -> Reply {
         return Reply::text(bantuan(push_name(&ctx)));
     }
 
+    // Jalur eksplisit: `kategori/berkas`.
     if plugin_name.contains('/') {
         let mut bagian = plugin_name.splitn(2, '/');
         let kategori = bagian.next().unwrap_or_default().to_string();
@@ -214,41 +201,39 @@ pub fn getplugin(ctx: Ctx) -> Reply {
         if !nama_valid(&kategori, &berkas) {
             return Reply::text(NAMA_INVALID);
         }
-        // ditambahkan kalau belum ada ekstensi.
+        let berkas = if berkas.ends_with(".rs") {
+            berkas
+        } else {
+            format!("{berkas}.rs")
+        };
         let jalur = format!("plugin/src/{kategori}/{berkas}");
-        if ctx.berkas().ada(&jalur) {
-            return kirim_dokumen(&ctx, &kategori, berkas.as_str(), &jalur);
-        }
-        // Tanpa ekstensi: coba tambahkan `.rs` /.
-        for (akar, ekstensi) in AKAR {
-            let jalur = format!("{akar}/{kategori}/{berkas}.{ekstensi}");
-            if ctx.berkas().ada(&jalur) {
-                return kirim_dokumen(&ctx, &kategori, &format!("{berkas}.{ekstensi}"), &jalur);
-            }
-        }
-        let mirip = plugin_mirip(&ctx, &plugin_name);
-        return Reply::text(tidak_ditemukan(&plugin_name, push_name(&ctx), &mirip));
+        return match ambil_raw(&ctx, &jalur) {
+            Ok(byte) => kirim_bytes(&kategori, &berkas, byte),
+            Err(e) => Reply::text(ctx.tr_fill("plugins.getplugin.github_gagal", &[("p0", &e)])),
+        };
     }
 
-    match cari_plugin(&ctx, &plugin_name) {
-        Some(hasil) => kirim_dokumen(&ctx, &hasil.kategori, &hasil.berkas, &hasil.jalur),
-        None => {
-            let mirip = plugin_mirip(&ctx, &plugin_name);
-            Reply::text(tidak_ditemukan(&plugin_name, push_name(&ctx), &mirip))
-        }
-    }
-}
-
-/// Baca berkas lalu kirim sebagai dokumen.
-fn kirim_dokumen(ctx: &Ctx, kategori: &str, berkas: &str, jalur: &str) -> Reply {
-    let byte = match ctx.berkas().baca(jalur) {
-        Ok(b) => b,
+    // Nama saja: cari di pohon repo GitHub.
+    let daftar = match daftar_github(&ctx) {
+        Ok(d) => d,
         Err(e) => {
-            return Reply::text(
-                ctx.tr_fill("plugins.getplugin.kccf3fb2c1f", &[("p0", &e.to_string())]),
-            );
+            return Reply::text(ctx.tr_fill("plugins.getplugin.github_gagal", &[("p0", &e)]));
         }
     };
+
+    if let Some(hasil) = cari_di_daftar(&daftar, &plugin_name) {
+        return match ambil_raw(&ctx, &hasil.jalur) {
+            Ok(byte) => kirim_bytes(&hasil.kategori, &hasil.berkas, byte),
+            Err(e) => Reply::text(ctx.tr_fill("plugins.getplugin.github_gagal", &[("p0", &e)])),
+        };
+    }
+
+    let mirip = mirip_dari_daftar(&daftar, &plugin_name);
+    Reply::text(tidak_ditemukan(&plugin_name, push_name(&ctx), &mirip))
+}
+
+/// Bungkus byte jadi dokumen.
+fn kirim_bytes(kategori: &str, berkas: &str, byte: Vec<u8>) -> Reply {
     Reply::document(
         MediaSource::bytes(byte.clone()).with_mimetype("text/plain"),
         berkas.to_string(),
@@ -259,14 +244,78 @@ fn kirim_dokumen(ctx: &Ctx, kategori: &str, berkas: &str, jalur: &str) -> Reply 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use oktz_plugin_api::berkas::{Berkas, BerkasPalsu};
-    use std::sync::Arc;
+    use oktz_plugin_api::berkas::BerkasPalsu;
+    use oktz_plugin_api::{HttpBody, HttpError, HttpGet, HttpResponse};
+    use std::sync::{Arc, Mutex};
 
-    fn ctx_dengan_berkas(berkas: &[(&str, &str)]) -> Ctx {
-        let palsu = BerkasPalsu::baru();
-        for (path, isi) in berkas {
-            palsu.tulis_teks(path, isi).unwrap();
+    #[derive(Debug, Default)]
+    struct Stub {
+        tree: Option<String>,
+        file: Option<String>,
+        panggilan: Mutex<Vec<String>>,
+    }
+
+    impl Stub {
+        fn baru() -> Arc<Stub> {
+            Arc::new(Stub::default())
         }
+        fn dengan_tree(tree: Value) -> Arc<Stub> {
+            Arc::new(Stub {
+                tree: Some(tree.to_string()),
+                file: Some("fn main() {}".into()),
+                ..Default::default()
+            })
+        }
+        fn dengan_file(isi: &str) -> Arc<Stub> {
+            Arc::new(Stub {
+                file: Some(isi.to_string()),
+                ..Default::default()
+            })
+        }
+    }
+
+    impl HttpGet for Stub {
+        fn get(&self, url: &str) -> Result<HttpResponse, HttpError> {
+            self.panggilan.lock().unwrap().push(url.to_string());
+            let body = if url.contains("api.github.com") {
+                self.tree.clone()
+            } else {
+                self.file.clone()
+            };
+            match body {
+                Some(b) => Ok(HttpResponse {
+                    status: 200,
+                    body: HttpBody::Bytes {
+                        data: Arc::from(b.into_bytes()),
+                        mimetype: None,
+                    },
+                    headers: Vec::new(),
+                }),
+                None => Ok(HttpResponse {
+                    status: 404,
+                    body: HttpBody::Bytes {
+                        data: Arc::from(Vec::<u8>::new()),
+                        mimetype: None,
+                    },
+                    headers: Vec::new(),
+                }),
+            }
+        }
+        fn post_json(&self, _: &str, _: &Value) -> Result<HttpResponse, HttpError> {
+            unreachable!()
+        }
+        fn post_form(&self, _: &str, _: &str) -> Result<HttpResponse, HttpError> {
+            unreachable!()
+        }
+        fn post_multipart(&self, _: &str, _: &[(&str, HttpBody)]) -> Result<HttpResponse, HttpError> {
+            unreachable!()
+        }
+        fn call(&self, req: &HttpCall) -> Result<HttpResponse, HttpError> {
+            self.get(&req.url)
+        }
+    }
+
+    fn ctx_dengan(http: Arc<dyn HttpGet>) -> Ctx {
         Ctx {
             prefix: ".".into(),
             command: "getplugin".into(),
@@ -276,13 +325,10 @@ mod tests {
             text: String::new(),
             args: Vec::new(),
             is_owner: true,
-            berkas: Arc::new(palsu),
+            berkas: Arc::new(BerkasPalsu::baru()),
+            http,
             ..Default::default()
         }
-    }
-
-    fn run(ctx: Ctx) -> Reply {
-        getplugin(ctx)
     }
 
     fn teks(r: &Reply) -> String {
@@ -298,7 +344,7 @@ mod tests {
         assert_eq!(p.meta.name, "getplugin");
         assert_eq!(p.meta.alias, ["gp", "getcode", "plugincode", "sourcecode"]);
         assert_eq!(p.meta.category, "owner");
-        assert_eq!(p.meta.description, "Dapatkan source code plugin");
+        assert_eq!(p.meta.description, "Dapatkan source code plugin dari GitHub");
         assert_eq!(p.meta.usage, ".getplugin <nama plugin>");
         assert_eq!(p.meta.example, ".getplugin menu");
         assert_eq!(p.meta.cooldown, 5);
@@ -307,56 +353,99 @@ mod tests {
     }
 
     #[test]
+    fn alias_gp_menunjuk_getplugin() {
+        assert_eq!(oktz_plugin_api::find("gp").unwrap().meta.name, "getplugin");
+    }
+
+    #[test]
     fn bukan_owner_menolak() {
-        let mut ctx = ctx_dengan_berkas(&[]);
+        let mut ctx = ctx_dengan(Stub::baru());
         ctx.is_owner = false;
-        let r = run(ctx);
+        let r = getplugin(ctx);
         assert_eq!(teks(&r), "❌ *Owner Only!*");
     }
 
     #[test]
     fn tanpa_nama_menampilkan_bantuan() {
-        let r = run(ctx_dengan_berkas(&[]));
-        assert_eq!(
-            teks(&r),
-            "Halo *Fauzan*, sepertinya kamu lupa memasukkan nama plugin yang ingin dicari.\n\n\
-             Silakan gunakan format berikut:\n\
-             - .getplugin <nama plugin>\n\n\
-             Contoh penggunaan:\n\
-             - .getplugin menu\n\
-             - .getplugin sticker\n\
-             - .getplugin game/tebakgambar"
-        );
+        let r = getplugin(ctx_dengan(Stub::baru()));
+        assert!(teks(&r).contains("Halo *Fauzan*"));
+        assert!(teks(&r).contains(".getplugin <nama plugin>"));
     }
 
     #[test]
-    fn plugin_yang_tidak_ada_ditemukan_ditolak() {
-        let mut ctx = ctx_dengan_berkas(&[]);
-        ctx.args = vec!["menu".into()];
-        let r = run(ctx);
-        let t = teks(&r);
-        assert!(
-            t.starts_with("Maaf ya *Fauzan*, plugin dengan nama *menu* tidak dapat ditemukan."),
-            "{t}"
-        );
-    }
-
-    #[test]
-    fn plugin_yang_ada_dikirim_sebagai_dokumen_dengan_caption() {
-        let ctx =
-            ctx_dengan_berkas(&[("plugin/src/owner/menu.rs", "fn main() {}\n// isi berkas\n")]);
-        let mut ctx = ctx;
-        ctx.args = vec!["menu".into()];
-        let r = run(ctx);
+    fn nama_dengan_slash_ambil_langsung_dari_raw_github() {
+        let http = Stub::dengan_file("fn main() {}\n");
+        let mut ctx = ctx_dengan(http.clone());
+        ctx.args = vec!["owner/menu".into()];
+        let r = getplugin(ctx);
         match r.without_mutations() {
-            Reply::Document {
-                caption, file_name, ..
-            } => {
+            Reply::Document { caption, file_name, .. } => {
                 assert_eq!(file_name, "menu.rs");
-                assert_eq!(caption, "📁 *owner/menu.rs*\n27 bytes");
+                assert!(caption.contains("owner/menu.rs"), "{caption}");
             }
             other => panic!("harus Document, dapat {other:?}"),
         }
+        let p = http.panggilan.lock().unwrap().clone();
+        assert_eq!(
+            p,
+            ["https://raw.githubusercontent.com/OktzO/oktz-rs/main/plugin/src/owner/menu.rs"]
+        );
+    }
+
+    #[test]
+    fn nama_saja_cari_di_tree_github_lalu_unduh_raw() {
+        let tree = serde_json::json!({
+            "tree": [
+                {"path": "plugin/src/owner/menu.rs"},
+                {"path": "plugin/src/owner/menu_lain.rs"},
+                {"path": "plugin/src/menu/bukan.rs"}
+            ]
+        });
+        let http = Stub::dengan_tree(tree);
+        let mut ctx = ctx_dengan(http.clone());
+        ctx.args = vec!["menu".into()];
+        let r = getplugin(ctx);
+        match r.without_mutations() {
+            Reply::Document { file_name, caption, .. } => {
+                assert_eq!(file_name, "menu.rs");
+                assert!(caption.contains("owner/menu.rs"), "{caption}");
+            }
+            other => panic!("harus Document, dapat {other:?}"),
+        }
+        let p = http.panggilan.lock().unwrap().clone();
+        assert_eq!(p.len(), 2);
+        assert!(p[0].contains("api.github.com"));
+        assert!(p[1].ends_with("plugin/src/owner/menu.rs"));
+    }
+
+    #[test]
+    fn tidak_ada_menampilkan_mirip_dari_tree() {
+        let tree = serde_json::json!({
+            "tree": [{"path": "plugin/src/owner/menu2.rs"}]
+        });
+        let mut ctx = ctx_dengan(Stub::dengan_tree(tree));
+        ctx.args = vec!["menu".into()];
+        let r = getplugin(ctx);
+        let t = teks(&r);
+        assert!(t.starts_with("Maaf ya *Fauzan*, plugin dengan nama *menu*"), "{t}");
+        assert!(t.contains("owner/menu2.rs"), "{t}");
+    }
+
+    #[test]
+    fn nama_dengan_slash_divalidasi() {
+        let mut ctx = ctx_dengan(Stub::baru());
+        ctx.args = vec!["../rahasia/file".into()];
+        let r = getplugin(ctx);
+        assert_eq!(teks(&r), NAMA_INVALID);
+    }
+
+    #[test]
+    fn tree_gagal_menampilkan_error_github() {
+        let mut ctx = ctx_dengan(Stub::baru());
+        ctx.args = vec!["menu".into()];
+        let r = getplugin(ctx);
+        assert!(teks(&r).contains("GitHub"), "{}", teks(&r));
+        assert!(teks(&r).contains("404"), "{}", teks(&r));
     }
 
     #[test]
@@ -368,10 +457,14 @@ mod tests {
     }
 
     #[test]
-    fn nama_dengan_slash_divalidasi() {
-        let mut ctx = ctx_dengan_berkas(&[]);
-        ctx.args = vec!["../rahasia/file".into()];
-        let r = run(ctx);
-        assert_eq!(teks(&r), NAMA_INVALID);
+    fn daftar_dari_tree_filter_rs() {
+        let data = serde_json::json!({
+            "tree": [
+                {"path": "plugin/src/owner/menu.rs"},
+                {"path": "plugin/src/owner/menu.js"},
+                {"path": "lib/oktz-core/x.rs"}
+            ]
+        });
+        assert_eq!(daftar_dari_tree(&data), ["plugin/src/owner/menu.rs"]);
     }
 }

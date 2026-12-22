@@ -501,5 +501,10 @@
   "plugins.spr.sukses_sbpr": "✅ sBPR terkirim ke {p0} — *{p1}* device.",
   "plugins.spr.sukses_sprtag": "✅ Tag personal terkirim ke {p0} — *{p1}* device.",
   "plugins.spr.sukses_sprc": "✅ sPRC terkirim ke {p0} — *{p1}* device.",
-  "plugins.spr.sukses_spra": "✅ sPRA terkirim ke {p0} — *{p1}* device."
+  "plugins.spr.sukses_spra": "✅ sPRA terkirim ke {p0} — *{p1}* device.",
+  "plugins.get.bantuan": "🌐 *HTTP Request*\n\nGunakan:\n{p0}get <url> [opsi]\n\nOpsi:\n- --method <GET|POST|PUT|PATCH|DELETE|HEAD>\n- --header <Key: Value>\n- --json '<json>'\n- --data '<teks>'\n- --content-type <mime>\n- --timeout <ms>\n\nContoh:\n{p0}get https://api.example.com --json '{\"a\":1}'",
+  "plugins.get.url_diblokir": "🚫 URL diblokir (localhost/internal).",
+  "plugins.get.opsi_invalid": "❌ Opsi tidak valid: {p0}",
+  "plugins.get.gagal": "❌ Request gagal: {p0}",
+  "plugins.getplugin.github_gagal": "❌ Gagal mengambil dari GitHub: {p0}"
 }

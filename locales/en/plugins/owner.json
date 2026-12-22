@@ -501,5 +501,10 @@
   "plugins.spr.sukses_sbpr": "✅ sBPR sent to {p0} — *{p1}* device(s).",
   "plugins.spr.sukses_sprtag": "✅ Personal tag sent to {p0} — *{p1}* device(s).",
   "plugins.spr.sukses_sprc": "✅ sPRC sent to {p0} — *{p1}* device(s).",
-  "plugins.spr.sukses_spra": "✅ sPRA sent to {p0} — *{p1}* device(s)."
+  "plugins.spr.sukses_spra": "✅ sPRA sent to {p0} — *{p1}* device(s).",
+  "plugins.get.bantuan": "🌐 *HTTP Request*\n\nUse:\n{p0}get <url> [options]\n\nOptions:\n- --method <GET|POST|PUT|PATCH|DELETE|HEAD>\n- --header <Key: Value>\n- --json '<json>'\n- --data '<text>'\n- --content-type <mime>\n- --timeout <ms>\n\nExample:\n{p0}get https://api.example.com --json '{\"a\":1}'",
+  "plugins.get.url_diblokir": "🚫 URL blocked (localhost/internal).",
+  "plugins.get.opsi_invalid": "❌ Invalid option: {p0}",
+  "plugins.get.gagal": "❌ Request failed: {p0}",
+  "plugins.getplugin.github_gagal": "❌ Failed to fetch from GitHub: {p0}"
 }
