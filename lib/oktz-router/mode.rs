@@ -149,7 +149,11 @@ pub fn check_mode(
         ),
     };
 
-    let elevated = caller.is_owner || caller.is_bot_controller;
+    // Echo bot sendiri boleh pakai command di mode self (lihat SELF_TEXT
+    // "Bot sendiri (fromMe)"), tapi tidak menggantikan owner untuk membuka
+    // mode di mode lain.
+    let elevated = crate::permission::elevated(caller);
+    let self_echo = caller.from_me && matches!(mode, BotMode::SelfOnly);
 
     // 1. AFK — hanya owner lolos.
     if settings.afk_active && !elevated {
@@ -197,7 +201,7 @@ pub fn check_mode(
     match mode {
         // 7. mode self: hanya owner.
         BotMode::SelfOnly => {
-            if elevated {
+            if elevated || self_echo {
                 Ok(())
             } else {
                 Err(DenyMode::Silent)
@@ -495,6 +499,38 @@ mod tests {
         let mut c = caller();
         c.is_bot_controller = true;
         assert_eq!(check_mode(&c, &s, None, 0), Ok(()));
+    }
+
+    #[test]
+    fn self_mode_allows_bot_echo() {
+        let s = ModeSettings {
+            mode: "self".into(),
+            ..Default::default()
+        };
+        let mut c = caller();
+        c.from_me = true;
+        assert_eq!(check_mode(&c, &s, None, 0), Ok(()));
+    }
+
+    #[test]
+    fn self_echo_tidak_bypass_gate_lain() {
+        let mut c = caller();
+        c.from_me = true;
+        let afk = ModeSettings {
+            mode: "self".into(),
+            afk_active: true,
+            ..Default::default()
+        };
+        assert!(matches!(
+            check_mode(&c, &afk, None, 0),
+            Err(DenyMode::Afk { .. })
+        ));
+        let only_gc = ModeSettings {
+            mode: "self".into(),
+            only_gc: true,
+            ..Default::default()
+        };
+        assert_eq!(check_mode(&c, &only_gc, None, 0), Err(DenyMode::Silent));
     }
 
     #[test]

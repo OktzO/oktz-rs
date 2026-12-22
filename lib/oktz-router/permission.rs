@@ -28,6 +28,11 @@ pub struct Caller {
     pub is_bot_admin: bool,
     pub is_jadibot: bool,
     pub is_bot_controller: bool,
+    /// Pesan ini echo dari bot sendiri (`from_me` WhatsApp). Hanya bot yang
+    /// bisa memproduksinya, jadi dipakai untuk membuka mode self dan identitas
+    /// owner saat nomor owner = nomor bot (pesan bisa berbasis LID sementara
+    /// roster menyimpan PN).
+    pub from_me: bool,
     /// Sender display name from the WhatsApp `notify` attribute; may be empty.
     pub push_name: String,
     /// Mentioned JIDs, forwarded unchanged to `Ctx`.
@@ -121,6 +126,14 @@ fn has_access(user: &UserState, command: &str, now_ms: i64) -> bool {
     user.access
         .iter()
         .any(|a| a.cmd.eq_ignore_ascii_case(command) && a.expired.is_none_or(|exp| exp > now_ms))
+}
+
+/// Elevated untuk `check_mode`: owner atau controller jadibot.
+///
+/// BUKAN bypass tier permission: `check` tetap memakai predikat tier aslinya
+/// (`is_owner`/`is_partner`/`is_premium`), dan `from_me` tidak otomatis owner.
+pub fn elevated(caller: &Caller) -> bool {
+    caller.is_owner || caller.is_bot_controller
 }
 
 /// Check plugin permissions in rule order.
@@ -274,6 +287,53 @@ mod tests {
         let mut c = caller();
         c.is_owner = true;
         assert_eq!(check(&c, &UserState::default(), &input(&m, None)), Ok(()));
+    }
+
+    #[test]
+    fn owner_only_denies_non_owner_bot_echo() {
+        let mut m = meta();
+        m.is_owner = true;
+        let mut c = caller();
+        c.from_me = true;
+        assert_eq!(
+            check(&c, &UserState::default(), &input(&m, None)),
+            Err(DenyReason::OwnerOnly),
+            "echo bot bukan owner tidak boleh jadi pelindung perintah owner"
+        );
+    }
+
+    #[test]
+    fn bot_controller_bukan_owner_untuk_owner_only() {
+        let mut m = meta();
+        m.is_owner = true;
+        let mut c = caller();
+        c.is_bot_controller = true;
+        assert_eq!(
+            check(&c, &UserState::default(), &input(&m, None)),
+            Err(DenyReason::OwnerOnly),
+            "controller jadibot tidak boleh mewarisi owner-only"
+        );
+    }
+
+    #[test]
+    fn partner_only_allows_partner() {
+        let mut m = meta();
+        m.is_partner = true;
+        let mut c = caller();
+        c.is_partner = true;
+        assert_eq!(check(&c, &UserState::default(), &input(&m, None)), Ok(()));
+    }
+
+    #[test]
+    fn premium_allows_premium_and_partner() {
+        let mut m = meta();
+        m.is_premium = true;
+        let mut c = caller();
+        c.is_premium = true;
+        assert_eq!(check(&c, &UserState::default(), &input(&m, None)), Ok(()));
+        let mut p = caller();
+        p.is_partner = true;
+        assert_eq!(check(&p, &UserState::default(), &input(&m, None)), Ok(()));
     }
 
     #[test]

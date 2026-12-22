@@ -2,6 +2,17 @@
 
 use super::*;
 
+/// Cek identitas terhadap semua kandidat JID (`sender`, `sender_alt`, dan —
+/// untuk pesan dariMe — JID bot sendiri).
+fn any_identity<F>(id: &Identity, identities: &[(String, Option<String>)], check: F) -> bool
+where
+    F: Fn(&Identity, &str, Option<&str>) -> bool,
+{
+    identities
+        .iter()
+        .any(|(jid, alt)| check(id, jid, alt.as_deref()))
+}
+
 impl Pipeline {
     /// Semburkan daftar premium/partner baru ke identity tanpa restart.
     ///
@@ -251,6 +262,43 @@ impl Pipeline {
             _ => sender_asli,
         };
         let id = self.identity();
+        let from_me = s.is_from_me;
+        // Dihitung sekali: dipakai untuk kandidat identitas dan kutipan.
+        let bot_jids = self.bot_jids();
+        let bot_id = self.bot_id_at();
+        // Echo fromMe berbasis LID tanpa `sender_alt` membawa digit LID, bukan
+        // nomor bot. Pakai PN bot sendiri supaya plugin yang membaca digit
+        // `ctx.sender` (mis. validateOwner) tetap mengenali owner saat nomor
+        // owner = nomor bot.
+        let sender = if from_me && sender.ends_with("@lid") {
+            bot_jids
+                .iter()
+                .find(|j| !j.ends_with("@lid"))
+                .cloned()
+                .or_else(|| (!bot_id.ends_with("@lid")).then(|| bot_id.clone()))
+                .unwrap_or(sender)
+        } else {
+            sender
+        };
+        // JID bot sendiri (PN + LID). Pesan dariMe bisa berbasis LID sementara
+        // roster menyimpan PN; kandidat ini membuat isOwner tidak hilang saat
+        // nomor owner = nomor bot, tanpa menebak nomor dari `sender_alt`.
+        let mut identities: Vec<(String, Option<String>)> =
+            vec![(sender.clone(), alt.map(str::to_string))];
+        if from_me {
+            for j in bot_jids
+                .iter()
+                .cloned()
+                .chain(std::iter::once(bot_id.clone()))
+            {
+                if !identities.iter().any(|(x, _)| x == &j) {
+                    identities.push((j, None));
+                }
+            }
+        }
+        let is_owner = any_identity(&id, &identities, Identity::is_owner_any);
+        let is_partner = any_identity(&id, &identities, Identity::is_partner_any);
+        let is_premium = any_identity(&id, &identities, Identity::is_premium_any);
         // Media pesan + jalur unduhnya. Pengirim stub (test) tidak punya
         // `Client`, jadi `media_fetch` tetap `None` dan `Ctx` memakai
         // `NoMediaFetch` — `Ctx::media` tetap terisi supaya plugin bisa
@@ -264,7 +312,7 @@ impl Pipeline {
         let is_jadibot = !jadibot_owner.is_empty();
         let norm_owner = normalisasi_nomor(jadibot_owner);
         let norm_bot = if is_jadibot {
-            normalisasi_nomor(&self.bot_id_at())
+            normalisasi_nomor(&bot_id)
         } else {
             String::new()
         };
@@ -283,16 +331,17 @@ impl Pipeline {
             trigger_id: m.info.id.as_str().to_string(),
             command: String::new(),
             is_group: s.is_group,
-            is_owner: id.is_owner_any(&sender, alt),
-            is_partner: id.is_partner_any(&sender, alt),
-            is_premium: id.is_premium_any(&sender, alt),
+            is_owner,
+            is_partner,
+            is_premium,
             is_admin: s.is_group && id.is_admin_any(&sender, alt),
             is_bot_admin: false,
             is_jadibot,
             is_bot_controller,
+            from_me,
             push_name: m.info.push_name.clone().into(),
             mentioned: mentioned_jids(m),
-            quoted: quoted_of(m, &self.bot_jids()),
+            quoted: quoted_of(m, &bot_jids),
             media,
             media_fetch,
         }

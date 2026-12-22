@@ -933,6 +933,38 @@ async fn pipeline_error_follows_reply_variant() {
 }
 
 fn inbound(body: &str, sender: &str, chat: &str, is_group: bool, id: &str) -> InboundMessage {
+    inbound_raw(body, sender, chat, is_group, id, false, None)
+}
+
+fn pipeline_with(body: &str, identity: Identity) -> (Arc<Pipeline>, Arc<RecordingSender>) {
+    let ctx = StoreContext::new(store_with("e2e", body));
+    let sender = Arc::new(RecordingSender::default());
+    let p =
+        Pipeline::new(ctx, sender.clone(), "bot", ParseOptions::default()).with_identity(identity);
+    (Arc::new(p), sender)
+}
+
+/// Pesan echo dari bot sendiri (`from_me`) dengan `sender_alt` opsional.
+fn inbound_from_me(
+    body: &str,
+    sender: &str,
+    chat: &str,
+    is_group: bool,
+    id: &str,
+    sender_alt: Option<&str>,
+) -> InboundMessage {
+    inbound_raw(body, sender, chat, is_group, id, true, sender_alt)
+}
+
+fn inbound_raw(
+    body: &str,
+    sender: &str,
+    chat: &str,
+    is_group: bool,
+    id: &str,
+    is_from_me: bool,
+    sender_alt: Option<&str>,
+) -> InboundMessage {
     // `InboundMessage` `#[non_exhaustive]` (events.rs:1125) — dibangun lewat
     // builder hasil derive `bon::Builder`.
     let mut message = wa::Message::default();
@@ -940,7 +972,8 @@ fn inbound(body: &str, sender: &str, chat: &str, is_group: bool, id: &str) -> In
     let source = MessageSource {
         chat: chat.parse().unwrap(),
         sender: sender.parse().unwrap(),
-        is_from_me: false,
+        sender_alt: sender_alt.map(|s| s.parse().unwrap()),
+        is_from_me,
         is_group,
         ..Default::default()
     };
@@ -953,14 +986,6 @@ fn inbound(body: &str, sender: &str, chat: &str, is_group: bool, id: &str) -> In
         .message(Arc::new(message))
         .info(Arc::new(info))
         .build()
-}
-
-fn pipeline_with(body: &str, identity: Identity) -> (Arc<Pipeline>, Arc<RecordingSender>) {
-    let ctx = StoreContext::new(store_with("e2e", body));
-    let sender = Arc::new(RecordingSender::default());
-    let p =
-        Pipeline::new(ctx, sender.clone(), "bot", ParseOptions::default()).with_identity(identity);
-    (Arc::new(p), sender)
 }
 
 fn body_of(m: &wa::Message) -> Option<&str> {
@@ -2957,6 +2982,96 @@ fn caller_sender_lid_diganti_pn_dari_sender_alt() {
         .build();
     let caller = p.caller_of(&m);
     assert_eq!(caller.sender, "628222@s.whatsapp.net");
+}
+
+#[test]
+fn from_me_lid_bot_ke_owner_saat_nomor_owner_sama_dengan_bot() {
+    // Echo bot berbasis LID sementara roster menyimpan PN: tanpa kandidat JID
+    // bot sendiri, `is_owner` akan false dan role owner hilang.
+    let p = Pipeline::new(
+        StoreContext::new(store_with("self-owner", "{}")),
+        Arc::new(RecordingSender::default()),
+        "628222@s.whatsapp.net",
+        ParseOptions::default(),
+    )
+    .with_identity(Identity {
+        owners: ["628222".to_string()].into(),
+        ..Default::default()
+    });
+    let m = inbound_from_me(
+        ".ping",
+        "247957890850846@lid",
+        "628222@s.whatsapp.net",
+        false,
+        "SELF1",
+        None,
+    );
+    let caller = p.caller_of(&m);
+    assert!(caller.from_me);
+    assert_eq!(
+        caller.sender, "628222@s.whatsapp.net",
+        "echo LID harus memakai PN bot agar plugin pembaca digit sender tetap mengenali owner"
+    );
+    assert!(
+        caller.is_owner,
+        "echo LID bot tidak boleh kehilangan role owner saat nomor owner = nomor bot"
+    );
+}
+
+#[test]
+fn from_me_lid_bot_bukan_owner_saat_nomor_owner_lain() {
+    let p = Pipeline::new(
+        StoreContext::new(store_with("self-nonowner", "{}")),
+        Arc::new(RecordingSender::default()),
+        "628222@s.whatsapp.net",
+        ParseOptions::default(),
+    )
+    .with_identity(Identity {
+        owners: ["628111".to_string()].into(),
+        ..Default::default()
+    });
+    let m = inbound_from_me(
+        ".ping",
+        "247957890850846@lid",
+        "628222@s.whatsapp.net",
+        false,
+        "SELF3",
+        None,
+    );
+    let caller = p.caller_of(&m);
+    assert!(caller.from_me);
+    assert!(!caller.is_owner, "bot bukan owner; jangan beri tier owner");
+    assert!(!caller.is_premium);
+}
+
+#[tokio::test]
+async fn self_mode_mengizinkan_command_dari_bot_sendiri() {
+    let store = r#"{"settings":{"botMode":"self"}}"#;
+    let sender = Arc::new(RecordingSender::default());
+    let p = Pipeline::new(
+        StoreContext::new(store_with("self-mode", store)),
+        sender.clone(),
+        "628222@s.whatsapp.net",
+        ParseOptions::default(),
+    )
+    .with_identity(Identity {
+        owners: ["628111".to_string()].into(),
+        ..Default::default()
+    })
+    .with_plugin_lookup(entry_named("tidakada", |_| Reply::text("OK")));
+    // Kalau mode self menolak echo bot, hasilnya tidak terkirim (bukan Sent).
+    let m = inbound_from_me(
+        ".tidakada",
+        "247957890850846@lid",
+        "628222@s.whatsapp.net",
+        false,
+        "SELF2",
+        None,
+    );
+    assert_eq!(p.process(&m, 1_000).await.unwrap(), Outcome::Sent);
+    let sent = sender.texts();
+    assert_eq!(sent.len(), 1, "echo bot harus memicu balasan");
+    assert!(sent[0].ends_with(": OK"), "dapat {sent:?}");
 }
 
 #[test]

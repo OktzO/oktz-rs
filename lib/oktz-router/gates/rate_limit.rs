@@ -164,9 +164,10 @@ pub fn is_spamming(
     limiter.consume(jid, now_ms).is_err()
 }
 
-/// Owners and premium callers are exempt from the command rate limiter.
+/// Owners, premium callers and bot echoes are exempt from the command rate
+/// limiter.
 ///
 /// Cooldown exemptions differ: owners and partners are exempt, premium is not.
 pub fn is_spam_exempt(caller: &Caller) -> bool {
-    caller.is_owner || caller.is_premium
+    caller.is_owner || caller.is_premium || caller.from_me
 }

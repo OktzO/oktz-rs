@@ -3,8 +3,9 @@
 //! `Keterbatasan:` dua sumber runtime tidak ada di `Ctx`:
 //! 1. `config.mode` — variabel mutable. Yang dipakai adalah
 //! (`mode_settings_from`, `pipeline.rs:250`).
-//! 2. `m.fromMe` — tidak ada di `Ctx`, jadi jalur `if (m.fromMe) return true`
-//! hilang; owner tetap harus lolos cek nomor di bawah.
+//! 2. `m.fromMe` — tidak ada di `Ctx`. Echo bot tidak otomatis dianggap owner:
+//! router hanya membuka mode `self` untuknya (lihat `mode.rs`), bukan
+//! otorisasi, jadi owner tetap harus lolos cek nomor di bawah.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
