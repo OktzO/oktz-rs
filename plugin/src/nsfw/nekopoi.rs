@@ -13,7 +13,7 @@ const BATAS_CARI: usize = 5;
 const BATAS_BUTTON: usize = 10;
 const UA_DOOD: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const BATAS_VIDEO: usize = 100 * 1024 * 1024;
-const SOLVER_TURNSTILE: &str = "https://api.nexray.eu.cc/tools/bypass/cf";
+const SOLVER_TURNSTILE: &str = "http://127.0.0.1:8191/solve";
 
 #[derive(Clone, Debug, PartialEq)]
 struct Hasil {
@@ -488,13 +488,135 @@ fn token_turnstile_valid(token: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
 }
 
+// Dijalankan di konteks halaman Dood supaya cookie cf_clearance dan Referer
+// ikut terbawa; fetch dari Rust tetap kena challenge Cloudflare.
+const JS_SELESAIKAN_DOOD: &str = r#"const h=await fetch(location.href,{credentials:'same-origin',cache:'no-store'}).then(r=>r.text());
+const m=h.match(/\/pass_md5\/[A-Za-z0-9_\/.-]+/);
+if(!m) throw new Error('pass_md5 tidak ditemukan');
+const tm=h.match(/token=([A-Za-z0-9._-]+)/);
+const tk=tm?tm[1]:m[0].split('/').pop();
+const b=await fetch(m[0],{credentials:'same-origin',cache:'no-store'}).then(r=>r.text());
+document.body.innerHTML='<pre id=oktz-out></pre>';
+document.getElementById('oktz-out').textContent='OK\t'+m[0]+'\t'+tk+'\n'+b;
+return document.getElementById('oktz-out').textContent;
+"#;
+
+fn js_selesaikan_dood(token_turnstile: Option<&str>) -> String {
+    let mut js = String::from("(async()=>{try{");
+    if let Some(token) = token_turnstile {
+        let token = serde_json::to_string(token).unwrap_or_else(|_| "\"\"".to_string());
+        js.push_str(&format!(
+            "const tok={token};const v=await fetch('/dood?op=validate&gc_response='+encodeURIComponent(tok),{{credentials:'same-origin'}});if(!v.ok)throw new Error('validate HTTP '+v.status);await v.text();"
+        ));
+    }
+    js.push_str(JS_SELESAIKAN_DOOD);
+    js.push_str(
+        "}catch(e){document.body.innerHTML='<pre id=oktz-out></pre>';document.getElementById('oktz-out').textContent='ERR '+e;}})()",
+    );
+    js
+}
+
+fn baca_hasil_obscura(teks: &str) -> Result<(String, String, String), String> {
+    let Some(idx) = teks.find("OK\t") else {
+        let err = teks
+            .lines()
+            .find(|l| l.trim_start().starts_with("ERR "))
+            .map(str::trim)
+            .unwrap_or("halaman Dood tidak menghasilkan pass_md5");
+        return Err(format!("obscura: {err}"));
+    };
+    let sisa = &teks[idx + 3..];
+    let (meta, base) = sisa.split_once('\n').unwrap_or((sisa, ""));
+    let mut bagian = meta.trim().split('\t');
+    let pass = bagian.next().unwrap_or_default().trim();
+    let token = bagian.next().unwrap_or_default().trim();
+    let base = base.trim();
+    if !pass.starts_with("/pass_md5/")
+        || pass.len() > 256
+        || !pass
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '_' | '-' | '.'))
+        || !token_turnstile_valid(token)
+        || base.len() > 2048
+        || !base.starts_with("https://")
+        || base.eq_ignore_ascii_case("RELOAD")
+    {
+        return Err("obscura: respons pass_md5 tidak valid".into());
+    }
+    Ok((pass.to_string(), token.to_string(), base.to_string()))
+}
+
+fn unduh_dood_obscura(http: &dyn HttpGet, url: &str) -> Result<Vec<u8>, String> {
+    let (direct, referer) = super::obscura::dengan_tab(|browser| {
+        let origin = origin_dood(url).ok_or_else(|| "bukan link stream DoodStream".to_string())?;
+        let referer = format!("{origin}/");
+        // Navigasi bisa balapan dengan deadline 30 detik milik MCP; isi halaman
+        // tetap bisa dievaluasi setelah itu, jadi kegagalan navigasi tidak
+        // langsung menggagalkan task.
+        let _ = browser.navigate(url);
+        let html = browser.eval("document.documentElement.outerHTML", 5_000)?;
+        let (_pass, token, base) = if path_pass_md5(&html).is_some() {
+            let out = browser.eval(&js_selesaikan_dood(None), 20_000)?;
+            baca_hasil_obscura(&out)?
+        } else {
+            let kecil = html.to_ascii_lowercase();
+            if !(kecil.contains("turnstile") || kecil.contains("captcha")) {
+                return Err("obscura: link stream tidak ditemukan di halaman video".into());
+            }
+            let sitekey = sitekey_turnstile(&html)
+                .ok_or_else(|| "obscura: sitekey Turnstile tidak ditemukan".to_string())?;
+            let token_turnstile = selesaikan_turnstile(http, url, sitekey)?;
+            let out = browser.eval(&js_selesaikan_dood(Some(&token_turnstile)), 20_000)?;
+            baca_hasil_obscura(&out)?
+        };
+        let direct = if base.to_ascii_lowercase().contains("cloudflarestorage.") {
+            base
+        } else {
+            format!(
+                "{base}123456789?token={token}&expiry={}",
+                crate::common::now_ms()
+            )
+        };
+        Ok((direct, referer))
+    })?;
+    // Tab dan mutex sudah dilepas sebelum unduhan video besar; jangan tahan
+    // browser selama range CDN 100 MB.
+    unduh_cdn(http, &direct, &referer)
+}
+
+fn solver_url() -> String {
+    std::env::var("OTKZ_TURNSTILE_SOLVER_URL")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| SOLVER_TURNSTILE.to_string())
+}
+
+fn solver_body(url_solver: &str, url: &str, sitekey: &str) -> Value {
+    let mode = std::env::var("OTKZ_TURNSTILE_SOLVER_MODE")
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let ezsolver = mode == "ezsolver"
+        || (mode.is_empty() && (url_solver.ends_with("/solve") || url_solver.contains(":8191")));
+    if ezsolver {
+        serde_json::json!({
+            "sitekey": sitekey,
+            "siteurl": url,
+            "timeout": 90,
+        })
+    } else {
+        serde_json::json!({
+            "url": url,
+            "siteKey": sitekey,
+            "mode": "turnstile-min",
+        })
+    }
+}
+
 fn selesaikan_turnstile(http: &dyn HttpGet, url: &str, sitekey: &str) -> Result<String, String> {
-    let body = serde_json::json!({
-        "url": url,
-        "siteKey": sitekey,
-        "mode": "turnstile-min",
-    });
-    let req = HttpCall::post(SOLVER_TURNSTILE)
+    let url_solver = solver_url();
+    let body = solver_body(&url_solver, url, sitekey);
+    let req = HttpCall::post(&url_solver)
         .header("accept", "application/json")
         .header("user-agent", UA_DOOD)
         .json(&body)
@@ -506,12 +628,17 @@ fn selesaikan_turnstile(http: &dyn HttpGet, url: &str, sitekey: &str) -> Result<
     let v: Value = serde_json::from_slice(res.body.bytes())
         .map_err(|_| "respons solver Turnstile bukan JSON".to_string())?;
     if res.status != 200 || v.get("status").and_then(Value::as_bool) == Some(false) {
-        let pesan = v.get("error").and_then(Value::as_str).unwrap_or("gagal");
+        let pesan = v
+            .get("error")
+            .and_then(Value::as_str)
+            .or_else(|| v.get("message").and_then(Value::as_str))
+            .unwrap_or("gagal");
         return Err(format!("solver Turnstile HTTP {}: {pesan}", res.status));
     }
     let token = v
-        .pointer("/result/token")
+        .get("token")
         .and_then(Value::as_str)
+        .or_else(|| v.pointer("/result/token").and_then(Value::as_str))
         .unwrap_or_default()
         .trim();
     if !token_turnstile_valid(token) {
@@ -547,7 +674,28 @@ fn ambil_teks_dood(
     ))
 }
 
+fn perlu_obscura(err: &str) -> bool {
+    !(err.contains("solver Turnstile")
+        || err.contains("CDN video")
+        || err.contains("ukuran video")
+        || err.contains("data kosong"))
+}
+
 fn unduh_dood(http: &dyn HttpGet, url: &str) -> Result<Vec<u8>, String> {
+    let galat = match unduh_dood_http(http, url) {
+        Ok(bytes) => return Ok(bytes),
+        Err(e) => e,
+    };
+    if !perlu_obscura(&galat) || super::obscura::jalur_obscura().is_none() {
+        return Err(galat);
+    }
+    unduh_dood_obscura(http, url).map_err(|e| {
+        let e = e.strip_prefix("obscura: ").unwrap_or(&e);
+        format!("{galat}; obscura: {e}")
+    })
+}
+
+fn unduh_dood_http(http: &dyn HttpGet, url: &str) -> Result<Vec<u8>, String> {
     let origin = origin_dood(url).ok_or_else(|| "bukan link stream DoodStream".to_string())?;
     let referer = format!("{origin}/");
     let (status, mut html) = ambil_teks_dood(http, url, &referer, 25_000)?;
@@ -597,13 +745,17 @@ fn unduh_dood(http: &dyn HttpGet, url: &str) -> Result<Vec<u8>, String> {
             crate::common::now_ms()
         )
     };
+    unduh_cdn(http, &direct, &referer)
+}
+
+fn unduh_cdn(http: &dyn HttpGet, direct: &str, referer: &str) -> Result<Vec<u8>, String> {
     const POTONGAN: usize = 16 * 1024 * 1024;
     let mut data = Vec::new();
     loop {
         let mulai = data.len();
-        let req = HttpCall::get(&direct)
+        let req = HttpCall::get(direct)
             .header("user-agent", UA_DOOD)
-            .header("referer", &referer)
+            .header("referer", referer)
             .header("range", format!("bytes={mulai}-{}", mulai + POTONGAN - 1))
             .terima_semua_status()
             .with_timeout(180_000);
@@ -1121,6 +1273,125 @@ mod tests {
         assert_eq!(origin_dood("https://playmogo.com/embed/abc"), None);
     }
 
+    #[test]
+    fn obscura_membaca_pass_md5_dan_menolak_html_sampah() {
+        let (pass, token, base) =
+            baca_hasil_obscura("OK\t/pass_md5/abc/TOKEN123\tTOKEN123\nhttps://cdn.test/").unwrap();
+        assert_eq!(pass, "/pass_md5/abc/TOKEN123");
+        assert_eq!(token, "TOKEN123");
+        assert_eq!(base, "https://cdn.test/");
+        assert!(baca_hasil_obscura("ERR pass_md5 tidak ditemukan").is_err());
+        assert!(baca_hasil_obscura("OK\t/pass_md5/x/y\tx\nRELOAD").is_err());
+    }
+
+    #[test]
+    fn solver_body_mendukung_ezsolver_dan_nexray() {
+        let ez = solver_body("http://127.0.0.1:8191/solve", "https://x/e/a", "0xabc");
+        assert_eq!(ez["sitekey"], "0xabc");
+        assert_eq!(ez["siteurl"], "https://x/e/a");
+        let nex = solver_body(
+            "https://api.example/tools/bypass/cf",
+            "https://x/e/a",
+            "0xabc",
+        );
+        assert_eq!(nex["url"], "https://x/e/a");
+        assert_eq!(nex["siteKey"], "0xabc");
+        assert_eq!(nex["mode"], "turnstile-min");
+    }
+
+    #[test]
+    fn js_obscura_memvalidasi_lalu_mengambil_pass_md5() {
+        let js = js_selesaikan_dood(Some("TOKEN123"));
+        assert!(js.contains("op=validate"));
+        assert!(js.contains("TOKEN123"));
+        assert!(js.contains("pass_md5"));
+        assert!(!js_selesaikan_dood(None).contains("op=validate"));
+    }
+
+    #[derive(Debug)]
+    struct StubSolverGagal;
+
+    impl HttpGet for StubSolverGagal {
+        fn get(&self, _: &str) -> Result<HttpResponse, HttpError> {
+            unreachable!("cuma solver")
+        }
+        fn post_json(&self, _: &str, _: &Value) -> Result<HttpResponse, HttpError> {
+            Ok(HttpResponse {
+                status: 500,
+                body: HttpBody::Bytes {
+                    data: Arc::from(br#"{"status":false,"error":"mati"}"#.as_slice()),
+                    mimetype: None,
+                },
+                headers: vec![],
+            })
+        }
+        fn post_form(&self, _: &str, _: &str) -> Result<HttpResponse, HttpError> {
+            unreachable!("cuma JSON")
+        }
+        fn post_multipart(
+            &self,
+            _: &str,
+            _: &[(&str, HttpBody)],
+        ) -> Result<HttpResponse, HttpError> {
+            unreachable!("cuma JSON")
+        }
+    }
+
+    #[test]
+    #[ignore = "butuh bin/obscura + jaringan"]
+    fn live_dood_obscura_sampai_solver() {
+        let err = unduh_dood_obscura(&StubSolverGagal, "https://playmogo.com/e/680h62udca82")
+            .unwrap_err();
+        assert!(err.contains("solver Turnstile"), "{err}");
+    }
+
+    #[derive(Debug)]
+    struct StubCf403;
+
+    impl HttpGet for StubCf403 {
+        fn get(&self, _: &str) -> Result<HttpResponse, HttpError> {
+            Ok(HttpResponse {
+                status: 403,
+                body: HttpBody::Bytes {
+                    data: Arc::from(b"Just a moment...".as_slice()),
+                    mimetype: None,
+                },
+                headers: vec![],
+            })
+        }
+        fn post_json(&self, _: &str, _: &Value) -> Result<HttpResponse, HttpError> {
+            Ok(HttpResponse {
+                status: 500,
+                body: HttpBody::Bytes {
+                    data: Arc::from(br#"{"status":false,"error":"mati"}"#.as_slice()),
+                    mimetype: None,
+                },
+                headers: vec![],
+            })
+        }
+        fn post_form(&self, _: &str, _: &str) -> Result<HttpResponse, HttpError> {
+            unreachable!("cuma JSON/GET")
+        }
+        fn post_multipart(
+            &self,
+            _: &str,
+            _: &[(&str, HttpBody)],
+        ) -> Result<HttpResponse, HttpError> {
+            unreachable!("cuma JSON/GET")
+        }
+    }
+
+    #[test]
+    #[ignore = "butuh bin/obscura + jaringan"]
+    fn live_dood_403_fallback_ke_obscura() {
+        let err = unduh_dood(&StubCf403, "https://playmogo.com/e/680h62udca82").unwrap_err();
+        assert!(err.contains("halaman stream HTTP 403"), "{err}");
+        assert!(
+            err.contains("obscura:") && err.contains("solver Turnstile"),
+            "{err}"
+        );
+    }
+
     #[derive(Debug)]
     struct StubRute {
         routes: Vec<(String, u16, Vec<u8>)>,
@@ -1325,9 +1596,9 @@ mod tests {
         assert_eq!(data.as_ref(), b"VIDEO");
         assert!(caption.contains("Video Uji"), "{caption}");
         let body = http.body_solver.lock().unwrap().clone().unwrap();
-        assert_eq!(body["url"], "https://playmogo.com/e/abcdef");
-        assert_eq!(body["siteKey"], "0x4AAAAAACFq32tMjwLTJaKk");
-        assert_eq!(body["mode"], "turnstile-min");
+        assert_eq!(body["sitekey"], "0x4AAAAAACFq32tMjwLTJaKk");
+        assert_eq!(body["siteurl"], "https://playmogo.com/e/abcdef");
+        assert_eq!(body["timeout"], 90);
         let seen = http.seen.lock().unwrap();
         assert!(
             seen.iter()

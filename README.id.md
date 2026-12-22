@@ -386,6 +386,8 @@ Direktori `vendor/` memuat crate upstream hasil patch (`wacore` statis dengan al
 
 ## Batas yang Diketahui
 
+- **Obscura Nekopoi:** proses browser lazy, satu tab per download, idle 10 menit, dan batas RSS 512 MB—detail lifecycle + test ada di [`docs/superpowers/plans/2026-12-22-obscura-nekopoi-lifecycle.md`](docs/superpowers/plans/2026-12-22-obscura-nekopoi-lifecycle.md).
+
 - **Banner Welcome / Goodbye:** Saat ini baru mendukung tipe teks (`1`); tipe kartu/album `2..8`, banner promote/demote, serta badge newsletter belum diimplementasikan.
 - **Cakupan plugin:** Lebih dari 800 plugin terdaftar; command yang membutuhkan layanan atau aset eksternal yang tidak tersedia mengembalikan jalur error normalnya.
 - **Tampilan pairing QR:** Pairing QR mencetak payload mentah ke konsol, belum dirender menjadi gambar/ASCII QR.

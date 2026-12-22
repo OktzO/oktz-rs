@@ -4,6 +4,8 @@
 *.db
 /qr
 /bin/oktz
+/bin/obscura
+/bin/obscura-worker
 .env
 
 # Referensi lokal, bukan bagian dari repo Rust.

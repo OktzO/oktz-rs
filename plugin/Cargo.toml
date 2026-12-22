@@ -22,6 +22,8 @@ sha2 = "0.11"
 # `group_field`. Tidak ada I/O store di crate ini.
 serde.workspace = true
 serde_json.workspace = true
+# MCP HTTP lokal Obscura (loopback) untuk lifecycle browser Nekopoi.
+ureq = { version = "3.4", features = ["multipart"] }
 # `.clearsession`: hapus snapshot basi di Turso (helper murni di oktz-store).
 oktz-store = { path = "../lib/oktz-store" }
 oktz-core = { path = "../lib/oktz-core" }
