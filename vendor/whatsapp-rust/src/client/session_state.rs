@@ -151,6 +151,31 @@ impl Client {
             .transition(Ordering::SeqCst, |state| state.reset_backoff());
     }
 
+    pub(crate) fn mark_unexpected_close(&self) {
+        self.session_state
+            .transition(Ordering::SeqCst, |state| state.mark_unexpected_close());
+    }
+
+    #[cfg(test)]
+    pub(crate) fn close_cause(&self) -> wacore::session_engine::lifecycle::CloseCause {
+        use wacore::session_engine::lifecycle::CloseCause;
+        if self.session_state.status.load(Ordering::Acquire) & SessionState::UNEXPECTED_CLOSE != 0 {
+            CloseCause::Unexpected
+        } else {
+            CloseCause::Unmarked
+        }
+    }
+
+    pub(crate) fn take_close_cause(&self) -> wacore::session_engine::lifecycle::CloseCause {
+        self.session_state
+            .transition(Ordering::SeqCst, |state| state.take_close_cause())
+    }
+
+    pub(crate) fn forfeit_stable_connection(&self) {
+        self.session_state
+            .transition(Ordering::SeqCst, |state| state.forfeit_stability_anchor());
+    }
+
     pub(crate) fn reconnect_errors(&self, ordering: Ordering) -> u32 {
         self.session_state.reconnect_errors.load(ordering)
     }
@@ -319,9 +344,10 @@ impl Client {
             .transition(Ordering::SeqCst, |state| state.clear_readiness());
     }
 
-    pub(super) fn mark_session_ready(&self) -> bool {
-        self.session_state
-            .transition(Ordering::SeqCst, |state| state.mark_ready())
+    pub(super) fn mark_session_ready(&self, expected_generation: u64) -> bool {
+        self.session_state.transition(Ordering::SeqCst, |state| {
+            state.snapshot().generation().get() == expected_generation && state.mark_ready()
+        })
     }
 
     pub(crate) fn claim_session_authentication(
@@ -372,22 +398,30 @@ impl Client {
     }
 
     pub(super) fn advance_session_generation(&self) -> u64 {
-        let mut state = self
-            .session_state
-            .lifecycle_state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let previous = state
-            .advance_worker_generation()
-            .expect("worker generation exhausted");
-        self.connection_generation
-            .store(state.snapshot().generation().get(), Ordering::SeqCst);
-        #[cfg(feature = "mobile-core")]
-        self.session_state
-            .status
-            .fetch_and(!SessionState::PRIMARY_APP_STATE_FAILURE, Ordering::Relaxed);
-        self.session_state.publish(&state, Ordering::SeqCst);
-        previous.get()
+        let previous = {
+            let mut state = self
+                .session_state
+                .lifecycle_state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let previous = state
+                .advance_worker_generation()
+                .expect("worker generation exhausted");
+            self.connection_generation
+                .store(state.snapshot().generation().get(), Ordering::SeqCst);
+            #[cfg(feature = "mobile-core")]
+            self.session_state
+                .status
+                .fetch_and(!SessionState::PRIMARY_APP_STATE_FAILURE, Ordering::Relaxed);
+            self.session_state.publish(&state, Ordering::SeqCst);
+            previous.get()
+        };
+        // Rollback waiters of the retired generation can never fire;
+        // dropping them here releases the settler (and the wire it
+        // retains) even when no later send touches the group. The
+        // owed devices themselves survive for the next send.
+        self.device_topology.retire_sender_key_waiters();
+        previous
     }
 
     #[cfg(test)]

@@ -420,6 +420,8 @@ pub(crate) mod test_alloc {
 }
 
 pub use features::ChatLabelsRebuild;
+pub use features::{BusinessAgent, ChatAssignments};
+pub use features::{ChatLabelChange, GuardedLabels, LabelWriteOutcome};
 /// The app-state collections, named as they appear on the wire. Part of the
 /// public surface because [`Client::resync_app_state`] takes them.
 ///
@@ -468,6 +470,8 @@ pub use waproto::protobuf;
 
 pub mod cache;
 pub use cache::Freshness;
+#[cfg(feature = "metrics")]
+pub(crate) mod diag;
 pub mod portable_cache;
 pub(crate) mod resend_rate_limiter;
 
@@ -512,6 +516,7 @@ pub use client::{
 pub use client::{MappingLearningError, MappingStoreError};
 pub use client::{NodeFilter, NodeWaiter};
 pub use history_sync::HistorySyncError;
+pub use inbound_queue::AckQueueLimits;
 pub use pdo::PdoError;
 pub use types::connect_admission::ConnectAdmission;
 pub use types::decrypt_failure_admission::{
@@ -569,7 +574,7 @@ pub use plugins::{
 };
 pub mod request;
 pub(crate) mod signal_flush;
-pub use receipt::ReceiptError;
+pub use receipt::{ReceiptError, ReceiptVisibility};
 pub use request::{IqEncodeError, IqError, RejectionStanza};
 #[cfg(feature = "tokio-runtime")]
 pub mod runtime_impl;
@@ -596,10 +601,11 @@ pub mod socket;
 pub mod store;
 #[cfg(feature = "mobile-core")]
 pub use features::{
-    MobileAppStatePolicy, MobileEphemeralKeyProvider, MobileLoginAttempt,
-    MobileLoginOptionsProvider, MobileMediaHttpProfile, PrimaryDeviceIdentityPolicy,
-    PrimarySelfIdentityProfile, RegisteredMobileSession, RegistrationLoginPhoneIdMapping, mobile,
-    mobile_primary, mobile_registration, mobile_session, validate_registration_login_profile,
+    MobileAppStatePolicy, MobileCompanionProvisionError, MobileCompanionSession,
+    MobileEphemeralKeyProvider, MobileLoginAttempt, MobileLoginOptionsProvider,
+    MobileMediaHttpProfile, PrimaryDeviceIdentityPolicy, PrimarySelfIdentityProfile,
+    RegisteredMobileSession, RegistrationLoginPhoneIdMapping, mobile, mobile_primary,
+    mobile_registration, mobile_session, validate_registration_login_profile,
 };
 pub mod transport;
 pub mod upload;
@@ -610,7 +616,9 @@ pub mod voip_control;
 pub use upload::{ClientUploadError, UploadOptions};
 
 pub mod pdo;
+pub mod pq_signal;
 pub mod prekeys;
+pub use pq_signal::{PqPreKeyError, PqSignalPolicy};
 mod receipt;
 mod retry;
 pub(crate) mod unified_session;
@@ -618,9 +626,6 @@ pub(crate) mod unified_session;
 pub mod appstate_sync;
 mod history_sync;
 pub mod usync;
-
-/// Declared syncd action names for log gating (generated, no `Schema` records).
-pub(crate) mod appstate_known_verbs;
 
 pub mod features;
 pub use features::PushNameOutcome;
@@ -631,8 +636,9 @@ pub use features::{
     BotThemeMode, Bots, Business, BusinessCategory, BusinessError, BusinessHourMode, BusinessHours,
     BusinessHoursConfig, BusinessHoursUpdate, BusinessProfile, BusinessProfileUpdate,
     BusinessProfileUpdateError, CappingMvStatus, CappingOteStatus, CappingStatus, Catalog,
-    CatalogOptions, ChatActions, ChatActivity, ChatStateError, Chatstate, ClearChatOptions,
-    Collection, CollectionOptions, Collections, Comments, Community, CommunityConfigurationStep,
+    CatalogOptions, ChatActions, ChatActivity, ChatStateError, ChatTheme, ChatThemeError,
+    ChatThemeValidationError, ChatThemes, ChatWallpaper, Chatstate, ClearChatOptions, Collection,
+    CollectionOptions, Collections, Comments, Community, CommunityConfigurationStep,
     CommunityError, CommunitySubgroup, ContactError, Contacts, CoverPhotoUpload,
     CreateCommunityOptions, CreateCommunityResult, CreateGroupResult, CreateSubgroupOptions,
     DayOfWeek, EncType, EncryptedEdit, EventCreationParams, EventResponseType, Events,
@@ -646,10 +652,11 @@ pub use features::{
     LinkSubgroupOptions, LinkSubgroupsResult, MediaDeletion, MediaRetryResult, MediaReupload,
     MediaReuploadError, MediaReuploadPhase, MediaReuploadRequest, MemberAddMode, MemberLinkMode,
     MemberShareHistoryMode, MembershipApprovalMode, MembershipRequest, MessageEditError,
-    MessageRetransmission, Mex, MexError, MexErrorExtensions, MexFatalError, MexGraphQLError,
-    MexRequest, MexResponse, NackReason, NewChatMessageCapping, Newsletter, NewsletterAdminInfo,
-    NewsletterAdminProfile, NewsletterError, NewsletterFollower, NewsletterMediaType,
-    NewsletterMessage, NewsletterMessageAssociationType, NewsletterMessageType, NewsletterMetadata,
+    MessageRetransmission, Mex, MexDetailedQueryError, MexDetailedQuerySpec, MexError,
+    MexErrorExtensions, MexFatalError, MexGraphQLError, MexRequest, MexResponse, NackReason,
+    NewChatMessageCapping, Newsletter, NewsletterAdminInfo, NewsletterAdminProfile,
+    NewsletterError, NewsletterFollower, NewsletterMediaType, NewsletterMessage,
+    NewsletterMessageAssociationType, NewsletterMessageType, NewsletterMetadata,
     NewsletterMyAddOns, NewsletterMyPollVote, NewsletterMyReaction, NewsletterPollVote,
     NewsletterQuestionType, NewsletterReactionCount, NewsletterRole, NewsletterState,
     NewsletterVerification, Order, OrderPriceDetails, OrderProduct, OwnUsername,
@@ -665,9 +672,14 @@ pub use features::{
     SubgroupKind, SubgroupVisibility, SyncActionMessageRange, TcToken, TcTokenError,
     TextStatusExpiry, USERNAME_MAX_LENGTH, USERNAME_MIN_LENGTH, UnlinkSubgroupsResult, UserInfo,
     UsernameLookup, UsernameLookupError, UsernameLookupUser, UsyncSubprotocolError,
-    VariantProperty, VerifiedName, message_range,
+    VariantProperty, VerifiedLevel, VerifiedName, message_range,
 };
 pub use features::{CreatedEvent, CreatedPoll, EventRef, MexDoc, MexOperation, PollRef};
+pub use features::{
+    PreparedScheduledMessage, Scheduled, ScheduledAcknowledgement, ScheduledCryptoError,
+    ScheduledError, ScheduledMessage, ScheduledMessageMetadata, ScheduledRevealKey,
+    ScheduledSendResult, UnscheduledSendResult,
+};
 
 pub use features::{ProfilePictureRequest, ProfilePictureTarget, ProfilePictureType};
 

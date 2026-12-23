@@ -317,6 +317,17 @@ impl MessageUtils {
         buf
     }
 
+    #[inline]
+    fn compute_mci_field_len(extra_context: Option<&wa::MessageContextInfo>) -> usize {
+        extra_context.map_or(0, |m| {
+            let mut c = waproto::protobuf::SizeCache::new();
+            len_delimited_len(
+                TAG_MESSAGE_CONTEXT_INFO,
+                waproto::codec::message_context_info_compute_size(m, &mut c),
+            )
+        })
+    }
+
     /// Build both DM plaintexts (recipient and own-device DeviceSentMessage) from a
     /// single encode of the shared message content, splicing in the reporting-token
     /// `extra_context` (message_secret + reporting_token_version) without cloning the
@@ -369,16 +380,9 @@ impl MessageUtils {
         // worst-case pad without reallocating.
         const MAX_PAD: usize = 16;
 
-        let mci_field_len = extra_context.map_or(0, |m| {
-            let mut c = waproto::protobuf::SizeCache::new();
-            len_delimited_len(
-                TAG_MESSAGE_CONTEXT_INFO,
-                waproto::codec::message_context_info_compute_size(m, &mut c),
-            )
-        });
+        let mci_field_len = Self::compute_mci_field_len(extra_context);
         let mut msg_cache = waproto::protobuf::SizeCache::new();
         let content_len = waproto::codec::message_compute_size(message, &mut msg_cache);
-        let dest_len = destination_jid.encoded_len();
 
         // recipient = content (encoded once) + the extra message_context_info field.
         // Pre-size for content + the appended mci field + padding so it never
@@ -386,32 +390,12 @@ impl MessageUtils {
         let mut recipient = Vec::with_capacity(content_len + mci_field_len + MAX_PAD);
         waproto::codec::message_write_to(message, &mut msg_cache, &mut recipient);
 
-        // own-device plaintext = Message { device_sent_message { destination_jid,
-        // message }, [message_context_info] }. The DeviceSentMessage length is
-        // pre-computed so the spliced content goes straight in, and the buffer is sized
-        // exactly (device_sent_message field + mci field + padding): one allocation, no
-        // reallocation regardless of whether extra_context is present.
-        let dsm_len = len_delimited_len(TAG_DSM_DESTINATION_JID, dest_len)
-            + len_delimited_len(TAG_DSM_MESSAGE, content_len);
-        let own_cap = len_delimited_len(TAG_DEVICE_SENT_MESSAGE, dsm_len) + mci_field_len + MAX_PAD;
-        let mut own_devices = Vec::with_capacity(own_cap);
-        push_wire_tag(
-            TAG_DEVICE_SENT_MESSAGE,
-            waproto::protobuf::encoding::WireType::LengthDelimited,
-            &mut own_devices,
+        let own_devices = Self::encode_own_device_plaintext_with_mci_len(
+            &recipient[..content_len],
+            extra_context,
+            mci_field_len,
+            destination_jid,
         );
-        push_varint(dsm_len as u64, &mut own_devices); // DeviceSentMessage length
-        push_wire_tag(
-            TAG_DSM_DESTINATION_JID,
-            waproto::protobuf::encoding::WireType::LengthDelimited,
-            &mut own_devices,
-        );
-        push_varint(dest_len as u64, &mut own_devices);
-        destination_jid.write_into(&mut own_devices);
-        push_len_delimited(TAG_DSM_MESSAGE, &recipient[..content_len], &mut own_devices);
-        if let Some(extra) = extra_context {
-            push_message_field(TAG_MESSAGE_CONTEXT_INFO, extra, &mut own_devices);
-        }
 
         // Finish the recipient now that its content has been spliced into own_devices.
         if let Some(extra) = extra_context {
@@ -420,7 +404,7 @@ impl MessageUtils {
 
         DmPlaintexts {
             recipient: Self::pad_message_v2(recipient),
-            own_devices: Self::pad_message_v2(own_devices),
+            own_devices,
         }
     }
 
@@ -440,48 +424,23 @@ impl MessageUtils {
     ) -> DmPlaintexts {
         const MAX_PAD: usize = 16;
 
-        let mci_field_len = extra_context.map_or(0, |m| {
-            let mut c = waproto::protobuf::SizeCache::new();
-            len_delimited_len(
-                TAG_MESSAGE_CONTEXT_INFO,
-                waproto::codec::message_context_info_compute_size(m, &mut c),
-            )
-        });
+        let mci_field_len = Self::compute_mci_field_len(extra_context);
         let content_len = content.len();
-        let dest_len = destination_jid.encoded_len();
 
         let mut recipient = Vec::with_capacity(content_len + mci_field_len + MAX_PAD);
         recipient.extend_from_slice(content);
-
-        let dsm_len = len_delimited_len(TAG_DSM_DESTINATION_JID, dest_len)
-            + len_delimited_len(TAG_DSM_MESSAGE, content_len);
-        let own_cap = len_delimited_len(TAG_DEVICE_SENT_MESSAGE, dsm_len) + mci_field_len + MAX_PAD;
-        let mut own_devices = Vec::with_capacity(own_cap);
-        push_wire_tag(
-            TAG_DEVICE_SENT_MESSAGE,
-            waproto::protobuf::encoding::WireType::LengthDelimited,
-            &mut own_devices,
-        );
-        push_varint(dsm_len as u64, &mut own_devices); // DeviceSentMessage length
-        push_wire_tag(
-            TAG_DSM_DESTINATION_JID,
-            waproto::protobuf::encoding::WireType::LengthDelimited,
-            &mut own_devices,
-        );
-        push_varint(dest_len as u64, &mut own_devices);
-        destination_jid.write_into(&mut own_devices);
-        push_len_delimited(TAG_DSM_MESSAGE, content, &mut own_devices);
-        if let Some(extra) = extra_context {
-            push_message_field(TAG_MESSAGE_CONTEXT_INFO, extra, &mut own_devices);
-        }
-
         if let Some(extra) = extra_context {
             push_message_field(TAG_MESSAGE_CONTEXT_INFO, extra, &mut recipient);
         }
 
         DmPlaintexts {
             recipient: Self::pad_message_v2(recipient),
-            own_devices: Self::pad_message_v2(own_devices),
+            own_devices: Self::encode_own_device_plaintext_with_mci_len(
+                content,
+                extra_context,
+                mci_field_len,
+                destination_jid,
+            ),
         }
     }
 
@@ -499,20 +458,90 @@ impl MessageUtils {
         // remaining content is identical for both plaintexts and encoded once. Keep the
         // mci struct (not a temp Vec): it is small and encoded straight into each buffer.
         let mci = message.message_context_info.take();
-        let mci_field_len = mci.as_ref().map_or(0, |m| {
-            let mut c = waproto::protobuf::SizeCache::new();
-            len_delimited_len(
-                TAG_MESSAGE_CONTEXT_INFO,
-                waproto::codec::message_context_info_compute_size(m, &mut c),
-            )
-        });
+        let mci_field_len = Self::compute_mci_field_len(mci.as_ref());
         let mut msg_cache = waproto::protobuf::SizeCache::new();
         let content_len = waproto::codec::message_compute_size(&message, &mut msg_cache);
-        let dest_len = destination_jid.encoded_len();
 
         let mut recipient = Vec::with_capacity(content_len + mci_field_len + MAX_PAD);
         waproto::codec::message_write_to(&message, &mut msg_cache, &mut recipient);
 
+        let own_devices = Self::encode_own_device_plaintext_with_mci_len(
+            &recipient[..content_len],
+            mci.as_ref(),
+            mci_field_len,
+            destination_jid,
+        );
+
+        if let Some(mci) = &mci {
+            push_message_field(TAG_MESSAGE_CONTEXT_INFO, mci, &mut recipient);
+        }
+
+        DmPlaintexts {
+            recipient: Self::pad_message_v2(recipient),
+            own_devices,
+        }
+    }
+
+    /// Encode + pad ONLY the own-device `DeviceSentMessage` plaintext, without
+    /// allocating or encoding a separate recipient plaintext.
+    pub fn encode_own_device_plaintext(
+        message: &wa::Message,
+        extra_context: Option<&wa::MessageContextInfo>,
+        destination_jid: impl DsmDestination,
+    ) -> Vec<u8> {
+        if message.message_context_info.is_set() {
+            let mut owned = message.clone();
+            if let Some(extra) = extra_context {
+                let ctx = owned
+                    .message_context_info
+                    .as_option_mut()
+                    .expect("mci is set");
+                waproto::codec::message_context_info_merge(
+                    ctx,
+                    &waproto::codec::message_context_info_to_vec(extra),
+                )
+                .expect("merge MessageContextInfo");
+            }
+            let mci = owned.message_context_info.take();
+            let content = waproto::codec::message_to_vec(&owned);
+            return Self::own_device_plaintext_from_encoded(
+                &content,
+                mci.as_ref(),
+                destination_jid,
+            );
+        }
+        let content = waproto::codec::message_to_vec(message);
+        Self::own_device_plaintext_from_encoded(&content, extra_context, destination_jid)
+    }
+
+    /// Encode + pad ONLY the own-device `DeviceSentMessage` plaintext from
+    /// pre-encoded inner `content` bytes (without building a recipient buffer).
+    pub fn own_device_plaintext_from_encoded(
+        content: &[u8],
+        extra_context: Option<&wa::MessageContextInfo>,
+        destination_jid: impl DsmDestination,
+    ) -> Vec<u8> {
+        let mci_field_len = Self::compute_mci_field_len(extra_context);
+        Self::encode_own_device_plaintext_with_mci_len(
+            content,
+            extra_context,
+            mci_field_len,
+            destination_jid,
+        )
+    }
+
+    /// Shared DSM sizing + encoder reused by every DM plaintext path so
+    /// `extra_context` size is computed at most once per send.
+    fn encode_own_device_plaintext_with_mci_len(
+        content: &[u8],
+        extra_context: Option<&wa::MessageContextInfo>,
+        mci_field_len: usize,
+        destination_jid: impl DsmDestination,
+    ) -> Vec<u8> {
+        const MAX_PAD: usize = 16;
+
+        let content_len = content.len();
+        let dest_len = destination_jid.encoded_len();
         let dsm_len = len_delimited_len(TAG_DSM_DESTINATION_JID, dest_len)
             + len_delimited_len(TAG_DSM_MESSAGE, content_len);
         let own_cap = len_delimited_len(TAG_DEVICE_SENT_MESSAGE, dsm_len) + mci_field_len + MAX_PAD;
@@ -522,7 +551,7 @@ impl MessageUtils {
             waproto::protobuf::encoding::WireType::LengthDelimited,
             &mut own_devices,
         );
-        push_varint(dsm_len as u64, &mut own_devices); // DeviceSentMessage length
+        push_varint(dsm_len as u64, &mut own_devices);
         push_wire_tag(
             TAG_DSM_DESTINATION_JID,
             waproto::protobuf::encoding::WireType::LengthDelimited,
@@ -530,19 +559,11 @@ impl MessageUtils {
         );
         push_varint(dest_len as u64, &mut own_devices);
         destination_jid.write_into(&mut own_devices);
-        push_len_delimited(TAG_DSM_MESSAGE, &recipient[..content_len], &mut own_devices);
-        if let Some(mci) = &mci {
-            push_message_field(TAG_MESSAGE_CONTEXT_INFO, mci, &mut own_devices);
+        push_len_delimited(TAG_DSM_MESSAGE, content, &mut own_devices);
+        if let Some(extra) = extra_context {
+            push_message_field(TAG_MESSAGE_CONTEXT_INFO, extra, &mut own_devices);
         }
-
-        if let Some(mci) = &mci {
-            push_message_field(TAG_MESSAGE_CONTEXT_INFO, mci, &mut recipient);
-        }
-
-        DmPlaintexts {
-            recipient: Self::pad_message_v2(recipient),
-            own_devices: Self::pad_message_v2(own_devices),
-        }
+        Self::pad_message_v2(own_devices)
     }
 
     /// The participant hash: `2:` plus the eight base64 characters of six hash
@@ -749,7 +770,9 @@ pub fn unpad_plaintext(
 }
 
 /// Decode an unpadded plaintext while detaching an inline history-sync payload
-/// as a zero-copy `Bytes` slice.
+/// as `Bytes`. The payload stays a zero-copy slice of the plaintext unless
+/// sibling bytes dwarf it, where a copy keeps the queued notification from
+/// retaining the whole buffer.
 ///
 /// Only the generated schema tags needed to reach the inline byte field are
 /// inspected. The field is removed from a lazily rewritten wire buffer before
@@ -801,7 +824,7 @@ pub fn decode_unpadded_detached_history_sync(
         let detached = history_sync
             .as_mut()
             .ok_or(PlaintextDecodeError::MissingHistoryNotification)?;
-        detached.inline_payload = Some(source.slice(payload_range));
+        detached.inline_payload = Some(detached_payload_bytes(&source, payload_range));
     }
 
     Ok((message, history_sync))
@@ -821,6 +844,26 @@ fn take_history_sync_notification(
         .as_option_mut()?
         .history_sync_notification
         .take()
+}
+
+/// Copy a detached payload out only when it is tiny beside material slack:
+/// at most 64 KiB of payload with at least 256 KiB of sibling slack. On
+/// allocation failure the shared slice is kept, and siblings can still
+/// retain the parent regardless.
+const DETACHED_PAYLOAD_COPY_MIN_SLACK: usize = 256 * 1024;
+const DETACHED_PAYLOAD_MAX_COPY: usize = 64 * 1024;
+
+fn detached_payload_bytes(source: &bytes::Bytes, range: std::ops::Range<usize>) -> bytes::Bytes {
+    let payload_len = range.len();
+    let slack = source.len().saturating_sub(payload_len);
+    if slack >= DETACHED_PAYLOAD_COPY_MIN_SLACK && payload_len <= DETACHED_PAYLOAD_MAX_COPY {
+        let mut copy = Vec::new();
+        if copy.try_reserve_exact(payload_len).is_ok() {
+            copy.extend_from_slice(&source[range]);
+            return bytes::Bytes::from(copy);
+        }
+    }
+    source.slice(range)
 }
 
 #[derive(Default)]
@@ -1009,7 +1052,10 @@ fn length_delimited_value_range(
     Ok(value_start..value_end)
 }
 
+// The client decodes owned messages. Keep all three view entry points inline
+// in debug builds so only callers that use them compile the MessageView tree.
 /// Use when borrowed fields are enough and a full owned message is avoidable.
+#[cfg_attr(debug_assertions, inline)]
 pub fn decode_plaintext_view(
     padded_plaintext: &[u8],
     padding_version: u8,
@@ -1018,7 +1064,23 @@ pub fn decode_plaintext_view(
     wa::MessageView::decode_view(plaintext_slice).map_err(PlaintextDecodeError::Decode)
 }
 
+/// Check a self-sent message for a WASA distribution without materializing its protobuf.
+pub fn contains_wasa_root_distribution(message: &[u8]) -> bool {
+    use waproto::tags::message::ROOT_SECRET_DISTRIBUTE_MESSAGE;
+    contains_nested_message_field(message, &[ROOT_SECRET_DISTRIBUTE_MESSAGE]).unwrap_or(false)
+        || contains_nested_message_field(
+            message,
+            &[
+                TAG_DEVICE_SENT_MESSAGE,
+                TAG_DSM_MESSAGE,
+                ROOT_SECRET_DISTRIBUTE_MESSAGE,
+            ],
+        )
+        .unwrap_or(false)
+}
+
 /// Decode a plaintext buffer into a self-contained protobuf view.
+#[cfg_attr(debug_assertions, inline)]
 pub fn decode_plaintext_owned_view(
     padded_plaintext: Vec<u8>,
     padding_version: u8,
@@ -1034,6 +1096,7 @@ pub struct SenderKeyDistributionOnlyPlaintext<'a> {
 }
 
 /// Conservative fast path for SKDM-only plaintexts before owned dispatch decode.
+#[cfg_attr(debug_assertions, inline)]
 pub fn sender_key_distribution_only_plaintext(
     padded_plaintext: &[u8],
     padding_version: u8,
@@ -1345,6 +1408,9 @@ message_attrs! {
     VerifiedLevel => "verified_level",
     VerifiedName => "verified_name",
     PeerRecipientPn => "peer_recipient_pn",
+    Username => "username",
+    ParticipantUsername => "participant_username",
+    PeerRecipientUsername => "peer_recipient_username",
     Notify => "notify",
     Timestamp => "t",
     Edit => "edit",
@@ -1397,6 +1463,13 @@ impl<'a> MessageAttrs<'a> {
 
     fn optional_string(&self, attr: MessageAttr) -> Option<std::borrow::Cow<'a, str>> {
         self.get(attr).map(|value| value.as_str())
+    }
+
+    /// An empty value names nothing, so it reads as absent.
+    fn optional_compact(&self, attr: MessageAttr) -> Option<CompactString> {
+        self.optional_string(attr)
+            .filter(|value| !value.is_empty())
+            .map(|value| CompactString::from(value.as_ref()))
     }
 
     fn required_string(
@@ -1495,8 +1568,8 @@ pub fn parse_message_info(
     own_lid: Option<&wacore_binary::Jid>,
 ) -> Result<crate::types::message::MessageInfo, MessageInfoError> {
     use crate::types::message::{
-        AddressingMode, EditAttribute, MessageCategory, MessageInfo, MessageSource, PollType,
-        ReportingBytes, StanzaMessageType,
+        AddressingMode, EditAttribute, MessageCategory, MessageInfo, MessageSource,
+        MessageUsernames, PollType, ReportingBytes, StanzaMessageType,
     };
     use wacore_binary::{JidExt as _, STATUS_BROADCAST_USER, Server};
 
@@ -1590,7 +1663,9 @@ pub fn parse_message_info(
             ..Default::default()
         }
     } else {
-        let sender_alt = if from.server == Server::Lid {
+        // By family, not `Server::Lid`: a hosted (Cloud API) device sends from
+        // `@hosted.lid` and names its phone number in `sender_pn`.
+        let sender_alt = if from.server.is_lid_family() {
             attrs.optional_jid(MessageAttr::SenderPn)
         } else {
             attrs.optional_jid(MessageAttr::SenderLid)
@@ -1606,6 +1681,27 @@ pub fn parse_message_info(
     };
 
     source.addressing_mode = addressing_mode;
+
+    // The attribute naming the sender's username depends on the message type,
+    // as in WAWebLearnUsernamesFromIncomingMsg: `participant_username` for a
+    // group or a broadcast list, `username` for a DM or Status. WA Web also
+    // parses `recipient_username`, but only `peer_recipient_username` names
+    // the peer of our own synced DM in its username store.
+    let sender_username_attr = if from.is_group()
+        || (from.server == Server::Broadcast && from.user != STATUS_BROADCAST_USER)
+    {
+        MessageAttr::ParticipantUsername
+    } else {
+        MessageAttr::Username
+    };
+    let usernames = MessageUsernames::boxed(
+        attrs.optional_compact(sender_username_attr),
+        source
+            .recipient
+            .is_some()
+            .then(|| attrs.optional_compact(MessageAttr::PeerRecipientUsername))
+            .flatten(),
+    );
 
     // Broadcast/status only: collect <participants><to jid> so the receive path
     // can validate a deviceSentMessage.phash (WA Web validateBclHash). Group
@@ -1685,6 +1781,11 @@ pub fn parse_message_info(
     if let Some(meta) = node.get_optional_child("meta") {
         let meta_info = meta_info.get_or_insert_with(Default::default);
         let mut ma = meta.attrs();
+        if crate::scheduled::is_scheduled_meta(meta) {
+            meta_info.scheduled =
+                crate::scheduled::ScheduledMessageMetadata::from_meta(meta, source.is_from_me)
+                    .map(Box::new);
+        }
         meta_info.is_group_status |=
             ma.optional_string("is_group_status").as_deref() == Some("true");
         meta_info.session_scope = ma
@@ -1792,6 +1893,7 @@ pub fn parse_message_info(
         meta_info,
         bot_info,
         bcl_participants,
+        usernames,
         ..Default::default()
     })
 }
@@ -1927,6 +2029,30 @@ mod plaintext_view_tests {
         assert!(
             (plaintext_start..plaintext_end).contains(&(payload.as_ptr() as usize)),
             "the detached payload must remain a slice of the original decrypt buffer"
+        );
+    }
+
+    #[test]
+    fn detached_payload_above_the_copy_cap_stays_a_slice() {
+        let inline_payload = vec![0xA5; 64 * 1024 + 1];
+        let padded = padded(&message_with_history(
+            inline_payload.clone(),
+            &"x".repeat(320 * 1024),
+        ));
+        let plaintext_start = padded.as_ptr() as usize;
+        let plaintext_end = plaintext_start + padded.len();
+
+        let (_, detached) = decode_plaintext_detached_history_sync(padded, 2)
+            .expect("owned view decode should succeed");
+        let payload = detached
+            .expect("history notification should be detached")
+            .inline_payload
+            .expect("inline history payload should be detached");
+
+        assert_eq!(payload.as_ref(), inline_payload);
+        assert!(
+            (plaintext_start..plaintext_end).contains(&(payload.as_ptr() as usize)),
+            "a payload above the copy cap must remain a slice of the original decrypt buffer"
         );
     }
 
@@ -2181,6 +2307,140 @@ mod parse_message_info_tests {
                 assert_eq!(info.source.recipient_alt, info.peer_recipient_pn);
             }
         }
+    }
+
+    #[test]
+    fn peer_dm_sender_alias_follows_the_sender_addressing_family() {
+        let own_pn = Jid::pn("15550000001");
+        let own_lid = Jid::lid("100000000000001");
+        let pn = "15550000002@s.whatsapp.net";
+        let lid = "100000000000002@lid";
+        for (from, sender_pn, sender_lid, expected) in [
+            ("100000000000002:3@lid", Some(pn), None, Some(pn)),
+            ("15550000002:3@s.whatsapp.net", None, Some(lid), Some(lid)),
+            // A hosted (Cloud API) device addresses its account in the same
+            // family as `lid`/`s.whatsapp.net`, so its alias comes from the
+            // other family's attribute.
+            ("100000000000002:99@hosted.lid", Some(pn), None, Some(pn)),
+            (
+                "100000000000002:99@hosted.lid",
+                Some(pn),
+                Some(lid),
+                Some(pn),
+            ),
+            ("100000000000002:99@hosted.lid", None, Some(lid), None),
+            ("15550000002:99@hosted", None, Some(lid), Some(lid)),
+            ("15550000002:99@hosted", Some(pn), Some(lid), Some(lid)),
+            ("15550000002:99@hosted", Some(pn), None, None),
+        ] {
+            let mut node = NodeBuilder::new("message")
+                .attr("id", "PEER-SENDER-ALIAS")
+                .attr("from", from)
+                .attr("type", "text")
+                .attr("t", "1700000000");
+            if let Some(sender_pn) = sender_pn {
+                node = node.attr("sender_pn", sender_pn);
+            }
+            if let Some(sender_lid) = sender_lid {
+                node = node.attr("sender_lid", sender_lid);
+            }
+            let node = node.build();
+            let info = parse_message_info(&node.as_node_ref(), &own_pn, Some(&own_lid)).unwrap();
+            let from: Jid = from.parse().unwrap();
+            assert_eq!(
+                info.source.sender_alt,
+                expected.map(|alt| alt.parse().unwrap()),
+                "{from} {sender_pn:?} {sender_lid:?}"
+            );
+            assert!(!info.source.is_from_me);
+            assert_eq!(info.source.chat, from.to_non_ad());
+            assert_eq!(info.source.sender, from);
+        }
+    }
+
+    /// Each envelope names the sender's username in the attribute
+    /// `WAWebLearnUsernamesFromIncomingMsg` reads for its message type; the
+    /// other attribute on the same stanza is not the sender's.
+    #[test]
+    fn usernames_come_from_the_attribute_of_each_message_type() {
+        let own_pn = Jid::pn("15550000001");
+        let own_lid = Jid::lid("100000000000001");
+        let both = [
+            ("username", "synthetic.user"),
+            ("participant_username", "synthetic.participant"),
+            ("peer_recipient_username", "synthetic.peer"),
+            ("recipient_username", "synthetic.recipient"),
+        ];
+        for (from, participant, recipient, sender_username, recipient_username) in [
+            // Incoming DM.
+            (
+                "100000000000002:3@lid",
+                None,
+                None,
+                Some("synthetic.user"),
+                None,
+            ),
+            // Group.
+            (
+                "120363000000000001@g.us",
+                Some("100000000000002:3@lid"),
+                None,
+                Some("synthetic.participant"),
+                None,
+            ),
+            // Status is read like a DM.
+            (
+                "status@broadcast",
+                Some("100000000000002:3@lid"),
+                None,
+                Some("synthetic.user"),
+                None,
+            ),
+            // Someone else's broadcast list.
+            (
+                "1700000000@broadcast",
+                Some("100000000000002:3@lid"),
+                None,
+                Some("synthetic.participant"),
+                None,
+            ),
+            // Our own DM synced from another device names the peer.
+            (
+                "100000000000001:2@lid",
+                None,
+                Some("100000000000002@lid"),
+                Some("synthetic.user"),
+                Some("synthetic.peer"),
+            ),
+        ] {
+            let mut node = NodeBuilder::new("message")
+                .attr("id", "USERNAMES")
+                .attr("from", from)
+                .attr("type", "text")
+                .attr("t", "1700000000");
+            if let Some(participant) = participant {
+                node = node.attr("participant", participant);
+            }
+            if let Some(recipient) = recipient {
+                node = node.attr("recipient", recipient);
+            }
+            for (key, value) in both {
+                node = node.attr(key, value);
+            }
+            let node = node.build();
+            let info = parse_message_info(&node.as_node_ref(), &own_pn, Some(&own_lid)).unwrap();
+            assert_eq!(info.sender_username(), sender_username, "{from}");
+            assert_eq!(info.recipient_username(), recipient_username, "{from}");
+        }
+
+        let node = NodeBuilder::new("message")
+            .attr("id", "EMPTY-USERNAME")
+            .attr("from", "100000000000002:3@lid")
+            .attr("username", "")
+            .attr("t", "1700000000")
+            .build();
+        let info = parse_message_info(&node.as_node_ref(), &own_pn, Some(&own_lid)).unwrap();
+        assert_eq!(info.usernames, None);
     }
 
     #[test]

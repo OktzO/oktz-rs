@@ -38,6 +38,10 @@ pub enum AppStateError {
     /// could be sent or answered.
     #[error("no usable connection for the app-state request")]
     NotConnected,
+    /// The connection captured by a guarded operation has retired. A patch
+    /// already sent on that connection may still have been accepted.
+    #[error("the connection bound to the app-state request has retired")]
+    StaleConnection,
     /// Encoding, key lookup, or sending the app-state patch failed.
     #[error("{0}")]
     Internal(#[source] Box<dyn std::error::Error + Send + Sync>),
@@ -552,6 +556,67 @@ pub(crate) fn build_action_index(schema: &Schema, args: &[&str]) -> Result<Vec<u
     serde_json::to_vec(&parts).map_err(|e| AppStateError::Internal(Box::new(e)))
 }
 
+/// The claim preamble shared by the single-key `Set` dispatchers (quick
+/// replies, stickers, notes): operation and command gate, the index id, and
+/// the mutation timestamp conversion.
+pub(crate) enum IndexedSetClaim<'a> {
+    /// Not a `Set` for any command this dispatcher owns.
+    Unclaimed,
+    /// The command matched but the index carries no usable id.
+    Skipped(&'static str),
+    Claimed {
+        /// The matched command (`index[0]`).
+        command: &'a str,
+        /// The index id, owned because the dispatch branch must release the
+        /// borrow on the mutation to take its action value.
+        id: String,
+        /// The wire timestamp when carried and representable, the
+        /// dispatcher's clock otherwise. Absence must not read as the epoch.
+        timestamp: wacore::time::Timestamp,
+        /// The wire timestamp converted without a fallback: `None` when
+        /// absent or unrepresentable, explicit zero stays `Some` epoch.
+        action_timestamp: Option<wacore::time::Timestamp>,
+    },
+}
+
+pub(crate) fn claim_indexed_set_mutation<'a>(
+    m: &'a Mutation,
+    commands: &[&str],
+    missing_reason: &'static str,
+    missing_log: &'static str,
+    now: impl FnOnce() -> wacore::time::Timestamp,
+) -> IndexedSetClaim<'a> {
+    if m.operation != wa::syncd_mutation::SyncdOperation::Set {
+        return IndexedSetClaim::Unclaimed;
+    }
+    let Some(command) = m
+        .index
+        .first()
+        .map(String::as_str)
+        .filter(|c| commands.contains(c))
+    else {
+        return IndexedSetClaim::Unclaimed;
+    };
+    // An empty id addresses nothing, and WA Web's own handlers reject it, so
+    // it is the missing case rather than a claimable key.
+    let Some(id) = m.index.get(1).filter(|id| !id.is_empty()).cloned() else {
+        log::warn!("{}", missing_log);
+        return IndexedSetClaim::Skipped(missing_reason);
+    };
+    let action_timestamp = m
+        .action_value
+        .as_ref()
+        .and_then(|v| v.timestamp)
+        .and_then(wacore::time::from_millis);
+    let timestamp = action_timestamp.unwrap_or_else(now);
+    IndexedSetClaim::Claimed {
+        command,
+        id,
+        timestamp,
+        action_timestamp,
+    }
+}
+
 /// Access via `client.chat_actions()`.
 pub struct ChatActions<'a> {
     client: &'a Client,
@@ -1025,8 +1090,7 @@ impl Client {
     }
 
     /// Encode a single app-state mutation (stamped with the action schema
-    /// `version`) and send it as a patch on `collection`. Shared by the
-    /// chat-action and label features.
+    /// `version`) and send it as a patch on `collection` for chat actions.
     pub(crate) async fn send_app_state_mutation(
         &self,
         collection: &str,
@@ -1035,9 +1099,51 @@ impl Client {
         version: i32,
         operation: wa::syncd_mutation::SyncdOperation,
     ) -> Result<(), AppStateError> {
+        self.send_app_state_mutation_in_scope(collection, index, value, version, operation, None)
+            .await
+            .map(|_| ())
+    }
+
+    pub(crate) async fn send_app_state_mutation_in_scope(
+        &self,
+        collection: &str,
+        index: &[u8],
+        value: &wa::SyncActionValue,
+        version: i32,
+        operation: wa::syncd_mutation::SyncdOperation,
+        guard: Option<&crate::client::BoundConnection<'_>>,
+    ) -> Result<crate::client::PatchSendOutcome, AppStateError> {
+        if let Some(guard) = guard {
+            guard
+                .ensure_current()
+                .map_err(|_| AppStateError::StaleConnection)?;
+        }
+        let mutations = self
+            .encode_app_state_mutations(std::iter::once((index, value, version, operation)))
+            .await;
+        if let Some(guard) = guard {
+            guard
+                .ensure_current()
+                .map_err(|_| AppStateError::StaleConnection)?;
+        }
+        let mutations = mutations?;
+        self.send_encoded_app_state_mutations(collection, mutations, guard)
+            .await
+    }
+
+    pub(crate) async fn encode_app_state_mutations<'a>(
+        &self,
+        actions: impl ExactSizeIterator<
+            Item = (
+                &'a [u8],
+                &'a wa::SyncActionValue,
+                i32,
+                wa::syncd_mutation::SyncdOperation,
+            ),
+        > + Send,
+    ) -> Result<Vec<wa::SyncdMutation>, AppStateError> {
         use rand::Rng;
         use wacore::appstate::encode::encode_record;
-
         let proc = self.get_app_state_processor();
         let key_id = proc
             .backend
@@ -1051,16 +1157,41 @@ impl Client {
             .get_app_state_key(&key_id)
             .await
             .map_err(|e| AppStateError::Internal(Box::new(e)))?;
+        let mut rng = rand::make_rng::<rand::rngs::StdRng>();
+        let mut mutations = Vec::with_capacity(actions.len());
+        for (index, value, version, operation) in actions {
+            let mut iv = [0u8; 16];
+            rng.fill_bytes(&mut iv);
+            let (mutation, _) =
+                encode_record(operation, index, value, &keys, &key_id, &iv, version);
+            mutations.push(mutation);
+        }
+        Ok(mutations)
+    }
 
-        let mut iv = [0u8; 16];
-        rand::make_rng::<rand::rngs::StdRng>().fill_bytes(&mut iv);
-
-        let (mutation, _) = encode_record(operation, index, value, &keys, &key_id, &iv, version);
-
-        // This cold metadata transaction must not expose its recovery future's
-        // nested layout through every public action and downstream host.
-        Box::pin(self.send_app_state_patch(collection, vec![mutation])).await?;
-        Ok(())
+    pub(crate) async fn send_encoded_app_state_mutations(
+        &self,
+        collection: &str,
+        mutations: Vec<wa::SyncdMutation>,
+        guard: Option<&crate::client::BoundConnection<'_>>,
+    ) -> Result<crate::client::PatchSendOutcome, AppStateError> {
+        // Keep the metadata transaction out of public action future layouts.
+        let result =
+            Box::pin(self.send_app_state_patch_in_scope(collection, mutations, guard)).await;
+        match result {
+            Ok(outcome) => Ok(outcome),
+            Err(error) => {
+                if guard.is_some() && error.is_stale_connection() {
+                    return Err(AppStateError::StaleConnection);
+                }
+                if let Some(guard) = guard {
+                    guard
+                        .ensure_current()
+                        .map_err(|_| AppStateError::StaleConnection)?;
+                }
+                Err(error.into())
+            }
+        }
     }
 
     /// Send any app-state (syncd) `Set` action, driven by a generated

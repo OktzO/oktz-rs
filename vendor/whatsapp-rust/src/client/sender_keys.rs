@@ -7,6 +7,33 @@ use waproto::whatsapp as wa;
 
 use super::Client;
 
+pub(crate) struct RetryRecord {
+    pub(crate) message: wa::Message,
+    pub(crate) scheduled: Option<crate::features::scheduled::ScheduledRetry>,
+    pub(crate) history: Option<crate::retry::HistoryPayloadProvenance>,
+    pub(crate) consumed: bool,
+}
+
+impl RetryRecord {
+    fn decode(bytes: &[u8]) -> Result<Self, waproto::protobuf::DecodeError> {
+        let (scheduled, history, payload) =
+            match crate::retry::HistoryPayloadProvenance::split(bytes) {
+                Some((history, payload)) => (None, Some(history), payload),
+                None => {
+                    let (scheduled, payload) =
+                        crate::features::scheduled::ScheduledRetry::split(bytes);
+                    (scheduled, None, payload)
+                }
+            };
+        Ok(Self {
+            message: waproto::codec::message_decode(payload)?,
+            scheduled,
+            history,
+            consumed: false,
+        })
+    }
+}
+
 #[derive(thiserror::Error)]
 pub(crate) enum SenderKeyResetError {
     #[error("{0}")]
@@ -33,6 +60,146 @@ impl std::fmt::Debug for SenderKeyResetError {
 }
 
 impl Client {
+    /// Register devices owing a confirmed cold write (see
+    /// `PendingColdState`). The generation counter rides along so a
+    /// waiter can only ever fire for its own connection generation.
+    #[inline(never)]
+    pub(crate) fn pend_sender_key_cold(
+        &self,
+        group_jid: &str,
+        devices: &[Jid],
+        generation: u64,
+        notify: Option<futures::channel::oneshot::Sender<()>>,
+        chain: Option<wacore::send::SenderChainIdentity>,
+    ) {
+        self.device_topology.pend_sender_key_cold(
+            group_jid,
+            devices,
+            generation,
+            std::sync::Arc::clone(&self.connection_generation),
+            notify,
+            chain,
+        );
+    }
+
+    /// Register devices whose warm marking write is in flight, so
+    /// warm reads treat them as cold until the pass reconciles.
+    /// Pend cold cleanup and flip the cached map cold in one
+    /// step, for continuations that owe both after a failed or
+    /// unconfirmable marking write.
+    #[inline(never)]
+    pub(crate) async fn pend_sender_key_cold_and_forget(
+        &self,
+        group_jid: &str,
+        devices: &[Jid],
+        chain: Option<wacore::send::SenderChainIdentity>,
+    ) {
+        self.pend_sender_key_cold(
+            group_jid,
+            devices,
+            self.connection_generation
+                .load(std::sync::atomic::Ordering::Acquire),
+            None,
+            chain,
+        );
+        self.sender_key_device_cache
+            .mark_forgotten(group_jid, devices.iter())
+            .await;
+    }
+
+    #[inline(never)]
+    pub(crate) fn pend_sender_key_reconciling(
+        &self,
+        group_jid: &str,
+        devices: &[Jid],
+        chain: Option<wacore::send::SenderChainIdentity>,
+    ) {
+        self.device_topology
+            .pend_sender_key_reconciling(group_jid, devices, chain);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn pending_sender_key_cold(&self, group_jid: &str) -> Vec<Jid> {
+        self.device_topology.pending_sender_key_devices(group_jid)
+    }
+
+    #[inline(never)]
+    pub(crate) fn owed_sender_key_cold(
+        &self,
+        group_jid: &str,
+    ) -> Vec<(Jid, Option<wacore::send::SenderChainIdentity>)> {
+        self.device_topology.owed_sender_key_devices(group_jid)
+    }
+
+    #[inline(never)]
+    pub(crate) fn has_pending_sender_key_cold(&self, group_jid: &str) -> bool {
+        self.device_topology.has_pending_sender_key(group_jid)
+    }
+
+    /// Settle pending devices after a confirmed cold write, firing
+    /// any rollback waiter whose cleanup is now complete under its
+    /// generation.
+    #[inline(never)]
+    pub(crate) fn confirm_sender_key_cold(&self, group_jid: &str, done: &[Jid]) {
+        self.device_topology.confirm_sender_key_pending(
+            group_jid,
+            done,
+            crate::sender_key_device_cache::PendingSettle::ColdWrite,
+        );
+    }
+
+    /// Settle owed cleanup after the server acked a replacement
+    /// delivery to these devices. An optimistic warm mark never
+    /// settles it: a nack can still undo that mark, and the waiter
+    /// it would fire restores a wire whose retry would then skip
+    /// the SKDM the nack un-marked.
+    #[inline(never)]
+    pub(crate) fn confirm_sender_key_delivery(
+        &self,
+        group_jid: &str,
+        done: &[Jid],
+        chain: Option<wacore::send::SenderChainIdentity>,
+        through_seq: u64,
+    ) {
+        if done.is_empty() {
+            return;
+        }
+        self.device_topology.confirm_sender_key_pending(
+            group_jid,
+            done,
+            crate::sender_key_device_cache::PendingSettle::Delivery(chain, through_seq),
+        );
+    }
+
+    /// Pend sequence a delivery sent now may settle through.
+    #[inline(never)]
+    pub(crate) fn sender_key_pending_seq(&self) -> u64 {
+        self.device_topology.sender_key_pending_seq()
+    }
+
+    /// Settle only the reconciling debt of a marking pass that
+    /// reconciled cleanly; owed cleanup from an earlier rejection
+    /// stays until a cold write or an acked delivery proves it.
+    #[inline(never)]
+    pub(crate) fn clear_sender_key_reconciling(&self, group_jid: &str, done: &[Jid]) {
+        self.device_topology.confirm_sender_key_pending(
+            group_jid,
+            done,
+            crate::sender_key_device_cache::PendingSettle::Reconciled,
+        );
+    }
+
+    /// Flip pending devices cold in a freshly loaded device map.
+    #[inline(never)]
+    pub(crate) fn apply_pending_sender_key_cold(
+        &self,
+        group_jid: &str,
+        map: &crate::sender_key_device_cache::SenderKeyDeviceMap,
+    ) {
+        self.device_topology
+            .apply_sender_key_pending(group_jid, map);
+    }
+
     #[cfg_attr(feature = "tracing", tracing::instrument(name = "wa.session.set_sender_key_status", level = "debug", skip_all, fields(count = device_jids.len(), has_key = has_key), err(Debug)))]
     pub(crate) async fn set_sender_key_status_for_devices(
         &self,
@@ -106,8 +273,116 @@ impl Client {
         group_jid: &str,
         device_jids: &[Jid],
     ) -> Result<(), wacore::store::error::StoreError> {
+        if group_jid == Jid::status_broadcast().to_string() {
+            self.response_waiters_guard().bump_status_forget_epoch();
+        }
+        // Serialized with sends and ack marking under the distribution lock:
+        // a cold mark landing between an ack's epoch check and its warm
+        // writes would be overwritten by the older ack. The wait is
+        // bounded: a stalled marking pass retaining the lane must not
+        // hang every retry repair behind it. On timeout the cold mark
+        // is owed (warm reads treat the devices as cold meanwhile, so
+        // the retransmission still redistributes) and a detached
+        // continuation lands it under the lane when it frees.
+        let group = group_jid.parse::<Jid>().ok();
+        let _distribution_guard = match &group {
+            Some(group) => match self.group_distribution_lock_bounded(group).await {
+                Ok(guard) => Some(guard),
+                Err(_) => {
+                    let snapshot = self.persistence_manager.get_device_snapshot();
+                    let owed: Vec<Jid> = device_jids
+                        .iter()
+                        .filter(|jid| {
+                            !snapshot
+                                .lid
+                                .as_ref()
+                                .is_some_and(|own| own.user == jid.user)
+                                && !snapshot.pn.as_ref().is_some_and(|own| own.user == jid.user)
+                        })
+                        .cloned()
+                        .collect();
+                    let generation = self
+                        .connection_generation
+                        .load(std::sync::atomic::Ordering::Acquire);
+                    self.pend_sender_key_cold(group_jid, &owed, generation, None, None);
+                    if let Some(client) = self.self_weak.get().and_then(std::sync::Weak::upgrade) {
+                        let group = group.clone();
+                        let group_jid = group_jid.to_string();
+                        let shutdown = self.connection_shutdown_signal();
+                        let runtime = std::sync::Arc::clone(&self.runtime);
+                        runtime.spawn_detached(Box::pin(async move {
+                            client
+                                .sender_key_device_cache
+                                .mark_forgotten(&group_jid, owed.iter())
+                                .await;
+                            // Bounded lane waits, rechecked against
+                            // shutdown and generation: a wedged lane
+                            // must not pin this continuation (and the
+                            // client it holds) past teardown. The
+                            // owed debt itself stays pended, so a
+                            // later send still redistributes.
+                            let Some(_guard) = client
+                                .wait_distribution_lane_bounded(&group, &shutdown, generation)
+                                .await
+                            else {
+                                return;
+                            };
+                            // A newer send may have redistributed and
+                            // settled this debt while the continuation
+                            // queued: only devices still owed get the
+                            // cold write, never erasing a replacement
+                            // delivery's confirmed marks.
+                            let owed: std::collections::HashSet<Jid> = owed.into_iter().collect();
+                            let still_owed: Vec<Jid> = client
+                                .owed_sender_key_cold(&group_jid)
+                                .into_iter()
+                                .map(|(device, _)| device)
+                                .filter(|device| owed.contains(device))
+                                .collect();
+                            if still_owed.is_empty() {
+                                return;
+                            }
+                            match client
+                                .set_sender_key_status_for_devices(
+                                    &group_jid,
+                                    &still_owed,
+                                    false,
+                                    true,
+                                )
+                                .await
+                            {
+                                Ok(()) => client.confirm_sender_key_cold(&group_jid, &still_owed),
+                                Err(error) => {
+                                    log::warn!("deferred sender-key cold mark failed: {error:?}")
+                                }
+                            }
+                        }));
+                    }
+                    return Ok(());
+                }
+            },
+            None => None,
+        };
         self.set_sender_key_status_for_devices(group_jid, device_jids, false, true)
             .await?;
+        // The landed cold write proves any older owed cleanup for
+        // the devices it actually updated; own devices were
+        // filtered out of the write and settle nothing.
+        let snapshot = self.persistence_manager.get_device_snapshot();
+        let updated: Vec<Jid> = device_jids
+            .iter()
+            .filter(|jid| {
+                !snapshot
+                    .lid
+                    .as_ref()
+                    .is_some_and(|own| own.user == jid.user)
+                    && !snapshot.pn.as_ref().is_some_and(|own| own.user == jid.user)
+            })
+            .cloned()
+            .collect();
+        if !updated.is_empty() {
+            self.confirm_sender_key_cold(group_jid, &updated);
+        }
         Ok(())
     }
 
@@ -120,6 +395,7 @@ impl Client {
             .await
     }
 
+    #[inline(never)]
     async fn reset_sender_key_device_tracking_scoped(
         &self,
         group_jid: &str,
@@ -234,6 +510,18 @@ impl Client {
         drop(distribution_guard);
     }
 
+    pub(crate) fn sender_key_row_matches_removed(
+        row: &(String, bool),
+        removed_user_ids: &[&str],
+    ) -> bool {
+        row.1
+            && row
+                .0
+                .parse::<Jid>()
+                .ok()
+                .is_some_and(|jid| removed_user_ids.iter().any(|u| *u == jid.user.as_str()))
+    }
+
     /// Caller holds the group's metadata/distribution lock. Once admitted,
     /// membership and both identities' key retirement are one transition.
     pub(crate) async fn rotate_sender_key_on_participant_remove_locked(
@@ -263,13 +551,9 @@ impl Client {
             }
         };
 
-        let any_had_key = rows.iter().any(|(jid_str, has_key)| {
-            *has_key
-                && jid_str
-                    .parse::<Jid>()
-                    .ok()
-                    .is_some_and(|jid| removed_user_ids.iter().any(|u| *u == jid.user.as_str()))
-        });
+        let any_had_key = rows
+            .iter()
+            .any(|row| Self::sender_key_row_matches_removed(row, removed_user_ids));
         if !read_failed && !any_had_key {
             return Ok(());
         }
@@ -333,10 +617,14 @@ impl Client {
             .await
     }
 
-    /// Retire only these outbound chains. A global flush would take the drain's
-    /// message permit while this caller holds the group lock, which a message
-    /// holder can itself need. It would also flush unrelated inbound state.
-    async fn rotate_own_sender_key_state(&self, group_id: &str) -> Result<(), SenderKeyResetError> {
+    /// Caller holds `group_distribution_lock`. Retire only these outbound
+    /// chains: a global flush would take the drain's message permit while this
+    /// caller holds the group lock, which a message holder can itself need. It
+    /// would also flush unrelated inbound state.
+    pub(crate) async fn rotate_own_sender_key_state(
+        &self,
+        group_id: &str,
+    ) -> Result<(), SenderKeyResetError> {
         use wacore::libsignal::store::sender_key_name::SenderKeyName;
         use wacore::types::jid::JidExt;
         let snapshot = self.persistence_manager.get_device_snapshot();
@@ -355,10 +643,62 @@ impl Client {
         // Keep warm rows until every deletion is confirmed. Otherwise a
         // redelivered remove would see no recipient with the retired chain
         // and skip retrying a backend deletion that may not have committed.
+        // A failed durable delete leaves an in-process dirty tombstone.
+        // A restart before it is flushed can recover the old chain with
+        // incomplete delivery marks.
         match failure {
             Some(error) => Err(error.into()),
             None => self.reset_sender_key_device_tracking(group_id).await,
         }
+    }
+
+    /// Identity of our current sending chain for `group_id` under `own_jid`,
+    /// or `None` when no chain is stored. Lets a deferred delivery mark prove
+    /// it still belongs to the chain that was distributed.
+    pub(crate) async fn own_sender_chain(
+        &self,
+        group_id: &str,
+        own_jid: &Jid,
+    ) -> Option<wacore::send::SenderChainIdentity> {
+        self.own_sender_chain_checked(group_id, own_jid)
+            .await
+            .ok()
+            .flatten()
+    }
+
+    /// Chain lookup keeping a storage failure distinct from a
+    /// confirmed absent chain: callers settling stamped debt must
+    /// not read an error as proof the chain was superseded.
+    pub(crate) async fn own_sender_chain_checked(
+        &self,
+        group_id: &str,
+        own_jid: &Jid,
+    ) -> Result<
+        Option<wacore::send::SenderChainIdentity>,
+        wacore::store::signal_cache::SenderKeyCacheError,
+    > {
+        use wacore::libsignal::store::sender_key_name::SenderKeyName;
+        use wacore::types::jid::JidExt;
+        let name = SenderKeyName::from_parts(group_id, own_jid.to_protocol_address().as_str());
+        let snapshot = self.persistence_manager.get_device_snapshot();
+        let record = self
+            .signal_cache
+            .get_sender_key(&name, &*snapshot.backend)
+            .await?;
+        Ok(record
+            .as_deref()
+            .and_then(wacore::send::SenderChainIdentity::from_record))
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn take_recent_message(
+        &self,
+        to: &Jid,
+        id: &str,
+    ) -> Option<(wa::Message, Option<Jid>)> {
+        self.lookup_retry_record(to, id, true)
+            .await
+            .map(|(record, alt)| (record.message, alt))
     }
 
     /// Take a sent message for retry handling. Checks L1 cache first (if enabled),
@@ -370,13 +710,19 @@ impl Client {
     /// matched -- the caller should use it for session operations instead of
     /// `resolve_encryption_jid` (which would map back to the primary).
     #[cfg_attr(feature = "tracing", tracing::instrument(name = "wa.session.take_recent_message", level = "debug", skip_all, fields(peer = %to.observe())))]
-    pub(crate) async fn take_recent_message(
+    pub(crate) async fn lookup_retry_record(
         &self,
         to: &Jid,
         id: &str,
-    ) -> Option<(wa::Message, Option<Jid>)> {
+        consume: bool,
+    ) -> Option<(RetryRecord, Option<Jid>)> {
         let primary_key = self.make_chat_message_id(to, id).await;
-        if let Some(msg) = self.try_take_by_key(&primary_key).await {
+        if let Some(bytes) = self.pending_history_retry_bytes(to, id, consume).await
+            && let Ok(record) = RetryRecord::decode(&bytes)
+        {
+            return Some((record, None));
+        }
+        if let Some(msg) = self.retry_by_key(&primary_key, consume).await {
             return Some((msg, None));
         }
 
@@ -401,7 +747,7 @@ impl Client {
                 chat: alt_chat,
                 id: primary_key.id,
             };
-            if let Some(msg) = self.try_take_by_key(&alt_key).await {
+            if let Some(msg) = self.retry_by_key(&alt_key, consume).await {
                 return Some((msg, Some(alt_key.chat)));
             }
         }
@@ -409,14 +755,58 @@ impl Client {
         None
     }
 
+    async fn retry_by_key(&self, key: &ChatMessageId, consume: bool) -> Option<RetryRecord> {
+        use wacore::store::error::StoreError;
+        if consume {
+            return self.try_take_by_key(key).await;
+        }
+        if let Some(record) = self.peek_by_key(key).await {
+            return Some(record);
+        }
+        let chat = key.chat.to_string();
+        match self
+            .persistence_manager
+            .backend()
+            .get_sent_message(&chat, &key.id)
+            .await
+        {
+            Ok(Some(bytes)) => RetryRecord::decode(&bytes)
+                .inspect_err(|error| {
+                    log::warn!(
+                        "Failed to decode DB message for {}:{}: {error}",
+                        key.chat.observe(),
+                        key.id
+                    );
+                })
+                .ok(),
+            Ok(None) => None,
+            Err(StoreError::Io(error)) if error.kind() == std::io::ErrorKind::Unsupported => {
+                self.try_take_by_key(key).await
+            }
+            Err(error) => {
+                log::warn!(
+                    "Failed to read sent message from DB for {}:{}: {error}",
+                    key.chat.observe(),
+                    key.id
+                );
+                None
+            }
+        }
+    }
+
     /// Look up and consume a message by exact `ChatMessageId` (L1 cache then DB).
-    async fn try_take_by_key(&self, key: &ChatMessageId) -> Option<wa::Message> {
+    async fn try_take_by_key(&self, key: &ChatMessageId) -> Option<RetryRecord> {
         let chat_str = key.chat.to_string();
         let has_l1_cache = self.cache_config.recent_messages_enabled;
 
         // L1 cache check (if capacity > 0)
         if has_l1_cache && let Some(bytes) = self.recent_messages.remove(key).await {
-            if let Ok(msg) = waproto::codec::message_decode(bytes.as_slice()) {
+            if let Ok(mut msg) = RetryRecord::decode(bytes.as_slice()) {
+                // A schedule inserted between peek and take already has a durable
+                // copy. A detached delete can race the retry handler's re-store.
+                if msg.scheduled.is_some() {
+                    return Some(msg);
+                }
                 // Cache hit — consume the DB row in the background to avoid orphans.
                 let backend = self.persistence_manager.backend_lease();
                 let mid = key.id.clone();
@@ -430,6 +820,7 @@ impl Client {
                         }
                     }))
                     .detach();
+                msg.consumed = true;
                 return Some(msg);
             }
             log::warn!(
@@ -446,8 +837,11 @@ impl Client {
             .take_sent_message(&chat_str, &key.id)
             .await
         {
-            Ok(Some(bytes)) => match waproto::codec::message_decode(bytes.as_slice()) {
-                Ok(msg) => Some(msg),
+            Ok(Some(bytes)) => match RetryRecord::decode(bytes.as_slice()) {
+                Ok(mut msg) => {
+                    msg.consumed = true;
+                    Some(msg)
+                }
                 Err(e) => {
                     log::warn!(
                         "Failed to decode DB message for {}:{}: {}",
@@ -471,17 +865,23 @@ impl Client {
         }
     }
 
-    /// Non-consuming variant of [`Self::take_recent_message`]: returns the cached
-    /// message (and the alternate-namespace chat it matched, if any) WITHOUT
-    /// removing it from L1 or touching the DB. The retry handler uses this so a
-    /// resend doesn't decode-then-re-encode the message and churn the DB (delete +
-    /// re-store) on every retry. Returns `None` on an L1 miss (including DB-only
-    /// mode, capacity 0); the caller falls back to take + re-add there.
+    #[cfg(test)]
     pub(crate) async fn peek_recent_message(
         &self,
         to: &Jid,
         id: &str,
     ) -> Option<(wa::Message, Option<Jid>)> {
+        self.peek_retry_record(to, id)
+            .await
+            .map(|(record, alt)| (record.message, alt))
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn peek_retry_record(
+        &self,
+        to: &Jid,
+        id: &str,
+    ) -> Option<(RetryRecord, Option<Jid>)> {
         let primary_key = self.make_chat_message_id(to, id).await;
         if let Some(msg) = self.peek_by_key(&primary_key).await {
             return Some((msg, None));
@@ -506,15 +906,13 @@ impl Client {
         None
     }
 
-    /// L1-only, non-consuming lookup. Returns `None` when L1 is disabled
-    /// (capacity 0) or misses; the DB is intentionally not read here so the caller
-    /// can fall back to the consuming take + re-add path.
-    async fn peek_by_key(&self, key: &ChatMessageId) -> Option<wa::Message> {
+    /// Non-consuming lookup in the optional L1 cache.
+    async fn peek_by_key(&self, key: &ChatMessageId) -> Option<RetryRecord> {
         if !self.cache_config.recent_messages_enabled {
             return None;
         }
         let bytes = self.recent_messages.get(key).await?;
-        match waproto::codec::message_decode(bytes.as_slice()) {
+        match RetryRecord::decode(bytes.as_slice()) {
             Ok(msg) => Some(msg),
             Err(e) => {
                 log::warn!(
@@ -536,6 +934,9 @@ impl Client {
         id: &str,
     ) -> Option<std::sync::Arc<Vec<u8>>> {
         let primary_key = self.make_chat_message_id(to, id).await;
+        if let Some(bytes) = self.pending_history_retry_bytes(to, id, false).await {
+            return Some(bytes);
+        }
         if let Some(bytes) = self.recent_message_bytes_by_key(&primary_key).await {
             return Some(bytes);
         }
@@ -577,6 +978,32 @@ impl Client {
                 None
             }
         }
+    }
+
+    pub(crate) async fn store_scheduled_retry(
+        &self,
+        to: &Jid,
+        id: &str,
+        message: &wa::Message,
+        retry: crate::features::scheduled::ScheduledRetry,
+    ) -> Result<(), wacore::store::error::StoreError> {
+        let key = self.make_chat_message_id(to, id).await;
+        let bytes = retry.encode(message);
+        self.persistence_manager
+            .backend()
+            .store_scheduled_sent_message(
+                &key.chat.to_string(),
+                &key.id,
+                &bytes,
+                retry.scheduled_at,
+            )
+            .await?;
+        if self.cache_config.recent_messages_enabled {
+            self.recent_messages
+                .insert(key, std::sync::Arc::new(bytes))
+                .await;
+        }
+        Ok(())
     }
 
     /// Store a sent message for retry handling. Always writes to DB; when L1 cache
@@ -702,6 +1129,37 @@ mod tests {
                 );
             }
         });
+    }
+
+    #[tokio::test]
+    async fn scheduled_retry_lookup_leaves_durable_record_in_place() {
+        use crate::features::scheduled::{ScheduledKind, ScheduledRetry};
+        let client = create_test_client().await;
+        assert!(!client.cache_config.recent_messages_enabled);
+        let chat: Jid = "120363000000000001@g.us".parse().unwrap();
+        let message = waproto::whatsapp::Message::default();
+        let scheduled_at = client.runtime.wall_time_secs() + 1_000;
+        let retry = ScheduledRetry {
+            kind: ScheduledKind::Video,
+            scheduled_at,
+        };
+        let id = "SCHEDULE-READ";
+        client
+            .store_scheduled_retry(&chat, id, &message, retry)
+            .await
+            .unwrap();
+        let original = client.recent_message_bytes(&chat, id).await.unwrap();
+        for _ in 0..2 {
+            let (record, _) = client.lookup_retry_record(&chat, id, false).await.unwrap();
+            assert!(!record.consumed);
+            let retry = record.scheduled.unwrap();
+            assert_eq!(retry.kind, ScheduledKind::Video);
+            assert_eq!(retry.scheduled_at, scheduled_at);
+            assert_eq!(
+                client.recent_message_bytes(&chat, id).await.unwrap(),
+                original
+            );
+        }
     }
 
     #[tokio::test]

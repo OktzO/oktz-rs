@@ -25,6 +25,109 @@ pub(super) fn msmsg_failure_reason(
     }
 }
 
+pub(super) const WASA_RECEIVE_COMMIT: &str = "WASA root publication";
+
+#[cfg(not(target_arch = "wasm32"))]
+type WasaReceiveClient = Arc<Client>;
+#[cfg(target_arch = "wasm32")]
+type WasaReceiveClient = send_wrapper::SendWrapper<Arc<Client>>;
+
+pub(super) struct WasaReceiveCommit {
+    client: WasaReceiveClient,
+    info: Arc<MessageInfo>,
+    padding_version: u8,
+}
+
+impl WasaReceiveCommit {
+    pub(super) fn new(client: &Arc<Client>, info: &Arc<MessageInfo>, padding_version: u8) -> Self {
+        let client = Arc::clone(client);
+        // The WASM executor polls the receive commit on the client's owning thread.
+        #[cfg(target_arch = "wasm32")]
+        let client = send_wrapper::SendWrapper::new(client);
+        Self {
+            client,
+            info: Arc::clone(info),
+            padding_version,
+        }
+    }
+}
+
+#[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
+#[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
+impl wacore::libsignal::protocol::ReceivePlaintextCommit for WasaReceiveCommit {
+    async fn commit_plaintext(&self, plaintext: &[u8]) -> Result<(), SignalProtocolError> {
+        let Ok(unpadded) =
+            wacore::messages::MessageUtils::unpad_message_ref(plaintext, self.padding_version)
+        else {
+            return Ok(());
+        };
+        if !wacore::messages::contains_wasa_root_distribution(unpadded) {
+            return Ok(());
+        }
+        let Ok(message) = waproto::codec::message_decode(unpadded) else {
+            return Ok(());
+        };
+        let message = wacore::messages::unwrap_device_sent(message);
+        let Some((target, secret)) = live_wasa_root(&message, &self.info) else {
+            return Ok(());
+        };
+        let info = &self.info;
+        let persistence = &self.client.persistence_manager;
+        let own_sender = persistence
+            .get_device_snapshot()
+            .lid
+            .as_ref()
+            .map(|jid| jid.to_non_ad())
+            .unwrap_or_else(|| info.source.sender.to_non_ad());
+        let timestamp = info.timestamp.as_secs();
+        let update = wacore::store::traits::WasaRootUpdate::Live {
+            root_id: info.id.to_string(),
+            sender_jid: own_sender.to_string(),
+            secret,
+            live_ts: timestamp,
+        };
+        self.client
+            .wasa()
+            .apply_update(
+                persistence.backend().as_ref(),
+                &target.to_string(),
+                update,
+                timestamp,
+            )
+            .await
+            .map_err(|error| {
+                SignalProtocolError::ApplicationCallbackError(WASA_RECEIVE_COMMIT, Box::new(error))
+            })
+    }
+}
+
+fn live_wasa_root(
+    message: &wa::Message,
+    info: &MessageInfo,
+) -> Option<(Jid, wacore::store::traits::MessageSecret)> {
+    use wacore::proto_helpers::MessageExt;
+
+    if !info.source.is_from_me || info.id.is_empty() || message.is_forwarded() {
+        return None;
+    }
+    let target = message
+        .root_secret_distribute_message
+        .as_option()?
+        .chat_jid
+        .as_deref()?;
+    let target: Jid = target.parse().ok()?;
+    if target.server != wacore_binary::Server::Bot || target.user.is_empty() {
+        return None;
+    }
+    let bytes = message
+        .message_context_info
+        .as_option()?
+        .message_secret
+        .as_deref()?;
+    let secret = wacore::store::traits::MessageSecret::try_from(bytes).ok()?;
+    Some((target.to_non_ad(), secret))
+}
+
 impl Client {
     /// Capture embedded `MessageContextInfo.message_secret` for add-on
     /// decrypts. Bot DMs keep the legacy LID key as a second entry.
@@ -36,7 +139,12 @@ impl Client {
     ) {
         use wacore::proto_helpers::MessageExt;
 
-        let mci = msg.message_context_info.as_option();
+        let mci = msg.message_context_info.as_option().or_else(|| {
+            msg.device_sent_message
+                .as_option()
+                .and_then(|d| d.message.as_option())
+                .and_then(|inner| inner.message_context_info.as_option())
+        });
         let Some(secret_bytes) = mci.and_then(|m| m.message_secret.as_deref()) else {
             return;
         };
@@ -46,6 +154,11 @@ impl Client {
 
         let policy = self.cache_config.msg_secret_policy;
         if !policy.persists() {
+            return;
+        }
+
+        // The Signal receive commit owns live WASA distributions.
+        if live_wasa_root(msg, info).is_some() {
             return;
         }
         let chat_is_bot = info.source.chat.is_bot();
@@ -171,34 +284,90 @@ impl Client {
         }
     }
 
+    /// Whether a secret edit was authored inside its processing window
+    /// (AB-prop duration, newsletter fixed, note-to-self forever exempt).
+    async fn secret_edit_within_window(&self, info: &MessageInfo, parent_ts: i64) -> bool {
+        let chat = &info.source.chat;
+        let note_to_self = {
+            let device = self.persistence_manager.get_device_snapshot();
+            [device.pn.as_ref(), device.lid.as_ref()]
+                .into_iter()
+                .flatten()
+                .any(|own| edit_revoke::same_user(own, chat))
+        };
+        let (window, note_to_self_forever) = self.edit_window(chat, note_to_self).await;
+        let edit_ts = info.timestamp.as_secs();
+        if !note_to_self_forever && edit_ts >= parent_ts.saturating_add(window) {
+            log::debug!(
+                "[msg:{}] secret edit authored outside the {window}s window (editTs={edit_ts}, parentTs={parent_ts}); dropping",
+                info.id
+            );
+            return false;
+        }
+        true
+    }
+
+    /// Outlined: the own-identity snapshot and verdict setup belong to
+    /// the rare secret-edit candidate, not the materialization frame
+    /// every secret envelope carries.
+    #[inline(never)]
+    fn secret_edit_validated(
+        &self,
+        msg: &wa::Message,
+        inner: &wa::Message,
+        info: &MessageInfo,
+        sender_alt: Option<&Jid>,
+    ) -> bool {
+        let device = self.persistence_manager.get_device_snapshot();
+        matches!(
+            edit_revoke::secret_edit_verdict(
+                msg,
+                inner,
+                info,
+                sender_alt,
+                [device.pn.as_ref(), device.lid.as_ref()],
+            ),
+            edit_revoke::SecretEditVerdict::Validated
+        )
+    }
+
     #[cfg_attr(feature = "tracing", tracing::instrument(name = "wa.recv.decrypt_secret", level = "debug", skip_all, fields(chat = %info.source.chat.observe(), msg_id = %info.id)))]
-    pub(crate) async fn maybe_decrypt_secret_encrypted_message(
+    pub(super) async fn decrypt_secret_envelope(
         self: &Arc<Self>,
         msg: &wa::Message,
         info: &Arc<MessageInfo>,
-    ) -> Option<wa::Message> {
+        env: crate::features::message_edit::SecretEncrypted<'_>,
+    ) -> Result<Option<wa::Message>, edit_revoke::RejectReason> {
         use crate::features::message_edit::{self, SecretEncKind};
 
-        let env = message_edit::extract_secret_encrypted(msg)?;
-        let target_id = env.target_id()?;
+        let Some(target_id) = env.target_id() else {
+            return Ok(None);
+        };
 
-        let my_jid = self.own_jid_for_secret_encrypted(info).await?;
+        let Some(my_jid) = self.own_jid_for_secret_encrypted(info).await else {
+            return Ok(None);
+        };
         let original_sender = match env.original_sender_for_dispatch(
             info.source.is_from_me,
             &info.source.sender,
             &my_jid,
         ) {
             Ok(jid) => jid,
-            Err(_) => return None,
+            Err(_) => return Ok(None),
         };
 
         let backend = self.persistence_manager.backend();
         let chat_for_lookup = info.source.chat.to_non_ad_string();
         let original_sender_str = original_sender.to_non_ad_string();
-        let fallback_original_sender = self
-            .alternate_msg_secret_jid(&backend, &original_sender)
-            .await
-            .unwrap_or_default();
+        let needs_alias =
+            env.kind == SecretEncKind::MessageEdit && edit_revoke::needs_group_alias(info);
+        let fallback_original_sender = if needs_alias {
+            self.known_history_recipient_alias(&original_sender).await
+        } else {
+            self.alternate_msg_secret_jid(&original_sender)
+                .await
+                .unwrap_or_default()
+        };
 
         // Look up the secret AND the parent's event time (for the edit window
         // check below): write-behind buffer first (a not-yet-flushed capture
@@ -276,17 +445,22 @@ impl Client {
                     .await
                 {
                     Some(found) => (found.secret.to_vec(), found.message_ts_or_zero()),
-                    None => return None,
+                    None => return Ok(None),
                 }
             }
         };
 
-        let fallback_editor = match info.source.sender_alt.clone() {
-            Some(jid) => Some(jid),
-            None => self
-                .alternate_msg_secret_jid(&backend, &info.source.sender)
+        let cached_editor;
+        let fallback_editor = if let Some(alt) = &info.source.sender_alt {
+            Some(alt)
+        } else if needs_alias {
+            fallback_original_sender.as_ref()
+        } else {
+            cached_editor = self
+                .alternate_msg_secret_jid(&info.source.sender)
                 .await
-                .unwrap_or_default(),
+                .unwrap_or_default();
+            cached_editor.as_ref()
         };
 
         let mut inner = match message_edit::decrypt_secret_encrypted(
@@ -319,7 +493,7 @@ impl Client {
                 }
 
                 if decrypted.is_none()
-                    && let Some(fallback_editor) = fallback_editor.as_ref()
+                    && let Some(fallback_editor) = fallback_editor
                 {
                     match message_edit::decrypt_secret_encrypted(
                         env.enc_payload,
@@ -337,7 +511,7 @@ impl Client {
 
                 if decrypted.is_none()
                     && let (Some(fallback_original), Some(fallback_editor)) =
-                        (fallback_original_sender.as_ref(), fallback_editor.as_ref())
+                        (fallback_original_sender.as_ref(), fallback_editor)
                 {
                     match message_edit::decrypt_secret_encrypted(
                         env.enc_payload,
@@ -361,7 +535,7 @@ impl Client {
                             info.id,
                             env.kind
                         );
-                        return None;
+                        return Ok(None);
                     }
                 }
             }
@@ -395,23 +569,44 @@ impl Client {
         }
 
         // Mirror WA Web `ProcessEditProtocolMsgs`: drop a MESSAGE_EDIT authored
-        // outside the parent's edit-processing window (editTs >= parentTs + 20m).
-        // The check is on authored time, not "now", so a validly-authored edit
-        // still applies after an offline delivery gap. Only enforceable when we
-        // know the parent's event time; resolver-supplied secrets carry none
-        // (parent_ts == 0), so we stay permissive there.
+        // outside the parent's edit-processing window. The window is the
+        // `message_edit_window_duration_seconds` AB prop (1200s fallback, 30d
+        // for newsletters), exempting note-to-self when its forever prop is
+        // on. The check is on authored time, not "now", so a validly-authored
+        // edit still applies after an offline delivery gap. Only enforceable
+        // when we know the parent's event time; resolver-supplied secrets
+        // carry none (parent_ts == 0), so we stay permissive there.
         if env.kind == SecretEncKind::MessageEdit && parent_ts > 0 {
-            let edit_ts = info.timestamp.as_secs();
-            if edit_ts >= parent_ts + wacore::msg_secret::EDIT_PROCESSING_WINDOW_SECS {
-                log::debug!(
-                    "[msg:{}] secret edit authored outside the {}s window (editTs={edit_ts}, parentTs={parent_ts}); dropping",
-                    info.id,
-                    wacore::msg_secret::EDIT_PROCESSING_WINDOW_SECS
-                );
-                return None;
+            // Type-erased box, as in dispatch authorization: a concrete
+            // `Pin<Box<F>>` poll would inline the AB-prop snapshot state
+            // machine into this materialization frame. `BoxFuture`
+            // keeps the `Send` bound off wasm32, where it cannot hold.
+            let within_window: wacore::runtime::BoxFuture<'_, bool> =
+                Box::pin(self.secret_edit_within_window(info, parent_ts));
+            if !within_window.await {
+                return Err(edit_revoke::RejectReason::OutsideWindow);
             }
         }
 
+        // Check the original shape before rewrapping can strip a conflicting
+        // wrapper and before a replacement becomes visible to the next edit.
+        if env.kind == SecretEncKind::MessageEdit {
+            let sender_alt = if needs_alias {
+                fallback_editor
+            } else {
+                info.source.sender_alt.as_ref()
+            };
+            if !self.secret_edit_validated(msg, &inner, info, sender_alt) {
+                return Err(edit_revoke::RejectReason::DivergentSecretEdit);
+            }
+            if !inner
+                .protocol_message
+                .as_option()
+                .is_some_and(|p| p.edited_message.is_set())
+            {
+                return Err(edit_revoke::RejectReason::MissingEditContent);
+            }
+        }
         if let Some(secret_bytes) = inner
             .message_context_info
             .as_option()
@@ -432,7 +627,7 @@ impl Client {
                 SecretEncKind::EncComment => (
                     info.id.as_str(),
                     &info.source.sender,
-                    fallback_editor.as_ref(),
+                    fallback_editor,
                     wacore::msg_secret::RetentionClass::Text,
                 ),
                 _ => (
@@ -442,10 +637,10 @@ impl Client {
                     wacore::msg_secret::RetentionClass::PollEvent,
                 ),
             };
-            let message_ts = if parent_ts > 0 && env.kind != SecretEncKind::EncComment {
-                u64::try_from(parent_ts).ok()
-            } else {
+            let message_ts = if env.kind == SecretEncKind::EncComment {
                 u64::try_from(info.timestamp.as_secs()).ok()
+            } else {
+                u64::try_from(parent_ts).ok().filter(|ts| *ts > 0)
             };
             // Primary + LID/PN alternate in one batch so both survive together.
             let mut entries = Vec::with_capacity(2);
@@ -475,31 +670,53 @@ impl Client {
         }
 
         if env.kind != SecretEncKind::MessageEdit {
-            return Some(inner);
+            return Ok(Some(inner));
         }
-
-        match message_edit::rewrap_as_legacy_edit(inner) {
-            Some(rewrapped) => Some(rewrapped),
-            None => {
-                log::warn!(
-                    "[msg:{}] decrypted MESSAGE_EDIT missing protocol_message.edited_message",
-                    info.id
-                );
-                None
-            }
-        }
+        message_edit::rewrap_as_legacy_edit(inner)
+            .map(Some)
+            .ok_or(edit_revoke::RejectReason::MissingEditContent)
     }
 
     /// Decrypt and dispatch a `<enc type="msmsg">` bot reply. Looks up the
     /// outbound `messageSecret` we persisted at send time and runs the
     /// dual-HKDF + AES-GCM open from [`wacore::bot_message`]. Failures
     /// (missing secret, GCM tag fail, malformed proto) nack with code 495.
+    ///
+    /// `placeholder` is the stanza's fail mode when this payload is all the
+    /// stanza carries. A failure then also dispatches an
+    /// [`UndecryptableMessage`](crate::types::events::UndecryptableMessage)
+    /// of type [`Bot`](crate::types::events::UnavailableType::Bot), as the
+    /// Signal paths do for theirs: the nack stops the server replaying it and
+    /// the secret never reaches this device, so without the event the reply
+    /// would vanish with nothing in the chat to say it exists.
     pub(super) async fn handle_msmsg_payload_in_scope(
         self: &Arc<Self>,
         info: &Arc<MessageInfo>,
         payload: EncPayload,
         producer: raw_pending::StanzaOrigin,
+        placeholder: Option<crate::types::events::DecryptFailMode>,
     ) {
+        if !self.open_msmsg_payload(info, payload, producer).await
+            && let Some(mode) = placeholder
+        {
+            self.dispatch_undecryptable_event(
+                Arc::clone(info),
+                false,
+                crate::types::events::UnavailableType::Bot,
+                mode,
+            )
+            .await;
+        }
+    }
+
+    /// [`Self::handle_msmsg_payload_in_scope`]'s decrypt and dispatch. False
+    /// when the payload could not be opened into a message.
+    async fn open_msmsg_payload(
+        self: &Arc<Self>,
+        info: &Arc<MessageInfo>,
+        payload: EncPayload,
+        producer: raw_pending::StanzaOrigin,
+    ) -> bool {
         use wacore::bot_message::{BotMessageContext, decrypt_bot_message};
         use wacore::protocol::nack::NackReason;
 
@@ -523,7 +740,7 @@ impl Client {
                     EncDecryptFailureReason::MalformedCiphertext,
                 );
                 self.spawn_nack(info, NackReason::ParsingError, None);
-                return;
+                return false;
             }
         };
         let (Some(enc_iv), Some(enc_payload)) =
@@ -540,7 +757,7 @@ impl Client {
                 EncDecryptFailureReason::MalformedCiphertext,
             );
             self.spawn_nack(info, NackReason::ParsingError, None);
-            return;
+            return false;
         };
 
         // Target sender (us): meta echoes our LID/PN. Falls back to our LID
@@ -557,7 +774,7 @@ impl Client {
                     EncDecryptFailureReason::NoMessageSecret,
                 );
                 self.spawn_nack(info, NackReason::MissingMessageSecret, None);
-                return;
+                return false;
             }
         };
 
@@ -589,7 +806,7 @@ impl Client {
                     EncDecryptFailureReason::NoMessageSecret,
                 );
                 self.spawn_nack(info, NackReason::MissingMessageSecret, None);
-                return;
+                return false;
             }
         };
 
@@ -648,10 +865,7 @@ impl Client {
         let secret = match store_secret {
             Some(s) => s,
             None => {
-                let alternate = match self
-                    .alternate_msg_secret_jid(&backend, &target_sender)
-                    .await
-                {
+                let alternate = match self.alternate_msg_secret_jid(&target_sender).await {
                     Ok(jid) => jid.map(|j| j.to_non_ad_string()),
                     Err(e) => {
                         // The resolver still gets its chance without the
@@ -707,7 +921,7 @@ impl Client {
                             },
                         );
                         self.spawn_nack(info, NackReason::MissingMessageSecret, None);
-                        return;
+                        return false;
                     }
                 }
             }
@@ -778,7 +992,7 @@ impl Client {
                             msmsg_failure_reason(&primary_err),
                         );
                         self.spawn_nack(info, NackReason::MissingMessageSecret, None);
-                        return;
+                        return false;
                     }
                 },
                 None => {
@@ -793,7 +1007,7 @@ impl Client {
                         msmsg_failure_reason(&primary_err),
                     );
                     self.spawn_nack(info, NackReason::MissingMessageSecret, None);
-                    return;
+                    return false;
                 }
             },
         };
@@ -840,7 +1054,7 @@ impl Client {
                     stanza: producer,
                     position: enc_index,
                 });
-                return;
+                return false;
             }
         };
 
@@ -856,7 +1070,7 @@ impl Client {
                     stanza: producer,
                     position: enc_index,
                 });
-                return;
+                return true;
             }
         };
         self.dispatch_shared_message_with_carrier(
@@ -876,6 +1090,7 @@ impl Client {
             false,
         )
         .await;
+        true
     }
 
     /// Resolve `target_sender` for a msmsg stanza: echo from `<meta>` when
@@ -896,9 +1111,8 @@ impl Client {
     /// `lid_pn_mapping` store and retry. Returns `Ok(None)` when no mapping
     /// is known or the alternate row is absent — the caller treats that as
     /// a terminal miss.
-    pub(crate) async fn alternate_msg_secret_jid(
+    async fn alternate_msg_secret_jid(
         &self,
-        _backend: &Arc<dyn crate::store::traits::Backend>,
         primary_sender: &Jid,
     ) -> Result<Option<Jid>, crate::store::error::StoreError> {
         // Cache-aside, like every other LID<->PN question the client asks:
@@ -910,8 +1124,9 @@ impl Client {
             wacore_binary::Server::Pn => false,
             _ => return Ok(None),
         };
-        let entry = self
-            .get_lid_pn_entry_by_user(&primary_sender.user, is_lid)
+        let InboundWork { work, poll } = self.secret_alias_entry(&primary_sender.user, is_lid);
+        let mut work = std::pin::pin!(work);
+        let entry = std::future::poll_fn(move |cx| poll(work.as_mut(), cx))
             .await
             .map_err(|e| crate::store::error::StoreError::Database(e.into()))?;
         Ok(entry.map(|entry| {
@@ -923,6 +1138,22 @@ impl Client {
         }))
     }
 
+    // Bind the mapping lookup here so downstream callers share the same
+    // cache-miss code without boxing a future for every secret envelope.
+    #[inline(never)]
+    fn secret_alias_entry<'a>(
+        &'a self,
+        user: &'a str,
+        is_lid: bool,
+    ) -> InboundWork<
+        impl Future<Output = wacore::store::error::Result<Option<crate::lid_pn_cache::LidPnEntry>>> + 'a,
+    > {
+        InboundWork {
+            work: self.get_lid_pn_entry_by_user(user, is_lid),
+            poll: Future::poll,
+        }
+    }
+
     async fn alternate_msg_secret_lookup(
         &self,
         backend: &Arc<dyn crate::store::traits::Backend>,
@@ -930,10 +1161,7 @@ impl Client {
         primary_sender: &Jid,
         target_id: &str,
     ) -> Result<Option<Vec<u8>>, crate::store::error::StoreError> {
-        let Some(alternate) = self
-            .alternate_msg_secret_jid(backend, primary_sender)
-            .await?
-        else {
+        let Some(alternate) = self.alternate_msg_secret_jid(primary_sender).await? else {
             return Ok(None);
         };
         let alternate_str = alternate.to_non_ad_string();
@@ -1021,7 +1249,7 @@ impl Client {
             Some(s) => s,
             None => {
                 let alternate = self
-                    .alternate_msg_secret_jid(&backend, &author)
+                    .alternate_msg_secret_jid(&author)
                     .await
                     .ok()
                     .flatten()
@@ -1123,5 +1351,318 @@ impl Client {
                 None
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod wasa_live_root_tests {
+    use super::*;
+    use crate::store::commands::DeviceCommand;
+    use crate::store::release::tests::ProbeBackend;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use wacore::time::Timestamp;
+    use wacore::types::message::{MessageInfo, MessageSource};
+
+    fn make_distribute_msg(
+        bot_jid: &str,
+        id: &str,
+        ts_secs: i64,
+        secret_byte: u8,
+        wrap_dsm: bool,
+    ) -> (wa::Message, Arc<MessageInfo>) {
+        let mut dist = wa::message::RootSecretDistributeMessage::default();
+        dist.chat_jid = Some(bot_jid.to_owned());
+        let mut mci = wa::MessageContextInfo::default();
+        mci.message_secret = Some(vec![secret_byte; 32]);
+        let mut inner = wa::Message::default();
+        inner.root_secret_distribute_message = waproto::protobuf::MessageField::some(dist);
+        inner.message_context_info = waproto::protobuf::MessageField::some(mci);
+
+        let msg = if wrap_dsm {
+            let mut dsm = wa::message::DeviceSentMessage::default();
+            dsm.destination_jid = Some(bot_jid.to_owned());
+            dsm.message = waproto::protobuf::MessageField::some(inner);
+            let mut wrapper = wa::Message::default();
+            wrapper.message_context_info =
+                waproto::protobuf::MessageField::some(wa::MessageContextInfo::default());
+            wrapper.device_sent_message = waproto::protobuf::MessageField::some(dsm);
+            wrapper
+        } else {
+            inner
+        };
+
+        let info = Arc::new(MessageInfo {
+            id: id.into(),
+            timestamp: Timestamp::from_secs(ts_secs).unwrap(),
+            source: MessageSource {
+                chat: "100000010@lid".parse().unwrap(),
+                sender: "100000010@lid".parse().unwrap(),
+                is_from_me: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        (msg, info)
+    }
+
+    async fn commit_test_wasa_distribution(
+        client: &Arc<Client>,
+        msg: &wa::Message,
+        info: &Arc<MessageInfo>,
+    ) -> Result<(), SignalProtocolError> {
+        use wacore::libsignal::protocol::ReceivePlaintextCommit as _;
+        let padded = wacore::messages::MessageUtils::encode_and_pad(msg);
+        WasaReceiveCommit::new(client, info, 2)
+            .commit_plaintext(&padded)
+            .await
+    }
+
+    #[tokio::test]
+    async fn live_wasa_root_rejects_older_resend_and_survives_write_failures() {
+        let bot_jid = format!("{}@bot", crate::client::MUSE_BOT_USER);
+
+        // Part 1: Newer distribution (including DeviceSentMessage wrapper) must not be
+        // overwritten by an older resend.
+        let client = crate::test_utils::create_test_client().await;
+        client
+            .persistence_manager
+            .process_command(DeviceCommand::SetLid(Some(Jid::lid("100000010"))))
+            .await;
+
+        let (msg_new, info_new) = make_distribute_msg(&bot_jid, "LIVE-NEW", 200, 0x22, true);
+        commit_test_wasa_distribution(&client, &msg_new, &info_new)
+            .await
+            .unwrap();
+        assert_eq!(
+            client
+                .wasa()
+                .cached(&bot_jid)
+                .and_then(|h| h.state.active.map(|a| a.root_id)),
+            Some("LIVE-NEW".into())
+        );
+
+        let (msg_old, info_old) = make_distribute_msg(&bot_jid, "LIVE-OLD", 100, 0x11, false);
+        commit_test_wasa_distribution(&client, &msg_old, &info_old)
+            .await
+            .unwrap();
+        assert_eq!(
+            client
+                .wasa()
+                .cached(&bot_jid)
+                .and_then(|h| h.state.active.map(|a| a.root_id)),
+            Some("LIVE-NEW".into())
+        );
+        assert_eq!(
+            client
+                .persistence_manager
+                .backend()
+                .get_wasa_active_root_with_secret(&bot_jid)
+                .await
+                .unwrap()
+                .and_then(|h| h.state.active.map(|a| a.root_id)),
+            Some("LIVE-NEW".into())
+        );
+
+        // Part 2: DB write failure records failure, does not advance storage, and does not revive stale cache.
+        let fail_update = Arc::new(AtomicBool::new(false));
+        let (mut probe, _) = ProbeBackend::new();
+        probe.fail_before_method = Some(("apply_wasa_root_update", fail_update.clone()));
+        let secret_fail_client =
+            crate::test_utils::create_test_client_with_backend(Arc::new(probe)).await;
+        secret_fail_client
+            .persistence_manager
+            .process_command(DeviceCommand::SetLid(Some(Jid::lid("100000010"))))
+            .await;
+
+        let (msg_prev, info_prev) = make_distribute_msg(&bot_jid, "ROOT-PREV", 150, 0x21, false);
+        commit_test_wasa_distribution(&secret_fail_client, &msg_prev, &info_prev)
+            .await
+            .unwrap();
+        assert_eq!(secret_fail_client.wasa().db_failure_count(), 0);
+
+        fail_update.store(true, Ordering::SeqCst);
+        let (msg_fail, info_fail) = make_distribute_msg(&bot_jid, "ROOT-FAIL", 300, 0x33, false);
+        assert!(
+            commit_test_wasa_distribution(&secret_fail_client, &msg_fail, &info_fail)
+                .await
+                .is_err()
+        );
+        assert_eq!(secret_fail_client.wasa().db_failure_count(), 1);
+        let (msg_newest, info_newest) =
+            make_distribute_msg(&bot_jid, "ROOT-NEWEST", 400, 0x44, false);
+        assert!(
+            commit_test_wasa_distribution(&secret_fail_client, &msg_newest, &info_newest)
+                .await
+                .is_err()
+        );
+        assert_eq!(secret_fail_client.wasa().db_failure_count(), 2);
+        assert_eq!(
+            secret_fail_client
+                .persistence_manager
+                .backend()
+                .get_wasa_active_root_with_secret(&bot_jid)
+                .await
+                .unwrap()
+                .and_then(|h| h.state.active.map(|a| a.root_id)),
+            Some("ROOT-PREV".into())
+        );
+        let bot = bot_jid.parse().unwrap();
+        let mut prompt = wa::Message::default();
+        prompt.conversation = Some("prompt".into());
+        assert!(
+            secret_fail_client
+                .encrypt_wasa_message(&bot, "M-PENDING", &prompt, None)
+                .await
+                .is_err()
+        );
+        fail_update.store(false, Ordering::SeqCst);
+        commit_test_wasa_distribution(&secret_fail_client, &msg_newest, &info_newest)
+            .await
+            .unwrap();
+        let wrapped = secret_fail_client
+            .encrypt_wasa_message(&bot, "M-RECOVERED", &prompt, None)
+            .await
+            .unwrap();
+        let wrapped = waproto::codec::message_decode(&wrapped).unwrap();
+        assert_eq!(
+            wrapped
+                .secret_encrypted_message
+                .as_option()
+                .and_then(|s| s.target_message_key.as_option())
+                .and_then(|key| key.id.as_deref()),
+            Some("ROOT-NEWEST")
+        );
+
+        // Part 3: Fallback PN write when LID is initially unset must still hydrate on later LID read.
+        let pn_client = crate::test_utils::create_test_client().await;
+        let (msg_pn, info_pn) = make_distribute_msg(&bot_jid, "ROOT-PN", 250, 0x55, false);
+        commit_test_wasa_distribution(&pn_client, &msg_pn, &info_pn)
+            .await
+            .unwrap();
+        pn_client
+            .persistence_manager
+            .process_command(DeviceCommand::SetLid(Some(Jid::lid("100000010"))))
+            .await;
+        pn_client.wasa().clear_cache(&bot_jid);
+        let mut out_msg = wa::Message::default();
+        out_msg.conversation = Some("after lid".into());
+        let wrapped = pn_client
+            .encrypt_wasa_message(&bot_jid.parse().unwrap(), "M-PN-LID", &out_msg, None)
+            .await
+            .expect("stored sender_jid must hydrate even after LID is set");
+        let wrapped = waproto::codec::message_decode(&wrapped).unwrap();
+        assert_eq!(
+            wrapped
+                .secret_encrypted_message
+                .as_option()
+                .and_then(|s| s.target_message_key.as_option())
+                .and_then(|k| k.id.as_deref()),
+            Some("ROOT-PN")
+        );
+    }
+
+    #[tokio::test]
+    async fn serialized_app_state_and_live_updates_converge_cache_with_storage() {
+        let client = crate::test_utils::create_test_client().await;
+        client
+            .persistence_manager
+            .process_command(DeviceCommand::SetLid(Some(Jid::lid("100000010"))))
+            .await;
+        let bot_jid = format!("{}@bot", crate::client::MUSE_BOT_USER);
+
+        // Fire concurrent live distributions and AppState root updates for the same bot.
+        let mut tasks = Vec::new();
+        for i in 1..=8_i64 {
+            let c_live = Arc::clone(&client);
+            let bot = bot_jid.clone();
+            tasks.push(tokio::spawn(async move {
+                let (msg, info) =
+                    make_distribute_msg(&bot, &format!("LIVE-{i}"), 100 + i, i as u8, false);
+                commit_test_wasa_distribution(&c_live, &msg, &info)
+                    .await
+                    .unwrap();
+            }));
+
+            let c_app = Arc::clone(&client);
+            let bot2 = bot_jid.clone();
+            tasks.push(tokio::spawn(async move {
+                let update = wacore::store::traits::WasaRootUpdate::AppState {
+                    revision: wacore::store::traits::WasaAppStateRevision::complete(i as u64),
+                    sender_jid: "100000010@lid".into(),
+                    entries: vec![wacore::store::traits::WasaAppStateRootEntry {
+                        id: format!("APP-{i}"),
+                        secret: wacore::store::traits::MessageSecret::from_bytes(
+                            [0x80 + i as u8; 32],
+                        ),
+                        epoch: i,
+                        is_active: true,
+                    }],
+                };
+                c_app
+                    .wasa()
+                    .apply_update(
+                        c_app.persistence_manager.backend().as_ref(),
+                        &bot2,
+                        update,
+                        100 + i,
+                    )
+                    .await
+                    .unwrap();
+            }));
+        }
+        for t in tasks {
+            t.await.unwrap();
+        }
+
+        let stored = client
+            .persistence_manager
+            .backend()
+            .get_wasa_active_root_with_secret(&bot_jid)
+            .await
+            .unwrap();
+        let cached = client.wasa().cached(&bot_jid);
+        assert_eq!(cached, stored);
+    }
+
+    #[tokio::test]
+    async fn bot_request_welcome_exempt_without_root_while_ordinary_prompt_requires_key() {
+        let client = crate::test_utils::create_test_client().await;
+        client
+            .persistence_manager
+            .process_command(DeviceCommand::SetLid(Some(Jid::lid("100000010"))))
+            .await;
+        let muse_bot: Jid = format!("{}@bot", crate::client::MUSE_BOT_USER)
+            .parse()
+            .unwrap();
+
+        let mut direct_welcome = wa::Message::default();
+        direct_welcome
+            .protocol_message
+            .get_or_insert_default()
+            .r#type = Some(wa::message::protocol_message::Type::RequestWelcomeMessage);
+        assert!(wacore::send::is_bot_request_welcome_message(
+            &direct_welcome
+        ));
+
+        let mut wrapped_welcome = wa::Message::default();
+        wrapped_welcome
+            .bot_invoke_message
+            .get_or_insert_default()
+            .message = waproto::protobuf::MessageField::some(direct_welcome.clone());
+        assert!(wacore::send::is_bot_request_welcome_message(
+            &wrapped_welcome
+        ));
+
+        // Sending without a root secret: welcome is exempt, ordinary prompt is rejected.
+        let mut ordinary_prompt = wa::Message::default();
+        ordinary_prompt.conversation = Some("hello muse".into());
+        assert!(!wacore::send::is_bot_request_welcome_message(
+            &ordinary_prompt
+        ));
+
+        let prompt_err = client
+            .encrypt_wasa_message(&muse_bot, "M-PROMPT", &ordinary_prompt, None)
+            .await;
+        assert!(prompt_err.is_err());
     }
 }

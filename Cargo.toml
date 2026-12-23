@@ -11,7 +11,7 @@ path = "src/main.rs"
 
 [workspace]
 resolver = "3"
-members = ["lib/*", "plugin", "vendor/whatsapp-rust"]
+members = ["lib/*", "plugin"]
 # Tanpa ini `cargo test` di root package hanya menguji binary, bukan crate
 # oktz-* dan plugin — test ribuan plugin jadi tidak jalan diam-diam.
 default-members = [".", "lib/*", "plugin"]
@@ -61,16 +61,19 @@ codegen-units = 1
 strip = true
 panic = "unwind"
 
-# Vendor wacore 0.8.0 dengan dua divergensi: `PairCodeUtils::validate_code`
+# Vendor wacore 0.9.0 dengan divergensi lokal: `PairCodeUtils::validate_code`
 # menerima A-Z0-9 penuh (bukan hanya alfabet Crockford) supaya kode pairing
 # custom `OKTZZLAH` dari bot JS diterima; `MediaType::LinkThumbnail.upload_path()`
-# = "/mms/image" (paritas Baileys `MEDIA_PATH_MAP`). Detail di
-# vendor/wacore/src/pair_code.rs dan vendor/wacore/src/download.rs.
+# = "/mms/image" (paritas Baileys `MEDIA_PATH_MAP`); field `group_targeted` /
+# `decrypt_fail_hide`, hook kegagalan enkripsi sesi, dan pembersihan marker
+# prekey yatim. Detail di vendor/wacore/src/pair_code.rs, download.rs,
+# types/events.rs, send.rs, dan store/signal_cache.rs.
 [patch.crates-io]
 wacore = { path = "vendor/wacore" }
-# Vendor 0.8.0 dengan `<biz>` nested kembali ke bentuk minimal 0.7: atribut
+# Vendor 0.9.0 dengan `<biz>` nested kembali ke bentuk minimal 0.7: atribut
 # actual_actors/host_storage/privacy_mode_ts dan anak quality_control sengaja
-# dihilangkan karena memicu banner "layanan aman dari Meta" di klien.
+# dihilangkan karena memicu banner "layanan aman dari Meta" di klien. Plus
+# `send_group_targeted` untuk plugin SPR.
 whatsapp-rust = { path = "vendor/whatsapp-rust" }
 # Vendor hanya untuk field `StickerMessage.audioMessage` (sound sticker) yang
 # belum ada di descriptor upstream 0.7.0; lihat LOCAL_FIELDS di build.rs-nya.

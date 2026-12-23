@@ -103,6 +103,8 @@ pub enum ClientBuilderError {
     MissingHttpClient,
     #[error("background saver interval must be greater than zero")]
     InvalidBackgroundSaverInterval,
+    #[error("ack queue limits must be at least the defaults and at most 65536 items")]
+    InvalidAckQueueLimits,
     #[cfg(feature = "plugins")]
     #[cfg_attr(docsrs, doc(cfg(feature = "plugins")))]
     #[error("plugin install timeout must be greater than zero")]
@@ -178,6 +180,8 @@ pub struct ClientOptions {
     pub wanted_pre_key_count: Option<usize>,
     /// Optional `(burst, refill_per_minute)` override for outbound retry resends.
     pub resend_rate_limit: Option<(u32, u32)>,
+    /// Limits of the deferred transport ACK queue.
+    pub ack_queue_limits: crate::AckQueueLimits,
     /// `None` disables periodic persistence; zero is rejected during build.
     pub background_saver_interval: Option<Duration>,
     /// Stanzas processed concurrently while the offline backlog drains.
@@ -186,6 +190,8 @@ pub struct ClientOptions {
     /// clamped to the same range. Per-chat ordering is unaffected — the chat
     /// lane owns that regardless of pool width.
     pub offline_drain_permits: usize,
+    /// Post-quantum (PQXDH) 1:1 sessions; see [`ClientBuilder::with_pq_signal_policy`].
+    pub pq_signal_policy: crate::pq_signal::PqSignalPolicy,
 }
 
 impl Default for ClientOptions {
@@ -201,8 +207,10 @@ impl Default for ClientOptions {
             additional_static_media_hosts: Vec::new(),
             wanted_pre_key_count: None,
             resend_rate_limit: None,
+            ack_queue_limits: crate::AckQueueLimits::default(),
             background_saver_interval: None,
             offline_drain_permits: 0,
+            pq_signal_policy: crate::pq_signal::PqSignalPolicy::default(),
         }
     }
 }
@@ -245,10 +253,70 @@ impl Default for ClientBuilder {
 
 impl ClientBuilder {
     /// Select a registered primary-mobile profile. Supply an explicit mobile transport factory.
+    /// The last mobile session setter replaces the previous role and session.
     #[cfg(feature = "mobile-core")]
     pub fn with_mobile_session(mut self, session: Arc<crate::RegisteredMobileSession>) -> Self {
-        self.extensions_mut().mobile_session = Some(session);
+        self.extensions_mut().mobile_session =
+            Some(crate::mobile_session::MobileSession::Primary(session));
         self
+    }
+
+    /// Select a native companion profile. The last mobile session setter wins.
+    #[cfg(feature = "mobile-core")]
+    pub fn with_mobile_companion_session(
+        mut self,
+        session: Arc<crate::MobileCompanionSession>,
+    ) -> Self {
+        self.extensions_mut().mobile_session =
+            Some(crate::mobile_session::MobileSession::Companion(session));
+        self
+    }
+
+    #[cfg(feature = "mobile-core")]
+    pub(crate) fn has_primary_mobile_session(&self) -> bool {
+        self.mobile_session()
+            .is_some_and(|session| session.primary().is_some())
+    }
+
+    #[cfg(feature = "mobile-core")]
+    pub(crate) fn mobile_companion_session(&self) -> Option<&Arc<crate::MobileCompanionSession>> {
+        self.mobile_session()
+            .and_then(|session| session.companion())
+    }
+
+    #[cfg(feature = "mobile-core")]
+    fn mobile_session(&self) -> Option<&crate::mobile_session::MobileSession> {
+        self.extensions
+            .as_deref()
+            .and_then(|extensions| extensions.mobile_session.as_ref())
+    }
+
+    pub(crate) fn has_mobile_session(&self) -> bool {
+        #[cfg(feature = "mobile-core")]
+        {
+            self.mobile_session().is_some()
+        }
+        #[cfg(not(feature = "mobile-core"))]
+        {
+            false
+        }
+    }
+
+    pub(crate) fn validate_persisted_session(
+        &self,
+        manager: &PersistenceManager,
+    ) -> Result<(), ClientBuilderError> {
+        let snapshot = manager.get_device_snapshot();
+        if snapshot.mobile_session.is_some() != self.has_mobile_session() {
+            return Err(ClientBuilderError::MobileSessionConfiguration(
+                "persisted role mismatch",
+            ));
+        }
+        #[cfg(feature = "mobile-core")]
+        if let Some(session) = self.mobile_session() {
+            session.validate_device(&snapshot)?;
+        }
+        Ok(())
     }
 
     /// Create an empty builder. All four platform dependencies are required.
@@ -587,6 +655,13 @@ impl ClientBuilder {
         self
     }
 
+    /// Choose whether the client uploads Kyber prekeys and creates
+    /// post-quantum (PQXDH) 1:1 sessions; see [`crate::PqSignalPolicy`].
+    pub fn with_pq_signal_policy(mut self, policy: crate::pq_signal::PqSignalPolicy) -> Self {
+        self.options.pq_signal_policy = policy;
+        self
+    }
+
     /// Choose who announces the account's own `available` presence; see
     /// [`PresencePolicy`].
     pub fn with_presence_policy(mut self, policy: PresencePolicy) -> Self {
@@ -614,6 +689,14 @@ impl ClientBuilder {
     /// Override the outbound retry token bucket's burst and per-minute refill.
     pub fn with_resend_rate_limit(mut self, burst: u32, refill_per_min: u32) -> Self {
         self.options.resend_rate_limit = Some((burst, refill_per_min));
+        self
+    }
+
+    /// Size the deferred transport ACK queue, for accounts that receive large
+    /// bursts of receipts. See [`crate::AckQueueLimits`].
+    pub fn with_ack_queue_limits(mut self, items: usize, bytes: usize) -> Self {
+        self.options.ack_queue_limits.items = items;
+        self.options.ack_queue_limits.bytes = bytes;
         self
     }
 
@@ -734,27 +817,9 @@ impl ClientBuilder {
                 .as_ref()
                 .cloned()
                 .ok_or(ClientBuilderError::MissingPersistenceManager)?;
-            let persisted_mobile = persistence_manager
-                .get_device_snapshot()
-                .mobile_session
-                .is_some();
+            self.validate_persisted_session(&persistence_manager)?;
             #[cfg(feature = "mobile-core")]
-            let mobile = self
-                .extensions
-                .as_deref()
-                .and_then(|extensions| extensions.mobile_session.as_ref());
-            #[cfg(feature = "mobile-core")]
-            let configured_mobile = mobile.is_some();
-            #[cfg(not(feature = "mobile-core"))]
-            let configured_mobile = false;
-            if persisted_mobile != configured_mobile {
-                return Err(ClientBuilderError::MobileSessionConfiguration(
-                    "persisted role mismatch",
-                ));
-            }
-            #[cfg(feature = "mobile-core")]
-            if let Some(session) = mobile {
-                session.validate_device(&persistence_manager.get_device_snapshot())?;
+            if self.has_mobile_session() {
                 let clock = runtime.instance_clock().ok_or(
                     ClientBuilderError::MobileSessionConfiguration("missing instance clock"),
                 )?;
@@ -789,6 +854,14 @@ impl ClientBuilder {
                 .cloned()
                 .ok_or(ClientBuilderError::MissingHttpClient)?;
 
+            let (ack, min) = (
+                self.options.ack_queue_limits,
+                crate::AckQueueLimits::default(),
+            );
+            let items = min.items..=crate::inbound_queue::MAX_ACK_QUEUE_ITEMS;
+            if !items.contains(&ack.items) || ack.bytes < min.bytes {
+                return Err(ClientBuilderError::InvalidAckQueueLimits);
+            }
             if self.options.background_saver_interval == Some(Duration::ZERO) {
                 return Err(ClientBuilderError::InvalidBackgroundSaverInterval);
             }
@@ -926,11 +999,18 @@ impl ClientBuilder {
             client.ab_props.watch_many(&options.watched_ab_props).await;
         }
         client.set_presence_policy(options.presence_policy);
+        client.set_pq_signal_policy(options.pq_signal_policy);
         if let Some(count) = options.wanted_pre_key_count {
             client.set_wanted_pre_key_count(count);
         }
         if let Some((burst, refill_per_min)) = options.resend_rate_limit {
             client.set_resend_rate_limit(burst, refill_per_min);
+        }
+        if options.ack_queue_limits != crate::AckQueueLimits::default() {
+            let queues =
+                crate::inbound_queue::QueueBudgets::with_ack_limits(options.ack_queue_limits);
+            let installed = client.inbound_queues.set(Box::new(queues)).is_ok();
+            debug_assert!(installed, "ACK limits must be set before the first stanza");
         }
         if let Some(meter) = self.alloc_meter {
             let _ = client.alloc_meter.set(meter);
@@ -1169,7 +1249,7 @@ impl Drop for ClientConstructionGuard {
 #[derive(Default)]
 pub(super) struct ClientExtensions {
     #[cfg(feature = "mobile-core")]
-    pub(super) mobile_session: Option<Arc<crate::RegisteredMobileSession>>,
+    pub(super) mobile_session: Option<crate::mobile_session::MobileSession>,
     pub(super) inbound_durability_hook: Option<Arc<dyn InboundDurabilityHook>>,
     pub(super) history_sync_capture_hook: Option<Arc<dyn HistorySyncCaptureHook>>,
     pub(super) history_sync_durability_hook: Option<Arc<dyn HistorySyncDurabilityHook>>,
@@ -1611,7 +1691,7 @@ mod tests {
         assert!(client.inbound_durability_hook.get().is_none());
         assert!(client.history_sync_capture_hook.get().is_none());
         assert!(Arc::ptr_eq(
-            client.history_sync_durability_hook.get().unwrap(),
+            client.history_sync_durability_hook().unwrap(),
             &hook
         ));
 
@@ -2264,6 +2344,47 @@ mod tests {
         assert_eq!(spawns.load(Ordering::SeqCst), before + 1);
         assert!(!client.major_sync_task_sender.is_closed());
         client.signal_shutdown_sync();
+    }
+
+    #[tokio::test]
+    async fn ack_queue_limits_reach_the_budget_and_the_worker() {
+        let client = complete_builder()
+            .await
+            .with_ack_queue_limits(4096, 1024 * 1024)
+            .build()
+            .await
+            .expect("custom ACK limits")
+            .into_client();
+        assert_eq!(client.inbound_queues().ack.available(), 1024 * 1024);
+        assert_eq!(client.inbound_queues().ack_limits().items, 4096);
+
+        let min = crate::AckQueueLimits::default();
+        let max_items = crate::inbound_queue::MAX_ACK_QUEUE_ITEMS;
+        for (items, bytes) in [
+            (min.items - 1, min.bytes),
+            (min.items, min.bytes - 1),
+            (max_items + 1, min.bytes),
+            (usize::MAX, min.bytes),
+        ] {
+            let result = complete_builder()
+                .await
+                .with_ack_queue_limits(items, bytes)
+                .build()
+                .await;
+            assert!(
+                matches!(result, Err(ClientBuilderError::InvalidAckQueueLimits)),
+                "items={items} bytes={bytes}"
+            );
+        }
+
+        let client = complete_builder()
+            .await
+            .with_ack_queue_limits(max_items, min.bytes)
+            .build()
+            .await
+            .expect("largest item limit")
+            .into_client();
+        assert_eq!(client.inbound_queues().ack_limits().items, max_items);
     }
 
     #[tokio::test]

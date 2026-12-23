@@ -29,6 +29,13 @@ pub struct PreKeyFetchOutcome {
 
 pub struct PreKeyUtils;
 
+pub(crate) fn companion_identity_bytes<'a>(node: &'a NodeRef<'_>) -> Option<&'a [u8]> {
+    let keys = node.get_optional_child("keys").unwrap_or(node);
+    node.get_optional_child("device-identity")
+        .or_else(|| keys.get_optional_child("device-identity"))
+        .and_then(|node| node.content_bytes())
+}
+
 #[derive(Debug, thiserror::Error)]
 #[error("<list> not found in pre-key response")]
 pub struct MissingPreKeyList;
@@ -114,6 +121,37 @@ pub fn try_compute_key_bundle_digest<'a, E>(
     Ok(hasher.finalize().into())
 }
 
+/// SHA-256 digest of a key bundle that includes Kyber keys, as
+/// `WARequestPreKeyDigestProtocol` computes it for a 32-byte server hash:
+/// identity, signed prekey, its signature, the listed classic prekeys in
+/// server order, then the Kyber last-resort key and its signature, then the
+/// listed one-time Kyber keys sorted by ID. The caller sorts `kyber_pubkeys`.
+pub fn try_compute_pq_key_bundle_digest<'a, E>(
+    identity_pub_key: &[u8],
+    signed_prekey_pub: &[u8],
+    signed_prekey_signature: &[u8],
+    prekey_pubkeys: impl IntoIterator<Item = Result<&'a [u8], E>>,
+    kyber_last_resort: Option<(&[u8], &[u8])>,
+    kyber_pubkeys: impl IntoIterator<Item = impl AsRef<[u8]>>,
+) -> Result<[u8; 32], E> {
+    use sha2::Digest;
+    let mut hasher = sha2::Sha256::new();
+    hasher.update(identity_pub_key);
+    hasher.update(signed_prekey_pub);
+    hasher.update(signed_prekey_signature);
+    for pk in prekey_pubkeys {
+        hasher.update(pk?);
+    }
+    if let Some((public, signature)) = kyber_last_resort {
+        hasher.update(public);
+        hasher.update(signature);
+    }
+    for pk in kyber_pubkeys {
+        hasher.update(pk);
+    }
+    Ok(hasher.finalize().into())
+}
+
 /// Extract the `publicKey` field (tag 2) from a protobuf-encoded
 /// PreKeyRecordStructure without a full prost decode.
 ///
@@ -190,6 +228,16 @@ fn decode_varint(buf: &[u8]) -> Option<(u64, usize)> {
 
 impl PreKeyUtils {
     pub fn build_fetch_prekeys_request(jids: &[Jid], reason: Option<&str>) -> Node {
+        Self::build_fetch_prekeys_request_with_pq(jids, reason, false)
+    }
+
+    /// [`Self::build_fetch_prekeys_request`] with `pqsupport="true"` on the
+    /// `<key>` node when `pq_support` is set.
+    pub fn build_fetch_prekeys_request_with_pq(
+        jids: &[Jid],
+        reason: Option<&str>,
+        pq_support: bool,
+    ) -> Node {
         let user_nodes = jids.iter().map(|jid| {
             let mut user_builder = NodeBuilder::new("user").attr("jid", jid);
             if let Some(r) = reason {
@@ -198,7 +246,11 @@ impl PreKeyUtils {
             user_builder.build()
         });
 
-        NodeBuilder::new("key").children(user_nodes).build()
+        let mut key = NodeBuilder::new("key");
+        if pq_support {
+            key = key.attr("pqsupport", "true");
+        }
+        key.children(user_nodes).build()
     }
 
     pub fn build_upload_prekeys_request<'a>(
@@ -443,6 +495,14 @@ impl PreKeyUtils {
             identity_key,
         )?;
 
+        // Only a `pqsupport` fetch returns `<pqkey>`. Its signature is checked
+        // when the bundle is processed, where a forged key fails the session.
+        if let Some(kyber) = crate::iq::prekeys::KyberPreKeyNode::from_bundle_node(keys_node)
+            .or_else(|| crate::iq::prekeys::KyberPreKeyNode::from_bundle_node(node))
+        {
+            bundle = bundle.with_kyber_pre_key(kyber.id.into(), kyber.public, &kyber.signature)?;
+        }
+
         // Companion devices (device != 0) carry a <device-identity> that ADV-binds
         // the fetched identity key to the account, so a relay can't substitute a
         // fabricated identity. Matches WA Web SessionApi.createSignalSession. The
@@ -451,13 +511,7 @@ impl PreKeyUtils {
         // primary identity from the store (`account_identity`). Invalid → reject
         // the bundle. A missing certificate or primary identity also fails closed.
         if jid.device != 0 {
-            let device_identity = node
-                .get_optional_child("device-identity")
-                .or_else(|| keys_node.get_optional_child("device-identity"))
-                .and_then(|n| match n.content.as_ref() {
-                    Some(NodeContentRef::Bytes(b)) => Some(b),
-                    _ => None,
-                });
+            let device_identity = companion_identity_bytes(node);
             match device_identity {
                 Some(di) => match crate::adv::validate_adv_with_identity_key(
                     di,

@@ -13,7 +13,7 @@
 edition = "2024"
 rust-version = "1.95"
 name = "waproto"
-version = "0.8.0"
+version = "0.9.0"
 authors = ["João Lucas <jlucaso@hotmail.com>"]
 build = "build.rs"
 exclude = ["generated-api.snapshot"]
@@ -47,6 +47,10 @@ serde-snake-case = ["serde-deserialize"]
 [lib]
 name = "waproto"
 path = "src/lib.rs"
+
+[[test]]
+name = "adv_key_index_account_type"
+path = "tests/adv_key_index_account_type.rs"
 
 [[test]]
 name = "build_freshness"
@@ -109,7 +113,7 @@ version = "1.12"
 default-features = false
 
 [dependencies.hashbrown]
-version = "0.15.5"
+version = "0.17.1"
 features = [
     "default-hasher",
     "serde",

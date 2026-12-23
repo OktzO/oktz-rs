@@ -13,10 +13,8 @@
 edition = "2024"
 rust-version = "1.95"
 name = "whatsapp-rust-sqlite-storage"
-version = "0.8.0"
+version = "0.9.0"
 authors = ["João Lucas <jlucaso@hotmail.com>"]
-# build.rs milik 0.8 tidak ada di crate registry (build = false); generator
-# wire sudah di-commit sebagai src/wire.generated.rs, jadi tidak dibutuhkan.
 build = false
 autolib = false
 autobins = false
@@ -38,8 +36,7 @@ ignored = [
 bundled-sqlite = ["libsqlite3-sys/bundled"]
 # VENDORED: tanpa `bundled-sqlite` — libsql-ffi sudah compile sqlite3.c;
 # diesel resolve simbolnya dari sana. Dua copy = duplicate symbol saat
-# link statis (CI +crt-static). SQLite ter-link = 3.47.0 (libsql) — di
-# bawah 3.54 yang diminta RUSTSEC-2026-0459; cek-nya test-only.
+# link statis (CI +crt-static).
 default = []
 instance-clock = ["wacore/instance-clock"]
 js = [
@@ -53,6 +50,14 @@ wasm-test = ["js"]
 [lib]
 name = "whatsapp_rust_sqlite_storage"
 path = "src/lib.rs"
+
+[[example]]
+name = "msg_secret_storage"
+path = "examples/msg_secret_storage.rs"
+
+[[example]]
+name = "per_connection_memory"
+path = "examples/per_connection_memory.rs"
 
 [[test]]
 name = "appstate_commit_atomicity"
@@ -82,6 +87,31 @@ path = "tests/tc_token_contract.rs"
 name = "upgrade_restart"
 path = "tests/upgrade_restart.rs"
 
+[[bench]]
+name = "prepared_hot_paths"
+path = "benches/prepared_hot_paths.rs"
+harness = false
+
+[[bench]]
+name = "signal_cache_contention"
+path = "benches/signal_cache_contention.rs"
+harness = false
+
+[[bench]]
+name = "signal_flush"
+path = "benches/signal_flush.rs"
+harness = false
+
+[[bench]]
+name = "store_contention"
+path = "benches/store_contention.rs"
+harness = false
+
+[[bench]]
+name = "store_shapes"
+path = "benches/store_shapes.rs"
+harness = false
+
 [dependencies.async-trait]
 version = "0.1.91"
 
@@ -99,10 +129,7 @@ features = [
 default-features = false
 
 [dependencies.libsqlite3-sys]
-# VENDORED: workspace [patch.crates-io] memaksa ke vendor/libsqlite3-sys 0.37
-# (bukan 0.40 upstream). Pemakaian `libsqlite3_sys` di source ini hanya
-# `sqlite3_memory_used()` (test-only, reader_lifecycle_tests) yang sudah ada
-# di binding 0.37.
+# VENDORED: workspace [patch.crates-io] memaksa ke vendor/libsqlite3-sys 0.37.
 version = "0.37"
 optional = true
 default-features = false
@@ -131,19 +158,19 @@ features = [
 default-features = false
 
 [dependencies.wacore]
-version = "0.8.0"
+version = "0.9.0"
 default-features = false
 
 [dependencies.wacore-binary]
-version = "0.8.0"
+version = "0.9.0"
 default-features = false
 
 [dependencies.wacore-derive]
-version = "0.8.0"
+version = "0.9.0"
 features = ["verify-protobuf"]
 
 [dependencies.waproto]
-version = "0.8.0"
+version = "0.9.0"
 
 [dev-dependencies.diesel_migrations]
 version = "2.4.0"

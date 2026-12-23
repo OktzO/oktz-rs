@@ -13,7 +13,7 @@
 edition = "2024"
 rust-version = "1.95"
 name = "wacore"
-version = "0.8.0"
+version = "0.9.0"
 authors = ["João Lucas <jlucaso@hotmail.com>"]
 build = "build.rs"
 exclude = ["/src/voip/mlow/testdata/wasm_fe.cbor.zst"]
@@ -80,6 +80,10 @@ path = "tests/appstate_mac_test.rs"
 [[test]]
 name = "base_message"
 path = "tests/base_message.rs"
+
+[[test]]
+name = "batched_sync_outcome_public"
+path = "tests/batched_sync_outcome_public.rs"
 
 [[test]]
 name = "binary_protocol_test"
@@ -378,7 +382,7 @@ version = "1"
 version = "0.4"
 
 [dependencies.metrics]
-version = "0.24"
+version = "0.25"
 optional = true
 
 [dependencies.portable-atomic]
@@ -401,7 +405,10 @@ version = "0.5"
 
 [dependencies.serde_json]
 version = "1.0"
-features = ["std"]
+features = [
+    "raw_value",
+    "std",
+]
 default-features = false
 
 [dependencies.sha1]
@@ -422,6 +429,7 @@ default-features = false
 
 [dependencies.subtle]
 version = "2.6"
+features = ["core_hint_black_box"]
 default-features = false
 
 [dependencies.thiserror]
@@ -434,25 +442,25 @@ optional = true
 default-features = false
 
 [dependencies.wacore-appstate]
-version = "0.8.0"
+version = "0.9.0"
 default-features = false
 
 [dependencies.wacore-binary]
-version = "0.8.0"
+version = "0.9.0"
 features = ["serde"]
 default-features = false
 
 [dependencies.wacore-derive]
-version = "0.8.0"
+version = "0.9.0"
 
 [dependencies.wacore-libsignal]
-version = "0.8.0"
+version = "0.9.0"
 
 [dependencies.wacore-noise]
-version = "0.8.0"
+version = "0.9.0"
 
 [dependencies.waproto]
-version = "0.8.0"
+version = "0.9.0"
 
 [dependencies.zerocopy]
 version = "0.8.55"
@@ -487,6 +495,14 @@ features = [
     "alloc",
     "async-await",
     "executor",
+]
+default-features = false
+
+[dev-dependencies.libcrux-ml-kem]
+version = "=0.0.12"
+features = [
+    "mlkem1024",
+    "mlkem512",
 ]
 default-features = false
 
