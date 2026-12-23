@@ -6,7 +6,7 @@
 //! [`crate::sock_client::SockKlien`].
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
@@ -47,6 +47,16 @@ fn waktu_log() -> String {
         .to_string()
 }
 
+fn jadwal_berikut(jadwal: Instant, sekarang: Instant, frame_ms: u64) -> (Instant, Duration) {
+    let frame = Duration::from_millis(frame_ms);
+    let target = jadwal + frame;
+    if sekarang >= target {
+        (sekarang + frame, sekarang.duration_since(jadwal))
+    } else {
+        (target, Duration::ZERO)
+    }
+}
+
 struct Track {
     samples: Arc<Vec<i16>>,
     pos: usize,
@@ -56,6 +66,9 @@ struct CallAudio {
     track: Mutex<Option<Track>>,
     ended: AtomicBool,
     abort: Mutex<Option<tokio::task::AbortHandle>>,
+    frame_terkirim: AtomicU64,
+    pacing_telat: AtomicU64,
+    pacing_telat_maks_ms: AtomicU64,
 }
 
 impl CallAudio {
@@ -64,7 +77,20 @@ impl CallAudio {
             track: Mutex::new(None),
             ended: AtomicBool::new(false),
             abort: Mutex::new(None),
+            frame_terkirim: AtomicU64::new(0),
+            pacing_telat: AtomicU64::new(0),
+            pacing_telat_maks_ms: AtomicU64::new(0),
         }
+    }
+
+    fn catat_frame(&self) {
+        self.frame_terkirim.fetch_add(1, Ordering::Relaxed);
+    }
+
+    fn catat_telat(&self, telat: Duration) {
+        self.pacing_telat.fetch_add(1, Ordering::Relaxed);
+        let ms = telat.as_millis() as u64;
+        self.pacing_telat_maks_ms.fetch_max(ms, Ordering::Relaxed);
     }
 
     fn pasang_abort(&self, handle: tokio::task::AbortHandle) {
@@ -288,17 +314,31 @@ impl CallHub {
         let group2 = group.to_string();
         let audio2 = Arc::downgrade(audio);
         let join = rt.spawn(async move {
-            let mut jadwal = tokio::time::Instant::now();
+            let mut jadwal = Instant::now();
+            let mut log_telat_terakhir: Option<Instant> = None;
             loop {
-                tokio::time::sleep_until(jadwal).await;
-                jadwal += Duration::from_millis(FRAME_MS);
+                tokio::time::sleep_until(tokio::time::Instant::from_std(jadwal)).await;
+                let (berikut, telat) = jadwal_berikut(jadwal, Instant::now(), FRAME_MS);
+                jadwal = berikut;
                 let Some(audio) = audio2.upgrade() else {
                     break;
                 };
                 if audio.ended.load(Ordering::Relaxed) {
                     break;
                 }
+                if !telat.is_zero() {
+                    audio.catat_telat(telat);
+                    let sekarang = Instant::now();
+                    if log_telat_terakhir
+                        .is_none_or(|t| sekarang.duration_since(t) >= Duration::from_secs(1))
+                        && let Some(hub) = weak.upgrade()
+                    {
+                        hub.push_log(format!("pacing telat {}ms", telat.as_millis()));
+                        log_telat_terakhir = Some(sekarang);
+                    }
+                }
                 let (frame, selesai) = audio.frame_berikut();
+                audio.catat_frame();
                 drop(audio);
                 // Jangan pakai try_send: frame yang dibuang bikin lompatan audio
                 // (patah-patah). Backpressure lebih baik daripada audio hilang.
@@ -346,23 +386,72 @@ impl CallHub {
             let weak_ev = Arc::downgrade(self);
             rt.spawn(async move {
                 while let Ok(ev) = events.recv().await {
-                    match ev {
+                    let teks = match ev {
+                        CallEvent::RelayAllocated => "relay allocated".to_string(),
+                        CallEvent::MediaConnected => "media connected".to_string(),
                         CallEvent::MediaSetupFailed(err) => {
-                            if let Some(hub) = weak_ev.upgrade() {
-                                hub.push_log(format!("error media setup gagal: {err}"));
-                            }
+                            format!("error media setup gagal: {err}")
                         }
                         CallEvent::RelayAllocateFailed(code) => {
-                            if let Some(hub) = weak_ev.upgrade() {
-                                hub.push_log(format!("error relay allocate gagal: {code}"));
-                            }
+                            format!("error relay allocate gagal: {code}")
                         }
                         CallEvent::RelayAllocateTimedOut => {
-                            if let Some(hub) = weak_ev.upgrade() {
-                                hub.push_log("error relay allocate timeout");
-                            }
+                            "error relay allocate timeout".to_string()
                         }
-                        _ => {}
+                        CallEvent::RelayReconnectTimedOut => {
+                            "error relay reconnect timeout".to_string()
+                        }
+                        CallEvent::OutboundMediaDropped {
+                            video_access_units,
+                            packets,
+                        } => format!(
+                            "drop outbound packets={packets} videoAu={video_access_units}"
+                        ),
+                        CallEvent::AudioSilent {
+                            silent_for_ms,
+                            rtp_received,
+                            frames_produced,
+                            dominant_reason,
+                        } => format!(
+                            "audio silent {silent_for_ms}ms rtp={rtp_received} produced={frames_produced} alasan={dominant_reason:?}"
+                        ),
+                        CallEvent::AudioReceptionStalled { silent_for_ms } => {
+                            format!("audio reception stalled {silent_for_ms}ms")
+                        }
+                        CallEvent::GroupRekeyFailed => {
+                            "error group rekey gagal".to_string()
+                        }
+                        CallEvent::GroupControlRejected { control } => {
+                            format!("error grup control ditolak: {control:?}")
+                        }
+                        CallEvent::AudioCodecSwitched {
+                            from,
+                            to,
+                            source,
+                            packets_observed,
+                        } => format!(
+                            "codec switch {from:?}->{to:?} sumber={source:?} paket={packets_observed}"
+                        ),
+                        CallEvent::AudioCodecSourceIsFixed {
+                            sending,
+                            peer_expects,
+                            source,
+                        } => format!(
+                            "error codec fixed kirim={sending:?} peer={peer_expects:?} sumber={source:?}"
+                        ),
+                        CallEvent::AudioFormatMismatch {
+                            expected_rate,
+                            received_rates,
+                        } => format!(
+                            "error format mismatch harap={expected_rate} terima={received_rates:?}"
+                        ),
+                        CallEvent::Closed(reason) => {
+                            format!("media closed: {reason:?}")
+                        }
+                        _ => continue,
+                    };
+                    if let Some(hub) = weak_ev.upgrade() {
+                        hub.push_log(teks);
                     }
                 }
             });
@@ -371,6 +460,10 @@ impl CallHub {
             call.wait_ended().await;
             sesi.ended.store(true, Ordering::Relaxed);
             let was_playing = sesi.audio.akhiri();
+            let frames = sesi.audio.frame_terkirim.load(Ordering::Relaxed);
+            let pacing_telat = sesi.audio.pacing_telat.load(Ordering::Relaxed);
+            let pacing_maks = sesi.audio.pacing_telat_maks_ms.load(Ordering::Relaxed);
+            let stats = sesi.call.media_stats();
             let hub = weak.upgrade();
             let masih = if let Some(hub) = &hub {
                 let mut st = hub.inner.lock().unwrap_or_else(|e| e.into_inner());
@@ -390,6 +483,20 @@ impl CallHub {
             };
             if let Some(hub) = hub {
                 hub.push_log(format!("state {group2} ended"));
+                hub.push_log(format!(
+                    "stats {group2} frame={frames} pacingTelat={pacing_telat} pacingMaksMs={pacing_maks} rtpMasuk={} decode={} foreignDecode={} conceal={} tanpaEncoder={} trimSamples={} srtpGagal={} inboundDrop={} sinkDrop={} codecSwitch={} ptTakDikenal={}",
+                    stats.rtp_received,
+                    stats.audio_frames_decoded,
+                    stats.foreign_frames_decoded,
+                    stats.audio_frames_concealed,
+                    stats.outbound_frames_without_encoder,
+                    stats.playout_trimmed_samples,
+                    stats.srtp_unprotect_failed,
+                    stats.inbound_pipe_dropped,
+                    stats.audio_sink_dropped,
+                    stats.codec_switches,
+                    stats.rtp_payload_type_unexpected,
+                ));
                 if masih && was_playing {
                     hub.kirim_teks(&group2, "Audio berhenti: call ended").await;
                 }
@@ -754,6 +861,18 @@ mod tests {
         let (frame, selesai) = audio.frame_berikut();
         assert_eq!(frame, vec![0; FRAME_SAMPLES]);
         assert!(!selesai);
+    }
+
+    #[test]
+    fn jadwal_berikut_tidak_mengejar_tick_telat() {
+        let t0 = Instant::now();
+        let (next, telat) = jadwal_berikut(t0, t0 + Duration::from_millis(15), 60);
+        assert_eq!(next, t0 + Duration::from_millis(60));
+        assert!(telat.is_zero());
+
+        let (next, telat) = jadwal_berikut(t0, t0 + Duration::from_millis(200), 60);
+        assert_eq!(next, t0 + Duration::from_millis(260));
+        assert_eq!(telat, Duration::from_millis(200));
     }
 
     #[test]
