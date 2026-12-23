@@ -299,7 +299,11 @@ pub fn build_initial_group_offer(
         );
     }
     children.push(NodeBuilder::new("net").attr("medium", "3").build());
-    children.push(NodeBuilder::new("group_info").children(users).build());
+    let mut group_info = NodeBuilder::new("group_info");
+    if params.voice_chat {
+        group_info = group_info.attr("joinable", "1");
+    }
+    children.push(group_info.children(users).build());
 
     let mut action = call_action("offer", params.call_id, params.call_creator, children);
     if let Some(group_jid) = params.group_jid {
@@ -309,6 +313,7 @@ pub fn build_initial_group_offer(
         action.attrs.insert("group-jid", group_jid);
     }
     if params.voice_chat {
+        action.attrs.insert("joinable", "1");
         action.attrs.insert("lightweight", "1");
     }
     Ok(call_wrap(
@@ -1982,9 +1987,18 @@ mod tests {
         })
         .expect("valid voice chat offer");
         let offer = action(&node);
-        assert_eq!(
-            offer.attrs.get("lightweight").map(|value| value.as_str()),
-            Some("1"),
+        assert!(
+            offer
+                .attrs
+                .get("joinable")
+                .is_some_and(|value| value.as_str() == "1"),
+            "members must be able to join from the banner"
+        );
+        assert!(
+            offer
+                .attrs
+                .get("lightweight")
+                .is_some_and(|value| value.as_str() == "1"),
             "lightweight marks the offer as a silent voice chat"
         );
         let children = offer.as_node_ref().children().expect("offer children");

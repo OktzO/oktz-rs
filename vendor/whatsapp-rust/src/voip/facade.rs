@@ -5976,6 +5976,10 @@ mod tests {
         let node_ref = node.as_node_ref();
         let offer = &node_ref.children().expect("call action")[0];
         assert_eq!(
+            offer.attrs().optional_string("joinable").as_deref(),
+            Some("1")
+        );
+        assert_eq!(
             offer.attrs().optional_string("lightweight").as_deref(),
             Some("1")
         );

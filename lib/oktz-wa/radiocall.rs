@@ -362,9 +362,11 @@ impl CallHub {
             call: call.clone(),
             title: Mutex::new(String::new()),
             audio,
-            active: AtomicBool::new(true),
+            active: AtomicBool::new(false),
             ended: AtomicBool::new(false),
         });
+        sesi.active
+            .store(self.peserta_lain_terhubung(&sesi) > 0, Ordering::Release);
         {
             let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             st.sessions.insert(group.clone(), Arc::clone(&sesi));
@@ -384,20 +386,29 @@ impl CallHub {
         // berakhir. Error penting tetap masuk log radiocall.
         if let Some(mut events) = call.take_events() {
             let weak_ev = Arc::downgrade(self);
+            let sesi_ev = Arc::clone(&sesi);
             rt.spawn(async move {
                 while let Ok(ev) = events.recv().await {
                     let teks = match ev {
                         CallEvent::RelayAllocated => "relay allocated".to_string(),
                         CallEvent::MediaConnected => "media connected".to_string(),
-                        CallEvent::GroupUpdated(update) => format!(
-                            "group update tx={} relayTx={:?} rekey={} peserta={} connected={} pids={}",
-                            update.transaction_id,
-                            update.relay.as_ref().map(|r| r.transaction_id),
-                            update.rekey_requested,
-                            update.participants.len(),
-                            update.participants.iter().filter(|p| p.is_connected()).count(),
-                            update.connected_pids_complete()
-                        ),
+                        CallEvent::GroupUpdated(update) => {
+                            if let Some(hub) = weak_ev.upgrade() {
+                                sesi_ev.active.store(
+                                    hub.hitung_peserta_lain(&update) > 0,
+                                    Ordering::Release,
+                                );
+                            }
+                            format!(
+                                "group update tx={} relayTx={:?} rekey={} peserta={} connected={} pids={}",
+                                update.transaction_id,
+                                update.relay.as_ref().map(|r| r.transaction_id),
+                                update.rekey_requested,
+                                update.participants.len(),
+                                update.participants.iter().filter(|p| p.is_connected()).count(),
+                                update.connected_pids_complete()
+                            )
+                        }
                         CallEvent::MediaSetupFailed(err) => {
                             format!("error media setup gagal: {err}")
                         }
@@ -651,17 +662,16 @@ impl CallHub {
         Ok(())
     }
 
-    fn peserta_lain_terhubung(&self, sesi: &Session) -> usize {
+    fn hitung_peserta_lain(
+        &self,
+        update: &whatsapp_rust::wacore::types::group_call::GroupCallUpdate,
+    ) -> usize {
         let Some(client) = self.client.upgrade() else {
             return 0;
         };
         let own_lid = client.lid().map(|j| j.to_non_ad());
         let own_pn = client.pn().map(|j| j.to_non_ad());
-        let state = sesi.call.group_state();
-        let Some(snapshot) = state.as_ref().and_then(|s| s.snapshot()) else {
-            return 0;
-        };
-        snapshot
+        update
             .participants
             .iter()
             .filter(|p| p.is_connected())
@@ -673,6 +683,14 @@ impl CallHub {
                 !(cocok(&p.jid) || p.pn.as_ref().is_some_and(cocok))
             })
             .count()
+    }
+
+    fn peserta_lain_terhubung(&self, sesi: &Session) -> usize {
+        let state = sesi.call.group_state();
+        let Some(snapshot) = state.as_ref().and_then(|s| s.snapshot()) else {
+            return 0;
+        };
+        self.hitung_peserta_lain(snapshot)
     }
 
     pub async fn hentikan(&self, group: &str) -> bool {
@@ -775,12 +793,13 @@ impl CallHub {
                     .or_else(|| incoming.group.as_ref().and_then(|u| u.group_jid.clone()));
                 let group_s = group.as_ref().map(|g| g.to_string());
                 let voice_chat = incoming.group.is_some();
+                let joinable = *joinable || incoming.group.as_ref().is_some_and(|g| g.joinable);
                 let garis = format!(
                     "incoming voiceChat={voice_chat} joinable={joinable} group={}",
                     group_s.as_deref().unwrap_or("-")
                 );
                 self.push_log(garis);
-                if !voice_chat || !*joinable {
+                if !voice_chat || !joinable {
                     return;
                 }
                 let Some(group) = group else {
@@ -872,6 +891,10 @@ mod tests {
 
         let node_ref = node.as_node_ref();
         let offer = &node_ref.children().expect("aksi call")[0];
+        assert_eq!(
+            offer.attrs().optional_string("joinable").as_deref(),
+            Some("1")
+        );
         assert_eq!(
             offer.attrs().optional_string("lightweight").as_deref(),
             Some("1")

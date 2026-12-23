@@ -437,7 +437,11 @@ fn parse_action(
             let joinable = attrs
                 .optional_string("joinable")
                 .map(|s| s == "1")
-                .unwrap_or(false);
+                .unwrap_or(false)
+                || attrs
+                    .optional_string("lightweight")
+                    .map(|s| s == "1")
+                    .unwrap_or(false);
             let group_jid = attrs.optional_jid("group-jid");
 
             finish_call_attrs(&mut attrs, "offer")?;
@@ -2072,6 +2076,22 @@ mod tests {
                 assert_eq!(audio[1].rate, 8000);
                 assert_eq!(group_jid, None);
             }
+            other => panic!("expected Offer, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn lightweight_voice_chat_offer_is_joinable() {
+        let node = base_call_builder()
+            .children([offer_builder_base()
+                .attr("lightweight", "1")
+                .attr("call-creator", fake_caller_lid())
+                .build()])
+            .build();
+
+        let call = parse_call_stanza(&as_ref(&node)).unwrap().unwrap();
+        match call.action {
+            CallAction::Offer { joinable, .. } => assert!(joinable),
             other => panic!("expected Offer, got {other:?}"),
         }
     }
