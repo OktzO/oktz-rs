@@ -291,15 +291,15 @@ pub fn build_initial_group_offer(
         // have been set for it yet.
         children.push(video_offer_node(0));
     }
-    children.push(NodeBuilder::new("net").attr("medium", "3").build());
-    children.push(NodeBuilder::new("group_info").children(users).build());
     if params.voice_chat {
         children.push(
             NodeBuilder::new("silence")
-                .attr("reason", "6")
+                .attr("reason", "lightweight")
                 .build(),
         );
     }
+    children.push(NodeBuilder::new("net").attr("medium", "3").build());
+    children.push(NodeBuilder::new("group_info").children(users).build());
 
     let mut action = call_action("offer", params.call_id, params.call_creator, children);
     if let Some(group_jid) = params.group_jid {
@@ -309,7 +309,7 @@ pub fn build_initial_group_offer(
         action.attrs.insert("group-jid", group_jid);
     }
     if params.voice_chat {
-        action.attrs.insert("joinable", "1");
+        action.attrs.insert("lightweight", "1");
     }
     Ok(call_wrap(
         &Jid::new(params.call_id, Server::Call),
@@ -1983,21 +1983,29 @@ mod tests {
         .expect("valid voice chat offer");
         let offer = action(&node);
         assert_eq!(
-            offer.attrs.get("joinable").map(|value| value.as_str()),
+            offer.attrs.get("lightweight").map(|value| value.as_str()),
             Some("1"),
-            "members must be able to join from the banner"
+            "lightweight marks the offer as a silent voice chat"
         );
         let children = offer.as_node_ref().children().expect("offer children");
-        assert_eq!(children.last().expect("last child").tag, "silence");
+        let silence_idx = children
+            .iter()
+            .position(|child| child.tag == "silence")
+            .expect("silence child");
+        let net_idx = children
+            .iter()
+            .position(|child| child.tag == "net")
+            .expect("net child");
+        assert!(
+            silence_idx < net_idx,
+            "silence must sit before net so the offer child order stays valid"
+        );
         assert_eq!(
-            children
-                .last()
-                .expect("last child")
+            children[silence_idx]
                 .attrs()
                 .optional_string("reason")
                 .as_deref(),
-            Some("6"),
-            "vc_init keeps the fan-out offer from ringing"
+            Some("lightweight")
         );
     }
 

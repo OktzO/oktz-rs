@@ -677,7 +677,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn offer_voice_chat_silent_dan_joinable() {
+    fn offer_voice_chat_senyap_lightweight() {
         use whatsapp_rust::wacore::stanza::group_call::{
             InitialGroupOfferParams, build_initial_group_offer,
         };
@@ -712,15 +712,25 @@ mod tests {
         let node_ref = node.as_node_ref();
         let offer = &node_ref.children().expect("aksi call")[0];
         assert_eq!(
-            offer.attrs().optional_string("joinable").as_deref(),
+            offer.attrs().optional_string("lightweight").as_deref(),
             Some("1")
         );
         let children = offer.children().expect("anak offer");
-        let silence = children.last().expect("anak terakhir");
-        assert_eq!(silence.tag, "silence");
+        let silence_idx = children
+            .iter()
+            .position(|child| child.tag == "silence")
+            .expect("anak silence");
+        let net_idx = children
+            .iter()
+            .position(|child| child.tag == "net")
+            .expect("anak net");
+        assert!(silence_idx < net_idx);
         assert_eq!(
-            silence.attrs().optional_string("reason").as_deref(),
-            Some("6")
+            children[silence_idx]
+                .attrs()
+                .optional_string("reason")
+                .as_deref(),
+            Some("lightweight")
         );
     }
 
