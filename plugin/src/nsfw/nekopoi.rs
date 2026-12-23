@@ -14,6 +14,7 @@ const BATAS_BUTTON: usize = 10;
 const UA_DOOD: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const BATAS_VIDEO: usize = 100 * 1024 * 1024;
 const SOLVER_TURNSTILE: &str = "http://127.0.0.1:8191/solve";
+const SOLVER_GENICPTA: &str = "https://gateway.gencipta.com/api/tools/bypass-cf";
 
 #[derive(Clone, Debug, PartialEq)]
 struct Hasil {
@@ -669,7 +670,7 @@ fn baca_hasil_obscura(teks: &str) -> Result<(String, String, String, String), St
     ))
 }
 
-fn unduh_dood_obscura(http: &dyn HttpGet, url: &str) -> Result<Vec<u8>, String> {
+fn unduh_dood_obscura(http: &dyn HttpGet, api_key: &str, url: &str) -> Result<Vec<u8>, String> {
     let (direct, referer) = super::obscura::dengan_tab(|browser| {
         let origin_awal =
             origin_dood(url).ok_or_else(|| "bukan link stream DoodStream".to_string())?;
@@ -709,7 +710,7 @@ fn unduh_dood_obscura(http: &dyn HttpGet, url: &str) -> Result<Vec<u8>, String> 
             }
             let sitekey = sitekey_turnstile(&html)
                 .ok_or_else(|| "obscura: sitekey Turnstile tidak ditemukan".to_string())?;
-            let token_turnstile = selesaikan_turnstile(http, url, sitekey)?;
+            let token_turnstile = selesaikan_turnstile(http, url, sitekey, api_key)?;
             let out = browser.eval(&js_selesaikan_dood(Some(&token_turnstile)), 20_000)?;
             baca_hasil_obscura(&out)?
         };
@@ -755,7 +756,61 @@ fn solver_body(url_solver: &str, url: &str, sitekey: &str) -> Value {
     }
 }
 
-fn selesaikan_turnstile(http: &dyn HttpGet, url: &str, sitekey: &str) -> Result<String, String> {
+fn baca_token_solver(res: &HttpResponse, nama: &str) -> Result<String, String> {
+    let v: Value = serde_json::from_slice(res.body.bytes())
+        .map_err(|_| format!("respons {nama} bukan JSON"))?;
+    if res.status != 200 || v.get("status").and_then(Value::as_bool) == Some(false) {
+        let pesan = v
+            .get("error")
+            .and_then(Value::as_str)
+            .or_else(|| v.get("message").and_then(Value::as_str))
+            .unwrap_or("gagal");
+        return Err(format!("{nama} HTTP {}: {pesan}", res.status));
+    }
+    let token = v
+        .get("token")
+        .and_then(Value::as_str)
+        .or_else(|| v.pointer("/result/token").and_then(Value::as_str))
+        .unwrap_or_default()
+        .trim();
+    if !token_turnstile_valid(token) {
+        return Err(format!("{nama} tidak mengembalikan token valid"));
+    }
+    Ok(token.to_string())
+}
+
+fn selesaikan_gencipta(
+    http: &dyn HttpGet,
+    api_key: &str,
+    url: &str,
+    sitekey: &str,
+) -> Result<String, String> {
+    let req = HttpCall::post(SOLVER_GENICPTA)
+        .header("accept", "application/json")
+        .header("authorization", format!("Bearer {api_key}"))
+        .header("user-agent", UA_DOOD)
+        .json(&serde_json::json!({
+            "url": url,
+            "sitekey": sitekey,
+        }))
+        .terima_semua_status()
+        .with_timeout(120_000);
+    let res = http
+        .call(&req)
+        .map_err(|e| format!("solver Turnstile GenCipta: {}", e.message))?;
+    baca_token_solver(&res, "solver Turnstile GenCipta")
+}
+
+fn selesaikan_turnstile(
+    http: &dyn HttpGet,
+    url: &str,
+    sitekey: &str,
+    api_key: &str,
+) -> Result<String, String> {
+    let api_key = api_key.trim();
+    if !api_key.is_empty() {
+        return selesaikan_gencipta(http, api_key, url, sitekey);
+    }
     let url_solver = solver_url();
     let body = solver_body(&url_solver, url, sitekey);
     let req = HttpCall::post(&url_solver)
@@ -767,26 +822,7 @@ fn selesaikan_turnstile(http: &dyn HttpGet, url: &str, sitekey: &str) -> Result<
     let res = http
         .call_lokal(&req)
         .map_err(|e| format!("solver Turnstile: {}", e.message))?;
-    let v: Value = serde_json::from_slice(res.body.bytes())
-        .map_err(|_| "respons solver Turnstile bukan JSON".to_string())?;
-    if res.status != 200 || v.get("status").and_then(Value::as_bool) == Some(false) {
-        let pesan = v
-            .get("error")
-            .and_then(Value::as_str)
-            .or_else(|| v.get("message").and_then(Value::as_str))
-            .unwrap_or("gagal");
-        return Err(format!("solver Turnstile HTTP {}: {pesan}", res.status));
-    }
-    let token = v
-        .get("token")
-        .and_then(Value::as_str)
-        .or_else(|| v.pointer("/result/token").and_then(Value::as_str))
-        .unwrap_or_default()
-        .trim();
-    if !token_turnstile_valid(token) {
-        return Err("solver Turnstile tidak mengembalikan token valid".to_string());
-    }
-    Ok(token.to_string())
+    baca_token_solver(&res, "solver Turnstile")
 }
 
 fn ambil_teks_dood(
@@ -834,15 +870,15 @@ fn perlu_obscura(err: &str) -> bool {
         || err.contains("data kosong"))
 }
 
-fn unduh_dood(http: &dyn HttpGet, url: &str) -> Result<Vec<u8>, String> {
-    let galat = match unduh_dood_http(http, url) {
+fn unduh_dood(http: &dyn HttpGet, api_key: &str, url: &str) -> Result<Vec<u8>, String> {
+    let galat = match unduh_dood_http(http, api_key, url) {
         Ok(bytes) => return Ok(bytes),
         Err(e) => e,
     };
     if !perlu_obscura(&galat) || super::obscura::jalur_obscura().is_none() {
         return Err(galat);
     }
-    unduh_dood_obscura(http, url).map_err(|e| {
+    unduh_dood_obscura(http, api_key, url).map_err(|e| {
         let e = e.strip_prefix("obscura: ").unwrap_or(&e);
         format!("{galat}; obscura: {e}")
     })
@@ -879,7 +915,7 @@ fn ikuti_redirect_dood(
     Ok(())
 }
 
-fn unduh_dood_http(http: &dyn HttpGet, url: &str) -> Result<Vec<u8>, String> {
+fn unduh_dood_http(http: &dyn HttpGet, api_key: &str, url: &str) -> Result<Vec<u8>, String> {
     let mut origin = origin_dood(url).ok_or_else(|| "bukan link stream DoodStream".to_string())?;
     let mut embed = id_dood(url).ok_or_else(|| "bukan link stream DoodStream".to_string())?;
     let mut referer = format!("{origin}/");
@@ -901,7 +937,7 @@ fn unduh_dood_http(http: &dyn HttpGet, url: &str) -> Result<Vec<u8>, String> {
         if kecil.contains("turnstile") || kecil.contains("captcha") {
             let sitekey = sitekey_turnstile(&html)
                 .ok_or_else(|| "sitekey Turnstile tidak ditemukan".to_string())?;
-            let token = selesaikan_turnstile(http, &embed, sitekey)?;
+            let token = selesaikan_turnstile(http, &embed, sitekey, api_key)?;
             let validate = format!("{origin}/dood?op=validate&gc_response={token}");
             let (vstatus, _) = ambil_teks_dood(http, &validate, &embed, 25_000, &mut kue, true)?;
             if vstatus != 200 {
@@ -1100,8 +1136,9 @@ fn unduh_pilihan(ctx: &Ctx, post_ref: &str, idx: usize) -> Reply {
     let label = pilihan.label.trim_start_matches(|c: char| {
         c == '📥' || c == '▶' || c == '\u{fe0f}' || c.is_whitespace()
     });
+    let api_key = ctx.config().api_keys.obscura.clone();
     let mut galat_unduh = if origin_dood(&pilihan.url).is_some() {
-        match unduh_dood(ctx.http.as_ref(), &pilihan.url) {
+        match unduh_dood(ctx.http.as_ref(), &api_key, &pilihan.url) {
             Ok(bytes) => return balas_video(&detail, label, bytes),
             Err(e) => e,
         }
@@ -1116,7 +1153,7 @@ fn unduh_pilihan(ctx: &Ctx, post_ref: &str, idx: usize) -> Reply {
         if url == pilihan.url || origin_dood(url).is_none() {
             continue;
         }
-        match unduh_dood(ctx.http.as_ref(), url) {
+        match unduh_dood(ctx.http.as_ref(), &api_key, url) {
             Ok(bytes) => return balas_video(&detail, "Stream", bytes),
             Err(e) => {
                 if galat_unduh.is_empty() {
@@ -1570,6 +1607,76 @@ mod tests {
         assert_eq!(nex["mode"], "turnstile-min");
     }
 
+    #[derive(Debug)]
+    struct StubGencipta {
+        diminta: Mutex<Option<(String, String, Value)>>,
+    }
+
+    impl HttpGet for StubGencipta {
+        fn get(&self, _: &str) -> Result<HttpResponse, HttpError> {
+            unreachable!("cuma solver")
+        }
+        fn post_json(&self, _: &str, _: &Value) -> Result<HttpResponse, HttpError> {
+            unreachable!(" harus lewat call")
+        }
+        fn post_form(&self, _: &str, _: &str) -> Result<HttpResponse, HttpError> {
+            unreachable!("cuma JSON")
+        }
+        fn post_multipart(
+            &self,
+            _: &str,
+            _: &[(&str, HttpBody)],
+        ) -> Result<HttpResponse, HttpError> {
+            unreachable!("cuma JSON")
+        }
+        fn call(&self, req: &HttpCall) -> Result<HttpResponse, HttpError> {
+            let auth = req
+                .headers
+                .iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case("authorization"))
+                .map(|(_, v)| v.clone())
+                .unwrap_or_default();
+            let body = match req.body.as_ref() {
+                Some(HttpBody::Bytes { data, .. }) => {
+                    serde_json::from_slice::<Value>(data).unwrap_or(Value::Null)
+                }
+                _ => Value::Null,
+            };
+            *self.diminta.lock().unwrap() = Some((req.url.clone(), auth, body));
+            Ok(HttpResponse {
+                status: 200,
+                body: HttpBody::Bytes {
+                    data: Arc::from(
+                        br#"{"status":true,"token":"TOKEN.123","mode_used":"turnstile-max"}"#
+                            .as_slice(),
+                    ),
+                    mimetype: None,
+                },
+                headers: vec![],
+            })
+        }
+    }
+
+    #[test]
+    fn solver_gencipta_memakai_bearer_key_dan_mengembalikan_token() {
+        let stub = StubGencipta {
+            diminta: Mutex::new(None),
+        };
+        let token = selesaikan_turnstile(
+            &stub,
+            "https://playmogo.com/e/680h62udca82",
+            "0x4AAAAAACFq32tMjwLTJaKk",
+            " KUNCI-OK ",
+        )
+        .unwrap();
+        assert_eq!(token, "TOKEN.123");
+        let (url, auth, body) = stub.diminta.lock().unwrap().clone().unwrap();
+        assert_eq!(url, SOLVER_GENICPTA);
+        assert_eq!(auth, "Bearer KUNCI-OK");
+        assert_eq!(body["url"], "https://playmogo.com/e/680h62udca82");
+        assert_eq!(body["sitekey"], "0x4AAAAAACFq32tMjwLTJaKk");
+    }
+
     #[test]
     fn js_obscura_memvalidasi_lalu_mengambil_pass_md5() {
         let js = js_selesaikan_dood(Some("TOKEN123"));
@@ -1611,7 +1718,7 @@ mod tests {
     #[test]
     #[ignore = "butuh bin/obscura + jaringan"]
     fn live_dood_obscura_sampai_solver() {
-        let err = unduh_dood_obscura(&StubSolverGagal, "https://playmogo.com/e/680h62udca82")
+        let err = unduh_dood_obscura(&StubSolverGagal, "", "https://playmogo.com/e/680h62udca82")
             .unwrap_err();
         assert!(err.contains("solver Turnstile"), "{err}");
     }
@@ -1655,7 +1762,7 @@ mod tests {
     #[test]
     #[ignore = "butuh bin/obscura + jaringan"]
     fn live_dood_403_fallback_ke_obscura() {
-        let err = unduh_dood(&StubCf403, "https://playmogo.com/e/680h62udca82").unwrap_err();
+        let err = unduh_dood(&StubCf403, "", "https://playmogo.com/e/680h62udca82").unwrap_err();
         assert!(err.contains("halaman stream HTTP 403"), "{err}");
         assert!(
             err.contains("obscura:") && err.contains("solver Turnstile"),
