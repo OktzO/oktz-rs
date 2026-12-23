@@ -390,11 +390,13 @@ impl CallHub {
                         CallEvent::RelayAllocated => "relay allocated".to_string(),
                         CallEvent::MediaConnected => "media connected".to_string(),
                         CallEvent::GroupUpdated(update) => format!(
-                            "group update tx={} relayTx={:?} rekey={} peserta={}",
+                            "group update tx={} relayTx={:?} rekey={} peserta={} connected={} pids={}",
                             update.transaction_id,
                             update.relay.as_ref().map(|r| r.transaction_id),
                             update.rekey_requested,
-                            update.participants.len()
+                            update.participants.len(),
+                            update.participants.iter().filter(|p| p.is_connected()).count(),
+                            update.connected_pids_complete()
                         ),
                         CallEvent::MediaSetupFailed(err) => {
                             format!("error media setup gagal: {err}")
@@ -649,26 +651,71 @@ impl CallHub {
         Ok(())
     }
 
+    fn peserta_lain_terhubung(&self, sesi: &Session) -> usize {
+        let Some(client) = self.client.upgrade() else {
+            return 0;
+        };
+        let own_lid = client.lid().map(|j| j.to_non_ad());
+        let own_pn = client.pn().map(|j| j.to_non_ad());
+        let state = sesi.call.group_state();
+        let Some(snapshot) = state.as_ref().and_then(|s| s.snapshot()) else {
+            return 0;
+        };
+        snapshot
+            .participants
+            .iter()
+            .filter(|p| p.is_connected())
+            .filter(|p| {
+                let cocok = |j: &Jid| {
+                    let bare = j.to_non_ad();
+                    Some(&bare) == own_lid.as_ref() || Some(&bare) == own_pn.as_ref()
+                };
+                !(cocok(&p.jid) || p.pn.as_ref().is_some_and(cocok))
+            })
+            .count()
+    }
+
     pub async fn hentikan(&self, group: &str) -> bool {
         let sesi = {
             let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             st.auto_join.remove(group);
-            let sesi = st.sessions.remove(group);
+            st.sessions.get(group).cloned()
+        };
+        let Some(sesi) = sesi else {
+            self.push_log(format!("stop {group}"));
+            return false;
+        };
+        let lain = if sesi.ended.load(Ordering::Relaxed) {
+            0
+        } else {
+            self.peserta_lain_terhubung(&sesi)
+        };
+        if lain > 0 {
+            let terpotong = sesi.audio.hentikan_track();
+            *sesi.title.lock().unwrap_or_else(|e| e.into_inner()) = String::new();
+            self.push_log(format!(
+                "stop {group} audio (tetap di call, peserta lain={lain}, lagu={terpotong})"
+            ));
+            return true;
+        }
+        {
+            let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            if st
+                .sessions
+                .get(group)
+                .is_some_and(|s| Arc::ptr_eq(s, &sesi))
+            {
+                st.sessions.remove(group);
+            }
             if st.sessions.is_empty() {
                 st.sessions.shrink_to_fit();
             }
-            sesi
-        };
-        if let Some(sesi) = sesi {
-            sesi.ended.store(true, Ordering::Relaxed);
-            sesi.audio.akhiri();
-            let _ = sesi.call.terminate().await;
-            self.push_log(format!("stop {group}"));
-            true
-        } else {
-            self.push_log(format!("stop {group}"));
-            false
         }
+        sesi.ended.store(true, Ordering::Relaxed);
+        sesi.audio.akhiri();
+        let _ = sesi.call.terminate().await;
+        self.push_log(format!("stop {group}"));
+        true
     }
 
     async fn kirim_teks(&self, group: &str, teks: &str) {

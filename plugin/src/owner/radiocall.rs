@@ -153,8 +153,15 @@ pub fn radiocall(ctx: Ctx) -> Reply {
         .cloned()
         .unwrap_or_else(|| ctx.sender.clone());
     if let Err(e) = ctx.sock().mulai_voice_chat(&ctx.chat, &target) {
+        let pesan = e.to_string();
+        if pesan.contains("411") {
+            return Reply::text(format!(
+                "❌ Radiocall gagal: voice chat grup masih aktif.\nTunggu voice chat lama selesai atau keluar dulu, lalu coba lagi. Cek {}{} log",
+                ctx.prefix, ctx.command
+            ));
+        }
         return Reply::text(format!(
-            "❌ Radiocall gagal: {e}\nCek {}{} log",
+            "❌ Radiocall gagal: {pesan}\nCek {}{} log",
             ctx.prefix, ctx.command
         ));
     }

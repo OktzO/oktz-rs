@@ -4515,6 +4515,10 @@ impl CallEngine {
 
     fn on_mic(&mut self, pcm: &[i16]) {
         if !self.group_epoch_ready() {
+            self.media_stats.outbound_frames_without_encoder = self
+                .media_stats
+                .outbound_frames_without_encoder
+                .saturating_add(1);
             return;
         }
         let Some(m) = self.media.as_mut() else {
