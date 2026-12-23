@@ -397,6 +397,33 @@ impl CallHub {
         });
     }
 
+    async fn coba_group_call(
+        self: &Arc<Self>,
+        client: &Arc<Client>,
+        group_jid: &Jid,
+        targets: &[Jid],
+        group: &str,
+    ) -> Result<(CallHandle, Arc<CallAudio>), String> {
+        let (audio, source, sink, mic_tx) = self.siapkan_audio();
+        let hasil = client
+            .voip()
+            .group_call(targets)
+            .group(group_jid.clone())
+            .audio(source, sink)
+            .start()
+            .await;
+        match hasil {
+            Ok(call) => {
+                self.jalankan_pemutar(group, &audio, mic_tx);
+                Ok((call, audio))
+            }
+            Err(e) => {
+                audio.akhiri();
+                Err(e.to_string())
+            }
+        }
+    }
+
     pub async fn mulai(self: &Arc<Self>, group: &str, target: &str) -> Result<(), String> {
         let client = self
             .client
@@ -416,29 +443,68 @@ impl CallHub {
             .unwrap_or_else(|e| e.into_inner())
             .auto_join
             .insert(group.to_string());
-        let (audio, source, sink, mic_tx) = self.siapkan_audio();
-        let targets = [target_jid];
-        let hasil = client
-            .voip()
-            .group_call(&targets)
-            .group(group_jid)
-            .audio(source, sink)
-            .start()
-            .await;
-        match hasil {
-            Ok(call) => {
-                let cid = call.call_id().to_string();
-                self.jalankan_pemutar(group, &audio, mic_tx);
-                self.push_log(format!("start {group} target={target} callId={cid}"));
-                self.pasang_sesi(group.to_string(), call, audio);
-                Ok(())
+        let (call, audio) = match self
+            .coba_group_call(&client, &group_jid, &[target_jid], group)
+            .await
+        {
+            Ok(v) => v,
+            Err(err) if err.contains("412") => {
+                // 412 = group membership mismatch: server minta roster grup
+                // di-refresh. Ambil roster terbaru lalu retry dengan seluruh
+                // anggota (dibatasi batas peserta call).
+                self.push_log(format!("start 412 refresh roster {group} lalu retry"));
+                let fresh = match client.groups().refresh_routing_info(&group_jid).await {
+                    Ok(v) => v,
+                    Err(e) => {
+                        let msg = format!("refresh grup gagal: {e}");
+                        self.push_log(format!("start gagal {msg}"));
+                        return Err(msg);
+                    }
+                };
+                let own_lid = client.lid().map(|j| j.to_non_ad());
+                let own_pn = client.pn().map(|j| j.to_non_ad());
+                let mut peserta: Vec<Jid> = Vec::new();
+                let mut seen = std::collections::HashSet::new();
+                for j in &fresh.participants {
+                    let bare = j.to_non_ad();
+                    if Some(&bare) == own_lid.as_ref() || Some(&bare) == own_pn.as_ref() {
+                        continue;
+                    }
+                    if seen.insert(bare.user.to_string()) {
+                        peserta.push(bare);
+                    }
+                }
+                peserta.truncate(31);
+                if peserta.is_empty() {
+                    let msg = "roster grup kosong setelah refresh".to_string();
+                    self.push_log(format!("start gagal {msg}"));
+                    return Err(msg);
+                }
+                self.push_log(format!(
+                    "retry call {} dengan {} peserta",
+                    group,
+                    peserta.len()
+                ));
+                match self
+                    .coba_group_call(&client, &group_jid, &peserta, group)
+                    .await
+                {
+                    Ok(v) => v,
+                    Err(e) => {
+                        self.push_log(format!("start gagal {e}"));
+                        return Err(e);
+                    }
+                }
             }
-            Err(e) => {
-                audio.akhiri();
-                self.push_log(format!("start gagal {e}"));
-                Err(e.to_string())
+            Err(err) => {
+                self.push_log(format!("start gagal {err}"));
+                return Err(err);
             }
-        }
+        };
+        let cid = call.call_id().to_string();
+        self.push_log(format!("start {group} target={target} callId={cid}"));
+        self.pasang_sesi(group.to_string(), call, audio);
+        Ok(())
     }
 
     pub async fn putar(
