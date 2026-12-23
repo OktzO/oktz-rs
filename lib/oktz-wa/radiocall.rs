@@ -254,9 +254,9 @@ impl CallHub {
         PcmSink,
         whatsapp_rust::async_channel::Sender<Vec<i16>>,
     ) {
-        let audio = Arc::new(CallAudio::baru());
         let (mic_tx, mic_rx) = whatsapp_rust::async_channel::bounded::<Vec<i16>>(8);
         let (spk_tx, spk_rx) = whatsapp_rust::async_channel::bounded::<Vec<i16>>(4);
+        let audio = Arc::new(CallAudio::baru());
         (
             audio,
             PcmSource { rx: mic_rx },
@@ -288,10 +288,10 @@ impl CallHub {
         let group2 = group.to_string();
         let audio2 = Arc::downgrade(audio);
         let join = rt.spawn(async move {
-            let mut tick = tokio::time::interval(Duration::from_millis(FRAME_MS));
-            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            let mut jadwal = tokio::time::Instant::now();
             loop {
-                tick.tick().await;
+                tokio::time::sleep_until(jadwal).await;
+                jadwal += Duration::from_millis(FRAME_MS);
                 let Some(audio) = audio2.upgrade() else {
                     break;
                 };
@@ -300,10 +300,10 @@ impl CallHub {
                 }
                 let (frame, selesai) = audio.frame_berikut();
                 drop(audio);
-                match mic_tx.try_send(frame) {
-                    Ok(()) => {}
-                    Err(whatsapp_rust::async_channel::TrySendError::Full(_)) => {}
-                    Err(whatsapp_rust::async_channel::TrySendError::Closed(_)) => break,
+                // Jangan pakai try_send: frame yang dibuang bikin lompatan audio
+                // (patah-patah). Backpressure lebih baik daripada audio hilang.
+                if mic_tx.send(frame).await.is_err() {
+                    break;
                 }
                 if selesai && let Some(hub) = weak.upgrade() {
                     hub.push_log("audio berhenti selesai");
@@ -409,7 +409,7 @@ impl CallHub {
             .voip()
             .group_call(targets)
             .group(group_jid.clone())
-            .audio(source, sink)
+            .audio_opus(source, sink)
             .start()
             .await;
         match hasil {
@@ -643,7 +643,7 @@ impl CallHub {
                 let hasil = client
                     .voip()
                     .accept(&incoming)
-                    .audio(source, sink)
+                    .audio_opus(source, sink)
                     .start()
                     .await;
                 match hasil {
