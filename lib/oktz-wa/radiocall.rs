@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
-use whatsapp_rust::voip::{AudioSink, AudioSource, CallHandle};
+use whatsapp_rust::voip::{AudioSink, AudioSource, CallEvent, CallHandle};
 use whatsapp_rust::wacore::proto_helpers::MessageBuilderExt;
 use whatsapp_rust::wacore::types::call::{CallAction, IncomingCall};
 use whatsapp_rust::waproto::whatsapp as wa;
@@ -107,9 +107,20 @@ impl CallAudio {
         }
         let selesai = track.pos >= track.samples.len();
         if selesai {
-            g.take();
+            // Lepas buffer PCM segera setelah lagu habis; jangan tunggu call berakhir.
+            drop(g.take());
         }
         (frame, selesai)
+    }
+}
+
+impl Drop for CallAudio {
+    fn drop(&mut self) {
+        if let Ok(mut g) = self.abort.lock()
+            && let Some(a) = g.take()
+        {
+            a.abort();
+        }
     }
 }
 
@@ -236,29 +247,59 @@ impl CallHub {
     }
 
     fn siapkan_audio(
-        self: &Arc<Self>,
-        group: &str,
-    ) -> Result<(Arc<CallAudio>, PcmSource, PcmSink), String> {
-        let rt = self
-            .rt
-            .clone()
-            .or_else(|| tokio::runtime::Handle::try_current().ok())
-            .ok_or_else(|| "tidak ada runtime tokio".to_string())?;
+        &self,
+    ) -> (
+        Arc<CallAudio>,
+        PcmSource,
+        PcmSink,
+        whatsapp_rust::async_channel::Sender<Vec<i16>>,
+    ) {
         let audio = Arc::new(CallAudio::baru());
         let (mic_tx, mic_rx) = whatsapp_rust::async_channel::bounded::<Vec<i16>>(8);
         let (spk_tx, spk_rx) = whatsapp_rust::async_channel::bounded::<Vec<i16>>(4);
+        (
+            audio,
+            PcmSource { rx: mic_rx },
+            PcmSink {
+                tx: spk_tx,
+                _rx: spk_rx,
+            },
+            mic_tx,
+        )
+    }
+
+    /// Pemutar baru dijalankan setelah call benar-benar terbuka, jadi call
+    /// yang gagal/dibatalkan saat setup tidak meninggalkan task yatim.
+    fn jalankan_pemutar(
+        self: &Arc<Self>,
+        group: &str,
+        audio: &Arc<CallAudio>,
+        mic_tx: whatsapp_rust::async_channel::Sender<Vec<i16>>,
+    ) {
+        let Some(rt) = self
+            .rt
+            .clone()
+            .or_else(|| tokio::runtime::Handle::try_current().ok())
+        else {
+            audio.akhiri();
+            return;
+        };
         let weak = Arc::downgrade(self);
         let group2 = group.to_string();
-        let audio2 = Arc::clone(&audio);
+        let audio2 = Arc::downgrade(audio);
         let join = rt.spawn(async move {
             let mut tick = tokio::time::interval(Duration::from_millis(FRAME_MS));
             tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
                 tick.tick().await;
-                if audio2.ended.load(Ordering::Relaxed) {
+                let Some(audio) = audio2.upgrade() else {
+                    break;
+                };
+                if audio.ended.load(Ordering::Relaxed) {
                     break;
                 }
-                let (frame, selesai) = audio2.frame_berikut();
+                let (frame, selesai) = audio.frame_berikut();
+                drop(audio);
                 match mic_tx.try_send(frame) {
                     Ok(()) => {}
                     Err(whatsapp_rust::async_channel::TrySendError::Full(_)) => {}
@@ -274,14 +315,6 @@ impl CallHub {
             }
         });
         audio.pasang_abort(join.abort_handle());
-        Ok((
-            audio,
-            PcmSource { rx: mic_rx },
-            PcmSink {
-                tx: spk_tx,
-                _rx: spk_rx,
-            },
-        ))
     }
 
     fn pasang_sesi(self: &Arc<Self>, group: String, call: CallHandle, audio: Arc<CallAudio>) {
@@ -306,6 +339,34 @@ impl CallHub {
         };
         let weak = Arc::downgrade(self);
         let group2 = group.clone();
+        // Drain antrean event call terus-menerus: payload event (mis. snapshot
+        // grup) langsung dibuang setelah dibaca, bukan menumpuk sampai call
+        // berakhir. Error penting tetap masuk log radiocall.
+        if let Some(mut events) = call.take_events() {
+            let weak_ev = Arc::downgrade(self);
+            rt.spawn(async move {
+                while let Ok(ev) = events.recv().await {
+                    match ev {
+                        CallEvent::MediaSetupFailed(err) => {
+                            if let Some(hub) = weak_ev.upgrade() {
+                                hub.push_log(format!("error media setup gagal: {err}"));
+                            }
+                        }
+                        CallEvent::RelayAllocateFailed(code) => {
+                            if let Some(hub) = weak_ev.upgrade() {
+                                hub.push_log(format!("error relay allocate gagal: {code}"));
+                            }
+                        }
+                        CallEvent::RelayAllocateTimedOut => {
+                            if let Some(hub) = weak_ev.upgrade() {
+                                hub.push_log("error relay allocate timeout");
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            });
+        }
         rt.spawn(async move {
             call.wait_ended().await;
             sesi.ended.store(true, Ordering::Relaxed);
@@ -319,6 +380,9 @@ impl CallHub {
                     .is_some_and(|s| Arc::ptr_eq(s, &sesi));
                 if current {
                     st.sessions.remove(&group2);
+                }
+                if st.sessions.is_empty() {
+                    st.sessions.shrink_to_fit();
                 }
                 current
             } else {
@@ -352,7 +416,7 @@ impl CallHub {
             .unwrap_or_else(|e| e.into_inner())
             .auto_join
             .insert(group.to_string());
-        let (audio, source, sink) = self.siapkan_audio(group)?;
+        let (audio, source, sink, mic_tx) = self.siapkan_audio();
         let targets = [target_jid];
         let hasil = client
             .voip()
@@ -364,6 +428,7 @@ impl CallHub {
         match hasil {
             Ok(call) => {
                 let cid = call.call_id().to_string();
+                self.jalankan_pemutar(group, &audio, mic_tx);
                 self.push_log(format!("start {group} target={target} callId={cid}"));
                 self.pasang_sesi(group.to_string(), call, audio);
                 Ok(())
@@ -407,7 +472,11 @@ impl CallHub {
         let sesi = {
             let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             st.auto_join.remove(group);
-            st.sessions.remove(group)
+            let sesi = st.sessions.remove(group);
+            if st.sessions.is_empty() {
+                st.sessions.shrink_to_fit();
+            }
+            sesi
         };
         if let Some(sesi) = sesi {
             sesi.ended.store(true, Ordering::Relaxed);
@@ -504,13 +573,7 @@ impl CallHub {
                     self.push_log("join gagal klien WhatsApp tidak tersedia");
                     return;
                 };
-                let (audio, source, sink) = match self.siapkan_audio(&g) {
-                    Ok(v) => v,
-                    Err(e) => {
-                        self.push_log(format!("join gagal {e}"));
-                        return;
-                    }
-                };
+                let (audio, source, sink, mic_tx) = self.siapkan_audio();
                 let hasil = client
                     .voip()
                     .accept(&incoming)
@@ -520,6 +583,7 @@ impl CallHub {
                 match hasil {
                     Ok(call) => {
                         let cid = call.call_id().to_string();
+                        self.jalankan_pemutar(&g, &audio, mic_tx);
                         self.push_log(format!("joined {g} callId={cid}"));
                         self.pasang_sesi(g, call, audio);
                     }

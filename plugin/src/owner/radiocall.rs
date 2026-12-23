@@ -70,6 +70,10 @@ fn play(ctx: &Ctx, query: &str) -> Reply {
         .chunks_exact(2)
         .map(|c| i16::from_le_bytes([c[0], c[1]]))
         .collect();
+    // Buffer MP3 + PCM mentah sudah tidak dipakai; lepas sekarang juga supaya
+    // RAM puncak tidak ikut tertahan selama voice chat berjalan.
+    drop(data);
+    drop(pcm);
     let judul = if video.title.trim().is_empty() {
         query.to_string()
     } else {
