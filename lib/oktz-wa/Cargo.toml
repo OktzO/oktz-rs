@@ -32,7 +32,7 @@ tokio = { version = "1.53", features = ["rt-multi-thread", "macros", "time", "fs
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 whatsapp-rust = { version = "0.8", default-features = false, features = [
     "sqlite-storage", "tokio-transport", "tokio-native", "ureq-client",
-    "signal", "legacy-session-interop", "tracing",
+    "signal", "legacy-session-interop", "tracing", "voip",
 ] }
 # Langsung: `CompanionWebClientType` untuk platform pairing tidak di-re-export
 # whatsapp-rust. Versi sama → di-patch ke vendor/wacore bersama.

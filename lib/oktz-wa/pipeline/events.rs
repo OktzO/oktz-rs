@@ -290,6 +290,7 @@ impl Pipeline {
             grup: grup_tx,
             spr: spr_tx,
             ban: Arc::clone(&self.ban),
+            call_hub: Some(crate::radiocall::hub_untuk(client)),
         });
         let sub = client.subscribe(
             EventInterest::of(&[
@@ -298,6 +299,7 @@ impl Pipeline {
                 EventKind::TemporaryBan,
                 EventKind::ReachoutTimelockUpdate,
                 EventKind::EncDecryptFailed,
+                EventKind::IncomingCall,
             ]),
             handler,
         );
@@ -395,6 +397,7 @@ pub(super) struct PipelineHandler {
     pub(super) grup: GrupTx,
     pub(super) spr: SprTx,
     pub(super) ban: Arc<crate::ban::BanState>,
+    pub(super) call_hub: Option<Arc<crate::radiocall::CallHub>>,
 }
 
 impl EventHandler for PipelineHandler {
@@ -418,6 +421,12 @@ impl EventHandler for PipelineHandler {
                     i18n::log_text(i18n_log::PIPELINE_REACHOUT_CHANGED)
                 );
                 self.ban.on_reachout(update.state.is_active);
+                return;
+            }
+            Event::IncomingCall(incoming) => {
+                if let Some(hub) = &self.call_hub {
+                    hub.spawn_incoming((**incoming).clone());
+                }
                 return;
             }
             Event::EncDecryptFailed(failed) => {
@@ -534,6 +543,7 @@ impl EventHandler for PipelineHandler {
             EventKind::TemporaryBan,
             EventKind::ReachoutTimelockUpdate,
             EventKind::EncDecryptFailed,
+            EventKind::IncomingCall,
         ])
     }
 }

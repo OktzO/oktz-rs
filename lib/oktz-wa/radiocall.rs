@@ -1,0 +1,578 @@
+//! Manajer voice chat / radiocall per koneksi WhatsApp.
+//!
+//! Satu [`CallHub`] per `Client`: menyimpan sesi berdasarkan JID grup, daftar
+//! auto-join, log, dan pemutar audio PCM 16 kHz. Event `IncomingCall` dari
+//! pipeline masuk ke [`CallHub::spawn_incoming`]; perintah plugin masuk lewat
+//! [`crate::sock_client::SockKlien`].
+
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::time::{Duration, Instant};
+
+use whatsapp_rust::voip::{AudioSink, AudioSource, CallHandle};
+use whatsapp_rust::wacore::proto_helpers::MessageBuilderExt;
+use whatsapp_rust::wacore::types::call::{CallAction, IncomingCall};
+use whatsapp_rust::waproto::whatsapp as wa;
+use whatsapp_rust::{Client, Jid, SendRequest};
+
+const WAIT_ACTIVE_MS: u64 = 90_000;
+const FRAME_SAMPLES: usize = 960;
+const FRAME_MS: u64 = 60;
+const MAX_LOG: usize = 50;
+const MAX_EVENT_LOG: usize = 50;
+
+/// Semua hub per klien, dikunci alamat `Arc<Client>` agar `SockKlien` dan
+/// handler event pipeline berbagi instance yang sama.
+static HUBS: OnceLock<Mutex<HashMap<usize, Weak<CallHub>>>> = OnceLock::new();
+
+pub fn hub_untuk(client: &Arc<Client>) -> Arc<CallHub> {
+    let kunci = Arc::as_ptr(client) as usize;
+    let map = HUBS.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(hub) = guard.get(&kunci).and_then(Weak::upgrade) {
+        return hub;
+    }
+    if guard.len() > 32 {
+        guard.retain(|_, w| w.strong_count() > 0);
+    }
+    let hub = Arc::new(CallHub::new(client.clone()));
+    guard.insert(kunci, Arc::downgrade(&hub));
+    hub
+}
+
+fn waktu_log() -> String {
+    chrono::Utc::now()
+        .format("%Y-%m-%dT%H:%M:%S%.3fZ")
+        .to_string()
+}
+
+struct Track {
+    samples: Arc<Vec<i16>>,
+    pos: usize,
+}
+
+struct CallAudio {
+    track: Mutex<Option<Track>>,
+    ended: AtomicBool,
+    abort: Mutex<Option<tokio::task::AbortHandle>>,
+}
+
+impl CallAudio {
+    fn baru() -> Self {
+        Self {
+            track: Mutex::new(None),
+            ended: AtomicBool::new(false),
+            abort: Mutex::new(None),
+        }
+    }
+
+    fn pasang_abort(&self, handle: tokio::task::AbortHandle) {
+        *self.abort.lock().unwrap_or_else(|e| e.into_inner()) = Some(handle);
+    }
+
+    fn putar(&self, samples: Arc<Vec<i16>>) {
+        let mut g = self.track.lock().unwrap_or_else(|e| e.into_inner());
+        *g = Some(Track { samples, pos: 0 });
+    }
+
+    /// Hentikan track aktif tanpa mematikan call. `true` = ada lagu yang terpotong.
+    fn hentikan_track(&self) -> bool {
+        let mut g = self.track.lock().unwrap_or_else(|e| e.into_inner());
+        g.take().is_some()
+    }
+
+    /// Matikan pemutar untuk selamanya.
+    fn akhiri(&self) -> bool {
+        self.ended.store(true, Ordering::Relaxed);
+        let ada = self.hentikan_track();
+        if let Some(a) = self.abort.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            a.abort();
+        }
+        ada
+    }
+
+    /// Satu frame 60 ms (960 sampel mono) + tanda track baru selesai.
+    fn frame_berikut(&self) -> (Vec<i16>, bool) {
+        let mut g = self.track.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(track) = g.as_mut() else {
+            return (vec![0; FRAME_SAMPLES], false);
+        };
+        let sisa = track.samples.len().saturating_sub(track.pos);
+        let ambil = sisa.min(FRAME_SAMPLES);
+        let mut frame = vec![0i16; FRAME_SAMPLES];
+        if ambil > 0 {
+            frame[..ambil].copy_from_slice(&track.samples[track.pos..track.pos + ambil]);
+            track.pos += ambil;
+        }
+        let selesai = track.pos >= track.samples.len();
+        if selesai {
+            g.take();
+        }
+        (frame, selesai)
+    }
+}
+
+struct PcmSource {
+    rx: whatsapp_rust::async_channel::Receiver<Vec<i16>>,
+}
+
+impl AudioSource for PcmSource {
+    fn frames(&self) -> whatsapp_rust::async_channel::Receiver<Vec<i16>> {
+        self.rx.clone()
+    }
+}
+
+struct PcmSink {
+    tx: whatsapp_rust::async_channel::Sender<Vec<i16>>,
+    /// Receiver sengaja disimpan supaya channel tetap terbuka; frame masuk
+    /// dibuang saat penuh (VoIP loss-tolerant).
+    _rx: whatsapp_rust::async_channel::Receiver<Vec<i16>>,
+}
+
+impl AudioSink for PcmSink {
+    fn playout(&self) -> whatsapp_rust::async_channel::Sender<Vec<i16>> {
+        self.tx.clone()
+    }
+}
+
+struct Session {
+    call: CallHandle,
+    title: Mutex<String>,
+    audio: Arc<CallAudio>,
+    active: AtomicBool,
+    ended: AtomicBool,
+}
+
+impl Session {
+    fn aktif(&self) -> bool {
+        self.active.load(Ordering::Acquire)
+    }
+}
+
+#[derive(Default)]
+struct HubState {
+    sessions: HashMap<String, Arc<Session>>,
+    auto_join: HashSet<String>,
+    logs: VecDeque<String>,
+    events: VecDeque<String>,
+}
+
+pub struct CallHub {
+    client: Weak<Client>,
+    inner: Mutex<HubState>,
+    rt: Option<tokio::runtime::Handle>,
+}
+
+impl CallHub {
+    fn new(client: Arc<Client>) -> Self {
+        Self {
+            client: Arc::downgrade(&client),
+            inner: Mutex::new(HubState::default()),
+            rt: tokio::runtime::Handle::try_current().ok(),
+        }
+    }
+
+    fn push_log(&self, teks: impl Into<String>) {
+        let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        st.logs
+            .push_back(format!("{} {}", waktu_log(), teks.into()));
+        while st.logs.len() > MAX_LOG {
+            st.logs.pop_front();
+        }
+    }
+
+    fn push_event(&self, teks: impl Into<String>) {
+        let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        st.events.push_back(teks.into());
+        while st.events.len() > MAX_EVENT_LOG {
+            st.events.pop_front();
+        }
+    }
+
+    pub fn catat(&self, teks: &str) {
+        self.push_log(teks);
+    }
+
+    pub fn log_teks(&self) -> String {
+        let st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let mut lines: Vec<String> = st.logs.iter().rev().take(15).cloned().collect();
+        lines.reverse();
+        let mut events: Vec<String> = st.events.iter().rev().take(8).cloned().collect();
+        events.reverse();
+        lines.extend(events);
+        lines.join("\n")
+    }
+
+    pub fn status(&self, group: &str) -> Option<String> {
+        let sesi = {
+            let st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            st.sessions.get(group).cloned()
+        };
+        sesi.map(|s| s.title.lock().unwrap_or_else(|e| e.into_inner()).clone())
+    }
+
+    pub fn atur_auto_join(&self, group: &str, aktif: bool) {
+        {
+            let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            if aktif {
+                st.auto_join.insert(group.to_string());
+            } else {
+                st.auto_join.remove(group);
+            }
+        }
+        if aktif {
+            self.push_log(format!("auto-join on {group}"));
+        }
+    }
+
+    fn sesi(&self, group: &str) -> Option<Arc<Session>> {
+        self.inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .sessions
+            .get(group)
+            .cloned()
+    }
+
+    fn siapkan_audio(
+        self: &Arc<Self>,
+        group: &str,
+    ) -> Result<(Arc<CallAudio>, PcmSource, PcmSink), String> {
+        let rt = self
+            .rt
+            .clone()
+            .or_else(|| tokio::runtime::Handle::try_current().ok())
+            .ok_or_else(|| "tidak ada runtime tokio".to_string())?;
+        let audio = Arc::new(CallAudio::baru());
+        let (mic_tx, mic_rx) = whatsapp_rust::async_channel::bounded::<Vec<i16>>(8);
+        let (spk_tx, spk_rx) = whatsapp_rust::async_channel::bounded::<Vec<i16>>(4);
+        let weak = Arc::downgrade(self);
+        let group2 = group.to_string();
+        let audio2 = Arc::clone(&audio);
+        let join = rt.spawn(async move {
+            let mut tick = tokio::time::interval(Duration::from_millis(FRAME_MS));
+            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                tick.tick().await;
+                if audio2.ended.load(Ordering::Relaxed) {
+                    break;
+                }
+                let (frame, selesai) = audio2.frame_berikut();
+                match mic_tx.try_send(frame) {
+                    Ok(()) => {}
+                    Err(whatsapp_rust::async_channel::TrySendError::Full(_)) => {}
+                    Err(whatsapp_rust::async_channel::TrySendError::Closed(_)) => break,
+                }
+                if selesai && let Some(hub) = weak.upgrade() {
+                    hub.push_log("audio berhenti selesai");
+                    let group3 = group2.clone();
+                    tokio::spawn(async move {
+                        hub.kirim_teks(&group3, "Audio berhenti: selesai").await;
+                    });
+                }
+            }
+        });
+        audio.pasang_abort(join.abort_handle());
+        Ok((
+            audio,
+            PcmSource { rx: mic_rx },
+            PcmSink {
+                tx: spk_tx,
+                _rx: spk_rx,
+            },
+        ))
+    }
+
+    fn pasang_sesi(self: &Arc<Self>, group: String, call: CallHandle, audio: Arc<CallAudio>) {
+        let sesi = Arc::new(Session {
+            call: call.clone(),
+            title: Mutex::new(String::new()),
+            audio,
+            active: AtomicBool::new(true),
+            ended: AtomicBool::new(false),
+        });
+        {
+            let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            st.sessions.insert(group.clone(), Arc::clone(&sesi));
+        }
+        self.push_log(format!("state {group} active"));
+        let Some(rt) = self
+            .rt
+            .clone()
+            .or_else(|| tokio::runtime::Handle::try_current().ok())
+        else {
+            return;
+        };
+        let weak = Arc::downgrade(self);
+        let group2 = group.clone();
+        rt.spawn(async move {
+            call.wait_ended().await;
+            sesi.ended.store(true, Ordering::Relaxed);
+            let was_playing = sesi.audio.akhiri();
+            let hub = weak.upgrade();
+            let masih = if let Some(hub) = &hub {
+                let mut st = hub.inner.lock().unwrap_or_else(|e| e.into_inner());
+                let current = st
+                    .sessions
+                    .get(&group2)
+                    .is_some_and(|s| Arc::ptr_eq(s, &sesi));
+                if current {
+                    st.sessions.remove(&group2);
+                }
+                current
+            } else {
+                false
+            };
+            if let Some(hub) = hub {
+                hub.push_log(format!("state {group2} ended"));
+                if masih && was_playing {
+                    hub.kirim_teks(&group2, "Audio berhenti: call ended").await;
+                }
+            }
+        });
+    }
+
+    pub async fn mulai(self: &Arc<Self>, group: &str, target: &str) -> Result<(), String> {
+        let client = self
+            .client
+            .upgrade()
+            .ok_or_else(|| "klien WhatsApp tidak tersedia".to_string())?;
+        let group_jid: Jid = group
+            .parse()
+            .map_err(|e| format!("JID grup tidak valid: {e}"))?;
+        let target_jid: Jid = target
+            .parse()
+            .map_err(|e| format!("JID target tidak valid: {e}"))?;
+        if self.sesi(group).is_some() {
+            return Err("voice chat sudah berjalan".into());
+        }
+        self.inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .auto_join
+            .insert(group.to_string());
+        let (audio, source, sink) = self.siapkan_audio(group)?;
+        let targets = [target_jid];
+        let hasil = client
+            .voip()
+            .group_call(&targets)
+            .group(group_jid)
+            .audio(source, sink)
+            .start()
+            .await;
+        match hasil {
+            Ok(call) => {
+                let cid = call.call_id().to_string();
+                self.push_log(format!("start {group} target={target} callId={cid}"));
+                self.pasang_sesi(group.to_string(), call, audio);
+                Ok(())
+            }
+            Err(e) => {
+                audio.akhiri();
+                self.push_log(format!("start gagal {e}"));
+                Err(e.to_string())
+            }
+        }
+    }
+
+    pub async fn putar(
+        self: &Arc<Self>,
+        group: &str,
+        samples: Vec<i16>,
+        judul: &str,
+    ) -> Result<(), String> {
+        let sesi = self
+            .sesi(group)
+            .ok_or_else(|| "voice chat belum aktif".to_string())?;
+        let deadline = Instant::now() + Duration::from_millis(WAIT_ACTIVE_MS);
+        loop {
+            if sesi.ended.load(Ordering::Relaxed) {
+                return Err("voice chat sudah berakhir".into());
+            }
+            if sesi.aktif() {
+                break;
+            }
+            if Instant::now() >= deadline {
+                return Err("timeout menunggu voice chat aktif".into());
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        sesi.audio.putar(Arc::new(samples));
+        *sesi.title.lock().unwrap_or_else(|e| e.into_inner()) = judul.to_string();
+        Ok(())
+    }
+
+    pub async fn hentikan(&self, group: &str) -> bool {
+        let sesi = {
+            let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            st.auto_join.remove(group);
+            st.sessions.remove(group)
+        };
+        if let Some(sesi) = sesi {
+            sesi.ended.store(true, Ordering::Relaxed);
+            sesi.audio.akhiri();
+            let _ = sesi.call.terminate().await;
+            self.push_log(format!("stop {group}"));
+            true
+        } else {
+            self.push_log(format!("stop {group}"));
+            false
+        }
+    }
+
+    async fn kirim_teks(&self, group: &str, teks: &str) {
+        let Some(client) = self.client.upgrade() else {
+            return;
+        };
+        let Ok(jid) = group.parse::<Jid>() else {
+            return;
+        };
+        if let Err(e) = client
+            .send(SendRequest::new(&jid, wa::Message::text(teks)))
+            .await
+        {
+            tracing::warn!(target: "radiocall", error = %e, "gagal kirim pesan voice chat");
+        }
+    }
+
+    pub fn spawn_incoming(self: &Arc<Self>, incoming: IncomingCall) {
+        let hub = Arc::clone(self);
+        let fut = async move {
+            hub.proses_incoming(incoming).await;
+        };
+        if let Some(rt) = &self.rt {
+            rt.spawn(fut);
+        } else if let Ok(rt) = tokio::runtime::Handle::try_current() {
+            rt.spawn(fut);
+        } else {
+            self.push_log("incoming gagal: tidak ada runtime tokio");
+        }
+    }
+
+    async fn proses_incoming(self: &Arc<Self>, incoming: IncomingCall) {
+        match &incoming.action {
+            CallAction::GroupUpdate { update } => {
+                if let Some(group) = update.group_jid.as_ref()
+                    && update.joinable
+                {
+                    let g = group.to_string();
+                    self.push_event(format!("voiceChatStarted group={g}"));
+                    self.push_log(format!("wave {g} callId={}", update.call_id));
+                    self.inner
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .auto_join
+                        .insert(g);
+                }
+                return;
+            }
+            CallAction::Offer {
+                call_id,
+                joinable,
+                group_jid,
+                ..
+            } => {
+                let group = group_jid
+                    .clone()
+                    .or_else(|| incoming.group.as_ref().and_then(|u| u.group_jid.clone()));
+                let group_s = group.as_ref().map(|g| g.to_string());
+                let voice_chat = incoming.group.is_some();
+                let garis = format!(
+                    "incoming voiceChat={voice_chat} joinable={joinable} group={}",
+                    group_s.as_deref().unwrap_or("-")
+                );
+                self.push_log(garis);
+                if !voice_chat || !*joinable {
+                    return;
+                }
+                let Some(group) = group else {
+                    return;
+                };
+                let g = group.to_string();
+                self.push_event(format!("voiceChatStarted group={g}"));
+                self.push_log(format!("wave {g} callId={call_id}"));
+                let boleh = {
+                    let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                    st.auto_join.insert(g.clone());
+                    st.auto_join.contains(&g)
+                };
+                if !boleh || self.sesi(&g).is_some() {
+                    return;
+                }
+                let Some(client) = self.client.upgrade() else {
+                    self.push_log("join gagal klien WhatsApp tidak tersedia");
+                    return;
+                };
+                let (audio, source, sink) = match self.siapkan_audio(&g) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        self.push_log(format!("join gagal {e}"));
+                        return;
+                    }
+                };
+                let hasil = client
+                    .voip()
+                    .accept(&incoming)
+                    .audio(source, sink)
+                    .start()
+                    .await;
+                match hasil {
+                    Ok(call) => {
+                        let cid = call.call_id().to_string();
+                        self.push_log(format!("joined {g} callId={cid}"));
+                        self.pasang_sesi(g, call, audio);
+                    }
+                    Err(e) => {
+                        audio.akhiri();
+                        self.push_log(format!("join gagal {e}"));
+                    }
+                }
+                return;
+            }
+            CallAction::OfferNotice {
+                call_id, is_group, ..
+            } => {
+                self.push_event(format!("offerNotice group={is_group} callId={call_id}"));
+                return;
+            }
+            _ => return,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frame_memutar_lagu_lalu_kembali_sunyi() {
+        let audio = CallAudio::baru();
+        audio.putar(Arc::new(vec![7i16; 1000]));
+        let (frame, selesai) = audio.frame_berikut();
+        assert_eq!(frame.len(), FRAME_SAMPLES);
+        assert_eq!(frame[0], 7);
+        assert_eq!(frame[959], 7);
+        assert!(!selesai);
+
+        let (frame, selesai) = audio.frame_berikut();
+        assert_eq!(frame.len(), FRAME_SAMPLES);
+        assert_eq!(frame[0], 7);
+        assert_eq!(frame[39], 7);
+        assert_eq!(frame[40], 0);
+        assert!(selesai);
+
+        let (frame, selesai) = audio.frame_berikut();
+        assert_eq!(frame, vec![0; FRAME_SAMPLES]);
+        assert!(!selesai);
+    }
+
+    #[test]
+    fn akhiri_menghentikan_track_dan_pemutar() {
+        let audio = CallAudio::baru();
+        audio.putar(Arc::new(vec![1i16; 10]));
+        assert!(audio.akhiri());
+        assert!(audio.ended.load(Ordering::Relaxed));
+        assert!(!audio.akhiri());
+    }
+}

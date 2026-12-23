@@ -30,6 +30,7 @@ use whatsapp_rust::{
 /// `Sock` produksi: meneruskan panggilan sinkron plugin ke klien WhatsApp.
 pub struct SockKlien {
     client: Arc<Client>,
+    hub: Arc<crate::radiocall::CallHub>,
 }
 
 impl std::fmt::Debug for SockKlien {
@@ -40,7 +41,8 @@ impl std::fmt::Debug for SockKlien {
 
 impl SockKlien {
     pub fn baru(client: Arc<Client>) -> Arc<dyn Sock> {
-        Arc::new(Self { client })
+        let hub = crate::radiocall::hub_untuk(&client);
+        Arc::new(Self { client, hub })
     }
 
     /// Tunggu future dari konteks sinkron lewat [`crate::bridge::blokir`].
@@ -597,6 +599,36 @@ impl Sock for SockKlien {
             })
         })?;
         hasil.map_err(SockError::baru)
+    }
+
+    fn mulai_voice_chat(&self, group: &str, target: &str) -> Result<(), SockError> {
+        self.jalan(self.hub.mulai(group, target), "voiceChat")
+    }
+
+    fn auto_join_voice_chat(&self, group: &str, aktif: bool) -> Result<(), SockError> {
+        self.hub.atur_auto_join(group, aktif);
+        Ok(())
+    }
+
+    fn putar_voice_chat(&self, group: &str, pcm: Vec<i16>, judul: &str) -> Result<(), SockError> {
+        self.jalan(self.hub.putar(group, pcm, judul), "voiceChatPlay")
+    }
+
+    fn hentikan_voice_chat(&self, group: &str) -> Result<bool, SockError> {
+        self.tunggu(self.hub.hentikan(group))
+    }
+
+    fn status_voice_chat(&self, group: &str) -> Result<Option<String>, SockError> {
+        Ok(self.hub.status(group))
+    }
+
+    fn log_voice_chat(&self) -> Result<String, SockError> {
+        Ok(self.hub.log_teks())
+    }
+
+    fn catat_voice_chat(&self, teks: &str) -> Result<(), SockError> {
+        self.hub.catat(teks);
+        Ok(())
     }
 }
 

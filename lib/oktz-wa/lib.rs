@@ -21,6 +21,7 @@ pub mod pairing_run;
 pub mod pesan_grup;
 pub mod pipeline;
 pub mod pipeline_gate;
+pub mod radiocall;
 pub mod reply_variant;
 pub(crate) mod retry_quarantine;
 pub mod tabel;

@@ -435,6 +435,7 @@ fn handler_pesan(tx: IngestTx) -> PipelineHandler {
         grup,
         spr,
         ban: Arc::new(crate::ban::BanState::new()),
+        call_hub: None,
     }
 }
 
@@ -3163,7 +3164,7 @@ fn inherited_pakai_partner_aktif_bukan_identity_basi() {
         inherited,
         ["6282".to_string(), "6289".to_string()]
             .into_iter()
-            .collect()
+            .collect::<HashSet<_>>()
     );
     assert_eq!(
         id_jadibot_untuk_cleanup(&[], &partner_expired, &inherited),
@@ -3414,6 +3415,7 @@ fn handler_enqueues_spr_marker_from_empty_skmsg_failure() {
         grup,
         spr: spr_tx,
         ban: Arc::new(crate::ban::BanState::new()),
+        call_hub: None,
     };
     let info = Arc::new(MessageInfo {
         source: MessageSource {
@@ -3451,6 +3453,7 @@ fn handler_enqueues_spr_marker_from_hidden_nosenderkey_failure() {
         grup,
         spr: spr_tx,
         ban: Arc::new(crate::ban::BanState::new()),
+        call_hub: None,
     };
     let info = Arc::new(MessageInfo {
         source: MessageSource {
@@ -3503,6 +3506,7 @@ fn handler_interest_is_messages_group_updates_and_ban_events() {
             EventKind::TemporaryBan,
             EventKind::ReachoutTimelockUpdate,
             EventKind::EncDecryptFailed,
+            EventKind::IncomingCall,
         ])
     );
 }

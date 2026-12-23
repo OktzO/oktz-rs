@@ -200,6 +200,46 @@ pub trait Sock: Send + Sync + std::fmt::Debug {
     ) -> Result<HasilTargetGrup, SockError> {
         Err(SockError::baru("sock tidak mendukung pesan target grup"))
     }
+
+    /// Mulai voice chat di grup `group` dengan target undangan `target`.
+    fn mulai_voice_chat(&self, _group: &str, _target: &str) -> Result<(), SockError> {
+        Err(SockError::baru("sock tidak mendukung radiocall"))
+    }
+
+    /// Aktif/nonaktifkan auto-join voice chat untuk grup `group`.
+    fn auto_join_voice_chat(&self, _group: &str, _aktif: bool) -> Result<(), SockError> {
+        Err(SockError::baru("sock tidak mendukung radiocall"))
+    }
+
+    /// Putar PCM mono 16 kHz di voice chat grup; menunggu call aktif dulu.
+    fn putar_voice_chat(
+        &self,
+        _group: &str,
+        _pcm: Vec<i16>,
+        _judul: &str,
+    ) -> Result<(), SockError> {
+        Err(SockError::baru("sock tidak mendukung radiocall"))
+    }
+
+    /// Hentikan voice chat + audio grup. `Ok(true)` = ada sesi call aktif.
+    fn hentikan_voice_chat(&self, _group: &str) -> Result<bool, SockError> {
+        Err(SockError::baru("sock tidak mendukung radiocall"))
+    }
+
+    /// Judul lagu bila voice chat grup sedang punya sesi, `None` kalau tidak.
+    fn status_voice_chat(&self, _group: &str) -> Result<Option<String>, SockError> {
+        Ok(None)
+    }
+
+    /// Isi log radiocall (sudah terformat per baris).
+    fn log_voice_chat(&self) -> Result<String, SockError> {
+        Ok(String::new())
+    }
+
+    /// Tambah satu baris log radiocall.
+    fn catat_voice_chat(&self, _teks: &str) -> Result<(), SockError> {
+        Ok(())
+    }
 }
 
 /// `Sock` yang selalu gagal — dipakai tanpa klien WhatsApp (test atau jalur
