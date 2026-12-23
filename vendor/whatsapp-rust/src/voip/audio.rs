@@ -18,6 +18,8 @@ pub const WA_DECODE_MAX_SAMPLES: usize = 1_920;
 #[cfg(feature = "voip-libopus")]
 const WA_BITRATE: i32 = 24_000;
 #[cfg(feature = "voip-libopus")]
+const WA_MUSIC_BITRATE: i32 = 48_000;
+#[cfg(feature = "voip-libopus")]
 const WA_COMPLEXITY: i32 = 5;
 #[cfg(feature = "voip-libopus")]
 const OPUS_MAX_PACKET_BYTES: usize = 1_275;
@@ -69,9 +71,9 @@ pub struct WaOpusEncoder {
 #[cfg(feature = "voip-libopus")]
 impl WaOpusEncoder {
     pub fn new() -> Result<Self> {
-        let mut enc = Encoder::new(WA_SAMPLE_RATE, Channels::Mono, Application::Voip)
+        let mut enc = Encoder::new(WA_SAMPLE_RATE, Channels::Mono, Application::Audio)
             .map_err(OpusAudioError::EncoderInit)?;
-        Self::finish_init(&mut enc)?;
+        Self::finish_init(&mut enc, WA_MUSIC_BITRATE, false)?;
         Ok(Self {
             enc,
             frame_samples: WA_FRAME_SAMPLES,
@@ -83,7 +85,7 @@ impl WaOpusEncoder {
     pub fn new_mlow_escape() -> Result<Self> {
         let mut enc = Encoder::new(WA_SAMPLE_RATE, Channels::Mono, Application::LowDelay)
             .map_err(OpusAudioError::MlowEncoderInit)?;
-        Self::finish_init(&mut enc)?;
+        Self::finish_init(&mut enc, WA_BITRATE, true)?;
         enc.set_max_bandwidth(Bandwidth::Wideband)
             .map_err(OpusAudioError::MaxBandwidth)?;
         enc.set_bandwidth(Bandwidth::Wideband)
@@ -95,12 +97,12 @@ impl WaOpusEncoder {
         })
     }
 
-    fn finish_init(enc: &mut Encoder) -> Result<()> {
-        enc.set_bitrate(Bitrate::Bits(WA_BITRATE))
+    fn finish_init(enc: &mut Encoder, bitrate: i32, dtx: bool) -> Result<()> {
+        enc.set_bitrate(Bitrate::Bits(bitrate))
             .map_err(OpusAudioError::Bitrate)?;
         enc.set_complexity(WA_COMPLEXITY)
             .map_err(OpusAudioError::Complexity)?;
-        enc.set_dtx(true).map_err(OpusAudioError::Dtx)?;
+        enc.set_dtx(dtx).map_err(OpusAudioError::Dtx)?;
         Ok(())
     }
 

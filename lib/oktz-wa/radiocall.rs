@@ -389,6 +389,13 @@ impl CallHub {
                     let teks = match ev {
                         CallEvent::RelayAllocated => "relay allocated".to_string(),
                         CallEvent::MediaConnected => "media connected".to_string(),
+                        CallEvent::GroupUpdated(update) => format!(
+                            "group update tx={} relayTx={:?} rekey={} peserta={}",
+                            update.transaction_id,
+                            update.relay.as_ref().map(|r| r.transaction_id),
+                            update.rekey_requested,
+                            update.participants.len()
+                        ),
                         CallEvent::MediaSetupFailed(err) => {
                             format!("error media setup gagal: {err}")
                         }
