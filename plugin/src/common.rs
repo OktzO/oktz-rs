@@ -2698,6 +2698,7 @@ mod tests_batch_g {
             "pinchat",
             "ptvch",
             "pushkontak",
+            "radiocall",
             "renewsewa",
             "sampah",
             "savekontak",
