@@ -409,6 +409,7 @@ impl CallHub {
             .voip()
             .group_call(targets)
             .group(group_jid.clone())
+            .voice_chat()
             .audio_opus(source, sink)
             .start()
             .await;
@@ -674,6 +675,54 @@ impl CallHub {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn offer_voice_chat_silent_dan_joinable() {
+        use whatsapp_rust::wacore::stanza::group_call::{
+            InitialGroupOfferParams, build_initial_group_offer,
+        };
+        use whatsapp_rust::wacore::types::group_call::{GroupCallDevice, GroupCallParticipant};
+
+        let creator: Jid = "100001:1@lid".parse().expect("creator");
+        let group: Jid = "1234567890-1111111111@g.us".parse().expect("group");
+        let participants = [
+            GroupCallParticipant::new(
+                "100001@lid".parse().expect("participant"),
+                vec![GroupCallDevice::new(creator.clone())],
+            ),
+            GroupCallParticipant::new(
+                "200002@lid".parse().expect("peer"),
+                vec![GroupCallDevice::new(
+                    "200002:2@lid".parse().expect("peer device"),
+                )],
+            ),
+        ];
+        let node = build_initial_group_offer(&InitialGroupOfferParams {
+            call_id: "00aabbccddeeff001122334455667788",
+            id: "REQ-1",
+            call_creator: &creator,
+            group_jid: Some(&group),
+            participants: &participants,
+            audio_rate: 16_000,
+            video: false,
+            voice_chat: true,
+        })
+        .expect("offer voice chat");
+
+        let node_ref = node.as_node_ref();
+        let offer = &node_ref.children().expect("aksi call")[0];
+        assert_eq!(
+            offer.attrs().optional_string("joinable").as_deref(),
+            Some("1")
+        );
+        let children = offer.children().expect("anak offer");
+        let silence = children.last().expect("anak terakhir");
+        assert_eq!(silence.tag, "silence");
+        assert_eq!(
+            silence.attrs().optional_string("reason").as_deref(),
+            Some("6")
+        );
+    }
 
     #[test]
     fn frame_memutar_lagu_lalu_kembali_sunyi() {

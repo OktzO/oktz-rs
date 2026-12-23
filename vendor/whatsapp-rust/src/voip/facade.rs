@@ -966,6 +966,7 @@ pub struct OutgoingGroupCall<'a> {
     targets: &'a [Jid],
     group_jid: Option<Jid>,
     exclude_local_user: bool,
+    voice_chat: bool,
     audio: Option<AudioEndpoints>,
     video: Option<VideoEndpoints>,
 }
@@ -977,6 +978,7 @@ impl<'a> OutgoingGroupCall<'a> {
             targets,
             group_jid: None,
             exclude_local_user: false,
+            voice_chat: false,
             audio: None,
             video: None,
         }
@@ -985,6 +987,12 @@ impl<'a> OutgoingGroupCall<'a> {
     /// Bind the call to an existing WhatsApp group.
     pub fn group(mut self, group_jid: Jid) -> Self {
         self.group_jid = Some(group_jid);
+        self
+    }
+
+    /// Start a joinable voice chat: the group sees a banner it can join and no member is rung.
+    pub fn voice_chat(mut self) -> Self {
+        self.voice_chat = true;
         self
     }
 
@@ -999,6 +1007,7 @@ impl<'a> OutgoingGroupCall<'a> {
             self.targets,
             self.group_jid.take(),
             self.exclude_local_user,
+            self.voice_chat,
             audio,
             self.video.take(),
         )
@@ -1020,6 +1029,7 @@ pub(super) async fn call_group_direct(
         host,
         targets,
         group_jid,
+        false,
         false,
         audio.into(),
         video.map(Into::into),
@@ -1060,6 +1070,7 @@ async fn start_group_bound_call(
         &participants,
         Some(group_jid.to_non_ad()),
         true,
+        false,
         audio,
         video,
     )
@@ -1071,6 +1082,7 @@ async fn start_group_call(
     targets: &[Jid],
     group_jid: Option<Jid>,
     exclude_local_user: bool,
+    voice_chat: bool,
     audio: AudioEndpoints,
     video: Option<VideoEndpoints>,
 ) -> Result<CallHandle, CallError> {
@@ -1198,6 +1210,7 @@ async fn start_group_call(
         participants: &participants,
         audio_rate: audio.config().format.signaling_rate,
         video: video.is_some(),
+        voice_chat,
     })
     .map_err(|error| CallError::Response(error.to_string()))?;
     // Registered before the send so a fast server reply cannot land unobserved; dropping the
@@ -5939,6 +5952,51 @@ mod tests {
             [own_lid.to_non_ad(), peer],
             "a group-bound call needs only one other member"
         );
+    }
+
+    #[tokio::test]
+    async fn a_voice_chat_start_is_silent_and_joinable() {
+        let peer = Jid::new("222222222222222", Server::Lid);
+        let (client, _own_lid, group) = group_call_client(&[&peer]).await;
+        let sent = client.wait_for_sent_node(crate::client::NodeFilter::tag("call"));
+        let start_client = client.clone();
+        let (_mic_tx, mic_rx) = async_channel::unbounded::<Vec<i16>>();
+        let (speaker_tx, _speaker_rx) = async_channel::unbounded::<Vec<i16>>();
+        let start = tokio::spawn(async move {
+            start_client
+                .voip()
+                .group_call(&[peer])
+                .group(group)
+                .voice_chat()
+                .audio(mic_rx, speaker_tx)
+                .start()
+                .await
+        });
+        let node = sent.await.expect("voice chat offer");
+        let node_ref = node.as_node_ref();
+        let offer = &node_ref.children().expect("call action")[0];
+        assert_eq!(
+            offer.attrs().optional_string("joinable").as_deref(),
+            Some("1")
+        );
+        let children = offer.children().expect("offer children");
+        assert_eq!(
+            children.last().expect("last offer child").tag,
+            "silence",
+            "silence must ride after the roster so the known child order is unchanged"
+        );
+        assert_eq!(
+            children
+                .last()
+                .expect("last offer child")
+                .attrs()
+                .optional_string("reason")
+                .as_deref(),
+            Some("6"),
+            "vc_init marks the offer as a voice chat rather than a ringing call"
+        );
+        start.abort();
+        let _ = start.await;
     }
 
     #[tokio::test]

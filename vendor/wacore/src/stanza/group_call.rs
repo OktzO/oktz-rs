@@ -47,6 +47,8 @@ pub enum GroupCallBuildError {
     InvalidAudioRate,
     #[error("group offer group_jid must use @g.us")]
     InvalidGroupJid,
+    #[error("voice chat offer requires a group jid")]
+    VoiceChatRequiresGroup,
     #[error("group invite target is required")]
     MissingInviteTarget,
     #[error("group invite requires at least one target device")]
@@ -184,6 +186,8 @@ pub struct InitialGroupOfferParams<'a> {
     pub participants: &'a [GroupCallParticipant],
     pub audio_rate: u32,
     pub video: bool,
+    /// Joinable voice chat: members get the group banner instead of a ringing call.
+    pub voice_chat: bool,
 }
 
 /// Active-call invitation of one new or disconnected participant.
@@ -275,6 +279,9 @@ pub fn build_initial_group_offer(
     if params.audio_rate == 0 {
         return Err(GroupCallBuildError::InvalidAudioRate);
     }
+    if params.voice_chat && params.group_jid.is_none() {
+        return Err(GroupCallBuildError::VoiceChatRequiresGroup);
+    }
 
     let users = build_group_users(params.participants, Some(params.call_creator), params.video)?;
     let audio_rate = params.audio_rate.to_string();
@@ -286,6 +293,13 @@ pub fn build_initial_group_offer(
     }
     children.push(NodeBuilder::new("net").attr("medium", "3").build());
     children.push(NodeBuilder::new("group_info").children(users).build());
+    if params.voice_chat {
+        children.push(
+            NodeBuilder::new("silence")
+                .attr("reason", "6")
+                .build(),
+        );
+    }
 
     let mut action = call_action("offer", params.call_id, params.call_creator, children);
     if let Some(group_jid) = params.group_jid {
@@ -293,6 +307,9 @@ pub fn build_initial_group_offer(
             return Err(GroupCallBuildError::InvalidGroupJid);
         }
         action.attrs.insert("group-jid", group_jid);
+    }
+    if params.voice_chat {
+        action.attrs.insert("joinable", "1");
     }
     Ok(call_wrap(
         &Jid::new(params.call_id, Server::Call),
@@ -1700,6 +1717,7 @@ mod tests {
             participants: &participants,
             audio_rate: 16_000,
             video: true,
+            voice_chat: false,
         })
         .expect("valid offer");
 
@@ -1783,6 +1801,7 @@ mod tests {
             participants: &participants,
             audio_rate: 16_000,
             video: false,
+            voice_chat: false,
         })
         .expect("valid offer");
 
@@ -1830,6 +1849,7 @@ mod tests {
             participants: &participants,
             audio_rate: 16_000,
             video: true,
+            voice_chat: false,
         })
         .expect("valid offer");
         let action_ref = action(&node).as_node_ref();
@@ -1864,6 +1884,7 @@ mod tests {
                 participants: &too_small,
                 audio_rate: 16_000,
                 video: false,
+                voice_chat: false,
             })
             .is_err()
         );
@@ -1881,6 +1902,7 @@ mod tests {
                 participants: &enough,
                 audio_rate: 16_000,
                 video: false,
+                voice_chat: false,
             })
             .is_err()
         );
@@ -1902,6 +1924,7 @@ mod tests {
             participants,
             audio_rate: 16_000,
             video: false,
+            voice_chat: false,
         };
 
         let node = build_initial_group_offer(&params(Some(&group), &pair))
@@ -1937,6 +1960,66 @@ mod tests {
             err.to_string(),
             "group-bound offer requires self and at least one remote participant"
         );
+    }
+
+    #[test]
+    fn voice_chat_offer_is_joinable_and_silent() {
+        let creator = jid("100001", 1);
+        let pair = [
+            participant("100001", 1, &CAPABILITY_OFFER),
+            participant("200002", 2, &CAPABILITY_OFFER),
+        ];
+        let group = Jid::new("1234567890-1111111111", Server::Group);
+        let node = build_initial_group_offer(&InitialGroupOfferParams {
+            call_id: "00aabbccddeeff001122334455667788",
+            id: "REQ-1",
+            call_creator: &creator,
+            group_jid: Some(&group),
+            participants: &pair,
+            audio_rate: 16_000,
+            video: false,
+            voice_chat: true,
+        })
+        .expect("valid voice chat offer");
+        let offer = action(&node);
+        assert_eq!(
+            offer.attrs.get("joinable").map(|value| value.as_str()),
+            Some("1"),
+            "members must be able to join from the banner"
+        );
+        let children = offer.as_node_ref().children().expect("offer children");
+        assert_eq!(children.last().expect("last child").tag, "silence");
+        assert_eq!(
+            children
+                .last()
+                .expect("last child")
+                .attrs()
+                .optional_string("reason")
+                .as_deref(),
+            Some("6"),
+            "vc_init keeps the fan-out offer from ringing"
+        );
+    }
+
+    #[test]
+    fn voice_chat_offer_requires_a_group() {
+        let creator = jid("100001", 1);
+        let pair = [
+            participant("100001", 1, &CAPABILITY_OFFER),
+            participant("200002", 2, &CAPABILITY_OFFER),
+        ];
+        let err = build_initial_group_offer(&InitialGroupOfferParams {
+            call_id: "CID",
+            id: "REQ",
+            call_creator: &creator,
+            group_jid: None,
+            participants: &pair,
+            audio_rate: 16_000,
+            video: false,
+            voice_chat: true,
+        })
+        .expect_err("voice chat is a group feature");
+        assert!(matches!(err, GroupCallBuildError::VoiceChatRequiresGroup));
     }
 
     #[test]

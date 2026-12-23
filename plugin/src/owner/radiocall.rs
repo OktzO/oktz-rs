@@ -159,7 +159,9 @@ pub fn radiocall(ctx: Ctx) -> Reply {
         ));
     }
     if query.is_empty() {
-        return Reply::text("📻 Voice chat dimulai sayang, join dari banner voice chat di grup ya");
+        return Reply::text(
+            "📻 Voice chat dimulai sayang (senyap, tanpa dering), join dari banner voice chat di grup ya",
+        );
     }
     play(&ctx, &query)
 }
