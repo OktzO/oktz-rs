@@ -61,12 +61,27 @@ fn now_ms() -> u128 {
 fn fetch_url(ctx: &Ctx, url: &str) -> Result<Vec<u8>, String> {
     let res = ctx
         .http
-        .call(&HttpCall::get(url).with_timeout(30_000))
+        .call(
+            &HttpCall::get(url)
+                .header("user-agent", "Mozilla/5.0")
+                .with_timeout(30_000),
+        )
         .map_err(|e| e.message)?;
     if res.status >= 400 {
         return Err(format!("HTTP {}", res.status));
     }
     Ok(res.body.bytes().to_vec())
+}
+
+/// `(mimetype, ekstensi path)` dari magic bytes gambar.
+fn jenis_gambar(data: &[u8]) -> (&'static str, &'static str) {
+    if data.starts_with(b"\x89PNG") {
+        ("image/png", "png")
+    } else if data.len() >= 12 && &data[0..4] == b"RIFF" && &data[8..12] == b"WEBP" {
+        ("image/webp", "webp")
+    } else {
+        ("image/jpeg", "jpg")
+    }
 }
 
 #[plugin(
@@ -123,7 +138,7 @@ pub fn richaudio(ctx: Ctx) -> Reply {
         .map(|(t, a)| format!("{t} {a}"))
         .unwrap_or_else(|| title.clone());
 
-    let mut auto_meta: Option<(String, String)> = None;
+    let mut auto_meta: Option<(String, String, String, String)> = None;
     let mut audio_mime = "audio/mpeg".to_string();
 
     let audio = if quoted_audio {
@@ -135,7 +150,12 @@ pub fn richaudio(ctx: Ctx) -> Reply {
     } else if !query.is_empty() {
         match crate::search::play::cari_audio(&ctx, &query) {
             Ok((video, data, mime)) => {
-                auto_meta = Some((video.title, video.author_name));
+                auto_meta = Some((
+                    video.title,
+                    video.author_name,
+                    video.thumbnail,
+                    video.video_id,
+                ));
                 audio_mime = mime;
                 Ok(data)
             }
@@ -157,7 +177,27 @@ pub fn richaudio(ctx: Ctx) -> Reply {
         return Reply::text(format!("Audio terlalu besar, maksimal {MAX_AUDIO_MB} MB."));
     }
 
-    let (title, artist) = match (explicit, auto_meta) {
+    let (auto_title_artist, album_urls) = match auto_meta {
+        Some((t, a, thumb, video_id)) => {
+            let mut urls = Vec::new();
+            let id_sahih = video_id.len() == 11
+                && video_id
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+            // Thumbnail YT Music 400x225; minta versi maxres dulu, fallback aslinya.
+            if id_sahih && thumb.contains("i.ytimg.com") {
+                urls.push(format!(
+                    "https://i.ytimg.com/vi/{video_id}/maxresdefault.jpg"
+                ));
+            }
+            if !thumb.is_empty() {
+                urls.push(thumb);
+            }
+            (Some((t, a)), urls)
+        }
+        None => (None, Vec::new()),
+    };
+    let (title, artist) = match (explicit, auto_title_artist) {
         (Some(pair), _) => pair,
         (None, Some((t, a))) => {
             let t = t.trim();
@@ -181,7 +221,11 @@ pub fn richaudio(ctx: Ctx) -> Reply {
     let stamp = now_ms();
     let alt = format!("{title} — {artist}");
     let audio_source = MediaSource::bytes(audio_buf).with_mimetype(audio_mime.clone());
-    let cover = ctx.berkas().baca(COVER_PATH).ok().filter(|b| !b.is_empty());
+    // Cover album dari thumbnail lagu; kalau gagal, pakai cover bawaan.
+    let album_art = album_urls
+        .iter()
+        .find_map(|u| fetch_url(&ctx, u).ok().filter(|b| !b.is_empty()));
+    let cover = album_art.or_else(|| ctx.berkas().baca(COVER_PATH).ok().filter(|b| !b.is_empty()));
 
     let audio_item = |path: String, alt: String| RichMediaItem {
         kind: RichMediaKind::Audio,
@@ -202,16 +246,22 @@ pub fn richaudio(ctx: Ctx) -> Reply {
         ));
 
     if let Some(cover) = cover {
-        let cover_source = MediaSource::bytes(cover).with_mimetype("image/jpeg");
+        let (image_mime, ext) = jenis_gambar(&cover);
+        let cover_source = MediaSource::bytes(cover).with_mimetype(image_mime);
+        let image_item = |path: String, alt: &str| RichMediaItem {
+            kind: RichMediaKind::Image,
+            source: cover_source.clone(),
+            path,
+            alt: alt.to_string(),
+            mimetype: image_mime.to_string(),
+        };
         rich = rich
-            .item(RichMediaItem::image(
-                cover_source.clone(),
-                format!("sandbox://workspace/podcasts/podcast-track-{stamp}/cover/cover.jpg"),
+            .item(image_item(
+                format!("sandbox://workspace/podcasts/podcast-track-{stamp}/cover/cover.{ext}"),
                 "Custom Cover",
             ))
-            .item(RichMediaItem::image(
-                cover_source,
-                format!("sandbox://workspace/imagine_media/{stamp}/image-{stamp}.jpg"),
+            .item(image_item(
+                format!("sandbox://workspace/imagine_media/{stamp}/image-{stamp}.{ext}"),
                 "Custom Image",
             ));
     }
@@ -475,6 +525,8 @@ mod tests {
         fn jawab(&self, url: &str) -> Result<HttpResponse, HttpError> {
             let (body, mime): (Vec<u8>, &str) = if url.contains("googlevideo") {
                 (b"ID3data-audio-palsu".to_vec(), "audio/mpeg")
+            } else if url.contains("i.ytimg.com") {
+                (b"\xFF\xD8\xFF\xD9cover-album".to_vec(), "image/jpeg")
             } else if url.contains("music.youtube.com/youtubei/v1/search") {
                 (br#"{"contents":{}}"#.to_vec(), "application/json")
             } else if url.contains("youtubei/v1/search") {
@@ -557,9 +609,14 @@ mod tests {
         let r = richaudio(c);
         let rm = rich(&r);
         assert_eq!(rm.caption, "Podcast pilihan dari Channel Uji.");
-        assert_eq!(rm.items.len(), 2);
+        assert_eq!(rm.items.len(), 4);
         assert_eq!(rm.items[0].alt, "Lagu Uji — Channel Uji");
         assert_eq!(rm.items[0].mimetype, "audio/mp4");
+        assert_eq!(rm.items[2].alt, "Custom Cover");
+        assert_eq!(rm.items[3].alt, "Custom Image");
+        assert_eq!(rm.items[2].mimetype, "image/jpeg");
+        assert!(rm.items[2].path.ends_with("/cover/cover.jpg"));
+        assert!(rm.items[3].path.contains("/imagine_media/"));
         assert!(
             http.seen
                 .lock()
@@ -567,6 +624,14 @@ mod tests {
                 .iter()
                 .any(|u| u.contains("googlevideo")),
             "audio InnerTube diunduh"
+        );
+        assert!(
+            http.seen
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|u| u.contains("i.ytimg.com")),
+            "thumbnail album diunduh"
         );
     }
 
