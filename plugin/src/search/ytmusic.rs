@@ -19,10 +19,10 @@ const YTM_DOMAIN: &str = "https://music.youtube.com";
 const YTM_KEY: &str = "AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30";
 const USER_AGENT: &str =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:88.0) Gecko/20100101 Firefox/88.0";
-/// `get_search_params("songs")` — `EgWKAQ` + `II` + `AWoKEAkQBRAKEAM`.
-/// `Keterbatasan:` params baru ytmusicapi `AWoMEA4QChADEAQQCRAF` deprecated
-/// 2026-11 (Google balas "No results" HTTP 200); params lama masih hidup.
-const PARAMS_SONGS: &str = "EgWKAQIIAWoKEAkQBRAKEAM";
+/// `get_search_params("songs")` — `EgWKAQ` + `II` + `AWoMEA4QChADEAQQCRAF`.
+/// Params lama `AWoKEAkQBRAKEAM` sudah diabaikan server: hasilnya campur
+/// live/konser/cover, bukan filter songs.
+const PARAMS_SONGS: &str = "EgWKAQIIAWoMEA4QChADEAQQCRAF";
 /// `initialize_context()` — versi tetap, tanpa tanggal dinamis.
 const CLIENT_VERSION: &str = "1.20250101.01.00";
 
@@ -590,7 +590,7 @@ mod tests {
         );
         let badan = String::from_utf8(post.body.as_ref().unwrap().bytes().to_vec()).unwrap();
         assert!(badan.contains("WEB_REMIX"), "{badan}");
-        assert!(badan.contains("EgWKAQIIAWoKEAkQBRAKEAM"), "{badan}");
+        assert!(badan.contains("EgWKAQIIAWoMEA4QChADEAQQCRAF"), "{badan}");
         assert!(badan.contains("lagu uji"), "{badan}");
     }
 
