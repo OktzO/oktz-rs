@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use oktz_plugin_api::kartu::{Bagian, Baris, Daftar, Kartu, KartuHeader, Tombol};
-use oktz_plugin_api::{Ctx, HttpCall, HttpGet, MediaSource, Reply, plugin};
+use oktz_plugin_api::{Ctx, HttpCall, HttpGet, HttpResponse, MediaSource, Reply, plugin};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -420,18 +420,125 @@ fn kartu_detail(
     ))
 }
 
-fn origin_dood(url: &str) -> Option<String> {
+fn id_dood(url: &str) -> Option<String> {
     let sisa = url.strip_prefix("https://")?;
     let (host, path) = sisa.split_once('/')?;
     let host = host.split(':').next()?.to_ascii_lowercase();
     if host.is_empty() {
         return None;
     }
-    let id = path.strip_prefix("e/")?.split(['?', '#', '/']).next()?;
+    let sisa = path
+        .strip_prefix("e/")
+        .or_else(|| path.strip_prefix("d/"))?;
+    let id = sisa.split(['?', '#', '/']).next()?;
     if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric()) {
         return None;
     }
+    Some(format!("https://{host}/e/{id}"))
+}
+
+fn origin_dood(url: &str) -> Option<String> {
+    let embed = id_dood(url)?;
+    let sisa = embed.strip_prefix("https://")?;
+    let host = sisa.split('/').next()?;
     Some(format!("https://{host}"))
+}
+
+fn host_redirect_js(html: &str) -> Option<String> {
+    for kunci in ["window.location", "location.href"] {
+        let mut sisa = html;
+        while let Some(idx) = sisa.find(kunci) {
+            let after = sisa[idx + kunci.len()..].trim_start();
+            if let Some(rest) = after.strip_prefix('=') {
+                let rest = rest.trim_start();
+                let rest = rest.strip_prefix('"').or_else(|| rest.strip_prefix('\''));
+                if let Some(rest) = rest
+                    && let Some(rest) = rest
+                        .strip_prefix("https://")
+                        .or_else(|| rest.strip_prefix("http://"))
+                    && let Some(host) = rest.split(['/', '"', '\'']).next()
+                {
+                    let host = host.trim();
+                    if !host.is_empty()
+                        && host.len() <= 253
+                        && host.chars().all(|c| {
+                            c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '_')
+                        })
+                    {
+                        return Some(host.to_string());
+                    }
+                }
+            }
+            sisa = &sisa[idx + kunci.len()..];
+        }
+    }
+    None
+}
+
+fn acak_dood(n: usize) -> String {
+    use rand::Rng as _;
+    const HURUF: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    let mut rng = rand::rng();
+    (0..n)
+        .map(|_| HURUF[rng.random_range(0..HURUF.len())] as char)
+        .collect()
+}
+
+fn direct_dood(base: &str, token: &str) -> String {
+    if base.to_ascii_lowercase().contains("cloudflarestorage.") {
+        base.to_string()
+    } else {
+        format!(
+            "{base}{}?token={token}&expiry={}",
+            acak_dood(10),
+            crate::common::now_ms()
+        )
+    }
+}
+
+#[derive(Default)]
+struct Kue {
+    pasangan: Vec<(String, String)>,
+}
+
+impl Kue {
+    fn serap(&mut self, res: &HttpResponse) {
+        for (nama, nilai) in &res.headers {
+            if !nama.eq_ignore_ascii_case("set-cookie") {
+                continue;
+            }
+            let Some(pasangan) = nilai.split(';').next() else {
+                continue;
+            };
+            let Some((kunci, isi)) = pasangan.split_once('=') else {
+                continue;
+            };
+            let kunci = kunci.trim();
+            if kunci.is_empty() {
+                continue;
+            }
+            let isi = isi.trim();
+            if let Some(slot) = self
+                .pasangan
+                .iter_mut()
+                .find(|(k, _)| k.eq_ignore_ascii_case(kunci))
+            {
+                slot.1 = isi.to_string();
+            } else {
+                self.pasangan.push((kunci.to_string(), isi.to_string()));
+            }
+        }
+    }
+
+    fn header(&self) -> Option<String> {
+        (!self.pasangan.is_empty()).then(|| {
+            self.pasangan
+                .iter()
+                .map(|(k, v)| format!("{k}={v}"))
+                .collect::<Vec<_>>()
+                .join("; ")
+        })
+    }
 }
 
 fn path_pass_md5(html: &str) -> Option<&str> {
@@ -495,10 +602,10 @@ const m=h.match(/\/pass_md5\/[A-Za-z0-9_\/.-]+/);
 if(!m) throw new Error('pass_md5 tidak ditemukan');
 const tm=h.match(/token=([A-Za-z0-9._-]+)/);
 const tk=tm?tm[1]:m[0].split('/').pop();
-const b=await fetch(m[0],{credentials:'same-origin',cache:'no-store'}).then(r=>r.text());
-document.body.innerHTML='<pre id=oktz-out></pre>';
-document.getElementById('oktz-out').textContent='OK\t'+m[0]+'\t'+tk+'\n'+b;
-return document.getElementById('oktz-out').textContent;
+const r=await fetch(m[0],{credentials:'same-origin',cache:'no-store',headers:{'X-Requested-With':'XMLHttpRequest'}});
+if(!r.ok) throw new Error('pass_md5 HTTP '+r.status);
+const b=await r.text();
+return 'OK\t'+m[0]+'\t'+tk+'\t'+location.origin+'\n'+b;
 "#;
 
 fn js_selesaikan_dood(token_turnstile: Option<&str>) -> String {
@@ -506,17 +613,26 @@ fn js_selesaikan_dood(token_turnstile: Option<&str>) -> String {
     if let Some(token) = token_turnstile {
         let token = serde_json::to_string(token).unwrap_or_else(|_| "\"\"".to_string());
         js.push_str(&format!(
-            "const tok={token};const v=await fetch('/dood?op=validate&gc_response='+encodeURIComponent(tok),{{credentials:'same-origin'}});if(!v.ok)throw new Error('validate HTTP '+v.status);await v.text();"
+            "const tok={token};const v=await fetch('/dood?op=validate&gc_response='+encodeURIComponent(tok),{{credentials:'same-origin',headers:{{'X-Requested-With':'XMLHttpRequest'}}}});if(!v.ok)throw new Error('validate HTTP '+v.status);await v.text();"
         ));
     }
     js.push_str(JS_SELESAIKAN_DOOD);
-    js.push_str(
-        "}catch(e){document.body.innerHTML='<pre id=oktz-out></pre>';document.getElementById('oktz-out').textContent='ERR '+e;}})()",
-    );
+    js.push_str("}catch(e){return 'ERR '+e;}})()");
     js
 }
 
-fn baca_hasil_obscura(teks: &str) -> Result<(String, String, String), String> {
+fn origin_valid(origin: &str) -> bool {
+    origin.strip_prefix("https://").is_some_and(|host| {
+        !host.is_empty()
+            && host.len() <= 128
+            && !host.contains(['/', '?', '#'])
+            && host
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':'))
+    })
+}
+
+fn baca_hasil_obscura(teks: &str) -> Result<(String, String, String, String), String> {
     let Some(idx) = teks.find("OK\t") else {
         let err = teks
             .lines()
@@ -530,6 +646,7 @@ fn baca_hasil_obscura(teks: &str) -> Result<(String, String, String), String> {
     let mut bagian = meta.trim().split('\t');
     let pass = bagian.next().unwrap_or_default().trim();
     let token = bagian.next().unwrap_or_default().trim();
+    let origin = bagian.next().unwrap_or_default().trim();
     let base = base.trim();
     if !pass.starts_with("/pass_md5/")
         || pass.len() > 256
@@ -537,25 +654,52 @@ fn baca_hasil_obscura(teks: &str) -> Result<(String, String, String), String> {
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '_' | '-' | '.'))
         || !token_turnstile_valid(token)
+        || (!origin.is_empty() && !origin_valid(origin))
         || base.len() > 2048
         || !base.starts_with("https://")
         || base.eq_ignore_ascii_case("RELOAD")
     {
         return Err("obscura: respons pass_md5 tidak valid".into());
     }
-    Ok((pass.to_string(), token.to_string(), base.to_string()))
+    Ok((
+        pass.to_string(),
+        token.to_string(),
+        base.to_string(),
+        origin.to_string(),
+    ))
 }
 
 fn unduh_dood_obscura(http: &dyn HttpGet, url: &str) -> Result<Vec<u8>, String> {
     let (direct, referer) = super::obscura::dengan_tab(|browser| {
-        let origin = origin_dood(url).ok_or_else(|| "bukan link stream DoodStream".to_string())?;
-        let referer = format!("{origin}/");
+        let origin_awal =
+            origin_dood(url).ok_or_else(|| "bukan link stream DoodStream".to_string())?;
         // Navigasi bisa balapan dengan deadline 30 detik milik MCP; isi halaman
         // tetap bisa dievaluasi setelah itu, jadi kegagalan navigasi tidak
         // langsung menggagalkan task.
         let _ = browser.navigate(url);
-        let html = browser.eval("document.documentElement.outerHTML", 5_000)?;
-        let (_pass, token, base) = if path_pass_md5(&html).is_some() {
+        let mut html = String::new();
+        let mut galat_eval = None;
+        for coba in 0..8 {
+            match browser.eval("document.documentElement.outerHTML", 5_000) {
+                Ok(h) if !h.is_empty() => html = h,
+                Ok(_) => {}
+                Err(e) => galat_eval = Some(e),
+            }
+            let kecil = html.to_ascii_lowercase();
+            if path_pass_md5(&html).is_some()
+                || kecil.contains("turnstile")
+                || kecil.contains("captcha")
+            {
+                break;
+            }
+            if coba < 7 {
+                std::thread::sleep(std::time::Duration::from_millis(750));
+            }
+        }
+        if html.is_empty() {
+            return Err(galat_eval.unwrap_or_else(|| "obscura: halaman video kosong".to_string()));
+        }
+        let (_pass, token, base, origin_akhir) = if path_pass_md5(&html).is_some() {
             let out = browser.eval(&js_selesaikan_dood(None), 20_000)?;
             baca_hasil_obscura(&out)?
         } else {
@@ -569,15 +713,13 @@ fn unduh_dood_obscura(http: &dyn HttpGet, url: &str) -> Result<Vec<u8>, String> 
             let out = browser.eval(&js_selesaikan_dood(Some(&token_turnstile)), 20_000)?;
             baca_hasil_obscura(&out)?
         };
-        let direct = if base.to_ascii_lowercase().contains("cloudflarestorage.") {
-            base
+        let origin = if origin_akhir.is_empty() {
+            origin_awal
         } else {
-            format!(
-                "{base}123456789?token={token}&expiry={}",
-                crate::common::now_ms()
-            )
+            origin_akhir
         };
-        Ok((direct, referer))
+        let referer = format!("{origin}/");
+        Ok((direct_dood(&base, &token), referer))
     })?;
     // Tab dan mutex sudah dilepas sebelum unduhan video besar; jangan tahan
     // browser selama range CDN 100 MB.
@@ -623,7 +765,7 @@ fn selesaikan_turnstile(http: &dyn HttpGet, url: &str, sitekey: &str) -> Result<
         .terima_semua_status()
         .with_timeout(120_000);
     let res = http
-        .call(&req)
+        .call_lokal(&req)
         .map_err(|e| format!("solver Turnstile: {}", e.message))?;
     let v: Value = serde_json::from_slice(res.body.bytes())
         .map_err(|_| "respons solver Turnstile bukan JSON".to_string())?;
@@ -652,22 +794,33 @@ fn ambil_teks_dood(
     url: &str,
     referer: &str,
     timeout: u64,
+    kue: &mut Kue,
+    ajax: bool,
 ) -> Result<(u16, String), String> {
-    let req = HttpCall::get(url)
+    let mut req = HttpCall::get(url)
         .header("user-agent", UA_DOOD)
         .header("referer", referer)
-        .header(
+        .terima_semua_status()
+        .with_timeout(timeout);
+    req = if ajax {
+        req.header("accept", "*/*")
+            .header("x-requested-with", "XMLHttpRequest")
+    } else {
+        req.header(
             "accept",
             "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         )
-        .terima_semua_status()
-        .with_timeout(timeout);
+    };
+    if let Some(cookie) = kue.header() {
+        req = req.header("cookie", cookie);
+    }
     let res = match http.call(&req) {
         Ok(r) if r.status != 403 => r,
         _ => http
             .post_h2(&req)
             .map_err(|e| format!("HTTP: {}", e.message))?,
     };
+    kue.serap(&res);
     Ok((
         res.status,
         String::from_utf8_lossy(res.body.bytes()).into_owned(),
@@ -695,29 +848,79 @@ fn unduh_dood(http: &dyn HttpGet, url: &str) -> Result<Vec<u8>, String> {
     })
 }
 
+fn ikuti_redirect_dood(
+    http: &dyn HttpGet,
+    html: &mut String,
+    embed: &mut String,
+    origin: &mut String,
+    referer: &mut String,
+    kue: &mut Kue,
+) -> Result<(), String> {
+    if path_pass_md5(html).is_some() {
+        return Ok(());
+    }
+    let Some(host) = host_redirect_js(html) else {
+        return Ok(());
+    };
+    let origin_baru = format!("https://{host}");
+    let id = embed.rsplit('/').next().unwrap_or("");
+    if origin_baru == *origin || id.is_empty() {
+        return Ok(());
+    }
+    let baru = format!("{origin_baru}/e/{id}");
+    let referer_baru = format!("{origin_baru}/");
+    let (st, h) = ambil_teks_dood(http, &baru, &referer_baru, 25_000, kue, false)?;
+    if st == 200 {
+        *html = h;
+        *embed = baru;
+        *origin = origin_baru;
+        *referer = referer_baru;
+    }
+    Ok(())
+}
+
 fn unduh_dood_http(http: &dyn HttpGet, url: &str) -> Result<Vec<u8>, String> {
-    let origin = origin_dood(url).ok_or_else(|| "bukan link stream DoodStream".to_string())?;
-    let referer = format!("{origin}/");
-    let (status, mut html) = ambil_teks_dood(http, url, &referer, 25_000)?;
+    let mut origin = origin_dood(url).ok_or_else(|| "bukan link stream DoodStream".to_string())?;
+    let mut embed = id_dood(url).ok_or_else(|| "bukan link stream DoodStream".to_string())?;
+    let mut referer = format!("{origin}/");
+    let mut kue = Kue::default();
+    let (status, mut html) = ambil_teks_dood(http, &embed, &referer, 25_000, &mut kue, false)?;
     if status != 200 {
         return Err(format!("halaman stream HTTP {status}"));
     }
+    ikuti_redirect_dood(
+        http,
+        &mut html,
+        &mut embed,
+        &mut origin,
+        &mut referer,
+        &mut kue,
+    )?;
     if path_pass_md5(&html).is_none() {
         let kecil = html.to_ascii_lowercase();
         if kecil.contains("turnstile") || kecil.contains("captcha") {
             let sitekey = sitekey_turnstile(&html)
                 .ok_or_else(|| "sitekey Turnstile tidak ditemukan".to_string())?;
-            let token = selesaikan_turnstile(http, url, sitekey)?;
+            let token = selesaikan_turnstile(http, &embed, sitekey)?;
             let validate = format!("{origin}/dood?op=validate&gc_response={token}");
-            let (vstatus, _) = ambil_teks_dood(http, &validate, url, 25_000)?;
+            let (vstatus, _) = ambil_teks_dood(http, &validate, &embed, 25_000, &mut kue, true)?;
             if vstatus != 200 {
                 return Err(format!("validasi stream HTTP {vstatus}"));
             }
-            let (status_baru, html_baru) = ambil_teks_dood(http, url, &referer, 25_000)?;
+            let (status_baru, html_baru) =
+                ambil_teks_dood(http, &embed, &referer, 25_000, &mut kue, false)?;
             if status_baru != 200 {
                 return Err(format!("halaman stream HTTP {status_baru}"));
             }
             html = html_baru;
+            ikuti_redirect_dood(
+                http,
+                &mut html,
+                &mut embed,
+                &mut origin,
+                &mut referer,
+                &mut kue,
+            )?;
         }
     }
     let Some(pass) = path_pass_md5(&html) else {
@@ -729,7 +932,7 @@ fn unduh_dood_http(http: &dyn HttpGet, url: &str) -> Result<Vec<u8>, String> {
     };
     let token = token_dood(&html, pass).ok_or("token stream tidak ditemukan")?;
     let pass_url = format!("{origin}{pass}");
-    let (status, base) = ambil_teks_dood(http, &pass_url, &referer, 25_000)?;
+    let (status, base) = ambil_teks_dood(http, &pass_url, &embed, 25_000, &mut kue, true)?;
     if status != 200 {
         return Err(format!("pass_md5 HTTP {status}"));
     }
@@ -737,14 +940,7 @@ fn unduh_dood_http(http: &dyn HttpGet, url: &str) -> Result<Vec<u8>, String> {
     if base.is_empty() || base.eq_ignore_ascii_case("RELOAD") || !base.starts_with("https://") {
         return Err("pass_md5 tidak mengembalikan URL video".to_string());
     }
-    let direct = if base.to_ascii_lowercase().contains("cloudflarestorage.") {
-        base.to_string()
-    } else {
-        format!(
-            "{base}123456789?token={token}&expiry={}",
-            crate::common::now_ms()
-        )
-    };
+    let direct = direct_dood(base, &token);
     unduh_cdn(http, &direct, &referer)
 }
 
@@ -1271,17 +1467,92 @@ mod tests {
             Some("https://evil.example".into())
         );
         assert_eq!(origin_dood("https://playmogo.com/embed/abc"), None);
+        assert_eq!(
+            origin_dood("https://playmogo.com/d/abcdef123").as_deref(),
+            Some("https://playmogo.com")
+        );
+        assert_eq!(
+            host_redirect_js(r#"<script>window.location = 'https://baru.example/e/abc';</script>"#)
+                .as_deref(),
+            Some("baru.example")
+        );
+        assert_eq!(
+            host_redirect_js(r#"<script>location.href="http://baru.example/x"</script>"#)
+                .as_deref(),
+            Some("baru.example")
+        );
+        assert_eq!(
+            host_redirect_js(
+                "self.location.replace(window.location.protocol + window.location.href.substring(1))"
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn direct_dood_memakai_salt_acak_sepuluh_karakter() {
+        let direct = direct_dood("https://cdn.test/", "TOKEN123");
+        let sisa = direct.strip_prefix("https://cdn.test/").unwrap();
+        let (salt, query) = sisa.split_once('?').unwrap();
+        assert_eq!(salt.len(), 10);
+        assert!(salt.chars().all(|c| c.is_ascii_alphanumeric()));
+        assert_eq!(query.split('&').next(), Some("token=TOKEN123"));
+        assert_eq!(
+            direct_dood(
+                "https://abc.r2.cloudflarestorage.com/video?X-Amz-Signature=1",
+                "TOKEN"
+            ),
+            "https://abc.r2.cloudflarestorage.com/video?X-Amz-Signature=1"
+        );
+    }
+
+    #[test]
+    fn kue_menyimpan_dan_mengganti_cookie() {
+        let mut kue = Kue::default();
+        kue.serap(&HttpResponse {
+            status: 200,
+            body: HttpBody::Bytes {
+                data: Arc::from(Vec::new()),
+                mimetype: None,
+            },
+            headers: vec![
+                (
+                    "set-cookie".into(),
+                    "lang=1; Domain=.playmogo.com; Path=/".into(),
+                ),
+                ("set-cookie".into(), "sesi=abc; HttpOnly; Path=/".into()),
+            ],
+        });
+        assert_eq!(kue.header().as_deref(), Some("lang=1; sesi=abc"));
+        kue.serap(&HttpResponse {
+            status: 200,
+            body: HttpBody::Bytes {
+                data: Arc::from(Vec::new()),
+                mimetype: None,
+            },
+            headers: vec![("set-cookie".into(), "sesi=def; Path=/".into())],
+        });
+        assert_eq!(kue.header().as_deref(), Some("lang=1; sesi=def"));
     }
 
     #[test]
     fn obscura_membaca_pass_md5_dan_menolak_html_sampah() {
-        let (pass, token, base) =
-            baca_hasil_obscura("OK\t/pass_md5/abc/TOKEN123\tTOKEN123\nhttps://cdn.test/").unwrap();
+        let (pass, token, base, origin) = baca_hasil_obscura(
+            "OK\t/pass_md5/abc/TOKEN123\tTOKEN123\thttps://playmogo.com\nhttps://cdn.test/",
+        )
+        .unwrap();
         assert_eq!(pass, "/pass_md5/abc/TOKEN123");
         assert_eq!(token, "TOKEN123");
         assert_eq!(base, "https://cdn.test/");
+        assert_eq!(origin, "https://playmogo.com");
+        let (_, _, _, origin) =
+            baca_hasil_obscura("OK\t/pass_md5/abc/TOKEN123\tTOKEN123\nhttps://cdn.test/").unwrap();
+        assert!(origin.is_empty());
         assert!(baca_hasil_obscura("ERR pass_md5 tidak ditemukan").is_err());
         assert!(baca_hasil_obscura("OK\t/pass_md5/x/y\tx\nRELOAD").is_err());
+        assert!(
+            baca_hasil_obscura("OK\t/pass_md5/x/y\tx\thttps://evil/x\nhttps://cdn.test/").is_err()
+        );
     }
 
     #[test]

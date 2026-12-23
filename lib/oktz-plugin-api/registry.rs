@@ -2176,6 +2176,14 @@ pub trait HttpGet: Send + Sync + std::fmt::Debug {
     fn post_h2(&self, req: &HttpCall) -> Result<HttpResponse, HttpError> {
         self.call(req)
     }
+
+    /// Permintaan ke endpoint lokal/loopback yang dikonfigurasi operator
+    /// (mis. solver Turnstile di `127.0.0.1`). Implementasi default merutekan
+    /// ke [`Self::call`] agar stub test tetap jalan; klien nyata yang memblokir
+    /// alamat privat harus meng-override ini tanpa melemahkan [`Self::call`].
+    fn call_lokal(&self, req: &HttpCall) -> Result<HttpResponse, HttpError> {
+        self.call(req)
+    }
 }
 
 /// Default [`Ctx::http`]. Selalu gagal, tidak pernah jaringan.

@@ -649,6 +649,21 @@ impl HttpGet for UreqHttp {
             Self::guard(res)
         }
     }
+
+    fn call_lokal(&self, req: &HttpCall) -> Result<HttpResponse, HttpError> {
+        let cfg = match req.timeout_ms {
+            Some(ms) => ureq::Agent::config_builder()
+                .timeout_global(Some(std::time::Duration::from_millis(ms)))
+                .http_status_as_error(false)
+                .max_redirects(MAX_REDIRECT)
+                .max_redirects_will_error(true)
+                .proxy(None)
+                .build(),
+            None => config_aman(),
+        };
+        let agent: ureq::Agent = cfg.into();
+        UreqHttp { agent }.call(req)
+    }
 }
 
 #[cfg(test)]
@@ -882,6 +897,21 @@ mod tests {
         let http = UreqHttp::new();
         let e = http.get("http://127.0.0.1:1/rahasia").unwrap_err();
         assert!(e.message.contains("pribadi"), "{}", e.message);
+    }
+
+    #[test]
+    fn call_lokal_bisa_ke_loopback_sedangkan_call_menolak() {
+        let (alamat, handle) = server_sekali("{\"token\":\"abc\"}");
+        let http = UreqHttp::new();
+        let req = HttpCall::post(format!("{alamat}/solve"))
+            .header("content-type", "application/json")
+            .raw(b"{}".to_vec(), "application/json");
+        let e = http.call(&req).unwrap_err();
+        assert!(e.message.contains("pribadi"), "{}", e.message);
+        let res = http.call_lokal(&req).unwrap();
+        assert_eq!(res.status, 200);
+        assert_eq!(res.json().unwrap()["token"], "abc");
+        handle.join().unwrap();
     }
 
     #[test]
