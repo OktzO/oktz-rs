@@ -203,7 +203,7 @@ mod tests {
     }
 
     #[test]
-    fn settings_owner_and_settings_owner_numbers_are_ignored() {
+    fn owner_numbers_takes_config_db_and_setting_owner_numbers() {
         let c = ctx_with_owners(
             serde_json::json!({
                 "owner": ["628111"],
@@ -212,7 +212,14 @@ mod tests {
             }),
             Vec::new(),
         );
-        assert_eq!(owner_numbers(&c), ["628999".to_string()]);
+        assert_eq!(
+            owner_numbers(&c),
+            [
+                "628999".to_string(),
+                "628111".to_string(),
+                "628222".to_string()
+            ]
+        );
     }
 
     #[test]
