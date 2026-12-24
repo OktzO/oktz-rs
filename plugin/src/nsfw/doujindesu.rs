@@ -7,6 +7,7 @@ use super::api;
 use super::comic;
 use super::desu_direct;
 use super::safety::{aman, host_diizinkan, url_media_diizinkan};
+use super::web;
 
 const WEB: &str = "https://doujin.desu.xxx";
 const HOSTS_WEB: &[&str] = &["doujin.desu.xxx", "doujindesu.tv"];
@@ -213,6 +214,26 @@ fn label_tipe(kind: &str) -> String {
         Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
         None => "Doujindesu".to_string(),
     }
+}
+
+fn bersihkan_sinopsis(raw: &str) -> String {
+    let mut teks = web::decode_teks(raw);
+    for _ in 0..2 {
+        let lagi = web::decode_teks(&teks);
+        if lagi == teks {
+            break;
+        }
+        teks = lagi;
+    }
+    if let Some(sisa) = teks.strip_prefix("Sinopsis:") {
+        teks = sisa.trim().to_string();
+    }
+    let lower = teks.to_ascii_lowercase();
+    if let Some(pos) = lower.find("download batch") {
+        teks.truncate(pos);
+        teks = teks.trim().to_string();
+    }
+    teks
 }
 
 fn ringkas(s: &str, max: usize) -> String {
@@ -559,7 +580,8 @@ fn ambil_detail_direct(ctx: &Ctx, slug: &str) -> Result<Detail, Box<Reply>> {
             Box::new(galat(ctx, &e))
         }
     })?;
-    if !aman(&format!("{} {}", d.title, d.synopsis)) {
+    let synopsis = bersihkan_sinopsis(&d.synopsis);
+    if !aman(&format!("{} {}", d.title, synopsis)) {
         return Err(Box::new(
             Reply::text("❌ Konten ditolak oleh filter keamanan.").with_reaction("❌"),
         ));
@@ -584,7 +606,7 @@ fn ambil_detail_direct(ctx: &Ctx, slug: &str) -> Result<Detail, Box<Reply>> {
             slug: slug.to_string(),
             url: d.url,
             cover: d.cover,
-            description: Some(d.synopsis),
+            description: Some(synopsis),
             chapter_count: Some(chapters.len()),
             ..Default::default()
         },
@@ -617,6 +639,12 @@ fn ambil_detail(ctx: &Ctx, slug: &str) -> Result<Detail, Box<Reply>> {
     if detail.manga.chapter_count.is_none() {
         detail.manga.chapter_count = Some(detail.chapters.len());
     }
+    detail.manga.description = detail
+        .manga
+        .description
+        .take()
+        .map(|d| bersihkan_sinopsis(&d))
+        .filter(|d| !d.is_empty());
     if detail.manga.title.trim().is_empty() {
         return Err(Box::new(
             Reply::text("⚠️ Manga tidak ditemukan.").with_reaction("❌"),
@@ -678,6 +706,79 @@ fn chapters(ctx: &Ctx, input: &str) -> Reply {
     }
 }
 
+fn ambil_chapter_primary(ctx: &Ctx, id: &str) -> Result<comic::ChapterData, String> {
+    let body = serde_json::json!({ "url": format!("{WEB}/reader/{id}") });
+    let v = api::post_json(ctx.http.as_ref(), "/download/doujindesu/chapter", &body)
+        .map_err(|e| e.to_string())?;
+    let data = v
+        .get("data")
+        .ok_or_else(|| "respons chapter tanpa data".to_string())?;
+    let images: Vec<String> = data
+        .get("pages")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|p| {
+                    p.get("download_url")
+                        .or_else(|| p.get("url"))
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|u| !u.is_empty())
+                        .map(str::to_string)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    if images.is_empty() {
+        return Err("Chapter tanpa gambar.".to_string());
+    }
+    let chapter = data.get("chapter").unwrap_or(&Value::Null);
+    let manga = data.get("manga").unwrap_or(&Value::Null);
+    let manga_title = manga
+        .get("title")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("Doujindesu")
+        .to_string();
+    let title = chapter
+        .get("title")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| {
+            let num = chapter.get("number").and_then(Value::as_f64);
+            match num {
+                Some(n) if n.fract() == 0.0 => format!("{manga_title} — Ch.{}", n as i64),
+                Some(n) => format!("{manga_title} — Ch.{n}"),
+                None => manga_title.clone(),
+            }
+        });
+    let tautan = |kunci: &str| {
+        chapter
+            .get(kunci)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| format!("{WEB}/reader/{s}"))
+    };
+    let manga_url = manga
+        .get("slug")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| format!("{WEB}/manga/{s}"));
+    Ok(comic::ChapterData {
+        title,
+        images,
+        next: tautan("next_id"),
+        prev: tautan("prev_id"),
+        manga_url,
+        manga_title: Some(manga_title),
+    })
+}
+
 fn chapter(ctx: &Ctx, input: &str) -> Reply {
     let Some(id) = id_chapter(input) else {
         return Reply::text(format!(
@@ -714,9 +815,12 @@ fn baca(ctx: &Ctx, input: &str) -> Reply {
         ))
         .with_reaction("❌");
     };
-    let data = match desu_direct::chapter(ctx, &id) {
+    let data = match ambil_chapter_primary(ctx, &id) {
         Ok(d) => d,
-        Err(e) => return galat(ctx, &e),
+        Err(_) => match desu_direct::chapter(ctx, &id) {
+            Ok(d) => d,
+            Err(e) => return galat(ctx, &e),
+        },
     };
     comic::balas_baca(ctx, &data, "Doujindesu", cmd_doujin(ctx), WEB)
 }
@@ -1113,6 +1217,58 @@ mod tests {
         assert_eq!(
             http.seen.lock().unwrap()[0],
             "https://oktzofc.cv/api/v1/download/doujindesu/pdf"
+        );
+    }
+
+    #[test]
+    fn sinopsis_html_dibersihkan() {
+        let raw = "&lt;p&gt;&lt;strong&gt;Sinopsis:&lt;/strong&gt;&lt;br /&gt;\r\nLaki-laki menimpa&amp;nbsp;padaku... &amp;quot;Sekarang kau harus memuaskan laki-laki.&amp;quot;&lt;/p&gt;\r\n\r\n&lt;p&gt;&lt;strong&gt;Download Batch&lt;/strong&gt; &lt;img src=&quot;https://images2.imgbox.com/x.png&quot; /&gt;&lt;br /&gt;\r\n&lt;a href=&quot;https://www.mirrored.to/x&quot;&gt;Chapter 01-10&lt;/a&gt;&lt;/p&gt;";
+        let bersih = bersihkan_sinopsis(raw);
+        assert_eq!(
+            bersih,
+            "Laki-laki menimpa padaku... \"Sekarang kau harus memuaskan laki-laki.\""
+        );
+        assert!(!bersih.contains('<'));
+        assert!(!bersih.contains("&lt;"));
+        assert!(!bersih.contains("Download Batch"));
+    }
+
+    #[test]
+    fn baca_chapter_utama_lewat_oktz_api() {
+        let id = "81a1764c-3350-4584-96ea-97f061c0e855";
+        let body = serde_json::json!({
+            "success": true,
+            "data": {
+                "chapter": {
+                    "id": id,
+                    "number": 68,
+                    "title": "Big Shot Chapter 68",
+                    "prev_id": "b0046af4-fbd8-4939-ae95-f01681b8b992"
+                },
+                "manga": {"slug": "big-shot", "title": "Big Shot"},
+                "pages": [
+                    {"download_url": "https://oktzofc.cv/api/v1/download/a"},
+                    {"download_url": "https://oktzofc.cv/api/v1/download/b"}
+                ]
+            }
+        })
+        .to_string();
+        let http = Stub::json(&body);
+        let r = inti(run(http.clone(), &["read", id]));
+        let Reply::Sequence(pesan) = r else {
+            panic!("baca harus Reply::Sequence, dapat {r:?}");
+        };
+        assert_eq!(pesan.len(), 3);
+        assert_eq!(
+            http.seen.lock().unwrap()[0],
+            "https://oktzofc.cv/api/v1/download/doujindesu/chapter"
+        );
+        assert!(
+            http.seen
+                .lock()
+                .unwrap()
+                .iter()
+                .all(|u| !u.contains("doujin.desu.xxx/api"))
         );
     }
 
