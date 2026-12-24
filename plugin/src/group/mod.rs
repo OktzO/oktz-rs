@@ -71,6 +71,7 @@ pub mod openvo;
 pub mod poll;
 pub mod promote;
 pub mod publicthisgc;
+pub mod radiocall;
 pub mod resetgoodbye;
 pub mod resetintro;
 pub mod resetlinkgc;

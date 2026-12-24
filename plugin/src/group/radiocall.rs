@@ -95,7 +95,7 @@ fn play(ctx: &Ctx, query: &str) -> Reply {
 #[plugin(
     name = "radiocall",
     alias = ["voicechat", "vc"],
-    category = "owner",
+    category = "group",
     description = "Radio voice chat di grup",
     usage = ".radiocall <judul>",
     example = ".radiocall komang",
@@ -103,8 +103,8 @@ fn play(ctx: &Ctx, query: &str) -> Reply {
     energi = 0,
     is_group = true,
     is_private = false,
-    is_owner = true,
-    is_premium = false
+    is_owner = false,
+    is_premium = true
 )]
 pub fn radiocall(ctx: Ctx) -> Reply {
     if !ctx.is_group {
@@ -192,7 +192,7 @@ mod tests {
     fn registrasi_plugin() {
         let p = oktz_plugin_api::find("radiocall").unwrap();
         assert_eq!(p.meta.alias, ["voicechat", "vc"]);
-        assert_eq!(p.meta.category, "owner");
-        assert!(p.meta.is_owner && p.meta.is_group && !p.meta.is_private);
+        assert_eq!(p.meta.category, "group");
+        assert!(p.meta.is_group && !p.meta.is_private && !p.meta.is_owner && p.meta.is_premium);
     }
 }

@@ -47,6 +47,26 @@ fn waktu_log() -> String {
         .to_string()
 }
 
+fn peserta_dari_roster(
+    participants: &[Jid],
+    own_lid: Option<&Jid>,
+    own_pn: Option<&Jid>,
+) -> Vec<Jid> {
+    let mut peserta = Vec::new();
+    let mut seen = HashSet::new();
+    for j in participants {
+        let bare = j.to_non_ad();
+        if own_lid.is_some_and(|o| &bare == o) || own_pn.is_some_and(|o| &bare == o) {
+            continue;
+        }
+        if seen.insert(bare.user.to_string()) {
+            peserta.push(bare);
+        }
+    }
+    peserta.truncate(31);
+    peserta
+}
+
 fn jadwal_berikut(jadwal: Instant, sekarang: Instant, frame_ms: u64) -> (Instant, Duration) {
     let frame = Duration::from_millis(frame_ms);
     let target = jadwal + frame;
@@ -98,14 +118,22 @@ impl CallAudio {
     }
 
     fn putar(&self, samples: Arc<Vec<i16>>) {
-        let mut g = self.track.lock().unwrap_or_else(|e| e.into_inner());
-        *g = Some(Track { samples, pos: 0 });
+        let lama = {
+            let mut g = self.track.lock().unwrap_or_else(|e| e.into_inner());
+            g.replace(Track { samples, pos: 0 })
+        };
+        drop(lama);
     }
 
     /// Hentikan track aktif tanpa mematikan call. `true` = ada lagu yang terpotong.
     fn hentikan_track(&self) -> bool {
-        let mut g = self.track.lock().unwrap_or_else(|e| e.into_inner());
-        g.take().is_some()
+        let lama = {
+            let mut g = self.track.lock().unwrap_or_else(|e| e.into_inner());
+            g.take()
+        };
+        let ada = lama.is_some();
+        drop(lama);
+        ada
     }
 
     /// Matikan pemutar untuk selamanya.
@@ -120,22 +148,23 @@ impl CallAudio {
 
     /// Satu frame 60 ms (960 sampel mono) + tanda track baru selesai.
     fn frame_berikut(&self) -> (Vec<i16>, bool) {
-        let mut g = self.track.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(track) = g.as_mut() else {
-            return (vec![0; FRAME_SAMPLES], false);
+        let (frame, selesai, lama) = {
+            let mut g = self.track.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(track) = g.as_mut() else {
+                return (vec![0; FRAME_SAMPLES], false);
+            };
+            let sisa = track.samples.len().saturating_sub(track.pos);
+            let ambil = sisa.min(FRAME_SAMPLES);
+            let mut frame = vec![0i16; FRAME_SAMPLES];
+            if ambil > 0 {
+                frame[..ambil].copy_from_slice(&track.samples[track.pos..track.pos + ambil]);
+                track.pos += ambil;
+            }
+            let selesai = track.pos >= track.samples.len();
+            let lama = selesai.then(|| g.take()).flatten();
+            (frame, selesai, lama)
         };
-        let sisa = track.samples.len().saturating_sub(track.pos);
-        let ambil = sisa.min(FRAME_SAMPLES);
-        let mut frame = vec![0i16; FRAME_SAMPLES];
-        if ambil > 0 {
-            frame[..ambil].copy_from_slice(&track.samples[track.pos..track.pos + ambil]);
-            track.pos += ambil;
-        }
-        let selesai = track.pos >= track.samples.len();
-        if selesai {
-            // Lepas buffer PCM segera setelah lagu habis; jangan tunggu call berakhir.
-            drop(g.take());
-        }
+        drop(lama);
         (frame, selesai)
     }
 }
@@ -179,11 +208,23 @@ struct Session {
     audio: Arc<CallAudio>,
     active: AtomicBool,
     ended: AtomicBool,
+    event_task: Mutex<Option<tokio::task::AbortHandle>>,
 }
 
 impl Session {
     fn aktif(&self) -> bool {
         self.active.load(Ordering::Acquire)
+    }
+
+    fn hentikan_event_task(&self) {
+        if let Some(a) = self
+            .event_task
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+        {
+            a.abort();
+        }
     }
 }
 
@@ -364,6 +405,7 @@ impl CallHub {
             audio,
             active: AtomicBool::new(false),
             ended: AtomicBool::new(false),
+            event_task: Mutex::new(None),
         });
         sesi.active
             .store(self.peserta_lain_terhubung(&sesi) > 0, Ordering::Release);
@@ -386,14 +428,16 @@ impl CallHub {
         // berakhir. Error penting tetap masuk log radiocall.
         if let Some(mut events) = call.take_events() {
             let weak_ev = Arc::downgrade(self);
-            let sesi_ev = Arc::clone(&sesi);
-            rt.spawn(async move {
+            let sesi_ev = Arc::downgrade(&sesi);
+            let task = rt.spawn(async move {
                 while let Ok(ev) = events.recv().await {
                     let teks = match ev {
                         CallEvent::RelayAllocated => "relay allocated".to_string(),
                         CallEvent::MediaConnected => "media connected".to_string(),
                         CallEvent::GroupUpdated(update) => {
-                            if let Some(hub) = weak_ev.upgrade() {
+                            if let Some(hub) = weak_ev.upgrade()
+                                && let Some(sesi_ev) = sesi_ev.upgrade()
+                            {
                                 sesi_ev.active.store(
                                     hub.hitung_peserta_lain(&update) > 0,
                                     Ordering::Release,
@@ -475,9 +519,12 @@ impl CallHub {
                     }
                 }
             });
+            *sesi.event_task.lock().unwrap_or_else(|e| e.into_inner()) = Some(task.abort_handle());
+            drop(task);
         }
         rt.spawn(async move {
             call.wait_ended().await;
+            sesi.hentikan_event_task();
             sesi.ended.store(true, Ordering::Relaxed);
             let was_playing = sesi.audio.akhiri();
             let frames = sesi.audio.frame_terkirim.load(Ordering::Relaxed);
@@ -590,13 +637,28 @@ impl CallHub {
         if self.sesi(group).is_some() {
             return Err("voice chat sudah berjalan".into());
         }
-        self.inner
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .auto_join
-            .insert(group.to_string());
+        let own_lid = client.lid().map(|j| j.to_non_ad());
+        let own_pn = client.pn().map(|j| j.to_non_ad());
+        let mut peserta = match client.groups().refresh_routing_info(&group_jid).await {
+            Ok(fresh) => {
+                peserta_dari_roster(&fresh.participants, own_lid.as_ref(), own_pn.as_ref())
+            }
+            Err(e) => {
+                self.push_log(format!("refresh roster gagal: {e}, pakai target {target}"));
+                vec![target_jid.clone()]
+            }
+        };
+        if peserta.is_empty() {
+            let msg = "roster grup kosong".to_string();
+            self.push_log(format!("start gagal {msg}"));
+            return Err(msg);
+        }
+        self.push_log(format!(
+            "mulai call {group} dengan {} peserta",
+            peserta.len()
+        ));
         let (call, audio) = match self
-            .coba_group_call(&client, &group_jid, &[target_jid], group)
+            .coba_group_call(&client, &group_jid, &peserta, group)
             .await
         {
             Ok(v) => v,
@@ -613,20 +675,8 @@ impl CallHub {
                         return Err(msg);
                     }
                 };
-                let own_lid = client.lid().map(|j| j.to_non_ad());
-                let own_pn = client.pn().map(|j| j.to_non_ad());
-                let mut peserta: Vec<Jid> = Vec::new();
-                let mut seen = std::collections::HashSet::new();
-                for j in &fresh.participants {
-                    let bare = j.to_non_ad();
-                    if Some(&bare) == own_lid.as_ref() || Some(&bare) == own_pn.as_ref() {
-                        continue;
-                    }
-                    if seen.insert(bare.user.to_string()) {
-                        peserta.push(bare);
-                    }
-                }
-                peserta.truncate(31);
+                peserta =
+                    peserta_dari_roster(&fresh.participants, own_lid.as_ref(), own_pn.as_ref());
                 if peserta.is_empty() {
                     let msg = "roster grup kosong setelah refresh".to_string();
                     self.push_log(format!("start gagal {msg}"));
@@ -654,7 +704,10 @@ impl CallHub {
             }
         };
         let cid = call.call_id().to_string();
-        self.push_log(format!("start {group} target={target} callId={cid}"));
+        self.push_log(format!(
+            "start {group} target={target} peserta={} callId={cid}",
+            peserta.len()
+        ));
         self.pasang_sesi(group.to_string(), call, audio);
         Ok(())
     }
@@ -753,6 +806,7 @@ impl CallHub {
                 st.sessions.shrink_to_fit();
             }
         }
+        sesi.hentikan_event_task();
         sesi.ended.store(true, Ordering::Relaxed);
         sesi.audio.akhiri();
         let _ = sesi.call.terminate().await;
@@ -796,13 +850,16 @@ impl CallHub {
                     && update.joinable
                 {
                     let g = group.to_string();
-                    self.push_event(format!("voiceChatStarted group={g}"));
-                    self.push_log(format!("wave {g} callId={}", update.call_id));
-                    self.inner
+                    let dipantau = self
+                        .inner
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
                         .auto_join
-                        .insert(g);
+                        .contains(&g);
+                    if dipantau {
+                        self.push_event(format!("voiceChatStarted group={g}"));
+                        self.push_log(format!("wave {g} callId={}", update.call_id));
+                    }
                 }
                 return;
             }
@@ -832,11 +889,12 @@ impl CallHub {
                 let g = group.to_string();
                 self.push_event(format!("voiceChatStarted group={g}"));
                 self.push_log(format!("wave {g} callId={call_id}"));
-                let boleh = {
-                    let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-                    st.auto_join.insert(g.clone());
-                    st.auto_join.contains(&g)
-                };
+                let boleh = self
+                    .inner
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .auto_join
+                    .contains(&g);
                 if !boleh || self.sesi(&g).is_some() {
                     return;
                 }
@@ -979,6 +1037,63 @@ mod tests {
         let mut dec = whatsapp_rust::wacore::voip::MlowDecoder::new();
         let out = dec.decode(&[0x58, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF, 0x11, 0x22]);
         assert_eq!(out.len(), 1_920);
+    }
+
+    #[test]
+    fn buffer_lagu_lama_dilepas_saat_ganti_lagu() {
+        let audio = CallAudio::baru();
+        let lama = Arc::new(vec![1i16; FRAME_SAMPLES]);
+        let lemah = Arc::downgrade(&lama);
+        audio.putar(lama);
+        audio.putar(Arc::new(vec![2i16; FRAME_SAMPLES]));
+        assert!(
+            lemah.upgrade().is_none(),
+            "buffer lagu lama harus langsung bebas dari RAM saat lagu diganti"
+        );
+    }
+
+    #[test]
+    fn roster_grup_memuat_semua_anggota_kecuali_bot() {
+        let own: Jid = "100001@lid".parse().expect("own");
+        let pn: Jid = "628111@s.whatsapp.net".parse().expect("pn");
+        let a: Jid = "200002@lid".parse().expect("a");
+        let b: Jid = "300003@s.whatsapp.net".parse().expect("b");
+        let peserta = peserta_dari_roster(
+            &[own.clone(), pn.clone(), a.clone(), b.clone(), a.clone()],
+            Some(&own),
+            Some(&pn),
+        );
+        assert_eq!(peserta, vec![a, b]);
+    }
+
+    #[test]
+    fn musik_panjang_tetap_frame_aktif_tidak_jadi_noise() {
+        let mut enc = whatsapp_rust::wacore::voip::MlowEncoder::new();
+        let mut frame = Vec::new();
+        for f in 0..240usize {
+            let pcm: Vec<i16> = (0..FRAME_SAMPLES)
+                .map(|i| {
+                    let t = (f * FRAME_SAMPLES + i) as f32 / 16000.0;
+                    (3000.0 * (2.0 * std::f32::consts::PI * 220.0 * t).sin()
+                        + 2000.0 * (2.0 * std::f32::consts::PI * 440.0 * t).sin()
+                        + 1200.0 * (2.0 * std::f32::consts::PI * 880.0 * t).sin())
+                        as i16
+                })
+                .collect();
+            enc.encode_i16_into(&pcm, &mut frame).unwrap();
+            if f >= 30 {
+                assert!(
+                    matches!(frame[0], 0x50 | 0x12),
+                    "musik panjang tidak boleh turun ke background-noise pada frame {f}: toc={:#04x}",
+                    frame[0]
+                );
+            }
+        }
+        let sunyi = vec![0i16; FRAME_SAMPLES];
+        for _ in 0..20 {
+            enc.encode_i16_into(&sunyi, &mut frame).unwrap();
+        }
+        assert_eq!(frame[0], 0x10, "sunyi digital tetap inactive");
     }
 
     #[test]

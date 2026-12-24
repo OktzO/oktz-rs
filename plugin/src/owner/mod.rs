@@ -153,7 +153,6 @@ pub mod ganticode;
 pub mod getplugin;
 pub mod join;
 pub mod listjadibot;
-pub mod radiocall;
 pub mod restart;
 pub mod searchplugin;
 pub mod setallmenu;

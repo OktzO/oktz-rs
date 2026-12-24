@@ -88,10 +88,20 @@ pub(crate) struct SmplEncoderState {
     ltp_buf: Vec<f32>,
     /// Cross-frame pitch-estimator predictor (`PitchEstimator` non-scratch fields).
     pitch_est: super::smpl_pitch_enc::PitchEstState,
+    /// Sustained loud non-speech (music) that the speech VAD settled into background noise.
+    /// Once latched, keep the TOC active while the frame stays above the energy floor so a
+    /// sporadic VAD active frame cannot drop the stream back into half-pulse background coding.
+    force_active: bool,
+    inactive_strong_streak: u32,
     /// Reusable scratch for the LPC-analysis FFT: the fixed 512-pt twiddle tables are built once per
     /// stream instead of every internal frame. Lazily initialized on first analyze.
     lpc_fft: Option<super::smpl_perc::FftScratch>,
 }
+
+const SUSTAINED_ACTIVE_STREAK: u32 = 8;
+/// -40 dBFS RMS: loud enough that inactive background-noise coding is an audible downgrade,
+/// while leaving real quiet rooms and the codec's comfort-noise fixtures on the normal VAD path.
+const SUSTAINED_ACTIVE_ENERGY: f32 = 0.0001;
 
 /// Assumed encoder bitrate for the active MLow 1:1 config (the recorded capture's main rate is not
 /// known a priori; this drives the per-subframe pulse budget via the bitrate controller).
@@ -214,9 +224,36 @@ pub(crate) fn smpl_analyze_frame_st(
         .vad
         .get_or_insert_with(super::smpl_vad::SmplVadState::new)
         .process_packet(vad_pcm, SMPL_INTF_LEN);
-    let sp_act_prob = vad.vad_results;
-    let coded_as_active_voice = vad.coded_as_active_voice;
-    let speech_detected = vad.speech_detected;
+    let mut sp_act_prob = vad.vad_results;
+    let mut coded_as_active_voice = vad.coded_as_active_voice;
+    let mut speech_detected = vad.speech_detected;
+    let energy = original_pcm.map_or_else(
+        || pcm[..need].iter().map(|&s| s * s).sum::<f32>() / need as f32,
+        |p| {
+            p[..need]
+                .iter()
+                .map(|&s| f64::from(s) * f64::from(s))
+                .sum::<f64>() as f32
+                / (need as f32 * 32768.0 * 32768.0)
+        },
+    );
+    let kuat = energy >= SUSTAINED_ACTIVE_ENERGY;
+    if !kuat {
+        es.force_active = false;
+        es.inactive_strong_streak = 0;
+    } else if speech_detected || coded_as_active_voice {
+        es.inactive_strong_streak = 0;
+    } else if !es.force_active {
+        es.inactive_strong_streak = es.inactive_strong_streak.saturating_add(1);
+        if es.inactive_strong_streak >= SUSTAINED_ACTIVE_STREAK {
+            es.force_active = true;
+        }
+    }
+    if es.force_active {
+        speech_detected = true;
+        coded_as_active_voice = true;
+        sp_act_prob = [1.0; 3];
+    }
 
     // Encoder input high-pass (ARMA2, fcorner 35 Hz), matching the real encoder. Removes the
     // low-frequency content the decoder's de-emphasis would otherwise over-amplify; the residual the
