@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use oktz_plugin_api::kartu::{KartuHeader, Tombol};
-use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
+use oktz_plugin_api::{Ctx, HttpCall, HttpMethod, MediaSource, Reply, plugin};
 use regex::Regex;
 
 use super::comic;
@@ -11,6 +11,8 @@ use super::web;
 const BASE: &str = "https://hanimeone.me";
 const REF: &str = "https://hanimeone.me/";
 const URUTAN: [&str; 3] = ["1080", "720", "480"];
+const BATAS_MB: u64 = 100;
+const BATAS_UNDUH: u64 = BATAS_MB * 1024 * 1024;
 
 #[derive(Default)]
 struct Meta {
@@ -57,6 +59,16 @@ fn channel_ids(html: &str) -> Vec<String> {
     out
 }
 
+fn kualitas_url(url: &str) -> Option<&'static str> {
+    let path = url.split(['?', '#']).next().unwrap_or(url);
+    let nama = path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase();
+    URUTAN.into_iter().find(|q| {
+        nama.contains(&format!("{q}p."))
+            || nama.contains(&format!("-{q}."))
+            || nama.contains(&format!("_{q}."))
+    })
+}
+
 fn parse_qualities(html: &str) -> BTreeMap<String, String> {
     let mut all: Vec<String> = Vec::new();
     if let Ok(re) = Regex::new(r#"(?is)<source[^>]+src=["']([^"']+\.mp4[^"']*)["']"#) {
@@ -76,19 +88,8 @@ fn parse_qualities(html: &str) -> BTreeMap<String, String> {
     }
     let mut map = BTreeMap::new();
     for u in &all {
-        let l = u.to_ascii_lowercase();
-        for q in URUTAN {
-            if l.contains(q) && !map.contains_key(q) {
-                map.insert(q.to_string(), u.clone());
-            }
-        }
-    }
-    for q in URUTAN {
-        if !map.contains_key(q) {
-            let terpakai: Vec<&String> = map.values().collect();
-            if let Some(cand) = all.iter().find(|u| !terpakai.contains(u)) {
-                map.insert(q.to_string(), cand.clone());
-            }
+        if let Some(q) = kualitas_url(u) {
+            map.entry(q.to_string()).or_insert_with(|| u.clone());
         }
     }
     map
@@ -289,6 +290,95 @@ fn pratinjau(ctx: &Ctx, meta: &Meta, note: &str) -> Reply {
     kartu.with_reaction("✅")
 }
 
+fn ukuran_video(ctx: &Ctx, url: &str) -> Option<u64> {
+    let req = HttpCall::new(HttpMethod::Head, url)
+        .header("User-Agent", web::UA)
+        .header("Referer", REF)
+        .terima_semua_status()
+        .with_timeout(20_000);
+    let res = ctx.http.call(&req).ok()?;
+    if res.status >= 400 {
+        return None;
+    }
+    res.headers
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("content-length"))
+        .and_then(|(_, v)| v.trim().parse::<u64>().ok())
+}
+
+fn kandidat_kualitas(meta: &Meta, quality: &str) -> Vec<String> {
+    let q = quality.trim().trim_end_matches('p');
+    let awal = if !q.is_empty() && meta.download.contains_key(q) {
+        q.to_string()
+    } else if meta.download.contains_key("480") {
+        "480".to_string()
+    } else {
+        meta.available.first().cloned().unwrap_or_default()
+    };
+    let batas = awal.parse::<u32>().unwrap_or(0);
+    let mut kandidat: Vec<String> = meta
+        .available
+        .iter()
+        .filter(|x| x.parse::<u32>().is_ok_and(|n| n <= batas))
+        .cloned()
+        .collect();
+    kandidat.sort_by(|a, b| {
+        b.parse::<u32>()
+            .unwrap_or(0)
+            .cmp(&a.parse::<u32>().unwrap_or(0))
+    });
+    if kandidat.is_empty() {
+        meta.available.clone()
+    } else {
+        kandidat
+    }
+}
+
+struct Pilihan {
+    q: String,
+    url: String,
+    turun: Option<(String, u64)>,
+}
+
+fn pilih_video(ctx: &Ctx, meta: &Meta, quality: &str) -> Result<Pilihan, String> {
+    let kandidat = kandidat_kualitas(meta, quality);
+    if kandidat.is_empty() {
+        return Err(format!("Kualitas {quality} tidak tersedia."));
+    }
+    let mut terlewati: Option<(String, u64)> = None;
+    let mut terakhir_besar: Option<(String, u64)> = None;
+    for q in kandidat {
+        let Some(url) = meta.download.get(&q) else {
+            continue;
+        };
+        if !web::url_publik(url) {
+            continue;
+        }
+        if let Some(ukuran) = ukuran_video(ctx, url)
+            && ukuran > BATAS_UNDUH
+        {
+            if terlewati.is_none() {
+                terlewati = Some((q.clone(), ukuran));
+            }
+            terakhir_besar = Some((q, ukuran));
+            continue;
+        }
+        return Ok(Pilihan {
+            q,
+            url: url.clone(),
+            turun: terlewati,
+        });
+    }
+    match terakhir_besar {
+        Some((q, ukuran)) => Err(format!(
+            "Video terlalu besar: {q}p = {} MB, batas {} MB.",
+            ukuran / 1048576,
+            BATAS_MB
+        )),
+        None => Err("URL video tidak valid.".to_string()),
+    }
+}
+
 fn kirim(ctx: &Ctx, id: &str, quality: &str) -> Reply {
     let meta = match meta_of(ctx, id) {
         Ok(m) => m,
@@ -301,26 +391,23 @@ fn kirim(ctx: &Ctx, id: &str, quality: &str) -> Reply {
     )) {
         return Reply::text("❌ Konten ditolak oleh filter keamanan.").with_reaction("❌");
     }
-    let q = quality.trim().trim_end_matches('p');
-    let pilih = if !q.is_empty() && meta.download.contains_key(q) {
-        q.to_string()
-    } else if meta.download.contains_key("480") {
-        "480".to_string()
-    } else {
-        meta.available.first().cloned().unwrap_or_default()
+    let pilih = match pilih_video(ctx, &meta, quality) {
+        Ok(v) => v,
+        Err(e) => return Reply::text(format!("❌ {e}")).with_reaction("❌"),
     };
-    let Some(url) = meta.download.get(&pilih) else {
-        return Reply::text(format!("❌ Kualitas {quality} tidak tersedia.")).with_reaction("❌");
-    };
-    if !web::url_publik(url) {
-        return Reply::text("❌ URL video tidak valid.").with_reaction("❌");
+    let mut caption = format!("🎬 *{}*\n\n🆔 `{}`\n📺 *{}p*", meta.title, id, pilih.q);
+    if let Some((q, ukuran)) = pilih.turun {
+        caption.push_str(&format!(
+            "\nℹ️ {q}p ({} MB) terlalu besar, pakai {}p.",
+            ukuran / 1048576,
+            pilih.q
+        ));
     }
-    let mut caption = format!("🎬 *{}*\n\n🆔 `{}`\n📺 *{pilih}p*", meta.title, id);
     if let Some(b) = meta.brand.as_deref() {
         caption.push_str(&format!("\n🏷️ {b}"));
     }
     Reply::video(
-        MediaSource::url(url.clone()).with_mimetype("video/mp4"),
+        MediaSource::url(pilih.url).with_mimetype("video/mp4"),
         caption,
     )
     .with_reaction("✅")
@@ -408,5 +495,37 @@ mod tests {
             Some("https://cdn.test/v_720.mp4")
         );
         assert_eq!(extract_ids(html), vec!["123", "456"]);
+    }
+
+    #[test]
+    fn parse_kualitas_abaikan_id_di_nama_berkas() {
+        let html = r#"<source src="https://cdn.test/480123-720p.mp4?token=abc"><source src="https://cdn.test/480123-480p.mp4?token=def">"#;
+        let q = parse_qualities(html);
+        assert_eq!(
+            q.get("720").map(String::as_str),
+            Some("https://cdn.test/480123-720p.mp4?token=abc")
+        );
+        assert_eq!(
+            q.get("480").map(String::as_str),
+            Some("https://cdn.test/480123-480p.mp4?token=def")
+        );
+        assert!(!q.contains_key("1080"));
+    }
+
+    #[test]
+    fn kandidat_turun_kualitas_saat_diminta_terlalu_besar() {
+        let mut download = BTreeMap::new();
+        download.insert("1080".to_string(), "u1080".to_string());
+        download.insert("720".to_string(), "u720".to_string());
+        download.insert("480".to_string(), "u480".to_string());
+        let meta = Meta {
+            download,
+            available: vec!["1080".into(), "720".into(), "480".into()],
+            ..Default::default()
+        };
+        assert_eq!(kandidat_kualitas(&meta, "1080"), vec!["1080", "720", "480"]);
+        assert_eq!(kandidat_kualitas(&meta, "720"), vec!["720", "480"]);
+        assert_eq!(kandidat_kualitas(&meta, "480"), vec!["480"]);
+        assert_eq!(kandidat_kualitas(&meta, ""), vec!["480"]);
     }
 }
