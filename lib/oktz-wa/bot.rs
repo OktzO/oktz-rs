@@ -438,6 +438,7 @@ pub struct PipelineWiring {
     turso: Mutex<Option<(oktz_store::turso::TursoStore, std::time::Duration)>>,
     turso_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
     turso_boot_selesai: AtomicBool,
+    turso_siap: AtomicBool,
     backup_root: PathBuf,
     backup_settings_rel: String,
     jadibot: Mutex<Option<Arc<crate::jadibot::JadibotManager>>>,
@@ -555,6 +556,7 @@ pub fn wiring_from_shared(
         turso: Mutex::new(None),
         turso_task: Mutex::new(None),
         turso_boot_selesai: AtomicBool::new(false),
+        turso_siap: AtomicBool::new(false),
         backup_root,
         backup_settings_rel,
         jadibot: Mutex::new(None),
@@ -576,6 +578,7 @@ impl PipelineWiring {
     ) {
         *self.turso.lock().unwrap_or_else(|e| e.into_inner()) = Some((store, interval));
         self.turso_boot_selesai.store(false, Ordering::Release);
+        self.turso_siap.store(false, Ordering::Release);
         self.spawn_flush_task();
     }
 
@@ -799,7 +802,10 @@ impl PipelineWiring {
             std::time::Duration::from_millis(300),
             || async {
                 let conn = store.connect().await?;
-                store.ensure_tables(&conn).await?;
+                if !self.turso_siap.load(Ordering::Acquire) {
+                    store.ensure_tables(&conn).await?;
+                    self.turso_siap.store(true, Ordering::Release);
+                }
                 Ok(conn)
             },
         )
@@ -881,20 +887,26 @@ impl PipelineWiring {
         let mut ok = true;
         let mut last_err = None;
         for key in keys {
-            let Some(value) = self.ctx.snapshot().get(&key).cloned() else {
-                continue;
+            let (data, hash) = {
+                let snapshot = self.ctx.snapshot();
+                let Some(value) = snapshot.get(&key) else {
+                    continue;
+                };
+                let Ok(data) = serde_json::to_string(value) else {
+                    ok = false;
+                    continue;
+                };
+                let hash = oktz_store::turso::content_hash(data.as_bytes());
+                (data, hash)
             };
-            let Ok(data) = serde_json::to_string(&value) else {
-                ok = false;
-                continue;
-            };
-            let hash = oktz_store::turso::content_hash(data.as_bytes());
             if remote.get(&key).is_some_and(|h| h == &hash) {
                 continue;
             }
             let res =
                 oktz_store::turso::with_retry(3, std::time::Duration::from_millis(300), || async {
-                    store.put_store_if_changed(conn, &key, &value).await
+                    store
+                        .put_store_data_if_changed(conn, &key, &data, &hash)
+                        .await
                 })
                 .await;
             if let Err(e) = res {

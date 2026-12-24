@@ -59,7 +59,9 @@ pola lama dari implementasi JavaScript atau repositori referensi lain.
   gagal di-flush dipertahankan, tidak dibuang.
 - Task per-pesan di `Pipeline::run` dibungkus abort-on-drop; membatalkan atau
   menjatuhkan loop ikut membatalkan task anak sehingga tidak menahan
-  `Arc<Pipeline>` setelah reconnect/shutdown.
+  `Arc<Pipeline>` setelah reconnect/shutdown. Antrean serial per
+  `(chat, sender)`: pesan user yang sama berurutan, user berbeda di grup yang
+  sama diproses paralel.
 - Batas cache tetap: roster 128 grup, recent media 512 chat/30 item per chat,
   LID cache 8192, live-looking limiter 16k, custom regex cache 200.
 

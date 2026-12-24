@@ -81,21 +81,24 @@ impl Pipeline {
         // plafon 32 — 1 vCPU tetap 8, cukup paralel tanpa thrash.
         let sem = StdArc::new(tokio::sync::Semaphore::new(paralel_maks()));
         let pending = StdArc::new(tokio::sync::Semaphore::new(Self::INGEST_CAPACITY));
-        let mut tails: HashMap<String, AbortOnDrop> = HashMap::new();
+        let mut tails: HashMap<(String, String), AbortOnDrop> = HashMap::new();
         while let Ok(m) = rx.recv().await {
-            let chat = m.info.source.chat.to_string();
-            let prev = tails.remove(&chat);
-            // Buang handle chat yang sudah selesai: tanpa ini peta tumbuh satu
-            // entri per JID unik selamanya — leak lambat di bot berumur
-            // panjang. Handle chat ini sudah di-`remove` di atas, jadi urutan
-            // per-chat tetap utuh.
+            let key = (
+                m.info.source.chat.to_string(),
+                m.info.source.sender.to_string(),
+            );
+            let prev = tails.remove(&key);
+            // Buang handle antrean yang sudah selesai: tanpa ini peta tumbuh
+            // satu entri per (chat, sender) unik selamanya — leak lambat di
+            // bot berumur panjang. Handle antrean ini sudah di-`remove` di atas,
+            // jadi urutan per (chat, sender) tetap utuh.
             tails.retain(|_, h| !h.is_finished());
             if tails.capacity() > 4 * tails.len().max(64) {
                 tails.shrink_to_fit();
             }
-            // Slot pending membatasi task yang menunggu antrean per-chat tanpa
-            // memakan permit proses — kalau tidak, satu chat lambat menyedot
-            // semua permit dan chat lain ikut mandek.
+            // Slot pending membatasi task yang menunggu antrean tanpa memakan
+            // permit proses — kalau tidak, antrean satu user lambat menyedot
+            // semua permit dan user/grup lain ikut mandek.
             let Ok(slot) = pending.clone().acquire_owned().await else {
                 break;
             };
@@ -129,7 +132,7 @@ impl Pipeline {
                     }
                 }
             }));
-            tails.insert(chat, h);
+            tails.insert(key, h);
         }
         for (_, h) in tails {
             h.wait().await;

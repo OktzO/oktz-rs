@@ -596,6 +596,30 @@ impl RosterSource for AdminRoster {
 
 // ---------- 8. mirror Turso (plan Task 2) ----------
 
+#[test]
+fn store_totals_di_cache_dan_invalid_saat_mutasi() {
+    let ctx = StoreContext::new(store_with("totals-cache", r#"{"users":{},"groups":{}}"#));
+    assert_eq!(ctx.store_totals(), (0, 0, 0));
+    ctx.apply(
+        &[Mutation::SetUser {
+            jid: "628111@s.whatsapp.net".into(),
+            data: serde_json::json!({ "isPremium": true }),
+        }],
+        1_000,
+    )
+    .unwrap();
+    assert_eq!(ctx.store_totals(), (1, 1, 0));
+    ctx.apply(
+        &[Mutation::SetGroup {
+            jid: "120363@g.us".into(),
+            data: serde_json::json!({}),
+        }],
+        1_001,
+    )
+    .unwrap();
+    assert_eq!(ctx.store_totals(), (1, 1, 1));
+}
+
 #[tokio::test]
 async fn apply_marks_store_dirty_and_flush_sends_to_turso() {
     let path = std::env::temp_dir().join(format!(
@@ -7844,6 +7868,137 @@ async fn chat_lain_tidak_terkunci_oleh_rantai_pesan_chat_lambat() {
     drop(tx);
     task.abort();
     assert!(b_selesai, "chat B menunggu rantai chat A yang lambat");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn user_lain_di_grup_sama_tidak_terkunci_plugin_lambat() {
+    let (tx, rx) = whatsapp_rust::async_channel::bounded(256);
+    const USER_A: &str = "628111@s.whatsapp.net";
+    const USER_B: &str = "628222@s.whatsapp.net";
+    let lepas = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let mulai = Arc::new(std::sync::atomic::AtomicBool::new(false));
+
+    let gerbang = Arc::clone(&lepas);
+    let masuk = Arc::clone(&mulai);
+    let entry = Arc::new(PluginEntry {
+        meta: oktz_plugin_api::meta::PluginMeta {
+            name: "lambat".into(),
+            category: "fun".into(),
+            ..Default::default()
+        },
+        handler: Arc::new(move |c: Ctx| {
+            if c.sender == USER_A {
+                masuk.store(true, std::sync::atomic::Ordering::SeqCst);
+                let batas = std::time::Instant::now() + std::time::Duration::from_secs(2);
+                while !gerbang.load(std::sync::atomic::Ordering::SeqCst)
+                    && std::time::Instant::now() < batas
+                {
+                    std::thread::sleep(std::time::Duration::from_millis(2));
+                }
+            }
+            Reply::text(format!("selesai:{}", c.sender))
+        }),
+    });
+    let lookup: PluginLookup = Arc::new(move |_| Some(entry.clone()));
+    let ctx = StoreContext::new(store_with("adil-grup", "{}"));
+    let sender = Arc::new(RecordingSender::default());
+    let p = Arc::new(
+        Pipeline::new(ctx, sender.clone(), BOT, ParseOptions::default()).with_plugin_lookup(lookup),
+    );
+    let task = tokio::spawn(Arc::clone(&p).run(rx));
+
+    tx.send(inbound_n(".lambat", USER_A, GROUP, true))
+        .await
+        .unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        while !mulai.load(std::sync::atomic::Ordering::SeqCst) {
+            tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+        }
+    })
+    .await
+    .expect("plugin A harus mulai");
+
+    tx.send(inbound_n(".lambat", USER_B, GROUP, true))
+        .await
+        .unwrap();
+
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_millis(800);
+    let mut b_selesai = false;
+    while tokio::time::Instant::now() < deadline {
+        if sender
+            .texts()
+            .iter()
+            .any(|t| t.contains(&format!("selesai:{USER_B}")))
+        {
+            b_selesai = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    lepas.store(true, std::sync::atomic::Ordering::SeqCst);
+    drop(tx);
+    task.abort();
+    assert!(
+        b_selesai,
+        "user B di grup yang sama menunggu plugin lambat user A"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pesan_user_sama_dalam_grup_tetap_berurutan() {
+    let (tx, rx) = whatsapp_rust::async_channel::bounded(16);
+    const USER: &str = "628111@s.whatsapp.net";
+    let aktif = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let maks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let selesai = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let sebelum = Arc::clone(&aktif);
+    let puncak = Arc::clone(&maks);
+    let selesai2 = Arc::clone(&selesai);
+    let entry = Arc::new(PluginEntry {
+        meta: oktz_plugin_api::meta::PluginMeta {
+            name: "urut".into(),
+            category: "fun".into(),
+            cooldown: 0,
+            ..Default::default()
+        },
+        handler: Arc::new(move |_c: Ctx| {
+            let n = sebelum.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+            puncak.fetch_max(n, std::sync::atomic::Ordering::SeqCst);
+            std::thread::sleep(std::time::Duration::from_millis(60));
+            sebelum.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+            selesai2.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Reply::None
+        }),
+    });
+    let lookup: PluginLookup = Arc::new(move |_| Some(entry.clone()));
+    let ctx = StoreContext::new(store_with("urut-grup", "{}"));
+    let sender = Arc::new(RecordingSender::default());
+    let p = Arc::new(
+        Pipeline::new(ctx, sender, BOT, ParseOptions::default()).with_plugin_lookup(lookup),
+    );
+    let task = tokio::spawn(Arc::clone(&p).run(rx));
+
+    tx.send(inbound_n(".urut", USER, GROUP, true))
+        .await
+        .unwrap();
+    tx.send(inbound_n(".urut", USER, GROUP, true))
+        .await
+        .unwrap();
+
+    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        while selesai.load(std::sync::atomic::Ordering::SeqCst) < 2 {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("kedua pesan harus selesai");
+    drop(tx);
+    task.abort();
+    assert_eq!(
+        maks.load(std::sync::atomic::Ordering::SeqCst),
+        1,
+        "pesan dari user yang sama di grup yang sama harus berurutan"
+    );
 }
 
 /// `levelupNotif` default (tidak ada) → notifikasi level-up terkirim.

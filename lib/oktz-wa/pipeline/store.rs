@@ -288,6 +288,9 @@ pub struct StoreContext {
     started: Instant,
     /// Ada tulisan disk sejak flush Turso terakhir.
     dirty: Arc<std::sync::atomic::AtomicBool>,
+    /// Cache `(users, premium, groups)` untuk snapshot aktif; invalid saat
+    /// snapshot berubah.
+    totals: Arc<Mutex<Option<(usize, usize, usize)>>>,
     /// Bahasa + `config.messages` global (katalog + override operator).
     /// `OnceLock` karena config dipasang sekali saat boot lewat
     /// [`StoreContext::set_global_messages`].
@@ -306,6 +309,7 @@ impl StoreContext {
             path,
             started: Instant::now(),
             dirty: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            totals: Arc::new(Mutex::new(None)),
             global_messages: Arc::new(std::sync::OnceLock::new()),
             bot_id: String::new(),
             is_jadibot: false,
@@ -366,6 +370,7 @@ impl StoreContext {
                 })?;
                 *guard = Arc::new(fresh);
                 self.dirty.store(true, std::sync::atomic::Ordering::Release);
+                *self.totals.lock().unwrap_or_else(|e| e.into_inner()) = None;
                 return Ok(mutations.len());
             }
         };
@@ -393,6 +398,7 @@ impl StoreContext {
             });
         }
         self.dirty.store(true, std::sync::atomic::Ordering::Release);
+        *self.totals.lock().unwrap_or_else(|e| e.into_inner()) = None;
         Ok(mutations.len())
     }
 
@@ -414,6 +420,7 @@ impl StoreContext {
     /// Ganti snapshot pipeline (dipakai restore boot Turso).
     pub fn swap_snapshot(&self, store: JsonStore) {
         *self.snapshot.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(store);
+        *self.totals.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 
     /// Restore boot Turso: pasang semua `(store_key, value)` ke disk + snapshot
@@ -433,6 +440,7 @@ impl StoreContext {
         }
         fresh.write()?;
         *guard = Arc::new(fresh);
+        *self.totals.lock().unwrap_or_else(|e| e.into_inner()) = None;
         Ok(n)
     }
 
@@ -1031,6 +1039,9 @@ impl StoreContext {
     ///
     /// Premium dihitung dari field `isPremium` yang tersimpan.
     pub fn store_totals(&self) -> (usize, usize, usize) {
+        if let Some(v) = *self.totals.lock().unwrap_or_else(|e| e.into_inner()) {
+            return v;
+        }
         let store = self.read();
         let users = top(&store, "users").and_then(Value::as_object);
         let groups = top(&store, "groups").and_then(Value::as_object);
@@ -1041,7 +1052,9 @@ impl StoreContext {
                 .filter(|v| v.get("isPremium").and_then(Value::as_bool).unwrap_or(false))
                 .count()
         });
-        (total_users, premium, total_groups)
+        let v = (total_users, premium, total_groups);
+        *self.totals.lock().unwrap_or_else(|e| e.into_inner()) = Some(v);
+        v
     }
 }
 

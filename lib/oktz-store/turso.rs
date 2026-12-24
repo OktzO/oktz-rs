@@ -156,6 +156,20 @@ impl TursoStore {
     ) -> Result<bool> {
         let data = serde_json::to_string(v).map_err(Error::from)?;
         let sha256 = content_hash(data.as_bytes());
+        self.put_store_data_if_changed(conn, key, &data, &sha256)
+            .await
+    }
+
+    /// Seperti [`Self::put_store_if_changed`], tetapi memakai JSON yang sudah
+    /// diserialisasi pemanggil — menghindari clone nilai + serialisasi ulang
+    /// untuk store besar.
+    pub async fn put_store_data_if_changed(
+        &self,
+        conn: &libsql::Connection,
+        key: &str,
+        data: &str,
+        sha256: &str,
+    ) -> Result<bool> {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
@@ -165,7 +179,7 @@ impl TursoStore {
                 "INSERT INTO stores (key, data, updated_at, sha256) VALUES (?1, ?2, ?3, ?4)
                  ON CONFLICT(key) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at, sha256 = excluded.sha256
                  WHERE stores.data IS NOT excluded.data OR stores.sha256 IS NOT excluded.sha256",
-                [key, data.as_str(), &now.to_string(), sha256.as_str()],
+                [key, data, &now.to_string(), sha256],
             )
             .await
             .map_err(turso_err("put_store"))?;
@@ -178,8 +192,15 @@ impl TursoStore {
         &self,
         conn: &libsql::Connection,
     ) -> Result<HashMap<String, String>> {
+        // `data` hanya dikirim untuk row legacy tanpa sha256; row normal tidak
+        // perlu menarik seluruh blob JSON dari Turso tiap siklus flush.
         let mut rows = conn
-            .query("SELECT key, sha256, data FROM stores ORDER BY key", ())
+            .query(
+                "SELECT key, sha256,
+                        CASE WHEN sha256 IS NULL OR sha256 = '' THEN data ELSE '' END
+                 FROM stores ORDER BY key",
+                (),
+            )
             .await
             .map_err(turso_err("list_store_hashes"))?;
         let mut out = HashMap::new();
@@ -852,6 +873,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn put_store_data_if_changed_skips_identical_content() {
+        let (store, conn) = mem().await;
+        let data = r#"{"a":1}"#;
+        let hash = content_hash(data.as_bytes());
+        assert!(
+            store
+                .put_store_data_if_changed(&conn, "users", data, &hash)
+                .await
+                .unwrap()
+        );
+        assert!(
+            !store
+                .put_store_data_if_changed(&conn, "users", data, &hash)
+                .await
+                .unwrap()
+        );
+        assert_eq!(
+            store.load_store(&conn, "users").await.unwrap(),
+            Some(serde_json::json!({"a": 1}))
+        );
+    }
+
+    #[tokio::test]
     async fn database_files_roundtrip_and_hash_skip() {
         let (store, conn) = mem().await;
         assert!(
@@ -980,6 +1024,14 @@ mod tests {
             "isi sama = no-op"
         );
         assert_eq!(store.load_store(&conn, &key).await.unwrap(), Some(value));
+        assert_eq!(
+            store.list_store_hashes(&conn).await.unwrap().get(&key),
+            Some(&content_hash(
+                serde_json::to_string(&serde_json::json!({"live": true, "stamp": stamp}))
+                    .unwrap()
+                    .as_bytes()
+            ))
+        );
         let data = r#"{"ok":true}"#;
         let hash = content_hash(data.as_bytes());
         assert!(
