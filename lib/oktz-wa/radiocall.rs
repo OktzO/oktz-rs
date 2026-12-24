@@ -524,22 +524,21 @@ impl CallHub {
         });
     }
 
-    async fn coba_group_call(
+    async fn coba_group_call_mode(
         self: &Arc<Self>,
         client: &Arc<Client>,
         group_jid: &Jid,
         targets: &[Jid],
         group: &str,
+        voice_chat: bool,
     ) -> Result<(CallHandle, Arc<CallAudio>), String> {
         let (audio, source, sink, mic_tx) = self.siapkan_audio();
-        let hasil = client
-            .voip()
-            .group_call(targets)
-            .group(group_jid.clone())
-            .voice_chat()
-            .audio_opus(source, sink)
-            .start()
-            .await;
+        let voip = client.voip();
+        let mut builder = voip.group_call(targets).group(group_jid.clone());
+        if voice_chat {
+            builder = builder.voice_chat();
+        }
+        let hasil = builder.audio_opus(source, sink).start().await;
         match hasil {
             Ok(call) => {
                 self.jalankan_pemutar(group, &audio, mic_tx);
@@ -549,6 +548,31 @@ impl CallHub {
                 audio.akhiri();
                 Err(e.to_string())
             }
+        }
+    }
+
+    async fn coba_group_call(
+        self: &Arc<Self>,
+        client: &Arc<Client>,
+        group_jid: &Jid,
+        targets: &[Jid],
+        group: &str,
+    ) -> Result<(CallHandle, Arc<CallAudio>), String> {
+        match self
+            .coba_group_call_mode(client, group_jid, targets, group, true)
+            .await
+        {
+            Err(err)
+                if err.contains("call service request timed out")
+                    || (err.contains("rejected with error") && !err.contains("412")) =>
+            {
+                self.push_log(format!(
+                    "voice chat gagal ({err}), fallback panggilan grup biasa {group}"
+                ));
+                self.coba_group_call_mode(client, group_jid, targets, group, false)
+                    .await
+            }
+            hasil => hasil,
         }
     }
 
@@ -892,14 +916,12 @@ mod tests {
         let node_ref = node.as_node_ref();
         let offer = &node_ref.children().expect("aksi call")[0];
         assert_eq!(
-            offer.attrs().optional_string("joinable").as_deref(),
-            Some("1")
-        );
-        assert_eq!(
             offer.attrs().optional_string("lightweight").as_deref(),
             Some("1")
         );
         let children = offer.children().expect("anak offer");
+        assert_eq!(children[0].attrs().optional_u64("rate"), Some(8_000));
+        assert_eq!(children[1].attrs().optional_u64("rate"), Some(16_000));
         let silence_idx = children
             .iter()
             .position(|child| child.tag == "silence")

@@ -19,8 +19,8 @@ use crate::types::group_call::{
 
 use super::call::{
     AcceptParams, CAPABILITY_OFFER, CAPABILITY_STANDARD_OPUS_OFFER,
-    CAPABILITY_STANDARD_OPUS_VIDEO_OFFER, CAPABILITY_VIDEO_OFFER, OfferDeviceKey, build_accept,
-    build_preaccept, build_typed_call_ack,
+    CAPABILITY_STANDARD_OPUS_VIDEO_OFFER, CAPABILITY_VIDEO_OFFER, DEFAULT_AUDIO_RATES,
+    OfferDeviceKey, build_accept, build_preaccept, build_typed_call_ack,
 };
 
 const MAX_RELAY_TOKENS: usize = 64;
@@ -284,8 +284,10 @@ pub fn build_initial_group_offer(
     }
 
     let users = build_group_users(params.participants, Some(params.call_creator), params.video)?;
-    let audio_rate = params.audio_rate.to_string();
-    let mut children = vec![audio_opus(&audio_rate)];
+    let mut children: Vec<Node> = DEFAULT_AUDIO_RATES
+        .iter()
+        .map(|rate| audio_opus(rate))
+        .collect();
     if params.video {
         // No handle exists for a call still being offered, so no rotation can
         // have been set for it yet.
@@ -299,11 +301,7 @@ pub fn build_initial_group_offer(
         );
     }
     children.push(NodeBuilder::new("net").attr("medium", "3").build());
-    let mut group_info = NodeBuilder::new("group_info");
-    if params.voice_chat {
-        group_info = group_info.attr("joinable", "1");
-    }
-    children.push(group_info.children(users).build());
+    children.push(NodeBuilder::new("group_info").children(users).build());
 
     let mut action = call_action("offer", params.call_id, params.call_creator, children);
     if let Some(group_jid) = params.group_jid {
@@ -313,7 +311,6 @@ pub fn build_initial_group_offer(
         action.attrs.insert("group-jid", group_jid);
     }
     if params.voice_chat {
-        action.attrs.insert("joinable", "1");
         action.attrs.insert("lightweight", "1");
     }
     Ok(call_wrap(
@@ -1732,14 +1729,17 @@ mod tests {
         );
         assert_eq!(
             child_tags(action(&node)),
-            ["audio", "video", "net", "group_info"]
+            ["audio", "audio", "video", "net", "group_info"]
         );
         let action = action(&node);
         let action_ref = action.as_node_ref();
         let action_children = action_ref.children().expect("group offer children");
-        let audio = &action_children[0];
-        assert_eq!(audio.attrs().optional_u64("rate"), Some(16_000));
-        let mut video = action_children[1].attrs();
+        assert_eq!(action_children[0].attrs().optional_u64("rate"), Some(8_000));
+        assert_eq!(
+            action_children[1].attrs().optional_u64("rate"),
+            Some(16_000)
+        );
+        let mut video = action_children[2].attrs();
         assert_eq!(video.optional_string("enc").as_deref(), Some("h.264"));
         assert_eq!(video.optional_string("dec").as_deref(), Some("H264"));
         assert!(video.optional_string("orientation").is_none());
@@ -1991,8 +1991,8 @@ mod tests {
             offer
                 .attrs
                 .get("joinable")
-                .is_some_and(|value| value.as_str() == "1"),
-            "members must be able to join from the banner"
+                .is_none_or(|value| value.as_str() == "0"),
+            "lightweight voice chat does not need joinable on the offer"
         );
         assert!(
             offer
