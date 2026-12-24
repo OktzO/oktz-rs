@@ -41,6 +41,9 @@ pub use sock::{AdaWhatsapp, AksiPeserta, HasilTargetGrup, Sock, SockError, SockM
 pub mod jadibot;
 pub use jadibot::{InfoJadibot, JadibotControl, JadibotMati};
 
+pub mod process;
+pub use process::{ProcessAction, ProcessControl, ProcessUnavailable};
+
 // API berkas, ffmpeg, gambar, kanvas, dan stiker untuk plugin.
 pub mod berkas;
 pub mod ffmpeg;

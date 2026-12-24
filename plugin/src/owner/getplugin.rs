@@ -69,7 +69,6 @@ struct Hasil {
 
 /// Ambil daftar jalur `.rs` di bawah `plugin/src` dari GitHub.
 fn daftar_github(ctx: &Ctx) -> Result<Vec<String>, String> {
-
     let req = HttpCall::get(tree_url())
         .header("User-Agent", "oktz-rs-bot")
         .header("Accept", "application/vnd.github+json")
@@ -307,7 +306,11 @@ mod tests {
         fn post_form(&self, _: &str, _: &str) -> Result<HttpResponse, HttpError> {
             unreachable!()
         }
-        fn post_multipart(&self, _: &str, _: &[(&str, HttpBody)]) -> Result<HttpResponse, HttpError> {
+        fn post_multipart(
+            &self,
+            _: &str,
+            _: &[(&str, HttpBody)],
+        ) -> Result<HttpResponse, HttpError> {
             unreachable!()
         }
         fn call(&self, req: &HttpCall) -> Result<HttpResponse, HttpError> {
@@ -344,7 +347,10 @@ mod tests {
         assert_eq!(p.meta.name, "getplugin");
         assert_eq!(p.meta.alias, ["gp", "getcode", "plugincode", "sourcecode"]);
         assert_eq!(p.meta.category, "owner");
-        assert_eq!(p.meta.description, "Dapatkan source code plugin dari GitHub");
+        assert_eq!(
+            p.meta.description,
+            "Dapatkan source code plugin dari GitHub"
+        );
         assert_eq!(p.meta.usage, ".getplugin <nama plugin>");
         assert_eq!(p.meta.example, ".getplugin menu");
         assert_eq!(p.meta.cooldown, 5);
@@ -379,7 +385,9 @@ mod tests {
         ctx.args = vec!["owner/menu".into()];
         let r = getplugin(ctx);
         match r.without_mutations() {
-            Reply::Document { caption, file_name, .. } => {
+            Reply::Document {
+                caption, file_name, ..
+            } => {
                 assert_eq!(file_name, "menu.rs");
                 assert!(caption.contains("owner/menu.rs"), "{caption}");
             }
@@ -406,7 +414,9 @@ mod tests {
         ctx.args = vec!["menu".into()];
         let r = getplugin(ctx);
         match r.without_mutations() {
-            Reply::Document { file_name, caption, .. } => {
+            Reply::Document {
+                file_name, caption, ..
+            } => {
                 assert_eq!(file_name, "menu.rs");
                 assert!(caption.contains("owner/menu.rs"), "{caption}");
             }
@@ -427,7 +437,10 @@ mod tests {
         ctx.args = vec!["menu".into()];
         let r = getplugin(ctx);
         let t = teks(&r);
-        assert!(t.starts_with("Maaf ya *Fauzan*, plugin dengan nama *menu*"), "{t}");
+        assert!(
+            t.starts_with("Maaf ya *Fauzan*, plugin dengan nama *menu*"),
+            "{t}"
+        );
         assert!(t.contains("owner/menu2.rs"), "{t}");
     }
 

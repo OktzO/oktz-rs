@@ -3800,6 +3800,7 @@ fn plugin_src_with(store: &str) -> PluginCtxSource {
         config: Arc::new(oktz_core::config::Runtime::default()),
         sock: Arc::new(SockMati),
         jadibot: Arc::new(oktz_plugin_api::JadibotMati),
+        process: Arc::new(oktz_plugin_api::ProcessUnavailable),
         berkas: Arc::new(oktz_plugin_api::berkas::BerkasPalsu::baru()),
         db_owners: Vec::new(),
         bot_number: String::new(),
@@ -5771,6 +5772,7 @@ fn set_group_creates_a_full_record_with_documented_defaults() {
         ("mute", serde_json::json!(false)),
         ("game", serde_json::json!(true)),
         ("rpg", serde_json::json!(true)),
+        ("nsfw", serde_json::json!(false)),
         ("warnings", serde_json::json!([])),
         ("chat", serde_json::json!({})),
     ] {
@@ -5803,6 +5805,14 @@ fn set_group_keeps_existing_toggles_when_data_omits_them() {
     assert_eq!(g["antilink"], serde_json::json!(true));
     assert_eq!(g["name"].as_str(), Some("Komunitas"));
     assert_eq!(g["custom"].as_i64(), Some(1), "field asing harus bertahan");
+}
+
+#[test]
+fn nsfw_toggle_is_per_group() {
+    let mut groups = users_with(r#"{"A@g.us":{"nsfw":false},"B@g.us":{"nsfw":false}}"#);
+    apply_set_group(&mut groups, "A@g.us", &serde_json::json!({ "nsfw": true }));
+    assert_eq!(groups["A@g.us"]["nsfw"], serde_json::json!(true));
+    assert_eq!(groups["B@g.us"]["nsfw"], serde_json::json!(false));
 }
 
 // --- iso_utc -------------------------------------------------------

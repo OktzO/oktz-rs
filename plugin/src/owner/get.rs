@@ -5,10 +5,7 @@ use serde_json::Value;
 
 /// Bantuan saat URL kosong.
 pub(crate) fn bantuan(prefix: &str) -> String {
-    crate::common::i18n_tr_fill(
-        "plugins.get.bantuan",
-        &[("p0", &format!("{}", prefix))],
-    )
+    crate::common::i18n_tr_fill("plugins.get.bantuan", &[("p0", &format!("{}", prefix))])
 }
 
 /// Deteksi ekstensi dari `content-type`.
@@ -185,8 +182,12 @@ pub(crate) fn parse_args(args: &[String]) -> Result<Opsi, String> {
             headers.push((k.to_string(), v.to_string()));
         } else if tok == "--json" {
             let val = ambil_nilai(args, &mut i, true)?;
-            let value: Value = serde_json::from_str(&val).map_err(|e| format!("JSON salah: {e}"))?;
-            body = Some((serde_json::to_vec(&value).unwrap_or_default(), "application/json".into()));
+            let value: Value =
+                serde_json::from_str(&val).map_err(|e| format!("JSON salah: {e}"))?;
+            body = Some((
+                serde_json::to_vec(&value).unwrap_or_default(),
+                "application/json".into(),
+            ));
         } else if tok == "--data" || tok == "--body" {
             let val = ambil_nilai(args, &mut i, true)?;
             body = Some((val.into_bytes(), content_type.clone()));
@@ -194,7 +195,10 @@ pub(crate) fn parse_args(args: &[String]) -> Result<Opsi, String> {
             content_type = ambil_nilai(args, &mut i, false)?;
         } else if tok == "--timeout" {
             let val = ambil_nilai(args, &mut i, false)?;
-            timeout_ms = Some(val.parse::<u64>().map_err(|_| format!("timeout salah: {val}"))?);
+            timeout_ms = Some(
+                val.parse::<u64>()
+                    .map_err(|_| format!("timeout salah: {val}"))?,
+            );
         } else {
             return Err(format!("opsi tidak dikenal: {tok}"));
         }
@@ -305,8 +309,9 @@ pub fn get(ctx: Ctx) -> Reply {
         "image" | "gif" => {
             Reply::image(MediaSource::bytes(bytes).with_mimetype(&mime), info).with_reaction("✅")
         }
-        "video" => Reply::video(MediaSource::bytes(bytes).with_mimetype(&mime), info)
-            .with_reaction("✅"),
+        "video" => {
+            Reply::video(MediaSource::bytes(bytes).with_mimetype(&mime), info).with_reaction("✅")
+        }
         "audio" => Reply::audio(MediaSource::bytes(bytes).with_mimetype(&mime)).with_reaction("✅"),
         "text" => {
             let teks = String::from_utf8_lossy(&bytes).to_string();
@@ -382,7 +387,10 @@ mod tests {
                     message: "offline".into(),
                 });
             }
-            let (status, mime, body) = self.respons.clone().unwrap_or((200, "text/plain".into(), Vec::new()));
+            let (status, mime, body) =
+                self.respons
+                    .clone()
+                    .unwrap_or((200, "text/plain".into(), Vec::new()));
             Ok(HttpResponse {
                 status,
                 body: HttpBody::Bytes {
@@ -469,10 +477,19 @@ mod tests {
 
     #[test]
     fn parse_args_json_dan_header() {
-        let args: Vec<String> = ["https://api.example.com/x", "--method", "POST", "--header", "X-Test: 1", "--json", "{\"a\":", "1}"]
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
+        let args: Vec<String> = [
+            "https://api.example.com/x",
+            "--method",
+            "POST",
+            "--header",
+            "X-Test: 1",
+            "--json",
+            "{\"a\":",
+            "1}",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
         let o = parse_args(&args).unwrap();
         assert_eq!(o.method, HttpMethod::Post);
         assert_eq!(o.headers, [("X-Test".to_string(), "1".to_string())]);
@@ -492,7 +509,16 @@ mod tests {
     #[test]
     fn get_teks_kirim_body_dan_method() {
         let http = Stub::ok(200, "application/json", b"{\"ok\":true}".to_vec());
-        let r = run(http.clone(), &["https://api.example.com/x", "--method", "POST", "--json", "{\"a\":1}"]);
+        let r = run(
+            http.clone(),
+            &[
+                "https://api.example.com/x",
+                "--method",
+                "POST",
+                "--json",
+                "{\"a\":1}",
+            ],
+        );
         let t = text_of(&r);
         assert!(t.starts_with("HTTP 200 • application/json"), "{t}");
         assert!(t.contains("{\"ok\":true}"), "{t}");
@@ -512,7 +538,11 @@ mod tests {
             other => other,
         };
         match r {
-            Reply::Image { media: Some(MediaSource::Bytes { data, .. }), caption, .. } => {
+            Reply::Image {
+                media: Some(MediaSource::Bytes { data, .. }),
+                caption,
+                ..
+            } => {
                 assert_eq!(data.as_ref(), b"PNGDATA");
                 assert!(caption.contains("HTTP 200"));
             }

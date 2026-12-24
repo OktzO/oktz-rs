@@ -90,7 +90,7 @@ pub fn mywaifu(ctx: Ctx) -> Reply {
             .group_field("nsfw")
             .and_then(serde_json::Value::as_bool)
             .unwrap_or(false);
-        if !nsfw_on && !ctx.is_owner && !ctx.is_premium {
+        if !nsfw_on {
             return Reply::text(ctx.tr_fill(
                 "plugins.mywaifu.k67cb2fbf01",
                 &[("p0", &ctx.prefix.to_string())],
@@ -344,15 +344,26 @@ mod tests {
     }
 
     #[test]
-    fn nsfw_di_grup_dengan_flag_atau_premium_tetap_jalan() {
+    fn nsfw_di_grup_dengan_flag_tetap_jalan() {
         let http = Stub::body("[]");
         let r = run_group(http.clone(), &["nsfw"], true, false, false);
         assert_eq!(reaksi(&r), Some("❌"));
         assert_eq!(http.panggilan.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn nsfw_di_grup_tanpa_flag_tetap_ditolak_untuk_premium_dan_owner() {
         let http = Stub::body("[]");
         let r = run_group(http.clone(), &["nsfw"], false, true, false);
+        assert!(text_of(&r).contains(".nsfw on"));
         assert_eq!(reaksi(&r), Some("❌"));
-        assert_eq!(http.panggilan.lock().unwrap().len(), 1);
+        assert!(http.panggilan.lock().unwrap().is_empty());
+
+        let http = Stub::body("[]");
+        let r = run_group(http.clone(), &["nsfw"], false, false, true);
+        assert!(text_of(&r).contains(".nsfw on"));
+        assert_eq!(reaksi(&r), Some("❌"));
+        assert!(http.panggilan.lock().unwrap().is_empty());
     }
 
     #[test]

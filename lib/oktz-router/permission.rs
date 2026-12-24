@@ -201,19 +201,12 @@ pub fn check(
         }
     }
 
-    // Per-group NSFW gate: non-premium callers need `.nsfw on`. The `.nsfw`
-    // toggle itself is exempt so admins can enable it; private chats are
-    // handled by the premium gate above.
+    // Per-group NSFW gate: a group with `.nsfw off` stays off for everyone;
+    // the `.nsfw` toggle itself is exempt so admins can re-enable it. Private
+    // chats are handled by the premium gate above.
     let is_nsfw = m.category == "nsfw" && m.name != "nsfw";
     let nsfw_on = input.group.is_some_and(|g| g.nsfw == Some(true));
-    if is_nsfw
-        && caller.is_group
-        && !nsfw_on
-        && !caller.is_premium
-        && !caller.is_owner
-        && !caller.is_partner
-        && !access
-    {
+    if is_nsfw && caller.is_group && !nsfw_on {
         return Err(DenyReason::NsfwDisabled);
     }
 
@@ -569,11 +562,42 @@ mod tests {
     }
 
     #[test]
-    fn nsfw_grup_flag_off_masih_mengizinkan_premium() {
+    fn nsfw_grup_flag_off_menolak_semua_termasuk_premium_dan_owner() {
+        let m = nsfw_meta();
+        let g = GroupState {
+            nsfw: Some(false),
+            ..Default::default()
+        };
+        let mut c = group_caller();
+        c.is_premium = true;
+        assert_eq!(
+            check(&c, &UserState::default(), &input(&m, Some(g))),
+            Err(DenyReason::NsfwDisabled)
+        );
+        c.is_owner = true;
+        assert_eq!(
+            check(&c, &UserState::default(), &input(&m, Some(g))),
+            Err(DenyReason::NsfwDisabled)
+        );
+        let g = GroupState {
+            nsfw: Some(true),
+            ..Default::default()
+        };
+        assert_eq!(
+            check(&c, &UserState::default(), &input(&m, Some(g))),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn nsfw_grup_tanpa_flag_menolak_premium_juga() {
         let m = nsfw_meta();
         let mut c = group_caller();
         c.is_premium = true;
-        assert_eq!(check(&c, &UserState::default(), &input(&m, None)), Ok(()));
+        assert_eq!(
+            check(&c, &UserState::default(), &input(&m, None)),
+            Err(DenyReason::NsfwDisabled)
+        );
     }
 
     #[test]

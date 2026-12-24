@@ -430,6 +430,7 @@ pub struct PipelineWiring {
     limits: LimitSettings,
     /// `db.data.owner` untuk `.owner`.
     db_owners: Vec<String>,
+    proses: Arc<crate::pipeline::PermintaanProses>,
     /// Pipeline yang sudah menempel ke bus. Disimpan supaya reconnect
     /// memakai instance yang sama — membangun yang baru akan meninggalkan
     /// loop lama hidup dan membalas dua kali.
@@ -461,6 +462,10 @@ impl Drop for OpsPenutup {
 }
 
 impl OpsPenutup {
+    pub fn permintaan_proses(&self) -> Option<Arc<crate::pipeline::PermintaanProses>> {
+        self.wiring.as_ref().map(|w| Arc::clone(&w.proses))
+    }
+
     /// Tunggu penyelesaian handler `Event::LoggedOut` (karantina `creds.json`/db,
     /// hapus snapshot Turso, tulis `.loggedout`) sebelum proses berhenti.
     pub async fn tunggu_logout(&self) {
@@ -545,6 +550,7 @@ pub fn wiring_from_shared(
                 .as_deref()
                 .unwrap_or(Path::new("owner.json")),
         ),
+        proses: Arc::new(crate::pipeline::PermintaanProses::default()),
         live: Mutex::new(None),
         turso: Mutex::new(None),
         turso_task: Mutex::new(None),
@@ -1001,6 +1007,7 @@ impl PipelineWiring {
                         self.bot_id.clone(),
                         ParseOptions::default(),
                     )
+                    .with_process_control(self.proses.clone())
                     .with_jadibot_owner(jadibot_owner)
                     .with_identity(self.identity.clone())
                     .with_http(Arc::new(UreqHttp::new()))

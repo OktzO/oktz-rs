@@ -775,6 +775,7 @@ pub fn apply_set_group(groups: &mut Value, jid: &str, data: &Value) {
         ("mute", pick("mute", Value::from(false))),
         ("game", pick("game", Value::from(true))),
         ("rpg", pick("rpg", Value::from(true))),
+        ("nsfw", pick("nsfw", Value::from(false))),
         ("warnings", pick("warnings", Value::Array(Vec::new()))),
     ];
     for (field, v) in toggles {

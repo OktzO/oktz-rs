@@ -4,12 +4,12 @@ use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::Value;
 
 const PETUNJUK: &str = "🔞 *NSFW*\n\n> `.nsfw on/off`";
-const DITOLAK: &str = "❌ Khusus admin *Premium*";
+const DITOLAK: &str = "❌ Khusus *Owner/Premium/Partner*";
 
 #[plugin(
     name = "nsfw",
     category = "nsfw",
-    description = "Aktifkan NSFW: private premium saja, grup wajib `.nsfw on` (owner atau admin premium)",
+    description = "Aktifkan NSFW: private premium saja, grup wajib `.nsfw on` (owner/premium/partner)",
     usage = ".nsfw <on/off>",
     example = ".nsfw on",
     cooldown = 3,
@@ -35,14 +35,8 @@ pub fn nsfw(ctx: Ctx) -> Reply {
         ));
     }
 
-    // Router tidak menahan anggota biasa untuk kategori nsfw, jadi penegakan
-    // izin ada di sini: owner, atau admin yang juga premium.
     let izinkan = ctx.is_owner
-        || (ctx.roster.is_admin(&ctx.sender)
-            && crate::cek::cekowner::is_premium_gate(
-                &ctx,
-                &crate::common::id_dari_target(&ctx.sender),
-            ));
+        || crate::cek::cekowner::is_premium_gate(&ctx, &crate::common::id_dari_target(&ctx.sender));
     if !izinkan {
         return Reply::text(DITOLAK);
     }
@@ -72,6 +66,17 @@ mod tests {
     }
 
     fn run_as(sender: &str, is_owner: bool, is_admin: bool, premium: bool, text: &str) -> Reply {
+        run_roles(sender, is_owner, is_admin, premium, false, text)
+    }
+
+    fn run_roles(
+        sender: &str,
+        is_owner: bool,
+        is_admin: bool,
+        premium: bool,
+        partner: bool,
+        text: &str,
+    ) -> Reply {
         let ctx = Ctx {
             command: "nsfw".into(),
             sender: sender.into(),
@@ -91,6 +96,11 @@ mod tests {
             },
             settings: serde_json::json!({
                 "premiumUsers": if premium {
+                    ["628111@s.whatsapp.net"].to_vec()
+                } else {
+                    Vec::new()
+                },
+                "partnerUsers": if partner {
                     ["628111@s.whatsapp.net"].to_vec()
                 } else {
                     Vec::new()
@@ -134,6 +144,54 @@ mod tests {
     fn admin_premium_boleh_menyalakan() {
         let data = written(&run(false, true, true, "on"));
         assert_eq!(data["nsfw"], true);
+    }
+
+    #[test]
+    fn premium_biasa_boleh_menyalakan_tanpa_jadi_admin() {
+        let data = written(&run(false, false, true, "on"));
+        assert_eq!(data["nsfw"], true);
+    }
+
+    #[test]
+    fn partner_boleh_menyalakan() {
+        let data = written(&run_roles(
+            "628111@s.whatsapp.net",
+            false,
+            false,
+            false,
+            true,
+            "on",
+        ));
+        assert_eq!(data["nsfw"], true);
+    }
+
+    #[test]
+    fn admin_non_premium_bukan_partner_tetap_ditolak() {
+        let r = run_roles("628111@s.whatsapp.net", false, true, false, false, "on");
+        assert!(r.mutations().is_empty());
+        assert!(
+            r.without_mutations()
+                .text_body()
+                .unwrap()
+                .contains("Owner/Premium/Partner")
+        );
+    }
+
+    #[test]
+    fn default_status_nonaktif() {
+        let r = run(false, true, false, "");
+        assert!(
+            r.without_mutations()
+                .text_body()
+                .unwrap()
+                .contains("Nonaktif")
+        );
+    }
+
+    #[test]
+    fn off_menulis_false() {
+        let data = written(&run(true, false, false, "off"));
+        assert_eq!(data["nsfw"], false);
     }
 
     #[test]

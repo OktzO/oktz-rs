@@ -42,9 +42,21 @@ fn owner_name(ctx: &Ctx, number: &str) -> String {
 
 fn owner_numbers(ctx: &Ctx) -> Vec<String> {
     let mut seen: Vec<String> = Vec::new();
-    for raw in ctx.config().owner.number.iter().chain(ctx.db_owners()) {
+    let added = ctx
+        .setting_list("ownerNumbers")
+        .iter()
+        .filter_map(Value::as_str);
+    for raw in ctx
+        .config()
+        .owner
+        .number
+        .iter()
+        .map(String::as_str)
+        .chain(ctx.db_owners().iter().map(String::as_str))
+        .chain(added)
+    {
         if !seen.iter().any(|s| s == raw) {
-            seen.push(raw.clone());
+            seen.push(raw.to_string());
         }
     }
     seen

@@ -568,10 +568,12 @@ fn jemalloc_allocated_bytes() -> usize {
     tikv_jemalloc_ctl::stats::allocated::read().unwrap_or(0)
 }
 
-/// Hasil dari loop tunggu `run`: berhenti karena sinyal/batas waktu atau
-/// karena task koneksi `BotHandle` berakhir sendiri (mis. 401/409/ban).
+/// Hasil dari loop tunggu `run`: berhenti karena sinyal/batas waktu,
+/// permintaan `.restart`/`.stop`, atau karena task koneksi `BotHandle` berakhir
+/// sendiri (mis. 401/409/ban).
 enum AkhirRun {
     SinyalAtauBatas,
+    ProsesDiminta(oktz_plugin_api::ProcessAction),
     BotBerhenti(oktz_wa::BotRunOutcome),
 }
 
@@ -593,6 +595,22 @@ where
             _ = tokio::time::sleep_until(deadline) => AkhirRun::SinyalAtauBatas,
             _ = &mut sinyal => AkhirRun::SinyalAtauBatas,
         }
+    }
+}
+
+fn restart_current_process() -> Result<(), Box<dyn std::error::Error>> {
+    let exe = std::env::current_exe()?;
+    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        let err = std::process::Command::new(exe).args(args).exec();
+        Err(Box::new(err))
+    }
+    #[cfg(not(unix))]
+    {
+        std::process::Command::new(exe).args(args).spawn()?;
+        Ok(())
     }
 }
 
@@ -725,8 +743,24 @@ async fn run_inner(
         None => oktz_wa::connect_device_managed(store, on_ready).await?,
     };
 
-    let akhir = tunggu_run(&mut handle, tunggu_sinyal(), hold_secs).await;
+    let proses = ops.permintaan_proses();
+    let akhir = {
+        let tunggu_proses = async {
+            match proses {
+                Some(p) => p.tunggu().await,
+                None => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            akhir = tunggu_run(&mut handle, tunggu_sinyal(), hold_secs) => akhir,
+            aksi = tunggu_proses => AkhirRun::ProsesDiminta(aksi),
+        }
+    };
     let allocated = jemalloc_allocated_bytes();
+    let restart = matches!(
+        akhir,
+        AkhirRun::ProsesDiminta(oktz_plugin_api::ProcessAction::Restart)
+    );
     match akhir {
         AkhirRun::BotBerhenti(outcome) => {
             // Pastikan purge sesi (karantina creds.json/db + hapus Turso +
@@ -761,7 +795,7 @@ async fn run_inner(
                 }
             }
         }
-        AkhirRun::SinyalAtauBatas => {
+        AkhirRun::SinyalAtauBatas | AkhirRun::ProsesDiminta(_) => {
             ui::sistem(
                 "launcher",
                 ui::KUNING,
@@ -779,6 +813,9 @@ async fn run_inner(
             metrik.abort();
             let _ = handle.shutdown().await;
             ops.hentikan().await;
+            if restart {
+                restart_current_process()?;
+            }
             Ok(())
         }
     }

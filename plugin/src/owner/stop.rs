@@ -1,11 +1,6 @@
-//! Balas "bot dimatikan", lalu `process.exit(1)`.
-//!
-//! `Keterbatasan:` langkah kedua TIDAK diimplementasikan. `process.exit` butuh menghentikan
-//! proses dari dalam handler, dan `Ctx` sengaja tidak punya akses ke itu — plugin pure
-//! tidak boleh mematikan host. Yang dipindah adalah gate owner dan teks balasan. Kalau
-//! shutdown dari command memang dibutuhkan, itu keputusan router/pipeline, bukan plugin.
+//! Balas "bot dimatikan", lalu minta host menghentikan proses.
 
-use oktz_plugin_api::{Ctx, Reply, plugin};
+use oktz_plugin_api::{Ctx, ProcessAction, Reply, plugin};
 
 pub(crate) const NOT_OWNER: &str = "❌ *Owner Only!*";
 pub(crate) const STOPPING: &str =
@@ -31,6 +26,9 @@ pub fn stop(ctx: Ctx) -> Reply {
     // flag `m.isOwner`; keduanya sumber yang sama, jadi `ctx.is_owner` dipakai.
     if !ctx.is_owner {
         return Reply::text(NOT_OWNER);
+    }
+    if let Err(e) = ctx.process().request(ProcessAction::Stop) {
+        tracing::warn!(error = %e, "permintaan stop gagal dikirim");
     }
     Reply::text(STOPPING)
 }
@@ -83,5 +81,33 @@ mod tests {
     #[test]
     fn a_non_owner_is_turned_away_before_any_shutdown_text() {
         assert_eq!(run(false).text_body(), Some(NOT_OWNER));
+    }
+
+    #[test]
+    fn owner_meminta_stop_ke_kontrol_proses() {
+        use std::sync::{Arc, Mutex};
+
+        #[derive(Debug, Default)]
+        struct KontrolProses(Mutex<Vec<ProcessAction>>);
+
+        impl oktz_plugin_api::ProcessControl for KontrolProses {
+            fn request(&self, action: ProcessAction) -> Result<(), String> {
+                self.0.lock().unwrap().push(action);
+                Ok(())
+            }
+        }
+
+        let kontrol = Arc::new(KontrolProses::default());
+        let r = stop(Ctx {
+            prefix: ".".into(),
+            command: "stop".into(),
+            sender: "628111@s.whatsapp.net".into(),
+            chat: "628111@s.whatsapp.net".into(),
+            is_owner: true,
+            process: kontrol.clone(),
+            ..Default::default()
+        });
+        assert_eq!(r.text_body(), Some(STOPPING));
+        assert_eq!(*kontrol.0.lock().unwrap(), vec![ProcessAction::Stop]);
     }
 }

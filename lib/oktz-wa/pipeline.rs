@@ -81,6 +81,7 @@ mod media;
 mod message;
 mod plugin_ctx;
 mod process;
+mod process_control;
 mod rate_limit;
 mod replay;
 mod reply;
@@ -96,6 +97,7 @@ use self::jid::*;
 use self::media::*;
 use self::message::*;
 use self::plugin_ctx::*;
+pub use self::process_control::PermintaanProses;
 use self::rate_limit::*;
 #[allow(unused_imports)]
 use self::replay::*;
@@ -252,6 +254,7 @@ pub struct Pipeline {
     exp_notify: Arc<tokio::sync::Notify>,
     active_children: Arc<std::sync::atomic::AtomicUsize>,
     children_notify: Arc<tokio::sync::Notify>,
+    proses: Arc<PermintaanProses>,
 }
 
 impl Pipeline {
@@ -263,6 +266,7 @@ impl Pipeline {
     ) -> Self {
         let ctx = Arc::new(ctx);
         let bot_id = bot_id.into();
+        let proses = Arc::new(PermintaanProses::default());
         Self {
             plugin_src: PluginCtxSource {
                 store: Arc::clone(&ctx),
@@ -275,6 +279,7 @@ impl Pipeline {
                 config: Arc::new(oktz_core::config::Runtime::default()),
                 sock: Arc::new(SockMati),
                 jadibot: Arc::new(oktz_plugin_api::JadibotMati),
+                process: proses.clone(),
                 berkas: Arc::new(BerkasStore::baru(
                     Arc::new(oktz_plugin_api::berkas::BerkasPalsu::baru()),
                     &ctx,
@@ -317,6 +322,7 @@ impl Pipeline {
             exp_notify: Arc::new(tokio::sync::Notify::new()),
             active_children: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             children_notify: Arc::new(tokio::sync::Notify::new()),
+            proses,
         }
     }
 
@@ -384,6 +390,12 @@ impl Pipeline {
     /// Pasang `db.data.owner` untuk plugin `.owner`.
     pub fn with_owner_store(mut self, owners: Vec<String>) -> Self {
         self.plugin_src.db_owners = owners;
+        self
+    }
+
+    pub fn with_process_control(mut self, proses: Arc<PermintaanProses>) -> Self {
+        self.plugin_src.process = proses.clone();
+        self.proses = proses;
         self
     }
 

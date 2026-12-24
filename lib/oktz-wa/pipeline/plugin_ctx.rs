@@ -32,6 +32,7 @@ pub(super) struct PluginCtxSource {
     pub(super) sock: Arc<dyn Sock>,
     /// Manajemen sesi jadibot untuk plugin. Default [`JadibotMati`](oktz_plugin_api::JadibotMati).
     pub(super) jadibot: Arc<dyn oktz_plugin_api::JadibotControl>,
+    pub(super) process: Arc<dyn oktz_plugin_api::ProcessControl>,
     /// `fs` untuk plugin. Default [`BerkasPalsu`]; produksi memasang
     /// [`BerkasNyata`] berakar ke direktori kerja.
     pub(super) berkas: Arc<dyn Berkas>,
@@ -177,6 +178,7 @@ impl PluginCtxSource {
         c.config = self.config.clone();
         c.sock = self.sock.clone();
         c.jadibot = self.jadibot.clone();
+        c.process = self.process.clone();
         c.jadibot_owner = self.jadibot_owner.clone();
         c.is_jadibot = !self.jadibot_owner.is_empty() || c.is_jadibot;
         c.berkas = self.berkas.clone();

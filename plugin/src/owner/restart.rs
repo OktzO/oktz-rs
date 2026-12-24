@@ -1,8 +1,7 @@
 //! Restart proses bot.
 
-use oktz_plugin_api::{Ctx, Reply, plugin};
+use oktz_plugin_api::{Ctx, ProcessAction, Reply, plugin};
 
-/// memakai titik sebagai pemisah waktu).
 pub(crate) fn waktu_id(ms: i64) -> String {
     let (_, _, _, h, mi, s) = crate::common::jakarta_parts(ms);
     format!("{h:02}.{mi:02}.{s:02}")
@@ -40,17 +39,32 @@ pub fn restart(ctx: Ctx) -> Reply {
     let waktu = waktu_id(crate::common::now_ms());
     let pid = std::process::id();
 
+    if let Err(e) = ctx.process().request(ProcessAction::Restart) {
+        tracing::warn!(error = %e, "permintaan restart gagal dikirim");
+    }
+
     Reply::sequence(vec![
         Reply::None.with_reaction("🔄"),
         Reply::text(blok_info(&waktu, pid)),
-        Reply::None.with_reaction("☢"),
-        Reply::text(crate::common::error_template(&ctx)),
     ])
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Debug, Default)]
+    struct KontrolProses {
+        aksi: Mutex<Vec<ProcessAction>>,
+    }
+
+    impl oktz_plugin_api::ProcessControl for KontrolProses {
+        fn request(&self, action: ProcessAction) -> Result<(), String> {
+            self.aksi.lock().unwrap().push(action);
+            Ok(())
+        }
+    }
 
     fn run(is_owner: bool) -> Reply {
         restart(Ctx {
@@ -112,7 +126,7 @@ mod tests {
         let Reply::Sequence(list) = r.without_mutations() else {
             panic!("harus Sequence");
         };
-        assert_eq!(list.len(), 4);
+        assert_eq!(list.len(), 2);
         assert!(matches!(
             list[0].without_mutations(),
             Reply::Reaction { .. }
@@ -123,13 +137,24 @@ mod tests {
                 .unwrap()
                 .starts_with("🔄 *ʀᴇsᴛᴀʀᴛɪɴɢ ʙᴏᴛ...*")
         );
-        assert!(matches!(
-            list[2].without_mutations(),
-            Reply::Reaction { .. }
-        ));
-        assert_eq!(
-            list[3].text_body(),
-            Some(crate::common::error_template_bawaan(".", "restart").as_str())
-        );
+    }
+
+    #[test]
+    fn owner_meminta_restart_ke_kontrol_proses() {
+        let kontrol = Arc::new(KontrolProses::default());
+        let r = restart(Ctx {
+            prefix: ".".into(),
+            command: "restart".into(),
+            sender: "628111@s.whatsapp.net".into(),
+            chat: "628111@s.whatsapp.net".into(),
+            is_owner: true,
+            process: kontrol.clone(),
+            ..Default::default()
+        });
+        let Reply::Sequence(list) = r.without_mutations() else {
+            panic!("harus Sequence");
+        };
+        assert_eq!(list.len(), 2);
+        assert_eq!(*kontrol.aksi.lock().unwrap(), vec![ProcessAction::Restart]);
     }
 }

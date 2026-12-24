@@ -38,6 +38,65 @@ impl Pipeline {
         }
     }
 
+    pub(super) fn refresh_identity_owner(&self, added: Vec<String>) {
+        let mut owners: HashSet<String> = self
+            .plugin_src
+            .config
+            .owner
+            .number
+            .iter()
+            .cloned()
+            .collect();
+        if let Some(dir) = self.ctx.path.parent() {
+            owners.extend(crate::bot::owner_entries(&dir.join("owner.json")));
+        }
+        owners.extend(added);
+        {
+            let mut id = self.identity.write().unwrap_or_else(|e| e.into_inner());
+            id.owners = owners;
+        }
+        let settings = self.ctx.settings_entry();
+        let entries = |k: &str, legacy: &[&str]| crate::bot::status_entries(&settings, k, legacy);
+        self.refresh_identity_premium(
+            entries("premiumUsers", &["premium"]),
+            entries("partnerUsers", &["partner", "partnerList"]),
+        );
+    }
+
+    fn refresh_identity_after_mutations(&self, mutations: &[Mutation]) {
+        for m in mutations {
+            let Mutation::SetSetting { key, .. } = m else {
+                continue;
+            };
+            match key.as_str() {
+                "premiumUsers" | "partnerUsers" => {
+                    let s = self.ctx.settings_entry();
+                    let entries =
+                        |k: &str, legacy: &[&str]| crate::bot::status_entries(&s, k, legacy);
+                    self.refresh_identity_premium(
+                        entries("premiumUsers", &["premium"]),
+                        entries("partnerUsers", &["partner", "partnerList"]),
+                    );
+                }
+                "ownerNumbers" => {
+                    let nums = self
+                        .ctx
+                        .setting("ownerNumbers")
+                        .as_array()
+                        .map(|a| {
+                            a.iter()
+                                .filter_map(Value::as_str)
+                                .map(str::to_string)
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    self.refresh_identity_owner(nums);
+                }
+                _ => {}
+            }
+        }
+    }
+
     pub(super) fn sweep_expired_status(&self, now_ms: i64) {
         use std::sync::atomic::Ordering;
         let prev = self.last_sweep_ms.load(Ordering::Acquire);
@@ -845,20 +904,7 @@ impl Pipeline {
                         );
                         return Ok(Outcome::StoreWriteFailed);
                     }
-                    for m in &mutations {
-                        if let Mutation::SetSetting { key, .. } = m
-                            && (key == "premiumUsers" || key == "partnerUsers")
-                        {
-                            let s = self.ctx.settings_entry();
-                            let entries = |k: &str, legacy: &[&str]| {
-                                crate::bot::status_entries(&s, k, legacy)
-                            };
-                            self.refresh_identity_premium(
-                                entries("premiumUsers", &["premium"]),
-                                entries("partnerUsers", &["partner", "partnerList"]),
-                            );
-                        }
-                    }
+                    self.refresh_identity_after_mutations(&mutations);
                 }
                 let mut target = reply_target(m, &caller.sender);
                 let key = message_key_of(m);
@@ -1027,19 +1073,7 @@ impl Pipeline {
                 }
                 // Daftar premium/partner berubah → identity langsung di-refresh,
                 // supaya `.addpremium` berlaku pada pesan berikutnya tanpa restart.
-                for m in &mutations {
-                    if let Mutation::SetSetting { key, .. } = m
-                        && (key == "premiumUsers" || key == "partnerUsers")
-                    {
-                        let s = self.ctx.settings_entry();
-                        let entries =
-                            |k: &str, legacy: &[&str]| crate::bot::status_entries(&s, k, legacy);
-                        self.refresh_identity_premium(
-                            entries("premiumUsers", &["premium"]),
-                            entries("partnerUsers", &["partner", "partnerList"]),
-                        );
-                    }
-                }
+                self.refresh_identity_after_mutations(&mutations);
             }
 
             let mut target = reply_target(m, &caller.sender);
@@ -1059,9 +1093,17 @@ impl Pipeline {
                 .ok()
                 .filter(|j| !j.is_empty());
 
-            let terkirim = self
+            let terkirim = match self
                 .deliver_reply(&caller.chat, &reply, &mut target, &key)
-                .await?;
+                .await
+            {
+                Ok(v) => v,
+                Err(e) => {
+                    self.proses.aktifkan();
+                    return Err(e);
+                }
+            };
+            self.proses.aktifkan();
 
             // ponytail: status kirim — ✓ normal, ✕ kalau plugin panik.
             // Chat tanpa balasan (Reply::None) sengaja tak ber-tanda.

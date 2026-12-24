@@ -1393,6 +1393,9 @@ pub struct Ctx {
     /// Manajemen sesi jadibot (`start`/`info`/`stop`/`limit`).
     /// Default-nya [`JadibotMati`](crate::jadibot::JadibotMati).
     pub jadibot: Arc<dyn crate::jadibot::JadibotControl>,
+    /// Kontrol proses host (restart/stop). Default-nya
+    /// [`ProcessUnavailable`](crate::process::ProcessUnavailable).
+    pub process: Arc<dyn crate::process::ProcessControl>,
     /// Akses sistem berkas. Default-nya
     /// [`BerkasPalsu`](crate::berkas::BerkasPalsu) (di memori) supaya test
     /// tidak menyentuh berkas nyata; jalur produksi memasang
@@ -1516,6 +1519,11 @@ impl Ctx {
     /// Manajemen sesi jadibot.
     pub fn jadibot(&self) -> &dyn crate::jadibot::JadibotControl {
         self.jadibot.as_ref()
+    }
+
+    /// Kontrol proses host (restart/stop).
+    pub fn process(&self) -> &dyn crate::process::ProcessControl {
+        self.process.as_ref()
     }
 
     /// Akses sistem berkas, berakar ke folder aset.
@@ -2374,6 +2382,7 @@ impl Default for Ctx {
             config: Arc::new(oktz_core::config::Runtime::default()),
             sock: Arc::new(crate::sock::SockMati),
             jadibot: Arc::new(crate::jadibot::JadibotMati),
+            process: Arc::new(crate::process::ProcessUnavailable),
             berkas: Arc::new(crate::berkas::BerkasPalsu::baru()),
             store_users: 0,
             store_premium: 0,
