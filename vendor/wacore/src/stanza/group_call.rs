@@ -188,6 +188,9 @@ pub struct InitialGroupOfferParams<'a> {
     pub video: bool,
     /// Joinable voice chat: members get the group banner instead of a ringing call.
     pub voice_chat: bool,
+    /// Participant-list hash (`2:xxxxxxxx`) that WhatsApp requires for large-group
+    /// voice chat offers.
+    pub phash: Option<&'a str>,
 }
 
 /// Active-call invitation of one new or disconnected participant.
@@ -312,6 +315,9 @@ pub fn build_initial_group_offer(
     }
     if params.voice_chat {
         action.attrs.insert("lightweight", "1");
+    }
+    if let Some(phash) = params.phash.filter(|phash| !phash.is_empty()) {
+        action.attrs.insert("phash", phash);
     }
     Ok(call_wrap(
         &Jid::new(params.call_id, Server::Call),
@@ -1720,6 +1726,7 @@ mod tests {
             audio_rate: 16_000,
             video: true,
             voice_chat: false,
+            phash: None,
         })
         .expect("valid offer");
 
@@ -1807,6 +1814,7 @@ mod tests {
             audio_rate: 16_000,
             video: false,
             voice_chat: false,
+            phash: None,
         })
         .expect("valid offer");
 
@@ -1855,6 +1863,7 @@ mod tests {
             audio_rate: 16_000,
             video: true,
             voice_chat: false,
+            phash: None,
         })
         .expect("valid offer");
         let action_ref = action(&node).as_node_ref();
@@ -1890,6 +1899,7 @@ mod tests {
                 audio_rate: 16_000,
                 video: false,
                 voice_chat: false,
+                phash: None,
             })
             .is_err()
         );
@@ -1908,6 +1918,7 @@ mod tests {
                 audio_rate: 16_000,
                 video: false,
                 voice_chat: false,
+                phash: None,
             })
             .is_err()
         );
@@ -1930,6 +1941,7 @@ mod tests {
             audio_rate: 16_000,
             video: false,
             voice_chat: false,
+            phash: None,
         };
 
         let node = build_initial_group_offer(&params(Some(&group), &pair))
@@ -1984,9 +1996,14 @@ mod tests {
             audio_rate: 16_000,
             video: false,
             voice_chat: true,
+            phash: Some("2:abcdef"),
         })
         .expect("valid voice chat offer");
         let offer = action(&node);
+        assert_eq!(
+            offer.attrs().optional_string("phash").as_deref(),
+            Some("2:abcdef")
+        );
         assert!(
             offer
                 .attrs
@@ -2039,6 +2056,7 @@ mod tests {
             audio_rate: 16_000,
             video: false,
             voice_chat: true,
+            phash: None,
         })
         .expect_err("voice chat is a group feature");
         assert!(matches!(err, GroupCallBuildError::VoiceChatRequiresGroup));

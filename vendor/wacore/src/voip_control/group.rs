@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use wacore_binary::Jid;
 
 use crate::types::group_call::{
-    GROUP_CALL_MAX_PARTICIPANTS, GroupCallDevice, GroupCallParticipant, GroupCallUpdate,
+    GROUP_CALL_MAX_ROSTER_PARTICIPANTS, GroupCallDevice, GroupCallParticipant, GroupCallUpdate,
     ScreenShare, ScreenShareState, WaitingRoom,
 };
 
@@ -463,9 +463,9 @@ fn valid_group_snapshot(update: &GroupCallUpdate, admission: SnapshotAdmission) 
         .filter(|device| device.pid.is_some())
         .count();
     if (!partial && (update.transaction_id == 0 || update.connected_limit == 0))
-        || update.connected_limit as usize > GROUP_CALL_MAX_PARTICIPANTS
-        || update.participants.len() > GROUP_CALL_MAX_PARTICIPANTS
-        || active_devices > GROUP_CALL_MAX_PARTICIPANTS
+        || update.connected_limit as usize > GROUP_CALL_MAX_ROSTER_PARTICIPANTS
+        || update.participants.len() > GROUP_CALL_MAX_ROSTER_PARTICIPANTS
+        || active_devices > GROUP_CALL_MAX_ROSTER_PARTICIPANTS
         || (update.connected_limit != 0 && connected > update.connected_limit as usize)
         || !matches!(update.media.as_str(), "audio" | "video")
     {
@@ -1161,10 +1161,14 @@ mod tests {
 
     #[test]
     fn same_transaction_pid_completion_cannot_exceed_the_active_device_limit() {
-        let mut users: Vec<_> = (1..GROUP_CALL_MAX_PARTICIPANTS as u32)
+        let users: Vec<_> = (1..GROUP_CALL_MAX_ROSTER_PARTICIPANTS as u32)
             .map(|index| participant(&format!("3{index:05}"), "connected", index))
             .collect();
-        let mut multi = participant("400000", "connected", 100);
+        let mut multi = participant(
+            "400000",
+            "connected",
+            GROUP_CALL_MAX_ROSTER_PARTICIPANTS as u32,
+        );
         multi.devices.push(GroupCallDevice {
             jid: Jid::new("400000", Server::Lid).with_device(2),
             platform: Some("web".to_string()),
@@ -1172,19 +1176,21 @@ mod tests {
             capability_version: None,
             capability: Vec::new(),
         });
+        let mut users = users;
         users.push(multi.clone());
         let mut state = GroupCallState::new("CALL", creator());
-        assert_eq!(
-            state.apply_update(update(5, users)),
-            GroupStateApply::Applied
-        );
+        let mut full = update(5, users);
+        full.connected_limit = GROUP_CALL_MAX_ROSTER_PARTICIPANTS as u32;
+        assert_eq!(state.apply_update(full), GroupStateApply::Applied);
         let before = state.snapshot().cloned();
 
-        multi.devices[1].pid = Some(101);
+        multi.devices[1].pid = Some(GROUP_CALL_MAX_ROSTER_PARTICIPANTS as u32 + 1);
+        let mut overflow = update(5, vec![multi]);
+        overflow.connected_limit = GROUP_CALL_MAX_ROSTER_PARTICIPANTS as u32;
         assert_eq!(
-            state.apply_update(update(5, vec![multi])),
+            state.apply_update(overflow),
             GroupStateApply::Stale,
-            "a 33rd active device is refused"
+            "an active device beyond the limit is refused"
         );
         assert_eq!(
             state.snapshot().cloned(),
@@ -1390,7 +1396,7 @@ mod tests {
         );
 
         let mut oversized = update(1, vec![]);
-        oversized.connected_limit = 33;
+        oversized.connected_limit = GROUP_CALL_MAX_ROSTER_PARTICIPANTS as u32 + 1;
         assert_eq!(
             state.apply_update(oversized),
             GroupStateApply::InvalidSnapshot
@@ -1411,7 +1417,7 @@ mod tests {
         );
 
         let mut device_fanout = participant("100001", "connected", 1);
-        device_fanout.devices = (1..=GROUP_CALL_MAX_PARTICIPANTS + 1)
+        device_fanout.devices = (1..=GROUP_CALL_MAX_ROSTER_PARTICIPANTS + 1)
             .map(|index| GroupCallDevice {
                 jid: Jid::new(format!("200{index:03}"), Server::Lid).with_device(1),
                 platform: Some("web".to_string()),
@@ -1610,7 +1616,7 @@ mod tests {
         );
 
         let mut oversized = update(0, vec![]);
-        oversized.connected_limit = GROUP_CALL_MAX_PARTICIPANTS as u32 + 1;
+        oversized.connected_limit = GROUP_CALL_MAX_ROSTER_PARTICIPANTS as u32 + 1;
         assert_eq!(
             state.apply_initial_offer_ack(oversized),
             GroupStateApply::InvalidSnapshot

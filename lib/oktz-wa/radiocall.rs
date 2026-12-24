@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 use whatsapp_rust::voip::{AudioSink, AudioSource, CallEvent, CallHandle};
+use whatsapp_rust::wacore::messages::MessageUtils;
 use whatsapp_rust::wacore::proto_helpers::MessageBuilderExt;
 use whatsapp_rust::wacore::types::call::{CallAction, IncomingCall};
 use whatsapp_rust::wacore::types::group_call::GROUP_CALL_MAX_REMOTE_PARTICIPANTS;
@@ -67,14 +68,14 @@ fn peserta_dari_roster(
     peserta
 }
 
-fn pilih_target_ad_hoc(roster: &[Jid], target: &Jid) -> Vec<Jid> {
+fn pilih_target_voice_chat(roster: &[Jid], target: &Jid) -> Vec<Jid> {
     let target = target.to_non_ad();
-    let mut hasil = Vec::with_capacity(2);
+    let mut hasil = Vec::with_capacity(GROUP_CALL_MAX_REMOTE_PARTICIPANTS);
     if roster.iter().any(|j| j == &target) {
         hasil.push(target);
     }
     for j in roster {
-        if hasil.len() >= 2 {
+        if hasil.len() >= GROUP_CALL_MAX_REMOTE_PARTICIPANTS {
             break;
         }
         if !hasil.iter().any(|h| h == j) {
@@ -82,6 +83,12 @@ fn pilih_target_ad_hoc(roster: &[Jid], target: &Jid) -> Vec<Jid> {
         }
     }
     hasil
+}
+
+fn phash_grup(participants: &[Jid]) -> Option<String> {
+    MessageUtils::participant_list_hash(participants)
+        .ok()
+        .map(|hash| hash.to_string())
 }
 
 fn jadwal_berikut(jadwal: Instant, sekarang: Instant, frame_ms: u64) -> (Instant, Duration) {
@@ -595,6 +602,7 @@ impl CallHub {
         targets: &[Jid],
         group: &str,
         voice_chat: bool,
+        phash: Option<&str>,
     ) -> Result<(CallHandle, Arc<CallAudio>), String> {
         let (audio, source, sink, mic_tx) = self.siapkan_audio();
         let voip = client.voip();
@@ -604,6 +612,9 @@ impl CallHub {
             if voice_chat {
                 builder = builder.voice_chat();
             }
+        }
+        if let Some(phash) = phash {
+            builder = builder.phash(phash);
         }
         let hasil = builder.audio(source, sink).start().await;
         match hasil {
@@ -621,46 +632,29 @@ impl CallHub {
     async fn coba_group_call(
         self: &Arc<Self>,
         client: &Arc<Client>,
-        group_jid: Option<&Jid>,
+        group_jid: &Jid,
         targets: &[Jid],
         group: &str,
+        phash: Option<&str>,
+        fallback_biasa: bool,
     ) -> Result<(CallHandle, Arc<CallAudio>), String> {
         match self
-            .coba_group_call_mode(client, group_jid, targets, group, true)
+            .coba_group_call_mode(client, Some(group_jid), targets, group, true, phash)
             .await
         {
             Err(err)
-                if group_jid.is_some()
+                if fallback_biasa
                     && (err.contains("call service request timed out")
                         || (err.contains("rejected with error") && !err.contains("412"))) =>
             {
                 self.push_log(format!(
                     "voice chat gagal ({err}), fallback panggilan grup biasa {group}"
                 ));
-                self.coba_group_call_mode(client, group_jid, targets, group, false)
+                self.coba_group_call_mode(client, Some(group_jid), targets, group, false, None)
                     .await
             }
             hasil => hasil,
         }
-    }
-
-    async fn coba_ad_hoc(
-        self: &Arc<Self>,
-        client: &Arc<Client>,
-        roster: &[Jid],
-        target: &Jid,
-        group: &str,
-    ) -> Result<(CallHandle, Arc<CallAudio>), String> {
-        let targets = pilih_target_ad_hoc(roster, target);
-        if targets.len() < 2 {
-            return Err("anggota grup tidak cukup untuk panggilan ad-hoc".to_string());
-        }
-        self.push_log(format!(
-            "grup {group} {} anggota melebihi batas roster voice chat, pakai panggilan ad-hoc {} target",
-            roster.len(),
-            targets.len()
-        ));
-        self.coba_group_call(client, None, &targets, group).await
     }
 
     pub async fn mulai(self: &Arc<Self>, group: &str, target: &str) -> Result<(), String> {
@@ -693,63 +687,83 @@ impl CallHub {
             self.push_log(format!("start gagal {msg}"));
             return Err(msg);
         }
-        let (call, audio) = if peserta.len() > GROUP_CALL_MAX_REMOTE_PARTICIPANTS {
-            match self
-                .coba_ad_hoc(&client, &peserta, &target_jid, group)
-                .await
-            {
-                Ok(v) => v,
-                Err(err) => {
-                    self.push_log(format!("start gagal {err}"));
-                    return Err(err);
-                }
-            }
-        } else {
-            self.push_log(format!(
-                "mulai call {group} dengan {} peserta",
-                peserta.len()
-            ));
-            match self
-                .coba_group_call(&client, Some(&group_jid), &peserta, group)
-                .await
-            {
-                Ok(v) => v,
-                Err(err) if err.contains("412") => {
-                    self.push_log(format!("start 412 refresh roster {group} lalu retry"));
-                    let fresh = match client.groups().refresh_routing_info(&group_jid).await {
-                        Ok(v) => v,
-                        Err(e) => {
-                            let msg = format!("refresh grup gagal: {e}");
-                            self.push_log(format!("start gagal {msg}"));
-                            return Err(msg);
-                        }
-                    };
-                    peserta =
-                        peserta_dari_roster(&fresh.participants, own_lid.as_ref(), own_pn.as_ref());
-                    if peserta.is_empty() {
-                        let msg = "roster grup kosong setelah refresh".to_string();
+        let mut besar = peserta.len() > GROUP_CALL_MAX_REMOTE_PARTICIPANTS;
+        let target_offer = pilih_target_voice_chat(&peserta, &target_jid);
+        let Some(utama) = target_offer.first().cloned() else {
+            let msg = "roster grup kosong".to_string();
+            self.push_log(format!("start gagal {msg}"));
+            return Err(msg);
+        };
+        let mut jumlah_offer = target_offer.len();
+        self.push_log(format!(
+            "mulai voice chat {group} dengan {} peserta ({} target offer)",
+            peserta.len(),
+            jumlah_offer
+        ));
+        let (call, audio) = match self
+            .coba_group_call(&client, &group_jid, &target_offer, group, None, !besar)
+            .await
+        {
+            Ok(v) => v,
+            Err(err) if err.contains("412") => {
+                self.push_log(format!("start 412 refresh roster {group} lalu retry"));
+                let fresh = match client.groups().refresh_routing_info(&group_jid).await {
+                    Ok(v) => v,
+                    Err(e) => {
+                        let msg = format!("refresh grup gagal: {e}");
                         self.push_log(format!("start gagal {msg}"));
                         return Err(msg);
                     }
-                    if peserta.len() > GROUP_CALL_MAX_REMOTE_PARTICIPANTS {
-                        match self
-                            .coba_ad_hoc(&client, &peserta, &target_jid, group)
-                            .await
-                        {
-                            Ok(v) => v,
-                            Err(e) => {
-                                self.push_log(format!("start gagal {e}"));
-                                return Err(e);
-                            }
-                        }
-                    } else {
+                };
+                peserta =
+                    peserta_dari_roster(&fresh.participants, own_lid.as_ref(), own_pn.as_ref());
+                let phash = phash_grup(&fresh.participants);
+                if peserta.is_empty() {
+                    let msg = "roster grup kosong setelah refresh".to_string();
+                    self.push_log(format!("start gagal {msg}"));
+                    return Err(msg);
+                }
+                besar = peserta.len() > GROUP_CALL_MAX_REMOTE_PARTICIPANTS;
+                let target_utama = pilih_target_voice_chat(&peserta, &target_jid);
+                let utama = target_utama
+                    .first()
+                    .cloned()
+                    .unwrap_or_else(|| utama.clone());
+                jumlah_offer = 1;
+                self.push_log(format!(
+                    "retry voice chat {group} dengan 1 target ({} peserta)",
+                    peserta.len()
+                ));
+                match self
+                    .coba_group_call(
+                        &client,
+                        &group_jid,
+                        std::slice::from_ref(&utama),
+                        group,
+                        None,
+                        !besar,
+                    )
+                    .await
+                {
+                    Ok(v) => v,
+                    Err(err) if err.contains("412") && besar => {
+                        let Some(phash) = phash.as_deref() else {
+                            let msg = format!("phash grup tidak tersedia: {err}");
+                            self.push_log(format!("start gagal {msg}"));
+                            return Err(msg);
+                        };
                         self.push_log(format!(
-                            "retry call {} dengan {} peserta",
-                            group,
-                            peserta.len()
+                            "retry voice chat {group} dengan phash grup {phash}"
                         ));
                         match self
-                            .coba_group_call(&client, Some(&group_jid), &peserta, group)
+                            .coba_group_call(
+                                &client,
+                                &group_jid,
+                                std::slice::from_ref(&utama),
+                                group,
+                                Some(phash),
+                                false,
+                            )
                             .await
                         {
                             Ok(v) => v,
@@ -759,17 +773,22 @@ impl CallHub {
                             }
                         }
                     }
+                    Err(e) => {
+                        self.push_log(format!("start gagal {e}"));
+                        return Err(e);
+                    }
                 }
-                Err(err) => {
-                    self.push_log(format!("start gagal {err}"));
-                    return Err(err);
-                }
+            }
+            Err(err) => {
+                self.push_log(format!("start gagal {err}"));
+                return Err(err);
             }
         };
         let cid = call.call_id().to_string();
         self.push_log(format!(
-            "start {group} target={target} peserta={} callId={cid}",
-            peserta.len()
+            "start {group} target={target} peserta={} targetOffer={} callId={cid}",
+            peserta.len(),
+            jumlah_offer
         ));
         self.pasang_sesi(group.to_string(), call, audio);
         Ok(())
@@ -1011,16 +1030,64 @@ mod tests {
     }
 
     #[test]
-    fn pilih_target_ad_hoc_utamakan_target_dan_unik() {
+    fn pilih_target_voice_chat_besar_utamakan_target_dan_batasi_31() {
         let target: Jid = "200002@lid".parse().expect("target");
-        let roster: Vec<Jid> = ["100001@lid", "200002@lid", "300003@lid", "400004@lid"]
-            .into_iter()
-            .map(|j| j.parse().expect("jid"))
+        let roster: Vec<Jid> = (0..40)
+            .map(|i| format!("1000{i}@lid").parse().expect("jid"))
+            .chain(std::iter::once(target.clone()))
             .collect();
-        let hasil = pilih_target_ad_hoc(&roster, &target);
-        assert_eq!(hasil.len(), 2);
+        let hasil = pilih_target_voice_chat(&roster, &target);
+        assert_eq!(hasil.len(), 31);
         assert_eq!(hasil[0], target);
         assert_ne!(hasil[0], hasil[1]);
+        assert_eq!(
+            hasil.iter().collect::<HashSet<_>>().len(),
+            hasil.len(),
+            "target offer tidak boleh duplikat"
+        );
+    }
+
+    #[test]
+    fn phash_grup_besar_dihitung_dari_seluruh_roster() {
+        let roster: Vec<Jid> = (0..40)
+            .map(|i| format!("1000{i}@lid").parse().expect("jid"))
+            .collect();
+        let phash = phash_grup(&roster).expect("phash");
+        assert_eq!(phash.len(), 10);
+        assert!(phash.starts_with("2:"));
+    }
+
+    #[test]
+    fn state_voice_chat_menerima_roster_lebih_dari_32() {
+        use whatsapp_rust::wacore::types::group_call::{
+            GroupCallDevice, GroupCallParticipant, GroupCallUpdate,
+        };
+        use whatsapp_rust::wacore::voip_control::group::{GroupCallState, GroupStateApply};
+
+        let creator: Jid = "100001:1@lid".parse().expect("creator");
+        let participants: Vec<GroupCallParticipant> = (0..40u32)
+            .map(|i| {
+                let jid: Jid = format!("2{i:05}@lid").parse().expect("peserta");
+                let mut device = GroupCallDevice::new(jid.clone().with_device(1));
+                device.pid = Some(i);
+                let mut p = GroupCallParticipant::new(jid, vec![device]);
+                p.state = Some("connected".into());
+                p
+            })
+            .collect();
+        let update = GroupCallUpdate::builder()
+            .call_id("CALL".into())
+            .call_creator(creator.clone())
+            .transaction_id(1)
+            .media("audio".into())
+            .connected_limit(256)
+            .joinable(true)
+            .av_upgradable(false)
+            .rekey_requested(false)
+            .participants(participants)
+            .build();
+        let mut state = GroupCallState::new("CALL", creator);
+        assert_eq!(state.apply_update(update), GroupStateApply::Applied);
     }
 
     #[test]
@@ -1053,6 +1120,7 @@ mod tests {
             audio_rate: 16_000,
             video: false,
             voice_chat: true,
+            phash: Some("2:abcdef"),
         })
         .expect("offer voice chat");
 
@@ -1061,6 +1129,10 @@ mod tests {
         assert_eq!(
             offer.attrs().optional_string("lightweight").as_deref(),
             Some("1")
+        );
+        assert_eq!(
+            offer.attrs().optional_string("phash").as_deref(),
+            Some("2:abcdef")
         );
         let children = offer.children().expect("anak offer");
         assert_eq!(children[0].attrs().optional_u64("rate"), Some(8_000));

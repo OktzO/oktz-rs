@@ -13,7 +13,7 @@ use futures::FutureExt;
 use portable_atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use zeroize::Zeroize;
 
-use crate::types::group_call::{GROUP_CALL_MAX_PARTICIPANTS, GroupCallUpdate};
+use crate::types::group_call::{GROUP_CALL_MAX_ROSTER_PARTICIPANTS, GroupCallUpdate};
 use crate::voip_control::{MediaAudioCodec, MediaKeyframeUrgency, VideoFecConfig};
 
 /// Lossless, ordered signaling mutations consumed by the sans-I/O group-media engine.
@@ -270,7 +270,7 @@ impl VideoControlSender {
                         .lock()
                         .expect("participant orientation lock poisoned");
                     if !pending.contains_key(&participant)
-                        && pending.len() == GROUP_CALL_MAX_PARTICIPANTS
+                        && pending.len() == GROUP_CALL_MAX_ROSTER_PARTICIPANTS
                         && let Some(evicted) = pending.keys().next().cloned()
                     {
                         pending.remove(&evicted);

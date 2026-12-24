@@ -27,7 +27,7 @@ use wacore::stanza::group_call::{
 };
 use wacore::types::call::{CallAction, IncomingCall, VideoState};
 use wacore::types::group_call::{
-    CallLinkMedia, GROUP_CALL_MAX_PARTICIPANTS, GROUP_CALL_MAX_REMOTE_PARTICIPANTS,
+    CallLinkMedia, GROUP_CALL_MAX_REMOTE_PARTICIPANTS, GROUP_CALL_MAX_ROSTER_PARTICIPANTS,
     GroupCallDevice, GroupCallParticipant, GroupCallUpdate, ScreenShareState,
     group_call_min_remote_participants,
 };
@@ -967,6 +967,7 @@ pub struct OutgoingGroupCall<'a> {
     group_jid: Option<Jid>,
     exclude_local_user: bool,
     voice_chat: bool,
+    phash: Option<String>,
     audio: Option<AudioEndpoints>,
     video: Option<VideoEndpoints>,
 }
@@ -979,6 +980,7 @@ impl<'a> OutgoingGroupCall<'a> {
             group_jid: None,
             exclude_local_user: false,
             voice_chat: false,
+            phash: None,
             audio: None,
             video: None,
         }
@@ -996,6 +998,12 @@ impl<'a> OutgoingGroupCall<'a> {
         self
     }
 
+    /// Attach the group participant hash required by large-group voice chat offers.
+    pub fn phash(mut self, phash: impl Into<String>) -> Self {
+        self.phash = Some(phash.into());
+        self
+    }
+
     impl_media_builder_methods!();
 
     /// Resolve all selected users/devices, send one call-scoped offer, wait for the authoritative
@@ -1008,6 +1016,7 @@ impl<'a> OutgoingGroupCall<'a> {
             self.group_jid.take(),
             self.exclude_local_user,
             self.voice_chat,
+            self.phash.take().as_deref(),
             audio,
             self.video.take(),
         )
@@ -1031,6 +1040,7 @@ pub(super) async fn call_group_direct(
         group_jid,
         false,
         false,
+        None,
         audio.into(),
         video.map(Into::into),
     )
@@ -1071,6 +1081,7 @@ async fn start_group_bound_call(
         Some(group_jid.to_non_ad()),
         true,
         false,
+        None,
         audio,
         video,
     )
@@ -1083,6 +1094,7 @@ async fn start_group_call(
     group_jid: Option<Jid>,
     exclude_local_user: bool,
     voice_chat: bool,
+    phash: Option<&str>,
     audio: AudioEndpoints,
     video: Option<VideoEndpoints>,
 ) -> Result<CallHandle, CallError> {
@@ -1211,6 +1223,7 @@ async fn start_group_call(
         audio_rate: audio.config().format.signaling_rate,
         video: video.is_some(),
         voice_chat,
+        phash,
     })
     .map_err(|error| CallError::Response(error.to_string()))?;
     // Registered before the send so a fast server reply cannot land unobserved; dropping the
@@ -4182,7 +4195,7 @@ fn ensure_group_invite_capacity(
     snapshot: &GroupCallUpdate,
     existing_only: bool,
 ) -> Result<(), CallError> {
-    if !existing_only && snapshot.participants.len() >= GROUP_CALL_MAX_PARTICIPANTS {
+    if !existing_only && snapshot.participants.len() >= GROUP_CALL_MAX_ROSTER_PARTICIPANTS {
         return Err(CallError::Media("group participant limit reached"));
     }
     let connected = snapshot
@@ -5968,6 +5981,7 @@ mod tests {
                 .group_call(&[peer])
                 .group(group)
                 .voice_chat()
+                .phash("2:abcdef")
                 .audio(mic_rx, speaker_tx)
                 .start()
                 .await
@@ -5978,6 +5992,10 @@ mod tests {
         assert_eq!(
             offer.attrs().optional_string("lightweight").as_deref(),
             Some("1")
+        );
+        assert_eq!(
+            offer.attrs().optional_string("phash").as_deref(),
+            Some("2:abcdef")
         );
         let children = offer.children().expect("offer children");
         assert_eq!(children[0].attrs().optional_u64("rate"), Some(8_000));
@@ -6125,7 +6143,7 @@ mod tests {
             .av_upgradable(true)
             .rekey_requested(false)
             .participants(
-                (0..GROUP_CALL_MAX_PARTICIPANTS)
+                (0..GROUP_CALL_MAX_ROSTER_PARTICIPANTS)
                     .map(|index| participant(index, "disconnected"))
                     .collect(),
             )

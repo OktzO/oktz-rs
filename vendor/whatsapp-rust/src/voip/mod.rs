@@ -93,6 +93,7 @@ pub use wacore::voip_control::transport::{
 pub use wacore::types::call::VideoState;
 pub use wacore::types::group_call::{
     CallLink, CallLinkJoin, CallLinkMedia, CallLinkPreview, GROUP_CALL_MAX_PARTICIPANTS,
+    GROUP_CALL_MAX_ROSTER_PARTICIPANTS,
     GroupCallDevice, GroupCallEncRekey, GroupCallParticipant, GroupCallRelay,
     GroupCallRelayEndpoint, GroupCallUpdate, ScreenShare, ScreenShareState, WaitingRoom,
     WaitingRoomUser,

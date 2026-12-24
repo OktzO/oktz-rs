@@ -11,7 +11,7 @@ use wacore_binary::Jid;
 use zeroize::Zeroize;
 
 use crate::types::group_call::{
-    GROUP_CALL_MAX_PARTICIPANTS, GroupCallDevice, GroupCallParticipant, GroupCallUpdate,
+    GROUP_CALL_MAX_ROSTER_PARTICIPANTS, GroupCallDevice, GroupCallParticipant, GroupCallUpdate,
 };
 use crate::voip::app_data::APP_DATA_RTP_TIMESTAMP_STRIDE;
 use crate::voip::e2e_srtp::{derive_e2e_keys_from_raw, derive_srtcp_keys_from_raw};
@@ -863,7 +863,7 @@ impl GroupMediaRegistry {
         // touching state, since zero cannot exceed any roster transaction and can therefore
         // never replace one. Refusing it instead would publish a rejection for a roster this
         // registry already accepted.
-        if update.participants.len() > GROUP_CALL_MAX_PARTICIPANTS
+        if update.participants.len() > GROUP_CALL_MAX_ROSTER_PARTICIPANTS
             || !matches!(update.media.as_str(), "audio" | "video")
         {
             return Err(GroupMediaError::InvalidSnapshot);

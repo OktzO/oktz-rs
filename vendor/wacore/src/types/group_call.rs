@@ -13,6 +13,8 @@ use zeroize::Zeroize;
 pub const GROUP_CALL_MAX_PARTICIPANTS: usize = 32;
 /// The local endpoint consumes one membership slot.
 pub const GROUP_CALL_MAX_REMOTE_PARTICIPANTS: usize = GROUP_CALL_MAX_PARTICIPANTS - 1;
+/// Maximum participants an active group voice chat roster may hold.
+pub const GROUP_CALL_MAX_ROSTER_PARTICIPANTS: usize = 256;
 
 /// Fewest remote users a new group call may ring. An ad-hoc call needs two, because a call to one
 /// person is a 1:1 call. A call bound to a group rings the rest of the group, which in a two-person

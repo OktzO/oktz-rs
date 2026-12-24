@@ -1387,7 +1387,7 @@ impl CallRegistry {
                         // bounded by what a group call can hold.
                         None if !announced.named_by_roster
                             && renamed.len()
-                                < crate::types::group_call::GROUP_CALL_MAX_PARTICIPANTS =>
+                                < crate::types::group_call::GROUP_CALL_MAX_ROSTER_PARTICIPANTS =>
                         {
                             renamed.push(announced)
                         }
