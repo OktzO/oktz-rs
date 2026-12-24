@@ -4,6 +4,8 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::api;
+use super::comic;
+use super::desu_direct;
 use super::safety::{aman, host_diizinkan, url_media_diizinkan};
 
 const WEB: &str = "https://doujin.desu.xxx";
@@ -251,7 +253,7 @@ fn lengkapi_media(http: &dyn oktz_plugin_api::HttpGet, hasil: &mut [Hasil]) {
     });
 }
 
-fn kartu_cari(h: &Hasil, idx: usize, total: usize, prefix: &str) -> Kartu {
+fn kartu_cari(h: &Hasil, idx: usize, total: usize, prefix: &str, cmd: &str) -> Kartu {
     let media = h.media.clone().unwrap_or_else(api::gambar_placeholder);
     let header = KartuHeader::baru()
         .judul(format!("🔞 Hasil {} dari {total}", idx + 1))
@@ -270,15 +272,15 @@ fn kartu_cari(h: &Hasil, idx: usize, total: usize, prefix: &str) -> Kartu {
         .footer("Doujindesu • link bisa diklik / tombol detail 📖")
         .tombol(Tombol::balas_cepat(
             "📖 Lihat Detail",
-            format!("{prefix}dd detail {}", h.id),
+            format!("{prefix}{cmd} detail {}", h.id),
         ))
 }
 
-fn teks_cadangan_cari(hasil: &[Hasil], query: &str, prefix: &str) -> String {
+fn teks_cadangan_cari(hasil: &[Hasil], query: &str, prefix: &str, cmd: &str) -> String {
     let mut out = format!("🔞 *Doujindesu Search* 🔎\n🔍 Query: *{query}*\n");
     for (i, h) in hasil.iter().enumerate() {
         out.push_str(&format!(
-            "\n{}. 📚 *{}*\n   🔗 {}\n   🆔 `{}`\n   📖 `{prefix}dd detail {}`",
+            "\n{}. 📚 *{}*\n   🔗 {}\n   🆔 `{}`\n   📖 `{prefix}{cmd} detail {}`",
             i + 1,
             h.title,
             h.url,
@@ -289,10 +291,64 @@ fn teks_cadangan_cari(hasil: &[Hasil], query: &str, prefix: &str) -> String {
     out
 }
 
+fn cmd_doujin(ctx: &Ctx) -> &'static str {
+    match ctx.command.as_str() {
+        "desuxxx" | "desu" | "doujinx" => "desu",
+        _ => "dd",
+    }
+}
+
+fn render_cari(ctx: &Ctx, mut hasil: Vec<Hasil>, label: &str, cmd: &str) -> Reply {
+    lengkapi_media(ctx.http.as_ref(), &mut hasil);
+    let fallback = teks_cadangan_cari(&hasil, label, &ctx.prefix, cmd);
+    let mut reply = Reply::interactive(format!(
+        "🔞 *Doujindesu Search* 🔎\n🔍 Query: *{label}*\n\n👉 Geser kartu untuk melihat {} hasil teratas.",
+        hasil.len()
+    ))
+    .with_footer("Doujindesu • 🌐 doujin.desu.xxx")
+    .with_fallback_teks(fallback);
+    for (i, h) in hasil.iter().enumerate() {
+        reply = reply.with_card(kartu_cari(h, i, hasil.len(), &ctx.prefix, cmd));
+    }
+    reply.with_reaction("✅")
+}
+
+fn cari_direct(ctx: &Ctx, query: &str) -> Reply {
+    match desu_direct::cari(ctx, query, BATAS_CARI) {
+        Ok(list) => {
+            let hasil: Vec<Hasil> = list
+                .into_iter()
+                .filter_map(|h| {
+                    let cover = h.cover.filter(|u| url_media_diizinkan(u, HOSTS_GAMBAR));
+                    (!h.id.is_empty()
+                        && valid_id(&h.id)
+                        && !h.title.is_empty()
+                        && aman(&format!("{} {}", h.title, h.desc))
+                        && host_diizinkan(&h.url, HOSTS_WEB))
+                    .then_some(Hasil {
+                        id: h.id,
+                        title: h.title,
+                        url: h.url,
+                        description: h.desc,
+                        thumbnail: cover,
+                        media: None,
+                    })
+                })
+                .collect();
+            if hasil.is_empty() {
+                Reply::text(format!("⚠️ Tidak ada hasil untuk *{query}*.")).with_reaction("❌")
+            } else {
+                render_cari(ctx, hasil, query, cmd_doujin(ctx))
+            }
+        }
+        Err(e) => galat(ctx, &e),
+    }
+}
+
 fn cari(ctx: &Ctx, query: &str) -> Reply {
     let query = query.trim();
     if query.is_empty() {
-        return Reply::text(tempat_pakai(&ctx.prefix));
+        return Reply::text(tempat_pakai(&ctx.prefix, cmd_doujin(ctx)));
     }
     if !aman(query) {
         return Reply::text("❌ Query ditolak oleh filter keamanan.").with_reaction("❌");
@@ -302,24 +358,45 @@ fn cari(ctx: &Ctx, query: &str) -> Reply {
         Err(e) if e.kosong() => {
             return Reply::text(format!("⚠️ Tidak ada hasil untuk *{query}*.")).with_reaction("❌");
         }
-        Err(e) => return galat(ctx, &e.to_string()),
+        Err(_) => return cari_direct(ctx, query),
     };
-    let mut hasil = parse_hasil(&results);
+    let hasil = parse_hasil(&results);
     if hasil.is_empty() {
         return Reply::text(format!("⚠️ Tidak ada hasil untuk *{query}*.")).with_reaction("❌");
     }
-    lengkapi_media(ctx.http.as_ref(), &mut hasil);
-    let fallback = teks_cadangan_cari(&hasil, query, &ctx.prefix);
-    let mut reply = Reply::interactive(format!(
-        "🔞 *Doujindesu Search* 🔎\n🔍 Query: *{query}*\n\n👉 Geser kartu untuk melihat {} hasil teratas.",
-        hasil.len()
-    ))
-    .with_footer("Doujindesu • 🌐 doujin.desu.xxx")
-    .with_fallback_teks(fallback);
-    for (i, h) in hasil.iter().enumerate() {
-        reply = reply.with_card(kartu_cari(h, i, hasil.len(), &ctx.prefix));
+    render_cari(ctx, hasil, query, cmd_doujin(ctx))
+}
+
+fn latest(ctx: &Ctx) -> Reply {
+    match desu_direct::latest(ctx, 12) {
+        Ok(list) => {
+            let hasil: Vec<Hasil> = list
+                .into_iter()
+                .filter_map(|h| {
+                    let cover = h.cover.filter(|u| url_media_diizinkan(u, HOSTS_GAMBAR));
+                    (!h.id.is_empty()
+                        && valid_id(&h.id)
+                        && !h.title.is_empty()
+                        && aman(&format!("{} {}", h.title, h.desc))
+                        && host_diizinkan(&h.url, HOSTS_WEB))
+                    .then_some(Hasil {
+                        id: h.id,
+                        title: h.title,
+                        url: h.url,
+                        description: h.desc,
+                        thumbnail: cover,
+                        media: None,
+                    })
+                })
+                .collect();
+            if hasil.is_empty() {
+                Reply::text("⚠️ Latest kosong.").with_reaction("❌")
+            } else {
+                render_cari(ctx, hasil, "Latest", cmd_doujin(ctx))
+            }
+        }
+        Err(e) => galat(ctx, &e),
     }
-    reply.with_reaction("✅")
 }
 
 fn kartu_detail(m: &Manga, http: &dyn oktz_plugin_api::HttpGet) -> Reply {
@@ -384,7 +461,18 @@ fn kartu_detail(m: &Manga, http: &dyn oktz_plugin_api::HttpGet) -> Reply {
         ))
 }
 
+#[cfg(test)]
 fn kartu_chapter(chapters: &[Chapter], prefix: &str, slug: &str, page: usize) -> Option<Reply> {
+    kartu_chapter_cmd(chapters, prefix, slug, page, "dd")
+}
+
+fn kartu_chapter_cmd(
+    chapters: &[Chapter],
+    prefix: &str,
+    slug: &str,
+    page: usize,
+    cmd: &str,
+) -> Option<Reply> {
     let semua: Vec<&Chapter> = chapters.iter().filter(|c| valid_id(c.id.trim())).collect();
     if semua.is_empty() {
         return None;
@@ -419,7 +507,7 @@ fn kartu_chapter(chapters: &[Chapter], prefix: &str, slug: &str, page: usize) ->
         bagian = bagian.baris(
             Baris::baru(
                 format!("📄 Ch. {nomor} — {judul}"),
-                format!("{prefix}dd chapter {}", c.id.trim()),
+                format!("{prefix}{cmd} chapter {}", c.id.trim()),
             )
             .description(deskripsi),
         );
@@ -430,7 +518,7 @@ fn kartu_chapter(chapters: &[Chapter], prefix: &str, slug: &str, page: usize) ->
         bagian = bagian.baris(
             Baris::baru(
                 "➡️ Chapter Lebih Baru",
-                format!("{prefix}dd chapters {slug} {}", page - 1),
+                format!("{prefix}{cmd} chapters {slug} {}", page - 1),
             )
             .description(format!(
                 "Chapter {}-{} (lebih baru)",
@@ -444,7 +532,7 @@ fn kartu_chapter(chapters: &[Chapter], prefix: &str, slug: &str, page: usize) ->
         bagian = bagian.baris(
             Baris::baru(
                 "⬅️ Chapter Sebelumnya",
-                format!("{prefix}dd chapters {slug} {}", page + 1),
+                format!("{prefix}{cmd} chapters {slug} {}", page + 1),
             )
             .description(format!(
                 "Chapter {}-{} (lebih lama)",
@@ -463,16 +551,55 @@ fn kartu_chapter(chapters: &[Chapter], prefix: &str, slug: &str, page: usize) ->
     })
 }
 
+fn ambil_detail_direct(ctx: &Ctx, slug: &str) -> Result<Detail, Box<Reply>> {
+    let d = desu_direct::detail(ctx, slug).map_err(|e| {
+        if e.to_ascii_lowercase().contains("tidak ditemukan") {
+            Box::new(Reply::text("⚠️ Manga tidak ditemukan.").with_reaction("❌"))
+        } else {
+            Box::new(galat(ctx, &e))
+        }
+    })?;
+    if !aman(&format!("{} {}", d.title, d.synopsis)) {
+        return Err(Box::new(
+            Reply::text("❌ Konten ditolak oleh filter keamanan.").with_reaction("❌"),
+        ));
+    }
+    let chapters: Vec<Chapter> = d
+        .chapters
+        .iter()
+        .enumerate()
+        .map(|(i, c)| {
+            let num = (d.chapters.len() - i) as f64;
+            Chapter {
+                id: c.url.clone(),
+                number: Some(num),
+                title: Some(c.title.clone()),
+                views: None,
+            }
+        })
+        .collect();
+    Ok(Detail {
+        manga: Manga {
+            title: d.title,
+            slug: slug.to_string(),
+            url: d.url,
+            cover: d.cover,
+            description: Some(d.synopsis),
+            chapter_count: Some(chapters.len()),
+            ..Default::default()
+        },
+        chapters,
+    })
+}
+
 fn ambil_detail(ctx: &Ctx, slug: &str) -> Result<Detail, Box<Reply>> {
     let body = serde_json::json!({ "url": format!("{WEB}/manga/{slug}") });
     let v = match api::post_json(ctx.http.as_ref(), "/download/doujindesu", &body) {
         Ok(v) => v,
         Err(e) if matches!(e.kode.as_str(), "MEDIA_EMPTY" | "NOT_FOUND") => {
-            return Err(Box::new(
-                Reply::text("⚠️ Manga tidak ditemukan.").with_reaction("❌"),
-            ));
+            return ambil_detail_direct(ctx, slug);
         }
-        Err(e) => return Err(Box::new(galat(ctx, &e.to_string()))),
+        Err(_) => return ambil_detail_direct(ctx, slug),
     };
     let data = match v.get("data") {
         Some(d) => d,
@@ -515,7 +642,7 @@ fn detail(ctx: &Ctx, input: &str) -> Reply {
     let Some(slug) = slug_detail(&slug_input) else {
         return Reply::text(format!(
             "❌ Slug/URL Doujindesu tidak valid.\n\n{}",
-            tempat_pakai(&ctx.prefix)
+            tempat_pakai(&ctx.prefix, cmd_doujin(ctx))
         ))
         .with_reaction("❌");
     };
@@ -524,7 +651,9 @@ fn detail(ctx: &Ctx, input: &str) -> Reply {
         Err(r) => return *r,
     };
     let mut daftar = vec![kartu_detail(&detail.manga, ctx.http.as_ref())];
-    if let Some(card) = kartu_chapter(&detail.chapters, &ctx.prefix, &slug, page) {
+    if let Some(card) =
+        kartu_chapter_cmd(&detail.chapters, &ctx.prefix, &slug, page, cmd_doujin(ctx))
+    {
         daftar.push(card);
     }
     Reply::sequence(daftar).with_reaction("✅")
@@ -535,7 +664,7 @@ fn chapters(ctx: &Ctx, input: &str) -> Reply {
     let Some(slug) = slug_detail(&slug_input) else {
         return Reply::text(format!(
             "❌ Slug/URL Doujindesu tidak valid.\n\n{}",
-            tempat_pakai(&ctx.prefix)
+            tempat_pakai(&ctx.prefix, cmd_doujin(ctx))
         ))
         .with_reaction("❌");
     };
@@ -543,7 +672,7 @@ fn chapters(ctx: &Ctx, input: &str) -> Reply {
         Ok(d) => d,
         Err(r) => return *r,
     };
-    match kartu_chapter(&detail.chapters, &ctx.prefix, &slug, page) {
+    match kartu_chapter_cmd(&detail.chapters, &ctx.prefix, &slug, page, cmd_doujin(ctx)) {
         Some(r) => r.with_reaction("✅"),
         None => Reply::text("⚠️ Chapter tidak ditemukan.").with_reaction("❌"),
     }
@@ -560,7 +689,13 @@ fn chapter(ctx: &Ctx, input: &str) -> Reply {
     let body = serde_json::json!({ "url": format!("{WEB}/reader/{id}") });
     let pdf = match api::post_pdf(ctx.http.as_ref(), "/download/doujindesu/pdf", &body) {
         Ok(p) => p,
-        Err(e) => return galat(ctx, &e.to_string()),
+        Err(_) => {
+            let data = match desu_direct::chapter(ctx, &id) {
+                Ok(d) => d,
+                Err(e) => return galat(ctx, &e),
+            };
+            return comic::balas_pdf(ctx, &data.title, &data.images, WEB, "Doujindesu", 150);
+        }
     };
     let nama = format!("doujindesu-{id}.pdf");
     Reply::document(
@@ -571,13 +706,30 @@ fn chapter(ctx: &Ctx, input: &str) -> Reply {
     .with_reaction("✅")
 }
 
-fn tempat_pakai(prefix: &str) -> String {
+fn baca(ctx: &Ctx, input: &str) -> Reply {
+    let Some(id) = id_chapter(input) else {
+        return Reply::text(format!(
+            "❌ ID chapter tidak valid.\n\nContoh: {}dd read 674cdd02-6537-494a-a442-78de71d6e8a9",
+            ctx.prefix
+        ))
+        .with_reaction("❌");
+    };
+    let data = match desu_direct::chapter(ctx, &id) {
+        Ok(d) => d,
+        Err(e) => return galat(ctx, &e),
+    };
+    comic::balas_baca(ctx, &data, "Doujindesu", cmd_doujin(ctx), WEB)
+}
+
+fn tempat_pakai(prefix: &str, cmd: &str) -> String {
     format!(
         "🔞 *Doujindesu*\n\n\
-         🔍 `{prefix}dd <query>` — cari judul\n\
-         📖 `{prefix}dd detail <slug|url>` — detail manga\n\
-         📄 `{prefix}dd chapter <id>` — download chapter PDF\n\n\
-         Contoh: `{prefix}dd big shot`"
+         🔍 `{prefix}{cmd} <query>` — cari judul\n\
+         📖 `{prefix}{cmd} detail <slug|url>` — detail manga\n\
+         🆕 `{prefix}{cmd} latest` — update terbaru\n\
+         📄 `{prefix}{cmd} chapter <id>` / `{prefix}{cmd} pdf <id>` — download PDF\n\
+         📖 `{prefix}{cmd} read <id>` — baca gambar\n\n\
+         Contoh: `{prefix}{cmd} big shot`"
     )
 }
 
@@ -595,9 +747,9 @@ fn galat(ctx: &Ctx, detail: &str) -> Reply {
 
 #[plugin(
     name = "doujindesu",
-    alias = ["dd"],
+    alias = ["dd", "doudesu"],
     category = "nsfw",
-    description = "Cari, lihat detail, dan download chapter Doujindesu (PDF)",
+    description = "Cari, detail, latest, baca, dan PDF Doujindesu (OKTZ API + fallback direct)",
     usage = ".dd <query> | .dd detail <slug> | .dd chapter <id>",
     example = ".dd big shot",
     cooldown = 10,
@@ -610,24 +762,43 @@ fn galat(ctx: &Ctx, detail: &str) -> Reply {
     is_admin = false,
     is_bot_admin = false
 )]
-pub fn doujindesu(ctx: Ctx) -> Reply {
+pub(crate) fn jalankan(ctx: Ctx) -> Reply {
     let args = &ctx.args;
+    let cmd = cmd_doujin(&ctx);
     let Some(first) = args.first() else {
-        return Reply::text(tempat_pakai(&ctx.prefix));
+        return Reply::text(tempat_pakai(&ctx.prefix, cmd));
     };
     match first.to_ascii_lowercase().as_str() {
         "chapter" => {
             let sisa = args[1..].join(" ");
             if sisa.trim().is_empty() {
-                Reply::text(format!("📄 Pakai: {}dd chapter <id>", ctx.prefix))
+                Reply::text(format!("📖 Pakai: {}{} chapter <id>", ctx.prefix, cmd))
+            } else if cmd == "desu" {
+                baca(&ctx, &sisa)
             } else {
                 chapter(&ctx, &sisa)
+            }
+        }
+        "pdf" => {
+            let sisa = args[1..].join(" ");
+            if sisa.trim().is_empty() {
+                Reply::text(format!("📄 Pakai: {}{} pdf <id>", ctx.prefix, cmd))
+            } else {
+                chapter(&ctx, &sisa)
+            }
+        }
+        "read" | "baca" => {
+            let sisa = args[1..].join(" ");
+            if sisa.trim().is_empty() {
+                Reply::text(format!("📖 Pakai: {}{} read <id>", ctx.prefix, cmd))
+            } else {
+                baca(&ctx, &sisa)
             }
         }
         "detail" => {
             let sisa = args[1..].join(" ");
             if sisa.trim().is_empty() {
-                Reply::text(format!("📖 Pakai: {}dd detail <slug|url>", ctx.prefix))
+                Reply::text(format!("📖 Pakai: {}{} detail <slug|url>", ctx.prefix, cmd))
             } else {
                 detail(&ctx, &sisa)
             }
@@ -636,15 +807,20 @@ pub fn doujindesu(ctx: Ctx) -> Reply {
             let sisa = args[1..].join(" ");
             if sisa.trim().is_empty() {
                 Reply::text(format!(
-                    "📖 Pakai: {}dd chapters <slug> <halaman>",
-                    ctx.prefix
+                    "📖 Pakai: {}{} chapters <slug> <halaman>",
+                    ctx.prefix, cmd
                 ))
             } else {
                 chapters(&ctx, &sisa)
             }
         }
+        "latest" | "update" | "new" => latest(&ctx),
         _ => cari(&ctx, &args.join(" ")),
     }
+}
+
+pub fn doujindesu(ctx: Ctx) -> Reply {
+    jalankan(ctx)
 }
 
 #[cfg(test)]
@@ -986,5 +1162,84 @@ mod tests {
         let teks = r.without_mutations().text_body().unwrap().to_string();
         assert!(teks.contains("Tidak ada hasil"), "{teks}");
         assert!(!teks.contains("kendala"), "{teks}");
+    }
+    #[derive(Debug)]
+    struct StubFallback {
+        seen: Mutex<Vec<String>>,
+    }
+
+    impl HttpGet for StubFallback {
+        fn get(&self, url: &str) -> Result<HttpResponse, HttpError> {
+            self.seen.lock().unwrap().push(url.to_string());
+            let body = if url.contains("doujin.desu.xxx/api/manga?search=") {
+                r#"{"data":[{"slug":"big-shot","title":"Big Shot","type":"manhwa","cover_url":"https://pic.desu.xxx/c.jpg"}]}"#.to_string()
+            } else {
+                String::new()
+            };
+            Ok(HttpResponse {
+                status: if body.is_empty() { 404 } else { 200 },
+                body: HttpBody::Bytes {
+                    data: Arc::from(body.into_bytes()),
+                    mimetype: None,
+                },
+                headers: vec![],
+            })
+        }
+        fn post_json(&self, url: &str, _: &Value) -> Result<HttpResponse, HttpError> {
+            self.seen.lock().unwrap().push(url.to_string());
+            Ok(HttpResponse {
+                status: 500,
+                body: HttpBody::Bytes {
+                    data: Arc::from(
+                        br#"{"success":false,"error":{"code":"UPSTREAM","message":"fail"}}"#
+                            .to_vec(),
+                    ),
+                    mimetype: None,
+                },
+                headers: vec![],
+            })
+        }
+        fn post_form(&self, _: &str, _: &str) -> Result<HttpResponse, HttpError> {
+            unreachable!()
+        }
+        fn post_multipart(
+            &self,
+            _: &str,
+            _: &[(&str, HttpBody)],
+        ) -> Result<HttpResponse, HttpError> {
+            unreachable!()
+        }
+    }
+
+    #[test]
+    fn cari_fallback_ke_direct_saat_oktz_error() {
+        let stub = Arc::new(StubFallback {
+            seen: Mutex::new(Vec::new()),
+        });
+        let http: Arc<dyn HttpGet> = stub.clone();
+        let run_ctx = Ctx {
+            prefix: ".".into(),
+            command: "doujindesu".into(),
+            sender: "628111@s.whatsapp.net".into(),
+            chat: "628111@s.whatsapp.net".into(),
+            http: http.clone(),
+            args: vec!["big".into(), "shot".into()],
+            text: "big shot".into(),
+            ..Default::default()
+        };
+        let r = inti((oktz_plugin_api::find("doujindesu").unwrap().handler)(
+            run_ctx,
+        ));
+        let Reply::Interactive { kartu } = r else {
+            panic!("harus carousel");
+        };
+        assert_eq!(kartu.cards.len(), 1);
+        assert!(kartu.cards[0].body.contains("Big Shot"));
+        let seen = stub.seen.lock().unwrap();
+        assert!(
+            seen.iter()
+                .any(|u| u.contains("doujin.desu.xxx/api/manga?search=")),
+            "{seen:?}"
+        );
     }
 }

@@ -2326,6 +2326,7 @@ dependencies = [
  "oktz-store",
  "oktz-wa",
  "rand 0.9.5",
+ "regex",
  "rquickjs",
  "serde",
  "serde_json",
