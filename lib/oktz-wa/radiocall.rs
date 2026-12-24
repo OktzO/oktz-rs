@@ -538,7 +538,7 @@ impl CallHub {
         if voice_chat {
             builder = builder.voice_chat();
         }
-        let hasil = builder.audio_opus(source, sink).start().await;
+        let hasil = builder.audio(source, sink).start().await;
         match hasil {
             Ok(call) => {
                 self.jalankan_pemutar(group, &audio, mic_tx);
@@ -848,7 +848,7 @@ impl CallHub {
                 let hasil = client
                     .voip()
                     .accept(&incoming)
-                    .audio_opus(source, sink)
+                    .audio(source, sink)
                     .start()
                     .await;
                 match hasil {
