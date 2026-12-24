@@ -752,9 +752,11 @@ impl CallHub {
                             self.push_log(format!("start gagal {msg}"));
                             return Err(msg);
                         };
+                        tokio::time::sleep(Duration::from_millis(350)).await;
                         self.push_log(format!(
-                            "retry voice chat {group} dengan phash grup {phash}"
+                            "retry voice chat {group} dengan group_info phash {phash}"
                         ));
+                        let mulai_phash = Instant::now();
                         match self
                             .coba_group_call(
                                 &client,
@@ -768,7 +770,10 @@ impl CallHub {
                         {
                             Ok(v) => v,
                             Err(e) => {
-                                self.push_log(format!("start gagal {e}"));
+                                self.push_log(format!(
+                                    "start gagal {e} ({}ms)",
+                                    mulai_phash.elapsed().as_millis()
+                                ));
                                 return Err(e);
                             }
                         }
@@ -1130,8 +1135,12 @@ mod tests {
             offer.attrs().optional_string("lightweight").as_deref(),
             Some("1")
         );
+        assert_eq!(offer.attrs().optional_string("phash"), None);
+        let group_info = offer
+            .get_optional_child("group_info")
+            .expect("anak group_info");
         assert_eq!(
-            offer.attrs().optional_string("phash").as_deref(),
+            group_info.attrs().optional_string("phash").as_deref(),
             Some("2:abcdef")
         );
         let children = offer.children().expect("anak offer");

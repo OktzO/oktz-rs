@@ -304,7 +304,11 @@ pub fn build_initial_group_offer(
         );
     }
     children.push(NodeBuilder::new("net").attr("medium", "3").build());
-    children.push(NodeBuilder::new("group_info").children(users).build());
+    let mut group_info = NodeBuilder::new("group_info");
+    if let Some(phash) = params.phash.filter(|phash| !phash.is_empty()) {
+        group_info = group_info.attr("phash", phash);
+    }
+    children.push(group_info.children(users).build());
 
     let mut action = call_action("offer", params.call_id, params.call_creator, children);
     if let Some(group_jid) = params.group_jid {
@@ -315,9 +319,6 @@ pub fn build_initial_group_offer(
     }
     if params.voice_chat {
         action.attrs.insert("lightweight", "1");
-    }
-    if let Some(phash) = params.phash.filter(|phash| !phash.is_empty()) {
-        action.attrs.insert("phash", phash);
     }
     Ok(call_wrap(
         &Jid::new(params.call_id, Server::Call),
@@ -2000,8 +2001,13 @@ mod tests {
         })
         .expect("valid voice chat offer");
         let offer = action(&node);
+        assert_eq!(offer.attrs().optional_string("phash"), None);
+        let group_info = offer
+            .as_node_ref()
+            .get_optional_child("group_info")
+            .expect("group_info child");
         assert_eq!(
-            offer.attrs().optional_string("phash").as_deref(),
+            group_info.attrs().optional_string("phash").as_deref(),
             Some("2:abcdef")
         );
         assert!(

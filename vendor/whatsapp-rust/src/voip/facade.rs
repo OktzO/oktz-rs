@@ -5993,8 +5993,12 @@ mod tests {
             offer.attrs().optional_string("lightweight").as_deref(),
             Some("1")
         );
+        assert_eq!(offer.attrs().optional_string("phash"), None);
+        let group_info = offer
+            .get_optional_child("group_info")
+            .expect("group_info child");
         assert_eq!(
-            offer.attrs().optional_string("phash").as_deref(),
+            group_info.attrs().optional_string("phash").as_deref(),
             Some("2:abcdef")
         );
         let children = offer.children().expect("offer children");
