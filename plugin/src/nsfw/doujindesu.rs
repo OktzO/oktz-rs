@@ -1213,6 +1213,10 @@ mod tests {
 
     #[test]
     fn cari_fallback_ke_direct_saat_oktz_error() {
+        let lama = std::env::var("DESU_APP_SECRET").ok();
+        unsafe {
+            std::env::set_var("DESU_APP_SECRET", "test-secret");
+        }
         let stub = Arc::new(StubFallback {
             seen: Mutex::new(Vec::new()),
         });
@@ -1241,5 +1245,12 @@ mod tests {
                 .any(|u| u.contains("doujin.desu.xxx/api/manga?search=")),
             "{seen:?}"
         );
+        drop(seen);
+        unsafe {
+            match lama {
+                Some(v) => std::env::set_var("DESU_APP_SECRET", v),
+                None => std::env::remove_var("DESU_APP_SECRET"),
+            }
+        }
     }
 }
