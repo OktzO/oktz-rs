@@ -975,6 +975,13 @@ mod tests {
     }
 
     #[test]
+    fn tabel_mlow_tertanam_valid() {
+        let mut dec = whatsapp_rust::wacore::voip::MlowDecoder::new();
+        let out = dec.decode(&[0x58, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF, 0x11, 0x22]);
+        assert_eq!(out.len(), 1_920);
+    }
+
+    #[test]
     fn akhiri_menghentikan_track_dan_pemutar() {
         let audio = CallAudio::baru();
         audio.putar(Arc::new(vec![1i16; 10]));
