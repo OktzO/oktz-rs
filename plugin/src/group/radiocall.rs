@@ -81,7 +81,7 @@ fn play(ctx: &Ctx, query: &str) -> Reply {
     };
     let _ = ctx.sock().kirim_ke(
         &ctx.chat,
-        &format!("Audio siap: {judul}\nMenunggu voice chat aktif, join dari banner ya sayang"),
+        &format!("Audio siap: {judul}\nMenunggu voice chat aktif, join dari banner atau panggilan grup ya sayang"),
     );
     if let Err(e) = ctx.sock().putar_voice_chat(&ctx.chat, samples, &judul) {
         return gagal(ctx, &e.to_string());
@@ -167,7 +167,7 @@ pub fn radiocall(ctx: Ctx) -> Reply {
     }
     if query.is_empty() {
         return Reply::text(
-            "📻 Voice chat dimulai sayang (senyap, tanpa dering), join dari banner voice chat di grup ya",
+            "📻 Voice chat dimulai sayang, join dari banner voice chat atau panggilan grup ya",
         );
     }
     play(&ctx, &query)

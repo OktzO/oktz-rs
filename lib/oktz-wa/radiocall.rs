@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use whatsapp_rust::voip::{AudioSink, AudioSource, CallEvent, CallHandle};
 use whatsapp_rust::wacore::proto_helpers::MessageBuilderExt;
 use whatsapp_rust::wacore::types::call::{CallAction, IncomingCall};
+use whatsapp_rust::wacore::types::group_call::GROUP_CALL_MAX_REMOTE_PARTICIPANTS;
 use whatsapp_rust::waproto::whatsapp as wa;
 use whatsapp_rust::{Client, Jid, SendRequest};
 
@@ -63,8 +64,24 @@ fn peserta_dari_roster(
             peserta.push(bare);
         }
     }
-    peserta.truncate(31);
     peserta
+}
+
+fn pilih_target_ad_hoc(roster: &[Jid], target: &Jid) -> Vec<Jid> {
+    let target = target.to_non_ad();
+    let mut hasil = Vec::with_capacity(2);
+    if roster.iter().any(|j| j == &target) {
+        hasil.push(target);
+    }
+    for j in roster {
+        if hasil.len() >= 2 {
+            break;
+        }
+        if !hasil.iter().any(|h| h == j) {
+            hasil.push(j.clone());
+        }
+    }
+    hasil
 }
 
 fn jadwal_berikut(jadwal: Instant, sekarang: Instant, frame_ms: u64) -> (Instant, Duration) {
@@ -574,16 +591,19 @@ impl CallHub {
     async fn coba_group_call_mode(
         self: &Arc<Self>,
         client: &Arc<Client>,
-        group_jid: &Jid,
+        group_jid: Option<&Jid>,
         targets: &[Jid],
         group: &str,
         voice_chat: bool,
     ) -> Result<(CallHandle, Arc<CallAudio>), String> {
         let (audio, source, sink, mic_tx) = self.siapkan_audio();
         let voip = client.voip();
-        let mut builder = voip.group_call(targets).group(group_jid.clone());
-        if voice_chat {
-            builder = builder.voice_chat();
+        let mut builder = voip.group_call(targets);
+        if let Some(group_jid) = group_jid {
+            builder = builder.group(group_jid.clone());
+            if voice_chat {
+                builder = builder.voice_chat();
+            }
         }
         let hasil = builder.audio(source, sink).start().await;
         match hasil {
@@ -601,7 +621,7 @@ impl CallHub {
     async fn coba_group_call(
         self: &Arc<Self>,
         client: &Arc<Client>,
-        group_jid: &Jid,
+        group_jid: Option<&Jid>,
         targets: &[Jid],
         group: &str,
     ) -> Result<(CallHandle, Arc<CallAudio>), String> {
@@ -610,8 +630,9 @@ impl CallHub {
             .await
         {
             Err(err)
-                if err.contains("call service request timed out")
-                    || (err.contains("rejected with error") && !err.contains("412")) =>
+                if group_jid.is_some()
+                    && (err.contains("call service request timed out")
+                        || (err.contains("rejected with error") && !err.contains("412"))) =>
             {
                 self.push_log(format!(
                     "voice chat gagal ({err}), fallback panggilan grup biasa {group}"
@@ -621,6 +642,25 @@ impl CallHub {
             }
             hasil => hasil,
         }
+    }
+
+    async fn coba_ad_hoc(
+        self: &Arc<Self>,
+        client: &Arc<Client>,
+        roster: &[Jid],
+        target: &Jid,
+        group: &str,
+    ) -> Result<(CallHandle, Arc<CallAudio>), String> {
+        let targets = pilih_target_ad_hoc(roster, target);
+        if targets.len() < 2 {
+            return Err("anggota grup tidak cukup untuk panggilan ad-hoc".to_string());
+        }
+        self.push_log(format!(
+            "grup {group} {} anggota melebihi batas roster voice chat, pakai panggilan ad-hoc {} target",
+            roster.len(),
+            targets.len()
+        ));
+        self.coba_group_call(client, None, &targets, group).await
     }
 
     pub async fn mulai(self: &Arc<Self>, group: &str, target: &str) -> Result<(), String> {
@@ -653,54 +693,77 @@ impl CallHub {
             self.push_log(format!("start gagal {msg}"));
             return Err(msg);
         }
-        self.push_log(format!(
-            "mulai call {group} dengan {} peserta",
-            peserta.len()
-        ));
-        let (call, audio) = match self
-            .coba_group_call(&client, &group_jid, &peserta, group)
-            .await
-        {
-            Ok(v) => v,
-            Err(err) if err.contains("412") => {
-                // 412 = group membership mismatch: server minta roster grup
-                // di-refresh. Ambil roster terbaru lalu retry dengan seluruh
-                // anggota (dibatasi batas peserta call).
-                self.push_log(format!("start 412 refresh roster {group} lalu retry"));
-                let fresh = match client.groups().refresh_routing_info(&group_jid).await {
-                    Ok(v) => v,
-                    Err(e) => {
-                        let msg = format!("refresh grup gagal: {e}");
+        let (call, audio) = if peserta.len() > GROUP_CALL_MAX_REMOTE_PARTICIPANTS {
+            match self
+                .coba_ad_hoc(&client, &peserta, &target_jid, group)
+                .await
+            {
+                Ok(v) => v,
+                Err(err) => {
+                    self.push_log(format!("start gagal {err}"));
+                    return Err(err);
+                }
+            }
+        } else {
+            self.push_log(format!(
+                "mulai call {group} dengan {} peserta",
+                peserta.len()
+            ));
+            match self
+                .coba_group_call(&client, Some(&group_jid), &peserta, group)
+                .await
+            {
+                Ok(v) => v,
+                Err(err) if err.contains("412") => {
+                    self.push_log(format!("start 412 refresh roster {group} lalu retry"));
+                    let fresh = match client.groups().refresh_routing_info(&group_jid).await {
+                        Ok(v) => v,
+                        Err(e) => {
+                            let msg = format!("refresh grup gagal: {e}");
+                            self.push_log(format!("start gagal {msg}"));
+                            return Err(msg);
+                        }
+                    };
+                    peserta =
+                        peserta_dari_roster(&fresh.participants, own_lid.as_ref(), own_pn.as_ref());
+                    if peserta.is_empty() {
+                        let msg = "roster grup kosong setelah refresh".to_string();
                         self.push_log(format!("start gagal {msg}"));
                         return Err(msg);
                     }
-                };
-                peserta =
-                    peserta_dari_roster(&fresh.participants, own_lid.as_ref(), own_pn.as_ref());
-                if peserta.is_empty() {
-                    let msg = "roster grup kosong setelah refresh".to_string();
-                    self.push_log(format!("start gagal {msg}"));
-                    return Err(msg);
-                }
-                self.push_log(format!(
-                    "retry call {} dengan {} peserta",
-                    group,
-                    peserta.len()
-                ));
-                match self
-                    .coba_group_call(&client, &group_jid, &peserta, group)
-                    .await
-                {
-                    Ok(v) => v,
-                    Err(e) => {
-                        self.push_log(format!("start gagal {e}"));
-                        return Err(e);
+                    if peserta.len() > GROUP_CALL_MAX_REMOTE_PARTICIPANTS {
+                        match self
+                            .coba_ad_hoc(&client, &peserta, &target_jid, group)
+                            .await
+                        {
+                            Ok(v) => v,
+                            Err(e) => {
+                                self.push_log(format!("start gagal {e}"));
+                                return Err(e);
+                            }
+                        }
+                    } else {
+                        self.push_log(format!(
+                            "retry call {} dengan {} peserta",
+                            group,
+                            peserta.len()
+                        ));
+                        match self
+                            .coba_group_call(&client, Some(&group_jid), &peserta, group)
+                            .await
+                        {
+                            Ok(v) => v,
+                            Err(e) => {
+                                self.push_log(format!("start gagal {e}"));
+                                return Err(e);
+                            }
+                        }
                     }
                 }
-            }
-            Err(err) => {
-                self.push_log(format!("start gagal {err}"));
-                return Err(err);
+                Err(err) => {
+                    self.push_log(format!("start gagal {err}"));
+                    return Err(err);
+                }
             }
         };
         let cid = call.call_id().to_string();
@@ -937,6 +1000,28 @@ impl CallHub {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn roster_besar_tidak_dipotong() {
+        let participants: Vec<Jid> = (0..40)
+            .map(|i| format!("1000{i}@lid").parse().expect("jid"))
+            .collect();
+        let peserta = peserta_dari_roster(&participants, None, None);
+        assert_eq!(peserta.len(), 40);
+    }
+
+    #[test]
+    fn pilih_target_ad_hoc_utamakan_target_dan_unik() {
+        let target: Jid = "200002@lid".parse().expect("target");
+        let roster: Vec<Jid> = ["100001@lid", "200002@lid", "300003@lid", "400004@lid"]
+            .into_iter()
+            .map(|j| j.parse().expect("jid"))
+            .collect();
+        let hasil = pilih_target_ad_hoc(&roster, &target);
+        assert_eq!(hasil.len(), 2);
+        assert_eq!(hasil[0], target);
+        assert_ne!(hasil[0], hasil[1]);
+    }
 
     #[test]
     fn offer_voice_chat_senyap_lightweight() {
