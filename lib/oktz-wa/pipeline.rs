@@ -87,6 +87,7 @@ mod replay;
 mod reply;
 mod roster;
 mod sender;
+mod sqlite_store;
 mod store;
 
 use self::events::*;
@@ -104,6 +105,8 @@ use self::replay::*;
 use self::reply::*;
 use self::roster::*;
 use self::sender::*;
+#[allow(unused_imports)]
+use self::sqlite_store::*;
 use self::store::*;
 
 pub use self::error::PipelineError;

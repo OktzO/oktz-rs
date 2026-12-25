@@ -6,7 +6,7 @@ use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::Value;
 
 use crate::common::jid_number;
-use crate::rpg::heal::{inventory_map, or_default, other_user, rpg_map};
+use crate::rpg::heal::{inventory_map, or_default, other_user_owned, rpg_map};
 
 /// Jumlah hadiah; argumen kosong atau tidak valid memakai satu.
 fn amount_of(raw: Option<&String>) -> i64 {
@@ -66,7 +66,7 @@ pub fn gift(ctx: Ctx) -> Reply {
         ));
     }
 
-    let partner = other_user(&ctx, &spouse);
+    let partner = other_user_owned(&ctx, &spouse);
     if partner.is_none() {
         return Reply::text(ctx.tr("plugins.gift.k44e3901fe3").to_string());
     }
@@ -86,7 +86,11 @@ pub fn gift(ctx: Ctx) -> Reply {
 
     let mut mutations = vec![Mutation::SetUser {
         jid: ctx.sender.clone(),
-        data: serde_json::json!({ "inventory": inv, "rpg": rpg }),
+        data: serde_json::json!({
+            "inventory": inv,
+            "rpg": rpg,
+            "_inventoryDelta": { (item.as_str()): -amount },
+        }),
     }];
     mutations.extend(partner_mutation);
 

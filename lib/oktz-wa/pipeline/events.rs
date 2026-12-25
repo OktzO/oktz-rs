@@ -83,10 +83,11 @@ impl Pipeline {
         let pending = StdArc::new(tokio::sync::Semaphore::new(Self::INGEST_CAPACITY));
         let mut tails: HashMap<(String, String), AbortOnDrop> = HashMap::new();
         while let Ok(m) = rx.recv().await {
-            let key = (
-                m.info.source.chat.to_string(),
-                m.info.source.sender.to_string(),
-            );
+            let chat_raw = m.info.source.chat.to_string();
+            let sender_raw = m.info.source.sender.to_string();
+            let user_key = normalize_user_key(&sender_raw)
+                .unwrap_or_else(|| format!("raw:{chat_raw}:{sender_raw}"));
+            let key = (user_key, String::new());
             let prev = tails.remove(&key);
             // Buang handle antrean yang sudah selesai: tanpa ini peta tumbuh
             // satu entri per (chat, sender) unik selamanya — leak lambat di

@@ -4,7 +4,7 @@ use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::Value;
 
 use crate::common::jid_number;
-use crate::rpg::heal::{other_user, rpg_map};
+use crate::rpg::heal::{other_user_owned, rpg_map};
 
 const DIVORCE_COST: i64 = 25_000;
 
@@ -50,9 +50,8 @@ pub fn divorce(ctx: Ctx) -> Reply {
     rpg.insert("marriedAt".into(), Value::Null);
 
     // Sisi pasangan hanya boleh ditulis kalau barisnya memang terbaca.
-    let partner_mutation = other_user(&ctx, &spouse)
-        .and_then(|u| u.get("rpg"))
-        .filter(|r| r.is_object())
+    let partner_mutation = other_user_owned(&ctx, &spouse)
+        .filter(|u| u.get("rpg").is_some_and(Value::is_object))
         .map(|_| {
             let mut partner_rpg = rpg.clone();
             partner_rpg.clear();
@@ -66,7 +65,7 @@ pub fn divorce(ctx: Ctx) -> Reply {
 
     let mut mutations = vec![Mutation::SetUser {
         jid: ctx.sender.clone(),
-        data: serde_json::json!({ "koin": koin - DIVORCE_COST, "rpg": rpg }),
+        data: serde_json::json!({ "koin": koin - DIVORCE_COST, "_koinDelta": -DIVORCE_COST, "rpg": rpg }),
     }];
     mutations.extend(partner_mutation);
 
@@ -190,7 +189,7 @@ mod tests {
             r.mutations()[0].clone(),
             Mutation::SetUser {
                 jid: "628111@s.whatsapp.net".into(),
-                data: serde_json::json!({ "koin": 25_000,
+                data: serde_json::json!({ "koin": 25_000, "_koinDelta": -25_000,
                           "rpg": { "spouse": Value::Null, "marriedAt": Value::Null } }),
             }
         );
@@ -250,7 +249,7 @@ mod tests {
             r.mutations()[0].clone(),
             Mutation::SetUser {
                 jid: "628111@s.whatsapp.net".into(),
-                data: serde_json::json!({ "koin": 0,
+                data: serde_json::json!({ "koin": 0, "_koinDelta": -25_000,
                           "rpg": { "spouse": Value::Null, "marriedAt": Value::Null } }),
             }
         );

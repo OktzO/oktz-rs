@@ -97,6 +97,14 @@ pub(crate) fn other_user<'a>(ctx: &'a Ctx, jid: &str) -> Option<&'a Value> {
         .filter(|data| !data.is_null())
 }
 
+/// Seperti [`other_user`], tetapi membaca store terbaru dulu (bukan roster basi).
+pub(crate) fn other_user_owned(ctx: &Ctx, jid: &str) -> Option<Value> {
+    if let Some(v) = ctx.user_entry(jid).filter(Value::is_object) {
+        return Some(v);
+    }
+    other_user(ctx, jid).cloned()
+}
+
 #[allow(dead_code)] // dipakai plugin rpg lain di batch ini
 pub(crate) fn other_rpg_int(ctx: &Ctx, jid: &str, key: &str) -> i64 {
     other_user(ctx, jid)

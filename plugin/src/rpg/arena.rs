@@ -3,7 +3,7 @@
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::{Map, Value};
 
-use crate::rpg::heal::{apply_exp, or_default, other_user, rpg_map, user_level};
+use crate::rpg::heal::{apply_exp, or_default, other_user_owned, rpg_map, user_level};
 use crate::tools::kalkulatormbg::thousands_id;
 
 const MAX_ROUNDS: i64 = 10;
@@ -122,7 +122,7 @@ pub fn arena(ctx: Ctx) -> Reply {
         );
     }
 
-    let Some(opponent) = other_user(&ctx, &opponent_jid) else {
+    let Some(opponent) = other_user_owned(&ctx, &opponent_jid) else {
         return Reply::text(ctx.tr("plugins.arena.kb2026cf6e6").to_string());
     };
     let opp_rpg = opponent
@@ -182,11 +182,11 @@ pub fn arena(ctx: Ctx) -> Reply {
         .mutating(vec![
             Mutation::SetUser {
                 jid: ctx.sender.clone(),
-                data: serde_json::json!({ "koin": my_koin + gold_reward, "exp": new_exp, "rpg": rpg }),
+                data: serde_json::json!({ "koin": my_koin + gold_reward, "_koinDelta": gold_reward, "exp": new_exp, "_expDelta": exp_reward, "rpg": rpg }),
             },
             Mutation::SetUser {
                 jid: opponent_jid,
-                data: serde_json::json!({ "koin": (opp_koin - gold_reward).max(0) }),
+                data: serde_json::json!({ "koin": (opp_koin - gold_reward).max(0), "_koinDelta": -gold_reward }),
             },
         ]);
     }
@@ -204,7 +204,7 @@ pub fn arena(ctx: Ctx) -> Reply {
     .with_reaction("💀")
     .with_mutation(Mutation::SetUser {
         jid: ctx.sender.clone(),
-        data: serde_json::json!({ "koin": (my_koin - gold_loss).max(0) }),
+        data: serde_json::json!({ "koin": (my_koin - gold_loss).max(0), "_koinDelta": -gold_loss }),
     })
 }
 
@@ -400,7 +400,7 @@ mod tests {
                 r.mutations()[0].clone(),
                 Mutation::SetUser {
                     jid: "628111@s.whatsapp.net".into(),
-                    data: serde_json::json!({"koin": 8000}),
+                    data: serde_json::json!({"koin": 8000, "_koinDelta": -2000}),
                 }
             );
         }

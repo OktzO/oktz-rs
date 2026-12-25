@@ -3,12 +3,10 @@
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::{Value, json};
 
-use crate::rpg::heal::other_user;
+use crate::rpg::heal::other_user_owned;
 
 fn opponent(ctx: &Ctx, target: &str) -> Value {
-    other_user(ctx, target)
-        .cloned()
-        .unwrap_or_else(|| json!({ "koin": 0, "rpg": {} }))
+    other_user_owned(ctx, target).unwrap_or_else(|| json!({ "koin": 0, "rpg": {} }))
 }
 
 fn format_idr(n: i64) -> String {
@@ -166,11 +164,14 @@ pub fn duel(ctx: Ctx) -> Reply {
         ],
     );
 
+    let sender_delta = if ctx.sender == winner_jid { bet } else { -bet };
+    let target_delta = if target == winner_jid { bet } else { -bet };
     Reply::text(txt)
         .with_mutation(Mutation::SetUser {
             jid: ctx.sender.clone(),
             data: serde_json::json!({
                 "koin": if ctx.sender == winner_jid { winner_koin } else { loser_koin },
+                "_koinDelta": sender_delta,
                 "rpg": if ctx.sender == winner_jid { p1_rpg } else { serde_json::json!({ "level": rpg_level(&p1_rpg), "health": rpg_health(&p1_rpg) }) },
             }),
         })
@@ -178,6 +179,7 @@ pub fn duel(ctx: Ctx) -> Reply {
             jid: target.clone(),
             data: serde_json::json!({
                 "koin": if target == winner_jid { winner_koin } else { loser_koin },
+                "_koinDelta": target_delta,
                 "rpg": if target == winner_jid { p2_rpg } else { serde_json::json!({ "level": rpg_level(&p2_rpg), "health": loser_health }) },
             }),
         })

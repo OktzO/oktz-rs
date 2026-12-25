@@ -69,9 +69,10 @@ pub fn transfer(ctx: Ctx) -> Reply {
                 ],
             ));
         }
-        let recipient_koin = roster_row(&ctx, &target)
-            .and_then(|u| u.get("koin"))
-            .and_then(Value::as_i64)
+        let recipient_koin = ctx
+            .user_entry(&target)
+            .or_else(|| roster_row(&ctx, &target).cloned())
+            .and_then(|u| u.get("koin").and_then(Value::as_i64))
             .unwrap_or(0);
         return done(
             ctx.tr_fill(
@@ -86,17 +87,20 @@ pub fn transfer(ctx: Ctx) -> Reply {
         .mutating(vec![
             Mutation::SetUser {
                 jid: ctx.sender.clone(),
-                data: serde_json::json!({ "koin": koin - amount }),
+                data: serde_json::json!({ "koin": koin - amount, "_koinDelta": -amount }),
             },
             Mutation::SetUser {
                 jid: target,
-                data: serde_json::json!({ "koin": recipient_koin + amount }),
+                data: serde_json::json!({ "koin": recipient_koin + amount, "_koinDelta": amount }),
             },
         ]);
     }
 
     let mut sender_inv = crate::rpg::jualan::inventory_map(&ctx);
-    let mut recipient_inv = roster_inventory(&ctx, &target);
+    let mut recipient_inv = ctx
+        .user_entry(&target)
+        .and_then(|u| u.get("inventory").and_then(Value::as_object).cloned())
+        .unwrap_or_else(|| roster_inventory(&ctx, &target));
     let have = sender_inv
         .get(kind.as_str())
         .and_then(Value::as_i64)
@@ -132,11 +136,17 @@ pub fn transfer(ctx: Ctx) -> Reply {
     .mutating(vec![
         Mutation::SetUser {
             jid: ctx.sender.clone(),
-            data: serde_json::json!({ "inventory": sender_inv }),
+            data: serde_json::json!({
+                "inventory": sender_inv,
+                "_inventoryDelta": { (kind.as_str()): -amount },
+            }),
         },
         Mutation::SetUser {
             jid: target,
-            data: serde_json::json!({ "inventory": recipient_inv }),
+            data: serde_json::json!({
+                "inventory": recipient_inv,
+                "_inventoryDelta": { (kind.as_str()): amount },
+            }),
         },
     ])
 }

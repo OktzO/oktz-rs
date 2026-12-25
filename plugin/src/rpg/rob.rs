@@ -4,7 +4,7 @@ use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::Value;
 
 use crate::common::int_field;
-use crate::rpg::heal::other_user;
+use crate::rpg::heal::other_user_owned;
 use crate::rpg::jualan::{apply_exp, math_random, or_default, rpg_int, rpg_map};
 use crate::tools::kalkulatormbg::thousands_id;
 
@@ -55,7 +55,7 @@ pub fn rob(ctx: Ctx) -> Reply {
         return Reply::text(ctx.tr("plugins.rob.k2cf5e56352").to_string());
     }
 
-    let Some(victim) = other_user(&ctx, &target) else {
+    let Some(victim) = other_user_owned(&ctx, &target) else {
         return Reply::text(
             "Target buronanmu nggak ketemu di database! Kayaknya dia udah kabur duluan. 🏃💨",
         );
@@ -97,11 +97,11 @@ pub fn rob(ctx: Ctx) -> Reply {
         )
         .with_mutation(Mutation::SetUser {
             jid: target.clone(),
-            data: serde_json::json!({ "koin": victim_koin - stolen }),
+            data: serde_json::json!({ "koin": victim_koin - stolen, "_koinDelta": -stolen }),
         })
         .with_mutation(Mutation::SetUser {
             jid: ctx.sender.clone(),
-            data: serde_json::json!({ "koin": robber_koin + stolen, "exp": new_exp, "rpg": rpg }),
+            data: serde_json::json!({ "koin": robber_koin + stolen, "_koinDelta": stolen, "exp": new_exp, "_expDelta": EXP_GAIN, "rpg": rpg }),
         });
     }
 
@@ -121,7 +121,7 @@ pub fn rob(ctx: Ctx) -> Reply {
     ))
     .with_mutation(Mutation::SetUser {
         jid: ctx.sender.clone(),
-        data: serde_json::json!({ "koin": (robber_koin - actual_fine).max(0), "rpg": rpg }),
+        data: serde_json::json!({ "koin": (robber_koin - actual_fine).max(0), "_koinDelta": -actual_fine, "rpg": rpg }),
     })
 }
 

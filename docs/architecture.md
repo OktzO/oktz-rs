@@ -82,8 +82,11 @@ pola lama dari implementasi JavaScript atau repositori referensi lain.
 
 ## Persistensi
 
-- Store JSON ditulis atomik (temp unik + rename) dengan `serde_json`; urutan field
-  dipertahankan oleh `preserve_order`.
+- Store RPG (`users`/`groups`/`settings`) memakai SQLite lokal
+  `<settings>.sqlite3` sebagai sumber kebenaran; mutasi delta atomik
+  (`AddKoin`/`AddExp`/`AddEnergi`/`AddRpg`/`AddInventory`) dijalankan dalam
+  transaksi. `settings.json` tetap ditulis atomik sebagai mirror/kompatibilitas
+  dan sumber migrasi awal; urutan field dipertahankan oleh `preserve_order`.
 - Turso menyimpan blob JSON store (key `settings.json`) di tabel `stores` dan
   file database JSON lain / snapshot SQLite non-sesi di `database_files`;
   backup retry/backoff, skip hash sama, restore file hilang saat boot, dan flush

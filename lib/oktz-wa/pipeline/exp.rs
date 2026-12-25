@@ -87,15 +87,18 @@ impl Pipeline {
         let calculate_level = |exp: i64| exp.div_euclid(EXP_PER_LEVEL) + 1;
         let (old_level, new_level) = {
             let mut g = self.exp_pending.lock().unwrap_or_else(|e| e.into_inner());
-            let old_exp = self.exp_dari_buffer(&g, &caller.sender);
-            if old_exp == -1 {
+            let base = self.exp_dari_buffer(&g, &caller.sender);
+            if base == -1 {
                 return;
             }
-            let new_exp = (old_exp + EXP_PER_MESSAGE).clamp(0, MAX_EXP);
-            let old_level = calculate_level(old_exp);
+            let new_exp = (base + EXP_PER_MESSAGE).clamp(0, MAX_EXP);
+            let old_level = calculate_level(base);
             let new_level = calculate_level(new_exp);
             if g.contains_key(&caller.sender) || g.len() < Self::EXP_PENDING_MAX {
-                g.insert(caller.sender.clone(), (new_exp, old_level, new_level));
+                let delta = g
+                    .get(&caller.sender)
+                    .map_or(EXP_PER_MESSAGE, |v| v.0.saturating_add(EXP_PER_MESSAGE));
+                g.insert(caller.sender.clone(), (delta, old_level, new_level));
                 self.exp_notify.notify_one();
             }
             (old_level, new_level)
@@ -108,24 +111,32 @@ impl Pipeline {
     pub(super) fn simpan_ulang_exp(
         g: &mut HashMap<String, (i64, i64, i64)>,
         jid: String,
-        exp: i64,
+        delta: i64,
         maks: usize,
     ) {
+        if let Some(v) = g.get_mut(&jid) {
+            v.0 = v.0.saturating_add(delta);
+            return;
+        }
         if g.len() >= maks {
             return;
         }
-        g.entry(jid).or_insert((exp, 0, 0));
+        g.insert(jid, (delta, 0, 0));
     }
 
     pub(super) fn exp_dari_buffer(&self, g: &HashMap<String, (i64, i64, i64)>, jid: &str) -> i64 {
+        let base = self
+            .ctx
+            .user_entry(jid)
+            .get("exp")
+            .and_then(Value::as_i64)
+            .unwrap_or(0);
+        if base == -1 {
+            return -1;
+        }
         match g.get(jid) {
-            Some(&(exp, _, _)) => exp,
-            None => self
-                .ctx
-                .user_entry(jid)
-                .get("exp")
-                .and_then(Value::as_i64)
-                .unwrap_or(0),
+            Some(&(delta, _, _)) => base.saturating_add(delta).clamp(0, 9_000_000_000),
+            None => base,
         }
     }
 
@@ -194,10 +205,10 @@ impl Pipeline {
             return;
         }
         let mut mutations = Vec::with_capacity(exp_tertunda.len() + energi_tertunda.len());
-        for (jid, exp) in &exp_tertunda {
-            mutations.push(oktz_plugin_api::Mutation::SetUser {
+        for (jid, delta) in &exp_tertunda {
+            mutations.push(oktz_plugin_api::Mutation::AddExp {
                 jid: jid.clone(),
-                data: serde_json::json!({ "exp": exp }),
+                amount: *delta,
             });
         }
         for (jid, pending) in &energi_tertunda {
@@ -239,44 +250,11 @@ impl Pipeline {
     /// dipanggil saat flush menemukan level-up tertunda.
     pub(super) async fn kirim_notif_levelup(
         &self,
-        m: &InboundMessage,
+        _m: &InboundMessage,
         caller: &Caller,
         user: &Value,
         new_level: i64,
     ) {
-        // Stat rpg level-up ditulis di sini (patch, bukan menunggu flush —
-        // flush exp hanya menulis `exp` skalar) sebelum gate notifikasi:
-        // `levelupNotif === false` hanya mematikan pesan, bukan stat.
-        let mut rpg = user
-            .get("rpg")
-            .and_then(Value::as_object)
-            .cloned()
-            .unwrap_or_default();
-        let max_health = 100 + (new_level - 1) * 10;
-        let max_mana = 100 + (new_level - 1) * 5;
-        let max_stamina = 100 + (new_level - 1) * 5;
-        rpg.insert("level".into(), serde_json::json!(new_level));
-        rpg.insert("maxHealth".into(), serde_json::json!(max_health));
-        rpg.insert("maxMana".into(), serde_json::json!(max_mana));
-        rpg.insert("maxStamina".into(), serde_json::json!(max_stamina));
-        rpg.insert("health".into(), serde_json::json!(max_health));
-        rpg.insert("mana".into(), serde_json::json!(max_mana));
-        rpg.insert("stamina".into(), serde_json::json!(max_stamina));
-        let data = serde_json::json!({ "rpg": Value::Object(rpg) });
-        if let Err(e) = self.ctx.apply(
-            &[oktz_plugin_api::Mutation::SetUser {
-                jid: caller.sender.clone(),
-                data,
-            }],
-            m.info.timestamp.as_millis(),
-        ) {
-            tracing::warn!(
-                error = %e,
-                "{}",
-                i18n::log_text(i18n_log::PIPELINE_LEVELUP_WRITE_FAILED)
-            );
-        }
-
         if user
             .get("settings")
             .and_then(|s| s.get("levelupNotif"))

@@ -7756,8 +7756,12 @@ async fn exp_terkini_memakai_store_terbaru_saat_buffer_kosong() {
     p.exp_pending
         .lock()
         .unwrap()
-        .insert(MEMBER.to_string(), (200, 1, 2));
-    assert_eq!(p.exp_terkini(MEMBER), 200, "buffer tertunda lebih utama");
+        .insert(MEMBER.to_string(), (85, 1, 2));
+    assert_eq!(
+        p.exp_terkini(MEMBER),
+        200,
+        "buffer delta ditambahkan ke store"
+    );
 }
 
 #[tokio::test]
@@ -8044,4 +8048,144 @@ fn media_url_mengikuti_redirect_302() {
     let hasil = unduh_media_dengan(&agent, &format!("http://{addr}/start")).unwrap();
     assert_eq!(hasil, b"abc");
     server.join().unwrap();
+}
+#[test]
+fn sqlite_store_migrates_json_and_applies_atomic_deltas() {
+    let dir = std::env::temp_dir().join(format!("oktz-sqlite-{}", n()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("settings.json");
+    std::fs::write(
+        &path,
+        r#"{"users":{"628111":{"koin":100,"exp":-1,"energi":5,"rpg":{"love":2}}},"settings":{"selfMode":false}}"#,
+    )
+    .unwrap();
+    let ctx = StoreContext::open_sqlite(&path).unwrap();
+    ctx.apply(
+        &[
+            Mutation::AddKoin {
+                jid: "628111@s.whatsapp.net".into(),
+                amount: 50,
+            },
+            Mutation::AddKoin {
+                jid: "628111@s.whatsapp.net".into(),
+                amount: 25,
+            },
+            Mutation::AddExp {
+                jid: "628111@s.whatsapp.net".into(),
+                amount: 500,
+            },
+            Mutation::AddEnergi {
+                jid: "628111@s.whatsapp.net".into(),
+                amount: 10,
+                fallback: 99_999,
+            },
+            Mutation::AddRpg {
+                jid: "628111@s.whatsapp.net".into(),
+                key: "love".into(),
+                amount: 3,
+            },
+        ],
+        1_000,
+    )
+    .unwrap();
+    let user = ctx.user_entry("628111@s.whatsapp.net");
+    assert_eq!(user["koin"], json!(175));
+    assert_eq!(user["exp"], json!(-1));
+    assert_eq!(user["energi"], json!(15));
+    assert_eq!(user["rpg"]["love"], json!(5));
+    assert_eq!(ctx.settings_entry()["selfMode"], json!(false));
+
+    let reopened = StoreContext::open_sqlite(&path).unwrap();
+    assert_eq!(
+        reopened.user_entry("628111@s.whatsapp.net")["koin"],
+        json!(175)
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn hidden_koin_delta_uses_store_balance_not_the_stale_absolute_field() {
+    let ctx = StoreContext::new(store_with(
+        "delta-target",
+        r#"{"users":{"628999":{"koin":100}}}"#,
+    ));
+    ctx.apply(
+        &[Mutation::SetUser {
+            jid: "628999@s.whatsapp.net".into(),
+            data: json!({ "koin": 999_999, "_koinDelta": 50 }),
+        }],
+        1_000,
+    )
+    .unwrap();
+    assert_eq!(ctx.user_entry("628999@s.whatsapp.net")["koin"], json!(150));
+}
+#[tokio::test]
+async fn boot_sync_merges_remote_and_local_when_both_filled() {
+    let dir = std::env::temp_dir().join(format!("oktz-turso-merge-{}", n()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("settings.json");
+    std::fs::write(&path, r#"{"settings":{"selfMode":false}}"#).unwrap();
+    let wiring = crate::bot::wiring_from(&path, Vec::<String>::new(), "bot").unwrap();
+
+    let db = libsql::Builder::new_local(":memory:")
+        .build()
+        .await
+        .unwrap();
+    let conn = db.connect().unwrap();
+    let t = oktz_store::turso::TursoStore::with_conn(conn.clone());
+    t.ensure_tables(&conn).await.unwrap();
+    t.put_store(
+        &conn,
+        "users",
+        &serde_json::json!({"628111": {"koin": 9, "lastSeen": "2026-01-01T00:00:00.000Z"}}),
+    )
+    .await
+    .unwrap();
+    t.put_store(
+        &conn,
+        "settings",
+        &serde_json::json!({"premiumUsers": ["628111"]}),
+    )
+    .await
+    .unwrap();
+
+    wiring.boot_sync_turso(&t, &conn).await.unwrap();
+    let users = t.load_store(&conn, "users").await.unwrap().unwrap();
+    assert_eq!(users["628111"]["koin"], 9, "user remote tidak boleh hilang");
+    let settings = t.load_store(&conn, "settings").await.unwrap().unwrap();
+    assert_eq!(settings["premiumUsers"], serde_json::json!(["628111"]));
+    assert_eq!(settings["selfMode"], false);
+    let local = JsonStore::open(&path).unwrap();
+    assert_eq!(local.all()["users"]["628111"]["koin"], 9);
+    assert_eq!(local.all()["settings"]["premiumUsers"][0], "628111");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+#[test]
+fn add_energi_uses_fallback_when_the_field_or_row_is_missing() {
+    let ctx = StoreContext::new(store_with("energi-fallback", r#"{"users":{"628111":{}}}"#));
+    ctx.apply(
+        &[Mutation::AddEnergi {
+            jid: "628111@s.whatsapp.net".into(),
+            amount: -50,
+            fallback: 0,
+        }],
+        1_000,
+    )
+    .unwrap();
+    assert_eq!(ctx.user_entry("628111@s.whatsapp.net")["energi"], json!(0));
+    ctx.apply(
+        &[Mutation::AddEnergi {
+            jid: "628222@s.whatsapp.net".into(),
+            amount: 100,
+            fallback: 99_999,
+        }],
+        1_000,
+    )
+    .unwrap();
+    assert_eq!(
+        ctx.user_entry("628222@s.whatsapp.net")["energi"],
+        json!(100_099)
+    );
 }

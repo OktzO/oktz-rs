@@ -3,7 +3,6 @@
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
 use crate::common::jid_number;
-use crate::user::exp::calculate_level;
 
 const MAX_EXP: i64 = 9_000_000_000;
 
@@ -76,55 +75,6 @@ pub fn addexp(ctx: Ctx) -> Reply {
     }
     let amount = amount.min(MAX_EXP);
 
-    // Bug di plugin ini yang sengaja dibiarkan agar tidak
-    // tidak ada di port ini; `checkAndNotifyLevelUp` yang tersisa efeknya
-    // cuma kolom `rpg` di bawah.
-    //
-    // `Keterbatasan:` `user` di plugin ini adalah row TARGET, sedangkan `Ctx` hanya
-    // membawa row pengirim. Exp yang dijumlahkan dan ditulis di sini milik
-    // pengirim; tambahkan `user_entry(jid)` ke `Ctx` kalau router mau
-    // menghitung dari row target.
-    let old = ctx
-        .user_field("exp")
-        .and_then(serde_json::Value::as_i64)
-        .unwrap_or(0);
-    let new_exp = if old == -1 {
-        -1
-    } else {
-        (old + amount).clamp(0, MAX_EXP)
-    };
-
-    // `user.rpg = {}` dulu, lalu `user.rpg.level` +
-    let mut rpg = ctx
-        .user_field("rpg")
-        .and_then(|v| v.as_object().cloned())
-        .unwrap_or_default();
-    let new_level = calculate_level(new_exp);
-    if new_level > calculate_level(old) {
-        rpg.insert("level".into(), serde_json::json!(new_level));
-        rpg.insert(
-            "maxHealth".into(),
-            serde_json::json!(100 + (new_level - 1) * 10),
-        );
-        rpg.insert(
-            "maxMana".into(),
-            serde_json::json!(100 + (new_level - 1) * 5),
-        );
-        rpg.insert(
-            "maxStamina".into(),
-            serde_json::json!(100 + (new_level - 1) * 5),
-        );
-        rpg.insert(
-            "health".into(),
-            serde_json::json!(100 + (new_level - 1) * 10),
-        );
-        rpg.insert("mana".into(), serde_json::json!(100 + (new_level - 1) * 5));
-        rpg.insert(
-            "stamina".into(),
-            serde_json::json!(100 + (new_level - 1) * 5),
-        );
-    }
-
     Reply::text(ctx.tr_fill(
         "plugins.addexp.kd878cc7e17",
         &[
@@ -133,9 +83,9 @@ pub fn addexp(ctx: Ctx) -> Reply {
         ],
     ))
     .with_reaction("✅")
-    .with_mutation(Mutation::SetUser {
-        jid: ctx.sender.clone(),
-        data: serde_json::json!({ "exp": new_exp, "rpg": rpg }),
+    .with_mutation(Mutation::AddExp {
+        jid: target,
+        amount,
     })
 }
 
@@ -170,18 +120,8 @@ mod tests {
     fn written(r: &Reply) -> (String, i64) {
         assert_eq!(r.mutations().len(), 1);
         match &r.mutations()[0] {
-            Mutation::SetUser { jid, data } => {
-                assert!(data.get("rpg").is_some(), "rpg ikut ditulis");
-                (jid.clone(), data["exp"].as_i64().expect("exp angka"))
-            }
-            other => panic!("harus SetUser, dapat {other:?}"),
-        }
-    }
-
-    fn written_rpg(r: &Reply) -> Value {
-        match &r.mutations()[0] {
-            Mutation::SetUser { data, .. } => data["rpg"].clone(),
-            other => panic!("harus SetUser, dapat {other:?}"),
+            Mutation::AddExp { jid, amount } => (jid.clone(), *amount),
+            other => panic!("harus AddExp, dapat {other:?}"),
         }
     }
 
@@ -226,7 +166,7 @@ mod tests {
     #[test]
     fn a_bare_amount_writes_to_the_sender() {
         let r = run("10000", serde_json::json!({ "exp": 5_000 }), None);
-        assert_eq!(written(&r), (SENDER.to_string(), 15_000));
+        assert_eq!(written(&r), (SENDER.to_string(), 10_000));
         assert!(text_of(&r).contains("*10.00K*"), "{}", text_of(&r));
         assert!(text_of(&r).contains("ke *@628111*"), "{}", text_of(&r));
     }
@@ -252,8 +192,7 @@ mod tests {
         };
         let r = (oktz_plugin_api::find("addexp").unwrap().handler)(ctx);
         assert!(text_of(&r).contains("ke *@628999*"), "{}", text_of(&r));
-        // tidak "dikoreksi" tanpa sengaja.
-        assert_eq!(written(&r).0, SENDER);
+        assert_eq!(written(&r), (OTHER.to_string(), 250));
     }
 
     #[test]
@@ -264,9 +203,9 @@ mod tests {
     }
 
     #[test]
-    fn an_unlimited_exp_user_keeps_minus_one() {
+    fn an_unlimited_exp_user_still_gets_the_delta_mutation() {
         let r = run("500", serde_json::json!({ "exp": -1 }), None);
-        assert_eq!(written(&r).1, -1);
+        assert_eq!(written(&r), (SENDER.to_string(), 500));
     }
 
     #[test]
@@ -288,35 +227,19 @@ mod tests {
     }
 
     #[test]
-    fn rpg_stats_are_written_only_when_the_level_actually_rises() {
-        // exp 9.999 → 10.009 lewat 10.000: level 1 → 2, jadi stats ikut.
-        let up = run("10", serde_json::json!({ "exp": 9_999 }), None);
-        let rpg = written_rpg(&up);
+    fn level_up_stats_are_applied_atomically_by_the_store() {
+        let mut users = serde_json::json!({ "628111": { "exp": 9_999, "rpg": { "gold": 12 } } });
+        oktz_wa::pipeline::apply_set_user(
+            &mut users,
+            "628111",
+            &serde_json::json!({ "exp": 10, "_expDelta": 10 }),
+            0,
+        );
+        let rpg = &users["628111"]["rpg"];
         assert_eq!(rpg["level"], serde_json::json!(2));
         assert_eq!(rpg["maxHealth"], serde_json::json!(110));
         assert_eq!(rpg["maxMana"], serde_json::json!(105));
         assert_eq!(rpg["maxStamina"], serde_json::json!(105));
-        assert_eq!(rpg["health"], serde_json::json!(110));
-        assert_eq!(rpg["mana"], serde_json::json!(105));
-        assert_eq!(rpg["stamina"], serde_json::json!(105));
-
-        // Masih level 1 → `rpg` tetap object kosong, tanpa field level.
-        let flat = run("10", serde_json::json!({ "exp": 0 }), None);
-        assert_eq!(written_rpg(&flat), serde_json::json!({}));
-    }
-
-    #[test]
-    fn existing_rpg_fields_survive_the_write() {
-        let r = run(
-            "1",
-            serde_json::json!({ "exp": 0, "rpg": { "gold": 12 } }),
-            None,
-        );
-        let rpg = written_rpg(&r);
-        assert_eq!(
-            rpg["gold"],
-            serde_json::json!(12),
-            "field lain tidak boleh hilang"
-        );
+        assert_eq!(rpg["gold"], serde_json::json!(12));
     }
 }

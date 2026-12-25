@@ -50,15 +50,16 @@ fn help(prefix: &str) -> String {
 /// JID di luar keduanya dianggap tidak ada.
 fn stored_energi(ctx: &Ctx, jid: &str) -> Option<i64> {
     let entry = if jid == ctx.sender {
-        Some(&ctx.user_data)
+        Some(ctx.user_data.clone())
     } else {
-        ctx.roster
-            .participants
-            .iter()
-            .find(|p| p.jid == jid)
-            .map(|p| &p.data)
+        ctx.user_entry(jid).or_else(|| {
+            ctx.roster
+                .participants
+                .iter()
+                .find(|p| p.jid == jid)
+                .map(|p| p.data.clone())
+        })
     };
-    // Row yang ada tanpa field `energi` dihitung 0.
     let entry = entry?;
     if entry.is_null() {
         return None;
@@ -131,9 +132,10 @@ pub fn delenergi(ctx: Ctx) -> Reply {
 
     Reply::text(detail(jid_number(&target), amount_label, new_energi))
         .with_reaction("✅")
-        .with_mutation(Mutation::SetUser {
+        .with_mutation(Mutation::AddEnergi {
             jid: target,
-            data: serde_json::json!({ "energi": new_energi }),
+            amount: -amount_label,
+            fallback: 0,
         })
 }
 
@@ -167,10 +169,8 @@ mod tests {
     fn written(r: &Reply) -> (String, i64) {
         assert_eq!(r.mutations().len(), 1);
         match &r.mutations()[0] {
-            Mutation::SetUser { jid, data } => {
-                (jid.clone(), data["energi"].as_i64().expect("energi angka"))
-            }
-            other => panic!("harus SetUser, dapat {other:?}"),
+            Mutation::AddEnergi { jid, amount, .. } => (jid.clone(), *amount),
+            other => panic!("harus AddEnergi, dapat {other:?}"),
         }
     }
 
@@ -211,7 +211,7 @@ mod tests {
     #[test]
     fn a_bare_amount_subtracts_from_the_sender() {
         let r = run("50", serde_json::json!({ "energi": 200 }), None);
-        assert_eq!(written(&r), (SENDER.to_string(), 150));
+        assert_eq!(written(&r), (SENDER.to_string(), -50));
         let t = text_of(&r);
         assert!(t.contains("┃ 👤 ᴜsᴇʀ: @628111"), "{t}");
         assert!(t.contains("┃ ➖ ᴋᴜʀᴀɴɢ: *-50*"), "{t}");
@@ -221,7 +221,7 @@ mod tests {
     #[test]
     fn subtracting_beyond_zero_clamps_at_zero() {
         let r = run("500", serde_json::json!({ "energi": 10 }), None);
-        assert_eq!(written(&r).1, 0);
+        assert_eq!(written(&r).1, -500);
         assert!(text_of(&r).contains("┃ ⚡ sɪsᴀ: *0*"), "{}", text_of(&r));
     }
 
@@ -229,7 +229,7 @@ mod tests {
     fn an_unlimited_user_first_drops_to_twenty_five() {
         // Energi unlimited tidak disentuh.
         let r = run("50", serde_json::json!({ "energi": -1 }), None);
-        assert_eq!(written(&r).1, 0, "25 - 50 dijepit ke 0");
+        assert_eq!(written(&r).1, -50, "25 - 50 dijepit ke 0 di store");
     }
 
     #[test]
@@ -246,7 +246,7 @@ mod tests {
     #[test]
     fn a_stored_row_without_the_field_counts_as_zero() {
         let r = run("50", serde_json::json!({}), None);
-        assert_eq!(written(&r), (SENDER.to_string(), 0));
+        assert_eq!(written(&r), (SENDER.to_string(), -50));
     }
 
     #[test]

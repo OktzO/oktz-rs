@@ -527,15 +527,12 @@ pub fn wiring_from_shared(
 ) -> Result<PipelineWiring> {
     let ctx = match shared {
         Some(ctx) => (**ctx).clone(),
-        None => {
-            let store = JsonStore::open(settings).with_context(|| {
-                i18n::log_fill(
-                    i18n_log::BOT_SETTINGS_OPEN_FAILED,
-                    &[("path", &settings.display().to_string())],
-                )
-            })?;
-            StoreContext::new(Arc::new(store))
-        }
+        None => StoreContext::open_sqlite(settings).with_context(|| {
+            i18n::log_fill(
+                i18n_log::BOT_SETTINGS_OPEN_FAILED,
+                &[("path", &settings.display().to_string())],
+            )
+        })?,
     };
     let (backup_root, backup_settings_rel) = backup_paths(settings);
     Ok(PipelineWiring {
@@ -565,6 +562,41 @@ pub fn wiring_from_shared(
         dihentikan: AtomicBool::new(false),
         session_scope: "main".to_string(),
     })
+}
+
+fn entity_timestamp(v: &Value) -> &str {
+    v.get("lastSeen").and_then(Value::as_str).unwrap_or("")
+}
+
+fn merge_entity_store(local: Option<&Value>, remote: &Value) -> Value {
+    let Some(remote_obj) = remote.as_object() else {
+        return local.cloned().unwrap_or_else(|| remote.clone());
+    };
+    let mut out = remote_obj.clone();
+    if let Some(local_obj) = local.and_then(Value::as_object) {
+        for (key, lv) in local_obj {
+            match out.get(key) {
+                Some(rv) if entity_timestamp(lv) < entity_timestamp(rv) => {}
+                _ => {
+                    out.insert(key.clone(), lv.clone());
+                }
+            }
+        }
+    }
+    Value::Object(out)
+}
+
+fn merge_settings_store(local: Option<&Value>, remote: &Value) -> Value {
+    let Some(remote_obj) = remote.as_object() else {
+        return local.cloned().unwrap_or_else(|| remote.clone());
+    };
+    let mut out = remote_obj.clone();
+    if let Some(local_obj) = local.and_then(Value::as_object) {
+        for (key, lv) in local_obj {
+            out.insert(key.clone(), lv.clone());
+        }
+    }
+    Value::Object(out)
 }
 
 impl PipelineWiring {
@@ -726,11 +758,34 @@ impl PipelineWiring {
                     );
                 }
             }
-            (true, true) => ui::sistem(
-                "turso",
-                ui::CYAN,
-                &i18n::log_text(i18n_log::BOT_TURSO_MANUAL),
-            ),
+            (true, true) => {
+                let local = self.ctx.snapshot().all().clone();
+                let mut merged = local.as_object().cloned().unwrap_or_default();
+                for k in t.list_store_keys(conn).await? {
+                    let Some(remote) = t.load_store(conn, &k).await? else {
+                        continue;
+                    };
+                    let value = match k.as_str() {
+                        "users" | "groups" => merge_entity_store(merged.get(&k), &remote),
+                        "settings" => merge_settings_store(merged.get(&k), &remote),
+                        _ => merged.get(&k).cloned().unwrap_or(remote),
+                    };
+                    merged.insert(k, value);
+                }
+                let loads: Vec<(String, Value)> = merged.into_iter().collect();
+                self.ctx.restore_all(loads)?;
+                let snapshot = self.ctx.snapshot();
+                if let Some(obj) = snapshot.all().as_object() {
+                    for (k, v) in obj {
+                        t.put_store(conn, k, v).await?;
+                    }
+                }
+                ui::sistem(
+                    "turso",
+                    ui::CYAN,
+                    &i18n::log_text(i18n_log::BOT_TURSO_MANUAL),
+                );
+            }
             (false, false) => {}
         }
         let metas = t.list_database_files(conn).await?;
@@ -2343,7 +2398,7 @@ mod tests {
             .into_iter()
             .map(|m| m.path)
             .collect();
-        assert_eq!(metas, vec!["main/prefix.json"]);
+        assert_eq!(metas, vec!["main/prefix.json", "main/settings.sqlite3"]);
         let prefix = t
             .get_database_file(&conn, "main/prefix.json")
             .await

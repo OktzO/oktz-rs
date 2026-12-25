@@ -61,7 +61,10 @@ pub fn marry(ctx: Ctx) -> Reply {
         };
     }
 
-    let mut partner_rpg = roster_rpg(&ctx, &target);
+    let mut partner_rpg = ctx
+        .user_entry(&target)
+        .and_then(|u| u.get("rpg").and_then(Value::as_object).cloned())
+        .unwrap_or_else(|| roster_rpg(&ctx, &target));
     if partner_rpg
         .get("spouse")
         .and_then(Value::as_str)
@@ -103,7 +106,7 @@ pub fn marry(ctx: Ctx) -> Reply {
     .mutating(vec![
         Mutation::SetUser {
             jid: ctx.sender.clone(),
-            data: serde_json::json!({ "koin": koin - MARRIAGE_COST, "rpg": rpg }),
+            data: serde_json::json!({ "koin": koin - MARRIAGE_COST, "_koinDelta": -MARRIAGE_COST, "rpg": rpg }),
         },
         Mutation::SetUser {
             jid: target,

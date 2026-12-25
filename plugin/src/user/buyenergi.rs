@@ -6,7 +6,7 @@ use serde_json::{Map, Value};
 
 use crate::common::{int_field, parse_int};
 use crate::tools::kalkulatormbg::thousands_id;
-use crate::user::energi::UNLIMITED;
+use crate::user::energi::{ENERGI_DEFAULT, ENERGI_PREMIUM, UNLIMITED};
 
 pub(crate) const PRICE_PER_ENERGI: i64 = 100;
 
@@ -81,6 +81,20 @@ fn success(amount: i64, total: i64, new_energi: i64, new_koin: i64) -> String {
 pub fn buyenergi(ctx: Ctx) -> Reply {
     let amount = ctx.args.first().and_then(|a| parse_int(a)).unwrap_or(0);
     let koin = int_field(&ctx, "koin");
+    let tier = if ctx.is_premium
+        || ctx
+            .user_field("isPremium")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    {
+        ENERGI_PREMIUM
+    } else {
+        ENERGI_DEFAULT
+    };
+    let current_energi = ctx
+        .user_field("energi")
+        .and_then(Value::as_i64)
+        .unwrap_or(tier);
 
     if amount <= 0 {
         return Reply::text(help(&ctx, koin));
@@ -99,17 +113,16 @@ pub fn buyenergi(ctx: Ctx) -> Reply {
         data: Value::Object(data),
     };
 
-    if int_field(&ctx, "energi") == UNLIMITED {
+    if current_energi == UNLIMITED {
         return Reply::text(UNLIMITED_BALASAN)
             .with_reaction("✅")
             .with_mutation(write(data));
     }
 
-    // jadi energi tidak ikut ditulis di data.
     let new_energi = if unlimited_energi(&ctx) {
         UNLIMITED
     } else {
-        let new = (int_field(&ctx, "energi") + amount).max(0);
+        let new = (current_energi + amount).max(0);
         data.insert("energi".into(), serde_json::json!(new));
         new
     };
@@ -379,5 +392,23 @@ mod tests {
         };
         let r = (oktz_plugin_api::find("buyenergi").unwrap().handler)(ctx);
         assert_eq!(write_of(&r).unwrap()["energi"], serde_json::json!(11));
+    }
+    #[test]
+    fn a_missing_energi_field_starts_from_the_free_tier_not_zero() {
+        let r = run(&["10"], serde_json::json!({"koin": 1_000_000}), false);
+        let data = write_of(&r).expect("harus menulis");
+        assert_eq!(data["energi"], serde_json::json!(100_009));
+        assert_eq!(data["koin"], serde_json::json!(999_000));
+    }
+
+    #[test]
+    fn a_premium_missing_energi_starts_from_the_premium_tier() {
+        let r = run(
+            &["10"],
+            serde_json::json!({"koin": 1_000_000, "isPremium": true}),
+            false,
+        );
+        let data = write_of(&r).expect("harus menulis");
+        assert_eq!(data["energi"], serde_json::json!(100_000_009));
     }
 }

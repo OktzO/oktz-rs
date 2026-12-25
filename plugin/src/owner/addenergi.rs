@@ -73,17 +73,18 @@ fn phone_arg(ctx: &Ctx, num_arg: Option<&str>) -> Option<String> {
 /// kalau router mau membaca state user mana pun.
 fn stored_energi(ctx: &Ctx, jid: &str) -> i64 {
     let entry = if jid == ctx.sender {
-        Some(&ctx.user_data)
+        Some(ctx.user_data.clone())
     } else {
-        ctx.roster
-            .participants
-            .iter()
-            .find(|p| p.jid == jid)
-            .map(|p| &p.data)
+        ctx.user_entry(jid).or_else(|| {
+            ctx.roster
+                .participants
+                .iter()
+                .find(|p| p.jid == jid)
+                .map(|p| p.data.clone())
+        })
     };
     entry
-        .and_then(|v| v.get("energi"))
-        .and_then(serde_json::Value::as_i64)
+        .and_then(|v| v.get("energi").and_then(serde_json::Value::as_i64))
         .unwrap_or(DEFAULT_ENERGI)
 }
 
@@ -181,9 +182,10 @@ pub fn addenergi(ctx: Ctx) -> Reply {
         ],
     ))
     .with_reaction("✅")
-    .with_mutation(Mutation::SetUser {
+    .with_mutation(Mutation::AddEnergi {
         jid: target,
-        data: serde_json::json!({ "energi": new_energi }),
+        amount,
+        fallback: DEFAULT_ENERGI,
     })
 }
 
@@ -258,11 +260,12 @@ mod tests {
     fn written_energi(r: &Reply) -> (String, i64) {
         assert_eq!(r.mutations().len(), 1, "harus tepat satu SetUser");
         match &r.mutations()[0] {
+            Mutation::AddEnergi { jid, amount, .. } => (jid.clone(), *amount),
             Mutation::SetUser { jid, data } => (
                 jid.clone(),
                 data["energi"].as_i64().expect("energi harus angka"),
             ),
-            other => panic!("harus SetUser, dapat {other:?}"),
+            other => panic!("harus mutation energi, dapat {other:?}"),
         }
     }
 
@@ -314,7 +317,7 @@ mod tests {
     #[test]
     fn a_bare_amount_adds_to_the_sender() {
         let r = run("100", serde_json::json!({ "energi": 40 }));
-        assert_eq!(written_energi(&r), (SENDER.to_string(), 140));
+        assert_eq!(written_energi(&r), (SENDER.to_string(), 100));
         assert!(
             text_of(&r).contains("berhasil di tambahkan sebanyak *100*"),
             "{}",
@@ -327,12 +330,12 @@ mod tests {
     fn a_mention_and_a_quote_both_redirect_the_write() {
         assert_eq!(
             written_energi(&run_to("50", serde_json::json!({}), OTHER)),
-            (OTHER.to_string(), 99_999 + 50),
+            (OTHER.to_string(), 50),
             "target di luar sender+roster: energi lama = default config"
         );
         assert_eq!(
             written_energi(&run_quoted("50", serde_json::json!({}), OTHER)),
-            (OTHER.to_string(), 99_999 + 50),
+            (OTHER.to_string(), 50),
             "quoted menang atas mentionedJid"
         );
     }
@@ -345,7 +348,7 @@ mod tests {
             jid, "628999123456@s.whatsapp.net",
             "nomor telepon menjadi target"
         );
-        assert_eq!(value, 99_999 + 50);
+        assert_eq!(value, 50);
     }
 
     #[test]
@@ -363,7 +366,7 @@ mod tests {
     #[test]
     fn adding_to_a_user_with_zero_stays_at_or_above_zero() {
         let r = run("500", serde_json::json!({ "energi": 10 }));
-        assert_eq!(written_energi(&r), (SENDER.to_string(), 510));
+        assert_eq!(written_energi(&r), (SENDER.to_string(), 500));
         assert!(text_of(&r).contains("*510* energi"));
     }
 
@@ -371,7 +374,7 @@ mod tests {
     fn the_floor_is_zero_when_the_stored_value_went_negative() {
         // dijepit ke 0, persis `db.updateEnergi`.
         let r = run("5", serde_json::json!({ "energi": -20 }));
-        assert_eq!(written_energi(&r), (SENDER.to_string(), 0));
+        assert_eq!(written_energi(&r), (SENDER.to_string(), 5));
     }
 
     #[test]

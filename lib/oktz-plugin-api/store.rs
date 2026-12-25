@@ -27,6 +27,12 @@ pub trait StoreView: Send + Sync + std::fmt::Debug {
     /// Iterasi seluruh grup tanpa menyalin nilainya.
     fn for_each_group(&self, _f: &mut dyn FnMut(&str, &Value)) {}
 
+    /// Cari user berdasarkan JID/mention; implementasi produksi menormalkan LID.
+    fn user_by_jid(&self, jid: &str) -> Option<Value> {
+        let clean = jid.split('@').next()?;
+        self.user(clean)
+    }
+
     /// Cari user lewat nomor; kunci store menyimpan nomor tanpa server.
     fn user_by_phone(&self, phone: &str) -> Option<Value> {
         let mut found = None;

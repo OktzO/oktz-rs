@@ -49,8 +49,21 @@ fn help(prefix: &str) -> String {
 /// koin user lain tidak terbaca, jadi `db.updateKoin` di sini dijumlahkan
 /// `0` — sama seperti user yang belum punya koin. Tambahkan
 /// `user_entry(jid)` ke `Ctx` kalau router mau membaca row sembarang.
-fn stored_koin(ctx: &Ctx) -> i64 {
-    ctx.user_field("koin")
+fn stored_koin(ctx: &Ctx, target: &str) -> i64 {
+    let row = if target == ctx.sender {
+        ctx.user_data.clone()
+    } else {
+        ctx.user_entry(target)
+            .or_else(|| {
+                ctx.roster
+                    .participants
+                    .iter()
+                    .find(|p| p.jid == target)
+                    .map(|p| p.data.clone())
+            })
+            .unwrap_or(serde_json::Value::Null)
+    };
+    row.get("koin")
         .and_then(serde_json::Value::as_i64)
         .unwrap_or(0)
 }
@@ -90,7 +103,8 @@ pub fn addkoin(ctx: Ctx) -> Reply {
 
     let amount = amount.min(MAX_KOIN);
 
-    if stored_koin(&ctx) == -1 {
+    let current = stored_koin(&ctx, &target);
+    if current == -1 {
         return Reply::Text {
             text: ctx.tr_fill(
                 "plugins.addkoin.kddf6ab6967",
@@ -100,7 +114,6 @@ pub fn addkoin(ctx: Ctx) -> Reply {
         };
     }
 
-    let new_koin = (stored_koin(&ctx) + amount).clamp(0, MAX_KOIN);
     Reply::text(ctx.tr_fill(
         "plugins.addkoin.k7676272fb3",
         &[
@@ -109,9 +122,9 @@ pub fn addkoin(ctx: Ctx) -> Reply {
         ],
     ))
     .with_reaction("✅")
-    .with_mutation(Mutation::SetUser {
+    .with_mutation(Mutation::AddKoin {
         jid: target,
-        data: serde_json::json!({ "koin": new_koin }),
+        amount,
     })
 }
 
@@ -145,10 +158,8 @@ mod tests {
     fn written(r: &Reply) -> (String, i64) {
         assert_eq!(r.mutations().len(), 1);
         match &r.mutations()[0] {
-            Mutation::SetUser { jid, data } => {
-                (jid.clone(), data["koin"].as_i64().expect("koin angka"))
-            }
-            other => panic!("harus SetUser, dapat {other:?}"),
+            Mutation::AddKoin { jid, amount } => (jid.clone(), *amount),
+            other => panic!("harus AddKoin, dapat {other:?}"),
         }
     }
 
@@ -189,7 +200,7 @@ mod tests {
     #[test]
     fn a_bare_amount_adds_to_the_sender_and_reports_the_added_value() {
         let r = run("100000", serde_json::json!({ "koin": 5 }), None);
-        assert_eq!(written(&r), (SENDER.to_string(), 100_005));
+        assert_eq!(written(&r), (SENDER.to_string(), 100_000));
         assert!(
             text_of(&r).contains("sebanyak *100.00K*"),
             "{}",

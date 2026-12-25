@@ -282,6 +282,8 @@ pub struct StoreContext {
     /// Apa yang dibaca pipeline sekarang. Ditukar penuh oleh
     /// [`StoreContext::apply`] setiap kali mutasi ditulis.
     snapshot: Arc<RwLock<Arc<JsonStore>>>,
+    /// Backend SQLite lokal; `None` hanya untuk test/konstruksi JsonStore.
+    sqlite: Option<Arc<Mutex<SqliteBackend>>>,
     /// Lokasi dokumen. Tulis selalu lewat buka-ulang file ini, jadi proses
     /// lain yang menulis file yang sama tidak diam-diam ditimpa.
     pub path: PathBuf,
@@ -306,6 +308,7 @@ impl StoreContext {
         let path = store.path().to_path_buf();
         Self {
             snapshot: Arc::new(RwLock::new(store)),
+            sqlite: None,
             path,
             started: Instant::now(),
             dirty: Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -314,6 +317,47 @@ impl StoreContext {
             bot_id: String::new(),
             is_jadibot: false,
         }
+    }
+
+    /// Buka store dengan SQLite lokal sebagai sumber kebenaran. JSON di path
+    /// tetap ditulis sebagai mirror untuk kompatibilitas backup/plugin lama dan
+    /// menjadi sumber migrasi pertama kali.
+    pub fn open_sqlite(settings_path: &std::path::Path) -> anyhow::Result<Self> {
+        let db_path = settings_path.with_extension("sqlite3");
+        let mut backend = SqliteBackend::open(&db_path)?;
+        let json_newer = settings_path.exists()
+            && std::fs::metadata(settings_path)
+                .and_then(|m| m.modified())
+                .ok()
+                .is_some_and(|jm| {
+                    let wal = db_path.with_extension("sqlite3-wal");
+                    let dm = std::fs::metadata(&db_path)
+                        .and_then(|m| m.modified())
+                        .ok()
+                        .into_iter()
+                        .chain(std::fs::metadata(&wal).and_then(|m| m.modified()).ok())
+                        .max();
+                    dm.is_none_or(|d| jm > d)
+                });
+        if (backend
+            .is_empty()
+            .map_err(|e| anyhow::anyhow!("sqlite empty check: {e}"))?
+            || json_newer)
+            && settings_path.exists()
+        {
+            let raw = std::fs::read_to_string(settings_path)?;
+            let root: Value = serde_json::from_str(&raw)?;
+            backend
+                .import_root(&root, 1)
+                .map_err(|e| anyhow::anyhow!("sqlite migrasi: {e}"))?;
+        }
+        let data = backend.load_all()?;
+        let mut store = JsonStore::open(settings_path)?;
+        store.replace(data)?;
+        store.write()?;
+        let mut ctx = Self::new(Arc::new(store));
+        ctx.sqlite = Some(Arc::new(Mutex::new(backend)));
+        Ok(ctx)
     }
 
     pub fn set_bot_context(&mut self, bot_id: &str, is_jadibot: bool) {
@@ -346,6 +390,9 @@ impl StoreContext {
     pub fn apply(&self, mutations: &[Mutation], now_ms: i64) -> Result<usize, StoreWriteError> {
         if mutations.is_empty() {
             return Ok(0);
+        }
+        if let Some(backend) = &self.sqlite {
+            return self.apply_sqlite(backend, mutations, now_ms);
         }
         let mut guard = self.snapshot.write().unwrap_or_else(|e| e.into_inner());
         let inner: &mut JsonStore = match Arc::get_mut(&mut *guard) {
@@ -402,6 +449,44 @@ impl StoreContext {
         Ok(mutations.len())
     }
 
+    fn apply_sqlite(
+        &self,
+        backend: &Arc<Mutex<SqliteBackend>>,
+        mutations: &[Mutation],
+        now_ms: i64,
+    ) -> Result<usize, StoreWriteError> {
+        let changes = {
+            let mut b = backend.lock().unwrap_or_else(|e| e.into_inner());
+            b.apply(mutations, now_ms)?
+        };
+        let mut guard = self.snapshot.write().unwrap_or_else(|e| e.into_inner());
+        let mut fresh = if Arc::get_mut(&mut *guard).is_none() {
+            Some((**guard).clone())
+        } else {
+            None
+        };
+        let target: &mut JsonStore = match fresh.as_mut() {
+            Some(s) => s,
+            None => Arc::get_mut(&mut *guard).expect("arc unik"),
+        };
+        apply_changes(target, &changes);
+        if let Err(e) = target.write() {
+            return Err(StoreWriteError {
+                path: self.path.clone(),
+                detail: i18n::log_fill(
+                    i18n_log::PIPELINE_WRITE_FAILED,
+                    &[("error", &e.to_string())],
+                ),
+            });
+        }
+        if let Some(s) = fresh {
+            *guard = Arc::new(s);
+        }
+        self.dirty.store(true, std::sync::atomic::Ordering::Release);
+        *self.totals.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        Ok(mutations.len())
+    }
+
     /// Ambil dan kosongkan flag kotor sinkronisasi Turso. `true` = ada tulisan
     /// disk sejak take terakhir yang belum tentu sampai Turso.
     pub fn take_dirty_turso(&self) -> bool {
@@ -433,6 +518,15 @@ impl StoreContext {
             return Ok(0);
         }
         let n = loads.len();
+        if let Some(backend) = &self.sqlite {
+            let mut root = serde_json::Map::new();
+            for (k, v) in &loads {
+                root.insert(k.clone(), v.clone());
+            }
+            let mut b = backend.lock().unwrap_or_else(|e| e.into_inner());
+            b.import_root(&Value::Object(root), 1)
+                .map_err(|e| anyhow::anyhow!("sqlite restore: {e}"))?;
+        }
         let mut guard = self.snapshot.write().unwrap_or_else(|e| e.into_inner());
         let mut fresh = JsonStore::open(&self.path)?;
         for (k, v) in loads {
@@ -477,6 +571,28 @@ impl StoreContext {
         }
         Ok(())
     }
+}
+
+fn apply_changes(store: &mut JsonStore, changes: &Changes) {
+    let patch = |store: &mut JsonStore, section: &str, map: &HashMap<String, Option<Value>>| {
+        if let Ok(value) = store.get_or_insert_object(section)
+            && let Some(obj) = value.as_object_mut()
+        {
+            for (key, value) in map {
+                match value {
+                    Some(v) => {
+                        obj.insert(key.clone(), v.clone());
+                    }
+                    None => {
+                        obj.remove(key);
+                    }
+                }
+            }
+        }
+    };
+    patch(store, "settings", &changes.settings);
+    patch(store, "groups", &changes.groups);
+    patch(store, "users", &changes.users);
 }
 
 /// Mutasi gagal ditulis. Path ikut dibawa supaya log menyebut file yang
@@ -558,8 +674,187 @@ pub(super) fn apply_mutation(
                 groups.remove(key);
             }
         }
+        Mutation::AddKoin { jid, amount } => {
+            apply_user_op(store, jid, now_ms, path.clone(), None, |u| {
+                mutate_koin(u, *amount)
+            })?;
+        }
+        Mutation::AddExp { jid, amount } => {
+            apply_user_op(store, jid, now_ms, path.clone(), None, |u| {
+                mutate_exp(u, *amount)
+            })?;
+        }
+        Mutation::AddEnergi {
+            jid,
+            amount,
+            fallback,
+        } => {
+            apply_user_op(store, jid, now_ms, path.clone(), Some(*fallback), |u| {
+                mutate_energi(u, *amount, *fallback)
+            })?;
+        }
+        Mutation::AddRpg { jid, key, amount } => {
+            apply_user_op(store, jid, now_ms, path.clone(), None, |u| {
+                mutate_rpg(u, key, *amount)
+            })?;
+        }
+        Mutation::AddInventory { jid, item, amount } => {
+            apply_user_op(store, jid, now_ms, path.clone(), None, |u| {
+                mutate_inventory(u, item, *amount)
+            })?;
+        }
     }
     Ok(())
+}
+
+const MAX_KOIN_STORE: i64 = 9_000_000_000_000;
+const MAX_EXP_STORE: i64 = 9_000_000_000;
+
+fn apply_user_op(
+    store: &mut JsonStore,
+    jid: &str,
+    now_ms: i64,
+    path: PathBuf,
+    energi_fallback: Option<i64>,
+    op: impl FnOnce(&mut Value),
+) -> Result<(), StoreWriteError> {
+    let Some(key) = normalize_user_key(jid) else {
+        return Ok(());
+    };
+    let users = store
+        .get_or_insert_object("users")
+        .map_err(|e| StoreWriteError {
+            path: path.clone(),
+            detail: i18n::log_fill(
+                i18n_log::PIPELINE_SET_USER_FAILED,
+                &[("key", key.as_str()), ("error", &e.to_string())],
+            ),
+        })?;
+    let existing = users.get(&key).cloned().unwrap_or(Value::Null);
+    let existing_energi = existing
+        .as_object()
+        .and_then(|o| o.get("energi"))
+        .and_then(Value::as_i64);
+    let mut temp = Value::Object(serde_json::Map::new());
+    if !existing.is_null() {
+        temp.as_object_mut().unwrap().insert(key.clone(), existing);
+    }
+    apply_set_user(&mut temp, &key, &Value::Object(Default::default()), now_ms);
+    if let Some(user) = temp.get_mut(&key) {
+        if let Some(fb) = energi_fallback {
+            let base = existing_energi.unwrap_or(fb);
+            if let Some(u) = user.as_object_mut() {
+                u.insert("energi".into(), Value::from(base));
+            }
+        }
+        op(user);
+    }
+    let user = temp
+        .as_object_mut()
+        .and_then(|m| m.remove(&key))
+        .unwrap_or_else(|| Value::Object(Default::default()));
+    if let Some(root) = users.as_object_mut() {
+        root.insert(key, user);
+    }
+    Ok(())
+}
+
+pub(super) fn mutate_koin(user: &mut Value, amount: i64) {
+    let Some(u) = user.as_object_mut() else {
+        return;
+    };
+    let cur = u.get("koin").and_then(Value::as_i64).unwrap_or(0);
+    let next = if cur == -1 {
+        -1
+    } else {
+        cur.saturating_add(amount).clamp(0, MAX_KOIN_STORE)
+    };
+    u.insert("koin".into(), Value::from(next));
+}
+
+fn mutate_exp_map(u: &mut serde_json::Map<String, Value>, amount: i64) {
+    let old = u.get("exp").and_then(Value::as_i64).unwrap_or(0);
+    if old == -1 {
+        u.insert("exp".into(), Value::from(-1));
+        return;
+    }
+    let next = old.saturating_add(amount).clamp(0, MAX_EXP_STORE);
+    u.insert("exp".into(), Value::from(next));
+    let old_level = old.div_euclid(10_000) + 1;
+    let new_level = next.div_euclid(10_000) + 1;
+    if new_level > old_level {
+        if !u.get("rpg").is_some_and(Value::is_object) {
+            u.insert("rpg".into(), Value::Object(Default::default()));
+        }
+        if let Some(rpg) = u.get_mut("rpg").and_then(Value::as_object_mut) {
+            let max_health = 100 + (new_level - 1) * 10;
+            let max_mana = 100 + (new_level - 1) * 5;
+            let max_stamina = 100 + (new_level - 1) * 5;
+            rpg.insert("level".into(), Value::from(new_level));
+            rpg.insert("maxHealth".into(), Value::from(max_health));
+            rpg.insert("maxMana".into(), Value::from(max_mana));
+            rpg.insert("maxStamina".into(), Value::from(max_stamina));
+            rpg.insert("health".into(), Value::from(max_health));
+            rpg.insert("mana".into(), Value::from(max_mana));
+            rpg.insert("stamina".into(), Value::from(max_stamina));
+        }
+    }
+}
+
+pub(super) fn mutate_exp(user: &mut Value, amount: i64) {
+    let Some(u) = user.as_object_mut() else {
+        return;
+    };
+    mutate_exp_map(u, amount);
+}
+
+pub(super) fn mutate_energi(user: &mut Value, amount: i64, fallback: i64) {
+    let Some(u) = user.as_object_mut() else {
+        return;
+    };
+    let cur = u.get("energi").and_then(Value::as_i64).unwrap_or(fallback);
+    let next = if cur == -1 {
+        if amount < 0 {
+            (25i64.saturating_add(amount)).max(0)
+        } else {
+            -1
+        }
+    } else {
+        cur.saturating_add(amount).max(0)
+    };
+    u.insert("energi".into(), Value::from(next));
+}
+
+pub(super) fn mutate_rpg(user: &mut Value, key: &str, amount: i64) {
+    let Some(u) = user.as_object_mut() else {
+        return;
+    };
+    if !u.get("rpg").is_some_and(Value::is_object) {
+        u.insert("rpg".into(), Value::Object(Default::default()));
+    }
+    if let Some(rpg) = u.get_mut("rpg").and_then(Value::as_object_mut) {
+        let cur = rpg.get(key).and_then(Value::as_i64).unwrap_or(0);
+        rpg.insert(
+            key.to_string(),
+            Value::from(cur.saturating_add(amount).max(0)),
+        );
+    }
+}
+
+pub(super) fn mutate_inventory(user: &mut Value, item: &str, amount: i64) {
+    let Some(u) = user.as_object_mut() else {
+        return;
+    };
+    if !u.get("inventory").is_some_and(Value::is_object) {
+        u.insert("inventory".into(), Value::Object(Default::default()));
+    }
+    if let Some(inv) = u.get_mut("inventory").and_then(Value::as_object_mut) {
+        let cur = inv.get(item).and_then(Value::as_i64).unwrap_or(0);
+        inv.insert(
+            item.to_string(),
+            Value::from(cur.saturating_add(amount).max(0)),
+        );
+    }
 }
 
 /// Terapkan data user ke `users[key]`.
@@ -594,6 +889,9 @@ pub fn apply_set_user(users: &mut Value, key: &str, data: &Value, now_ms: i64) {
         for (k, v) in d {
             if k != ENERGI_DELTA_KEY
                 && k != ENERGI_FALLBACK_KEY
+                && k != KOIN_DELTA_KEY
+                && k != EXP_DELTA_KEY
+                && k != INVENTORY_DELTA_KEY
                 && !USER_SET_OVERRIDDEN.contains(&k.as_str())
             {
                 u.insert(k.clone(), v.clone());
@@ -665,8 +963,34 @@ pub fn apply_set_user(users: &mut Value, key: &str, data: &Value, now_ms: i64) {
     } else {
         u.get("lid").cloned().unwrap_or(Value::Null)
     };
+    let has_koin_delta = data.get(KOIN_DELTA_KEY).and_then(Value::as_i64).is_some();
+    let has_exp_delta = data.get(EXP_DELTA_KEY).and_then(Value::as_i64).is_some();
+    let has_inventory_delta = data.get(INVENTORY_DELTA_KEY).is_some_and(Value::is_object);
     let rpg = merged("rpg");
-    let inventory = merged("inventory");
+    let inventory = if has_inventory_delta {
+        u.get("inventory")
+            .cloned()
+            .filter(Value::is_object)
+            .unwrap_or_else(|| Value::Object(Default::default()))
+    } else {
+        merged("inventory")
+    };
+    let koin_value = if has_koin_delta {
+        u.get("koin")
+            .cloned()
+            .filter(|v| !v.is_null())
+            .unwrap_or_else(|| Value::from(existing_balance))
+    } else {
+        num_or("koin", Value::from(existing_balance))
+    };
+    let exp_value = if has_exp_delta {
+        u.get("exp")
+            .cloned()
+            .filter(|v| !v.is_null())
+            .unwrap_or_else(|| Value::from(0))
+    } else {
+        num_or("exp", Value::from(0))
+    };
 
     // Semua nilai dihitung dulu, lalu ditulis sekali; `num_or`/`merged` membaca
     // `u`, jadi `u.insert` tidak boleh diselang di antara perhitungan.
@@ -678,9 +1002,9 @@ pub fn apply_set_user(users: &mut Value, key: &str, data: &Value, now_ms: i64) {
         ("energi", num_or("energi", Value::from(existing_limit))),
         ("isPremium", num_or("isPremium", Value::from(false))),
         ("isBanned", num_or("isBanned", Value::from(false))),
-        ("exp", num_or("exp", Value::from(0))),
+        ("exp", exp_value),
         ("level", num_or("level", Value::from(1))),
-        ("koin", num_or("koin", Value::from(existing_balance))),
+        ("koin", koin_value),
         ("saldo", num_or("saldo", Value::from(0))),
         (
             "unlockedFeatures",
@@ -714,6 +1038,35 @@ pub fn apply_set_user(users: &mut Value, key: &str, data: &Value, now_ms: i64) {
     // Urutan penulisan field mengikuti skema user yang tersimpan.
     for (k, v) in fields {
         u.insert(k.to_string(), v);
+    }
+
+    if let Some(delta) = data.get(KOIN_DELTA_KEY).and_then(Value::as_i64) {
+        let current = u.get("koin").and_then(Value::as_i64).unwrap_or(0);
+        let next = if current == -1 {
+            -1
+        } else {
+            current.saturating_add(delta).clamp(0, 9_000_000_000_000)
+        };
+        u.insert("koin".to_string(), Value::from(next));
+    }
+
+    if let Some(delta) = data.get(EXP_DELTA_KEY).and_then(Value::as_i64) {
+        mutate_exp_map(u, delta);
+    }
+
+    if let Some(delta) = data.get(INVENTORY_DELTA_KEY).and_then(Value::as_object) {
+        if !u.get("inventory").is_some_and(Value::is_object) {
+            u.insert("inventory".to_string(), Value::Object(Default::default()));
+        }
+        if let Some(inv) = u.get_mut("inventory").and_then(Value::as_object_mut) {
+            for (item, amount) in delta {
+                let Some(amount) = amount.as_i64() else {
+                    continue;
+                };
+                let cur = inv.get(item).and_then(Value::as_i64).unwrap_or(0);
+                inv.insert(item.clone(), Value::from(cur.saturating_add(amount).max(0)));
+            }
+        }
     }
 
     if let Some(delta) = data.get(ENERGI_DELTA_KEY).and_then(Value::as_i64) {
@@ -819,6 +1172,9 @@ pub fn apply_set_group(groups: &mut Value, jid: &str, data: &Value) {
 /// `apply_set_user` berjalan. Tidak pernah ikut tersimpan ke user.
 pub(super) const ENERGI_DELTA_KEY: &str = "_energiDelta";
 pub(super) const ENERGI_FALLBACK_KEY: &str = "_energiFallback";
+pub(super) const KOIN_DELTA_KEY: &str = "_koinDelta";
+pub(super) const EXP_DELTA_KEY: &str = "_expDelta";
+pub(super) const INVENTORY_DELTA_KEY: &str = "_inventoryDelta";
 
 /// Key yang ditulis ulang oleh `apply_set_user`; nilai yang dikirim plugin
 /// untuk key ini dihitung ulang dari `data`/existing/default, bukan disalin
@@ -1078,6 +1434,11 @@ impl oktz_plugin_api::StoreView for StoreSnapshot {
             .get("users")
             .and_then(|users| users.get(key))
             .cloned()
+    }
+
+    fn user_by_jid(&self, jid: &str) -> Option<Value> {
+        let key = normalize_user_key(jid)?;
+        self.user(&key)
     }
 
     fn user_count(&self) -> usize {

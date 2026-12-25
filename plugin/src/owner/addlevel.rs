@@ -79,11 +79,15 @@ pub fn addlevel(ctx: Ctx) -> Reply {
         return Reply::text(help(&ctx.prefix));
     }
 
-    let old_exp = ctx
-        .user_field("exp")
+    let row = if target == ctx.sender {
+        ctx.user_data.clone()
+    } else {
+        ctx.user_entry(&target).unwrap_or(serde_json::Value::Null)
+    };
+    let old_exp = row
+        .get("exp")
         .and_then(serde_json::Value::as_i64)
         .unwrap_or(0);
-    // Tambah exp lalu jepit ke rentang 0..=MAX_EXP.
     let new_exp = if old_exp == -1 {
         -1
     } else {
@@ -94,15 +98,9 @@ pub fn addlevel(ctx: Ctx) -> Reply {
     Reply::text(applied(jid_number(&target), levels, reported_exp))
         .with_reaction("🕕")
         .with_reaction("✅")
-        .with_mutation(Mutation::SetUser {
+        .with_mutation(Mutation::AddExp {
             jid: target,
-            data: serde_json::json!({
-                "exp": new_exp,
-                "rpg": ctx
-                    .user_field("rpg")
-                    .cloned()
-                    .unwrap_or_else(|| serde_json::json!({})),
-            }),
+            amount: levels * EXP_PER_LEVEL,
         })
 }
 
@@ -136,11 +134,8 @@ mod tests {
     fn written_exp(r: &Reply) -> (String, i64) {
         assert_eq!(r.mutations().len(), 1);
         match &r.mutations()[0] {
-            Mutation::SetUser { jid, data } => {
-                assert!(data.get("rpg").is_some(), "rpg ikut ditulis");
-                (jid.clone(), data["exp"].as_i64().expect("exp angka"))
-            }
-            other => panic!("harus SetUser, dapat {other:?}"),
+            Mutation::AddExp { jid, amount } => (jid.clone(), *amount),
+            other => panic!("harus AddExp, dapat {other:?}"),
         }
     }
 
@@ -214,9 +209,10 @@ mod tests {
     }
 
     #[test]
-    fn exp_is_capped_at_nine_billion() {
+    fn exp_is_capped_at_nine_billion_in_the_reply() {
         let r = run("1000", serde_json::json!({ "exp": 8_999_999_999i64 }), None);
-        assert_eq!(written_exp(&r).1, MAX_EXP);
+        assert_eq!(written_exp(&r).1, 1000 * EXP_PER_LEVEL);
+        assert!(text_of(&r).contains("9.000.000.000"), "{}", text_of(&r));
     }
 
     #[test]

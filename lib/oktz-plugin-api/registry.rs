@@ -146,6 +146,28 @@ pub enum Mutation {
     DeleteUser { key: String },
     /// Hapus satu key `groups` apa adanya, tanpa normalisasi JID.
     DeleteGroup { key: String },
+    /// Tambah/kurangi `koin` secara atomik (dijepit 0..9T; `-1` tetap unlimited).
+    AddKoin { jid: String, amount: i64 },
+    /// Tambah/kurangi `exp` secara atomik dan perbarui stat level saat naik.
+    AddExp { jid: String, amount: i64 },
+    /// Tambah/kurangi `energi` secara atomik (`-1` unlimited, fallback tier untuk user baru).
+    AddEnergi {
+        jid: String,
+        amount: i64,
+        fallback: i64,
+    },
+    /// Tambah/kurangi field numerik di objek `rpg` secara atomik.
+    AddRpg {
+        jid: String,
+        key: String,
+        amount: i64,
+    },
+    /// Tambah/kurangi jumlah item di `inventory` secara atomik.
+    AddInventory {
+        jid: String,
+        item: String,
+        amount: i64,
+    },
 }
 
 /// Balasan plugin.
@@ -1537,6 +1559,11 @@ impl Ctx {
     /// `settings.json` lewat [`Ctx::berkas`] kalau ini ada.
     pub fn store(&self) -> Option<&dyn crate::store::StoreView> {
         self.berkas.store_view()
+    }
+
+    /// Row user mana pun dari snapshot store, berdasarkan JID/mention.
+    pub fn user_entry(&self, jid: &str) -> Option<Value> {
+        self.store().and_then(|s| s.user_by_jid(jid))
     }
 
     pub fn db_owners(&self) -> &[String] {
