@@ -2250,14 +2250,14 @@ mod tests {
             .into_iter()
             .map(|m| m.path)
             .collect();
-        assert_eq!(metas, vec!["main/prefix.json", "main/settings.sqlite3"]);
-        let prefix = t
-            .get_database_file(&conn, "main/prefix.json")
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(prefix.kind, "json");
-        assert_eq!(prefix.data, r#"{"prefix":"!"}"#);
+        assert_eq!(metas, vec!["main/oktz.db"]);
+        assert!(
+            t.get_database_file(&conn, "main/prefix.json")
+                .await
+                .unwrap()
+                .is_none(),
+            "file JSON legacy tidak boleh di-backup"
+        );
         assert!(
             t.list_session_scopes(&conn).await.unwrap().is_empty(),
             "session tidak boleh ditulis ke Turso"
@@ -2313,9 +2313,9 @@ mod tests {
         .unwrap();
 
         wiring.boot_sync_turso(&t, &conn).await.unwrap();
-        assert_eq!(
-            std::fs::read_to_string(db_dir.join("main/prefix.json")).unwrap(),
-            r#"{"prefix":"!"}"#
+        assert!(
+            !db_dir.join("main/prefix.json").exists(),
+            "file JSON legacy tidak boleh direstorasi dari Turso"
         );
         assert_eq!(
             std::fs::read_to_string(db_dir.join("main/ada.json")).unwrap(),
@@ -2614,11 +2614,18 @@ mod tests {
             "flush final harus menyimpan stores"
         );
         assert!(
-            t.get_database_file(&conn, "main/prefix.json")
+            t.get_database_file(&conn, "main/oktz.db")
                 .await
                 .unwrap()
                 .is_some(),
-            "flush final harus menyimpan file database"
+            "flush final harus menyimpan snapshot SQLite"
+        );
+        assert!(
+            t.get_database_file(&conn, "main/prefix.json")
+                .await
+                .unwrap()
+                .is_none(),
+            "file JSON legacy tidak boleh disimpan"
         );
         let _ = std::fs::remove_dir_all(&root);
     }

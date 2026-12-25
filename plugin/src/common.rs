@@ -5022,27 +5022,12 @@ mod tests_roster_state {
     }
 
     #[test]
-    fn akses_entries_file_legacy_digabung() {
+    fn akses_entries_ignores_legacy_json_files() {
         use oktz_plugin_api::berkas::{Berkas as _, BerkasPalsu};
         let berkas = BerkasPalsu::baru();
         berkas
             .tulis_teks("database/premium.json", r#"{"premium":["6285"]}"#)
             .unwrap();
-        let ctx = Ctx {
-            settings: serde_json::json!({}),
-            berkas: std::sync::Arc::new(berkas),
-            ..Default::default()
-        };
-        assert_eq!(
-            akses_entries(&ctx, "premiumUsers", &["premium"]),
-            vec![serde_json::json!("6285")]
-        );
-    }
-
-    #[test]
-    fn akses_entries_file_database_main_digabung() {
-        use oktz_plugin_api::berkas::{Berkas as _, BerkasPalsu};
-        let berkas = BerkasPalsu::baru();
         berkas
             .tulis_teks("database/main/premium.json", r#"{"premium":["6286"]}"#)
             .unwrap();
@@ -5051,10 +5036,7 @@ mod tests_roster_state {
             berkas: std::sync::Arc::new(berkas),
             ..Default::default()
         };
-        assert_eq!(
-            akses_entries(&ctx, "premiumUsers", &["premium"]),
-            vec![serde_json::json!("6286")]
-        );
+        assert!(akses_entries(&ctx, "premiumUsers", &["premium"]).is_empty());
     }
 
     #[test]

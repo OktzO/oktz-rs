@@ -95,7 +95,6 @@ pub fn is_backup_file(rel: &str, skip_settings_rel: Option<&str>) -> Option<&'st
     }
     let ext = Path::new(name).extension()?.to_str()?.to_ascii_lowercase();
     match ext.as_str() {
-        "json" => Some("json"),
         "db" | "sqlite" | "sqlite3" => Some("sqlite"),
         _ => None,
     }
@@ -334,23 +333,7 @@ mod tests {
 
         let got = collect_database_files(&root, Some("main/settings.json"));
         let paths: Vec<&str> = got.iter().map(|e| e.path.as_str()).collect();
-        assert_eq!(
-            paths,
-            vec![
-                "cpanel/legacy_sellers.json",
-                "extra/data.db",
-                "main/bad.json",
-                "main/prefix.json"
-            ]
-        );
-
-        let bad = got.iter().find(|e| e.path == "main/bad.json").unwrap();
-        assert_eq!(bad.data, "{rusak", "json rusak tetap dibackup mentah");
-
-        let json = got.iter().find(|e| e.path == "main/prefix.json").unwrap();
-        assert_eq!(json.kind, "json");
-        assert_eq!(json.data, r#"{"prefix":"!"}"#);
-        assert_eq!(json.sha256, content_hash(json.data.as_bytes()));
+        assert_eq!(paths, vec!["extra/data.db"]);
 
         let sql = got.iter().find(|e| e.path == "extra/data.db").unwrap();
         assert_eq!(sql.kind, "sqlite");
