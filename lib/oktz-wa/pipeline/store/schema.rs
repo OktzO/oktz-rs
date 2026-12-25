@@ -7,8 +7,7 @@ use diesel::{RunQueryDsl, sql_query};
 use sha2::{Digest, Sha256};
 
 pub const SCHEMA_VERSION: i64 = 1;
-const STANDARD_COLS: &str =
-    "updated_at INTEGER NOT NULL DEFAULT 0, revision INTEGER NOT NULL DEFAULT 0, deleted INTEGER NOT NULL DEFAULT 0, origin TEXT NOT NULL DEFAULT '', ";
+const STANDARD_COLS: &str = "updated_at INTEGER NOT NULL DEFAULT 0, revision INTEGER NOT NULL DEFAULT 0, deleted INTEGER NOT NULL DEFAULT 0, origin TEXT NOT NULL DEFAULT '', ";
 
 const SYNCED_TABLES: &[(&str, &str)] = &[
     (
@@ -143,10 +142,7 @@ const SYNCED_TABLES: &[(&str, &str)] = &[
         "only_this_groups",
         "chat_jid TEXT PRIMARY KEY, name TEXT, link TEXT, active INTEGER NOT NULL DEFAULT 1",
     ),
-    (
-        "bot_modes",
-        "bot_key TEXT PRIMARY KEY, mode TEXT NOT NULL",
-    ),
+    ("bot_modes", "bot_key TEXT PRIMARY KEY, mode TEXT NOT NULL"),
     (
         "energy_caps",
         "plugin TEXT PRIMARY KEY, cost INTEGER NOT NULL",
@@ -255,10 +251,7 @@ const SYNCED_TABLES: &[(&str, &str)] = &[
         "clan_members",
         "clan_id TEXT NOT NULL REFERENCES clans(id) ON DELETE CASCADE, user_key TEXT NOT NULL, joined_at INTEGER NOT NULL, PRIMARY KEY(clan_id, user_key)",
     ),
-    (
-        "lid_cache",
-        "lid TEXT PRIMARY KEY, pn TEXT NOT NULL",
-    ),
+    ("lid_cache", "lid TEXT PRIMARY KEY, pn TEXT NOT NULL"),
 ];
 
 const LOCAL_TABLES: &[(&str, &str)] = &[
@@ -289,27 +282,83 @@ const LOCAL_TABLES: &[(&str, &str)] = &[
 ];
 
 const ALL_TABLES: &[&str] = &[
-    "schema_migrations", "legacy_values", "users", "user_features", "user_access",
-    "user_cooldowns", "user_settings", "user_afk", "user_social", "user_stats",
-    "user_quests", "user_rpg_misc", "user_rpg", "user_garden_plots", "user_pets",
-    "user_pet_storage", "user_expeditions", "user_enchants", "user_daily_challenge",
-    "user_inventory", "groups", "group_settings", "group_warnings", "group_chat_stats",
-    "group_muted_members", "group_custom_replies", "group_antilink_rules",
-    "group_toxic_words", "settings_typed", "bot_mode_groups", "owner_users",
-    "premium_users", "partner_users", "banned_users", "only_this_groups", "bot_modes",
-    "energy_caps", "premium_caps", "free_caps", "jadibot_sessions", "jadibot_limits",
-    "sewa_global", "sewa_groups", "github_groups", "github_watches",
-    "github_watch_channels", "github_repo_state", "store_products",
-    "store_product_stock_items", "store_lists", "store_transactions", "store_counters",
-    "cpanel_role_entries", "legacy_sellers", "sticker_commands", "notif_schedules",
-    "notif_last_sent", "autoai_personas", "autoai_configs", "guilds", "guild_members",
-    "clans", "clan_members", "lid_cache", "sync_outbox", "sync_tombstones",
-    "migration_cleanup", "sync_meta",
+    "schema_migrations",
+    "legacy_values",
+    "users",
+    "user_features",
+    "user_access",
+    "user_cooldowns",
+    "user_settings",
+    "user_afk",
+    "user_social",
+    "user_stats",
+    "user_quests",
+    "user_rpg_misc",
+    "user_rpg",
+    "user_garden_plots",
+    "user_pets",
+    "user_pet_storage",
+    "user_expeditions",
+    "user_enchants",
+    "user_daily_challenge",
+    "user_inventory",
+    "groups",
+    "group_settings",
+    "group_warnings",
+    "group_chat_stats",
+    "group_muted_members",
+    "group_custom_replies",
+    "group_antilink_rules",
+    "group_toxic_words",
+    "settings_typed",
+    "bot_mode_groups",
+    "owner_users",
+    "premium_users",
+    "partner_users",
+    "banned_users",
+    "only_this_groups",
+    "bot_modes",
+    "energy_caps",
+    "premium_caps",
+    "free_caps",
+    "jadibot_sessions",
+    "jadibot_limits",
+    "sewa_global",
+    "sewa_groups",
+    "github_groups",
+    "github_watches",
+    "github_watch_channels",
+    "github_repo_state",
+    "store_products",
+    "store_product_stock_items",
+    "store_lists",
+    "store_transactions",
+    "store_counters",
+    "cpanel_role_entries",
+    "legacy_sellers",
+    "sticker_commands",
+    "notif_schedules",
+    "notif_last_sent",
+    "autoai_personas",
+    "autoai_configs",
+    "guilds",
+    "guild_members",
+    "clans",
+    "clan_members",
+    "lid_cache",
+    "sync_outbox",
+    "sync_tombstones",
+    "migration_cleanup",
+    "sync_meta",
 ];
 
 const LOCAL_ONLY: &[&str] = &[
-    "schema_migrations", "legacy_values", "sync_outbox", "sync_tombstones",
-    "migration_cleanup", "sync_meta",
+    "schema_migrations",
+    "legacy_values",
+    "sync_outbox",
+    "sync_tombstones",
+    "migration_cleanup",
+    "sync_meta",
 ];
 
 fn ddl_statements() -> Vec<String> {
@@ -322,7 +371,16 @@ fn ddl_statements() -> Vec<String> {
     for (name, body) in LOCAL_TABLES {
         out.push(format!("CREATE TABLE IF NOT EXISTS {name} ({body})"));
     }
-    for table in ["users", "user_garden_plots", "user_expeditions", "user_inventory", "group_warnings", "groups", "guild_members", "clan_members"] {
+    for table in [
+        "users",
+        "user_garden_plots",
+        "user_expeditions",
+        "user_inventory",
+        "group_warnings",
+        "groups",
+        "guild_members",
+        "clan_members",
+    ] {
         let cols = match table {
             "users" => "jid, lid, number, last_seen",
             "user_garden_plots" => "user_key",
@@ -335,7 +393,9 @@ fn ddl_statements() -> Vec<String> {
             _ => "",
         };
         for col in cols.split(", ") {
-            out.push(format!("CREATE INDEX IF NOT EXISTS idx_{table}_{col} ON {table} ({col})"));
+            out.push(format!(
+                "CREATE INDEX IF NOT EXISTS idx_{table}_{col} ON {table} ({col})"
+            ));
         }
     }
     out
@@ -354,14 +414,14 @@ fn schema_checksum() -> String {
 }
 
 fn exec(conn: &mut diesel::sqlite::SqliteConnection, sql: &str) -> Result<(), String> {
-    sql_query(sql).execute(conn).map(|_| ()).map_err(|e| e.to_string())
+    sql_query(sql)
+        .execute(conn)
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 pub fn create_schema(conn: &mut diesel::sqlite::SqliteConnection) -> Result<(), String> {
-    for sql in [
-        "PRAGMA foreign_keys = ON",
-        "PRAGMA busy_timeout = 5000",
-    ] {
+    for sql in ["PRAGMA foreign_keys = ON", "PRAGMA busy_timeout = 5000"] {
         exec(conn, sql)?;
     }
     for sql in ddl_statements() {
@@ -389,9 +449,10 @@ struct NameRow {
 }
 
 pub fn assert_relational_schema(conn: &mut diesel::sqlite::SqliteConnection) -> Result<(), String> {
-    let mut table_rows: Vec<NameRow> = sql_query("SELECT name FROM sqlite_master WHERE type = 'table'")
-        .load(conn)
-        .map_err(|e| e.to_string())?;
+    let mut table_rows: Vec<NameRow> =
+        sql_query("SELECT name FROM sqlite_master WHERE type = 'table'")
+            .load(conn)
+            .map_err(|e| e.to_string())?;
     let mut tables: Vec<String> = table_rows.drain(..).map(|r| r.name).collect();
     tables.sort();
     for required in ALL_TABLES {
@@ -414,9 +475,17 @@ pub fn assert_relational_schema(conn: &mut diesel::sqlite::SqliteConnection) -> 
             .bind::<Text, _>(table.as_str())
             .load(conn)
             .map_err(|e| e.to_string())?;
-        let names: Vec<String> = cols.into_iter().map(|r| r.name.to_ascii_lowercase()).collect();
+        let names: Vec<String> = cols
+            .into_iter()
+            .map(|r| r.name.to_ascii_lowercase())
+            .collect();
         for col in &names {
-            if col == "data" || col == "blobs" || col == "json" || col == "value_json" || col == "extra_json" {
+            if col == "data"
+                || col == "blobs"
+                || col == "json"
+                || col == "value_json"
+                || col == "extra_json"
+            {
                 return Err(format!("kolom JSON/blob terlarang: {table}.{col}"));
             }
         }
@@ -428,10 +497,11 @@ pub fn assert_relational_schema(conn: &mut diesel::sqlite::SqliteConnection) -> 
             }
         }
     }
-    let row: Vec<NameRow> = sql_query("SELECT checksum AS name FROM schema_migrations WHERE version = ?1")
-        .bind::<diesel::sql_types::BigInt, _>(SCHEMA_VERSION)
-        .load(conn)
-        .map_err(|e| e.to_string())?;
+    let row: Vec<NameRow> =
+        sql_query("SELECT checksum AS name FROM schema_migrations WHERE version = ?1")
+            .bind::<diesel::sql_types::BigInt, _>(SCHEMA_VERSION)
+            .load(conn)
+            .map_err(|e| e.to_string())?;
     if row.first().map(|r| r.name.as_str()) != Some(schema_checksum().as_str()) {
         return Err("schema_migrations versi/checksum tidak cocok".into());
     }

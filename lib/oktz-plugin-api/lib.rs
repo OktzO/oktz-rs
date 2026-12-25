@@ -61,8 +61,8 @@ pub use sticker::{
 // Plugin butuh menyusun `Runtime` sendiri di test (untuk menguji jalur
 // config terisi), jadi tipe yang dibaca `Ctx::config()` harus bisa diakses
 // tanpa menambah dependensi baru per crate plugin.
-pub use oktz_core::config;
 pub use mutation::{RpgStat, Scalar, UserFlag, UserSettingKey};
+pub use oktz_core::config;
 pub use registry::{
     AlbumMedia, AnswerHandlerFn, Ctx, HandlerFn, HttpBody, HttpCall, HttpError, HttpGet,
     HttpMethod, HttpResponse, IncomingKind, IncomingMedia, MediaError, MediaFetch, MediaOrigin,

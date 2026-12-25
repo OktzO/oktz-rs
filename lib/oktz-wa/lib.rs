@@ -38,8 +38,9 @@ pub use cards::{biz_node, build_card, build_list};
 pub use creds::{DeviceMapping, inspect_creds};
 pub use pipeline::ReplyTarget;
 pub use pipeline::{
-    ClientSender, Dedup, Identity, MessageSender, Outcome, PendingMedia, Pipeline, PipelineError,
-    RosterSource, SendBox, SendBoxRoster, StoreContext, normalize_user_key,
+    ClientSender, Dedup, Identity, LegacyRemote, MessageSender, MigrationReport, Outcome,
+    PendingMedia, Pipeline, PipelineError, RemoteStoreRow, RosterSource, SendBox, SendBoxRoster,
+    StoreContext, load_remote_legacy, migrate_legacy_db, normalize_user_key,
 };
 pub use pipeline_gate::GateState;
 pub use whatsapp_rust::RunCompletionReason;

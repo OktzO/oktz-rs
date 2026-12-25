@@ -33,7 +33,6 @@ pub struct MigrationReport {
     pub removed_dirs: Vec<PathBuf>,
 }
 
-
 use std::collections::BTreeMap;
 
 use diesel::QueryableByName;
@@ -88,7 +87,9 @@ fn load_old_table(
     } else {
         format!("SELECT \"key\", data FROM {table}")
     };
-    let rows: Vec<KeyData> = diesel::sql_query(sql).load(conn).map_err(|e| e.to_string())?;
+    let rows: Vec<KeyData> = diesel::sql_query(sql)
+        .load(conn)
+        .map_err(|e| e.to_string())?;
     let mut out = BTreeMap::new();
     for row in rows {
         let value: Value = serde_json::from_str(&row.data)
@@ -98,12 +99,22 @@ fn load_old_table(
     Ok(out)
 }
 
-fn load_hybrid(path: &Path) -> Result<(BTreeMap<String, Value>, BTreeMap<String, Value>, BTreeMap<String, Value>), String> {
+fn load_hybrid(
+    path: &Path,
+) -> Result<
+    (
+        BTreeMap<String, Value>,
+        BTreeMap<String, Value>,
+        BTreeMap<String, Value>,
+    ),
+    String,
+> {
     if !path.exists() {
         return Ok((BTreeMap::new(), BTreeMap::new(), BTreeMap::new()));
     }
-    let mut conn = diesel::sqlite::SqliteConnection::establish(path.to_str().ok_or("path db bukan utf8")?)
-        .map_err(|e| format!("buka legacy db {}: {e}", path.display()))?;
+    let mut conn =
+        diesel::sqlite::SqliteConnection::establish(path.to_str().ok_or("path db bukan utf8")?)
+            .map_err(|e| format!("buka legacy db {}: {e}", path.display()))?;
     let users = load_old_table(&mut conn, "users")?;
     let groups = load_old_table(&mut conn, "groups")?;
     let settings = load_old_table(&mut conn, "settings")?;
@@ -264,12 +275,26 @@ fn flatten_value(
             }
         }
         Value::Null => insert_legacy_scalar(conn, scope, owner, path, "null", None, report)?,
-        Value::Bool(b) => insert_legacy_scalar(conn, scope, owner, path, "bool", Some(if *b { "true" } else { "false" }), report)?,
+        Value::Bool(b) => insert_legacy_scalar(
+            conn,
+            scope,
+            owner,
+            path,
+            "bool",
+            Some(if *b { "true" } else { "false" }),
+            report,
+        )?,
         Value::Number(n) => {
-            let kind = if n.is_i64() || n.is_u64() { "int" } else { "real" };
+            let kind = if n.is_i64() || n.is_u64() {
+                "int"
+            } else {
+                "real"
+            };
             insert_legacy_scalar(conn, scope, owner, path, kind, Some(&n.to_string()), report)?;
         }
-        Value::String(s) => insert_legacy_scalar(conn, scope, owner, path, "text", Some(s), report)?,
+        Value::String(s) => {
+            insert_legacy_scalar(conn, scope, owner, path, "text", Some(s), report)?
+        }
     }
     Ok(())
 }
@@ -323,12 +348,36 @@ fn upsert_user_columns(
     let koin = get_i("koin").unwrap_or(balance);
     let energi = get_i("energi").unwrap_or(limit);
     let exp = exp_override.or(get_i("exp")).unwrap_or(0);
-    let level = get_i("level").unwrap_or_else(|| if exp < 0 { 1 } else { exp.div_euclid(10_000) + 1 });
+    let level = get_i("level").unwrap_or_else(|| {
+        if exp < 0 {
+            1
+        } else {
+            exp.div_euclid(10_000) + 1
+        }
+    });
     let clean = key.strip_prefix("lid:").unwrap_or(key);
     let is_lid = key.starts_with("lid:");
-    let jid = get_str("jid").unwrap_or_else(|| if is_lid { String::new() } else { key.to_string() });
-    let lid = get_str("lid").unwrap_or_else(|| if is_lid { clean.to_string() } else { String::new() });
-    let number = get_str("number").unwrap_or_else(|| if is_lid { String::new() } else { key.to_string() });
+    let jid = get_str("jid").unwrap_or_else(|| {
+        if is_lid {
+            String::new()
+        } else {
+            key.to_string()
+        }
+    });
+    let lid = get_str("lid").unwrap_or_else(|| {
+        if is_lid {
+            clean.to_string()
+        } else {
+            String::new()
+        }
+    });
+    let number = get_str("number").unwrap_or_else(|| {
+        if is_lid {
+            String::new()
+        } else {
+            key.to_string()
+        }
+    });
     diesel::sql_query(
         "INSERT INTO users (user_key, jid, lid, number, name, koin, saldo, energi, exp, level, is_premium, is_partner, is_banned, is_registered, reg_name, reg_age, reg_gender, registered_at, last_registered_at, registration_count, has_claimed_register_reward, unregistered_at, last_seen, clan_id, birthday, tempmail, active_days, updated_at, revision, deleted, origin)
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,1,0,'migrate')
@@ -377,7 +426,10 @@ fn upsert_user_rpg(
     let i = |k: &str, d: i64| rpg.get(k).and_then(Value::as_i64).unwrap_or(d);
     let s = |k: &str| rpg.get(k).and_then(Value::as_str).map(str::to_string);
     let garden = rpg.get("garden").and_then(Value::as_object);
-    let max_plots = garden.and_then(|g| g.get("maxPlots")).and_then(Value::as_u64).unwrap_or(3) as i64;
+    let max_plots = garden
+        .and_then(|g| g.get("maxPlots"))
+        .and_then(Value::as_u64)
+        .unwrap_or(3) as i64;
     diesel::sql_query(
         "INSERT INTO user_rpg (user_key, stamina, max_stamina, health, max_health, mana, max_mana, attack, defense, luck, bank, spouse_key, married_at, love, guild_id, last_hourly, garden_max_plots, updated_at, revision, deleted, origin)
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,1,0,'migrate')
@@ -412,7 +464,31 @@ fn import_rpg_children(
     rpg: &Map<String, Value>,
     report: &mut MigrationReport,
 ) -> Result<(), String> {
-    static KNOWN: &[&str] = &["stamina","maxStamina","health","maxHealth","mana","maxMana","attack","defense","luck","bank","spouse","marriedAt","love","guildId","lastHourly","garden","pet","petStorage","expeditions","enchants","dailyChallenge","exp","level"];
+    static KNOWN: &[&str] = &[
+        "stamina",
+        "maxStamina",
+        "health",
+        "maxHealth",
+        "mana",
+        "maxMana",
+        "attack",
+        "defense",
+        "luck",
+        "bank",
+        "spouse",
+        "marriedAt",
+        "love",
+        "guildId",
+        "lastHourly",
+        "garden",
+        "pet",
+        "petStorage",
+        "expeditions",
+        "enchants",
+        "dailyChallenge",
+        "exp",
+        "level",
+    ];
     if let Some(garden) = rpg.get("garden").and_then(Value::as_object) {
         if let Some(plots) = garden.get("plots").and_then(Value::as_array) {
             for (idx, plot) in plots.iter().enumerate() {
@@ -432,7 +508,12 @@ fn import_rpg_children(
     }
     if let Some(pet) = rpg.get("pet").and_then(Value::as_object) {
         let stats = pet.get("stats").and_then(Value::as_object);
-        let si = |k: &str| stats.and_then(|s| s.get(k)).and_then(Value::as_i64).unwrap_or(0);
+        let si = |k: &str| {
+            stats
+                .and_then(|s| s.get(k))
+                .and_then(Value::as_i64)
+                .unwrap_or(0)
+        };
         diesel::sql_query("INSERT INTO user_pets (user_key, pet_type, name, level, exp, hunger, attack, defense, luck, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,1,0,'migrate') ON CONFLICT(user_key) DO UPDATE SET pet_type=excluded.pet_type, name=excluded.name, level=excluded.level, exp=excluded.exp, hunger=excluded.hunger, attack=excluded.attack, defense=excluded.defense, luck=excluded.luck, updated_at=excluded.updated_at")
             .bind::<Text, _>(key)
             .bind::<Text, _>(pet.get("type").and_then(Value::as_str).unwrap_or("cat"))
@@ -510,7 +591,14 @@ fn import_rpg_children(
                     .bind::<Text, _>(key).bind::<Text, _>(k).bind::<Text, _>(match v { Value::Bool(_) => "bool", Value::Number(n) if n.is_i64() => "int", Value::Number(_) => "real", Value::Null => "null", _ => "text" }).bind::<diesel::sql_types::Nullable<Text>, _>(Some(text)).bind::<BigInt, _>(now_ms())
                     .execute(conn).map_err(|e| e.to_string())?;
             } else {
-                flatten_value(conn, "user", key, &format!("rpg/{}", flat_escape(k)), v, report)?;
+                flatten_value(
+                    conn,
+                    "user",
+                    key,
+                    &format!("rpg/{}", flat_escape(k)),
+                    v,
+                    report,
+                )?;
             }
         }
     }
@@ -527,7 +615,46 @@ fn import_user(
         flatten_value(conn, "user", key, "$", value, report)?;
         return Ok(());
     };
-    static KNOWN: &[&str] = &["jid","lid","number","name","koin","saldo","energi","exp","level","isPremium","isPartner","isBanned","isRegistered","regName","regAge","regGender","registeredAt","lastRegisteredAt","registrationCount","hasClaimedRegisterReward","unregisteredAt","lastSeen","clanId","birthday","tempmail","activeDays","balance","limit","rpg","inventory","settings","unlockedFeatures","access","cooldowns","compare_session","dungeon_session","kyubigame_session","stickerly_session"];
+    static KNOWN: &[&str] = &[
+        "jid",
+        "lid",
+        "number",
+        "name",
+        "koin",
+        "saldo",
+        "energi",
+        "exp",
+        "level",
+        "isPremium",
+        "isPartner",
+        "isBanned",
+        "isRegistered",
+        "regName",
+        "regAge",
+        "regGender",
+        "registeredAt",
+        "lastRegisteredAt",
+        "registrationCount",
+        "hasClaimedRegisterReward",
+        "unregisteredAt",
+        "lastSeen",
+        "clanId",
+        "birthday",
+        "tempmail",
+        "activeDays",
+        "balance",
+        "limit",
+        "rpg",
+        "inventory",
+        "settings",
+        "unlockedFeatures",
+        "access",
+        "cooldowns",
+        "compare_session",
+        "dungeon_session",
+        "kyubigame_session",
+        "stickerly_session",
+    ];
     let rpg_opt = obj.get("rpg").and_then(Value::as_object);
     let rpg_exp = rpg_opt.and_then(|r| r.get("exp")).and_then(Value::as_i64);
     upsert_user_columns(conn, key, obj, rpg_exp)?;
@@ -543,13 +670,26 @@ fn import_user(
                     .execute(conn).map_err(|e| e.to_string())?;
                 report.inventory_rows += 1;
             } else {
-                flatten_value(conn, "user", key, &format!("inventory/{}", flat_escape(item)), qty, report)?;
+                flatten_value(
+                    conn,
+                    "user",
+                    key,
+                    &format!("inventory/{}", flat_escape(item)),
+                    qty,
+                    report,
+                )?;
             }
         }
     }
     if let Some(settings) = obj.get("settings").and_then(Value::as_object) {
-        let lu = settings.get("levelupNotif").and_then(Value::as_bool).map(i64::from);
-        let rlu = settings.get("rpgLevelupNotif").and_then(Value::as_bool).map(i64::from);
+        let lu = settings
+            .get("levelupNotif")
+            .and_then(Value::as_bool)
+            .map(i64::from);
+        let rlu = settings
+            .get("rpgLevelupNotif")
+            .and_then(Value::as_bool)
+            .map(i64::from);
         if lu.is_some() || rlu.is_some() {
             diesel::sql_query("INSERT INTO user_settings (user_key, levelup_notif, rpg_levelup_notif, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,1,0,'migrate') ON CONFLICT(user_key) DO UPDATE SET levelup_notif=excluded.levelup_notif, rpg_levelup_notif=excluded.rpg_levelup_notif")
                 .bind::<Text, _>(key)
@@ -559,7 +699,14 @@ fn import_user(
         }
         for (k, v) in settings {
             if k != "levelupNotif" && k != "rpgLevelupNotif" {
-                flatten_value(conn, "user", key, &format!("settings/{}", flat_escape(k)), v, report)?;
+                flatten_value(
+                    conn,
+                    "user",
+                    key,
+                    &format!("settings/{}", flat_escape(k)),
+                    v,
+                    report,
+                )?;
             }
         }
     }
@@ -600,7 +747,11 @@ fn import_user(
             .bind::<BigInt, _>(now_ms()).execute(conn).map_err(|e| e.to_string())?;
     }
     for (k, v) in obj {
-        if k == "dungeon_session" || k == "compare_session" || k == "kyubigame_session" || k == "stickerly_session" {
+        if k == "dungeon_session"
+            || k == "compare_session"
+            || k == "kyubigame_session"
+            || k == "stickerly_session"
+        {
             report.dropped_ephemeral.push(format!("{key}.{k}"));
             continue;
         }
@@ -612,12 +763,46 @@ fn import_user(
     Ok(())
 }
 
-fn import_group(conn: &mut diesel::sqlite::SqliteConnection, jid: &str, value: &Value, report: &mut MigrationReport) -> Result<(), String> {
+fn import_group(
+    conn: &mut diesel::sqlite::SqliteConnection,
+    jid: &str,
+    value: &Value,
+    report: &mut MigrationReport,
+) -> Result<(), String> {
     let Some(obj) = value.as_object() else {
         flatten_value(conn, "group", jid, "$", value, report)?;
         return Ok(());
     };
-    static KNOWN: &[&str] = &["jid","name","welcome","leave","goodbye","antilink","antitoxic","mute","game","rpg","nsfw","welcomeMsg","goodbyeMsg","intro","lang","botMode","selfAdmin","publicAdmin","onlyAdmin","warnings","chatStats","mutedMembers","customReplies","antilinkList","toxicWords","subject","maxWarnings","slowmode"];
+    static KNOWN: &[&str] = &[
+        "jid",
+        "name",
+        "welcome",
+        "leave",
+        "goodbye",
+        "antilink",
+        "antitoxic",
+        "mute",
+        "game",
+        "rpg",
+        "nsfw",
+        "welcomeMsg",
+        "goodbyeMsg",
+        "intro",
+        "lang",
+        "botMode",
+        "selfAdmin",
+        "publicAdmin",
+        "onlyAdmin",
+        "warnings",
+        "chatStats",
+        "mutedMembers",
+        "customReplies",
+        "antilinkList",
+        "toxicWords",
+        "subject",
+        "maxWarnings",
+        "slowmode",
+    ];
     let b = |k: &str| obj.get(k).and_then(Value::as_bool).map(i64::from);
     let s = |k: &str| obj.get(k).and_then(Value::as_str).map(str::to_string);
     diesel::sql_query("INSERT INTO groups (chat_jid, jid, name, welcome, leave, goodbye, antilink, antitoxic, mute, game, rpg, nsfw, welcome_msg, goodbye_msg, intro, lang, bot_mode, self_admin, public_admin, only_admin, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,1,0,'migrate') ON CONFLICT(chat_jid) DO UPDATE SET name=excluded.name, rpg=excluded.rpg, updated_at=excluded.updated_at")
@@ -632,8 +817,15 @@ fn import_group(conn: &mut diesel::sqlite::SqliteConnection, jid: &str, value: &
     if let Some(warns) = obj.get("warnings").and_then(Value::as_array) {
         for w in warns {
             let reason = w.get("reason").and_then(Value::as_str);
-            let by = w.get("by").or_else(|| w.get("createdBy")).and_then(Value::as_str);
-            let at = w.get("time").or_else(|| w.get("createdAt")).and_then(Value::as_i64).unwrap_or(0);
+            let by = w
+                .get("by")
+                .or_else(|| w.get("createdBy"))
+                .and_then(Value::as_str);
+            let at = w
+                .get("time")
+                .or_else(|| w.get("createdAt"))
+                .and_then(Value::as_i64)
+                .unwrap_or(0);
             diesel::sql_query("INSERT INTO group_warnings (chat_jid, user_key, reason, created_by, created_at, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,?5,?6,1,0,'migrate')")
                 .bind::<Text, _>(jid).bind::<Text, _>(w.get("user").or_else(|| w.get("user_key")).and_then(Value::as_str).unwrap_or(""))
                 .bind::<diesel::sql_types::Nullable<Text>, _>(reason).bind::<diesel::sql_types::Nullable<Text>, _>(by).bind::<BigInt, _>(at).bind::<BigInt, _>(now_ms())
@@ -646,7 +838,14 @@ fn import_group(conn: &mut diesel::sqlite::SqliteConnection, jid: &str, value: &
                 diesel::sql_query("INSERT INTO group_chat_stats (chat_jid, user_key, messages, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,1,0,'migrate') ON CONFLICT(chat_jid, user_key) DO UPDATE SET messages=excluded.messages")
                     .bind::<Text, _>(jid).bind::<Text, _>(user).bind::<BigInt, _>(c).bind::<BigInt, _>(now_ms()).execute(conn).map_err(|e| e.to_string())?;
             } else {
-                flatten_value(conn, "group", jid, &format!("chatStats/{}", flat_escape(user)), count, report)?;
+                flatten_value(
+                    conn,
+                    "group",
+                    jid,
+                    &format!("chatStats/{}", flat_escape(user)),
+                    count,
+                    report,
+                )?;
             }
         }
     }
@@ -662,20 +861,39 @@ fn import_group(conn: &mut diesel::sqlite::SqliteConnection, jid: &str, value: &
                 diesel::sql_query("INSERT INTO group_custom_replies (chat_jid, trigger, reply_text, created_at, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,?5,1,0,'migrate') ON CONFLICT(chat_jid, trigger) DO UPDATE SET reply_text=excluded.reply_text")
                     .bind::<Text, _>(jid).bind::<Text, _>(trigger).bind::<Text, _>(text).bind::<BigInt, _>(now_ms()).bind::<BigInt, _>(now_ms()).execute(conn).map_err(|e| e.to_string())?;
             } else {
-                flatten_value(conn, "group", jid, &format!("customReplies/{}", flat_escape(trigger)), reply, report)?;
+                flatten_value(
+                    conn,
+                    "group",
+                    jid,
+                    &format!("customReplies/{}", flat_escape(trigger)),
+                    reply,
+                    report,
+                )?;
             }
         }
     }
-    for (key, table, col) in [("antilinkList", "group_antilink_rules", "pattern"), ("toxicWords", "group_toxic_words", "word")] {
+    for (key, table, col) in [
+        ("antilinkList", "group_antilink_rules", "pattern"),
+        ("toxicWords", "group_toxic_words", "word"),
+    ] {
         if let Some(arr) = obj.get(key).and_then(Value::as_array) {
             for item in arr.iter().filter_map(Value::as_str) {
-                let sql = format!("INSERT OR IGNORE INTO {table} (chat_jid, {col}, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,1,0,'migrate')");
-                diesel::sql_query(sql).bind::<Text, _>(jid).bind::<Text, _>(item).bind::<BigInt, _>(now_ms()).execute(conn).map_err(|e| e.to_string())?;
+                let sql = format!(
+                    "INSERT OR IGNORE INTO {table} (chat_jid, {col}, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,1,0,'migrate')"
+                );
+                diesel::sql_query(sql)
+                    .bind::<Text, _>(jid)
+                    .bind::<Text, _>(item)
+                    .bind::<BigInt, _>(now_ms())
+                    .execute(conn)
+                    .map_err(|e| e.to_string())?;
             }
         }
     }
     for (k, v) in obj {
-        if KNOWN.contains(&k.as_str()) { continue; }
+        if KNOWN.contains(&k.as_str()) {
+            continue;
+        }
         if let Some((_, _, _, text)) = scalar(v) {
             diesel::sql_query("INSERT INTO group_settings (chat_jid, \"key\", kind, value_text, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,?5,1,0,'migrate') ON CONFLICT(chat_jid, \"key\") DO UPDATE SET value_text=excluded.value_text")
                 .bind::<Text, _>(jid).bind::<Text, _>(k).bind::<Text, _>(match v { Value::Bool(_) => "bool", Value::Number(n) if n.is_i64() => "int", Value::Number(_) => "real", Value::Null => "null", _ => "text" }).bind::<diesel::sql_types::Nullable<Text>, _>(Some(text)).bind::<BigInt, _>(now_ms()).execute(conn).map_err(|e| e.to_string())?;
@@ -719,15 +937,30 @@ fn insert_premium_like(
         let (id, expired, added) = match entry {
             Value::String(s) => (canon_key(s), None, now_ms()),
             Value::Object(o) => {
-                let id = o.get("id").or_else(|| o.get("jid")).or_else(|| o.get("number")).and_then(Value::as_str).unwrap_or("");
-                let exp = o.get("expired").or_else(|| o.get("expiredAt")).and_then(Value::as_i64);
-                let add = o.get("addedAt").and_then(Value::as_i64).unwrap_or_else(now_ms);
+                let id = o
+                    .get("id")
+                    .or_else(|| o.get("jid"))
+                    .or_else(|| o.get("number"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                let exp = o
+                    .get("expired")
+                    .or_else(|| o.get("expiredAt"))
+                    .and_then(Value::as_i64);
+                let add = o
+                    .get("addedAt")
+                    .and_then(Value::as_i64)
+                    .unwrap_or_else(now_ms);
                 (canon_key(id), exp, add)
             }
             _ => continue,
         };
-        if id.is_empty() { continue; }
-        let sql = format!("INSERT INTO {table} (user_key, expired_at, added_at, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,1,0,'migrate') ON CONFLICT(user_key) DO UPDATE SET expired_at=excluded.expired_at, added_at=excluded.added_at");
+        if id.is_empty() {
+            continue;
+        }
+        let sql = format!(
+            "INSERT INTO {table} (user_key, expired_at, added_at, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,1,0,'migrate') ON CONFLICT(user_key) DO UPDATE SET expired_at=excluded.expired_at, added_at=excluded.added_at"
+        );
         diesel::sql_query(sql)
             .bind::<Text, _>(id)
             .bind::<diesel::sql_types::Nullable<BigInt>, _>(expired)
@@ -740,7 +973,12 @@ fn insert_premium_like(
     Ok(())
 }
 
-fn import_setting(conn: &mut diesel::sqlite::SqliteConnection, key: &str, value: &Value, report: &mut MigrationReport) -> Result<(), String> {
+fn import_setting(
+    conn: &mut diesel::sqlite::SqliteConnection,
+    key: &str,
+    value: &Value,
+    report: &mut MigrationReport,
+) -> Result<(), String> {
     match key {
         "ownerNumbers" | "ownerNames" | "owners" => {
             if let Some(arr) = value.as_array() {
@@ -748,7 +986,12 @@ fn import_setting(conn: &mut diesel::sqlite::SqliteConnection, key: &str, value:
                     let (id, name) = match o {
                         Value::String(s) => (canon_key(s), None),
                         Value::Object(m) => {
-                            let id = m.get("id").or_else(|| m.get("number")).or_else(|| m.get("jid")).and_then(Value::as_str).unwrap_or("");
+                            let id = m
+                                .get("id")
+                                .or_else(|| m.get("number"))
+                                .or_else(|| m.get("jid"))
+                                .and_then(Value::as_str)
+                                .unwrap_or("");
                             let nm = m.get("name").and_then(Value::as_str);
                             (canon_key(id), nm.map(str::to_string))
                         }
@@ -772,15 +1015,29 @@ fn import_setting(conn: &mut diesel::sqlite::SqliteConnection, key: &str, value:
             }
         }
         "premiumUsers" | "premium" => insert_premium_like(conn, "premium_users", value, report)?,
-        "partnerUsers" | "partner" | "partnerList" => insert_premium_like(conn, "partner_users", value, report)?,
+        "partnerUsers" | "partner" | "partnerList" => {
+            insert_premium_like(conn, "partner_users", value, report)?
+        }
         "bannedUsers" => {
             let arr = value.as_array().cloned().unwrap_or_default();
             for b in arr {
                 let (id, reason, at) = match b {
                     Value::String(s) => (canon_key(&s), None, now_ms()),
                     Value::Object(m) => {
-                        let id = m.get("id").or_else(|| m.get("jid")).or_else(|| m.get("number")).and_then(Value::as_str).unwrap_or("");
-                        (canon_key(id), m.get("reason").and_then(Value::as_str).map(str::to_string), m.get("bannedAt").or_else(|| m.get("time")).and_then(Value::as_i64).unwrap_or(now_ms()))
+                        let id = m
+                            .get("id")
+                            .or_else(|| m.get("jid"))
+                            .or_else(|| m.get("number"))
+                            .and_then(Value::as_str)
+                            .unwrap_or("");
+                        (
+                            canon_key(id),
+                            m.get("reason").and_then(Value::as_str).map(str::to_string),
+                            m.get("bannedAt")
+                                .or_else(|| m.get("time"))
+                                .and_then(Value::as_i64)
+                                .unwrap_or(now_ms()),
+                        )
                     }
                     _ => continue,
                 };
@@ -794,7 +1051,10 @@ fn import_setting(conn: &mut diesel::sqlite::SqliteConnection, key: &str, value:
             let (jid, name, link) = match value {
                 Value::String(s) => (s.clone(), None, None),
                 Value::Object(m) => (
-                    m.get("jid").and_then(Value::as_str).unwrap_or("").to_string(),
+                    m.get("jid")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string(),
                     m.get("name").and_then(Value::as_str).map(str::to_string),
                     m.get("link").and_then(Value::as_str).map(str::to_string),
                 ),
@@ -815,8 +1075,17 @@ fn import_setting(conn: &mut diesel::sqlite::SqliteConnection, key: &str, value:
         }
         "selfGroups" | "publicGroups" | "botSelfGroups" | "botPublicGroups" => {
             let groups: Vec<String> = match value {
-                Value::Array(a) => a.iter().filter_map(Value::as_str).map(str::to_string).collect(),
-                Value::Object(m) => m.values().flat_map(|v| v.as_array().into_iter().flatten()).filter_map(Value::as_str).map(str::to_string).collect(),
+                Value::Array(a) => a
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect(),
+                Value::Object(m) => m
+                    .values()
+                    .flat_map(|v| v.as_array().into_iter().flatten())
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect(),
                 _ => Vec::new(),
             };
             let bot = if value.is_object() { "main" } else { "main" };
@@ -826,13 +1095,28 @@ fn import_setting(conn: &mut diesel::sqlite::SqliteConnection, key: &str, value:
             }
         }
         "capenergi" | "capprem" | "capfree" => {
-            let table = match key { "capenergi" => "energy_caps", "capprem" => "premium_caps", _ => "free_caps" };
-            let col = if table == "energy_caps" { "cost" } else { "value" };
+            let table = match key {
+                "capenergi" => "energy_caps",
+                "capprem" => "premium_caps",
+                _ => "free_caps",
+            };
+            let col = if table == "energy_caps" {
+                "cost"
+            } else {
+                "value"
+            };
             if let Some(m) = value.as_object() {
                 for (plugin, v) in m {
                     if let Some(n) = v.as_i64() {
-                        let sql = format!("INSERT INTO {table} (plugin, {col}, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,1,0,'migrate') ON CONFLICT(plugin) DO UPDATE SET {col}=excluded.{col}");
-                        diesel::sql_query(sql).bind::<Text, _>(plugin).bind::<BigInt, _>(n).bind::<BigInt, _>(now_ms()).execute(conn).map_err(|e| e.to_string())?;
+                        let sql = format!(
+                            "INSERT INTO {table} (plugin, {col}, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,1,0,'migrate') ON CONFLICT(plugin) DO UPDATE SET {col}=excluded.{col}"
+                        );
+                        diesel::sql_query(sql)
+                            .bind::<Text, _>(plugin)
+                            .bind::<BigInt, _>(n)
+                            .bind::<BigInt, _>(now_ms())
+                            .execute(conn)
+                            .map_err(|e| e.to_string())?;
                     }
                 }
             }
@@ -845,12 +1129,21 @@ fn import_setting(conn: &mut diesel::sqlite::SqliteConnection, key: &str, value:
                 if let Some(groups) = m.get("groups").and_then(Value::as_object) {
                     for (jid, g) in groups {
                         let gm = g.as_object();
-                        let owner = gm.and_then(|x| x.get("owner").or_else(|| x.get("owner_key"))).and_then(Value::as_str).map(canon_key);
-                        let exp = gm.and_then(|x| x.get("expiresAt").or_else(|| x.get("expired"))).and_then(Value::as_i64);
+                        let owner = gm
+                            .and_then(|x| x.get("owner").or_else(|| x.get("owner_key")))
+                            .and_then(Value::as_str)
+                            .map(canon_key);
+                        let exp = gm
+                            .and_then(|x| x.get("expiresAt").or_else(|| x.get("expired")))
+                            .and_then(Value::as_i64);
                         let name = gm.and_then(|x| x.get("name")).and_then(Value::as_str);
                         let added_at = gm.and_then(|x| x.get("addedAt")).and_then(Value::as_i64);
                         let added_by = gm.and_then(|x| x.get("addedBy")).and_then(Value::as_str);
-                        let life = i64::from(gm.and_then(|x| x.get("isLifetime")).and_then(Value::as_bool).unwrap_or(false));
+                        let life = i64::from(
+                            gm.and_then(|x| x.get("isLifetime"))
+                                .and_then(Value::as_bool)
+                                .unwrap_or(false),
+                        );
                         let status = gm.and_then(|x| x.get("status")).and_then(Value::as_str);
                         diesel::sql_query("INSERT INTO sewa_groups (chat_jid, owner_key, expires_at, enabled, name, added_at, added_by, is_lifetime, status, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,1,?4,?5,?6,?7,?8,?9,1,0,'migrate') ON CONFLICT(chat_jid) DO UPDATE SET owner_key=excluded.owner_key, expires_at=excluded.expires_at, name=excluded.name, status=excluded.status")
                             .bind::<Text, _>(jid).bind::<diesel::sql_types::Nullable<Text>, _>(owner).bind::<diesel::sql_types::Nullable<BigInt>, _>(exp)
@@ -865,18 +1158,40 @@ fn import_setting(conn: &mut diesel::sqlite::SqliteConnection, key: &str, value:
             if let Some(m) = value.as_object() {
                 for (id, g) in m {
                     let go = g.as_object();
-                    let name = go.and_then(|x| x.get("name")).and_then(Value::as_str).unwrap_or("");
-                    let leader = go.and_then(|x| x.get("leader")).and_then(Value::as_str).unwrap_or("");
-                    if name.is_empty() && leader.is_empty() { continue; }
-                    let treasury = go.and_then(|x| x.get("treasury")).and_then(Value::as_i64).unwrap_or(0);
-                    let level = go.and_then(|x| x.get("level")).and_then(Value::as_i64).unwrap_or(1);
-                    let exp = go.and_then(|x| x.get("exp")).and_then(Value::as_i64).unwrap_or(0);
-                    let created = go.and_then(|x| x.get("createdAt")).and_then(Value::as_i64).unwrap_or(now_ms());
+                    let name = go
+                        .and_then(|x| x.get("name"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    let leader = go
+                        .and_then(|x| x.get("leader"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    if name.is_empty() && leader.is_empty() {
+                        continue;
+                    }
+                    let treasury = go
+                        .and_then(|x| x.get("treasury"))
+                        .and_then(Value::as_i64)
+                        .unwrap_or(0);
+                    let level = go
+                        .and_then(|x| x.get("level"))
+                        .and_then(Value::as_i64)
+                        .unwrap_or(1);
+                    let exp = go
+                        .and_then(|x| x.get("exp"))
+                        .and_then(Value::as_i64)
+                        .unwrap_or(0);
+                    let created = go
+                        .and_then(|x| x.get("createdAt"))
+                        .and_then(Value::as_i64)
+                        .unwrap_or(now_ms());
                     diesel::sql_query("INSERT INTO guilds (id, name, leader_key, treasury, level, exp, created_at, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,1,0,'migrate') ON CONFLICT(id) DO UPDATE SET name=excluded.name, leader_key=excluded.leader_key, treasury=excluded.treasury, level=excluded.level, exp=excluded.exp")
                         .bind::<Text, _>(id).bind::<Text, _>(name).bind::<Text, _>(canon_key(leader)).bind::<BigInt, _>(treasury).bind::<BigInt, _>(level).bind::<BigInt, _>(exp).bind::<BigInt, _>(created).bind::<BigInt, _>(now_ms())
                         .execute(conn).map_err(|e| e.to_string())?;
                     report.guilds += 1;
-                    if let Some(members) = go.and_then(|x| x.get("members")).and_then(Value::as_array) {
+                    if let Some(members) =
+                        go.and_then(|x| x.get("members")).and_then(Value::as_array)
+                    {
                         for mem in members.iter().filter_map(Value::as_str) {
                             diesel::sql_query("INSERT OR IGNORE INTO guild_members (guild_id, user_key, joined_at, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,1,0,'migrate')")
                                 .bind::<Text, _>(id).bind::<Text, _>(canon_key(mem)).bind::<BigInt, _>(created).bind::<BigInt, _>(now_ms()).execute(conn).map_err(|e| e.to_string())?;
@@ -889,20 +1204,48 @@ fn import_setting(conn: &mut diesel::sqlite::SqliteConnection, key: &str, value:
             if let Some(m) = value.as_object() {
                 for (id, c) in m {
                     let co = c.as_object();
-                    let name = co.and_then(|x| x.get("name")).and_then(Value::as_str).unwrap_or("");
-                    let leader = co.and_then(|x| x.get("leader")).and_then(Value::as_str).unwrap_or("");
-                    if name.is_empty() && leader.is_empty() { continue; }
-                    let emblem = co.and_then(|x| x.get("emblem")).and_then(Value::as_str).unwrap_or("🏰");
-                    let level = co.and_then(|x| x.get("level")).and_then(Value::as_i64).unwrap_or(1);
-                    let exp = co.and_then(|x| x.get("exp")).and_then(Value::as_i64).unwrap_or(0);
-                    let wins = co.and_then(|x| x.get("wins")).and_then(Value::as_i64).unwrap_or(0);
-                    let losses = co.and_then(|x| x.get("losses")).and_then(Value::as_i64).unwrap_or(0);
-                    let created = co.and_then(|x| x.get("createdAt")).and_then(Value::as_i64).unwrap_or(now_ms());
+                    let name = co
+                        .and_then(|x| x.get("name"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    let leader = co
+                        .and_then(|x| x.get("leader"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    if name.is_empty() && leader.is_empty() {
+                        continue;
+                    }
+                    let emblem = co
+                        .and_then(|x| x.get("emblem"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("🏰");
+                    let level = co
+                        .and_then(|x| x.get("level"))
+                        .and_then(Value::as_i64)
+                        .unwrap_or(1);
+                    let exp = co
+                        .and_then(|x| x.get("exp"))
+                        .and_then(Value::as_i64)
+                        .unwrap_or(0);
+                    let wins = co
+                        .and_then(|x| x.get("wins"))
+                        .and_then(Value::as_i64)
+                        .unwrap_or(0);
+                    let losses = co
+                        .and_then(|x| x.get("losses"))
+                        .and_then(Value::as_i64)
+                        .unwrap_or(0);
+                    let created = co
+                        .and_then(|x| x.get("createdAt"))
+                        .and_then(Value::as_i64)
+                        .unwrap_or(now_ms());
                     diesel::sql_query("INSERT INTO clans (id, name, leader_key, emblem, level, exp, wins, losses, created_at, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,1,0,'migrate') ON CONFLICT(id) DO UPDATE SET name=excluded.name, leader_key=excluded.leader_key, emblem=excluded.emblem, level=excluded.level, exp=excluded.exp, wins=excluded.wins, losses=excluded.losses")
                         .bind::<Text, _>(id).bind::<Text, _>(name).bind::<Text, _>(canon_key(leader)).bind::<Text, _>(emblem).bind::<BigInt, _>(level).bind::<BigInt, _>(exp).bind::<BigInt, _>(wins).bind::<BigInt, _>(losses).bind::<BigInt, _>(created).bind::<BigInt, _>(now_ms())
                         .execute(conn).map_err(|e| e.to_string())?;
                     report.clans += 1;
-                    if let Some(members) = co.and_then(|x| x.get("members")).and_then(Value::as_array) {
+                    if let Some(members) =
+                        co.and_then(|x| x.get("members")).and_then(Value::as_array)
+                    {
                         for mem in members.iter().filter_map(Value::as_str) {
                             diesel::sql_query("INSERT OR IGNORE INTO clan_members (clan_id, user_key, joined_at, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,1,0,'migrate')")
                                 .bind::<Text, _>(id).bind::<Text, _>(canon_key(mem)).bind::<BigInt, _>(created).bind::<BigInt, _>(now_ms()).execute(conn).map_err(|e| e.to_string())?;
@@ -914,12 +1257,33 @@ fn import_setting(conn: &mut diesel::sqlite::SqliteConnection, key: &str, value:
         "jadibotSessions" => {
             if let Some(arr) = value.as_array() {
                 for s in arr {
-                    let owner = s.get("owner").or_else(|| s.get("owner_key")).and_then(Value::as_str).unwrap_or("").to_string();
-                    let num = s.get("number").or_else(|| s.get("number_key")).or_else(|| s.get("jid")).and_then(Value::as_str).unwrap_or("").to_string();
-                    if owner.is_empty() || num.is_empty() { continue; }
-                    let scope = s.get("scope").or_else(|| s.get("session_scope")).and_then(Value::as_str).unwrap_or("main:jadibot").to_string();
+                    let owner = s
+                        .get("owner")
+                        .or_else(|| s.get("owner_key"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
+                    let num = s
+                        .get("number")
+                        .or_else(|| s.get("number_key"))
+                        .or_else(|| s.get("jid"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
+                    if owner.is_empty() || num.is_empty() {
+                        continue;
+                    }
+                    let scope = s
+                        .get("scope")
+                        .or_else(|| s.get("session_scope"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("main:jadibot")
+                        .to_string();
                     let status = s.get("status").and_then(Value::as_str).unwrap_or("active");
-                    let created = s.get("createdAt").and_then(Value::as_i64).unwrap_or(now_ms());
+                    let created = s
+                        .get("createdAt")
+                        .and_then(Value::as_i64)
+                        .unwrap_or(now_ms());
                     diesel::sql_query("INSERT INTO jadibot_sessions (owner_key, number_key, session_scope, status, created_at, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,?5,?6,1,0,'migrate') ON CONFLICT(owner_key, number_key) DO UPDATE SET status=excluded.status")
                         .bind::<Text, _>(canon_key(&owner)).bind::<Text, _>(canon_key(&num)).bind::<Text, _>(scope).bind::<Text, _>(status).bind::<BigInt, _>(created).bind::<BigInt, _>(now_ms())
                         .execute(conn).map_err(|e| e.to_string())?;
@@ -945,7 +1309,11 @@ fn import_setting(conn: &mut diesel::sqlite::SqliteConnection, key: &str, value:
     Ok(())
 }
 
-fn insert_cleanup_marker(conn: &mut diesel::sqlite::SqliteConnection, path: &Path, kind: &str) -> Result<(), String> {
+fn insert_cleanup_marker(
+    conn: &mut diesel::sqlite::SqliteConnection,
+    path: &Path,
+    kind: &str,
+) -> Result<(), String> {
     diesel::sql_query("INSERT OR REPLACE INTO migration_cleanup (path, kind, state, updated_at) VALUES (?1,?2,'pending',?3)")
         .bind::<Text, _>(path.to_string_lossy().to_string())
         .bind::<Text, _>(kind)
@@ -955,7 +1323,11 @@ fn insert_cleanup_marker(conn: &mut diesel::sqlite::SqliteConnection, path: &Pat
         .map_err(|e| e.to_string())
 }
 
-fn legacy_candidates(database_root: &Path, settings_dir: &Path, settings_file: &Path) -> Vec<PathBuf> {
+fn legacy_candidates(
+    database_root: &Path,
+    settings_dir: &Path,
+    settings_file: &Path,
+) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut add = |p: PathBuf| {
         if p.is_file() {
@@ -969,7 +1341,15 @@ fn legacy_candidates(database_root: &Path, settings_dir: &Path, settings_file: &
     for name in ["owner.json", "premium.json", "partner.json"] {
         add(settings_dir.join(name));
     }
-    for name in ["lid-cache.json", "github-monitor.json", "prefix.json", "db.json", "stickerCommands.json", "cpanel/legacy_sellers.json", "ai_chat/dpsteaai.json"] {
+    for name in [
+        "lid-cache.json",
+        "github-monitor.json",
+        "prefix.json",
+        "db.json",
+        "stickerCommands.json",
+        "cpanel/legacy_sellers.json",
+        "ai_chat/dpsteaai.json",
+    ] {
         add(database_root.join(name));
     }
     add(database_root.join("main/owner.json"));
@@ -1009,7 +1389,13 @@ pub fn migrate_legacy_db(
     target_db: &Path,
     remote: Option<&LegacyRemote>,
 ) -> Result<MigrationReport, String> {
-    migrate_with_settings(database_root, settings_dir, &settings_dir.join("settings.json"), target_db, remote)
+    migrate_with_settings(
+        database_root,
+        settings_dir,
+        &settings_dir.join("settings.json"),
+        target_db,
+        remote,
+    )
 }
 
 pub(super) fn migrate_with_settings(
@@ -1019,10 +1405,21 @@ pub(super) fn migrate_with_settings(
     target_db: &Path,
     remote: Option<&LegacyRemote>,
 ) -> Result<MigrationReport, String> {
-    if target_db.exists() && std::fs::metadata(target_db).map(|m| m.len() > 0).unwrap_or(false) {
-        return Err(format!("target sudah ada dan tidak kosong: {}", target_db.display()));
+    if target_db.exists()
+        && std::fs::metadata(target_db)
+            .map(|m| m.len() > 0)
+            .unwrap_or(false)
+    {
+        return Err(format!(
+            "target sudah ada dan tidak kosong: {}",
+            target_db.display()
+        ));
     }
-    if target_db.to_string_lossy().split(std::path::MAIN_SEPARATOR).any(|p| p == "wa") {
+    if target_db
+        .to_string_lossy()
+        .split(std::path::MAIN_SEPARATOR)
+        .any(|p| p == "wa")
+    {
         return Err("target tidak boleh berada di bawah database/wa".into());
     }
     let settings_json_path = settings_file.to_path_buf();
@@ -1030,7 +1427,13 @@ pub(super) fn migrate_with_settings(
     let mut report = MigrationReport::default();
     let (mut users, mut groups, mut settings) = load_hybrid(&hybrid_path)?;
     if let Some(root) = super::legacy_json::read_settings_json(&settings_json_path)? {
-        merge_json_root(&root, &mut users, &mut groups, &mut settings, &mut report.conflicts);
+        merge_json_root(
+            &root,
+            &mut users,
+            &mut groups,
+            &mut settings,
+            &mut report.conflicts,
+        );
     }
     if let Some(rem) = remote {
         for row in &rem.stores {
@@ -1041,7 +1444,11 @@ pub(super) fn migrate_with_settings(
             let before_s = settings.len();
             merge_json_root(root, &mut users, &mut groups, &mut settings, &mut conflicts);
             if users.len() != before_u || groups.len() != before_g || settings.len() != before_s {
-                report.conflicts.extend(conflicts.into_iter().map(|c| format!("remote {}: {c}", row.key)));
+                report.conflicts.extend(
+                    conflicts
+                        .into_iter()
+                        .map(|c| format!("remote {}: {c}", row.key)),
+                );
             }
         }
     }
@@ -1057,7 +1464,10 @@ pub(super) fn migrate_with_settings(
     let sticker_side = parse_sidecar(&database_root.join("stickerCommands.json"))?;
     let settings_paths = legacy_candidates(database_root, settings_dir, settings_file);
 
-    let parent = target_db.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."));
+    let parent = target_db
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
     std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     let stamp = now_ms();
     let temp_db = parent.join(format!(".oktz-migrate-{stamp}.db"));
@@ -1065,8 +1475,10 @@ pub(super) fn migrate_with_settings(
         let _ = std::fs::remove_file(&temp_db);
     }
     let result = (|| -> Result<(), String> {
-        let mut conn = diesel::sqlite::SqliteConnection::establish(temp_db.to_str().ok_or("temp db bukan utf8")?)
-            .map_err(|e| e.to_string())?;
+        let mut conn = diesel::sqlite::SqliteConnection::establish(
+            temp_db.to_str().ok_or("temp db bukan utf8")?,
+        )
+        .map_err(|e| e.to_string())?;
         sql_exec(&mut conn, "PRAGMA foreign_keys = ON")?;
         create_schema(&mut conn)?;
         sql_exec(&mut conn, "BEGIN IMMEDIATE")?;
@@ -1085,7 +1497,12 @@ pub(super) fn migrate_with_settings(
             if let Some(v) = owner_side {
                 let vals = match &v {
                     Value::Array(a) => a.clone(),
-                    Value::Object(o) => o.get("owner").and_then(Value::as_array).cloned().or_else(|| o.get("owners").and_then(Value::as_array).cloned()).unwrap_or_else(|| o.values().cloned().collect()),
+                    Value::Object(o) => o
+                        .get("owner")
+                        .and_then(Value::as_array)
+                        .cloned()
+                        .or_else(|| o.get("owners").and_then(Value::as_array).cloned())
+                        .unwrap_or_else(|| o.values().cloned().collect()),
                     _ => vec![v],
                 };
                 for o in vals {
@@ -1096,8 +1513,12 @@ pub(super) fn migrate_with_settings(
                     }
                 }
             }
-            if let Some(v) = premium_side { insert_premium_like(&mut conn, "premium_users", &v, &mut report)?; }
-            if let Some(v) = partner_side { insert_premium_like(&mut conn, "partner_users", &v, &mut report)?; }
+            if let Some(v) = premium_side {
+                insert_premium_like(&mut conn, "premium_users", &v, &mut report)?;
+            }
+            if let Some(v) = partner_side {
+                insert_premium_like(&mut conn, "partner_users", &v, &mut report)?;
+            }
             if let Some(v) = lid_side {
                 if let Some(m) = v.as_object() {
                     for (lid, pn) in m {
@@ -1105,12 +1526,21 @@ pub(super) fn migrate_with_settings(
                             diesel::sql_query("INSERT INTO lid_cache (lid, pn, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,1,0,'migrate') ON CONFLICT(lid) DO UPDATE SET pn=excluded.pn")
                                 .bind::<Text, _>(lid).bind::<Text, _>(pn).bind::<BigInt, _>(now_ms()).execute(&mut conn).map_err(|e| e.to_string())?;
                         } else {
-                            flatten_value(&mut conn, "sidecar", "lid-cache", &flat_escape(lid), pn, &mut report)?;
+                            flatten_value(
+                                &mut conn,
+                                "sidecar",
+                                "lid-cache",
+                                &flat_escape(lid),
+                                pn,
+                                &mut report,
+                            )?;
                         }
                     }
                 }
             }
-            if let Some(v) = gh_side { flatten_value(&mut conn, "sidecar", "github-monitor", "$", &v, &mut report)?; }
+            if let Some(v) = gh_side {
+                flatten_value(&mut conn, "sidecar", "github-monitor", "$", &v, &mut report)?;
+            }
             if let Some(v) = prefix_side {
                 if let Some(p) = v.get("prefix").and_then(Value::as_str) {
                     upsert_setting_typed(&mut conn, "prefix", &Value::String(p.to_string()))?;
@@ -1118,18 +1548,54 @@ pub(super) fn migrate_with_settings(
                     flatten_value(&mut conn, "sidecar", "prefix", "$", &v, &mut report)?;
                 }
             }
-            if let Some(v) = db_json_side { flatten_value(&mut conn, "sidecar", "db.json", "$", &v, &mut report)?; }
-            if let Some(v) = cpanel_sellers_side { flatten_value(&mut conn, "sidecar", "cpanel/legacy_sellers.json", "$", &v, &mut report)?; }
-            if let Some(v) = ai_side { flatten_value(&mut conn, "sidecar", "ai_chat/dpsteaai.json", "$", &v, &mut report)?; }
-            if let Some(v) = sticker_side { flatten_value(&mut conn, "sidecar", "stickerCommands.json", "$", &v, &mut report)?; }
+            if let Some(v) = db_json_side {
+                flatten_value(&mut conn, "sidecar", "db.json", "$", &v, &mut report)?;
+            }
+            if let Some(v) = cpanel_sellers_side {
+                flatten_value(
+                    &mut conn,
+                    "sidecar",
+                    "cpanel/legacy_sellers.json",
+                    "$",
+                    &v,
+                    &mut report,
+                )?;
+            }
+            if let Some(v) = ai_side {
+                flatten_value(
+                    &mut conn,
+                    "sidecar",
+                    "ai_chat/dpsteaai.json",
+                    "$",
+                    &v,
+                    &mut report,
+                )?;
+            }
+            if let Some(v) = sticker_side {
+                flatten_value(
+                    &mut conn,
+                    "sidecar",
+                    "stickerCommands.json",
+                    "$",
+                    &v,
+                    &mut report,
+                )?;
+            }
 
             // Validate counts before commit.
-            let check_count = |conn: &mut diesel::sqlite::SqliteConnection, table: &str| -> Result<i64, String> {
-                #[derive(QueryableByName)]
-                struct Count { #[diesel(sql_type = BigInt)] n: i64 }
-                let rows: Vec<Count> = diesel::sql_query(format!("SELECT COUNT(*) AS n FROM {table}")).load(conn).map_err(|e| e.to_string())?;
-                Ok(rows.first().map(|r| r.n).unwrap_or(0))
-            };
+            let check_count =
+                |conn: &mut diesel::sqlite::SqliteConnection, table: &str| -> Result<i64, String> {
+                    #[derive(QueryableByName)]
+                    struct Count {
+                        #[diesel(sql_type = BigInt)]
+                        n: i64,
+                    }
+                    let rows: Vec<Count> =
+                        diesel::sql_query(format!("SELECT COUNT(*) AS n FROM {table}"))
+                            .load(conn)
+                            .map_err(|e| e.to_string())?;
+                    Ok(rows.first().map(|r| r.n).unwrap_or(0))
+                };
             if check_count(&mut conn, "users")? as usize != users.len() {
                 return Err("validasi jumlah users gagal".into());
             }
@@ -1139,10 +1605,18 @@ pub(super) fn migrate_with_settings(
             assert_relational_schema(&mut conn)?;
             if let Some(rem) = remote {
                 for row in &rem.stores {
-                    insert_cleanup_marker(&mut conn, Path::new(&format!("turso:store:{}", row.key)), "turso_store")?;
+                    insert_cleanup_marker(
+                        &mut conn,
+                        Path::new(&format!("turso:store:{}", row.key)),
+                        "turso_store",
+                    )?;
                 }
                 for path in &rem.database_files_json {
-                    insert_cleanup_marker(&mut conn, Path::new(&format!("turso:file:{path}")), "turso_file")?;
+                    insert_cleanup_marker(
+                        &mut conn,
+                        Path::new(&format!("turso:file:{path}")),
+                        "turso_file",
+                    )?;
                 }
             }
             Ok(())
@@ -1169,8 +1643,10 @@ pub(super) fn migrate_with_settings(
 
     // Record local cleanup markers then cleanup only after commit+validation.
     {
-        let mut conn = diesel::sqlite::SqliteConnection::establish(target_db.to_str().ok_or("target db bukan utf8")?)
-            .map_err(|e| e.to_string())?;
+        let mut conn = diesel::sqlite::SqliteConnection::establish(
+            target_db.to_str().ok_or("target db bukan utf8")?,
+        )
+        .map_err(|e| e.to_string())?;
         for p in &settings_paths {
             if p.is_file() {
                 insert_cleanup_marker(&mut conn, p, "file")?;
@@ -1259,7 +1735,41 @@ pub(super) fn restore_relational_root(
 ) -> Result<(), String> {
     sql_exec(conn, "BEGIN IMMEDIATE")?;
     let res = (|| -> Result<(), String> {
-        for t in ["users","groups","settings_typed","owner_users","premium_users","partner_users","banned_users","only_this_groups","bot_modes","energy_caps","premium_caps","free_caps","jadibot_sessions","jadibot_limits","sewa_global","sewa_groups","github_groups","github_watches","github_repo_state","store_products","store_lists","store_transactions","store_counters","cpanel_role_entries","legacy_sellers","sticker_commands","notif_schedules","notif_last_sent","autoai_personas","autoai_configs","guilds","clans","lid_cache"] {
+        for t in [
+            "users",
+            "groups",
+            "settings_typed",
+            "owner_users",
+            "premium_users",
+            "partner_users",
+            "banned_users",
+            "only_this_groups",
+            "bot_modes",
+            "energy_caps",
+            "premium_caps",
+            "free_caps",
+            "jadibot_sessions",
+            "jadibot_limits",
+            "sewa_global",
+            "sewa_groups",
+            "github_groups",
+            "github_watches",
+            "github_repo_state",
+            "store_products",
+            "store_lists",
+            "store_transactions",
+            "store_counters",
+            "cpanel_role_entries",
+            "legacy_sellers",
+            "sticker_commands",
+            "notif_schedules",
+            "notif_last_sent",
+            "autoai_personas",
+            "autoai_configs",
+            "guilds",
+            "clans",
+            "lid_cache",
+        ] {
             let _ = sql_exec(conn, &format!("DELETE FROM {t}"));
         }
         let mut report = MigrationReport::default();
@@ -1296,7 +1806,10 @@ pub(super) fn restore_relational_root(
     })();
     match res {
         Ok(()) => sql_exec(conn, "COMMIT"),
-        Err(e) => { let _ = sql_exec(conn, "ROLLBACK"); Err(e) }
+        Err(e) => {
+            let _ = sql_exec(conn, "ROLLBACK");
+            Err(e)
+        }
     }
 }
 
@@ -1308,11 +1821,15 @@ pub fn cleanup_legacy_files(
     if !target_db.exists() {
         return Ok(());
     }
-    let mut conn = diesel::sqlite::SqliteConnection::establish(target_db.to_str().ok_or("target db bukan utf8")?)
-        .map_err(|e| e.to_string())?;
-    let rows: Vec<KeyData> = diesel::sql_query("SELECT path AS \"key\", kind AS data FROM migration_cleanup WHERE kind IN ('file','dir')")
-        .load(&mut conn)
-        .map_err(|e| e.to_string())?;
+    let mut conn = diesel::sqlite::SqliteConnection::establish(
+        target_db.to_str().ok_or("target db bukan utf8")?,
+    )
+    .map_err(|e| e.to_string())?;
+    let rows: Vec<KeyData> = diesel::sql_query(
+        "SELECT path AS \"key\", kind AS data FROM migration_cleanup WHERE kind IN ('file','dir')",
+    )
+    .load(&mut conn)
+    .map_err(|e| e.to_string())?;
     for row in rows {
         let path = PathBuf::from(&row.key);
         let md = std::fs::symlink_metadata(&path);
@@ -1368,14 +1885,22 @@ pub fn cleanup_legacy_files(
     Ok(())
 }
 
-
 pub async fn load_remote_legacy(
     store: &oktz_store::turso::TursoStore,
 ) -> Result<LegacyRemote, String> {
     let conn = store.connect().await.map_err(|e| e.to_string())?;
-    store.ensure_tables(&conn).await.map_err(|e| e.to_string())?;
-    let keys = store.list_store_keys(&conn).await.map_err(|e| e.to_string())?;
-    let hashes = store.list_store_hashes(&conn).await.map_err(|e| e.to_string())?;
+    store
+        .ensure_tables(&conn)
+        .await
+        .map_err(|e| e.to_string())?;
+    let keys = store
+        .list_store_keys(&conn)
+        .await
+        .map_err(|e| e.to_string())?;
+    let hashes = store
+        .list_store_hashes(&conn)
+        .await
+        .map_err(|e| e.to_string())?;
     let mut meta = std::collections::HashMap::new();
     if let Ok(mut rows) = conn.query("SELECT key, updated_at FROM stores", ()).await {
         while let Ok(Some(row)) = rows.next().await {
@@ -1386,7 +1911,11 @@ pub async fn load_remote_legacy(
     }
     let mut stores = Vec::new();
     for key in keys {
-        if let Some(value) = store.load_store(&conn, &key).await.map_err(|e| e.to_string())? {
+        if let Some(value) = store
+            .load_store(&conn, &key)
+            .await
+            .map_err(|e| e.to_string())?
+        {
             stores.push(RemoteStoreRow {
                 updated_at: meta.get(&key).copied(),
                 revision: None,
@@ -1479,7 +2008,11 @@ mod tests {
         )
         .unwrap();
         std::fs::write(settings_dir.join("owner.json"), r#"["628111"]"#).unwrap();
-        std::fs::write(settings_dir.join("premium.json"), r#"[{"id":"628222","expired":999}]"#).unwrap();
+        std::fs::write(
+            settings_dir.join("premium.json"),
+            r#"[{"id":"628222","expired":999}]"#,
+        )
+        .unwrap();
         std::fs::write(db_root.join("lid-cache.json"), r#"{"999888777":"628111"}"#).unwrap();
         std::fs::write(db_root.join("github-monitor.json"), r#"{"groups":{}}"#).unwrap();
 
@@ -1495,15 +2028,27 @@ mod tests {
         assert!(db_root.join("wa/oktz-run.db").exists());
         assert!(db_root.join("notes.txt").exists());
 
-        let mut conn = diesel::sqlite::SqliteConnection::establish(target.to_str().unwrap()).unwrap();
+        let mut conn =
+            diesel::sqlite::SqliteConnection::establish(target.to_str().unwrap()).unwrap();
         crate::pipeline::store::schema::assert_relational_schema(&mut conn).unwrap();
-        let mut q = diesel::sql_query("SELECT koin FROM users WHERE user_key='628111'").load::<Koin>(&mut conn).unwrap();
+        let mut q = diesel::sql_query("SELECT koin FROM users WHERE user_key='628111'")
+            .load::<Koin>(&mut conn)
+            .unwrap();
         assert_eq!(q.pop().unwrap().koin, 100);
-        let inv: Vec<Koin> = diesel::sql_query("SELECT qty AS koin FROM user_inventory WHERE user_key='628111' AND item='carrotseed'").load(&mut conn).unwrap();
+        let inv: Vec<Koin> = diesel::sql_query(
+            "SELECT qty AS koin FROM user_inventory WHERE user_key='628111' AND item='carrotseed'",
+        )
+        .load(&mut conn)
+        .unwrap();
         assert_eq!(inv[0].koin, 4);
         let seeds: Vec<NameRow> = diesel::sql_query("SELECT value_text AS name FROM legacy_values WHERE scope='user' AND owner_key='628111' AND path='legacyThing'").load(&mut conn).unwrap();
         assert_eq!(seeds[0].name, "keep");
-        assert!(report.dropped_ephemeral.iter().any(|s| s.contains("dungeon_session")));
+        assert!(
+            report
+                .dropped_ephemeral
+                .iter()
+                .any(|s| s.contains("dungeon_session"))
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 

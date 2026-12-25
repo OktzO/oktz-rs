@@ -812,7 +812,8 @@ async fn boot_sync_seeds_turso_from_local_and_restores_when_local_missing() {
     wiring2.boot_sync_turso(&t, &conn).await.unwrap();
     let restored_ctx = crate::pipeline::StoreContext::open_relational(&path2).unwrap();
     assert_eq!(
-        restored_ctx.user_entry("628111@s.whatsapp.net")["koin"], 9,
+        restored_ctx.user_entry("628111@s.whatsapp.net")["koin"],
+        9,
         "lokal harus ter-restore dari Turso"
     );
     assert_eq!(restored_ctx.settings_entry()["replyVariant"], 5);
@@ -8196,9 +8197,15 @@ fn relational_store_open_does_not_write_settings_json() {
     let settings = dir.join("settings.json");
     let ctx = StoreContext::open_relational(&settings).unwrap();
     assert!(dir.join("oktz.db").exists());
-    assert!(!settings.exists(), "tidak boleh menulis mirror settings.json");
+    assert!(
+        !settings.exists(),
+        "tidak boleh menulis mirror settings.json"
+    );
     ctx.apply(
-        &[Mutation::AdjustKoin { jid: "628111@s.whatsapp.net".into(), delta: 50 }],
+        &[Mutation::AdjustKoin {
+            jid: "628111@s.whatsapp.net".into(),
+            delta: 50,
+        }],
         10,
     )
     .unwrap();
@@ -8216,11 +8223,35 @@ fn user_snapshot_projects_all_rpg_and_inventory_without_json_column() {
     let ctx = StoreContext::open_relational(&settings).unwrap();
     ctx.apply(
         &[
-            Mutation::AdjustKoin { jid: "628111@s.whatsapp.net".into(), delta: 100 },
-            Mutation::AdjustExp { jid: "628111@s.whatsapp.net".into(), delta: 10_000 },
-            Mutation::InventoryDelta { jid: "628111@s.whatsapp.net".into(), item: "wood".into(), delta: 3 },
-            Mutation::GardenPlant { jid: "628111@s.whatsapp.net".into(), crop: "carrot".into(), planted_at: 123 },
-            Mutation::SetPet { jid: "628111@s.whatsapp.net".into(), pet_type: "cat".into(), name: "Miko".into(), level: 2, exp: 5, hunger: 20, attack: 7, defense: 4, luck: 6 },
+            Mutation::AdjustKoin {
+                jid: "628111@s.whatsapp.net".into(),
+                delta: 100,
+            },
+            Mutation::AdjustExp {
+                jid: "628111@s.whatsapp.net".into(),
+                delta: 10_000,
+            },
+            Mutation::InventoryDelta {
+                jid: "628111@s.whatsapp.net".into(),
+                item: "wood".into(),
+                delta: 3,
+            },
+            Mutation::GardenPlant {
+                jid: "628111@s.whatsapp.net".into(),
+                crop: "carrot".into(),
+                planted_at: 123,
+            },
+            Mutation::SetPet {
+                jid: "628111@s.whatsapp.net".into(),
+                pet_type: "cat".into(),
+                name: "Miko".into(),
+                level: 2,
+                exp: 5,
+                hunger: 20,
+                attack: 7,
+                defense: 4,
+                luck: 6,
+            },
         ],
         1_000,
     )
@@ -8244,16 +8275,29 @@ fn apply_mutations_are_visible_to_next_message_and_survive_reopen() {
         let ctx = StoreContext::open_relational(&settings).unwrap();
         ctx.apply(
             &[
-                Mutation::AdjustKoin { jid: "628111@s.whatsapp.net".into(), delta: 175 },
-                Mutation::InventoryDelta { jid: "628111@s.whatsapp.net".into(), item: "stone".into(), delta: 2 },
+                Mutation::AdjustKoin {
+                    jid: "628111@s.whatsapp.net".into(),
+                    delta: 175,
+                },
+                Mutation::InventoryDelta {
+                    jid: "628111@s.whatsapp.net".into(),
+                    item: "stone".into(),
+                    delta: 2,
+                },
             ],
             1,
         )
         .unwrap();
     }
     let reopened = StoreContext::open_relational(&settings).unwrap();
-    assert_eq!(reopened.user_entry("628111@s.whatsapp.net")["koin"], json!(175));
-    assert_eq!(reopened.user_entry("628111@s.whatsapp.net")["inventory"]["stone"], json!(2));
+    assert_eq!(
+        reopened.user_entry("628111@s.whatsapp.net")["koin"],
+        json!(175)
+    );
+    assert_eq!(
+        reopened.user_entry("628111@s.whatsapp.net")["inventory"]["stone"],
+        json!(2)
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 

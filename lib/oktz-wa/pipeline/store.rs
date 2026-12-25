@@ -11,11 +11,11 @@ mod legacy_json;
 mod migrate;
 mod mutations;
 mod read;
-pub use mutations::apply_mutations;
 pub use migrate::{
     LegacyRemote, MigrationReport, RemoteStoreRow, cleanup_legacy_files, load_remote_legacy,
     migrate_legacy_db,
 };
+pub use mutations::apply_mutations;
 
 pub(super) fn top<'a>(store: &'a JsonStore, key: &str) -> Option<&'a Value> {
     store.get(key)
@@ -379,7 +379,8 @@ impl StoreContext {
     }
 
     pub fn open_relational(settings_path: &std::path::Path) -> anyhow::Result<Self> {
-        let target = if settings_path.file_name().and_then(|s| s.to_str()) == Some("settings.json") {
+        let target = if settings_path.file_name().and_then(|s| s.to_str()) == Some("settings.json")
+        {
             settings_path.with_file_name("oktz.db")
         } else {
             settings_path.with_extension("oktz.db")
@@ -391,23 +392,35 @@ impl StoreContext {
             let legacy_json = settings_path.exists();
             let legacy_db = settings_path.with_file_name("settings.sqlite3").exists();
             if legacy_json || legacy_db {
-                let settings_dir = settings_path.parent().unwrap_or_else(|| std::path::Path::new("."));
+                let settings_dir = settings_path
+                    .parent()
+                    .unwrap_or_else(|| std::path::Path::new("."));
                 let database_root = settings_dir
                     .ancestors()
                     .find(|p| p.file_name().and_then(|s| s.to_str()) == Some("database"))
                     .map(std::path::PathBuf::from)
                     .unwrap_or_else(|| settings_dir.to_path_buf());
-                migrate::migrate_with_settings(&database_root, settings_dir, settings_path, &target, None)
-                    .map_err(|e| anyhow::anyhow!("migrasi legacy gagal: {e}"))?;
+                migrate::migrate_with_settings(
+                    &database_root,
+                    settings_dir,
+                    settings_path,
+                    &target,
+                    None,
+                )
+                .map_err(|e| anyhow::anyhow!("migrasi legacy gagal: {e}"))?;
             } else {
                 let mut conn = diesel::sqlite::SqliteConnection::establish(
-                    target.to_str().ok_or_else(|| anyhow::anyhow!("path db bukan utf8"))?,
+                    target
+                        .to_str()
+                        .ok_or_else(|| anyhow::anyhow!("path db bukan utf8"))?,
                 )?;
                 create_schema(&mut conn).map_err(|e| anyhow::anyhow!("schema: {e}"))?;
             }
         }
         let mut conn = diesel::sqlite::SqliteConnection::establish(
-            target.to_str().ok_or_else(|| anyhow::anyhow!("path db bukan utf8"))?,
+            target
+                .to_str()
+                .ok_or_else(|| anyhow::anyhow!("path db bukan utf8"))?,
         )?;
         diesel::sql_query("PRAGMA foreign_keys = ON")
             .execute(&mut conn)
@@ -636,7 +649,8 @@ impl StoreContext {
                 let mut c = rel.lock().unwrap_or_else(|e| e.into_inner());
                 migrate::restore_relational_root(&mut c, &Value::Object(root), 1)
                     .map_err(|e| anyhow::anyhow!("relational restore: {e}"))?;
-                read::all_snapshot(&mut c).map_err(|e| anyhow::anyhow!("relational snapshot: {e}"))?
+                read::all_snapshot(&mut c)
+                    .map_err(|e| anyhow::anyhow!("relational snapshot: {e}"))?
             };
             let mut guard = self.snapshot.write().unwrap_or_else(|e| e.into_inner());
             let mut fresh = if Arc::get_mut(&mut *guard).is_none() {
@@ -649,7 +663,9 @@ impl StoreContext {
                 None => Arc::get_mut(&mut *guard).expect("arc unik"),
             };
             target.replace(data)?;
-            if let Some(s) = fresh { *guard = Arc::new(s); }
+            if let Some(s) = fresh {
+                *guard = Arc::new(s);
+            }
             *self.totals.lock().unwrap_or_else(|e| e.into_inner()) = None;
             return Ok(n);
         }

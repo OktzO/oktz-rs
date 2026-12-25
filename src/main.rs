@@ -281,7 +281,10 @@ async fn async_main(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>>
             .map(PathBuf::from)
             .unwrap_or_else(|| settings_dir.join("oktz.db"));
         let remote = if cfg.turso.enabled && !cfg.turso.url.is_empty() {
-            let t = oktz_store::turso::TursoStore::bare(cfg.turso.url.clone(), cfg.turso.auth_token.clone());
+            let t = oktz_store::turso::TursoStore::bare(
+                cfg.turso.url.clone(),
+                cfg.turso.auth_token.clone(),
+            );
             match oktz_wa::load_remote_legacy(&t).await {
                 Ok(r) => Some(r),
                 Err(e) => {
@@ -294,19 +297,22 @@ async fn async_main(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>>
         };
         match oktz_wa::migrate_legacy_db(&database_root, &settings_dir, &target, remote.as_ref()) {
             Ok(r) => {
-                println!("{}", serde_json::json!({
-                    "ok": true,
-                    "users": r.users,
-                    "groups": r.groups,
-                    "guilds": r.guilds,
-                    "clans": r.clans,
-                    "inventory_rows": r.inventory_rows,
-                    "legacy_values": r.legacy_values,
-                    "conflicts": r.conflicts,
-                    "dropped_ephemeral": r.dropped_ephemeral,
-                    "removed_files": r.removed_files,
-                    "removed_dirs": r.removed_dirs,
-                }));
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "ok": true,
+                        "users": r.users,
+                        "groups": r.groups,
+                        "guilds": r.guilds,
+                        "clans": r.clans,
+                        "inventory_rows": r.inventory_rows,
+                        "legacy_values": r.legacy_values,
+                        "conflicts": r.conflicts,
+                        "dropped_ephemeral": r.dropped_ephemeral,
+                        "removed_files": r.removed_files,
+                        "removed_dirs": r.removed_dirs,
+                    })
+                );
                 return Ok(());
             }
             Err(e) => {
