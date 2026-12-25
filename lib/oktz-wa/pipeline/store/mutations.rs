@@ -706,24 +706,35 @@ fn apply_one(
         Mutation::SetUser { jid, data } => {
             let key = key_of(jid)?;
             ensure_user(conn, &key, now_ms, 99_999)?;
-            if let Some(obj) = data.as_object() {
-                for (k, v) in obj {
-                    match k.as_str() {
-                        "koin" => if let Some(n) = v.as_i64() { adjust_koin(conn, jid, n, now_ms)?; },
-                        "exp" => if let Some(n) = v.as_i64() { adjust_exp(conn, jid, n, now_ms)?; },
-                        "energi" => if let Some(n) = v.as_i64() { adjust_energi(conn, jid, n, 99_999, now_ms)?; },
-                        _ => {
-                            let kind = match v { Value::Null => "null", Value::Bool(_) => "bool", Value::Number(n) if n.is_i64() => "int", Value::Number(_) => "real", Value::String(_) => "text", _ => "other" };
-                            if kind != "other" {
-                                let text = match v { Value::Null => None, Value::Bool(b) => Some(b.to_string()), Value::Number(n) => Some(n.to_string()), Value::String(s) => Some(s.clone()), _ => None };
-                                diesel::sql_query("INSERT INTO legacy_values (scope, owner_key, path, kind, value_text) VALUES ('user',?1,?2,?3,?4) ON CONFLICT(scope, owner_key, path) DO UPDATE SET kind=excluded.kind, value_text=excluded.value_text")
-                                    .bind::<Text, _>(&key).bind::<Text, _>(k).bind::<Text, _>(kind).bind::<Nullable<Text>, _>(text).execute(conn).map_err(err)?;
-                            }
-                        }
-                    }
-                }
+            let current = super::read::user_snapshot(conn, &key)
+                .map_err(err)?
+                .unwrap_or_else(|| serde_json::json!({}));
+            let mut temp = serde_json::json!({});
+            if let Some(obj) = temp.as_object_mut() {
+                obj.insert(key.clone(), current);
             }
-            Ok(())
+            super::apply_set_user(&mut temp, &key, data, now_ms);
+            let merged = temp.get(&key).cloned().unwrap_or_else(|| serde_json::json!({}));
+            super::migrate::put_user_value(conn, &key, &merged, now_ms).map_err(err)?;
+            mark_row(conn, "users", &[("user_key", key)], now_ms)
+        }
+        Mutation::SetGroup { jid, data } => {
+            if jid.is_empty() { return Ok(()); }
+            let current = super::read::group_snapshot(conn, jid)
+                .map_err(err)?
+                .unwrap_or_else(|| serde_json::json!({}));
+            let mut temp = serde_json::json!({});
+            if let Some(obj) = temp.as_object_mut() {
+                obj.insert(jid.clone(), current);
+            }
+            super::apply_set_group(&mut temp, jid, data);
+            let merged = temp.get(jid).cloned().unwrap_or_else(|| serde_json::json!({}));
+            super::migrate::put_group_value(conn, jid, &merged, now_ms).map_err(err)?;
+            mark_row(conn, "groups", &[("chat_jid", jid.clone())], now_ms)
+        }
+        Mutation::SetSetting { key, value } => {
+            super::migrate::replace_setting(conn, key, value).map_err(err)?;
+            mark_row(conn, "settings_typed", &[("key", key.clone())], now_ms)
         }
         _ => Err(err(format!("mutation belum didukung: {m:?}"))),
     }

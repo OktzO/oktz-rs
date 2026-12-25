@@ -1183,6 +1183,75 @@ pub(super) fn migrate_with_settings(
     Ok(report)
 }
 
+pub(super) fn put_user_value(
+    conn: &mut diesel::sqlite::SqliteConnection,
+    key: &str,
+    value: &Value,
+    _now_ms: i64,
+) -> Result<(), String> {
+    diesel::sql_query("DELETE FROM users WHERE user_key = ?1")
+        .bind::<Text, _>(key)
+        .execute(conn)
+        .map_err(|e| e.to_string())?;
+    let mut report = MigrationReport::default();
+    import_user(conn, key, value, &mut report)?;
+    Ok(())
+}
+
+pub(super) fn put_group_value(
+    conn: &mut diesel::sqlite::SqliteConnection,
+    jid: &str,
+    value: &Value,
+    _now_ms: i64,
+) -> Result<(), String> {
+    diesel::sql_query("DELETE FROM groups WHERE chat_jid = ?1")
+        .bind::<Text, _>(jid)
+        .execute(conn)
+        .map_err(|e| e.to_string())?;
+    let mut report = MigrationReport::default();
+    import_group(conn, jid, value, &mut report)?;
+    Ok(())
+}
+
+pub(super) fn replace_setting(
+    conn: &mut diesel::sqlite::SqliteConnection,
+    key: &str,
+    value: &Value,
+) -> Result<(), String> {
+    let deletes: &[&str] = match key {
+        "ownerNumbers" | "ownerNames" | "owners" => &["DELETE FROM owner_users"],
+        "premiumUsers" | "premium" => &["DELETE FROM premium_users"],
+        "partnerUsers" | "partner" | "partnerList" => &["DELETE FROM partner_users"],
+        "bannedUsers" => &["DELETE FROM banned_users"],
+        "onlyThisGroup" => &["DELETE FROM only_this_groups"],
+        "botModes" => &["DELETE FROM bot_modes"],
+        "selfGroups" | "publicGroups" | "botSelfGroups" | "botPublicGroups" => {
+            &["DELETE FROM bot_mode_groups"]
+        }
+        "capenergi" => &["DELETE FROM energy_caps"],
+        "capprem" => &["DELETE FROM premium_caps"],
+        "capfree" => &["DELETE FROM free_caps"],
+        "sewa" => &["DELETE FROM sewa_groups", "DELETE FROM sewa_global"],
+        "guilds" => &["DELETE FROM guilds"],
+        "clans" => &["DELETE FROM clans"],
+        "jadibotSessions" => &["DELETE FROM jadibot_sessions"],
+        "jadibotLimits" => &["DELETE FROM jadibot_limits"],
+        _ => &[],
+    };
+    for sql in deletes {
+        let _ = diesel::sql_query(*sql).execute(conn);
+    }
+    if let Some((_, _, _, _)) = scalar(value) {
+        // scalar: replace existing typed value
+        let _ = diesel::sql_query("DELETE FROM settings_typed WHERE \"key\" = ?1")
+            .bind::<Text, _>(key)
+            .execute(conn);
+    }
+    let mut report = MigrationReport::default();
+    import_setting(conn, key, value, &mut report)?;
+    Ok(())
+}
+
 pub(super) fn restore_relational_root(
     conn: &mut diesel::sqlite::SqliteConnection,
     root: &Value,
