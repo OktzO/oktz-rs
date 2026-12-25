@@ -131,7 +131,9 @@ pub use self::sender::{
     AddressingBox, ClientSender, MessageSender, SendBox, SendMessageBox, SentMessage,
 };
 pub use self::store::{
-    StoreContext, StoreWriteError, apply_set_group, apply_set_user, capprem_from,
+    LegacyRemote, MigrationReport, RemoteStoreRow, StoreContext, StoreWriteError,
+    apply_set_group, apply_set_user, cleanup_legacy_files, load_remote_legacy,
+    migrate_legacy_db, capprem_from,
     group_bot_mode_from, group_overrides_from, group_state_from, iso_utc, kunci_bot, mode_for_bot,
     mode_settings_for_bot, mode_settings_from, normalisasi_nomor, public_groups_for,
     self_groups_for, user_state_from,

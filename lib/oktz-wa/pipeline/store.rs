@@ -3,7 +3,13 @@
 use super::*;
 
 mod schema;
-pub(super) use schema::*;
+pub use schema::{SCHEMA_VERSION, assert_relational_schema, create_schema};
+mod legacy_json;
+mod migrate;
+pub use migrate::{
+    LegacyRemote, MigrationReport, RemoteStoreRow, cleanup_legacy_files, load_remote_legacy,
+    migrate_legacy_db,
+};
 
 pub(super) fn top<'a>(store: &'a JsonStore, key: &str) -> Option<&'a Value> {
     store.get(key)

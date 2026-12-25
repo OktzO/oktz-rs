@@ -249,6 +249,73 @@ async fn async_main(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>>
         return verify_db(&dir);
     }
 
+    if mode == "migrate-db" {
+        let mut source = cfg.database.path.clone();
+        let mut target: Option<String> = None;
+        let mut i = 2;
+        while i < args.len() {
+            match args[i].as_str() {
+                "--source" if i + 1 < args.len() => {
+                    source = args[i + 1].clone();
+                    i += 2;
+                }
+                "--target" if i + 1 < args.len() => {
+                    target = Some(args[i + 1].clone());
+                    i += 2;
+                }
+                _ => i += 1,
+            }
+        }
+        let settings_dir = PathBuf::from(&source);
+        let database_root = settings_dir
+            .ancestors()
+            .find(|p| p.file_name().and_then(|s| s.to_str()) == Some("database"))
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                settings_dir
+                    .parent()
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| PathBuf::from("."))
+            });
+        let target = target
+            .map(PathBuf::from)
+            .unwrap_or_else(|| settings_dir.join("oktz.db"));
+        let remote = if cfg.turso.enabled && !cfg.turso.url.is_empty() {
+            let t = oktz_store::turso::TursoStore::bare(cfg.turso.url.clone(), cfg.turso.auth_token.clone());
+            match oktz_wa::load_remote_legacy(&t).await {
+                Ok(r) => Some(r),
+                Err(e) => {
+                    tracing::warn!(error = %e, "gagal memuat legacy Turso; lanjut migrasi lokal");
+                    None
+                }
+            }
+        } else {
+            None
+        };
+        match oktz_wa::migrate_legacy_db(&database_root, &settings_dir, &target, remote.as_ref()) {
+            Ok(r) => {
+                println!("{}", serde_json::json!({
+                    "ok": true,
+                    "users": r.users,
+                    "groups": r.groups,
+                    "guilds": r.guilds,
+                    "clans": r.clans,
+                    "inventory_rows": r.inventory_rows,
+                    "legacy_values": r.legacy_values,
+                    "conflicts": r.conflicts,
+                    "dropped_ephemeral": r.dropped_ephemeral,
+                    "removed_files": r.removed_files,
+                    "removed_dirs": r.removed_dirs,
+                }));
+                return Ok(());
+            }
+            Err(e) => {
+                eprintln!("{}", serde_json::json!({"ok": false, "error": e}));
+                std::process::exit(1);
+            }
+        }
+    }
+
     if mode == "boot" {
         let base = std::env::current_dir()?;
         let creds_path = oktz_wa::boot::resolve_creds_path(&base);
