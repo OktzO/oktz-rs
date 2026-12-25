@@ -383,12 +383,22 @@ pub fn wiring_from_shared(
 ) -> Result<PipelineWiring> {
     let ctx = match shared {
         Some(ctx) => (**ctx).clone(),
-        None => StoreContext::open_relational(settings).with_context(|| {
-            i18n::log_fill(
-                i18n_log::BOT_SETTINGS_OPEN_FAILED,
-                &[("path", &settings.display().to_string())],
-            )
-        })?,
+        None => match StoreContext::open_relational(settings) {
+            Ok(ctx) => ctx,
+            Err(rel_err) => {
+                tracing::error!(
+                    error = %format!("{rel_err:#}"),
+                    settings = %settings.display(),
+                    "gagal buka store relasional; fallback ke store SQLite/JSON lama"
+                );
+                StoreContext::open_sqlite(settings).with_context(|| {
+                    i18n::log_fill(
+                        i18n_log::BOT_SETTINGS_OPEN_FAILED,
+                        &[("path", &settings.display().to_string())],
+                    )
+                })?
+            }
+        },
     };
     let (backup_root, backup_settings_rel) = backup_paths(settings);
     let identity = ctx.load_identity(owners);

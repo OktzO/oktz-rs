@@ -428,7 +428,7 @@ impl StoreContext {
                 .map_err(|e| anyhow::anyhow!("sqlite migrasi: {e}"))?;
         }
         let data = backend.load_all()?;
-        let mut store = JsonStore::open(settings_path)?;
+        let mut store = JsonStore::empty(settings_path);
         store.replace(data)?;
         store.write()?;
         let mut ctx = Self::new(Arc::new(store));
