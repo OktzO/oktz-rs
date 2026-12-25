@@ -146,14 +146,15 @@ fn user_terdaftar(ctx: &Ctx) -> Vec<(String, serde_json::Value)> {
         });
         return out;
     }
-    let Ok(teks) = ctx.berkas().baca_teks("database/main/settings.json") else {
-        return Vec::new();
-    };
-    let Ok(root) = serde_json::from_str::<serde_json::Value>(&teks) else {
-        return Vec::new();
-    };
-    root.get("users")
+    let users = ctx
+        .setting("users")
         .and_then(|u| u.as_object())
+        .or_else(|| {
+            ctx.settings
+                .get("users")
+                .and_then(serde_json::Value::as_object)
+        });
+    users
         .map(|m| {
             m.iter()
                 .filter(|(_, user)| sudah_terdaftar(user))
@@ -325,10 +326,6 @@ mod tests {
     }}"#;
 
     fn ctx_of(text: &str) -> Ctx {
-        let berkas = BerkasPalsu::baru();
-        berkas
-            .tulis_teks("database/main/settings.json", STORE)
-            .unwrap();
         Ctx {
             text: text.to_string(),
             args: text.split_whitespace().map(str::to_string).collect(),
@@ -336,7 +333,7 @@ mod tests {
             chat: "628999@s.whatsapp.net".into(),
             prefix: ".".into(),
             command: "listdaftar".into(),
-            berkas: std::sync::Arc::new(berkas),
+            settings: serde_json::from_str(STORE).unwrap(),
             ..Ctx::default()
         }
     }
@@ -515,16 +512,12 @@ mod tests {
             ));
         }
         users.push_str("}}");
-        let berkas = BerkasPalsu::baru();
-        berkas
-            .tulis_teks("database/main/settings.json", &users)
-            .unwrap();
         let c = Ctx {
             text: "page 2".into(),
             args: vec!["page".into(), "2".into()],
             prefix: ".".into(),
             command: "listdaftar".into(),
-            berkas: std::sync::Arc::new(berkas),
+            settings: serde_json::from_str(&users).unwrap(),
             ..Ctx::default()
         };
         let r = listdaftar(c);

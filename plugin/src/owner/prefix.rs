@@ -2,10 +2,9 @@
 //!
 //! jadi `ctx.command` dipakai langsung.
 
-use oktz_plugin_api::{Ctx, Reply, plugin};
+use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::{Map, Value};
 
-const PREF_DB_PATH: &str = "database/prefix.json";
 const CONFIG_PREFIX: &str = ".";
 
 /// PluginConfig. Nama pertama array plugin ini = "addprefix";
@@ -42,12 +41,15 @@ pub fn prefix(ctx: Ctx) -> Reply {
     }
 }
 
-/// Baca database/prefix.json, gagal diam-diam → default.
+/// Baca konfigurasi prefix dari snapshot relasional.
 fn muat_awalan(ctx: &Ctx) -> Value {
-    match ctx.berkas().baca_teks(PREF_DB_PATH) {
-        Ok(teks) => serde_json::from_str(&teks).unwrap_or(Value::Null),
-        Err(_) => json_default(),
+    if let Some(v) = ctx.setting("prefixConfig").filter(|v| v.is_object()) {
+        return v.clone();
     }
+    if let Some(p) = ctx.setting("prefix").and_then(Value::as_str) {
+        return serde_json::json!({"prefixes": [p], "noprefix": false});
+    }
+    json_default()
 }
 
 fn json_default() -> Value {
@@ -57,13 +59,11 @@ fn json_default() -> Value {
     Value::Object(m)
 }
 
-/// Tulis JSON, buat folder induk jika perlu.
-fn simpan_awalan(ctx: &Ctx, data: &Value) {
-    let _ = ctx.berkas().buat_folder("database");
-    let _ = ctx.berkas().tulis_teks(
-        PREF_DB_PATH,
-        &serde_json::to_string_pretty(data).unwrap_or_default(),
-    );
+fn simpan_awalan(data: &Value) -> Mutation {
+    Mutation::SetSetting {
+        key: "prefixConfig".into(),
+        value: data.clone(),
+    }
 }
 
 fn prefixes_arr(data: &Value) -> Vec<String> {
@@ -116,10 +116,10 @@ fn cmd_addprefix(ctx: &Ctx, data: &Value) -> Reply {
         if let Some(obj) = data.as_object_mut() {
             obj.insert("noprefix".to_string(), Value::Bool(true));
         }
-        simpan_awalan(ctx, &data);
         return Reply::text(
             "✅ *ɴᴏᴘʀᴇғɪx ᴅɪᴀᴋᴛɪғᴋᴀɴ*\n\n> Bot sekarang bisa dijalankan tanpa prefix\n> Ketik langsung nama command (misal: `menu`)",
-        );
+        )
+        .with_mutation(simpan_awalan(&data));
     }
 
     let baru: Vec<String> = ctx
@@ -146,8 +146,6 @@ fn cmd_addprefix(ctx: &Ctx, data: &Value) -> Reply {
             Value::Array(semua.iter().map(|s| Value::String(s.clone())).collect()),
         );
     }
-    simpan_awalan(ctx, &data);
-
     let all = semua_awalan(ctx, &data);
     let noprefix_suffix = if noprefix_aktif(&data) {
         "\n> + *noprefix* aktif"
@@ -161,6 +159,7 @@ fn cmd_addprefix(ctx: &Ctx, data: &Value) -> Reply {
         all.join("` `"),
         noprefix_suffix
     ))
+    .with_mutation(simpan_awalan(&data))
 }
 
 /// Setprefix/gantiprefix.
@@ -198,8 +197,6 @@ fn cmd_ganti_awalan(ctx: &Ctx, data: &Value) -> Reply {
         obj.insert("prefixes".to_string(), Value::Array(semua_baru));
         obj.insert("noprefix".to_string(), Value::Bool(has_noprefix));
     }
-    simpan_awalan(ctx, &data);
-
     let mut reply_text = "✅ *ᴘʀᴇғɪx ᴅɪɢᴀɴᴛɪ*\n\n".to_string();
     if !baru.is_empty() {
         reply_text.push_str(&format!("> New prefixes: `{}`\n", baru.join("` `")));
@@ -213,7 +210,7 @@ fn cmd_ganti_awalan(ctx: &Ctx, data: &Value) -> Reply {
     if has_noprefix {
         reply_text.push_str(&ctx.tr("plugins.addprefix.k3edbae116d"));
     }
-    Reply::text(reply_text)
+    Reply::text(reply_text).with_mutation(simpan_awalan(&data))
 }
 
 /// Delprefix.
@@ -238,8 +235,7 @@ fn cmd_hapus_awalan(ctx: &Ctx, data: &Value) -> Reply {
         if let Some(obj) = data.as_object_mut() {
             obj.insert("noprefix".to_string(), Value::Bool(false));
         }
-        simpan_awalan(ctx, &data);
-        return Reply::text("✅ *ɴᴏᴘʀᴇғɪx ᴅɪɴᴏɴᴀᴋᴛɪғᴋᴀɴ*");
+        return Reply::text("✅ *ɴᴏᴘʀᴇғɪx ᴅɪɴᴏɴᴀᴋᴛɪғᴋᴀɴ*").with_mutation(simpan_awalan(&data));
     }
 
     let mut data = data.clone();
@@ -263,8 +259,6 @@ fn cmd_hapus_awalan(ctx: &Ctx, data: &Value) -> Reply {
             Value::Array(sisa.iter().map(|s| Value::String(s.clone())).collect()),
         );
     }
-    simpan_awalan(ctx, &data);
-
     let all = semua_awalan(ctx, &data);
     let noprefix_suffix = if noprefix_aktif(&data) {
         "\n> + *noprefix* aktif"
@@ -289,6 +283,7 @@ fn cmd_hapus_awalan(ctx: &Ctx, data: &Value) -> Reply {
             ],
         ),
     )
+    .with_mutation(simpan_awalan(&data))
 }
 
 /// Listprefix.
@@ -336,9 +331,8 @@ fn cmd_reset_awalan(ctx: &Ctx, data: &Value) -> Reply {
         obj.insert("prefixes".to_string(), Value::Array(Vec::new()));
         obj.insert("noprefix".to_string(), Value::Bool(false));
     }
-    simpan_awalan(ctx, &data);
-
     Reply::text(ctx.tr_fill("plugins.addprefix.k6581d3bfa7", &[("p0", CONFIG_PREFIX)]))
+        .with_mutation(simpan_awalan(&data))
 }
 
 #[cfg(test)]

@@ -53,20 +53,6 @@ fn format_number(num: i64) -> String {
     out
 }
 
-/// Direktori store: `DATABASE_PATH` (dibaca `Config::from_env`) atau default.
-/// dibaca supaya leaderboard tidak lagi kosong di salah satu layout.
-fn db_dir() -> String {
-    std::env::var("DATABASE_PATH")
-        .ok()
-        .map(|s| s.trim().trim_end_matches('/').to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "database/main".to_string())
-}
-
-fn read_json(ctx: &Ctx, path: &str) -> Option<Value> {
-    serde_json::from_str(&ctx.berkas().baca_teks(path).ok()?).ok()
-}
-
 /// Nomor bersih dari kunci store: `lid:` dibuang, `@domain` dibuang.
 fn key_number(jid: &str) -> &str {
     let tanpa_lid = jid.strip_prefix("lid:").unwrap_or(jid);
@@ -136,7 +122,6 @@ fn user_row(jid: &str, data: &Value) -> Option<UserRow> {
 }
 
 fn load_users(ctx: &Ctx) -> Vec<UserRow> {
-    let dir = db_dir();
     let mut out = Vec::new();
     let mut terlihat = std::collections::HashSet::new();
     let mut tambah = |jid: &str, data: &Value, out: &mut Vec<UserRow>| {
@@ -150,17 +135,8 @@ fn load_users(ctx: &Ctx) -> Vec<UserRow> {
         store.for_each_user(&mut |jid, data| tambah(jid, data, &mut out));
         return out;
     }
-    if let Some(m) = read_json(ctx, &format!("{dir}/settings.json"))
-        .and_then(|r| r.get("users").and_then(Value::as_object).cloned())
-    {
-        for (jid, data) in &m {
-            tambah(jid, data, &mut out);
-        }
-    }
-    if let Some(m) =
-        read_json(ctx, &format!("{dir}/users.json")).and_then(|r| r.as_object().cloned())
-    {
-        for (jid, data) in &m {
+    if let Some(m) = ctx.settings.get("users").and_then(Value::as_object) {
+        for (jid, data) in m {
             tambah(jid, data, &mut out);
         }
     }
@@ -358,9 +334,7 @@ fn peta_lid(ctx: &Ctx, users: &[UserRow]) -> std::collections::HashMap<String, S
             }
         }
     }
-    if let Some(cache) =
-        read_json(ctx, &format!("{}/lid-cache.json", db_dir())).and_then(|v| v.as_object().cloned())
-    {
+    if let Some(cache) = ctx.setting("lidCache").and_then(|v| v.as_object()) {
         for (k, v) in cache {
             let Some(pn) = v.as_str() else { continue };
             let l = key_number(&k).to_string();
@@ -471,43 +445,25 @@ mod tests {
     }
 
     #[test]
-    fn load_users_gabung_settings_dan_users_json_termasuk_lid() {
-        let b = oktz_plugin_api::berkas::BerkasPalsu::baru();
-        let dir = db_dir();
-        b.tulis_teks(
-            &format!("{dir}/settings.json"),
-            r#"{"users":{"628111":{"koin":5}}}"#,
-        )
-        .unwrap();
-        b.tulis_teks(
-            &format!("{dir}/users.json"),
-            r#"{"lid:123456789012345":{"koin":9}}"#,
-        )
-        .unwrap();
+    fn load_users_from_snapshot_termasuk_lid() {
         let ctx = Ctx {
-            berkas: Arc::new(b),
+            settings: serde_json::json!({
+                "users": {
+                    "628111": {"koin": 5},
+                    "lid:123456789012345": {"koin": 9}
+                }
+            }),
             ..Default::default()
         };
         let users = load_users(&ctx);
-        assert!(
-            users.iter().any(|u| u.jid == "628111"),
-            "settings.json user hilang"
-        );
-        assert!(
-            users.iter().any(|u| u.jid == "lid:123456789012345"),
-            "kunci lid dibuang"
-        );
+        assert!(users.iter().any(|u| u.jid == "628111"));
+        assert!(users.iter().any(|u| u.jid == "lid:123456789012345"));
     }
 
     fn ctx_dari_store(users_json: &str) -> Ctx {
-        let b = oktz_plugin_api::berkas::BerkasPalsu::baru();
-        b.tulis_teks(
-            &format!("{}/settings.json", db_dir()),
-            &format!(r#"{{"users":{users_json}}}"#),
-        )
-        .unwrap();
+        let root: Value = serde_json::from_str(&format!(r#"{{"users":{users_json}}}"#)).unwrap();
         Ctx {
-            berkas: Arc::new(b),
+            settings: root,
             prefix: ".".into(),
             sender: "628111@s.whatsapp.net".into(),
             chat: "628111@s.whatsapp.net".into(),
@@ -548,21 +504,12 @@ mod tests {
     }
 
     #[test]
-    fn lid_dipetakan_dari_file_lid_cache_milik() {
-        let b = oktz_plugin_api::berkas::BerkasPalsu::baru();
-        let dir = db_dir();
-        b.tulis_teks(
-            &format!("{dir}/settings.json"),
-            r#"{"users":{"lid:555666777":{"koin":4,"name":"Unknown"}}}"#,
-        )
-        .unwrap();
-        b.tulis_teks(
-            &format!("{dir}/lid-cache.json"),
-            r#"{"555666777@lid":"628555@s.whatsapp.net"}"#,
-        )
-        .unwrap();
+    fn lid_dipetakan_dari_snapshot_lid_cache() {
         let ctx = Ctx {
-            berkas: Arc::new(b),
+            settings: serde_json::json!({
+                "users": {"lid:555666777": {"koin": 4, "name": "Unknown"}},
+                "lidCache": {"555666777@lid": "628555@s.whatsapp.net"}
+            }),
             prefix: ".".into(),
             sender: "628111@s.whatsapp.net".into(),
             chat: "628111@s.whatsapp.net".into(),

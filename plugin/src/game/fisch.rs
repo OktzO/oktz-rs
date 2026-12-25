@@ -2590,10 +2590,7 @@ pub fn fisht(ctx: Ctx) -> Reply {
             };
             if let Some(store) = ctx.store().filter(|s| s.user_count() > 0) {
                 store.for_each_user(&mut kumpulkan);
-            } else if let Ok(teks) = ctx.berkas().baca_teks("database/main/settings.json")
-                && let Ok(root) = serde_json::from_str::<Value>(&teks)
-                && let Some(users) = root.get("users").and_then(Value::as_object)
-            {
+            } else if let Some(users) = ctx.settings.get("users").and_then(Value::as_object) {
                 for (jid, ud) in users {
                     kumpulkan(jid, ud);
                 }

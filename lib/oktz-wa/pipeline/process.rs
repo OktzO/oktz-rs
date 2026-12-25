@@ -47,9 +47,7 @@ impl Pipeline {
             .iter()
             .cloned()
             .collect();
-        if let Some(dir) = self.ctx.path.parent() {
-            owners.extend(crate::bot::owner_entries(&dir.join("owner.json")));
-        }
+        owners.extend(self.ctx.owner_entries());
         owners.extend(added);
         {
             let mut id = self.identity.write().unwrap_or_else(|e| e.into_inner());
@@ -132,45 +130,6 @@ impl Pipeline {
                 partner_active.push(v);
             } else if let Some(id) = crate::bot::status_id(&v) {
                 partner_expired.push(id);
-            }
-        }
-
-        let canonical_premium = settings
-            .get("premiumUsers")
-            .and_then(Value::as_array)
-            .is_some();
-        let canonical_partner = settings
-            .get("partnerUsers")
-            .and_then(Value::as_array)
-            .is_some();
-        if (!canonical_premium || !canonical_partner)
-            && let Some(dir) = self.ctx.path.parent()
-        {
-            let gabung = |out: &mut Vec<Value>, entries: Vec<Value>| {
-                for v in entries {
-                    if !crate::bot::status_is_active(&v, now_ms) {
-                        continue;
-                    }
-                    let dup = crate::bot::status_id(&v).is_some_and(|id| {
-                        out.iter()
-                            .any(|e| crate::bot::status_id(e).as_ref() == Some(&id))
-                    });
-                    if !dup {
-                        out.push(v);
-                    }
-                }
-            };
-            if !canonical_premium {
-                gabung(
-                    &mut premium_active,
-                    crate::bot::status_file_entries(dir, "premium.json"),
-                );
-            }
-            if !canonical_partner {
-                gabung(
-                    &mut partner_active,
-                    crate::bot::status_file_entries(dir, "partner.json"),
-                );
             }
         }
 

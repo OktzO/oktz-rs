@@ -2,10 +2,10 @@
 //!
 //! berpengaruh pada balasan.
 
-use oktz_plugin_api::{Ctx, Reply, plugin};
+use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::{Map, Value};
 
-const LEGACY_PATH: &str = "database/cpanel/legacy_sellers.json";
+const LEGACY_KEY: &str = "cpanelLegacy";
 
 fn legacy_default() -> Value {
     let mut m = Map::new();
@@ -15,18 +15,17 @@ fn legacy_default() -> Value {
 }
 
 fn muat_legacy(ctx: &Ctx) -> Value {
-    match ctx.berkas().baca_teks(LEGACY_PATH) {
-        Ok(teks) => serde_json::from_str(&teks).unwrap_or_else(|_| legacy_default()),
-        Err(_) => legacy_default(),
-    }
+    ctx.setting(LEGACY_KEY)
+        .filter(|v| v.is_object())
+        .cloned()
+        .unwrap_or_else(legacy_default)
 }
 
-fn simpan_legacy(ctx: &Ctx, data: &Value) -> bool {
-    let _ = ctx.berkas().buat_folder("database/cpanel");
-    let Ok(json) = serde_json::to_string_pretty(data) else {
-        return false;
-    };
-    ctx.berkas().tulis_teks(LEGACY_PATH, &json).is_ok()
+fn simpan_legacy(data: &Value) -> Mutation {
+    Mutation::SetSetting {
+        key: LEGACY_KEY.into(),
+        value: data.clone(),
+    }
 }
 
 /// `cleanJid` tanpa LID: JID tanpa `@` diberi `@s.whatsapp.net`.
@@ -195,10 +194,6 @@ fn cmd_add(ctx: &Ctx, data: &Value, target: &str) -> Reply {
         );
     }
 
-    if !simpan_legacy(ctx, &data) {
-        return Reply::text(ctx.tr("plugins.addseller.kc79b135d66").to_string());
-    }
-
     balas_dengan_reaksi(ctx.tr_fill(
         "plugins.addseller.kc649c061ce",
         &[
@@ -207,6 +202,7 @@ fn cmd_add(ctx: &Ctx, data: &Value, target: &str) -> Reply {
             ("p2", &role_changed.to_string()),
         ],
     ))
+    .with_mutation(simpan_legacy(&data))
 }
 
 /// `isDel`.
@@ -227,22 +223,17 @@ fn cmd_del(ctx: &Ctx, data: &Value, target: &str) -> Reply {
         );
     }
 
-    if !simpan_legacy(ctx, &data) {
-        return Reply::text(ctx.tr("plugins.addseller.kc79b135d66").to_string());
-    }
-
     balas_dengan_reaksi(ctx.tr_fill(
         "plugins.addseller.kd9cba0ad5f",
         &[("p0", target), ("p1", &format!("{}", sisa.len()))],
     ))
+    .with_mutation(simpan_legacy(&data))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use oktz_plugin_api::berkas::{Berkas, BerkasPalsu};
     use oktz_plugin_api::find;
-    use std::sync::Arc;
 
     fn ctx(command: &str, sender: &str, is_owner: bool) -> Ctx {
         Ctx {
@@ -251,7 +242,6 @@ mod tests {
             sender: sender.into(),
             chat: sender.into(),
             is_owner,
-            berkas: Arc::new(BerkasPalsu::baru()),
             ..Ctx::default()
         }
     }
@@ -315,21 +305,14 @@ mod tests {
 
     #[test]
     fn owner_panel_dari_legacy_berhak_akses() {
-        let berkas = Arc::new(BerkasPalsu::baru());
-        let _ = berkas.tulis_teks(
-            LEGACY_PATH,
-            &serde_json::json!({
-                "sellers": [],
-                "ownerPanels": ["628222"]
-            })
-            .to_string(),
-        );
         let c = Ctx {
             command: "listseller".into(),
             sender: PANEL.into(),
             chat: PANEL.into(),
             is_owner: false,
-            berkas,
+            settings: serde_json::json!({
+                "cpanelLegacy": {"sellers": [], "ownerPanels": ["628222"]}
+            }),
             ..Ctx::default()
         };
         let r = addseller(c);
@@ -340,31 +323,33 @@ mod tests {
         );
     }
 
+    fn terapkan(ctx: &mut Ctx, r: &Reply) {
+        for m in r.mutations() {
+            if let Mutation::SetSetting { key, value } = m {
+                if key == LEGACY_KEY {
+                    ctx.settings[key.clone()] = value.clone();
+                }
+            }
+        }
+    }
+
     #[test]
     fn list_seller_kosong_dan_terisi() {
-        let berkas = Arc::new(BerkasPalsu::baru());
-        let buat = |command: &str| Ctx {
-            prefix: ".".into(),
-            command: command.into(),
-            sender: OWNER.into(),
-            chat: OWNER.into(),
-            is_owner: true,
-            berkas: berkas.clone(),
-            ..Ctx::default()
-        };
-
-        let r = addseller(buat("listseller"));
+        let mut c = ctx("listseller", OWNER, true);
+        let r = addseller(c.clone());
         assert_eq!(
             teks(&r),
             "📋 *ᴅᴀꜰᴛᴀʀ sᴇʟʟᴇʀ/ʀᴇsᴇʟʟᴇʀ*\n\n> Belum ada seller terdaftar."
         );
 
-        let mut c2 = buat("addseller");
-        c2.text = "628777".into();
-        let r = addseller(c2);
+        c.command = "addseller".into();
+        c.text = "628777".into();
+        let r = addseller(c.clone());
         assert!(teks(&r).contains("sᴇʟʟᴇʀ ᴅɪᴛᴀᴍʙᴀʜᴋᴀɴ"), "{}", teks(&r));
+        terapkan(&mut c, &r);
 
-        let t = teks(&addseller(buat("listseller")));
+        c.command = "listseller".into();
+        let t = teks(&addseller(c));
         assert!(t.contains("1. `628777`"), "{t}");
         assert!(t.contains("> Total: *1* seller"), "{t}");
         assert!(
@@ -383,6 +368,7 @@ mod tests {
             r.without_mutations(),
             Reply::Reaction { emoji, .. } if emoji == "✅"
         ));
+        terapkan(&mut c, &r);
 
         let r = addseller(c);
         assert_eq!(teks(&r), "❌ `628777` sudah menjadi seller.");
@@ -390,17 +376,10 @@ mod tests {
 
     #[test]
     fn tambah_seller_dari_nomor_owner_panel_memicu_downgrade() {
-        let berkas = Arc::new(BerkasPalsu::baru());
-        let _ = berkas.tulis_teks(
-            LEGACY_PATH,
-            &serde_json::json!({
-                "sellers": [],
-                "ownerPanels": ["628777"]
-            })
-            .to_string(),
-        );
         let mut c = ctx("addreseller", OWNER, true);
-        c.berkas = berkas;
+        c.settings = serde_json::json!({
+            "cpanelLegacy": {"sellers": [], "ownerPanels": ["628777"]}
+        });
         c.text = "628777".into();
         let t = teks(&addseller(c));
         assert!(
@@ -418,7 +397,8 @@ mod tests {
 
         // Tambah dulu, lalu hapus.
         c.command = "addseller".into();
-        let _ = addseller(c.clone());
+        let r = addseller(c.clone());
+        terapkan(&mut c, &r);
         c.command = "delreseller".into();
         let r = addseller(c);
         assert!(teks(&r).contains("✅ *sᴇʟʟᴇʀ ᴅɪʜᴀᴘᴜs*"), "{}", teks(&r));

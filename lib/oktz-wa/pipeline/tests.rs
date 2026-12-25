@@ -3227,21 +3227,17 @@ fn sweep_tidak_starve_pada_trafik_padat() {
 }
 
 #[test]
-fn sweep_menjaga_entri_file_saat_kanonik_absen() {
+fn sweep_menjaga_entri_legacy_saat_kanonik_absen() {
     let (p, _s) = pipeline_with(
-        r#"{"settings":{"premium":[{"id":"6281","expired":1}]}}"#,
+        r#"{"settings":{"premium":["6282",{"id":"6281","expired":1}]}}"#,
         Identity::default(),
     );
-    let dir = p.ctx().path.parent().expect("settings punya induk");
-    let file = dir.join("premium.json");
-    std::fs::write(&file, r#"{"premium":["6282"]}"#).unwrap();
     p.sweep_expired_status(2);
     assert_eq!(
         p.ctx().read().all()["settings"]["premiumUsers"],
         json!(["6282"])
     );
     assert!(p.identity().is_premium("6282@s.whatsapp.net"));
-    let _ = std::fs::remove_file(file);
 }
 
 #[test]
@@ -8157,9 +8153,9 @@ async fn boot_sync_merges_remote_and_local_when_both_filled() {
     let settings = t.load_store(&conn, "settings").await.unwrap().unwrap();
     assert_eq!(settings["premiumUsers"], serde_json::json!(["628111"]));
     assert_eq!(settings["selfMode"], false);
-    let local = JsonStore::open(&path).unwrap();
-    assert_eq!(local.all()["users"]["628111"]["koin"], 9);
-    assert_eq!(local.all()["settings"]["premiumUsers"][0], "628111");
+    let local = StoreContext::open_relational(&path).unwrap();
+    assert_eq!(local.user_entry("628111@s.whatsapp.net")["koin"], json!(9));
+    assert_eq!(local.settings_entry()["premiumUsers"][0], json!("628111"));
     let _ = std::fs::remove_dir_all(&dir);
 }
 #[test]
@@ -8315,5 +8311,362 @@ fn group_and_settings_snapshots_read_typed_tables() {
     let ctx = StoreContext::open_relational(&settings).unwrap();
     assert_eq!(ctx.group_entry("120363@g.us")["rpg"], json!(true));
     assert_eq!(ctx.settings_entry()["selfMode"], json!(false));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[derive(diesel::QueryableByName)]
+struct CountRow {
+    #[diesel(sql_type = diesel::sql_types::BigInt)]
+    n: i64,
+}
+
+fn table_count(path: &std::path::Path, table: &str) -> i64 {
+    use diesel::RunQueryDsl as _;
+    let mut conn =
+        <diesel::sqlite::SqliteConnection as diesel::Connection>::establish(path.to_str().unwrap())
+            .unwrap();
+    diesel::sql_query(format!("SELECT COUNT(*) AS n FROM {table}"))
+        .load::<CountRow>(&mut conn)
+        .unwrap()[0]
+        .n
+}
+
+fn assert_no_sidecar_files(dir: &std::path::Path) {
+    for name in [
+        "lid-cache.json",
+        "github-monitor.json",
+        "owner.json",
+        "premium.json",
+        "partner.json",
+    ] {
+        assert!(
+            !dir.join(name).exists(),
+            "file sidecar JSON tidak boleh dibuat: {name}"
+        );
+    }
+}
+
+#[test]
+fn sidecar_lid_cache_writes_table_and_never_creates_file() {
+    let dir = std::env::temp_dir().join(format!("oktz-rel-lid-{}", n()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let settings = dir.join("settings.json");
+    let ctx = StoreContext::open_relational(&settings).unwrap();
+    ctx.save_lid_pairs(
+        &[("999888777@lid".into(), "628111@s.whatsapp.net".into())],
+        10,
+    );
+    assert_eq!(table_count(&dir.join("oktz.db"), "lid_cache"), 1);
+    assert_eq!(
+        ctx.lid_cache().get("999888777@lid").unwrap(),
+        "628111@s.whatsapp.net"
+    );
+    assert_eq!(
+        ctx.settings_entry()["lidCache"]["999888777@lid"],
+        json!("628111@s.whatsapp.net")
+    );
+    assert_no_sidecar_files(&dir);
+    let reopened = StoreContext::open_relational(&settings).unwrap();
+    assert_eq!(
+        reopened.lid_cache().get("999888777@lid").unwrap(),
+        "628111@s.whatsapp.net"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn sidecar_identity_reads_owner_premium_partner_tables_without_files() {
+    let dir = std::env::temp_dir().join(format!("oktz-rel-id-{}", n()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let settings = dir.join("settings.json");
+    let ctx = StoreContext::open_relational(&settings).unwrap();
+    ctx.apply(
+        &[
+            Mutation::SetSetting {
+                key: "ownerNumbers".into(),
+                value: json!(["628111"]),
+            },
+            Mutation::SetSetting {
+                key: "premiumUsers".into(),
+                value: json!(["628222"]),
+            },
+            Mutation::SetSetting {
+                key: "partnerUsers".into(),
+                value: json!([{"id": "628333", "expired": null}]),
+            },
+            Mutation::SetSetting {
+                key: "bannedUsers".into(),
+                value: json!(["628444"]),
+            },
+        ],
+        10,
+    )
+    .unwrap();
+    let db = dir.join("oktz.db");
+    assert_eq!(table_count(&db, "owner_users"), 1);
+    assert_eq!(table_count(&db, "premium_users"), 1);
+    assert_eq!(table_count(&db, "partner_users"), 1);
+    assert_eq!(table_count(&db, "banned_users"), 1);
+    assert_eq!(ctx.owner_entries(), vec!["628111".to_string()]);
+    let id = ctx.load_identity(Vec::<String>::new());
+    assert!(id.is_owner("628111@s.whatsapp.net"));
+    assert!(id.is_premium("628222@s.whatsapp.net"));
+    assert!(id.is_partner("628333@s.whatsapp.net"));
+    assert!(id.is_premium("628333@s.whatsapp.net"));
+    let s = ctx.settings_entry();
+    assert_eq!(s["premiumUsers"], json!(["628222"]));
+    assert_eq!(s["partnerUsers"][0], json!("628333"));
+    assert_eq!(s["bannedUsers"], json!(["628444"]));
+    assert_no_sidecar_files(&dir);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn group_collections_roundtrip_and_write_typed_rows() {
+    let dir = std::env::temp_dir().join(format!("oktz-rel-grpcol-{}", n()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let settings = dir.join("settings.json");
+    let ctx = StoreContext::open_relational(&settings).unwrap();
+    ctx.apply(
+        &[Mutation::SetGroup {
+            jid: "120363@g.us".into(),
+            data: json!({
+                "name": "Grup",
+                "rpg": true,
+                "warnings": {"628111@s.whatsapp.net": [{"reason": "spam", "by": "628222", "time": 5}]},
+                "chatStats": {"628111@s.whatsapp.net": {"count": 7}},
+                "mutedMembers": ["628111@s.whatsapp.net"],
+                "customReplies": [{"trigger": "hi", "reply": "halo", "createdAt": 9}],
+                "antilinkList": ["spam.example"],
+                "toxicWords": ["kasar"]
+            }),
+        }],
+        10,
+    )
+    .unwrap();
+    let db = dir.join("oktz.db");
+    assert_eq!(table_count(&db, "group_warnings"), 1);
+    assert_eq!(table_count(&db, "group_chat_stats"), 1);
+    assert_eq!(table_count(&db, "group_muted_members"), 1);
+    assert_eq!(table_count(&db, "group_custom_replies"), 1);
+    assert_eq!(table_count(&db, "group_antilink_rules"), 1);
+    assert_eq!(table_count(&db, "group_toxic_words"), 1);
+    let g = ctx.group_entry("120363@g.us");
+    assert_eq!(g["rpg"], json!(true));
+    assert_eq!(
+        g["warnings"]["628111@s.whatsapp.net"][0]["reason"],
+        json!("spam")
+    );
+    assert_eq!(g["chatStats"]["628111@s.whatsapp.net"]["count"], json!(7));
+    assert_eq!(g["mutedMembers"][0], json!("628111@s.whatsapp.net"));
+    assert_eq!(g["customReplies"][0]["reply"], json!("halo"));
+    assert_eq!(g["antilinkList"][0], json!("spam.example"));
+    assert_eq!(g["toxicWords"][0], json!("kasar"));
+    let reopened = StoreContext::open_relational(&settings).unwrap();
+    assert_eq!(
+        reopened.group_entry("120363@g.us")["warnings"]["628111@s.whatsapp.net"][0]["reason"],
+        json!("spam")
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn settings_collections_relational_roundtrip_and_rows() {
+    let dir = std::env::temp_dir().join(format!("oktz-rel-setcol-{}", n()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let settings = dir.join("settings.json");
+    let ctx = StoreContext::open_relational(&settings).unwrap();
+    ctx.apply(
+        &[
+            Mutation::SetSetting {
+                key: "sewa".into(),
+                value: json!({"enabled": true, "groups": {"120363@g.us": {"name": "S", "owner": "628111", "expiresAt": 99, "isLifetime": false}}}),
+            },
+            Mutation::SetSetting {
+                key: "jadibotSessions".into(),
+                value: json!([{"owner": "628111", "number": "628222", "scope": "main:jadibot", "status": "active", "createdAt": 5}]),
+            },
+            Mutation::SetSetting {
+                key: "jadibotLimits".into(),
+                value: json!({"628111": 3}),
+            },
+            Mutation::SetSetting {
+                key: "storeProducts".into(),
+                value: json!([{"id": "P1", "name": "Netflix", "type": "digital", "price": 25000, "originalPrice": 30000, "description": "1 bulan", "stock": 1, "stockItems": [{"detail": "a@mail"}], "image": null, "video": null, "detail": ""}]),
+            },
+            Mutation::SetSetting {
+                key: "storeLists".into(),
+                value: json!([{"name": "Info", "content": "isi", "description": "isi", "image": null, "video": null}]),
+            },
+            Mutation::SetSetting {
+                key: "storeTransactions".into(),
+                value: json!({"TRX-1": {"trxId": "TRX-1", "buyerName": "Budi", "buyerJid": "628222@s.whatsapp.net", "productId": "P1", "productName": "Netflix", "price": 25000, "status": "pending", "createdAt": 10}}),
+            },
+            Mutation::SetSetting {
+                key: "storeTrxCounter".into(),
+                value: json!(1),
+            },
+            Mutation::SetSetting {
+                key: "cpanelRoles".into(),
+                value: json!({"owner_v1": ["628111"]}),
+            },
+            Mutation::SetSetting {
+                key: "stickerCommands".into(),
+                value: json!({"hash1": {"command": "menu", "addedBy": "628111", "addedAt": 2}}),
+            },
+            Mutation::SetSetting {
+                key: "notifMakan".into(),
+                value: json!({"628111@s.whatsapp.net_chat": {"sender": "628111@s.whatsapp.net", "chatJid": "chat", "jadwal": ["07:00"], "menu": "nasi", "enabled": true, "lastSent": {"07:00_2026-01-01": true}, "createdAt": 1}}),
+            },
+            Mutation::SetSetting {
+                key: "autoai_personas".into(),
+                value: json!({"nexa": {"name": "Nexa", "instruction": "ramah", "createdBy": "628111", "createdAt": "x"}}),
+            },
+        ],
+        10,
+    )
+    .unwrap();
+    let db = dir.join("oktz.db");
+    assert_eq!(table_count(&db, "sewa_groups"), 1);
+    assert_eq!(table_count(&db, "jadibot_sessions"), 1);
+    assert_eq!(table_count(&db, "jadibot_limits"), 1);
+    assert_eq!(table_count(&db, "store_products"), 1);
+    assert_eq!(table_count(&db, "store_product_stock_items"), 1);
+    assert_eq!(table_count(&db, "store_lists"), 1);
+    assert_eq!(table_count(&db, "store_transactions"), 1);
+    assert_eq!(table_count(&db, "cpanel_role_entries"), 1);
+    assert_eq!(table_count(&db, "sticker_commands"), 1);
+    assert_eq!(table_count(&db, "notif_schedules"), 1);
+    assert_eq!(table_count(&db, "autoai_personas"), 1);
+    let s = ctx.settings_entry();
+    assert_eq!(s["sewa"]["enabled"], json!(true));
+    assert_eq!(s["sewa"]["groups"]["120363@g.us"]["name"], json!("S"));
+    assert_eq!(s["jadibotSessions"][0]["number"], json!("628222"));
+    assert_eq!(s["jadibotLimits"]["628111"], json!(3));
+    assert_eq!(s["storeProducts"][0]["name"], json!("Netflix"));
+    assert_eq!(
+        s["storeProducts"][0]["stockItems"][0]["detail"],
+        json!("a@mail")
+    );
+    assert_eq!(s["storeLists"][0]["name"], json!("Info"));
+    assert_eq!(s["storeTransactions"]["TRX-1"]["buyerName"], json!("Budi"));
+    assert_eq!(s["storeTrxCounter"], json!(1));
+    assert_eq!(s["cpanelRoles"]["owner_v1"][0], json!("628111"));
+    assert_eq!(s["stickerCommands"]["hash1"]["command"], json!("menu"));
+    assert_eq!(
+        s["notifMakan"]["628111@s.whatsapp.net_chat"]["jadwal"][0],
+        json!("07:00")
+    );
+    assert_eq!(s["autoai_personas"]["nexa"]["instruction"], json!("ramah"));
+    let reopened = StoreContext::open_relational(&settings).unwrap();
+    let rs = reopened.settings_entry();
+    assert_eq!(rs["storeProducts"][0]["name"], json!("Netflix"));
+    assert_eq!(rs["cpanelRoles"]["owner_v1"][0], json!("628111"));
+    assert_eq!(
+        rs["notifMakan"]["628111@s.whatsapp.net_chat"]["menu"],
+        json!("nasi")
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn github_monitor_multi_watch_roundtrip_and_state_sidecar() {
+    let dir = std::env::temp_dir().join(format!("oktz-rel-gh-{}", n()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let settings = dir.join("settings.json");
+    let ctx = StoreContext::open_relational(&settings).unwrap();
+    ctx.apply(
+        &[Mutation::SetSetting {
+            key: "githubMonitor".into(),
+            value: json!({
+                "groups": {"120363@g.us": {"enabled": true}},
+                "repos": {
+                    "a/b": {"groups": {"120363@g.us": {"intervalMs": 300000, "channels": ["123@newsletter", "456@newsletter"]}}},
+                    "c/d": {"groups": {"120363@g.us": {"intervalMs": 600000, "channels": []}}}
+                }
+            }),
+        }],
+        10,
+    )
+    .unwrap();
+    let s = ctx.settings_entry();
+    assert_eq!(
+        s["githubMonitor"]["repos"]["a/b"]["groups"]["120363@g.us"]["intervalMs"],
+        json!(300000)
+    );
+    assert_eq!(
+        s["githubMonitor"]["repos"]["a/b"]["groups"]["120363@g.us"]["channels"],
+        json!(["123@newsletter", "456@newsletter"])
+    );
+    assert_eq!(
+        s["githubMonitor"]["repos"]["c/d"]["groups"]["120363@g.us"]["intervalMs"],
+        json!(600000)
+    );
+    let db = dir.join("oktz.db");
+    assert_eq!(table_count(&db, "github_groups"), 1);
+    assert_eq!(table_count(&db, "github_watches"), 2);
+    assert_eq!(table_count(&db, "github_watch_channels"), 2);
+    ctx.save_sidecar_value(
+        "github-monitor",
+        &json!({"repos": {"a/b": {"seen": ["1", "2"], "last_poll_ms": 55, "baseline": true}}}),
+    )
+    .unwrap();
+    assert_eq!(
+        ctx.sidecar_value("github-monitor").unwrap()["repos"]["a/b"]["seen"][1],
+        json!("2")
+    );
+    assert_eq!(
+        ctx.sidecar_value("github-monitor").unwrap()["repos"]["a/b"]["last_poll_ms"],
+        json!(55)
+    );
+    assert_no_sidecar_files(&dir);
+    let reopened = StoreContext::open_relational(&settings).unwrap();
+    assert_eq!(
+        reopened.sidecar_value("github-monitor").unwrap()["repos"]["a/b"]["baseline"],
+        json!(true)
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn concurrent_collection_mutations_do_not_lose_rows() {
+    let dir = std::env::temp_dir().join(format!("oktz-rel-conc-{}", n()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let settings = dir.join("settings.json");
+    let ctx = StoreContext::open_relational(&settings).unwrap();
+    let handles: Vec<_> = (0..4)
+        .map(|i| {
+            let c = ctx.clone();
+            std::thread::spawn(move || {
+                c.apply(
+                    &[
+                        Mutation::AdjustKoin {
+                            jid: format!("62810{i}@s.whatsapp.net"),
+                            delta: 10,
+                        },
+                        Mutation::UpsertLidCache {
+                            lid: format!("lid{i}"),
+                            pn: format!("62810{i}"),
+                        },
+                    ],
+                    100 + i,
+                )
+                .unwrap();
+            })
+        })
+        .collect();
+    for h in handles {
+        h.join().unwrap();
+    }
+    let db = dir.join("oktz.db");
+    assert_eq!(table_count(&db, "users"), 4);
+    assert_eq!(table_count(&db, "lid_cache"), 4);
+    assert_eq!(ctx.user_entry("628103@s.whatsapp.net")["koin"], json!(10));
     let _ = std::fs::remove_dir_all(&dir);
 }

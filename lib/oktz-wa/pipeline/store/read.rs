@@ -275,6 +275,144 @@ struct SettingRow {
     text_value: Option<String>,
 }
 
+#[derive(QueryableByName)]
+struct LegacyRow {
+    #[diesel(sql_type = Text)]
+    owner_key: String,
+    #[diesel(sql_type = Text)]
+    path: String,
+    #[diesel(sql_type = Text)]
+    kind: String,
+    #[diesel(sql_type = Nullable<Text>)]
+    value_text: Option<String>,
+}
+
+fn legacy_scalar(kind: &str, text: Option<String>) -> Value {
+    match kind {
+        "null" => Value::Null,
+        "bool" => Value::Bool(text.as_deref() == Some("true")),
+        "int" => Value::from(text.and_then(|s| s.parse::<i64>().ok()).unwrap_or(0)),
+        "real" => Value::from(text.and_then(|s| s.parse::<f64>().ok()).unwrap_or(0.0)),
+        "empty_array" => Value::Array(Vec::new()),
+        "empty_object" => Value::Object(Map::new()),
+        _ => Value::String(text.unwrap_or_default()),
+    }
+}
+
+fn legacy_unescape(seg: &str) -> String {
+    seg.replace("~1", "/").replace("~0", "~")
+}
+
+fn legacy_insert(root: &mut Map<String, Value>, segs: &[String], value: Value) {
+    let Some((first, rest)) = segs.split_first() else {
+        return;
+    };
+    if rest.is_empty() {
+        root.insert(first.clone(), value);
+        return;
+    }
+    let child = root
+        .entry(first.clone())
+        .or_insert_with(|| Value::Object(Map::new()));
+    if !child.is_object() {
+        *child = Value::Object(Map::new());
+    }
+    if let Some(map) = child.as_object_mut() {
+        legacy_insert(map, rest, value);
+    }
+}
+
+fn legacy_normalize(v: Value) -> Value {
+    match v {
+        Value::Object(map) => {
+            let mut out = Map::new();
+            for (k, val) in map {
+                out.insert(k, legacy_normalize(val));
+            }
+            let all_idx = !out.is_empty() && out.keys().all(|k| k.parse::<usize>().is_ok());
+            if all_idx {
+                let mut idxs: Vec<usize> = out.keys().filter_map(|k| k.parse().ok()).collect();
+                idxs.sort_unstable();
+                if idxs.first() == Some(&0) && idxs.iter().enumerate().all(|(i, n)| i == *n) {
+                    return Value::Array(
+                        out.into_iter()
+                            .filter_map(|(k, v)| k.parse::<usize>().ok().map(|i| (i, v)))
+                            .collect::<std::collections::BTreeMap<_, _>>()
+                            .into_values()
+                            .collect(),
+                    );
+                }
+            }
+            Value::Object(out)
+        }
+        Value::Array(arr) => Value::Array(arr.into_iter().map(legacy_normalize).collect()),
+        other => other,
+    }
+}
+
+pub(super) fn legacy_scope_values(
+    conn: &mut diesel::sqlite::SqliteConnection,
+    scope: &str,
+) -> Result<Map<String, Value>, String> {
+    let rows: Vec<LegacyRow> = diesel::sql_query(
+        "SELECT owner_key, path, kind, value_text FROM legacy_values WHERE scope = ?1 ORDER BY owner_key, path",
+    )
+    .bind::<Text, _>(scope)
+    .load(conn)
+    .map_err(|e| e.to_string())?;
+    let mut roots: std::collections::BTreeMap<String, Map<String, Value>> =
+        std::collections::BTreeMap::new();
+    let mut direct: std::collections::BTreeMap<String, Value> = std::collections::BTreeMap::new();
+    for row in rows {
+        if row.path == "$" {
+            direct.insert(row.owner_key, legacy_scalar(&row.kind, row.value_text));
+            continue;
+        }
+        let segs: Vec<String> = row
+            .path
+            .split('/')
+            .filter(|s| !s.is_empty() && *s != "$")
+            .map(legacy_unescape)
+            .collect();
+        let root = roots.entry(row.owner_key).or_default();
+        legacy_insert(root, &segs, legacy_scalar(&row.kind, row.value_text));
+    }
+    let mut out: Map<String, Value> = roots
+        .into_iter()
+        .map(|(k, v)| (k, legacy_normalize(Value::Object(v))))
+        .collect();
+    for (k, v) in direct {
+        out.entry(k).or_insert(v);
+    }
+    Ok(out)
+}
+
+#[derive(QueryableByName)]
+struct OptIntRow {
+    #[diesel(sql_type = Nullable<BigInt>)]
+    n: Option<i64>,
+}
+
+#[derive(QueryableByName)]
+struct GhWatchRow {
+    #[diesel(sql_type = BigInt)]
+    id: i64,
+    #[diesel(sql_type = Text)]
+    repo: String,
+    #[diesel(sql_type = Text)]
+    chat_jid: String,
+    #[diesel(sql_type = BigInt)]
+    interval_ms: i64,
+}
+
+#[derive(QueryableByName)]
+struct GhChannelRow {
+    #[diesel(sql_type = BigInt)]
+    watch_id: i64,
+    #[diesel(sql_type = Text)]
+    channel_jid: String,
+}
+
 fn bool_val(v: i64) -> Value {
     Value::Bool(v != 0)
 }
@@ -498,9 +636,141 @@ pub(super) fn group_snapshot(
     .load(conn)
     .map_err(|e| e.to_string())?;
     for kv in settings {
-        if let Some(v) = kv.value {
-            g.insert(kv.key, Value::String(v));
+        if let Some(raw) = kv.value {
+            let v = match raw.as_str() {
+                "true" => Value::Bool(true),
+                "false" => Value::Bool(false),
+                _ => {
+                    if let Ok(n) = raw.parse::<i64>() {
+                        Value::from(n)
+                    } else {
+                        Value::String(raw)
+                    }
+                }
+            };
+            g.insert(kv.key, v);
         }
+    }
+    #[derive(QueryableByName)]
+    struct WarnRow {
+        #[diesel(sql_type = Text)]
+        user_key: String,
+        #[diesel(sql_type = Nullable<Text>)]
+        reason: Option<String>,
+        #[diesel(sql_type = Nullable<Text>)]
+        created_by: Option<String>,
+        #[diesel(sql_type = BigInt)]
+        created_at: i64,
+    }
+    let warns: Vec<WarnRow> = diesel::sql_query(
+        "SELECT user_key, reason, created_by, created_at FROM group_warnings WHERE chat_jid = ?1 ORDER BY id",
+    )
+    .bind::<Text, _>(jid)
+    .load(conn)
+    .map_err(|e| e.to_string())?;
+    if !warns.is_empty() {
+        let mut map = Map::new();
+        for w in warns {
+            let entry = map
+                .entry(w.user_key)
+                .or_insert_with(|| Value::Array(Vec::new()));
+            if let Some(arr) = entry.as_array_mut() {
+                arr.push(serde_json::json!({
+                    "reason": w.reason.unwrap_or_default(),
+                    "by": w.created_by.unwrap_or_default(),
+                    "time": w.created_at,
+                }));
+            }
+        }
+        g.insert("warnings".into(), Value::Object(map));
+    }
+    #[derive(QueryableByName)]
+    struct StatRow {
+        #[diesel(sql_type = Text)]
+        user_key: String,
+        #[diesel(sql_type = BigInt)]
+        messages: i64,
+    }
+    let stats: Vec<StatRow> = diesel::sql_query(
+        "SELECT user_key, messages FROM group_chat_stats WHERE chat_jid = ?1 ORDER BY user_key",
+    )
+    .bind::<Text, _>(jid)
+    .load(conn)
+    .map_err(|e| e.to_string())?;
+    if !stats.is_empty() {
+        let mut map = Map::new();
+        for st in stats {
+            map.insert(st.user_key, serde_json::json!({"count": st.messages}));
+        }
+        g.insert("chatStats".into(), Value::Object(map));
+    }
+    let muted: Vec<TextRow> = diesel::sql_query(
+        "SELECT user_key AS v FROM group_muted_members WHERE chat_jid = ?1 ORDER BY user_key",
+    )
+    .bind::<Text, _>(jid)
+    .load(conn)
+    .map_err(|e| e.to_string())?;
+    if !muted.is_empty() {
+        g.insert(
+            "mutedMembers".into(),
+            Value::Array(muted.into_iter().map(|m| Value::String(m.v)).collect()),
+        );
+    }
+    #[derive(QueryableByName)]
+    struct ReplyRow {
+        #[diesel(sql_type = Text)]
+        trigger: String,
+        #[diesel(sql_type = Text)]
+        reply_text: String,
+        #[diesel(sql_type = Nullable<Text>)]
+        created_by: Option<String>,
+        #[diesel(sql_type = BigInt)]
+        created_at: i64,
+    }
+    let replies: Vec<ReplyRow> = diesel::sql_query(
+        "SELECT trigger, reply_text, created_by, created_at FROM group_custom_replies WHERE chat_jid = ?1 ORDER BY created_at, trigger",
+    )
+    .bind::<Text, _>(jid)
+    .load(conn)
+    .map_err(|e| e.to_string())?;
+    if !replies.is_empty() {
+        let arr: Vec<Value> = replies
+            .into_iter()
+            .map(|r| {
+                serde_json::json!({
+                    "trigger": r.trigger,
+                    "reply": r.reply_text,
+                    "image": Value::Null,
+                    "createdAt": r.created_at,
+                    "createdBy": r.created_by,
+                })
+            })
+            .collect();
+        g.insert("customReplies".into(), Value::Array(arr));
+    }
+    let antilink: Vec<TextRow> = diesel::sql_query(
+        "SELECT pattern AS v FROM group_antilink_rules WHERE chat_jid = ?1 ORDER BY pattern",
+    )
+    .bind::<Text, _>(jid)
+    .load(conn)
+    .map_err(|e| e.to_string())?;
+    if !antilink.is_empty() {
+        g.insert(
+            "antilinkList".into(),
+            Value::Array(antilink.into_iter().map(|v| Value::String(v.v)).collect()),
+        );
+    }
+    let toxic: Vec<TextRow> = diesel::sql_query(
+        "SELECT word AS v FROM group_toxic_words WHERE chat_jid = ?1 ORDER BY word",
+    )
+    .bind::<Text, _>(jid)
+    .load(conn)
+    .map_err(|e| e.to_string())?;
+    if !toxic.is_empty() {
+        g.insert(
+            "toxicWords".into(),
+            Value::Array(toxic.into_iter().map(|v| Value::String(v.v)).collect()),
+        );
     }
     Ok(Some(Value::Object(g)))
 }
@@ -642,7 +912,244 @@ pub(super) fn settings_snapshot(
         }
         s.insert("guilds".into(), Value::Object(m));
     }
+    let prem_caps: Vec<KeyValueRow> = diesel::sql_query(
+        "SELECT plugin AS \"key\", CAST(value AS TEXT) AS value FROM premium_caps",
+    )
+    .load(conn)
+    .map_err(|e| e.to_string())?;
+    if !prem_caps.is_empty() {
+        let mut m = Map::new();
+        for r in prem_caps {
+            if let Some(v) = r.value {
+                m.insert(r.key, Value::from(v.parse::<i64>().unwrap_or(0)));
+            }
+        }
+        s.insert("capprem".into(), Value::Object(m));
+    }
+    let free_caps: Vec<KeyValueRow> =
+        diesel::sql_query("SELECT plugin AS \"key\", CAST(value AS TEXT) AS value FROM free_caps")
+            .load(conn)
+            .map_err(|e| e.to_string())?;
+    if !free_caps.is_empty() {
+        let mut m = Map::new();
+        for r in free_caps {
+            if let Some(v) = r.value {
+                m.insert(r.key, Value::from(v.parse::<i64>().unwrap_or(0)));
+            }
+        }
+        s.insert("capfree".into(), Value::Object(m));
+    }
+    #[derive(QueryableByName)]
+    struct OnlyRow {
+        #[diesel(sql_type = Text)]
+        chat_jid: String,
+        #[diesel(sql_type = Nullable<Text>)]
+        name: Option<String>,
+        #[diesel(sql_type = Nullable<Text>)]
+        link: Option<String>,
+    }
+    let only: Vec<OnlyRow> = diesel::sql_query(
+        "SELECT chat_jid, name, link FROM only_this_groups WHERE active != 0 LIMIT 1",
+    )
+    .load(conn)
+    .map_err(|e| e.to_string())?;
+    if let Some(o) = only.into_iter().next() {
+        let v = if o.name.is_some() || o.link.is_some() {
+            serde_json::json!({"jid": o.chat_jid, "name": o.name, "link": o.link})
+        } else {
+            Value::String(o.chat_jid)
+        };
+        s.insert("onlyThisGroup".into(), v);
+    }
+    let mut sewa_groups = Map::new();
+    #[derive(QueryableByName)]
+    struct SewaRow {
+        #[diesel(sql_type = Text)]
+        chat_jid: String,
+        #[diesel(sql_type = Nullable<Text>)]
+        owner_key: Option<String>,
+        #[diesel(sql_type = Nullable<BigInt>)]
+        expires_at: Option<i64>,
+        #[diesel(sql_type = Nullable<Text>)]
+        name: Option<String>,
+        #[diesel(sql_type = Nullable<BigInt>)]
+        added_at: Option<i64>,
+        #[diesel(sql_type = Nullable<Text>)]
+        added_by: Option<String>,
+        #[diesel(sql_type = BigInt)]
+        is_lifetime: i64,
+        #[diesel(sql_type = Nullable<Text>)]
+        status: Option<String>,
+    }
+    let sewa_rows: Vec<SewaRow> = diesel::sql_query(
+        "SELECT chat_jid, owner_key, expires_at, name, added_at, added_by, is_lifetime, status FROM sewa_groups",
+    )
+    .load(conn)
+    .map_err(|e| e.to_string())?;
+    for r in sewa_rows {
+        sewa_groups.insert(
+            r.chat_jid,
+            serde_json::json!({
+                "owner": r.owner_key,
+                "expiresAt": r.expires_at,
+                "name": r.name,
+                "addedAt": r.added_at,
+                "addedBy": r.added_by,
+                "isLifetime": r.is_lifetime != 0,
+                "status": r.status,
+            }),
+        );
+    }
+    let sewa_enabled: Vec<OptIntRow> =
+        diesel::sql_query("SELECT enabled AS n FROM sewa_global WHERE id = 1")
+            .load(conn)
+            .map_err(|e| e.to_string())?;
+    if !sewa_rows_empty(&sewa_groups) || !sewa_enabled.is_empty() {
+        s.insert(
+            "sewa".into(),
+            serde_json::json!({
+                "enabled": sewa_enabled.first().and_then(|r| r.n).unwrap_or(0) != 0,
+                "groups": Value::Object(sewa_groups),
+            }),
+        );
+    }
+    let jadibot_s: Vec<KeyValueRow> = diesel::sql_query(
+        "SELECT owner_key || '\u{1f}' || number_key AS \"key\", status AS value FROM jadibot_sessions",
+    )
+    .load(conn)
+    .map_err(|e| e.to_string())?;
+    if !jadibot_s.is_empty() {
+        let arr: Vec<Value> = jadibot_s
+            .into_iter()
+            .filter_map(|r| {
+                let (owner, number) = r.key.split_once('\u{1f}')?;
+                Some(serde_json::json!({"owner": owner, "number": number, "status": r.value}))
+            })
+            .collect();
+        s.insert("jadibotSessions".into(), Value::Array(arr));
+    }
+    let jadibot_l: Vec<KeyValueRow> = diesel::sql_query(
+        "SELECT owner_key AS \"key\", CAST(max_sessions AS TEXT) AS value FROM jadibot_limits",
+    )
+    .load(conn)
+    .map_err(|e| e.to_string())?;
+    if !jadibot_l.is_empty() {
+        let mut m = Map::new();
+        for r in jadibot_l {
+            if let Some(v) = r.value {
+                m.insert(r.key, Value::from(v.parse::<i64>().unwrap_or(0)));
+            }
+        }
+        s.insert("jadibotLimits".into(), Value::Object(m));
+    }
+    // GitHub monitor config from typed tables.
+    let gh_groups: Vec<KeyValueRow> = diesel::sql_query(
+        "SELECT chat_jid AS \"key\", CAST(enabled AS TEXT) AS value FROM github_groups",
+    )
+    .load(conn)
+    .map_err(|e| e.to_string())?;
+    let gh_watches: Vec<GhWatchRow> =
+        diesel::sql_query("SELECT id, repo, chat_jid, interval_ms FROM github_watches ORDER BY id")
+            .load(conn)
+            .map_err(|e| e.to_string())?;
+    let gh_channels: Vec<GhChannelRow> =
+        diesel::sql_query("SELECT watch_id, channel_jid FROM github_watch_channels ORDER BY id")
+            .load(conn)
+            .map_err(|e| e.to_string())?;
+    if !gh_groups.is_empty() || !gh_watches.is_empty() {
+        let mut groups = Map::new();
+        for r in gh_groups {
+            groups.insert(
+                r.key,
+                serde_json::json!({"enabled": r.value.as_deref() == Some("1")}),
+            );
+        }
+        let mut repos = Map::new();
+        for w in gh_watches {
+            let channels: Vec<Value> = gh_channels
+                .iter()
+                .filter(|c| c.watch_id == w.id)
+                .map(|c| Value::String(c.channel_jid.clone()))
+                .collect();
+            let repo = repos
+                .entry(w.repo)
+                .or_insert_with(|| serde_json::json!({"groups": {}}));
+            if let Some(rg) = repo.get_mut("groups").and_then(Value::as_object_mut) {
+                rg.insert(
+                    w.chat_jid,
+                    serde_json::json!({"intervalMs": w.interval_ms, "channels": channels}),
+                );
+            }
+        }
+        s.insert(
+            "githubMonitor".into(),
+            serde_json::json!({"groups": Value::Object(groups), "repos": Value::Object(repos)}),
+        );
+    }
+    let lid_rows: Vec<KeyValueRow> =
+        diesel::sql_query("SELECT lid AS \"key\", pn AS value FROM lid_cache")
+            .load(conn)
+            .map_err(|e| e.to_string())?;
+    if !lid_rows.is_empty() {
+        let mut m = Map::new();
+        for r in lid_rows {
+            if let Some(v) = r.value {
+                m.insert(r.key, Value::String(v));
+            }
+        }
+        s.insert("lidCache".into(), Value::Object(m));
+    }
+    let legacy = legacy_scope_values(conn, "setting")?;
+    for (k, v) in legacy {
+        if !s.contains_key(&k) {
+            s.insert(k, v);
+        }
+    }
     Ok(Value::Object(s))
+}
+
+fn sewa_rows_empty(m: &Map<String, Value>) -> bool {
+    m.is_empty()
+}
+
+pub(super) fn lid_cache_pairs(
+    conn: &mut diesel::sqlite::SqliteConnection,
+) -> Result<std::collections::HashMap<String, String>, String> {
+    let rows: Vec<KeyValueRow> =
+        diesel::sql_query("SELECT lid AS \"key\", pn AS value FROM lid_cache")
+            .load(conn)
+            .map_err(|e| e.to_string())?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|r| r.value.map(|v| (r.key, v)))
+        .collect())
+}
+
+pub(super) fn owner_entries(
+    conn: &mut diesel::sqlite::SqliteConnection,
+) -> Result<Vec<String>, String> {
+    let rows: Vec<TextRow> =
+        diesel::sql_query("SELECT user_key AS v FROM owner_users ORDER BY user_key")
+            .load(conn)
+            .map_err(|e| e.to_string())?;
+    Ok(rows.into_iter().map(|r| r.v).collect())
+}
+
+pub(super) fn premium_entries(
+    conn: &mut diesel::sqlite::SqliteConnection,
+    table: &str,
+) -> Result<Vec<Value>, String> {
+    let sql = format!("SELECT user_key AS \"key\", CAST(expired_at AS TEXT) AS value FROM {table}");
+    let rows: Vec<KeyValueRow> = diesel::sql_query(sql)
+        .load(conn)
+        .map_err(|e| e.to_string())?;
+    Ok(rows
+        .into_iter()
+        .map(|p| match p.value {
+            Some(e) => serde_json::json!({"id": p.key, "expired": e.parse::<i64>().unwrap_or(0)}),
+            None => Value::String(p.key),
+        })
+        .collect())
 }
 
 pub(super) fn all_snapshot(conn: &mut diesel::sqlite::SqliteConnection) -> Result<Value, String> {

@@ -198,16 +198,6 @@ fn scalar(value: &Value) -> Option<(bool, i64, f64, String)> {
     }
 }
 
-fn scal_text(value: &Value) -> String {
-    match value {
-        Value::Null => "null".into(),
-        Value::Bool(b) => b.to_string(),
-        Value::Number(n) => n.to_string(),
-        Value::String(s) => s.clone(),
-        other => other.to_string(),
-    }
-}
-
 fn flat_escape(seg: &str) -> String {
     seg.replace('~', "~0").replace('/', "~1")
 }
@@ -295,6 +285,53 @@ fn flatten_value(
         Value::String(s) => {
             insert_legacy_scalar(conn, scope, owner, path, "text", Some(s), report)?
         }
+    }
+    Ok(())
+}
+
+pub(super) fn flatten_replace(
+    conn: &mut diesel::sqlite::SqliteConnection,
+    scope: &str,
+    owner: &str,
+    value: &Value,
+    now_ms: i64,
+) -> Result<(), String> {
+    let _ = now_ms;
+    diesel::sql_query("DELETE FROM legacy_values WHERE scope = ?1 AND owner_key = ?2")
+        .bind::<Text, _>(scope)
+        .bind::<Text, _>(owner)
+        .execute(conn)
+        .map_err(|e| e.to_string())?;
+    let mut report = MigrationReport::default();
+    flatten_value(conn, scope, owner, "$", value, &mut report)
+}
+
+fn setting_uses_legacy_fallback(key: &str) -> bool {
+    matches!(
+        key,
+        "storeProducts"
+            | "storeLists"
+            | "storeTransactions"
+            | "storeTrxCounter"
+            | "cpanelRoles"
+            | "stickerCommands"
+            | "notifMakan"
+            | "notifTidur"
+            | "autoai"
+            | "autoai_personas"
+            | "autoai_global"
+    )
+}
+
+pub(super) fn import_setting_full(
+    conn: &mut diesel::sqlite::SqliteConnection,
+    key: &str,
+    value: &Value,
+    report: &mut MigrationReport,
+) -> Result<(), String> {
+    import_setting(conn, key, value, report)?;
+    if setting_uses_legacy_fallback(key) {
+        flatten_value(conn, "setting", key, "$", value, report)?;
     }
     Ok(())
 }
@@ -814,27 +851,65 @@ fn import_group(
         .bind::<diesel::sql_types::Nullable<Text>, _>(s("lang")).bind::<diesel::sql_types::Nullable<Text>, _>(s("botMode"))
         .bind::<diesel::sql_types::Nullable<BigInt>, _>(b("selfAdmin")).bind::<diesel::sql_types::Nullable<BigInt>, _>(b("publicAdmin")).bind::<diesel::sql_types::Nullable<BigInt>, _>(b("onlyAdmin"))
         .bind::<BigInt, _>(now_ms()).execute(conn).map_err(|e| e.to_string())?;
-    if let Some(warns) = obj.get("warnings").and_then(Value::as_array) {
-        for w in warns {
-            let reason = w.get("reason").and_then(Value::as_str);
-            let by = w
-                .get("by")
-                .or_else(|| w.get("createdBy"))
-                .and_then(Value::as_str);
-            let at = w
-                .get("time")
-                .or_else(|| w.get("createdAt"))
-                .and_then(Value::as_i64)
-                .unwrap_or(0);
-            diesel::sql_query("INSERT INTO group_warnings (chat_jid, user_key, reason, created_by, created_at, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,?5,?6,1,0,'migrate')")
-                .bind::<Text, _>(jid).bind::<Text, _>(w.get("user").or_else(|| w.get("user_key")).and_then(Value::as_str).unwrap_or(""))
-                .bind::<diesel::sql_types::Nullable<Text>, _>(reason).bind::<diesel::sql_types::Nullable<Text>, _>(by).bind::<BigInt, _>(at).bind::<BigInt, _>(now_ms())
-                .execute(conn).map_err(|e| e.to_string())?;
+    let mut warning_entries: Vec<(String, Option<String>, Option<String>, i64)> = Vec::new();
+    if let Some(warns) = obj.get("warnings") {
+        match warns {
+            Value::Array(items) => {
+                for w in items {
+                    warning_entries.push((
+                        w.get("user")
+                            .or_else(|| w.get("user_key"))
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_string(),
+                        w.get("reason").and_then(Value::as_str).map(str::to_string),
+                        w.get("by")
+                            .or_else(|| w.get("createdBy"))
+                            .and_then(Value::as_str)
+                            .map(str::to_string),
+                        w.get("time")
+                            .or_else(|| w.get("createdAt"))
+                            .and_then(Value::as_i64)
+                            .unwrap_or(0),
+                    ));
+                }
+            }
+            Value::Object(map) => {
+                for (user, list) in map {
+                    let Some(items) = list.as_array() else {
+                        continue;
+                    };
+                    for w in items {
+                        warning_entries.push((
+                            user.clone(),
+                            w.get("reason").and_then(Value::as_str).map(str::to_string),
+                            w.get("by")
+                                .or_else(|| w.get("createdBy"))
+                                .and_then(Value::as_str)
+                                .map(str::to_string),
+                            w.get("time")
+                                .or_else(|| w.get("createdAt"))
+                                .and_then(Value::as_i64)
+                                .unwrap_or(0),
+                        ));
+                    }
+                }
+            }
+            _ => {}
         }
+    }
+    for (user, reason, by, at) in warning_entries {
+        diesel::sql_query("INSERT INTO group_warnings (chat_jid, user_key, reason, created_by, created_at, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,?5,?6,1,0,'migrate')")
+            .bind::<Text, _>(jid).bind::<Text, _>(user)
+            .bind::<diesel::sql_types::Nullable<Text>, _>(reason).bind::<diesel::sql_types::Nullable<Text>, _>(by).bind::<BigInt, _>(at).bind::<BigInt, _>(now_ms())
+            .execute(conn).map_err(|e| e.to_string())?;
     }
     if let Some(stats) = obj.get("chatStats").and_then(Value::as_object) {
         for (user, count) in stats {
-            if let Some(c) = count.as_i64() {
+            let c = count
+                .as_i64()
+                .or_else(|| count.get("count").and_then(Value::as_i64));
+            if let Some(c) = c {
                 diesel::sql_query("INSERT INTO group_chat_stats (chat_jid, user_key, messages, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,1,0,'migrate') ON CONFLICT(chat_jid, user_key) DO UPDATE SET messages=excluded.messages")
                     .bind::<Text, _>(jid).bind::<Text, _>(user).bind::<BigInt, _>(c).bind::<BigInt, _>(now_ms()).execute(conn).map_err(|e| e.to_string())?;
             } else {
@@ -855,21 +930,51 @@ fn import_group(
                 .bind::<Text, _>(jid).bind::<Text, _>(m).bind::<BigInt, _>(now_ms()).execute(conn).map_err(|e| e.to_string())?;
         }
     }
-    if let Some(replies) = obj.get("customReplies").and_then(Value::as_object) {
-        for (trigger, reply) in replies {
-            if let Some(text) = reply.as_str() {
-                diesel::sql_query("INSERT INTO group_custom_replies (chat_jid, trigger, reply_text, created_at, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,?5,1,0,'migrate') ON CONFLICT(chat_jid, trigger) DO UPDATE SET reply_text=excluded.reply_text")
-                    .bind::<Text, _>(jid).bind::<Text, _>(trigger).bind::<Text, _>(text).bind::<BigInt, _>(now_ms()).bind::<BigInt, _>(now_ms()).execute(conn).map_err(|e| e.to_string())?;
-            } else {
-                flatten_value(
-                    conn,
-                    "group",
-                    jid,
-                    &format!("customReplies/{}", flat_escape(trigger)),
-                    reply,
-                    report,
-                )?;
+    if let Some(replies) = obj.get("customReplies") {
+        let mut pairs: Vec<(String, String, Option<String>, i64)> = Vec::new();
+        match replies {
+            Value::Array(arr) => {
+                for r in arr {
+                    let trigger = r.get("trigger").and_then(Value::as_str).unwrap_or("");
+                    let text = r.get("reply").and_then(Value::as_str).unwrap_or("");
+                    if trigger.is_empty() {
+                        continue;
+                    }
+                    pairs.push((
+                        trigger.to_lowercase(),
+                        text.to_string(),
+                        r.get("createdBy")
+                            .and_then(Value::as_str)
+                            .map(str::to_string),
+                        r.get("createdAt")
+                            .and_then(Value::as_i64)
+                            .unwrap_or_else(now_ms),
+                    ));
+                }
             }
+            Value::Object(map) => {
+                for (trigger, reply) in map {
+                    if let Some(text) = reply.as_str() {
+                        pairs.push((trigger.clone(), text.to_string(), None, now_ms()));
+                    } else {
+                        flatten_value(
+                            conn,
+                            "group",
+                            jid,
+                            &format!("customReplies/{}", flat_escape(trigger)),
+                            reply,
+                            report,
+                        )?;
+                    }
+                }
+            }
+            _ => {}
+        }
+        for (trigger, text, by, at) in pairs {
+            diesel::sql_query("INSERT INTO group_custom_replies (chat_jid, trigger, reply_text, created_by, created_at, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,?5,?6,1,0,'migrate') ON CONFLICT(chat_jid, trigger) DO UPDATE SET reply_text=excluded.reply_text")
+                .bind::<Text, _>(jid).bind::<Text, _>(trigger).bind::<Text, _>(text)
+                .bind::<diesel::sql_types::Nullable<Text>, _>(by).bind::<BigInt, _>(at).bind::<BigInt, _>(now_ms())
+                .execute(conn).map_err(|e| e.to_string())?;
         }
     }
     for (key, table, col) in [
@@ -1300,11 +1405,319 @@ fn import_setting(
                 }
             }
         }
+        "githubMonitor" => import_github_monitor(conn, value)?,
+        "storeProducts" => import_store_products(conn, value)?,
+        "storeLists" => import_store_lists(conn, value)?,
+        "storeTransactions" => import_store_transactions(conn, value)?,
+        "storeTrxCounter" => {
+            if let Some(n) = value.as_i64() {
+                diesel::sql_query("INSERT INTO store_counters (name, value, updated_at, revision, deleted, origin) VALUES ('trx',?1,?2,1,0,'migrate') ON CONFLICT(name) DO UPDATE SET value=excluded.value")
+                    .bind::<BigInt, _>(n).bind::<BigInt, _>(now_ms()).execute(conn).map_err(|e| e.to_string())?;
+            }
+        }
+        "cpanelRoles" => import_cpanel_roles(conn, value)?,
+        "stickerCommands" => import_sticker_commands(conn, value)?,
+        "notifMakan" | "notifTidur" => import_notif(conn, key, value)?,
+        "autoai" | "autoai_personas" | "autoai_global" => import_autoai(conn, key, value)?,
         _ => {
             if !upsert_setting_typed(conn, key, value)? {
                 flatten_value(conn, "setting", key, "$", value, report)?;
             }
         }
+    }
+    Ok(())
+}
+
+fn import_github_monitor(
+    conn: &mut diesel::sqlite::SqliteConnection,
+    value: &Value,
+) -> Result<(), String> {
+    let now = now_ms();
+    if let Some(groups) = value.get("groups").and_then(Value::as_object) {
+        for (jid, cfg) in groups {
+            let enabled = i64::from(cfg.get("enabled").and_then(Value::as_bool).unwrap_or(false));
+            diesel::sql_query("INSERT INTO github_groups (chat_jid, enabled, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,1,0,'migrate') ON CONFLICT(chat_jid) DO UPDATE SET enabled=excluded.enabled")
+                .bind::<Text, _>(jid).bind::<BigInt, _>(enabled).bind::<BigInt, _>(now).execute(conn).map_err(|e| e.to_string())?;
+        }
+    }
+    if let Some(repos) = value.get("repos").and_then(Value::as_object) {
+        for (repo, cfg) in repos {
+            let Some(groups) = cfg.get("groups").and_then(Value::as_object) else {
+                continue;
+            };
+            for (jid, g) in groups {
+                let interval = g
+                    .get("intervalMs")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(900_000);
+                diesel::sql_query("INSERT INTO github_watches (repo, chat_jid, interval_ms, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,1,0,'migrate') ON CONFLICT(repo, chat_jid) DO UPDATE SET interval_ms=excluded.interval_ms")
+                    .bind::<Text, _>(repo).bind::<Text, _>(jid).bind::<BigInt, _>(interval).bind::<BigInt, _>(now).execute(conn).map_err(|e| e.to_string())?;
+                let wid = query_i64(
+                    conn,
+                    "SELECT id AS n FROM github_watches WHERE repo=?1 AND chat_jid=?2",
+                    repo,
+                    jid,
+                )?;
+                if let Some(channels) = g.get("channels").and_then(Value::as_array) {
+                    for ch in channels.iter().filter_map(Value::as_str) {
+                        diesel::sql_query("INSERT OR IGNORE INTO github_watch_channels (watch_id, channel_jid, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,1,0,'migrate')")
+                            .bind::<BigInt, _>(wid).bind::<Text, _>(ch).bind::<BigInt, _>(now).execute(conn).map_err(|e| e.to_string())?;
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn query_i64(
+    conn: &mut diesel::sqlite::SqliteConnection,
+    sql: &str,
+    a: &str,
+    b: &str,
+) -> Result<i64, String> {
+    #[derive(QueryableByName)]
+    struct N {
+        #[diesel(sql_type = BigInt)]
+        n: i64,
+    }
+    let rows: Vec<N> = diesel::sql_query(sql)
+        .bind::<Text, _>(a)
+        .bind::<Text, _>(b)
+        .load(conn)
+        .map_err(|e| e.to_string())?;
+    Ok(rows.first().map(|r| r.n).unwrap_or(0))
+}
+
+fn import_store_products(
+    conn: &mut diesel::sqlite::SqliteConnection,
+    value: &Value,
+) -> Result<(), String> {
+    let now = now_ms();
+    let Some(arr) = value.as_array() else {
+        return Ok(());
+    };
+    for (idx, p) in arr.iter().enumerate() {
+        let id = p
+            .get("id")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("P{idx}"));
+        let name = p.get("name").and_then(Value::as_str).unwrap_or("");
+        let price = p.get("price").and_then(Value::as_i64).unwrap_or(0);
+        let orig = p.get("originalPrice").and_then(Value::as_i64);
+        let desc = p.get("description").and_then(Value::as_str);
+        let ptype = p.get("type").and_then(Value::as_str);
+        let detail = p.get("detail").and_then(Value::as_str);
+        let image = p.get("image").and_then(Value::as_str);
+        let video = p.get("video").and_then(Value::as_str);
+        let stock = p.get("stock").and_then(Value::as_i64).unwrap_or(0);
+        let active = p
+            .get("active")
+            .and_then(Value::as_bool)
+            .map(i64::from)
+            .unwrap_or(1);
+        diesel::sql_query("INSERT INTO store_products (product_id, name, price, original_price, description, product_type, detail, image, video, stock, active, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,1,0,'migrate') ON CONFLICT(product_id) DO UPDATE SET name=excluded.name, price=excluded.price, stock=excluded.stock, active=excluded.active")
+            .bind::<Text, _>(&id).bind::<Text, _>(name).bind::<BigInt, _>(price)
+            .bind::<diesel::sql_types::Nullable<BigInt>, _>(orig)
+            .bind::<diesel::sql_types::Nullable<Text>, _>(desc.map(str::to_string))
+            .bind::<diesel::sql_types::Nullable<Text>, _>(ptype.map(str::to_string))
+            .bind::<diesel::sql_types::Nullable<Text>, _>(detail.map(str::to_string))
+            .bind::<diesel::sql_types::Nullable<Text>, _>(image.map(str::to_string))
+            .bind::<diesel::sql_types::Nullable<Text>, _>(video.map(str::to_string))
+            .bind::<BigInt, _>(stock).bind::<BigInt, _>(active).bind::<BigInt, _>(now)
+            .execute(conn).map_err(|e| e.to_string())?;
+        if let Some(items) = p.get("stockItems").and_then(Value::as_array) {
+            for item in items {
+                let text = item
+                    .get("detail")
+                    .and_then(Value::as_str)
+                    .or_else(|| item.as_str())
+                    .unwrap_or("");
+                let sold = i64::from(item.get("sold").and_then(Value::as_bool).unwrap_or(false));
+                diesel::sql_query("INSERT INTO store_product_stock_items (product_id, detail, sold, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,1,0,'migrate')")
+                    .bind::<Text, _>(&id).bind::<Text, _>(text).bind::<BigInt, _>(sold).bind::<BigInt, _>(now)
+                    .execute(conn).map_err(|e| e.to_string())?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn import_store_lists(
+    conn: &mut diesel::sqlite::SqliteConnection,
+    value: &Value,
+) -> Result<(), String> {
+    let now = now_ms();
+    let Some(arr) = value.as_array() else {
+        return Ok(());
+    };
+    for (idx, item) in arr.iter().enumerate() {
+        let name = item.get("name").and_then(Value::as_str).unwrap_or("");
+        let id = item
+            .get("id")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("list-{idx}"));
+        let desc = item.get("description").and_then(Value::as_str);
+        let content = item.get("content").and_then(Value::as_str);
+        let image = item.get("image").and_then(Value::as_str);
+        let video = item.get("video").and_then(Value::as_str);
+        diesel::sql_query("INSERT INTO store_lists (list_id, name, description, content, image, video, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,?5,?6,?7,1,0,'migrate') ON CONFLICT(list_id) DO UPDATE SET name=excluded.name, description=excluded.description, content=excluded.content")
+            .bind::<Text, _>(&id).bind::<Text, _>(name)
+            .bind::<diesel::sql_types::Nullable<Text>, _>(desc.map(str::to_string))
+            .bind::<diesel::sql_types::Nullable<Text>, _>(content.map(str::to_string))
+            .bind::<diesel::sql_types::Nullable<Text>, _>(image.map(str::to_string))
+            .bind::<diesel::sql_types::Nullable<Text>, _>(video.map(str::to_string))
+            .bind::<BigInt, _>(now).execute(conn).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+fn import_store_transactions(
+    conn: &mut diesel::sqlite::SqliteConnection,
+    value: &Value,
+) -> Result<(), String> {
+    let now = now_ms();
+    let Some(map) = value.as_object() else {
+        return Ok(());
+    };
+    for (key, t) in map {
+        let trx = t.get("trxId").and_then(Value::as_str).unwrap_or(key);
+        let created = t.get("createdAt").and_then(Value::as_i64).unwrap_or(now);
+        diesel::sql_query("INSERT INTO store_transactions (trx_id, user_key, buyer_name, buyer_jid, product_id, product_name, product_type, price, qty, total, stock_item_detail, status, created_at, completed_at, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,1,0,'migrate')")
+            .bind::<Text, _>(trx)
+            .bind::<diesel::sql_types::Nullable<Text>, _>(t.get("userKey").and_then(Value::as_str).map(str::to_string))
+            .bind::<diesel::sql_types::Nullable<Text>, _>(t.get("buyerName").and_then(Value::as_str).map(str::to_string))
+            .bind::<diesel::sql_types::Nullable<Text>, _>(t.get("buyerJid").and_then(Value::as_str).map(str::to_string))
+            .bind::<diesel::sql_types::Nullable<Text>, _>(t.get("productId").and_then(Value::as_str).map(str::to_string))
+            .bind::<diesel::sql_types::Nullable<Text>, _>(t.get("productName").and_then(Value::as_str).map(str::to_string))
+            .bind::<diesel::sql_types::Nullable<Text>, _>(t.get("productType").and_then(Value::as_str).map(str::to_string))
+            .bind::<diesel::sql_types::Nullable<BigInt>, _>(t.get("price").and_then(Value::as_i64))
+            .bind::<diesel::sql_types::Nullable<BigInt>, _>(t.get("qty").and_then(Value::as_i64))
+            .bind::<diesel::sql_types::Nullable<BigInt>, _>(t.get("total").and_then(Value::as_i64))
+            .bind::<diesel::sql_types::Nullable<Text>, _>(t.get("stockItemDetail").and_then(Value::as_str).map(str::to_string))
+            .bind::<diesel::sql_types::Nullable<Text>, _>(t.get("status").and_then(Value::as_str).map(str::to_string))
+            .bind::<BigInt, _>(created)
+            .bind::<diesel::sql_types::Nullable<BigInt>, _>(t.get("completedAt").and_then(Value::as_i64))
+            .bind::<BigInt, _>(now)
+            .execute(conn).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+fn import_cpanel_roles(
+    conn: &mut diesel::sqlite::SqliteConnection,
+    value: &Value,
+) -> Result<(), String> {
+    let now = now_ms();
+    let Some(map) = value.as_object() else {
+        return Ok(());
+    };
+    for (role_id, arr) in map {
+        let Some(list) = arr.as_array() else { continue };
+        for u in list.iter().filter_map(Value::as_str) {
+            diesel::sql_query("INSERT OR IGNORE INTO cpanel_role_entries (role_id, user_key, added_at, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,1,0,'migrate')")
+                .bind::<Text, _>(role_id).bind::<Text, _>(u).bind::<BigInt, _>(now).bind::<BigInt, _>(now)
+                .execute(conn).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+fn import_sticker_commands(
+    conn: &mut diesel::sqlite::SqliteConnection,
+    value: &Value,
+) -> Result<(), String> {
+    let now = now_ms();
+    let Some(map) = value.as_object() else {
+        return Ok(());
+    };
+    for (hash, cmd) in map {
+        let trigger = cmd.get("command").and_then(Value::as_str).unwrap_or("");
+        if trigger.is_empty() {
+            continue;
+        }
+        let by = cmd.get("addedBy").and_then(Value::as_str);
+        let at = cmd.get("addedAt").and_then(Value::as_i64).unwrap_or(now);
+        diesel::sql_query("INSERT INTO sticker_commands (trigger, sticker_path, created_by, created_at, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,?5,1,0,'migrate') ON CONFLICT(trigger) DO UPDATE SET sticker_path=excluded.sticker_path")
+            .bind::<Text, _>(trigger).bind::<Text, _>(hash)
+            .bind::<diesel::sql_types::Nullable<Text>, _>(by.map(str::to_string))
+            .bind::<BigInt, _>(at).bind::<BigInt, _>(now)
+            .execute(conn).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+fn import_notif(
+    conn: &mut diesel::sqlite::SqliteConnection,
+    key: &str,
+    value: &Value,
+) -> Result<(), String> {
+    let now = now_ms();
+    let Some(map) = value.as_object() else {
+        return Ok(());
+    };
+    for entry in map.values() {
+        let sender = entry.get("sender").and_then(Value::as_str).unwrap_or("");
+        let chat = entry.get("chatJid").and_then(Value::as_str).unwrap_or("");
+        if sender.is_empty() || chat.is_empty() {
+            continue;
+        }
+        if let Some(jadwal) = entry.get("jadwal").and_then(Value::as_array) {
+            let menu = entry.get("menu").and_then(Value::as_str);
+            for jam in jadwal.iter().filter_map(Value::as_str) {
+                diesel::sql_query("INSERT OR IGNORE INTO notif_schedules (user_key, chat_jid, schedule_kind, schedule_time, menu, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,?5,?6,1,0,'migrate')")
+                    .bind::<Text, _>(sender).bind::<Text, _>(chat).bind::<Text, _>(key).bind::<Text, _>(jam)
+                    .bind::<diesel::sql_types::Nullable<Text>, _>(menu.map(str::to_string)).bind::<BigInt, _>(now)
+                    .execute(conn).map_err(|e| e.to_string())?;
+            }
+        }
+        if let Some(last) = entry.get("lastSent").and_then(Value::as_object) {
+            for (stamp, sent) in last {
+                if sent.as_bool().unwrap_or(false) {
+                    diesel::sql_query("INSERT INTO notif_last_sent (user_key, chat_jid, kind, last_sent_at, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,?5,1,0,'migrate') ON CONFLICT(user_key, chat_jid, kind) DO UPDATE SET last_sent_at=excluded.last_sent_at")
+                        .bind::<Text, _>(sender).bind::<Text, _>(chat).bind::<Text, _>(stamp).bind::<BigInt, _>(now).bind::<BigInt, _>(now)
+                        .execute(conn).map_err(|e| e.to_string())?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn import_autoai(
+    conn: &mut diesel::sqlite::SqliteConnection,
+    key: &str,
+    value: &Value,
+) -> Result<(), String> {
+    let now = now_ms();
+    match key {
+        "autoai_personas" => {
+            if let Some(map) = value.as_object() {
+                for (id, p) in map {
+                    let name = p.get("name").and_then(Value::as_str).unwrap_or(id);
+                    let prompt = p.get("instruction").and_then(Value::as_str).unwrap_or("");
+                    diesel::sql_query("INSERT INTO autoai_personas (persona_id, name, prompt, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,1,0,'migrate') ON CONFLICT(persona_id) DO UPDATE SET name=excluded.name, prompt=excluded.prompt")
+                        .bind::<Text, _>(id).bind::<Text, _>(name).bind::<Text, _>(prompt).bind::<BigInt, _>(now)
+                        .execute(conn).map_err(|e| e.to_string())?;
+                }
+            }
+        }
+        "autoai" => {
+            if let Some(map) = value.as_object() {
+                for (chat, cfg) in map {
+                    let enabled =
+                        i64::from(cfg.get("enabled").and_then(Value::as_bool).unwrap_or(false));
+                    let persona = cfg.get("character").and_then(Value::as_str);
+                    diesel::sql_query("INSERT INTO autoai_configs (chat_jid, enabled, persona_id, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,1,0,'migrate') ON CONFLICT(chat_jid) DO UPDATE SET enabled=excluded.enabled, persona_id=excluded.persona_id")
+                        .bind::<Text, _>(chat).bind::<BigInt, _>(enabled)
+                        .bind::<diesel::sql_types::Nullable<Text>, _>(persona.map(str::to_string)).bind::<BigInt, _>(now)
+                        .execute(conn).map_err(|e| e.to_string())?;
+                }
+            }
+        }
+        _ => {}
     }
     Ok(())
 }
@@ -1492,7 +1905,7 @@ pub(super) fn migrate_with_settings(
                 report.groups += 1;
             }
             for (key, val) in &settings {
-                import_setting(&mut conn, key, val, &mut report)?;
+                import_setting_full(&mut conn, key, val, &mut report)?;
             }
             if let Some(v) = owner_side {
                 let vals = match &v {
@@ -1544,42 +1957,42 @@ pub(super) fn migrate_with_settings(
             if let Some(v) = prefix_side {
                 if let Some(p) = v.get("prefix").and_then(Value::as_str) {
                     upsert_setting_typed(&mut conn, "prefix", &Value::String(p.to_string()))?;
-                } else {
-                    flatten_value(&mut conn, "sidecar", "prefix", "$", &v, &mut report)?;
                 }
+                import_setting_full(&mut conn, "prefixConfig", &v, &mut report)?;
             }
             if let Some(v) = db_json_side {
                 flatten_value(&mut conn, "sidecar", "db.json", "$", &v, &mut report)?;
             }
             if let Some(v) = cpanel_sellers_side {
-                flatten_value(
-                    &mut conn,
-                    "sidecar",
-                    "cpanel/legacy_sellers.json",
-                    "$",
-                    &v,
-                    &mut report,
-                )?;
+                import_setting_full(&mut conn, "cpanelLegacy", &v, &mut report)?;
+                if let Some(list) = v.get("sellers").and_then(Value::as_array) {
+                    for u in list.iter().filter_map(Value::as_str) {
+                        diesel::sql_query("INSERT OR IGNORE INTO legacy_sellers (user_key, panel, added_at, updated_at, revision, deleted, origin) VALUES (?1,'seller',?2,?3,1,0,'migrate')")
+                            .bind::<Text, _>(u).bind::<BigInt, _>(now_ms()).bind::<BigInt, _>(now_ms())
+                            .execute(&mut conn).map_err(|e| e.to_string())?;
+                    }
+                }
+                if let Some(list) = v.get("ownerPanels").and_then(Value::as_array) {
+                    for u in list.iter().filter_map(Value::as_str) {
+                        diesel::sql_query("INSERT OR IGNORE INTO legacy_sellers (user_key, panel, added_at, updated_at, revision, deleted, origin) VALUES (?1,'owner_panel',?2,?3,1,0,'migrate')")
+                            .bind::<Text, _>(u).bind::<BigInt, _>(now_ms()).bind::<BigInt, _>(now_ms())
+                            .execute(&mut conn).map_err(|e| e.to_string())?;
+                    }
+                }
             }
             if let Some(v) = ai_side {
-                flatten_value(
-                    &mut conn,
-                    "sidecar",
-                    "ai_chat/dpsteaai.json",
-                    "$",
-                    &v,
-                    &mut report,
-                )?;
+                import_setting_full(&mut conn, "dpsteaiSessions", &v, &mut report)?;
             }
             if let Some(v) = sticker_side {
-                flatten_value(
-                    &mut conn,
-                    "sidecar",
-                    "stickerCommands.json",
-                    "$",
-                    &v,
-                    &mut report,
-                )?;
+                import_setting_full(&mut conn, "stickerCommands", &v, &mut report)?;
+            }
+            for (path, key) in [
+                ("src/data/autoanime_winbu_state.json", "autoanimewinbuState"),
+                ("src/data/autoanime_winbu_sent.json", "autoanimewinbuSent"),
+            ] {
+                if let Some(v) = parse_sidecar(Path::new(path))? {
+                    import_setting_full(&mut conn, key, &v, &mut report)?;
+                }
             }
 
             // Validate counts before commit.
@@ -1712,11 +2125,32 @@ pub(super) fn replace_setting(
         "clans" => &["DELETE FROM clans"],
         "jadibotSessions" => &["DELETE FROM jadibot_sessions"],
         "jadibotLimits" => &["DELETE FROM jadibot_limits"],
+        "storeProducts" => &[
+            "DELETE FROM store_product_stock_items",
+            "DELETE FROM store_products",
+        ],
+        "storeLists" => &["DELETE FROM store_lists"],
+        "storeTransactions" => &["DELETE FROM store_transactions"],
+        "storeTrxCounter" => &["DELETE FROM store_counters"],
+        "cpanelRoles" => &["DELETE FROM cpanel_role_entries"],
+        "stickerCommands" => &["DELETE FROM sticker_commands"],
+        "notifMakan" | "notifTidur" => {
+            &["DELETE FROM notif_schedules", "DELETE FROM notif_last_sent"]
+        }
+        "githubMonitor" => &[
+            "DELETE FROM github_watch_channels",
+            "DELETE FROM github_watches",
+            "DELETE FROM github_groups",
+        ],
         _ => &[],
     };
     for sql in deletes {
         let _ = diesel::sql_query(*sql).execute(conn);
     }
+    let _ =
+        diesel::sql_query("DELETE FROM legacy_values WHERE scope = 'setting' AND owner_key = ?1")
+            .bind::<Text, _>(key)
+            .execute(conn);
     if let Some((_, _, _, _)) = scalar(value) {
         // scalar: replace existing typed value
         let _ = diesel::sql_query("DELETE FROM settings_typed WHERE \"key\" = ?1")
@@ -1724,7 +2158,7 @@ pub(super) fn replace_setting(
             .execute(conn);
     }
     let mut report = MigrationReport::default();
-    import_setting(conn, key, value, &mut report)?;
+    import_setting_full(conn, key, value, &mut report)?;
     Ok(())
 }
 
@@ -1793,7 +2227,7 @@ pub(super) fn restore_relational_root(
                     "settings" => {
                         if let Some(settings) = v.as_object() {
                             for (key, val) in settings {
-                                import_setting(conn, key, val, &mut report)?;
+                                import_setting_full(conn, key, val, &mut report)?;
                             }
                         }
                     }

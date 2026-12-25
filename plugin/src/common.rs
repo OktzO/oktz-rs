@@ -344,53 +344,7 @@ pub(crate) fn joined_strings(list: &[serde_json::Value]) -> Vec<String> {
 
 /// Entri status dari `ctx.settings`; kanonik menang, fallback legacy digabung.
 pub(crate) fn akses_entries(ctx: &Ctx, canonical: &str, legacy: &[&str]) -> Vec<serde_json::Value> {
-    let mut out = oktz_wa::bot::status_entries(&ctx.settings, canonical, legacy);
-    if ctx
-        .settings
-        .get(canonical)
-        .and_then(serde_json::Value::as_array)
-        .is_some()
-    {
-        return out;
-    }
-    let files: &[&str] = match canonical {
-        "premiumUsers" => &["database/main/premium.json", "database/premium.json"],
-        "partnerUsers" => &["database/main/partner.json", "database/partner.json"],
-        _ => return out,
-    };
-    for file in files {
-        let Ok(teks) = ctx.berkas.baca_teks(file) else {
-            continue;
-        };
-        let Ok(root) = serde_json::from_str::<serde_json::Value>(&teks) else {
-            continue;
-        };
-        let nama = file
-            .rsplit('/')
-            .next()
-            .unwrap_or(file)
-            .trim_end_matches(".json");
-        let arr = root
-            .as_array()
-            .or_else(|| root.get(nama).and_then(serde_json::Value::as_array))
-            .or_else(|| root.get("premium").and_then(serde_json::Value::as_array))
-            .or_else(|| root.get("partner").and_then(serde_json::Value::as_array))
-            .or_else(|| root.get("partners").and_then(serde_json::Value::as_array));
-        if let Some(arr) = arr {
-            for v in arr {
-                let id = oktz_wa::bot::status_id(v);
-                let dup = out.contains(v)
-                    || id.as_ref().is_some_and(|id| {
-                        out.iter()
-                            .any(|e| oktz_wa::bot::status_id(e).as_ref() == Some(id))
-                    });
-                if !dup {
-                    out.push(v.clone());
-                }
-            }
-        }
-    }
-    out
+    oktz_wa::bot::status_entries(&ctx.settings, canonical, legacy)
 }
 
 pub(crate) fn akses_aktif(entries: &[serde_json::Value], now: i64) -> Vec<serde_json::Value> {

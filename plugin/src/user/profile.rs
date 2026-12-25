@@ -77,13 +77,10 @@ fn user_of(ctx: &Ctx, target: &str) -> Value {
         }
         return store.user_by_phone(phone_of(target)).unwrap_or(Value::Null);
     }
-    let Ok(teks) = ctx.berkas().baca_teks("database/main/settings.json") else {
-        return Value::Null;
-    };
-    let Ok(root) = serde_json::from_str::<Value>(&teks) else {
-        return Value::Null;
-    };
-    let users = root.get("users").and_then(Value::as_object);
+    let users = ctx
+        .setting("users")
+        .and_then(Value::as_object)
+        .or_else(|| ctx.settings.get("users").and_then(Value::as_object));
     let Some(users) = users else {
         return Value::Null;
     };
@@ -442,10 +439,6 @@ mod tests {
     }}"#;
 
     fn ctx_of(text: &str, command: &str) -> Ctx {
-        let berkas = BerkasPalsu::baru();
-        berkas
-            .tulis_teks("database/main/settings.json", STORE)
-            .unwrap();
         Ctx {
             text: text.to_string(),
             args: text.split_whitespace().map(str::to_string).collect(),
@@ -454,7 +447,7 @@ mod tests {
             prefix: ".".into(),
             command: command.into(),
             push_name: "Kakak".into(),
-            berkas: std::sync::Arc::new(berkas),
+            settings: serde_json::from_str(STORE).unwrap(),
             ..Ctx::default()
         }
     }

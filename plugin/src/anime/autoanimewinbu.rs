@@ -1,16 +1,13 @@
 //! Manajer auto-upload anime winbu.net.
 
 use oktz_plugin_api::registry::{CardContext, InteractiveButton};
-use oktz_plugin_api::{Ctx, Reply, plugin};
+use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::{Value, json};
 
 use crate::common::error_template;
 
-/// Jalur state & riwayat — persis, relatif ke direktori
-/// kerja (`ctx.berkas()` berakar ke sana).
-const STATE_PATH: &str = "src/data/autoanime_winbu_state.json";
-const SENT_PATH: &str = "src/data/autoanime_winbu_sent.json";
-const DATA_DIR: &str = "src/data";
+const STATE_KEY: &str = "autoanimewinbuState";
+const SENT_KEY: &str = "autoanimewinbuSent";
 
 /// `SENT_MAX`.
 const SENT_MAX: usize = 5000;
@@ -23,42 +20,39 @@ fn state_default() -> Value {
 }
 
 fn load_state(ctx: &Ctx) -> Value {
-    if !ctx.berkas().ada(STATE_PATH) {
-        return state_default();
-    }
-    ctx.berkas()
-        .baca_teks(STATE_PATH)
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
+    ctx.setting(STATE_KEY)
+        .filter(|v| v.is_object())
+        .cloned()
         .unwrap_or_else(state_default)
 }
 
-fn save_state(ctx: &Ctx, state: &Value) {
-    let _ = ctx.berkas().buat_folder(DATA_DIR);
-    let pretty = serde_json::to_string_pretty(state).unwrap_or_default();
-    let _ = ctx.berkas().tulis_teks(STATE_PATH, &pretty);
+fn save_state(state: &Value) -> Mutation {
+    Mutation::SetSetting {
+        key: STATE_KEY.into(),
+        value: state.clone(),
+    }
 }
 
 fn load_sent(ctx: &Ctx) -> Vec<String> {
-    if !ctx.berkas().ada(SENT_PATH) {
-        return Vec::new();
-    }
-    ctx.berkas()
-        .baca_teks(SENT_PATH)
-        .ok()
-        .and_then(|t| serde_json::from_str::<Vec<String>>(&t).ok())
+    ctx.setting(SENT_KEY)
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect()
+        })
         .unwrap_or_default()
 }
 
-fn save_sent(ctx: &Ctx, mut set: Vec<String>) {
+fn save_sent(mut set: Vec<String>) -> Mutation {
     if set.len() > SENT_MAX {
         let excess = set.len() - SENT_MAX;
         set.drain(..excess);
     }
-    let _ = ctx.berkas().buat_folder(DATA_DIR);
-    let _ = ctx
-        .berkas()
-        .tulis_teks(SENT_PATH, &serde_json::to_string(&set).unwrap_or_default());
+    Mutation::SetSetting {
+        key: SENT_KEY.into(),
+        value: json!(set),
+    }
 }
 
 fn is_running(ctx: &Ctx) -> bool {
@@ -145,8 +139,6 @@ pub fn autoanimewinbu(ctx: Ctx) -> Reply {
             ctx.session_set(RUNNING_KEY, json!(true));
             let mut baru = state.clone();
             baru["enabled"] = json!(true);
-            save_state(&ctx, &baru);
-
             Reply::interactive(ctx.tr_fill(
                 "plugins.autoanimewinbu.k6bbc7d4f07",
                 &[
@@ -168,14 +160,15 @@ pub fn autoanimewinbu(ctx: Ctx) -> Reply {
                 ),
             ])
             .with_context(CardContext::new().quote_trigger())
+            .with_mutation(save_state(&baru))
         }
 
         "stop" => {
             ctx.session_take(RUNNING_KEY);
             let mut baru = state.clone();
             baru["enabled"] = json!(false);
-            save_state(&ctx, &baru);
             Reply::text(ctx.tr("plugins.autoanimewinbu.k354e7cbb58").to_string())
+                .with_mutation(save_state(&baru))
         }
 
         "status" => {
@@ -231,11 +224,11 @@ pub fn autoanimewinbu(ctx: Ctx) -> Reply {
 
         "reset" => {
             let count = load_sent(&ctx).len();
-            save_sent(&ctx, Vec::new());
             Reply::text(ctx.tr_fill(
                 "plugins.autoanimewinbu.k1d8009ec83",
                 &[("p0", &format!("{}", count))],
             ))
+            .with_mutation(save_sent(Vec::new()))
         }
 
         "addgrup" | "addgroup" => {
@@ -268,11 +261,11 @@ pub fn autoanimewinbu(ctx: Ctx) -> Reply {
             let mut baru = state.clone();
             baru["groups"] = json!(grup);
             let total = baru["groups"].as_array().map(Vec::len).unwrap_or(0);
-            save_state(&ctx, &baru);
             Reply::text(ctx.tr_fill(
                 "plugins.autoanimewinbu.k285e7c9d5c",
                 &[("p0", &grup_id.to_string()), ("p1", &format!("{}", total))],
             ))
+            .with_mutation(save_state(&baru))
         }
 
         "delgrup" | "delgroup" => {
@@ -298,11 +291,11 @@ pub fn autoanimewinbu(ctx: Ctx) -> Reply {
             let mut baru = state.clone();
             baru["groups"] = json!(grup);
             let total = baru["groups"].as_array().map(Vec::len).unwrap_or(0);
-            save_state(&ctx, &baru);
             Reply::text(ctx.tr_fill(
                 "plugins.autoanimewinbu.k3f96e9d38e",
                 &[("p0", &grup_id.to_string()), ("p1", &format!("{}", total))],
             ))
+            .with_mutation(save_state(&baru))
         }
 
         "interval" => {
@@ -318,12 +311,11 @@ pub fn autoanimewinbu(ctx: Ctx) -> Reply {
 
             let mut baru = state.clone();
             baru["interval"] = json!(mins);
-            save_state(&ctx, &baru);
-
             Reply::text(ctx.tr_fill(
                 "plugins.autoanimewinbu.k0c614133d4",
                 &[("p0", &format!("{}", mins))],
             ))
+            .with_mutation(save_state(&baru))
         }
 
         _ => {
@@ -368,9 +360,6 @@ pub fn autoanimewinbu(ctx: Ctx) -> Reply {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use oktz_plugin_api::berkas::Berkas;
-    use oktz_plugin_api::berkas::BerkasPalsu;
-    use std::sync::Arc;
 
     const ME: &str = "628111@s.whatsapp.net";
 
@@ -386,17 +375,16 @@ mod tests {
             text: ctx.text.clone(),
             args: ctx.args.clone(),
             berkas: ctx.berkas.clone(),
+            settings: ctx.settings.clone(),
             sessions: ctx.sessions.clone(),
             ..Default::default()
         }
     }
 
     fn ctx_dengan(text: &str, state: Option<Value>) -> Ctx {
-        let berkas = BerkasPalsu::baru();
+        let mut settings = serde_json::Map::new();
         if let Some(s) = state {
-            berkas
-                .tulis_teks(STATE_PATH, &serde_json::to_string(&s).unwrap())
-                .unwrap();
+            settings.insert(STATE_KEY.into(), s);
         }
         Ctx {
             prefix: ".".into(),
@@ -407,7 +395,7 @@ mod tests {
             is_owner: true,
             text: text.into(),
             args: text.split_whitespace().map(str::to_string).collect(),
-            berkas: Arc::new(berkas),
+            settings: Value::Object(settings),
             ..Default::default()
         }
     }
@@ -510,9 +498,12 @@ mod tests {
         assert!(body.contains("Filter: *Pixeldrain 720p+*"), "{body}");
         assert!(body.contains("Max age: *24 jam*"), "{body}");
         assert!(is_running_marker(&ctx.sessions));
-        // State enabled=true tersimpan.
-        let v: Value = serde_json::from_str(&ctx.berkas().baca_teks(STATE_PATH).unwrap()).unwrap();
-        assert_eq!(v["enabled"], true);
+        let mutasi = r.mutations();
+        assert!(mutasi.iter().any(|m| matches!(
+            m,
+            Mutation::SetSetting { key, value }
+                if key == STATE_KEY && value["enabled"] == json!(true)
+        )));
         // Tombol: Status + Stop.
         match r.without_mutations() {
             Reply::Interactive { kartu } => {
@@ -570,9 +561,8 @@ mod tests {
             .lock()
             .unwrap()
             .insert(RUNNING_KEY.into(), json!(true));
-        ctx.berkas()
-            .tulis_teks(SENT_PATH, &json!(["satu", "dua"]).to_string())
-            .unwrap();
+        let mut ctx = ctx;
+        ctx.settings[SENT_KEY] = json!(["satu", "dua"]);
         let body = teks(&autoanimewinbu(ctx));
         assert!(body.starts_with("📊 *ᴀᴜᴛᴏ ᴀɴɪᴍᴇ sᴛᴀᴛᴜs*"), "{body}");
         assert!(body.contains("Status: *🟢 ON*"), "{body}");
@@ -615,15 +605,18 @@ mod tests {
 
     #[test]
     fn reset_menghapus_riwayat() {
-        let ctx = ctx_dengan("reset", None);
-        ctx.berkas()
-            .tulis_teks(SENT_PATH, &json!(["a", "b", "c"]).to_string())
-            .unwrap();
+        let mut ctx = ctx_dengan("reset", None);
+        ctx.settings[SENT_KEY] = json!(["a", "b", "c"]);
         let r = autoanimewinbu(ctx);
         assert_eq!(
             teks(&r),
             "✅ Reset! *3* episode dihapus dari riwayat.\n> Semua episode bisa terkirim ulang."
         );
+        assert!(r.mutations().iter().any(|m| matches!(
+            m,
+            Mutation::SetSetting { key, value }
+                if key == SENT_KEY && value == &json!([])
+        )));
     }
 
     #[test]
@@ -706,9 +699,11 @@ mod tests {
 
     #[test]
     fn sent_cap_5000_membuang_tertua() {
-        let ctx = ctx_dengan("reset", None);
+        let mut ctx = ctx_dengan("reset", None);
         let banyak: Vec<String> = (0..SENT_MAX + 10).map(|i| format!("k{i}")).collect();
-        save_sent(&ctx, banyak);
+        if let Mutation::SetSetting { value, .. } = save_sent(banyak) {
+            ctx.settings[SENT_KEY] = value;
+        }
         let sisa = load_sent(&ctx);
         assert_eq!(sisa.len(), SENT_MAX);
         assert_eq!(sisa[0], "k10", "10 tertua harus terbuang");

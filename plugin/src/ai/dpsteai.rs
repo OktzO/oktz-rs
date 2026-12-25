@@ -1,10 +1,10 @@
 //! Chat AI dipastebin dengan sesi per pengguna.
 
-use oktz_plugin_api::{Ctx, HttpCall, Reply, plugin};
+use oktz_plugin_api::{Ctx, HttpCall, Mutation, Reply, plugin};
 use rand::Rng as _;
 use serde_json::{Value, json};
 
-const FILE_SESI: &str = "database/ai_chat/dpsteaai.json";
+const SESSION_KEY: &str = "dpsteaiSessions";
 const HOST: &str = "dipastebin.web.id";
 
 const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 \
@@ -48,23 +48,18 @@ fn https_post(ctx: &Ctx, path: &str, body: &Value) -> Result<Value, String> {
     Ok(res.json().unwrap_or_else(|| json!({ "raw": res.text() })))
 }
 
-/// `loadSessions()` — berkas rusak/tidak ada berarti objek kosong.
 fn muat_sesi(ctx: &Ctx) -> Value {
-    match ctx
-        .berkas()
-        .baca_teks(FILE_SESI)
-        .ok()
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-    {
-        Some(v) if v.is_object() => v,
+    match ctx.setting(SESSION_KEY) {
+        Some(v) if v.is_object() => v.clone(),
         _ => json!({}),
     }
 }
 
-/// Simpan sesi sebagai JSON rapi; kegagalan diabaikan.
-fn simpan_sesi(ctx: &Ctx, sesi: &Value) {
-    let teks = serde_json::to_string_pretty(sesi).unwrap_or_default();
-    let _ = ctx.berkas().tulis_teks(FILE_SESI, &teks);
+fn simpan_sesi(sesi: &Value) -> Mutation {
+    Mutation::SetSetting {
+        key: SESSION_KEY.into(),
+        value: sesi.clone(),
+    }
 }
 
 /// Ambil ID sesi yang tersimpan untuk satu pengguna.
@@ -114,14 +109,14 @@ pub fn dpsteai(ctx: Ctx) -> Reply {
         if let Some(obj) = sesi.as_object_mut() {
             obj.remove(&user);
         }
-        simpan_sesi(&ctx, &sesi);
         return Reply::sequence(vec![
             jam,
             Reply::None.with_reaction("✅"),
             Reply::text(
                 "✅ *Sesi chat berhasil direset!* Ingatan AI tentang obrolan kita sudah dihapus sepenuhnya.",
             ),
-        ]);
+        ])
+        .with_mutation(simpan_sesi(&sesi));
     }
 
     let id_awal = sesi_user.unwrap_or_else(sesi_baru);
@@ -161,17 +156,23 @@ pub fn dpsteai(ctx: Ctx) -> Reply {
         .and_then(Value::as_str)
         .unwrap_or(&id_awal)
         .to_string();
+    let mut berubah = false;
     if sesi.get(&user).and_then(Value::as_str) != Some(id_aktif.as_str()) {
         if let Some(obj) = sesi.as_object_mut() {
             obj.insert(user.clone(), json!(id_aktif));
         }
-        simpan_sesi(&ctx, &sesi);
+        berubah = true;
     }
 
     let centang = Reply::None.with_reaction("✅");
-    match balasan {
+    let reply = match balasan {
         None => Reply::sequence(vec![jam, centang]),
         Some(isi) => Reply::sequence(vec![jam, centang, Reply::text(isi)]),
+    };
+    if berubah {
+        reply.with_mutation(simpan_sesi(&sesi))
+    } else {
+        reply
     }
 }
 
@@ -242,13 +243,13 @@ mod tests {
         // Permintaan membawa pesan + sessionId 22 karakter.
         assert_eq!(http.terlihat().len(), 1);
         assert_eq!(http.terlihat()[0], "https://dipastebin.web.id/api/ai/chat");
-        // Sesi tersimpan sebagai JSON indentasi 2 spasi.
-        let isi = b.baca_teks(FILE_SESI).expect("sesi harus tersimpan");
-        assert!(
-            isi.contains("\"628111@s.whatsapp.net\": \"dpste_ai_baru\""),
-            "{isi}"
-        );
-        assert!(isi.contains("\n  \""), "harus indentasi 2 spasi: {isi}");
+        let mutasi = r.mutations();
+        assert!(mutasi.iter().any(|m| matches!(
+            m,
+            Mutation::SetSetting { key, value }
+                if key == SESSION_KEY
+                    && value["628111@s.whatsapp.net"] == json!("dpste_ai_baru")
+        )));
     }
 
     #[test]

@@ -71,32 +71,24 @@ pub(super) fn jid_user_string(jid: &str) -> String {
 }
 
 impl PluginCtxSource {
-    /// Tambah pasangan LID→PN ke cache, tulis file hanya kalau ada yang baru.
     pub(super) fn simpan_peta_lid(&self, pasangan: Vec<(String, String)>) {
         if pasangan.is_empty() {
             return;
         }
-        let teks_tulis = {
+        let baru: Vec<(String, String)> = {
             let mut guard = self.lid_cache.lock().unwrap_or_else(|e| e.into_inner());
-            let map = guard.get_or_insert_with(|| {
-                let path = format!("{}/lid-cache.json", db_dir());
-                self.berkas
-                    .baca_teks(&path)
-                    .ok()
-                    .and_then(|t| serde_json::from_str::<HashMap<String, String>>(&t).ok())
-                    .unwrap_or_default()
-            });
-            let mut baru = false;
+            let map = guard.get_or_insert_with(|| self.store.lid_cache());
+            let mut baru = Vec::new();
             for (lid, pn) in pasangan {
                 if lid.is_empty() || pn.is_empty() || lid == pn {
                     continue;
                 }
                 if map.get(&lid) != Some(&pn) {
-                    map.insert(lid, pn);
-                    baru = true;
+                    map.insert(lid.clone(), pn.clone());
+                    baru.push((lid, pn));
                 }
             }
-            if !baru {
+            if baru.is_empty() {
                 return;
             }
             const MAX_LID_CACHE: usize = 8_192;
@@ -111,13 +103,9 @@ impl PluginCtxSource {
                 }
                 map.shrink_to_fit();
             }
-            serde_json::to_string(&*map).ok()
+            baru
         };
-        if let Some(teks) = teks_tulis {
-            let _ = self
-                .berkas
-                .tulis_teks(&format!("{}/lid-cache.json", db_dir()), &teks);
-        }
+        self.store.save_lid_pairs(&baru, crate::pipeline::now_ms());
     }
 
     /// Isi field `Ctx` yang tidak bisa dihitung router: roster grup + state

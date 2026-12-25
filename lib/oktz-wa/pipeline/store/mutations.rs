@@ -1045,7 +1045,828 @@ fn apply_one(
             super::migrate::replace_setting(conn, key, value).map_err(err)?;
             mark_row(conn, "settings_typed", &[("key", key.clone())], now_ms)
         }
-        _ => Err(err(format!("mutation belum didukung: {m:?}"))),
+        Mutation::DeleteUser { key } => {
+            diesel::sql_query("DELETE FROM users WHERE user_key = ?1")
+                .bind::<Text, _>(key)
+                .execute(conn)
+                .map_err(err)?;
+            mark_row(conn, "users", &[("user_key", key.clone())], now_ms)
+        }
+        Mutation::DeleteGroup { key } => {
+            diesel::sql_query("DELETE FROM groups WHERE chat_jid = ?1")
+                .bind::<Text, _>(key)
+                .execute(conn)
+                .map_err(err)?;
+            mark_row(conn, "groups", &[("chat_jid", key.clone())], now_ms)
+        }
+        Mutation::AddRpg { jid, key, amount } => {
+            let k = key_of(jid)?;
+            ensure_user(conn, &k, now_ms, 99_999)?;
+            diesel::sql_query("INSERT INTO user_rpg_misc (user_key, \"key\", kind, value_text, updated_at, revision, deleted, origin) VALUES (?1,?2,'int',?3,?4,0,0,'local') ON CONFLICT(user_key, \"key\") DO UPDATE SET value_text=CAST(COALESCE(CAST(user_rpg_misc.value_text AS INTEGER),0) + ?3 AS TEXT)")
+                .bind::<Text, _>(&k).bind::<Text, _>(key).bind::<Text, _>(amount.to_string()).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
+            mark_row(
+                conn,
+                "user_rpg_misc",
+                &[("user_key", k), ("key", key.clone())],
+                now_ms,
+            )
+        }
+        Mutation::AddGroupWarning {
+            jid,
+            user_key,
+            reason,
+            created_by,
+            created_at,
+        } => {
+            diesel::sql_query("INSERT INTO group_warnings (chat_jid, user_key, reason, created_by, created_at, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,?5,?6,0,0,'local')")
+                .bind::<Text, _>(jid).bind::<Text, _>(user_key).bind::<Text, _>(reason)
+                .bind::<Nullable<Text>, _>(created_by.clone()).bind::<BigInt, _>(*created_at).bind::<BigInt, _>(now_ms)
+                .execute(conn).map_err(err)?;
+            mark_row(
+                conn,
+                "group_warnings",
+                &[("chat_jid", jid.clone()), ("user_key", user_key.clone())],
+                now_ms,
+            )
+        }
+        Mutation::ClearGroupWarnings { jid } => {
+            diesel::sql_query("DELETE FROM group_warnings WHERE chat_jid = ?1")
+                .bind::<Text, _>(jid)
+                .execute(conn)
+                .map_err(err)?;
+            mark_row(conn, "group_warnings", &[("chat_jid", jid.clone())], now_ms)
+        }
+        Mutation::SetGroupStat {
+            jid,
+            user_key,
+            messages,
+        } => {
+            diesel::sql_query("INSERT INTO group_chat_stats (chat_jid, user_key, messages, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,0,0,'local') ON CONFLICT(chat_jid, user_key) DO UPDATE SET messages=excluded.messages")
+                .bind::<Text, _>(jid).bind::<Text, _>(user_key).bind::<BigInt, _>(*messages).bind::<BigInt, _>(now_ms)
+                .execute(conn).map_err(err)?;
+            mark_row(
+                conn,
+                "group_chat_stats",
+                &[("chat_jid", jid.clone()), ("user_key", user_key.clone())],
+                now_ms,
+            )
+        }
+        Mutation::MuteGroupMember { jid, user_key } => {
+            diesel::sql_query("INSERT OR IGNORE INTO group_muted_members (chat_jid, user_key, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,0,0,'local')")
+                .bind::<Text, _>(jid).bind::<Text, _>(user_key).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
+            mark_row(
+                conn,
+                "group_muted_members",
+                &[("chat_jid", jid.clone()), ("user_key", user_key.clone())],
+                now_ms,
+            )
+        }
+        Mutation::UnmuteGroupMember { jid, user_key } => {
+            diesel::sql_query(
+                "DELETE FROM group_muted_members WHERE chat_jid = ?1 AND user_key = ?2",
+            )
+            .bind::<Text, _>(jid)
+            .bind::<Text, _>(user_key)
+            .execute(conn)
+            .map_err(err)?;
+            mark_row(
+                conn,
+                "group_muted_members",
+                &[("chat_jid", jid.clone()), ("user_key", user_key.clone())],
+                now_ms,
+            )
+        }
+        Mutation::AddGroupAntilinkRule { jid, pattern } => {
+            diesel::sql_query("INSERT OR IGNORE INTO group_antilink_rules (chat_jid, pattern, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,0,0,'local')")
+                .bind::<Text, _>(jid).bind::<Text, _>(pattern).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
+            mark_row(
+                conn,
+                "group_antilink_rules",
+                &[("chat_jid", jid.clone()), ("pattern", pattern.clone())],
+                now_ms,
+            )
+        }
+        Mutation::DeleteGroupAntilinkRule { jid, pattern } => {
+            diesel::sql_query(
+                "DELETE FROM group_antilink_rules WHERE chat_jid = ?1 AND pattern = ?2",
+            )
+            .bind::<Text, _>(jid)
+            .bind::<Text, _>(pattern)
+            .execute(conn)
+            .map_err(err)?;
+            mark_row(
+                conn,
+                "group_antilink_rules",
+                &[("chat_jid", jid.clone()), ("pattern", pattern.clone())],
+                now_ms,
+            )
+        }
+        Mutation::AddGroupToxicWord { jid, word } => {
+            diesel::sql_query("INSERT OR IGNORE INTO group_toxic_words (chat_jid, word, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,0,0,'local')")
+                .bind::<Text, _>(jid).bind::<Text, _>(word).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
+            mark_row(
+                conn,
+                "group_toxic_words",
+                &[("chat_jid", jid.clone()), ("word", word.clone())],
+                now_ms,
+            )
+        }
+        Mutation::DeleteGroupToxicWord { jid, word } => {
+            diesel::sql_query("DELETE FROM group_toxic_words WHERE chat_jid = ?1 AND word = ?2")
+                .bind::<Text, _>(jid)
+                .bind::<Text, _>(word)
+                .execute(conn)
+                .map_err(err)?;
+            mark_row(
+                conn,
+                "group_toxic_words",
+                &[("chat_jid", jid.clone()), ("word", word.clone())],
+                now_ms,
+            )
+        }
+        Mutation::SetSewa { enabled } => {
+            diesel::sql_query("INSERT INTO sewa_global (id, enabled, updated_at, revision, deleted, origin) VALUES (1,?1,?2,0,0,'local') ON CONFLICT(id) DO UPDATE SET enabled=excluded.enabled")
+                .bind::<BigInt, _>(i64::from(*enabled)).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
+            mark_row(conn, "sewa_global", &[("id", "1".to_string())], now_ms)
+        }
+        Mutation::SetBotModeGroups {
+            scope,
+            bot_key,
+            groups,
+        } => {
+            diesel::sql_query("DELETE FROM bot_mode_groups WHERE scope = ?1 AND bot_key = ?2")
+                .bind::<Text, _>(scope)
+                .bind::<Text, _>(bot_key)
+                .execute(conn)
+                .map_err(err)?;
+            for g in groups {
+                diesel::sql_query("INSERT OR IGNORE INTO bot_mode_groups (scope, bot_key, group_jid, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,0,0,'local')")
+                    .bind::<Text, _>(scope).bind::<Text, _>(bot_key).bind::<Text, _>(g).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
+            }
+            mark_row(
+                conn,
+                "bot_mode_groups",
+                &[("scope", scope.clone()), ("bot_key", bot_key.clone())],
+                now_ms,
+            )
+        }
+        Mutation::GuildCreate {
+            id,
+            name,
+            leader_key,
+            created_at,
+        } => {
+            diesel::sql_query("INSERT INTO guilds (id, name, leader_key, treasury, level, exp, created_at, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,0,1,0,?4,?5,0,0,'local') ON CONFLICT(id) DO UPDATE SET name=excluded.name, leader_key=excluded.leader_key")
+                .bind::<Text, _>(id).bind::<Text, _>(name).bind::<Text, _>(leader_key).bind::<BigInt, _>(*created_at).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
+            mark_row(conn, "guilds", &[("id", id.clone())], now_ms)
+        }
+        Mutation::GuildJoin {
+            guild_id,
+            user_key,
+            joined_at,
+        } => {
+            diesel::sql_query("INSERT OR IGNORE INTO guild_members (guild_id, user_key, joined_at, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,0,0,'local')")
+                .bind::<Text, _>(guild_id).bind::<Text, _>(user_key).bind::<BigInt, _>(*joined_at).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
+            mark_row(
+                conn,
+                "guild_members",
+                &[
+                    ("guild_id", guild_id.clone()),
+                    ("user_key", user_key.clone()),
+                ],
+                now_ms,
+            )
+        }
+        Mutation::GuildLeave { guild_id, user_key } => {
+            diesel::sql_query("DELETE FROM guild_members WHERE guild_id = ?1 AND user_key = ?2")
+                .bind::<Text, _>(guild_id)
+                .bind::<Text, _>(user_key)
+                .execute(conn)
+                .map_err(err)?;
+            mark_row(
+                conn,
+                "guild_members",
+                &[
+                    ("guild_id", guild_id.clone()),
+                    ("user_key", user_key.clone()),
+                ],
+                now_ms,
+            )
+        }
+        Mutation::GuildDeposit { guild_id, amount } => {
+            diesel::sql_query("UPDATE guilds SET treasury = treasury + ?1 WHERE id = ?2")
+                .bind::<BigInt, _>(*amount)
+                .bind::<Text, _>(guild_id)
+                .execute(conn)
+                .map_err(err)?;
+            mark_row(conn, "guilds", &[("id", guild_id.clone())], now_ms)
+        }
+        Mutation::GuildDelete { guild_id } => {
+            diesel::sql_query("DELETE FROM guilds WHERE id = ?1")
+                .bind::<Text, _>(guild_id)
+                .execute(conn)
+                .map_err(err)?;
+            mark_row(conn, "guilds", &[("id", guild_id.clone())], now_ms)
+        }
+        Mutation::ClanCreate {
+            id,
+            name,
+            leader_key,
+            emblem,
+            created_at,
+        } => {
+            diesel::sql_query("INSERT INTO clans (id, name, leader_key, emblem, level, exp, wins, losses, created_at, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,1,0,0,0,?5,?6,0,0,'local') ON CONFLICT(id) DO UPDATE SET name=excluded.name, emblem=excluded.emblem, leader_key=excluded.leader_key")
+                .bind::<Text, _>(id).bind::<Text, _>(name).bind::<Text, _>(leader_key).bind::<Text, _>(emblem).bind::<BigInt, _>(*created_at).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
+            mark_row(conn, "clans", &[("id", id.clone())], now_ms)
+        }
+        Mutation::ClanJoin {
+            clan_id,
+            user_key,
+            joined_at,
+        } => {
+            diesel::sql_query("INSERT OR IGNORE INTO clan_members (clan_id, user_key, joined_at, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,0,0,'local')")
+                .bind::<Text, _>(clan_id).bind::<Text, _>(user_key).bind::<BigInt, _>(*joined_at).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
+            mark_row(
+                conn,
+                "clan_members",
+                &[("clan_id", clan_id.clone()), ("user_key", user_key.clone())],
+                now_ms,
+            )
+        }
+        Mutation::ClanLeave { clan_id, user_key } => {
+            diesel::sql_query("DELETE FROM clan_members WHERE clan_id = ?1 AND user_key = ?2")
+                .bind::<Text, _>(clan_id)
+                .bind::<Text, _>(user_key)
+                .execute(conn)
+                .map_err(err)?;
+            mark_row(
+                conn,
+                "clan_members",
+                &[("clan_id", clan_id.clone()), ("user_key", user_key.clone())],
+                now_ms,
+            )
+        }
+        Mutation::ClanWarResult {
+            winner_id,
+            loser_id,
+            winner_exp,
+            loser_exp,
+        } => {
+            diesel::sql_query("UPDATE clans SET wins=wins+1, exp=exp+?1 WHERE id=?2")
+                .bind::<BigInt, _>(*winner_exp)
+                .bind::<Text, _>(winner_id)
+                .execute(conn)
+                .map_err(err)?;
+            diesel::sql_query("UPDATE clans SET losses=losses+1, exp=exp+?1 WHERE id=?2")
+                .bind::<BigInt, _>(*loser_exp)
+                .bind::<Text, _>(loser_id)
+                .execute(conn)
+                .map_err(err)?;
+            mark_row(conn, "clans", &[("id", winner_id.clone())], now_ms)?;
+            mark_row(conn, "clans", &[("id", loser_id.clone())], now_ms)
+        }
+        Mutation::SetUserAfk { jid, reason, since } => {
+            let k = key_of(jid)?;
+            ensure_user(conn, &k, now_ms, 99_999)?;
+            diesel::sql_query("INSERT INTO user_afk (user_key, reason, since, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,0,0,'local') ON CONFLICT(user_key) DO UPDATE SET reason=excluded.reason, since=excluded.since")
+                .bind::<Text, _>(&k).bind::<Text, _>(reason).bind::<BigInt, _>(*since).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
+            mark_row(conn, "user_afk", &[("user_key", k)], now_ms)
+        }
+        Mutation::ClearUserAfk { jid } => {
+            let k = key_of(jid)?;
+            diesel::sql_query("DELETE FROM user_afk WHERE user_key = ?1")
+                .bind::<Text, _>(&k)
+                .execute(conn)
+                .map_err(err)?;
+            mark_row(conn, "user_afk", &[("user_key", k)], now_ms)
+        }
+        Mutation::SetUserSocial {
+            jid,
+            fun_partner_key,
+            fun_tembak_target,
+            fun_tembak_count,
+            fun_ditolak_count,
+            shooter,
+            last_streamer,
+        } => {
+            let k = key_of(jid)?;
+            ensure_user(conn, &k, now_ms, 99_999)?;
+            diesel::sql_query("INSERT INTO user_social (user_key, fun_partner_key, fun_tembak_target, fun_tembak_count, fun_ditolak_count, shooter, last_streamer, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,0,0,'local') ON CONFLICT(user_key) DO UPDATE SET fun_partner_key=excluded.fun_partner_key, fun_tembak_target=excluded.fun_tembak_target, fun_tembak_count=excluded.fun_tembak_count, fun_ditolak_count=excluded.fun_ditolak_count, shooter=excluded.shooter, last_streamer=excluded.last_streamer")
+                .bind::<Text, _>(&k).bind::<Nullable<Text>, _>(fun_partner_key.clone()).bind::<Nullable<Text>, _>(fun_tembak_target.clone())
+                .bind::<BigInt, _>(*fun_tembak_count).bind::<BigInt, _>(*fun_ditolak_count).bind::<BigInt, _>(i64::from(*shooter)).bind::<Nullable<BigInt>, _>(*last_streamer)
+                .bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
+            mark_row(conn, "user_social", &[("user_key", k)], now_ms)
+        }
+        Mutation::SetUserStat {
+            jid,
+            stat_key,
+            value,
+        } => {
+            let k = key_of(jid)?;
+            ensure_user(conn, &k, now_ms, 99_999)?;
+            diesel::sql_query("INSERT INTO user_stats (user_key, stat_key, value, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,0,0,'local') ON CONFLICT(user_key, stat_key) DO UPDATE SET value=excluded.value")
+                .bind::<Text, _>(&k).bind::<Text, _>(stat_key).bind::<BigInt, _>(*value).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
+            mark_row(
+                conn,
+                "user_stats",
+                &[("user_key", k), ("stat_key", stat_key.clone())],
+                now_ms,
+            )
+        }
+        Mutation::SetUserQuest {
+            jid,
+            quest_id,
+            progress,
+            claimed,
+        } => {
+            let k = key_of(jid)?;
+            ensure_user(conn, &k, now_ms, 99_999)?;
+            diesel::sql_query("INSERT INTO user_quests (user_key, quest_id, progress, claimed, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,?5,0,0,'local') ON CONFLICT(user_key, quest_id) DO UPDATE SET progress=excluded.progress, claimed=excluded.claimed")
+                .bind::<Text, _>(&k).bind::<Text, _>(quest_id).bind::<BigInt, _>(*progress).bind::<BigInt, _>(i64::from(*claimed)).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
+            mark_row(
+                conn,
+                "user_quests",
+                &[("user_key", k), ("quest_id", quest_id.clone())],
+                now_ms,
+            )
+        }
+        Mutation::SetUserRpgMisc {
+            jid,
+            key,
+            kind,
+            value_text,
+        } => {
+            let k = key_of(jid)?;
+            ensure_user(conn, &k, now_ms, 99_999)?;
+            diesel::sql_query("INSERT INTO user_rpg_misc (user_key, \"key\", kind, value_text, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,?5,0,0,'local') ON CONFLICT(user_key, \"key\") DO UPDATE SET kind=excluded.kind, value_text=excluded.value_text")
+                .bind::<Text, _>(&k).bind::<Text, _>(key).bind::<Text, _>(kind).bind::<Nullable<Text>, _>(value_text.clone()).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
+            mark_row(
+                conn,
+                "user_rpg_misc",
+                &[("user_key", k), ("key", key.clone())],
+                now_ms,
+            )
+        }
+        Mutation::SetOnlyThisGroup {
+            chat_jid,
+            name,
+            link,
+            active,
+        } => {
+            diesel::sql_query("INSERT INTO only_this_groups (chat_jid, name, link, active, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,?5,0,0,'local') ON CONFLICT(chat_jid) DO UPDATE SET name=excluded.name, link=excluded.link, active=excluded.active")
+                .bind::<Text, _>(chat_jid).bind::<Nullable<Text>, _>(name.clone()).bind::<Nullable<Text>, _>(link.clone())
+                .bind::<BigInt, _>(i64::from(*active)).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
+            mark_row(
+                conn,
+                "only_this_groups",
+                &[("chat_jid", chat_jid.clone())],
+                now_ms,
+            )
+        }
+        Mutation::ClearOnlyThisGroup { chat_jid } => {
+            diesel::sql_query("DELETE FROM only_this_groups WHERE chat_jid = ?1")
+                .bind::<Text, _>(chat_jid)
+                .execute(conn)
+                .map_err(err)?;
+            mark_row(
+                conn,
+                "only_this_groups",
+                &[("chat_jid", chat_jid.clone())],
+                now_ms,
+            )
+        }
+        Mutation::SetBotMode { bot_key, mode } => {
+            diesel::sql_query("INSERT INTO bot_modes (bot_key, mode, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,0,0,'local') ON CONFLICT(bot_key) DO UPDATE SET mode=excluded.mode")
+                .bind::<Text, _>(bot_key).bind::<Text, _>(mode).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
+            mark_row(conn, "bot_modes", &[("bot_key", bot_key.clone())], now_ms)
+        }
+        Mutation::SetEnergyCap { plugin, cost } => {
+            diesel::sql_query("INSERT INTO energy_caps (plugin, cost, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,0,0,'local') ON CONFLICT(plugin) DO UPDATE SET cost=excluded.cost")
+                .bind::<Text, _>(plugin).bind::<BigInt, _>(*cost).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
+            mark_row(conn, "energy_caps", &[("plugin", plugin.clone())], now_ms)
+        }
+        Mutation::SetPremiumCap { plugin, value } => {
+            diesel::sql_query("INSERT INTO premium_caps (plugin, value, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,0,0,'local') ON CONFLICT(plugin) DO UPDATE SET value=excluded.value")
+                .bind::<Text, _>(plugin).bind::<BigInt, _>(*value).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
+            mark_row(conn, "premium_caps", &[("plugin", plugin.clone())], now_ms)
+        }
+        Mutation::SetFreeCap { plugin, value } => {
+            diesel::sql_query("INSERT INTO free_caps (plugin, value, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,0,0,'local') ON CONFLICT(plugin) DO UPDATE SET value=excluded.value")
+                .bind::<Text, _>(plugin).bind::<BigInt, _>(*value).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
+            mark_row(conn, "free_caps", &[("plugin", plugin.clone())], now_ms)
+        }
+        Mutation::SetJadibotSession {
+            owner_key,
+            number_key,
+            session_scope,
+            status,
+            created_at,
+        } => {
+            diesel::sql_query("INSERT INTO jadibot_sessions (owner_key, number_key, session_scope, status, created_at, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,?5,?6,0,0,'local') ON CONFLICT(owner_key, number_key) DO UPDATE SET session_scope=excluded.session_scope, status=excluded.status")
+                .bind::<Text, _>(owner_key).bind::<Text, _>(number_key).bind::<Text, _>(session_scope).bind::<Text, _>(status)
+                .bind::<BigInt, _>(*created_at).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
+            mark_row(
+                conn,
+                "jadibot_sessions",
+                &[
+                    ("owner_key", owner_key.clone()),
+                    ("number_key", number_key.clone()),
+                ],
+                now_ms,
+            )
+        }
+        Mutation::DeleteJadibotSession {
+            owner_key,
+            number_key,
+        } => {
+            diesel::sql_query(
+                "DELETE FROM jadibot_sessions WHERE owner_key = ?1 AND number_key = ?2",
+            )
+            .bind::<Text, _>(owner_key)
+            .bind::<Text, _>(number_key)
+            .execute(conn)
+            .map_err(err)?;
+            mark_row(
+                conn,
+                "jadibot_sessions",
+                &[
+                    ("owner_key", owner_key.clone()),
+                    ("number_key", number_key.clone()),
+                ],
+                now_ms,
+            )
+        }
+        Mutation::SetJadibotLimit {
+            owner_key,
+            max_sessions,
+        } => {
+            diesel::sql_query("INSERT INTO jadibot_limits (owner_key, max_sessions, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,0,0,'local') ON CONFLICT(owner_key) DO UPDATE SET max_sessions=excluded.max_sessions")
+                .bind::<Text, _>(owner_key).bind::<BigInt, _>(*max_sessions).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
+            mark_row(
+                conn,
+                "jadibot_limits",
+                &[("owner_key", owner_key.clone())],
+                now_ms,
+            )
+        }
+        Mutation::SetGithubGroup { chat_jid, enabled } => {
+            diesel::sql_query("INSERT INTO github_groups (chat_jid, enabled, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,0,0,'local') ON CONFLICT(chat_jid) DO UPDATE SET enabled=excluded.enabled")
+                .bind::<Text, _>(chat_jid).bind::<BigInt, _>(i64::from(*enabled)).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
+            mark_row(
+                conn,
+                "github_groups",
+                &[("chat_jid", chat_jid.clone())],
+                now_ms,
+            )
+        }
+        Mutation::UpsertGithubWatch {
+            repo,
+            chat_jid,
+            interval_ms,
+        } => {
+            diesel::sql_query("INSERT INTO github_watches (repo, chat_jid, interval_ms, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,0,0,'local') ON CONFLICT(repo, chat_jid) DO UPDATE SET interval_ms=excluded.interval_ms")
+                .bind::<Text, _>(repo).bind::<Text, _>(chat_jid).bind::<BigInt, _>(*interval_ms).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
+            mark_row(
+                conn,
+                "github_watches",
+                &[("repo", repo.clone()), ("chat_jid", chat_jid.clone())],
+                now_ms,
+            )
+        }
+        Mutation::DeleteGithubWatch { repo, chat_jid } => {
+            diesel::sql_query("DELETE FROM github_watches WHERE repo = ?1 AND chat_jid = ?2")
+                .bind::<Text, _>(repo)
+                .bind::<Text, _>(chat_jid)
+                .execute(conn)
+                .map_err(err)?;
+            mark_row(
+                conn,
+                "github_watches",
+                &[("repo", repo.clone()), ("chat_jid", chat_jid.clone())],
+                now_ms,
+            )
+        }
+        Mutation::AddGithubChannel {
+            repo,
+            chat_jid,
+            channel_jid,
+        } => {
+            diesel::sql_query("INSERT OR IGNORE INTO github_watch_channels (watch_id, channel_jid, updated_at, revision, deleted, origin) SELECT id, ?3, ?4, 0, 0, 'local' FROM github_watches WHERE repo = ?1 AND chat_jid = ?2")
+                .bind::<Text, _>(repo).bind::<Text, _>(chat_jid).bind::<Text, _>(channel_jid).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
+            mark_row(
+                conn,
+                "github_watch_channels",
+                &[
+                    ("repo", repo.clone()),
+                    ("chat_jid", chat_jid.clone()),
+                    ("channel_jid", channel_jid.clone()),
+                ],
+                now_ms,
+            )
+        }
+        Mutation::DeleteGithubChannel {
+            repo,
+            chat_jid,
+            channel_jid,
+        } => {
+            diesel::sql_query("DELETE FROM github_watch_channels WHERE channel_jid = ?3 AND watch_id IN (SELECT id FROM github_watches WHERE repo = ?1 AND chat_jid = ?2)")
+                .bind::<Text, _>(repo).bind::<Text, _>(chat_jid).bind::<Text, _>(channel_jid).execute(conn).map_err(err)?;
+            mark_row(
+                conn,
+                "github_watch_channels",
+                &[
+                    ("repo", repo.clone()),
+                    ("chat_jid", chat_jid.clone()),
+                    ("channel_jid", channel_jid.clone()),
+                ],
+                now_ms,
+            )
+        }
+        Mutation::SetGithubRepoState {
+            repo,
+            last_event_id,
+            last_checked_at,
+            etag,
+        } => {
+            diesel::sql_query("INSERT INTO github_repo_state (repo, last_event_id, last_checked_at, etag, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,?5,0,0,'local') ON CONFLICT(repo) DO UPDATE SET last_event_id=excluded.last_event_id, last_checked_at=excluded.last_checked_at, etag=excluded.etag")
+                .bind::<Text, _>(repo).bind::<Nullable<Text>, _>(last_event_id.clone()).bind::<Nullable<BigInt>, _>(*last_checked_at).bind::<Nullable<Text>, _>(etag.clone()).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
+            mark_row(conn, "github_repo_state", &[("repo", repo.clone())], now_ms)
+        }
+        Mutation::UpsertStoreProduct {
+            product_id,
+            name,
+            price,
+            original_price,
+            description,
+            product_type,
+            detail,
+            image,
+            video,
+            stock,
+            active,
+        } => {
+            diesel::sql_query("INSERT INTO store_products (product_id, name, price, original_price, description, product_type, detail, image, video, stock, active, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,0,0,'local') ON CONFLICT(product_id) DO UPDATE SET name=excluded.name, price=excluded.price, original_price=excluded.original_price, description=excluded.description, product_type=excluded.product_type, detail=excluded.detail, image=excluded.image, video=excluded.video, stock=excluded.stock, active=excluded.active")
+                .bind::<Text, _>(product_id).bind::<Text, _>(name).bind::<BigInt, _>(*price)
+                .bind::<Nullable<BigInt>, _>(*original_price).bind::<Nullable<Text>, _>(description.clone()).bind::<Nullable<Text>, _>(product_type.clone())
+                .bind::<Nullable<Text>, _>(detail.clone()).bind::<Nullable<Text>, _>(image.clone()).bind::<Nullable<Text>, _>(video.clone())
+                .bind::<BigInt, _>(*stock).bind::<BigInt, _>(i64::from(*active)).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
+            mark_row(
+                conn,
+                "store_products",
+                &[("product_id", product_id.clone())],
+                now_ms,
+            )
+        }
+        Mutation::SetStoreStockItem {
+            id,
+            product_id,
+            detail,
+            sold,
+        } => {
+            if let Some(id) = id {
+                diesel::sql_query("UPDATE store_product_stock_items SET detail=?1, sold=?2, updated_at=?3 WHERE id=?4")
+                    .bind::<Text, _>(detail).bind::<BigInt, _>(i64::from(*sold)).bind::<BigInt, _>(now_ms).bind::<BigInt, _>(*id).execute(conn).map_err(err)?;
+            } else {
+                diesel::sql_query("INSERT INTO store_product_stock_items (product_id, detail, sold, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,0,0,'local')")
+                    .bind::<Text, _>(product_id).bind::<Text, _>(detail).bind::<BigInt, _>(i64::from(*sold)).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
+            }
+            mark_row(
+                conn,
+                "store_product_stock_items",
+                &[("product_id", product_id.clone())],
+                now_ms,
+            )
+        }
+        Mutation::DeleteStoreStockItem { id } => {
+            diesel::sql_query("DELETE FROM store_product_stock_items WHERE id = ?1")
+                .bind::<BigInt, _>(*id)
+                .execute(conn)
+                .map_err(err)?;
+            mark_row(
+                conn,
+                "store_product_stock_items",
+                &[("id", id.to_string())],
+                now_ms,
+            )
+        }
+        Mutation::UpsertStoreList {
+            list_id,
+            name,
+            description,
+            content,
+            image,
+            video,
+        } => {
+            diesel::sql_query("INSERT INTO store_lists (list_id, name, description, content, image, video, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,?5,?6,?7,0,0,'local') ON CONFLICT(list_id) DO UPDATE SET name=excluded.name, description=excluded.description, content=excluded.content, image=excluded.image, video=excluded.video")
+                .bind::<Text, _>(list_id).bind::<Text, _>(name).bind::<Nullable<Text>, _>(description.clone()).bind::<Nullable<Text>, _>(content.clone()).bind::<Nullable<Text>, _>(image.clone()).bind::<Nullable<Text>, _>(video.clone()).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
+            mark_row(conn, "store_lists", &[("list_id", list_id.clone())], now_ms)
+        }
+        Mutation::InsertStoreTransaction {
+            trx_id,
+            user_key,
+            buyer_name,
+            buyer_jid,
+            product_id,
+            product_name,
+            product_type,
+            price,
+            qty,
+            total,
+            stock_item_detail,
+            status,
+            created_at,
+            completed_at,
+        } => {
+            diesel::sql_query("INSERT INTO store_transactions (trx_id, user_key, buyer_name, buyer_jid, product_id, product_name, product_type, price, qty, total, stock_item_detail, status, created_at, completed_at, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,0,0,'local')")
+                .bind::<Nullable<Text>, _>(trx_id.clone()).bind::<Nullable<Text>, _>(user_key.clone()).bind::<Nullable<Text>, _>(buyer_name.clone()).bind::<Nullable<Text>, _>(buyer_jid.clone())
+                .bind::<Nullable<Text>, _>(product_id.clone()).bind::<Nullable<Text>, _>(product_name.clone()).bind::<Nullable<Text>, _>(product_type.clone()).bind::<Nullable<BigInt>, _>(*price)
+                .bind::<Nullable<BigInt>, _>(*qty).bind::<Nullable<BigInt>, _>(*total).bind::<Nullable<Text>, _>(stock_item_detail.clone()).bind::<Nullable<Text>, _>(status.clone())
+                .bind::<BigInt, _>(*created_at).bind::<Nullable<BigInt>, _>(*completed_at).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
+            mark_row(
+                conn,
+                "store_transactions",
+                &[("trx_id", trx_id.clone().unwrap_or_default())],
+                now_ms,
+            )
+        }
+        Mutation::SetStoreCounter { name, value } => {
+            diesel::sql_query("INSERT INTO store_counters (name, value, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,0,0,'local') ON CONFLICT(name) DO UPDATE SET value=excluded.value")
+                .bind::<Text, _>(name).bind::<BigInt, _>(*value).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
+            mark_row(conn, "store_counters", &[("name", name.clone())], now_ms)
+        }
+        Mutation::SetCpanelRoleEntry {
+            role_id,
+            user_key,
+            added_at,
+        } => {
+            diesel::sql_query("INSERT OR IGNORE INTO cpanel_role_entries (role_id, user_key, added_at, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,0,0,'local')")
+                .bind::<Text, _>(role_id).bind::<Text, _>(user_key).bind::<BigInt, _>(*added_at).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
+            mark_row(
+                conn,
+                "cpanel_role_entries",
+                &[("role_id", role_id.clone()), ("user_key", user_key.clone())],
+                now_ms,
+            )
+        }
+        Mutation::DeleteCpanelRoleEntry { role_id, user_key } => {
+            diesel::sql_query("DELETE FROM cpanel_role_entries WHERE role_id=?1 AND user_key=?2")
+                .bind::<Text, _>(role_id)
+                .bind::<Text, _>(user_key)
+                .execute(conn)
+                .map_err(err)?;
+            mark_row(
+                conn,
+                "cpanel_role_entries",
+                &[("role_id", role_id.clone()), ("user_key", user_key.clone())],
+                now_ms,
+            )
+        }
+        Mutation::SetLegacySeller {
+            user_key,
+            panel,
+            added_at,
+        } => {
+            diesel::sql_query("INSERT INTO legacy_sellers (user_key, panel, added_at, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,0,0,'local') ON CONFLICT(user_key) DO UPDATE SET panel=excluded.panel, added_at=excluded.added_at")
+                .bind::<Text, _>(user_key).bind::<Nullable<Text>, _>(panel.clone()).bind::<Nullable<BigInt>, _>(*added_at).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
+            mark_row(
+                conn,
+                "legacy_sellers",
+                &[("user_key", user_key.clone())],
+                now_ms,
+            )
+        }
+        Mutation::DeleteLegacySeller { user_key } => {
+            diesel::sql_query("DELETE FROM legacy_sellers WHERE user_key=?1")
+                .bind::<Text, _>(user_key)
+                .execute(conn)
+                .map_err(err)?;
+            mark_row(
+                conn,
+                "legacy_sellers",
+                &[("user_key", user_key.clone())],
+                now_ms,
+            )
+        }
+        Mutation::SetStickerCommand {
+            trigger,
+            sticker_path,
+            created_by,
+            created_at,
+        } => {
+            diesel::sql_query("INSERT INTO sticker_commands (trigger, sticker_path, created_by, created_at, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,?5,0,0,'local') ON CONFLICT(trigger) DO UPDATE SET sticker_path=excluded.sticker_path, created_by=excluded.created_by, created_at=excluded.created_at")
+                .bind::<Text, _>(trigger).bind::<Text, _>(sticker_path).bind::<Nullable<Text>, _>(created_by.clone()).bind::<BigInt, _>(*created_at).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
+            mark_row(
+                conn,
+                "sticker_commands",
+                &[("trigger", trigger.clone())],
+                now_ms,
+            )
+        }
+        Mutation::DeleteStickerCommand { trigger } => {
+            diesel::sql_query("DELETE FROM sticker_commands WHERE trigger=?1")
+                .bind::<Text, _>(trigger)
+                .execute(conn)
+                .map_err(err)?;
+            mark_row(
+                conn,
+                "sticker_commands",
+                &[("trigger", trigger.clone())],
+                now_ms,
+            )
+        }
+        Mutation::SetNotifSchedule {
+            id,
+            user_key,
+            chat_jid,
+            schedule_kind,
+            schedule_time,
+            menu,
+        } => {
+            if let Some(id) = id {
+                diesel::sql_query("UPDATE notif_schedules SET user_key=?1, chat_jid=?2, schedule_kind=?3, schedule_time=?4, menu=?5, updated_at=?6, revision=0, deleted=0, origin='local' WHERE id=?7")
+                    .bind::<Text, _>(user_key).bind::<Text, _>(chat_jid).bind::<Text, _>(schedule_kind).bind::<Text, _>(schedule_time).bind::<Nullable<Text>, _>(menu.clone()).bind::<BigInt, _>(now_ms).bind::<BigInt, _>(*id).execute(conn).map_err(err)?;
+            } else {
+                diesel::sql_query("INSERT INTO notif_schedules (user_key, chat_jid, schedule_kind, schedule_time, menu, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,?5,?6,0,0,'local') ON CONFLICT(user_key, chat_jid, schedule_kind, schedule_time) DO UPDATE SET menu=excluded.menu")
+                    .bind::<Text, _>(user_key).bind::<Text, _>(chat_jid).bind::<Text, _>(schedule_kind).bind::<Text, _>(schedule_time).bind::<Nullable<Text>, _>(menu.clone()).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
+            }
+            mark_row(
+                conn,
+                "notif_schedules",
+                &[
+                    ("user_key", user_key.clone()),
+                    ("chat_jid", chat_jid.clone()),
+                    ("schedule_kind", schedule_kind.clone()),
+                    ("schedule_time", schedule_time.clone()),
+                ],
+                now_ms,
+            )
+        }
+        Mutation::DeleteNotifSchedule { id } => {
+            diesel::sql_query("DELETE FROM notif_schedules WHERE id=?1")
+                .bind::<BigInt, _>(*id)
+                .execute(conn)
+                .map_err(err)?;
+            mark_row(conn, "notif_schedules", &[("id", id.to_string())], now_ms)
+        }
+        Mutation::SetNotifLastSent {
+            user_key,
+            chat_jid,
+            kind,
+            last_sent_at,
+        } => {
+            diesel::sql_query("INSERT INTO notif_last_sent (user_key, chat_jid, kind, last_sent_at, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,?5,0,0,'local') ON CONFLICT(user_key, chat_jid, kind) DO UPDATE SET last_sent_at=excluded.last_sent_at")
+                .bind::<Text, _>(user_key).bind::<Text, _>(chat_jid).bind::<Text, _>(kind).bind::<BigInt, _>(*last_sent_at).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
+            mark_row(
+                conn,
+                "notif_last_sent",
+                &[
+                    ("user_key", user_key.clone()),
+                    ("chat_jid", chat_jid.clone()),
+                    ("kind", kind.clone()),
+                ],
+                now_ms,
+            )
+        }
+        Mutation::SetAutoaiPersona {
+            persona_id,
+            name,
+            prompt,
+        } => {
+            diesel::sql_query("INSERT INTO autoai_personas (persona_id, name, prompt, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,0,0,'local') ON CONFLICT(persona_id) DO UPDATE SET name=excluded.name, prompt=excluded.prompt")
+                .bind::<Text, _>(persona_id).bind::<Text, _>(name).bind::<Text, _>(prompt).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
+            mark_row(
+                conn,
+                "autoai_personas",
+                &[("persona_id", persona_id.clone())],
+                now_ms,
+            )
+        }
+        Mutation::DeleteAutoaiPersona { persona_id } => {
+            diesel::sql_query("DELETE FROM autoai_personas WHERE persona_id=?1")
+                .bind::<Text, _>(persona_id)
+                .execute(conn)
+                .map_err(err)?;
+            mark_row(
+                conn,
+                "autoai_personas",
+                &[("persona_id", persona_id.clone())],
+                now_ms,
+            )
+        }
+        Mutation::SetAutoaiConfig {
+            chat_jid,
+            enabled,
+            persona_id,
+        } => {
+            diesel::sql_query("INSERT INTO autoai_configs (chat_jid, enabled, persona_id, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,0,0,'local') ON CONFLICT(chat_jid) DO UPDATE SET enabled=excluded.enabled, persona_id=excluded.persona_id")
+                .bind::<Text, _>(chat_jid).bind::<BigInt, _>(i64::from(*enabled)).bind::<Nullable<Text>, _>(persona_id.clone()).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
+            mark_row(
+                conn,
+                "autoai_configs",
+                &[("chat_jid", chat_jid.clone())],
+                now_ms,
+            )
+        }
     }
 }
 

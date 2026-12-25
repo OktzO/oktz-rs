@@ -320,6 +320,63 @@ pub struct StoreContext {
     is_jadibot: bool,
 }
 
+#[derive(diesel::QueryableByName)]
+struct SidecarRow {
+    #[diesel(sql_type = diesel::sql_types::Text)]
+    path: String,
+    #[diesel(sql_type = diesel::sql_types::Text)]
+    kind: String,
+    #[diesel(sql_type = diesel::sql_types::Nullable<diesel::sql_types::Text>)]
+    value_text: Option<String>,
+}
+
+fn insert_sidecar_path(root: &mut serde_json::Map<String, Value>, segs: &[String], val: Value) {
+    let Some((first, rest)) = segs.split_first() else {
+        return;
+    };
+    if rest.is_empty() {
+        root.insert(first.clone(), val);
+        return;
+    }
+    let child = root
+        .entry(first.clone())
+        .or_insert_with(|| Value::Object(serde_json::Map::new()));
+    if !child.is_object() {
+        *child = Value::Object(serde_json::Map::new());
+    }
+    if let Some(map) = child.as_object_mut() {
+        insert_sidecar_path(map, rest, val);
+    }
+}
+
+fn normalize_sidecar(v: Value) -> Value {
+    match v {
+        Value::Object(map) => {
+            let mut out = serde_json::Map::new();
+            for (k, val) in map {
+                out.insert(k, normalize_sidecar(val));
+            }
+            let all_idx = !out.is_empty() && out.keys().all(|k| k.parse::<usize>().is_ok());
+            if all_idx {
+                let mut idxs: Vec<usize> = out.keys().filter_map(|k| k.parse().ok()).collect();
+                idxs.sort_unstable();
+                if idxs.first() == Some(&0) && idxs.iter().enumerate().all(|(i, n)| i == *n) {
+                    return Value::Array(
+                        out.into_iter()
+                            .filter_map(|(k, v)| k.parse::<usize>().ok().map(|i| (i, v)))
+                            .collect::<std::collections::BTreeMap<_, _>>()
+                            .into_values()
+                            .collect(),
+                    );
+                }
+            }
+            Value::Object(out)
+        }
+        Value::Array(a) => Value::Array(a.into_iter().map(normalize_sidecar).collect()),
+        other => other,
+    }
+}
+
 impl StoreContext {
     pub fn new(store: Arc<JsonStore>) -> Self {
         let path = store.path().to_path_buf();
@@ -432,7 +489,7 @@ impl StoreContext {
         let mut store = match JsonStore::open(settings_path) {
             Ok(s) => s,
             Err(_) => {
-                let mut s = JsonStore::open(settings_path.with_file_name(".oktz-empty.json"))?;
+                let s = JsonStore::open(settings_path.with_file_name(".oktz-empty.json"))?;
                 let _ = s.path();
                 s
             }
@@ -441,6 +498,148 @@ impl StoreContext {
         let mut ctx = Self::new(Arc::new(store));
         ctx.relational = Some(Arc::new(Mutex::new(conn)));
         Ok(ctx)
+    }
+
+    pub fn lid_cache(&self) -> std::collections::HashMap<String, String> {
+        let Some(rel) = &self.relational else {
+            return std::collections::HashMap::new();
+        };
+        let mut c = rel.lock().unwrap_or_else(|e| e.into_inner());
+        read::lid_cache_pairs(&mut c).unwrap_or_default()
+    }
+
+    pub fn save_lid_pairs(&self, pairs: &[(String, String)], now_ms: i64) {
+        if pairs.is_empty() || self.relational.is_none() {
+            return;
+        }
+        let m: Vec<Mutation> = pairs
+            .iter()
+            .filter(|(lid, pn)| !lid.is_empty() && !pn.is_empty() && lid != pn)
+            .map(|(lid, pn)| Mutation::UpsertLidCache {
+                lid: lid.clone(),
+                pn: pn.clone(),
+            })
+            .collect();
+        let _ = self.apply(&m, now_ms);
+    }
+
+    pub fn owner_entries(&self) -> Vec<String> {
+        if let Some(rel) = &self.relational {
+            let mut c = rel.lock().unwrap_or_else(|e| e.into_inner());
+            return read::owner_entries(&mut c).unwrap_or_default();
+        }
+        self.setting("ownerNumbers")
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    pub fn premium_entries(&self) -> Vec<Value> {
+        if let Some(rel) = &self.relational {
+            let mut c = rel.lock().unwrap_or_else(|e| e.into_inner());
+            return read::premium_entries(&mut c, "premium_users").unwrap_or_default();
+        }
+        crate::bot::status_entries(&self.settings_entry(), "premiumUsers", &["premium"])
+    }
+
+    pub fn partner_entries(&self) -> Vec<Value> {
+        if let Some(rel) = &self.relational {
+            let mut c = rel.lock().unwrap_or_else(|e| e.into_inner());
+            return read::premium_entries(&mut c, "partner_users").unwrap_or_default();
+        }
+        crate::bot::status_entries(
+            &self.settings_entry(),
+            "partnerUsers",
+            &["partner", "partnerList"],
+        )
+    }
+
+    pub fn load_identity<I: IntoIterator<Item = String>>(&self, owners: I) -> Identity {
+        use std::collections::HashSet;
+        let now = crate::bot::now_ms();
+        let mut owners_set: HashSet<String> = owners.into_iter().collect();
+        for o in self.owner_entries() {
+            owners_set.insert(o);
+        }
+        let mut premium_set: HashSet<String> =
+            crate::bot::status_active_ids(&self.premium_entries(), now)
+                .into_iter()
+                .collect();
+        let partner_set: HashSet<String> =
+            crate::bot::status_active_ids(&self.partner_entries(), now)
+                .into_iter()
+                .collect();
+        for o in &owners_set {
+            premium_set.insert(o.clone());
+        }
+        for p in &partner_set {
+            premium_set.insert(p.clone());
+        }
+        Identity {
+            owners: owners_set,
+            premium: premium_set,
+            partners: partner_set,
+            admins: HashSet::new(),
+        }
+    }
+
+    pub fn sidecar_value(&self, owner: &str) -> Option<Value> {
+        let rel = self.relational.as_ref()?;
+        let mut c = rel.lock().unwrap_or_else(|e| e.into_inner());
+        let rows: Vec<SidecarRow> = diesel::sql_query(
+            "SELECT path, kind, value_text FROM legacy_values WHERE scope='sidecar' AND owner_key=?1 ORDER BY path",
+        )
+        .bind::<diesel::sql_types::Text, _>(owner)
+        .load(&mut *c)
+        .ok()?;
+        if rows.is_empty() {
+            return None;
+        }
+        let mut obj = serde_json::Map::new();
+        for r in rows {
+            let segs: Vec<String> = r
+                .path
+                .split('/')
+                .filter(|s| !s.is_empty() && *s != "$")
+                .map(|s| s.replace("~1", "/").replace("~0", "~"))
+                .collect();
+            let val = match r.kind.as_str() {
+                "null" => Value::Null,
+                "bool" => Value::Bool(r.value_text.as_deref() == Some("true")),
+                "int" => Value::from(
+                    r.value_text
+                        .and_then(|s| s.parse::<i64>().ok())
+                        .unwrap_or(0),
+                ),
+                "real" => Value::from(
+                    r.value_text
+                        .and_then(|s| s.parse::<f64>().ok())
+                        .unwrap_or(0.0),
+                ),
+                "empty_array" => Value::Array(Vec::new()),
+                "empty_object" => Value::Object(serde_json::Map::new()),
+                _ => Value::String(r.value_text.unwrap_or_default()),
+            };
+            insert_sidecar_path(&mut obj, &segs, val);
+        }
+        normalize_sidecar(Value::Object(obj)).into()
+    }
+
+    pub fn save_sidecar_value(&self, owner: &str, value: &Value) -> Result<(), StoreWriteError> {
+        let Some(rel) = &self.relational else {
+            return Ok(());
+        };
+        let mut c = rel.lock().unwrap_or_else(|e| e.into_inner());
+        migrate::flatten_replace(&mut c, "sidecar", owner, value, crate::pipeline::now_ms())
+            .map_err(|e| StoreWriteError {
+                path: self.path.clone(),
+                detail: e,
+            })
     }
 
     pub fn set_bot_context(&mut self, bot_id: &str, is_jadibot: bool) {

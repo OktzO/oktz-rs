@@ -4,7 +4,6 @@ use oktz_plugin_api::{HttpCall, HttpGet, MediaSource, Reply};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
-use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -225,21 +224,16 @@ pub(super) fn collect_watches(monitor: &Value) -> BTreeMap<String, RepoWatch> {
         .collect()
 }
 
-fn load_state(path: &Path) -> MonitorState {
-    match std::fs::read_to_string(path) {
-        Ok(teks) => serde_json::from_str(&teks).unwrap_or_default(),
-        Err(_) => MonitorState::default(),
-    }
+fn load_state(ctx: &StoreContext) -> MonitorState {
+    ctx.sidecar_value("github-monitor")
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default()
 }
 
-fn save_state(path: &Path, state: &MonitorState) -> Result<(), String> {
-    let bytes = serde_json::to_vec(state).map_err(|e| e.to_string())?;
-    let tmp = path.with_extension(format!("json.tmp{}", std::process::id()));
-    std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, path).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        e.to_string()
-    })
+fn save_state(ctx: &StoreContext, state: &MonitorState) -> Result<(), String> {
+    let value = serde_json::to_value(state).map_err(|e| e.to_string())?;
+    ctx.save_sidecar_value("github-monitor", &value)
+        .map_err(|e| e.detail)
 }
 
 fn prune_state(state: &mut MonitorState, watches: &BTreeMap<String, RepoWatch>) -> bool {
@@ -1195,8 +1189,7 @@ impl Pipeline {
         if !self.plugin_src.jadibot_owner.is_empty() {
             return;
         }
-        let state_path = Path::new(&db_dir()).join("github-monitor.json");
-        let mut state = load_state(&state_path);
+        let mut state = load_state(&self.ctx);
         let mut rate_until_ms = 0i64;
         let http = Arc::new(oktz_plugin_api::UreqHttp::new());
         let token = env_token();
@@ -1211,7 +1204,7 @@ impl Pipeline {
             let mut dirty = pruned;
             if watches.is_empty() {
                 if dirty {
-                    let _ = save_state(&state_path, &state);
+                    let _ = save_state(&self.ctx, &state);
                 }
                 continue;
             }
@@ -1313,7 +1306,7 @@ impl Pipeline {
                         now,
                     );
                     dirty = true;
-                    if let Err(e) = save_state(&state_path, &state) {
+                    if let Err(e) = save_state(&self.ctx, &state) {
                         tracing::warn!(error = %e, "gagal simpan state github monitor");
                     } else {
                         dirty = false;
@@ -1353,7 +1346,7 @@ impl Pipeline {
                     entry.last_error = None;
                 }
             }
-            if dirty && save_state(&state_path, &state).is_err() {
+            if dirty && save_state(&self.ctx, &state).is_err() {
                 tracing::warn!("gagal simpan state github monitor");
             }
         }
@@ -1788,11 +1781,16 @@ mod tests {
         assert!(prune_state(&mut st, &watches));
         assert!(st.repos.contains_key("a/b"));
         assert!(!st.repos.contains_key("c/d"));
-        let path = std::env::temp_dir().join(format!("oktz-gh-state-{}.json", std::process::id()));
-        let _ = std::fs::remove_file(&path);
-        save_state(&path, &st).unwrap();
-        assert_eq!(load_state(&path), st);
-        let _ = std::fs::remove_file(&path);
+        let dir =
+            std::env::temp_dir().join(format!("oktz-gh-state-{}-{}", std::process::id(), now_ms()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        let ctx = StoreContext::open_relational(&path).unwrap();
+        save_state(&ctx, &st).unwrap();
+        let ctx2 = StoreContext::open_relational(&path).unwrap();
+        assert_eq!(load_state(&ctx2), st);
+        assert!(!dir.join("github-monitor.json").exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[derive(Debug)]

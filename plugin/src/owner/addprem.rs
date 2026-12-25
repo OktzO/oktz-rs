@@ -330,11 +330,10 @@ fn user_entry(ctx: &Ctx, nomor: &str) -> Option<Value> {
     if let Some(store) = ctx.store().filter(|s| s.user_count() > 0) {
         return store.user(nomor);
     }
-    ctx.berkas()
-        .baca_teks("database/main/settings.json")
-        .ok()
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-        .and_then(|root| root.get("users").and_then(|u| u.get(nomor)).cloned())
+    ctx.settings
+        .get("users")
+        .and_then(|u| u.get(nomor))
+        .cloned()
 }
 
 /// `.listprem`.

@@ -141,43 +141,6 @@ pub fn settings_path(db_dir: &str, env: Option<&str>) -> PathBuf {
     }
 }
 
-/// Lokasi store `owner` yang dibaca `.owner`: `<database.path>/owner.json`.
-///
-/// Sengaja terpisah dari [`settings_path`] agar plugin `owner/*` dan `.owner`
-/// membaca sumber yang sama.
-pub fn owner_path(db_dir: &str) -> PathBuf {
-    PathBuf::from(db_dir).join("owner.json")
-}
-
-/// Baca `db.data.owner` (`owner.json`) untuk `.owner`.
-///
-/// Berkas hilang atau rusak berarti daftar kosong, bukan bot gagal boot: daftar
-/// owner hanyalah salah satu sumber `.owner`, sumber utamanya tetap `config`.
-/// Bentuknya array string.
-pub fn owner_entries(path: &std::path::Path) -> Vec<String> {
-    match JsonStore::open(path) {
-        Ok(store) => store
-            .all()
-            .as_array()
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(serde_json::Value::as_str)
-                    .map(str::to_string)
-                    .collect()
-            })
-            .unwrap_or_default(),
-        Err(e) => {
-            tracing::warn!(
-                path = %path.display(),
-                error = %e,
-                "{}",
-                i18n::log_text(i18n_log::BOT_OWNER_READ_FAILED)
-            );
-            Vec::new()
-        }
-    }
-}
-
 /// `OWNER_NUMBERS` → [`Identity`].
 ///
 /// `oktz_core::Config` hanya punya `owner_numbers`; premium/partner/admin tidak
@@ -251,113 +214,6 @@ pub fn status_entries(settings: &Value, canonical: &str, legacy: &[&str]) -> Vec
         }
     }
     out
-}
-
-pub fn status_file_entries(dir: &std::path::Path, file: &str) -> Vec<Value> {
-    let Ok(store) = oktz_store::json_store::JsonStore::open(dir.join(file)) else {
-        return Vec::new();
-    };
-    let root = store.all();
-    let nama = file.trim_end_matches(".json");
-    let arr = root
-        .as_array()
-        .or_else(|| root.get(nama).and_then(Value::as_array))
-        .or_else(|| root.get("premium").and_then(Value::as_array))
-        .or_else(|| root.get("partner").and_then(Value::as_array))
-        .or_else(|| root.get("partners").and_then(Value::as_array));
-    arr.cloned().unwrap_or_default()
-}
-
-/// Muat identitas owner/premium/partner dari config dan berkas store.
-///
-/// Sumber:
-/// - owner: `config.owner_numbers` + `<db>/owner.json` + `settings.ownerNumbers`
-/// - premium: `<db>/premium.json` (bentuk `{premium:[...]}` atau array) + `settings.premiumUsers`
-/// - partner: `<db>/partner.json` + `settings.partnerUsers` (jika ada)
-///
-/// Premium otomatis mencakup owner & partner.
-pub fn load_identity<I: IntoIterator<Item = String>>(
-    settings: &std::path::Path,
-    owners: I,
-) -> Identity {
-    use oktz_store::json_store::JsonStore;
-    use std::collections::HashSet;
-
-    let mut owners_set: HashSet<String> = owners.into_iter().collect();
-    let mut premium_set: HashSet<String> = HashSet::new();
-    let mut partner_set: HashSet<String> = HashSet::new();
-    let dir = settings
-        .parent()
-        .unwrap_or_else(|| std::path::Path::new("."));
-
-    // owner.json
-    if let Ok(store) = JsonStore::open(dir.join("owner.json"))
-        && let Some(arr) = store.all().as_array()
-    {
-        for v in arr {
-            if let Some(s) = v.as_str() {
-                owners_set.insert(s.to_string());
-            }
-        }
-    }
-
-    let file_premium = status_file_entries(dir, "premium.json");
-    let file_partner = status_file_entries(dir, "partner.json");
-
-    let (premium_entries, partner_entries) = if let Ok(store) = JsonStore::open(settings) {
-        let root = store.all();
-        let settings_root = root.get("settings").unwrap_or(root);
-        if let Some(arr) = settings_root.get("ownerNumbers").and_then(Value::as_array) {
-            for v in arr {
-                if let Some(s) = v.as_str() {
-                    owners_set.insert(s.to_string());
-                }
-            }
-        }
-        let canonical_premium = settings_root
-            .get("premiumUsers")
-            .and_then(Value::as_array)
-            .is_some();
-        let canonical_partner = settings_root
-            .get("partnerUsers")
-            .and_then(Value::as_array)
-            .is_some();
-        let mut premium = status_entries(settings_root, "premiumUsers", &["premium"]);
-        let mut partner =
-            status_entries(settings_root, "partnerUsers", &["partner", "partnerList"]);
-        if !canonical_premium {
-            premium.extend(file_premium);
-        }
-        if !canonical_partner {
-            partner.extend(file_partner);
-        }
-        (premium, partner)
-    } else {
-        (file_premium, file_partner)
-    };
-
-    let now = now_ms();
-    for id in status_active_ids(&premium_entries, now) {
-        premium_set.insert(id);
-    }
-    for id in status_active_ids(&partner_entries, now) {
-        partner_set.insert(id);
-    }
-
-    // Owner dan partner termasuk premium.
-    for o in owners_set.clone() {
-        premium_set.insert(o);
-    }
-    for p in partner_set.clone() {
-        premium_set.insert(p);
-    }
-
-    Identity {
-        owners: owners_set,
-        premium: premium_set,
-        partners: partner_set,
-        admins: HashSet::new(),
-    }
 }
 
 /// `creds.me.id` → `bot_id`, dengan [`DEFAULT_BOT_ID`] sebagai fallback.
@@ -535,19 +391,15 @@ pub fn wiring_from_shared(
         })?,
     };
     let (backup_root, backup_settings_rel) = backup_paths(settings);
+    let identity = ctx.load_identity(owners);
+    let db_owners = ctx.owner_entries();
     Ok(PipelineWiring {
         ctx,
-        identity: load_identity(settings, owners),
+        identity,
         bot_id: bot_id.into(),
         config,
         limits: LimitSettings::default(),
-        db_owners: owner_entries(
-            settings
-                .parent()
-                .map(|p| p.join("owner.json"))
-                .as_deref()
-                .unwrap_or(Path::new("owner.json")),
-        ),
+        db_owners,
         proses: Arc::new(crate::pipeline::PermintaanProses::default()),
         live: Mutex::new(None),
         turso: Mutex::new(None),
@@ -2641,25 +2493,6 @@ mod tests {
     }
 
     #[test]
-    fn owner_path_defaults_under_database_dir_and_owner_entries_read_array() {
-        assert_eq!(
-            owner_path("./database/main"),
-            PathBuf::from("./database/main/owner.json")
-        );
-
-        let p = tmpfile("owner-entries");
-        std::fs::write(&p, r#"["6281","6282"]"#).unwrap();
-        assert_eq!(
-            owner_entries(&p),
-            vec!["6281".to_string(), "6282".to_string()]
-        );
-
-        let missing =
-            std::env::temp_dir().join(format!("oktz-bot-missing-owner-{}", std::process::id()));
-        assert!(owner_entries(&missing).is_empty());
-    }
-
-    #[test]
     fn owner_numbers_become_identity_owners() {
         let id = identity_from_owners(vec!["6281".to_string(), "6282".to_string()]);
         assert!(id.is_owner("6281@s.whatsapp.net"));
@@ -2669,49 +2502,6 @@ mod tests {
             !id.is_premium("6281@s.whatsapp.net") && !id.is_admin("6281@s.whatsapp.net"),
             "premium/admin tidak punya sumber di Config — harus kosong, bukan menebak"
         );
-    }
-
-    #[test]
-    fn load_identity_memfilter_expired_dari_settings_bersarang() {
-        use serde_json::json;
-        let p = tmpfile("premium-expired");
-        std::fs::write(
-            &p,
-            json!({"settings":{"premiumUsers":["6281",{"id":"6282","expired":1}]}}).to_string(),
-        )
-        .unwrap();
-        let id = load_identity(&p, std::iter::empty::<String>());
-        assert!(id.is_premium("6281@s.whatsapp.net"));
-        assert!(!id.is_premium("6282@s.whatsapp.net"));
-        let _ = std::fs::remove_file(&p);
-    }
-
-    #[test]
-    fn canonical_kosong_menekan_legacy() {
-        use serde_json::json;
-        let p = tmpfile("canonical-kosong");
-        std::fs::write(
-            &p,
-            json!({"settings":{"premiumUsers":[],"premium":["6283"]}}).to_string(),
-        )
-        .unwrap();
-        let id = load_identity(&p, std::iter::empty::<String>());
-        assert!(!id.is_premium("6283@s.whatsapp.net"));
-        let _ = std::fs::remove_file(&p);
-    }
-
-    #[test]
-    fn legacy_dipakai_bila_kanonik_absen() {
-        use serde_json::json;
-        let p = tmpfile("legacy-partner");
-        std::fs::write(
-            &p,
-            json!({"settings":{"partnerList":[{"id":"6284","expired":null}]}}).to_string(),
-        )
-        .unwrap();
-        let id = load_identity(&p, std::iter::empty::<String>());
-        assert!(id.is_partner("6284@s.whatsapp.net"));
-        let _ = std::fs::remove_file(&p);
     }
 
     #[test]
