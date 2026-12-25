@@ -1,16 +1,4 @@
-//! Pinterest lewat proxy `ilovepin.net/proxy.php`.
-//!
-//! - GET halaman `/id` untuk mengambil cookie, lalu POST `/proxy.php` dengan
-//!   body `url=<pinUrl>` (encoding RFC 3986: `A-Za-z0-9-_.~` dibiarkan,
-//!   spasi `%20`).
-//! - Respons harus `api.status == "OK"`. `api.mediaItems` dipisah menjadi video
-//!   dan gambar; kalau ada video, video yang dipakai dan diurutkan dari ukuran
-//!   terbesar. Kalau tidak ada video, gambar dipakai.
-//! - `mediaFileSize` diparse sebagai angka + satuan KB/MB/GB untuk pengurutan.
-//! - Kegagalan apa pun (transport, status API, respons rusak) dikembalikan
-//!   sebagai `Value::Null`.
-
-use std::cmp::Ordering;
+//! Ambil media Pinterest dari data relay di halaman pin.
 
 use oktz_plugin_api::{HttpCall, HttpError, HttpGet};
 use serde_json::{Map, Value};
@@ -19,196 +7,288 @@ const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (
 
 const BAHASA: &str = "id,en;q=0.9,en-GB;q=0.8,en-US;q=0.7";
 
-/// Encode RFC 3986 untuk body form: `A-Za-z0-9-_.~` dibiarkan, spasi `%20`,
-/// sisanya persen huruf besar.
-fn encode_qs(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for b in s.bytes() {
-        let c = b as char;
-        if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '~') {
-            out.push(c);
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out
-}
+const RELAY: &str = "__PWS_RELAY_REGISTER_COMPLETED_REQUEST__(";
 
-/// Parse ukuran seperti `760.32 KB` / `2.16 MB` / `1.2 GB` menjadi satuan KB.
-fn ukuran_video(v: &Value) -> Option<f64> {
-    let ukuran = v.get("mediaFileSize")?.as_str()?.trim();
-    let bytes = ukuran.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() && (bytes[i].is_ascii_digit() || bytes[i] == b'.') {
-        i += 1;
-    }
-    let angka = ukuran[..i].parse::<f64>().ok()?;
-    let satuan = ukuran[i..]
-        .split_whitespace()
-        .next()
-        .unwrap_or("")
-        .to_ascii_uppercase();
-    let faktor = match satuan.as_str() {
-        "KB" => 1024.0,
-        "MB" => 1024.0 * 1024.0,
-        "GB" => 1024.0 * 1024.0 * 1024.0,
-        "TB" => 1024.0 * 1024.0 * 1024.0 * 1024.0,
-        _ => 1.0,
-    };
-    Some(angka * faktor)
-}
-
-/// Urutkan ukuran menurun; nilai yang tidak diketahui diletakkan di akhir.
-fn banding_ukuran(a: Option<f64>, b: Option<f64>) -> Ordering {
-    match (a, b) {
-        (Some(x), Some(y)) => y.partial_cmp(&x).unwrap_or(Ordering::Equal),
-        (Some(_), None) => Ordering::Less,
-        (None, Some(_)) => Ordering::Greater,
-        (None, None) => Ordering::Equal,
-    }
-}
-
-/// Deskripsi yang di-trim, fallback `"-"` kalau kosong/tidak ada/bukan string.
-fn deskripsi(v: Option<&Value>) -> Value {
-    let isi = v
-        .and_then(Value::as_str)
+fn teks_bersih(v: Option<&Value>) -> Option<String> {
+    v.and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .unwrap_or("-");
-    Value::String(isi.to_string())
+        .map(str::to_string)
 }
 
-/// Pindahkan `mediaExtension`/`mediaFileSize`/`mediaUrl` ke kunci keluaran;
-/// field yang tidak ada tidak disertakan.
-fn sisip_tiga_field(m: &mut Map<String, Value>, v: &Value) {
-    for (keluaran, sumber) in [
-        ("extension", "mediaExtension"),
-        ("size", "mediaFileSize"),
-        ("url", "mediaUrl"),
-    ] {
-        if let Some(x) = v.get(sumber) {
-            m.insert(keluaran.to_string(), x.clone());
+fn akhir_objek_json(s: &str, mulai: usize) -> Option<usize> {
+    let b = s.as_bytes();
+    let mut depth = 0usize;
+    let mut in_str = false;
+    let mut esc = false;
+    for (i, &c) in b.iter().enumerate().skip(mulai) {
+        if in_str {
+            if esc {
+                esc = false;
+            } else if c == b'\\' {
+                esc = true;
+            } else if c == b'"' {
+                in_str = false;
+            }
+            continue;
         }
+        match c {
+            b'"' => in_str = true,
+            b'{' => depth += 1,
+            b'}' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return Some(i + 1);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn cari_pin(v: &Value) -> Option<Value> {
+    match v {
+        Value::Object(m) => {
+            if let Some(p) = m.get("v3GetPinQueryv2").and_then(|p| p.get("data"))
+                && p.is_object()
+            {
+                return Some(p.clone());
+            }
+            for x in m.values() {
+                if let Some(p) = cari_pin(x) {
+                    return Some(p);
+                }
+            }
+            None
+        }
+        Value::Array(a) => a.iter().find_map(cari_pin),
+        _ => None,
     }
 }
 
-/// Inti scraper Pinterest.
-fn scrape_inti(http: &dyn HttpGet, pin_url: &str) -> Result<Value, HttpError> {
-    let halaman = http.call(&HttpCall::get("https://ilovepin.net/id").header("user-agent", UA))?;
-    let cookie = halaman
-        .headers
-        .iter()
-        .filter(|(k, _)| k.eq_ignore_ascii_case("set-cookie"))
-        .map(|(_, v)| v.as_str())
-        .collect::<Vec<_>>()
-        .join("; ");
+fn ambil_pin(html: &str) -> Option<Value> {
+    let mut idx = 0usize;
+    while let Some(rel) = html[idx..].find(RELAY) {
+        let start = idx + rel + RELAY.len();
+        let bytes = html.as_bytes();
+        let mut cursor = start;
+        while bytes.get(cursor).is_some_and(u8::is_ascii_whitespace) {
+            cursor += 1;
+        }
+        if bytes.get(cursor) != Some(&b'"') {
+            idx = start;
+            continue;
+        }
+        cursor += 1;
+        let mut esc = false;
+        while let Some(&c) = bytes.get(cursor) {
+            if esc {
+                esc = false;
+            } else if c == b'\\' {
+                esc = true;
+            } else if c == b'"' {
+                cursor += 1;
+                break;
+            }
+            cursor += 1;
+        }
+        while bytes.get(cursor).is_some_and(u8::is_ascii_whitespace) {
+            cursor += 1;
+        }
+        if bytes.get(cursor) != Some(&b',') {
+            idx = cursor;
+            continue;
+        }
+        cursor += 1;
+        while bytes.get(cursor).is_some_and(u8::is_ascii_whitespace) {
+            cursor += 1;
+        }
+        if bytes.get(cursor) != Some(&b'{') {
+            idx = cursor;
+            continue;
+        }
+        let Some(end) = akhir_objek_json(html, cursor) else {
+            break;
+        };
+        if let Ok(v) = serde_json::from_str::<Value>(&html[cursor..end])
+            && let Some(pin) = cari_pin(&v)
+        {
+            return Some(pin);
+        }
+        idx = end;
+    }
+    None
+}
 
-    let body = format!("url={}", encode_qs(pin_url));
-    let res = http.call(
-        &HttpCall::post("https://ilovepin.net/proxy.php")
-            .header("user-agent", UA)
-            .header("accept", "*/*")
-            .header("accept-language", BAHASA)
-            .header("x-requested-with", "XMLHttpRequest")
-            .header("origin", "https://ilovepin.net")
-            .header("referer", "https://ilovepin.net/id")
-            .header(
-                "content-type",
-                "application/x-www-form-urlencoded; charset=UTF-8",
-            )
-            .header("cookie", cookie.as_str())
-            .raw(
-                body.into_bytes(),
-                "application/x-www-form-urlencoded; charset=UTF-8",
-            ),
-    )?;
-    let data = res.json().unwrap_or(Value::Null);
+fn nilai_teks(v: &Value) -> Option<String> {
+    match v {
+        Value::String(s) => Some(s.trim().to_string()).filter(|s| !s.is_empty()),
+        Value::Number(n) => Some(n.to_string()),
+        _ => None,
+    }
+}
 
-    let api = data
-        .get("api")
-        .filter(|api| api.get("status").and_then(Value::as_str) == Some("OK"))
-        .ok_or_else(|| HttpError {
-            message: "Gagal mengambil data atau URL tidak valid.".to_string(),
-        })?;
+fn kumpulkan_video(v: &Value, out: &mut Vec<(String, i64, i64)>) {
+    match v {
+        Value::Object(m) => {
+            if let Some(url) = m.get("url").and_then(Value::as_str)
+                && url.starts_with("http")
+                && url.contains("/videos/")
+                && url
+                    .split('?')
+                    .next()
+                    .is_some_and(|u| u.to_ascii_lowercase().ends_with(".mp4"))
+                && !out.iter().any(|(u, _, _)| u == url)
+            {
+                let height = m.get("height").and_then(Value::as_i64).unwrap_or(0);
+                let width = m.get("width").and_then(Value::as_i64).unwrap_or(0);
+                out.push((url.to_string(), height, width));
+            }
+            for x in m.values() {
+                kumpulkan_video(x, out);
+            }
+        }
+        Value::Array(a) => {
+            for x in a {
+                kumpulkan_video(x, out);
+            }
+        }
+        _ => {}
+    }
+}
 
-    let items: &[Value] = api
-        .get("mediaItems")
-        .and_then(Value::as_array)
-        .map(Vec::as_slice)
+fn gambar_dari_pin(pin: &Value) -> Option<String> {
+    for key in [
+        "images_orig",
+        "images_1200x",
+        "images_736x",
+        "images_600x315",
+        "images_474x",
+    ] {
+        if let Some(url) = pin
+            .get(key)
+            .and_then(|v| v.get("url").or(Some(v)))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| s.starts_with("http"))
+        {
+            return Some(url.to_string());
+        }
+    }
+    pin.get("imageLargeUrl")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| s.starts_with("http"))
+        .map(str::to_string)
+}
+
+fn pin_ke_hasil(pin: &Value) -> Value {
+    let mut hasil = Map::new();
+    let title = teks_bersih(pin.get("title"))
+        .or_else(|| teks_bersih(pin.get("gridTitle")))
+        .or_else(|| teks_bersih(pin.get("seoTitle")))
         .unwrap_or_default();
-    let videos: Vec<&Value> = items
-        .iter()
-        .filter(|i| i.get("type").and_then(Value::as_str) == Some("Video"))
-        .collect();
-    let images: Vec<&Value> = items
-        .iter()
-        .filter(|i| i.get("type").and_then(Value::as_str) == Some("Image"))
-        .collect();
+    hasil.insert("title".to_string(), Value::String(title));
+    hasil.insert(
+        "description".to_string(),
+        Value::String(
+            teks_bersih(pin.get("description"))
+                .or_else(|| teks_bersih(pin.get("closeupUnifiedDescription")))
+                .unwrap_or_else(|| "-".to_string()),
+        ),
+    );
 
-    let mut result = Map::new();
-    if let Some(t) = api.get("title") {
-        result.insert("title".to_string(), t.clone());
-    }
-    result.insert("description".to_string(), deskripsi(api.get("description")));
-
+    let attr = pin
+        .get("pinner")
+        .filter(|v| v.is_object())
+        .or_else(|| pin.get("closeupAttribution"))
+        .or_else(|| pin.get("nativeCreator"));
     let mut author = Map::new();
-    for (keluaran, sumber) in [
-        ("name", "name"),
-        ("username", "username"),
-        ("avatar", "userAvatar"),
-    ] {
-        if let Some(v) = api.get("userInfo").and_then(|u| u.get(sumber)) {
-            author.insert(keluaran.to_string(), v.clone());
+    if let Some(a) = attr {
+        if let Some(name) =
+            teks_bersih(a.get("fullName")).or_else(|| teks_bersih(a.get("full_name")))
+        {
+            author.insert("name".to_string(), Value::String(name));
+        }
+        if let Some(username) = teks_bersih(a.get("username")) {
+            author.insert("username".to_string(), Value::String(username));
+        }
+        if let Some(avatar) = teks_bersih(a.get("imageLargeUrl"))
+            .or_else(|| teks_bersih(a.get("imageMediumUrl")))
+            .or_else(|| teks_bersih(a.get("userAvatar")))
+        {
+            author.insert("avatar".to_string(), Value::String(avatar));
         }
     }
-    result.insert("author".to_string(), Value::Object(author));
+    hasil.insert("author".to_string(), Value::Object(author));
 
     let mut stats = Map::new();
-    for (keluaran, sumber) in [("likes", "likesCount"), ("shares", "sharesCount")] {
-        if let Some(v) = api.get("mediaStats").and_then(|s| s.get(sumber)) {
-            stats.insert(keluaran.to_string(), v.clone());
-        }
+    if let Some(likes) = pin
+        .get("reactionCountsData")
+        .and_then(Value::as_array)
+        .and_then(|a| a.first())
+        .and_then(|r| r.get("reactionCount"))
+        .and_then(nilai_teks)
+    {
+        stats.insert("likes".to_string(), Value::String(likes));
     }
-    result.insert("stats".to_string(), Value::Object(stats));
+    if let Some(shares) = pin.get("repinCount").and_then(nilai_teks) {
+        stats.insert("shares".to_string(), Value::String(shares));
+    }
+    hasil.insert("stats".to_string(), Value::Object(stats));
 
+    let mut videos = Vec::new();
+    kumpulkan_video(pin, &mut videos);
+    videos.sort_by(|a, b| {
+        b.1.cmp(&a.1)
+            .then_with(|| b.2.cmp(&a.2))
+            .then_with(|| a.0.cmp(&b.0))
+    });
     let media: Vec<Value> = if !videos.is_empty() {
-        let mut berukuran: Vec<(Option<f64>, &Value)> =
-            videos.iter().map(|v| (ukuran_video(v), *v)).collect();
-        berukuran.sort_by(|a, b| banding_ukuran(a.0, b.0));
-        berukuran
-            .iter()
-            .map(|(_, v)| {
-                let mut m = Map::new();
-                m.insert("type".to_string(), Value::String("video".to_string()));
-                let hd = v.get("mediaQuality").and_then(Value::as_str) == Some("HD");
-                let quality = if hd {
-                    "HD".to_string()
+        videos
+            .into_iter()
+            .map(|(url, height, _)| {
+                let quality = if height > 0 {
+                    format!("{height}p")
                 } else {
-                    let res = v.get("mediaRes").and_then(Value::as_str).unwrap_or("");
-                    format!("SD ({res})")
+                    "HD".to_string()
                 };
-                m.insert("quality".to_string(), Value::String(quality));
-                sisip_tiga_field(&mut m, v);
-                Value::Object(m)
+                serde_json::json!({
+                    "type": "video",
+                    "quality": quality,
+                    "url": url,
+                })
             })
             .collect()
-    } else if !images.is_empty() {
-        images
-            .iter()
-            .map(|img| {
-                let mut m = Map::new();
-                m.insert("type".to_string(), Value::String("image".to_string()));
-                m.insert("quality".to_string(), Value::String("Original".to_string()));
-                sisip_tiga_field(&mut m, img);
-                Value::Object(m)
-            })
-            .collect()
+    } else if let Some(url) = gambar_dari_pin(pin) {
+        vec![serde_json::json!({
+            "type": "image",
+            "quality": "Original",
+            "url": url,
+        })]
     } else {
         Vec::new()
     };
-    result.insert("media".to_string(), Value::Array(media));
+    hasil.insert("media".to_string(), Value::Array(media));
+    Value::Object(hasil)
+}
 
-    Ok(Value::Object(result))
+fn scrape_inti(http: &dyn HttpGet, pin_url: &str) -> Result<Value, HttpError> {
+    let res = http.call(
+        &HttpCall::get(pin_url)
+            .header("user-agent", UA)
+            .header(
+                "accept",
+                "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            )
+            .header("accept-language", BAHASA),
+    )?;
+    let html = res.text();
+    let pin = ambil_pin(&html).ok_or_else(|| HttpError {
+        message: "Gagal membaca halaman Pinterest.".to_string(),
+    })?;
+    Ok(pin_ke_hasil(&pin))
 }
 
 /// Cari media Pinterest. Semua kegagalan dikembalikan sebagai `Value::Null`.
@@ -222,15 +302,13 @@ pub fn scrape_pinterest(http: &dyn HttpGet, pin_url: &str) -> Result<Value, Http
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Mutex;
+    use oktz_plugin_api::HttpBody;
+    use std::sync::{Arc, Mutex};
 
-    /// Stub `HttpGet` yang mencatat permintaan dan membalas JSON tetap per
-    /// nomor permintaan (0 = halaman cookie, 1 = proxy).
     #[derive(Debug)]
     struct StubHttp {
         permintaan: Mutex<Vec<oktz_plugin_api::HttpCall>>,
         balasan: Mutex<Vec<String>>,
-        header: Vec<(String, String)>,
     }
 
     impl oktz_plugin_api::HttpGet for StubHttp {
@@ -242,21 +320,21 @@ mod tests {
             _url: &str,
             _body: &Value,
         ) -> Result<oktz_plugin_api::HttpResponse, HttpError> {
-            unreachable!("scraper ini mengirim form, bukan JSON")
+            unreachable!("scraper ini cuma GET")
         }
         fn post_form(
             &self,
             _url: &str,
             _form: &str,
         ) -> Result<oktz_plugin_api::HttpResponse, HttpError> {
-            unreachable!("scraper ini lewat HttpCall::call")
+            unreachable!("scraper ini cuma GET")
         }
         fn post_multipart(
             &self,
             _url: &str,
             _parts: &[(&str, oktz_plugin_api::HttpBody)],
         ) -> Result<oktz_plugin_api::HttpResponse, HttpError> {
-            unreachable!("scraper ini tidak multipart")
+            unreachable!("scraper ini cuma GET")
         }
         fn call(
             &self,
@@ -276,156 +354,151 @@ mod tests {
                 .unwrap_or_default();
             Ok(oktz_plugin_api::HttpResponse {
                 status: 200,
-                body: oktz_plugin_api::HttpBody::Bytes {
-                    data: std::sync::Arc::from(isi.into_bytes()),
+                body: HttpBody::Bytes {
+                    data: Arc::from(isi.into_bytes()),
                     mimetype: None,
                 },
-                headers: self.header.clone(),
+                headers: Vec::new(),
             })
         }
     }
 
-    fn stub(daftar: &[&str]) -> StubHttp {
+    fn stub(daftar: &[String]) -> StubHttp {
         StubHttp {
             permintaan: Mutex::new(Vec::new()),
-            balasan: Mutex::new(daftar.iter().map(|s| (*s).to_string()).collect()),
-            header: Vec::new(),
+            balasan: Mutex::new(daftar.to_vec()),
         }
     }
 
-    const VIDEO: &str = r#"{"api":{"status":"OK","title":"heyeeog's Media",
-        "description":"  ","userInfo":{"name":"H","username":"heyeeog","userAvatar":"https://a/ava.jpg"},
-        "mediaStats":{"likesCount":"1K","sharesCount":"40K"},
-        "mediaItems":[
-          {"type":"Video","mediaQuality":"SD","mediaRes":"360x640","mediaExtension":"MP4","mediaFileSize":"760.32 KB","mediaUrl":"https://s15/360p"},
-          {"type":"Video","mediaQuality":"HD","mediaRes":"720p","mediaExtension":"MP4","mediaFileSize":"2.16 MB","mediaUrl":"https://s15/720p"},
-          {"type":"Video","mediaQuality":"HD","mediaRes":"480p","mediaExtension":"MP4","mediaFileSize":"2.16 MB","mediaUrl":"https://s15/480p"},
-          {"type":"Image","mediaExtension":"JPG","mediaFileSize":"1 MB","mediaUrl":"https://s15/gambar"}
-        ]}}"#;
+    fn halaman_relay(pin: Value) -> String {
+        let payload = serde_json::json!({
+            "data": {"v3GetPinQueryv2": {"__typename": "PinResponse", "data": pin}}
+        });
+        format!(
+            r#"<html><script>window.__PWS_RELAY_REGISTER_COMPLETED_REQUEST__("%7B%7D", {payload});</script></html>"#
+        )
+    }
 
-    #[test]
-    fn video_terurut_dari_yang_terbesar_serta_kirim_cookie() {
-        let mut http = stub(&["<html>", VIDEO]);
-        http.header = vec![
-            (
-                "Set-Cookie".to_string(),
-                "PHPSESSID=abc; path=/".to_string(),
-            ),
-            ("set-cookie".to_string(), "csrf=def".to_string()),
-        ];
-        let hasil =
-            scrape_pinterest(&http, "https://id.pinterest.com/pin/87186942777228203/").unwrap();
-        assert_eq!(hasil["title"], "heyeeog's Media");
-        assert_eq!(hasil["description"], "-", "spasi kosong jadi '-'");
-        assert_eq!(hasil["author"]["name"], "H");
-        assert_eq!(hasil["author"]["username"], "heyeeog");
-        assert_eq!(hasil["author"]["avatar"], "https://a/ava.jpg");
-        assert_eq!(hasil["stats"]["likes"], "1K");
-        assert_eq!(hasil["stats"]["shares"], "40K");
-
-        let media = hasil["media"].as_array().unwrap();
-        assert_eq!(media.len(), 3, "gambar diabaikan karena ada video");
-        // 2.16 MB lebih besar dari 760.32 KB, dan dua "HD" berukuran sama
-        // tetap urut input karena sort stabil.
-        assert_eq!(media[0]["url"], "https://s15/720p");
-        assert_eq!(media[0]["quality"], "HD");
-        assert_eq!(media[1]["url"], "https://s15/480p");
-        assert_eq!(media[2]["quality"], "SD (360x640)");
-        assert_eq!(media[2]["extension"], "MP4");
-        assert_eq!(media[2]["size"], "760.32 KB");
-
-        let p = http.permintaan.lock().unwrap();
-        assert_eq!(p.len(), 2);
-        assert_eq!(p[0].url, "https://ilovepin.net/id");
-        assert_eq!(p[1].url, "https://ilovepin.net/proxy.php");
-        assert_eq!(
-            p[1].body,
-            Some(oktz_plugin_api::HttpBody::Bytes {
-                data: std::sync::Arc::from(
-                    "url=https%3A%2F%2Fid.pinterest.com%2Fpin%2F87186942777228203%2F"
-                        .to_string()
-                        .into_bytes()
-                ),
-                mimetype: Some("application/x-www-form-urlencoded; charset=UTF-8".to_string()),
-            })
-        );
-        let cari = |nama: &str| {
-            p[1].headers
-                .iter()
-                .find(|(k, _)| k.eq_ignore_ascii_case(nama))
-                .map(|(_, v)| v.clone())
-        };
-        assert_eq!(
-            cari("cookie").as_deref(),
-            Some("PHPSESSID=abc; path=/; csrf=def"),
-            "nilai set-cookie digabung apa adanya dengan '; '"
-        );
-        assert_eq!(cari("origin").as_deref(), Some("https://ilovepin.net"));
-        assert_eq!(cari("referer").as_deref(), Some("https://ilovepin.net/id"));
-        assert_eq!(cari("x-requested-with").as_deref(), Some("XMLHttpRequest"));
+    fn pin_video() -> Value {
+        serde_json::json!({
+            "entityId": "123",
+            "title": "Video Keren",
+            "description": "  ",
+            "images_orig": {"url": "https://i.pinimg.com/originals/thumb.jpg"},
+            "closeupAttribution": {"username": "u"},
+            "pinner": {
+                "fullName": "Nama",
+                "username": "u",
+                "imageLargeUrl": "https://i.pinimg.com/avatar.jpg"
+            },
+            "reactionCountsData": [{"reactionType": 1, "reactionCount": 42}],
+            "repinCount": 7,
+            "storyPinData": {"pages": [{"blocks": [{
+                "videoDataV2": {"videoList": {
+                    "videoList720P": {"v720P": {
+                        "url": "https://v1.pinimg.com/videos/iht/720p/abc.mp4",
+                        "height": 1280, "width": 720
+                    }},
+                    "videoList480P": {"v480P": {
+                        "url": "https://v1.pinimg.com/videos/iht/480p/abc.mp4",
+                        "height": 854, "width": 480
+                    }},
+                    "vHLSV3MOBILE": {
+                        "url": "https://v1.pinimg.com/videos/iht/hls/abc.m3u8",
+                        "height": 1280, "width": 720
+                    }
+                }}
+            }]}]}
+        })
     }
 
     #[test]
-    fn gambar_dipakai_kalau_tidak_ada_video_dan_kunci_kosong_hilang() {
-        let http = stub(&[
-            "<html>",
-            r#"{"api":{"status":"OK","title":"Gambar","description":" deskripsi ",
-                "mediaItems":[{"type":"Image","mediaExtension":"JPG","mediaFileSize":"1 MB","mediaUrl":"https://s15/a.jpg"}]}}"#,
-        ]);
+    fn pin_video_parse_relay_dan_ambil_mp4_terbesar() {
+        let http = stub(&[halaman_relay(pin_video())]);
+        let hasil =
+            scrape_pinterest(&http, "https://id.pinterest.com/pin/87186942777228203/").unwrap();
+        assert_eq!(hasil["title"], "Video Keren");
+        assert_eq!(hasil["description"], "-");
+        assert_eq!(hasil["author"]["name"], "Nama");
+        assert_eq!(hasil["author"]["username"], "u");
+        assert_eq!(hasil["author"]["avatar"], "https://i.pinimg.com/avatar.jpg");
+        assert_eq!(hasil["stats"]["likes"], "42");
+        assert_eq!(hasil["stats"]["shares"], "7");
+
+        let media = hasil["media"].as_array().unwrap();
+        assert_eq!(media.len(), 2, "gambar dan m3u8 tidak diikutkan");
+        assert_eq!(media[0]["type"], "video");
+        assert_eq!(
+            media[0]["url"],
+            "https://v1.pinimg.com/videos/iht/720p/abc.mp4"
+        );
+        assert_eq!(
+            media[1]["url"],
+            "https://v1.pinimg.com/videos/iht/480p/abc.mp4"
+        );
+
+        let p = http.permintaan.lock().unwrap();
+        assert_eq!(p.len(), 1);
+        assert_eq!(p[0].url, "https://id.pinterest.com/pin/87186942777228203/");
+        let ua = p[0]
+            .headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case("user-agent"))
+            .map(|(_, v)| v.as_str());
+        assert_eq!(ua, Some(UA));
+    }
+
+    #[test]
+    fn pin_gambar_pakai_images_orig() {
+        let pin = serde_json::json!({
+            "entityId": "456",
+            "title": "Gambar",
+            "description": " deskripsi ",
+            "images_orig": {"url": "https://i.pinimg.com/originals/a.jpg"},
+            "images_1200x": {"url": "https://i.pinimg.com/1200x/a.jpg"},
+            "pinner": {"fullName": "H", "username": "h"}
+        });
+        let http = stub(&[halaman_relay(pin)]);
         let hasil = scrape_pinterest(&http, "https://pin.it/abc").unwrap();
+        assert_eq!(hasil["title"], "Gambar");
         assert_eq!(hasil["description"], "deskripsi");
-        assert_eq!(hasil["media"][0]["type"], "image");
-        assert_eq!(hasil["media"][0]["quality"], "Original");
-        assert_eq!(hasil["media"][0]["url"], "https://s15/a.jpg");
-        // `userInfo`/`mediaStats` tidak ada → objek author dan stats kosong,
-        // bukan null.
-        assert!(hasil["author"].as_object().unwrap().is_empty());
-        assert!(hasil["stats"].as_object().unwrap().is_empty());
+        assert_eq!(hasil["author"]["name"], "H");
+        let media = hasil["media"].as_array().unwrap();
+        assert_eq!(media.len(), 1);
+        assert_eq!(media[0]["type"], "image");
+        assert_eq!(media[0]["quality"], "Original");
+        assert_eq!(media[0]["url"], "https://i.pinimg.com/originals/a.jpg");
+    }
+
+    #[test]
+    fn relay_lain_dilewati_dan_json_dengan_kurung_di_string_tetap_terbaca() {
+        let pin = serde_json::json!({
+            "entityId": "1",
+            "title": "A } ) \" B",
+            "description": "x ) } y",
+            "images_orig": {"url": "https://i.pinimg.com/originals/a.jpg"}
+        });
+        let payload = serde_json::json!({
+            "data": {"v3GetPinQueryv2": {"__typename": "PinResponse", "data": pin}}
+        });
+        let html = format!(
+            r#"<html><script>window.__PWS_RELAY_REGISTER_COMPLETED_REQUEST__("%7B%7D", {{"data":{{"other":1}}}});</script><script>window.__PWS_RELAY_REGISTER_COMPLETED_REQUEST__("%7B%7D", {payload});</script></html>"#
+        );
+        let http = stub(&[html]);
+        let hasil = scrape_pinterest(&http, "https://pin.it/abc").unwrap();
+        assert_eq!(hasil["title"], "A } ) \" B");
+        assert_eq!(hasil["description"], "x ) } y");
     }
 
     #[test]
     fn gagal_menghasilkan_null() {
-        // Status API bukan "OK" → `null`.
-        let bukan_ok = stub(&["<html>", r#"{"api":{"status":"ERROR"}}"#]);
-        assert!(scrape_pinterest(&bukan_ok, "https://x").unwrap().is_null());
-
-        let tanpa_api = stub(&["<html>", "{}"]);
-        assert!(scrape_pinterest(&tanpa_api, "https://x").unwrap().is_null());
-
-        // Body bukan JSON → `null`.
-        let bukan_json = stub(&["<html>", "<html>gaben"]);
-        assert!(
-            scrape_pinterest(&bukan_json, "https://x")
-                .unwrap()
-                .is_null()
-        );
-    }
-
-    #[test]
-    fn media_items_bukan_array_dianggap_kosong() {
-        let media_items_aneh = stub(&["<html>", r#"{"api":{"status":"OK","mediaItems":{"a":1}}}"#]);
-        let hasil = scrape_pinterest(&media_items_aneh, "https://x").unwrap();
-        assert_eq!(hasil["description"], "-");
-        assert_eq!(hasil["media"], Value::Array(Vec::new()));
-    }
-
-    #[test]
-    fn ukuran_bukan_string_tidak_menggagalkan_hasil() {
-        let ukuran_aneh = stub(&[
-            "<html>",
-            r#"{"api":{"status":"OK","mediaItems":[{"type":"Video","mediaFileSize":216,"mediaUrl":"https://v/1.mp4"}]}}"#,
-        ]);
-        let hasil = scrape_pinterest(&ukuran_aneh, "https://x").unwrap();
-        assert_eq!(hasil["media"][0]["url"], "https://v/1.mp4");
-        assert_eq!(hasil["media"][0]["quality"], "SD ()");
-    }
-
-    #[test]
-    fn encode_qs_rfc3986() {
-        assert_eq!(
-            encode_qs("https://x.com/a b?c=1&d=!*()~'"),
-            "https%3A%2F%2Fx.com%2Fa%20b%3Fc%3D1%26d%3D%21%2A%28%29~%27"
-        );
-        assert_eq!(encode_qs("a!*()~'-_."), "a%21%2A%28%29~%27-_.");
+        for body in [
+            "<html>tidak ada relay</html>".to_string(),
+            r#"<html><script>window.__PWS_RELAY_REGISTER_COMPLETED_REQUEST__("%7B%7D", {bukan json});</script></html>"#.to_string(),
+            halaman_relay(Value::Null),
+        ] {
+            let http = stub(&[body]);
+            assert!(scrape_pinterest(&http, "https://x").unwrap().is_null());
+        }
     }
 }

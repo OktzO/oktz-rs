@@ -3,9 +3,6 @@
 use oktz_plugin_api::{Ctx, HttpGet, MediaSource, Reply, plugin};
 use serde_json::Value;
 
-/// Agregator `nexrayWeb`.
-pub(crate) const ENDPOINT: &str = "https://api.nexray.eu.cc/downloader/facebook";
-
 /// Encode parameter query dengan mempertahankan `:`, `$`, `,`, `!`, `~`, `*`,
 /// `'`, `(`, `)` dan menulis spasi sebagai `+`.
 pub(crate) fn axios_query(raw: &str) -> String {
@@ -82,16 +79,26 @@ pub(crate) fn normalize(body: &Value) -> Option<Facebook> {
     }
     let result = body.get("result").filter(|r| !r.is_null())?;
     let mut medias = Vec::new();
-    // Urutan push menentukan urutan `medias`.
-    for (field, quality) in [("video_hd", "hd"), ("video_sd", "sd")] {
-        if let Some(url) = result
-            .get(field)
+    for item in result
+        .get("medias")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let quality = item
+            .get("quality")
             .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-        {
+            .unwrap_or("")
+            .to_string();
+        let url = item
+            .get("url")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        if !url.is_empty() {
             medias.push(Media {
-                quality: quality.to_string(),
-                url: url.to_string(),
+                quality,
+                url,
                 formatted_size: String::new(),
             });
         }
@@ -136,16 +143,56 @@ pub(crate) fn caption(data: &Facebook, media: &Media) -> String {
     out
 }
 
+fn resolve_ytdlp_dengan(biner: &std::path::Path, url: &str) -> Option<String> {
+    let argumen = vec![
+        "--ignore-config".into(),
+        "--no-playlist".into(),
+        "--no-warnings".into(),
+        "--socket-timeout".into(),
+        "20".into(),
+        "--retries".into(),
+        "1".into(),
+        "-f".into(),
+        "best[ext=mp4]/best".into(),
+        "-g".into(),
+        "--".into(),
+        url.into(),
+    ];
+    let keluaran =
+        crate::nsfw::ytdlp::jalankan(biner, &argumen, std::time::Duration::from_secs(60)).ok()?;
+    keluaran
+        .lines()
+        .map(str::trim)
+        .find(|baris| baris.starts_with("http"))
+        .map(str::to_string)
+}
+
+fn resolve_ytdlp(url: &str) -> Option<String> {
+    let biner = crate::nsfw::ytdlp::jalur_ytdlp()?;
+    resolve_ytdlp_dengan(&biner, url)
+}
+
 /// `fbdown(url)`. Scraper itu sendiri yang menelan
 /// kegagalan jaringan dan mengembalikan `{ status: false }`, jadi jalur gagal
 /// plugin praktis tidak pernah menyala — dan `Err` di sini berarti bentuk itu.
 pub(crate) fn fetch(url: &str, http: &dyn HttpGet) -> Option<Facebook> {
-    let target = format!("{ENDPOINT}?url={}", axios_query(url));
-    http.get(&target)
+    if let Some(data) = oktz_scraper::fbdown::fbdown(http, url)
         .ok()
-        .and_then(|r| r.json())
         .as_ref()
         .and_then(normalize)
+        && !data.medias.is_empty()
+    {
+        return Some(data);
+    }
+    let link = resolve_ytdlp(url)?;
+    Some(Facebook {
+        title: String::new(),
+        medias: vec![Media {
+            quality: "hd".into(),
+            url: link,
+            formatted_size: String::new(),
+        }],
+    })
 }
 
 #[plugin(
@@ -272,11 +319,9 @@ mod tests {
     fn ok_body() -> Value {
         serde_json::json!({
             "status": true,
-            "result": {
-                "title": "Uji Coba",
-                "video_hd": "https://cdn.example/hd.mp4",
-                "video_sd": "https://cdn.example/sd.mp4"
-            }
+            "title": "Uji Coba",
+            "HD": "https://cdn.example/hd.mp4",
+            "Normal_video": "https://cdn.example/sd.mp4"
         })
     }
 
@@ -390,7 +435,7 @@ mod tests {
         assert_eq!(
             seen,
             vec![
-                "https://api.nexray.eu.cc/downloader/facebook\
+                "https://backend1.tioo.eu.org/fbdown\
                  ?url=https:%2F%2Fwww.facebook.com%2Fwatch%3Fv%3Dxxx"
                     .to_string()
             ]
@@ -401,12 +446,19 @@ mod tests {
     fn hd_is_preferred_over_sd_and_sd_over_the_first_item() {
         let sd_only = normalize(&serde_json::json!({
             "status": true,
-            "result": { "video_sd": "https://cdn.example/sd.mp4" }
+            "result": { "medias": [{ "quality": "sd", "url": "https://cdn.example/sd.mp4" }] }
         }))
         .unwrap();
         assert_eq!(pick(&sd_only.medias).unwrap().quality, "sd");
 
-        let both = normalize(&ok_body()).unwrap();
+        let both = normalize(&serde_json::json!({
+            "status": true,
+            "result": { "medias": [
+                { "quality": "hd", "url": "https://cdn.example/hd.mp4" },
+                { "quality": "sd", "url": "https://cdn.example/sd.mp4" }
+            ] }
+        }))
+        .unwrap();
         assert_eq!(pick(&both.medias).unwrap().quality, "hd");
 
         let sd_only_quality_empty = Facebook {
@@ -463,13 +515,13 @@ mod tests {
     fn an_empty_medias_list_gets_the_no_media_message() {
         for body in [
             serde_json::json!({ "status": true, "result": { "title": "x" } }),
-            serde_json::json!({ "status": true, "result": { "video_hd": "", "video_sd": "" } }),
+            serde_json::json!({ "status": true, "result": { "medias": [] } }),
         ] {
             let data = normalize(&body).unwrap();
             assert!(data.medias.is_empty(), "{body}");
         }
         let r = run(
-            Stub::body(serde_json::json!({ "status": true, "result": {} })),
+            Stub::body(serde_json::json!({ "status": true, "HD": "", "Normal_video": "" })),
             "https://fb.com/x",
         );
         assert_eq!(text_of(&r), NO_MEDIA);
@@ -497,6 +549,25 @@ mod tests {
     fn a_transport_failure_takes_the_same_path_as_a_failed_response() {
         let r = run(Stub::offline(), "https://fb.com/x");
         assert_eq!(text_of(&r), NO_MEDIA);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn ytdlp_menghasilkan_url_video_langsung() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("oktz-fb-ytdlp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let biner = dir.join("yt-dlp");
+        std::fs::write(
+            &biner,
+            "#!/bin/sh\nprintf 'https://cdn.example/video.mp4\\n'\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&biner, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let url = resolve_ytdlp_dengan(&biner, "https://fb.com/x").unwrap();
+        assert_eq!(url, "https://cdn.example/video.mp4");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

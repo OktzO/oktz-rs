@@ -337,7 +337,7 @@ mod tests {
         }
     }
 
-    /// Stub resolver Pinterest: cookie, proxy, lalu media video.
+    /// Stub resolver Pinterest: halaman pin lalu media video.
     #[derive(Debug, Default)]
     struct PinterestStub {
         seen: Mutex<Vec<HttpCall>>,
@@ -348,43 +348,39 @@ mod tests {
             self.call(&HttpCall::get(url))
         }
         fn post_json(&self, _: &str, _: &serde_json::Value) -> Result<HttpResponse, HttpError> {
-            unreachable!("scraper Pinterest memakai form mentah")
+            unreachable!("scraper Pinterest cuma GET")
         }
         fn post_form(&self, _: &str, _: &str) -> Result<HttpResponse, HttpError> {
-            unreachable!("scraper Pinterest memakai HttpCall::call")
+            unreachable!("scraper Pinterest cuma GET")
         }
         fn post_multipart(
             &self,
             _: &str,
             _: &[(&str, HttpBody)],
         ) -> Result<HttpResponse, HttpError> {
-            unreachable!("scraper Pinterest tidak multipart")
+            unreachable!("scraper Pinterest cuma GET")
         }
         fn call(&self, req: &HttpCall) -> Result<HttpResponse, HttpError> {
             self.seen.lock().unwrap().push(req.clone());
-            let (body, headers) = if req.url.contains("ilovepin.net/id") {
+            let (body, headers) = if req.url == "https://pin.it/abc" {
+                let payload = serde_json::json!({
+                    "data": {"v3GetPinQueryv2": {"data": {
+                        "title": "Pin",
+                        "storyPinData": {"pages": [{"blocks": [{"videoDataV2": {"videoList": {
+                            "videoList720P": {"v720P": {
+                                "url": "https://v1.pinimg.com/videos/iht/720p/video.mp4",
+                                "height": 1280, "width": 720
+                            }}
+                        }}}]}]}
+                    }}}
+                });
                 (
-                    "<html>".to_string(),
-                    vec![("set-cookie".into(), "sess=1".into())],
-                )
-            } else if req.url.contains("ilovepin.net/proxy.php") {
-                (
-                    serde_json::json!({
-                        "api": {
-                            "status": "OK",
-                            "mediaItems": [{
-                                "type": "Video",
-                                "mediaQuality": "HD",
-                                "mediaRes": "720p",
-                                "mediaFileSize": "2 MB",
-                                "mediaUrl": "https://cdn.pin/video.mp4"
-                            }]
-                        }
-                    })
-                    .to_string(),
+                    format!(
+                        r#"<html><script>window.__PWS_RELAY_REGISTER_COMPLETED_REQUEST__("%7B%7D", {payload});</script></html>"#
+                    ),
                     Vec::new(),
                 )
-            } else if req.url == "https://cdn.pin/video.mp4" {
+            } else if req.url == "https://v1.pinimg.com/videos/iht/720p/video.mp4" {
                 ("VIDEO".to_string(), Vec::new())
             } else {
                 return Err(HttpError {
@@ -534,7 +530,7 @@ mod tests {
         assert_eq!(reaksi(&r), Some("✅"));
 
         let seen = http.seen.lock().unwrap();
-        assert_eq!(seen.len(), 3, "cookie, proxy, lalu media");
+        assert_eq!(seen.len(), 2, "halaman pin lalu media");
         let media = seen.last().expect("request media");
         let cari = |nama: &str| {
             media

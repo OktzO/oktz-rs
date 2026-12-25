@@ -1,15 +1,20 @@
-//! Ambil tautan video Facebook dari agregator `api.nexray.eu.cc`.
+//! Ambil tautan video Facebook dari backend `backend1.tioo.eu.org`.
 //!
 //! Satu GET tanpa API key. Query `url` di-encode dengan kebijakan yang
 //! mempertahankan `:`, `$`, `,`, dan spasi menjadi `+`. Respons sukses wajib
-//! memiliki `status: true` dan objek `result`; media `hd` lalu `sd` disusun
-//! berurutan. Semua kegagalan, termasuk transport, dikembalikan sebagai
+//! memiliki `status: true`; `HD` lalu `Normal_video` disusun sebagai media
+//! `hd`/`sd`. Semua kegagalan, termasuk transport, dikembalikan sebagai
 //! `{ status: false, message }` dan fungsi tidak mengembalikan `Err`.
 
 use oktz_plugin_api::{HttpCall, HttpError, HttpGet};
 use serde_json::{Map, Value, json};
 
-const ENDPOINT: &str = "https://api.nexray.eu.cc/downloader/facebook";
+const CORES: [&str; 4] = [
+    "https://backend1.tioo.eu.org",
+    "https://backend2.tioo.eu.org",
+    "https://backend3.tioo.eu.org",
+    "https://backend4.tioo.eu.org",
+];
 
 /// Ambil tautan video Facebook; kegagalan menjadi `{ status: false, message }`.
 pub fn fbdown(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
@@ -19,25 +24,10 @@ pub fn fbdown(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     }
 }
 
-fn alur(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
-    let target = format!("{ENDPOINT}?url={}", encode_param(url));
-    let res = http.call(&HttpCall::get(target))?;
-    let body = res.json().unwrap_or(Value::Null);
-
-    if body.get("status").and_then(Value::as_bool) != Some(true) {
-        return Err(HttpError {
-            message: "Gagal mengambil data dari API".to_string(),
-        });
-    }
-    let Some(result) = body.get("result").filter(|r| r.is_object()) else {
-        return Err(HttpError {
-            message: "Gagal mengambil data dari API".to_string(),
-        });
-    };
-
+fn bentuk_hasil(body: &Value) -> Value {
     let mut medias = Vec::new();
-    for (kunci, kualitas) in [("video_hd", "hd"), ("video_sd", "sd")] {
-        if let Some(v) = result
+    for (kunci, kualitas) in [("HD", "hd"), ("Normal_video", "sd")] {
+        if let Some(v) = body
             .get(kunci)
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty())
@@ -55,8 +45,7 @@ fn alur(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     isi.insert(
         "title".to_string(),
         Value::String(
-            result
-                .get("title")
+            body.get("title")
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .to_string(),
@@ -64,7 +53,52 @@ fn alur(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     );
     isi.insert("medias".to_string(), Value::Array(medias));
     hasil.insert("result".to_string(), Value::Object(isi));
-    Ok(Value::Object(hasil))
+    Value::Object(hasil)
+}
+
+fn alur(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
+    let encoded = encode_param(url);
+    let mut error_pertama: Option<HttpError> = None;
+    let mut kosong: Option<Value> = None;
+
+    for base in CORES {
+        let target = format!("{base}/fbdown?url={encoded}");
+        let res = match http.call(
+            &HttpCall::get(target)
+                .header("content-type", "application/json")
+                .header("user-agent", "btch/6.3.6")
+                .header("x-client-version", "6.3.6"),
+        ) {
+            Ok(res) => res,
+            Err(e) => {
+                error_pertama.get_or_insert(e);
+                continue;
+            }
+        };
+        let body = res.json().unwrap_or(Value::Null);
+        if body.get("status").and_then(Value::as_bool) != Some(true) {
+            error_pertama.get_or_insert(HttpError {
+                message: "Gagal mengambil data dari API".to_string(),
+            });
+            continue;
+        }
+        let hasil = bentuk_hasil(&body);
+        let ada_media = hasil["result"]["medias"]
+            .as_array()
+            .is_some_and(|a| !a.is_empty());
+        if ada_media {
+            return Ok(hasil);
+        }
+        kosong.get_or_insert(hasil);
+    }
+
+    if let Some(hasil) = kosong {
+        Ok(hasil)
+    } else {
+        Err(error_pertama.unwrap_or(HttpError {
+            message: "Gagal mengambil data dari API".to_string(),
+        }))
+    }
 }
 
 /// Encode nilai query: alfanumerik dan `-_.!~*'()` dipertahankan, `:`, `$`,
@@ -96,33 +130,28 @@ mod tests {
     use oktz_plugin_api::{HttpBody, HttpResponse};
     use std::sync::{Arc, Mutex};
 
-    /// Stub `HttpGet` tanpa jaringan: mencatat URL dan membalas JSON tetap.
     #[derive(Debug)]
     struct StubHttp {
-        dilihat: Mutex<Vec<String>>,
-        balasan: Mutex<String>,
+        dilihat: Mutex<Vec<HttpCall>>,
+        balasan: Mutex<Vec<String>>,
     }
 
     impl StubHttp {
         fn baru(balasan: &str) -> Self {
+            Self::baru_urut(&[balasan])
+        }
+
+        fn baru_urut(balasan: &[&str]) -> Self {
             Self {
                 dilihat: Mutex::new(Vec::new()),
-                balasan: Mutex::new(balasan.to_string()),
+                balasan: Mutex::new(balasan.iter().map(|s| (*s).to_string()).collect()),
             }
         }
     }
 
     impl HttpGet for StubHttp {
-        fn get(&self, url: &str) -> Result<HttpResponse, HttpError> {
-            self.dilihat.lock().unwrap().push(url.to_string());
-            Ok(HttpResponse {
-                status: 200,
-                body: HttpBody::Bytes {
-                    data: Arc::from(self.balasan.lock().unwrap().clone().into_bytes()),
-                    mimetype: None,
-                },
-                headers: Vec::new(),
-            })
+        fn get(&self, _url: &str) -> Result<HttpResponse, HttpError> {
+            unreachable!("lewat HttpCall::call")
         }
         fn post_json(&self, _url: &str, _body: &Value) -> Result<HttpResponse, HttpError> {
             unreachable!("scraper ini cuma GET")
@@ -138,11 +167,19 @@ mod tests {
             unreachable!("scraper ini cuma GET")
         }
         fn call(&self, req: &HttpCall) -> Result<HttpResponse, HttpError> {
-            self.dilihat.lock().unwrap().push(req.url.clone());
+            let idx = {
+                let mut p = self.dilihat.lock().unwrap();
+                p.push(req.clone());
+                p.len() - 1
+            };
+            let body = {
+                let b = self.balasan.lock().unwrap();
+                b.get(idx).or_else(|| b.last()).cloned().unwrap_or_default()
+            };
             Ok(HttpResponse {
                 status: 200,
                 body: HttpBody::Bytes {
-                    data: Arc::from(self.balasan.lock().unwrap().clone().into_bytes()),
+                    data: Arc::from(body.into_bytes()),
                     mimetype: None,
                 },
                 headers: Vec::new(),
@@ -150,11 +187,18 @@ mod tests {
         }
     }
 
+    fn header(req: &HttpCall, nama: &str) -> Option<String> {
+        req.headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(nama))
+            .map(|(_, v)| v.clone())
+    }
+
     #[test]
     fn hd_dan_sd_masuk_urutan_hd_lalu_sd() {
         let http = StubHttp::baru(
-            r#"{"status":true,"result":{"title":"Uji","video_hd":"https://cdn/hd.mp4",
-                "video_sd":"https://cdn/sd.mp4"}}"#,
+            r#"{"status":true,"title":"Uji","HD":"https://cdn/hd.mp4",
+                "Normal_video":"https://cdn/sd.mp4"}"#,
         );
         let hasil = fbdown(&http, "https://www.facebook.com/watch?v=xxx").unwrap();
         assert_eq!(hasil["status"], true);
@@ -166,22 +210,43 @@ mod tests {
         assert_eq!(medias[1]["quality"], "sd");
         assert_eq!(medias[1]["url"], "https://cdn/sd.mp4");
 
+        let p = http.dilihat.lock().unwrap();
         assert_eq!(
-            http.dilihat.lock().unwrap()[0],
-            "https://api.nexray.eu.cc/downloader/facebook\
+            p[0].url,
+            "https://backend1.tioo.eu.org/fbdown\
              ?url=https:%2F%2Fwww.facebook.com%2Fwatch%3Fv%3Dxxx"
+        );
+        assert_eq!(header(&p[0], "user-agent").as_deref(), Some("btch/6.3.6"));
+        assert_eq!(header(&p[0], "x-client-version").as_deref(), Some("6.3.6"));
+        assert_eq!(
+            header(&p[0], "content-type").as_deref(),
+            Some("application/json")
         );
     }
 
     #[test]
+    fn backend_pertama_kosong_jatuh_ke_backend_berikutnya() {
+        let http = StubHttp::baru_urut(&[
+            r#"{"status":true,"HD":null,"Normal_video":null}"#,
+            r#"{"status":true,"HD":"https://cdn/hd.mp4","Normal_video":null}"#,
+        ]);
+        let hasil = fbdown(&http, "u").unwrap();
+        assert_eq!(hasil["status"], true);
+        assert_eq!(hasil["result"]["medias"][0]["url"], "https://cdn/hd.mp4");
+        let p = http.dilihat.lock().unwrap();
+        assert_eq!(p.len(), 2);
+        assert!(p[0].url.starts_with("https://backend1.tioo.eu.org/"));
+        assert!(p[1].url.starts_with("https://backend2.tioo.eu.org/"));
+    }
+
+    #[test]
     fn hanya_satu_kualitas_tetap_valid() {
-        let sd = StubHttp::baru(r#"{"status":true,"result":{"video_sd":"https://cdn/s.mp4"}}"#);
+        let sd = StubHttp::baru(r#"{"status":true,"Normal_video":"https://cdn/s.mp4"}"#);
         let hasil = fbdown(&sd, "u").unwrap();
         assert_eq!(hasil["result"]["medias"].as_array().unwrap().len(), 1);
         assert_eq!(hasil["result"]["title"], "", "title hilang jadi kosong");
 
-        // Dua-duanya kosong: `medias` kosong, tapi `status` tetap true.
-        let kosong = StubHttp::baru(r#"{"status":true,"result":{"video_hd":"","video_sd":""}}"#);
+        let kosong = StubHttp::baru(r#"{"status":true,"HD":"","Normal_video":""}"#);
         let hasil = fbdown(&kosong, "u").unwrap();
         assert_eq!(hasil["status"], true);
         assert!(hasil["result"]["medias"].as_array().unwrap().is_empty());
@@ -190,11 +255,19 @@ mod tests {
     #[test]
     fn title_non_string_atau_hilang_menjadi_string_kosong() {
         for (body, hope) in [
-            (r#"{"status":true,"result":{"title":0}}"#, json!("")),
-            (r#"{"status":true,"result":{"title":false}}"#, json!("")),
-            (r#"{"status":true,"result":{"title":""}}"#, json!("")),
-            (r#"{"status":true,"result":{"title":null}}"#, json!("")),
-            (r#"{"status":true,"result":{}}"#, json!("")),
+            (
+                r#"{"status":true,"title":0,"HD":"https://cdn/hd.mp4"}"#,
+                json!(""),
+            ),
+            (
+                r#"{"status":true,"title":false,"HD":"https://cdn/hd.mp4"}"#,
+                json!(""),
+            ),
+            (
+                r#"{"status":true,"title":null,"HD":"https://cdn/hd.mp4"}"#,
+                json!(""),
+            ),
+            (r#"{"status":true,"HD":"https://cdn/hd.mp4"}"#, json!("")),
         ] {
             let http = StubHttp::baru(body);
             let hasil = fbdown(&http, "u").unwrap();
@@ -208,8 +281,6 @@ mod tests {
             r#"{"status":false,"result":{"video_hd":"https://cdn/hd.mp4"}}"#,
             r#"{"status":"true","result":{}}"#,
             r#"{"status":1,"result":{}}"#,
-            r#"{"status":true}"#,
-            r#"{"status":true,"result":null}"#,
             "{}",
         ] {
             let http = StubHttp::baru(body);
@@ -222,7 +293,6 @@ mod tests {
 
     #[test]
     fn kegagalan_jaringan_juga_status_false_bukan_error() {
-        // Kegagalan transport dikembalikan sebagai `Ok` dengan pesan klien.
         #[derive(Debug, Default)]
         struct Mati;
         impl HttpGet for Mati {

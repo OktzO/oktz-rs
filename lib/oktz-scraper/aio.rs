@@ -1314,16 +1314,30 @@ mod tests {
 
     #[test]
     fn pinterest_mengambil_dari_modul_scraper_lain() {
-        // `mediaFileSize` wajib ada untuk sortir video di modul pindl.
-        let http = stub(&[
-            "<html>",
-            r#"{"api":{"status":"OK","title":"Pin","mediaItems":[{"type":"Video","mediaQuality":"HD","mediaRes":"720p","mediaFileSize":"12.5 MB","mediaUrl":"https://s/v.mp4"}]}}"#,
-        ]);
+        let payload = serde_json::json!({
+            "data": {"v3GetPinQueryv2": {"data": {
+                "title": "Pin",
+                "storyPinData": {"pages": [{"blocks": [{"videoDataV2": {"videoList": {
+                    "videoList720P": {"v720P": {
+                        "url": "https://v1.pinimg.com/videos/iht/720p/v.mp4",
+                        "height": 1280, "width": 720
+                    }}
+                }}}]}]}
+            }}}
+        });
+        let html = format!(
+            r#"<html><script>window.__PWS_RELAY_REGISTER_COMPLETED_REQUEST__("%7B%7D", {payload});</script></html>"#
+        );
+        let http = stub(&[&html]);
         let hasil = aiodl(&http, "https://id.pinterest.com/pin/1/").unwrap();
         assert_eq!(hasil["platform"], "pinterest");
         assert_eq!(hasil["title"], "Pin");
         assert_eq!(hasil["media"][0]["type"], "video");
-        assert_eq!(hasil["media"][0]["quality"], "HD");
+        assert_eq!(hasil["media"][0]["quality"], "1280p");
+        assert_eq!(
+            hasil["media"][0]["url"],
+            "https://v1.pinimg.com/videos/iht/720p/v.mp4"
+        );
     }
 
     #[test]
