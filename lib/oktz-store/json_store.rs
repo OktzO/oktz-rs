@@ -45,6 +45,13 @@ impl JsonStore {
         }
     }
 
+    pub fn empty(path: impl AsRef<Path>) -> Self {
+        Self {
+            path: path.as_ref().to_path_buf(),
+            data: Value::Object(Map::new()),
+        }
+    }
+
     fn map_mut(&mut self) -> Result<&mut Map<String, Value>> {
         self.data
             .as_object_mut()

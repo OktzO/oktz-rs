@@ -487,14 +487,7 @@ impl StoreContext {
             .map_err(|e| anyhow::anyhow!("schema relasional tidak valid: {e}"))?;
         let data = read::all_snapshot(&mut conn)
             .map_err(|e| anyhow::anyhow!("baca snapshot relasional: {e}"))?;
-        let mut store = match JsonStore::open(settings_path) {
-            Ok(s) => s,
-            Err(_) => {
-                let s = JsonStore::open(settings_path.with_file_name(".oktz-empty.json"))?;
-                let _ = s.path();
-                s
-            }
-        };
+        let mut store = JsonStore::empty(settings_path);
         store.replace(data)?;
         let mut ctx = Self::new(Arc::new(store));
         ctx.relational = Some(Arc::new(Mutex::new(conn)));

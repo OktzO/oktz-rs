@@ -1626,7 +1626,7 @@ where
         }
         Err(e) => {
             tracing::error!(
-                error = %e,
+                error = %format!("{e:#}"),
                 settings = %params.settings_path.display(),
                 "{}",
                 i18n::log_text(i18n_log::BOT_PIPELINE_INACTIVE)

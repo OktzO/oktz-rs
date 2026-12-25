@@ -701,7 +701,7 @@ fn import_user(
     }
     if let Some(inv) = obj.get("inventory").and_then(Value::as_object) {
         for (item, qty) in inv {
-            if let Some(q) = qty.as_i64() {
+            if let Some(q) = qty.as_i64().filter(|q| *q >= 0) {
                 diesel::sql_query("INSERT INTO user_inventory (user_key, item, qty, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,1,0,'migrate') ON CONFLICT(user_key, item) DO UPDATE SET qty=excluded.qty")
                     .bind::<Text, _>(key).bind::<Text, _>(item).bind::<BigInt, _>(q).bind::<BigInt, _>(now_ms())
                     .execute(conn).map_err(|e| e.to_string())?;
