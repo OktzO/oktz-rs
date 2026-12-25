@@ -11,6 +11,7 @@ mod legacy_json;
 mod migrate;
 mod mutations;
 mod read;
+pub mod sync;
 pub use migrate::{
     LegacyRemote, MigrationReport, RemoteStoreRow, cleanup_legacy_files, load_remote_legacy,
     migrate_legacy_db,

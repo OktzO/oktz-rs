@@ -239,8 +239,11 @@ pub fn restore_missing_files(root: &Path, files: &[DatabaseFile]) -> Result<usiz
         if dest.exists() {
             continue;
         }
+        if file.kind == "json" {
+            tracing::warn!(path = %file.path, "[turso] skip restore file JSON legacy");
+            continue;
+        }
         let bytes = match file.kind.as_str() {
-            "json" => file.data.as_bytes().to_vec(),
             "sqlite" => match oktz_store::gunzip_b64(&file.data) {
                 Ok(b) => b,
                 Err(e) => {
@@ -413,15 +416,15 @@ mod tests {
             &[existing, missing_json, sql, unsafe_file, bad_hash, creds],
         )
         .unwrap();
-        assert_eq!(n, 2);
+        assert_eq!(n, 1);
         assert_eq!(
             std::fs::read_to_string(root.join("cpanel/ada.json")).unwrap(),
             r#"{"lokal":true}"#,
             "file lokal yang sudah ada tidak boleh ditimpa"
         );
-        assert_eq!(
-            std::fs::read_to_string(root.join("main/prefix.json")).unwrap(),
-            r#"{"prefix":"!"}"#
+        assert!(
+            !root.join("main/prefix.json").exists(),
+            "file JSON legacy tidak boleh direstorasi"
         );
         assert_eq!(std::fs::read(root.join("extra/data.db")).unwrap(), raw_sql);
         assert!(!root.join("../evil.json").exists());

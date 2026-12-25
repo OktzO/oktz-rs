@@ -119,6 +119,21 @@ impl TursoStore {
         Ok(())
     }
 
+    pub async fn migrate_turso_schema(&self, conn: &libsql::Connection) -> Result<()> {
+        self.ensure_tables(conn).await?;
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS relational_meta (key TEXT PRIMARY KEY, value TEXT)",
+            (),
+        )
+        .await
+        .map_err(turso_err("migrate_turso_schema"))?;
+        Ok(())
+    }
+
+    pub async fn ensure_relational_tables(&self, conn: &libsql::Connection) -> Result<()> {
+        self.migrate_turso_schema(conn).await
+    }
+
     /// Baca satu row `stores`; `None` kalau key belum ada.
     pub async fn load_store(
         &self,
