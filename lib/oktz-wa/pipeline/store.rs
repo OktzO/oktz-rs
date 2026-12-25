@@ -2,6 +2,9 @@
 
 use super::*;
 
+mod schema;
+pub(super) use schema::*;
+
 pub(super) fn top<'a>(store: &'a JsonStore, key: &str) -> Option<&'a Value> {
     store.get(key)
 }
