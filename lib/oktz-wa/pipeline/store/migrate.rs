@@ -82,10 +82,10 @@ fn load_old_table(
     if !table_exists(conn, table)? {
         return Ok(BTreeMap::new());
     }
-    let sql = if table == "settings" {
-        "SELECT \"key\", value AS data FROM settings".to_string()
-    } else {
-        format!("SELECT \"key\", data FROM {table}")
+    let sql = match table {
+        "settings" => "SELECT \"key\", value AS data FROM settings".to_string(),
+        "groups" => "SELECT jid AS \"key\", data FROM groups".to_string(),
+        _ => format!("SELECT \"key\", data FROM {table}"),
     };
     let rows: Vec<KeyData> = diesel::sql_query(sql)
         .load(conn)
@@ -2422,6 +2422,11 @@ mod tests {
         diesel::sql_query("INSERT INTO users (key, koin, exp, energi, level, data, updated_at) VALUES (?1, 100, -1, 5, 1, ?2, 1)")
             .bind::<Text, _>("628111")
             .bind::<Text, _>(user.to_string())
+            .execute(&mut conn)
+            .unwrap();
+        diesel::sql_query("INSERT INTO groups (jid, data, updated_at) VALUES (?1, ?2, 1)")
+            .bind::<Text, _>("120363@g.us")
+            .bind::<Text, _>(serde_json::json!({"name":"Grup Hybrid","rpg":true}).to_string())
             .execute(&mut conn)
             .unwrap();
     }
