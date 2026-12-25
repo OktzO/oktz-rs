@@ -88,11 +88,8 @@ pub(crate) fn user_level(ctx: &Ctx) -> i64 {
 /// tempat roster selalu kosong — hasilnya `None`, sama seperti row yang tidak
 /// pernah ada di store.
 pub(crate) fn other_user<'a>(ctx: &'a Ctx, jid: &str) -> Option<&'a Value> {
-    let number = crate::common::jid_number(jid);
     ctx.roster
-        .participants
-        .iter()
-        .find(|p| p.jid == jid || crate::common::jid_number(&p.jid) == number)
+        .find(jid)
         .map(|p| &p.data)
         .filter(|data| !data.is_null())
 }
@@ -384,5 +381,31 @@ mod tests {
             serde_json::json!(42)
         );
         assert!(other_user(&ctx, "628999@s.whatsapp.net").is_none());
+    }
+
+    #[test]
+    fn a_lid_participant_is_found_by_its_phone_number() {
+        let ctx = Ctx {
+            sender: "628111@s.whatsapp.net".into(),
+            roster: oktz_plugin_api::registry::GroupRoster {
+                participants: vec![oktz_plugin_api::registry::Participant {
+                    jid: "247957890850846@lid".into(),
+                    is_admin: false,
+                    is_owner: false,
+                    data: serde_json::json!({
+                        "_pn": "628222@s.whatsapp.net",
+                        "koin": 42,
+                        "rpg": {"health": 55}
+                    }),
+                }],
+                is_bot_admin: false,
+            },
+            ..Default::default()
+        };
+        assert_eq!(
+            other_user(&ctx, "628222@s.whatsapp.net").unwrap()["koin"],
+            serde_json::json!(42)
+        );
+        assert_eq!(other_rpg_int(&ctx, "628222@s.whatsapp.net", "health"), 55);
     }
 }

@@ -95,11 +95,7 @@ pub(crate) fn rpg_int(rpg: &Map<String, Value>, key: &str) -> Option<i64> {
 }
 
 pub(crate) fn roster_row<'a>(ctx: &'a Ctx, jid: &str) -> Option<&'a Value> {
-    ctx.roster
-        .participants
-        .iter()
-        .find(|p| p.jid == jid)
-        .map(|p| &p.data)
+    ctx.roster.find(jid).map(|p| &p.data)
 }
 
 /// Objek `rpg` milik JID lain; objek kosong kalau row-nya tidak terbaca.
@@ -272,6 +268,29 @@ mod tests {
         for a in ["dagang", "pedagang"] {
             assert_eq!(oktz_plugin_api::find(a).unwrap().meta.name, "jualan");
         }
+    }
+
+    #[test]
+    fn roster_row_finds_a_lid_participant_by_phone_number() {
+        let ctx = Ctx {
+            roster: oktz_plugin_api::registry::GroupRoster {
+                participants: vec![oktz_plugin_api::registry::Participant {
+                    jid: "247957890850846@lid".into(),
+                    is_admin: false,
+                    is_owner: false,
+                    data: serde_json::json!({
+                        "_pn": "628222@s.whatsapp.net",
+                        "koin": 77
+                    }),
+                }],
+                is_bot_admin: false,
+            },
+            ..Default::default()
+        };
+        assert_eq!(
+            roster_row(&ctx, "628222@s.whatsapp.net").unwrap()["koin"],
+            serde_json::json!(77)
+        );
     }
 
     #[test]
