@@ -479,6 +479,7 @@ impl SqliteBackend {
                     mutate_inventory(u, item, *amount)
                 })?;
             }
+            _ => {}
         }
         Ok(())
     }

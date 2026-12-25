@@ -6,6 +6,8 @@ mod schema;
 pub use schema::{SCHEMA_VERSION, assert_relational_schema, create_schema};
 mod legacy_json;
 mod migrate;
+mod mutations;
+pub use mutations::apply_mutations;
 pub use migrate::{
     LegacyRemote, MigrationReport, RemoteStoreRow, cleanup_legacy_files, load_remote_legacy,
     migrate_legacy_db,
@@ -711,6 +713,12 @@ pub(super) fn apply_mutation(
             apply_user_op(store, jid, now_ms, path.clone(), None, |u| {
                 mutate_inventory(u, item, *amount)
             })?;
+        }
+        other => {
+            return Err(StoreWriteError {
+                path: path.clone(),
+                detail: format!("mutation belum didukung backend JSON: {other:?}"),
+            });
         }
     }
     Ok(())

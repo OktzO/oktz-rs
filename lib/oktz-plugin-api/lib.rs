@@ -1,4 +1,5 @@
 pub mod meta;
+pub mod mutation;
 pub mod registry;
 pub mod store;
 mod ureq_http;
@@ -61,6 +62,7 @@ pub use sticker::{
 // config terisi), jadi tipe yang dibaca `Ctx::config()` harus bisa diakses
 // tanpa menambah dependensi baru per crate plugin.
 pub use oktz_core::config;
+pub use mutation::{RpgStat, Scalar, UserFlag, UserSettingKey};
 pub use registry::{
     AlbumMedia, AnswerHandlerFn, Ctx, HandlerFn, HttpBody, HttpCall, HttpError, HttpGet,
     HttpMethod, HttpResponse, IncomingKind, IncomingMedia, MediaError, MediaFetch, MediaOrigin,
