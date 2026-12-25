@@ -45,7 +45,7 @@ pub(super) struct PluginCtxSource {
     pub(super) jadibot_owner: String,
     pub(super) recent_media: Arc<Mutex<HashMap<String, VecDeque<AlbumMedia>>>>,
     pub(super) recent_media_data: Arc<Mutex<HashMap<String, crate::media_fetch::MediaData>>>,
-    /// Peta LID-digit → PN-digit yang dipersist ke `database/lid-cache.json`.
+    /// Peta LID-digit → PN-digit yang dipersist ke tabel relasional `lid_cache`.
     /// `None` = belum dibaca dari disk. Leaderboard membacanya supaya user di
     /// luar grup (bahkan di chat pribadi) tetap bisa di-tag nomornya.
     pub(super) lid_cache: Arc<Mutex<Option<HashMap<String, String>>>>,

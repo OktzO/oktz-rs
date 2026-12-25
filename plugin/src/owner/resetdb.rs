@@ -104,7 +104,13 @@ pub fn resetdb(ctx: Ctx) -> Reply {
         });
     }
 
-    let backup = format!("db_backup_{}.json", crate::common::now_ms());
+    let backup = format!(
+        "database/backups/db_backup_{}.sqlite3",
+        crate::common::now_ms()
+    );
+    mutasi.push(Mutation::SnapshotBackup {
+        path: backup.clone(),
+    });
 
     Reply::text(ctx.tr_fill(
         "plugins.resetdb.k2bc57fd208",
@@ -226,7 +232,11 @@ mod tests {
         assert!(t.contains("┃ 👤 Users: 0"), "{t}");
         assert!(t.contains("┃ 👥 Groups: 0"), "{t}");
         assert!(t.contains("┃ ⚔️ Clans: 0"), "{t}");
-        assert!(t.contains("> Backup disimpan di:\n> `db_backup_"), "{t}");
+        assert!(
+            t.contains("> Backup disimpan di:\n> `database/backups/db_backup_"),
+            "{t}"
+        );
+        assert!(t.contains(".sqlite3`"), "{t}");
         assert!(
             ctx.session_get("resetdb:pending:628111@s.whatsapp.net")
                 .is_none()

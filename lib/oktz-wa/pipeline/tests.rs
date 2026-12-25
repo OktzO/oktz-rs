@@ -8670,3 +8670,81 @@ fn concurrent_collection_mutations_do_not_lose_rows() {
     assert_eq!(ctx.user_entry("628103@s.whatsapp.net")["koin"], json!(10));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn relational_guard_no_json_storage_paths_and_sqlite_backup() {
+    let dir = std::env::temp_dir().join(format!("oktz-rel-guard-{}", n()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let settings = dir.join("settings.json");
+    let ctx = StoreContext::open_relational(&settings).unwrap();
+    let rel = format!("database/backups/pre-reset-guard-{}.sqlite3", n());
+    ctx.apply(&[Mutation::SnapshotBackup { path: rel.clone() }], 1)
+        .unwrap();
+    let backup = std::path::PathBuf::from(&rel);
+    assert!(backup.exists());
+    let head = std::fs::read(&backup).unwrap();
+    assert_eq!(&head[..16], b"SQLite format 3\0");
+    assert!(!backup.with_extension("json").exists());
+    let _ = std::fs::remove_file(&backup);
+    if let Some(parent) = backup.parent() {
+        let _ = std::fs::remove_dir(parent);
+    }
+
+    fn prod_part(src: &str) -> &str {
+        src.split("#[cfg(test)]").next().unwrap_or(src)
+    }
+    for (path, body) in [
+        (
+            "lib/oktz-wa/pipeline/plugin_ctx.rs",
+            prod_part(include_str!("plugin_ctx.rs")),
+        ),
+        (
+            "lib/oktz-wa/pipeline/github_monitor.rs",
+            prod_part(include_str!("github_monitor.rs")),
+        ),
+    ] {
+        for bad in ["lid-cache.json", "github-monitor.json"] {
+            assert!(!body.contains(bad), "{path} masih memakai {bad}");
+        }
+    }
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap();
+    for dir in [
+        root.join("plugin/src/group"),
+        root.join("plugin/src/store"),
+        root.join("plugin/src/panel"),
+        root.join("plugin/src/utility"),
+        root.join("plugin/src/ai"),
+        root.join("plugin/src/anime"),
+    ] {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for e in entries.flatten() {
+            let p = e.path();
+            if p.extension().and_then(|s| s.to_str()) != Some("rs") {
+                continue;
+            }
+            let src = std::fs::read_to_string(&p).unwrap();
+            let prod = prod_part(&src);
+            assert!(
+                !prod.contains("baca_teks(\"database/") && !prod.contains("tulis_teks(\"database/"),
+                "{} masih baca/tulis JSON database",
+                p.display()
+            );
+        }
+    }
+    let schema_done = {
+        let mut conn = <diesel::sqlite::SqliteConnection as diesel::Connection>::establish(
+            dir.join("oktz.db").to_str().unwrap(),
+        )
+        .unwrap();
+        crate::pipeline::store::assert_relational_schema(&mut conn)
+    };
+    assert!(schema_done.is_ok());
+    let _ = std::fs::remove_dir_all(&dir);
+}

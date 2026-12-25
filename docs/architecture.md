@@ -82,15 +82,25 @@ pola lama dari implementasi JavaScript atau repositori referensi lain.
 
 ## Persistensi
 
-- Store RPG (`users`/`groups`/`settings`) memakai SQLite lokal
-  `<settings>.sqlite3` sebagai sumber kebenaran; mutasi delta atomik
-  (`AddKoin`/`AddExp`/`AddEnergi`/`AddRpg`/`AddInventory`) dijalankan dalam
-  transaksi. `settings.json` tetap ditulis atomik sebagai mirror/kompatibilitas
-  dan sumber migrasi awal; urutan field dipertahankan oleh `preserve_order`.
-- Turso menyimpan blob JSON store (key `settings.json`) di tabel `stores` dan
-  file database JSON lain / snapshot SQLite non-sesi di `database_files`;
-  backup retry/backoff, skip hash sama, restore file hilang saat boot, dan flush
-  final saat shutdown.
+- Sumber kebenaran DB bot adalah SQLite relasional `<database.path>/oktz.db`
+  (skema di `lib/oktz-wa/pipeline/store/schema.rs`): user/RPG/inventory, group
+  beserta koleksinya, settings scalar/koleksi, guild/clan, owner/premium/partner,
+  sewa, jadibot, store, panel, sticker, notif, autoai, github monitor, dan
+  `lid_cache`. Tidak ada kolom atau file JSON untuk data bot.
+- Semua mutasi berjalan dalam satu transaksi `BEGIN IMMEDIATE`; mutasi delta
+  atomik mencegah lost update. Setiap baris tabel sinkron memiliki
+  `updated_at`, `revision`, `deleted`, `origin` dan mengisi `sync_outbox`
+  dalam transaksi yang sama.
+- Migrasi legacy (`oktz migrate-db` / boot pertama) membaca sumber lama secara
+  read-only, menulis ke DB temp, memvalidasi skema, lalu atomic rename dan
+  cleanup allowlist. File sesi WA (`creds.json`, `database/wa/**`,
+  `storage/session/**`) dan file tak dikenal tidak pernah dihapus.
+- Turso menyinkronkan baris per tabel lewat `sync_outbox` dengan CAS
+  revision/updated_at/origin, tombstone `deleted=1`, dan `sync_tombstones`.
+  Cleanup baris legacy `stores`/file JSON `database_files` lewat marker
+  `migration_cleanup`; restore file JSON legacy ditolak.
+- Backup/reset memakai snapshot SQLite (`VACUUM INTO`, ekstensi `.sqlite3`),
+  bukan file JSON.
 - Sesi WhatsApp (`creds.json`, `database/wa/oktz-run.db`, jadibot) tidak
   dibackup ke Turso. Logout terpercaya mem-purge artefak lokal dan menghapus
   row `session_state` legacy tanpa membuat salinan `purged-<ts>` baru.

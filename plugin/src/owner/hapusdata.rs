@@ -138,7 +138,13 @@ pub fn hapusdata(ctx: Ctx) -> Reply {
             ],
         ))
         .with_reaction("✅")
-        .mutating(mutasi_reset(&ctx));
+        .mutating({
+            let mut m = mutasi_reset(&ctx);
+            m.push(Mutation::SnapshotBackup {
+                path: format!("{backup}.sqlite3"),
+            });
+            m
+        });
     }
 
     let tabel = tabel_terlihat(&ctx);
