@@ -2,11 +2,15 @@
 
 use super::*;
 
+use diesel::RunQueryDsl;
+use diesel::connection::Connection;
+
 mod schema;
 pub use schema::{SCHEMA_VERSION, assert_relational_schema, create_schema};
 mod legacy_json;
 mod migrate;
 mod mutations;
+mod read;
 pub use mutations::apply_mutations;
 pub use migrate::{
     LegacyRemote, MigrationReport, RemoteStoreRow, cleanup_legacy_files, load_remote_legacy,
@@ -295,6 +299,8 @@ pub struct StoreContext {
     snapshot: Arc<RwLock<Arc<JsonStore>>>,
     /// Backend SQLite lokal; `None` hanya untuk test/konstruksi JsonStore.
     sqlite: Option<Arc<Mutex<SqliteBackend>>>,
+    /// Backend relasional total `<database.path>/oktz.db`.
+    relational: Option<Arc<Mutex<diesel::sqlite::SqliteConnection>>>,
     /// Lokasi dokumen. Tulis selalu lewat buka-ulang file ini, jadi proses
     /// lain yang menulis file yang sama tidak diam-diam ditimpa.
     pub path: PathBuf,
@@ -320,6 +326,7 @@ impl StoreContext {
         Self {
             snapshot: Arc::new(RwLock::new(store)),
             sqlite: None,
+            relational: None,
             path,
             started: Instant::now(),
             dirty: Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -371,6 +378,58 @@ impl StoreContext {
         Ok(ctx)
     }
 
+    pub fn open_relational(settings_path: &std::path::Path) -> anyhow::Result<Self> {
+        let target = if settings_path.file_name().and_then(|s| s.to_str()) == Some("settings.json") {
+            settings_path.with_file_name("oktz.db")
+        } else {
+            settings_path.with_extension("oktz.db")
+        };
+        if let Some(parent) = target.parent().filter(|p| !p.as_os_str().is_empty()) {
+            std::fs::create_dir_all(parent)?;
+        }
+        if !target.exists() {
+            let legacy_json = settings_path.exists();
+            let legacy_db = settings_path.with_file_name("settings.sqlite3").exists();
+            if legacy_json || legacy_db {
+                let settings_dir = settings_path.parent().unwrap_or_else(|| std::path::Path::new("."));
+                let database_root = settings_dir
+                    .ancestors()
+                    .find(|p| p.file_name().and_then(|s| s.to_str()) == Some("database"))
+                    .map(std::path::PathBuf::from)
+                    .unwrap_or_else(|| settings_dir.to_path_buf());
+                migrate::migrate_with_settings(&database_root, settings_dir, settings_path, &target, None)
+                    .map_err(|e| anyhow::anyhow!("migrasi legacy gagal: {e}"))?;
+            } else {
+                let mut conn = diesel::sqlite::SqliteConnection::establish(
+                    target.to_str().ok_or_else(|| anyhow::anyhow!("path db bukan utf8"))?,
+                )?;
+                create_schema(&mut conn).map_err(|e| anyhow::anyhow!("schema: {e}"))?;
+            }
+        }
+        let mut conn = diesel::sqlite::SqliteConnection::establish(
+            target.to_str().ok_or_else(|| anyhow::anyhow!("path db bukan utf8"))?,
+        )?;
+        diesel::sql_query("PRAGMA foreign_keys = ON")
+            .execute(&mut conn)
+            .ok();
+        super::store::schema::assert_relational_schema(&mut conn)
+            .map_err(|e| anyhow::anyhow!("schema relasional tidak valid: {e}"))?;
+        let data = read::all_snapshot(&mut conn)
+            .map_err(|e| anyhow::anyhow!("baca snapshot relasional: {e}"))?;
+        let mut store = match JsonStore::open(settings_path) {
+            Ok(s) => s,
+            Err(_) => {
+                let mut s = JsonStore::open(settings_path.with_file_name(".oktz-empty.json"))?;
+                let _ = s.path();
+                s
+            }
+        };
+        store.replace(data)?;
+        let mut ctx = Self::new(Arc::new(store));
+        ctx.relational = Some(Arc::new(Mutex::new(conn)));
+        Ok(ctx)
+    }
+
     pub fn set_bot_context(&mut self, bot_id: &str, is_jadibot: bool) {
         self.bot_id = bot_id.to_string();
         self.is_jadibot = is_jadibot;
@@ -401,6 +460,9 @@ impl StoreContext {
     pub fn apply(&self, mutations: &[Mutation], now_ms: i64) -> Result<usize, StoreWriteError> {
         if mutations.is_empty() {
             return Ok(0);
+        }
+        if let Some(rel) = &self.relational {
+            return self.apply_relational(rel, mutations, now_ms);
         }
         if let Some(backend) = &self.sqlite {
             return self.apply_sqlite(backend, mutations, now_ms);
@@ -454,6 +516,42 @@ impl StoreContext {
                     &[("error", &e.to_string())],
                 ),
             });
+        }
+        self.dirty.store(true, std::sync::atomic::Ordering::Release);
+        *self.totals.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        Ok(mutations.len())
+    }
+
+    fn apply_relational(
+        &self,
+        conn: &Arc<Mutex<diesel::sqlite::SqliteConnection>>,
+        mutations: &[Mutation],
+        now_ms: i64,
+    ) -> Result<usize, StoreWriteError> {
+        let data = {
+            let mut c = conn.lock().unwrap_or_else(|e| e.into_inner());
+            apply_mutations(&mut c, mutations, now_ms)?;
+            read::all_snapshot(&mut c).map_err(|e| StoreWriteError {
+                path: self.path.clone(),
+                detail: e,
+            })?
+        };
+        let mut guard = self.snapshot.write().unwrap_or_else(|e| e.into_inner());
+        let mut fresh = if Arc::get_mut(&mut *guard).is_none() {
+            Some((**guard).clone())
+        } else {
+            None
+        };
+        let target: &mut JsonStore = match fresh.as_mut() {
+            Some(s) => s,
+            None => Arc::get_mut(&mut *guard).expect("arc unik"),
+        };
+        target.replace(data).map_err(|e| StoreWriteError {
+            path: self.path.clone(),
+            detail: e.to_string(),
+        })?;
+        if let Some(s) = fresh {
+            *guard = Arc::new(s);
         }
         self.dirty.store(true, std::sync::atomic::Ordering::Release);
         *self.totals.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -529,6 +627,32 @@ impl StoreContext {
             return Ok(0);
         }
         let n = loads.len();
+        if let Some(rel) = &self.relational {
+            let mut root = serde_json::Map::new();
+            for (k, v) in &loads {
+                root.insert(k.clone(), v.clone());
+            }
+            let data = {
+                let mut c = rel.lock().unwrap_or_else(|e| e.into_inner());
+                migrate::restore_relational_root(&mut c, &Value::Object(root), 1)
+                    .map_err(|e| anyhow::anyhow!("relational restore: {e}"))?;
+                read::all_snapshot(&mut c).map_err(|e| anyhow::anyhow!("relational snapshot: {e}"))?
+            };
+            let mut guard = self.snapshot.write().unwrap_or_else(|e| e.into_inner());
+            let mut fresh = if Arc::get_mut(&mut *guard).is_none() {
+                Some((**guard).clone())
+            } else {
+                None
+            };
+            let target: &mut JsonStore = match fresh.as_mut() {
+                Some(s) => s,
+                None => Arc::get_mut(&mut *guard).expect("arc unik"),
+            };
+            target.replace(data)?;
+            if let Some(s) = fresh { *guard = Arc::new(s); }
+            *self.totals.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            return Ok(n);
+        }
         if let Some(backend) = &self.sqlite {
             let mut root = serde_json::Map::new();
             for (k, v) in &loads {

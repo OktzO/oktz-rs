@@ -955,14 +955,18 @@ fn insert_cleanup_marker(conn: &mut diesel::sqlite::SqliteConnection, path: &Pat
         .map_err(|e| e.to_string())
 }
 
-fn legacy_candidates(database_root: &Path, settings_dir: &Path) -> Vec<PathBuf> {
+fn legacy_candidates(database_root: &Path, settings_dir: &Path, settings_file: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut add = |p: PathBuf| {
         if p.is_file() {
             out.push(p);
         }
     };
-    for name in ["settings.json", "settings.sqlite3", "settings.sqlite3-wal", "settings.sqlite3-shm", "owner.json", "premium.json", "partner.json"] {
+    add(settings_file.to_path_buf());
+    add(settings_dir.join("settings.sqlite3"));
+    add(settings_dir.join("settings.sqlite3-wal"));
+    add(settings_dir.join("settings.sqlite3-shm"));
+    for name in ["owner.json", "premium.json", "partner.json"] {
         add(settings_dir.join(name));
     }
     for name in ["lid-cache.json", "github-monitor.json", "prefix.json", "db.json", "stickerCommands.json", "cpanel/legacy_sellers.json", "ai_chat/dpsteaai.json"] {
@@ -1005,13 +1009,23 @@ pub fn migrate_legacy_db(
     target_db: &Path,
     remote: Option<&LegacyRemote>,
 ) -> Result<MigrationReport, String> {
+    migrate_with_settings(database_root, settings_dir, &settings_dir.join("settings.json"), target_db, remote)
+}
+
+pub(super) fn migrate_with_settings(
+    database_root: &Path,
+    settings_dir: &Path,
+    settings_file: &Path,
+    target_db: &Path,
+    remote: Option<&LegacyRemote>,
+) -> Result<MigrationReport, String> {
     if target_db.exists() && std::fs::metadata(target_db).map(|m| m.len() > 0).unwrap_or(false) {
         return Err(format!("target sudah ada dan tidak kosong: {}", target_db.display()));
     }
     if target_db.to_string_lossy().split(std::path::MAIN_SEPARATOR).any(|p| p == "wa") {
         return Err("target tidak boleh berada di bawah database/wa".into());
     }
-    let settings_json_path = settings_dir.join("settings.json");
+    let settings_json_path = settings_file.to_path_buf();
     let hybrid_path = settings_dir.join("settings.sqlite3");
     let mut report = MigrationReport::default();
     let (mut users, mut groups, mut settings) = load_hybrid(&hybrid_path)?;
@@ -1041,7 +1055,7 @@ pub fn migrate_legacy_db(
     let cpanel_sellers_side = parse_sidecar(&database_root.join("cpanel/legacy_sellers.json"))?;
     let ai_side = parse_sidecar(&database_root.join("ai_chat/dpsteaai.json"))?;
     let sticker_side = parse_sidecar(&database_root.join("stickerCommands.json"))?;
-    let settings_paths = legacy_candidates(database_root, settings_dir);
+    let settings_paths = legacy_candidates(database_root, settings_dir, settings_file);
 
     let parent = target_db.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."));
     std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -1167,6 +1181,54 @@ pub fn migrate_legacy_db(
         tracing::warn!(error = %e, "cleanup legacy gagal; marker disimpan untuk retry");
     }
     Ok(report)
+}
+
+pub(super) fn restore_relational_root(
+    conn: &mut diesel::sqlite::SqliteConnection,
+    root: &Value,
+    now_ms: i64,
+) -> Result<(), String> {
+    sql_exec(conn, "BEGIN IMMEDIATE")?;
+    let res = (|| -> Result<(), String> {
+        for t in ["users","groups","settings_typed","owner_users","premium_users","partner_users","banned_users","only_this_groups","bot_modes","energy_caps","premium_caps","free_caps","jadibot_sessions","jadibot_limits","sewa_global","sewa_groups","github_groups","github_watches","github_repo_state","store_products","store_lists","store_transactions","store_counters","cpanel_role_entries","legacy_sellers","sticker_commands","notif_schedules","notif_last_sent","autoai_personas","autoai_configs","guilds","clans","lid_cache"] {
+            let _ = sql_exec(conn, &format!("DELETE FROM {t}"));
+        }
+        let mut report = MigrationReport::default();
+        if let Some(obj) = root.as_object() {
+            for (k, v) in obj {
+                match k.as_str() {
+                    "users" => {
+                        if let Some(users) = v.as_object() {
+                            for (key, user) in users {
+                                import_user(conn, key, user, &mut report)?;
+                            }
+                        }
+                    }
+                    "groups" => {
+                        if let Some(groups) = v.as_object() {
+                            for (jid, group) in groups {
+                                import_group(conn, jid, group, &mut report)?;
+                            }
+                        }
+                    }
+                    "settings" => {
+                        if let Some(settings) = v.as_object() {
+                            for (key, val) in settings {
+                                import_setting(conn, key, val, &mut report)?;
+                            }
+                        }
+                    }
+                    _ => flatten_value(conn, "setting", k, "$", v, &mut report)?,
+                }
+            }
+        }
+        let _ = now_ms;
+        Ok(())
+    })();
+    match res {
+        Ok(()) => sql_exec(conn, "COMMIT"),
+        Err(e) => { let _ = sql_exec(conn, "ROLLBACK"); Err(e) }
+    }
 }
 
 pub fn cleanup_legacy_files(

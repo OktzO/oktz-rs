@@ -810,13 +810,12 @@ async fn boot_sync_seeds_turso_from_local_and_restores_when_local_missing() {
     let path2 = dir2.join("settings.json");
     let wiring2 = crate::bot::wiring_from(&path2, Vec::<String>::new(), "bot").unwrap();
     wiring2.boot_sync_turso(&t, &conn).await.unwrap();
-    let restored: String = std::fs::read_to_string(&path2).unwrap();
-    let v: serde_json::Value = serde_json::from_str(&restored).unwrap();
+    let restored_ctx = crate::pipeline::StoreContext::open_relational(&path2).unwrap();
     assert_eq!(
-        v["users"]["628111"]["koin"], 9,
+        restored_ctx.user_entry("628111@s.whatsapp.net")["koin"], 9,
         "lokal harus ter-restore dari Turso"
     );
-    assert_eq!(v["settings"]["replyVariant"], 5);
+    assert_eq!(restored_ctx.settings_entry()["replyVariant"], 5);
 }
 
 // ---------- 9. error ikut replyVariant (plan Task 5) ----------
@@ -8188,4 +8187,89 @@ fn add_energi_uses_fallback_when_the_field_or_row_is_missing() {
         ctx.user_entry("628222@s.whatsapp.net")["energi"],
         json!(100_099)
     );
+}
+#[test]
+fn relational_store_open_does_not_write_settings_json() {
+    let dir = std::env::temp_dir().join(format!("oktz-rel-open-{}", n()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let settings = dir.join("settings.json");
+    let ctx = StoreContext::open_relational(&settings).unwrap();
+    assert!(dir.join("oktz.db").exists());
+    assert!(!settings.exists(), "tidak boleh menulis mirror settings.json");
+    ctx.apply(
+        &[Mutation::AdjustKoin { jid: "628111@s.whatsapp.net".into(), delta: 50 }],
+        10,
+    )
+    .unwrap();
+    assert_eq!(ctx.user_entry("628111@s.whatsapp.net")["koin"], json!(50));
+    assert!(!settings.exists(), "apply relasional tidak menulis JSON");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn user_snapshot_projects_all_rpg_and_inventory_without_json_column() {
+    let dir = std::env::temp_dir().join(format!("oktz-rel-proj-{}", n()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let settings = dir.join("settings.json");
+    let ctx = StoreContext::open_relational(&settings).unwrap();
+    ctx.apply(
+        &[
+            Mutation::AdjustKoin { jid: "628111@s.whatsapp.net".into(), delta: 100 },
+            Mutation::AdjustExp { jid: "628111@s.whatsapp.net".into(), delta: 10_000 },
+            Mutation::InventoryDelta { jid: "628111@s.whatsapp.net".into(), item: "wood".into(), delta: 3 },
+            Mutation::GardenPlant { jid: "628111@s.whatsapp.net".into(), crop: "carrot".into(), planted_at: 123 },
+            Mutation::SetPet { jid: "628111@s.whatsapp.net".into(), pet_type: "cat".into(), name: "Miko".into(), level: 2, exp: 5, hunger: 20, attack: 7, defense: 4, luck: 6 },
+        ],
+        1_000,
+    )
+    .unwrap();
+    let u = ctx.user_entry("628111@s.whatsapp.net");
+    assert_eq!(u["koin"], json!(100));
+    assert_eq!(u["exp"], json!(10_000));
+    assert_eq!(u["rpg"]["garden"]["plots"][0]["crop"], json!("carrot"));
+    assert_eq!(u["rpg"]["pet"]["name"], json!("Miko"));
+    assert_eq!(u["inventory"]["wood"], json!(3));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn apply_mutations_are_visible_to_next_message_and_survive_reopen() {
+    let dir = std::env::temp_dir().join(format!("oktz-rel-reopen-{}", n()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let settings = dir.join("settings.json");
+    {
+        let ctx = StoreContext::open_relational(&settings).unwrap();
+        ctx.apply(
+            &[
+                Mutation::AdjustKoin { jid: "628111@s.whatsapp.net".into(), delta: 175 },
+                Mutation::InventoryDelta { jid: "628111@s.whatsapp.net".into(), item: "stone".into(), delta: 2 },
+            ],
+            1,
+        )
+        .unwrap();
+    }
+    let reopened = StoreContext::open_relational(&settings).unwrap();
+    assert_eq!(reopened.user_entry("628111@s.whatsapp.net")["koin"], json!(175));
+    assert_eq!(reopened.user_entry("628111@s.whatsapp.net")["inventory"]["stone"], json!(2));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn group_and_settings_snapshots_read_typed_tables() {
+    let dir = std::env::temp_dir().join(format!("oktz-rel-group-{}", n()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let settings = dir.join("settings.json");
+    std::fs::write(
+        &settings,
+        r#"{"groups":{"120363@g.us":{"name":"G","rpg":true,"lang":"id"}},"settings":{"selfMode":false}}"#,
+    )
+    .unwrap();
+    let ctx = StoreContext::open_relational(&settings).unwrap();
+    assert_eq!(ctx.group_entry("120363@g.us")["rpg"], json!(true));
+    assert_eq!(ctx.settings_entry()["selfMode"], json!(false));
+    let _ = std::fs::remove_dir_all(&dir);
 }

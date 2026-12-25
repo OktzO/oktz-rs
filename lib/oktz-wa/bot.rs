@@ -527,7 +527,7 @@ pub fn wiring_from_shared(
 ) -> Result<PipelineWiring> {
     let ctx = match shared {
         Some(ctx) => (**ctx).clone(),
-        None => StoreContext::open_sqlite(settings).with_context(|| {
+        None => StoreContext::open_relational(settings).with_context(|| {
             i18n::log_fill(
                 i18n_log::BOT_SETTINGS_OPEN_FAILED,
                 &[("path", &settings.display().to_string())],
