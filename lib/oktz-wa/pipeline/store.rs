@@ -302,6 +302,9 @@ pub struct StoreContext {
     sqlite: Option<Arc<Mutex<SqliteBackend>>>,
     /// Backend relasional total `<database.path>/oktz.db`.
     relational: Option<Arc<Mutex<diesel::sqlite::SqliteConnection>>>,
+    /// Serializes write transactions + snapshot installs so an older snapshot
+    /// can never overwrite a newer one.
+    write_lock: Arc<Mutex<()>>,
     /// Lokasi dokumen. Tulis selalu lewat buka-ulang file ini, jadi proses
     /// lain yang menulis file yang sama tidak diam-diam ditimpa.
     pub path: PathBuf,
@@ -385,6 +388,7 @@ impl StoreContext {
             snapshot: Arc::new(RwLock::new(store)),
             sqlite: None,
             relational: None,
+            write_lock: Arc::new(Mutex::new(())),
             path,
             started: Instant::now(),
             dirty: Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -674,6 +678,7 @@ impl StoreContext {
         if mutations.is_empty() {
             return Ok(0);
         }
+        let _write = self.write_lock.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(rel) = &self.relational {
             return self.apply_relational(rel, mutations, now_ms);
         }
@@ -741,14 +746,80 @@ impl StoreContext {
         mutations: &[Mutation],
         now_ms: i64,
     ) -> Result<usize, StoreWriteError> {
-        let data = {
+        let clear_users = mutations
+            .iter()
+            .any(|m| matches!(m, Mutation::ClearUsers | Mutation::ClearAllBotData));
+        let clear_groups = mutations
+            .iter()
+            .any(|m| matches!(m, Mutation::ClearGroups | Mutation::ClearAllBotData));
+        let mut settings_changed = mutations.iter().any(|m| {
+            matches!(
+                m,
+                Mutation::ClearGuilds | Mutation::ClearClans | Mutation::ClearAllBotData
+            )
+        });
+        let mut users_changed: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut groups_changed: std::collections::HashSet<String> =
+            std::collections::HashSet::new();
+        let (user_values, group_values, settings_value) = {
             let mut c = conn.lock().unwrap_or_else(|e| e.into_inner());
-            apply_mutations(&mut c, mutations, now_ms)?;
-            read::all_snapshot(&mut c).map_err(|e| StoreWriteError {
+            let before = current_revision(&mut c).map_err(|e| StoreWriteError {
                 path: self.path.clone(),
                 detail: e,
-            })?
+            })?;
+            apply_mutations(&mut c, mutations, now_ms)?;
+            let changed = outbox_changes_since(&mut c, before).map_err(|e| StoreWriteError {
+                path: self.path.clone(),
+                detail: e,
+            })?;
+            for (table, row_key) in changed {
+                if table == "users" || table.starts_with("user_") {
+                    if let Some((_, key)) = sync::parse_row_key(&row_key)
+                        .into_iter()
+                        .find(|(k, _)| k == "user_key")
+                    {
+                        users_changed.insert(key);
+                    }
+                } else if table == "groups" || table.starts_with("group_") {
+                    if let Some((_, key)) = sync::parse_row_key(&row_key)
+                        .into_iter()
+                        .find(|(k, _)| k == "chat_jid")
+                    {
+                        groups_changed.insert(key);
+                    }
+                } else {
+                    settings_changed = true;
+                }
+            }
+            let mut users = Vec::with_capacity(users_changed.len());
+            for key in &users_changed {
+                let value = read::user_snapshot(&mut c, key).map_err(|e| StoreWriteError {
+                    path: self.path.clone(),
+                    detail: e,
+                })?;
+                users.push((key.clone(), value));
+            }
+            let mut groups = Vec::with_capacity(groups_changed.len());
+            for key in &groups_changed {
+                let value = read::group_snapshot(&mut c, key).map_err(|e| StoreWriteError {
+                    path: self.path.clone(),
+                    detail: e,
+                })?;
+                groups.push((key.clone(), value));
+            }
+            let settings = if settings_changed {
+                Some(
+                    read::settings_snapshot(&mut c).map_err(|e| StoreWriteError {
+                        path: self.path.clone(),
+                        detail: e,
+                    })?,
+                )
+            } else {
+                None
+            };
+            (users, groups, settings)
         };
+
         let mut guard = self.snapshot.write().unwrap_or_else(|e| e.into_inner());
         let mut fresh = if Arc::get_mut(&mut *guard).is_none() {
             Some((**guard).clone())
@@ -759,10 +830,57 @@ impl StoreContext {
             Some(s) => s,
             None => Arc::get_mut(&mut *guard).expect("arc unik"),
         };
-        target.replace(data).map_err(|e| StoreWriteError {
+        let patch_err = |e: oktz_core::error::Error| StoreWriteError {
             path: self.path.clone(),
             detail: e.to_string(),
-        })?;
+        };
+        if clear_users {
+            target.remove("users");
+        }
+        if !user_values.is_empty() {
+            let users = target.get_or_insert_object("users").map_err(patch_err)?;
+            let Some(obj) = users.as_object_mut() else {
+                return Err(StoreWriteError {
+                    path: self.path.clone(),
+                    detail: "snapshot users bukan object".into(),
+                });
+            };
+            for (key, value) in user_values {
+                match value {
+                    Some(v) => {
+                        obj.insert(key, v);
+                    }
+                    None => {
+                        obj.remove(&key);
+                    }
+                }
+            }
+        }
+        if clear_groups {
+            target.remove("groups");
+        }
+        if !group_values.is_empty() {
+            let groups = target.get_or_insert_object("groups").map_err(patch_err)?;
+            let Some(obj) = groups.as_object_mut() else {
+                return Err(StoreWriteError {
+                    path: self.path.clone(),
+                    detail: "snapshot groups bukan object".into(),
+                });
+            };
+            for (key, value) in group_values {
+                match value {
+                    Some(v) => {
+                        obj.insert(key, v);
+                    }
+                    None => {
+                        obj.remove(&key);
+                    }
+                }
+            }
+        }
+        if let Some(settings) = settings_value {
+            target.set("settings", settings).map_err(patch_err)?;
+        }
         if let Some(s) = fresh {
             *guard = Arc::new(s);
         }
@@ -826,6 +944,7 @@ impl StoreContext {
 
     /// Ganti snapshot pipeline (dipakai restore boot Turso).
     pub fn swap_snapshot(&self, store: JsonStore) {
+        let _write = self.write_lock.lock().unwrap_or_else(|e| e.into_inner());
         *self.snapshot.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(store);
         *self.totals.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
@@ -840,6 +959,7 @@ impl StoreContext {
             return Ok(0);
         }
         let n = loads.len();
+        let _write = self.write_lock.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(rel) = &self.relational {
             let mut root = serde_json::Map::new();
             for (k, v) in &loads {
@@ -889,39 +1009,109 @@ impl StoreContext {
         Ok(n)
     }
 
-    /// Kirim snapshot store ke Turso — blob JSON per store.
-    ///
-    /// Kegagalan dibiarkan ke pemanggil: flush task mem-bypass-nya dengan
-    /// memasang kembali flag kotor (coba lagi siklus berikutnya), boot sync
-    /// melaporkannya sebagai warning.
-    pub async fn flush_turso(
-        &self,
-        t: &oktz_store::turso::TursoStore,
-        conn: &libsql::Connection,
-    ) -> oktz_core::error::Result<()> {
-        // Ambil daftar key dulu lalu baca satu per satu agar `Arc<JsonStore>`
-        // tidak dipegang melintasi `.await` jaringan (kalau dipegang, `apply()`
-        // gagal `Arc::get_mut` dan terpaksa membaca+parse ulang seluruh file
-        // settings.json dari disk di bawah write lock).
-        let keys: Vec<String> = {
-            let store = self.read();
-            store
-                .all()
-                .as_object()
-                .map(|obj| obj.keys().cloned().collect())
-                .unwrap_or_default()
+    pub(crate) fn reload_relational_snapshot(&self) -> anyhow::Result<()> {
+        let Some(rel) = &self.relational else {
+            return Ok(());
         };
-        for key in keys {
-            let value = {
-                let store = self.read();
-                store.get(&key).cloned()
-            };
-            if let Some(value) = value {
-                t.put_store(conn, &key, &value).await?;
-            }
+        let _write = self.write_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let data = {
+            let mut c = rel.lock().unwrap_or_else(|e| e.into_inner());
+            read::all_snapshot(&mut c).map_err(|e| anyhow::anyhow!("relational snapshot: {e}"))?
+        };
+        self.install_snapshot_data(data)
+    }
+
+    fn install_snapshot_data(&self, data: Value) -> anyhow::Result<()> {
+        let mut guard = self.snapshot.write().unwrap_or_else(|e| e.into_inner());
+        let mut fresh = if Arc::get_mut(&mut *guard).is_none() {
+            Some((**guard).clone())
+        } else {
+            None
+        };
+        let target: &mut JsonStore = match fresh.as_mut() {
+            Some(s) => s,
+            None => Arc::get_mut(&mut *guard).expect("arc unik"),
+        };
+        target.replace(data)?;
+        if let Some(s) = fresh {
+            *guard = Arc::new(s);
         }
+        *self.totals.lock().unwrap_or_else(|e| e.into_inner()) = None;
         Ok(())
     }
+
+    pub(crate) async fn boot_merge_relational_turso(
+        &self,
+        turso: &oktz_store::turso::TursoStore,
+        conn: &libsql::Connection,
+    ) -> oktz_core::error::Result<()> {
+        let Some(rel) = &self.relational else {
+            return Ok(());
+        };
+        sync::boot_merge_relational_shared(rel, turso, conn).await?;
+        self.reload_relational_snapshot()
+            .map_err(|e| oktz_core::error::Error::Config(e.to_string()))?;
+        Ok(())
+    }
+
+    pub(crate) async fn sync_outbox_relational_turso(
+        &self,
+        turso: &oktz_store::turso::TursoStore,
+        conn: &libsql::Connection,
+    ) -> oktz_core::error::Result<sync::SyncReport> {
+        let Some(rel) = &self.relational else {
+            return Ok(sync::SyncReport::default());
+        };
+        sync::drain_outbox_relational(rel, turso, conn).await
+    }
+
+    pub(crate) async fn purge_turso_legacy_relational(
+        &self,
+        turso: &oktz_store::turso::TursoStore,
+        conn: &libsql::Connection,
+    ) -> oktz_core::error::Result<usize> {
+        let Some(rel) = &self.relational else {
+            return Ok(0);
+        };
+        sync::purge_turso_legacy_shared(rel, turso, conn).await
+    }
+}
+
+#[derive(diesel::QueryableByName)]
+struct RevisionRow {
+    #[diesel(sql_type = diesel::sql_types::BigInt)]
+    n: i64,
+}
+
+#[derive(diesel::QueryableByName)]
+struct OutboxChangeRow {
+    #[diesel(sql_type = diesel::sql_types::Text)]
+    table_name: String,
+    #[diesel(sql_type = diesel::sql_types::Text)]
+    row_key: String,
+}
+
+fn current_revision(conn: &mut diesel::sqlite::SqliteConnection) -> Result<i64, String> {
+    let rows: Vec<RevisionRow> =
+        diesel::sql_query("SELECT value_int AS n FROM sync_meta WHERE \"key\" = 'next_revision'")
+            .load(conn)
+            .map_err(|e| e.to_string())?;
+    Ok(rows.first().map(|r| r.n).unwrap_or(0))
+}
+
+fn outbox_changes_since(
+    conn: &mut diesel::sqlite::SqliteConnection,
+    revision: i64,
+) -> Result<Vec<(String, String)>, String> {
+    let rows: Vec<OutboxChangeRow> =
+        diesel::sql_query("SELECT table_name, row_key FROM sync_outbox WHERE revision > ?1")
+            .bind::<diesel::sql_types::BigInt, _>(revision)
+            .load(conn)
+            .map_err(|e| e.to_string())?;
+    Ok(rows
+        .into_iter()
+        .map(|r| (r.table_name, r.row_key))
+        .collect())
 }
 
 fn apply_changes(store: &mut JsonStore, changes: &Changes) {

@@ -622,12 +622,11 @@ fn store_totals_di_cache_dan_invalid_saat_mutasi() {
 
 #[tokio::test]
 async fn apply_marks_store_dirty_and_flush_sends_to_turso() {
-    let path = std::env::temp_dir().join(format!(
-        "oktz-turso-dirty-{}.json",
-        SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ));
-    std::fs::write(&path, r#"{"users":{}}"#).unwrap();
-    let ctx = StoreContext::new(Arc::new(JsonStore::open(&path).unwrap()));
+    let dir = std::env::temp_dir().join(format!("oktz-turso-dirty-{}", n()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let settings = dir.join("settings.json");
+    let ctx = StoreContext::open_relational(&settings).unwrap();
 
     assert!(!ctx.take_dirty_turso(), "baru buka: belum kotor");
 
@@ -642,37 +641,50 @@ async fn apply_marks_store_dirty_and_flush_sends_to_turso() {
     assert!(ctx.take_dirty_turso(), "setUser harus menandai kotor");
     assert!(!ctx.take_dirty_turso(), "take mengosongkan flag");
 
-    // Flush: kirim snapshot ke Turso `:memory:`.
     let db = libsql::Builder::new_local(":memory:")
         .build()
         .await
         .unwrap();
     let conn = db.connect().unwrap();
     let t = oktz_store::turso::TursoStore::with_conn(conn.clone());
-    t.ensure_tables(&conn).await.unwrap();
-    ctx.flush_turso(&t, &conn).await.unwrap();
-    let users = t.load_store(&conn, "users").await.unwrap().unwrap();
-    assert_eq!(users["628111"]["koin"], 5, "RPG koin user harus termirror");
+    let rep = ctx.sync_outbox_relational_turso(&t, &conn).await.unwrap();
+    assert_eq!(rep.failed, 0, "{rep:?}");
+    let mut rows = conn
+        .query(
+            "SELECT koin FROM users WHERE CAST(user_key AS TEXT) = ?1",
+            ["628111"],
+        )
+        .await
+        .unwrap();
+    let row = rows.next().await.unwrap().unwrap();
+    assert_eq!(row.get::<i64>(0).unwrap(), 5, "koin user harus termirror");
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn setgroup_antilink_marks_dirty_and_flush_mirrors_group_settings() {
-    let path = std::env::temp_dir().join(format!(
-        "oktz-turso-grp-{}.json",
-        SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ));
-    std::fs::write(&path, r#"{"groups":{}}"#).unwrap();
-    let ctx = StoreContext::new(Arc::new(JsonStore::open(&path).unwrap()));
+    let dir = std::env::temp_dir().join(format!("oktz-turso-grp-{}", n()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let settings = dir.join("settings.json");
+    let ctx = StoreContext::open_relational(&settings).unwrap();
 
     ctx.apply(
-        &[Mutation::SetGroup {
-            jid: "120363@g.us".into(),
-            data: serde_json::json!({ "antilinkgc": "on", "antilinkgcMode": "kick" }),
-        }],
+        &[
+            Mutation::SetGroup {
+                jid: "120363@g.us".into(),
+                data: serde_json::json!({ "rpg": true }),
+            },
+            Mutation::SetGroupField {
+                jid: "120363@g.us".into(),
+                field: "antilinkgc".into(),
+                value: oktz_plugin_api::Scalar::Text("on".into()),
+            },
+        ],
         1_000,
     )
     .unwrap();
-    assert!(ctx.take_dirty_turso(), "setGroup harus menandai kotor");
+    assert!(ctx.take_dirty_turso(), "setGroupField harus menandai kotor");
 
     let db = libsql::Builder::new_local(":memory:")
         .build()
@@ -680,10 +692,18 @@ async fn setgroup_antilink_marks_dirty_and_flush_mirrors_group_settings() {
         .unwrap();
     let conn = db.connect().unwrap();
     let t = oktz_store::turso::TursoStore::with_conn(conn.clone());
-    t.ensure_tables(&conn).await.unwrap();
-    ctx.flush_turso(&t, &conn).await.unwrap();
-    let groups = t.load_store(&conn, "groups").await.unwrap().unwrap();
-    assert_eq!(groups["120363@g.us"]["antilinkgc"], "on");
+    let rep = ctx.sync_outbox_relational_turso(&t, &conn).await.unwrap();
+    assert_eq!(rep.failed, 0, "{rep:?}");
+    let mut rows = conn
+        .query(
+            "SELECT value_text FROM group_settings WHERE CAST(chat_jid AS TEXT) = ?1 AND CAST(\"key\" AS TEXT) = ?2",
+            ["120363@g.us", "antilinkgc"],
+        )
+        .await
+        .unwrap();
+    let row = rows.next().await.unwrap().unwrap();
+    assert_eq!(row.get::<String>(0).unwrap(), "on");
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
@@ -770,13 +790,37 @@ fn delete_group_menghapus_key_persis() {
     std::fs::remove_file(&path).ok();
 }
 
+async fn turso_user_koin(conn: &libsql::Connection, key: &str) -> Option<i64> {
+    let mut rows = conn
+        .query(
+            "SELECT koin FROM users WHERE CAST(user_key AS TEXT) = ?1",
+            [key],
+        )
+        .await
+        .ok()?;
+    let row = rows.next().await.ok()??;
+    row.get::<i64>(0).ok()
+}
+
+async fn turso_setting_int(conn: &libsql::Connection, key: &str) -> Option<i64> {
+    let mut rows = conn
+        .query(
+            "SELECT int_value FROM settings_typed WHERE CAST(\"key\" AS TEXT) = ?1",
+            [key],
+        )
+        .await
+        .ok()?;
+    let row = rows.next().await.ok()??;
+    row.get::<i64>(0).ok()
+}
+
 #[tokio::test]
 async fn boot_sync_seeds_turso_from_local_and_restores_when_local_missing() {
-    // Cabang 1: lokal terisi, Turso kosong → seed Turso.
-    let path = std::env::temp_dir().join(format!(
-        "oktz-turso-seed-{}.json",
-        SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ));
+    // Cabang 1: lokal terisi, Turso kosong → seed baris relasional.
+    let dir = std::env::temp_dir().join(format!("oktz-turso-seed-{}", n()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("settings.json");
     std::fs::write(
         &path,
         r#"{"users":{"628111":{"koin":9}},"settings":{"replyVariant":5}}"#,
@@ -790,22 +834,13 @@ async fn boot_sync_seeds_turso_from_local_and_restores_when_local_missing() {
         .unwrap();
     let conn = db.connect().unwrap();
     let t = oktz_store::turso::TursoStore::with_conn(conn.clone());
-    t.ensure_tables(&conn).await.unwrap();
     wiring.boot_sync_turso(&t, &conn).await.unwrap();
-    assert_eq!(
-        t.load_store(&conn, "users").await.unwrap().unwrap()["628111"]["koin"],
-        9
-    );
-    assert_eq!(
-        t.load_store(&conn, "settings").await.unwrap().unwrap()["replyVariant"],
-        5
-    );
+    assert_eq!(turso_user_koin(&conn, "628111").await, Some(9));
+    assert_eq!(turso_setting_int(&conn, "replyVariant").await, Some(5));
 
-    // Cabang 2: lokal hilang, Turso terisi → restore ke lokal.
-    let dir2 = std::env::temp_dir().join(format!(
-        "oktz-turso-restore-{}",
-        SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ));
+    // Cabang 2: lokal hilang, Turso terisi → restore baris ke lokal.
+    let dir2 = std::env::temp_dir().join(format!("oktz-turso-restore-{}", n()));
+    let _ = std::fs::remove_dir_all(&dir2);
     std::fs::create_dir_all(&dir2).unwrap();
     let path2 = dir2.join("settings.json");
     let wiring2 = crate::bot::wiring_from(&path2, Vec::<String>::new(), "bot").unwrap();
@@ -817,6 +852,8 @@ async fn boot_sync_seeds_turso_from_local_and_restores_when_local_missing() {
         "lokal harus ter-restore dari Turso"
     );
     assert_eq!(restored_ctx.settings_entry()["replyVariant"], 5);
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&dir2);
 }
 
 // ---------- 9. error ikut replyVariant (plan Task 5) ----------
@@ -8118,12 +8155,19 @@ fn hidden_koin_delta_uses_store_balance_not_the_stale_absolute_field() {
 }
 #[tokio::test]
 async fn boot_sync_merges_remote_and_local_when_both_filled() {
-    let dir = std::env::temp_dir().join(format!("oktz-turso-merge-{}", n()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("settings.json");
-    std::fs::write(&path, r#"{"settings":{"selfMode":false}}"#).unwrap();
-    let wiring = crate::bot::wiring_from(&path, Vec::<String>::new(), "bot").unwrap();
+    let dir_a = std::env::temp_dir().join(format!("oktz-turso-merge-a-{}", n()));
+    let dir_b = std::env::temp_dir().join(format!("oktz-turso-merge-b-{}", n()));
+    for d in [&dir_a, &dir_b] {
+        let _ = std::fs::remove_dir_all(d);
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let path_a = dir_a.join("settings.json");
+    std::fs::write(
+        &path_a,
+        r#"{"users":{"628111":{"koin":9,"lastSeen":"2026-01-01T00:00:00.000Z"}},"settings":{"premiumUsers":["628111"]}}"#,
+    )
+    .unwrap();
+    let wiring_a = crate::bot::wiring_from(&path_a, Vec::<String>::new(), "bot").unwrap();
 
     let db = libsql::Builder::new_local(":memory:")
         .build()
@@ -8131,33 +8175,21 @@ async fn boot_sync_merges_remote_and_local_when_both_filled() {
         .unwrap();
     let conn = db.connect().unwrap();
     let t = oktz_store::turso::TursoStore::with_conn(conn.clone());
-    t.ensure_tables(&conn).await.unwrap();
-    t.put_store(
-        &conn,
-        "users",
-        &serde_json::json!({"628111": {"koin": 9, "lastSeen": "2026-01-01T00:00:00.000Z"}}),
-    )
-    .await
-    .unwrap();
-    t.put_store(
-        &conn,
-        "settings",
-        &serde_json::json!({"premiumUsers": ["628111"]}),
-    )
-    .await
-    .unwrap();
+    wiring_a.boot_sync_turso(&t, &conn).await.unwrap();
+    assert_eq!(turso_user_koin(&conn, "628111").await, Some(9));
 
+    let path_b = dir_b.join("settings.json");
+    std::fs::write(&path_b, r#"{"settings":{"selfMode":false}}"#).unwrap();
+    let wiring = crate::bot::wiring_from(&path_b, Vec::<String>::new(), "bot").unwrap();
     wiring.boot_sync_turso(&t, &conn).await.unwrap();
-    let users = t.load_store(&conn, "users").await.unwrap().unwrap();
-    assert_eq!(users["628111"]["koin"], 9, "user remote tidak boleh hilang");
-    let settings = t.load_store(&conn, "settings").await.unwrap().unwrap();
-    assert_eq!(settings["premiumUsers"], serde_json::json!(["628111"]));
-    assert_eq!(settings["selfMode"], false);
-    let local = StoreContext::open_relational(&path).unwrap();
+    let local = StoreContext::open_relational(&path_b).unwrap();
     assert_eq!(local.user_entry("628111@s.whatsapp.net")["koin"], json!(9));
     assert_eq!(local.settings_entry()["premiumUsers"][0], json!("628111"));
-    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(local.settings_entry()["selfMode"], false);
+    let _ = std::fs::remove_dir_all(&dir_a);
+    let _ = std::fs::remove_dir_all(&dir_b);
 }
+
 #[test]
 fn add_energi_uses_fallback_when_the_field_or_row_is_missing() {
     let ctx = StoreContext::new(store_with("energi-fallback", r#"{"users":{"628111":{}}}"#));
@@ -8746,5 +8778,103 @@ fn relational_guard_no_json_storage_paths_and_sqlite_backup() {
         crate::pipeline::store::assert_relational_schema(&mut conn)
     };
     assert!(schema_done.is_ok());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn apply_relational_only_reloads_the_changed_user_row() {
+    let dir = std::env::temp_dir().join(format!("oktz-rel-incr-{}", n()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let settings = dir.join("settings.json");
+    let ctx = StoreContext::open_relational(&settings).unwrap();
+    ctx.apply(
+        &[
+            Mutation::SetUser {
+                jid: "628111@s.whatsapp.net".into(),
+                data: json!({ "koin": 1 }),
+            },
+            Mutation::SetUser {
+                jid: "628222@s.whatsapp.net".into(),
+                data: json!({ "koin": 2 }),
+            },
+        ],
+        10,
+    )
+    .unwrap();
+    {
+        use diesel::RunQueryDsl as _;
+        let mut conn =
+            <diesel::sqlite::SqliteConnection as diesel::connection::Connection>::establish(
+                dir.join("oktz.db").to_str().unwrap(),
+            )
+            .unwrap();
+        diesel::sql_query("PRAGMA busy_timeout = 5000")
+            .execute(&mut conn)
+            .unwrap();
+        diesel::sql_query("UPDATE users SET koin = 99 WHERE user_key = '628222'")
+            .execute(&mut conn)
+            .unwrap();
+    }
+    ctx.apply(
+        &[Mutation::AdjustKoin {
+            jid: "628111@s.whatsapp.net".into(),
+            delta: 1,
+        }],
+        11,
+    )
+    .unwrap();
+    assert_eq!(ctx.user_entry("628111@s.whatsapp.net")["koin"], json!(2));
+    assert_eq!(
+        ctx.user_entry("628222@s.whatsapp.net")["koin"],
+        json!(2),
+        "baris user lain tidak boleh dibaca ulang penuh"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn concurrent_relational_apply_does_not_lose_snapshot_rows() {
+    let dir = std::env::temp_dir().join(format!("oktz-rel-race-{}", n()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let settings = dir.join("settings.json");
+    let ctx = Arc::new(StoreContext::open_relational(&settings).unwrap());
+    let threads = 8usize;
+    let per_thread = 8usize;
+    let barrier = Arc::new(std::sync::Barrier::new(threads));
+    let mut handles = Vec::new();
+    for t in 0..threads {
+        let ctx = Arc::clone(&ctx);
+        let barrier = Arc::clone(&barrier);
+        handles.push(std::thread::spawn(move || {
+            barrier.wait();
+            for i in 0..per_thread {
+                let phone = format!("628{:02}{:02}", t, i);
+                ctx.apply(
+                    &[Mutation::SetUser {
+                        jid: format!("{phone}@s.whatsapp.net"),
+                        data: json!({ "koin": (t * 100 + i) as i64 }),
+                    }],
+                    100 + i as i64,
+                )
+                .unwrap();
+            }
+        }));
+    }
+    for h in handles {
+        h.join().unwrap();
+    }
+    for t in 0..threads {
+        for i in 0..per_thread {
+            let phone = format!("628{:02}{:02}", t, i);
+            let entry = ctx.user_entry(&format!("{phone}@s.whatsapp.net"));
+            assert_eq!(
+                entry["koin"],
+                json!((t * 100 + i) as i64),
+                "snapshot user {phone} hilang/tertimpa snapshot basi"
+            );
+        }
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }

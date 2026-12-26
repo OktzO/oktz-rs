@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 pub const SCHEMA_VERSION: i64 = 1;
 const STANDARD_COLS: &str = "updated_at INTEGER NOT NULL DEFAULT 0, revision INTEGER NOT NULL DEFAULT 0, deleted INTEGER NOT NULL DEFAULT 0, origin TEXT NOT NULL DEFAULT '', ";
 
-const SYNCED_TABLES: &[(&str, &str)] = &[
+pub(super) const SYNCED_TABLES: &[(&str, &str)] = &[
     (
         "users",
         "user_key TEXT PRIMARY KEY, jid TEXT, lid TEXT, number TEXT, name TEXT, koin INTEGER NOT NULL DEFAULT 0, saldo INTEGER NOT NULL DEFAULT 0, energi INTEGER NOT NULL DEFAULT 99999, exp INTEGER NOT NULL DEFAULT 0, level INTEGER NOT NULL DEFAULT 1, is_premium INTEGER NOT NULL DEFAULT 0, is_partner INTEGER NOT NULL DEFAULT 0, is_banned INTEGER NOT NULL DEFAULT 0, is_registered INTEGER NOT NULL DEFAULT 0, reg_name TEXT, reg_age TEXT, reg_gender TEXT, registered_at TEXT, last_registered_at TEXT, registration_count INTEGER NOT NULL DEFAULT 0, has_claimed_register_reward INTEGER NOT NULL DEFAULT 0, unregistered_at TEXT, last_seen TEXT, clan_id TEXT, birthday TEXT, tempmail TEXT, active_days INTEGER NOT NULL DEFAULT 0",

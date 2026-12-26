@@ -1,6 +1,8 @@
 //! Sinkronisasi baris relasional ke Turso lewat outbox lokal.
 
-use super::*;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Mutex, MutexGuard};
+
 use diesel::QueryableByName;
 use diesel::RunQueryDsl;
 use diesel::sql_types::{BigInt, Nullable, Text};
@@ -14,6 +16,14 @@ pub struct SyncReport {
     pub failed: usize,
     pub conflicts: usize,
     pub errors: Vec<String>,
+}
+
+fn merge_report(dst: &mut SyncReport, src: SyncReport) {
+    dst.pushed += src.pushed;
+    dst.skipped += src.skipped;
+    dst.failed += src.failed;
+    dst.conflicts += src.conflicts;
+    dst.errors.extend(src.errors);
 }
 
 #[derive(QueryableByName)]
@@ -64,12 +74,66 @@ struct CleanupRow {
     kind: String,
 }
 
+#[derive(QueryableByName)]
+struct MetaIntRow {
+    #[diesel(sql_type = Nullable<BigInt>)]
+    n: Option<i64>,
+}
+
+#[derive(QueryableByName)]
+struct SeedRow {
+    #[diesel(sql_type = Text)]
+    row_key: String,
+    #[diesel(sql_type = BigInt)]
+    rev: i64,
+}
+
 struct LocalRow {
     cols: Vec<(String, Option<String>)>,
     revision: i64,
     updated_at: i64,
-    deleted: i64,
     origin: String,
+}
+
+struct TableMeta {
+    name: String,
+    cols: Vec<String>,
+    pk_cols: Vec<String>,
+    ddl: Option<String>,
+}
+
+struct PreparedItem {
+    id: i64,
+    ob_revision: i64,
+    table_name: String,
+    pk: Vec<(String, String)>,
+    pk_cols: Vec<String>,
+    row: LocalRow,
+    tombstone: bool,
+}
+
+struct PreparedBatch {
+    items: Vec<PreparedItem>,
+    table_sql: HashMap<String, String>,
+}
+
+struct Ack {
+    id: i64,
+    revision: i64,
+    bump: bool,
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+fn lock_local(
+    local: &Mutex<diesel::sqlite::SqliteConnection>,
+) -> MutexGuard<'_, diesel::sqlite::SqliteConnection> {
+    local.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 fn ident_ok(s: &str) -> bool {
@@ -90,7 +154,7 @@ fn columns(conn: &mut diesel::sqlite::SqliteConnection, table: &str) -> Result<V
     Ok(rows.into_iter().map(|r| (r.name, r.pk)).collect())
 }
 
-fn parse_row_key(key: &str) -> Vec<(String, String)> {
+pub(super) fn parse_row_key(key: &str) -> Vec<(String, String)> {
     key.split('\u{1f}')
         .filter_map(|part| part.split_once('='))
         .map(|(k, v)| {
@@ -146,37 +210,46 @@ fn local_row(
     let updated_at = local_cell(conn, table, pk, "updated_at")?
         .and_then(|s| s.parse().ok())
         .unwrap_or(0);
-    let deleted = local_cell(conn, table, pk, "deleted")?
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(0);
     let origin = local_cell(conn, table, pk, "origin")?.unwrap_or_default();
     Ok(Some(LocalRow {
         cols: values,
         revision: rev_s.parse().unwrap_or(0),
         updated_at,
-        deleted,
         origin,
     }))
 }
 
+fn table_ddl(conn: &mut diesel::sqlite::SqliteConnection, table: &str) -> Result<Option<String>> {
+    let rows: Vec<TableSql> =
+        diesel::sql_query("SELECT sql FROM sqlite_master WHERE type='table' AND name = ?1")
+            .bind::<Text, _>(table)
+            .load(conn)
+            .map_err(|e| Error::Config(e.to_string()))?;
+    Ok(rows.into_iter().next().and_then(|r| r.sql))
+}
+
+fn remote_ddl(local: &mut diesel::sqlite::SqliteConnection, table: &str) -> Result<Option<String>> {
+    Ok(table_ddl(local, table)?
+        .map(|sql| sql.replacen("CREATE TABLE ", "CREATE TABLE IF NOT EXISTS ", 1)))
+}
+
+#[cfg(test)]
 async fn ensure_remote_table(
     local: &mut diesel::sqlite::SqliteConnection,
     remote: &libsql::Connection,
     table: &str,
 ) -> Result<()> {
-    let rows: Vec<TableSql> =
-        diesel::sql_query("SELECT sql FROM sqlite_master WHERE type='table' AND name = ?1")
-            .bind::<Text, _>(table)
-            .load(local)
-            .map_err(|e| Error::Config(e.to_string()))?;
-    let Some(sql) = rows.into_iter().next().and_then(|r| r.sql) else {
+    let Some(sql) = remote_ddl(local, table)? else {
         return Err(Error::Config(format!("tabel lokal tidak ada: {table}")));
     };
-    let sql = sql.replacen("CREATE TABLE ", "CREATE TABLE IF NOT EXISTS ", 1);
+    ensure_remote_ddl(remote, &sql).await
+}
+
+async fn ensure_remote_ddl(remote: &libsql::Connection, sql: &str) -> Result<()> {
     remote
-        .execute(&sql, ())
+        .execute(sql, ())
         .await
-        .map_err(|e| Error::Config(format!("remote ddl {table}: {e}")))?;
+        .map_err(|e| Error::Config(format!("remote ddl: {e}")))?;
     Ok(())
 }
 
@@ -196,11 +269,12 @@ async fn remote_newer_or_equal(
         q(table),
         where_sql
     );
+    let params: Vec<libsql::Value> = pk
+        .iter()
+        .map(|pair| libsql::Value::Text(pair.1.clone()))
+        .collect();
     let mut query = remote
-        .query(
-            &sql,
-            libsql::params_from_iter(pk.iter().map(|(_, v)| libsql::Value::Text(v.clone()))),
-        )
+        .query(&sql, libsql::params_from_iter(params))
         .await
         .map_err(|e| Error::Config(format!("remote read: {e}")))?;
     let Some(r) = query
@@ -317,14 +391,6 @@ async fn write_remote(
     Ok(n > 0)
 }
 
-fn delete_outbox(conn: &mut diesel::sqlite::SqliteConnection, id: i64) -> Result<()> {
-    diesel::sql_query("DELETE FROM sync_outbox WHERE id = ?1")
-        .bind::<BigInt, _>(id)
-        .execute(conn)
-        .map_err(|e| Error::Config(e.to_string()))?;
-    Ok(())
-}
-
 fn bump_attempt(conn: &mut diesel::sqlite::SqliteConnection, id: i64, attempt: i64) -> Result<()> {
     diesel::sql_query("UPDATE sync_outbox SET attempt = ?1 WHERE id = ?2")
         .bind::<BigInt, _>(attempt + 1)
@@ -334,31 +400,57 @@ fn bump_attempt(conn: &mut diesel::sqlite::SqliteConnection, id: i64, attempt: i
     Ok(())
 }
 
-pub async fn sync_outbox_batch(
+fn delete_outbox_rev(conn: &mut diesel::sqlite::SqliteConnection, id: i64, rev: i64) -> Result<()> {
+    diesel::sql_query("DELETE FROM sync_outbox WHERE id = ?1 AND revision = ?2")
+        .bind::<BigInt, _>(id)
+        .bind::<BigInt, _>(rev)
+        .execute(conn)
+        .map_err(|e| Error::Config(e.to_string()))?;
+    Ok(())
+}
+
+fn bump_attempt_rev(conn: &mut diesel::sqlite::SqliteConnection, id: i64, rev: i64) -> Result<()> {
+    diesel::sql_query(
+        "UPDATE sync_outbox SET attempt = attempt + 1 WHERE id = ?1 AND revision = ?2",
+    )
+    .bind::<BigInt, _>(id)
+    .bind::<BigInt, _>(rev)
+    .execute(conn)
+    .map_err(|e| Error::Config(e.to_string()))?;
+    Ok(())
+}
+
+fn prepare_outbox_batch(
     local: &mut diesel::sqlite::SqliteConnection,
-    _turso: &TursoStore,
-    remote: &libsql::Connection,
     limit: usize,
-) -> Result<SyncReport> {
-    let _ = super::schema::create_schema(local);
+    report: &mut SyncReport,
+) -> Result<PreparedBatch> {
     let rows: Vec<OutboxRow> = diesel::sql_query(
         "SELECT id, table_name, row_key, op, revision, attempt, created_at FROM sync_outbox ORDER BY id LIMIT ?1",
     )
     .bind::<BigInt, _>(limit as i64)
     .load(local)
     .map_err(|e| Error::Config(e.to_string()))?;
-    let mut report = SyncReport::default();
+    let mut col_cache: HashMap<String, Vec<(String, i64)>> = HashMap::new();
+    let mut table_sql = HashMap::new();
+    let mut items = Vec::with_capacity(rows.len());
     for ob in rows {
-        let _ = (ob.op.as_str(), ob.attempt, ob.created_at);
+        let _ = (ob.op.as_str(), ob.attempt);
         let pk = parse_row_key(&ob.row_key);
-        let cols = match columns(local, &ob.table_name) {
-            Ok(c) => c,
-            Err(e) => {
-                report.failed += 1;
-                report.errors.push(e.to_string());
-                let _ = bump_attempt(local, ob.id, ob.attempt);
-                continue;
-            }
+        let cols = match col_cache.get(&ob.table_name) {
+            Some(c) => c.clone(),
+            None => match columns(local, &ob.table_name) {
+                Ok(c) => {
+                    col_cache.insert(ob.table_name.clone(), c.clone());
+                    c
+                }
+                Err(e) => {
+                    report.failed += 1;
+                    report.errors.push(e.to_string());
+                    let _ = bump_attempt(local, ob.id, ob.attempt);
+                    continue;
+                }
+            },
         };
         let pk_cols: Vec<String> = cols
             .iter()
@@ -373,15 +465,51 @@ pub async fn sync_outbox_batch(
             let _ = bump_attempt(local, ob.id, ob.attempt);
             continue;
         }
-        if let Err(e) = ensure_remote_table(local, remote, &ob.table_name).await {
-            report.failed += 1;
-            report.errors.push(e.to_string());
-            let _ = bump_attempt(local, ob.id, ob.attempt);
-            continue;
+        if !table_sql.contains_key(&ob.table_name) {
+            match remote_ddl(local, &ob.table_name) {
+                Ok(Some(sql)) => {
+                    table_sql.insert(ob.table_name.clone(), sql);
+                }
+                Ok(None) => {
+                    report.failed += 1;
+                    report
+                        .errors
+                        .push(format!("tabel lokal tidak ada: {}", ob.table_name));
+                    let _ = bump_attempt(local, ob.id, ob.attempt);
+                    continue;
+                }
+                Err(e) => {
+                    report.failed += 1;
+                    report.errors.push(e.to_string());
+                    let _ = bump_attempt(local, ob.id, ob.attempt);
+                    continue;
+                }
+            }
         }
-        let tombstone = match local_row(local, &ob.table_name, &pk, &cols) {
-            Ok(Some(_)) => false,
-            Ok(None) => true,
+        let (row, tombstone) = match local_row(local, &ob.table_name, &pk, &cols) {
+            Ok(Some(r)) => (r, false),
+            Ok(None) => {
+                let cols_vals = pk_cols
+                    .iter()
+                    .map(|c| {
+                        let v = pk
+                            .iter()
+                            .find(|(k, _)| k == c)
+                            .map(|(_, v)| v.clone())
+                            .unwrap_or_default();
+                        (c.clone(), Some(v))
+                    })
+                    .collect();
+                (
+                    LocalRow {
+                        cols: cols_vals,
+                        revision: ob.revision,
+                        updated_at: ob.created_at,
+                        origin: "local".into(),
+                    },
+                    true,
+                )
+            }
             Err(e) => {
                 report.failed += 1;
                 report.errors.push(e.to_string());
@@ -389,77 +517,560 @@ pub async fn sync_outbox_batch(
                 continue;
             }
         };
-        let row = if tombstone {
-            let mut cols_vals = Vec::new();
-            for c in &pk_cols {
-                let v = pk
-                    .iter()
-                    .find(|(k, _)| k == c)
-                    .map(|(_, v)| v.clone())
-                    .unwrap_or_default();
-                cols_vals.push((c.clone(), Some(v)));
+        items.push(PreparedItem {
+            id: ob.id,
+            ob_revision: ob.revision,
+            table_name: ob.table_name,
+            pk,
+            pk_cols,
+            row,
+            tombstone,
+        });
+    }
+    Ok(PreparedBatch { items, table_sql })
+}
+
+async fn process_prepared(
+    batch: PreparedBatch,
+    remote: &libsql::Connection,
+) -> (Vec<Ack>, SyncReport) {
+    let mut report = SyncReport::default();
+    let mut acks = Vec::new();
+    let mut ensured: HashSet<String> = HashSet::new();
+    let mut failed_tables: HashSet<String> = HashSet::new();
+    for item in batch.items {
+        let table = &item.table_name;
+        if failed_tables.contains(table) {
+            report.failed += 1;
+            acks.push(Ack {
+                id: item.id,
+                revision: item.ob_revision,
+                bump: true,
+            });
+            continue;
+        }
+        if !ensured.contains(table) {
+            let Some(sql) = batch.table_sql.get(table).cloned() else {
+                report.failed += 1;
+                report
+                    .errors
+                    .push(format!("tabel lokal tidak ada: {table}"));
+                acks.push(Ack {
+                    id: item.id,
+                    revision: item.ob_revision,
+                    bump: true,
+                });
+                continue;
+            };
+            if let Err(e) = ensure_remote_ddl(remote, &sql).await {
+                report.failed += 1;
+                report.errors.push(e.to_string());
+                failed_tables.insert(table.clone());
+                acks.push(Ack {
+                    id: item.id,
+                    revision: item.ob_revision,
+                    bump: true,
+                });
+                continue;
             }
-            LocalRow {
-                cols: cols_vals,
-                revision: ob.revision,
-                updated_at: local_cell(local, &ob.table_name, &pk, "updated_at")
-                    .ok()
-                    .flatten()
-                    .and_then(|s| s.parse().ok())
-                    .unwrap_or(ob.created_at),
-                deleted: 1,
-                origin: local_cell(local, &ob.table_name, &pk, "origin")
-                    .ok()
-                    .flatten()
-                    .unwrap_or_else(|| "local".into()),
-            }
-        } else {
-            match local_row(local, &ob.table_name, &pk, &cols) {
-                Ok(Some(r)) => r,
-                _ => continue,
-            }
-        };
-        let remote_ge = match remote_newer_or_equal(remote, &ob.table_name, &pk, &row).await {
+            ensured.insert(table.clone());
+        }
+        let remote_ge = match remote_newer_or_equal(remote, table, &item.pk, &item.row).await {
             Ok(v) => v,
             Err(e) => {
                 report.failed += 1;
                 report.errors.push(e.to_string());
-                let _ = bump_attempt(local, ob.id, ob.attempt);
+                acks.push(Ack {
+                    id: item.id,
+                    revision: item.ob_revision,
+                    bump: true,
+                });
                 continue;
             }
         };
         if remote_ge == Some(true) {
             report.conflicts += 1;
             report.skipped += 1;
-            let _ = delete_outbox(local, ob.id);
+            acks.push(Ack {
+                id: item.id,
+                revision: item.ob_revision,
+                bump: false,
+            });
             continue;
         }
-        match write_remote(remote, &ob.table_name, &pk_cols, &row, tombstone).await {
+        match write_remote(remote, table, &item.pk_cols, &item.row, item.tombstone).await {
             Ok(true) => {
                 report.pushed += 1;
-                delete_outbox(local, ob.id)?;
+                acks.push(Ack {
+                    id: item.id,
+                    revision: item.ob_revision,
+                    bump: false,
+                });
             }
             Ok(false) => {
                 report.conflicts += 1;
                 report.skipped += 1;
-                delete_outbox(local, ob.id)?;
+                acks.push(Ack {
+                    id: item.id,
+                    revision: item.ob_revision,
+                    bump: false,
+                });
             }
             Err(e) => {
                 report.failed += 1;
                 report.errors.push(e.to_string());
-                bump_attempt(local, ob.id, ob.attempt)?;
+                acks.push(Ack {
+                    id: item.id,
+                    revision: item.ob_revision,
+                    bump: true,
+                });
             }
         }
     }
+    (acks, report)
+}
+
+fn apply_acks(local: &mut diesel::sqlite::SqliteConnection, acks: Vec<Ack>) -> Result<()> {
+    for ack in acks {
+        if ack.bump {
+            bump_attempt_rev(local, ack.id, ack.revision)?;
+        } else {
+            delete_outbox_rev(local, ack.id, ack.revision)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+pub async fn sync_outbox_batch(
+    local: &mut diesel::sqlite::SqliteConnection,
+    _turso: &TursoStore,
+    remote: &libsql::Connection,
+    limit: usize,
+) -> Result<SyncReport> {
+    let _ = super::schema::create_schema(local);
+    let mut report = SyncReport::default();
+    let batch = prepare_outbox_batch(local, limit, &mut report)?;
+    let (acks, net) = process_prepared(batch, remote).await;
+    merge_report(&mut report, net);
+    apply_acks(local, acks)?;
     Ok(report)
 }
 
+fn prepare_shared(
+    local: &Mutex<diesel::sqlite::SqliteConnection>,
+    limit: usize,
+    report: &mut SyncReport,
+) -> Result<PreparedBatch> {
+    let mut conn = lock_local(local);
+    prepare_outbox_batch(&mut conn, limit, report)
+}
+
+fn apply_acks_shared(
+    local: &Mutex<diesel::sqlite::SqliteConnection>,
+    acks: Vec<Ack>,
+) -> Result<()> {
+    let mut conn = lock_local(local);
+    apply_acks(&mut conn, acks)
+}
+
+pub async fn sync_outbox_batch_shared(
+    local: &Mutex<diesel::sqlite::SqliteConnection>,
+    _turso: &TursoStore,
+    remote: &libsql::Connection,
+    limit: usize,
+) -> Result<SyncReport> {
+    let mut report = SyncReport::default();
+    let batch = prepare_shared(local, limit, &mut report)?;
+    let (acks, net) = process_prepared(batch, remote).await;
+    merge_report(&mut report, net);
+    apply_acks_shared(local, acks)?;
+    Ok(report)
+}
+
+fn meta_int(conn: &mut diesel::sqlite::SqliteConnection, key: &str) -> Result<Option<i64>> {
+    let rows: Vec<MetaIntRow> =
+        diesel::sql_query("SELECT value_int AS n FROM sync_meta WHERE \"key\" = ?1")
+            .bind::<Text, _>(key)
+            .load(conn)
+            .map_err(|e| Error::Config(e.to_string()))?;
+    Ok(rows.into_iter().next().and_then(|r| r.n))
+}
+
+fn set_meta_int(conn: &mut diesel::sqlite::SqliteConnection, key: &str, value: i64) -> Result<()> {
+    diesel::sql_query(
+        "INSERT INTO sync_meta (\"key\", value_int, value_text) VALUES (?1, ?2, NULL)
+         ON CONFLICT(\"key\") DO UPDATE SET value_int = excluded.value_int",
+    )
+    .bind::<Text, _>(key)
+    .bind::<BigInt, _>(value)
+    .execute(conn)
+    .map_err(|e| Error::Config(e.to_string()))?;
+    Ok(())
+}
+
+fn bump_next_revision(conn: &mut diesel::sqlite::SqliteConnection, seen: i64) -> Result<()> {
+    let current = meta_int(conn, "next_revision")?.unwrap_or(0);
+    if seen > current {
+        set_meta_int(conn, "next_revision", seen)?;
+    }
+    Ok(())
+}
+
+fn seed_outbox_once_conn(conn: &mut diesel::sqlite::SqliteConnection, now: i64) -> Result<()> {
+    if meta_int(conn, "turso_seed")? == Some(1) {
+        return Ok(());
+    }
+    let mut max_rev = meta_int(conn, "next_revision")?.unwrap_or(0);
+    diesel::sql_query("BEGIN IMMEDIATE")
+        .execute(conn)
+        .map_err(|e| Error::Config(e.to_string()))?;
+    let res = (|| -> Result<()> {
+        for (table, _) in super::schema::SYNCED_TABLES {
+            let cols = columns(conn, table)?;
+            let pk_cols: Vec<String> = cols
+                .iter()
+                .filter(|(_, p)| *p > 0)
+                .map(|(c, _)| c.clone())
+                .collect();
+            if pk_cols.is_empty() {
+                continue;
+            }
+            let exprs: Vec<String> = pk_cols
+                .iter()
+                .map(|c| {
+                    format!(
+                        "'{}=' || replace(replace(CAST({} AS TEXT), '%', '%25'), char(31), '%1F')",
+                        c.replace('\'', "''"),
+                        q(c)
+                    )
+                })
+                .collect();
+            let sql = format!(
+                "SELECT {} AS row_key, revision AS rev FROM {}",
+                exprs.join(" || char(31) || "),
+                q(table)
+            );
+            let rows: Vec<SeedRow> = diesel::sql_query(sql)
+                .load(conn)
+                .map_err(|e| Error::Config(format!("seed {table}: {e}")))?;
+            for row in rows {
+                max_rev = max_rev.max(row.rev);
+                let rev = row.rev.max(1);
+                diesel::sql_query(
+                    "INSERT INTO sync_outbox (table_name, row_key, op, revision, attempt, created_at)
+                     VALUES (?1, ?2, 'upsert', ?3, 0, ?4)
+                     ON CONFLICT(table_name, row_key) DO NOTHING",
+                )
+                .bind::<Text, _>(table)
+                .bind::<Text, _>(&row.row_key)
+                .bind::<BigInt, _>(rev)
+                .bind::<BigInt, _>(now)
+                .execute(conn)
+                .map_err(|e| Error::Config(format!("seed outbox {table}: {e}")))?;
+            }
+        }
+        Ok(())
+    })();
+    match res {
+        Ok(()) => {
+            diesel::sql_query("COMMIT")
+                .execute(conn)
+                .map_err(|e| Error::Config(e.to_string()))?;
+            bump_next_revision(conn, max_rev)?;
+            Ok(())
+        }
+        Err(e) => {
+            let _ = diesel::sql_query("ROLLBACK").execute(conn);
+            Err(e)
+        }
+    }
+}
+
+pub(super) fn seed_outbox_once(
+    local: &Mutex<diesel::sqlite::SqliteConnection>,
+    now: i64,
+) -> Result<()> {
+    let mut conn = lock_local(local);
+    seed_outbox_once_conn(&mut conn, now)
+}
+
+fn mark_seeded_conn(conn: &mut diesel::sqlite::SqliteConnection) -> Result<()> {
+    set_meta_int(conn, "turso_seed", 1)
+}
+
+fn mark_seeded_shared(local: &Mutex<diesel::sqlite::SqliteConnection>) -> Result<()> {
+    let mut conn = lock_local(local);
+    mark_seeded_conn(&mut conn)
+}
+
+fn collect_table_metas(conn: &mut diesel::sqlite::SqliteConnection) -> Result<Vec<TableMeta>> {
+    let mut out = Vec::new();
+    for (table, _) in super::schema::SYNCED_TABLES {
+        let cols = columns(conn, table)?;
+        let pk_cols = cols
+            .iter()
+            .filter(|(_, p)| *p > 0)
+            .map(|(c, _)| c.clone())
+            .collect();
+        let ddl = remote_ddl(conn, table)?;
+        out.push(TableMeta {
+            name: (*table).to_string(),
+            cols: cols.into_iter().map(|(c, _)| c).collect(),
+            pk_cols,
+            ddl,
+        });
+    }
+    Ok(out)
+}
+
+fn collect_table_metas_shared(
+    local: &Mutex<diesel::sqlite::SqliteConnection>,
+) -> Result<Vec<TableMeta>> {
+    let mut conn = lock_local(local);
+    collect_table_metas(&mut conn)
+}
+
+async fn ensure_all_remote_tables(metas: &[TableMeta], remote: &libsql::Connection) -> Result<()> {
+    for meta in metas {
+        if let Some(ddl) = &meta.ddl {
+            ensure_remote_ddl(remote, ddl).await?;
+        }
+    }
+    Ok(())
+}
+
+fn sql_literal(v: &libsql::Value) -> String {
+    match v {
+        libsql::Value::Null => "NULL".into(),
+        libsql::Value::Integer(i) => i.to_string(),
+        libsql::Value::Real(f) => {
+            if f.is_finite() {
+                f.to_string()
+            } else {
+                "NULL".into()
+            }
+        }
+        libsql::Value::Text(s) => format!("'{}'", s.replace('\'', "''")),
+        libsql::Value::Blob(b) => {
+            let hex: String = b.iter().map(|x| format!("{x:02X}")).collect();
+            format!("X'{hex}'")
+        }
+    }
+}
+
+fn value_text(v: &libsql::Value) -> String {
+    match v {
+        libsql::Value::Null => String::new(),
+        libsql::Value::Integer(i) => i.to_string(),
+        libsql::Value::Real(f) => f.to_string(),
+        libsql::Value::Text(s) => s.clone(),
+        libsql::Value::Blob(b) => b.iter().map(|x| format!("{x:02x}")).collect(),
+    }
+}
+
+fn value_i64(v: &libsql::Value) -> i64 {
+    match v {
+        libsql::Value::Integer(i) => *i,
+        libsql::Value::Real(f) => *f as i64,
+        libsql::Value::Text(s) => s.parse().unwrap_or(0),
+        _ => 0,
+    }
+}
+
+async fn fetch_remote_table(
+    meta: &TableMeta,
+    remote: &libsql::Connection,
+) -> Result<Vec<Vec<libsql::Value>>> {
+    let cols: Vec<String> = meta.cols.iter().map(|c| q(c)).collect();
+    let sql = format!("SELECT {} FROM {}", cols.join(","), q(&meta.name));
+    let mut rows = remote
+        .query(&sql, ())
+        .await
+        .map_err(|e| Error::Config(format!("remote pull {}: {e}", meta.name)))?;
+    let mut out = Vec::new();
+    while let Some(row) = rows
+        .next()
+        .await
+        .map_err(|e| Error::Config(format!("remote pull next {}: {e}", meta.name)))?
+    {
+        let mut vals = Vec::with_capacity(meta.cols.len());
+        for i in 0..meta.cols.len() {
+            vals.push(
+                row.get_value(i as i32)
+                    .map_err(|e| Error::Config(format!("remote pull value {}: {e}", meta.name)))?,
+            );
+        }
+        out.push(vals);
+    }
+    Ok(out)
+}
+
+fn merge_remote_rows(
+    conn: &mut diesel::sqlite::SqliteConnection,
+    meta: &TableMeta,
+    rows: Vec<Vec<libsql::Value>>,
+) -> Result<(bool, i64)> {
+    if meta.pk_cols.is_empty() {
+        return Ok((false, 0));
+    }
+    let idx_of = |name: &str| meta.cols.iter().position(|c| c == name);
+    let rev_idx = idx_of("revision");
+    let updated_idx = idx_of("updated_at");
+    let deleted_idx = idx_of("deleted");
+    let origin_idx = idx_of("origin");
+    let pk_indices: Vec<usize> = meta
+        .pk_cols
+        .iter()
+        .map(|c| {
+            idx_of(c).ok_or_else(|| Error::Config(format!("kolom pk {c} hilang di {}", meta.name)))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let mut changed = false;
+    let mut max_rev = 0;
+    for vals in rows {
+        if vals.len() != meta.cols.len() {
+            continue;
+        }
+        let pk: Vec<(String, String)> = meta
+            .pk_cols
+            .iter()
+            .zip(pk_indices.iter())
+            .map(|(c, &i)| (c.clone(), value_text(&vals[i])))
+            .collect();
+        let remote_rev = rev_idx.map(|i| value_i64(&vals[i])).unwrap_or(0);
+        let remote_updated = updated_idx.map(|i| value_i64(&vals[i])).unwrap_or(0);
+        let remote_deleted = deleted_idx.map(|i| value_i64(&vals[i])).unwrap_or(0);
+        let remote_origin = origin_idx.map(|i| value_text(&vals[i])).unwrap_or_default();
+        max_rev = max_rev.max(remote_rev);
+        let local_rev =
+            local_cell(conn, &meta.name, &pk, "revision")?.and_then(|s| s.parse::<i64>().ok());
+        let local_tuple = match local_rev {
+            Some(r) => {
+                let u = local_cell(conn, &meta.name, &pk, "updated_at")?
+                    .and_then(|s| s.parse().ok())
+                    .unwrap_or(0);
+                let o = local_cell(conn, &meta.name, &pk, "origin")?.unwrap_or_default();
+                Some((r, u, o))
+            }
+            None => None,
+        };
+        let remote_tuple = (remote_rev, remote_updated, remote_origin.clone());
+        if local_tuple.as_ref().is_some_and(|l| *l >= remote_tuple) {
+            continue;
+        }
+        if local_tuple.is_none() && remote_deleted != 0 {
+            continue;
+        }
+        let where_sql = pk
+            .iter()
+            .map(|(k, v)| format!("CAST({} AS TEXT) = '{}'", q(k), v.replace('\'', "''")))
+            .collect::<Vec<_>>()
+            .join(" AND ");
+        if remote_deleted != 0 {
+            let sql = format!("DELETE FROM {} WHERE {}", q(&meta.name), where_sql);
+            diesel::sql_query(sql)
+                .execute(conn)
+                .map_err(|e| Error::Config(format!("merge delete {}: {e}", meta.name)))?;
+            changed = true;
+            continue;
+        }
+        let col_sql: Vec<String> = meta.cols.iter().map(|c| q(c)).collect();
+        let val_sql: Vec<String> = vals.iter().map(sql_literal).collect();
+        let updates: Vec<String> = meta
+            .cols
+            .iter()
+            .filter(|c| !meta.pk_cols.contains(c))
+            .map(|c| format!("{} = excluded.{}", q(c), q(c)))
+            .collect();
+        let conflict = meta
+            .pk_cols
+            .iter()
+            .map(|c| q(c))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let sql = if updates.is_empty() {
+            format!(
+                "INSERT INTO {} ({}) VALUES ({}) ON CONFLICT({}) DO NOTHING",
+                q(&meta.name),
+                col_sql.join(","),
+                val_sql.join(","),
+                conflict
+            )
+        } else {
+            format!(
+                "INSERT INTO {} ({}) VALUES ({}) ON CONFLICT({}) DO UPDATE SET {}",
+                q(&meta.name),
+                col_sql.join(","),
+                val_sql.join(","),
+                conflict,
+                updates.join(", ")
+            )
+        };
+        diesel::sql_query(sql)
+            .execute(conn)
+            .map_err(|e| Error::Config(format!("merge upsert {}: {e}", meta.name)))?;
+        changed = true;
+    }
+    Ok((changed, max_rev))
+}
+
+fn merge_remote_table_shared(
+    local: &Mutex<diesel::sqlite::SqliteConnection>,
+    meta: &TableMeta,
+    rows: Vec<Vec<libsql::Value>>,
+) -> Result<(bool, i64)> {
+    let mut conn = lock_local(local);
+    let (table_changed, max_rev) = merge_remote_rows(&mut conn, meta, rows)?;
+    bump_next_revision(&mut conn, max_rev)?;
+    Ok((table_changed, max_rev))
+}
+
+async fn pull_remote_shared(
+    local: &Mutex<diesel::sqlite::SqliteConnection>,
+    remote: &libsql::Connection,
+    metas: &[TableMeta],
+) -> Result<bool> {
+    let mut changed = false;
+    for meta in metas {
+        let rows = fetch_remote_table(meta, remote).await?;
+        if rows.is_empty() {
+            continue;
+        }
+        let (table_changed, _) = merge_remote_table_shared(local, meta, rows)?;
+        changed |= table_changed;
+    }
+    Ok(changed)
+}
+
+#[cfg(test)]
+async fn pull_remote_conn(
+    local: &mut diesel::sqlite::SqliteConnection,
+    remote: &libsql::Connection,
+    metas: &[TableMeta],
+) -> Result<()> {
+    for meta in metas {
+        let rows = fetch_remote_table(meta, remote).await?;
+        if rows.is_empty() {
+            continue;
+        }
+        let (_, max_rev) = merge_remote_rows(local, meta, rows)?;
+        bump_next_revision(local, max_rev)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
 pub async fn boot_merge_relational(
     local: &mut diesel::sqlite::SqliteConnection,
     turso: &TursoStore,
     remote: &libsql::Connection,
 ) -> Result<()> {
     turso.ensure_relational_tables(remote).await?;
+    let now = now_ms();
+    seed_outbox_once_conn(local, now)?;
+    let metas = collect_table_metas(local)?;
+    ensure_all_remote_tables(&metas, remote).await?;
     loop {
         let r = sync_outbox_batch(local, turso, remote, 100).await?;
         if r.failed > 0 {
@@ -469,9 +1080,54 @@ pub async fn boot_merge_relational(
             break;
         }
     }
+    mark_seeded_conn(local)?;
+    pull_remote_conn(local, remote, &metas).await?;
     Ok(())
 }
 
+pub async fn boot_merge_relational_shared(
+    local: &Mutex<diesel::sqlite::SqliteConnection>,
+    turso: &TursoStore,
+    remote: &libsql::Connection,
+) -> Result<()> {
+    turso.ensure_relational_tables(remote).await?;
+    let now = now_ms();
+    seed_outbox_once(local, now)?;
+    let metas = collect_table_metas_shared(local)?;
+    ensure_all_remote_tables(&metas, remote).await?;
+    loop {
+        let r = sync_outbox_batch_shared(local, turso, remote, 100).await?;
+        if r.failed > 0 {
+            return Err(Error::Config(r.errors.join("; ")));
+        }
+        if r.pushed + r.skipped + r.conflicts == 0 {
+            break;
+        }
+    }
+    mark_seeded_shared(local)?;
+    pull_remote_shared(local, remote, &metas).await?;
+    Ok(())
+}
+
+pub async fn drain_outbox_relational(
+    local: &Mutex<diesel::sqlite::SqliteConnection>,
+    turso: &TursoStore,
+    remote: &libsql::Connection,
+) -> Result<SyncReport> {
+    let mut total = SyncReport::default();
+    loop {
+        let r = sync_outbox_batch_shared(local, turso, remote, 100).await?;
+        let done = r.pushed + r.skipped + r.conflicts == 0;
+        let failed = r.failed > 0;
+        merge_report(&mut total, r);
+        if done || failed {
+            break;
+        }
+    }
+    Ok(total)
+}
+
+#[cfg(test)]
 pub async fn purge_turso_legacy(
     local: &mut diesel::sqlite::SqliteConnection,
     _turso: &TursoStore,
@@ -505,6 +1161,60 @@ pub async fn purge_turso_legacy(
                 .bind::<Text, _>(&row.kind)
                 .execute(local)
                 .map_err(|e| Error::Config(e.to_string()))?;
+            n += 1;
+        }
+    }
+    Ok(n)
+}
+
+fn cleanup_rows_shared(local: &Mutex<diesel::sqlite::SqliteConnection>) -> Result<Vec<CleanupRow>> {
+    let mut conn = lock_local(local);
+    diesel::sql_query(
+        "SELECT path, kind FROM migration_cleanup WHERE kind IN ('turso_store','turso_file')",
+    )
+    .load(&mut *conn)
+    .map_err(|e| Error::Config(e.to_string()))
+}
+
+fn delete_cleanup_marker_shared(
+    local: &Mutex<diesel::sqlite::SqliteConnection>,
+    path: &str,
+    kind: &str,
+) -> Result<()> {
+    let mut conn = lock_local(local);
+    diesel::sql_query("DELETE FROM migration_cleanup WHERE path = ?1 AND kind = ?2")
+        .bind::<Text, _>(path)
+        .bind::<Text, _>(kind)
+        .execute(&mut *conn)
+        .map_err(|e| Error::Config(e.to_string()))?;
+    Ok(())
+}
+
+pub async fn purge_turso_legacy_shared(
+    local: &Mutex<diesel::sqlite::SqliteConnection>,
+    _turso: &TursoStore,
+    remote: &libsql::Connection,
+) -> Result<usize> {
+    let rows = cleanup_rows_shared(local)?;
+    let mut n = 0;
+    for row in rows {
+        let ok = if row.kind == "turso_store" {
+            let key = row.path.strip_prefix("turso:store:").unwrap_or(&row.path);
+            remote
+                .execute("DELETE FROM stores WHERE key = ?1", [key])
+                .await
+                .map_err(|e| Error::Config(format!("purge store: {e}")))?;
+            true
+        } else {
+            let path = row.path.strip_prefix("turso:file:").unwrap_or(&row.path);
+            remote
+                .execute("DELETE FROM database_files WHERE path = ?1", [path])
+                .await
+                .map_err(|e| Error::Config(format!("purge file: {e}")))?;
+            true
+        };
+        if ok {
+            delete_cleanup_marker_shared(local, &row.path, &row.kind)?;
             n += 1;
         }
     }
@@ -740,6 +1450,110 @@ mod tests {
             .load(&mut l)
             .unwrap();
         assert_eq!(a[0].attempt, 1);
+    }
+
+    #[tokio::test]
+    async fn clear_users_syncs_tombstones_instead_of_resurrecting_remote_rows() {
+        let mut l = local();
+        super::super::mutations::apply_mutations(
+            &mut l,
+            &[
+                Mutation::SetUser {
+                    jid: "628111".into(),
+                    data: serde_json::json!({"koin": 1}),
+                },
+                Mutation::SetUser {
+                    jid: "628222".into(),
+                    data: serde_json::json!({"koin": 2}),
+                },
+            ],
+            10,
+        )
+        .unwrap();
+        let (t, r) = remote().await;
+        let rep = sync_outbox_batch(&mut l, &t, &r, 100).await.unwrap();
+        assert_eq!(rep.failed, 0, "{rep:?}");
+        super::super::mutations::apply_mutations(&mut l, &[Mutation::ClearUsers], 20).unwrap();
+        assert!(outbox_count(&mut l) >= 2);
+        let rep = sync_outbox_batch(&mut l, &t, &r, 100).await.unwrap();
+        assert_eq!(rep.failed, 0, "{rep:?}");
+        assert_eq!(outbox_count(&mut l), 0);
+        let mut rows = r
+            .query("SELECT COUNT(*) FROM users WHERE deleted = 0", ())
+            .await
+            .unwrap();
+        assert_eq!(
+            rows.next().await.unwrap().unwrap().get::<i64>(0).unwrap(),
+            0
+        );
+    }
+
+    #[tokio::test]
+    async fn id_pk_mutations_sync_with_valid_row_keys() {
+        let mut l = local();
+        super::super::mutations::apply_mutations(
+            &mut l,
+            &[
+                Mutation::SetUser {
+                    jid: "628111".into(),
+                    data: serde_json::json!({"koin": 1}),
+                },
+                Mutation::SetGroup {
+                    jid: "120363@g.us".into(),
+                    data: serde_json::json!({"name": "G"}),
+                },
+                Mutation::AddPetStorage {
+                    jid: "628111".into(),
+                    pet_type: "cat".into(),
+                    name: "Miu".into(),
+                    level: 1,
+                    exp: 0,
+                    hunger: 0,
+                    attack: Some(1),
+                    defense: Some(1),
+                    luck: Some(1),
+                    birth_date: 10,
+                },
+                Mutation::StartExpedition {
+                    jid: "628111".into(),
+                    kind: "forest".into(),
+                    started_at: 10,
+                    duration: 60,
+                },
+                Mutation::AddGroupWarning {
+                    jid: "120363@g.us".into(),
+                    user_key: "628111".into(),
+                    reason: "spam".into(),
+                    created_by: None,
+                    created_at: 10,
+                },
+                Mutation::SetNotifSchedule {
+                    id: None,
+                    user_key: "628111".into(),
+                    chat_jid: "120363@g.us".into(),
+                    schedule_kind: "daily".into(),
+                    schedule_time: "07:00".into(),
+                    menu: Some("nasi".into()),
+                },
+            ],
+            10,
+        )
+        .unwrap();
+        let (t, r) = remote().await;
+        let rep = sync_outbox_batch(&mut l, &t, &r, 100).await.unwrap();
+        assert_eq!(rep.failed, 0, "{rep:?}");
+        assert_eq!(outbox_count(&mut l), 0);
+        let mut ddl_checks = vec![
+            "SELECT COUNT(*) FROM user_pet_storage",
+            "SELECT COUNT(*) FROM user_expeditions",
+            "SELECT COUNT(*) FROM group_warnings",
+            "SELECT COUNT(*) FROM notif_schedules",
+        ];
+        for sql in ddl_checks.drain(..) {
+            let mut rows = r.query(sql, ()).await.unwrap();
+            let row = rows.next().await.unwrap().unwrap();
+            assert_eq!(row.get::<i64>(0).unwrap(), 1, "{sql}");
+        }
     }
 
     #[tokio::test]
