@@ -53,6 +53,18 @@ struct ColInfo {
 }
 
 #[derive(QueryableByName)]
+struct ColDef {
+    #[diesel(sql_type = Text)]
+    name: String,
+    #[diesel(sql_type = Nullable<Text>)]
+    ty: Option<String>,
+    #[diesel(sql_type = BigInt)]
+    nn: i64,
+    #[diesel(sql_type = Nullable<Text>)]
+    dflt: Option<String>,
+}
+
+#[derive(QueryableByName)]
 struct CellRow {
     #[diesel(sql_type = BigInt)]
     has: i64,
@@ -110,6 +122,7 @@ struct PreparedItem {
     pk_cols: Vec<String>,
     row: LocalRow,
     tombstone: bool,
+    tombstone_cols: Vec<(String, libsql::Value)>,
 }
 
 struct PreparedBatch {
@@ -152,6 +165,46 @@ fn columns(conn: &mut diesel::sqlite::SqliteConnection, table: &str) -> Result<V
         .load(conn)
         .map_err(|e| Error::Config(e.to_string()))?;
     Ok(rows.into_iter().map(|r| (r.name, r.pk)).collect())
+}
+
+fn tombstone_fill_columns(
+    conn: &mut diesel::sqlite::SqliteConnection,
+    table: &str,
+    pk_cols: &[String],
+) -> Result<Vec<(String, libsql::Value)>> {
+    let defs: Vec<ColDef> = diesel::sql_query(
+        "SELECT name, \"type\" AS ty, \"notnull\" AS nn, dflt_value AS dflt FROM pragma_table_info(?1)",
+    )
+    .bind::<Text, _>(table)
+    .load(conn)
+    .map_err(|e| Error::Config(e.to_string()))?;
+    let mut out = Vec::new();
+    for def in defs {
+        if def.nn == 0
+            || def.dflt.is_some()
+            || pk_cols.contains(&def.name)
+            || matches!(
+                def.name.as_str(),
+                "updated_at" | "revision" | "deleted" | "origin"
+            )
+        {
+            continue;
+        }
+        let ty = def.ty.unwrap_or_default().to_ascii_uppercase();
+        let value = if table == "settings_typed" && def.name == "kind" {
+            libsql::Value::Text("null".into())
+        } else if ty.contains("INT") {
+            libsql::Value::Integer(0)
+        } else if ty.contains("REAL") || ty.contains("FLOA") || ty.contains("DOUB") {
+            libsql::Value::Real(0.0)
+        } else if ty.contains("BLOB") {
+            libsql::Value::Blob(Vec::new())
+        } else {
+            libsql::Value::Text(String::new())
+        };
+        out.push((def.name, value));
+    }
+    Ok(out)
 }
 
 pub(super) fn parse_row_key(key: &str) -> Vec<(String, String)> {
@@ -298,8 +351,42 @@ async fn write_remote(
     pk_cols: &[String],
     row: &LocalRow,
     tombstone: bool,
+    tombstone_cols: &[(String, libsql::Value)],
+    remote_exists: bool,
 ) -> Result<bool> {
     if tombstone {
+        let where_sql = pk_cols
+            .iter()
+            .enumerate()
+            .map(|(i, c)| format!("CAST({} AS TEXT) = ?{}", q(c), i + 4))
+            .collect::<Vec<_>>()
+            .join(" AND ");
+        if remote_exists {
+            let update_sql = format!(
+                "UPDATE {} SET updated_at = ?1, revision = ?2, deleted = 1, origin = ?3 WHERE {} AND (revision < ?2 OR (revision = ?2 AND (updated_at < ?1 OR (updated_at = ?1 AND origin <= ?3))))",
+                q(table),
+                where_sql
+            );
+            let mut vals = vec![
+                libsql::Value::Integer(row.updated_at),
+                libsql::Value::Integer(row.revision),
+                libsql::Value::Text(row.origin.clone()),
+            ];
+            for c in pk_cols {
+                let v = row
+                    .cols
+                    .iter()
+                    .find(|(n, _)| n == c)
+                    .and_then(|(_, v)| v.clone())
+                    .unwrap_or_default();
+                vals.push(libsql::Value::Text(v));
+            }
+            let n = remote
+                .execute(&update_sql, libsql::params_from_iter(vals))
+                .await
+                .map_err(|e| Error::Config(format!("remote tombstone: {e}")))?;
+            return Ok(n > 0);
+        }
         let mut cols: Vec<String> = pk_cols.iter().map(|c| q(c)).collect();
         let mut vals: Vec<libsql::Value> = Vec::new();
         for c in pk_cols {
@@ -310,6 +397,10 @@ async fn write_remote(
                 .and_then(|(_, v)| v.clone())
                 .unwrap_or_default();
             vals.push(libsql::Value::Text(v));
+        }
+        for (name, value) in tombstone_cols {
+            cols.push(q(name));
+            vals.push(value.clone());
         }
         cols.extend([q("updated_at"), q("revision"), q("deleted"), q("origin")]);
         vals.push(libsql::Value::Integer(row.updated_at));
@@ -344,10 +435,11 @@ async fn write_remote(
             q(table),
             q(table)
         );
-        let n = remote
-            .execute(&sql, libsql::params_from_iter(vals))
-            .await
-            .map_err(|e| Error::Config(format!("remote tombstone: {e}")))?;
+        let n = match remote.execute(&sql, libsql::params_from_iter(vals)).await {
+            Ok(n) => n,
+            Err(e) if e.to_string().contains("SQLITE_CONSTRAINT") => return Ok(true),
+            Err(e) => return Err(Error::Config(format!("remote tombstone: {e}"))),
+        };
         return Ok(n > 0);
     }
     let cols: Vec<String> = row.cols.iter().map(|(c, _)| q(c)).collect();
@@ -432,6 +524,7 @@ fn prepare_outbox_batch(
     .load(local)
     .map_err(|e| Error::Config(e.to_string()))?;
     let mut col_cache: HashMap<String, Vec<(String, i64)>> = HashMap::new();
+    let mut tombstone_cache: HashMap<String, Vec<(String, libsql::Value)>> = HashMap::new();
     let mut table_sql = HashMap::new();
     let mut items = Vec::with_capacity(rows.len());
     for ob in rows {
@@ -486,9 +579,25 @@ fn prepare_outbox_batch(
                 }
             }
         }
-        let (row, tombstone) = match local_row(local, &ob.table_name, &pk, &cols) {
-            Ok(Some(r)) => (r, false),
+        let (row, tombstone, tombstone_cols) = match local_row(local, &ob.table_name, &pk, &cols) {
+            Ok(Some(r)) => (r, false, Vec::new()),
             Ok(None) => {
+                let fill = match tombstone_cache.get(&ob.table_name) {
+                    Some(v) => v.clone(),
+                    None => {
+                        let v = match tombstone_fill_columns(local, &ob.table_name, &pk_cols) {
+                            Ok(v) => v,
+                            Err(e) => {
+                                report.failed += 1;
+                                report.errors.push(e.to_string());
+                                let _ = bump_attempt(local, ob.id, ob.attempt);
+                                continue;
+                            }
+                        };
+                        tombstone_cache.insert(ob.table_name.clone(), v.clone());
+                        v
+                    }
+                };
                 let cols_vals = pk_cols
                     .iter()
                     .map(|c| {
@@ -508,6 +617,7 @@ fn prepare_outbox_batch(
                         origin: "local".into(),
                     },
                     true,
+                    fill,
                 )
             }
             Err(e) => {
@@ -525,6 +635,7 @@ fn prepare_outbox_batch(
             pk_cols,
             row,
             tombstone,
+            tombstone_cols,
         });
     }
     Ok(PreparedBatch { items, table_sql })
@@ -598,7 +709,18 @@ async fn process_prepared(
             });
             continue;
         }
-        match write_remote(remote, table, &item.pk_cols, &item.row, item.tombstone).await {
+        let remote_exists = remote_ge.is_some();
+        match write_remote(
+            remote,
+            table,
+            &item.pk_cols,
+            &item.row,
+            item.tombstone,
+            &item.tombstone_cols,
+            remote_exists,
+        )
+        .await
+        {
             Ok(true) => {
                 report.pushed += 1;
                 acks.push(Ack {
@@ -1450,6 +1572,46 @@ mod tests {
             .load(&mut l)
             .unwrap();
         assert_eq!(a[0].attempt, 1);
+    }
+
+    #[tokio::test]
+    async fn tombstone_handles_lid_cache_not_null_for_existing_and_missing_remote_rows() {
+        let mut l = local();
+        super::super::mutations::apply_mutations(
+            &mut l,
+            &[Mutation::UpsertLidCache {
+                lid: "1@lid".into(),
+                pn: "6281".into(),
+            }],
+            10,
+        )
+        .unwrap();
+        let (t, r) = remote().await;
+        let rep = sync_outbox_batch(&mut l, &t, &r, 100).await.unwrap();
+        assert_eq!(rep.failed, 0, "{rep:?}");
+
+        diesel::sql_query("DELETE FROM lid_cache WHERE lid = '1@lid'")
+            .execute(&mut l)
+            .unwrap();
+        diesel::sql_query("INSERT INTO sync_outbox (table_name, row_key, op, revision, attempt, created_at) VALUES ('lid_cache', 'lid=1@lid', 'delete', 50, 0, 50), ('lid_cache', 'lid=2@lid', 'delete', 51, 0, 51)")
+            .execute(&mut l)
+            .unwrap();
+        let rep = sync_outbox_batch(&mut l, &t, &r, 100).await.unwrap();
+        assert_eq!(rep.failed, 0, "{rep:?}");
+        assert_eq!(outbox_count(&mut l), 0);
+
+        let mut rows = r
+            .query("SELECT lid, pn, deleted FROM lid_cache ORDER BY lid", ())
+            .await
+            .unwrap();
+        let first = rows.next().await.unwrap().unwrap();
+        assert_eq!(first.get::<String>(0).unwrap(), "1@lid");
+        assert_eq!(first.get::<String>(1).unwrap(), "6281");
+        assert_eq!(first.get::<i64>(2).unwrap(), 1);
+        let second = rows.next().await.unwrap().unwrap();
+        assert_eq!(second.get::<String>(0).unwrap(), "2@lid");
+        assert_eq!(second.get::<String>(1).unwrap(), "");
+        assert_eq!(second.get::<i64>(2).unwrap(), 1);
     }
 
     #[tokio::test]
