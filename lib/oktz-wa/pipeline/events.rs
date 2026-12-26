@@ -244,6 +244,7 @@ impl Pipeline {
             s.clear();
             s.shrink_to_fit();
         }
+        self.ctx.clear_caches();
         {
             self.spam.lock().unwrap_or_else(|e| e.into_inner()).clear();
             self.auto_work_limiter

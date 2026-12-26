@@ -293,10 +293,67 @@ pub fn capprem_from(settings: Option<&Value>, name: &str) -> Option<bool> {
 /// `Clone` dipakai runtime: satu pipeline hidup sudah menempel ke bus event,
 /// jadi saat `Event::Connected` datang lagi (reconnect) pipeline itu yang
 /// dipakai ulang, bukan yang dibangun ulang dari store yang sudah terbaca.
+struct RowCache<V> {
+    map: HashMap<String, V>,
+    order: VecDeque<String>,
+    cap: usize,
+}
+
+impl<V: Clone> RowCache<V> {
+    fn new(cap: usize) -> Self {
+        Self {
+            map: HashMap::new(),
+            order: VecDeque::new(),
+            cap,
+        }
+    }
+
+    fn get(&self, key: &str) -> Option<V> {
+        self.map.get(key).cloned()
+    }
+
+    fn insert(&mut self, key: String, value: V) {
+        let cache_key = key.clone();
+        if let std::collections::hash_map::Entry::Occupied(mut e) = self.map.entry(key) {
+            e.insert(value);
+            return;
+        }
+        if self.map.len() >= self.cap
+            && let Some(old) = self.order.pop_front()
+        {
+            self.map.remove(&old);
+        }
+        self.order.push_back(cache_key.clone());
+        self.map.insert(cache_key, value);
+    }
+
+    fn remove(&mut self, key: &str) {
+        if self.map.remove(key).is_some()
+            && let Some(pos) = self.order.iter().position(|k| k == key)
+        {
+            self.order.remove(pos);
+        }
+    }
+
+    fn clear(&mut self) {
+        self.map.clear();
+        self.map.shrink_to_fit();
+        self.order.clear();
+        self.order.shrink_to_fit();
+    }
+
+    #[cfg(test)]
+    fn capacity(&self) -> usize {
+        self.map.capacity()
+    }
+}
+
+const USER_CACHE_CAP: usize = 512;
+const GROUP_CACHE_CAP: usize = 64;
+
 #[derive(Clone)]
 pub struct StoreContext {
-    /// Apa yang dibaca pipeline sekarang. Ditukar penuh oleh
-    /// [`StoreContext::apply`] setiap kali mutasi ditulis.
+    /// Snapshot in-memory untuk mode non-relasional (test/legacy sqlite).
     snapshot: Arc<RwLock<Arc<JsonStore>>>,
     /// Backend SQLite lokal; `None` hanya untuk test/konstruksi JsonStore.
     sqlite: Option<Arc<Mutex<SqliteBackend>>>,
@@ -314,6 +371,11 @@ pub struct StoreContext {
     /// Cache `(users, premium, groups)` untuk snapshot aktif; invalid saat
     /// snapshot berubah.
     totals: Arc<Mutex<Option<(usize, usize, usize)>>>,
+    /// Cache row relasional bounded; tidak dipakai mode JsonStore/test.
+    user_cache: Arc<Mutex<RowCache<Value>>>,
+    group_cache: Arc<Mutex<RowCache<Value>>>,
+    settings_cache: Arc<Mutex<Option<Arc<Value>>>>,
+    cache_epoch: Arc<std::sync::atomic::AtomicU64>,
     /// Bahasa + `config.messages` global (katalog + override operator).
     /// `OnceLock` karena config dipasang sekali saat boot lewat
     /// [`StoreContext::set_global_messages`].
@@ -393,6 +455,10 @@ impl StoreContext {
             started: Instant::now(),
             dirty: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             totals: Arc::new(Mutex::new(None)),
+            user_cache: Arc::new(Mutex::new(RowCache::new(USER_CACHE_CAP))),
+            group_cache: Arc::new(Mutex::new(RowCache::new(GROUP_CACHE_CAP))),
+            settings_cache: Arc::new(Mutex::new(None)),
+            cache_epoch: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             global_messages: Arc::new(std::sync::OnceLock::new()),
             bot_id: String::new(),
             is_jadibot: false,
@@ -489,17 +555,18 @@ impl StoreContext {
             "PRAGMA journal_mode = WAL",
             "PRAGMA synchronous = NORMAL",
             "PRAGMA foreign_keys = ON",
+            "PRAGMA cache_size = -2048",
+            "PRAGMA mmap_size = 0",
+            "PRAGMA journal_size_limit = 67108864",
         ] {
             diesel::sql_query(pragma)
                 .execute(&mut conn)
                 .map_err(|e| anyhow::anyhow!("sqlite pragma gagal: {e}"))?;
         }
+        create_schema(&mut conn).map_err(|e| anyhow::anyhow!("schema: {e}"))?;
         super::store::schema::assert_relational_schema(&mut conn)
             .map_err(|e| anyhow::anyhow!("schema relasional tidak valid: {e}"))?;
-        let data = read::all_snapshot(&mut conn)
-            .map_err(|e| anyhow::anyhow!("baca snapshot relasional: {e}"))?;
-        let mut store = JsonStore::empty(settings_path);
-        store.replace(data)?;
+        let store = JsonStore::empty(settings_path);
         let mut ctx = Self::new(Arc::new(store));
         ctx.relational = Some(Arc::new(Mutex::new(conn)));
         Ok(ctx)
@@ -761,7 +828,7 @@ impl StoreContext {
         let mut users_changed: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut groups_changed: std::collections::HashSet<String> =
             std::collections::HashSet::new();
-        let (user_values, group_values, settings_value) = {
+        {
             let mut c = conn.lock().unwrap_or_else(|e| e.into_inner());
             let before = current_revision(&mut c).map_err(|e| StoreWriteError {
                 path: self.path.clone(),
@@ -791,99 +858,38 @@ impl StoreContext {
                     settings_changed = true;
                 }
             }
-            let mut users = Vec::with_capacity(users_changed.len());
-            for key in &users_changed {
-                let value = read::user_snapshot(&mut c, key).map_err(|e| StoreWriteError {
-                    path: self.path.clone(),
-                    detail: e,
-                })?;
-                users.push((key.clone(), value));
-            }
-            let mut groups = Vec::with_capacity(groups_changed.len());
-            for key in &groups_changed {
-                let value = read::group_snapshot(&mut c, key).map_err(|e| StoreWriteError {
-                    path: self.path.clone(),
-                    detail: e,
-                })?;
-                groups.push((key.clone(), value));
-            }
-            let settings = if settings_changed {
-                Some(
-                    read::settings_snapshot(&mut c).map_err(|e| StoreWriteError {
-                        path: self.path.clone(),
-                        detail: e,
-                    })?,
-                )
-            } else {
-                None
-            };
-            (users, groups, settings)
-        };
-
-        let mut guard = self.snapshot.write().unwrap_or_else(|e| e.into_inner());
-        let mut fresh = if Arc::get_mut(&mut *guard).is_none() {
-            Some((**guard).clone())
-        } else {
-            None
-        };
-        let target: &mut JsonStore = match fresh.as_mut() {
-            Some(s) => s,
-            None => Arc::get_mut(&mut *guard).expect("arc unik"),
-        };
-        let patch_err = |e: oktz_core::error::Error| StoreWriteError {
-            path: self.path.clone(),
-            detail: e.to_string(),
-        };
-        if clear_users {
-            target.remove("users");
         }
-        if !user_values.is_empty() {
-            let users = target.get_or_insert_object("users").map_err(patch_err)?;
-            let Some(obj) = users.as_object_mut() else {
-                return Err(StoreWriteError {
-                    path: self.path.clone(),
-                    detail: "snapshot users bukan object".into(),
-                });
-            };
-            for (key, value) in user_values {
-                match value {
-                    Some(v) => {
-                        obj.insert(key, v);
-                    }
-                    None => {
-                        obj.remove(&key);
-                    }
-                }
+
+        if clear_users {
+            self.user_cache
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clear();
+        } else {
+            let mut cache = self.user_cache.lock().unwrap_or_else(|e| e.into_inner());
+            for key in &users_changed {
+                cache.remove(key);
             }
         }
         if clear_groups {
-            target.remove("groups");
-        }
-        if !group_values.is_empty() {
-            let groups = target.get_or_insert_object("groups").map_err(patch_err)?;
-            let Some(obj) = groups.as_object_mut() else {
-                return Err(StoreWriteError {
-                    path: self.path.clone(),
-                    detail: "snapshot groups bukan object".into(),
-                });
-            };
-            for (key, value) in group_values {
-                match value {
-                    Some(v) => {
-                        obj.insert(key, v);
-                    }
-                    None => {
-                        obj.remove(&key);
-                    }
-                }
+            self.group_cache
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clear();
+        } else {
+            let mut cache = self.group_cache.lock().unwrap_or_else(|e| e.into_inner());
+            for key in &groups_changed {
+                cache.remove(key);
             }
         }
-        if let Some(settings) = settings_value {
-            target.set("settings", settings).map_err(patch_err)?;
+        if settings_changed || clear_users || clear_groups {
+            *self
+                .settings_cache
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()) = None;
         }
-        if let Some(s) = fresh {
-            *guard = Arc::new(s);
-        }
+        self.cache_epoch
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
         self.dirty.store(true, std::sync::atomic::Ordering::Release);
         *self.totals.lock().unwrap_or_else(|e| e.into_inner()) = None;
         Ok(mutations.len())
@@ -965,28 +971,12 @@ impl StoreContext {
             for (k, v) in &loads {
                 root.insert(k.clone(), v.clone());
             }
-            let data = {
+            {
                 let mut c = rel.lock().unwrap_or_else(|e| e.into_inner());
                 migrate::restore_relational_root(&mut c, &Value::Object(root), 1)
                     .map_err(|e| anyhow::anyhow!("relational restore: {e}"))?;
-                read::all_snapshot(&mut c)
-                    .map_err(|e| anyhow::anyhow!("relational snapshot: {e}"))?
-            };
-            let mut guard = self.snapshot.write().unwrap_or_else(|e| e.into_inner());
-            let mut fresh = if Arc::get_mut(&mut *guard).is_none() {
-                Some((**guard).clone())
-            } else {
-                None
-            };
-            let target: &mut JsonStore = match fresh.as_mut() {
-                Some(s) => s,
-                None => Arc::get_mut(&mut *guard).expect("arc unik"),
-            };
-            target.replace(data)?;
-            if let Some(s) = fresh {
-                *guard = Arc::new(s);
             }
-            *self.totals.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            self.invalidate_all_caches();
             return Ok(n);
         }
         if let Some(backend) = &self.sqlite {
@@ -1010,34 +1000,52 @@ impl StoreContext {
     }
 
     pub(crate) fn reload_relational_snapshot(&self) -> anyhow::Result<()> {
-        let Some(rel) = &self.relational else {
-            return Ok(());
-        };
-        let _write = self.write_lock.lock().unwrap_or_else(|e| e.into_inner());
-        let data = {
-            let mut c = rel.lock().unwrap_or_else(|e| e.into_inner());
-            read::all_snapshot(&mut c).map_err(|e| anyhow::anyhow!("relational snapshot: {e}"))?
-        };
-        self.install_snapshot_data(data)
+        self.invalidate_all_caches();
+        Ok(())
     }
 
-    fn install_snapshot_data(&self, data: Value) -> anyhow::Result<()> {
-        let mut guard = self.snapshot.write().unwrap_or_else(|e| e.into_inner());
-        let mut fresh = if Arc::get_mut(&mut *guard).is_none() {
-            Some((**guard).clone())
-        } else {
-            None
-        };
-        let target: &mut JsonStore = match fresh.as_mut() {
-            Some(s) => s,
-            None => Arc::get_mut(&mut *guard).expect("arc unik"),
-        };
-        target.replace(data)?;
-        if let Some(s) = fresh {
-            *guard = Arc::new(s);
-        }
+    fn invalidate_all_caches(&self) {
+        self.user_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
+        self.group_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
+        *self
+            .settings_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = None;
         *self.totals.lock().unwrap_or_else(|e| e.into_inner()) = None;
-        Ok(())
+        self.cache_epoch
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+    }
+
+    pub fn clear_caches(&self) {
+        self.invalidate_all_caches();
+        if let Some(rel) = &self.relational {
+            let mut c = rel.lock().unwrap_or_else(|e| e.into_inner());
+            let _ = diesel::sql_query("PRAGMA shrink_memory").execute(&mut *c);
+        }
+    }
+
+    #[cfg(test)]
+    pub fn cache_capacities(&self) -> (usize, usize, bool) {
+        (
+            self.user_cache
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .capacity(),
+            self.group_cache
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .capacity(),
+            self.settings_cache
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .is_some(),
+        )
     }
 
     pub(crate) async fn boot_merge_relational_turso(
@@ -1809,36 +1817,62 @@ pub(super) fn civil_from_days(z: i64) -> (i64, u32, u32) {
 
 impl RouterContext for StoreContext {
     fn user_state(&self, sender: &str) -> UserState {
-        let store = self.read();
-        match normalize_user_key(sender) {
-            Some(key) => user_state_from(top(&store, "users"), &key),
-            None => UserState::default(),
+        let Some(key) = normalize_user_key(sender) else {
+            return UserState::default();
+        };
+        let user = self.user_by_key(&key);
+        if user.is_null() {
+            return UserState::default();
+        }
+        UserState {
+            access: access_grants(&user),
+            is_registered: user
+                .get("isRegistered")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
         }
     }
 
     fn group_state(&self, chat: &str) -> Option<GroupState> {
-        let store = self.read();
-        group_state_from(top(&store, "groups"), chat)
+        let g = self.group_entry(chat);
+        if !g.is_object() {
+            return None;
+        }
+        Some(GroupState {
+            game: g.get("game").and_then(Value::as_bool),
+            rpg: g.get("rpg").and_then(Value::as_bool),
+            nsfw: g.get("nsfw").and_then(Value::as_bool),
+        })
     }
 
     fn group_bot_mode(&self, chat: &str) -> String {
-        let store = self.read();
-        group_bot_mode_from(top(&store, "groups"), chat)
+        let g = self.group_entry(chat);
+        g.get("botMode")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("all")
+            .to_string()
     }
 
     fn mode_settings(&self) -> ModeSettings {
-        let store = self.read();
-        mode_settings_for_bot(top(&store, "settings"), &self.bot_id, self.is_jadibot)
+        self.settings_with(|s| mode_settings_for_bot(s, &self.bot_id, self.is_jadibot))
     }
 
     fn group_overrides(&self, chat: &str) -> Option<GroupOverrides> {
-        let store = self.read();
-        group_overrides_from(top(&store, "groups"), chat)
+        let g = self.group_entry(chat);
+        if !g.is_object() {
+            return None;
+        }
+        let f = |k: &str| g.get(k).and_then(Value::as_bool);
+        Some(GroupOverrides {
+            self_admin: f("selfAdmin"),
+            public_admin: f("publicAdmin"),
+            only_admin: f("onlyAdmin"),
+        })
     }
 
     fn capprem(&self, name: &str) -> Option<bool> {
-        let store = self.read();
-        capprem_from(top(&store, "settings"), name)
+        self.settings_with(|s| capprem_from(s, name))
     }
 
     /// Uptime proses sejak `StoreContext` dibuat.
@@ -1848,11 +1882,9 @@ impl RouterContext for StoreContext {
 
     /// `groups[chat].lang`, fallback bahasa default proses.
     fn lang_for(&self, chat: &str) -> String {
-        self.read()
-            .get("groups")
-            .and_then(|g| g.get(chat))
-            .and_then(|g| g.get("lang"))
-            .and_then(|v| v.as_str())
+        self.group_entry(chat)
+            .get("lang")
+            .and_then(Value::as_str)
             .filter(|s| !s.trim().is_empty())
             .map(str::to_string)
             .unwrap_or_else(oktz_core::i18n::default_lang)
@@ -1871,21 +1903,151 @@ impl RouterContext for StoreContext {
 }
 
 impl StoreContext {
+    fn user_by_key(&self, key: &str) -> Value {
+        if let Some(rel) = &self.relational {
+            if let Some(v) = self
+                .user_cache
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(key)
+            {
+                return v;
+            }
+            let epoch = self.cache_epoch.load(std::sync::atomic::Ordering::Acquire);
+            let value = {
+                let mut c = rel.lock().unwrap_or_else(|e| e.into_inner());
+                read::user_snapshot(&mut c, key)
+                    .ok()
+                    .flatten()
+                    .unwrap_or(Value::Null)
+            };
+            if self.cache_epoch.load(std::sync::atomic::Ordering::Acquire) == epoch {
+                self.user_cache
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .insert(key.to_string(), value.clone());
+            }
+            return value;
+        }
+        self.read()
+            .get("users")
+            .and_then(|u| u.get(key))
+            .cloned()
+            .unwrap_or(Value::Null)
+    }
+
+    fn settings_arc(&self) -> Option<Arc<Value>> {
+        let rel = self.relational.as_ref()?;
+        if let Some(v) = self
+            .settings_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+        {
+            return Some(v);
+        }
+        let epoch = self.cache_epoch.load(std::sync::atomic::Ordering::Acquire);
+        let value = {
+            let mut c = rel.lock().unwrap_or_else(|e| e.into_inner());
+            read::settings_snapshot(&mut c).ok()?
+        };
+        let arc = Arc::new(value);
+        if self.cache_epoch.load(std::sync::atomic::Ordering::Acquire) == epoch {
+            *self
+                .settings_cache
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()) = Some(Arc::clone(&arc));
+        }
+        Some(arc)
+    }
+
+    fn settings_with<R>(&self, f: impl FnOnce(Option<&Value>) -> R) -> R {
+        if let Some(arc) = self.settings_arc() {
+            f(Some(arc.as_ref()))
+        } else {
+            let store = self.read();
+            f(top(&store, "settings"))
+        }
+    }
+
     /// `users[key]` mentah untuk `sender` — objek yang di-Ctx jadi
     /// `user_data`. `Value::Null` kalau tidak ada.
     pub fn user_entry(&self, sender: &str) -> Value {
         let Some(key) = normalize_user_key(sender) else {
             return Value::Null;
         };
+        self.user_by_key(&key)
+    }
+
+    pub fn user_exp(&self, sender: &str) -> Option<i64> {
+        let key = normalize_user_key(sender)?;
+        if let Some(rel) = &self.relational {
+            if let Some(v) = self
+                .user_cache
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(&key)
+            {
+                return v.get("exp").and_then(Value::as_i64);
+            }
+            let mut c = rel.lock().unwrap_or_else(|e| e.into_inner());
+            return read::user_i64(&mut c, &key, "exp").ok().flatten();
+        }
         self.read()
             .get("users")
             .and_then(|u| u.get(&key))
-            .cloned()
-            .unwrap_or(Value::Null)
+            .and_then(|u| u.get("exp"))
+            .and_then(Value::as_i64)
+    }
+
+    pub fn user_energi(&self, sender: &str) -> Option<i64> {
+        let key = normalize_user_key(sender)?;
+        if let Some(rel) = &self.relational {
+            if let Some(v) = self
+                .user_cache
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(&key)
+            {
+                return v.get("energi").and_then(Value::as_i64);
+            }
+            let mut c = rel.lock().unwrap_or_else(|e| e.into_inner());
+            return read::user_i64(&mut c, &key, "energi").ok().flatten();
+        }
+        self.read()
+            .get("users")
+            .and_then(|u| u.get(&key))
+            .and_then(|u| u.get("energi"))
+            .and_then(Value::as_i64)
     }
 
     /// `groups[chat]` mentah untuk `chat`, tanpa normalisasi JID.
     pub fn group_entry(&self, chat: &str) -> Value {
+        if let Some(rel) = &self.relational {
+            if let Some(v) = self
+                .group_cache
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(chat)
+            {
+                return v;
+            }
+            let epoch = self.cache_epoch.load(std::sync::atomic::Ordering::Acquire);
+            let value = {
+                let mut c = rel.lock().unwrap_or_else(|e| e.into_inner());
+                read::group_snapshot(&mut c, chat)
+                    .ok()
+                    .flatten()
+                    .unwrap_or(Value::Null)
+            };
+            if self.cache_epoch.load(std::sync::atomic::Ordering::Acquire) == epoch {
+                self.group_cache
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .insert(chat.to_string(), value.clone());
+            }
+            return value;
+        }
         self.read()
             .get("groups")
             .and_then(|g| g.get(chat))
@@ -1895,12 +2057,24 @@ impl StoreContext {
 
     /// `settings` mentah — objek yang jadi `Ctx::settings`.
     pub fn settings_entry(&self) -> Value {
+        if self.relational.is_some() {
+            return self
+                .settings_arc()
+                .map(|v| (*v).clone())
+                .unwrap_or(Value::Null);
+        }
         self.read().get("settings").cloned().unwrap_or(Value::Null)
     }
 
     /// Satu key `settings.<key>` saja — dipakai loop berkala supaya tidak
     /// mengkloning seluruh settings tiap tick.
     pub fn setting(&self, key: &str) -> Value {
+        if self.relational.is_some() {
+            return self
+                .settings_arc()
+                .and_then(|s| s.get(key).cloned())
+                .unwrap_or(Value::Null);
+        }
         self.read()
             .get("settings")
             .and_then(|s| s.get(key))
@@ -1913,25 +2087,22 @@ impl StoreContext {
     /// `plugin.config.energi`, jadi setiap key ikut dibaca. Key non-numerik
     /// diabaikan, bukan diperlakukan `0`.
     pub fn energy_overrides(&self) -> HashMap<String, i64> {
-        let store = self.read();
-        top(&store, "settings")
-            .and_then(|s| s.get("capenergi"))
-            .and_then(Value::as_object)
-            .map(|m| {
-                m.iter()
-                    .filter_map(|(k, v)| Some((k.clone(), v.as_i64()?)))
-                    .collect()
-            })
-            .unwrap_or_default()
+        self.settings_with(|s| {
+            s.and_then(|s| s.get("capenergi"))
+                .and_then(Value::as_object)
+                .map(|m| {
+                    m.iter()
+                        .filter_map(|(k, v)| Some((k.clone(), v.as_i64()?)))
+                        .collect()
+                })
+                .unwrap_or_default()
+        })
     }
 
     /// `settings.energi`. `None` berarti setting tidak ada, jadi ikut
     /// [`resolve_energi_enabled`] dengan nilai config.
     pub fn energi_enabled_setting(&self) -> Option<bool> {
-        let store = self.read();
-        top(&store, "settings")
-            .and_then(|s| s.get("energi"))
-            .and_then(Value::as_bool)
+        self.settings_with(|s| s.and_then(|s| s.get("energi")).and_then(Value::as_bool))
     }
 
     /// Jumlah (users, premium, groups) dari seluruh store.
@@ -1943,6 +2114,14 @@ impl StoreContext {
     /// Premium dihitung dari field `isPremium` yang tersimpan.
     pub fn store_totals(&self) -> (usize, usize, usize) {
         if let Some(v) = *self.totals.lock().unwrap_or_else(|e| e.into_inner()) {
+            return v;
+        }
+        if let Some(rel) = &self.relational {
+            let v = {
+                let mut c = rel.lock().unwrap_or_else(|e| e.into_inner());
+                read::store_totals(&mut c).unwrap_or((0, 0, 0))
+            };
+            *self.totals.lock().unwrap_or_else(|e| e.into_inner()) = Some(v);
             return v;
         }
         let store = self.read();
@@ -1958,6 +2137,18 @@ impl StoreContext {
         let v = (total_users, premium, total_groups);
         *self.totals.lock().unwrap_or_else(|e| e.into_inner()) = Some(v);
         v
+    }
+
+    pub fn leaderboard(
+        &self,
+        field: &str,
+        me: &str,
+        limit: usize,
+    ) -> Option<oktz_plugin_api::LeaderboardSnapshot> {
+        let rel = self.relational.as_ref()?;
+        let me_key = normalize_user_key(me);
+        let mut c = rel.lock().unwrap_or_else(|e| e.into_inner());
+        read::leaderboard(&mut c, field, me_key.as_deref(), limit).ok()
     }
 }
 
@@ -1976,27 +2167,39 @@ impl fmt::Debug for StoreSnapshot {
 
 impl oktz_plugin_api::StoreView for StoreSnapshot {
     fn user(&self, key: &str) -> Option<Value> {
-        self.store
-            .read()
-            .get("users")
-            .and_then(|users| users.get(key))
-            .cloned()
+        let v = self.store.user_by_key(key);
+        (!v.is_null()).then_some(v)
     }
 
     fn user_by_jid(&self, jid: &str) -> Option<Value> {
         let key = normalize_user_key(jid)?;
-        self.user(&key)
+        let v = self.store.user_by_key(&key);
+        (!v.is_null()).then_some(v)
+    }
+
+    fn user_by_phone(&self, phone: &str) -> Option<Value> {
+        let v = self.store.user_by_key(phone);
+        (!v.is_null()).then_some(v)
     }
 
     fn user_count(&self) -> usize {
-        self.store
-            .read()
-            .get("users")
-            .and_then(Value::as_object)
-            .map_or(0, serde_json::Map::len)
+        self.store.store_totals().0
     }
 
     fn for_each_user(&self, f: &mut dyn FnMut(&str, &Value)) {
+        if let Some(rel) = &self.store.relational {
+            let keys = {
+                let mut c = rel.lock().unwrap_or_else(|e| e.into_inner());
+                read::all_user_keys(&mut c).unwrap_or_default()
+            };
+            for key in keys {
+                let value = self.store.user_by_key(&key);
+                if !value.is_null() {
+                    f(&key, &value);
+                }
+            }
+            return;
+        }
         let store = self.store.read();
         if let Some(users) = store.get("users").and_then(Value::as_object) {
             for (key, value) in users {
@@ -2006,14 +2209,32 @@ impl oktz_plugin_api::StoreView for StoreSnapshot {
     }
 
     fn group_count(&self) -> usize {
-        self.store
-            .read()
-            .get("groups")
-            .and_then(Value::as_object)
-            .map_or(0, serde_json::Map::len)
+        self.store.store_totals().2
+    }
+
+    fn leaderboard(
+        &self,
+        field: &str,
+        me: &str,
+        limit: usize,
+    ) -> Option<oktz_plugin_api::LeaderboardSnapshot> {
+        self.store.leaderboard(field, me, limit)
     }
 
     fn for_each_group(&self, f: &mut dyn FnMut(&str, &Value)) {
+        if let Some(rel) = &self.store.relational {
+            let keys = {
+                let mut c = rel.lock().unwrap_or_else(|e| e.into_inner());
+                read::all_group_keys(&mut c).unwrap_or_default()
+            };
+            for key in keys {
+                let value = self.store.group_entry(&key);
+                if !value.is_null() {
+                    f(&key, &value);
+                }
+            }
+            return;
+        }
         let store = self.store.read();
         if let Some(groups) = store.get("groups").and_then(Value::as_object) {
             for (key, value) in groups {
@@ -2121,6 +2342,24 @@ mod tests {
         foreign_keys: i64,
     }
 
+    #[derive(QueryableByName)]
+    struct CacheSizeRow {
+        #[diesel(sql_type = BigInt)]
+        cache_size: i64,
+    }
+
+    #[derive(QueryableByName)]
+    struct MmapRow {
+        #[diesel(sql_type = BigInt)]
+        mmap_size: i64,
+    }
+
+    #[derive(QueryableByName)]
+    struct JournalLimitRow {
+        #[diesel(sql_type = BigInt)]
+        journal_size_limit: i64,
+    }
+
     fn temp_dir(name: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!(
             "oktz-store-{name}-{}-{}",
@@ -2154,7 +2393,31 @@ mod tests {
             .load(&mut *c)
             .unwrap();
         assert_eq!(fk[0].foreign_keys, 1);
+        let cache: Vec<CacheSizeRow> = diesel::sql_query("PRAGMA cache_size")
+            .load(&mut *c)
+            .unwrap();
+        assert_eq!(cache[0].cache_size, -2048);
+        let mmap: Vec<MmapRow> = diesel::sql_query("PRAGMA mmap_size").load(&mut *c).unwrap();
+        assert_eq!(mmap[0].mmap_size, 0);
+        let journal: Vec<JournalLimitRow> = diesel::sql_query("PRAGMA journal_size_limit")
+            .load(&mut *c)
+            .unwrap();
+        assert_eq!(journal[0].journal_size_limit, 67_108_864);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn row_cache_is_bounded_and_clear_releases_capacity() {
+        let mut cache = RowCache::new(2);
+        cache.insert("a".into(), Value::from(1));
+        cache.insert("b".into(), Value::from(2));
+        cache.insert("c".into(), Value::from(3));
+        assert_eq!(cache.get("a"), None);
+        assert_eq!(cache.get("b"), Some(Value::from(2)));
+        assert_eq!(cache.get("c"), Some(Value::from(3)));
+        cache.clear();
+        assert_eq!(cache.get("b"), None);
+        assert_eq!(cache.capacity(), 0);
     }
 
     #[test]

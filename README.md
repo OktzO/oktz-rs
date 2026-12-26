@@ -59,7 +59,7 @@ This repository **never commits compiled binaries**. On first boot, the zero-dep
     </td>
     <td width="50%" valign="top">
       <strong>Cloud-Backed Database Backup</strong><br />
-      JSON database files &amp; non-session SQLite tables backed up to Turso with retry, dedupe, and final flush on shutdown.
+      Relational SQLite rows backed up row-level to Turso via outbox with retry, dedupe, and final flush on shutdown.
     </td>
   </tr>
   <tr>
@@ -98,7 +98,7 @@ flowchart TD
 
   subgraph DATA["Persistence"]
     direction LR
-    STORE[("oktz-store<br/>JSON + SQLite")] <--> TURSO[("Turso database backup")]
+    STORE[("SQLite relational<br/>oktz.db")] <--> TURSO[("Turso row-level backup")]
   end
 
   WA_CRATE --> ROUTER
@@ -121,7 +121,7 @@ flowchart TD
 - **Compile-time registry.** `#[plugin]` expands into a `linkme` distributed slice—no dynamic loading and no manifest files. The root binary must reference the plugin crate (`use_plugin_crates()`), or the linker strips the slice and the registry becomes empty.
 - **One handler shape.** Every plugin is `fn(Ctx) -> Reply`; `Reply` is a strongly typed model (text, quote, image, video, audio, sticker, contacts, buttons, …), so wire serialization stays owned by the router and `oktz-wa`.
 - **Shared state via `Ctx`.** Download media, read/write user and group fields, send mentions, read config, translate strings, call HTTP, manage jadibot, and inspect quoted messages through explicit accessors.
-- **Write-behind persistence.** Database data (JSON stores/files + non-session SQLite) is backed up write-behind to Turso with retry, hash-based dedupe, and a final flush on shutdown; WhatsApp session credentials/ratchet DB stay local-only.
+- **Write-behind persistence.** Relational SQLite (`<database.path>/oktz.db`) is the source of truth; read-through row queries + bounded caches feed `Ctx`, typed mutations write only affected rows, and `sync_outbox` mirrors rows to Turso with retry/CAS and a final flush on shutdown. WhatsApp session credentials/ratchet DB stay local-only.
 
 ---
 
@@ -143,7 +143,7 @@ node launcher.js          # local creds -> pairing -> run
 | `node launcher.js` | Runs the default bootstrap flow (see below). |
 | `node launcher.js pair-code 628xxx` | Forces pairing code authentication for a specific phone number. |
 | `node launcher.js pair-qr` | Forces QR code pairing mode. |
-| `node launcher.js verify-db <path>` | Validates stored JSON data files in `<path>`. |
+| `node launcher.js verify-db <path>` | Validates legacy JSON files still present in `<path>` (migration aid, not the relational DB). |
 
 ### Default Startup Flow
 
@@ -196,7 +196,7 @@ oktz-rs/
 │   ├── oktz-router/             # Event serializer, command parser, gates, permissions
 │   ├── oktz-plugin-api/         # Ctx, Reply, registry, sticker/ffmpeg/HTTP helpers
 │   ├── oktz-plugin-macros/      # #[plugin] procedural macro
-│   ├── oktz-store/              # JSON store, session DB, Turso database backup
+│   ├── oktz-store/              # Legacy JSON helper, session DB, Turso backup
 │   └── oktz-scraper/            # Native Rust scrapers (YouTube, X/Twitter, Google, …)
 ├── plugin/
 │   ├── src/lib.rs               # 34 category modules + compile-time registry test
@@ -390,7 +390,7 @@ The `vendor/` directory holds patched upstream crates (static `wacore` with cust
 - **Plugin coverage:** Over 800 plugins are registered; commands that need unavailable external services or assets return their normal error path.
 - **QR pairing display:** QR pairing prints the raw pairing payload to the console rather than rendering an ASCII/image QR code.
 - **Jadibot guardrails:** Centralized and premium-only—max 2 numbers per user, global limit via `.setjadibotlimit` or `JADIBOT_MAX_TOTAL` (default `8`). Sessions live under `main:jadibot:<owner>:<number>` and auto-clean when premium expires. `JADIBOT_MEM_GUARD_MB` (default `700`, `0` = off) terminates sessions if RSS exceeds the cap. Pairing codes expire after 3 minutes with auto-logout on failure, and `.jadibot` replies include an interactive **Cancel** button (equivalent to `.bataljadibot <number>`).
-- **Turso schema:** Bot stores are persisted as JSON blobs in the `stores` table (content-hash upsert), and other database JSON files / non-session SQLite snapshots are stored in `database_files`. Backups retry with backoff, skip unchanged hashes, restore missing files on boot, and run a final flush on shutdown. WhatsApp session artifacts (`creds.json`, `oktz-run.db`, `session_state`) are not backed up or restored; legacy `session_state` rows are deleted on logout without creating new backups.
+- **Turso schema:** Bot data lives in relational SQLite `<database.path>/oktz.db` and mirrors row-by-row to matching Turso tables through `sync_outbox` (CAS revision/updated_at/origin + tombstones). Relational mode loads no full DB snapshot into RAM: reads use PK/index row lookups with bounded caches, writes touch only affected rows, and lifecycle shutdown clears/shrinks caches. Legacy `stores`/JSON `database_files` artifacts are cleaned via `migration_cleanup`; WhatsApp session artifacts (`creds.json`, `oktz-run.db`, `session_state`) are not backed up or restored.
 
 ---
 

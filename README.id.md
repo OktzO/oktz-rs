@@ -59,7 +59,7 @@ Repositori ini **tidak menyimpan binary hasil compile**. Saat pertama kali dijal
     </td>
     <td width="50%" valign="top">
       <strong>Backup Database Cloud</strong><br />
-      File database JSON &amp; tabel SQLite non-sesi dibackup otomatis ke Turso dengan retry, dedupe, dan flush final saat shutdown.
+      Baris SQLite relasional dibackup row-level ke Turso lewat outbox dengan retry, dedupe, dan flush final saat shutdown.
     </td>
   </tr>
   <tr>
@@ -98,7 +98,7 @@ flowchart TD
 
   subgraph DATA["Persistensi"]
     direction LR
-    STORE[("oktz-store<br/>JSON + SQLite")] <--> TURSO[("backup database Turso")]
+    STORE[("SQLite relasional<br/>oktz.db")] <--> TURSO[("backup row-level Turso")]
   end
 
   WA_CRATE --> ROUTER
@@ -121,7 +121,7 @@ flowchart TD
 - **Registry saat compile.** `#[plugin]` menghasilkan distributed slice `linkme`—tidak ada dynamic loading maupun file manifest. Binary root wajib mereferensikan crate plugin (`use_plugin_crates()`), kalau tidak linker membuang slice-nya dan registry menjadi kosong.
 - **Satu bentuk handler.** Setiap plugin adalah `fn(Ctx) -> Reply`; `Reply` adalah model bertipe kuat (teks, kutipan, gambar, video, audio, stiker, kontak, tombol, …), sehingga serialisasi pesan tetap dikelola router dan `oktz-wa`.
 - **State lewat `Ctx`.** Unduh media, baca/tulis field user dan grup, kirim mention, baca config, terjemahkan teks, panggil HTTP, kelola jadibot, dan periksa pesan kutipan lewat accessor eksplisit.
-- **Persistensi write-behind.** Data database (JSON store/file + tabel SQLite non-sesi) dibackup write-behind ke Turso dengan retry, dedupe berbasis hash, dan flush final saat shutdown; kredensial/DB ratchet sesi WhatsApp tetap lokal.
+- **Persistensi write-behind.** SQLite relasional (`<database.path>/oktz.db`) adalah sumber kebenaran; query read-through per-row + cache bounded mengisi `Ctx`, mutasi typed hanya menulis row terdampak, dan `sync_outbox` memirror baris ke Turso dengan retry/CAS serta flush final saat shutdown. Kredensial/DB ratchet sesi WhatsApp tetap lokal.
 
 ---
 
@@ -143,7 +143,7 @@ node launcher.js          # creds lokal -> pairing -> run
 | `node launcher.js` | Menjalankan alur bootstrap bawaan (lihat di bawah). |
 | `node launcher.js pair-code 628xxx` | Memaksa autentikasi pairing code untuk nomor tertentu. |
 | `node launcher.js pair-qr` | Memaksa mode pairing lewat QR. |
-| `node launcher.js verify-db <path>` | Memvalidasi file data JSON store di `<path>`. |
+| `node launcher.js verify-db <path>` | Memvalidasi file JSON legacy yang masih ada di `<path>` (alat migrasi, bukan DB relasional). |
 
 ### Alur Startup Bawaan
 
@@ -196,7 +196,7 @@ oktz-rs/
 │   ├── oktz-router/             # Serializer event, parser command, gate, izin
 │   ├── oktz-plugin-api/         # Ctx, Reply, registry, helper stiker/ffmpeg/HTTP
 │   ├── oktz-plugin-macros/      # Procedural macro #[plugin]
-│   ├── oktz-store/              # JSON store, DB sesi, backup database Turso
+│   ├── oktz-store/              # Helper JSON legacy, DB sesi, backup Turso
 │   └── oktz-scraper/            # Scraper native Rust (YouTube, X/Twitter, Google, …)
 ├── plugin/
 │   ├── src/lib.rs               # 34 modul kategori + test registry compile-time
@@ -392,7 +392,7 @@ Direktori `vendor/` memuat crate upstream hasil patch (`wacore` statis dengan al
 - **Cakupan plugin:** Lebih dari 800 plugin terdaftar; command yang membutuhkan layanan atau aset eksternal yang tidak tersedia mengembalikan jalur error normalnya.
 - **Tampilan pairing QR:** Pairing QR mencetak payload mentah ke konsol, belum dirender menjadi gambar/ASCII QR.
 - **Batasan Jadibot:** Terpusat dan khusus premium—maksimal 2 nomor per pengguna, batas global lewat `.setjadibotlimit` atau `JADIBOT_MAX_TOTAL` (default `8`). Sesi disimpan di scope `main:jadibot:<owner>:<number>` dan dibersihkan otomatis saat premium habis. `JADIBOT_MEM_GUARD_MB` (default `700`, `0` = mati) menghentikan sesi bila RSS melampaui batas. Kode pairing berlaku 3 menit dengan auto-logout jika gagal, dan balasan `.jadibot` menyertakan tombol **Batalkan** (setara `.bataljadibot <nomor>`).
-- **Skema Turso:** Store bot disimpan sebagai blob JSON di tabel `stores` (upsert berbasis hash konten), dan file database JSON lain / snapshot SQLite non-sesi disimpan di `database_files`. Backup retry dengan backoff, skip hash yang sama, restore file yang hilang saat boot, dan flush final saat shutdown. Artefak sesi WhatsApp (`creds.json`, `oktz-run.db`, `session_state`) tidak dibackup/direstore; row `session_state` legacy dihapus saat logout tanpa membuat backup baru.
+- **Skema Turso:** Data bot hidup di SQLite relasional `<database.path>/oktz.db` dan dimirror baris-per-baris ke tabel Turso yang sama lewat `sync_outbox` (CAS revision/updated_at/origin + tombstone). Mode relasional tidak memuat snapshot penuh DB ke RAM: baca memakai lookup PK/index dengan cache bounded, tulis hanya row terdampak, dan shutdown membersihkan/menyusutkan cache. Artefak legacy `stores`/JSON `database_files` dibersihkan lewat `migration_cleanup`; artefak sesi WhatsApp (`creds.json`, `oktz-run.db`, `session_state`) tidak dibackup/direstore.
 
 ---
 

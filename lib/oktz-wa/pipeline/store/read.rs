@@ -1112,6 +1112,63 @@ fn sewa_rows_empty(m: &Map<String, Value>) -> bool {
     m.is_empty()
 }
 
+pub(super) fn user_i64(
+    conn: &mut diesel::sqlite::SqliteConnection,
+    key: &str,
+    col: &str,
+) -> Result<Option<i64>, String> {
+    let sql = format!("SELECT \"{col}\" AS n FROM users WHERE user_key = ?1");
+    let rows: Vec<OptIntRow> = diesel::sql_query(sql)
+        .bind::<Text, _>(key)
+        .load(conn)
+        .map_err(|e| e.to_string())?;
+    Ok(rows.first().and_then(|r| r.n))
+}
+
+pub(super) fn store_totals(
+    conn: &mut diesel::sqlite::SqliteConnection,
+) -> Result<(usize, usize, usize), String> {
+    #[derive(QueryableByName)]
+    struct TotalsRow {
+        #[diesel(sql_type = BigInt)]
+        users: i64,
+        #[diesel(sql_type = BigInt)]
+        premium: i64,
+        #[diesel(sql_type = BigInt)]
+        groups: i64,
+    }
+    let rows: Vec<TotalsRow> = diesel::sql_query(
+        "SELECT (SELECT COUNT(*) FROM users) AS users, (SELECT COUNT(*) FROM users WHERE is_premium != 0) AS premium, (SELECT COUNT(*) FROM groups) AS groups",
+    )
+    .load(conn)
+    .map_err(|e| e.to_string())?;
+    let r = rows.first();
+    Ok((
+        r.map(|r| r.users.max(0) as usize).unwrap_or(0),
+        r.map(|r| r.premium.max(0) as usize).unwrap_or(0),
+        r.map(|r| r.groups.max(0) as usize).unwrap_or(0),
+    ))
+}
+
+pub(super) fn all_user_keys(
+    conn: &mut diesel::sqlite::SqliteConnection,
+) -> Result<Vec<String>, String> {
+    let rows: Vec<TextRow> = diesel::sql_query("SELECT user_key AS v FROM users ORDER BY user_key")
+        .load(conn)
+        .map_err(|e| e.to_string())?;
+    Ok(rows.into_iter().map(|r| r.v).collect())
+}
+
+pub(super) fn all_group_keys(
+    conn: &mut diesel::sqlite::SqliteConnection,
+) -> Result<Vec<String>, String> {
+    let rows: Vec<TextRow> =
+        diesel::sql_query("SELECT chat_jid AS v FROM groups ORDER BY chat_jid")
+            .load(conn)
+            .map_err(|e| e.to_string())?;
+    Ok(rows.into_iter().map(|r| r.v).collect())
+}
+
 pub(super) fn lid_cache_pairs(
     conn: &mut diesel::sqlite::SqliteConnection,
 ) -> Result<std::collections::HashMap<String, String>, String> {
@@ -1152,32 +1209,128 @@ pub(super) fn premium_entries(
         .collect())
 }
 
-pub(super) fn all_snapshot(conn: &mut diesel::sqlite::SqliteConnection) -> Result<Value, String> {
-    let mut root = Map::new();
-    let keys: Vec<TextRow> = diesel::sql_query("SELECT user_key AS v FROM users")
+const LEADERBOARD_VALID: &str = "(u.user_key <> '' AND u.user_key <> '-' AND u.user_key <> 'lid:-' AND (u.user_key LIKE 'lid:%' OR (u.user_key NOT LIKE '120%' AND length(u.user_key) <= 15)))";
+
+#[derive(QueryableByName)]
+struct LeaderboardDbRow {
+    #[diesel(sql_type = Text)]
+    user_key: String,
+    #[diesel(sql_type = BigInt)]
+    koin: i64,
+    #[diesel(sql_type = BigInt)]
+    bank: i64,
+    #[diesel(sql_type = BigInt)]
+    exp: i64,
+    #[diesel(sql_type = BigInt)]
+    energi: i64,
+    #[diesel(sql_type = BigInt)]
+    level: i64,
+    #[diesel(sql_type = Nullable<Text>)]
+    name: Option<String>,
+    #[diesel(sql_type = Nullable<Text>)]
+    lid: Option<String>,
+}
+
+#[derive(QueryableByName)]
+struct LeaderboardTotalRow {
+    #[diesel(sql_type = BigInt)]
+    users: i64,
+    #[diesel(sql_type = Nullable<BigInt>)]
+    total: Option<i64>,
+}
+
+pub(super) fn leaderboard(
+    conn: &mut diesel::sqlite::SqliteConnection,
+    field: &str,
+    me_key: Option<&str>,
+    limit: usize,
+) -> Result<oktz_plugin_api::LeaderboardSnapshot, String> {
+    let limit = limit.clamp(1, 100) as i64;
+    let (top_sql, total_sql, my_sql, rank_sql) = if field == "koin" {
+        (
+            "SELECT u.user_key, u.koin, (l.total - u.koin) AS bank, u.exp, u.energi, u.level, u.name, u.lid \
+             FROM leaderboard_koin l JOIN users u ON u.user_key = l.user_key \
+             ORDER BY l.total DESC LIMIT ?1"
+                .to_string(),
+            "SELECT COUNT(*) AS users, SUM(total) AS total FROM leaderboard_koin".to_string(),
+            "SELECT total AS n FROM leaderboard_koin WHERE user_key = ?1".to_string(),
+            "SELECT COUNT(*) AS n FROM leaderboard_koin WHERE total > ?1".to_string(),
+        )
+    } else {
+        let expr = if field == "exp" { "u.exp" } else { "u.energi" };
+        let from_sql = "users u LEFT JOIN user_rpg r ON r.user_key = u.user_key";
+        (
+            format!(
+                "SELECT u.user_key, u.koin, COALESCE(r.bank, 0) AS bank, u.exp, u.energi, u.level, u.name, u.lid \
+                 FROM {from_sql} WHERE u.deleted = 0 AND {LEADERBOARD_VALID} \
+                 ORDER BY ({expr}) DESC LIMIT ?1"
+            ),
+            format!(
+                "SELECT COUNT(*) AS users, SUM({expr}) AS total FROM {from_sql} WHERE u.deleted = 0 AND {LEADERBOARD_VALID}"
+            ),
+            format!("SELECT ({expr}) AS n FROM {from_sql} WHERE u.deleted = 0 AND u.user_key = ?1"),
+            format!(
+                "SELECT COUNT(*) AS n FROM {from_sql} WHERE u.deleted = 0 AND {LEADERBOARD_VALID} AND ({expr}) > ?1"
+            ),
+        )
+    };
+    let rows_db: Vec<LeaderboardDbRow> = diesel::sql_query(top_sql)
+        .bind::<BigInt, _>(limit)
         .load(conn)
         .map_err(|e| e.to_string())?;
-    if !keys.is_empty() {
-        let mut users = Map::new();
-        for k in keys {
-            if let Some(v) = user_snapshot(conn, &k.v)? {
-                users.insert(k.v, v);
-            }
-        }
-        root.insert("users".into(), Value::Object(users));
+    let mut rows = Vec::with_capacity(rows_db.len());
+    for r in rows_db {
+        let clean = r.user_key.strip_prefix("lid:").unwrap_or(&r.user_key);
+        let clean = clean.split('@').next().unwrap_or(clean);
+        let value = match field {
+            "koin" => r.koin.saturating_add(r.bank),
+            "exp" => r.exp,
+            _ => r.energi,
+        };
+        rows.push(oktz_plugin_api::LeaderboardRow {
+            name: r
+                .name
+                .filter(|n| !n.is_empty())
+                .unwrap_or_else(|| clean.to_string()),
+            lid: r.lid.filter(|l| !l.is_empty()),
+            jid: r.user_key,
+            koin: r.koin,
+            bank: r.bank,
+            exp: r.exp,
+            energi: r.energi,
+            level: r.level,
+            value,
+        });
     }
-    let gkeys: Vec<TextRow> = diesel::sql_query("SELECT chat_jid AS v FROM groups")
+    let totals: Vec<LeaderboardTotalRow> = diesel::sql_query(total_sql)
         .load(conn)
         .map_err(|e| e.to_string())?;
-    if !gkeys.is_empty() {
-        let mut groups = Map::new();
-        for k in gkeys {
-            if let Some(v) = group_snapshot(conn, &k.v)? {
-                groups.insert(k.v, v);
+    let total_users = totals.first().map(|r| r.users.max(0) as usize).unwrap_or(0);
+    let total_field = totals.first().and_then(|r| r.total).unwrap_or(0);
+
+    let my_rank = if let Some(key) = me_key {
+        let my: Vec<OptIntRow> = diesel::sql_query(my_sql)
+            .bind::<Text, _>(key)
+            .load(conn)
+            .map_err(|e| e.to_string())?;
+        match my.first().and_then(|r| r.n) {
+            Some(v) => {
+                let higher: Vec<OptIntRow> = diesel::sql_query(rank_sql)
+                    .bind::<BigInt, _>(v)
+                    .load(conn)
+                    .map_err(|e| e.to_string())?;
+                Some(higher.first().and_then(|r| r.n).unwrap_or(0).max(0) as usize + 1)
             }
+            None => None,
         }
-        root.insert("groups".into(), Value::Object(groups));
-    }
-    root.insert("settings".into(), settings_snapshot(conn)?);
-    Ok(Value::Object(root))
+    } else {
+        None
+    };
+
+    Ok(oktz_plugin_api::LeaderboardSnapshot {
+        rows,
+        total_field,
+        total_users,
+        my_rank,
+    })
 }

@@ -21,7 +21,7 @@ pola lama dari implementasi JavaScript atau repositori referensi lain.
 | --- | --- |
 | `src/main.rs` | Binary `oktz`: subcommand `boot`, `run`, `pair*`, `verify-db`, `plugins`, `smoke`, `send-*`; inisialisasi jemalloc, logging, tokio, dan registrasi plugin. |
 | `lib/oktz-core` | `Config` (env + `config.json` + override JSON), error, logging, i18n katalog modular, util env/observability. |
-| `lib/oktz-store` | `JsonStore` atomik, DB sesi SQLite (prune), `TursoStore` untuk blob store + backup file database (`database_files`), gzip/base64 snapshot. |
+| `lib/oktz-store` | Helper JSON legacy, DB sesi SQLite (prune), klien remote `TursoStore` untuk mirror baris relasional + cleanup backup. |
 | `lib/oktz-wa` | Transport WhatsApp (`wacore`/`whatsapp-rust`), kredensial, pairing, `boot`, pipeline pesan, media, reply variant, rich/card/table wire. |
 | `lib/oktz-router` | Serialisasi event, parser command, gate izin/cooldown/energi, proteksi grup. |
 | `lib/oktz-plugin-api` | `Ctx`, `Reply`, registry `linkme`, macro `#[plugin]`, helper HTTP/ffmpeg/sticker/kartu/tabel. |
@@ -34,7 +34,7 @@ pola lama dari implementasi JavaScript atau repositori referensi lain.
 
 - `lib/oktz-wa/pipeline.rs` adalah facade `oktz_wa::pipeline`; struct `Pipeline`
   dan re-export API publik tetap di sana.
-- Submodul pipeline: `jid` (normalisasi JID), `store` (adapter JSON store/mutasi),
+- Submodul pipeline: `jid` (normalisasi JID), `store` (SQLite relasional read-through + cache bounded + mutasi typed),
   `github_monitor` (poller notifikasi GitHub per grup + saluran),
   `replay` (dedup 100ms + filter replay), `rate_limit` (throttle kirim per-chat
   dan global), `sender`/`media` (kirim dan upload media), `error`, `reply`
@@ -87,6 +87,21 @@ pola lama dari implementasi JavaScript atau repositori referensi lain.
   beserta koleksinya, settings scalar/koleksi, guild/clan, owner/premium/partner,
   sewa, jadibot, store, panel, sticker, notif, autoai, github monitor, dan
   `lid_cache`. Tidak ada kolom atau file JSON untuk data bot.
+- Mode relasional tidak memuat snapshot penuh ke RAM. `StoreContext` membaca
+  row user/grup/settings lewat PK/index SQLite dengan cache bounded (user 512,
+  grup 64, settings 1); mutasi hanya menulis row terdampak lalu
+  menginvalidasi key dari `sync_outbox`. Shutdown memanggil `clear_caches()`
+  (`shrink_to_fit` + `PRAGMA shrink_memory`). PRAGMA koneksi: WAL,
+  `synchronous=NORMAL`, `busy_timeout=5000`, `foreign_keys=ON`,
+  `cache_size=-2048`, `mmap_size=0`, `journal_size_limit=67108864`.
+- Index penting: PK user/group, alias `users.jid/lid/number/last_seen`,
+  `sync_outbox(revision)`, `users(deleted, exp DESC)`,
+  `users(deleted, energi DESC)`, FK `user_pet_storage(user_key)` dan
+  `store_product_stock_items(product_id)`, serta tabel lokal turunan
+  `leaderboard_koin(user_key, total)` (trigger SQLite menjaga `koin + bank`,
+  index `total DESC`, tidak dimirror ke Turso). Leaderboard (`koin` =
+  `koin + bank`, `exp`, `energi`) dihitung SQL top-N + SUM + rank tanpa memuat
+  semua user.
 - Semua mutasi berjalan dalam satu transaksi `BEGIN IMMEDIATE`; mutasi delta
   atomik mencegah lost update. Setiap baris tabel sinkron memiliki
   `updated_at`, `revision`, `deleted`, `origin` dan mengisi `sync_outbox`

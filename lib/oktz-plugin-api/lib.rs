@@ -4,7 +4,7 @@ pub mod registry;
 pub mod store;
 mod ureq_http;
 
-pub use store::StoreView;
+pub use store::{LeaderboardRow, LeaderboardSnapshot, StoreView};
 
 pub use meta::PluginMeta;
 pub use oktz_plugin_macros::{answer_handler, plugin};

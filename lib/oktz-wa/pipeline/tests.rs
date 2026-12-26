@@ -49,6 +49,34 @@ async fn shutdown_menghentikan_worker_dan_melepas_subscription() {
     );
 }
 
+#[tokio::test]
+async fn shutdown_clears_relational_row_caches() {
+    let dir = std::env::temp_dir().join(format!("oktz-rel-shutdown-{}", n()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let ctx = StoreContext::open_relational(&dir.join("settings.json")).unwrap();
+    ctx.apply(
+        &[Mutation::SetUser {
+            jid: "628111@s.whatsapp.net".into(),
+            data: json!({ "koin": 7 }),
+        }],
+        1,
+    )
+    .unwrap();
+    assert_eq!(ctx.user_entry("628111@s.whatsapp.net")["koin"], json!(7));
+    assert!(ctx.cache_capacities().0 > 0);
+    let p = Pipeline::new(
+        ctx,
+        Arc::new(RecordingSender::default()),
+        "bot",
+        ParseOptions::default(),
+    );
+    p.shutdown().await;
+    assert_eq!(p.ctx.cache_capacities(), (0, 0, false));
+    assert_eq!(p.ctx.user_entry("628111@s.whatsapp.net")["koin"], json!(7));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 struct SharedTimerSender {
     timers: Arc<Mutex<HashMap<String, (u32, i64)>>>,
 }
@@ -8782,7 +8810,7 @@ fn relational_guard_no_json_storage_paths_and_sqlite_backup() {
 }
 
 #[test]
-fn apply_relational_only_reloads_the_changed_user_row() {
+fn apply_relational_reads_fresh_row_from_sqlite() {
     let dir = std::env::temp_dir().join(format!("oktz-rel-incr-{}", n()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -8827,9 +8855,178 @@ fn apply_relational_only_reloads_the_changed_user_row() {
     assert_eq!(ctx.user_entry("628111@s.whatsapp.net")["koin"], json!(2));
     assert_eq!(
         ctx.user_entry("628222@s.whatsapp.net")["koin"],
-        json!(2),
-        "baris user lain tidak boleh dibaca ulang penuh"
+        json!(99),
+        "mode read-through membaca row terbaru dari SQLite tanpa snapshot basi"
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn relational_cache_invalidates_after_writes_and_clear_shrinks() {
+    let dir = std::env::temp_dir().join(format!("oktz-rel-cache-{}", n()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let settings = dir.join("settings.json");
+    let ctx = StoreContext::open_relational(&settings).unwrap();
+    let jid = "628111@s.whatsapp.net";
+
+    ctx.apply(
+        &[
+            Mutation::SetUser {
+                jid: jid.into(),
+                data: json!({ "koin": 10, "exp": 123, "energi": 7, "rpg": { "bank": 5 } }),
+            },
+            Mutation::SetGroup {
+                jid: "120363@g.us".into(),
+                data: json!({ "name": "Awal", "rpg": true }),
+            },
+            Mutation::SetSetting {
+                key: "selfMode".into(),
+                value: json!(false),
+            },
+        ],
+        10,
+    )
+    .unwrap();
+    assert_eq!(ctx.user_entry(jid)["koin"], json!(10));
+    assert_eq!(ctx.user_exp(jid), Some(123));
+    assert_eq!(ctx.user_energi(jid), Some(7));
+    assert_eq!(ctx.group_entry("120363@g.us")["name"], json!("Awal"));
+    assert_eq!(ctx.settings_entry()["selfMode"], json!(false));
+    assert_eq!(ctx.store_totals(), (1, 0, 1));
+
+    ctx.apply(
+        &[
+            Mutation::AdjustKoin {
+                jid: jid.into(),
+                delta: 5,
+            },
+            Mutation::AdjustExp {
+                jid: jid.into(),
+                delta: 15,
+            },
+            Mutation::AdjustEnergi {
+                jid: jid.into(),
+                delta: -2,
+                fallback: 99_999,
+            },
+            Mutation::SetGroup {
+                jid: "120363@g.us".into(),
+                data: json!({ "name": "Baru" }),
+            },
+            Mutation::SetSetting {
+                key: "selfMode".into(),
+                value: json!(true),
+            },
+        ],
+        11,
+    )
+    .unwrap();
+    assert_eq!(ctx.user_entry(jid)["koin"], json!(15));
+    assert_eq!(ctx.user_exp(jid), Some(138));
+    assert_eq!(ctx.user_energi(jid), Some(5));
+    assert_eq!(ctx.group_entry("120363@g.us")["name"], json!("Baru"));
+    assert_eq!(ctx.settings_entry()["selfMode"], json!(true));
+
+    ctx.save_lid_pairs(
+        &[("999888777@lid".into(), "628111@s.whatsapp.net".into())],
+        12,
+    );
+    assert_eq!(
+        ctx.settings_entry()["lidCache"]["999888777@lid"],
+        json!("628111@s.whatsapp.net")
+    );
+
+    assert!(ctx.cache_capacities().0 > 0);
+    assert!(ctx.cache_capacities().1 > 0);
+    ctx.clear_caches();
+    assert_eq!(ctx.cache_capacities(), (0, 0, false));
+    assert_eq!(ctx.user_entry(jid)["koin"], json!(15));
+    assert_eq!(ctx.group_entry("120363@g.us")["name"], json!("Baru"));
+
+    ctx.apply(
+        &[Mutation::DeleteUser {
+            key: "628111".into(),
+        }],
+        13,
+    )
+    .unwrap();
+    assert_eq!(ctx.user_entry(jid), Value::Null);
+    assert_eq!(ctx.user_exp(jid), None);
+    assert_eq!(ctx.store_totals(), (0, 0, 1));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn relational_leaderboard_counts_bank_in_koin_ranking() {
+    let dir = std::env::temp_dir().join(format!("oktz-rel-lb-{}", n()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let settings = dir.join("settings.json");
+    let ctx = StoreContext::open_relational(&settings).unwrap();
+    ctx.apply(
+        &[
+            Mutation::SetUser {
+                jid: "628111@s.whatsapp.net".into(),
+                data: json!({ "name": "A", "koin": 100, "rpg": { "bank": 500 } }),
+            },
+            Mutation::SetUser {
+                jid: "628222@s.whatsapp.net".into(),
+                data: json!({ "name": "B", "koin": 400, "rpg": { "bank": 0 } }),
+            },
+            Mutation::SetUser {
+                jid: "628333@s.whatsapp.net".into(),
+                data: json!({ "name": "C", "koin": 50, "exp": 999, "energi": 200_000 }),
+            },
+        ],
+        10,
+    )
+    .unwrap();
+    let snap = ctx
+        .leaderboard("koin", "628111@s.whatsapp.net", 10)
+        .expect("leaderboard SQL");
+    assert_eq!(snap.rows.len(), 3);
+    assert_eq!(snap.rows[0].jid, "628111");
+    assert_eq!(snap.rows[0].bank, 500);
+    assert_eq!(snap.rows[0].value, 600);
+    assert_eq!(snap.rows[1].jid, "628222");
+    assert_eq!(snap.total_field, 1_050);
+    assert_eq!(snap.total_users, 3);
+    assert_eq!(snap.my_rank, Some(1));
+
+    let exp = ctx.leaderboard("exp", "628333@s.whatsapp.net", 10).unwrap();
+    assert_eq!(exp.rows[0].jid, "628333");
+    assert_eq!(exp.my_rank, Some(1));
+    let energi = ctx
+        .leaderboard("energi", "628333@s.whatsapp.net", 10)
+        .unwrap();
+    assert_eq!(energi.rows[0].jid, "628333");
+
+    ctx.apply(
+        &[
+            Mutation::AdjustKoin {
+                jid: "628222@s.whatsapp.net".into(),
+                delta: 500,
+            },
+            Mutation::AdjustRpgStat {
+                jid: "628333@s.whatsapp.net".into(),
+                stat: oktz_plugin_api::RpgStat::Bank,
+                delta: 10_000,
+            },
+        ],
+        20,
+    )
+    .unwrap();
+    let after = ctx
+        .leaderboard("koin", "628111@s.whatsapp.net", 10)
+        .unwrap();
+    assert_eq!(after.rows[0].jid, "628333");
+    assert_eq!(after.rows[0].value, 10_050);
+    assert_eq!(after.rows[1].jid, "628222");
+    assert_eq!(after.rows[1].value, 900);
+    assert_eq!(after.rows[2].jid, "628111");
+    assert_eq!(after.total_field, 11_550);
+    assert_eq!(after.my_rank, Some(3));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

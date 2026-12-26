@@ -6,7 +6,7 @@ use diesel::sql_types::Text;
 use diesel::{RunQueryDsl, sql_query};
 use sha2::{Digest, Sha256};
 
-pub const SCHEMA_VERSION: i64 = 1;
+pub const SCHEMA_VERSION: i64 = 2;
 const STANDARD_COLS: &str = "updated_at INTEGER NOT NULL DEFAULT 0, revision INTEGER NOT NULL DEFAULT 0, deleted INTEGER NOT NULL DEFAULT 0, origin TEXT NOT NULL DEFAULT '', ";
 
 pub(super) const SYNCED_TABLES: &[(&str, &str)] = &[
@@ -279,6 +279,10 @@ const LOCAL_TABLES: &[(&str, &str)] = &[
         "sync_meta",
         "\"key\" TEXT PRIMARY KEY, value_int INTEGER, value_text TEXT",
     ),
+    (
+        "leaderboard_koin",
+        "user_key TEXT PRIMARY KEY, total INTEGER NOT NULL DEFAULT 0",
+    ),
 ];
 
 const ALL_TABLES: &[&str] = &[
@@ -346,6 +350,7 @@ const ALL_TABLES: &[&str] = &[
     "clans",
     "clan_members",
     "lid_cache",
+    "leaderboard_koin",
     "sync_outbox",
     "sync_tombstones",
     "migration_cleanup",
@@ -359,6 +364,7 @@ const LOCAL_ONLY: &[&str] = &[
     "sync_tombstones",
     "migration_cleanup",
     "sync_meta",
+    "leaderboard_koin",
 ];
 
 fn ddl_statements() -> Vec<String> {
@@ -398,6 +404,23 @@ fn ddl_statements() -> Vec<String> {
             ));
         }
     }
+    for sql in [
+        "CREATE INDEX IF NOT EXISTS idx_sync_outbox_revision ON sync_outbox (revision)",
+        "CREATE INDEX IF NOT EXISTS idx_users_deleted_exp ON users (deleted, exp DESC)",
+        "CREATE INDEX IF NOT EXISTS idx_users_deleted_energi ON users (deleted, energi DESC)",
+        "CREATE INDEX IF NOT EXISTS idx_user_pet_storage_user_key ON user_pet_storage (user_key)",
+        "CREATE INDEX IF NOT EXISTS idx_store_product_stock_items_product_id ON store_product_stock_items (product_id)",
+        "CREATE INDEX IF NOT EXISTS idx_leaderboard_koin_total ON leaderboard_koin (total DESC)",
+        "CREATE TRIGGER IF NOT EXISTS trg_lb_koin_users_insert AFTER INSERT ON users WHEN new.deleted = 0 AND (new.user_key <> '' AND new.user_key <> '-' AND new.user_key <> 'lid:-' AND (new.user_key LIKE 'lid:%' OR (new.user_key NOT LIKE '120%' AND length(new.user_key) <= 15))) BEGIN INSERT OR REPLACE INTO leaderboard_koin(user_key, total) VALUES (new.user_key, new.koin + COALESCE((SELECT bank FROM user_rpg WHERE user_key = new.user_key), 0)); END",
+        "CREATE TRIGGER IF NOT EXISTS trg_lb_koin_users_update AFTER UPDATE OF koin ON users WHEN new.deleted = 0 AND (new.user_key <> '' AND new.user_key <> '-' AND new.user_key <> 'lid:-' AND (new.user_key LIKE 'lid:%' OR (new.user_key NOT LIKE '120%' AND length(new.user_key) <= 15))) BEGIN INSERT OR REPLACE INTO leaderboard_koin(user_key, total) VALUES (new.user_key, new.koin + COALESCE((SELECT bank FROM user_rpg WHERE user_key = new.user_key), 0)); END",
+        "CREATE TRIGGER IF NOT EXISTS trg_lb_koin_users_deleted AFTER UPDATE OF deleted ON users BEGIN DELETE FROM leaderboard_koin WHERE user_key = old.user_key; INSERT OR IGNORE INTO leaderboard_koin(user_key, total) SELECT new.user_key, new.koin + COALESCE((SELECT bank FROM user_rpg WHERE user_key = new.user_key), 0) WHERE new.deleted = 0 AND (new.user_key <> '' AND new.user_key <> '-' AND new.user_key <> 'lid:-' AND (new.user_key LIKE 'lid:%' OR (new.user_key NOT LIKE '120%' AND length(new.user_key) <= 15))); END",
+        "CREATE TRIGGER IF NOT EXISTS trg_lb_koin_users_delete AFTER DELETE ON users BEGIN DELETE FROM leaderboard_koin WHERE user_key = old.user_key; END",
+        "CREATE TRIGGER IF NOT EXISTS trg_lb_koin_rpg_insert AFTER INSERT ON user_rpg BEGIN INSERT OR REPLACE INTO leaderboard_koin(user_key, total) SELECT new.user_key, u.koin + new.bank FROM users u WHERE u.user_key = new.user_key AND u.deleted = 0 AND (new.user_key <> '' AND new.user_key <> '-' AND new.user_key <> 'lid:-' AND (new.user_key LIKE 'lid:%' OR (new.user_key NOT LIKE '120%' AND length(new.user_key) <= 15))); END",
+        "CREATE TRIGGER IF NOT EXISTS trg_lb_koin_rpg_update AFTER UPDATE OF bank ON user_rpg BEGIN INSERT OR REPLACE INTO leaderboard_koin(user_key, total) SELECT new.user_key, u.koin + new.bank FROM users u WHERE u.user_key = new.user_key AND u.deleted = 0 AND (new.user_key <> '' AND new.user_key <> '-' AND new.user_key <> 'lid:-' AND (new.user_key LIKE 'lid:%' OR (new.user_key NOT LIKE '120%' AND length(new.user_key) <= 15))); END",
+        "CREATE TRIGGER IF NOT EXISTS trg_lb_koin_rpg_delete AFTER DELETE ON user_rpg BEGIN UPDATE leaderboard_koin SET total = COALESCE((SELECT koin FROM users WHERE user_key = old.user_key), 0) WHERE user_key = old.user_key; END",
+    ] {
+        out.push(sql.to_string());
+    }
     out
 }
 
@@ -424,10 +447,22 @@ pub fn create_schema(conn: &mut diesel::sqlite::SqliteConnection) -> Result<(), 
     for sql in ["PRAGMA foreign_keys = ON", "PRAGMA busy_timeout = 5000"] {
         exec(conn, sql)?;
     }
+    let checksum = schema_checksum();
+    let existing: Vec<NameRow> =
+        sql_query("SELECT checksum AS name FROM schema_migrations WHERE version = ?1")
+            .bind::<diesel::sql_types::BigInt, _>(SCHEMA_VERSION)
+            .load(conn)
+            .unwrap_or_default();
+    if existing.first().map(|r| r.name.as_str()) == Some(checksum.as_str()) {
+        return Ok(());
+    }
     for sql in ddl_statements() {
         exec(conn, &sql)?;
     }
-    let checksum = schema_checksum();
+    exec(
+        conn,
+        "INSERT OR REPLACE INTO leaderboard_koin(user_key, total) SELECT u.user_key, u.koin + COALESCE(r.bank, 0) FROM users u LEFT JOIN user_rpg r ON r.user_key = u.user_key WHERE u.deleted = 0 AND (u.user_key <> '' AND u.user_key <> '-' AND u.user_key <> 'lid:-' AND (u.user_key LIKE 'lid:%' OR (u.user_key NOT LIKE '120%' AND length(u.user_key) <= 15)))",
+    )?;
     sql_query(
         "INSERT INTO schema_migrations (version, name, applied_at, checksum)
          VALUES (?1, 'relational-v1', ?2, ?3)
@@ -532,6 +567,88 @@ mod tests {
         let mut conn = diesel::sqlite::SqliteConnection::establish(path.to_str().unwrap()).unwrap();
         create_schema(&mut conn).unwrap();
         assert_relational_schema(&mut conn).unwrap();
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn upgrade_schema_adds_indexes_and_bumps_version() {
+        let path = temp_db("upgrade");
+        let mut conn = diesel::sqlite::SqliteConnection::establish(path.to_str().unwrap()).unwrap();
+        create_schema(&mut conn).unwrap();
+        exec(
+            &mut conn,
+            "INSERT INTO users (user_key, jid, number, name, koin, energi, exp, level, updated_at, revision, deleted, origin) VALUES ('628111', '628111', '628111', 'A', 100, 99999, 0, 1, 1, 1, 0, 'seed')",
+        )
+        .unwrap();
+        exec(
+            &mut conn,
+            "INSERT INTO user_rpg (user_key, bank, updated_at, revision, deleted, origin) VALUES ('628111', 50, 1, 1, 0, 'seed')",
+        )
+        .unwrap();
+        let new_indexes = [
+            "idx_sync_outbox_revision",
+            "idx_users_deleted_exp",
+            "idx_users_deleted_energi",
+            "idx_user_pet_storage_user_key",
+            "idx_store_product_stock_items_product_id",
+            "idx_leaderboard_koin_total",
+        ];
+        for idx in new_indexes {
+            exec(&mut conn, &format!("DROP INDEX IF EXISTS {idx}")).unwrap();
+        }
+        for trg in [
+            "trg_lb_koin_users_insert",
+            "trg_lb_koin_users_update",
+            "trg_lb_koin_users_deleted",
+            "trg_lb_koin_users_delete",
+            "trg_lb_koin_rpg_insert",
+            "trg_lb_koin_rpg_update",
+            "trg_lb_koin_rpg_delete",
+        ] {
+            exec(&mut conn, &format!("DROP TRIGGER IF EXISTS {trg}")).unwrap();
+        }
+        exec(&mut conn, "DROP TABLE IF EXISTS leaderboard_koin").unwrap();
+        exec(
+            &mut conn,
+            "UPDATE schema_migrations SET version = 1, checksum = 'old'",
+        )
+        .unwrap();
+        assert!(assert_relational_schema(&mut conn).is_err());
+        create_schema(&mut conn).unwrap();
+        assert_relational_schema(&mut conn).unwrap();
+        let mut names: Vec<String> =
+            sql_query("SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_%'")
+                .load::<NameRow>(&mut conn)
+                .unwrap()
+                .into_iter()
+                .map(|r| r.name)
+                .collect();
+        names.sort();
+        for idx in new_indexes {
+            assert!(names.iter().any(|n| n == idx), "index hilang: {idx}");
+        }
+        let table: Vec<NameRow> = sql_query(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'leaderboard_koin'",
+        )
+        .load(&mut conn)
+        .unwrap();
+        assert_eq!(table.len(), 1, "tabel leaderboard_koin harus ada");
+        let triggers: Vec<NameRow> = sql_query(
+            "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'trg_lb_koin_%'",
+        )
+        .load(&mut conn)
+        .unwrap();
+        assert_eq!(triggers.len(), 7, "trigger leaderboard_koin harus lengkap");
+        #[derive(QueryableByName)]
+        struct LbRow {
+            #[diesel(sql_type = diesel::sql_types::BigInt)]
+            total: i64,
+        }
+        let lb: Vec<LbRow> =
+            sql_query("SELECT total FROM leaderboard_koin WHERE user_key = '628111'")
+                .load(&mut conn)
+                .unwrap();
+        assert_eq!(lb.first().map(|r| r.total), Some(150), "backfill koin+bank");
         let _ = std::fs::remove_file(&path);
     }
 }

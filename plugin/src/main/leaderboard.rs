@@ -15,6 +15,7 @@ pub(crate) fn help(prefix: &str) -> String {
 struct UserRow {
     jid: String,
     koin: i64,
+    bank: i64,
     exp: i64,
     energi: i64,
     level: i64,
@@ -23,6 +24,29 @@ struct UserRow {
     /// `users[key].lid` — entri berkunci PN menyimpan LID-nya di sini, jadi
     /// pasangan PN↔LID bisa dipulihkan tanpa roster grup.
     lid: Option<String>,
+}
+
+impl UserRow {
+    fn from_leaderboard(r: oktz_plugin_api::LeaderboardRow) -> Self {
+        Self {
+            jid: r.jid,
+            koin: r.koin,
+            bank: r.bank,
+            exp: r.exp,
+            energi: r.energi,
+            level: r.level,
+            name: r.name,
+            lid: r.lid,
+        }
+    }
+}
+
+fn score(u: &UserRow, field: &str) -> i64 {
+    match field {
+        "koin" => u.koin.saturating_add(u.bank),
+        "exp" => u.exp,
+        _ => u.energi,
+    }
 }
 
 fn format_number(num: i64) -> String {
@@ -87,6 +111,11 @@ fn user_row(jid: &str, data: &Value) -> Option<UserRow> {
         return None;
     }
     let koin = data.get("koin").and_then(Value::as_i64).unwrap_or(0);
+    let bank = data
+        .get("rpg")
+        .and_then(|r| r.get("bank"))
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
     let exp = data
         .get("rpg")
         .and_then(|r| r.get("exp"))
@@ -113,6 +142,7 @@ fn user_row(jid: &str, data: &Value) -> Option<UserRow> {
     Some(UserRow {
         jid: jid.to_string(),
         koin,
+        bank,
         exp,
         energi,
         level,
@@ -183,18 +213,37 @@ pub fn leaderboard(ctx: Ctx) -> Reply {
         }
     }
 
-    let users = load_users(&ctx);
-    if users.is_empty() {
-        return Reply::text(crate::common::i18n_tr("plugins.leaderboard.kfa4799a19a"));
-    }
-
-    let peta = peta_lid(&ctx, &users);
-
     if typ == "overview" {
-        let max_bal = users.iter().max_by_key(|u| u.koin).cloned().unwrap();
-        let max_exp = users.iter().max_by_key(|u| u.exp).cloned().unwrap();
-        let max_en = users.iter().max_by_key(|u| u.energi).cloned().unwrap();
-        let mentions = [&max_bal, &max_exp, &max_en]
+        let mut users: Vec<UserRow> = if let Some(store) = ctx.store() {
+            ["koin", "exp", "energi"]
+                .iter()
+                .filter_map(|field| store.leaderboard(field, &ctx.sender, 1))
+                .filter_map(|snap| snap.rows.into_iter().next())
+                .map(UserRow::from_leaderboard)
+                .collect()
+        } else {
+            Vec::new()
+        };
+        if users.is_empty() {
+            users = load_users(&ctx);
+        }
+        if users.is_empty() {
+            return Reply::text(crate::common::i18n_tr("plugins.leaderboard.kfa4799a19a"));
+        }
+        let peta = peta_lid(&ctx, &users);
+        let max_bal = users
+            .iter()
+            .max_by_key(|u| score(u, "koin"))
+            .expect("users tidak kosong");
+        let max_exp = users
+            .iter()
+            .max_by_key(|u| score(u, "exp"))
+            .expect("users tidak kosong");
+        let max_en = users
+            .iter()
+            .max_by_key(|u| score(u, "energi"))
+            .expect("users tidak kosong");
+        let mentions = [max_bal, max_exp, max_en]
             .iter()
             .filter_map(|u| sebutan(&ctx, u, &peta).1)
             .collect::<Vec<_>>();
@@ -230,53 +279,58 @@ pub fn leaderboard(ctx: Ctx) -> Reply {
         _ => ("TOP GLOBAL ENERGI", "⚡", "energi"),
     };
 
-    let mut sorted = users.clone();
-    sorted.sort_by(|a, b| {
-        let va = match field {
-            "koin" => a.koin,
-            "exp" => a.exp,
-            _ => a.energi,
-        };
-        let vb = match field {
-            "koin" => b.koin,
-            "exp" => b.exp,
-            _ => b.energi,
-        };
-        vb.cmp(&va)
-    });
-    let top10: Vec<_> = sorted.iter().take(10).cloned().collect();
-    let total_field: i64 = sorted
-        .iter()
-        .map(|u| match field {
-            "koin" => u.koin,
-            "exp" => u.exp,
-            _ => u.energi,
-        })
-        .sum();
+    let (sorted, total_field, total_users, sql_rank, from_sql) = if let Some(snap) = ctx
+        .store()
+        .and_then(|s| s.leaderboard(field, &ctx.sender, 10))
+    {
+        let rows: Vec<UserRow> = snap
+            .rows
+            .into_iter()
+            .map(UserRow::from_leaderboard)
+            .collect();
+        (
+            rows,
+            snap.total_field,
+            snap.total_users,
+            snap.my_rank.map(|r| r.saturating_sub(1)),
+            true,
+        )
+    } else {
+        let users = load_users(&ctx);
+        if users.is_empty() {
+            return Reply::text(crate::common::i18n_tr("plugins.leaderboard.kfa4799a19a"));
+        }
+        let mut sorted = users;
+        sorted.sort_by_key(|a| std::cmp::Reverse(score(a, field)));
+        let total_field = sorted.iter().map(|u| score(u, field)).sum();
+        let total_users = sorted.len();
+        (sorted, total_field, total_users, None, false)
+    };
+    if sorted.is_empty() {
+        return Reply::text(crate::common::i18n_tr("plugins.leaderboard.kfa4799a19a"));
+    }
+
+    let peta = peta_lid(&ctx, &sorted);
 
     let mut text = ctx.tr_fill(
         "plugins.leaderboard.k8fce99bfe0",
         &[("p0", title), ("p1", emoji)],
     );
     let mut mentions = Vec::new();
-    for (i, u) in top10.iter().enumerate() {
+    for (i, u) in sorted.iter().take(10).enumerate() {
         let medal = ["🥇", "🥈", "🥉", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣", "9️⃣", "🔟"]
             .get(i)
             .copied()
             .unwrap_or("•");
         let val = match field {
-            "koin" => format!("Rp {}", format_number(u.koin)),
+            "koin" => format!("Rp {}", format_number(score(u, field))),
             "exp" => format!("Lv. {} ({}) XP", u.level, format_number(u.exp)),
             _ => ctx.tr_fill(
                 "plugins.leaderboard.kd49a33df91",
                 &[("p0", &format_number(u.energi).to_string())],
             ),
         };
-        let v = match field {
-            "koin" => u.koin,
-            "exp" => u.exp,
-            _ => u.energi,
-        };
+        let v = score(u, field);
         let pct = if total_field > 0 {
             format!("{:.1}", (v as f64 / total_field as f64) * 100.0)
         } else {
@@ -292,7 +346,7 @@ pub fn leaderboard(ctx: Ctx) -> Reply {
         };
         text.push_str(&format!("┃ {} {}{}\n", medal, tampil, me));
         text.push_str(&format!("┃    └ {} ({}%)\n", val, pct));
-        if i + 1 < top10.len() {
+        if i + 1 < sorted.len().min(10) {
             text.push_str("┃\n");
         }
         if let Some(m) = mention {
@@ -301,13 +355,17 @@ pub fn leaderboard(ctx: Ctx) -> Reply {
     }
     text.push_str("╰┈┈┈┈┈┈┈┈⬡\n\n");
 
-    let my_rank = sorted.iter().position(|u| sebutan(&ctx, u, &peta).2);
+    let my_rank = if from_sql {
+        sql_rank
+    } else {
+        sorted.iter().position(|u| sebutan(&ctx, u, &peta).2)
+    };
     if let Some(idx) = my_rank {
         text.push_str(&ctx.tr_fill(
             "plugins.leaderboard.ka4c1ca9ff9",
             &[
                 ("p0", &format!("{}", idx + 1)),
-                ("p1", &format_number(users.len() as i64).to_string()),
+                ("p1", &format_number(total_users as i64).to_string()),
             ],
         ));
     } else {
@@ -337,7 +395,7 @@ fn peta_lid(ctx: &Ctx, users: &[UserRow]) -> std::collections::HashMap<String, S
     if let Some(cache) = ctx.setting("lidCache").and_then(|v| v.as_object()) {
         for (k, v) in cache {
             let Some(pn) = v.as_str() else { continue };
-            let l = key_number(&k).to_string();
+            let l = key_number(k).to_string();
             let p = crate::common::jid_number(pn).to_string();
             if !l.is_empty() && !p.is_empty() && l != p {
                 peta.entry(l).or_insert(p);
@@ -416,7 +474,6 @@ fn sebutan(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use oktz_plugin_api::berkas::Berkas as _;
     use std::sync::Arc;
 
     fn ctx_of(cmd: &str) -> Ctx {
@@ -540,6 +597,129 @@ mod tests {
             }
             lain => panic!("harus teks: {lain:?}"),
         }
+    }
+
+    #[test]
+    fn koin_leaderboard_counts_bank_balance() {
+        let ctx = ctx_dari_store(
+            r#"{
+                "628111": {"koin": 100, "rpg": {"bank": 500}},
+                "628222": {"koin": 400}
+            }"#,
+        );
+        let t = leaderboard(ctx).text_body().unwrap().to_string();
+        let pos_a = t.find("@628111").expect("A harus tampil");
+        let pos_b = t.find("@628222").expect("B harus tampil");
+        assert!(pos_a < pos_b, "bank harus dihitung: {t}");
+        assert!(t.contains("Rp 600"), "{t}");
+        assert!(t.contains("Rp 400"), "{t}");
+    }
+
+    #[derive(Debug)]
+    struct LbView {
+        snapshot: oktz_plugin_api::LeaderboardSnapshot,
+    }
+
+    impl oktz_plugin_api::StoreView for LbView {
+        fn user(&self, _key: &str) -> Option<Value> {
+            None
+        }
+        fn user_count(&self) -> usize {
+            self.snapshot.total_users
+        }
+        fn for_each_user(&self, _f: &mut dyn FnMut(&str, &Value)) {}
+        fn leaderboard(
+            &self,
+            field: &str,
+            _me: &str,
+            _limit: usize,
+        ) -> Option<oktz_plugin_api::LeaderboardSnapshot> {
+            (field == "koin").then(|| self.snapshot.clone())
+        }
+    }
+
+    #[derive(Debug)]
+    struct LbBerkas {
+        palsu: oktz_plugin_api::berkas::BerkasPalsu,
+        view: LbView,
+    }
+
+    impl oktz_plugin_api::berkas::Berkas for LbBerkas {
+        fn ada(&self, jalur: &str) -> bool {
+            self.palsu.ada(jalur)
+        }
+        fn baca(&self, jalur: &str) -> Result<Vec<u8>, String> {
+            self.palsu.baca(jalur)
+        }
+        fn baca_teks(&self, jalur: &str) -> Result<String, String> {
+            self.palsu.baca_teks(jalur)
+        }
+        fn tulis(&self, jalur: &str, isi: &[u8]) -> Result<(), String> {
+            self.palsu.tulis(jalur, isi)
+        }
+        fn tulis_teks(&self, jalur: &str, isi: &str) -> Result<(), String> {
+            self.palsu.tulis_teks(jalur, isi)
+        }
+        fn tambah_teks(&self, jalur: &str, isi: &str) -> Result<(), String> {
+            self.palsu.tambah_teks(jalur, isi)
+        }
+        fn daftar(&self, folder: &str) -> Result<Vec<String>, String> {
+            self.palsu.daftar(folder)
+        }
+        fn hapus(&self, jalur: &str) -> Result<(), String> {
+            self.palsu.hapus(jalur)
+        }
+        fn buat_folder(&self, jalur: &str) -> Result<(), String> {
+            self.palsu.buat_folder(jalur)
+        }
+        fn ukuran(&self, jalur: &str) -> Result<u64, String> {
+            self.palsu.ukuran(jalur)
+        }
+        fn salin(&self, dari: &str, ke: &str) -> Result<(), String> {
+            self.palsu.salin(dari, ke)
+        }
+        fn store_view(&self) -> Option<&dyn oktz_plugin_api::StoreView> {
+            Some(&self.view)
+        }
+    }
+
+    #[test]
+    fn sql_store_path_uses_snapshot_ranking_and_rank() {
+        let row = |jid: &str, koin: i64, bank: i64| oktz_plugin_api::LeaderboardRow {
+            jid: jid.into(),
+            koin,
+            bank,
+            exp: 0,
+            energi: 0,
+            level: 1,
+            name: jid.into(),
+            lid: None,
+            value: koin + bank,
+        };
+        let view = LbView {
+            snapshot: oktz_plugin_api::LeaderboardSnapshot {
+                rows: vec![row("628111", 100, 500), row("628222", 400, 0)],
+                total_field: 1_000,
+                total_users: 2,
+                my_rank: Some(1),
+            },
+        };
+        let ctx = Ctx {
+            prefix: ".".into(),
+            sender: "628111@s.whatsapp.net".into(),
+            chat: "628111@s.whatsapp.net".into(),
+            command: "topkoin".into(),
+            berkas: Arc::new(LbBerkas {
+                palsu: oktz_plugin_api::berkas::BerkasPalsu::baru(),
+                view,
+            }),
+            ..Default::default()
+        };
+        let t = leaderboard(ctx).text_body().unwrap().to_string();
+        assert!(t.contains("Rp 600"), "{t}");
+        assert!(t.contains("Rp 400"), "{t}");
+        assert!(t.contains("Posisi kamu: *#1* dari *2*"), "{t}");
+        assert!(t.contains("@628111"), "{t}");
     }
 
     #[test]

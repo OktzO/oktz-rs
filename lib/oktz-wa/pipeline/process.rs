@@ -967,13 +967,7 @@ impl Pipeline {
 
             // Composing sebelum plugin jalan. Setting store menang; tanpa
             // setting, default `true`.
-            if self
-                .ctx
-                .settings_entry()
-                .get("autoTyping")
-                .and_then(Value::as_bool)
-                .unwrap_or(true)
-            {
+            if self.ctx.setting("autoTyping").as_bool().unwrap_or(true) {
                 let chat = caller.chat.clone();
                 let _ = self
                     .sock_block(move |s| s.presence("composing", &chat))

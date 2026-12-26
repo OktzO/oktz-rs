@@ -16,11 +16,7 @@ impl Pipeline {
         settings: &EnergiSettings,
         overrides: &HashMap<String, i64>,
     ) -> EnergiDecision {
-        let stored = self
-            .ctx
-            .user_entry(&caller.sender)
-            .get("energi")
-            .and_then(Value::as_i64);
+        let stored = self.ctx.user_energi(&caller.sender);
         let tier = settings.tier_for(caller);
         let mut pending_map = self
             .energi_pending
@@ -79,11 +75,9 @@ impl Pipeline {
         const EXP_PER_LEVEL: i64 = 10_000;
         const MAX_EXP: i64 = 9_000_000_000;
 
-        // Defer: exp per-pesan jangan tulis store langsung — `apply` full-clone
-        // + serialize seluruh JsonStore per batch, jadi tulis per-pesan berarti
-        // churn alokasi sebesar store untuk tiap pesan. Tunda di buffer,
+        // Defer: exp per-pesan jangan tulis store langsung — tulis per-pesan
+        // berarti churn transaksi/alokasi untuk tiap pesan. Tunda di buffer,
         // `flush_exp` menuliskannya sekali; tulisnya write-behind 15 dtk.
-        let user = self.ctx.user_entry(&caller.sender);
         let calculate_level = |exp: i64| exp.div_euclid(EXP_PER_LEVEL) + 1;
         let (old_level, new_level) = {
             let mut g = self.exp_pending.lock().unwrap_or_else(|e| e.into_inner());
@@ -104,6 +98,7 @@ impl Pipeline {
             (old_level, new_level)
         };
         if new_level > old_level {
+            let user = self.ctx.user_entry(&caller.sender);
             self.kirim_notif_levelup(m, caller, &user, new_level).await;
         }
     }
@@ -125,12 +120,7 @@ impl Pipeline {
     }
 
     pub(super) fn exp_dari_buffer(&self, g: &HashMap<String, (i64, i64, i64)>, jid: &str) -> i64 {
-        let base = self
-            .ctx
-            .user_entry(jid)
-            .get("exp")
-            .and_then(Value::as_i64)
-            .unwrap_or(0);
+        let base = self.ctx.user_exp(jid).unwrap_or(0);
         if base == -1 {
             return -1;
         }

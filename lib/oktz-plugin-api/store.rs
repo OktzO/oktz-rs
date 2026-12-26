@@ -2,6 +2,29 @@
 
 use serde_json::Value;
 
+/// Satu baris ranking leaderboard yang dihitung SQLite.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LeaderboardRow {
+    pub jid: String,
+    pub koin: i64,
+    pub bank: i64,
+    pub exp: i64,
+    pub energi: i64,
+    pub level: i64,
+    pub name: String,
+    pub lid: Option<String>,
+    pub value: i64,
+}
+
+/// Hasil query leaderboard: top-N, total field, jumlah user, rank pemanggil.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LeaderboardSnapshot {
+    pub rows: Vec<LeaderboardRow>,
+    pub total_field: i64,
+    pub total_users: usize,
+    pub my_rank: Option<usize>,
+}
+
 /// Snapshot store yang dipakai gate permission, dibagikan ke plugin tanpa
 /// menyalin pohon JSON.
 ///
@@ -42,5 +65,12 @@ pub trait StoreView: Send + Sync + std::fmt::Debug {
             }
         });
         found
+    }
+
+    /// Ranking top-N + total + posisi `me` dihitung backend store.
+    /// `field`: `"koin"` (koin + bank), `"exp"`, atau `"energi"`.
+    /// `None` = backend tidak mendukung; plugin memakai fallback in-memory.
+    fn leaderboard(&self, _field: &str, _me: &str, _limit: usize) -> Option<LeaderboardSnapshot> {
+        None
     }
 }

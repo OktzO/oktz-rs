@@ -1,6 +1,6 @@
 //! Pindah uang antara dompet (`koin`) dan tabungan
 
-use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
+use oktz_plugin_api::{Ctx, Mutation, Reply, RpgStat, plugin};
 
 use crate::rpg::heal::{or_default, rpg_int, rpg_map};
 use crate::tools::kalkulatormbg::thousands_id;
@@ -83,12 +83,17 @@ pub fn bank(ctx: Ctx) -> Reply {
                 ));
             }
             let new_bank = current_bank + amount;
-            bank_reply("deposit", amount, current_balance - amount, new_bank).with_mutation(
-                Mutation::SetUser {
+            bank_reply("deposit", amount, current_balance - amount, new_bank).mutating(vec![
+                Mutation::AdjustKoin {
                     jid: ctx.sender.clone(),
-                    data: serde_json::json!({ "koin": current_balance - amount, "rpg": { "bank": new_bank } }),
+                    delta: -amount,
                 },
-            )
+                Mutation::AdjustRpgStat {
+                    jid: ctx.sender.clone(),
+                    stat: RpgStat::Bank,
+                    delta: amount,
+                },
+            ])
         }
         "withdraw" | "tarik" => {
             let Some(amount) = amount_of(ctx.args.get(1), current_bank) else {
@@ -103,12 +108,17 @@ pub fn bank(ctx: Ctx) -> Reply {
                 ));
             }
             let new_balance = current_balance + amount;
-            bank_reply("withdraw", amount, new_balance, current_bank - amount).with_mutation(
-                Mutation::SetUser {
+            bank_reply("withdraw", amount, new_balance, current_bank - amount).mutating(vec![
+                Mutation::AdjustKoin {
                     jid: ctx.sender.clone(),
-                    data: serde_json::json!({ "koin": new_balance, "rpg": { "bank": current_bank - amount } }),
+                    delta: amount,
                 },
-            )
+                Mutation::AdjustRpgStat {
+                    jid: ctx.sender.clone(),
+                    stat: RpgStat::Bank,
+                    delta: -amount,
+                },
+            ])
         }
         _ => Reply::text(info(current_balance, current_bank)),
     }
@@ -137,15 +147,25 @@ mod tests {
         r.without_mutations().text_body().expect("harus ada teks")
     }
 
-    fn write_of(r: &Reply) -> Value {
-        assert_eq!(r.mutations().len(), 1);
-        match &r.mutations()[0] {
-            Mutation::SetUser { jid, data } => {
-                assert_eq!(jid, "628111@s.whatsapp.net");
-                data.clone()
+    fn typed_of(r: &Reply) -> (i64, i64) {
+        let mut koin = 0i64;
+        let mut bank = 0i64;
+        assert_eq!(r.mutations().len(), 2, "harus dua mutasi typed");
+        for m in r.mutations() {
+            match m {
+                Mutation::AdjustKoin { jid, delta } => {
+                    assert_eq!(jid, "628111@s.whatsapp.net");
+                    koin += delta;
+                }
+                Mutation::AdjustRpgStat { jid, stat, delta } => {
+                    assert_eq!(jid, "628111@s.whatsapp.net");
+                    assert_eq!(*stat, RpgStat::Bank);
+                    bank += delta;
+                }
+                other => panic!("tidak boleh SetUser lagi: {other:?}"),
             }
-            other => panic!("harus SetUser, dapat {other:?}"),
         }
+        (koin, bank)
     }
 
     #[test]
@@ -213,9 +233,7 @@ mod tests {
             serde_json::json!({ "koin": 30_000, "rpg": { "bank": 5_000 } }),
             &["deposit", "10000"],
         );
-        let data = write_of(&r);
-        assert_eq!(data["koin"], serde_json::json!(20_000));
-        assert_eq!(data["rpg"]["bank"], serde_json::json!(15_000));
+        assert_eq!(typed_of(&r), (-10_000, 10_000));
         let t = text_of(&r);
         assert!(t.contains("✅ Deposit berhasil: *Rp 10.000*"), "{t}");
         assert!(t.contains("💳 Saldo Tabungan: *Rp 15.000*"), "{t}");
@@ -227,9 +245,7 @@ mod tests {
             serde_json::json!({ "koin": 30_000, "rpg": { "bank": 5_000 } }),
             &["withdraw", "2000"],
         );
-        let data = write_of(&r);
-        assert_eq!(data["koin"], serde_json::json!(32_000));
-        assert_eq!(data["rpg"]["bank"], serde_json::json!(3_000));
+        assert_eq!(typed_of(&r), (2_000, -2_000));
         let t = text_of(&r);
         assert!(t.contains("✅ Penarikan: *Rp 2.000*"), "{t}");
         assert!(t.contains("💰 Uang Cash: *Rp 32.000*"), "{t}");
@@ -248,22 +264,20 @@ mod tests {
                 serde_json::json!({ "koin": 5_000, "rpg": { "bank": 2_000 } }),
                 &[short, "1000"],
             );
-            assert_eq!(write_of(&a), write_of(&b), "{full} vs {short}");
+            assert_eq!(typed_of(&a), typed_of(&b), "{full} vs {short}");
         }
     }
 
     #[test]
     fn all_deposits_the_whole_purse_and_all_withdraws_the_whole_bank() {
         let dep = run(serde_json::json!({ "koin": 7_500 }), &["deposit", "all"]);
-        assert_eq!(write_of(&dep)["koin"], serde_json::json!(0));
-        assert_eq!(write_of(&dep)["rpg"]["bank"], serde_json::json!(7_500));
+        assert_eq!(typed_of(&dep), (-7_500, 7_500));
 
         let wd = run(
             serde_json::json!({ "koin": 10, "rpg": { "bank": 4_200 } }),
             &["withdraw", "all"],
         );
-        assert_eq!(write_of(&wd)["koin"], serde_json::json!(4_210));
-        assert_eq!(write_of(&wd)["rpg"]["bank"], serde_json::json!(0));
+        assert_eq!(typed_of(&wd), (4_200, -4_200));
     }
 
     #[test]
@@ -310,7 +324,6 @@ mod tests {
             serde_json::json!({ "koin": 90_000, "rpg": { "bank": 25 } }),
             &["withdraw", "all"],
         );
-        assert_eq!(write_of(&r)["rpg"]["bank"], serde_json::json!(0));
-        assert_eq!(write_of(&r)["koin"], serde_json::json!(90_025));
+        assert_eq!(typed_of(&r), (25, -25));
     }
 }
