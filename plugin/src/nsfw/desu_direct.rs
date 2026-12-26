@@ -9,6 +9,20 @@ const BASE: &str = "https://doujin.desu.xxx";
 const API: &str = "https://doujin.desu.xxx/api";
 const REF: &str = "https://doujin.desu.xxx/";
 const WINDOW_MS: u64 = 3_600_000;
+const APP_SECRET_BAWAAN: &str = "dfdf72051dbfdc7d76889ebd31324e74";
+const SALT_BAWAAN: &str = "doujindesu-scrapers-cannot-read-this-super-secret-salt-2026-v2";
+
+fn env_atau(nama: &str, bawaan: &str) -> String {
+    oktz_core::env::Env::get(nama).unwrap_or_else(|| bawaan.to_string())
+}
+
+fn app_secret() -> String {
+    env_atau("DESU_APP_SECRET", APP_SECRET_BAWAAN)
+}
+
+fn salt() -> String {
+    env_atau("DESU_SALT", SALT_BAWAAN)
+}
 
 fn make_key(salt: &str, slot: i64) -> String {
     let s = format!("{salt}_{slot}");
@@ -73,14 +87,11 @@ fn decrypt_payload_dengan_salt(enc_hex: &str, salt: &str, now_ms: u64) -> Result
 }
 
 fn decrypt_payload(enc_hex: &str, now_ms: u64) -> Result<Value, String> {
-    let salt = oktz_core::env::Env::get("DESU_SALT")
-        .ok_or_else(|| "DESU_SALT belum diisi untuk mode direct.".to_string())?;
-    decrypt_payload_dengan_salt(enc_hex, &salt, now_ms)
+    decrypt_payload_dengan_salt(enc_hex, &salt(), now_ms)
 }
 
 fn api_get(ctx: &Ctx, path: &str) -> Result<Value, String> {
-    let secret = oktz_core::env::Env::get("DESU_APP_SECRET")
-        .ok_or_else(|| "DESU_APP_SECRET belum diisi untuk mode direct.".to_string())?;
+    let secret = app_secret();
     let mut bytes = [0u8; 6];
     rand::rng().fill(&mut bytes);
     let device = format!(

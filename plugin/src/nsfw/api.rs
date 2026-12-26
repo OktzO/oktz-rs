@@ -63,11 +63,14 @@ fn kirim(
     body: &Value,
     timeout_ms: u64,
 ) -> Result<HttpResponse, GalatApi> {
-    let req = HttpCall::post(format!("{BASE}{path}"))
+    let mut req = HttpCall::post(format!("{BASE}{path}"))
         .header("accept", "application/json")
         .json(body)
         .terima_semua_status()
         .with_timeout(timeout_ms);
+    if let Some(key) = oktz_core::env::Env::get("OKTZ_API_KEY") {
+        req = req.header("Authorization", format!("Bearer {key}"));
+    }
     http.call(&req).map_err(|e| GalatApi::jaringan(e.message))
 }
 
