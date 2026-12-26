@@ -839,7 +839,7 @@ impl Pipeline {
             let router = Router::new(&*self.ctx, self.parse_opts.clone(), now_ms);
             let src = self.plugin_src.clone();
             if let Some(reply) = router
-                .answer_with(&caller, &body, move |c| src.fill(c))
+                .answer_with(&caller, &body, move |c| src.fill_answer(c))
                 .await
             {
                 let (reply, mutations) = reply.into_parts();

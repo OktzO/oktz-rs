@@ -6,7 +6,7 @@ use diesel::sql_types::Text;
 use diesel::{RunQueryDsl, sql_query};
 use sha2::{Digest, Sha256};
 
-pub const SCHEMA_VERSION: i64 = 3;
+pub const SCHEMA_VERSION: i64 = 4;
 const STANDARD_COLS: &str = "updated_at INTEGER NOT NULL DEFAULT 0, revision INTEGER NOT NULL DEFAULT 0, deleted INTEGER NOT NULL DEFAULT 0, origin TEXT NOT NULL DEFAULT '', ";
 
 pub(super) const SYNCED_TABLES: &[(&str, &str)] = &[
@@ -413,13 +413,20 @@ fn ddl_statements() -> Vec<String> {
         "CREATE INDEX IF NOT EXISTS idx_user_pet_storage_user_key ON user_pet_storage (user_key)",
         "CREATE INDEX IF NOT EXISTS idx_store_product_stock_items_product_id ON store_product_stock_items (product_id)",
         "CREATE INDEX IF NOT EXISTS idx_leaderboard_koin_total ON leaderboard_koin (total DESC)",
-        "CREATE TRIGGER IF NOT EXISTS trg_lb_koin_users_insert AFTER INSERT ON users WHEN new.deleted = 0 AND (new.user_key <> '' AND new.user_key <> '-' AND new.user_key <> 'lid:-' AND (new.user_key LIKE 'lid:%' OR (new.user_key NOT LIKE '120%' AND length(new.user_key) <= 15))) BEGIN INSERT OR REPLACE INTO leaderboard_koin(user_key, total) VALUES (new.user_key, new.koin + COALESCE((SELECT bank FROM user_rpg WHERE user_key = new.user_key), 0)); END",
-        "CREATE TRIGGER IF NOT EXISTS trg_lb_koin_users_update AFTER UPDATE OF koin ON users WHEN new.deleted = 0 AND (new.user_key <> '' AND new.user_key <> '-' AND new.user_key <> 'lid:-' AND (new.user_key LIKE 'lid:%' OR (new.user_key NOT LIKE '120%' AND length(new.user_key) <= 15))) BEGIN INSERT OR REPLACE INTO leaderboard_koin(user_key, total) VALUES (new.user_key, new.koin + COALESCE((SELECT bank FROM user_rpg WHERE user_key = new.user_key), 0)); END",
-        "CREATE TRIGGER IF NOT EXISTS trg_lb_koin_users_deleted AFTER UPDATE OF deleted ON users BEGIN DELETE FROM leaderboard_koin WHERE user_key = old.user_key; INSERT OR IGNORE INTO leaderboard_koin(user_key, total) SELECT new.user_key, new.koin + COALESCE((SELECT bank FROM user_rpg WHERE user_key = new.user_key), 0) WHERE new.deleted = 0 AND (new.user_key <> '' AND new.user_key <> '-' AND new.user_key <> 'lid:-' AND (new.user_key LIKE 'lid:%' OR (new.user_key NOT LIKE '120%' AND length(new.user_key) <= 15))); END",
-        "CREATE TRIGGER IF NOT EXISTS trg_lb_koin_users_delete AFTER DELETE ON users BEGIN DELETE FROM leaderboard_koin WHERE user_key = old.user_key; END",
-        "CREATE TRIGGER IF NOT EXISTS trg_lb_koin_rpg_insert AFTER INSERT ON user_rpg BEGIN INSERT OR REPLACE INTO leaderboard_koin(user_key, total) SELECT new.user_key, u.koin + new.bank FROM users u WHERE u.user_key = new.user_key AND u.deleted = 0 AND (new.user_key <> '' AND new.user_key <> '-' AND new.user_key <> 'lid:-' AND (new.user_key LIKE 'lid:%' OR (new.user_key NOT LIKE '120%' AND length(new.user_key) <= 15))); END",
-        "CREATE TRIGGER IF NOT EXISTS trg_lb_koin_rpg_update AFTER UPDATE OF bank ON user_rpg BEGIN INSERT OR REPLACE INTO leaderboard_koin(user_key, total) SELECT new.user_key, u.koin + new.bank FROM users u WHERE u.user_key = new.user_key AND u.deleted = 0 AND (new.user_key <> '' AND new.user_key <> '-' AND new.user_key <> 'lid:-' AND (new.user_key LIKE 'lid:%' OR (new.user_key NOT LIKE '120%' AND length(new.user_key) <= 15))); END",
-        "CREATE TRIGGER IF NOT EXISTS trg_lb_koin_rpg_delete AFTER DELETE ON user_rpg BEGIN UPDATE leaderboard_koin SET total = COALESCE((SELECT koin FROM users WHERE user_key = old.user_key), 0) WHERE user_key = old.user_key; END",
+        "DROP TRIGGER IF EXISTS trg_lb_koin_users_insert",
+        "DROP TRIGGER IF EXISTS trg_lb_koin_users_update",
+        "DROP TRIGGER IF EXISTS trg_lb_koin_users_deleted",
+        "DROP TRIGGER IF EXISTS trg_lb_koin_users_delete",
+        "DROP TRIGGER IF EXISTS trg_lb_koin_rpg_insert",
+        "DROP TRIGGER IF EXISTS trg_lb_koin_rpg_update",
+        "DROP TRIGGER IF EXISTS trg_lb_koin_rpg_delete",
+        "CREATE TRIGGER trg_lb_koin_users_insert AFTER INSERT ON users WHEN new.deleted = 0 AND (new.user_key <> '' AND new.user_key <> '-' AND new.user_key <> 'lid:-' AND (new.user_key LIKE 'lid:%' OR (new.user_key NOT LIKE '120%' AND length(new.user_key) <= 15))) BEGIN INSERT INTO leaderboard_koin(user_key, total) VALUES (new.user_key, new.koin + COALESCE((SELECT bank FROM user_rpg WHERE user_key = new.user_key), 0)) ON CONFLICT(user_key) DO UPDATE SET total = excluded.total; END",
+        "CREATE TRIGGER trg_lb_koin_users_update AFTER UPDATE OF koin ON users WHEN new.deleted = 0 AND (new.user_key <> '' AND new.user_key <> '-' AND new.user_key <> 'lid:-' AND (new.user_key LIKE 'lid:%' OR (new.user_key NOT LIKE '120%' AND length(new.user_key) <= 15))) BEGIN INSERT INTO leaderboard_koin(user_key, total) VALUES (new.user_key, new.koin + COALESCE((SELECT bank FROM user_rpg WHERE user_key = new.user_key), 0)) ON CONFLICT(user_key) DO UPDATE SET total = excluded.total; END",
+        "CREATE TRIGGER trg_lb_koin_users_deleted AFTER UPDATE OF deleted ON users BEGIN DELETE FROM leaderboard_koin WHERE user_key = old.user_key; INSERT OR IGNORE INTO leaderboard_koin(user_key, total) SELECT new.user_key, new.koin + COALESCE((SELECT bank FROM user_rpg WHERE user_key = new.user_key), 0) WHERE new.deleted = 0 AND (new.user_key <> '' AND new.user_key <> '-' AND new.user_key <> 'lid:-' AND (new.user_key LIKE 'lid:%' OR (new.user_key NOT LIKE '120%' AND length(new.user_key) <= 15))); END",
+        "CREATE TRIGGER trg_lb_koin_users_delete AFTER DELETE ON users BEGIN DELETE FROM leaderboard_koin WHERE user_key = old.user_key; END",
+        "CREATE TRIGGER trg_lb_koin_rpg_insert AFTER INSERT ON user_rpg BEGIN INSERT INTO leaderboard_koin(user_key, total) SELECT new.user_key, u.koin + new.bank FROM users u WHERE u.user_key = new.user_key AND u.deleted = 0 AND (new.user_key <> '' AND new.user_key <> '-' AND new.user_key <> 'lid:-' AND (new.user_key LIKE 'lid:%' OR (new.user_key NOT LIKE '120%' AND length(new.user_key) <= 15))) ON CONFLICT(user_key) DO UPDATE SET total = excluded.total; END",
+        "CREATE TRIGGER trg_lb_koin_rpg_update AFTER UPDATE OF bank ON user_rpg BEGIN INSERT INTO leaderboard_koin(user_key, total) SELECT new.user_key, u.koin + new.bank FROM users u WHERE u.user_key = new.user_key AND u.deleted = 0 AND (new.user_key <> '' AND new.user_key <> '-' AND new.user_key <> 'lid:-' AND (new.user_key LIKE 'lid:%' OR (new.user_key NOT LIKE '120%' AND length(new.user_key) <= 15))) ON CONFLICT(user_key) DO UPDATE SET total = excluded.total; END",
+        "CREATE TRIGGER trg_lb_koin_rpg_delete AFTER DELETE ON user_rpg BEGIN UPDATE leaderboard_koin SET total = COALESCE((SELECT koin FROM users WHERE user_key = old.user_key), 0) WHERE user_key = old.user_key; END",
     ] {
         out.push(sql.to_string());
     }

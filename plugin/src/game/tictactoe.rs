@@ -297,6 +297,10 @@ fn koin_of(ctx: &Ctx, jid: &str) -> i64 {
         .find(|p| p.jid == jid)
         .and_then(|p| p.data.get("koin"))
         .and_then(Value::as_i64)
+        .or_else(|| {
+            ctx.user_entry(jid)
+                .and_then(|u| u.get("koin").and_then(Value::as_i64))
+        })
         .unwrap_or(0)
 }
 

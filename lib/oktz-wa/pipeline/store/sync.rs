@@ -1738,6 +1738,62 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn boot_merge_upserts_user_rpg_with_leaderboard_trigger() {
+        let mut l = local();
+        diesel::sql_query(
+            "INSERT INTO users (user_key, jid, number, name, koin, energi, exp, level, updated_at, revision, deleted, origin)
+             VALUES ('628111', '628111', '628111', 'A', 100, 99999, 0, 1, 1, 1, 0, 'local')",
+        )
+        .execute(&mut l)
+        .unwrap();
+        diesel::sql_query(
+            "INSERT INTO user_rpg (user_key, bank, updated_at, revision, deleted, origin)
+             VALUES ('628111', 50, 1, 1, 0, 'local')",
+        )
+        .execute(&mut l)
+        .unwrap();
+        let (t, r) = remote().await;
+        let metas = super::collect_table_metas(&mut l).unwrap();
+        super::ensure_all_remote_tables(&metas, &r).await.unwrap();
+        r.execute(
+            "INSERT INTO users (user_key, jid, number, name, koin, energi, exp, level, updated_at, revision, deleted, origin)
+             VALUES ('628111', '628111', '628111', 'A', 100, 99999, 0, 1, 5, 5, 0, 'remote')",
+            (),
+        )
+        .await
+        .unwrap();
+        r.execute(
+            "INSERT INTO user_rpg (user_key, bank, updated_at, revision, deleted, origin)
+             VALUES ('628111', 75, 5, 5, 0, 'remote')",
+            (),
+        )
+        .await
+        .unwrap();
+        let local = Mutex::new(l);
+        super::boot_merge_relational_shared(&local, &t, &r)
+            .await
+            .unwrap();
+        let mut l = local.into_inner().unwrap();
+
+        #[derive(QueryableByName)]
+        struct N {
+            #[diesel(sql_type = diesel::sql_types::Nullable<BigInt>)]
+            n: Option<i64>,
+        }
+
+        let bank: Vec<N> =
+            diesel::sql_query("SELECT bank AS n FROM user_rpg WHERE user_key = '628111'")
+                .load(&mut l)
+                .unwrap();
+        assert_eq!(bank.first().and_then(|r| r.n), Some(75));
+        let total: Vec<N> =
+            diesel::sql_query("SELECT total AS n FROM leaderboard_koin WHERE user_key = '628111'")
+                .load(&mut l)
+                .unwrap();
+        assert_eq!(total.first().and_then(|r| r.n), Some(175));
+    }
+
+    #[tokio::test]
     async fn group_field_scalar_sync_uses_standard_model() {
         let mut l = local();
         super::super::mutations::apply_mutations(

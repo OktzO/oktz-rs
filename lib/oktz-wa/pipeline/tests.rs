@@ -3914,6 +3914,42 @@ fn wrapped_handler_releases_captured_arc_when_cache_is_dropped() {
 }
 
 #[test]
+fn fill_answer_tidak_enrich_roster_dan_tidak_clone_settings() {
+    let src = plugin_src_with(r#"{"users":{"628111":{"koin":5}},"settings":{"selfMode":false}}"#);
+    src.rosters.lock().unwrap().put(
+        "120363@g.us",
+        GroupRoster {
+            is_bot_admin: true,
+            participants: vec![Participant {
+                jid: "628111@s.whatsapp.net".into(),
+                is_admin: false,
+                is_owner: false,
+                data: roster_identitas(Some("628111@s.whatsapp.net".into()), Some("Budi".into())),
+            }],
+        },
+    );
+    let mut c = Ctx {
+        chat: "120363@g.us".into(),
+        sender: "628111@s.whatsapp.net".into(),
+        is_group: true,
+        ..Default::default()
+    };
+    src.fill_answer(&mut c);
+    assert!(c.settings.is_null());
+    assert!(c.roster.participants[0].data.get("koin").is_none());
+
+    let mut full = Ctx {
+        chat: "120363@g.us".into(),
+        sender: "628111@s.whatsapp.net".into(),
+        is_group: true,
+        ..Default::default()
+    };
+    src.fill(&mut full);
+    assert_eq!(full.roster.participants[0].data["koin"], json!(5));
+    assert_eq!(full.settings["selfMode"], json!(false));
+}
+
+#[test]
 fn berkas_store_membagikan_snapshot_store_tanpa_parse_ulang() {
     let ctx = Arc::new(StoreContext::new(store_with(
         "view",
@@ -8337,6 +8373,28 @@ fn user_snapshot_projects_all_rpg_and_inventory_without_json_column() {
     assert_eq!(u["rpg"]["garden"]["plots"][0]["crop"], json!("carrot"));
     assert_eq!(u["rpg"]["pet"]["name"], json!("Miko"));
     assert_eq!(u["inventory"]["wood"], json!(3));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn user_snapshot_roundtrips_weekly_cooldown() {
+    let dir = std::env::temp_dir().join(format!("oktz-rel-cd-{}", n()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let settings = dir.join("settings.json");
+    let ctx = StoreContext::open_relational(&settings).unwrap();
+    let jid = "628111@s.whatsapp.net";
+    ctx.apply(
+        &[Mutation::SetUser {
+            jid: jid.into(),
+            data: json!({"cooldowns": {"weekly": 123456789, "daily": 42}}),
+        }],
+        1,
+    )
+    .unwrap();
+    let u = ctx.user_entry(jid);
+    assert_eq!(u["cooldowns"]["weekly"], json!(123456789));
+    assert_eq!(u["cooldowns"]["daily"], json!(42));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

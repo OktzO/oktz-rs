@@ -595,6 +595,21 @@ pub(super) fn user_snapshot(
             Value::Array(feats.into_iter().map(|f| Value::String(f.v)).collect()),
         );
     }
+    let cooldowns: Vec<KeyValueRow> = diesel::sql_query(
+        "SELECT command AS \"key\", CAST(until_ms AS TEXT) AS value FROM user_cooldowns WHERE user_key = ?1 ORDER BY command",
+    )
+    .bind::<Text, _>(key)
+    .load(conn)
+    .map_err(|e| e.to_string())?;
+    if !cooldowns.is_empty() {
+        let mut m = Map::new();
+        for kv in cooldowns {
+            if let Some(v) = kv.value.and_then(|s| s.parse::<i64>().ok()) {
+                m.insert(kv.key, Value::from(v));
+            }
+        }
+        u.insert("cooldowns".into(), Value::Object(m));
+    }
     Ok(Some(Value::Object(u)))
 }
 

@@ -100,16 +100,19 @@ fn afk_aktif(data: &Value) -> Option<&Value> {
     data.get("afk").filter(|v| !v.is_null())
 }
 
-/// lain lewat roster (`p.data` diisi `PluginCtxSource::fill`).
-fn data_peserta<'a>(ctx: &'a Ctx, jid: &str) -> Option<&'a Value> {
+/// lain lewat roster (`p.data` diisi `PluginCtxSource::fill`) atau lookup
+/// store per-user untuk jalur answer yang roster-nya tidak di-enrich.
+fn data_peserta(ctx: &Ctx, jid: &str) -> Option<Value> {
     if jid == ctx.sender {
-        return Some(&ctx.user_data);
+        return Some(ctx.user_data.clone());
     }
-    ctx.roster
-        .participants
-        .iter()
-        .find(|p| p.jid == jid)
-        .map(|p| &p.data)
+    ctx.user_entry(jid).or_else(|| {
+        ctx.roster
+            .participants
+            .iter()
+            .find(|p| p.jid == jid)
+            .map(|p| p.data.clone())
+    })
 }
 
 /// `checkAfk` — hook yang dipanggil SEBELUM plugin lain.
@@ -146,7 +149,7 @@ pub fn afk_answer(ctx: &Ctx) -> Option<Reply> {
             if jid == &ctx.sender {
                 continue;
             }
-            let Some(afk) = data_peserta(ctx, jid).and_then(afk_aktif).cloned() else {
+            let Some(afk) = data_peserta(ctx, jid).as_ref().and_then(afk_aktif).cloned() else {
                 continue;
             };
             let kunci = format!("afk_notify:{}|{}", ctx.sender, jid);

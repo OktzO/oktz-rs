@@ -115,25 +115,35 @@ impl PluginCtxSource {
     /// dengan gate permission. Kalau plugin membaca settings lewat jalur lain,
     /// ia bisa melihat override yang tidak dipakai gate untuk pesan yang sama.
     pub(super) fn fill(&self, c: &mut Ctx) {
+        self.fill_with(c, true, true);
+    }
+
+    /// Jalur answer handler (non-command): jangan enrich seluruh roster dan
+    /// jangan clone settings; handler yang butuh data peserta query per-user.
+    pub(super) fn fill_answer(&self, c: &mut Ctx) {
+        self.fill_with(c, false, false);
+    }
+
+    fn fill_with(&self, c: &mut Ctx, enrich_roster: bool, with_settings: bool) {
         let mut roster = self
             .rosters
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .get(&c.chat)
             .unwrap_or_default();
-        // Setiap peserta membawa data user-nya sendiri; baca satu entri per
-        // peserta per pesan.
-        for p in &mut roster.participants {
-            let identitas = std::mem::take(&mut p.data);
-            // Grup LID menyimpan user dengan kunci PN, jadi PN peserta dicoba
-            // kalau kunci LID tidak punya entri.
-            let mut entri = self.store.user_entry(&p.jid);
-            if entri.is_null()
-                && let Some(pn) = p.phone_number()
-            {
-                entri = self.store.user_entry(pn);
+        if enrich_roster {
+            for p in &mut roster.participants {
+                let identitas = std::mem::take(&mut p.data);
+                // Grup LID menyimpan user dengan kunci PN, jadi PN peserta dicoba
+                // kalau kunci LID tidak punya entri.
+                let mut entri = self.store.user_entry(&p.jid);
+                if entri.is_null()
+                    && let Some(pn) = p.phone_number()
+                {
+                    entri = self.store.user_entry(pn);
+                }
+                p.data = gabung_identitas(identitas, entri);
             }
-            p.data = gabung_identitas(identitas, entri);
         }
         // Simpan PN yang sudah diketahui supaya leaderboard bisa men-tag user
         // ini walau pesannya datang dari grup lain / chat pribadi.
@@ -160,7 +170,9 @@ impl PluginCtxSource {
             c.user_data = self.store.user_entry(&c.sender);
         }
         c.group_data = self.store.group_entry(&c.chat);
-        c.settings = self.store.settings_entry();
+        if with_settings {
+            c.settings = self.store.settings_entry();
+        }
         c.sessions = self.sessions.clone();
         c.http = self.http.clone();
         c.config = self.config.clone();
