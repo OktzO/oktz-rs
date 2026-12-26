@@ -42,6 +42,9 @@ impl Pipeline {
             next: None,
         };
         let decision = charge_energi(&mut txn, caller, meta, settings, overrides);
+        if normalize_user_key(&caller.sender).is_none() {
+            return decision;
+        }
         let next = txn.next.unwrap_or(effective);
         if next != effective {
             if pending_map.len() >= 4_096
@@ -68,7 +71,7 @@ impl Pipeline {
     /// stat rpg, notifikasi teks kecuali `levelupNotif` bernilai `false` di
     /// `user.settings`.
     pub(super) async fn tambah_exp_pesan(&self, m: &InboundMessage, caller: &Caller, body: &str) {
-        if body.is_empty() {
+        if body.is_empty() || normalize_user_key(&caller.sender).is_none() {
             return;
         }
         const EXP_PER_MESSAGE: i64 = 15;
@@ -182,14 +185,19 @@ impl Pipeline {
     pub async fn flush_exp(&self, now_ms: i64) {
         let exp_tertunda: Vec<(String, i64)> = {
             let mut g = self.exp_pending.lock().unwrap_or_else(|e| e.into_inner());
-            g.drain().map(|(jid, (exp, _, _))| (jid, exp)).collect()
+            g.drain()
+                .filter(|(jid, _)| normalize_user_key(jid).is_some())
+                .map(|(jid, (exp, _, _))| (jid, exp))
+                .collect()
         };
         let energi_tertunda: Vec<(String, EnergyPending)> = {
             let mut g = self
                 .energi_pending
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
-            g.drain().collect()
+            g.drain()
+                .filter(|(jid, _)| normalize_user_key(jid).is_some())
+                .collect()
         };
         if exp_tertunda.is_empty() && energi_tertunda.is_empty() {
             return;

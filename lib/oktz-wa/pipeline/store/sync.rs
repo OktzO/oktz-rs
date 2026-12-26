@@ -92,14 +92,6 @@ struct MetaIntRow {
     n: Option<i64>,
 }
 
-#[derive(QueryableByName)]
-struct SeedRow {
-    #[diesel(sql_type = Text)]
-    row_key: String,
-    #[diesel(sql_type = BigInt)]
-    rev: i64,
-}
-
 struct LocalRow {
     cols: Vec<(String, Option<String>)>,
     revision: i64,
@@ -868,29 +860,23 @@ fn seed_outbox_once_conn(conn: &mut diesel::sqlite::SqliteConnection, now: i64) 
                     )
                 })
                 .collect();
+            let max_rows: Vec<MetaIntRow> =
+                diesel::sql_query(format!("SELECT MAX(revision) AS n FROM {}", q(table)))
+                    .load(conn)
+                    .map_err(|e| Error::Config(format!("seed max {table}: {e}")))?;
+            max_rev = max_rev.max(max_rows.first().and_then(|r| r.n).unwrap_or(0).max(1));
             let sql = format!(
-                "SELECT {} AS row_key, revision AS rev FROM {}",
+                "INSERT INTO sync_outbox (table_name, row_key, op, revision, attempt, created_at)
+                 SELECT ?1, {} AS row_key, 'upsert', MAX(revision, 1), 0, ?2 FROM {} WHERE true
+                 ON CONFLICT(table_name, row_key) DO NOTHING",
                 exprs.join(" || char(31) || "),
                 q(table)
             );
-            let rows: Vec<SeedRow> = diesel::sql_query(sql)
-                .load(conn)
-                .map_err(|e| Error::Config(format!("seed {table}: {e}")))?;
-            for row in rows {
-                max_rev = max_rev.max(row.rev);
-                let rev = row.rev.max(1);
-                diesel::sql_query(
-                    "INSERT INTO sync_outbox (table_name, row_key, op, revision, attempt, created_at)
-                     VALUES (?1, ?2, 'upsert', ?3, 0, ?4)
-                     ON CONFLICT(table_name, row_key) DO NOTHING",
-                )
+            diesel::sql_query(sql)
                 .bind::<Text, _>(table)
-                .bind::<Text, _>(&row.row_key)
-                .bind::<BigInt, _>(rev)
                 .bind::<BigInt, _>(now)
                 .execute(conn)
                 .map_err(|e| Error::Config(format!("seed outbox {table}: {e}")))?;
-            }
         }
         Ok(())
     })();
@@ -998,34 +984,6 @@ fn value_i64(v: &libsql::Value) -> i64 {
         libsql::Value::Text(s) => s.parse().unwrap_or(0),
         _ => 0,
     }
-}
-
-async fn fetch_remote_table(
-    meta: &TableMeta,
-    remote: &libsql::Connection,
-) -> Result<Vec<Vec<libsql::Value>>> {
-    let cols: Vec<String> = meta.cols.iter().map(|c| q(c)).collect();
-    let sql = format!("SELECT {} FROM {}", cols.join(","), q(&meta.name));
-    let mut rows = remote
-        .query(&sql, ())
-        .await
-        .map_err(|e| Error::Config(format!("remote pull {}: {e}", meta.name)))?;
-    let mut out = Vec::new();
-    while let Some(row) = rows
-        .next()
-        .await
-        .map_err(|e| Error::Config(format!("remote pull next {}: {e}", meta.name)))?
-    {
-        let mut vals = Vec::with_capacity(meta.cols.len());
-        for i in 0..meta.cols.len() {
-            vals.push(
-                row.get_value(i as i32)
-                    .map_err(|e| Error::Config(format!("remote pull value {}: {e}", meta.name)))?,
-            );
-        }
-        out.push(vals);
-    }
-    Ok(out)
 }
 
 fn merge_remote_rows(
@@ -1153,14 +1111,43 @@ async fn pull_remote_shared(
     remote: &libsql::Connection,
     metas: &[TableMeta],
 ) -> Result<bool> {
+    const PULL_BATCH: usize = 256;
     let mut changed = false;
     for meta in metas {
-        let rows = fetch_remote_table(meta, remote).await?;
-        if rows.is_empty() {
+        if meta.pk_cols.is_empty() {
             continue;
         }
-        let (table_changed, _) = merge_remote_table_shared(local, meta, rows)?;
-        changed |= table_changed;
+        let cols: Vec<String> = meta.cols.iter().map(|c| q(c)).collect();
+        let sql = format!("SELECT {} FROM {}", cols.join(","), q(&meta.name));
+        let mut rows = remote
+            .query(&sql, ())
+            .await
+            .map_err(|e| Error::Config(format!("remote pull {}: {e}", meta.name)))?;
+        let mut batch = Vec::with_capacity(PULL_BATCH);
+        while let Some(row) = rows
+            .next()
+            .await
+            .map_err(|e| Error::Config(format!("remote pull next {}: {e}", meta.name)))?
+        {
+            let mut vals = Vec::with_capacity(meta.cols.len());
+            for i in 0..meta.cols.len() {
+                vals.push(
+                    row.get_value(i as i32).map_err(|e| {
+                        Error::Config(format!("remote pull value {}: {e}", meta.name))
+                    })?,
+                );
+            }
+            batch.push(vals);
+            if batch.len() >= PULL_BATCH {
+                let (table_changed, _) =
+                    merge_remote_table_shared(local, meta, std::mem::take(&mut batch))?;
+                changed |= table_changed;
+            }
+        }
+        if !batch.is_empty() {
+            let (table_changed, _) = merge_remote_table_shared(local, meta, batch)?;
+            changed |= table_changed;
+        }
     }
     Ok(changed)
 }
@@ -1171,13 +1158,45 @@ async fn pull_remote_conn(
     remote: &libsql::Connection,
     metas: &[TableMeta],
 ) -> Result<()> {
+    const PULL_BATCH: usize = 256;
     for meta in metas {
-        let rows = fetch_remote_table(meta, remote).await?;
-        if rows.is_empty() {
+        if meta.pk_cols.is_empty() {
             continue;
         }
-        let (_, max_rev) = merge_remote_rows(local, meta, rows)?;
-        bump_next_revision(local, max_rev)?;
+        let cols: Vec<String> = meta.cols.iter().map(|c| q(c)).collect();
+        let sql = format!("SELECT {} FROM {}", cols.join(","), q(&meta.name));
+        let mut rows = remote
+            .query(&sql, ())
+            .await
+            .map_err(|e| Error::Config(format!("remote pull {}: {e}", meta.name)))?;
+        let mut batch = Vec::with_capacity(PULL_BATCH);
+        let mut max_rev = 0;
+        while let Some(row) = rows
+            .next()
+            .await
+            .map_err(|e| Error::Config(format!("remote pull next {}: {e}", meta.name)))?
+        {
+            let mut vals = Vec::with_capacity(meta.cols.len());
+            for i in 0..meta.cols.len() {
+                vals.push(
+                    row.get_value(i as i32).map_err(|e| {
+                        Error::Config(format!("remote pull value {}: {e}", meta.name))
+                    })?,
+                );
+            }
+            batch.push(vals);
+            if batch.len() >= PULL_BATCH {
+                let (_, rev) = merge_remote_rows(local, meta, std::mem::take(&mut batch))?;
+                max_rev = max_rev.max(rev);
+            }
+        }
+        if !batch.is_empty() {
+            let (_, rev) = merge_remote_rows(local, meta, batch)?;
+            max_rev = max_rev.max(rev);
+        }
+        if max_rev > 0 {
+            bump_next_revision(local, max_rev)?;
+        }
     }
     Ok(())
 }

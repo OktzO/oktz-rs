@@ -67,6 +67,11 @@ pub trait StoreView: Send + Sync + std::fmt::Debug {
         found
     }
 
+    /// Cari PN untuk satu LID tanpa memuat seluruh tabel `lid_cache`.
+    fn lid_for_number(&self, _lid: &str) -> Option<String> {
+        None
+    }
+
     /// Ranking top-N + total + posisi `me` dihitung backend store.
     /// `field`: `"koin"` (koin + bank), `"exp"`, atau `"energi"`.
     /// `None` = backend tidak mendukung; plugin memakai fallback in-memory.

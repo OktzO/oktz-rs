@@ -436,6 +436,11 @@ fn sebutan(
         .and_then(|p| p.phone_number())
         .map(str::to_string)
         .or_else(|| peta.get(&kunci).cloned())
+        .or_else(|| {
+            is_lid
+                .then(|| ctx.store().and_then(|s| s.lid_for_number(&kunci)))
+                .flatten()
+        })
         .or_else(|| (!is_lid).then(|| kunci.clone()));
     let sender = ctx.sender.split('@').next().unwrap_or(&ctx.sender);
     let sender_pn = ctx.mention_of(&ctx.sender);

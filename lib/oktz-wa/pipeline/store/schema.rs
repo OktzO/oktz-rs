@@ -6,7 +6,7 @@ use diesel::sql_types::Text;
 use diesel::{RunQueryDsl, sql_query};
 use sha2::{Digest, Sha256};
 
-pub const SCHEMA_VERSION: i64 = 2;
+pub const SCHEMA_VERSION: i64 = 3;
 const STANDARD_COLS: &str = "updated_at INTEGER NOT NULL DEFAULT 0, revision INTEGER NOT NULL DEFAULT 0, deleted INTEGER NOT NULL DEFAULT 0, origin TEXT NOT NULL DEFAULT '', ";
 
 pub(super) const SYNCED_TABLES: &[(&str, &str)] = &[
@@ -405,9 +405,11 @@ fn ddl_statements() -> Vec<String> {
         }
     }
     for sql in [
+        "DROP INDEX IF EXISTS idx_users_deleted_exp",
+        "DROP INDEX IF EXISTS idx_users_deleted_energi",
         "CREATE INDEX IF NOT EXISTS idx_sync_outbox_revision ON sync_outbox (revision)",
-        "CREATE INDEX IF NOT EXISTS idx_users_deleted_exp ON users (deleted, exp DESC)",
-        "CREATE INDEX IF NOT EXISTS idx_users_deleted_energi ON users (deleted, energi DESC)",
+        "CREATE INDEX IF NOT EXISTS idx_users_deleted_exp ON users (deleted, exp DESC, user_key)",
+        "CREATE INDEX IF NOT EXISTS idx_users_deleted_energi ON users (deleted, energi DESC, user_key)",
         "CREATE INDEX IF NOT EXISTS idx_user_pet_storage_user_key ON user_pet_storage (user_key)",
         "CREATE INDEX IF NOT EXISTS idx_store_product_stock_items_product_id ON store_product_stock_items (product_id)",
         "CREATE INDEX IF NOT EXISTS idx_leaderboard_koin_total ON leaderboard_koin (total DESC)",

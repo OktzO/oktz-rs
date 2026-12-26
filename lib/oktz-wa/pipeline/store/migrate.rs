@@ -1164,6 +1164,20 @@ fn import_setting(
                 }
             }
         }
+        "lidCache" => {
+            if let Some(m) = value.as_object() {
+                for (lid, pn) in m {
+                    if let Some(pn) = pn.as_str() {
+                        diesel::sql_query("INSERT INTO lid_cache (lid, pn, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,1,0,'migrate') ON CONFLICT(lid) DO UPDATE SET pn=excluded.pn")
+                            .bind::<Text, _>(lid).bind::<Text, _>(pn).bind::<BigInt, _>(now_ms()).execute(conn).map_err(|e| e.to_string())?;
+                    } else {
+                        flatten_value(conn, "setting", key, &join_path("$", lid), pn, report)?;
+                    }
+                }
+            } else {
+                return flatten_value(conn, "setting", key, "$", value, report);
+            }
+        }
         "onlyThisGroup" => {
             let (jid, name, link) = match value {
                 Value::String(s) => (s.clone(), None, None),

@@ -556,6 +556,7 @@ impl StoreContext {
             "PRAGMA synchronous = NORMAL",
             "PRAGMA foreign_keys = ON",
             "PRAGMA cache_size = -2048",
+            "PRAGMA temp_store = FILE",
             "PRAGMA mmap_size = 0",
             "PRAGMA journal_size_limit = 67108864",
         ] {
@@ -578,6 +579,12 @@ impl StoreContext {
         };
         let mut c = rel.lock().unwrap_or_else(|e| e.into_inner());
         read::lid_cache_pairs(&mut c).unwrap_or_default()
+    }
+
+    pub fn lid_for_number(&self, lid: &str) -> Option<String> {
+        let rel = self.relational.as_ref()?;
+        let mut c = rel.lock().unwrap_or_else(|e| e.into_inner());
+        read::lid_for_number(&mut c, lid).ok().flatten()
     }
 
     pub fn save_lid_pairs(&self, pairs: &[(String, String)], now_ms: i64) {
@@ -854,7 +861,7 @@ impl StoreContext {
                     {
                         groups_changed.insert(key);
                     }
-                } else {
+                } else if table != "lid_cache" {
                     settings_changed = true;
                 }
             }
@@ -2182,20 +2189,31 @@ impl oktz_plugin_api::StoreView for StoreSnapshot {
         (!v.is_null()).then_some(v)
     }
 
+    fn lid_for_number(&self, lid: &str) -> Option<String> {
+        self.store.lid_for_number(lid)
+    }
+
     fn user_count(&self) -> usize {
         self.store.store_totals().0
     }
 
     fn for_each_user(&self, f: &mut dyn FnMut(&str, &Value)) {
         if let Some(rel) = &self.store.relational {
-            let keys = {
-                let mut c = rel.lock().unwrap_or_else(|e| e.into_inner());
-                read::all_user_keys(&mut c).unwrap_or_default()
-            };
-            for key in keys {
-                let value = self.store.user_by_key(&key);
-                if !value.is_null() {
-                    f(&key, &value);
+            let mut after: Option<String> = None;
+            loop {
+                let keys = {
+                    let mut c = rel.lock().unwrap_or_else(|e| e.into_inner());
+                    read::user_keys_after(&mut c, after.as_deref(), 256).unwrap_or_default()
+                };
+                if keys.is_empty() {
+                    break;
+                }
+                for key in keys {
+                    after = Some(key.clone());
+                    let value = self.store.user_by_key(&key);
+                    if !value.is_null() {
+                        f(&key, &value);
+                    }
                 }
             }
             return;
@@ -2223,14 +2241,21 @@ impl oktz_plugin_api::StoreView for StoreSnapshot {
 
     fn for_each_group(&self, f: &mut dyn FnMut(&str, &Value)) {
         if let Some(rel) = &self.store.relational {
-            let keys = {
-                let mut c = rel.lock().unwrap_or_else(|e| e.into_inner());
-                read::all_group_keys(&mut c).unwrap_or_default()
-            };
-            for key in keys {
-                let value = self.store.group_entry(&key);
-                if !value.is_null() {
-                    f(&key, &value);
+            let mut after: Option<String> = None;
+            loop {
+                let keys = {
+                    let mut c = rel.lock().unwrap_or_else(|e| e.into_inner());
+                    read::group_keys_after(&mut c, after.as_deref(), 256).unwrap_or_default()
+                };
+                if keys.is_empty() {
+                    break;
+                }
+                for key in keys {
+                    after = Some(key.clone());
+                    let value = self.store.group_entry(&key);
+                    if !value.is_null() {
+                        f(&key, &value);
+                    }
                 }
             }
             return;
@@ -2331,6 +2356,12 @@ mod tests {
     }
 
     #[derive(QueryableByName)]
+    struct TempStoreRow {
+        #[diesel(sql_type = BigInt)]
+        temp_store: i64,
+    }
+
+    #[derive(QueryableByName)]
     struct SyncRow {
         #[diesel(sql_type = BigInt)]
         synchronous: i64,
@@ -2372,6 +2403,33 @@ mod tests {
     }
 
     #[test]
+    fn for_each_user_paginates_all_rows() {
+        let dir = temp_dir("paging");
+        let ctx = Arc::new(StoreContext::open_relational(&dir.join("settings.json")).unwrap());
+        {
+            let rel = ctx.relational.as_ref().unwrap();
+            let mut c = rel.lock().unwrap();
+            for i in 0..300 {
+                diesel::sql_query(
+                    "INSERT INTO users (user_key, name, updated_at, revision, deleted, origin) VALUES (?1, 'U', 1, 1, 0, 'test')",
+                )
+                .bind::<diesel::sql_types::Text, _>(format!("6288{i:06}"))
+                .execute(&mut *c)
+                .unwrap();
+            }
+        }
+        let view = StoreSnapshot {
+            store: Arc::clone(&ctx),
+        };
+        let mut keys = Vec::new();
+        oktz_plugin_api::StoreView::for_each_user(&view, &mut |k, _| keys.push(k.to_string()));
+        assert_eq!(keys.len(), 300);
+        assert_eq!(keys.first().map(String::as_str), Some("6288000000"));
+        assert_eq!(keys.last().map(String::as_str), Some("6288000299"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn open_relational_live_connection_sets_wal_timeout_and_normal_sync() {
         let dir = temp_dir("pragmas");
         let ctx = StoreContext::open_relational(&dir.join("settings.json")).unwrap();
@@ -2385,6 +2443,10 @@ mod tests {
             .load(&mut *c)
             .unwrap();
         assert_eq!(timeout[0].timeout, 5_000);
+        let temp: Vec<TempStoreRow> = diesel::sql_query("PRAGMA temp_store")
+            .load(&mut *c)
+            .unwrap();
+        assert_eq!(temp[0].temp_store, 1);
         let sync: Vec<SyncRow> = diesel::sql_query("PRAGMA synchronous")
             .load(&mut *c)
             .unwrap();

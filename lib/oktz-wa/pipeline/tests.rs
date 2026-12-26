@@ -7825,6 +7825,25 @@ async fn exp_terkini_memakai_store_terbaru_saat_buffer_kosong() {
     );
 }
 
+/// Newsletter/invalid sender tidak boleh menyumbat flush EXP user valid.
+#[tokio::test]
+async fn exp_newsletter_tidak_menyumbat_flush() {
+    let (p, _s) = pipeline_exp("{}");
+    let newsletter = "120363426573064600@newsletter";
+    let m_channel = inbound_n("halo", newsletter, newsletter, false);
+    p.process(&m_channel, 1_000).await.unwrap();
+    let m_user = inbound_n("halo", MEMBER, MEMBER, false);
+    p.process(&m_user, 1_000).await.unwrap();
+    p.flush_exp(1_100).await;
+
+    assert_eq!(
+        p.ctx.user_entry(MEMBER).get("exp").and_then(Value::as_i64),
+        Some(15)
+    );
+    assert!(p.exp_pending.lock().unwrap().is_empty());
+    assert!(p.energi_pending.lock().unwrap().is_empty());
+}
+
 #[tokio::test]
 async fn exp_dua_siklus_flush_tidak_menghilangkan_tambahan() {
     let (p, _s) = pipeline_exp("{}");
@@ -8423,9 +8442,10 @@ fn sidecar_lid_cache_writes_table_and_never_creates_file() {
         "628111@s.whatsapp.net"
     );
     assert_eq!(
-        ctx.settings_entry()["lidCache"]["999888777@lid"],
-        json!("628111@s.whatsapp.net")
+        ctx.lid_for_number("999888777").as_deref(),
+        Some("628111@s.whatsapp.net")
     );
+    assert!(ctx.settings_entry().get("lidCache").is_none());
     assert_no_sidecar_files(&dir);
     let reopened = StoreContext::open_relational(&settings).unwrap();
     assert_eq!(
@@ -8933,9 +8953,10 @@ fn relational_cache_invalidates_after_writes_and_clear_shrinks() {
         12,
     );
     assert_eq!(
-        ctx.settings_entry()["lidCache"]["999888777@lid"],
-        json!("628111@s.whatsapp.net")
+        ctx.lid_for_number("999888777").as_deref(),
+        Some("628111@s.whatsapp.net")
     );
+    assert!(ctx.settings_entry().get("lidCache").is_none());
 
     assert!(ctx.cache_capacities().0 > 0);
     assert!(ctx.cache_capacities().1 > 0);

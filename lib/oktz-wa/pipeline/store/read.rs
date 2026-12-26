@@ -1086,21 +1086,11 @@ pub(super) fn settings_snapshot(
             serde_json::json!({"groups": Value::Object(groups), "repos": Value::Object(repos)}),
         );
     }
-    let lid_rows: Vec<KeyValueRow> =
-        diesel::sql_query("SELECT lid AS \"key\", pn AS value FROM lid_cache")
-            .load(conn)
-            .map_err(|e| e.to_string())?;
-    if !lid_rows.is_empty() {
-        let mut m = Map::new();
-        for r in lid_rows {
-            if let Some(v) = r.value {
-                m.insert(r.key, Value::String(v));
-            }
-        }
-        s.insert("lidCache".into(), Value::Object(m));
-    }
     let legacy = legacy_scope_values(conn, "setting")?;
     for (k, v) in legacy {
+        if k == "lidCache" {
+            continue;
+        }
         if !s.contains_key(&k) {
             s.insert(k, v);
         }
@@ -1150,22 +1140,33 @@ pub(super) fn store_totals(
     ))
 }
 
-pub(super) fn all_user_keys(
+pub(super) fn user_keys_after(
     conn: &mut diesel::sqlite::SqliteConnection,
+    after: Option<&str>,
+    limit: usize,
 ) -> Result<Vec<String>, String> {
-    let rows: Vec<TextRow> = diesel::sql_query("SELECT user_key AS v FROM users ORDER BY user_key")
-        .load(conn)
-        .map_err(|e| e.to_string())?;
+    let rows: Vec<TextRow> = diesel::sql_query(
+        "SELECT user_key AS v FROM users WHERE (?1 IS NULL OR user_key > ?1) ORDER BY user_key LIMIT ?2",
+    )
+    .bind::<Nullable<Text>, _>(after)
+    .bind::<BigInt, _>(limit as i64)
+    .load(conn)
+    .map_err(|e| e.to_string())?;
     Ok(rows.into_iter().map(|r| r.v).collect())
 }
 
-pub(super) fn all_group_keys(
+pub(super) fn group_keys_after(
     conn: &mut diesel::sqlite::SqliteConnection,
+    after: Option<&str>,
+    limit: usize,
 ) -> Result<Vec<String>, String> {
-    let rows: Vec<TextRow> =
-        diesel::sql_query("SELECT chat_jid AS v FROM groups ORDER BY chat_jid")
-            .load(conn)
-            .map_err(|e| e.to_string())?;
+    let rows: Vec<TextRow> = diesel::sql_query(
+        "SELECT chat_jid AS v FROM groups WHERE (?1 IS NULL OR chat_jid > ?1) ORDER BY chat_jid LIMIT ?2",
+    )
+    .bind::<Nullable<Text>, _>(after)
+    .bind::<BigInt, _>(limit as i64)
+    .load(conn)
+    .map_err(|e| e.to_string())?;
     Ok(rows.into_iter().map(|r| r.v).collect())
 }
 
@@ -1180,6 +1181,31 @@ pub(super) fn lid_cache_pairs(
         .into_iter()
         .filter_map(|r| r.value.map(|v| (r.key, v)))
         .collect())
+}
+
+pub(super) fn lid_for_number(
+    conn: &mut diesel::sqlite::SqliteConnection,
+    lid: &str,
+) -> Result<Option<String>, String> {
+    let rows: Vec<KeyValueRow> = diesel::sql_query(
+        "SELECT lid AS \"key\", pn AS value FROM lid_cache WHERE lid = ?1 OR lid = ?2 LIMIT 1",
+    )
+    .bind::<Text, _>(lid)
+    .bind::<Text, _>(format!("{lid}@lid"))
+    .load(conn)
+    .map_err(|e| e.to_string())?;
+    if let Some(v) = rows.into_iter().next().and_then(|r| r.value) {
+        return Ok(Some(v));
+    }
+    let legacy: Vec<KeyValueRow> = diesel::sql_query(
+        "SELECT path AS \"key\", value_text AS value FROM legacy_values
+         WHERE scope = 'setting' AND owner_key = 'lidCache' AND (path = ?1 OR path = ?2) LIMIT 1",
+    )
+    .bind::<Text, _>(format!("$/{lid}"))
+    .bind::<Text, _>(format!("$/{lid}@lid"))
+    .load(conn)
+    .map_err(|e| e.to_string())?;
+    Ok(legacy.into_iter().next().and_then(|r| r.value))
 }
 
 pub(super) fn owner_entries(
@@ -1266,11 +1292,11 @@ pub(super) fn leaderboard(
                  ORDER BY ({expr}) DESC LIMIT ?1"
             ),
             format!(
-                "SELECT COUNT(*) AS users, SUM({expr}) AS total FROM {from_sql} WHERE u.deleted = 0 AND {LEADERBOARD_VALID}"
+                "SELECT COUNT(*) AS users, SUM({expr}) AS total FROM users u WHERE u.deleted = 0 AND {LEADERBOARD_VALID}"
             ),
-            format!("SELECT ({expr}) AS n FROM {from_sql} WHERE u.deleted = 0 AND u.user_key = ?1"),
+            format!("SELECT ({expr}) AS n FROM users u WHERE u.deleted = 0 AND u.user_key = ?1"),
             format!(
-                "SELECT COUNT(*) AS n FROM {from_sql} WHERE u.deleted = 0 AND {LEADERBOARD_VALID} AND ({expr}) > ?1"
+                "SELECT COUNT(*) AS n FROM users u WHERE u.deleted = 0 AND {LEADERBOARD_VALID} AND ({expr}) > ?1"
             ),
         )
     };
