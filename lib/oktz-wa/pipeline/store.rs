@@ -480,9 +480,16 @@ impl StoreContext {
                 .to_str()
                 .ok_or_else(|| anyhow::anyhow!("path db bukan utf8"))?,
         )?;
-        diesel::sql_query("PRAGMA foreign_keys = ON")
-            .execute(&mut conn)
-            .ok();
+        for pragma in [
+            "PRAGMA busy_timeout = 5000",
+            "PRAGMA journal_mode = WAL",
+            "PRAGMA synchronous = NORMAL",
+            "PRAGMA foreign_keys = ON",
+        ] {
+            diesel::sql_query(pragma)
+                .execute(&mut conn)
+                .map_err(|e| anyhow::anyhow!("sqlite pragma gagal: {e}"))?;
+        }
         super::store::schema::assert_relational_schema(&mut conn)
             .map_err(|e| anyhow::anyhow!("schema relasional tidak valid: {e}"))?;
         let data = read::all_snapshot(&mut conn)
@@ -1891,5 +1898,115 @@ impl Berkas for BerkasStore {
 
     fn store_view(&self) -> Option<&dyn oktz_plugin_api::StoreView> {
         Some(&self.view)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use diesel::QueryableByName;
+    use diesel::sql_types::{BigInt, Text};
+
+    #[derive(QueryableByName)]
+    struct JournalRow {
+        #[diesel(sql_type = Text)]
+        journal_mode: String,
+    }
+
+    #[derive(QueryableByName)]
+    struct TimeoutRow {
+        #[diesel(sql_type = BigInt)]
+        timeout: i64,
+    }
+
+    #[derive(QueryableByName)]
+    struct SyncRow {
+        #[diesel(sql_type = BigInt)]
+        synchronous: i64,
+    }
+
+    #[derive(QueryableByName)]
+    struct ForeignKeyRow {
+        #[diesel(sql_type = BigInt)]
+        foreign_keys: i64,
+    }
+
+    fn temp_dir(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "oktz-store-{name}-{}-{}",
+            std::process::id(),
+            crate::pipeline::now_ms()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn open_relational_live_connection_sets_wal_timeout_and_normal_sync() {
+        let dir = temp_dir("pragmas");
+        let ctx = StoreContext::open_relational(&dir.join("settings.json")).unwrap();
+        let rel = ctx.relational.as_ref().unwrap();
+        let mut c = rel.lock().unwrap();
+        let mode: Vec<JournalRow> = diesel::sql_query("PRAGMA journal_mode")
+            .load(&mut *c)
+            .unwrap();
+        assert_eq!(mode[0].journal_mode.to_ascii_lowercase(), "wal");
+        let timeout: Vec<TimeoutRow> = diesel::sql_query("PRAGMA busy_timeout")
+            .load(&mut *c)
+            .unwrap();
+        assert_eq!(timeout[0].timeout, 5_000);
+        let sync: Vec<SyncRow> = diesel::sql_query("PRAGMA synchronous")
+            .load(&mut *c)
+            .unwrap();
+        assert_eq!(sync[0].synchronous, 1);
+        let fk: Vec<ForeignKeyRow> = diesel::sql_query("PRAGMA foreign_keys")
+            .load(&mut *c)
+            .unwrap();
+        assert_eq!(fk[0].foreign_keys, 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn apply_commit_failure_rolls_back_without_wedging_store() {
+        let dir = temp_dir("commit-fail");
+        let ctx = StoreContext::open_relational(&dir.join("settings.json")).unwrap();
+        {
+            let rel = ctx.relational.as_ref().unwrap();
+            let mut c = rel.lock().unwrap();
+            diesel::sql_query("PRAGMA defer_foreign_keys = ON")
+                .execute(&mut *c)
+                .unwrap();
+        }
+        let failed = ctx.apply(
+            &[
+                Mutation::AdjustKoin {
+                    jid: "628111@s.whatsapp.net".into(),
+                    delta: 25,
+                },
+                Mutation::AddGroupWarning {
+                    jid: "120363@g.us".into(),
+                    user_key: "628111".into(),
+                    reason: "x".into(),
+                    created_by: None,
+                    created_at: 1,
+                },
+            ],
+            10,
+        );
+        assert!(failed.is_err());
+        ctx.apply(
+            &[Mutation::AdjustKoin {
+                jid: "628111@s.whatsapp.net".into(),
+                delta: 7,
+            }],
+            20,
+        )
+        .expect("apply berikutnya harus tetap bisa membuka transaksi");
+        assert_eq!(
+            ctx.user_entry("628111@s.whatsapp.net")["koin"],
+            Value::from(7)
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

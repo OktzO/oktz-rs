@@ -57,6 +57,18 @@ fn sql_exec(conn: &mut diesel::sqlite::SqliteConnection, sql: &str) -> Result<()
         .map_err(|e| e.to_string())
 }
 
+fn sql_begin(conn: &mut diesel::sqlite::SqliteConnection) -> Result<(), String> {
+    match sql_exec(conn, "BEGIN IMMEDIATE") {
+        Ok(()) => Ok(()),
+        Err(first) => {
+            if sql_exec(conn, "ROLLBACK").is_err() {
+                return Err(first);
+            }
+            sql_exec(conn, "BEGIN IMMEDIATE")
+        }
+    }
+}
+
 #[derive(QueryableByName)]
 struct KeyData {
     #[diesel(sql_type = Text)]
@@ -2167,7 +2179,7 @@ pub(super) fn restore_relational_root(
     root: &Value,
     now_ms: i64,
 ) -> Result<(), String> {
-    sql_exec(conn, "BEGIN IMMEDIATE")?;
+    sql_begin(conn)?;
     let res = (|| -> Result<(), String> {
         for t in [
             "users",
@@ -2238,13 +2250,12 @@ pub(super) fn restore_relational_root(
         let _ = now_ms;
         Ok(())
     })();
-    match res {
-        Ok(()) => sql_exec(conn, "COMMIT"),
-        Err(e) => {
-            let _ = sql_exec(conn, "ROLLBACK");
-            Err(e)
-        }
+    let result = res.and_then(|()| sql_exec(conn, "COMMIT"));
+    if let Err(e) = result {
+        let _ = sql_exec(conn, "ROLLBACK");
+        return Err(e);
     }
+    Ok(())
 }
 
 pub fn cleanup_legacy_files(

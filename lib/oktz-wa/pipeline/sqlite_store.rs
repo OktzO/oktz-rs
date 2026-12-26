@@ -67,6 +67,18 @@ fn exec(conn: &mut diesel::sqlite::SqliteConnection, sql: &str) -> std::result::
         .map_err(|e| e.to_string())
 }
 
+fn begin(conn: &mut diesel::sqlite::SqliteConnection) -> std::result::Result<(), String> {
+    match exec(conn, "BEGIN IMMEDIATE") {
+        Ok(()) => Ok(()),
+        Err(first) => {
+            if exec(conn, "ROLLBACK").is_err() {
+                return Err(first);
+            }
+            exec(conn, "BEGIN IMMEDIATE")
+        }
+    }
+}
+
 fn load_user(
     conn: &mut diesel::sqlite::SqliteConnection,
     key: &str,
@@ -286,7 +298,7 @@ impl SqliteBackend {
         root: &Value,
         now_ms: i64,
     ) -> std::result::Result<(), String> {
-        exec(&mut self.conn, "BEGIN IMMEDIATE")?;
+        begin(&mut self.conn)?;
         let res = (|| -> std::result::Result<(), String> {
             for table in ["users", "groups", "settings", "blobs"] {
                 exec(&mut self.conn, &format!("DELETE FROM {table}"))?;
@@ -322,16 +334,12 @@ impl SqliteBackend {
             }
             Ok(())
         })();
-        match res {
-            Ok(()) => {
-                exec(&mut self.conn, "COMMIT")?;
-                Ok(())
-            }
-            Err(e) => {
-                let _ = exec(&mut self.conn, "ROLLBACK");
-                Err(e)
-            }
+        let result = res.and_then(|()| exec(&mut self.conn, "COMMIT"));
+        if let Err(e) = result {
+            let _ = exec(&mut self.conn, "ROLLBACK");
+            return Err(e);
         }
+        Ok(())
     }
 
     pub(super) fn apply(
@@ -340,7 +348,7 @@ impl SqliteBackend {
         now_ms: i64,
     ) -> std::result::Result<Changes, StoreWriteError> {
         let path = self.path.clone();
-        exec(&mut self.conn, "BEGIN IMMEDIATE").map_err(|e| err_at(&path, "begin", e))?;
+        begin(&mut self.conn).map_err(|e| err_at(&path, "begin", e))?;
         let mut changes = Changes::new();
         let res = (|| -> std::result::Result<(), StoreWriteError> {
             for m in mutations {
@@ -349,16 +357,13 @@ impl SqliteBackend {
             }
             Ok(())
         })();
-        match res {
-            Ok(()) => {
-                exec(&mut self.conn, "COMMIT").map_err(|e| err_at(&path, "commit", e))?;
-                Ok(changes)
-            }
-            Err(e) => {
-                let _ = exec(&mut self.conn, "ROLLBACK");
-                Err(e)
-            }
+        let result = res
+            .and_then(|()| exec(&mut self.conn, "COMMIT").map_err(|e| err_at(&path, "commit", e)));
+        if let Err(e) = result {
+            let _ = exec(&mut self.conn, "ROLLBACK");
+            return Err(e);
         }
+        Ok(changes)
     }
 
     fn apply_user(

@@ -25,6 +25,18 @@ fn exec(conn: &mut diesel::sqlite::SqliteConnection, sql: &str) -> Result<(), St
         .map_err(err)
 }
 
+fn begin(conn: &mut diesel::sqlite::SqliteConnection) -> Result<(), StoreWriteError> {
+    match exec(conn, "BEGIN IMMEDIATE") {
+        Ok(()) => Ok(()),
+        Err(first) => {
+            if exec(conn, "ROLLBACK").is_err() {
+                return Err(first);
+            }
+            exec(conn, "BEGIN IMMEDIATE")
+        }
+    }
+}
+
 #[derive(QueryableByName)]
 struct IntRow {
     #[diesel(sql_type = BigInt)]
@@ -1898,20 +1910,19 @@ pub fn apply_mutations(
             run_backup(conn, path)?;
         }
     }
-    exec(conn, "BEGIN IMMEDIATE")?;
+    begin(conn)?;
     let res = (|| -> Result<(), StoreWriteError> {
         for m in mutations {
             apply_one(conn, m, now_ms)?;
         }
         Ok(())
     })();
-    match res {
-        Ok(()) => exec(conn, "COMMIT"),
-        Err(e) => {
-            let _ = exec(conn, "ROLLBACK");
-            Err(e)
-        }
+    let result = res.and_then(|()| exec(conn, "COMMIT"));
+    if let Err(e) = result {
+        let _ = exec(conn, "ROLLBACK");
+        return Err(e);
     }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -2145,5 +2156,79 @@ mod tests {
         apply_mutations(&mut c, &[Mutation::SnapshotBackup { path: rel }], 1).unwrap();
         assert!(path.exists());
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn commit_failure_rolls_back_and_connection_can_apply_again() {
+        let mut c = conn();
+        diesel::sql_query("PRAGMA defer_foreign_keys = ON")
+            .execute(&mut c)
+            .unwrap();
+        let failed = apply_mutations(
+            &mut c,
+            &[
+                Mutation::AdjustKoin {
+                    jid: "628111".into(),
+                    delta: 25,
+                },
+                Mutation::AddGroupWarning {
+                    jid: "120363@g.us".into(),
+                    user_key: "628111".into(),
+                    reason: "x".into(),
+                    created_by: None,
+                    created_at: 1,
+                },
+            ],
+            10,
+        );
+        assert!(failed.is_err(), "commit harus gagal karena FK tertunda");
+        apply_mutations(
+            &mut c,
+            &[Mutation::AdjustKoin {
+                jid: "628111".into(),
+                delta: 7,
+            }],
+            20,
+        )
+        .expect("apply setelah commit gagal tidak boleh nested transaction");
+        let rows: Vec<IntRow> =
+            diesel::sql_query("SELECT koin AS n FROM users WHERE user_key='628111'")
+                .load(&mut c)
+                .unwrap();
+        assert_eq!(
+            rows[0].n, 7,
+            "batch yang commit-nya gagal harus di-rollback"
+        );
+    }
+
+    #[test]
+    fn apply_mutations_recovers_from_preexisting_open_transaction() {
+        let mut c = conn();
+        apply_mutations(
+            &mut c,
+            &[Mutation::AdjustKoin {
+                jid: "628111".into(),
+                delta: 5,
+            }],
+            1,
+        )
+        .unwrap();
+        diesel::sql_query("BEGIN IMMEDIATE")
+            .execute(&mut c)
+            .unwrap();
+        apply_mutations(
+            &mut c,
+            &[Mutation::AdjustKoin {
+                jid: "628111".into(),
+                delta: 7,
+            }],
+            2,
+        )
+        .expect("transaksi basi harus di-rollback sebelum BEGIN ulang");
+        let rows: Vec<IntRow> =
+            diesel::sql_query("SELECT koin AS n FROM users WHERE user_key='628111'")
+                .load(&mut c)
+                .unwrap();
+        assert_eq!(rows[0].n, 12);
     }
 }
