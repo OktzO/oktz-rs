@@ -1,14 +1,21 @@
 //! Downloader serba-platform.
 //!
-//! Alur `aiodl`: deteksi platform dari URL, jalankan handler utamanya, lalu
-//! bila handler gagal coba `handle_savefbs` sebagai cadangan. `twitter`,
-//! `threads`, dan `reddit` langsung memakai `handle_savefbs`. Bila cadangan
-//! juga gagal, error pertama yang dikembalikan. `handle_tiktok` mencoba TikWM
-//! lalu SaveTT dan mengembalikan error TikWM bila keduanya gagal.
+//! Alur `aiodl`: deteksi platform dari host URL, jalankan handler utamanya,
+//! lalu bila handler gagal coba `handle_savefbs` sebagai cadangan (kecuali
+//! Threads, yang memang langsung memakai Savefbs). Bila cadangan juga
+//! gagal, error pertama yang dikembalikan.
+//!
+//! Handler utama memakai ulang scraper yang sama dengan plugin dedicated-nya
+//! — TikTok lewat [`crate::tiktok::ttdown`] (rinn → TikWM → SaveTT → …),
+//! Twitter lewat [`crate::twitter::x_dl`], Facebook lewat
+//! [`crate::fbdown::fbdown`], CapCut lewat [`crate::btch::capcut`], Reddit
+//! lewat [`crate::reddit::reddit_dl`] — supaya `.aio` tidak lebih sering
+//! gagal daripada command dedicated-nya dan tidak ada implementasi kedua
+//! yang harus dirawat.
 //!
 //! Respons memuat `platform`, `title`, `thumbnail`, opsional `author`, dan
-//! `media`; field opsional yang tidak ada tidak disertakan. HTML SaveTT dan
-//! Savefbs diurai dengan parser ringan untuk selector yang dipakai modul ini.
+//! `media`; field opsional yang tidak ada tidak disertakan. HTML Savefbs
+//! diurai dengan parser ringan untuk selector yang dipakai modul ini.
 //! Permintaan Savefbs memakai `.terima_semua_status()` agar respons 4xx/5xx
 //! tetap bisa dibaca.
 
@@ -18,17 +25,7 @@ use oktz_plugin_api::{HttpCall, HttpError, HttpGet};
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
-use crate::common::{decode_entitas, encode_uri_component};
-
-/// Base URL backend `btch`.
-const BTCH_BASE: &str = "https://backend1.tioo.eu.org";
-
-/// Versi klien untuk header `X-Client-Version`.
-const BTCH_VERSI: &str = "6.3.6";
-
-const UA_TIKWM: &str = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Mobile Safari/537.36";
-
-const UA_SAVETT: &str = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Mobile Safari/537.36";
+use crate::common::{decode_entitas, host_cocok, host_dari};
 
 const UA_SAVEFBS: &str = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Mobile Safari/537.36";
 
@@ -50,64 +47,16 @@ fn teks_atau_null(v: Option<&Value>) -> Value {
         .unwrap_or(Value::Null)
 }
 
-/// Encode query form-urlencoded: alfanumerik dan `*-._` dipertahankan, spasi
-/// menjadi `+`, sisanya persen huruf besar.
-fn encode_query(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for b in s.bytes() {
-        let c = b as char;
-        if c.is_ascii_alphanumeric() || matches!(c, '*' | '-' | '.' | '_') {
-            out.push(c);
-        } else if c == ' ' {
-            out.push('+');
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out
-}
-
-/// Tambahkan query ke URL dengan `?` atau `&` sesuai keberadaan query lama.
-fn tambah_query(base: &str, bagian: &[(&str, String)]) -> String {
-    let query = bagian
-        .iter()
-        .map(|(k, v)| format!("{}={}", encode_query(k), encode_query(v)))
-        .collect::<Vec<_>>()
-        .join("&");
-    if query.is_empty() {
-        return base.to_string();
-    }
-    if base.contains('?') {
-        format!("{base}&{query}")
-    } else {
-        format!("{base}?{query}")
-    }
-}
-
 /// Pola regex yang dipakai beberapa kali dalam file ini.
 struct Pola {
-    csrf: Regex,
     kutip: Regex,
 }
 
 fn pola() -> &'static Pola {
     static P: OnceLock<Pola> = OnceLock::new();
     P.get_or_init(|| Pola {
-        csrf: Regex::new(r#"name="csrf_token" value="([^"]+)""#).expect("pola csrf"),
         kutip: Regex::new(r"'([^']+)'").expect("pola kutip"),
     })
-}
-
-/// Ambil URL pertama dari nilai array atau string; `None` bila kosong.
-fn url_pertama(v: &Value) -> Option<Value> {
-    match v {
-        Value::Array(a) => a
-            .first()
-            .filter(|x| !x.is_null() && x.as_str().is_none_or(|s| !s.is_empty()))
-            .cloned(),
-        Value::String(s) if !s.is_empty() => Some(Value::String(s.clone())),
-        _ => None,
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -416,48 +365,6 @@ fn punya_kelas(el: &Elemen, kelas: &str) -> bool {
         .any(|c| c == kelas)
 }
 
-/// Elemen pertama dengan id tersebut.
-fn cari_id<'a>(akar: &'a Elemen, id: &str) -> Option<&'a Elemen> {
-    for simpul in &akar.anak {
-        if let Simpul::Elemen(el) = simpul {
-            if atribut(el, "id").as_deref() == Some(id) {
-                return Some(el);
-            }
-            if let Some(cocok) = cari_id(el, id) {
-                return Some(cocok);
-            }
-        }
-    }
-    None
-}
-
-/// Keturunan pertama dengan nama tag tersebut.
-fn turunan_tag<'a>(akar: &'a Elemen, tag: &str) -> Option<&'a Elemen> {
-    for simpul in &akar.anak {
-        if let Simpul::Elemen(el) = simpul {
-            if el.tag == tag {
-                return Some(el);
-            }
-            if let Some(cocok) = turunan_tag(el, tag) {
-                return Some(cocok);
-            }
-        }
-    }
-    None
-}
-
-/// Semua keturunan dengan nama tag dalam urutan dokumen.
-fn dengan_tag<'a>(akar: &'a Elemen, tag: &str, keluar: &mut Vec<&'a Elemen>) {
-    for simpul in &akar.anak {
-        if let Simpul::Elemen(el) = simpul {
-            if el.tag == tag {
-                keluar.push(el);
-            }
-            dengan_tag(el, tag, keluar);
-        }
-    }
-}
-
 /// Semua keturunan dengan kelas tersebut, apa pun tag-nya.
 fn dengan_kelas<'a>(akar: &'a Elemen, kelas: &str, keluar: &mut Vec<&'a Elemen>) {
     for simpul in &akar.anak {
@@ -489,26 +396,59 @@ fn cari_kelas<'a>(akar: &'a Elemen, tag: &str, kelas: &str) -> Option<&'a Elemen
 // Handler per platform
 // ---------------------------------------------------------------------------
 
-/// Urutan pencocokan menentukan platform yang dipilih bila URL cocok lebih
-/// dari satu.
+/// Domain per platform; host harus sama persis atau subdomainnya.
+/// Pencocokan substring pada seluruh URL menerima `notinstagram.com`,
+/// `max.com` (mengandung `x.com`), dan `evil.com/?u=instagram.com`.
 const PLATFORM_DETECT: [(&str, &[&str]); 9] = [
-    ("instagram", &["instagram.com"]),
+    // Shortlink (`instagr.am`, `redd.it`, `t.co`) diteruskan ke handler
+    // platformnya; bila handler tidak bisa membacanya, fallback Savefbs
+    // yang mengikuti redirect-nya.
+    ("instagram", &["instagram.com", "instagr.am"]),
     ("youtube", &["youtube.com", "youtu.be"]),
-    ("tiktok", &["tiktok.com", "vt.tiktok.com"]),
+    ("tiktok", &["tiktok.com"]),
     ("facebook", &["facebook.com", "fb.watch", "fb.com"]),
-    ("pinterest", &["pinterest.com", "pin.it"]),
+    ("pinterest", &["pin.it"]),
     ("capcut", &["capcut.com"]),
-    ("twitter", &["twitter.com", "x.com"]),
-    ("threads", &["threads.net"]),
-    ("reddit", &["reddit.com"]),
+    (
+        "twitter",
+        &[
+            "twitter.com",
+            "x.com",
+            "fxtwitter.com",
+            "vxtwitter.com",
+            "fixupx.com",
+            "t.co",
+        ],
+    ),
+    ("threads", &["threads.net", "threads.com"]),
+    ("reddit", &["reddit.com", "redd.it"]),
 ];
 
-/// Deteksi platform tanpa memakai HTTP.
+/// Deteksi platform dari host URL, tanpa memakai HTTP.
 fn deteksi_platform(url: &str) -> Option<&'static str> {
-    let kecil = url.to_lowercase();
+    let host = host_dari(url)?;
+    // Pinterest punya banyak ccTLD (`pinterest.co.uk`, `id.pinterest.com`),
+    // tapi label `pinterest` saja tidak cukup: `pinterest.evil.com` bukan
+    // Pinterest. Yang diterima: `[sub.]pinterest.<tld>` atau
+    // `[sub.]pinterest.<co|com|org|net|ac>.<ccTLD 2 huruf>`.
+    let label: Vec<&str> = host.split('.').collect();
+    if let Some(i) = label.iter().position(|l| *l == "pinterest") {
+        let sisa = &label[i + 1..];
+        let sah = i <= 1
+            && match sisa {
+                [_tld] => true,
+                [kedua, cctld] => {
+                    matches!(*kedua, "co" | "com" | "org" | "net" | "ac") && cctld.len() == 2
+                }
+                _ => false,
+            };
+        if sah {
+            return Some("pinterest");
+        }
+    }
     PLATFORM_DETECT
         .iter()
-        .find(|(_, pola)| pola.iter().any(|p| kecil.contains(p)))
+        .find(|(_, domain)| domain.iter().any(|d| host_cocok(&host, d)))
         .map(|(kunci, _)| *kunci)
 }
 
@@ -517,32 +457,30 @@ pub fn detect_platform(_http: &dyn HttpGet, url: &str) -> Option<&'static str> {
     deteksi_platform(url)
 }
 
-/// GET ke `{base}/{endpoint}?url=...` dengan header versi klien.
-fn btch_get(http: &dyn HttpGet, endpoint: &str, url: &str) -> Result<Value, HttpError> {
-    let alamat = format!("{BTCH_BASE}/{endpoint}?url={}", encode_query(url));
-    let res = http.call(
-        &HttpCall::get(&alamat)
-            .header("content-type", "application/json")
-            .header("user-agent", format!("btch/{BTCH_VERSI}"))
-            .header("x-client-version", BTCH_VERSI),
-    )?;
-    res.json().ok_or_else(|| HttpError {
-        message: format!("respons {endpoint} bukan JSON"),
-    })
-}
-
 /// Handler Instagram.
 fn handle_instagram(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     let result = crate::ig::instagram_download(http, url)?;
     let mut media = Vec::new();
     if let Some(daftar) = result.get("media").and_then(Value::as_array) {
         for item in daftar {
+            let Some(alamat) = item
+                .get("url")
+                .and_then(Value::as_str)
+                .filter(|u| !u.is_empty())
+            else {
+                continue;
+            };
             let tipe = item.get("type").and_then(Value::as_str);
             media.push(json!({
                 "type": if matches!(tipe, Some("video") | Some("mp4")) { "video" } else { "image" },
-                "url": item.get("url").cloned().unwrap_or(Value::Null),
+                "url": alamat,
             }));
         }
+    }
+    if media.is_empty() {
+        return Err(HttpError {
+            message: "Instagram tidak mengembalikan media".to_string(),
+        });
     }
     let mut out = Map::new();
     out.insert(
@@ -580,90 +518,92 @@ fn judul_hasil(hasil: &Value) -> Option<&str> {
         .filter(|s| !s.is_empty())
 }
 
-/// Handler YouTube: dua konversi terpisah, mp4 lalu mp3. Bila konversi
-/// pertama gagal, yang kedua tidak dijalankan.
+/// Handler YouTube: satu konversi mp4 saja.
+///
+/// Dulu mp4 dan mp3 dikonversi serial dan keduanya dikirim: dua kali waktu
+/// konversi untuk isi yang sama (audio ada command-nya sendiri), dan
+/// kegagalan konversi pertama membatalkan semuanya. Media kosong juga
+/// dulu dianggap sukses sehingga fallback Savefbs tidak pernah menyala.
 fn handle_youtube(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     let video = crate::ytdl::youtube_download(http, url, Some("mp4"))?;
-    let audio = crate::ytdl::youtube_download(http, url, Some("mp3"))?;
-    let mut media = Vec::new();
-    if let Some(url_video) = unduh_hasil(&video) {
-        media.push(json!({ "type": "video", "url": url_video, "quality": "mp4" }));
-    }
-    if let Some(url_audio) = unduh_hasil(&audio) {
-        media.push(json!({ "type": "audio", "url": url_audio, "quality": "mp3" }));
-    }
+    let Some(url_video) = unduh_hasil(&video) else {
+        return Err(HttpError {
+            message: "YouTube tidak mengembalikan media".to_string(),
+        });
+    };
     let mut out = Map::new();
     out.insert("platform".to_string(), Value::String("youtube".to_string()));
-    let title = judul_hasil(&video)
-        .or_else(|| judul_hasil(&audio))
-        .unwrap_or("YouTube")
-        .to_string();
+    let title = judul_hasil(&video).unwrap_or("YouTube").to_string();
     out.insert("title".to_string(), Value::String(title));
     out.insert("thumbnail".to_string(), Value::Null);
-    out.insert("media".to_string(), Value::Array(media));
+    out.insert(
+        "media".to_string(),
+        Value::Array(vec![
+            json!({ "type": "video", "url": url_video, "quality": "mp4" }),
+        ]),
+    );
     Ok(Value::Object(out))
 }
 
-/// Handler Facebook lewat backend `btch`. Kegagalan jaringan atau status
-/// gagal menghasilkan `Facebook API returned no data`.
+/// Handler Facebook lewat [`crate::fbdown::fbdown`] — scraper yang sama
+/// dengan plugin `facebookdl`, mencoba empat core backend. Media pertama
+/// (HD bila ada, urutan `medias` memang HD lalu SD) yang dikirim; mengirim
+/// keduanya berarti video yang sama terkirim dua kali.
 fn handle_facebook(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     let gagal = || HttpError {
         message: "Facebook API returned no data".to_string(),
     };
-    let data = btch_get(http, "fbdown", url).map_err(|_| gagal())?;
+    let data = crate::fbdown::fbdown(http, url).map_err(|_| gagal())?;
     if data.get("status").and_then(Value::as_bool) != Some(true) {
         return Err(gagal());
     }
-    let hd = data
-        .get("HD")
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty());
-    let video_url = hd.or_else(|| {
-        data.get("Normal_video")
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-    });
-    let Some(video_url) = video_url else {
-        return Err(HttpError {
-            message: "No video URL".to_string(),
+    let hasil = data.get("result");
+    let pertama = hasil
+        .and_then(|r| r.get("medias"))
+        .and_then(Value::as_array)
+        .and_then(|daftar| {
+            daftar.iter().find(|m| {
+                m.get("url")
+                    .and_then(Value::as_str)
+                    .is_some_and(|u| !u.is_empty())
+            })
         });
+    let Some(pertama) = pertama else {
+        return Err(gagal());
     };
-    let mut media = Map::new();
-    media.insert("type".to_string(), Value::String("video".to_string()));
-    media.insert("url".to_string(), Value::String(video_url.to_string()));
-    media.insert(
-        "quality".to_string(),
-        Value::String((if hd.is_some() { "HD" } else { "SD" }).to_string()),
-    );
-
+    let kualitas = pertama
+        .get("quality")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_uppercase();
     let mut out = Map::new();
     out.insert(
         "platform".to_string(),
         Value::String("facebook".to_string()),
     );
-    // `fbdown` tidak pernah mengembalikan `title`/`thumbnail`, jadi bawaan dan
-    // `null` ini yang practically selalu terpakai.
     out.insert(
         "title".to_string(),
-        Value::String(teks_atau(data.get("title"), "Facebook")),
+        Value::String(teks_atau(hasil.and_then(|r| r.get("title")), "Facebook")),
     );
-    out.insert(
-        "thumbnail".to_string(),
-        teks_atau_null(data.get("thumbnail")),
-    );
+    out.insert("thumbnail".to_string(), Value::Null);
     out.insert(
         "media".to_string(),
-        Value::Array(vec![Value::Object(media)]),
+        Value::Array(vec![json!({
+            "type": "video",
+            "url": pertama.get("url").cloned().unwrap_or(Value::Null),
+            "quality": kualitas,
+        })]),
     );
     Ok(Value::Object(out))
 }
 
-/// Handler CapCut.
+/// Handler CapCut lewat [`crate::btch::capcut`] — klien yang sama dengan
+/// plugin `capcutdl`, bukan salinan `btch_get` lokal.
 fn handle_capcut(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     let gagal = || HttpError {
         message: "No CapCut video".to_string(),
     };
-    let data = btch_get(http, "capcut", url).map_err(|_| gagal())?;
+    let data = crate::btch::capcut(http, url);
     if data.get("status").and_then(Value::as_bool) != Some(true) {
         return Err(gagal());
     }
@@ -674,10 +614,6 @@ fn handle_capcut(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     else {
         return Err(gagal());
     };
-    let mut media = Map::new();
-    media.insert("type".to_string(), Value::String("video".to_string()));
-    media.insert("url".to_string(), Value::String(video_url.to_string()));
-
     let mut out = Map::new();
     out.insert("platform".to_string(), Value::String("capcut".to_string()));
     out.insert(
@@ -690,7 +626,7 @@ fn handle_capcut(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     );
     out.insert(
         "media".to_string(),
-        Value::Array(vec![Value::Object(media)]),
+        Value::Array(vec![json!({ "type": "video", "url": video_url })]),
     );
     Ok(Value::Object(out))
 }
@@ -706,11 +642,23 @@ fn handle_pinterest(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     }
     let mut media = Vec::new();
     for item in daftar.map_or(&[][..], Vec::as_slice) {
+        let Some(alamat) = item
+            .get("url")
+            .and_then(Value::as_str)
+            .filter(|u| !u.is_empty())
+        else {
+            continue;
+        };
         media.push(json!({
             "type": if item.get("type").and_then(Value::as_str) == Some("video") { "video" } else { "image" },
-            "url": item.get("url").cloned().unwrap_or(Value::Null),
+            "url": alamat,
             "quality": teks_atau_null(item.get("quality")),
         }));
+    }
+    if media.is_empty() {
+        return Err(HttpError {
+            message: "No media found".to_string(),
+        });
     }
     let mut out = Map::new();
     out.insert(
@@ -726,286 +674,177 @@ fn handle_pinterest(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     Ok(Value::Object(out))
 }
 
-/// Coba TikWM untuk URL TikTok.
-fn try_tikwm(http: &dyn HttpGet, u: &str) -> Result<Value, HttpError> {
-    let alamat = tambah_query(
-        "https://www.tikwm.com/api/",
-        &[
-            ("url", u.to_string()),
-            ("count", "12".to_string()),
-            ("cursor", "0".to_string()),
-            ("web", "1".to_string()),
-            ("hd", "1".to_string()),
-        ],
-    );
-    let res = http.call(
-        &HttpCall::post(&alamat)
-            .header("accept", "application/json, text/javascript, */*; q=0.01")
-            .header(
-                "content-type",
-                "application/x-www-form-urlencoded; charset=UTF-8",
-            )
-            .header("origin", "https://www.tikwm.com")
-            .header("referer", "https://www.tikwm.com/")
-            .header("user-agent", UA_TIKWM)
-            .header("x-requested-with", "XMLHttpRequest")
-            // Body JSON kosong dengan content-type form-urlencoded.
-            .raw(
-                b"{}".to_vec(),
-                "application/x-www-form-urlencoded; charset=UTF-8",
-            ),
-    )?;
-    let raw = match res.json() {
-        Some(v) => v,
-        None => Value::String(res.text()),
-    };
-
-    if let Some(code) = raw.get("code") {
-        if code.as_f64() != Some(0.0) {
-            return Err(HttpError {
-                message: teks_atau(raw.get("msg"), "TikWM error"),
-            });
-        }
+/// Handler TikTok lewat [`crate::tiktok::ttdown`] — rantai provider yang
+/// sama dengan plugin `tiktok` (rinn → TikWM → SaveTT → yuulabs →
+/// musicaldown). Implementasi TikWM+SaveTT lokal yang dulu ada di sini
+/// tidak memakai rinn (TikWM sendiri tercatat 403, lihat header
+/// `rinn.rs`) dan mengirim video HD + NoWM sekaligus, jadi user menerima
+/// video yang sama dua kali.
+fn handle_tiktok(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
+    let hasil = crate::tiktok::ttdown(http, url)?;
+    let unduhan = hasil
+        .get("downloads")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    fn alamat(item: &Value) -> Option<&str> {
+        item.get("url")
+            .and_then(Value::as_str)
+            .filter(|u| !u.is_empty())
     }
-    let isi = raw.get("data").filter(|v| !v.is_null()).unwrap_or(&raw);
-    if !isi.is_object() {
-        return Err(HttpError {
-            message: "TikWM no data".to_string(),
-        });
+    fn tipe(item: &Value) -> &str {
+        item.get("type").and_then(Value::as_str).unwrap_or_default()
     }
 
-    let mut media: Vec<Value> = Vec::new();
-    if isi.get("duration").and_then(Value::as_f64) == Some(0.0) {
-        if let Some(gambar) = isi.get("images").and_then(Value::as_array) {
-            for v in gambar
+    // Slide foto: semua foto + audio, tanpa mp4 slideshow-nya.
+    let foto: Vec<Value> = unduhan
+        .iter()
+        .filter(|item| matches!(tipe(item), "photo" | "image"))
+        .filter_map(|item| alamat(item).map(|u| json!({ "type": "image", "url": u })))
+        .collect();
+    // Video: satu varian terbaik saja, bukan semua kualitas sekaligus.
+    let video = ["nowatermark_hd", "nowatermark", "video", "watermark"]
+        .iter()
+        .find_map(|cari| {
+            unduhan
                 .iter()
-                .filter_map(Value::as_str)
-                .filter(|s| !s.is_empty())
-            {
-                media.push(json!({ "type": "image", "url": v }));
-            }
-        }
+                .find(|item| tipe(item) == *cari)
+                .and_then(|item| alamat(item))
+        })
+        .map(|u| json!({ "type": "video", "url": u }));
+    let audio = unduhan
+        .iter()
+        .find(|item| matches!(tipe(item), "mp3" | "audio"))
+        .and_then(|item| alamat(item))
+        .map(|u| json!({ "type": "audio", "url": u, "quality": "mp3" }));
+
+    let mut media = Vec::new();
+    if foto.is_empty() {
+        media.extend(video);
     } else {
-        if let Some(hd) = isi
-            .get("hdplay")
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-        {
-            media.push(json!({
-                "type": "video",
-                "url": format!("https://www.tikwm.com{hd}"),
-                "quality": "HD",
-            }));
-        }
-        if let Some(play) = isi
-            .get("play")
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-        {
-            media.push(json!({
-                "type": "video",
-                "url": format!("https://www.tikwm.com{play}"),
-                "quality": "NoWM",
-            }));
-        }
+        media.extend(foto);
     }
+    media.extend(audio);
     if media.is_empty() {
         return Err(HttpError {
-            message: "TikWM no media".to_string(),
+            message: "TikTok tidak mengembalikan media".to_string(),
         });
     }
 
+    let penulis = hasil.get("author");
     let mut out = Map::new();
     out.insert("platform".to_string(), Value::String("tiktok".to_string()));
     out.insert(
         "title".to_string(),
-        Value::String(teks_atau(isi.get("title"), "TikTok")),
+        Value::String(teks_atau(hasil.get("title"), "TikTok")),
+    );
+    out.insert("thumbnail".to_string(), teks_atau_null(hasil.get("cover")));
+    out.insert(
+        "author".to_string(),
+        teks_atau_null(penulis.and_then(|a| a.get("nickname").or_else(|| a.get("username")))),
+    );
+    out.insert("media".to_string(), Value::Array(media));
+    Ok(Value::Object(out))
+}
+
+/// Handler Twitter/X lewat [`crate::twitter::x_dl`] — scraper yang sama
+/// dengan plugin `twitterdl`, mengembalikan semua media post (foto, video,
+/// gif). Savefbs hanya mengembalikan satu video dan tetap jadi cadangan
+/// lewat mekanisme fallback `aiodl`.
+fn handle_twitter(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
+    let post = crate::twitter::x_dl(http, url)?;
+    let media: Vec<Value> = post
+        .get("media")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+        .iter()
+        .filter(|item| {
+            item.get("url")
+                .and_then(Value::as_str)
+                .is_some_and(|u| !u.is_empty())
+        })
+        .cloned()
+        .collect();
+    if media.is_empty() {
+        return Err(HttpError {
+            message: "Tweet tidak punya media".to_string(),
+        });
+    }
+    let mut out = Map::new();
+    out.insert("platform".to_string(), Value::String("twitter".to_string()));
+    out.insert(
+        "title".to_string(),
+        Value::String(teks_atau(
+            post.get("text"),
+            &teks_atau(post.get("name"), "Twitter"),
+        )),
+    );
+    out.insert("thumbnail".to_string(), Value::Null);
+    out.insert("author".to_string(), teks_atau_null(post.get("author")));
+    out.insert("media".to_string(), Value::Array(media));
+    Ok(Value::Object(out))
+}
+
+/// Handler Reddit lewat [`crate::reddit::reddit_dl`] (redvid), yang selama
+/// ini tidak punya pemanggil. `download_url` dari redvid bisa relatif
+/// (`/download?token=…`), jadi diabsolutkan ke host-nya sebelum dikirim —
+/// URL relatif tidak bisa diunduh pipeline.
+fn handle_reddit(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
+    let data = crate::reddit::reddit_dl(http, url)?;
+    if data.get("status").and_then(Value::as_bool) != Some(true) {
+        return Err(HttpError {
+            message: teks_atau(data.get("error"), "Reddit tidak mengembalikan media"),
+        });
+    }
+    let hasil = data
+        .get("results")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let mut media = Vec::new();
+    for item in hasil {
+        let Some(alamat) = item
+            .get("download_url")
+            .and_then(Value::as_str)
+            .filter(|u| !u.is_empty())
+        else {
+            continue;
+        };
+        let alamat = if alamat.starts_with("http://") || alamat.starts_with("https://") {
+            alamat.to_string()
+        } else if let Some(sisa) = alamat.strip_prefix("//") {
+            format!("https://{sisa}")
+        } else if let Some(sisa) = alamat.strip_prefix('/') {
+            format!("https://redvid.io/{sisa}")
+        } else {
+            format!("https://redvid.io/{alamat}")
+        };
+        media.push(json!({
+            "type": if item.get("type").and_then(Value::as_str) == Some("video") { "video" } else { "image" },
+            "url": alamat,
+        }));
+    }
+    if media.is_empty() {
+        return Err(HttpError {
+            message: "Reddit tidak mengembalikan media".to_string(),
+        });
+    }
+    let mut out = Map::new();
+    out.insert("platform".to_string(), Value::String("reddit".to_string()));
+    out.insert(
+        "title".to_string(),
+        Value::String(teks_atau(data.get("title"), "Reddit")),
     );
     out.insert(
         "thumbnail".to_string(),
-        match isi
-            .get("cover")
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-        {
-            Some(c) => Value::String(format!("https://www.tikwm.com{c}")),
-            None => Value::Null,
-        },
-    );
-    out.insert(
-        "author".to_string(),
-        teks_atau_null(isi.get("author").and_then(|a| a.get("nickname"))),
+        teks_atau_null(hasil.first().and_then(|item| item.get("thumbnail"))),
     );
     out.insert("media".to_string(), Value::Array(media));
     Ok(Value::Object(out))
 }
 
-/// Coba SaveTT untuk URL TikTok.
-fn try_savett(http: &dyn HttpGet, u: &str) -> Result<Value, HttpError> {
-    let token_res = http
-        .call(&HttpCall::get("https://savett.cc/en1/download").header("user-agent", UA_SAVETT))?;
-    let html = token_res.text();
-    let csrf = pola()
-        .csrf
-        .captures(&html)
-        .and_then(|c| c.get(1))
-        .map(|m| m.as_str().to_string());
-    // Gabungkan pasangan pertama semua header set-cookie.
-    let cookie = token_res
-        .headers
-        .iter()
-        .filter(|(k, _)| k.eq_ignore_ascii_case("set-cookie"))
-        .filter_map(|(_, v)| v.split(';').next())
-        .collect::<Vec<_>>()
-        .join("; ");
-    let Some(csrf) = csrf.filter(|c| !c.is_empty()) else {
-        return Err(HttpError {
-            message: "SaveTT token failed".to_string(),
-        });
-    };
-    if cookie.is_empty() {
-        return Err(HttpError {
-            message: "SaveTT token failed".to_string(),
-        });
-    }
-
-    let body = format!(
-        "csrf_token={}&url={}",
-        encode_uri_component(&csrf),
-        encode_uri_component(u)
-    );
-    let html_res = http.call(
-        &HttpCall::post("https://savett.cc/en1/download")
-            .header("content-type", "application/x-www-form-urlencoded")
-            .header(
-                "accept",
-                "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-            )
-            .header("origin", "https://savett.cc")
-            .header("referer", "https://savett.cc/en1/download")
-            .header("user-agent", UA_SAVETT)
-            .header("cookie", cookie.as_str())
-            .raw(body.into_bytes(), "application/x-www-form-urlencoded"),
-    )?;
-    let dok = urai(&html_res.text());
-
-    let mut media: Vec<Value> = Vec::new();
-    let mut slides = Vec::new();
-    dengan_kelas(&dok, "carousel-item", &mut slides);
-    slides.retain(|el| atribut(el, "data-data").is_some());
-
-    let judul = cari_id(&dok, "video-info")
-        .and_then(|el| turunan_tag(el, "h3"))
-        .map(teks_dari)
-        .map(|t| t.trim().to_string())
-        .filter(|t| !t.is_empty())
-        .unwrap_or_else(|| "TikTok".to_string());
-
-    let opsi = cari_id(&dok, "formatselect")
-        .map(|el| {
-            let mut daftar = Vec::new();
-            dengan_tag(el, "option", &mut daftar);
-            daftar
-        })
-        .unwrap_or_default();
-
-    if !slides.is_empty() {
-        for el in &slides {
-            let Some(raw) = atribut(el, "data-data") else {
-                continue;
-            };
-            let Ok(nilai) = serde_json::from_str::<Value>(&raw.replace("&quot;", "\"")) else {
-                continue;
-            };
-            let Some(daftar) = nilai.get("URL").and_then(Value::as_array) else {
-                continue;
-            };
-            let mut urls: Vec<&str> = daftar
-                .iter()
-                .filter_map(Value::as_str)
-                .filter(|s| !s.is_empty())
-                .collect();
-            urls.sort_by_key(|s| std::cmp::Reverse(s.len()));
-            if let Some(url) = urls.first() {
-                media.push(json!({ "type": "image", "url": url }));
-            }
-        }
-        // MP3 dari formatselect untuk unggahan foto.
-        for el in &opsi {
-            if !teks_dari(el).to_lowercase().contains("mp3") {
-                continue;
-            }
-            let Some(raw) = atribut(el, "value") else {
-                continue;
-            };
-            let Ok(nilai) = serde_json::from_str::<Value>(&raw.replace("&quot;", "\"")) else {
-                continue;
-            };
-            let Some(url) = nilai.get("URL").and_then(url_pertama) else {
-                continue;
-            };
-            media.push(json!({
-                "type": "audio",
-                "url": url,
-                "quality": "mp3",
-            }));
-        }
-    } else {
-        for el in &opsi {
-            let Some(raw) = atribut(el, "value").filter(|v| !v.is_empty()) else {
-                continue;
-            };
-            let label = teks_dari(el).to_lowercase();
-            let Ok(nilai) = serde_json::from_str::<Value>(&raw.replace("&quot;", "\"")) else {
-                continue;
-            };
-            let Some(daftar) = nilai.get("URL").and_then(Value::as_array) else {
-                continue;
-            };
-            let video = label.contains("mp4") && !label.contains("watermark");
-            let audio = label.contains("mp3");
-            if !video && !audio {
-                continue;
-            }
-            for v in daftar
-                .iter()
-                .filter_map(Value::as_str)
-                .filter(|s| !s.is_empty())
-            {
-                if video {
-                    media.push(json!({ "type": "video", "url": v, "quality": "NoWM" }));
-                } else {
-                    media.push(json!({ "type": "audio", "url": v, "quality": "mp3" }));
-                }
-            }
-        }
-    }
-
-    if media.is_empty() {
-        return Err(HttpError {
-            message: "SaveTT no media".to_string(),
-        });
-    }
-
-    let mut out = Map::new();
-    out.insert("platform".to_string(), Value::String("tiktok".to_string()));
-    out.insert("title".to_string(), Value::String(judul.clone()));
-    out.insert("thumbnail".to_string(), Value::Null);
-    out.insert("author".to_string(), Value::String(judul));
-    out.insert("media".to_string(), Value::Array(media));
-    Ok(Value::Object(out))
-}
-
-/// Handler TikTok: TikWM lebih dulu, SaveTT bila gagal; bila keduanya gagal,
-/// error TikWM yang dikembalikan.
-fn handle_tiktok(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
-    match try_tikwm(http, url) {
-        Ok(v) => Ok(v),
-        Err(first) => try_savett(http, url).map_err(|_| first),
-    }
-}
-
-/// Handler Savefbs untuk twitter/threads/reddit dan cadangan platform lain.
+/// Handler Savefbs untuk Threads dan cadangan platform lain.
 fn handle_savefbs(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     let base = "https://savefbs.com/api/v1/aio";
     let info = http.call(
@@ -1107,11 +946,28 @@ fn handle_savefbs(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     };
 
     let is_audio = AUDIO_FORMATS.contains(&format.as_str());
+    // Post foto (mis. Threads) mengembalikan URL gambar; melabelinya
+    // video membuat kiriman rusak. Ekstensi URL yang menentukan.
+    let jalur = unduh
+        .split(['?', '#'])
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let tipe = if is_audio {
+        "audio"
+    } else if jalur.ends_with(".jpg")
+        || jalur.ends_with(".jpeg")
+        || jalur.ends_with(".png")
+        || jalur.ends_with(".webp")
+    {
+        "image"
+    } else if jalur.ends_with(".gif") {
+        "gif"
+    } else {
+        "video"
+    };
     let mut media = Map::new();
-    media.insert(
-        "type".to_string(),
-        Value::String((if is_audio { "audio" } else { "video" }).to_string()),
-    );
+    media.insert("type".to_string(), Value::String(tipe.to_string()));
     media.insert("url".to_string(), Value::String(unduh.to_string()));
     media.insert("quality".to_string(), Value::String(format));
 
@@ -1153,7 +1009,9 @@ pub fn aiodl(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
         "facebook" => handle_facebook(http, url),
         "pinterest" => handle_pinterest(http, url),
         "capcut" => handle_capcut(http, url),
-        "twitter" | "threads" | "reddit" => handle_savefbs(http, url),
+        "twitter" => handle_twitter(http, url),
+        "reddit" => handle_reddit(http, url),
+        "threads" => handle_savefbs(http, url),
         lain => Err(HttpError {
             message: format!("Handler untuk {lain} tidak tersedia"),
         }),
@@ -1161,8 +1019,8 @@ pub fn aiodl(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
     match hasil {
         Ok(v) => Ok(v),
         Err(err) => {
-            // Cadangan Savefbs, kecuali tiga platform yang sudah memakainya.
-            if !matches!(platform, "twitter" | "threads" | "reddit")
+            // Cadangan Savefbs, kecuali Threads yang sudah memakainya.
+            if platform != "threads"
                 && let Ok(v) = handle_savefbs(http, url)
             {
                 return Ok(v);
@@ -1260,11 +1118,43 @@ mod tests {
             detect_platform(&h, "https://x.com/a/status/1"),
             Some("twitter")
         );
-        assert_eq!(detect_platform(&h, "https://t.co/a"), None);
-        // Instagram diperiksa lebih dulu, jadi URL gabungan tetap instagram.
+        // Shortlink diteruskan ke handler platformnya (+ fallback Savefbs).
+        assert_eq!(detect_platform(&h, "https://t.co/a"), Some("twitter"));
+        assert_eq!(
+            detect_platform(&h, "https://instagr.am/p/abc"),
+            Some("instagram")
+        );
+        assert_eq!(detect_platform(&h, "https://redd.it/abc"), Some("reddit"));
         assert_eq!(
             detect_platform(&h, "https://instagram.com/reel/youtu.be"),
             Some("instagram")
+        );
+        // Deteksi per host, bukan substring: domain mirip dan URL yang
+        // hanya menyebut platform di query bukan platform itu.
+        for jahat in [
+            "https://notinstagram.com/p/abc",
+            "https://instagram.com.evil.com/p/abc",
+            "https://evil.com/?u=instagram.com",
+            "https://max.com/a/status/1",
+            "https://nottiktok.com/@x/video/1",
+            "https://pinterest.evil.com/pin/1",
+            "https://x.pinterest.evil.com/pin/1",
+            "https://pinterest.com.evil.com/pin/1",
+        ] {
+            assert_eq!(detect_platform(&h, jahat), None, "{jahat}");
+        }
+        // Domain yang dulu hilang: Threads .com dan Pinterest ccTLD.
+        assert_eq!(
+            detect_platform(&h, "https://www.threads.com/@x/post/1"),
+            Some("threads")
+        );
+        assert_eq!(
+            detect_platform(&h, "https://www.pinterest.co.uk/pin/1/"),
+            Some("pinterest")
+        );
+        assert_eq!(
+            detect_platform(&h, "https://www.reddit.com/r/x/comments/1"),
+            Some("reddit")
         );
     }
 
@@ -1294,6 +1184,18 @@ mod tests {
         // Cadangan Savefbs juga gagal (antrean habis), jadi error asli yang
         // dilempar.
         assert_eq!(err.message, "Facebook API returned no data");
+    }
+
+    #[test]
+    fn facebook_mengambil_satu_video_terbaik_saja() {
+        let http =
+            stub(&[r#"{"status":true,"HD":"https://f/hd.mp4","Normal_video":"https://f/sd.mp4"}"#]);
+        let hasil = aiodl(&http, "https://www.facebook.com/watch/?v=1").unwrap();
+        assert_eq!(hasil["platform"], "facebook");
+        let media = hasil["media"].as_array().unwrap();
+        assert_eq!(media.len(), 1, "HD dan SD bukan dua kiriman");
+        assert_eq!(media[0]["url"], "https://f/hd.mp4");
+        assert_eq!(media[0]["quality"], "HD");
     }
 
     #[test]
@@ -1341,98 +1243,89 @@ mod tests {
     }
 
     #[test]
-    fn tikwm_dipakai_dulu_sebelum_savett() {
+    fn tiktok_lewat_ttdown_rinn_satu_video_plus_audio() {
+        // Balasan rinn `/download/tiktok2`: video + audio. Dulu aio
+        // memakai TikWM sendiri dan mengirim HD + NoWM sekaligus.
         let http = stub(&[
-            r#"{"code":0,"data":{"title":"Viral","duration":12,"hdplay":"/v/hd.mp4","play":"/v/no.mp4","cover":"/c.jpg","author":{"nickname":"omag"}}}"#,
+            r#"{"status":true,"data":{"title":"Viral","duration":"0:12","author":{"username":"omag","nickname":"Omag","avatar":"https://a/av.jpg"},"statistics":{"likes":"1K"},"medias":[{"type":"video","url":"https://v/no.mp4","quality":"without_watermark"},{"type":"audio","url":"https://a/a.mp3"}]}}"#,
         ]);
-        let hasil = aiodl(&http, "https://vt.tiktok.com/ZSkGPK9Kj/").unwrap();
+        let hasil = aiodl(&http, "https://www.tiktok.com/@omag/video/1").unwrap();
         assert_eq!(hasil["platform"], "tiktok");
         assert_eq!(hasil["title"], "Viral");
-        assert_eq!(hasil["thumbnail"], "https://www.tikwm.com/c.jpg");
-        assert_eq!(hasil["author"], "omag");
+        assert_eq!(hasil["author"], "Omag");
         let media = hasil["media"].as_array().unwrap();
-        assert_eq!(media.len(), 2);
-        assert_eq!(media[0]["url"], "https://www.tikwm.com/v/hd.mp4");
-        assert_eq!(media[0]["quality"], "HD");
-        assert_eq!(media[1]["quality"], "NoWM");
-
-        let p = http.permintaan.lock().unwrap();
-        assert_eq!(p.len(), 1);
-        assert_eq!(p[0].method, oktz_plugin_api::HttpMethod::Post);
-        assert!(
-            p[0].url
-                .starts_with("https://www.tikwm.com/api/?url=https%3A%2F%2Fvt.tiktok.com")
-        );
-        assert!(p[0].url.contains("&count=12&cursor=0&web=1&hd=1"));
-        assert_eq!(
-            p[0].body,
-            Some(oktz_plugin_api::HttpBody::Bytes {
-                data: std::sync::Arc::from(b"{}".to_vec()),
-                mimetype: Some("application/x-www-form-urlencoded; charset=UTF-8".to_string()),
-            })
-        );
-    }
-
-    #[test]
-    fn tikwm_gagal_lalu_savett_menampilkan_media_dari_html() {
-        // TikWM: satu POST, gagal karena `code: 1001`.
-        let tikwm_gagal = r#"{"code":1001,"msg":"TikWM error"}"#;
-        // SaveTT: GET halaman token (csrf + cookie), lalu POST hasilnya.
-        let halaman_token =
-            r#"<html><body><input type="hidden" name="csrf_token" value="abc"></body></html>"#;
-        let html = r#"<html><body>
-            <div id="video-info"><h3>  Video Savett  </h3></div>
-            <div class="formatselect" id="formatselect">
-              <option value="{&quot;URL&quot;:[&quot;https://sv/hd.mp4&quot;]}">MP4 1080p</option>
-              <option value="{&quot;URL&quot;:[&quot;https://sv/sm.mp4&quot;]}">MP4 with watermark</option>
-              <option value="{&quot;URL&quot;:[&quot;https://sv/a.mp3&quot;]}">MP3 320kbps</option>
-            </div>
-            </body></html>"#;
-        let http = stub(&[tikwm_gagal, halaman_token, html]);
-        *http.header.lock().unwrap() = vec![(
-            "Set-Cookie".to_string(),
-            "savett_sid=zzz; Path=/; HttpOnly".to_string(),
-        )];
-        let hasil = aiodl(&http, "https://www.tiktok.com/@x/video/1").unwrap();
-        assert_eq!(hasil["platform"], "tiktok");
-        assert_eq!(hasil["title"], "Video Savett");
-        assert_eq!(hasil["author"], "Video Savett");
-        let media = hasil["media"].as_array().unwrap();
-        // Opsi berlabel "with watermark" dilewati.
         assert_eq!(media.len(), 2);
         assert_eq!(media[0]["type"], "video");
-        assert_eq!(media[0]["url"], "https://sv/hd.mp4");
-        assert_eq!(media[0]["quality"], "NoWM");
+        assert_eq!(media[0]["url"], "https://v/no.mp4");
         assert_eq!(media[1]["type"], "audio");
-        assert_eq!(media[1]["quality"], "mp3");
+        assert_eq!(media[1]["url"], "https://a/a.mp3");
 
         let p = http.permintaan.lock().unwrap();
-        assert_eq!(p.len(), 3, "tikwm, halaman token savett, hasil savett");
-        assert_eq!(p[1].url, "https://savett.cc/en1/download");
-        assert_eq!(p[2].url, "https://savett.cc/en1/download");
-        let body = p[2].body.as_ref().unwrap().bytes().to_vec();
-        assert_eq!(
-            String::from_utf8_lossy(&body),
-            "csrf_token=abc&url=https%3A%2F%2Fwww.tiktok.com%2F%40x%2Fvideo%2F1",
-            "csrf dan url di-encode untuk form"
+        assert_eq!(p.len(), 1, "rinn langsung menjawab");
+        assert!(
+            p[0].url
+                .starts_with("https://apiii-xrina.my.id/download/tiktok2?url="),
+            "{}",
+            p[0].url
         );
-        let cari = |nama: &str| {
-            p[2].headers
-                .iter()
-                .find(|(k, _)| k.eq_ignore_ascii_case(nama))
-                .map(|(_, v)| v.clone())
-        };
-        assert_eq!(cari("cookie").as_deref(), Some("savett_sid=zzz"));
-        assert_eq!(cari("origin").as_deref(), Some("https://savett.cc"));
     }
 
     #[test]
-    fn savett_gagal_lalu_savefbs_menolong_sebagai_cadangan() {
-        let tikwm_gagal = r#"{"code":1,"msg":"gagal"}"#;
-        let halaman_token =
-            r#"<html><body><input type="hidden" name="csrf_token" value="abc"></body></html>"#;
-        // Halaman hasil SaveTT tanpa media yang bisa diambil.
-        let tanpa_media = r#"<html><body><select id="formatselect"><option value="{&quot;URL&quot;:[...]}">MP4</option></select></body></html>"#;
+    fn tiktok_slide_foto_tanpa_video_slideshow() {
+        let http = stub(&[
+            r#"{"status":true,"data":{"title":"Slide","duration":"0","author":{"username":"u","nickname":"N"},"medias":[{"type":"image","url":"https://p/1.jpg"},{"type":"image","url":"https://p/2.jpg"},{"type":"audio","url":"https://a/a.mp3"}]}}"#,
+        ]);
+        let hasil = aiodl(&http, "https://www.tiktok.com/@u/photo/1").unwrap();
+        let media = hasil["media"].as_array().unwrap();
+        let tipe: Vec<&str> = media.iter().map(|m| m["type"].as_str().unwrap()).collect();
+        assert_eq!(tipe, ["image", "image", "audio"]);
+    }
+
+    #[test]
+    fn twitter_lewat_x_dl_semua_media_termasuk_gif() {
+        // Balasan syndication: satu foto + satu animated_gif.
+        let http = stub(&[
+            r#"{"__typename":"Tweet","text":"halo dunia","user":{"name":"Nama","screen_name":"pengguna"},"mediaDetails":[{"type":"photo","media_url_https":"https://p/1.jpg"},{"type":"animated_gif","video_info":{"variants":[{"content_type":"video/mp4","bitrate":0,"url":"https://v/g.mp4"}]}}]}"#,
+        ]);
+        let hasil = aiodl(&http, "https://x.com/pengguna/status/123").unwrap();
+        assert_eq!(hasil["platform"], "twitter");
+        assert_eq!(hasil["title"], "halo dunia");
+        assert_eq!(hasil["author"], "pengguna");
+        let media = hasil["media"].as_array().unwrap();
+        assert_eq!(media.len(), 2);
+        assert_eq!(media[0]["type"], "image");
+        assert_eq!(media[1]["type"], "gif");
+        assert_eq!(media[1]["url"], "https://v/g.mp4");
+    }
+
+    #[test]
+    fn reddit_lewat_reddit_dl_url_relatif_diabsolutkan() {
+        let view = r#"<div class="response-cinema-content">
+  <h1 class="response-cinema-title">Judul Reddit</h1>
+  <div class="response-cinema-gallery-item">
+    <img class="thumbnail-image" src="https://t/1.jpg">
+    <a href="/download?token=abc">Download Video</a>
+  </div>
+</div>"#;
+        let badan = format!(
+            r#"{{"success":true,"view":{}}}"#,
+            serde_json::to_string(view).unwrap()
+        );
+        let http = stub(&[&badan]);
+        let hasil = aiodl(&http, "https://www.reddit.com/r/x/comments/1").unwrap();
+        assert_eq!(hasil["platform"], "reddit");
+        assert_eq!(hasil["title"], "Judul Reddit");
+        assert_eq!(hasil["thumbnail"], "https://t/1.jpg");
+        assert_eq!(hasil["media"][0]["type"], "video");
+        assert_eq!(
+            hasil["media"][0]["url"],
+            "https://redvid.io/download?token=abc"
+        );
+    }
+
+    #[test]
+    fn twitter_gagal_lalu_savefbs_menolong_sebagai_cadangan() {
+        // x_dl: syndication bukan Tweet, fxtwitter bukan 200. Lalu Savefbs.
         let tombol = r#"<html><body><h3 class="text-sm"> Judul Savefbs </h3>
              <img class="aio-thumbnail" src="https://f/t.jpg">
              <button class="aio-format-btn" data-loader-id="TOK" onclick="dl('360')"></button>
@@ -1440,19 +1333,12 @@ mod tests {
              <button class="aio-format-btn" data-loader-id="TOK" onclick="dl('mp3')"></button>
              </body></html>"#;
         let http = stub(&[
-            tikwm_gagal,
-            halaman_token,
-            tanpa_media,
+            r#"{"__typename":"TweetUnavailable"}"#,
+            r#"{"code":404}"#,
             tombol,
             r#"{"url":"https://f/720.mp4"}"#,
         ]);
-        // Tanpa `set-cookie` SaveTT berhenti setelah permintaan pertama dengan
-        // "SaveTT token failed"; cookie di sini supaya alur penuh diuji.
-        *http.header.lock().unwrap() = vec![(
-            "Set-Cookie".to_string(),
-            "savett_sid=zzz; Path=/".to_string(),
-        )];
-        let hasil = aiodl(&http, "https://vt.tiktok.com/ZSkGPK9Kj/").unwrap();
+        let hasil = aiodl(&http, "https://x.com/satu/status/1").unwrap();
         assert_eq!(hasil["platform"], "savefbs");
         assert_eq!(hasil["title"], "Judul Savefbs");
         assert_eq!(hasil["thumbnail"], "https://f/t.jpg");
@@ -1462,19 +1348,10 @@ mod tests {
         assert_eq!(hasil["media"][0]["url"], "https://f/720.mp4");
 
         let p = http.permintaan.lock().unwrap();
-        assert_eq!(p.len(), 5, "tikwm, 2x savett, lalu 2x savefbs");
-        assert_eq!(p[3].url, "https://savefbs.com/api/v1/aio/html");
-        assert_eq!(p[4].url, "https://savefbs.com/api/v1/aio/download");
-        assert_eq!(
-            p[4].body,
-            Some(oktz_plugin_api::HttpBody::Bytes {
-                data: std::sync::Arc::from(
-                    serde_json::to_vec(&json!({"token": "TOK", "format": "1080"})).unwrap()
-                ),
-                mimetype: Some("application/json".to_string()),
-            })
-        );
-        assert!(p[4].terima_semua_status, "status 4xx tetap dibaca");
+        assert_eq!(p.len(), 4, "syndication, fxtwitter, lalu 2x savefbs");
+        assert_eq!(p[2].url, "https://savefbs.com/api/v1/aio/html");
+        assert_eq!(p[3].url, "https://savefbs.com/api/v1/aio/download");
+        assert!(p[3].terima_semua_status, "status 4xx tetap dibaca");
     }
 
     #[test]
@@ -1482,26 +1359,15 @@ mod tests {
         let http = stub(&[
             "<html><body><button class=\"aio-format-btn\" onclick=\"dl('360')\"></button></body></html>",
         ]);
-        let err = aiodl(&http, "https://x.com/satu/status/1").unwrap_err();
+        let err = aiodl(&http, "https://www.threads.net/@x/post/1").unwrap_err();
         assert_eq!(err.message, "Savefbs returned no data");
     }
 
     #[test]
-    fn url_pertama_mendukung_array_dan_string() {
-        assert_eq!(url_pertama(&json!(["https://a"])), Some(json!("https://a")));
-        assert_eq!(url_pertama(&json!("https://b")), Some(json!("https://b")));
-        assert_eq!(url_pertama(&json!([])), None);
-        assert_eq!(url_pertama(&json!("")), None);
-    }
-
-    #[test]
-    fn youtube_menjalankan_dua_konversi_dan_menggabungkan_media() {
+    fn youtube_satu_konversi_video_saja() {
         let http = stub(&[
             r#"{"convertURL":"https://konv/c"}"#,
             r#"{"progressURL":"https://konv/p","downloadURL":"https://konv/v.mp4","title":"Vidi"}"#,
-            r#"{"progress":3}"#,
-            r#"{"convertURL":"https://konv/c"}"#,
-            r#"{"progressURL":"https://konv/p","downloadURL":"https://konv/a.mp3","title":"Vidi"}"#,
             r#"{"progress":3}"#,
         ]);
         let hasil = aiodl(&http, "https://youtu.be/dQw4w9WgXcQ").unwrap();
@@ -1509,14 +1375,15 @@ mod tests {
         assert_eq!(hasil["title"], "Vidi");
         assert_eq!(hasil["thumbnail"], json!(null));
         let media = hasil["media"].as_array().unwrap();
-        assert_eq!(media.len(), 2);
+        assert_eq!(media.len(), 1, "tanpa konversi mp3 kedua");
         assert_eq!(
             media[0],
             json!({"type": "video", "url": "https://konv/v.mp4", "quality": "mp4"})
         );
         assert_eq!(
-            media[1],
-            json!({"type": "audio", "url": "https://konv/a.mp3", "quality": "mp3"})
+            http.permintaan.lock().unwrap().len(),
+            3,
+            "satu alur konversi saja"
         );
     }
 }
