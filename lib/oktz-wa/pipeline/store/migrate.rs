@@ -35,6 +35,8 @@ pub struct MigrationReport {
 
 use std::collections::BTreeMap;
 
+static MIGRATE_TEMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 use diesel::QueryableByName;
 use diesel::RunQueryDsl;
 use diesel::connection::Connection;
@@ -1939,7 +1941,11 @@ pub(super) fn migrate_with_settings(
         .unwrap_or_else(|| Path::new("."));
     std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     let stamp = now_ms();
-    let temp_db = parent.join(format!(".oktz-migrate-{stamp}.db"));
+    let seq = MIGRATE_TEMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let temp_db = parent.join(format!(
+        ".oktz-migrate-{}-{stamp}-{seq}.db",
+        std::process::id()
+    ));
     if temp_db.exists() {
         let _ = std::fs::remove_file(&temp_db);
     }
@@ -2540,6 +2546,31 @@ mod tests {
                 .iter()
                 .any(|s| s.contains("dungeon_session"))
         );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn migrasi_paralel_di_direktori_sama_tidak_bentrok() {
+        let root = tmpdir("paralel");
+        let n = 8usize;
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(n));
+        let mut handles = Vec::new();
+        for i in 0..n {
+            let root = root.clone();
+            let barrier = barrier.clone();
+            handles.push(std::thread::spawn(move || {
+                let settings = root.join(format!("s{i}.json"));
+                let target = root.join(format!("t{i}.db"));
+                std::fs::write(&settings, r#"{"settings":{"botMode":"public"}}"#).unwrap();
+                barrier.wait();
+                let hasil = migrate_with_settings(&root, &root, &settings, &target, None);
+                assert!(hasil.is_ok(), "migrasi {i}: {:?}", hasil.err());
+                assert!(target.exists());
+            }));
+        }
+        for h in handles {
+            h.join().unwrap();
+        }
         let _ = std::fs::remove_dir_all(&root);
     }
 
