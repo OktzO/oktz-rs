@@ -20,13 +20,24 @@ pub(crate) fn decode_teks(html: &str) -> String {
     rapikan(&oktz_scraper::common::decode_entitas(&polos))
 }
 
+/// Semua URL http/https di teks bebas, skema dinormalkan huruf kecil
+/// supaya caller yang `strip_prefix("https://")` tetap jalan untuk input
+/// `HTTPS://...`. Karakter penutup markdown/kalimat di ujung dibuang.
+pub(crate) fn ambil_semua_url(teks: &str) -> Vec<String> {
+    let re = Regex::new(r#"(?i)https?://[^\s<>"'`]+"#).expect("regex url valid");
+    re.find_iter(teks)
+        .filter_map(|m| {
+            let url = m
+                .as_str()
+                .trim_end_matches([')', ']', '}', '>', '.', ',', ';', '!', '?', '*']);
+            let (skema, sisa) = url.split_once("://")?;
+            (!sisa.is_empty()).then(|| format!("{}://{sisa}", skema.to_ascii_lowercase()))
+        })
+        .collect()
+}
+
 pub(crate) fn ambil_url(teks: &str) -> Option<String> {
-    let re = Regex::new(r#"https?://[^\s<>"']+"#).expect("regex url valid");
-    let m = re.find(teks)?;
-    let url = m
-        .as_str()
-        .trim_end_matches([')', ']', '}', '>', '.', ',', ';']);
-    (!url.is_empty()).then(|| url.to_string())
+    ambil_semua_url(teks).into_iter().next()
 }
 
 fn origin_dari(base: &str) -> Option<String> {
@@ -321,6 +332,18 @@ mod tests {
         assert_eq!(
             ambil_url("lihat https://a.test/x)."),
             Some("https://a.test/x".into())
+        );
+        // Skema huruf besar dinormalkan; backtick markdown tidak ikut.
+        assert_eq!(
+            ambil_url("`HTTPS://A.test/X`"),
+            Some("https://A.test/X".into())
+        );
+        assert_eq!(
+            ambil_semua_url("https://a.test/1 lalu https://b.test/2!"),
+            vec![
+                "https://a.test/1".to_string(),
+                "https://b.test/2".to_string()
+            ]
         );
         assert_eq!(
             absolut("https://situs.test/a/", "/b.jpg"),

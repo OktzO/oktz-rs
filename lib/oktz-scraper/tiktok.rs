@@ -599,9 +599,27 @@ pub fn ttdown_from_musical_down(http: &dyn HttpGet, url: &str) -> Result<Value, 
 
     let mut downloads = Vec::new();
     for el in semua_dalam(&akar, &|el| el.tag == "a" && punya_kelas(el, "download")) {
-        let tipe =
-            atribut(el, "data-event").map(|v| Value::String(v.replacen("_download_click", "", 1)));
         let label = teks_dari(el).trim().to_string();
+        // `data-event` MusicalDown mentah (`_hd`, atau tidak ada untuk
+        // MP3) tidak dikenali konsumen `downloads[]` mana pun (plugin
+        // tiktok/aio mencari `nowatermark_hd`/`mp3`), jadi dinormalkan
+        // ke kosakata provider lain di sini, di sumbernya.
+        let mentah = atribut(el, "data-event")
+            .map(|v| v.replacen("_download_click", "", 1))
+            .unwrap_or_default();
+        let label_kecil = label.to_ascii_lowercase();
+        let tipe = if mentah.contains("hd") || label_kecil.contains("mp4 hd") {
+            "nowatermark_hd"
+        } else if mentah.contains("mp3") || label_kecil.contains("mp3") {
+            "mp3"
+        } else if label_kecil.contains("mp4") {
+            "video"
+        } else if mentah.is_empty() {
+            ""
+        } else {
+            mentah.as_str()
+        };
+        let tipe = (!tipe.is_empty()).then(|| Value::String(tipe.to_string()));
         let Some(url_unduh) = atribut(el, "href").filter(|v| !v.is_empty()) else {
             continue;
         };
@@ -1528,11 +1546,12 @@ mod tests {
         assert_eq!(hasil["cover"], "https://c/cover.jpg");
         let d = hasil["downloads"].as_array().unwrap();
         assert_eq!(d.len(), 2, "tanpa href dilewati");
-        // Hanya kemunculan pertama `_download_click` yang dihapus.
-        assert_eq!(d[0]["type"], "_hd");
+        // Tipe mentah MusicalDown (`_hd`, tanpa data-event untuk MP3)
+        // dinormalkan ke kosakata provider lain supaya konsumen
+        // `downloads[]` (plugin tiktok/aio) mengenalinya.
+        assert_eq!(d[0]["type"], "nowatermark_hd");
         assert_eq!(d[0]["label"], "MP4 HD");
-        // `type` tidak disertakan kalau atribut `data-event` tidak ada.
-        assert!(d[1].get("type").is_none());
+        assert_eq!(d[1]["type"], "mp3");
 
         let p = http.permintaan.lock().unwrap();
         assert_eq!(p.len(), 2);

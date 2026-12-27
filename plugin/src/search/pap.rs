@@ -3,10 +3,10 @@
 
 #![allow(dead_code)] // `GAGAL_MENYIAPKAN` cuma dipakai test (tak ada prepare media)
 
-use oktz_plugin_api::{Ctx, HttpCall, HttpGet, MediaSource, Reply, plugin};
+use oktz_plugin_api::{Ctx, HttpGet, MediaSource, Reply, plugin};
 use oktz_scraper::rinn;
 
-/// Urutan query per tipe; query pertama yang menjawab dengan pin dipakai.
+/// Urutan query per tipe; dicoba berurutan sampai ada gambar yang lolos.
 pub(crate) const QUERIES_CEWE: [&str; 3] = [
     "cewe cantik indonesia",
     "gadis cantik",
@@ -49,6 +49,11 @@ pub(crate) const GAGAL_MENYIAPKAN: &str = "⚠️ Gagal menyiapkan gambar. Coba 
 /// both bisa diuji tanpa buffer sungguhan.
 pub(crate) const MIN_BYTES: usize = 1000;
 
+/// Batas atas ukuran gambar. Tanpa ini satu pin bisa menahan sampai batas
+/// body HTTP (25 MB) di RAM; album pin menahan 10 sekaligus. Gambar
+/// Pinterest normal jauh di bawah ini.
+pub(crate) const MAKS_BYTES: usize = 10 * 1024 * 1024;
+
 /// `isImage(buf)` — magic number JPEG/PNG/WebP.
 pub(crate) fn is_image(buf: &[u8]) -> bool {
     if buf.len() < 4 {
@@ -69,46 +74,80 @@ pub(crate) fn is_image(buf: &[u8]) -> bool {
     false
 }
 
-/// Gabungan kedua syarat.
+/// Gabungan syarat ukuran (bawah dan atas) + magic number.
 pub(crate) fn buffer_terima(buf: &[u8]) -> bool {
-    buf.len() > MIN_BYTES && is_image(buf)
+    buf.len() > MIN_BYTES && buf.len() <= MAKS_BYTES && is_image(buf)
 }
 
-/// `fetchImageBuffer` — Pinterest menolak tanpa `Referer`.
-pub(crate) fn download_request(url: &str) -> HttpCall {
-    HttpCall::get(url).header("Referer", "https://www.pinterest.com/")
+/// `fetchImageBuffer` — Pinterest menolak tanpa `Referer`. Request-nya
+/// memakai [`super::pin::download_request`] yang sama (Referer + timeout
+/// 15 detik) supaya kedua plugin Pinterest tidak berbeda perilaku.
+pub(crate) use super::pin::download_request;
+
+/// Hasil pencarian gambar satu tipe.
+enum Hasil {
+    /// Buffer gambar yang lolos [`buffer_terima`].
+    Gambar(Vec<u8>),
+    /// Ada query yang menjawab, tapi semuanya kosong.
+    Kosong,
+    /// Ada pin, tapi tidak satu pun yang bisa diunduh.
+    TidakTersedia,
 }
 
-/// Cari URL gambar lewat `rinn::pinterest`; query pertama yang mengembalikan
-/// pin dipakai.
+/// Cari gambar lewat `rinn::pinterest`, query dicoba berurutan.
+///
+/// Query berikutnya dicoba bukan hanya bila query sebelumnya kosong/error,
+/// tapi juga bila semua pin-nya mati saat diunduh — itu kegagalan paling
+/// umum (pin terhapus/403 CDN) dan query cadangan memang untuk itu. URL
+/// yang sudah dicoba tidak diunduh ulang antar-query.
 ///
 /// `Err` hanya kalau tidak ada satu pun query yang menjawab. Query
-/// menjawab tapi kosong tetap dianggap hasil kosong yang sah (`:115-116`),
-/// supaya user tidak disuruh retry ke host yang baru saja gagal.
-fn fetch_urls(tipe: &str, http: &dyn HttpGet) -> Result<Vec<String>, ()> {
+/// menjawab tapi kosong tetap hasil kosong yang sah, supaya user tidak
+/// disuruh retry ke host yang baru saja gagal.
+fn cari_gambar(tipe: &str, http: &dyn HttpGet) -> Result<Hasil, ()> {
     let mut ada_menjawab = false;
-    let mut ada_gagal = false;
+    let mut ada_pin = false;
+    let mut terlihat = std::collections::HashSet::new();
     for &q in queries_for(tipe) {
         match rinn::pinterest(http, q, 5) {
-            Ok(urls) if !urls.is_empty() => return Ok(urls),
+            Ok(urls) if !urls.is_empty() => {
+                ada_menjawab = true;
+                ada_pin = true;
+                if let Some(buf) = ambil_gambar(http, &urls, &mut terlihat) {
+                    return Ok(Hasil::Gambar(buf));
+                }
+            }
             Ok(_) => ada_menjawab = true,
-            Err(_) => ada_gagal = true,
+            Err(_) => {}
         }
     }
-    if ada_gagal && !ada_menjawab {
-        Err(())
+    if ada_pin {
+        Ok(Hasil::TidakTersedia)
+    } else if ada_menjawab {
+        Ok(Hasil::Kosong)
     } else {
-        Ok(Vec::new())
+        Err(())
     }
 }
 
 /// Acak urutan, unduh satu per satu, terima buffer pertama
 /// yang lolos [`buffer_terima`]. Pinterest butuh `Referer` ([`download_request`]).
-fn ambil_gambar(http: &dyn HttpGet, urls: &[String]) -> Option<Vec<u8>> {
+/// URL di `terlihat` dilewati dan URL yang dicoba dimasukkan ke sana.
+fn ambil_gambar(
+    http: &dyn HttpGet,
+    urls: &[String],
+    terlihat: &mut std::collections::HashSet<String>,
+) -> Option<Vec<u8>> {
     for url in acak(urls) {
+        if !terlihat.insert(url.to_string()) {
+            continue;
+        }
         let Ok(res) = http.call(&download_request(url)) else {
             continue;
         };
+        if !(200..300).contains(&res.status) {
+            continue;
+        }
         let buf = res.body.bytes().to_vec();
         if buffer_terima(&buf) {
             return Some(buf);
@@ -129,6 +168,26 @@ fn acak(urls: &[String]) -> Vec<&str> {
     out
 }
 
+/// Tipe yang diminta: alias `papcewe`/`papcowo`/`papfemboy` membawa
+/// tipenya sendiri di `ctx.command` (router meneruskan nama alias apa
+/// adanya) dan menang atas argumen; selain itu argumen pertama.
+fn tipe_dari(ctx: &Ctx) -> String {
+    if let Some(tipe) = ctx
+        .command
+        .to_lowercase()
+        .strip_prefix("pap")
+        .filter(|t| VALID_TYPES.contains(t))
+    {
+        return tipe.to_string();
+    }
+    // `typeof raw === "string" ? raw.trim().toLowerCase(): ""` (`:143-144`).
+    // `m.args` di `Ctx` selalu `Vec<String>`, jadi non-string tidak mungkin.
+    ctx.args
+        .first()
+        .map(|a| a.trim().to_lowercase())
+        .unwrap_or_default()
+}
+
 #[plugin(
     name = "pap",
     alias = ["papcewe", "papcowo", "papfemboy"],
@@ -147,13 +206,7 @@ fn acak(urls: &[String]) -> Vec<&str> {
     is_bot_admin = false
 )]
 pub fn pap(ctx: Ctx) -> Reply {
-    // `typeof raw === "string" ? raw.trim().toLowerCase(): ""` (`:143-144`).
-    // `m.args` di `Ctx` selalu `Vec<String>`, jadi non-string tidak mungkin.
-    let arg = ctx
-        .args
-        .first()
-        .map(|a| a.trim().to_lowercase())
-        .unwrap_or_default();
+    let arg = tipe_dari(&ctx);
 
     if !VALID_TYPES.contains(&arg.as_str()) {
         // `safeReply` menelan error, jadi balasan ini selalu terkirim.
@@ -162,21 +215,23 @@ pub fn pap(ctx: Ctx) -> Reply {
 
     // `safeReact(m, "🕕")` di `:153` — `Reply` cuma menyimpan satu reaksi,
     // jadi yang dikirim reaksi penutup (❌/✅/☢).
-    match fetch_urls(&arg, ctx.http.as_ref()) {
+    match cari_gambar(&arg, ctx.http.as_ref()) {
         // Hasil kosong yang sah.
-        Ok(urls) if urls.is_empty() => Reply::text(kosong(&arg)).with_reaction("❌"),
-        // Unduh satu per satu sampai ada buffer valid.
-        Ok(urls) => match ambil_gambar(ctx.http.as_ref(), &urls) {
-            Some(buf) => Reply::image(
-                MediaSource::bytes(buf).with_mimetype("image/jpeg"),
+        Ok(Hasil::Kosong) => Reply::text(kosong(&arg)).with_reaction("❌"),
+        Ok(Hasil::Gambar(buf)) => {
+            // MIME dari magic byte: PNG/WebP yang dilabeli JPEG bisa
+            // ditolak klien WA.
+            let mime = oktz_scraper::unggah::mime_gambar(&buf);
+            Reply::image(
+                MediaSource::bytes(buf).with_mimetype(mime),
                 ctx.tr_fill(
                     "plugins.pap.ke80185e0e1",
                     &[("p0", &arg.to_uppercase().to_string())],
                 ),
             )
-            .with_reaction("✅"),
-            None => Reply::text(GAMBAR_TIDAK_TERSEDIA).with_reaction("❌"),
-        },
+            .with_reaction("✅")
+        }
+        Ok(Hasil::TidakTersedia) => Reply::text(GAMBAR_TIDAK_TERSEDIA).with_reaction("❌"),
         // `CapabilityError` jadi template error biasa;
         // `m.pushName` tidak ada di `Ctx` sehingga tetap "User".
         Err(()) => Reply::text(crate::common::error_template(&ctx)).with_reaction("☢"),
@@ -186,7 +241,7 @@ pub fn pap(ctx: Ctx) -> Reply {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use oktz_plugin_api::{HttpBody, HttpError, HttpResponse};
+    use oktz_plugin_api::{HttpBody, HttpCall, HttpError, HttpResponse};
     use std::sync::{Arc, Mutex};
 
     fn run(text: &str) -> Reply {
@@ -262,9 +317,13 @@ mod tests {
     }
 
     fn run_http(text: &str, http: Arc<Stub>) -> Reply {
+        run_cmd_http("pap", text, http)
+    }
+
+    fn run_cmd_http(command: &str, text: &str, http: Arc<Stub>) -> Reply {
         let ctx = Ctx {
             prefix: ".".into(),
-            command: "pap".into(),
+            command: command.into(),
             sender: "628111@s.whatsapp.net".into(),
             chat: "628111@s.whatsapp.net".into(),
             text: text.into(),
@@ -459,6 +518,80 @@ mod tests {
     }
 
     #[test]
+    fn the_type_aliases_work_without_an_argument() {
+        // `.papcewe` dst. membawa tipenya di nama command; tanpa argumen
+        // pun harus jalan, bukan pesan tipe-invalid.
+        for (alias, tipe) in [
+            ("papcewe", "CEWE"),
+            ("papcowo", "COWO"),
+            ("papfemboy", "FEMBOY"),
+        ] {
+            let http = Stub::baru(vec![
+                (200, pin_json("https://i.pinimg.com/a.jpg")),
+                (200, gambar_jpeg()),
+            ]);
+            let r = run_cmd_http(alias, "", http);
+            assert_eq!(text_of(&r), format!("📸 *PAP {tipe}*"), "alias {alias}");
+            assert_eq!(reaction_of(&r), Some("✅"), "alias {alias}");
+        }
+        // Alias menang atas argumen yang bertentangan.
+        let http = Stub::baru(vec![
+            (200, pin_json("https://i.pinimg.com/a.jpg")),
+            (200, gambar_jpeg()),
+        ]);
+        let r = run_cmd_http("papcewe", "cowo", http);
+        assert_eq!(text_of(&r), "📸 *PAP CEWE*");
+    }
+
+    #[test]
+    fn a_dead_first_query_falls_back_to_the_next_query() {
+        // Query pertama menjawab tapi pin-nya mati; query kedua hidup.
+        let http = Stub::baru(vec![
+            (200, pin_json("https://i.pinimg.com/mati.jpg")),
+            (200, b"<html>404</html>".to_vec()),
+            (200, pin_json("https://i.pinimg.com/hidup.jpg")),
+            (200, gambar_jpeg()),
+        ]);
+        let r = run_http("cewe", http.clone());
+        assert_eq!(text_of(&r), "📸 *PAP CEWE*");
+        assert_eq!(reaction_of(&r), Some("✅"));
+        assert_eq!(http.seen.lock().unwrap().len(), 4);
+    }
+
+    #[test]
+    fn an_error_status_image_is_skipped_and_png_is_labelled_png() {
+        // Placeholder gambar dari status 404 tidak boleh terkirim.
+        let http = Stub::baru(vec![
+            (
+                200,
+                br#"{"status":true,"data":[{"image":"https://i.pinimg.com/a.jpg"},{"image":"https://i.pinimg.com/b.jpg"}]}"#.to_vec(),
+            ),
+            (404, gambar_jpeg()),
+            (200, gambar_jpeg()),
+        ]);
+        let r = run_http("cewe", http);
+        assert_eq!(text_of(&r), "📸 *PAP CEWE*");
+        assert_eq!(reaction_of(&r), Some("✅"));
+
+        let mut png = vec![b'x'; MIN_BYTES + 1];
+        png[0..4].copy_from_slice(&[0x89, b'P', b'N', b'G']);
+        let http = Stub::baru(vec![
+            (200, pin_json("https://i.pinimg.com/a.png")),
+            (200, png),
+        ]);
+        let r = run_http("cewe", http);
+        match r.without_mutations().tanpa_reaksi() {
+            Reply::Image { media, .. } => match media {
+                Some(MediaSource::Bytes { mimetype, .. }) => {
+                    assert_eq!(mimetype.as_deref(), Some("image/png"));
+                }
+                lain => panic!("harus bytes, dapat {lain:?}"),
+            },
+            lain => panic!("harus image, dapat {lain:?}"),
+        }
+    }
+
+    #[test]
     fn odd_and_very_long_types_do_not_panic() {
         for input in ["<b>", "a|b", "🎨", "'\"", "a\u{202e}b", &"c".repeat(5000)] {
             let r = run(input);
@@ -510,6 +643,11 @@ mod tests {
         besar.push(b'x');
         assert!(buffer_terima(&besar), "1001 byte diterima");
         assert!(!buffer_terima(&vec![b'x'; 5000]), "bukan gambar");
+        // Di atas cap byte ditolak walau magic-nya gambar: album pin
+        // menahan 10 buffer sekaligus di RAM.
+        let mut raksasa = vec![b'x'; MAKS_BYTES + 1];
+        raksasa[0..3].copy_from_slice(&[0xff, 0xd8, 0xff]);
+        assert!(!buffer_terima(&raksasa), "di atas MAKS_BYTES ditolak");
     }
 
     #[test]
@@ -532,6 +670,7 @@ mod tests {
     fn the_pinterest_request_carries_the_referer_header() {
         let call = download_request("https://i.pinimg.com/originals/x.jpg");
         assert_eq!(call.method, oktz_plugin_api::HttpMethod::Get);
+        assert_eq!(call.timeout_ms, Some(15_000));
         assert!(
             call.headers
                 .iter()

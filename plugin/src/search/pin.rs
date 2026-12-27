@@ -1,7 +1,10 @@
 //! Cari gambar Pinterest dan kirimnya sebagai album.
 //!
-//! Pencarian memakai route `/search/pinterest` di `apiii-xrina.my.id`; unduhan
-//! gambar tetap memakai header `Referer` dan ambang 1000 byte sebelum masuk daftar kirim.
+//! Pencarian memakai route `/search/pinterest` di `apiii-xrina.my.id`; gambar
+//! diunduh sekali dengan header `Referer`, divalidasi dengan gate yang sama
+//! seperti `pap` ([`super::pap::buffer_terima`]), lalu byte-nya yang dikirim.
+//! Mengirim URL-nya saja membuat pipeline mengunduh ulang tanpa `Referer`
+//! (Pinterest menolaknya, lihat `pap`) dan tanpa timeout.
 
 use oktz_plugin_api::{Ctx, HttpCall, HttpGet, MediaSource, Reply, plugin};
 
@@ -22,8 +25,9 @@ pub(crate) fn tidak_ditemukan(query: &str) -> String {
 /// Ada pin tapi tidak satu pun buffer yang lolos unduhan.
 pub(crate) const GAGAL_MEMUAT: &str = "❌ Gagal memuat gambar";
 
-/// Ambang ukuran; di bawah itu buffer diabaikan diam-diam.
-pub(crate) const MIN_BYTES: usize = 1000;
+/// Maksimal gambar per album; hasil pencarian yang lebih dari ini dipotong
+/// sebelum diunduh supaya satu command tidak memblokir worker terlalu lama.
+pub(crate) const MAKS_GAMBAR: usize = 10;
 
 /// Permintaan unduhan gambar dengan timeout 15 detik dan header Referer.
 pub(crate) fn download_request(url: &str) -> HttpCall {
@@ -67,28 +71,50 @@ pub fn pin(ctx: Ctx) -> Reply {
             if results.is_empty() {
                 return Reply::text(tidak_ditemukan(query)).with_reaction("❌");
             }
-            // Tiap URL diunduh lewat `download_request`
-            // (header `Referer`, timeout 15 s); yang gagal atau `<= 1000`
-            // byte dilewati satu per satu.
-            let mut media: Vec<String> = Vec::new();
-            for url in &results {
+            // Tiap URL diunduh sekali lewat `download_request`
+            // (header `Referer`, timeout 15 s). Yang gagal, berstatus
+            // non-2xx, atau bukan gambar sungguhan (`buffer_terima`:
+            // magic JPEG/PNG/WebP dan > 1000 byte, gate yang sama dengan
+            // `pap`) dilewati satu per satu. URL duplikat tidak diunduh
+            // dua kali dan tidak terkirim dua kali.
+            let mut terlihat = std::collections::HashSet::new();
+            // Kandidat dicoba sampai album penuh; batas percobaan 2x cap
+            // supaya pin mati di urutan awal tidak menghabiskan jatah,
+            // tapi backend yang kelebihan kirim tidak diunduh semua.
+            let unik: Vec<&String> = results
+                .iter()
+                .filter(|u| terlihat.insert(u.as_str()))
+                .take(MAKS_GAMBAR * 2)
+                .collect();
+            let mut kirim: Vec<Reply> = Vec::new();
+            for url in unik {
+                if kirim.len() >= MAKS_GAMBAR {
+                    break;
+                }
                 let Ok(resp) = ctx.http.call(&download_request(url)) else {
                     continue;
                 };
-                if resp.body.bytes().len() > MIN_BYTES {
-                    media.push(url.clone());
+                if !(200..300).contains(&resp.status) {
+                    continue;
+                }
+                let data = resp.body.bytes().to_vec();
+                if super::pap::buffer_terima(&data) {
+                    // Byte hasil unduhan yang dikirim, bukan URL-nya:
+                    // pipeline tidak membawa `Referer` saat mengunduh
+                    // `MediaSource::Url`, jadi kiriman bisa 403 padahal
+                    // unduhan di sini lolos. MIME dari magic byte, bukan
+                    // tebakan ekstensi.
+                    let mime = oktz_scraper::unggah::mime_gambar(&data);
+                    kirim.push(Reply::image(
+                        MediaSource::bytes(data).with_mimetype(mime),
+                        "",
+                    ));
                 }
             }
-            if media.is_empty() {
+            if kirim.is_empty() {
                 // Ada pin tapi tidak satu pun lolos unduhan.
                 return Reply::text(GAGAL_MEMUAT).with_reaction("❌");
             }
-            // Fallback album: kirim satu per satu. `Reply::image` ber-URL
-            // (`MediaSource::Url`); pipeline mengunduh byte saat kirim.
-            let kirim: Vec<Reply> = media
-                .iter()
-                .map(|u| Reply::image(MediaSource::url(u.clone()), ""))
-                .collect();
             Reply::sequence(kirim).with_reaction("✅")
         }
         // `m.pushName` tidak ada di `Ctx`, jadi "User".
@@ -110,6 +136,8 @@ mod tests {
     struct Stub {
         cari: Option<String>,
         gambar_ok: bool,
+        /// Override balasan unduhan gambar: (status, byte).
+        gambar: Option<(u16, Vec<u8>)>,
         seen: Mutex<Vec<(String, Vec<(String, String)>)>>,
     }
 
@@ -118,6 +146,7 @@ mod tests {
             Arc::new(Stub {
                 cari: Some(v.to_string()),
                 gambar_ok: true,
+                gambar: None,
                 seen: Mutex::new(Vec::new()),
             })
         }
@@ -125,6 +154,7 @@ mod tests {
             Arc::new(Stub {
                 cari: None,
                 gambar_ok: false,
+                gambar: None,
                 seen: Mutex::new(Vec::new()),
             })
         }
@@ -149,6 +179,42 @@ mod tests {
         }
     }
 
+    /// JPEG > 1000 byte — lolos `pap::buffer_terima`.
+    fn gambar_jpeg() -> Vec<u8> {
+        let mut b = vec![b'x'; 2000];
+        b[0..3].copy_from_slice(&[0xff, 0xd8, 0xff]);
+        b
+    }
+
+    impl Stub {
+        fn gambar_resp(&self) -> Result<HttpResponse, HttpError> {
+            if let Some((status, data)) = &self.gambar {
+                return Ok(HttpResponse {
+                    status: *status,
+                    body: HttpBody::Bytes {
+                        data: Arc::from(data.clone()),
+                        mimetype: Some("application/octet-stream".into()),
+                    },
+                    headers: vec![],
+                });
+            }
+            if self.gambar_ok {
+                Ok(HttpResponse {
+                    status: 200,
+                    body: HttpBody::Bytes {
+                        data: Arc::from(gambar_jpeg()),
+                        mimetype: Some("image/jpeg".into()),
+                    },
+                    headers: vec![],
+                })
+            } else {
+                Err(HttpError {
+                    message: "offline".into(),
+                })
+            }
+        }
+    }
+
     impl HttpGet for Stub {
         fn get(&self, url: &str) -> Result<HttpResponse, HttpError> {
             self.seen.lock().unwrap().push((url.to_string(), vec![]));
@@ -161,13 +227,7 @@ mod tests {
                         message: "offline".into(),
                     });
             }
-            if self.gambar_ok {
-                Ok(resp(&"x".repeat(2000)))
-            } else {
-                Err(HttpError {
-                    message: "offline".into(),
-                })
-            }
+            self.gambar_resp()
         }
         fn call(&self, req: &HttpCall) -> Result<HttpResponse, HttpError> {
             self.seen
@@ -183,13 +243,7 @@ mod tests {
                         message: "offline".into(),
                     });
             }
-            if self.gambar_ok {
-                Ok(resp(&"x".repeat(2000)))
-            } else {
-                Err(HttpError {
-                    message: "offline".into(),
-                })
-            }
+            self.gambar_resp()
         }
         fn post_json(&self, _: &str, _: &serde_json::Value) -> Result<HttpResponse, HttpError> {
             unimplemented!("cuma GET")
@@ -311,7 +365,8 @@ mod tests {
                 .iter()
                 .any(|(k, v)| k == "Referer" && v == "https://www.pinterest.com/")
         );
-        // Fallback album: gambar dikirim satu per satu.
+        // Album: byte hasil unduhan yang dikirim satu per satu, bukan
+        // URL-nya — pipeline mengunduh `MediaSource::Url` tanpa Referer.
         let isi = r.without_mutations();
         let inner = match isi {
             Reply::Reaction { reply, .. } => reply.as_ref(),
@@ -320,17 +375,15 @@ mod tests {
         match inner {
             Reply::Sequence(list) => {
                 assert_eq!(list.len(), 2, "anggota non-https terbuang: {list:?}");
-                for (img, reply) in [
-                    ("https://i.pinimg.com/a.jpg", &list[0]),
-                    ("https://i.pinimg.com/b.jpg", &list[1]),
-                ] {
+                for reply in list {
                     match reply {
-                        Reply::Image { media, .. } => {
-                            assert!(matches!(
-                                media.as_ref().unwrap(),
-                                MediaSource::Url { url, .. } if url == img
-                            ));
-                        }
+                        Reply::Image { media, .. } => match media.as_ref().unwrap() {
+                            MediaSource::Bytes { data, mimetype } => {
+                                assert_eq!(data.as_ref(), gambar_jpeg().as_slice());
+                                assert_eq!(mimetype.as_deref(), Some("image/jpeg"));
+                            }
+                            lain => panic!("harus bytes, dapat {lain:?}"),
+                        },
                         lain => panic!("harus image, dapat {lain:?}"),
                     }
                 }
@@ -357,6 +410,7 @@ mod tests {
                 .to_string(),
             ),
             gambar_ok: false,
+            gambar: None,
             seen: Mutex::new(Vec::new()),
         });
         let r = run_with(http, "x");
@@ -403,6 +457,90 @@ mod tests {
         for input in ["<b>", "a|b", "🎨", "'\"", "a\u{202e}b", &"x".repeat(5000)] {
             let r = run(input);
             assert!(!text_of(&r).is_empty(), "input {input:?}");
+        }
+    }
+
+    #[test]
+    fn duplicate_pins_are_downloaded_and_sent_once() {
+        let http = Stub::new(serde_json::json!({
+            "status": true,
+            "data": [
+                { "image": "https://i.pinimg.com/a.jpg" },
+                { "image": "https://i.pinimg.com/a.jpg" },
+                { "image": "https://i.pinimg.com/b.jpg" },
+            ]
+        }));
+        let r = run_with(http.clone(), "x");
+        assert_eq!(http.seen_urls().len(), 3, "1 cari + 2 gambar unik");
+        let isi = r.without_mutations();
+        let inner = match isi {
+            Reply::Reaction { reply, .. } => reply.as_ref(),
+            lain => lain,
+        };
+        match inner {
+            Reply::Sequence(list) => assert_eq!(list.len(), 2),
+            lain => panic!("harus sequence, dapat {lain:?}"),
+        }
+    }
+
+    #[test]
+    fn a_non_image_or_error_status_download_is_not_sent() {
+        // Halaman HTML error 200 yang besar bukan gambar.
+        let mut http = Stub::new(serde_json::json!({
+            "status": true,
+            "data": [{ "image": "https://i.pinimg.com/a.jpg" }]
+        }));
+        Arc::get_mut(&mut http).unwrap().gambar =
+            Some((200, b"<html>challenge</html>".repeat(100)));
+        let r = run_with(http, "x");
+        assert_eq!(text_of(&r), GAGAL_MEMUAT);
+        assert_eq!(reaction_of(&r), Some("❌"));
+
+        // Status error walau bodinya gambar sungguhan.
+        let mut http = Stub::new(serde_json::json!({
+            "status": true,
+            "data": [{ "image": "https://i.pinimg.com/a.jpg" }]
+        }));
+        Arc::get_mut(&mut http).unwrap().gambar = Some((403, gambar_jpeg()));
+        let r = run_with(http, "x");
+        assert_eq!(text_of(&r), GAGAL_MEMUAT);
+
+        // GIF ditolak gate yang sama dengan pap (hanya JPEG/PNG/WebP);
+        // mime_gambar akan salah melabelinya JPEG bila diloloskan.
+        let mut gif = vec![b'x'; 2000];
+        gif[0..6].copy_from_slice(b"GIF89a");
+        let mut http = Stub::new(serde_json::json!({
+            "status": true,
+            "data": [{ "image": "https://i.pinimg.com/a.gif" }]
+        }));
+        Arc::get_mut(&mut http).unwrap().gambar = Some((200, gif));
+        let r = run_with(http, "x");
+        assert_eq!(text_of(&r), GAGAL_MEMUAT);
+    }
+
+    #[test]
+    fn a_png_pin_is_labelled_png_not_jpeg() {
+        let mut png = vec![b'x'; 2000];
+        png[0..4].copy_from_slice(&[0x89, b'P', b'N', b'G']);
+        let mut http = Stub::new(serde_json::json!({
+            "status": true,
+            "data": [{ "image": "https://i.pinimg.com/a.png" }]
+        }));
+        Arc::get_mut(&mut http).unwrap().gambar = Some((200, png));
+        let r = run_with(http, "x");
+        let isi = r.without_mutations();
+        let inner = match isi {
+            Reply::Reaction { reply, .. } => reply.as_ref(),
+            lain => lain,
+        };
+        match inner {
+            Reply::Sequence(list) => match &list[0] {
+                Reply::Image { media, .. } => {
+                    assert_eq!(media.as_ref().unwrap().mimetype(), Some("image/png"));
+                }
+                lain => panic!("harus image, dapat {lain:?}"),
+            },
+            lain => panic!("harus sequence, dapat {lain:?}"),
         }
     }
 

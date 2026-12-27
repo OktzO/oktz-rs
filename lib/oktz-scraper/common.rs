@@ -82,6 +82,41 @@ pub fn encode_uri_component(s: &str) -> String {
     out
 }
 
+/// Ambil hostname dari URL http/https; `None` bila skema/host tidak valid.
+///
+/// Logika yang sama dengan `host_dari` di plugin `common` — scraper tidak
+/// bisa memakai helper plugin, jadi salinannya tinggal di sini. Pencocokan
+/// platform harus lewat host ini, bukan `contains` pada seluruh URL:
+/// `notinstagram.com` dan `evil.com/?u=instagram.com` bukan Instagram.
+pub fn host_dari(url: &str) -> Option<String> {
+    let (scheme, rest) = url.trim().split_once("://")?;
+    let scheme = scheme.to_ascii_lowercase();
+    if scheme != "http" && scheme != "https" {
+        return None;
+    }
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let authority = authority.rsplit('@').next().unwrap_or("");
+    let host = match authority.split_once(':') {
+        Some((h, _port)) => h,
+        None => authority,
+    };
+    // FQDN sah boleh berujung titik (`instagram.com.`); label kosong
+    // (`.instagram.com`, `a..b`) bukan host yang sah.
+    let host = host.trim_end_matches('.');
+    if host.is_empty() || host.split('.').any(|label| label.is_empty()) {
+        return None;
+    }
+    Some(host.to_ascii_lowercase())
+}
+
+/// Apakah `host` adalah `domain` atau subdomainnya.
+pub fn host_cocok(host: &str, domain: &str) -> bool {
+    host == domain
+        || host
+            .strip_suffix(domain)
+            .is_some_and(|sisa| sisa.ends_with('.'))
+}
+
 /// Decode entitas HTML yang lazim muncul di halaman situs target. Entitas di
 /// luar daftar dikenal dibiarkan apa adanya.
 pub fn decode_entitas(teks: &str) -> String {
@@ -197,6 +232,26 @@ mod tests {
         assert_eq!(parse_int_js(&json!("abc")), None);
         assert_eq!(parse_int_js(&json!(null)), None);
         assert_eq!(parse_int_js(&json!("-12px")), Some(-12.0));
+    }
+
+    #[test]
+    fn host_dari_dan_host_cocok_per_label() {
+        assert_eq!(
+            host_dari("HTTPS://WWW.Instagram.com:443/p/x?y=1").as_deref(),
+            Some("www.instagram.com")
+        );
+        assert_eq!(host_dari("ftp://instagram.com/x"), None);
+        assert_eq!(host_dari("instagram.com/x"), None);
+        assert!(host_cocok("www.instagram.com", "instagram.com"));
+        assert!(host_cocok("instagram.com", "instagram.com"));
+        assert!(!host_cocok("notinstagram.com", "instagram.com"));
+        assert!(!host_cocok("instagram.com.evil.com", "instagram.com"));
+        assert!(!host_cocok("max.com", "x.com"));
+        assert_eq!(
+            host_dari("https://instagram.com./p/x").as_deref(),
+            Some("instagram.com")
+        );
+        assert_eq!(host_dari("https://.instagram.com/p/x"), None);
     }
 
     #[test]
