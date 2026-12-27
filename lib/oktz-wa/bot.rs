@@ -2614,8 +2614,8 @@ mod tests {
             t.get_database_file(&conn, "main/oktz.db")
                 .await
                 .unwrap()
-                .is_some(),
-            "flush final harus menyimpan snapshot SQLite"
+                .is_none(),
+            "oktz.db relasional tidak boleh disimpan sebagai snapshot file"
         );
         assert!(
             t.get_database_file(&conn, "main/prefix.json")
