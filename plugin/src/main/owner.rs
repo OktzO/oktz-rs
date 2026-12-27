@@ -62,9 +62,15 @@ fn owner_numbers(ctx: &Ctx) -> Vec<String> {
     seen
 }
 
+fn vcard_named(number: &str, fn_nama: &str) -> String {
+    let clean = digits(number);
+    format!(
+        "BEGIN:VCARD\nVERSION:3.0\nFN:{fn_nama}\nTEL;type=CELL;type=VOICE;waid={clean}:+{clean}\nEND:VCARD"
+    )
+}
+
 fn vcard(ctx: &Ctx, number: &str, normal: bool) -> String {
     let nama = owner_name(ctx, number);
-    let clean = digits(number);
     let fn_nama = if normal {
         ctx.tr_fill(
             "plugins.owner.msg_1",
@@ -76,8 +82,24 @@ fn vcard(ctx: &Ctx, number: &str, normal: bool) -> String {
     } else {
         nama
     };
-    format!(
-        "BEGIN:VCARD\nVERSION:3.0\nFN:{fn_nama}\nTEL;type=CELL;type=VOICE;waid={clean}:+{clean}\nEND:VCARD"
+    vcard_named(number, &fn_nama)
+}
+
+fn premium_owner_name(ctx: &Ctx, number: &str) -> String {
+    let clean = digits(number);
+    ctx.setting("ownerNames")
+        .and_then(Value::as_object)
+        .and_then(|m| m.get(&clean))
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| clean.clone())
+}
+
+fn owner_text_named(ctx: &Ctx, nama: &str) -> String {
+    ctx.tr_fill(
+        "plugins.owner.msg_2",
+        &[("p0", nama), ("p1", &bot_name(ctx))],
     )
 }
 
@@ -87,13 +109,30 @@ fn owner_text(ctx: &Ctx, numbers: &[String]) -> String {
         .map(|n| owner_name(ctx, n))
         .collect::<Vec<_>>()
         .join(", ");
-    ctx.tr_fill(
-        "plugins.owner.msg_2",
-        &[
-            ("p0", &names.to_string()),
-            ("p1", &bot_name(ctx).to_string()),
-        ],
-    )
+    owner_text_named(ctx, &names)
+}
+
+fn jadibot_owner_reply(ctx: &Ctx, premium: &str) -> Reply {
+    let premium_nama = premium_owner_name(ctx, premium);
+    let premium_digits = digits(premium);
+    let mut contacts = vec![vcard_named(
+        premium,
+        &format!("{premium_nama} (Premium💎)"),
+    )];
+    for n in owner_numbers(ctx)
+        .into_iter()
+        .filter(|n| digits(n) != premium_digits)
+    {
+        let nama = owner_name(ctx, &n);
+        contacts.push(vcard_named(&n, &format!("{nama} (Owner👑)")));
+    }
+    Reply::sequence(vec![
+        Reply::text(owner_text_named(ctx, &premium_nama)),
+        Reply::Contacts {
+            display_name: "Ini adalah owner kami".into(),
+            contacts,
+        },
+    ])
 }
 
 fn owner_type_two(ctx: &Ctx) -> bool {
@@ -115,6 +154,11 @@ fn owner_type_two(ctx: &Ctx) -> bool {
     is_private = false
 )]
 pub fn owner(ctx: Ctx) -> Reply {
+    if crate::common::is_jadibot_ctx(&ctx)
+        && let Some(premium) = crate::common::jadibot_owner_ctx(&ctx)
+    {
+        return jadibot_owner_reply(&ctx, &premium);
+    }
     let numbers = owner_numbers(&ctx);
 
     if owner_type_two(&ctx) {
@@ -179,11 +223,88 @@ mod tests {
         }
     }
 
+    fn ctx_jadibot(settings: Value) -> Ctx {
+        let mut c = ctx(settings);
+        c.is_jadibot = true;
+        c.jadibot_owner = "628111".into();
+        c.bot_number = "628222@s.whatsapp.net".into();
+        c
+    }
+
     fn contacts(reply: &Reply) -> &[String] {
         match reply {
             Reply::Contacts { contacts, .. } => contacts,
             _ => panic!("bukan Reply::Contacts: {reply:?}"),
         }
+    }
+
+    #[test]
+    fn jadibot_owner_pakai_premium_dan_stack_dua_kontak() {
+        let c = ctx_jadibot(serde_json::json!({"ownerNames": {"628111": "Zee"}}));
+        let r = owner(c);
+        let Reply::Sequence(list) = r else {
+            panic!("harus sequence: {r:?}");
+        };
+        assert_eq!(list.len(), 2);
+        let Reply::Text { text, .. } = &list[0] else {
+            panic!("pesan pertama harus teks: {:?}", list[0]);
+        };
+        assert!(text.contains("Zee"), "{text}");
+        let cs = contacts(&list[1]);
+        assert_eq!(cs.len(), 2);
+        assert_eq!(
+            cs[0],
+            "BEGIN:VCARD\nVERSION:3.0\nFN:Zee (Premium💎)\nTEL;type=CELL;type=VOICE;waid=628111:+628111\nEND:VCARD"
+        );
+        assert_eq!(
+            cs[1],
+            "BEGIN:VCARD\nVERSION:3.0\nFN:Oktz (Owner👑)\nTEL;type=CELL;type=VOICE;waid=628999:+628999\nEND:VCARD"
+        );
+    }
+
+    #[test]
+    fn jadibot_owner_tanpa_owner_names_pakai_nomor_premium() {
+        let c = ctx_jadibot(serde_json::json!({}));
+        let r = owner(c);
+        let Reply::Sequence(list) = r else {
+            panic!("harus sequence: {r:?}");
+        };
+        let cs = contacts(&list[1]);
+        assert!(cs[0].contains("FN:628111 (Premium💎)"), "{}", cs[0]);
+    }
+
+    #[test]
+    fn jadibot_owner_tidak_duplikasi_nomor_premium_di_kontak() {
+        let mut c = ctx_jadibot(serde_json::json!({}));
+        let mut config = cfg_with_owner();
+        config.owner.number = vec!["628111".into(), "628888".into()];
+        c.config = std::sync::Arc::new(config);
+        let r = owner(c);
+        let Reply::Sequence(list) = r else {
+            panic!("harus sequence: {r:?}");
+        };
+        let cs = contacts(&list[1]);
+        assert_eq!(cs.len(), 2, "harus premium + satu owner asli lain");
+        assert!(cs[0].contains("FN:628111 (Premium💎)"), "{}", cs[0]);
+        assert!(cs[1].contains("waid=628888"), "{}", cs[1]);
+        assert!(!cs[1].contains("waid=628111"), "{}", cs[1]);
+    }
+
+    #[test]
+    fn jadibot_owner_owner_type_two_tetap_satu_stack() {
+        let c = ctx_jadibot(
+            serde_json::json!({"ownerType": 2, "ownerNames": {"628111": "Zee"}}),
+        );
+        let r = owner(c);
+        let Reply::Sequence(list) = r else {
+            panic!("harus sequence: {r:?}");
+        };
+        assert_eq!(list.len(), 2);
+        assert!(matches!(list[0], Reply::Text { .. }));
+        let cs = contacts(&list[1]);
+        assert_eq!(cs.len(), 2);
+        assert!(cs[0].contains("(Premium💎)"));
+        assert!(cs[1].contains("(Owner👑)"));
     }
 
     #[test]
