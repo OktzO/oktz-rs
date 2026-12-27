@@ -1,13 +1,15 @@
-//! Flag global `onlyPc` (+ `onlyGc` ikut dimatikan).
+//! Flag `onlyPc` (+ `onlyGc` ikut dimatikan), global atau per-bot jadibot.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 
 use crate::common::first_keyword;
 
 pub(crate) fn current_enabled(ctx: &Ctx) -> bool {
-    ctx.setting("onlyPc")
-        .and_then(serde_json::Value::as_bool)
-        .unwrap_or(false)
+    oktz_wa::pipeline::only_pc_for(
+        Some(&ctx.settings),
+        &ctx.bot_number,
+        crate::common::is_jadibot_ctx(ctx),
+    )
 }
 
 pub(crate) fn status_text(ctx: &Ctx) -> String {
@@ -41,16 +43,24 @@ pub(crate) fn invalid(prefix: &str) -> String {
     )
 }
 
-pub(crate) fn set_only_pc(enabled: bool) -> Reply {
+pub(crate) fn set_only_pc(ctx: &Ctx, enabled: bool) -> Reply {
+    let (pc_key, gc_key) = if crate::common::is_jadibot_ctx(ctx) {
+        (
+            oktz_wa::pipeline::only_pc_key(&ctx.bot_number),
+            oktz_wa::pipeline::only_gc_key(&ctx.bot_number),
+        )
+    } else {
+        ("onlyPc".to_string(), "onlyGc".to_string())
+    };
     let mut r = Reply::text(if enabled { ON_MSG } else { OFF_MSG })
         .with_reaction(if enabled { "✅" } else { "❌" })
         .with_mutation(Mutation::SetSetting {
-            key: "onlyPc".into(),
+            key: pc_key,
             value: serde_json::Value::Bool(enabled),
         });
     if enabled {
         r = r.with_mutation(Mutation::SetSetting {
-            key: "onlyGc".into(),
+            key: gc_key,
             value: serde_json::Value::Bool(false),
         });
     }
@@ -68,13 +78,16 @@ pub(crate) fn set_only_pc(enabled: bool) -> Reply {
     energi = 0,
     is_group = false,
     is_private = false,
-    is_owner = true
+    is_owner = false
 )]
 pub fn onlypc(ctx: Ctx) -> Reply {
+    if !crate::common::can_control_owner_setting(&ctx) {
+        return Reply::text(crate::owner::public::DENIED);
+    }
     match first_keyword(&ctx).as_deref() {
         None => Reply::text(status_text(&ctx)),
-        Some("on") => set_only_pc(true),
-        Some("off") => set_only_pc(false),
+        Some("on") => set_only_pc(&ctx, true),
+        Some("off") => set_only_pc(&ctx, false),
         Some(_) => Reply::text(invalid(&ctx.prefix)),
     }
 }
@@ -93,6 +106,7 @@ mod tests {
             chat: "628111@s.whatsapp.net".into(),
             text: text.into(),
             args,
+            is_owner: true,
             settings,
             ..Default::default()
         };
@@ -128,8 +142,81 @@ mod tests {
         assert_eq!(p.meta.example, ".onlypc on");
         assert_eq!(p.meta.cooldown, 5);
         assert_eq!(p.meta.energi, 0);
-        assert!(p.meta.is_owner);
+        assert!(!p.meta.is_owner);
         assert!(!p.meta.is_group && !p.meta.is_private);
+    }
+
+    #[test]
+    fn non_owner_ditolak_tanpa_mutasi() {
+        let ctx = Ctx {
+            prefix: ".".into(),
+            command: "onlypc".into(),
+            sender: "628111@s.whatsapp.net".into(),
+            chat: "628111@s.whatsapp.net".into(),
+            text: "on".into(),
+            args: vec!["on".into()],
+            is_owner: false,
+            settings: serde_json::json!({}),
+            ..Default::default()
+        };
+        let r = (oktz_plugin_api::find("onlypc").unwrap().handler)(ctx);
+        assert!(text_of(&r).starts_with("🚫"));
+        assert!(r.mutations().is_empty());
+    }
+
+    #[test]
+    fn pemilik_jadibot_menulis_onlypc_hanya_untuk_botnya() {
+        let ctx = Ctx {
+            prefix: ".".into(),
+            command: "onlypc".into(),
+            sender: "628111@s.whatsapp.net".into(),
+            chat: "628222@s.whatsapp.net".into(),
+            text: "on".into(),
+            args: vec!["on".into()],
+            is_jadibot: true,
+            jadibot_owner: "628111".into(),
+            is_bot_controller: true,
+            bot_number: "628222@s.whatsapp.net".into(),
+            settings: serde_json::json!({
+                "onlyGc": true,
+                "onlyPc": false,
+                "botOnlyGc:628222": true,
+                "botOnlyPc:628222": false
+            }),
+            ..Default::default()
+        };
+        let r = (oktz_plugin_api::find("onlypc").unwrap().handler)(ctx);
+        assert_eq!(
+            setting_of(&r, "botOnlyPc:628222"),
+            Some(serde_json::json!(true))
+        );
+        assert_eq!(
+            setting_of(&r, "botOnlyGc:628222"),
+            Some(serde_json::json!(false))
+        );
+        assert_eq!(setting_of(&r, "onlyPc"), None);
+        assert_eq!(setting_of(&r, "onlyGc"), None);
+    }
+
+    #[test]
+    fn jadibot_bukan_controller_tidak_bisa_onlypc() {
+        let ctx = Ctx {
+            prefix: ".".into(),
+            command: "onlypc".into(),
+            sender: "628333@s.whatsapp.net".into(),
+            chat: "628222@s.whatsapp.net".into(),
+            text: "on".into(),
+            args: vec!["on".into()],
+            is_jadibot: true,
+            jadibot_owner: "628111".into(),
+            is_bot_controller: false,
+            bot_number: "628222@s.whatsapp.net".into(),
+            settings: serde_json::json!({}),
+            ..Default::default()
+        };
+        let r = (oktz_plugin_api::find("onlypc").unwrap().handler)(ctx);
+        assert!(text_of(&r).starts_with("🚫"));
+        assert!(r.mutations().is_empty());
     }
 
     #[test]

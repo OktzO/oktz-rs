@@ -405,6 +405,10 @@ pub(crate) fn is_bot_controller_ctx(ctx: &Ctx) -> bool {
     sender == bot || (!owner.is_empty() && sender == owner)
 }
 
+pub(crate) fn can_control_owner_setting(ctx: &Ctx) -> bool {
+    ctx.is_owner || (is_jadibot_ctx(ctx) && is_bot_controller_ctx(ctx))
+}
+
 pub(crate) fn jadibot_terlihat(ctx: &Ctx) -> Vec<oktz_plugin_api::InfoJadibot> {
     let semua = ctx.jadibot().jadibot_info(None);
     if ctx.is_owner {
