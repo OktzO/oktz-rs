@@ -1320,6 +1320,59 @@ fn mode_settings_jadibot_terpisah_per_nomor() {
 }
 
 #[test]
+fn mode_settings_jadibot_isolasi_only_gc_dan_only_pc() {
+    let s = store_with(
+        "modes-only-bot",
+        r#"{"settings":{
+            "onlyGc": true,
+            "onlyPc": false,
+            "botOnlyGc:628222": false,
+            "botOnlyPc:628222": true,
+            "botOnlyGc:628999": true,
+            "botOnlyPc:628999": false
+        }}"#,
+    );
+    let ctx = StoreContext::new(s);
+    let main = ctx.mode_settings();
+    assert!(main.only_gc);
+    assert!(!main.only_pc);
+
+    let mut bot_a = ctx.clone();
+    bot_a.set_bot_context("628222@s.whatsapp.net", true);
+    let a = bot_a.mode_settings();
+    assert!(!a.only_gc);
+    assert!(a.only_pc);
+
+    let mut bot_b = ctx.clone();
+    bot_b.set_bot_context("628999@s.whatsapp.net", true);
+    let b = bot_b.mode_settings();
+    assert!(b.only_gc);
+    assert!(!b.only_pc);
+
+    let mut bot_c = ctx.clone();
+    bot_c.set_bot_context("628333@s.whatsapp.net", true);
+    let c = bot_c.mode_settings();
+    assert!(!c.only_gc);
+    assert!(!c.only_pc);
+}
+
+#[test]
+fn only_pc_dan_only_gc_key_per_bot_memakai_kunci_bot() {
+    assert_eq!(only_pc_key("628222@s.whatsapp.net"), "botOnlyPc:628222");
+    assert_eq!(only_gc_key("628222:1@s.whatsapp.net"), "botOnlyGc:628222");
+    assert!(only_pc_for(
+        Some(&serde_json::json!({"onlyPc": true})),
+        "",
+        false
+    ));
+    assert!(!only_gc_for(
+        Some(&serde_json::json!({"onlyGc": true})),
+        "628222",
+        true
+    ));
+}
+
+#[test]
 fn only_this_group_accepts_plain_string_form() {
     let s = store_with(
         "otgstr",

@@ -193,6 +193,30 @@ pub fn mode_for_bot(settings: Option<&Value>, bot_id: &str, is_jadibot: bool) ->
         .to_string()
 }
 
+/// Kunci scalar flag `onlyPc` milik satu jadibot.
+pub fn only_pc_key(bot_id: &str) -> String {
+    format!("botOnlyPc:{}", kunci_bot(bot_id))
+}
+
+/// Kunci scalar flag `onlyGc` milik satu jadibot.
+pub fn only_gc_key(bot_id: &str) -> String {
+    format!("botOnlyGc:{}", kunci_bot(bot_id))
+}
+
+pub fn only_pc_for(settings: Option<&Value>, bot_id: &str, is_jadibot: bool) -> bool {
+    if !is_jadibot {
+        return flag(settings, "onlyPc");
+    }
+    flag(settings, &only_pc_key(bot_id))
+}
+
+pub fn only_gc_for(settings: Option<&Value>, bot_id: &str, is_jadibot: bool) -> bool {
+    if !is_jadibot {
+        return flag(settings, "onlyGc");
+    }
+    flag(settings, &only_gc_key(bot_id))
+}
+
 pub fn self_groups_for(settings: Option<&Value>, bot_id: &str, is_jadibot: bool) -> Vec<String> {
     if !is_jadibot {
         return str_list(settings, "selfGroups");
@@ -261,6 +285,8 @@ pub fn mode_settings_for_bot(
     m.mode = mode_for_bot(settings, bot_id, true);
     m.self_groups = self_groups_for(settings, bot_id, true);
     m.public_groups = public_groups_for(settings, bot_id, true);
+    m.only_pc = only_pc_for(settings, bot_id, true);
+    m.only_gc = only_gc_for(settings, bot_id, true);
     m
 }
 

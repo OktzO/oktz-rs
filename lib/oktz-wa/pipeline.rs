@@ -134,8 +134,8 @@ pub use self::store::{
     LegacyRemote, MigrationReport, RemoteStoreRow, StoreContext, StoreWriteError, apply_set_group,
     apply_set_user, capprem_from, cleanup_legacy_files, group_bot_mode_from, group_overrides_from,
     group_state_from, iso_utc, kunci_bot, load_remote_legacy, migrate_legacy_db, mode_for_bot,
-    mode_settings_for_bot, mode_settings_from, normalisasi_nomor, public_groups_for,
-    self_groups_for, user_state_from,
+    mode_settings_for_bot, mode_settings_from, normalisasi_nomor, only_gc_for, only_gc_key,
+    only_pc_for, only_pc_key, public_groups_for, self_groups_for, user_state_from,
 };
 
 /// Hasil satu pesan masuk — dipakai test untuk memastikan tahap mana yang menahan.
