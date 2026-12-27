@@ -31,7 +31,29 @@ pub static malloc_conf: Option<&'static std::ffi::c_char> = Some(unsafe {
 
 /// Verifikasi konfigurasi jemalloc benar-benar aktif. Gagal = warn, bukan
 /// panic — default decay (10 dtk) tetap jauh lebih baik daripada glibc.
+fn purge_jemalloc() {
+    unsafe extern "C" {
+        fn mallctl(
+            name: *const std::ffi::c_char,
+            oldp: *mut std::ffi::c_void,
+            oldlenp: *mut usize,
+            newp: *mut std::ffi::c_void,
+            newlen: usize,
+        ) -> std::ffi::c_int;
+    }
+    let _ = unsafe {
+        mallctl(
+            b"arena.4096.purge\0".as_ptr().cast(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+}
+
 fn atur_jemalloc() {
+    oktz_core::set_memory_purger(purge_jemalloc);
     // `background_thread` lewat malloc_conf = `opt.background_thread`, yang
     // docs jemalloc peringatkan bisa deadlock saat init. Nyalakan lewat mallctl
     // setelah alokator siap.

@@ -51,6 +51,11 @@ pub mod ffmpeg;
 pub mod gambar;
 pub mod kanvas;
 pub use kanvas::Kanvas;
+pub mod typography;
+pub use typography::{
+    TypographyOptions, TypographyRenderer, render_typography, render_typography_rgba,
+    typography_queue_length,
+};
 pub mod sticker;
 pub use sticker::{
     EXIF_EMOJIS, OpsiS, STICKER_WEBP_VF, StickerOpsi, buat_kunci_media, gambar_ke_stiker_webp,
