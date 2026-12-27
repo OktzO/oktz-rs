@@ -190,7 +190,8 @@ pub fn tiktok(http: &dyn HttpGet, url: &str) -> Result<Value, HttpError> {
 }
 
 /// `/search/pinterest?q=&limit=` → URL gambar. `limit` hanya menerima
-/// 5/10/15/20/30, jadi nilainya dipaksa ke salah satu itu.
+/// 5/10/15/20/30, jadi nilainya dipaksa ke salah satu itu. Host kini
+/// mengirim field `url` (bentuk lama `image` tetap diterima).
 pub fn pinterest(http: &dyn HttpGet, q: &str, limit: u32) -> Result<Vec<String>, HttpError> {
     let limit = match limit {
         0..=5 => 5,
@@ -211,7 +212,11 @@ pub fn pinterest(http: &dyn HttpGet, q: &str, limit: u32) -> Result<Vec<String>,
         .and_then(Value::as_array)
         .map(|pins| {
             pins.iter()
-                .filter_map(|p| p.get("image").and_then(Value::as_str))
+                .filter_map(|p| {
+                    p.get("image")
+                        .or_else(|| p.get("url"))
+                        .and_then(Value::as_str)
+                })
                 .filter(|u| u.starts_with("http"))
                 .map(str::to_string)
                 .collect()
@@ -379,6 +384,22 @@ mod tests {
         assert_eq!(urls, ["https://i.pinimg.com/a.jpg"]);
         assert!(http.seen.lock().unwrap()[0].contains("limit=10"));
         assert!(http.seen.lock().unwrap()[0].contains("q=cewe%20cantik"));
+    }
+
+    #[test]
+    fn pinterest_menerima_field_url_dari_host() {
+        let http = Stub::baru(vec![(
+            200,
+            r#"{"status":true,"data":[{"type":"image","url":"https://i.pinimg.com/originals/a.jpg"},{"image":"https://i.pinimg.com/b.jpg"},{"url":"ftp://tidak/http"}]}"#,
+        )]);
+        let urls = pinterest(http.as_ref(), "Zhao Lusi", 10).unwrap();
+        assert_eq!(
+            urls,
+            [
+                "https://i.pinimg.com/originals/a.jpg",
+                "https://i.pinimg.com/b.jpg"
+            ]
+        );
     }
 
     #[test]
