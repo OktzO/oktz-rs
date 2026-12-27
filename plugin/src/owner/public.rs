@@ -217,6 +217,25 @@ mod tests {
     }
 
     #[test]
+    fn jadibot_bukan_controller_tidak_bisa_public() {
+        let ctx = Ctx {
+            prefix: ".".into(),
+            command: "public".into(),
+            sender: "628333@s.whatsapp.net".into(),
+            chat: "628222@s.whatsapp.net".into(),
+            is_jadibot: true,
+            jadibot_owner: "628111".into(),
+            is_bot_controller: false,
+            bot_number: "628222@s.whatsapp.net".into(),
+            settings: serde_json::json!({}),
+            ..Default::default()
+        };
+        let r = (oktz_plugin_api::find("public").unwrap().handler)(ctx);
+        assert_eq!(text_of(&r), DENIED);
+        assert!(r.mutations().is_empty());
+    }
+
+    #[test]
     fn a_sender_without_a_server_suffix_is_rejected() {
         assert!(!is_real_owner(&Ctx {
             sender: "6285608953677".into(),

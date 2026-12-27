@@ -239,6 +239,54 @@ mod tests {
     }
 
     #[test]
+    fn jadibot_menulis_pengaturan_grup_per_bot_tanpa_menimpa_bot_lain() {
+        let ctx = Ctx {
+            prefix: ".".into(),
+            command: "publicthisgc".into(),
+            sender: "628111@s.whatsapp.net".into(),
+            chat: "120363@g.us".into(),
+            is_group: true,
+            is_jadibot: true,
+            jadibot_owner: "628111".into(),
+            is_bot_controller: true,
+            bot_number: "628222@s.whatsapp.net".into(),
+            settings: serde_json::json!({
+                "botSelfGroups": {"628222": ["120363@g.us"], "628999": ["x@g.us"]},
+                "botPublicGroups": {"628999": ["y@g.us"]}
+            }),
+            ..Default::default()
+        };
+        let r = (oktz_plugin_api::find("publicthisgc").unwrap().handler)(ctx);
+        assert!(!text_of(&r).starts_with("🚫"));
+        let self_map = setting_of(&r, "botSelfGroups");
+        assert_eq!(list_of(&self_map["628999"]), ["x@g.us"]);
+        assert!(list_of(&self_map["628222"]).is_empty());
+        let public_map = setting_of(&r, "botPublicGroups");
+        assert_eq!(list_of(&public_map["628999"]), ["y@g.us"]);
+        assert_eq!(list_of(&public_map["628222"]), ["120363@g.us"]);
+    }
+
+    #[test]
+    fn jadibot_bukan_controller_tidak_bisa_publicthisgc() {
+        let ctx = Ctx {
+            prefix: ".".into(),
+            command: "publicthisgc".into(),
+            sender: "628333@s.whatsapp.net".into(),
+            chat: "120363@g.us".into(),
+            is_group: true,
+            is_jadibot: true,
+            jadibot_owner: "628111".into(),
+            is_bot_controller: false,
+            bot_number: "628222@s.whatsapp.net".into(),
+            settings: serde_json::json!({}),
+            ..Default::default()
+        };
+        let r = (oktz_plugin_api::find("publicthisgc").unwrap().handler)(ctx);
+        assert_eq!(text_of(&r), crate::owner::public::DENIED);
+        assert!(r.mutations().is_empty());
+    }
+
+    #[test]
     fn the_reply_names_the_counterpart_command() {
         let r = run(serde_json::json!({}));
         let t = text_of(&r);

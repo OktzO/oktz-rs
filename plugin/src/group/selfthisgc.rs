@@ -298,6 +298,26 @@ mod tests {
     }
 
     #[test]
+    fn jadibot_bukan_controller_tidak_bisa_selfthisgc() {
+        let ctx = Ctx {
+            prefix: ".".into(),
+            command: "selfthisgc".into(),
+            sender: "628333@s.whatsapp.net".into(),
+            chat: "120363@g.us".into(),
+            is_group: true,
+            is_jadibot: true,
+            jadibot_owner: "628111".into(),
+            is_bot_controller: false,
+            bot_number: "628222@s.whatsapp.net".into(),
+            settings: serde_json::json!({}),
+            ..Default::default()
+        };
+        let r = (oktz_plugin_api::find("selfthisgc").unwrap().handler)(ctx);
+        assert_eq!(text_of(&r), crate::owner::public::DENIED);
+        assert!(r.mutations().is_empty());
+    }
+
+    #[test]
     fn self_and_public_group_toggles_keep_separate_keys() {
         for (name, keys) in [
             (
