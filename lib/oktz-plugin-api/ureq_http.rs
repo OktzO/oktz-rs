@@ -7,8 +7,8 @@
 //! async + ubah `HandlerFn` jadi future.
 
 use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
-use std::sync::Arc;
 use std::sync::mpsc;
+use std::sync::{Arc, Once};
 use std::thread;
 
 use bytes::Bytes;
@@ -43,7 +43,17 @@ fn config_aman() -> Config {
         .build()
 }
 
+// `ureq` dengan `rustls-no-provider` tidak memilih provider dari feature flag
+// rustls; tanpa default process-level ia panic saat handshake HTTPS pertama.
+fn pasang_provider_tls() {
+    static SEKALI: Once = Once::new();
+    SEKALI.call_once(|| {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+    });
+}
+
 fn agent_aman(timeout_ms: Option<u64>) -> ureq::Agent {
+    pasang_provider_tls();
     let cfg = match timeout_ms {
         Some(ms) => ureq::Agent::config_builder()
             .timeout_global(Some(std::time::Duration::from_millis(ms)))
@@ -61,6 +71,7 @@ fn agent_aman(timeout_ms: Option<u64>) -> ureq::Agent {
 /// resolver publik yang sama, tanpa timeout global karena unduhan media
 /// besar punya batas sendiri.
 pub fn agent_publik() -> ureq::Agent {
+    pasang_provider_tls();
     let cfg = ureq::Agent::config_builder()
         .http_status_as_error(false)
         .max_redirects(MAX_REDIRECT)
