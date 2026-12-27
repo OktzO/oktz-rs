@@ -115,13 +115,12 @@ pub enum ReplyVariant {
 /// bulat, angka float integral seperti `2.0`, dan string angka yang di-trim.
 /// Nilai 2..12 dipetakan ke variannya; pecahan, string non-angka, dan angka
 /// di luar rentang jatuh ke [`ReplyVariant::Basic`].
-pub fn variant_from(settings: &serde_json::Value) -> ReplyVariant {
-    let angka = settings.get("replyVariant").and_then(|v| {
-        v.as_f64()
-            .filter(|f| f.fract() == 0.0 && f.is_finite())
-            .map(|f| f as i64)
-            .or_else(|| v.as_str().and_then(|s| s.trim().parse::<i64>().ok()))
-    });
+pub fn variant_from_value(value: &serde_json::Value) -> ReplyVariant {
+    let angka = value
+        .as_f64()
+        .filter(|f| f.fract() == 0.0 && f.is_finite())
+        .map(|f| f as i64)
+        .or_else(|| value.as_str().and_then(|s| s.trim().parse::<i64>().ok()));
     match angka {
         Some(2) => ReplyVariant::DocumentContact,
         Some(3) => ReplyVariant::GifVideo,
@@ -136,6 +135,14 @@ pub fn variant_from(settings: &serde_json::Value) -> ReplyVariant {
         Some(12) => ReplyVariant::OrderOfficial,
         _ => ReplyVariant::Basic,
     }
+}
+
+pub fn variant_from(settings: &serde_json::Value) -> ReplyVariant {
+    variant_from_value(
+        settings
+            .get("replyVariant")
+            .unwrap_or(&serde_json::Value::Null),
+    )
 }
 
 /// `true` kalau varian ini punya builder sendiri (`Basic` tidak).

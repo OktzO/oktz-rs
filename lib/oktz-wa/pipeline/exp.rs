@@ -216,7 +216,7 @@ impl Pipeline {
                 fallback: pending.fallback,
             });
         }
-        if let Err(e) = self.ctx.apply(&mutations, now_ms) {
+        if let Err(e) = self.ctx.apply_async(&mutations, now_ms).await {
             tracing::warn!(
                 error = %e,
                 jumlah = mutations.len(),

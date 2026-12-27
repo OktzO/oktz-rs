@@ -2,6 +2,8 @@
 
 use super::*;
 
+static CWD: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
 impl Pipeline {
     /// Render balasan teks sesuai setting `replyVariant`.
     ///
@@ -18,8 +20,8 @@ impl Pipeline {
         reply: &Reply,
         target: &ReplyTarget,
     ) -> Result<Option<Rendered>, PipelineError> {
-        let settings = self.ctx.settings_entry();
-        let variant = reply_variant::variant_from(&settings);
+        let reply_variant_value = self.ctx.setting("replyVariant");
+        let variant = reply_variant::variant_from_value(&reply_variant_value);
         if !reply_variant::needs_custom_render(variant) || !reply_is_text_like(reply) {
             return render_reply(reply, target);
         }
@@ -29,8 +31,8 @@ impl Pipeline {
         if text.is_empty() {
             return Ok(None);
         }
-        let root = std::env::current_dir().unwrap_or_default();
-        let srt_image = reply_variant::thumbnail_bytes(&root);
+        let root = CWD.get_or_init(|| std::env::current_dir().unwrap_or_default());
+        let srt_image = reply_variant::thumbnail_bytes(root);
         let mentions = mentions_of_reply(reply, target);
         let input = reply_variant::VariantInput {
             text,

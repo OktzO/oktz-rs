@@ -98,11 +98,19 @@ pub fn f(warna: &str, s: &str) -> String {
     }
 }
 
+fn env_warna() -> &'static (Option<String>, Option<String>) {
+    static ENV: OnceLock<(Option<String>, Option<String>)> = OnceLock::new();
+    ENV.get_or_init(|| {
+        let no_color = std::env::var("NO_COLOR").ok();
+        let force_color = std::env::var("FORCE_COLOR")
+            .ok()
+            .or_else(|| std::env::var("CLICOLOR_FORCE").ok());
+        (no_color, force_color)
+    })
+}
+
 fn warna_aktif() -> bool {
-    let no_color = std::env::var("NO_COLOR").ok();
-    let force_color = std::env::var("FORCE_COLOR")
-        .ok()
-        .or_else(|| std::env::var("CLICOLOR_FORCE").ok());
+    let (no_color, force_color) = env_warna();
     warna_diizinkan(
         stdout_tty(),
         no_color.as_deref(),

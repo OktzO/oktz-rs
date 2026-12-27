@@ -81,21 +81,20 @@ impl Pipeline {
         // plafon 32 — 1 vCPU tetap 8, cukup paralel tanpa thrash.
         let sem = StdArc::new(tokio::sync::Semaphore::new(paralel_maks()));
         let pending = StdArc::new(tokio::sync::Semaphore::new(Self::INGEST_CAPACITY));
-        let mut tails: HashMap<(String, String), AbortOnDrop> = HashMap::new();
+        let mut tails: HashMap<String, AbortOnDrop> = HashMap::new();
+        let mut sejak_prune = 0usize;
         while let Ok(m) = rx.recv().await {
-            let chat_raw = m.info.source.chat.to_string();
             let sender_raw = m.info.source.sender.to_string();
             let user_key = normalize_user_key(&sender_raw)
-                .unwrap_or_else(|| format!("raw:{chat_raw}:{sender_raw}"));
-            let key = (user_key, String::new());
-            let prev = tails.remove(&key);
-            // Buang handle antrean yang sudah selesai: tanpa ini peta tumbuh
-            // satu entri per (chat, sender) unik selamanya — leak lambat di
-            // bot berumur panjang. Handle antrean ini sudah di-`remove` di atas,
-            // jadi urutan per (chat, sender) tetap utuh.
-            tails.retain(|_, h| !h.is_finished());
-            if tails.capacity() > 4 * tails.len().max(64) {
-                tails.shrink_to_fit();
+                .unwrap_or_else(|| format!("raw:{}:{sender_raw}", m.info.source.chat));
+            let prev = tails.remove(&user_key);
+            sejak_prune += 1;
+            if sejak_prune >= 64 {
+                sejak_prune = 0;
+                tails.retain(|_, h| !h.is_finished());
+                if tails.capacity() > 4 * tails.len().max(64) {
+                    tails.shrink_to_fit();
+                }
             }
             // Slot pending membatasi task yang menunggu antrean tanpa memakan
             // permit proses — kalau tidak, antrean satu user lambat menyedot
@@ -133,7 +132,7 @@ impl Pipeline {
                     }
                 }
             }));
-            tails.insert(key, h);
+            tails.insert(user_key, h);
         }
         for (_, h) in tails {
             h.wait().await;

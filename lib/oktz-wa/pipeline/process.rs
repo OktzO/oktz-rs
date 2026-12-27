@@ -249,7 +249,7 @@ impl Pipeline {
     /// apakah pesan yang DIKUTIP dikirim bot. Kosong kalau pengirim tidak
     /// memegang `Client` (stub test), dan itu membuat `from_me` selalu false.
     pub(super) fn bot_jids(&self) -> Vec<String> {
-        let mut v = Vec::new();
+        let mut v = Vec::with_capacity(2);
         if let Some(c) = self.sender.client() {
             if let Some(pn) = c.pn() {
                 v.push(pn.to_string());
@@ -302,15 +302,16 @@ impl Pipeline {
         // roster menyimpan PN; kandidat ini membuat isOwner tidak hilang saat
         // nomor owner = nomor bot, tanpa menebak nomor dari `sender_alt`.
         let mut identities: Vec<(String, Option<String>)> =
-            vec![(sender.clone(), alt.map(str::to_string))];
+            Vec::with_capacity(1 + bot_jids.len() + usize::from(from_me));
+        identities.push((sender.clone(), alt.map(str::to_string)));
         if from_me {
             for j in bot_jids
                 .iter()
-                .cloned()
-                .chain(std::iter::once(bot_id.clone()))
+                .map(String::as_str)
+                .chain(std::iter::once(bot_id.as_str()))
             {
-                if !identities.iter().any(|(x, _)| x == &j) {
-                    identities.push((j, None));
+                if !identities.iter().any(|(x, _)| x == j) {
+                    identities.push((j.to_string(), None));
                 }
             }
         }
@@ -390,6 +391,7 @@ impl Pipeline {
         m: &InboundMessage,
         caller: &Caller,
         body: &str,
+        parsed: &oktz_router::ParsedCommand,
         roster: &GroupRoster,
     ) -> GroupCaller {
         let sender = caller.sender.clone();
@@ -398,7 +400,6 @@ impl Pipeline {
         // member yang me-reply pesan admin/bot akan dianggap admin/bot oleh
         // gate.
         let participant = Some(sender.clone());
-        let parsed = parse_command(body, &self.parse_opts);
         GroupCaller {
             sender: sender.clone(),
             participant,
@@ -478,12 +479,11 @@ impl Pipeline {
     pub(super) fn dispatch_target(
         &self,
         caller: &mut Caller,
-        body: &str,
+        parsed: &oktz_router::ParsedCommand,
         lookup: impl Fn(&str) -> Option<Arc<PluginEntry>>,
         now_ms: i64,
     ) -> Option<Arc<PluginEntry>> {
         use oktz_router::{mode, permission};
-        let parsed = parse_command(body, &self.parse_opts);
         if !parsed.is_command {
             return None;
         }
@@ -617,11 +617,12 @@ impl Pipeline {
         // ponytail: UI log rail (ui.rs, desain khusus Rust) — pesan masuk
         // dicetak di sini (setelah dedup/replay) supaya pesan lama & duplikat
         // tidak dobel. Status ✓/✕ menyusul di titik kirim.
+        let parsed = parse_command(&body, &self.parse_opts);
         let ui_t0 = Instant::now();
         let tipe = tipe_chat_untuk(caller.is_group, &caller.chat);
         let balasan =
             context_info_of(&m.message).is_some_and(|ci| ci.quoted_message.as_option().is_some());
-        let isi = isi_log(parse_command(&body, &self.parse_opts).is_command, &body);
+        let isi = isi_log(parsed.is_command, &body);
         let nama_tampil = if caller.push_name.is_empty() {
             ui::nomor(&caller.sender)
         } else {
@@ -672,83 +673,99 @@ impl Pipeline {
         // yang membuat `DeleteAndStop` masuk akal: pesan sudah hilang dari
         // grup sebelum plugin pernah melihatnya.
         if caller.is_group {
-            let entry = self.ctx.group_entry(&caller.chat);
-            let settings = pipeline_gate::group_settings_from(&entry);
-            let spam_settings = pipeline_gate::group_spam_settings_from(&entry);
-            if pipeline_gate::group_spam_eligible(&caller, &settings) {
-                let spam_key = format!("{}_{}", caller.chat, caller.sender);
-                if let Some(action) =
-                    self.gates
-                        .group_spam_action(&spam_key, &spam_settings, now_ms)
-                {
-                    self.execute_group_spam(action, m, &caller, &roster, &spam_key)
+            let entry_aktif = self
+                .ctx
+                .group_with(&caller.chat, pipeline_gate::group_has_active_gates);
+            if entry_aktif {
+                let entry = self.ctx.group_entry(&caller.chat);
+                let settings = pipeline_gate::group_settings_from(&entry);
+                let spam_settings = pipeline_gate::group_spam_settings_from(&entry);
+                if pipeline_gate::group_spam_eligible(&caller, &settings) {
+                    let spam_key = format!("{}_{}", caller.chat, caller.sender);
+                    if let Some(action) =
+                        self.gates
+                            .group_spam_action(&spam_key, &spam_settings, now_ms)
+                    {
+                        self.execute_group_spam(action, m, &caller, &roster, &spam_key)
+                            .await;
+                    }
+                }
+                let env = GateEnv {
+                    bot_number: self.bot_id_at(),
+                    bot_lid: self
+                        .sender
+                        .client()
+                        .and_then(|client| client.lid())
+                        .map(|lid| lid.to_string()),
+                    self_mode: self.ctx.mode_settings().mode.eq_ignore_ascii_case("self"),
+                    metadata_available: !roster.is_empty(),
+                    bot_admin: roster.is_bot_admin,
+                    participants: pipeline_gate::participants_from(&roster),
+                    now_ms,
+                    lang: entry
+                        .get("lang")
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.trim().is_empty())
+                        .map(str::to_string)
+                        .unwrap_or_else(oktz_core::i18n::default_lang),
+                };
+                let gcaller = self.group_caller_of(m, &caller, &body, &parsed, &roster);
+                let slow_key = format!("{}_{}", caller.chat, caller.sender);
+                let input = group::GateInput {
+                    caller: &gcaller,
+                    settings: &settings,
+                    env: &env,
+                    last_message_ms: self.gates.last_message_ms(&slow_key),
+                };
+                let (decision, record, matched_gate) = self
+                    .group_guard
+                    .get_or_init(group::default_gate_chain)
+                    .run_with_record_gate(&input);
+                // Simpan waktu pesan terakhir hanya saat rantai lolos.
+                if record {
+                    self.gates.record_message(&slow_key, now_ms);
+                }
+                let anti_on = settings.antilink.as_deref() == Some("on")
+                    || settings.antilinkgc.as_deref() == Some("on")
+                    || settings.antilinkall.as_deref() == Some("on")
+                    || settings.antitagsw.as_deref() == Some("on")
+                    || settings.antispr.as_deref() == Some("on");
+                let watermark = (anti_on || matched_gate == Some("antispr"))
+                    .then(|| group::detect_hidden_watermark(&gcaller.body))
+                    .unwrap_or(false);
+                if !matches!(decision, group::Decision::Allow) {
+                    if matched_gate == Some("antispr") {
+                        let reason = if gcaller.is_group_targeted && watermark {
+                            "targeted+watermark"
+                        } else if gcaller.is_group_targeted {
+                            "targeted"
+                        } else {
+                            "watermark"
+                        };
+                        tracing::info!(
+                            chat = %caller.chat,
+                            sender = %caller.sender,
+                            id = %m.info.id,
+                            reason,
+                            "{}",
+                            i18n::log_fill(
+                                i18n_log::PIPELINE_ANTISPR_DETECTED,
+                                &[
+                                    ("chat", caller.chat.as_str()),
+                                    ("sender", caller.sender.as_str()),
+                                    ("id", m.info.id.as_str()),
+                                    ("reason", reason),
+                                ]
+                            )
+                        );
+                    }
+                    return self
+                        .execute_group_decision_gate(decision, m, &caller, &roster, matched_gate)
                         .await;
                 }
-            }
-            let env = GateEnv {
-                bot_number: self.bot_id_at(),
-                bot_lid: self
-                    .sender
-                    .client()
-                    .and_then(|client| client.lid())
-                    .map(|lid| lid.to_string()),
-                self_mode: self.ctx.mode_settings().mode.eq_ignore_ascii_case("self"),
-                metadata_available: !roster.is_empty(),
-                bot_admin: roster.is_bot_admin,
-                participants: pipeline_gate::participants_from(&roster),
-                now_ms,
-                lang: self.ctx.lang_for(&caller.chat),
-            };
-            let gcaller = self.group_caller_of(m, &caller, &body, &roster);
-            let slow_key = format!("{}_{}", caller.chat, caller.sender);
-            let input = group::GateInput {
-                caller: &gcaller,
-                settings: &settings,
-                env: &env,
-                last_message_ms: self.gates.last_message_ms(&slow_key),
-            };
-            let (decision, record, matched_gate) = self
-                .group_guard
-                .get_or_init(group::default_gate_chain)
-                .run_with_record_gate(&input);
-            // Simpan waktu pesan terakhir hanya saat rantai lolos.
-            if record {
-                self.gates.record_message(&slow_key, now_ms);
-            }
-            if !matches!(decision, group::Decision::Allow) {
-                if matched_gate == Some("antispr") {
-                    let watermark = group::detect_hidden_watermark(&gcaller.body);
-                    let reason = if gcaller.is_group_targeted && watermark {
-                        "targeted+watermark"
-                    } else if gcaller.is_group_targeted {
-                        "targeted"
-                    } else {
-                        "watermark"
-                    };
-                    tracing::info!(
-                        chat = %caller.chat,
-                        sender = %caller.sender,
-                        id = %m.info.id,
-                        reason,
-                        "{}",
-                        i18n::log_fill(
-                            i18n_log::PIPELINE_ANTISPR_DETECTED,
-                            &[
-                                ("chat", caller.chat.as_str()),
-                                ("sender", caller.sender.as_str()),
-                                ("id", m.info.id.as_str()),
-                                ("reason", reason),
-                            ]
-                        )
-                    );
-                }
-                return self
-                    .execute_group_decision_gate(decision, m, &caller, &roster, matched_gate)
-                    .await;
-            }
-            if settings.antispr.as_deref() == Some("on") {
-                let watermark = group::detect_hidden_watermark(&gcaller.body);
-                if gcaller.is_group_targeted || watermark {
+                if settings.antispr.as_deref() == Some("on")
+                    && (gcaller.is_group_targeted || watermark)
+                {
                     let reason = if gcaller.is_owner || gcaller.from_me {
                         "owner_or_self"
                     } else if !env.metadata_available {
@@ -775,35 +792,30 @@ impl Pipeline {
                         )
                     );
                 }
-            }
-            // Diagnostik lapangan: gate anti grup menyala tapi pesan lolos tanpa
-            // aksi. Membedakan setting mati / metadata gagal / bot bukan admin.
-            let anti_on = settings.antilinkgc.as_deref() == Some("on")
-                || settings.antilinkall.as_deref() == Some("on")
-                || settings.antilink.as_deref() == Some("on")
-                || settings.antitagsw.as_deref() == Some("on")
-                || settings.antispr.as_deref() == Some("on");
-            if anti_on {
-                tracing::debug!(
-                    chat = %caller.chat,
-                    sender = %caller.sender,
-                    metadata_available = env.metadata_available,
-                    bot_admin = env.bot_admin,
-                    is_bot_admin = gcaller.is_bot_admin,
-                    sender_admin = gcaller.is_admin,
-                    self_mode = env.self_mode,
-                    antilink = ?settings.antilink,
-                    antilinkgc = ?settings.antilinkgc,
-                    antilinkall = ?settings.antilinkall,
-                    antitagsw = ?settings.antitagsw,
-                    antispr = ?settings.antispr,
-                    is_owner = gcaller.is_owner,
-                    from_me = gcaller.from_me,
-                    group_targeted = gcaller.is_group_targeted,
-                    watermark = group::detect_hidden_watermark(&gcaller.body),
-                    body = %gcaller.body,
-                    "gate anti grup: pesan lolos tanpa aksi (Allow)"
-                );
+                // Diagnostik lapangan: gate anti grup menyala tapi pesan lolos tanpa
+                // aksi. Membedakan setting mati / metadata gagal / bot bukan admin.
+                if anti_on {
+                    tracing::debug!(
+                        chat = %caller.chat,
+                        sender = %caller.sender,
+                        metadata_available = env.metadata_available,
+                        bot_admin = env.bot_admin,
+                        is_bot_admin = gcaller.is_bot_admin,
+                        sender_admin = gcaller.is_admin,
+                        self_mode = env.self_mode,
+                        antilink = ?settings.antilink,
+                        antilinkgc = ?settings.antilinkgc,
+                        antilinkall = ?settings.antilinkall,
+                        antitagsw = ?settings.antitagsw,
+                        antispr = ?settings.antispr,
+                        is_owner = gcaller.is_owner,
+                        from_me = gcaller.from_me,
+                        group_targeted = gcaller.is_group_targeted,
+                        watermark,
+                        body = %gcaller.body,
+                        "gate anti grup: pesan lolos tanpa aksi (Allow)"
+                    );
+                }
             }
         }
 
@@ -812,8 +824,6 @@ impl Pipeline {
         if !has_body {
             return Ok(Outcome::NoBody);
         }
-
-        let parsed = parse_command(&body, &self.parse_opts);
 
         let lookup = |cmd: &str| {
             let real = (self.plugin_lookup)(cmd)?;
@@ -844,7 +854,7 @@ impl Pipeline {
             {
                 let (reply, mutations) = reply.into_parts();
                 if !mutations.is_empty() {
-                    if let Err(e) = self.ctx.apply(&mutations, now_ms) {
+                    if let Err(e) = self.ctx.apply_async(&mutations, now_ms).await {
                         tracing::error!(
                             error = %e,
                             chat = %crate::observability::redaksi_log(&caller.chat),
@@ -925,7 +935,8 @@ impl Pipeline {
         // ------------------------------------------------------------------------
         let mut cooldown_key: Option<(String, u32)> = None;
         let mut command_permit: Option<pipeline_gate::CommandPermit<'_>> = None;
-        if let Some(entry) = self.dispatch_target(&mut caller, &body, lookup, now_ms) {
+        let mut prefetched: Option<Arc<PluginEntry>> = None;
+        if let Some(entry) = self.dispatch_target(&mut caller, &parsed, lookup, now_ms) {
             let meta = &entry.meta;
             // Nama plugin, bukan command yang diketik user, jadi alias menulis
             // cooldown yang sama.
@@ -973,13 +984,16 @@ impl Pipeline {
                     .sock_block(move |s| s.presence("composing", &chat))
                     .await;
             }
+            prefetched = Some(Arc::clone(&entry));
         }
 
         {
             // `&*self.ctx`: trait-nya diimplementasikan untuk `StoreContext`, bukan
             // `Arc<StoreContext>` — Arc cuma dipakai supaya bisa dipegang wrapper.
             let router = Router::new(&*self.ctx, self.parse_opts.clone(), now_ms);
-            let decision = router.route(&mut caller, &body, lookup).await;
+            let decision = router
+                .route_parsed_with(&mut caller, &parsed, prefetched, lookup)
+                .await;
             // Baca+reset tanda panik plugin — jendela antar route sempit,
             // salah label ✕ hanya kosmetik (lihat ponytail di PLUGIN_GAGAL).
             let plugin_gagal = PLUGIN_GAGAL.swap(false, std::sync::atomic::Ordering::Relaxed);
@@ -1003,7 +1017,7 @@ impl Pipeline {
                     Decision::Handled(_) => caller.command.clone(),
                     _ => "<router>".to_string(),
                 };
-                if let Err(e) = self.ctx.apply(&mutations, now_ms) {
+                if let Err(e) = self.ctx.apply_async(&mutations, now_ms).await {
                     tracing::error!(
                         error = %e,
                         plugin = %plugin,

@@ -359,6 +359,51 @@ fn custom_rules_from(entry: &Value) -> Vec<oktz_router::group::CustomRule> {
         .unwrap_or_default()
 }
 
+/// Apakah ada proteksi, spam, mute, atau slowmode grup yang aktif di entry ini.
+///
+/// Kalau tidak ada, seluruh rantai gate pasti `Allow` dengan `record = false`,
+/// jadi pemanggil tidak perlu membangun `GateEnv`, roster peserta, atau caller.
+pub fn group_has_active_gates(entry: &Value) -> bool {
+    let on = |key: &str| entry.get(key).and_then(Value::as_str) == Some("on");
+    [
+        "antilink",
+        "antilinkgc",
+        "antilinkall",
+        "antihidetag",
+        "antijudol",
+        "antiphising",
+        "antiswgc",
+        "antitagsw",
+        "antispr",
+        "anticustom",
+    ]
+    .iter()
+    .any(|key| on(key))
+        || [
+            "antidocument",
+            "antimedia",
+            "antisticker",
+            "antibot",
+            "mute",
+            "mutegc",
+        ]
+        .iter()
+        .any(|key| entry.get(*key).and_then(Value::as_bool).unwrap_or(false))
+        || entry
+            .get("antispam")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        || entry
+            .get("mutedMembers")
+            .and_then(Value::as_array)
+            .is_some_and(|a| a.iter().any(Value::is_string))
+        || entry
+            .get("slowmode")
+            .and_then(|sm| sm.get("enabled"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+}
+
 /// `groups[chat]` → [`oktz_router::group::GroupSettings`] untuk rantai
 /// proteksi grup.
 ///

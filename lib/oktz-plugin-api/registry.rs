@@ -2320,6 +2320,7 @@ pub static PLUGINS: [PluginInit];
 
 static CACHE: OnceLock<Vec<&'static PluginEntry>> = OnceLock::new();
 static CACHE_ARC: OnceLock<Vec<Arc<PluginEntry>>> = OnceLock::new();
+static INDEX: OnceLock<HashMap<&'static str, usize>> = OnceLock::new();
 
 pub fn all_plugins() -> &'static [&'static PluginEntry] {
     CACHE.get_or_init(|| PLUGINS.iter().map(|f| f()).collect())
@@ -2338,23 +2339,29 @@ pub fn count() -> usize {
     all_plugins().len()
 }
 
+fn build_index(semua: &[&'static PluginEntry]) -> HashMap<&'static str, usize> {
+    let mut index = HashMap::with_capacity(semua.len() * 2);
+    for (i, &e) in semua.iter().enumerate() {
+        index.entry(e.meta.name.as_str()).or_insert(i);
+    }
+    for (i, &e) in semua.iter().enumerate() {
+        for c in &e.meta.commands {
+            index.entry(c.as_str()).or_insert(i);
+        }
+    }
+    for (i, &e) in semua.iter().enumerate() {
+        for a in &e.meta.alias {
+            index.entry(a.as_str()).or_insert(i);
+        }
+    }
+    index
+}
+
 fn find_index(command: &str) -> Option<usize> {
-    let semua = all_plugins();
-    // Nama di `name` dicek dulu, lalu `commands`, lalu `alias`. Alias tidak
-    // boleh menimpa plugin yang namanya persis sama.
-    semua
-        .iter()
-        .position(|e| e.meta.name == command)
-        .or_else(|| {
-            semua
-                .iter()
-                .position(|e| e.meta.commands.iter().any(|c| c == command))
-        })
-        .or_else(|| {
-            semua
-                .iter()
-                .position(|e| e.meta.alias.iter().any(|a| a == command))
-        })
+    INDEX
+        .get_or_init(|| build_index(all_plugins()))
+        .get(command)
+        .copied()
 }
 
 pub fn find(command: &str) -> Option<&'static PluginEntry> {
@@ -3644,6 +3651,108 @@ mod tests {
         assert_eq!(Ctx::default().store_users, 0);
         assert_eq!(Ctx::default().store_premium, 0);
         assert_eq!(Ctx::default().store_groups, 0);
+    }
+
+    const TEST_PLUGIN_NAME: &str = "zz_registry_test";
+
+    #[linkme::distributed_slice(crate::registry::PLUGINS)]
+    static TEST_PLUGIN: PluginInit = || {
+        static ENTRY: OnceLock<PluginEntry> = OnceLock::new();
+        ENTRY.get_or_init(|| PluginEntry {
+            meta: PluginMeta {
+                name: TEST_PLUGIN_NAME.into(),
+                commands: vec!["zz_registry_cmd".into()],
+                alias: vec!["zz_registry_alias".into()],
+                ..PluginMeta::default()
+            },
+            handler: Arc::new(|_| Reply::None),
+        })
+    };
+
+    fn entry(name: &str, commands: &[&str], alias: &[&str]) -> &'static PluginEntry {
+        Box::leak(Box::new(PluginEntry {
+            meta: PluginMeta {
+                name: name.into(),
+                commands: commands.iter().map(|s| (*s).to_string()).collect(),
+                alias: alias.iter().map(|s| (*s).to_string()).collect(),
+                ..PluginMeta::default()
+            },
+            handler: Arc::new(|_| Reply::None),
+        }))
+    }
+
+    fn index_of(entries: &[&'static PluginEntry], command: &str) -> Option<usize> {
+        build_index(entries).get(command).copied()
+    }
+
+    #[test]
+    fn registry_index_preserves_lookup_precedence() {
+        let alias_owner = entry(
+            "zz_alias_owner",
+            &[],
+            &["zz_name_win", "zz_cmd_win", "zz_alias_only"],
+        );
+        let first = entry(
+            "zz_first",
+            &["zz_name_win", "zz_cmd_win", "zz_dup"],
+            &["zz_alias_dup"],
+        );
+        let second = entry("zz_second", &["zz_dup"], &["zz_alias_dup"]);
+        let named = entry("zz_name_win", &[], &[]);
+        let same_a = entry("zz_same_name", &[], &[]);
+        let same_b = entry("zz_same_name", &[], &[]);
+        let entries = [alias_owner, first, second, named, same_a, same_b];
+
+        assert_eq!(
+            index_of(&entries, "zz_name_win"),
+            Some(3),
+            "nama plugin menang atas command/alias plugin lain"
+        );
+        assert_eq!(
+            index_of(&entries, "zz_cmd_win"),
+            Some(1),
+            "command menang atas alias plugin lain"
+        );
+        assert_eq!(index_of(&entries, "zz_alias_only"), Some(0));
+        assert_eq!(
+            index_of(&entries, "zz_dup"),
+            Some(1),
+            "command duplikat: plugin pertama menang"
+        );
+        assert_eq!(
+            index_of(&entries, "zz_alias_dup"),
+            Some(1),
+            "alias duplikat: plugin pertama menang"
+        );
+        assert_eq!(
+            index_of(&entries, "zz_same_name"),
+            Some(4),
+            "nama duplikat: plugin pertama menang"
+        );
+        assert_eq!(index_of(&entries, "zz_missing"), None);
+    }
+
+    #[test]
+    fn find_and_find_arc_use_registry_index() {
+        assert_eq!(
+            find(TEST_PLUGIN_NAME).map(|e| e.meta.name.as_str()),
+            Some(TEST_PLUGIN_NAME)
+        );
+        assert_eq!(
+            find("zz_registry_cmd").map(|e| e.meta.name.as_str()),
+            Some(TEST_PLUGIN_NAME)
+        );
+        assert_eq!(
+            find("zz_registry_alias").map(|e| e.meta.name.as_str()),
+            Some(TEST_PLUGIN_NAME)
+        );
+        assert!(find("zz_registry_missing").is_none());
+
+        let a = find_arc(TEST_PLUGIN_NAME).expect("plugin test harus ketemu");
+        let b = find_arc(TEST_PLUGIN_NAME).expect("plugin test harus ketemu");
+        assert!(Arc::ptr_eq(&a, &b), "Arc harus stabil antar panggilan");
+        let c = find_arc("zz_registry_cmd").expect("command test harus ketemu");
+        assert!(Arc::ptr_eq(&a, &c));
     }
 }
 

@@ -340,9 +340,8 @@ impl<V: Clone> RowCache<V> {
     }
 
     fn insert(&mut self, key: String, value: V) {
-        let cache_key = key.clone();
-        if let std::collections::hash_map::Entry::Occupied(mut e) = self.map.entry(key) {
-            e.insert(value);
+        if let Some(slot) = self.map.get_mut(&key) {
+            *slot = value;
             return;
         }
         if self.map.len() >= self.cap
@@ -350,8 +349,8 @@ impl<V: Clone> RowCache<V> {
         {
             self.map.remove(&old);
         }
-        self.order.push_back(cache_key.clone());
-        self.map.insert(cache_key, value);
+        self.order.push_back(key.clone());
+        self.map.insert(key, value);
     }
 
     fn remove(&mut self, key: &str) {
@@ -399,8 +398,8 @@ pub struct StoreContext {
     /// snapshot berubah.
     totals: Arc<Mutex<Option<(usize, usize, usize)>>>,
     /// Cache row relasional bounded; tidak dipakai mode JsonStore/test.
-    user_cache: Arc<Mutex<RowCache<Value>>>,
-    group_cache: Arc<Mutex<RowCache<Value>>>,
+    user_cache: Arc<Mutex<RowCache<Arc<Value>>>>,
+    group_cache: Arc<Mutex<RowCache<Arc<Value>>>>,
     settings_cache: Arc<Mutex<Option<Arc<Value>>>>,
     cache_epoch: Arc<std::sync::atomic::AtomicU64>,
     /// Bahasa + `config.messages` global (katalog + override operator).
@@ -847,6 +846,31 @@ impl StoreContext {
         self.dirty.store(true, std::sync::atomic::Ordering::Release);
         *self.totals.lock().unwrap_or_else(|e| e.into_inner()) = None;
         Ok(mutations.len())
+    }
+
+    pub async fn apply_async(
+        &self,
+        mutations: &[Mutation],
+        now_ms: i64,
+    ) -> Result<usize, StoreWriteError> {
+        if mutations.is_empty() {
+            return Ok(0);
+        }
+        let Ok(handle) = tokio::runtime::Handle::try_current() else {
+            return self.apply(mutations, now_ms);
+        };
+        let this = self.clone();
+        let mutations = mutations.to_vec();
+        match handle
+            .spawn_blocking(move || this.apply(&mutations, now_ms))
+            .await
+        {
+            Ok(result) => result,
+            Err(join_error) => Err(StoreWriteError {
+                path: self.path.clone(),
+                detail: format!("apply task gagal: {join_error}"),
+            }),
+        }
     }
 
     fn apply_relational(
@@ -1707,12 +1731,12 @@ pub fn apply_set_user(users: &mut Value, key: &str, data: &Value, now_ms: i64) {
 
 /// Terapkan data grup ke `groups[jid]`.
 pub fn apply_set_group(groups: &mut Value, jid: &str, data: &Value) {
-    let mut g = groups
+    let mut g_value = groups
         .get(jid)
         .cloned()
         .filter(Value::is_object)
         .unwrap_or_else(|| Value::Object(Default::default()));
-    let g = g.as_object_mut().expect("dijamin object di atas");
+    let g = g_value.as_object_mut().expect("dijamin object di atas");
 
     // Field yang dikirim digabung lebih dulu; field lain ikut diwarisi.
     if let Some(d) = data.as_object() {
@@ -1777,7 +1801,7 @@ pub fn apply_set_group(groups: &mut Value, jid: &str, data: &Value) {
     g.insert("name".into(), name);
 
     if let Some(root) = groups.as_object_mut() {
-        root.insert(jid.to_string(), Value::Object(g.clone()));
+        root.insert(jid.to_string(), g_value);
     }
 }
 
@@ -1878,7 +1902,7 @@ impl RouterContext for StoreContext {
         let Some(key) = normalize_user_key(sender) else {
             return UserState::default();
         };
-        let user = self.user_by_key(&key);
+        let user = self.user_arc_by_key(&key);
         if user.is_null() {
             return UserState::default();
         }
@@ -1892,7 +1916,7 @@ impl RouterContext for StoreContext {
     }
 
     fn group_state(&self, chat: &str) -> Option<GroupState> {
-        let g = self.group_entry(chat);
+        let g = self.group_arc(chat);
         if !g.is_object() {
             return None;
         }
@@ -1904,7 +1928,7 @@ impl RouterContext for StoreContext {
     }
 
     fn group_bot_mode(&self, chat: &str) -> String {
-        let g = self.group_entry(chat);
+        let g = self.group_arc(chat);
         g.get("botMode")
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty())
@@ -1917,7 +1941,7 @@ impl RouterContext for StoreContext {
     }
 
     fn group_overrides(&self, chat: &str) -> Option<GroupOverrides> {
-        let g = self.group_entry(chat);
+        let g = self.group_arc(chat);
         if !g.is_object() {
             return None;
         }
@@ -1940,7 +1964,7 @@ impl RouterContext for StoreContext {
 
     /// `groups[chat].lang`, fallback bahasa default proses.
     fn lang_for(&self, chat: &str) -> String {
-        self.group_entry(chat)
+        self.group_arc(chat)
             .get("lang")
             .and_then(Value::as_str)
             .filter(|s| !s.trim().is_empty())
@@ -1973,6 +1997,10 @@ impl StoreContext {
     }
 
     fn user_by_key(&self, key: &str) -> Value {
+        (*self.user_arc_by_key(key)).clone()
+    }
+
+    fn user_arc_by_key(&self, key: &str) -> Arc<Value> {
         let canonical = self.canonical_key(key);
         let key = canonical.as_str();
         if let Some(rel) = &self.relational {
@@ -1992,19 +2020,22 @@ impl StoreContext {
                     .flatten()
                     .unwrap_or(Value::Null)
             };
+            let arc = Arc::new(value);
             if self.cache_epoch.load(std::sync::atomic::Ordering::Acquire) == epoch {
                 self.user_cache
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
-                    .insert(key.to_string(), value.clone());
+                    .insert(key.to_string(), Arc::clone(&arc));
             }
-            return value;
+            return arc;
         }
-        self.read()
-            .get("users")
-            .and_then(|u| u.get(key))
-            .cloned()
-            .unwrap_or(Value::Null)
+        Arc::new(
+            self.read()
+                .get("users")
+                .and_then(|u| u.get(key))
+                .cloned()
+                .unwrap_or(Value::Null),
+        )
     }
 
     fn settings_arc(&self) -> Option<Arc<Value>> {
@@ -2092,8 +2123,17 @@ impl StoreContext {
             .and_then(Value::as_i64)
     }
 
+    /// Baca `groups[chat]` tanpa mengkloning seluruh JSON.
+    pub fn group_with<R>(&self, chat: &str, f: impl FnOnce(&Value) -> R) -> R {
+        f(self.group_arc(chat).as_ref())
+    }
+
     /// `groups[chat]` mentah untuk `chat`, tanpa normalisasi JID.
     pub fn group_entry(&self, chat: &str) -> Value {
+        (*self.group_arc(chat)).clone()
+    }
+
+    fn group_arc(&self, chat: &str) -> Arc<Value> {
         if let Some(rel) = &self.relational {
             if let Some(v) = self
                 .group_cache
@@ -2111,19 +2151,22 @@ impl StoreContext {
                     .flatten()
                     .unwrap_or(Value::Null)
             };
+            let arc = Arc::new(value);
             if self.cache_epoch.load(std::sync::atomic::Ordering::Acquire) == epoch {
                 self.group_cache
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
-                    .insert(chat.to_string(), value.clone());
+                    .insert(chat.to_string(), Arc::clone(&arc));
             }
-            return value;
+            return arc;
         }
-        self.read()
-            .get("groups")
-            .and_then(|g| g.get(chat))
-            .cloned()
-            .unwrap_or(Value::Null)
+        Arc::new(
+            self.read()
+                .get("groups")
+                .and_then(|g| g.get(chat))
+                .cloned()
+                .unwrap_or(Value::Null),
+        )
     }
 
     /// `settings` mentah — objek yang jadi `Ctx::settings`.
@@ -2586,6 +2629,58 @@ mod tests {
             ctx.user_entry("628111@s.whatsapp.net")["koin"],
             Value::from(7)
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn apply_async_matches_sync_apply_and_refreshes_caches() {
+        let dir = temp_dir("async-apply");
+        let ctx = StoreContext::open_relational(&dir.join("settings.json")).unwrap();
+        assert_eq!(ctx.apply_async(&[], 5).await.unwrap(), 0);
+        assert_eq!(
+            ctx.apply_async(
+                &[Mutation::AdjustKoin {
+                    jid: "628222@s.whatsapp.net".into(),
+                    delta: 11,
+                }],
+                10,
+            )
+            .await
+            .unwrap(),
+            1
+        );
+        assert_eq!(
+            ctx.user_entry("628222@s.whatsapp.net")["koin"],
+            Value::from(11)
+        );
+        ctx.apply_async(
+            &[Mutation::AdjustKoin {
+                jid: "628222@s.whatsapp.net".into(),
+                delta: 9,
+            }],
+            20,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            ctx.user_entry("628222@s.whatsapp.net")["koin"],
+            Value::from(20)
+        );
+        ctx.apply_async(
+            &[Mutation::SetGroup {
+                jid: "120363@g.us".into(),
+                data: serde_json::json!({"botMode": "self", "lang": "id"}),
+            }],
+            20,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            ctx.group_entry("120363@g.us")["botMode"],
+            Value::from("self")
+        );
+        assert_eq!(RouterContext::group_bot_mode(&ctx, "120363@g.us"), "self");
+        assert_eq!(RouterContext::lang_for(&ctx, "120363@g.us"), "id");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

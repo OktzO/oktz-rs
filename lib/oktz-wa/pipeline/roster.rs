@@ -172,7 +172,7 @@ pub fn roster_from(meta: &GroupMetadata, bot_jids: &[String]) -> GroupRoster {
 /// untuk tiap pesan.
 #[derive(Default)]
 pub(super) struct RosterCache {
-    pub(super) map: HashMap<String, (Instant, GroupRoster)>,
+    pub(super) map: HashMap<String, (Instant, Arc<GroupRoster>)>,
     pub(super) ttl: std::time::Duration,
 }
 
@@ -183,12 +183,22 @@ impl RosterCache {
     /// Batas atas jumlah grup di cache roster agar grup besar tidak menumpuk RAM.
     const MAX_ENTRIES: usize = 128;
 
+    #[cfg(test)]
     pub(super) fn get(&self, chat: &str) -> Option<GroupRoster> {
-        let (at, r) = self.map.get(chat)?;
-        (at.elapsed() < self.ttl).then(|| r.clone())
+        self.get_arc(chat).map(|r| (*r).clone())
     }
 
+    pub(super) fn get_arc(&self, chat: &str) -> Option<Arc<GroupRoster>> {
+        let (at, r) = self.map.get(chat)?;
+        (at.elapsed() < self.ttl).then(|| Arc::clone(r))
+    }
+
+    #[cfg(test)]
     pub(super) fn put(&mut self, chat: &str, roster: GroupRoster) {
+        self.put_arc(chat, Arc::new(roster));
+    }
+
+    pub(super) fn put_arc(&mut self, chat: &str, roster: Arc<GroupRoster>) {
         // Entri kedaluwarsa dibuang saat insert berikutnya, supaya map tidak
         // tumbuh tanpa batas untuk grup yang sudah tidak aktif.
         self.map.retain(|_, (at, _)| at.elapsed() < self.ttl);

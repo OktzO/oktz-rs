@@ -1,5 +1,6 @@
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use super::mini_regex::MiniRegex;
@@ -961,9 +962,13 @@ pub fn analyze_custom_pattern(pattern: &str) -> Result<(), String> {
 
 /// Keep supported, non-stateful flags; default to `"i"`. Returns `None` for
 /// the invalid `uv` combination.
-fn sanitize_custom_flags(flags: Option<&str>) -> Option<String> {
+fn sanitize_custom_flags(flags: Option<&str>) -> Option<Cow<'static, str>> {
+    let raw = flags.unwrap_or("i");
+    if raw.is_empty() || raw == "i" {
+        return Some(Cow::Borrowed("i"));
+    }
     let mut keep: Vec<char> = Vec::new();
-    for f in flags.unwrap_or("i").chars() {
+    for f in raw.chars() {
         if matches!(f, 'i' | 'm' | 's' | 'u' | 'v') && !keep.contains(&f) {
             keep.push(f);
         }
@@ -972,9 +977,34 @@ fn sanitize_custom_flags(flags: Option<&str>) -> Option<String> {
         return None;
     }
     if keep.is_empty() {
-        Some("i".to_string())
-    } else {
-        Some(keep.into_iter().collect())
+        return Some(Cow::Borrowed("i"));
+    }
+    if keep.len() == 1 && keep[0] == 'i' {
+        return Some(Cow::Borrowed("i"));
+    }
+    Some(Cow::Owned(keep.into_iter().collect()))
+}
+
+#[derive(Default)]
+struct CustomRegexCache {
+    per_flags: HashMap<String, HashMap<String, Option<Arc<MiniRegex>>>>,
+    len: usize,
+}
+
+impl CustomRegexCache {
+    fn get(&self, flags: &str, pattern: &str) -> Option<Option<Arc<MiniRegex>>> {
+        self.per_flags.get(flags)?.get(pattern).cloned()
+    }
+
+    fn insert(&mut self, flags: String, pattern: String, regex: Option<Arc<MiniRegex>>) {
+        if self.len >= CUSTOM_REGEX_CACHE_CAP {
+            self.per_flags.clear();
+            self.len = 0;
+        }
+        let bucket = self.per_flags.entry(flags).or_default();
+        if bucket.insert(pattern, regex).is_none() {
+            self.len += 1;
+        }
     }
 }
 
@@ -983,25 +1013,50 @@ fn sanitize_custom_flags(flags: Option<&str>) -> Option<String> {
 ///
 /// `ponytail:` when the cache reaches its cap it is cleared wholesale instead
 /// of evicting the oldest entry.
-fn custom_regex(rule: &CustomRule) -> Option<MiniRegex> {
-    static CACHE: OnceLock<Mutex<HashMap<String, Option<MiniRegex>>>> = OnceLock::new();
-    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+fn custom_regex(rule: &CustomRule) -> Option<Arc<MiniRegex>> {
+    static CACHE: OnceLock<Mutex<CustomRegexCache>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(CustomRegexCache::default()));
     let flags = sanitize_custom_flags(rule.flags.as_deref())?;
-    let key = format!("{flags}|{}", rule.pattern);
-    let mut map = cache.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(cached) = map.get(&key) {
-        return cached.clone();
+    {
+        let map = cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(cached) = map.get(flags.as_ref(), &rule.pattern) {
+            return cached;
+        }
     }
     let compiled = if analyze_custom_pattern(&rule.pattern).is_ok() {
-        MiniRegex::new(&rule.pattern, &flags).ok()
+        MiniRegex::new(&rule.pattern, flags.as_ref())
+            .ok()
+            .map(Arc::new)
     } else {
         None
     };
+    let mut map = cache.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(cached) = map.get(flags.as_ref(), &rule.pattern) {
+        return cached;
+    }
+    map.insert(flags.into_owned(), rule.pattern.clone(), compiled.clone());
+    compiled
+}
+
+fn lower_pattern_cached(pattern: &str) -> Arc<str> {
+    static CACHE: OnceLock<Mutex<HashMap<String, Arc<str>>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    {
+        let map = cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(lower) = map.get(pattern) {
+            return Arc::clone(lower);
+        }
+    }
+    let lower: Arc<str> = pattern.to_lowercase().into();
+    let mut map = cache.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(cached) = map.get(pattern) {
+        return Arc::clone(cached);
+    }
     if map.len() >= CUSTOM_REGEX_CACHE_CAP {
         map.clear();
     }
-    map.insert(key, compiled.clone());
-    compiled
+    map.insert(pattern.to_string(), Arc::clone(&lower));
+    lower
 }
 
 /// Match a message against group AntiCustom rules. Work is bounded per
@@ -1030,9 +1085,60 @@ pub fn match_custom_rule<'r>(text: &str, rules: &'r [CustomRule]) -> Option<&'r 
             }
             continue;
         }
-        if lower.contains(&rule.pattern.to_lowercase()) {
+        if lower.contains(lower_pattern_cached(&rule.pattern).as_ref()) {
             return Some(rule);
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sanitize_flags_mempertahankan_default_dan_menolak_uv() {
+        assert_eq!(sanitize_custom_flags(None).as_deref(), Some("i"));
+        assert_eq!(sanitize_custom_flags(Some("")).as_deref(), Some("i"));
+        assert_eq!(sanitize_custom_flags(Some("gi")).as_deref(), Some("i"));
+        assert_eq!(sanitize_custom_flags(Some("ism")).as_deref(), Some("ism"));
+        assert!(sanitize_custom_flags(Some("uv")).is_none());
+    }
+
+    #[test]
+    fn cache_regex_dan_pattern_lower_memakai_arc_yang_sama() {
+        let rule = CustomRule {
+            pattern: "anjing|goblok".into(),
+            rule_type: "regex".into(),
+            flags: Some("i".into()),
+            ..Default::default()
+        };
+        let a = custom_regex(&rule).expect("regex valid");
+        let b = custom_regex(&rule).expect("regex valid");
+        assert!(Arc::ptr_eq(&a, &b));
+
+        let invalid = CustomRule {
+            pattern: "(a+)+$".into(),
+            rule_type: "regex".into(),
+            ..Default::default()
+        };
+        assert!(custom_regex(&invalid).is_none());
+        assert!(custom_regex(&invalid).is_none());
+
+        let x = lower_pattern_cached("Goblok");
+        let y = lower_pattern_cached("Goblok");
+        assert!(Arc::ptr_eq(&x, &y));
+        assert_eq!(x.as_ref(), "goblok");
+    }
+
+    #[test]
+    fn match_custom_rule_contains_unicode_casefold() {
+        let rule = CustomRule {
+            pattern: "ÄÖ".into(),
+            rule_type: "contains".into(),
+            ..Default::default()
+        };
+        assert!(match_custom_rule("halo äö", std::slice::from_ref(&rule)).is_some());
+        assert!(match_custom_rule("halo bersih", &[rule]).is_none());
+    }
 }

@@ -1068,7 +1068,7 @@ fn enrich_pr_events(
         let Some(number) = pr.get("number").and_then(Value::as_i64) else {
             continue;
         };
-        if !cache.contains_key(&number) {
+        if let std::collections::hash_map::Entry::Vacant(slot) = cache.entry(number) {
             if budget == 0 {
                 continue;
             }
@@ -1083,7 +1083,7 @@ fn enrich_pr_events(
                 }
                 _ => None,
             };
-            cache.insert(number, fetched);
+            slot.insert(fetched);
         }
         if let Some(Some(detail)) = cache.get(&number) {
             ev["payload"]["pull_request"] = detail.clone();

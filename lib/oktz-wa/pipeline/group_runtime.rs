@@ -267,20 +267,20 @@ impl Pipeline {
     ///
     /// Gagal membaca metadata tidak menggagalkan pesan — plugin tanpa roster
     /// tetap jalan, hanya `Ctx::roster` kosong.
-    pub(super) async fn roster_of(&self, chat: &str, is_group: bool) -> GroupRoster {
+    pub(super) async fn roster_of(&self, chat: &str, is_group: bool) -> Arc<GroupRoster> {
         // `is_group` juga true untuk status/broadcast list (`parse_message_info`
         // menandai semua stanza dari `status@broadcast` sebagai grup), padahal
         // metadata grup hanya ada untuk chat `@g.us` sungguhan; query ke JID lain
         // tidak pernah dijawab server dan berakhir IQ timeout.
         if !is_group || !chat.ends_with("@g.us") {
-            return GroupRoster::default();
+            return Arc::new(GroupRoster::default());
         }
         if let Some(r) = self
             .plugin_src
             .rosters
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .get(chat)
+            .get_arc(chat)
         {
             return r;
         }
@@ -296,6 +296,7 @@ impl Pipeline {
                 GroupRoster::default()
             }
         };
+        let roster = Arc::new(roster);
         // Kosong tidak dicache: hasil gagal baca harus dicoba ulang, bukan
         // dikunci jadi "grup ini tidak punya anggota" selama TTL.
         if !roster.is_empty() {
@@ -303,7 +304,7 @@ impl Pipeline {
                 .rosters
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
-                .put(chat, roster.clone());
+                .put_arc(chat, Arc::clone(&roster));
         }
         roster
     }

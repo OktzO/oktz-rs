@@ -121,6 +121,30 @@ impl<'a, C: RouterContext> Router<'a, C> {
         plugin_lookup: impl Fn(&str) -> Option<R>,
     ) -> Decision {
         let parsed = parse_command(body, &self.parse_opts);
+        self.route_parsed(caller, &parsed, plugin_lookup).await
+    }
+
+    /// [`Router::route`] dengan hasil parse yang sudah dihitung pemanggil.
+    pub async fn route_parsed<R: PluginRef>(
+        &self,
+        caller: &mut Caller,
+        parsed: &ParsedCommand,
+        plugin_lookup: impl Fn(&str) -> Option<R>,
+    ) -> Decision {
+        self.route_parsed_with(caller, parsed, None, plugin_lookup)
+            .await
+    }
+
+    /// [`Router::route_parsed`] dengan entry plugin yang sudah di-lookup gate
+    /// pemanggil. Mode, permission, dan mode grup tetap dicek ulang di sini;
+    /// lookup hanya dilewati bila entry tersedia.
+    pub async fn route_parsed_with<R: PluginRef>(
+        &self,
+        caller: &mut Caller,
+        parsed: &ParsedCommand,
+        prefetched: Option<R>,
+        plugin_lookup: impl Fn(&str) -> Option<R>,
+    ) -> Decision {
         if !parsed.is_command {
             return Decision::NotACommand;
         }
@@ -139,7 +163,7 @@ impl<'a, C: RouterContext> Router<'a, C> {
         }
 
         // 2. Lookup plugin.
-        let Some(entry) = plugin_lookup(&parsed.command) else {
+        let Some(entry) = prefetched.or_else(|| plugin_lookup(&parsed.command)) else {
             return Decision::NoPlugin;
         };
 

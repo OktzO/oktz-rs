@@ -189,6 +189,8 @@ pub struct ClientSender {
     /// Timer disappearing per-chat `(detik, terlihat_ms)`, dibagi dengan
     /// `Pipeline` (lihat [`MessageSender::chat_timers`]).
     pub(super) chat_timers: Arc<Mutex<HashMap<String, (u32, i64)>>>,
+    /// `(private, group)` addressing JID, dihitung sekali dari `pn`/`lid`.
+    addressing: Mutex<Option<(Option<String>, Option<String>)>>,
 }
 
 /// Setel `contextInfo.expiration` pada pesan keluar supaya tidak merusak
@@ -231,13 +233,15 @@ pub(super) fn perlu_repair_grup(chat: &str, err: &str) -> bool {
 async fn kirim_ulang_grup<T, F, Fut>(
     client: &Client,
     chat: &str,
+    pesan: wa::Message,
     mut buat: F,
 ) -> Result<T, whatsapp_rust::SendError>
 where
-    F: FnMut() -> Fut,
+    F: FnMut(wa::Message) -> Fut,
     Fut: std::future::Future<Output = Result<T, whatsapp_rust::SendError>>,
 {
-    match buat().await {
+    let cadangan = chat.ends_with("@g.us").then(|| pesan.clone());
+    match buat(pesan).await {
         Err(e) if perlu_repair_grup(chat, &e.to_string()) => {
             let Ok(jid) = chat.parse::<Jid>() else {
                 return Err(e);
@@ -245,7 +249,10 @@ where
             if client.groups().refresh_routing_info(&jid).await.is_err() {
                 return Err(e);
             }
-            buat().await
+            let Some(cadangan) = cadangan else {
+                return Err(e);
+            };
+            buat(cadangan).await
         }
         lain => lain,
     }
@@ -256,7 +263,31 @@ impl ClientSender {
         Self {
             client,
             chat_timers: Arc::new(Mutex::new(HashMap::new())),
+            addressing: Mutex::new(None),
         }
+    }
+
+    fn addressing_jid(&self, chat: &str) -> Option<String> {
+        let pilih = |pair: &(Option<String>, Option<String>)| {
+            if chat.ends_with("@g.us") {
+                pair.1.clone().or_else(|| pair.0.clone())
+            } else {
+                pair.0.clone().or_else(|| pair.1.clone())
+            }
+        };
+        let mut slot = self.addressing.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(pair) = slot.as_ref() {
+            return pilih(pair);
+        }
+        let pn = self.client.pn().map(|j| j.to_string());
+        let lid = self.client.lid().map(|j| j.to_string());
+        if pn.is_none() && lid.is_none() {
+            return None;
+        }
+        let pair = (pn, lid);
+        let hasil = pilih(&pair);
+        *slot = Some(pair);
+        hasil
     }
 
     /// Satu jalur kirim untuk [`Self::send_with_result`] dan
@@ -271,7 +302,6 @@ impl ClientSender {
     ) -> SendMessageBox<'_> {
         let client = self.client.clone();
         let to = to.to_string();
-        let message_for_result = message.clone();
         Box::pin(async move {
             let jid: Jid = to.parse::<Jid>().map_err(|e| {
                 i18n::log_fill(
@@ -279,6 +309,7 @@ impl ClientSender {
                     &[("jid", &to), ("error", &e.to_string())],
                 )
             })?;
+            let message_for_result = message.clone();
             let mut message = message;
             let exp = self
                 .chat_timers
@@ -301,8 +332,8 @@ impl ClientSender {
                     )
                 })?);
             }
-            let sent = kirim_ulang_grup(&client, &to, || {
-                client.send(SendRequest::new(&jid, message.clone()).with_options(opts.clone()))
+            let sent = kirim_ulang_grup(&client, &to, message, |message| {
+                client.send(SendRequest::new(&jid, message).with_options(opts.clone()))
             })
             .await
             .map_err(|e| e.to_string())?;
@@ -346,7 +377,6 @@ pub(super) fn kartu_header_pending(kartu: &oktz_plugin_api::kartu::Kartu) -> Opt
 
 async fn upload_card_header(client: &Client, media: &PendingMedia) -> Result<wa::Message, String> {
     let data = load_media(&media.source).await.map_err(|e| e.to_string())?;
-    let data_for_thumb = data.clone();
     if media.kind == MediaKind::Video {
         let up = client
             .upload(data, MediaType::Video, UploadOptions::default())
@@ -359,6 +389,10 @@ async fn upload_card_header(client: &Client, media: &PendingMedia) -> Result<wa:
             })?;
         return Ok(video_message(up, video_options(media, None, None)));
     }
+    let (data, (thumb, dims)) = proses_media_blocking(data, |data| {
+        (buat_thumbnail(data, MediaKind::Image), dimensi_asli(data))
+    })
+    .await?;
     let up = client
         .upload(data, MediaType::Image, UploadOptions::default())
         .await
@@ -368,7 +402,6 @@ async fn upload_card_header(client: &Client, media: &PendingMedia) -> Result<wa:
                 &[("error", &e.to_string())],
             )
         })?;
-    let thumb = buat_thumbnail(&data_for_thumb, MediaKind::Image);
     let mut msg = image_message(up, {
         let mut o = ImageOptions::default();
         o.mimetype = media.source.mimetype().map(str::to_string);
@@ -377,7 +410,7 @@ async fn upload_card_header(client: &Client, media: &PendingMedia) -> Result<wa:
     });
     // Tanpa `width`/`height` klien WA merender kotak abu sampai media
     // diunduh, jadi dimensi asli ikut disertakan bila diketahui.
-    if let Some((w, h)) = dimensi_asli(&data_for_thumb)
+    if let Some((w, h)) = dims
         && let Some(img) = msg.image_message.as_option_mut()
     {
         img.width = Some(w);
@@ -419,8 +452,8 @@ impl MessageSender for ClientSender {
             } else {
                 SendOptions::default().with_extra_stanza_nodes(extra_nodes)
             };
-            kirim_ulang_grup(&client, &to, || {
-                client.send(SendRequest::new(&jid, message.clone()).with_options(opts.clone()))
+            kirim_ulang_grup(&client, &to, message, |message| {
+                client.send(SendRequest::new(&jid, message).with_options(opts.clone()))
             })
             .await
             .map(|_| ())
@@ -452,19 +485,12 @@ impl MessageSender for ClientSender {
     /// `client.pn()` / `client.lid()`
     /// (`whatsapp-rust/src/client/accessors.rs:356,361`).
     fn bot_addressing_jid(&self, chat: &str) -> AddressingBox<'_> {
-        let client = self.client.clone();
         let chat = chat.to_string();
         Box::pin(async move {
-            let pn = client.pn().map(|j| j.to_string());
-            let lid = client.lid().map(|j| j.to_string());
             // Grup addressing LID menyimpan participant sebagai LID, jadi bot
             // memakai LID-nya sendiri di grup; private chat tidak punya LID.
-            let jid = if chat.ends_with("@g.us") {
-                lid.or(pn)
-            } else {
-                pn.or(lid)
-            };
-            jid.ok_or_else(|| i18n::log_text(i18n_log::PIPELINE_NO_JID_BOT).to_string())
+            self.addressing_jid(&chat)
+                .ok_or_else(|| i18n::log_text(i18n_log::PIPELINE_NO_JID_BOT).to_string())
         })
     }
     fn send_media(&self, to: &str, media: PendingMedia) -> SendBox<'_> {
@@ -477,15 +503,17 @@ impl MessageSender for ClientSender {
                     &[("jid", &to), ("error", &e.to_string())],
                 )
             })?;
-            let message = if let Some(preview) = media.preview {
+            let message = if let Some(mut preview) = media.preview {
                 let data = match preview.src.as_ref() {
                     Some(src) => load_media(src).await.map_err(|e| e.to_string())?,
-                    None => preview.bytes.clone(),
+                    None => std::mem::take(&mut preview.bytes),
                 };
                 // Upload thumbnail gagal bukan error fatal: pakai thumbnail
                 // mentah sebagai `jpegThumbnail` lalu tetap kirim pesannya.
-                let dims = dimensi_asli(&data);
-                let thumb = buat_thumbnail_pratinjau(&data);
+                let (data, (dims, thumb)) = proses_media_blocking(data, |data| {
+                    (dimensi_asli(data), buat_thumbnail_pratinjau(data))
+                })
+                .await?;
                 let upload = client
                     .upload(
                         data.clone(),
@@ -510,14 +538,35 @@ impl MessageSender for ClientSender {
             } else {
                 let data = load_media(&media.source).await.map_err(|e| e.to_string())?;
                 let mut media = media;
+                let perlu_thumb = media.jpeg_thumbnail.is_none();
+                let perlu_dimensi = media.width.is_none() && media.height.is_none();
+                let (data, (thumb, dims)) = if perlu_thumb || perlu_dimensi {
+                    let kind = media.kind;
+                    proses_media_blocking(data, move |data| {
+                        let thumb = if perlu_thumb {
+                            buat_thumbnail(data, kind)
+                        } else {
+                            None
+                        };
+                        let dims = if perlu_dimensi {
+                            dimensi_asli(data)
+                        } else {
+                            None
+                        };
+                        (thumb, dims)
+                    })
+                    .await?
+                } else {
+                    (data, (None, None))
+                };
                 if media.jpeg_thumbnail.is_none()
-                    && let Some(t) = buat_thumbnail(&data, media.kind)
+                    && let Some(t) = thumb
                 {
                     media.jpeg_thumbnail = Some(t);
                 }
                 if media.width.is_none()
                     && media.height.is_none()
-                    && let Some((w, h)) = dimensi_asli(&data)
+                    && let Some((w, h)) = dims
                 {
                     media.width = Some(w);
                     media.height = Some(h);
@@ -597,8 +646,8 @@ impl MessageSender for ClientSender {
                 .map(|(detik, _)| *detik)
                 .unwrap_or(0);
             terapkan_timer_ephemeral(&to, exp, &mut message);
-            kirim_ulang_grup(&client, &to, || {
-                client.send(SendRequest::new(&jid, message.clone()))
+            kirim_ulang_grup(&client, &to, message, |message| {
+                client.send(SendRequest::new(&jid, message))
             })
             .await
             .map(|_| ())
@@ -650,8 +699,8 @@ impl MessageSender for ClientSender {
                 .map(|(detik, _)| *detik)
                 .unwrap_or(0);
             terapkan_timer_ephemeral(&to, exp, &mut message);
-            kirim_ulang_grup(&client, &to, || {
-                client.send(SendRequest::new(&jid, message.clone()))
+            kirim_ulang_grup(&client, &to, message, |message| {
+                client.send(SendRequest::new(&jid, message))
             })
             .await
             .map(|_| ())
@@ -784,8 +833,8 @@ impl MessageSender for ClientSender {
                 .map(|(detik, _)| *detik)
                 .unwrap_or(0);
             terapkan_timer_ephemeral(&to, exp, &mut message);
-            kirim_ulang_grup(&client, &to, || {
-                client.send(SendRequest::new(&jid, message.clone()))
+            kirim_ulang_grup(&client, &to, message, |message| {
+                client.send(SendRequest::new(&jid, message))
             })
             .await
             .map(|_| ())
@@ -859,8 +908,8 @@ impl MessageSender for ClientSender {
             } else {
                 SendOptions::default().with_extra_stanza_nodes(extra_nodes)
             };
-            kirim_ulang_grup(&client, &to, || {
-                client.send(SendRequest::new(&jid, message.clone()).with_options(opts.clone()))
+            kirim_ulang_grup(&client, &to, message, |message| {
+                client.send(SendRequest::new(&jid, message).with_options(opts.clone()))
             })
             .await
             .map(|_| ())

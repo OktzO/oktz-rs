@@ -64,6 +64,19 @@ pub(super) fn unduh_media_url(url: &str) -> Result<Vec<u8>, PipelineError> {
     unduh_media_dengan(agent_media(), url)
 }
 
+pub(super) async fn proses_media_blocking<T, F>(data: Vec<u8>, f: F) -> Result<(Vec<u8>, T), String>
+where
+    T: Send + 'static,
+    F: FnOnce(&[u8]) -> T + Send + 'static,
+{
+    tokio::task::spawn_blocking(move || {
+        let hasil = f(&data);
+        (data, hasil)
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
 pub(super) async fn load_media(source: &MediaSource) -> Result<Vec<u8>, PipelineError> {
     match source {
         MediaSource::Bytes { data, .. } => {
@@ -554,4 +567,18 @@ pub(super) fn is_ordered(reply: &Reply) -> bool {
         reply.without_mutations(),
         Reply::Sequence(_) | Reply::Reaction { .. }
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn proses_media_blocking_mengembalikan_data_dan_hasil() {
+        let (data, hasil) = proses_media_blocking(vec![1, 2, 3], |b| b.to_vec())
+            .await
+            .unwrap();
+        assert_eq!(data, vec![1, 2, 3]);
+        assert_eq!(hasil, vec![1, 2, 3]);
+    }
 }

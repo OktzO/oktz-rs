@@ -360,7 +360,6 @@ pub fn extract_body(m: &wa::Message) -> Option<String> {
     if wire.is_empty() {
         return None;
     }
-    let kind = MessageKind::from_wire_type(wire);
     let b = m.get_base_message();
     let params_json = interactive_params_json(b);
     let params = MessageParams {
@@ -412,16 +411,17 @@ pub fn extract_body(m: &wa::Message) -> Option<String> {
                     .and_then(|p| p.name.as_deref())
             }),
     };
-    // `resolve_message_type` dipanggil supaya jalur `messageContextInfo` tetap
-    // satu sumber kebenaran (serialize.rs:111-120).
-    let resolved = resolve_message_type(
-        Some(wire),
-        b.interactive_response_message.as_option().is_some(),
-    );
-    let kind = resolved
+    let kind = if wire == "messageContextInfo" {
+        resolve_message_type(
+            Some(wire),
+            b.interactive_response_message.as_option().is_some(),
+        )
         .as_deref()
         .map(MessageKind::from_wire_type)
-        .unwrap_or(kind);
+        .unwrap_or(MessageKind::Other)
+    } else {
+        MessageKind::from_wire_type(wire)
+    };
     let body = get_message_body(kind, &params);
     if body.is_empty() { None } else { Some(body) }
 }
@@ -442,4 +442,36 @@ pub(super) fn message_key_of(m: &InboundMessage) -> wa::MessageKey {
     key.id = Some(m.info.id.as_str().to_string());
     key.participant = needs_participant.then(|| m.info.source.sender.to_string());
     key
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extract_body_teks_kosong_dan_promosi_interactive() {
+        assert_eq!(
+            extract_body(&wa::Message::text("halo")),
+            Some("halo".into())
+        );
+        let mut kosong = wa::Message::default();
+        kosong.conversation = Some(String::new());
+        assert_eq!(extract_body(&kosong), None);
+        assert_eq!(extract_body(&wa::Message::default()), None);
+
+        let mut m = wa::Message::default();
+        m.message_context_info = MessageField::some(wa::MessageContextInfo::default());
+        m.interactive_response_message = MessageField::some({
+            let mut irm = wa::message::InteractiveResponseMessage::default();
+            irm.interactive_response_message = Some(IrOneof::NativeFlowResponseMessage(Box::new(
+                {
+                    let mut nf = wa::message::interactive_response_message::NativeFlowResponseMessage::default();
+                    nf.params_json = Some(r#"{"id":"btn_1"}"#.into());
+                    nf
+                },
+            )));
+            irm
+        });
+        assert_eq!(extract_body(&m), Some("btn_1".into()));
+    }
 }

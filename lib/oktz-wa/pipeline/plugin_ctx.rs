@@ -125,13 +125,14 @@ impl PluginCtxSource {
     }
 
     fn fill_with(&self, c: &mut Ctx, enrich_roster: bool, with_settings: bool) {
-        let mut roster = self
+        let roster_arc = self
             .rosters
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .get(&c.chat)
+            .get_arc(&c.chat)
             .unwrap_or_default();
-        if enrich_roster {
+        let mut roster = (*roster_arc).clone();
+        if enrich_roster && !roster.participants.is_empty() {
             for p in &mut roster.participants {
                 let identitas = std::mem::take(&mut p.data);
                 // Grup LID menyimpan user dengan kunci PN, jadi PN peserta dicoba
@@ -147,10 +148,7 @@ impl PluginCtxSource {
         }
         // Simpan PN yang sudah diketahui supaya leaderboard bisa men-tag user
         // ini walau pesannya datang dari grup lain / chat pribadi.
-        let mut pasangan: Vec<(String, String)> = Vec::new();
-        for p in &c_roster_pairs(&roster) {
-            pasangan.push(p.clone());
-        }
+        let mut pasangan = c_roster_pairs(&roster);
         let asal = c.sender.clone();
         c.roster = roster;
         c.sender = c.roster.mention_jid(&c.sender);
