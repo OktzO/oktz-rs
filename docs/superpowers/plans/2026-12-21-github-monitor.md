@@ -1,3 +1,5 @@
+> **ARCHIVED — HISTORICAL.** Arsip pengelolaan superpowers lama; bukan sumber kebenaran perilaku saat ini. Rujukan aktif: [`docs/architecture.md`](../../architecture.md) dan kode Rust di repo.
+
 # GitHub repo monitor (`ghwatch`) Implementation Plan
 
 > **For agentic workers:** Steps use checkbox syntax. Execute task-by-task; user already requested direct implementation in this session.

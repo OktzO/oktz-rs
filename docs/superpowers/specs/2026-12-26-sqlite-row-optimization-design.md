@@ -1,3 +1,5 @@
+> **ARCHIVED — HISTORICAL.** Arsip pengelolaan superpowers lama; bukan sumber kebenaran perilaku saat ini. Rujukan aktif: [`docs/architecture.md`](../../architecture.md) dan kode Rust di repo.
+
 # SQLite Row Read-Through + Leaderboard Bank — Design
 
 Tanggal: 2026-12-26

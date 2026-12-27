@@ -216,6 +216,18 @@ struct ChallengeRow {
 }
 
 #[derive(QueryableByName)]
+struct ExtraRow {
+    #[diesel(sql_type = Text)]
+    tag: String,
+    #[diesel(sql_type = Nullable<Text>)]
+    k: Option<String>,
+    #[diesel(sql_type = Nullable<Text>)]
+    v1: Option<String>,
+    #[diesel(sql_type = Nullable<Text>)]
+    v2: Option<String>,
+}
+
+#[derive(QueryableByName)]
 struct GroupRow {
     #[diesel(sql_type = Text)]
     chat_jid: String,
@@ -350,6 +362,55 @@ fn legacy_normalize(v: Value) -> Value {
     }
 }
 
+fn merge_missing(dst: &mut Value, src: Value) {
+    let (Value::Object(d), Value::Object(s)) = (dst, src) else {
+        return;
+    };
+    for (k, v) in s {
+        if let Some(existing) = d.get_mut(&k) {
+            merge_missing(existing, v);
+        } else {
+            d.insert(k, v);
+        }
+    }
+}
+
+pub(super) fn legacy_owner_value(
+    conn: &mut diesel::sqlite::SqliteConnection,
+    scope: &str,
+    owner: &str,
+) -> Result<Option<Value>, String> {
+    let rows: Vec<LegacyRow> = diesel::sql_query(
+        "SELECT owner_key, path, kind, value_text FROM legacy_values WHERE scope = ?1 AND owner_key = ?2 ORDER BY path",
+    )
+    .bind::<Text, _>(scope)
+    .bind::<Text, _>(owner)
+    .load(conn)
+    .map_err(|e| e.to_string())?;
+    if rows.is_empty() {
+        return Ok(None);
+    }
+    let mut root = Map::new();
+    let mut direct = None;
+    for row in rows {
+        let value = legacy_scalar(&row.kind, row.value_text);
+        if row.path == "$" {
+            direct = Some(value);
+            continue;
+        }
+        let segs: Vec<String> = row
+            .path
+            .split('/')
+            .filter(|s| !s.is_empty() && *s != "$")
+            .map(legacy_unescape)
+            .collect();
+        legacy_insert(&mut root, &segs, value);
+    }
+    Ok(Some(
+        direct.unwrap_or_else(|| legacy_normalize(Value::Object(root))),
+    ))
+}
+
 pub(super) fn legacy_scope_values(
     conn: &mut diesel::sqlite::SqliteConnection,
     scope: &str,
@@ -470,12 +531,106 @@ pub(super) fn user_snapshot(
     u.insert("tempmail".into(), opt_str(r.tempmail));
     u.insert("activeDays".into(), Value::from(r.active_days));
 
+    let extras: Vec<ExtraRow> = diesel::sql_query(
+        "SELECT 'access' AS tag, cmd AS k, CAST(expired_ms AS TEXT) AS v1, NULL AS v2 FROM user_access WHERE user_key = ?1
+         UNION ALL SELECT 'afk', reason, CAST(since AS TEXT), NULL FROM user_afk WHERE user_key = ?1
+         UNION ALL SELECT 'fun', json_object('pasangan', fun_partner_key, 'tembakTarget', fun_tembak_target, 'tembakCount', fun_tembak_count, 'ditolakCount', fun_ditolak_count, 'shooter', shooter, 'lastStreamer', last_streamer), NULL, NULL FROM user_social WHERE user_key = ?1
+         UNION ALL SELECT 'stats', stat_key, CAST(value AS TEXT), NULL FROM user_stats WHERE user_key = ?1
+         UNION ALL SELECT 'quest', quest_id, CAST(progress AS TEXT), CAST(claimed AS TEXT) FROM user_quests WHERE user_key = ?1
+         UNION ALL SELECT 'rpg_misc', \"key\", kind, value_text FROM user_rpg_misc WHERE user_key = ?1
+         UNION ALL SELECT 'legacy', path, kind, value_text FROM legacy_values WHERE scope = 'user' AND owner_key = ?1",
+    )
+    .bind::<Text, _>(key)
+    .load(conn)
+    .map_err(|e| e.to_string())?;
+    let mut access_vals = Vec::new();
+    let mut afk_val = None;
+    let mut fun_val = None;
+    let mut stats_map = Map::new();
+    let mut quest_map = Map::new();
+    let mut rpg_misc = Vec::new();
+    let mut legacy_root = Map::new();
+    let mut legacy_direct = None;
+    let mut legacy_seen = false;
+    for extra in extras {
+        let ExtraRow { tag, k, v1, v2 } = extra;
+        match tag.as_str() {
+            "access" => {
+                if let Some(cmd) = k {
+                    access_vals.push(serde_json::json!({
+                        "cmd": cmd,
+                        "expired": v1.and_then(|s| s.parse::<i64>().ok())
+                    }));
+                }
+            }
+            "afk" => {
+                afk_val = Some(serde_json::json!({
+                    "reason": k,
+                    "since": v1.and_then(|s| s.parse::<i64>().ok())
+                }));
+            }
+            "fun" => {
+                if let Some(raw) = k
+                    && let Ok(mut value) = serde_json::from_str::<Value>(&raw)
+                {
+                    if let Some(obj) = value.as_object_mut()
+                        && let Some(shooter) = obj.get("shooter").and_then(Value::as_i64)
+                    {
+                        obj.insert("shooter".into(), Value::Bool(shooter != 0));
+                    }
+                    fun_val = Some(value);
+                }
+            }
+            "stats" => {
+                if let (Some(stat_key), Some(value)) =
+                    (k, v1.as_deref().and_then(|s| s.parse::<i64>().ok()))
+                {
+                    stats_map.insert(stat_key, Value::from(value));
+                }
+            }
+            "quest" => {
+                if let Some(quest_id) = k {
+                    quest_map.insert(
+                        quest_id,
+                        serde_json::json!({
+                            "progress": v1.as_deref().and_then(|s| s.parse::<i64>().ok()).unwrap_or(0),
+                            "claimed": v2.as_deref() == Some("1")
+                        }),
+                    );
+                }
+            }
+            "rpg_misc" => {
+                if let Some(name) = k {
+                    rpg_misc.push((name, legacy_scalar(v1.as_deref().unwrap_or("text"), v2)));
+                }
+            }
+            "legacy" => {
+                if let Some(path) = k {
+                    legacy_seen = true;
+                    let value = legacy_scalar(v1.as_deref().unwrap_or("text"), v2);
+                    if path == "$" {
+                        legacy_direct = Some(value);
+                    } else {
+                        let segs: Vec<String> = path
+                            .split('/')
+                            .filter(|s| !s.is_empty() && *s != "$")
+                            .map(legacy_unescape)
+                            .collect();
+                        legacy_insert(&mut legacy_root, &segs, value);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
     let rpg_rows: Vec<RpgRow> = diesel::sql_query(
         "SELECT stamina, max_stamina, health, max_health, mana, max_mana, attack, defense, luck, bank, spouse_key, married_at, love, guild_id, last_hourly, garden_max_plots FROM user_rpg WHERE user_key = ?1",
     )
     .bind::<Text, _>(key)
     .load(conn)
     .map_err(|e| e.to_string())?;
+    let mut rpg_out = None;
     if let Some(rp) = rpg_rows.into_iter().next() {
         let mut rpg = Map::new();
         rpg.insert("stamina".into(), Value::from(rp.stamina));
@@ -558,6 +713,15 @@ pub(super) fn user_snapshot(
                 }),
             );
         }
+        rpg_out = Some(rpg);
+    }
+    if !rpg_misc.is_empty() {
+        let rpg = rpg_out.get_or_insert_with(Map::new);
+        for (key, value) in rpg_misc {
+            rpg.insert(key, value);
+        }
+    }
+    if let Some(rpg) = rpg_out {
         u.insert("rpg".into(), Value::Object(rpg));
     }
 
@@ -610,7 +774,27 @@ pub(super) fn user_snapshot(
         }
         u.insert("cooldowns".into(), Value::Object(m));
     }
-    Ok(Some(Value::Object(u)))
+    if !access_vals.is_empty() {
+        u.insert("access".into(), Value::Array(access_vals));
+    }
+    if let Some(afk) = afk_val {
+        u.insert("afk".into(), afk);
+    }
+    if let Some(fun) = fun_val {
+        u.insert("fun".into(), fun);
+    }
+    if !stats_map.is_empty() {
+        u.insert("stats".into(), Value::Object(stats_map));
+    }
+    if !quest_map.is_empty() {
+        u.insert("quest".into(), Value::Object(quest_map));
+    }
+    let mut user = Value::Object(u);
+    if legacy_seen {
+        let legacy = legacy_direct.unwrap_or_else(|| legacy_normalize(Value::Object(legacy_root)));
+        merge_missing(&mut user, legacy);
+    }
+    Ok(Some(user))
 }
 
 pub(super) fn group_snapshot(
@@ -644,27 +828,39 @@ pub(super) fn group_snapshot(
     g.insert("selfAdmin".into(), opt_bool(r.self_admin));
     g.insert("publicAdmin".into(), opt_bool(r.public_admin));
     g.insert("onlyAdmin".into(), opt_bool(r.only_admin));
-    let settings: Vec<KeyValueRow> = diesel::sql_query(
-        "SELECT \"key\", value_text AS value FROM group_settings WHERE chat_jid = ?1",
+    #[derive(QueryableByName)]
+    struct GroupSettingRow {
+        #[diesel(sql_type = Text)]
+        key: String,
+        #[diesel(sql_type = Text)]
+        kind: String,
+        #[diesel(sql_type = Nullable<Text>)]
+        value_text: Option<String>,
+    }
+    let settings: Vec<GroupSettingRow> = diesel::sql_query(
+        "SELECT \"key\", kind, value_text FROM group_settings WHERE chat_jid = ?1",
     )
     .bind::<Text, _>(jid)
     .load(conn)
     .map_err(|e| e.to_string())?;
     for kv in settings {
-        if let Some(raw) = kv.value {
-            let v = match raw.as_str() {
-                "true" => Value::Bool(true),
-                "false" => Value::Bool(false),
-                _ => {
-                    if let Ok(n) = raw.parse::<i64>() {
-                        Value::from(n)
-                    } else {
-                        Value::String(raw)
-                    }
-                }
-            };
-            g.insert(kv.key, v);
-        }
+        let raw = kv.value_text;
+        let v = match kv.kind.as_str() {
+            "null" => Value::Null,
+            "bool" => Value::Bool(raw.as_deref() == Some("true")),
+            "int" => Value::from(
+                raw.as_deref()
+                    .and_then(|s| s.parse::<i64>().ok())
+                    .unwrap_or(0),
+            ),
+            "real" => Value::from(
+                raw.as_deref()
+                    .and_then(|s| s.parse::<f64>().ok())
+                    .unwrap_or(0.0),
+            ),
+            _ => Value::String(raw.unwrap_or_default()),
+        };
+        g.insert(kv.key, v);
     }
     #[derive(QueryableByName)]
     struct WarnRow {
@@ -787,7 +983,11 @@ pub(super) fn group_snapshot(
             Value::Array(toxic.into_iter().map(|v| Value::String(v.v)).collect()),
         );
     }
-    Ok(Some(Value::Object(g)))
+    let mut group = Value::Object(g);
+    if let Some(legacy) = legacy_owner_value(conn, "group", jid)? {
+        merge_missing(&mut group, legacy);
+    }
+    Ok(Some(group))
 }
 
 trait IfNull {
@@ -888,19 +1088,44 @@ pub(super) fn settings_snapshot(
         }
         s.insert("botModes".into(), Value::Object(m));
     }
-    let groups_rows: Vec<KeyValueRow> =
-        diesel::sql_query("SELECT scope AS \"key\", group_jid AS value FROM bot_mode_groups")
-            .load(conn)
-            .map_err(|e| e.to_string())?;
+    #[derive(QueryableByName)]
+    struct BotGroupRow {
+        #[diesel(sql_type = Text)]
+        scope: String,
+        #[diesel(sql_type = Text)]
+        bot_key: String,
+        #[diesel(sql_type = Text)]
+        group_jid: String,
+    }
+    let groups_rows: Vec<BotGroupRow> = diesel::sql_query(
+        "SELECT scope, bot_key, group_jid FROM bot_mode_groups ORDER BY scope, bot_key, group_jid",
+    )
+    .load(conn)
+    .map_err(|e| e.to_string())?;
     if !groups_rows.is_empty() {
-        let mut m: std::collections::HashMap<String, Vec<Value>> = std::collections::HashMap::new();
+        let mut grouped: std::collections::HashMap<
+            String,
+            std::collections::HashMap<String, Vec<Value>>,
+        > = std::collections::HashMap::new();
         for r in groups_rows {
-            if let Some(v) = r.value {
-                m.entry(r.key.clone()).or_default().push(Value::String(v));
-            }
+            grouped
+                .entry(r.scope)
+                .or_default()
+                .entry(r.bot_key)
+                .or_default()
+                .push(Value::String(r.group_jid));
         }
-        for (k, v) in m {
-            s.insert(k, Value::Array(v));
+        for (scope, bots) in grouped {
+            if scope == "botSelfGroups" || scope == "botPublicGroups" {
+                let mut map = Map::new();
+                for (bot, list) in bots {
+                    map.insert(bot, Value::Array(list));
+                }
+                s.insert(scope, Value::Object(map));
+            } else {
+                let list: Vec<Value> = bots.into_values().flatten().collect();
+                s.insert(scope, Value::Array(list));
+            }
         }
     }
     let caps: Vec<KeyValueRow> =
@@ -915,17 +1140,6 @@ pub(super) fn settings_snapshot(
             }
         }
         s.insert("capenergi".into(), Value::Object(m));
-    }
-    let guilds: Vec<KeyValueRow> =
-        diesel::sql_query("SELECT id AS \"key\", name AS value FROM guilds")
-            .load(conn)
-            .map_err(|e| e.to_string())?;
-    if !guilds.is_empty() {
-        let mut m = Map::new();
-        for r in guilds {
-            m.insert(r.key, serde_json::json!({"name": r.value}));
-        }
-        s.insert("guilds".into(), Value::Object(m));
     }
     let prem_caps: Vec<KeyValueRow> = diesel::sql_query(
         "SELECT plugin AS \"key\", CAST(value AS TEXT) AS value FROM premium_caps",

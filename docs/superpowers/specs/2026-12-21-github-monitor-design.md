@@ -1,3 +1,5 @@
+> **ARCHIVED — HISTORICAL.** Arsip pengelolaan superpowers lama; bukan sumber kebenaran perilaku saat ini. Rujukan aktif: [`docs/architecture.md`](../../architecture.md) dan kode Rust di repo.
+
 # GitHub repo monitor — Design
 
 Tanggal: 2026-12-21

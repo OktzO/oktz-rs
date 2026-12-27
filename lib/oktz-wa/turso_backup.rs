@@ -74,6 +74,7 @@ fn skip_dir(name: &str) -> bool {
 fn skip_file(name: &str) -> bool {
     name.starts_with('.')
         || name == "creds.json"
+        || name == "oktz.db"
         || name.ends_with(".ident")
         || name.ends_with(".loggedout")
         || name.ends_with(".tmp")
@@ -329,6 +330,7 @@ mod tests {
         std::fs::write(root.join("main/rusak.json.broken-1"), "{}").unwrap();
         std::fs::write(root.join("main/ngawur.txt"), "x").unwrap();
         std::fs::write(root.join("main/bad.json"), "{rusak").unwrap();
+        sqlite_file(&root.join("main/oktz.db"));
         sqlite_file(&root.join("extra/data.db"));
 
         let got = collect_database_files(&root, Some("main/settings.json"));

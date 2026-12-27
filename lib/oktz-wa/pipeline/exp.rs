@@ -210,12 +210,10 @@ impl Pipeline {
             });
         }
         for (jid, pending) in &energi_tertunda {
-            mutations.push(oktz_plugin_api::Mutation::SetUser {
+            mutations.push(oktz_plugin_api::Mutation::AddEnergi {
                 jid: jid.clone(),
-                data: serde_json::json!({
-                    ENERGI_DELTA_KEY: pending.delta,
-                    ENERGI_FALLBACK_KEY: pending.fallback,
-                }),
+                amount: pending.delta,
+                fallback: pending.fallback,
             });
         }
         if let Err(e) = self.ctx.apply(&mutations, now_ms) {

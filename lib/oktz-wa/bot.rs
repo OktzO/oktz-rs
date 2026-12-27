@@ -2243,7 +2243,10 @@ mod tests {
             .into_iter()
             .map(|m| m.path)
             .collect();
-        assert_eq!(metas, vec!["main/oktz.db"]);
+        assert!(
+            metas.is_empty(),
+            "oktz.db relasional disinkronkan per baris, bukan snapshot file: {metas:?}"
+        );
         assert!(
             t.get_database_file(&conn, "main/prefix.json")
                 .await

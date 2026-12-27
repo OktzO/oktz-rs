@@ -29,22 +29,27 @@ iOS tidak render, Android/Web normal.
   `biz <native_flow v=9 name=mixed/>` via `additionalNodes`.
   https://github.com/evolution-foundation/evolution-api/releases
 
-## Status Kode Repo (hasil verifikasi subagent)
+## Status Kode Repo (revisi reviewer)
 
-Kebutuhan wire untuk native flow SUDAH dipenuhi repo ini:
+Kebutuhan wire utama untuk native flow sudah ada, tetapi klaim lama soal
+`<biz>` perlu dikoreksi:
 
-- Node `<biz><interactive type=native_flow v=1><native_flow v=9 name=mixed/>`
-  terkirim: `lib/oktz-wa/cards.rs:163` (`biz_node`), dipasang otomatis untuk
-  semua `Reply::Interactive` di `lib/oktz-wa/pipeline/reply.rs:599`.
-- Kartu dibungkus `viewOnceMessage` (FutureProofMessage) + `messageContextInfo`
-  dengan `deviceListMetadata`: `lib/oktz-wa/cards.rs:122-123, 215, 286`.
+- Wrapper `viewOnceMessage` + `messageContextInfo` tetap ada (`cards.rs ~106-119`).
+- JSON `nativeFlowMessage.messageParamsJson` ada (`cards.rs ~86-97`), tetapi
+  kartu native-flow **tidak** memanggil `biz_node()`; `whatsapp-rust` yang
+  menyisipkan node `<biz>` untuk native flow sesuai kode saat ini. `biz_node()`
+  di `cards.rs` adalah helper tombol komunitas (sekitar `:226`).
+- `reply.rs` saat ini hanya menambahkan `biz_list_node` untuk
+  `kartu.list_message` (sekitar `:609-625`), bukan otomatis untuk semua
+  `Reply::Interactive`.
 
-Artinya struktur pesan benar; masalahnya pada JENIS TOMBOL yang iOS pilih
+Artinya diagnosis utama tetap: masalahnya pada JENIS TOMBOL yang iOS pilih
 tidak render (`single_select`), bukan wrapper/node yang hilang.
 
-Varian default = 3 (`plugin/src/main/menu.rs:31`), dan `varian_3` memakai
+Varian default = 3 (`plugin/src/main/menu.rs:24`), dan `varian_3` memakai
 `InteractiveButton::select` (single_select) + tombol quick_reply + header
 gambar — kombinasi yang persis dilaporkan gagal di iOS (itsliaaa #25).
+Nomor baris di dokumen ini bisa bergeser; verifikasi ulang sebelum mengubah kode.
 
 ## Klaim Awal yang DIBUANG (salah)
 
@@ -75,12 +80,15 @@ gambar — kombinasi yang persis dilaporkan gagal di iOS (itsliaaa #25).
 2. Fallback: deteksi perangkat/platform sulit dari proto; pendekatan pragmatis
    = sediakan `.menu` varian teks (sudah ada: `build_menu_text`) sebagai
    varian yang bisa owner pilih via `.setmenu` untuk audiens iOS.
-3. Catat sebagai batasan WhatsApp iOS, bukan bug repo — tidak bisa "diperbaiki"
-   dari sisi bot selain mengubah jenis tombol.
+3. Jalur `listMessage` sudah tersedia di repo: `Reply::dengan_list`,
+   `kartu_to_list_message`, dan `biz_list_node` (`registry.rs`/`cards.rs`/
+   `reply.rs`), tetapi `varian_3` belum memanggilnya. Ini bisa dicoba untuk
+   iOS/WhatsApp Business sebelum menyimpulkan batasan permanen.
+4. Catat sebagai batasan WhatsApp iOS jika semua varian tombol tetap gagal —
+   bukan sekadar mengubah placeholder.
 
 ## Jika Tetap Mau Ganti Placeholder
 
 Tidak wajib, tapi kalau diganti (hygiene): 3 file sumber
-(`menu.rs`, `menucat.rs`, `allmenu.rs`) + 2 assert test:
-`menucat.rs:1035`, `allmenu.rs:1069-1072`. `menu.rs` tidak punya test
-yang assert `shop.example.com`.
+(`menu.rs`, `menucat.rs`, `allmenu.rs`) + assert test terkait.
+Nomor baris di dokumen ini bisa bergeser; verifikasi ulang sebelum mengubah kode.

@@ -1556,6 +1556,14 @@ pub fn apply_set_user(users: &mut Value, key: &str, data: &Value, now_ms: i64) {
 
     // Semua nilai dihitung dulu, lalu ditulis sekali; `num_or`/`merged` membaca
     // `u`, jadi `u.insert` tidak boleh diselang di antara perhitungan.
+    let rpg_level = rpg.get("level").and_then(Value::as_i64);
+    let level_value = if data.get("level").is_some() {
+        num_or("level", Value::from(1))
+    } else if let Some(level) = rpg_level {
+        Value::from(level)
+    } else {
+        num_or("level", Value::from(1))
+    };
     let fields: Vec<(&str, Value)> = vec![
         ("jid", num()),
         ("lid", lid),
@@ -1565,7 +1573,7 @@ pub fn apply_set_user(users: &mut Value, key: &str, data: &Value, now_ms: i64) {
         ("isPremium", num_or("isPremium", Value::from(false))),
         ("isBanned", num_or("isBanned", Value::from(false))),
         ("exp", exp_value),
-        ("level", num_or("level", Value::from(1))),
+        ("level", level_value),
         ("koin", koin_value),
         ("saldo", num_or("saldo", Value::from(0))),
         (

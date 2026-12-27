@@ -349,14 +349,13 @@ fn adjust_exp(
         let max_stamina = 100 + (new_level - 1) * 5;
         diesel::sql_query(
             "INSERT INTO user_rpg (user_key, stamina, max_stamina, health, max_health, mana, max_mana, attack, defense, luck, bank, garden_max_plots, updated_at, revision, deleted, origin)
-             VALUES (?1,?2,?3,?2,?4,?3,?5,10,5,5,0,3,?6,0,0,'local')
+             VALUES (?1,?2,?2,?3,?3,?4,?4,10,5,5,0,3,?5,0,0,'local')
              ON CONFLICT(user_key) DO UPDATE SET stamina=excluded.stamina, max_stamina=excluded.max_stamina,
                health=excluded.health, max_health=excluded.max_health, mana=excluded.mana, max_mana=excluded.max_mana",
         )
         .bind::<Text, _>(&key)
         .bind::<BigInt, _>(max_stamina)
         .bind::<BigInt, _>(max_health)
-        .bind::<BigInt, _>(max_mana)
         .bind::<BigInt, _>(max_mana)
         .bind::<BigInt, _>(now_ms)
         .execute(conn)

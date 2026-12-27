@@ -19,10 +19,10 @@ pola lama dari implementasi JavaScript atau repositori referensi lain.
 
 | Lokasi | Tanggung jawab |
 | --- | --- |
-| `src/main.rs` | Binary `oktz`: subcommand `boot`, `run`, `pair*`, `verify-db`, `plugins`, `smoke`, `send-*`; inisialisasi jemalloc, logging, tokio, dan registrasi plugin. |
-| `lib/oktz-core` | `Config` (env + `config.json` + override JSON), error, logging, i18n katalog modular, util env/observability. |
+| `src/main.rs` | Binary `oktz`: subcommand `boot`, `run`, `pair*`, `migrate-db`, `verify-db`, `plugins`, `smoke`, `send-*`; inisialisasi jemalloc, logging, tokio, dan registrasi plugin. |
+| `lib/oktz-core` | `Config` (env + `config.json` + override JSON), error, logging, i18n katalog modular, util env. |
 | `lib/oktz-store` | Helper JSON legacy, DB sesi SQLite (prune), klien remote `TursoStore` untuk mirror baris relasional + cleanup backup. |
-| `lib/oktz-wa` | Transport WhatsApp (`wacore`/`whatsapp-rust`), kredensial, pairing, `boot`, pipeline pesan, media, reply variant, rich/card/table wire. |
+| `lib/oktz-wa` | Transport WhatsApp (`wacore`/`whatsapp-rust`), kredensial, pairing, `boot`, pipeline pesan, media, reply variant, rich/card/table wire, observability. |
 | `lib/oktz-router` | Serialisasi event, parser command, gate izin/cooldown/energi, proteksi grup. |
 | `lib/oktz-plugin-api` | `Ctx`, `Reply`, registry `linkme`, macro `#[plugin]`, helper HTTP/ffmpeg/sticker/kartu/tabel. |
 | `lib/oktz-plugin-macros` | Prosedural macro `#[plugin]`. |
@@ -59,9 +59,9 @@ pola lama dari implementasi JavaScript atau repositori referensi lain.
   gagal di-flush dipertahankan, tidak dibuang.
 - Task per-pesan di `Pipeline::run` dibungkus abort-on-drop; membatalkan atau
   menjatuhkan loop ikut membatalkan task anak sehingga tidak menahan
-  `Arc<Pipeline>` setelah reconnect/shutdown. Antrean serial per
-  `(chat, sender)`: pesan user yang sama berurutan, user berbeda di grup yang
-  sama diproses paralel.
+  `Arc<Pipeline>` setelah reconnect/shutdown. Antrean serial per `user_key`
+  (saat ini key `(user_key, "")`): pesan user yang sama berurutan lintas chat,
+  user berbeda diproses paralel.
 - Batas cache tetap: roster 128 grup, recent media 512 chat/30 item per chat,
   LID cache 8192, live-looking limiter 16k, custom regex cache 200.
 
@@ -83,17 +83,27 @@ pola lama dari implementasi JavaScript atau repositori referensi lain.
 ## Persistensi
 
 - Sumber kebenaran DB bot adalah SQLite relasional `<database.path>/oktz.db`
-  (skema di `lib/oktz-wa/pipeline/store/schema.rs`): user/RPG/inventory, group
-  beserta koleksinya, settings scalar/koleksi, guild/clan, owner/premium/partner,
-  sewa, jadibot, store, panel, sticker, notif, autoai, github monitor, dan
-  `lid_cache`. Tidak ada kolom atau file JSON untuk data bot.
+  (skema di `lib/oktz-wa/pipeline/store/schema.rs`: versi `4`): user/RPG/
+  inventory/access/afk/social/stats/quests/rpg_misc, group beserta koleksinya,
+  settings scalar/koleksi, guild/clan, owner/premium/partner, sewa, jadibot,
+  store, panel, sticker, notif, autoai, github monitor, dan `lid_cache`.
+  Tidak ada kolom JSON untuk data bot; fallback kompatibilitas memakai
+  `legacy_values` (termasuk field legacy user/group/settings dan sidecar
+  `github-monitor`). Command legacy seperti `.savedb`/`.backupdb` masih
+  menargetkan file JSON lama dan belum menjadi jalur backup relasional.
 - Mode relasional tidak memuat snapshot penuh ke RAM. `StoreContext` membaca
   row user/grup/settings lewat PK/index SQLite dengan cache bounded (user 512,
-  grup 64, settings 1); mutasi hanya menulis row terdampak lalu
-  menginvalidasi key dari `sync_outbox`. Shutdown memanggil `clear_caches()`
-  (`shrink_to_fit` + `PRAGMA shrink_memory`). PRAGMA koneksi: WAL,
-  `synchronous=NORMAL`, `busy_timeout=5000`, `foreign_keys=ON`,
-  `cache_size=-2048`, `mmap_size=0`, `journal_size_limit=67108864`.
+  grup 64, settings 1). Snapshot user memproyeksikan tabel anak yang relevan
+  (rpg/child RPG, inventory, access, afk, social, stats, quests, cooldowns)
+  lalu menggabungkan field legacy yang belum ada di snapshot; snapshot grup
+  juga menggabungkan field legacy object seperti `slowmode`. Settings membaca
+  `settings_typed` + tabel koleksi + fallback legacy. Shutdown memanggil
+  `clear_caches()` (`shrink_to_fit` + `PRAGMA shrink_memory`). PRAGMA koneksi:
+  WAL, `synchronous=NORMAL`, `busy_timeout=5000`, `foreign_keys=ON`,
+  `cache_size=-2048`, `temp_store=FILE`, `mmap_size=0`,
+  `journal_size_limit=67108864`. Tidak ada maintenance `PRAGMA optimize`
+  periodik untuk `oktz.db`; maintenance berkala `bot.rs` hanya menyentuh
+  `SqliteStore` sesi WA.
 - Index penting: PK user/group, alias `users.jid/lid/number/last_seen`,
   `sync_outbox(revision)`, `users(deleted, exp DESC)`,
   `users(deleted, energi DESC)`, FK `user_pet_storage(user_key)` dan
@@ -102,20 +112,34 @@ pola lama dari implementasi JavaScript atau repositori referensi lain.
   index `total DESC`, tidak dimirror ke Turso). Leaderboard (`koin` =
   `koin + bank`, `exp`, `energi`) dihitung SQL top-N + SUM + rank tanpa memuat
   semua user.
-- Semua mutasi berjalan dalam satu transaksi `BEGIN IMMEDIATE`; mutasi delta
-  atomik mencegah lost update. Setiap baris tabel sinkron memiliki
-  `updated_at`, `revision`, `deleted`, `origin` dan mengisi `sync_outbox`
-  dalam transaksi yang sama.
+- Batch mutasi plugin berjalan dalam satu transaksi `BEGIN IMMEDIATE`.
+  Mutasi typed (`AdjustKoin`, `AdjustExp`, `AdjustEnergi`, `AdjustRpgStat`,
+  `InventoryDelta`, dll) menulis row/kolom terdampak; plugin masih banyak
+  memakai adapter legacy `SetUser`/`SetGroup`/`SetSetting` yang menulis ulang
+  parent/koleksi terdampak dan hanya meng-enqueue parent row ke `sync_outbox`
+  (child row hasil impor adapter memakai `origin='migrate'`). `save_sidecar_value`
+  melakukan `flatten_replace` pada `legacy_values` di luar batch transaksi
+  plugin. Setiap baris tabel sinkron memiliki `updated_at`, `revision`,
+  `deleted`, `origin`; `sync_tombstones` saat ini hanya dicatat lokal belum
+  dikonsumsi untuk ack/cleanup.
 - Migrasi legacy (`oktz migrate-db` / boot pertama) membaca sumber lama secara
-  read-only, menulis ke DB temp, memvalidasi skema, lalu atomic rename dan
-  cleanup allowlist. File sesi WA (`creds.json`, `database/wa/**`,
-  `storage/session/**`) dan file tak dikenal tidak pernah dihapus.
+  read-only, menulis ke DB temp, memvalidasi skema/jumlah user-grup, lalu
+  atomic rename dan cleanup allowlist. File sesi WA (`creds.json`,
+  `database/wa/**`, `storage/session/**`) dan file tak dikenal tidak pernah
+  dihapus. Marker `migration_cleanup` disimpan; retry cleanup lokal saat boot
+  belum diimplementasikan.
 - Turso menyinkronkan baris per tabel lewat `sync_outbox` dengan CAS
-  revision/updated_at/origin, tombstone `deleted=1`, dan `sync_tombstones`.
-  Cleanup baris legacy `stores`/file JSON `database_files` lewat marker
-  `migration_cleanup`; restore file JSON legacy ditolak.
-- Backup/reset memakai snapshot SQLite (`VACUUM INTO`, ekstensi `.sqlite3`),
-  bukan file JSON.
+  revision/updated_at/origin dan tombstone `deleted=1`. Cleanup baris legacy
+  `stores`/file JSON `database_files` lewat marker `migration_cleanup`;
+  restore file JSON legacy ditolak. `database_files` mengunggah snapshot
+  SQLite non-relasional (gzip dari `VACUUM INTO`); `oktz.db` relasional
+  dikecualikan dari snapshot file karena disinkronkan per baris, dan restore
+  file hanya mengisi path yang belum ada.
+- Backup/reset: `.resetdb`/`.hapusdata` memakai `Mutation::SnapshotBackup`
+  (`VACUUM INTO`, ekstensi `.sqlite3`), tetapi saat ini belum menghapus semua
+  user/group/clan dan hanya mereset sebagian setting/sewa. `.backupdb`/
+  `.autobackup` hanya informasional. Snapshot SQLite tidak sama dengan file
+  JSON legacy.
 - Sesi WhatsApp (`creds.json`, `database/wa/oktz-run.db`, jadibot) tidak
   dibackup ke Turso. Logout terpercaya mem-purge artefak lokal dan menghapus
   row `session_state` legacy tanpa membuat salinan `purged-<ts>` baru.

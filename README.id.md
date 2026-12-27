@@ -121,7 +121,7 @@ flowchart TD
 - **Registry saat compile.** `#[plugin]` menghasilkan distributed slice `linkme`—tidak ada dynamic loading maupun file manifest. Binary root wajib mereferensikan crate plugin (`use_plugin_crates()`), kalau tidak linker membuang slice-nya dan registry menjadi kosong.
 - **Satu bentuk handler.** Setiap plugin adalah `fn(Ctx) -> Reply`; `Reply` adalah model bertipe kuat (teks, kutipan, gambar, video, audio, stiker, kontak, tombol, …), sehingga serialisasi pesan tetap dikelola router dan `oktz-wa`.
 - **State lewat `Ctx`.** Unduh media, baca/tulis field user dan grup, kirim mention, baca config, terjemahkan teks, panggil HTTP, kelola jadibot, dan periksa pesan kutipan lewat accessor eksplisit.
-- **Persistensi write-behind.** SQLite relasional (`<database.path>/oktz.db`) adalah sumber kebenaran; query read-through per-row + cache bounded mengisi `Ctx`, mutasi typed hanya menulis row terdampak, dan `sync_outbox` memirror baris ke Turso dengan retry/CAS serta flush final saat shutdown. Kredensial/DB ratchet sesi WhatsApp tetap lokal.
+- **Persistensi write-behind.** SQLite relasional (`<database.path>/oktz.db`) adalah sumber kebenaran; `StoreContext` membaca row lewat lookup PK/index dengan cache bounded. Mutasi typed memperbarui row/kolom terdampak; adapter lama `SetUser`/`SetGroup`/`SetSetting` masih menulis ulang parent/koleksi yang terpengaruh. Perubahan parent dimirror ke Turso lewat `sync_outbox`; `oktz.db` sendiri tidak diunggah sebagai snapshot file, sedangkan file SQLite non-relasional lain masih bisa memakai snapshot `VACUUM INTO` terkompresi. Kredensial/DB ratchet sesi WhatsApp tetap lokal.
 
 ---
 
@@ -157,7 +157,7 @@ node launcher.js          # creds lokal -> pairing -> run
 <summary><strong>Pencarian Binary, Pembaruan Otomatis &amp; Instalasi Offline</strong></summary>
 
 - **Urutan pencarian:** `launcher.js` memeriksa `bin/oktz`, lalu `target/release/oktz`. Jika keduanya belum ada, launcher mengunduh aset `oktz-linux-x64-static` dari GitHub Releases terbaru (fallback ke `oktz-linux-x64`). Lokasi binary bisa di-override lewat `OKTZ_BIN=/path/ke/oktz`.
-- **Cek versi bebas rate-limit:** Tag rilis terbaru diambil melalui redirect HTTP `releases/latest`, bukan GitHub REST API (IP panel bersama sering terkena batas `403`). Tag aktif disimpan di `bin/.oktz-versi`; tag baru memicu unduh ulang otomatis. Jika GitHub tidak terjangkau, binary yang ada tetap dipakai.
+- **Cek versi bebas rate-limit:** Tag rilis terbaru diambil lewat redirect HTTP `releases/latest` lebih dulu, dengan fallback ke GitHub REST API jika perlu (IP panel bersama sering terkena batas `403`). Tag aktif disimpan di `bin/.oktz-versi`; tag baru memicu unduh ulang otomatis. Jika GitHub tidak terjangkau, binary yang ada tetap dipakai.
 - **Instalasi manual / offline:** Unduh `oktz-linux-x64-static` dari halaman [Releases](https://github.com/OktzO/oktz-rs/releases/latest), simpan sebagai `bin/oktz`, lalu jalankan `chmod +x bin/oktz`.
 
 </details>
@@ -296,7 +296,7 @@ Seluruh pengaturan runtime dibaca dari `.env` (salin dari `.env.example`) oleh b
 | **Path Kustom** | `OKTZ_BIN`, `OKTZ_ASSETS_JSON`, `OKTZ_PAYMENT_JSON`, `OKTZ_DONASI_JSON`, `OKTZ_MESSAGES_JSON` |
 
 > [!NOTE]
-> Menyetel `OKTZ_LOG=off` mematikan log tracing sepenuhnya. Nilai opsional yang kosong atau salah format otomatis memakai default bawaan yang aman—bot tidak akan crash karenanya.
+> Menyetel `OKTZ_LOG=off` mematikan log tracing kecuali `RUST_LOG` menimpanya secara eksplisit. Nilai opsional yang kosong atau salah format umumnya memakai default; namun `OKTZ_CONFIG_JSON`/`config.json` yang rusak mengembalikan error config dan menggagalkan boot.
 
 ---
 
@@ -311,7 +311,7 @@ Teks sistem bersumber dari katalog JSON per bahasa. Katalog modular `locales/id/
 | `.lang reset` | Mengembalikan bahasa grup ke default global `OKTZ_LANG`. |
 
 - **Menambah bahasa kustom:** Letakkan file `locales/<kode>.json` (`{"key": "teks"}`) atau `locales/<kode>/*.json` di sebelah bot (atau arahkan `OKTZ_LOCALE_DIR` ke folder lain).
-- **Cache LRU malas:** Katalog eksternal dimuat saat dibutuhkan ke dalam cache LRU (`OKTZ_I18N_CACHE`, default `4`); bahasa default startup tidak pernah diusir dari cache.
+- **Cache LRU malas:** Katalog eksternal dimuat saat dibutuhkan ke dalam cache LRU (`OKTZ_I18N_CACHE`, default `0` = otomatis `min(4, jumlah bahasa tersedia)`, saat ini `2` untuk embed `id` + `en`); bahasa default startup tidak pernah diusir dari cache.
 - **Fallback tanpa crash:** File hilang atau JSON rusak otomatis fallback dengan aman (`kustom → en → id`), dan key yang belum diterjemahkan mewarisi teks Indonesia sehingga bahasa baru bisa dilengkapi bertahap.
 
 ---
@@ -337,7 +337,7 @@ node --test launcher.test.js            # logika versi rilis & unduhan
 ```
 
 > [!NOTE]
-> `Cargo.toml` menyetel `default-members = [".", "lib/*", "plugin"]` sehingga menjalankan `cargo test` di root workspace menguji seluruh crate dan tidak melewatkan ribuan test plugin secara diam-diam. Test registry di `plugin/src/lib.rs` memastikan **500+ entri terdaftar**, nama unik, dan seluruh alias valid—langsung menangkap `pub mod` yang terlewat atau crate yang belum ter-link.
+> `Cargo.toml` menyetel `default-members = [".", "lib/*", "plugin"]` sehingga menjalankan `cargo test` di root workspace menguji seluruh crate dan tidak melewatkan ribuan test plugin secara diam-diam. Test registry di `plugin/src/lib.rs` memastikan **500+ entri terdaftar** dan nama unik—langsung menangkap `pub mod` yang terlewat atau crate yang belum ter-link; alias diuji per plugin, bukan secara menyeluruh di test registry.
 
 ---
 
@@ -386,13 +386,13 @@ Direktori `vendor/` memuat crate upstream hasil patch (`wacore` statis dengan al
 
 ## Batas yang Diketahui
 
-- **Obscura Nekopoi:** proses browser lazy, satu tab per download, idle 10 menit, dan batas RSS 512 MB—detail lifecycle + test ada di [`docs/superpowers/plans/2026-12-22-obscura-nekopoi-lifecycle.md`](docs/superpowers/plans/2026-12-22-obscura-nekopoi-lifecycle.md).
-
-- **Banner Welcome / Goodbye:** Saat ini baru mendukung tipe teks (`1`); tipe kartu/album `2..8`, banner promote/demote, serta badge newsletter belum diimplementasikan.
+- **Obscura Nekopoi:** proses browser lazy, satu tab per download, idle 10 menit, dan batas RSS 512 MB—detail lifecycle ada di `plugin/src/nsfw/obscura.rs` dan `plugin/src/nsfw/nekopoi.rs`.
+- **Banner Welcome / Goodbye:** Tipe teks `1`, gambar+caption `2`, dan kartu interaktif+foto `7` (dengan badge saluran) sudah diimplementasikan; tipe `3..6`/`8` serta banner promote/demote belum.
+- **Command backup/reset:** `.resetdb`/`.hapusdata` membuat snapshot SQLite (`VACUUM INTO`) tetapi belum menghapus semua user/group/clan. `.savedb` masih menargetkan `database/db.json` legacy; `.backupdb`/`.autobackup` hanya informasional dan tidak membuat arsip.
 - **Cakupan plugin:** Lebih dari 800 plugin terdaftar; command yang membutuhkan layanan atau aset eksternal yang tidak tersedia mengembalikan jalur error normalnya.
 - **Tampilan pairing QR:** Pairing QR mencetak payload mentah ke konsol, belum dirender menjadi gambar/ASCII QR.
 - **Batasan Jadibot:** Terpusat dan khusus premium—maksimal 2 nomor per pengguna, batas global lewat `.setjadibotlimit` atau `JADIBOT_MAX_TOTAL` (default `8`). Sesi disimpan di scope `main:jadibot:<owner>:<number>` dan dibersihkan otomatis saat premium habis. `JADIBOT_MEM_GUARD_MB` (default `700`, `0` = mati) menghentikan sesi bila RSS melampaui batas. Kode pairing berlaku 3 menit dengan auto-logout jika gagal, dan balasan `.jadibot` menyertakan tombol **Batalkan** (setara `.bataljadibot <nomor>`).
-- **Skema Turso:** Data bot hidup di SQLite relasional `<database.path>/oktz.db` dan dimirror baris-per-baris ke tabel Turso yang sama lewat `sync_outbox` (CAS revision/updated_at/origin + tombstone). Mode relasional tidak memuat snapshot penuh DB ke RAM: baca memakai lookup PK/index dengan cache bounded, tulis hanya row terdampak, dan shutdown membersihkan/menyusutkan cache. Artefak legacy `stores`/JSON `database_files` dibersihkan lewat `migration_cleanup`; artefak sesi WhatsApp (`creds.json`, `oktz-run.db`, `session_state`) tidak dibackup/direstore.
+- **Skema Turso:** Data bot hidup di SQLite relasional `<database.path>/oktz.db` dan dimirror baris-per-baris ke tabel Turso lewat `sync_outbox` (CAS revision/updated_at/origin + tombstone). Mutasi typed menulis row terdampak; adapter lama `SetUser`/`SetGroup`/`SetSetting` masih menulis ulang parent/koleksi yang terpengaruh, dan hanya parent yang masuk outbox. `oktz.db` tidak diunggah sebagai snapshot file; file SQLite non-relasional lain bisa diunggah sebagai snapshot `VACUUM INTO` terkompresi. Mode relasional tidak memuat snapshot penuh DB ke RAM: baca memakai lookup PK/index dengan cache bounded dan shutdown membersihkan/menyusutkan cache. Artefak legacy `stores`/JSON `database_files` dibersihkan lewat `migration_cleanup`; artefak sesi WhatsApp (`creds.json`, `oktz-run.db`, `session_state`) tidak dibackup/direstore.
 
 ---
 

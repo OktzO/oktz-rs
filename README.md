@@ -121,7 +121,7 @@ flowchart TD
 - **Compile-time registry.** `#[plugin]` expands into a `linkme` distributed slice—no dynamic loading and no manifest files. The root binary must reference the plugin crate (`use_plugin_crates()`), or the linker strips the slice and the registry becomes empty.
 - **One handler shape.** Every plugin is `fn(Ctx) -> Reply`; `Reply` is a strongly typed model (text, quote, image, video, audio, sticker, contacts, buttons, …), so wire serialization stays owned by the router and `oktz-wa`.
 - **Shared state via `Ctx`.** Download media, read/write user and group fields, send mentions, read config, translate strings, call HTTP, manage jadibot, and inspect quoted messages through explicit accessors.
-- **Write-behind persistence.** Relational SQLite (`<database.path>/oktz.db`) is the source of truth; read-through row queries + bounded caches feed `Ctx`, typed mutations write only affected rows, and `sync_outbox` mirrors rows to Turso with retry/CAS and a final flush on shutdown. WhatsApp session credentials/ratchet DB stay local-only.
+- **Write-behind persistence.** Relational SQLite (`<database.path>/oktz.db`) is the source of truth; `StoreContext` reads rows through PK/index lookups with bounded caches. Typed mutations update targeted rows/columns; legacy `SetUser`/`SetGroup`/`SetSetting` adapters still rewrite the affected parent/collection rows. Changed parent rows are mirrored to Turso through `sync_outbox`; `oktz.db` itself is not uploaded as a file snapshot, while other non-relational SQLite files may use compressed `VACUUM INTO` snapshots. WhatsApp session credentials/ratchet DB stay local-only.
 
 ---
 
@@ -157,7 +157,7 @@ node launcher.js          # local creds -> pairing -> run
 <summary><strong>Binary Resolution, Auto-Updates &amp; Offline Installation</strong></summary>
 
 - **Lookup order:** `launcher.js` checks `bin/oktz`, then `target/release/oktz`. If neither exists, it downloads `oktz-linux-x64-static` from the latest GitHub Release (falling back to `oktz-linux-x64`). Override the path anytime with `OKTZ_BIN=/path/to/oktz`.
-- **Rate-limit-safe version checks:** The latest tag is resolved via the `releases/latest` HTTP redirect rather than the GitHub REST API (shared panel IPs frequently hit `403` API limits). The active tag is cached in `bin/.oktz-versi`; a new tag triggers an automatic re-download. If GitHub is unreachable, the existing binary continues running normally.
+- **Rate-limit-safe version checks:** The latest tag is resolved first via the `releases/latest` HTTP redirect, falling back to the GitHub REST API if needed (shared panel IPs frequently hit `403` API limits). The active tag is cached in `bin/.oktz-versi`; a new tag triggers an automatic re-download. If GitHub is unreachable, the existing binary continues running normally.
 - **Offline / manual install:** Download `oktz-linux-x64-static` from the [Releases](https://github.com/OktzO/oktz-rs/releases/latest) page, place it at `bin/oktz`, and run `chmod +x bin/oktz`.
 
 </details>
@@ -296,7 +296,7 @@ All runtime settings are loaded from `.env` (copy from `.env.example`) and share
 | **Custom Paths** | `OKTZ_BIN`, `OKTZ_ASSETS_JSON`, `OKTZ_PAYMENT_JSON`, `OKTZ_DONASI_JSON`, `OKTZ_MESSAGES_JSON` |
 
 > [!NOTE]
-> Setting `OKTZ_LOG=off` disables tracing completely. Missing or malformed optional values automatically fall back to safe built-in defaults—the bot never crashes on bad optional config keys.
+> Set `OKTZ_LOG=off` to disable tracing unless `RUST_LOG` explicitly overrides it. Missing or malformed optional values generally fall back to defaults, but an explicitly malformed `OKTZ_CONFIG_JSON`/`config.json` returns a config error and aborts boot.
 
 ---
 
@@ -311,7 +311,7 @@ System copy is powered by per-language JSON catalogs. The modular `locales/id/` 
 | `.lang reset` | Resets the group back to the global `OKTZ_LANG` default. |
 
 - **Adding custom locales:** Drop `locales/<code>.json` (`{"key": "text"}`) or `locales/<code>/*.json` next to the bot (or point `OKTZ_LOCALE_DIR` elsewhere).
-- **Lazy LRU caching:** External catalogs load on demand into an LRU cache (`OKTZ_I18N_CACHE`, default `4`); the startup default is pinned and never evicted.
+- **Lazy LRU caching:** External catalogs load on demand into an LRU cache (`OKTZ_I18N_CACHE`, default `0` = auto `min(4, available languages)`, currently `2` for embedded `id` + `en`); the startup default is pinned and never evicted.
 - **Zero-crash fallback chain:** Missing files or invalid JSON fall back cleanly (`custom → en → id`), and untranslated keys inherit the Indonesian string so new languages can be translated incrementally.
 
 ---
@@ -337,7 +337,7 @@ node --test launcher.test.js            # release-version & download logic
 ```
 
 > [!NOTE]
-> `Cargo.toml` configures `default-members = [".", "lib/*", "plugin"]` so running `cargo test` at the workspace root exercises every crate instead of silently skipping the plugin suite. The registry test in `plugin/src/lib.rs` asserts **500+ registered entries**, unique names, and valid aliases—catching missing `pub mod` declarations or unlinked crates immediately.
+> `Cargo.toml` configures `default-members = [".", "lib/*", "plugin"]` so running `cargo test` at the workspace root exercises every crate instead of silently skipping the plugin suite. The registry test in `plugin/src/lib.rs` asserts **500+ registered entries** and unique names—catching missing `pub mod` declarations or unlinked crates immediately; alias lookups are tested per plugin, not exhaustively in the registry test.
 
 ---
 
@@ -386,11 +386,13 @@ The `vendor/` directory holds patched upstream crates (static `wacore` with cust
 
 ## Known Limits
 
-- **Welcome / Goodbye banners:** Text-only (type `1`) is currently implemented; card/album types `2..8`, promote/demote banners, and newsletter badges are not yet implemented.
+- **Welcome / Goodbye banners:** Text type `1`, image+caption type `2`, and interactive card+photo type `7` (with channel badge) are implemented; types `3..6`/`8` and promote/demote banners are not implemented.
+- **Backup/reset commands:** `.resetdb`/`.hapusdata` create SQLite snapshots (`VACUUM INTO`) but currently do not clear all users/groups/clans. `.savedb` still targets legacy `database/db.json`; `.backupdb`/`.autobackup` are informational only and do not create an archive.
+- **Obscura Nekopoi:** lazy browser process, one tab per download, 10-minute idle timeout, 512 MB RSS cap; lifecycle details live in `plugin/src/nsfw/obscura.rs` and `plugin/src/nsfw/nekopoi.rs`.
 - **Plugin coverage:** Over 800 plugins are registered; commands that need unavailable external services or assets return their normal error path.
 - **QR pairing display:** QR pairing prints the raw pairing payload to the console rather than rendering an ASCII/image QR code.
 - **Jadibot guardrails:** Centralized and premium-only—max 2 numbers per user, global limit via `.setjadibotlimit` or `JADIBOT_MAX_TOTAL` (default `8`). Sessions live under `main:jadibot:<owner>:<number>` and auto-clean when premium expires. `JADIBOT_MEM_GUARD_MB` (default `700`, `0` = off) terminates sessions if RSS exceeds the cap. Pairing codes expire after 3 minutes with auto-logout on failure, and `.jadibot` replies include an interactive **Cancel** button (equivalent to `.bataljadibot <number>`).
-- **Turso schema:** Bot data lives in relational SQLite `<database.path>/oktz.db` and mirrors row-by-row to matching Turso tables through `sync_outbox` (CAS revision/updated_at/origin + tombstones). Relational mode loads no full DB snapshot into RAM: reads use PK/index row lookups with bounded caches, writes touch only affected rows, and lifecycle shutdown clears/shrinks caches. Legacy `stores`/JSON `database_files` artifacts are cleaned via `migration_cleanup`; WhatsApp session artifacts (`creds.json`, `oktz-run.db`, `session_state`) are not backed up or restored.
+- **Turso schema:** Bot data lives in relational SQLite `<database.path>/oktz.db` and mirrors rows through `sync_outbox` (CAS revision/updated_at/origin + tombstones). Typed mutations target affected rows; legacy `SetUser`/`SetGroup`/`SetSetting` adapters still rewrite the affected parent/collection rows, and only parent rows are enqueued to the outbox. `oktz.db` is not uploaded as a file snapshot; other non-relational SQLite files may be uploaded as compressed `VACUUM INTO` snapshots. Relational mode loads no full DB snapshot into RAM: reads use PK/index lookups with bounded caches and shutdown clears/shrinks caches. Legacy `stores`/JSON `database_files` artifacts are cleaned via `migration_cleanup`; WhatsApp session artifacts (`creds.json`, `oktz-run.db`, `session_state`) are not backed up or restored.
 
 ---
 

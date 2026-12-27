@@ -210,6 +210,17 @@ fn scalar(value: &Value) -> Option<(bool, i64, f64, String)> {
     }
 }
 
+fn scalar_kind_text(value: &Value) -> Option<(&'static str, Option<String>)> {
+    match value {
+        Value::Null => Some(("null", None)),
+        Value::Bool(b) => Some(("bool", Some(if *b { "true" } else { "false" }.to_string()))),
+        Value::Number(n) if n.is_i64() || n.is_u64() => Some(("int", Some(n.to_string()))),
+        Value::Number(n) => Some(("real", Some(n.to_string()))),
+        Value::String(s) => Some(("text", Some(s.clone()))),
+        _ => None,
+    }
+}
+
 fn flat_escape(seg: &str) -> String {
     seg.replace('~', "~0").replace('/', "~1")
 }
@@ -332,6 +343,8 @@ fn setting_uses_legacy_fallback(key: &str) -> bool {
             | "autoai"
             | "autoai_personas"
             | "autoai_global"
+            | "guilds"
+            | "clans"
     )
 }
 
@@ -635,9 +648,9 @@ fn import_rpg_children(
     }
     for (k, v) in rpg {
         if !KNOWN.contains(&k.as_str()) {
-            if let Some((_, _, _, text)) = scalar(v) {
+            if let Some((kind, text)) = scalar_kind_text(v) {
                 diesel::sql_query("INSERT INTO user_rpg_misc (user_key, \"key\", kind, value_text, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,?5,1,0,'migrate') ON CONFLICT(user_key, \"key\") DO UPDATE SET kind=excluded.kind, value_text=excluded.value_text")
-                    .bind::<Text, _>(key).bind::<Text, _>(k).bind::<Text, _>(match v { Value::Bool(_) => "bool", Value::Number(n) if n.is_i64() => "int", Value::Number(_) => "real", Value::Null => "null", _ => "text" }).bind::<diesel::sql_types::Nullable<Text>, _>(Some(text)).bind::<BigInt, _>(now_ms())
+                    .bind::<Text, _>(key).bind::<Text, _>(k).bind::<Text, _>(kind).bind::<diesel::sql_types::Nullable<Text>, _>(text).bind::<BigInt, _>(now_ms())
                     .execute(conn).map_err(|e| e.to_string())?;
             } else {
                 flatten_value(
@@ -848,9 +861,6 @@ fn import_group(
         "customReplies",
         "antilinkList",
         "toxicWords",
-        "subject",
-        "maxWarnings",
-        "slowmode",
     ];
     let b = |k: &str| obj.get(k).and_then(Value::as_bool).map(i64::from);
     let s = |k: &str| obj.get(k).and_then(Value::as_str).map(str::to_string);
@@ -1011,9 +1021,15 @@ fn import_group(
         if KNOWN.contains(&k.as_str()) {
             continue;
         }
-        if let Some((_, _, _, text)) = scalar(v) {
-            diesel::sql_query("INSERT INTO group_settings (chat_jid, \"key\", kind, value_text, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,?5,1,0,'migrate') ON CONFLICT(chat_jid, \"key\") DO UPDATE SET value_text=excluded.value_text")
-                .bind::<Text, _>(jid).bind::<Text, _>(k).bind::<Text, _>(match v { Value::Bool(_) => "bool", Value::Number(n) if n.is_i64() => "int", Value::Number(_) => "real", Value::Null => "null", _ => "text" }).bind::<diesel::sql_types::Nullable<Text>, _>(Some(text)).bind::<BigInt, _>(now_ms()).execute(conn).map_err(|e| e.to_string())?;
+        if let Some((kind, text)) = scalar_kind_text(v) {
+            diesel::sql_query("INSERT INTO group_settings (chat_jid, \"key\", kind, value_text, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,?5,1,0,'migrate') ON CONFLICT(chat_jid, \"key\") DO UPDATE SET kind=excluded.kind, value_text=excluded.value_text")
+                .bind::<Text, _>(jid)
+                .bind::<Text, _>(k)
+                .bind::<Text, _>(kind)
+                .bind::<diesel::sql_types::Nullable<Text>, _>(text)
+                .bind::<BigInt, _>(now_ms())
+                .execute(conn)
+                .map_err(|e| e.to_string())?;
         } else {
             flatten_value(conn, "group", jid, &flat_escape(k), v, report)?;
         }
@@ -1191,7 +1207,7 @@ fn import_setting(
                 ),
                 _ => return flatten_value(conn, "setting", key, "$", value, report),
             };
-            diesel::sql_query("INSERT INTO only_this_groups (chat_jid, name, link, active, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,0,?4,1,0,'migrate') ON CONFLICT(chat_jid) DO UPDATE SET name=excluded.name, link=excluded.link")
+            diesel::sql_query("INSERT INTO only_this_groups (chat_jid, name, link, active, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,1,?4,1,0,'migrate') ON CONFLICT(chat_jid) DO UPDATE SET name=excluded.name, link=excluded.link, active=excluded.active")
                 .bind::<Text, _>(jid).bind::<diesel::sql_types::Nullable<Text>, _>(name).bind::<diesel::sql_types::Nullable<Text>, _>(link).bind::<BigInt, _>(now_ms()).execute(conn).map_err(|e| e.to_string())?;
         }
         "botModes" => {
@@ -1205,24 +1221,38 @@ fn import_setting(
             }
         }
         "selfGroups" | "publicGroups" | "botSelfGroups" | "botPublicGroups" => {
-            let groups: Vec<String> = match value {
-                Value::Array(a) => a
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_string)
-                    .collect(),
+            let entries: Vec<(String, Vec<String>)> = match value {
+                Value::Array(a) => vec![(
+                    "main".to_string(),
+                    a.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect(),
+                )],
                 Value::Object(m) => m
-                    .values()
-                    .flat_map(|v| v.as_array().into_iter().flatten())
-                    .filter_map(Value::as_str)
-                    .map(str::to_string)
+                    .iter()
+                    .map(|(bot, v)| {
+                        let groups = v
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(Value::as_str)
+                            .map(str::to_string)
+                            .collect();
+                        (bot.clone(), groups)
+                    })
                     .collect(),
                 _ => Vec::new(),
             };
-            let bot = if value.is_object() { "main" } else { "main" };
-            for g in groups {
-                diesel::sql_query("INSERT OR IGNORE INTO bot_mode_groups (scope, bot_key, group_jid, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,1,0,'migrate')")
-                    .bind::<Text, _>(key).bind::<Text, _>(bot).bind::<Text, _>(g).bind::<BigInt, _>(now_ms()).execute(conn).map_err(|e| e.to_string())?;
+            diesel::sql_query("DELETE FROM bot_mode_groups WHERE scope = ?1")
+                .bind::<Text, _>(key)
+                .execute(conn)
+                .map_err(|e| e.to_string())?;
+            for (bot, groups) in entries {
+                for g in groups {
+                    diesel::sql_query("INSERT OR IGNORE INTO bot_mode_groups (scope, bot_key, group_jid, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,1,0,'migrate')")
+                        .bind::<Text, _>(key).bind::<Text, _>(&bot).bind::<Text, _>(&g).bind::<BigInt, _>(now_ms()).execute(conn).map_err(|e| e.to_string())?;
+                }
             }
         }
         "capenergi" | "capprem" | "capfree" => {
@@ -2140,9 +2170,6 @@ pub(super) fn replace_setting(
         "bannedUsers" => &["DELETE FROM banned_users"],
         "onlyThisGroup" => &["DELETE FROM only_this_groups"],
         "botModes" => &["DELETE FROM bot_modes"],
-        "selfGroups" | "publicGroups" | "botSelfGroups" | "botPublicGroups" => {
-            &["DELETE FROM bot_mode_groups"]
-        }
         "capenergi" => &["DELETE FROM energy_caps"],
         "capprem" => &["DELETE FROM premium_caps"],
         "capfree" => &["DELETE FROM free_caps"],
