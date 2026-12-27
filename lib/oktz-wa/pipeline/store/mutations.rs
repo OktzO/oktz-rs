@@ -6,7 +6,6 @@ use diesel::QueryableByName;
 use diesel::RunQueryDsl;
 use diesel::sql_types::{BigInt, Double, Nullable, Text};
 use oktz_plugin_api::{Mutation, RpgStat, Scalar};
-use serde_json::Value;
 
 use super::super::normalize_user_key;
 use super::store::StoreWriteError;
@@ -25,7 +24,7 @@ fn exec(conn: &mut diesel::sqlite::SqliteConnection, sql: &str) -> Result<(), St
         .map_err(err)
 }
 
-fn begin(conn: &mut diesel::sqlite::SqliteConnection) -> Result<(), StoreWriteError> {
+pub(super) fn begin(conn: &mut diesel::sqlite::SqliteConnection) -> Result<(), StoreWriteError> {
     match exec(conn, "BEGIN IMMEDIATE") {
         Ok(()) => Ok(()),
         Err(first) => {
@@ -69,11 +68,17 @@ struct OutboxKeyRow {
     key: String,
 }
 
-fn key_of(jid: &str) -> Result<String, StoreWriteError> {
-    normalize_user_key(jid).ok_or_else(|| err(format!("jid tidak valid: {jid}")))
+fn key_of(
+    conn: &mut diesel::sqlite::SqliteConnection,
+    jid: &str,
+) -> Result<String, StoreWriteError> {
+    let key = normalize_user_key(jid).ok_or_else(|| err(format!("jid tidak valid: {jid}")))?;
+    super::merge::resolve_key(conn, &key).map_err(err)
 }
 
-fn next_revision(conn: &mut diesel::sqlite::SqliteConnection) -> Result<i64, StoreWriteError> {
+pub(super) fn next_revision(
+    conn: &mut diesel::sqlite::SqliteConnection,
+) -> Result<i64, StoreWriteError> {
     let rows: Vec<OptIntRow> =
         diesel::sql_query("SELECT value_int AS n FROM sync_meta WHERE \"key\" = 'next_revision'")
             .load(conn)
@@ -89,7 +94,7 @@ fn next_revision(conn: &mut diesel::sqlite::SqliteConnection) -> Result<i64, Sto
     Ok(next)
 }
 
-fn row_key(cols: &[(&str, String)]) -> String {
+pub(super) fn row_key(cols: &[(&str, String)]) -> String {
     let mut parts = Vec::new();
     for (k, v) in cols {
         let esc = v.replace('%', "%25").replace('\u{1f}', "%1F");
@@ -98,7 +103,7 @@ fn row_key(cols: &[(&str, String)]) -> String {
     parts.join("\u{1f}")
 }
 
-fn mark_row(
+pub(super) fn mark_row(
     conn: &mut diesel::sqlite::SqliteConnection,
     table: &str,
     keys: &[(&str, String)],
@@ -225,7 +230,7 @@ fn enqueue_named_tables(
     Ok(())
 }
 
-fn ensure_user(
+pub(super) fn ensure_user(
     conn: &mut diesel::sqlite::SqliteConnection,
     key: &str,
     now_ms: i64,
@@ -300,7 +305,7 @@ fn adjust_koin(
     delta: i64,
     now_ms: i64,
 ) -> Result<(), StoreWriteError> {
-    let key = key_of(jid)?;
+    let key = key_of(conn, jid)?;
     ensure_user(conn, &key, now_ms, 99_999)?;
     let cur = get_i64(
         conn,
@@ -322,7 +327,7 @@ fn adjust_exp(
     delta: i64,
     now_ms: i64,
 ) -> Result<(), StoreWriteError> {
-    let key = key_of(jid)?;
+    let key = key_of(conn, jid)?;
     ensure_user(conn, &key, now_ms, 99_999)?;
     let rows: Vec<OptIntRow> = diesel::sql_query("SELECT exp AS n FROM users WHERE user_key = ?1")
         .bind::<Text, _>(&key)
@@ -372,7 +377,7 @@ fn adjust_energi(
     fallback: i64,
     now_ms: i64,
 ) -> Result<(), StoreWriteError> {
-    let key = key_of(jid)?;
+    let key = key_of(conn, jid)?;
     ensure_user(conn, &key, now_ms, fallback)?;
     let cur = get_i64(
         conn,
@@ -400,7 +405,7 @@ fn adjust_rpg_stat(
     delta: Option<i64>,
     now_ms: i64,
 ) -> Result<(), StoreWriteError> {
-    let key = key_of(jid)?;
+    let key = key_of(conn, jid)?;
     ensure_user(conn, &key, now_ms, 99_999)?;
     let col = stat.column();
     let rows: Vec<OptIntRow> = diesel::sql_query(format!(
@@ -450,7 +455,7 @@ fn inventory_delta(
     delta: i64,
     now_ms: i64,
 ) -> Result<(), StoreWriteError> {
-    let key = key_of(jid)?;
+    let key = key_of(conn, jid)?;
     ensure_user(conn, &key, now_ms, 99_999)?;
     let rows: Vec<OptIntRow> =
         diesel::sql_query("SELECT qty AS n FROM user_inventory WHERE user_key = ?1 AND item = ?2")
@@ -490,8 +495,8 @@ fn transfer_koin(
     if amount <= 0 {
         return Err(err("transfer koin harus positif"));
     }
-    let from_key = key_of(from)?;
-    let to_key = key_of(to)?;
+    let from_key = key_of(conn, from)?;
+    let to_key = key_of(conn, to)?;
     ensure_user(conn, &from_key, now_ms, 99_999)?;
     ensure_user(conn, &to_key, now_ms, 99_999)?;
     let cur = get_i64(
@@ -530,7 +535,7 @@ fn transfer_inventory(
     if amount <= 0 {
         return Err(err("transfer inventory harus positif"));
     }
-    let from_key = key_of(from)?;
+    let from_key = key_of(conn, from)?;
     let rows: Vec<OptIntRow> =
         diesel::sql_query("SELECT qty AS n FROM user_inventory WHERE user_key = ?1 AND item = ?2")
             .bind::<Text, _>(&from_key)
@@ -621,7 +626,7 @@ fn apply_one(
             adjust_rpg_stat(conn, jid, *stat, Some(*value), None, now_ms)
         }
         Mutation::SetUserFlag { jid, flag, value } => {
-            let key = key_of(jid)?;
+            let key = key_of(conn, jid)?;
             ensure_user(conn, &key, now_ms, 99_999)?;
             let col = flag.column();
             let sql = format!("UPDATE users SET \"{col}\" = ?1 WHERE user_key = ?2");
@@ -637,7 +642,7 @@ fn apply_one(
             key: setting,
             value,
         } => {
-            let key = key_of(jid)?;
+            let key = key_of(conn, jid)?;
             ensure_user(conn, &key, now_ms, 99_999)?;
             let col = setting.column();
             let sql = format!(
@@ -656,7 +661,7 @@ fn apply_one(
             cmd,
             expired_ms,
         } => {
-            let key = key_of(jid)?;
+            let key = key_of(conn, jid)?;
             ensure_user(conn, &key, now_ms, 99_999)?;
             diesel::sql_query("INSERT INTO user_access (user_key, cmd, expired_ms, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,0,0,'local') ON CONFLICT(user_key, cmd) DO UPDATE SET expired_ms=excluded.expired_ms")
                 .bind::<Text, _>(&key).bind::<Text, _>(cmd).bind::<Nullable<BigInt>, _>(*expired_ms).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
@@ -668,7 +673,7 @@ fn apply_one(
             )
         }
         Mutation::DeleteUserAccess { jid, cmd } => {
-            let key = key_of(jid)?;
+            let key = key_of(conn, jid)?;
             diesel::sql_query("DELETE FROM user_access WHERE user_key = ?1 AND cmd = ?2")
                 .bind::<Text, _>(&key)
                 .bind::<Text, _>(cmd)
@@ -686,7 +691,7 @@ fn apply_one(
             command,
             until_ms,
         } => {
-            let key = key_of(jid)?;
+            let key = key_of(conn, jid)?;
             ensure_user(conn, &key, now_ms, 99_999)?;
             diesel::sql_query("INSERT INTO user_cooldowns (user_key, command, until_ms, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,0,0,'local') ON CONFLICT(user_key, command) DO UPDATE SET until_ms=excluded.until_ms")
                 .bind::<Text, _>(&key).bind::<Text, _>(command).bind::<BigInt, _>(*until_ms).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
@@ -698,7 +703,7 @@ fn apply_one(
             )
         }
         Mutation::AddUnlockedFeature { jid, feature } => {
-            let key = key_of(jid)?;
+            let key = key_of(conn, jid)?;
             ensure_user(conn, &key, now_ms, 99_999)?;
             diesel::sql_query("INSERT OR IGNORE INTO user_features (user_key, feature, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,0,0,'local')")
                 .bind::<Text, _>(&key).bind::<Text, _>(feature).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
@@ -710,7 +715,7 @@ fn apply_one(
             )
         }
         Mutation::RemoveUnlockedFeature { jid, feature } => {
-            let key = key_of(jid)?;
+            let key = key_of(conn, jid)?;
             diesel::sql_query("DELETE FROM user_features WHERE user_key = ?1 AND feature = ?2")
                 .bind::<Text, _>(&key)
                 .bind::<Text, _>(feature)
@@ -732,7 +737,7 @@ fn apply_one(
             reg_age,
             reg_gender,
         } => {
-            let key = key_of(jid)?;
+            let key = key_of(conn, jid)?;
             ensure_user(conn, &key, now_ms, 99_999)?;
             for (col, val) in [
                 ("name", name),
@@ -754,21 +759,21 @@ fn apply_one(
             mark_row(conn, "users", &[("user_key", key)], now_ms)
         }
         Mutation::SetSpouse { jid, spouse, now } => {
-            let key = key_of(jid)?;
+            let key = key_of(conn, jid)?;
             ensure_user(conn, &key, now_ms, 99_999)?;
             diesel::sql_query("INSERT INTO user_rpg (user_key, spouse_key, married_at, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,0,0,'local') ON CONFLICT(user_key) DO UPDATE SET spouse_key=excluded.spouse_key, married_at=excluded.married_at")
                 .bind::<Text, _>(&key).bind::<Nullable<Text>, _>(spouse.clone()).bind::<Nullable<BigInt>, _>(if spouse.is_some() { Some(*now) } else { None }).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
             mark_row(conn, "user_rpg", &[("user_key", key)], now_ms)
         }
         Mutation::SetGuildId { jid, guild_id } => {
-            let key = key_of(jid)?;
+            let key = key_of(conn, jid)?;
             ensure_user(conn, &key, now_ms, 99_999)?;
             diesel::sql_query("INSERT INTO user_rpg (user_key, guild_id, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,0,0,'local') ON CONFLICT(user_key) DO UPDATE SET guild_id=excluded.guild_id")
                 .bind::<Text, _>(&key).bind::<Nullable<Text>, _>(guild_id.clone()).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
             mark_row(conn, "user_rpg", &[("user_key", key)], now_ms)
         }
         Mutation::SetLastHourly { jid, at } => {
-            let key = key_of(jid)?;
+            let key = key_of(conn, jid)?;
             ensure_user(conn, &key, now_ms, 99_999)?;
             diesel::sql_query("INSERT INTO user_rpg (user_key, last_hourly, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,0,0,'local') ON CONFLICT(user_key) DO UPDATE SET last_hourly=excluded.last_hourly")
                 .bind::<Text, _>(&key).bind::<BigInt, _>(*at).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
@@ -779,7 +784,7 @@ fn apply_one(
             crop,
             planted_at,
         } => {
-            let key = key_of(jid)?;
+            let key = key_of(conn, jid)?;
             ensure_user(conn, &key, now_ms, 99_999)?;
             let rows: Vec<IntRow> = diesel::sql_query(
                 "SELECT COUNT(*) AS n FROM user_garden_plots WHERE user_key = ?1",
@@ -798,7 +803,7 @@ fn apply_one(
             )
         }
         Mutation::GardenHarvest { jid, plot_index } => {
-            let key = key_of(jid)?;
+            let key = key_of(conn, jid)?;
             diesel::sql_query(
                 "DELETE FROM user_garden_plots WHERE user_key = ?1 AND plot_index = ?2",
             )
@@ -814,7 +819,7 @@ fn apply_one(
             )
         }
         Mutation::SetGardenMaxPlots { jid, max_plots } => {
-            let key = key_of(jid)?;
+            let key = key_of(conn, jid)?;
             ensure_user(conn, &key, now_ms, 99_999)?;
             diesel::sql_query("INSERT INTO user_rpg (user_key, garden_max_plots, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,0,0,'local') ON CONFLICT(user_key) DO UPDATE SET garden_max_plots=excluded.garden_max_plots")
                 .bind::<Text, _>(&key).bind::<BigInt, _>(*max_plots).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
@@ -831,14 +836,14 @@ fn apply_one(
             defense,
             luck,
         } => {
-            let key = key_of(jid)?;
+            let key = key_of(conn, jid)?;
             ensure_user(conn, &key, now_ms, 99_999)?;
             diesel::sql_query("INSERT INTO user_pets (user_key, pet_type, name, level, exp, hunger, attack, defense, luck, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,0,0,'local') ON CONFLICT(user_key) DO UPDATE SET pet_type=excluded.pet_type, name=excluded.name, level=excluded.level, exp=excluded.exp, hunger=excluded.hunger, attack=excluded.attack, defense=excluded.defense, luck=excluded.luck")
                 .bind::<Text, _>(&key).bind::<Text, _>(pet_type).bind::<Text, _>(name).bind::<BigInt, _>(*level).bind::<BigInt, _>(*exp).bind::<BigInt, _>(*hunger).bind::<BigInt, _>(*attack).bind::<BigInt, _>(*defense).bind::<BigInt, _>(*luck).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
             mark_row(conn, "user_pets", &[("user_key", key)], now_ms)
         }
         Mutation::ClearPet { jid } => {
-            let key = key_of(jid)?;
+            let key = key_of(conn, jid)?;
             diesel::sql_query("DELETE FROM user_pets WHERE user_key = ?1")
                 .bind::<Text, _>(&key)
                 .execute(conn)
@@ -857,7 +862,7 @@ fn apply_one(
             luck,
             birth_date,
         } => {
-            let key = key_of(jid)?;
+            let key = key_of(conn, jid)?;
             ensure_user(conn, &key, now_ms, 99_999)?;
             diesel::sql_query("INSERT INTO user_pet_storage (user_key, pet_type, name, level, exp, hunger, attack, defense, luck, birth_date, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,0,0,'local')")
                 .bind::<Text, _>(&key).bind::<Text, _>(pet_type).bind::<Text, _>(name).bind::<BigInt, _>(*level).bind::<BigInt, _>(*exp).bind::<BigInt, _>(*hunger).bind::<Nullable<BigInt>, _>(*attack).bind::<Nullable<BigInt>, _>(*defense).bind::<Nullable<BigInt>, _>(*luck).bind::<BigInt, _>(*birth_date).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
@@ -865,7 +870,7 @@ fn apply_one(
             mark_row(conn, "user_pet_storage", &[("id", id.to_string())], now_ms)
         }
         Mutation::RemovePetStorage { jid, id } => {
-            let key = key_of(jid)?;
+            let key = key_of(conn, jid)?;
             diesel::sql_query("DELETE FROM user_pet_storage WHERE user_key = ?1 AND id = ?2")
                 .bind::<Text, _>(&key)
                 .bind::<BigInt, _>(*id)
@@ -879,7 +884,7 @@ fn apply_one(
             started_at,
             duration,
         } => {
-            let key = key_of(jid)?;
+            let key = key_of(conn, jid)?;
             ensure_user(conn, &key, now_ms, 99_999)?;
             diesel::sql_query("INSERT INTO user_expeditions (user_key, kind, started_at, duration, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,?5,0,0,'local')")
                 .bind::<Text, _>(&key).bind::<Text, _>(kind).bind::<BigInt, _>(*started_at).bind::<BigInt, _>(*duration).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
@@ -887,7 +892,7 @@ fn apply_one(
             mark_row(conn, "user_expeditions", &[("id", id.to_string())], now_ms)
         }
         Mutation::ClaimExpedition { jid, id } => {
-            let key = key_of(jid)?;
+            let key = key_of(conn, jid)?;
             diesel::sql_query("DELETE FROM user_expeditions WHERE user_key = ?1 AND id = ?2")
                 .bind::<Text, _>(&key)
                 .bind::<BigInt, _>(*id)
@@ -896,7 +901,7 @@ fn apply_one(
             mark_row(conn, "user_expeditions", &[("id", id.to_string())], now_ms)
         }
         Mutation::SetEnchant { jid, item, level } => {
-            let key = key_of(jid)?;
+            let key = key_of(conn, jid)?;
             ensure_user(conn, &key, now_ms, 99_999)?;
             diesel::sql_query("INSERT INTO user_enchants (user_key, item, level, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,0,0,'local') ON CONFLICT(user_key, item) DO UPDATE SET level=excluded.level")
                 .bind::<Text, _>(&key).bind::<Text, _>(item).bind::<BigInt, _>(*level).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
@@ -918,7 +923,7 @@ fn apply_one(
             date_key,
             claimed,
         } => {
-            let key = key_of(jid)?;
+            let key = key_of(conn, jid)?;
             ensure_user(conn, &key, now_ms, 99_999)?;
             diesel::sql_query("INSERT INTO user_daily_challenge (user_key, name, challenge_type, target, reward_gold, reward_exp, progress, date_key, claimed, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,0,0,'local') ON CONFLICT(user_key) DO UPDATE SET name=excluded.name, challenge_type=excluded.challenge_type, target=excluded.target, reward_gold=excluded.reward_gold, reward_exp=excluded.reward_exp, progress=excluded.progress, date_key=excluded.date_key, claimed=excluded.claimed")
                 .bind::<Text, _>(&key).bind::<Text, _>(name).bind::<Text, _>(challenge_type).bind::<BigInt, _>(*target).bind::<BigInt, _>(*reward_gold).bind::<BigInt, _>(*reward_exp).bind::<BigInt, _>(*progress).bind::<Text, _>(date_key).bind::<BigInt, _>(i64::from(*claimed)).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
@@ -929,7 +934,7 @@ fn apply_one(
             user_key,
             display_name,
         } => {
-            let key = key_of(user_key)?;
+            let key = key_of(conn, user_key)?;
             diesel::sql_query("INSERT INTO owner_users (user_key, display_name, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,0,0,'local') ON CONFLICT(user_key) DO UPDATE SET display_name=excluded.display_name")
                 .bind::<Text, _>(&key).bind::<Nullable<Text>, _>(display_name.clone()).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
             mark_row(conn, "owner_users", &[("user_key", key)], now_ms)
@@ -938,7 +943,7 @@ fn apply_one(
             user_key,
             expired_at,
         } => {
-            let key = key_of(user_key)?;
+            let key = key_of(conn, user_key)?;
             diesel::sql_query("INSERT INTO premium_users (user_key, expired_at, added_at, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,0,0,'local') ON CONFLICT(user_key) DO UPDATE SET expired_at=excluded.expired_at")
                 .bind::<Text, _>(&key).bind::<Nullable<BigInt>, _>(*expired_at).bind::<BigInt, _>(now_ms).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
             mark_row(conn, "premium_users", &[("user_key", key)], now_ms)
@@ -947,7 +952,7 @@ fn apply_one(
             user_key,
             expired_at,
         } => {
-            let key = key_of(user_key)?;
+            let key = key_of(conn, user_key)?;
             diesel::sql_query("INSERT INTO partner_users (user_key, expired_at, added_at, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,0,0,'local') ON CONFLICT(user_key) DO UPDATE SET expired_at=excluded.expired_at")
                 .bind::<Text, _>(&key).bind::<Nullable<BigInt>, _>(*expired_at).bind::<BigInt, _>(now_ms).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
             mark_row(conn, "partner_users", &[("user_key", key)], now_ms)
@@ -957,13 +962,13 @@ fn apply_one(
             reason,
             banned_at,
         } => {
-            let key = key_of(user_key)?;
+            let key = key_of(conn, user_key)?;
             diesel::sql_query("INSERT INTO banned_users (user_key, reason, banned_at, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,0,0,'local') ON CONFLICT(user_key) DO UPDATE SET reason=excluded.reason, banned_at=excluded.banned_at")
                 .bind::<Text, _>(&key).bind::<Nullable<Text>, _>(reason.clone()).bind::<BigInt, _>(*banned_at).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
             mark_row(conn, "banned_users", &[("user_key", key)], now_ms)
         }
         Mutation::DeleteBannedUser { user_key } => {
-            let key = key_of(user_key)?;
+            let key = key_of(conn, user_key)?;
             diesel::sql_query("DELETE FROM banned_users WHERE user_key = ?1")
                 .bind::<Text, _>(&key)
                 .execute(conn)
@@ -973,7 +978,9 @@ fn apply_one(
         Mutation::UpsertLidCache { lid, pn } => {
             diesel::sql_query("INSERT INTO lid_cache (lid, pn, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,0,0,'local') ON CONFLICT(lid) DO UPDATE SET pn=excluded.pn")
                 .bind::<Text, _>(lid).bind::<Text, _>(pn).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
-            mark_row(conn, "lid_cache", &[("lid", lid.clone())], now_ms)
+            mark_row(conn, "lid_cache", &[("lid", lid.clone())], now_ms)?;
+            super::merge::merge_lid_alias(conn, lid, pn, now_ms)?;
+            Ok(())
         }
         Mutation::SetGroupField { jid, field, value } => {
             let col = field.as_str();
@@ -1157,7 +1164,7 @@ fn apply_one(
         }
         Mutation::SnapshotBackup { .. } => Ok(()),
         Mutation::SetUser { jid, data } => {
-            let key = key_of(jid)?;
+            let key = key_of(conn, jid)?;
             ensure_user(conn, &key, now_ms, 99_999)?;
             let current = super::read::user_snapshot(conn, &key)
                 .map_err(err)?
@@ -1212,7 +1219,7 @@ fn apply_one(
             mark_row(conn, "groups", &[("chat_jid", key.clone())], now_ms)
         }
         Mutation::AddRpg { jid, key, amount } => {
-            let k = key_of(jid)?;
+            let k = key_of(conn, jid)?;
             ensure_user(conn, &k, now_ms, 99_999)?;
             diesel::sql_query("INSERT INTO user_rpg_misc (user_key, \"key\", kind, value_text, updated_at, revision, deleted, origin) VALUES (?1,?2,'int',?3,?4,0,0,'local') ON CONFLICT(user_key, \"key\") DO UPDATE SET value_text=CAST(COALESCE(CAST(user_rpg_misc.value_text AS INTEGER),0) + ?3 AS TEXT)")
                 .bind::<Text, _>(&k).bind::<Text, _>(key).bind::<Text, _>(amount.to_string()).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
@@ -1501,14 +1508,14 @@ fn apply_one(
             mark_row(conn, "clans", &[("id", loser_id.clone())], now_ms)
         }
         Mutation::SetUserAfk { jid, reason, since } => {
-            let k = key_of(jid)?;
+            let k = key_of(conn, jid)?;
             ensure_user(conn, &k, now_ms, 99_999)?;
             diesel::sql_query("INSERT INTO user_afk (user_key, reason, since, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,0,0,'local') ON CONFLICT(user_key) DO UPDATE SET reason=excluded.reason, since=excluded.since")
                 .bind::<Text, _>(&k).bind::<Text, _>(reason).bind::<BigInt, _>(*since).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
             mark_row(conn, "user_afk", &[("user_key", k)], now_ms)
         }
         Mutation::ClearUserAfk { jid } => {
-            let k = key_of(jid)?;
+            let k = key_of(conn, jid)?;
             diesel::sql_query("DELETE FROM user_afk WHERE user_key = ?1")
                 .bind::<Text, _>(&k)
                 .execute(conn)
@@ -1524,7 +1531,7 @@ fn apply_one(
             shooter,
             last_streamer,
         } => {
-            let k = key_of(jid)?;
+            let k = key_of(conn, jid)?;
             ensure_user(conn, &k, now_ms, 99_999)?;
             diesel::sql_query("INSERT INTO user_social (user_key, fun_partner_key, fun_tembak_target, fun_tembak_count, fun_ditolak_count, shooter, last_streamer, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,0,0,'local') ON CONFLICT(user_key) DO UPDATE SET fun_partner_key=excluded.fun_partner_key, fun_tembak_target=excluded.fun_tembak_target, fun_tembak_count=excluded.fun_tembak_count, fun_ditolak_count=excluded.fun_ditolak_count, shooter=excluded.shooter, last_streamer=excluded.last_streamer")
                 .bind::<Text, _>(&k).bind::<Nullable<Text>, _>(fun_partner_key.clone()).bind::<Nullable<Text>, _>(fun_tembak_target.clone())
@@ -1537,7 +1544,7 @@ fn apply_one(
             stat_key,
             value,
         } => {
-            let k = key_of(jid)?;
+            let k = key_of(conn, jid)?;
             ensure_user(conn, &k, now_ms, 99_999)?;
             diesel::sql_query("INSERT INTO user_stats (user_key, stat_key, value, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,0,0,'local') ON CONFLICT(user_key, stat_key) DO UPDATE SET value=excluded.value")
                 .bind::<Text, _>(&k).bind::<Text, _>(stat_key).bind::<BigInt, _>(*value).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
@@ -1554,7 +1561,7 @@ fn apply_one(
             progress,
             claimed,
         } => {
-            let k = key_of(jid)?;
+            let k = key_of(conn, jid)?;
             ensure_user(conn, &k, now_ms, 99_999)?;
             diesel::sql_query("INSERT INTO user_quests (user_key, quest_id, progress, claimed, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,?5,0,0,'local') ON CONFLICT(user_key, quest_id) DO UPDATE SET progress=excluded.progress, claimed=excluded.claimed")
                 .bind::<Text, _>(&k).bind::<Text, _>(quest_id).bind::<BigInt, _>(*progress).bind::<BigInt, _>(i64::from(*claimed)).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
@@ -1571,7 +1578,7 @@ fn apply_one(
             kind,
             value_text,
         } => {
-            let k = key_of(jid)?;
+            let k = key_of(conn, jid)?;
             ensure_user(conn, &k, now_ms, 99_999)?;
             diesel::sql_query("INSERT INTO user_rpg_misc (user_key, \"key\", kind, value_text, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,?5,0,0,'local') ON CONFLICT(user_key, \"key\") DO UPDATE SET kind=excluded.kind, value_text=excluded.value_text")
                 .bind::<Text, _>(&k).bind::<Text, _>(key).bind::<Text, _>(kind).bind::<Nullable<Text>, _>(value_text.clone()).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;

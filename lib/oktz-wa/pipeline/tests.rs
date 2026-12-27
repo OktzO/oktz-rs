@@ -9163,6 +9163,422 @@ fn relational_leaderboard_counts_bank_in_koin_ranking() {
 }
 
 #[test]
+fn pn_lid_alias_merge_sums_users_and_flushes_cache() {
+    let dir = std::env::temp_dir().join(format!("oktz-rel-lid-merge-{}", n()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let settings = dir.join("settings.json");
+    let ctx = StoreContext::open_relational(&settings).unwrap();
+    ctx.apply(
+        &[
+            Mutation::SetUser {
+                jid: "6281252763396@s.whatsapp.net".into(),
+                data: json!({
+                    "name": "PN",
+                    "koin": 2474770,
+                    "exp": 36150,
+                    "energi": 1000038,
+                    "rpg": { "bank": 1000000 },
+                    "inventory": { "wood": 3 }
+                }),
+            },
+            Mutation::SetUser {
+                jid: "185048682758267@lid".into(),
+                data: json!({
+                    "name": "LID",
+                    "koin": 100000,
+                    "exp": 1050,
+                    "energi": 99999,
+                    "rpg": { "bank": 0 },
+                    "inventory": { "wood": 2, "stone": 1 }
+                }),
+            },
+        ],
+        100,
+    )
+    .unwrap();
+    assert_eq!(ctx.user_entry("185048682758267@lid")["koin"], json!(100000));
+    assert_eq!(
+        ctx.user_entry("6281252763396@s.whatsapp.net")["koin"],
+        json!(2474770)
+    );
+
+    ctx.save_lid_pairs(
+        &[(
+            "185048682758267@lid".into(),
+            "6281252763396@s.whatsapp.net".into(),
+        )],
+        101,
+    );
+    assert_eq!(ctx.cache_capacities(), (0, 0, false));
+    let pn = ctx.user_entry("6281252763396@s.whatsapp.net");
+    assert_eq!(pn["koin"], json!(2574770));
+    assert_eq!(pn["exp"], json!(37200));
+    assert_eq!(pn["rpg"]["bank"], json!(1000000));
+    assert_eq!(pn["inventory"]["wood"], json!(5));
+    assert_eq!(pn["inventory"]["stone"], json!(1));
+    assert_eq!(pn["lid"], json!("185048682758267"));
+    assert_eq!(
+        ctx.user_entry("185048682758267@lid")["koin"],
+        json!(2574770),
+        "baca LID setelah mapping harus resolve ke PN"
+    );
+
+    ctx.apply(
+        &[Mutation::AdjustKoin {
+            jid: "185048682758267@lid".into(),
+            delta: 500,
+        }],
+        102,
+    )
+    .unwrap();
+    assert_eq!(
+        ctx.user_entry("6281252763396@s.whatsapp.net")["koin"],
+        json!(2575270)
+    );
+    let snap = ctx
+        .leaderboard("koin", "6281252763396@s.whatsapp.net", 10)
+        .unwrap();
+    assert_eq!(snap.rows.len(), 1);
+    assert_eq!(snap.rows[0].jid, "6281252763396");
+    assert_eq!(snap.total_users, 1);
+    assert_eq!(table_count(&dir.join("oktz.db"), "users"), 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn pn_lid_merge_covers_child_tables() {
+    let dir = std::env::temp_dir().join(format!("oktz-rel-lid-children-{}", n()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let settings = dir.join("settings.json");
+    let ctx = StoreContext::open_relational(&settings).unwrap();
+    ctx.apply(
+        &[
+            Mutation::SetUser {
+                jid: "6281252763396@s.whatsapp.net".into(),
+                data: json!({
+                    "name": "Balqis", "koin": 2474770, "saldo": 10, "exp": 36150,
+                    "energi": 1000038, "isPremium": true,
+                    "rpg": {
+                        "stamina": 80, "maxStamina": 110, "health": 100, "maxHealth": 110,
+                        "mana": 90, "maxMana": 105, "attack": 12, "defense": 7, "luck": 9,
+                        "bank": 1000000, "spouse": "628111@s.whatsapp.net", "marriedAt": 123,
+                        "love": 5, "guildId": "g1", "lastHourly": 100,
+                        "garden": {"maxPlots": 5, "plots": [{"crop": "wood", "plantedAt": 111}]},
+                        "pet": {"type": "cat", "name": "Milo", "level": 2, "exp": 10,
+                                "hunger": 50, "stats": {"attack": 3, "defense": 2, "luck": 1}},
+                        "enchants": {"sword": 2},
+                        "dailyChallenge": {"name": "D1", "type": "daily", "target": 10,
+                            "reward": {"gold": 100, "exp": 50}, "progress": 2,
+                            "date": "2026-12-27", "claimed": false},
+                        "miscStat": 5
+                    },
+                    "inventory": {"wood": 3, "stone": 1},
+                    "settings": {"levelupNotif": true, "rpgLevelupNotif": false},
+                    "unlockedFeatures": ["a", "b"],
+                    "access": [{"cmd": "x", "expired": null}],
+                    "cooldowns": {"cmd": 500},
+                    "afk": {"reason": "pn", "since": 1}
+                }),
+            },
+            Mutation::SetUser {
+                jid: "185048682758267@lid".into(),
+                data: json!({
+                    "name": "LID", "koin": 100000, "saldo": 5, "exp": 1050,
+                    "energi": 99999,
+                    "rpg": {
+                        "maxStamina": 100, "attack": 15, "bank": 500,
+                        "garden": {"maxPlots": 3, "plots": [{"crop": "iron", "plantedAt": 222}]},
+                        "enchants": {"sword": 4, "shield": 1},
+                        "dailyChallenge": {"name": "D2", "type": "daily", "target": 5,
+                            "reward": {"gold": 1, "exp": 1}, "progress": 4,
+                            "date": "2026-12-26", "claimed": true},
+                        "miscStat": 7
+                    },
+                    "inventory": {"wood": 2, "iron": 4},
+                    "settings": {"levelupNotif": false, "rpgLevelupNotif": true},
+                    "unlockedFeatures": ["b", "c"],
+                    "access": [{"cmd": "x", "expired": 999}, {"cmd": "y", "expired": null}],
+                    "cooldowns": {"cmd": 700, "other": 100},
+                    "afk": {"reason": "lid", "since": 2}
+                }),
+            },
+        ],
+        100,
+    )
+    .unwrap();
+    ctx.save_lid_pairs(
+        &[(
+            "185048682758267@lid".into(),
+            "6281252763396@s.whatsapp.net".into(),
+        )],
+        101,
+    );
+    let u = ctx.user_entry("6281252763396@s.whatsapp.net");
+    assert_eq!(u["koin"], json!(2574770));
+    assert_eq!(u["saldo"], json!(15));
+    assert_eq!(u["exp"], json!(37200));
+    assert_eq!(u["energi"], json!(1000038));
+    assert_eq!(u["rpg"]["bank"], json!(1000500));
+    assert_eq!(u["rpg"]["attack"], json!(15));
+    assert_eq!(u["rpg"]["maxStamina"], json!(110));
+    assert_eq!(u["rpg"]["spouse"], json!("628111@s.whatsapp.net"));
+    assert_eq!(u["rpg"]["garden"]["maxPlots"], json!(5));
+    assert_eq!(u["rpg"]["enchants"]["sword"], json!(4));
+    assert_eq!(u["rpg"]["enchants"]["shield"], json!(1));
+    assert_eq!(u["rpg"]["miscStat"], json!(12));
+    assert_eq!(u["inventory"]["wood"], json!(5));
+    assert_eq!(u["inventory"]["iron"], json!(4));
+    let features: Vec<&str> = u["unlockedFeatures"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|v| v.as_str())
+        .collect();
+    assert!(features.contains(&"a") && features.contains(&"b") && features.contains(&"c"));
+    let access = u["access"].as_array().unwrap();
+    let x = access.iter().find(|a| a["cmd"] == json!("x")).unwrap();
+    assert_eq!(x["expired"], Value::Null);
+    assert!(access.iter().any(|a| a["cmd"] == json!("y")));
+    assert_eq!(u["cooldowns"]["cmd"], json!(700));
+    assert_eq!(u["cooldowns"]["other"], json!(100));
+    assert_eq!(u["afk"]["reason"], json!("pn"));
+    assert_eq!(u["settings"]["levelupNotif"], json!(true));
+    assert_eq!(u["settings"]["rpgLevelupNotif"], json!(true));
+    assert_eq!(table_count(&dir.join("oktz.db"), "users"), 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn pn_lid_merge_only_lid_creates_pn_and_marks_tombstones() {
+    use diesel::RunQueryDsl as _;
+    let dir = std::env::temp_dir().join(format!("oktz-rel-lid-only-{}", n()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let settings = dir.join("settings.json");
+    let ctx = StoreContext::open_relational(&settings).unwrap();
+    ctx.apply(
+        &[Mutation::SetUser {
+            jid: "9998887771@lid".into(),
+            data: json!({ "koin": 100, "inventory": { "wood": 2 } }),
+        }],
+        10,
+    )
+    .unwrap();
+    ctx.save_lid_pairs(
+        &[(
+            "9998887771@lid".into(),
+            "628999888777@s.whatsapp.net".into(),
+        )],
+        11,
+    );
+    let u = ctx.user_entry("628999888777@s.whatsapp.net");
+    assert_eq!(u["koin"], json!(100));
+    assert_eq!(u["lid"], json!("9998887771"));
+    assert_eq!(u["inventory"]["wood"], json!(2));
+    assert_eq!(table_count(&dir.join("oktz.db"), "users"), 1);
+
+    #[derive(diesel::QueryableByName)]
+    struct Row {
+        #[diesel(sql_type = diesel::sql_types::Text)]
+        op: String,
+    }
+    let mut conn = <diesel::sqlite::SqliteConnection as diesel::connection::Connection>::establish(
+        dir.join("oktz.db").to_str().unwrap(),
+    )
+    .unwrap();
+    diesel::sql_query("PRAGMA busy_timeout = 5000")
+        .execute(&mut conn)
+        .unwrap();
+    let rows: Vec<Row> = diesel::sql_query(
+        "SELECT op FROM sync_outbox WHERE table_name='users' AND row_key='user_key=lid:9998887771'",
+    )
+    .load(&mut conn)
+    .unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].op, "delete");
+    let tomb: Vec<Row> = diesel::sql_query(
+        "SELECT row_key AS op FROM sync_tombstones WHERE table_name='users' AND row_key='user_key=lid:9998887771'",
+    )
+    .load(&mut conn)
+    .unwrap();
+    assert_eq!(tomb.len(), 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn pn_lid_merge_cleans_status_and_membership_tables() {
+    use diesel::RunQueryDsl as _;
+    let dir = std::env::temp_dir().join(format!("oktz-rel-lid-status-{}", n()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let settings = dir.join("settings.json");
+    let ctx = StoreContext::open_relational(&settings).unwrap();
+    ctx.apply(
+        &[
+            Mutation::SetUser {
+                jid: "6281252763396@s.whatsapp.net".into(),
+                data: json!({ "koin": 10 }),
+            },
+            Mutation::SetUser {
+                jid: "185048682758267@lid".into(),
+                data: json!({ "koin": 5 }),
+            },
+        ],
+        10,
+    )
+    .unwrap();
+    {
+        let mut c =
+            <diesel::sqlite::SqliteConnection as diesel::connection::Connection>::establish(
+                dir.join("oktz.db").to_str().unwrap(),
+            )
+            .unwrap();
+        diesel::sql_query("PRAGMA busy_timeout = 5000")
+            .execute(&mut c)
+            .unwrap();
+        for sql in [
+            "INSERT INTO owner_users (user_key, display_name, updated_at, revision, deleted, origin) VALUES ('6281252763396','',1,1,0,'migrate'), ('lid:185048682758267','Owner',1,1,0,'migrate')",
+            "INSERT INTO premium_users (user_key, expired_at, added_at, updated_at, revision, deleted, origin) VALUES ('6281252763396',100,50,1,1,0,'migrate'), ('lid:185048682758267',200,20,1,1,0,'migrate')",
+            "INSERT INTO banned_users (user_key, reason, banned_at, updated_at, revision, deleted, origin) VALUES ('lid:185048682758267','spam',7,1,1,0,'migrate')",
+            "INSERT INTO guilds (id, name, leader_key, treasury, level, exp, created_at, updated_at, revision, deleted, origin) VALUES ('g1','G','6281252763396',0,1,0,1,1,1,0,'migrate')",
+            "INSERT INTO clans (id, name, leader_key, emblem, level, exp, wins, losses, created_at, updated_at, revision, deleted, origin) VALUES ('c1','C','6281252763396','e',1,0,0,0,1,1,1,0,'migrate')",
+            "INSERT INTO groups (chat_jid, jid, name, updated_at, revision, deleted, origin) VALUES ('120@g.us','120@g.us','Grup',1,1,0,'migrate')",
+            "INSERT INTO guild_members (guild_id, user_key, joined_at, updated_at, revision, deleted, origin) VALUES ('g1','lid:185048682758267',1,1,1,0,'migrate')",
+            "INSERT INTO clan_members (clan_id, user_key, joined_at, updated_at, revision, deleted, origin) VALUES ('c1','lid:185048682758267',1,1,1,0,'migrate')",
+            "INSERT INTO group_chat_stats (chat_jid, user_key, messages, updated_at, revision, deleted, origin) VALUES ('120@g.us','6281252763396',10,1,1,0,'migrate'), ('120@g.us','lid:185048682758267',5,1,1,0,'migrate')",
+            "INSERT INTO group_muted_members (chat_jid, user_key, updated_at, revision, deleted, origin) VALUES ('120@g.us','lid:185048682758267',1,1,0,'migrate')",
+            "INSERT INTO cpanel_role_entries (role_id, user_key, added_at, updated_at, revision, deleted, origin) VALUES ('r1','lid:185048682758267',1,1,1,0,'migrate')",
+            "INSERT INTO legacy_sellers (user_key, panel, added_at, updated_at, revision, deleted, origin) VALUES ('lid:185048682758267','p',1,1,1,0,'migrate')",
+            "INSERT INTO group_warnings (chat_jid, user_key, reason, created_by, created_at, updated_at, revision, deleted, origin) VALUES ('120@g.us','lid:185048682758267','r','lid:185048682758267',1,1,1,0,'migrate')",
+        ] {
+            diesel::sql_query(sql).execute(&mut c).unwrap();
+        }
+    }
+    ctx.save_lid_pairs(
+        &[(
+            "185048682758267@lid".into(),
+            "6281252763396@s.whatsapp.net".into(),
+        )],
+        20,
+    );
+    let mut c = <diesel::sqlite::SqliteConnection as diesel::connection::Connection>::establish(
+        dir.join("oktz.db").to_str().unwrap(),
+    )
+    .unwrap();
+    diesel::sql_query("PRAGMA busy_timeout = 5000")
+        .execute(&mut c)
+        .unwrap();
+    #[derive(diesel::QueryableByName)]
+    struct Txt {
+        #[diesel(sql_type = diesel::sql_types::Text)]
+        v: String,
+    }
+    #[derive(diesel::QueryableByName)]
+    struct Num {
+        #[diesel(sql_type = diesel::sql_types::BigInt)]
+        n: i64,
+    }
+    let owner: Vec<Txt> = diesel::sql_query("SELECT display_name AS v FROM owner_users")
+        .load(&mut c)
+        .unwrap();
+    assert_eq!(owner.len(), 1);
+    assert_eq!(owner[0].v, "Owner");
+    let prem: Vec<Num> = diesel::sql_query("SELECT expired_at AS n FROM premium_users")
+        .load(&mut c)
+        .unwrap();
+    assert_eq!(prem.len(), 1);
+    assert_eq!(prem[0].n, 200);
+    let banned: Vec<Txt> = diesel::sql_query("SELECT user_key AS v FROM banned_users")
+        .load(&mut c)
+        .unwrap();
+    assert_eq!(banned[0].v, "6281252763396");
+    let stats: Vec<Num> = diesel::sql_query(
+        "SELECT messages AS n FROM group_chat_stats WHERE user_key='6281252763396'",
+    )
+    .load(&mut c)
+    .unwrap();
+    assert_eq!(stats.len(), 1);
+    assert_eq!(stats[0].n, 15);
+    for sql in [
+        "SELECT COUNT(*) AS n FROM guild_members WHERE user_key='6281252763396'",
+        "SELECT COUNT(*) AS n FROM clan_members WHERE user_key='6281252763396'",
+        "SELECT COUNT(*) AS n FROM group_muted_members WHERE user_key='6281252763396'",
+        "SELECT COUNT(*) AS n FROM cpanel_role_entries WHERE user_key='6281252763396'",
+        "SELECT COUNT(*) AS n FROM legacy_sellers WHERE user_key='6281252763396'",
+        "SELECT COUNT(*) AS n FROM group_warnings WHERE user_key='6281252763396'",
+    ] {
+        let r: Vec<Num> = diesel::sql_query(sql).load(&mut c).unwrap();
+        assert_eq!(r[0].n, 1, "row hilang sesudah merge: {sql}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn boot_cleanup_merges_preexisting_mapped_lid_rows() {
+    use diesel::RunQueryDsl as _;
+    let dir = std::env::temp_dir().join(format!("oktz-rel-lid-boot-{}", n()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let settings = dir.join("settings.json");
+    {
+        let ctx = StoreContext::open_relational(&settings).unwrap();
+        ctx.apply(
+            &[
+                Mutation::SetUser {
+                    jid: "6281252763396@s.whatsapp.net".into(),
+                    data: json!({ "koin": 2474770, "rpg": { "bank": 1000000 } }),
+                },
+                Mutation::SetUser {
+                    jid: "185048682758267@lid".into(),
+                    data: json!({ "koin": 100000, "inventory": { "wood": 2 } }),
+                },
+            ],
+            100,
+        )
+        .unwrap();
+    }
+    {
+        let mut conn =
+            <diesel::sqlite::SqliteConnection as diesel::connection::Connection>::establish(
+                dir.join("oktz.db").to_str().unwrap(),
+            )
+            .unwrap();
+        diesel::sql_query("PRAGMA busy_timeout = 5000")
+            .execute(&mut conn)
+            .unwrap();
+        diesel::sql_query(
+            "INSERT INTO lid_cache (lid, pn, updated_at, revision, deleted, origin) VALUES ('185048682758267','6281252763396',1,1,0,'migrate')",
+        )
+        .execute(&mut conn)
+        .unwrap();
+    }
+    let ctx = StoreContext::open_relational(&settings).unwrap();
+    assert_eq!(
+        ctx.user_entry("6281252763396@s.whatsapp.net")["koin"],
+        json!(2574770)
+    );
+    assert_eq!(
+        ctx.user_entry("6281252763396@s.whatsapp.net")["lid"],
+        json!("185048682758267")
+    );
+    assert_eq!(
+        ctx.user_entry("6281252763396@s.whatsapp.net")["inventory"]["wood"],
+        json!(2)
+    );
+    assert_eq!(table_count(&dir.join("oktz.db"), "users"), 1);
+    drop(ctx);
+    let ctx = StoreContext::open_relational(&settings).unwrap();
+    assert_eq!(
+        ctx.user_entry("6281252763396@s.whatsapp.net")["koin"],
+        json!(2574770)
+    );
+    assert_eq!(table_count(&dir.join("oktz.db"), "users"), 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn concurrent_relational_apply_does_not_lose_snapshot_rows() {
     let dir = std::env::temp_dir().join(format!("oktz-rel-race-{}", n()));
     let _ = std::fs::remove_dir_all(&dir);

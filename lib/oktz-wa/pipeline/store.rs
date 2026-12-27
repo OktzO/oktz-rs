@@ -8,6 +8,7 @@ use diesel::connection::Connection;
 mod schema;
 pub use schema::{SCHEMA_VERSION, assert_relational_schema, create_schema};
 mod legacy_json;
+mod merge;
 mod migrate;
 mod mutations;
 mod read;
@@ -593,8 +594,16 @@ impl StoreContext {
         create_schema(&mut conn).map_err(|e| anyhow::anyhow!("schema: {e}"))?;
         super::store::schema::assert_relational_schema(&mut conn)
             .map_err(|e| anyhow::anyhow!("schema relasional tidak valid: {e}"))?;
+        let merged = merge::merge_all_lid_duplicates(&mut conn, crate::pipeline::now_ms())
+            .map_err(|e| anyhow::anyhow!("merge PN/LID gagal: {e}"))?;
+        if merged > 0 {
+            let _ = diesel::sql_query("PRAGMA shrink_memory").execute(&mut conn);
+        }
         let store = JsonStore::empty(settings_path);
         let mut ctx = Self::new(Arc::new(store));
+        if merged > 0 {
+            ctx.dirty.store(true, std::sync::atomic::Ordering::Release);
+        }
         ctx.relational = Some(Arc::new(Mutex::new(conn)));
         Ok(ctx)
     }
@@ -852,6 +861,9 @@ impl StoreContext {
         let clear_groups = mutations
             .iter()
             .any(|m| matches!(m, Mutation::ClearGroups | Mutation::ClearAllBotData));
+        let alias_touched = mutations
+            .iter()
+            .any(|m| matches!(m, Mutation::UpsertLidCache { .. }));
         let mut settings_changed = mutations.iter().any(|m| {
             matches!(
                 m,
@@ -923,6 +935,9 @@ impl StoreContext {
         }
         self.cache_epoch
             .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        if alias_touched && users_changed.iter().any(|k| k.starts_with("lid:")) {
+            self.clear_caches();
+        }
         self.dirty.store(true, std::sync::atomic::Ordering::Release);
         *self.totals.lock().unwrap_or_else(|e| e.into_inner()) = None;
         Ok(mutations.len())
@@ -1032,11 +1047,6 @@ impl StoreContext {
         Ok(n)
     }
 
-    pub(crate) fn reload_relational_snapshot(&self) -> anyhow::Result<()> {
-        self.invalidate_all_caches();
-        Ok(())
-    }
-
     fn invalidate_all_caches(&self) {
         self.user_cache
             .lock()
@@ -1090,8 +1100,15 @@ impl StoreContext {
             return Ok(());
         };
         sync::boot_merge_relational_shared(rel, turso, conn).await?;
-        self.reload_relational_snapshot()
-            .map_err(|e| oktz_core::error::Error::Config(e.to_string()))?;
+        let merged = {
+            let mut c = rel.lock().unwrap_or_else(|e| e.into_inner());
+            merge::merge_all_lid_duplicates(&mut c, crate::pipeline::now_ms())
+                .map_err(|e| oktz_core::error::Error::Config(e.to_string()))?
+        };
+        if merged > 0 {
+            self.mark_dirty_turso();
+        }
+        self.clear_caches();
         Ok(())
     }
 
@@ -1944,7 +1961,20 @@ impl RouterContext for StoreContext {
 }
 
 impl StoreContext {
+    fn canonical_key(&self, key: &str) -> String {
+        if !key.starts_with("lid:") {
+            return key.to_string();
+        }
+        let Some(rel) = &self.relational else {
+            return key.to_string();
+        };
+        let mut c = rel.lock().unwrap_or_else(|e| e.into_inner());
+        merge::resolve_key(&mut c, key).unwrap_or_else(|_| key.to_string())
+    }
+
     fn user_by_key(&self, key: &str) -> Value {
+        let canonical = self.canonical_key(key);
+        let key = canonical.as_str();
         if let Some(rel) = &self.relational {
             if let Some(v) = self
                 .user_cache
@@ -2021,7 +2051,7 @@ impl StoreContext {
     }
 
     pub fn user_exp(&self, sender: &str) -> Option<i64> {
-        let key = normalize_user_key(sender)?;
+        let key = self.canonical_key(&normalize_user_key(sender)?);
         if let Some(rel) = &self.relational {
             if let Some(v) = self
                 .user_cache
@@ -2042,7 +2072,7 @@ impl StoreContext {
     }
 
     pub fn user_energi(&self, sender: &str) -> Option<i64> {
-        let key = normalize_user_key(sender)?;
+        let key = self.canonical_key(&normalize_user_key(sender)?);
         if let Some(rel) = &self.relational {
             if let Some(v) = self
                 .user_cache
@@ -2187,7 +2217,7 @@ impl StoreContext {
         limit: usize,
     ) -> Option<oktz_plugin_api::LeaderboardSnapshot> {
         let rel = self.relational.as_ref()?;
-        let me_key = normalize_user_key(me);
+        let me_key = normalize_user_key(me).map(|k| self.canonical_key(&k));
         let mut c = rel.lock().unwrap_or_else(|e| e.into_inner());
         read::leaderboard(&mut c, field, me_key.as_deref(), limit).ok()
     }
