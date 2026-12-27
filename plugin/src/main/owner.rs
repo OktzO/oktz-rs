@@ -115,10 +115,7 @@ fn owner_text(ctx: &Ctx, numbers: &[String]) -> String {
 fn jadibot_owner_reply(ctx: &Ctx, premium: &str) -> Reply {
     let premium_nama = premium_owner_name(ctx, premium);
     let premium_digits = digits(premium);
-    let mut contacts = vec![vcard_named(
-        premium,
-        &format!("{premium_nama} (Premium💎)"),
-    )];
+    let mut contacts = vec![vcard_named(premium, &format!("{premium_nama} (Premium💎)"))];
     for n in owner_numbers(ctx)
         .into_iter()
         .filter(|n| digits(n) != premium_digits)
@@ -292,9 +289,7 @@ mod tests {
 
     #[test]
     fn jadibot_owner_owner_type_two_tetap_satu_stack() {
-        let c = ctx_jadibot(
-            serde_json::json!({"ownerType": 2, "ownerNames": {"628111": "Zee"}}),
-        );
+        let c = ctx_jadibot(serde_json::json!({"ownerType": 2, "ownerNames": {"628111": "Zee"}}));
         let r = owner(c);
         let Reply::Sequence(list) = r else {
             panic!("harus sequence: {r:?}");
