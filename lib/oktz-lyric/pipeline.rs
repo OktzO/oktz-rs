@@ -191,6 +191,51 @@ fn load_probe(dir: &Path) -> Option<ProbeData> {
     serde_json::from_slice(&raw).ok()
 }
 
+fn align_or_lrc(
+    python: &Path,
+    part: &Path,
+    lrc: Option<&Lyrics>,
+    dir: &Path,
+    start: f64,
+) -> Result<(Alignment, Option<f32>), String> {
+    match align_lyrics(python, part, lrc, dir, start) {
+        Ok(aligned) => {
+            let (lines, ok) = verify_alignment(&aligned, lrc);
+            Ok((
+                Alignment {
+                    lang: aligned.lang,
+                    lines,
+                },
+                ok,
+            ))
+        }
+        Err(e) => {
+            let Some(lrc) = lrc else {
+                return Err(e);
+            };
+            tracing::warn!(error = %e, "alignment AI gagal; pakai timing LRC");
+            let text = lrc
+                .lines
+                .iter()
+                .map(|l| l.text.as_str())
+                .collect::<Vec<_>>()
+                .join(" ");
+            let empty = Alignment {
+                lang: crate::align::detect_lang(&text),
+                lines: Vec::new(),
+            };
+            let (lines, _) = verify_alignment(&empty, Some(lrc));
+            Ok((
+                Alignment {
+                    lang: empty.lang,
+                    lines,
+                },
+                Some(-1.0),
+            ))
+        }
+    }
+}
+
 pub fn run_probe(spec: &JobSpec, cfg: &PipelineConfig) -> Result<ProbeData, String> {
     let dir = &spec.work_dir;
     std::fs::create_dir_all(dir).map_err(|e| format!("create work dir: {e}"))?;
@@ -226,13 +271,8 @@ pub fn run_probe(spec: &JobSpec, cfg: &PipelineConfig) -> Result<ProbeData, Stri
             None => download_audio(&cfg.yt_dlp, &song.url, dir)?,
         };
         let part = trim_audio(&cfg.ffmpeg, &audio, spec.start, spec.end, dir)?;
-        let aligned = align_lyrics(&cfg.python, &part, lrc_wide.as_ref(), dir, spec.start)?;
-        let (lines, ok) = verify_alignment(&aligned, lrc_wide.as_ref());
-        alignment = Alignment {
-            lang: aligned.lang.clone(),
-            lines,
-        };
-        sync_ok = ok;
+        (alignment, sync_ok) =
+            align_or_lrc(&cfg.python, &part, lrc_wide.as_ref(), dir, spec.start)?;
         let built = TextProcessor::new().build_words(
             &alignment.lines,
             alignment.lang.as_deref(),
@@ -349,13 +389,8 @@ pub fn run_render(
     }
     if alignment.lines.is_empty() {
         let part = trim_audio(&cfg.ffmpeg, &audio, spec.start, spec.end, dir)?;
-        let aligned = align_lyrics(&cfg.python, &part, lrc_wide.as_ref(), dir, spec.start)?;
-        let (lines, ok) = verify_alignment(&aligned, lrc_wide.as_ref());
-        alignment = Alignment {
-            lang: aligned.lang.clone(),
-            lines,
-        };
-        sync_ok = ok;
+        (alignment, sync_ok) =
+            align_or_lrc(&cfg.python, &part, lrc_wide.as_ref(), dir, spec.start)?;
     }
     let built = TextProcessor::new().build_words(
         &alignment.lines,
@@ -564,6 +599,48 @@ mod tests {
             PathBuf::from("nope")
         );
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn align_falls_back_to_lrc_when_stable_ts_missing() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("oktz-lyric-align-fb-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let py = dir.join("fake-python");
+        std::fs::write(
+            &py,
+            "#!/bin/sh\necho \"ModuleNotFoundError: No module named 'stable_whisper'\" >&2\nexit 1\n",
+        )
+        .unwrap();
+        let mut perm = std::fs::metadata(&py).unwrap().permissions();
+        perm.set_mode(0o755);
+        std::fs::set_permissions(&py, perm).unwrap();
+        let part = dir.join("part.mp3");
+        std::fs::write(&part, b"x").unwrap();
+        let lrc = Lyrics {
+            title: "t".into(),
+            artist: "a".into(),
+            duration: Some(10.0),
+            lines: vec![
+                crate::input::LrcLine {
+                    time: 1.0,
+                    text: "abc".into(),
+                },
+                crate::input::LrcLine {
+                    time: 3.0,
+                    text: "de".into(),
+                },
+            ],
+        };
+        let (al, ok) = align_or_lrc(&py, &part, Some(&lrc), &dir, 0.0).unwrap();
+        assert_eq!(al.lines.len(), 2);
+        assert_eq!(al.lines[0].chars.len(), 3);
+        assert_eq!(ok, Some(-1.0));
+        assert!((al.lines[0].chars[0][0] - 1.0).abs() < 1e-6);
+        let err = align_or_lrc(&py, &part, None, &dir, 0.0).unwrap_err();
+        assert!(err.contains("stable-ts"), "{err}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

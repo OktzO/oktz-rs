@@ -113,7 +113,7 @@ pub fn trim_audio(
     Ok(out)
 }
 
-fn guess_lang(text: &str) -> Option<String> {
+pub fn detect_lang(text: &str) -> Option<String> {
     if text.chars().any(|c| ('\u{3040}'..='\u{30ff}').contains(&c)) {
         Some("ja".into())
     } else if text.chars().any(|c| ('\u{ac00}'..='\u{d7a3}').contains(&c)) {
@@ -141,7 +141,7 @@ pub fn align_lyrics(
     std::fs::write(&py, ALIGN_PY).map_err(|e| format!("tulis align.py: {e}"))?;
     let cfg = AlignCfg {
         audio: audio.to_string_lossy().into_owned(),
-        lang: guess_lang(&lines.join(" ")),
+        lang: detect_lang(&lines.join(" ")),
         lines,
         out: out.to_string_lossy().into_owned(),
         model: std::env::var("LYRICS_WHISPER_MODEL").unwrap_or_else(|_| "base".into()),
@@ -160,7 +160,7 @@ pub fn align_lyrics(
         py.to_string_lossy().into_owned(),
         cfg_path.to_string_lossy().into_owned(),
     ];
-    run_cmd(
+    if let Err(e) = run_cmd(
         python,
         &args,
         Duration::from_secs(240),
@@ -171,7 +171,17 @@ pub fn align_lyrics(
             ("OPENBLAS_NUM_THREADS", "2"),
             ("NUMEXPR_NUM_THREADS", "2"),
         ],
-    )?;
+    ) {
+        if e.contains("stable_whisper") && e.contains("No module named") {
+            return Err(if lrc.is_some() {
+                "stable-ts tidak terpasang di Python".into()
+            } else {
+                "Lirik sinkron tidak ditemukan dan alignment AI (stable-ts) tidak terpasang di Python"
+                    .into()
+            });
+        }
+        return Err(e);
+    }
     let raw = std::fs::read(&out).map_err(|e| format!("baca align.json: {e}"))?;
     serde_json::from_slice(&raw).map_err(|e| format!("parse align.json: {e}"))
 }

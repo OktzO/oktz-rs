@@ -375,6 +375,7 @@ fn schedule_cleanup(dir: PathBuf) {
 fn caption(result: &JobResult) -> String {
     let sync = match result.sync_ok {
         None => "lirik didengar AI (bisa ada salah kata)".to_string(),
+        Some(ok) if ok < 0.0 => "lirik sinkron pakai timestamp LRC".to_string(),
         Some(ok) => {
             let pct = (ok * 100.0).round() as u32;
             format!("{pct}% baris cocok langsung dengan suara")
