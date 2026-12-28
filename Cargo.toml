@@ -39,6 +39,7 @@ oktz-core = { path = "lib/oktz-core" }
 oktz-store = { path = "lib/oktz-store" }
 oktz-wa = { path = "lib/oktz-wa" }
 oktz-plugin-api = { path = "lib/oktz-plugin-api" }
+oktz-lyric = { path = "lib/oktz-lyric" }
 oktz-router = { path = "lib/oktz-router" }
 # Crate plugin harus ikut ter-link ke binary; tanpa ini `linkme` mendaftarkan
 # nol plugin dan `all_plugins()` melaporkan angka yang menipu.
