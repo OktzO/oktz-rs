@@ -13,6 +13,7 @@ use crate::text::norm_text;
 pub struct ImageSet {
     pub files: Vec<PathBuf>,
     pub source: String,
+    pub prepared: Vec<PreparedImage>,
 }
 
 #[derive(Debug, Clone)]
@@ -119,6 +120,20 @@ pub fn load_prepared_from_files(
     out.into_iter().map(|(_, i)| i).collect()
 }
 
+fn finish_set(prepared: Vec<PreparedImage>, dir: &Path, prefix: &str, source: &str) -> ImageSet {
+    let mut files = Vec::with_capacity(prepared.len());
+    for (i, img) in prepared.iter().enumerate() {
+        let p = dir.join(format!("{prefix}-{i}.png"));
+        let _ = img.image.save(&p);
+        files.push(p);
+    }
+    ImageSet {
+        files,
+        source: source.to_string(),
+        prepared,
+    }
+}
+
 pub fn resolve_theme_images(
     theme: &str,
     width: u32,
@@ -131,17 +146,7 @@ pub fn resolve_theme_images(
     let local_dir = assets_root.join("assets").join("anime").join(slug(theme));
     let local = load_prepared_from_files(&list_images(&local_dir), width, height, 12, false);
     if local.len() >= 4 {
-        let files: Vec<PathBuf> = (0..local.len())
-            .map(|i| {
-                let p = dir.join(format!("local-{i}.png"));
-                let _ = local[i].image.save(&p);
-                p
-            })
-            .collect();
-        return Ok(ImageSet {
-            files,
-            source: "folder sendiri".into(),
-        });
+        return Ok(finish_set(local, dir, "local", "folder sendiri"));
     }
     let pin = dir.join("pin");
     let _ = std::fs::create_dir_all(&pin);
@@ -177,17 +182,7 @@ pub fn resolve_theme_images(
     files.extend(list_images(&local_dir));
     let prepared = load_prepared_from_files(&files, width, height, 12, false);
     if prepared.len() >= 3 {
-        let out: Vec<PathBuf> = (0..prepared.len())
-            .map(|i| {
-                let p = dir.join(format!("pin-{i}.png"));
-                let _ = prepared[i].image.save(&p);
-                p
-            })
-            .collect();
-        return Ok(ImageSet {
-            files: out,
-            source: "Pinterest".into(),
-        });
+        return Ok(finish_set(prepared, dir, "pin", "Pinterest"));
     }
     // Jikan fallback
     if let Ok(hit) = jikan_first(agent, theme) {
@@ -203,31 +198,11 @@ pub fn resolve_theme_images(
         }
         let prepared = load_prepared_from_files(&saved, width, height, 12, false);
         if !prepared.is_empty() {
-            let out: Vec<PathBuf> = (0..prepared.len())
-                .map(|i| {
-                    let p = dir.join(format!("malp-{i}.png"));
-                    let _ = prepared[i].image.save(&p);
-                    p
-                })
-                .collect();
-            return Ok(ImageSet {
-                files: out,
-                source: "Pinterest/MyAnimeList".into(),
-            });
+            return Ok(finish_set(prepared, dir, "malp", "Pinterest/MyAnimeList"));
         }
     }
     if !prepared.is_empty() {
-        let out: Vec<PathBuf> = (0..prepared.len())
-            .map(|i| {
-                let p = dir.join(format!("img-{i}.png"));
-                let _ = prepared[i].image.save(&p);
-                p
-            })
-            .collect();
-        return Ok(ImageSet {
-            files: out,
-            source: "Pinterest/MyAnimeList".into(),
-        });
+        return Ok(finish_set(prepared, dir, "img", "Pinterest/MyAnimeList"));
     }
     Err(format!(
         "Gambar \"{theme}\" tidak ketemu. Isi folder assets/anime/{}/",

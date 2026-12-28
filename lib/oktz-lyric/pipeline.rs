@@ -361,11 +361,7 @@ pub fn run_render(
             &cfg.gallery_dl,
             &cwd,
         )?;
-        let mut imgs = Vec::new();
-        for f in &set.files {
-            imgs.push(crate::images::prepare_image(f, 1600)?);
-        }
-        (imgs, set.source)
+        (set.prepared, set.source)
     };
     let (width, height, fps) = (spec.width.max(16), spec.height.max(16), spec.fps.max(1));
     let images: Vec<PreparedImage> = prepared;

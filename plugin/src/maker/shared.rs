@@ -1,11 +1,11 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Condvar, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::{Condvar, Mutex, OnceLock};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use oktz_lyric::job::{JobMode, JobRequest, JobResult, JobSpec, Template};
-use oktz_plugin_api::{Ctx, MediaSource, Mutation, Reply};
+use oktz_plugin_api::{Ctx, MediaSource, Mutation, Reply, SessionStore};
 use serde_json::{Value, json};
 
 static JOB_LOCK: Mutex<bool> = Mutex::new(false);
@@ -13,6 +13,172 @@ static JOB_CV: Condvar = Condvar::new();
 static QUOTA_LIVE: Mutex<Option<HashMap<String, Value>>> = Mutex::new(None);
 static CUSTOM_SESSION_LOCK: Mutex<()> = Mutex::new(());
 static WORK_SEQ: AtomicU64 = AtomicU64::new(1);
+static CLEANER: OnceLock<()> = OnceLock::new();
+
+enum CleanupKind {
+    Dir {
+        dir: PathBuf,
+        due: Instant,
+    },
+    Session {
+        sessions: SessionStore,
+        key: String,
+        created_ms: i64,
+        dir: PathBuf,
+        qkey: String,
+        sender: String,
+        day: String,
+    },
+}
+
+static CLEANUP_QUEUE: Mutex<Vec<CleanupKind>> = Mutex::new(Vec::new());
+
+fn refund_quota_live(key: &str, sender: &str, day: &str) -> Option<Value> {
+    let mut guard = QUOTA_LIVE.lock().unwrap_or_else(|e| e.into_inner());
+    let live = guard.get_or_insert_with(HashMap::new);
+    let store = live.get_mut(key)?;
+    let used = quota_used(Some(store), sender, day);
+    let next = quota_set_in_store(Some(store), sender, day, (used - 1).max(0));
+    *store = next.clone();
+    Some(next)
+}
+
+fn cleaner_loop() {
+    loop {
+        std::thread::sleep(Duration::from_secs(1));
+        let now = Instant::now();
+        let now_ms = now_ms();
+        let mut actions = Vec::new();
+        if let Ok(mut q) = CLEANUP_QUEUE.lock() {
+            let mut keep = Vec::new();
+            for item in q.drain(..) {
+                match item {
+                    CleanupKind::Dir { dir, due } => {
+                        if now >= due {
+                            actions.push(CleanupAction::RemoveDir(dir));
+                        } else {
+                            keep.push(CleanupKind::Dir { dir, due });
+                        }
+                    }
+                    CleanupKind::Session {
+                        sessions,
+                        key,
+                        created_ms,
+                        dir,
+                        qkey,
+                        sender,
+                        day,
+                    } => {
+                        let current = sessions.lock().ok().and_then(|m| m.get(&key).cloned());
+                        let Some(cur) = current else {
+                            actions.push(CleanupAction::RemoveDir(dir));
+                            continue;
+                        };
+                        let cur_created = cur
+                            .get("created_ms")
+                            .and_then(Value::as_i64)
+                            .unwrap_or(created_ms);
+                        if cur_created != created_ms {
+                            actions.push(CleanupAction::RemoveDir(dir));
+                            continue;
+                        }
+                        let last = cur
+                            .get("last_ms")
+                            .and_then(Value::as_i64)
+                            .unwrap_or(cur_created);
+                        if now_ms - cur_created > 5 * 60 * 1000 || now_ms - last > 90_000 {
+                            if let Ok(mut m) = sessions.lock() {
+                                m.remove(&key);
+                            }
+                            refund_quota_live(&qkey, &sender, &day);
+                            actions.push(CleanupAction::RemoveDir(dir));
+                        } else {
+                            keep.push(CleanupKind::Session {
+                                sessions,
+                                key,
+                                created_ms,
+                                dir,
+                                qkey,
+                                sender,
+                                day,
+                            });
+                        }
+                    }
+                }
+            }
+            *q = keep;
+        }
+        let mut did = false;
+        for a in actions {
+            match a {
+                CleanupAction::RemoveDir(dir) => {
+                    let _ = std::fs::remove_dir_all(dir);
+                    did = true;
+                }
+            }
+        }
+        if did {
+            oktz_core::purge_memory();
+        }
+    }
+}
+
+enum CleanupAction {
+    RemoveDir(PathBuf),
+}
+
+fn ensure_cleaner() {
+    CLEANER.get_or_init(|| {
+        let _ = std::thread::Builder::new()
+            .name("lyric-cleaner".into())
+            .spawn(cleaner_loop);
+    });
+}
+
+fn enqueue_dir_cleanup(dir: PathBuf) {
+    ensure_cleaner();
+    if let Ok(mut q) = CLEANUP_QUEUE.lock() {
+        q.push(CleanupKind::Dir {
+            dir,
+            due: Instant::now() + Duration::from_secs(120),
+        });
+    }
+}
+
+fn enqueue_session_watch(
+    sessions: SessionStore,
+    key: String,
+    created_ms: i64,
+    dir: PathBuf,
+    qkey: String,
+    sender: String,
+    day: String,
+) {
+    ensure_cleaner();
+    if let Ok(mut q) = CLEANUP_QUEUE.lock() {
+        q.push(CleanupKind::Session {
+            sessions,
+            key,
+            created_ms,
+            dir,
+            qkey,
+            sender,
+            day,
+        });
+    }
+}
+
+fn session_expired(session: &Value, now: i64) -> bool {
+    let created = session
+        .get("created_ms")
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
+    let last = session
+        .get("last_ms")
+        .and_then(Value::as_i64)
+        .unwrap_or(created);
+    now - created > 5 * 60 * 1000 || now - last > 90_000
+}
 
 pub(crate) struct JobGuard;
 
@@ -203,10 +369,7 @@ fn jid_user_part(jid: &str) -> &str {
 }
 
 fn schedule_cleanup(dir: PathBuf) {
-    std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_secs(120));
-        let _ = std::fs::remove_dir_all(&dir);
-    });
+    enqueue_dir_cleanup(dir);
 }
 
 fn caption(result: &JobResult) -> String {
@@ -236,9 +399,7 @@ fn execute_child(request: &JobRequest) -> Result<JobResult, String> {
 }
 
 fn sweep_temp() {
-    let _ = std::thread::spawn(|| {
-        oktz_lyric::sweep_stale_job_dirs(&std::env::temp_dir(), Duration::from_secs(24 * 3600));
-    });
+    oktz_lyric::sweep_stale_job_dirs(&std::env::temp_dir(), Duration::from_secs(24 * 3600));
 }
 
 pub(crate) fn run_lyric_command(ctx: &Ctx, template: Template) -> Reply {
@@ -303,10 +464,32 @@ pub(crate) fn run_lyric_command(ctx: &Ctx, template: Template) -> Reply {
     };
 
     if custom {
+        let skey = session_key(&ctx.chat);
+        let expired = ctx
+            .sessions
+            .lock()
+            .ok()
+            .and_then(|s| s.get(&skey).cloned())
+            .filter(|s| session_expired(s, now_ms()));
+        if let Some(old) = expired {
+            if let Ok(mut s) = ctx.sessions.lock() {
+                s.remove(&skey);
+            }
+            if let Some(dir) = old.get("work_dir").and_then(Value::as_str) {
+                let _ = std::fs::remove_dir_all(dir);
+            }
+            let oq = old.get("quota_key").and_then(Value::as_str).unwrap_or(key);
+            let os = old
+                .get("quota_sender")
+                .and_then(Value::as_str)
+                .unwrap_or(&ctx.sender);
+            let od = old.get("quota_day").and_then(Value::as_str).unwrap_or(&day);
+            refund_quota_live(oq, os, od);
+        }
         if ctx
             .sessions
             .lock()
-            .map(|s| s.contains_key(&session_key(&ctx.chat)))
+            .map(|s| s.contains_key(&skey))
             .unwrap_or(false)
         {
             let refunded = refund_from_fields(ctx, key, &reservation.sender, &reservation.day);
@@ -345,6 +528,7 @@ pub(crate) fn run_lyric_command(ctx: &Ctx, template: Template) -> Reply {
             "paths": Vec::<String>::new(),
             "owner": ctx.sender,
             "created_ms": now_ms(),
+            "last_ms": now_ms(),
             "quota_key": key,
             "quota_sender": reservation.sender,
             "quota_day": reservation.day,
@@ -359,9 +543,19 @@ pub(crate) fn run_lyric_command(ctx: &Ctx, template: Template) -> Reply {
             "fps": spec.fps,
             "offset": spec.offset,
         });
+        let created_ms = now_ms();
         if let Ok(mut s) = ctx.sessions.lock() {
-            s.insert(session_key(&ctx.chat), session);
+            s.insert(skey.clone(), session);
         }
+        enqueue_session_watch(
+            ctx.sessions.clone(),
+            skey,
+            created_ms,
+            work_dir.clone(),
+            key.to_string(),
+            reservation.sender.clone(),
+            reservation.day.clone(),
+        );
         let tag = format!("@{}", jid_user_part(&ctx.sender));
         let text = format!(
             "🖼️ *CUSTOM GAMBAR*\n\n> {tag} video ini butuh *{need}* gambar.\n> Balas pesan ini lalu kirim *{need} gambar*, boleh album.\n> Batas tunggu 5 menit, ketik *batal* untuk membatalkan."
@@ -517,11 +711,7 @@ pub fn lyric_custom_answer(ctx: &Ctx) -> Option<Reply> {
     if jid_user_part(owner) != jid_user_part(&ctx.sender) {
         return None;
     }
-    let created = session
-        .get("created_ms")
-        .and_then(Value::as_i64)
-        .unwrap_or(0);
-    if now_ms() - created > 5 * 60 * 1000 {
+    if session_expired(&session, now_ms()) {
         if let Ok(mut s) = ctx.sessions.lock() {
             s.remove(&key);
         }
@@ -620,6 +810,7 @@ pub fn lyric_custom_answer(ctx: &Ctx) -> Option<Reply> {
         return Some(Reply::text("⚠️ 1 gambar gagal diproses, coba kirim ulang."));
     }
     drop(bytes);
+    oktz_core::purge_memory();
     let mut paths: Vec<String> = session
         .get("paths")
         .and_then(Value::as_array)
@@ -635,6 +826,7 @@ pub fn lyric_custom_answer(ctx: &Ctx) -> Option<Reply> {
     let mut updated = session.clone();
     updated["count"] = json!(new_count);
     updated["paths"] = json!(paths);
+    updated["last_ms"] = json!(now_ms());
     if new_count < need {
         if let Ok(mut s) = ctx.sessions.lock() {
             s.insert(key.clone(), updated);
@@ -739,6 +931,17 @@ mod tests {
         assert!(reply.text_body().unwrap_or("").contains("Dibatalkan"));
         assert!(!sessions.lock().unwrap().contains_key(&key));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn idle_and_total_session_expiry() {
+        let now = now_ms();
+        let fresh = json!({"created_ms": now, "last_ms": now});
+        assert!(!session_expired(&fresh, now));
+        let idle = json!({"created_ms": now - 1000, "last_ms": now - 90_001});
+        assert!(session_expired(&idle, now));
+        let old = json!({"created_ms": now - 300_001, "last_ms": now});
+        assert!(session_expired(&old, now));
     }
 
     #[test]

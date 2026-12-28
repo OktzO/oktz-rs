@@ -7,6 +7,9 @@ pub fn sample_track(track: &[Pose], t: f64) -> [f32; 7] {
     if track.is_empty() {
         return [0.0; 7];
     }
+    if track.len() == 1 {
+        return track[0].0;
+    }
     let x = (t * 120.0).clamp(0.0, track.len() as f64 - 1.001);
     let i = x.floor() as usize;
     let k = (x - i as f64) as f32;
@@ -105,5 +108,16 @@ pub fn out_expo(x: f64) -> f64 {
         1.0
     } else {
         1.0 - 2f64.powf(-10.0 * x)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sample_single_pose_does_not_panic() {
+        let p = Pose([1.0, 2.0, 3.0, 0.0, 0.0, 0.0, 900.0]);
+        assert_eq!(sample_track(&[p], 5.0), p.0);
     }
 }

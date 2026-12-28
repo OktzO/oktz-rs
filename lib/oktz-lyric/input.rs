@@ -15,19 +15,31 @@ pub struct LrcLine {
 pub const MAX_PART: f64 = 60.0;
 
 pub fn parse_time(s: &str) -> f64 {
-    let mut total = 0.0;
-    let mut any = false;
-    for part in s.trim().split(':') {
+    let trimmed = s.trim();
+    if trimmed.is_empty() {
+        return f64::NAN;
+    }
+    let parts: Vec<&str> = trimmed.split(':').collect();
+    if parts.is_empty() || parts.len() > 3 || parts.iter().any(|p| p.is_empty()) {
+        return f64::NAN;
+    }
+    for (idx, part) in parts.iter().enumerate() {
         let Ok(n) = part.parse::<f64>() else {
             return f64::NAN;
         };
-        if !n.is_finite() {
+        if !n.is_finite() || n < 0.0 {
             return f64::NAN;
         }
-        total = total * 60.0 + n;
-        any = true;
+        if idx + 1 < parts.len() && part.contains('.') {
+            return f64::NAN;
+        }
     }
-    if any { total } else { f64::NAN }
+    let mut total = 0.0;
+    for part in parts {
+        let n = part.parse::<f64>().unwrap_or(f64::NAN);
+        total = total * 60.0 + n;
+    }
+    total
 }
 
 pub fn parse_input(text: &str) -> Result<Option<ParsedInput>, String> {
@@ -62,7 +74,7 @@ pub fn parse_input(text: &str) -> Result<Option<ParsedInput>, String> {
         Some(b) => parse_time(b),
         None => start + MAX_PART,
     };
-    if !(end > start) || !start.is_finite() || !end.is_finite() {
+    if !(end > start) || !start.is_finite() || !end.is_finite() || start < 0.0 || end < 0.0 {
         return Err("Format waktu salah, contoh: 00:40-01:20".to_string());
     }
     if end - start > MAX_PART {
@@ -168,7 +180,12 @@ mod tests {
     #[test]
     fn parses_time_variants() {
         assert!((parse_time("1:02.5") - 62.5).abs() < 1e-9);
+        assert!((parse_time("1:02:03") - 3723.0).abs() < 1e-9);
         assert!(parse_time("x").is_nan());
+        assert!(parse_time("-1:00").is_nan());
+        assert!(parse_time("1:2:3:4").is_nan());
+        assert!(parse_time("").is_nan());
+        assert!(parse_input("a | b | -00:01-00:05").is_err());
     }
 
     #[test]

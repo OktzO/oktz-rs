@@ -236,37 +236,58 @@ pub fn quad(
                 let ua = qa / qc;
                 let ub = qb / qc;
                 if ua >= -1.0 && ua <= 1.0 && ub >= -1.0 && ub <= 1.0 {
-                    let u = (ua + 1.0) * 0.5 * (tw - 1.001);
-                    let v = v_base + (ub + 1.0) * 0.5 * v_span;
-                    let ix = u.floor().max(0.0).min(tw - 2.0) as usize;
-                    let iy = v.floor().max(0.0).min(th - 2.0) as usize;
-                    let fx = (u - ix as f32).clamp(0.0, 1.0);
-                    let fy = (v - iy as f32).clamp(0.0, 1.0);
-                    let p0 = (iy * tl.w as usize + ix) * 4;
-                    let p1 = p0 + tl.w as usize * 4;
+                    let u = if tw <= 1.0 {
+                        0.0
+                    } else {
+                        (ua + 1.0) * 0.5 * (tw - 1.001)
+                    };
+                    let v = if th <= 1.0 {
+                        0.0
+                    } else {
+                        v_base + (ub + 1.0) * 0.5 * v_span
+                    };
+                    let ix = u.floor().max(0.0).min((tw - 1.0).max(0.0)) as usize;
+                    let iy = v.floor().max(0.0).min((th - 1.0).max(0.0)) as usize;
+                    let ix1 = (ix + 1).min(tl.w.saturating_sub(1) as usize);
+                    let iy1 = (iy + 1).min(tl.h.saturating_sub(1) as usize);
+                    let fx = if tw <= 1.0 {
+                        0.0
+                    } else {
+                        (u - ix as f32).clamp(0.0, 1.0)
+                    };
+                    let fy = if th <= 1.0 {
+                        0.0
+                    } else {
+                        (v - iy as f32).clamp(0.0, 1.0)
+                    };
+                    let w = tl.w as usize;
+                    let p00 = (iy * w + ix) * 4;
+                    let p10 = (iy * w + ix1) * 4;
+                    let p01 = (iy1 * w + ix) * 4;
+                    let p11 = (iy1 * w + ix1) * 4;
                     let k0 = (1.0 - fx) * (1.0 - fy);
                     let k1 = fx * (1.0 - fy);
                     let k2 = (1.0 - fx) * fy;
                     let k3 = fx * fy;
                     let td = &tl.data;
-                    let sa = td[p0 + 3] as f32 * k0
-                        + td[p0 + 7] as f32 * k1
-                        + td[p1 + 3] as f32 * k2
-                        + td[p1 + 7] as f32 * k3;
+                    let sa = td[p00 + 3] as f32 * k0
+                        + td[p10 + 3] as f32 * k1
+                        + td[p01 + 3] as f32 * k2
+                        + td[p11 + 3] as f32 * k3;
                     if sa >= 0.5 {
                         let keep = 1.0 - sa * ka;
-                        let sr = td[p0] as f32 * k0
-                            + td[p0 + 4] as f32 * k1
-                            + td[p1] as f32 * k2
-                            + td[p1 + 4] as f32 * k3;
-                        let sg = td[p0 + 1] as f32 * k0
-                            + td[p0 + 5] as f32 * k1
-                            + td[p1 + 1] as f32 * k2
-                            + td[p1 + 5] as f32 * k3;
-                        let sb = td[p0 + 2] as f32 * k0
-                            + td[p0 + 6] as f32 * k1
-                            + td[p1 + 2] as f32 * k2
-                            + td[p1 + 6] as f32 * k3;
+                        let sr = td[p00] as f32 * k0
+                            + td[p10] as f32 * k1
+                            + td[p01] as f32 * k2
+                            + td[p11] as f32 * k3;
+                        let sg = td[p00 + 1] as f32 * k0
+                            + td[p10 + 1] as f32 * k1
+                            + td[p01 + 1] as f32 * k2
+                            + td[p11 + 1] as f32 * k3;
+                        let sb = td[p00 + 2] as f32 * k0
+                            + td[p10 + 2] as f32 * k1
+                            + td[p01 + 2] as f32 * k2
+                            + td[p11 + 2] as f32 * k3;
                         fb.data[o] = (fb.data[o] as f32 * keep + sr * tr).clamp(0.0, 255.0) as u8;
                         fb.data[o + 1] =
                             (fb.data[o + 1] as f32 * keep + sg * tg).clamp(0.0, 255.0) as u8;
@@ -312,6 +333,32 @@ mod tests {
         );
         let o = ((40 * 80 + 40) * 4) as usize;
         assert_eq!(&fb.data[o..o + 3], &[255, 0, 0]);
+    }
+
+    #[test]
+    fn quad_1x1_texture_is_safe() {
+        let img = RgbaImage::from_pixel(1, 1, Rgba([10, 20, 30, 255]));
+        let tex = texture_from_rgba(&img, 1);
+        let mut fb = Framebuffer::new(16, 16);
+        fb.clear([0, 0, 0, 255]);
+        let cam = Camera {
+            pos: [0.0, 0.0, -500.0],
+            ..Camera::identity()
+        };
+        quad(
+            &mut fb,
+            &cam,
+            &tex,
+            [0.0, 0.0, 0.0],
+            [100.0, 0.0, 0.0],
+            [0.0, 100.0, 0.0],
+            1.0,
+            [255, 255, 255],
+            0.0,
+            1.0,
+        );
+        let o = ((8 * 16 + 8) * 4) as usize;
+        assert_eq!(&fb.data[o..o + 3], &[10, 20, 30]);
     }
 
     #[test]
