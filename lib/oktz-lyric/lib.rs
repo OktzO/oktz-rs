@@ -15,3 +15,6 @@ pub mod fonts;
 pub mod images;
 pub mod raster;
 pub mod glyph;
+pub mod camera;
+pub mod scene;
+pub mod plan;
