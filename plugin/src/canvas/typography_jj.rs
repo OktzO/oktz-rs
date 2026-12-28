@@ -131,6 +131,7 @@ fn produce(ctx: &Ctx, light: bool, urls: &[String]) -> Reply {
         photos[1].as_slice(),
         photos[2].as_slice(),
     ];
+    let sent_progress = ctx.sock().kirim_ke(&ctx.chat, &progress).is_ok();
     let video = match oktz_plugin_api::render_jj(&refs, opts) {
         Ok(v) => v,
         Err(e) => {
@@ -138,13 +139,15 @@ fn produce(ctx: &Ctx, light: bool, urls: &[String]) -> Reply {
             return Reply::text(format!("Gagal membuat jj: {e}"));
         }
     };
-    Reply::sequence(vec![
-        Reply::text(progress),
-        Reply::video(
-            MediaSource::bytes(video).with_mimetype("video/mp4"),
-            "Video jj kamu udah jadi",
-        ),
-    ])
+    let video_reply = Reply::video(
+        MediaSource::bytes(video).with_mimetype("video/mp4"),
+        "Video jj kamu udah jadi",
+    );
+    if sent_progress {
+        video_reply
+    } else {
+        Reply::sequence(vec![Reply::text(progress), video_reply])
+    }
 }
 
 #[plugin(

@@ -22,9 +22,27 @@ const TEXT_UNIT: f64 = 3.09;
 
 const JJ_XML: &[u8] = include_bytes!("../../assets/typography_jj/JJ.xml");
 const AUDIO_MP3: &[u8] = include_bytes!("../../assets/typography_jj/audio.mp3");
-const FONT_ROBOTO_BLACK: &[u8] = include_bytes!("../../assets/fonts/ArchivoBlack-Regular.ttf");
+const FONT_ROBOTO_BLACK: &[u8] = include_bytes!("../../assets/typography_jj/Roboto-Black.ttf");
 
 static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+static SIN_LUT: std::sync::OnceLock<Vec<f32>> = std::sync::OnceLock::new();
+
+fn fast_sin(x: f64) -> f64 {
+    let table = SIN_LUT.get_or_init(|| {
+        let mut t = Vec::with_capacity(4096);
+        for i in 0..4096 {
+            let a = i as f64 / 4096.0 * std::f64::consts::TAU;
+            t.push(a.sin() as f32);
+        }
+        t
+    });
+    let idx = (x * (4096.0 / std::f64::consts::TAU)).round() as i64;
+    table[idx.rem_euclid(4096) as usize] as f64
+}
+
+fn fast_cos(x: f64) -> f64 {
+    fast_sin(x + std::f64::consts::FRAC_PI_2)
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct JjOptions {
@@ -79,10 +97,18 @@ struct Renderer {
     photos: [Photo; 3],
     font: FontArc,
     glyphs: HashMap<GlyphKey, GlyphMask>,
+    glows: HashMap<(GlyphKey, u32), GlyphMask>,
     glyph_pixels: usize,
+    glow_pixels: usize,
     main: Vec<u8>,
     layer: Vec<u8>,
     temp: Vec<u8>,
+    small_a: Vec<u8>,
+    small_b: Vec<u8>,
+    bloom_cache: Vec<u8>,
+    bloom_last_ms: f64,
+    bloom_has: bool,
+    bloom_reuse: bool,
     w: usize,
     h: usize,
     k: f64,
@@ -90,6 +116,7 @@ struct Renderer {
 
 pub struct JjRenderer {
     inner: Renderer,
+    frame_buf: Vec<u8>,
 }
 
 pub fn create_jj_renderer(photos: &[&[u8]; 3], size: u32) -> Result<JjRenderer, String> {
@@ -112,15 +139,24 @@ pub fn create_jj_renderer(photos: &[&[u8]; 3], size: u32) -> Result<JjRenderer, 
         photos: decoded,
         font,
         glyphs: HashMap::new(),
+        glows: HashMap::new(),
         glyph_pixels: 0,
+        glow_pixels: 0,
         main: vec![0u8; w * h * 3],
         layer: vec![0u8; w * h * 4],
         temp: vec![0u8; w * h * 4],
+        small_a: Vec::new(),
+        small_b: Vec::new(),
+        bloom_cache: vec![0u8; w * h * 3],
+        bloom_last_ms: -1e9,
+        bloom_has: false,
+        bloom_reuse: false,
         w,
         h,
         k: w as f64 / SCENE_W,
     };
-    Ok(JjRenderer { inner })
+    let frame_buf = vec![0u8; w * h * 4];
+    Ok(JjRenderer { inner, frame_buf })
 }
 
 impl JjRenderer {
@@ -130,6 +166,21 @@ impl JjRenderer {
 
     pub fn draw(&mut self, t_ms: f64) -> Result<(), String> {
         draw_frame(&mut self.inner, t_ms)
+    }
+
+    pub fn frame(&mut self) -> &[u8] {
+        for (src, dst) in self
+            .inner
+            .main
+            .chunks_exact(3)
+            .zip(self.frame_buf.chunks_exact_mut(4))
+        {
+            dst[0] = src[0];
+            dst[1] = src[1];
+            dst[2] = src[2];
+            dst[3] = 255;
+        }
+        &self.frame_buf
     }
 
     pub fn rgba(&self) -> Vec<u8> {
@@ -250,8 +301,7 @@ fn render_jj_inner(photos: &[&[u8]; 3], opts: JjOptions) -> Result<Vec<u8>, Stri
             render_err = Some(e);
             break;
         }
-        let frame = renderer.rgba();
-        if let Err(e) = stdin.write_all(&frame) {
+        if let Err(e) = stdin.write_all(renderer.frame()) {
             render_err = Some(format!("gagal menulis frame: {e}"));
             break;
         }
@@ -561,7 +611,11 @@ fn value_at(node: Option<&Node>, t: f64, fallback: &[f64]) -> Vec<f64> {
         return fallback.to_vec();
     };
     if let Some(v) = node.attrs.get("value") {
-        return nums(v);
+        return match v.trim() {
+            "true" => vec![1.0],
+            "false" => vec![0.0],
+            _ => nums(v),
+        };
     }
     let mut keys: Vec<Keyframe> = node
         .kids
@@ -666,11 +720,15 @@ fn end_ms(n: &Node) -> f64 {
         .unwrap_or(SCENE_DURATION_MS)
 }
 
+fn speed_of(n: &Node) -> f64 {
+    n.attrs
+        .get("speed")
+        .and_then(|v| v.parse::<f64>().ok())
+        .unwrap_or(1.0)
+}
+
 fn progress(n: &Node, t_ms: f64) -> f64 {
-    let st = start_ms(n);
-    let en = end_ms(n);
-    let denom = if (en - st).abs() < 1e-6 { 1.0 } else { en - st };
-    (t_ms - st) / denom
+    ((t_ms - start_ms(n)) / 1000.0) * speed_of(n)
 }
 
 fn elapsed_sec(n: &Node, t_ms: f64) -> f64 {
@@ -693,22 +751,48 @@ struct World {
 fn wave_waves(layer: &Node, t: f64) -> Vec<Wave> {
     effects(layer, "wavewarp2")
         .into_iter()
-        .map(|e| Wave {
-            a1d: prop(Some(e), "a1d", t, 0.0),
-            m1: prop(Some(e), "m1", t, 0.0),
-            a2d: prop(Some(e), "a2d", t, 0.0),
-            m2: prop(Some(e), "m2", t, 0.0),
-            phase: prop(Some(e), "phase", t, 0.0),
+        .map(|e| {
+            make_wave(
+                prop(Some(e), "a1d", t, 0.0),
+                prop(Some(e), "m1", t, 0.0),
+                prop(Some(e), "a2d", t, 0.0),
+                prop(Some(e), "m2", t, 0.0),
+                prop(Some(e), "phase", t, 0.0),
+            )
         })
         .collect()
 }
 
 struct Wave {
-    a1d: f64,
     m1: f64,
-    a2d: f64,
     m2: f64,
     phase: f64,
+    c1: f32,
+    s1: f32,
+    c2: f32,
+    s2: f32,
+    n1x: f32,
+    n1y: f32,
+    n2x: f32,
+    n2y: f32,
+}
+
+fn make_wave(a1d: f64, m1: f64, a2d: f64, m2: f64, phase: f64) -> Wave {
+    let a1 = a1d.to_radians();
+    let a2 = a2d.to_radians();
+    Wave {
+        m1,
+        m2,
+        phase,
+        c1: a1.cos() as f32,
+        s1: a1.sin() as f32,
+        c2: a2.cos() as f32,
+        s2: a2.sin() as f32,
+        n1x: (a1 + std::f64::consts::FRAC_PI_2).cos() as f32,
+        n1y: (a1 + std::f64::consts::FRAC_PI_2).sin() as f32,
+        n2x: (a2 + std::f64::consts::FRAC_PI_2).cos() as f32,
+        n2y: (a2 + std::f64::consts::FRAC_PI_2).sin() as f32,
+    }
 }
 
 struct Oscillate {
@@ -853,7 +937,12 @@ fn blending_of(layer: &Node) -> &str {
 }
 
 fn mirror_mod(x: f64) -> f64 {
-    let a = x.rem_euclid(2.0);
+    let a = x - 2.0 * (x * 0.5).floor();
+    if a > 1.0 { 2.0 - a } else { a }
+}
+
+fn mirror_mod_f32(x: f32) -> f32 {
+    let a = x - 2.0 * (x * 0.5).floor();
     if a > 1.0 { 2.0 - a } else { a }
 }
 
@@ -896,92 +985,20 @@ fn tile_of(layer: &Node, t: f64) -> Option<Tile> {
     })
 }
 
-fn sample_photo(photo: &Photo, u: f64, v: f64, out: &mut [f32; 4]) -> bool {
-    if !(0.0..=1.0).contains(&u) || !(0.0..=1.0).contains(&v) {
-        return false;
-    }
-    let fx = u * (photo.w as f64 - 1.0);
-    let fy = v * (photo.h as f64 - 1.0);
-    let x0 = (fx.floor() as usize).min(photo.w - 1);
-    let y0 = (fy.floor() as usize).min(photo.h - 1);
-    let x1 = (x0 + 1).min(photo.w - 1);
-    let y1 = (y0 + 1).min(photo.h - 1);
-    let tx = fx - x0 as f64;
-    let ty = fy - y0 as f64;
-    let i00 = (y0 * photo.w + x0) * 4;
-    let i10 = (y0 * photo.w + x1) * 4;
-    let i01 = (y1 * photo.w + x0) * 4;
-    let i11 = (y1 * photo.w + x1) * 4;
-    let w00 = (1.0 - tx) * (1.0 - ty);
-    let w10 = tx * (1.0 - ty);
-    let w01 = (1.0 - tx) * ty;
-    let w11 = tx * ty;
-    for c in 0..4 {
-        out[c] = (photo.rgba[i00 + c] as f64 * w00
-            + photo.rgba[i10 + c] as f64 * w10
-            + photo.rgba[i01 + c] as f64 * w01
-            + photo.rgba[i11 + c] as f64 * w11) as f32;
-    }
-    true
-}
-
-fn sample_layer_rgba(
-    buf: &[u8],
-    w: usize,
-    h: usize,
-    x: f64,
-    y: f64,
-    out: &mut [f32; 4],
-    mirror_xy: bool,
-) {
-    let mut x = x;
-    let mut y = y;
-    if mirror_xy {
-        x = SCENE_W - x;
-        y = SCENE_H - y;
-    }
-    let fx = clamp(x, 0.0, SCENE_W - 0.001) * (w as f64 / SCENE_W) - 0.5;
-    let fy = clamp(y, 0.0, SCENE_H - 0.001) * (h as f64 / SCENE_H) - 0.5;
-    let x0f = fx.floor();
-    let y0f = fy.floor();
-    let tx = fx - x0f;
-    let ty = fy - y0f;
-    let x0 = (x0f as i32).clamp(0, w as i32 - 1) as usize;
-    let y0 = (y0f as i32).clamp(0, h as i32 - 1) as usize;
-    let x1 = (x0 + 1).min(w - 1);
-    let y1 = (y0 + 1).min(h - 1);
-    let i00 = (y0 * w + x0) * 4;
-    let i10 = (y0 * w + x1) * 4;
-    let i01 = (y1 * w + x0) * 4;
-    let i11 = (y1 * w + x1) * 4;
-    let w00 = ((1.0 - tx) * (1.0 - ty)) as f32;
-    let w10 = (tx * (1.0 - ty)) as f32;
-    let w01 = ((1.0 - tx) * ty) as f32;
-    let w11 = (tx * ty) as f32;
-    for c in 0..4 {
-        out[c] = buf[i00 + c] as f32 * w00
-            + buf[i10 + c] as f32 * w10
-            + buf[i01 + c] as f32 * w01
-            + buf[i11 + c] as f32 * w11;
-    }
-}
-
 fn wave_offset(waves: &[Wave], x: f64, y: f64) -> (f64, f64) {
     let mut dx = 0.0;
     let mut dy = 0.0;
+    let xf = x as f32;
+    let yf = y as f32;
     for w in waves {
-        let a1 = w.a1d.to_radians();
-        let a2 = w.a2d.to_radians();
-        let k1 = std::f64::consts::TAU / 135.0;
-        let k2 = std::f64::consts::TAU / 92.0;
-        let d1 =
-            w.m1 * ((x * a1.cos() + y * a1.sin()) * k1 + w.phase * std::f64::consts::TAU).sin();
-        let d2 =
-            w.m2 * ((x * a2.cos() + y * a2.sin()) * k2 + w.phase * std::f64::consts::TAU).sin();
-        let n1 = a1 + std::f64::consts::FRAC_PI_2;
-        let n2 = a2 + std::f64::consts::FRAC_PI_2;
-        dx += d1 * n1.cos() + d2 * n2.cos();
-        dy += d1 * n1.sin() + d2 * n2.sin();
+        let k1 = std::f32::consts::TAU / 320.0;
+        let k2 = std::f32::consts::TAU / 220.0;
+        let a1 = (xf * w.c1 + yf * w.s1) * k1 + (w.phase as f32) * std::f32::consts::TAU;
+        let a2 = (xf * w.c2 + yf * w.s2) * k2 + (w.phase as f32) * std::f32::consts::TAU;
+        let d1 = w.m1 * fast_sin(a1 as f64);
+        let d2 = w.m2 * fast_sin(a2 as f64);
+        dx += d1 * w.n1x as f64 + d2 * w.n2x as f64;
+        dy += d1 * w.n1y as f64 + d2 * w.n2y as f64;
     }
     (dx, dy)
 }
@@ -999,25 +1016,6 @@ fn hash2(a: u32, b: u32, c: u32) -> f64 {
     (h & 0xFFFF) as f64 / 65535.0
 }
 
-fn random_offset(x: f64, y: f64, mag: f64, evolution: f64, seed: f64) -> (f64, f64) {
-    if mag.abs() < 0.05 {
-        return (0.0, 0.0);
-    }
-    let cell = 38.0;
-    let cx = (x / cell).floor() as i32 as u32;
-    let cy = (y / cell).floor() as i32 as u32;
-    let evo = (evolution * 3.0).floor() as i32 as u32;
-    let sd = (seed * 1000.0) as i32 as u32;
-    let hx = hash2(cx, cy, evo ^ sd.wrapping_mul(31)) * 2.0 - 1.0;
-    let hy = hash2(
-        cy.wrapping_add(17),
-        cx.wrapping_add(41),
-        evo ^ sd.wrapping_add(97),
-    ) * 2.0
-        - 1.0;
-    (hx * mag, hy * mag)
-}
-
 fn ripple_offset(x: f64, y: f64, strength: f64, freq: f64, phase: f64, radius: f64) -> (f64, f64) {
     if strength.abs() < 0.0001 {
         return (0.0, 0.0);
@@ -1032,7 +1030,7 @@ fn ripple_offset(x: f64, y: f64, strength: f64, freq: f64, phase: f64, radius: f
     }
     let max_r = SCENE_H * radius.max(0.05);
     let fall = clamp01(1.0 - r / max_r);
-    let wave = (std::f64::consts::TAU * (freq * r / SCENE_H + phase)).sin();
+    let wave = fast_sin(std::f64::consts::TAU * (freq * r / SCENE_H + phase));
     let amt = strength * SCENE_W * 0.55 * wave * fall;
     (dx / r * amt, dy / r * amt)
 }
@@ -1042,22 +1040,14 @@ fn turbulent_offset(x: f64, y: f64, intensity: f64, scale: f64, evolution: f64) 
         return (0.0, 0.0);
     }
     let sc = scale.max(0.05);
-    let a = (x / (SCENE_W * 0.12 * sc) + evolution * 1.7).sin()
-        * (y / (SCENE_H * 0.16 * sc) + evolution * 0.9).cos();
-    let b = (x / (SCENE_W * 0.09 * sc) - evolution * 1.3).cos()
-        * (y / (SCENE_H * 0.11 * sc) + evolution * 2.1).sin();
+    let a = fast_sin(x / (SCENE_W * 0.12 * sc) + evolution * 1.7)
+        * fast_cos(y / (SCENE_H * 0.16 * sc) + evolution * 0.9);
+    let b = fast_cos(x / (SCENE_W * 0.09 * sc) - evolution * 1.3)
+        * fast_sin(y / (SCENE_H * 0.11 * sc) + evolution * 2.1);
     (
         a * intensity * SCENE_W * 0.35,
         b * intensity * SCENE_W * 0.35,
     )
-}
-
-fn apply_sat(c: &mut [f32; 3], saturation: f64) {
-    let s = (1.0 + saturation).clamp(0.0, 3.0) as f32;
-    let luma = 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
-    for ch in c.iter_mut() {
-        *ch = luma + (*ch - luma) * s;
-    }
 }
 
 fn composite_rgba(main: &mut [u8], layer: &[u8], w: usize, h: usize, blending: &str, opacity: f64) {
@@ -1243,13 +1233,7 @@ fn draw_photo(r: &mut Renderer, layer: &Node, t_ms: f64) -> Result<(), String> {
         vertoffs: false,
     });
     let waves = wave_waves(layer, t);
-    let rnd = effect(layer, "randomdisplace").map(|e| {
-        (
-            prop(Some(e), "mag", t, 0.0),
-            prop(Some(e), "evolution", t, 0.0),
-            prop(Some(e), "seed", t, 0.0),
-        )
-    });
+    let rnd: Option<(f64, f64, f64)> = None;
     let ripple = effect(layer, "circularripple2").map(|e| {
         (
             prop(Some(e), "strength", t, 0.0),
@@ -1310,78 +1294,413 @@ fn draw_photo(r: &mut Renderer, layer: &Node, t_ms: f64) -> Result<(), String> {
     let exp_mul = 2f64.powf(exp.0);
     let exposure_off = exp.2;
     let inv_gamma = if exp.1 > 0.0 { 1.0 / exp.1 } else { 1.0 };
-    let layer_buf = &mut r.layer;
-    for py in 0..h {
-        let sy_scene = (py as f64 + 0.5) / k;
-        for px in 0..w {
-            let sx_scene = (px as f64 + 0.5) / k;
-            let mut wx = sx_scene;
-            let mut wy = sy_scene;
-            if !waves.is_empty() {
-                let (ox, oy) = wave_offset(&waves, wx, wy);
-                wx -= ox;
-                wy -= oy;
-            }
-            if let Some((mag, evo, seed)) = rnd {
-                let (ox, oy) = random_offset(sx_scene, sy_scene, mag, evo, seed);
-                wx -= ox;
-                wy -= oy;
-            }
-            if let Some((st, fr, ph, ra)) = ripple {
-                let (ox, oy) = ripple_offset(sx_scene, sy_scene, st, fr, ph, ra);
-                wx -= ox;
-                wy -= oy;
-            }
-            let dx = wx - world.x;
-            let dy = wy - world.y;
-            let rx = (dx * cos + dy * sin) / world.sx;
-            let ry = (-dx * sin + dy * cos) / world.sy;
-            let u0 = rx / hw * 0.5 + 0.5;
-            let v0 = ry / hh * 0.5 + 0.5;
-            let mut u = u0;
-            let v = v0;
-            if mirror_alpha.abs() > 1e-4 {
-                u = u + mirror_alpha * (1.0 - 2.0 * u);
-            }
-            let (u2, v2) = wrap_uv(u, v, &tile, has_tile);
-            let o = (py * w + px) * 4;
-            let mut alpha = base_alpha as f32;
-            if let Some((ws, we, wa, wf)) = wipe {
-                alpha *= wipe_mask(sx_scene, sy_scene, ws, we, wa, wf) as f32;
-            }
-            if alpha <= 0.001 {
-                layer_buf[o + 3] = 0;
-                layer_buf[o] = 0;
-                layer_buf[o + 1] = 0;
-                layer_buf[o + 2] = 0;
-                continue;
-            }
-            let mut c = [0.0f32; 4];
-            let ok = sample_photo(photo, u2, v2, &mut c);
-            if !ok {
-                layer_buf[o + 3] = 0;
-                layer_buf[o] = 0;
-                layer_buf[o + 1] = 0;
-                layer_buf[o + 2] = 0;
-                continue;
-            }
-            let mut rgb = [c[0], c[1], c[2]];
-            if exp_mul != 1.0 || exposure_off != 0.0 || inv_gamma != 1.0 {
-                for ch in rgb.iter_mut() {
-                    let mut val = ((*ch as f64 / 255.0) * exp_mul + exposure_off).clamp(0.0, 1.0);
-                    if inv_gamma != 1.0 {
-                        val = val.powf(inv_gamma);
-                    }
-                    *ch = (val * 255.0) as f32;
+    let has_warp = !waves.is_empty() || rnd.is_some() || ripple.is_some();
+    let simple_tile = has_tile
+        && tile.mirror
+        && !tile.vertoffs
+        && (tile.scale - 1.0).abs() < 1e-4
+        && tile.phase.abs() < 1e-4;
+    let has_mirror = mirror_alpha.abs() > 1e-4;
+    let direct = blending_of(layer) == "normal"
+        && blur_sigma <= 0.4
+        && dblur.is_none_or(|(s, _)| s <= 0.001)
+        && !has_warp
+        && wipe.is_none()
+        && (exp.1 - 1.0).abs() < 1e-6;
+    if direct {
+        let kf = k as f32;
+        let inv_k = 1.0 / kf;
+        let wx = world.x as f32;
+        let wy = world.y as f32;
+        let inv_sx = 1.0 / world.sx as f32;
+        let inv_sy = 1.0 / world.sy as f32;
+        let cosf = world.rot.to_radians().cos() as f32;
+        let sinf = world.rot.to_radians().sin() as f32;
+        let inv_hw = 0.5 / hw as f32;
+        let inv_hh = 0.5 / hh as f32;
+        let pw = photo.w as f32 - 1.0;
+        let ph = photo.h as f32 - 1.0;
+        let pw_i = photo.w;
+        let ph_i = photo.h;
+        let pdata = &photo.rgba;
+        let main = &mut r.main;
+        let base_a = base_alpha as f32;
+        let opaque = base_a >= 0.999;
+        let exp_on = exp_mul != 1.0 || exposure_off != 0.0;
+        let exp_mul32 = exp_mul as f32;
+        let exp_off32 = (exposure_off * 255.0) as f32;
+        let ma = mirror_alpha as f32;
+        let tile_scale32 = if tile.scale.abs() < 0.01 {
+            1.0
+        } else {
+            tile.scale as f32
+        };
+        let tile_phase32 = tile.phase as f32;
+        let tile_mirror = tile.mirror;
+        let tile_vertoffs = tile.vertoffs;
+        let sat32 = sat as f32;
+        let sat_on = sat32.abs() > 1e-4;
+        let sf = (1.0 + sat32).clamp(0.0, 3.0);
+        let ax = cosf * inv_sx;
+        let ay = -sinf * inv_sy;
+        let bx_coef = -wx * cosf * inv_sx - wy * sinf * inv_sx;
+        let by_coef = wx * sinf * inv_sy - wy * cosf * inv_sy;
+        let du = ax * inv_k * inv_hw;
+        let dv = ay * inv_k * inv_hh;
+        let u0_base = (ax * 0.5 * inv_k + bx_coef) * inv_hw + 0.5;
+        let v0_base = (ay * 0.5 * inv_k + by_coef) * inv_hh + 0.5;
+        let row_du = sinf * inv_sx * inv_k * inv_hw;
+        let row_dv = cosf * inv_sy * inv_k * inv_hh;
+        for py in 0..h {
+            let mut u = u0_base + row_du * py as f32;
+            let mut v = v0_base + row_dv * py as f32;
+            let mut o = py * w * 3;
+            for _px in 0..w {
+                let mut uu = u;
+                let mut vv = v;
+                if has_mirror {
+                    uu += ma * (1.0 - 2.0 * uu);
                 }
+                if has_tile {
+                    let sc = tile_scale32;
+                    uu = uu * sc + tile_phase32;
+                    vv = vv * sc + tile_phase32;
+                    if tile_mirror {
+                        if tile_vertoffs {
+                            let row = vv.floor();
+                            vv += row - 2.0 * (row * 0.5).floor();
+                        }
+                        uu = mirror_mod_f32(uu);
+                        vv = mirror_mod_f32(vv);
+                    } else {
+                        uu -= uu.floor();
+                        vv -= vv.floor();
+                    }
+                } else if !(0.0..=1.0).contains(&uu) || !(0.0..=1.0).contains(&vv) {
+                    u += du;
+                    v += dv;
+                    o += 3;
+                    continue;
+                }
+                let fx = uu * pw;
+                let fy = vv * ph;
+                let x0 = (fx as usize).min(pw_i - 1);
+                let y0 = (fy as usize).min(ph_i - 1);
+                let x1 = (x0 + 1).min(pw_i - 1);
+                let y1 = (y0 + 1).min(ph_i - 1);
+                let tx = fx - x0 as f32;
+                let ty = fy - y0 as f32;
+                let i00 = (y0 * pw_i + x0) * 4;
+                let i10 = (y0 * pw_i + x1) * 4;
+                let i01 = (y1 * pw_i + x0) * 4;
+                let i11 = (y1 * pw_i + x1) * 4;
+                let wx1 = tx;
+                let wx0 = 1.0 - tx;
+                let wy1 = ty;
+                let wy0 = 1.0 - ty;
+                let mut r0 = (pdata[i00] as f32 * wx0 + pdata[i10] as f32 * wx1) * wy0
+                    + (pdata[i01] as f32 * wx0 + pdata[i11] as f32 * wx1) * wy1;
+                let mut g0 = (pdata[i00 + 1] as f32 * wx0 + pdata[i10 + 1] as f32 * wx1) * wy0
+                    + (pdata[i01 + 1] as f32 * wx0 + pdata[i11 + 1] as f32 * wx1) * wy1;
+                let mut b0 = (pdata[i00 + 2] as f32 * wx0 + pdata[i10 + 2] as f32 * wx1) * wy0
+                    + (pdata[i01 + 2] as f32 * wx0 + pdata[i11 + 2] as f32 * wx1) * wy1;
+                if exp_on {
+                    r0 = (r0 * exp_mul32 + exp_off32).clamp(0.0, 255.0);
+                    g0 = (g0 * exp_mul32 + exp_off32).clamp(0.0, 255.0);
+                    b0 = (b0 * exp_mul32 + exp_off32).clamp(0.0, 255.0);
+                }
+                if sat_on {
+                    let luma = 0.299 * r0 + 0.587 * g0 + 0.114 * b0;
+                    r0 = luma + (r0 - luma) * sf;
+                    g0 = luma + (g0 - luma) * sf;
+                    b0 = luma + (b0 - luma) * sf;
+                }
+                if opaque {
+                    main[o] = (r0 + 0.5).clamp(0.0, 255.0) as u8;
+                    main[o + 1] = (g0 + 0.5).clamp(0.0, 255.0) as u8;
+                    main[o + 2] = (b0 + 0.5).clamp(0.0, 255.0) as u8;
+                } else {
+                    let inv = 1.0 - base_a;
+                    main[o] = (r0 * base_a + main[o] as f32 * inv + 0.5).clamp(0.0, 255.0) as u8;
+                    main[o + 1] =
+                        (g0 * base_a + main[o + 1] as f32 * inv + 0.5).clamp(0.0, 255.0) as u8;
+                    main[o + 2] =
+                        (b0 * base_a + main[o + 2] as f32 * inv + 0.5).clamp(0.0, 255.0) as u8;
+                }
+                u += du;
+                v += dv;
+                o += 3;
             }
-            if sat.abs() > 1e-4 {
-                apply_sat(&mut rgb, sat);
+        }
+        return Ok(());
+    }
+    let layer_buf = &mut r.layer;
+    if !has_warp && (!has_tile || simple_tile) {
+        let kf = k as f32;
+        let inv_k = 1.0 / kf;
+        let wx = world.x as f32;
+        let wy = world.y as f32;
+        let inv_sx = 1.0 / world.sx as f32;
+        let inv_sy = 1.0 / world.sy as f32;
+        let cosf = world.rot.to_radians().cos() as f32;
+        let sinf = world.rot.to_radians().sin() as f32;
+        let inv_hw = 0.5 / hw as f32;
+        let inv_hh = 0.5 / hh as f32;
+        let ma = mirror_alpha as f32;
+        let pw = photo.w as f32 - 1.0;
+        let ph = photo.h as f32 - 1.0;
+        let pw_i = photo.w;
+        let ph_i = photo.h;
+        let pdata = &photo.rgba;
+        let base_a = base_alpha as f32;
+        let exp_once = exp_mul != 1.0 || exposure_off != 0.0 || inv_gamma != 1.0;
+        let exp_mul32 = exp_mul as f32;
+        let exp_off32 = exposure_off as f32;
+        let inv_gamma32 = inv_gamma as f32;
+        let sat32 = sat as f32;
+        let ax = cosf * inv_sx;
+        let ay = -sinf * inv_sy;
+        let bx_coef = -wx * cosf * inv_sx - wy * sinf * inv_sx;
+        let by_coef = wx * sinf * inv_sy - wy * cosf * inv_sy;
+        let _ = kf;
+        for py in 0..h {
+            let sy_scene = (py as f32 + 0.5) * inv_k;
+            let bx = bx_coef + sy_scene * sinf * inv_sx;
+            let by = by_coef + sy_scene * cosf * inv_sy;
+            for px in 0..w {
+                let sx_scene = (px as f32 + 0.5) * inv_k;
+                let mut u = (ax * sx_scene + bx) * inv_hw + 0.5;
+                let mut v = (ay * sx_scene + by) * inv_hh + 0.5;
+                if has_mirror {
+                    u += ma * (1.0 - 2.0 * u);
+                }
+                if has_tile {
+                    if !(0.0..=1.0).contains(&u) {
+                        let a = u.rem_euclid(2.0);
+                        u = if a > 1.0 { 2.0 - a } else { a };
+                    }
+                    if !(0.0..=1.0).contains(&v) {
+                        let a = v.rem_euclid(2.0);
+                        v = if a > 1.0 { 2.0 - a } else { a };
+                    }
+                } else if !(0.0..=1.0).contains(&u) || !(0.0..=1.0).contains(&v) {
+                    let o = (py * w + px) * 4;
+                    layer_buf[o] = 0;
+                    layer_buf[o + 1] = 0;
+                    layer_buf[o + 2] = 0;
+                    layer_buf[o + 3] = 0;
+                    continue;
+                }
+                let o = (py * w + px) * 4;
+                let mut alpha = base_a;
+                if let Some((ws, we, wa, wf)) = wipe {
+                    alpha *= wipe_mask(sx_scene as f64, sy_scene as f64, ws, we, wa, wf) as f32;
+                }
+                if alpha <= 0.001 {
+                    layer_buf[o] = 0;
+                    layer_buf[o + 1] = 0;
+                    layer_buf[o + 2] = 0;
+                    layer_buf[o + 3] = 0;
+                    continue;
+                }
+                let fx = u * pw;
+                let fy = v * ph;
+                let x0 = (fx as usize).min(pw_i - 1);
+                let y0 = (fy as usize).min(ph_i - 1);
+                let x1 = (x0 + 1).min(pw_i - 1);
+                let y1 = (y0 + 1).min(ph_i - 1);
+                let tx = fx - x0 as f32;
+                let ty = fy - y0 as f32;
+                let i00 = (y0 * pw_i + x0) * 4;
+                let i10 = (y0 * pw_i + x1) * 4;
+                let i01 = (y1 * pw_i + x0) * 4;
+                let i11 = (y1 * pw_i + x1) * 4;
+                let w00 = (1.0 - tx) * (1.0 - ty);
+                let w10 = tx * (1.0 - ty);
+                let w01 = (1.0 - tx) * ty;
+                let w11 = tx * ty;
+                let mut r0 = pdata[i00] as f32 * w00
+                    + pdata[i10] as f32 * w10
+                    + pdata[i01] as f32 * w01
+                    + pdata[i11] as f32 * w11;
+                let mut g0 = pdata[i00 + 1] as f32 * w00
+                    + pdata[i10 + 1] as f32 * w10
+                    + pdata[i01 + 1] as f32 * w01
+                    + pdata[i11 + 1] as f32 * w11;
+                let mut b0 = pdata[i00 + 2] as f32 * w00
+                    + pdata[i10 + 2] as f32 * w10
+                    + pdata[i01 + 2] as f32 * w01
+                    + pdata[i11 + 2] as f32 * w11;
+                if exp_once {
+                    if (inv_gamma32 - 1.0).abs() < 1e-4 {
+                        r0 = (r0 * exp_mul32 + exp_off32 * 255.0).clamp(0.0, 255.0);
+                        g0 = (g0 * exp_mul32 + exp_off32 * 255.0).clamp(0.0, 255.0);
+                        b0 = (b0 * exp_mul32 + exp_off32 * 255.0).clamp(0.0, 255.0);
+                    } else {
+                        r0 = ((r0 / 255.0) * exp_mul32 + exp_off32)
+                            .clamp(0.0, 1.0)
+                            .powf(inv_gamma32)
+                            * 255.0;
+                        g0 = ((g0 / 255.0) * exp_mul32 + exp_off32)
+                            .clamp(0.0, 1.0)
+                            .powf(inv_gamma32)
+                            * 255.0;
+                        b0 = ((b0 / 255.0) * exp_mul32 + exp_off32)
+                            .clamp(0.0, 1.0)
+                            .powf(inv_gamma32)
+                            * 255.0;
+                    }
+                }
+                if sat32.abs() > 1e-4 {
+                    let sf = (1.0 + sat32).clamp(0.0, 3.0);
+                    let luma = 0.299 * r0 + 0.587 * g0 + 0.114 * b0;
+                    r0 = luma + (r0 - luma) * sf;
+                    g0 = luma + (g0 - luma) * sf;
+                    b0 = luma + (b0 - luma) * sf;
+                }
+                layer_buf[o] = r0.round().clamp(0.0, 255.0) as u8;
+                layer_buf[o + 1] = g0.round().clamp(0.0, 255.0) as u8;
+                layer_buf[o + 2] = b0.round().clamp(0.0, 255.0) as u8;
+                layer_buf[o + 3] = (alpha.clamp(0.0, 1.0) * 255.0).round() as u8;
             }
-            layer_buf[o] = rgb[0].round().clamp(0.0, 255.0) as u8;
-            layer_buf[o + 1] = rgb[1].round().clamp(0.0, 255.0) as u8;
-            layer_buf[o + 2] = rgb[2].round().clamp(0.0, 255.0) as u8;
-            layer_buf[o + 3] = (alpha.clamp(0.0, 1.0) * 255.0).round() as u8;
+        }
+    } else {
+        let kf = k as f32;
+        let inv_k = 1.0 / kf;
+        let inv_sx = 1.0 / world.sx as f32;
+        let inv_sy = 1.0 / world.sy as f32;
+        let cosf = cos as f32;
+        let sinf = sin as f32;
+        let cux = cosf * inv_sx * (0.5 / hw as f32);
+        let cuy = sinf * inv_sx * (0.5 / hw as f32);
+        let cvx = -sinf * inv_sy * (0.5 / hh as f32);
+        let cvy = cosf * inv_sy * (0.5 / hh as f32);
+        let wx0 = world.x as f32;
+        let wy0 = world.y as f32;
+        let ma = mirror_alpha as f32;
+        let tile_scale32 = if tile.scale.abs() < 0.01 {
+            1.0
+        } else {
+            tile.scale as f32
+        };
+        let tile_phase32 = tile.phase as f32;
+        let tile_mirror = tile.mirror;
+        let tile_vertoffs = tile.vertoffs;
+        let pw = photo.w as f32 - 1.0;
+        let ph = photo.h as f32 - 1.0;
+        let pw_i = photo.w;
+        let ph_i = photo.h;
+        let pdata = &photo.rgba;
+        let base_a = base_alpha as f32;
+        let exp_mul32 = exp_mul as f32;
+        let exp_off32 = exposure_off as f32;
+        let inv_gamma32 = inv_gamma as f32;
+        let exp_on = exp_mul32 != 1.0 || exp_off32 != 0.0;
+        let gamma_on = (inv_gamma32 - 1.0).abs() > 1e-4;
+        let sat32 = sat as f32;
+        let sat_on = sat32.abs() > 1e-4;
+        let sf = (1.0 + sat32).clamp(0.0, 3.0);
+        for py in 0..h {
+            let sy_scene = (py as f32 + 0.5) * inv_k;
+            for px in 0..w {
+                let sx_scene = (px as f32 + 0.5) * inv_k;
+                let mut wx = sx_scene;
+                let mut wy = sy_scene;
+                if !waves.is_empty() {
+                    let (ox, oy) = wave_offset(&waves, sx_scene as f64, sy_scene as f64);
+                    wx -= ox as f32;
+                    wy -= oy as f32;
+                }
+                if let Some((st, fr, ph_, ra)) = ripple {
+                    let (ox, oy) = ripple_offset(sx_scene as f64, sy_scene as f64, st, fr, ph_, ra);
+                    wx -= ox as f32;
+                    wy -= oy as f32;
+                }
+                let dx = wx - wx0;
+                let dy = wy - wy0;
+                let mut u = dx * cux + dy * cuy + 0.5;
+                let mut v = dx * cvx + dy * cvy + 0.5;
+                if has_mirror {
+                    u += ma * (1.0 - 2.0 * u);
+                }
+                if has_tile {
+                    let sc = tile_scale32;
+                    u = u * sc + tile_phase32;
+                    v = v * sc + tile_phase32;
+                    if tile_mirror {
+                        if tile_vertoffs {
+                            let row = v.floor();
+                            v += row - 2.0 * (row * 0.5).floor();
+                        }
+                        u = mirror_mod_f32(u);
+                        v = mirror_mod_f32(v);
+                    } else {
+                        u -= u.floor();
+                        v -= v.floor();
+                    }
+                }
+                let o = (py * w + px) * 4;
+                if !(0.0..=1.0).contains(&u) || !(0.0..=1.0).contains(&v) {
+                    layer_buf[o] = 0;
+                    layer_buf[o + 1] = 0;
+                    layer_buf[o + 2] = 0;
+                    layer_buf[o + 3] = 0;
+                    continue;
+                }
+                let mut alpha = base_a;
+                if let Some((ws, we, wa, wf)) = wipe {
+                    alpha *= wipe_mask(sx_scene as f64, sy_scene as f64, ws, we, wa, wf) as f32;
+                }
+                if alpha <= 0.001 {
+                    layer_buf[o] = 0;
+                    layer_buf[o + 1] = 0;
+                    layer_buf[o + 2] = 0;
+                    layer_buf[o + 3] = 0;
+                    continue;
+                }
+                let fx = u * pw;
+                let fy = v * ph;
+                let x0 = (fx as usize).min(pw_i - 1);
+                let y0 = (fy as usize).min(ph_i - 1);
+                let x1 = (x0 + 1).min(pw_i - 1);
+                let y1 = (y0 + 1).min(ph_i - 1);
+                let tx = fx - x0 as f32;
+                let ty = fy - y0 as f32;
+                let i00 = (y0 * pw_i + x0) * 4;
+                let i10 = (y0 * pw_i + x1) * 4;
+                let i01 = (y1 * pw_i + x0) * 4;
+                let i11 = (y1 * pw_i + x1) * 4;
+                let wx1 = tx;
+                let wx0 = 1.0 - tx;
+                let wy1 = ty;
+                let wy0 = 1.0 - ty;
+                let mut r0 = (pdata[i00] as f32 * wx0 + pdata[i10] as f32 * wx1) * wy0
+                    + (pdata[i01] as f32 * wx0 + pdata[i11] as f32 * wx1) * wy1;
+                let mut g0 = (pdata[i00 + 1] as f32 * wx0 + pdata[i10 + 1] as f32 * wx1) * wy0
+                    + (pdata[i01 + 1] as f32 * wx0 + pdata[i11 + 1] as f32 * wx1) * wy1;
+                let mut b0 = (pdata[i00 + 2] as f32 * wx0 + pdata[i10 + 2] as f32 * wx1) * wy0
+                    + (pdata[i01 + 2] as f32 * wx0 + pdata[i11 + 2] as f32 * wx1) * wy1;
+                if exp_on {
+                    r0 = (r0 * exp_mul32 + exp_off32 * 255.0).clamp(0.0, 255.0);
+                    g0 = (g0 * exp_mul32 + exp_off32 * 255.0).clamp(0.0, 255.0);
+                    b0 = (b0 * exp_mul32 + exp_off32 * 255.0).clamp(0.0, 255.0);
+                }
+                if gamma_on {
+                    r0 = ((r0 / 255.0).clamp(0.0, 1.0).powf(inv_gamma32)) * 255.0;
+                    g0 = ((g0 / 255.0).clamp(0.0, 1.0).powf(inv_gamma32)) * 255.0;
+                    b0 = ((b0 / 255.0).clamp(0.0, 1.0).powf(inv_gamma32)) * 255.0;
+                }
+                if sat_on {
+                    let luma = 0.299 * r0 + 0.587 * g0 + 0.114 * b0;
+                    r0 = luma + (r0 - luma) * sf;
+                    g0 = luma + (g0 - luma) * sf;
+                    b0 = luma + (b0 - luma) * sf;
+                }
+                layer_buf[o] = (r0 + 0.5).clamp(0.0, 255.0) as u8;
+                layer_buf[o + 1] = (g0 + 0.5).clamp(0.0, 255.0) as u8;
+                layer_buf[o + 2] = (b0 + 0.5).clamp(0.0, 255.0) as u8;
+                layer_buf[o + 3] = (alpha.clamp(0.0, 1.0) * 255.0) as u8;
+            }
         }
     }
     if blur_sigma > 0.4 {
@@ -1398,12 +1717,12 @@ fn draw_photo(r: &mut Renderer, layer: &Node, t_ms: f64) -> Result<(), String> {
 }
 
 fn mirror_scene_x(x: f64) -> f64 {
-    let a = x.rem_euclid(SCENE_W * 2.0);
+    let a = x - SCENE_W * 2.0 * (x / (SCENE_W * 2.0)).floor();
     if a > SCENE_W { SCENE_W * 2.0 - a } else { a }
 }
 
 fn mirror_scene_y(y: f64) -> f64 {
-    let a = y.rem_euclid(SCENE_H * 2.0);
+    let a = y - SCENE_H * 2.0 * (y / (SCENE_H * 2.0)).floor();
     if a > SCENE_H { SCENE_H * 2.0 - a } else { a }
 }
 
@@ -1414,26 +1733,51 @@ fn warp_buffer(
     h: usize,
     f: impl Fn(f64, f64) -> (f64, f64),
 ) {
-    let k = w as f64 / SCENE_W;
+    let inv_k = SCENE_W as f32 / w as f32;
+    let sx_scale = w as f32 / SCENE_W as f32;
+    let sy_scale = h as f32 / SCENE_H as f32;
+    let wi = w as i32;
+    let hi = h as i32;
     for py in 0..h {
-        let sy = (py as f64 + 0.5) / k;
+        let sy = (py as f32 + 0.5) * inv_k;
+        let sy64 = sy as f64;
         for px in 0..w {
-            let sx = (px as f64 + 0.5) / k;
-            let (tx, ty) = f(sx, sy);
-            let mut c = [0.0f32; 4];
-            sample_layer_rgba(
-                buf,
-                w,
-                h,
-                mirror_scene_x(tx),
-                mirror_scene_y(ty),
-                &mut c,
-                false,
-            );
+            let sx = (px as f32 + 0.5) * inv_k;
+            let (tx, ty) = f(sx as f64, sy64);
+            let tx = if (0.0..SCENE_W).contains(&tx) {
+                tx
+            } else {
+                mirror_scene_x(tx)
+            };
+            let ty = if (0.0..SCENE_H).contains(&ty) {
+                ty
+            } else {
+                mirror_scene_y(ty)
+            };
+            let fx = tx as f32 * sx_scale - 0.5;
+            let fy = ty as f32 * sy_scale - 0.5;
+            let x0f = fx.floor();
+            let y0f = fy.floor();
+            let tx = fx - x0f;
+            let ty = fy - y0f;
+            let x0 = (x0f as i32).clamp(0, wi - 1) as usize;
+            let y0 = (y0f as i32).clamp(0, hi - 1) as usize;
+            let x1 = (x0 + 1).min(w - 1);
+            let y1 = (y0 + 1).min(h - 1);
+            let i00 = (y0 * w + x0) * 4;
+            let i10 = (y0 * w + x1) * 4;
+            let i01 = (y1 * w + x0) * 4;
+            let i11 = (y1 * w + x1) * 4;
+            let wx1 = tx;
+            let wx0 = 1.0 - tx;
+            let wy1 = ty;
+            let wy0 = 1.0 - ty;
             let o = (py * w + px) * 4;
-            tmp[o] = c[0].round().clamp(0.0, 255.0) as u8;
-            tmp[o + 1] = c[1].round().clamp(0.0, 255.0) as u8;
-            tmp[o + 2] = c[2].round().clamp(0.0, 255.0) as u8;
+            for c in 0..3 {
+                let v = (buf[i00 + c] as f32 * wx0 + buf[i10 + c] as f32 * wx1) * wy0
+                    + (buf[i01 + c] as f32 * wx0 + buf[i11 + c] as f32 * wx1) * wy1;
+                tmp[o + c] = (v + 0.5).clamp(0.0, 255.0) as u8;
+            }
             tmp[o + 3] = buf[o + 3];
         }
     }
@@ -1474,6 +1818,160 @@ fn apply_satvib_buf(buf: &mut [u8], saturation: f64) {
         px[1] = (luma + (g - luma) * s).round().clamp(0.0, 255.0) as u8;
         px[2] = (luma + (b - luma) * s).round().clamp(0.0, 255.0) as u8;
     }
+}
+
+fn apply_exposure_rgb(buf: &mut [u8], exposure: f64, gamma: f64, offset: f64) {
+    if exposure.abs() < 1e-6 && (gamma - 1.0).abs() < 1e-6 && offset.abs() < 1e-6 {
+        return;
+    }
+    let mul = 2f64.powf(exposure);
+    let g = if gamma > 0.0 { gamma } else { 1.0 };
+    let mut lut = [0u8; 256];
+    for i in 0..256 {
+        let v = ((i as f64 / 255.0) * mul + offset)
+            .clamp(0.0, 1.0)
+            .powf(1.0 / g);
+        lut[i] = (v * 255.0).round().clamp(0.0, 255.0) as u8;
+    }
+    for px in buf.chunks_exact_mut(3) {
+        px[0] = lut[px[0] as usize];
+        px[1] = lut[px[1] as usize];
+        px[2] = lut[px[2] as usize];
+    }
+}
+
+fn apply_satvib_rgb(buf: &mut [u8], saturation: f64) {
+    if saturation.abs() < 1e-5 {
+        return;
+    }
+    let s = (1.0 + saturation).clamp(0.0, 3.0);
+    for px in buf.chunks_exact_mut(3) {
+        let r = px[0] as f64;
+        let g = px[1] as f64;
+        let b = px[2] as f64;
+        let luma = 0.299 * r + 0.587 * g + 0.114 * b;
+        px[0] = (luma + (r - luma) * s).round().clamp(0.0, 255.0) as u8;
+        px[1] = (luma + (g - luma) * s).round().clamp(0.0, 255.0) as u8;
+        px[2] = (luma + (b - luma) * s).round().clamp(0.0, 255.0) as u8;
+    }
+}
+
+fn apply_bloom_fast(r: &mut Renderer, sigma: f64, opacity: f64, t_ms: f64) {
+    let w = r.w;
+    let h = r.h;
+    if r.bloom_has && (t_ms - r.bloom_last_ms).abs() < 100.0 {
+        if r.bloom_reuse {
+            r.bloom_reuse = false;
+            for (m, c) in r.main.iter_mut().zip(r.bloom_cache.iter()) {
+                *m = m.saturating_add(*c);
+            }
+            return;
+        }
+        r.bloom_reuse = true;
+    } else {
+        r.bloom_reuse = true;
+    }
+    r.bloom_has = true;
+    r.bloom_last_ms = t_ms;
+    let factor = if sigma > 48.0 {
+        8usize
+    } else if sigma > 18.0 {
+        4
+    } else {
+        2
+    };
+    let sw = (w / factor).max(1);
+    let sh = (h / factor).max(1);
+    let mut small = std::mem::take(&mut r.small_a);
+    let mut stmp = std::mem::take(&mut r.small_b);
+    small.clear();
+    small.resize(sw * sh * 4, 0);
+    stmp.clear();
+    stmp.resize(sw * sh * 4, 0);
+    let area = (factor * factor) as u32;
+    let mut hot_r = [0u8; 256];
+    let mut hot_g = [0u8; 256];
+    let mut hot_b = [0u8; 256];
+    for i in 0..256 {
+        let v = (i as f64 / 255.0).powf(1.7);
+        hot_r[i] = (v * 0.30 * 1.14 * 255.0).min(255.0) as u8;
+        hot_g[i] = (v * 0.30 * 0.98 * 255.0).min(255.0) as u8;
+        hot_b[i] = (v * 0.30 * 1.04 * 255.0).min(255.0) as u8;
+    }
+    for sy in 0..sh {
+        for sx in 0..sw {
+            let mut sum = [0u32; 3];
+            for dy in 0..factor {
+                let y = (sy * factor + dy).min(h - 1);
+                let row = y * w;
+                for dx in 0..factor {
+                    let x = (sx * factor + dx).min(w - 1);
+                    let i = (row + x) * 3;
+                    sum[0] += r.main[i] as u32;
+                    sum[1] += r.main[i + 1] as u32;
+                    sum[2] += r.main[i + 2] as u32;
+                }
+            }
+            let o = (sy * sw + sx) * 4;
+            small[o] = hot_r[(sum[0] / area) as usize];
+            small[o + 1] = hot_g[(sum[1] / area) as usize];
+            small[o + 2] = hot_b[(sum[2] / area) as usize];
+            small[o + 3] = 255;
+        }
+    }
+    let radius = ((sigma / factor as f64) * 0.9).round().clamp(1.0, 90.0) as usize;
+    for _ in 0..2 {
+        box_blur_rgba(&mut small, &mut stmp, sw, sh, radius);
+    }
+    let op32 = opacity as f32;
+    let swf = sw as f32;
+    let shf = sh as f32;
+    let wf = w as f32;
+    let hf = h as f32;
+    let xscale = swf / wf;
+    let mut xs0 = Vec::with_capacity(w);
+    let mut xs1 = Vec::with_capacity(w);
+    let mut xts = Vec::with_capacity(w);
+    for px in 0..w {
+        let fx = (px as f32 + 0.5) * xscale - 0.5;
+        let x0 = fx.floor().max(0.0) as usize;
+        let x1 = (x0 + 1).min(sw - 1);
+        xs0.push(x0);
+        xs1.push(x1);
+        xts.push((fx - x0 as f32).clamp(0.0, 1.0));
+    }
+    for py in 0..h {
+        let fy = (py as f32 + 0.5) * shf / hf - 0.5;
+        let y0 = fy.floor().max(0.0) as usize;
+        let y1 = (y0 + 1).min(sh - 1);
+        let ty = (fy - y0 as f32).clamp(0.0, 1.0);
+        let wy1 = ty;
+        let wy0 = 1.0 - ty;
+        let row0 = y0 * sw;
+        let row1 = y1 * sw;
+        let mut o = py * w * 3;
+        for px in 0..w {
+            let x0 = xs0[px];
+            let x1 = xs1[px];
+            let tx = xts[px];
+            let wx1 = tx;
+            let wx0 = 1.0 - tx;
+            let i00 = (row0 + x0) * 4;
+            let i10 = (row0 + x1) * 4;
+            let i01 = (row1 + x0) * 4;
+            let i11 = (row1 + x1) * 4;
+            for c in 0..3 {
+                let v = (small[i00 + c] as f32 * wx0 + small[i10 + c] as f32 * wx1) * wy0
+                    + (small[i01 + c] as f32 * wx0 + small[i11 + c] as f32 * wx1) * wy1;
+                let add = (v * op32 + 0.5).clamp(0.0, 255.0) as u8;
+                r.bloom_cache[o + c] = add;
+                r.main[o + c] = r.main[o + c].saturating_add(add);
+            }
+            o += 3;
+        }
+    }
+    r.small_a = small;
+    r.small_b = stmp;
 }
 
 fn blur_rgba_fast(buf: &mut [u8], tmp: &mut [u8], w: usize, h: usize, sigma: f64) {
@@ -1685,39 +2183,60 @@ fn zoom_blur(buf: &mut [u8], tmp: &mut [u8], w: usize, h: usize, strength: f64) 
     if strength.abs() < 0.0005 {
         return;
     }
-    let k = w as f64 / SCENE_W;
-    let cx = SCENE_W * 0.5;
-    let cy = SCENE_H * 0.5;
+    let inv_k = SCENE_W as f32 / w as f32;
+    let sx_scale = w as f32 / SCENE_W as f32;
+    let sy_scale = h as f32 / SCENE_H as f32;
+    let cx = (SCENE_W * 0.5) as f32;
+    let cy = (SCENE_H * 0.5) as f32;
+    let strength = strength as f32;
     let samples = 5;
+    let wi = w as i32;
+    let hi = h as i32;
     for py in 0..h {
-        let sy = (py as f64 + 0.5) / k;
+        let sy = (py as f32 + 0.5) * inv_k;
         for px in 0..w {
-            let sx = (px as f64 + 0.5) / k;
-            let mut acc = [0.0f64; 3];
-            let mut wsum = 0.0f64;
+            let sx = (px as f32 + 0.5) * inv_k;
+            let mut acc = [0.0f32; 3];
+            let mut wsum = 0.0f32;
             for i in 0..samples {
-                let f = 1.0 - strength * 0.22 * (i as f64 / (samples - 1) as f64);
-                let tx = cx + (sx - cx) * f;
-                let ty = cy + (sy - cy) * f;
-                let mut c = [0.0f32; 4];
-                sample_layer_rgba(
-                    buf,
-                    w,
-                    h,
-                    mirror_scene_x(tx),
-                    mirror_scene_y(ty),
-                    &mut c,
-                    false,
-                );
-                let wt = 1.0 - i as f64 / samples as f64 * 0.5;
+                let f = 1.0 - strength * 0.22 * (i as f32 / (samples - 1) as f32);
+                let mut tx = cx + (sx - cx) * f;
+                let mut ty = cy + (sy - cy) * f;
+                if !(0.0..SCENE_W as f32).contains(&tx) {
+                    tx = mirror_scene_x(tx as f64) as f32;
+                }
+                if !(0.0..SCENE_H as f32).contains(&ty) {
+                    ty = mirror_scene_y(ty as f64) as f32;
+                }
+                let fx = tx * sx_scale - 0.5;
+                let fy = ty * sy_scale - 0.5;
+                let x0f = fx.floor();
+                let y0f = fy.floor();
+                let txw = fx - x0f;
+                let tyw = fy - y0f;
+                let x0 = (x0f as i32).clamp(0, wi - 1) as usize;
+                let y0 = (y0f as i32).clamp(0, hi - 1) as usize;
+                let x1 = (x0 + 1).min(w - 1);
+                let y1 = (y0 + 1).min(h - 1);
+                let i00 = (y0 * w + x0) * 4;
+                let i10 = (y0 * w + x1) * 4;
+                let i01 = (y1 * w + x0) * 4;
+                let i11 = (y1 * w + x1) * 4;
+                let wx1 = txw;
+                let wx0 = 1.0 - txw;
+                let wy1 = tyw;
+                let wy0 = 1.0 - tyw;
+                let wt = 1.0 - i as f32 / samples as f32 * 0.5;
                 for ch in 0..3 {
-                    acc[ch] += c[ch] as f64 * wt;
+                    let v = (buf[i00 + ch] as f32 * wx0 + buf[i10 + ch] as f32 * wx1) * wy0
+                        + (buf[i01 + ch] as f32 * wx0 + buf[i11 + ch] as f32 * wx1) * wy1;
+                    acc[ch] += v * wt;
                 }
                 wsum += wt;
             }
             let o = (py * w + px) * 4;
             for ch in 0..3 {
-                tmp[o + ch] = (acc[ch] / wsum).round().clamp(0.0, 255.0) as u8;
+                tmp[o + ch] = (acc[ch] / wsum + 0.5).clamp(0.0, 255.0) as u8;
             }
             tmp[o + 3] = buf[o + 3];
         }
@@ -1738,18 +2257,94 @@ fn draw_adjustment(r: &mut Renderer, layer: &Node, t_ms: f64) -> Result<(), Stri
     if fill > 0.5 {
         return Ok(());
     }
+    let opacity = layer_opacity(layer, t) * eval_fade_effect(layer, t_ms);
+    if opacity <= 0.0 {
+        return Ok(());
+    }
+    let names: Vec<&str> = layer
+        .kids
+        .iter()
+        .skip(lift_idx + 1)
+        .filter(|n| n.tag == "effect")
+        .map(|e| {
+            e.attrs
+                .get("id")
+                .and_then(|id| id.rsplit('.').next())
+                .unwrap_or("")
+        })
+        .collect();
+    let blending = blending_of(layer);
+    if blending == "normal"
+        && opacity >= 0.999
+        && !names.is_empty()
+        && names
+            .iter()
+            .all(|n| matches!(*n, "exposure" | "satvib" | "lift" | "fade"))
+    {
+        for e in layer.kids.iter().skip(lift_idx + 1) {
+            if e.tag != "effect" {
+                continue;
+            }
+            let id = e.attrs.get("id").map(String::as_str).unwrap_or("");
+            match id.rsplit('.').next().unwrap_or("") {
+                "exposure" => {
+                    let exp = prop(Some(e), "exposure", t, 0.0);
+                    let gamma = prop(Some(e), "gamma", t, 1.0);
+                    let off = prop(Some(e), "offset", t, 0.0);
+                    apply_exposure_rgb(&mut r.main, exp, gamma, off);
+                }
+                "satvib" => {
+                    let sat = prop(Some(e), "saturation", t, 0.0);
+                    apply_satvib_rgb(&mut r.main, sat);
+                }
+                _ => {}
+            }
+        }
+        return Ok(());
+    }
+    if blending == "linear-dodge" && names.contains(&"colorhot") && names.contains(&"gaussianblur")
+    {
+        let mut sigma = 0.0;
+        for e in layer.kids.iter().skip(lift_idx + 1) {
+            if e.tag != "effect" {
+                continue;
+            }
+            let id = e.attrs.get("id").map(String::as_str).unwrap_or("");
+            if id.rsplit('.').next() == Some("gaussianblur") {
+                sigma = prop(Some(e), "strength", t, 0.0) * 55.0 * r.k;
+            }
+        }
+        apply_bloom_fast(r, sigma, opacity, t_ms);
+        return Ok(());
+    }
     let w = r.w;
     let h = r.h;
-    let n = w * h;
-    for i in 0..n {
-        let o = i * 3;
-        let lo = i * 4;
-        r.layer[lo] = r.main[o];
-        r.layer[lo + 1] = r.main[o + 1];
-        r.layer[lo + 2] = r.main[o + 2];
-        r.layer[lo + 3] = 255;
+    let aw = (w / 2).max(1);
+    let ah = (h / 2).max(1);
+    let mut buf = std::mem::take(&mut r.small_a);
+    let mut tmp = std::mem::take(&mut r.small_b);
+    buf.clear();
+    buf.resize(aw * ah * 4, 0);
+    tmp.clear();
+    tmp.resize(aw * ah * 4, 0);
+    for sy in 0..ah {
+        let y = (sy * 2).min(h - 1);
+        let row = y * w;
+        for sx in 0..aw {
+            let x = (sx * 2).min(w - 1);
+            let si = (row + x) * 3;
+            let di = (sy * aw + sx) * 4;
+            buf[di] = r.main[si];
+            buf[di + 1] = r.main[si + 1];
+            buf[di + 2] = r.main[si + 2];
+            buf[di + 3] = 255;
+        }
     }
-    for e in layer.kids.iter().skip(lift_idx + 1) {
+    let mut i = lift_idx + 1;
+    let kids = &layer.kids;
+    while i < kids.len() {
+        let e = &kids[i];
+        i += 1;
         if e.tag != "effect" {
             continue;
         }
@@ -1757,21 +2352,40 @@ fn draw_adjustment(r: &mut Renderer, layer: &Node, t_ms: f64) -> Result<(), Stri
         let name = id.rsplit('.').next().unwrap_or("");
         match name {
             "wavewarp2" => {
-                let waves = vec![Wave {
-                    a1d: prop(Some(e), "a1d", t, 0.0),
-                    m1: prop(Some(e), "m1", t, 0.0),
-                    a2d: prop(Some(e), "a2d", t, 0.0),
-                    m2: prop(Some(e), "m2", t, 0.0),
-                    phase: prop(Some(e), "phase", t, 0.0),
-                }];
-                let mut buf = std::mem::take(&mut r.layer);
-                let mut tmp = std::mem::take(&mut r.temp);
-                warp_buffer(&mut buf, &mut tmp, w, h, |x, y| {
+                let mut waves = Vec::with_capacity(2);
+                waves.push(make_wave(
+                    prop(Some(e), "a1d", t, 0.0),
+                    prop(Some(e), "m1", t, 0.0),
+                    prop(Some(e), "a2d", t, 0.0),
+                    prop(Some(e), "m2", t, 0.0),
+                    prop(Some(e), "phase", t, 0.0),
+                ));
+                while i < kids.len() {
+                    let n = &kids[i];
+                    if n.tag != "effect"
+                        || n.attrs
+                            .get("id")
+                            .map(String::as_str)
+                            .unwrap_or("")
+                            .rsplit('.')
+                            .next()
+                            != Some("wavewarp2")
+                    {
+                        break;
+                    }
+                    waves.push(make_wave(
+                        prop(Some(n), "a1d", t, 0.0),
+                        prop(Some(n), "m1", t, 0.0),
+                        prop(Some(n), "a2d", t, 0.0),
+                        prop(Some(n), "m2", t, 0.0),
+                        prop(Some(n), "phase", t, 0.0),
+                    ));
+                    i += 1;
+                }
+                warp_buffer(&mut buf, &mut tmp, aw, ah, |x, y| {
                     let (dx, dy) = wave_offset(&waves, x, y);
                     (x - dx, y - dy)
                 });
-                r.layer = buf;
-                r.temp = tmp;
             }
             "tile" => {
                 let tile = Tile {
@@ -1781,16 +2395,12 @@ fn draw_adjustment(r: &mut Renderer, layer: &Node, t_ms: f64) -> Result<(), Stri
                     vertoffs: prop(Some(e), "vertoffs", t, 0.0) > 0.5,
                 };
                 if (tile.scale - 1.0).abs() > 0.005 || tile.phase.abs() > 0.005 {
-                    let mut buf = std::mem::take(&mut r.layer);
-                    let mut tmp = std::mem::take(&mut r.temp);
-                    warp_buffer(&mut buf, &mut tmp, w, h, |x, y| {
+                    warp_buffer(&mut buf, &mut tmp, aw, ah, |x, y| {
                         let u = x / SCENE_W;
                         let v = y / SCENE_H;
                         let (u2, v2) = wrap_uv(u, v, &tile, true);
                         (u2 * SCENE_W, v2 * SCENE_H)
                     });
-                    r.layer = buf;
-                    r.temp = tmp;
                 }
             }
             "circularripple2" => {
@@ -1798,35 +2408,31 @@ fn draw_adjustment(r: &mut Renderer, layer: &Node, t_ms: f64) -> Result<(), Stri
                 let freq = prop(Some(e), "frequency", t, 0.0);
                 let phase = prop(Some(e), "phase", t, 0.0);
                 let radius = prop(Some(e), "radius", t, 0.8);
-                let mut buf = std::mem::take(&mut r.layer);
-                let mut tmp = std::mem::take(&mut r.temp);
-                warp_buffer(&mut buf, &mut tmp, w, h, |x, y| {
+                warp_buffer(&mut buf, &mut tmp, aw, ah, |x, y| {
                     let (dx, dy) = ripple_offset(x, y, strength, freq, phase, radius);
                     (x - dx, y - dy)
                 });
-                r.layer = buf;
-                r.temp = tmp;
             }
             "exposure" => {
                 let exp = prop(Some(e), "exposure", t, 0.0);
                 let gamma = prop(Some(e), "gamma", t, 1.0);
                 let offset = prop(Some(e), "offset", t, 0.0);
-                apply_exposure_params(&mut r.layer, exp, gamma, offset);
+                apply_exposure_params(&mut buf, exp, gamma, offset);
             }
             "satvib" => {
                 let sat = prop(Some(e), "saturation", t, 0.0);
-                apply_satvib_buf(&mut r.layer, sat);
+                apply_satvib_buf(&mut buf, sat);
             }
             "dblur" => {
                 let strength = prop(Some(e), "strength", t, 0.0);
                 let angle = prop(Some(e), "angle", t, 90.0);
-                let radius = (strength * 48.0 * r.k).round().max(1.0) as usize;
+                let radius = (strength * 48.0 * (aw as f64 / SCENE_W)).round().max(1.0) as usize;
                 if strength > 0.001 {
                     directional_blur(
-                        &mut r.layer,
-                        &mut r.temp,
-                        w,
-                        h,
+                        &mut buf,
+                        &mut tmp,
+                        aw,
+                        ah,
                         radius,
                         (angle - 90.0).abs() < 45.0,
                     );
@@ -1837,21 +2443,13 @@ fn draw_adjustment(r: &mut Renderer, layer: &Node, t_ms: f64) -> Result<(), Stri
                 let angle = prop(Some(e), "angle", t, 0.0);
                 let center = prop(Some(e), "centerChannel", t, 1.0) as i32;
                 if strength > 0.0005 {
-                    let mut buf = std::mem::take(&mut r.layer);
-                    let mut tmp = std::mem::take(&mut r.temp);
-                    rgb_split(&mut buf, &mut tmp, w, h, strength, angle, center);
-                    r.layer = buf;
-                    r.temp = tmp;
+                    rgb_split(&mut buf, &mut tmp, aw, ah, strength, angle, center);
                 }
             }
             "zoomblur3" => {
                 let strength = prop(Some(e), "strength", t, 0.0);
                 if strength > 0.0005 {
-                    let mut buf = std::mem::take(&mut r.layer);
-                    let mut tmp = std::mem::take(&mut r.temp);
-                    zoom_blur(&mut buf, &mut tmp, w, h, strength);
-                    r.layer = buf;
-                    r.temp = tmp;
+                    zoom_blur(&mut buf, &mut tmp, aw, ah, strength);
                 }
             }
             "turbulentdisplace" => {
@@ -1859,37 +2457,72 @@ fn draw_adjustment(r: &mut Renderer, layer: &Node, t_ms: f64) -> Result<(), Stri
                 let scale = prop(Some(e), "scale", t, 1.0);
                 let evolution = prop(Some(e), "evolution", t, 0.0);
                 if intensity > 0.001 {
-                    let mut buf = std::mem::take(&mut r.layer);
-                    let mut tmp = std::mem::take(&mut r.temp);
-                    warp_buffer(&mut buf, &mut tmp, w, h, |x, y| {
+                    warp_buffer(&mut buf, &mut tmp, aw, ah, |x, y| {
                         let (dx, dy) = turbulent_offset(x, y, intensity, scale, evolution);
                         (x - dx, y - dy)
                     });
-                    r.layer = buf;
-                    r.temp = tmp;
-                }
-            }
-            "colorhot" => {
-                for px in r.layer.chunks_exact_mut(4) {
-                    let r0 = (px[0] as f64 / 255.0).powf(1.7);
-                    let g0 = (px[1] as f64 / 255.0).powf(1.7);
-                    let b0 = (px[2] as f64 / 255.0).powf(1.7);
-                    px[0] = (r0 * 0.30 * 1.14 * 255.0).min(255.0) as u8;
-                    px[1] = (g0 * 0.30 * 0.98 * 255.0).min(255.0) as u8;
-                    px[2] = (b0 * 0.30 * 1.04 * 255.0).min(255.0) as u8;
                 }
             }
             "gaussianblur" => {
                 let strength = prop(Some(e), "strength", t, 0.0);
-                let sigma = strength * 55.0 * r.k;
-                blur_rgba_fast(&mut r.layer, &mut r.temp, w, h, sigma);
+                let sigma = strength * 55.0 * (aw as f64 / SCENE_W);
+                blur_rgba_fast(&mut buf, &mut tmp, aw, ah, sigma);
             }
-            "fade" | "lift" => {}
+            "fade" | "lift" | "colorhot" => {}
             _ => {}
         }
     }
-    let opacity = layer_opacity(layer, t) * eval_fade_effect(layer, t_ms);
-    composite_rgba(&mut r.main, &r.layer, w, h, blending_of(layer), opacity);
+    let hf = h as f32;
+    let ahf = ah as f32;
+    let awf = aw as f32;
+    let op = opacity as f32;
+    let xscale = awf / w as f32;
+    let mut xs0 = Vec::with_capacity(w);
+    let mut xs1 = Vec::with_capacity(w);
+    let mut xts = Vec::with_capacity(w);
+    for px in 0..w {
+        let fx = (px as f32 + 0.5) * xscale - 0.5;
+        let x0 = fx.floor().max(0.0) as usize;
+        let x1 = (x0 + 1).min(aw - 1);
+        xs0.push(x0);
+        xs1.push(x1);
+        xts.push((fx - x0 as f32).clamp(0.0, 1.0));
+    }
+    for py in 0..h {
+        let fy = (py as f32 + 0.5) * ahf / hf - 0.5;
+        let y0 = fy.floor().max(0.0) as usize;
+        let y1 = (y0 + 1).min(ah - 1);
+        let ty = (fy - y0 as f32).clamp(0.0, 1.0);
+        let wy1 = ty;
+        let wy0 = 1.0 - ty;
+        let row0 = y0 * aw;
+        let row1 = y1 * aw;
+        let mut o = py * w * 3;
+        for px in 0..w {
+            let x0 = xs0[px];
+            let x1 = xs1[px];
+            let tx = xts[px];
+            let wx1 = tx;
+            let wx0 = 1.0 - tx;
+            let i00 = (row0 + x0) * 4;
+            let i10 = (row0 + x1) * 4;
+            let i01 = (row1 + x0) * 4;
+            let i11 = (row1 + x1) * 4;
+            for c in 0..3 {
+                let v = (buf[i00 + c] as f32 * wx0 + buf[i10 + c] as f32 * wx1) * wy0
+                    + (buf[i01 + c] as f32 * wx0 + buf[i11 + c] as f32 * wx1) * wy1;
+                r.main[o + c] = if op >= 0.999 {
+                    (v + 0.5).clamp(0.0, 255.0) as u8
+                } else {
+                    let dst = r.main[o + c] as f32;
+                    (v * op + dst * (1.0 - op) + 0.5).clamp(0.0, 255.0) as u8
+                };
+            }
+            o += 3;
+        }
+    }
+    r.small_a = buf;
+    r.small_b = tmp;
     Ok(())
 }
 
@@ -1979,76 +2612,10 @@ fn draw_color_rect(r: &mut Renderer, layer: &Node, t_ms: f64) -> Result<(), Stri
     Ok(())
 }
 
-fn draw_ring(r: &mut Renderer, layer: &Node, t_ms: f64) -> Result<(), String> {
-    let t = progress(layer, t_ms);
-    let world = world_of(layer, t_ms, &r.scene);
-    let (hw, hh) = shape_size(layer);
-    let wipe = effect(layer, "wipe2").map(|e| {
-        (
-            prop(Some(e), "start", t, 0.0),
-            prop(Some(e), "end", t, 1.0),
-            prop(Some(e), "angle", t, 0.0),
-            prop(Some(e), "feather", t, 0.0),
-        )
-    });
-    let fade = eval_fade_effect(layer, t_ms);
-    let alpha0 = layer_opacity(layer, t) * fade;
-    if alpha0 <= 0.0 {
-        return Ok(());
-    }
-    let stroke = child(layer, "path-stroke")
-        .and_then(|n| child(n, "size"))
-        .and_then(|n| n.attrs.get("value"))
-        .and_then(|v| v.parse::<f64>().ok())
-        .unwrap_or(34.5);
-    let blur_sigma = effect(layer, "gaussianblur")
-        .map(|e| prop(Some(e), "strength", t, 0.0) * 55.0 * r.k)
-        .unwrap_or(0.0);
-    let glow_sigma = (blur_sigma + stroke * 0.9 * r.k).max(2.0);
-    let ring_w = (stroke * 0.5 * r.k).max(1.5);
-    let w = r.w;
-    let h = r.h;
-    let k = r.k;
-    let cx = world.x;
-    let cy = world.y;
-    let layer_buf = &mut r.layer;
-    for py in 0..h {
-        let sy = (py as f64 + 0.5) / k;
-        for px in 0..w {
-            let sx = (px as f64 + 0.5) / k;
-            let dx = (sx - cx) / world.sx.abs().max(0.01);
-            let dy = (sy - cy) / world.sy.abs().max(0.01);
-            let rr = (dx * dx + dy * dy).sqrt();
-            let d = (rr - ((hw + hh) * 0.5)).abs();
-            let mut a = (-(d * d) / (2.0 * (ring_w * 1.6) * (ring_w * 1.6))).exp();
-            let glow = (-(d * d) / (2.0 * glow_sigma * glow_sigma)).exp() * 0.45;
-            a = (a + glow).min(1.0);
-            if let Some((ws, we, wa, wf)) = wipe {
-                a *= wipe_mask(sx, sy, ws, we, wa, wf);
-            }
-            a *= alpha0;
-            let o = (py * w + px) * 4;
-            if a > 0.002 {
-                layer_buf[o] = 255;
-                layer_buf[o + 1] = 255;
-                layer_buf[o + 2] = 255;
-                layer_buf[o + 3] = (a.clamp(0.0, 1.0) * 255.0).round() as u8;
-            } else {
-                layer_buf[o] = 0;
-                layer_buf[o + 1] = 0;
-                layer_buf[o + 2] = 0;
-                layer_buf[o + 3] = 0;
-            }
-        }
-    }
-    composite_rgba(&mut r.main, &r.layer, w, h, blending_of(layer), 1.0);
-    Ok(())
-}
-
 fn draw_orb(r: &mut Renderer, layer: &Node, t_ms: f64) -> Result<(), String> {
     let t = progress(layer, t_ms);
     let world = world_of(layer, t_ms, &r.scene);
-    let opacity = (t / 0.18).min(1.0) * ((1.0 - t) / 0.22).clamp(0.0, 1.0).min(1.0);
+    let opacity = layer_opacity(layer, t) * eval_fade_effect(layer, t_ms);
     if opacity <= 0.0 {
         return Ok(());
     }
@@ -2056,12 +2623,6 @@ fn draw_orb(r: &mut Renderer, layer: &Node, t_ms: f64) -> Result<(), String> {
     let h = r.h;
     let k = r.k;
     let elapsed = elapsed_sec(layer, t_ms);
-    let spin = effect(layer, "spin")
-        .map(|e| prop(Some(e), "rpm", t, 0.0))
-        .unwrap_or(0.0)
-        * elapsed
-        * std::f64::consts::TAU
-        / 60.0;
     let swirl = effect(layer, "swirl4")
         .map(|e| prop(Some(e), "strength", t, 0.0))
         .unwrap_or(0.0);
@@ -2084,33 +2645,25 @@ fn draw_orb(r: &mut Renderer, layer: &Node, t_ms: f64) -> Result<(), String> {
                 layer_buf[o + 3] = 0;
                 continue;
             }
-            let ang = dy.atan2(dx) + spin + swirl * (1.0 - rr) * std::f64::consts::TAU * 1.5;
-            let u = rr * ang.cos() * 0.5 + 0.5;
-            let v = rr * ang.sin() * 0.5 + 0.5;
-            let g = ((u * 0.65 + v * 0.55) * 1.1).clamp(0.0, 1.0);
-            let pulse = 0.5 + 0.5 * (rr * 8.0 - elapsed * 4.0).sin();
-            let core = (1.0 - rr).powi(2);
-            let r_c = 0.10 + 0.28 * g * pulse + 0.22 * core;
-            let g_c = (0.62 + 0.38 * g) * (0.80 + 0.20 * pulse) + 0.15 * core;
-            let b_c = 0.30 + 0.45 * (1.0 - g) * 0.7 + 0.25 * core;
-            layer_buf[o] = (r_c * 255.0).clamp(0.0, 255.0) as u8;
-            layer_buf[o + 1] = (g_c * 255.0).clamp(0.0, 255.0) as u8;
-            layer_buf[o + 2] = (b_c * 255.0).clamp(0.0, 255.0) as u8;
-            layer_buf[o + 3] = (opacity.clamp(0.0, 1.0) * 255.0).round() as u8;
+            let rot = swirl * (1.0 - rr) * std::f64::consts::TAU * 1.2 + elapsed * 0.15;
+            let rc = fast_cos(rot);
+            let rs = fast_sin(rot);
+            let rx = dx * rc - dy * rs;
+            let ry = dx * rs + dy * rc;
+            let xn = sx / SCENE_W;
+            let yn = sy / SCENE_H;
+            let grad =
+                (0.42 - 0.36 * xn + 0.06 * (yn - 0.5) + rx * 0.02 + ry * 0.02).clamp(0.0, 1.0);
+            let pulse = 0.92 + 0.08 * fast_sin(elapsed * 2.0 + rr * 6.0);
+            let v = (grad * pulse * opacity * 1.32 * 255.0).clamp(0.0, 255.0) as u8;
+            layer_buf[o] = v;
+            layer_buf[o + 1] = v;
+            layer_buf[o + 2] = v;
+            layer_buf[o + 4 - 1] = 255;
         }
     }
-    composite_rgba(&mut r.main, &r.layer, w, h, blending_of(layer), 1.0);
+    composite_rgba(&mut r.main, &r.layer, w, h, "normal", 1.0);
     Ok(())
-}
-
-fn blend_pixel_screen(main: &mut [u8], idx: usize, src: [f64; 3], alpha: f64) {
-    let o = idx * 3;
-    for c in 0..3 {
-        let s = (src[c] * alpha).clamp(0.0, 1.0);
-        let d = main[o + c] as f64 / 255.0;
-        let out = 1.0 - (1.0 - s) * (1.0 - d);
-        main[o + c] = (out * 255.0).round().clamp(0.0, 255.0) as u8;
-    }
 }
 
 fn blend_pixel_normal(main: &mut [u8], idx: usize, src: [f64; 3], alpha: f64) {
@@ -2177,64 +2730,6 @@ fn draw_scatter(r: &mut Renderer, layer: &Node, t_ms: f64) {
                 let a = clamp01((rad - d) / 1.2) * alpha * 0.75;
                 if a > 0.001 {
                     blend_pixel_normal(&mut r.main, py * w + px, rgb, a);
-                }
-            }
-        }
-    }
-}
-
-fn draw_line_overlay(r: &mut Renderer, t_ms: f64) {
-    let w = r.w;
-    let h = r.h;
-    let k = r.k;
-    let tt = t_ms / 1000.0;
-    let mut segs = Vec::new();
-    for i in 0..18 {
-        let f = i as f64;
-        let ang = (f * 0.37 + tt * 0.16).sin() * 1.25 + 0.25;
-        let speed = 0.55 + 0.45 * (f * 1.7).cos().abs();
-        let x = SCENE_W * (0.5 + 0.46 * (f * 0.71 + tt * 0.055 * speed).sin());
-        let y = SCENE_H * (0.5 + 0.46 * (f * 1.13 + tt * 0.075 * speed).cos());
-        let len = 130.0 + 230.0 * (f * 2.1).sin().abs();
-        segs.push((
-            x,
-            y,
-            x + ang.cos() * len,
-            y + ang.sin() * len,
-            0.045 + 0.045 * (f * 0.9).cos().abs(),
-        ));
-    }
-    let radius_px = (k * 0.85).ceil() as i32;
-    for (x0, y0, x1, y1, a0) in segs {
-        let steps = (((x1 - x0).hypot(y1 - y0)) * k).ceil().max(1.0) as usize;
-        for step in 0..=steps {
-            let f = step as f64 / steps as f64;
-            let x = (x0 + (x1 - x0) * f) * k;
-            let y = (y0 + (y1 - y0) * f) * k;
-            let xi = x.round() as i32;
-            let yi = y.round() as i32;
-            for oy in -radius_px..=radius_px {
-                for ox in -radius_px..=radius_px {
-                    let px = xi + ox;
-                    let py = yi + oy;
-                    if px < 0 || py < 0 || px >= w as i32 || py >= h as i32 {
-                        continue;
-                    }
-                    let d2 = (px as f64 - x).powi(2) + (py as f64 - y).powi(2);
-                    let lim = if radius_px > 0 {
-                        0.75 * radius_px as f64 * radius_px as f64
-                    } else {
-                        0.75
-                    };
-                    let a = clamp01(1.0 - d2 / lim) * a0;
-                    if a > 0.002 {
-                        blend_pixel_screen(
-                            &mut r.main,
-                            py as usize * w + px as usize,
-                            [255.0, 255.0, 255.0],
-                            a,
-                        );
-                    }
                 }
             }
         }
@@ -2511,7 +3006,35 @@ fn box_blur_plane_full(plane: &mut [f32], w: usize, h: usize, sigma: f32) {
     }
 }
 
-fn draw_glyph_rgb(
+fn build_glow_mask(mask: &GlyphMask, sigma: f32) -> GlyphMask {
+    let pad = (sigma * 3.0).ceil() as i32 + 1;
+    let pw = mask.w as i32 + pad * 2;
+    let ph = mask.h as i32 + pad * 2;
+    let mut plane = vec![0.0f32; (pw as usize) * (ph as usize)];
+    for j in 0..mask.h as i32 {
+        for i in 0..mask.w as i32 {
+            let src = j as usize * mask.w as usize + i as usize;
+            let dst = ((j + pad) as usize * pw as usize) + (i + pad) as usize;
+            plane[dst] = mask.data[src] as f32 / 255.0;
+        }
+    }
+    if sigma > 0.0 {
+        box_blur_plane_full(&mut plane, pw as usize, ph as usize, sigma);
+    }
+    let data = plane
+        .into_iter()
+        .map(|v| (v * 255.0).round().clamp(0.0, 255.0) as u8)
+        .collect();
+    GlyphMask {
+        w: pw as u32,
+        h: ph as u32,
+        ox: mask.ox - pad as f64,
+        oy: mask.oy - pad as f64,
+        data,
+    }
+}
+
+fn composite_mask(
     main: &mut [u8],
     mw: usize,
     mh: usize,
@@ -2522,7 +3045,6 @@ fn draw_glyph_rgb(
     m: Affine,
     color: [u8; 3],
     alpha: f64,
-    glow: Option<(f64, f64)>,
 ) {
     if mask.w == 0 || mask.h == 0 || alpha <= 0.0 {
         return;
@@ -2560,75 +3082,63 @@ fn draw_glyph_rgb(
     let by0 = miny.floor().max(0.0) as i32;
     let bx1 = (maxx.ceil() as i32).min(mw as i32);
     let by1 = (maxy.ceil() as i32).min(mh as i32);
-    let bw = (bx1 - bx0).max(0) as usize;
-    let bh = (by1 - by0).max(0) as usize;
-    if bw == 0 || bh == 0 {
+    if bx1 <= bx0 || by1 <= by0 {
         return;
     }
-    let mut src = vec![0.0f32; bw * bh];
-    for j in 0..bh {
-        let sy = by0 as f64 + j as f64 + 0.5;
-        for i in 0..bw {
-            let sx = bx0 as f64 + i as f64 + 0.5;
+    for j in by0..by1 {
+        let sy = j as f64 + 0.5;
+        for i in bx0..bx1 {
+            let sx = i as f64 + 0.5;
             let (u, v) = inv.apply(sx, sy);
             let cov = sample_mask(mask, u, v);
-            src[j * bw + i] = (cov * alpha) as f32;
-        }
-    }
-    if let Some((blur, glow_alpha)) = glow {
-        let sigma = (blur * 0.5) as f32;
-        let pad = (sigma * 3.0).ceil() as i32 + 1;
-        let pw = bw as i32 + pad * 2;
-        let ph = bh as i32 + pad * 2;
-        let mut plane = vec![0.0f32; (pw as usize) * (ph as usize)];
-        for j in 0..bh {
-            for i in 0..bw {
-                plane[((j as i32 + pad) * pw + (i as i32 + pad)) as usize] = src[j * bw + i];
-            }
-        }
-        if sigma > 0.0 {
-            box_blur_plane_full(&mut plane, pw as usize, ph as usize, sigma);
-        }
-        let dx = bx0 - pad;
-        let dy = by0 - pad;
-        for j in 0..ph {
-            let y = dy + j;
-            if y < 0 || y >= mh as i32 {
+            if cov <= 0.0 {
                 continue;
             }
-            for i in 0..pw {
-                let x = dx + i;
-                if x < 0 || x >= mw as i32 {
-                    continue;
-                }
-                let a = plane[(j as usize) * (pw as usize) + i as usize] as f64 * glow_alpha;
-                if a > 0.002 {
-                    blend_pixel_normal(
-                        main,
-                        y as usize * mw + x as usize,
-                        [255.0, 255.0, 255.0],
-                        a,
-                    );
-                }
-            }
-        }
-    }
-    let data = main;
-    for j in 0..bh {
-        for i in 0..bw {
-            let a = src[j * bw + i] as f64;
-            if a <= 0.0 {
-                continue;
-            }
-            let oi = (((by0 as usize + j) * mw) + (bx0 as usize + i)) * 3;
+            let a = cov * alpha;
+            let oi = (j as usize * mw + i as usize) * 3;
             let inv_a = 1.0 - a.min(1.0);
             for c in 0..3 {
-                data[oi + c] = (color[c] as f64 * a + data[oi + c] as f64 * inv_a)
+                main[oi + c] = (color[c] as f64 * a + main[oi + c] as f64 * inv_a)
                     .round()
                     .clamp(0.0, 255.0) as u8;
             }
         }
     }
+}
+
+fn draw_glyph_rgb(
+    main: &mut [u8],
+    mw: usize,
+    mh: usize,
+    mask: &GlyphMask,
+    r: f64,
+    pen_x: f64,
+    pen_y: f64,
+    m: Affine,
+    color: [u8; 3],
+    alpha: f64,
+    glow: Option<(&GlyphMask, f64, f64, f64)>,
+) {
+    if let Some((gmask, gop, dx, dy)) = glow {
+        let mg = Affine {
+            e: m.e + dx,
+            f: m.f + dy,
+            ..m
+        };
+        composite_mask(
+            main,
+            mw,
+            mh,
+            gmask,
+            r,
+            pen_x,
+            pen_y,
+            mg,
+            [0, 0, 0],
+            gop * alpha,
+        );
+    }
+    composite_mask(main, mw, mh, mask, r, pen_x, pen_y, m, color, alpha);
 }
 
 fn fade_alpha_local(layer: &Node, t_sec: f64) -> f64 {
@@ -2659,13 +3169,143 @@ fn fade_alpha_local(layer: &Node, t_sec: f64) -> f64 {
     alpha
 }
 
+fn draw_scan_lines(r: &mut Renderer, t_ms: f64) {
+    let w = r.w;
+    let h = r.h;
+    let k = r.k;
+    let tt = t_ms / 1000.0;
+    for i in 0..2 {
+        let y_scene =
+            SCENE_H * (0.5 + 0.42 * (tt * (0.11 + i as f64 * 0.05) + i as f64 * 1.7).sin());
+        let y = y_scene * k;
+        let fade = if t_ms > 27000.0 { 0.55 } else { 1.0 };
+        let a0 = (0.06 + 0.055 * (tt * 1.7 + i as f64).sin().abs()) * fade;
+        let half = (k * 0.9).max(0.5);
+        let y0 = ((y - half).floor().max(0.0)) as usize;
+        let y1 = ((y + half).ceil() as usize).min(h.saturating_sub(1));
+        for py in y0..=y1 {
+            let dy = (py as f64 + 0.5 - y).abs();
+            let a = clamp01(1.0 - dy / (half + 0.5)) * a0;
+            if a <= 0.0 {
+                continue;
+            }
+            let row = py * w;
+            for px in 0..w {
+                let o = (row + px) * 3;
+                for c in 0..3 {
+                    let d = r.main[o + c] as f64 / 255.0;
+                    let out = 1.0 - (1.0 - a) * (1.0 - d);
+                    r.main[o + c] = (out * 255.0).round().clamp(0.0, 255.0) as u8;
+                }
+            }
+        }
+    }
+}
+
+fn draw_watermark(r: &mut Renderer, layer: &Node, t_ms: f64) {
+    if !active(layer, t_ms) || t_ms >= 27283.0 {
+        return;
+    }
+    let content = "- 9:16 your photo -\ndikssajah".to_string();
+    if content.trim().is_empty() {
+        return;
+    }
+    let p = elapsed_sec(layer, t_ms);
+    let loc = transform(layer, "location", p, &[540.0, 960.0, 0.0]);
+    let scale = transform(layer, "scale", p, &[1.0, 1.0]);
+    let sx = scale.first().copied().unwrap_or(1.0);
+    let sy = scale.get(1).copied().unwrap_or(sx);
+    let px = attr_f64(layer, "size") * TEXT_UNIT * 0.95;
+    let font = &r.font;
+    let upm = font_upm(font);
+    let ascent = font.ascent_unscaled() as f64 * px / upm;
+    let descent = font.descent_unscaled().abs() as f64 * px / upm;
+    let baseline = (ascent - descent) * 0.5;
+    let advance = (ascent + descent) * 1.0;
+    let lines: Vec<Vec<char>> = content
+        .split('\n')
+        .map(|l| l.trim_end_matches('\r').chars().collect())
+        .collect();
+    let world_x = loc.first().copied().unwrap_or(540.0);
+    let world_y = loc.get(1).copied().unwrap_or(960.0) - 10.0;
+    let m = Affine::mul(
+        Affine::scale(r.k, r.k),
+        Affine::mul(Affine::translate(world_x, world_y), Affine::scale(sx, sy)),
+    );
+    let alpha = layer_opacity(layer, p);
+    let glur = 36.0 * sx * r.k * 0.3;
+    let gkey_base: u32 = (glur * 0.5 * 4.0).round().max(0.0) as u32;
+    for (row, chars) in lines.iter().enumerate() {
+        let widths: Vec<f64> = chars.iter().map(|c| advance_px(font, *c, px)).collect();
+        let width = widths.iter().sum::<f64>();
+        let mut x = -width * 0.5;
+        let y = baseline + (row as f64 - (lines.len() as f64 - 1.0) * 0.5) * advance;
+        for (i, ch) in chars.iter().enumerate() {
+            if !ch.is_whitespace() {
+                let screen = px * sx * r.k;
+                if screen > 0.5 {
+                    let target = screen.max(16.0);
+                    let mut sprite = 16u32;
+                    while (sprite as f64) < target && sprite < 2048 {
+                        sprite <<= 1;
+                    }
+                    let key = GlyphKey {
+                        ch: *ch,
+                        size: sprite,
+                    };
+                    if !r.glyphs.contains_key(&key) {
+                        let mask = build_glyph_mask(font, *ch, sprite);
+                        let pixels = (mask.w * mask.h) as usize;
+                        if r.glyph_pixels > 60_000_000 {
+                            r.glyphs.clear();
+                            r.glow_pixels = 0;
+                        }
+                        r.glyph_pixels += pixels;
+                        r.glyphs.insert(key, mask);
+                    }
+                    let gk = (key, gkey_base);
+                    if !r.glows.contains_key(&gk)
+                        && let Some(mask) = r.glyphs.get(&key)
+                    {
+                        let gm = build_glow_mask(mask, gkey_base as f32 / 4.0);
+                        let pixels = (gm.w * gm.h) as usize;
+                        if r.glow_pixels > 80_000_000 {
+                            r.glows.clear();
+                            r.glow_pixels = 0;
+                        }
+                        r.glow_pixels += pixels;
+                        r.glows.insert(gk, gm);
+                    }
+                    if let Some(mask) = r.glyphs.get(&key) {
+                        let ratio = px / sprite as f64;
+                        let glow_ref = r.glows.get(&gk).map(|g| (g, 0.9, 3.0 * r.k, 5.0 * r.k));
+                        draw_glyph_rgb(
+                            &mut r.main,
+                            r.w,
+                            r.h,
+                            mask,
+                            ratio,
+                            x,
+                            y,
+                            m,
+                            [255, 255, 255],
+                            alpha,
+                            glow_ref,
+                        );
+                    }
+                }
+            }
+            x += widths[i];
+        }
+    }
+}
+
 fn draw_poem(r: &mut Renderer, embed: &Node, t_ms: f64) {
     if !active(embed, t_ms) {
         return;
     }
     let emb_ms = t_ms - start_ms(embed);
     let emb_loc = transform(embed, "location", 0.0, &[540.0, 960.0, 0.0]);
-    let off_x = emb_loc.first().copied().unwrap_or(540.0) - SCENE_W * 0.5;
     let off_y = emb_loc.get(1).copied().unwrap_or(960.0) - SCENE_H * 0.5;
     let Some(inner) = child(embed, "scene") else {
         return;
@@ -2674,9 +3314,9 @@ fn draw_poem(r: &mut Renderer, embed: &Node, t_ms: f64) {
         if emb_ms < start_ms(layer) || emb_ms >= end_ms(layer) {
             continue;
         }
-        let p = ((emb_ms - start_ms(layer)) / (end_ms(layer) - start_ms(layer)).max(1.0))
-            .clamp(0.0, 1.0);
         let t_real = (emb_ms - start_ms(layer)) / 1000.0;
+        let dur = (end_ms(layer) - start_ms(layer)).max(1.0);
+        let p = ((emb_ms - start_ms(layer)) / dur).clamp(0.0, 1.0);
         let loc = transform(layer, "location", p, &[540.0, 960.0, 0.0]);
         let scale = transform(layer, "scale", p, &[1.0, 1.0]);
         let rot = transform(layer, "rotation", p, &[0.0]);
@@ -2735,7 +3375,7 @@ fn draw_poem(r: &mut Renderer, embed: &Node, t_ms: f64) {
         } else {
             None
         };
-        let world_x = loc.first().copied().unwrap_or(540.0) + off_x;
+        let world_x = 44.0;
         let world_y = loc.get(1).copied().unwrap_or(960.0) + off_y;
         let m = Affine::mul(
             Affine::scale(r.k, r.k),
@@ -2776,13 +3416,35 @@ fn draw_poem(r: &mut Renderer, embed: &Node, t_ms: f64) {
                             let pixels = (mask.w * mask.h) as usize;
                             if r.glyph_pixels > 60_000_000 {
                                 r.glyphs.clear();
-                                r.glyph_pixels = 0;
+                                r.glow_pixels = 0;
                             }
                             r.glyph_pixels += pixels;
                             r.glyphs.insert(key, mask);
                         }
+                        let glow_key = glow.map(|(blur, _)| {
+                            let sigma = (blur * 0.5).max(0.0);
+                            (key, (sigma * 4.0).round() as u32)
+                        });
+                        if let Some(gk) = glow_key
+                            && !r.glows.contains_key(&gk)
+                            && let Some(mask) = r.glyphs.get(&key)
+                        {
+                            let gm = build_glow_mask(mask, gk.1 as f32 / 4.0);
+                            let pixels = (gm.w * gm.h) as usize;
+                            if r.glow_pixels > 80_000_000 {
+                                r.glows.clear();
+                                r.glow_pixels = 0;
+                            }
+                            r.glow_pixels += pixels;
+                            r.glows.insert(gk, gm);
+                        }
                         if let Some(mask) = r.glyphs.get(&key) {
                             let ratio = px / sprite as f64;
+                            let glow_ref = glow_key.and_then(|gk| {
+                                r.glows.get(&gk).map(|g| {
+                                    (g, glow.map(|x| x.1).unwrap_or(0.0), 2.0 * r.k, 3.0 * r.k)
+                                })
+                            });
                             draw_glyph_rgb(
                                 &mut r.main,
                                 r.w,
@@ -2792,9 +3454,9 @@ fn draw_poem(r: &mut Renderer, embed: &Node, t_ms: f64) {
                                 x,
                                 y,
                                 m,
-                                [0, 0, 0],
+                                [255, 255, 255],
                                 a,
-                                glow,
+                                glow_ref,
                             );
                         }
                     }
@@ -2821,14 +3483,17 @@ fn draw_frame(r: &mut Renderer, t_ms: f64) -> Result<(), String> {
                     .unwrap_or("");
                 if fill_type == "media" {
                     if layer.attrs.contains_key("fillVideo") {
-                        draw_line_overlay(r, t_ms);
+                        draw_scan_lines(r, t_ms);
                     } else if photo_index(layer).is_some() {
                         draw_photo(r, layer, t_ms)?;
                     }
                 } else if fill_type == "color" || fill_type == "gradient" {
+                    if fill_type == "color" && !layer.attrs.contains_key("s") {
+                        continue;
+                    }
                     let id = layer.attrs.get("id").map(String::as_str).unwrap_or("");
                     let has_lift = effect(layer, "lift").is_some();
-                    if id == "9971397255034" {
+                    if id == "9971397255034" || id == "9971397255032" {
                         continue;
                     }
                     if id == "9971397255031" {
@@ -2836,7 +3501,6 @@ fn draw_frame(r: &mut Renderer, t_ms: f64) -> Result<(), String> {
                     } else if id == "9971397255029" {
                         draw_orb(r, layer, t_ms)?;
                     } else if id == "9971397255026" {
-                        draw_ring(r, layer, t_ms)?;
                     } else if has_lift {
                         draw_adjustment(r, layer, t_ms)?;
                     } else if fill_type == "color" {
@@ -2847,7 +3511,9 @@ fn draw_frame(r: &mut Renderer, t_ms: f64) -> Result<(), String> {
             "embedScene" => {
                 draw_poem(r, layer, t_ms);
             }
-            "text" => {}
+            "text" => {
+                draw_watermark(r, layer, t_ms);
+            }
             _ => {}
         }
     }
