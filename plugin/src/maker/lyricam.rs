@@ -11,7 +11,7 @@ use oktz_plugin_api::{Ctx, Reply, plugin};
     cooldown = 30,
     energi = 1,
     is_owner = false,
-    is_premium = false,
+    is_premium = true,
     is_group = false,
     is_private = false,
     is_admin = true,

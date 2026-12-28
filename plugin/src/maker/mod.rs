@@ -20,6 +20,7 @@ mod tests {
             assert_eq!(p.meta.cooldown, 30);
             assert_eq!(p.meta.energi, 1);
             assert!(p.meta.is_admin);
+            assert!(p.meta.is_premium);
             assert!(find(alias).is_some());
         }
     }

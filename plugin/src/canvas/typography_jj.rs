@@ -160,7 +160,8 @@ fn produce(ctx: &Ctx, light: bool, urls: &[String]) -> Reply {
     cooldown = 10,
     energi = 2,
     is_group = false,
-    is_private = false
+    is_private = false,
+    is_premium = true
 )]
 pub fn jj(ctx: Ctx) -> Reply {
     let Some((light, urls)) = parse_args(&ctx.text) else {
@@ -192,6 +193,7 @@ mod tests {
     fn meta_terdaftar() {
         let p = oktz_plugin_api::find("jj").expect("terdaftar");
         assert_eq!(p.meta.name, "jj");
+        assert!(p.meta.is_premium);
         assert_eq!(oktz_plugin_api::find("typo2").unwrap().meta.name, "jj");
     }
 }

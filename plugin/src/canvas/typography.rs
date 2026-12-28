@@ -132,7 +132,8 @@ fn produce(ctx: &Ctx, light: bool, photo: Result<Vec<u8>, oktz_plugin_api::Media
     cooldown = 10,
     energi = 2,
     is_group = false,
-    is_private = false
+    is_private = false,
+    is_premium = true
 )]
 pub fn typography(ctx: Ctx) -> Reply {
     let key = session_key(&ctx);
@@ -207,6 +208,7 @@ mod tests {
     fn meta_terdaftar() {
         let p = oktz_plugin_api::find("typography").expect("terdaftar");
         assert_eq!(p.meta.name, "typography");
+        assert!(p.meta.is_premium);
         assert_eq!(
             oktz_plugin_api::find("typo").unwrap().meta.name,
             "typography"
