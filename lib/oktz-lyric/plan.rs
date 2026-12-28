@@ -109,8 +109,8 @@ mod tests {
     #[test]
     fn mp_arrange_single_and_three() {
         assert_eq!(arrange_mp(&[1.0], None)[0].kind, "orbit");
-        let starts = [0.0, 1.0, 2.0];
-        let s = arrange_mp(&starts, Some(10.0));
+        let starts = [0.0, 3.0, 6.0];
+        let s = arrange_mp(&starts, Some(12.0));
         assert_eq!(s[0].kind, "orbit");
         assert_eq!(s[1].kind, "photo");
         assert_eq!(s.last().unwrap().kind, "type");

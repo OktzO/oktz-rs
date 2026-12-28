@@ -18,3 +18,5 @@ pub mod glyph;
 pub mod camera;
 pub mod scene;
 pub mod plan;
+pub mod encode;
+pub mod pipeline;

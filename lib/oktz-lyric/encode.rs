@@ -1,0 +1,174 @@
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::{Arc, Mutex};
+
+use crate::exec::run_cmd;
+
+#[derive(Debug, Clone)]
+pub struct EncodeConfig {
+    pub width: u32,
+    pub height: u32,
+    pub fps: u32,
+    pub duration: f64,
+    pub audio: PathBuf,
+    pub start: f64,
+    pub out: PathBuf,
+    pub max_send_bytes: u64,
+}
+
+pub fn target_video_kbps(_width: u32, _height: u32, _fps: u32, duration: f64, max_bytes: u64) -> u32 {
+    let budget_bytes = max_bytes.saturating_sub(2 * 1024 * 1024).max(1024 * 1024);
+    let dur = duration.max(1.0);
+    let by_budget = ((budget_bytes as f64 * 8.0) / dur / 1000.0 * 0.72) as i64;
+    let js = ((13.0 * 8.0 * 1024.0) / dur - 180.0) as i64;
+    let mut kbps = by_budget.min(js).clamp(900, 3600);
+    if kbps < 600 { kbps = 600; }
+    kbps as u32
+}
+
+pub struct FrameEncoder {
+    child: Child,
+    stdin: Option<ChildStdin>,
+    stderr: Arc<Mutex<String>>,
+    width: u32,
+    height: u32,
+    out: PathBuf,
+}
+
+impl FrameEncoder {
+    pub fn spawn(ffmpeg: &Path, cfg: EncodeConfig) -> Result<Self, String> {
+        let kbps = target_video_kbps(cfg.width, cfg.height, cfg.fps, cfg.duration, cfg.max_send_bytes);
+        let fade_start = (cfg.duration - 0.6).max(0.0);
+        let args: Vec<String> = vec![
+            "-v".into(), "error".into(), "-y".into(),
+            "-f".into(), "rawvideo".into(),
+            "-pix_fmt".into(), "rgba".into(),
+            "-s".into(), format!("{}x{}", cfg.width, cfg.height),
+            "-r".into(), cfg.fps.to_string(),
+            "-i".into(), "-".into(),
+            "-ss".into(), cfg.start.to_string(),
+            "-t".into(), cfg.duration.to_string(),
+            "-i".into(), cfg.audio.to_string_lossy().into_owned(),
+            "-map".into(), "0:v".into(), "-map".into(), "1:a".into(),
+            "-c:v".into(), "libx264".into(), "-preset".into(), "veryfast".into(), "-crf".into(), "19".into(),
+            "-maxrate".into(), format!("{kbps}k"),
+            "-bufsize".into(), format!("{}k", kbps * 2),
+            "-pix_fmt".into(), "yuv420p".into(),
+            "-c:a".into(), "aac".into(), "-b:a".into(), "160k".into(),
+            "-af".into(), format!("afade=t=out:st={fade_start}:d=0.6"),
+            "-shortest".into(), "-movflags".into(), "+faststart".into(),
+            cfg.out.to_string_lossy().into_owned(),
+        ];
+        let mut child = Command::new(ffmpeg)
+            .args(&args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("spawn ffmpeg: {e}"))?;
+        let stdin = child.stdin.take().ok_or_else(|| "ffmpeg stdin tidak tersedia".to_string())?;
+        let stderr = Arc::new(Mutex::new(String::new()));
+        if let Some(mut pipe) = child.stderr.take() {
+            let buf = Arc::clone(&stderr);
+            std::thread::spawn(move || {
+                use std::io::Read;
+                let mut b = [0u8; 1024];
+                while let Ok(n) = pipe.read(&mut b) {
+                    if n == 0 { break; }
+                    if let Ok(mut s) = buf.lock() {
+                        s.push_str(&String::from_utf8_lossy(&b[..n]));
+                        if s.len() > 4000 { let drain = s.len() - 3000; s.drain(..drain); }
+                    }
+                }
+            });
+        }
+        Ok(Self { child, stdin: Some(stdin), stderr, width: cfg.width, height: cfg.height, out: cfg.out })
+    }
+
+    pub fn write_frame(&mut self, rgba: &[u8]) -> Result<(), String> {
+        let expect = self.width as usize * self.height as usize * 4;
+        if rgba.len() != expect {
+            return Err(format!("frame size {} != {}", rgba.len(), expect));
+        }
+        let stdin = self.stdin.as_mut().ok_or_else(|| "encoder sudah selesai".to_string())?;
+        stdin.write_all(rgba).map_err(|e| format!("tulis frame: {e}"))
+    }
+
+    pub fn finish(mut self) -> Result<(), String> {
+        drop(self.stdin.take());
+        let status = self.child.wait().map_err(|e| format!("wait ffmpeg: {e}"))?;
+        if status.success() {
+            Ok(())
+        } else {
+            let err = self.stderr.lock().map(|s| s.clone()).unwrap_or_default();
+            let tail: Vec<&str> = err.lines().rev().take(3).collect();
+            Err(format!("ffmpeg: {}", tail.into_iter().rev().collect::<Vec<_>>().join(" ")))
+        }
+    }
+
+    pub fn out_path(&self) -> &Path { &self.out }
+}
+
+pub fn fit_size_fallback(ffmpeg: &Path, out: &Path, duration: f64, max_bytes: u64) -> Result<(), String> {
+    let size = std::fs::metadata(out).map_err(|e| format!("stat out: {e}"))?.len();
+    if size <= max_bytes { return Ok(()); }
+    let mut vbps = ((max_bytes.saturating_sub(2 * 1024 * 1024) * 8) as f64 / duration.max(1.0) / 1000.0).max(600.0);
+    let mut current = size;
+    for _ in 0..4 {
+        if current <= max_bytes { break; }
+        let tmp = out.with_extension("fit.mp4");
+        let args = vec![
+            "-v".into(), "error".into(), "-y".into(),
+            "-i".into(), out.to_string_lossy().into_owned(),
+            "-c:v".into(), "libx264".into(), "-preset".into(), "veryfast".into(),
+            "-b:v".into(), format!("{}k", vbps.floor() as u32),
+            "-maxrate".into(), format!("{}k", (vbps * 1.4).floor() as u32),
+            "-bufsize".into(), format!("{}k", (vbps * 2.0).floor() as u32),
+            "-c:a".into(), "copy".into(), "-movflags".into(), "+faststart".into(),
+            tmp.to_string_lossy().into_owned(),
+        ];
+        run_cmd(ffmpeg, &args, std::time::Duration::from_secs(600), &[])?;
+        std::fs::rename(&tmp, out).map_err(|e| format!("rename fit: {e}"))?;
+        current = std::fs::metadata(out).map_err(|e| format!("stat fit: {e}"))?.len();
+        vbps *= 0.7;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn budget_kbps_bounds() {
+        assert!(target_video_kbps(1280, 720, 30, 60.0, 15 * 1024 * 1024) >= 600);
+        assert!(target_video_kbps(1280, 720, 60, 10.0, 15 * 1024 * 1024) <= 3600);
+        assert!(target_video_kbps(320, 180, 30, 60.0, 15 * 1024 * 1024) >= 600);
+    }
+
+    #[test]
+    fn encoder_streams_to_fake_ffmpeg() {
+        let dir = std::env::temp_dir().join(format!("oktz-lyric-enc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let fake = dir.join("fake.sh");
+        std::fs::write(&fake, "#!/bin/sh\nfor last; do :; done\ncat > \"$last\"\necho \"$@\" > \"$last.args\"\n").unwrap();
+        let mut perms = std::fs::metadata(&fake).unwrap().permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&fake, perms).unwrap();
+        let out = dir.join("out.bin");
+        let cfg = EncodeConfig { width: 8, height: 8, fps: 2, duration: 1.0, audio: dir.join("a.mp3"), start: 0.0, out: out.clone(), max_send_bytes: 15 * 1024 * 1024 };
+        let mut enc = FrameEncoder::spawn(&fake, cfg).unwrap();
+        let frame = vec![7u8; 8 * 8 * 4];
+        enc.write_frame(&frame).unwrap();
+        enc.write_frame(&frame).unwrap();
+        enc.finish().unwrap();
+        assert_eq!(std::fs::read(&out).unwrap().len(), 2 * 8 * 8 * 4);
+        let args = std::fs::read_to_string(out.with_extension("bin.args")).unwrap();
+        assert!(args.contains("libx264"));
+        assert!(args.contains("rawvideo"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

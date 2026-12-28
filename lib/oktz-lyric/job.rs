@@ -96,7 +96,8 @@ pub fn run_job_file(path: &Path) -> Result<(), String> {
     if request.spec.end - request.spec.start > 60.0 {
         return Err("Maksimal 60 detik".to_string());
     }
-    Err("lyric job pipeline not implemented yet".to_string())
+    let cfg = crate::pipeline::PipelineConfig::from_env();
+    crate::pipeline::run_request(&request, &cfg)
 }
 
 #[cfg(test)]

@@ -2,12 +2,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Once;
 use std::time::Duration;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::exec::run_cmd;
 use crate::input::{parse_lrc, LrcLine};
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Lyrics {
     #[serde(default)]
     pub title: String,
@@ -19,7 +19,7 @@ pub struct Lyrics {
     pub lines: Vec<LrcLine>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ResolvedSong {
     pub url: String,
     pub title: String,

@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 
-use image::Rgba;
 
 use crate::camera::{basis, make_camera, sample_track, smooth_track, to_world, Pose};
 use crate::fonts::*;
@@ -286,7 +285,7 @@ mod tests {
         }];
         let bw = build_words(&lines, Some("en"), 0.0, 4.0, 0.0);
         let plan = plan_anime(&bw.words, &bw.captions, &[1.0, 2.0], 4.0, 42, false, 0, 160, 90);
-        let img = image::RgbaImage::from_pixel(64, 64, Rgba([80, 120, 160, 255]));
+        let img = image::RgbaImage::from_pixel(64, 64, image::Rgba([80, 120, 160, 255]));
         let imgs = vec![PreparedImage { image: img.clone() }, PreparedImage { image: img }];
         (plan, imgs)
     }
