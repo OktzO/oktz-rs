@@ -245,10 +245,14 @@ impl TextProcessor {
         let mut out: Vec<Word> = Vec::new();
         for w in words {
             if let Some(p) = out.last_mut() {
-                // JS lyrictk: (p.text + w.text).length <= 16 tanpa spasi gabungan
+                // JS lyrictk: (p.text + w.text).length <= 16 tanpa spasi gabungan.
+                // Ambang gabung kinetik diperketat dari 0.24 ke 0.16 detik:
+                // di audio cepat kata 0.2 detik/kata harus tampil sendiri
+                // mengikuti suara, bukan digabung jadi satu kartu lama.
                 let merged_len =
                     p.text.chars().count() + w.text.chars().count() + if kinetic { 0 } else { 1 };
-                if p.line_id == w.line_id && w.s - p.s < 0.24 && merged_len <= 16 {
+                let merge_gap = if kinetic { 0.16 } else { 0.24 };
+                if p.line_id == w.line_id && w.s - p.s < merge_gap && merged_len <= 16 {
                     p.text.push(' ');
                     p.text.push_str(&w.text);
                     p.e = w.e;

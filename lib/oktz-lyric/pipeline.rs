@@ -94,6 +94,33 @@ impl PipelineConfig {
     }
 }
 
+/// Baris yang nyanyiannya tumpang tindih rentang [from, to): baris
+/// mulai sebelum `to` dan baris berikutnya mulai setelah `from`.
+/// Untuk alignment lyrictk dengan pre-roll: teks yang dikasih ke
+/// aligner harus cocok dengan isi audio, bukan baris 10 detik
+/// sebelumnya yang dipaksa masuk ke awal potongan (menggeser semua
+/// timestamp kata sesudahnya).
+fn lrc_overlapping(lrc: &Lyrics, from: f64, to: f64) -> Option<Lyrics> {
+    let lines: Vec<_> = lrc
+        .lines
+        .iter()
+        .enumerate()
+        .filter(|(i, l)| {
+            let next = lrc.lines.get(i + 1).map(|n| n.time).unwrap_or(l.time + 4.0);
+            l.time < to && next > from
+        })
+        .map(|(_, l)| l.clone())
+        .collect();
+    if lines.is_empty() {
+        None
+    } else {
+        Some(Lyrics {
+            lines,
+            ..lrc.clone()
+        })
+    }
+}
+
 fn filter_lrc(lrc: &Lyrics, start: f64, end: f64, wide: bool) -> Option<Lyrics> {
     let lines: Vec<_> = lrc
         .lines
@@ -200,10 +227,11 @@ fn align_or_lrc(
     lrc: Option<&Lyrics>,
     dir: &Path,
     start: f64,
+    fast_fallback: bool,
 ) -> Result<(Alignment, Option<f32>), String> {
     match align_lyrics(python, part, lrc, dir, start) {
         Ok(aligned) => {
-            let (lines, ok) = verify_alignment(&aligned, lrc);
+            let (lines, ok) = verify_alignment(&aligned, lrc, fast_fallback);
             Ok((
                 Alignment {
                     lang: aligned.lang,
@@ -227,7 +255,7 @@ fn align_or_lrc(
                 lang: crate::align::detect_lang(&text),
                 lines: Vec::new(),
             };
-            let (lines, _) = verify_alignment(&empty, Some(lrc));
+            let (lines, _) = verify_alignment(&empty, Some(lrc), fast_fallback);
             Ok((
                 Alignment {
                     lang: empty.lang,
@@ -274,8 +302,14 @@ pub fn run_probe(spec: &JobSpec, cfg: &PipelineConfig) -> Result<ProbeData, Stri
             None => download_audio(&cfg.yt_dlp, &song.url, dir)?,
         };
         let part = trim_audio(&cfg.ffmpeg, &audio, spec.start, spec.end, dir)?;
-        (alignment, sync_ok) =
-            align_or_lrc(&cfg.python, &part, lrc_wide.as_ref(), dir, spec.start)?;
+        (alignment, sync_ok) = align_or_lrc(
+            &cfg.python,
+            &part,
+            lrc_wide.as_ref(),
+            dir,
+            spec.start,
+            false,
+        )?;
         let built = TextProcessor::new().build_words(
             &alignment.lines,
             alignment.lang.as_deref(),
@@ -394,9 +428,44 @@ pub fn run_render(
         }
     }
     if alignment.lines.is_empty() {
-        let part = trim_audio(&cfg.ffmpeg, &audio, spec.start, spec.end, dir)?;
-        (alignment, sync_ok) =
-            align_or_lrc(&cfg.python, &part, lrc_wide.as_ref(), dir, spec.start)?;
+        if spec.template == Template::Tk {
+            // Pre-roll 2.5 detik sebelum klip: aligner dapat konteks
+            // suara sebelum kata pertama klip, dan hanya baris yang
+            // benar-benar terdengar di rentang itu yang dialign.
+            // Tanpa ini baris sebelum klip dipaksa masuk ke awal
+            // potongan dan timestamp kata jadi telat, parah di
+            // audio cepat. Encode tetap dari spec.start persis.
+            let preroll = spec.start.min(2.5);
+            let align_start = spec.start - preroll;
+            let part = trim_audio(&cfg.ffmpeg, &audio, align_start, spec.end, dir)?;
+            let lrc_align = song
+                .lyr
+                .as_ref()
+                .and_then(|l| lrc_overlapping(l, align_start, spec.end));
+            if song.lyr.is_some() && lrc_align.is_none() {
+                // Ada lirik tapi tidak ada yang terdengar di rentang ini:
+                // jangan diam-diam jatuh ke transcribe/halusinasi.
+                return Err("Tidak ada lirik di rentang waktu itu, coba rentang lain".into());
+            }
+            (alignment, sync_ok) = align_or_lrc(
+                &cfg.python,
+                &part,
+                lrc_align.as_ref(),
+                dir,
+                align_start,
+                true,
+            )?;
+        } else {
+            let part = trim_audio(&cfg.ffmpeg, &audio, spec.start, spec.end, dir)?;
+            (alignment, sync_ok) = align_or_lrc(
+                &cfg.python,
+                &part,
+                lrc_wide.as_ref(),
+                dir,
+                spec.start,
+                false,
+            )?;
+        }
     }
     let processor = TextProcessor::new();
     let built = if spec.template == Template::Tk {
@@ -578,6 +647,42 @@ mod tests {
     use crate::align::aligned_from_lrc;
 
     #[test]
+    fn lrc_overlapping_only_lines_heard_in_range() {
+        let lrc = Lyrics {
+            title: "t".into(),
+            artist: "a".into(),
+            duration: Some(30.0),
+            lines: vec![
+                crate::input::LrcLine {
+                    time: 0.0,
+                    text: "jauh sebelum".into(),
+                },
+                crate::input::LrcLine {
+                    time: 6.0,
+                    text: "sebelum klip".into(),
+                },
+                crate::input::LrcLine {
+                    time: 9.0,
+                    text: "masuk klip".into(),
+                },
+                crate::input::LrcLine {
+                    time: 12.0,
+                    text: "di klip".into(),
+                },
+                crate::input::LrcLine {
+                    time: 20.0,
+                    text: "sesudah".into(),
+                },
+            ],
+        };
+        // klip 10-15, pre-roll dari 7.5: baris 6 (nyanyi 6-9) terdengar
+        // di pre-roll, baris 0 tidak, baris 20 di luar
+        let got = lrc_overlapping(&lrc, 7.5, 15.0).unwrap();
+        let texts: Vec<&str> = got.lines.iter().map(|l| l.text.as_str()).collect();
+        assert_eq!(texts, vec!["sebelum klip", "masuk klip", "di klip"]);
+    }
+
+    #[test]
     fn compute_probe_need_uses_lrc_and_fallback() {
         let lrc = Lyrics {
             title: "t".into(),
@@ -674,12 +779,12 @@ mod tests {
                 },
             ],
         };
-        let (al, ok) = align_or_lrc(&py, &part, Some(&lrc), &dir, 0.0).unwrap();
+        let (al, ok) = align_or_lrc(&py, &part, Some(&lrc), &dir, 0.0, false).unwrap();
         assert_eq!(al.lines.len(), 2);
         assert_eq!(al.lines[0].chars.len(), 3);
         assert_eq!(ok, Some(-1.0));
         assert!((al.lines[0].chars[0][0] - 1.0).abs() < 1e-6);
-        let err = align_or_lrc(&py, &part, None, &dir, 0.0).unwrap_err();
+        let err = align_or_lrc(&py, &part, None, &dir, 0.0, false).unwrap_err();
         assert!(err.contains("stable-ts"), "{err}");
         let _ = std::fs::remove_dir_all(&dir);
     }

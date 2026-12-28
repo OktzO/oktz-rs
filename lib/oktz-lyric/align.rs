@@ -191,12 +191,18 @@ fn median(mut vals: Vec<f64>) -> f64 {
         return 0.0;
     }
     vals.sort_by(f64::total_cmp);
-    vals[vals.len() / 2]
+    let n = vals.len();
+    if n % 2 == 1 {
+        vals[n / 2]
+    } else {
+        (vals[n / 2 - 1] + vals[n / 2]) / 2.0
+    }
 }
 
 pub fn verify_alignment(
     aligned: &Alignment,
     lrc: Option<&Lyrics>,
+    fast_fallback: bool,
 ) -> (Vec<AlignedLine>, Option<f32>) {
     let Some(lrc) = lrc else {
         return (aligned.lines.clone(), None);
@@ -219,8 +225,11 @@ pub fn verify_alignment(
         .iter()
         .map(|d| d.map(|v| (v - off).abs() <= 1.5).unwrap_or(false))
         .collect();
-    let ok = good.iter().filter(|b| **b).count() as f32 / (good.len().max(1) as f32);
-    if ok < 0.5 {
+    let good_count = good.iter().filter(|b| **b).count();
+    let ok = good_count as f32 / (good.len().max(1) as f32);
+    // Klip pendek (lyrictk pre-roll) bisa hanya 2-3 baris: median dari
+    // sedikit baris tidak cukup bukti untuk menggeser fallback.
+    if ok < 0.5 || good_count < 3 {
         off = 0.0;
     }
     let mut lines = Vec::new();
@@ -233,7 +242,16 @@ pub fn verify_alignment(
             .map(|l| l.time + off)
             .unwrap_or(lrc_line.time + 4.0 + off);
         let span = (next - s).max(0.08);
-        let step = span.min(n as f64 * 0.18 + 0.5) / (n.max(1) as f64);
+        // Sebaran fallback LRC lyrictk dirapatkan (0.13 dtk/karakter):
+        // baris panjang yang dinyanyikan cepat lalu jeda tidak lagi
+        // membuat kata akhir baris muncul jauh setelah suaranya lewat.
+        // Template lain tetap 0.18 seperti semula.
+        let (per_char, base) = if fast_fallback {
+            (0.13, 0.4)
+        } else {
+            (0.18, 0.5)
+        };
+        let step = span.min(n as f64 * per_char + base) / (n.max(1) as f64);
         let ai = aligned.lines.get(i);
         if let Some(l) = ai {
             if good.get(i).copied().unwrap_or(false)
@@ -315,11 +333,38 @@ mod tests {
                 },
             ],
         };
-        let (lines, ok) = verify_alignment(&aligned, Some(&lrc));
+        let (lines, ok) = verify_alignment(&aligned, Some(&lrc), false);
         assert_eq!(lines.len(), 3);
         assert_eq!(lines[0].chars.len(), 3);
         assert!((lines[1].chars[0][0] - 3.0).abs() < 1e-6);
         assert!((ok.unwrap() - (2.0 / 3.0)).abs() < 1e-3);
+    }
+
+    #[test]
+    fn verify_alignment_two_lines_cannot_shift_fallback() {
+        // diffs [0, 5]: median lama (elemen len/2) = 5 menggeser
+        // fallback +5 detik. Sekarang off harus 0.
+        let lrc = Lyrics {
+            title: "t".into(),
+            artist: "a".into(),
+            duration: Some(10.0),
+            lines: vec![lrc_line(1.0, "abc"), lrc_line(3.0, "de")],
+        };
+        let aligned = Alignment {
+            lang: None,
+            lines: vec![
+                AlignedLine {
+                    text: "abc".into(),
+                    chars: vec![[1.0, 1.2], [1.2, 1.4], [1.4, 1.6]],
+                },
+                AlignedLine {
+                    text: "de".into(),
+                    chars: vec![[8.0, 8.2], [8.2, 8.4]],
+                },
+            ],
+        };
+        let (lines, _) = verify_alignment(&aligned, Some(&lrc), true);
+        assert!((lines[1].chars[0][0] - 3.0).abs() < 1e-6);
     }
 
     #[test]
@@ -331,7 +376,7 @@ mod tests {
                 chars: vec![[0.0, 1.0]],
             }],
         };
-        let (lines, ok) = verify_alignment(&aligned, None);
+        let (lines, ok) = verify_alignment(&aligned, None, false);
         assert_eq!(lines.len(), 1);
         assert!(ok.is_none());
     }
