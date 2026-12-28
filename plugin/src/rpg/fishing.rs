@@ -1,33 +1,54 @@
-//! Mancing satu ikan per lemparan.
+//! Mancing: 18 varian tangkapan berbobot per-1000.
+//!
+//! Yang biasa ketangkep banyak (3-5 ekor), yang paling langka cuma 1.
+//! Bobot total tepat 1000 — dulu tabel berhenti di 50 dan sisanya jatuh
+//! ke paus, jadi paus keluar ~51% tiap lemparan.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::Value;
 
 use crate::rpg::heal::{
-    apply_exp, coalesce, inventory_map, or_default, roll_percent, rpg_int, rpg_map,
+    MAX_KOIN, apply_exp, coalesce, inventory_map, or_default, roll_incl, roll_percent, rpg_int,
+    rpg_map,
 };
+use crate::tools::kalkulatormbg::thousands_id;
 
 const STAMINA_COST: i64 = 15;
+const BONUS_PERCENT: i64 = 15;
 
-const DROPS: [(&str, i64, &str, i64); 6] = [
-    ("whale", 1, "🐳 Paus", 2000),
-    ("shark", 5, "🦈 Hiu", 800),
-    ("octopus", 15, "🐙 Gurita", 300),
-    ("trash", 20, "🗑️ Sampah", 10),
-    ("prawn", 30, "🦐 Udang", 150),
-    ("fish", 50, "🐟 Ikan", 100),
+/// `DROPS` — `(item, bobot per-1000, nama, exp per ekor, qty min, qty max)`,
+/// urut dari yang paling sering ke paling langka.
+pub(crate) const DROPS: [(&str, u32, &str, i64, i64, i64); 18] = [
+    ("fish", 220, "🐟 Ikan", 75, 3, 5),
+    ("tropical", 140, "🐠 Ikan Tropis", 100, 3, 5),
+    ("prawn", 110, "🦐 Udang", 120, 3, 5),
+    ("shell", 100, "🐚 Kerang", 90, 3, 5),
+    ("trash", 80, "🗑️ Sampah", 10, 1, 2),
+    ("crab", 80, "🦀 Kepiting", 180, 2, 4),
+    ("squid", 70, "🦑 Cumi-cumi", 240, 2, 3),
+    ("jellyfish", 50, "🪼 Ubur-ubur", 270, 2, 3),
+    ("puffer", 40, "🐡 Ikan Buntal", 450, 1, 2),
+    ("octopus", 35, "🐙 Gurita", 600, 1, 2),
+    ("lobster", 25, "🦞 Lobster", 900, 1, 1),
+    ("coral", 18, "🪸 Karang Langka", 1000, 1, 1),
+    ("seascorpion", 12, "🦂 Kalajengking Laut", 1200, 1, 1),
+    ("seal", 8, "🦭 Anjing Laut", 1500, 1, 1),
+    ("dolphin", 6, "🐬 Lumba-lumba", 2000, 1, 1),
+    ("shark", 4, "🦈 Hiu", 2500, 1, 1),
+    ("whale", 1, "🐳 Paus", 4000, 1, 1),
+    ("bluewhale", 1, "🐋 Paus Biru", 5000, 1, 1),
 ];
 
-/// `rand <= drop.chance` untuk tiap drop terurut; default `drops[0]`.
-fn caught() -> (&'static str, &'static str, i64) {
-    let rand = roll_percent();
-    for (item, chance, name, exp) in DROPS {
-        if rand <= chance {
-            return (item, name, exp);
+/// Baris drop untuk `roll` di `[0, 1000)`, kumulatif menurut bobot.
+fn pick(roll: u32) -> &'static (&'static str, u32, &'static str, i64, i64, i64) {
+    let mut acc = 0u32;
+    for drop in &DROPS {
+        acc += drop.1;
+        if roll < acc {
+            return drop;
         }
     }
-    let (item, _, name, exp) = DROPS[0];
-    (item, name, exp)
+    &DROPS[DROPS.len() - 1]
 }
 
 #[plugin(
@@ -58,24 +79,46 @@ pub fn fishing(ctx: Ctx) -> Reply {
     }
     rpg.insert("stamina".into(), serde_json::json!(stamina - STAMINA_COST));
 
-    let (item, name, exp_reward) = caught();
+    let (item, _weight, name, exp_per, qty_min, qty_max) = *pick(crate::common::roll(1000));
+    let qty = roll_incl(qty_min, qty_max);
+    let exp_reward = exp_per * qty;
     let have = coalesce(inv.get(item).and_then(Value::as_i64), 0);
-    inv.insert(item.to_string(), serde_json::json!(have + 1));
+    inv.insert(item.to_string(), serde_json::json!(have + qty));
+
+    // Bonus peti kecil yang ikut nyangkut di kail.
+    let bonus = if roll_percent() < BONUS_PERCENT {
+        roll_incl(3_000, 10_000)
+    } else {
+        0
+    };
 
     let old_exp = or_default(ctx.user_field("exp").and_then(Value::as_i64), 0);
     let new_exp = apply_exp(&mut rpg, old_exp, exp_reward);
 
-    let catch_line = if item == "trash" {
+    let label = format!("{name} x{qty}");
+    let mut catch_line = if item == "trash" {
         ctx.tr_fill(
             "plugins.fishing.k2c898c9f4e",
-            &[("p0", name), ("p1", &format!("{}", exp_reward))],
+            &[("p0", &label), ("p1", &format!("{}", exp_reward))],
         )
     } else {
         ctx.tr_fill(
             "plugins.fishing.kbbb5c4440d",
-            &[("p0", name), ("p1", &format!("{}", exp_reward))],
+            &[("p0", &label), ("p1", &format!("{}", exp_reward))],
         )
     };
+    if bonus > 0 {
+        catch_line += &ctx.tr_fill(
+            "plugins.fishing.bonus",
+            &[("p0", &thousands_id(bonus as f64).to_string())],
+        );
+    }
+
+    let mut data = serde_json::json!({ "inventory": inv, "exp": new_exp, "rpg": rpg });
+    if bonus > 0 {
+        data["koin"] =
+            serde_json::json!((crate::common::int_field(&ctx, "koin") + bonus).min(MAX_KOIN));
+    }
 
     Reply::sequence_text([
         "Melempar kail ke air yang tenang... 🌊🎣\n\
@@ -91,7 +134,7 @@ pub fn fishing(ctx: Ctx) -> Reply {
     ])
     .with_mutation(Mutation::SetUser {
         jid: ctx.sender.clone(),
-        data: serde_json::json!({ "inventory": inv, "exp": new_exp, "rpg": rpg }),
+        data,
     })
 }
 
@@ -164,13 +207,30 @@ mod tests {
     }
 
     #[test]
-    fn the_drop_table_is_stored_in_the_order_the_sort_produces() {
-        assert_eq!(DROPS[0], ("whale", 1, "🐳 Paus", 2000));
-        assert_eq!(DROPS[5], ("fish", 50, "🐟 Ikan", 100));
-        assert!(
-            DROPS.windows(2).all(|w| w[0].1 < w[1].1),
-            "harus terurut naik"
-        );
+    fn drop_weights_sum_to_one_thousand_so_nothing_falls_through() {
+        assert_eq!(DROPS.len(), 18);
+        assert_eq!(DROPS.iter().map(|d| d.1).sum::<u32>(), 1000);
+        // Dua yang paling langka: bobot 1/1000 dan cuma 1 ekor.
+        assert_eq!(DROPS[16].0, "whale");
+        assert_eq!(DROPS[17].0, "bluewhale");
+        for d in &DROPS[16..] {
+            assert_eq!(d.1, 1, "{} harus bobot 1", d.0);
+            assert_eq!((d.4, d.5), (1, 1), "{} cuma 1 ekor", d.0);
+        }
+        // Yang biasa-biasa saja: 3-5 ekor sekali tangkep.
+        for d in &DROPS[..4] {
+            assert_eq!((d.4, d.5), (3, 5), "{} harus 3-5 ekor", d.0);
+        }
+    }
+
+    #[test]
+    fn pick_maps_every_roll_boundary_to_the_right_drop() {
+        assert_eq!(pick(0).0, "fish");
+        assert_eq!(pick(219).0, "fish");
+        assert_eq!(pick(220).0, "tropical");
+        assert_eq!(pick(997).0, "shark");
+        assert_eq!(pick(998).0, "whale");
+        assert_eq!(pick(999).0, "bluewhale");
     }
 
     #[test]
@@ -184,18 +244,25 @@ mod tests {
             let inv = data["inventory"].as_object().unwrap().clone();
             assert_eq!(inv.len(), 1, "tepat satu item per lemparan: {data}");
             let (item, qty) = inv.iter().next().unwrap();
-            assert_eq!(*qty, serde_json::json!(1));
+            let qty = qty.as_i64().unwrap();
             let exp = data["exp"].as_i64().unwrap();
             let row = DROPS
                 .iter()
                 .find(|(i, ..)| i == item)
                 .expect("item di luar tabel");
-            assert_eq!(exp, row.3);
+            assert!(
+                (row.4..=row.5).contains(&qty),
+                "qty {qty} di luar {}..={} untuk {item}",
+                row.4,
+                row.5
+            );
+            assert_eq!(exp, row.3 * qty);
+            assert!(t.contains(&format!("x{qty}")), "qty harus tampil: {t}");
             assert!(t.contains(&format!("*+{exp} EXP*")), "{t}");
             assert_eq!(data["rpg"]["stamina"], serde_json::json!(85));
             seen.insert(item.to_string());
         }
-        assert!(seen.len() >= 3, "hanya terlihat {seen:?}");
+        assert!(seen.len() >= 8, "hanya terlihat {seen:?}");
     }
 
     #[test]
@@ -213,7 +280,11 @@ mod tests {
                 "{}",
                 text_of(&r)
             );
-            assert_eq!(write_of(&r)["exp"], serde_json::json!(10));
+            let exp = write_of(&r)["exp"].as_i64().unwrap();
+            assert!(
+                (10..=20).contains(&exp) && exp % 10 == 0,
+                "exp sampah {exp}"
+            );
         }
         assert!(trash, "dalam 900 percobaan harus ada sampah");
     }
@@ -247,19 +318,38 @@ mod tests {
             let r =
                 run(serde_json::json!({ "rpg": { "stamina": 100 }, "inventory": { "fish": 4 } }));
             let inv = write_of(&r)["inventory"].as_object().unwrap().clone();
-            // `fish` bawaan 4 jadi 5 kalau yang tertangkap ikan, kalau tidak ia
-            // tetap 4 dan keysatu yang lain bernilai 1.
+            // `fish` bawaan 4 jadi 7..=9 kalau yang tertangkap ikan (3-5 ekor),
+            // kalau tidak ia tetap 4 dan satu item lain yang bertambah.
             match inv.get("fish").and_then(Value::as_i64) {
-                Some(5) => assert_eq!(inv.len(), 1, "4 + 1, tak ada item lain: {inv:?}"),
+                Some(q) if (7..=9).contains(&q) => {
+                    assert_eq!(inv.len(), 1, "4 + tangkapan, tak ada item lain: {inv:?}")
+                }
                 Some(4) => {
                     let (item, qty) = inv
                         .iter()
                         .find(|(k, _)| k.as_str() != "fish")
                         .expect("ikan lama + satu tangkapan baru");
-                    assert_eq!(*qty, serde_json::json!(1), "0 + 1 untuk {item}");
+                    let row = DROPS.iter().find(|d| d.0 == item).unwrap();
+                    let qty = qty.as_i64().unwrap();
+                    assert!((row.4..=row.5).contains(&qty), "qty {qty} untuk {item}");
                 }
-                other => panic!("fish bukan 4 atau 5: {other:?} — {inv:?}"),
+                other => panic!("fish di luar dugaan: {other:?} — {inv:?}"),
             }
         }
+    }
+
+    #[test]
+    fn the_small_chest_bonus_sometimes_adds_coins() {
+        let mut bonused = 0;
+        for _ in 0..900 {
+            let r = run(serde_json::json!({ "rpg": { "stamina": 100 }, "koin": 0, "exp": 0 }));
+            let data = write_of(&r);
+            if let Some(koin) = data.get("koin").and_then(Value::as_i64) {
+                bonused += 1;
+                assert!((3_000..=10_000).contains(&koin), "bonus {koin}");
+                assert!(text_of(&r).contains("peti kecil"), "{}", text_of(&r));
+            }
+        }
+        assert!(bonused > 0, "bonus 15% harus muncul dalam 900 lemparan");
     }
 }

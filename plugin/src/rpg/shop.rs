@@ -12,7 +12,7 @@ pub(crate) const SELLABLE: u8 = 1;
 
 /// `ITEMS` — `(kunci, harga, tipe, nama)`. Urutan object
 /// literal = urutan dua daftar di balasan pembuka.
-pub(crate) const ITEMS: [(&str, i64, u8, &str); 36] = [
+pub(crate) const ITEMS: [(&str, i64, u8, &str); 48] = [
     ("potion", 500, BUYABLE, "🥤 Health Potion"),
     ("mpotion", 500, BUYABLE, "🧪 Mana Potion"),
     ("stamina", 1000, BUYABLE, "⚡ Stamina Potion"),
@@ -42,6 +42,18 @@ pub(crate) const ITEMS: [(&str, i64, u8, &str); 36] = [
     ("octopus", 500, SELLABLE, "🐙 Gurita"),
     ("shark", 2000, SELLABLE, "🦈 Hiu"),
     ("whale", 10000, SELLABLE, "🐳 Paus"),
+    ("tropical", 400, SELLABLE, "🐠 Ikan Tropis"),
+    ("shell", 300, SELLABLE, "🐚 Kerang"),
+    ("crab", 800, SELLABLE, "🦀 Kepiting"),
+    ("squid", 1000, SELLABLE, "🦑 Cumi-cumi"),
+    ("jellyfish", 900, SELLABLE, "🪼 Ubur-ubur"),
+    ("puffer", 1500, SELLABLE, "🐡 Ikan Buntal"),
+    ("lobster", 2500, SELLABLE, "🦞 Lobster"),
+    ("coral", 3000, SELLABLE, "🪸 Karang Langka"),
+    ("seascorpion", 3500, SELLABLE, "🦂 Kalajengking Laut"),
+    ("seal", 6000, SELLABLE, "🦭 Anjing Laut"),
+    ("dolphin", 10000, SELLABLE, "🐬 Lumba-lumba"),
+    ("bluewhale", 30000, SELLABLE, "🐋 Paus Biru"),
     ("leather", 50, SELLABLE, "👞 Kulit"),
     ("mysterybox", 1500, SELLABLE, "📦 Mystery Box"),
     ("kunai", 100, SELLABLE, "🗡️ Kunai"),
@@ -268,7 +280,7 @@ mod tests {
                 }
             }
             assert_eq!(buy.matches("Rp ").count(), 17, "17 barang beliable");
-            assert_eq!(sell.matches("Rp ").count(), 19, "19 barang sellable");
+            assert_eq!(sell.matches("Rp ").count(), 31, "31 barang sellable");
         }
     }
 

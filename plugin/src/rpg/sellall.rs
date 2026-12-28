@@ -6,7 +6,7 @@ use crate::tools::kalkulatormbg::thousands_id;
 
 /// `SELL_PRICES` — urutan object literal = urutan tampil
 /// di balasan.
-pub(crate) const SELL_PRICES: [(&str, i64); 22] = [
+pub(crate) const SELL_PRICES: [(&str, i64); 34] = [
     ("rock", 20),
     ("coal", 50),
     ("iron", 200),
@@ -19,6 +19,18 @@ pub(crate) const SELL_PRICES: [(&str, i64); 22] = [
     ("octopus", 500),
     ("shark", 2000),
     ("whale", 10000),
+    ("tropical", 400),
+    ("shell", 300),
+    ("crab", 800),
+    ("squid", 1000),
+    ("jellyfish", 900),
+    ("puffer", 1500),
+    ("lobster", 2500),
+    ("coral", 3000),
+    ("seascorpion", 3500),
+    ("seal", 6000),
+    ("dolphin", 10000),
+    ("bluewhale", 30000),
     ("wood", 30),
     ("stick", 15),
     ("apple", 50),
@@ -291,9 +303,9 @@ mod tests {
 
     #[test]
     fn price_table_matches_expected_values() {
-        assert_eq!(SELL_PRICES.len(), 22);
+        assert_eq!(SELL_PRICES.len(), 34);
         assert_eq!(SELL_PRICES[0], ("rock", 20));
         assert_eq!(SELL_PRICES[6], ("trash", 10));
-        assert_eq!(SELL_PRICES[21], ("dragon", 10000));
+        assert_eq!(SELL_PRICES[33], ("dragon", 10000));
     }
 }

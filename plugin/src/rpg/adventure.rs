@@ -1,21 +1,36 @@
-//! Petualangan acak: menang dapat koin + exp,
+//! Petualangan acak dengan tier hasil: jackpot peti naga, menang besar,
+//! menang biasa, temuan/kabur selamat, atau disergap monster.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::{Map, Value};
 
-use crate::rpg::heal::{apply_exp, or_default, roll_incl, roll_percent, rpg_int, rpg_map};
+use crate::rpg::heal::{
+    MAX_KOIN, apply_exp, coalesce, inventory_map, or_default, roll_incl, roll_percent, rpg_int,
+    rpg_map,
+};
 use crate::tools::kalkulatormbg::thousands_id;
 
-const LOCATIONS: [&str; 6] = [
+const LOCATIONS: [&str; 12] = [
     "🌲 Hutan Gelap",
     "🏔️ Gunung Es Abadi",
     "🏜️ Padang Pasir Kematian",
     "🌋 Gunung Berapi",
     "🏰 Kastil Tua Berhantu",
     "🌊 Pantai Misterius",
+    "🕳️ Gua Kristal",
+    "🏝️ Pulau Terlarang",
+    "🌌 Menara Bintang",
+    "🐉 Sarang Naga Tua",
+    "🏛️ Reruntuhan Kuno",
+    "🌑 Lembah Bayangan",
 ];
 
-const WIN_PERCENT: i64 = 60;
+/// Item temuan saat kabur selamat — semua item existing yang bisa dijual.
+const TEMUAN: [(&str, &str); 3] = [
+    ("herb", "🌿 Herba"),
+    ("leather", "👞 Kulit"),
+    ("mysterybox", "📦 Mystery Box"),
+];
 
 fn current_health(rpg: &Map<String, Value>) -> i64 {
     or_default(rpg_int(rpg, "health"), 100)
@@ -45,29 +60,68 @@ pub fn adventure(ctx: Ctx) -> Reply {
     }
 
     let location = LOCATIONS[crate::common::random_index(LOCATIONS.len())];
-
     let persiapan = ctx.tr_fill("plugins.adventure.k3f0f9f78a6", &[("p0", location)]);
+    let koin = crate::common::int_field(&ctx, "koin");
+    let old_exp = or_default(ctx.user_field("exp").and_then(Value::as_i64), 0);
 
-    if roll_percent() < WIN_PERCENT {
-        let exp_gain = roll_incl(500, 2_499);
-        let money_gain = roll_incl(2_000, 11_999);
-        let old_exp = or_default(ctx.user_field("exp").and_then(Value::as_i64), 0);
+    // Tier hasil: jackpot 5%, besar 15%, biasa 35%, temuan 15%, kalah 30%.
+    let roll = roll_percent();
+    if roll < 55 {
+        let (key, money_gain, exp_gain) = if roll < 5 {
+            (
+                "plugins.adventure.jackpot",
+                roll_incl(30_000, 75_000),
+                roll_incl(2_000, 4_000),
+            )
+        } else if roll < 20 {
+            (
+                "plugins.adventure.besar",
+                roll_incl(12_000, 30_000),
+                roll_incl(1_000, 2_500),
+            )
+        } else {
+            (
+                "plugins.adventure.kf4c2d3e1bb",
+                roll_incl(2_000, 11_999),
+                roll_incl(500, 2_499),
+            )
+        };
         let new_exp = apply_exp(&mut rpg, old_exp, exp_gain);
-
         let hasil = ctx.tr_fill(
-            "plugins.adventure.kf4c2d3e1bb",
+            key,
             &[
                 ("p0", location),
                 ("p1", &thousands_id(money_gain as f64).to_string()),
                 ("p2", &thousands_id(exp_gain as f64).to_string()),
             ],
         );
-
         return Reply::sequence_text([persiapan, hasil]).with_mutation(Mutation::SetUser {
             jid: ctx.sender.clone(),
-            data: serde_json::json!({ "koin": crate::common::int_field(&ctx, "koin") + money_gain,
-                          "exp": new_exp,
-                          "rpg": rpg }),
+            data: serde_json::json!({ "koin": (koin + money_gain).min(MAX_KOIN), "exp": new_exp, "rpg": rpg }),
+        });
+    }
+
+    if roll < 70 {
+        // Kabur selamat sambil bawa temuan: HP utuh, koin+exp kecil, +1 item.
+        let money_gain = roll_incl(500, 2_000);
+        let exp_gain = roll_incl(200, 600);
+        let (item, item_name) = TEMUAN[crate::common::random_index(TEMUAN.len())];
+        let mut inv = inventory_map(&ctx);
+        let have = coalesce(inv.get(item).and_then(Value::as_i64), 0);
+        inv.insert(item.to_string(), serde_json::json!(have + 1));
+        let new_exp = apply_exp(&mut rpg, old_exp, exp_gain);
+        let hasil = ctx.tr_fill(
+            "plugins.adventure.temuan",
+            &[
+                ("p0", location),
+                ("p1", item_name),
+                ("p2", &thousands_id(money_gain as f64).to_string()),
+                ("p3", &thousands_id(exp_gain as f64).to_string()),
+            ],
+        );
+        return Reply::sequence_text([persiapan, hasil]).with_mutation(Mutation::SetUser {
+            jid: ctx.sender.clone(),
+            data: serde_json::json!({ "koin": (koin + money_gain).min(MAX_KOIN), "exp": new_exp, "inventory": inv, "rpg": rpg }),
         });
     }
 
@@ -89,7 +143,7 @@ pub fn adventure(ctx: Ctx) -> Reply {
             "💀 *KAMU MATI!*\n\
              Yaampun kak... Kamu tewas di tempat. EXP kamu kena penalti 50% nih. 💔🥀",
         );
-        Some(or_default(ctx.user_field("exp").and_then(Value::as_i64), 0) / 2)
+        Some(old_exp / 2)
     } else {
         msg.push_str(
             "Untung kamu masih sempet kabur kak! Mending istirahat dulu buat ngeheal ya! 🏃💨",
@@ -297,7 +351,7 @@ mod tests {
     }
 
     #[test]
-    fn the_location_is_always_one_of_the_six() {
+    fn the_location_is_always_one_of_the_twelve() {
         for _ in 0..200 {
             let r = run(serde_json::json!({ "rpg": { "health": 100 } }));
             let t = text_of(&r);
@@ -326,7 +380,10 @@ mod tests {
             let hasil = &semua[1];
             assert!(
                 hasil.starts_with("🗡️ *PETUALANGAN BERHASIL!!* 🗡️")
-                    || hasil.starts_with("☠️ *DISERGAP MONSTER!!* ☠️"),
+                    || hasil.starts_with("☠️ *DISERGAP MONSTER!!* ☠️")
+                    || hasil.starts_with("🐉 *JACKPOT PETI NAGA!!* 🐉")
+                    || hasil.starts_with("🏆 *MENANG BESAR!!* 🏆")
+                    || hasil.starts_with("🍀 *KABUR SAMBIL BAWA TEMUAN!* 🍀"),
                 "{hasil}"
             );
         }
@@ -350,5 +407,36 @@ mod tests {
             return;
         }
         panic!("tidak pernah mati dalam 600 percobaan");
+    }
+
+    #[test]
+    fn every_tier_appears_with_rewards_inside_its_band() {
+        let (mut jackpot, mut besar, mut temuan) = (0, 0, 0);
+        for _ in 0..4000 {
+            let r = run(serde_json::json!({ "rpg": { "health": 100 }, "koin": 0, "exp": 0 }));
+            let t = text_of(&r);
+            let data = write_of(&r);
+            if t.starts_with("🐉 *JACKPOT") {
+                jackpot += 1;
+                let k = data["koin"].as_i64().unwrap();
+                assert!((30_000..=75_000).contains(&k), "jackpot {k}");
+            } else if t.starts_with("🏆 *MENANG BESAR") {
+                besar += 1;
+                let k = data["koin"].as_i64().unwrap();
+                assert!((12_000..=30_000).contains(&k), "besar {k}");
+            } else if t.starts_with("🍀 *KABUR") {
+                temuan += 1;
+                let k = data["koin"].as_i64().unwrap();
+                assert!((500..=2_000).contains(&k), "temuan {k}");
+                let inv = data["inventory"].as_object().unwrap();
+                assert_eq!(inv.len(), 1);
+                assert!(TEMUAN.iter().any(|(item, _)| inv.contains_key(*item)));
+                assert_eq!(data["rpg"]["health"], serde_json::json!(100));
+            }
+        }
+        assert!(
+            jackpot > 0 && besar > 0 && temuan > 0,
+            "{jackpot}/{besar}/{temuan}"
+        );
     }
 }
