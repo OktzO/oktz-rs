@@ -13,3 +13,5 @@ pub mod audio;
 pub mod text;
 pub mod fonts;
 pub mod images;
+pub mod raster;
+pub mod glyph;
