@@ -40,6 +40,17 @@ pub fn typography_queue_length() -> usize {
     QUEUE_PENDING.load(Ordering::Relaxed)
 }
 
+pub(crate) fn serialized<T>(f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    QUEUE_PENDING.fetch_add(1, Ordering::Relaxed);
+    let result = {
+        let _serial = QUEUE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        f()
+    };
+    QUEUE_PENDING.fetch_sub(1, Ordering::Relaxed);
+    oktz_core::purge_memory();
+    result
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct TypographyOptions {
     pub size: u32,
@@ -259,14 +270,7 @@ pub fn render_typography_rgba(photo: &[u8], size: u32, t_ms: f64) -> Result<Vec<
 }
 
 pub fn render_typography(photo: &[u8], opts: TypographyOptions) -> Result<Vec<u8>, String> {
-    QUEUE_PENDING.fetch_add(1, Ordering::Relaxed);
-    let result = {
-        let _serial = QUEUE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        render_typography_inner(photo, opts)
-    };
-    QUEUE_PENDING.fetch_sub(1, Ordering::Relaxed);
-    oktz_core::purge_memory();
-    result
+    serialized(|| render_typography_inner(photo, opts))
 }
 
 fn render_typography_inner(photo: &[u8], opts: TypographyOptions) -> Result<Vec<u8>, String> {

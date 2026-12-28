@@ -56,6 +56,8 @@ pub use typography::{
     TypographyOptions, TypographyRenderer, render_typography, render_typography_rgba,
     typography_queue_length,
 };
+pub mod typography_jj;
+pub use typography_jj::{JjOptions, JjRenderer, create_jj_renderer, render_jj, render_jj_rgba};
 pub mod sticker;
 pub use sticker::{
     EXIF_EMOJIS, OpsiS, STICKER_WEBP_VF, StickerOpsi, buat_kunci_media, gambar_ke_stiker_webp,

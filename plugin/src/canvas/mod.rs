@@ -49,6 +49,7 @@ pub mod ttqc;
 pub mod igpreview;
 pub mod quotewarp;
 pub mod typography;
+pub mod typography_jj;
 
 pub(crate) fn nilai_terisi(v: Option<&serde_json::Value>) -> bool {
     match v {
