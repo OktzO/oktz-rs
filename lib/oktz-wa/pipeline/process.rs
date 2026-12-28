@@ -539,7 +539,16 @@ impl Pipeline {
         let body = body.unwrap_or_default();
         let body_less_di_grup = m.info.source.is_group
             && (!wire_type_of(&m.message).is_empty() || sw_group_type_of(&m.message).is_some());
-        if !has_body && !body_less_di_grup {
+        let mut caller = self.caller_of(m);
+        let lyric_custom_media = !has_body
+            && !wire_type_of(&m.message).is_empty()
+            && self
+                .plugin_src
+                .sessions
+                .lock()
+                .map(|s| s.contains_key(&format!("lyric_custom:{}", caller.chat)))
+                .unwrap_or(false);
+        if !has_body && !body_less_di_grup && !lyric_custom_media {
             return Ok(Outcome::NoBody);
         }
 
@@ -553,7 +562,6 @@ impl Pipeline {
         }
 
         self.sweep_expired_status(now_ms);
-        let mut caller = self.caller_of(m);
         self.record_recent_media(m);
 
         // Pelajari timer disappearing per-chat dari pesan masuk
@@ -821,7 +829,7 @@ impl Pipeline {
 
         // Body-less hanya lolos sejauh rantai gate; tanpa gate yang memutus,
         // perlakuannya tetap `NoBody` seperti sebelumnya.
-        if !has_body {
+        if !has_body && !lyric_custom_media {
             return Ok(Outcome::NoBody);
         }
 

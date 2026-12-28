@@ -6,6 +6,7 @@ rust-version.workspace = true
 
 [dependencies]
 oktz-plugin-api = { path = "../lib/oktz-plugin-api" }
+oktz-lyric = { path = "../lib/oktz-lyric" }
 tracing.workspace = true
 # Scraper hasil port `src/scraper/` JS. Plugin memanggil crate ini, bukan
 # menyalin logikanya — supaya hanya ada satu versi tiap scraper.
