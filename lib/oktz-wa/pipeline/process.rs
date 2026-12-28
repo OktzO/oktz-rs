@@ -539,7 +539,46 @@ impl Pipeline {
         let body = body.unwrap_or_default();
         let body_less_di_grup = m.info.source.is_group
             && (!wire_type_of(&m.message).is_empty() || sw_group_type_of(&m.message).is_some());
-        if !has_body && !body_less_di_grup {
+        let mut caller = self.caller_of(m);
+        let wire = wire_type_of(&m.message);
+        let lyric_custom_media = if !has_body && matches!(wire, "imageMessage" | "documentMessage")
+        {
+            let key = format!("lyric_custom:{}", caller.chat);
+            let owner_ok = self
+                .plugin_src
+                .sessions
+                .lock()
+                .ok()
+                .and_then(|s| s.get(&key).cloned())
+                .and_then(|v| v.get("owner").and_then(|o| o.as_str()).map(str::to_string))
+                .map(|owner| {
+                    let owner_user = owner
+                        .split('@')
+                        .next()
+                        .unwrap_or(&owner)
+                        .split(':')
+                        .next()
+                        .unwrap_or(&owner);
+                    let mut candidates = vec![caller.sender.clone()];
+                    if let Some(alt) = m.info.source.sender_alt.as_ref() {
+                        candidates.push(alt.to_string());
+                    }
+                    candidates.iter().any(|c| {
+                        c.split('@')
+                            .next()
+                            .unwrap_or(c.as_str())
+                            .split(':')
+                            .next()
+                            .unwrap_or(c.as_str())
+                            == owner_user
+                    })
+                })
+                .unwrap_or(false);
+            owner_ok
+        } else {
+            false
+        };
+        if !has_body && !body_less_di_grup && !lyric_custom_media {
             return Ok(Outcome::NoBody);
         }
 
@@ -553,7 +592,6 @@ impl Pipeline {
         }
 
         self.sweep_expired_status(now_ms);
-        let mut caller = self.caller_of(m);
         self.record_recent_media(m);
 
         // Pelajari timer disappearing per-chat dari pesan masuk
@@ -821,7 +859,7 @@ impl Pipeline {
 
         // Body-less hanya lolos sejauh rantai gate; tanpa gate yang memutus,
         // perlakuannya tetap `NoBody` seperti sebelumnya.
-        if !has_body {
+        if !has_body && !lyric_custom_media {
             return Ok(Outcome::NoBody);
         }
 

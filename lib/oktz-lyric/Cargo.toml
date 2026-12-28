@@ -1,0 +1,25 @@
+[lib]
+path = "lib.rs"
+
+[package]
+name = "oktz-lyric"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+ureq.workspace = true
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+url = "2"
+image = { version = "0.24", default-features = false, features = ["jpeg", "png", "webp", "gif", "webp-encoder"] }
+tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
+ab_glyph = "0.2"
+libc = "0.2"
+unicode-normalization = "0.1"
+unicode-segmentation = "1"
+fast_image_resize = { version = "6", default-features = false, features = ["std"] }
+ib-romaji = "0.2"

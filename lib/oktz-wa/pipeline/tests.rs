@@ -3011,6 +3011,100 @@ async fn message_without_body_is_ignored() {
 }
 
 #[tokio::test]
+async fn media_only_without_session_is_nobody() {
+    let (p, _s) = pipeline_with("{}", Identity::default());
+    let mut msg = wa::Message::default();
+    let mut img = wa::message::ImageMessage::default();
+    img.mimetype = Some("image/jpeg".into());
+    msg.image_message = MessageField::some(img);
+    let m = InboundMessage::builder()
+        .message(Arc::new(msg))
+        .info(
+            inbound(
+                "",
+                "6281@s.whatsapp.net",
+                "6281@s.whatsapp.net",
+                false,
+                "MIMG1",
+            )
+            .info,
+        )
+        .build();
+    assert_eq!(p.process(&m, 1_000).await.unwrap(), Outcome::NoBody);
+}
+
+#[tokio::test]
+async fn media_only_with_active_lyric_session_reaches_answer_handler() {
+    let (p, _s) = pipeline_with("{}", Identity::default());
+    p.plugin_src.sessions.lock().unwrap().insert(
+        "lyric_custom:6281@s.whatsapp.net".into(),
+        json!({"owner": "6281@s.whatsapp.net"}),
+    );
+    let mut msg = wa::Message::default();
+    let mut img = wa::message::ImageMessage::default();
+    img.mimetype = Some("image/jpeg".into());
+    msg.image_message = MessageField::some(img);
+    let m = InboundMessage::builder()
+        .message(Arc::new(msg))
+        .info(
+            inbound(
+                "",
+                "6281@s.whatsapp.net",
+                "6281@s.whatsapp.net",
+                false,
+                "MIMG2",
+            )
+            .info,
+        )
+        .build();
+    let out = p.process(&m, 1_000).await.unwrap();
+    assert_ne!(out, Outcome::NoBody);
+}
+
+#[tokio::test]
+async fn media_only_from_wrong_sender_or_non_image_stays_nobody() {
+    let (p, _s) = pipeline_with("{}", Identity::default());
+    p.plugin_src.sessions.lock().unwrap().insert(
+        "lyric_custom:6281@s.whatsapp.net".into(),
+        json!({"owner": "6281@s.whatsapp.net"}),
+    );
+    let mut msg = wa::Message::default();
+    let mut img = wa::message::ImageMessage::default();
+    img.mimetype = Some("image/jpeg".into());
+    msg.image_message = MessageField::some(img);
+    let wrong = InboundMessage::builder()
+        .message(Arc::new(msg.clone()))
+        .info(
+            inbound(
+                "",
+                "6282@s.whatsapp.net",
+                "6281@s.whatsapp.net",
+                false,
+                "MIMG3",
+            )
+            .info,
+        )
+        .build();
+    assert_eq!(p.process(&wrong, 1_000).await.unwrap(), Outcome::NoBody);
+    let mut sticker = wa::Message::default();
+    sticker.sticker_message = MessageField::some(Default::default());
+    let st = InboundMessage::builder()
+        .message(Arc::new(sticker))
+        .info(
+            inbound(
+                "",
+                "6281@s.whatsapp.net",
+                "6281@s.whatsapp.net",
+                false,
+                "MIMG4",
+            )
+            .info,
+        )
+        .build();
+    assert_eq!(p.process(&st, 1_000).await.unwrap(), Outcome::NoBody);
+}
+
+#[tokio::test]
 async fn duplicate_message_id_is_deduped_and_sent_once() {
     let (p, s) = pipeline_with("{}", Identity::default());
     let m = inbound(

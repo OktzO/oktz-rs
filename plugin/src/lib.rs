@@ -21,6 +21,7 @@ pub mod info;
 pub mod islamic;
 pub mod jpm;
 pub mod main;
+pub mod maker;
 pub mod media;
 pub mod nsfw;
 pub mod owner;

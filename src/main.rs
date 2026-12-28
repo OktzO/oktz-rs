@@ -209,6 +209,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // thread worker Tokio / background_thread jemalloc aktif adalah UB di POSIX.
     oktz_core::env::Env::load_dotenv();
     let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("__lyric-job") {
+        let Some(path) = args.get(2) else {
+            eprintln!("missing job path");
+            std::process::exit(2);
+        };
+        if let Err(e) = oktz_lyric::run_job_file(std::path::Path::new(path)) {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
     if args.get(1).map(|s| s.as_str()) == Some("run") {
         let base = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
         let creds = resolve_creds_arg(
