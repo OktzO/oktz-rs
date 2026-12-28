@@ -251,11 +251,22 @@ mod tests {
     #[test]
     fn cjk_fallback_and_sized_glyph() {
         let mut cache = GlyphCache::new(150.0);
-        let g = cache
-            .glyph_sized(LABEBAS, '你', GlyphStyle::Solid, 48.0)
-            .unwrap();
-        assert!(g.tex.levels[0].w > 1);
-        assert!(g.adv > 0.0);
+        match crate::fonts::cjk_font_bytes() {
+            Ok(_) => {
+                let g = cache
+                    .glyph_sized(LABEBAS, '你', GlyphStyle::Solid, 48.0)
+                    .unwrap();
+                assert!(g.tex.levels[0].w > 1);
+                assert!(g.adv > 0.0);
+            }
+            Err(_) => {
+                assert!(
+                    cache
+                        .glyph_sized(LABEBAS, '你', GlyphStyle::Solid, 48.0)
+                        .is_err()
+                );
+            }
+        }
         let small_h = cache
             .glyph_sized(LABEBAS, 'A', GlyphStyle::Solid, 48.0)
             .unwrap()
