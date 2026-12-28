@@ -39,6 +39,23 @@ pub struct FrameEncoder {
     width: u32,
     height: u32,
     out: PathBuf,
+    finished: bool,
+}
+
+/// Encoder yang dibuang tanpa finish (error tulis frame / panic) tidak
+/// boleh meninggalkan ffmpeg hidup: bunuh process group + reap.
+impl Drop for FrameEncoder {
+    fn drop(&mut self) {
+        if self.finished {
+            return;
+        }
+        drop(self.stdin.take());
+        kill_group(self.child.id());
+        if matches!(self.child.try_wait(), Ok(None)) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+    }
 }
 
 impl FrameEncoder {
@@ -122,7 +139,10 @@ impl FrameEncoder {
                     if let Ok(mut s) = buf.lock() {
                         s.push_str(&String::from_utf8_lossy(&b[..n]));
                         if s.len() > 4000 {
-                            let drain = s.len() - 3000;
+                            let mut drain = s.len() - 3000;
+                            while drain < s.len() && !s.is_char_boundary(drain) {
+                                drain += 1;
+                            }
                             s.drain(..drain);
                         }
                     }
@@ -136,6 +156,7 @@ impl FrameEncoder {
             width: cfg.width,
             height: cfg.height,
             out: cfg.out,
+            finished: false,
         })
     }
 
@@ -169,9 +190,16 @@ impl FrameEncoder {
                     }
                     std::thread::sleep(std::time::Duration::from_millis(15));
                 }
-                Err(e) => return Err(format!("wait ffmpeg: {e}")),
+                Err(e) => {
+                    kill_group(pid);
+                    let _ = self.child.kill();
+                    let _ = self.child.wait();
+                    return Err(format!("wait ffmpeg: {e}"));
+                }
             }
         };
+        self.finished = true;
+        kill_group(pid);
         if status.success() {
             Ok(())
         } else {
@@ -291,6 +319,52 @@ mod tests {
         let args = std::fs::read_to_string(out.with_extension("bin.args")).unwrap();
         assert!(args.contains("libx264"));
         assert!(args.contains("rawvideo"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn encoder_drop_kills_ffmpeg_group() {
+        let dir = std::env::temp_dir().join(format!("oktz-lyric-encdrop-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let fake = dir.join("fake.sh");
+        let pid_file = dir.join("child.pid");
+        std::fs::write(
+            &fake,
+            format!(
+                "#!/bin/sh\nsleep 30 &\necho $! > \"{}\"\ncat > /dev/null\n",
+                pid_file.display()
+            ),
+        )
+        .unwrap();
+        let mut perms = std::fs::metadata(&fake).unwrap().permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&fake, perms).unwrap();
+        let cfg = EncodeConfig {
+            width: 8,
+            height: 8,
+            fps: 2,
+            duration: 1.0,
+            audio: dir.join("a.mp3"),
+            start: 0.0,
+            out: dir.join("out.bin"),
+            max_send_bytes: 15 * 1024 * 1024,
+        };
+        let enc = FrameEncoder::spawn(&fake, cfg).unwrap();
+        for _ in 0..100 {
+            if pid_file.exists() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        drop(enc);
+        let pid = std::fs::read_to_string(&pid_file)
+            .unwrap()
+            .trim()
+            .parse::<i32>()
+            .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert_ne!(unsafe { libc::kill(pid, 0) }, 0, "ffmpeg descendant alive");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

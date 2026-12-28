@@ -61,6 +61,8 @@ pub fn make_camera(pose: [f32; 7]) -> Camera {
         d: b[1],
         f: b[2],
         pos: add([x, y, z], b[2], -dist),
+        focal: 0.0,
+        near: 1.0,
     }
 }
 

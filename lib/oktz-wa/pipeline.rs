@@ -90,6 +90,7 @@ mod sender;
 mod sqlite_store;
 mod store;
 
+use self::delivery::{purge_after_large_reply, reply_media_bytes};
 use self::events::*;
 use self::group_runtime::*;
 use self::identity::*;

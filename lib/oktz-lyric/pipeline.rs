@@ -539,12 +539,19 @@ pub fn run_render(
             )?)
         }
         Template::Am => {
+            let hook_title = song
+                .lyr
+                .as_ref()
+                .map(|l| l.title.clone())
+                .filter(|t| !t.is_empty())
+                .unwrap_or_else(|| song.title.clone());
             let plan = plan_am(
                 &built.words,
                 &built.captions,
                 duration,
                 images.len(),
                 spec.seed,
+                &hook_title,
                 width,
                 height,
             );

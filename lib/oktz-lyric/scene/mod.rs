@@ -9,8 +9,10 @@ use crate::raster::{Camera, Framebuffer, Texture, quad, texture_from_rgba};
 
 pub mod am;
 pub mod anime;
+pub mod canvas;
 pub mod mp;
 pub mod tk;
+pub mod word3d;
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct FontSet;

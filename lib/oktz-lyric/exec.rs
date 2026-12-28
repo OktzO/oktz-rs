@@ -54,16 +54,47 @@ pub fn run_cmd(
     let pid = child.id();
     let mut stdout = child.stdout.take().ok_or("stdout pipe hilang")?;
     let mut stderr = child.stderr.take().ok_or("stderr pipe hilang")?;
-    let out_handle = std::thread::spawn(move || {
+    // Reader dibatasi: stdout maks 64 MiB, stderr hanya ekor 8 KiB.
+    // Hasil lewat channel supaya join bisa diberi batas waktu — cucu
+    // proses yang lolos process group dan memegang pipe tidak boleh
+    // menggantung job selamanya.
+    let (out_tx, out_rx) = std::sync::mpsc::channel::<Vec<u8>>();
+    std::thread::spawn(move || {
         let mut v = Vec::new();
-        let _ = stdout.read_to_end(&mut v);
-        v
+        let mut buf = [0u8; 8192];
+        loop {
+            match stdout.read(&mut buf) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    if v.len() < 64 * 1024 * 1024 {
+                        let take = n.min(64 * 1024 * 1024 - v.len());
+                        v.extend_from_slice(&buf[..take]);
+                    }
+                }
+            }
+        }
+        let _ = out_tx.send(v);
     });
-    let err_handle = std::thread::spawn(move || {
-        let mut v = Vec::new();
-        let _ = stderr.read_to_end(&mut v);
-        v
+    let (err_tx, err_rx) = std::sync::mpsc::channel::<Vec<u8>>();
+    std::thread::spawn(move || {
+        let mut v: Vec<u8> = Vec::new();
+        let mut buf = [0u8; 8192];
+        loop {
+            match stderr.read(&mut buf) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    v.extend_from_slice(&buf[..n]);
+                    if v.len() > 8192 {
+                        v.drain(..v.len() - 8192);
+                    }
+                }
+            }
+        }
+        let _ = err_tx.send(v);
     });
+    let drain = |rx: &std::sync::mpsc::Receiver<Vec<u8>>| {
+        rx.recv_timeout(Duration::from_secs(2)).unwrap_or_default()
+    };
     let start = Instant::now();
     let status = loop {
         match child.try_wait() {
@@ -73,8 +104,8 @@ pub fn run_cmd(
                     kill_group(pid);
                     let _ = child.kill();
                     let _ = child.wait();
-                    let _ = out_handle.join();
-                    let _ = err_handle.join();
+                    let _ = drain(&out_rx);
+                    let _ = drain(&err_rx);
                     return Err(format!("{} kelamaan (timeout)", cmd.display()));
                 }
                 std::thread::sleep(Duration::from_millis(15));
@@ -83,12 +114,15 @@ pub fn run_cmd(
                 kill_group(pid);
                 let _ = child.kill();
                 let _ = child.wait();
+                let _ = drain(&out_rx);
+                let _ = drain(&err_rx);
                 return Err(format!("wait {}: {e}", cmd.display()));
             }
         }
     };
-    let out = out_handle.join().unwrap_or_default();
-    let err = err_handle.join().unwrap_or_default();
+    kill_group(pid);
+    let out = drain(&out_rx);
+    let err = drain(&err_rx);
     if status.success() {
         Ok(out)
     } else {

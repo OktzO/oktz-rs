@@ -47,7 +47,10 @@ pub fn spawn_job(exe: &Path, request: &JobRequest, timeout: Duration) -> Result<
                 if let Ok(mut s) = buf.lock() {
                     s.push_str(&String::from_utf8_lossy(&b[..n]));
                     if s.len() > 4000 {
-                        let drain = s.len() - 3000;
+                        let mut drain = s.len() - 3000;
+                        while drain < s.len() && !s.is_char_boundary(drain) {
+                            drain += 1;
+                        }
                         s.drain(..drain);
                     }
                 }
@@ -77,6 +80,9 @@ pub fn spawn_job(exe: &Path, request: &JobRequest, timeout: Duration) -> Result<
             }
         }
     };
+    // Sukses pun: cucu proses (ffmpeg/yt-dlp/python) yang masih hidup
+    // sesudah child exit dibunuh lewat process group-nya.
+    kill_group(pid);
     if !status.success() {
         kill_group(pid);
         let stderr = stderr.lock().map(|s| s.clone()).unwrap_or_default();

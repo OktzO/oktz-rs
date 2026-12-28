@@ -46,6 +46,10 @@ pub struct Camera {
     pub d: [f32; 3],
     pub f: [f32; 3],
     pub pos: [f32; 3],
+    /// Panjang fokal piksel; <=0 = rumus lama max(W,H)*0.9 (lyrictk).
+    pub focal: f32,
+    /// Bidang dekat; JS anime 40, mp/am 60, lama 1.
+    pub near: f32,
 }
 
 impl Camera {
@@ -55,6 +59,8 @@ impl Camera {
             d: [0.0, 1.0, 0.0],
             f: [0.0, 0.0, 1.0],
             pos: [0.0, 0.0, 0.0],
+            focal: 0.0,
+            near: 1.0,
         }
     }
 }
@@ -116,6 +122,22 @@ pub fn texture_from_rgba(img: &RgbaImage, mips: u32) -> Texture {
     Texture { levels }
 }
 
+/// Tekstur 1 level dari data RGBA premultiplied (canvas tiny-skia / JS texture()).
+pub fn texture_from_premultiplied(w: u32, h: u32, data: Vec<u8>) -> Texture {
+    Texture {
+        levels: vec![TextureLevel { w, h, data }],
+    }
+}
+
+pub fn texture_from_levels(levels: Vec<(u32, u32, Vec<u8>)>) -> Texture {
+    Texture {
+        levels: levels
+            .into_iter()
+            .map(|(w, h, data)| TextureLevel { w, h, data })
+            .collect(),
+    }
+}
+
 fn dot3(a: [f32; 3], b: [f32; 3]) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
@@ -130,6 +152,7 @@ fn cross(u: [f32; 3], v: [f32; 3]) -> [f32; 3] {
     ]
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn quad(
     fb: &mut Framebuffer,
     cam: &Camera,
@@ -142,13 +165,38 @@ pub fn quad(
     v0: f32,
     v1: f32,
 ) {
+    quad_uv(
+        fb, cam, tex, center, half_r, half_d, alpha, tint, 0.0, 1.0, v0, v1,
+    )
+}
+
+/// quad dengan crop UV (u0..u1, v0..v1) seperti varian JS mp/am.
+#[allow(clippy::too_many_arguments)]
+pub fn quad_uv(
+    fb: &mut Framebuffer,
+    cam: &Camera,
+    tex: &Texture,
+    center: [f32; 3],
+    half_r: [f32; 3],
+    half_d: [f32; 3],
+    alpha: f32,
+    tint: [u8; 3],
+    u0: f32,
+    u1: f32,
+    v0: f32,
+    v1: f32,
+) {
     if alpha <= 0.01 || tex.levels.is_empty() {
         return;
     }
     let w = fb.width as f32;
     let h = fb.height as f32;
-    let focal = w.max(h) * 0.9;
-    let near = 1.0f32;
+    let focal = if cam.focal > 0.0 {
+        cam.focal
+    } else {
+        w.max(h) * 0.9
+    };
+    let near = if cam.near > 0.0 { cam.near } else { 1.0 };
     let to_cam = |v: [f32; 3]| [dot3(v, cam.r), dot3(v, cam.d), dot3(v, cam.f)];
     let c = to_cam(add3(center, cam.pos, -1.0));
     let r = to_cam(half_r);
@@ -224,6 +272,8 @@ pub fn quad(
     let tb = tint[2] as f32 / 255.0 * alpha;
     let ka = alpha / 255.0;
     let max_q = 1.0 / near;
+    let u_base = u0 * (tw - 1.001);
+    let u_span = (u1 - u0) * (tw - 1.001);
     let v_base = v0 * (th - 1.001);
     let v_span = (v1 - v0) * (th - 1.001);
     for y in by0..by1 {
@@ -239,7 +289,7 @@ pub fn quad(
                     let u = if tw <= 1.0 {
                         0.0
                     } else {
-                        (ua + 1.0) * 0.5 * (tw - 1.001)
+                        u_base + (ua + 1.0) * 0.5 * u_span
                     };
                     let v = if th <= 1.0 {
                         0.0
@@ -274,7 +324,7 @@ pub fn quad(
                         + td[p10 + 3] as f32 * k1
                         + td[p01 + 3] as f32 * k2
                         + td[p11 + 3] as f32 * k3;
-                    if sa >= 0.5 {
+                    if sa >= 1.0 {
                         let keep = 1.0 - sa * ka;
                         let sr = td[p00] as f32 * k0
                             + td[p10] as f32 * k1

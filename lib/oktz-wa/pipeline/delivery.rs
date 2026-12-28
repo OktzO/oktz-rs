@@ -4,6 +4,65 @@ use super::*;
 
 static CWD: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
 
+/// Ambang media byte di RAM yang sesudah terkirim + Reply drop langsung
+/// di-flush ke OS (jemalloc purge), tidak menunggu decay 5 detik.
+/// Di bawah ini purge semua arena per pesan lebih mahal dari manfaatnya.
+pub(super) const PURGE_MEDIA_BYTES: usize = 1024 * 1024;
+
+/// Total byte media yang sudah di RAM di dalam Reply (rekursif
+/// Sequence/Reaction/Mutate). Url/Path tidak dihitung: byte-nya baru
+/// ada sesaat di jalur upload dan drop bersama PendingMedia.
+pub(super) fn reply_media_bytes(reply: &Reply) -> usize {
+    fn src_bytes(src: &Option<MediaSource>) -> usize {
+        match src {
+            Some(MediaSource::Bytes { data, .. }) => data.len(),
+            _ => 0,
+        }
+    }
+    match reply {
+        Reply::Image { media, .. }
+        | Reply::Video { media, .. }
+        | Reply::Audio { media, .. }
+        | Reply::Document { media, .. }
+        | Reply::Sticker { media, .. } => src_bytes(media),
+        Reply::StickerPack { stickers, .. } => stickers.iter().map(src_bytes).sum(),
+        Reply::Preview { thumbnail, .. } => src_bytes(thumbnail),
+        Reply::Interactive { kartu } => {
+            fn kartu_bytes(k: &oktz_plugin_api::kartu::Kartu) -> usize {
+                let own = k
+                    .header
+                    .as_ref()
+                    .map(|h| match &h.media {
+                        Some(MediaSource::Bytes { data, .. }) => data.len(),
+                        _ => 0,
+                    })
+                    .unwrap_or(0);
+                own + k.cards.iter().map(kartu_bytes).sum::<usize>()
+            }
+            kartu_bytes(kartu)
+        }
+        Reply::RichMedia(rich) => rich
+            .items
+            .iter()
+            .map(|i| match &i.source {
+                MediaSource::Bytes { data, .. } => data.len(),
+                _ => 0,
+            })
+            .sum(),
+        Reply::Sequence(list) => list.iter().map(reply_media_bytes).sum(),
+        Reply::Reaction { reply, .. } | Reply::Mutate { reply, .. } => reply_media_bytes(reply),
+        _ => 0,
+    }
+}
+
+/// Flush sesudah Reply media besar selesai dikirim/gagal dan di-drop
+/// pemanggil: halaman bebas jemalloc langsung balik ke OS.
+pub(super) fn purge_after_large_reply(bytes: usize) {
+    if bytes >= PURGE_MEDIA_BYTES {
+        oktz_core::purge_memory();
+    }
+}
+
 impl Pipeline {
     /// Render balasan teks sesuai setting `replyVariant`.
     ///
@@ -351,5 +410,21 @@ impl Pipeline {
                 })?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reply_media_bytes_counts_bytes_only() {
+        let video = Reply::video(MediaSource::bytes(vec![0u8; 2048]), "cap");
+        assert_eq!(reply_media_bytes(&video), 2048);
+        let url = Reply::video(MediaSource::url("https://x/y.mp4"), "cap");
+        assert_eq!(reply_media_bytes(&url), 0);
+        let seq = Reply::Sequence(vec![video, Reply::text("halo")]);
+        assert_eq!(reply_media_bytes(&seq), 2048);
+        assert_eq!(reply_media_bytes(&Reply::text("halo")), 0);
     }
 }

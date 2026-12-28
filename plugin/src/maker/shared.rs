@@ -461,34 +461,25 @@ pub(crate) fn run_lyric_command(ctx: &Ctx, template: Template) -> Reply {
             .chars()
             .fold(7u32, |a, c| a.wrapping_mul(31).wrapping_add(c as u32))
     } else {
+        // seed JS: fold codepoint song+theme mulai Date.now()%1000
         parsed
             .song
-            .bytes()
-            .chain(parsed.theme.bytes())
+            .chars()
+            .chain(parsed.theme.chars())
             .fold((now_ms() % 1000) as u32, |a, c| {
                 a.wrapping_mul(31).wrapping_add(c as u32)
             })
     };
-    let (tk_width, tk_height, tk_fps) = tk_size_fps();
+    let (width, height, fps) = template_size_fps(template);
     let spec = JobSpec {
         template,
         song: parsed.song.clone(),
         theme: parsed.theme.clone(),
         start: parsed.start,
         end: parsed.end,
-        width: match template {
-            Template::Anime => 1280,
-            Template::Am => 960,
-            Template::Mp => 864,
-            Template::Tk => tk_width,
-        },
-        height: match template {
-            Template::Anime => 720,
-            Template::Am => 720,
-            Template::Mp => 864,
-            Template::Tk => tk_height,
-        },
-        fps: if template == Template::Tk { tk_fps } else { 30 },
+        width,
+        height,
+        fps,
         offset: std::env::var("LYRICS_OFFSET")
             .ok()
             .and_then(|v| v.parse().ok())
@@ -650,15 +641,36 @@ fn command_name(template: Template) -> &'static str {
 /// Beda dari JS yang tanpa batas: total piksel dibatasi 1920x1080 dan
 /// dimensi dipaksa genap (yuv420p), supaya env ekstrem tidak menghabiskan
 /// memori panel (framebuffer+vignette+grain sebanding total piksel).
-fn tk_size_fps() -> (u32, u32, u32) {
-    tk_size_fps_from(
-        std::env::var("LYRICTK_SIZE").ok().as_deref(),
-        std::env::var("LYRICTK_FPS").ok().as_deref(),
+/// Env SIZE/FPS per template seperti JS (LYRICANIME_SIZE/FPS dst),
+/// dengan cap aman yang sama seperti lyrictk.
+fn template_size_fps(template: Template) -> (u32, u32, u32) {
+    let (size_key, fps_key, dw, dh, dfps) = match template {
+        Template::Anime => ("LYRICANIME_SIZE", "LYRICANIME_FPS", 1280, 720, 30),
+        Template::Am => ("LYRICAM_SIZE", "LYRICAM_FPS", 960, 720, 30),
+        Template::Mp => ("LYRICMP_SIZE", "LYRICMP_FPS", 864, 864, 30),
+        Template::Tk => ("LYRICTK_SIZE", "LYRICTK_FPS", 1280, 720, 60),
+    };
+    size_fps_from(
+        std::env::var(size_key).ok().as_deref(),
+        std::env::var(fps_key).ok().as_deref(),
+        dw,
+        dh,
+        dfps,
     )
 }
 
 fn tk_size_fps_from(size: Option<&str>, fps: Option<&str>) -> (u32, u32, u32) {
-    let (mut w, mut h) = (1280u32, 720u32);
+    size_fps_from(size, fps, 1280, 720, 60)
+}
+
+fn size_fps_from(
+    size: Option<&str>,
+    fps: Option<&str>,
+    dw: u32,
+    dh: u32,
+    dfps: u32,
+) -> (u32, u32, u32) {
+    let (mut w, mut h) = (dw, dh);
     if let Some(size) = size {
         if let Some((a, b)) = size.trim().split_once('x') {
             if let (Ok(a), Ok(b)) = (a.trim().parse::<u32>(), b.trim().parse::<u32>()) {
@@ -675,7 +687,7 @@ fn tk_size_fps_from(size: Option<&str>, fps: Option<&str>) -> (u32, u32, u32) {
     let fps = fps
         .and_then(|v| v.trim().parse::<u32>().ok())
         .filter(|f| (1..=240).contains(f))
-        .unwrap_or(60);
+        .unwrap_or(dfps);
     (w, h, fps)
 }
 
@@ -1051,6 +1063,22 @@ mod tests {
         assert_eq!(tk_size_fps_from(Some("1279x719"), None), (1278, 718, 60));
         assert_eq!(tk_size_fps_from(Some("abc"), Some("30.5")), (1280, 720, 60));
         assert_eq!(tk_size_fps_from(Some("1920x1920"), None), (1280, 720, 60));
+    }
+
+    #[test]
+    fn template_size_fps_defaults_and_env() {
+        // bawaan JS: anime 1280x720@30, am 960x720@30, mp 864x864@30
+        assert_eq!(size_fps_from(None, None, 1280, 720, 30), (1280, 720, 30));
+        assert_eq!(size_fps_from(None, None, 960, 720, 30), (960, 720, 30));
+        assert_eq!(size_fps_from(None, None, 864, 864, 30), (864, 864, 30));
+        assert_eq!(
+            size_fps_from(Some("720x1280"), Some("60"), 1280, 720, 30),
+            (720, 1280, 60)
+        );
+        assert_eq!(
+            size_fps_from(Some("8192x8192"), Some("0"), 864, 864, 30),
+            (864, 864, 30)
+        );
     }
 
     #[test]

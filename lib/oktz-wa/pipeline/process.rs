@@ -921,9 +921,13 @@ impl Pipeline {
                     .await
                     .ok()
                     .filter(|j| !j.is_empty());
-                let terkirim = self
+                let media_bytes = reply_media_bytes(&reply);
+                let hasil = self
                     .deliver_reply(&caller.chat, &reply, &mut target, &key)
-                    .await?;
+                    .await;
+                drop(reply);
+                purge_after_large_reply(media_bytes);
+                let terkirim = hasil?;
                 if terkirim {
                     // ponytail: jawaban game/main non-command tetap kirim bot → ✓
                     ui::status_kirim(
@@ -1098,10 +1102,16 @@ impl Pipeline {
                 .ok()
                 .filter(|j| !j.is_empty());
 
-            let terkirim = match self
+            let media_bytes = reply_media_bytes(&reply);
+            let ordered = is_ordered(&reply);
+            let hasil = self
                 .deliver_reply(&caller.chat, &reply, &mut target, &key)
-                .await
-            {
+                .await;
+            // Video lyric (sampai 15 MiB) hidup di Reply sampai titik ini;
+            // drop dulu, baru purge supaya halamannya benar-benar bebas.
+            drop(reply);
+            purge_after_large_reply(media_bytes);
+            let terkirim = match hasil {
                 Ok(v) => v,
                 Err(e) => {
                     self.proses.aktifkan();
@@ -1136,7 +1146,7 @@ impl Pipeline {
                 permit.finish(secs, now_ms);
             }
 
-            if !terkirim && !is_ordered(&reply) {
+            if !terkirim && !ordered {
                 // `Reply::None`: `DeniedMode::Silent`, `SelfGroup`, `NoPlugin`,
                 // `NotACommand`, atau `Reply::None` dari plugin — semua sengaja diam.
                 return Ok(if matches!(decision, Decision::Handled(_)) {
