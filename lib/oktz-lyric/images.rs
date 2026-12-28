@@ -6,6 +6,8 @@ use fast_image_resize::{
 };
 use image::RgbaImage;
 
+use oktz_plugin_api::{HttpCall, HttpGet, UreqHttp};
+
 use crate::exec::run_cmd;
 use crate::text::norm_text;
 
@@ -134,6 +136,33 @@ fn finish_set(prepared: Vec<PreparedImage>, dir: &Path, prefix: &str, source: &s
     }
 }
 
+fn pinterest_api_images(theme: &str, orientation: &str, dir: &Path) -> Vec<PathBuf> {
+    let http = UreqHttp::new();
+    let Ok(urls) = oktz_scraper::rinn::pinterest(&http, &format!("{theme} {orientation}"), 10)
+    else {
+        return Vec::new();
+    };
+    let mut saved = Vec::new();
+    for (i, url) in urls.into_iter().take(6).enumerate() {
+        let url = url.replace("/originals/", "/736x/");
+        let Ok(res) = http.call(
+            &HttpCall::get(url)
+                .header("referer", "https://www.pinterest.com/")
+                .with_timeout(20_000),
+        ) else {
+            continue;
+        };
+        if !(200..300).contains(&res.status) || res.body.bytes().len() < 1000 {
+            continue;
+        }
+        let p = dir.join(format!("pinapi-{i}.jpg"));
+        if std::fs::write(&p, res.body.bytes()).is_ok() {
+            saved.push(p);
+        }
+    }
+    saved
+}
+
 pub fn resolve_theme_images(
     theme: &str,
     width: u32,
@@ -180,7 +209,12 @@ pub fn resolve_theme_images(
     let _ = run_cmd(gallery_dl, &args, Duration::from_secs(120), &[]);
     let mut files = list_images(&pin);
     files.extend(list_images(&local_dir));
-    let prepared = load_prepared_from_files(&files, width, height, 12, false);
+    let mut prepared = load_prepared_from_files(&files, width, height, 12, false);
+    if prepared.len() < 3 {
+        let extra_files = pinterest_api_images(theme, orientation, dir);
+        let extra = load_prepared_from_files(&extra_files, width, height, 12, false);
+        prepared.extend(extra);
+    }
     if prepared.len() >= 3 {
         return Ok(finish_set(prepared, dir, "pin", "Pinterest"));
     }
