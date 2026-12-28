@@ -1,6 +1,7 @@
 pub mod lyricam;
 pub mod lyricanime;
 pub mod lyricmp;
+pub mod lyrictk;
 pub mod shared;
 
 #[cfg(test)]
@@ -13,6 +14,7 @@ mod tests {
             ("lyricanime", "lyanime"),
             ("lyricam", "lyram"),
             ("lyricmp", "lyrmp"),
+            ("lyrictk", "lytk"),
         ] {
             let p = find(name).unwrap_or_else(|| panic!("{name} tidak terdaftar"));
             assert_eq!(p.meta.category, "maker");
@@ -31,6 +33,7 @@ mod tests {
             ("lyricanime", "lyricanime"),
             ("lyricam", "lyricam"),
             ("lyricmp", "lyricmp"),
+            ("lyrictk", "lyrictk"),
         ] {
             let mut ctx = Ctx::default();
             ctx.text = String::new();
@@ -38,6 +41,7 @@ mod tests {
             let r = match name {
                 "lyricanime" => super::lyricanime::lyricanime(ctx),
                 "lyricam" => super::lyricam::lyricam(ctx),
+                "lyrictk" => super::lyrictk::lyrictk(ctx),
                 _ => super::lyricmp::lyricmp(ctx),
             };
             let body = r.text_body().unwrap_or("");

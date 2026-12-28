@@ -42,14 +42,7 @@ pub fn parse_time(s: &str) -> f64 {
     total
 }
 
-pub fn parse_input(text: &str) -> Result<Option<ParsedInput>, String> {
-    let parts: Vec<&str> = text.split('|').map(str::trim).collect();
-    let song = parts.first().copied().unwrap_or("").to_string();
-    let theme = parts.get(1).copied().unwrap_or("").to_string();
-    if song.is_empty() || theme.is_empty() {
-        return Ok(None);
-    }
-    let range = parts.get(2).copied().unwrap_or("00:00-01:00");
+fn parse_range(range: &str, example: &str, max_msg: &str) -> Result<(f64, f64), String> {
     let lower = range.to_ascii_lowercase();
     let mut split_at: Option<(usize, usize)> = None;
     for (pat, len) in [
@@ -75,14 +68,48 @@ pub fn parse_input(text: &str) -> Result<Option<ParsedInput>, String> {
         None => start + MAX_PART,
     };
     if !(end > start) || !start.is_finite() || !end.is_finite() || start < 0.0 || end < 0.0 {
-        return Err("Format waktu salah, contoh: 00:40-01:20".to_string());
+        return Err(format!("Format waktu salah, contoh: {example}"));
     }
     if end - start > MAX_PART {
-        return Err("Maksimal 60 detik".to_string());
+        return Err(max_msg.to_string());
     }
+    Ok((start, end))
+}
+
+pub fn parse_input(text: &str) -> Result<Option<ParsedInput>, String> {
+    let parts: Vec<&str> = text.split('|').map(str::trim).collect();
+    let song = parts.first().copied().unwrap_or("").to_string();
+    let theme = parts.get(1).copied().unwrap_or("").to_string();
+    if song.is_empty() || theme.is_empty() {
+        return Ok(None);
+    }
+    let range = parts.get(2).copied().unwrap_or("00:00-01:00");
+    let (start, end) = parse_range(range, "00:40-01:20", "Maksimal 60 detik")?;
     Ok(Some(ParsedInput {
         song,
         theme,
+        start,
+        end,
+    }))
+}
+
+/// Input lyrictk JS: `<judul / link YouTube> | <00:05-01:05>` tanpa tema,
+/// rentang bawaan 00:00-01:00, pesan error persis plugin JS-nya.
+pub fn parse_input_tk(text: &str) -> Result<Option<ParsedInput>, String> {
+    let parts: Vec<&str> = text.split('|').map(str::trim).collect();
+    let song = parts.first().copied().unwrap_or("").to_string();
+    if song.is_empty() {
+        return Ok(None);
+    }
+    let range = parts
+        .get(1)
+        .copied()
+        .filter(|r| !r.is_empty())
+        .unwrap_or("00:00-01:00");
+    let (start, end) = parse_range(range, "00:05-01:05", "Maksimal 1 menit")?;
+    Ok(Some(ParsedInput {
+        song,
+        theme: String::new(),
         start,
         end,
     }))
@@ -186,6 +213,30 @@ mod tests {
         assert!(parse_time("1:2:3:4").is_nan());
         assert!(parse_time("").is_nan());
         assert!(parse_input("a | b | -00:01-00:05").is_err());
+    }
+
+    #[test]
+    fn parses_tk_input_like_js() {
+        let p = parse_input_tk("judul - artis | 00:05-01:05")
+            .unwrap()
+            .unwrap();
+        assert_eq!(p.song, "judul - artis");
+        assert_eq!(p.theme, "");
+        assert!((p.start - 5.0).abs() < 1e-9 && (p.end - 65.0).abs() < 1e-9);
+        let d = parse_input_tk("judul").unwrap().unwrap();
+        assert!((d.start - 0.0).abs() < 1e-9 && (d.end - 60.0).abs() < 1e-9);
+        assert!(parse_input_tk("").unwrap().is_none());
+        assert!(parse_input_tk(" | 00:05-01:05").unwrap().is_none());
+        assert_eq!(
+            parse_input_tk("a | 01:05-00:05").unwrap_err(),
+            "Format waktu salah, contoh: 00:05-01:05"
+        );
+        assert_eq!(
+            parse_input_tk("a | 00:00-01:01").unwrap_err(),
+            "Maksimal 1 menit"
+        );
+        let s = parse_input_tk("a | 00:05 sampai 00:35").unwrap().unwrap();
+        assert!((s.end - 35.0).abs() < 1e-9);
     }
 
     #[test]

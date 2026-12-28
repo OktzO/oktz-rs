@@ -215,6 +215,7 @@ pub(crate) fn quota_key(template: Template) -> &'static str {
         Template::Anime => "lyricQuota",
         Template::Am => "lyricAmQuota",
         Template::Mp => "lyricMpQuota",
+        Template::Tk => "lyricTkQuota",
     }
 }
 
@@ -352,6 +353,10 @@ fn help_text(prefix: &str, template: Template) -> String {
         Template::Mp => format!(
             "🎬 *LYRICMP*\n\n> Format: {prefix}lyricmp judul / link | anime / game / custom | 00:40 - 01:20\n\n*Contoh:*\n> {prefix}lyricmp judul - artis | tokyo night | 00:40 - 01:10\n> {prefix}lyricmp judul - artis | custom | 00:40 - 01:10"
         ),
+        // persis help lyrictk.js
+        Template::Tk => format!(
+            "🔤 *LYRICTK* (kinetic typography)\n\n> Format: {prefix}lyrictk judul / link YouTube | 00:05-01:05\n> Maksimal 1 menit\n\n*Contoh:*\n> {prefix}lyrictk judul - artis | 00:05-01:05"
+        ),
     }
 }
 
@@ -372,7 +377,7 @@ fn schedule_cleanup(dir: PathBuf) {
     enqueue_dir_cleanup(dir);
 }
 
-fn caption(result: &JobResult) -> String {
+fn caption(result: &JobResult, template: Template) -> String {
     let sync = match result.sync_ok {
         None => "lirik didengar AI (bisa ada salah kata)".to_string(),
         Some(ok) if ok < 0.0 => "lirik sinkron pakai timestamp LRC".to_string(),
@@ -381,6 +386,10 @@ fn caption(result: &JobResult) -> String {
             format!("{pct}% baris cocok langsung dengan suara")
         }
     };
+    if template == Template::Tk {
+        // caption lyrictk.js: tanpa baris tema/gambar
+        return format!("🎵 {}\n🔤 {}", result.title, sync);
+    }
     format!(
         "🎵 {}\n🖼️ {} ({})\n🔤 {}",
         result.title, result.theme, result.source, sync
@@ -410,7 +419,11 @@ pub(crate) fn run_lyric_command(ctx: &Ctx, template: Template) -> Reply {
         ctx.prefix.as_str()
     };
     let help = help_text(prefix, template);
-    let parsed = match oktz_lyric::input::parse_input(ctx.text.trim()) {
+    let parsed = match if template == Template::Tk {
+        oktz_lyric::input::parse_input_tk(ctx.text.trim())
+    } else {
+        oktz_lyric::input::parse_input(ctx.text.trim())
+    } {
         Ok(Some(p)) => p,
         Ok(None) => return Reply::text(help),
         Err(e) => return Reply::text(format!("❌ {e}\n\n{help}")),
@@ -431,13 +444,22 @@ pub(crate) fn run_lyric_command(ctx: &Ctx, template: Template) -> Reply {
         now_ms(),
         seq
     ));
-    let seed = parsed
-        .song
-        .bytes()
-        .chain(parsed.theme.bytes())
-        .fold((now_ms() % 1000) as u32, |a, c| {
-            a.wrapping_mul(31).wrapping_add(c as u32)
-        });
+    let seed = if template == Template::Tk {
+        // seed lyrictk.js: fold codepoint judul lagu mulai 7 (grain/flicker sama)
+        parsed
+            .song
+            .chars()
+            .fold(7u32, |a, c| a.wrapping_mul(31).wrapping_add(c as u32))
+    } else {
+        parsed
+            .song
+            .bytes()
+            .chain(parsed.theme.bytes())
+            .fold((now_ms() % 1000) as u32, |a, c| {
+                a.wrapping_mul(31).wrapping_add(c as u32)
+            })
+    };
+    let (tk_width, tk_height, tk_fps) = tk_size_fps();
     let spec = JobSpec {
         template,
         song: parsed.song.clone(),
@@ -448,13 +470,15 @@ pub(crate) fn run_lyric_command(ctx: &Ctx, template: Template) -> Reply {
             Template::Anime => 1280,
             Template::Am => 960,
             Template::Mp => 864,
+            Template::Tk => tk_width,
         },
         height: match template {
             Template::Anime => 720,
             Template::Am => 720,
             Template::Mp => 864,
+            Template::Tk => tk_height,
         },
-        fps: 30,
+        fps: if template == Template::Tk { tk_fps } else { 30 },
         offset: std::env::var("LYRICS_OFFSET")
             .ok()
             .and_then(|v| v.parse().ok())
@@ -590,7 +614,7 @@ pub(crate) fn run_lyric_command(ctx: &Ctx, template: Template) -> Reply {
         let refunded = refund_from_fields(ctx, key, &reservation.sender, &reservation.day);
         return child_error("output kosong".into()).with_mutation(refunded);
     };
-    let cap = caption(&result);
+    let cap = caption(&result, template);
     schedule_cleanup(work_dir);
     Reply::video(MediaSource::path(out.to_string_lossy()), cap)
         .with_mutation(quota_mutation_store(reservation.key, reservation.store))
@@ -601,7 +625,42 @@ fn command_name(template: Template) -> &'static str {
         Template::Anime => "lyricanime",
         Template::Am => "lyricam",
         Template::Mp => "lyricmp",
+        Template::Tk => "lyrictk",
     }
+}
+
+/// Ukuran/FPS lyrictk dari env seperti JS: LYRICTK_SIZE (bawaan 1280x720),
+/// LYRICTK_FPS (bawaan 60). Nilai rusak jatuh ke bawaan, bukan NaN.
+/// Beda dari JS yang tanpa batas: total piksel dibatasi 1920x1080 dan
+/// dimensi dipaksa genap (yuv420p), supaya env ekstrem tidak menghabiskan
+/// memori panel (framebuffer+vignette+grain sebanding total piksel).
+fn tk_size_fps() -> (u32, u32, u32) {
+    tk_size_fps_from(
+        std::env::var("LYRICTK_SIZE").ok().as_deref(),
+        std::env::var("LYRICTK_FPS").ok().as_deref(),
+    )
+}
+
+fn tk_size_fps_from(size: Option<&str>, fps: Option<&str>) -> (u32, u32, u32) {
+    let (mut w, mut h) = (1280u32, 720u32);
+    if let Some(size) = size {
+        if let Some((a, b)) = size.trim().split_once('x') {
+            if let (Ok(a), Ok(b)) = (a.trim().parse::<u32>(), b.trim().parse::<u32>()) {
+                let (a, b) = (a & !1, b & !1);
+                if (16..=1920).contains(&a)
+                    && (16..=1920).contains(&b)
+                    && a as u64 * b as u64 <= 1920 * 1080
+                {
+                    (w, h) = (a, b);
+                }
+            }
+        }
+    }
+    let fps = fps
+        .and_then(|v| v.trim().parse::<u32>().ok())
+        .filter(|f| (1..=240).contains(f))
+        .unwrap_or(60);
+    (w, h, fps)
 }
 
 fn finish_custom_render(ctx: &Ctx, key: &str, session: &Value, dir: &PathBuf) -> Reply {
@@ -698,7 +757,10 @@ fn finish_custom_render(ctx: &Ctx, key: &str, session: &Value, dir: &PathBuf) ->
         return child_error("output kosong".into()).with_mutation(refunded);
     };
     schedule_cleanup(dir.clone());
-    Reply::video(MediaSource::path(out.to_string_lossy()), caption(&result))
+    Reply::video(
+        MediaSource::path(out.to_string_lossy()),
+        caption(&result, template),
+    )
 }
 
 #[oktz_plugin_api::answer_handler]
@@ -943,6 +1005,21 @@ mod tests {
         assert!(session_expired(&idle, now));
         let old = json!({"created_ms": now - 300_001, "last_ms": now});
         assert!(session_expired(&old, now));
+    }
+
+    #[test]
+    fn tk_size_fps_defaults_and_caps() {
+        assert_eq!(tk_size_fps_from(None, None), (1280, 720, 60));
+        assert_eq!(
+            tk_size_fps_from(Some("1920x1080"), Some("30")),
+            (1920, 1080, 30)
+        );
+        assert_eq!(tk_size_fps_from(Some("720x1280"), None), (720, 1280, 60));
+        // ekstrem / ganjil / rusak jatuh aman
+        assert_eq!(tk_size_fps_from(Some("8192x8192"), None), (1280, 720, 60));
+        assert_eq!(tk_size_fps_from(Some("1279x719"), None), (1278, 718, 60));
+        assert_eq!(tk_size_fps_from(Some("abc"), Some("30.5")), (1280, 720, 60));
+        assert_eq!(tk_size_fps_from(Some("1920x1920"), None), (1280, 720, 60));
     }
 
     #[test]

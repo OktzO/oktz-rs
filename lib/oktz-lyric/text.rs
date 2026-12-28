@@ -153,6 +153,33 @@ impl TextProcessor {
         end: f64,
         offset: f64,
     ) -> BuiltWords {
+        self.build_words_mode(lines, lang, start, end, offset, false)
+    }
+
+    /// Varian lyrictk (buildWords JS): case asli dipertahankan (gaya
+    /// lower/caps/tall diputuskan plan) dan tanda baca `,.:!?` tidak
+    /// dibuang karena dipakai logika flip latar; yang dibuang hanya
+    /// `"“”、。;()[]` persis JS.
+    pub fn build_words_kinetic(
+        &self,
+        lines: &[AlignedLine],
+        lang: Option<&str>,
+        start: f64,
+        end: f64,
+        offset: f64,
+    ) -> BuiltWords {
+        self.build_words_mode(lines, lang, start, end, offset, true)
+    }
+
+    fn build_words_mode(
+        &self,
+        lines: &[AlignedLine],
+        lang: Option<&str>,
+        start: f64,
+        end: f64,
+        offset: f64,
+        kinetic: bool,
+    ) -> BuiltWords {
         let japanese = lang == Some("ja");
         let mut words = Vec::new();
         let mut captions = Vec::new();
@@ -167,18 +194,32 @@ impl TextProcessor {
                     &[]
                 };
                 pos += n;
-                let text = self
-                    .romanize_word(&raw, japanese)
-                    .chars()
-                    .filter(|c| {
-                        !matches!(
-                            c,
-                            '.' | ',' | '!' | '?' | ';' | ':' | '"' | '“' | '”' | '、' | '。'
-                        )
-                    })
-                    .collect::<String>()
-                    .trim()
-                    .to_uppercase();
+                let romanized = self.romanize_word(&raw, japanese);
+                let text = if kinetic {
+                    romanized
+                        .chars()
+                        .filter(|c| {
+                            !matches!(
+                                c,
+                                '"' | '“' | '”' | '、' | '。' | ';' | '(' | ')' | '[' | ']'
+                            )
+                        })
+                        .collect::<String>()
+                        .trim()
+                        .to_string()
+                } else {
+                    romanized
+                        .chars()
+                        .filter(|c| {
+                            !matches!(
+                                c,
+                                '.' | ',' | '!' | '?' | ';' | ':' | '"' | '“' | '”' | '、' | '。'
+                            )
+                        })
+                        .collect::<String>()
+                        .trim()
+                        .to_uppercase()
+                };
                 if seg.is_empty() || text.is_empty() {
                     continue;
                 }
@@ -204,7 +245,9 @@ impl TextProcessor {
         let mut out: Vec<Word> = Vec::new();
         for w in words {
             if let Some(p) = out.last_mut() {
-                let merged_len = p.text.chars().count() + w.text.chars().count() + 1;
+                // JS lyrictk: (p.text + w.text).length <= 16 tanpa spasi gabungan
+                let merged_len =
+                    p.text.chars().count() + w.text.chars().count() + if kinetic { 0 } else { 1 };
                 if p.line_id == w.line_id && w.s - p.s < 0.24 && merged_len <= 16 {
                     p.text.push(' ');
                     p.text.push_str(&w.text);
@@ -232,6 +275,16 @@ pub fn build_words(
     TextProcessor::new().build_words(lines, lang, start, end, offset)
 }
 
+pub fn build_words_kinetic(
+    lines: &[AlignedLine],
+    lang: Option<&str>,
+    start: f64,
+    end: f64,
+    offset: f64,
+) -> BuiltWords {
+    TextProcessor::new().build_words_kinetic(lines, lang, start, end, offset)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -257,6 +310,19 @@ mod tests {
         assert!(!romanize_word("日本語", true).is_empty());
         assert_eq!(romanize_word("你好", false), "你好");
         assert_eq!(romanize_word("café", false), "cafe");
+    }
+
+    #[test]
+    fn build_words_kinetic_keeps_case_and_punct() {
+        let lines = vec![AlignedLine {
+            text: "Hello, World! (yeah)".into(),
+            chars: (0..19)
+                .map(|i| [i as f64 * 0.2, i as f64 * 0.2 + 0.2])
+                .collect(),
+        }];
+        let built = build_words_kinetic(&lines, Some("en"), 0.0, 10.0, 0.0);
+        let texts: Vec<&str> = built.words.iter().map(|w| w.text.as_str()).collect();
+        assert_eq!(texts, vec!["Hello,", "World!", "yeah"]);
     }
 
     #[test]

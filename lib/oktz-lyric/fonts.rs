@@ -11,6 +11,10 @@ pub const MPHAND: &str = "MPHand";
 pub const MPTALL: &str = "MPTall";
 pub const MPBOLD: &str = "MPBold";
 pub const MPCLEAN: &str = "MPClean";
+/// lyrictk: Arimo bold di JS; aset yang sama dengan AMSans (Arimo variable).
+pub const TKSANS: &str = "TKSans";
+/// lyrictk: Bebas Neue di JS; aset yang sama dengan MPTall.
+pub const TKTALL: &str = "TKTall";
 
 static LASERIF_BYTES: &[u8] = include_bytes!("../../assets/fonts/lyric/LASerif.ttf");
 static LABEBAS_BYTES: &[u8] = include_bytes!("../../assets/fonts/lyric/LABebas.ttf");
@@ -37,6 +41,8 @@ pub fn font_bytes(name: &str) -> Option<&'static [u8]> {
         MPTALL => MPTALL_BYTES,
         MPBOLD => MPBOLD_BYTES,
         MPCLEAN => MPCLEAN_BYTES,
+        TKSANS => AMSANS_BYTES,
+        TKTALL => MPTALL_BYTES,
         _ => return None,
     })
 }
@@ -71,7 +77,7 @@ mod tests {
     fn embedded_fonts_are_readable_and_valid() {
         for name in [
             LASERIF, LABEBAS, LAANTON, LAPOP, LAHAND, AMSANS, AMHAND, MPHAND, MPTALL, MPBOLD,
-            MPCLEAN,
+            MPCLEAN, TKSANS, TKTALL,
         ] {
             let bytes = font_bytes(name).unwrap();
             assert!(bytes.len() > 1000, "{name}");

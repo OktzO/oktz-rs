@@ -14,6 +14,7 @@ use crate::scene::FontSet;
 use crate::scene::am::{AmRenderer, plan_am};
 use crate::scene::anime::{AnimeRenderer, plan_anime};
 use crate::scene::mp::{MpRenderer, plan_mp};
+use crate::scene::tk::{TkRenderer, make_plan as plan_tk};
 use crate::song::{Lyrics, ResolvedSong, download_audio, http_agent, resolve_song};
 use crate::text::TextProcessor;
 use crate::types::Alignment;
@@ -161,6 +162,8 @@ pub fn compute_probe_need(
             };
             crate::plan::slots_for_mp(&starts, Some(end))
         }
+        // lyrictk tidak memakai gambar sama sekali, tidak pernah probe
+        Template::Tk => 0,
     }
 }
 
@@ -300,6 +303,7 @@ pub fn run_probe(spec: &JobSpec, cfg: &PipelineConfig) -> Result<ProbeData, Stri
         Template::Mp => {
             compute_probe_need(Template::Mp, lrc_count.as_ref(), spec.start, spec.end, 0)
         }
+        Template::Tk => 0,
     };
     let title = song
         .lyr
@@ -340,6 +344,7 @@ enum Renderer {
     Anime(AnimeRenderer),
     Am(AmRenderer),
     Mp(MpRenderer),
+    Tk(TkRenderer),
 }
 
 impl Renderer {
@@ -348,6 +353,7 @@ impl Renderer {
             Renderer::Anime(r) => r.render_frame(t),
             Renderer::Am(r) => r.render_frame(t),
             Renderer::Mp(r) => r.render_frame(t),
+            Renderer::Tk(r) => r.render_frame(t),
         }
     }
 }
@@ -392,13 +398,24 @@ pub fn run_render(
         (alignment, sync_ok) =
             align_or_lrc(&cfg.python, &part, lrc_wide.as_ref(), dir, spec.start)?;
     }
-    let built = TextProcessor::new().build_words(
-        &alignment.lines,
-        alignment.lang.as_deref(),
-        spec.start,
-        spec.end,
-        spec.offset,
-    );
+    let processor = TextProcessor::new();
+    let built = if spec.template == Template::Tk {
+        processor.build_words_kinetic(
+            &alignment.lines,
+            alignment.lang.as_deref(),
+            spec.start,
+            spec.end,
+            spec.offset,
+        )
+    } else {
+        processor.build_words(
+            &alignment.lines,
+            alignment.lang.as_deref(),
+            spec.start,
+            spec.end,
+            spec.offset,
+        )
+    };
     if built.words.is_empty() {
         return Err("Tidak ada lirik di rentang waktu itu, coba rentang lain".into());
     }
@@ -407,7 +424,10 @@ pub fn run_render(
     if duration <= 0.0 {
         return Err("Rentang waktu melewati durasi lagu".into());
     }
-    let (prepared, source) = if spec.custom {
+    let (prepared, source) = if spec.template == Template::Tk {
+        // lyrictk murni tipografi: tidak ada gambar tema/custom
+        (Vec::new(), String::new())
+    } else if spec.custom {
         if req.images.is_empty() {
             return Err("Gambar custom kosong".into());
         }
@@ -468,6 +488,24 @@ pub fn run_render(
             );
             Renderer::Mp(MpRenderer::new(plan, images, FontSet, width, height, fps)?)
         }
+        Template::Tk => {
+            // kata hook diambil dari judul lirik (JS: song.lyr?.title || song.title)
+            let hook_title = song
+                .lyr
+                .as_ref()
+                .map(|l| l.title.clone())
+                .filter(|t| !t.is_empty())
+                .unwrap_or_else(|| song.title.clone());
+            let plan = plan_tk(
+                &built.words,
+                duration,
+                &hook_title,
+                spec.seed,
+                width,
+                height,
+            );
+            Renderer::Tk(TkRenderer::new(plan)?)
+        }
     };
     let out = dir.join("out.mp4");
     let enc_cfg = crate::encode::EncodeConfig {
@@ -490,12 +528,15 @@ pub fn run_render(
     }
     enc.finish()?;
     fit_size_fallback(&cfg.ffmpeg, &out, duration, cfg.max_send_bytes)?;
-    let title = song
-        .lyr
-        .as_ref()
-        .map(|l| l.title.clone())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| song.title.clone());
+    let title = if spec.template == Template::Tk {
+        song.title.clone()
+    } else {
+        song.lyr
+            .as_ref()
+            .map(|l| l.title.clone())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| song.title.clone())
+    };
     let res = JobResult {
         output: Some(out),
         title,

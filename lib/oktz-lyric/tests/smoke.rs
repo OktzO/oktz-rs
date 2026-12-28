@@ -175,3 +175,82 @@ fn out_of_range_lrc_fails_cleanly() {
     assert!(err.contains("Tidak ada lirik"), "{err}");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn tk_render_smoke_offline_no_images() {
+    let root = std::env::temp_dir().join(format!("oktz-lyric-tk-smoke-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let work = root.join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    let ff = fake_ffmpeg(&root);
+    let cfg = PipelineConfig {
+        ffmpeg: ff,
+        yt_dlp: root.join("no-yt"),
+        gallery_dl: root.join("no-gallery"),
+        python: root.join("no-python"),
+        max_send_bytes: 15 * 1024 * 1024,
+    };
+    let lrc = Lyrics {
+        title: "Midnight".into(),
+        artist: "Artist".into(),
+        duration: Some(2.0),
+        lines: vec![oktz_lyric::input::LrcLine {
+            time: 0.0,
+            text: "midnight run".into(),
+        }],
+    };
+    let song = ResolvedSong {
+        url: "https://example.invalid/audio".into(),
+        title: "Midnight - Artist".into(),
+        lyr: Some(lrc),
+    };
+    std::fs::write(work.join("song.json"), serde_json::to_vec(&song).unwrap()).unwrap();
+    std::fs::write(work.join("audio.m4a"), b"fake audio").unwrap();
+    let probe = ProbeData {
+        song_title: "Midnight - Artist".into(),
+        lyric_title: Some("Midnight".into()),
+        artist: Some("Artist".into()),
+        alignment: Alignment {
+            lang: Some("en".into()),
+            lines: vec![AlignedLine {
+                text: "midnight run".into(),
+                chars: (0..11)
+                    .map(|i| [i as f64 * 0.15, i as f64 * 0.15 + 0.15])
+                    .collect(),
+            }],
+        },
+        words: vec![],
+        captions: vec![],
+        sync_ok: Some(1.0),
+        need_images: 0,
+        duration: 2.0,
+        beats: vec![],
+    };
+    std::fs::write(probe_path(&work), serde_json::to_vec(&probe).unwrap()).unwrap();
+    let spec = JobSpec {
+        template: Template::Tk,
+        song: "midnight".into(),
+        theme: String::new(),
+        start: 0.0,
+        end: 2.0,
+        width: 320,
+        height: 180,
+        fps: 10,
+        offset: 0.0,
+        seed: 7,
+        custom: false,
+        work_dir: work.clone(),
+    };
+    let req = JobRequest {
+        mode: JobMode::Render,
+        spec: spec.clone(),
+        images: vec![],
+    };
+    let res = run_render(&spec, &req, &cfg).unwrap();
+    assert!(res.output.unwrap().exists());
+    // caption lyrictk memakai judul lagu penuh, tanpa tema
+    assert_eq!(res.title, "Midnight - Artist");
+    assert_eq!(res.theme, "");
+    assert_eq!(res.source, "");
+    let _ = std::fs::remove_dir_all(&root);
+}

@@ -10,6 +10,7 @@ pub enum Template {
     Anime,
     Am,
     Mp,
+    Tk,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
