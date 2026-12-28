@@ -10,3 +10,5 @@ pub mod exec;
 pub mod song;
 pub mod align;
 pub mod audio;
+pub mod text;
+pub mod fonts;
