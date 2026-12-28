@@ -1,14 +1,17 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Condvar, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use oktz_lyric::job::{JobMode, JobRequest, JobSpec, Template};
+use oktz_lyric::job::{JobMode, JobRequest, JobResult, JobSpec, Template};
 use oktz_plugin_api::{Ctx, MediaSource, Mutation, Reply};
 use serde_json::{Value, json};
 
 static JOB_LOCK: Mutex<bool> = Mutex::new(false);
 static JOB_CV: Condvar = Condvar::new();
+static QUOTA_LIVE: Mutex<Option<HashMap<String, Value>>> = Mutex::new(None);
+static CUSTOM_SESSION_LOCK: Mutex<()> = Mutex::new(());
 static WORK_SEQ: AtomicU64 = AtomicU64::new(1);
 
 pub(crate) struct JobGuard;
@@ -112,6 +115,66 @@ pub(crate) fn quota_mutation_store(key: &str, store: Value) -> Mutation {
     }
 }
 
+pub(crate) struct QuotaReservation {
+    pub key: &'static str,
+    pub sender: String,
+    pub day: String,
+    pub store: Value,
+}
+
+fn quota_live_init(ctx: &Ctx, key: &str) -> Value {
+    ctx.setting(key).cloned().unwrap_or_else(|| json!({}))
+}
+
+pub(crate) fn reserve_quota(
+    ctx: &Ctx,
+    template: Template,
+    sender: &str,
+    day: &str,
+    limit: Option<i64>,
+) -> Result<QuotaReservation, String> {
+    let key = quota_key(template);
+    let mut guard = QUOTA_LIVE.lock().unwrap_or_else(|e| e.into_inner());
+    let live = guard.get_or_insert_with(HashMap::new);
+    let store = live
+        .entry(key.to_string())
+        .or_insert_with(|| quota_live_init(ctx, key));
+    let used = quota_used(Some(store), sender, day);
+    if let Some(l) = limit {
+        if used >= l {
+            return Err(format!(
+                "⏳ Kuota harian .{} habis ({used}/{l}). Reset pukul 00:00 WIB.",
+                command_name(template)
+            ));
+        }
+    }
+    let next = quota_set_in_store(Some(store), sender, day, used + 1);
+    *store = next.clone();
+    Ok(QuotaReservation {
+        key,
+        sender: sender.to_string(),
+        day: day.to_string(),
+        store: next,
+    })
+}
+
+pub(crate) fn refund_quota(key: &str, sender: &str, day: &str, ctx: &Ctx) -> Value {
+    let mut guard = QUOTA_LIVE.lock().unwrap_or_else(|e| e.into_inner());
+    let live = guard.get_or_insert_with(HashMap::new);
+    let store = live
+        .entry(key.to_string())
+        .or_insert_with(|| quota_live_init(ctx, key));
+    let used = quota_used(Some(store), sender, day);
+    let next = quota_set_in_store(Some(store), sender, day, (used - 1).max(0));
+    *store = next.clone();
+    next
+}
+
+pub(crate) fn refund_from_fields(ctx: &Ctx, key: &str, sender: &str, day: &str) -> Mutation {
+    let store = refund_quota(key, sender, day, ctx);
+    quota_mutation_store(key, store)
+}
+
 fn help_text(prefix: &str, template: Template) -> String {
     match template {
         Template::Anime => format!(
@@ -146,7 +209,7 @@ fn schedule_cleanup(dir: PathBuf) {
     });
 }
 
-fn caption(result: &oktz_lyric::job::JobResult) -> String {
+fn caption(result: &JobResult) -> String {
     let sync = match result.sync_ok {
         None => "lirik didengar AI (bisa ada salah kata)".to_string(),
         Some(ok) => {
@@ -165,22 +228,17 @@ fn child_error(e: String) -> Reply {
     Reply::text(format!("❌ Gagal: {msg}"))
 }
 
-fn execute_child(request: &JobRequest) -> Result<oktz_lyric::job::JobResult, String> {
+fn execute_child(request: &JobRequest) -> Result<JobResult, String> {
     let exe = std::env::current_exe().map_err(|e| format!("current_exe: {e}"))?;
     let res = oktz_lyric::spawn_job(&exe, request, Duration::from_secs(1200));
     oktz_core::purge_memory();
     res
 }
 
-fn has_custom_limit(ctx: &Ctx, key: &str) -> bool {
-    let day = wib_day(now_ms());
-    let limit = quota_limit(ctx.is_owner, ctx.roster.is_admin(&ctx.sender));
-    if let Some(l) = limit {
-        if quota_used(ctx.setting(key), &ctx.sender, &day) >= l {
-            return true;
-        }
-    }
-    false
+fn sweep_temp() {
+    let _ = std::thread::spawn(|| {
+        oktz_lyric::sweep_stale_job_dirs(&std::env::temp_dir(), Duration::from_secs(24 * 3600));
+    });
 }
 
 pub(crate) fn run_lyric_command(ctx: &Ctx, template: Template) -> Reply {
@@ -195,16 +253,14 @@ pub(crate) fn run_lyric_command(ctx: &Ctx, template: Template) -> Reply {
         Ok(None) => return Reply::text(help),
         Err(e) => return Reply::text(format!("❌ {e}\n\n{help}")),
     };
+    sweep_temp();
     let key = quota_key(template);
-    if has_custom_limit(ctx, key) {
-        let day = wib_day(now_ms());
-        let limit = quota_limit(ctx.is_owner, ctx.roster.is_admin(&ctx.sender)).unwrap_or(0);
-        let used = quota_used(ctx.setting(key), &ctx.sender, &day);
-        return Reply::text(format!(
-            "⏳ Kuota harian .{} habis ({used}/{limit}). Reset pukul 00:00 WIB.",
-            command_name(template)
-        ));
-    }
+    let day = wib_day(now_ms());
+    let limit = quota_limit(ctx.is_owner, ctx.roster.is_admin(&ctx.sender));
+    let reservation = match reserve_quota(ctx, template, &ctx.sender, &day, limit) {
+        Ok(r) => r,
+        Err(msg) => return Reply::text(msg),
+    };
     let custom = parsed.theme.trim().eq_ignore_ascii_case("custom");
     let seq = WORK_SEQ.fetch_add(1, Ordering::Relaxed);
     let work_dir = std::env::temp_dir().join(format!(
@@ -213,13 +269,13 @@ pub(crate) fn run_lyric_command(ctx: &Ctx, template: Template) -> Reply {
         now_ms(),
         seq
     ));
-    let seed = (parsed
+    let seed = parsed
         .song
         .bytes()
         .chain(parsed.theme.bytes())
         .fold((now_ms() % 1000) as u32, |a, c| {
             a.wrapping_mul(31).wrapping_add(c as u32)
-        }));
+        });
     let spec = JobSpec {
         template,
         song: parsed.song.clone(),
@@ -245,9 +301,6 @@ pub(crate) fn run_lyric_command(ctx: &Ctx, template: Template) -> Reply {
         custom,
         work_dir: work_dir.clone(),
     };
-    let day = wib_day(now_ms());
-    let used_before = quota_used(ctx.setting(key), &ctx.sender, &day);
-    let quota_after = quota_set_in_store(ctx.setting(key), &ctx.sender, &day, used_before + 1);
 
     if custom {
         if ctx
@@ -256,12 +309,17 @@ pub(crate) fn run_lyric_command(ctx: &Ctx, template: Template) -> Reply {
             .map(|s| s.contains_key(&session_key(&ctx.chat)))
             .unwrap_or(false)
         {
+            let refunded = refund_from_fields(ctx, key, &reservation.sender, &reservation.day);
             return Reply::text(
                 "⏳ Permintaan custom kamu masih menunggu gambar. Kirim gambarnya atau ketik *batal*.",
-            );
+            )
+            .with_mutation(refunded);
         }
-        let Some(_guard) = acquire_job_lock(Duration::from_secs(300)) else {
-            return Reply::text("⏳ Masih ada video yang dirender, tunggu sebentar ya.");
+        let guard = acquire_job_lock(Duration::from_secs(300));
+        let Some(_guard) = guard else {
+            let refunded = refund_from_fields(ctx, key, &reservation.sender, &reservation.day);
+            return Reply::text("⏳ Masih ada video yang dirender, tunggu sebentar ya.")
+                .with_mutation(refunded);
         };
         let req = JobRequest {
             mode: JobMode::Probe,
@@ -272,7 +330,9 @@ pub(crate) fn run_lyric_command(ctx: &Ctx, template: Template) -> Reply {
             Ok(r) => r,
             Err(e) => {
                 let _ = std::fs::remove_dir_all(&work_dir);
-                return child_error(e);
+                drop(_guard);
+                let refunded = refund_from_fields(ctx, key, &reservation.sender, &reservation.day);
+                return child_error(e).with_mutation(refunded);
             }
         };
         drop(_guard);
@@ -286,9 +346,8 @@ pub(crate) fn run_lyric_command(ctx: &Ctx, template: Template) -> Reply {
             "owner": ctx.sender,
             "created_ms": now_ms(),
             "quota_key": key,
-            "quota_store": quota_after,
-            "quota_used_before": used_before,
-            "day": day,
+            "quota_sender": reservation.sender,
+            "quota_day": reservation.day,
             "title": result.title,
             "song": parsed.song,
             "theme": parsed.theme,
@@ -309,11 +368,13 @@ pub(crate) fn run_lyric_command(ctx: &Ctx, template: Template) -> Reply {
         );
         return Reply::text(text)
             .with_mentions(vec![ctx.sender.clone()])
-            .with_mutation(quota_mutation_store(key, quota_after));
+            .with_mutation(quota_mutation_store(reservation.key, reservation.store));
     }
 
     let Some(_guard) = acquire_job_lock(Duration::from_secs(300)) else {
-        return Reply::text("⏳ Masih ada video yang dirender, tunggu sebentar ya.");
+        let refunded = refund_from_fields(ctx, key, &reservation.sender, &reservation.day);
+        return Reply::text("⏳ Masih ada video yang dirender, tunggu sebentar ya.")
+            .with_mutation(refunded);
     };
     let req = JobRequest {
         mode: JobMode::Render,
@@ -324,17 +385,20 @@ pub(crate) fn run_lyric_command(ctx: &Ctx, template: Template) -> Reply {
         Ok(r) => r,
         Err(e) => {
             let _ = std::fs::remove_dir_all(&work_dir);
-            return child_error(e);
+            let refunded = refund_from_fields(ctx, key, &reservation.sender, &reservation.day);
+            return child_error(e).with_mutation(refunded);
         }
     };
     drop(_guard);
     let Some(out) = result.output.clone() else {
-        return child_error("output kosong".into());
+        let _ = std::fs::remove_dir_all(&work_dir);
+        let refunded = refund_from_fields(ctx, key, &reservation.sender, &reservation.day);
+        return child_error("output kosong".into()).with_mutation(refunded);
     };
     let cap = caption(&result);
     schedule_cleanup(work_dir);
     Reply::video(MediaSource::path(out.to_string_lossy()), cap)
-        .with_mutation(quota_mutation_store(key, quota_after))
+        .with_mutation(quota_mutation_store(reservation.key, reservation.store))
 }
 
 fn command_name(template: Template) -> &'static str {
@@ -345,30 +409,142 @@ fn command_name(template: Template) -> &'static str {
     }
 }
 
+fn finish_custom_render(ctx: &Ctx, key: &str, session: &Value, dir: &PathBuf) -> Reply {
+    let Some(_guard) = acquire_job_lock(Duration::from_secs(300)) else {
+        return Reply::text("⏳ Masih ada video yang dirender, tunggu sebentar ya.");
+    };
+    if let Ok(mut s) = ctx.sessions.lock() {
+        s.remove(key);
+    }
+    let template: Template =
+        serde_json::from_value(session.get("template").cloned().unwrap_or(Value::Null))
+            .unwrap_or(Template::Anime);
+    let song = session
+        .get("song")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let theme = session
+        .get("theme")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let start = session.get("start").and_then(Value::as_f64).unwrap_or(0.0);
+    let end = session.get("end").and_then(Value::as_f64).unwrap_or(60.0);
+    let seed = session.get("seed").and_then(Value::as_u64).unwrap_or(1) as u32;
+    let width = session.get("width").and_then(Value::as_u64).unwrap_or(864) as u32;
+    let height = session.get("height").and_then(Value::as_u64).unwrap_or(864) as u32;
+    let fps = session.get("fps").and_then(Value::as_u64).unwrap_or(30) as u32;
+    let offset = session.get("offset").and_then(Value::as_f64).unwrap_or(0.0);
+    let paths: Vec<PathBuf> = session
+        .get("paths")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(PathBuf::from))
+                .collect()
+        })
+        .unwrap_or_default();
+    let spec = JobSpec {
+        template,
+        song,
+        theme,
+        start,
+        end,
+        width,
+        height,
+        fps,
+        offset,
+        seed,
+        custom: true,
+        work_dir: dir.clone(),
+    };
+    let req = JobRequest {
+        mode: JobMode::Render,
+        spec,
+        images: paths,
+    };
+    let result = match execute_child(&req) {
+        Ok(r) => r,
+        Err(e) => {
+            let _ = std::fs::remove_dir_all(dir);
+            let key = session
+                .get("quota_key")
+                .and_then(Value::as_str)
+                .unwrap_or("lyricQuota");
+            let sender = session
+                .get("quota_sender")
+                .and_then(Value::as_str)
+                .unwrap_or(&ctx.sender);
+            let day = session
+                .get("quota_day")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let refunded = refund_from_fields(ctx, key, sender, day);
+            return child_error(e).with_mutation(refunded);
+        }
+    };
+    drop(_guard);
+    let Some(out) = result.output.clone() else {
+        let _ = std::fs::remove_dir_all(dir);
+        let key = session
+            .get("quota_key")
+            .and_then(Value::as_str)
+            .unwrap_or("lyricQuota");
+        let sender = session
+            .get("quota_sender")
+            .and_then(Value::as_str)
+            .unwrap_or(&ctx.sender);
+        let day = session
+            .get("quota_day")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let refunded = refund_from_fields(ctx, key, sender, day);
+        return child_error("output kosong".into()).with_mutation(refunded);
+    };
+    schedule_cleanup(dir.clone());
+    Reply::video(MediaSource::path(out.to_string_lossy()), caption(&result))
+}
+
 #[oktz_plugin_api::answer_handler]
 pub fn lyric_custom_answer(ctx: &Ctx) -> Option<Reply> {
+    let _serial = CUSTOM_SESSION_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let key = session_key(&ctx.chat);
     let session = ctx.sessions.lock().ok()?.get(&key).cloned()?;
-    if now_ms()
-        - session
-            .get("created_ms")
-            .and_then(Value::as_i64)
-            .unwrap_or(0)
-        > 5 * 60 * 1000
-    {
+    let owner = session.get("owner").and_then(Value::as_str).unwrap_or("");
+    if jid_user_part(owner) != jid_user_part(&ctx.sender) {
+        return None;
+    }
+    let created = session
+        .get("created_ms")
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
+    if now_ms() - created > 5 * 60 * 1000 {
         if let Ok(mut s) = ctx.sessions.lock() {
             s.remove(&key);
         }
         if let Some(dir) = session.get("work_dir").and_then(Value::as_str) {
             let _ = std::fs::remove_dir_all(dir);
         }
-        return Some(Reply::text(
-            "⌛ Waktu tunggu gambar habis. Ulangi perintahnya ya.",
-        ));
-    }
-    let owner = session.get("owner").and_then(Value::as_str).unwrap_or("");
-    if jid_user_part(owner) != jid_user_part(&ctx.sender) {
-        return None;
+        let qkey = session
+            .get("quota_key")
+            .and_then(Value::as_str)
+            .unwrap_or("lyricQuota");
+        let sender = session
+            .get("quota_sender")
+            .and_then(Value::as_str)
+            .unwrap_or(owner);
+        let day = session
+            .get("quota_day")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let refunded = refund_from_fields(ctx, qkey, sender, day);
+        return Some(
+            Reply::text("⌛ Waktu tunggu gambar habis. Ulangi perintahnya ya.")
+                .with_mutation(refunded),
+        );
     }
     let text = ctx.text.trim();
     if text.eq_ignore_ascii_case("batal") || text.eq_ignore_ascii_case("cancel") {
@@ -378,24 +554,38 @@ pub fn lyric_custom_answer(ctx: &Ctx) -> Option<Reply> {
         if let Some(dir) = session.get("work_dir").and_then(Value::as_str) {
             let _ = std::fs::remove_dir_all(dir);
         }
-        let key_q = session
+        let qkey = session
             .get("quota_key")
             .and_then(Value::as_str)
-            .unwrap_or("");
-        let store = session.get("quota_store").cloned().unwrap_or(Value::Null);
+            .unwrap_or("lyricQuota");
         let sender = session
-            .get("owner")
+            .get("quota_sender")
             .and_then(Value::as_str)
-            .unwrap_or(&ctx.sender);
-        let day = session.get("day").and_then(Value::as_str).unwrap_or("");
-        let before = session
-            .get("quota_used_before")
-            .and_then(Value::as_i64)
-            .unwrap_or(0);
-        let restored = quota_set_in_store(Some(&store), sender, day, before);
-        return Some(
-            Reply::text("✅ Dibatalkan.").with_mutation(quota_mutation_store(key_q, restored)),
-        );
+            .unwrap_or(owner);
+        let day = session
+            .get("quota_day")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let refunded = refund_from_fields(ctx, qkey, sender, day);
+        return Some(Reply::text("✅ Dibatalkan.").with_mutation(refunded));
+    }
+    let dir = PathBuf::from(
+        session
+            .get("work_dir")
+            .and_then(Value::as_str)
+            .unwrap_or(""),
+    );
+    if dir.as_os_str().is_empty() {
+        return None;
+    }
+    let count = session.get("count").and_then(Value::as_u64).unwrap_or(0) as usize;
+    let need = session
+        .get("need")
+        .and_then(Value::as_u64)
+        .unwrap_or(1)
+        .max(1) as usize;
+    if count >= need {
+        return Some(finish_custom_render(ctx, &key, &session, &dir));
     }
     let is_image = ctx.media_type() == Some("imageMessage")
         || (ctx.media_type() == Some("documentMessage")
@@ -408,27 +598,11 @@ pub fn lyric_custom_answer(ctx: &Ctx) -> Option<Reply> {
     if !is_image {
         return None;
     }
-    let owner_sender = owner.to_string();
     let bytes = match ctx.download_media() {
         Ok(b) if !b.is_empty() => b,
         _ => return Some(Reply::text("⚠️ Satu gambar gagal diunduh, kirim ulang ya.")),
     };
-    let dir = PathBuf::from(
-        session
-            .get("work_dir")
-            .and_then(Value::as_str)
-            .unwrap_or(""),
-    );
-    if dir.as_os_str().is_empty() {
-        return None;
-    }
     let _ = std::fs::create_dir_all(&dir);
-    let count = session.get("count").and_then(Value::as_u64).unwrap_or(0) as usize;
-    let need = session
-        .get("need")
-        .and_then(Value::as_u64)
-        .unwrap_or(1)
-        .max(1) as usize;
     let mime = ctx
         .media
         .as_ref()
@@ -457,11 +631,11 @@ pub fn lyric_custom_answer(ctx: &Ctx) -> Option<Reply> {
         .unwrap_or_default();
     paths.push(path.to_string_lossy().into_owned());
     let new_count = count + 1;
-    let tag = format!("@{}", jid_user_part(&owner_sender));
+    let tag = format!("@{}", jid_user_part(owner));
+    let mut updated = session.clone();
+    updated["count"] = json!(new_count);
+    updated["paths"] = json!(paths);
     if new_count < need {
-        let mut updated = session.clone();
-        updated["count"] = json!(new_count);
-        updated["paths"] = json!(paths);
         if let Ok(mut s) = ctx.sessions.lock() {
             s.insert(key.clone(), updated);
         }
@@ -474,83 +648,9 @@ pub fn lyric_custom_answer(ctx: &Ctx) -> Option<Reply> {
         );
     }
     if let Ok(mut s) = ctx.sessions.lock() {
-        s.remove(&key);
+        s.insert(key.clone(), updated.clone());
     }
-    let template: Template =
-        serde_json::from_value(session.get("template").cloned().unwrap_or(Value::Null))
-            .unwrap_or(Template::Anime);
-    let song = session
-        .get("song")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_string();
-    let theme = session
-        .get("theme")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_string();
-    let start = session.get("start").and_then(Value::as_f64).unwrap_or(0.0);
-    let end = session.get("end").and_then(Value::as_f64).unwrap_or(60.0);
-    let seed = session.get("seed").and_then(Value::as_u64).unwrap_or(1) as u32;
-    let width = session.get("width").and_then(Value::as_u64).unwrap_or(864) as u32;
-    let height = session.get("height").and_then(Value::as_u64).unwrap_or(864) as u32;
-    let fps = session.get("fps").and_then(Value::as_u64).unwrap_or(30) as u32;
-    let offset = session.get("offset").and_then(Value::as_f64).unwrap_or(0.0);
-    let spec = JobSpec {
-        template,
-        song,
-        theme: theme.clone(),
-        start,
-        end,
-        width,
-        height,
-        fps,
-        offset,
-        seed,
-        custom: true,
-        work_dir: dir.clone(),
-    };
-    let req = JobRequest {
-        mode: JobMode::Render,
-        spec,
-        images: paths.into_iter().map(PathBuf::from).collect(),
-    };
-    let Some(_guard) = acquire_job_lock(Duration::from_secs(300)) else {
-        return Some(Reply::text(
-            "⏳ Masih ada video yang dirender, tunggu sebentar ya.",
-        ));
-    };
-    let result = match execute_child(&req) {
-        Ok(r) => r,
-        Err(e) => {
-            let key_q = session
-                .get("quota_key")
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            let store = session.get("quota_store").cloned().unwrap_or(Value::Null);
-            let sender = session
-                .get("owner")
-                .and_then(Value::as_str)
-                .unwrap_or(&ctx.sender);
-            let day = session.get("day").and_then(Value::as_str).unwrap_or("");
-            let before = session
-                .get("quota_used_before")
-                .and_then(Value::as_i64)
-                .unwrap_or(0);
-            let restored = quota_set_in_store(Some(&store), sender, day, before);
-            let _ = std::fs::remove_dir_all(&dir);
-            return Some(child_error(e).with_mutation(quota_mutation_store(key_q, restored)));
-        }
-    };
-    drop(_guard);
-    let Some(out) = result.output.clone() else {
-        return Some(child_error("output kosong".into()));
-    };
-    schedule_cleanup(dir);
-    Some(Reply::video(
-        MediaSource::path(out.to_string_lossy()),
-        caption(&result),
-    ))
+    Some(finish_custom_render(ctx, &key, &updated, &dir))
 }
 
 #[cfg(test)]
@@ -577,12 +677,35 @@ mod tests {
     }
 
     #[test]
+    fn quota_reserve_serializes_and_refunds() {
+        let mut ctx = Ctx::default();
+        let sender = format!("race-{}", std::process::id());
+        let day = "2026-12-28";
+        ctx.settings = json!({});
+        let ok = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        std::thread::scope(|scope| {
+            for _ in 0..5 {
+                let c = ctx.clone();
+                let s = sender.clone();
+                let ok = ok.clone();
+                scope.spawn(move || {
+                    if reserve_quota(&c, Template::Anime, &s, day, Some(2)).is_ok() {
+                        ok.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    }
+                });
+            }
+        });
+        assert_eq!(ok.load(std::sync::atomic::Ordering::SeqCst), 2);
+        let store = refund_quota("lyricQuota", &sender, day, &ctx);
+        assert_eq!(quota_used(Some(&store), &sender, day), 1);
+    }
+
+    #[test]
     fn lock_blocks_then_releases() {
         let g = acquire_job_lock(Duration::from_millis(10)).unwrap();
         assert!(acquire_job_lock(Duration::from_millis(20)).is_none());
         drop(g);
-        let g2 = acquire_job_lock(Duration::from_millis(50));
-        assert!(g2.is_some());
+        assert!(acquire_job_lock(Duration::from_millis(50)).is_some());
     }
 
     #[test]
@@ -592,19 +715,26 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("oktz-lyric-sess-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         let key = session_key("chat@g.us");
-        sessions.lock().unwrap().insert(key.clone(), json!({
-            "template": "anime", "work_dir": dir.to_string_lossy(), "need": 2, "count": 0,
-            "paths": [], "owner": "6281@s.whatsapp.net", "created_ms": now_ms(),
-            "quota_key": "lyricQuota", "quota_store": {"6281@s.whatsapp.net": {"day": wib_day(now_ms()), "used": 1}},
-            "quota_used_before": 0, "day": wib_day(now_ms())
-        }));
+        let qkey = "lyricQuota";
+        let sender = "6281@s.whatsapp.net";
+        let day = wib_day(now_ms());
         let mut ctx = Ctx::default();
+        ctx.settings = json!({});
+        let _ = reserve_quota(&ctx, Template::Anime, sender, &day, Some(2));
+        sessions.lock().unwrap().insert(
+            key.clone(),
+            json!({
+                "template": "anime", "work_dir": dir.to_string_lossy(), "need": 2, "count": 0,
+                "paths": [], "owner": sender, "created_ms": now_ms(),
+                "quota_key": qkey, "quota_sender": sender, "quota_day": day
+            }),
+        );
         ctx.chat = "chat@g.us".into();
         ctx.sender = "6282@s.whatsapp.net".into();
         ctx.text = "batal".into();
         ctx.sessions = sessions.clone();
         assert!(lyric_custom_answer(&ctx).is_none(), "wrong owner ignored");
-        ctx.sender = "6281@s.whatsapp.net".into();
+        ctx.sender = sender.into();
         let reply = lyric_custom_answer(&ctx).expect("cancel reply");
         assert!(reply.text_body().unwrap_or("").contains("Dibatalkan"));
         assert!(!sessions.lock().unwrap().contains_key(&key));

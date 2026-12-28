@@ -540,14 +540,44 @@ impl Pipeline {
         let body_less_di_grup = m.info.source.is_group
             && (!wire_type_of(&m.message).is_empty() || sw_group_type_of(&m.message).is_some());
         let mut caller = self.caller_of(m);
-        let lyric_custom_media = !has_body
-            && !wire_type_of(&m.message).is_empty()
-            && self
+        let wire = wire_type_of(&m.message);
+        let lyric_custom_media = if !has_body && matches!(wire, "imageMessage" | "documentMessage")
+        {
+            let key = format!("lyric_custom:{}", caller.chat);
+            let owner_ok = self
                 .plugin_src
                 .sessions
                 .lock()
-                .map(|s| s.contains_key(&format!("lyric_custom:{}", caller.chat)))
+                .ok()
+                .and_then(|s| s.get(&key).cloned())
+                .and_then(|v| v.get("owner").and_then(|o| o.as_str()).map(str::to_string))
+                .map(|owner| {
+                    let owner_user = owner
+                        .split('@')
+                        .next()
+                        .unwrap_or(&owner)
+                        .split(':')
+                        .next()
+                        .unwrap_or(&owner);
+                    let mut candidates = vec![caller.sender.clone()];
+                    if let Some(alt) = m.info.source.sender_alt.as_ref() {
+                        candidates.push(alt.to_string());
+                    }
+                    candidates.iter().any(|c| {
+                        c.split('@')
+                            .next()
+                            .unwrap_or(c.as_str())
+                            .split(':')
+                            .next()
+                            .unwrap_or(c.as_str())
+                            == owner_user
+                    })
+                })
                 .unwrap_or(false);
+            owner_ok
+        } else {
+            false
+        };
         if !has_body && !body_less_di_grup && !lyric_custom_media {
             return Ok(Outcome::NoBody);
         }

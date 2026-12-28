@@ -176,6 +176,27 @@ pub fn plan_am(
     }
 }
 
+fn draw_word(
+    fb: &mut Framebuffer,
+    text: &HashMap<String, TextTex>,
+    cam: &Camera,
+    font: &str,
+    word: &str,
+    center: [f32; 3],
+    size: f32,
+    alpha: f32,
+    tint: [u8; 3],
+) {
+    let key = format!("{}|{}", font, word.to_lowercase());
+    let Some(tt) = text.get(&key) else {
+        return;
+    };
+    let scale = (size / 64.0).max(0.3);
+    let r = [tt.w * 0.5 * scale, 0.0, 0.0];
+    let d = [0.0, tt.h * 0.5 * scale, 0.0];
+    quad(fb, cam, &tt.tex, center, r, d, alpha, tint, 0.0, 1.0);
+}
+
 pub struct AmRenderer {
     plan: AmPlan,
     images: Vec<Texture>,
@@ -244,57 +265,35 @@ impl AmRenderer {
         })
     }
 
-    fn draw_word(
-        &mut self,
-        cam: &Camera,
-        font: &str,
-        text: &str,
-        center: [f32; 3],
-        size: f32,
-        alpha: f32,
-        tint: [u8; 3],
-    ) {
-        let key = format!("{}|{}", font, text.to_lowercase());
-        let Some(tt) = self.text.get(&key) else {
-            return;
-        };
-        let scale = (size / 64.0).max(0.3);
-        let r = [tt.w * 0.5 * scale, 0.0, 0.0];
-        let d = [0.0, tt.h * 0.5 * scale, 0.0];
-        quad(
-            &mut self.fb,
-            cam,
-            &tt.tex,
-            center,
-            r,
-            d,
-            alpha,
-            tint,
-            0.0,
-            1.0,
-        );
-    }
-
     pub fn render_frame(&mut self, t: f64) -> Result<&[u8], String> {
         if self.plan.scenes.is_empty() {
             self.fb.data.copy_from_slice(&self.white_bg);
             return Ok(self.fb.as_slice());
         }
+        let AmRenderer {
+            plan,
+            images,
+            text,
+            white_bg,
+            paper_bg,
+            fb,
+            ..
+        } = self;
         let mut idx = 0;
-        for (i, sc) in self.plan.scenes.iter().enumerate() {
+        for (i, sc) in plan.scenes.iter().enumerate() {
             if t >= sc.from {
                 idx = i;
             } else {
                 break;
             }
         }
-        let sc = self.plan.scenes[idx].clone();
+        let sc = &plan.scenes[idx];
         let bg = if matches!(sc.kind.as_str(), "paper" | "bottle") {
-            self.paper_bg.clone()
+            &*paper_bg
         } else {
-            self.white_bg.clone()
+            &*white_bg
         };
-        clear_from_bg(&mut self.fb, &bg);
+        clear_from_bg(fb, bg);
         let age = (t - sc.start).max(0.0);
         let side = sc.side;
         let yaw =
@@ -302,7 +301,7 @@ impl AmRenderer {
                 .sin() as f32;
         let b = basis(0.0, 0.0, sc.roll);
         let cam = make_camera([sc.pos[0], sc.pos[1], sc.pos[2], yaw, 0.04, 0.0, 900.0]);
-        let k = self.fb.width.min(self.fb.height) as f32 / 720.0;
+        let k = fb.width.min(fb.height) as f32 / 720.0;
         match sc.kind.as_str() {
             "kinetic" | "highlight" | "blue3d" => {
                 let w = sc
@@ -312,9 +311,21 @@ impl AmRenderer {
                     .or(sc.words.first());
                 if let Some(w) = w {
                     let c = crate::camera::add(sc.pos, b[1], 20.0 * k);
-                    self.draw_word(&cam, AMSANS, &w.text, c, 96.0 * k, 1.0, [6, 8, 12]);
+                    draw_word(
+                        fb,
+                        text,
+                        &cam,
+                        AMSANS,
+                        &w.text,
+                        c,
+                        96.0 * k,
+                        1.0,
+                        [6, 8, 12],
+                    );
                     if sc.kind == "blue3d" {
-                        self.draw_word(
+                        draw_word(
+                            fb,
+                            text,
                             &cam,
                             AMSANS,
                             &w.text,
@@ -327,22 +338,11 @@ impl AmRenderer {
                 }
             }
             "polaroid" | "post" | "search" => {
-                if let Some(ii) = sc.imgs.first().and_then(|i| self.images.get(*i).cloned()) {
+                if let Some(ii) = sc.imgs.first().and_then(|i| images.get(*i)) {
                     let c = crate::camera::add(sc.pos, b[1], -10.0 * k);
-                    let r = to_world(&b, self.fb.width as f32 * 0.28, 0.0, 0.0);
-                    let d = to_world(&b, 0.0, self.fb.height as f32 * 0.28, 0.0);
-                    quad(
-                        &mut self.fb,
-                        &cam,
-                        &ii,
-                        c,
-                        r,
-                        d,
-                        1.0,
-                        [255, 255, 255],
-                        0.0,
-                        1.0,
-                    );
+                    let r = to_world(&b, fb.width as f32 * 0.28, 0.0, 0.0);
+                    let d = to_world(&b, 0.0, fb.height as f32 * 0.28, 0.0);
+                    quad(fb, &cam, ii, c, r, d, 1.0, [255, 255, 255], 0.0, 1.0);
                 }
                 if let Some(w) = sc
                     .words
@@ -352,26 +352,24 @@ impl AmRenderer {
                 {
                     let c =
                         crate::camera::add(sc.pos, b[1], -150.0 * k - (age as f32 * 1.5).min(30.0));
-                    self.draw_word(&cam, AMSANS, &w.text, c, 52.0 * k, 1.0, [6, 14, 24]);
+                    draw_word(
+                        fb,
+                        text,
+                        &cam,
+                        AMSANS,
+                        &w.text,
+                        c,
+                        52.0 * k,
+                        1.0,
+                        [6, 14, 24],
+                    );
                 }
                 if sc.kind == "search" {
-                    if let Some(second) = sc.imgs.get(1).and_then(|i| self.images.get(*i).cloned())
-                    {
+                    if let Some(second) = sc.imgs.get(1).and_then(|i| images.get(*i)) {
                         let c = crate::camera::add(sc.pos, b[1], 140.0 * k);
-                        let r = to_world(&b, self.fb.width as f32 * 0.22, 0.0, 0.0);
-                        let d = to_world(&b, 0.0, self.fb.height as f32 * 0.22, 0.0);
-                        quad(
-                            &mut self.fb,
-                            &cam,
-                            &second,
-                            c,
-                            r,
-                            d,
-                            0.9,
-                            [255, 255, 255],
-                            0.0,
-                            1.0,
-                        );
+                        let r = to_world(&b, fb.width as f32 * 0.22, 0.0, 0.0);
+                        let d = to_world(&b, 0.0, fb.height as f32 * 0.22, 0.0);
+                        quad(fb, &cam, second, c, r, d, 0.9, [255, 255, 255], 0.0, 1.0);
                     }
                 }
             }
@@ -383,7 +381,17 @@ impl AmRenderer {
                     .or(sc.words.first())
                 {
                     let c = crate::camera::add(sc.pos, b[1], 10.0 * k);
-                    self.draw_word(&cam, AMHAND, &w.text, c, 112.0 * k, 1.0, [10, 13, 18]);
+                    draw_word(
+                        fb,
+                        text,
+                        &cam,
+                        AMHAND,
+                        &w.text,
+                        c,
+                        112.0 * k,
+                        1.0,
+                        [10, 13, 18],
+                    );
                 }
             }
             _ => {
@@ -394,11 +402,21 @@ impl AmRenderer {
                     .or(sc.words.first())
                 {
                     let c = crate::camera::add(sc.pos, b[1], 0.0);
-                    self.draw_word(&cam, AMSANS, &w.text, c, 48.0 * k, 1.0, [6, 16, 28]);
+                    draw_word(
+                        fb,
+                        text,
+                        &cam,
+                        AMSANS,
+                        &w.text,
+                        c,
+                        48.0 * k,
+                        1.0,
+                        [6, 16, 28],
+                    );
                 }
             }
         }
-        Ok(self.fb.as_slice())
+        Ok(fb.as_slice())
     }
 }
 

@@ -122,3 +122,56 @@ fn probe_and_render_smoke_offline() {
 
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn out_of_range_lrc_fails_cleanly() {
+    use oktz_lyric::pipeline::PipelineConfig;
+    let root = std::env::temp_dir().join(format!("oktz-lyric-lrc-range-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let lrc = Lyrics {
+        title: "T".into(),
+        artist: "A".into(),
+        duration: Some(200.0),
+        lines: vec![oktz_lyric::input::LrcLine {
+            time: 150.0,
+            text: "late".into(),
+        }],
+    };
+    let song = ResolvedSong {
+        url: "https://example.invalid".into(),
+        title: "T".into(),
+        lyr: Some(lrc),
+    };
+    std::fs::write(root.join("song.json"), serde_json::to_vec(&song).unwrap()).unwrap();
+    std::fs::write(root.join("audio.m4a"), b"fake").unwrap();
+    let spec = JobSpec {
+        template: Template::Anime,
+        song: "s".into(),
+        theme: "t".into(),
+        start: 0.0,
+        end: 2.0,
+        width: 160,
+        height: 90,
+        fps: 10,
+        offset: 0.0,
+        seed: 1,
+        custom: true,
+        work_dir: root.clone(),
+    };
+    let req = JobRequest {
+        mode: JobMode::Render,
+        spec: spec.clone(),
+        images: vec![],
+    };
+    let cfg = PipelineConfig {
+        ffmpeg: root.join("ff"),
+        yt_dlp: root.join("yt"),
+        gallery_dl: root.join("gd"),
+        python: root.join("py"),
+        max_send_bytes: 1024,
+    };
+    let err = run_render(&spec, &req, &cfg).unwrap_err();
+    assert!(err.contains("Tidak ada lirik"), "{err}");
+    let _ = std::fs::remove_dir_all(&root);
+}

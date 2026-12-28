@@ -225,10 +225,10 @@ pub struct AnimeRenderer {
     images: Vec<Texture>,
     cards: Vec<Texture>,
     glyphs: GlyphCache,
-    text: HashMap<(String, String), TextTex>,
+    text: HashMap<usize, TextTex>,
     bgs: HashMap<[u8; 3], Vec<u8>>,
     fb: Framebuffer,
-    fps: u32,
+    _fps: u32,
 }
 
 impl AnimeRenderer {
@@ -262,43 +262,38 @@ impl AnimeRenderer {
             text: HashMap::new(),
             bgs: HashMap::new(),
             fb: Framebuffer::new(width, height),
-            fps,
+            _fps: fps,
         };
-        for sh in &renderer.plan.shots {
+        for (idx, sh) in renderer.plan.shots.iter().enumerate() {
             if sh.text.is_empty() {
                 continue;
             }
             let px = (150.0 * sh.size).round() as f32;
-            let key = (STYLE_FONTS[sh.style].to_string(), sh.text.clone());
-            if !renderer.text.contains_key(&key) {
-                let t = make_text_tex(
-                    &mut renderer.glyphs,
-                    STYLE_FONTS[sh.style],
-                    &sh.text,
-                    px,
-                    GlyphStyle::Solid,
-                )?;
-                renderer.text.insert(key, t);
-            }
+            let t = make_text_tex(
+                &mut renderer.glyphs,
+                STYLE_FONTS[sh.style],
+                &sh.text,
+                px,
+                GlyphStyle::Solid,
+            )?;
+            renderer.text.insert(idx, t);
         }
         Ok(renderer)
     }
 
-    fn bg_for(&mut self, accent: [u8; 3], white: bool) -> Vec<u8> {
+    fn apply_bg(&mut self, accent: [u8; 3], white: bool) {
         let key = if white { [255, 255, 255] } else { accent };
         let w = self.fb.width;
         let h = self.fb.height;
-        self.bgs
-            .entry(key)
-            .or_insert_with(|| {
-                if white {
-                    background_buffer(w as usize, h as usize, [255, 255, 255], [235, 235, 242])
-                } else {
-                    let top = [accent[0] / 6 + 10, accent[1] / 6 + 8, accent[2] / 6 + 18];
-                    background_buffer(w as usize, h as usize, top, [2, 1, 5])
-                }
-            })
-            .clone()
+        let bg = self.bgs.entry(key).or_insert_with(|| {
+            if white {
+                background_buffer(w as usize, h as usize, [255, 255, 255], [235, 235, 242])
+            } else {
+                let top = [accent[0] / 6 + 10, accent[1] / 6 + 8, accent[2] / 6 + 18];
+                background_buffer(w as usize, h as usize, top, [2, 1, 5])
+            }
+        });
+        clear_from_bg(&mut self.fb, bg);
     }
 
     pub fn render_frame(&mut self, t: f64) -> Result<&[u8], String> {
@@ -310,32 +305,42 @@ impl AnimeRenderer {
                 break;
             }
         }
-        let sh = self.plan.shots[idx].clone();
-        let white = sh.kind == "white";
-        let bg = self.bg_for(sh.accent, white);
-        clear_from_bg(&mut self.fb, &bg);
-        let pose = sample_track(&self.plan.track, t);
+        let (accent, white) = {
+            let sh = &self.plan.shots[idx];
+            (sh.accent, sh.kind == "white")
+        };
+        self.apply_bg(accent, white);
+        let AnimeRenderer {
+            plan,
+            images,
+            cards,
+            text,
+            fb,
+            ..
+        } = self;
+        let sh = &plan.shots[idx];
+        let pose = sample_track(&plan.track, t);
         let cam: Camera = make_camera(pose);
         let age = (t - sh.s).max(0.0) as f32;
         let b = basis(sh.rot[0], sh.rot[1], sh.rot[2]);
-        let u = self.fb.width.min(self.fb.height) as f32 / 720.0;
+        let u = fb.width.min(fb.height) as f32 / 720.0;
         let center_base = sh.pos;
-        let img_idx = if self.images.is_empty() {
+        let img_idx = if images.is_empty() {
             None
         } else {
-            Some(sh.img % self.images.len())
+            Some(sh.img % images.len())
         };
         if let Some(ii) = img_idx {
             match sh.kind.as_str() {
                 "full" => {
                     let k = 1.7 + age * 0.035;
-                    let c = add(center_base, b[1], -0.0);
-                    let r = to_world(&b, self.fb.width as f32 * k * 0.5, 0.0, 0.0);
-                    let d = to_world(&b, 0.0, self.fb.height as f32 * k * 0.5, 0.0);
+                    let c = add(center_base, b[1], 0.0);
+                    let r = to_world(&b, fb.width as f32 * k * 0.5, 0.0, 0.0);
+                    let d = to_world(&b, 0.0, fb.height as f32 * k * 0.5, 0.0);
                     quad(
-                        &mut self.fb,
+                        fb,
                         &cam,
-                        &self.images[ii],
+                        &images[ii],
                         c,
                         r,
                         d,
@@ -346,22 +351,11 @@ impl AnimeRenderer {
                     );
                 }
                 "card" | "floor" | "white" => {
-                    if let Some(card) = self.cards.get(ii) {
+                    if let Some(card) = cards.get(ii) {
                         let c = add(center_base, b[1], 120.0 * u);
-                        let r = to_world(&b, self.fb.width as f32 * 0.34, 0.0, 0.0);
-                        let d = to_world(&b, 0.0, self.fb.height as f32 * 0.34, 0.0);
-                        quad(
-                            &mut self.fb,
-                            &cam,
-                            card,
-                            c,
-                            r,
-                            d,
-                            1.0,
-                            [255, 255, 255],
-                            0.0,
-                            1.0,
-                        );
+                        let r = to_world(&b, fb.width as f32 * 0.34, 0.0, 0.0);
+                        let d = to_world(&b, 0.0, fb.height as f32 * 0.34, 0.0);
+                        quad(fb, &cam, card, c, r, d, 1.0, [255, 255, 255], 0.0, 1.0);
                     }
                 }
                 "door" => {
@@ -369,9 +363,9 @@ impl AnimeRenderer {
                     let r = to_world(&b, 180.0 * u, 0.0, 0.0);
                     let d = to_world(&b, 0.0, 380.0 * u, 0.0);
                     quad(
-                        &mut self.fb,
+                        fb,
                         &cam,
-                        &self.images[ii],
+                        &images[ii],
                         c,
                         r,
                         d,
@@ -383,42 +377,27 @@ impl AnimeRenderer {
                 }
                 _ => {
                     if sh.i % 2 == 1 {
-                        if let Some(card) = self.cards.get(ii) {
+                        if let Some(card) = cards.get(ii) {
                             let c = add(center_base, b[0], sh.side * 400.0 * u);
-                            let r = to_world(&b, self.fb.width as f32 * 0.2, 0.0, 0.0);
-                            let d = to_world(&b, 0.0, self.fb.height as f32 * 0.22, 0.0);
-                            quad(
-                                &mut self.fb,
-                                &cam,
-                                card,
-                                c,
-                                r,
-                                d,
-                                0.5,
-                                [255, 255, 255],
-                                0.0,
-                                1.0,
-                            );
+                            let r = to_world(&b, fb.width as f32 * 0.2, 0.0, 0.0);
+                            let d = to_world(&b, 0.0, fb.height as f32 * 0.22, 0.0);
+                            quad(fb, &cam, card, c, r, d, 0.5, [255, 255, 255], 0.0, 1.0);
                         }
                     }
                 }
             }
         }
-        if !sh.text.is_empty() {
-            let key = (STYLE_FONTS[sh.style].to_string(), sh.text.clone());
-            if let Some(tt) = self.text.get(&key).cloned() {
-                let fade = smooth01((age / 0.25).clamp(0.0, 1.0));
-                let scale = (1.0 + 0.04 * age).min(1.25);
-                let y = if sh.kind == "full" { 60.0 * u } else { 0.0 };
-                let c = add(center_base, b[1], y);
-                let r = to_world(&b, tt.w * 0.5 * scale, 0.0, 0.0);
-                let d = to_world(&b, 0.0, tt.h * 0.5 * scale, 0.0);
-                let tint = if white { [20, 18, 28] } else { [255, 255, 255] };
-                quad(&mut self.fb, &cam, &tt.tex, c, r, d, fade, tint, 0.0, 1.0);
-            }
+        if let Some(tt) = text.get(&idx) {
+            let fade = smooth01((age / 0.25).clamp(0.0, 1.0));
+            let scale = (1.0 + 0.04 * age).min(1.25);
+            let y = if sh.kind == "full" { 60.0 * u } else { 0.0 };
+            let c = add(center_base, b[1], y);
+            let r = to_world(&b, tt.w * 0.5 * scale, 0.0, 0.0);
+            let d = to_world(&b, 0.0, tt.h * 0.5 * scale, 0.0);
+            let tint = if white { [20, 18, 28] } else { [255, 255, 255] };
+            quad(fb, &cam, &tt.tex, c, r, d, fade, tint, 0.0, 1.0);
         }
-        let _ = self.fps;
-        Ok(self.fb.as_slice())
+        Ok(fb.as_slice())
     }
 }
 

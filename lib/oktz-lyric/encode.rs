@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{Arc, Mutex};
 
-use crate::exec::run_cmd;
+use crate::exec::{configure_child, kill_group, run_cmd};
 
 #[derive(Debug, Clone)]
 pub struct EncodeConfig {
@@ -28,10 +28,7 @@ pub fn target_video_kbps(
     let dur = duration.max(1.0);
     let by_budget = ((budget_bytes as f64 * 8.0) / dur / 1000.0 * 0.72) as i64;
     let js = ((13.0 * 8.0 * 1024.0) / dur - 180.0) as i64;
-    let mut kbps = by_budget.min(js).clamp(900, 3600);
-    if kbps < 600 {
-        kbps = 600;
-    }
+    let kbps = by_budget.min(js).clamp(900, 3600);
     kbps as u32
 }
 
@@ -101,13 +98,13 @@ impl FrameEncoder {
             "+faststart".into(),
             cfg.out.to_string_lossy().into_owned(),
         ];
-        let mut child = Command::new(ffmpeg)
-            .args(&args)
+        let mut cmd = Command::new(ffmpeg);
+        cmd.args(&args)
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|e| format!("spawn ffmpeg: {e}"))?;
+            .stderr(Stdio::piped());
+        configure_child(&mut cmd);
+        let mut child = cmd.spawn().map_err(|e| format!("spawn ffmpeg: {e}"))?;
         let stdin = child
             .stdin
             .take()
@@ -158,7 +155,23 @@ impl FrameEncoder {
 
     pub fn finish(mut self) -> Result<(), String> {
         drop(self.stdin.take());
-        let status = self.child.wait().map_err(|e| format!("wait ffmpeg: {e}"))?;
+        let pid = self.child.id();
+        let start = std::time::Instant::now();
+        let status = loop {
+            match self.child.try_wait() {
+                Ok(Some(st)) => break st,
+                Ok(None) => {
+                    if start.elapsed() >= std::time::Duration::from_secs(300) {
+                        kill_group(pid);
+                        let _ = self.child.kill();
+                        let _ = self.child.wait();
+                        return Err("ffmpeg timeout (300 detik)".into());
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(15));
+                }
+                Err(e) => return Err(format!("wait ffmpeg: {e}")),
+            }
+        };
         if status.success() {
             Ok(())
         } else {
@@ -225,6 +238,9 @@ pub fn fit_size_fallback(
             .map_err(|e| format!("stat fit: {e}"))?
             .len();
         vbps *= 0.7;
+    }
+    if current > max_bytes {
+        return Err(format!("ukuran video {current} melebihi batas {max_bytes}"));
     }
     Ok(())
 }

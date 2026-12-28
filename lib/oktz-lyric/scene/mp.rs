@@ -144,6 +144,26 @@ pub fn plan_mp(
     }
 }
 
+fn draw_word(
+    fb: &mut Framebuffer,
+    texts: &HashMap<String, TextTex>,
+    cam: &crate::raster::Camera,
+    kind: &str,
+    word: &str,
+    center: [f32; 3],
+    scale: f32,
+    alpha: f32,
+    tint: [u8; 3],
+) {
+    let key = format!("{}|{}", font_for(kind), word.to_lowercase());
+    let Some(tt) = texts.get(&key) else {
+        return;
+    };
+    let r = [tt.w * 0.5 * scale, 0.0, 0.0];
+    let d = [0.0, tt.h * 0.5 * scale, 0.0];
+    quad(fb, cam, &tt.tex, center, r, d, alpha, tint, 0.0, 1.0);
+}
+
 pub struct MpRenderer {
     plan: MpPlan,
     images: Vec<Texture>,
@@ -217,58 +237,35 @@ impl MpRenderer {
         })
     }
 
-    fn draw_word(
-        &mut self,
-        cam: &crate::raster::Camera,
-        kind: &str,
-        text: &str,
-        center: [f32; 3],
-        scale: f32,
-        alpha: f32,
-        tint: [u8; 3],
-    ) {
-        let key = format!("{}|{}", font_for(kind), text.to_lowercase());
-        let Some(tt) = self.text.get(&key) else {
-            return;
-        };
-        let r = [tt.w * 0.5 * scale, 0.0, 0.0];
-        let d = [0.0, tt.h * 0.5 * scale, 0.0];
-        quad(
-            &mut self.fb,
-            cam,
-            &tt.tex,
-            center,
-            r,
-            d,
-            alpha,
-            tint,
-            0.0,
-            1.0,
-        );
-    }
-
     pub fn render_frame(&mut self, t: f64) -> Result<&[u8], String> {
-        if self.plan.scenes.is_empty() {
-            if let Some(bg) = self.bgs.get("white") {
-                self.fb.data.copy_from_slice(bg);
+        let MpRenderer {
+            plan,
+            images,
+            text,
+            bgs,
+            fb,
+            ..
+        } = self;
+        if plan.scenes.is_empty() {
+            if let Some(bg) = bgs.get("white") {
+                fb.data.copy_from_slice(bg);
             }
-            return Ok(self.fb.as_slice());
+            return Ok(fb.as_slice());
         }
         let mut idx = 0;
-        for (i, sc) in self.plan.scenes.iter().enumerate() {
+        for (i, sc) in plan.scenes.iter().enumerate() {
             if t >= sc.from {
                 idx = i;
             } else {
                 break;
             }
         }
-        let sc = self.plan.scenes[idx].clone();
+        let sc = &plan.scenes[idx];
         let age = t - sc.from;
         let bg_key = match sc.kind.as_str() {
             "strip" => "black",
             "punch" => {
-                let word = sc.words.first();
-                if let Some(w) = word {
+                if let Some(w) = sc.words.first() {
                     let beat = ((t - w.s).max(0.0) / 0.8).floor() as i64;
                     let index = sc.words.iter().rposition(|x| t >= x.s - 0.04).unwrap_or(0);
                     if (index as i64 + beat) % 2 == 0 {
@@ -282,49 +279,36 @@ impl MpRenderer {
             }
             _ => "white",
         };
-        let bg = self.bgs.get(bg_key).cloned().unwrap_or_else(|| {
-            background_buffer(
-                self.fb.width as usize,
-                self.fb.height as usize,
-                [255, 255, 255],
-                [234, 234, 234],
-            )
-        });
-        clear_from_bg(&mut self.fb, &bg);
+        if let Some(bg) = bgs.get(bg_key) {
+            clear_from_bg(fb, bg);
+        } else {
+            fb.clear([255, 255, 255, 255]);
+        }
         let b = basis(0.0, 0.0, 0.0);
         let yaw = (0.3 * sc.side as f64 * smoother(age / (sc.end - sc.from).max(0.8))).sin() as f32;
         let cam = make_camera([0.0, 0.0, 0.0, yaw, 0.08, 0.0, 900.0]);
-        let k = self.fb.width.min(self.fb.height) as f32 / 720.0;
+        let k = fb.width.min(fb.height) as f32 / 720.0;
         match sc.kind.as_str() {
             "photo" | "card" | "film" => {
                 for (j, ii) in sc.imgs.iter().enumerate() {
-                    if let Some(tex) = self.images.get(*ii).cloned() {
+                    if let Some(tex) = images.get(*ii) {
                         let c =
                             crate::camera::add(b[0], [0.0, 0.0, 0.0], (j as f32 - 1.0) * 140.0 * k);
-                        let r = to_world(&b, self.fb.width as f32 * 0.25, 0.0, 0.0);
-                        let d = to_world(&b, 0.0, self.fb.height as f32 * 0.25, 0.0);
-                        quad(
-                            &mut self.fb,
-                            &cam,
-                            &tex,
-                            c,
-                            r,
-                            d,
-                            0.95,
-                            [255, 255, 255],
-                            0.0,
-                            1.0,
-                        );
+                        let r = to_world(&b, fb.width as f32 * 0.25, 0.0, 0.0);
+                        let d = to_world(&b, 0.0, fb.height as f32 * 0.25, 0.0);
+                        quad(fb, &cam, tex, c, r, d, 0.95, [255, 255, 255], 0.0, 1.0);
                     }
                 }
                 if let Some(w) = sc.words.first() {
                     let c = crate::camera::add(b[1], [0.0, 0.0, 0.0], -180.0 * k);
-                    self.draw_word(&cam, &sc.kind, &w.text, c, 0.8 * k, 1.0, INK);
+                    draw_word(fb, text, &cam, &sc.kind, &w.text, c, 0.8 * k, 1.0, INK);
                 }
             }
             "strip" => {
                 if let Some(w) = sc.words.first() {
-                    self.draw_word(
+                    draw_word(
+                        fb,
+                        text,
                         &cam,
                         "strip",
                         &w.text,
@@ -340,8 +324,8 @@ impl MpRenderer {
                     .words
                     .iter()
                     .rposition(|x| t >= x.s - 0.06)
-                    .map(|i| sc.words[i].clone())
-                    .or_else(|| sc.words.first().cloned());
+                    .map(|i| &sc.words[i])
+                    .or_else(|| sc.words.first());
                 if let Some(w) = w {
                     let idxw = sc.words.iter().position(|x| x.text == w.text).unwrap_or(0);
                     let tint = if idxw % 2 == 1 { WINE } else { INK };
@@ -350,7 +334,9 @@ impl MpRenderer {
                         "echo" => 20.0 * k,
                         _ => 0.0,
                     };
-                    self.draw_word(
+                    draw_word(
+                        fb,
+                        text,
                         &cam,
                         &sc.kind,
                         &w.text,
@@ -370,12 +356,22 @@ impl MpRenderer {
                     .words
                     .iter()
                     .rposition(|x| t >= x.s - 0.04)
-                    .map(|i| sc.words[i].clone())
-                    .or_else(|| sc.words.first().cloned());
+                    .map(|i| &sc.words[i])
+                    .or_else(|| sc.words.first());
                 if let Some(w) = w {
                     let index = sc.words.iter().position(|x| x.text == w.text).unwrap_or(0);
                     let tint = if index % 2 == 1 { WINE } else { INK };
-                    self.draw_word(&cam, "punch", &w.text, [0.0, 0.0, 0.0], 1.4 * k, 1.0, tint);
+                    draw_word(
+                        fb,
+                        text,
+                        &cam,
+                        "punch",
+                        &w.text,
+                        [0.0, 0.0, 0.0],
+                        1.4 * k,
+                        1.0,
+                        tint,
+                    );
                 }
             }
             "orbit" => {
@@ -383,10 +379,12 @@ impl MpRenderer {
                     .words
                     .iter()
                     .rposition(|x| t >= x.s - 0.05)
-                    .map(|i| sc.words[i].clone())
-                    .or_else(|| sc.words.first().cloned());
+                    .map(|i| &sc.words[i])
+                    .or_else(|| sc.words.first());
                 if let Some(w) = w {
-                    self.draw_word(
+                    draw_word(
+                        fb,
+                        text,
                         &cam,
                         "orbit",
                         &w.text,
@@ -409,7 +407,9 @@ impl MpRenderer {
                         .iter()
                         .position(|q| q.iter().any(|x| x.text == w.text))
                         .unwrap_or(0) as f32;
-                    self.draw_word(
+                    draw_word(
+                        fb,
+                        text,
                         &cam,
                         "type",
                         &w.text,
@@ -421,7 +421,7 @@ impl MpRenderer {
                 }
             }
         }
-        Ok(self.fb.as_slice())
+        Ok(fb.as_slice())
     }
 }
 

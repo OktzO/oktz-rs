@@ -179,6 +179,9 @@ pub fn run_probe(spec: &JobSpec, cfg: &PipelineConfig) -> Result<ProbeData, Stri
         .lyr
         .as_ref()
         .and_then(|l| filter_lrc(l, spec.start, spec.end, true));
+    if song.lyr.is_some() && lrc_wide.is_none() {
+        return Err("Tidak ada lirik di rentang waktu itu, coba rentang lain".into());
+    }
     let lrc_count = song
         .lyr
         .as_ref()
@@ -196,8 +199,8 @@ pub fn run_probe(spec: &JobSpec, cfg: &PipelineConfig) -> Result<ProbeData, Stri
             None => download_audio(&cfg.yt_dlp, &song.url, dir)?,
         };
         let part = trim_audio(&cfg.ffmpeg, &audio, spec.start, spec.end, dir)?;
-        let aligned = align_lyrics(&cfg.python, &part, song.lyr.as_ref(), dir, spec.start)?;
-        let (lines, ok) = verify_alignment(&aligned, song.lyr.as_ref());
+        let aligned = align_lyrics(&cfg.python, &part, lrc_wide.as_ref(), dir, spec.start)?;
+        let (lines, ok) = verify_alignment(&aligned, lrc_wide.as_ref());
         alignment = Alignment {
             lang: aligned.lang.clone(),
             lines,
@@ -297,14 +300,17 @@ pub fn run_render(
         save_song(dir, &s);
         s
     };
-    let audio = match find_audio(dir) {
-        Some(a) => a,
-        None => download_audio(&cfg.yt_dlp, &song.url, dir)?,
-    };
     let lrc_wide = song
         .lyr
         .as_ref()
         .and_then(|l| filter_lrc(l, spec.start, spec.end, true));
+    if song.lyr.is_some() && lrc_wide.is_none() {
+        return Err("Tidak ada lirik di rentang waktu itu, coba rentang lain".into());
+    }
+    let audio = match find_audio(dir) {
+        Some(a) => a,
+        None => download_audio(&cfg.yt_dlp, &song.url, dir)?,
+    };
     let probe = load_probe(dir);
     let mut alignment = Alignment::default();
     let mut sync_ok = None;
@@ -316,14 +322,8 @@ pub fn run_render(
     }
     if alignment.lines.is_empty() {
         let part = trim_audio(&cfg.ffmpeg, &audio, spec.start, spec.end, dir)?;
-        let aligned = align_lyrics(
-            &cfg.python,
-            &part,
-            lrc_wide.as_ref().or(song.lyr.as_ref()),
-            dir,
-            spec.start,
-        )?;
-        let (lines, ok) = verify_alignment(&aligned, lrc_wide.as_ref().or(song.lyr.as_ref()));
+        let aligned = align_lyrics(&cfg.python, &part, lrc_wide.as_ref(), dir, spec.start)?;
+        let (lines, ok) = verify_alignment(&aligned, lrc_wide.as_ref());
         alignment = Alignment {
             lang: aligned.lang.clone(),
             lines,

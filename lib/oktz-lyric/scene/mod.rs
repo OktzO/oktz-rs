@@ -55,15 +55,13 @@ pub fn make_text_tex(
             h: 1.0,
         });
     }
-    let em = cache.em();
-    let scale = px / em;
     let mut glyphs = Vec::new();
     let mut width = 0.0f32;
     let mut max_h = 1u32;
     for ch in text.chars() {
-        let g = cache.glyph(font, ch, style)?.clone();
+        let g = cache.glyph_sized(font, ch, style, px)?.clone();
         let gh = g.tex.levels[0].h;
-        width += g.adv * scale;
+        width += g.adv;
         max_h = max_h.max(gh);
         glyphs.push((ch, g));
     }
@@ -94,7 +92,7 @@ pub fn make_text_tex(
                 let da = dst[3] as f32 / 255.0;
                 let out_a = fa + da * (1.0 - fa);
                 if out_a > 0.0 {
-                    let sr = src[o] as f32; // premultiplied
+                    let sr = src[o] as f32;
                     let sg = src[o + 1] as f32;
                     let sb = src[o + 2] as f32;
                     let dr = dst[0] as f32 * da * (1.0 - fa);
@@ -107,7 +105,7 @@ pub fn make_text_tex(
                 }
             }
         }
-        x += g.adv * scale;
+        x += g.adv;
     }
     Ok(TextTex {
         tex: texture_from_rgba(&img, 2),
@@ -201,3 +199,24 @@ pub fn word_tex_cache(
 
 #[allow(dead_code)]
 fn _unused(_: &mut HashMap<String, TextTex>) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fonts::LABEBAS;
+
+    #[test]
+    fn text_texture_honors_px_size() {
+        let mut cache = GlyphCache::new(150.0);
+        let t48 = make_text_tex(&mut cache, LABEBAS, "AA", 48.0, GlyphStyle::Solid).unwrap();
+        let t96 = make_text_tex(&mut cache, LABEBAS, "AA", 96.0, GlyphStyle::Solid).unwrap();
+        assert!(t96.h > t48.h * 1.2, "{} vs {}", t96.h, t48.h);
+        assert!(t48.w >= 16.0);
+        let alpha = t48.tex.levels[0]
+            .data
+            .chunks_exact(4)
+            .filter(|p| p[3] > 0)
+            .count();
+        assert!(alpha > 0);
+    }
+}
