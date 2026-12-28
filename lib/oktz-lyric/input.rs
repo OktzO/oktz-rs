@@ -6,7 +6,7 @@ pub struct ParsedInput {
     pub end: f64,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct LrcLine {
     pub time: f64,
     pub text: String,
