@@ -325,11 +325,13 @@ pub fn plan_tk(words: &[Word], duration: f64, title: &str) -> Vec<TkCard> {
     cards
 }
 
-/// Geser kata lebih awal supaya teks sudah terbaca saat suara mulai:
-/// timestamp alignment cenderung telat, dan transisi dissolve/tear
-/// butuh ~65ms sampai kartu terbaca penuh. Lead adaptif: maksimal
-/// `lead` detik, tapi tidak lebih dari separuh jarak ke kata
-/// sebelumnya supaya kata cepat tidak saling menelan.
+/// Geser kata lebih awal supaya teks sudah terbaca saat suara mulai,
+/// adaptif tempo: kata rapat (audio cepat) dapat lead penuh `lead`,
+/// kata renggang (tempo lambat) hanya ~sepertiganya — lead besar di
+/// tempo lambat justru kelihatan mendahului suara. Tidak lebih dari
+/// separuh jarak ke kata sebelumnya supaya kata cepat tidak saling
+/// menelan. Koreksi bias timestamp alignment sendiri ditangani
+/// snap onset audio sebelum plan ini.
 pub fn shift_words_lead(words: &[Word], lead: f64) -> Vec<Word> {
     let mut out = Vec::with_capacity(words.len());
     for (i, w) in words.iter().enumerate() {
@@ -338,7 +340,15 @@ pub fn shift_words_lead(words: &[Word], lead: f64) -> Vec<Word> {
         } else {
             (w.s - words[i - 1].s).max(0.0)
         };
-        let shift = lead.min(gap * 0.5).min(w.s).max(0.0);
+        let gap_next = words.get(i + 1).map(|n| n.s - w.s).unwrap_or(1.0);
+        let factor = if gap_next <= 0.25 {
+            1.0
+        } else if gap_next >= 0.7 {
+            0.35
+        } else {
+            1.0 - (gap_next - 0.25) / 0.45 * 0.65
+        };
+        let shift = (lead * factor).min(gap * 0.5).min(w.s).max(0.0);
         let mut w = w.clone();
         w.s -= shift;
         w.e -= shift;
@@ -348,14 +358,13 @@ pub fn shift_words_lead(words: &[Word], lead: f64) -> Vec<Word> {
 }
 
 fn tk_lead() -> f64 {
-    // LYRICTK_LEAD_MS: penyesuaian lead-in per panel (bawaan 100ms:
-    // transisi ~65ms + priming mp3/kuantisasi frame ~35ms; lebih dari
-    // itu berisiko teks mendahului suara setelah fix pre-roll)
+    // LYRICTK_LEAD_MS: lead-in maksimum per panel (bawaan 90ms untuk
+    // kata rapat, ~32ms untuk tempo lambat lewat faktor tempo)
     std::env::var("LYRICTK_LEAD_MS")
         .ok()
         .and_then(|v| v.trim().parse::<f64>().ok())
         .map(|ms| (ms / 1000.0).clamp(0.0, 0.4))
-        .unwrap_or(0.10)
+        .unwrap_or(0.09)
 }
 
 pub fn make_plan(
@@ -1165,17 +1174,17 @@ mod tests {
             word("tiga", 2.2, 0),
             word("empat", 2.35, 0),
         ];
-        let shifted = shift_words_lead(&words, 0.16);
+        let shifted = shift_words_lead(&words, 0.09);
         let starts: Vec<f64> = shifted
             .iter()
             .map(|w| (w.s * 1000.0).round() / 1000.0)
             .collect();
-        // kata pertama & berjarak jauh: lead penuh 160ms
-        // kata cepat (gap 0.2 / 0.15): lead separuh gap, urutan tetap
-        assert_eq!(starts, vec![0.84, 1.84, 2.1, 2.275]);
+        // tempo lambat (gap_next >= 0.7): lead kecil 90*0.35 = 31.5ms
+        // kata rapat (gap_next <= 0.25): lead penuh 90ms
+        assert_eq!(starts, vec![0.969, 1.91, 2.11, 2.319]);
         assert!(shifted.windows(2).all(|p| p[1].s > p[0].s));
         // kata di t=0 tidak digeser ke negatif
-        let at_zero = shift_words_lead(&[word("awal", 0.0, 0)], 0.16);
+        let at_zero = shift_words_lead(&[word("awal", 0.0, 0)], 0.09);
         assert_eq!(at_zero[0].s, 0.0);
     }
 

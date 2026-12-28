@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::align::{align_lyrics, trim_audio, verify_alignment};
-use crate::audio::analyze_beats;
+use crate::audio::{analyze_beats, refine_words_onset};
 use crate::camera::Pose;
 use crate::encode::{FrameEncoder, fit_size_fallback};
 use crate::images::{PreparedImage, list_custom_images, resolve_theme_images};
@@ -468,7 +468,7 @@ pub fn run_render(
         }
     }
     let processor = TextProcessor::new();
-    let built = if spec.template == Template::Tk {
+    let mut built = if spec.template == Template::Tk {
         processor.build_words_kinetic(
             &alignment.lines,
             alignment.lang.as_deref(),
@@ -490,6 +490,11 @@ pub fn run_render(
     }
     let beat = analyze_beats(&cfg.ffmpeg, &audio, spec.start, spec.end - spec.start)?;
     let duration = beat.duration;
+    if spec.template == Template::Tk {
+        // Koreksi bias timestamp alignment dengan onset audio nyata
+        // sebelum lead-in adaptif tempo di plan.
+        refine_words_onset(&mut built.words, &beat.env, beat.hop_s);
+    }
     if duration <= 0.0 {
         return Err("Rentang waktu melewati durasi lagu".into());
     }
