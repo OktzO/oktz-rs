@@ -39,30 +39,57 @@ impl Default for PipelineConfig {
     }
 }
 
+fn resolve_binary_with(
+    name: &str,
+    env_candidates: &[&str],
+    bin_dir: &Path,
+    path_env: Option<&std::ffi::OsStr>,
+) -> PathBuf {
+    for candidate in env_candidates {
+        let trimmed = candidate.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let p = PathBuf::from(trimmed);
+        if p.is_file() {
+            return p;
+        }
+    }
+    let local = bin_dir.join(name);
+    if local.is_file() {
+        return std::fs::canonicalize(&local).unwrap_or(local);
+    }
+    if let Some(paths) = path_env {
+        for dir in std::env::split_paths(paths) {
+            let p = dir.join(name);
+            if p.is_file() {
+                return p;
+            }
+        }
+    }
+    PathBuf::from(name)
+}
+
+fn resolve_binary(name: &str, env_keys: &[&str]) -> PathBuf {
+    let envs: Vec<String> = env_keys
+        .iter()
+        .filter_map(|k| std::env::var(k).ok())
+        .filter(|v| !v.trim().is_empty())
+        .collect();
+    let refs: Vec<&str> = envs.iter().map(String::as_str).collect();
+    let path_env = std::env::var_os("PATH");
+    resolve_binary_with(name, &refs, Path::new("bin"), path_env.as_deref())
+}
+
 impl PipelineConfig {
     pub fn from_env() -> Self {
-        let mut c = Self::default();
-        if let Ok(v) = std::env::var("FFMPEG_PATH").or_else(|_| std::env::var("OTKZ_FFMPEG_PATH")) {
-            if !v.trim().is_empty() {
-                c.ffmpeg = PathBuf::from(v);
-            }
+        Self {
+            ffmpeg: resolve_binary("ffmpeg", &["OTKZ_FFMPEG_PATH", "FFMPEG_PATH"]),
+            yt_dlp: resolve_binary("yt-dlp", &["OTKZ_YTDLP_PATH", "YTDLP_PATH"]),
+            gallery_dl: resolve_binary("gallery-dl", &["GALLERYDL_PATH"]),
+            python: resolve_binary("python3", &["LYRICS_PYTHON"]),
+            max_send_bytes: 15 * 1024 * 1024,
         }
-        if let Ok(v) = std::env::var("YTDLP_PATH") {
-            if !v.trim().is_empty() {
-                c.yt_dlp = PathBuf::from(v);
-            }
-        }
-        if let Ok(v) = std::env::var("GALLERYDL_PATH") {
-            if !v.trim().is_empty() {
-                c.gallery_dl = PathBuf::from(v);
-            }
-        }
-        if let Ok(v) = std::env::var("LYRICS_PYTHON") {
-            if !v.trim().is_empty() {
-                c.python = PathBuf::from(v);
-            }
-        }
-        c
     }
 }
 
@@ -502,6 +529,41 @@ mod tests {
         assert_eq!(compute_probe_need(Template::Anime, None, 0.0, 10.0, 4), 4);
         assert!(compute_probe_need(Template::Am, None, 0.0, 8.0, 0) >= 1);
         assert!(compute_probe_need(Template::Mp, Some(&lrc), 0.0, 10.0, 0) >= 1);
+    }
+
+    #[test]
+    fn resolves_binary_env_bin_and_path() {
+        let root = std::env::temp_dir().join(format!("oktz-lyric-bin-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let bin = root.join("bin");
+        let path_dir = root.join("path");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::create_dir_all(&path_dir).unwrap();
+        let env_bin = root.join("custom-yt");
+        let path_bin = path_dir.join("yt-dlp");
+        let local_bin = bin.join("yt-dlp");
+        std::fs::write(&env_bin, b"x").unwrap();
+        std::fs::write(&path_bin, b"x").unwrap();
+        std::fs::write(&local_bin, b"x").unwrap();
+
+        assert_eq!(
+            resolve_binary_with("yt-dlp", &[env_bin.to_str().unwrap()], &bin, None),
+            env_bin
+        );
+        assert_eq!(
+            resolve_binary_with("yt-dlp", &[], &bin, None),
+            std::fs::canonicalize(&local_bin).unwrap()
+        );
+        std::fs::remove_file(&local_bin).unwrap();
+        assert_eq!(
+            resolve_binary_with("yt-dlp", &[], &bin, Some(path_dir.as_os_str())),
+            path_bin
+        );
+        assert_eq!(
+            resolve_binary_with("nope", &[], &bin, Some(path_dir.as_os_str())),
+            PathBuf::from("nope")
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
