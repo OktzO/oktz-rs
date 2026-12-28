@@ -111,7 +111,10 @@ mod tests {
         let path = dir.join("bad.json");
         std::fs::write(&path, b"{\"mode\":\"probe\"}").unwrap();
         let err = run_job_file(&path).unwrap_err();
-        assert!(err.contains("parse request") || err.contains("missing field"), "{err}");
+        assert!(
+            err.contains("parse request") || err.contains("missing field"),
+            "{err}"
+        );
         let err2 = run_job_file(&dir.join("missing.json")).unwrap_err();
         assert!(err2.contains("read request"), "{err2}");
         let _ = std::fs::remove_dir_all(&dir);

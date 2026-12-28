@@ -18,8 +18,12 @@ pub fn parse_time(s: &str) -> f64 {
     let mut total = 0.0;
     let mut any = false;
     for part in s.trim().split(':') {
-        let Ok(n) = part.parse::<f64>() else { return f64::NAN };
-        if !n.is_finite() { return f64::NAN; }
+        let Ok(n) = part.parse::<f64>() else {
+            return f64::NAN;
+        };
+        if !n.is_finite() {
+            return f64::NAN;
+        }
         total = total * 60.0 + n;
         any = true;
     }
@@ -36,7 +40,13 @@ pub fn parse_input(text: &str) -> Result<Option<ParsedInput>, String> {
     let range = parts.get(2).copied().unwrap_or("00:00-01:00");
     let lower = range.to_ascii_lowercase();
     let mut split_at: Option<(usize, usize)> = None;
-    for (pat, len) in [("sampai", 6usize), ("s/d", 3), ("-", 1), ("–", "–".len()), ("—", "—".len())] {
+    for (pat, len) in [
+        ("sampai", 6usize),
+        ("s/d", 3),
+        ("-", 1),
+        ("–", "–".len()),
+        ("—", "—".len()),
+    ] {
         if let Some(idx) = lower.find(pat) {
             if split_at.map(|(i, _)| idx < i).unwrap_or(true) {
                 split_at = Some((idx, len));
@@ -58,7 +68,12 @@ pub fn parse_input(text: &str) -> Result<Option<ParsedInput>, String> {
     if end - start > MAX_PART {
         return Err("Maksimal 60 detik".to_string());
     }
-    Ok(Some(ParsedInput { song, theme, start, end }))
+    Ok(Some(ParsedInput {
+        song,
+        theme,
+        start,
+        end,
+    }))
 }
 
 pub fn parse_lrc(text: &str) -> Vec<LrcLine> {
@@ -91,7 +106,9 @@ pub fn parse_lrc(text: &str) -> Vec<LrcLine> {
         let mut skip_until: Option<char> = None;
         for ch in raw.chars() {
             if let Some(end) = skip_until {
-                if ch == end { skip_until = None; }
+                if ch == end {
+                    skip_until = None;
+                }
                 continue;
             }
             match ch {
@@ -105,7 +122,10 @@ pub fn parse_lrc(text: &str) -> Vec<LrcLine> {
             continue;
         }
         for time in stamps {
-            out.push(LrcLine { time, text: lyric.clone() });
+            out.push(LrcLine {
+                time,
+                text: lyric.clone(),
+            });
         }
     }
     out.sort_by(|a, b| a.time.total_cmp(&b.time));
@@ -133,8 +153,16 @@ mod tests {
 
     #[test]
     fn rejects_bad_range_and_over_60s() {
-        assert!(parse_input("a | b | 00:10-00:05").unwrap_err().contains("Format waktu salah"));
-        assert!(parse_input("a | b | 00:00-01:01").unwrap_err().contains("Maksimal 60 detik"));
+        assert!(
+            parse_input("a | b | 00:10-00:05")
+                .unwrap_err()
+                .contains("Format waktu salah")
+        );
+        assert!(
+            parse_input("a | b | 00:00-01:01")
+                .unwrap_err()
+                .contains("Maksimal 60 detik")
+        );
     }
 
     #[test]

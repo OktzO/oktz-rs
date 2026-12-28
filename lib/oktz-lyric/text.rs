@@ -1,6 +1,6 @@
 use ib_romaji::HepburnRomanizer;
-use unicode_normalization::char::is_combining_mark;
 use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::char::is_combining_mark;
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::types::{AlignedLine, CaptionLine, Word};
@@ -23,26 +23,38 @@ impl Default for TextProcessor {
 
 impl TextProcessor {
     pub fn new() -> Self {
-        Self { romanizer: HepburnRomanizer::default() }
+        Self {
+            romanizer: HepburnRomanizer::default(),
+        }
     }
 
     pub fn romanize_word(&self, word: &str, japanese: bool) -> String {
         if word.chars().all(|c| c.is_ascii()) {
             return word.to_string();
         }
-        let has_han = word.chars().any(|c| ('\u{3400}'..='\u{9fff}').contains(&c) || ('\u{f900}'..='\u{faff}').contains(&c));
+        let has_han = word.chars().any(|c| {
+            ('\u{3400}'..='\u{9fff}').contains(&c) || ('\u{f900}'..='\u{faff}').contains(&c)
+        });
         let has_kana = word.chars().any(|c| ('\u{3040}'..='\u{30ff}').contains(&c));
         if japanese && (has_kana || has_han) {
-            if word == "は" { return "wa".into(); }
-            if word == "を" { return "o".into(); }
-            if word == "へ" { return "e".into(); }
+            if word == "は" {
+                return "wa".into();
+            }
+            if word == "を" {
+                return "o".into();
+            }
+            if word == "へ" {
+                return "e".into();
+            }
             let mut out = String::new();
             let mut rest = word;
             while !rest.is_empty() {
                 let candidates = self.romanizer.romanize_vec(rest);
                 if let Some((len, romaji)) = candidates.iter().find(|(len, _)| *len <= rest.len()) {
                     out.push_str(romaji);
-                    if *len == 0 { break; }
+                    if *len == 0 {
+                        break;
+                    }
                     rest = &rest[*len..];
                 } else {
                     let ch = rest.chars().next().unwrap();
@@ -77,11 +89,34 @@ pub fn norm_text(s: &str) -> String {
 }
 
 fn has_cjk_or_thai(s: &str) -> bool {
-    s.chars().any(|c| ('\u{3040}'..='\u{30ff}').contains(&c) || ('\u{3400}'..='\u{9fff}').contains(&c) || ('\u{0e00}'..='\u{0e7f}').contains(&c))
+    s.chars().any(|c| {
+        ('\u{3040}'..='\u{30ff}').contains(&c)
+            || ('\u{3400}'..='\u{9fff}').contains(&c)
+            || ('\u{0e00}'..='\u{0e7f}').contains(&c)
+    })
 }
 
 pub fn split_words(line: &str) -> Vec<String> {
-    const SUFFIXES: &[&str] = &["っ","て","って","た","った","だ","んだ","い","ます","まし","ました","ない","なかった","る","れる","られる","ている","ていた"];
+    const SUFFIXES: &[&str] = &[
+        "っ",
+        "て",
+        "って",
+        "た",
+        "った",
+        "だ",
+        "んだ",
+        "い",
+        "ます",
+        "まし",
+        "ました",
+        "ない",
+        "なかった",
+        "る",
+        "れる",
+        "られる",
+        "ている",
+        "ていた",
+    ];
     let mut out = Vec::new();
     for chunk in line.split_whitespace().filter(|s| !s.is_empty()) {
         if !has_cjk_or_thai(chunk) {
@@ -93,7 +128,9 @@ pub fn split_words(line: &str) -> Vec<String> {
             let is_word_like = seg.chars().any(|c| c.is_alphanumeric());
             let suffix = SUFFIXES.contains(&seg);
             if (!is_word_like || suffix) && !parts.is_empty() {
-                if let Some(last) = parts.last_mut() { last.push_str(seg); }
+                if let Some(last) = parts.last_mut() {
+                    last.push_str(seg);
+                }
             } else {
                 parts.push(seg.to_string());
             }
@@ -108,7 +145,14 @@ fn chars_no_space(s: &str) -> usize {
 }
 
 impl TextProcessor {
-    pub fn build_words(&self, lines: &[AlignedLine], lang: Option<&str>, start: f64, end: f64, offset: f64) -> BuiltWords {
+    pub fn build_words(
+        &self,
+        lines: &[AlignedLine],
+        lang: Option<&str>,
+        start: f64,
+        end: f64,
+        offset: f64,
+    ) -> BuiltWords {
         let japanese = lang == Some("ja");
         let mut words = Vec::new();
         let mut captions = Vec::new();
@@ -117,21 +161,42 @@ impl TextProcessor {
             let mut tokens = Vec::new();
             for raw in split_words(&line.text) {
                 let n = chars_no_space(&raw);
-                let seg = if pos < line.chars.len() { &line.chars[pos..(pos + n).min(line.chars.len())] } else { &[] };
+                let seg = if pos < line.chars.len() {
+                    &line.chars[pos..(pos + n).min(line.chars.len())]
+                } else {
+                    &[]
+                };
                 pos += n;
-                let text = self.romanize_word(&raw, japanese)
+                let text = self
+                    .romanize_word(&raw, japanese)
                     .chars()
-                    .filter(|c| !matches!(c, '.'|','|'!'|'?'|';'|':'|'"'|'“'|'”'|'、'|'。'))
+                    .filter(|c| {
+                        !matches!(
+                            c,
+                            '.' | ',' | '!' | '?' | ';' | ':' | '"' | '“' | '”' | '、' | '。'
+                        )
+                    })
                     .collect::<String>()
                     .trim()
                     .to_uppercase();
-                if seg.is_empty() || text.is_empty() { continue; }
+                if seg.is_empty() || text.is_empty() {
+                    continue;
+                }
                 let tok = tokens.len();
                 tokens.push(text.clone());
                 let s = seg[0][0] + offset;
                 let e = seg[seg.len() - 1][1] + offset;
-                if s < start - 0.05 || s >= end { continue; }
-                words.push(Word { text, s: (s - start).max(0.0), e: e - start, line_id: id, from: tok, to: tok });
+                if s < start - 0.05 || s >= end {
+                    continue;
+                }
+                words.push(Word {
+                    text,
+                    s: (s - start).max(0.0),
+                    e: e - start,
+                    line_id: id,
+                    from: tok,
+                    to: tok,
+                });
             }
             captions.push(CaptionLine { id, tokens });
         }
@@ -150,11 +215,20 @@ impl TextProcessor {
             }
             out.push(w);
         }
-        BuiltWords { words: out, captions }
+        BuiltWords {
+            words: out,
+            captions,
+        }
     }
 }
 
-pub fn build_words(lines: &[AlignedLine], lang: Option<&str>, start: f64, end: f64, offset: f64) -> BuiltWords {
+pub fn build_words(
+    lines: &[AlignedLine],
+    lang: Option<&str>,
+    start: f64,
+    end: f64,
+    offset: f64,
+) -> BuiltWords {
     TextProcessor::new().build_words(lines, lang, start, end, offset)
 }
 
@@ -189,7 +263,19 @@ mod tests {
     fn build_words_maps_times_and_merges() {
         let lines = vec![AlignedLine {
             text: "hello world".into(),
-            chars: vec![[0.0,0.1],[0.1,0.2],[0.2,0.3],[0.3,0.4],[0.4,0.5],[0.5,0.6],[0.6,0.7],[0.7,0.8],[0.8,0.9],[0.9,1.0],[1.0,1.1]],
+            chars: vec![
+                [0.0, 0.1],
+                [0.1, 0.2],
+                [0.2, 0.3],
+                [0.3, 0.4],
+                [0.4, 0.5],
+                [0.5, 0.6],
+                [0.6, 0.7],
+                [0.7, 0.8],
+                [0.8, 0.9],
+                [0.9, 1.0],
+                [1.0, 1.1],
+            ],
         }];
         let built = build_words(&lines, Some("en"), 0.0, 10.0, 0.0);
         assert_eq!(built.words.len(), 2);

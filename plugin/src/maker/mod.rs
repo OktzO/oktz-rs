@@ -9,7 +9,11 @@ mod tests {
 
     #[test]
     fn metadata_and_registry() {
-        for (name, alias) in [("lyricanime", "lyanime"), ("lyricam", "lyram"), ("lyricmp", "lyrmp")] {
+        for (name, alias) in [
+            ("lyricanime", "lyanime"),
+            ("lyricam", "lyram"),
+            ("lyricmp", "lyrmp"),
+        ] {
             let p = find(name).unwrap_or_else(|| panic!("{name} tidak terdaftar"));
             assert_eq!(p.meta.category, "maker");
             assert!(p.meta.alias.iter().any(|a| a == alias));
@@ -22,7 +26,11 @@ mod tests {
 
     #[test]
     fn empty_command_returns_help() {
-        for (name, prefix) in [("lyricanime", "lyricanime"), ("lyricam", "lyricam"), ("lyricmp", "lyricmp")] {
+        for (name, prefix) in [
+            ("lyricanime", "lyricanime"),
+            ("lyricam", "lyricam"),
+            ("lyricmp", "lyricmp"),
+        ] {
             let mut ctx = Ctx::default();
             ctx.text = String::new();
             ctx.prefix = ".".into();

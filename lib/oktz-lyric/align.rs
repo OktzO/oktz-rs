@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::exec::run_cmd;
 use crate::input::LrcLine;
-use crate::types::{AlignedLine, Alignment};
 use crate::song::Lyrics;
+use crate::types::{AlignedLine, Alignment};
 
 const ALIGN_PY: &str = r#"
 import sys, json, difflib
@@ -85,15 +85,28 @@ struct AlignCfg {
     offset: f64,
 }
 
-pub fn trim_audio(ffmpeg: &Path, audio: &Path, start: f64, end: f64, dir: &Path) -> Result<PathBuf, String> {
+pub fn trim_audio(
+    ffmpeg: &Path,
+    audio: &Path,
+    start: f64,
+    end: f64,
+    dir: &Path,
+) -> Result<PathBuf, String> {
     let out = dir.join("part.mp3");
     let args = vec![
-        "-v".into(), "error".into(), "-y".into(),
-        "-ss".into(), start.to_string(),
-        "-t".into(), (end - start).to_string(),
-        "-i".into(), audio.to_string_lossy().into_owned(),
-        "-codec:a".into(), "libmp3lame".into(),
-        "-b:a".into(), "128k".into(),
+        "-v".into(),
+        "error".into(),
+        "-y".into(),
+        "-ss".into(),
+        start.to_string(),
+        "-t".into(),
+        (end - start).to_string(),
+        "-i".into(),
+        audio.to_string_lossy().into_owned(),
+        "-codec:a".into(),
+        "libmp3lame".into(),
+        "-b:a".into(),
+        "128k".into(),
         out.to_string_lossy().into_owned(),
     ];
     run_cmd(ffmpeg, &args, Duration::from_secs(120), &[])?;
@@ -112,8 +125,16 @@ fn guess_lang(text: &str) -> Option<String> {
     }
 }
 
-pub fn align_lyrics(python: &Path, audio: &Path, lrc: Option<&Lyrics>, dir: &Path, offset: f64) -> Result<Alignment, String> {
-    let lines: Vec<String> = lrc.map(|l| l.lines.iter().map(|x| x.text.clone()).collect()).unwrap_or_default();
+pub fn align_lyrics(
+    python: &Path,
+    audio: &Path,
+    lrc: Option<&Lyrics>,
+    dir: &Path,
+    offset: f64,
+) -> Result<Alignment, String> {
+    let lines: Vec<String> = lrc
+        .map(|l| l.lines.iter().map(|x| x.text.clone()).collect())
+        .unwrap_or_default();
     let out = dir.join("align.json");
     let py = dir.join("align.py");
     let cfg_path = dir.join("cfg.json");
@@ -125,12 +146,20 @@ pub fn align_lyrics(python: &Path, audio: &Path, lrc: Option<&Lyrics>, dir: &Pat
         out: out.to_string_lossy().into_owned(),
         model: std::env::var("LYRICS_WHISPER_MODEL").unwrap_or_else(|_| "base".into()),
         device: std::env::var("LYRICS_DEVICE").unwrap_or_else(|_| "cpu".into()),
-        demucs: std::env::var("LYRICANIME_DEMUCS").map(|v| v == "1").unwrap_or(false),
+        demucs: std::env::var("LYRICANIME_DEMUCS")
+            .map(|v| v == "1")
+            .unwrap_or(false),
         offset,
     };
-    std::fs::write(&cfg_path, serde_json::to_vec(&cfg).map_err(|e| e.to_string())?)
-        .map_err(|e| format!("tulis cfg.json: {e}"))?;
-    let args = vec![py.to_string_lossy().into_owned(), cfg_path.to_string_lossy().into_owned()];
+    std::fs::write(
+        &cfg_path,
+        serde_json::to_vec(&cfg).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| format!("tulis cfg.json: {e}"))?;
+    let args = vec![
+        py.to_string_lossy().into_owned(),
+        cfg_path.to_string_lossy().into_owned(),
+    ];
     run_cmd(
         python,
         &args,
@@ -148,43 +177,71 @@ pub fn align_lyrics(python: &Path, audio: &Path, lrc: Option<&Lyrics>, dir: &Pat
 }
 
 fn median(mut vals: Vec<f64>) -> f64 {
-    if vals.is_empty() { return 0.0; }
+    if vals.is_empty() {
+        return 0.0;
+    }
     vals.sort_by(f64::total_cmp);
     vals[vals.len() / 2]
 }
 
-pub fn verify_alignment(aligned: &Alignment, lrc: Option<&Lyrics>) -> (Vec<AlignedLine>, Option<f32>) {
+pub fn verify_alignment(
+    aligned: &Alignment,
+    lrc: Option<&Lyrics>,
+) -> (Vec<AlignedLine>, Option<f32>) {
     let Some(lrc) = lrc else {
         return (aligned.lines.clone(), None);
     };
-    let diffs: Vec<Option<f64>> = aligned.lines.iter().enumerate().map(|(i, l)| {
-        if l.chars.is_empty() || lrc.lines.get(i).is_none() {
-            None
-        } else {
-            Some(l.chars[0][0] - lrc.lines[i].time)
-        }
-    }).collect();
+    let diffs: Vec<Option<f64>> = aligned
+        .lines
+        .iter()
+        .enumerate()
+        .map(|(i, l)| {
+            if l.chars.is_empty() || lrc.lines.get(i).is_none() {
+                None
+            } else {
+                Some(l.chars[0][0] - lrc.lines[i].time)
+            }
+        })
+        .collect();
     let finite: Vec<f64> = diffs.iter().flatten().copied().collect();
     let mut off = median(finite);
-    let good: Vec<bool> = diffs.iter().map(|d| d.map(|v| (v - off).abs() <= 1.5).unwrap_or(false)).collect();
+    let good: Vec<bool> = diffs
+        .iter()
+        .map(|d| d.map(|v| (v - off).abs() <= 1.5).unwrap_or(false))
+        .collect();
     let ok = good.iter().filter(|b| **b).count() as f32 / (good.len().max(1) as f32);
-    if ok < 0.5 { off = 0.0; }
+    if ok < 0.5 {
+        off = 0.0;
+    }
     let mut lines = Vec::new();
     for (i, lrc_line) in lrc.lines.iter().enumerate() {
         let n = lrc_line.text.chars().filter(|c| !c.is_whitespace()).count();
         let s = lrc_line.time + off;
-        let next = lrc.lines.get(i + 1).map(|l| l.time + off).unwrap_or(lrc_line.time + 4.0 + off);
+        let next = lrc
+            .lines
+            .get(i + 1)
+            .map(|l| l.time + off)
+            .unwrap_or(lrc_line.time + 4.0 + off);
         let span = (next - s).max(0.08);
         let step = span.min(n as f64 * 0.18 + 0.5) / (n.max(1) as f64);
         let ai = aligned.lines.get(i);
         if let Some(l) = ai {
-            if good.get(i).copied().unwrap_or(false) && ok >= 0.5 && l.chars.len() == n && !l.chars.is_empty() {
+            if good.get(i).copied().unwrap_or(false)
+                && ok >= 0.5
+                && l.chars.len() == n
+                && !l.chars.is_empty()
+            {
                 lines.push(l.clone());
                 continue;
             }
         }
-        let chars: Vec<[f64; 2]> = (0..n).map(|k| [s + k as f64 * step, s + (k + 1) as f64 * step]).collect();
-        lines.push(AlignedLine { text: lrc_line.text.clone(), chars });
+        let chars: Vec<[f64; 2]> = (0..n)
+            .map(|k| [s + k as f64 * step, s + (k + 1) as f64 * step])
+            .collect();
+        lines.push(AlignedLine {
+            text: lrc_line.text.clone(),
+            chars,
+        });
     }
     (lines, Some(ok))
 }
@@ -192,13 +249,18 @@ pub fn verify_alignment(aligned: &Alignment, lrc: Option<&Lyrics>) -> (Vec<Align
 pub fn aligned_from_lrc(lrc: &[LrcLine]) -> Alignment {
     Alignment {
         lang: None,
-        lines: lrc.iter().map(|l| {
-            let n = l.text.chars().filter(|c| !c.is_whitespace()).count().max(1);
-            AlignedLine {
-                text: l.text.clone(),
-                chars: (0..n).map(|k| [l.time + k as f64 * 0.2, l.time + (k + 1) as f64 * 0.2]).collect(),
-            }
-        }).collect(),
+        lines: lrc
+            .iter()
+            .map(|l| {
+                let n = l.text.chars().filter(|c| !c.is_whitespace()).count().max(1);
+                AlignedLine {
+                    text: l.text.clone(),
+                    chars: (0..n)
+                        .map(|k| [l.time + k as f64 * 0.2, l.time + (k + 1) as f64 * 0.2])
+                        .collect(),
+                }
+            })
+            .collect(),
     }
 }
 
@@ -207,18 +269,42 @@ mod tests {
     use super::*;
     use crate::song::Lyrics;
 
-    fn lrc_line(t: f64, text: &str) -> LrcLine { LrcLine { time: t, text: text.into() } }
+    fn lrc_line(t: f64, text: &str) -> LrcLine {
+        LrcLine {
+            time: t,
+            text: text.into(),
+        }
+    }
 
     #[test]
     fn verify_alignment_fills_lrc_lines_when_ai_offsets_bad() {
-        let lrc = Lyrics { title: "t".into(), artist: "a".into(), duration: Some(10.0), lines: vec![
-            lrc_line(1.0, "abc"), lrc_line(3.0, "de"), lrc_line(5.0, "fg")
-        ] };
-        let aligned = Alignment { lang: Some("en".into()), lines: vec![
-            AlignedLine { text: "abc".into(), chars: vec![[1.0,1.2],[1.2,1.4],[1.4,1.6]] },
-            AlignedLine { text: "de".into(), chars: vec![[8.0,8.2],[8.2,8.4]] },
-            AlignedLine { text: "fg".into(), chars: vec![[5.0,5.2],[5.2,5.4]] },
-        ]};
+        let lrc = Lyrics {
+            title: "t".into(),
+            artist: "a".into(),
+            duration: Some(10.0),
+            lines: vec![
+                lrc_line(1.0, "abc"),
+                lrc_line(3.0, "de"),
+                lrc_line(5.0, "fg"),
+            ],
+        };
+        let aligned = Alignment {
+            lang: Some("en".into()),
+            lines: vec![
+                AlignedLine {
+                    text: "abc".into(),
+                    chars: vec![[1.0, 1.2], [1.2, 1.4], [1.4, 1.6]],
+                },
+                AlignedLine {
+                    text: "de".into(),
+                    chars: vec![[8.0, 8.2], [8.2, 8.4]],
+                },
+                AlignedLine {
+                    text: "fg".into(),
+                    chars: vec![[5.0, 5.2], [5.2, 5.4]],
+                },
+            ],
+        };
         let (lines, ok) = verify_alignment(&aligned, Some(&lrc));
         assert_eq!(lines.len(), 3);
         assert_eq!(lines[0].chars.len(), 3);
@@ -228,7 +314,13 @@ mod tests {
 
     #[test]
     fn verify_alignment_without_lrc_returns_ai_lines() {
-        let aligned = Alignment { lang: None, lines: vec![AlignedLine { text: "x".into(), chars: vec![[0.0, 1.0]] }] };
+        let aligned = Alignment {
+            lang: None,
+            lines: vec![AlignedLine {
+                text: "x".into(),
+                chars: vec![[0.0, 1.0]],
+            }],
+        };
         let (lines, ok) = verify_alignment(&aligned, None);
         assert_eq!(lines.len(), 1);
         assert!(ok.is_none());

@@ -45,7 +45,8 @@ pub fn cjk_font_bytes() -> Result<Vec<u8>, String> {
     if let Ok(path) = std::env::var("LYRIC_CJK_FONT") {
         if !path.trim().is_empty() {
             let p = Path::new(&path);
-            return std::fs::read(p).map_err(|e| format!("baca LYRIC_CJK_FONT {}: {e}", p.display()));
+            return std::fs::read(p)
+                .map_err(|e| format!("baca LYRIC_CJK_FONT {}: {e}", p.display()));
         }
     }
     let candidates = [
@@ -68,10 +69,16 @@ mod tests {
 
     #[test]
     fn embedded_fonts_are_readable_and_valid() {
-        for name in [LASERIF, LABEBAS, LAANTON, LAPOP, LAHAND, AMSANS, AMHAND, MPHAND, MPTALL, MPBOLD, MPCLEAN] {
+        for name in [
+            LASERIF, LABEBAS, LAANTON, LAPOP, LAHAND, AMSANS, AMHAND, MPHAND, MPTALL, MPBOLD,
+            MPCLEAN,
+        ] {
             let bytes = font_bytes(name).unwrap();
             assert!(bytes.len() > 1000, "{name}");
-            assert!(ab_glyph::FontVec::try_from_vec(bytes.to_vec()).is_ok(), "{name} parse");
+            assert!(
+                ab_glyph::FontVec::try_from_vec(bytes.to_vec()).is_ok(),
+                "{name} parse"
+            );
         }
         assert!(font_bytes("none").is_none());
     }

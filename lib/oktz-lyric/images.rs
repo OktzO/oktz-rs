@@ -1,7 +1,9 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use fast_image_resize::{images::Image as FirImage, FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
+use fast_image_resize::{
+    FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer, images::Image as FirImage,
+};
 use image::RgbaImage;
 
 use crate::exec::run_cmd;
@@ -26,13 +28,18 @@ pub fn slug(s: &str) -> String {
 
 fn list_images(dir: &Path) -> Vec<PathBuf> {
     fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
-        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        let Ok(rd) = std::fs::read_dir(dir) else {
+            return;
+        };
         for e in rd.flatten() {
             let p = e.path();
             if p.is_dir() {
                 walk(&p, out);
             } else if let Some(ext) = p.extension().and_then(|s| s.to_str()) {
-                if matches!(ext.to_ascii_lowercase().as_str(), "jpg" | "jpeg" | "png" | "webp") {
+                if matches!(
+                    ext.to_ascii_lowercase().as_str(),
+                    "jpg" | "jpeg" | "png" | "webp"
+                ) {
                     out.push(p);
                 }
             }
@@ -46,7 +53,8 @@ fn list_images(dir: &Path) -> Vec<PathBuf> {
 
 pub fn prepare_image(path: &Path, max_side: u32) -> Result<PreparedImage, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("baca gambar {}: {e}", path.display()))?;
-    let img = image::load_from_memory(&bytes).map_err(|e| format!("decode gambar {}: {e}", path.display()))?;
+    let img = image::load_from_memory(&bytes)
+        .map_err(|e| format!("decode gambar {}: {e}", path.display()))?;
     let rgba = img.to_rgba8();
     let (w, h) = rgba.dimensions();
     let big = w.max(h);
@@ -57,11 +65,19 @@ pub fn prepare_image(path: &Path, max_side: u32) -> Result<PreparedImage, String
     let nw = ((w as f32 * scale).round() as u32).max(1);
     let nh = ((h as f32 * scale).round() as u32).max(1);
     let raw = rgba.into_raw();
-    let src = FirImage::from_vec_u8(w, h, raw, PixelType::U8x4).map_err(|e| format!("resize src: {e}"))?;
+    let src = FirImage::from_vec_u8(w, h, raw, PixelType::U8x4)
+        .map_err(|e| format!("resize src: {e}"))?;
     let mut dst = FirImage::new(nw, nh, PixelType::U8x4);
     let mut resizer = Resizer::new();
-    resizer.resize(&src, &mut dst, &ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::Lanczos3))).map_err(|e| format!("resize: {e}"))?;
-    let out = RgbaImage::from_raw(nw, nh, dst.buffer().to_vec()).ok_or_else(|| "resize output invalid".to_string())?;
+    resizer
+        .resize(
+            &src,
+            &mut dst,
+            &ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::Lanczos3)),
+        )
+        .map_err(|e| format!("resize: {e}"))?;
+    let out = RgbaImage::from_raw(nw, nh, dst.buffer().to_vec())
+        .ok_or_else(|| "resize output invalid".to_string())?;
     Ok(PreparedImage { image: out })
 }
 
@@ -79,10 +95,18 @@ fn fit_key(img: &RgbaImage, width: u32, height: u32) -> f32 {
     (ar / target).ln().abs()
 }
 
-pub fn load_prepared_from_files(files: &[PathBuf], width: u32, height: u32, limit: usize, keep_order: bool) -> Vec<PreparedImage> {
+pub fn load_prepared_from_files(
+    files: &[PathBuf],
+    width: u32,
+    height: u32,
+    limit: usize,
+    keep_order: bool,
+) -> Vec<PreparedImage> {
     let mut out: Vec<(f32, PreparedImage)> = Vec::new();
     for p in files.iter().take(40) {
-        if out.len() >= limit { break; }
+        if out.len() >= limit {
+            break;
+        }
         if let Ok(img) = prepare_image(p, 1600) {
             if img.image.width().max(img.image.height()) >= 500 {
                 out.push((fit_key(&img.image, width, height), img));
@@ -107,32 +131,63 @@ pub fn resolve_theme_images(
     let local_dir = assets_root.join("assets").join("anime").join(slug(theme));
     let local = load_prepared_from_files(&list_images(&local_dir), width, height, 12, false);
     if local.len() >= 4 {
-        let files: Vec<PathBuf> = (0..local.len()).map(|i| {
-            let p = dir.join(format!("local-{i}.png"));
-            let _ = local[i].image.save(&p);
-            p
-        }).collect();
-        return Ok(ImageSet { files, source: "folder sendiri".into() });
+        let files: Vec<PathBuf> = (0..local.len())
+            .map(|i| {
+                let p = dir.join(format!("local-{i}.png"));
+                let _ = local[i].image.save(&p);
+                p
+            })
+            .collect();
+        return Ok(ImageSet {
+            files,
+            source: "folder sendiri".into(),
+        });
     }
     let pin = dir.join("pin");
     let _ = std::fs::create_dir_all(&pin);
-    let orientation = if width > height { "scenery wallpaper" } else { "wallpaper" };
-    let q = url::form_urlencoded::Serializer::new(String::new()).append_pair("q", &format!("{theme} {orientation}")).finish();
+    let orientation = if width > height {
+        "scenery wallpaper"
+    } else {
+        "wallpaper"
+    };
+    let q = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("q", &format!("{theme} {orientation}"))
+        .finish();
     let url = format!("https://www.pinterest.com/search/pins/?{q}");
-    let mut args: Vec<String> = vec!["-q".into(), "--range".into(), "1-30".into(), "-D".into(), pin.to_string_lossy().into_owned()];
-    if let Ok(c) = std::env::var("PINTEREST_COOKIES") { if Path::new(&c).is_file() { args.push("--cookies".into()); args.push(c); } }
-    args.extend(["--filter".into(), "extension in ('jpg','jpeg','png','webp')".into(), url]);
+    let mut args: Vec<String> = vec![
+        "-q".into(),
+        "--range".into(),
+        "1-30".into(),
+        "-D".into(),
+        pin.to_string_lossy().into_owned(),
+    ];
+    if let Ok(c) = std::env::var("PINTEREST_COOKIES") {
+        if Path::new(&c).is_file() {
+            args.push("--cookies".into());
+            args.push(c);
+        }
+    }
+    args.extend([
+        "--filter".into(),
+        "extension in ('jpg','jpeg','png','webp')".into(),
+        url,
+    ]);
     let _ = run_cmd(gallery_dl, &args, Duration::from_secs(120), &[]);
     let mut files = list_images(&pin);
     files.extend(list_images(&local_dir));
     let prepared = load_prepared_from_files(&files, width, height, 12, false);
     if prepared.len() >= 3 {
-        let out: Vec<PathBuf> = (0..prepared.len()).map(|i| {
-            let p = dir.join(format!("pin-{i}.png"));
-            let _ = prepared[i].image.save(&p);
-            p
-        }).collect();
-        return Ok(ImageSet { files: out, source: "Pinterest".into() });
+        let out: Vec<PathBuf> = (0..prepared.len())
+            .map(|i| {
+                let p = dir.join(format!("pin-{i}.png"));
+                let _ = prepared[i].image.save(&p);
+                p
+            })
+            .collect();
+        return Ok(ImageSet {
+            files: out,
+            source: "Pinterest".into(),
+        });
     }
     // Jikan fallback
     if let Ok(hit) = jikan_first(agent, theme) {
@@ -141,28 +196,43 @@ pub fn resolve_theme_images(
         for (i, u) in pics.into_iter().take(12).enumerate() {
             if let Ok(resp) = get_bytes(agent, &u) {
                 let p = dir.join(format!("mal{i}.jpg"));
-                if std::fs::write(&p, resp).is_ok() { saved.push(p); }
+                if std::fs::write(&p, resp).is_ok() {
+                    saved.push(p);
+                }
             }
         }
         let prepared = load_prepared_from_files(&saved, width, height, 12, false);
         if !prepared.is_empty() {
-            let out: Vec<PathBuf> = (0..prepared.len()).map(|i| {
-                let p = dir.join(format!("malp-{i}.png"));
-                let _ = prepared[i].image.save(&p);
-                p
-            }).collect();
-            return Ok(ImageSet { files: out, source: "Pinterest/MyAnimeList".into() });
+            let out: Vec<PathBuf> = (0..prepared.len())
+                .map(|i| {
+                    let p = dir.join(format!("malp-{i}.png"));
+                    let _ = prepared[i].image.save(&p);
+                    p
+                })
+                .collect();
+            return Ok(ImageSet {
+                files: out,
+                source: "Pinterest/MyAnimeList".into(),
+            });
         }
     }
     if !prepared.is_empty() {
-        let out: Vec<PathBuf> = (0..prepared.len()).map(|i| {
-            let p = dir.join(format!("img-{i}.png"));
-            let _ = prepared[i].image.save(&p);
-            p
-        }).collect();
-        return Ok(ImageSet { files: out, source: "Pinterest/MyAnimeList".into() });
+        let out: Vec<PathBuf> = (0..prepared.len())
+            .map(|i| {
+                let p = dir.join(format!("img-{i}.png"));
+                let _ = prepared[i].image.save(&p);
+                p
+            })
+            .collect();
+        return Ok(ImageSet {
+            files: out,
+            source: "Pinterest/MyAnimeList".into(),
+        });
     }
-    Err(format!("Gambar \"{theme}\" tidak ketemu. Isi folder assets/anime/{}/", slug(theme)))
+    Err(format!(
+        "Gambar \"{theme}\" tidak ketemu. Isi folder assets/anime/{}/",
+        slug(theme)
+    ))
 }
 
 fn get_text(agent: &ureq::Agent, url: &str) -> Result<String, String> {
@@ -172,16 +242,30 @@ fn get_text(agent: &ureq::Agent, url: &str) -> Result<String, String> {
 
 fn get_bytes(agent: &ureq::Agent, url: &str) -> Result<Vec<u8>, String> {
     let mut res = agent.get(url).call().map_err(|e| e.to_string())?;
-    res.body_mut().with_config().limit(25 * 1024 * 1024).read_to_vec().map_err(|e| e.to_string())
+    res.body_mut()
+        .with_config()
+        .limit(25 * 1024 * 1024)
+        .read_to_vec()
+        .map_err(|e| e.to_string())
 }
 
 fn jikan_first(agent: &ureq::Agent, theme: &str) -> Result<(i64, String), String> {
-    let url = format!("https://api.jikan.moe/v4/anime?q={}&limit=1&sfw=true", url::form_urlencoded::byte_serialize(theme.as_bytes()).collect::<String>());
+    let url = format!(
+        "https://api.jikan.moe/v4/anime?q={}&limit=1&sfw=true",
+        url::form_urlencoded::byte_serialize(theme.as_bytes()).collect::<String>()
+    );
     let text = get_text(agent, &url)?;
     let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
     let hit = v.get("data").and_then(|d| d.get(0)).ok_or("jikan no hit")?;
-    let id = hit.get("mal_id").and_then(|v| v.as_i64()).ok_or("jikan no id")?;
-    let title = hit.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let id = hit
+        .get("mal_id")
+        .and_then(|v| v.as_i64())
+        .ok_or("jikan no id")?;
+    let title = hit
+        .get("title")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
     Ok((id, title))
 }
 
@@ -189,9 +273,19 @@ fn jikan_pictures(agent: &ureq::Agent, id: &i64) -> Result<Vec<String>, String> 
     let url = format!("https://api.jikan.moe/v4/anime/{id}/pictures");
     let text = get_text(agent, &url)?;
     let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-    Ok(v.get("data").and_then(|d| d.as_array()).map(|a| a.iter().filter_map(|p| {
-        p.get("jpg").and_then(|j| j.get("large_image_url")).and_then(|u| u.as_str()).map(str::to_string)
-    }).collect()).unwrap_or_default())
+    Ok(v.get("data")
+        .and_then(|d| d.as_array())
+        .map(|a| {
+            a.iter()
+                .filter_map(|p| {
+                    p.get("jpg")
+                        .and_then(|j| j.get("large_image_url"))
+                        .and_then(|u| u.as_str())
+                        .map(str::to_string)
+                })
+                .collect()
+        })
+        .unwrap_or_default())
 }
 
 #[cfg(test)]
@@ -233,7 +327,16 @@ mod tests {
         let work = base.join("work");
         std::fs::create_dir_all(&work).unwrap();
         let agent = crate::song::http_agent(Duration::from_secs(2));
-        let set = resolve_theme_images("Test Theme", 1280, 720, &work, &agent, Path::new("/bin/false"), &base).unwrap();
+        let set = resolve_theme_images(
+            "Test Theme",
+            1280,
+            720,
+            &work,
+            &agent,
+            Path::new("/bin/false"),
+            &base,
+        )
+        .unwrap();
         assert_eq!(set.source, "folder sendiri");
         assert!(set.files.len() >= 4);
         let _ = std::fs::remove_dir_all(&base);

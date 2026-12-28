@@ -5,7 +5,7 @@ use image::{Rgba, RgbaImage};
 use crate::camera::{basis, to_world};
 use crate::glyph::{GlyphCache, GlyphStyle};
 use crate::images::PreparedImage;
-use crate::raster::{quad, texture_from_rgba, Camera, Framebuffer, Texture};
+use crate::raster::{Camera, Framebuffer, Texture, quad, texture_from_rgba};
 
 pub mod am;
 pub mod anime;
@@ -49,7 +49,11 @@ pub fn make_text_tex(
 ) -> Result<TextTex, String> {
     if text.trim().is_empty() {
         let img = RgbaImage::from_pixel(1, 1, Rgba([0, 0, 0, 0]));
-        return Ok(TextTex { tex: texture_from_rgba(&img, 1), w: 1.0, h: 1.0 });
+        return Ok(TextTex {
+            tex: texture_from_rgba(&img, 1),
+            w: 1.0,
+            h: 1.0,
+        });
     }
     let em = cache.em();
     let scale = px / em;
@@ -77,10 +81,14 @@ pub fn make_text_tex(
             for sx in 0..gw {
                 let o = ((sy * gw + sx) * 4) as usize;
                 let a = src[o + 3];
-                if a == 0 { continue; }
+                if a == 0 {
+                    continue;
+                }
                 let tx = dx + sx as i32;
                 let ty = dy + sy as i32;
-                if tx < 0 || ty < 0 || tx >= total_w as i32 || ty >= total_h as i32 { continue; }
+                if tx < 0 || ty < 0 || tx >= total_w as i32 || ty >= total_h as i32 {
+                    continue;
+                }
                 let dst = img.get_pixel_mut(tx as u32, ty as u32);
                 let fa = a as f32 / 255.0;
                 let da = dst[3] as f32 / 255.0;
@@ -101,7 +109,11 @@ pub fn make_text_tex(
         }
         x += g.adv * scale;
     }
-    Ok(TextTex { tex: texture_from_rgba(&img, 2), w: total_w as f32, h: total_h as f32 })
+    Ok(TextTex {
+        tex: texture_from_rgba(&img, 2),
+        w: total_w as f32,
+        h: total_h as f32,
+    })
 }
 
 pub fn background_buffer(w: usize, h: usize, top: [u8; 3], bottom: [u8; 3]) -> Vec<u8> {
@@ -115,7 +127,10 @@ pub fn background_buffer(w: usize, h: usize, top: [u8; 3], bottom: [u8; 3]) -> V
         ];
         for x in 0..w {
             let o = (y * w + x) * 4;
-            data[o] = c[0]; data[o+1] = c[1]; data[o+2] = c[2]; data[o+3] = 255;
+            data[o] = c[0];
+            data[o + 1] = c[1];
+            data[o + 2] = c[2];
+            data[o + 3] = 255;
         }
     }
     data
@@ -148,7 +163,8 @@ pub fn draw_image_panel(
 
 pub fn cover_image(img: &PreparedImage, w: u32, h: u32) -> RgbaImage {
     let src = &img.image;
-    let sw = src.width() as f32; let sh = src.height() as f32;
+    let sw = src.width() as f32;
+    let sh = src.height() as f32;
     let s = (w as f32 / sw).max(h as f32 / sh);
     let crop_w = w as f32 / s;
     let crop_h = h as f32 / s;
@@ -157,7 +173,12 @@ pub fn cover_image(img: &PreparedImage, w: u32, h: u32) -> RgbaImage {
     let cw = crop_w.min(sw) as u32;
     let ch = crop_h.min(sh) as u32;
     let cropped = image::imageops::crop_imm(src, x, y, cw.max(1), ch.max(1)).to_image();
-    image::imageops::resize(&cropped, w.max(1), h.max(1), image::imageops::FilterType::Triangle)
+    image::imageops::resize(
+        &cropped,
+        w.max(1),
+        h.max(1),
+        image::imageops::FilterType::Triangle,
+    )
 }
 
 pub fn image_texture(img: &PreparedImage, w: u32, h: u32) -> Texture {
@@ -168,7 +189,13 @@ pub fn tex_map(images: &[PreparedImage], w: u32, h: u32) -> Vec<Texture> {
     images.iter().map(|i| image_texture(i, w, h)).collect()
 }
 
-pub fn word_tex_cache(cache: &mut GlyphCache, font: &str, text: &str, px: f32, style: GlyphStyle) -> Result<TextTex, String> {
+pub fn word_tex_cache(
+    cache: &mut GlyphCache,
+    font: &str,
+    text: &str,
+    px: f32,
+    style: GlyphStyle,
+) -> Result<TextTex, String> {
     make_text_tex(cache, font, text, px, style)
 }
 

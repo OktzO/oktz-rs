@@ -1,5 +1,5 @@
-use oktz_plugin_api::{Ctx, Reply, plugin};
 use oktz_lyric::job::Template;
+use oktz_plugin_api::{Ctx, Reply, plugin};
 
 #[plugin(
     name = "lyricanime",

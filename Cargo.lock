@@ -2426,6 +2426,7 @@ dependencies = [
  "libc",
  "linkme",
  "oktz-core",
+ "oktz-lyric",
  "oktz-plugin-api",
  "oktz-scraper",
  "oktz-store",

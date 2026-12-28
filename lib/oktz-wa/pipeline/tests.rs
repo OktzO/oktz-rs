@@ -3019,7 +3019,16 @@ async fn media_only_without_session_is_nobody() {
     msg.image_message = MessageField::some(img);
     let m = InboundMessage::builder()
         .message(Arc::new(msg))
-        .info(inbound("", "6281@s.whatsapp.net", "6281@s.whatsapp.net", false, "MIMG1").info)
+        .info(
+            inbound(
+                "",
+                "6281@s.whatsapp.net",
+                "6281@s.whatsapp.net",
+                false,
+                "MIMG1",
+            )
+            .info,
+        )
         .build();
     assert_eq!(p.process(&m, 1_000).await.unwrap(), Outcome::NoBody);
 }
@@ -3027,18 +3036,26 @@ async fn media_only_without_session_is_nobody() {
 #[tokio::test]
 async fn media_only_with_active_lyric_session_reaches_answer_handler() {
     let (p, _s) = pipeline_with("{}", Identity::default());
-    p.plugin_src
-        .sessions
-        .lock()
-        .unwrap()
-        .insert("lyric_custom:6281@s.whatsapp.net".into(), json!({"owner": "6281@s.whatsapp.net"}));
+    p.plugin_src.sessions.lock().unwrap().insert(
+        "lyric_custom:6281@s.whatsapp.net".into(),
+        json!({"owner": "6281@s.whatsapp.net"}),
+    );
     let mut msg = wa::Message::default();
     let mut img = wa::message::ImageMessage::default();
     img.mimetype = Some("image/jpeg".into());
     msg.image_message = MessageField::some(img);
     let m = InboundMessage::builder()
         .message(Arc::new(msg))
-        .info(inbound("", "6281@s.whatsapp.net", "6281@s.whatsapp.net", false, "MIMG2").info)
+        .info(
+            inbound(
+                "",
+                "6281@s.whatsapp.net",
+                "6281@s.whatsapp.net",
+                false,
+                "MIMG2",
+            )
+            .info,
+        )
         .build();
     let out = p.process(&m, 1_000).await.unwrap();
     assert_ne!(out, Outcome::NoBody);
