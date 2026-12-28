@@ -23,3 +23,5 @@ unicode-normalization = "0.1"
 unicode-segmentation = "1"
 fast_image_resize = { version = "6", default-features = false, features = ["std"] }
 ib-romaji = "0.2"
+oktz-plugin-api = { path = "../oktz-plugin-api" }
+oktz-scraper = { path = "../oktz-scraper" }

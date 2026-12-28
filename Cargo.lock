@@ -2371,6 +2371,8 @@ dependencies = [
  "ib-romaji",
  "image",
  "libc",
+ "oktz-plugin-api",
+ "oktz-scraper",
  "rustls 0.23.49",
  "serde",
  "serde_json",

@@ -6,6 +6,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::exec::run_cmd;
 use crate::input::{LrcLine, parse_lrc};
+use oktz_plugin_api::{HttpCall, HttpGet, UreqHttp};
+use oktz_scraper::playytmp3::{savetube_download, youtube_search};
+
+const UA_AUDIO: &str =
+    "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/130 Mobile Safari/537.36";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Lyrics {
@@ -184,38 +189,167 @@ fn cookie_args() -> Vec<String> {
     Vec::new()
 }
 
+fn is_video_id(s: &str) -> bool {
+    s.len() == 11
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+fn youtube_id(url: &str) -> Option<String> {
+    let parsed = url::Url::parse(url.trim()).ok()?;
+    let host = parsed.host_str()?.to_ascii_lowercase();
+    if host == "youtu.be" {
+        let id = parsed.path_segments()?.find(|s| !s.is_empty())?;
+        return is_video_id(id).then(|| id.to_string());
+    }
+    if host == "youtube.com" || host.ends_with(".youtube.com") {
+        if let Some(v) = parsed
+            .query_pairs()
+            .find(|(k, _)| k == "v")
+            .map(|(_, v)| v.to_string())
+            .filter(|v| is_video_id(v))
+        {
+            return Some(v);
+        }
+        let segs: Vec<&str> = parsed.path_segments()?.filter(|s| !s.is_empty()).collect();
+        for pair in segs.windows(2) {
+            if matches!(pair[0], "shorts" | "live" | "embed" | "v") && is_video_id(pair[1]) {
+                return Some(pair[1].to_string());
+            }
+        }
+    }
+    None
+}
+
+fn canonical_youtube(url: &str) -> String {
+    youtube_id(url)
+        .map(|id| format!("https://www.youtube.com/watch?v={id}"))
+        .unwrap_or_else(|| url.trim().to_string())
+}
+
+fn youtube_oembed(agent: &ureq::Agent, canonical: &str) -> Result<(String, String), String> {
+    let q = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("url", canonical)
+        .append_pair("format", "json")
+        .finish();
+    let text = http_get_text(agent, &format!("https://www.youtube.com/oembed?{q}"))?;
+    let v: serde_json::Value =
+        serde_json::from_str(&text).map_err(|e| format!("oembed json: {e}"))?;
+    let title = v
+        .get("title")
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if title.is_empty() {
+        return Err("oembed tanpa judul".into());
+    }
+    let author = v
+        .get("author_name")
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    Ok((title, author))
+}
+
+fn audio_magic(data: &[u8]) -> bool {
+    data.starts_with(b"ID3")
+        || data.starts_with(b"OggS")
+        || data.get(4..8) == Some(b"ftyp")
+        || (data.starts_with(b"RIFF") && data.get(8..12) == Some(b"WAVE"))
+        || data.starts_with(&[0x1a, 0x45, 0xdf, 0xa3])
+        || (data.len() >= 2 && data[0] == 0xff && data[1] & 0xe0 == 0xe0)
+}
+
+fn is_bot_check(err: &str) -> bool {
+    let low = err.to_lowercase();
+    low.contains("confirm you") && low.contains("bot")
+}
+
+fn download_audio_savetube(url: &str, dir: &Path) -> Result<PathBuf, String> {
+    let http = UreqHttp::new();
+    let info = savetube_download(&http, url, "128").map_err(|e| e.message)?;
+    let dl = info
+        .get("downloadUrl")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|u| u.starts_with("http"))
+        .ok_or("URL audio SaveTube kosong")?
+        .to_string();
+    let res = http
+        .call(
+            &HttpCall::get(&dl)
+                .header("user-agent", UA_AUDIO)
+                .header("range", "bytes=0-")
+                .with_timeout(180_000),
+        )
+        .map_err(|e| e.message)?;
+    let data = res.body.bytes();
+    if !audio_magic(data) {
+        return Err("respons SaveTube bukan audio".into());
+    }
+    let path = dir.join("audio-fallback.mp3");
+    std::fs::write(&path, data).map_err(|e| format!("tulis audio fallback: {e}"))?;
+    Ok(path)
+}
+
+fn resolve_youtube_meta(
+    yt_dlp: &Path,
+    canonical: &str,
+) -> Result<(String, String, Option<f64>), String> {
+    let mut args = vec!["--no-warnings".into(), "--no-playlist".into()];
+    args.extend(cookie_args());
+    args.extend(["--dump-single-json".into(), canonical.into()]);
+    let out = run_cmd(yt_dlp, &args, Duration::from_secs(60), &[])?;
+    let info: serde_json::Value =
+        serde_json::from_slice(&out).map_err(|e| format!("yt-dlp json: {e}"))?;
+    let title = info
+        .get("title")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let clean = if let (Some(t), Some(a)) = (
+        info.get("track").and_then(|v| v.as_str()),
+        info.get("artist").and_then(|v| v.as_str()),
+    ) {
+        clean_title(&format!("{t} {a}"))
+    } else {
+        clean_title(&title)
+    };
+    let dur = info.get("duration").and_then(|v| v.as_f64());
+    Ok((title, clean, dur))
+}
+
 pub fn resolve_song(
     agent: &ureq::Agent,
     yt_dlp: &Path,
     song: &str,
 ) -> Result<ResolvedSong, String> {
     if is_youtube(song) {
-        let mut args = vec!["--no-warnings".into(), "--no-playlist".into()];
-        args.extend(cookie_args());
-        args.extend(["--dump-single-json".into(), song.into()]);
-        let out = run_cmd(yt_dlp, &args, Duration::from_secs(60), &[])?;
-        let info: serde_json::Value =
-            serde_json::from_slice(&out).map_err(|e| format!("yt-dlp json: {e}"))?;
-        let title = info
-            .get("title")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string();
-        let clean = if let (Some(t), Some(a)) = (
-            info.get("track").and_then(|v| v.as_str()),
-            info.get("artist").and_then(|v| v.as_str()),
-        ) {
-            clean_title(&format!("{t} {a}"))
-        } else {
-            clean_title(&title)
-        };
-        let dur = info.get("duration").and_then(|v| v.as_f64());
-        let lyr = search_lyrics(agent, &clean, dur);
-        return Ok(ResolvedSong {
-            url: song.to_string(),
-            title,
-            lyr,
-        });
+        let canonical = canonical_youtube(song);
+        match resolve_youtube_meta(yt_dlp, &canonical) {
+            Ok((title, clean, dur)) => {
+                let lyr = search_lyrics(agent, &clean, dur);
+                return Ok(ResolvedSong {
+                    url: canonical,
+                    title,
+                    lyr,
+                });
+            }
+            Err(yt_err) => {
+                let Ok((title, author)) = youtube_oembed(agent, &canonical) else {
+                    return Err(yt_err);
+                };
+                let clean = clean_title(&format!("{title} {author}"));
+                let lyr = search_lyrics(agent, &clean, None);
+                return Ok(ResolvedSong {
+                    url: canonical,
+                    title,
+                    lyr,
+                });
+            }
+        }
     }
     let lyr = search_lyrics(agent, song, None);
     let q = if let Some(l) = &lyr {
@@ -230,7 +364,28 @@ pub fn resolve_song(
         "--dump-single-json".into(),
         format!("ytsearch6:{q}"),
     ]);
-    let out = run_cmd(yt_dlp, &args, Duration::from_secs(60), &[])?;
+    let out = match run_cmd(yt_dlp, &args, Duration::from_secs(60), &[]) {
+        Ok(out) => out,
+        Err(_) => {
+            let http = UreqHttp::new();
+            if let Ok(list) = youtube_search(&http, &q)
+                && let Some(v) = list.first()
+            {
+                let clean = clean_title(&format!("{} {}", v.title, v.author));
+                let lyr = lyr.or_else(|| search_lyrics(agent, &clean, None));
+                return Ok(ResolvedSong {
+                    url: canonical_youtube(&v.url),
+                    title: if v.title.is_empty() {
+                        song.to_string()
+                    } else {
+                        v.title.clone()
+                    },
+                    lyr,
+                });
+            }
+            return Err("yt-dlp gagal mencari lagu di YouTube".into());
+        }
+    };
     let found: serde_json::Value =
         serde_json::from_slice(&out).map_err(|e| format!("yt-dlp json: {e}"))?;
     let bad = [
@@ -334,6 +489,7 @@ pub fn download_audio(yt_dlp: &Path, url: &str, dir: &Path) -> Result<PathBuf, S
                 .into_owned(),
         );
         args.push(url.into());
+        let mut detected_bot = false;
         match run_cmd(yt_dlp, &args, Duration::from_secs(180), &[]) {
             Ok(_) => {
                 if let Ok(rd) = std::fs::read_dir(dir) {
@@ -346,7 +502,10 @@ pub fn download_audio(yt_dlp: &Path, url: &str, dir: &Path) -> Result<PathBuf, S
                 }
                 last_err = "Audio gagal diunduh".into();
             }
-            Err(e) => last_err = e,
+            Err(e) => {
+                detected_bot = is_bot_check(&e);
+                last_err = e;
+            }
         }
         if let Ok(rd) = std::fs::read_dir(dir) {
             for e in rd.flatten() {
@@ -358,7 +517,13 @@ pub fn download_audio(yt_dlp: &Path, url: &str, dir: &Path) -> Result<PathBuf, S
                 }
             }
         }
+        if detected_bot {
+            break;
+        }
         std::thread::sleep(Duration::from_millis(1200 * (a as u64 + 1)));
+    }
+    if let Ok(path) = download_audio_savetube(url, dir) {
+        return Ok(path);
     }
     Err(if last_err.is_empty() {
         "Audio gagal diunduh".into()
@@ -379,6 +544,33 @@ mod tests {
         assert!(is_youtube("https://youtu.be/abc"));
         assert!(!is_youtube("https://example.com"));
     }
+    #[test]
+    fn youtube_urls_canonicalize() {
+        assert_eq!(
+            canonical_youtube("https://youtu.be/pjhOjHDX0A8?si=x"),
+            "https://www.youtube.com/watch?v=pjhOjHDX0A8"
+        );
+        assert_eq!(
+            canonical_youtube("https://www.youtube.com/shorts/pjhOjHDX0A8"),
+            "https://www.youtube.com/watch?v=pjhOjHDX0A8"
+        );
+        assert_eq!(
+            canonical_youtube("https://music.youtube.com/watch?v=pjhOjHDX0A8"),
+            "https://www.youtube.com/watch?v=pjhOjHDX0A8"
+        );
+    }
+
+    #[test]
+    fn bot_check_and_audio_magic_detected() {
+        assert!(is_bot_check(
+            "ERROR: [youtube] x: Sign in to confirm you’re not a bot."
+        ));
+        assert!(!is_bot_check("ERROR: video unavailable"));
+        assert!(audio_magic(b"ID3\x04\0\0"));
+        assert!(audio_magic(b"\0\0\0\x18ftypM4A "));
+        assert!(!audio_magic(b"<html>not audio</html>"));
+    }
+
     #[test]
     fn share_score_works() {
         assert_eq!(share("hello world", "hello world x"), 1.0);
