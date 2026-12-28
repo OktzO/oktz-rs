@@ -16,10 +16,6 @@ static WORK_SEQ: AtomicU64 = AtomicU64::new(1);
 static CLEANER: OnceLock<()> = OnceLock::new();
 
 enum CleanupKind {
-    Dir {
-        dir: PathBuf,
-        due: Instant,
-    },
     Session {
         sessions: SessionStore,
         key: String,
@@ -43,23 +39,49 @@ fn refund_quota_live(key: &str, sender: &str, day: &str) -> Option<Value> {
     Some(next)
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum WatchAction {
+    /// Session hilang/terganti: buang watch saja, JANGAN hapus dir.
+    /// finish_custom_render menghapus session sebelum render dimulai,
+    /// jadi "session hilang" juga berarti render sedang jalan memakai
+    /// dir itu. Semua jalur sah (batal/expire/selesai) menghapus
+    /// dir-nya sendiri.
+    Drop,
+    Keep,
+    Expire,
+}
+
+fn session_watch_action(current: Option<&Value>, created_ms: i64, now_ms: i64) -> WatchAction {
+    let Some(cur) = current else {
+        return WatchAction::Drop;
+    };
+    let cur_created = cur
+        .get("created_ms")
+        .and_then(Value::as_i64)
+        .unwrap_or(created_ms);
+    if cur_created != created_ms {
+        return WatchAction::Drop;
+    }
+    let last = cur
+        .get("last_ms")
+        .and_then(Value::as_i64)
+        .unwrap_or(cur_created);
+    if now_ms - cur_created > 5 * 60 * 1000 || now_ms - last > 90_000 {
+        WatchAction::Expire
+    } else {
+        WatchAction::Keep
+    }
+}
+
 fn cleaner_loop() {
     loop {
         std::thread::sleep(Duration::from_secs(1));
-        let now = Instant::now();
         let now_ms = now_ms();
         let mut actions = Vec::new();
         if let Ok(mut q) = CLEANUP_QUEUE.lock() {
             let mut keep = Vec::new();
             for item in q.drain(..) {
                 match item {
-                    CleanupKind::Dir { dir, due } => {
-                        if now >= due {
-                            actions.push(CleanupAction::RemoveDir(dir));
-                        } else {
-                            keep.push(CleanupKind::Dir { dir, due });
-                        }
-                    }
                     CleanupKind::Session {
                         sessions,
                         key,
@@ -70,38 +92,26 @@ fn cleaner_loop() {
                         day,
                     } => {
                         let current = sessions.lock().ok().and_then(|m| m.get(&key).cloned());
-                        let Some(cur) = current else {
-                            actions.push(CleanupAction::RemoveDir(dir));
-                            continue;
-                        };
-                        let cur_created = cur
-                            .get("created_ms")
-                            .and_then(Value::as_i64)
-                            .unwrap_or(created_ms);
-                        if cur_created != created_ms {
-                            actions.push(CleanupAction::RemoveDir(dir));
-                            continue;
-                        }
-                        let last = cur
-                            .get("last_ms")
-                            .and_then(Value::as_i64)
-                            .unwrap_or(cur_created);
-                        if now_ms - cur_created > 5 * 60 * 1000 || now_ms - last > 90_000 {
-                            if let Ok(mut m) = sessions.lock() {
-                                m.remove(&key);
+                        match session_watch_action(current.as_ref(), created_ms, now_ms) {
+                            WatchAction::Drop => {}
+                            WatchAction::Expire => {
+                                if let Ok(mut m) = sessions.lock() {
+                                    m.remove(&key);
+                                }
+                                refund_quota_live(&qkey, &sender, &day);
+                                actions.push(CleanupAction::RemoveDir(dir));
                             }
-                            refund_quota_live(&qkey, &sender, &day);
-                            actions.push(CleanupAction::RemoveDir(dir));
-                        } else {
-                            keep.push(CleanupKind::Session {
-                                sessions,
-                                key,
-                                created_ms,
-                                dir,
-                                qkey,
-                                sender,
-                                day,
-                            });
+                            WatchAction::Keep => {
+                                keep.push(CleanupKind::Session {
+                                    sessions,
+                                    key,
+                                    created_ms,
+                                    dir,
+                                    qkey,
+                                    sender,
+                                    day,
+                                });
+                            }
                         }
                     }
                 }
@@ -133,16 +143,6 @@ fn ensure_cleaner() {
             .name("lyric-cleaner".into())
             .spawn(cleaner_loop);
     });
-}
-
-fn enqueue_dir_cleanup(dir: PathBuf) {
-    ensure_cleaner();
-    if let Ok(mut q) = CLEANUP_QUEUE.lock() {
-        q.push(CleanupKind::Dir {
-            dir,
-            due: Instant::now() + Duration::from_secs(120),
-        });
-    }
 }
 
 fn enqueue_session_watch(
@@ -373,8 +373,16 @@ fn jid_user_part(jid: &str) -> &str {
         .unwrap_or(jid)
 }
 
-fn schedule_cleanup(dir: PathBuf) {
-    enqueue_dir_cleanup(dir);
+/// Baca video hasil ke memori lalu hapus work dir saat itu juga.
+/// File temp tidak pernah disimpan: tidak ada lagi tunda 120 detik
+/// yang menahan audio/gambar/video di temp sistem.
+fn read_output_and_delete(dir: &Path, out: &Path) -> Result<Vec<u8>, String> {
+    let data = std::fs::read(out).map_err(|e| format!("baca output: {e}"));
+    let _ = std::fs::remove_dir_all(dir);
+    match data {
+        Ok(v) if v.is_empty() => Err("output kosong".into()),
+        other => other,
+    }
 }
 
 fn caption(result: &JobResult, template: Template) -> String {
@@ -409,7 +417,9 @@ fn execute_child(request: &JobRequest) -> Result<JobResult, String> {
 }
 
 fn sweep_temp() {
-    oktz_lyric::sweep_stale_job_dirs(&std::env::temp_dir(), Duration::from_secs(24 * 3600));
+    // 1 jam: job sah maksimum ~27 menit, sisanya yatim/bocoran lama
+    // (termasuk _MEI* extract yt-dlp) langsung dihapus.
+    oktz_lyric::sweep_stale_job_dirs(&std::env::temp_dir(), Duration::from_secs(3600));
 }
 
 pub(crate) fn run_lyric_command(ctx: &Ctx, template: Template) -> Reply {
@@ -545,6 +555,7 @@ pub(crate) fn run_lyric_command(ctx: &Ctx, template: Template) -> Reply {
         };
         drop(_guard);
         let need = result.need_images.unwrap_or(1).max(1);
+        let created_ms = now_ms();
         let session = json!({
             "template": template,
             "work_dir": work_dir.to_string_lossy(),
@@ -552,8 +563,8 @@ pub(crate) fn run_lyric_command(ctx: &Ctx, template: Template) -> Reply {
             "count": 0,
             "paths": Vec::<String>::new(),
             "owner": ctx.sender,
-            "created_ms": now_ms(),
-            "last_ms": now_ms(),
+            "created_ms": created_ms,
+            "last_ms": created_ms,
             "quota_key": key,
             "quota_sender": reservation.sender,
             "quota_day": reservation.day,
@@ -568,7 +579,6 @@ pub(crate) fn run_lyric_command(ctx: &Ctx, template: Template) -> Reply {
             "fps": spec.fps,
             "offset": spec.offset,
         });
-        let created_ms = now_ms();
         if let Ok(mut s) = ctx.sessions.lock() {
             s.insert(skey.clone(), session);
         }
@@ -615,8 +625,14 @@ pub(crate) fn run_lyric_command(ctx: &Ctx, template: Template) -> Reply {
         return child_error("output kosong".into()).with_mutation(refunded);
     };
     let cap = caption(&result, template);
-    schedule_cleanup(work_dir);
-    Reply::video(MediaSource::path(out.to_string_lossy()), cap)
+    let video = match read_output_and_delete(&work_dir, &out) {
+        Ok(v) => v,
+        Err(e) => {
+            let refunded = refund_from_fields(ctx, key, &reservation.sender, &reservation.day);
+            return child_error(e).with_mutation(refunded);
+        }
+    };
+    Reply::video(MediaSource::bytes(video), cap)
         .with_mutation(quota_mutation_store(reservation.key, reservation.store))
 }
 
@@ -756,11 +772,26 @@ fn finish_custom_render(ctx: &Ctx, key: &str, session: &Value, dir: &PathBuf) ->
         let refunded = refund_from_fields(ctx, key, sender, day);
         return child_error("output kosong".into()).with_mutation(refunded);
     };
-    schedule_cleanup(dir.clone());
-    Reply::video(
-        MediaSource::path(out.to_string_lossy()),
-        caption(&result, template),
-    )
+    let cap = caption(&result, template);
+    match read_output_and_delete(&dir, &out) {
+        Ok(video) => Reply::video(MediaSource::bytes(video), cap),
+        Err(e) => {
+            let key = session
+                .get("quota_key")
+                .and_then(Value::as_str)
+                .unwrap_or("lyricQuota");
+            let sender = session
+                .get("quota_sender")
+                .and_then(Value::as_str)
+                .unwrap_or(&ctx.sender);
+            let day = session
+                .get("quota_day")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let refunded = refund_from_fields(ctx, key, sender, day);
+            child_error(e).with_mutation(refunded)
+        }
+    }
 }
 
 #[oktz_plugin_api::answer_handler]
@@ -1020,6 +1051,44 @@ mod tests {
         assert_eq!(tk_size_fps_from(Some("1279x719"), None), (1278, 718, 60));
         assert_eq!(tk_size_fps_from(Some("abc"), Some("30.5")), (1280, 720, 60));
         assert_eq!(tk_size_fps_from(Some("1920x1920"), None), (1280, 720, 60));
+    }
+
+    #[test]
+    fn session_watch_never_deletes_on_missing_or_replaced() {
+        // session hilang = render custom sedang jalan: jangan hapus dir
+        assert_eq!(session_watch_action(None, 1000, 2000), WatchAction::Drop);
+        let replaced = json!({"created_ms": 9999, "last_ms": 9999});
+        assert_eq!(
+            session_watch_action(Some(&replaced), 1000, 2000),
+            WatchAction::Drop
+        );
+        let alive = json!({"created_ms": 1000, "last_ms": 1500});
+        assert_eq!(
+            session_watch_action(Some(&alive), 1000, 2000),
+            WatchAction::Keep
+        );
+        assert_eq!(
+            session_watch_action(Some(&alive), 1000, 1000 + 5 * 60 * 1000 + 1),
+            WatchAction::Expire
+        );
+        let idle = json!({"created_ms": 1000, "last_ms": 1000});
+        assert_eq!(
+            session_watch_action(Some(&idle), 1000, 1000 + 90_001),
+            WatchAction::Expire
+        );
+    }
+
+    #[test]
+    fn output_read_then_dir_deleted_immediately() {
+        let dir = std::env::temp_dir().join(format!("oktz-lyric-out-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("tmp/_MEI123")).unwrap();
+        std::fs::write(dir.join("audio.m4a"), b"audio").unwrap();
+        let out = dir.join("out.mp4");
+        std::fs::write(&out, b"video-bytes").unwrap();
+        let data = read_output_and_delete(&dir, &out).unwrap();
+        assert_eq!(data, b"video-bytes");
+        assert!(!dir.exists(), "work dir harus langsung terhapus");
     }
 
     #[test]

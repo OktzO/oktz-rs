@@ -270,6 +270,16 @@ fn is_bot_check(err: &str) -> bool {
     low.contains("confirm you") && low.contains("bot")
 }
 
+/// Temp penuh: yt-dlp standalone gagal mengekstrak dirinya sendiri
+/// (PyInstaller) atau tulis file kena ENOSPC. Retry client lain hanya
+/// mengulang extract ke filesystem yang sama-sama penuh, jadi langsung
+/// berhenti dan jatuh ke fallback.
+fn is_temp_full(err: &str) -> bool {
+    let low = err.to_lowercase();
+    low.contains("no space left")
+        || (low.contains("failed to extract") && low.contains("decompression"))
+}
+
 fn fetch_audio_with(http: &UreqHttp, url: &str, referer: Option<&str>) -> Result<Vec<u8>, String> {
     let mut call = HttpCall::get(url)
         .header("user-agent", UA_AUDIO)
@@ -644,6 +654,7 @@ pub fn download_audio(yt_dlp: &Path, url: &str, dir: &Path) -> Result<PathBuf, S
         );
         args.push(url.into());
         let mut detected_bot = false;
+        let mut temp_full = false;
         match run_cmd(yt_dlp, &args, Duration::from_secs(180), &[]) {
             Ok(_) => {
                 if let Ok(rd) = std::fs::read_dir(dir) {
@@ -658,6 +669,7 @@ pub fn download_audio(yt_dlp: &Path, url: &str, dir: &Path) -> Result<PathBuf, S
             }
             Err(e) => {
                 detected_bot = is_bot_check(&e);
+                temp_full = is_temp_full(&e);
                 last_err = e;
             }
         }
@@ -671,7 +683,7 @@ pub fn download_audio(yt_dlp: &Path, url: &str, dir: &Path) -> Result<PathBuf, S
                 }
             }
         }
-        if detected_bot {
+        if detected_bot || temp_full {
             break;
         }
         std::thread::sleep(Duration::from_millis(1200 * (a as u64 + 1)));
@@ -696,6 +708,18 @@ pub fn download_audio(yt_dlp: &Path, url: &str, dir: &Path) -> Result<PathBuf, S
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn temp_full_detection() {
+        assert!(is_temp_full(
+            "[PYI-592:ERROR] Failed to extract Cryptodome/Cipher/_ARC4.abi3.so: decompression resulted in return code -1"
+        ));
+        assert!(is_temp_full(
+            "tulis audio fallback: No space left on device (os error 28)"
+        ));
+        assert!(!is_temp_full("Sign in to confirm you're not a bot"));
+        assert!(!is_temp_full("HTTP Error 403: Forbidden"));
+    }
+
     #[test]
     fn clean_title_strips_noise() {
         assert_eq!(

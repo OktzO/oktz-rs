@@ -14,7 +14,20 @@ pub fn spawn_job(exe: &Path, request: &JobRequest, timeout: Duration) -> Result<
     let data = serde_json::to_vec(request).map_err(|e| format!("serialize request: {e}"))?;
     std::fs::write(&req_path, data).map_err(|e| format!("write request: {e}"))?;
 
+    // TMPDIR child di dalam work dir job: extract PyInstaller yt-dlp
+    // (_MEIxxxxxx), temp gallery-dl/ffmpeg/python semua mendarat di sana
+    // dan ikut terhapus bersama work dir. Tanpa ini _MEI* bocor ke
+    // temp sistem setiap proses dibunuh (timeout/OOM) dan tidak pernah
+    // disapu siapa pun sampai temp penuh (ENOSPC walau disk lega).
+    let tmp_dir = work_dir.join("tmp");
+    if let Err(e) = std::fs::create_dir_all(&tmp_dir) {
+        let _ = std::fs::remove_dir_all(work_dir);
+        return Err(format!("create tmp dir: {e}"));
+    }
     let mut cmd = Command::new(exe);
+    cmd.env("TMPDIR", &tmp_dir)
+        .env("TMP", &tmp_dir)
+        .env("TEMP", &tmp_dir);
     cmd.arg("__lyric-job").arg(&req_path);
     cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -100,18 +113,6 @@ pub fn spawn_job(exe: &Path, request: &JobRequest, timeout: Duration) -> Result<
     }
 }
 
-fn pid_alive(pid: u32) -> bool {
-    #[cfg(unix)]
-    unsafe {
-        return libc::kill(pid as i32, 0) == 0;
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = pid;
-        false
-    }
-}
-
 pub fn sweep_stale_job_dirs(root: &Path, max_age: Duration) {
     let Ok(rd) = std::fs::read_dir(root) else {
         return;
@@ -120,7 +121,11 @@ pub fn sweep_stale_job_dirs(root: &Path, max_age: Duration) {
         let path = entry.path();
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        if !name.starts_with("oktz-lyric-") {
+        // oktz-lyric-*: work dir job kita. _MEI*: sisa extract
+        // PyInstaller yt-dlp lama yang bocor sebelum TMPDIR diarahkan
+        // ke work dir (atau dari plugin lain). Keduanya sampah temp:
+        // langsung hapus begitu cukup tua, jangan pernah disimpan.
+        if !name.starts_with("oktz-lyric-") && !name.starts_with("_MEI") {
             continue;
         }
         let Ok(meta) = entry.metadata() else {
@@ -130,14 +135,11 @@ pub fn sweep_stale_job_dirs(root: &Path, max_age: Duration) {
             continue;
         };
         let age = modified.elapsed().unwrap_or_default();
-        let pid = name
-            .trim_start_matches("oktz-lyric-")
-            .split('-')
-            .next()
-            .and_then(|s| s.parse::<u32>().ok());
-        let stale = age > max_age
-            || (pid.map(|p| !pid_alive(p)).unwrap_or(false) && age > Duration::from_secs(300));
-        if stale {
+        // Umur saja yang menentukan. Pid di nama dir adalah pid bot
+        // induk yang tetap hidup, jadi cek pid menahan dir yatim sampai
+        // 24 jam. Job sah maksimum ~27 menit (render 20 + custom 5 +
+        // kirim), jadi max_age 1 jam dari pemanggil sudah aman.
+        if age > max_age {
             let _ = std::fs::remove_dir_all(&path);
         }
     }
@@ -278,6 +280,58 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         }
         assert!(dead, "PDEATHSIG child still alive");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn spawn_job_tmpdir_inside_work_dir() {
+        let root = std::env::temp_dir().join(format!("oktz-lyric-tmpdir-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = root.join("oktz-lyric-job");
+        std::fs::create_dir_all(&dir).unwrap();
+        let seen = root.join("seen-tmpdir.txt");
+        let fake = root.join("fake.sh");
+        // $2 = request.json di work dir; result.json ditulis di sebelahnya
+        let script = format!(
+            "#!/bin/sh\necho \"$TMPDIR\" > \"{}\"\nmkdir -p \"$TMPDIR/_MEI999\"\nd=$(dirname \"$2\")\nprintf '%s' '{{\"output\":null,\"title\":\"t\",\"theme\":\"\",\"source\":\"\",\"sync_ok\":null,\"duration\":1.0,\"need_images\":null,\"probe_path\":null}}' > \"$d/result.json\"\n",
+            seen.display()
+        );
+        fake_script(&fake, &script);
+        let r = req(&dir);
+        spawn_job(&fake, &r, Duration::from_secs(5)).unwrap();
+        let seen = std::fs::read_to_string(&seen).unwrap();
+        assert_eq!(seen.trim(), dir.join("tmp").to_string_lossy());
+        assert!(dir.join("tmp/_MEI999").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn sweep_deletes_old_job_and_mei_dirs_only() {
+        let root = std::env::temp_dir().join(format!("oktz-lyric-sweep-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for name in [
+            "oktz-lyric-1-2-3",
+            "_MEIabc123",
+            "oktz-lyric-young",
+            "lainnya",
+        ] {
+            std::fs::create_dir_all(root.join(name)).unwrap();
+            std::fs::write(root.join(name).join("f"), b"x").unwrap();
+        }
+        // tua-kan tiga pertama lewat touch -d (mtime dir)
+        for name in ["oktz-lyric-1-2-3", "_MEIabc123", "lainnya"] {
+            let st = std::process::Command::new("touch")
+                .args(["-d", "2 hours ago"])
+                .arg(root.join(name))
+                .status()
+                .unwrap();
+            assert!(st.success());
+        }
+        sweep_stale_job_dirs(&root, Duration::from_secs(3600));
+        assert!(!root.join("oktz-lyric-1-2-3").exists());
+        assert!(!root.join("_MEIabc123").exists());
+        assert!(root.join("oktz-lyric-young").exists());
+        assert!(root.join("lainnya").exists());
         let _ = std::fs::remove_dir_all(&root);
     }
 }
