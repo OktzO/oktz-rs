@@ -7,10 +7,13 @@ use serde::{Deserialize, Serialize};
 use crate::exec::run_cmd;
 use crate::input::{LrcLine, parse_lrc};
 use oktz_plugin_api::{HttpCall, HttpGet, UreqHttp};
-use oktz_scraper::playytmp3::{savetube_download, youtube_search};
+use oktz_scraper::playytmp3::{savetube_download, youtube_search, ytmp3ing_download};
+use serde_json::Value;
 
 const UA_AUDIO: &str =
     "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/130 Mobile Safari/537.36";
+const UA_BROWSER: &str =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Lyrics {
@@ -267,31 +270,182 @@ fn is_bot_check(err: &str) -> bool {
     low.contains("confirm you") && low.contains("bot")
 }
 
-fn download_audio_savetube(url: &str, dir: &Path) -> Result<PathBuf, String> {
+fn fetch_audio_with(http: &UreqHttp, url: &str, referer: Option<&str>) -> Result<Vec<u8>, String> {
+    let mut call = HttpCall::get(url)
+        .header("user-agent", UA_AUDIO)
+        .header("range", "bytes=0-")
+        .with_timeout(180_000);
+    if let Some(r) = referer {
+        call = call.header("referer", r);
+    }
+    let res = http.call(&call).map_err(|e| e.message)?;
+    let data = res.body.bytes();
+    if !audio_magic(data) {
+        return Err("respons bukan audio".into());
+    }
+    Ok(data.to_vec())
+}
+
+fn api_json(http: &UreqHttp, call: HttpCall) -> Result<Value, String> {
+    let res = http.call(&call).map_err(|e| e.message)?;
+    if !(200..300).contains(&res.status) {
+        return Err(format!("HTTP {}", res.status));
+    }
+    serde_json::from_slice(res.body.bytes()).map_err(|e| format!("json: {e}"))
+}
+
+fn audio_url_from_json(v: &Value) -> Option<String> {
+    let body = v.get("result").filter(|r| r.is_object()).unwrap_or(v);
+    for key in ["download_url", "downloadUrl", "url", "dl", "download"] {
+        let Some(u) = body.get(key).and_then(Value::as_str).map(str::trim) else {
+            continue;
+        };
+        if u.starts_with("https://") || u.starts_with("http://") {
+            return Some(u.to_string());
+        }
+    }
+    None
+}
+
+fn backend_savetube(url: &str, _id: &str) -> Result<Vec<u8>, String> {
     let http = UreqHttp::new();
     let info = savetube_download(&http, url, "128").map_err(|e| e.message)?;
     let dl = info
         .get("downloadUrl")
-        .and_then(|v| v.as_str())
+        .and_then(Value::as_str)
         .map(str::trim)
         .filter(|u| u.starts_with("http"))
-        .ok_or("URL audio SaveTube kosong")?
-        .to_string();
-    let res = http
-        .call(
-            &HttpCall::get(&dl)
-                .header("user-agent", UA_AUDIO)
-                .header("range", "bytes=0-")
-                .with_timeout(180_000),
-        )
-        .map_err(|e| e.message)?;
-    let data = res.body.bytes();
-    if !audio_magic(data) {
-        return Err("respons SaveTube bukan audio".into());
+        .ok_or("URL kosong")?;
+    fetch_audio_with(&http, dl, None)
+}
+
+fn backend_innertube(_url: &str, id: &str) -> Result<Vec<u8>, String> {
+    if id.is_empty() {
+        return Err("id kosong".into());
     }
-    let path = dir.join("audio-fallback.mp3");
-    std::fs::write(&path, data).map_err(|e| format!("tulis audio fallback: {e}"))?;
-    Ok(path)
+    let http = UreqHttp::new();
+    let fmt = oktz_scraper::ytplayer::resolve_audio(&http, id).map_err(|e| e.message)?;
+    fetch_audio_with(&http, &fmt.url, None)
+}
+
+fn backend_ytdl(url: &str, _id: &str) -> Result<Vec<u8>, String> {
+    let http = UreqHttp::new();
+    let v = oktz_scraper::ytdl::ytdl(&http, url, Some("mp3")).map_err(|e| e.message)?;
+    if v.get("status").and_then(Value::as_bool) != Some(true) {
+        let m = v
+            .get("mess")
+            .and_then(Value::as_str)
+            .unwrap_or("status false");
+        return Err(m.chars().take(80).collect());
+    }
+    let dl = audio_url_from_json(&v).ok_or("URL kosong")?;
+    fetch_audio_with(&http, &dl, None)
+}
+
+fn backend_ytmp3ing(url: &str, _id: &str) -> Result<Vec<u8>, String> {
+    let http = UreqHttp::new();
+    let v = ytmp3ing_download(&http, url).map_err(|e| e.message)?;
+    let dl = audio_url_from_json(&v).ok_or("URL kosong")?;
+    fetch_audio_with(&http, &dl, Some("https://ytmp3.ing/"))
+}
+
+fn backend_yotomp3(url: &str, _id: &str) -> Result<Vec<u8>, String> {
+    let http = UreqHttp::new();
+    let v = api_json(
+        &http,
+        HttpCall::post("https://yotomp3.com/convert")
+            .header("user-agent", UA_BROWSER)
+            .json(&serde_json::json!({ "youtube_input": url }))
+            .with_timeout(45_000),
+    )?;
+    let nama = v
+        .get("filename")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or("filename kosong")?;
+    let dl = format!("https://yotomp3.com/download-file/{nama}");
+    fetch_audio_with(&http, &dl, Some("https://yotomp3.com/"))
+}
+
+fn backend_izuka(url: &str, _id: &str) -> Result<Vec<u8>, String> {
+    let http = UreqHttp::new();
+    let q = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("url", url)
+        .finish();
+    let v = api_json(
+        &http,
+        HttpCall::get(format!("https://my.izuka-api.xyz/api/downloader/ytmp3?{q}"))
+            .header("user-agent", UA_BROWSER)
+            .with_timeout(45_000),
+    )?;
+    if v.get("status").and_then(Value::as_bool) != Some(true) {
+        return Err("status false".into());
+    }
+    let dl = audio_url_from_json(&v).ok_or("URL kosong")?;
+    fetch_audio_with(&http, &dl, None)
+}
+
+fn backend_nexray(url: &str, _id: &str) -> Result<Vec<u8>, String> {
+    let http = UreqHttp::new();
+    let q = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("url", url)
+        .finish();
+    let v = api_json(
+        &http,
+        HttpCall::get(format!("https://api.nexray.eu.cc/downloader/ytmp3?{q}"))
+            .header("user-agent", UA_BROWSER)
+            .with_timeout(45_000),
+    )?;
+    if v.get("status").and_then(Value::as_bool) != Some(true) {
+        return Err("status false".into());
+    }
+    let dl = audio_url_from_json(&v).ok_or("URL kosong")?;
+    fetch_audio_with(&http, &dl, None)
+}
+
+type AudioBackend = fn(&str, &str) -> Result<Vec<u8>, String>;
+
+fn download_audio_fallbacks(url: &str, dir: &Path) -> Result<PathBuf, String> {
+    let id = youtube_id(url).unwrap_or_default();
+    let backends: [(&str, AudioBackend); 7] = [
+        ("savetube", backend_savetube),
+        ("innertube", backend_innertube),
+        ("ytdl", backend_ytdl),
+        ("ytmp3ing", backend_ytmp3ing),
+        ("yotomp3", backend_yotomp3),
+        ("izuka", backend_izuka),
+        ("nexray", backend_nexray),
+    ];
+    let (tx, rx) = std::sync::mpsc::channel();
+    for (name, f) in backends {
+        let tx = tx.clone();
+        let url = url.to_string();
+        let id = id.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send((name, f(&url, &id)));
+        });
+    }
+    drop(tx);
+    let mut errs = Vec::new();
+    for (name, res) in rx {
+        match res {
+            Ok(data) => {
+                let path = dir.join("audio-fallback.mp3");
+                std::fs::write(&path, data).map_err(|e| format!("tulis audio fallback: {e}"))?;
+                return Ok(path);
+            }
+            Err(e) => {
+                let msg: String = e.chars().take(70).collect();
+                errs.push(format!("{name}: {msg}"));
+            }
+        }
+    }
+    Err(if errs.is_empty() {
+        "semua backend gagal".into()
+    } else {
+        errs.join("; ")
+    })
 }
 
 fn resolve_youtube_meta(
@@ -522,14 +676,21 @@ pub fn download_audio(yt_dlp: &Path, url: &str, dir: &Path) -> Result<PathBuf, S
         }
         std::thread::sleep(Duration::from_millis(1200 * (a as u64 + 1)));
     }
-    if let Ok(path) = download_audio_savetube(url, dir) {
-        return Ok(path);
+    match download_audio_fallbacks(url, dir) {
+        Ok(path) => Ok(path),
+        Err(fb) => {
+            let yt = if last_err.is_empty() {
+                "Audio gagal diunduh".to_string()
+            } else if is_bot_check(&last_err) {
+                "yt-dlp kena bot check".to_string()
+            } else {
+                last_err.chars().take(120).collect()
+            };
+            Err(format!(
+                "Audio gagal diunduh (yt-dlp: {yt}; fallback: {fb})"
+            ))
+        }
     }
-    Err(if last_err.is_empty() {
-        "Audio gagal diunduh".into()
-    } else {
-        last_err
-    })
 }
 
 #[cfg(test)]
