@@ -29,7 +29,7 @@ fn bantuan(prefix: &str) -> String {
     is_group = false,
     is_private = false,
     is_owner = false,
-    is_premium = false,
+    is_premium = true,
     is_admin = false,
     is_bot_admin = false
 )]
@@ -261,7 +261,7 @@ mod tests {
         assert_eq!(p.meta.category, "ai");
         assert_eq!(p.meta.cooldown, 30);
         assert_eq!(p.meta.energi, 1);
-        assert!(!p.meta.is_premium);
+        assert!(p.meta.is_premium);
         assert!(p.meta.is_enabled);
     }
 
