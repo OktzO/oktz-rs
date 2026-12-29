@@ -79,7 +79,17 @@ fn kartu_interactive_proto(
     interactive.interactive_message = Some(ImOneof::NativeFlowMessage(Box::new({
         let mut nf = wa::message::interactive_message::NativeFlowMessage::default();
         nf.buttons = buttons;
-        nf.message_params_json = kartu.params.as_ref().map(|p| p.json());
+        // Bentuk kanonis nativeFlow (contoh payload bisnis/Baileys):
+        // `messageVersion: 1` selalu, `messageParamsJson` selalu string JSON
+        // (`"{}"` bila kartu tanpa params), bukan field absen.
+        nf.message_version = Some(1);
+        nf.message_params_json = Some(
+            kartu
+                .params
+                .as_ref()
+                .map(|p| p.json())
+                .unwrap_or_else(|| "{}".to_string()),
+        );
         nf
     })));
     // Footer hanya dikirim saat model menyediakannya.
@@ -155,13 +165,9 @@ pub fn carousel_to_message(
         .enumerate()
         .map(|(i, card)| {
             let media = card_media.get(i).and_then(Clone::clone);
-            let mut proto = kartu_interactive_proto(card, media);
-            if let Some(ImOneof::NativeFlowMessage(nf)) = proto.interactive_message.as_mut()
-                && nf.message_params_json.is_none()
-            {
-                nf.message_params_json = Some("{}".to_string());
-            }
-            proto
+            // `message_version`/`message_params_json` kanonis sudah diisi
+            // `kartu_interactive_proto`.
+            kartu_interactive_proto(card, media)
         })
         .collect();
 
@@ -529,6 +535,127 @@ mod tests {
         assert!(params.contains("bottom_sheet"), "{params}");
     }
 
+    /// Bentuk wire kartu menu V7 persis contoh payload nativeFlow website:
+    /// header title+subtitle+image, body, footer, lalu tombol full-width
+    /// bertumpuk single_select + dua quick_reply, params limited_time_offer.
+    #[test]
+    fn kartu_menu_v7_bentuk_native_flow_kanonis_di_wire() {
+        let daftar = Daftar::baru("ᴅᴀꜰᴛᴀʀ ᴍᴇɴᴜ")
+            .icon("DEFAULT")
+            .bagian(
+                Bagian::baru("⚙️ Menu Utama")
+                    .highlight_label("Sering Dipakai")
+                    .baris(
+                        Baris::baru("🏠 Main Menu", ".menucat main")
+                            .header("Main")
+                            .description("Menu utama bot • 20 fitur"),
+                    ),
+            )
+            .bagian(
+                Bagian::baru("🤖 AI & Teknologi")
+                    .highlight_label("Smart Feature")
+                    .baris(Baris::baru("🤖 Ai Menu", ".menucat ai")),
+            );
+        let kartu = Kartu::baru("body template bot/user info")
+            .footer("Pilih dari tombol di bawah 👇 atau ketik .menucat <kategori>")
+            .header(
+                oktz_plugin_api::kartu::KartuHeader::baru()
+                    .judul("Lyneva Ultra")
+                    .subjudul("https://oktzz.xyz")
+                    .media(oktz_plugin_api::MediaSource::Path {
+                        path: "assets/image/foto.jpeg".into(),
+                        mimetype: None,
+                    }),
+            )
+            .params(json!({
+                "limited_time_offer": {
+                    "text": "Oktz Bots",
+                    "url": "https://oktz.qzz.io",
+                    "copy_code": "Kode Oktz | Lyneva Ultra",
+                    "expiration_time": 1_700_000_000_000_i64,
+                },
+                "bottom_sheet": {
+                    "in_thread_buttons_limit": 1,
+                    "divider_indices": [1, 2, 999],
+                    "list_title": "Please select the menu",
+                    "button_title": "📋 ᴅᴀꜰᴛᴀʀ ᴍᴇɴᴜ",
+                }
+            }))
+            .tombol(Tombol::pilih(&daftar))
+            .tombol(Tombol::balas_cepat("📑 ꜱᴇᴍᴜᴀ ᴍᴇɴᴜ", ".allmenu"))
+            .tombol(Tombol::balas_cepat("👑 ᴏᴡɴᴇʀ", ".owner"));
+        let mut img = wa::message::ImageMessage::default();
+        img.url = Some("https://cdn.example/foto.jpg".into());
+        img.mimetype = Some("image/jpeg".into());
+        let msg = kartu_to_message(
+            &kartu,
+            Some({
+                let mut m = wa::Message::default();
+                m.image_message = MessageField::some(img);
+                m
+            }),
+            None,
+        );
+
+        // Encode+decode: yang dibuktikan bentuk di wire, bukan model kartu.
+        let decoded = whatsapp_rust::waproto::codec::message_decode(&payload(&msg)).unwrap();
+        let im = interactive(&decoded);
+        let header = im.header.as_option().expect("header");
+        assert_eq!(header.title.as_deref(), Some("Lyneva Ultra"));
+        assert_eq!(header.subtitle.as_deref(), Some("https://oktzz.xyz"));
+        assert_eq!(header.has_media_attachment, Some(true));
+        assert!(header.media.is_some(), "header imageMessage");
+        assert_eq!(
+            im.body.as_option().and_then(|b| b.text.as_deref()),
+            Some("body template bot/user info")
+        );
+        assert_eq!(
+            im.footer.as_option().and_then(|f| f.text.as_deref()),
+            Some("Pilih dari tombol di bawah 👇 atau ketik .menucat <kategori>")
+        );
+
+        let flow = native_flow(&decoded);
+        assert_eq!(flow.message_version, Some(1));
+        let params: Value =
+            serde_json::from_str(flow.message_params_json.as_deref().unwrap()).unwrap();
+        assert_eq!(params["limited_time_offer"]["text"], "Oktz Bots");
+        assert_eq!(params["limited_time_offer"]["url"], "https://oktz.qzz.io");
+        assert_eq!(
+            params["limited_time_offer"]["copy_code"],
+            "Kode Oktz | Lyneva Ultra"
+        );
+        // Bottom sheet limit 1 melipat tiga tombol ke satu pembuka sheet.
+        assert_eq!(params["bottom_sheet"]["in_thread_buttons_limit"], 1);
+        assert_eq!(
+            params["bottom_sheet"]["list_title"],
+            "Please select the menu"
+        );
+        assert_eq!(params["bottom_sheet"]["button_title"], "📋 ᴅᴀꜰᴛᴀʀ ᴍᴇɴᴜ");
+
+        let names: Vec<_> = flow
+            .buttons
+            .iter()
+            .map(|b| b.name.as_deref().unwrap_or_default())
+            .collect();
+        assert_eq!(names, ["single_select", "quick_reply", "quick_reply"]);
+        let list: Value =
+            serde_json::from_str(flow.buttons[0].button_params_json.as_deref().unwrap()).unwrap();
+        assert_eq!(list["title"], "ᴅᴀꜰᴛᴀʀ ᴍᴇɴᴜ");
+        assert_eq!(list["sections"][0]["title"], "⚙️ Menu Utama");
+        assert_eq!(list["sections"][0]["highlight_label"], "Sering Dipakai");
+        assert_eq!(list["sections"][0]["rows"][0]["id"], ".menucat main");
+        assert_eq!(list["sections"][1]["highlight_label"], "Smart Feature");
+        for (btn, teks, id) in [
+            (&flow.buttons[1], "📑 ꜱᴇᴍᴜᴀ ᴍᴇɴᴜ", ".allmenu"),
+            (&flow.buttons[2], "👑 ᴏᴡɴᴇʀ", ".owner"),
+        ] {
+            let p: Value =
+                serde_json::from_str(btn.button_params_json.as_deref().unwrap()).unwrap();
+            assert_eq!(p["display_text"], teks);
+            assert_eq!(p["id"], id);
+        }
+    }
+
     #[test]
     fn mention_dari_kartu_masuk_context_info() {
         let kartu = Kartu::baru("body").mention("628@s.whatsapp.net");
@@ -586,6 +713,9 @@ mod tests {
         };
         assert_eq!(nf.buttons.len(), 1);
         assert_eq!(nf.buttons[0].name.as_deref(), Some("quick_reply"));
+        // Kartu carousel ikut bentuk kanonis nativeFlow.
+        assert_eq!(nf.message_version, Some(1));
+        assert_eq!(nf.message_params_json.as_deref(), Some("{}"));
     }
 
     #[test]

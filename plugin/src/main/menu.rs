@@ -717,6 +717,22 @@ fn params_offer(sapaan: &str) -> serde_json::Value {
     })
 }
 
+/// Params varian 7: `limited_time_offer` + `bottom_sheet` limit 1, supaya
+/// di thread hanya tampil satu tombol pembuka sheet dan tiga tombol menu
+/// (Daftar Menu/All Menu/Owner) terlipat di dalamnya — tanpa `bottom_sheet`
+/// ketiganya tampil bertumpuk. `tap_target_configuration` placeholder
+/// varian lain sengaja tidak disalin: belum terbukti perlu untuk sheet.
+fn params_v7(ctx: &Ctx, nama_bot: &str) -> serde_json::Value {
+    let mut params = params_lto(ctx, nama_bot);
+    params["bottom_sheet"] = json!({
+        "in_thread_buttons_limit": 1,
+        "divider_indices": [1, 2, 999],
+        "list_title": "Please select the menu",
+        "button_title": format!("📋 {}", smallcaps(&ctx.tr(mk::RUBBY_LIST_TITLE))),
+    });
+    params
+}
+
 /// `limited_time_offer` varian 7/16 — teks/url/kode dari env `OKTZ_LTO_*`.
 fn params_lto(ctx: &Ctx, nama_bot: &str) -> serde_json::Value {
     json!({
@@ -1262,8 +1278,8 @@ fn varian_7(ctx: &Ctx) -> Reply {
     }
     Reply::interactive(body)
         .with_footer(fill(&ctx.tr(mk::V7_FOOTER), &[("prefix", pref)]))
-        .with_header(header_foto(ctx))
-        .with_params(params_lto(ctx, nama_bot))
+        .with_header(header_v7(ctx, nama_bot))
+        .with_params(params_v7(ctx, nama_bot))
         .with_button_card(InteractiveButton::select(&daftar_menu_v7_list(
             ctx, pref, &kategori,
         )))
@@ -1364,6 +1380,21 @@ fn header_foto(ctx: &Ctx) -> CardHeader {
         Some(foto) => CardHeader::new().image(foto),
         None => CardHeader::new(),
     }
+}
+
+/// Header kanonis nativeFlow varian 7: title nama bot, subtitle website bot
+/// (bila terisi), media gambar `foto`. Aset foto hilang = title/subtitle
+/// tetap tampil, `has_media_attachment` mengikuti ada/tidaknya media.
+fn header_v7(ctx: &Ctx, nama_bot: &str) -> CardHeader {
+    let mut header = CardHeader::new().title(nama_bot);
+    let website = &ctx.config().bot.website;
+    if !website.is_empty() {
+        header = header.subtitle(website.clone());
+    }
+    if let Some(foto) = aset_ada(ctx, "foto", "./assets/image/foto.jpeg") {
+        header = header.image(foto);
+    }
+    header
 }
 
 /// Header gambar `foto` + subtitle nama bot (varian 3).
@@ -1833,6 +1864,21 @@ mod tests {
     }
 
     #[test]
+    fn varian_tujuh_header_title_subtitle_website_tanpa_foto() {
+        // Website terisi jadi subtitle; aset foto tidak ada di ctx_v7,
+        // title/subtitle tetap tampil tanpa media.
+        let mut c = ctx_v7();
+        let mut runtime = (*c.config).clone();
+        runtime.bot.website = "https://oktzz.xyz".into();
+        c.config = std::sync::Arc::new(runtime);
+        let kartu = kartu_pertama(menu(c).without_mutations());
+        let header = kartu.header.as_ref().expect("header");
+        assert_eq!(header.title.as_deref(), Some("Lyneva Ultra"));
+        assert_eq!(header.subtitle.as_deref(), Some("https://oktzz.xyz"));
+        assert!(header.media.is_none(), "foto hilang = tanpa media");
+    }
+
+    #[test]
     fn varian_tujuh_params_lto_header_gambar_dan_tiga_tombol() {
         use oktz_plugin_api::berkas::{Berkas, BerkasPalsu};
 
@@ -1861,9 +1907,29 @@ mod tests {
                 .is_some(),
             "expiration_time harus angka"
         );
+        // Bottom sheet limit 1: satu tombol pembuka di thread, tiga tombol
+        // menu terlipat di sheet (tanpa ini ketiganya tampil bertumpuk).
+        assert_eq!(params["bottom_sheet"]["in_thread_buttons_limit"], 1);
+        assert_eq!(
+            params["bottom_sheet"]["list_title"],
+            "Please select the menu"
+        );
+        assert_eq!(params["bottom_sheet"]["button_title"], "📋 ᴅᴀꜰᴛᴀʀ ᴍᴇɴᴜ");
+        assert_eq!(
+            params["bottom_sheet"]["divider_indices"],
+            json!([1, 2, 999])
+        );
+        assert!(
+            params.get("tap_target_configuration").is_none(),
+            "tanpa placeholder tap_target: {params:?}"
+        );
         let header = kartu.header.as_ref().expect("header");
         assert!(header.media.is_some(), "header gambar foto");
         assert!(!header.video, "bukan header video");
+        // Header kanonis nativeFlow: title nama bot; website kosong di
+        // ctx_v7 = tanpa subtitle.
+        assert_eq!(header.title.as_deref(), Some("Lyneva Ultra"));
+        assert_eq!(header.subtitle, None);
         // Tiga tombol NativeFlow berurutan: daftar menu (list), all menu,
         // owner — dua terakhir single button quick_reply.
         assert_eq!(kartu.buttons.len(), 3);
@@ -2115,6 +2181,8 @@ mod tests {
                 .is_some(),
             "expiration_time harus angka"
         );
+        // V16 tidak ikut bottom_sheet varian 7: params tetap LTO saja.
+        assert!(params.get("bottom_sheet").is_none(), "{params:?}");
         // Baris pertama = semua menu (`.menu all`), berikutnya per kategori.
         let rows = kartu.buttons[0].params.nilai()["sections"][0]["rows"]
             .as_array()

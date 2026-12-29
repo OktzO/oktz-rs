@@ -459,7 +459,13 @@ fn kartu_lokasi(input: &VariantInput<'_>) -> wa::Message {
         b
     });
     inner_msg.context_info = MessageField::some(ci);
-    inner_msg.interactive_message = Some(ImOneof::NativeFlowMessage(Box::default()));
+    inner_msg.interactive_message = Some(ImOneof::NativeFlowMessage(Box::new({
+        // Bentuk kanonis nativeFlow: messageVersion 1 + params "{}".
+        let mut nf = wa::message::interactive_message::NativeFlowMessage::default();
+        nf.message_version = Some(1);
+        nf.message_params_json = Some("{}".into());
+        nf
+    })));
     let mut inner = wa::Message::default();
     inner.message_context_info = MessageField::some(wa::MessageContextInfo::default());
     inner.interactive_message = MessageField::some(inner_msg);
@@ -527,6 +533,9 @@ fn kartu_signup(input: &VariantInput<'_>) -> wa::Message {
             btn.button_params_json = Some("{}".into());
             btn
         }];
+        // Bentuk kanonis nativeFlow: messageVersion 1 + params "{}".
+        nf.message_version = Some(1);
+        nf.message_params_json = Some("{}".into());
         nf
     })));
     let mut inner = wa::Message::default();
@@ -1217,7 +1226,11 @@ mod tests {
         assert_eq!(ci.is_forwarded, Some(true));
         assert_eq!(ci.mentioned_jid, vec!["6289@s.whatsapp.net".to_string()]);
         match im.interactive_message.as_ref().expect("oneof native flow") {
-            ImOneof::NativeFlowMessage(nf) => assert!(nf.buttons.is_empty()),
+            ImOneof::NativeFlowMessage(nf) => {
+                assert!(nf.buttons.is_empty());
+                assert_eq!(nf.message_version, Some(1));
+                assert_eq!(nf.message_params_json.as_deref(), Some("{}"));
+            }
             lain => panic!("varian 7 harus NativeFlowMessage, dapat {lain:?}"),
         }
     }
@@ -1261,6 +1274,8 @@ mod tests {
                 assert_eq!(nf.buttons.len(), 1);
                 assert_eq!(nf.buttons[0].name.as_deref(), Some("inapp_signup"));
                 assert_eq!(nf.buttons[0].button_params_json.as_deref(), Some("{}"));
+                assert_eq!(nf.message_version, Some(1));
+                assert_eq!(nf.message_params_json.as_deref(), Some("{}"));
             }
             lain => panic!("varian 8 harus NativeFlowMessage, dapat {lain:?}"),
         }

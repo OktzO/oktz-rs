@@ -1752,7 +1752,10 @@ fn interactive_tidak_kirim_biz_node_manual() {
     let Some(ImOneof::NativeFlowMessage(nf)) = im.interactive_message.as_ref() else {
         panic!("harus native_flow");
     };
-    assert_eq!(nf.message_params_json, None);
+    // Bentuk kanonis nativeFlow: messageVersion 1 dan params "{}" walau
+    // kartu tanpa params (contoh payload bisnis/Baileys), bukan field absen.
+    assert_eq!(nf.message_version, Some(1));
+    assert_eq!(nf.message_params_json.as_deref(), Some("{}"));
     assert!(nf.buttons.is_empty(), "tanpa interactiveButtons[]");
 }
 
