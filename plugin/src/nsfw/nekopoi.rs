@@ -209,7 +209,7 @@ fn link_berguna(l: &Link) -> bool {
     matches!(
         nama.as_str(),
         "mp4upload" | "pixeldrain" | "mirror" | "zippy" | "mega" | "mediafire" | "googledrive"
-    ) || host_diizinkan(url, &["ouo.io", "ouo.press"])
+    ) || host_diizinkan(url, &["ouo.io", "ouo.press", "sfl.gl"])
 }
 
 fn download_berguna(links: &[Link]) -> Vec<&Link> {
@@ -1136,21 +1136,29 @@ fn unduh_pilihan(ctx: &Ctx, post_ref: &str, idx: usize) -> Reply {
     let label = pilihan.label.trim_start_matches(|c: char| {
         c == '📥' || c == '▶' || c == '\u{fe0f}' || c.is_whitespace()
     });
+    let link_url = if host_diizinkan(&pilihan.url, &["sfl.gl"]) {
+        match oktz_scraper::sfl::resolve(ctx.http.as_ref(), &pilihan.url) {
+            Ok(url) => url,
+            Err(e) => return galat(ctx, &format!("gagal bypass sfl.gl: {}", e.message)),
+        }
+    } else {
+        pilihan.url.clone()
+    };
     let api_key = ctx.config().api_keys.obscura.clone();
-    let mut galat_unduh = if origin_dood(&pilihan.url).is_some() {
-        match unduh_dood(ctx.http.as_ref(), &api_key, &pilihan.url) {
+    let mut galat_unduh = if origin_dood(&link_url).is_some() {
+        match unduh_dood(ctx.http.as_ref(), &api_key, &link_url) {
             Ok(bytes) => return balas_video(&detail, label, bytes),
             Err(e) => e,
         }
     } else {
-        match super::ytdlp::unduh_langsung(&pilihan.url, 480, 95) {
+        match super::ytdlp::unduh_langsung(&link_url, 480, 95) {
             Ok(bytes) => return balas_video(&detail, label, bytes),
             Err(e) => e,
         }
     };
     for s in &streams {
         let url = s.url.trim();
-        if url == pilihan.url || origin_dood(url).is_none() {
+        if url == pilihan.url || url == link_url || origin_dood(url).is_none() {
             continue;
         }
         match unduh_dood(ctx.http.as_ref(), &api_key, url) {
@@ -1244,6 +1252,7 @@ pub fn nekopoi(ctx: Ctx) -> Reply {
 mod tests {
     use super::*;
     use oktz_plugin_api::{HttpBody, HttpError, HttpGet, HttpResponse};
+    use std::collections::VecDeque;
     use std::sync::{Arc, Mutex};
 
     #[derive(Debug)]
@@ -1987,6 +1996,178 @@ mod tests {
         assert_eq!(*http.kunjungan.lock().unwrap(), 2);
     }
 
+    type BalasanAntre = (u16, Vec<u8>, Vec<(String, String)>);
+
+    #[derive(Debug)]
+    struct StubAntre {
+        replies: Mutex<VecDeque<BalasanAntre>>,
+        seen: Mutex<Vec<oktz_plugin_api::HttpCall>>,
+    }
+
+    impl StubAntre {
+        fn new(replies: Vec<(u16, String, Vec<(String, String)>)>) -> Arc<Self> {
+            Arc::new(Self {
+                replies: Mutex::new(
+                    replies
+                        .into_iter()
+                        .map(|(s, b, h)| (s, b.into_bytes(), h))
+                        .collect(),
+                ),
+                seen: Mutex::new(Vec::new()),
+            })
+        }
+    }
+
+    impl HttpGet for StubAntre {
+        fn get(&self, _: &str) -> Result<HttpResponse, HttpError> {
+            unreachable!("lewat HttpCall::call")
+        }
+        fn post_json(&self, _: &str, _: &Value) -> Result<HttpResponse, HttpError> {
+            unreachable!("lewat HttpCall::call")
+        }
+        fn post_form(&self, _: &str, _: &str) -> Result<HttpResponse, HttpError> {
+            unreachable!("lewat HttpCall::call")
+        }
+        fn post_multipart(
+            &self,
+            _: &str,
+            _: &[(&str, HttpBody)],
+        ) -> Result<HttpResponse, HttpError> {
+            unreachable!("lewat HttpCall::call")
+        }
+        fn call(&self, req: &oktz_plugin_api::HttpCall) -> Result<HttpResponse, HttpError> {
+            self.seen.lock().unwrap().push(req.clone());
+            let mut replies = self.replies.lock().unwrap();
+            let (status, body, headers) = if replies.len() > 1 {
+                replies.pop_front().unwrap()
+            } else {
+                replies.front().cloned().unwrap_or_default()
+            };
+            Ok(HttpResponse {
+                status,
+                body: HttpBody::Bytes {
+                    data: Arc::from(body),
+                    mimetype: None,
+                },
+                headers,
+            })
+        }
+    }
+
+    #[test]
+    fn dl_shortlink_sfl_di_bypass_sebelum_unduh_dood() {
+        let detail = r#"{"success":true,"data":{"post_url":"https://nekopoi.care/?p=65088","title":"Video Uji","links":[{"name":"Mp4Upload","quality":"720p","url":"https://sfl.gl/abc"}],"streams":[]}}"#;
+        let gateway = r#"<form action="https://blog.example/go"><input name="ray_id" value="ray"><input name="alias" value="abc"></form>"#;
+        let ready =
+            r#"<script>window.location.href = "https:\/\/playmogo.com\/e\/abcdef";</script>"#;
+        let http = StubAntre::new(vec![
+            (200, detail.to_string(), vec![]),
+            (200, gateway.to_string(), vec![]),
+            (
+                302,
+                String::new(),
+                vec![
+                    ("location".into(), "https://blog.example/a".into()),
+                    ("set-cookie".into(), "XSRF-TOKEN=abc; Path=/".into()),
+                ],
+            ),
+            (200, "<html>a</html>".into(), vec![]),
+            (200, r#"{"step":2}"#.into(), vec![]),
+            (
+                200,
+                r#"{"url":"https://blog.example/ready"}"#.into(),
+                vec![],
+            ),
+            (200, ready.into(), vec![]),
+            (
+                200,
+                r#"<script>$.get("/pass_md5/abc/TOKEN123", function(data){})</script>"#.into(),
+                vec![],
+            ),
+            (200, "https://cdn.test/".into(), vec![]),
+            (200, "VIDEO".into(), vec![]),
+        ]);
+        let c = Ctx {
+            prefix: ".".into(),
+            command: "nekopoi".into(),
+            sender: "628111@s.whatsapp.net".into(),
+            chat: "628111@s.whatsapp.net".into(),
+            http: http.clone(),
+            args: vec!["dl".into(), "65088".into(), "0".into()],
+            text: "dl 65088 0".into(),
+            ..Default::default()
+        };
+        let r = inti((oktz_plugin_api::find("nekopoi").unwrap().handler)(c));
+        let Reply::Video {
+            media: Some(MediaSource::Bytes { data, mimetype }),
+            caption,
+            ..
+        } = r
+        else {
+            panic!("harus video, dapat {r:?}");
+        };
+        assert_eq!(mimetype.as_deref(), Some("video/mp4"));
+        assert_eq!(data.as_ref(), b"VIDEO");
+        assert!(caption.contains("Video Uji"), "{caption}");
+        let seen = http.seen.lock().unwrap();
+        assert_eq!(seen[0].url, "https://oktzofc.cv/api/v1/download/nekopoi");
+        assert_eq!(seen[1].url, "https://sfl.gl/abc");
+        assert!(seen.iter().any(|r| r.url == "https://blog.example/api/go"));
+        assert!(seen.iter().any(|r| r.url.contains("/pass_md5/")));
+    }
+
+    #[test]
+    fn dl_shortlink_sfl_memakai_fallback_izen_saat_cloudflare() {
+        let detail = r#"{"success":true,"data":{"post_url":"https://nekopoi.care/?p=65088","title":"Video Uji","links":[{"name":"Mp4Upload","quality":"720p","url":"https://sfl.gl/abc"}],"streams":[]}}"#;
+        let http = StubAntre::new(vec![
+            (200, detail.to_string(), vec![]),
+            (
+                403,
+                "<html><title>Just a moment...</title></html>".into(),
+                vec![("cf-mitigated".into(), "challenge".into())],
+            ),
+            (
+                200,
+                r#"{"success":true,"data":{"result":{"status":"success","result":"https://playmogo.com/e/abcdef"}}}"#.into(),
+                vec![],
+            ),
+            (
+                200,
+                r#"<script>$.get("/pass_md5/abc/TOKEN123", function(data){})</script>"#.into(),
+                vec![],
+            ),
+            (200, "https://cdn.test/".into(), vec![]),
+            (200, "VIDEO".into(), vec![]),
+        ]);
+        let c = Ctx {
+            prefix: ".".into(),
+            command: "nekopoi".into(),
+            sender: "628111@s.whatsapp.net".into(),
+            chat: "628111@s.whatsapp.net".into(),
+            http: http.clone(),
+            args: vec!["dl".into(), "65088".into(), "0".into()],
+            text: "dl 65088 0".into(),
+            ..Default::default()
+        };
+        let r = inti((oktz_plugin_api::find("nekopoi").unwrap().handler)(c));
+        let Reply::Video {
+            media: Some(MediaSource::Bytes { data, .. }),
+            ..
+        } = r
+        else {
+            panic!("harus video, dapat {r:?}");
+        };
+        assert_eq!(data.as_ref(), b"VIDEO");
+        let seen = http.seen.lock().unwrap();
+        assert_eq!(seen.len(), 6);
+        assert_eq!(seen[1].url, "https://sfl.gl/abc");
+        assert!(
+            seen[2]
+                .url
+                .contains("izenLOL?url=https%3A%2F%2Fsfl.gl%2Fabc")
+        );
+    }
+
     #[test]
     fn id_post_mengutamakan_id_numerik() {
         assert_eq!(
@@ -2026,6 +2207,11 @@ mod tests {
             name: "Mp4Upload".into(),
             quality: "720p".into(),
             url: "https://ouo.io/abc".into()
+        }));
+        assert!(link_berguna(&Link {
+            name: "Mp4Upload".into(),
+            quality: "720p".into(),
+            url: "https://sfl.gl/abc".into()
         }));
         assert!(!link_berguna(&Link {
             name: "Download".into(),

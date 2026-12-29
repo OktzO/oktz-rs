@@ -2614,6 +2614,9 @@ pub struct HttpCall {
     pub terima_semua_status: bool,
     /// Timeout per request dalam ms. `None` = timeout global `UreqHttp`.
     pub timeout_ms: Option<u64>,
+    /// Batas redirect per request; `None` = bawaan klien. `Some(0)` berarti
+    /// redirect dikembalikan apa adanya supaya cookie/Location bisa dibaca.
+    pub max_redirects: Option<u32>,
 }
 
 impl HttpCall {
@@ -2625,7 +2628,13 @@ impl HttpCall {
             body: None,
             terima_semua_status: false,
             timeout_ms: None,
+            max_redirects: None,
         }
+    }
+
+    pub fn tanpa_redirect(mut self) -> Self {
+        self.max_redirects = Some(0);
+        self
     }
 
     /// Terima semua status — lihat catatan di `terima_semua_status`.

@@ -347,12 +347,15 @@ impl UreqHttp {
         })?;
         // Gunakan kembali `self.agent` beserta connection pool & TLS root store
         // daripada membangun `Agent` baru setiap kali `timeout_ms` disetel.
-        if let Some(ms) = req.timeout_ms {
-            permintaan = self
-                .agent
-                .configure_request(permintaan)
-                .timeout_global(Some(std::time::Duration::from_millis(ms)))
-                .build();
+        if req.timeout_ms.is_some() || req.max_redirects.is_some() {
+            let mut cfg = self.agent.configure_request(permintaan);
+            if let Some(ms) = req.timeout_ms {
+                cfg = cfg.timeout_global(Some(std::time::Duration::from_millis(ms)));
+            }
+            if let Some(max) = req.max_redirects {
+                cfg = cfg.max_redirects(max);
+            }
+            permintaan = cfg.build();
         }
         let res = self.agent.run(permintaan).map_err(to_err)?;
         Self::collect(res)
@@ -923,6 +926,37 @@ mod tests {
         assert_eq!(res.status, 200);
         assert_eq!(res.json().unwrap()["token"], "abc");
         handle.join().unwrap();
+    }
+
+    #[test]
+    fn call_tanpa_redirect_mengembalikan_302_dan_location() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let alamat = format!("http://{}", listener.local_addr().unwrap());
+        let handle = std::thread::spawn(move || {
+            let (mut sock, _) = listener.accept().unwrap();
+            let req = baca_permintaan(&mut sock);
+            let resp = "HTTP/1.1 302 Found\r\nlocation: /next\r\ncontent-length: 0\r\nconnection: close\r\n\r\n";
+            sock.write_all(resp.as_bytes()).unwrap();
+            sock.flush().unwrap();
+            req
+        });
+        let http = UreqHttp::baru_uji();
+        let res = http
+            .call(
+                &HttpCall::get(format!("{alamat}/awal"))
+                    .tanpa_redirect()
+                    .terima_semua_status(),
+            )
+            .unwrap();
+        assert_eq!(res.status, 302);
+        let location = res
+            .headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case("location"))
+            .map(|(_, v)| v.as_str());
+        assert_eq!(location, Some("/next"));
+        let req = handle.join().unwrap();
+        assert!(req.starts_with("GET /awal "), "{req}");
     }
 
     #[test]

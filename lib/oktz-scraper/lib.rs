@@ -59,6 +59,7 @@ pub mod removebackground;
 pub mod rinn;
 pub mod seaart;
 pub mod sfiledl;
+pub mod sfl;
 pub mod soundcloud;
 pub mod soundclouddl;
 pub mod spotify;
