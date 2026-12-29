@@ -2441,7 +2441,6 @@ dependencies = [
  "sha2 0.11.3",
  "tokio",
  "tracing",
- "ureq",
 ]
 
 [[package]]
@@ -2467,6 +2466,7 @@ dependencies = [
  "cbc",
  "chrono",
  "hmac 0.12.1",
+ "libc",
  "md-5 0.10.6",
  "oktz-plugin-api",
  "rand 0.9.5",
@@ -2475,6 +2475,7 @@ dependencies = [
  "serde_json",
  "sha1 0.10.7",
  "sha2 0.10.9",
+ "ureq",
 ]
 
 [[package]]

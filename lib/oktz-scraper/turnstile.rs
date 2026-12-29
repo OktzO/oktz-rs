@@ -127,6 +127,9 @@ impl Drop for Penjaga {
     }
 }
 
+const CONSOLE_INJECT: &str =
+    "for(const n of ['log','warn','error','info','debug'])console[n]=()=>{};";
+
 fn jalankan_biner(
     biner: &Path,
     url: &str,
@@ -140,14 +143,19 @@ fn jalankan_biner(
     let _hapus = HapusDir(dir.clone());
     let out_path = dir.join("stdout");
     let err_path = dir.join("stderr");
+    let inject_path = dir.join("inject.js");
     let out =
         File::create(&out_path).map_err(|e| format!("solver Turnstile: gagal buat stdout: {e}"))?;
     let err =
         File::create(&err_path).map_err(|e| format!("solver Turnstile: gagal buat stderr: {e}"))?;
+    std::fs::write(&inject_path, CONSOLE_INJECT)
+        .map_err(|e| format!("solver Turnstile: gagal tulis inject: {e}"))?;
 
     let mut perintah = Command::new(biner);
     perintah
         .args(argumen(url, sitekey, tunggu))
+        // Override console native cf-solve v1.1.0 mencegah Turnstile gagal 600010.
+        .env("CF_INJECT", &inject_path)
         .stdin(Stdio::null())
         .stdout(Stdio::from(out))
         .stderr(Stdio::from(err));
@@ -193,19 +201,47 @@ fn jalankan_biner(
         return Ok(token);
     }
     let stderr = std::fs::read_to_string(&err_path).unwrap_or_default();
-    let ringkas: String = stderr.trim().chars().take(300).collect();
     Err(format!(
         "solver Turnstile gagal ({status}): {}",
-        if ringkas.is_empty() {
-            stdout.trim().chars().take(300).collect::<String>()
-        } else {
-            ringkas
-        }
+        ringkas_gagal(&stdout, &stderr)
     ))
 }
 
+fn ringkas_gagal(stdout: &str, stderr: &str) -> String {
+    if let Ok(v) = serde_json::from_str::<Value>(stdout.trim()) {
+        let verdict = v.get("verdict").and_then(Value::as_str).unwrap_or_default();
+        let teks = v
+            .get("verdict_text")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let galat = v.get("error").and_then(Value::as_str).unwrap_or_default();
+        if !verdict.is_empty() || !teks.is_empty() || !galat.is_empty() {
+            let mut pesan = if teks.is_empty() { verdict } else { teks }.to_string();
+            if pesan.is_empty() {
+                pesan.push_str(galat);
+            } else if !galat.is_empty() {
+                pesan.push_str(": ");
+                pesan.push_str(galat);
+            }
+            let script_errors = v
+                .get("script_errors")
+                .and_then(Value::as_u64)
+                .unwrap_or_default();
+            if script_errors > 0 {
+                pesan.push_str(&format!(" (script_errors={script_errors})"));
+            }
+            return pesan;
+        }
+    }
+    let ringkas: String = stderr.trim().chars().take(300).collect();
+    if !ringkas.is_empty() {
+        return ringkas;
+    }
+    stdout.trim().chars().take(300).collect()
+}
+
 /// Ambil token Turnstile dari solver lokal untuk `url` + `sitekey`.
-pub(crate) fn token(url: &str, sitekey: &str) -> Result<String, String> {
+pub fn token(url: &str, sitekey: &str) -> Result<String, String> {
     let _op = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let biner = jalur_solver().ok_or_else(|| {
         "solver Turnstile tidak ditemukan (OTKZ_TURNSTILE_SOLVER_PATH atau bin/cf-solve)"
@@ -276,11 +312,13 @@ mod tests {
     fn jalankan_biner_mengambil_token_dan_meneruskan_argumen() {
         let dir = dir_uji("ok");
         let args_file = dir.join("args.txt");
+        let inject_file = dir.join("inject.txt");
         let bin = skrip(
             &dir,
             &format!(
-                "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\nprintf '%s\\n' '{{\"turnstile\":\"1.TOKEN_ok\"}}'\n",
-                args_file.display()
+                "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\ncat \"$CF_INJECT\" > '{}'\nprintf '%s\\n' '{{\"turnstile\":\"1.TOKEN_ok\"}}'\n",
+                args_file.display(),
+                inject_file.display()
             ),
         );
         let token = jalankan_biner(
@@ -297,6 +335,8 @@ mod tests {
         assert!(args.contains("--sitekey"), "{args}");
         assert!(args.contains("0x4ABC"), "{args}");
         assert!(args.contains("--wait\n7"), "{args}");
+        let inject = std::fs::read_to_string(inject_file).unwrap();
+        assert_eq!(inject, CONSOLE_INJECT);
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -315,6 +355,30 @@ mod tests {
         .unwrap_err();
         assert!(err.contains("timeout"), "{err}");
         assert!(mulai.elapsed() < Duration::from_secs(1));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn jalankan_biner_gagal_memakai_verdict_json() {
+        let dir = dir_uji("json-gagal");
+        let bin = skrip(
+            &dir,
+            r#"#!/bin/sh
+printf '%s' '{"body":"<!doctype html><html>rahasia</html>","verdict":"failed","verdict_text":"failed: widget reported fail","script_errors":1,"turnstile":null}'
+exit 1
+"#,
+        );
+        let err = jalankan_biner(
+            &bin,
+            "https://ezmaker.ai/",
+            "0x4ABC",
+            5,
+            Duration::from_secs(5),
+        )
+        .unwrap_err();
+        assert!(err.contains("failed: widget reported fail"), "{err}");
+        assert!(err.contains("script_errors=1"), "{err}");
+        assert!(!err.contains("doctype"), "{err}");
         let _ = std::fs::remove_dir_all(dir);
     }
 

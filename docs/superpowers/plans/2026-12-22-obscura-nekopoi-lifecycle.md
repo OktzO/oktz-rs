@@ -3,7 +3,7 @@
 # Obscura lifecycle untuk download Nekopoi
 
 **Status:** implemented
-**Scope:** `plugin/src/nsfw/nekopoi.rs`, `plugin/src/nsfw/obscura.rs`
+**Scope:** `plugin/src/nsfw/nekopoi.rs`, `lib/oktz-scraper/obscura.rs`
 
 ## Tujuan
 

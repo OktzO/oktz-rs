@@ -16,7 +16,7 @@ const MAX_BODY: u64 = 8 * 1024 * 1024;
 
 static LOCK: Mutex<()> = Mutex::new(());
 
-pub(crate) fn jalur_obscura() -> Option<PathBuf> {
+pub fn jalur_obscura() -> Option<PathBuf> {
     for kunci in ["OTKZ_OBSCURA_PATH", "OBSCURA_PATH"] {
         if let Ok(nama) = std::env::var(kunci) {
             let calon = PathBuf::from(nama);
@@ -47,12 +47,12 @@ pub(crate) fn jalur_obscura() -> Option<PathBuf> {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct Browser {
+pub struct Browser {
     port: u16,
 }
 
 impl Browser {
-    pub(crate) fn navigate(&self, url: &str) -> Result<(), String> {
+    pub fn navigate(&self, url: &str) -> Result<(), String> {
         self.tool(
             "browser_navigate",
             json!({ "url": url, "waitUntil": "domcontentloaded" }),
@@ -61,7 +61,7 @@ impl Browser {
         .map(|_| ())
     }
 
-    pub(crate) fn eval(&self, ekspresi: &str, timeout_ms: u64) -> Result<String, String> {
+    pub fn eval(&self, ekspresi: &str, timeout_ms: u64) -> Result<String, String> {
         self.tool(
             "browser_evaluate",
             json!({ "expression": ekspresi, "timeoutMs": timeout_ms }),
@@ -217,7 +217,7 @@ fn spawn_obscura(biner: &std::path::Path, port: u16) -> Result<Penjaga, String> 
 }
 
 /// Jalankan satu task pada proses Obscura baru; proses selalu mati setelah selesai.
-pub(crate) fn dengan_tab<T, F>(f: F) -> Result<T, String>
+pub fn dengan_tab<T, F>(f: F) -> Result<T, String>
 where
     F: FnOnce(&Browser) -> Result<T, String>,
 {

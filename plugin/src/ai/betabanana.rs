@@ -44,7 +44,7 @@ fn siapkan_gambar(hasil: Vec<u8>) -> Result<(Vec<u8>, &'static str), String> {
     is_bot_admin = false
 )]
 pub fn betabanana(ctx: Ctx) -> Reply {
-    inti(&ctx, crate::turnstile::token)
+    inti(&ctx, oktz_scraper::turnstile::token)
 }
 
 fn inti<F>(ctx: &Ctx, ambil_token: F) -> Reply
@@ -446,7 +446,7 @@ mod tests {
     #[ignore = "butuh bin/cf-solve + jaringan"]
     fn live_teks_ke_gambar() {
         let http = oktz_plugin_api::UreqHttp::new();
-        let token = crate::turnstile::token(ezmaker::HALAMAN, ezmaker::SITEKEY).unwrap();
+        let token = oktz_scraper::turnstile::token(ezmaker::HALAMAN, ezmaker::SITEKEY).unwrap();
         let hasil = ezmaker::generate(&http, "a simple red cube on a white table", &token).unwrap();
         let (hasil, _) = siapkan_gambar(hasil).unwrap();
         assert!(hasil.len() > 100);
@@ -463,7 +463,7 @@ mod tests {
             .write_to(&mut std::io::Cursor::new(&mut buf), image::ImageFormat::Png)
             .unwrap();
         let http = oktz_plugin_api::UreqHttp::new();
-        let token = crate::turnstile::token(ezmaker::HALAMAN, ezmaker::SITEKEY).unwrap();
+        let token = oktz_scraper::turnstile::token(ezmaker::HALAMAN, ezmaker::SITEKEY).unwrap();
         let hasil = ezmaker::edit(&http, &buf, "turn into anime style", &token).unwrap();
         let (hasil, _) = siapkan_gambar(hasil).unwrap();
         assert!(hasil.len() > 100);
