@@ -4,8 +4,10 @@
 //! `database/main/stats.json`, yang tidak ada di Rust — blok "History"
 //! varian 6 tidak ditulis.
 //! `PUBLIC` seperti config produksi.
-//! - Varian 7 mengirim video kedua yang menempel pada kartu lewat
-//! sebagai gambar biasa tanpa field CDN preview.
+//! - Varian 7: kartu bot/user info (semua nilai dari config/store/user
+//! data, bukan hardcode) + header gambar foto + badge
+//! `limited_time_offer` seperti varian 16, lalu daftar kategori sesudah
+//! readmore.
 
 use std::collections::BTreeMap;
 
@@ -18,6 +20,9 @@ use oktz_plugin_api::{Ctx, Reply, all_plugins, plugin};
 use serde_json::json;
 
 use crate::common::{jakarta_parts, now_ms, pad2};
+use crate::tools::kalkulatormbg::thousands_id;
+use crate::user::energi::{ENERGI_DEFAULT, UNLIMITED};
+use crate::user::exp::{EXP_PER_LEVEL, calculate_level};
 
 const SETTING_VARIANT: &str = "menuVariant";
 
@@ -119,6 +124,18 @@ fn mono_upper_bold(text: &str) -> String {
         .collect()
 }
 
+/// Nama bot → mathematical bold italic (𝑳𝒚𝒏𝒆𝒗𝒂) untuk varian 7.
+/// Karakter di luar A-Z/a-z dibiarkan apa adanya.
+fn math_bold_italic(text: &str) -> String {
+    text.chars()
+        .map(|c| match c {
+            'A'..='Z' => char::from_u32(0x1D468 + (c as u32 - 'A' as u32)).unwrap_or(c),
+            'a'..='z' => char::from_u32(0x1D482 + (c as u32 - 'a' as u32)).unwrap_or(c),
+            _ => c,
+        })
+        .collect()
+}
+
 /// Stiker palsu pada kutipan kartu varian 7.
 fn stiker_fake(ctx: &Ctx) -> Option<MediaSource> {
     let aset = ctx.config().assets.get("foto2")?;
@@ -173,29 +190,6 @@ fn runtime(ctx: &Ctx, detik: u64) -> String {
             ("seconds", &(detik % 60).to_string()),
         ],
     )
-}
-
-/// Satuan waktu mengikuti bahasa chat dan bentuk tunggal/jamak.
-fn satuan(ctx: &Ctx, n: u64, one: &'static str, many: &'static str) -> String {
-    let unit = oktz_core::i18n::text(&ctx.lang(), if n == 1 { one } else { many });
-    format!("{n} {unit}")
-}
-
-fn runtime_pendek(ctx: &Ctx, detik: u64) -> String {
-    use oktz_core::i18n::keys::router as k;
-    let hari = detik / 86_400;
-    if hari > 0 {
-        return satuan(ctx, hari, k::UNIT_DAY, k::UNIT_DAYS);
-    }
-    let jam = (detik % 86_400) / 3600;
-    if jam > 0 {
-        return satuan(ctx, jam, k::UNIT_HOUR, k::UNIT_HOURS);
-    }
-    let menit = (detik % 3600) / 60;
-    if menit > 0 {
-        return satuan(ctx, menit, k::UNIT_MINUTE, k::UNIT_MINUTES);
-    }
-    satuan(ctx, detik % 60, k::UNIT_SECOND, k::UNIT_SECONDS)
 }
 
 pub(crate) fn kategori(ctx: &Ctx) -> Vec<(&'static str, usize)> {
@@ -466,6 +460,27 @@ fn params_offer(sapaan: &str) -> serde_json::Value {
             "domain": "shop.example.com",
             "button_index": 0,
         },
+    })
+}
+
+/// `limited_time_offer` varian 7/16 — teks/url/kode dari env `OKTZ_LTO_*`.
+fn params_lto(ctx: &Ctx, nama_bot: &str) -> serde_json::Value {
+    json!({
+        "limited_time_offer": {
+            "text": oktz_core::env::Env::get_or("OKTZ_LTO_TEXT", "Oktz Bots"),
+            "url": oktz_core::env::Env::get_or(
+                "OKTZ_LTO_URL",
+                "https://oktz.qzz.io",
+            ),
+            "copy_code": fill(
+                &ctx.tr(mk::RUBBY_COPY_CODE),
+                &[
+                    ("code", &oktz_core::env::Env::get_or("OKTZ_LTO_CODE", "Oktz")),
+                    ("bot", nama_bot),
+                ],
+            ),
+            "expiration_time": now_ms() + 1_000_000,
+        }
     })
 }
 
@@ -916,53 +931,73 @@ fn varian_6(ctx: &Ctx) -> Reply {
         )
 }
 
-/// Kartu inggris + video kedua.
+/// Kartu bot/user info + header gambar + badge `limited_time_offer`.
+/// Semua nilai template dari config/store/user data, bukan hardcode.
 fn varian_7(ctx: &Ctx) -> Reply {
     let bot = ctx.config();
     let pref = prefix(ctx);
-    let limit = ctx
-        .user_field("limit")
-        .and_then(|v| v.as_i64())
-        .map(|l| l.to_string())
-        .unwrap_or_else(|| ctx.tr(mk::LIMIT_UNLIMITED).to_string());
-    let status = if ctx.is_premium {
-        ctx.tr(mk::V7_STATUS_PREMIUM)
+    let nama_bot = if bot.bot.name.is_empty() {
+        "Bot"
     } else {
-        ctx.tr(mk::V7_STATUS_FREE)
+        bot.bot.name.as_str()
     };
-    let role = if ctx.is_owner {
-        ctx.tr(mk::V7_ROLE_OWNER)
+    let pengembang = if bot.bot.developer.is_empty() {
+        "Owner"
     } else {
-        ctx.tr(mk::V7_ROLE_USER)
+        bot.bot.developer.as_str()
+    };
+    let terdaftar = ctx
+        .user_field("isRegistered")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let koin = ctx.user_field("koin").and_then(|v| v.as_i64()).unwrap_or(0);
+    let exp = ctx
+        .user_field("exp")
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0)
+        .max(0);
+    let level = calculate_level(exp);
+    let exp_dalam_level = exp - (level - 1) * EXP_PER_LEVEL;
+    // Limit = field kanonis `energi`: field legacy `limit` dimigrasikan
+    // store ke `energi` lalu dihapus, jadi tidak pernah ada di data user.
+    // Premium/owner dan sentinel `UNLIMITED` tak terbatas; field absen
+    // memakai tier default yang sama dengan plugin energi.
+    let energi = ctx.user_field("energi").and_then(|v| v.as_i64());
+    let limit = if ctx.is_premium || ctx.is_owner || energi == Some(UNLIMITED) {
+        "∞".to_string()
+    } else {
+        thousands_id(energi.unwrap_or(ENERGI_DEFAULT).max(0) as f64)
+    };
+    // Sentinel koin tak terbatas sama seperti energi.
+    let saldo = if koin == UNLIMITED {
+        "∞".to_string()
+    } else {
+        thousands_id(koin.max(0) as f64)
     };
 
     let mut body = fill(
-        &ctx.tr(mk::V7_INTRO),
+        &ctx.tr(mk::V7_BODY),
         &[
-            ("name", &ctx.push_name),
-            ("bot", &bot.bot.name),
-            ("dev", &bot.bot.developer),
-        ],
-    );
-    body.push_str(&fill(
-        &ctx.tr(mk::V7_BOT_DETAIL),
-        &[
-            ("title", &mono_upper_bold(&ctx.tr(mk::V7_BOT_HEADER))),
-            ("bot", &bot.bot.name),
-            ("prefix", pref),
-            ("runtime", &runtime_pendek(ctx, ctx.uptime_secs)),
-        ],
-    ));
-    body.push_str(&fill(
-        &ctx.tr(mk::V7_USER_DETAIL),
-        &[
-            ("title", &mono_upper_bold(&ctx.tr(mk::V7_USER_HEADER))),
-            ("name", &ctx.push_name),
-            ("status", &status),
-            ("role", &role),
+            ("bot", &math_bold_italic(nama_bot)),
+            ("dev", pengembang),
+            ("version", &versi_bot(ctx)),
+            ("users", &thousands_id(ctx.store_users as f64)),
+            (
+                "registered",
+                &ctx.tr(if terdaftar {
+                    mk::V7_REGISTERED_YES
+                } else {
+                    mk::V7_REGISTERED_NO
+                }),
+            ),
+            ("saldo", &saldo),
+            ("exp", &thousands_id(exp_dalam_level as f64)),
+            ("exp_max", &thousands_id(EXP_PER_LEVEL as f64)),
+            ("level", &level.to_string()),
             ("limit", &limit),
         ],
-    ));
+    );
+    body.push('\n');
     body.push_str(&readmore());
     body.push_str(&format!(
         "╭╮ `✧ {}`\n",
@@ -980,25 +1015,20 @@ fn varian_7(ctx: &Ctx) -> Reply {
     body.push_str("╰╯");
 
     let owner = bot.owner.number.first().cloned().unwrap_or_default();
-    // /`1215-1229`: header video + video tempelan + quote
     let mut konteks = CardContext::new().mention(ctx.sender.clone()).forwarded(99);
     if let Some(stiker) = stiker_fake(ctx) {
         konteks = konteks.quote(CardQuote::Sticker { source: stiker });
     }
-    let kartu = Reply::interactive(body)
+    Reply::interactive(body)
         .with_footer(fill(&ctx.tr(mk::V7_FOOTER), &[("prefix", pref)]))
-        .with_header(header_video(ctx))
+        .with_header(header_foto(ctx))
+        .with_params(params_lto(ctx, nama_bot))
         .with_button_card(InteractiveButton::url_merchant(
             ctx.tr(mk::V7_CONTACT_BUTTON).to_string(),
-            format!("http://wa.me/{owner}"),
-            format!("http://wa.me/{owner}"),
+            format!("https://wa.me/{owner}"),
+            format!("https://wa.me/{owner}"),
         ))
-        .with_context(konteks);
-    if let Some(mp4) = aset_ada(ctx, "mp4", "./assets/video/mp4.mp4") {
-        Reply::sequence(vec![kartu, Reply::video(mp4, "")])
-    } else {
-        kartu
-    }
+        .with_context(konteks)
 }
 
 /// Pratinjau tautan (bukan kartu).
@@ -1097,7 +1127,7 @@ fn header_foto_subtitle(ctx: &Ctx, subtitle: &str) -> CardHeader {
     }
 }
 
-/// Header video `mp4` (varian 5/7).
+/// Header video `mp4` (varian 5).
 fn header_video(ctx: &Ctx) -> CardHeader {
     match aset_ada(ctx, "mp4", "./assets/video/mp4.mp4") {
         Some(mp4) => CardHeader::new().video_gif(mp4),
@@ -1346,23 +1376,7 @@ fn varian_interaktif(ctx: &Ctx) -> Reply {
             format!("👑 {}", tr(mk::RUBBY_OWNER)),
             format!("{pref}owner"),
         ))
-        .with_params(json!({
-            "limited_time_offer": {
-                "text": oktz_core::env::Env::get_or("OKTZ_LTO_TEXT", "Oktz Bots"),
-                "url": oktz_core::env::Env::get_or(
-                    "OKTZ_LTO_URL",
-                    "https://oktz.qzz.io",
-                ),
-                "copy_code": fill(
-                    &ctx.tr(mk::RUBBY_COPY_CODE),
-                    &[
-                        ("code", &oktz_core::env::Env::get_or("OKTZ_LTO_CODE", "Oktz")),
-                        ("bot", &nama_bot),
-                    ],
-                ),
-                "expiration_time": now_ms() + 1_000_000,
-            }
-        }))
+        .with_params(params_lto(ctx, &nama_bot))
         .with_context(CardContext::new().mention(ctx.sender.clone()).quote_order());
     if let Some(aset) = ctx.config().assets.get("foto")
         && ctx.berkas().ada(aset)
@@ -1497,6 +1511,192 @@ mod tests {
     fn mono_upper_bold_memetakan_huruf_kapital() {
         assert_eq!(mono_upper_bold("main"), "𝗠𝗔𝗜𝗡");
         assert_eq!(mono_upper_bold("tools"), "𝗧𝗢𝗢𝗟𝗦");
+    }
+
+    #[test]
+    fn math_bold_italic_memetakan_huruf_dan_membiarkan_sisanya() {
+        assert_eq!(math_bold_italic("Lyneva Ultra"), "𝑳𝒚𝒏𝒆𝒗𝒂 𝑼𝒍𝒕𝒓𝒂");
+        assert_eq!(math_bold_italic("Bot-2!"), "𝑩𝒐𝒕-2!");
+    }
+
+    fn ctx_v7() -> Ctx {
+        Ctx {
+            settings: json!({ "menuVariant": 7 }),
+            store_users: 420,
+            user_data: json!({
+                "isRegistered": false,
+                "koin": 50000,
+                "exp": 260,
+                "energi": 65,
+            }),
+            config: std::sync::Arc::new(Runtime {
+                bot: oktz_plugin_api::config::BotInfo {
+                    name: "Lyneva Ultra".into(),
+                    version: "1.2.0".into(),
+                    developer: "Nimzz".into(),
+                    website: String::new(),
+                },
+                owner: oktz_plugin_api::config::Owner {
+                    name: "Nimzz".into(),
+                    number: vec!["6281234567890".into()],
+                },
+                ..Runtime::default()
+            }),
+            ..ctx()
+        }
+    }
+
+    #[test]
+    fn varian_tujuh_template_bot_user_info_dinamis() {
+        let r = menu(ctx_v7());
+        assert!(
+            matches!(r.without_mutations(), Reply::Interactive { .. }),
+            "kartu tunggal, bukan Sequence"
+        );
+        let kartu = kartu_pertama(r.without_mutations());
+        let body = &kartu.body;
+        for baris in [
+            "    ⟢━━❪ *`ʙᴏᴛ ɪɴғᴏ`* ❫━━⟣",
+            "  • 🤖 ɴᴀᴍᴀ : ⋆.˚ 𝑳𝒚𝒏𝒆𝒗𝒂 𝑼𝒍𝒕𝒓𝒂 🪵✨",
+            "  • 👑 ᴏᴡɴᴇʀ : Nimzz",
+            "  • ⚡ ᴘʀᴇғɪx : ᴍᴜʟᴛɪ ᴘʀᴇғɪx",
+            "  • 📦 ᴠᴇʀsɪ : 1.2.0",
+            "  • 👥 ᴜsᴇʀ : 420 ᴜsᴇʀs",
+            "    ⟢━━❪ *`ᴜsᴇʀ ɪɴғᴏ`* ❫━━⟣",
+            "  • 🪪 ʀᴇɢɪsᴛᴇʀ : ɴᴏ ❌",
+            "  • 💰 sᴀʟᴅᴏ : ʀᴘ 50.000",
+            "  • 📈 ᴇxᴘ : 260 / 10.000",
+            "  • 🎯 ʟᴇᴠᴇʟ : 1",
+            "  • 📌 ʟɪᴍɪᴛ : 65 ʟɪᴍɪᴛ",
+            "𝑳𝒚𝒏𝒆𝒗𝒂 𝑼𝒍𝒕𝒓𝒂 • 𝑴𝑫 🗻",
+        ] {
+            assert!(body.contains(baris), "hilang {baris:?}: {body}");
+        }
+        // Daftar kategori lama tetap ada sesudah readmore.
+        let posisi_readmore = body.find('\u{200e}').expect("readmore");
+        let posisi_kategori = body.find("▸ main").expect("kategori main");
+        assert!(posisi_readmore < posisi_kategori, "{body}");
+        assert!(body.contains(&mono_upper_bold("MENU CATEGORY")), "{body}");
+    }
+
+    #[test]
+    fn varian_tujuh_nilai_mengikuti_data_bukan_contoh() {
+        let mut c = ctx_v7();
+        c.is_premium = true;
+        c.store_users = 1_234;
+        c.user_data = json!({
+            "isRegistered": true,
+            "koin": 750,
+            "exp": 12_500,
+            "energi": 3,
+        });
+        c.config = std::sync::Arc::new(Runtime {
+            bot: oktz_plugin_api::config::BotInfo {
+                name: "Zeta Bot".into(),
+                version: "9.9".into(),
+                developer: "Sari".into(),
+                website: String::new(),
+            },
+            ..Runtime::default()
+        });
+        let kartu = kartu_pertama(menu(c).without_mutations());
+        let body = &kartu.body;
+        for baris in [
+            "  • 🤖 ɴᴀᴍᴀ : ⋆.˚ 𝒁𝒆𝒕𝒂 𝑩𝒐𝒕 🪵✨",
+            "  • 👑 ᴏᴡɴᴇʀ : Sari",
+            "  • 📦 ᴠᴇʀsɪ : 9.9",
+            "  • 👥 ᴜsᴇʀ : 1.234 ᴜsᴇʀs",
+            "  • 🪪 ʀᴇɢɪsᴛᴇʀ : ʏᴇs ✅",
+            "  • 💰 sᴀʟᴅᴏ : ʀᴘ 750",
+            "  • 📈 ᴇxᴘ : 2.500 / 10.000",
+            "  • 🎯 ʟᴇᴠᴇʟ : 2",
+            "  • 📌 ʟɪᴍɪᴛ : ∞ ʟɪᴍɪᴛ",
+            "𝒁𝒆𝒕𝒂 𝑩𝒐𝒕 • 𝑴𝑫 🗻",
+        ] {
+            assert!(body.contains(baris), "hilang {baris:?}: {body}");
+        }
+        for sisa in ["𝑳𝒚𝒏𝒆𝒗𝒂", "Nimzz", "1.2.0", "420", "50.000", "65 ʟɪᴍɪᴛ"]
+        {
+            assert!(
+                !body.contains(sisa),
+                "sisa contoh hardcode {sisa:?}: {body}"
+            );
+        }
+    }
+
+    #[test]
+    fn varian_tujuh_sentinel_tak_terbatas_dan_batas_level() {
+        // Bentuk data produksi: limit hidup di field `energi` (field legacy
+        // `limit` dihapus store), sentinel -1 = tak terbatas untuk energi
+        // maupun koin.
+        let mut c = ctx_v7();
+        c.user_data = json!({
+            "isRegistered": true,
+            "koin": -1,
+            "exp": 10_000,
+            "energi": -1,
+            "limit": 65,
+        });
+        let body = kartu_pertama(menu(c).without_mutations()).body;
+        for baris in [
+            "  • 💰 sᴀʟᴅᴏ : ʀᴘ ∞",
+            "  • 📈 ᴇxᴘ : 0 / 10.000",
+            "  • 🎯 ʟᴇᴠᴇʟ : 2",
+            "  • 📌 ʟɪᴍɪᴛ : ∞ ʟɪᴍɪᴛ",
+        ] {
+            assert!(body.contains(baris), "hilang {baris:?}: {body}");
+        }
+        assert!(
+            !body.contains("65 ʟɪᴍɪᴛ"),
+            "field legacy limit tidak boleh dibaca: {body}"
+        );
+
+        // Energi absen memakai tier default plugin energi.
+        let mut c = ctx_v7();
+        c.user_data = json!({ "isRegistered": false, "koin": 0, "exp": 0 });
+        let body = kartu_pertama(menu(c).without_mutations()).body;
+        assert!(body.contains("  • 📌 ʟɪᴍɪᴛ : 99.999 ʟɪᴍɪᴛ"), "{body}");
+    }
+
+    #[test]
+    fn varian_tujuh_params_lto_header_gambar_dan_tombol_owner() {
+        use oktz_plugin_api::berkas::{Berkas, BerkasPalsu};
+
+        let berkas = BerkasPalsu::baru();
+        berkas
+            .tulis("./assets/image/foto.jpeg", &[1, 2, 3])
+            .unwrap();
+        let mut c = ctx_v7();
+        c.berkas = std::sync::Arc::new(berkas);
+        let r = menu(c);
+        assert!(
+            matches!(r.without_mutations(), Reply::Interactive { .. }),
+            "kartu tunggal, bukan Sequence"
+        );
+        let kartu = kartu_pertama(r.without_mutations());
+        let params = kartu.params.as_ref().expect("params").nilai();
+        assert_eq!(params["limited_time_offer"]["text"], "Oktz Bots");
+        assert_eq!(params["limited_time_offer"]["url"], "https://oktz.qzz.io");
+        assert_eq!(
+            params["limited_time_offer"]["copy_code"],
+            "Kode Oktz | Lyneva Ultra"
+        );
+        assert!(
+            params["limited_time_offer"]["expiration_time"]
+                .as_i64()
+                .is_some(),
+            "expiration_time harus angka"
+        );
+        let header = kartu.header.as_ref().expect("header");
+        assert!(header.media.is_some(), "header gambar foto");
+        assert!(!header.video, "bukan header video");
+        assert_eq!(kartu.buttons.len(), 1);
+        assert_eq!(kartu.buttons[0].name, "cta_url");
+        assert_eq!(kartu.buttons[0].params["display_text"], "🥐 Contact Owner");
+        assert_eq!(
+            kartu.buttons[0].params["url"], "https://wa.me/6281234567890",
+            "tombol contact owner menunjuk nomor owner config"
+        );
     }
 
     #[test]

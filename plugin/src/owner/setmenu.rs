@@ -14,9 +14,9 @@ const VARIANTS: &[(&str, i64, &str, &str, &str)] = &[
     (
         "v7",
         7,
-        "RA NGERTI",
-        "Location Message dengan Buttons",
-        "📍",
+        "BOT INFO",
+        "Bot & user info + limited time offer",
+        "🪵",
     ),
     ("v8", 8, "THUMBNAIL", "Thumbnail Image", "📍"),
     (

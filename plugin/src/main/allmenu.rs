@@ -16,6 +16,8 @@ use oktz_plugin_api::registry::{
 };
 use oktz_plugin_api::{Ctx, PluginMeta, Reply, all_plugins, plugin};
 
+use crate::user::energi::{ENERGI_DEFAULT, UNLIMITED};
+
 // --------------------------------------------------------------------------
 // --------------------------------------------------------------------------
 
@@ -340,15 +342,14 @@ fn peran_pengguna(ctx: &Ctx) -> String {
     }
 }
 
-/// `userLimit`.
+/// `userLimit` — field kanonisnya `energi` (field legacy `limit`
+/// dimigrasikan store ke `energi` lalu dihapus).
 fn limit_pengguna(ctx: &Ctx) -> String {
-    if ctx.is_premium || ctx.is_owner {
+    let energi = ctx.user_field("energi").and_then(|nilai| nilai.as_i64());
+    if ctx.is_premium || ctx.is_owner || energi == Some(UNLIMITED) {
         return "∞ Unlimited".to_string();
     }
-    ctx.user_field("limit")
-        .and_then(|nilai| nilai.as_i64())
-        .unwrap_or(0)
-        .to_string()
+    energi.unwrap_or(ENERGI_DEFAULT).max(0).to_string()
 }
 
 ///
