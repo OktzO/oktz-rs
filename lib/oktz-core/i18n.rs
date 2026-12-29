@@ -450,10 +450,7 @@ pub mod keys {
         pub const V4_LIST_TITLE: &str = "menu.v4.list_title";
         pub const V5_BODY: &str = "menu.v5.body";
         pub const V7_BODY: &str = "menu.v7.body";
-        pub const V7_CATEGORY_LINE: &str = "menu.v7.category_line";
-        pub const V7_CONTACT_BUTTON: &str = "menu.v7.contact_button";
         pub const V7_FOOTER: &str = "menu.v7.footer";
-        pub const V7_MENU_HEADER: &str = "menu.v7.menu_header";
         pub const V7_REGISTERED_NO: &str = "menu.v7.registered_no";
         pub const V7_REGISTERED_YES: &str = "menu.v7.registered_yes";
         pub const RANK_ELITE: &str = "menu.rank.elite";

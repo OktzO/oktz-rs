@@ -6,8 +6,8 @@
 //! `PUBLIC` seperti config produksi.
 //! - Varian 7: kartu bot/user info (semua nilai dari config/store/user
 //! data, bukan hardcode) + header gambar foto + badge
-//! `limited_time_offer` seperti varian 16, lalu daftar kategori sesudah
-//! readmore.
+//! `limited_time_offer` seperti varian 16, dengan tombol NativeFlow
+//! daftar menu (list kategori ber-section + highlight), all menu, owner.
 
 use std::collections::BTreeMap;
 
@@ -101,6 +101,7 @@ fn emoji(kategori: &str) -> &'static str {
         "stalker" => "🕵️",
         "tts" => "🗣️",
         "vps" => "🌊",
+        "maker" => "🎨",
         "panel" => "🖥️",
         _ => "📁",
     }
@@ -134,6 +135,259 @@ fn math_bold_italic(text: &str) -> String {
             _ => c,
         })
         .collect()
+}
+
+/// Smallcaps gaya varian 16 (`categoryEmojis` pasangannya di bawah).
+fn smallcaps(teks: &str) -> String {
+    const PETA: &str = "\u{1D00}\u{0299}\u{1D04}\u{1D05}\u{1D07}\u{A730}\u{0262}\u{029C}\u{026A}\u{1D0A}\u{1D0B}\u{029F}\u{1D0D}\u{0274}\u{1D0F}\u{1D18}\u{A7AF}\u{0280}\u{A731}\u{1D1B}\u{1D1C}\u{1D20}\u{1D21}x\u{028F}\u{1D22}";
+    teks.chars()
+        .map(|c| {
+            if c.is_ascii_alphabetic() {
+                let u = c.to_ascii_uppercase();
+                PETA.chars().nth((u as u8 - b'A') as usize).unwrap_or(c)
+            } else {
+                c
+            }
+        })
+        .collect()
+}
+
+/// Emoji kategori pada list menu gaya varian 16 (`categoryEmojis`).
+fn emoji_kategori_list(kategori: &str) -> &'static str {
+    match kategori.to_lowercase().as_str() {
+        "ai" => "🤖",
+        "ai-image" => "🪄",
+        "asupan" => "💃",
+        "audio" => "🎧",
+        "cewerandom" => "👧",
+        "convert" => "🔄",
+        "downloader" => "📥",
+        "download" => "📥",
+        "ephoto" => "📸",
+        "example" => "💡",
+        "fun" => "🎲",
+        "github" => "🐙",
+        "group" | "grup" => "👥",
+        "info" => "ℹ️",
+        "islamic" => "🌙",
+        "main" => "🎀",
+        "maker" => "🎨",
+        "manga" => "📚",
+        "news" => "📰",
+        "novel" => "📖",
+        "nsfw" => "🔞",
+        "other" => "✨",
+        "owner" => "👑",
+        "panel" => "⚡",
+        "premium" => "💎",
+        "primbon" => "🔮",
+        "rpg" => "⚔️",
+        "search" => "🔍",
+        "stalk" | "stalker" => "🕵️",
+        "streaming" => "🎬",
+        "tools" => "🔧",
+        "webapi" => "🌐",
+        _ => "🌸",
+    }
+}
+
+/// List "daftar menu" gaya varian 16, dipakai varian 7 dan 16.
+/// Baris kategori mengarah ke `{pref}{perintah} {cat}`; baris semua-menu
+/// (`{pref}menu all`) hanya disertakan bila `semua_menu`.
+fn daftar_menu_list(
+    ctx: &Ctx,
+    pref: &str,
+    kategori: &[String],
+    perintah: &str,
+    semua_menu: bool,
+) -> CardList {
+    let mut rows: Vec<CardRow> = Vec::new();
+    if semua_menu {
+        rows.push(
+            CardRow::new(
+                format!("📑 {}", smallcaps(&ctx.tr(mk::RUBBY_ALL_MENU))),
+                format!("{pref}menu all"),
+            )
+            .description(smallcaps(&ctx.tr(mk::RUBBY_ALL_MENU_DESC))),
+        );
+    }
+    for cat in kategori {
+        let cat = cat.to_lowercase();
+        rows.push(
+            CardRow::new(
+                format!(
+                    "{} {}",
+                    emoji_kategori_list(&cat),
+                    smallcaps(&fill(&ctx.tr(mk::RUBBY_MENU_ITEM), &[("cat", &cat)]))
+                ),
+                format!("{pref}{perintah} {cat}"),
+            )
+            .description(smallcaps(&fill(
+                &ctx.tr(mk::RUBBY_MENU_ITEM_DESC),
+                &[("cat", &cat)],
+            ))),
+        );
+    }
+    CardList::new(
+        smallcaps(&ctx.tr(mk::RUBBY_LIST_TITLE)),
+        vec![CardSection::new(smallcaps(&ctx.tr(mk::RUBBY_LIST_SECTION))).rows(rows)],
+    )
+    .icon("DEFAULT")
+}
+
+/// Nama kategori untuk judul baris list varian 7 ("🎮 Game Menu").
+fn nama_kategori(cat: &str) -> String {
+    match cat {
+        "ai" => "AI".to_string(),
+        "rpg" => "RPG".to_string(),
+        "nsfw" => "NSFW".to_string(),
+        "tts" => "TTS".to_string(),
+        "vps" => "VPS".to_string(),
+        _ => {
+            let mut chars = cat.chars();
+            match chars.next() {
+                Some(awal) => awal.to_uppercase().collect::<String>() + chars.as_str(),
+                None => String::new(),
+            }
+        }
+    }
+}
+
+/// Kunci locale deskripsi singkat kategori list varian 7; `None` memakai
+/// fallback generik jumlah fitur.
+fn kunci_deskripsi_kategori(cat: &str) -> Option<&'static str> {
+    Some(match cat {
+        "main" => "menu.v7.list.desc.main",
+        "owner" => "menu.v7.list.desc.owner",
+        "group" => "menu.v7.list.desc.group",
+        "game" => "menu.v7.list.desc.game",
+        "rpg" => "menu.v7.list.desc.rpg",
+        "fun" => "menu.v7.list.desc.fun",
+        "random" => "menu.v7.list.desc.random",
+        "sticker" => "menu.v7.list.desc.sticker",
+        "media" => "menu.v7.list.desc.media",
+        "canvas" => "menu.v7.list.desc.canvas",
+        "ephoto" => "menu.v7.list.desc.ephoto",
+        "tools" => "menu.v7.list.desc.tools",
+        "utility" => "menu.v7.list.desc.utility",
+        "search" => "menu.v7.list.desc.search",
+        "download" => "menu.v7.list.desc.download",
+        "cek" => "menu.v7.list.desc.cek",
+        "religi" => "menu.v7.list.desc.religi",
+        "user" => "menu.v7.list.desc.user",
+        "ai" => "menu.v7.list.desc.ai",
+        "info" => "menu.v7.list.desc.info",
+        "nsfw" => "menu.v7.list.desc.nsfw",
+        "anime" => "menu.v7.list.desc.anime",
+        "asupan" => "menu.v7.list.desc.asupan",
+        "cecan" => "menu.v7.list.desc.cecan",
+        "maker" => "menu.v7.list.desc.maker",
+        "clan" => "menu.v7.list.desc.clan",
+        "primbon" => "menu.v7.list.desc.primbon",
+        "downloader" => "menu.v7.list.desc.downloader",
+        "islamic" => "menu.v7.list.desc.islamic",
+        "berita" => "menu.v7.list.desc.berita",
+        "stalker" => "menu.v7.list.desc.stalker",
+        "tts" => "menu.v7.list.desc.tts",
+        "vps" => "menu.v7.list.desc.vps",
+        "linode" => "menu.v7.list.desc.linode",
+        _ => return None,
+    })
+}
+
+/// List daftar menu varian 7: kategori dikelompokkan ke section bertitle +
+/// `highlight_label` (badge WhatsApp menempel di baris pertama section),
+/// barisnya ke `{pref}menucat {cat}`. Kategori di luar peta masuk section
+/// Lainnya; section kosong tidak ditampilkan. Judul list tetap smallcaps
+/// daftar menu gaya varian 16 agar konsisten.
+fn daftar_menu_v7_list(ctx: &Ctx, pref: &str, kategori: &[(&str, Vec<String>)]) -> CardList {
+    // (suffix kunci locale section, kategori berurutan di dalamnya)
+    const SECTION: &[(&str, &[&str])] = &[
+        ("utama", &["main", "owner", "group"]),
+        (
+            "hiburan",
+            &[
+                "game", "rpg", "fun", "anime", "asupan", "cecan", "random", "sticker", "media",
+                "canvas", "ephoto", "maker", "clan", "primbon", "nsfw",
+            ],
+        ),
+        (
+            "tools",
+            &[
+                "tools",
+                "utility",
+                "search",
+                "download",
+                "downloader",
+                "cek",
+                "religi",
+                "islamic",
+                "berita",
+                "stalker",
+                "tts",
+                "user",
+                "vps",
+                "linode",
+            ],
+        ),
+        ("ai", &["ai"]),
+        ("info", &["info"]),
+    ];
+
+    let baris = |cat: &str, jumlah: usize| {
+        let jumlah = jumlah.to_string();
+        let deskripsi = match kunci_deskripsi_kategori(cat) {
+            Some(kunci) => fill(
+                &ctx.tr("menu.v7.list.desc"),
+                &[("desc", &ctx.tr(kunci)), ("count", &jumlah)],
+            ),
+            None => fill(&ctx.tr("menu.v7.list.desc_fallback"), &[("count", &jumlah)]),
+        };
+        CardRow::new(
+            format!("{} {} Menu", emoji(cat), nama_kategori(cat)),
+            format!("{pref}menucat {cat}"),
+        )
+        .description(deskripsi)
+    };
+    let section = |suffix: &str, rows: Vec<CardRow>| {
+        CardSection::new(
+            ctx.tr(&format!("menu.v7.list.section.{suffix}.title"))
+                .to_string(),
+        )
+        .highlight_label(
+            ctx.tr(&format!("menu.v7.list.section.{suffix}.highlight"))
+                .to_string(),
+        )
+        .rows(rows)
+    };
+
+    let mut sections = Vec::new();
+    let mut terpetakan: Vec<&str> = Vec::new();
+    for (suffix, cats) in SECTION {
+        let rows: Vec<CardRow> = cats
+            .iter()
+            .filter_map(|cat| {
+                kategori
+                    .iter()
+                    .find(|(c, _)| c == cat)
+                    .map(|(_, cmds)| baris(cat, cmds.len()))
+            })
+            .collect();
+        terpetakan.extend(*cats);
+        if !rows.is_empty() {
+            sections.push(section(suffix, rows));
+        }
+    }
+    let sisa: Vec<CardRow> = kategori
+        .iter()
+        .filter(|(cat, _)| !terpetakan.contains(cat))
+        .map(|(cat, cmds)| baris(cat, cmds.len()))
+        .collect();
+    if !sisa.is_empty() {
+        sections.push(section("lainnya", sisa));
+    }
+
+    CardList::new(smallcaps(&ctx.tr(mk::RUBBY_LIST_TITLE)), sections).icon("DEFAULT")
 }
 
 /// Stiker palsu pada kutipan kartu varian 7.
@@ -931,8 +1185,11 @@ fn varian_6(ctx: &Ctx) -> Reply {
         )
 }
 
-/// Kartu bot/user info + header gambar + badge `limited_time_offer`.
-/// Semua nilai template dari config/store/user data, bukan hardcode.
+/// Kartu bot/user info + header gambar + badge `limited_time_offer`,
+/// tombol NativeFlow: daftar menu (list kategori ber-section +
+/// highlight_label, barisnya ke `menucat` karena `.menu <cat>` hanya
+/// ditangani varian 16), all menu,
+/// owner. Semua nilai template dari config/store/user data, bukan hardcode.
 fn varian_7(ctx: &Ctx) -> Reply {
     let bot = ctx.config();
     let pref = prefix(ctx);
@@ -975,7 +1232,7 @@ fn varian_7(ctx: &Ctx) -> Reply {
         thousands_id(koin.max(0) as f64)
     };
 
-    let mut body = fill(
+    let body = fill(
         &ctx.tr(mk::V7_BODY),
         &[
             ("bot", &math_bold_italic(nama_bot)),
@@ -997,24 +1254,8 @@ fn varian_7(ctx: &Ctx) -> Reply {
             ("limit", &limit),
         ],
     );
-    body.push('\n');
-    body.push_str(&readmore());
-    body.push_str(&format!(
-        "╭╮ `✧ {}`\n",
-        mono_upper_bold(&ctx.tr(mk::V7_MENU_HEADER))
-    ));
-    for (cat, cmds) in kategori_perintah(ctx) {
-        body.push_str(&fill(
-            &ctx.tr(mk::V7_CATEGORY_LINE),
-            &[
-                ("cat", &cat.to_lowercase()),
-                ("count", &cmds.len().to_string()),
-            ],
-        ));
-    }
-    body.push_str("╰╯");
 
-    let owner = bot.owner.number.first().cloned().unwrap_or_default();
+    let kategori = kategori_perintah(ctx);
     let mut konteks = CardContext::new().mention(ctx.sender.clone()).forwarded(99);
     if let Some(stiker) = stiker_fake(ctx) {
         konteks = konteks.quote(CardQuote::Sticker { source: stiker });
@@ -1023,10 +1264,16 @@ fn varian_7(ctx: &Ctx) -> Reply {
         .with_footer(fill(&ctx.tr(mk::V7_FOOTER), &[("prefix", pref)]))
         .with_header(header_foto(ctx))
         .with_params(params_lto(ctx, nama_bot))
-        .with_button_card(InteractiveButton::url_merchant(
-            ctx.tr(mk::V7_CONTACT_BUTTON).to_string(),
-            format!("https://wa.me/{owner}"),
-            format!("https://wa.me/{owner}"),
+        .with_button_card(InteractiveButton::select(&daftar_menu_v7_list(
+            ctx, pref, &kategori,
+        )))
+        .with_button_card(InteractiveButton::quick_reply(
+            format!("📑 {}", smallcaps(&ctx.tr(mk::RUBBY_ALL_MENU))),
+            format!("{pref}allmenu"),
+        ))
+        .with_button_card(InteractiveButton::quick_reply(
+            format!("👑 {}", smallcaps(&ctx.tr(mk::RUBBY_OWNER))),
+            format!("{pref}owner"),
         ))
         .with_context(konteks)
 }
@@ -1153,60 +1400,6 @@ fn varian_interaktif(ctx: &Ctx) -> Reply {
         .map(|s| s.to_lowercase())
         .unwrap_or_default();
 
-    // smallcaps +
-    // emoji kategori (`categoryEmojis`).
-    fn sc(teks: &str) -> String {
-        const PETA: &str = "\u{1D00}\u{0299}\u{1D04}\u{1D05}\u{1D07}\u{A730}\u{0262}\u{029C}\u{026A}\u{1D0A}\u{1D0B}\u{029F}\u{1D0D}\u{0274}\u{1D0F}\u{1D18}\u{A7AF}\u{0280}\u{A731}\u{1D1B}\u{1D1C}\u{1D20}\u{1D21}x\u{028F}\u{1D22}";
-        teks.chars()
-            .map(|c| {
-                if c.is_ascii_alphabetic() {
-                    let u = c.to_ascii_uppercase();
-                    PETA.chars().nth((u as u8 - b'A') as usize).unwrap_or(c)
-                } else {
-                    c
-                }
-            })
-            .collect()
-    }
-
-    fn emoji(kategori: &str) -> &'static str {
-        match kategori.to_lowercase().as_str() {
-            "ai" => "🤖",
-            "ai-image" => "🪄",
-            "asupan" => "💃",
-            "audio" => "🎧",
-            "cewerandom" => "👧",
-            "convert" => "🔄",
-            "downloader" => "📥",
-            "download" => "📥",
-            "ephoto" => "📸",
-            "example" => "💡",
-            "fun" => "🎲",
-            "github" => "🐙",
-            "group" | "grup" => "👥",
-            "info" => "ℹ️",
-            "islamic" => "🌙",
-            "main" => "🎀",
-            "maker" => "🎨",
-            "manga" => "📚",
-            "news" => "📰",
-            "novel" => "📖",
-            "nsfw" => "🔞",
-            "other" => "✨",
-            "owner" => "👑",
-            "panel" => "⚡",
-            "premium" => "💎",
-            "primbon" => "🔮",
-            "rpg" => "⚔️",
-            "search" => "🔍",
-            "stalk" | "stalker" => "🕵️",
-            "streaming" => "🎬",
-            "tools" => "🔧",
-            "webapi" => "🌐",
-            _ => "🌸",
-        }
-    }
-
     // (kategori, daftar perintah aktif serupanya) — alfabetis, tanpa filter
     let registry = |c: &Ctx| -> Vec<(String, Vec<String>)> {
         let mut hitung: BTreeMap<String, Vec<String>> = BTreeMap::new();
@@ -1241,7 +1434,7 @@ fn varian_interaktif(ctx: &Ctx) -> Reply {
     let cats = registry(ctx);
     let total: usize = cats.iter().map(|(_, c)| c.len()).sum();
 
-    let tr = |key: &'static str| sc(&ctx.tr(key));
+    let tr = |key: &'static str| smallcaps(&ctx.tr(key));
 
     let greeting: String = match jakarta_parts(now_ms()).3 {
         4..=10 => format!("{} 🌄", tr(mk::GREET_MORNING)),
@@ -1292,9 +1485,13 @@ fn varian_interaktif(ctx: &Ctx) -> Reply {
     );
 
     let section = |cat: &str, cmds: &[String]| {
-        let mut s = format!("{} *{}*\n", emoji(cat), sc(&cat.to_uppercase()));
+        let mut s = format!(
+            "{} *{}*\n",
+            emoji_kategori_list(cat),
+            smallcaps(&cat.to_uppercase())
+        );
         for cmd in cmds {
-            s.push_str(&format!("• {pref}{}\n", sc(cmd)));
+            s.push_str(&format!("• {pref}{}\n", smallcaps(cmd)));
         }
         s.trim_end().to_string()
     };
@@ -1331,42 +1528,14 @@ fn varian_interaktif(ctx: &Ctx) -> Reply {
         format!(
             "{greeting}, {display} 👋\n{} *{}*!\n\n{galat_uptime}\n\n{}:\n{pref}menu <{}>\n{pref}menu all",
             tr(mk::RUBBY_WELCOME),
-            sc(&nama_bot),
+            smallcaps(&nama_bot),
             tr(mk::RUBBY_CHOOSE),
             tr(mk::RUBBY_CATEGORY)
         )
     };
 
-    let mut rows: Vec<CardRow> = vec![
-        CardRow::new(
-            format!("📑 {}", tr(mk::RUBBY_ALL_MENU)),
-            format!("{pref}menu all"),
-        )
-        .description(tr(mk::RUBBY_ALL_MENU_DESC)),
-    ];
-    for (cat, _cmds) in &cats {
-        let cat = cat.to_lowercase();
-        rows.push(
-            CardRow::new(
-                format!(
-                    "{} {}",
-                    emoji(&cat),
-                    sc(&fill(&ctx.tr(mk::RUBBY_MENU_ITEM), &[("cat", &cat)]))
-                ),
-                format!("{pref}menu {cat}"),
-            )
-            .description(sc(&fill(
-                &ctx.tr(mk::RUBBY_MENU_ITEM_DESC),
-                &[("cat", &cat)],
-            ))),
-        );
-    }
-
-    let list = CardList::new(
-        sc(&ctx.tr(mk::RUBBY_LIST_TITLE)),
-        vec![CardSection::new(sc(&ctx.tr(mk::RUBBY_LIST_SECTION))).rows(rows)],
-    )
-    .icon("DEFAULT");
+    let kategori: Vec<String> = cats.iter().map(|(cat, _)| cat.clone()).collect();
+    let list = daftar_menu_list(ctx, pref, &kategori, "menu", true);
 
     let header = CardHeader::new().subtitle(bot.info.website.clone());
     let mut reply = Reply::interactive(fill(&ctx.tr(mk::RUBBY_BODY), &[("bot", &nama_bot)]))
@@ -1572,11 +1741,16 @@ mod tests {
         ] {
             assert!(body.contains(baris), "hilang {baris:?}: {body}");
         }
-        // Daftar kategori lama tetap ada sesudah readmore.
-        let posisi_readmore = body.find('\u{200e}').expect("readmore");
-        let posisi_kategori = body.find("▸ main").expect("kategori main");
-        assert!(posisi_readmore < posisi_kategori, "{body}");
-        assert!(body.contains(&mono_upper_bold("MENU CATEGORY")), "{body}");
+        // Blok kategori teks lama sudah dibuang: body hanya template,
+        // tanpa readmore dan tanpa daftar kategori.
+        assert!(!body.contains('\u{200e}'), "tanpa readmore: {body}");
+        assert!(!body.contains("MENU CATEGORY"), "{body}");
+        assert!(!body.contains("▸"), "{body}");
+        assert!(!body.contains("fitur"), "{body}");
+        assert_eq!(
+            kartu.footer.as_deref(),
+            Some("Pilih dari tombol di bawah 👇 atau ketik .menucat <kategori>")
+        );
     }
 
     #[test]
@@ -1659,7 +1833,7 @@ mod tests {
     }
 
     #[test]
-    fn varian_tujuh_params_lto_header_gambar_dan_tombol_owner() {
+    fn varian_tujuh_params_lto_header_gambar_dan_tiga_tombol() {
         use oktz_plugin_api::berkas::{Berkas, BerkasPalsu};
 
         let berkas = BerkasPalsu::baru();
@@ -1690,13 +1864,141 @@ mod tests {
         let header = kartu.header.as_ref().expect("header");
         assert!(header.media.is_some(), "header gambar foto");
         assert!(!header.video, "bukan header video");
-        assert_eq!(kartu.buttons.len(), 1);
-        assert_eq!(kartu.buttons[0].name, "cta_url");
-        assert_eq!(kartu.buttons[0].params["display_text"], "🥐 Contact Owner");
-        assert_eq!(
-            kartu.buttons[0].params["url"], "https://wa.me/6281234567890",
-            "tombol contact owner menunjuk nomor owner config"
+        // Tiga tombol NativeFlow berurutan: daftar menu (list), all menu,
+        // owner — dua terakhir single button quick_reply.
+        assert_eq!(kartu.buttons.len(), 3);
+        assert_eq!(kartu.buttons[0].name, "single_select");
+        assert_eq!(kartu.buttons[1].name, "quick_reply");
+        assert_eq!(kartu.buttons[1].params["display_text"], "📑 ꜱᴇᴍᴜᴀ ᴍᴇɴᴜ");
+        assert_eq!(kartu.buttons[1].params["id"], ".allmenu");
+        assert_eq!(kartu.buttons[2].name, "quick_reply");
+        assert_eq!(kartu.buttons[2].params["display_text"], "👑 ᴏᴡɴᴇʀ");
+        assert_eq!(kartu.buttons[2].params["id"], ".owner");
+
+        // List daftar menu ber-section + highlight_label; baris kategori ke
+        // menucat (bukan .menu <cat> yang hanya ditangani varian 16), tanpa
+        // baris semua-menu, kategori owner tersembunyi untuk non-owner.
+        let list = kartu.buttons[0].params.nilai();
+        assert_eq!(list["title"], "ᴅᴀꜰᴛᴀʀ ᴍᴇɴᴜ");
+        let sections = list["sections"].as_array().unwrap();
+        assert!(sections.len() > 1, "multi-section: {sections:?}");
+        for section in sections {
+            assert!(
+                section["title"].as_str().is_some_and(|t| !t.is_empty()),
+                "section bertitle: {section:?}"
+            );
+            assert!(
+                section["highlight_label"]
+                    .as_str()
+                    .is_some_and(|h| !h.is_empty()),
+                "section ber-highlight: {section:?}"
+            );
+            assert!(
+                !section["rows"].as_array().unwrap().is_empty(),
+                "tidak ada section kosong: {section:?}"
+            );
+        }
+        // Section pertama Menu Utama, baris pertamanya kategori main (yang
+        // kena badge highlight di WhatsApp).
+        assert_eq!(sections[0]["title"], "⚙️ Menu Utama");
+        assert_eq!(sections[0]["highlight_label"], "Sering Dipakai");
+        let baris_main = &sections[0]["rows"][0];
+        assert_eq!(baris_main["id"], ".menucat main");
+        assert_eq!(baris_main["title"], "🏠 Main Menu");
+        let deskripsi_main = baris_main["description"].as_str().unwrap();
+        assert!(
+            deskripsi_main.starts_with("Menu utama bot • ")
+                && deskripsi_main.ends_with(" fitur")
+                && deskripsi_main.chars().any(|c| c.is_ascii_digit()),
+            "deskripsi + jumlah fitur dinamis: {deskripsi_main}"
         );
+        let rows: Vec<_> = sections
+            .iter()
+            .flat_map(|s| s["rows"].as_array().unwrap().iter())
+            .collect();
+        assert!(
+            rows.iter().all(|r| r["id"]
+                .as_str()
+                .unwrap_or_default()
+                .starts_with(".menucat ")),
+            "semua baris ke menucat: {rows:?}"
+        );
+        assert!(
+            !rows.iter().any(|r| r["id"] == ".menu all"),
+            "tanpa baris semua-menu di list: {rows:?}"
+        );
+        assert!(
+            !rows.iter().any(|r| r["id"] == ".menucat owner"),
+            "kategori owner tersembunyi untuk non-owner: {rows:?}"
+        );
+        // Section/kategori hantu tidak dipaksa ada: premium/economy/jpm
+        // tidak ada di registry, panel/store/pushkontak selalu tersembunyi
+        // mode md — tidak ada section Premium/Digital & Server.
+        for section in sections {
+            let judul = section["title"].as_str().unwrap_or_default();
+            assert!(
+                !judul.contains("Premium") && !judul.contains("Digital"),
+                "section hantu tampil: {section:?}"
+            );
+        }
+        for hantu in ["premium", "economy", "jpm", "panel", "store", "pushkontak"] {
+            assert!(
+                !rows.iter().any(|r| r["id"] == format!(".menucat {hantu}")),
+                "kategori hantu {hantu} tampil: {rows:?}"
+            );
+        }
+        // Semua kategori nyata terpetakan: urutan section persis, tanpa
+        // Lainnya, id baris unik, NSFW bukan baris pertama section mana pun
+        // (badge highlight tidak menempel ke NSFW).
+        let judul_section: Vec<_> = sections
+            .iter()
+            .map(|s| s["title"].as_str().unwrap_or_default())
+            .collect();
+        assert_eq!(
+            judul_section,
+            [
+                "⚙️ Menu Utama",
+                "🎮 Hiburan & Game",
+                "🛠️ Sosial & Tools",
+                "🤖 AI & Teknologi",
+                "ℹ️ Informasi Bot"
+            ]
+        );
+        let mut id_baris: Vec<_> = rows.iter().map(|r| r["id"].as_str().unwrap()).collect();
+        let total_baris = id_baris.len();
+        id_baris.sort_unstable();
+        id_baris.dedup();
+        assert_eq!(id_baris.len(), total_baris, "id baris dobel: {rows:?}");
+        for section in sections {
+            assert_ne!(
+                section["rows"][0]["id"], ".menucat nsfw",
+                "NSFW kena badge highlight: {section:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn daftar_menu_v7_kategori_tak_dikenal_masuk_lainnya() {
+        let c = ctx_v7();
+        let kategori: Vec<(&str, Vec<String>)> = vec![
+            ("main", vec!["menu".to_string()]),
+            (
+                "zzzunknown",
+                vec!["a".to_string(), "b".to_string(), "c".to_string()],
+            ),
+        ];
+        let list = daftar_menu_v7_list(&c, ".", &kategori);
+        assert_eq!(list.sections.len(), 2);
+        assert_eq!(list.sections[0].title.as_deref(), Some("⚙️ Menu Utama"));
+        assert_eq!(list.sections[1].title.as_deref(), Some("📦 Lainnya"));
+        assert_eq!(
+            list.sections[1].highlight_label.as_deref(),
+            Some("Tambahan")
+        );
+        let baris = &list.sections[1].rows[0];
+        assert_eq!(baris.id, ".menucat zzzunknown");
+        assert_eq!(baris.title, "📁 Zzzunknown Menu");
+        assert_eq!(baris.description.as_deref(), Some("3 fitur"));
     }
 
     #[test]
