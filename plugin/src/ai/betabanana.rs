@@ -17,6 +17,16 @@ fn bantuan(prefix: &str) -> String {
     )
 }
 
+fn siapkan_gambar(hasil: Vec<u8>) -> Result<(Vec<u8>, &'static str), String> {
+    let mime = mime_gambar(&hasil);
+    if mime == "image/webp" {
+        let png = oktz_plugin_api::gambar::sharp(&hasil)?.ke_png()?;
+        return Ok((png, "image/png"));
+    }
+    oktz_plugin_api::gambar::dimensi(&hasil)?;
+    Ok((hasil, mime))
+}
+
 #[plugin(
     name = "betabanana",
     alias = [],
@@ -76,11 +86,17 @@ where
         None => ezmaker::generate(ctx.http.as_ref(), &prompt, &token),
     };
     match hasil {
-        Ok(hasil) => {
-            let mime = mime_gambar(&hasil);
-            Reply::image(MediaSource::bytes(hasil).with_mimetype(mime), String::new())
-                .with_reaction("✅")
-        }
+        Ok(hasil) => match siapkan_gambar(hasil) {
+            Ok((gambar, mime)) => Reply::image(
+                MediaSource::bytes(gambar).with_mimetype(mime),
+                String::new(),
+            )
+            .with_reaction("✅"),
+            Err(e) => {
+                tracing::warn!(error = %e, "betabanana: gambar hasil tidak valid");
+                Reply::text(GAGAL).with_reaction("❌")
+            }
+        },
         Err(e) => {
             tracing::warn!(error = %e.message, "betabanana: ezmaker gagal");
             Reply::text(GAGAL).with_reaction("❌")
@@ -239,6 +255,18 @@ mod tests {
         (status, s.as_bytes().to_vec())
     }
 
+    fn png_kecil() -> Vec<u8> {
+        let mut out = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+            1,
+            1,
+            image::Rgba([255, 0, 0, 255]),
+        ))
+        .write_to(&mut out, image::ImageFormat::Png)
+        .unwrap();
+        out.into_inner()
+    }
+
     fn sukses_http() -> Arc<HttpStub> {
         HttpStub::baru(vec![
             json(
@@ -249,7 +277,7 @@ mod tests {
                 200,
                 r#"{"code":200,"data":{"status":2,"result_image":"https://art-global.ezmaker.ai/a.png"}}"#,
             ),
-            (200, b"GAMBAR".to_vec()),
+            (200, png_kecil()),
         ])
     }
 
@@ -329,8 +357,8 @@ mod tests {
                         let Some(MediaSource::Bytes { data, mimetype }) = media else {
                             panic!("harus bytes");
                         };
-                        assert_eq!(data.as_ref(), b"GAMBAR");
-                        assert_eq!(mimetype.as_deref(), Some("image/jpeg"));
+                        assert!(data.starts_with(&[0x89, b'P', b'N', b'G']));
+                        assert_eq!(mimetype.as_deref(), Some("image/png"));
                     }
                     other => panic!("harus image, dapat {other:?}"),
                 }
@@ -343,6 +371,27 @@ mod tests {
         assert_eq!(create["fn_name"], "demo-ez-text2image");
         assert_eq!(create["input"]["prompt"], "apel merah");
         assert_eq!(create["input"]["cf_token"], "1.TOKEN");
+    }
+
+    #[test]
+    fn webp_hasil_dikonversi_ke_png() {
+        let mut webp = std::io::Cursor::new(Vec::new());
+        let gambar = image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+            4,
+            4,
+            image::Rgba([255, 0, 0, 255]),
+        ));
+        gambar
+            .write_to(&mut webp, image::ImageFormat::WebP)
+            .unwrap();
+        let (hasil, mime) = siapkan_gambar(webp.into_inner()).unwrap();
+        assert_eq!(mime, "image/png");
+        assert!(hasil.starts_with(&[0x89, b'P', b'N', b'G']));
+    }
+
+    #[test]
+    fn hasil_bukan_gambar_ditolak() {
+        assert!(siapkan_gambar(b"<html>bukan gambar</html>".to_vec()).is_err());
     }
 
     #[test]
@@ -360,7 +409,7 @@ mod tests {
                 200,
                 r#"{"code":200,"data":{"status":2,"result_image":"https://art-global.ezmaker.ai/b.png"}}"#,
             ),
-            (200, b"EDIT".to_vec()),
+            (200, png_kecil()),
         ]);
         let r = run(
             http.clone(),
@@ -399,6 +448,7 @@ mod tests {
         let http = oktz_plugin_api::UreqHttp::new();
         let token = crate::turnstile::token(ezmaker::HALAMAN, ezmaker::SITEKEY).unwrap();
         let hasil = ezmaker::generate(&http, "a simple red cube on a white table", &token).unwrap();
+        let (hasil, _) = siapkan_gambar(hasil).unwrap();
         assert!(hasil.len() > 100);
     }
 
@@ -415,6 +465,7 @@ mod tests {
         let http = oktz_plugin_api::UreqHttp::new();
         let token = crate::turnstile::token(ezmaker::HALAMAN, ezmaker::SITEKEY).unwrap();
         let hasil = ezmaker::edit(&http, &buf, "turn into anime style", &token).unwrap();
+        let (hasil, _) = siapkan_gambar(hasil).unwrap();
         assert!(hasil.len() > 100);
     }
 }
