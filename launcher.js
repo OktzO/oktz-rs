@@ -297,6 +297,11 @@ export async function pasangFfmpeg(
 }
 
 const ASET_YTDLP = [["yt-dlp-linux-x64", "yt-dlp"]];
+const ASET_CF_SOLVE = [["cf-solve-linux-x64.gz", "cf-solve"]];
+const ASET_OBSCURA = [
+  ["obscura-linux-x64.gz", "obscura"],
+  ["obscura-worker-linux-x64.gz", "obscura-worker"],
+];
 
 export async function pasangYtDlp(
   tag = null,
@@ -338,6 +343,42 @@ export async function pasangYtDlp(
     }
   }
   cekYtDlp(dir);
+}
+
+async function pasangGzipBiner(aset, fitur, tag = null, fetchImpl = fetch, dir = path.join(AKAR, "bin")) {
+  const sisa = aset.filter(([, nama]) => !binerTerpasang(path.join(dir, nama)));
+  if (sisa.length === 0) return;
+  const t = tag || TAG_TERBARU || VERSI_BIN;
+  mkdirSync(dir, { recursive: true });
+  for (const [namaAset, nama] of sisa) {
+    try {
+      const hasil = await ambilAset(namaAset, t, fetchImpl);
+      if (!hasil.ok || !hasil.data || hasil.data.length === 0) {
+        throw new Error(`HTTP ${hasil.status} saat unduh ${namaAset}`);
+      }
+      const biner = gunzipSync(hasil.data);
+      await verifikasiChecksum(namaAset.replace(/\.gz$/, ""), t, biner, fetchImpl);
+      tulisAtomik(path.join(dir, nama), biner, { mode: 0o755 });
+      console.log(`[launcher] ${nama} terpasang dari rilis`);
+    } catch (e) {
+      console.error(`[launcher] ${nama} tidak terpasang: ${e.message}`);
+      console.error(`[launcher] fitur ${fitur} akan gagal tanpa ${nama}`);
+      const tujuan = path.join(dir, nama);
+      if (!binerTerpasang(tujuan)) {
+        try {
+          rmSync(tujuan, { force: true });
+        } catch {}
+      }
+    }
+  }
+}
+
+export async function pasangCfSolve(tag = null, fetchImpl = fetch, dir = path.join(AKAR, "bin")) {
+  await pasangGzipBiner(ASET_CF_SOLVE, "solver Turnstile", tag, fetchImpl, dir);
+}
+
+export async function pasangObscura(tag = null, fetchImpl = fetch, dir = path.join(AKAR, "bin")) {
+  await pasangGzipBiner(ASET_OBSCURA, "Obscura", tag, fetchImpl, dir);
 }
 
 function cekYtDlp(dir) {
@@ -491,6 +532,8 @@ if (UTAMA) {
 if (UTAMA) {
   await pasangFfmpeg();
   await pasangYtDlp();
+  await pasangCfSolve();
+  await pasangObscura();
   if (ARGS.length > 0) {
     jalankan(ARGS);
   } else {

@@ -380,6 +380,9 @@ Direktori `vendor/` memuat crate upstream hasil patch (`wacore` statis dengan al
    - `oktz-linux-x64` *(fallback dinamis)*
    - `ffmpeg-linux-x64-static.gz` + `.sha256`
    - `yt-dlp-linux-x64` + `.sha256`
+   - `cf-solve-linux-x64.gz` + `.sha256`
+   - `obscura-linux-x64.gz` + `.sha256`
+   - `obscura-worker-linux-x64.gz` + `.sha256`
 4. Pastikan workflow selesai dan aset rilis terbaru tersedia. Karena `launcher.js` hanya mengunduh ulang saat tag cache berbeda, membuat tag rilis adalah jalur utama pengiriman pembaruan ke panel.
 
 ---
@@ -387,7 +390,7 @@ Direktori `vendor/` memuat crate upstream hasil patch (`wacore` statis dengan al
 ## Batas yang Diketahui
 
 - **Obscura:** proses browser task-scoped: `obscura mcp --http --port <ephemeral> --stealth` hidup hanya saat task memanggilnya, satu tab per task, lalu cookie/tab dibersihkan dan process group dibunuh + ditunggu; tanpa cache idle, thread reaper, atau state child persisten. Lifecycle ada di `plugin/src/obscura.rs` dan `plugin/src/nsfw/nekopoi.rs`.
-- **Solver Turnstile:** `cf-solve` lokal di-spawn per task oleh `plugin/src/turnstile.rs` (timeout + bunuh process group + hapus temp), dipakai `.betabanana` (`plugin/src/ai/betabanana.rs` + `oktz-scraper::ezmaker`). Taruh `bin/cf-solve` atau set `OTKZ_TURNSTILE_SOLVER_PATH`. Butuh Linux x86_64 glibc >= 2.34.
+- **Solver Turnstile:** `cf-solve` lokal di-spawn per task oleh `plugin/src/turnstile.rs` (timeout + bunuh process group + hapus temp), dipakai `.betabanana` (`plugin/src/ai/betabanana.rs` + `oktz-scraper::ezmaker`). `launcher.js` memasang `bin/cf-solve` dari aset rilis; override lewat `OTKZ_TURNSTILE_SOLVER_PATH`. Butuh Linux x86_64 glibc >= 2.34.
 - **Banner Welcome / Goodbye:** Tipe teks `1`, gambar+caption `2`, dan kartu interaktif+foto `7` (dengan badge saluran) sudah diimplementasikan; tipe `3..6`/`8` serta banner promote/demote belum.
 - **Command backup/reset:** `.resetdb`/`.hapusdata` membuat snapshot SQLite (`VACUUM INTO`) tetapi belum menghapus semua user/group/clan. `.savedb` masih menargetkan `database/db.json` legacy; `.backupdb`/`.autobackup` hanya informasional dan tidak membuat arsip.
 - **Cakupan plugin:** Lebih dari 800 plugin terdaftar; command yang membutuhkan layanan atau aset eksternal yang tidak tersedia mengembalikan jalur error normalnya.

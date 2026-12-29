@@ -22,7 +22,9 @@ import { gzipSync } from "node:zlib";
 import {
   ambilAset,
   ambilVersiTerbaru,
+  pasangCfSolve,
   pasangFfmpeg,
+  pasangObscura,
   pasangYtDlp,
   tagDariUrl,
   tulisAtomik,
@@ -350,6 +352,70 @@ test("pasangYtDlp pasang ulang biner yang tidak bisa dijalankan", async () => {
     );
     await pasangYtDlp("v9.9.9", f, dir);
     assert.equal(readFileSync(path.join(dir, "yt-dlp"), "utf8"), isi.toString());
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("pasangCfSolve unduh gzip, verifikasi sha256, tulis +x", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "oktz-cfsolve-"));
+  try {
+    const isi = Buffer.concat([Buffer.from("biner cf"), Buffer.alloc(2 << 20, 5)]);
+    const hex = createHash("sha256").update(isi).digest("hex");
+    const f = fetchPalsu((url) =>
+      url.endsWith(".sha256")
+        ? { data: Buffer.from(`${hex}  cf-solve-linux-x64\n`) }
+        : { data: gzipSync(isi) }
+    );
+    await pasangCfSolve("v9.9.9", f, dir);
+    const hasil = path.join(dir, "cf-solve");
+    assert.equal(readFileSync(hasil).length, isi.length);
+    assert.notEqual(statSync(hasil).mode & 0o111, 0, "harus +x");
+    assert.match(f.panggil[0], /cf-solve-linux-x64\.gz$/);
+    assert.match(f.panggil[1], /cf-solve-linux-x64\.sha256$/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("pasangCfSolve skip bila biner sudah ada", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "oktz-cfsolve-"));
+  try {
+    writeFileSync(path.join(dir, "cf-solve"), Buffer.alloc(2 << 20), { mode: 0o755 });
+    const f = fetchPalsu({});
+    await pasangCfSolve(null, f, dir);
+    assert.equal(f.panggil.length, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("pasangObscura unduh obscura dan worker + verifikasi sha256", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "oktz-obscura-"));
+  try {
+    const isiObscura = Buffer.concat([Buffer.from("obscura"), Buffer.alloc(2 << 20, 1)]);
+    const isiWorker = Buffer.concat([Buffer.from("worker"), Buffer.alloc(2 << 20, 2)]);
+    const hexObscura = createHash("sha256").update(isiObscura).digest("hex");
+    const hexWorker = createHash("sha256").update(isiWorker).digest("hex");
+    const f = fetchPalsu((url) => {
+      if (url.endsWith("/obscura-linux-x64.sha256")) {
+        return { data: Buffer.from(`${hexObscura}  obscura-linux-x64\n`) };
+      }
+      if (url.endsWith("/obscura-worker-linux-x64.sha256")) {
+        return { data: Buffer.from(`${hexWorker}  obscura-worker-linux-x64\n`) };
+      }
+      if (url.endsWith("/obscura-worker-linux-x64.gz")) return { data: gzipSync(isiWorker) };
+      return { data: gzipSync(isiObscura) };
+    });
+    await pasangObscura("v9.9.9", f, dir);
+    const ob = path.join(dir, "obscura");
+    const wk = path.join(dir, "obscura-worker");
+    assert.equal(readFileSync(ob).length, isiObscura.length);
+    assert.equal(readFileSync(wk).length, isiWorker.length);
+    assert.notEqual(statSync(ob).mode & 0o111, 0);
+    assert.notEqual(statSync(wk).mode & 0o111, 0);
+    assert.ok(f.panggil.some((u) => /obscura-linux-x64\.gz$/.test(u)));
+    assert.ok(f.panggil.some((u) => /obscura-worker-linux-x64\.gz$/.test(u)));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

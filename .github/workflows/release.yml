@@ -87,6 +87,28 @@ jobs:
           ./yt-dlp-linux-x64 --version
           sha256sum yt-dlp-linux-x64 > yt-dlp-linux-x64.sha256
           rm -f SHA2-256SUMS
+      - name: Siapkan solver Turnstile lokal
+        run: |
+          curl -fsSL -o cf-solve.tar.gz https://github.com/proofofbots/cloudflare-challenge-solver/releases/download/v1.1.0/cloudflare-challenge-solver-Linux-x86_64.tar.gz
+          echo "c362cf70362df9e7c7d903c723c0cf81d6f98316d1cbc34d962cbe4cb9055876  cf-solve.tar.gz" | sha256sum -c -
+          tar xzf cf-solve.tar.gz cloudflare-challenge-solver/cf-solve
+          chmod +x cloudflare-challenge-solver/cf-solve
+          gzip -9 -c cloudflare-challenge-solver/cf-solve > cf-solve-linux-x64.gz
+          (cd cloudflare-challenge-solver && sha256sum cf-solve) > cf-solve-linux-x64.sha256
+          rm -rf cf-solve.tar.gz cloudflare-challenge-solver
+      - name: Siapkan biner Obscura
+        run: |
+          curl -fsSL -o obscura.tar.gz https://github.com/h4ckf0r0day/obscura/releases/download/v0.3.0/obscura-x86_64-linux-no-render-stealth.tar.gz
+          curl -fsSL -o OBSCURA-SHA256SUMS https://github.com/h4ckf0r0day/obscura/releases/download/v0.3.0/SHA256SUMS
+          grep -E '  obscura-x86_64-linux-no-render-stealth.tar.gz$' OBSCURA-SHA256SUMS | sha256sum -c -
+          tar xzf obscura.tar.gz obscura obscura-worker
+          chmod +x obscura obscura-worker
+          ./obscura --version
+          gzip -9 -c obscura > obscura-linux-x64.gz
+          gzip -9 -c obscura-worker > obscura-worker-linux-x64.gz
+          sha256sum obscura > obscura-linux-x64.sha256
+          sha256sum obscura-worker > obscura-worker-linux-x64.sha256
+          rm -f obscura.tar.gz OBSCURA-SHA256SUMS obscura obscura-worker
       - uses: softprops/action-gh-release@v2
         with:
           files: |
@@ -96,4 +118,10 @@ jobs:
             ffmpeg-linux-x64-static.sha256
             yt-dlp-linux-x64
             yt-dlp-linux-x64.sha256
+            cf-solve-linux-x64.gz
+            cf-solve-linux-x64.sha256
+            obscura-linux-x64.gz
+            obscura-linux-x64.sha256
+            obscura-worker-linux-x64.gz
+            obscura-worker-linux-x64.sha256
           generate_release_notes: true
