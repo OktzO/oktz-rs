@@ -14,7 +14,6 @@ pub mod leermanhwa18;
 pub mod mihentai;
 pub mod nekopoi;
 pub mod nhentai;
-pub(crate) mod obscura;
 pub mod online;
 pub mod paptt;
 pub(crate) mod pdf;

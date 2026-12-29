@@ -24,6 +24,7 @@ pub mod dailymotion;
 pub mod deepseek;
 pub mod douyin;
 pub mod dramabox;
+pub mod ezmaker;
 pub mod fbdown;
 pub mod feeb;
 pub mod gemini;

@@ -6,6 +6,7 @@
 /bin/oktz
 /bin/obscura
 /bin/obscura-worker
+/bin/cf-solve
 .env
 
 # Referensi lokal, bukan bagian dari repo Rust.

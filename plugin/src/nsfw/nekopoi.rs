@@ -671,7 +671,7 @@ fn baca_hasil_obscura(teks: &str) -> Result<(String, String, String, String), St
 }
 
 fn unduh_dood_obscura(http: &dyn HttpGet, api_key: &str, url: &str) -> Result<Vec<u8>, String> {
-    let (direct, referer) = super::obscura::dengan_tab(|browser| {
+    let (direct, referer) = crate::obscura::dengan_tab(|browser| {
         let origin_awal =
             origin_dood(url).ok_or_else(|| "bukan link stream DoodStream".to_string())?;
         // Navigasi bisa balapan dengan deadline 30 detik milik MCP; isi halaman
@@ -875,7 +875,7 @@ fn unduh_dood(http: &dyn HttpGet, api_key: &str, url: &str) -> Result<Vec<u8>, S
         Ok(bytes) => return Ok(bytes),
         Err(e) => e,
     };
-    if !perlu_obscura(&galat) || super::obscura::jalur_obscura().is_none() {
+    if !perlu_obscura(&galat) || crate::obscura::jalur_obscura().is_none() {
         return Err(galat);
     }
     unduh_dood_obscura(http, api_key, url).map_err(|e| {

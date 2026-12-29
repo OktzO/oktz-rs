@@ -386,7 +386,8 @@ Direktori `vendor/` memuat crate upstream hasil patch (`wacore` statis dengan al
 
 ## Batas yang Diketahui
 
-- **Obscura Nekopoi:** proses browser lazy, satu tab per download, idle 10 menit, dan batas RSS 512 MB—detail lifecycle ada di `plugin/src/nsfw/obscura.rs` dan `plugin/src/nsfw/nekopoi.rs`.
+- **Obscura:** proses browser task-scoped: `obscura mcp --http --port <ephemeral> --stealth` hidup hanya saat task memanggilnya, satu tab per task, lalu cookie/tab dibersihkan dan process group dibunuh + ditunggu; tanpa cache idle, thread reaper, atau state child persisten. Lifecycle ada di `plugin/src/obscura.rs` dan `plugin/src/nsfw/nekopoi.rs`.
+- **Solver Turnstile:** `cf-solve` lokal di-spawn per task oleh `plugin/src/turnstile.rs` (timeout + bunuh process group + hapus temp), dipakai `.betabanana` (`plugin/src/ai/betabanana.rs` + `oktz-scraper::ezmaker`). Taruh `bin/cf-solve` atau set `OTKZ_TURNSTILE_SOLVER_PATH`. Butuh Linux x86_64 glibc >= 2.34.
 - **Banner Welcome / Goodbye:** Tipe teks `1`, gambar+caption `2`, dan kartu interaktif+foto `7` (dengan badge saluran) sudah diimplementasikan; tipe `3..6`/`8` serta banner promote/demote belum.
 - **Command backup/reset:** `.resetdb`/`.hapusdata` membuat snapshot SQLite (`VACUUM INTO`) tetapi belum menghapus semua user/group/clan. `.savedb` masih menargetkan `database/db.json` legacy; `.backupdb`/`.autobackup` hanya informasional dan tidak membuat arsip.
 - **Cakupan plugin:** Lebih dari 800 plugin terdaftar; command yang membutuhkan layanan atau aset eksternal yang tidak tersedia mengembalikan jalur error normalnya.

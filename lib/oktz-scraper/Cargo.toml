@@ -20,6 +20,9 @@ base64 = "0.22"
 rsa = "0.9"
 sha2 = "0.10"
 hmac = "0.12"
+# Header fp1/x-sign ezmaker: AES-128-CBC + PKCS7.
+aes = "0.9"
+cbc = { version = "0.2", features = ["alloc"] }
 # `crypto.randomUUID()` / `randomBytes()` / `randomInt()` di JS.
 rand = "0.9"
 # `formatDate` (`tiktokdl.js:35-46`) — waktu unggah video TikTok.

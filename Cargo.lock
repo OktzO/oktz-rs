@@ -2462,7 +2462,9 @@ dependencies = [
 name = "oktz-scraper"
 version = "0.1.0"
 dependencies = [
+ "aes",
  "base64 0.22.1",
+ "cbc",
  "chrono",
  "hmac 0.12.1",
  "md-5 0.10.6",

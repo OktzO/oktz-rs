@@ -52,6 +52,7 @@ pub mod txt2img;
 
 // Ditambahkan.
 pub mod bananagen;
+pub mod betabanana;
 pub mod musicmaker;
 pub mod to3d;
 pub mod tocartoon;
