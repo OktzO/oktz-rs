@@ -9105,6 +9105,158 @@ fn github_monitor_multi_watch_roundtrip_and_state_sidecar() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+// Regresi: .ghwatch berulang tidak boleh mengganti id watch (delete-all +
+// re-import) dan delete harus jadi tombstone outbox natural key, bukan
+// hilang diam-diam lalu hidup lagi dari Turso.
+#[test]
+fn github_monitor_replace_diff_id_stabil_dan_tombstone() {
+    use diesel::RunQueryDsl as _;
+    let dir = std::env::temp_dir().join(format!("oktz-rel-gh-diff-{}", n()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let settings = dir.join("settings.json");
+    let ctx = StoreContext::open_relational(&settings).unwrap();
+    let value = |interval: i64| {
+        json!({
+            "groups": {"120363@g.us": {"enabled": true}},
+            "repos": {"a/b": {"groups": {"120363@g.us": {"intervalMs": interval, "channels": ["123@newsletter"]}}}}
+        })
+    };
+    let watch_id = |db: &std::path::Path| -> i64 {
+        let mut conn = <diesel::sqlite::SqliteConnection as diesel::Connection>::establish(
+            db.to_str().unwrap(),
+        )
+        .unwrap();
+        diesel::sql_query("SELECT id AS n FROM github_watches WHERE repo='a/b'")
+            .load::<CountRow>(&mut conn)
+            .unwrap()[0]
+            .n
+    };
+    ctx.apply(
+        &[Mutation::SetSetting {
+            key: "githubMonitor".into(),
+            value: value(300000),
+        }],
+        10,
+    )
+    .unwrap();
+    let db = dir.join("oktz.db");
+    let id1 = watch_id(&db);
+    // Perintah .ghwatch kedua (interval berubah): id sama.
+    ctx.apply(
+        &[Mutation::SetSetting {
+            key: "githubMonitor".into(),
+            value: value(600000),
+        }],
+        20,
+    )
+    .unwrap();
+    assert_eq!(watch_id(&db), id1, "id watch tidak boleh churn");
+    // Delete: baris hilang, outbox tombstone natural key ada.
+    ctx.apply(
+        &[Mutation::SetSetting {
+            key: "githubMonitor".into(),
+            value: json!({"groups": {}, "repos": {}}),
+        }],
+        30,
+    )
+    .unwrap();
+    assert_eq!(table_count(&db, "github_watches"), 0);
+    assert_eq!(table_count(&db, "github_watch_channels"), 0);
+    let mut conn =
+        <diesel::sqlite::SqliteConnection as diesel::Connection>::establish(db.to_str().unwrap())
+            .unwrap();
+    #[derive(diesel::QueryableByName)]
+    struct KeyRow {
+        #[diesel(sql_type = diesel::sql_types::Text)]
+        row_key: String,
+    }
+    let keys: Vec<KeyRow> =
+        diesel::sql_query("SELECT row_key FROM sync_outbox WHERE table_name='github_watches'")
+            .load(&mut conn)
+            .unwrap();
+    assert_eq!(keys.len(), 1, "satu entri outbox watch");
+    assert_eq!(keys[0].row_key, "repo=a/b\u{1f}chat_jid=120363@g.us");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn notif_replace_diff_id_stabil_kind_lain_utuh() {
+    use diesel::RunQueryDsl as _;
+    let dir = std::env::temp_dir().join(format!("oktz-rel-notif-diff-{}", n()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let settings = dir.join("settings.json");
+    let ctx = StoreContext::open_relational(&settings).unwrap();
+    let makan = |menu: &str| json!({"628111@s.whatsapp.net_chat": {"sender": "628111@s.whatsapp.net", "chatJid": "chat", "jadwal": ["07:00"], "menu": menu}});
+    ctx.apply(
+        &[
+            Mutation::SetSetting {
+                key: "notifMakan".into(),
+                value: makan("nasi"),
+            },
+            Mutation::SetSetting {
+                key: "notifTidur".into(),
+                value: json!({"628111@s.whatsapp.net_chat": {"sender": "628111@s.whatsapp.net", "chatJid": "chat", "jadwal": ["22:00"]}}),
+            },
+        ],
+        10,
+    )
+    .unwrap();
+    let db = dir.join("oktz.db");
+    let sched_id = |db: &std::path::Path| -> i64 {
+        let mut conn = <diesel::sqlite::SqliteConnection as diesel::Connection>::establish(
+            db.to_str().unwrap(),
+        )
+        .unwrap();
+        diesel::sql_query("SELECT id AS n FROM notif_schedules WHERE schedule_kind='notifMakan'")
+            .load::<CountRow>(&mut conn)
+            .unwrap()[0]
+            .n
+    };
+    let id1 = sched_id(&db);
+    ctx.apply(
+        &[Mutation::SetSetting {
+            key: "notifMakan".into(),
+            value: makan("bubur"),
+        }],
+        20,
+    )
+    .unwrap();
+    assert_eq!(sched_id(&db), id1, "id jadwal tidak churn");
+    assert_eq!(table_count(&db, "notif_schedules"), 2, "kind tidur utuh");
+    ctx.apply(
+        &[Mutation::SetSetting {
+            key: "notifMakan".into(),
+            value: json!({}),
+        }],
+        30,
+    )
+    .unwrap();
+    assert_eq!(table_count(&db, "notif_schedules"), 1, "tinggal tidur");
+    let mut conn =
+        <diesel::sqlite::SqliteConnection as diesel::Connection>::establish(db.to_str().unwrap())
+            .unwrap();
+    #[derive(diesel::QueryableByName)]
+    struct KeyRow {
+        #[diesel(sql_type = diesel::sql_types::Text)]
+        row_key: String,
+    }
+    let keys: Vec<KeyRow> = diesel::sql_query(
+        "SELECT row_key FROM sync_outbox WHERE table_name='notif_schedules' \
+         AND row_key LIKE '%notifMakan%'",
+    )
+    .load(&mut conn)
+    .unwrap();
+    assert_eq!(keys.len(), 1);
+    assert!(
+        keys[0].row_key.contains("schedule_time=07:00"),
+        "{}",
+        keys[0].row_key
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn concurrent_collection_mutations_do_not_lose_rows() {
     let dir = std::env::temp_dir().join(format!("oktz-rel-conc-{}", n()));

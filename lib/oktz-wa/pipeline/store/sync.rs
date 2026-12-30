@@ -99,10 +99,34 @@ struct LocalRow {
     origin: String,
 }
 
+/// FK ke tabel yang PK-nya surrogate (id AUTOINCREMENT) tapi punya UNIQUE
+/// natural key, mis. github_watch_channels.watch_id -> github_watches(id)
+/// dengan UNIQUE(repo, chat_jid). Id lokal dan remote boleh beda untuk baris
+/// yang sama, jadi FK diterjemahkan lewat natural key saat sync.
+#[derive(Clone)]
+pub(super) struct FkRef {
+    pub(super) col: String,
+    pub(super) ref_table: String,
+    pub(super) ref_pk: String,
+    pub(super) ref_unique: Vec<String>,
+}
+
+struct FkNatural {
+    col: String,
+    ref_table: String,
+    ref_pk: String,
+    pairs: Vec<(String, String)>,
+}
+
 struct TableMeta {
     name: String,
     cols: Vec<String>,
     pk_cols: Vec<String>,
+    /// Identitas sync: UNIQUE natural key bila ada, selain itu PK. Tabel
+    /// ber-id AUTOINCREMENT + UNIQUE (github_watches, github_watch_channels,
+    /// notif_schedules) identitasnya natural key, id-nya lokal saja.
+    identity_cols: Vec<String>,
+    fk_refs: Vec<FkRef>,
     ddl: Option<String>,
 }
 
@@ -110,8 +134,11 @@ struct PreparedItem {
     id: i64,
     ob_revision: i64,
     table_name: String,
-    pk: Vec<(String, String)>,
-    pk_cols: Vec<String>,
+    identity: Vec<(String, String)>,
+    identity_cols: Vec<String>,
+    /// PK surrogate yang tidak ikut dikirim (remote pakai id-nya sendiri).
+    surrogate_pk: Option<String>,
+    fk_natural: Vec<FkNatural>,
     row: LocalRow,
     tombstone: bool,
     tombstone_cols: Vec<(String, libsql::Value)>,
@@ -157,6 +184,113 @@ fn columns(conn: &mut diesel::sqlite::SqliteConnection, table: &str) -> Result<V
         .load(conn)
         .map_err(|e| Error::Config(e.to_string()))?;
     Ok(rows.into_iter().map(|r| (r.name, r.pk)).collect())
+}
+
+#[derive(QueryableByName)]
+struct IndexRow {
+    #[diesel(sql_type = Text)]
+    name: String,
+    #[diesel(sql_type = BigInt)]
+    uniq: i64,
+    #[diesel(sql_type = Text)]
+    origin: String,
+    #[diesel(sql_type = BigInt)]
+    partial: i64,
+}
+
+#[derive(QueryableByName)]
+struct IndexColRow {
+    #[diesel(sql_type = Nullable<Text>)]
+    name: Option<String>,
+}
+
+/// UNIQUE constraint dari DDL (origin 'u'), bukan PK dan bukan index biasa.
+pub(super) fn unique_keys(
+    conn: &mut diesel::sqlite::SqliteConnection,
+    table: &str,
+) -> Result<Vec<Vec<String>>> {
+    let indexes: Vec<IndexRow> = diesel::sql_query(
+        "SELECT name, \"unique\" AS uniq, origin, partial FROM pragma_index_list(?1)",
+    )
+    .bind::<Text, _>(table)
+    .load(conn)
+    .map_err(|e| Error::Config(e.to_string()))?;
+    let mut out = Vec::new();
+    for idx in indexes {
+        if idx.uniq == 0 || idx.origin != "u" || idx.partial != 0 {
+            continue;
+        }
+        let cols: Vec<IndexColRow> =
+            diesel::sql_query("SELECT name FROM pragma_index_info(?1) ORDER BY seqno")
+                .bind::<Text, _>(&idx.name)
+                .load(conn)
+                .map_err(|e| Error::Config(e.to_string()))?;
+        let names: Option<Vec<String>> = cols.into_iter().map(|c| c.name).collect();
+        if let Some(names) = names.filter(|n| !n.is_empty()) {
+            out.push(names);
+        }
+    }
+    out.sort_by(|a, b| a.len().cmp(&b.len()).then_with(|| a.cmp(b)));
+    Ok(out)
+}
+
+fn identity_cols(
+    conn: &mut diesel::sqlite::SqliteConnection,
+    table: &str,
+    pk_cols: &[String],
+) -> Result<Vec<String>> {
+    Ok(unique_keys(conn, table)?
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| pk_cols.to_vec()))
+}
+
+#[derive(QueryableByName)]
+struct FkRow {
+    #[diesel(sql_type = Text)]
+    ref_table: String,
+    #[diesel(sql_type = Text)]
+    from_col: String,
+    #[diesel(sql_type = Nullable<Text>)]
+    to_col: Option<String>,
+}
+
+pub(super) fn fk_refs(
+    conn: &mut diesel::sqlite::SqliteConnection,
+    table: &str,
+) -> Result<Vec<FkRef>> {
+    let rows: Vec<FkRow> = diesel::sql_query(
+        "SELECT \"table\" AS ref_table, \"from\" AS from_col, \"to\" AS to_col \
+         FROM pragma_foreign_key_list(?1)",
+    )
+    .bind::<Text, _>(table)
+    .load(conn)
+    .map_err(|e| Error::Config(e.to_string()))?;
+    let mut out = Vec::new();
+    for row in rows {
+        let ref_cols = columns(conn, &row.ref_table)?;
+        let ref_pk: Vec<String> = ref_cols
+            .iter()
+            .filter(|(_, p)| *p > 0)
+            .map(|(c, _)| c.clone())
+            .collect();
+        if ref_pk.len() != 1 {
+            continue;
+        }
+        if row.to_col.as_deref().is_some_and(|to| to != ref_pk[0]) {
+            continue;
+        }
+        let Some(ref_unique) = unique_keys(conn, &row.ref_table)?.into_iter().next() else {
+            continue;
+        };
+        out.push(FkRef {
+            col: row.from_col,
+            ref_table: row.ref_table,
+            ref_pk: ref_pk[0].clone(),
+            ref_unique,
+        });
+    }
+    Ok(out)
 }
 
 fn tombstone_fill_columns(
@@ -301,10 +435,10 @@ async fn ensure_remote_ddl(remote: &libsql::Connection, sql: &str) -> Result<()>
 async fn remote_newer_or_equal(
     remote: &libsql::Connection,
     table: &str,
-    pk: &[(String, String)],
+    identity: &[(String, String)],
     row: &LocalRow,
 ) -> Result<Option<bool>> {
-    let where_sql = pk
+    let where_sql = identity
         .iter()
         .map(|(k, _)| format!("CAST({} AS TEXT) = ?", q(k)))
         .collect::<Vec<_>>()
@@ -314,7 +448,7 @@ async fn remote_newer_or_equal(
         q(table),
         where_sql
     );
-    let params: Vec<libsql::Value> = pk
+    let params: Vec<libsql::Value> = identity
         .iter()
         .map(|pair| libsql::Value::Text(pair.1.clone()))
         .collect();
@@ -337,17 +471,19 @@ async fn remote_newer_or_equal(
     Ok(Some(remote_tuple >= local_tuple))
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn write_remote(
     remote: &libsql::Connection,
     table: &str,
-    pk_cols: &[String],
+    identity_cols: &[String],
+    surrogate_pk: Option<&str>,
     row: &LocalRow,
     tombstone: bool,
     tombstone_cols: &[(String, libsql::Value)],
     remote_exists: bool,
 ) -> Result<bool> {
     if tombstone {
-        let where_sql = pk_cols
+        let where_sql = identity_cols
             .iter()
             .enumerate()
             .map(|(i, c)| format!("CAST({} AS TEXT) = ?{}", q(c), i + 4))
@@ -364,7 +500,7 @@ async fn write_remote(
                 libsql::Value::Integer(row.revision),
                 libsql::Value::Text(row.origin.clone()),
             ];
-            for c in pk_cols {
+            for c in identity_cols {
                 let v = row
                     .cols
                     .iter()
@@ -379,9 +515,9 @@ async fn write_remote(
                 .map_err(|e| Error::Config(format!("remote tombstone: {e}")))?;
             return Ok(n > 0);
         }
-        let mut cols: Vec<String> = pk_cols.iter().map(|c| q(c)).collect();
+        let mut cols: Vec<String> = identity_cols.iter().map(|c| q(c)).collect();
         let mut vals: Vec<libsql::Value> = Vec::new();
-        for c in pk_cols {
+        for c in identity_cols {
             let v = row
                 .cols
                 .iter()
@@ -391,6 +527,9 @@ async fn write_remote(
             vals.push(libsql::Value::Text(v));
         }
         for (name, value) in tombstone_cols {
+            if identity_cols.contains(name) || surrogate_pk == Some(name.as_str()) {
+                continue;
+            }
             cols.push(q(name));
             vals.push(value.clone());
         }
@@ -413,7 +552,11 @@ async fn write_remote(
         .map(|(c, v)| format!("{}={}", q(c), v))
         .collect::<Vec<_>>()
         .join(", ");
-        let conflict = pk_cols.iter().map(|c| q(c)).collect::<Vec<_>>().join(", ");
+        let conflict = identity_cols
+            .iter()
+            .map(|c| q(c))
+            .collect::<Vec<_>>()
+            .join(", ");
         let sql = format!(
             "INSERT INTO {} ({}) VALUES ({}) ON CONFLICT({}) DO UPDATE SET {} WHERE excluded.revision > {}.revision OR (excluded.revision = {}.revision AND (excluded.updated_at > {}.updated_at OR (excluded.updated_at = {}.updated_at AND excluded.origin >= {}.origin)))",
             q(table),
@@ -434,27 +577,34 @@ async fn write_remote(
         };
         return Ok(n > 0);
     }
-    let cols: Vec<String> = row.cols.iter().map(|(c, _)| q(c)).collect();
-    let ph = (1..=row.cols.len())
+    let send_cols: Vec<&(String, Option<String>)> = row
+        .cols
+        .iter()
+        .filter(|(c, _)| surrogate_pk != Some(c.as_str()))
+        .collect();
+    let cols: Vec<String> = send_cols.iter().map(|(c, _)| q(c)).collect();
+    let ph = (1..=send_cols.len())
         .map(|i| format!("?{i}"))
         .collect::<Vec<_>>()
         .join(",");
-    let vals: Vec<libsql::Value> = row
-        .cols
+    let vals: Vec<libsql::Value> = send_cols
         .iter()
         .map(|(_, v)| match v {
             Some(s) => libsql::Value::Text(s.clone()),
             None => libsql::Value::Null,
         })
         .collect();
-    let updates = row
-        .cols
+    let updates = send_cols
         .iter()
-        .filter(|(c, _)| !pk_cols.contains(c))
+        .filter(|(c, _)| !identity_cols.contains(c))
         .map(|(c, _)| format!("{} = excluded.{}", q(c), q(c)))
         .collect::<Vec<_>>()
         .join(", ");
-    let conflict = pk_cols.iter().map(|c| q(c)).collect::<Vec<_>>().join(", ");
+    let conflict = identity_cols
+        .iter()
+        .map(|c| q(c))
+        .collect::<Vec<_>>()
+        .join(", ");
     let sql = format!(
         "INSERT INTO {} ({}) VALUES ({}) ON CONFLICT({}) DO UPDATE SET {} WHERE excluded.revision > {}.revision OR (excluded.revision = {}.revision AND (excluded.updated_at > {}.updated_at OR (excluded.updated_at = {}.updated_at AND excluded.origin >= {}.origin)))",
         q(table),
@@ -515,19 +665,30 @@ fn prepare_outbox_batch(
     .bind::<BigInt, _>(limit as i64)
     .load(local)
     .map_err(|e| Error::Config(e.to_string()))?;
-    let mut col_cache: HashMap<String, Vec<(String, i64)>> = HashMap::new();
+    // table -> (cols, pk_cols, identity_cols, fk_refs)
+    type PreparedMeta = (Vec<(String, i64)>, Vec<String>, Vec<String>, Vec<FkRef>);
+    let mut meta_cache: HashMap<String, PreparedMeta> = HashMap::new();
     let mut tombstone_cache: HashMap<String, Vec<(String, libsql::Value)>> = HashMap::new();
     let mut table_sql = HashMap::new();
     let mut items = Vec::with_capacity(rows.len());
     for ob in rows {
         let _ = (ob.op.as_str(), ob.attempt);
-        let pk = parse_row_key(&ob.row_key);
-        let cols = match col_cache.get(&ob.table_name) {
-            Some(c) => c.clone(),
-            None => match columns(local, &ob.table_name) {
-                Ok(c) => {
-                    col_cache.insert(ob.table_name.clone(), c.clone());
-                    c
+        let pairs = parse_row_key(&ob.row_key);
+        if !meta_cache.contains_key(&ob.table_name) {
+            let meta = (|| -> Result<_> {
+                let cols = columns(local, &ob.table_name)?;
+                let pk_cols: Vec<String> = cols
+                    .iter()
+                    .filter(|(_, p)| *p > 0)
+                    .map(|(c, _)| c.clone())
+                    .collect();
+                let identity = identity_cols(local, &ob.table_name, &pk_cols)?;
+                let fks = fk_refs(local, &ob.table_name)?;
+                Ok((cols, pk_cols, identity, fks))
+            })();
+            match meta {
+                Ok(m) => {
+                    meta_cache.insert(ob.table_name.clone(), m);
                 }
                 Err(e) => {
                     report.failed += 1;
@@ -535,21 +696,47 @@ fn prepare_outbox_batch(
                     let _ = bump_attempt(local, ob.id, ob.attempt);
                     continue;
                 }
+            }
+        }
+        let (cols, pk_cols, table_identity, fks) = meta_cache.get(&ob.table_name).unwrap().clone();
+        // row_key baru memakai identity (natural key); row_key lama memakai
+        // PK (id=..). Keduanya diterima, pasangan ekstra (repo/chat_jid pada
+        // channel) dipakai untuk terjemahan FK.
+        let pick = |want: &[String]| -> Option<Vec<(String, String)>> {
+            want.iter()
+                .map(|c| {
+                    pairs
+                        .iter()
+                        .find(|(k, _)| k == c)
+                        .map(|(_, v)| (c.clone(), v.clone()))
+                })
+                .collect()
+        };
+        // Legacy row_key id= pada tabel natural-key: id lokal tidak boleh
+        // jadi identitas remote (bisa menunjuk baris lain di Turso).
+        // Baris lokal masih ada -> identity diturunkan dari kolomnya.
+        // Baris sudah hilang -> natural key tidak diketahui, entri dibuang.
+        let mut legacy_pk: Option<Vec<(String, String)>> = None;
+        let (mut identity_cols_item, mut identity) = match pick(&table_identity) {
+            Some(id) if !table_identity.is_empty() => (table_identity.clone(), id),
+            _ => match pick(&pk_cols) {
+                Some(id) if !pk_cols.is_empty() && table_identity == pk_cols => {
+                    (pk_cols.clone(), id)
+                }
+                Some(id) if !pk_cols.is_empty() => {
+                    legacy_pk = Some(id);
+                    (table_identity.clone(), Vec::new())
+                }
+                _ => {
+                    report.failed += 1;
+                    report
+                        .errors
+                        .push(format!("pk tidak cocok {} {}", ob.table_name, ob.row_key));
+                    let _ = bump_attempt(local, ob.id, ob.attempt);
+                    continue;
+                }
             },
         };
-        let pk_cols: Vec<String> = cols
-            .iter()
-            .filter(|(_, p)| *p > 0)
-            .map(|(c, _)| c.clone())
-            .collect();
-        if pk_cols.is_empty() || pk.len() != pk_cols.len() {
-            report.failed += 1;
-            report
-                .errors
-                .push(format!("pk tidak cocok {} {}", ob.table_name, ob.row_key));
-            let _ = bump_attempt(local, ob.id, ob.attempt);
-            continue;
-        }
         if !table_sql.contains_key(&ob.table_name) {
             match remote_ddl(local, &ob.table_name) {
                 Ok(Some(sql)) => {
@@ -571,66 +758,203 @@ fn prepare_outbox_batch(
                 }
             }
         }
-        let (row, tombstone, tombstone_cols) = match local_row(local, &ob.table_name, &pk, &cols) {
-            Ok(Some(r)) => (r, false, Vec::new()),
-            Ok(None) => {
-                let fill = match tombstone_cache.get(&ob.table_name) {
-                    Some(v) => v.clone(),
-                    None => {
-                        let v = match tombstone_fill_columns(local, &ob.table_name, &pk_cols) {
-                            Ok(v) => v,
-                            Err(e) => {
-                                report.failed += 1;
-                                report.errors.push(e.to_string());
-                                let _ = bump_attempt(local, ob.id, ob.attempt);
-                                continue;
-                            }
-                        };
-                        tombstone_cache.insert(ob.table_name.clone(), v.clone());
-                        v
-                    }
-                };
-                let cols_vals = pk_cols
-                    .iter()
-                    .map(|c| {
-                        let v = pk
+        let lookup = legacy_pk.clone().unwrap_or_else(|| identity.clone());
+        let (row, tombstone, tombstone_cols) =
+            match local_row(local, &ob.table_name, &lookup, &cols) {
+                Ok(Some(r)) => {
+                    if legacy_pk.is_some() {
+                        identity = table_identity
                             .iter()
-                            .find(|(k, _)| k == c)
-                            .map(|(_, v)| v.clone())
-                            .unwrap_or_default();
-                        (c.clone(), Some(v))
-                    })
-                    .collect();
-                (
-                    LocalRow {
-                        cols: cols_vals,
-                        revision: ob.revision,
-                        updated_at: ob.created_at,
-                        origin: "local".into(),
-                    },
-                    true,
-                    fill,
-                )
+                            .map(|c| {
+                                let v = r
+                                    .cols
+                                    .iter()
+                                    .find(|(n, _)| n == c)
+                                    .and_then(|(_, v)| v.clone())
+                                    .unwrap_or_default();
+                                (c.clone(), v)
+                            })
+                            .collect();
+                        identity_cols_item = table_identity.clone();
+                    }
+                    (r, false, Vec::new())
+                }
+                Ok(None) if legacy_pk.is_some() => {
+                    tracing::warn!(
+                        table = %ob.table_name,
+                        row_key = %ob.row_key,
+                        "[turso] outbox legacy id= tanpa natural key dibuang"
+                    );
+                    report.skipped += 1;
+                    let _ = delete_outbox_rev(local, ob.id, ob.revision);
+                    continue;
+                }
+                Ok(None) => {
+                    let fill = match tombstone_cache.get(&ob.table_name) {
+                        Some(v) => v.clone(),
+                        None => {
+                            let mut skip = pk_cols.clone();
+                            skip.extend(table_identity.iter().cloned());
+                            let v = match tombstone_fill_columns(local, &ob.table_name, &skip) {
+                                Ok(v) => v,
+                                Err(e) => {
+                                    report.failed += 1;
+                                    report.errors.push(e.to_string());
+                                    let _ = bump_attempt(local, ob.id, ob.attempt);
+                                    continue;
+                                }
+                            };
+                            tombstone_cache.insert(ob.table_name.clone(), v.clone());
+                            v
+                        }
+                    };
+                    let cols_vals = identity
+                        .iter()
+                        .map(|(c, v)| (c.clone(), Some(v.clone())))
+                        .collect();
+                    (
+                        LocalRow {
+                            cols: cols_vals,
+                            revision: ob.revision,
+                            updated_at: ob.created_at,
+                            origin: "local".into(),
+                        },
+                        true,
+                        fill,
+                    )
+                }
+                Err(e) => {
+                    report.failed += 1;
+                    report.errors.push(e.to_string());
+                    let _ = bump_attempt(local, ob.id, ob.attempt);
+                    continue;
+                }
+            };
+        // Natural key FK: dari pasangan ekstra row_key, atau lookup lokal
+        // lewat nilai FK baris ini. Watch yang sudah terhapus lokal hanya
+        // bisa dari row_key (channel tombstone).
+        let mut fk_natural = Vec::new();
+        for fk in &fks {
+            let extra: Option<Vec<(String, String)>> = fk
+                .ref_unique
+                .iter()
+                .map(|c| {
+                    pairs
+                        .iter()
+                        .find(|(k, _)| k == c)
+                        .map(|(_, v)| (c.clone(), v.clone()))
+                })
+                .collect();
+            let natural = match extra {
+                Some(n) => Some(n),
+                None => {
+                    let fk_val = row
+                        .cols
+                        .iter()
+                        .find(|(n, _)| n == &fk.col)
+                        .and_then(|(_, v)| v.clone());
+                    match fk_val {
+                        Some(v) => {
+                            let mut nat = Vec::new();
+                            let mut ok = true;
+                            for c in &fk.ref_unique {
+                                match local_cell(
+                                    local,
+                                    &fk.ref_table,
+                                    &[(fk.ref_pk.clone(), v.clone())],
+                                    c,
+                                ) {
+                                    Ok(Some(val)) => nat.push((c.clone(), val)),
+                                    _ => {
+                                        ok = false;
+                                        break;
+                                    }
+                                }
+                            }
+                            ok.then_some(nat)
+                        }
+                        None => None,
+                    }
+                }
+            };
+            if let Some(pairs) = natural {
+                fk_natural.push(FkNatural {
+                    col: fk.col.clone(),
+                    ref_table: fk.ref_table.clone(),
+                    ref_pk: fk.ref_pk.clone(),
+                    pairs,
+                });
             }
-            Err(e) => {
-                report.failed += 1;
-                report.errors.push(e.to_string());
-                let _ = bump_attempt(local, ob.id, ob.attempt);
-                continue;
-            }
+        }
+        let surrogate_pk = if identity_cols_item != pk_cols && pk_cols.len() == 1 {
+            Some(pk_cols[0].clone())
+        } else {
+            None
         };
         items.push(PreparedItem {
             id: ob.id,
             ob_revision: ob.revision,
             table_name: ob.table_name,
-            pk,
-            pk_cols,
+            identity,
+            identity_cols: identity_cols_item,
+            surrogate_pk,
+            fk_natural,
             row,
             tombstone,
             tombstone_cols,
         });
     }
     Ok(PreparedBatch { items, table_sql })
+}
+
+/// Ganti nilai FK surrogate lokal dengan id remote untuk natural key yang
+/// sama. False = baris referensi belum ada di remote (retry nanti).
+async fn translate_fk_remote(remote: &libsql::Connection, item: &mut PreparedItem) -> Result<bool> {
+    for fk in &item.fk_natural {
+        let where_sql = fk
+            .pairs
+            .iter()
+            .map(|(k, _)| format!("CAST({} AS TEXT) = ?", q(k)))
+            .collect::<Vec<_>>()
+            .join(" AND ");
+        let sql = format!(
+            "SELECT {} FROM {} WHERE {} LIMIT 1",
+            q(&fk.ref_pk),
+            q(&fk.ref_table),
+            where_sql
+        );
+        let params: Vec<libsql::Value> = fk
+            .pairs
+            .iter()
+            .map(|(_, v)| libsql::Value::Text(v.clone()))
+            .collect();
+        let mut query = remote
+            .query(&sql, libsql::params_from_iter(params))
+            .await
+            .map_err(|e| Error::Config(format!("remote fk {}: {e}", fk.ref_table)))?;
+        let Some(row) = query
+            .next()
+            .await
+            .map_err(|e| Error::Config(format!("remote fk next {}: {e}", fk.ref_table)))?
+        else {
+            return Ok(false);
+        };
+        let remote_id = value_text(
+            &row.get_value(0)
+                .map_err(|e| Error::Config(format!("remote fk value {}: {e}", fk.ref_table)))?,
+        );
+        for (name, value) in item.row.cols.iter_mut() {
+            if name == &fk.col {
+                *value = Some(remote_id.clone());
+            }
+        }
+        for (name, value) in item.identity.iter_mut() {
+            if name == &fk.col {
+                *value = remote_id.clone();
+            }
+        }
+    }
+    Ok(true)
 }
 
 async fn process_prepared(
@@ -641,8 +965,12 @@ async fn process_prepared(
     let mut acks = Vec::new();
     let mut ensured: HashSet<String> = HashSet::new();
     let mut failed_tables: HashSet<String> = HashSet::new();
-    for item in batch.items {
-        let table = &item.table_name;
+    // Baris referensi (watch) sebelum baris FK (channel), stabil per grup.
+    let mut items = batch.items;
+    items.sort_by_key(|item| !item.fk_natural.is_empty());
+    for mut item in items {
+        let table_owned = item.table_name.clone();
+        let table = &table_owned;
         if failed_tables.contains(table) {
             report.failed += 1;
             acks.push(Ack {
@@ -678,7 +1006,33 @@ async fn process_prepared(
             }
             ensured.insert(table.clone());
         }
-        let remote_ge = match remote_newer_or_equal(remote, table, &item.pk, &item.row).await {
+        match translate_fk_remote(remote, &mut item).await {
+            Ok(true) => {}
+            Ok(false) => {
+                report.failed += 1;
+                report
+                    .errors
+                    .push(format!("fk {table} belum ada di remote"));
+                acks.push(Ack {
+                    id: item.id,
+                    revision: item.ob_revision,
+                    bump: true,
+                });
+                continue;
+            }
+            Err(e) => {
+                report.failed += 1;
+                report.errors.push(e.to_string());
+                acks.push(Ack {
+                    id: item.id,
+                    revision: item.ob_revision,
+                    bump: true,
+                });
+                continue;
+            }
+        }
+        let remote_ge = match remote_newer_or_equal(remote, table, &item.identity, &item.row).await
+        {
             Ok(v) => v,
             Err(e) => {
                 report.failed += 1;
@@ -705,7 +1059,8 @@ async fn process_prepared(
         match write_remote(
             remote,
             table,
-            &item.pk_cols,
+            &item.identity_cols,
+            item.surrogate_pk.as_deref(),
             &item.row,
             item.tombstone,
             &item.tombstone_cols,
@@ -847,19 +1202,45 @@ fn seed_outbox_once_conn(conn: &mut diesel::sqlite::SqliteConnection, now: i64) 
                 .filter(|(_, p)| *p > 0)
                 .map(|(c, _)| c.clone())
                 .collect();
-            if pk_cols.is_empty() {
+            let identity = identity_cols(conn, table, &pk_cols)?;
+            if identity.is_empty() {
                 continue;
             }
-            let exprs: Vec<String> = pk_cols
+            let expr = |alias: &str, c: &str| {
+                format!(
+                    "'{}=' || replace(replace(CAST({}.{} AS TEXT), '%', '%25'), char(31), '%1F')",
+                    c.replace('\'', "''"),
+                    alias,
+                    q(c)
+                )
+            };
+            let mut row_key_expr = identity
                 .iter()
-                .map(|c| {
-                    format!(
-                        "'{}=' || replace(replace(CAST({} AS TEXT), '%', '%25'), char(31), '%1F')",
-                        c.replace('\'', "''"),
-                        q(c)
-                    )
-                })
-                .collect();
+                .map(|c| expr("t", c))
+                .collect::<Vec<_>>()
+                .join(" || char(31) || ");
+            // Ekstra natural key FK (repo/chat_jid channel) supaya entri
+            // seed tetap bisa diterjemahkan sesudah watch terhapus lokal.
+            let mut joins = String::new();
+            for (i, fk) in fk_refs(conn, table)?.iter().enumerate() {
+                let alias = format!("r{i}");
+                joins.push_str(&format!(
+                    " LEFT JOIN {} {alias} ON t.{} = {alias}.{}",
+                    q(&fk.ref_table),
+                    q(&fk.col),
+                    q(&fk.ref_pk)
+                ));
+                let extra = fk
+                    .ref_unique
+                    .iter()
+                    .map(|c| expr(&alias, c))
+                    .collect::<Vec<_>>()
+                    .join(" || char(31) || ");
+                row_key_expr = format!(
+                    "{row_key_expr} || CASE WHEN {alias}.{} IS NULL THEN '' ELSE char(31) || {extra} END",
+                    q(&fk.ref_pk)
+                );
+            }
             let max_rows: Vec<MetaIntRow> =
                 diesel::sql_query(format!("SELECT MAX(revision) AS n FROM {}", q(table)))
                     .load(conn)
@@ -867,10 +1248,11 @@ fn seed_outbox_once_conn(conn: &mut diesel::sqlite::SqliteConnection, now: i64) 
             max_rev = max_rev.max(max_rows.first().and_then(|r| r.n).unwrap_or(0).max(1));
             let sql = format!(
                 "INSERT INTO sync_outbox (table_name, row_key, op, revision, attempt, created_at)
-                 SELECT ?1, {} AS row_key, 'upsert', MAX(revision, 1), 0, ?2 FROM {} WHERE true
+                 SELECT ?1, {} AS row_key, 'upsert', MAX(t.revision, 1), 0, ?2 FROM {} t{} WHERE true
                  ON CONFLICT(table_name, row_key) DO NOTHING",
-                exprs.join(" || char(31) || "),
-                q(table)
+                row_key_expr,
+                q(table),
+                joins
             );
             diesel::sql_query(sql)
                 .bind::<Text, _>(table)
@@ -916,16 +1298,20 @@ fn collect_table_metas(conn: &mut diesel::sqlite::SqliteConnection) -> Result<Ve
     let mut out = Vec::new();
     for (table, _) in super::schema::SYNCED_TABLES {
         let cols = columns(conn, table)?;
-        let pk_cols = cols
+        let pk_cols: Vec<String> = cols
             .iter()
             .filter(|(_, p)| *p > 0)
             .map(|(c, _)| c.clone())
             .collect();
         let ddl = remote_ddl(conn, table)?;
+        let identity = identity_cols(conn, table, &pk_cols)?;
+        let fks = fk_refs(conn, table)?;
         out.push(TableMeta {
             name: (*table).to_string(),
             cols: cols.into_iter().map(|(c, _)| c).collect(),
             pk_cols,
+            identity_cols: identity,
+            fk_refs: fks,
             ddl,
         });
     }
@@ -991,7 +1377,7 @@ fn merge_remote_rows(
     meta: &TableMeta,
     rows: Vec<Vec<libsql::Value>>,
 ) -> Result<(bool, i64)> {
-    if meta.pk_cols.is_empty() {
+    if meta.identity_cols.is_empty() {
         return Ok((false, 0));
     }
     let idx_of = |name: &str| meta.cols.iter().position(|c| c == name);
@@ -999,11 +1385,12 @@ fn merge_remote_rows(
     let updated_idx = idx_of("updated_at");
     let deleted_idx = idx_of("deleted");
     let origin_idx = idx_of("origin");
-    let pk_indices: Vec<usize> = meta
-        .pk_cols
+    let identity_indices: Vec<usize> = meta
+        .identity_cols
         .iter()
         .map(|c| {
-            idx_of(c).ok_or_else(|| Error::Config(format!("kolom pk {c} hilang di {}", meta.name)))
+            idx_of(c)
+                .ok_or_else(|| Error::Config(format!("kolom identity {c} hilang di {}", meta.name)))
         })
         .collect::<Result<Vec<_>>>()?;
     let mut changed = false;
@@ -1012,10 +1399,10 @@ fn merge_remote_rows(
         if vals.len() != meta.cols.len() {
             continue;
         }
-        let pk: Vec<(String, String)> = meta
-            .pk_cols
+        let identity: Vec<(String, String)> = meta
+            .identity_cols
             .iter()
-            .zip(pk_indices.iter())
+            .zip(identity_indices.iter())
             .map(|(c, &i)| (c.clone(), value_text(&vals[i])))
             .collect();
         let remote_rev = rev_idx.map(|i| value_i64(&vals[i])).unwrap_or(0);
@@ -1023,14 +1410,14 @@ fn merge_remote_rows(
         let remote_deleted = deleted_idx.map(|i| value_i64(&vals[i])).unwrap_or(0);
         let remote_origin = origin_idx.map(|i| value_text(&vals[i])).unwrap_or_default();
         max_rev = max_rev.max(remote_rev);
-        let local_rev =
-            local_cell(conn, &meta.name, &pk, "revision")?.and_then(|s| s.parse::<i64>().ok());
+        let local_rev = local_cell(conn, &meta.name, &identity, "revision")?
+            .and_then(|s| s.parse::<i64>().ok());
         let local_tuple = match local_rev {
             Some(r) => {
-                let u = local_cell(conn, &meta.name, &pk, "updated_at")?
+                let u = local_cell(conn, &meta.name, &identity, "updated_at")?
                     .and_then(|s| s.parse().ok())
                     .unwrap_or(0);
-                let o = local_cell(conn, &meta.name, &pk, "origin")?.unwrap_or_default();
+                let o = local_cell(conn, &meta.name, &identity, "origin")?.unwrap_or_default();
                 Some((r, u, o))
             }
             None => None,
@@ -1042,7 +1429,7 @@ fn merge_remote_rows(
         if local_tuple.is_none() && remote_deleted != 0 {
             continue;
         }
-        let where_sql = pk
+        let where_sql = identity
             .iter()
             .map(|(k, v)| format!("CAST({} AS TEXT) = '{}'", q(k), v.replace('\'', "''")))
             .collect::<Vec<_>>()
@@ -1055,16 +1442,29 @@ fn merge_remote_rows(
             changed = true;
             continue;
         }
-        let col_sql: Vec<String> = meta.cols.iter().map(|c| q(c)).collect();
-        let val_sql: Vec<String> = vals.iter().map(sql_literal).collect();
-        let updates: Vec<String> = meta
+        // Id surrogate remote tidak dipaksakan: baris baru dapat id lokal,
+        // baris lama mempertahankan id lokalnya (FK lokal tetap valid).
+        let surrogate_pk = if meta.identity_cols != meta.pk_cols && meta.pk_cols.len() == 1 {
+            Some(meta.pk_cols[0].as_str())
+        } else {
+            None
+        };
+        let send: Vec<(&String, &libsql::Value)> = meta
             .cols
             .iter()
-            .filter(|c| !meta.pk_cols.contains(c))
+            .zip(vals.iter())
+            .filter(|(c, _)| surrogate_pk != Some(c.as_str()))
+            .collect();
+        let col_sql: Vec<String> = send.iter().map(|(c, _)| q(c)).collect();
+        let val_sql: Vec<String> = send.iter().map(|(_, v)| sql_literal(v)).collect();
+        let updates: Vec<String> = send
+            .iter()
+            .map(|(c, _)| *c)
+            .filter(|c| !meta.identity_cols.contains(c))
             .map(|c| format!("{} = excluded.{}", q(c), q(c)))
             .collect();
         let conflict = meta
-            .pk_cols
+            .identity_cols
             .iter()
             .map(|c| q(c))
             .collect::<Vec<_>>()
@@ -1095,12 +1495,113 @@ fn merge_remote_rows(
     Ok((changed, max_rev))
 }
 
-fn merge_remote_table_shared(
+/// Natural key baris referensi remote untuk tiap nilai FK surrogate di batch.
+/// Kunci: (kolom FK, nilai FK remote). None = referensi tidak ada di remote.
+type FkNaturalMap = HashMap<(String, String), Option<Vec<(String, String)>>>;
+
+async fn fk_natural_map(
+    remote: &libsql::Connection,
+    meta: &TableMeta,
+    rows: &[Vec<libsql::Value>],
+) -> Result<FkNaturalMap> {
+    let mut map = HashMap::new();
+    for fk in &meta.fk_refs {
+        let Some(col_idx) = meta.cols.iter().position(|c| c == &fk.col) else {
+            continue;
+        };
+        let mut seen: HashSet<String> = HashSet::new();
+        for vals in rows {
+            if vals.len() != meta.cols.len() {
+                continue;
+            }
+            let fk_val = value_text(&vals[col_idx]);
+            if !seen.insert(fk_val.clone()) {
+                continue;
+            }
+            let cols_sql = fk
+                .ref_unique
+                .iter()
+                .map(|c| q(c))
+                .collect::<Vec<_>>()
+                .join(",");
+            let sql = format!(
+                "SELECT {} FROM {} WHERE CAST({} AS TEXT) = ? LIMIT 1",
+                cols_sql,
+                q(&fk.ref_table),
+                q(&fk.ref_pk)
+            );
+            let mut query = remote
+                .query(&sql, [fk_val.clone()])
+                .await
+                .map_err(|e| Error::Config(format!("remote fk {}: {e}", fk.ref_table)))?;
+            let natural = match query
+                .next()
+                .await
+                .map_err(|e| Error::Config(format!("remote fk next {}: {e}", fk.ref_table)))?
+            {
+                Some(row) => {
+                    let mut pairs = Vec::new();
+                    for (i, c) in fk.ref_unique.iter().enumerate() {
+                        let v = row.get_value(i as i32).map_err(|e| {
+                            Error::Config(format!("remote fk value {}: {e}", fk.ref_table))
+                        })?;
+                        pairs.push((c.clone(), value_text(&v)));
+                    }
+                    Some(pairs)
+                }
+                None => None,
+            };
+            map.insert((fk.col.clone(), fk_val), natural);
+        }
+    }
+    Ok(map)
+}
+
+/// Tulis ulang FK surrogate remote jadi id lokal. Baris yang referensinya
+/// tidak ada lokal (watch terhapus) dibuang, bukan FK error.
+fn apply_fk_map(
+    conn: &mut diesel::sqlite::SqliteConnection,
+    meta: &TableMeta,
+    rows: Vec<Vec<libsql::Value>>,
+    map: &FkNaturalMap,
+) -> Result<Vec<Vec<libsql::Value>>> {
+    if meta.fk_refs.is_empty() {
+        return Ok(rows);
+    }
+    let mut out = Vec::with_capacity(rows.len());
+    'rows: for mut vals in rows {
+        if vals.len() == meta.cols.len() {
+            for fk in &meta.fk_refs {
+                let Some(col_idx) = meta.cols.iter().position(|c| c == &fk.col) else {
+                    continue;
+                };
+                let fk_val = value_text(&vals[col_idx]);
+                let Some(Some(pairs)) = map.get(&(fk.col.clone(), fk_val)) else {
+                    continue 'rows;
+                };
+                let Some(local_id) = local_cell(conn, &fk.ref_table, pairs, &fk.ref_pk)? else {
+                    continue 'rows;
+                };
+                vals[col_idx] = match local_id.parse::<i64>() {
+                    Ok(n) => libsql::Value::Integer(n),
+                    Err(_) => libsql::Value::Text(local_id),
+                };
+            }
+        }
+        out.push(vals);
+    }
+    Ok(out)
+}
+
+async fn merge_remote_table_shared(
     local: &Mutex<diesel::sqlite::SqliteConnection>,
+    remote: &libsql::Connection,
     meta: &TableMeta,
     rows: Vec<Vec<libsql::Value>>,
 ) -> Result<(bool, i64)> {
+    let map = fk_natural_map(remote, meta, &rows).await?;
     let mut conn = lock_local(local);
+    let rows = apply_fk_map(&mut conn, meta, rows, &map)?;
     let (table_changed, max_rev) = merge_remote_rows(&mut conn, meta, rows)?;
     bump_next_revision(&mut conn, max_rev)?;
     Ok((table_changed, max_rev))
@@ -1140,12 +1641,13 @@ async fn pull_remote_shared(
             batch.push(vals);
             if batch.len() >= PULL_BATCH {
                 let (table_changed, _) =
-                    merge_remote_table_shared(local, meta, std::mem::take(&mut batch))?;
+                    merge_remote_table_shared(local, remote, meta, std::mem::take(&mut batch))
+                        .await?;
                 changed |= table_changed;
             }
         }
         if !batch.is_empty() {
-            let (table_changed, _) = merge_remote_table_shared(local, meta, batch)?;
+            let (table_changed, _) = merge_remote_table_shared(local, remote, meta, batch).await?;
             changed |= table_changed;
         }
     }
@@ -1186,11 +1688,16 @@ async fn pull_remote_conn(
             }
             batch.push(vals);
             if batch.len() >= PULL_BATCH {
-                let (_, rev) = merge_remote_rows(local, meta, std::mem::take(&mut batch))?;
+                let batch = std::mem::take(&mut batch);
+                let map = fk_natural_map(remote, meta, &batch).await?;
+                let batch = apply_fk_map(local, meta, batch, &map)?;
+                let (_, rev) = merge_remote_rows(local, meta, batch)?;
                 max_rev = max_rev.max(rev);
             }
         }
         if !batch.is_empty() {
+            let map = fk_natural_map(remote, meta, &batch).await?;
+            let batch = apply_fk_map(local, meta, batch, &map)?;
             let (_, rev) = merge_remote_rows(local, meta, batch)?;
             max_rev = max_rev.max(rev);
         }
@@ -1214,10 +1721,12 @@ pub async fn boot_merge_relational(
     ensure_all_remote_tables(&metas, remote).await?;
     loop {
         let r = sync_outbox_batch(local, turso, remote, 100).await?;
-        if r.failed > 0 {
-            return Err(Error::Config(r.errors.join("; ")));
-        }
-        if r.pushed + r.skipped + r.conflicts == 0 {
+        // Gagal yang bisa sembuh batch berikutnya (FK watch belum ke-push
+        // karena di belakang antrean) tidak boleh memblokir boot/pull.
+        if r.pushed + r.skipped == 0 {
+            if r.failed > 0 {
+                return Err(Error::Config(r.errors.join("; ")));
+            }
             break;
         }
     }
@@ -1238,10 +1747,12 @@ pub async fn boot_merge_relational_shared(
     ensure_all_remote_tables(&metas, remote).await?;
     loop {
         let r = sync_outbox_batch_shared(local, turso, remote, 100).await?;
-        if r.failed > 0 {
-            return Err(Error::Config(r.errors.join("; ")));
-        }
-        if r.pushed + r.skipped + r.conflicts == 0 {
+        // Gagal yang bisa sembuh batch berikutnya (FK watch belum ke-push
+        // karena di belakang antrean) tidak boleh memblokir boot/pull.
+        if r.pushed + r.skipped == 0 {
+            if r.failed > 0 {
+                return Err(Error::Config(r.errors.join("; ")));
+            }
             break;
         }
     }
@@ -1258,10 +1769,9 @@ pub async fn drain_outbox_relational(
     let mut total = SyncReport::default();
     loop {
         let r = sync_outbox_batch_shared(local, turso, remote, 100).await?;
-        let done = r.pushed + r.skipped + r.conflicts == 0;
-        let failed = r.failed > 0;
+        let done = r.pushed + r.skipped == 0;
         merge_report(&mut total, r);
-        if done || failed {
+        if done {
             break;
         }
     }
@@ -1816,5 +2326,285 @@ mod tests {
         let rep = sync_outbox_batch(&mut l, &t, &r, 100).await.unwrap();
         assert_eq!(rep.failed, 0, "{rep:?}");
         assert_eq!(outbox_count(&mut l), 0);
+    }
+
+    // Regresi boot sync 2026-12-30: watch lokal id=7, remote id=3, repo/chat
+    // sama. Identitas sync = UNIQUE(repo, chat_jid), bukan id AUTOINCREMENT.
+    #[tokio::test]
+    async fn boot_merge_github_watch_id_divergen_tidak_nabrak_unique() {
+        let mut l = local();
+        diesel::sql_query(
+            "INSERT INTO github_watches (id, repo, chat_jid, interval_ms, updated_at, revision, deleted, origin)
+             VALUES (7, 'a/b', '1@g.us', 300000, 1, 1, 0, 'local')",
+        )
+        .execute(&mut l)
+        .unwrap();
+        diesel::sql_query(
+            "INSERT INTO github_watch_channels (id, watch_id, channel_jid, updated_at, revision, deleted, origin)
+             VALUES (9, 7, '120@newsletter', 1, 1, 0, 'local')",
+        )
+        .execute(&mut l)
+        .unwrap();
+        let (t, r) = remote().await;
+        let metas = super::collect_table_metas(&mut l).unwrap();
+        super::ensure_all_remote_tables(&metas, &r).await.unwrap();
+        // Remote: watch sama id beda + revision lebih baru, channel-nya, dan
+        // watch lain yang id-nya kebetulan sama dengan id lokal a/b.
+        for sql in [
+            "INSERT INTO github_watches (id, repo, chat_jid, interval_ms, updated_at, revision, deleted, origin)
+             VALUES (3, 'a/b', '1@g.us', 600000, 10, 10, 0, 'remote')",
+            "INSERT INTO github_watch_channels (id, watch_id, channel_jid, updated_at, revision, deleted, origin)
+             VALUES (4, 3, '120@newsletter', 10, 10, 0, 'remote')",
+            "INSERT INTO github_watches (id, repo, chat_jid, interval_ms, updated_at, revision, deleted, origin)
+             VALUES (7, 'c/d', '2@g.us', 300000, 10, 10, 0, 'remote')",
+        ] {
+            r.execute(sql, ()).await.unwrap();
+        }
+        boot_merge_relational(&mut l, &t, &r).await.unwrap();
+
+        #[derive(QueryableByName)]
+        struct W {
+            #[diesel(sql_type = BigInt)]
+            id: i64,
+            #[diesel(sql_type = BigInt)]
+            interval_ms: i64,
+        }
+        let ab: Vec<W> = diesel::sql_query(
+            "SELECT id, interval_ms FROM github_watches WHERE repo='a/b' AND chat_jid='1@g.us'",
+        )
+        .load(&mut l)
+        .unwrap();
+        assert_eq!(ab.len(), 1);
+        assert_eq!(ab[0].id, 7, "id lokal dipertahankan");
+        assert_eq!(ab[0].interval_ms, 600000, "revision remote menang");
+        let cd: Vec<W> = diesel::sql_query(
+            "SELECT id, interval_ms FROM github_watches WHERE repo='c/d' AND chat_jid='2@g.us'",
+        )
+        .load(&mut l)
+        .unwrap();
+        assert_eq!(cd.len(), 1);
+        assert_ne!(cd[0].id, 7, "id remote tidak dipaksakan ke lokal");
+        #[derive(QueryableByName)]
+        struct C {
+            #[diesel(sql_type = BigInt)]
+            n: i64,
+        }
+        let ch: Vec<C> = diesel::sql_query(
+            "SELECT COUNT(*) AS n FROM github_watch_channels WHERE watch_id=7 AND channel_jid='120@newsletter'",
+        )
+        .load(&mut l)
+        .unwrap();
+        assert_eq!(ch[0].n, 1, "channel tetap nempel watch lokal");
+    }
+
+    // Push watch yang dibuat ulang (id lokal baru) melawan tombstone remote
+    // id lama: harus menghidupkan baris remote yang sama, bukan UNIQUE error.
+    #[tokio::test]
+    async fn push_github_watch_melawan_tombstone_remote_id_beda() {
+        let mut l = local();
+        diesel::sql_query(
+            "INSERT INTO github_watches (id, repo, chat_jid, interval_ms, updated_at, revision, deleted, origin)
+             VALUES (7, 'a/b', '1@g.us', 600000, 5, 5, 0, 'local')",
+        )
+        .execute(&mut l)
+        .unwrap();
+        diesel::sql_query(
+            "INSERT INTO sync_outbox (table_name, row_key, op, revision, attempt, created_at)
+             VALUES ('github_watches', 'repo=a/b\u{1f}chat_jid=1@g.us', 'upsert', 5, 0, 5)",
+        )
+        .execute(&mut l)
+        .unwrap();
+        let (t, r) = remote().await;
+        ensure_remote_table(&mut l, &r, "github_watches")
+            .await
+            .unwrap();
+        r.execute(
+            "INSERT INTO github_watches (id, repo, chat_jid, interval_ms, updated_at, revision, deleted, origin)
+             VALUES (3, 'a/b', '1@g.us', 300000, 4, 4, 1, 'remote')",
+            (),
+        )
+        .await
+        .unwrap();
+        let rep = sync_outbox_batch(&mut l, &t, &r, 100).await.unwrap();
+        assert_eq!(rep.failed, 0, "{rep:?}");
+        assert_eq!(outbox_count(&mut l), 0);
+        let mut rows = r
+            .query(
+                "SELECT id, interval_ms, deleted FROM github_watches WHERE repo='a/b'",
+                (),
+            )
+            .await
+            .unwrap();
+        let row = rows.next().await.unwrap().unwrap();
+        assert_eq!(row.get::<i64>(0).unwrap(), 3, "id remote dipertahankan");
+        assert_eq!(row.get::<i64>(1).unwrap(), 600000);
+        assert_eq!(row.get::<i64>(2).unwrap(), 0, "tombstone hidup lagi");
+        assert!(rows.next().await.unwrap().is_none(), "satu baris saja");
+    }
+
+    // Legacy outbox id=7 untuk a/b; remote a/b id=3, c/d id=7. Push tidak
+    // boleh menimpa c/d dan tidak boleh gagal UNIQUE.
+    #[tokio::test]
+    async fn legacy_outbox_id_watch_tidak_menimpa_baris_lain() {
+        let mut l = local();
+        diesel::sql_query(
+            "INSERT INTO github_watches (id, repo, chat_jid, interval_ms, updated_at, revision, deleted, origin)
+             VALUES (7, 'a/b', '1@g.us', 600000, 5, 5, 0, 'local')",
+        )
+        .execute(&mut l)
+        .unwrap();
+        diesel::sql_query(
+            "INSERT INTO sync_outbox (table_name, row_key, op, revision, attempt, created_at)
+             VALUES ('github_watches', 'id=7', 'upsert', 5, 0, 5)",
+        )
+        .execute(&mut l)
+        .unwrap();
+        let (t, r) = remote().await;
+        ensure_remote_table(&mut l, &r, "github_watches")
+            .await
+            .unwrap();
+        for sql in [
+            "INSERT INTO github_watches (id, repo, chat_jid, interval_ms, updated_at, revision, deleted, origin)
+             VALUES (3, 'a/b', '1@g.us', 300000, 4, 4, 0, 'remote')",
+            "INSERT INTO github_watches (id, repo, chat_jid, interval_ms, updated_at, revision, deleted, origin)
+             VALUES (7, 'c/d', '2@g.us', 300000, 4, 4, 0, 'remote')",
+        ] {
+            r.execute(sql, ()).await.unwrap();
+        }
+        let rep = sync_outbox_batch(&mut l, &t, &r, 100).await.unwrap();
+        assert_eq!(rep.failed, 0, "{rep:?}");
+        let mut rows = r
+            .query(
+                "SELECT repo, interval_ms FROM github_watches ORDER BY repo",
+                (),
+            )
+            .await
+            .unwrap();
+        let ab = rows.next().await.unwrap().unwrap();
+        assert_eq!(ab.get::<String>(0).unwrap(), "a/b");
+        assert_eq!(ab.get::<i64>(1).unwrap(), 600000);
+        let cd = rows.next().await.unwrap().unwrap();
+        assert_eq!(cd.get::<String>(0).unwrap(), "c/d");
+        assert_eq!(cd.get::<i64>(1).unwrap(), 300000, "c/d tidak tertimpa");
+    }
+
+    // Legacy id= yang baris lokalnya sudah hilang: dibuang, bukan tombstone
+    // baris remote yang kebetulan id-nya sama.
+    #[tokio::test]
+    async fn legacy_outbox_id_tanpa_baris_lokal_dibuang() {
+        let mut l = local();
+        diesel::sql_query(
+            "INSERT INTO sync_outbox (table_name, row_key, op, revision, attempt, created_at)
+             VALUES ('github_watches', 'id=7', 'delete', 5, 0, 5)",
+        )
+        .execute(&mut l)
+        .unwrap();
+        let (t, r) = remote().await;
+        ensure_remote_table(&mut l, &r, "github_watches")
+            .await
+            .unwrap();
+        r.execute(
+            "INSERT INTO github_watches (id, repo, chat_jid, interval_ms, updated_at, revision, deleted, origin)
+             VALUES (7, 'c/d', '2@g.us', 300000, 4, 4, 0, 'remote')",
+            (),
+        )
+        .await
+        .unwrap();
+        let rep = sync_outbox_batch(&mut l, &t, &r, 100).await.unwrap();
+        assert_eq!(rep.failed, 0, "{rep:?}");
+        assert_eq!(outbox_count(&mut l), 0);
+        let mut rows = r
+            .query("SELECT deleted FROM github_watches WHERE repo='c/d'", ())
+            .await
+            .unwrap();
+        assert_eq!(
+            rows.next().await.unwrap().unwrap().get::<i64>(0).unwrap(),
+            0,
+            "c/d tidak ikut ter-tombstone"
+        );
+    }
+
+    // DeleteGithubWatch menombstone channel-nya juga; push keduanya ke
+    // remote yang id watch-nya beda.
+    #[tokio::test]
+    async fn delete_github_watch_tombstone_channel_ikut_push() {
+        let mut l = local();
+        super::super::mutations::apply_mutations(
+            &mut l,
+            &[
+                Mutation::UpsertGithubWatch {
+                    repo: "a/b".into(),
+                    chat_jid: "1@g.us".into(),
+                    interval_ms: 300000,
+                },
+                Mutation::AddGithubChannel {
+                    repo: "a/b".into(),
+                    chat_jid: "1@g.us".into(),
+                    channel_jid: "120@newsletter".into(),
+                },
+            ],
+            10,
+        )
+        .unwrap();
+        let (t, r) = remote().await;
+        let rep = sync_outbox_batch(&mut l, &t, &r, 100).await.unwrap();
+        assert_eq!(rep.failed, 0, "{rep:?}");
+        super::super::mutations::apply_mutations(
+            &mut l,
+            &[Mutation::DeleteGithubWatch {
+                repo: "a/b".into(),
+                chat_jid: "1@g.us".into(),
+            }],
+            20,
+        )
+        .unwrap();
+        let rep = sync_outbox_batch(&mut l, &t, &r, 100).await.unwrap();
+        assert_eq!(rep.failed, 0, "{rep:?}");
+        assert_eq!(outbox_count(&mut l), 0);
+        for sql in [
+            "SELECT deleted FROM github_watches WHERE repo='a/b'",
+            "SELECT deleted FROM github_watch_channels WHERE channel_jid='120@newsletter'",
+        ] {
+            let mut rows = r.query(sql, ()).await.unwrap();
+            assert_eq!(
+                rows.next().await.unwrap().unwrap().get::<i64>(0).unwrap(),
+                1,
+                "{sql}"
+            );
+        }
+    }
+
+    // Seed channel membawa repo/chat_jid di row_key.
+    #[test]
+    fn seed_channel_row_key_bawa_natural_key_watch() {
+        let mut l = local();
+        diesel::sql_query(
+            "INSERT INTO github_watches (id, repo, chat_jid, interval_ms, updated_at, revision, deleted, origin)
+             VALUES (7, 'a/b', '1@g.us', 300000, 1, 1, 0, 'local')",
+        )
+        .execute(&mut l)
+        .unwrap();
+        diesel::sql_query(
+            "INSERT INTO github_watch_channels (id, watch_id, channel_jid, updated_at, revision, deleted, origin)
+             VALUES (9, 7, '120@newsletter', 1, 1, 0, 'local')",
+        )
+        .execute(&mut l)
+        .unwrap();
+        super::seed_outbox_once_conn(&mut l, 10).unwrap();
+        #[derive(QueryableByName)]
+        struct K {
+            #[diesel(sql_type = Text)]
+            row_key: String,
+        }
+        let keys: Vec<K> = diesel::sql_query(
+            "SELECT row_key FROM sync_outbox WHERE table_name='github_watch_channels'",
+        )
+        .load(&mut l)
+        .unwrap();
+        assert_eq!(keys.len(), 1);
+        assert_eq!(
+            keys[0].row_key,
+            "watch_id=7\u{1f}channel_jid=120@newsletter\u{1f}repo=a/b\u{1f}chat_jid=1@g.us"
+        );
     }
 }

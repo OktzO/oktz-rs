@@ -122,12 +122,22 @@ pub(super) fn mark_row(
     keys: &[(&str, String)],
     now_ms: i64,
 ) -> Result<(), StoreWriteError> {
+    mark_row_key(conn, table, keys, keys, now_ms)
+}
+
+pub(super) fn mark_row_key(
+    conn: &mut diesel::sqlite::SqliteConnection,
+    table: &str,
+    where_keys: &[(&str, String)],
+    row_keys: &[(&str, String)],
+    now_ms: i64,
+) -> Result<(), StoreWriteError> {
     let rev = next_revision(conn)?;
     let mut sql =
         format!("UPDATE {table} SET updated_at = ?1, revision = ?2, deleted = 0, origin = 'local'");
-    if !keys.is_empty() {
+    if !where_keys.is_empty() {
         sql.push_str(" WHERE ");
-        let clauses: Vec<String> = keys
+        let clauses: Vec<String> = where_keys
             .iter()
             .map(|(c, v)| format!("\"{c}\" = '{}'", v.replace('\'', "''")))
             .collect();
@@ -138,7 +148,7 @@ pub(super) fn mark_row(
         .bind::<BigInt, _>(rev)
         .execute(conn)
         .map_err(err)?;
-    let rk = row_key(keys);
+    let rk = row_key(row_keys);
     diesel::sql_query(
         "INSERT INTO sync_outbox (table_name, row_key, op, revision, attempt, created_at)
          VALUES (?1, ?2, 'upsert', ?3, 0, ?4)
@@ -152,6 +162,39 @@ pub(super) fn mark_row(
     .execute(conn)
     .map_err(err)?;
     Ok(())
+}
+
+#[derive(QueryableByName)]
+struct ChannelKeyRow {
+    #[diesel(sql_type = BigInt)]
+    watch_id: i64,
+    #[diesel(sql_type = Text)]
+    channel_jid: String,
+}
+
+pub(super) fn mark_github_channel(
+    conn: &mut diesel::sqlite::SqliteConnection,
+    watch_id: i64,
+    repo: &str,
+    chat_jid: &str,
+    channel_jid: &str,
+    now_ms: i64,
+) -> Result<(), StoreWriteError> {
+    mark_row_key(
+        conn,
+        "github_watch_channels",
+        &[
+            ("watch_id", watch_id.to_string()),
+            ("channel_jid", channel_jid.to_string()),
+        ],
+        &[
+            ("watch_id", watch_id.to_string()),
+            ("channel_jid", channel_jid.to_string()),
+            ("repo", repo.to_string()),
+            ("chat_jid", chat_jid.to_string()),
+        ],
+        now_ms,
+    )
 }
 
 fn enqueue_table_tombstones(
@@ -170,23 +213,60 @@ fn enqueue_table_tombstones(
         .filter(|c| c.pk > 0)
         .map(|c| c.name)
         .collect();
-    if pks.is_empty() {
+    // Identitas sync = UNIQUE natural key bila ada (github_watches dll),
+    // bukan id surrogate yang bisa beda antara lokal dan Turso.
+    let identity = super::sync::unique_keys(conn, table)
+        .map_err(err)?
+        .into_iter()
+        .next()
+        .unwrap_or(pks);
+    if identity.is_empty() {
         return Ok(());
     }
-    let exprs: Vec<String> = pks
+    let expr = |alias: &str, c: &str| {
+        format!(
+            "'{}=' || replace(replace(CAST({}.\"{}\" AS TEXT), '%', '%25'), char(31), '%1F')",
+            c.replace('\'', "''"),
+            alias,
+            c.replace('"', "\"\"")
+        )
+    };
+    let mut row_key_expr = identity
         .iter()
-        .map(|c| {
-            format!(
-                "'{}=' || replace(replace(CAST(\"{}\" AS TEXT), '%', '%25'), char(31), '%1F')",
-                c.replace('\'', "''"),
-                c.replace('"', "\"\"")
-            )
-        })
-        .collect();
+        .map(|c| expr("t", c))
+        .collect::<Vec<_>>()
+        .join(" || char(31) || ");
+    // Ekstra natural key FK (repo/chat_jid untuk channel) supaya tombstone
+    // tetap bisa diterjemahkan sesudah baris referensi ikut terhapus.
+    let mut joins = String::new();
+    for (i, fk) in super::sync::fk_refs(conn, table)
+        .map_err(err)?
+        .iter()
+        .enumerate()
+    {
+        let alias = format!("r{i}");
+        joins.push_str(&format!(
+            " LEFT JOIN \"{}\" {alias} ON t.\"{}\" = {alias}.\"{}\"",
+            fk.ref_table.replace('"', "\"\""),
+            fk.col.replace('"', "\"\""),
+            fk.ref_pk.replace('"', "\"\"")
+        ));
+        let extra = fk
+            .ref_unique
+            .iter()
+            .map(|c| expr(&alias, c))
+            .collect::<Vec<_>>()
+            .join(" || char(31) || ");
+        row_key_expr = format!(
+            "{row_key_expr} || CASE WHEN {alias}.\"{}\" IS NULL THEN '' ELSE char(31) || {extra} END",
+            fk.ref_pk.replace('"', "\"\"")
+        );
+    }
     let sql = format!(
-        "SELECT {} AS \"key\" FROM \"{}\"",
-        exprs.join(" || char(31) || "),
-        table.replace('"', "\"\"")
+        "SELECT {} AS \"key\" FROM \"{}\" t{}",
+        row_key_expr,
+        table.replace('"', "\"\""),
+        joins
     );
     let rows: Vec<OutboxKeyRow> = diesel::sql_query(sql).load(conn).map_err(err)?;
     for row in rows {
@@ -1723,21 +1803,18 @@ fn apply_one(
         } => {
             diesel::sql_query("INSERT INTO github_watches (repo, chat_jid, interval_ms, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,0,0,'local') ON CONFLICT(repo, chat_jid) DO UPDATE SET interval_ms=excluded.interval_ms")
                 .bind::<Text, _>(repo).bind::<Text, _>(chat_jid).bind::<BigInt, _>(*interval_ms).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
-            let rows: Vec<IntRow> = diesel::sql_query(
-                "SELECT id AS n FROM github_watches WHERE repo = ?1 AND chat_jid = ?2",
+            mark_row(
+                conn,
+                "github_watches",
+                &[("repo", repo.clone()), ("chat_jid", chat_jid.clone())],
+                now_ms,
             )
-            .bind::<Text, _>(repo)
-            .bind::<Text, _>(chat_jid)
-            .load(conn)
-            .map_err(err)?;
-            if let Some(row) = rows.first() {
-                mark_row(conn, "github_watches", &[("id", row.n.to_string())], now_ms)?;
-            }
-            Ok(())
         }
         Mutation::DeleteGithubWatch { repo, chat_jid } => {
-            let rows: Vec<IntRow> = diesel::sql_query(
-                "SELECT id AS n FROM github_watches WHERE repo = ?1 AND chat_jid = ?2",
+            let channels: Vec<ChannelKeyRow> = diesel::sql_query(
+                "SELECT c.watch_id, c.channel_jid FROM github_watch_channels c \
+                 JOIN github_watches w ON w.id = c.watch_id \
+                 WHERE w.repo = ?1 AND w.chat_jid = ?2",
             )
             .bind::<Text, _>(repo)
             .bind::<Text, _>(chat_jid)
@@ -1748,10 +1825,15 @@ fn apply_one(
                 .bind::<Text, _>(chat_jid)
                 .execute(conn)
                 .map_err(err)?;
-            for row in rows {
-                mark_row(conn, "github_watches", &[("id", row.n.to_string())], now_ms)?;
+            for c in channels {
+                mark_github_channel(conn, c.watch_id, repo, chat_jid, &c.channel_jid, now_ms)?;
             }
-            Ok(())
+            mark_row(
+                conn,
+                "github_watches",
+                &[("repo", repo.clone()), ("chat_jid", chat_jid.clone())],
+                now_ms,
+            )
         }
         Mutation::AddGithubChannel {
             repo,
@@ -1761,7 +1843,7 @@ fn apply_one(
             diesel::sql_query("INSERT OR IGNORE INTO github_watch_channels (watch_id, channel_jid, updated_at, revision, deleted, origin) SELECT id, ?3, ?4, 0, 0, 'local' FROM github_watches WHERE repo = ?1 AND chat_jid = ?2")
                 .bind::<Text, _>(repo).bind::<Text, _>(chat_jid).bind::<Text, _>(channel_jid).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
             let rows: Vec<IntRow> = diesel::sql_query(
-                "SELECT c.id AS n FROM github_watch_channels c JOIN github_watches w ON w.id = c.watch_id WHERE w.repo = ?1 AND w.chat_jid = ?2 AND c.channel_jid = ?3",
+                "SELECT c.watch_id AS n FROM github_watch_channels c JOIN github_watches w ON w.id = c.watch_id WHERE w.repo = ?1 AND w.chat_jid = ?2 AND c.channel_jid = ?3",
             )
             .bind::<Text, _>(repo)
             .bind::<Text, _>(chat_jid)
@@ -1771,10 +1853,11 @@ fn apply_one(
             if let Some(row) = rows.first() {
                 mark_row(
                     conn,
-                    "github_watch_channels",
-                    &[("id", row.n.to_string())],
+                    "github_watches",
+                    &[("repo", repo.clone()), ("chat_jid", chat_jid.clone())],
                     now_ms,
                 )?;
+                mark_github_channel(conn, row.n, repo, chat_jid, channel_jid, now_ms)?;
             }
             Ok(())
         }
@@ -1784,7 +1867,7 @@ fn apply_one(
             channel_jid,
         } => {
             let rows: Vec<IntRow> = diesel::sql_query(
-                "SELECT c.id AS n FROM github_watch_channels c JOIN github_watches w ON w.id = c.watch_id WHERE w.repo = ?1 AND w.chat_jid = ?2 AND c.channel_jid = ?3",
+                "SELECT c.watch_id AS n FROM github_watch_channels c JOIN github_watches w ON w.id = c.watch_id WHERE w.repo = ?1 AND w.chat_jid = ?2 AND c.channel_jid = ?3",
             )
             .bind::<Text, _>(repo)
             .bind::<Text, _>(chat_jid)
@@ -1796,10 +1879,11 @@ fn apply_one(
             for row in rows {
                 mark_row(
                     conn,
-                    "github_watch_channels",
-                    &[("id", row.n.to_string())],
+                    "github_watches",
+                    &[("repo", repo.clone()), ("chat_jid", chat_jid.clone())],
                     now_ms,
                 )?;
+                mark_github_channel(conn, row.n, repo, chat_jid, channel_jid, now_ms)?;
             }
             Ok(())
         }
@@ -2006,37 +2090,111 @@ fn apply_one(
             schedule_time,
             menu,
         } => {
-            let row_id = if let Some(id) = id {
+            #[derive(QueryableByName)]
+            struct NotifKeyRow {
+                #[diesel(sql_type = Text)]
+                user_key: String,
+                #[diesel(sql_type = Text)]
+                chat_jid: String,
+                #[diesel(sql_type = Text)]
+                schedule_kind: String,
+                #[diesel(sql_type = Text)]
+                schedule_time: String,
+            }
+            let natural = |u: &str, c: &str, k: &str, t: &str| {
+                [
+                    ("user_key", u.to_string()),
+                    ("chat_jid", c.to_string()),
+                    ("schedule_kind", k.to_string()),
+                    ("schedule_time", t.to_string()),
+                ]
+            };
+            // Natural key lama ditombstone bila update id= mengubahnya,
+            // kalau tidak baris lama hidup lagi dari Turso.
+            let old: Option<NotifKeyRow> = match id {
+                Some(id) => diesel::sql_query(
+                    "SELECT user_key, chat_jid, schedule_kind, schedule_time \
+                     FROM notif_schedules WHERE id = ?1",
+                )
+                .bind::<BigInt, _>(*id)
+                .load(conn)
+                .map_err(err)?
+                .into_iter()
+                .next(),
+                None => None,
+            };
+            if let Some(id) = id {
                 diesel::sql_query("UPDATE notif_schedules SET user_key=?1, chat_jid=?2, schedule_kind=?3, schedule_time=?4, menu=?5, updated_at=?6, revision=0, deleted=0, origin='local' WHERE id=?7")
                     .bind::<Text, _>(user_key).bind::<Text, _>(chat_jid).bind::<Text, _>(schedule_kind).bind::<Text, _>(schedule_time).bind::<Nullable<Text>, _>(menu.clone()).bind::<BigInt, _>(now_ms).bind::<BigInt, _>(*id).execute(conn).map_err(err)?;
-                *id
             } else {
-                diesel::sql_query("INSERT INTO notif_schedules (user_key, chat_jid, schedule_kind, schedule_time, menu, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,?5,?6,0,0,'local') ON CONFLICT(user_key, chat_jid, schedule_kind, schedule_time) DO UPDATE SET menu=excluded.menu")
+                diesel::sql_query("INSERT INTO notif_schedules (user_key, chat_jid, schedule_kind, schedule_time, menu, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,?5,?6,0,0,'local') ON CONFLICT(user_key, chat_jid, schedule_kind, schedule_time) DO UPDATE SET menu=excluded.menu, deleted=0")
                     .bind::<Text, _>(user_key).bind::<Text, _>(chat_jid).bind::<Text, _>(schedule_kind).bind::<Text, _>(schedule_time).bind::<Nullable<Text>, _>(menu.clone()).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
-                let rows: Vec<IntRow> = diesel::sql_query(
-                    "SELECT id AS n FROM notif_schedules WHERE user_key = ?1 AND chat_jid = ?2 AND schedule_kind = ?3 AND schedule_time = ?4",
-                )
-                .bind::<Text, _>(user_key)
-                .bind::<Text, _>(chat_jid)
-                .bind::<Text, _>(schedule_kind)
-                .bind::<Text, _>(schedule_time)
-                .load(conn)
-                .map_err(err)?;
-                rows.first().map(|r| r.n).unwrap_or(0)
-            };
+            }
+            if let Some(old) = old {
+                if old.user_key != *user_key
+                    || old.chat_jid != *chat_jid
+                    || old.schedule_kind != *schedule_kind
+                    || old.schedule_time != *schedule_time
+                {
+                    mark_row(
+                        conn,
+                        "notif_schedules",
+                        &natural(
+                            &old.user_key,
+                            &old.chat_jid,
+                            &old.schedule_kind,
+                            &old.schedule_time,
+                        ),
+                        now_ms,
+                    )?;
+                }
+            }
             mark_row(
                 conn,
                 "notif_schedules",
-                &[("id", row_id.to_string())],
+                &natural(user_key, chat_jid, schedule_kind, schedule_time),
                 now_ms,
             )
         }
         Mutation::DeleteNotifSchedule { id } => {
+            #[derive(QueryableByName)]
+            struct NotifKeyRow {
+                #[diesel(sql_type = Text)]
+                user_key: String,
+                #[diesel(sql_type = Text)]
+                chat_jid: String,
+                #[diesel(sql_type = Text)]
+                schedule_kind: String,
+                #[diesel(sql_type = Text)]
+                schedule_time: String,
+            }
+            let old: Option<NotifKeyRow> = diesel::sql_query(
+                "SELECT user_key, chat_jid, schedule_kind, schedule_time \
+                 FROM notif_schedules WHERE id = ?1",
+            )
+            .bind::<BigInt, _>(*id)
+            .load(conn)
+            .map_err(err)?
+            .into_iter()
+            .next();
             diesel::sql_query("DELETE FROM notif_schedules WHERE id=?1")
                 .bind::<BigInt, _>(*id)
                 .execute(conn)
                 .map_err(err)?;
-            mark_row(conn, "notif_schedules", &[("id", id.to_string())], now_ms)
+            match old {
+                Some(old) => mark_row(
+                    conn,
+                    "notif_schedules",
+                    &[
+                        ("user_key", old.user_key),
+                        ("chat_jid", old.chat_jid),
+                        ("schedule_kind", old.schedule_kind),
+                        ("schedule_time", old.schedule_time),
+                    ],
+                    now_ms,
+                ),
+                None => Ok(()),
+            }
         }
         Mutation::SetNotifLastSent {
             user_key,

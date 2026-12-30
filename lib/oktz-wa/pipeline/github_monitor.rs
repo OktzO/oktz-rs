@@ -1195,11 +1195,33 @@ impl Pipeline {
         let token = env_token();
         let mut ticker = tokio::time::interval(Duration::from_secs(15));
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        // Log sekali tiap daftar watch berubah, termasuk kosong, supaya
+        // monitor yang diam bisa dibedakan dari monitor yang mati.
+        let mut last_watch_log: Option<String> = None;
         loop {
             ticker.tick().await;
             let now = now_ms();
             let monitor = self.ctx.setting("githubMonitor");
             let watches = collect_watches(&monitor);
+            let watch_log = if watches.is_empty() {
+                "tidak ada repo dipantau (grup OFF / belum ada .ghwatch)".to_string()
+            } else {
+                watches
+                    .iter()
+                    .map(|(repo, w)| {
+                        format!(
+                            "{repo} tiap {}m ke {} tujuan",
+                            w.interval_ms / 60_000,
+                            w.destinations.len()
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            if last_watch_log.as_deref() != Some(watch_log.as_str()) {
+                tracing::info!("[ghwatch] {watch_log}");
+                last_watch_log = Some(watch_log);
+            }
             let pruned = prune_state(&mut state, &watches);
             let mut dirty = pruned;
             if watches.is_empty() {

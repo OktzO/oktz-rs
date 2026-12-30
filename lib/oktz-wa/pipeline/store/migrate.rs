@@ -1495,7 +1495,7 @@ fn import_github_monitor(
     if let Some(groups) = value.get("groups").and_then(Value::as_object) {
         for (jid, cfg) in groups {
             let enabled = i64::from(cfg.get("enabled").and_then(Value::as_bool).unwrap_or(false));
-            diesel::sql_query("INSERT INTO github_groups (chat_jid, enabled, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,1,0,'migrate') ON CONFLICT(chat_jid) DO UPDATE SET enabled=excluded.enabled")
+            diesel::sql_query("INSERT INTO github_groups (chat_jid, enabled, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,1,0,'migrate') ON CONFLICT(chat_jid) DO UPDATE SET enabled=excluded.enabled, deleted=0")
                 .bind::<Text, _>(jid).bind::<BigInt, _>(enabled).bind::<BigInt, _>(now).execute(conn).map_err(|e| e.to_string())?;
         }
     }
@@ -1509,7 +1509,7 @@ fn import_github_monitor(
                     .get("intervalMs")
                     .and_then(Value::as_i64)
                     .unwrap_or(900_000);
-                diesel::sql_query("INSERT INTO github_watches (repo, chat_jid, interval_ms, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,1,0,'migrate') ON CONFLICT(repo, chat_jid) DO UPDATE SET interval_ms=excluded.interval_ms")
+                diesel::sql_query("INSERT INTO github_watches (repo, chat_jid, interval_ms, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,1,0,'migrate') ON CONFLICT(repo, chat_jid) DO UPDATE SET interval_ms=excluded.interval_ms, deleted=0")
                     .bind::<Text, _>(repo).bind::<Text, _>(jid).bind::<BigInt, _>(interval).bind::<BigInt, _>(now).execute(conn).map_err(|e| e.to_string())?;
                 let wid = query_i64(
                     conn,
@@ -1519,7 +1519,7 @@ fn import_github_monitor(
                 )?;
                 if let Some(channels) = g.get("channels").and_then(Value::as_array) {
                     for ch in channels.iter().filter_map(Value::as_str) {
-                        diesel::sql_query("INSERT OR IGNORE INTO github_watch_channels (watch_id, channel_jid, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,1,0,'migrate')")
+                        diesel::sql_query("INSERT INTO github_watch_channels (watch_id, channel_jid, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,1,0,'migrate') ON CONFLICT(watch_id, channel_jid) DO UPDATE SET deleted=0")
                             .bind::<BigInt, _>(wid).bind::<Text, _>(ch).bind::<BigInt, _>(now).execute(conn).map_err(|e| e.to_string())?;
                     }
                 }
@@ -1726,7 +1726,7 @@ fn import_notif(
         if let Some(jadwal) = entry.get("jadwal").and_then(Value::as_array) {
             let menu = entry.get("menu").and_then(Value::as_str);
             for jam in jadwal.iter().filter_map(Value::as_str) {
-                diesel::sql_query("INSERT OR IGNORE INTO notif_schedules (user_key, chat_jid, schedule_kind, schedule_time, menu, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,?5,?6,1,0,'migrate')")
+                diesel::sql_query("INSERT INTO notif_schedules (user_key, chat_jid, schedule_kind, schedule_time, menu, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,?5,?6,1,0,'migrate') ON CONFLICT(user_key, chat_jid, schedule_kind, schedule_time) DO UPDATE SET menu=excluded.menu, deleted=0")
                     .bind::<Text, _>(sender).bind::<Text, _>(chat).bind::<Text, _>(key).bind::<Text, _>(jam)
                     .bind::<diesel::sql_types::Nullable<Text>, _>(menu.map(str::to_string)).bind::<BigInt, _>(now)
                     .execute(conn).map_err(|e| e.to_string())?;
@@ -1735,7 +1735,7 @@ fn import_notif(
         if let Some(last) = entry.get("lastSent").and_then(Value::as_object) {
             for (stamp, sent) in last {
                 if sent.as_bool().unwrap_or(false) {
-                    diesel::sql_query("INSERT INTO notif_last_sent (user_key, chat_jid, kind, last_sent_at, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,?5,1,0,'migrate') ON CONFLICT(user_key, chat_jid, kind) DO UPDATE SET last_sent_at=excluded.last_sent_at")
+                    diesel::sql_query("INSERT INTO notif_last_sent (user_key, chat_jid, kind, last_sent_at, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,?5,1,0,'migrate') ON CONFLICT(user_key, chat_jid, kind) DO UPDATE SET last_sent_at=excluded.last_sent_at, deleted=0")
                         .bind::<Text, _>(sender).bind::<Text, _>(chat).bind::<Text, _>(stamp).bind::<BigInt, _>(now).bind::<BigInt, _>(now)
                         .execute(conn).map_err(|e| e.to_string())?;
                 }
@@ -2171,11 +2171,399 @@ pub(super) fn put_group_value(
     Ok(())
 }
 
+/// Ganti config githubMonitor secara diff, BUKAN delete-all + re-import.
+/// Delete-all mengganti id AUTOINCREMENT tiap perintah .ghwatch dan reset
+/// revision tanpa outbox, sehingga baris lokal dan Turso beda id untuk
+/// repo/chat yang sama dan boot sync nabrak UNIQUE(repo, chat_jid).
+/// Di sini baris yang tidak berubah mempertahankan id + revision, yang
+/// berubah/baru/terhapus di-mark ke outbox dengan natural key.
+fn replace_github_monitor(
+    conn: &mut diesel::sqlite::SqliteConnection,
+    value: &Value,
+) -> Result<(), String> {
+    use diesel::RunQueryDsl;
+    use diesel::sql_types::{BigInt, Text};
+    use std::collections::BTreeMap;
+
+    #[derive(QueryableByName)]
+    struct GroupRow {
+        #[diesel(sql_type = Text)]
+        chat_jid: String,
+        #[diesel(sql_type = BigInt)]
+        enabled: i64,
+        #[diesel(sql_type = BigInt)]
+        deleted: i64,
+    }
+    #[derive(QueryableByName)]
+    struct WatchRow {
+        #[diesel(sql_type = Text)]
+        repo: String,
+        #[diesel(sql_type = Text)]
+        chat_jid: String,
+        #[diesel(sql_type = BigInt)]
+        interval_ms: i64,
+        #[diesel(sql_type = BigInt)]
+        deleted: i64,
+    }
+    #[derive(QueryableByName)]
+    struct ChannelRow {
+        #[diesel(sql_type = BigInt)]
+        watch_id: i64,
+        #[diesel(sql_type = Text)]
+        repo: String,
+        #[diesel(sql_type = Text)]
+        chat_jid: String,
+        #[diesel(sql_type = Text)]
+        channel_jid: String,
+        #[diesel(sql_type = BigInt)]
+        deleted: i64,
+    }
+
+    let old_groups: BTreeMap<String, (i64, i64)> =
+        diesel::sql_query("SELECT chat_jid, enabled, deleted FROM github_groups")
+            .load::<GroupRow>(conn)
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .map(|r| (r.chat_jid, (r.enabled, r.deleted)))
+            .collect();
+    let old_watches: BTreeMap<(String, String), (i64, i64)> =
+        diesel::sql_query("SELECT repo, chat_jid, interval_ms, deleted FROM github_watches")
+            .load::<WatchRow>(conn)
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .map(|r| ((r.repo, r.chat_jid), (r.interval_ms, r.deleted)))
+            .collect();
+    let old_channels: Vec<ChannelRow> = diesel::sql_query(
+        "SELECT c.watch_id, w.repo, w.chat_jid, c.channel_jid, c.deleted \
+         FROM github_watch_channels c JOIN github_watches w ON w.id = c.watch_id",
+    )
+    .load(conn)
+    .map_err(|e| e.to_string())?;
+
+    // Bentuk baru, persis yang dibaca import_github_monitor.
+    let mut new_groups: BTreeMap<String, i64> = BTreeMap::new();
+    if let Some(groups) = value.get("groups").and_then(Value::as_object) {
+        for (jid, cfg) in groups {
+            new_groups.insert(
+                jid.clone(),
+                i64::from(cfg.get("enabled").and_then(Value::as_bool).unwrap_or(false)),
+            );
+        }
+    }
+    let mut new_watches: BTreeMap<(String, String), i64> = BTreeMap::new();
+    let mut new_channels: Vec<(String, String, String)> = Vec::new();
+    if let Some(repos) = value.get("repos").and_then(Value::as_object) {
+        for (repo, cfg) in repos {
+            let Some(groups) = cfg.get("groups").and_then(Value::as_object) else {
+                continue;
+            };
+            for (jid, g) in groups {
+                new_watches.insert(
+                    (repo.clone(), jid.clone()),
+                    g.get("intervalMs")
+                        .and_then(Value::as_i64)
+                        .unwrap_or(900_000),
+                );
+                if let Some(channels) = g.get("channels").and_then(Value::as_array) {
+                    for ch in channels.iter().filter_map(Value::as_str) {
+                        new_channels.push((repo.clone(), jid.clone(), ch.to_string()));
+                    }
+                }
+            }
+        }
+    }
+
+    let _ = diesel::sql_query(
+        "DELETE FROM legacy_values WHERE scope = 'setting' AND owner_key = 'githubMonitor'",
+    )
+    .execute(conn);
+    let _ = diesel::sql_query("DELETE FROM settings_typed WHERE \"key\" = 'githubMonitor'")
+        .execute(conn);
+    import_github_monitor(conn, value)?;
+
+    let now = now_ms();
+    let mark = |conn: &mut diesel::sqlite::SqliteConnection,
+                table: &str,
+                keys: &[(&str, String)]|
+     -> Result<(), String> {
+        super::mutations::mark_row(conn, table, keys, now).map_err(|e| e.to_string())
+    };
+    let mark_channel = |conn: &mut diesel::sqlite::SqliteConnection,
+                        watch_id: i64,
+                        repo: &str,
+                        chat_jid: &str,
+                        channel_jid: &str|
+     -> Result<(), String> {
+        super::mutations::mark_github_channel(conn, watch_id, repo, chat_jid, channel_jid, now)
+            .map_err(|e| e.to_string())
+    };
+
+    // Watch baru / interval berubah.
+    for ((repo, chat_jid), interval) in &new_watches {
+        let changed = old_watches
+            .get(&(repo.clone(), chat_jid.clone()))
+            .is_none_or(|(old_interval, deleted)| old_interval != interval || *deleted != 0);
+        if changed {
+            mark(
+                conn,
+                "github_watches",
+                &[("repo", repo.clone()), ("chat_jid", chat_jid.clone())],
+            )?;
+        }
+    }
+    // Channel baru.
+    for (repo, chat_jid, channel_jid) in &new_channels {
+        let existed = old_channels.iter().any(|c| {
+            &c.repo == repo
+                && &c.chat_jid == chat_jid
+                && &c.channel_jid == channel_jid
+                && c.deleted == 0
+        });
+        if !existed {
+            let wid = query_i64(
+                conn,
+                "SELECT id AS n FROM github_watches WHERE repo=?1 AND chat_jid=?2",
+                repo,
+                chat_jid,
+            )?;
+            if wid != 0 {
+                // Watch lama tanpa outbox harus ikut ke-push, kalau tidak
+                // channel gagal FK di remote selamanya.
+                mark(
+                    conn,
+                    "github_watches",
+                    &[("repo", repo.clone()), ("chat_jid", chat_jid.clone())],
+                )?;
+                mark_channel(conn, wid, repo, chat_jid, channel_jid)?;
+            }
+        }
+    }
+    // Channel terhapus (termasuk milik watch yang ikut terhapus).
+    for c in &old_channels {
+        let kept = new_channels
+            .iter()
+            .any(|(r, j, ch)| r == &c.repo && j == &c.chat_jid && ch == &c.channel_jid);
+        if !kept && c.deleted == 0 {
+            diesel::sql_query(
+                "DELETE FROM github_watch_channels WHERE watch_id = ?1 AND channel_jid = ?2",
+            )
+            .bind::<BigInt, _>(c.watch_id)
+            .bind::<Text, _>(&c.channel_jid)
+            .execute(conn)
+            .map_err(|e| e.to_string())?;
+            if new_watches.contains_key(&(c.repo.clone(), c.chat_jid.clone())) {
+                mark(
+                    conn,
+                    "github_watches",
+                    &[("repo", c.repo.clone()), ("chat_jid", c.chat_jid.clone())],
+                )?;
+            }
+            mark_channel(conn, c.watch_id, &c.repo, &c.chat_jid, &c.channel_jid)?;
+        }
+    }
+    // Watch terhapus: tombstone natural key.
+    for (repo, chat_jid) in old_watches.keys() {
+        if !new_watches.contains_key(&(repo.clone(), chat_jid.clone())) {
+            diesel::sql_query("DELETE FROM github_watches WHERE repo = ?1 AND chat_jid = ?2")
+                .bind::<Text, _>(repo)
+                .bind::<Text, _>(chat_jid)
+                .execute(conn)
+                .map_err(|e| e.to_string())?;
+            mark(
+                conn,
+                "github_watches",
+                &[("repo", repo.clone()), ("chat_jid", chat_jid.clone())],
+            )?;
+        }
+    }
+    // Grup baru / enabled berubah / terhapus.
+    for (chat_jid, enabled) in &new_groups {
+        if old_groups
+            .get(chat_jid)
+            .is_none_or(|(old_enabled, deleted)| old_enabled != enabled || *deleted != 0)
+        {
+            mark(conn, "github_groups", &[("chat_jid", chat_jid.clone())])?;
+        }
+    }
+    for chat_jid in old_groups.keys() {
+        if !new_groups.contains_key(chat_jid) {
+            diesel::sql_query("DELETE FROM github_groups WHERE chat_jid = ?1")
+                .bind::<Text, _>(chat_jid)
+                .execute(conn)
+                .map_err(|e| e.to_string())?;
+            mark(conn, "github_groups", &[("chat_jid", chat_jid.clone())])?;
+        }
+    }
+    Ok(())
+}
+
+/// Sama seperti replace_github_monitor untuk notifMakan/notifTidur: diff
+/// scoped schedule_kind=key, bukan delete-all notif_schedules+last_sent
+/// (yang juga menghapus kind sebelah dan mengganti id tiap perintah).
+fn replace_notif(
+    conn: &mut diesel::sqlite::SqliteConnection,
+    key: &str,
+    value: &Value,
+) -> Result<(), String> {
+    use diesel::RunQueryDsl;
+    use diesel::sql_types::{BigInt, Nullable, Text};
+    use std::collections::BTreeMap;
+
+    #[derive(QueryableByName)]
+    struct SchedRow {
+        #[diesel(sql_type = Text)]
+        user_key: String,
+        #[diesel(sql_type = Text)]
+        chat_jid: String,
+        #[diesel(sql_type = Text)]
+        schedule_time: String,
+        #[diesel(sql_type = Nullable<Text>)]
+        menu: Option<String>,
+        #[diesel(sql_type = BigInt)]
+        deleted: i64,
+    }
+    type SchedKey = (String, String, String);
+    let old: BTreeMap<SchedKey, (Option<String>, i64)> = diesel::sql_query(
+        "SELECT user_key, chat_jid, schedule_time, menu, deleted \
+         FROM notif_schedules WHERE schedule_kind = ?1",
+    )
+    .bind::<Text, _>(key)
+    .load::<SchedRow>(conn)
+    .map_err(|e| e.to_string())?
+    .into_iter()
+    .map(|r| {
+        (
+            (r.user_key, r.chat_jid, r.schedule_time),
+            (r.menu, r.deleted),
+        )
+    })
+    .collect();
+    #[derive(QueryableByName)]
+    struct LastRow {
+        #[diesel(sql_type = Text)]
+        user_key: String,
+        #[diesel(sql_type = Text)]
+        chat_jid: String,
+        #[diesel(sql_type = Text)]
+        kind: String,
+    }
+    let old_last: Vec<(String, String, String)> =
+        diesel::sql_query("SELECT user_key, chat_jid, kind FROM notif_last_sent")
+            .load::<LastRow>(conn)
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .map(|r| (r.user_key, r.chat_jid, r.kind))
+            .collect();
+
+    // Bentuk baru, persis yang dibaca import_notif.
+    let mut new_sched: BTreeMap<SchedKey, Option<String>> = BTreeMap::new();
+    let mut new_last: Vec<(String, String, String)> = Vec::new();
+    if let Some(map) = value.as_object() {
+        for entry in map.values() {
+            let sender = entry.get("sender").and_then(Value::as_str).unwrap_or("");
+            let chat = entry.get("chatJid").and_then(Value::as_str).unwrap_or("");
+            if sender.is_empty() || chat.is_empty() {
+                continue;
+            }
+            if let Some(jadwal) = entry.get("jadwal").and_then(Value::as_array) {
+                let menu = entry
+                    .get("menu")
+                    .and_then(Value::as_str)
+                    .map(str::to_string);
+                for jam in jadwal.iter().filter_map(Value::as_str) {
+                    new_sched.insert(
+                        (sender.to_string(), chat.to_string(), jam.to_string()),
+                        menu.clone(),
+                    );
+                }
+            }
+            if let Some(last) = entry.get("lastSent").and_then(Value::as_object) {
+                for (stamp, sent) in last {
+                    if sent.as_bool().unwrap_or(false) {
+                        new_last.push((sender.to_string(), chat.to_string(), stamp.clone()));
+                    }
+                }
+            }
+        }
+    }
+
+    let _ =
+        diesel::sql_query("DELETE FROM legacy_values WHERE scope = 'setting' AND owner_key = ?1")
+            .bind::<Text, _>(key)
+            .execute(conn);
+    let mut report = MigrationReport::default();
+    import_setting_full(conn, key, value, &mut report)?;
+
+    let now = now_ms();
+    let mark_sched =
+        |conn: &mut diesel::sqlite::SqliteConnection, k: &SchedKey| -> Result<(), String> {
+            super::mutations::mark_row(
+                conn,
+                "notif_schedules",
+                &[
+                    ("user_key", k.0.clone()),
+                    ("chat_jid", k.1.clone()),
+                    ("schedule_kind", key.to_string()),
+                    ("schedule_time", k.2.clone()),
+                ],
+                now,
+            )
+            .map_err(|e| e.to_string())
+        };
+    for (k, menu) in &new_sched {
+        let changed = old
+            .get(k)
+            .is_none_or(|(old_menu, deleted)| old_menu != menu || *deleted != 0);
+        if changed {
+            mark_sched(conn, k)?;
+        }
+    }
+    for k in old.keys() {
+        if !new_sched.contains_key(k) {
+            diesel::sql_query(
+                "DELETE FROM notif_schedules WHERE user_key = ?1 AND chat_jid = ?2 \
+                 AND schedule_kind = ?3 AND schedule_time = ?4",
+            )
+            .bind::<Text, _>(&k.0)
+            .bind::<Text, _>(&k.1)
+            .bind::<Text, _>(key)
+            .bind::<Text, _>(&k.2)
+            .execute(conn)
+            .map_err(|e| e.to_string())?;
+            mark_sched(conn, k)?;
+        }
+    }
+    // last_sent tidak dihapus lintas kind; stamp lama bertanggal, basi
+    // dengan sendirinya. Yang baru di-mark supaya ikut sync.
+    for (user_key, chat_jid, kind) in &new_last {
+        if !old_last.contains(&(user_key.clone(), chat_jid.clone(), kind.clone())) {
+            super::mutations::mark_row(
+                conn,
+                "notif_last_sent",
+                &[
+                    ("user_key", user_key.clone()),
+                    ("chat_jid", chat_jid.clone()),
+                    ("kind", kind.clone()),
+                ],
+                now,
+            )
+            .map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn replace_setting(
     conn: &mut diesel::sqlite::SqliteConnection,
     key: &str,
     value: &Value,
 ) -> Result<(), String> {
+    if key == "githubMonitor" {
+        return replace_github_monitor(conn, value);
+    }
+    if key == "notifMakan" || key == "notifTidur" {
+        return replace_notif(conn, key, value);
+    }
     let deletes: &[&str] = match key {
         "ownerNumbers" | "ownerNames" | "owners" => &["DELETE FROM owner_users"],
         "premiumUsers" | "premium" => &["DELETE FROM premium_users"],
@@ -2200,14 +2588,6 @@ pub(super) fn replace_setting(
         "storeTrxCounter" => &["DELETE FROM store_counters"],
         "cpanelRoles" => &["DELETE FROM cpanel_role_entries"],
         "stickerCommands" => &["DELETE FROM sticker_commands"],
-        "notifMakan" | "notifTidur" => {
-            &["DELETE FROM notif_schedules", "DELETE FROM notif_last_sent"]
-        }
-        "githubMonitor" => &[
-            "DELETE FROM github_watch_channels",
-            "DELETE FROM github_watches",
-            "DELETE FROM github_groups",
-        ],
         _ => &[],
     };
     for sql in deletes {
