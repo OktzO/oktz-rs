@@ -89,8 +89,8 @@ jobs:
           rm -f SHA2-256SUMS
       - name: Siapkan solver Turnstile lokal
         run: |
-          curl -fsSL -o cf-solve.tar.gz https://github.com/proofofbots/cloudflare-challenge-solver/releases/download/v1.1.0/cloudflare-challenge-solver-Linux-x86_64.tar.gz
-          echo "c362cf70362df9e7c7d903c723c0cf81d6f98316d1cbc34d962cbe4cb9055876  cf-solve.tar.gz" | sha256sum -c -
+          curl -fsSL -o cf-solve.tar.gz https://github.com/proofofbots/cloudflare-challenge-solver/releases/download/v1.2.0/cloudflare-challenge-solver-Linux-x86_64.tar.gz
+          echo "d26edc259f864f73ead2edd86a6f8e50f8207d8b06b560bf980b294899baa768  cf-solve.tar.gz" | sha256sum -c -
           tar xzf cf-solve.tar.gz cloudflare-challenge-solver/cf-solve
           chmod +x cloudflare-challenge-solver/cf-solve
           gzip -9 -c cloudflare-challenge-solver/cf-solve > cf-solve-linux-x64.gz
