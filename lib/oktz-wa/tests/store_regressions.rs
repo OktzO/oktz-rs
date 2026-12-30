@@ -311,3 +311,65 @@ fn group_legacy_object_fields_roundtrip_across_reopen() {
     assert_saved(&reopened);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn clear_afk_removes_stale_legacy_and_set_user_null_clears() {
+    let dir = temp_dir("afk-clear");
+    let settings = dir.join("settings.json");
+    let jid = "628111@s.whatsapp.net";
+    let ctx = StoreContext::open_relational(&settings).unwrap();
+    ctx.apply(
+        &[Mutation::SetUser {
+            jid: jid.into(),
+            data: json!({"afk": {"reason": "makan", "since": 42}}),
+        }],
+        1,
+    )
+    .unwrap();
+    assert_eq!(ctx.user_entry(jid)["afk"]["reason"], json!("makan"));
+    ctx.apply(
+        &[Mutation::SetUser {
+            jid: jid.into(),
+            data: json!({"afk": null}),
+        }],
+        2,
+    )
+    .unwrap();
+    assert!(ctx.user_entry(jid).get("afk").is_none());
+
+    ctx.apply(
+        &[Mutation::SetUser {
+            jid: jid.into(),
+            data: json!({"afk": {"reason": "tidur", "since": 43}}),
+        }],
+        3,
+    )
+    .unwrap();
+    assert_eq!(ctx.user_entry(jid)["afk"]["reason"], json!("tidur"));
+    ctx.apply(&[Mutation::ClearUserAfk { jid: jid.into() }], 4)
+        .unwrap();
+    assert!(ctx.user_entry(jid).get("afk").is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn typed_afk_set_and_clear_roundtrip() {
+    let dir = temp_dir("typed-afk");
+    let settings = dir.join("settings.json");
+    let jid = "628111@s.whatsapp.net";
+    let ctx = StoreContext::open_relational(&settings).unwrap();
+    ctx.apply(
+        &[Mutation::SetUserAfk {
+            jid: jid.into(),
+            reason: "makan".into(),
+            since: 42,
+        }],
+        1,
+    )
+    .unwrap();
+    assert_eq!(ctx.user_entry(jid)["afk"]["reason"], json!("makan"));
+    ctx.apply(&[Mutation::ClearUserAfk { jid: jid.into() }], 2)
+        .unwrap();
+    assert!(ctx.user_entry(jid).get("afk").is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}

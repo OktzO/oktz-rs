@@ -714,6 +714,7 @@ fn import_user(
         "unlockedFeatures",
         "access",
         "cooldowns",
+        "afk",
         "compare_session",
         "dungeon_session",
         "kyubigame_session",
@@ -2144,6 +2145,12 @@ pub(super) fn put_user_value(
         .bind::<Text, _>(key)
         .execute(conn)
         .map_err(|e| e.to_string())?;
+    diesel::sql_query(
+        "DELETE FROM legacy_values WHERE scope = 'user' AND owner_key = ?1 AND (path = 'afk' OR path LIKE 'afk/%')",
+    )
+    .bind::<Text, _>(key)
+    .execute(conn)
+    .map_err(|e| e.to_string())?;
     let mut report = MigrationReport::default();
     import_user(conn, key, value, &mut report)?;
     Ok(())

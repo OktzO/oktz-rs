@@ -76,6 +76,19 @@ fn key_of(
     super::merge::resolve_key(conn, &key).map_err(err)
 }
 
+fn clear_legacy_afk(
+    conn: &mut diesel::sqlite::SqliteConnection,
+    key: &str,
+) -> Result<(), StoreWriteError> {
+    diesel::sql_query(
+        "DELETE FROM legacy_values WHERE scope = 'user' AND owner_key = ?1 AND (path = 'afk' OR path LIKE 'afk/%')",
+    )
+    .bind::<Text, _>(key)
+    .execute(conn)
+    .map_err(err)?;
+    Ok(())
+}
+
 pub(super) fn next_revision(
     conn: &mut diesel::sqlite::SqliteConnection,
 ) -> Result<i64, StoreWriteError> {
@@ -1512,6 +1525,7 @@ fn apply_one(
             ensure_user(conn, &k, now_ms, 99_999)?;
             diesel::sql_query("INSERT INTO user_afk (user_key, reason, since, updated_at, revision, deleted, origin) VALUES (?1,?2,?3,?4,0,0,'local') ON CONFLICT(user_key) DO UPDATE SET reason=excluded.reason, since=excluded.since")
                 .bind::<Text, _>(&k).bind::<Text, _>(reason).bind::<BigInt, _>(*since).bind::<BigInt, _>(now_ms).execute(conn).map_err(err)?;
+            clear_legacy_afk(conn, &k)?;
             mark_row(conn, "user_afk", &[("user_key", k)], now_ms)
         }
         Mutation::ClearUserAfk { jid } => {
@@ -1520,6 +1534,7 @@ fn apply_one(
                 .bind::<Text, _>(&k)
                 .execute(conn)
                 .map_err(err)?;
+            clear_legacy_afk(conn, &k)?;
             mark_row(conn, "user_afk", &[("user_key", k)], now_ms)
         }
         Mutation::SetUserSocial {

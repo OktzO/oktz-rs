@@ -38,7 +38,7 @@ pub fn afk(ctx: Ctx) -> Reply {
     } else {
         ctx.text.clone()
     };
-    let record = serde_json::json!({ "reason": reason, "since": crate::common::now_ms() });
+    let since = crate::common::now_ms();
 
     let reply = Reply::Text {
         text: ctx.tr_fill(
@@ -52,9 +52,10 @@ pub fn afk(ctx: Ctx) -> Reply {
     };
 
     if can_persist(&ctx.sender) {
-        reply.with_mutation(Mutation::SetUser {
+        reply.with_mutation(Mutation::SetUserAfk {
             jid: ctx.sender.clone(),
-            data: serde_json::json!({ "afk": record }),
+            reason,
+            since,
         })
     } else {
         reply
@@ -127,9 +128,8 @@ pub fn afk_answer(ctx: &Ctx) -> Option<Reply> {
     if let Some(afk) = afk_aktif(&ctx.user_data).cloned() {
         let since = afk.get("since").and_then(Value::as_i64).unwrap_or(0);
         let durasi = format_durasi(crate::common::now_ms().saturating_sub(since));
-        mutasi = Some(Mutation::SetUser {
+        mutasi = Some(Mutation::ClearUserAfk {
             jid: ctx.sender.clone(),
-            data: serde_json::json!({ "afk": null }),
         });
         urutan.push(Reply::Text {
             text: ctx.tr_fill(
@@ -215,14 +215,14 @@ mod tests {
         r.without_mutations().text_body().expect("harus ada teks")
     }
 
-    fn written_afk(r: &Reply) -> &Value {
+    fn written_afk(r: &Reply) -> (String, i64) {
         assert_eq!(r.mutations().len(), 1, "harus tepat satu mutasi");
         match &r.mutations()[0] {
-            Mutation::SetUser { jid, data } => {
+            Mutation::SetUserAfk { jid, reason, since } => {
                 assert_eq!(jid, SENDER);
-                &data["afk"]
+                (reason.clone(), *since)
             }
-            other => panic!("harus SetUser, dapat {other:?}"),
+            other => panic!("harus SetUserAfk, dapat {other:?}"),
         }
     }
 
@@ -268,28 +268,21 @@ mod tests {
             "{}",
             text_of(&r)
         );
-        assert_eq!(
-            written_afk(&r)["reason"],
-            serde_json::json!("Tidak ada alasan")
-        );
+        assert_eq!(written_afk(&r).0, "Tidak ada alasan");
     }
 
     #[test]
     fn the_reason_keeps_its_inner_spacing_and_case() {
         let r = run(SENDER, "  Makan  Nasi  ");
-        assert_eq!(
-            written_afk(&r)["reason"],
-            serde_json::json!("  Makan  Nasi  ")
-        );
+        assert_eq!(written_afk(&r).0, "  Makan  Nasi  ");
     }
 
     #[test]
     fn a_persistable_jid_is_written_to_the_store_with_a_timestamp() {
         let before = crate::common::now_ms();
         let r = run(SENDER, "jalan");
-        let afk = written_afk(&r);
-        assert_eq!(afk["reason"], serde_json::json!("jalan"));
-        let since = afk["since"].as_i64().expect("since harus angka");
+        let (reason, since) = written_afk(&r);
+        assert_eq!(reason, "jalan");
         assert!(
             (crate::common::now_ms() - since) < 5_000 && since >= before,
             "since harus waktu sekarang: {since}"
@@ -385,11 +378,8 @@ mod tests {
         assert!(all.contains("1 jam 5 menit"), "{all}");
         assert_eq!(r.mutations().len(), 1);
         match &r.mutations()[0] {
-            Mutation::SetUser { jid, data } => {
-                assert_eq!(jid, SENDER);
-                assert_eq!(data["afk"], Value::Null);
-            }
-            other => panic!("harus SetUser, dapat {other:?}"),
+            Mutation::ClearUserAfk { jid } => assert_eq!(jid, SENDER),
+            other => panic!("harus ClearUserAfk, dapat {other:?}"),
         }
     }
 
