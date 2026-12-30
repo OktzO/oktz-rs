@@ -183,7 +183,7 @@ pub fn is_youtube(s: &str) -> bool {
         || s.starts_with("http://youtu.be/")
 }
 
-fn cookie_args() -> Vec<String> {
+pub(crate) fn cookie_args() -> Vec<String> {
     if let Ok(c) = std::env::var("YTDLP_COOKIES") {
         if Path::new(&c).is_file() {
             return vec!["--cookies".into(), c];

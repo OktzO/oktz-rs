@@ -11,6 +11,25 @@ pub enum Template {
     Am,
     Mp,
     Tk,
+    /// lirikvid: video lagu penuh (bukan klip), jalur terpisah di vid.rs.
+    Vid,
+}
+
+/// Parameter khusus lirikvid (render.js NimzzAI/fitur). `song` di JobSpec
+/// tetap query mentah user; sisanya di sini supaya spec klip tidak berubah.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct VidSpec {
+    pub hd: bool,
+    pub no_lyrics: bool,
+    /// pushName pengirim, fallback artist bila judul kosong (JS: sender).
+    #[serde(default)]
+    pub sender: String,
+    /// Audio kiriman user yang sudah ditulis plugin ke work dir.
+    #[serde(default)]
+    pub audio: Option<PathBuf>,
+    /// Background foto user (reply/caption/tersimpan) di work dir.
+    #[serde(default)]
+    pub background: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -34,6 +53,8 @@ pub struct JobSpec {
     pub seed: u32,
     pub custom: bool,
     pub work_dir: PathBuf,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vid: Option<VidSpec>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -57,7 +78,7 @@ pub struct ProbeData {
     pub beats: Vec<f64>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct JobResult {
     pub output: Option<PathBuf>,
     pub title: String,
@@ -67,6 +88,19 @@ pub struct JobResult {
     pub duration: f64,
     pub need_images: Option<usize>,
     pub probe_path: Option<PathBuf>,
+    /// Field lirikvid (info render.js); default kosong untuk template klip.
+    #[serde(default)]
+    pub artist: String,
+    #[serde(default)]
+    pub height: u32,
+    #[serde(default)]
+    pub has_lyrics: bool,
+    #[serde(default)]
+    pub lyrics_blocked: bool,
+    #[serde(default)]
+    pub lyrics_drift: f64,
+    #[serde(default)]
+    pub size: u64,
 }
 
 pub fn result_path(work_dir: &Path) -> PathBuf {
@@ -88,6 +122,18 @@ pub fn write_result(work_dir: &Path, result: &JobResult) -> Result<(), String> {
 }
 
 pub fn validate_spec(spec: &JobSpec) -> Result<(), String> {
+    if spec.template == Template::Vid {
+        // Jalur full-duration: batas klip 60 detik tidak berlaku, tapi
+        // ukuran/fps dikunci persis JS (720p/1080p @30) supaya request
+        // jahat tidak bisa memesan framebuffer raksasa.
+        if !spec.offset.is_finite() || spec.vid.is_none() {
+            return Err("request lirikvid tidak valid".to_string());
+        }
+        if !matches!((spec.width, spec.height), (1280, 720) | (1920, 1080)) || spec.fps != 30 {
+            return Err("Ukuran video tidak valid".to_string());
+        }
+        return Ok(());
+    }
     if !spec.start.is_finite()
         || !spec.end.is_finite()
         || !spec.offset.is_finite()
@@ -155,6 +201,7 @@ mod tests {
             seed: 1,
             custom: false,
             work_dir: std::path::PathBuf::from("/tmp"),
+            vid: None,
         };
         assert!(validate_spec(&spec).is_ok());
         spec.start = -1.0;

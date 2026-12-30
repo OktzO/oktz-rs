@@ -12,6 +12,7 @@ pub mod anime;
 pub mod canvas;
 pub mod mp;
 pub mod tk;
+pub mod vid;
 pub mod word3d;
 
 #[derive(Debug, Clone, Copy, Default)]

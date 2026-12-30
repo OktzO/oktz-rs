@@ -249,6 +249,8 @@ pub fn compute_probe_need(
         }
         // lyrictk tidak memakai gambar sama sekali, tidak pernah probe
         Template::Tk => 0,
+        // lirikvid tidak lewat pipeline klip sama sekali
+        Template::Vid => 0,
     }
 }
 
@@ -397,6 +399,7 @@ pub fn run_probe(spec: &JobSpec, cfg: &PipelineConfig) -> Result<ProbeData, Stri
             compute_probe_need(Template::Mp, lrc_count.as_ref(), spec.start, spec.end, 0)
         }
         Template::Tk => 0,
+        Template::Vid => 0,
     };
     let title = song
         .lyr
@@ -428,6 +431,7 @@ pub fn run_probe(spec: &JobSpec, cfg: &PipelineConfig) -> Result<ProbeData, Stri
         duration,
         need_images: Some(need_images),
         probe_path: Some(pp),
+        ..Default::default()
     };
     write_result(dir, &res)?;
     Ok(data)
@@ -546,6 +550,7 @@ pub fn run_render(
             Template::Am => "am",
             Template::Mp => "mp",
             Template::Tk => "tk",
+            Template::Vid => "vid",
         };
         crate::debug::dump_timing(
             Some(path),
@@ -556,7 +561,7 @@ pub fn run_render(
             tk_show.as_deref(),
         );
     }
-    let (prepared, source) = if spec.template == Template::Tk {
+    let (prepared, source) = if matches!(spec.template, Template::Tk | Template::Vid) {
         // lyrictk murni tipografi: tidak ada gambar tema/custom
         (Vec::new(), String::new())
     } else if spec.custom {
@@ -645,6 +650,9 @@ pub fn run_render(
             );
             Renderer::Tk(TkRenderer::new(plan)?)
         }
+        Template::Vid => {
+            return Err("lirikvid tidak memakai pipeline klip".into());
+        }
     };
     let out = dir.join("out.mp4");
     let enc_cfg = crate::encode::EncodeConfig {
@@ -685,6 +693,7 @@ pub fn run_render(
         duration,
         need_images: None,
         probe_path: probe.as_ref().map(|_| probe_path(dir)),
+        ..Default::default()
     };
     write_result(dir, &res)?;
     Ok(res)
@@ -697,6 +706,18 @@ pub fn sweep_stale_job_dirs(root: &Path, max_age: Duration) {
 pub fn run_request(request: &JobRequest, cfg: &PipelineConfig) -> Result<(), String> {
     let dir = &request.spec.work_dir;
     std::fs::create_dir_all(dir).map_err(|e| format!("create work dir: {e}"))?;
+    if request.spec.template == Template::Vid {
+        // Full-duration: tanpa alignment AI, tanpa batas klip 60 detik.
+        match request.mode {
+            JobMode::Probe => {
+                crate::vid::run_vid_probe(&request.spec, cfg)?;
+            }
+            JobMode::Render => {
+                crate::vid::run_vid_render(&request.spec, cfg)?;
+            }
+        }
+        return Ok(());
+    }
     match request.mode {
         JobMode::Probe => {
             run_probe(&request.spec, cfg)?;
@@ -845,6 +866,7 @@ mod tests {
                 seed: 1,
                 custom: false,
                 work_dir: dir.clone(),
+                vid: None,
             };
             let cfg = PipelineConfig {
                 ffmpeg: dir.join("ff"),
@@ -913,6 +935,7 @@ mod tests {
                 seed: 1,
                 custom: true,
                 work_dir: dir.clone(),
+                vid: None,
             };
             let req = JobRequest {
                 mode: JobMode::Render,

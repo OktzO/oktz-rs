@@ -65,6 +65,7 @@ fn probe_and_render_smoke_offline() {
         seed: 5,
         custom: true,
         work_dir: work.clone(),
+        vid: None,
     };
 
     let probe = ProbeData {
@@ -159,6 +160,7 @@ fn out_of_range_lrc_fails_cleanly() {
         seed: 1,
         custom: true,
         work_dir: root.clone(),
+        vid: None,
     };
     let req = JobRequest {
         mode: JobMode::Render,
@@ -242,6 +244,7 @@ fn tk_render_smoke_offline_no_images() {
         seed: 7,
         custom: false,
         work_dir: work.clone(),
+        vid: None,
     };
     let req = JobRequest {
         mode: JobMode::Render,

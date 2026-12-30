@@ -179,6 +179,7 @@ mod tests {
                 seed: 1,
                 custom: false,
                 work_dir: work_dir.to_path_buf(),
+                vid: None,
             },
             images: vec![],
         }

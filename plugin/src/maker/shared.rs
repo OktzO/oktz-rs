@@ -216,6 +216,7 @@ pub(crate) fn quota_key(template: Template) -> &'static str {
         Template::Am => "lyricAmQuota",
         Template::Mp => "lyricMpQuota",
         Template::Tk => "lyricTkQuota",
+        Template::Vid => "lyricVidQuota",
     }
 }
 
@@ -270,7 +271,13 @@ pub(crate) fn quota_set_in_store(
         .and_then(Value::as_object)
         .cloned()
         .unwrap_or_default();
-    map.retain(|_, v| v.get("day").and_then(Value::as_str) == Some(day));
+    // Hari sesudah `day` dipertahankan: refund job yang mulai sebelum
+    // tengah malam tidak boleh menghapus entri hari baru.
+    map.retain(|_, v| {
+        v.get("day")
+            .and_then(Value::as_str)
+            .is_some_and(|d| d.len() == 10 && d >= day)
+    });
     map.insert(sender.to_string(), json!({"day": day, "used": used.max(0)}));
     Value::Object(map)
 }
@@ -337,6 +344,19 @@ pub(crate) fn refund_quota(key: &str, sender: &str, day: &str, ctx: &Ctx) -> Val
     next
 }
 
+/// Store quota live saat ini, untuk mutasi sukses job panjang: snapshot
+/// saat reserve bisa basi sesudah render puluhan menit.
+pub(crate) fn quota_live_store(key: &str) -> Option<Value> {
+    let guard = QUOTA_LIVE.lock().unwrap_or_else(|e| e.into_inner());
+    guard.as_ref().and_then(|m| m.get(key)).cloned()
+}
+
+/// Refund hanya di live store (tanpa mutasi Reply), untuk guard Drop
+/// saat panic. Persistensi menyusul mutasi quota berikutnya.
+pub(crate) fn refund_quota_live_only(key: &str, sender: &str, day: &str) {
+    let _ = refund_quota_live(key, sender, day);
+}
+
 pub(crate) fn refund_from_fields(ctx: &Ctx, key: &str, sender: &str, day: &str) -> Mutation {
     let store = refund_quota(key, sender, day, ctx);
     quota_mutation_store(key, store)
@@ -353,6 +373,7 @@ fn help_text(prefix: &str, template: Template) -> String {
         Template::Mp => format!(
             "🎬 *LYRICMP*\n\n> Format: {prefix}lyricmp judul / link | anime / game / custom | 00:40 - 01:20\n\n*Contoh:*\n> {prefix}lyricmp judul - artis | tokyo night | 00:40 - 01:10\n> {prefix}lyricmp judul - artis | custom | 00:40 - 01:10"
         ),
+        Template::Vid => super::vid::usage_text(prefix),
         // persis help lyrictk.js
         Template::Tk => format!(
             "🔤 *LYRICTK* (kinetic typography)\n\n> Format: {prefix}lyrictk judul / link YouTube | 00:05-01:05\n> Maksimal 1 menit\n\n*Contoh:*\n> {prefix}lyrictk judul - artis | 00:05-01:05"
@@ -376,7 +397,7 @@ fn jid_user_part(jid: &str) -> &str {
 /// Baca video hasil ke memori lalu hapus work dir saat itu juga.
 /// File temp tidak pernah disimpan: tidak ada lagi tunda 120 detik
 /// yang menahan audio/gambar/video di temp sistem.
-fn read_output_and_delete(dir: &Path, out: &Path) -> Result<Vec<u8>, String> {
+pub(crate) fn read_output_and_delete(dir: &Path, out: &Path) -> Result<Vec<u8>, String> {
     let data = std::fs::read(out).map_err(|e| format!("baca output: {e}"));
     let _ = std::fs::remove_dir_all(dir);
     match data {
@@ -404,22 +425,30 @@ fn caption(result: &JobResult, template: Template) -> String {
     )
 }
 
-fn child_error(e: String) -> Reply {
+pub(crate) fn child_error(e: String) -> Reply {
     let msg: String = e.chars().take(500).collect();
     Reply::text(format!("❌ Gagal: {msg}"))
 }
 
-fn execute_child(request: &JobRequest) -> Result<JobResult, String> {
+pub(crate) fn execute_child(request: &JobRequest) -> Result<JobResult, String> {
+    execute_child_timeout(request, Duration::from_secs(1200))
+}
+
+pub(crate) fn execute_child_timeout(
+    request: &JobRequest,
+    timeout: Duration,
+) -> Result<JobResult, String> {
     let exe = std::env::current_exe().map_err(|e| format!("current_exe: {e}"))?;
-    let res = oktz_lyric::spawn_job(&exe, request, Duration::from_secs(1200));
+    let res = oktz_lyric::spawn_job(&exe, request, timeout);
     oktz_core::purge_memory();
     res
 }
 
-fn sweep_temp() {
-    // 1 jam: job sah maksimum ~27 menit, sisanya yatim/bocoran lama
-    // (termasuk _MEI* extract yt-dlp) langsung dihapus.
-    oktz_lyric::sweep_stale_job_dirs(&std::env::temp_dir(), Duration::from_secs(3600));
+pub(crate) fn sweep_temp() {
+    // 2 jam: job klip sah maksimum ~27 menit, lirikvid 12 menit 1080p
+    // bisa lebih lama; sisanya yatim/bocoran lama (termasuk _MEI*
+    // extract yt-dlp) langsung dihapus.
+    oktz_lyric::sweep_stale_job_dirs(&std::env::temp_dir(), Duration::from_secs(7200));
 }
 
 pub(crate) fn run_lyric_command(ctx: &Ctx, template: Template) -> Reply {
@@ -487,6 +516,7 @@ pub(crate) fn run_lyric_command(ctx: &Ctx, template: Template) -> Reply {
         seed,
         custom,
         work_dir: work_dir.clone(),
+        vid: None,
     };
 
     if custom {
@@ -633,6 +663,7 @@ fn command_name(template: Template) -> &'static str {
         Template::Am => "lyricam",
         Template::Mp => "lyricmp",
         Template::Tk => "lyrictk",
+        Template::Vid => "lirikvid",
     }
 }
 
@@ -649,6 +680,8 @@ fn template_size_fps(template: Template) -> (u32, u32, u32) {
         Template::Am => ("LYRICAM_SIZE", "LYRICAM_FPS", 960, 720, 30),
         Template::Mp => ("LYRICMP_SIZE", "LYRICMP_FPS", 864, 864, 30),
         Template::Tk => ("LYRICTK_SIZE", "LYRICTK_FPS", 1280, 720, 60),
+        // lirikvid ukuran dikunci flag --1080, env tidak dipakai
+        Template::Vid => ("LYRICVID_SIZE", "LYRICVID_FPS", 1280, 720, 30),
     };
     size_fps_from(
         std::env::var(size_key).ok().as_deref(),
@@ -740,6 +773,7 @@ fn finish_custom_render(ctx: &Ctx, key: &str, session: &Value, dir: &PathBuf) ->
         seed,
         custom: true,
         work_dir: dir.clone(),
+        vid: None,
     };
     let req = JobRequest {
         mode: JobMode::Render,

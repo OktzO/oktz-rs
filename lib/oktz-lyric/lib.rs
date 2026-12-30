@@ -22,3 +22,4 @@ pub mod raster;
 pub mod scene;
 pub mod song;
 pub mod text;
+pub mod vid;

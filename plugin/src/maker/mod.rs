@@ -1,8 +1,10 @@
+pub mod lirikvid;
 pub mod lyricam;
 pub mod lyricanime;
 pub mod lyricmp;
 pub mod lyrictk;
 pub mod shared;
+pub mod vid;
 
 #[cfg(test)]
 mod tests {
@@ -28,12 +30,26 @@ mod tests {
     }
 
     #[test]
+    fn lirikvid_premium_not_admin() {
+        // Koreksi user: premium dan atasnya, tidak harus admin.
+        let p = find("lirikvid").expect("lirikvid tidak terdaftar");
+        assert_eq!(p.meta.category, "maker");
+        assert!(p.meta.is_premium);
+        assert!(!p.meta.is_admin);
+        assert_eq!(p.meta.cooldown, 30);
+        assert_eq!(p.meta.energi, 1);
+        assert!(find("lyricvid").is_some());
+        assert!(find("vidlirik").is_some());
+    }
+
+    #[test]
     fn empty_command_returns_help() {
         for (name, prefix) in [
             ("lyricanime", "lyricanime"),
             ("lyricam", "lyricam"),
             ("lyricmp", "lyricmp"),
             ("lyrictk", "lyrictk"),
+            ("lirikvid", "lirikvid"),
         ] {
             let mut ctx = Ctx::default();
             ctx.text = String::new();
@@ -42,6 +58,7 @@ mod tests {
                 "lyricanime" => super::lyricanime::lyricanime(ctx),
                 "lyricam" => super::lyricam::lyricam(ctx),
                 "lyrictk" => super::lyrictk::lyrictk(ctx),
+                "lirikvid" => super::lirikvid::lirikvid(ctx),
                 _ => super::lyricmp::lyricmp(ctx),
             };
             let body = r.text_body().unwrap_or("");

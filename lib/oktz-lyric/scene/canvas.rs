@@ -135,6 +135,7 @@ struct State {
     transform: Transform,
     alpha: f32,
     clip: Option<Mask>,
+    lighter: bool,
 }
 
 pub struct Canvas {
@@ -143,6 +144,8 @@ pub struct Canvas {
     alpha: f32,
     clip: Option<Mask>,
     stack: Vec<State>,
+    /// globalCompositeOperation "lighter" JS: aditif, dipakai tear lirikvid.
+    lighter: bool,
 }
 
 pub fn round_rect_path(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<Path> {
@@ -186,6 +189,7 @@ impl Canvas {
             alpha: 1.0,
             clip: None,
             stack: Vec::new(),
+            lighter: false,
         }
     }
     pub fn width(&self) -> u32 {
@@ -197,6 +201,12 @@ impl Canvas {
     pub fn data(&self) -> &[u8] {
         self.pix.data()
     }
+    pub fn data_mut(&mut self) -> &mut [u8] {
+        self.pix.data_mut()
+    }
+    pub fn set_lighter(&mut self, on: bool) {
+        self.lighter = on;
+    }
     /// clearRect seluruh kanvas + reset transform/alpha/clip (layer lyricam).
     pub fn clear(&mut self) {
         for v in self.pix.data_mut().iter_mut() {
@@ -206,6 +216,7 @@ impl Canvas {
         self.alpha = 1.0;
         self.clip = None;
         self.stack.clear();
+        self.lighter = false;
     }
     /// setTransform(K,0,0,K,tx,ty) JS.
     pub fn set_transform_ks(&mut self, k: f32, tx: f32, ty: f32) {
@@ -232,6 +243,7 @@ impl Canvas {
             transform: self.transform,
             alpha: self.alpha,
             clip: self.clip.clone(),
+            lighter: self.lighter,
         });
     }
     pub fn restore(&mut self) {
@@ -239,6 +251,7 @@ impl Canvas {
             self.transform = s.transform;
             self.alpha = s.alpha;
             self.clip = s.clip;
+            self.lighter = s.lighter;
         }
     }
     pub fn translate(&mut self, x: f32, y: f32) {
@@ -292,6 +305,22 @@ impl Canvas {
         self.clip_mask(path);
     }
 
+    /// stroke_path dengan lineJoin miter + lineCap butt (default canvas JS).
+    pub fn stroke_path_miter(&mut self, path: &Path, width: f32, color: Rgba) {
+        let mut c = color;
+        c[3] *= self.alpha;
+        let mut paint = Paint::default();
+        paint.anti_alias = true;
+        paint.set_color(ts_color(c));
+        let stroke = Stroke {
+            width,
+            line_cap: LineCap::Butt,
+            line_join: LineJoin::Miter,
+            ..Stroke::default()
+        };
+        self.pix
+            .stroke_path(path, &paint, &stroke, self.transform, self.clip.as_ref());
+    }
     pub fn fill_path(&mut self, path: &Path, fill: &Fill) {
         let paint = fill.paint(self.alpha);
         self.pix.fill_path(
@@ -470,7 +499,15 @@ impl Canvas {
         let pix = img.pixmap.get_or_init(|| image_to_pixmap(&img.image));
         let Some(pix) = pix else { return };
         self.save();
-        self.clip_rect(x, y, w, h);
+        // Tujuan menutupi seluruh kanvas: clip mask 1280x720 per frame
+        // mubazir, batas pixmap sudah memotongnya.
+        if !(x <= 0.0
+            && y <= 0.0
+            && x + w >= self.pix.width() as f32
+            && y + h >= self.pix.height() as f32)
+        {
+            self.clip_rect(x, y, w, h);
+        }
         self.draw_pixmap_rect(
             pix.as_ref(),
             iw,
@@ -527,6 +564,57 @@ impl Canvas {
             img.height() as f32 * ky,
         );
         self.restore();
+    }
+
+    /// drawImage(canvasLain, x, y) JS untuk layer shade/label lirikvid.
+    pub fn draw_canvas(&mut self, other: &Canvas, x: f32, y: f32) {
+        self.draw_canvas_rect(
+            other,
+            x,
+            y,
+            other.pix.width() as f32,
+            other.pix.height() as f32,
+        );
+    }
+    pub fn draw_canvas_rect(&mut self, other: &Canvas, x: f32, y: f32, w: f32, h: f32) {
+        self.draw_pixmap_rect(
+            other.pix.as_ref(),
+            other.pix.width(),
+            other.pix.height(),
+            x,
+            y,
+            w,
+            h,
+        );
+    }
+
+    /// drawImage(canvasLain,0,0) ukuran sama: komposit premul manual.
+    /// tiny-skia draw_pixmap bilinear full-frame ~50ms/frame di opt-z;
+    /// loop ini di oktz-lyric opt-3 dan melewati piksel transparan
+    /// (label/shade mayoritas transparan). Hasil source-over yang sama,
+    /// pembulatan bisa beda +-1 dari tiny-skia.
+    pub fn composite_over(&mut self, other: &Canvas) {
+        if other.pix.width() != self.pix.width() || other.pix.height() != self.pix.height() {
+            self.draw_canvas(other, 0.0, 0.0);
+            return;
+        }
+        let src = other.pix.data();
+        let dst = self.pix.data_mut();
+        for (d, s) in dst.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
+            let a = s[3] as u32;
+            if a == 0 {
+                continue;
+            }
+            if a == 255 {
+                d.copy_from_slice(s);
+                continue;
+            }
+            let keep = 255 - a;
+            d[0] = (s[0] as u32 + d[0] as u32 * keep / 255) as u8;
+            d[1] = (s[1] as u32 + d[1] as u32 * keep / 255) as u8;
+            d[2] = (s[2] as u32 + d[2] as u32 * keep / 255) as u8;
+            d[3] = (a + d[3] as u32 * keep / 255) as u8;
+        }
     }
 
     pub fn measure(
@@ -620,6 +708,7 @@ impl Canvas {
         let by1 = (y1.ceil() as i32).clamp(0, h);
         let clip_data: Option<Vec<u8>> = self.clip.as_ref().map(|m| m.data().to_vec());
         let a_mul = self.alpha;
+        let lighter = self.lighter;
         let data = self.pix.data_mut();
         for dy in by0..by1 {
             for dx in bx0..bx1 {
@@ -660,11 +749,19 @@ impl Canvas {
                     continue;
                 }
                 let o = (dy as usize * w as usize + dx as usize) * 4;
-                let keep = 1.0 - a;
-                data[o] = (data[o] as f32 * keep + col[0] * a).clamp(0.0, 255.0) as u8;
-                data[o + 1] = (data[o + 1] as f32 * keep + col[1] * a).clamp(0.0, 255.0) as u8;
-                data[o + 2] = (data[o + 2] as f32 * keep + col[2] * a).clamp(0.0, 255.0) as u8;
-                data[o + 3] = (data[o + 3] as f32 * keep + 255.0 * a).clamp(0.0, 255.0) as u8;
+                if lighter {
+                    // "lighter": dst premul + src premul, dijepit 255.
+                    data[o] = (data[o] as f32 + col[0] * a).clamp(0.0, 255.0) as u8;
+                    data[o + 1] = (data[o + 1] as f32 + col[1] * a).clamp(0.0, 255.0) as u8;
+                    data[o + 2] = (data[o + 2] as f32 + col[2] * a).clamp(0.0, 255.0) as u8;
+                    data[o + 3] = (data[o + 3] as f32 + 255.0 * a).clamp(0.0, 255.0) as u8;
+                } else {
+                    let keep = 1.0 - a;
+                    data[o] = (data[o] as f32 * keep + col[0] * a).clamp(0.0, 255.0) as u8;
+                    data[o + 1] = (data[o + 1] as f32 * keep + col[1] * a).clamp(0.0, 255.0) as u8;
+                    data[o + 2] = (data[o + 2] as f32 * keep + col[2] * a).clamp(0.0, 255.0) as u8;
+                    data[o + 3] = (data[o + 3] as f32 * keep + 255.0 * a).clamp(0.0, 255.0) as u8;
+                }
             }
         }
     }

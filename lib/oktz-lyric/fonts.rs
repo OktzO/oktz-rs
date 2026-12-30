@@ -15,6 +15,8 @@ pub const MPCLEAN: &str = "MPClean";
 pub const TKSANS: &str = "TKSans";
 /// lyrictk: Bebas Neue di JS; aset yang sama dengan MPTall.
 pub const TKTALL: &str = "TKTall";
+/// lirikvid: Fira Sans SemiBold, font.ttf persis dari NimzzAI/fitur.
+pub const VIDSANS: &str = "VidSans";
 
 static LASERIF_BYTES: &[u8] = include_bytes!("../../assets/fonts/lyric/LASerif.ttf");
 static LABEBAS_BYTES: &[u8] = include_bytes!("../../assets/fonts/lyric/LABebas.ttf");
@@ -27,6 +29,7 @@ static MPHAND_BYTES: &[u8] = include_bytes!("../../assets/fonts/lyric/MPHand.ttf
 static MPTALL_BYTES: &[u8] = include_bytes!("../../assets/fonts/lyric/MPTall.ttf");
 static MPBOLD_BYTES: &[u8] = include_bytes!("../../assets/fonts/lyric/MPBold.ttf");
 static MPCLEAN_BYTES: &[u8] = include_bytes!("../../assets/fonts/lyric/MPClean.ttf");
+static VIDSANS_BYTES: &[u8] = include_bytes!("../../assets/fonts/lyric/VidSans.ttf");
 
 pub fn font_bytes(name: &str) -> Option<&'static [u8]> {
     Some(match name {
@@ -43,6 +46,7 @@ pub fn font_bytes(name: &str) -> Option<&'static [u8]> {
         MPCLEAN => MPCLEAN_BYTES,
         TKSANS => AMSANS_BYTES,
         TKTALL => MPTALL_BYTES,
+        VIDSANS => VIDSANS_BYTES,
         _ => return None,
     })
 }
@@ -77,7 +81,7 @@ mod tests {
     fn embedded_fonts_are_readable_and_valid() {
         for name in [
             LASERIF, LABEBAS, LAANTON, LAPOP, LAHAND, AMSANS, AMHAND, MPHAND, MPTALL, MPBOLD,
-            MPCLEAN, TKSANS, TKTALL,
+            MPCLEAN, TKSANS, TKTALL, VIDSANS,
         ] {
             let bytes = font_bytes(name).unwrap();
             assert!(bytes.len() > 1000, "{name}");
