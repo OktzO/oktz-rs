@@ -1,6 +1,7 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex};
 
 use crate::exec::{configure_child, kill_group, run_cmd};
@@ -34,7 +35,12 @@ pub fn target_video_kbps(
 
 pub struct FrameEncoder {
     child: Child,
-    stdin: Option<ChildStdin>,
+    /// Thread penulis: render frame berikutnya jalan sementara
+    /// frame sebelumnya di-strip alpha (rgb24) + ditulis ke pipe.
+    /// Channel terbatas 2 frame; buffer didaur ulang lewat `pool`.
+    tx: Option<SyncSender<Vec<u8>>>,
+    pool: Receiver<Vec<u8>>,
+    writer: Option<std::thread::JoinHandle<Result<(), String>>>,
     stderr: Arc<Mutex<String>>,
     width: u32,
     height: u32,
@@ -49,8 +55,11 @@ impl Drop for FrameEncoder {
         if self.finished {
             return;
         }
-        drop(self.stdin.take());
+        drop(self.tx.take());
         kill_group(self.child.id());
+        if let Some(w) = self.writer.take() {
+            let _ = w.join();
+        }
         if matches!(self.child.try_wait(), Ok(None)) {
             let _ = self.child.kill();
             let _ = self.child.wait();
@@ -75,7 +84,12 @@ impl FrameEncoder {
             "-f".into(),
             "rawvideo".into(),
             "-pix_fmt".into(),
-            "rgba".into(),
+            // rgb24: swscale mengabaikan alpha saat konversi
+            // rgba->yuv420p, jadi membuang alpha sebelum pipe
+            // tidak mengubah yuv apa pun nilai alpha-nya
+            // (terkunci test rgb24_yuv_equivalence di
+            // tests/impulse.rs), pipe 25% lebih kecil.
+            "rgb24".into(),
             "-s".into(),
             format!("{}x{}", cfg.width, cfg.height),
             "-r".into(),
@@ -149,9 +163,29 @@ impl FrameEncoder {
                 }
             });
         }
+        let (tx, rx) = sync_channel::<Vec<u8>>(2);
+        let (pool_tx, pool) = sync_channel::<Vec<u8>>(3);
+        let writer = std::thread::spawn(move || {
+            let mut stdin = stdin;
+            let mut rgb: Vec<u8> = Vec::new();
+            while let Ok(frame) = rx.recv() {
+                rgb.clear();
+                rgb.reserve(frame.len() / 4 * 3);
+                for px in frame.chunks_exact(4) {
+                    rgb.extend_from_slice(&px[..3]);
+                }
+                let _ = pool_tx.try_send(frame);
+                stdin
+                    .write_all(&rgb)
+                    .map_err(|e| format!("tulis frame: {e}"))?;
+            }
+            Ok(())
+        });
         Ok(Self {
             child,
-            stdin: Some(stdin),
+            tx: Some(tx),
+            pool,
+            writer: Some(writer),
             stderr,
             width: cfg.width,
             height: cfg.height,
@@ -165,17 +199,32 @@ impl FrameEncoder {
         if rgba.len() != expect {
             return Err(format!("frame size {} != {}", rgba.len(), expect));
         }
-        let stdin = self
-            .stdin
-            .as_mut()
+        let tx = self
+            .tx
+            .as_ref()
             .ok_or_else(|| "encoder sudah selesai".to_string())?;
-        stdin
-            .write_all(rgba)
-            .map_err(|e| format!("tulis frame: {e}"))
+        let mut buf = self.pool.try_recv().unwrap_or_default();
+        buf.clear();
+        buf.extend_from_slice(rgba);
+        tx.send(buf)
+            .map_err(|_| "thread penulis encoder berhenti (ffmpeg mati?)".to_string())
     }
 
     pub fn finish(mut self) -> Result<(), String> {
-        drop(self.stdin.take());
+        drop(self.tx.take());
+        if let Some(w) = self.writer.take() {
+            match w.join() {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => {
+                    kill_group(self.child.id());
+                    let _ = self.child.kill();
+                    let _ = self.child.wait();
+                    self.finished = true;
+                    return Err(e);
+                }
+                Err(_) => return Err("thread penulis encoder panic".into()),
+            }
+        }
         let pid = self.child.id();
         let start = std::time::Instant::now();
         let status = loop {
@@ -315,10 +364,87 @@ mod tests {
         enc.write_frame(&frame).unwrap();
         enc.write_frame(&frame).unwrap();
         enc.finish().unwrap();
-        assert_eq!(std::fs::read(&out).unwrap().len(), 2 * 8 * 8 * 4);
+        assert_eq!(std::fs::read(&out).unwrap().len(), 2 * 8 * 8 * 3);
         let args = std::fs::read_to_string(out.with_extension("bin.args")).unwrap();
         assert!(args.contains("libx264"));
         assert!(args.contains("rawvideo"));
+        // Pix_fmt input/output terkunci: ekuivalensi rgb24<->rgba
+        // yang dibuktikan test ignored hanya berlaku untuk pasangan
+        // ini (input rgb24, output yuv420p, range default swscale).
+        assert!(args.contains("-pix_fmt rgb24"), "{args}");
+        assert!(args.contains("-pix_fmt yuv420p"), "{args}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn encoder_writer_error_does_not_deadlock() {
+        // ffmpeg mati seketika: write_frame/finish harus error
+        // bersih, bukan menggantung di channel penuh.
+        let dir = std::env::temp_dir().join(format!("oktz-lyric-encerr-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let fake = dir.join("fake.sh");
+        std::fs::write(&fake, "#!/bin/sh\nexit 1\n").unwrap();
+        let mut perms = std::fs::metadata(&fake).unwrap().permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&fake, perms).unwrap();
+        let cfg = EncodeConfig {
+            width: 64,
+            height: 64,
+            fps: 30,
+            duration: 1.0,
+            audio: dir.join("a.mp3"),
+            start: 0.0,
+            out: dir.join("out.bin"),
+            max_send_bytes: 15 * 1024 * 1024,
+        };
+        let mut enc = FrameEncoder::spawn(&fake, cfg).unwrap();
+        let frame = vec![7u8; 64 * 64 * 4];
+        for _ in 0..50 {
+            if enc.write_frame(&frame).is_err() {
+                break;
+            }
+        }
+        // finish() sendiri wajib error, bukan hanya write_frame:
+        // jalur error penulis/status di finish tidak boleh menelan
+        // kegagalan ffmpeg jadi Ok.
+        assert!(enc.finish().is_err(), "error ffmpeg hilang di finish");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn encoder_finish_reports_ffmpeg_failure() {
+        // ffmpeg mengonsumsi semua frame lalu gagal di akhir:
+        // write_frame sukses semua, jadi satu-satunya jalur error
+        // adalah status non-sukses di finish(), termasuk stderr.
+        let dir = std::env::temp_dir().join(format!("oktz-lyric-encfin-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let fake = dir.join("fake.sh");
+        std::fs::write(
+            &fake,
+            "#!/bin/sh\ncat > /dev/null\necho boom-encode >&2\nexit 3\n",
+        )
+        .unwrap();
+        let mut perms = std::fs::metadata(&fake).unwrap().permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&fake, perms).unwrap();
+        let cfg = EncodeConfig {
+            width: 8,
+            height: 8,
+            fps: 2,
+            duration: 1.0,
+            audio: dir.join("a.mp3"),
+            start: 0.0,
+            out: dir.join("out.bin"),
+            max_send_bytes: 15 * 1024 * 1024,
+        };
+        let mut enc = FrameEncoder::spawn(&fake, cfg).unwrap();
+        let frame = vec![7u8; 8 * 8 * 4];
+        enc.write_frame(&frame).unwrap();
+        enc.write_frame(&frame).unwrap();
+        let err = enc.finish().expect_err("finish harus error");
+        assert!(err.contains("boom-encode"), "{err}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

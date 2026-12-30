@@ -357,14 +357,24 @@ pub fn shift_words_lead(words: &[Word], lead: f64) -> Vec<Word> {
     out
 }
 
-fn tk_lead() -> f64 {
-    // LYRICTK_LEAD_MS: lead-in maksimum per panel (bawaan 90ms untuk
-    // kata rapat, ~32ms untuk tempo lambat lewat faktor tempo)
-    std::env::var("LYRICTK_LEAD_MS")
-        .ok()
-        .and_then(|v| v.trim().parse::<f64>().ok())
+/// Lead-in maksimum bawaan TK. Dikalibrasi Fase 1 sesudah koreksi bias
+/// alignment +70ms (align::ALIGN_BIAS_S): dengan lead lama 90ms median
+/// tk_show ground truth -80ms (tepi jendela -80..-30), dengan 75ms
+/// median ~-70ms dan p90 tetap <= +45ms. Faktor tempo membuat kata
+/// lambat dapat ~26ms. Env LYRICTK_LEAD_MS tetap menang.
+pub const TK_LEAD_DEFAULT_S: f64 = 0.075;
+
+pub fn tk_lead() -> f64 {
+    parse_tk_lead(std::env::var("LYRICTK_LEAD_MS").ok().as_deref())
+}
+
+/// Env menang atas default terkalibrasi; nilai tidak valid jatuh ke
+/// default. Dipisah dari pembacaan env supaya bisa di-test tanpa
+/// mutasi env global (test paralel tidak hermetis kalau set_var).
+fn parse_tk_lead(v: Option<&str>) -> f64 {
+    v.and_then(|v| v.trim().parse::<f64>().ok())
         .map(|ms| (ms / 1000.0).clamp(0.0, 0.4))
-        .unwrap_or(0.09)
+        .unwrap_or(TK_LEAD_DEFAULT_S)
 }
 
 pub fn make_plan(
@@ -375,7 +385,22 @@ pub fn make_plan(
     width: u32,
     height: u32,
 ) -> TkPlan {
-    let words = shift_words_lead(words, tk_lead());
+    make_plan_with_lead(words, duration, title, seed, width, height, tk_lead())
+}
+
+/// Sama seperti `make_plan` tapi lead eksplisit, tanpa membaca env.
+/// Produksi tetap lewat `make_plan` (env `LYRICTK_LEAD_MS`); ini untuk
+/// golden test yang harus hermetis terhadap env panel/CI.
+pub fn make_plan_with_lead(
+    words: &[Word],
+    duration: f64,
+    title: &str,
+    seed: u32,
+    width: u32,
+    height: u32,
+    lead: f64,
+) -> TkPlan {
+    let words = shift_words_lead(words, lead);
     TkPlan {
         cards: plan_tk(&words, duration, title),
         duration,
@@ -1186,6 +1211,19 @@ mod tests {
         // kata di t=0 tidak digeser ke negatif
         let at_zero = shift_words_lead(&[word("awal", 0.0, 0)], 0.09);
         assert_eq!(at_zero[0].s, 0.0);
+    }
+
+    #[test]
+    fn tk_lead_default_75ms_env_wins() {
+        // Default Fase 1 terkunci 75ms; env panel tetap menang dan
+        // tetap di-clamp 0..400ms; env rusak jatuh ke default.
+        assert_eq!(TK_LEAD_DEFAULT_S, 0.075);
+        assert_eq!(parse_tk_lead(None), 0.075);
+        assert_eq!(parse_tk_lead(Some("120")), 0.12);
+        assert_eq!(parse_tk_lead(Some(" 90 ")), 0.09);
+        assert_eq!(parse_tk_lead(Some("9999")), 0.4);
+        assert_eq!(parse_tk_lead(Some("-5")), 0.0);
+        assert_eq!(parse_tk_lead(Some("abc")), 0.075);
     }
 
     #[test]

@@ -13,7 +13,6 @@ use crate::text::norm_text;
 
 #[derive(Debug, Clone)]
 pub struct ImageSet {
-    pub files: Vec<PathBuf>,
     pub source: String,
     pub prepared: Vec<PreparedImage>,
 }
@@ -21,6 +20,19 @@ pub struct ImageSet {
 #[derive(Debug, Clone)]
 pub struct PreparedImage {
     pub image: RgbaImage,
+    /// Pixmap premultiplied tiny-skia, dibangun sekali lalu dipakai
+    /// ulang tiap draw_image_cover per frame (Fase 2). Rc supaya
+    /// clone PreparedImage berbagi cache yang sama.
+    pub pixmap: std::rc::Rc<std::cell::OnceCell<Option<tiny_skia::Pixmap>>>,
+}
+
+impl PreparedImage {
+    pub fn new(image: RgbaImage) -> Self {
+        Self {
+            image,
+            pixmap: std::rc::Rc::new(std::cell::OnceCell::new()),
+        }
+    }
 }
 
 pub fn slug(s: &str) -> String {
@@ -62,7 +74,7 @@ pub fn prepare_image(path: &Path, max_side: u32) -> Result<PreparedImage, String
     let (w, h) = rgba.dimensions();
     let big = w.max(h);
     if big <= max_side || max_side == 0 {
-        return Ok(PreparedImage { image: rgba });
+        return Ok(PreparedImage::new(rgba));
     }
     let scale = max_side as f32 / big as f32;
     let nw = ((w as f32 * scale).round() as u32).max(1);
@@ -81,7 +93,7 @@ pub fn prepare_image(path: &Path, max_side: u32) -> Result<PreparedImage, String
         .map_err(|e| format!("resize: {e}"))?;
     let out = RgbaImage::from_raw(nw, nh, dst.buffer().to_vec())
         .ok_or_else(|| "resize output invalid".to_string())?;
-    Ok(PreparedImage { image: out })
+    Ok(PreparedImage::new(out))
 }
 
 pub fn list_custom_images(paths: &[PathBuf]) -> Result<Vec<PreparedImage>, String> {
@@ -122,15 +134,11 @@ pub fn load_prepared_from_files(
     out.into_iter().map(|(_, i)| i).collect()
 }
 
-fn finish_set(prepared: Vec<PreparedImage>, dir: &Path, prefix: &str, source: &str) -> ImageSet {
-    let mut files = Vec::with_capacity(prepared.len());
-    for (i, img) in prepared.iter().enumerate() {
-        let p = dir.join(format!("{prefix}-{i}.png"));
-        let _ = img.image.save(&p);
-        files.push(p);
-    }
+fn finish_set(prepared: Vec<PreparedImage>, source: &str) -> ImageSet {
+    // Dulu gambar ditulis ulang jadi PNG ke work dir, tapi tidak
+    // ada yang membacanya di jalur render (pipeline memakai
+    // `prepared` di RAM) — IO sia-sia, dihapus Fase 2.
     ImageSet {
-        files,
         source: source.to_string(),
         prepared,
     }
@@ -175,7 +183,7 @@ pub fn resolve_theme_images(
     let local_dir = assets_root.join("assets").join("anime").join(slug(theme));
     let local = load_prepared_from_files(&list_images(&local_dir), width, height, 12, false);
     if local.len() >= 4 {
-        return Ok(finish_set(local, dir, "local", "folder sendiri"));
+        return Ok(finish_set(local, "folder sendiri"));
     }
     let pin = dir.join("pin");
     let _ = std::fs::create_dir_all(&pin);
@@ -216,7 +224,7 @@ pub fn resolve_theme_images(
         prepared.extend(extra);
     }
     if prepared.len() >= 3 {
-        return Ok(finish_set(prepared, dir, "pin", "Pinterest"));
+        return Ok(finish_set(prepared, "Pinterest"));
     }
     // Jikan fallback
     if let Ok(hit) = jikan_first(agent, theme) {
@@ -232,11 +240,11 @@ pub fn resolve_theme_images(
         }
         let prepared = load_prepared_from_files(&saved, width, height, 12, false);
         if !prepared.is_empty() {
-            return Ok(finish_set(prepared, dir, "malp", "Pinterest/MyAnimeList"));
+            return Ok(finish_set(prepared, "Pinterest/MyAnimeList"));
         }
     }
     if !prepared.is_empty() {
-        return Ok(finish_set(prepared, dir, "img", "Pinterest/MyAnimeList"));
+        return Ok(finish_set(prepared, "Pinterest/MyAnimeList"));
     }
     Err(format!(
         "Gambar \"{theme}\" tidak ketemu. Isi folder assets/anime/{}/",
@@ -347,7 +355,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(set.source, "folder sendiri");
-        assert!(set.files.len() >= 4);
+        assert!(set.prepared.len() >= 4);
         let _ = std::fs::remove_dir_all(&base);
     }
 }

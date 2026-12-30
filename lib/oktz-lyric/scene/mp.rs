@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use crate::fonts::{MPBOLD, MPCLEAN, MPHAND, MPTALL};
 use crate::images::PreparedImage;
@@ -33,7 +34,7 @@ pub struct MpScene {
 
 #[derive(Debug, Clone)]
 pub struct MpPlan {
-    pub scenes: Vec<MpScene>,
+    pub scenes: Rc<[MpScene]>,
     pub duration: f64,
     pub width: u32,
     pub height: u32,
@@ -129,7 +130,7 @@ pub fn plan_mp(
         scenes[i].end = scenes.get(i + 1).map(|s| s.from).unwrap_or(duration);
     }
     MpPlan {
-        scenes,
+        scenes: scenes.into(),
         duration,
         width,
         height,
@@ -255,10 +256,10 @@ pub struct MpRenderer {
     turn_layouts: HashMap<usize, TurnLayout>,
     type_layouts: HashMap<usize, TypeLayout>,
     tile_layouts: HashMap<(usize, i64), (Vec<(Word, String, f32, bool, f32, f32)>, f32)>,
-    bgs: HashMap<&'static str, Vec<u8>>,
+    bgs: HashMap<&'static str, Rc<Vec<u8>>>,
     track: Vec<[f32; 7]>,
     fb: Framebuffer,
-    acc: Vec<u32>,
+    acc: Vec<u16>,
     fps: u32,
 }
 
@@ -1859,7 +1860,7 @@ impl MpRenderer {
             .collect()
     }
 
-    fn background(&mut self, kind: &'static str) -> Vec<u8> {
+    fn background(&mut self, kind: &'static str) -> Rc<Vec<u8>> {
         if let Some(bg) = self.bgs.get(kind) {
             return bg.clone();
         }
@@ -1880,7 +1881,16 @@ impl MpRenderer {
                 min * 0.56,
             ),
         };
-        let bg = radial_bg2(w, h, w as f32 / 2.0, h as f32 / 2.0, r0, r1, c0, c1);
+        let bg = Rc::new(radial_bg2(
+            w,
+            h,
+            w as f32 / 2.0,
+            h as f32 / 2.0,
+            r0,
+            r1,
+            c0,
+            c1,
+        ));
         self.bgs.insert(kind, bg.clone());
         bg
     }
@@ -1939,11 +1949,11 @@ impl MpRenderer {
                 let pose = cam_at(&self.track, at);
                 self.world(&sc, at, pose);
                 for (acc, v) in self.acc.iter_mut().zip(self.fb.data.iter()) {
-                    *acc += *v as u32;
+                    *acc += *v as u16;
                 }
             }
             for (v, acc) in self.fb.data.iter_mut().zip(self.acc.iter()) {
-                *v = (acc / samples as u32) as u8;
+                *v = (acc / samples as u16) as u8;
             }
         }
         // transisi kilas / sapuan
@@ -2007,18 +2017,20 @@ mod tests {
                 chars: (0..17)
                     .map(|i| [i as f64 * 0.2, i as f64 * 0.2 + 0.18])
                     .collect(),
+                ..Default::default()
             },
             AlignedLine {
                 text: "dancing in moonlight".into(),
                 chars: (0..20)
                     .map(|i| [4.0 + i as f64 * 0.2, 4.0 + i as f64 * 0.2 + 0.18])
                     .collect(),
+                ..Default::default()
             },
         ];
         let bw = build_words(&lines, Some("en"), 0.0, 10.0, 0.0);
         let plan = plan_mp(&bw.words, &bw.captions, 10.0, 3, 42, 288, 288);
         let img = image::RgbaImage::from_pixel(64, 64, image::Rgba([200, 120, 80, 255]));
-        (plan, vec![PreparedImage { image: img }])
+        (plan, vec![PreparedImage::new(img)])
     }
 
     #[test]

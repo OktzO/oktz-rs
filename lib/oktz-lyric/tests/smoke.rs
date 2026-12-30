@@ -78,6 +78,7 @@ fn probe_and_render_smoke_offline() {
                 chars: (0..11)
                     .map(|i| [i as f64 * 0.1, i as f64 * 0.1 + 0.1])
                     .collect(),
+                ..Default::default()
             }],
         },
         words: vec![],
@@ -217,6 +218,7 @@ fn tk_render_smoke_offline_no_images() {
                 chars: (0..11)
                     .map(|i| [i as f64 * 0.15, i as f64 * 0.15 + 0.15])
                     .collect(),
+                ..Default::default()
             }],
         },
         words: vec![],

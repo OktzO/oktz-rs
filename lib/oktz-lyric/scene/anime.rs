@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use crate::camera::{Pose, basis, rotate, sample_track, smooth_track, to_world};
 use crate::fonts::*;
@@ -47,7 +48,7 @@ pub struct AnimeShot {
 
 #[derive(Debug, Clone)]
 pub struct AnimePlan {
-    pub shots: Vec<AnimeShot>,
+    pub shots: Rc<[AnimeShot]>,
     pub track: Vec<Pose>,
     pub total: f64,
     pub width: u32,
@@ -214,7 +215,7 @@ pub fn plan_anime(
     }
     let track = build_anime_track(&out, total);
     AnimePlan {
-        shots: out,
+        shots: out.into(),
         track,
         total,
         width,
@@ -300,12 +301,12 @@ pub struct AnimeRenderer {
     glyphs: GlyphCache,
     glyph_layers: HashMap<(char, usize, [u8; 3], bool), GlyphLayers>,
     decor: HashMap<(usize, [u8; 3], i32, bool), Vec<DecorPart>>,
-    bgs: HashMap<([u8; 3], bool), Vec<u8>>,
-    captions: HashMap<(usize, usize, usize, bool), (Vec<u8>, u32, u32)>,
+    bgs: HashMap<([u8; 3], bool), Rc<Vec<u8>>>,
+    captions: HashMap<(usize, usize, usize, bool), (Rc<Vec<u8>>, u32, u32)>,
     dust: Vec<([f32; 3], f32)>,
     vignette: Vec<f32>,
     fb: Framebuffer,
-    acc: Vec<u32>,
+    acc: Vec<u16>,
     fps: u32,
 }
 
@@ -693,7 +694,7 @@ impl AnimeRenderer {
         p
     }
 
-    fn background(&mut self, accent: [u8; 3], white: bool) -> Vec<u8> {
+    fn background(&mut self, accent: [u8; 3], white: bool) -> Rc<Vec<u8>> {
         let key = (accent, white);
         if let Some(bg) = self.bgs.get(&key) {
             return bg.clone();
@@ -704,7 +705,7 @@ impl AnimeRenderer {
         } else {
             (rgb(mix([10, 8, 18], accent, 0.16)), rgb([2, 1, 5]))
         };
-        let bg = radial_bg(
+        let bg = Rc::new(radial_bg(
             w,
             h,
             w as f32 / 2.0,
@@ -712,7 +713,7 @@ impl AnimeRenderer {
             w.max(h) as f32 * 0.65,
             c0,
             c1,
-        );
+        ));
         self.bgs.insert(key, bg.clone());
         bg
     }
@@ -1132,7 +1133,7 @@ impl AnimeRenderer {
         }
     }
 
-    fn caption_tex(&mut self, sh: &AnimeShot) -> Option<(Vec<u8>, u32, u32)> {
+    fn caption_tex(&mut self, sh: &AnimeShot) -> Option<(Rc<Vec<u8>>, u32, u32)> {
         let line_id = sh.line_id?;
         let white = sh.kind == "white";
         let key = (line_id, sh.from, sh.to, white);
@@ -1208,7 +1209,7 @@ impl AnimeRenderer {
             }
             x += ww + size * 0.65;
         }
-        let t = (c.data().to_vec(), c.width(), c.height());
+        let t = (Rc::new(c.data().to_vec()), c.width(), c.height());
         self.captions.insert(key, t.clone());
         Some(t)
     }
@@ -1325,11 +1326,11 @@ impl AnimeRenderer {
                     prev.as_ref(),
                 );
                 for (acc, v) in self.acc.iter_mut().zip(self.fb.data.iter()) {
-                    *acc += *v as u32;
+                    *acc += *v as u16;
                 }
             }
             for (v, acc) in self.fb.data.iter_mut().zip(self.acc.iter()) {
-                *v = (acc / samples as u32) as u8;
+                *v = (acc / samples as u16) as u8;
             }
         }
         let flash = if sh.i % 5 == 0 && sh.i > 0 && age < 0.22 {
@@ -1338,14 +1339,18 @@ impl AnimeRenderer {
             0.0
         };
         let white = sh.kind == "white";
-        for p in 0..self.vignette.len() {
-            let v = if white { 1.0 } else { self.vignette[p] };
-            let o = p * 4;
-            for c in 0..3 {
-                self.fb.data[o + c] =
-                    (self.fb.data[o + c] as f32 * v + 255.0 * flash).clamp(0.0, 255.0) as u8;
+        // Identitas persis: v=1, flash=0 => (x*1+0).clamp = x dan
+        // alpha sudah 255 dari scene3d; pass bisa dilewati.
+        if !(white && flash == 0.0) {
+            for p in 0..self.vignette.len() {
+                let v = if white { 1.0 } else { self.vignette[p] };
+                let o = p * 4;
+                for c in 0..3 {
+                    self.fb.data[o + c] =
+                        (self.fb.data[o + c] as f32 * v + 255.0 * flash).clamp(0.0, 255.0) as u8;
+                }
+                self.fb.data[o + 3] = 255;
             }
-            self.fb.data[o + 3] = 255;
         }
         if sh.line_id.is_some() {
             if let Some((data, cw, ch)) = self.caption_tex(&sh) {
@@ -1380,6 +1385,7 @@ mod tests {
                 [0.9, 1.0],
                 [1.0, 1.1],
             ],
+            ..Default::default()
         }];
         let bw = build_words(&lines, Some("en"), 0.0, 4.0, 0.0);
         let plan = plan_anime(
@@ -1396,10 +1402,7 @@ mod tests {
         let img = image::RgbaImage::from_pixel(64, 64, image::Rgba([80, 120, 160, 255]));
         (
             plan,
-            vec![
-                PreparedImage { image: img.clone() },
-                PreparedImage { image: img },
-            ],
+            vec![PreparedImage::new(img.clone()), PreparedImage::new(img)],
         )
     }
 

@@ -422,19 +422,65 @@ impl Canvas {
         let Some(src) = image_to_pixmap(img) else {
             return;
         };
+        self.draw_pixmap_rect(src.as_ref(), img.width(), img.height(), x, y, w, h);
+    }
+
+    fn draw_pixmap_rect(
+        &mut self,
+        src: tiny_skia::PixmapRef,
+        iw: u32,
+        ih: u32,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+    ) {
         let t = self
             .transform
             .pre_concat(Transform::from_translate(x, y))
             .pre_concat(Transform::from_scale(
-                w / img.width().max(1) as f32,
-                h / img.height().max(1) as f32,
+                w / iw.max(1) as f32,
+                h / ih.max(1) as f32,
             ));
         let paint = PixmapPaint {
             opacity: self.alpha,
             ..PixmapPaint::default()
         };
         self.pix
-            .draw_pixmap(0, 0, src.as_ref(), &paint, t, self.clip.as_ref());
+            .draw_pixmap(0, 0, src, &paint, t, self.clip.as_ref());
+    }
+
+    /// draw_image_cover dengan pixmap premultiplied ter-cache di
+    /// PreparedImage: tanpa clone+premultiply gambar utuh per frame.
+    pub fn draw_image_cover_prepared(
+        &mut self,
+        img: &crate::images::PreparedImage,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+    ) {
+        let iw = img.image.width();
+        let ih = img.image.height();
+        let s = (w / iw as f32).max(h / ih as f32);
+        let sw = w / s;
+        let sh = h / s;
+        let sx = (iw as f32 - sw) / 2.0;
+        let sy = (ih as f32 - sh) / 2.0;
+        let pix = img.pixmap.get_or_init(|| image_to_pixmap(&img.image));
+        let Some(pix) = pix else { return };
+        self.save();
+        self.clip_rect(x, y, w, h);
+        self.draw_pixmap_rect(
+            pix.as_ref(),
+            iw,
+            ih,
+            x - sx * s,
+            y - sy * s,
+            iw as f32 * s,
+            ih as f32 * s,
+        );
+        self.restore();
     }
 
     /// cover() JS: skala max, potong tengah.

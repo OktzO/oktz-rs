@@ -125,6 +125,25 @@ pub fn detect_lang(text: &str) -> Option<String> {
     }
 }
 
+/// Koreksi bias timestamp stable-ts/faster-whisper base: kata sistematis
+/// mendahului onset suara. Ground truth JamendoLyrics (4 klip, 338 kata
+/// anotasi manusia, Fase 0/1 2026-12-29): median s_before_onset -70ms
+/// konsisten antar-template (TK -73, AM/anime -70, MP -79 sesudah
+/// pre-roll). Diterapkan sekali di sini ke baris AI dan transcribe;
+/// baris fallback mewarisi basis yang sama karena median off di
+/// verify_alignment dihitung dari baris yang sudah terkoreksi.
+/// Fallback total tanpa AI tidak digeser (basisnya waktu LRC sendiri).
+pub const ALIGN_BIAS_S: f64 = 0.070;
+
+pub fn apply_alignment_bias(aligned: &mut Alignment) {
+    for l in &mut aligned.lines {
+        for ch in &mut l.chars {
+            ch[0] += ALIGN_BIAS_S;
+            ch[1] += ALIGN_BIAS_S;
+        }
+    }
+}
+
 pub fn align_lyrics(
     python: &Path,
     audio: &Path,
@@ -183,7 +202,22 @@ pub fn align_lyrics(
         return Err(e);
     }
     let raw = std::fs::read(&out).map_err(|e| format!("baca align.json: {e}"))?;
-    serde_json::from_slice(&raw).map_err(|e| format!("parse align.json: {e}"))
+    let mut aligned: Alignment =
+        serde_json::from_slice(&raw).map_err(|e| format!("parse align.json: {e}"))?;
+    // Python tidak menulis sumber; yang tahu jalurnya cuma sini:
+    // ada teks LRC = forced alignment, tidak ada = transcribe bebas.
+    let source = if cfg.lines.is_empty() {
+        "transcribe"
+    } else {
+        "ai"
+    };
+    for l in &mut aligned.lines {
+        if l.source.is_empty() {
+            l.source = source.into();
+        }
+    }
+    apply_alignment_bias(&mut aligned);
+    Ok(aligned)
 }
 
 fn median(mut vals: Vec<f64>) -> f64 {
@@ -227,9 +261,18 @@ pub fn verify_alignment(
         .collect();
     let good_count = good.iter().filter(|b| **b).count();
     let ok = good_count as f32 / (good.len().max(1) as f32);
-    // Klip pendek (lyrictk pre-roll) bisa hanya 2-3 baris: median dari
-    // sedikit baris tidak cukup bukti untuk menggeser fallback.
-    if ok < 0.5 || good_count < 3 {
+    // Off hanya dinolkan bila mayoritas baris AI tidak konsisten
+    // (ok < 0,5; di situ baris AI juga tidak dipakai, lihat bawah).
+    // Dulu off juga dinolkan bila good_count < 3 dengan alasan median
+    // sedikit baris tidak cukup bukti; sesudah koreksi bias +70ms
+    // (Fase 1) itu memecah basis waktu klip pendek: baris AI good
+    // tetap dipakai di basis terkoreksi, fallback jatuh ke LRC mentah
+    // 70ms lebih awal dari tetangganya. Selama ok >= 0,5 fallback
+    // harus mewarisi median yang sama. Kasus lama yang dijaga test
+    // verify_alignment_two_lines_cannot_shift_fallback (diff [0, 5],
+    // median 2,5, tidak ada baris dalam 1,5 dtk dari median) tetap
+    // aman lewat ok = 0 < 0,5.
+    if ok < 0.5 {
         off = 0.0;
     }
     let mut lines = Vec::new();
@@ -269,6 +312,7 @@ pub fn verify_alignment(
         lines.push(AlignedLine {
             text: lrc_line.text.clone(),
             chars,
+            source: "fallback".into(),
         });
     }
     (lines, Some(ok))
@@ -283,6 +327,7 @@ pub fn aligned_from_lrc(lrc: &[LrcLine]) -> Alignment {
                 let n = l.text.chars().filter(|c| !c.is_whitespace()).count().max(1);
                 AlignedLine {
                     text: l.text.clone(),
+                    source: "lrc".into(),
                     chars: (0..n)
                         .map(|k| [l.time + k as f64 * 0.2, l.time + (k + 1) as f64 * 0.2])
                         .collect(),
@@ -322,14 +367,17 @@ mod tests {
                 AlignedLine {
                     text: "abc".into(),
                     chars: vec![[1.0, 1.2], [1.2, 1.4], [1.4, 1.6]],
+                    ..Default::default()
                 },
                 AlignedLine {
                     text: "de".into(),
                     chars: vec![[8.0, 8.2], [8.2, 8.4]],
+                    ..Default::default()
                 },
                 AlignedLine {
                     text: "fg".into(),
                     chars: vec![[5.0, 5.2], [5.2, 5.4]],
+                    ..Default::default()
                 },
             ],
         };
@@ -342,8 +390,11 @@ mod tests {
 
     #[test]
     fn verify_alignment_two_lines_cannot_shift_fallback() {
-        // diffs [0, 5]: median lama (elemen len/2) = 5 menggeser
-        // fallback +5 detik. Sekarang off harus 0.
+        // diffs [0, 5]: median 2,5 dan tidak ada baris good
+        // (ok = 0 < 0,5), jadi off harus 0 dan tidak ada baris AI
+        // yang dipakai. Ini penjaga lama terhadap median liar;
+        // klip pendek dengan mayoritas good justru harus menggeser
+        // fallback ke basis AI (lihat test basis waktu di bawah).
         let lrc = Lyrics {
             title: "t".into(),
             artist: "a".into(),
@@ -356,15 +407,116 @@ mod tests {
                 AlignedLine {
                     text: "abc".into(),
                     chars: vec![[1.0, 1.2], [1.2, 1.4], [1.4, 1.6]],
+                    ..Default::default()
                 },
                 AlignedLine {
                     text: "de".into(),
                     chars: vec![[8.0, 8.2], [8.2, 8.4]],
+                    ..Default::default()
                 },
             ],
         };
         let (lines, _) = verify_alignment(&aligned, Some(&lrc), true);
         assert!((lines[1].chars[0][0] - 3.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn verify_alignment_short_clip_fallback_shares_ai_time_base() {
+        // Klip pendek: 2 baris AI good (sudah terkoreksi bias +70ms,
+        // mulai LRC+0,07) + 1 baris buruk -> fallback. Basis waktu
+        // harus satu: fallback mulai LRC+0,07, bukan LRC mentah,
+        // walau good_count < 3. Menolkan off di sini (perilaku lama)
+        // membuat baris fallback 70ms lebih awal dari tetangganya.
+        let lrc = Lyrics {
+            title: "t".into(),
+            artist: "a".into(),
+            duration: Some(10.0),
+            lines: vec![
+                lrc_line(1.0, "abc"),
+                lrc_line(3.0, "de"),
+                lrc_line(5.0, "fg"),
+            ],
+        };
+        let aligned = Alignment {
+            lang: Some("en".into()),
+            lines: vec![
+                AlignedLine {
+                    text: "abc".into(),
+                    chars: vec![[1.07, 1.27], [1.27, 1.47], [1.47, 1.67]],
+                    source: "ai".into(),
+                },
+                AlignedLine {
+                    text: "de".into(),
+                    chars: vec![[8.0, 8.2], [8.2, 8.4]],
+                    source: "ai".into(),
+                },
+                AlignedLine {
+                    text: "fg".into(),
+                    chars: vec![[5.07, 5.27], [5.27, 5.47]],
+                    source: "ai".into(),
+                },
+            ],
+        };
+        let (lines, ok) = verify_alignment(&aligned, Some(&lrc), false);
+        assert!((ok.unwrap() - (2.0 / 3.0)).abs() < 1e-3);
+        assert_eq!(lines[1].source, "fallback");
+        assert!(
+            (lines[1].chars[0][0] - 3.07).abs() < 1e-9,
+            "fallback {} harus satu basis dengan AI (3,07)",
+            lines[1].chars[0][0]
+        );
+    }
+
+    #[test]
+    fn old_alignment_json_without_source_still_deserializes() {
+        let a: Alignment =
+            serde_json::from_str(r#"{"lang":"en","lines":[{"text":"abc","chars":[[0.0,0.1]]}]}"#)
+                .unwrap();
+        assert_eq!(a.lines[0].source, "");
+    }
+
+    #[test]
+    fn verify_alignment_marks_ai_and_fallback_sources() {
+        let lrc = Lyrics {
+            title: "t".into(),
+            artist: "a".into(),
+            duration: Some(10.0),
+            lines: vec![
+                lrc_line(1.0, "abc"),
+                lrc_line(3.0, "de"),
+                lrc_line(5.0, "fg"),
+            ],
+        };
+        let aligned = Alignment {
+            lang: Some("en".into()),
+            lines: vec![
+                AlignedLine {
+                    text: "abc".into(),
+                    chars: vec![[1.0, 1.2], [1.2, 1.4], [1.4, 1.6]],
+                    source: "ai".into(),
+                },
+                AlignedLine {
+                    text: "de".into(),
+                    chars: vec![[8.0, 8.2], [8.2, 8.4]],
+                    source: "ai".into(),
+                },
+                AlignedLine {
+                    text: "fg".into(),
+                    chars: vec![[5.0, 5.2], [5.2, 5.4]],
+                    source: "ai".into(),
+                },
+            ],
+        };
+        let (lines, _) = verify_alignment(&aligned, Some(&lrc), false);
+        assert_eq!(lines[0].source, "ai");
+        assert_eq!(lines[1].source, "fallback");
+        assert_eq!(lines[2].source, "ai");
+        // Fallback total (tanpa baris AI) juga fallback, bukan kosong.
+        let (lines, _) = verify_alignment(&Alignment::default(), Some(&lrc), false);
+        assert!(lines.iter().all(|l| l.source == "fallback"));
+        // aligned_from_lrc ditandai lrc.
+        let a = aligned_from_lrc(&lrc.lines);
+        assert!(a.lines.iter().all(|l| l.source == "lrc"));
     }
 
     #[test]
@@ -374,10 +526,73 @@ mod tests {
             lines: vec![AlignedLine {
                 text: "x".into(),
                 chars: vec![[0.0, 1.0]],
+                ..Default::default()
             }],
         };
         let (lines, ok) = verify_alignment(&aligned, None, false);
         assert_eq!(lines.len(), 1);
         assert!(ok.is_none());
+    }
+    #[test]
+    fn alignment_bias_correction_one_time_base() {
+        // Fase 1: timestamp stable-ts sistematis mendahului onset
+        // (ground truth JamendoLyrics: median s_before_onset -70ms).
+        // Koreksi diterapkan sekali di align_lyrics ke baris AI maupun
+        // transcribe; fallback mewarisi basis yang sama lewat median
+        // off verify_alignment yang dihitung dari baris terkoreksi.
+        let mut aligned = Alignment {
+            lang: Some("en".into()),
+            lines: vec![AlignedLine {
+                text: "abc".into(),
+                chars: vec![[0.93, 1.13], [1.13, 1.33], [1.33, 1.53]],
+                source: "ai".into(),
+            }],
+        };
+        apply_alignment_bias(&mut aligned);
+        assert!((aligned.lines[0].chars[0][0] - (0.93 + ALIGN_BIAS_S)).abs() < 1e-9);
+        assert!(ALIGN_BIAS_S > 0.0 && ALIGN_BIAS_S <= 0.1);
+
+        // Baris AI terkoreksi mulai tepat di waktu LRC; baris buruk
+        // jatuh ke fallback dan fallback-nya mulai di basis yang sama
+        // (LRC + median off terkoreksi), bukan basis mentah.
+        let lrc = Lyrics {
+            title: "t".into(),
+            artist: "a".into(),
+            duration: Some(10.0),
+            lines: vec![
+                lrc_line(1.0, "abc"),
+                lrc_line(3.0, "de"),
+                lrc_line(5.0, "fg"),
+            ],
+        };
+        let mut aligned = Alignment {
+            lang: Some("en".into()),
+            lines: vec![
+                AlignedLine {
+                    text: "abc".into(),
+                    chars: vec![[0.93, 1.13], [1.13, 1.33], [1.33, 1.53]],
+                    source: "ai".into(),
+                },
+                AlignedLine {
+                    text: "de".into(),
+                    chars: vec![[8.0, 8.2], [8.2, 8.4]],
+                    source: "ai".into(),
+                },
+                AlignedLine {
+                    text: "fg".into(),
+                    chars: vec![[4.93, 5.13], [5.13, 5.33]],
+                    source: "ai".into(),
+                },
+            ],
+        };
+        apply_alignment_bias(&mut aligned);
+        let (lines, _) = verify_alignment(&aligned, Some(&lrc), false);
+        assert_eq!(lines[1].source, "fallback");
+        let expect = 3.0 + (0.93 + ALIGN_BIAS_S - 1.0);
+        assert!(
+            (lines[1].chars[0][0] - expect).abs() < 1e-9,
+            "{} vs {expect}",
+            lines[1].chars[0][0]
+        );
     }
 }

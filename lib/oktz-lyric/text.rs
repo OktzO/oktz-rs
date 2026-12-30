@@ -323,6 +323,7 @@ mod tests {
             chars: (0..19)
                 .map(|i| [i as f64 * 0.2, i as f64 * 0.2 + 0.2])
                 .collect(),
+            ..Default::default()
         }];
         let built = build_words_kinetic(&lines, Some("en"), 0.0, 10.0, 0.0);
         let texts: Vec<&str> = built.words.iter().map(|w| w.text.as_str()).collect();
@@ -346,6 +347,7 @@ mod tests {
                 [0.9, 1.0],
                 [1.0, 1.1],
             ],
+            ..Default::default()
         }];
         let built = build_words(&lines, Some("en"), 0.0, 10.0, 0.0);
         assert_eq!(built.words.len(), 2);

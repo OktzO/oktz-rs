@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use image::RgbaImage;
 
 #[derive(Debug, Clone)]
@@ -32,12 +34,43 @@ impl Framebuffer {
 pub struct TextureLevel {
     pub w: u32,
     pub h: u32,
-    pub data: Vec<u8>,
+    /// Rc: tekstur immutable sesudah dibuat, clone cache per
+    /// frame/sampel harus murah (Fase 2, piksel tidak berubah).
+    pub data: Rc<[u8]>,
+    /// Rentang x [min, max] inklusif alpha>0 per baris; kosong =
+    /// (w, 0). Untuk early-out quad_uv yang exact: piksel yang
+    /// keempat texel bilinear-nya di luar span pasti alpha 0.
+    pub spans: Rc<[(u32, u32)]>,
 }
 
 #[derive(Debug, Clone)]
 pub struct Texture {
-    pub levels: Vec<TextureLevel>,
+    pub levels: Rc<[TextureLevel]>,
+}
+
+impl TextureLevel {
+    fn new(w: u32, h: u32, data: Vec<u8>) -> Self {
+        let spans: Vec<(u32, u32)> = (0..h)
+            .map(|y| {
+                let row = &data[(y * w * 4) as usize..((y + 1) * w * 4) as usize];
+                let mut lo = w;
+                let mut hi = 0u32;
+                for x in 0..w {
+                    if row[(x * 4 + 3) as usize] > 0 {
+                        lo = lo.min(x);
+                        hi = hi.max(x);
+                    }
+                }
+                (lo, hi)
+            })
+            .collect();
+        Self {
+            w,
+            h,
+            data: data.into(),
+            spans: spans.into(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -80,11 +113,7 @@ fn premultiply(mut data: Vec<u8>) -> Vec<u8> {
 pub fn texture_from_rgba(img: &RgbaImage, mips: u32) -> Texture {
     let w = img.width();
     let h = img.height();
-    let mut levels = vec![TextureLevel {
-        w,
-        h,
-        data: premultiply(img.as_raw().clone()),
-    }];
+    let mut levels = vec![TextureLevel::new(w, h, premultiply(img.as_raw().clone()))];
     let mut cw = w;
     let mut ch = h;
     while levels.len() < mips.max(1) as usize && cw > 16 && ch > 16 {
@@ -111,21 +140,19 @@ pub fn texture_from_rgba(img: &RgbaImage, mips: u32) -> Texture {
                 }
             }
         }
-        levels.push(TextureLevel {
-            w: nw,
-            h: nh,
-            data: dst,
-        });
+        levels.push(TextureLevel::new(nw, nh, dst));
         cw = nw;
         ch = nh;
     }
-    Texture { levels }
+    Texture {
+        levels: levels.into(),
+    }
 }
 
 /// Tekstur 1 level dari data RGBA premultiplied (canvas tiny-skia / JS texture()).
 pub fn texture_from_premultiplied(w: u32, h: u32, data: Vec<u8>) -> Texture {
     Texture {
-        levels: vec![TextureLevel { w, h, data }],
+        levels: vec![TextureLevel::new(w, h, data)].into(),
     }
 }
 
@@ -133,8 +160,9 @@ pub fn texture_from_levels(levels: Vec<(u32, u32, Vec<u8>)>) -> Texture {
     Texture {
         levels: levels
             .into_iter()
-            .map(|(w, h, data)| TextureLevel { w, h, data })
-            .collect(),
+            .map(|(w, h, data)| TextureLevel::new(w, h, data))
+            .collect::<Vec<_>>()
+            .into(),
     }
 }
 
@@ -300,6 +328,17 @@ pub fn quad_uv(
                     let iy = v.floor().max(0.0).min((th - 1.0).max(0.0)) as usize;
                     let ix1 = (ix + 1).min(tl.w.saturating_sub(1) as usize);
                     let iy1 = (iy + 1).min(tl.h.saturating_sub(1) as usize);
+                    // Early-out exact: keempat texel di luar span
+                    // alpha barisnya => sa=0, jalur lama pun tidak
+                    // menggambar (sa>=1 gagal).
+                    let (lo0, hi0) = tl.spans[iy];
+                    let (lo1, hi1) = tl.spans[iy1];
+                    if (ix1 as u32) < lo0.min(lo1) || (ix as u32) > hi0.max(hi1) {
+                        qa += inv[0][0];
+                        qb += inv[1][0];
+                        qc += inv[2][0];
+                        continue;
+                    }
                     let fx = if tw <= 1.0 {
                         0.0
                     } else {
@@ -383,6 +422,17 @@ mod tests {
         );
         let o = ((40 * 80 + 40) * 4) as usize;
         assert_eq!(&fb.data[o..o + 3], &[255, 0, 0]);
+    }
+
+    #[test]
+    fn alpha_spans_mark_transparent_rows_empty() {
+        let mut img = RgbaImage::from_pixel(8, 4, Rgba([0, 0, 0, 0]));
+        img.put_pixel(3, 1, Rgba([255, 0, 0, 255]));
+        img.put_pixel(5, 1, Rgba([255, 0, 0, 128]));
+        let tex = texture_from_rgba(&img, 1);
+        assert_eq!(tex.levels[0].spans[0], (8, 0));
+        assert_eq!(tex.levels[0].spans[1], (3, 5));
+        assert_eq!(tex.levels[0].spans[3], (8, 0));
     }
 
     #[test]

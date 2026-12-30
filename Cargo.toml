@@ -68,6 +68,11 @@ panic = "unwind"
 [profile.release.package.oktz-plugin-api]
 opt-level = 3
 
+# Hot loop render lyric: opt-z mengorbankan kecepatan frame demi
+# ukuran biner (Fase 2). Golden release wajib diff-0 vs debug.
+[profile.release.package.oktz-lyric]
+opt-level = 3
+
 # Vendor wacore 0.9.0 dengan divergensi lokal: `PairCodeUtils::validate_code`
 # menerima A-Z0-9 penuh (bukan hanya alfabet Crockford) supaya kode pairing
 # custom `OKTZZLAH` dari bot JS diterima; `MediaType::LinkThumbnail.upload_path()`

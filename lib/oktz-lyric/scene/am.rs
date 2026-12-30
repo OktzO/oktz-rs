@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use unicode_normalization::UnicodeNormalization;
 
@@ -36,7 +37,7 @@ pub struct AmScene {
 
 #[derive(Debug, Clone)]
 pub struct AmPlan {
-    pub scenes: Vec<AmScene>,
+    pub scenes: Rc<[AmScene]>,
     pub duration: f64,
     pub width: u32,
     pub height: u32,
@@ -192,7 +193,7 @@ pub fn plan_am(
             .unwrap_or(duration);
     }
     AmPlan {
-        scenes,
+        scenes: scenes.into(),
         duration,
         width,
         height,
@@ -278,7 +279,7 @@ pub struct AmRenderer {
     layer: Canvas,
     track: Vec<[f32; 7]>,
     fb: Framebuffer,
-    acc: Vec<u32>,
+    acc: Vec<u16>,
     copy: Vec<u8>,
     fps: u32,
 }
@@ -943,7 +944,7 @@ impl AmRenderer {
                         if (row + col) % 2 == 1 {
                             if !images.is_empty() && !sc.imgs.is_empty() {
                                 let img = &images[sc.imgs[(i / 2) % sc.imgs.len()] % images.len()];
-                                layer.draw_image_cover(&img.image, cx, cy, 222.0, 212.0);
+                                layer.draw_image_cover_prepared(img, cx, cy, 222.0, 212.0);
                             }
                         } else {
                             layer.fill_rect(cx, cy, 222.0, 212.0, &Fill::Color(rgb([4, 6, 10])));
@@ -1621,8 +1622,8 @@ impl AmRenderer {
                 let mut picture = Canvas::new(720, 640);
                 for (i, id) in sc.imgs.iter().enumerate() {
                     if !self.images.is_empty() {
-                        let img = &self.images[*id % self.images.len()].image;
-                        picture.draw_image_cover(
+                        let img = &self.images[*id % self.images.len()];
+                        picture.draw_image_cover_prepared(
                             img,
                             (i as f32 - slide) * 732.0,
                             0.0,
@@ -2081,11 +2082,11 @@ impl AmRenderer {
             for s in 0..samples {
                 self.world(t + (s as f64 / samples as f64) * 0.36 / self.fps as f64);
                 for (acc, px) in self.acc.iter_mut().zip(self.fb.data.iter()) {
-                    *acc += *px as u32;
+                    *acc += *px as u16;
                 }
             }
             for (px, acc) in self.fb.data.iter_mut().zip(self.acc.iter()) {
-                *px = (acc / samples as u32) as u8;
+                *px = (acc / samples as u16) as u8;
             }
         }
         let (w, h) = (self.fb.width as usize, self.fb.height as usize);
@@ -2207,12 +2208,14 @@ mod tests {
                 chars: (0..11)
                     .map(|i| [i as f64 * 0.1, i as f64 * 0.1 + 0.1])
                     .collect(),
+                ..Default::default()
             },
             AlignedLine {
                 text: "second line".into(),
                 chars: (0..11)
                     .map(|i| [1.5 + i as f64 * 0.1, 1.5 + i as f64 * 0.1 + 0.1])
                     .collect(),
+                ..Default::default()
             },
         ];
         let b = build_words(&lines, Some("en"), 0.0, 5.0, 0.0);
@@ -2238,9 +2241,11 @@ mod tests {
     fn renderer_frames_deterministic() {
         let (w, caps) = words();
         let plan = plan_am(&w, &caps, 5.0, 4, 7, "test", 480, 360);
-        let img = PreparedImage {
-            image: image::RgbaImage::from_pixel(64, 64, image::Rgba([120, 180, 220, 255])),
-        };
+        let img = PreparedImage::new(image::RgbaImage::from_pixel(
+            64,
+            64,
+            image::Rgba([120, 180, 220, 255]),
+        ));
         let mut r = AmRenderer::new(plan, vec![img.clone(), img], FontSet, 480, 360, 30).unwrap();
         let f1 = r.render_frame(0.5).unwrap().to_vec();
         let f2 = r.render_frame(0.5).unwrap().to_vec();
