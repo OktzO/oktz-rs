@@ -337,7 +337,7 @@ fn kandidat_kualitas(meta: &Meta, quality: &str) -> Vec<String> {
 struct Pilihan {
     q: String,
     url: String,
-    turun: Option<(String, u64)>,
+    dokumen: bool,
 }
 
 fn pilih_video(ctx: &Ctx, meta: &Meta, quality: &str) -> Result<Pilihan, String> {
@@ -345,8 +345,6 @@ fn pilih_video(ctx: &Ctx, meta: &Meta, quality: &str) -> Result<Pilihan, String>
     if kandidat.is_empty() {
         return Err(format!("Kualitas {quality} tidak tersedia."));
     }
-    let mut terlewati: Option<(String, u64)> = None;
-    let mut terakhir_besar: Option<(String, u64)> = None;
     for q in kandidat {
         let Some(url) = meta.download.get(&q) else {
             continue;
@@ -354,29 +352,14 @@ fn pilih_video(ctx: &Ctx, meta: &Meta, quality: &str) -> Result<Pilihan, String>
         if !web::url_publik(url) {
             continue;
         }
-        if let Some(ukuran) = ukuran_video(ctx, url)
-            && ukuran > BATAS_UNDUH
-        {
-            if terlewati.is_none() {
-                terlewati = Some((q.clone(), ukuran));
-            }
-            terakhir_besar = Some((q, ukuran));
-            continue;
-        }
+        let dokumen = ukuran_video(ctx, url).is_some_and(|ukuran| ukuran > BATAS_UNDUH);
         return Ok(Pilihan {
             q,
             url: url.clone(),
-            turun: terlewati,
+            dokumen,
         });
     }
-    match terakhir_besar {
-        Some((q, ukuran)) => Err(format!(
-            "Video terlalu besar: {q}p = {} MB, batas {} MB.",
-            ukuran / 1048576,
-            BATAS_MB
-        )),
-        None => Err("URL video tidak valid.".to_string()),
-    }
+    Err("URL video tidak valid.".to_string())
 }
 
 fn kirim(ctx: &Ctx, id: &str, quality: &str) -> Reply {
@@ -396,21 +379,21 @@ fn kirim(ctx: &Ctx, id: &str, quality: &str) -> Reply {
         Err(e) => return Reply::text(format!("❌ {e}")).with_reaction("❌"),
     };
     let mut caption = format!("🎬 *{}*\n\n🆔 `{}`\n📺 *{}p*", meta.title, id, pilih.q);
-    if let Some((q, ukuran)) = pilih.turun {
-        caption.push_str(&format!(
-            "\nℹ️ {q}p ({} MB) terlalu besar, pakai {}p.",
-            ukuran / 1048576,
-            pilih.q
-        ));
+    if pilih.dokumen {
+        caption.push_str("\n📄 Dikirim sebagai dokumen.");
     }
     if let Some(b) = meta.brand.as_deref() {
         caption.push_str(&format!("\n🏷️ {b}"));
     }
-    Reply::video(
-        MediaSource::url(pilih.url).with_mimetype("video/mp4"),
-        caption,
-    )
-    .with_reaction("✅")
+    let media = MediaSource::url(pilih.url).with_mimetype("video/mp4");
+    if pilih.dokumen {
+        let nama = format!("{}_{}p.mp4", comic::nama_file_aman(&meta.title), pilih.q);
+        Reply::document(media, nama)
+            .with_caption(caption)
+            .with_reaction("✅")
+    } else {
+        Reply::video(media, caption).with_reaction("✅")
+    }
 }
 
 #[plugin(
@@ -481,6 +464,94 @@ pub fn hanime(ctx: Ctx) -> Reply {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use oktz_plugin_api::{HttpBody, HttpError, HttpGet, HttpResponse};
+    use serde_json::Value;
+    use std::sync::Arc;
+
+    #[derive(Debug)]
+    struct StubHead {
+        ukuran: u64,
+    }
+
+    impl StubHead {
+        fn jawab(status: u16, body: &[u8], headers: Vec<(String, String)>) -> HttpResponse {
+            HttpResponse {
+                status,
+                body: HttpBody::Bytes {
+                    data: Arc::from(body.to_vec()),
+                    mimetype: None,
+                },
+                headers,
+            }
+        }
+    }
+
+    impl HttpGet for StubHead {
+        fn get(&self, url: &str) -> Result<HttpResponse, HttpError> {
+            if url.contains(".mp4") {
+                return Ok(Self::jawab(
+                    200,
+                    b"",
+                    vec![("content-length".into(), self.ukuran.to_string())],
+                ));
+            }
+            Ok(Self::jawab(
+                200,
+                br#"<title>Video Uji</title><source src="https://cdn.test/v_1080.mp4">"#,
+                vec![],
+            ))
+        }
+        fn post_json(&self, _: &str, _: &Value) -> Result<HttpResponse, HttpError> {
+            unreachable!("cuma GET/HEAD")
+        }
+        fn post_form(&self, _: &str, _: &str) -> Result<HttpResponse, HttpError> {
+            unreachable!("cuma GET/HEAD")
+        }
+        fn post_multipart(
+            &self,
+            _: &str,
+            _: &[(&str, HttpBody)],
+        ) -> Result<HttpResponse, HttpError> {
+            unreachable!("cuma GET/HEAD")
+        }
+    }
+
+    fn inti(mut r: Reply) -> Reply {
+        loop {
+            match r {
+                Reply::Mutate { reply, .. } | Reply::Reaction { reply, .. } => r = *reply,
+                other => return other,
+            }
+        }
+    }
+
+    #[test]
+    fn video_lebih_dari_100mb_dikirim_sebagai_dokumen() {
+        let ctx = Ctx {
+            prefix: ".".into(),
+            command: "hanime".into(),
+            sender: "628111@s.whatsapp.net".into(),
+            chat: "628111@s.whatsapp.net".into(),
+            http: Arc::new(StubHead {
+                ukuran: BATAS_UNDUH + 1,
+            }),
+            ..Default::default()
+        };
+        let r = inti(kirim(&ctx, "123", "1080"));
+        let Reply::Document {
+            media: Some(MediaSource::Url { url, mimetype }),
+            file_name,
+            caption,
+            ..
+        } = r
+        else {
+            panic!("harus dokumen, dapat {r:?}");
+        };
+        assert_eq!(url, "https://cdn.test/v_1080.mp4");
+        assert_eq!(mimetype.as_deref(), Some("video/mp4"));
+        assert_eq!(file_name, "Video_Uji_1080p.mp4");
+        assert!(caption.contains("Video Uji"), "{caption}");
+    }
 
     #[test]
     fn parse_kualitas_dan_id() {

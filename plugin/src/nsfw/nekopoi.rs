@@ -13,6 +13,8 @@ const BATAS_CARI: usize = 5;
 const BATAS_BUTTON: usize = 10;
 const UA_DOOD: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const BATAS_VIDEO: usize = 100 * 1024 * 1024;
+const BATAS_DOKUMEN: usize = 2 * 1024 * 1024 * 1024;
+const BATAS_DOKUMEN_MB: u32 = 2048;
 
 #[derive(Clone, Debug, PartialEq)]
 struct Hasil {
@@ -893,11 +895,11 @@ fn unduh_cdn(http: &dyn HttpGet, direct: &str, referer: &str) -> Result<Vec<u8>,
             }
             break;
         }
-        if data.len() + potongan.len() > BATAS_VIDEO {
+        if data.len() + potongan.len() > BATAS_DOKUMEN {
             return Err(format!(
                 "ukuran video {} MB melebihi batas {} MB",
                 (data.len() + potongan.len()) / (1024 * 1024),
-                BATAS_VIDEO / (1024 * 1024)
+                BATAS_DOKUMEN / (1024 * 1024)
             ));
         }
         data.extend_from_slice(potongan);
@@ -910,6 +912,16 @@ fn unduh_cdn(http: &dyn HttpGet, direct: &str, referer: &str) -> Result<Vec<u8>,
 
 fn balas_video(detail: &Detail, label: &str, bytes: Vec<u8>) -> Reply {
     let caption = format!("🔞 *{}*\n📥 {}", detail.title, label);
+    if bytes.len() > BATAS_VIDEO {
+        let nama = format!(
+            "{}_{}.mp4",
+            super::comic::nama_file_aman(&detail.title),
+            super::comic::nama_file_aman(label)
+        );
+        return Reply::document(MediaSource::bytes(bytes).with_mimetype("video/mp4"), nama)
+            .with_caption(caption)
+            .with_reaction("✅");
+    }
     Reply::video(
         MediaSource::bytes(bytes).with_mimetype("video/mp4"),
         caption,
@@ -1033,7 +1045,7 @@ fn unduh_pilihan(ctx: &Ctx, post_ref: &str, idx: usize) -> Reply {
             Err(e) => e,
         }
     } else {
-        match super::ytdlp::unduh_langsung(&link_url, 480, 95) {
+        match super::ytdlp::unduh_langsung(&link_url, 480, BATAS_DOKUMEN_MB) {
             Ok(bytes) => return balas_video(&detail, label, bytes),
             Err(e) => e,
         }
@@ -1560,6 +1572,35 @@ mod tests {
         ) -> Result<HttpResponse, HttpError> {
             unreachable!("cuma JSON/GET")
         }
+    }
+
+    #[test]
+    fn video_lebih_dari_100mb_dikirim_sebagai_dokumen() {
+        let detail = Detail {
+            title: "Video Uji".into(),
+            ..Default::default()
+        };
+        let r = inti(balas_video(
+            &detail,
+            "1080p Mp4Upload",
+            vec![0u8; BATAS_VIDEO + 1],
+        ));
+        let ok = matches!(r, Reply::Document { .. });
+        assert!(ok, "harus dokumen");
+        let Reply::Document {
+            media: Some(MediaSource::Bytes { data, mimetype }),
+            file_name,
+            caption,
+            ..
+        } = r
+        else {
+            unreachable!();
+        };
+        assert_eq!(mimetype.as_deref(), Some("video/mp4"));
+        assert_eq!(data.len(), BATAS_VIDEO + 1);
+        assert!(file_name.ends_with(".mp4"), "{file_name}");
+        assert!(file_name.contains("Video_Uji"), "{file_name}");
+        assert!(caption.contains("Video Uji"), "{caption}");
     }
 
     #[test]
