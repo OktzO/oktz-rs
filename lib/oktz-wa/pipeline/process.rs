@@ -459,7 +459,7 @@ impl Pipeline {
                 .map(|c| c.mentioned_jid.clone())
                 .unwrap_or_default(),
             participant_count: roster.participants.len(),
-            sw_group_type: sw_group_type_of(&m.message),
+            sw_group_type: sw_group_type_of(&m.message, m.info.meta().is_group_status),
             is_group_targeted: m.group_targeted,
         }
     }
@@ -538,7 +538,8 @@ impl Pipeline {
         let has_body = body.is_some();
         let body = body.unwrap_or_default();
         let body_less_di_grup = m.info.source.is_group
-            && (!wire_type_of(&m.message).is_empty() || sw_group_type_of(&m.message).is_some());
+            && (!wire_type_of(&m.message).is_empty()
+                || sw_group_type_of(&m.message, m.info.meta().is_group_status).is_some());
         let mut caller = self.caller_of(m);
         let wire = wire_type_of(&m.message);
         let lyric_custom_media = if !has_body && matches!(wire, "imageMessage" | "documentMessage")
@@ -767,6 +768,7 @@ impl Pipeline {
                     || settings.antilinkgc.as_deref() == Some("on")
                     || settings.antilinkall.as_deref() == Some("on")
                     || settings.antitagsw.as_deref() == Some("on")
+                    || settings.antiswgc.as_deref() == Some("on")
                     || settings.antispr.as_deref() == Some("on");
                 let watermark = (anti_on || matched_gate == Some("antispr"))
                     .then(|| group::detect_hidden_watermark(&gcaller.body))
@@ -845,6 +847,7 @@ impl Pipeline {
                         antilinkgc = ?settings.antilinkgc,
                         antilinkall = ?settings.antilinkall,
                         antitagsw = ?settings.antitagsw,
+                        antiswgc = ?settings.antiswgc,
                         antispr = ?settings.antispr,
                         is_owner = gcaller.is_owner,
                         from_me = gcaller.from_me,

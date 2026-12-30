@@ -5,8 +5,11 @@ use super::helpers::{
 use super::types::{Decision, GateInput, GateOutcome};
 
 /// Delete status-tag wrappers (`groupStatusMentionMessage`,
-/// `statusMentionMessage`, `groupMentionedMessage`). Regular hidetags are
-/// handled by [`gate_hidetag`], so this gate runs before [`gate_anti_swgc`].
+/// `statusMentionMessage`, `groupMentionedMessage`): a personal status
+/// tagging this group. This is the narrow subset; [`gate_anti_swgc`] is the
+/// superset (group statuses posted into the group plus these tags) and acts
+/// on tags even when this gate is off. Regular hidetags are handled by
+/// [`gate_hidetag`], so this gate runs before [`gate_anti_swgc`].
 pub(super) fn gate_antitagsw(input: &GateInput<'_>) -> GateOutcome {
     let c = input.caller;
     if input.settings.antitagsw.as_deref() != Some("on") {
@@ -23,7 +26,7 @@ pub(super) fn gate_antitagsw(input: &GateInput<'_>) -> GateOutcome {
     ) {
         return GateOutcome::Pass;
     }
-    if c.from_me {
+    if c.from_me || c.is_owner {
         return GateOutcome::Pass;
     }
     let sender = normalize_comparable_jid(c.participant.as_deref().unwrap_or(&c.sender));
@@ -64,7 +67,12 @@ pub(super) fn gate_antitagsw(input: &GateInput<'_>) -> GateOutcome {
     )))
 }
 
-/// Delete SW-group messages ("share status to group") when the bot is an admin.
+/// Delete SW-group messages when the bot is an admin. Superset of
+/// [`gate_antitagsw`]: group statuses posted into the group
+/// (`groupStatusMessage`/`groupStatusMessageV2`, stanza `is_group_status`)
+/// plus status tags (`groupStatusMentionMessage` and friends) plus
+/// `contextInfo.groupMentions` — every `sw_group_type` the pipeline
+/// classifies. Admins, the owner, and the bot itself are exempt.
 pub(super) fn gate_anti_swgc(input: &GateInput<'_>) -> GateOutcome {
     let c = input.caller;
     if input.settings.antiswgc.as_deref() != Some("on") {
@@ -81,7 +89,7 @@ pub(super) fn gate_anti_swgc(input: &GateInput<'_>) -> GateOutcome {
         c.chat.clone()
     };
     let sender = normalize_comparable_jid(c.participant.as_deref().unwrap_or(&fallback));
-    if c.from_me || is_same_participant(&sender, &input.env.bot_number) {
+    if c.from_me || c.is_owner || is_same_participant(&sender, &input.env.bot_number) {
         return GateOutcome::Pass;
     }
     if let Some(lid) = &input.env.bot_lid

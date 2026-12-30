@@ -1,4 +1,4 @@
-use oktz_plugin_api::{AdaWhatsapp, AksiPeserta, Sock, SockError};
+use oktz_plugin_api::{AdaWhatsapp, AksiPeserta, Saluran, Sock, SockError};
 use serde_json::Value;
 use std::sync::Mutex;
 
@@ -6,6 +6,10 @@ use std::sync::Mutex;
 pub(crate) struct CatatSock {
     pub gagal: bool,
     pub seen: Mutex<Vec<(String, Vec<String>, AksiPeserta)>>,
+    /// Hasil `semua_grup()`; `None` = gagal seperti stub lain.
+    pub grup: Mutex<Option<Value>>,
+    /// Hasil `semua_saluran()`; `None` = gagal seperti stub lain.
+    pub saluran: Mutex<Option<Vec<Saluran>>>,
 }
 
 impl CatatSock {
@@ -25,7 +29,10 @@ impl Sock for CatatSock {
         Err(Self::gagal())
     }
     fn semua_grup(&self) -> Result<Value, SockError> {
-        Err(Self::gagal())
+        self.grup.lock().unwrap().clone().ok_or_else(Self::gagal)
+    }
+    fn semua_saluran(&self) -> Result<Vec<Saluran>, SockError> {
+        self.saluran.lock().unwrap().clone().ok_or_else(Self::gagal)
     }
     fn ubah_peserta(
         &self,

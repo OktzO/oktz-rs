@@ -85,7 +85,8 @@ wacore = { path = "vendor/wacore" }
 # Vendor 0.9.0 dengan `<biz>` nested kembali ke bentuk minimal 0.7: atribut
 # actual_actors/host_storage/privacy_mode_ts dan anak quality_control sengaja
 # dihilangkan karena memicu banner "layanan aman dari Meta" di klien. Plus
-# `send_group_targeted` untuk plugin SPR.
+# `send_group_targeted` untuk plugin SPR, plus `revoke_message_raw_group_status`
+# (meta is_group_status di stanza delete status grup) untuk antiswgc.
 whatsapp-rust = { path = "vendor/whatsapp-rust" }
 # Vendor hanya untuk field `StickerMessage.audioMessage` (sound sticker) yang
 # belum ada di descriptor upstream 0.7.0; lihat LOCAL_FIELDS di build.rs-nya.

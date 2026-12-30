@@ -4901,10 +4901,24 @@ impl Client {
         edit: EditAttribute,
         borrowed_stanza_id: Option<String>,
     ) -> impl Future<Output = Result<SendResult, SendError>> + '_ {
+        self.send_built_message_with_nodes(to, message, edit, borrowed_stanza_id, Vec::new())
+    }
+
+    /// [`send_built_message`](Self::send_built_message) plus caller stanza
+    /// children (e.g. `<meta is_group_status="true"/>` on a group-status
+    /// revoke). Local patch: upstream has no way to attach them to a revoke.
+    pub(crate) fn send_built_message_with_nodes(
+        &self,
+        to: Jid,
+        message: wa::Message,
+        edit: EditAttribute,
+        borrowed_stanza_id: Option<String>,
+        extra_nodes: Vec<Node>,
+    ) -> impl Future<Output = Result<SendResult, SendError>> + '_ {
         // Own the protobuf outside the coroutine. Edit/revoke callers otherwise
         // retain its inline tree in every enclosing send future.
         let message = std::sync::Arc::new(message);
-        self.send_shared_built_message(to, message, edit, borrowed_stanza_id)
+        self.send_shared_built_message(to, message, edit, borrowed_stanza_id, extra_nodes)
     }
 
     async fn send_shared_built_message(
@@ -4913,6 +4927,7 @@ impl Client {
         message: std::sync::Arc<wa::Message>,
         edit: EditAttribute,
         borrowed_stanza_id: Option<String>,
+        extra_nodes: Vec<Node>,
     ) -> Result<SendResult, SendError> {
         // Sampled here and lent down, the way `send_message_with_options_inner`
         // does it, so the send still names its message and stamps its instant
@@ -4930,9 +4945,14 @@ impl Client {
                     sent_at: Some(sent_at),
                     request_id: Some(&request_id),
                     edit: Some(edit),
-                    extra_stanza_nodes: match wacore::send::message_meta_from_message(&message) {
-                        Some(node) => vec![node],
-                        None => Vec::new(),
+                    extra_stanza_nodes: {
+                        // A second <meta> is a shape WA Web itself emits.
+                        let mut nodes = match wacore::send::message_meta_from_message(&message) {
+                            Some(node) => vec![node],
+                            None => Vec::new(),
+                        };
+                        nodes.extend(extra_nodes);
+                        nodes
                     },
                     borrowed_message_id,
                     ..Default::default()

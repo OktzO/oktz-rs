@@ -2424,6 +2424,59 @@ fn antitagsw_ignores_non_status_sw_types_and_off_state() {
 }
 
 #[test]
+fn antiswgc_superset_menindak_tagsw_walau_antitagsw_mati() {
+    // Hierarki: antiswgc = superset (status grup + tagsw), antitagsw =
+    // subset sempit (tagsw saja). Antiswgc on + antitagsw off tetap
+    // menindak notif tagsw; antitagsw on saja tidak menindak status grup.
+    let mut c = caller();
+    c.sw_group_type = Some("message.groupStatusMentionMessage".into());
+    let s = GroupSettings {
+        antiswgc: Some("on".into()),
+        antitagsw: Some("off".into()),
+        ..Default::default()
+    };
+    let d = default_gate_chain().run(&input(&c, &s, &env()));
+    assert!(
+        matches!(d, Decision::DeleteAndReply(_)),
+        "tagsw harus kena antiswgc: {d:?}"
+    );
+
+    let mut c = caller();
+    c.sw_group_type = Some("message.groupStatusMessageV2".into());
+    let s = GroupSettings {
+        antitagsw: Some("on".into()),
+        ..Default::default()
+    };
+    assert_eq!(
+        default_gate_chain().run(&input(&c, &s, &env())),
+        Decision::Allow,
+        "status grup murni bukan urusan antitagsw"
+    );
+}
+
+#[test]
+fn swgc_dan_tagsw_owner_tidak_ditindak() {
+    let s = GroupSettings {
+        antiswgc: Some("on".into()),
+        antitagsw: Some("on".into()),
+        ..Default::default()
+    };
+    for sw in [
+        "message.groupStatusMessageV2",
+        "message.groupStatusMentionMessage",
+    ] {
+        let mut c = caller();
+        c.sw_group_type = Some(sw.into());
+        c.is_owner = true;
+        assert_eq!(
+            default_gate_chain().run(&input(&c, &s, &env())),
+            Decision::Allow,
+            "owner tidak ditindak untuk {sw}"
+        );
+    }
+}
+
+#[test]
 fn judol_link_lowers_threshold() {
     // hasLink && skor 2 → lolos ambang.
     let mut c = caller();

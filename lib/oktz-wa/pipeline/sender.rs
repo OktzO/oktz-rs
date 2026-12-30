@@ -163,11 +163,14 @@ pub trait MessageSender: Send + Sync {
     /// Default-nya error dengan alasan yang sama seperti
     /// [`MessageSender::send_media`]: diam berarti pesan terlarangan tetap
     /// terlihat di grup, yaitu kegagalan yang paling mahal untuk tidak disadari.
+    /// `group_status` = target status grup murni: stanza delete wajib
+    /// membawa `<meta is_group_status="true"/>` selain `edit="8"`.
     fn delete_message(
         &self,
         _chat: &str,
         _message_id: &str,
         _original_sender: &str,
+        _group_status: bool,
     ) -> SendBox<'_> {
         Box::pin(
             async move { Err(i18n::log_text(i18n_log::PIPELINE_SENDER_NO_DELETE).to_string()) },
@@ -923,7 +926,13 @@ impl MessageSender for ClientSender {
     /// `RevokeType::Sender`-meaning `from_me=true` akan membuat WA mengarang
     /// pesan kosong alih-alih menghapus (`actions.rs:33-38`), dan `Admin`
     /// memang menolak di luar grup (`actions.rs:41-45`).
-    fn delete_message(&self, chat: &str, message_id: &str, original_sender: &str) -> SendBox<'_> {
+    fn delete_message(
+        &self,
+        chat: &str,
+        message_id: &str,
+        original_sender: &str,
+        group_status: bool,
+    ) -> SendBox<'_> {
         let client = self.client.clone();
         let chat = chat.to_string();
         let message_id = message_id.to_string();
@@ -941,17 +950,18 @@ impl MessageSender for ClientSender {
                     &[("jid", &original_sender), ("error", &e.to_string())],
                 )
             })?;
-            client
-                .revoke_message_raw(
-                    chat_jid,
-                    message_id,
-                    RevokeType::Admin {
-                        original_sender: sender_jid,
-                    },
-                )
-                .await
-                .map(|_| ())
-                .map_err(|e| e.to_string())
+            let tipe = RevokeType::Admin {
+                original_sender: sender_jid,
+            };
+            if group_status {
+                client
+                    .revoke_message_raw_group_status(chat_jid, message_id, tipe)
+                    .await
+            } else {
+                client.revoke_message_raw(chat_jid, message_id, tipe).await
+            }
+            .map(|_| ())
+            .map_err(|e| e.to_string())
         })
     }
 

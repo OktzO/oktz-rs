@@ -1,9 +1,11 @@
-//! Sakelar deteksi status/group mention.
+//! Sakelar anti status grup. Cakupannya superset antitagsw: status yang
+//! diposting ke dalam grup (semua varian) plus notif tagsw dari status
+//! pribadi yang menandai grup. Antitagsw hanya subset tagsw-nya.
 
 use oktz_plugin_api::{Ctx, Mutation, Reply, plugin};
 use serde_json::Value;
 
-pub(crate) const ON: &str = "✅ *AntiSWGC aktif*\n\n> Tipe SW group mention akan dihapus otomatis.";
+pub(crate) const ON: &str = "✅ *AntiSWGC aktif*\n\n> Status yang diposting ke grup dan tag status (tagsw) akan dihapus otomatis.";
 pub(crate) const OFF: &str = "❌ *AntiSWGC nonaktif*";
 pub(crate) const BAD_ACTION: &str = "❌ Gunakan: on atau off";
 
@@ -11,7 +13,7 @@ pub(crate) const BAD_ACTION: &str = "❌ Gunakan: on atau off";
     name = "antiswgc",
     alias = ["antiswgroup", "antiswmentiongc", "antiswtaggc"],
     category = "group",
-    description = "Deteksi tipe SW group mention atau status mention yang masuk ke grup",
+    description = "Hapus status yang diposting ke grup plus tag status (superset antitagsw)",
     usage = ".antiswgc <on/off>",
     example = ".antiswgc on",
     cooldown = 3,
@@ -108,7 +110,7 @@ mod tests {
         );
         assert_eq!(
             p.meta.description,
-            "Deteksi tipe SW group mention atau status mention yang masuk ke grup"
+            "Hapus status yang diposting ke grup plus tag status (superset antitagsw)"
         );
         assert_eq!(p.meta.usage, ".antiswgc <on/off>");
         assert_eq!(p.meta.example, ".antiswgc on");
@@ -136,6 +138,11 @@ mod tests {
         assert!(
             text_of(&r).contains("• groupStatusMentionMessage"),
             "{}",
+            text_of(&r)
+        );
+        assert!(
+            text_of(&r).contains("superset antitagsw"),
+            "hierarki cakupan harus eksplisit: {}",
             text_of(&r)
         );
         assert!(r.mutations().is_empty());

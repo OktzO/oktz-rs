@@ -60,7 +60,7 @@ impl Pipeline {
                 if caller.is_bot_admin {
                     if let Err(e) = self
                         .sender
-                        .delete_message(&caller.chat, m.info.id.as_str(), &caller.sender)
+                        .delete_message(&caller.chat, m.info.id.as_str(), &caller.sender, false)
                         .await
                     {
                         tracing::warn!(
@@ -138,11 +138,34 @@ impl Pipeline {
                 | group::Decision::KickAndReplyFallback { .. }
         );
         let participant = m.info.source.sender.to_string();
+        // Balasan "bot bukan admin" dari gate status tidak boleh spam:
+        // status grup jauh lebih sering daripada notif tag, jadi satu
+        // peringatan per grup per 10 menit cukup (claim set yang sama
+        // dengan dedup delete).
+        if matches!(decision, group::Decision::Reply(_))
+            && matches!(gate, Some("antiswgc" | "antitagsw"))
+        {
+            let bucket = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs() / 600)
+                .unwrap_or(0);
+            if !self.claim_group_delete(
+                &caller.chat,
+                gate.unwrap_or("-"),
+                &format!("not-admin:{bucket}"),
+            ) {
+                return Ok(Outcome::GroupStopped);
+            }
+        }
         if deletes {
             if self.claim_group_delete(&caller.chat, &participant, m.info.id.as_str()) {
+                // Status grup murni butuh meta is_group_status di stanza
+                // delete; notif tagsw/pesan biasa tidak.
+                let group_status = sw_group_type_of(&m.message, m.info.meta().is_group_status)
+                    .is_some_and(|t| is_group_status_type(&t));
                 let result = self
                     .sender
-                    .delete_message(&caller.chat, m.info.id.as_str(), &participant)
+                    .delete_message(&caller.chat, m.info.id.as_str(), &participant, group_status)
                     .await;
                 if result.is_err() {
                     self.release_group_delete(&caller.chat, &participant, m.info.id.as_str());
@@ -183,7 +206,10 @@ impl Pipeline {
                     tracing::warn!(
                         error = %e,
                         chat = %caller.chat,
+                        sender = %participant,
                         id = %m.info.id,
+                        gate = gate.unwrap_or("-"),
+                        group_status,
                         "{}",
                         i18n::log_text(i18n_log::PIPELINE_FORBIDDEN_DELETE_FAILED)
                     );
@@ -472,7 +498,7 @@ impl Pipeline {
         );
         match self
             .sender
-            .delete_message(&job.chat, &job.id, &job.sender)
+            .delete_message(&job.chat, &job.id, &job.sender, false)
             .await
         {
             Ok(()) => tracing::info!(

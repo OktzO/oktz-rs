@@ -110,7 +110,22 @@ impl Client {
         message_id: impl Into<String>,
         revoke_type: RevokeType,
     ) -> Result<SendResult, SendError> {
-        self.revoke_message_inner(to.into(), message_id.into(), revoke_type)
+        self.revoke_message_inner(to.into(), message_id.into(), revoke_type, false)
+            .await
+    }
+
+    /// [`revoke_message_raw`](Self::revoke_message_raw) for a group-status
+    /// message: the stanza additionally carries
+    /// `<meta is_group_status="true"/>`, without which the server does not
+    /// apply the revoke to the status (edit stays `8` admin / `7` sender).
+    /// Local patch: upstream has no group-status revoke.
+    pub async fn revoke_message_raw_group_status(
+        &self,
+        to: impl Into<Jid>,
+        message_id: impl Into<String>,
+        revoke_type: RevokeType,
+    ) -> Result<SendResult, SendError> {
+        self.revoke_message_inner(to.into(), message_id.into(), revoke_type, true)
             .await
     }
 
@@ -120,6 +135,7 @@ impl Client {
         to: Jid,
         message_id: String,
         revoke_type: RevokeType,
+        group_status: bool,
     ) -> Result<SendResult, SendError> {
         self.require_pn()?;
 
@@ -155,7 +171,12 @@ impl Client {
         //
         // A revoke is an ordinary group message: the sender key goes only to devices
         // that do not have it yet, like every other send.
-        self.send_built_message(to, revoke_message, edit_attr, None)
+        let extra_nodes = if group_status {
+            vec![group_status_meta_node()]
+        } else {
+            Vec::new()
+        };
+        self.send_built_message_with_nodes(to, revoke_message, edit_attr, None, extra_nodes)
             .await
     }
 
@@ -243,5 +264,28 @@ impl Client {
 
         self.send_built_message(chat, message, EditAttribute::PinInChat, None)
             .await
+    }
+}
+
+/// `<meta is_group_status="true"/>` stanza child marking a group-status
+/// revoke (see [`Client::revoke_message_raw_group_status`]).
+pub(crate) fn group_status_meta_node() -> Node {
+    NodeBuilder::new("meta")
+        .attr("is_group_status", "true")
+        .build()
+}
+
+#[cfg(test)]
+mod group_status_revoke_tests {
+    use super::*;
+
+    #[test]
+    fn meta_node_is_group_status_true() {
+        let node = group_status_meta_node();
+        assert_eq!(node.tag, "meta");
+        assert_eq!(
+            node.attrs().optional_string("is_group_status").as_deref(),
+            Some("true")
+        );
     }
 }

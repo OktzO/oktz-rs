@@ -35,7 +35,9 @@ pub use airich::{Flag, HasilEkstrak, Highlight, KodeToken, extract_ie, tokenize_
 // Kontrak operasi WhatsApp (cek nomor, foto profil, operasi grup).
 // Implementasinya di crate `oktz-wa`.
 pub mod sock;
-pub use sock::{AdaWhatsapp, AksiPeserta, HasilTargetGrup, Sock, SockError, SockMati, TargetGrup};
+pub use sock::{
+    AdaWhatsapp, AksiPeserta, HasilTargetGrup, Saluran, Sock, SockError, SockMati, TargetGrup,
+};
 
 // Kontrak manajemen jadibot untuk plugin. Implementasi nyata ada di
 // `oktz-wa`, default-nya [`JadibotMati`] yang menolak.

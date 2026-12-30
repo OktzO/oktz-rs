@@ -46,6 +46,17 @@ pub struct AdaWhatsapp {
     pub ada: bool,
 }
 
+/// Satu saluran (newsletter) yang diikuti bot.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Saluran {
+    /// JID saluran (`...@newsletter`).
+    pub jid: String,
+    /// Nama saluran.
+    pub nama: String,
+    /// Jumlah pengikut; `0` berarti server tidak mengirim angkanya.
+    pub member: u64,
+}
+
 /// Satu target pesan privat di dalam grup.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct TargetGrup {
@@ -186,6 +197,11 @@ pub trait Sock: Send + Sync + std::fmt::Debug {
     /// link (`whatsapp.com/channel/<kode>`).
     fn jid_saluran(&self, _id_atau_kode: &str) -> Result<String, SockError> {
         Err(SockError::baru("sock tidak mendukung jid saluran"))
+    }
+
+    /// Semua saluran yang diikuti bot, beserta nama dan jumlah pengikutnya.
+    fn semua_saluran(&self) -> Result<Vec<Saluran>, SockError> {
+        Err(SockError::baru("sock tidak mendukung daftar saluran"))
     }
 
     /// Kirim pesan grup bertarget: `publik` menjadi ciphertext grup biasa,
@@ -349,6 +365,7 @@ mod tests {
     #[test]
     fn sock_mati_kirim_ke_selalu_error() {
         assert!(SockMati.kirim_ke("6281@s.whatsapp.net", "halo").is_err());
+        assert!(SockMati.semua_saluran().is_err());
     }
 
     #[test]

@@ -199,6 +199,10 @@ pub mod cekschedule;
 pub mod schedule;
 pub mod stopalljadibot;
 
+// Daftar grup & saluran yang diikuti bot (owner-only).
+pub mod listch;
+pub mod listgroup;
+
 pub(crate) fn bernilai(v: Option<&serde_json::Value>) -> bool {
     match v {
         None | Some(serde_json::Value::Null) => false,

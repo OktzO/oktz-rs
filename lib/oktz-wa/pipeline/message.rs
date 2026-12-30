@@ -64,31 +64,112 @@ pub(super) fn context_info_of(m: &wa::Message) -> Option<&wa::ContextInfo> {
     .next()
 }
 
-pub(super) fn sw_group_type_of(m: &wa::Message) -> Option<String> {
-    // Field wrapper pada pesan luar dicek lebih dulu: `get_base_message`
-    // melepas wrapper `group_status_mention_message`, jadi base message tidak
-    // lagi membawanya.
-    if m.group_status_mention_message.as_option().is_some() {
-        return Some("message.groupStatusMentionMessage".to_string());
+/// Tipe SW yang benar-benar status grup (bukan notif tag): delete-nya wajib
+/// membawa `<meta is_group_status="true"/>` selain `edit="8"` admin revoke.
+pub(super) fn is_group_status_type(sw_type: &str) -> bool {
+    matches!(
+        sw_type,
+        "message.groupStatusMessage" | "message.groupStatusMessageV2" | "meta.is_group_status"
+    )
+}
+
+/// Satu lapis wrapper FutureProof/device-sent/edited → pesan dalamnya.
+fn peel_wrapper(m: &wa::Message) -> Option<&wa::Message> {
+    macro_rules! lapis {
+        ($($field:ident),+ $(,)?) => {
+            [$(
+                (|m: &wa::Message| {
+                    m.$field
+                        .as_option()
+                        .and_then(|w| w.message.as_option())
+                }) as fn(&wa::Message) -> Option<&wa::Message>,
+            )+]
+        };
     }
-    if m.status_mention_message.as_option().is_some() {
-        return Some("message.statusMentionMessage".to_string());
+    lapis!(
+        device_sent_message,
+        ephemeral_message,
+        view_once_message,
+        view_once_message_v2,
+        view_once_message_v2_extension,
+        document_with_caption_message,
+        group_mentioned_message,
+        bot_invoke_message,
+        associated_child_message,
+        poll_creation_option_image_message,
+        event_cover_image,
+        group_status_message,
+        group_status_message_v2,
+        group_status_mention_message,
+        status_add_yours,
+        status_mention_message,
+        question_message,
+        question_reply_message,
+        spoiler_message,
+        lottie_sticker_message,
+        audio_sticker_message,
+        limit_sharing_message,
+        newsletter_admin_profile_message,
+        newsletter_admin_profile_message_v2,
+        poll_creation_message_v4,
+        bot_forwarded_message,
+        edited_message,
+    )
+    .into_iter()
+    .find_map(|f| f(m))
+}
+
+/// Klasifikasi pesan SW di grup untuk gate antiswgc/antitagsw.
+///
+/// Wrapper status dicek di SETIAP lapis rantai wrapper, bukan di base
+/// message: `get_base_message` melepas `group_status_message(_v2)` dan
+/// `group_status_mention_message`, jadi mengeceknya di base tidak pernah
+/// kena — itu sebab status grup murni lolos dari antiswgc. Pesan kutipan
+/// (quoted) tidak dituruni. `is_group_status` adalah penanda stanza
+/// (`<status>` di grup / `<meta is_group_status="true"/>`) untuk status
+/// grup yang datang tanpa wrapper.
+pub(super) fn sw_group_type_of(m: &wa::Message, is_group_status: bool) -> Option<String> {
+    let mut cur = m;
+    for _ in 0..16 {
+        if cur.group_status_message_v2.as_option().is_some() {
+            return Some("message.groupStatusMessageV2".to_string());
+        }
+        if cur.group_status_message.as_option().is_some() {
+            return Some("message.groupStatusMessage".to_string());
+        }
+        if cur.group_status_mention_message.as_option().is_some() {
+            return Some("message.groupStatusMentionMessage".to_string());
+        }
+        if cur.status_mention_message.as_option().is_some() {
+            return Some("message.statusMentionMessage".to_string());
+        }
+        if cur.group_mentioned_message.as_option().is_some() {
+            return Some("message.groupMentionedMessage".to_string());
+        }
+        match peel_wrapper(cur) {
+            Some(inner) => cur = inner,
+            None => break,
+        }
     }
-    if m.group_mentioned_message.as_option().is_some() {
-        return Some("message.groupMentionedMessage".to_string());
+    if is_group_status {
+        // Penanda stanza saja tidak cukup: addon ke status grup
+        // (reaksi/protokol/poll-vote) bisa ikut membawa meta ini, dan
+        // menghapus+memperingatkan pereaksi adalah false positive.
+        // Meta-only hanya untuk konten status sungguhan.
+        let b = m.get_base_message();
+        let konten = !wire_type_of(m).is_empty()
+            || b.location_message.as_option().is_some()
+            || b.live_location_message.as_option().is_some()
+            || b.contact_message.as_option().is_some()
+            || b.contacts_array_message.as_option().is_some()
+            || b.ptv_message.as_option().is_some();
+        if konten {
+            return Some("meta.is_group_status".to_string());
+        }
     }
     let b = m.get_base_message();
-    if b.group_status_mention_message.as_option().is_some() {
-        return Some("message.groupStatusMentionMessage".to_string());
-    }
-    if b.group_status_message.as_option().is_some() {
-        return Some("message.groupStatusMessage".to_string());
-    }
-    if b.group_status_message_v2.as_option().is_some() {
-        return Some("message.groupStatusMessageV2".to_string());
-    }
     // Satu mention grup di `contextInfo` sudah cukup.
-    let variants: [(&str, Option<&wa::ContextInfo>); 13] = [
+    let variants: [(&str, Option<&wa::ContextInfo>); 17] = [
         (
             "extendedTextMessage",
             b.extended_text_message
@@ -158,6 +239,30 @@ pub(super) fn sw_group_type_of(m: &wa::Message) -> Option<String> {
         (
             "pollCreationMessage",
             b.poll_creation_message
+                .as_option()
+                .and_then(|v| v.context_info.as_option()),
+        ),
+        (
+            "ptvMessage",
+            b.ptv_message
+                .as_option()
+                .and_then(|v| v.context_info.as_option()),
+        ),
+        (
+            "liveLocationMessage",
+            b.live_location_message
+                .as_option()
+                .and_then(|v| v.context_info.as_option()),
+        ),
+        (
+            "contactsArrayMessage",
+            b.contacts_array_message
+                .as_option()
+                .and_then(|v| v.context_info.as_option()),
+        ),
+        (
+            "pollCreationMessageV3",
+            b.poll_creation_message_v3
                 .as_option()
                 .and_then(|v| v.context_info.as_option()),
         ),
@@ -473,5 +578,174 @@ mod tests {
             irm
         });
         assert_eq!(extract_body(&m), Some("btn_1".into()));
+    }
+
+    fn bungkus(
+        inner: wa::Message,
+        set: fn(&mut wa::Message, wa::message::FutureProofMessage),
+    ) -> wa::Message {
+        let mut fpm = wa::message::FutureProofMessage::default();
+        fpm.message = MessageField::some(inner);
+        let mut m = wa::Message::default();
+        set(&mut m, fpm);
+        m
+    }
+
+    fn sw_v2(inner: wa::Message) -> wa::Message {
+        bungkus(inner, |m, w| {
+            m.group_status_message_v2 = MessageField::some(w)
+        })
+    }
+
+    #[test]
+    fn sw_group_type_status_grup_di_lapis_luar_terdeteksi() {
+        // Regresi akar antiswgc: wrapper di lapis luar dulu dicek di base
+        // message, padahal get_base_message melepasnya, jadi tidak pernah kena.
+        for inner in [
+            wa::Message::text("halo"),
+            {
+                let mut m = wa::Message::default();
+                m.image_message = MessageField::some(wa::message::ImageMessage::default());
+                m
+            },
+            {
+                let mut m = wa::Message::default();
+                m.audio_message = MessageField::some(wa::message::AudioMessage::default());
+                m
+            },
+            {
+                let mut m = wa::Message::default();
+                m.sticker_message = MessageField::some(wa::message::StickerMessage::default());
+                m
+            },
+            {
+                let mut m = wa::Message::default();
+                m.poll_creation_message_v3 =
+                    MessageField::some(wa::message::PollCreationMessage::default());
+                m
+            },
+        ] {
+            assert_eq!(
+                sw_group_type_of(&sw_v2(inner), false).as_deref(),
+                Some("message.groupStatusMessageV2")
+            );
+        }
+        let v1 = bungkus(wa::Message::text("halo"), |m, w| {
+            m.group_status_message = MessageField::some(w)
+        });
+        assert_eq!(
+            sw_group_type_of(&v1, false).as_deref(),
+            Some("message.groupStatusMessage")
+        );
+        assert!(is_group_status_type("message.groupStatusMessageV2"));
+        assert!(is_group_status_type("message.groupStatusMessage"));
+    }
+
+    #[test]
+    fn sw_group_type_wrapper_bertumpuk_dan_tagsw() {
+        // ephemeral > groupStatusV2, viewOnce > groupStatusMention,
+        // groupStatusV2 > ephemeral, deviceSent > statusMention.
+        let m = bungkus(sw_v2(wa::Message::text("x")), |m, w| {
+            m.ephemeral_message = MessageField::some(w)
+        });
+        assert_eq!(
+            sw_group_type_of(&m, false).as_deref(),
+            Some("message.groupStatusMessageV2")
+        );
+        let tag = bungkus(wa::Message::text("x"), |m, w| {
+            m.group_status_mention_message = MessageField::some(w)
+        });
+        let m = bungkus(tag, |m, w| m.view_once_message = MessageField::some(w));
+        assert_eq!(
+            sw_group_type_of(&m, false).as_deref(),
+            Some("message.groupStatusMentionMessage")
+        );
+        assert!(!is_group_status_type("message.groupStatusMentionMessage"));
+        let m = sw_v2(bungkus(wa::Message::text("x"), |m, w| {
+            m.ephemeral_message = MessageField::some(w)
+        }));
+        assert_eq!(
+            sw_group_type_of(&m, false).as_deref(),
+            Some("message.groupStatusMessageV2")
+        );
+        let m = {
+            let mut dsm = wa::message::DeviceSentMessage::default();
+            dsm.message = MessageField::some(bungkus(wa::Message::text("x"), |m, w| {
+                m.status_mention_message = MessageField::some(w)
+            }));
+            let mut m = wa::Message::default();
+            m.device_sent_message = MessageField::some(dsm);
+            m
+        };
+        assert_eq!(
+            sw_group_type_of(&m, false).as_deref(),
+            Some("message.statusMentionMessage")
+        );
+        let m = bungkus(wa::Message::text("x"), |m, w| {
+            m.group_mentioned_message = MessageField::some(w)
+        });
+        assert_eq!(
+            sw_group_type_of(&m, false).as_deref(),
+            Some("message.groupMentionedMessage")
+        );
+    }
+
+    #[test]
+    fn sw_group_type_penanda_stanza_tanpa_wrapper() {
+        assert_eq!(
+            sw_group_type_of(&wa::Message::text("halo"), true).as_deref(),
+            Some("meta.is_group_status")
+        );
+        assert!(is_group_status_type("meta.is_group_status"));
+        // Addon ke status grup (reaksi/protokol/poll-vote) yang stanzanya
+        // membawa meta tidak boleh terklasifikasi status: bukan konten.
+        let mut reaksi = wa::Message::default();
+        reaksi.reaction_message = MessageField::some(wa::message::ReactionMessage::default());
+        assert_eq!(sw_group_type_of(&reaksi, true), None);
+        let mut protokol = wa::Message::default();
+        protokol.protocol_message = MessageField::some(wa::message::ProtocolMessage::default());
+        assert_eq!(sw_group_type_of(&protokol, true), None);
+        let mut vote = wa::Message::default();
+        vote.poll_update_message = MessageField::some(wa::message::PollUpdateMessage::default());
+        assert_eq!(sw_group_type_of(&vote, true), None);
+        assert_eq!(sw_group_type_of(&wa::Message::default(), true), None);
+    }
+
+    #[test]
+    fn sw_group_type_pesan_biasa_dan_kutipan_tidak_kena() {
+        assert_eq!(sw_group_type_of(&wa::Message::text("halo"), false), None);
+        // Reply yang mengutip status grup bukan status grup.
+        let mut ci = wa::ContextInfo::default();
+        ci.quoted_message = MessageField::some(sw_v2(wa::Message::text("kutipan")));
+        let mut ext = wa::message::ExtendedTextMessage::default();
+        ext.text = Some("balasan".into());
+        ext.context_info = MessageField::some(ci);
+        let mut m = wa::Message::default();
+        m.extended_text_message = MessageField::some(ext);
+        assert_eq!(sw_group_type_of(&m, false), None);
+        // Mention user biasa (tanpa groupMentions) tidak kena.
+        let mut ci = wa::ContextInfo::default();
+        ci.mentioned_jid = vec!["628111@s.whatsapp.net".into()];
+        let mut ext = wa::message::ExtendedTextMessage::default();
+        ext.text = Some("@628111 halo".into());
+        ext.context_info = MessageField::some(ci);
+        let mut m = wa::Message::default();
+        m.extended_text_message = MessageField::some(ext);
+        assert_eq!(sw_group_type_of(&m, false), None);
+    }
+
+    #[test]
+    fn sw_group_type_context_info_group_mentions() {
+        let mut ci = wa::ContextInfo::default();
+        ci.group_mentions = vec![wa::GroupMention::default()];
+        let mut ext = wa::message::ExtendedTextMessage::default();
+        ext.text = Some("halo grup".into());
+        ext.context_info = MessageField::some(ci);
+        let mut m = wa::Message::default();
+        m.extended_text_message = MessageField::some(ext);
+        assert_eq!(
+            sw_group_type_of(&m, false).as_deref(),
+            Some("message.extendedTextMessage.contextInfo.groupMentions")
+        );
     }
 }

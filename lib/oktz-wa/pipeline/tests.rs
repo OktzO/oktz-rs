@@ -563,7 +563,13 @@ impl MessageSender for RecordingSender {
         Box::pin(async move { gate })
     }
 
-    fn delete_message(&self, chat: &str, message_id: &str, original_sender: &str) -> SendBox<'_> {
+    fn delete_message(
+        &self,
+        chat: &str,
+        message_id: &str,
+        original_sender: &str,
+        _group_status: bool,
+    ) -> SendBox<'_> {
         let gate = self.gate();
         if gate.is_ok() {
             self.deleted.lock().unwrap().push((

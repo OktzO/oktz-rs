@@ -12,7 +12,9 @@ use std::future::Future;
 use std::sync::Arc;
 
 use oktz_core::i18n::{self, keys::log as i18n_log};
-use oktz_plugin_api::{AdaWhatsapp, AksiPeserta, HasilTargetGrup, Sock, SockError, TargetGrup};
+use oktz_plugin_api::{
+    AdaWhatsapp, AksiPeserta, HasilTargetGrup, Saluran, Sock, SockError, TargetGrup,
+};
 use serde_json::{Value, json};
 use whatsapp_rust::RevokeType;
 use whatsapp_rust::media::{ImageOptions, image_message};
@@ -526,6 +528,21 @@ impl Sock for SockKlien {
             )?,
         };
         Ok(meta.jid.to_string())
+    }
+
+    fn semua_saluran(&self) -> Result<Vec<Saluran>, SockError> {
+        let daftar = self.jalan(
+            self.client.newsletter().list_subscribed(),
+            "newsletterListSubscribed",
+        )?;
+        Ok(daftar
+            .into_iter()
+            .map(|m| Saluran {
+                jid: m.jid.to_string(),
+                nama: m.name,
+                member: m.subscriber_count,
+            })
+            .collect())
     }
 
     fn kirim_grup_target(
