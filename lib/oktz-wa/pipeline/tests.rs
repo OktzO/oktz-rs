@@ -5291,17 +5291,27 @@ async fn user_in_cooldown_gets_the_reaction_path_and_no_dispatch() {
     assert_eq!(p.process(&first, 1_000).await.unwrap(), Outcome::Sent);
     assert_eq!(plug.calls(), 1, "command pertama jalan");
     assert_eq!(s.texts().len(), 1);
+    assert_eq!(
+        s.reacted(),
+        vec![
+            (MEMBER.to_string(), REAKSI_PROSES.to_string()),
+            (MEMBER.to_string(), REAKSI_SELESAI.to_string())
+        ]
+    );
 
-    // Pemanggilan kedua dalam cooldown → reaksi, bukan pesan.
+    // Pemanggilan kedua dalam cooldown → reaksi limit, bukan pesan.
     let second = inbound_n(".gatetest halo", MEMBER, MEMBER, false);
     let out = p.process(&second, 2_000).await.unwrap();
     assert_eq!(out, Outcome::CooldownBlocked);
     assert_eq!(plug.calls(), 1, "plugin TIDAK boleh jalan dua kali");
-    // Cooldown tidak mengirim reaksi apa pun: reaksi ⏱️ dulu balapan
-    // dengan reaksi ✅ plugin dan saling menimpa.
-    assert!(
-        s.reacted().is_empty(),
-        "cooldown tidak boleh mengirim reaksi"
+    assert_eq!(
+        s.reacted(),
+        vec![
+            (MEMBER.to_string(), REAKSI_PROSES.to_string()),
+            (MEMBER.to_string(), REAKSI_SELESAI.to_string()),
+            (MEMBER.to_string(), REAKSI_LIMIT.to_string())
+        ],
+        "cooldown harus mengirim reaksi limit tanpa reaksi proses/selesai"
     );
     assert_eq!(s.texts().len(), 1, "tidak boleh ada balasan kedua");
 
@@ -7203,8 +7213,14 @@ async fn answer_energy_and_reaction_paths_use_variant_dispatcher() {
     );
     let m3 = inbound_n(".varian", MEMBER, MEMBER, false);
     assert_eq!(p3.process(&m3, 3_000).await.unwrap(), Outcome::Sent);
-    // Hanya ✅ dari plugin — pipeline tidak menambah reaksi proses.
-    assert_eq!(s3.reacted(), vec![(MEMBER.to_string(), "✅".to_string())]);
+    // Reaksi plugin dibuang di jalur command; pipeline memakai reaksi status.
+    assert_eq!(
+        s3.reacted(),
+        vec![
+            (MEMBER.to_string(), REAKSI_PROSES.to_string()),
+            (MEMBER.to_string(), REAKSI_SELESAI.to_string())
+        ]
+    );
     let terkirim = s3.sent.lock().unwrap();
     assert_eq!(terkirim.len(), 1);
     assert!(
@@ -7349,15 +7365,14 @@ async fn sequence_sends_reaction_media_then_reaction_in_order() {
     let (p, s) = dm(&plugin, "{}", EnergiSettings::default());
     let m = inbound_n(".seq", MEMBER, MEMBER, false);
     assert_eq!(p.process(&m, 1_000).await.unwrap(), Outcome::Sent);
-    // Reaksi 🕕/✅ murni dari plugin — pipeline tidak menyisipkan reaksi
-    // proses sendiri.
-    assert_eq!(s.log(), ["reaction 🕕", "sticker", "reaction ✅"]);
+    // Reaksi plugin dibuang; pipeline mengirim status proses lalu selesai.
+    assert_eq!(s.log(), ["reaction 🕛", "sticker", "reaction ✅️"]);
     // Reaksi memang lewat jalur reaksi, bukan pesan.
     assert_eq!(
         s.reacted(),
         vec![
-            (MEMBER.to_string(), "🕕".to_string()),
-            (MEMBER.to_string(), "✅".to_string())
+            (MEMBER.to_string(), REAKSI_PROSES.to_string()),
+            (MEMBER.to_string(), REAKSI_SELESAI.to_string())
         ]
     );
     assert_eq!(s.media.lock().unwrap().len(), 1);
@@ -7383,41 +7398,49 @@ async fn nested_sequence_reactions_are_rendered_not_unsupported() {
     p.process(&m, 1_000).await.unwrap();
     assert_eq!(
         s.log(),
-        ["reaction 🕕", "sticker", "reaction ✅"],
-        "reaksi di level manapun harus lewat jalur reaksi, urut apa adanya"
+        ["reaction 🕛", "sticker", "reaction ✅️"],
+        "reaksi status di level manapun tetap berurutan; reaksi plugin dibuang"
     );
     assert_eq!(s.texts(), vec![format!("{MEMBER}: tabelnya")]);
 }
 
 #[tokio::test]
 async fn plain_text_reply_sends_no_reaction_at_all() {
-    // Pipeline tidak punya reaksi proses global, jadi plugin yang balas
-    // teks polos tidak boleh meninggalkan reaksi apa pun di pesan user —
-    // termasuk tidak boleh ada revoke tambahan yang bisa ditolak server.
     let plugin = TestPlugin::with_reply(Reply::text("balasan polos"));
     let (p, s) = dm(&plugin, "{}", EnergiSettings::default());
     let m = inbound_n(".seq", MEMBER, MEMBER, false);
     assert_eq!(p.process(&m, 1_000).await.unwrap(), Outcome::Sent);
-    assert!(s.reacted().is_empty(), "dapat {:?}", s.reacted());
+    assert_eq!(
+        s.reacted(),
+        vec![
+            (MEMBER.to_string(), REAKSI_PROSES.to_string()),
+            (MEMBER.to_string(), REAKSI_SELESAI.to_string())
+        ],
+        "dapat {:?}",
+        s.reacted()
+    );
 }
 
 #[tokio::test]
 async fn plugin_reaction_is_the_only_reaction_sent() {
-    // Reaksi milik plugin sendiri (✅) — pipeline tidak menambah apa pun.
+    // Reaksi milik plugin dibuang di jalur command; hanya status pipeline.
     let plugin = TestPlugin::with_reply(Reply::text("balasan").with_reaction("✅"));
     let (p, s) = dm(&plugin, "{}", EnergiSettings::default());
     let m = inbound_n(".seq", MEMBER, MEMBER, false);
     assert_eq!(p.process(&m, 1_000).await.unwrap(), Outcome::Sent);
     assert_eq!(
         s.reacted(),
-        vec![(MEMBER.to_string(), "✅".to_string())],
-        "hanya reaksi plugin, tanpa reaksi proses/revoke"
+        vec![
+            (MEMBER.to_string(), REAKSI_PROSES.to_string()),
+            (MEMBER.to_string(), REAKSI_SELESAI.to_string())
+        ],
+        "hanya reaksi status terpusat"
     );
 }
 
 #[tokio::test]
 async fn sequence_with_reaction_inside_sends_only_that_reaction() {
-    // Reaksi di dalam `Sequence` juga murni milik plugin.
+    // Reaksi di dalam `Sequence` juga dibuang di jalur command.
     let plugin = TestPlugin::with_reply(Reply::sequence(vec![
         Reply::text("satu"),
         Reply::reaction("🔥"),
@@ -7425,7 +7448,14 @@ async fn sequence_with_reaction_inside_sends_only_that_reaction() {
     let (p, s) = dm(&plugin, "{}", EnergiSettings::default());
     let m = inbound_n(".seq", MEMBER, MEMBER, false);
     assert_eq!(p.process(&m, 1_000).await.unwrap(), Outcome::Sent);
-    assert_eq!(s.reacted(), vec![(MEMBER.to_string(), "🔥".to_string())]);
+    assert_eq!(
+        s.reacted(),
+        vec![
+            (MEMBER.to_string(), REAKSI_PROSES.to_string()),
+            (MEMBER.to_string(), REAKSI_SELESAI.to_string())
+        ]
+    );
+    assert_eq!(s.texts(), vec![format!("{MEMBER}: satu")]);
 }
 
 #[tokio::test]
@@ -7438,9 +7468,10 @@ async fn failed_first_sequence_send_stops_next_message() {
         Reply::text("dua"),
         Reply::text("tiga"),
     ]));
-    // `with_failure_at(2)`: kiriman ke-1 = "satu" (berhasil), ke-2 = "dua"
-    // (gagal), sehingga "tiga" tidak pernah dicoba.
-    let sender = Arc::new(RecordingSender::default().with_failure_at(2));
+    // `with_failure_at(3)`: kiriman ke-1 = reaksi proses, ke-2 = "satu"
+    // (berhasil), ke-3 = "dua" (gagal), sehingga "tiga" tidak pernah dicoba;
+    // reaksi selesai setelah error adalah percobaan ke-4.
+    let sender = Arc::new(RecordingSender::default().with_failure_at(3));
     let ctx = StoreContext::new(store_with(&format!("seqfail-{}", n()), "{}"));
     let p = Arc::new(plugin.pipeline_with_sender(ctx, sender.clone(), EnergiSettings::default()));
     let m = inbound_n(".seq", MEMBER, MEMBER, false);
@@ -7449,9 +7480,162 @@ async fn failed_first_sequence_send_stops_next_message() {
     assert_eq!(sender.texts(), vec![format!("{MEMBER}: satu")]);
     assert_eq!(
         sender.attempts(),
-        2,
+        4,
         "kiriman ketiga (teks ketiga) tidak boleh dicoba"
     );
+}
+
+#[test]
+fn reaksi_konstanta_emoji_persis() {
+    assert_eq!(REAKSI_PROSES, "\u{1f55b}");
+    assert_eq!(REAKSI_SELESAI, "\u{2705}\u{fe0f}");
+    assert_eq!(REAKSI_LIMIT, "\u{23f1}\u{fe0f}");
+}
+
+#[tokio::test]
+async fn reaksi_command_sukses_mengirim_proses_lalu_selesai() {
+    let plugin = TestPlugin::with_reply(Reply::text("pong"));
+    let (p, s) = dm(&plugin, "{}", EnergiSettings::default());
+    let m = inbound_n(".seq", MEMBER, MEMBER, false);
+    assert_eq!(p.process(&m, 1_000).await.unwrap(), Outcome::Sent);
+    assert_eq!(
+        s.reacted(),
+        vec![
+            (MEMBER.to_string(), REAKSI_PROSES.to_string()),
+            (MEMBER.to_string(), REAKSI_SELESAI.to_string())
+        ]
+    );
+    assert_eq!(s.texts(), vec![format!("{MEMBER}: pong")]);
+}
+
+#[tokio::test]
+async fn reaksi_command_buang_reaksi_plugin_tetapi_isi_tetap_terkirim() {
+    let plugin = TestPlugin::with_reply(Reply::text("isi").with_reaction("❌"));
+    let (p, s) = dm(&plugin, "{}", EnergiSettings::default());
+    let m = inbound_n(".seq", MEMBER, MEMBER, false);
+    assert_eq!(p.process(&m, 1_000).await.unwrap(), Outcome::Sent);
+    assert_eq!(
+        s.reacted(),
+        vec![
+            (MEMBER.to_string(), REAKSI_PROSES.to_string()),
+            (MEMBER.to_string(), REAKSI_SELESAI.to_string())
+        ]
+    );
+    assert_eq!(s.texts(), vec![format!("{MEMBER}: isi")]);
+
+    let plugin2 = TestPlugin::with_reply(Reply::sequence(vec![
+        Reply::reaction("🔥"),
+        Reply::text("isi"),
+    ]));
+    let (p2, s2) = dm(&plugin2, "{}", EnergiSettings::default());
+    let m2 = inbound_n(".seq", MEMBER, MEMBER, false);
+    assert_eq!(p2.process(&m2, 1_000).await.unwrap(), Outcome::Sent);
+    assert_eq!(
+        s2.reacted(),
+        vec![
+            (MEMBER.to_string(), REAKSI_PROSES.to_string()),
+            (MEMBER.to_string(), REAKSI_SELESAI.to_string())
+        ]
+    );
+    assert_eq!(s2.texts(), vec![format!("{MEMBER}: isi")]);
+}
+
+#[tokio::test]
+async fn reaksi_command_hanya_reaksi_tetap_berakhir_selesai() {
+    let plugin = TestPlugin::with_reply(Reply::reaction("🔥"));
+    let (p, s) = dm(&plugin, "{}", EnergiSettings::default());
+    let m = inbound_n(".seq", MEMBER, MEMBER, false);
+    assert_eq!(p.process(&m, 1_000).await.unwrap(), Outcome::Sent);
+    assert_eq!(
+        s.reacted(),
+        vec![
+            (MEMBER.to_string(), REAKSI_PROSES.to_string()),
+            (MEMBER.to_string(), REAKSI_SELESAI.to_string())
+        ]
+    );
+    assert!(s.texts().is_empty());
+}
+
+#[tokio::test]
+async fn reaksi_cooldown_mengirim_limit_dan_plugin_tidak_dipanggil_ulang() {
+    let plug = TestPlugin::new(3, 0, false);
+    let (p, s) = dm(&plug, "{}", EnergiSettings::default());
+    let first = inbound_n(".gatetest", MEMBER, MEMBER, false);
+    assert_eq!(p.process(&first, 1_000).await.unwrap(), Outcome::Sent);
+    let second = inbound_n(".gatetest", MEMBER, MEMBER, false);
+    assert_eq!(
+        p.process(&second, 2_000).await.unwrap(),
+        Outcome::CooldownBlocked
+    );
+    assert_eq!(plug.calls(), 1);
+    assert_eq!(
+        s.reacted(),
+        vec![
+            (MEMBER.to_string(), REAKSI_PROSES.to_string()),
+            (MEMBER.to_string(), REAKSI_SELESAI.to_string()),
+            (MEMBER.to_string(), REAKSI_LIMIT.to_string())
+        ]
+    );
+}
+
+#[tokio::test]
+async fn reaksi_energi_habis_mengirim_limit_tanpa_dispatch() {
+    let plug = TestPlugin::new(0, 0, false);
+    let (p, s) = dm(
+        &plug,
+        r#"{"settings": {"capenergi": {"gatetest": 5}}}"#,
+        poor(),
+    );
+    let m = inbound_n(".gatetest", MEMBER, MEMBER, false);
+    assert_eq!(p.process(&m, 1_000).await.unwrap(), Outcome::EnergiDenied);
+    assert_eq!(plug.calls(), 0);
+    assert_eq!(
+        s.reacted(),
+        vec![(MEMBER.to_string(), REAKSI_LIMIT.to_string())]
+    );
+    assert!(
+        s.texts().iter().any(|t| t.contains("Energi habis")),
+        "{}",
+        s.texts().join("\n")
+    );
+}
+
+#[tokio::test]
+async fn reaksi_non_command_dan_answer_tetap_mempertahankan_reaksi_plugin() {
+    let plugin = TestPlugin::with_reply(Reply::text("halo").with_reaction("🔥"));
+    let (p, s) = dm(&plugin, "{}", EnergiSettings::default());
+    let non_command = inbound_n("halo", MEMBER, MEMBER, false);
+    assert_eq!(
+        p.process(&non_command, 1_000).await.unwrap(),
+        Outcome::NotACommand
+    );
+    assert!(s.reacted().is_empty());
+
+    let m = inbound_n(".seq", MEMBER, MEMBER, false);
+    let caller = p.caller_of(&m);
+    let mut target = reply_target(&m, &caller.sender);
+    let key = message_key_of(&m);
+    let (reply, mutations) = Reply::text("halo").with_reaction("🔥").into_parts();
+    assert!(mutations.is_empty());
+    assert!(
+        p.deliver_reply(&caller.chat, &reply, &mut target, &key)
+            .await
+            .unwrap()
+    );
+    assert_eq!(s.reacted(), vec![(MEMBER.to_string(), "🔥".to_string())]);
+    assert_eq!(s.texts(), vec![format!("{MEMBER}: halo")]);
+}
+
+#[tokio::test]
+async fn reaksi_status_ditahan_ban_tanpa_menggagalkan_command() {
+    let plugin = TestPlugin::with_reply(Reply::None);
+    let (p, s) = dm(&plugin, "{}", EnergiSettings::default());
+    p.ban_state()
+        .on_temporary_ban(std::time::Duration::from_secs(60), Instant::now());
+    let m = inbound_n(".seq", MEMBER, MEMBER, false);
+    assert_eq!(p.process(&m, 1_000).await.unwrap(), Outcome::Sent);
+    assert_eq!(plugin.calls(), 1);
+    assert!(s.reacted().is_empty());
 }
 
 #[test]

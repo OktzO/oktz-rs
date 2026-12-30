@@ -978,6 +978,7 @@ impl Pipeline {
         let mut cooldown_key: Option<(String, u32)> = None;
         let mut command_permit: Option<pipeline_gate::CommandPermit<'_>> = None;
         let mut prefetched: Option<Arc<PluginEntry>> = None;
+        let mut reaksi_dimulai = false;
         if let Some(entry) = self.dispatch_target(&mut caller, &parsed, lookup, now_ms) {
             let meta = &entry.meta;
             // Nama plugin, bukan command yang diketik user, jadi alias menulis
@@ -987,11 +988,8 @@ impl Pipeline {
                 .gates
                 .begin_command(&caller, cmd_key, meta.cooldown, now_ms)
             else {
-                // Reaksi ⏱️ dihapus: jalur reaksi tidak lewat throttle kirim,
-                // jadi saat banyak plugin berjalan ia balapan dengan reaksi ✅
-                // plugin di pesan yang sama — di WhatsApp reaksi terakhir
-                // menimpa yang sebelumnya. Cooldown cukup ditandai lewat
-                // [`Outcome::CooldownBlocked`], tanpa kiriman tambahan.
+                self.kirim_reaksi_status(&caller.chat, &message_key_of(m), REAKSI_LIMIT)
+                    .await;
                 return Ok(Outcome::CooldownBlocked);
             };
             command_permit = Some(permit);
@@ -1006,6 +1004,8 @@ impl Pipeline {
             let energy =
                 self.charge_energi_store(&caller, meta, &energi, &self.cap_energi_overrides());
             if !energy.allowed {
+                self.kirim_reaksi_status(&caller.chat, &message_key_of(m), REAKSI_LIMIT)
+                    .await;
                 let teks = oktz_core::i18n::text(
                     &self.ctx.lang_for(&caller.chat),
                     oktz_core::i18n::keys::SYS_ENERGI_DENIED,
@@ -1017,6 +1017,10 @@ impl Pipeline {
                 }
                 return Ok(Outcome::EnergiDenied);
             }
+
+            self.kirim_reaksi_status(&caller.chat, &message_key_of(m), REAKSI_PROSES)
+                .await;
+            reaksi_dimulai = true;
 
             // Composing sebelum plugin jalan. Setting store menang; tanpa
             // setting, default `true`.
@@ -1054,6 +1058,7 @@ impl Pipeline {
             // sama akan membaca store apa adanya, jadi tidak ada state
             // setengah jadi.
             let (reply, mutations) = reply.into_parts();
+            let key = message_key_of(m);
             if !mutations.is_empty() {
                 let plugin = match &decision {
                     Decision::Handled(_) => caller.command.clone(),
@@ -1078,6 +1083,10 @@ impl Pipeline {
                         ui_t0.elapsed().as_secs_f64() * 1000.0,
                         Some(&i18n::log_text(i18n_log::PIPELINE_STORE_SAVE_FAILED)),
                     );
+                    if reaksi_dimulai {
+                        self.kirim_reaksi_status(&caller.chat, &key, REAKSI_SELESAI)
+                            .await;
+                    }
                     return Ok(Outcome::StoreWriteFailed);
                 }
                 // Daftar premium/partner berubah → identity langsung di-refresh,
@@ -1086,7 +1095,7 @@ impl Pipeline {
             }
 
             let mut target = reply_target(m, &caller.sender);
-            let key = message_key_of(m);
+            let reply = buang_reaksi(reply);
             // `Reply::Sequence`/`Reply::Reaction` bersarang dikirim berurutan
             // oleh satu jalur rekursif; balasan lain tetap satu render + satu
             // kirim. Mutasi sudah ditulis di atas, jadi tiap elemen boleh
@@ -1114,11 +1123,19 @@ impl Pipeline {
             let terkirim = match hasil {
                 Ok(v) => v,
                 Err(e) => {
+                    if reaksi_dimulai {
+                        self.kirim_reaksi_status(&caller.chat, &key, REAKSI_SELESAI)
+                            .await;
+                    }
                     self.proses.aktifkan();
                     return Err(e);
                 }
             };
             self.proses.aktifkan();
+            if reaksi_dimulai {
+                self.kirim_reaksi_status(&caller.chat, &key, REAKSI_SELESAI)
+                    .await;
+            }
 
             // ponytail: status kirim — ✓ normal, ✕ kalau plugin panik.
             // Chat tanpa balasan (Reply::None) sengaja tak ber-tanda.

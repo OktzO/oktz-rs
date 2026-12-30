@@ -83,6 +83,7 @@ mod plugin_ctx;
 mod process;
 mod process_control;
 mod rate_limit;
+mod reaction;
 mod replay;
 mod reply;
 mod roster;
@@ -101,6 +102,7 @@ use self::message::*;
 use self::plugin_ctx::*;
 pub use self::process_control::PermintaanProses;
 use self::rate_limit::*;
+use self::reaction::*;
 #[allow(unused_imports)]
 use self::replay::*;
 use self::reply::*;
