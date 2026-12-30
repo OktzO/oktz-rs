@@ -96,7 +96,13 @@ impl MessageSender for Recorder {
         Box::pin(async { Ok(()) })
     }
 
-    fn delete_message(&self, chat: &str, id: &str, sender: &str) -> SendBox<'_> {
+    fn delete_message(
+        &self,
+        chat: &str,
+        id: &str,
+        sender: &str,
+        _group_status: bool,
+    ) -> SendBox<'_> {
         self.deleted
             .lock()
             .unwrap()
