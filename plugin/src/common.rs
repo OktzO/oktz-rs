@@ -2647,6 +2647,8 @@ mod tests_batch_g {
             "hapusgrup",
             "hapussaluran",
             "leave",
+            "listch",
+            "listgroup",
             "listjadibot",
             "listjadibotaktif",
             "linode2gb",
