@@ -59,6 +59,13 @@ jobs:
         with:
           path: .
           merge-multiple: true
+      - name: Pasang UPX 4.2.2
+        run: |
+          curl -fsSL -o upx.tar.xz https://github.com/upx/upx/releases/download/v4.2.2/upx-4.2.2-amd64_linux.tar.xz
+          echo "915c8e844f835de03b9cc311ff185aedec79d757aee9d7133a528b9e89c463bb  upx.tar.xz" | sha256sum -c -
+          tar -xJf upx.tar.xz
+          sudo install -m 0755 upx-4.2.2-amd64_linux/upx /usr/local/bin/upx
+          upx --version
       # ffmpeg statis: build johnvansickle dari source FFmpeg asli (tanpa
       # modifikasi), diambil lewat mirror rilis ffmpeg-static b6.1.1 di GitHub
       # — situs johnvansickle ber-antibot, sedangkan aset release GitHub
@@ -69,6 +76,7 @@ jobs:
       - run: |
           curl -fsSL -o ffmpeg.gz  https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffmpeg-linux-x64.gz
           gunzip -c ffmpeg.gz > ffmpeg && chmod +x ffmpeg
+          upx --best ffmpeg
           ./ffmpeg -version | head -1
           rm ffmpeg
           mv ffmpeg.gz  ffmpeg-linux-x64-static.gz
@@ -93,6 +101,7 @@ jobs:
           echo "d26edc259f864f73ead2edd86a6f8e50f8207d8b06b560bf980b294899baa768  cf-solve.tar.gz" | sha256sum -c -
           tar xzf cf-solve.tar.gz cloudflare-challenge-solver/cf-solve
           chmod +x cloudflare-challenge-solver/cf-solve
+          upx --best cloudflare-challenge-solver/cf-solve
           gzip -9 -c cloudflare-challenge-solver/cf-solve > cf-solve-linux-x64.gz
           (cd cloudflare-challenge-solver && sha256sum cf-solve) > cf-solve-linux-x64.sha256
           rm -rf cf-solve.tar.gz cloudflare-challenge-solver
@@ -103,6 +112,7 @@ jobs:
           grep -E '  obscura-x86_64-linux-no-render-stealth.tar.gz$' OBSCURA-SHA256SUMS | sha256sum -c -
           tar xzf obscura-x86_64-linux-no-render-stealth.tar.gz obscura obscura-worker
           chmod +x obscura obscura-worker
+          upx --best obscura obscura-worker
           ./obscura --version
           gzip -9 -c obscura > obscura-linux-x64.gz
           gzip -9 -c obscura-worker > obscura-worker-linux-x64.gz
