@@ -561,17 +561,11 @@ impl Pipeline {
             let target_bot_lain =
                 r.command == "kick" && bot_lain.iter().any(|n| sama_nomor(n, &r.quoted.sender));
             !pereaksi_bot_lain && !target_bot_lain
-        })
-        .filter(|r| {
-            // Satu reaksi terlihat semua pipeline; satu yang dispatch.
-            klaim_react_trigger(
-                &format!(
-                    "{}|{}|{}|{}",
-                    caller.chat, r.command, r.quoted.id, caller.sender
-                ),
-                now_ms,
-            )
         });
+        // Claim lintas pipeline TIDAK di sini: pipeline yang permission-nya
+        // ditolak (mis. jadibot bukan admin grup) tidak boleh mengunci
+        // pipeline lain yang sebenarnya bisa eksekusi. Claim diambil di
+        // gate dispatch setelah permission/mode terbukti lolos.
         let react_trigger = react.is_some();
         if let Some(r) = react {
             let prefix = self
@@ -1033,6 +1027,29 @@ impl Pipeline {
         let mut prefetched: Option<Arc<PluginEntry>> = None;
         let mut reaksi_dimulai = false;
         if let Some(entry) = self.dispatch_target(&mut caller, &parsed, lookup, now_ms) {
+            // Permission/mode lolos di pipeline ini: baru claim trigger
+            // reaksi, supaya satu reaksi tidak dieksekusi bot utama +
+            // jadibot sekaligus, tanpa pipeline yang ditolak mengunci
+            // pipeline yang bisa.
+            if react_trigger
+                && !klaim_react_trigger(
+                    &format!(
+                        "{}|{}|{}|{}",
+                        caller.chat,
+                        entry.meta.name,
+                        caller.quoted.as_ref().map(|q| q.id.as_str()).unwrap_or(""),
+                        caller.sender
+                    ),
+                    now_ms,
+                )
+            {
+                tracing::info!(
+                    chat = %crate::observability::redaksi_log(&caller.chat),
+                    command = %entry.meta.name,
+                    "react trigger sudah diklaim pipeline lain"
+                );
+                return Ok(Outcome::Denied);
+            }
             let meta = &entry.meta;
             // Nama plugin, bukan command yang diketik user, jadi alias menulis
             // cooldown yang sama.
@@ -1043,6 +1060,13 @@ impl Pipeline {
             else {
                 // Reaksi status ke stanza reaksi tidak terlihat; trigger
                 // reaksi yang ditolak diam saja.
+                if react_trigger {
+                    tracing::warn!(
+                        chat = %crate::observability::redaksi_log(&caller.chat),
+                        command = %meta.name,
+                        "react trigger kena cooldown, tidak dieksekusi"
+                    );
+                }
                 if !react_trigger {
                     self.kirim_reaksi_status(&caller.chat, &message_key_of(m), REAKSI_LIMIT)
                         .await;
@@ -1062,6 +1086,11 @@ impl Pipeline {
                 self.charge_energi_store(&caller, meta, &energi, &self.cap_energi_overrides());
             if !energy.allowed {
                 if react_trigger {
+                    tracing::warn!(
+                        chat = %crate::observability::redaksi_log(&caller.chat),
+                        command = %meta.name,
+                        "react trigger energi habis, tidak dieksekusi"
+                    );
                     return Ok(Outcome::EnergiDenied);
                 }
                 self.kirim_reaksi_status(&caller.chat, &message_key_of(m), REAKSI_LIMIT)
@@ -1107,8 +1136,22 @@ impl Pipeline {
             let plugin_gagal = PLUGIN_GAGAL.swap(false, std::sync::atomic::Ordering::Relaxed);
             // Trigger reaksi yang ditolak permission/mode diam saja: member
             // biasa yang iseng react 🗑/👙 tidak boleh memancing bot
-            // mengirim teks penolakan ke grup.
-            if react_trigger && !matches!(decision, Decision::Handled(_)) {
+            // mengirim teks penolakan ke grup. Owner dikecualikan: dia yang
+            // mengoperasikan bot, penolakan untuknya harus terlihat.
+            if react_trigger && !caller.is_owner && !matches!(decision, Decision::Handled(_)) {
+                // Diam di grup, tapi alasan wajib terlihat di log panel:
+                // tanpa ini trigger yang tidak eksekusi tidak bisa dibedakan
+                // dari bug.
+                tracing::warn!(
+                    chat = %crate::observability::redaksi_log(&caller.chat),
+                    sender = %crate::observability::redaksi_log(&caller.sender),
+                    command = %caller.command,
+                    is_owner = caller.is_owner,
+                    is_admin = caller.is_admin,
+                    is_bot_admin = caller.is_bot_admin,
+                    decision = ?decision,
+                    "react trigger ditolak, tidak dieksekusi"
+                );
                 return Ok(Outcome::Denied);
             }
             let reply = decision_to_reply_lang(&decision, &self.ctx.lang_for(&caller.chat));

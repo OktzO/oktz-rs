@@ -98,7 +98,12 @@ pub(super) fn react_trigger(m: &InboundMessage, bot_jids: &[String]) -> Option<R
         command,
         quoted: QuotedMessage {
             id,
-            from_me: from_me || bot_jids.iter().any(|b| b == &sender),
+            // `key.from_me` dari sudut PEREAKSI (target pesan dia sendiri),
+            // bukan bot. Plugin delete membaca `from_me` sebagai "pesan
+            // bot" untuk memilih revoke Sender vs Admin; menyalinnya mentah
+            // membuat react ke pesan sendiri dikirim sebagai revoke Sender
+            // oleh bot yang bukan pengirimnya dan diabaikan server.
+            from_me: bot_jids.iter().any(|b| b == &sender),
             sender,
             chat,
             text: String::new(),

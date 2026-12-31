@@ -7508,9 +7508,29 @@ fn inbound_reaksi(
     target_id: &str,
     target_sender: &str,
 ) -> InboundMessage {
+    inbound_reaksi_key(
+        emoji,
+        sender,
+        chat,
+        is_group,
+        target_id,
+        target_sender,
+        false,
+    )
+}
+
+fn inbound_reaksi_key(
+    emoji: &str,
+    sender: &str,
+    chat: &str,
+    is_group: bool,
+    target_id: &str,
+    target_sender: &str,
+    key_from_me: bool,
+) -> InboundMessage {
     let mut key = wa::MessageKey::default();
     key.remote_jid = Some(chat.to_string());
-    key.from_me = Some(false);
+    key.from_me = Some(key_from_me);
     key.id = Some(target_id.to_string());
     key.participant = Some(target_sender.to_string());
     let mut reaksi = wa::message::ReactionMessage::default();
@@ -7620,6 +7640,30 @@ async fn react_cabut_emoji_lain_dan_privat_tidak_memicu() {
 }
 
 #[test]
+fn react_trigger_from_me_hanya_untuk_pesan_bot() {
+    let bot = vec!["628000@s.whatsapp.net".to_string()];
+    // Pereaksi react pesan SENDIRI: key.from_me true dari sudut pereaksi,
+    // tapi quoted.from_me harus false (bukan pesan bot) supaya delete
+    // memakai revoke Admin, bukan Sender.
+    let m = inbound_reaksi_key("🗑", MEMBER, GROUP, true, "T-OWN", MEMBER, true);
+    let r = react_trigger(&m, &bot).unwrap();
+    assert!(!r.quoted.from_me);
+    assert_eq!(r.quoted.sender, MEMBER);
+    // Target pesan bot: from_me true walau key.from_me false (sudut owner).
+    let m = inbound_reaksi_key(
+        "🗑",
+        MEMBER,
+        GROUP,
+        true,
+        "T-BOT",
+        "628000@s.whatsapp.net",
+        false,
+    );
+    let r = react_trigger(&m, &bot).unwrap();
+    assert!(r.quoted.from_me);
+}
+
+#[test]
 fn klaim_react_trigger_satu_kali_per_ttl() {
     assert!(klaim_react_trigger("uji|kick|T1|628111", 1_000));
     assert!(!klaim_react_trigger("uji|kick|T1|628111", 2_000));
@@ -7631,6 +7675,33 @@ fn klaim_react_trigger_satu_kali_per_ttl() {
     assert!(sama_nomor("628111", "628111:5@s.whatsapp.net"));
     assert!(!sama_nomor("628111", "628222@s.whatsapp.net"));
     assert!(!sama_nomor("", ""));
+}
+
+#[tokio::test]
+async fn react_trigger_ditolak_tidak_mengunci_pipeline_lain() {
+    // Pipeline pertama (jadibot bukan admin) ditolak permission; pipeline
+    // kedua (bot utama) harus tetap bisa eksekusi reaksi yang sama.
+    let m = inbound_reaksi(
+        "👙",
+        MEMBER,
+        GROUP,
+        true,
+        "TARGET-CLAIM",
+        "628999@s.whatsapp.net",
+    );
+    let (p1, s1) = pipeline_for(EMPTY_STORE, react_trigger_lookup(true));
+    assert_eq!(p1.process(&m, 1_000).await.unwrap(), Outcome::Denied);
+    assert!(s1.texts().is_empty());
+    let (p2, s2) = pipeline_for(EMPTY_STORE, react_trigger_lookup(false));
+    assert_eq!(p2.process(&m, 2_000).await.unwrap(), Outcome::Sent);
+    assert_eq!(
+        s2.texts(),
+        vec![format!("{GROUP}: kick:TARGET-CLAIM:628999@s.whatsapp.net")]
+    );
+    // Pipeline ketiga dengan permission lolos tetap terblokir claim.
+    let (p3, s3) = pipeline_for(EMPTY_STORE, react_trigger_lookup(false));
+    assert_eq!(p3.process(&m, 3_000).await.unwrap(), Outcome::Denied);
+    assert!(s3.texts().is_empty());
 }
 
 #[tokio::test]
