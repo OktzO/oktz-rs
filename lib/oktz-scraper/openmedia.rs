@@ -13,6 +13,7 @@
 //! LoRA, atau beberapa gambar input.
 
 use base64::Engine;
+use oktz_plugin_api::config::Relay;
 use oktz_plugin_api::{HttpCall, HttpError, HttpGet, HttpResponse};
 use serde_json::{Value, json};
 
@@ -191,6 +192,36 @@ pub fn edit(http: &dyn HttpGet, gambar: &[u8], prompt: &str) -> Result<Vec<u8>, 
     Err(terakhir)
 }
 
+/// Edit `gambar` lewat endpoint komposit relay; hasil byte PNG/JPEG.
+pub fn edit_via_relay(
+    http: &dyn HttpGet,
+    relay: &Relay,
+    gambar: &[u8],
+    prompt: &str,
+) -> Result<Vec<u8>, HttpError> {
+    let body = json!({
+        "image_base64": base64::engine::general_purpose::STANDARD.encode(gambar),
+        "prompt": prompt,
+    });
+    let req = HttpCall::post(format!("{}/openmedia", relay.url.trim_end_matches('/')))
+        .header("authorization", format!("Bearer {}", relay.secret))
+        .json(&body)
+        .with_timeout(relay.timeout_ms.saturating_add(30_000));
+    let res = if relay.url.starts_with("http://127.0.0.1")
+        || relay.url.starts_with("http://localhost")
+    {
+        http.call_lokal(&req)?
+    } else {
+        http.call(&req)?
+    };
+    if res.status >= 400 {
+        return Err(HttpError {
+            message: format!("openmedia relay HTTP {}", res.status),
+        });
+    }
+    Ok(res.body.bytes().to_vec())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -276,6 +307,120 @@ mod tests {
                 .starts_with("data:image/jpeg;base64,")
         );
         assert_eq!(data[13], 32);
+    }
+
+    #[derive(Debug, Default)]
+    struct RelayStub {
+        permintaan: Mutex<Vec<(String, Vec<(String, String)>, Option<u64>)>>,
+        status: u16,
+        teks: &'static str,
+        lokal_saja: bool,
+    }
+
+    impl RelayStub {
+        fn baru(status: u16, teks: &'static str) -> Arc<Self> {
+            Arc::new(Self {
+                status,
+                teks,
+                ..Default::default()
+            })
+        }
+    }
+
+    impl RelayStub {
+        fn balas(&self, req: &HttpCall) -> HttpResponse {
+            self.permintaan.lock().unwrap().push((
+                req.url.clone(),
+                req.headers.clone(),
+                req.timeout_ms,
+            ));
+            HttpResponse {
+                status: self.status,
+                body: HttpBody::Bytes {
+                    data: Arc::from(self.teks.as_bytes().to_vec()),
+                    mimetype: None,
+                },
+                headers: Vec::new(),
+            }
+        }
+    }
+
+    impl HttpGet for RelayStub {
+        fn call(&self, req: &HttpCall) -> Result<HttpResponse, HttpError> {
+            if self.lokal_saja {
+                return Err(HttpError {
+                    message: "alamat pribadi dilarang".into(),
+                });
+            }
+            Ok(self.balas(req))
+        }
+        fn call_lokal(&self, req: &HttpCall) -> Result<HttpResponse, HttpError> {
+            Ok(self.balas(req))
+        }
+        fn get(&self, _: &str) -> Result<HttpResponse, HttpError> {
+            unreachable!()
+        }
+        fn post_json(&self, _: &str, _: &Value) -> Result<HttpResponse, HttpError> {
+            unreachable!()
+        }
+        fn post_form(&self, _: &str, _: &str) -> Result<HttpResponse, HttpError> {
+            unreachable!()
+        }
+        fn post_multipart(&self, _: &str, _: &[(&str, HttpBody)]) -> Result<HttpResponse, HttpError> {
+            unreachable!()
+        }
+    }
+
+    fn relay_uji(url: &str) -> oktz_plugin_api::config::Relay {
+        oktz_plugin_api::config::Relay {
+            url: url.into(),
+            secret: "rahasia-relay-panjang-16".into(),
+            timeout_ms: 200_000,
+        }
+    }
+
+    #[test]
+    fn relay_mengirim_gambar_prompt_dan_bearer() {
+        let stub = RelayStub::baru(200, "GAMBAR");
+        let relay = relay_uji("https://relay.oktzofc.cv");
+        let hasil = edit_via_relay(stub.as_ref(), &relay, b"IMG", "ubah merah").unwrap();
+        assert_eq!(hasil, b"GAMBAR");
+        let seen = stub.permintaan.lock().unwrap();
+        assert_eq!(seen.len(), 1);
+        assert_eq!(seen[0].0, "https://relay.oktzofc.cv/openmedia");
+        assert_eq!(
+            seen[0]
+                .1
+                .iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case("authorization"))
+                .map(|(_, v)| v.as_str()),
+            Some("Bearer rahasia-relay-panjang-16")
+        );
+        assert_eq!(seen[0].2, Some(230_000));
+    }
+
+    #[test]
+    fn relay_error_tidak_mengandung_secret() {
+        let stub = RelayStub::baru(502, "GPU quota habis");
+        let relay = relay_uji("https://relay.oktzofc.cv");
+        let e = edit_via_relay(stub.as_ref(), &relay, b"IMG", "p").unwrap_err();
+        assert!(e.message.contains("502"));
+        assert!(!e.message.contains(&relay.secret));
+    }
+
+    #[test]
+    fn relay_loopback_memakai_call_lokal() {
+        let stub = Arc::new(RelayStub {
+            status: 200,
+            teks: "LOKAL",
+            lokal_saja: true,
+            ..Default::default()
+        });
+        let relay = relay_uji("http://127.0.0.1:8790");
+        assert_eq!(
+            edit_via_relay(stub.as_ref(), &relay, b"IMG", "p").unwrap(),
+            b"LOKAL"
+        );
     }
 
     #[test]
