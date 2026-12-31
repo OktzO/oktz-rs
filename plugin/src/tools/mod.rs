@@ -72,6 +72,9 @@ pub mod toaudio;
 pub mod tourl;
 pub mod transkrip;
 
+// Ditambahkan.
+pub mod rch;
+
 pub(crate) fn bernilai(v: Option<&serde_json::Value>) -> bool {
     match v {
         None | Some(serde_json::Value::Null) => false,

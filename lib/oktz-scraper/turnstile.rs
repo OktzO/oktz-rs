@@ -70,8 +70,8 @@ fn parse_token(stdout: &str) -> Result<String, String> {
     Ok(token.to_string())
 }
 
-fn argumen(url: &str, sitekey: &str, tunggu: u64) -> Vec<String> {
-    vec![
+fn argumen(url: &str, sitekey: &str, tunggu: u64, proxy: Option<&str>) -> Vec<String> {
+    let mut args = vec![
         url.to_string(),
         "--sitekey".into(),
         sitekey.to_string(),
@@ -79,7 +79,12 @@ fn argumen(url: &str, sitekey: &str, tunggu: u64) -> Vec<String> {
         "--json".into(),
         "--wait".into(),
         tunggu.to_string(),
-    ]
+    ];
+    if let Some(proxy) = proxy.map(str::trim).filter(|p| !p.is_empty()) {
+        args.push("--proxy".into());
+        args.push(proxy.to_string());
+    }
+    args
 }
 
 fn tunggu_detik() -> u64 {
@@ -135,6 +140,7 @@ fn jalankan_biner(
     url: &str,
     sitekey: &str,
     tunggu: u64,
+    proxy: Option<&str>,
     batas: Duration,
 ) -> Result<String, String> {
     let nomor = NOMOR.fetch_add(1, Ordering::Relaxed);
@@ -153,7 +159,7 @@ fn jalankan_biner(
 
     let mut perintah = Command::new(biner);
     perintah
-        .args(argumen(url, sitekey, tunggu))
+        .args(argumen(url, sitekey, tunggu, proxy))
         // Override console native cf-solve v1.1.0 mencegah Turnstile gagal 600010.
         .env("CF_INJECT", &inject_path)
         .stdin(Stdio::null())
@@ -242,6 +248,12 @@ fn ringkas_gagal(stdout: &str, stderr: &str) -> String {
 
 /// Ambil token Turnstile dari solver lokal untuk `url` + `sitekey`.
 pub fn token(url: &str, sitekey: &str) -> Result<String, String> {
+    token_proxy(url, sitekey, None)
+}
+
+/// Ambil token Turnstile lewat proxy opsional; solver dan pengirim harus
+/// memakai proxy yang sama.
+pub fn token_proxy(url: &str, sitekey: &str, proxy: Option<&str>) -> Result<String, String> {
     let _op = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let biner = jalur_solver().ok_or_else(|| {
         "solver Turnstile tidak ditemukan (OTKZ_TURNSTILE_SOLVER_PATH atau bin/cf-solve)"
@@ -253,6 +265,7 @@ pub fn token(url: &str, sitekey: &str) -> Result<String, String> {
         url,
         sitekey,
         tunggu,
+        proxy,
         Duration::from_secs(tunggu) + SLACK_TIMEOUT,
     )
 }
@@ -295,7 +308,7 @@ mod tests {
     #[test]
     fn argumen_sesuai_cli_cf_solve() {
         assert_eq!(
-            argumen("https://ezmaker.ai/", "0x4ABC", 30),
+            argumen("https://ezmaker.ai/", "0x4ABC", 30, None),
             vec![
                 "https://ezmaker.ai/",
                 "--sitekey",
@@ -304,6 +317,25 @@ mod tests {
                 "--json",
                 "--wait",
                 "30"
+            ]
+        );
+        assert_eq!(
+            argumen(
+                "https://ezmaker.ai/",
+                "0x4ABC",
+                30,
+                Some("socks5://127.0.0.1:1080")
+            ),
+            vec![
+                "https://ezmaker.ai/",
+                "--sitekey",
+                "0x4ABC",
+                "--turnstile",
+                "--json",
+                "--wait",
+                "30",
+                "--proxy",
+                "socks5://127.0.0.1:1080"
             ]
         );
     }
@@ -326,6 +358,7 @@ mod tests {
             "https://ezmaker.ai/",
             "0x4ABC",
             7,
+            None,
             Duration::from_secs(5),
         )
         .unwrap();
@@ -350,6 +383,7 @@ mod tests {
             "https://ezmaker.ai/",
             "0x4ABC",
             5,
+            None,
             Duration::from_millis(150),
         )
         .unwrap_err();
@@ -373,6 +407,7 @@ exit 1
             "https://ezmaker.ai/",
             "0x4ABC",
             5,
+            None,
             Duration::from_secs(5),
         )
         .unwrap_err();
@@ -391,6 +426,7 @@ exit 1
             "https://ezmaker.ai/",
             "0x4ABC",
             5,
+            None,
             Duration::from_secs(5),
         )
         .unwrap_err();

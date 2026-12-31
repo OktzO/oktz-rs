@@ -54,6 +54,7 @@ pub mod pindl;
 pub mod playytmp3;
 pub mod pollinations;
 pub mod qwen3;
+pub mod rch;
 pub mod reddit;
 pub mod rednote;
 pub mod reelsvideo;

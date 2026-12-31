@@ -2617,6 +2617,9 @@ pub struct HttpCall {
     /// Batas redirect per request; `None` = bawaan klien. `Some(0)` berarti
     /// redirect dikembalikan apa adanya supaya cookie/Location bisa dibaca.
     pub max_redirects: Option<u32>,
+    /// Proxy opsional per request (`http://`, `https://`, `socks4://`,
+    /// `socks5://`, `socks5h://`). `None` = koneksi langsung.
+    pub proxy: Option<String>,
 }
 
 impl HttpCall {
@@ -2629,7 +2632,15 @@ impl HttpCall {
             terima_semua_status: false,
             timeout_ms: None,
             max_redirects: None,
+            proxy: None,
         }
+    }
+
+    pub fn proxy(mut self, proxy: impl Into<String>) -> Self {
+        let proxy = proxy.into();
+        let proxy = proxy.trim();
+        self.proxy = (!proxy.is_empty()).then(|| proxy.to_string());
+        self
     }
 
     pub fn tanpa_redirect(mut self) -> Self {

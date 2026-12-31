@@ -29,7 +29,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "registry"] }
 # Tanpa default feature rustls: default ureq menarik aws-lc-rs/aws-lc-sys
 # (1570 file C) padahal TLS di proyek ini memakai ring.
-ureq = { version = "3.4", default-features = false, features = ["multipart", "rustls-no-provider", "rustls-webpki-roots", "gzip"] }
+ureq = { version = "3.4", default-features = false, features = ["multipart", "rustls-no-provider", "rustls-webpki-roots", "gzip", "socks-proxy"] }
 owo-colors = "4"
 anyhow = "1"
 thiserror = "2"

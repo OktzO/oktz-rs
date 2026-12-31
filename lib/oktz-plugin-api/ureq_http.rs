@@ -347,8 +347,27 @@ impl UreqHttp {
         })?;
         // Gunakan kembali `self.agent` beserta connection pool & TLS root store
         // daripada membangun `Agent` baru setiap kali `timeout_ms` disetel.
+        let agent_proxy;
+        let agent = if let Some(proxy_url) = req.proxy.as_deref() {
+            let proxy = ureq::Proxy::new(proxy_url).map_err(|e| HttpError {
+                message: format!("proxy tidak valid: {e}"),
+            })?;
+            let cfg = ureq::Agent::config_builder()
+                .timeout_global(Some(std::time::Duration::from_millis(
+                    req.timeout_ms.unwrap_or(TIMEOUT_SECS * 1000),
+                )))
+                .http_status_as_error(false)
+                .max_redirects(req.max_redirects.unwrap_or(MAX_REDIRECT))
+                .max_redirects_will_error(true)
+                .proxy(Some(proxy));
+            agent_proxy =
+                ureq::Agent::with_parts(cfg.build(), DefaultConnector::default(), ResolverPublik);
+            &agent_proxy
+        } else {
+            &self.agent
+        };
         if req.timeout_ms.is_some() || req.max_redirects.is_some() {
-            let mut cfg = self.agent.configure_request(permintaan);
+            let mut cfg = agent.configure_request(permintaan);
             if let Some(ms) = req.timeout_ms {
                 cfg = cfg.timeout_global(Some(std::time::Duration::from_millis(ms)));
             }
@@ -357,7 +376,7 @@ impl UreqHttp {
             }
             permintaan = cfg.build();
         }
-        let res = self.agent.run(permintaan).map_err(to_err)?;
+        let res = agent.run(permintaan).map_err(to_err)?;
         Self::collect(res)
     }
 }
@@ -686,6 +705,14 @@ mod tests {
     use crate::registry::MultipartPart;
     use std::io::{Read, Write};
     use std::net::{TcpListener, TcpStream};
+
+    #[test]
+    fn proxy_tidak_valid_ditolak() {
+        let http = UreqHttp::new();
+        let req = HttpCall::get("https://example.com").proxy("ftp://127.0.0.1:21");
+        let e = http.call(&req).unwrap_err();
+        assert!(e.message.contains("proxy"), "{}", e.message);
+    }
 
     #[test]
     fn post_h2_tolak_http_dan_host_privat() {
