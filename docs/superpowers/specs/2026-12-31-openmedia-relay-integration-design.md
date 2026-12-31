@@ -12,6 +12,8 @@ setiap generasi openmedia keluar lewat IP yang berputar tanpa mengubah arsitektu
 
 - Setiap pemanggilan openmedia dari bot memakai satu IP proxy yang di-lease dari pool relay,
   dan IP itu dilaporkan kembali (cooldown bila gagal).
+- Openmedia menjadi opsi pertama `.oktzbanana` (sebelum `aihorde` → `clotheschange`),
+  bukan fallback `.nanobanana`.
 - Alur Gradio 3 langkah (POST `infer` → SSE `complete` → unduh hasil) selesai dengan satu proxy
   yang sama, karena `event_id`/sesi dan kuota GPU terikat pada satu IP.
 - Konfigurasi relay opsional lewat env bot; tanpa env, perilaku lama (langsung) tetap jalan.
@@ -20,7 +22,7 @@ setiap generasi openmedia keluar lewat IP yang berputar tanpa mengubah arsitektu
 
 - Tidak mengganti endpoint `/fetch` menjadi proxy umum ke `*.hf.space`.
 - Tidak menambah dukungan SOCKS5 / HTTP CONNECT atau TLS insecure ke `UreqHttp` di Rust.
-- Tidak mengubah command, cooldown, energi, atau i18n `.nanobanana`.
+- Tidak mengubah command, cooldown, energi, atau i18n `.nanobanana`/`.oktzbanana`.
 - Tidak mengubah `proxy-store.ts`, sumber proxy, atau jadwal refresh relay.
 
 ## Anti-goals
@@ -111,12 +113,14 @@ setiap generasi openmedia keluar lewat IP yang berputar tanpa mengubah arsitektu
   `relay.timeout_ms + 30_000`, lalu mengembalikan byte respons. Untuk URL loopback
   pakai `http.call_lokal`, untuk https publik pakai `http.call`. Secret tidak pernah
   dimasukkan ke pesan error atau log.
-- `plugin/src/ai/nanobanana.rs`: `live3d` tetap pertama; saat fallback, bila
-  `ctx.config().relay` aktif pakai `openmedia::edit_via_relay` **tanpa fallback ke
-  direct** (semua error relay — termasuk 401/413/429/502 — berujung pesan `GAGAL`
-  agar IP panel tidak pernah dipakai saat relay dikonfigurasi); bila relay tidak
-  dikonfigurasi, tetap `openmedia::edit`. Warning log hanya memuat pesan error,
-  bukan secret.
+- `plugin/src/ai/oktzbanana.rs`: urutan menjadi `openmedia` (lewat
+  `edit_via_relay` bila `ctx.config().relay` aktif, selain itu `openmedia::edit`)
+  → `aihorde::img2img` → `clotheschange::edit`. Saat relay aktif, error relay
+  (termasuk 401/413/429/502) **tidak** jatuh ke `openmedia::edit` langsung
+  (IP panel tidak dipakai), tetapi tetap lanjut ke `aihorde`/`clotheschange`.
+  Warning log hanya memuat pesan error, bukan secret.
+- `plugin/src/ai/nanobanana.rs`: hapus fallback openmedia; kembali ke `live3d`
+  saja.
 - Test: stub `HttpGet` di `openmedia.rs` memeriksa URL, header Bearer, body base64,
   dan propagasi error; test `nanobanana.rs` untuk pemilihan relay vs direct.
 
