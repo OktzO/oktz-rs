@@ -5480,6 +5480,50 @@ impl ProtocolStore for SqliteStore {
         .await
     }
 
+    async fn get_lid_mappings_for_warmup(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<LidPnMappingEntry>> {
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
+        let pool = self.pool.clone();
+        let device_id = self.device_id;
+        self.with_semaphore(move || -> Result<Vec<LidPnMappingEntry>> {
+            let mut conn = pool.get().map_err(connection_error)?;
+            let rows = lid_pn_mapping::table
+                .select((
+                    lid_pn_mapping::lid,
+                    lid_pn_mapping::phone_number,
+                    lid_pn_mapping::created_at,
+                    lid_pn_mapping::learning_source,
+                    lid_pn_mapping::updated_at,
+                ))
+                .filter(lid_pn_mapping::device_id.eq(device_id))
+                .order((
+                    lid_pn_mapping::updated_at.desc(),
+                    lid_pn_mapping::lid.desc(),
+                ))
+                .limit(limit.min(i64::MAX as usize) as i64)
+                .load_iter::<(String, String, i64, String, i64), diesel::connection::DefaultLoadingMode>(&mut *conn)
+                .map_err(database_error)?;
+            let mut entries = Vec::with_capacity(limit.min(4096));
+            for row in rows {
+                let (lid, phone_number, created_at, learning_source, updated_at) =
+                    row.map_err(database_error)?;
+                entries.push(LidPnMappingEntry {
+                    lid,
+                    phone_number,
+                    created_at,
+                    updated_at,
+                    learning_source,
+                });
+            }
+            Ok(entries)
+        })
+        .await
+    }
+
     async fn save_base_key(&self, address: &str, message_id: &str, base_key: &[u8]) -> Result<()> {
         let device_id = self.device_id;
         let address = address.to_string();
@@ -13758,6 +13802,10 @@ mod read_routing_tests {
             "the startup warm-up feeds these into LidPnCache::add_guarded, whose \
              LID side replaces unconditionally, so a stale row reverts a live learn",
         ),
+        (
+            "get_lid_mappings_for_warmup",
+            "same warm-up path as get_all_lid_mappings, with a row cap",
+        ),
         // The rest share one shape: the row is promoted into a plain in-memory
         // cache, or suppresses an action, so a stale read sticks instead of
         // being retried. `SignalStoreCache` reconciles staleness and its reads
@@ -15111,6 +15159,34 @@ mod retention_sweep_tests {
                 .expect("read new"),
             "a base key inside the retry window survives"
         );
+    }
+
+    #[tokio::test]
+    async fn warmup_lid_mappings_limit_returns_newest_rows() {
+        let db = TempDb::new("warmup_limit");
+        let store = store_with(0, &db).await;
+        for (lid, phone, updated) in [
+            ("111@lid", "111", 1),
+            ("222@lid", "222", 3),
+            ("333@lid", "333", 2),
+        ] {
+            store
+                .put_lid_mapping(&LidPnMappingEntry {
+                    lid: lid.to_string(),
+                    phone_number: phone.to_string(),
+                    created_at: 1,
+                    updated_at: updated,
+                    learning_source: "test".to_string(),
+                })
+                .await
+                .unwrap();
+        }
+        let got = store.get_lid_mappings_for_warmup(2).await.unwrap();
+        assert_eq!(got.len(), 2);
+        let ids: Vec<&str> = got.iter().map(|m| m.lid.as_str()).collect();
+        assert!(ids.contains(&"222@lid"), "{ids:?}");
+        assert!(ids.contains(&"333@lid"), "{ids:?}");
+        assert!(store.get_lid_mappings_for_warmup(0).await.unwrap().is_empty());
     }
 
     /// The regression this routing exists for: with a bare `pool.get()` a sweep

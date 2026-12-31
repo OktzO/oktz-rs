@@ -1442,6 +1442,26 @@ pub trait ProtocolStore: Send + Sync {
     /// Get all LID-PN mappings (for cache warm-up).
     async fn get_all_lid_mappings(&self) -> Result<Vec<LidPnMappingEntry>>;
 
+    /// Batas atas warm-up untuk cache berkapasitas: backend boleh membatasi
+    /// query sebelum memuat semua baris ke RAM. Default memotong hasil
+    /// `get_all_lid_mappings` demi kompatibilitas backend kecil/test.
+    async fn get_lid_mappings_for_warmup(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<LidPnMappingEntry>> {
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
+        let mut entries = self.get_all_lid_mappings().await?;
+        entries.sort_by(|a, b| {
+            b.updated_at
+                .cmp(&a.updated_at)
+                .then_with(|| b.lid.cmp(&a.lid))
+        });
+        entries.truncate(limit);
+        Ok(entries)
+    }
+
     // --- Base Key Collision Detection ---
 
     /// Save the base key for a session address during retry collision detection.

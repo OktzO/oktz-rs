@@ -181,7 +181,7 @@ impl RosterCache {
     /// penuh, jadi cache menyeimbangkan biaya jaringan dan staleness.
     pub(super) const DEFAULT_TTL: std::time::Duration = std::time::Duration::from_secs(300);
     /// Batas atas jumlah grup di cache roster agar grup besar tidak menumpuk RAM.
-    const MAX_ENTRIES: usize = 128;
+    const MAX_ENTRIES: usize = 64;
 
     #[cfg(test)]
     pub(super) fn get(&self, chat: &str) -> Option<GroupRoster> {
@@ -198,10 +198,21 @@ impl RosterCache {
         self.put_arc(chat, Arc::new(roster));
     }
 
-    pub(super) fn put_arc(&mut self, chat: &str, roster: Arc<GroupRoster>) {
-        // Entri kedaluwarsa dibuang saat insert berikutnya, supaya map tidak
-        // tumbuh tanpa batas untuk grup yang sudah tidak aktif.
+    /// Buang entri kedaluwarsa tanpa menunggu insert grup baru. Dipanggil
+    /// task housekeeping periodik supaya roster grup tidak aktif tidak
+    /// menahan RAM selamanya saat bot idle.
+    pub(super) fn sweep_expired(&mut self) -> usize {
+        let before = self.map.len();
         self.map.retain(|_, (at, _)| at.elapsed() < self.ttl);
+        let removed = before - self.map.len();
+        if removed > 0 && self.map.capacity() > 4 * self.map.len().max(32) {
+            self.map.shrink_to_fit();
+        }
+        removed
+    }
+
+    pub(super) fn put_arc(&mut self, chat: &str, roster: Arc<GroupRoster>) {
+        self.sweep_expired();
         while !self.map.contains_key(chat) && self.map.len() >= Self::MAX_ENTRIES {
             let oldest = self
                 .map

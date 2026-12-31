@@ -15,7 +15,7 @@ use std::sync::atomic::Ordering;
 use log::debug;
 use wacore::iq::usync::LidQuerySpec;
 use wacore::store::traits::{LidPnMappingEntry, SignalStore};
-use wacore_binary::Jid;
+use wacore_binary::{CompactString, Jid};
 
 use super::Client;
 use crate::lid_pn_cache::{LearningSource, LidPnEntry};
@@ -265,7 +265,10 @@ impl Client {
     pub(crate) async fn warm_up_lid_pn_cache(&self) -> wacore::store::error::Result<()> {
         let _startup = self.lid_pn_cache.warm_up_guard();
         let backend = self.persistence_manager.backend();
-        let entries = backend.get_all_lid_mappings().await?;
+        let entries = match self.lid_pn_cache.warm_up_limit() {
+            Some(limit) => backend.get_lid_mappings_for_warmup(limit).await?,
+            None => backend.get_all_lid_mappings().await?,
+        };
 
         if entries.is_empty() {
             debug!("LID-PN cache warm-up: no entries found in storage");
@@ -1405,11 +1408,13 @@ impl Client {
                 continue;
             }
 
-            // Try to resolve PN to LID from cache
-            if let Some(lid_user) = self.lid_pn_cache.get_current_lid(&jid.user).await {
+            // Try to resolve PN to LID from cache, lalu fallback SQLite saat
+            // entri sudah terviksi oleh batas kapasitas cache.
+            let lid_user = self.current_lid_cached_or_loaded(&jid.user).await;
+            if let Some(lid_user) = lid_user {
                 resolved.push(Jid::lid_device(lid_user, jid.device));
             } else {
-                // No cached mapping — use original JID. Mapping will be learned
+                // No mapping — use original JID. Mapping will be learned
                 // organically from incoming messages or usync responses.
                 resolved.push(jid.clone());
             }
@@ -1433,7 +1438,7 @@ impl Client {
             Server::Hosted => Server::HostedLid,
             _ => return target.clone(),
         };
-        match self.lid_pn_cache.get_current_lid(&target.user).await {
+        match self.current_lid_cached_or_loaded(&target.user).await {
             Some(lid_user) => Jid {
                 user: lid_user,
                 server: lid_server,
@@ -2287,8 +2292,7 @@ impl Client {
         &self,
         user: &str,
         is_lid: bool,
-    ) -> wacore::store::error::Result<Option<LidPnEntry>> {
-        let hit = if is_lid {
+    ) -> wacore::store::error::Result<Option<LidPnEntry>> {        let hit = if is_lid {
             self.lid_pn_cache.get_entry_by_lid(user).await
         } else {
             self.lid_pn_cache.get_entry_by_phone(user).await
@@ -2403,6 +2407,28 @@ impl Client {
     /// admits `Hosted` and `Pn` as separate servers and `pn_jid` accepts only
     /// those two, so usync treats them as distinct identities and the query has
     /// to name the one the peer actually arrived under.
+    async fn current_lid_cached_or_loaded(&self, phone: &str) -> Option<CompactString> {
+        if let Some(lid) = self.lid_pn_cache.get_current_lid(phone).await {
+            return Some(lid);
+        }
+        self.get_lid_pn_entry_by_user(phone, false)
+            .await
+            .ok()
+            .flatten()
+            .map(|entry| CompactString::from(&*entry.lid))
+    }
+
+    async fn phone_number_cached_or_loaded(&self, lid: &str) -> Option<String> {
+        if let Some(phone) = self.lid_pn_cache.get_phone_number(lid).await {
+            return Some(phone);
+        }
+        self.get_lid_pn_entry_by_user(lid, true)
+            .await
+            .ok()
+            .flatten()
+            .map(|entry| entry.phone_number.to_string())
+    }
+
     async fn refresh_lid_target(&self, peer: &Jid) -> Option<Jid> {
         use wacore_binary::Server;
         let bare = peer.to_non_ad();
@@ -2414,7 +2440,7 @@ impl Client {
             Server::HostedLid => Server::Hosted,
             _ => return None,
         };
-        let user = self.lid_pn_cache.get_phone_number(&bare.user).await?;
+        let user = self.phone_number_cached_or_loaded(&bare.user).await?;
         Some(Jid::new(user, pn_server))
     }
 
@@ -4165,6 +4191,26 @@ mod tests {
         let resolved = client.resolve_encryption_jid(&pn_jid).await;
 
         assert_eq!(resolved, pn_jid);
+    }
+
+    #[tokio::test]
+    async fn test_lid_lookups_reload_evicted_mapping_from_backend() {
+        let client: Arc<Client> = create_test_client().await;
+        let pn = "55999999998";
+        let lid = "100000012345679";
+        client
+            .add_lid_pn_mapping(lid, pn, LearningSource::PeerPnMessage)
+            .await
+            .unwrap();
+        client.lid_pn_cache.clear().await;
+
+        assert_eq!(client.resolve_encryption_jid(&Jid::pn(pn)).await.user, lid);
+        let resolved = client.resolve_lid_mappings(&[Jid::pn(pn)]).await;
+        assert_eq!(resolved[0].user, lid);
+        assert_eq!(
+            client.refresh_lid_target(&Jid::lid(lid)).await,
+            Some(Jid::pn(pn))
+        );
     }
 
     #[tokio::test]

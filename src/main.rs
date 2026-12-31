@@ -24,7 +24,7 @@ union KonfChar {
 #[unsafe(no_mangle)]
 pub static malloc_conf: Option<&'static std::ffi::c_char> = Some(unsafe {
     KonfChar {
-        b: &b"dirty_decay_ms:5000,muzzy_decay_ms:5000\0"[0],
+        b: &b"narenas:4,dirty_decay_ms:2000,muzzy_decay_ms:0\0"[0],
     }
     .c
 });
@@ -67,7 +67,7 @@ fn atur_jemalloc() {
         );
     }
     match unsafe { tikv_jemalloc_ctl::raw::read::<i64>(b"arenas.dirty_decay_ms\0") } {
-        Ok(5000) => {}
+        Ok(2000) => {}
         Ok(v) => tracing::warn!(
             "{}",
             i18n::log_fill(i18n_log::MAIN_JEMALLOC_DECAY, &[("value", &v.to_string())])
@@ -193,7 +193,8 @@ fn bangun_runtime(cores: usize) -> std::io::Result<tokio::runtime::Runtime> {
         tokio::runtime::Builder::new_current_thread()
     } else {
         let mut b = tokio::runtime::Builder::new_multi_thread();
-        b.worker_threads(cores);
+        b.worker_threads(cores)
+            .thread_keep_alive(std::time::Duration::from_secs(5));
         b
     };
     b.enable_all();
@@ -238,7 +239,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cores = jumlah_core();
     let runtime = bangun_runtime(cores)?;
     tracing::debug!(cores, "runtime tokio dibangun");
-    runtime.block_on(async_main(args))
+    let hasil = runtime.block_on(async_main(args));
+    drop(runtime);
+    if hasil.is_err()
+        && let Some(ms) = oktz_core::env::Env::get("OKTZ_EXIT_DELAY_MS")
+            .and_then(|v| v.trim().parse::<u64>().ok())
+        && ms > 0
+    {
+        std::thread::sleep(std::time::Duration::from_millis(ms));
+    }
+    hasil
 }
 
 async fn async_main(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
@@ -1186,10 +1196,11 @@ mod tests {
 
     #[test]
     fn jemalloc_decay_diset_via_malloc_conf() {
-        // malloc_conf dibaca jemalloc saat init (sebelum main) — satu-satunya
-        // cara menyetel decay global: mallctl arenas.dirty_decay_ms saat
-        // runtime hanya berlaku untuk arena baru. 5000 ms = halaman kotor
-        // kembali ke OS ~5 dtk setelah free (akar RSS naik merangkak).
+        // Decay dibaca jemalloc saat init (sebelum main) — satu-satunya
+        // cara menyetel decay global: mallctl `arenas.dirty_decay_ms` saat
+        // runtime hanya berlaku untuk arena baru. 2000 ms + muzzy 0 = halaman
+        // kotor langsung DONTNEED (~2 dtk) tanpa fase MADV_FREE yang masih
+        // dihitung VmRSS; narenas 4 menekan fragmentasi 16 arena bawaan.
         let conf =
             unsafe { std::ffi::CStr::from_ptr(malloc_conf.expect("malloc_conf harus terpasang")) };
         let conf = conf.to_str().expect("malloc_conf harus utf-8");
@@ -1200,7 +1211,7 @@ mod tests {
         atur_jemalloc();
         let v = unsafe { tikv_jemalloc_ctl::raw::read::<i64>(b"arenas.dirty_decay_ms\0") }
             .expect("arenas.dirty_decay_ms harus terbaca");
-        assert_eq!(v, 5000);
+        assert_eq!(v, 2000);
         let bg = unsafe { tikv_jemalloc_ctl::raw::read::<bool>(b"background_thread\0") }
             .expect("background_thread harus terbaca");
         assert!(bg, "purge otomatis jemalloc harus aktif");

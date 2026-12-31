@@ -374,8 +374,8 @@ impl<V: Clone> RowCache<V> {
     }
 }
 
-const USER_CACHE_CAP: usize = 512;
-const GROUP_CACHE_CAP: usize = 64;
+const USER_CACHE_CAP: usize = 128;
+const GROUP_CACHE_CAP: usize = 32;
 
 #[derive(Clone)]
 pub struct StoreContext {
@@ -620,7 +620,7 @@ impl StoreContext {
             "PRAGMA journal_mode = WAL",
             "PRAGMA synchronous = NORMAL",
             "PRAGMA foreign_keys = ON",
-            "PRAGMA cache_size = -2048",
+            "PRAGMA cache_size = -1024",
             "PRAGMA temp_store = FILE",
             "PRAGMA mmap_size = 0",
             "PRAGMA journal_size_limit = 67108864",
@@ -652,6 +652,16 @@ impl StoreContext {
         };
         let mut c = rel.lock().unwrap_or_else(|e| e.into_inner());
         read::lid_cache_pairs(&mut c).unwrap_or_default()
+    }
+
+    /// Lepas page cache SQLite relasional ke allocator/OS saat idle; dipanggil
+    /// task housekeeping periodik.
+    pub fn shrink_memory(&self) {
+        let Some(rel) = &self.relational else {
+            return;
+        };
+        let mut c = rel.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = diesel::sql_query("PRAGMA shrink_memory").execute(&mut *c);
     }
 
     pub fn lid_for_number(&self, lid: &str) -> Option<String> {
@@ -2649,7 +2659,7 @@ mod tests {
         let cache: Vec<CacheSizeRow> = diesel::sql_query("PRAGMA cache_size")
             .load(&mut *c)
             .unwrap();
-        assert_eq!(cache[0].cache_size, -2048);
+        assert_eq!(cache[0].cache_size, -1024);
         let mmap: Vec<MmapRow> = diesel::sql_query("PRAGMA mmap_size").load(&mut *c).unwrap();
         assert_eq!(mmap[0].mmap_size, 0);
         let journal: Vec<JournalLimitRow> = diesel::sql_query("PRAGMA journal_size_limit")

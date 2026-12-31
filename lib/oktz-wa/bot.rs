@@ -14,7 +14,9 @@ use whatsapp_rust::prelude::*;
 use crate::creds;
 use crate::pairing_run::{self, FalseLogoutGuard, PurgePlan};
 use crate::pipeline::{ClientSender, Identity, Pipeline, StoreContext};
-use crate::turso_backup::{backup_paths, collect_database_files, restore_missing_files};
+use crate::turso_backup::{
+    backup_paths, collect_database_files, restore_missing_files, restore_target,
+};
 use crate::ui;
 
 /// Env yang memberi tahu jalur produksi di mana `creds.json` berada.
@@ -533,13 +535,15 @@ impl PipelineWiring {
         }
         let metas = t.list_database_files(conn).await?;
         if !metas.is_empty() {
-            let mut files = Vec::with_capacity(metas.len());
+            let mut n = 0usize;
             for meta in metas {
+                if restore_target(&self.backup_root, &meta.path, &meta.kind).is_none() {
+                    continue;
+                }
                 if let Some(file) = t.get_database_file(conn, &meta.path).await? {
-                    files.push(file);
+                    n += restore_missing_files(&self.backup_root, std::slice::from_ref(&file))?;
                 }
             }
-            let n = restore_missing_files(&self.backup_root, &files)?;
             if n > 0 {
                 ui::sistem(
                     "turso",
@@ -2271,6 +2275,7 @@ mod tests {
 
     #[tokio::test]
     async fn boot_sync_restores_missing_database_files_only() {
+        use diesel::RunQueryDsl as _;
         use oktz_store::turso::{TursoStore, content_hash};
         let root = std::env::temp_dir().join(format!(
             "oktz-backup-restore-{}",
@@ -2282,7 +2287,33 @@ mod tests {
         let settings = db_dir.join("main/settings.json");
         std::fs::write(&settings, r#"{"settings":{"selfMode":false}}"#).unwrap();
         std::fs::write(db_dir.join("main/ada.json"), r#"{"lokal":true}"#).unwrap();
+        std::fs::create_dir_all(db_dir.join("extra")).unwrap();
+        std::fs::write(db_dir.join("extra/ada.db"), b"lokal-sqlite").unwrap();
         let wiring = wiring_from(&settings, Vec::<String>::new(), "bot").unwrap();
+
+        let raw_sql = {
+            let p = root.join("seed.sqlite");
+            let mut c =
+                <diesel::sqlite::SqliteConnection as diesel::connection::Connection>::establish(
+                    p.to_str().unwrap(),
+                )
+                .unwrap();
+            diesel::sql_query("CREATE TABLE t (a TEXT)")
+                .execute(&mut c)
+                .unwrap();
+            diesel::sql_query("INSERT INTO t (a) VALUES ('halo')")
+                .execute(&mut c)
+                .unwrap();
+            drop(c);
+            std::fs::read(&p).unwrap()
+        };
+        let sql_b64 = oktz_store::gzip_b64(&raw_sql).unwrap();
+        let sql_sha = content_hash(&raw_sql);
+        let evil_name = format!(
+            "oktz-evil-{}.db",
+            SEQ_TEST.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        );
+        let evil_path = format!("../{evil_name}");
 
         let db = libsql::Builder::new_local(":memory:")
             .build()
@@ -2309,6 +2340,15 @@ mod tests {
         )
         .await
         .unwrap();
+        t.put_database_file(&conn, "extra/baru.db", "sqlite", &sql_b64, &sql_sha)
+            .await
+            .unwrap();
+        t.put_database_file(&conn, "extra/ada.db", "sqlite", &sql_b64, &sql_sha)
+            .await
+            .unwrap();
+        t.put_database_file(&conn, &evil_path, "sqlite", &sql_b64, &sql_sha)
+            .await
+            .unwrap();
 
         wiring.boot_sync_turso(&t, &conn).await.unwrap();
         assert!(
@@ -2319,6 +2359,20 @@ mod tests {
             std::fs::read_to_string(db_dir.join("main/ada.json")).unwrap(),
             r#"{"lokal":true}"#,
             "file lokal yang ada tidak ditimpa"
+        );
+        assert_eq!(
+            std::fs::read(db_dir.join("extra/ada.db")).unwrap(),
+            b"lokal-sqlite",
+            "sqlite lokal yang ada tidak ditimpa"
+        );
+        assert_eq!(
+            std::fs::read(db_dir.join("extra/baru.db")).unwrap(),
+            raw_sql,
+            "sqlite yang belum ada harus direstorasi"
+        );
+        assert!(
+            !root.parent().unwrap().join(&evil_name).exists(),
+            "path traversal tidak boleh direstorasi"
         );
         let _ = std::fs::remove_dir_all(&root);
     }

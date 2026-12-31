@@ -5,7 +5,7 @@ use super::*;
 static CWD: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
 
 /// Ambang media byte di RAM yang sesudah terkirim + Reply drop langsung
-/// di-flush ke OS (jemalloc purge), tidak menunggu decay 5 detik.
+/// di-flush ke OS (jemalloc purge), tidak menunggu decay 2 detik.
 /// Di bawah ini purge semua arena per pesan lebih mahal dari manfaatnya.
 pub(super) const PURGE_MEDIA_BYTES: usize = 1024 * 1024;
 

@@ -1432,10 +1432,11 @@ pub(super) fn group_keys_after(
 pub(super) fn lid_cache_pairs(
     conn: &mut diesel::sqlite::SqliteConnection,
 ) -> Result<std::collections::HashMap<String, String>, String> {
-    let rows: Vec<KeyValueRow> =
-        diesel::sql_query("SELECT lid AS \"key\", pn AS value FROM lid_cache")
-            .load(conn)
-            .map_err(|e| e.to_string())?;
+    let rows: Vec<KeyValueRow> = diesel::sql_query(
+        "SELECT lid AS \"key\", pn AS value FROM lid_cache WHERE deleted = 0 ORDER BY updated_at DESC LIMIT 8192",
+    )
+    .load(conn)
+    .map_err(|e| e.to_string())?;
     Ok(rows
         .into_iter()
         .filter_map(|r| r.value.map(|v| (r.key, v)))

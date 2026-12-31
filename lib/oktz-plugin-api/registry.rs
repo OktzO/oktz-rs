@@ -2319,20 +2319,15 @@ pub type PluginInit = fn() -> &'static PluginEntry;
 pub static PLUGINS: [PluginInit];
 
 static CACHE: OnceLock<Vec<&'static PluginEntry>> = OnceLock::new();
-static CACHE_ARC: OnceLock<Vec<Arc<PluginEntry>>> = OnceLock::new();
+static CACHE_ARC: OnceLock<Vec<OnceLock<Arc<PluginEntry>>>> = OnceLock::new();
 static INDEX: OnceLock<HashMap<&'static str, usize>> = OnceLock::new();
 
 pub fn all_plugins() -> &'static [&'static PluginEntry] {
     CACHE.get_or_init(|| PLUGINS.iter().map(|f| f()).collect())
 }
 
-fn all_plugins_arc() -> &'static [Arc<PluginEntry>] {
-    CACHE_ARC.get_or_init(|| {
-        all_plugins()
-            .iter()
-            .map(|e| Arc::new((*e).clone()))
-            .collect()
-    })
+fn all_plugins_arc() -> &'static [OnceLock<Arc<PluginEntry>>] {
+    CACHE_ARC.get_or_init(|| all_plugins().iter().map(|_| OnceLock::new()).collect())
 }
 
 pub fn count() -> usize {
@@ -2370,8 +2365,12 @@ pub fn find(command: &str) -> Option<&'static PluginEntry> {
 
 /// Versi stabil untuk pipeline: `Arc` yang sama dipakai ulang, bukan clone
 /// per pesan — clone per lookup membuat cache wrapper tumbuh tanpa batas.
+/// Hanya plugin yang benar-benar dipakai yang di-clone dari meta statis.
 pub fn find_arc(command: &str) -> Option<Arc<PluginEntry>> {
-    find_index(command).map(|i| all_plugins_arc()[i].clone())
+    let i = find_index(command)?;
+    let semua = all_plugins();
+    let slot = &all_plugins_arc()[i];
+    Some(slot.get_or_init(|| Arc::new(semua[i].clone())).clone())
 }
 
 // ---------------------------------------------------------------------------

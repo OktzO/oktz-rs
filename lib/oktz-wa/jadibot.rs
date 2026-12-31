@@ -1099,7 +1099,7 @@ impl JadibotManager {
     }
 
     pub async fn jaga_memori(&self) {
-        self.jaga_memori_dengan_batas(env_usize("JADIBOT_MEM_GUARD_MB").unwrap_or(700))
+        self.jaga_memori_dengan_batas(env_usize("JADIBOT_MEM_GUARD_MB").unwrap_or(350))
             .await;
     }
 

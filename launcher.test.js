@@ -6,8 +6,10 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import * as launcher from "./launcher.js";
 import {
+  copyFileSync,
   existsSync,
   mkdtempSync,
+  mkdirSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -19,6 +21,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
+import { Readable } from "node:stream";
 import {
   ambilAset,
   ambilVersiTerbaru,
@@ -28,6 +31,7 @@ import {
   pasangYtDlp,
   tagDariUrl,
   tulisAtomik,
+  unduhAsetKeBerkas,
   urlAset,
   versiCocok,
 } from "./launcher.js";
@@ -149,6 +153,48 @@ test("ambilAset fallback ke aset glibc kalau aset statis hilang", async () => {
     f.panggil[1],
     "https://github.com/OktzO/oktz-rs/releases/download/v0.1.8/oktz-linux-x64"
   );
+});
+
+test("unduhAsetKeBerkas stream langsung ke disk tanpa buffer penuh", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "oktz-stream-"));
+  try {
+    const isi = Buffer.alloc(64 * 1024, 7);
+    const f = async (url) => ({
+      ok: true,
+      status: 200,
+      url,
+      body: Readable.toWeb(Readable.from([isi.subarray(0, 1024), isi.subarray(1024)])),
+    });
+    const tujuan = path.join(dir, "oktz");
+    const r = await unduhAsetKeBerkas("oktz-linux-x64-static", "v9.9.9", tujuan, f);
+    assert.equal(r.ok, true);
+    assert.equal(r.tag, "v9.9.9");
+    assert.deepEqual(readFileSync(tujuan), isi);
+    assert.notEqual(statSync(tujuan).mode & 0o111, 0, "harus +x");
+    assert.deepEqual(readdirSync(dir), ["oktz"], "tanpa sisa berkas sementara");
+
+    const f2 = fetchPalsu((url) =>
+      url.includes("-static") ? { ok: false, status: 404 } : { data: new Uint8Array([1, 2, 3]).buffer }
+    );
+    const tujuan2 = path.join(dir, "oktz2");
+    const r2 = await unduhAsetKeBerkas("oktz-linux-x64-static", "v9.9.9", tujuan2, f2);
+    assert.equal(r2.ok, true);
+    assert.equal(r2.nama, "oktz-linux-x64");
+    assert.deepEqual([...readFileSync(tujuan2)], [1, 2, 3]);
+
+    const fKosong = async (url) => ({
+      ok: true,
+      status: 200,
+      url,
+      body: Readable.toWeb(Readable.from([])),
+    });
+    const tujuan3 = path.join(dir, "oktz3");
+    const r3 = await unduhAsetKeBerkas("oktz-linux-x64-static", "v9.9.9", tujuan3, fKosong);
+    assert.equal(r3.ok, false);
+    assert.equal(existsSync(tujuan3), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("versiCocok bandingkan penanda versi", () => {
@@ -416,6 +462,57 @@ test("pasangObscura unduh obscura dan worker + verifikasi sha256", async () => {
     assert.notEqual(statSync(wk).mode & 0o111, 0);
     assert.ok(f.panggil.some((u) => /obscura-linux-x64\.gz$/.test(u)));
     assert.ok(f.panggil.some((u) => /obscura-worker-linux-x64\.gz$/.test(u)));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("launcher execve mengganti proses node langsung dan meneruskan exit code", (t) => {
+  if (process.platform !== "linux" || typeof process.execve !== "function") {
+    t.skip("butuh Linux + process.execve");
+    return;
+  }
+  const dir = mkdtempSync(path.join(os.tmpdir(), "oktz-launcher-execve-"));
+  try {
+    copyFileSync(path.join(AKAR, "launcher.js"), path.join(dir, "launcher.js"));
+    const binDir = path.join(dir, "bin");
+    mkdirSync(binDir, { recursive: true });
+    const fake = path.join(binDir, "fake-oktz");
+    writeFileSync(
+      fake,
+      [
+        "#!/bin/sh",
+        'if [ "$1" = "plugins" ]; then printf \'{"plugins":1}\\n\'; exit 0; fi',
+        'printf "pid=%s\\n" "$$"',
+        "exit 7",
+        "",
+      ].join("\n"),
+      { mode: 0o755 }
+    );
+    for (const nama of ["ffmpeg", "cf-solve", "obscura", "obscura-worker"]) {
+      writeFileSync(path.join(binDir, nama), Buffer.alloc(1100 * 1024), { mode: 0o755 });
+    }
+    writeFileSync(
+      path.join(binDir, "yt-dlp"),
+      "#!/bin/sh\necho 2026.11.23\n" + "#".repeat(1100000),
+      { mode: 0o755 }
+    );
+    const hasil = spawnSync(process.execPath, [path.join(dir, "launcher.js"), "fail"], {
+      cwd: dir,
+      env: {
+        ...process.env,
+        OKTZ_BIN: fake,
+        OKTZ_RESTART_DELAY_MS: "0",
+        NO_COLOR: "1",
+      },
+      encoding: "utf8",
+      timeout: 10_000,
+    });
+    assert.equal(hasil.status, 7, hasil.stderr);
+    const m = /^pid=(\d+)$/m.exec(hasil.stdout);
+    assert.ok(m, hasil.stdout);
+    assert.equal(Number(m[1]), hasil.pid, "execve harus mengganti PID node, bukan spawn child");
+    assert.deepEqual(readdirSync(dir).filter((n) => n !== "bin" && n !== "launcher.js"), []);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

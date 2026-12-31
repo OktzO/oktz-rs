@@ -329,6 +329,9 @@ pub struct LidPnCache {
     /// its own LID, never a newer un-persisted one. In-memory only;
     /// mappings loaded from persistent storage are marked during warm-up.
     persisted: Option<Cache<Arc<str>, PersistedValue>>,
+    /// Batas warm-up bila cache punya kapasitas terbatas; `None` untuk
+    /// konfigurasi unbounded bawaan SDK.
+    warm_up_limit: Option<usize>,
 }
 
 /// What [`LidPnCache::memory_stats`] reports: one figure per internal map.
@@ -402,6 +405,8 @@ impl LidPnCache {
     ) -> Self {
         // Eviction and external writers can change resolution without add().
         // Historical sends cannot prove alias continuity in those configurations.
+        let warm_up_limit = (config.capacity != u64::MAX)
+            .then_some(config.capacity.min(usize::MAX as u64) as usize);
         let identity_continuity =
             if store.is_none() && config.timeout.is_none() && config.capacity == u64::MAX {
                 wacore::store::signal_cache::IdentityContinuity::default()
@@ -423,6 +428,7 @@ impl LidPnCache {
                 persisted: Some(config.build_with_tti()),
                 contact_hash_to_lid: TypedCache::from_local(config.build_with_tti()),
                 topology: std::sync::OnceLock::new(),
+                warm_up_limit,
             },
             None => Self {
                 lid_to_entry: TypedCache::from_local(config.build_with_tti()),
@@ -437,8 +443,13 @@ impl LidPnCache {
                     .then(|| config.build_with_tti()),
                 contact_hash_to_lid: TypedCache::from_local(config.build_with_tti()),
                 topology: std::sync::OnceLock::new(),
+                warm_up_limit,
             },
         }
+    }
+
+    pub(crate) fn warm_up_limit(&self) -> Option<usize> {
+        self.warm_up_limit
     }
 
     pub(crate) fn with_config_on(

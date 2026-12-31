@@ -78,6 +78,12 @@ where
 }
 
 pub(super) async fn load_media(source: &MediaSource) -> Result<Vec<u8>, PipelineError> {
+    static IZIN_MUAT_MEDIA: OnceLock<tokio::sync::Semaphore> = OnceLock::new();
+    let _izin = IZIN_MUAT_MEDIA
+        .get_or_init(|| tokio::sync::Semaphore::new(4))
+        .acquire()
+        .await
+        .ok();
     match source {
         MediaSource::Bytes { data, .. } => {
             if data.is_empty() {

@@ -4474,6 +4474,8 @@ fn roster_cache_expires_and_a_failed_read_is_not_cached() {
         None,
         "roster basi tidak boleh dipakai selamanya"
     );
+    assert_eq!(c.sweep_expired(), 1, "sweep harus membuang entri basi");
+    assert!(c.map.is_empty(), "tanpa insert baru pun entri basi hilang");
 }
 
 #[tokio::test]
@@ -9048,6 +9050,7 @@ fn assert_no_sidecar_files(dir: &std::path::Path) {
 
 #[test]
 fn sidecar_lid_cache_writes_table_and_never_creates_file() {
+    use diesel::RunQueryDsl as _;
     let dir = std::env::temp_dir().join(format!("oktz-rel-lid-{}", n()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -9068,10 +9071,28 @@ fn sidecar_lid_cache_writes_table_and_never_creates_file() {
     );
     assert!(ctx.settings_entry().get("lidCache").is_none());
     assert_no_sidecar_files(&dir);
+    drop(ctx);
+    {
+        let mut conn =
+            <diesel::sqlite::SqliteConnection as diesel::connection::Connection>::establish(
+                dir.join("oktz.db").to_str().unwrap(),
+            )
+            .unwrap();
+        diesel::sql_query("PRAGMA busy_timeout = 5000")
+            .execute(&mut conn)
+            .unwrap();
+        diesel::sql_query(
+            "INSERT INTO lid_cache (lid, pn, updated_at, revision, deleted, origin) VALUES ('111@lid', '222', 99, 1, 1, 'local')",
+        )
+        .execute(&mut conn)
+        .unwrap();
+    }
     let reopened = StoreContext::open_relational(&settings).unwrap();
-    assert_eq!(
-        reopened.lid_cache().get("999888777@lid").unwrap(),
-        "628111@s.whatsapp.net"
+    let pairs = reopened.lid_cache();
+    assert_eq!(pairs.get("999888777@lid").unwrap(), "628111@s.whatsapp.net");
+    assert!(
+        !pairs.contains_key("111@lid"),
+        "baris tombstone tidak boleh ikut ke cache RAM"
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -10419,6 +10440,62 @@ fn boot_cleanup_merges_preexisting_mapped_lid_rows() {
         ctx.user_entry("6281252763396@s.whatsapp.net")["koin"],
         json!(2574770)
     );
+    assert_eq!(table_count(&dir.join("oktz.db"), "users"), 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn boot_cleanup_merges_lid_pairs_after_first_512_rows() {
+    use diesel::RunQueryDsl as _;
+    let dir = std::env::temp_dir().join(format!("oktz-rel-lid-page-{}", n()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let settings = dir.join("settings.json");
+    {
+        let ctx = StoreContext::open_relational(&settings).unwrap();
+        ctx.apply(
+            &[
+                Mutation::SetUser {
+                    jid: "6281252763400@s.whatsapp.net".into(),
+                    data: json!({ "koin": 10 }),
+                },
+                Mutation::SetUser {
+                    jid: "190000000000001@lid".into(),
+                    data: json!({ "koin": 5 }),
+                },
+            ],
+            10,
+        )
+        .unwrap();
+    }
+    {
+        let mut conn =
+            <diesel::sqlite::SqliteConnection as diesel::connection::Connection>::establish(
+                dir.join("oktz.db").to_str().unwrap(),
+            )
+            .unwrap();
+        diesel::sql_query("PRAGMA busy_timeout = 5000")
+            .execute(&mut conn)
+            .unwrap();
+        for i in 0..520u32 {
+            diesel::sql_query(
+                "INSERT INTO lid_cache (lid, pn, updated_at, revision, deleted, origin) VALUES (?1, ?2, 1, 1, 0, 'migrate')",
+            )
+            .bind::<diesel::sql_types::Text, _>(format!("0000{i:06}"))
+            .bind::<diesel::sql_types::Text, _>(format!("628000{i:06}"))
+            .execute(&mut conn)
+            .unwrap();
+        }
+        diesel::sql_query(
+            "INSERT INTO lid_cache (lid, pn, updated_at, revision, deleted, origin) VALUES ('190000000000001', '6281252763400', 1, 1, 0, 'migrate')",
+        )
+        .execute(&mut conn)
+        .unwrap();
+    }
+    let ctx = StoreContext::open_relational(&settings).unwrap();
+    let u = ctx.user_entry("6281252763400@s.whatsapp.net");
+    assert_eq!(u["koin"], json!(15));
+    assert_eq!(u["lid"], json!("190000000000001"));
     assert_eq!(table_count(&dir.join("oktz.db"), "users"), 1);
     let _ = std::fs::remove_dir_all(&dir);
 }

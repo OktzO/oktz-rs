@@ -224,6 +224,19 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
     hasil
 }
 
+/// Target restore untuk satu row `database_files`: hanya sqlite, path aman,
+/// file backup yang dikenal, dan belum ada lokal. Dipakai boot sync untuk
+/// melewati download blob yang akan di-skip `restore_missing_files`.
+pub fn restore_target(root: &Path, path: &str, kind: &str) -> Option<PathBuf> {
+    if kind != "sqlite" {
+        return None;
+    }
+    let rel = safe_rel_path(path)?;
+    let _ = is_backup_file(path, None)?;
+    let dest = root.join(rel);
+    (!dest.exists()).then_some(dest)
+}
+
 pub fn restore_missing_files(root: &Path, files: &[DatabaseFile]) -> Result<usize> {
     let mut restored = 0usize;
     for file in files {
@@ -345,6 +358,26 @@ mod tests {
             "snapshot harus file sqlite"
         );
         assert_eq!(sql.sha256, content_hash(&raw));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn restore_target_only_accepts_missing_sqlite_backup_files() {
+        let root = temp_root("target");
+        std::fs::create_dir_all(root.join("extra")).unwrap();
+        std::fs::write(root.join("extra/ada.db"), b"x").unwrap();
+        assert_eq!(
+            restore_target(&root, "extra/ada.db", "sqlite"),
+            None,
+            "file lokal yang ada tidak perlu diunduh"
+        );
+        assert_eq!(
+            restore_target(&root, "extra/baru.db", "sqlite"),
+            Some(root.join("extra/baru.db"))
+        );
+        assert_eq!(restore_target(&root, "extra/ada.db", "json"), None);
+        assert_eq!(restore_target(&root, "../evil.db", "sqlite"), None);
+        assert_eq!(restore_target(&root, "wa/oktz-run.db", "sqlite"), None);
         let _ = std::fs::remove_dir_all(&root);
     }
 

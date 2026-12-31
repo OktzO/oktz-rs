@@ -85,6 +85,15 @@ fn unknown_command_returns_none() {
 /// Lookup mengecek map `commands` dulu, baru `aliases`; command menang atas
 /// alias plugin lain yang namanya sama.
 #[test]
+fn find_arc_reuses_cached_entry_per_plugin() {
+    let a = oktz_plugin_api::find_arc("p").expect("alias");
+    let b = oktz_plugin_api::find_arc("ping").expect("nama");
+    assert!(std::sync::Arc::ptr_eq(&a, &b));
+    assert_eq!(a.meta.name, "ping");
+    assert!(oktz_plugin_api::find_arc("command-yang-tidak-ada").is_none());
+}
+
+#[test]
 fn command_menang_atas_alias_plugin_lain() {
     let cmd = find("cmd").unwrap();
     assert_eq!(cmd.meta.commands, ["cb"]);

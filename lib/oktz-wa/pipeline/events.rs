@@ -340,6 +340,7 @@ impl Pipeline {
             tasks.push(tokio::spawn(
                 Arc::clone(&this).run_exp_flush(Self::SELF_FLUSH_IDLE_TICKS),
             ));
+            tasks.push(tokio::spawn(Arc::clone(&this).run_housekeeping()));
             // Semua pipeline spawn monitor; lock proses-wide di dalamnya
             // memastikan tepat satu poller logis per siklus.
             tasks.push(tokio::spawn(Arc::clone(&this).run_github_monitor()));
@@ -348,6 +349,23 @@ impl Pipeline {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .push(coordinator);
+    }
+
+    /// Task ringan periodik: lepas cache yang TTL-nya habis walau tidak ada
+    /// pesan/grup baru (roster) supaya RSS idle turun kembali.
+    pub(super) async fn run_housekeeping(self: Arc<Self>) {
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(60));
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            interval.tick().await;
+            self.plugin_src
+                .rosters
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .sweep_expired();
+            let ctx = self.ctx.clone();
+            let _ = tokio::task::spawn_blocking(move || ctx.shrink_memory()).await;
+        }
     }
 
     pub(super) async fn run_spr_markers(self: Arc<Self>, rx: SprRx) {

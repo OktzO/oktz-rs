@@ -55,7 +55,7 @@ This repository **never commits compiled binaries**. On first boot, the zero-dep
   <tr>
     <td width="50%" valign="top">
       <strong>Fault-Isolated &amp; Memory-Tuned</strong><br />
-      Plugin handlers run behind <code>catch_unwind</code> so panics never kill the bot, paired with <code>jemalloc</code> (5s decay) to stop RSS memory creep.
+      Plugin handlers run behind <code>catch_unwind</code> so panics never kill the bot, paired with <code>jemalloc</code> (2s decay) to stop RSS memory creep.
     </td>
     <td width="50%" valign="top">
       <strong>Cloud-Backed Database Backup</strong><br />
@@ -395,7 +395,7 @@ The `vendor/` directory holds patched upstream crates (static `wacore` with cust
 - **Turnstile solver:** local `cf-solve` is spawned per task by `lib/oktz-scraper/turnstile.rs` (timeout + process-group kill + temp cleanup), used by `.betabanana` (`plugin/src/ai/betabanana.rs` + `oktz-scraper::ezmaker`), `.rch` (`plugin/src/tools/rch.rs` + `oktz-scraper::rch`), and Nekopoi DoodStream downloads (`plugin/src/nsfw/nekopoi.rs`). `launcher.js` installs `bin/cf-solve` from release assets; override with `OTKZ_TURNSTILE_SOLVER_PATH`. Requires Linux x86_64 glibc >= 2.34.
 - **Plugin coverage:** Over 800 plugins are registered; commands that need unavailable external services or assets return their normal error path.
 - **QR pairing display:** QR pairing prints the raw pairing payload to the console rather than rendering an ASCII/image QR code.
-- **Jadibot guardrails:** Centralized and premium-only—max 2 numbers per user, global limit via `.setjadibotlimit` or `JADIBOT_MAX_TOTAL` (default `8`). Sessions live under `main:jadibot:<owner>:<number>` and auto-clean when premium expires. `JADIBOT_MEM_GUARD_MB` (default `700`, `0` = off) terminates sessions if RSS exceeds the cap. Pairing codes expire after 3 minutes with auto-logout on failure, and `.jadibot` replies include an interactive **Cancel** button (equivalent to `.bataljadibot <number>`).
+- **Jadibot guardrails:** Centralized and premium-only—max 2 numbers per user, global limit via `.setjadibotlimit` or `JADIBOT_MAX_TOTAL` (default `8`). Sessions live under `main:jadibot:<owner>:<number>` and auto-clean when premium expires. `JADIBOT_MEM_GUARD_MB` (default `350`, `0` = off) terminates sessions if RSS exceeds the cap. Pairing codes expire after 3 minutes with auto-logout on failure, and `.jadibot` replies include an interactive **Cancel** button (equivalent to `.bataljadibot <number>`).
 - **Turso schema:** Bot data lives in relational SQLite `<database.path>/oktz.db` and mirrors rows through `sync_outbox` (CAS revision/updated_at/origin + tombstones). Typed mutations target affected rows; legacy `SetUser`/`SetGroup`/`SetSetting` adapters still rewrite the affected parent/collection rows, and only parent rows are enqueued to the outbox. `oktz.db` is not uploaded as a file snapshot; other non-relational SQLite files may be uploaded as compressed `VACUUM INTO` snapshots. Relational mode loads no full DB snapshot into RAM: reads use PK/index lookups with bounded caches and shutdown clears/shrinks caches. Legacy `stores`/JSON `database_files` artifacts are cleaned via `migration_cleanup`; WhatsApp session artifacts (`creds.json`, `oktz-run.db`, `session_state`) are not backed up or restored.
 
 ---

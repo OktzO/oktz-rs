@@ -87,6 +87,7 @@ fn bersihkan_lanjutan(db_path: &str, now: i64) -> Result<CleanupReport> {
     diesel::sql_query("PRAGMA busy_timeout = 5000")
         .execute(&mut conn)
         .map_err(|e| oktz_core::error::Error::Config(format!("session_cleanup busy: {e}")))?;
+    let _ = diesel::sql_query("PRAGMA cache_size = -512").execute(&mut conn);
 
     // Tabel ephemeral/sekali-pakai dibersihkan di koneksi Diesel yang sama
     // (menghindari membuka engine libsql lokal kedua setiap siklus prune).

@@ -62,8 +62,13 @@ pola lama dari implementasi JavaScript atau repositori referensi lain.
   `Arc<Pipeline>` setelah reconnect/shutdown. Antrean serial per `user_key`
   (saat ini key `(user_key, "")`): pesan user yang sama berurutan lintas chat,
   user berbeda diproses paralel.
-- Batas cache tetap: roster 128 grup, recent media 512 chat/30 item per chat,
-  LID cache 8192, live-looking limiter 16k, custom regex cache 200.
+- Task housekeeping periodik (60 dtk) menyapu roster kedaluwarsa tanpa menunggu
+  insert baru dan menjalankan `PRAGMA shrink_memory` untuk `oktz.db`.
+- Batas cache tetap: roster 64 grup, recent media 512 chat/30 item per chat,
+  LID cache 8192, live-looking limiter 16k, custom regex cache 200. Warm-up
+  LID-PN dibatasi kapasitas cache (4096 utama / 2048 jadibot); cache wacore lain
+  juga dipangkas (device registry 1024/512, sender-key 128/64, session lock
+  1024/512, chat lane 512/256, memo device 64/32 + 128/64, resend 256/128).
 
 ## Alur Boot
 
@@ -92,18 +97,18 @@ pola lama dari implementasi JavaScript atau repositori referensi lain.
   `github-monitor`). Command legacy seperti `.savedb`/`.backupdb` masih
   menargetkan file JSON lama dan belum menjadi jalur backup relasional.
 - Mode relasional tidak memuat snapshot penuh ke RAM. `StoreContext` membaca
-  row user/grup/settings lewat PK/index SQLite dengan cache bounded (user 512,
-  grup 64, settings 1). Snapshot user memproyeksikan tabel anak yang relevan
+  row user/grup/settings lewat PK/index SQLite dengan cache bounded (user 128,
+  grup 32, settings 1). Snapshot user memproyeksikan tabel anak yang relevan
   (rpg/child RPG, inventory, access, afk, social, stats, quests, cooldowns)
   lalu menggabungkan field legacy yang belum ada di snapshot; snapshot grup
   juga menggabungkan field legacy object seperti `slowmode`. Settings membaca
   `settings_typed` + tabel koleksi + fallback legacy. Shutdown memanggil
   `clear_caches()` (`shrink_to_fit` + `PRAGMA shrink_memory`). PRAGMA koneksi:
   WAL, `synchronous=NORMAL`, `busy_timeout=5000`, `foreign_keys=ON`,
-  `cache_size=-2048`, `temp_store=FILE`, `mmap_size=0`,
-  `journal_size_limit=67108864`. Tidak ada maintenance `PRAGMA optimize`
-  periodik untuk `oktz.db`; maintenance berkala `bot.rs` hanya menyentuh
-  `SqliteStore` sesi WA.
+  `cache_size=-1024`, `temp_store=FILE`, `mmap_size=0`,
+  `journal_size_limit=67108864`. Tidak ada `PRAGMA optimize` periodik untuk
+  `oktz.db`; housekeeping pipeline menjalankan `PRAGMA shrink_memory` tiap 60
+  detik, sedangkan maintenance berkala `bot.rs` menyentuh `SqliteStore` sesi WA.
 - Index penting: PK user/group, alias `users.jid/lid/number/last_seen`,
   `sync_outbox(revision)`, `users(deleted, exp DESC)`,
   `users(deleted, energi DESC)`, FK `user_pet_storage(user_key)` dan

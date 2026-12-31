@@ -888,21 +888,21 @@ pub(crate) fn build_bot_cache_config(
         ))
         .with_device_registry_cache(CacheEntryConfig::new(
             Some(Duration::from_secs(1800)),
-            if is_jadibot { 1_024 } else { 2_048 },
+            if is_jadibot { 512 } else { 1_024 },
         ))
         .with_lid_pn_cache(CacheEntryConfig::new(
             None,
-            if is_jadibot { 4_096 } else { 16_384 },
+            if is_jadibot { 2_048 } else { 4_096 },
         ));
     cache.sender_key_devices_cache = CacheEntryConfig::new(
         Some(Duration::from_secs(1800)),
-        if is_jadibot { 128 } else { 256 },
+        if is_jadibot { 64 } else { 128 },
     );
-    cache.session_locks_capacity = if is_jadibot { 1_024 } else { 2_048 };
-    cache.chat_lanes_capacity = if is_jadibot { 512 } else { 1_024 };
-    cache.group_devices_memo_capacity = if is_jadibot { 64 } else { 128 };
-    cache.dm_devices_memo_capacity = if is_jadibot { 128 } else { 256 };
-    cache.resend_rate_limiter_capacity = if is_jadibot { 256 } else { 512 };
+    cache.session_locks_capacity = if is_jadibot { 512 } else { 1_024 };
+    cache.chat_lanes_capacity = if is_jadibot { 256 } else { 512 };
+    cache.group_devices_memo_capacity = if is_jadibot { 32 } else { 64 };
+    cache.dm_devices_memo_capacity = if is_jadibot { 64 } else { 128 };
+    cache.resend_rate_limiter_capacity = if is_jadibot { 128 } else { 256 };
     cache.app_state_downloads = AppStateDownloadConfig::new(
         if is_jadibot {
             8 * 1024 * 1024
@@ -2281,8 +2281,9 @@ mod tests {
         let jb_cfg = build_bot_cache_config(Some(256));
         assert_eq!(main_cfg.signal_cache_max_entries, Some(512));
         assert_eq!(jb_cfg.signal_cache_max_entries, Some(256));
+        assert_eq!(main_cfg.lid_pn_cache.capacity, 4_096);
+        assert_eq!(jb_cfg.lid_pn_cache.capacity, 2_048);
         assert!(main_cfg.group_cache.capacity > 0);
-        assert!(main_cfg.lid_pn_cache.capacity > 0);
         assert!(main_cfg.device_registry_cache.capacity > 0);
         assert!(jb_cfg.group_cache.capacity < main_cfg.group_cache.capacity);
         assert!(!main_cfg.seed_msg_secrets_from_history);

@@ -749,25 +749,52 @@ fn parse_map(map: HashMap<String, String>, code: &str) -> Option<Catalog> {
     let reference = (code != DEFAULT_LANG).then(id_reference);
     let mut cat = HashMap::with_capacity(map.len());
     for (key, value) in map {
-        if let Some(base) = reference.as_ref().and_then(|r| r.get(key.as_str()))
-            && placeholders(base) != placeholders(&value)
-        {
-            tracing::warn!(lang = code, key = %key, "placeholder terjemahan beda; pakai teks id");
-            cat.insert(key.into_boxed_str(), Arc::from(base.as_str()));
-            continue;
+        if let Some(base) = reference.as_ref().and_then(|r| r.get(key.as_str())) {
+            let value_ph = placeholders(&value);
+            if !base.iter().map(String::as_str).eq(value_ph.iter().copied()) {
+                tracing::warn!(lang = code, key = %key, "placeholder terjemahan beda; pakai teks id");
+                let fallback = id_text_for(&key);
+                cat.insert(
+                    key.into_boxed_str(),
+                    Arc::from(fallback.as_deref().unwrap_or(&value)),
+                );
+                continue;
+            }
         }
         cat.insert(key.into_boxed_str(), Arc::from(value.as_str()));
     }
     Some(Catalog { map: cat })
 }
 
-fn id_reference() -> &'static HashMap<String, String> {
-    static ID: OnceLock<HashMap<String, String>> = OnceLock::new();
+fn id_text_for(key: &str) -> Option<String> {
+    static ID_TEXT: OnceLock<HashMap<String, String>> = OnceLock::new();
+    let map = ID_TEXT.get_or_init(|| {
+        let mut map = HashMap::new();
+        for &(_, raw) in embedded_modules(DEFAULT_LANG) {
+            if let Ok(m) = serde_json::from_str::<HashMap<String, String>>(raw) {
+                map.extend(m);
+            }
+        }
+        map
+    });
+    map.get(key).cloned()
+}
+
+fn id_reference() -> &'static HashMap<String, Vec<String>> {
+    static ID: OnceLock<HashMap<String, Vec<String>>> = OnceLock::new();
     ID.get_or_init(|| {
         let mut map = HashMap::new();
         for &(_, raw) in embedded_modules("id") {
             if let Ok(m) = serde_json::from_str::<HashMap<String, String>>(raw) {
-                map.extend(m);
+                for (key, value) in m {
+                    map.insert(
+                        key,
+                        placeholders(&value)
+                            .into_iter()
+                            .map(str::to_string)
+                            .collect(),
+                    );
+                }
             }
         }
         map
@@ -1044,6 +1071,20 @@ mod tests {
     fn english_falls_back_to_id_for_untranslated_key() {
         let _g = serial();
         assert_eq!(&*text("en", "sys.test_id_only"), "hanya indonesia");
+    }
+
+    #[test]
+    fn placeholder_mismatch_falls_back_to_id_text() {
+        let _g = serial();
+        let key = keys::log::MAIN_DEVICE_CONNECTED;
+        let mut map = HashMap::new();
+        map.insert(key.to_string(), "tanpa placeholder".to_string());
+        let cat = parse_map(map, "zz").expect("katalog");
+        assert!(
+            cat.map[key].contains("{rss}"),
+            "fallback id harus membawa placeholder asli: {}",
+            cat.map[key]
+        );
     }
 
     #[test]

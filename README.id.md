@@ -55,7 +55,7 @@ Repositori ini **tidak menyimpan binary hasil compile**. Saat pertama kali dijal
   <tr>
     <td width="50%" valign="top">
       <strong>Isolasi Error &amp; Kontrol Memori</strong><br />
-      Handler plugin dibungkus <code>catch_unwind</code> agar panic tidak mematikan bot, dipadukan dengan <code>jemalloc</code> (decay 5 detik) untuk menahan lonjakan RSS.
+      Handler plugin dibungkus <code>catch_unwind</code> agar panic tidak mematikan bot, dipadukan dengan <code>jemalloc</code> (decay 2 detik) untuk menahan lonjakan RSS.
     </td>
     <td width="50%" valign="top">
       <strong>Backup Database Cloud</strong><br />
@@ -395,7 +395,7 @@ Direktori `vendor/` memuat crate upstream hasil patch (`wacore` statis dengan al
 - **Command backup/reset:** `.resetdb`/`.hapusdata` membuat snapshot SQLite (`VACUUM INTO`) tetapi belum menghapus semua user/group/clan. `.savedb` masih menargetkan `database/db.json` legacy; `.backupdb`/`.autobackup` hanya informasional dan tidak membuat arsip.
 - **Cakupan plugin:** Lebih dari 800 plugin terdaftar; command yang membutuhkan layanan atau aset eksternal yang tidak tersedia mengembalikan jalur error normalnya.
 - **Tampilan pairing QR:** Pairing QR mencetak payload mentah ke konsol, belum dirender menjadi gambar/ASCII QR.
-- **Batasan Jadibot:** Terpusat dan khusus premium—maksimal 2 nomor per pengguna, batas global lewat `.setjadibotlimit` atau `JADIBOT_MAX_TOTAL` (default `8`). Sesi disimpan di scope `main:jadibot:<owner>:<number>` dan dibersihkan otomatis saat premium habis. `JADIBOT_MEM_GUARD_MB` (default `700`, `0` = mati) menghentikan sesi bila RSS melampaui batas. Kode pairing berlaku 3 menit dengan auto-logout jika gagal, dan balasan `.jadibot` menyertakan tombol **Batalkan** (setara `.bataljadibot <nomor>`).
+- **Batasan Jadibot:** Terpusat dan khusus premium—maksimal 2 nomor per pengguna, batas global lewat `.setjadibotlimit` atau `JADIBOT_MAX_TOTAL` (default `8`). Sesi disimpan di scope `main:jadibot:<owner>:<number>` dan dibersihkan otomatis saat premium habis. `JADIBOT_MEM_GUARD_MB` (default `350`, `0` = mati) menghentikan sesi bila RSS melampaui batas. Kode pairing berlaku 3 menit dengan auto-logout jika gagal, dan balasan `.jadibot` menyertakan tombol **Batalkan** (setara `.bataljadibot <nomor>`).
 - **Skema Turso:** Data bot hidup di SQLite relasional `<database.path>/oktz.db` dan dimirror baris-per-baris ke tabel Turso lewat `sync_outbox` (CAS revision/updated_at/origin + tombstone). Mutasi typed menulis row terdampak; adapter lama `SetUser`/`SetGroup`/`SetSetting` masih menulis ulang parent/koleksi yang terpengaruh, dan hanya parent yang masuk outbox. `oktz.db` tidak diunggah sebagai snapshot file; file SQLite non-relasional lain bisa diunggah sebagai snapshot `VACUUM INTO` terkompresi. Mode relasional tidak memuat snapshot penuh DB ke RAM: baca memakai lookup PK/index dengan cache bounded dan shutdown membersihkan/menyusutkan cache. Artefak legacy `stores`/JSON `database_files` dibersihkan lewat `migration_cleanup`; artefak sesi WhatsApp (`creds.json`, `oktz-run.db`, `session_state`) tidak dibackup/direstore.
 
 ---

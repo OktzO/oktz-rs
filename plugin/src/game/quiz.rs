@@ -195,22 +195,18 @@ pub fn is_surrender(text: &str) -> bool {
     WORDS.contains(&normalized.as_str())
 }
 
-/// Bank soal dari `data/` — `include_str!` + `OnceLock`, pola `family100.rs`.
+/// Bank soal dari `data/` — `include_str!` + `OnceLock` per bank; hanya bank
+/// yang dipakai yang di-parse ke RAM.
 pub fn bank(data_file: &str) -> &'static Vec<Value> {
     static EMPTY: std::sync::OnceLock<Vec<Value>> = std::sync::OnceLock::new();
-    static CACHE: std::sync::OnceLock<std::collections::HashMap<&'static str, Vec<Value>>> =
+    static CACHE: std::sync::OnceLock<Vec<std::sync::OnceLock<Vec<Value>>>> =
         std::sync::OnceLock::new();
-    let cache = CACHE.get_or_init(|| {
-        let mut m = std::collections::HashMap::new();
-        for (name, raw) in BANKS {
-            let v: Vec<Value> = serde_json::from_str(raw).unwrap_or_default();
-            m.insert(*name, v);
-        }
-        m
-    });
-    cache
-        .get(data_file.trim_end_matches(".json"))
-        .unwrap_or_else(|| EMPTY.get_or_init(Vec::new))
+    let slots = CACHE.get_or_init(|| BANKS.iter().map(|_| std::sync::OnceLock::new()).collect());
+    let key = data_file.trim_end_matches(".json");
+    let Some(idx) = BANKS.iter().position(|(name, _)| *name == key) else {
+        return EMPTY.get_or_init(Vec::new);
+    };
+    slots[idx].get_or_init(|| serde_json::from_str(BANKS[idx].1).unwrap_or_default())
 }
 
 pub(crate) fn random_question(data_file: &str) -> Option<&'static Value> {

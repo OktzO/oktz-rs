@@ -963,7 +963,9 @@ pub(super) fn merge_all_lid_duplicates(
 ) -> Result<usize, StoreWriteError> {
     mutations::begin(conn)?;
     let res = (|| -> Result<usize, StoreWriteError> {
-        let pairs: Vec<(String, String)> = {
+        let mut n = 0usize;
+        let mut terakhir: Option<String> = None;
+        loop {
             #[derive(QueryableByName)]
             struct PairRow {
                 #[diesel(sql_type = Text)]
@@ -971,16 +973,20 @@ pub(super) fn merge_all_lid_duplicates(
                 #[diesel(sql_type = Text)]
                 pn: String,
             }
-            let rows: Vec<PairRow> =
-                diesel::sql_query("SELECT lid, pn FROM lid_cache WHERE deleted = 0 ORDER BY lid")
-                    .load(conn)
-                    .map_err(err)?;
-            rows.into_iter().map(|r| (r.lid, r.pn)).collect()
-        };
-        let mut n = 0usize;
-        for (lid, pn) in pairs {
-            if merge_lid_alias(conn, &lid, &pn, now_ms)? {
-                n += 1;
+            let rows: Vec<PairRow> = diesel::sql_query(
+                "SELECT lid, pn FROM lid_cache WHERE deleted = 0 AND (?1 IS NULL OR lid > ?1) ORDER BY lid LIMIT 512",
+            )
+            .bind::<Nullable<Text>, _>(terakhir.as_deref())
+            .load(conn)
+            .map_err(err)?;
+            if rows.is_empty() {
+                break;
+            }
+            terakhir = rows.last().map(|r| r.lid.clone());
+            for row in rows {
+                if merge_lid_alias(conn, &row.lid, &row.pn, now_ms)? {
+                    n += 1;
+                }
             }
         }
         Ok(n)
