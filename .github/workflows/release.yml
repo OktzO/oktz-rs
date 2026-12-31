@@ -78,9 +78,10 @@ jobs:
           gunzip -c ffmpeg.gz > ffmpeg && chmod +x ffmpeg
           upx --best ffmpeg
           ./ffmpeg -version | head -1
-          rm ffmpeg
-          mv ffmpeg.gz  ffmpeg-linux-x64-static.gz
+          rm ffmpeg.gz
+          gzip -9 -c ffmpeg > ffmpeg-linux-x64-static.gz
           gunzip -c ffmpeg-linux-x64-static.gz  | sha256sum > ffmpeg-linux-x64-static.sha256
+          rm ffmpeg
       # yt-dlp statis-PyInstaller: biner mentah dari rilis resmi yt-dlp
       # (tanpa gzip — biner PyInstaller sudah terkompres sendiri). Diverifikasi
       # lewat SHA2-256SUMS resmi, lalu checksum sendiri dihitung untuk aset
