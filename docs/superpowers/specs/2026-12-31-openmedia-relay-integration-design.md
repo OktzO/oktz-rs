@@ -113,11 +113,10 @@ setiap generasi openmedia keluar lewat IP yang berputar tanpa mengubah arsitektu
   `relay.timeout_ms + 30_000`, lalu mengembalikan byte respons. Untuk URL loopback
   pakai `http.call_lokal`, untuk https publik pakai `http.call`. Secret tidak pernah
   dimasukkan ke pesan error atau log.
-- `plugin/src/ai/oktzbanana.rs`: urutan menjadi `openmedia` (lewat
-  `edit_via_relay` bila `ctx.config().relay` aktif, selain itu `openmedia::edit`)
-  → `aihorde::img2img` → `clotheschange::edit`. Saat relay aktif, error relay
-  (termasuk 401/413/429/502) **tidak** jatuh ke `openmedia::edit` langsung
-  (IP panel tidak dipakai), tetapi tetap lanjut ke `aihorde`/`clotheschange`.
+- `plugin/src/ai/oktzbanana.rs`: hanya `openmedia` (lewat
+  `edit_via_relay` bila `ctx.config().relay` aktif, selain itu `openmedia::edit`),
+  tanpa fallback `aihorde`/`clotheschange`. Semua error relay (termasuk
+  401/413/429/502) langsung berujung pesan gagal/kuota, tidak jatuh ke IP panel.
   Warning log hanya memuat pesan error, bukan secret.
 - `plugin/src/ai/nanobanana.rs`: hapus fallback openmedia; kembali ke `live3d`
   saja.

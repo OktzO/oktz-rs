@@ -1,10 +1,9 @@
-//! Edit gambar dengan openmedia (Qwen Image Edit, opsional lewat relay rotasi proxy),
-//! fallback AI Horde (`aihorde.net`) lalu `clotheschange`.
+//! Edit gambar dengan openmedia (Qwen Image Edit, opsional lewat relay rotasi proxy).
 
 use oktz_plugin_api::config::Relay;
 use oktz_plugin_api::{Ctx, IncomingKind, MediaSource, Reply, plugin};
+use oktz_scraper::openmedia;
 use oktz_scraper::unggah::mime_gambar;
-use oktz_scraper::{aihorde, clotheschange, openmedia};
 
 const GAGAL: &str = "🍀 *Waduhh, sepertinya ini ada kendala*\n\
                      Silahkan coba lagi nanti, dimohon jangan spam";
@@ -58,15 +57,7 @@ pub fn oktzbanana(ctx: Ctx) -> Reply {
     } else {
         openmedia::edit(ctx.http.as_ref(), &buffer, &prompt)
     }
-    .or_else(|e| {
-        tracing::warn!(error = %e.message, "openmedia gagal, fallback aihorde");
-        aihorde::img2img(ctx.http.as_ref(), &buffer, &prompt).or_else(|e2| {
-            tracing::warn!(error = %e2.message, "aihorde gagal, fallback clotheschange");
-            clotheschange::edit(ctx.http.as_ref(), &buffer, &prompt).inspect_err(|e3| {
-                tracing::warn!(error = %e3.message, "clotheschange gagal");
-            })
-        })
-    });
+    .inspect_err(|e| tracing::warn!(error = %e.message, "openmedia gagal"));
 
     match hasil {
         Ok(hasil) => {
@@ -85,13 +76,6 @@ pub fn oktzbanana(ctx: Ctx) -> Reply {
                 &[("p0", &e.message.to_string())],
             ))
             .with_reaction("❌")
-        }
-        Err(e)
-            if e.message
-                .to_ascii_lowercase()
-                .contains("identity anonim ditolak") =>
-        {
-            Reply::text(format!("🍌 *IDENTITY DITOLAK*\n\n> {}", e.message)).with_reaction("❌")
         }
         Err(_) => Reply::text(GAGAL).with_reaction("❌"),
     }
@@ -266,18 +250,6 @@ mod tests {
         ]
     }
 
-    /// Urutan AI Horde sukses.
-    fn horde_sukses() -> Vec<(u16, &'static str)> {
-        vec![
-            (200, r#"{"id":"abc"}"#),
-            (200, r#"{"done":true}"#),
-            (
-                200,
-                r#"{"generations":[{"img":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"}]}"#,
-            ),
-        ]
-    }
-
     #[test]
     fn terdaftar_dengan_meta() {
         let p = oktz_plugin_api::find("oktzbanana").unwrap();
@@ -310,14 +282,6 @@ mod tests {
         ]
     }
 
-    fn gabung(
-        mut a: Vec<(u16, &'static str)>,
-        b: Vec<(u16, &'static str)>,
-    ) -> Vec<(u16, &'static str)> {
-        a.extend(b);
-        a
-    }
-
     #[test]
     fn sukses_kirim_gambar_byte() {
         let http = HttpStub::urutan(openmedia_sukses());
@@ -333,23 +297,41 @@ mod tests {
     }
 
     #[test]
-    fn openmedia_gagal_lanjut_ke_aihorde() {
-        let http = HttpStub::urutan(gabung(
-            vec![(500, "{}"), (500, "{}"), (500, "{}")],
-            horde_sukses(),
-        ));
+    fn openmedia_gagal_tidak_memanggil_provider_lain() {
+        let http = HttpStub::urutan(vec![(500, "{}"), (500, "{}"), (500, "{}")]);
         let r = run(
             http.clone(),
             Some(gambar_uji()),
             ".oktzbanana make it anime",
         );
-        assert_eq!(bytes_gambar(&r), gambar_uji());
+        assert!(body(&r).contains("kendala"), "{}", body(&r));
         let seen = http.seen.lock().unwrap();
-        assert!(seen[0].contains("hf.space"), "{seen:?}");
+        assert!(seen.iter().all(|u| u.contains("hf.space")), "{seen:?}");
         assert!(
-            seen.iter().any(|u| u.contains("/generate/async")),
+            !seen
+                .iter()
+                .any(|u| u.contains("/generate/async") || u.contains("/v6.0/")),
             "{seen:?}"
         );
+    }
+
+    #[test]
+    fn kuota_openmedia_tampilkan_pesan_kuota() {
+        let http = HttpStub::urutan(vec![
+            (200, r#"{"event_id":"ev1"}"#),
+            (
+                200,
+                "event: error\ndata: {\"error\":\"You have exceeded your GPU quota\"}\n",
+            ),
+        ]);
+        let r = run(
+            http.clone(),
+            Some(gambar_uji()),
+            ".oktzbanana make it anime",
+        );
+        assert!(body(&r).to_lowercase().contains("kuota"), "{}", body(&r));
+        let seen = http.seen.lock().unwrap();
+        assert!(seen.iter().all(|u| u.contains("hf.space")), "{seen:?}");
     }
 
     #[test]
@@ -368,42 +350,24 @@ mod tests {
     }
 
     #[test]
-    fn relay_error_tidak_fallback_ke_direct() {
+    fn relay_error_tidak_fallback() {
         for status in [401, 413, 429, 502] {
-            let http = HttpStub::urutan(gabung(vec![(status, "relay error")], horde_sukses()));
+            let http = HttpStub::urutan(vec![(status, "relay error")]);
             let r = run_dengan_relay(
                 http.clone(),
                 Some(gambar_uji()),
                 ".oktzbanana make it anime",
                 Some(relay_uji()),
             );
-            assert_eq!(bytes_gambar(&r), gambar_uji(), "status {status}");
-            let seen = http.seen.lock().unwrap();
-            assert!(!seen.iter().any(|u| u.contains("hf.space")), "{seen:?}");
             assert!(
-                seen.iter().any(|u| u.contains("/generate/async")),
-                "{seen:?}"
+                body(&r).contains("kendala"),
+                "status {status}: {}",
+                body(&r)
             );
+            let seen = http.seen.lock().unwrap();
+            assert_eq!(seen.len(), 1, "status {status}: {seen:?}");
+            assert!(seen[0].ends_with("/openmedia"), "{seen:?}");
         }
-    }
-
-    #[test]
-    fn fallback_ke_clotheschange_kalau_horde_gagal() {
-        // Stub clotheschange tidak lengkap: cukup membuktikan jalurnya dicoba
-        // setelah Horde gagal (keberhasilan clotheschange diuji di modulnya).
-        let http = HttpStub::urutan(vec![(500, "{}")]);
-        let r = run(
-            http.clone(),
-            Some(gambar_uji()),
-            ".oktzbanana make it anime",
-        );
-        assert!(body(&r).contains("kendala"), "{}", body(&r));
-        let seen = http.seen.lock().unwrap();
-        assert!(
-            seen.iter()
-                .any(|u| u.contains("/v6.0/api/creation/app/config")),
-            "{seen:?}"
-        );
     }
 
     #[test]
