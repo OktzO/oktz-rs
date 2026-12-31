@@ -308,9 +308,11 @@ mod tests {
         assert_eq!(data[13], 32);
     }
 
+    type PermintaanRelay = (String, Vec<(String, String)>, Option<u64>);
+
     #[derive(Debug, Default)]
     struct RelayStub {
-        permintaan: Mutex<Vec<(String, Vec<(String, String)>, Option<u64>)>>,
+        permintaan: Mutex<Vec<PermintaanRelay>>,
         status: u16,
         teks: &'static str,
         lokal_saja: bool,
