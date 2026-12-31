@@ -206,13 +206,13 @@ pub fn edit_via_relay(
     let req = HttpCall::post(format!("{}/openmedia", relay.url.trim_end_matches('/')))
         .header("authorization", format!("Bearer {}", relay.secret))
         .json(&body)
-        .with_timeout(relay.timeout_ms.saturating_add(30_000));
-    let res =
-        if relay.url.starts_with("http://127.0.0.1") || relay.url.starts_with("http://localhost") {
-            http.call_lokal(&req)?
-        } else {
-            http.call(&req)?
-        };
+        .with_timeout(relay.timeout_ms.saturating_add(30_000))
+        .terima_semua_status();
+    let res = if relay.is_lokal() {
+        http.call_lokal(&req)?
+    } else {
+        http.call(&req)?
+    };
     if res.status >= 400 {
         return Err(HttpError {
             message: format!("openmedia relay HTTP {}", res.status),
@@ -426,6 +426,18 @@ mod tests {
             edit_via_relay(stub.as_ref(), &relay, b"IMG", "p").unwrap(),
             b"LOKAL"
         );
+    }
+
+    #[test]
+    fn relay_loopback_palsu_tidak_memakai_call_lokal() {
+        let stub = Arc::new(RelayStub {
+            status: 200,
+            teks: "BOCAH",
+            lokal_saja: true,
+            ..Default::default()
+        });
+        let relay = relay_uji("http://localhost@evil.com");
+        assert!(edit_via_relay(stub.as_ref(), &relay, b"IMG", "p").is_err());
     }
 
     #[test]

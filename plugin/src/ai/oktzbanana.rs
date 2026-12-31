@@ -369,20 +369,22 @@ mod tests {
 
     #[test]
     fn relay_error_tidak_fallback_ke_direct() {
-        let http = HttpStub::urutan(gabung(vec![(429, "slot penuh")], horde_sukses()));
-        let r = run_dengan_relay(
-            http.clone(),
-            Some(gambar_uji()),
-            ".oktzbanana make it anime",
-            Some(relay_uji()),
-        );
-        assert_eq!(bytes_gambar(&r), gambar_uji());
-        let seen = http.seen.lock().unwrap();
-        assert!(!seen.iter().any(|u| u.contains("hf.space")), "{seen:?}");
-        assert!(
-            seen.iter().any(|u| u.contains("/generate/async")),
-            "{seen:?}"
-        );
+        for status in [401, 413, 429, 502] {
+            let http = HttpStub::urutan(gabung(vec![(status, "relay error")], horde_sukses()));
+            let r = run_dengan_relay(
+                http.clone(),
+                Some(gambar_uji()),
+                ".oktzbanana make it anime",
+                Some(relay_uji()),
+            );
+            assert_eq!(bytes_gambar(&r), gambar_uji(), "status {status}");
+            let seen = http.seen.lock().unwrap();
+            assert!(!seen.iter().any(|u| u.contains("hf.space")), "{seen:?}");
+            assert!(
+                seen.iter().any(|u| u.contains("/generate/async")),
+                "{seen:?}"
+            );
+        }
     }
 
     #[test]

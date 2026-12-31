@@ -262,6 +262,33 @@ impl Relay {
         !self.url.is_empty() && !self.secret.is_empty()
     }
 
+    pub fn is_lokal(&self) -> bool {
+        Self::alamat_lokal(&self.url)
+    }
+
+    fn alamat_lokal(url: &str) -> bool {
+        let Some(rest) = url.strip_prefix("http://") else {
+            return false;
+        };
+        let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+        if authority.is_empty() || authority.contains('@') || authority.contains('\\') {
+            return false;
+        }
+        let host = match authority.rsplit_once(':') {
+            Some((h, port)) => {
+                if port.is_empty() || !port.bytes().all(|b| b.is_ascii_digit()) {
+                    return false;
+                }
+                if port.parse::<u16>().ok().filter(|p| *p > 0).is_none() {
+                    return false;
+                }
+                h
+            }
+            None => authority,
+        };
+        host == "127.0.0.1" || host.eq_ignore_ascii_case("localhost")
+    }
+
     pub fn from_env() -> Self {
         let url = Env::get("OPENMEDIA_RELAY_URL")
             .unwrap_or_default()
@@ -274,12 +301,12 @@ impl Relay {
             .to_string();
         let timeout_ms = Env::get("OPENMEDIA_TIMEOUT_MS")
             .and_then(|s| s.parse::<u64>().ok())
-            .filter(|v| (1_000..=600_000).contains(v))
+            .filter(|v| (30_000..=600_000).contains(v))
             .unwrap_or(200_000);
-        let skema_valid = url.starts_with("https://")
-            || url.starts_with("http://127.0.0.1")
-            || url.starts_with("http://localhost");
-        if !url.is_empty() && (!skema_valid || secret.is_empty() || secret.len() < 16) {
+        let skema_valid = url.starts_with("https://") || Self::alamat_lokal(&url);
+        if (!url.is_empty() && (!skema_valid || secret.is_empty() || secret.len() < 16))
+            || (url.is_empty() && !secret.is_empty())
+        {
             tracing::warn!("konfigurasi relay openmedia tidak valid, jalur langsung dipakai");
             return Self::default();
         }
@@ -1167,6 +1194,13 @@ fn daftar_teks(m: &Map<String, Value>, kunci: &str, jalur: &str) -> Result<Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::{Mutex, MutexGuard};
+
+    static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+    fn serial() -> MutexGuard<'static, ()> {
+        ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+    }
 
     #[test]
     fn apply_file_membaca_features_dan_auto_work() {
@@ -1222,6 +1256,7 @@ mod tests {
         timeout: Option<&str>,
         f: impl FnOnce(),
     ) {
+        let _g = serial();
         let kunci = [
             ("OPENMEDIA_RELAY_URL", url),
             ("OPENMEDIA_RELAY_SECRET", secret),
@@ -1290,6 +1325,49 @@ mod tests {
             Some("https://relay.oktzofc.cv"),
             Some("rahasia-relay-panjang-16"),
             None,
+            || {
+                assert_eq!(Relay::from_env().timeout_ms, 200000);
+            },
+        );
+    }
+
+    #[test]
+    fn relay_tolak_loopback_palsu_dan_timeout_di_bawah_batas() {
+        for url in [
+            "http://localhost@evil.com",
+            "http://localhost:8790@evil.com",
+            "http://127.0.0.1.evil.com",
+            "http://localhost.evil.com",
+            "http://127.0.0.1@evil.com",
+        ] {
+            with_relay_env(Some(url), Some("rahasia-relay-panjang-16"), None, || {
+                assert!(!Relay::from_env().enabled(), "{url} harus ditolak");
+                let relay = Relay {
+                    url: url.into(),
+                    ..Default::default()
+                };
+                assert!(!relay.is_lokal(), "{url} tidak boleh lokal");
+            });
+        }
+        let lokal = Relay {
+            url: "http://127.0.0.1:8790".into(),
+            ..Default::default()
+        };
+        assert!(lokal.is_lokal());
+        let lokal_nama = Relay {
+            url: "http://localhost".into(),
+            ..Default::default()
+        };
+        assert!(lokal_nama.is_lokal());
+        let publik = Relay {
+            url: "https://relay.oktzofc.cv".into(),
+            ..Default::default()
+        };
+        assert!(!publik.is_lokal());
+        with_relay_env(
+            Some("https://relay.oktzofc.cv"),
+            Some("rahasia-relay-panjang-16"),
+            Some("1000"),
             || {
                 assert_eq!(Relay::from_env().timeout_ms, 200000);
             },
