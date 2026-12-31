@@ -4,7 +4,6 @@
 //! emoji, jadi hanya reaksi penutup yang dibawa.
 
 use oktz_plugin_api::{Ctx, IncomingKind, MediaSource, Reply, plugin};
-use oktz_scraper::openmedia;
 use oktz_scraper::seaart::live3d;
 use oktz_scraper::unggah::mime_gambar;
 
@@ -54,10 +53,7 @@ pub fn nanobanana(ctx: Ctx) -> Reply {
             .with_reaction("❌");
     };
 
-    let hasil = live3d(ctx.http.as_ref(), &buffer, &prompt).or_else(|e| {
-        tracing::warn!(error = %e.message, "live3d gagal, fallback openmedia");
-        openmedia::edit(ctx.http.as_ref(), &buffer, &prompt)
-    });
+    let hasil = live3d(ctx.http.as_ref(), &buffer, &prompt);
 
     match hasil {
         Ok(hasil) => {
@@ -368,16 +364,8 @@ mod tests {
     }
 
     #[test]
-    fn fallback_openmedia_kalau_live3d_gagal() {
-        let http = HttpStub::urutan(vec![
-            (500, "{}"),
-            (200, r#"{"event_id":"ev1"}"#),
-            (
-                200,
-                "event: complete\ndata: [{\"url\":\"https://cdn/x.png\"}]\n",
-            ),
-            (200, "GAMBAR"),
-        ]);
+    fn live3d_gagal_tidak_memanggil_openmedia() {
+        let http = HttpStub::urutan(vec![(500, "{}")]);
         let r = run(
             http.clone(),
             Some(vec![1, 2, 3]),
@@ -385,8 +373,8 @@ mod tests {
             false,
             ".nanobanana ubah merah",
         );
-        assert_eq!(bytes_gambar(&r).0, b"GAMBAR");
+        assert_eq!(body(&r), GAGAL);
         let seen = http.seen.lock().unwrap();
-        assert!(seen.iter().any(|u| u.contains("hf.space")), "{seen:?}");
+        assert!(!seen.iter().any(|u| u.contains("hf.space")), "{seen:?}");
     }
 }

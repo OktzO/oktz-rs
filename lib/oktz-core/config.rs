@@ -1216,7 +1216,12 @@ mod tests {
         assert_eq!(prod.donasi.benefits.len(), 4);
     }
 
-    fn with_relay_env(url: Option<&str>, secret: Option<&str>, timeout: Option<&str>, f: impl FnOnce()) {
+    fn with_relay_env(
+        url: Option<&str>,
+        secret: Option<&str>,
+        timeout: Option<&str>,
+        f: impl FnOnce(),
+    ) {
         let kunci = [
             ("OPENMEDIA_RELAY_URL", url),
             ("OPENMEDIA_RELAY_SECRET", secret),

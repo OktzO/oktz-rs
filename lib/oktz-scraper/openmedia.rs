@@ -207,13 +207,12 @@ pub fn edit_via_relay(
         .header("authorization", format!("Bearer {}", relay.secret))
         .json(&body)
         .with_timeout(relay.timeout_ms.saturating_add(30_000));
-    let res = if relay.url.starts_with("http://127.0.0.1")
-        || relay.url.starts_with("http://localhost")
-    {
-        http.call_lokal(&req)?
-    } else {
-        http.call(&req)?
-    };
+    let res =
+        if relay.url.starts_with("http://127.0.0.1") || relay.url.starts_with("http://localhost") {
+            http.call_lokal(&req)?
+        } else {
+            http.call(&req)?
+        };
     if res.status >= 400 {
         return Err(HttpError {
             message: format!("openmedia relay HTTP {}", res.status),
@@ -366,7 +365,11 @@ mod tests {
         fn post_form(&self, _: &str, _: &str) -> Result<HttpResponse, HttpError> {
             unreachable!()
         }
-        fn post_multipart(&self, _: &str, _: &[(&str, HttpBody)]) -> Result<HttpResponse, HttpError> {
+        fn post_multipart(
+            &self,
+            _: &str,
+            _: &[(&str, HttpBody)],
+        ) -> Result<HttpResponse, HttpError> {
             unreachable!()
         }
     }

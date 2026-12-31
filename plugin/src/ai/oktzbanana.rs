@@ -1,11 +1,10 @@
-//! Edit gambar dengan AI Horde (`aihorde.net`), fallback `clotheschange`.
-//!
-//! AI Horde berbasis API resmi; kalau antrian/generasinya gagal, jalur
-//! clotheschange (Gradio Space HF) tetap dicoba.
+//! Edit gambar dengan openmedia (Qwen Image Edit, opsional lewat relay rotasi proxy),
+//! fallback AI Horde (`aihorde.net`) lalu `clotheschange`.
 
+use oktz_plugin_api::config::Relay;
 use oktz_plugin_api::{Ctx, IncomingKind, MediaSource, Reply, plugin};
 use oktz_scraper::unggah::mime_gambar;
-use oktz_scraper::{aihorde, clotheschange};
+use oktz_scraper::{aihorde, clotheschange, openmedia};
 
 const GAGAL: &str = "🍀 *Waduhh, sepertinya ini ada kendala*\n\
                      Silahkan coba lagi nanti, dimohon jangan spam";
@@ -53,10 +52,19 @@ pub fn oktzbanana(ctx: Ctx) -> Reply {
             .with_reaction("❌");
     };
 
-    let hasil = aihorde::img2img(ctx.http.as_ref(), &buffer, &prompt).or_else(|e| {
-        tracing::warn!(error = %e.message, "aihorde gagal, fallback clotheschange");
-        clotheschange::edit(ctx.http.as_ref(), &buffer, &prompt).inspect_err(|e2| {
-            tracing::warn!(error = %e2.message, "clotheschange gagal");
+    let relay = &ctx.config().relay;
+    let hasil = if relay.enabled() {
+        openmedia::edit_via_relay(ctx.http.as_ref(), relay, &buffer, &prompt)
+    } else {
+        openmedia::edit(ctx.http.as_ref(), &buffer, &prompt)
+    }
+    .or_else(|e| {
+        tracing::warn!(error = %e.message, "openmedia gagal, fallback aihorde");
+        aihorde::img2img(ctx.http.as_ref(), &buffer, &prompt).or_else(|e2| {
+            tracing::warn!(error = %e2.message, "aihorde gagal, fallback clotheschange");
+            clotheschange::edit(ctx.http.as_ref(), &buffer, &prompt).inspect_err(|e3| {
+                tracing::warn!(error = %e3.message, "clotheschange gagal");
+            })
         })
     });
 
@@ -180,13 +188,30 @@ mod tests {
         }
     }
 
+    fn relay_uji() -> Relay {
+        Relay {
+            url: "https://relay.oktzofc.cv".into(),
+            secret: "rahasia-relay-panjang-16".into(),
+            timeout_ms: 200_000,
+        }
+    }
+
     fn run(http: Arc<HttpStub>, media: Option<Vec<u8>>, text: &str) -> Reply {
+        run_dengan_relay(http, media, text, None)
+    }
+
+    fn run_dengan_relay(
+        http: Arc<HttpStub>,
+        media: Option<Vec<u8>>,
+        text: &str,
+        relay: Option<Relay>,
+    ) -> Reply {
         let args: Vec<String> = text
             .split_whitespace()
             .skip(1)
             .map(str::to_string)
             .collect();
-        let ctx = Ctx {
+        let mut ctx = Ctx {
             text: text.to_string(),
             prefix: ".".into(),
             args,
@@ -207,6 +232,12 @@ mod tests {
             quoted: None,
             ..Default::default()
         };
+        if let Some(relay) = relay {
+            ctx.config = Arc::new(oktz_plugin_api::config::Runtime {
+                relay,
+                ..Default::default()
+            });
+        }
         oktzbanana(ctx)
     }
 
@@ -268,9 +299,45 @@ mod tests {
         assert!(body(&r).contains("Reply atau kirim gambar"));
     }
 
+    fn openmedia_sukses() -> Vec<(u16, &'static str)> {
+        vec![
+            (200, r#"{"event_id":"ev1"}"#),
+            (
+                200,
+                "event: complete\ndata: [{\"url\":\"https://cdn/x.png\"}]\n",
+            ),
+            (200, "GAMBAR-OPENMEDIA"),
+        ]
+    }
+
+    fn gabung(
+        mut a: Vec<(u16, &'static str)>,
+        b: Vec<(u16, &'static str)>,
+    ) -> Vec<(u16, &'static str)> {
+        a.extend(b);
+        a
+    }
+
     #[test]
     fn sukses_kirim_gambar_byte() {
-        let http = HttpStub::urutan(horde_sukses());
+        let http = HttpStub::urutan(openmedia_sukses());
+        let r = run(
+            http.clone(),
+            Some(gambar_uji()),
+            ".oktzbanana make it anime",
+        );
+        assert_eq!(bytes_gambar(&r), b"GAMBAR-OPENMEDIA");
+        let seen = http.seen.lock().unwrap();
+        assert_eq!(seen.len(), 3);
+        assert!(seen[0].contains("/gradio_api/call/infer"), "{seen:?}");
+    }
+
+    #[test]
+    fn openmedia_gagal_lanjut_ke_aihorde() {
+        let http = HttpStub::urutan(gabung(
+            vec![(500, "{}"), (500, "{}"), (500, "{}")],
+            horde_sukses(),
+        ));
         let r = run(
             http.clone(),
             Some(gambar_uji()),
@@ -278,8 +345,44 @@ mod tests {
         );
         assert_eq!(bytes_gambar(&r), gambar_uji());
         let seen = http.seen.lock().unwrap();
-        assert_eq!(seen.len(), 3);
-        assert!(seen[0].contains("/generate/async"), "{seen:?}");
+        assert!(seen[0].contains("hf.space"), "{seen:?}");
+        assert!(
+            seen.iter().any(|u| u.contains("/generate/async")),
+            "{seen:?}"
+        );
+    }
+
+    #[test]
+    fn relay_dipakai_saat_aktif() {
+        let http = HttpStub::urutan(vec![(200, "GAMBAR-RELAY")]);
+        let r = run_dengan_relay(
+            http.clone(),
+            Some(gambar_uji()),
+            ".oktzbanana make it anime",
+            Some(relay_uji()),
+        );
+        assert_eq!(bytes_gambar(&r), b"GAMBAR-RELAY");
+        let seen = http.seen.lock().unwrap();
+        assert_eq!(seen.len(), 1);
+        assert!(seen[0].ends_with("/openmedia"), "{seen:?}");
+    }
+
+    #[test]
+    fn relay_error_tidak_fallback_ke_direct() {
+        let http = HttpStub::urutan(gabung(vec![(429, "slot penuh")], horde_sukses()));
+        let r = run_dengan_relay(
+            http.clone(),
+            Some(gambar_uji()),
+            ".oktzbanana make it anime",
+            Some(relay_uji()),
+        );
+        assert_eq!(bytes_gambar(&r), gambar_uji());
+        let seen = http.seen.lock().unwrap();
+        assert!(!seen.iter().any(|u| u.contains("hf.space")), "{seen:?}");
+        assert!(
+            seen.iter().any(|u| u.contains("/generate/async")),
+            "{seen:?}"
+        );
     }
 
     #[test]
@@ -313,7 +416,7 @@ mod tests {
 
     #[test]
     fn quoted_dipakai_kalau_tidak_ada_media_trigger() {
-        let http = HttpStub::urutan(horde_sukses());
+        let http = HttpStub::urutan(openmedia_sukses());
         let ctx = Ctx {
             text: ".oktzbanana ubah".into(),
             prefix: ".".into(),
@@ -340,6 +443,6 @@ mod tests {
             ..Default::default()
         };
         let r = oktzbanana(ctx);
-        assert_eq!(bytes_gambar(&r), gambar_uji());
+        assert_eq!(bytes_gambar(&r), b"GAMBAR-OPENMEDIA");
     }
 }
