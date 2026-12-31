@@ -240,6 +240,60 @@ impl Assets {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Relay {
+    pub url: String,
+    pub secret: String,
+    pub timeout_ms: u64,
+}
+
+impl Default for Relay {
+    fn default() -> Self {
+        Self {
+            url: String::new(),
+            secret: String::new(),
+            timeout_ms: 200_000,
+        }
+    }
+}
+
+impl Relay {
+    pub fn enabled(&self) -> bool {
+        !self.url.is_empty() && !self.secret.is_empty()
+    }
+
+    pub fn from_env() -> Self {
+        let url = Env::get("OPENMEDIA_RELAY_URL")
+            .unwrap_or_default()
+            .trim()
+            .trim_end_matches('/')
+            .to_string();
+        let secret = Env::get("OPENMEDIA_RELAY_SECRET")
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        let timeout_ms = Env::get("OPENMEDIA_TIMEOUT_MS")
+            .and_then(|s| s.parse::<u64>().ok())
+            .filter(|v| (1_000..=600_000).contains(v))
+            .unwrap_or(200_000);
+        let skema_valid = url.starts_with("https://")
+            || url.starts_with("http://127.0.0.1")
+            || url.starts_with("http://localhost");
+        if !url.is_empty() && (!skema_valid || secret.is_empty() || secret.len() < 16) {
+            tracing::warn!("konfigurasi relay openmedia tidak valid, jalur langsung dipakai");
+            return Self::default();
+        }
+        if url.is_empty() || secret.is_empty() {
+            return Self::default();
+        }
+        Self {
+            url,
+            secret,
+            timeout_ms,
+        }
+    }
+}
+
 /// Konfigurasi runtime yang boleh dibaca plugin lewat `ctx.config()`.
 ///
 /// Yang TIDAK ada di sini sengaja: `session`, `database`, `turso`,
@@ -258,6 +312,7 @@ pub struct Runtime {
     pub saluran: Saluran,
     pub digitalocean: DigitalOcean,
     pub api_keys: ApiKeys,
+    pub relay: Relay,
     /// \x60config.errorTemplate\x60 — dipakai \x60common::error_template\x60.
     pub error_template: String,
     /// Bahasa aktif (`OKTZ_LANG`), sudah dinormalisasi ke kode katalog.
@@ -311,6 +366,7 @@ impl Default for Runtime {
             error_template: String::new(),
             lang: String::new(),
             messages: Messages::default(),
+            relay: Relay::default(),
             api_keys: ApiKeys {
                 neoxr: String::new(),
                 fgsi: String::new(),
@@ -379,6 +435,7 @@ impl Runtime {
                 owner_panels: daftar_env("DIGITALOCEAN_OWNER_PANELS"),
             },
             api_keys: ApiKeys::default(),
+            relay: Relay::from_env(),
             lang: crate::i18n::normalize_lang(&Env::get_or("OKTZ_LANG", crate::i18n::DEFAULT_LANG)),
             messages: Messages::default(),
         }
@@ -1157,6 +1214,95 @@ mod tests {
         assert_eq!(prod.donasi.payment.len(), 3);
         assert_eq!(prod.donasi.links.len(), 2);
         assert_eq!(prod.donasi.benefits.len(), 4);
+    }
+
+    fn with_relay_env(url: Option<&str>, secret: Option<&str>, timeout: Option<&str>, f: impl FnOnce()) {
+        let kunci = [
+            ("OPENMEDIA_RELAY_URL", url),
+            ("OPENMEDIA_RELAY_SECRET", secret),
+            ("OPENMEDIA_TIMEOUT_MS", timeout),
+        ];
+        let lama: Vec<(&str, Option<String>)> = kunci
+            .iter()
+            .map(|(k, _)| (*k, std::env::var(k).ok()))
+            .collect();
+        for (k, v) in kunci {
+            unsafe {
+                match v {
+                    Some(nilai) => std::env::set_var(k, nilai),
+                    None => std::env::remove_var(k),
+                }
+            }
+        }
+        f();
+        for (k, v) in lama {
+            unsafe {
+                match v {
+                    Some(nilai) => std::env::set_var(k, nilai),
+                    None => std::env::remove_var(k),
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn relay_aktif_dari_env() {
+        with_relay_env(
+            Some("https://relay.oktzofc.cv/"),
+            Some("rahasia-relay-panjang-16"),
+            Some("210000"),
+            || {
+                let relay = Relay::from_env();
+                assert!(relay.enabled());
+                assert_eq!(relay.url, "https://relay.oktzofc.cv");
+                assert_eq!(relay.secret, "rahasia-relay-panjang-16");
+                assert_eq!(relay.timeout_ms, 210000);
+            },
+        );
+    }
+
+    #[test]
+    fn relay_tidak_aktif_bila_env_tidak_lengkap() {
+        with_relay_env(Some("https://relay.oktzofc.cv"), None, None, || {
+            assert!(!Relay::from_env().enabled());
+        });
+        with_relay_env(None, Some("rahasia-relay-panjang-16"), None, || {
+            assert!(!Relay::from_env().enabled());
+        });
+        with_relay_env(
+            Some("http://example.com"),
+            Some("rahasia-relay-panjang-16"),
+            None,
+            || {
+                assert!(!Relay::from_env().enabled());
+            },
+        );
+    }
+
+    #[test]
+    fn relay_default_timeout_200000() {
+        with_relay_env(
+            Some("https://relay.oktzofc.cv"),
+            Some("rahasia-relay-panjang-16"),
+            None,
+            || {
+                assert_eq!(Relay::from_env().timeout_ms, 200000);
+            },
+        );
+    }
+
+    #[test]
+    fn runtime_default_relay_kosong() {
+        with_relay_env(
+            Some("https://relay.oktzofc.cv"),
+            Some("rahasia-relay-panjang-16"),
+            None,
+            || {
+                let r = Runtime::default().relay;
+                assert!(!r.enabled());
+                assert_eq!(r.timeout_ms, 200000);
+            },
+        );
     }
 
     #[test]
