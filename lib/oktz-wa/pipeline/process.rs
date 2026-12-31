@@ -535,12 +535,56 @@ impl Pipeline {
         // sebelum pembacaan body, dan gate media/stiker/tag-status tidak butuh
         // teks. Tipe lain tanpa body (reaksi, dll) tetap `NoBody`.
         let body = extract_body(&m.message);
-        let has_body = body.is_some();
-        let body = body.unwrap_or_default();
+        let mut has_body = body.is_some();
+        let mut body = body.unwrap_or_default();
         let body_less_di_grup = m.info.source.is_group
             && (!wire_type_of(&m.message).is_empty()
                 || sw_group_type_of(&m.message, m.info.meta().is_group_status).is_some());
         let mut caller = self.caller_of(m);
+        // React-to-trigger (🗑 → delete, 👙 → kick): reaksi tidak punya body,
+        // jadi command disintesis dari emoji dan pesan target dipasang sebagai
+        // quoted. Sisanya jalur command biasa — permission plugin, cooldown,
+        // dan energi tetap berlaku persis seperti command ketik.
+        let react = if has_body {
+            None
+        } else {
+            react_trigger(m, &self.bot_jids())
+        }
+        .filter(|r| {
+            // Reaksi dari bot sebelah (utama/jadibot) bukan perintah user,
+            // dan 👙 ke pesan bot/pemilik jadibot sebelah tidak dieksekusi
+            // di sini — pipeline pemiliknya yang menolak dengan teks.
+            let bot_lain = self.nomor_bot_lain();
+            let pereaksi_bot_lain = bot_lain.iter().any(|n| {
+                sama_nomor(n, &caller.sender) || sama_nomor(n, &m.info.source.sender.to_string())
+            });
+            let target_bot_lain =
+                r.command == "kick" && bot_lain.iter().any(|n| sama_nomor(n, &r.quoted.sender));
+            !pereaksi_bot_lain && !target_bot_lain
+        })
+        .filter(|r| {
+            // Satu reaksi terlihat semua pipeline; satu yang dispatch.
+            klaim_react_trigger(
+                &format!(
+                    "{}|{}|{}|{}",
+                    caller.chat, r.command, r.quoted.id, caller.sender
+                ),
+                now_ms,
+            )
+        });
+        let react_trigger = react.is_some();
+        if let Some(r) = react {
+            let prefix = self
+                .parse_opts
+                .prefixes
+                .iter()
+                .find(|p| !p.is_empty())
+                .map(String::as_str)
+                .unwrap_or(".");
+            body = format!("{prefix}{}", r.command);
+            has_body = true;
+            caller.quoted = Some(r.quoted);
+        }
         let wire = wire_type_of(&m.message);
         let lyric_custom_media = if !has_body && matches!(wire, "imageMessage" | "documentMessage")
         {
@@ -682,8 +726,11 @@ impl Pipeline {
         );
 
         // Semua pesan ber-body mendapat +15 EXP sebelum gate apa pun.
-        // Notifikasi level-up memakai teks.
-        self.tambah_exp_pesan(m, &caller, &body).await;
+        // Notifikasi level-up memakai teks. Reaksi pemicu dikecualikan:
+        // cabut-pasang reaksi tidak boleh jadi ladang EXP.
+        if !react_trigger {
+            self.tambah_exp_pesan(m, &caller, &body).await;
+        }
 
         // Roster dimuat SEBELUM gate grup supaya `isBotAdmin` (yang menentukan
         // boleh/tidaknya bot menghapus pesan) benar, dan supaya plugin pertama
@@ -710,8 +757,10 @@ impl Pipeline {
         // --- Gate 1: rantai proteksi grup -----------------------------------
         // Dijalankan untuk setiap pesan grup, sebelum command apa pun. Ini
         // yang membuat `DeleteAndStop` masuk akal: pesan sudah hilang dari
-        // grup sebelum plugin pernah melihatnya.
-        if caller.is_group {
+        // grup sebelum plugin pernah melihatnya. Trigger reaksi dikecualikan:
+        // body sintesisnya bukan teks user, jadi antispam/slowmode/anticustom
+        // tidak boleh menghukum pereaksi; permission plugin tetap di router.
+        if caller.is_group && !react_trigger {
             let entry_aktif = self
                 .ctx
                 .group_with(&caller.chat, pipeline_gate::group_has_active_gates);
@@ -948,8 +997,9 @@ impl Pipeline {
 
         // --- Gate 2: rate limiter spam --------------------------------------
         // Hanya untuk command; answer handler sudah selesai di atas. Hanya
-        // untuk yang bukan owner/premium — dicek di `is_spamming`.
-        if parsed.is_command {
+        // untuk yang bukan owner/premium — dicek di `is_spamming`. Trigger
+        // reaksi tidak mengonsumsi poin spam command.
+        if parsed.is_command && !react_trigger {
             let spam_key = format!("{}_{}", self.bot_id, caller.sender);
             if is_spamming(
                 &mut self.spam.lock().unwrap_or_else(|e| e.into_inner()),
@@ -991,8 +1041,12 @@ impl Pipeline {
                 .gates
                 .begin_command(&caller, cmd_key, meta.cooldown, now_ms)
             else {
-                self.kirim_reaksi_status(&caller.chat, &message_key_of(m), REAKSI_LIMIT)
-                    .await;
+                // Reaksi status ke stanza reaksi tidak terlihat; trigger
+                // reaksi yang ditolak diam saja.
+                if !react_trigger {
+                    self.kirim_reaksi_status(&caller.chat, &message_key_of(m), REAKSI_LIMIT)
+                        .await;
+                }
                 return Ok(Outcome::CooldownBlocked);
             };
             command_permit = Some(permit);
@@ -1007,6 +1061,9 @@ impl Pipeline {
             let energy =
                 self.charge_energi_store(&caller, meta, &energi, &self.cap_energi_overrides());
             if !energy.allowed {
+                if react_trigger {
+                    return Ok(Outcome::EnergiDenied);
+                }
                 self.kirim_reaksi_status(&caller.chat, &message_key_of(m), REAKSI_LIMIT)
                     .await;
                 let teks = oktz_core::i18n::text(
@@ -1021,13 +1078,15 @@ impl Pipeline {
                 return Ok(Outcome::EnergiDenied);
             }
 
-            self.kirim_reaksi_status(&caller.chat, &message_key_of(m), REAKSI_PROSES)
-                .await;
-            reaksi_dimulai = true;
+            if !react_trigger {
+                self.kirim_reaksi_status(&caller.chat, &message_key_of(m), REAKSI_PROSES)
+                    .await;
+                reaksi_dimulai = true;
+            }
 
             // Composing sebelum plugin jalan. Setting store menang; tanpa
             // setting, default `true`.
-            if self.ctx.setting("autoTyping").as_bool().unwrap_or(true) {
+            if !react_trigger && self.ctx.setting("autoTyping").as_bool().unwrap_or(true) {
                 let chat = caller.chat.clone();
                 let _ = self
                     .sock_block(move |s| s.presence("composing", &chat))
@@ -1046,6 +1105,12 @@ impl Pipeline {
             // Baca+reset tanda panik plugin — jendela antar route sempit,
             // salah label ✕ hanya kosmetik (lihat ponytail di PLUGIN_GAGAL).
             let plugin_gagal = PLUGIN_GAGAL.swap(false, std::sync::atomic::Ordering::Relaxed);
+            // Trigger reaksi yang ditolak permission/mode diam saja: member
+            // biasa yang iseng react 🗑/👙 tidak boleh memancing bot
+            // mengirim teks penolakan ke grup.
+            if react_trigger && !matches!(decision, Decision::Handled(_)) {
+                return Ok(Outcome::Denied);
+            }
             let reply = decision_to_reply_lang(&decision, &self.ctx.lang_for(&caller.chat));
 
             // --- Tulis mutasi SEBELUM balasan dikirim --------------------
@@ -1098,6 +1163,12 @@ impl Pipeline {
             }
 
             let mut target = reply_target(m, &caller.sender);
+            if react_trigger {
+                // Jangan quote stanza reaksi: tidak terlihat di klien dan
+                // render varian bisa menempelkan kutipan aneh.
+                target.quote = None;
+                target.trigger_message = None;
+            }
             let reply = buang_reaksi(reply);
             // `Reply::Sequence`/`Reply::Reaction` bersarang dikirim berurutan
             // oleh satu jalur rekursif; balasan lain tetap satu render + satu

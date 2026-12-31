@@ -1452,6 +1452,28 @@ impl Pipeline {
             .insert(self.session_scope.clone(), Arc::downgrade(self));
     }
 
+    /// Nomor bot + pemilik jadibot pipeline LAIN yang hidup di proses ini.
+    /// React-to-trigger memakainya supaya reaksi dari bot sebelah tidak
+    /// memicu command, dan 👙 ke pesan bot/jadibot-owner sebelah tidak
+    /// dieksekusi pipeline ini (plugin hanya tahu bot-nya sendiri).
+    pub(super) fn nomor_bot_lain(&self) -> Vec<String> {
+        let map = PENGIRIM.lock().unwrap_or_else(|e| e.into_inner());
+        let mut out = Vec::new();
+        for (scope, weak) in map.iter() {
+            if scope == &self.session_scope {
+                continue;
+            }
+            if let Some(p) = weak.upgrade() {
+                out.push(p.bot_id.clone());
+                out.extend(p.bot_jids());
+                if !p.plugin_src.jadibot_owner.is_empty() {
+                    out.push(p.plugin_src.jadibot_owner.clone());
+                }
+            }
+        }
+        out
+    }
+
     /// Segarkan cache membership bila basi/`force`. Query gagal atau client
     /// tidak ada = UNKNOWN per sisi, bukan kosong.
     async fn segarkan_membership(&self, force: bool) {

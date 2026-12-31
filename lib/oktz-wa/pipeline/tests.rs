@@ -7498,6 +7498,158 @@ fn reaksi_konstanta_emoji_persis() {
     assert_eq!(REAKSI_LIMIT, "\u{23f1}\u{fe0f}");
 }
 
+/// Pesan reaksi inbound: `sender` me-react `emoji` ke pesan `target_id`
+/// milik `target_sender` di `chat`.
+fn inbound_reaksi(
+    emoji: &str,
+    sender: &str,
+    chat: &str,
+    is_group: bool,
+    target_id: &str,
+    target_sender: &str,
+) -> InboundMessage {
+    let mut key = wa::MessageKey::default();
+    key.remote_jid = Some(chat.to_string());
+    key.from_me = Some(false);
+    key.id = Some(target_id.to_string());
+    key.participant = Some(target_sender.to_string());
+    let mut reaksi = wa::message::ReactionMessage::default();
+    reaksi.key = MessageField::some(key);
+    reaksi.text = Some(emoji.to_string());
+    let mut message = wa::Message::default();
+    message.reaction_message = MessageField::some(reaksi);
+    let source = MessageSource {
+        chat: chat.parse().unwrap(),
+        sender: sender.parse().unwrap(),
+        is_group,
+        ..Default::default()
+    };
+    let info = MessageInfo {
+        source,
+        id: format!("REACT-{target_id}-{emoji}").into(),
+        ..Default::default()
+    };
+    InboundMessage::builder()
+        .message(Arc::new(message))
+        .info(Arc::new(info))
+        .build()
+}
+
+/// Lookup delete+kick yang menggemakan quoted target yang diterimanya.
+fn react_trigger_lookup(is_admin: bool) -> PluginLookup {
+    let buat = |name: &'static str| {
+        Arc::new(PluginEntry {
+            meta: oktz_plugin_api::meta::PluginMeta {
+                name: name.into(),
+                category: "group".into(),
+                is_group: true,
+                is_admin,
+                ..Default::default()
+            },
+            handler: Arc::new(move |c: Ctx| {
+                let q = c.quoted().expect("trigger reaksi wajib membawa quoted");
+                Reply::text(format!("{name}:{}:{}", q.id, q.sender))
+            }),
+        })
+    };
+    let (del, kick) = (buat("delete"), buat("kick"));
+    Arc::new(move |cmd| match cmd {
+        "delete" => Some(del.clone()),
+        "kick" => Some(kick.clone()),
+        _ => None,
+    })
+}
+
+#[tokio::test]
+async fn react_sampah_memicu_delete_dan_bikini_memicu_kick() {
+    let (p, s) = pipeline_for(EMPTY_STORE, react_trigger_lookup(false));
+    // 🗑️ dengan variation selector harus tetap kena.
+    let m = inbound_reaksi(
+        "🗑️",
+        MEMBER,
+        GROUP,
+        true,
+        "TARGET1",
+        "628999@s.whatsapp.net",
+    );
+    assert_eq!(p.process(&m, 1_000).await.unwrap(), Outcome::Sent);
+    let m = inbound_reaksi(
+        "👙",
+        MEMBER,
+        GROUP,
+        true,
+        "TARGET2",
+        "628888@s.whatsapp.net",
+    );
+    assert_eq!(p.process(&m, 2_000).await.unwrap(), Outcome::Sent);
+    assert_eq!(
+        s.texts(),
+        vec![
+            format!("{GROUP}: delete:TARGET1:628999@s.whatsapp.net"),
+            format!("{GROUP}: kick:TARGET2:628888@s.whatsapp.net"),
+        ]
+    );
+    // Tanpa reaksi status proses/selesai ke stanza reaksi.
+    assert!(s.reacted().is_empty(), "{:?}", s.reacted());
+}
+
+#[tokio::test]
+async fn react_cabut_emoji_lain_dan_privat_tidak_memicu() {
+    let (p, s) = pipeline_for(EMPTY_STORE, react_trigger_lookup(false));
+    for (emoji, chat, is_group) in [
+        ("", GROUP, true),               // reaksi dicabut
+        ("❤️", GROUP, true),             // emoji bukan trigger
+        ("🗑", MEMBER, false),            // bukan grup
+        ("🗑", "status@broadcast", true), // status: is_group true, bukan grup asli
+    ] {
+        let m = inbound_reaksi(
+            emoji,
+            MEMBER,
+            chat,
+            is_group,
+            "TARGET1",
+            "628999@s.whatsapp.net",
+        );
+        assert_eq!(
+            p.process(&m, 1_000).await.unwrap(),
+            Outcome::NoBody,
+            "emoji {emoji:?} chat {chat}"
+        );
+    }
+    assert!(s.texts().is_empty());
+}
+
+#[test]
+fn klaim_react_trigger_satu_kali_per_ttl() {
+    assert!(klaim_react_trigger("uji|kick|T1|628111", 1_000));
+    assert!(!klaim_react_trigger("uji|kick|T1|628111", 2_000));
+    // Pereaksi/command lain bukan claim yang sama.
+    assert!(klaim_react_trigger("uji|kick|T1|628222", 2_000));
+    assert!(klaim_react_trigger("uji|delete|T1|628111", 2_000));
+    // Lewat TTL boleh lagi.
+    assert!(klaim_react_trigger("uji|kick|T1|628111", 31_001));
+    assert!(sama_nomor("628111", "628111:5@s.whatsapp.net"));
+    assert!(!sama_nomor("628111", "628222@s.whatsapp.net"));
+    assert!(!sama_nomor("", ""));
+}
+
+#[tokio::test]
+async fn react_trigger_ditolak_permission_diam_tanpa_teks() {
+    // Plugin is_admin, pereaksi member biasa bukan admin/owner.
+    let (p, s) = pipeline_for(EMPTY_STORE, react_trigger_lookup(true));
+    let m = inbound_reaksi(
+        "👙",
+        MEMBER,
+        GROUP,
+        true,
+        "TARGET1",
+        "628999@s.whatsapp.net",
+    );
+    assert_eq!(p.process(&m, 1_000).await.unwrap(), Outcome::Denied);
+    assert!(s.texts().is_empty(), "{:?}", s.texts());
+    assert!(s.reacted().is_empty(), "{:?}", s.reacted());
+}
+
 #[tokio::test]
 async fn reaksi_command_sukses_mengirim_proses_lalu_selesai() {
     let plugin = TestPlugin::with_reply(Reply::text("pong"));

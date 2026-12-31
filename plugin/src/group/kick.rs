@@ -36,7 +36,25 @@ fn no_target(prefix: &str) -> String {
 
 const CANT_KICK_SELF: &str = "❌ *ɢᴀɢᴀʟ*\n\n> Tidak bisa kick diri sendiri!";
 const NOT_IN_GROUP: &str = "❌ *ɢᴀɢᴀʟ*\n\n> User tidak ditemukan dalam grup!";
-const CANT_KICK_ADMIN: &str = "❌ *ɢᴀɢᴀʟ*\n\n> Tidak bisa kick admin grup!";
+/// Pembuat grup (superadmin): server WA menolak remove-nya oleh admin lain.
+const CANT_KICK_CREATOR: &str = "❌ *ɢᴀɢᴀʟ*\n\n> Tidak bisa kick pembuat grup!";
+const CANT_KICK_OWNER: &str = "❌ *ɢᴀɢᴀʟ*\n\n> Tidak bisa kick owner bot!";
+const CANT_KICK_BOT: &str = "❌ *ɢᴀɢᴀʟ*\n\n> Tidak bisa kick bot sendiri!";
+
+/// Target adalah owner bot (config/db/setting) atau pemilik sesi jadibot.
+/// Dicek pada wire JID maupun PN peserta: grup LID menyimpan keduanya.
+fn target_is_bot_owner(ctx: &Ctx, p: &Participant) -> bool {
+    let mut nomor = vec![oktz_plugin_api::registry::jid_user(&p.jid)];
+    if let Some(pn) = p.phone_number() {
+        nomor.push(oktz_plugin_api::registry::jid_user(pn));
+    }
+    nomor.iter().any(|n| {
+        !n.is_empty()
+            && (crate::cek::cekowner::is_owner_gate(ctx, n)
+                || (!ctx.jadibot_owner.is_empty()
+                    && oktz_plugin_api::registry::jid_user(&ctx.jadibot_owner) == *n))
+    })
+}
 
 #[plugin(
     name = "kick",
@@ -74,8 +92,19 @@ pub fn kick(ctx: Ctx) -> Reply {
         return Reply::text(CANT_KICK_SELF);
     }
 
-    if p.is_admin {
-        return Reply::text(CANT_KICK_ADMIN);
+    // Admin biasa BOLEH di-kick admin lain. Yang dikecualikan hanya
+    // pembuat grup (superadmin, server WA menolak remove-nya), owner bot,
+    // dan bot sendiri.
+    if p.is_owner {
+        return Reply::text(CANT_KICK_CREATOR);
+    }
+    if target_is_bot_owner(&ctx, p) {
+        return Reply::text(CANT_KICK_OWNER);
+    }
+    if !ctx.bot_number.is_empty()
+        && is_same_group_member(&ctx.roster.participants, &target, &ctx.bot_number)
+    {
+        return Reply::text(CANT_KICK_BOT);
     }
 
     // Keluarkan, lalu lapor dengan mention.
@@ -294,9 +323,55 @@ mod tests {
     }
 
     #[test]
-    fn an_admin_target_is_refused() {
-        let r = (find("kick").unwrap().handler)(ctx_with(Some("628999@s.whatsapp.net"), true));
-        assert_eq!(body(&r), CANT_KICK_ADMIN);
+    fn an_admin_target_is_kicked_like_a_member() {
+        let sock = Arc::new(StubSock::default());
+        let r = (find("kick").unwrap().handler)(ctx_with_sock(
+            Some("628999@s.whatsapp.net"),
+            true,
+            sock.clone(),
+        ));
+        assert_eq!(body(&r), "✅ @628999 telah dikeluarkan dari grup ini.");
+        assert_eq!(sock.seen.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn the_group_creator_is_refused() {
+        let mut ctx = ctx_with(Some("628999@s.whatsapp.net"), true);
+        ctx.roster.participants[1].is_owner = true;
+        let r = (find("kick").unwrap().handler)(ctx);
+        assert_eq!(body(&r), CANT_KICK_CREATOR);
+    }
+
+    #[test]
+    fn the_bot_owner_is_refused_even_as_plain_member() {
+        let mut cfg = oktz_plugin_api::config::Runtime::default();
+        cfg.owner.number = vec!["628999".into()];
+        let ctx = Ctx {
+            config: Arc::new(cfg),
+            ..ctx_with(Some("628999@s.whatsapp.net"), false)
+        };
+        let r = (find("kick").unwrap().handler)(ctx);
+        assert_eq!(body(&r), CANT_KICK_OWNER);
+    }
+
+    #[test]
+    fn the_jadibot_owner_is_refused() {
+        let ctx = Ctx {
+            jadibot_owner: "628999".into(),
+            ..ctx_with(Some("628999@s.whatsapp.net"), false)
+        };
+        let r = (find("kick").unwrap().handler)(ctx);
+        assert_eq!(body(&r), CANT_KICK_OWNER);
+    }
+
+    #[test]
+    fn the_bot_itself_is_refused() {
+        let ctx = Ctx {
+            bot_number: "628999@s.whatsapp.net".into(),
+            ..ctx_with(Some("628999@s.whatsapp.net"), true)
+        };
+        let r = (find("kick").unwrap().handler)(ctx);
+        assert_eq!(body(&r), CANT_KICK_BOT);
     }
 
     #[test]
