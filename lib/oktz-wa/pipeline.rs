@@ -134,11 +134,12 @@ pub use self::sender::{
     AddressingBox, ClientSender, MessageSender, SendBox, SendMessageBox, SentMessage,
 };
 pub use self::store::{
-    LegacyRemote, MigrationReport, RemoteStoreRow, StoreContext, StoreWriteError, apply_set_group,
-    apply_set_user, capprem_from, cleanup_legacy_files, group_bot_mode_from, group_overrides_from,
-    group_state_from, iso_utc, kunci_bot, load_remote_legacy, migrate_legacy_db, mode_for_bot,
-    mode_settings_for_bot, mode_settings_from, normalisasi_nomor, only_gc_for, only_gc_key,
-    only_pc_for, only_pc_key, public_groups_for, self_groups_for, user_state_from,
+    HasilHapusGrupGithub, LegacyRemote, MigrationReport, RemoteStoreRow, StoreContext,
+    StoreWriteError, apply_set_group, apply_set_user, capprem_from, cleanup_legacy_files,
+    group_bot_mode_from, group_overrides_from, group_state_from, iso_utc, kunci_bot,
+    load_remote_legacy, migrate_legacy_db, mode_for_bot, mode_settings_for_bot, mode_settings_from,
+    normalisasi_nomor, only_gc_for, only_gc_key, only_pc_for, only_pc_key, public_groups_for,
+    self_groups_for, user_state_from,
 };
 
 /// Hasil satu pesan masuk — dipakai test untuk memastikan tahap mana yang menahan.
@@ -248,6 +249,12 @@ pub struct Pipeline {
     boot_ms: std::sync::atomic::AtomicI64,
     last_sweep_ms: std::sync::atomic::AtomicI64,
     jadibot: Option<Arc<crate::jadibot::JadibotManager>>,
+    /// Scope sesi unik: `"main"` atau `"main:jadibot:<owner>:<number>"`.
+    /// Kunci registry pengirim ghwatch; beda dari `bot_id` yang bisa
+    /// fallback tanpa digit dan menabrak kunci bot utama.
+    session_scope: String,
+    /// Cache membership grup/saluran bot ini untuk dispatch ghwatch.
+    gh_membership: Mutex<Option<github_monitor::MembershipCache>>,
     send_throttle: SendThrottle,
     /// Status pembatasan akun dari server. Dibaca jalur kirim supaya retry saat
     /// 402/463 berhenti sendiri.
@@ -322,6 +329,8 @@ impl Pipeline {
             boot_ms: std::sync::atomic::AtomicI64::new(0),
             last_sweep_ms: std::sync::atomic::AtomicI64::new(0),
             jadibot: None,
+            session_scope: "main".to_string(),
+            gh_membership: Mutex::new(None),
             send_throttle: SendThrottle::new(),
             ban: Arc::new(crate::ban::BanState::new()),
             exp_pending: Mutex::new(HashMap::new()),
@@ -370,6 +379,11 @@ impl Pipeline {
 
     pub fn with_jadibot_owner(mut self, owner: impl Into<String>) -> Self {
         self.plugin_src.jadibot_owner = owner.into();
+        self
+    }
+
+    pub fn with_session_scope(mut self, scope: impl Into<String>) -> Self {
+        self.session_scope = scope.into();
         self
     }
 

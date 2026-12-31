@@ -114,6 +114,18 @@ struct KeyValueRow {
 }
 
 #[derive(QueryableByName)]
+struct JadibotSessionRow {
+    #[diesel(sql_type = Text)]
+    owner_key: String,
+    #[diesel(sql_type = Text)]
+    number_key: String,
+    #[diesel(sql_type = Text)]
+    session_scope: String,
+    #[diesel(sql_type = Nullable<Text>)]
+    status: Option<String>,
+}
+
+#[derive(QueryableByName)]
 struct InvRow {
     #[diesel(sql_type = Text)]
     item: String,
@@ -1242,17 +1254,35 @@ pub(super) fn settings_snapshot(
             }),
         );
     }
-    let jadibot_s: Vec<KeyValueRow> = diesel::sql_query(
-        "SELECT owner_key || '\u{1f}' || number_key AS \"key\", status AS value FROM jadibot_sessions",
+    // `scope` wajib keluar: tanpa itu hapus entri sesi (stop jadibot) tidak
+    // pernah cocok dan sweep grup ghwatch menuntut registrasi selamanya.
+    // Baris `deleted=1` (tombstone merge Turso) bukan sesi hidup.
+    let jadibot_s: Vec<JadibotSessionRow> = diesel::sql_query(
+        "SELECT owner_key, number_key, session_scope, status FROM jadibot_sessions WHERE deleted = 0",
     )
     .load(conn)
     .map_err(|e| e.to_string())?;
     if !jadibot_s.is_empty() {
         let arr: Vec<Value> = jadibot_s
             .into_iter()
-            .filter_map(|r| {
-                let (owner, number) = r.key.split_once('\u{1f}')?;
-                Some(serde_json::json!({"owner": owner, "number": number, "status": r.value}))
+            .map(|r| {
+                let mut e = serde_json::json!({
+                    "owner": r.owner_key,
+                    "number": r.number_key,
+                    "status": r.status,
+                });
+                // Scope legacy tak berbentuk `main:jadibot:<owner>:<number>`
+                // (mis. default import "main:jadibot") dibuang supaya caller
+                // menurunkan scope dari owner+number seperti jalur lama.
+                let scope_valid = r
+                    .session_scope
+                    .strip_prefix("main:jadibot:")
+                    .and_then(|sisa| sisa.split_once(':'))
+                    .is_some_and(|(o, n)| !o.is_empty() && !n.is_empty() && !n.contains(':'));
+                if scope_valid {
+                    e["scope"] = Value::String(r.session_scope);
+                }
+                e
             })
             .collect();
         s.insert("jadibotSessions".into(), Value::Array(arr));

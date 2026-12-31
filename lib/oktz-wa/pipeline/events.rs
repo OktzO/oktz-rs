@@ -286,6 +286,8 @@ impl Pipeline {
     /// → `tx`-nya hilang → task lama keluar dari [`Pipeline::run`]. Kalau tidak,
     /// dua loop hidup dan satu pesan dibalas dua kali.
     pub fn attach(self: &Arc<Self>, client: &Arc<Client>) {
+        // Registry pengirim ghwatch: dispatch memilih bot yang join tujuan.
+        self.daftar_pengirim_ghwatch();
         let (tx, rx) = whatsapp_rust::async_channel::bounded(Self::INGEST_CAPACITY);
         let (grup_tx, grup_rx) = whatsapp_rust::async_channel::bounded(Self::INGEST_CAPACITY);
         let (spr_tx, spr_rx) = whatsapp_rust::async_channel::bounded(Self::INGEST_CAPACITY);
@@ -338,9 +340,9 @@ impl Pipeline {
             tasks.push(tokio::spawn(
                 Arc::clone(&this).run_exp_flush(Self::SELF_FLUSH_IDLE_TICKS),
             ));
-            if this.plugin_src.jadibot_owner.is_empty() {
-                tasks.push(tokio::spawn(Arc::clone(&this).run_github_monitor()));
-            }
+            // Semua pipeline spawn monitor; lock proses-wide di dalamnya
+            // memastikan tepat satu poller logis per siklus.
+            tasks.push(tokio::spawn(Arc::clone(&this).run_github_monitor()));
         });
         self.worker_tasks
             .lock()

@@ -408,6 +408,27 @@ impl JadibotManager {
     }
 }
 
+/// Entri `jadibotSessions` milik `scope`? Cocok lewat field `scope`, atau
+/// owner+number turunan scope untuk entri lama/tanpa scope (read relasional
+/// lama membuang scope; tanpa ini entri tidak pernah terhapus saat stop).
+fn entri_sesi_sama(e: &Value, scope: &str) -> bool {
+    if e.get("scope").and_then(Value::as_str) == Some(scope) {
+        return true;
+    }
+    let Some((owner, number)) = pecah_scope(scope) else {
+        return false;
+    };
+    let sama = |kunci: &str, target: &str| {
+        let ada = e
+            .get(kunci)
+            .and_then(Value::as_str)
+            .map(crate::pipeline::normalisasi_nomor)
+            .unwrap_or_default();
+        !ada.is_empty() && ada == crate::pipeline::normalisasi_nomor(target)
+    };
+    sama("owner", owner) && sama("number", number)
+}
+
 fn simpan_entri(ctx: &StoreContext, tulis: &Mutex<()>, owner: &str, number: &str, scope: &str) {
     let _g = tulis.lock().unwrap_or_else(|e| e.into_inner());
     let sekarang = crate::bot::now_ms();
@@ -417,7 +438,7 @@ fn simpan_entri(ctx: &StoreContext, tulis: &Mutex<()>, owner: &str, number: &str
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
-    arr.retain(|e| e.get("scope").and_then(Value::as_str) != Some(scope));
+    arr.retain(|e| !entri_sesi_sama(e, scope));
     arr.push(json!({
         "owner": owner,
         "number": number,
@@ -448,7 +469,7 @@ fn hapus_entri(ctx: &StoreContext, tulis: &Mutex<()>, scope: &str) -> bool {
     };
     let baru: Vec<Value> = arr
         .iter()
-        .filter(|e| e.get("scope").and_then(Value::as_str) != Some(scope))
+        .filter(|e| !entri_sesi_sama(e, scope))
         .cloned()
         .collect();
     if baru.len() == arr.len() {
@@ -2668,6 +2689,65 @@ mod tests {
             })
             .unwrap_or_default();
         assert_eq!(scopes, vec!["main:jadibot:6281:6283".to_string()]);
+    }
+
+    #[test]
+    fn simpan_dan_hapus_entri_relational_scope_keluar_dan_terhapus() {
+        // Mode produksi relasional: read lama membuang `scope`, jadi
+        // hapus_entri tidak pernah cocok dan entri sesi menumpuk selamanya.
+        static SEQ: AtomicUsize = AtomicUsize::new(0);
+        let n = SEQ.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("oktz-jadibot-rel-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let ctx = Arc::new(StoreContext::open_relational(&dir.join("settings.json")).unwrap());
+        let m = JadibotManager::baru(ctx, None);
+        m.simpan_entri("6281", "6282", "main:jadibot:6281:6282");
+        m.simpan_entri("6281", "6283", "main:jadibot:6281:6283");
+
+        let arr = m.ctx.settings_entry()["jadibotSessions"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        assert_eq!(arr.len(), 2, "dua entri tersimpan: {arr:?}");
+        assert!(
+            arr.iter()
+                .any(|e| e["scope"] == json!("main:jadibot:6281:6282")),
+            "scope keluar dari read relasional: {arr:?}"
+        );
+
+        assert!(m.hapus_entri("main:jadibot:6281:6282"));
+        let arr = m.ctx.settings_entry()["jadibotSessions"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        assert_eq!(arr.len(), 1, "entri lain utuh: {arr:?}");
+        assert_eq!(arr[0]["number"], json!("6283"));
+        assert_eq!(arr[0]["scope"], json!("main:jadibot:6281:6283"));
+        assert!(!m.hapus_entri("main:jadibot:6281:6282"), "sudah hilang");
+
+        // Entri lama tanpa scope (import default "main:jadibot") tetap
+        // terhapus lewat owner+number turunan scope.
+        m.ctx
+            .apply(
+                &[oktz_plugin_api::Mutation::SetSetting {
+                    key: "jadibotSessions".into(),
+                    value: json!([
+                        {"owner": "6281", "number": "6283", "scope": "main:jadibot:6281:6283"},
+                        {"owner": "6281", "number": "6284"}
+                    ]),
+                }],
+                2,
+            )
+            .unwrap();
+        assert!(m.hapus_entri("main:jadibot:6281:6284"));
+        let arr = m.ctx.settings_entry()["jadibotSessions"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        assert_eq!(arr.len(), 1, "hanya entri tanpa scope yang hilang: {arr:?}");
+        assert_eq!(arr[0]["number"], json!("6283"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]

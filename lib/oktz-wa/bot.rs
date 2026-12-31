@@ -778,6 +778,7 @@ impl PipelineWiring {
                     )
                     .with_process_control(self.proses.clone())
                     .with_jadibot_owner(jadibot_owner)
+                    .with_session_scope(self.session_scope.clone())
                     .with_identity(self.identity.clone())
                     .with_http(Arc::new(UreqHttp::new()))
                     .with_owner_store(self.db_owners.clone())

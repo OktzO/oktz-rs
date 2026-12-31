@@ -469,6 +469,45 @@ fn normalize_sidecar(v: Value) -> Value {
     }
 }
 
+/// Hasil [`StoreContext::hapus_grup_github_monitor`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HasilHapusGrupGithub {
+    /// Grup yang benar-benar terhapus dari config.
+    Dihapus(Vec<String>),
+    /// Tidak ada grup sasaran di config segar; tidak ada tulisan.
+    TidakBerubah,
+    /// Config masih format legacy `chats`: penghapusan dibatalkan karena
+    /// jalur replace/import hanya membaca `groups`/`repos` dan bisa
+    /// menghapus grup legacy lain.
+    LegacyChats,
+}
+
+/// Hapus satu grup dari `groups` + semua `repos.*.groups`, prune repo
+/// kosong. Grup/repo/saluran lain tidak disentuh.
+fn hapus_grup_dari_config(monitor: &mut Value, grup: &str) -> bool {
+    let mut berubah = false;
+    if let Some(obj) = monitor.get_mut("groups").and_then(Value::as_object_mut) {
+        berubah |= obj.remove(grup).is_some();
+    }
+    if let Some(repos) = monitor.get_mut("repos").and_then(Value::as_object_mut) {
+        let mut repo_kosong = Vec::new();
+        for (repo, cfg) in repos.iter_mut() {
+            if let Some(groups) = cfg.get_mut("groups").and_then(Value::as_object_mut) {
+                berubah |= groups.remove(grup).is_some();
+                if groups.is_empty() {
+                    repo_kosong.push(repo.clone());
+                }
+            }
+        }
+        // Prune repo kosong ikut tulisan bila grup memang terhapus, tapi
+        // repo yang sudah kosong sebelumnya bukan bukti grup terhapus.
+        for repo in repo_kosong {
+            repos.remove(&repo);
+        }
+    }
+    berubah
+}
+
 impl StoreContext {
     pub fn new(store: Arc<JsonStore>) -> Self {
         let path = store.path().to_path_buf();
@@ -787,6 +826,12 @@ impl StoreContext {
             return Ok(0);
         }
         let _write = self.write_lock.lock().unwrap_or_else(|e| e.into_inner());
+        self.apply_locked(mutations, now_ms)
+    }
+
+    /// `apply` dengan `write_lock` sudah dipegang pemanggil (operasi
+    /// baca-ubah-tulis atomik). Jangan panggil tanpa lock itu.
+    fn apply_locked(&self, mutations: &[Mutation], now_ms: i64) -> Result<usize, StoreWriteError> {
         if let Some(rel) = &self.relational {
             return self.apply_relational(rel, mutations, now_ms);
         }
@@ -846,6 +891,45 @@ impl StoreContext {
         self.dirty.store(true, std::sync::atomic::Ordering::Release);
         *self.totals.lock().unwrap_or_else(|e| e.into_inner()) = None;
         Ok(mutations.len())
+    }
+
+    /// Hapus grup dari config `githubMonitor` secara atomik: baca segar,
+    /// ubah, tulis lewat jalur `SetSetting` existing, semua di bawah
+    /// `write_lock` yang sama dengan `apply` — edit `.ghwatch` yang masuk
+    /// di antaranya tidak tertimpa snapshot lama.
+    pub fn hapus_grup_github_monitor(
+        &self,
+        grup: &[String],
+        now_ms: i64,
+    ) -> Result<HasilHapusGrupGithub, StoreWriteError> {
+        let _write = self.write_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let mut monitor = self.setting("githubMonitor");
+        // `chats: {}` kosong tidak memuat grup legacy apa pun; hanya chats
+        // non-kosong (atau bentuk tak dikenal) yang membatalkan.
+        let legacy_chats = match monitor.get("chats") {
+            None => false,
+            Some(Value::Object(m)) => !m.is_empty(),
+            Some(_) => true,
+        };
+        if legacy_chats {
+            return Ok(HasilHapusGrupGithub::LegacyChats);
+        }
+        let dihapus: Vec<String> = grup
+            .iter()
+            .filter(|jid| hapus_grup_dari_config(&mut monitor, jid))
+            .cloned()
+            .collect();
+        if dihapus.is_empty() {
+            return Ok(HasilHapusGrupGithub::TidakBerubah);
+        }
+        self.apply_locked(
+            &[Mutation::SetSetting {
+                key: "githubMonitor".into(),
+                value: monitor,
+            }],
+            now_ms,
+        )?;
+        Ok(HasilHapusGrupGithub::Dihapus(dihapus))
     }
 
     pub async fn apply_async(

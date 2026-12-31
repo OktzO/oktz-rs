@@ -9052,6 +9052,58 @@ fn settings_collections_relational_roundtrip_and_rows() {
 }
 
 #[test]
+fn jadibot_sessions_relational_scope_keluar_deleted_diabaikan() {
+    use diesel::RunQueryDsl as _;
+    let dir = std::env::temp_dir().join(format!("oktz-rel-jadibot-sesi-{}", n()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let settings = dir.join("settings.json");
+    let ctx = StoreContext::open_relational(&settings).unwrap();
+    ctx.apply(
+        &[Mutation::SetSetting {
+            key: "jadibotSessions".into(),
+            value: json!([
+                {"owner": "628111", "number": "628222", "scope": "main:jadibot:628111:628222", "status": "active"},
+                {"owner": "628111", "number": "628333", "status": "active"}
+            ]),
+        }],
+        10,
+    )
+    .unwrap();
+    let s = ctx.settings_entry();
+    let arr = s["jadibotSessions"].as_array().unwrap();
+    assert_eq!(arr.len(), 2);
+    assert_eq!(arr[0]["scope"], json!("main:jadibot:628111:628222"));
+    // Scope legacy tak valid (default import) tidak dikeluarkan; caller
+    // menurunkan dari owner+number.
+    assert!(
+        arr[1].get("scope").is_none(),
+        "scope legacy dibuang: {arr:?}"
+    );
+
+    // Tombstone deleted=1 hasil merge Turso bukan sesi hidup.
+    let db = dir.join("oktz.db");
+    let mut conn =
+        <diesel::sqlite::SqliteConnection as diesel::Connection>::establish(db.to_str().unwrap())
+            .unwrap();
+    diesel::sql_query(
+        "INSERT INTO jadibot_sessions (owner_key, number_key, session_scope, status, created_at, updated_at, revision, deleted, origin) \
+         VALUES ('628111', '628444', 'main:jadibot:628111:628444', 'active', 1, 1, 1, 1, 'turso')",
+    )
+    .execute(&mut conn)
+    .unwrap();
+    drop(conn);
+    let reopened = StoreContext::open_relational(&settings).unwrap();
+    let arr = reopened.settings_entry()["jadibotSessions"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    assert_eq!(arr.len(), 2, "baris deleted=1 diabaikan: {arr:?}");
+    assert!(arr.iter().all(|e| e["number"] != json!("628444")));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn github_monitor_multi_watch_roundtrip_and_state_sidecar() {
     let dir = std::env::temp_dir().join(format!("oktz-rel-gh-{}", n()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -9183,6 +9235,137 @@ fn github_monitor_replace_diff_id_stabil_dan_tombstone() {
             .unwrap();
     assert_eq!(keys.len(), 1, "satu entri outbox watch");
     assert_eq!(keys[0].row_key, "repo=a/b\u{1f}chat_jid=120363@g.us");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn hapus_grup_github_monitor_atomik_dan_legacy_ditolak() {
+    let dir = std::env::temp_dir().join(format!("oktz-rel-gh-hapus-{}", n()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let settings = dir.join("settings.json");
+    let ctx = StoreContext::open_relational(&settings).unwrap();
+    ctx.apply(
+        &[Mutation::SetSetting {
+            key: "githubMonitor".into(),
+            value: json!({
+                "groups": {
+                    "1@g.us": {"enabled": true},
+                    "2@g.us": {"enabled": false}
+                },
+                "repos": {
+                    "a/b": {"groups": {
+                        "1@g.us": {"intervalMs": 300000, "channels": ["9@newsletter"]},
+                        "2@g.us": {"intervalMs": 600000, "channels": []}
+                    }},
+                    "c/d": {"groups": {
+                        "1@g.us": {"intervalMs": 300000, "channels": []}
+                    }}
+                }
+            }),
+        }],
+        10,
+    )
+    .unwrap();
+
+    // Grup sasaran hilang, grup/repo/saluran lain utuh, repo kosong prune.
+    let hasil = ctx
+        .hapus_grup_github_monitor(&["1@g.us".to_string()], 20)
+        .unwrap();
+    assert_eq!(
+        hasil,
+        HasilHapusGrupGithub::Dihapus(vec!["1@g.us".to_string()])
+    );
+    let s = ctx.settings_entry();
+    let monitor = &s["githubMonitor"];
+    assert!(monitor["groups"].get("1@g.us").is_none());
+    assert_eq!(monitor["groups"]["2@g.us"]["enabled"], json!(false));
+    assert!(monitor["repos"]["a/b"]["groups"].get("1@g.us").is_none());
+    assert_eq!(
+        monitor["repos"]["a/b"]["groups"]["2@g.us"]["intervalMs"],
+        json!(600000)
+    );
+    assert!(
+        monitor["repos"].get("c/d").is_none(),
+        "repo kosong di-prune"
+    );
+    let db = dir.join("oktz.db");
+    assert_eq!(table_count(&db, "github_watches"), 1);
+    assert_eq!(table_count(&db, "github_watch_channels"), 0);
+
+    // Ulangi: tidak berubah, bukan log/hapus palsu.
+    assert_eq!(
+        ctx.hapus_grup_github_monitor(&["1@g.us".to_string()], 30)
+            .unwrap(),
+        HasilHapusGrupGithub::TidakBerubah
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+
+    // Config legacy chats: ditolak, tidak ada yang terhapus.
+    let dir = std::env::temp_dir().join(format!("oktz-json-gh-legacy-{}", n()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let settings = dir.join("settings.json");
+    std::fs::write(
+        &settings,
+        json!({"settings": {"githubMonitor": {
+            "chats": {
+                "1@g.us": {"enabled": true, "repos": {"a/b": {"intervalMs": 300000}}},
+                "2@g.us": {"enabled": true, "repos": {"a/b": {"intervalMs": 300000}}}
+            }
+        }}})
+        .to_string(),
+    )
+    .unwrap();
+    let ctx = StoreContext::new(Arc::new(JsonStore::open(&settings).unwrap()));
+    assert_eq!(
+        ctx.hapus_grup_github_monitor(&["1@g.us".to_string()], 40)
+            .unwrap(),
+        HasilHapusGrupGithub::LegacyChats
+    );
+    let monitor = ctx.setting("githubMonitor");
+    assert!(monitor["chats"].get("1@g.us").is_some());
+    assert!(monitor["chats"].get("2@g.us").is_some());
+    let _ = std::fs::remove_dir_all(&dir);
+
+    // `chats: {}` kosong tidak memblokir; prune repo yang sudah kosong
+    // bukan bukti grup sasaran terhapus.
+    let dir = std::env::temp_dir().join(format!("oktz-json-gh-chats-kosong-{}", n()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let settings = dir.join("settings.json");
+    std::fs::write(
+        &settings,
+        json!({"settings": {"githubMonitor": {
+            "chats": {},
+            "groups": {"1@g.us": {"enabled": true}, "2@g.us": {"enabled": true}},
+            "repos": {
+                "a/b": {"groups": {"1@g.us": {"intervalMs": 300000, "channels": []}}},
+                "c/d": {"groups": {}}
+            }
+        }}})
+        .to_string(),
+    )
+    .unwrap();
+    let ctx = StoreContext::new(Arc::new(JsonStore::open(&settings).unwrap()));
+    assert_eq!(
+        ctx.hapus_grup_github_monitor(&["9@g.us".to_string()], 50)
+            .unwrap(),
+        HasilHapusGrupGithub::TidakBerubah,
+        "repo c/d yang sudah kosong tidak dilaporkan sebagai hapus grup"
+    );
+    assert_eq!(
+        ctx.hapus_grup_github_monitor(&["1@g.us".to_string()], 60)
+            .unwrap(),
+        HasilHapusGrupGithub::Dihapus(vec!["1@g.us".to_string()]),
+        "chats kosong tidak memblokir penghapusan"
+    );
+    let monitor = ctx.setting("githubMonitor");
+    assert!(monitor["groups"].get("1@g.us").is_none());
+    assert!(
+        monitor["repos"].get("c/d").is_none(),
+        "repo kosong ikut prune"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 

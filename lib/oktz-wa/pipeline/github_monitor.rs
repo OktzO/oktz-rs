@@ -4,8 +4,8 @@ use oktz_plugin_api::{HttpCall, HttpGet, MediaSource, Reply};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Weak};
+use std::time::{Duration, Instant};
 
 const MIN_INTERVAL_MS: i64 = 60_000;
 const MAX_INTERVAL_MS: i64 = 3_600_000;
@@ -16,6 +16,20 @@ const MAX_SEEN_COMMITS: usize = 60;
 const MAX_COMMITS_PER_POLL: usize = 10;
 const MAX_PR_ENRICH_PER_POLL: usize = 8;
 const OG_BASE: &str = "https://opengraph.githubassets.com/0000000000000000000000000000000000000000000000000000000000000000";
+const MEMBERSHIP_TTL: Duration = Duration::from_secs(300);
+const SWEEP_INTERVAL_MS: i64 = 300_000;
+const MISSING_DELETE_AFTER_MS: i64 = 1_800_000;
+
+/// Satu poller logis per proses: monitor spawn di semua pipeline (bot utama
+/// + jadibot), yang dapat lock yang poll+dispatch, sisanya skip siklus ini.
+static MONITOR_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Registry pengirim hidup: `session_scope -> Weak<Pipeline>`. Scope unik
+/// per sesi (`main` / `main:jadibot:<owner>:<number>`), tidak seperti
+/// nomor bot yang bisa fallback tanpa digit. Weak supaya sesi jadibot yang
+/// berhenti tidak ditahan hidup oleh registry.
+static PENGIRIM: std::sync::Mutex<BTreeMap<String, Weak<Pipeline>>> =
+    std::sync::Mutex::new(BTreeMap::new());
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct RepoWatch {
@@ -27,6 +41,19 @@ pub(super) struct RepoWatch {
 struct MonitorState {
     #[serde(default)]
     repos: BTreeMap<String, RepoState>,
+    /// Batas rate-limit GitHub; persisten supaya poller yang pindah
+    /// pipeline tidak langsung menembak API lagi.
+    #[serde(default)]
+    rate_until_ms: i64,
+    /// Log watch terakhir; persisten supaya tidak dobel log saat poller
+    /// pindah pipeline.
+    #[serde(default)]
+    last_watch_log: Option<String>,
+    /// Grup config yang tidak ditemukan di bot mana pun: jid -> first-miss ms.
+    #[serde(default)]
+    missing_groups: BTreeMap<String, i64>,
+    #[serde(default)]
+    last_sweep_ms: i64,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -240,6 +267,258 @@ fn prune_state(state: &mut MonitorState, watches: &BTreeMap<String, RepoWatch>) 
     let before = state.repos.len();
     state.repos.retain(|repo, _| watches.contains_key(repo));
     state.repos.len() != before
+}
+
+/// Snapshot membership satu bot. `None` = UNKNOWN (query gagal / tidak ada
+/// client), beda dari `Some(kosong)` = terbukti tidak join apa pun.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Membership {
+    groups: Option<HashSet<String>>,
+    channels_admin: Option<HashSet<String>>,
+    /// Saluran ter-subscribe yang role-nya tidak dilaporkan server (`None`):
+    /// bukan bukti bukan-admin, statusnya UNKNOWN.
+    channels_unknown: Option<HashSet<String>>,
+}
+
+pub(super) struct MembershipCache {
+    at: Instant,
+    data: Membership,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Keanggotaan {
+    Member,
+    Bukan,
+    Unknown,
+}
+
+fn status_keanggotaan(m: &Membership, dest: &str) -> Keanggotaan {
+    if dest.ends_with("@newsletter") {
+        return match (&m.channels_admin, &m.channels_unknown) {
+            (Some(admin), _) if admin.contains(dest) => Keanggotaan::Member,
+            (_, Some(unknown)) if unknown.contains(dest) => Keanggotaan::Unknown,
+            (Some(_), Some(_)) => Keanggotaan::Bukan,
+            _ => Keanggotaan::Unknown,
+        };
+    }
+    match &m.groups {
+        None => Keanggotaan::Unknown,
+        Some(s) if s.contains(dest) => Keanggotaan::Member,
+        Some(_) => Keanggotaan::Bukan,
+    }
+}
+
+/// Pisah saluran ter-subscribe: (admin Owner/Admin, unknown role `None`).
+/// Subscriber/Guest terbukti bukan pengirim, masuk neither.
+fn saluran_status<'a>(
+    items: impl Iterator<Item = (&'a str, Option<&'a whatsapp_rust::NewsletterRole>)>,
+) -> (HashSet<String>, HashSet<String>) {
+    let mut admin = HashSet::new();
+    let mut unknown = HashSet::new();
+    for (jid, role) in items {
+        match role {
+            Some(whatsapp_rust::NewsletterRole::Owner | whatsapp_rust::NewsletterRole::Admin) => {
+                admin.insert(jid.to_string());
+            }
+            None => {
+                unknown.insert(jid.to_string());
+            }
+            Some(_) => {}
+        }
+    }
+    (admin, unknown)
+}
+
+/// Nomor jadibot dari scope `main:jadibot:<owner>:<number>`.
+fn nomor_dari_scope(scope: &str) -> Option<&str> {
+    scope
+        .strip_prefix("main:jadibot:")
+        .and_then(|s| s.split_once(':'))
+        .map(|(_, number)| number)
+        .filter(|n| !n.is_empty())
+}
+
+/// Label pengirim untuk log: nomor jadibot / `main`, bukan scope penuh.
+fn label_scope(scope: &str) -> &str {
+    if scope == "main" {
+        "main"
+    } else {
+        nomor_dari_scope(scope).unwrap_or(scope)
+    }
+}
+
+/// Urutan prioritas pengirim: jadibot dulu (nomor menaik), `main` terakhir.
+fn urut_kunci(mut keys: Vec<String>) -> Vec<String> {
+    fn prioritas(scope: &str) -> (bool, usize, &str, &str) {
+        let nomor = nomor_dari_scope(scope).unwrap_or("");
+        (scope == "main", nomor.len(), nomor, scope)
+    }
+    keys.sort_by(|a, b| prioritas(a).cmp(&prioritas(b)));
+    keys
+}
+
+/// Kandidat kirim terurut: known-member dulu (urutan prioritas masuk),
+/// lalu unknown. Bukan-member tidak pernah dicoba.
+fn urut_kandidat<T>(kandidat: &[(T, Keanggotaan)]) -> Vec<&T> {
+    let mut out: Vec<&T> = kandidat
+        .iter()
+        .filter(|(_, s)| *s == Keanggotaan::Member)
+        .map(|(t, _)| t)
+        .collect();
+    out.extend(
+        kandidat
+            .iter()
+            .filter(|(_, s)| *s == Keanggotaan::Unknown)
+            .map(|(t, _)| t),
+    );
+    out
+}
+
+fn buang_pengirim_mati(map: &mut BTreeMap<String, Weak<Pipeline>>) {
+    map.retain(|_, w| w.strong_count() > 0);
+}
+
+/// Pipeline pengirim hidup `(scope, label log, pipeline)`, terurut
+/// prioritas. Entri mati dibuang.
+fn snapshot_pengirim() -> Vec<(String, String, Arc<Pipeline>)> {
+    let mut map = PENGIRIM.lock().unwrap_or_else(|e| e.into_inner());
+    buang_pengirim_mati(&mut map);
+    urut_kunci(map.keys().cloned().collect())
+        .into_iter()
+        .filter_map(|k| {
+            map.get(&k)
+                .and_then(Weak::upgrade)
+                .map(|p| (k.clone(), label_scope(&k).to_string(), p))
+        })
+        .collect()
+}
+
+/// Sweep hanya sah bila registry memuat bot utama + semua sesi jadibot di
+/// settings. Registry sebagian (bot utama belum attach, jadibot belum
+/// restore) tidak boleh jadi bukti grup hilang. `Err(alasan)` = batal.
+fn registry_lengkap(terdaftar: &BTreeSet<String>, sessions: &Value) -> Result<(), String> {
+    if !terdaftar.contains("main") {
+        return Err("bot utama belum terdaftar di registry pengirim".to_string());
+    }
+    let arr = match sessions {
+        Value::Null => return Ok(()),
+        Value::Array(arr) => arr,
+        _ => return Err("setting jadibotSessions bukan array".to_string()),
+    };
+    for e in arr {
+        // Read relasional membuang `scope`; turunkan dari owner+number
+        // seperti jalur jadibot lain.
+        let scope = e
+            .get("scope")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .or_else(|| {
+                let owner = e.get("owner").and_then(Value::as_str)?;
+                let number = e.get("number").and_then(Value::as_str)?;
+                (!owner.is_empty() && !number.is_empty())
+                    .then(|| format!("main:jadibot:{owner}:{number}"))
+            });
+        match scope {
+            Some(scope) if terdaftar.contains(&scope) => {}
+            Some(scope) => {
+                return Err(format!("sesi jadibot {scope} belum terdaftar di registry"));
+            }
+            None => return Err("entri jadibotSessions tanpa scope/owner/number".to_string()),
+        }
+    }
+    Ok(())
+}
+
+/// Grup yang layak di-sweep: enabled DAN punya minimal satu watch efektif
+/// (cermin `collect_watches`). Grup OFF / tanpa repo tidak pernah gagal
+/// kirim, jadi tidak boleh ikut terhapus. Format legacy `chats`: enabled
+/// default true, dan jid yang sudah ada di `groups` memakai status baru.
+fn grup_sweep_di_config(monitor: &Value) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    let groups_map = monitor.get("groups").and_then(Value::as_object);
+    if let Some(repos) = monitor.get("repos").and_then(Value::as_object) {
+        for (repo, cfg) in repos {
+            if normalize_repo(repo).is_none() {
+                continue;
+            }
+            let Some(groups) = cfg.get("groups").and_then(Value::as_object) else {
+                continue;
+            };
+            for jid in groups.keys() {
+                let enabled = groups_map
+                    .and_then(|m| m.get(jid))
+                    .and_then(|g| g.get("enabled"))
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                if jid.ends_with("@g.us") && enabled {
+                    out.insert(jid.clone());
+                }
+            }
+        }
+    }
+    if let Some(chats) = monitor.get("chats").and_then(Value::as_object) {
+        for (jid, chat) in chats {
+            if !jid.ends_with("@g.us") || groups_map.is_some_and(|g| g.contains_key(jid)) {
+                continue;
+            }
+            if !chat.get("enabled").and_then(Value::as_bool).unwrap_or(true) {
+                continue;
+            }
+            let punya_watch = chat
+                .get("repos")
+                .and_then(Value::as_object)
+                .is_some_and(|repos| repos.keys().any(|r| normalize_repo(r).is_some()));
+            if punya_watch {
+                out.insert(jid.clone());
+            }
+        }
+    }
+    out
+}
+
+struct HasilSweep {
+    first_miss: Vec<String>,
+    hapus: Vec<String>,
+}
+
+/// Evaluasi sweep grup hilang. `member_union: None` = ada snapshot unknown
+/// atau registry kosong: sweep batal, miss tidak dihitung, tidak ada hapus.
+/// Grup muncul lagi -> catatan miss dibersihkan. Absent terus >=30 menit
+/// antar-sweep sah -> masuk daftar hapus (catatan dipertahankan sampai
+/// penghapusan config benar-benar berhasil).
+fn evaluasi_sweep(
+    state: &mut MonitorState,
+    config_groups: &BTreeSet<String>,
+    member_union: Option<&HashSet<String>>,
+    now: i64,
+) -> HasilSweep {
+    state
+        .missing_groups
+        .retain(|jid, _| config_groups.contains(jid));
+    let mut hasil = HasilSweep {
+        first_miss: Vec::new(),
+        hapus: Vec::new(),
+    };
+    let Some(union) = member_union else {
+        return hasil;
+    };
+    for jid in config_groups {
+        if union.contains(jid) {
+            state.missing_groups.remove(jid);
+            continue;
+        }
+        match state.missing_groups.get(jid) {
+            None => {
+                state.missing_groups.insert(jid.clone(), now);
+                hasil.first_miss.push(jid.clone());
+            }
+            Some(&first) if now.saturating_sub(first) >= MISSING_DELETE_AFTER_MS => {
+                hasil.hapus.push(jid.clone());
+            }
+            Some(_) => {}
+        }
+    }
+    hasil
 }
 
 fn event_id(v: &Value) -> Option<String> {
@@ -1166,6 +1445,214 @@ pub(super) fn env_token() -> Option<String> {
 }
 
 impl Pipeline {
+    pub(super) fn daftar_pengirim_ghwatch(self: &Arc<Self>) {
+        PENGIRIM
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(self.session_scope.clone(), Arc::downgrade(self));
+    }
+
+    /// Segarkan cache membership bila basi/`force`. Query gagal atau client
+    /// tidak ada = UNKNOWN per sisi, bukan kosong.
+    async fn segarkan_membership(&self, force: bool) {
+        if !force {
+            let cache = self.gh_membership.lock().unwrap_or_else(|e| e.into_inner());
+            if cache
+                .as_ref()
+                .is_some_and(|c| c.at.elapsed() < MEMBERSHIP_TTL)
+            {
+                return;
+            }
+        }
+        let data = match self.sender.client() {
+            None => Membership::default(),
+            Some(client) => {
+                // ID grup saja, BUKAN semua_grup() yang fetch metadata per grup.
+                let groups = client
+                    .groups()
+                    .list_participating()
+                    .await
+                    .ok()
+                    .map(|daftar| daftar.iter().map(|g| g.id.to_string()).collect());
+                let saluran = client
+                    .newsletter()
+                    .list_subscribed()
+                    .await
+                    .ok()
+                    .map(|daftar| {
+                        let jids: Vec<String> = daftar.iter().map(|m| m.jid.to_string()).collect();
+                        saluran_status(
+                            jids.iter()
+                                .map(String::as_str)
+                                .zip(daftar.iter().map(|m| m.role.as_ref())),
+                        )
+                    });
+                let (channels_admin, channels_unknown) = match saluran {
+                    Some((admin, unknown)) => (Some(admin), Some(unknown)),
+                    None => (None, None),
+                };
+                Membership {
+                    groups,
+                    channels_admin,
+                    channels_unknown,
+                }
+            }
+        };
+        *self.gh_membership.lock().unwrap_or_else(|e| e.into_inner()) = Some(MembershipCache {
+            at: Instant::now(),
+            data,
+        });
+    }
+
+    async fn status_tujuan(&self, dest: &str) -> Keanggotaan {
+        self.segarkan_membership(false).await;
+        let cache = self.gh_membership.lock().unwrap_or_else(|e| e.into_inner());
+        cache
+            .as_ref()
+            .map_or(Keanggotaan::Unknown, |c| status_keanggotaan(&c.data, dest))
+    }
+
+    /// Snapshot grup segar paksa untuk sweep. `None` = unknown, sweep batal.
+    async fn snapshot_grup(&self) -> Option<HashSet<String>> {
+        self.segarkan_membership(true).await;
+        let cache = self.gh_membership.lock().unwrap_or_else(|e| e.into_inner());
+        cache.as_ref().and_then(|c| c.data.groups.clone())
+    }
+
+    fn invalidasi_membership(&self) {
+        *self.gh_membership.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
+    /// Kirim satu notice ke satu tujuan lewat tepat satu bot: kandidat
+    /// member berprioritas jadibot dulu, unknown sesudahnya, gagal pindah
+    /// kandidat berikutnya.
+    async fn kirim_ke_tujuan(self: &Arc<Self>, repo: &str, dest: &str, notice: &EventNotice) {
+        let mut kandidat = snapshot_pengirim();
+        if kandidat.is_empty() {
+            // Belum ada pipeline terdaftar (mis. jalur test): coba diri
+            // sendiri sebagai unknown, perilaku lama.
+            kandidat.push((
+                self.session_scope.clone(),
+                label_scope(&self.session_scope).to_string(),
+                Arc::clone(self),
+            ));
+        }
+        let mut berstatus: Vec<((String, Arc<Pipeline>), Keanggotaan)> =
+            Vec::with_capacity(kandidat.len());
+        for (_, label, pipeline) in kandidat {
+            let status = pipeline.status_tujuan(dest).await;
+            berstatus.push(((label, pipeline), status));
+        }
+        let urutan = urut_kandidat(&berstatus);
+        if urutan.is_empty() {
+            tracing::warn!(
+                repo = %repo,
+                dest = %dest,
+                "[ghwatch] tidak ada bot member tujuan, notifikasi dilewati"
+            );
+            return;
+        }
+        for (key, pipeline) in urutan {
+            match pipeline.kirim_notifikasi_github(dest, notice).await {
+                Ok(()) => {
+                    tracing::info!("[ghwatch] {repo} -> {dest} via bot {key}");
+                    return;
+                }
+                Err(e) => {
+                    tracing::warn!(
+                        repo = %repo,
+                        dest = %dest,
+                        bot = %key,
+                        error = %e,
+                        "gagal kirim notifikasi github, coba bot berikutnya"
+                    );
+                    pipeline.invalidasi_membership();
+                }
+            }
+        }
+        tracing::warn!(
+            repo = %repo,
+            dest = %dest,
+            "[ghwatch] semua kandidat bot gagal kirim notifikasi"
+        );
+    }
+
+    /// Sweep grup enabled+ber-watch yang tidak ditemukan di bot mana pun.
+    /// Hanya sah bila registry lengkap (bot utama + semua sesi jadibot
+    /// settings) dan snapshot grup semua pipeline segar berhasil; selain
+    /// itu miss tidak dihitung. Penghapusan config atomik di store.
+    async fn sweep_grup_hilang(&self, state: &mut MonitorState, now: i64) {
+        state.last_sweep_ms = now;
+        let monitor = self.ctx.setting("githubMonitor");
+        let config_groups = grup_sweep_di_config(&monitor);
+        let pengirim = snapshot_pengirim();
+        let terdaftar: BTreeSet<String> =
+            pengirim.iter().map(|(scope, _, _)| scope.clone()).collect();
+        if let Err(alasan) = registry_lengkap(&terdaftar, &self.ctx.setting("jadibotSessions")) {
+            tracing::warn!(alasan = %alasan, "[ghwatch] sweep grup hilang dibatalkan");
+            evaluasi_sweep(state, &config_groups, None, now);
+            return;
+        }
+        let mut union: Option<HashSet<String>> = Some(HashSet::new());
+        for (_, label, pipeline) in &pengirim {
+            match pipeline.snapshot_grup().await {
+                Some(grup) => {
+                    if let Some(u) = &mut union {
+                        u.extend(grup);
+                    }
+                }
+                None => {
+                    tracing::warn!(
+                        bot = %label,
+                        "[ghwatch] snapshot grup unknown, sweep grup hilang dibatalkan"
+                    );
+                    union = None;
+                }
+            }
+        }
+        let hasil = evaluasi_sweep(state, &config_groups, union.as_ref(), now);
+        for jid in &hasil.first_miss {
+            tracing::warn!(
+                grup = %jid,
+                "[ghwatch] grup tidak ditemukan di bot utama/jadibot mana pun, mulai hitung masa tenggang hapus"
+            );
+        }
+        if hasil.hapus.is_empty() {
+            return;
+        }
+        match self.ctx.hapus_grup_github_monitor(&hasil.hapus, now) {
+            Ok(HasilHapusGrupGithub::Dihapus(dihapus)) => {
+                for jid in &hasil.hapus {
+                    state.missing_groups.remove(jid);
+                }
+                for jid in &dihapus {
+                    tracing::info!(
+                        grup = %jid,
+                        "[ghwatch] grup tidak ditemukan di bot mana pun selama >=30m, dihapus dari config"
+                    );
+                }
+            }
+            Ok(HasilHapusGrupGithub::TidakBerubah) => {
+                // Sudah hilang dari config (edit user): bersihkan catatan
+                // supaya grup yang ditambah lagi tidak langsung terhapus.
+                for jid in &hasil.hapus {
+                    state.missing_groups.remove(jid);
+                }
+            }
+            Ok(HasilHapusGrupGithub::LegacyChats) => {
+                tracing::warn!(
+                    "[ghwatch] config githubMonitor masih format legacy chats, penghapusan grup hilang dibatalkan"
+                );
+            }
+            Err(e) => {
+                tracing::warn!(
+                    error = %e.detail,
+                    "[ghwatch] gagal hapus grup hilang dari config, dicoba sweep berikut"
+                );
+            }
+        }
+    }
+
     pub(super) async fn kirim_notifikasi_github(
         &self,
         chat: &str,
@@ -1186,21 +1673,29 @@ impl Pipeline {
     }
 
     pub(super) async fn run_github_monitor(self: Arc<Self>) {
-        if !self.plugin_src.jadibot_owner.is_empty() {
-            return;
-        }
-        let mut state = load_state(&self.ctx);
-        let mut rate_until_ms = 0i64;
         let http = Arc::new(oktz_plugin_api::UreqHttp::new());
         let token = env_token();
         let mut ticker = tokio::time::interval(Duration::from_secs(15));
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        // Log sekali tiap daftar watch berubah, termasuk kosong, supaya
-        // monitor yang diam bisa dibedakan dari monitor yang mati.
-        let mut last_watch_log: Option<String> = None;
         loop {
             ticker.tick().await;
+            // Tepat satu poller logis: pipeline lain (bot utama/jadibot)
+            // skip siklus ini. Poller pindah sendiri kalau pemegang lock mati.
+            let Ok(_guard) = MONITOR_LOCK.try_lock() else {
+                continue;
+            };
             let now = now_ms();
+            // State segar tiap siklus di dalam lock: salinan lama pipeline
+            // lain tidak boleh menimpa seen/rate/miss terbaru.
+            let mut state = load_state(&self.ctx);
+            let mut dirty = false;
+            if now.saturating_sub(state.last_sweep_ms) >= SWEEP_INTERVAL_MS {
+                // Sweep sebelum baca watch: config hasil hapus langsung
+                // tercermin siklus ini, dan sweep jalan walau tidak ada
+                // notice / semua grup OFF / sedang rate-limited.
+                self.sweep_grup_hilang(&mut state, now).await;
+                dirty = true;
+            }
             let monitor = self.ctx.setting("githubMonitor");
             let watches = collect_watches(&monitor);
             let watch_log = if watches.is_empty() {
@@ -1218,19 +1713,18 @@ impl Pipeline {
                     .collect::<Vec<_>>()
                     .join(", ")
             };
-            if last_watch_log.as_deref() != Some(watch_log.as_str()) {
+            // Log sekali tiap daftar watch berubah, termasuk kosong, supaya
+            // monitor yang diam bisa dibedakan dari monitor yang mati.
+            if state.last_watch_log.as_deref() != Some(watch_log.as_str()) {
                 tracing::info!("[ghwatch] {watch_log}");
-                last_watch_log = Some(watch_log);
+                state.last_watch_log = Some(watch_log);
+                dirty = true;
             }
-            let pruned = prune_state(&mut state, &watches);
-            let mut dirty = pruned;
-            if watches.is_empty() {
+            dirty |= prune_state(&mut state, &watches);
+            if watches.is_empty() || now < state.rate_until_ms {
                 if dirty {
                     let _ = save_state(&self.ctx, &state);
                 }
-                continue;
-            }
-            if now < rate_until_ms {
                 continue;
             }
             for (repo, target) in &watches {
@@ -1333,21 +1827,14 @@ impl Pipeline {
                     } else {
                         dirty = false;
                     }
-                    for notice in notices {
+                    for notice in &notices {
                         for dest in &target.destinations {
-                            if let Err(e) = self.kirim_notifikasi_github(dest, &notice).await {
-                                tracing::warn!(
-                                    repo = %repo,
-                                    dest = %dest,
-                                    error = %e,
-                                    "gagal kirim notifikasi github"
-                                );
-                            }
+                            self.kirim_ke_tujuan(repo, dest, notice).await;
                         }
                     }
                 }
                 if let Some(until_ms) = rate {
-                    rate_until_ms = until_ms;
+                    state.rate_until_ms = until_ms;
                     let entry = state.repos.entry(repo.clone()).or_default();
                     entry.last_error = Some("rate limited".to_string());
                     dirty = true;
@@ -1361,11 +1848,12 @@ impl Pipeline {
                     tracing::warn!(repo = %repo, error = %e, "gagal poll event github");
                 } else if unchanged == 2 {
                     // 304 dua-duanya: tidak ada data baru, tapi interval poll
-                    // tetap harus maju supaya tidak poll tiap tick. Cukup di
-                    // memori (tidak perlu tulis state tiap siklus sepi).
+                    // tetap harus maju supaya tidak poll tiap tick. Harus
+                    // persisten: state dimuat segar tiap siklus.
                     let entry = state.repos.entry(repo.clone()).or_default();
                     entry.last_poll_ms = now;
                     entry.last_error = None;
+                    dirty = true;
                 }
             }
             if dirty && save_state(&self.ctx, &state).is_err() {
@@ -1803,6 +2291,10 @@ mod tests {
         assert!(prune_state(&mut st, &watches));
         assert!(st.repos.contains_key("a/b"));
         assert!(!st.repos.contains_key("c/d"));
+        st.rate_until_ms = 123_456;
+        st.last_watch_log = Some("a/b tiap 5m ke 2 tujuan, c/d tiap 10m".into());
+        st.missing_groups.insert("120363@g.us".into(), 999);
+        st.last_sweep_ms = 777;
         let dir =
             std::env::temp_dir().join(format!("oktz-gh-state-{}-{}", std::process::id(), now_ms()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -2052,5 +2544,322 @@ mod tests {
         assert_eq!(stub.seen.lock().unwrap().len(), 1, "tidak ada fetch kedua");
         ev["payload"]["pull_request"]["title"] = json!("x");
         assert_eq!(notices_from_events(&[ev]).len(), 1);
+    }
+
+    fn membership_grup(grup: &[&str]) -> Membership {
+        Membership {
+            groups: Some(grup.iter().map(|s| s.to_string()).collect()),
+            channels_admin: Some(HashSet::new()),
+            channels_unknown: Some(HashSet::new()),
+        }
+    }
+
+    #[test]
+    fn pengirim_jadibot_dulu_main_fallback() {
+        // Campuran: jadibot + main sama-sama member -> jadibot.
+        let kandidat = vec![
+            (
+                "628111".to_string(),
+                status_keanggotaan(&membership_grup(&["1@g.us"]), "1@g.us"),
+            ),
+            (
+                "main".to_string(),
+                status_keanggotaan(&membership_grup(&["1@g.us"]), "1@g.us"),
+            ),
+        ];
+        assert_eq!(urut_kandidat(&kandidat), vec!["628111", "main"]);
+
+        // Jadibot saja member.
+        let kandidat = vec![
+            (
+                "628111".to_string(),
+                status_keanggotaan(&membership_grup(&["1@g.us"]), "1@g.us"),
+            ),
+            (
+                "main".to_string(),
+                status_keanggotaan(&membership_grup(&[]), "1@g.us"),
+            ),
+        ];
+        assert_eq!(urut_kandidat(&kandidat), vec!["628111"]);
+
+        // Main saja member.
+        let kandidat = vec![
+            (
+                "628111".to_string(),
+                status_keanggotaan(&membership_grup(&[]), "1@g.us"),
+            ),
+            (
+                "main".to_string(),
+                status_keanggotaan(&membership_grup(&["1@g.us"]), "1@g.us"),
+            ),
+        ];
+        assert_eq!(urut_kandidat(&kandidat), vec!["main"]);
+
+        // Tidak ada member: tidak ada kandidat.
+        let kandidat = vec![
+            (
+                "628111".to_string(),
+                status_keanggotaan(&membership_grup(&[]), "1@g.us"),
+            ),
+            (
+                "main".to_string(),
+                status_keanggotaan(&membership_grup(&["2@g.us"]), "1@g.us"),
+            ),
+        ];
+        assert!(urut_kandidat(&kandidat).is_empty());
+    }
+
+    #[test]
+    fn pengirim_unknown_setelah_known_member() {
+        let unknown = Membership::default();
+        assert_eq!(status_keanggotaan(&unknown, "1@g.us"), Keanggotaan::Unknown);
+        let kandidat = vec![
+            ("628111".to_string(), status_keanggotaan(&unknown, "1@g.us")),
+            (
+                "main".to_string(),
+                status_keanggotaan(&membership_grup(&["1@g.us"]), "1@g.us"),
+            ),
+        ];
+        // Known-member main menang atas unknown jadibot; unknown tetap
+        // dicoba sebagai cadangan.
+        assert_eq!(urut_kandidat(&kandidat), vec!["main", "628111"]);
+    }
+
+    #[test]
+    fn saluran_owner_admin_member_none_unknown_subscriber_bukan() {
+        use whatsapp_rust::NewsletterRole;
+        let (admin, unknown) = saluran_status(
+            [
+                ("1@newsletter", Some(&NewsletterRole::Owner)),
+                ("2@newsletter", Some(&NewsletterRole::Admin)),
+                ("3@newsletter", Some(&NewsletterRole::Subscriber)),
+                ("4@newsletter", Some(&NewsletterRole::Guest)),
+                ("5@newsletter", None),
+            ]
+            .into_iter(),
+        );
+        assert_eq!(admin.len(), 2);
+        assert_eq!(unknown, HashSet::from(["5@newsletter".to_string()]));
+        let m = Membership {
+            groups: Some(HashSet::new()),
+            channels_admin: Some(admin),
+            channels_unknown: Some(unknown),
+        };
+        assert_eq!(status_keanggotaan(&m, "2@newsletter"), Keanggotaan::Member);
+        assert_eq!(
+            status_keanggotaan(&m, "5@newsletter"),
+            Keanggotaan::Unknown,
+            "role None bukan bukti bukan-admin"
+        );
+        assert_eq!(
+            status_keanggotaan(&m, "3@newsletter"),
+            Keanggotaan::Bukan,
+            "Subscriber tidak boleh jadi pengirim saluran"
+        );
+        assert_eq!(status_keanggotaan(&m, "4@newsletter"), Keanggotaan::Bukan);
+        // Unknown dicoba setelah known-admin, sebelum tidak sama sekali.
+        let kandidat = vec![
+            ("628111".to_string(), status_keanggotaan(&m, "5@newsletter")),
+            ("main".to_string(), status_keanggotaan(&m, "2@newsletter")),
+        ];
+        assert_eq!(urut_kandidat(&kandidat), vec!["main", "628111"]);
+    }
+
+    #[test]
+    fn urut_kunci_scope_jadibot_nomor_menaik_main_terakhir() {
+        assert_eq!(
+            urut_kunci(vec![
+                "main".into(),
+                "main:jadibot:628900:628222222".into(),
+                "main:jadibot:628900:628111".into(),
+                "main:jadibot:628800:628111111".into(),
+            ]),
+            vec![
+                "main:jadibot:628900:628111",
+                "main:jadibot:628800:628111111",
+                "main:jadibot:628900:628222222",
+                "main"
+            ]
+        );
+        assert_eq!(label_scope("main"), "main");
+        assert_eq!(label_scope("main:jadibot:628900:628111"), "628111");
+    }
+
+    #[test]
+    fn registry_lengkap_butuh_main_dan_semua_sesi() {
+        let sessions = json!([
+            {"owner": "628900", "number": "628111"},
+            {"owner": "628900", "number": "628222", "scope": "main:jadibot:628900:628222"}
+        ]);
+        let lengkap: BTreeSet<String> = [
+            "main".into(),
+            "main:jadibot:628900:628111".into(),
+            "main:jadibot:628900:628222".into(),
+        ]
+        .into();
+        assert!(registry_lengkap(&lengkap, &sessions).is_ok());
+        assert!(registry_lengkap(&lengkap, &Value::Null).is_ok());
+
+        // Bot utama belum terdaftar: batal walau jadibot lengkap.
+        let tanpa_main: BTreeSet<String> =
+            lengkap.iter().filter(|s| *s != "main").cloned().collect();
+        assert!(registry_lengkap(&tanpa_main, &sessions).is_err());
+
+        // Satu sesi settings belum terdaftar (belum restore): batal.
+        let sebagian: BTreeSet<String> =
+            ["main".into(), "main:jadibot:628900:628111".into()].into();
+        let err = registry_lengkap(&sebagian, &sessions).unwrap_err();
+        assert!(err.contains("628222"), "{err}");
+
+        // Entri rusak / sessions bukan array: batal, bukan dianggap kosong.
+        assert!(registry_lengkap(&lengkap, &json!([{"owner": "628900"}])).is_err());
+        assert!(registry_lengkap(&lengkap, &json!({"x": 1})).is_err());
+    }
+
+    #[derive(Debug)]
+    struct StubSender;
+
+    impl MessageSender for StubSender {
+        fn send(&self, _to: &str, _message: wa::Message, _extra: Vec<Node>) -> SendBox<'_> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    #[test]
+    fn registry_kunci_scope_tidak_tabrakan_bot_id_fallback() {
+        let dir =
+            std::env::temp_dir().join(format!("oktz-ghwatch-registry-{}.json", std::process::id()));
+        std::fs::write(&dir, "{}").unwrap();
+        let buat = |bot_id: &str, scope: &str| {
+            Arc::new(
+                Pipeline::new(
+                    StoreContext::new(Arc::new(JsonStore::open(&dir).unwrap())),
+                    Arc::new(StubSender),
+                    bot_id,
+                    ParseOptions::default(),
+                )
+                .with_session_scope(scope),
+            )
+        };
+        // bot_id jadibot fallback tanpa digit ("oktz"): kunci lama
+        // kunci_bot() mengembalikan "main" dan menimpa entri bot utama.
+        let main = buat("628900", "main");
+        let jadibot = buat("oktz", "main:jadibot:628900:628111");
+        let mut map: BTreeMap<String, Weak<Pipeline>> = BTreeMap::new();
+        map.insert(main.session_scope.clone(), Arc::downgrade(&main));
+        map.insert(jadibot.session_scope.clone(), Arc::downgrade(&jadibot));
+        map.insert("main:jadibot:628900:628222".into(), Weak::new());
+        buang_pengirim_mati(&mut map);
+        assert_eq!(map.len(), 2, "jadibot fallback tidak menimpa main");
+        assert!(map.contains_key("main"));
+        assert!(map.contains_key("main:jadibot:628900:628111"));
+        drop(jadibot);
+        buang_pengirim_mati(&mut map);
+        assert_eq!(map.keys().collect::<Vec<_>>(), vec!["main"]);
+        let _ = std::fs::remove_file(&dir);
+    }
+
+    #[test]
+    fn sweep_first_miss_dan_masa_tenggang() {
+        let config: BTreeSet<String> = ["1@g.us".into(), "2@g.us".into()].into();
+        let union: HashSet<String> = ["2@g.us".into()].into();
+        let mut state = MonitorState::default();
+
+        // First miss: dicatat, belum dihapus.
+        let h = evaluasi_sweep(&mut state, &config, Some(&union), 1_000_000);
+        assert_eq!(h.first_miss, vec!["1@g.us"]);
+        assert!(h.hapus.is_empty());
+        assert_eq!(state.missing_groups["1@g.us"], 1_000_000);
+
+        // Absent <30 menit: belum hapus, first-miss tidak bergeser.
+        let h = evaluasi_sweep(
+            &mut state,
+            &config,
+            Some(&union),
+            1_000_000 + MISSING_DELETE_AFTER_MS - 1,
+        );
+        assert!(h.first_miss.is_empty());
+        assert!(h.hapus.is_empty());
+        assert_eq!(state.missing_groups["1@g.us"], 1_000_000);
+
+        // Absent >=30 menit: hapus.
+        let h = evaluasi_sweep(
+            &mut state,
+            &config,
+            Some(&union),
+            1_000_000 + MISSING_DELETE_AFTER_MS,
+        );
+        assert_eq!(h.hapus, vec!["1@g.us"]);
+    }
+
+    #[test]
+    fn sweep_muncul_lagi_reset_dan_unknown_memblokir() {
+        let config: BTreeSet<String> = ["1@g.us".into()].into();
+        let kosong: HashSet<String> = HashSet::new();
+        let ada: HashSet<String> = ["1@g.us".into()].into();
+        let mut state = MonitorState::default();
+        evaluasi_sweep(&mut state, &config, Some(&kosong), 0);
+        assert!(state.missing_groups.contains_key("1@g.us"));
+
+        // Unknown: batal total, miss tidak dihitung dan tidak dihapus
+        // walau sudah lewat masa tenggang.
+        let h = evaluasi_sweep(&mut state, &config, None, MISSING_DELETE_AFTER_MS * 2);
+        assert!(h.first_miss.is_empty());
+        assert!(h.hapus.is_empty());
+        assert_eq!(state.missing_groups["1@g.us"], 0);
+
+        // Muncul lagi: catatan dibersihkan.
+        let h = evaluasi_sweep(&mut state, &config, Some(&ada), MISSING_DELETE_AFTER_MS * 2);
+        assert!(h.hapus.is_empty());
+        assert!(state.missing_groups.is_empty());
+
+        // Grup sudah tidak di config: catatan di-prune.
+        evaluasi_sweep(&mut state, &config, Some(&kosong), 0);
+        evaluasi_sweep(&mut state, &BTreeSet::new(), Some(&kosong), 1);
+        assert!(state.missing_groups.is_empty());
+    }
+
+    #[test]
+    fn grup_sweep_hanya_enabled_dan_ber_watch() {
+        let monitor = json!({
+            "groups": {
+                "1@g.us": {"enabled": true},
+                "2@g.us": {"enabled": false},
+                "3@g.us": {"enabled": true},
+                "4@g.us": {"enabled": true}
+            },
+            "repos": {
+                "a/b": {"groups": {
+                    "1@g.us": {"intervalMs": 300000, "channels": []},
+                    "2@g.us": {"intervalMs": 300000, "channels": []}
+                }},
+                "bukan-repo": {"groups": {
+                    "4@g.us": {"intervalMs": 300000, "channels": []}
+                }}
+            },
+            "chats": {
+                "5@g.us": {"repos": {"e/f": {"intervalMs": 300000}}},
+                "6@g.us": {"enabled": false, "repos": {"e/f": {"intervalMs": 300000}}},
+                "7@g.us": {"enabled": true, "repos": {}},
+                "1@g.us": {"enabled": true, "repos": {"e/f": {"intervalMs": 300000}}}
+            }
+        });
+        // 1: enabled+watch. 2: OFF. 3: enabled tanpa watch. 4: repo tidak
+        // valid. 5: legacy enabled default true + watch. 6: legacy OFF.
+        // 7: legacy tanpa watch.
+        assert_eq!(
+            grup_sweep_di_config(&monitor),
+            BTreeSet::from(["1@g.us".into(), "5@g.us".into()])
+        );
+    }
+
+    #[test]
+    fn state_lama_tanpa_field_baru_terbaca() {
+        let lama = json!({"repos": {"a/b": {"seen": ["1"], "baseline": true}}});
+        let state: MonitorState = serde_json::from_value(lama).unwrap();
+        assert_eq!(state.rate_until_ms, 0);
+        assert!(state.last_watch_log.is_none());
+        assert!(state.missing_groups.is_empty());
+        assert_eq!(state.last_sweep_ms, 0);
     }
 }
