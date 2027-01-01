@@ -104,11 +104,6 @@ const SETTING_VARIANT: &str = "allmenuVariant";
 
 const SETTING_AUDIO: &str = "audioMenu";
 
-/// Aset video khusus allmenu; `mp4` lama hanya cadangan bila kunci/file
-/// khusus belum ada di panel.
-const ASET_VIDEO: &str = "allmenu";
-const ASET_VIDEO_CADANGAN: &str = "mp4";
-
 /// `newsletterJid` cadangan.
 const JID_SALURAN_CADANGAN: &str = "120363400911374213@newsletter";
 
@@ -538,18 +533,10 @@ fn body_varian_2(ctx: &Ctx) -> String {
     )
 }
 
-/// Path video allmenu yang benar-benar ada.
-fn aset_video(ctx: &Ctx) -> Option<&str> {
-    [ASET_VIDEO, ASET_VIDEO_CADANGAN]
-        .into_iter()
-        .filter_map(|kunci| ctx.config().assets.get(kunci))
-        .find(|aset| ctx.berkas().ada(aset))
-}
-
 /// Varian 2 — kartu interaktif dengan header video GIF `allmenu`, footer
 /// berisi seluruh daftar command, dan tombol "Kembali Ke Menu Utama".
 fn kartu_varian_2(ctx: &Ctx, txt: &str) -> Option<Reply> {
-    let aset = aset_video(ctx)?;
+    let aset = crate::main::aset_video_menu(ctx)?;
     let params = serde_json::json!({
         "limited_time_offer": {
             "text": sapa(ctx),
@@ -582,7 +569,7 @@ fn kartu_varian_2(ctx: &Ctx, txt: &str) -> Option<Reply> {
 /// (kosong + daftar kategori + menu utama), dan pesan yang dirujuk berupa
 /// lokasi cuaca.
 fn kartu_varian_5(ctx: &Ctx, txt: &str) -> Option<Reply> {
-    let aset = aset_video(ctx)?;
+    let aset = crate::main::aset_video_menu(ctx)?;
     let params = serde_json::json!({
         "limited_time_offer": {
             "text": sapa(ctx),
@@ -661,11 +648,10 @@ fn kartu_varian_6(ctx: &Ctx, txt: &str) -> Option<Reply> {
     )
 }
 
-/// Cadangan bila kartu varian tidak bisa dibangun: video GIF allmenu
-/// dengan caption daftar command, atau teks polos bila asetnya hilang.
+/// Cadangan video GIF allmenu dengan caption daftar command.
 fn cadangan(ctx: &Ctx, txt: &str) -> Reply {
     let context = konteks_info(ctx);
-    if let Some(aset) = aset_video(ctx) {
+    if let Some(aset) = crate::main::aset_video_menu(ctx) {
         return Reply::Video {
             media: Some(MediaSource::path(aset)),
             caption: txt.to_string(),
@@ -1008,7 +994,7 @@ mod tests {
                 MediaSource::Path { path, .. } => {
                     assert_eq!(path, "./assets/video/allmenu.mp4");
                 }
-                other => panic!("harus path video allmenu, dapat {other:?}"),
+                other => panic!("harus path video menu folder, dapat {other:?}"),
             },
             other => panic!("harus video, dapat {other:?}"),
         }
@@ -1064,7 +1050,7 @@ mod tests {
                 MediaSource::Path { path, .. } => {
                     assert_eq!(path, "./assets/video/allmenu.mp4");
                 }
-                other => panic!("harus path video allmenu, dapat {other:?}"),
+                other => panic!("harus path video menu folder, dapat {other:?}"),
             },
             other => panic!("harus video, dapat {other:?}"),
         }
@@ -1124,11 +1110,10 @@ mod tests {
     }
 
     #[test]
-    fn aset_yang_hilang_menjatuh_ke_teks_polos() {
+    fn aset_panel_hilang_jatuh_ke_teks_bukan_video_lama() {
         let mut c = ctx(2);
         c.berkas = Arc::new(BerkasPalsu::baru());
         let r = allmenu(c);
-        // Aset video hilang → tidak ada video cadangan → teks polos.
         assert!(matches!(r.without_mutations(), Reply::Text { .. }));
         assert!(teks(&r).contains("✦ *Informasi User*"));
     }
@@ -1151,7 +1136,7 @@ mod tests {
                     MediaSource::Path { path, .. } => {
                         assert_eq!(path, "./assets/video/allmenu.mp4");
                     }
-                    other => panic!("harus path video allmenu, dapat {other:?}"),
+                    other => panic!("harus path video menu folder, dapat {other:?}"),
                 }
             }
             other => panic!("harus video GIF, dapat {other:?}"),

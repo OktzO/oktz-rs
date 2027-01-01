@@ -29,3 +29,11 @@ pub mod totalfitur;
 
 // Ditambahkan.
 pub mod sc;
+
+/// Video menu dari folder aset panel, supaya gampang diganti tanpa rebuild.
+/// Tidak fallback ke `mp4.mp4` lama: file hilang harus kelihatan, bukan
+/// diam-diam menampilkan video lama.
+pub(crate) fn aset_video_menu(ctx: &oktz_plugin_api::Ctx) -> Option<&str> {
+    let aset = ctx.config().assets.get("allmenu")?;
+    ctx.berkas().ada(aset).then_some(aset)
+}

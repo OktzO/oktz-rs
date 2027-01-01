@@ -455,13 +455,10 @@ fn konteks_saluran(ctx: &Ctx) -> CardContext {
     context
 }
 
-/// Varian 2 — kartu interaktif dengan header gambar `foto2`
+/// Varian 2 — kartu interaktif dengan header video GIF menu
 ///
 fn kartu_varian_2(ctx: &Ctx, teks: &str, dengan_kategori: bool) -> Option<Reply> {
-    let aset = ctx.config().assets.get("foto2")?;
-    if !ctx.berkas().ada(aset) {
-        return None;
-    }
+    let aset = crate::main::aset_video_menu(ctx)?;
     let pengembang = &ctx.config().bot.developer;
     let params = serde_json::json!({
         "limited_time_offer": {
@@ -481,10 +478,11 @@ fn kartu_varian_2(ctx: &Ctx, teks: &str, dengan_kategori: bool) -> Option<Reply>
             CardHeader::new()
                 .title("")
                 .subtitle("")
-                .image(MediaSource::path(aset)),
+                .video_gif(MediaSource::path(aset)),
         )
         .with_context(konteks_varian_2(ctx))
-        .with_message_params(params);
+        .with_message_params(params)
+        .with_fallback_teks(teks.to_string());
 
     if dengan_kategori {
         reply = reply.with_button_card(InteractiveButton::quick_reply(
@@ -499,13 +497,10 @@ fn kartu_varian_2(ctx: &Ctx, teks: &str, dengan_kategori: bool) -> Option<Reply>
     Some(reply)
 }
 
-/// Varian 5 — kartu native-flow dengan header video `mp4` dan pesan
+/// Varian 5 — kartu native-flow dengan header video GIF menu dan pesan
 /// dirujuk berupa lokasi cuaca.
 fn kartu_varian_5(ctx: &Ctx, teks: &str, dengan_kategori: bool) -> Option<Reply> {
-    let aset = ctx.config().assets.get("mp4")?;
-    if !ctx.berkas().ada(aset) {
-        return None;
-    }
+    let aset = crate::main::aset_video_menu(ctx)?;
     let params = serde_json::json!({
         "limited_time_offer": {
             "text": sapa(ctx),
@@ -545,6 +540,7 @@ fn kartu_varian_5(ctx: &Ctx, teks: &str, dengan_kategori: bool) -> Option<Reply>
         )
         .with_context(context)
         .with_message_params(params)
+        .with_fallback_teks(teks.to_string())
         // tombol yang tidak berisi aksi.
         .with_button_card(InteractiveButton::empty(""));
 
@@ -581,7 +577,8 @@ fn kartu_varian_6(ctx: &Ctx, teks: &str) -> Option<Reply> {
     Some(
         Reply::interactive(teks.to_string())
             .with_header_card(header)
-            .with_context(context),
+            .with_context(context)
+            .with_fallback_teks(teks.to_string()),
     )
 }
 
@@ -717,6 +714,10 @@ mod tests {
             ("foto".to_string(), "./assets/image/foto.jpeg".to_string()),
             ("foto2".to_string(), "./assets/image/foto2.jpeg".to_string()),
             ("mp4".to_string(), "./assets/video/mp4.mp4".to_string()),
+            (
+                "allmenu".to_string(),
+                "./assets/video/allmenu.mp4".to_string(),
+            ),
         ]))
     }
 
@@ -749,6 +750,9 @@ mod tests {
             .tulis("./assets/image/foto2.jpeg", &[1, 2, 3])
             .unwrap();
         berkas.tulis("./assets/video/mp4.mp4", &[1, 2, 3]).unwrap();
+        berkas
+            .tulis("./assets/video/allmenu.mp4", &[1, 2, 3])
+            .unwrap();
         Ctx {
             prefix: ".".into(),
             args: argumen.iter().map(|a| a.to_string()).collect(),
@@ -926,7 +930,7 @@ mod tests {
     }
 
     #[test]
-    fn varian_dua_membawa_header_gambar_footer_dan_tombol() {
+    fn varian_dua_membawa_header_video_gif_footer_dan_tombol() {
         let r = menucat(ctx_dengan_aset(2, &["main"]));
         let (body, footer, buttons) = kartu(&r);
         assert!(body.contains("╭─〔 🏠 `ᴍᴀɪɴ`"), "{body}");
@@ -951,11 +955,15 @@ mod tests {
             panic!("harus kartu");
         };
         let header = kartu.header_card.as_ref().expect("header wajib ada");
+        assert!(header.gif_playback, "header menucat wajib gifPlayback");
         match header.media.as_ref().expect("media wajib ada") {
-            oktz_plugin_api::registry::CardMedia::Image { source } => {
-                assert_eq!(source.label(), "path");
-            }
-            other => panic!("harus gambar, dapat {other:?}"),
+            oktz_plugin_api::registry::CardMedia::Video { source } => match source {
+                MediaSource::Path { path, .. } => {
+                    assert_eq!(path, "./assets/video/allmenu.mp4");
+                }
+                other => panic!("harus path video menu folder, dapat {other:?}"),
+            },
+            other => panic!("harus video, dapat {other:?}"),
         }
     }
 
@@ -986,10 +994,16 @@ mod tests {
             panic!("harus kartu");
         };
         let header = kartu.header_card.as_ref().expect("header wajib ada");
-        assert!(matches!(
-            header.media.as_ref(),
-            Some(oktz_plugin_api::registry::CardMedia::Video { .. })
-        ));
+        assert!(header.gif_playback, "header menucat wajib gifPlayback");
+        match header.media.as_ref().expect("media wajib ada") {
+            oktz_plugin_api::registry::CardMedia::Video { source } => match source {
+                MediaSource::Path { path, .. } => {
+                    assert_eq!(path, "./assets/video/allmenu.mp4")
+                }
+                other => panic!("harus path video menu folder, dapat {other:?}"),
+            },
+            other => panic!("harus video, dapat {other:?}"),
+        }
         let params = kartu.params.as_ref().expect("message params wajib ada");
         assert!(params["bottom_sheet"]["list_title"] == "Please select the menu");
         assert!(params["tap_target_configuration"]["domain"] == "shop.example.com");
@@ -1037,8 +1051,7 @@ mod tests {
     }
 
     #[test]
-    fn aset_yang_hilang_menjatuh_ke_teks_polos() {
-        // Tanpa aset, `foto2` tidak ada → kartu tidak bisa dibangun.
+    fn aset_panel_hilang_jatuh_ke_teks_bukan_video_lama() {
         let mut c = ctx_dengan_aset(2, &["main"]);
         c.berkas = Arc::new(BerkasPalsu::baru());
         let r = menucat(c);

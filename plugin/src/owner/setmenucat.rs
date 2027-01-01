@@ -22,10 +22,10 @@ const VARIANTS: &[Variant] = &[
     },
     Variant {
         id: 2,
-        name: "Interactive + Image Header",
+        name: "Interactive + Video GIF",
         key: "v2",
-        desc: "Kartu interaktif dengan header gambar",
-        emoji: "🖼️",
+        desc: "Kartu interaktif dengan header video GIF",
+        emoji: "🎞️",
     },
     Variant {
         id: 5,
@@ -198,7 +198,7 @@ mod tests {
     fn pesan_variant_aktif_tampilkan_nama() {
         let teks = pesan_variant_aktif(2);
         assert!(teks.contains("V2"));
-        assert!(teks.contains("Interactive + Image Header"));
+        assert!(teks.contains("Interactive + Video GIF"));
     }
 
     #[test]
