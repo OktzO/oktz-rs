@@ -172,7 +172,7 @@ fn pilih_konten(ctx: &Ctx, query: &str) -> Result<Item, String> {
     let idx = if pool.len() <= 1 {
         0
     } else {
-        use rand::Rng;
+        use rand::RngExt;
         rand::rng().random_range(0..pool.len())
     };
     let mut item = pool[idx].clone();
@@ -195,7 +195,7 @@ fn pilih_konten(ctx: &Ctx, query: &str) -> Result<Item, String> {
 }
 
 fn rand_page() -> u32 {
-    use rand::Rng;
+    use rand::RngExt;
     rand::rng().random_range(2..=90u32)
 }
 

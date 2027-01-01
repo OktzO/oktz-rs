@@ -15,26 +15,28 @@ license.workspace = true
 oktz-plugin-api = { path = "../oktz-plugin-api" }
 serde_json.workspace = true
 # data URI base64 untuk input Gradio (`input_image_1.url`).
-base64 = "0.22"
+base64 = "0.23"
 # RSA-OAEP untuk membuka `X-Next-Secret` clotheschange.
-rsa = "0.9"
+# pem dibuang: kunci yang dibaca cuma DER (from_pkcs8_der/from_public_key_der).
+rsa = { version = "0.9", default-features = false, features = ["std", "u64_digit"] }
 sha2 = "0.10"
 hmac = "0.12"
 # Header fp1/x-sign ezmaker: AES-128-CBC + PKCS7.
 aes = "0.9"
 cbc = { version = "0.2", features = ["alloc"] }
 # `crypto.randomUUID()` / `randomBytes()` / `randomInt()` di JS.
-rand = "0.9"
+# 0.10 selaras wacore/rtc di tree; cuma thread_rng yang dipakai.
+rand = { version = "0.10", default-features = false, features = ["thread_rng"] }
 # `formatDate` (`tiktokdl.js:35-46`) — waktu unggah video TikTok.
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # Pola `replace(/.../)`, `match(/.../)`, `split(/.../)` — port regex JS.
 # Batas: lookahead/lookbehind/backreference tidak didukung crate ini; bagian
 # itu ditulis tangan dan dilaporkan.
-regex = "1"
-# `crypto.createHash("md5"|"sha1")` — tanda tangan API, bukan kriptografi
-# rahasia. Dipakai `reelsvideo.js` dan `yt.js`.
-md-5 = "0.10"
-sha1 = "0.10"
+# unicode penuh dibuang: pola cuma \d\s\w\b + (?i), nol \p{...}.
+regex = { version = "1", default-features = false, features = ["std", "perf", "unicode-perl", "unicode-case"] }
+# `crypto.createHash("md5")` — tanda tangan API, bukan kriptografi rahasia.
+# Dipakai `reelsvideo.js`. 0.11 selaras rtc-crypto, satu versi di tree.
+md-5 = "0.11"
 # Runtime Obscura/CfSolve: proses lokal + loopback MCP HTTP.
 libc = "0.2"
 ureq.workspace = true

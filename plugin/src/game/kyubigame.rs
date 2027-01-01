@@ -323,7 +323,7 @@ pub fn kyubigame_answer(ctx: &Ctx) -> Option<Reply> {
 
     match sesi.get("stage").and_then(Value::as_str) {
         Some("lobi") => {
-            use rand::Rng as _;
+            use rand::RngExt as _;
             let choice = text.trim().parse::<i64>().ok()?;
             let Some(loc) = lokasi(choice) else {
                 return Some(Reply::text(ctx.tr_fill(
@@ -379,7 +379,7 @@ pub fn kyubigame_answer(ctx: &Ctx) -> Option<Reply> {
             }))
         }
         Some("encounter") => {
-            use rand::Rng as _;
+            use rand::RngExt as _;
             let monster = sesi.get("monster").and_then(Value::as_str).unwrap_or("");
             let monster_power = sesi
                 .get("monsterPower")

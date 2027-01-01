@@ -10,12 +10,10 @@ license.workspace = true
 
 [dependencies]
 oktz-core = { path = "../oktz-core" }
-serde.workspace = true
 serde_json.workspace = true
-tracing.workspace = true
 # Gzip snapshot db (session_state). Sudah di tree (png/ureq), tanpa crate baru.
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
-base64 = "0.22"
+base64 = "0.23"
 sha2 = "0.10"
 tokio = { version = "1.53", features = ["rt", "macros", "sync", "time"] }
 # `remote` = pure HTTP (Hrana) tanpa C; `hrana` butuh untuk `remote`.

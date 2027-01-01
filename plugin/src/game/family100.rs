@@ -51,7 +51,7 @@ fn bank() -> &'static Vec<Question> {
 }
 
 pub(crate) fn random_question() -> Option<&'static Question> {
-    use rand::Rng as _;
+    use rand::RngExt as _;
     let b = bank();
     if b.is_empty() {
         return None;
@@ -259,7 +259,7 @@ fn similarity(a: &str, b: &str) -> f64 {
 }
 
 fn random_reward() -> (i64, i64) {
-    use rand::Rng as _;
+    use rand::RngExt as _;
     let mut rng = rand::rng();
     let exp = rng.random_range(1000..=3000);
     let koin = rng.random_range(500..=2000);

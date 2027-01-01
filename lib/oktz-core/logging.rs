@@ -1,4 +1,4 @@
-use owo_colors::OwoColorize;
+use nu_ansi_term::{Color, Style};
 use std::io::IsTerminal;
 use std::sync::Once;
 use tracing_subscriber::fmt::{FmtContext, FormatEvent, FormatFields, format};
@@ -53,12 +53,12 @@ where
         let tag = format!("[{}]", ringkas_target(meta.target()));
         let (jam, tag) = if aktif {
             let tag = match *meta.level() {
-                tracing::Level::ERROR => tag.red().bold().to_string(),
-                tracing::Level::WARN => tag.yellow().bold().to_string(),
-                tracing::Level::INFO => tag.cyan().to_string(),
-                _ => tag.dimmed().to_string(),
+                tracing::Level::ERROR => Color::Red.bold().paint(&tag).to_string(),
+                tracing::Level::WARN => Color::Yellow.bold().paint(&tag).to_string(),
+                tracing::Level::INFO => Color::Cyan.paint(&tag).to_string(),
+                _ => Style::new().dimmed().paint(&tag).to_string(),
             };
-            (jam.bright_black().to_string(), tag)
+            (Color::DarkGray.paint(&jam).to_string(), tag)
         } else {
             (jam, tag)
         };

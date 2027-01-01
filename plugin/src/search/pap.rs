@@ -158,7 +158,7 @@ fn ambil_gambar(
 
 /// Fisher-Yates untuk mengacak urutan.
 fn acak(urls: &[String]) -> Vec<&str> {
-    use rand::Rng as _;
+    use rand::RngExt as _;
     let mut out: Vec<&str> = urls.iter().map(String::as_str).collect();
     let mut rng = rand::rng();
     for i in (1..out.len()).rev() {

@@ -8,7 +8,7 @@ const MEDALS: [&str; 5] = ["🥇", "🥈", "🥉", "4️⃣", "5️⃣"];
 
 /// Fisher-Yates dengan sumber acak dari `rand`.
 fn shuffled(members: &mut [String]) {
-    use rand::Rng as _;
+    use rand::RngExt as _;
     let mut rng = rand::rng();
     for i in (1..members.len()).rev() {
         members.swap(i, rng.random_range(0..=i));

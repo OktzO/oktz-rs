@@ -10,7 +10,7 @@ use aes::cipher::{BlockModeEncrypt, KeyIvInit, block_padding::Pkcs7};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use oktz_plugin_api::{HttpCall, HttpError, HttpGet, MultipartPart};
-use rand::Rng;
+use rand::RngExt;
 use rsa::rand_core::OsRng;
 use rsa::{Pkcs1v15Encrypt, RsaPublicKey, pkcs8::DecodePublicKey};
 use serde_json::{Value, json};

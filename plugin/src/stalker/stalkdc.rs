@@ -78,7 +78,7 @@ fn origin(url: &str) -> String {
 
 /// 12 karakter acak `[a-z0-9]`.
 fn random_cb() -> String {
-    use rand::Rng;
+    use rand::RngExt;
     const ABJAD: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
     let mut rng = rand::rng();
     (0..12)

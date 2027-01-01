@@ -1157,7 +1157,7 @@ fn normalisasi(f: &mut Value) {
 }
 
 pub(crate) fn random_fish(rod: &Value, island_key: &str) -> Option<Value> {
-    use rand::Rng as _;
+    use rand::RngExt as _;
     let (_, _, list) = ISLANDS.iter().find(|(k, ..)| *k == island_key)?;
     let enchant = rod
         .get("enchant")
@@ -1258,7 +1258,7 @@ pub(crate) fn random_fish(rod: &Value, island_key: &str) -> Option<Value> {
 }
 
 fn roll_mutations(max_count: i64, bonus: f64) -> Vec<String> {
-    use rand::Rng as _;
+    use rand::RngExt as _;
     let mut found: Vec<String> = Vec::new();
     for (name, _, chance) in MUTATIONS {
         if found.len() as i64 >= max_count {
@@ -1339,7 +1339,7 @@ pub(crate) fn upgraded_stats(f: &Value, rod: &Value) -> (f64, f64, f64) {
 }
 
 pub(crate) fn gacha_pull(f: &mut Value) -> (Value, bool, bool) {
-    use rand::Rng as _;
+    use rand::RngExt as _;
     let is_pity = f["gachaPity"].as_i64().unwrap_or(0) >= GACHA_PITY_LIMIT;
     let pool: Vec<&(&str, GachaNilai, &str, &str, f64)> = GACHA_POOL
         .iter()
@@ -1381,7 +1381,7 @@ pub(crate) fn streak_bonus(streak: i64) -> (f64, f64) {
 }
 
 pub(crate) fn jackpot_pull(pool_id: &str) -> Option<(String, f64)> {
-    use rand::Rng as _;
+    use rand::RngExt as _;
     let (_, _, _, _, rewards) = JACKPOT_POOLS.iter().find(|(id, ..)| *id == pool_id)?;
     let total: f64 = rewards.iter().map(|r| r.3).sum();
     let mut roll = rand::rng().random::<f64>() * total;
@@ -2311,7 +2311,7 @@ pub fn fisht(ctx: Ctx) -> Reply {
                     let rarity = item["value"].as_str().unwrap_or("");
                     let avail: Vec<&Enchant> = ENCHANTS.iter().filter(|e| e.2 == rarity).collect();
                     if !avail.is_empty() {
-                        use rand::Rng as _;
+                        use rand::RngExt as _;
                         let idx = if avail.len() > 1 {
                             rand::rng().random_range(0..avail.len())
                         } else {

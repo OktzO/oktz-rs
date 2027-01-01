@@ -77,7 +77,7 @@ fn pick_by_seed<T>(arr: &[T], seed: u32) -> &T {
 }
 
 fn pick_multi<T: Clone>(arr: &[T], n: usize) -> Vec<T> {
-    use rand::Rng as _;
+    use rand::RngExt as _;
     let mut pool: Vec<T> = arr.to_vec();
     let mut rng = rand::rng();
     for i in (1..pool.len()).rev() {

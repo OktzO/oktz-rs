@@ -210,7 +210,7 @@ pub fn bank(data_file: &str) -> &'static Vec<Value> {
 }
 
 pub(crate) fn random_question(data_file: &str) -> Option<&'static Value> {
-    use rand::Rng as _;
+    use rand::RngExt as _;
     let b = bank(data_file);
     if b.is_empty() {
         return None;
@@ -219,7 +219,7 @@ pub(crate) fn random_question(data_file: &str) -> Option<&'static Value> {
 }
 
 fn random_reward() -> (i64, i64, i64) {
-    use rand::Rng as _;
+    use rand::RngExt as _;
     let mut rng = rand::rng();
     (
         rng.random_range(3..=8),
@@ -263,7 +263,7 @@ const SURRENDER_MESSAGES: [&str; 3] = [
 ];
 
 fn pick<const N: usize>(arr: [&str; N]) -> usize {
-    use rand::Rng as _;
+    use rand::RngExt as _;
     rand::rng().random_range(0..arr.len())
 }
 

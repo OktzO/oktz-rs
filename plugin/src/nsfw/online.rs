@@ -79,7 +79,7 @@ pub(crate) fn ambil_waifu(http: &dyn HttpGet, tag: &str) -> Result<(String, bool
     if urls.is_empty() {
         return Err("waifu.best tanpa gambar NSFW".to_string());
     }
-    let i = rand::Rng::random_range(&mut rand::rng(), 0..urls.len());
+    let i = rand::RngExt::random_range(&mut rand::rng(), 0..urls.len());
     let url = urls[i];
     let anim = items
         .iter()

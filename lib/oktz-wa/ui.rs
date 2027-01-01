@@ -1,5 +1,5 @@
 //! UI log terminal bergaya badge: `[jam] [TIPE] nama(id) [REPLY] » isi`
-//! diikuti baris status `↳ ✓ Terkirim → X · ms`. Warna memakai `owo-colors`.
+//! diikuti baris status `↳ ✓ Terkirim → X · ms`. Warna memakai `nu-ansi-term`.
 //!
 //! Modul ini murni tampilan console dan tidak menyentuh format pesan WhatsApp.
 //!
@@ -9,14 +9,14 @@
 //! Unit test library tidak memanggilnya, jadi `cargo test` tetap bersih.
 
 use chrono::{DateTime, Local, Utc};
-use owo_colors::{OwoColorize, Style};
+use nu_ansi_term::{Color, Style};
 use std::io::IsTerminal;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use oktz_core::i18n::{self, keys::log};
 
-// SGR codes untuk jalur `sistem()` gaya lama (dipakai bot.rs) — owo-colors
+// SGR codes untuk jalur `sistem()` gaya lama (dipakai bot.rs) — nu-ansi-term
 // hanya untuk badge pesan & tag tracing.
 pub const ABU: &str = "\x1b[90m";
 pub const BIRU: &str = "\x1b[94m";
@@ -151,16 +151,28 @@ impl TipeChat {
 
     fn gaya(self) -> Style {
         match self {
-            TipeChat::Private => Style::new().on_truecolor(68, 114, 196).white().bold(),
-            TipeChat::Group => Style::new().on_truecolor(16, 124, 65).white().bold(),
-            TipeChat::Channel => Style::new().on_truecolor(155, 48, 255).white().bold(),
-            TipeChat::Status => Style::new().on_truecolor(96, 96, 96).white().bold(),
+            TipeChat::Private => Style::new()
+                .fg(Color::White)
+                .on(Color::Rgb(68, 114, 196))
+                .bold(),
+            TipeChat::Group => Style::new()
+                .fg(Color::White)
+                .on(Color::Rgb(16, 124, 65))
+                .bold(),
+            TipeChat::Channel => Style::new()
+                .fg(Color::White)
+                .on(Color::Rgb(155, 48, 255))
+                .bold(),
+            TipeChat::Status => Style::new()
+                .fg(Color::White)
+                .on(Color::Rgb(96, 96, 96))
+                .bold(),
         }
     }
 }
 
 /// Bungkus teks dengan warna hanya kalau warna aktif; tanpa itu polos.
-/// (owo-colors `.cyan()` selalu menulis escape, jadi gate-nya di sini.)
+/// (`paint` selalu menulis escape, jadi gate-nya di sini.)
 fn warnai(aktif: bool, s: &str, f: impl FnOnce(&str) -> String) -> String {
     if aktif { f(s) } else { s.to_string() }
 }
@@ -179,17 +191,16 @@ fn format_masuk(
     aktif: bool,
 ) -> String {
     let jam = warnai(aktif, &format!("[{}]", jam(ts)), |s| {
-        s.bright_black().to_string()
+        Color::DarkGray.paint(s).to_string()
     });
-    let badge = warnai(aktif, tipe.badge(), |s| s.style(tipe.gaya()).to_string());
-    let id = warnai(aktif, id, |s| s.bright_black().to_string());
+    let badge = warnai(aktif, tipe.badge(), |s| tipe.gaya().paint(s).to_string());
+    let id = warnai(aktif, id, |s| Color::DarkGray.paint(s).to_string());
     let reply = if is_reply {
         format!(
             " {}",
-            warnai(aktif, &i18n::log_text(log::REPLY), |s| s
-                .yellow()
-                .bold()
-                .to_string())
+            warnai(aktif, &i18n::log_text(log::REPLY), |s| {
+                Color::Yellow.bold().paint(s).to_string()
+            })
         )
     } else {
         String::new()
@@ -267,12 +278,12 @@ fn format_status_lang(
 ) -> String {
     let tujuan = crate::observability::redaksi_log(tujuan);
     let jam = warnai(aktif, &format!("[{}]", jam(ts)), |s| {
-        s.bright_black().to_string()
+        Color::DarkGray.paint(s).to_string()
     });
-    let branch = warnai(aktif, "↳", |s| s.bright_black().to_string());
+    let branch = warnai(aktif, "↳", |s| Color::DarkGray.paint(s).to_string());
     let (mark, sisa) = if ok {
         (
-            warnai(aktif, "✓", |s| s.green().bold().to_string()),
+            warnai(aktif, "✓", |s| Color::Green.bold().paint(s).to_string()),
             i18n::fill(
                 &i18n::text(lang, log::STATUS_SENT),
                 &[("tujuan", &tujuan), ("dur_ms", &format!("{dur_ms:.1}"))],
@@ -280,17 +291,22 @@ fn format_status_lang(
         )
     } else {
         (
-            warnai(aktif, "✕", |s| s.red().bold().to_string()),
+            warnai(aktif, "✕", |s| Color::Red.bold().paint(s).to_string()),
             i18n::fill(
                 &i18n::text(lang, log::STATUS_FAILED),
                 &[("tujuan", &tujuan)],
             ),
         )
     };
-    let sisa = warnai(aktif, &sisa, |s| s.bright_black().to_string());
+    let sisa = warnai(aktif, &sisa, |s| Color::DarkGray.paint(s).to_string());
     let alasan = alasan
         .map(crate::observability::redaksi_log)
-        .map(|a| format!(" · {}", warnai(aktif, &a, |s| s.bright_black().to_string())))
+        .map(|a| {
+            format!(
+                " · {}",
+                warnai(aktif, &a, |s| Color::DarkGray.paint(s).to_string())
+            )
+        })
         .unwrap_or_default();
     format!("{jam} {branch} {mark} {sisa}{alasan}")
 }

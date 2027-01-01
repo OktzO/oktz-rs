@@ -1,10 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use fast_image_resize::{
-    FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer, images::Image as FirImage,
-};
-use image::RgbaImage;
+use image::{RgbaImage, imageops::FilterType};
 
 use oktz_plugin_api::{HttpCall, HttpGet, UreqHttp};
 
@@ -79,20 +76,28 @@ pub fn prepare_image(path: &Path, max_side: u32) -> Result<PreparedImage, String
     let scale = max_side as f32 / big as f32;
     let nw = ((w as f32 * scale).round() as u32).max(1);
     let nh = ((h as f32 * scale).round() as u32).max(1);
-    let raw = rgba.into_raw();
-    let src = FirImage::from_vec_u8(w, h, raw, PixelType::U8x4)
-        .map_err(|e| format!("resize src: {e}"))?;
-    let mut dst = FirImage::new(nw, nh, PixelType::U8x4);
-    let mut resizer = Resizer::new();
-    resizer
-        .resize(
-            &src,
-            &mut dst,
-            &ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::Lanczos3)),
-        )
-        .map_err(|e| format!("resize: {e}"))?;
-    let out = RgbaImage::from_raw(nw, nh, dst.buffer().to_vec())
-        .ok_or_else(|| "resize output invalid".to_string())?;
+    // Premultiply alpha sebelum resize (perilaku fast_image_resize dulu):
+    // tanpa ini RGB piksel transparan bocor jadi halo di tepi alpha.
+    let mut premul = rgba;
+    for px in premul.pixels_mut() {
+        let a = px[3] as u32;
+        if a < 255 {
+            for c in &mut px.0[..3] {
+                *c = ((*c as u32 * a + 127) / 255) as u8;
+            }
+        }
+    }
+    let mut out = image::imageops::resize(&premul, nw, nh, FilterType::Lanczos3);
+    for px in out.pixels_mut() {
+        let a = px[3] as u32;
+        if a > 0 && a < 255 {
+            for c in &mut px.0[..3] {
+                *c = ((*c as u32 * 255 + a / 2) / a).min(255) as u8;
+            }
+        } else if a == 0 {
+            px.0[..3].fill(0);
+        }
+    }
     Ok(PreparedImage::new(out))
 }
 

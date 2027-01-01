@@ -107,53 +107,65 @@ fn cari_di_bin(nama: &str) -> Option<PathBuf> {
 /// `None` kalau ffmpeg tidak tersedia atau header tidak memuat durasi;
 /// pemanggil dapat melanjutkan tanpa menolak video.
 pub fn durasi_dari_masukan(masukan: &[u8]) -> Option<f64> {
-    if let Some(detik) = durasi_demux(masukan) {
-        return Some(detik);
-    }
-    // Container yang tidak dikenal symphonia masih lewat ffmpeg: tanpa
-    // berkas keluaran ia membaca header lalu gagal, dan stderr-nya memuat
-    // baris `Duration:`.
+    // Tanpa berkas keluaran ffmpeg membaca header lalu gagal, dan
+    // stderr-nya memuat baris `Duration:`.
     let teks = match jalankan_dengan_masukan(&["-hide_banner", "-i", "pipe:0"], masukan) {
         Ok(stdout) => String::from_utf8_lossy(&stdout).into_owned(),
         Err(stderr) => stderr,
     };
-    parse_durasi_ffmpeg(&teks)
-}
-
-fn adalah_mp3(data: &[u8]) -> bool {
-    data.starts_with(b"ID3")
-        || [0xfb, 0xf3, 0xf2]
-            .iter()
-            .any(|b| data.starts_with(&[0xff, *b]))
-}
-
-fn durasi_demux(masukan: &[u8]) -> Option<f64> {
-    // MP3 tanpa tag Xing butuh seluruh stream untuk menghitung durasi; potongan
-    // 1 MiB akan memberi angka yang salah, jadi serahkan ke ffmpeg.
-    if adalah_mp3(masukan) {
+    if let Some(detik) = parse_durasi_ffmpeg(&teks) {
+        return Some(detik);
+    }
+    // Pipe tidak bisa di-seek: WAV/OGG melaporkan `Duration: N/A` lewat
+    // pipe padahal header-nya memuat durasi. Ulangi lewat berkas sementara
+    // yang bisa di-seek. Batas 64 MiB supaya tmpfs panel tidak dibebani
+    // salinan media raksasa; di atas itu durasi memang opsional.
+    if masukan.len() > 64 * 1024 * 1024 {
         return None;
     }
-    use std::io::Cursor;
-    use symphonia::core::io::MediaSourceStream;
-    use symphonia::core::probe::Hint;
-
-    let awal = std::sync::Arc::from(&masukan[..masukan.len().min(1 << 20)]);
-    let sumber = Box::new(Cursor::new(awal));
-    let stream = MediaSourceStream::new(sumber, Default::default());
-    let mut hint = Hint::new();
-    if masukan.starts_with(b"OggS") {
-        hint.with_extension("ogg");
-    } else if masukan.starts_with(b"RIFF") && masukan.get(8..12) == Some(b"WAVE") {
-        hint.with_extension("wav");
+    // create_new + 0600: nama terprediksi di /tmp bersama tidak boleh bisa
+    // di-pre-plant sebagai symlink, dan media user tidak world-readable.
+    struct BerkasSementara(PathBuf);
+    impl Drop for BerkasSementara {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
     }
-    let probe = symphonia::default::get_probe();
-    let probed = probe
-        .format(&hint, stream, &Default::default(), &Default::default())
-        .ok()?;
-    let track = probed.format.default_track()?;
-    let params = &track.codec_params;
-    let waktu = params.time_base?.calc_time(params.n_frames?).seconds as f64;
-    (waktu > 0.0).then_some(waktu)
+    static URUT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let mut berkas = None;
+    for _ in 0..16 {
+        let urut = URUT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path =
+            std::env::temp_dir().join(format!("oktz-durasi-{}-{urut}.bin", std::process::id()));
+        let mut opsi = std::fs::OpenOptions::new();
+        opsi.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opsi.mode(0o600);
+        }
+        match opsi.open(&path) {
+            Ok(mut f) => {
+                use std::io::Write as _;
+                if f.write_all(masukan).is_err() {
+                    let _ = std::fs::remove_file(&path);
+                    return None;
+                }
+                berkas = Some(BerkasSementara(path));
+                break;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(_) => return None,
+        }
+    }
+    let berkas = berkas?;
+    let hasil = jalankan(&["-hide_banner", "-i", &berkas.0.to_string_lossy()]);
+    drop(berkas);
+    let teks = match hasil {
+        Ok(stdout) => String::from_utf8_lossy(&stdout).into_owned(),
+        Err(stderr) => stderr,
+    };
+    parse_durasi_ffmpeg(&teks)
 }
 
 /// Tarik `HH:MM:SS.ss` dari baris `Duration:` ffmpeg. `None` kalau tak ada.
@@ -510,13 +522,6 @@ mod tests {
         wav.extend_from_slice(&panjang.to_le_bytes());
         wav.resize(44 + panjang as usize, 0);
         wav
-    }
-
-    #[test]
-    fn mp3_tidak_ditebak_dari_potongan_stream() {
-        assert!(adalah_mp3(b"ID3\x03\0\0"));
-        assert!(adalah_mp3(&[0xff, 0xfb, 0x90, 0x00]));
-        assert!(!adalah_mp3(&[0x4f, 0x67, 0x67, 0x53]));
     }
 
     #[test]

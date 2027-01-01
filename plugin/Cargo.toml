@@ -15,8 +15,10 @@ oktz-scraper = { path = "../lib/oktz-scraper" }
 # macro WAJIB punya linkme sebagai direct dependency.
 linkme = "0.3"
 libc = "0.2"
-rand = "0.9"
-regex = "1"
+# 0.10 selaras wacore/rtc di tree; cuma thread_rng yang dipakai.
+rand = { version = "0.10", default-features = false, features = ["thread_rng"] }
+# unicode penuh dibuang: pola cuma \d\s\w\b + (?i), nol \p{...}.
+regex = { version = "1", default-features = false, features = ["std", "perf", "unicode-perl", "unicode-case"] }
 # Challenge duck.ai dijalankan sebagai JS; QuickJS di-embed (C statis), bukan proses luar.
 rquickjs = "0.14"
 sha2 = "0.11"
@@ -29,5 +31,6 @@ oktz-store = { path = "../lib/oktz-store" }
 oktz-core = { path = "../lib/oktz-core" }
 oktz-wa = { path = "../lib/oktz-wa" }
 image = { version = "0.24", default-features = false, features = ["jpeg", "png", "webp", "gif", "webp-encoder"] }
-ab_glyph = "0.2"
+# variable-fonts/gvar dibuang: nol set_variation, font instance default.
+ab_glyph = { version = "0.2", default-features = false, features = ["std"] }
 tokio = { version = "1.53", features = ["rt", "macros"] }

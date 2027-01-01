@@ -10,7 +10,7 @@ use crate::tools::kalkulatormbg::thousands_id;
 pub(crate) const MAX_EXP: i64 = 9_000_000_000;
 
 pub(crate) fn math_random() -> f64 {
-    use rand::Rng as _;
+    use rand::RngExt as _;
     rand::rng().random_range(0.0..1.0)
 }
 

@@ -3,7 +3,7 @@
 use oktz_plugin_api::{Ctx, MediaSource, Reply, plugin};
 use serde_json::Value;
 
-use rand::Rng as _;
+use rand::RngExt as _;
 
 const API_BASE: &str = "https://api.neoxr.eu/api/asupan";
 

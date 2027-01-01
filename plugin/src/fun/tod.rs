@@ -49,7 +49,7 @@ fn draw_challenge() -> (bool, String) {
 }
 
 fn rand_bool() -> bool {
-    use rand::Rng as _;
+    use rand::RngExt as _;
     rand::rng().random_bool(0.5)
 }
 

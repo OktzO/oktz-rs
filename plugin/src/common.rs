@@ -4,7 +4,7 @@ use oktz_plugin_api::{Ctx, PluginMeta, Reply, all_plugins};
 
 pub(crate) use oktz_plugin_api::registry::{i18n_tr, i18n_tr_fill};
 
-use rand::Rng as _;
+use rand::RngExt as _;
 
 macro_rules! data_plugin {
     ($fn_name:ident, $name:literal, $alias:expr, $desc:literal, $usage:literal,

@@ -6,7 +6,7 @@
 use oktz_plugin_api::{Ctx, Reply, plugin};
 use serde_json::Value;
 
-use rand::Rng as _;
+use rand::RngExt as _;
 
 pub(crate) const ENDPOINT: &str = "https://api.proactor.ai:7788/v1/tourists/files/transcription";
 pub(crate) const DEFAULT_LANG: &str = "en";

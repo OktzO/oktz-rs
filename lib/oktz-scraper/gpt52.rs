@@ -8,7 +8,7 @@
 //! diterima. Semua tanggal dan waktu dikirim dalam UTC.
 
 use oktz_plugin_api::{HttpCall, HttpError, HttpGet};
-use rand::Rng;
+use rand::RngExt;
 use serde_json::{Value, json};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 

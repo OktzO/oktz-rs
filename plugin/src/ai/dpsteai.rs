@@ -1,7 +1,7 @@
 //! Chat AI dipastebin dengan sesi per pengguna.
 
 use oktz_plugin_api::{Ctx, HttpCall, Mutation, Reply, plugin};
-use rand::Rng as _;
+use rand::RngExt as _;
 use serde_json::{Value, json};
 
 const SESSION_KEY: &str = "dpsteaiSessions";

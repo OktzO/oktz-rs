@@ -477,7 +477,7 @@ fn host_redirect_js(html: &str) -> Option<String> {
 }
 
 fn acak_dood(n: usize) -> String {
-    use rand::Rng as _;
+    use rand::RngExt as _;
     const HURUF: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
     let mut rng = rand::rng();
     (0..n)

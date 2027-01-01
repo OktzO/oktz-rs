@@ -1,5 +1,5 @@
 use oktz_plugin_api::{Ctx, Reply, plugin};
-use rand::Rng as _;
+use rand::RngExt as _;
 
 pub(crate) const ELEMENTS: [&str; 8] = [
     "Api 🔥",

@@ -26,11 +26,14 @@ license = "ISC"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.151", features = ["preserve_order"] }
 tracing = "0.1"
+# Default dipertahankan: tracing-log meneruskan record `log` dep transitive
+# (rustls, ureq, whatsapp-rust) ke tracing; mematikannya membuang diagnostik.
 tracing-subscriber = { version = "0.3", features = ["env-filter", "registry"] }
 # Tanpa default feature rustls: default ureq menarik aws-lc-rs/aws-lc-sys
 # (1570 file C) padahal TLS di proyek ini memakai ring.
 ureq = { version = "3.4", default-features = false, features = ["multipart", "rustls-no-provider", "rustls-webpki-roots", "gzip", "socks-proxy"] }
-owo-colors = "4"
+# Sudah ter-compile via tracing-subscriber; owo-colors fungsi sama, dibuang.
+nu-ansi-term = "0.50"
 anyhow = "1"
 thiserror = "2"
 
@@ -40,7 +43,6 @@ oktz-store = { path = "lib/oktz-store" }
 oktz-wa = { path = "lib/oktz-wa" }
 oktz-plugin-api = { path = "lib/oktz-plugin-api" }
 oktz-lyric = { path = "lib/oktz-lyric" }
-oktz-router = { path = "lib/oktz-router" }
 # Crate plugin harus ikut ter-link ke binary; tanpa ini `linkme` mendaftarkan
 # nol plugin dan `all_plugins()` melaporkan angka yang menipu.
 oktz-plugins = { path = "plugin" }
@@ -104,3 +106,7 @@ libsql = { path = "vendor/libsql" }
 # Diesel resolve simbol sqlite3 dari libsql-ffi.
 libsqlite3-sys = { path = "vendor/libsqlite3-sys" }
 
+[dev-dependencies]
+# Cuma dipakai test root (tests/live_route.rs, tests/menu_card.rs, unit test
+# main.rs); produksi menariknya lewat oktz-wa.
+oktz-router = { path = "lib/oktz-router" }

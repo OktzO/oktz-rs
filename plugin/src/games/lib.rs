@@ -1,6 +1,6 @@
 //! Sistem game foto (tebak gambar / kuis).
 
-use rand::Rng as _;
+use rand::RngExt as _;
 use std::collections::HashMap;
 
 /// `pick(arr)` — ambil satu item acak dari array.

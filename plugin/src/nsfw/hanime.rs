@@ -202,12 +202,12 @@ fn resolve_id(ctx: &Ctx, query: &str) -> Result<String, String> {
 }
 
 fn rand_num() -> u32 {
-    use rand::Rng;
+    use rand::RngExt;
     rand::rng().random_range(1..=40u32)
 }
 
 fn rand_index(len: usize) -> usize {
-    use rand::Rng;
+    use rand::RngExt;
     if len == 0 {
         0
     } else {

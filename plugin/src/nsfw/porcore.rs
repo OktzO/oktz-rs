@@ -308,7 +308,7 @@ fn random(ctx: &Ctx, query: &str) -> Reply {
         Ok(l) => l,
         Err(e) => return comic::cari_error(ctx, &e),
     };
-    use rand::Rng;
+    use rand::RngExt;
     let idx = rand::rng().random_range(0..list.len());
     let item = &list[idx];
     match meta_of(ctx, &item.id, Some(item.url.trim_start_matches(BASE))) {

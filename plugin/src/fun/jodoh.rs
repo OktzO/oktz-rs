@@ -74,7 +74,7 @@ fn is_registered(data: &serde_json::Value) -> bool {
 }
 
 fn shuffle(items: &[String]) -> Vec<String> {
-    use rand::Rng as _;
+    use rand::RngExt as _;
     let mut out = items.to_vec();
     let mut rng = rand::rng();
     for i in (1..out.len()).rev() {
@@ -84,7 +84,7 @@ fn shuffle(items: &[String]) -> Vec<String> {
 }
 
 pub(crate) fn roll_compatibility() -> u32 {
-    use rand::Rng as _;
+    use rand::RngExt as _;
     rand::rng().random_range(1..=100)
 }
 
@@ -95,7 +95,7 @@ fn label_for(data: &serde_json::Value, fallback: Option<&str>) -> &'static str {
         _ => match fallback {
             Some("👩") => "👨",
             _ => {
-                use rand::Rng as _;
+                use rand::RngExt as _;
                 if rand::rng().random_bool(0.5) {
                     "👩"
                 } else {

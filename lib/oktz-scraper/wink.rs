@@ -6,7 +6,7 @@
 //! polling diatur lewat [`Rencana`].
 
 use oktz_plugin_api::{HttpCall, HttpError, HttpGet, MultipartPart};
-use rand::Rng;
+use rand::RngExt;
 use serde_json::{Value, json};
 
 const BASE_URL: &str = "https://wink.ai";

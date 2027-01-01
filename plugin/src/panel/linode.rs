@@ -4,7 +4,7 @@
 //! `http.get` polos yang membuang header). Semua kegagalan — fetch error, JSON rusak,
 
 use oktz_plugin_api::{Ctx, HttpCall, HttpMethod, Reply, plugin};
-use rand::Rng;
+use rand::RngExt;
 use serde_json::Value;
 
 use crate::common::error_template;

@@ -270,7 +270,7 @@ pub(crate) struct TempFile {
 
 impl TempFile {
     pub(crate) fn baru(prefix: &str, ext: &str) -> Result<Self, String> {
-        use rand::Rng;
+        use rand::RngExt;
         let acak: u64 = rand::rng().random();
         let path = std::env::temp_dir().join(format!(
             "oktz-{prefix}-{}-{acak:x}.{ext}",

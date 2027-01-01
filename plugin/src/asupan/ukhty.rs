@@ -61,7 +61,7 @@ pub fn ukhty(ctx: Ctx) -> Reply {
 
 /// Coba sampai [`MAX_COBA`] URL berbeda (acak) sampai ada respons 2xx berisi.
 fn ambil_video(http: &dyn HttpGet, urls: &[String]) -> Option<Vec<u8>> {
-    use rand::Rng as _;
+    use rand::RngExt as _;
     let mut idx: Vec<usize> = (0..urls.len()).collect();
     let mut rng = rand::rng();
     let ambil = MAX_COBA.min(idx.len());

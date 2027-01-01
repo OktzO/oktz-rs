@@ -1,5 +1,5 @@
 use oktz_plugin_api::{Ctx, HttpCall};
-use rand::Rng;
+use rand::RngExt;
 use serde_json::Value;
 
 use super::comic::{ChapterData, ChapterItem, Detail, Hasil};
