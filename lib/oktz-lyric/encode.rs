@@ -135,7 +135,19 @@ impl FrameEncoder {
             .stdout(Stdio::null())
             .stderr(Stdio::piped());
         configure_child(&mut cmd);
-        let mut child = cmd.spawn().map_err(|e| format!("spawn ffmpeg: {e}"))?;
+        // ETXTBSY sesaat bisa muncul saat biner baru ditulis/diganti
+        // (termasuk fake.sh di test paralel); coba lagi sebentar.
+        let mut percobaan = 0;
+        let mut child = loop {
+            match cmd.spawn() {
+                Ok(child) => break child,
+                Err(e) if e.raw_os_error() == Some(26) && percobaan < 20 => {
+                    percobaan += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+                Err(e) => return Err(format!("spawn ffmpeg: {e}")),
+            }
+        };
         let stdin = child
             .stdin
             .take()
